@@ -24,7 +24,6 @@
 #include "Misc/ScopeLock.h"
 #include <Algo/RemoveIf.h>
 #include "Modules/BuildVersion.h"
-#include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Outstanding Tasks"), STAT_ShaderPipelineTaskCount, STATGROUP_PipelineStateCache );
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Waiting Tasks"), STAT_ShaderPipelineWaitingTaskCount, STATGROUP_PipelineStateCache );
@@ -339,6 +338,15 @@ namespace UE
 {
 	namespace ShaderPipeline
 	{
+
+		FString LibNameToPSOFCName(FString const& Name, int32 ComponentID)
+		{
+			if (ComponentID == -1)
+			{
+				return Name;
+			}
+			return FString::Printf(TEXT("%s_Chunk%d"), *Name, ComponentID);
+		}
 
 		bool ShouldLoadUserCache()
 		{
@@ -951,7 +959,7 @@ void FShaderPipelineCache::ShaderLibraryStateChanged(ELibraryState State, EShade
 {
 	if (ShaderPipelineCache)
 	{
-		const FString PSOCacheName = UE::ShaderLibrary::Private::GetShaderLibraryNameForChunk(PSOCacheBaseName, ComponentID);
+		const FString PSOCacheName = UE::ShaderPipeline::LibNameToPSOFCName(PSOCacheBaseName, ComponentID);
 		// Key == Name for bundles PSOFCs
 		const FString& PSOCacheKey = PSOCacheName;
 

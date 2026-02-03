@@ -43,7 +43,6 @@
 #include "ShaderParameters.h"
 #include "ShaderPermutation.h"
 #include "ShaderPermutationUtils.h"
-#include "ShaderMapAssetAssociation.h" // For FShaderMapAssetPaths
 #include "Templates/RefCounting.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
@@ -86,6 +85,7 @@ struct FShaderCompiledShaderInitializerType;
 struct FShaderCompileJobKey;
 struct FShaderCompilerOutput;
 struct FShaderSerializeContext;
+using FShaderMapAssetPaths = TSet<FName>; // Copied from ShaderCodeLibrary.h
 
 /** Define a shader permutation uniquely according to its type, and permutation id.*/
 template<typename MetaShaderType>

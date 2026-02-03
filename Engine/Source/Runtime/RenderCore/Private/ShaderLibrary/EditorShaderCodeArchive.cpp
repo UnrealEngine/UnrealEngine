@@ -4,9 +4,9 @@
 	EditorShaderCodeArchive.cpp: Implementation of FEditorShaderCodeArchive
 =============================================================================*/
 
-#include "ShaderLibrary/EditorShaderCodeArchive.h"
+#if WITH_EDITOR
 
-#if WITH_EDITORONLY_DATA
+#include "EditorShaderCodeArchive.h"
 
 #include "Async/ParallelFor.h"
 #include "Cooker/CookArtifact.h"
@@ -29,26 +29,29 @@
 
 using namespace UE::ShaderLibrary::Private;
 
-// Returns the shader format interface for the specified format and platform name.
-// This is used to determine whether native shader libraries are supported in FEditorShaderCodeArchive::SupportsShaderArchives().
-static const IShaderFormat* GetShaderFormatFromName(FName InFormatAndPlatformName)
+static const IShaderFormat* GetShaderFormatFromName(FName InFormatName)
 {
 	// Parse library format name into shader format name, e.g. "SF_VULKAN_ES31_ANDROID-VULKAN_ES3_1_ANDROID" to "SF_VULKAN_ES31_ANDROID".
 	TArray<FString> Components;
-	const FString Name = InFormatAndPlatformName.ToString();
+	const FString Name = InFormatName.ToString();
 	Name.ParseIntoArray(Components, TEXT("-"));
-	if (!ensureMsgf(Components.Num() == 2, TEXT("Failed to parse shader format and platform from name '%s'"), *InFormatAndPlatformName.ToString()))
+
+	if (Components.IsEmpty())
 	{
 		return nullptr;
 	}
+
 	const FName ShaderFormatName(Components[0]);
 	return GetTargetPlatformManagerRef().FindShaderFormat(ShaderFormatName);
 }
 
-FEditorShaderCodeArchive::FEditorShaderCodeArchive(FName InFormatAndPlatformName)
-	: FormatAndPlatformName(InFormatAndPlatformName)
-	, Format(GetShaderFormatFromName(InFormatAndPlatformName))
+FEditorShaderCodeArchive::FEditorShaderCodeArchive(FName InFormat, bool bInNeedsDeterministicOrder)
+	: FormatName(InFormat)
+	, Format(GetShaderFormatFromName(InFormat))
+	, bNeedsDeterministicOrder(bInNeedsDeterministicOrder)
 {
+	checkf(Format, TEXT("Failed to parse shader format from name '%s'"), *InFormat.ToString());
+
 	SerializedShaders.ShaderHashTable.Clear(0x10000);
 	SerializedShaders.ShaderMapHashTable.Clear(0x10000);
 }
@@ -56,11 +59,6 @@ FEditorShaderCodeArchive::FEditorShaderCodeArchive(FName InFormatAndPlatformName
 FEditorShaderCodeArchive::~FEditorShaderCodeArchive()
 {
 	// dummy
-}
-
-bool FEditorShaderCodeArchive::SupportsShaderArchives() const
-{
-	return Format && Format->SupportsShaderArchives();
 }
 
 void FEditorShaderCodeArchive::OpenLibrary(FString const& Name)
@@ -78,8 +76,8 @@ void FEditorShaderCodeArchive::CloseLibrary(FString const& Name)
 	LibraryName = TEXT("");
 }
 
-int32 FEditorShaderCodeArchive::AddShaderCode(const FShaderMapResourceCode* Code,
-	const FShaderMapAssetPaths& AssociatedAssets, ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats)
+int32 FEditorShaderCodeArchive::AddShaderCode(FShaderCodeStats& CodeStats, const FShaderMapResourceCode* Code,
+	const FShaderMapAssetPaths& AssociatedAssets, ECookShaderLibrarySource CookSource)
 {
 	int32 ShaderMapIndex = INDEX_NONE;
 
@@ -91,10 +89,7 @@ int32 FEditorShaderCodeArchive::AddShaderCode(const FShaderMapResourceCode* Code
 	const int32 NumShaders = Code->ShaderCodeResources.Num();
 	if (SerializedShaders.FindOrAddShaderMapEditor(Code->ResourceHash, ShaderMapIndex, &AssociatedAssets, CookSource))
 	{
-		if (OutCodeStats)
-		{
-			OutCodeStats->NumShaderMaps++;
-		}
+		CodeStats.NumShaderMaps++;
 		FShaderMapEntry& ShaderMapEntry = SerializedShaders.ShaderMapEntries[ShaderMapIndex];
 		ShaderMapEntry.NumShaders = NumShaders;
 		ShaderMapEntry.ShaderIndicesOffset = SerializedShaders.ShaderIndices.AddZeroed(NumShaders);
@@ -129,10 +124,10 @@ int32 FEditorShaderCodeArchive::AddShaderCode(const FShaderMapResourceCode* Code
 			if (HashIndex >= SerializedShaderTypes.Num() || SerializedShaderTypes[HashIndex] != ShaderTypeHash)
 			{
 				SerializedShaderTypes.Insert(ShaderTypeHash, HashIndex);
-				if (OutCodeStats)
-				{
-					OutCodeStats->AddEntry(ShaderTypeHash, SerializedShaders.ShaderEntries[ShaderIndex].Size);
-				}
+				FShaderCodeStats::FPerTypeStats& TypeCodeStats = CodeStats.ShaderTypeStats.FindOrAdd(ShaderTypeHash);
+				int32 CodeSize = SerializedShaders.ShaderEntries[ShaderIndex].Size;
+				TypeCodeStats.NumShaders++;
+				TypeCodeStats.ShadersSize += CodeSize;
 			}
 		}
 	}
@@ -176,7 +171,8 @@ void FEditorShaderCodeArchive::CopyToCompactBinary(FCbWriter& Writer, FSerialize
 	Writer.EndObject();
 }
 
-bool FEditorShaderCodeArchive::AppendFromCompactBinary(FCbFieldView Field, ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats)
+bool FEditorShaderCodeArchive::AppendFromCompactBinary(FCbFieldView Field, FShaderCodeStats& CodeStats,
+	ECookShaderLibrarySource CookSource)
 {
 	FSerializedShaderArchive TransferArchive;
 	if (!LoadFromCompactBinary(Field["SerializedShaders"], TransferArchive))
@@ -186,7 +182,7 @@ bool FEditorShaderCodeArchive::AppendFromCompactBinary(FCbFieldView Field, ECook
 
 	FMemoryView FlatShaderCodeView = Field["ShaderCode"].AsBinaryView();
 	TConstArrayView64<uint8> TransferCode(reinterpret_cast<const uint8*>(FlatShaderCodeView.GetData()), FlatShaderCodeView.GetSize());
-	return AppendFromArchive(TransferArchive, TransferCode, CookSource, OutCodeStats);
+	return AppendFromArchive(TransferArchive, TransferCode, CodeStats, CookSource);
 }
 
 void FEditorShaderCodeArchive::CopyToArchiveAndClear(FSerializedShaderArchive& TargetArchive, TArray<uint8>& TargetFlatShaderCode,
@@ -253,7 +249,7 @@ void FEditorShaderCodeArchive::CopyToArchiveAndClear(FSerializedShaderArchive& T
 					TargetShaderEntry.Offset = TargetFlatShaderCode.Num();
 					check(SourceShaderEntry.Size == SourceShaderCode.GetSize());
 					if ((MaxShaderSize > 0 && TargetFlatShaderCode.Num() + (int64)SourceShaderCode.GetSize() > MaxShaderSize) ||
-						(MaxShaderCount > 0 && NumShadersSentWithCode + 1 > MaxShaderCount))
+						(MaxShaderCount > 0 && NumShadersSentWithCode > MaxShaderCount))
 					{
 						// We have to stop here to avoid overflowing the shader limit. Send the shaders we have accumulated
 						// but do not send&clear any other data.
@@ -267,10 +263,9 @@ void FEditorShaderCodeArchive::CopyToArchiveAndClear(FSerializedShaderArchive& T
 						// Keep any shaders we added before the one we just added
 						return;
 					}
-
-					// Append shader code to flat target array and keep track of how many shaders have been sent to target archive
-					TargetFlatShaderCode.Append(MakeArrayView(reinterpret_cast<const uint8*>(SourceShaderCode.GetData()), SourceShaderCode.GetSize()));
 					++NumShadersSentWithCode;
+
+					TargetFlatShaderCode.Append(MakeArrayView(reinterpret_cast<const uint8*>(SourceShaderCode.GetData()), SourceShaderCode.GetSize()));
 
 					// Reset the ShaderCode reference to (potentially) save memory in the local process. The consumer of the TargetArchive and
 					// TargetFlatShaderCode will be the only one that needs to read it.
@@ -301,7 +296,8 @@ void FEditorShaderCodeArchive::CopyToArchiveAndClear(FSerializedShaderArchive& T
 }
 
 bool FEditorShaderCodeArchive::AppendFromArchive(
-	const FSerializedShaderArchive& SourceArchive, TConstArrayView64<uint8> SourceFlatShaderCode, ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats)
+	const FSerializedShaderArchive& SourceArchive, TConstArrayView64<uint8> SourceFlatShaderCode,
+	FShaderCodeStats& CodeStats, ECookShaderLibrarySource CookSource)
 {
 	bool bOk = true;
 	FSerializedShaderArchive& TargetArchive = this->SerializedShaders;
@@ -323,10 +319,9 @@ bool FEditorShaderCodeArchive::AppendFromArchive(
 			if (HashIndex >= ExistingShaderTypeHashes.Num() || ExistingShaderTypeHashes[HashIndex] != ShaderTypeHash)
 			{
 				ExistingShaderTypeHashes.Insert(ShaderTypeHash, HashIndex);
-				if (OutCodeStats)
-				{
-					OutCodeStats->AddEntry(ShaderTypeHash, SourceShaderEntry.Size);
-				}
+				FShaderCodeStats::FPerTypeStats& TypeCodeStats = CodeStats.ShaderTypeStats.FindOrAdd(ShaderTypeHash);
+				TypeCodeStats.NumShaders++;
+				TypeCodeStats.ShadersSize += SourceShaderEntry.Size;
 			}
 		}
 
@@ -400,25 +395,20 @@ bool FEditorShaderCodeArchive::AppendFromArchive(
 			// Every shader in the SourceArchive should have already been added by the loop above over SourceArchive.ShaderHashes
 			check(!bShaderIsNew);
 		}
-		if (OutCodeStats)
-		{
-			OutCodeStats->NumShaderMaps++;
-		}
+		CodeStats.NumShaderMaps++;
 	}
 	return bOk;
 }
 
-TUniquePtr<FEditorShaderCodeArchive> FEditorShaderCodeArchive::CreateArchiveFromFilteredAssets(const FString& NewLibraryName,
-	FShaderMapAssetAssociations::FAssetFilterFunctionRef ShouldKeepAsset,
-	FShaderMapAssetAssociations::FShaderMapFilterFunction ShouldExcludeShaderMap)
+TUniquePtr<FEditorShaderCodeArchive> FEditorShaderCodeArchive::CreateArchiveFromFilteredAssets(const FString& NewLibraryName, FSerializedShaderArchive::FAssetFilterFunctionRef ShouldKeepAsset)
 {
 	checkf(!bHasCopiedAndCleared, TEXT("It is not valid to call CreateArchiveFromFilteredAssets on an FEditorShaderCodeArchive that has sent its shaders to another process by calling CopyAndClear."));
 
-	TUniquePtr<FEditorShaderCodeArchive> NewArchive(new FEditorShaderCodeArchive(FormatAndPlatformName));
+	TUniquePtr<FEditorShaderCodeArchive> NewArchive(new FEditorShaderCodeArchive(FormatName, bNeedsDeterministicOrder));
 	NewArchive->OpenLibrary(NewLibraryName);
 
 	TArray<int32> ShaderCodeEntriesNeeded;	// this array is filled with the indices from the existing ShaderCode that will need to be taken
-	NewArchive->SerializedShaders.CreateFromFilteredAssets(SerializedShaders, ShaderCodeEntriesNeeded, ShouldKeepAsset, ShouldExcludeShaderMap);
+	NewArchive->SerializedShaders.CreateFromFilteredAssets(SerializedShaders, ShaderCodeEntriesNeeded, ShouldKeepAsset);
 
 	// extra integrity check
 	checkf(ShaderCodeEntriesNeeded.Num() == NewArchive->SerializedShaders.ShaderHashes.Num(),
@@ -438,13 +428,11 @@ TUniquePtr<FEditorShaderCodeArchive> FEditorShaderCodeArchive::CreateArchiveFrom
 	return NewArchive;
 }
 
-#if WITH_EDITOR
-
 TUniquePtr<FEditorShaderCodeArchive> FEditorShaderCodeArchive::CreateArchiveFromAssetsReferencedByStaging()
 {
 	return CreateArchiveFromFilteredAssets(
 		LibraryName,
-		[](FName AssetName, const FShaderMapAssetAssociations::FAssociatedAssetData& AssetData) -> bool
+		[](FName AssetName, const FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData& AssetData)
 		{
 			return AssetData.bReferencedByStaging;
 		});
@@ -454,7 +442,7 @@ TUniquePtr<FEditorShaderCodeArchive> FEditorShaderCodeArchive::CreateArchiveFrom
 {
 	return CreateArchiveFromFilteredAssets(
 		LibraryName,
-		[](FName AssetName, const FShaderMapAssetAssociations::FAssociatedAssetData& AssetData) -> bool
+		[](FName AssetName, const FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData& AssetData)
 		{
 			return AssetData.bReferencedByOplog;
 		});
@@ -464,24 +452,17 @@ TUniquePtr<FEditorShaderCodeArchive> FEditorShaderCodeArchive::CreateArchiveFrom
 {
 	return CreateArchiveFromFilteredAssets(
 		LibraryName,
-		[](FName AssetName, const FShaderMapAssetAssociations::FAssociatedAssetData& AssetData) -> bool
+		[](FName AssetName, const FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData& AssetData)
 		{
 			return AssetData.bReferencedByOplog && !AssetData.bReferencedByStaging;
 		});
 }
 
-#endif // WITH_EDITOR
-
-TUniquePtr<FEditorShaderCodeArchive> FEditorShaderCodeArchive::CreateChunk(int32 ChunkId, const TSet<FName>& PackagesInChunk)
-{
-	return CreateNamedChunk(UE::ShaderLibrary::Private::GetShaderLibraryNameForChunk(LibraryName, ChunkId), PackagesInChunk);
-}
-
-TUniquePtr<FEditorShaderCodeArchive> FEditorShaderCodeArchive::CreateNamedChunk(const FString& ChunkName, const TSet<FName>& PackagesInChunk)
+TUniquePtr<FEditorShaderCodeArchive> FEditorShaderCodeArchive::CreateChunk(int ChunkId, const TSet<FName>& PackagesInChunk)
 {
 	return CreateArchiveFromFilteredAssets(
-		ChunkName,
-		[&PackagesInChunk](FName AssetName, const FShaderMapAssetAssociations::FAssociatedAssetData& AssetData) -> bool
+		UE::ShaderLibrary::Private::GetShaderLibraryNameForChunk(LibraryName, ChunkId),
+		[&PackagesInChunk](FName AssetName, const FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData& AssetData)
 		{
 			return PackagesInChunk.Contains(AssetName);
 		});
@@ -527,12 +508,11 @@ int32 FEditorShaderCodeArchive::AddShaderCode(int32 OtherShaderMapIndex, const F
 	return ShaderMapIndex;
 }
 
-int32 FEditorShaderCodeArchive::PrepareAddShaderCode(
+int32 FEditorShaderCodeArchive::PrepareAddShaderCode(FShaderCodeStats& CodeStats,
 	int32 OtherShaderMapIndex,
 	const FSerializedShaderArchive& OtherShaders,
 	TArray<FShaderCodeReadInfo>& ReadInfo,
-	ECookShaderLibrarySource CookSource,
-	FShaderCodeStats* OutCodeStats)
+	ECookShaderLibrarySource CookSource)
 {
 	int32 ShaderMapIndex = 0;
 	const FSHAHash& OtherShaderMapHash = OtherShaders.ShaderMapHashes[OtherShaderMapIndex];
@@ -540,10 +520,7 @@ int32 FEditorShaderCodeArchive::PrepareAddShaderCode(
 	bool bIsNew = SerializedShaders.FindOrAddShaderMapEditor(OtherShaderMapHash, ShaderMapIndex, OtherAssets, CookSource);
 	if (bIsNew)
 	{
-		if (OutCodeStats)
-		{
-			OutCodeStats->NumShaderMaps++;
-		}
+		CodeStats.NumShaderMaps++;
 
 		const FShaderMapEntry& OtherEntry = OtherShaders.ShaderMapEntries[OtherShaderMapIndex];
 		FShaderMapEntry& ShaderMapEntry = SerializedShaders.ShaderMapEntries[ShaderMapIndex];
@@ -577,10 +554,10 @@ int32 FEditorShaderCodeArchive::PrepareAddShaderCode(
 				if (HashIndex >= SerializedShaderTypes.Num() || SerializedShaderTypes[HashIndex] != OtherShaderTypeHash)
 				{
 					SerializedShaderTypes.Insert(OtherShaderTypeHash, HashIndex);
-					if (OutCodeStats)
-					{
-						OutCodeStats->AddEntry(OtherShaderTypeHash, SerializedShaders.ShaderEntries[ShaderIndex].Size);
-					}
+					FShaderCodeStats::FPerTypeStats& TypeCodeStats = CodeStats.ShaderTypeStats.FindOrAdd(OtherShaderTypeHash);
+					int32 CodeSize = SerializedShaders.ShaderEntries[ShaderIndex].Size;
+					TypeCodeStats.NumShaders++;
+					TypeCodeStats.ShadersSize += CodeSize;
 				}
 			}
 			SerializedShaders.ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + i] = ShaderIndex;
@@ -666,14 +643,14 @@ FEditorShaderCodeArchive::EShaderCodeReadStatus FEditorShaderCodeArchive::ReadSh
 }
 
 FEditorShaderCodeArchive::EShaderCodeReadStatus FEditorShaderCodeArchive::AddShaderCodeLibraryByName(
-	const FString& BaseDir, const FString& InLibraryName, ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats)
+	const FString& BaseDir, const FString& InLibraryName, FShaderCodeStats& CodeStats, ECookShaderLibrarySource CookSource)
 {
 	using namespace UE::ShaderLibrary;
 
 	bool bFoundAny = false;
 	for (ESaveToDiskTarget Target : { ESaveToDiskTarget::Staging, ESaveToDiskTarget::CookCache })
 	{
-		const FString CodeArchiveFileName = GetCodeArchiveFilename(BaseDir, InLibraryName, FormatAndPlatformName, Target);
+		const FString CodeArchiveFileName = GetCodeArchiveFilename(BaseDir, InLibraryName, FormatName, Target);
 		TUniquePtr<FArchive> PrevCookedAr(CreateShaderFileReader(*CodeArchiveFileName));
 		if (!PrevCookedAr)
 		{
@@ -681,7 +658,10 @@ FEditorShaderCodeArchive::EShaderCodeReadStatus FEditorShaderCodeArchive::AddSha
 		}
 		bFoundAny = true;
 
-		if (!FSerializedShaderArchive::SerializeHeaderVersion(*PrevCookedAr))
+		uint32 Version = 0;
+		*PrevCookedAr << Version;
+
+		if (Version != GShaderCodeArchiveVersion)
 		{
 			return EShaderCodeReadStatus::VersionMismatch;
 		}
@@ -691,7 +671,7 @@ FEditorShaderCodeArchive::EShaderCodeReadStatus FEditorShaderCodeArchive::AddSha
 		*PrevCookedAr << PrevCookedShaders;
 
 		// check if it also contains the asset info file
-		const FString AssetInfoFileName = GetShaderAssetInfoFilename(BaseDir, InLibraryName, FormatAndPlatformName, Target);
+		FString AssetInfoFileName = GetShaderAssetInfoFilename(BaseDir, InLibraryName, FormatName, Target);
 		TUniquePtr<FArchive> ShaderAssetInfoReader(CreateShaderFileReader(*AssetInfoFileName));
 		if (PrevCookedShaders.LoadAssetInfo(ShaderAssetInfoReader.Get(), CookSource))
 		{
@@ -719,7 +699,7 @@ FEditorShaderCodeArchive::EShaderCodeReadStatus FEditorShaderCodeArchive::AddSha
 		}
 
 		// check if it also contains the shader type info file
-		FString TypeInfoFileName = GetShaderTypeInfoFilename(BaseDir, InLibraryName, FormatAndPlatformName, Target);
+		FString TypeInfoFileName = GetShaderTypeInfoFilename(BaseDir, InLibraryName, FormatName, Target);
 		TUniquePtr<FArchive> ShaderTypeInfoReader(CreateShaderFileReader(*TypeInfoFileName));
 		if (ShaderTypeInfoReader)
 		{
@@ -743,7 +723,7 @@ FEditorShaderCodeArchive::EShaderCodeReadStatus FEditorShaderCodeArchive::AddSha
 		TArray<FShaderCodeReadInfo> ReadInfo;
 		for (int32 PrevShaderMapIndex = 0; PrevShaderMapIndex < PrevCookedShaders.ShaderMapEntries.Num(); ++PrevShaderMapIndex)
 		{
-			PrepareAddShaderCode(PrevShaderMapIndex, PrevCookedShaders, ReadInfo, CookSource, OutCodeStats);
+			PrepareAddShaderCode(CodeStats, PrevShaderMapIndex, PrevCookedShaders, ReadInfo, CookSource);
 		}
 		EShaderCodeReadStatus Status = ReadShaderCode(*PrevCookedAr, ReadInfo);
 		if (Status != EShaderCodeReadStatus::OK)
@@ -758,26 +738,27 @@ bool FEditorShaderCodeArchive::LoadExistingShaderCodeLibrary(FString const& Meta
 {
 	using namespace UE::ShaderLibrary;
 
-	const FString BaseDir = MetaDataDir / TEXT("ShaderLibrarySource");
-	const EShaderCodeReadStatus Status = AddShaderCodeLibraryByName(BaseDir, LibraryName, CookSource);
+	FString BaseDir = MetaDataDir / TEXT("ShaderLibrarySource");
+	FShaderCodeStats CodeStats;
+	EShaderCodeReadStatus Status = AddShaderCodeLibraryByName(BaseDir, LibraryName, CodeStats, CookSource);
 	switch (Status)
 	{
 	case EShaderCodeReadStatus::FileNotFound:
 	{
 		UE_LOG(LogShaderLibrary, Error, TEXT("Failed to load shader code library from %s; file not found"),
-			*GetCodeArchiveFilename(BaseDir, LibraryName, FormatAndPlatformName, ESaveToDiskTarget::Staging));
+			*GetCodeArchiveFilename(BaseDir, LibraryName, FormatName, ESaveToDiskTarget::Staging));
 		return false;
 	}
 	case EShaderCodeReadStatus::MalformedArchive:
 	{
 		UE_LOG(LogShaderLibrary, Error, TEXT("Failed to deserialized code from library %s"),
-			*GetCodeArchiveFilename(BaseDir, LibraryName, FormatAndPlatformName, ESaveToDiskTarget::Staging));
+			*GetCodeArchiveFilename(BaseDir, LibraryName, FormatName, ESaveToDiskTarget::Staging));
 		return false;
 	}
 	case EShaderCodeReadStatus::VersionMismatch:
 	{
 		UE_LOG(LogShaderLibrary, Error, TEXT("Failed to deserialize shader code from %s because the archive format is incompatible with the current version %u"),
-			*GetCodeArchiveFilename(BaseDir, LibraryName, FormatAndPlatformName, ESaveToDiskTarget::Staging), GShaderCodeArchiveVersion);
+			*GetCodeArchiveFilename(BaseDir, LibraryName, FormatName, ESaveToDiskTarget::Staging), GShaderCodeArchiveVersion);
 		return false;
 	}
 	case EShaderCodeReadStatus::OK:
@@ -786,13 +767,14 @@ bool FEditorShaderCodeArchive::LoadExistingShaderCodeLibrary(FString const& Meta
 	}
 }
 
-void FEditorShaderCodeArchive::AddExistingShaderCodeLibrary(FString const& OutputDir, ECookShaderLibrarySource CookSource, FShaderCodeStats* OutCodeStats)
+void FEditorShaderCodeArchive::AddExistingShaderCodeLibrary(FString const& OutputDir, FShaderCodeStats& CodeStats,
+	ECookShaderLibrarySource CookSource)
 {
 	check(LibraryName.Len() > 0);
 	static const FRegexPattern ShaderCodePattern(ShaderCodePatternStr);
 	static const FRegexPattern ShaderArchivePattern(ShaderArchivePatternStr);
 
-	const FString FormatNameStr = FormatAndPlatformName.ToString();
+	const FString FormatNameStr = FormatName.ToString();
 	const FString ShaderIntermediateLocation = GetShaderCodeLibraryDebugInfoPath() / FormatNameStr;
 
 	TArray<FString> ShaderFiles;
@@ -810,7 +792,7 @@ void FEditorShaderCodeArchive::AddExistingShaderCodeLibrary(FString const& Outpu
 
 			if (FoundLibraryName.StartsWith(LibraryName) && FoundFormatName.Equals(FormatNameStr, ESearchCase::IgnoreCase))
 			{
-				AddShaderCodeLibraryByName(OutputDir, FoundLibraryName, CookSource, OutCodeStats);
+				AddShaderCodeLibraryByName(OutputDir, FoundLibraryName, CodeStats, CookSource);
 			}
 		}
 
@@ -822,16 +804,15 @@ void FEditorShaderCodeArchive::AddExistingShaderCodeLibrary(FString const& Outpu
 
 			if (FoundArchiveName.StartsWith(LibraryName) && FoundFormatName.Equals(FormatNameStr, ESearchCase::IgnoreCase))
 			{
-				AddShaderCodeLibraryByName(OutputDir, FoundArchiveName, CookSource, OutCodeStats);
+				AddShaderCodeLibraryByName(OutputDir, FoundArchiveName, CodeStats, CookSource);
 			}
 		}
 	}
 }
 
-#if WITH_EDITOR
 void FEditorShaderCodeArchive::InitializeReferenceTracking()
 {
-	for (TPair<FName, FShaderMapAssetAssociations::FAssociatedAssetData>& Pair
+	for (TPair<FName, FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData>& Pair
 		: SerializedShaders.GetShaderMapAssetAssociations().ViewAssets())
 	{
 		Pair.Value.bReferencedByOplog = false;
@@ -841,7 +822,7 @@ void FEditorShaderCodeArchive::InitializeReferenceTracking()
 
 void FEditorShaderCodeArchive::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context)
 {
-	using FShaderMapAssetAssociations = FShaderMapAssetAssociations;
+	using FShaderMapAssetAssociations = FSerializedShaderArchive::FShaderMapAssetAssociations;
 	using FOplogPackageData = UE::Cook::Artifact::FOplogPackageData;
 
 	const TMap<FName, FOplogPackageData>& OplogPackages = Context.GetOplogPackages();
@@ -872,6 +853,8 @@ void FEditorShaderCodeArchive::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOp
 
 void FEditorShaderCodeArchive::Prune()
 {
+	using FShaderMapAssetAssociations = FSerializedShaderArchive::FShaderMapAssetAssociations;
+
 	if (!UE::ShaderLibrary::Private::bIncrementalCookPruningEnabled)
 	{
 		return;
@@ -880,14 +863,15 @@ void FEditorShaderCodeArchive::Prune()
 	TUniquePtr<FEditorShaderCodeArchive> PrunedArchive = this->CreateArchiveFromAssetsReferencedByOplog();
 	AssignFrom(*PrunedArchive);
 }
-#endif // WITH_EDITOR
 
 void FEditorShaderCodeArchive::AssignFrom(FEditorShaderCodeArchive& InArchive)
 {
-	checkf(this->FormatAndPlatformName == InArchive.FormatAndPlatformName,
-		TEXT("Cannot assign shader code archive due to `FormatAndPlatformName` mismatch: Expected '%s', but got '%s'"), *this->FormatAndPlatformName.ToString(), *InArchive.FormatAndPlatformName.ToString());
+	checkf(this->FormatName == InArchive.FormatName,
+		TEXT("Cannot assign shader code archive due to `FormatName` mismatch: Expected '%s', but got '%s'"), *this->FormatName.ToString(), *InArchive.FormatName.ToString());
 	checkf(this->Format == InArchive.Format,
 		TEXT("Cannot assign shader code archive due to `Format` mismatch: Expected %p, but got %p"), this->Format, InArchive.Format);
+	checkf(this->bNeedsDeterministicOrder == InArchive.bNeedsDeterministicOrder,
+		TEXT("Cannot assign shader code archive due to `bNeedsDeterministicOrder` mismatch: Expected %s, but got %s"), this->bNeedsDeterministicOrder ? TEXT("true") : TEXT("false"), InArchive.bNeedsDeterministicOrder ? TEXT("true") : TEXT("false"));
 
 	this->LibraryName = MoveTemp(InArchive.LibraryName);
 	this->SerializedShaders = MoveTemp(InArchive.SerializedShaders);
@@ -910,7 +894,7 @@ bool FEditorShaderCodeArchive::SaveToDisk(const FString& OutputDir, const FStrin
 			if (Result != COPY_OK)
 			{
 				UE_LOG(LogShaderLibrary, Error, TEXT("FEditorShaderCodeArchive copying %s to %s failed. Failed to finalize Shared Shader Library %s with format %s"),
-					*SourcePath, *DestinationPath, *LibraryName, *FormatAndPlatformName.ToString());
+					*SourcePath, *DestinationPath, *LibraryName, *FormatName.ToString());
 				return false;
 			}
 
@@ -921,40 +905,28 @@ bool FEditorShaderCodeArchive::SaveToDisk(const FString& OutputDir, const FStrin
 			return true;
 		};
 
-	auto CopyFilesToOutputDir = [this, &bSuccess, &CopyFile, &OutputDir, &MetaOutputDir, Target](
-		TFunction<FString(const FString&, const FString&, FName, ESaveToDiskTarget)> DestinationPathFunction,
-		const FString& SourcePath, TArray<FString>* OutputFilenames) -> void
-		{
-			// Copy to output location - support for iterative native library cooking
-			if (!CopyFile(DestinationPathFunction(OutputDir, LibraryName, FormatAndPlatformName, Target), SourcePath, OutputFilenames))
-			{
-				bSuccess = false;
-			}
-			else if (MetaOutputDir.Len())
-			{
-				if (!CopyFile(DestinationPathFunction(MetaOutputDir / TEXT("../ShaderLibrarySource"), LibraryName, FormatAndPlatformName, Target), SourcePath, nullptr))
-				{
-					bSuccess = false;
-				}
-			}
-		};
-
 	// Shader library
 	if (bSuccess && SerializedShaders.GetNumShaderMaps() > 0)
 	{
 		// Write to a intermediate file
 		const FString DebugInfoPath = GetShaderCodeLibraryDebugInfoPath();
+		FString IntermediateFormatPath = GetShaderCodeFilename(DebugInfoPath / FormatName.ToString(), LibraryName, FormatName, Target);
+		FString AssetInfoIntermediatePath = GetShaderAssetInfoFilename(DebugInfoPath / FormatName.ToString(), LibraryName, FormatName, Target);
+		FString TypeInfoIntermediatePath = GetShaderTypeInfoFilename(DebugInfoPath / FormatName.ToString(), LibraryName, FormatName, Target);
 
-		// Save the ShaderMaps, Shaders, and the Shaders' byte code
+		// save the ShaderMaps, Shaders, and the Shaders' byte code
 		constexpr bool bSaveOnlyAssetInfo = false; // A currently unused setting that we might want to bring back.
 		if (!bSaveOnlyAssetInfo)
 		{
-			const FString IntermediateFormatPath = GetShaderCodeFilename(DebugInfoPath / FormatAndPlatformName.ToString(), LibraryName, FormatAndPlatformName, Target);
-			if (TUniquePtr<FArchive> FileWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*IntermediateFormatPath, FILEWRITE_NoFail)))
+			FArchive* FileWriter = IFileManager::Get().CreateFileWriter(*IntermediateFormatPath, FILEWRITE_NoFail);
+			if (FileWriter)
 			{
+				check(Format);
+
 				SerializedShaders.Finalize();
 
-				FSerializedShaderArchive::SerializeHeaderVersion(*FileWriter);
+				int32 ArchiveVersion = GShaderCodeArchiveVersion;
+				*FileWriter << ArchiveVersion;
 
 				// Write shader library
 				*FileWriter << SerializedShaders;
@@ -965,32 +937,65 @@ bool FEditorShaderCodeArchive::SaveToDisk(const FString& OutputDir, const FStrin
 				}
 
 				FileWriter->Close();
+				delete FileWriter;
 
-				// Copies and changes filename from "ShaderCode-*.ushaderbytecode" (GetShaderCodeFilename) to "ShaderArchive-*.ushaderbytecode" (GetCodeArchiveFilename)
-				CopyFilesToOutputDir(GetCodeArchiveFilename, IntermediateFormatPath, OutputFilenames);
+				// Copy to output location - support for iterative native library cooking
+				bool bOutputDirSuccess = CopyFile(GetCodeArchiveFilename(OutputDir, LibraryName, FormatName, Target),
+					IntermediateFormatPath, OutputFilenames);
+				bSuccess = bSuccess && bOutputDirSuccess;
+				if (bOutputDirSuccess && MetaOutputDir.Len() && Target == ESaveToDiskTarget::Staging)
+				{
+					if (!CopyFile(GetCodeArchiveFilename(MetaOutputDir / TEXT("../ShaderLibrarySource"), LibraryName, FormatName, Target),
+						IntermediateFormatPath, nullptr))
+					{
+						bSuccess = false;
+					}
+				}
 			}
 
-			const FString TypeInfoIntermediatePath = GetShaderTypeInfoFilename(DebugInfoPath / FormatAndPlatformName.ToString(), LibraryName, FormatAndPlatformName, Target);
-			if (TUniquePtr<FArchive> ShaderTypeFileWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*TypeInfoIntermediatePath, FILEWRITE_NoFail)))
+			FArchive* ShaderTypeFileWriter = IFileManager::Get().CreateFileWriter(*TypeInfoIntermediatePath, FILEWRITE_NoFail);
+			if (ShaderTypeFileWriter)
 			{
 				*ShaderTypeFileWriter << SerializedShaders.ShaderTypes;
 				ShaderTypeFileWriter->Close();
+				delete ShaderTypeFileWriter;
 
-				// Copies "ShaderTypeInfo-*.stinfo" to output directory
-				CopyFilesToOutputDir(GetShaderTypeInfoFilename, TypeInfoIntermediatePath, OutputFilenames);
+				// Copy to output location - support for iterative native library cooking
+				bool bOutputDirSuccess = CopyFile(GetShaderTypeInfoFilename(OutputDir, LibraryName, FormatName, Target),
+					TypeInfoIntermediatePath, OutputFilenames);
+				bSuccess = bSuccess && bOutputDirSuccess;
+				if (bOutputDirSuccess && MetaOutputDir.Len() && Target == ESaveToDiskTarget::Staging)
+				{
+					if (!CopyFile(GetShaderTypeInfoFilename(MetaOutputDir / TEXT("../ShaderLibrarySource"), LibraryName, FormatName, Target),
+						TypeInfoIntermediatePath, nullptr))
+					{
+						bSuccess = false;
+					}
+				}
 			}
 		}
 
-		// Save asset info
+		// save asset info
 		{
-			const FString AssetInfoIntermediatePath = GetShaderAssetInfoFilename(DebugInfoPath / FormatAndPlatformName.ToString(), LibraryName, FormatAndPlatformName, Target);
-			if (TUniquePtr<FArchive> AssetInfoWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*AssetInfoIntermediatePath, FILEWRITE_NoFail)))
+			FArchive* AssetInfoWriter = IFileManager::Get().CreateFileWriter(*AssetInfoIntermediatePath, FILEWRITE_NoFail);
+			if (AssetInfoWriter)
 			{
 				SerializedShaders.SaveAssetInfo(*AssetInfoWriter);
 				AssetInfoWriter->Close();
+				delete AssetInfoWriter;
 
-				// Copies "ShaderAssetInfo-*.assetinfo.json" to output directory
-				CopyFilesToOutputDir(GetShaderAssetInfoFilename, AssetInfoIntermediatePath, nullptr);
+				bool bOutputDirSuccess = CopyFile(GetShaderAssetInfoFilename(OutputDir, LibraryName, FormatName, Target),
+					AssetInfoIntermediatePath, nullptr);
+				bSuccess = bSuccess && bOutputDirSuccess;
+				if (bOutputDirSuccess && MetaOutputDir.Len() && Target == ESaveToDiskTarget::Staging)
+				{
+					// copy asset info as well for debugging
+					if (!CopyFile(GetShaderAssetInfoFilename(MetaOutputDir / TEXT("../ShaderLibrarySource"), LibraryName, FormatName, Target),
+						AssetInfoIntermediatePath, nullptr))
+					{
+						bSuccess = false;
+					}
+				}
 			}
 		}
 	}
@@ -1006,28 +1011,26 @@ bool FEditorShaderCodeArchive::PackageNativeShaderLibrary(const FString& ShaderC
 	}
 	checkf(!bHasCopiedAndCleared, TEXT("It is not valid to call PackageNativeShaderLibrary on an FEditorShaderCodeArchive that has sent its shaders to another process by calling CopyAndClear."));
 
-	// If the shader format module was not loaded, we don't support packaging native libraries.
-	// UnrealPak for instance only loads MetalShaderFormat, which is the only format that supports native libraries anyway.
-	if (!Format)
-	{
-		return false;
-	}
-
-	FString IntermediateFormatPath = GetShaderDebugFolder(GetShaderCodeLibraryDebugInfoPath() / FormatAndPlatformName.ToString(), LibraryName, FormatAndPlatformName);
+	FString IntermediateFormatPath = GetShaderDebugFolder(GetShaderCodeLibraryDebugInfoPath() / FormatName.ToString(), LibraryName, FormatName);
 	FString TempPath = IntermediateFormatPath / TEXT("NativeLibrary");
 
 	IFileManager::Get().MakeDirectory(*TempPath, true);
 	IFileManager::Get().MakeDirectory(*ShaderCodeDir, true);
 
-	EShaderPlatform Platform = ShaderFormatToLegacyShaderPlatform(FormatAndPlatformName);
-	const bool bOK = Format->CreateShaderArchive(LibraryName, FormatAndPlatformName, TempPath, ShaderCodeDir, IntermediateFormatPath, SerializedShaders, ShaderCode, OutputFilenames);
+	EShaderPlatform Platform = ShaderFormatToLegacyShaderPlatform(FormatName);
+	const bool bOK = Format->CreateShaderArchive(LibraryName, FormatName, TempPath, ShaderCodeDir, IntermediateFormatPath, SerializedShaders, ShaderCode, OutputFilenames);
 
 	if (bOK)
 	{
-		// Delete Shader code library as we now have native versions
+		// Delete Shader code library / pipelines as we now have native versions
 		// [RCL] 2020-12-02 FIXME: check if this doesn't ruin iterative cooking during Launch On
 		{
-			FString OutputFilePath = GetCodeArchiveFilename(ShaderCodeDir, LibraryName, FormatAndPlatformName, ESaveToDiskTarget::Staging);
+			FString OutputFilePath = GetCodeArchiveFilename(ShaderCodeDir, LibraryName, FormatName,
+				ESaveToDiskTarget::Staging);
+			IFileManager::Get().Delete(*OutputFilePath);
+		}
+		{
+			FString OutputFilePath = GetPipelinesArchiveFilename(ShaderCodeDir, LibraryName, FormatName);
 			IFileManager::Get().Delete(*OutputFilePath);
 		}
 	}
@@ -1062,13 +1065,13 @@ void FEditorShaderCodeArchive::MakePatchLibrary(TArray<FEditorShaderCodeArchive*
 		}
 	}
 }
-
-bool FEditorShaderCodeArchive::CreatePatchLibrary(FName InFormatAndPlatformName, FString const& LibraryName, TArray<FString> const& OldMetaDataDirs, FString const& NewMetaDataDir, FString const& OutDir, bool bNativeFormat)
+	
+bool FEditorShaderCodeArchive::CreatePatchLibrary(FName FormatName, FString const& LibraryName, TArray<FString> const& OldMetaDataDirs, FString const& NewMetaDataDir, FString const& OutDir, bool bNativeFormat, bool bNeedsDeterministicOrder)
 {
 	TArray<FEditorShaderCodeArchive*> OldLibraries;
 	for (FString const& OldMetaDataDir : OldMetaDataDirs)
 	{
-		FEditorShaderCodeArchive* OldLibrary = new FEditorShaderCodeArchive(InFormatAndPlatformName);
+		FEditorShaderCodeArchive* OldLibrary = new FEditorShaderCodeArchive(FormatName, bNeedsDeterministicOrder);
 		OldLibrary->OpenLibrary(LibraryName);
 		if (OldLibrary->LoadExistingShaderCodeLibrary(OldMetaDataDir, ECookShaderLibrarySource::PatchBase))
 		{
@@ -1076,36 +1079,37 @@ bool FEditorShaderCodeArchive::CreatePatchLibrary(FName InFormatAndPlatformName,
 		}
 	}
 
-	FEditorShaderCodeArchive NewLibrary(InFormatAndPlatformName);
+	FEditorShaderCodeArchive NewLibrary(FormatName, bNeedsDeterministicOrder);
 	NewLibrary.OpenLibrary(LibraryName);
 	bool bOK = NewLibrary.LoadExistingShaderCodeLibrary(NewMetaDataDir, ECookShaderLibrarySource::PatchBase);
 	if (bOK)
 	{
-		FEditorShaderCodeArchive OutLibrary(InFormatAndPlatformName);
+		FEditorShaderCodeArchive OutLibrary(FormatName, bNeedsDeterministicOrder);
+		FShaderCodeStats OutStats;
 		OutLibrary.OpenLibrary(LibraryName);
 		OutLibrary.MakePatchLibrary(OldLibraries, NewLibrary);
 		bOK = OutLibrary.SerializedShaders.GetNumShaderMaps() > 0;
 		if (bOK)
 		{
 			FString Empty;
-			OutLibrary.FinishPopulate(OutDir, ECookShaderLibrarySource::PatchBase);
+			OutLibrary.FinishPopulate(OutDir, OutStats, ECookShaderLibrarySource::PatchBase);
 			bOK = OutLibrary.SaveToDisk(OutDir, Empty);
-			UE_CLOG(!bOK, LogShaderLibrary, Error, TEXT("Failed to save %s shader patch library %s, %s, %s"), bNativeFormat ? TEXT("native") : TEXT(""), *InFormatAndPlatformName.ToString(), *LibraryName, *OutDir);
+			UE_CLOG(!bOK, LogShaderLibrary, Error, TEXT("Failed to save %s shader patch library %s, %s, %s"), bNativeFormat ? TEXT("native") : TEXT(""), *FormatName.ToString(), *LibraryName, *OutDir);
 
-			if (bOK && bNativeFormat && OutLibrary.SupportsShaderArchives())
+			if (bOK && bNativeFormat && OutLibrary.GetFormat()->SupportsShaderArchives())
 			{
 				bOK = OutLibrary.PackageNativeShaderLibrary(OutDir);
-				UE_CLOG(!bOK, LogShaderLibrary, Error, TEXT("Failed to package native shader patch library %s, %s, %s"), *InFormatAndPlatformName.ToString(), *LibraryName, *OutDir);
+				UE_CLOG(!bOK, LogShaderLibrary, Error, TEXT("Failed to package native shader patch library %s, %s, %s"), *FormatName.ToString(), *LibraryName, *OutDir);
 			}
 		}
 		else
 		{
-			UE_LOG(LogShaderLibrary, Verbose, TEXT("No shaders to patch for library %s, %s, %s"), *InFormatAndPlatformName.ToString(), *LibraryName, *OutDir);
+			UE_LOG(LogShaderLibrary, Verbose, TEXT("No shaders to patch for library %s, %s, %s"), *FormatName.ToString(), *LibraryName, *OutDir);
 		}
 	}
 	else
 	{
-		UE_LOG(LogShaderLibrary, Error, TEXT("Failed to open the shader library to patch against %s, %s, %s"), *InFormatAndPlatformName.ToString(), *LibraryName, *NewMetaDataDir);
+		UE_LOG(LogShaderLibrary, Error, TEXT("Failed to open the shader library to patch against %s, %s, %s"), *FormatName.ToString(), *LibraryName, *NewMetaDataDir);
 	}
 
 	for (FEditorShaderCodeArchive* Lib : OldLibraries)
@@ -1120,7 +1124,7 @@ void FEditorShaderCodeArchive::DumpStatsAndDebugInfo()
 	bool bUseExtendedDebugInfo = UE::ShaderLibrary::Private::GProduceExtendedStats != 0;
 
 	UE_LOG(LogShaderLibrary, Display, TEXT(""));
-	UE_LOG(LogShaderLibrary, Display, TEXT("Shader Library '%s' (%s) Stats:"), *LibraryName, *FormatAndPlatformName.ToString());
+	UE_LOG(LogShaderLibrary, Display, TEXT("Shader Library '%s' (%s) Stats:"), *LibraryName, *FormatName.ToString());
 	UE_LOG(LogShaderLibrary, Display, TEXT("================="));
 
 	FSerializedShaderArchive::FDebugStats Stats;
@@ -1182,7 +1186,10 @@ void FEditorShaderCodeArchive::DumpStatsAndDebugInfo()
 			UE_LOG(LogShaderLibrary, Display, TEXT("No shader usage info is provided"));
 		}
 
-		const FString DebugLibFolder = FSerializedShaderArchive::MakeDebugDirectory(LibraryName, FormatAndPlatformName);
+		const FString DebugInfoPath = GetShaderCodeLibraryDebugInfoPath();
+		const FString DebugLibFolder = GetShaderDebugFolder(DebugInfoPath / FormatName.ToString(), LibraryName, FormatName);
+		IFileManager::Get().MakeDirectory(*DebugLibFolder, true);
+
 		{
 			const FString DumpFilename = DebugLibFolder / TEXT("Dump.txt");
 			if (TUniquePtr<FArchive> DumpAr = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*DumpFilename)))
@@ -1193,7 +1200,7 @@ void FEditorShaderCodeArchive::DumpStatsAndDebugInfo()
 			}
 		}
 #if 0 // creating a graphviz graph - maybe one day we'll return to this
-		FString DebugGraphFolder = GetShaderDebugFolder(DebugInfoPath / FormatAndPlatformName.ToString(), LibraryName, FormatAndPlatformName);
+		FString DebugGraphFolder = GetShaderDebugFolder(DebugInfoPath / FormatName.ToString(), LibraryName, FormatName);
 		FString DebugGraphFile = DebugGraphFolder / TEXT("RelationshipGraph.gv");
 
 		IFileManager::Get().MakeDirectory(*DebugGraphFolder, true);
@@ -1221,7 +1228,7 @@ void FEditorShaderCodeArchive::DumpStatsAndDebugInfo()
 	UE_LOG(LogShaderLibrary, Display, TEXT("================="));
 }
 
-void FEditorShaderCodeArchive::ForEachAssetReferencingShaderType(uint64 InShaderTypeHash, FShaderMapAssetAssociations::FAssetFilterFunctionRef AssetReferenceCallback) const
+void FEditorShaderCodeArchive::ForEachAssetReferencingShaderType(uint64 InShaderTypeHash, FSerializedShaderArchive::FAssetFilterFunctionRef AssetReferenceCallback) const
 {
 	check(SerializedShaders.ShaderTypes.Num() == SerializedShaders.ShaderHashes.Num());
 	const int32 NumShaders = SerializedShaders.ShaderTypes.Num();
@@ -1243,7 +1250,7 @@ void FEditorShaderCodeArchive::ForEachAssetReferencingShaderType(uint64 InShader
 	}
 
 	// Find shader type hash in all of serialized shaders
-	const FShaderMapAssetAssociations& ShaderMapAssetAssoc = SerializedShaders.GetShaderMapAssetAssociations();
+	const FSerializedShaderArchive::FShaderMapAssetAssociations& ShaderMapAssetAssoc = SerializedShaders.GetShaderMapAssetAssociations();
 	for (int32 ShaderIndex = 0; ShaderIndex < NumShaders; ++ShaderIndex)
 	{
 		if (!SerializedShaders.ShaderTypes[ShaderIndex].Data.Contains(InShaderTypeHash))
@@ -1262,7 +1269,7 @@ void FEditorShaderCodeArchive::ForEachAssetReferencingShaderType(uint64 InShader
 			// Invoke input callback for each asset for this shadermap
 			for (const FName& AssetName : *ShaderMapAssetNames)
 			{
-				const FShaderMapAssetAssociations::FAssociatedAssetData* AssetData = ShaderMapAssetAssoc.FindAsset(AssetName);
+				const FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData* AssetData = ShaderMapAssetAssoc.FindAsset(AssetName);
 				if (!AssetData)
 				{
 					continue;
@@ -1279,4 +1286,4 @@ void FEditorShaderCodeArchive::ForEachAssetReferencingShaderType(uint64 InShader
 	}
 }
 
-#endif // WITH_EDITORONLY_DATA
+#endif // WITH_EDITOR

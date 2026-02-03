@@ -13,7 +13,6 @@
 #include "Serialization/LargeMemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "ShaderCodeArchive.h"
-#include "ShaderLibrary/EditorShaderCodeArchive.h"
 
 
 #define IOSTORE_CPU_SCOPE(NAME) TRACE_CPUPROFILER_EVENT_SCOPE(IoStore##NAME);
@@ -22,33 +21,7 @@
 namespace UE::IoStore::Private
 {
 
-static TAutoConsoleVariable<bool> CVarShaderLibraryPakChunkOverride(
-	TEXT("r.ShaderCodeLibrary.PakChunkOverride"),
-	false,
-	TEXT("If true, shader library chunks are re-assigned with their asset-associations during packaging. Disabled by default.")
-);
-
-static TAutoConsoleVariable<bool> CVarShaderLibraryPakChunkOverrideDumpDebugInfo(
-	TEXT("r.ShaderCodeLibrary.PakChunkOverride.DumpDebugInfo"),
-	true, // @lh-todo - Keep this debug information on initially until the chunk override has been tested enough
-	TEXT("If true, dumps a debug file for each pakchunk with information what shaders have been moved to a different pakchunk.\n")
-	TEXT("Also requires `r.ShaderCodeLibrary.PakChunkOverride=true` or command line argument `-OverrideShaderChunks`.")
-);
-
-// Returns true if shader code chunk override is enabled (CVar 'r.ShaderCodeLibrary.PakChunkOverride').
-static bool IsChunkOverrideEnabled()
-{
-	static bool bIsChunkOverrideEnabledByCmdLine = FParse::Param(FCommandLine::Get(), TEXT("OverrideShaderChunks"));
-	return bIsChunkOverrideEnabledByCmdLine || CVarShaderLibraryPakChunkOverride.GetValueOnAnyThread();
-}
-
-static bool IsChunkOverrideDebugEnabled()
-{
-	return CVarShaderLibraryPakChunkOverrideDumpDebugInfo.GetValueOnAnyThread();
-}
-
-// Loads an *.assetinfo.json text file either from local file system or Zen store.
-static bool LoadShaderAssetInfo(const FString& Filename, FCookedPackageStore* PackageStore, FShaderMapAssetAssociations& OutShaderCodeToAssets)
+static bool LoadShaderAssetInfo(const FString& Filename, FCookedPackageStore* PackageStore, TMap<FSHAHash, TSet<FName>>& OutShaderCodeToAssets)
 {
 	FString JsonText;
 	if (PackageStore && PackageStore->HasZenStoreClient())
@@ -107,104 +80,77 @@ static bool LoadShaderAssetInfo(const FString& Filename, FCookedPackageStore* Pa
 				continue;
 			}
 
+			TSet<FName>& Assets = OutShaderCodeToAssets.Add(ShaderMapHash);
 			TArray<TSharedPtr<FJsonValue>> AssetPathsArray = AssetPathsArrayValue->AsArray();
 			for (int32 IdxAsset = 0, NumAssets = AssetPathsArray.Num(); IdxAsset < NumAssets; ++IdxAsset)
 			{
-				const FName AssetName = FName(*AssetPathsArray[IdxAsset]->AsString());
-				OutShaderCodeToAssets.FindOrAddAsset(AssetName, ShaderMapHash);
+				Assets.Add(FName(*AssetPathsArray[IdxAsset]->AsString()));
 			}
 		}
 	}
 	return true;
 }
 
-#if WITH_EDITORONLY_DATA
-
-// Loads a *.stinfo binary file either from local file system or Zen store.
-static bool LoadShaderTypeInfo(const FString& Filename, FCookedPackageStore* PackageStore, TArray<FSerializedShaderArchive::FShaderTypeHashes>& OutShaderTypes)
+struct FShaderLibraryFileInfo
 {
-	TArray<uint8> FileData;
-	if (PackageStore && PackageStore->HasZenStoreClient())
+	FString LibraryName;
+	FName FormatName;
+
+	// Initializes library and format name from the specified *.ushaderbytecode file.
+	bool ParseFromFilename(const TCHAR* Filename)
 	{
-		FIoChunkId ChunkId = PackageStore->GetChunkIdFromFileName(Filename);
-		if (!ChunkId.IsValid())
+		// ShaderArchive-<MyProject>_Chunk<N>-<ShaderFormat>-<ShaderPlatform>.ushaderbytecode
+		// E.g. "ShaderArchive-Lyra_Chunk0-PCD3D_SM6-PCD3D_SM6.ushaderbytecode
+		FStringView BaseFilenameView = FPathViews::GetBaseFilename(Filename);
+		int32 FormatStartIndex = -1;
+		if (!BaseFilenameView.FindLastChar('-', FormatStartIndex))
 		{
+			UE_LOG(LogIoStore, Error, TEXT("Invalid shader code library filename '%s'."), Filename);
 			return false;
 		}
-		TIoStatusOr<FIoBuffer> Buffer = PackageStore->ReadChunk(ChunkId);
-		if (!Buffer.IsOk())
+		int32 LibraryNameStartIndex = -1;
+		if (!BaseFilenameView.FindChar('-', LibraryNameStartIndex) || FormatStartIndex - LibraryNameStartIndex <= 1)
 		{
+			UE_LOG(LogIoStore, Error, TEXT("Invalid shader code library filename '%s'."), Filename);
 			return false;
 		}
-		FileData.Append(Buffer.ValueOrDie().GetData(), (int32)Buffer.ValueOrDie().GetSize());
-	}
-	else
-	{
-		if (!FFileHelper::LoadFileToArray(FileData, *Filename))
-		{
-			return false;
-		}
-	}
-
-	FMemoryReaderView MemoryReader(FMemoryView(FileData.GetData(), FileData.NumBytes()));
-	MemoryReader << OutShaderTypes;
-
-	return true;
-}
-
-#endif // WITH_EDITORONLY_DATA
-
-// Stores the shader code of all serialized shaders as a single flat buffer.
-// This is the final format of serialized shaders when they are written to or read from a *.ushaderbytecode file.
-class FSerializedShaderArchiveBuffer : public FSerializedShaderArchive
-{
-	// Pointer to the original target file. This can be re-assigned when the IoStore shader library is generated during packaging.
-	const FContainerTargetFile* TargetFile = nullptr;
-	FIoBuffer LibraryBuffer;
-	int64 OffsetToShaderCode = 0;
-
-public:
-	bool LoadFromIoBuffer(FIoBuffer&& InBuffer)
-	{
-		LibraryBuffer = MoveTemp(InBuffer);
-
-		// Serialize shader archive header and store offset to start of shader code payload
-		FLargeMemoryReader LibraryAr(LibraryBuffer.GetData(), LibraryBuffer.GetSize());
-		if (!FSerializedShaderArchive::SerializeHeaderVersion(LibraryAr))
-		{
-			UE_LOG(LogIoStore, Error, TEXT("Failed to serialize header version from ShaderCodeArchive"));
-			return false;
-		}
-		LibraryAr << *this;
-		OffsetToShaderCode = LibraryAr.Tell();
-
+		this->LibraryName = FString(BaseFilenameView.Mid(LibraryNameStartIndex + 1, FormatStartIndex - LibraryNameStartIndex - 1));
+		this->FormatName = FName(BaseFilenameView.RightChop(FormatStartIndex + 1));
 		return true;
 	}
 
-	// Loads the shader library buffer either from package store or from local file.
-	bool LoadFromTargetFile(const TCHAR* InFilename, const FContainerTargetFile* InTargetFile, FCookedPackageStore* PackageStore)
+	// Returns the ShaderAssetInfo JSON filename that belongs to the respective *.ushaderbytecode file.
+	FString GetAssetInfoFilename() const
 	{
-		check(InTargetFile);
-		TargetFile = InTargetFile;
+		//@todo-lh - Should be merged with GetShaderAssetInfoFilename() in ShaderCodeLibrary.cpp
+		return FString::Printf(TEXT("ShaderAssetInfo-%s-%s.assetinfo.json"), *LibraryName, *FormatName.ToString());
+	}
+};
 
-		if (PackageStore && PackageStore->HasZenStoreClient() && InTargetFile->ChunkId.IsValid())
+class FSerializedShaderArchiveContainer : public FSerializedShaderArchive
+{
+	FIoBuffer LibraryBuffer;
+	int64 OffsetToShaderCode;
+
+public:
+	// Loads the shader library buffer either from package store or from local file.
+	bool Load(const TCHAR* InFilename, FIoChunkId InChunkId, FCookedPackageStore* PackageStore)
+	{
+		if (PackageStore && PackageStore->HasZenStoreClient() && InChunkId.IsValid())
 		{
-			// Load serialized shaders from IoChunk with Id that was generated from an incremental cook.
-			// We don't have to deal with generating this ChunkId here, it's just an opaque token that was assigned to the target file.
-			TIoStatusOr<FIoBuffer> ReadChunkResult = PackageStore->ReadChunk(InTargetFile->ChunkId);
+			TIoStatusOr<FIoBuffer> ReadChunkResult = PackageStore->ReadChunk(InChunkId);
 			if (!ReadChunkResult.IsOk())
 			{
 				UE_LOG(LogIoStore, Error,
 					TEXT("Missing shader code libary ChunkId. ChunkId = '%s'. InFilename = '%s'. IOStatus = '%s'."),
-					*LexToString(InTargetFile->ChunkId), InFilename ? InFilename : TEXT("<nullptr>"),
+					*LexToString(InChunkId), InFilename ? InFilename : TEXT("<nullptr>"),
 					*ReadChunkResult.Status().ToString());
 				return false;
 			}
-			return LoadFromIoBuffer(ReadChunkResult.ConsumeValueOrDie());
+			LibraryBuffer = ReadChunkResult.ConsumeValueOrDie();
 		}
 		else
 		{
-			// Load serialized shaders from local file.
 			TUniquePtr<FArchive> LibraryAr(IFileManager::Get().CreateFileReader(InFilename));
 			if (!LibraryAr)
 			{
@@ -212,45 +158,39 @@ public:
 				return false;
 			}
 
-			FIoBuffer IntermediateLibraryBuffer(LibraryAr->TotalSize());
-			LibraryAr->Serialize(IntermediateLibraryBuffer.GetData(), IntermediateLibraryBuffer.GetSize());
-			return LoadFromIoBuffer(MoveTemp(IntermediateLibraryBuffer));
+			LibraryBuffer = FIoBuffer(LibraryAr->TotalSize());
+			LibraryAr->Serialize(LibraryBuffer.GetData(), LibraryBuffer.GetSize());
 		}
-	}
 
-#if WITH_EDITORONLY_DATA
-	bool LoadFromEditorArchive(FEditorShaderCodeArchive& ShaderCodeArchive)
-	{
-		// Copy editor archive to this archive
-		TArray<uint8> FlatShaderCode;
-		bool bRanOutOfRoom = false;
-		constexpr int64 kNoShaderSizeLimit = -1;
-		constexpr int64 kNoShaderCountLimit = -1;
-		ShaderCodeArchive.CopyToArchiveAndClear(*this, FlatShaderCode, bRanOutOfRoom, kNoShaderSizeLimit, kNoShaderCountLimit, ECookShaderLibrarySource::CurrentCook);
-		check(!bRanOutOfRoom);
+		// Serialize shader archive header and store offset to start of shader code payload
+		FLargeMemoryReader LibraryAr(LibraryBuffer.GetData(), LibraryBuffer.GetSize());
+		uint32 Version;
+		LibraryAr << Version;
 
-		// Write header
-		FLargeMemoryWriter HeaderWriter;
-		const bool bSerializeVersionSucceeded = FSerializedShaderArchive::SerializeHeaderVersion(HeaderWriter);
-		check(bSerializeVersionSucceeded);
-		HeaderWriter << *this;
-		
-		// Convert to flat IoBuffer
-		LibraryBuffer = FIoBuffer(HeaderWriter.TotalSize() + FlatShaderCode.NumBytes());
-		OffsetToShaderCode = HeaderWriter.TotalSize();
-
-		FMemory::Memcpy(LibraryBuffer.GetData(), HeaderWriter.GetData(), HeaderWriter.TotalSize());
-		FMemory::Memcpy(LibraryBuffer.GetData() + OffsetToShaderCode, FlatShaderCode.GetData(), FlatShaderCode.NumBytes());
+		LibraryAr << *this;
+		OffsetToShaderCode = LibraryAr.Tell();
 
 		return true;
 	}
-#endif
 
-	// Loads and decompresses the specified shader and appends it to the end of the output container.
-	void DecompressShaderFromLibraryBuffer(int32 ShaderIndex, TArray<uint8>& OutDecompressedShader) const
+	// Loads and decompresses the specified shader into the destination buffer and returns the advanced pointer of the destination after the new copy.
+	uint8* LoadAndDecompressShader(uint8* Destination, int32 ShaderIndex) const
 	{
-		const FShaderCodeEntry& Entry = ShaderEntries[ShaderIndex];
-		FSerializedShaderArchive::DecompressShaderEntryAndAppend(Entry, GetShaderCodeDataStart() + Entry.Offset, OutDecompressedShader);
+		const FShaderCodeEntry& IndividuallyCompressedShader = ShaderEntries[ShaderIndex];
+		uint32 UncompressedSize = IndividuallyCompressedShader.GetUncompressedSize();
+		{
+			// small shaders might be stored without compression, handle them here
+			if (IndividuallyCompressedShader.Size == UncompressedSize)
+			{
+				FMemory::Memcpy(Destination, GetShaderCodeDataStart() + IndividuallyCompressedShader.Offset, IndividuallyCompressedShader.Size);
+			}
+			else
+			{
+				// This function will crash if decompression fails.
+				ShaderCodeArchive::DecompressShaderWithOodle(Destination, UncompressedSize, GetShaderCodeDataStart() + IndividuallyCompressedShader.Offset, IndividuallyCompressedShader.Size);
+			}
+		}
+		return Destination + UncompressedSize;
 	}
 
 	// Returns a pointer to the start of shader code payload to read from.
@@ -258,31 +198,143 @@ public:
 	{
 		return LibraryBuffer.GetData() + OffsetToShaderCode;
 	}
-
-	// Returns an array view of the shader code payload.
-	TConstArrayView64<uint8> GetShaderCodeView() const
-	{
-		return TConstArrayView64<uint8>(GetShaderCodeDataStart(), static_cast<int64>(LibraryBuffer.GetSize()) - OffsetToShaderCode);
-	}
-
-	// Returns the container target file this archive was loaded from.
-	FORCEINLINE const FContainerTargetFile* GetTargetFile() const
-	{
-		return TargetFile;
-	}
 };
 
-static void ValidateAndLogShaderGroupStats(
-	const FShaderLibraryNameInfo& LibraryNameInfo, const FIoStoreShaderCodeArchiveHeader& IoStoreLibraryHeader, const FSerializedShaderArchive& SerializedShaders)
+// Shader map hash with its IoChunk Ids of all its shader groups
+struct FShaderGroupIoChunkMap
 {
-	int64 TotalUncompressedSizeViaGroups = 0; // calculate total uncompressed size twice for a sanity check
+	FSHAHash ShaderMapHash;
+	TArray<FIoChunkId> ShaderGroupChunkIds;
+};
+
+static bool ConvertToIoStoreShaderLibrary(
+	const TCHAR* InFilename,
+	FIoChunkId InChunkId,
+	FCookedPackageStore* PackageStore,
+	FOodleDataCompression::ECompressor InShaderOodleCompressor,
+	FOodleDataCompression::ECompressionLevel InShaderOodleLevel,
+	TTuple<FIoChunkId, FIoBuffer>& OutLibraryIoChunk,
+	TArray<FShaderGroupIoChunk>& OutCodeIoChunks,
+	TArray<FShaderGroupIoChunkMap>& OutShaderMaps,
+	TArray<TTuple<FSHAHash, FShaderMapAssetPaths>>& OutShaderMapAssetAssociations)
+{
+	IOSTORE_CPU_SCOPE(ConvertShaderLibrary);
+
+	FShaderLibraryFileInfo LibraryFileInfo;
+	if (!LibraryFileInfo.ParseFromFilename(InFilename))
+	{
+		return false;
+	}
+
+	FSerializedShaderArchiveContainer SerializedShaders;
+	if (!SerializedShaders.Load(InFilename, InChunkId, PackageStore))
+	{
+		return false;
+	}
+
+	const FString AssetInfoFilename = FPaths::GetPath(InFilename) / LibraryFileInfo.GetAssetInfoFilename();
+	TMap<FSHAHash, FShaderMapAssetPaths> ShaderCodeToAssets;
+	if (!LoadShaderAssetInfo(AssetInfoFilename, PackageStore && InChunkId.IsValid() ? PackageStore : nullptr, ShaderCodeToAssets))
+	{
+		UE_LOG(LogIoStore, Error, TEXT("Failed loading asset asset info file '%s'"), *AssetInfoFilename);
+		return false;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*LibraryFileInfo.LibraryName);
+
+	// Create IoStore code archived for all serialized shaders. This will organize the shaders into groups.
+	FIoStoreShaderCodeArchiveHeader IoStoreLibraryHeader;
+	FIoStoreShaderCodeArchive::CreateIoStoreShaderCodeArchiveHeader(LibraryFileInfo.FormatName, SerializedShaders, IoStoreLibraryHeader);
+	checkf(SerializedShaders.ShaderEntries.Num() == IoStoreLibraryHeader.ShaderEntries.Num(), TEXT("IoStore header has different number of shaders (%d) than the original library (%d)"),
+		IoStoreLibraryHeader.ShaderEntries.Num(), SerializedShaders.ShaderEntries.Num());
+	checkf(SerializedShaders.ShaderMapEntries.Num() == IoStoreLibraryHeader.ShaderMapEntries.Num(), TEXT("IoStore header has different number of shadermaps (%d) than the original library (%d)"),
+		IoStoreLibraryHeader.ShaderMapEntries.Num(), SerializedShaders.ShaderMapEntries.Num());
+
+	// Load all the shaders, decompress them and recompress into groups. Each code chunk is shader group chunk now.
+	// This also updates group's compressed size, the only value left to calculate.
+	int32 GroupCount = IoStoreLibraryHeader.ShaderGroupEntries.Num();
+	OutCodeIoChunks.SetNum(GroupCount);
+	FCriticalSection DiskArchiveAccess;
+	ParallelFor(OutCodeIoChunks.Num(),
+		[&OutCodeIoChunks, &IoStoreLibraryHeader, &DiskArchiveAccess, &SerializedShaders, InShaderOodleCompressor, InShaderOodleLevel](int32 GroupIndex)
+		{
+			FIoStoreShaderGroupEntry& Group = IoStoreLibraryHeader.ShaderGroupEntries[GroupIndex];
+			uint8* UncompressedGroupMemory = reinterpret_cast<uint8*>(FMemory::Malloc(Group.UncompressedSize));
+			check(UncompressedGroupMemory);
+
+			int32 SmallestShaderInGroupByOrdinal = MAX_int32;
+			uint8* ShaderStart = UncompressedGroupMemory;
+			// Not worth to special-case for group size of 1 (by converting to copy) - such groups are very fast to decompress and recompress.
+			for (uint32 IdxShaderInGroup = 0; IdxShaderInGroup < Group.NumShaders; ++IdxShaderInGroup)
+			{
+				const int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShaderInGroup];
+				SmallestShaderInGroupByOrdinal = FMath::Min(SmallestShaderInGroupByOrdinal, ShaderIndex);
+				const FIoStoreShaderCodeEntry& Shader = IoStoreLibraryHeader.ShaderEntries[ShaderIndex];
+
+				checkf((reinterpret_cast<uint64>(ShaderStart) - reinterpret_cast<uint64>(UncompressedGroupMemory)) == Shader.UncompressedOffsetInGroup,
+					TEXT("Shader uncompressed offset in group does not agree with its actual placement: Shader.UncompressedOffsetInGroup=%llu, actual=%llu"),
+					Shader.UncompressedOffsetInGroup, (reinterpret_cast<uint64>(ShaderStart) - reinterpret_cast<uint64>(UncompressedGroupMemory))
+				);
+
+				// load and decompress the shader at the desired offset
+				ShaderStart = SerializedShaders.LoadAndDecompressShader(ShaderStart, ShaderIndex);
+			}
+
+			checkf((reinterpret_cast<uint64>(ShaderStart) - reinterpret_cast<uint64>(UncompressedGroupMemory)) == Group.UncompressedSize,
+				TEXT("Uncompressed shader group size does not agree with the actual results (Group.UncompressedSize=%llu, actual=%llu)"),
+				Group.UncompressedSize, (reinterpret_cast<uint64>(ShaderStart) - reinterpret_cast<uint64>(UncompressedGroupMemory)));
+
+			// now compress the whole group
+			int64 CompressedGroupSize = 0;
+			uint8* CompressedShaderGroupMemory = nullptr;
+			ShaderCodeArchive::CompressShaderWithOodle(nullptr, CompressedGroupSize, UncompressedGroupMemory, Group.UncompressedSize, InShaderOodleCompressor, InShaderOodleLevel);
+			checkf(CompressedGroupSize > 0, TEXT("CompressedGroupSize estimate seems wrong (%lld)"), CompressedGroupSize);
+
+			CompressedShaderGroupMemory = reinterpret_cast<uint8*>(FMemory::Malloc(CompressedGroupSize));
+			bool bCompressed = ShaderCodeArchive::CompressShaderWithOodle(CompressedShaderGroupMemory, CompressedGroupSize, UncompressedGroupMemory, Group.UncompressedSize, InShaderOodleCompressor, InShaderOodleLevel);
+			checkf(bCompressed, TEXT("We could not compress the shader group after providing an estimated memory."));
+
+			// Write out IoChunk for current shader group
+			{
+				FShaderGroupIoChunk& OutCodeIoChunk = OutCodeIoChunks[GroupIndex];
+				OutCodeIoChunk.ChunkId = IoStoreLibraryHeader.ShaderGroupIoHashes[GroupIndex];
+				// This value is the load order factor for the group (the smaller, the more likely), that IoStore will use to sort the chunks.
+				// We calculate it as the smallest shader index in the group, which shouldn't be bad. Arguably a better way would be to get the lowest-numbered shadermap that references _any_ shader in the group, 
+				// but it's much, much slower to calculate and the resulting order would be likely the same/similar most of the time
+				checkf(SmallestShaderInGroupByOrdinal >= 0 && SmallestShaderInGroupByOrdinal < IoStoreLibraryHeader.ShaderEntries.Num(), TEXT("SmallestShaderInGroupByOrdinal has an invalid value of %d (not within [0, %d) range as expected)"),
+					SmallestShaderInGroupByOrdinal, IoStoreLibraryHeader.ShaderEntries.Num());
+				OutCodeIoChunk.LoadOrderFactor = static_cast<uint32>(SmallestShaderInGroupByOrdinal);
+
+				// Copy shader group payload into IoBuffer
+				if (CompressedGroupSize < Group.UncompressedSize)
+				{
+					OutCodeIoChunk.CodeIoBuffer = FIoBuffer(CompressedGroupSize);
+					FMemory::Memcpy(OutCodeIoChunk.CodeIoBuffer.GetData(), CompressedShaderGroupMemory, CompressedGroupSize);
+					Group.CompressedSize = CompressedGroupSize;
+				}
+				else
+				{
+					// store uncompressed (unlikely, but happens for a 200-byte sized shader that happens to get its own group)
+					OutCodeIoChunk.CodeIoBuffer = FIoBuffer(Group.UncompressedSize);
+					FMemory::Memcpy(OutCodeIoChunk.CodeIoBuffer.GetData(), UncompressedGroupMemory, Group.UncompressedSize);
+					Group.CompressedSize = Group.UncompressedSize;
+				}
+			}
+
+			FMemory::Free(UncompressedGroupMemory);
+			FMemory::Free(CompressedShaderGroupMemory);
+		},
+		EParallelForFlags::Unbalanced
+	);
+
+	// Calculate and log stats
+	int64 TotalUncompressedSizeViaGroups = 0;	// calculate total uncompressed size twice for a sanity check
 	int64 TotalUncompressedSizeViaShaders = 0;
 	int64 TotalIndividuallyCompressedSize = 0;
 	int64 TotalGroupCompressedSize = 0;
-
 	for (int32 IdxGroup = 0, NumGroups = IoStoreLibraryHeader.ShaderGroupEntries.Num(); IdxGroup < NumGroups; ++IdxGroup)
 	{
-		const FIoStoreShaderGroupEntry& Group = IoStoreLibraryHeader.ShaderGroupEntries[IdxGroup];
+		FIoStoreShaderGroupEntry& Group = IoStoreLibraryHeader.ShaderGroupEntries[IdxGroup];
 		TotalGroupCompressedSize += Group.CompressedSize;
 		TotalUncompressedSizeViaGroups += Group.UncompressedSize;
 
@@ -304,265 +356,35 @@ static void ValidateAndLogShaderGroupStats(
 
 	UE_LOG(LogIoStore, Display,
 		TEXT("%s(%s): Recompressed %d shaders as %d groups. Library size changed from %lld KB (%.2f : 1 ratio) to %lld KB (%.2f : 1 ratio), %.2f%% of previous."),
-		*LibraryNameInfo.GetLibraryName(),
-		*LibraryNameInfo.ShaderPlatformName.ToString(),
+		*LibraryFileInfo.LibraryName,
+		*LibraryFileInfo.FormatName.ToString(),
 		SerializedShaders.ShaderEntries.Num(),
 		IoStoreLibraryHeader.ShaderGroupEntries.Num(),
 		TotalIndividuallyCompressedSize / 1024,
-		TotalIndividuallyCompressedSize > 0 ? static_cast<double>(TotalUncompressedSizeViaShaders) / static_cast<double>(TotalIndividuallyCompressedSize) : 0.0,
+		static_cast<double>(TotalUncompressedSizeViaShaders) / static_cast<double>(TotalIndividuallyCompressedSize),
 		TotalGroupCompressedSize / 1024,
-		TotalGroupCompressedSize > 0 ? static_cast<double>(TotalUncompressedSizeViaShaders) / static_cast<double>(TotalGroupCompressedSize) : 0.0,
-		TotalIndividuallyCompressedSize > 0 ? 100.0 * static_cast<double>(TotalGroupCompressedSize) / static_cast<double>(TotalIndividuallyCompressedSize) : 0.0
-	);
-}
-
-static bool ParseIoStoreShaderLibraryName(FShaderLibraryNameInfo& OutLibraryNameInfo, const TCHAR* InFilename)
-{
-	if (!OutLibraryNameInfo.ParseFromFilename(InFilename))
-	{
-		UE_LOG(LogIoStore, Error, TEXT("Invalid shader code library filename '%s'."), InFilename);
-		return false;
-	}
-	return true;
-}
-
-FIoStoreShaderLibraryProcessor::FIoStoreShaderLibraryProcessor()
-{
-	// Explicit default constructor to ensure AllMonolithicShaderArchives and AllAssignedSerializedShaders need their full type declaration only in this file
-}
-
-FIoStoreShaderLibraryProcessor::~FIoStoreShaderLibraryProcessor()
-{
-	// Explicit default destructor to ensure AllMonolithicShaderArchives and AllAssignedSerializedShaders need their full type declaration only in this file
-}
-
-bool FIoStoreShaderLibraryProcessor::LoadSerializedShaders(
-	const FContainerTargetFile& TargetFile, FSerializedShaderArchiveBuffer& OutSerializedShaders, bool bIncludeTypeInfo, FShaderLibraryNameInfo* OutNameInfo)
-{
-	const TCHAR* InFilename = *TargetFile.NormalizedSourcePath;
-
-	// Convert shader format and platform name from *.ushaderbytecode filename
-	FShaderLibraryNameInfo LibraryNameInfo;
-	if (!ParseIoStoreShaderLibraryName(LibraryNameInfo, InFilename))
-	{
-		return false;
-	}
-
-	if (OutNameInfo)
-	{
-		*OutNameInfo = LibraryNameInfo;
-	}
-
-	// If this is a proxy target file, don't load anything and just return the output library name
-	const bool bIsProxyTargetFile = FPathViews::GetPath(InFilename).IsEmpty();
-	if (bIsProxyTargetFile)
-	{
-		return true;
-	}
-
-	// Load serialized shaders from *.ushaderbytecode file
-	FCookedPackageStore* CurrentPackageStore = PackageStore;
-	if (!OutSerializedShaders.LoadFromTargetFile(InFilename, &TargetFile, CurrentPackageStore))
-	{
-		return false;
-	}
-
-	if (CurrentPackageStore && !TargetFile.ChunkId.IsValid())
-	{
-		CurrentPackageStore = nullptr;
-	}
-
-	// Load *.assetinfo.json file for the specified input shader library and store its content in the ShaderMapAssetAssociations container
-	{
-		const FString AssetInfoFilename = FPaths::GetPath(InFilename) / LibraryNameInfo.GetAssetInfoFilename();
-		if (!LoadShaderAssetInfo(AssetInfoFilename, CurrentPackageStore, OutSerializedShaders.GetShaderMapAssetAssociations()))
-		{
-			UE_LOG(LogIoStore, Error, TEXT("Failed loading shader asset info file '%s'"), *AssetInfoFilename);
-			return false;
-		}
-	}
-
-#if WITH_EDITORONLY_DATA
-	// Load *.stinfo file for the specified input shader library
-	if (bIncludeTypeInfo)
-	{
-		const FString TypeInfoFilename = FPaths::GetPath(InFilename) / LibraryNameInfo.GetTypeInfoFilename();
-		if (!LoadShaderTypeInfo(TypeInfoFilename, CurrentPackageStore, OutSerializedShaders.ShaderTypes))
-		{
-			UE_LOG(LogIoStore, Error, TEXT("Failed loading shader type info file '%s'"), *TypeInfoFilename);
-			return false;
-		}
-	}
-#endif
-
-	return true;
-}
-
-static TArray<uint8> DecompressGroupedShaders(
-	const FIoStoreShaderCodeArchiveHeader& IoStoreLibraryHeader,
-	const FIoStoreShaderGroupEntry& Group,
-	const FSerializedShaderArchiveBuffer& SerializedShaders,
-	int32& OutSmallestShaderInGroupByOrdinal)
-{
-	TArray<uint8> UncompressedGroupMemory;
-	UncompressedGroupMemory.Reserve(Group.UncompressedSize);
-	const uint64 UncompressedGroupMemoryPtr = reinterpret_cast<uint64>(UncompressedGroupMemory.GetData());
-
-	int32 SmallestShaderInGroupByOrdinal = MAX_int32;
-
-	{
-		// Not worth to special-case for group size of 1 (by converting to copy) - such groups are very fast to decompress and recompress.
-		const uint8* UncompressedShaderStart = UncompressedGroupMemory.GetData();
-		for (uint32 IdxShaderInGroup = 0; IdxShaderInGroup < Group.NumShaders; ++IdxShaderInGroup)
-		{
-			const int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[Group.ShaderIndicesOffset + IdxShaderInGroup];
-			SmallestShaderInGroupByOrdinal = FMath::Min(SmallestShaderInGroupByOrdinal, ShaderIndex);
-			const FIoStoreShaderCodeEntry& Shader = IoStoreLibraryHeader.ShaderEntries[ShaderIndex];
-
-			checkf((reinterpret_cast<uint64>(UncompressedShaderStart) - UncompressedGroupMemoryPtr) == Shader.UncompressedOffsetInGroup,
-				TEXT("Shader uncompressed offset in group does not agree with its actual placement: Shader.UncompressedOffsetInGroup=%llu, actual=%llu"),
-				Shader.UncompressedOffsetInGroup, (reinterpret_cast<uint64>(UncompressedShaderStart) - UncompressedGroupMemoryPtr)
-			);
-
-			// Load and decompress the shader at the desired offset
-			SerializedShaders.DecompressShaderFromLibraryBuffer(ShaderIndex, UncompressedGroupMemory);
-			UncompressedShaderStart = UncompressedGroupMemory.GetData() + UncompressedGroupMemory.Num();
-		}
-
-		checkf((reinterpret_cast<uint64>(UncompressedShaderStart) - UncompressedGroupMemoryPtr) == Group.UncompressedSize,
-			TEXT("Uncompressed shader group size does not agree with the actual results (Group.UncompressedSize=%llu, actual=%llu)"),
-			Group.UncompressedSize, (reinterpret_cast<uint64>(UncompressedShaderStart) - UncompressedGroupMemoryPtr));
-	}
-
-	OutSmallestShaderInGroupByOrdinal = SmallestShaderInGroupByOrdinal;
-
-	return UncompressedGroupMemory;
-}
-
-static TArray<uint8> CompressShaderGroup(
-	const uint8* UncompressedGroupMemory,
-	const FIoStoreShaderGroupEntry& Group,
-	FOodleDataCompression::ECompressor InOodleCompressor,
-	FOodleDataCompression::ECompressionLevel InOodleLevel)
-{
-	// Get size estimate for compressed group to allocate memory
-	int64 CompressedGroupSize = 0;
-	ShaderCodeArchive::CompressShaderWithOodle(nullptr, CompressedGroupSize, UncompressedGroupMemory, Group.UncompressedSize, InOodleCompressor, InOodleLevel);
-	checkf(CompressedGroupSize > 0, TEXT("CompressedGroupSize estimate seems wrong (%lld)"), CompressedGroupSize);
-	checkf(CompressedGroupSize <= MAX_int32, TEXT("CompressedGroupSize exceeded limit of signed integer (%lld)"), CompressedGroupSize);
-
-	// Now compress shader group
-	TArray<uint8> CompressedGroupMemory;
-	CompressedGroupMemory.SetNumUninitialized(static_cast<int32>(CompressedGroupSize));
-	const bool bCompressed = ShaderCodeArchive::CompressShaderWithOodle(CompressedGroupMemory.GetData(), CompressedGroupSize, UncompressedGroupMemory, Group.UncompressedSize, InOodleCompressor, InOodleLevel);
-	checkf(bCompressed, TEXT("We could not compress the shader group after providing an estimated memory."));
-
-	// Now reduce the output memory to its actual compressed size, since we had to over estimate the allocation. We don't have to shrink the capacity to avoid re-allocating memory.
-	CompressedGroupMemory.SetNum(CompressedGroupSize, EAllowShrinking::No);
-
-	return CompressedGroupMemory;
-}
-
-bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTargetFile& TargetFile, const FSerializedShaderArchiveBuffer& SerializedShaders)
-{
-	const TCHAR* InFilename = *TargetFile.NormalizedSourcePath;
-
-	// Convert shader format and platform name from *.ushaderbytecode filename
-	FShaderLibraryNameInfo LibraryNameInfo;
-	if (!ParseIoStoreShaderLibraryName(LibraryNameInfo, InFilename))
-	{
-		return false;
-	}
-
-	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*LibraryNameInfo.GetLibraryName());
-
-	// Create IoStore code archived for all serialized shaders. This will organize the shaders into groups.
-	FIoStoreShaderCodeArchiveHeader IoStoreLibraryHeader;
-	FIoStoreShaderCodeArchive::CreateIoStoreShaderCodeArchiveHeader(LibraryNameInfo.ShaderPlatformName, SerializedShaders, IoStoreLibraryHeader);
-	checkf(SerializedShaders.ShaderEntries.Num() == IoStoreLibraryHeader.ShaderEntries.Num(), TEXT("IoStore header has different number of shaders (%d) than the original library (%d)"),
-		IoStoreLibraryHeader.ShaderEntries.Num(), SerializedShaders.ShaderEntries.Num());
-	checkf(SerializedShaders.ShaderMapEntries.Num() == IoStoreLibraryHeader.ShaderMapEntries.Num(), TEXT("IoStore header has different number of shadermaps (%d) than the original library (%d)"),
-		IoStoreLibraryHeader.ShaderMapEntries.Num(), SerializedShaders.ShaderMapEntries.Num());
-
-	// Load all the shaders, decompress them and recompress into groups. Each code chunk is shader group chunk now.
-	// This also updates group's compressed size, the only value left to calculate.
-	const int32 GroupCount = IoStoreLibraryHeader.ShaderGroupEntries.Num();
-	CodeIoChunks.SetNum(GroupCount);
-
-	ParallelFor(CodeIoChunks.Num(),
-		[this, &IoStoreLibraryHeader, &SerializedShaders](int32 GroupIndex)
-		{
-			FIoStoreShaderGroupEntry& Group = IoStoreLibraryHeader.ShaderGroupEntries[GroupIndex];
-
-			// Decompress all individual shaders of the current group
-			int32 SmallestShaderInGroupByOrdinal = MAX_int32;
-			const TArray<uint8> UncompressedGroupMemory = DecompressGroupedShaders(IoStoreLibraryHeader, Group, SerializedShaders, SmallestShaderInGroupByOrdinal);
-
-			// Now compress the whole group
-			const TArray<uint8> CompressedGroupMemory = CompressShaderGroup(UncompressedGroupMemory.GetData(), Group, this->ShaderOodleCompressor, this->ShaderOodleLevel);
-			const uint32 CompressedGroupMemorySize = static_cast<uint32>(CompressedGroupMemory.Num());
-
-			// Write out IoChunk for current shader group
-			{
-				FShaderGroupIoChunk& OutCodeIoChunk = this->CodeIoChunks[GroupIndex];
-				OutCodeIoChunk.ChunkId = IoStoreLibraryHeader.ShaderGroupIoHashes[GroupIndex];
-				// This value is the load order factor for the group (the smaller, the more likely), that IoStore will use to sort the chunks.
-				// We calculate it as the smallest shader index in the group, which shouldn't be bad. Arguably a better way would be to get the lowest-numbered shadermap that references _any_ shader in the group, 
-				// but it's much, much slower to calculate and the resulting order would be likely the same/similar most of the time
-				checkf(SmallestShaderInGroupByOrdinal >= 0 && SmallestShaderInGroupByOrdinal < IoStoreLibraryHeader.ShaderEntries.Num(), TEXT("SmallestShaderInGroupByOrdinal has an invalid value of %d (not within [0, %d) range as expected)"),
-					SmallestShaderInGroupByOrdinal, IoStoreLibraryHeader.ShaderEntries.Num());
-				OutCodeIoChunk.LoadOrderFactor = static_cast<uint32>(SmallestShaderInGroupByOrdinal);
-
-				// Copy shader group payload into IoBuffer
-				if (CompressedGroupMemorySize < Group.UncompressedSize)
-				{
-					OutCodeIoChunk.CodeIoBuffer = FIoBuffer(CompressedGroupMemorySize);
-					FMemory::Memcpy(OutCodeIoChunk.CodeIoBuffer.GetData(), CompressedGroupMemory.GetData(), CompressedGroupMemorySize);
-					Group.CompressedSize = CompressedGroupMemorySize;
-				}
-				else
-				{
-					// store uncompressed (unlikely, but happens for a 200-byte sized shader that happens to get its own group)
-					OutCodeIoChunk.CodeIoBuffer = FIoBuffer(Group.UncompressedSize);
-					FMemory::Memcpy(OutCodeIoChunk.CodeIoBuffer.GetData(), UncompressedGroupMemory.GetData(), Group.UncompressedSize);
-					Group.CompressedSize = Group.UncompressedSize;
-				}
-			}
-		},
-		EParallelForFlags::Unbalanced
+		static_cast<double>(TotalUncompressedSizeViaShaders) / static_cast<double>(TotalGroupCompressedSize),
+		100.0 * static_cast<double>(TotalGroupCompressedSize) / static_cast<double>(TotalIndividuallyCompressedSize)
 	);
 
-	// Calculate and log stats
-	ValidateAndLogShaderGroupStats(LibraryNameInfo, IoStoreLibraryHeader, SerializedShaders);
-
-	// Override IoChunk for shader library header.
-	// The old ChunkId was for serialized shaders, but now we store FIoStoreShaderCodeArchive for this target file, so use a new ChunkId.
-	// The name that generates the ChunkId (a hash rather) needs to match an exact name pattern that is later reconstructed when the pakchunk is mounted.
-	// See FNamedShaderLibrary::OnPakFileMounted()
-	{
-		FLargeMemoryWriter IoStoreLibraryAr(0, true);
-		FIoStoreShaderCodeArchive::SaveIoStoreShaderCodeArchive(IoStoreLibraryHeader, IoStoreLibraryAr);
-		TargetFile.ChunkId = FIoStoreShaderCodeArchive::GetShaderCodeArchiveChunkId(LibraryNameInfo.ChunkName, FName(LibraryNameInfo.GetFormatAndPlatformName()));
-		TargetFile.SourceSize = static_cast<uint64>(IoStoreLibraryAr.TotalSize());
-		TargetFile.SourceBuffer.Emplace(FIoBuffer(FIoBuffer::AssumeOwnership, IoStoreLibraryAr.ReleaseOwnership(), TargetFile.SourceSize));
-
-		// Log the shader code archive name with its ChunkId and its target filename, so we can match it with the shader library at runtime if needed.
-		UE_LOG(LogIoStore, Display, TEXT("Save IoStoreShaderCodeArchive '%s-%s' with ChunkId '%s' for target file '%s'"),
-			*LibraryNameInfo.ChunkName, *LibraryNameInfo.GetFormatAndPlatformName(), *LexToString(TargetFile.ChunkId), *TargetFile.NormalizedSourcePath);
-	}
+	FLargeMemoryWriter IoStoreLibraryAr(0, true);
+	FIoStoreShaderCodeArchive::SaveIoStoreShaderCodeArchive(IoStoreLibraryHeader, IoStoreLibraryAr);
+	OutLibraryIoChunk.Key = FIoStoreShaderCodeArchive::GetShaderCodeArchiveChunkId(LibraryFileInfo.LibraryName, LibraryFileInfo.FormatName);
+	int64 TotalSize = IoStoreLibraryAr.TotalSize();
+	OutLibraryIoChunk.Value = FIoBuffer(FIoBuffer::AssumeOwnership, IoStoreLibraryAr.ReleaseOwnership(), TotalSize);
 
 	// Return shadermaps: own hash and array of shader group IoChunk Ids
 	{
-		const int32 ShaderMapCount = IoStoreLibraryHeader.ShaderMapHashes.Num();
-		CodeIoChunkMaps.SetNum(ShaderMapCount);
-		ParallelFor(CodeIoChunkMaps.Num(),
-			[this, &IoStoreLibraryHeader](int32 ShaderMapIndex)
+		int32 ShaderMapCount = IoStoreLibraryHeader.ShaderMapHashes.Num();
+		OutShaderMaps.SetNum(ShaderMapCount);
+		ParallelFor(OutShaderMaps.Num(),
+			[&OutShaderMaps, &IoStoreLibraryHeader](int32 ShaderMapIndex)
 			{
-				FShaderGroupIoChunkMap& OutShaderMap = this->CodeIoChunkMaps[ShaderMapIndex];
+				FShaderGroupIoChunkMap& OutShaderMap = OutShaderMaps[ShaderMapIndex];
 				OutShaderMap.ShaderMapHash = IoStoreLibraryHeader.ShaderMapHashes[ShaderMapIndex];
 				const FIoStoreShaderMapEntry& ShaderMapEntry = IoStoreLibraryHeader.ShaderMapEntries[ShaderMapIndex];
 				int32 LookupIndexEnd = ShaderMapEntry.ShaderIndicesOffset + ShaderMapEntry.NumShaders;
-				OutShaderMap.ShaderGroupChunkIds.Reserve(ShaderMapEntry.NumShaders); // worst-case, 1 group == 1 shader
+				OutShaderMap.ShaderGroupChunkIds.Reserve(ShaderMapEntry.NumShaders);	// worst-case, 1 group == 1 shader
 				for (int32 ShaderLookupIndex = ShaderMapEntry.ShaderIndicesOffset; ShaderLookupIndex < LookupIndexEnd; ++ShaderLookupIndex)
 				{
 					int32 ShaderIndex = IoStoreLibraryHeader.ShaderIndices[ShaderLookupIndex];
@@ -574,198 +396,37 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 		);
 	}
 
+	// Return associations between shader maps and all their asset paths
+	OutShaderMapAssetAssociations.Reserve(ShaderCodeToAssets.Num());
+	for (auto& KV : ShaderCodeToAssets)
+	{
+		OutShaderMapAssetAssociations.Emplace(KV.Key, MoveTemp(KV.Value));
+	}
+
 	return true;
 }
 
-// Invokes TargetFileCallback on each ShaderCodeLibrary entry in all container targets.
-static void ForEachShaderCodeLibraryTargetFile(const TArrayView<FContainerTargetSpec*>& ContainerTargets, const TFunction<void(FContainerTargetFile&)>& TargetFileCallback)
-{
-	for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
-	{
-		for (FContainerTargetFile& TargetFile : ContainerTarget->TargetFiles)
-		{
-			if (TargetFile.ChunkType == EContainerChunkType::ShaderCodeLibrary)
-			{
-				TargetFileCallback(TargetFile);
-			}
-		}
-	}
-}
-
-// Returns true if the specified target file refers to a Global shadermap library
-static bool IsTargetFileGlobalShaderLibrary(const FContainerTargetFile& TargetFile)
-{
-	return FPathViews::GetCleanFilename(TargetFile.NormalizedSourcePath).StartsWith(TEXT("ShaderArchive-Global-"));
-}
-
-// Returns true if the specified target file must not be moved during chunk re-assignment.
-// This applies to the global Global shader library. If needed, further conditions can be added here to also include Chunk0 for instance.
-static bool IsTargetFileExcludedFromChunkReassignment(const FContainerTargetFile& TargetFile)
-{
-	return IsTargetFileGlobalShaderLibrary(TargetFile);
-}
-
-// Generate shader chunk name from pakchunk.
-// This needs to match the shader library name that will be loaded through IoStore when pakchunks are mounted at runtime.
-// Format is "ShaderArchive-<PROJECT>_Chunk<ID>-<SHADERFORMAT>-<SHADERPLATFORM>", e.g. "ShaderArchive_Lyra_Chunk0-SF_VULKAN_SM6-VULKAN_SM6".
-static FString GetShaderChunkNameFromPakChunk(const FStringView& PakChunkName, const TCHAR* ProjectName, const TCHAR* InFormatAndPlatformName)
-{
-	int32 ChunkId = 0;
-	FString ChunkIdSuffix;
-	(void)FShaderLibraryNameInfo::ParsePakChunkId(PakChunkName, ChunkId, ChunkIdSuffix);
-	return FString::Printf(TEXT("ShaderArchive-%s_Chunk%d%s-%s"), ProjectName, ChunkId, *ChunkIdSuffix, InFormatAndPlatformName);
-}
-
-// Adds a new container target file that acts as a proxy for shader libraries that are re-assigned to a new container target.
-static FContainerTargetFile* AddShaderLibraryHeaderToContainerTarget(FContainerTargetSpec* ContainerTarget, const FStringView& PakChunkName, const TCHAR* ProjectName, const TCHAR* InFormatAndPlatformName)
-{
-	check(ContainerTarget);
-	FContainerTargetFile& ShaderLibraryTargetFile = ContainerTarget->TargetFiles.AddDefaulted_GetRef();
-	ShaderLibraryTargetFile.ContainerTarget = ContainerTarget;
-	ShaderLibraryTargetFile.NormalizedSourcePath = GetShaderChunkNameFromPakChunk(PakChunkName, ProjectName, InFormatAndPlatformName);
-	ShaderLibraryTargetFile.ChunkType = EContainerChunkType::ShaderCodeLibrary;
-	ShaderLibraryTargetFile.SourceSize = 0llu;
-	ShaderLibraryTargetFile.ChunkId = FIoChunkId::InvalidChunkId;
-	return &ShaderLibraryTargetFile;
-}
-
-// Returns true if the container target has any shader library target file of the specified format.
-static bool HasContainerShaderLibraryFormat(const FContainerTargetSpec& InContainerTarget, FStringView InFormatAndPlatformName)
-{
-	for (const FContainerTargetFile& TargetFile : InContainerTarget.TargetFiles)
-	{
-		if (TargetFile.ChunkType == EContainerChunkType::ShaderCodeLibrary &&
-			TargetFile.NormalizedSourcePath.Contains(InFormatAndPlatformName))
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
-// Returns the name of the project that is being packaged and all target shader-platform formats.
-static bool GetPackagedProjectNameAndTargetFormats(TArrayView<FContainerTargetSpec*> InContainerTargets, FString& OutProjectName, TArray<FString>& OutFormatAndPlatformNames)
-{
-	OutProjectName.Empty();
-	OutFormatAndPlatformNames.Empty();
-
-	// Read project name from command line, since FApp::GetProjectName() returns "UnrealPak" instead of the project that is being packaged and `-ProjectName=` is not a required command line argument.
-	// The first command line argument is always the *.uproject filename.
-	{
-		FString ProjectFilename;
-		const TCHAR* CmdLine = FCommandLine::GetOriginal();
-		if (FParse::Token(CmdLine, ProjectFilename, false, TEXT(' ')))
-		{
-			OutProjectName = FPaths::GetBaseFilename(ProjectFilename);
-		}
-		else
-		{
-			return false;
-		}
-	}
-
-	// Heuristic to find all shader formats relevant for the container targets.
-	ForEachShaderCodeLibraryTargetFile(InContainerTargets, [&OutProjectName, &OutFormatAndPlatformNames](FContainerTargetFile& TargetFile) -> void {
-		FShaderLibraryNameInfo LibraryNameInfo;
-		LibraryNameInfo.ParseFromFilename(*TargetFile.NormalizedSourcePath);
-		OutFormatAndPlatformNames.AddUnique(LibraryNameInfo.GetFormatAndPlatformName());
-	});
-
-	return !OutProjectName.IsEmpty() && !OutFormatAndPlatformNames.IsEmpty();
-}
-
-void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArguments& Arguments, TArrayView<FContainerTargetSpec*> ContainerTargets, FIoStoreShaderLibraryOutput& Output)
+void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArguments& Arguments, TArray<FContainerTargetSpec*>& ContainerTargets, FIoStoreShaderLibraryOutput& Output)
 {
 	IOSTORE_CPU_SCOPE(ProcessShaderLibraries);
 
 	const double LibraryStart = FPlatformTime::Seconds();
-	TArray<FString> FormatAndPlatformNames;
-
-	// Cache input arguments
-	PackageStore = Arguments.PackageStore.Get();
-	ShaderOodleCompressor = Arguments.ShaderOodleCompressor;
-	ShaderOodleLevel = Arguments.ShaderOodleLevel;
-
-	if (IsChunkOverrideEnabled())
-	{
-#if WITH_EDITORONLY_DATA
-		UE_LOG(LogIoStore, Display, TEXT("Shader library chunk override is enabled (r.ShaderCodeLibrary.PakChunkOverride=true)"));
-
-		//@lh-todo:
-		//  We need to generate all target files for ShaderCodeLibrary chunks. The shader library headers for both IAD and non-IAD
-		//  must be put into non-IAD containers, so they are always mounted and immediately installed.
-		//  We shouldn't put those headers into the IAD containers just to move them back out into non-IAD containers.
-		//  Clean up this code so that ProcessShaderLibraryFromTargetFile() can emplace shader library headers
-		//  and shader code entries into separate containers; Also see 'MoveShaderLibraryTOCsToInstalledContainers' below.
-		// Proxy shader library targets
-		{
-			IOSTORE_CPU_SCOPE(ProxyShaderLibraryTargets);
-
-			// Get project name that is being packaged and target formats to generate specific names for the proxy shader library target files.
-			FString ProjectName;
-			if (GetPackagedProjectNameAndTargetFormats(ContainerTargets, ProjectName, FormatAndPlatformNames))
-			{
-				// Add proxy target files for all containers that don't contain a shader library yet.
-				// This provides the shader library targets for pakchunks that were overridden but didn't have an assigned shader library previously.
-				for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
-				{
-					for (const FString& FormatAndPlatformName : FormatAndPlatformNames)
-					{
-						if (!HasContainerShaderLibraryFormat(*ContainerTarget, FormatAndPlatformName))
-						{
-							// Add new proxy target file for shader library, since it doesn't have one in the current container target for this format.
-							FContainerTargetFile* ProxyTargetFile = AddShaderLibraryHeaderToContainerTarget(ContainerTarget, ContainerTarget->Name.ToString(), *ProjectName, *FormatAndPlatformName);
-							UE_LOG(LogIoStore, Display, TEXT("Add shader library proxy target file '%s' to container '%s'"), *ProxyTargetFile->NormalizedSourcePath, *ContainerTarget->Name.ToString());
-						}
-					}
-				}
-			}
-			else
-			{
-				// If no other container had any shader libraries we could obtain the shader formats from,
-				// skip creating proxy targets as there is nothing to re-assign shaders to (e.g. when packaging a Server).
-				UE_LOG(LogIoStore, Display, TEXT("Skipped shader library proxy targets due to missing shader format information from other containers (%d total)"), ContainerTargets.Num());
-			}
-		}
-
-		// Preload all shader archives, so we can re-assign shaders to their targets from monolithic libraries
-		{
-			IOSTORE_CPU_SCOPE(PreloadShaderLibraries);
-			ForEachShaderCodeLibraryTargetFile(ContainerTargets, [this, &Arguments, &Output](FContainerTargetFile& TargetFile) -> void {
-				if (!IsTargetFileExcludedFromChunkReassignment(TargetFile) && !PreloadShaderArchive(TargetFile))
-				{
-					UE_LOG(LogIoStore, Warning, TEXT("Failed preloading shader library '%s'"), *TargetFile.NormalizedSourcePath);
-				}
-			});
-		}
-
-		// Now assign shader archives to their final target files
-		{
-			IOSTORE_CPU_SCOPE(AssignShaderArchives);
-			ForEachShaderCodeLibraryTargetFile(ContainerTargets, [this, &Arguments, &Output](FContainerTargetFile& TargetFile) -> void {
-				if (!IsTargetFileExcludedFromChunkReassignment(TargetFile) && !AssignShaderArchives(TargetFile))
-				{
-					UE_LOG(LogIoStore, Warning, TEXT("Failed assigning shader archives for target library '%s'"), *TargetFile.NormalizedSourcePath);
-				}
-			});
-		}
-#else
-		UE_LOG(LogIoStore, Warning, TEXT("Shader library chunk override is enabled (r.ShaderCodeLibrary.PakChunkOverride=true), but not supported (WITH_EDITORONLY_DATA=0)"));
-#endif // WITH_EDITORONLY_DATA
-	}
-	else
-	{
-		UE_LOG(LogIoStore, Display, TEXT("Shader library chunk override is disabled (r.ShaderCodeLibrary.PakChunkOverride=false)"));
-	}
 
 	{
 		IOSTORE_CPU_SCOPE(ConvertShaderLibraries);
-		ForEachShaderCodeLibraryTargetFile(ContainerTargets, [this, &Arguments, &Output](FContainerTargetFile& TargetFile) -> void {
-			if (!ProcessShaderLibraryFromTargetFile(Arguments, TargetFile, Output))
+		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
+		{
+			for (FContainerTargetFile& TargetFile : ContainerTarget->TargetFiles)
 			{
-				UE_LOG(LogIoStore, Warning, TEXT("Failed converting shader library '%s'"), *TargetFile.NormalizedSourcePath);
+				if (TargetFile.ChunkType == EContainerChunkType::ShaderCodeLibrary)
+				{
+					if (!ProcessShaderLibraryFromTargetFile(Arguments, TargetFile, Output))
+					{
+						UE_LOG(LogIoStore, Warning, TEXT("Failed converting shader library '%s'"), *TargetFile.NormalizedSourcePath);
+					}
+				}
 			}
-		});
+		}
 	}
 
 	{
@@ -779,7 +440,6 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 		}
 	}
 
-	// Transfer ownership of shader information (all previously allocated FShaderInfo entries) to the container targets
 	{
 		IOSTORE_CPU_SCOPE(AddShaderCodeToContainer);
 		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
@@ -788,340 +448,32 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 		}
 	}
 
-	// Finally, move all shader library header chunks from OnDemand containers back into their equivalent standard containers.
-	// This ensures the header (or table-of-content rather) is installed before any shaders are loaded on-demand.
-	// The alternative would be to install the header from the OnDemand container as soon as its mounted,
-	// but that eliminates the purpose of OnDemand data and would unnecessarily increase download sizes.
-	if (IsChunkOverrideEnabled())
-	{
-		IOSTORE_CPU_SCOPE(MoveShaderLibraryTOCsToInstalledContainers);
-
-		auto GetConditionalChunkId = [](const FContainerTargetSpec& InContainerTarget, bool bOnDemandOnly) -> int32
-			{
-				int32 ChunkId = INDEX_NONE;
-				FString ChunkIdSuffix;
-				(void)FShaderLibraryNameInfo::ParsePakChunkId(InContainerTarget.Name.ToString(), ChunkId, ChunkIdSuffix);
-				const bool bIsOnDemandChunk = !ChunkIdSuffix.IsEmpty();
-				return bIsOnDemandChunk == bOnDemandOnly ? ChunkId : INDEX_NONE;
-			};
-
-		auto FindNonOnDemandContainerTarget = [&ContainerTargets, &GetConditionalChunkId](const FContainerTargetSpec& InContainerTarget, int32 InChunkId) -> FContainerTargetSpec*
-			{
-				// Try to find non-OnDemand container with same chunk ID (e.g. "Chunk100" for input container "Chunk100iad")
-				for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
-				{
-					if (GetConditionalChunkId(*ContainerTarget, false) == InChunkId)
-					{
-						return ContainerTarget;
-					}
-				}
-
-				// Otherwise, try to find container for "Chunk0" since that is always mounted
-				constexpr int32 kAlwaysInstalledChunkId = 0;
-				for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
-				{
-					if (GetConditionalChunkId(*ContainerTarget, false) == kAlwaysInstalledChunkId)
-					{
-						return ContainerTarget;
-					}
-				}
-
-				// Failed to find a suitable container
-				return nullptr;
-			};
-
-		for (FContainerTargetSpec* ContainerTarget : ContainerTargets)
-		{
-			if (const int32 ChunkId = GetConditionalChunkId(*ContainerTarget, true); ChunkId != INDEX_NONE)
-			{
-				for (auto Iter = ContainerTarget->TargetFiles.CreateIterator(); Iter; ++Iter)
-				{
-					if (Iter->ChunkType == EContainerChunkType::ShaderCodeLibrary)
-					{
-						// We found a shader code library chunk in an OnDemand container.
-						if (FContainerTargetSpec* NewContainerTarget = FindNonOnDemandContainerTarget(*ContainerTarget, ChunkId))
-						{
-							// Move the target file into the regular container.
-							UE_LOG(LogIoStore, Display, TEXT("Moved ShaderCodeLibrary header '%s' (ChunkId='%s') out of OnDemand container '%s' into regular container '%s'"),
-								*Iter->NormalizedSourcePath, *LexToString(Iter->ChunkId), *ContainerTarget->Name.ToString(), *NewContainerTarget->Name.ToString());
-							NewContainerTarget->TargetFiles.Add(MoveTemp(*Iter));
-							Iter.RemoveCurrent();
-						}
-						else
-						{
-							UE_LOG(LogIoStore, Error, TEXT("Failed to move ShaderCodeLibrary header '%s' (ChunkId='%s') out of OnDemand container '%s'"),
-								*Iter->NormalizedSourcePath, *LexToString(Iter->ChunkId), *ContainerTarget->Name.ToString());
-						}
-					}
-				}
-			}
-		}
-	}
-
-#if WITH_EDITORONLY_DATA
-	// Dump shader chunk re-assignment to text file if debug information is enabled
-	if (IsChunkOverrideEnabled() && IsChunkOverrideDebugEnabled())
-	{
-		for (const FString& FormatAndPlatformName : FormatAndPlatformNames)
-		{
-			const FString DebugLibFolder = FSerializedShaderArchive::MakeDebugDirectory() / FormatAndPlatformName;
-			IFileManager::Get().MakeDirectory(*DebugLibFolder, true);
-			const FString DebugFilename = DebugLibFolder / FString::Printf(TEXT("ShaderChunkOverride-%s.txt"), *FormatAndPlatformName);
-			if (TUniquePtr<FArchive> DebugFileWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*DebugFilename)))
-			{
-				if (!DumpChunkOverrideDebugInfo(FName(FormatAndPlatformName), *DebugFileWriter))
-				{
-					UE_LOG(LogIoStore, Warning, TEXT("Failed to save debug output: '%s'"), *DebugFilename);
-				}
-			}
-		}
-	}
-#endif
-
 	const double LibraryEnd = FPlatformTime::Seconds();
 	UE_LOG(LogIoStore, Display, TEXT("Shaders processed in %.2f seconds"), LibraryEnd - LibraryStart);
 }
 
 bool FIoStoreShaderLibraryProcessor::ProcessShaderLibraryFromTargetFile(const FIoStoreArguments& Arguments, FContainerTargetFile& TargetFile, FIoStoreShaderLibraryOutput& Output)
 {
-	IOSTORE_CPU_SCOPE(ConvertShaderLibrary);
-
 	FContainerTargetSpec* ContainerTarget = TargetFile.ContainerTarget;
 	checkf(ContainerTarget, TEXT("Target file for shader library '%s' is missing its parent node (ContainerTarget is null)"), *TargetFile.NormalizedSourcePath);
 
-	if (IsChunkOverrideEnabled() && !IsTargetFileExcludedFromChunkReassignment(TargetFile))
+	TSet<FShaderInfo*>& ContainerShaderLibraryShaders = ContainerTargetToShaderLibrary.FindOrAdd(ContainerTarget);
+
+	TArray<FShaderGroupIoChunkMap> ShaderMaps;
+	TTuple<FIoChunkId, FIoBuffer> LibraryChunk;
+	TArray<FShaderGroupIoChunk> CodeChunks;
+	TArray<TTuple<FSHAHash, FShaderMapAssetPaths>> ShaderMapAssetAssociations;
+	if (!ConvertToIoStoreShaderLibrary(*TargetFile.NormalizedSourcePath, TargetFile.ChunkId, Arguments.PackageStore.Get(), Arguments.ShaderOodleCompressor, Arguments.ShaderOodleLevel, LibraryChunk, CodeChunks, ShaderMaps, ShaderMapAssetAssociations))
 	{
-#if WITH_EDITORONLY_DATA
-		// Find shader archive that was assigned to the current target file and convert it into an IoStore shader library
-		if (TUniquePtr<FSerializedShaderArchiveBuffer> const* SerializedShaders = AllAssignedSerializedShaders.Find(&TargetFile))
-		{
-			if (!ConvertToIoStoreShaderLibrary(TargetFile, **SerializedShaders))
-			{
-				return false;
-			}
-		}
-		else
-		{
-			return true; // Ok, no shader library assigned to this targe file
-		}
-#else
-		ensureMsgf(false, TEXT("Cannot re-assign shader archives, because WITH_EDITORONLY_DATA=0"));
 		return false;
-#endif // WITH_EDITORONLY_DATA
 	}
-	else
-	{
-		// Without chunk override, convert shader library directly from archive chunk to pakchunk
-		FShaderLibraryNameInfo LibraryNameInfo;
-		FSerializedShaderArchiveBuffer SerializedShaders;
-		if (!LoadSerializedShaders(TargetFile, SerializedShaders, false, &LibraryNameInfo))
-		{
-			return false;
-		}
-		ShaderMapAssetAssociations.Append(SerializedShaders.GetShaderMapAssetAssociations());
+	TargetFile.ChunkId = LibraryChunk.Key;
+	TargetFile.SourceBuffer.Emplace(LibraryChunk.Value);
+	TargetFile.SourceSize = LibraryChunk.Value.GetSize();
 
-		// Keep track of old and new pakchunks if debug information is enabled (also for non-chunked targets)
-		if (IsChunkOverrideDebugEnabled())
-		{
-			AddShaderMapsToPakChunkDebugInfo(TargetFile, SerializedShaders, FName(LibraryNameInfo.GetFormatAndPlatformName()), ChunkAssignment_Old | ChunkAssignment_New);
-		}
-
-		if (!ConvertToIoStoreShaderLibrary(TargetFile, SerializedShaders))
-		{
-			return false;
-		}
-	}
-
-	const bool bIsGlobalShaderLibrary = IsTargetFileGlobalShaderLibrary(TargetFile);
+	const bool bIsGlobalShaderLibrary = FPaths::GetCleanFilename(TargetFile.NormalizedSourcePath).StartsWith(TEXT("ShaderArchive-Global-"));
 	const FShaderInfo::EShaderType ShaderType = bIsGlobalShaderLibrary ? FShaderInfo::Global : FShaderInfo::Normal;
-	FlushCodeIoChunks(ContainerTarget, Output, ShaderType);
-
-	return true;
-}
-
-#if WITH_EDITORONLY_DATA
-
-bool FIoStoreShaderLibraryProcessor::PreloadShaderArchive(const FContainerTargetFile& TargetFile)
-{
-	// Preload serialized shader archive for target file
-	FShaderLibraryNameInfo LibraryNameInfo;
-	FSerializedShaderArchiveBuffer SerializedShaders;
-	const bool bIncludeTypeInfo = true;
-	if (!LoadSerializedShaders(TargetFile, SerializedShaders, bIncludeTypeInfo, &LibraryNameInfo))
-	{
-		return false;
-	}
-	ShaderMapAssetAssociations.Append(SerializedShaders.GetShaderMapAssetAssociations());
-
-	// Append serialized shaders to monolithic library so we can later create new chunks from it
-	TUniquePtr<FEditorShaderCodeArchive>& MonolithicShaderArchive = AllMonolithicShaderArchives.FindOrAdd(LibraryNameInfo.GetFormatAndPlatformName());
-	if (!MonolithicShaderArchive)
-	{
-		MonolithicShaderArchive = TUniquePtr<FEditorShaderCodeArchive>(new FEditorShaderCodeArchive(FName(LibraryNameInfo.GetFormatAndPlatformName())));
-	}
-	MonolithicShaderArchive->AppendFromArchive(SerializedShaders, SerializedShaders.GetShaderCodeView(), ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook);
-
-	// Keep track of old and new pakchunks if debug information is enabled
-	if (IsChunkOverrideDebugEnabled())
-	{
-		AddShaderMapsToPakChunkDebugInfo(TargetFile, SerializedShaders, FName(LibraryNameInfo.GetFormatAndPlatformName()), ChunkAssignment_Old);
-	}
-
-	return true;
-}
-
-void FIoStoreShaderLibraryProcessor::AddShaderMapsToPakChunkDebugInfo(
-	const FContainerTargetFile& TargetFile, const FSerializedShaderArchiveBuffer& SerializedShaders,
-	FName FormatAndPlatformName, int32 ChunkAssignmentType)
-{
-	check(TargetFile.ContainerTarget);
-	FMonolithicArchiveDebugInfo& DebugInfo = ChunkAssignmentDebugInfo.FindOrAdd(FormatAndPlatformName);
-	for (const FSHAHash& ShaderMapHash : SerializedShaders.ShaderMapHashes)
-	{
-		FChunkAssignmentInfo& ShaderMapInfo = DebugInfo.ShaderMaps.FindOrAdd(ShaderMapHash);
-		if ((ChunkAssignmentType & ChunkAssignment_New) != 0)
-		{
-			ShaderMapInfo.NewPakChunks.Add(TargetFile.ContainerTarget->Name);
-		}
-		if ((ChunkAssignmentType & ChunkAssignment_Old) != 0)
-		{
-			ShaderMapInfo.OldPakChunks.Add(TargetFile.ContainerTarget->Name);
-		}
-	}
-}
-
-bool FIoStoreShaderLibraryProcessor::DumpChunkOverrideDebugInfo(FName FormatAndPlatformName, FArchive& Ar)
-{
-	if (!ChunkAssignmentDebugInfo.Contains(FormatAndPlatformName))
-	{
-		return false;
-	}
-
-	// Generate debug output text
-	FString DebugOutput;
-
-	auto AppendPakChunkNames = [&DebugOutput](const TCHAR* InListName, const TArray<FName>& InPakChunks) -> void
-		{
-			DebugOutput.Appendf(TEXT("\n  %s:"), InListName);
-			if (InPakChunks.IsEmpty())
-			{
-				DebugOutput.Append(TEXT(" <None>"));
-			}
-			else
-			{
-				for (const FName& PakChunk : InPakChunks)
-				{
-					DebugOutput.Appendf(TEXT(" '%s'"), *PakChunk.ToString());
-				}
-			}
-		};
-
-	auto IsAssignmentUnchanged = [](const FChunkAssignmentInfo& InAssignment) -> bool
-		{
-			if (InAssignment.OldPakChunks.Num() != InAssignment.NewPakChunks.Num())
-			{
-				return false;
-			}
-			for (const FName& OldName : InAssignment.OldPakChunks)
-			{
-				if (!InAssignment.NewPakChunks.Contains(OldName))
-				{
-					return false;
-				}
-			}
-			return true;
-		};
-
-	for (const TPair<FSHAHash, FChunkAssignmentInfo>& Pair : ChunkAssignmentDebugInfo[FormatAndPlatformName].ShaderMaps)
-	{
-		DebugOutput.Appendf(TEXT("%s {"), *Pair.Key.ToString());
-		if (IsAssignmentUnchanged(Pair.Value))
-		{
-			AppendPakChunkNames(TEXT("Unchanged"), Pair.Value.OldPakChunks);
-		}
-		else
-		{
-			AppendPakChunkNames(TEXT("Old"), Pair.Value.OldPakChunks);
-			AppendPakChunkNames(TEXT("New"), Pair.Value.NewPakChunks);
-		}
-		DebugOutput.Append(TEXT("\n}\n"));
-	}
-
-	// Write debug output to file
-	FTCHARToUTF8 DebugOutputUtf8Converter(*DebugOutput);
-	Ar.Serialize(const_cast<UTF8CHAR*>(reinterpret_cast<const UTF8CHAR*>(DebugOutputUtf8Converter.Get())), DebugOutputUtf8Converter.Length());
-
-	return true;
-}
-
-bool FIoStoreShaderLibraryProcessor::AssignShaderArchives(const FContainerTargetFile& TargetFile)
-{
-	// Convert shader format and platform name from *.ushaderbytecode filename
-	FShaderLibraryNameInfo LibraryNameInfo;
-	if (!ParseIoStoreShaderLibraryName(LibraryNameInfo, *TargetFile.NormalizedSourcePath))
-	{
-		return false;
-	}
-
-	// Get container for current target file and extract ChunkId from it
-	const FContainerTargetSpec* ContainerTarget = TargetFile.ContainerTarget;
-	check(ContainerTarget);
-
-	// Gather all package names in container target
-	TSet<FName> PackagesInChunk;
-	for (const FCookedPackage* CookedPackage : ContainerTarget->Packages)
-	{
-		PackagesInChunk.Add(CookedPackage->PackageName);
-	}
-
-	// Build intermediate shader archive and assign relevant shaders from preloaded serialized shaders
-	const FString FormatAndPlatformName = LibraryNameInfo.GetFormatAndPlatformName();
-	if (TUniquePtr<FEditorShaderCodeArchive>* FoundMonolithicShaderArchive = AllMonolithicShaderArchives.Find(FormatAndPlatformName))
-	{
-		FEditorShaderCodeArchive* MonolithicShaderArchive = FoundMonolithicShaderArchive->Get();
-		check(MonolithicShaderArchive);
-
-		// Create new chunk for packages.
-		TUniquePtr<FEditorShaderCodeArchive> NewChunkShaderArchive = MonolithicShaderArchive->CreateNamedChunk(LibraryNameInfo.ChunkName, PackagesInChunk);
-		check(NewChunkShaderArchive);
-
-		// Convert constructed intermediate shader archive to final serialized archive with flat buffer
-		TUniquePtr<FSerializedShaderArchiveBuffer> AssignedShaderArchive = TUniquePtr<FSerializedShaderArchiveBuffer>(new FSerializedShaderArchiveBuffer());
-		{
-			if (AssignedShaderArchive->LoadFromEditorArchive(*NewChunkShaderArchive))
-			{
-				// Log stats and debug info for newly assigned shader archive. Without pakchunk override, this is only logged during cooking; see SaveShaderCodeChunk().
-				NewChunkShaderArchive->DumpStatsAndDebugInfo();
-			}
-			else
-			{
-				UE_LOG(LogIoStore, Error, TEXT("Could not serialize shaders from monolithic archive '%s'"), *LibraryNameInfo.GetLibraryName());
-				return false;
-			}
-
-			// Keep track of old and new pakchunks if debug information is enabled
-			if (IsChunkOverrideDebugEnabled())
-			{
-				AddShaderMapsToPakChunkDebugInfo(TargetFile, *AssignedShaderArchive, FName(FormatAndPlatformName), ChunkAssignment_New);
-			}
-		}
-		AllAssignedSerializedShaders.Add(&TargetFile, MoveTemp(AssignedShaderArchive));
-	}
-	else
-	{
-		UE_LOG(LogIoStore, Error, TEXT("Could not find monolithic shader archive for format '%s'"), *FormatAndPlatformName);
-		return false;
-	}
-	return true;
-}
-
-#endif // WITH_EDITORONLY_DATA
-
-void FIoStoreShaderLibraryProcessor::FlushCodeIoChunks(FContainerTargetSpec* ContainerTarget, FIoStoreShaderLibraryOutput& Output, FShaderInfo::EShaderType ShaderType)
-{
-	TSet<FShaderInfo*>& ContainerTargetShaderInfos = ContainerTargetToShaderLibrary.FindOrAdd(ContainerTarget);
-
-	for (const FShaderGroupIoChunk& CodeChunk : CodeIoChunks)
+	for (const FShaderGroupIoChunk& CodeChunk : CodeChunks)
 	{
 		const FIoChunkId& ShaderChunkId = CodeChunk.ChunkId;
 		FShaderInfo* ShaderInfo = ChunkIdToShaderInfoMap.FindRef(ShaderChunkId);
@@ -1155,22 +507,29 @@ void FIoStoreShaderLibraryProcessor::FlushCodeIoChunks(FContainerTargetSpec* Con
 			ShaderInfo->TypeInContainer.Add(ContainerTarget, ShaderType);
 		}
 
-		ContainerTargetShaderInfos.Add(ShaderInfo);
+		ContainerShaderLibraryShaders.Add(ShaderInfo);
 	}
 
-	for (FShaderGroupIoChunkMap& ShaderMap : CodeIoChunkMaps)
+	for (const TTuple<FSHAHash, FShaderMapAssetPaths>& ShaderMapAssetAssociation : ShaderMapAssetAssociations)
+	{
+		for (const FName& PackageName : ShaderMapAssetAssociation.Value)
+		{
+			TSet<FSHAHash>& PackageShaderMaps = PackageNameToShaderMaps.FindOrAdd(PackageName);
+			PackageShaderMaps.Add(ShaderMapAssetAssociation.Key);
+		}
+	}
+
+	for (FShaderGroupIoChunkMap& ShaderMap : ShaderMaps)
 	{
 		TArray<FIoChunkId>& ShaderMapChunkIds = ShaderMapToGroupChunkIds.FindOrAdd(ShaderMap.ShaderMapHash);
 		ShaderMapChunkIds.Append(MoveTemp(ShaderMap.ShaderGroupChunkIds));
 	}
 
-	// Reset intermediate data for processing target files
-	CodeIoChunks.Empty();
-	CodeIoChunkMaps.Empty();
+	return true;
 }
 
 // Adds a new entry of type EContainerChunkType::ShaderCode to the specified container target
-static void AddShaderCodeToContainerTarget(FContainerTargetSpec* ContainerTarget, const FShaderInfo& ShaderInfo)
+static void AddShaderCodeToContainerTarget(FContainerTargetSpec* ContainerTarget, FShaderInfo& ShaderInfo)
 {
 	check(ContainerTarget);
 	FContainerTargetFile& ShaderTargetFile = ContainerTarget->TargetFiles.AddDefaulted_GetRef();
@@ -1187,9 +546,9 @@ void FIoStoreShaderLibraryProcessor::UpdatePackageStoreShaders(FCookedPackage* P
 	// 1. Update ShaderInfos with which packages we reference.
 	// 2. Add to packages which shaders we use.
 	// 3. Add to PackageStore what shaders we use.
-	if (const FShaderMapAssetAssociations::FAssociatedAssetData* FindAssetData = ShaderMapAssetAssociations.FindAsset(Package->PackageName))
+	if (const TSet<FSHAHash>* FindShaderMapHashes = PackageNameToShaderMaps.Find(Package->PackageName))
 	{
-		for (const FSHAHash& ShaderMapHash : FindAssetData->ShaderMaps)
+		for (const FSHAHash& ShaderMapHash : *FindShaderMapHashes)
 		{
 			const TArray<FIoChunkId>* FindChunkIds = ShaderMapToGroupChunkIds.Find(ShaderMapHash);
 			if (!FindChunkIds)
@@ -1219,8 +578,8 @@ void FIoStoreShaderLibraryProcessor::UpdatePackageStoreShaders(FCookedPackage* P
 
 void FIoStoreShaderLibraryProcessor::AddAllReferencedShadersToContainerTarget(FContainerTargetSpec* ContainerTarget, FIoStoreShaderLibraryOutput& Output)
 {
-	const TSet<FShaderInfo*>* FoundContainerShaderLibraryShaders = ContainerTargetToShaderLibrary.Find(ContainerTarget);
-	if (!FoundContainerShaderLibraryShaders)
+	const TSet<FShaderInfo*>* FindContainerShaderLibraryShaders = ContainerTargetToShaderLibrary.Find(ContainerTarget);
+	if (!FindContainerShaderLibraryShaders)
 	{
 		// Early exit if package doesn't contain any shaders
 		return;
@@ -1241,7 +600,7 @@ void FIoStoreShaderLibraryProcessor::AddAllReferencedShadersToContainerTarget(FC
 		}
 	}
 
-	for (FShaderInfo* ShaderInfo : *FoundContainerShaderLibraryShaders)
+	for (FShaderInfo* ShaderInfo : *FindContainerShaderLibraryShaders)
 	{
 		FShaderAssociationInfo::FShaderChunkInfoKey ShaderChunkInfoKey = { ContainerTarget->Name, ShaderInfo->ShaderGroupChunk.ChunkId };
 		FShaderAssociationInfo::FShaderChunkInfo& ShaderChunkInfo = Output.AssocInfo.ShaderChunkInfos.Add(ShaderChunkInfoKey);
@@ -1287,7 +646,7 @@ void FIoStoreShaderLibraryProcessor::AddAllReferencedShadersToContainerTarget(FC
 			{
 				ShaderChunkInfo.Type = FShaderAssociationInfo::FShaderChunkInfo::Package;
 
-				for (const FCookedPackage* Package : ShaderInfo->ReferencedByPackages)
+				for (FCookedPackage* Package : ShaderInfo->ReferencedByPackages)
 				{
 					ShaderChunkInfo.ReferencedByPackages.Add(Package->PackageName);
 

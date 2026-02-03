@@ -23,7 +23,6 @@
 #include "RHI.h"
 #include "RHIDefinitions.h"
 #include "Serialization/Archive.h"
-#include "ShaderMapAssetAssociation.h"
 #include "Templates/Function.h"
 #include "Templates/RefCounting.h"
 #include "UObject/NameTypes.h"
@@ -34,6 +33,7 @@ class FShaderMapResource;
 class FShaderMapResourceCode;
 class FShaderPipeline;
 
+using FShaderMapAssetPaths = TSet<FName>;
 class FIoBuffer;
 class FIoChunkId;
 class IPlugin;

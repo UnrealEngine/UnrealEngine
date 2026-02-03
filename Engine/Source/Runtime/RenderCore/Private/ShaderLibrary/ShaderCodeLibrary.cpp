@@ -77,8 +77,6 @@ using namespace UE::ShaderLibrary::Private;
 
 namespace UE::ShaderLibrary::Private
 {
-	using ESaveToDiskTarget = ShaderCodeArchive::ESaveToDiskTarget;
-
 	static FDelegateHandle OnPakFileMountedDelegateHandle;
 	static FDelegateHandle OnPluginMountedDelegateHandle;
 	static FDelegateHandle OnPluginUnmountedDelegateHandle;
@@ -191,37 +189,15 @@ namespace UE::ShaderLibrary::Private
 			return MoveTemp(PresentChunks);
 		}
 
-		// Transforms the chunk Id of the pak file for a named shader library component,
-		// e.g. pakchunk100 and pakchunk100iad must not point to the same ID 100, so the latter one will be transformed to a higher number.
-		TTuple<FString, int32> GetLibraryNameAndChunkId(const FMountedPakFileInfo& MountInfo) const
-		{
-			constexpr int32 kChunkIdSuffixOffsetRange = 100000;
-			constexpr int32 kChunkIdSuffixBitmask = 0xFF;
-
-			FString ChunkLibraryName = GetShaderLibraryNameForChunk(LogicalName, MountInfo.ChunkId);
-			int32 ChunkId = MountInfo.ChunkId;
-
-			// If the pakchunk ID contains a suffix such as "iad", the shader library must have been created as a proxy target file and will also contain that suffix.
-			FString ChunkIdSuffix;
-			uint64 ChunkIdSuffixHash = 0;
-			if (FShaderLibraryNameInfo::ParsePakChunkId(FPaths::GetBaseFilename(MountInfo.PakFilename), ChunkId, ChunkIdSuffix) && !ChunkIdSuffix.IsEmpty())
-			{
-				ChunkLibraryName.Append(ChunkIdSuffix);
-				ChunkIdSuffixHash = CityHash64(reinterpret_cast<const char*>(*ChunkIdSuffix), ChunkIdSuffix.Len() * sizeof(TCHAR));
-				ChunkId += (ChunkIdSuffixHash & kChunkIdSuffixBitmask) * kChunkIdSuffixOffsetRange;
-			}
-
-			return { MoveTemp(ChunkLibraryName), ChunkId };
-		}
-
 		void OnPakFileMounted(const FMountedPakFileInfo& MountInfo, const FString& Directory)
 		{
-			auto [ChunkLibraryName, ChunkId] = GetLibraryNameAndChunkId(MountInfo);
-			if (!GetPresentChunks().Contains(ChunkId))
+			if (!GetPresentChunks().Contains(MountInfo.ChunkId))
 			{
+				FString ChunkLibraryName = GetShaderLibraryNameForChunk(LogicalName, MountInfo.ChunkId);
+
 				// Parts of shader library might be in the UFS (e.g. .metallibs), hence we need to look for them in the
 				// appropriate directory.
-				OpenShaderCode(Directory, ChunkLibraryName, ChunkId);
+				OpenShaderCode(Directory, ChunkLibraryName, MountInfo.ChunkId);
 			}
 		}
 
@@ -879,14 +855,12 @@ public:
 			);
 #endif
 
-		FCoreDelegates::ResolvePackageShaderMaps.BindRaw(this, &FShaderLibrariesCollection::ResolvePackageShaderMapsDelegate);
 		FCoreDelegates::PreloadPackageShaderMaps.BindRaw(this, &FShaderLibrariesCollection::PreloadPackageShaderMapsDelegate);
 		FCoreDelegates::ReleasePreloadedPackageShaderMaps.BindRaw(this, &FShaderLibrariesCollection::ReleasePreloadedPackageShaderMapsDelegate);
 	}
 
 	~FShaderLibrariesCollection()
 	{
-		FCoreDelegates::ResolvePackageShaderMaps.Unbind();
 		FCoreDelegates::PreloadPackageShaderMaps.Unbind();
 		FCoreDelegates::ReleasePreloadedPackageShaderMaps.Unbind();
 
@@ -1385,6 +1359,8 @@ public:
 
 	void CookShaderFormats(TArray<FShaderLibraryCooker::FShaderFormatDescriptor> const& ShaderFormats)
 	{
+		bool bAtLeastOneFormatNeedsDeterminism = false;
+
 		for (const FShaderLibraryCooker::FShaderFormatDescriptor& Descriptor : ShaderFormats)
 		{
 			FName const& Format = Descriptor.ShaderFormat;
@@ -1395,11 +1371,16 @@ public:
 			if (!CodeArchive)
 			{
 				bIsEditorShaderCodeArchiveEmpty = false;
-				CodeArchive = new FEditorShaderCodeArchive(FName(FormatAndPlatformName));
+				CodeArchive = new FEditorShaderCodeArchive(FName(FormatAndPlatformName), Descriptor.bNeedsDeterministicOrder);
 				EditorShaderCodeArchive[Platform] = CodeArchive;
 				EditorArchivePipelines[Platform] = !bNativeFormat;
 			}
 			check(CodeArchive);
+
+			if (Descriptor.bNeedsDeterministicOrder)
+			{
+				bAtLeastOneFormatNeedsDeterminism = true;
+			}
 		}
 		for (const FShaderLibraryCooker::FShaderFormatDescriptor& Descriptor : ShaderFormats)
 		{
@@ -1439,7 +1420,7 @@ public:
 		FEditorShaderCodeArchive* CodeArchive = EditorShaderCodeArchive[Platform];
 		checkf(CodeArchive, TEXT("EditorShaderCodeArchive for (EShaderPlatform)%d is null!"), (int32)Platform);
 
-		CodeArchive->AddShaderCode(Code, AssociatedAssets, ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook, &CodeStats);
+		CodeArchive->AddShaderCode(CodeStats, Code, AssociatedAssets, ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook);
 	}
 
 	void CopyToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData, bool& bOutRanOutOfRoom, int64 MaxShaderSize)
@@ -1547,8 +1528,8 @@ public:
 				if (CodeArchive)
 				{
 					FShaderCodeStats& CodeStats = EditorShaderCodeStats[Platform];
-					bOk = CodeArchive->AppendFromCompactBinary(CodeArchiveField,
-						ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook, &CodeStats) && bOk;
+					bOk = CodeArchive->AppendFromCompactBinary(CodeArchiveField, CodeStats,
+						ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook) && bOk;
 				}
 				else
 				{
@@ -1597,8 +1578,8 @@ public:
 			FEditorShaderCodeArchive* CodeArchive = EditorShaderCodeArchive[SPlatform];
 			if (CodeArchive)
 			{
-				CodeArchive->FinishPopulate(ShaderCodeDir,
-					ShaderCodeArchive::ECookShaderLibrarySource::PreviousIncremental, &CodeStats);
+				CodeArchive->FinishPopulate(ShaderCodeDir, CodeStats,
+					ShaderCodeArchive::ECookShaderLibrarySource::PreviousIncremental);
 				if (bInitializeReferenceTracking)
 				{
 					CodeArchive->InitializeReferenceTracking();
@@ -1668,7 +1649,7 @@ public:
 						bool bOk = ReferencedAssetsArchive->SaveToDisk(ShaderCodeDir, MetaOutputDir,
 							ESaveToDiskTarget::Staging);
 
-						bool bShouldWriteInNativeFormat = bOk && bNativeFormat && ReferencedAssetsArchive->SupportsShaderArchives();
+						bool bShouldWriteInNativeFormat = bOk && bNativeFormat && ReferencedAssetsArchive->GetFormat()->SupportsShaderArchives();
 						if (bShouldWriteInNativeFormat)
 						{
 							bOk = ReferencedAssetsArchive->PackageNativeShaderLibrary(ShaderCodeDir) && bOk;
@@ -1748,7 +1729,7 @@ public:
 				bOk = PerChunkArchive->SaveToDisk(SandboxDestinationPath, SandboxMetadataPath,
 					ESaveToDiskTarget::Staging, &OutChunkFilenames) && bOk;
 
-				bool bShouldWriteInNativeFormat = bOk && bNativeFormat && PerChunkArchive->SupportsShaderArchives();
+				bool bShouldWriteInNativeFormat = bOk && bNativeFormat && PerChunkArchive->GetFormat()->SupportsShaderArchives();
 				if (bShouldWriteInNativeFormat)
 				{
 					bOk = PerChunkArchive->PackageNativeShaderLibrary(SandboxDestinationPath, &OutChunkFilenames) && bOk;
@@ -1805,6 +1786,22 @@ public:
 		}
 	}
 
+	bool PackageNativeShaderLibrary(const FString& ShaderCodeDir, const TArray<FName>& ShaderFormats)
+	{
+		bool bOK = true;
+		for (const FName ShaderFormatName : ShaderFormats)
+		{
+			EShaderPlatform SPlatform = ShaderFormatToLegacyShaderPlatform(ShaderFormatName);
+			FEditorShaderCodeArchive* CodeArchive = EditorShaderCodeArchive[SPlatform];
+
+			if (CodeArchive && CodeArchive->GetFormat()->SupportsShaderArchives())
+			{
+				bOK &= CodeArchive->PackageNativeShaderLibrary(ShaderCodeDir);
+			}
+		}
+		return bOK;
+	}
+
 	/**
 	 * Returns true if the specified shader type is referenced by any asset for staging,
 	 * and optionally reports referencers.
@@ -1822,7 +1819,7 @@ public:
 			ShaderArchive->ForEachAssetReferencingShaderType(
 				InShaderTypeHash,
 				[&bOutIsReferencedByStaging, OutAssetNames, MaxNumAssetNames]
-				(FName AssetName, const FShaderMapAssetAssociations::FAssociatedAssetData& AssetData) -> bool
+				(FName AssetName, const FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData& AssetData) -> bool
 				{
 					if (AssetData.bReferencedByStaging)
 					{
@@ -1967,19 +1964,6 @@ public:
 		}
 	}
 #endif // WITH_EDITOR
-
-	void ResolvePackageShaderMapsDelegate(TArrayView<const FSHAHash> ShaderMapHashes, FCoreDelegates::FIoChunkIdResolvedFunc IoChunkIdResolvedFunc)
-	{
-		for (const FSHAHash& ShaderMapHash : ShaderMapHashes)
-		{
-			int32 ShaderMapIndex;
-			FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShaderMap(ShaderMapHash, ShaderMapIndex);
-			if (LibraryInstance)
-			{
-				LibraryInstance->ResolvePackageShaderMap(ShaderMapIndex, IoChunkIdResolvedFunc);
-			}
-		}
-	}
 
 	void PreloadPackageShaderMapsDelegate(TArrayView<const FSHAHash> ShaderMapHashes, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc)
 	{
@@ -2501,7 +2485,7 @@ void FShaderLibraryCooker::DumpShaderTypeStats(const FString& DebugInfoDir, cons
 	}
 }
 
-bool FShaderLibraryCooker::CreatePatchLibrary(TArray<FString> const& OldMetaDataDirs, FString const& NewMetaDataDir, FString const& OutDir, bool bNativeFormat, bool /*bNeedsDeterministicOrder*/)
+bool FShaderLibraryCooker::CreatePatchLibrary(TArray<FString> const& OldMetaDataDirs, FString const& NewMetaDataDir, FString const& OutDir, bool bNativeFormat, bool bNeedsDeterministicOrder)
 {
 	TMap<FName, TSet<FString>> FormatLibraryMap;
 	TArray<FString> LibraryFiles;
@@ -2530,7 +2514,7 @@ bool FShaderLibraryCooker::CreatePatchLibrary(TArray<FString> const& OldMetaData
 	{
 		for (auto const& Library : Entry.Value)
 		{
-			bOK |= FEditorShaderCodeArchive::CreatePatchLibrary(Entry.Key, Library, OldMetaDataDirs, NewMetaDataDir, OutDir, bNativeFormat);
+			bOK |= FEditorShaderCodeArchive::CreatePatchLibrary(Entry.Key, Library, OldMetaDataDirs, NewMetaDataDir, OutDir, bNativeFormat, bNeedsDeterministicOrder);
 		}
 	}
 	return bOK;
@@ -2580,6 +2564,9 @@ bool FShaderLibraryCooker::MergeShaderCodeArchive(const TArray<FString>& CookedM
 
 	OutWrittenFiles.Empty();
 
+	bool bNeedsDeterministicOrder = false;
+	GConfig->GetBool(TEXT("/Script/UnrealEd.ProjectPackagingSettings"), TEXT("bDeterministicShaderCodeOrder"), bNeedsDeterministicOrder, GGameIni);
+
 	static const FRegexPattern ShaderArchivePattern(ShaderArchivePatternStr);
 	static const FRegexPattern StableInfoPattern(StableInfoPatternStr);
 
@@ -2599,7 +2586,7 @@ bool FShaderLibraryCooker::MergeShaderCodeArchive(const TArray<FString>& CookedM
 			if (ShaderCodeArchives.Contains(ByteCodeFile))
 			{
 				ShaderCodeArchives[ByteCodeFile].Key.AddShaderCodeLibraryFromDirectory(ShaderCodeDir,
-					ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook, &ShaderCodeArchives[ByteCodeFile].Value);
+					ShaderCodeArchives[ByteCodeFile].Value, ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook);
 			}
 			else
 			{
@@ -2607,11 +2594,11 @@ bool FShaderLibraryCooker::MergeShaderCodeArchive(const TArray<FString>& CookedM
 				if (ensureMsgf(FindShaderFormat.FindNext(), TEXT("Unable to parse out shader format from %s"), *ByteCodeFile))
 				{
 					const FName ShaderFormat(*FindShaderFormat.GetCaptureGroup(2));
-					FEditorShaderCodeArchive NewCodeArchive(ShaderFormat);
+					FEditorShaderCodeArchive NewCodeArchive(ShaderFormat, bNeedsDeterministicOrder);
 					FShaderCodeStats NewCodeStats;
 					NewCodeArchive.OpenLibrary(FindShaderFormat.GetCaptureGroup(1));
-					NewCodeArchive.AddShaderCodeLibraryFromDirectory(ShaderCodeDir,
-						ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook, &NewCodeStats);
+					NewCodeArchive.AddShaderCodeLibraryFromDirectory(ShaderCodeDir, NewCodeStats,
+						ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook);
 
 					ShaderCodeArchives.FindOrAdd(ByteCodeFile, { MoveTemp(NewCodeArchive), MoveTemp(NewCodeStats) });
 				}

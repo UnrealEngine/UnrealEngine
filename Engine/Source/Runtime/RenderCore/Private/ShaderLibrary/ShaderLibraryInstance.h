@@ -51,8 +51,6 @@ public:
 
 	void ReleasePreloadedShaderIfNecessary(int32 ShaderIndex);
 
-	void ResolvePackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FIoChunkIdResolvedFunc IoChunkIdResolvedFunc) const;
-
 	void PreloadPackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc);
 
 	void ReleasePreloadedPackageShaderMap(int32 ShaderMapIndex);
