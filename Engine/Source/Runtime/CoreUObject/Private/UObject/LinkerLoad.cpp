@@ -1201,6 +1201,9 @@ FLinkerLoad::FLinkerLoad(UPackage* InParent, const FPackagePath& InPackagePath, 
 , bIsPackageRelocated(false)
 , bIsSerializingScriptProperties(false)
 #endif // WITH_EDITOR
+#if WITH_EDITORONLY_DATA
+, DynamicImportsIndex(INDEX_NONE)
+#endif // WITH_EDITORONLY_DATA
 , IsTimeLimitExceededCallCount(0)
 , TimeLimit(0.0f)
 , TickStartTime(0.0)
@@ -2906,6 +2909,12 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::AddDynamicImports()
 						continue;
 					}
 
+					// set the dynamic import index if necessary 
+					if (DynamicImportsIndex == INDEX_NONE)
+					{
+						DynamicImportsIndex = ImportMap.Num();
+					}
+
 					FObjectImport& Import = ImportMap.AddDefaulted_GetRef();
 					Import.ObjectName = DynamicImport.PackageName;
 					Import.ClassPackage = GLongCoreUObjectPackageName;
@@ -4217,6 +4226,68 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 				}
 #endif
 			}
+
+#if WITH_EDITORONLY_DATA
+			if (!Import.SourceLinker && OuterImport.SourceLinker && OuterImport.SourceLinker->DynamicImportsIndex != INDEX_NONE)
+			{
+				// We consider the exports of the dynamic imports of the outer as if they were exports of the outer's linker, so we
+				// explore them to find a matching export before we default back to using the the outer's linker
+				//
+				// The reasoning behind that is that dynamic imports are used to move objects in external packages 
+				// and we do not want all packages importing them to have to be resaved when this happens since we know 
+				// how to resolve the situation efficiently
+				const int32 ObjectHash = GetHashBucket( Import.ObjectName );
+
+				// Prevents any other serialization function from modifying this linker while we're reading from it
+				UE::TUniqueLock UniqueLock(OuterImport.SourceLinker->Mutex);
+
+				for (int32 i = OuterImport.SourceLinker->DynamicImportsIndex; i < OuterImport.SourceLinker->ImportMap.Num(); i++)
+				{
+					FObjectImport& ObjImport = OuterImport.SourceLinker->Imp(FPackageIndex::FromImport(i));
+					
+					if (ObjImport.SourceLinker && ObjImport.SourceLinker->ExportHash)
+					{
+						FLinkerLoad* DynamicImportLinker = ObjImport.SourceLinker;
+						
+						// Prevents any other serialization function from modifying this linker while we're reading from it
+						UE::TUniqueLock DynImportLinkerUniqueLock(DynamicImportLinker->Mutex);
+
+						// go through exports to find a matching object 
+						for (int32 j= DynamicImportLinker->ExportHash[ObjectHash]; j!=INDEX_NONE; j=DynamicImportLinker->ExportMap[j].HashNext )
+						{
+							FObjectExport& ObjExport = DynamicImportLinker->ExportMap[j];
+
+							if (ObjExport.ObjectName == Import.ObjectName)
+							{
+								// walk up the outer chains to compare & validate we've got right object
+								FObjectResource* ImportOuterResource = ImpExpPtr(Import.OuterIndex);
+								FObjectResource* ExportOuterResource = DynamicImportLinker->ImpExpPtr(ObjExport.OuterIndex);
+
+								while( (ImportOuterResource && ExportOuterResource) 
+									    && ImportOuterResource->ObjectName == ExportOuterResource->ObjectName)
+								{
+									ImportOuterResource = ImpExpPtr(ImportOuterResource->OuterIndex);
+									ExportOuterResource = DynamicImportLinker->ImpExpPtr(ExportOuterResource->OuterIndex);
+								} 
+
+								// This means we managed to walk up the chain and all objects were a match
+								if (!ImportOuterResource && !ExportOuterResource)
+								{
+									UE_LOG(LogLinker, Verbose, TEXT("Assigning %s as linker to object %s in %s"), *DynamicImportLinker->GetLinker()->LinkerRoot->GetName(), *Import.ObjectName.ToString(), *LinkerRoot->GetName());
+									Import.SourceLinker = DynamicImportLinker;
+									break;
+								}
+							}
+						}
+
+						if (Import.SourceLinker)
+						{
+							break;
+						}
+					}
+				}
+			}
+#endif // WITH_EDITORONLY_DATA
 
 			// Copy the SourceLinker from the FObjectImport for our Outer if the SourceLinker hasn't been set yet,
 			// Otherwise we may be overwriting a re-directed linker and SourceIndex is already from the redirected one

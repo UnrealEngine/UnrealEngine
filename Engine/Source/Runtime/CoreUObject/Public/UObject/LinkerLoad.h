@@ -485,6 +485,11 @@ private:
 	bool bIsSerializingScriptProperties : 1;
 #endif // WITH_EDITOR
 
+#if WITH_EDITORONLY_DATA
+	/** Index of the 1st dynamic import that was added (all dynamic imports are consecutive at the end of the import table  */
+	int32					DynamicImportsIndex;
+#endif //#if WITH_EDITORONLY_DATA
+
 	/** Call count of IsTimeLimitExceeded.																					*/
 	int32					IsTimeLimitExceededCallCount;
 	/** Current time limit to use if bUseTimeLimit is true.																	*/

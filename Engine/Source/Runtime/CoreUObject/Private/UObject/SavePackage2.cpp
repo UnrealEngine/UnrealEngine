@@ -1680,17 +1680,27 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 
 			for (FObjectExport& Export : Linker->ExportMap)
 			{
-				if (!Export.ClassIndex.IsNull() && Export.ClassIndex.IsImport())
+				if (!Export.ClassIndex.IsNull())
 				{
-					FObjectImport& ClassImport = Linker->ImportMap[Export.ClassIndex.ToImport()];
-
-					if (ClassImport.XObject)
+					UObject* ClassObject = nullptr;
+					if (Export.ClassIndex.IsExport())
 					{
-						UStruct* Struct = Cast<UStruct>(ClassImport.XObject);
+						FObjectExport& ClassExport = Linker->ExportMap[Export.ClassIndex.ToExport()];
+						ClassObject = ClassExport.Object;
+					}
+					else
+					{
+						FObjectImport& ClassImport = Linker->ImportMap[Export.ClassIndex.ToImport()];
+						ClassObject = ClassImport.XObject;
+					}
+					
+					if (ClassObject)
+					{
+						UStruct* Struct = Cast<UStruct>(ClassObject);
 						if (Struct)
 						{
-							const FPackageIndex PackageIndex = Linker->MapObject(ClassImport.XObject);
-							// This should always be in the import table already.
+							const FPackageIndex PackageIndex = Linker->MapObject(ClassObject);
+							// This should always be in the linker tables already.
 							if (ensureMsgf(!PackageIndex.IsNull(), TEXT("%s: Struct object: '%s' is not mapped"), *Linker->LinkerRoot->GetFullName(), *Struct->GetFullName()))
 							{
 								// Skip already processed class imports.
