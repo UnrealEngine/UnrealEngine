@@ -364,6 +364,18 @@ float2 SafeRcp(float2 x)
 	return float2(SafeRcp(x.x), SafeRcp(x.y));
 }
 
+CALL_SITE_DEBUGLOC
+float3 SafeRcp(float3 x)
+{
+	return float3(SafeRcp(x.x), SafeRcp(x.y), SafeRcp(x.z));
+}
+
+CALL_SITE_DEBUGLOC
+float4 SafeRcp(float4 x)
+{
+	return float4(SafeRcp(x.x), SafeRcp(x.y), SafeRcp(x.z), SafeRcp(x.w));
+}
+
 #if CONFIG_COMPILE_FP16
 
 CALL_SITE_DEBUGLOC
@@ -381,6 +393,32 @@ half SafeRcp(half x)
 
 CALL_SITE_DEBUGLOC
 half2 SafeRcp(half2 x)
+#if PLATFORM_GPU_ARCH >= PLATFORM_GPU_ARCH_AMD_RDNA_2 && PLATFORM_GPU_ARCH <= PLATFORM_GPU_ARCH_AMD_LATTEST
+{
+	// If x=0.0, then MaxHalfFloat * 0.0 = 0.0
+	return min(rcp(x), half(MaxHalfFloat)) * saturate(x * asfloat16(uint16_t(0x7C00)));
+}
+#else
+{
+	return select(x > half(0.0), min(rcp(x), half(MaxHalfFloat)), half(0.0));
+}
+#endif
+
+CALL_SITE_DEBUGLOC
+half3 SafeRcp(half3 x)
+#if PLATFORM_GPU_ARCH >= PLATFORM_GPU_ARCH_AMD_RDNA_2 && PLATFORM_GPU_ARCH <= PLATFORM_GPU_ARCH_AMD_LATTEST
+{
+	// If x=0.0, then MaxHalfFloat * 0.0 = 0.0
+	return min(rcp(x), half(MaxHalfFloat)) * saturate(x * asfloat16(uint16_t(0x7C00)));
+}
+#else
+{
+	return select(x > half(0.0), min(rcp(x), half(MaxHalfFloat)), half(0.0));
+}
+#endif
+
+CALL_SITE_DEBUGLOC
+half4 SafeRcp(half4 x)
 #if PLATFORM_GPU_ARCH >= PLATFORM_GPU_ARCH_AMD_RDNA_2 && PLATFORM_GPU_ARCH <= PLATFORM_GPU_ARCH_AMD_LATTEST
 {
 	// If x=0.0, then MaxHalfFloat * 0.0 = 0.0
