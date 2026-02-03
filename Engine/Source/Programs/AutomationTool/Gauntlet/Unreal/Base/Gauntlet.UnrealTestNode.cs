@@ -1006,7 +1006,8 @@ namespace Gauntlet
 		/// <param name="Report">The curret ITestReport.</param>
 		/// <param name="ReportName">The name you want to show up on the Horde Child Report.</param>
 		/// <param name="URLLink">The URL Link you want to populate on the Horde Child Report.</param>
-		public void AddLinkToReport(ITestReport Report, string ReportName, string URLLink)
+		/// <param name="TextLink">The Text you want to show as URL link. Default is "Open link".</param>
+		public void AddLinkToReport(ITestReport Report, string ReportName, string URLLink, string TextLink = null)
 		{
 			if (Report == null)
 			{
@@ -1021,7 +1022,13 @@ namespace Gauntlet
 				}
 			}
 
-			Horde.OnStepSummaryFinalization += () => $"* **{ReportName}**: [Open link]({URLLink})";
+			if (string.IsNullOrEmpty(TextLink))
+			{
+				TextLink = "Open link";
+			}
+
+			Horde.OnStepSummaryFinalization += () => $"* **{ReportName}**: [{TextLink}]({URLLink})";
+			Horde.OnJobSummary += () => $"* **{ReportName}**: [{TextLink}]({URLLink})";
 		}
 
 		public virtual void PopulateCommandlineInfo()

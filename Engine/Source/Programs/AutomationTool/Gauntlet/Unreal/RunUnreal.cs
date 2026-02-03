@@ -345,7 +345,8 @@ namespace Gauntlet
 			TeardownAccounts();
 
 			// Generate Horde summary for CIS test
-			Horde.GenerateSummary();
+			Horde.GenerateStepSummary();
+			Horde.GenerateJobSummary();
 
 			return AllTestsPassed ? ExitCode.Success : ExitCode.Error_TestFailure;
 		}

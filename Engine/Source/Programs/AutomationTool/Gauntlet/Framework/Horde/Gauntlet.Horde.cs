@@ -10,6 +10,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+#nullable enable
+
 namespace Gauntlet
 {
 	public static class Horde
@@ -23,7 +25,7 @@ namespace Gauntlet
 			}
 		}
 
-		static public string JobId
+		static public string? JobId
 		{
 			get
 			{
@@ -31,11 +33,19 @@ namespace Gauntlet
 			}
 		}
 
-		static public string StepId
+		static public string? StepId
 		{
 			get
 			{
 				return Environment.GetEnvironmentVariable("UE_HORDE_STEPID");
+			}
+		}
+
+		static public string? StepName
+		{
+			get
+			{
+				return Environment.GetEnvironmentVariable("UE_HORDE_STEPNAME");
 			}
 		}
 
@@ -106,11 +116,9 @@ namespace Gauntlet
 
 		}
 
-#nullable enable
 		private static string? curStepMessage { get; set; } = null;
 		private static string? curStepSeverity { get; set; } = null;
 		private static string? curStepColor { get; set; } = null;
-#nullable disable
 
 		/// <summary>
 		/// Update the step message (short message written in-line in step view)
@@ -148,7 +156,7 @@ namespace Gauntlet
 			UpdateStepMessage(InMessage);
 			if (bGenerateSummary)
 			{
-				GenerateSummary();
+				GenerateStepSummary();
 			}
 		}
 
@@ -166,18 +174,24 @@ namespace Gauntlet
 		public class JobStepReport
 		{
 			public string scope { get; } = "Step";
-			public string name { get; set; }
+			public string? name { get; set; }
 			public string placement { get; } = "Summary";
-			public string fileName { get; set; }
-#nullable enable
+			public string? fileName { get; set; }
 			public string? message { get; set; }
 			public string? severity { get; set; }
 			public string? color { get; set; }
-
-#nullable disable
-
 		}
+
+		public class JobSummaryReport
+		{
+			public string scope { get; } = "Job";
+			public string? name { get; set; }
+			public string placement { get; } = "Summary";
+			public string? fileName { get; set; }
+		}
+
 		static bool bHasGeneratedStepReport = false;
+		static bool bHasGeneratedJobReport = false;
 
 		public delegate string SummaryLineDelegate();
 		/// <summary>
@@ -185,14 +199,20 @@ namespace Gauntlet
 		/// Returned string is appended as a line to the summary report.
 		/// </summary>
 		/// <returns></returns>
-		public static SummaryLineDelegate OnStepSummary;
+		public static SummaryLineDelegate? OnStepSummary;
 
 		/// <summary>
 		/// Delegate called when the Horde step summary is finalized.
 		/// Returned string is appended as a line to the summary report.
 		/// </summary>
 		/// <returns></returns>
-		public static SummaryLineDelegate OnStepSummaryFinalization;
+		public static SummaryLineDelegate? OnStepSummaryFinalization;
+
+		/// <summary>
+		/// Delegate called when the Horde job summary is generated.
+		/// Return stringis append as a line to the job summary report.
+		/// </summary>
+		public static SummaryLineDelegate? OnJobSummary;
 
 		public static void AddJobBuildMetaData(IBuildSource buildSource)
 		{
@@ -205,7 +225,7 @@ namespace Gauntlet
 
 				if (buildSource != null)
 				{
-					CommandUtils.AddHordeJobMetadata(EpicGames.Horde.Jobs.JobId.Parse(JobId), null, new Dictionary<string, List<string>> { { StepId, new List<string> { $"BuildName=${buildSource.BuildName}?display=true" } } }).Wait();
+					CommandUtils.AddHordeJobMetadata(EpicGames.Horde.Jobs.JobId.Parse(JobId!), null, new Dictionary<string, List<string>> { { StepId!, new List<string> { $"BuildName=${buildSource.BuildName}?display=true" } } }).Wait();
 				}
 
 			}
@@ -222,7 +242,7 @@ namespace Gauntlet
 			return $"* **Netshare Artifacts**: {System.Text.RegularExpressions.Regex.Replace(ArtifactPath, @"([|\\*\+])", @"\$1")}";
 		}
 
-		public static void GenerateSummary()
+		public static void GenerateStepSummary()
 		{
 			try
 			{
@@ -285,7 +305,53 @@ namespace Gauntlet
 			}
 			catch (Exception Ex)
 			{
-				Log.Info("Exception while generating Horde summary\n{0}\n", Ex);
+				Log.Info("Exception while generating Horde step summary\n{0}\n", Ex);
+			}
+		}
+
+		public static void GenerateJobSummary()
+		{
+			try
+			{
+				if (!IsHordeJob)
+				{
+					return;
+				}
+
+				if (bHasGeneratedJobReport)
+				{
+					Log.Info("Trying to generate a job summary report when we have already generated one. ");
+					return;
+				}
+
+				StringBuilder Markdown = new StringBuilder();
+
+				if (OnJobSummary != null)
+				{
+					foreach (SummaryLineDelegate callback in OnJobSummary.GetInvocationList())
+					{
+						Markdown.AppendLine(callback());
+					}
+				}
+
+				if (Markdown.Length > 0)
+				{
+					string LogFolder = CommandUtils.CmdEnv.LogFolder;
+					string MarkdownFilename = "GauntletJobSummary.md";
+
+					File.WriteAllText(Path.Combine(LogFolder, MarkdownFilename), Markdown.ToString());
+					JsonSerializerOptions options = new()
+					{
+						DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+					};
+					JobSummaryReport report = new JobSummaryReport() { name = $"{StepName} Summary:", fileName = MarkdownFilename };
+					File.WriteAllText(Path.Combine(LogFolder, "GauntletJobSummary.report.json"), JsonSerializer.Serialize(report, options));
+				}
+				bHasGeneratedJobReport = true;
+			}
+			catch (Exception Ex)
+			{
+				Log.Info("Exception while generating Horde job summary\n{0}\n", Ex);
 			}
 		}
 
