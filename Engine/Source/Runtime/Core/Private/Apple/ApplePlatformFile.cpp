@@ -23,6 +23,7 @@
 #include "HAL/PlatformTime.h"
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/PlatformFileTrace.h"
+#include "HAL/DiskUtilizationTracker.h"
 #include "Templates/Function.h"
 #include <sys/stat.h>
 
@@ -218,7 +219,12 @@ public:
 		}
 		
 		int64 TotalBytesRead = 0;
+		FScopedDiskUtilizationTracker Tracker(BytesToRead, Offset);
 		TRACE_PLATFORMFILE_BEGIN_READ(this, FileHandle, Offset, BytesToRead);
+		ON_SCOPE_EXIT
+		{
+			TRACE_PLATFORMFILE_END_READ(this, TotalBytesRead);
+		};
 
 		do
 		{
@@ -231,7 +237,6 @@ public:
 			}
 			if (BytesRead <= 0)
 			{
-				TRACE_PLATFORMFILE_END_READ(this, TotalBytesRead);
 				return false;
 			}
 
@@ -241,8 +246,6 @@ public:
 			Destination += BytesRead;
 
 		} while (BytesToRead > 0);
-
-		TRACE_PLATFORMFILE_END_READ(this, TotalBytesRead);
 
 		return true;
 	}
@@ -330,8 +333,15 @@ private:
 	{
 		check(IsValid());
 		int64 MaxReadSize = READWRITE_SIZE;
-		int64 BytesRead = 0;
-		TRACE_PLATFORMFILE_BEGIN_READ(this, FileHandle, 0, BytesToRead);
+
+		int64 TotalBytesRead = 0;
+		FScopedDiskUtilizationTracker Tracker(BytesToRead, FileOffset);
+		TRACE_PLATFORMFILE_BEGIN_READ(this, FileHandle, FileOffset, BytesToRead);
+		ON_SCOPE_EXIT
+		{
+			TRACE_PLATFORMFILE_END_READ(this, TotalBytesRead);
+		};
+
 		while (BytesToRead)
 		{
 			check(BytesToRead >= 0);
@@ -346,20 +356,17 @@ private:
 					MaxReadSize /= 2;
 					continue;
 				}
-				TRACE_PLATFORMFILE_END_READ(this, BytesRead);
-				return BytesRead;
+				return TotalBytesRead;
 			}
-			BytesRead += ThisRead;
+			TotalBytesRead += ThisRead;
 			if (ThisRead != ThisSize)
 			{
-				TRACE_PLATFORMFILE_END_READ(this, BytesRead);
-				return BytesRead;
+				return TotalBytesRead;
 			}
 			Destination += ThisSize;
 			BytesToRead -= ThisSize;
 		}
-		TRACE_PLATFORMFILE_END_READ(this, BytesRead);
-		return BytesRead;
+		return TotalBytesRead;
 	}
 
 	// Holds the internal file handle.

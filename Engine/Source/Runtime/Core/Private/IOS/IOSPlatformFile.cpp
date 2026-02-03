@@ -23,6 +23,8 @@
 #include "Misc/App.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
+#include "ProfilingDebugging/PlatformFileTrace.h"
+#include "HAL/DiskUtilizationTracker.h"
 
 #include "Async/MappedFileHandle.h"
 
@@ -155,6 +157,13 @@ public:
 	int64 InternalRead(uint8* Destination, int64 BytesToRead)
 	{
 		int64 TotalBytesRead = 0;
+		FScopedDiskUtilizationTracker Tracker(BytesToRead, FileOffset);
+		TRACE_PLATFORMFILE_BEGIN_READ(this, FileHandle, FileOffset, BytesToRead);
+		ON_SCOPE_EXIT
+		{
+			TRACE_PLATFORMFILE_END_READ(this, TotalBytesRead);
+		};
+
 		while (BytesToRead)
 		{
 			check(BytesToRead >= 0);
@@ -230,6 +239,14 @@ public:
 		}
 #endif //MANAGE_FILE_HANDLES_IOS
 
+		int64 TotalBytesRead = 0;
+		FScopedDiskUtilizationTracker Tracker(BytesToRead, Offset);
+		TRACE_PLATFORMFILE_BEGIN_READ(this, FileHandle, Offset, BytesToRead);
+		ON_SCOPE_EXIT
+		{
+			TRACE_PLATFORMFILE_END_READ(this, TotalBytesRead);
+		};
+
 		do
 		{
 			size_t BytesToRead32 = static_cast<size_t>(FMath::Min<int64>(READWRITE_SIZE, BytesToRead));
@@ -244,6 +261,7 @@ public:
 				return false;
 			}
 
+			TotalBytesRead += BytesRead;
 			Offset += BytesRead;
 			BytesToRead -= BytesRead;
 			Destination += BytesRead;

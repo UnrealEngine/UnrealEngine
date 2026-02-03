@@ -20,6 +20,8 @@
 #include <android/fdsan.h>
 #include "Android/AndroidJava.h"
 #include "Containers/Map.h"
+#include "ProfilingDebugging/PlatformFileTrace.h"
+#include "HAL/DiskUtilizationTracker.h"
 #include <limits>
 #include <sys/mman.h>
 #include "Misc/ScopeLock.h"
@@ -501,6 +503,14 @@ public:
 			return false;
 		}
 
+		int64 TotalBytesRead = 0;
+		FScopedDiskUtilizationTracker Tracker(BytesToRead, CurrentOffset);
+		TRACE_PLATFORMFILE_BEGIN_READ(this, File->Handle.Get(), CurrentOffset, BytesToRead);
+		ON_SCOPE_EXIT
+		{
+			TRACE_PLATFORMFILE_END_READ(this, TotalBytesRead);
+		};
+
 		do
 		{
 			int64 ThisSize = FMath::Min<int64>(READWRITE_SIZE, BytesToRead);
@@ -527,6 +537,7 @@ public:
 				bAtEndOfFile = true;
 				break;
 			}
+			TotalBytesRead += ThisSize;
 			CurrentOffset += ThisSize;
 			Destination += ThisSize;
 			BytesToRead -= ThisSize;
@@ -658,6 +669,14 @@ private:
 
 		check(Destination);
 
+		int64 TotalBytesRead = 0;
+		FScopedDiskUtilizationTracker Tracker(BytesToRead, Offset);
+		TRACE_PLATFORMFILE_BEGIN_READ(this, File->Handle.Get(), Offset, BytesToRead);
+		ON_SCOPE_EXIT
+		{
+			TRACE_PLATFORMFILE_END_READ(this, TotalBytesRead);
+		};
+
 		while (BytesToRead > 0)
 		{
 			int64 ThisSize = FMath::Min<int64>(READWRITE_SIZE, BytesToRead);
@@ -677,6 +696,7 @@ private:
 			{
 				break;
 			}
+			TotalBytesRead += ThisSize;
 			Offset += ThisSize;
 			Destination += ThisSize;
 			BytesToRead -= ThisSize;
