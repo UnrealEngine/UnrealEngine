@@ -2472,6 +2472,11 @@ void UNetDriver::SetProxyType(UE::Net::EProxyType InProxyType)
 	ProxyType = InProxyType;
 }
 
+UE::Net::EProxyType UNetDriver::GetProxyType() const
+{
+	return ProxyType;
+}
+
 ENetMode UNetDriver::GetNetMode() const
 {
 	// Special case for PIE and game worlds - forcing dedicated server behavior if requested

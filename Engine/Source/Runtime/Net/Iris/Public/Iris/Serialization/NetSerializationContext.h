@@ -88,7 +88,7 @@ public:
 	 * @param ConnectionId Local connection ID.
 	 * @return The user data object associated with the connection.
 	 */
-	IRISCORE_API UObject* GetLocalConnectionUserData(uint32 ConnectionId);
+	IRISCORE_API UObject* GetLocalConnectionUserData(uint32 ConnectionId) const;
 
 	IRISCORE_API const UE::Net::FNetTokenStore* GetNetTokenStore() const;
 	IRISCORE_API UE::Net::FNetTokenStore* GetNetTokenStore();

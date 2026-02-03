@@ -1539,6 +1539,7 @@ public:
 
 	/** (Iris replication only) Set the proxy type of the replication system. */
 	ENGINE_API void SetProxyType(UE::Net::EProxyType InProxyType);
+	ENGINE_API UE::Net::EProxyType GetProxyType() const;
 
 	/** (Generic Replicaton Only) Return true if an actor's role can be downgraded during replication to a given connection.  */
 	virtual bool CanDowngradeActorRole(UNetConnection* Connection, AActor* Actor) const { return true; };

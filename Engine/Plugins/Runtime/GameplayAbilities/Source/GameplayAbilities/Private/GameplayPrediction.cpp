@@ -4,7 +4,9 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemLog.h"
 #include "Engine/World.h"
+#include "Engine/NetConnection.h"
 #include "Engine/NetDriver.h"
+#include "Engine/PackageMapClient.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayPrediction)
 
@@ -125,6 +127,23 @@ bool FPredictionKey::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bO
 		 *  or if this is a server initiated key (valid on all connections)
 		 */		
 		ValidKeyForConnection = (Current > 0) && (bIsServerInitiated || (PredictiveConnectionObjectKey == FObjectKey()) || (PredictiveConnectionObjectKey == FObjectKey(Map)));
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		// If we are a server communicating with a proxy (or vice versa) we are always valid
+		if (GIsServer && !ValidKeyForConnection)
+		{
+			if (UPackageMapClient* PackageMapClient = Cast<UPackageMapClient>(Map))
+			{
+				UNetConnection* NetConnection = PackageMapClient->GetConnection();
+				const bool bIsServerSendingToProxy = NetConnection && NetConnection->IsProxyConnection();
+				const bool bIsProxySendingToServer = NetConnection && (NetConnection->GetDriver()->GetProxyType() == UE::Net::EProxyType::Backend);
+				if (bIsServerSendingToProxy || bIsProxySendingToServer)
+				{
+					ValidKeyForConnection = true;
+				}
+			}
+		}
+#endif
 	}
 	Ar.SerializeBits(&ValidKeyForConnection, 1);
 

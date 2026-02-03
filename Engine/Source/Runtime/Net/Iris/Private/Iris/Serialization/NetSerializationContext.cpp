@@ -58,7 +58,7 @@ void FNetSerializationContext::SetBitStreamOverflow()
 	}
 }
 
-UObject* FNetSerializationContext::GetLocalConnectionUserData(uint32 ConnectionId)
+UObject* FNetSerializationContext::GetLocalConnectionUserData(uint32 ConnectionId) const
 {
 	if (InternalContext == nullptr)
 	{
