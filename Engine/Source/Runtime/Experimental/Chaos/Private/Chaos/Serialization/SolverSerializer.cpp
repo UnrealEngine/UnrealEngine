@@ -242,6 +242,8 @@ namespace Chaos
 			RigidParticle->SetObjectState(static_cast<EObjectStateType>(InParticleState.ParticleDynamicsMisc.MObjectState));
 		}
 
+		GTParticle->DirtyFlags().SetBits(InParticleState.DirtyFlagsBits);
+
 		// TODO: Add support for Cluster unions and Geometry Collections
 	}
 

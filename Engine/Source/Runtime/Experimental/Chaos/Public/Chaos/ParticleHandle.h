@@ -3079,6 +3079,11 @@ public:
 		return MDirtyFlags;
 	}
 
+	FDirtyChaosPropertyFlags& DirtyFlags()
+	{
+		return MDirtyFlags;
+	}
+
 	void ClearDirtyFlags()
 	{
 		MDirtyFlags.Clear();

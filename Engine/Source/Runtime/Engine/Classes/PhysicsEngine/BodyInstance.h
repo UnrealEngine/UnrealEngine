@@ -1515,6 +1515,8 @@ public:
 
 private:
 
+	void MarkNonFrequentDirty();
+
 	ENGINE_API void UpdateDebugRendering();
 
 	/** Used to map between shapes and welded bodies. We do not create entries if the owning body instance is root*/

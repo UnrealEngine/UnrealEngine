@@ -996,6 +996,11 @@ inline FChaosArchive& operator<<(FChaosArchive& Ar,FMaterialData& Data)
 			return Bits;
 		}
 
+		void SetBits(const int32 BitsIn)
+		{
+			Bits = BitsIn;
+		}
+
 	private:
 		int32 Bits;
 	};

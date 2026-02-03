@@ -1336,6 +1336,27 @@ public:
 		VerifyContext();
 		GetParticle_LowLevel()->SetGeometry(ImplicitGeometryPtr);
 	}
+
+	void MarkNonFrequentDataDirty()
+	{
+		VerifyContext();
+
+		FGeometryParticle* GTParticle = GetParticle_LowLevel();
+		if (GTParticle)
+		{
+			// Mark NonFrequentData as dirty.
+			GTParticle->ForceDirty(EChaosPropertyFlags::NonFrequentData);
+
+			// Manually add proxy to solver's dirty list (replicating what MarkDirty does)
+			if (IPhysicsProxyBase* Proxy = GetProxy())
+			{
+				if (FPhysicsSolverBase* SolverBase = Proxy->GetSolverBase())
+				{
+					SolverBase->AddDirtyProxy(Proxy);
+				}
+			}
+		}
+	}
 	
 	UE_DEPRECATED(5.4, "Use SetGeometry with FImplicitObjectPtr instead.")
 	void SetGeometry(TUniquePtr<FImplicitObject>&& UniqueGeometry)

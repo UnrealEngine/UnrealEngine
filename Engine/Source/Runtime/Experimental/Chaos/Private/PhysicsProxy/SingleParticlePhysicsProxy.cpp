@@ -72,6 +72,7 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 	const FParticleNonFrequentData* NewNonFrequentData = ParticleData.FindNonFrequentData(Manager, DataIdx);
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+	bool bIsMigrated = false;
 	if (FSerializedDataBufferPtr PendingStateData = Dirty.Proxy && !Dirty.Proxy->IsInitialized() ? Solver.GetSerializer().PopPendingInternalSerializedStateForProxy(Dirty.Proxy) : nullptr)
 	{
 		// Currently we don't serialize collision geometry and shape data, so we need to apply it first
@@ -82,8 +83,9 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 		}
 
 		Solver.GetSerializer().ApplySerializedStateToParticle(Handle, *PendingStateData);
+
+		bIsMigrated = true;
 	}
-	else
 #endif
 	{
 		if (bResimInitialized)	//todo: assumes particles are always initialized as enabled. This is not true in future versions of code, so check PushData
@@ -110,12 +112,17 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 				Evolution.SetParticleTransform(Handle, NewXR->X(), NewXR->R(), bIsTeleport, bWakeUp);
 			}
 
-			if(NewNonFrequentData)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			if (!bIsMigrated)
+#endif
 			{
-				// Geometry may have changed, we need to remove the particle and its collisions from the graph
-				Evolution.InvalidateParticle(Handle);
+				if (NewNonFrequentData)
+				{
+					// Geometry may have changed, we need to remove the particle and its collisions from the graph
+					Evolution.InvalidateParticle(Handle);
 
-				Handle->SetNonFrequentData(*NewNonFrequentData);
+					Handle->SetNonFrequentData(*NewNonFrequentData);
+				}
 			}
 
 			auto NewVelocities = bHasKinematicData ? ParticleData.FindVelocities(Manager, DataIdx) : nullptr;

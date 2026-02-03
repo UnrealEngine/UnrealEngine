@@ -3497,6 +3497,24 @@ void FBodyInstance::ApplySerializedState(Chaos::FSerializedDataBufferPtr&& InSer
 	{
 		FChaosEngineInterface::ApplySerializedStateToParticle(Actor, MoveTemp(InSerializedState), DataContext);
 	}, LockContext, EPhysicsInterfaceScopedTransactionMode::Normal);
+
+	// Collision geometry and shape data are not serialized for Dstm (see PushToPhysicsStateImp). 
+	// So NonFrequentData (which is contains them) is marked as dirty to push those data into PT. 
+	// This ensures ShapesArray is populated before shape properties are updated
+	if (DataContext == Chaos::ESerializedDataContext::External)
+	{
+		MarkNonFrequentDirty();
+	}
+}
+
+void FBodyInstance::MarkNonFrequentDirty()
+{
+	FPhysicsActorHandle PhysicsActor = GetPhysicsActor();
+	if (PhysicsActor)
+	{
+		Chaos::FRigidBodyHandle_External& BodyExternal = PhysicsActor->GetGameThreadAPI();
+		BodyExternal.MarkNonFrequentDataDirty();
+	}
 }
 
 void FBodyInstance::SerializeState(Chaos::FSerializedDataBuffer& OutSerializedState, Chaos::ESerializedDataContext DataContext)
