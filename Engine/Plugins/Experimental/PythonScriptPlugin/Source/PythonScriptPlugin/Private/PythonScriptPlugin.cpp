@@ -1533,6 +1533,7 @@ void FPythonScriptPlugin::ShutdownPython()
 	bIsFullyInitialized = false;
 	bIsForceEnabledAtRuntime = false;
 	bHasTicked = false;
+	bIsEnabled = false;
 }
 
 void FPythonScriptPlugin::RequestStubCodeGeneration()
