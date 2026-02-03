@@ -367,6 +367,17 @@ void UPCGSubsystem::Tick(float DeltaSeconds)
 		return;
 	}
 
+#if WITH_EDITOR
+	// Refresh dirty runtime gen sources before ticking the graph executor (in IPCGBaseSubsystem::Tick()) so that we're not processing a bunch of graphs/execution sources that will be cancelled immediately.
+	if (bDirtyRuntimeGenExecutionSources)
+	{
+		RefreshAllRuntimeGenExecutionSources(DirtyRuntimeGenChangeType);
+
+		bDirtyRuntimeGenExecutionSources = false;
+		DirtyRuntimeGenChangeType = EPCGChangeType::None;
+	}
+#endif
+
 	Super::Tick(DeltaSeconds);
 
 	ExecuteBeginTickActions();
@@ -1065,6 +1076,12 @@ void UPCGSubsystem::RefreshAllRuntimeGenExecutionSources(EPCGChangeType ChangeTy
 }
 
 #if WITH_EDITOR
+void UPCGSubsystem::DirtyRuntimeGenExecutionSources(EPCGChangeType ChangeType)
+{
+	bDirtyRuntimeGenExecutionSources = true;
+	DirtyRuntimeGenChangeType |= ChangeType;
+}
+
 void UPCGSubsystem::RefreshAllComponentsFiltered(const TFunction<bool(UPCGComponent*)>& ComponentFilter, EPCGChangeType ChangeType)
 {
 	// @todo_pcg: support execution source

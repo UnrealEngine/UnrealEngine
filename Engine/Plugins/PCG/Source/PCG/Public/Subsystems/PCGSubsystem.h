@@ -207,13 +207,16 @@ public:
 	*/
 	PCG_API FPCGTaskId ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, TFunction<void(FPCGContext*)> InAbortOperation, IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies) const;
 
-	/** Asks the runtime generation scheduler to refresh a given GenerateAtRuntime execution source. ChangeType should be 'GenerationGrid' to perform a full cleanup of PAs and local components. */
+	/** Asks the runtime generation scheduler to refresh a given GenerateAtRuntime execution source. ChangeType should be 'GenerationGrid' to perform a full cleanup of PAs and local sources. */
 	PCG_API void RefreshRuntimeGenExecutionSource(IPCGGraphExecutionSource* RuntimeExecutionSource, EPCGChangeType ChangeType = EPCGChangeType::None);
 
-	/** Asks the runtime generation scheduler to refresh all GenerateAtRuntime execution sources. ChangeType should be 'GenerationGrid' to perform a full cleanup of PAs and local components. */
+	/** Asks the runtime generation scheduler to refresh all GenerateAtRuntime execution sources. ChangeType should be 'GenerationGrid' to perform a full cleanup of PAs and local sources. */
 	PCG_API void RefreshAllRuntimeGenExecutionSources(EPCGChangeType ChangeType = EPCGChangeType::None);
 
 #if WITH_EDITOR
+	/** Asks the runtime generation scheduler to refresh all GenerateAtRuntime execution sources. ChangeType should be 'GenerationGrid' to perform a full cleanup of PAs and local sources. */
+	PCG_API void DirtyRuntimeGenExecutionSources(EPCGChangeType ChangeType = EPCGChangeType::None);
+
 	/** Refresh all components selected by the filter (runtime generated or otherwise). */
 	PCG_API void RefreshAllComponentsFiltered(const TFunction<bool(UPCGComponent*)>& ComponentFilter, EPCGChangeType ChangeType = EPCGChangeType::None);
 #endif
@@ -453,6 +456,9 @@ private:
 
 	using FConstructionScriptSourceComponents = TMap<FName, TObjectKey<UPCGComponent>>;
 	TMap<TObjectKey<AActor>, FConstructionScriptSourceComponents> PerActorConstructionScriptSourceComponents;
+
+	bool bDirtyRuntimeGenExecutionSources = false;
+	EPCGChangeType DirtyRuntimeGenChangeType = EPCGChangeType::None;
 
 	PCG_API static TSet<UWorld*> DisablePartitionActorCreationForWorld;
 

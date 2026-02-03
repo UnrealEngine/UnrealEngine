@@ -343,12 +343,9 @@ void FPCGEditorModule::OnSceneMaterialsModified()
 	}
 
 	// Currently, there is no explicit persistence of instance data in the GPU scene and procedural instances are lost when the GPU Scene is flushed.
-	// TODO: This function is a stop gap that refreshes PCG Components owning procedural instances, and should be removed later.
 	if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
 	{
-		Subsystem->RefreshAllComponentsFiltered(
-			[](UPCGComponent* InComponent) { return InComponent->AreProceduralInstancesInUse(); },
-			EPCGChangeType::Structural);
+		Subsystem->DirtyRuntimeGenExecutionSources();
 	}
 }
 

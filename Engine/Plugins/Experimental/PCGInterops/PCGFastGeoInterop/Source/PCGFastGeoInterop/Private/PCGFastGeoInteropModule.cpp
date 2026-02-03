@@ -4,6 +4,10 @@
 
 #include "Compute/PrimitiveFactories/PCGPrimitiveFactoryFastGeoPISMC.h"
 
+#include "PCGSubsystem.h"
+
+#include "FastGeoWorldSubsystem.h"
+
 #include "Modules/ModuleManager.h"
 
 IMPLEMENT_MODULE(FPCGFastGeoInteropModule, PCGFastGeoInterop);
@@ -14,9 +18,28 @@ void FPCGFastGeoInteropModule::StartupModule()
 	{
 		return MakeShared<FPCGPrimitiveFactoryFastGeoPISMC>();
 	});
+
+#if WITH_EDITOR
+	UFastGeoWorldSubsystem::ComponentsPreRecreateEvent.AddRaw(this, &FPCGFastGeoInteropModule::OnFastGeoComponentsPreRecreate);
+#endif
 }
 
 void FPCGFastGeoInteropModule::ShutdownModule()
 {
+#if WITH_EDITOR
+	UFastGeoWorldSubsystem::ComponentsPreRecreateEvent.RemoveAll(this);
+#endif
+
 	PCGPrimitiveFactoryHelpers::Private::ResetFastGeoPrimitiveFactory();
 }
+
+#if WITH_EDITOR
+void FPCGFastGeoInteropModule::OnFastGeoComponentsPreRecreate(const TArray<FFastGeoRegisteredComponent>& InComponents) const
+{
+	if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
+	{
+		// Could try to be more clever and only refresh the component that was dirtied, but if the instances were flushed we are probably safe to refresh everything.
+		PCGSubsystem->DirtyRuntimeGenExecutionSources();
+	}
+}
+#endif

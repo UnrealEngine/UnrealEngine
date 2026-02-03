@@ -22,6 +22,10 @@
 static FName NAME_FastGeoColorHandler(TEXT("FastGeo"));
 bool UFastGeoWorldSubsystem::bEnableDebugView = false;
 
+#if WITH_EDITOR
+UFastGeoWorldSubsystem::FOnComponentsPreRecreate UFastGeoWorldSubsystem::ComponentsPreRecreateEvent;
+#endif
+
 namespace FastGeo
 {
 	static float GAsyncRenderStateTaskTimeBudgetMS = 0.0f;
@@ -466,6 +470,13 @@ void UFastGeoWorldSubsystem::ProcessPendingRecreate()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::ProcessPendingRecreate);
 
 	CSV_CUSTOM_STAT(FastGeo, PendingRecreate, ComponentsPendingRecreate.Num(), ECsvCustomStatOp::Set);
+
+#if WITH_EDITOR
+	if (!ComponentsPendingRecreate.IsEmpty())
+	{
+		ComponentsPreRecreateEvent.Broadcast(ComponentsPendingRecreate);
+	}
+#endif
 
 	int32 NumPrimitiveDelayed = 0;
 	for (const FFastGeoRegisteredComponent& PendingRecreateComponent : ComponentsPendingRecreate)

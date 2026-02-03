@@ -85,6 +85,14 @@ public:
 
 	bool IsWaitingForCompletion() const;
 
+#if WITH_EDITOR
+public:
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnComponentsPreRecreate, const TArray<FFastGeoRegisteredComponent>&);
+
+	/** Called right before processing any registered FastGeo components pending recreate each frame. */
+	static FOnComponentsPreRecreate ComponentsPreRecreateEvent;
+#endif
+
 private:
 	void OnUpdateLevelStreaming();
 	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
