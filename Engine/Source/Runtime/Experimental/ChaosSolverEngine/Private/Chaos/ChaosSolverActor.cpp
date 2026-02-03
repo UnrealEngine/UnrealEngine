@@ -211,16 +211,6 @@ AChaosSolverActor::AChaosSolverActor(const FObjectInitializer& ObjectInitializer
 {
 	if(!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		// Don't spawn solvers on the CDO
-
-		// @question(Benn) : Does this need to be created on the Physics thread using a queued command?
-		PhysScene = MakeShareable(new FPhysScene_Chaos(this
-#if CHAOS_DEBUG_NAME
-								  , TEXT("Solver Actor Physics")
-#endif
-		));
-		RigidSolverProxy.Solver = PhysScene->GetSolver();
-		
 		// Ticking setup for collision/breaking notifies
 		PrimaryActorTick.TickGroup = TG_PostPhysics;
 		PrimaryActorTick.bCanEverTick = true;
@@ -276,6 +266,24 @@ AChaosSolverActor::AChaosSolverActor(const FObjectInitializer& ObjectInitializer
 void AChaosSolverActor::PreInitializeComponents()
 {
 	Super::PreInitializeComponents();
+}
+
+void AChaosSolverActor::ConditionalCreateSolver()
+{
+	if(PhysScene)
+	{
+		return;
+	}
+
+	if(!HasAnyFlags(RF_DefaultSubObject | RF_ArchetypeObject | RF_ClassDefaultObject))
+	{
+		PhysScene = MakeShareable(new FPhysScene_Chaos(this
+#if CHAOS_DEBUG_NAME
+			, TEXT("Solver Actor Physics")
+#endif
+		));
+		RigidSolverProxy.Solver = PhysScene->GetSolver();
+	}
 }
 
 void AChaosSolverActor::MigrateSolver() const
@@ -413,6 +421,13 @@ void AChaosSolverActor::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 }
 
+void AChaosSolverActor::PreRegisterAllComponents()
+{
+	Super::PreRegisterAllComponents();
+
+	ConditionalCreateSolver();
+}
+
 void AChaosSolverActor::PostRegisterAllComponents()
 {
 	Super::PostRegisterAllComponents();
@@ -435,12 +450,18 @@ void AChaosSolverActor::PostUnregisterAllComponents()
 	
 	// Unregister the dataflow simulation interface
 	UE::Dataflow::UnregisterSimulationInterface(this);
+
+	// At this point all components/actors that connect to the solver actor via register/beginplay
+	// should now no longer be resident within the physics scene so we can remove our reference
+	PhysScene = nullptr;
+	RigidSolverProxy.Solver = nullptr;
 }
 
 void AChaosSolverActor::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {
 	Super::PostDuplicate(DuplicateMode);
 
+	ConditionalCreateSolver();
 	MigrateSolver();
 }
 
