@@ -402,24 +402,31 @@ bool FLandscapeGrassMapsBuilder::UpdateTrackedComponents(const TArray<FVector>& 
 			case EComponentStage::Pending:
 				continue; // next!
 			case EComponentStage::NotReady:
-				// in game, any not ready component will never become ready.
-				// in editor, check to see if the conditions changed.
-#if WITH_EDITOR
-				if (!bIsGameWorld && AmortizedUpdate.ShouldUpdate(ComponentStateIndex))
+				// check to see if the conditions changed.
+				if (AmortizedUpdate.ShouldUpdate(ComponentStateIndex))
 				{
-					if (Component->CanRenderGrassMap())
+					if (Component->GetLandscapeProxy()->ShouldGenerateGrass() && Component->CanRenderGrassMap())
 					{
 						break; // cancel and evict to restart build process
 					}
 				}
-#endif // WITH_EDITOR
 				continue; // next!
 			case EComponentStage::TextureStreaming:
+				if (!Component->GetLandscapeProxy()->ShouldGenerateGrass())
+				{
+					break; // cancel and evict to restart build process
+				}
+
 				// don't process streaming states yet -- first process rendering states to free up slots
 				StreamingStatesToProcess.Add(State);
 				continue; // next!
 
 			case EComponentStage::Rendering:
+				if (!Component->GetLandscapeProxy()->ShouldGenerateGrass())
+				{
+					break; // cancel and evict to restart build process
+				}
+
 				check(State->ActiveRender != nullptr);
 				{
 					// NOTE: on RHI platforms that don't support fences (D3D11), the IsReady() async check will never return true within a single frame (i.e. BuildGrassMapsNow)
@@ -444,6 +451,11 @@ bool FLandscapeGrassMapsBuilder::UpdateTrackedComponents(const TArray<FVector>& 
 				continue; // next!
 
 			case EComponentStage::AsyncFetch:
+				if (!Component->GetLandscapeProxy()->ShouldGenerateGrass())
+				{
+					break; // cancel and evict to restart build process
+				}
+
 				{
 					FAsyncTask<FAsyncFetchTask>* Task = State->AsyncFetchTask.Get();
 					check(Task);
@@ -458,6 +470,11 @@ bool FLandscapeGrassMapsBuilder::UpdateTrackedComponents(const TArray<FVector>& 
 				// only check for invalidation of populated grass maps once in a while
 				if (AmortizedUpdate.ShouldUpdate(ComponentStateIndex))
 				{
+					if (!Component->GetLandscapeProxy()->ShouldGenerateGrass()) // TODO put above the ShouldUpdate()?
+					{
+						break; // cancel and evict to restart build process
+					}
+
 					// detect if grass data has been cleared by someone manually calling Flush (i.e. when landscape edits are made)
 					if (!Component->GrassData->HasValidData())
 					{
@@ -1368,6 +1385,13 @@ bool FLandscapeGrassMapsBuilder::TryFastpathsFromPending(FComponentState& State,
 {
 	check(State.Stage == EComponentStage::Pending);
 	ULandscapeComponent* Component = State.Component;
+
+	if (!Component->GetLandscapeProxy()->ShouldGenerateGrass())
+	{
+		GRASS_DEBUG_LOG(TEXT("Grass generation disabled for %s"), *Component->GetName());
+		PendingToNotReady(State);
+		return true;
+	}
 
 	if (World->IsGameWorld()) // including PIE
 	{

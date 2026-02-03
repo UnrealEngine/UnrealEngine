@@ -693,6 +693,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	inline bool GetDisableRuntimeGrassMapGeneration() { return bDisableRuntimeGrassMapGeneration; }
 	inline void SetDisableRuntimeGrassMapGenerationProxyOnly(bool bInDisableRuntimeGrassMapGeneration) { bDisableRuntimeGrassMapGeneration = bInDisableRuntimeGrassMapGeneration; }
 
+	/** Whether grass primitives should be generated for this landscape. */
+	LANDSCAPE_API bool ShouldGenerateGrass() const;
+
 	/**
 	 *	The resolution to cache lighting at, in texels/quad in one axis
 	 *  Total resolution would be changed by StaticLightingResolution*StaticLightingResolution

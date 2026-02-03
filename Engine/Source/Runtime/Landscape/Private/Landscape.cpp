@@ -1791,6 +1791,19 @@ uint32 ALandscape::GetLODGroupKey()
 	return LODGroupKey;
 }
 
+void ALandscape::SetGrassEnabled(bool bEnabled, bool bFlushGrassMaps)
+{
+	if (bEnabled != bGrassEnabled)
+	{
+		bGrassEnabled = bEnabled;
+
+		if (!bGrassEnabled)
+		{
+			FlushGrassComponents(/* OnlyForComponents = */nullptr, /* bFlushGrassMaps = */bFlushGrassMaps);
+		}
+	}
+}
+
 void ALandscape::MarkAllLandscapeRenderStateDirty()
 {
 	if (ULandscapeInfo* Info = GetLandscapeInfo())

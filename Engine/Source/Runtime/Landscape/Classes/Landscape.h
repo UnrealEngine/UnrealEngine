@@ -337,6 +337,12 @@ public:
 	LANDSCAPE_API void SetLODGroupKey(uint32 InLODGroupKey);
 	LANDSCAPE_API uint32 GetLODGroupKey();
 
+	UFUNCTION(BlueprintCallable, Category = "Landscape")
+	bool GetGrassEnabled() const { return bGrassEnabled; }
+
+	UFUNCTION(BlueprintCallable, Category = "Landscape")
+	LANDSCAPE_API void SetGrassEnabled(bool bEnabled, bool bFlushGrassMaps = true);
+
 	/**
 	* Render the final heightmap in the requested top-down window as one -atlased- texture in the provided render target 2D
 	*  Can be called at runtime.
@@ -636,6 +642,9 @@ private:
 private:
 	void MarkAllLandscapeRenderStateDirty();
 	bool RenderMergedTextureInternal(const FTransform& InRenderAreaWorldTransform, const FBox2D& InRenderAreaExtents, const TArray<FName>& InWeightmapLayerNames, UTextureRenderTarget* OutRenderTarget);
+
+	UPROPERTY(EditAnywhere, Category="Grass")
+	bool bGrassEnabled = true;
 
 public:
 

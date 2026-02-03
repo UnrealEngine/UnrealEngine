@@ -1094,6 +1094,22 @@ void ALandscapeProxy::UpdateGrassTypeSummary()
 	GrassTypeSummary.LandscapeComponentCount = LandscapeComponents.Num();
 }
 
+bool ALandscapeProxy::ShouldGenerateGrass() const
+{
+	if (!GGrassEnable)
+	{
+		return false;
+	}
+
+	if (const ALandscape* LandscapeActor = GetLandscapeActor())
+	{
+		return LandscapeActor->GetGrassEnabled();
+	}
+
+	// No landscape actor available, don't generate grass
+	return false;
+}
+
 // the purpose of this class is to copy the lightmap from the terrain, and set the CoordinateScale and CoordinateBias to zero.
 // we re-use the same texture references, so the memory cost is relatively minimal.
 class FLandscapeGrassLightMap : public FLightMap2D
@@ -2548,7 +2564,7 @@ void ALandscapeProxy::BuildGrassMaps()
 int32 ALandscapeProxy::GetOutdatedGrassMapCount() const
 {
 	int32 GrassMapsNeedingRender = 0;
-	if (GGrassEnable > 0)
+	if (ShouldGenerateGrass())
 	{
 		GrassMapsNeedingRender = GetWorld()->GetSubsystem<ULandscapeSubsystem>()->GetGrassMapBuilder()->CountOutdatedGrassMaps(LandscapeComponents);
 	}
@@ -2581,7 +2597,7 @@ void ALandscapeProxy::UpdateGrass(const TArray<FVector>& Cameras, int32& InOutNu
 	const bool bIsGrassCreationPrioritized = LandscapeSubsystem ? LandscapeSubsystem->IsGrassCreationPrioritized() : false;
 	const bool bWaitAsyncTasks = bForceSync || bIsGrassCreationPrioritized;
 
-	if (GGrassEnable > 0)
+	if (ShouldGenerateGrass())
 	{
 		float GuardBand = GGuardBandMultiplier;
 		float DiscardGuardBand = GGuardBandDiscardMultiplier;

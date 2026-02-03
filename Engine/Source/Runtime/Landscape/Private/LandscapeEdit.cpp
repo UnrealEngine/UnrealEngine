@@ -6734,7 +6734,17 @@ void ALandscape::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 	{
 		bMarkAllLandscapeRenderStateDirty = true;
 	}
-	
+	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscape, bGrassEnabled))
+	{
+		if (!bGrassEnabled)
+		{
+			// This should not technically be required but is done to expedite the flush and mirror the default logic in ALandscape::SetGrassEnabled().
+			// This may leave the grass builder in a non-sync'd state as it thinks it is populated but the grass maps are gone, but the builder does detect that
+			// and will fix itself.
+			FlushGrassComponents(/* OnlyForComponents = */nullptr, /* bFlushGrassMaps = */true);
+		}
+	}
+
 	// If the property that has changed is overridable or inherited and not interactive (dragging a slider)
 	// synchronize the change on all landscape proxies :
 	if (IsSharedProperty(MemberPropertyName) && PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
