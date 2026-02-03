@@ -9,6 +9,8 @@
 #include "Sections/MovieScene3DConstraintSection.h"
 #include "MovieScene3DPathSection.generated.h"
 
+#define UE_API MOVIESCENETRACKS_API
+
 class USceneComponent;
 class USplineComponent;
 
@@ -42,7 +44,7 @@ public:
 	 *
 	 * @param Time The position in time within the movie scene.
 	 */
-	void Eval(USceneComponent* SceneComponent, FFrameTime Time, USplineComponent* SplineComponent, FVector& OutTranslation, FRotator& OutRotation) const;
+	UE_API void Eval(USceneComponent* SceneComponent, FFrameTime Time, USplineComponent* SplineComponent, FVector& OutTranslation, FRotator& OutRotation) const;
 
 	/** 
 	 * Sets the path binding ID
@@ -60,6 +62,7 @@ public:
 public:
 
 	const FMovieSceneFloatChannel& GetTimingChannel() const { return TimingCurve; }
+	FMovieSceneFloatChannel& GetTimingChannel() { return TimingCurve; }
 
 	/** Timing Curve */
 	UPROPERTY()
@@ -85,3 +88,5 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Path")
 	uint32 bForceUpright:1;
 };
+
+#undef UE_API
