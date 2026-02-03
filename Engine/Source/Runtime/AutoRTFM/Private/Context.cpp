@@ -380,7 +380,6 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 		AUTORTFM_ASSERT(CurrentThreadId == FThreadID::Invalid);
 		AUTORTFM_ASSERT(Status == EContextStatus::Idle);
 		AUTORTFM_ASSERT(Stack == FStackRange{});
-		IncrementNumTopLevelTransactionsStartedMetric();
 		CurrentThreadId = FThreadID::GetCurrent();
 		Stack = GetThreadStackRange();
 	}
@@ -476,7 +475,6 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 				RetryTasks.RemoveEachForward([](TTask<void()>& Task) { Task(); });
 
 				// A retry is treated as a new top-level transaction.
-				IncrementNumTopLevelTransactionsStartedMetric();
 				IncrementNumTransactionsStartedMetric();
 				continue;
 

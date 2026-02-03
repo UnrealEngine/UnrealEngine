@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/CAPI.h"
 #include "AutoRTFM/Metrics.h"
 #include "MemoryStats.h"
 
@@ -10,12 +11,8 @@
 namespace AutoRTFM
 {
 
-/** Increments counter for number of top-level transactions started. */
-inline void IncrementNumTopLevelTransactionsStartedMetric(size_t Amount = 1)
-{
-	extern AutoRTFM::FAutoRTFMMetrics GAutoRTFMMetrics;
-	GAutoRTFMMetrics.NumTopLevelTransactionsStarted += Amount;
-}
+/** Converts an AutoRTFM metrics struct into CSV-formatted text. */
+UE_AUTORTFM_API std::string ConvertMetricsToCSV(const FAutoRTFMMetrics& Metrics);
 
 /** Increments counter for number of transactions started. */
 inline void IncrementNumTransactionsStartedMetric(size_t Amount = 1)
