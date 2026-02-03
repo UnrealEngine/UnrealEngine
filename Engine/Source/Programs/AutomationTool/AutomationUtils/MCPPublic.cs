@@ -2700,12 +2700,12 @@ namespace EpicGames.MCP.Config
 		public McpConfigData() { }
 
 		[Obsolete("This constructor is deprecated. Use the alternative which accepts a Func<string> for the client secret.", false)]
-		public McpConfigData(string InName, string InAccountBaseUrl, string InFortniteBaseUrl, string InLauncherBaseUrl, string InBuildInfoV2BaseUrl, string InLauncherV2BaseUrl, string InCatalogBaseUrl, string InArtifactBaseUrl, string InClientId, string InClientSecret)
-			: this(InName, InAccountBaseUrl, InFortniteBaseUrl, InLauncherBaseUrl, InBuildInfoV2BaseUrl, InLauncherV2BaseUrl, InCatalogBaseUrl, InArtifactBaseUrl, InClientId, () => InClientSecret)
+		public McpConfigData(string InName, string InAccountBaseUrl, string InFortniteBaseUrl, string InLauncherBaseUrl, string InBuildInfoV2BaseUrl, string InLauncherV2BaseUrl, string InCatalogBaseUrl, string InClientId, string InClientSecret)
+			: this(InName, InAccountBaseUrl, InFortniteBaseUrl, InLauncherBaseUrl, InBuildInfoV2BaseUrl, InLauncherV2BaseUrl, InCatalogBaseUrl, InClientId, () => InClientSecret)
 		{
 		}
 
-		public McpConfigData(string InName, string InAccountBaseUrl, string InFortniteBaseUrl, string InLauncherBaseUrl, string InBuildInfoV2BaseUrl, string InLauncherV2BaseUrl, string InCatalogBaseUrl, string InArtifactBaseUrl, string InClientId, Func<string> InClientSecret)
+		public McpConfigData(string InName, string InAccountBaseUrl, string InFortniteBaseUrl, string InLauncherBaseUrl, string InBuildInfoV2BaseUrl, string InLauncherV2BaseUrl, string InCatalogBaseUrl, string InClientId, Func<string> InClientSecret)
         {
             Name = InName;
             AccountBaseUrl = InAccountBaseUrl;
@@ -2714,7 +2714,6 @@ namespace EpicGames.MCP.Config
 			BuildInfoV2BaseUrl = InBuildInfoV2BaseUrl;
 			LauncherV2BaseUrl = InLauncherV2BaseUrl;
 			CatalogBaseUrl = InCatalogBaseUrl;
-			ArtifactBaseUrl = InArtifactBaseUrl;
             ClientId = InClientId;
             ClientSecret = InClientSecret;
         }
@@ -2726,7 +2725,6 @@ namespace EpicGames.MCP.Config
 		public string BuildInfoV2BaseUrl { get; set; }
 		public string LauncherV2BaseUrl { get; set; }
 		public string CatalogBaseUrl { get; set; }
-		public string ArtifactBaseUrl { get; set; }
         public string ClientId { get; set; }
         public Func<string> ClientSecret;
 
@@ -2743,7 +2741,6 @@ namespace EpicGames.MCP.Config
 			Logger.LogDebug("BuildInfoV2BaseUrl : {BuildInfoV2BaseUrl}", BuildInfoV2BaseUrl);
 			Logger.LogDebug("LauncherV2BaseUrl : {LauncherV2BaseUrl}", LauncherV2BaseUrl);
 			Logger.LogDebug("CatalogBaseUrl : {CatalogBaseUrl}", CatalogBaseUrl);
-			Logger.LogDebug("ArtifactBaseUrl : {ArtifactBaseUrl}", ArtifactBaseUrl);
             Logger.LogDebug("ClientId : {ClientId}", ClientId);
             // we don't really want this in logs CommandUtils.LogVerbose("ClientSecret : {0}", ClientSecret);
         }
