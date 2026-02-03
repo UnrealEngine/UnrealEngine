@@ -3,8 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "VirtualTextureVisualizationData.generated.h"
 
 /** The virtual texture visualization modes. */
+UENUM()
 enum class EVirtualTextureVisualizationMode : uint8
 {
 	None,
@@ -54,6 +56,9 @@ public:
 
 	/** Get the display description from the mode name. **/
 	ENGINE_API FText GetModeDisplayDesc(FName const& InModeName) const;
+
+	/** Set the current mode through the console and return the previously set mode. */
+	ENGINE_API EVirtualTextureVisualizationMode SetModeUsingConsoleCommand(EVirtualTextureVisualizationMode InMode);
 
 	/** Return the console command name for enabling single mode visualization. */
 	static const TCHAR* GetVisualizeConsoleCommandName();
