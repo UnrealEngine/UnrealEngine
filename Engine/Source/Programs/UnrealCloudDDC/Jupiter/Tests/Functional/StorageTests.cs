@@ -871,10 +871,10 @@ namespace Jupiter.FunctionalTests.Storage
 			Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
 
 			string content = await response.Content.ReadAsStringAsync();
-			SerializableError? result = JsonSerializer.Deserialize<SerializableError>(content);
+			ValidationProblemDetails? result = JsonSerializer.Deserialize<ValidationProblemDetails>(content);
 			Assert.IsNotNull(result);
 
-			Assert.AreEqual(2, result.Keys.Count);
+			Assert.AreEqual(2, result.Errors.Count);
 		}
 
 		[TestMethod]
