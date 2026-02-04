@@ -12,7 +12,7 @@
 #include "Physics/ImmediatePhysics/ImmediatePhysicsDeclares.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsSimulation.h"
 #include "Chaos/PBDJointConstraintTypes.h"
-#include "Misc/TransactionallySafeCriticalSection.h"
+#include "HAL/CriticalSection.h"
 
 #include "RigPhysicsSimulation.generated.h"
 
@@ -478,6 +478,6 @@ private:
 	// Guard against access to the low level simulation. Note that this access may come from an
 	// async/spawned task, so the mutex itself needs to be shared, as we (as primary owners) may get
 	// deleted whilst the spawned task is in flight.
-	TSharedPtr<FTransactionallySafeCriticalSection> SimulationMutex;
+	TSharedPtr<FCriticalSection> SimulationMutex;
 };
 
