@@ -121,9 +121,7 @@ namespace Jupiter
 				{
 					options.InvalidModelStateResponseFactory = context =>
 					{
-						string error = context.ModelState.Values.FirstOrDefault(entry => entry?.Errors.Count > 0, null)?.Errors.First().ErrorMessage
-						               ?? "A validation error occurred.";
-						BadRequestObjectResult result = new BadRequestObjectResult(new ProblemDetails { Title = error });
+						BadRequestObjectResult result = new BadRequestObjectResult(new ValidationProblemDetails(context.ModelState));
 						// always return errors as json objects
 						// we could allow more types here, but we do not want raw for instance
 						result.ContentTypes.Add(MediaTypeNames.Application.Json);

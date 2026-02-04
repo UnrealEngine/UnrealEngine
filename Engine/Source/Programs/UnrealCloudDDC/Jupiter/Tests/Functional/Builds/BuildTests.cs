@@ -1746,8 +1746,11 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
 				Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
 				
-				ProblemDetails error = await result.Content.ReadAsCompactBinaryAsync<ProblemDetails>();
-				Assert.AreEqual("The Query field is required.", error.Title);
+				ValidationProblemDetails error = await result.Content.ReadAsCompactBinaryAsync<ValidationProblemDetails>();
+				Assert.AreEqual("One or more validation errors occurred.", error.Title);
+				Assert.AreEqual(1, error.Errors.Count);
+				Assert.AreEqual(1, error.Errors["Query"].Length);
+				Assert.AreEqual("The Query field is required.", error.Errors["Query"][0]);
 			}
 			
 			// Null Options
@@ -1760,8 +1763,11 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
 				Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
 				
-				ProblemDetails error = await result.Content.ReadAsCompactBinaryAsync<ProblemDetails>();
-				Assert.AreEqual("The Options field is required.", error.Title);
+				ValidationProblemDetails error = await result.Content.ReadAsCompactBinaryAsync<ValidationProblemDetails>();
+				Assert.AreEqual("One or more validation errors occurred.", error.Title);
+				Assert.AreEqual(1, error.Errors.Count);
+				Assert.AreEqual(1, error.Errors["Options"].Length);
+				Assert.AreEqual("The Options field is required.", error.Errors["Options"][0]);
 			}
 			
 			// Null Query and Options
@@ -1774,8 +1780,13 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
 				Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
 				
-				ProblemDetails error = await result.Content.ReadAsCompactBinaryAsync<ProblemDetails>();
-				Assert.AreEqual("The Query field is required.", error.Title); // Query error is reported first, since it comes first in SearchRequest
+				ValidationProblemDetails error = await result.Content.ReadAsCompactBinaryAsync<ValidationProblemDetails>();
+				Assert.AreEqual("One or more validation errors occurred.", error.Title);
+				Assert.AreEqual(2, error.Errors.Count);
+				Assert.AreEqual(1, error.Errors["Query"].Length);
+				Assert.AreEqual("The Query field is required.", error.Errors["Query"][0]);
+				Assert.AreEqual(1, error.Errors["Options"].Length);
+				Assert.AreEqual("The Options field is required.", error.Errors["Options"][0]);
 			}
 			
 			// Null Options and Query
@@ -1788,8 +1799,13 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
 				Assert.AreEqual(HttpStatusCode.BadRequest, result.StatusCode);
 				
-				ProblemDetails error = await result.Content.ReadAsCompactBinaryAsync<ProblemDetails>();
-				Assert.AreEqual("The Query field is required.", error.Title); // Query error is reported first, since it comes first in SearchRequest
+				ValidationProblemDetails error = await result.Content.ReadAsCompactBinaryAsync<ValidationProblemDetails>();
+				Assert.AreEqual("One or more validation errors occurred.", error.Title);
+				Assert.AreEqual(2, error.Errors.Count);
+				Assert.AreEqual(1, error.Errors["Query"].Length);
+				Assert.AreEqual("The Query field is required.", error.Errors["Query"][0]);
+				Assert.AreEqual(1, error.Errors["Options"].Length);
+				Assert.AreEqual("The Options field is required.", error.Errors["Options"][0]);
 			}
 			
 			// Greater then search
