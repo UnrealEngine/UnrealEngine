@@ -171,6 +171,7 @@ FHittestGrid::FHittestGrid()
 	, GridOrigin(0, 0)
 	, GridSize(0, 0)
 	, CurrentUserIndex(INDEX_NONE)
+	, PaintToHitTestTransform() // Default identity
 #if WITH_SLATE_DEBUGGING
 	, LastNavigationMethod()
 #endif
@@ -242,7 +243,7 @@ TArray<FWidgetAndPointer> FHittestGrid::GetBubblePath(UE::Slate::FDeprecateVecto
 						Path.Append(MoveTemp(BubblePathExtension));
 					}
 				}
-	
+
 				return Path;
 			}
 		}
@@ -260,7 +261,7 @@ bool FHittestGrid::SetHittestArea(const UE::Slate::FDeprecateVector2DParameter& 
 	{
 		GridSize = HittestDimensions;
 		NumCells = FIntPoint(FMath::CeilToInt(GridSize.X / CellSize.X), FMath::CeilToInt(GridSize.Y / CellSize.Y));
-		
+
 		const int32 NewTotalCells = NumCells.X * NumCells.Y;
 		if (NewTotalCells < 0)
 		{
@@ -344,9 +345,9 @@ namespace HittestGridDebuggingText
 	static FText ParentDisabled = LOCTEXT("StateParentNotEnabled", "ParentDisabled"); //~ A parent of the widget is disabled
 	static FText DoesNotSuportKeyboardFocus = LOCTEXT("StateDoesNotSuportKeyboardFocus", "Keyboard focus unsupported"); //~ THe widget does not support keyboard focus
 }
-	#define AddToNextFocusableWidgetCondidateDebugResults(Candidate, Result) { if (IntermediateResultsPtr) { IntermediateResultsPtr->Emplace((Candidate), (Result)); } }
+#define AddToNextFocusableWidgetCondidateDebugResults(Candidate, Result) { if (IntermediateResultsPtr) { IntermediateResultsPtr->Emplace((Candidate), (Result)); } }
 #else
-	#define AddToNextFocusableWidgetCondidateDebugResults(Candidate, Result) CA_ASSUME(Candidate)
+#define AddToNextFocusableWidgetCondidateDebugResults(Candidate, Result) CA_ASSUME(Candidate)
 #endif
 
 template<typename TCompareFunc, typename TSourceSideFunc, typename TDestSideFunc>
@@ -441,7 +442,7 @@ TSharedPtr<SWidget> FHittestGrid::FindFocusableWidget(FSlateRect WidgetRect, con
 					AddToNextFocusableWidgetCondidateDebugResults(TestWidget, HittestGridDebuggingText::Disabled);
 					continue;
 				}
-				
+
 				if (!TestWidget->SupportsKeyboardFocus())
 				{
 					AddToNextFocusableWidgetCondidateDebugResults(TestWidget, HittestGridDebuggingText::DoesNotSuportKeyboardFocus);
@@ -494,7 +495,7 @@ TSharedPtr<SWidget> FHittestGrid::FindFocusableWidget(FSlateRect WidgetRect, con
 			// Make sure all parents of the chosen widget are enabled before returning.
 			// Note that IsParentsEnabled is a costly function. We call it here as the last step to minimize the number of calls to it.
 			if (!UE::Slate::Private::IsParentsEnabled(BestWidget.Get()))
-			{	
+			{
 				// Find the next best widget because this one has disabled parents.
 				DisabledDestinations->Add(BestWidget);
 				return FindFocusableWidget(WidgetRect, SweptRect, AxisIndex, Increment, Direction, NavigationReply, CompareFunc, SourceSideFunc, DestSideFunc, UserIndex, IntermediateResultsPtr, DisabledDestinations);
@@ -617,7 +618,7 @@ TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidgetDefault(const FArranged
 #if WITH_SLATE_DEBUGGING
 	if (IntermediateResultsPtr)
 	{
-		FDebuggingFindNextFocusableWidgetArgs Args {StartingWidget, Direction, NavigationReply, RuleWidget, UserIndex, Widget , MoveTemp(*IntermediateResultsPtr)};
+		FDebuggingFindNextFocusableWidgetArgs Args{ StartingWidget, Direction, NavigationReply, RuleWidget, UserIndex, Widget , MoveTemp(*IntermediateResultsPtr) };
 		OnFindNextFocusableWidgetExecuted.Broadcast(this, Args);
 	}
 #endif
@@ -660,7 +661,7 @@ TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidgetExperimental(const FArr
 #else
 	TArray<FDebuggingFindNextFocusableWidgetArgs::FWidgetResult>* IntermediateResultsPtr = nullptr;
 #endif
-	
+
 	TSharedPtr<SWidget> NextFocusedWidget;
 	TInstancedStruct<FNavigationMethod> NavigationMethod = GetNavigationMethod(StartingWidget);
 	if (NavigationMethod.IsValid())
@@ -682,10 +683,10 @@ TSharedPtr<SWidget> FHittestGrid::FindNextFocusableWidgetExperimental(const FArr
 #if WITH_SLATE_DEBUGGING
 	if (IntermediateResultsPtr)
 	{
-		FDebuggingFindNextFocusableWidgetArgs Args {StartingWidget, Direction, NavigationReply, RuleWidget, UserIndex, NextFocusedWidget, MoveTemp(*IntermediateResultsPtr)};
+		FDebuggingFindNextFocusableWidgetArgs Args{ StartingWidget, Direction, NavigationReply, RuleWidget, UserIndex, NextFocusedWidget, MoveTemp(*IntermediateResultsPtr) };
 		OnFindNextFocusableWidgetExecuted.Broadcast(this, Args);
 	}
-	
+
 	if (GSlateNavigationDebugging && NavigationMethod.IsValid())
 	{
 		// Duplicate, as this pointer may outlive the navigation method associated with raw instanced struct pointer
@@ -730,19 +731,19 @@ bool FHittestGrid::IsValidCellCoord(const int32 XCoord, const int32 YCoord) cons
 void FHittestGrid::AddGrid(const TSharedRef<const FHittestGrid>& OtherGrid)
 {
 	auto GetCollapsedHittestGrid_NoTests = [](const FHittestGrid* HittestGrid, FCollapsedHittestGridArray& OutResult)
-	{
-		OutResult.Add(HittestGrid);
-		for (int32 Index = 0; Index < OutResult.Num(); ++Index)
 		{
-			for (const FAppendedGridData& AppendedGridData : OutResult[Index]->AppendedGridArray)
+			OutResult.Add(HittestGrid);
+			for (int32 Index = 0; Index < OutResult.Num(); ++Index)
 			{
-				if (const TSharedPtr<const FHittestGrid> Grid = AppendedGridData.Grid.Pin())
+				for (const FAppendedGridData& AppendedGridData : OutResult[Index]->AppendedGridArray)
 				{
-					OutResult.Add(Grid.Get());
+					if (const TSharedPtr<const FHittestGrid> Grid = AppendedGridData.Grid.Pin())
+					{
+						OutResult.Add(Grid.Get());
+					}
 				}
 			}
-		}
-	};
+		};
 
 	const bool bIsContains = AppendedGridArray.ContainsByPredicate([OtherGrid](const FAppendedGridData& Other) { return Other.Grid == OtherGrid; });
 	if (ensure(CanBeAppended(&OtherGrid.Get())))
@@ -801,6 +802,15 @@ void FHittestGrid::RemoveGrid(const SWidget* OtherGridOwner)
 	}
 }
 
+void FHittestGrid::SetPaintToHitTestTransform(const FSlateRenderTransform& InTransform)
+{
+	PaintToHitTestTransform = InTransform;
+	if (PaintToHitTestTransform.IsSet() && PaintToHitTestTransform.GetValue().IsIdentity())
+	{
+		PaintToHitTestTransform = TOptional<FSlateRenderTransform>();
+	}
+}
+
 bool FHittestGrid::CanBeAppended(const FHittestGrid* OtherGrid) const
 {
 	return OtherGrid && OtherGrid->Owner && this != OtherGrid && SameSize(OtherGrid);
@@ -828,7 +838,19 @@ void FHittestGrid::AddWidget(const SWidget* InWidget, int32 InBatchPriorityGroup
 	GridSpaceGeometry.AppendTransform(FSlateLayoutTransform(-GridWindowOrigin));
 
 	// Currently using grid offset because the grid covers all desktop space.
-	const FSlateRect BoundingRect = GridSpaceGeometry.GetRenderBoundingRect();
+	FSlateRect BoundingRect = GridSpaceGeometry.GetRenderBoundingRect();
+
+	if (PaintToHitTestTransform.IsSet())
+	{
+		// Ensure the cells check correspond to the hittest to paint remapping
+		const FSlateRotatedRect WindowOrientedClipRect = TransformRect(
+			Concatenate(
+				Inverse(GridSpaceGeometry.GetAccumulatedLayoutTransform()),
+				Concatenate(GridSpaceGeometry.GetAccumulatedRenderTransform(), PaintToHitTestTransform.GetValue())),
+			FSlateRotatedRect(GridSpaceGeometry.GetLayoutBoundingRect())
+		);
+		BoundingRect = WindowOrientedClipRect.ToBoundingRect();
+	}
 
 	// Starting and ending cells covered by this widget.	
 	const FIntPoint UpperLeftCell = GetCellCoordinate(BoundingRect.GetTopLeft());
@@ -991,12 +1013,27 @@ FHittestGrid::FIndexAndDistance FHittestGrid::GetHitIndexFromCellIndex(const FGr
 				if (bPointInsideClipMasks)
 				{
 					// Compute the render space clipping rect (FGeometry exposes a layout space clipping rect).
-					const FSlateRotatedRect WindowOrientedClipRect = TransformRect(
-						Concatenate(
-							Inverse(TestGeometry.GetAccumulatedLayoutTransform()),
-							TestGeometry.GetAccumulatedRenderTransform()),
-						FSlateRotatedRect(TestGeometry.GetLayoutBoundingRect())
-					);
+					FSlateRotatedRect WindowOrientedClipRect;
+					if (WidgetIndexes[i].GetGrid()->PaintToHitTestTransform.IsSet())
+					{
+						// If the hittestgrid contains an additional hittest rotation, apply this.
+						const FTransform2D GridPaintToHitTestTransform = WidgetIndexes[i].GetGrid()->PaintToHitTestTransform.GetValue();
+						WindowOrientedClipRect = TransformRect(
+							Concatenate(
+								Inverse(TestGeometry.GetAccumulatedLayoutTransform()),
+								Concatenate(TestGeometry.GetAccumulatedRenderTransform(), GridPaintToHitTestTransform)),
+							FSlateRotatedRect(TestGeometry.GetLayoutBoundingRect())
+						);
+					}
+					else
+					{
+						WindowOrientedClipRect = TransformRect(
+							Concatenate(
+								Inverse(TestGeometry.GetAccumulatedLayoutTransform()),
+								TestGeometry.GetAccumulatedRenderTransform()),
+							FSlateRotatedRect(TestGeometry.GetLayoutBoundingRect())
+						);
+					}
 
 					if (IsOverlappingSlateRotatedRect(WindowSpaceCoordinate, Params.Radius, WindowOrientedClipRect))
 					{

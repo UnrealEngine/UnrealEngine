@@ -41,13 +41,13 @@ FAutoConsoleVariableRef EnableRetainedRendering(
 	TEXT("Whether to attempt to render things in SRetainerWidgets to render targets first.") 
 );
 
-/** True if we allow the transform to be modify to render in local space. */
-bool GSlateEnableRenderWithLocalTransform = true;
-FAutoConsoleVariableRef CVarGlateEnableRenderWithLocalTransform(
-	TEXT("Slate.EnableRetainedRenderingWithLocalTransform"),
-	GSlateEnableRenderWithLocalTransform,
-	TEXT("This console variable is no longer useful, as the SRetainerWidget render bugs workedaround by it have been fixed. It will be removed.")
+bool GSlateEnableRetainedRenderingHittestRemap = true;
+FAutoConsoleVariableRef CVarGlateEnableRetainedRenderingHittestRemap(
+	TEXT("Slate.EnableRetainedRenderingHittestRemap"),
+	GSlateEnableRetainedRenderingHittestRemap,
+	TEXT("If enables, the rotation delta of the SRetainer widget will be applied to the hittest grid. Used to resolve an issue with layout and paint space deviations in retained widgets")
 );
+
 
 static bool IsRetainedRenderingEnabled()
 {
@@ -752,5 +752,21 @@ int32 SRetainerWidget::PaintSlowPath(const FSlateInvalidationContext& Context)
 	FTransform2D ScalePosTransform(OriginalPaintSpaceGeometry.Scale, OriginalPaintSpaceGeometry.AbsolutePosition);
 	SimplifiedRenderTransform = Concatenate(SimplifiedRenderTransform, Inverse(ScalePosTransform));
 	const FGeometry NewPaintSpaceGeometry = FGeometry::MakeRoot(OriginalPaintSpaceGeometry.GetLocalSize(), FSlateLayoutTransform(OriginalPaintSpaceGeometry.Scale, OriginalPaintSpaceGeometry.AbsolutePosition)).MakeChild(SimplifiedRenderTransform, FVector2D::ZeroVector);
+
+	if (GSlateEnableRetainedRenderingHittestRemap)
+	{
+		// Get the delta from simplified render transform to the original (should contain just the missing rotation about retainer pivot)
+		const FSlateRenderTransform NewToOriginalPaintSpace =
+			Concatenate(
+				Inverse(NewPaintSpaceGeometry.GetAccumulatedRenderTransform()),
+				OriginalPaintSpaceGeometry.GetAccumulatedRenderTransform());
+
+		HittestGrid->SetPaintToHitTestTransform(NewToOriginalPaintSpace);
+	}
+	else
+	{
+		HittestGrid->SetPaintToHitTestTransform(FSlateRenderTransform());
+	}
+
 	return SCompoundWidget::OnPaint(*Context.PaintArgs, NewPaintSpaceGeometry, Context.CullingRect, *Context.WindowElementList, Context.IncomingLayerId, Context.WidgetStyle, Context.bParentEnabled);
 }

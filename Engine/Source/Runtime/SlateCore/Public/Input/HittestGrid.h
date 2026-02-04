@@ -117,6 +117,8 @@ public:
 	/** Remove a grid that was appended. */
 	SLATECORE_API void RemoveGrid(const SWidget* OtherGridOwner);
 
+	SLATECORE_API void SetPaintToHitTestTransform(const FSlateRenderTransform& InTransform);
+
 	struct FDebuggingFindNextFocusableWidgetArgs
 	{
 		struct FWidgetResult
@@ -343,6 +345,11 @@ private:
 
 	/** The current slate user index that should be associated with any added widgets */
 	int32 CurrentUserIndex;
+
+	/** Optional delta transform applied during hit-testing.
+		Used by RetainerWidget to reconcile hittest space with the child’s paint space
+		when the retainer is non-grid aligned (i.e rotation) */
+	TOptional<FSlateRenderTransform> PaintToHitTestTransform;
 
 	/** The size in pixels of a cell */
 	static const FVector2f CellSize;
