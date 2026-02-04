@@ -88,15 +88,14 @@ static TAutoConsoleVariable<float> CVarHDRUILuminance(
 	TEXT("Base Luminance in nits for UI elements when compositing into HDR framebuffer. Gets multiplied by r.HDR.UI.Level"),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<bool> CVarHDRUIUseOSPaperWhite(
-	TEXT("r.HDR.UI.UseOSPaperWhite"),
-#if PLATFORM_PROVIDES_HDR_PAPER_WHITE
-	true,
-#else
-	false,
-#endif
-	TEXT("Whether to use the paper white value provided by the OS for UI luminance."),
-	ECVF_RenderThreadSafe);
+TAutoConsoleVariable<int32> CVarHDRUILuminanceMode(
+	TEXT("r.HDR.UI.Luminance.Mode"),
+	0,
+	TEXT("Specifies how UI content incorporates paper white values.\n")
+	TEXT("0: Use the white value according to r.HDR.ReferenceWhite.Mode (default)\n")
+	TEXT("1: Use r.HDR.UI.Luminance"),
+	ECVF_RenderThreadSafe
+);
 
 static TAutoConsoleVariable<int32> CVarHDRUICompositeEOTF(
 	TEXT("r.HDR.UI.CompositeEOTF"),
@@ -874,9 +873,9 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(ISlateViewport* SlateVie
 		CommonParameters.UITexture = ElementsTexture;
 		CommonParameters.UISampler = TStaticSamplerState<SF_Point>::GetRHI();
 		CommonParameters.UILevel = CVarUILevel.GetValueOnRenderThread();
-		CommonParameters.UILuminance = CVarHDRUIUseOSPaperWhite.GetValueOnRenderThread()
-			? ViewportInfo.HDRPaperWhiteInNits
-			: CVarHDRUILuminance.GetValueOnRenderThread();
+		CommonParameters.UILuminance = CVarHDRUILuminanceMode.GetValueOnRenderThread()
+				? CVarHDRUILuminance.GetValueOnRenderThread()
+				: ViewportInfo.HDRPaperWhiteInNits;
 		CommonParameters.UICompositeEOTF = CVarHDRUICompositeEOTF.GetValueOnRenderThread();
 		CommonParameters.UICompositeEOTFGamma = CVarHDRUICompositeEOTFGamma.GetValueOnRenderThread();
 		CommonParameters.UICompositeBlend = CVarHDRUICompositeBlend.GetValueOnRenderThread();

@@ -380,8 +380,8 @@ FScreenPassTexture AddSelectionOutlinePass(
 		}
 
 		float UILuminance = 203.f;
-		static const auto* const CVarHDRUIUseOSPaperWhite = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.HDR.UI.UseOSPaperWhite"));
-		if (CVarHDRUIUseOSPaperWhite && CVarHDRUIUseOSPaperWhite->GetValueOnRenderThread())
+		static const auto* const CVarHDRUILuminanceMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.UI.Luminance.Mode"));
+		if (CVarHDRUILuminanceMode && (CVarHDRUILuminanceMode->GetValueOnRenderThread() == 0))
 		{
 			UILuminance = View.Family->RenderTarget->GetHDRPaperWhiteInNits();
 		}

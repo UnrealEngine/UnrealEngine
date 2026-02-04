@@ -34,10 +34,10 @@ float GetSlateHDRUILuminance()
 	return CVar ? CVar->GetFloat() : 203.f;
 }
 
-bool GetSlateHDRUIUseOSPaperWhite()
+int32 GetSlateHDRUILuminanceMode()
 {
-	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.UseOSPaperWhite"));
-	return CVar ? CVar->GetBool() : false;
+	static auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.UI.Luminance.Mode"));
+	return CVar ? CVar->GetInt() : 1;
 }
 
 int32 GetSlateHDRUICompositeEOTF()
@@ -161,7 +161,7 @@ FScreenPassTexture AddSlateCompositeHDRForBlurPass(FRDGBuilder& GraphBuilder, co
 	PassParameters->UISampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 	PassParameters->UITextureSize = InputViewport.Extent;
 	PassParameters->UILevel = GetSlateHDRUILevel();
-	PassParameters->UILuminance = GetSlateHDRUIUseOSPaperWhite() ? Inputs.HDRPaperWhiteInNits : GetSlateHDRUILuminance();
+	PassParameters->UILuminance = GetSlateHDRUILuminanceMode() ? GetSlateHDRUILuminance() : Inputs.HDRPaperWhiteInNits;
 	PassParameters->UICompositeEOTF = GetSlateHDRUICompositeEOTF();
 	PassParameters->UICompositeEOTFGamma = GetSlateHDRUICompositeEOTFGamma();
 	PassParameters->UICompositeBlend = GetSlateHDRUICompositeBlend();
