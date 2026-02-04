@@ -43,6 +43,8 @@ namespace UE::Insights::TimingProfiler
 
 class FCounterAggregator;
 class FTimingGraphTrack;
+class STimingProfilerWindow;
+class STimingView;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -123,28 +125,17 @@ private:
 	void TreeView_BuildSortByMenu(FMenuBuilder& MenuBuilder);
 	void TreeView_BuildViewColumnMenu(FMenuBuilder& MenuBuilder);
 
-	//////////////////////////////////////////////////
-	// Generate and Edit Counters Colors
-
-	bool ContextMenu_GenerateNewColor_CanExecute() const;
-	void ContextMenu_GenerateNewColor_Execute() const;
-
-	bool ContextMenu_EditColor_CanExecute() const;
-	void ContextMenu_EditColor_Execute();
-
-	void SetColorToNode(FStatsNode& StatsNode, FLinearColor CustomColor) const;
-	void SetRandomColorToNode(FStatsNode& StatsNode) const;
-	FLinearColor GetEditableColor() const;
-	void SetEditableColor(FLinearColor NewColor);
-	void ColorPickerCancelled(FLinearColor OriginalColor);
-
-	//////////////////////////////////////////////////
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Copy to Clipboard
 
 	bool ContextMenu_CopySelectedToClipboard_CanExecute() const;
 	void ContextMenu_CopySelectedToClipboard_Execute();
 
 	bool ContextMenu_CopySelectedNameToClipboard_CanExecute() const;
 	void ContextMenu_CopySelectedNameToClipboard_Execute();
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Export
 
 	bool ContextMenu_Export_CanExecute() const;
 	void ContextMenu_Export_Execute();
@@ -160,6 +151,22 @@ private:
 
 	bool OpenSaveTextFileDialog(const FString& InDialogTitle, const FString& InDefaultFile, FString& OutFilename) const;
 	class IFileHandle* OpenExportFile(const TCHAR* InFilename) const;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Generate and Edit Counters Colors
+
+	bool ContextMenu_GenerateNewColor_CanExecute() const;
+	void ContextMenu_GenerateNewColor_Execute() const;
+
+	bool ContextMenu_EditColor_CanExecute() const;
+	void ContextMenu_EditColor_Execute();
+
+	void SetColorToNode(FStatsNode& StatsNode, FLinearColor CustomColor) const;
+	void SetRandomColorToNode(FStatsNode& StatsNode) const;
+
+	FLinearColor GetEditableColor() const;
+	void SetEditableColor(FLinearColor NewColor);
+	void ColorPickerCancelled(FLinearColor OriginalColor);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Tree View - Columns' Header
@@ -185,11 +192,10 @@ private:
 	/** Called by STreeView when selection has changed. */
 	void TreeView_OnSelectionChanged(FStatsNodePtr SelectedItem, ESelectInfo::Type SelectInfo);
 
+	FStatsNodePtr GetSingleSelectedStatsNode() const;
+
 	/** Called by STreeView when a tree item is double clicked. */
 	void TreeView_OnMouseButtonDoubleClick(FStatsNodePtr TreeNode);
-
-	/** Checks validity of one or more selected nodes*/
-	bool AreSelectedCounterNodesValid() const;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Tree View - Table Row
@@ -256,7 +262,7 @@ private:
 	void OnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type SortMode);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
-	// Sorting actions
+	// Sorting Actions
 
 	// SortMode (HeaderMenu)
 	bool HeaderMenu_SortMode_IsChecked(const FName ColumnId, const EColumnSortMode::Type InSortMode);
@@ -274,7 +280,7 @@ private:
 	void ContextMenu_SortByColumn_Execute(const FName ColumnId);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
-	// Column visibility actions
+	// Column Visibility Actions
 
 	// ShowColumn
 	bool CanShowColumn(const FName ColumnId) const;
@@ -302,8 +308,10 @@ private:
 	void ContextMenu_ResetColumns_Execute();
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Plot (Graph Series)
 
 	TSharedPtr<FTimingGraphTrack> GetTimingViewMainGraphTrack() const;
+
 	void ToggleGraphSeries(TSharedRef<FTimingGraphTrack> GraphTrack, FStatsNodeRef NodePtr) const;
 	bool IsSeriesInTimingViewMainGraph(FStatsNodePtr CounterNode) const;
 	void ToggleTimingViewMainGraphEventSeries(FStatsNodePtr CounterNode) const;
@@ -318,6 +326,9 @@ private:
 	 * @param  InDeltaTime  Real time passed since last tick
 	 */
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
+	TSharedPtr<STimingProfilerWindow> GetProfilerWindow() const;
+	TSharedPtr<STimingView> GetTimingView() const;
 
 private:
 	/** Table view model. */
@@ -374,7 +385,7 @@ private:
 	TSet<FStatsNodePtr> ExpandedNodes;
 
 	/** If true, the expanded nodes have been saved before applying a text filter. */
-	bool bExpansionSaved;
+	bool bExpansionSaved = false;
 
 	//////////////////////////////////////////////////
 	// Search box and filters
@@ -395,7 +406,7 @@ private:
 	bool FilterByDataType[static_cast<int>(EStatsNodeDataType::InvalidOrMax)];
 
 	/** Filter out the counters having zero total instance count (aggregated stats). */
-	bool bFilterOutZeroCountStats;
+	bool bFilterOutZeroCountStats = false;
 
 	//////////////////////////////////////////////////
 	// Grouping
@@ -405,7 +416,7 @@ private:
 	TSharedPtr<SComboBox<TSharedPtr<EStatsGroupingMode>>> GroupByComboBox;
 
 	/** How we group the counters? */
-	EStatsGroupingMode GroupingMode;
+	EStatsGroupingMode GroupingMode = EStatsGroupingMode::Flat;
 
 	//////////////////////////////////////////////////
 	// Sorting
@@ -420,7 +431,7 @@ private:
 	FName ColumnBeingSorted;
 
 	/** How we sort the nodes? Ascending or Descending. */
-	EColumnSortMode::Type ColumnSortMode;
+	EColumnSortMode::Type ColumnSortMode = EColumnSortMode::Type::Ascending;
 
 	//////////////////////////////////////////////////
 

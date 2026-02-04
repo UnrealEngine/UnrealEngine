@@ -20,10 +20,15 @@
 #include "Insights/TimingProfiler/ViewModels/TimerGroupingAndSorting.h"
 #include "Insights/TimingProfiler/ViewModels/TimerNode.h"
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 class FMenuBuilder;
 class FUICommandList;
 
-namespace TraceServices { class IAnalysisSession; }
+namespace TraceServices
+{
+	class IAnalysisSession;
+}
 
 namespace UE::Insights
 {
@@ -40,6 +45,7 @@ enum class ESelectEventType : uint32;
 class SFrameTrack;
 class FTimerAggregator;
 class FTimingGraphTrack;
+class STimingProfilerWindow;
 class STimingView;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -126,7 +132,7 @@ private:
 	void TreeView_BuildSortByMenu(FMenuBuilder& MenuBuilder);
 	void TreeView_BuildViewColumnMenu(FMenuBuilder& MenuBuilder);
 
-	//////////////////////////////////////////////////
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Copy to Clipboard
 
 	bool ContextMenu_CopyToClipboard_CanExecute() const;
@@ -135,7 +141,7 @@ private:
 	bool ContextMenu_CopyTimerNameToClipboard_CanExecute() const;
 	void ContextMenu_CopyTimerNameToClipboard_Execute();
 
-	//////////////////////////////////////////////////
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Export
 
 	void TreeView_BuildExportMenu(FMenuBuilder& MenuBuilder);
@@ -160,7 +166,7 @@ private:
 	bool OpenSaveTextFileDialog(const FString& InDialogTitle, const FString& InDefaultFile, FString& OutFilename) const;
 	class IFileHandle* OpenExportFile(const TCHAR* InFilename) const;
 
-	//////////////////////////////////////////////////
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Open Source File in IDE
 
 	bool ContextMenu_OpenSource_CanExecute() const;
@@ -168,7 +174,7 @@ private:
 
 	void OpenSourceFileInIDE(FTimerNodePtr InNode) const;
 
-	//////////////////////////////////////////////////
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Generate and Edit Timer Colors
 
 	bool ContextMenu_GenerateNewColor_CanExecute() const;
@@ -184,7 +190,7 @@ private:
 	void SetEditableColor(FLinearColor NewColor);
 	void ColorPickerCancelled(FLinearColor OriginalColor);
 
-	//////////////////////////////////////////////////
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Plot (Graph Series)
 
 	void TreeView_BuildPlotTimerMenu(FMenuBuilder& MenuBuilder);
@@ -230,9 +236,6 @@ private:
 	void TreeView_OnSelectionChanged(FTimerNodePtr SelectedItem, ESelectInfo::Type SelectInfo);
 
 	FTimerNodePtr GetSingleSelectedTimerNode() const;
-
-	/** Checks validity of one or more selected nodes*/
-	bool AreSelectedTimerNodesValid() const;
 
 	/** Called by STreeView when a tree item is double clicked. */
 	void TreeView_OnMouseButtonDoubleClick(FTimerNodePtr TreeNode);
@@ -289,20 +292,14 @@ private:
 	FText GroupBy_GetSelectedTooltipText() const;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
-	// Frame Type
+	// Aggregation Mode
 
 	void CreateModeOptionsSources();
-
-	void Mode_OnSelectionChanged(TSharedPtr<ETraceFrameType> NewGroupingMode, ESelectInfo::Type SelectInfo);
-
-	TSharedRef<SWidget> Mode_OnGenerateWidget(TSharedPtr<ETraceFrameType> InGroupingMode) const;
-
+	void Mode_OnSelectionChanged(TSharedPtr<ETraceFrameType> InModeFrameType, ESelectInfo::Type SelectInfo);
+	TSharedRef<SWidget> Mode_OnGenerateWidget(TSharedPtr<ETraceFrameType> InModeFrameType) const;
 	FText Mode_GetSelectedText() const;
-
 	FText Mode_GetText(ETraceFrameType InFrameType) const;
-
 	FText Mode_GetSelectedTooltipText() const;
-
 	FText Mode_GetTooltipText(ETraceFrameType InFrameType) const;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -408,10 +405,11 @@ private:
 	void SetTimingViewFrameType();
 
 	FText SetSourceFileSearchPaths_GetTooltip() const;
-	void  SetSourceFileSearchPaths_Execute();
-	
+	void SetSourceFileSearchPaths_Execute();
+
 	void ToggleShowFormatInTimerNames_Execute();
 
+	TSharedPtr<STimingProfilerWindow> GetProfilerWindow() const;
 	TSharedPtr<STimingView> GetTimingView() const;
 
 private:

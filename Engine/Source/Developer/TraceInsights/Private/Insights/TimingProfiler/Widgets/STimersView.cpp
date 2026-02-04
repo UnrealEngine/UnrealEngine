@@ -28,9 +28,9 @@
 
 // TraceServices
 #include "Common/ProviderLock.h"
+#include "TraceServices/Model/StackSamples.h"
 #include "TraceServices/Model/Threads.h"
 #include "TraceServices/Model/TimingProfiler.h"
-#include "TraceServices/Model/StackSamples.h"
 
 // TraceInsightsCore
 #include "InsightsCore/Common/Stopwatch.h"
@@ -603,9 +603,8 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 TSharedPtr<SWidget> STimersView::TreeView_GetMenuContent()
 {
-	const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-	const int32 NumSelectedNodes = SelectedNodes.Num();
-	FTimerNodePtr SelectedNode = NumSelectedNodes ? SelectedNodes[0] : nullptr;
+	const int32 NumSelectedNodes = TreeView->GetNumItemsSelected();
+	FTimerNodePtr SingleSelectedNode;
 
 	FText SelectionStr;
 	if (NumSelectedNodes == 0)
@@ -614,7 +613,11 @@ TSharedPtr<SWidget> STimersView::TreeView_GetMenuContent()
 	}
 	else if (NumSelectedNodes == 1)
 	{
-		FString ItemName = SelectedNode->GetName().ToString();
+		TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+		check(SelectedNodes.Num() == 1);
+		SingleSelectedNode = SelectedNodes[0];
+
+		FString ItemName = SingleSelectedNode->GetName().ToString();
 		const int32 MaxStringLen = 64;
 		if (ItemName.Len() > MaxStringLen)
 		{
@@ -658,23 +661,26 @@ TSharedPtr<SWidget> STimersView::TreeView_GetMenuContent()
 	// Timer options section
 	MenuBuilder.BeginSection("TimerOptions", LOCTEXT("ContextMenu_Section_TimerOptions", "Timer Options"));
 	{
-		TSharedPtr<STimingView> TimingView = GetTimingView();
+		const bool bIsValidNode =
+			SingleSelectedNode.IsValid() &&
+			SingleSelectedNode->GetType() != ETimerNodeType::Group;
 
-		auto CanExecute = [TimingView, NumSelectedNodes, SelectedNode]()
+		auto CanExecute = [this, bIsValidNode]()
 		{
-			return TimingView.IsValid() && NumSelectedNodes == 1 && SelectedNode.IsValid() && SelectedNode->GetType() != ETimerNodeType::Group;
+			return bIsValidNode && GetTimingView().IsValid();
 		};
 
 		// Highlight event
 		{
 			FUIAction Action_ToggleHighlight;
 			Action_ToggleHighlight.CanExecuteAction = FCanExecuteAction::CreateLambda(CanExecute);
-			Action_ToggleHighlight.ExecuteAction = FExecuteAction::CreateSP(this, &STimersView::ToggleTimingViewEventFilter, SelectedNode);
+			Action_ToggleHighlight.ExecuteAction = FExecuteAction::CreateSP(this, &STimersView::ToggleTimingViewEventFilter, SingleSelectedNode);
 
-			if (SelectedNode.IsValid() &&
-				SelectedNode->GetType() != ETimerNodeType::Group &&
+			TSharedPtr<STimingView> TimingView = GetTimingView();
+
+			if (bIsValidNode &&
 				TimingView.IsValid() &&
-				TimingView->IsFilterByEventType(SelectedNode->GetTimerId()))
+				TimingView->IsFilterByEventType(SingleSelectedNode->GetTimerId()))
 			{
 				MenuBuilder.AddMenuEntry
 				(
@@ -726,9 +732,9 @@ TSharedPtr<SWidget> STimersView::TreeView_GetMenuContent()
 			FString File;
 			uint32 Line = 0;
 			bool bIsValidSource = false;
-			if (NumSelectedNodes == 1 && SelectedNode.IsValid() && SelectedNode->GetType() != ETimerNodeType::Group)
+			if (SingleSelectedNode.IsValid() && SingleSelectedNode->GetType() != ETimerNodeType::Group)
 			{
-				bIsValidSource = SelectedNode->GetSourceFileAndLine(File, Line);
+				bIsValidSource = SingleSelectedNode->GetSourceFileAndLine(File, Line);
 			}
 			FString UsablePath;
 			const bool bPathExists = FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(File, UsablePath);
@@ -999,22 +1005,17 @@ void STimersView::TreeView_BuildPlotTimerMenu(FMenuBuilder& MenuBuilder)
 {
 	MenuBuilder.SetSearchable(false);
 
-	const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-	const int32 NumSelectedNodes = SelectedNodes.Num();
-	FTimerNodePtr SelectedNode = NumSelectedNodes ? SelectedNodes[0] : nullptr;
+	FTimerNodePtr SelectedNode = GetSingleSelectedTimerNode();
+	const bool bIsValidNode = SelectedNode.IsValid() && SelectedNode->GetType() != ETimerNodeType::Group;
 
-	auto CanExecuteAddToGraphTrack = [NumSelectedNodes, SelectedNode]()
+	auto CanExecuteAddToGraphTrack = [this, bIsValidNode]()
 	{
-		TSharedPtr<STimingProfilerWindow> Wnd = FTimingProfilerManager::Get()->GetProfilerWindow();
-		TSharedPtr<STimingView> TimingView = Wnd.IsValid() ? Wnd->GetTimingView() : nullptr;
-		return TimingView.IsValid() && NumSelectedNodes == 1 && SelectedNode.IsValid() && SelectedNode->GetType() != ETimerNodeType::Group;
+		return bIsValidNode && GetTimingView().IsValid();
 	};
 
-	auto CanExecuteAddToFramesTrack = [NumSelectedNodes, SelectedNode]()
+	auto CanExecuteAddToFramesTrack = [this, bIsValidNode]()
 	{
-		TSharedPtr<STimingProfilerWindow> Wnd = FTimingProfilerManager::Get()->GetProfilerWindow();
-		TSharedPtr<SFrameTrack> FrameTrack = Wnd.IsValid() ? Wnd->GetFrameView() : nullptr;
-		return FrameTrack.IsValid() && NumSelectedNodes == 1 && SelectedNode.IsValid() && SelectedNode->GetType() != ETimerNodeType::Group;
+		return bIsValidNode && GetFrameTrack().IsValid();
 	};
 
 	MenuBuilder.BeginSection("Instance", LOCTEXT("Plot_Series_Instance_Section", "Instance"));
@@ -1025,8 +1026,7 @@ void STimersView::TreeView_BuildPlotTimerMenu(FMenuBuilder& MenuBuilder)
 		Action_ToggleTimerInGraphTrack.CanExecuteAction = FCanExecuteAction::CreateLambda(CanExecuteAddToGraphTrack);
 		Action_ToggleTimerInGraphTrack.ExecuteAction = FExecuteAction::CreateSP(this, &STimersView::ToggleTimingViewMainGraphEventInstanceSeries, SelectedNode);
 
-		if (SelectedNode.IsValid() &&
-			SelectedNode->GetType() != ETimerNodeType::Group &&
+		if (bIsValidNode &&
 			IsInstanceSeriesInTimingViewMainGraph(SelectedNode))
 		{
 			MenuBuilder.AddMenuEntry
@@ -1063,8 +1063,7 @@ void STimersView::TreeView_BuildPlotTimerMenu(FMenuBuilder& MenuBuilder)
 		Action_ToggleFrameStatsTimerInGraphTrack.CanExecuteAction = FCanExecuteAction::CreateLambda(CanExecuteAddToGraphTrack);
 		Action_ToggleFrameStatsTimerInGraphTrack.ExecuteAction = FExecuteAction::CreateSP(this, &STimersView::ToggleTimingViewMainGraphEventFrameStatsSeries, SelectedNode, ETraceFrameType::TraceFrameType_Game);
 
-		if (SelectedNode.IsValid() &&
-			SelectedNode->GetType() != ETimerNodeType::Group &&
+		if (bIsValidNode &&
 			IsFrameStatsSeriesInTimingViewMainGraph(SelectedNode, ETraceFrameType::TraceFrameType_Game))
 		{
 			MenuBuilder.AddMenuEntry
@@ -1097,8 +1096,7 @@ void STimersView::TreeView_BuildPlotTimerMenu(FMenuBuilder& MenuBuilder)
 		Action_ToggleFrameStatsTimerInFrameTrack.CanExecuteAction = FCanExecuteAction::CreateLambda(CanExecuteAddToFramesTrack);
 		Action_ToggleFrameStatsTimerInFrameTrack.ExecuteAction = FExecuteAction::CreateSP(this, &STimersView::ToggleFrameTrackSeries, SelectedNode, ETraceFrameType::TraceFrameType_Game);
 
-		if (SelectedNode.IsValid() &&
-			SelectedNode->GetType() != ETimerNodeType::Group &&
+		if (bIsValidNode &&
 			IsSeriesInFrameTrack(SelectedNode, ETraceFrameType::TraceFrameType_Game))
 		{
 			MenuBuilder.AddMenuEntry
@@ -1135,8 +1133,7 @@ void STimersView::TreeView_BuildPlotTimerMenu(FMenuBuilder& MenuBuilder)
 		Action_ToggleFrameStatsTimerInGraphTrack.CanExecuteAction = FCanExecuteAction::CreateLambda(CanExecuteAddToGraphTrack);
 		Action_ToggleFrameStatsTimerInGraphTrack.ExecuteAction = FExecuteAction::CreateSP(this, &STimersView::ToggleTimingViewMainGraphEventFrameStatsSeries, SelectedNode, ETraceFrameType::TraceFrameType_Rendering);
 
-		if (SelectedNode.IsValid() &&
-			SelectedNode->GetType() != ETimerNodeType::Group &&
+		if (bIsValidNode &&
 			IsFrameStatsSeriesInTimingViewMainGraph(SelectedNode, ETraceFrameType::TraceFrameType_Rendering))
 		{
 			MenuBuilder.AddMenuEntry
@@ -1169,8 +1166,7 @@ void STimersView::TreeView_BuildPlotTimerMenu(FMenuBuilder& MenuBuilder)
 		Action_ToggleFrameStatsTimerInFrameTrack.CanExecuteAction = FCanExecuteAction::CreateLambda(CanExecuteAddToFramesTrack);
 		Action_ToggleFrameStatsTimerInFrameTrack.ExecuteAction = FExecuteAction::CreateSP(this, &STimersView::ToggleFrameTrackSeries, SelectedNode, ETraceFrameType::TraceFrameType_Rendering);
 
-		if (SelectedNode.IsValid() &&
-			SelectedNode->GetType() != ETimerNodeType::Group &&
+		if (bIsValidNode &&
 			IsSeriesInFrameTrack(SelectedNode, ETraceFrameType::TraceFrameType_Rendering))
 		{
 			MenuBuilder.AddMenuEntry
@@ -1623,9 +1619,11 @@ void STimersView::ApplyFiltering()
 			check(ChildPtr->Is<FTimerNode>());
 			const FTimerNodePtr& NodePtr = StaticCastSharedPtr<FTimerNode>(ChildPtr);
 
-			const bool bIsChildVisible = (!bFilterOutZeroCountTimers || NodePtr->GetAggregatedStats().InstanceCount > 0)
-									  && bTimerTypeIsVisible[static_cast<int>(NodePtr->GetType())]
-									  && Filters->PassesAllFilters(NodePtr);
+			const bool bIsChildVisible =
+				(!bFilterOutZeroCountTimers || NodePtr->GetAggregatedStats().InstanceCount > 0) &&
+				bTimerTypeIsVisible[static_cast<int>(NodePtr->GetType())] &&
+				Filters->PassesAllFilters(NodePtr);
+
 			if (bIsChildVisible)
 			{
 				// Add a child.
@@ -1783,17 +1781,17 @@ ECheckBoxState STimersView::FilterOutZeroCountTimers_IsChecked() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimersView::FilterByTimerType_OnCheckStateChanged(ECheckBoxState NewRadioState, const ETimerNodeType InStatType)
+void STimersView::FilterByTimerType_OnCheckStateChanged(ECheckBoxState NewRadioState, const ETimerNodeType InNodeType)
 {
-	bTimerTypeIsVisible[static_cast<int>(InStatType)] = (NewRadioState == ECheckBoxState::Checked);
+	bTimerTypeIsVisible[static_cast<int>(InNodeType)] = (NewRadioState == ECheckBoxState::Checked);
 	ApplyFiltering();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-ECheckBoxState STimersView::FilterByTimerType_IsChecked(const ETimerNodeType InStatType) const
+ECheckBoxState STimersView::FilterByTimerType_IsChecked(const ETimerNodeType InNodeType) const
 {
-	return bTimerTypeIsVisible[static_cast<int>(InStatType)] ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	return bTimerTypeIsVisible[static_cast<int>(InNodeType)] ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1830,12 +1828,9 @@ FTimerNodePtr STimersView::GetSingleSelectedTimerNode() const
 	{
 		return nullptr;
 	}
-	const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-	if (SelectedNodes.Num() == 1)
-	{
-		return SelectedNodes[0];
-	}
-	return nullptr;
+	TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+	check(SelectedNodes.Num() == 1);
+	return SelectedNodes[0];
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2183,7 +2178,9 @@ void STimersView::CreateGroupByOptionsSources()
 
 void STimersView::GroupBy_OnSelectionChanged(TSharedPtr<ETimerGroupingMode> NewGroupingMode, ESelectInfo::Type SelectInfo)
 {
-	if (SelectInfo != ESelectInfo::Direct && *NewGroupingMode != GroupingMode)
+	if (SelectInfo != ESelectInfo::Direct &&
+		NewGroupingMode.IsValid() &&
+		*NewGroupingMode != GroupingMode)
 	{
 		GroupingMode = *NewGroupingMode;
 
@@ -2197,6 +2194,7 @@ void STimersView::GroupBy_OnSelectionChanged(TSharedPtr<ETimerGroupingMode> NewG
 
 TSharedRef<SWidget> STimersView::GroupBy_OnGenerateWidget(TSharedPtr<ETimerGroupingMode> InGroupingMode) const
 {
+	check(InGroupingMode.IsValid());
 	return SNew(STextBlock)
 		.Text(TimerNodeGroupingHelper::ToText(*InGroupingMode))
 		.ToolTipText(TimerNodeGroupingHelper::ToDescription(*InGroupingMode));
@@ -2215,7 +2213,6 @@ FText STimersView::GroupBy_GetSelectedTooltipText() const
 {
 	return TimerNodeGroupingHelper::ToDescription(GroupingMode);
 }
-
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Frame Type
@@ -2242,15 +2239,15 @@ void STimersView::CreateModeOptionsSources()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimersView::Mode_OnSelectionChanged(TSharedPtr<ETraceFrameType> NewFrameType, ESelectInfo::Type SelectInfo)
+void STimersView::Mode_OnSelectionChanged(TSharedPtr<ETraceFrameType> InModeFrameType, ESelectInfo::Type SelectInfo)
 {
-	if (*NewFrameType == ModeFrameType)
+	if (!InModeFrameType.IsValid() || *InModeFrameType == ModeFrameType)
 	{
 		return;
 	}
 
 	SaveVisibleColumnsSettings();
-	ModeFrameType = *NewFrameType;
+	ModeFrameType = *InModeFrameType;
 	LoadVisibleColumnsSettings();
 
 	SetTimingViewFrameType();
@@ -2262,11 +2259,12 @@ void STimersView::Mode_OnSelectionChanged(TSharedPtr<ETraceFrameType> NewFrameTy
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedRef<SWidget> STimersView::Mode_OnGenerateWidget(TSharedPtr<ETraceFrameType> InFrameTypeMode) const
+TSharedRef<SWidget> STimersView::Mode_OnGenerateWidget(TSharedPtr<ETraceFrameType> InModeFrameType) const
 {
+	check(InModeFrameType.IsValid());
 	return SNew(STextBlock)
-	.Text(Mode_GetText(*InFrameTypeMode))
-	.ToolTipText(Mode_GetTooltipText(*InFrameTypeMode));
+		.Text(Mode_GetText(*InModeFrameType))
+		.ToolTipText(Mode_GetTooltipText(*InModeFrameType));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2841,6 +2839,7 @@ void STimersView::RebuildTree(bool bResync)
 			if (TimerCount != PreviousNodeCount)
 			{
 				check(TimerCount > PreviousNodeCount);
+
 				TimerNodes.Reserve(TimerCount);
 
 				TSharedPtr<SFrameTrack> FrameTrack = GetFrameTrack();
@@ -2882,7 +2881,7 @@ void STimersView::RebuildTree(bool bResync)
 					TimerNodePtr->SetAddedToGraphsFlag(bIsTimerAddedToGraphs);
 
 					FLinearColor ColorOverride;
-					TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
+					TSharedPtr<STimingProfilerWindow> ProfilerWindow = GetProfilerWindow();
 					if (ProfilerWindow.IsValid() && ProfilerWindow->GetTimerColor(Timer.Id, ColorOverride))
 					{
 						TimerNodePtr->SetColor(ColorOverride);
@@ -2957,7 +2956,8 @@ void STimersView::ResetStats()
 
 void STimersView::UpdateStats(double StartTime, double EndTime)
 {
-	if (Aggregator->GetIntervalStartTime() != StartTime || Aggregator->GetIntervalEndTime() != EndTime)
+	if (Aggregator->GetIntervalStartTime() != StartTime ||
+		Aggregator->GetIntervalEndTime() != EndTime)
 	{
 		Aggregator->Cancel();
 		Aggregator->SetTimeInterval(StartTime, EndTime);
@@ -2991,7 +2991,7 @@ void STimersView::FinishAggregation()
 	UpdateTree(); // grouping + sorting + filtering
 
 	// Ensure the last selected item is visible.
-	const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+	TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
 	if (SelectedNodes.Num() > 0)
 	{
 		TreeView->RequestScrollIntoView(SelectedNodes.Last());
@@ -3068,7 +3068,7 @@ TSharedPtr<FTimingGraphTrack> STimersView::GetTimingViewMainGraphTrack() const
 
 TSharedPtr<SFrameTrack> STimersView::GetFrameTrack() const
 {
-	TSharedPtr<STimingProfilerWindow> Wnd = FTimingProfilerManager::Get()->GetProfilerWindow();
+	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
 	return Wnd.IsValid() ? Wnd->GetFrameView() : nullptr;
 }
 
@@ -3117,7 +3117,7 @@ void STimersView::ToggleGraphInstanceSeries(TSharedRef<FTimingGraphTrack> GraphT
 		GraphTrack->SetDirtyFlag();
 	}
 
-	TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
+	TSharedPtr<STimingProfilerWindow> ProfilerWindow = GetProfilerWindow();
 	if (ProfilerWindow.IsValid())
 	{
 		ProfilerWindow->OnTimerAddedToGraphsChanged(TimerId);
@@ -3175,7 +3175,7 @@ void STimersView::ToggleGraphFrameStatsSeries(TSharedRef<FTimingGraphTrack> Grap
 		GraphTrack->SetDirtyFlag();
 	}
 
-	TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
+	TSharedPtr<STimingProfilerWindow> ProfilerWindow = GetProfilerWindow();
 	if (ProfilerWindow.IsValid())
 	{
 		ProfilerWindow->OnTimerAddedToGraphsChanged(TimerId);
@@ -3267,7 +3267,7 @@ void STimersView::ToggleFrameTrackSeries(FTimerNodePtr TimerNode, ETraceFrameTyp
 		FrameTrack->AddTimerFrameStatSeries(FrameType, TimerId, TimerNode->GetColor(), SeriesName);
 	}
 
-	TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
+	TSharedPtr<STimingProfilerWindow> ProfilerWindow = GetProfilerWindow();
 	if (ProfilerWindow.IsValid())
 	{
 		ProfilerWindow->OnTimerAddedToGraphsChanged(TimerId);
@@ -3280,9 +3280,7 @@ void STimersView::ToggleFrameTrackSeries(FTimerNodePtr TimerNode, ETraceFrameTyp
 
 bool STimersView::ContextMenu_CopyToClipboard_CanExecute() const
 {
-	const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-
-	return SelectedNodes.Num() > 0;
+	return TreeView->GetNumItemsSelected() > 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3300,7 +3298,7 @@ void STimersView::ContextMenu_CopyToClipboard_Execute()
 
 bool STimersView::ContextMenu_CopyTimerNameToClipboard_CanExecute() const
 {
-	return TreeView->GetSelectedItems().Num() > 0;
+	return TreeView->GetNumItemsSelected() > 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3320,8 +3318,7 @@ void STimersView::ContextMenu_CopyTimerNameToClipboard_Execute()
 
 bool STimersView::ContextMenu_Export_CanExecute() const
 {
-	const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-	return SelectedNodes.Num() > 0;
+	return TreeView->GetNumItemsSelected() > 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3333,16 +3330,16 @@ void STimersView::ContextMenu_Export_Execute()
 		return;
 	}
 
-	const TArray<FTimerNodePtr> SelectedTimerNodes = TreeView->GetSelectedItems();
+	TArray<FTimerNodePtr> SelectedTimerNodes = TreeView->GetSelectedItems();
 	if (SelectedTimerNodes.Num() == 0)
 	{
 		return;
 	}
 
 	TArray<FBaseTreeNodePtr> SelectedNodes;
-	for (FTimerNodePtr TimerPtr : SelectedTimerNodes)
+	for (FTimerNodePtr Node : SelectedTimerNodes)
 	{
-		SelectedNodes.Add(TimerPtr);
+		SelectedNodes.Add(Node);
 	}
 
 	const FString DialogTitle = LOCTEXT("Export_Title", "Export Aggregated Timer Stats").ToString();
@@ -3463,9 +3460,7 @@ void STimersView::ContextMenu_Export_Execute()
 
 bool STimersView::ContextMenu_ExportTimingEventsSelection_CanExecute() const
 {
-	const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-
-	return SelectedNodes.Num() > 0;
+	return TreeView->GetNumItemsSelected() > 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3844,14 +3839,14 @@ void STimersView::OpenSourceFileInIDE(FTimerNodePtr InNode) const
 
 bool STimersView::ContextMenu_GenerateNewColor_CanExecute() const
 {
-	return AreSelectedTimerNodesValid();
+	return TreeView->GetNumItemsSelected() > 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void STimersView::ContextMenu_GenerateNewColor_Execute() const
 {
-	const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+	TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
 	for (const FTimerNodePtr& SelectedNode : SelectedNodes)
 	{
 		if (SelectedNode->Is<FTimerNode>())
@@ -3860,20 +3855,18 @@ void STimersView::ContextMenu_GenerateNewColor_Execute() const
 			SetRandomColorToNode(TimerNode);
 		}
 	}
-};
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void STimersView::SetColorToNode(FTimerNode& TimerNode, FLinearColor CustomColor) const
 {
 	TimerNode.SetColor(CustomColor);
-	if (FTimingProfilerManager::Get().IsValid())
+
+	TSharedPtr<STimingProfilerWindow> ProfilerWindow = GetProfilerWindow();
+	if (ProfilerWindow.IsValid())
 	{
-		TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
-		if (ProfilerWindow.IsValid())
-		{
-			ProfilerWindow->SetTimerColor(TimerNode.GetTimerId(), CustomColor);
-		}
+		ProfilerWindow->SetTimerColor(TimerNode.GetTimerId(), CustomColor);
 	}
 }
 
@@ -3891,22 +3884,14 @@ void STimersView::SetRandomColorToNode(FTimerNode& TimerNode) const
 	FLinearColor CustomColor = FLinearColor::MakeFromHSV8(H, S, V);
 	CustomColor.A = 1.0f;
 
-	TimerNode.SetColor(CustomColor);
-	if (FTimingProfilerManager::Get().IsValid())
-	{
-		TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
-		if (ProfilerWindow.IsValid())
-		{
-			ProfilerWindow->SetTimerColor(TimerNode.GetTimerId(), CustomColor);
-		}
-	}
+	SetColorToNode(TimerNode, CustomColor);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool STimersView::ContextMenu_EditColor_CanExecute() const
 {
-	return AreSelectedTimerNodesValid();
+	return TreeView->GetNumItemsSelected() > 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3914,7 +3899,8 @@ bool STimersView::ContextMenu_EditColor_CanExecute() const
 void STimersView::ContextMenu_EditColor_Execute()
 {
 	EditableColorValue = FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
-	const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+
+	TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
 	for (const FTimerNodePtr& SelectedNode : SelectedNodes)
 	{
 		if (SelectedNode->Is<FTimerNode>())
@@ -3953,7 +3939,7 @@ void STimersView::SetEditableColor(FLinearColor NewColor)
 {
 	EditableColorValue = NewColor;
 
-	const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+	TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
 	for (const FTimerNodePtr& SelectedNode : SelectedNodes)
 	{
 		if (SelectedNode->Is<FTimerNode>())
@@ -4152,6 +4138,7 @@ void STimersView::LoadSettings()
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+// Misc
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void STimersView::SetTimingViewFrameType()
@@ -4177,9 +4164,16 @@ void STimersView::OnTimingViewTrackListChanged()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+TSharedPtr<STimingProfilerWindow> STimersView::GetProfilerWindow() const
+{
+	return FTimingProfilerManager::Get()->GetProfilerWindow();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 TSharedPtr<STimingView> STimersView::GetTimingView() const
 {
-	TSharedPtr<STimingProfilerWindow> ProfilerWindow = FTimingProfilerManager::Get()->GetProfilerWindow();
+	TSharedPtr<STimingProfilerWindow> ProfilerWindow = GetProfilerWindow();
 	return ProfilerWindow.IsValid() ? ProfilerWindow->GetTimingView() : nullptr;
 }
 
@@ -4188,21 +4182,6 @@ TSharedPtr<STimingView> STimersView::GetTimingView() const
 FReply STimersView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	return CommandList->ProcessCommandBindings(InKeyEvent) == true ? FReply::Handled() : FReply::Unhandled();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-bool STimersView::AreSelectedTimerNodesValid() const
-{
-	const TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-	for (const FTimerNodePtr& SelectedNode : SelectedNodes)
-	{
-		if (!SelectedNode.IsValid())
-		{
-			return false;
-		}
-	}
-	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4246,6 +4225,7 @@ void STimersView::ToggleShowFormatInTimerNames_Execute()
 	Settings.SetAndSaveShowFormatInTimerNames(!Settings.GetShowFormatInTimerNames());
 
 	RebuildTree(true);
+
 	FTimingProfilerManager::Get()->UpdateCallersAndCallees();
 }
 
