@@ -19,14 +19,19 @@ namespace UE::Editor::DataStorage
 	class FTedsTableViewerColumn;
 
 	/**
-	* A class corresponding to one "show" boolean option (e.g. "Show Components"). An array of these objects can be passed into the 
+	* A class corresponding to one boolean option (e.g. "Show Components"). An array of these objects can be passed into the 
 	* STedsCompositeHierarchyViewer and it will auto-populate a menu containing toggle buttons for each object.
 	*/
-	class FTedsCompositeHierarchyViewerShowOption : public TSharedFromThis<FTedsCompositeHierarchyViewerShowOption>
+	class FTedsCompositeHierarchyViewerOption : public TSharedFromThis<FTedsCompositeHierarchyViewerOption>
 	{
 	public:
+		enum class EOptionCategories
+		{
+			Hierarchy,
+			Show
+		};
 
-		TEDSTABLEVIEWER_API FTedsCompositeHierarchyViewerShowOption(const FText& InShowSettingTitle, const FText& InShowSettingTitleToolTip, bool bInActive);
+		TEDSTABLEVIEWER_API FTedsCompositeHierarchyViewerOption(const FText& InSettingTitle, const FText& InSettingTitleToolTip, EOptionCategories InOptionCategory, bool bInActive);
 
 		TEDSTABLEVIEWER_API bool IsActive() const;
 
@@ -34,13 +39,16 @@ namespace UE::Editor::DataStorage
 
 		TEDSTABLEVIEWER_API void AddMenu(FMenuBuilder& InMenuBuilder);
 
-		DECLARE_EVENT_OneParam(FTedsCompositeHierarchyViewerShowOption, FOnToggle, bool);
+		TEDSTABLEVIEWER_API EOptionCategories GetCategory() const;
+
+		DECLARE_EVENT_OneParam(FTedsCompositeHierarchyViewerOption, FOnToggle, bool);
 		FOnToggle& OnToggle() { return OnToggleEvent; }
 
 	private:
 
-		FText ShowOptionTitle;
-		FText ShowOptionToolTip;
+		FText OptionTitle;
+		FText OptionToolTip;
+		EOptionCategories OptionCategory;
 		bool bActive;
 
 		FOnToggle OnToggleEvent;
@@ -68,42 +76,51 @@ namespace UE::Editor::DataStorage
 			: _HierarchyViewerArgs()
 			, _EnableSearching(true)
 			, _EnableFiltering(true)
+			, _EnableSettings(true)
 			, _UseSectionsForCategories(false)
+			, _ShowFilteredParentHierarchy(true)
 		{
 		}
 
 		// Arguments used to create the Hierarchy Viewer
 		SLATE_ARGUMENT(SHierarchyViewer::FArguments, HierarchyViewerArgs)
-		
+			
 		// If we want to enable the search bar on the table
-        SLATE_ARGUMENT(bool, EnableSearching)
+		SLATE_ARGUMENT(bool, EnableSearching)
 
 		// If we want to enable the filter bar on the table
 		SLATE_ARGUMENT(bool, EnableFiltering)
+
+		// If we want to enable the settings cog on the table (auto-populates with a few default hierarchy actions)
+		SLATE_ARGUMENT(bool, EnableSettings)
 		
 		/** Array of filter names to also add to the 'common filters' section (section at the top of the menu) */
-        SLATE_ARGUMENT(TArray<FName>, CommonSectionFilters)
+		SLATE_ARGUMENT(TArray<FName>, CommonSectionFilters)
 
 		// Array of filters to add to the filter bar *AND Filters
 		SLATE_ARGUMENT(TArray<FTedsFilterData>, Filters)
 
 		// Array of class filters to add to the filter bar *OR Filters
 		SLATE_ARGUMENT(TArray<UClass*>, ClassFilters)
-		
-		// Array of boolean option objects used to populate a visibility menu
-		SLATE_ARGUMENT(TArray<TSharedPtr<FTedsCompositeHierarchyViewerShowOption>>, ShowOptions)
 
 		// Whether to use submenus or sections for categories in the filter menu
 		SLATE_ARGUMENT(bool, UseSectionsForCategories)
+		
+		// Array of boolean option objects used to populate the settings menu
+		SLATE_ARGUMENT(TArray<TSharedPtr<FTedsCompositeHierarchyViewerOption>>, Options)
+
+		// Whether to show filtered out parents of a child that matches
+		SLATE_ARGUMENT(bool, ShowFilteredParentHierarchy)
 
 		SLATE_END_ARGS()
+		
+	protected:
+		// Clear the current QueryStack being displayed, set it to the given node, and recreate the sorting nodes 
+		TEDSTABLEVIEWER_API virtual void SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack) override;
 
 	public:
 		
 		TEDSTABLEVIEWER_API void Construct(const FArguments& InArgs, TSharedPtr<IHierarchyViewerDataInterface> InHierarchyInterface);
-
-		// Clear the current QueryStack being displayed, set it to the given node, and recreate the sorting nodes 
-		TEDSTABLEVIEWER_API virtual void SetQueryStack(TSharedPtr<QueryStack::IRowNode> InRowQueryStack) override;
 
 		// Clear the current list of columns being displayed and set it to the given list
 		TEDSTABLEVIEWER_API virtual void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns) override;
@@ -155,18 +172,30 @@ namespace UE::Editor::DataStorage
 
 		// Expand this row, and all its parents
 		TEDSTABLEVIEWER_API void ExpandWithParents(RowHandle Row);
+
+		// Menu actions
+		TEDSTABLEVIEWER_API void OnToggleShowFilteredParentHierarchy();
 		
 		// Set a handler that this viewer will forward its drop operations to.
 		TEDSTABLEVIEWER_API void SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler);
 		
 	private:
+		void AddFilteredParentRowsToQueryStack(TSharedPtr<QueryStack::IRowNode>* QueryStack, const TSharedPtr<IHierarchyViewerDataInterface>& HierarchyInterface);
 
 		// Build a menu of Toggle Buttons from the ShowOptions objects
 		TSharedRef<SWidget> GetSettingsButtonContent();
+		
+		// Option objects used to construct the settings menu
+		TArray<TSharedPtr<FTedsCompositeHierarchyViewerOption>> Options;
+		
+		// Whether to add back the filtered out parent hierarchy (removed from searching or filtering)
+		bool bShowFilteredOutParentHierarchy = true;
 
+		// Original Row Node given as the AllNodeProvider of the HierarchyViewer
+		TSharedPtr<QueryStack::IRowNode> QueryNode;
 
-		// Option objects used to construct the "Show" menu
-		TArray<TSharedPtr<FTedsCompositeHierarchyViewerShowOption>> ShowOptions;
+		// Final Composite Row Node given to the Hierarchy Viewer
+		TSharedPtr<QueryStack::IRowNode> CompositeQueryNode;
 
 		// Row Node passed to the SearchBox that receives the searched result
 		TSharedPtr<QueryStack::IRowNode> SearchNode;

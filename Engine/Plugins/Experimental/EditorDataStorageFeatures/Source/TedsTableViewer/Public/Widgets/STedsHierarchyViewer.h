@@ -48,6 +48,8 @@ namespace UE::Editor::DataStorage
 	 */
 	class SHierarchyViewer : public SCompoundWidget, public ITableViewer
 	{
+	friend class STedsCompositeHierarchyViewer;
+	
 	public:
 		
 		enum class EExpansionState : uint8
