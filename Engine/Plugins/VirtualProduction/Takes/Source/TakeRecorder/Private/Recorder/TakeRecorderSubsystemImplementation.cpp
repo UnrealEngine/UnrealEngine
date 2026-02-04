@@ -829,6 +829,16 @@ bool UTakeRecorderSubsystemImplementation::HasPendingChanges() const
 	return bHasUserMadeChanges;
 }
 
+UClass* UTakeRecorderSubsystemImplementation::GetPresetTargetRecordClass() const
+{
+	return UTakePresetSettings::Get()->GetTargetRecordClass();
+}
+
+void UTakeRecorderSubsystemImplementation::SetPresetTargetRecordClass(const TSubclassOf<ULevelSequence> InClass)
+{
+	UTakePresetSettings::Get()->SetTargetRecordClass(InClass.Get());
+}
+
 UTakePreset* UTakeRecorderSubsystemImplementation::AllocateTransientPreset()
 {
 	return UTakePreset::AllocateTransientPreset(GetDefault<UTakeRecorderUserSettings>()->LastOpenedPreset.Get());

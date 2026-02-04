@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Templates/SubclassOf.h"
 #include "UObject/Object.h"
+#include "UObject/SoftObjectPtr.h"
 #include "TakePresetSettings.generated.h"
 
 #define UE_API TAKESCORE_API
@@ -39,6 +39,9 @@ public:
 
 	/** @return The class that recorded sequences should have */
 	UE_API UClass* GetTargetRecordClass() const;
+	
+	/** Sets the target record class */
+	UE_API void SetTargetRecordClass(const TSoftClassPtr<ULevelSequence>& InClass);
 
 	DECLARE_MULTICAST_DELEGATE(FOnSettingsChanged);
 	/** Invoked when any settings change. */

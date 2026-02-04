@@ -275,6 +275,16 @@ bool UTakeRecorderSubsystem::HasPendingChanges() const
 	return Implementation->HasPendingChanges();
 }
 
+UClass* UTakeRecorderSubsystem::GetPresetTargetRecordClass() const
+{
+	return Implementation->GetPresetTargetRecordClass();
+}
+
+void UTakeRecorderSubsystem::SetPresetTargetRecordClass(const TSubclassOf<ULevelSequence> InClass)
+{
+	Implementation->SetPresetTargetRecordClass(InClass);
+}
+
 FOnTakeRecordingInitialized& UTakeRecorderSubsystem::GetOnRecordingPreInitializedEvent()
 {
 	return OnRecordingPreInitializeEvent;

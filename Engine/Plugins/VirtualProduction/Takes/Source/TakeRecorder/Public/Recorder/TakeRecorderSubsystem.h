@@ -297,6 +297,14 @@ public:
 	/** @return Whether there are any pending changes, which ClearPendingTake would discard. */
 	UE_API virtual bool HasPendingChanges() const override;
 	
+	/** Retrieve the target record class of the Take Preset. */
+	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
+	UE_API virtual UClass* GetPresetTargetRecordClass() const override;
+	
+	/** Set the target record class of the Take Preset. */
+	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
+	UE_API virtual void SetPresetTargetRecordClass(const TSubclassOf<ULevelSequence> InClass) override;
+	
 	/**
 	 * Retrieve a multi-cast delegate that is triggered when a recording pre-initializes
 	 */

@@ -79,4 +79,6 @@ public:
 	virtual ETakeRecorderMode GetTakeRecorderMode() const = 0;
 	virtual UTakeRecorderNamingTokensData* GetNamingTokensData() const = 0;
 	virtual bool HasPendingChanges() const = 0;
+	virtual UClass* GetPresetTargetRecordClass() const = 0;
+	virtual void SetPresetTargetRecordClass(const TSubclassOf<ULevelSequence> InClass) = 0;
 };

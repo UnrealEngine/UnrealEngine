@@ -20,6 +20,18 @@ UClass* UTakePresetSettings::GetTargetRecordClass() const
 	return TargetRecordClass.TargetRecordClass ? TargetRecordClass.TargetRecordClass.Get() : ULevelSequence::StaticClass();
 }
 
+void UTakePresetSettings::SetTargetRecordClass(const TSoftClassPtr<ULevelSequence>& InClass)
+{
+	TargetRecordClass.TargetRecordClass = InClass;
+#if WITH_EDITOR
+	if (FProperty* Property = FindFProperty<FProperty>(GetClass(), GET_MEMBER_NAME_CHECKED(UTakePresetSettings, TargetRecordClass)))
+	{
+		FPropertyChangedEvent ChangedEvent(Property);
+		PostEditChangeProperty(ChangedEvent);
+	}
+#endif
+}
+
 #if WITH_EDITOR
 void UTakePresetSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {

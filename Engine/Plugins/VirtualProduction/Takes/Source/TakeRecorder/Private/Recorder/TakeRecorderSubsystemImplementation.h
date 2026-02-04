@@ -86,6 +86,8 @@ public:
 	virtual ETakeRecorderMode GetTakeRecorderMode() const override;
 	virtual UTakeRecorderNamingTokensData* GetNamingTokensData() const override;
 	virtual bool HasPendingChanges() const override;
+	virtual UClass* GetPresetTargetRecordClass() const override;
+	virtual void SetPresetTargetRecordClass(const TSubclassOf<ULevelSequence> InClass) override;
 	// ~End ITakeRecorderSubsystem interface
 	
 private:
