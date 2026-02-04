@@ -1709,26 +1709,6 @@ void FViewport::HighResScreenshot()
 	HighResScreenshotBeginFrame(nullptr);
 }
 
-struct FEndDrawingCommandParams
-{
-	FViewport* Viewport;
-	uint32 bLockToVsync : 1;
-	uint32 bShouldTriggerTimerEvent : 1;
-	uint32 bShouldPresent : 1;
-};
-
-/**
- * Helper function used in ENQUEUE_RENDER_COMMAND below. Needed to be split out due to
- * use of macro and former already being one.
- *
- * @param Parameters	Parameters passed from the gamethread to the renderthread command.
- */
-static void ViewportEndDrawing(FRHICommandListImmediate& RHICmdList, FEndDrawingCommandParams Parameters)
-{	
-	GInputLatencyTimer.RenderThreadTrigger = Parameters.bShouldTriggerTimerEvent;
-	Parameters.Viewport->EndRenderFrame(RHICmdList, Parameters.bShouldPresent, Parameters.bLockToVsync);
-}
-
 /** Starts a new rendering frame. Called from the rendering thread. */
 void FViewport::BeginRenderFrame(FRHICommandListImmediate& RHICmdList)
 {
@@ -1768,23 +1748,23 @@ FRHIGPUMask FViewport::GetGPUMask(FRHICommandListImmediate& RHICmdList) const
 */
 void FViewport::EnqueueBeginRenderFrame(const bool bShouldPresent)
 {
-	FViewport* Viewport = this;
-	ENQUEUE_RENDER_COMMAND(BeginDrawingCommand, LoopTick)(
-		[Viewport](FRHICommandListImmediate& RHICmdList)
-		{
-			Viewport->BeginRenderFrame(RHICmdList);
-		});
+	ENQUEUE_RENDER_COMMAND(BeginDrawingCommand, LoopTick)([this](FRHICommandListImmediate& RHICmdList)
+	{
+		BeginRenderFrame(RHICmdList);
+	});
 }
 
 
 void FViewport::EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent)
 {
-	FEndDrawingCommandParams Params = { this, (uint32)bLockToVsync, (uint32)GInputLatencyTimer.GameThreadTrigger, (uint32)(PresentAndStopMovieDelay > 0 ? 0 : bShouldPresent) };
-	ENQUEUE_RENDER_COMMAND(EndDrawingCommand, LoopTick)(
-		[Params](FRHICommandListImmediate& RHICmdList)
-		{
-			ViewportEndDrawing(RHICmdList, Params);
-		});
+	bool bPresent = (PresentAndStopMovieDelay <= 0)
+		? bShouldPresent
+		: false;
+
+	ENQUEUE_RENDER_COMMAND(EndDrawingCommand, LoopTick)([this, bLockToVsync, bPresent](FRHICommandListImmediate& RHICmdList)
+	{
+		EndRenderFrame(RHICmdList, bPresent, bLockToVsync);
+	});
 }
 
 void FViewport::Draw( bool bShouldPresent /*= true */)
@@ -1890,8 +1870,6 @@ void FViewport::Draw( bool bShouldPresent /*= true */)
 				SetRequiresVsync(bLockToVsync);
 				SetCameraCut(bCameraCut);
 				EnqueueEndRenderFrame(bLockToVsync, bShouldPresent);
-
-				GInputLatencyTimer.GameThreadTrigger = false;
 			}
 			else if (World && World->IsGameWorld() && !GUseUnifiedTimeBudgetForStreaming)
 			{

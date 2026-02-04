@@ -854,16 +854,6 @@ void FD3D11DynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLis
 				//No frame wait
 			}
 		}
-
-		// If the input latency timer has been triggered, block until the GPU is completely
-		// finished displaying this frame and calculate the delta time.
-		if ( GInputLatencyTimer.RenderThreadTrigger )
-		{
-			Viewport->WaitForFrameEventCompletion();
-			uint32 EndTime = FPlatformTime::Cycles();
-			GInputLatencyTimer.DeltaTime = EndTime - GInputLatencyTimer.StartTime;
-			GInputLatencyTimer.RenderThreadTrigger = false;
-		}
 	});
 }
 

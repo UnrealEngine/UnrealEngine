@@ -4,55 +4,6 @@
 
 #include "HAL/PlatformTime.h"
 
-/**
- * Encapsulates a latency timer that measures the time from when mouse input
- * is read on the gamethread until that frame is fully displayed by the GPU.
- */
-struct FInputLatencyTimer
-{
-	/**
-	 * Constructor
-	 * @param InUpdateFrequency	How often the timer should be updated (in seconds).
-	 */
-	FInputLatencyTimer(float InUpdateFrequency)
-		: UpdateFrequency(InUpdateFrequency)
-	{
-	}
-
-	/** Potentially starts the timer on the gamethread, based on the UpdateFrequency. */
-	RENDERCORE_API void GameThreadTick();
-
-	/** @return The number of seconds of input latency. */
-	inline float GetDeltaSeconds() const
-	{
-		return FPlatformTime::ToSeconds(DeltaTime);
-	}
-
-	/** Whether GInputLatencyTimer is initialized or not. */
-	bool	bInitialized = false;
-
-	/** Whether a measurement has been triggered on the gamethread. */
-	bool	GameThreadTrigger = false;
-
-	/** Whether a measurement has been triggered on the renderthread. */
-	bool	RenderThreadTrigger = false;
-
-	/** Start time (in FPlatformTime::Cycles). */
-	uint32	StartTime = 0;
-
-	/** Last delta time that was measured (in FPlatformTime::Cycles). */
-	uint32	DeltaTime = 0;
-
-	/** Last time we did a measurement (in seconds). */
-	double	LastCaptureTime = 0.0f;
-
-	/** How often we should do a measurement (in seconds). */
-	float	UpdateFrequency;
-};
-
-/** Global input latency timer. Defined in UnrealClient.cpp */
-extern RENDERCORE_API FInputLatencyTimer GInputLatencyTimer;
-
 /** How many cycles the renderthread used (excluding idle time). It's set once per frame in FViewport::Draw. */
 extern RENDERCORE_API uint32 GRenderThreadTime;
 

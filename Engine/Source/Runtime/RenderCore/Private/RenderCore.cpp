@@ -234,34 +234,6 @@ static TAutoConsoleVariable<int32> CVarForceLODShadow(
 
 #endif // EXPOSE_FORCE_LOD
 
-FInputLatencyTimer GInputLatencyTimer( 2.0f );
-
-//
-// FInputLatencyTimer implementation.
-//
-
-/** Potentially starts the timer on the gamethread, based on the UpdateFrequency. */
-void FInputLatencyTimer::GameThreadTick()
-{
-#if STATS
-	if (FThreadStats::IsCollectingData())
-	{
-		if ( !bInitialized )
-		{
-			LastCaptureTime	= FPlatformTime::Seconds();
-			bInitialized	= true;
-		}
-		const double CurrentTimeInSeconds = FPlatformTime::Seconds();
-		if ( (CurrentTimeInSeconds - LastCaptureTime) > UpdateFrequency )
-		{
-			LastCaptureTime		= CurrentTimeInSeconds;
-			StartTime			= FPlatformTime::Cycles();
-			GameThreadTrigger	= true;
-		}
-	}
-#endif
-}
-
 FPixelRenderCounters GPixelRenderCounters;
 
 void TickPixelRenderCounters()
