@@ -716,7 +716,7 @@ void FCustomPrimitiveDataCustomization::OnRemovedPrimitiveData(uint8 PrimIdx)
 	{
 		GEditor->BeginTransaction(LOCTEXT("OnRemovedPrimitiveData", "Removed Items"));
 
-		for (uint32 i = NumElements - 1; i >= static_cast<uint32>(PrimIdx); --i)
+		for (uint32 i = NumElements; i-- > static_cast<uint32>(PrimIdx); )
 		{
 			DataArrayHandle->DeleteItem(i);
 		}
