@@ -6,7 +6,7 @@
 #include "AssetRegistry/AssetRegistryState.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Tasks/Task.h"
-#include "AsyncLoadingTests_Shared.h"
+#include "Tests/Loading/AsyncLoadingTests_Shared.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 

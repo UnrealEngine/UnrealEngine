@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/ObjectMacros.h"
@@ -15,6 +16,11 @@ class UAsyncLoadingTests_Shared : public UObject
 	GENERATED_BODY()
 
 public:
+	UAsyncLoadingTests_Shared()
+	{
+		OnConstruct.ExecuteIfBound( this);
+	}
+
 	UPROPERTY()
 	TSoftObjectPtr<UObject> SoftReference;
 
@@ -24,20 +30,26 @@ public:
 	UPROPERTY()
 	TObjectPtr<UObject> HardReference2;
 
+	UPROPERTY()
+	FInstancedStruct StructReference;
+
 	// Those delegates allow to easily change behavior between tests
 	// Avoid using thread-safe delegates since calling them currently is an exclusive lock and can cause deadlocks in the test when serialize is multithreaded.
 	// Registration to these delegates happens safely when the test begins before threads are involved.
 	using FOnPostLoadDelegate = TDelegate<void(UAsyncLoadingTests_Shared*), FNotThreadSafeNotCheckedDelegateUserPolicy>;
-	static FOnPostLoadDelegate OnPostLoad;
+	ENGINE_API static FOnPostLoadDelegate OnPostLoad;
+
+	using FOnConstructDelegate = TDelegate<void(UAsyncLoadingTests_Shared*), FNotThreadSafeNotCheckedDelegateUserPolicy>;
+	ENGINE_API static FOnConstructDelegate OnConstruct;
 
 	using FOnSerializeDelegate = TDelegate<void(FArchive& Ar, UAsyncLoadingTests_Shared*), FNotThreadSafeNotCheckedDelegateUserPolicy>;
-	static FOnSerializeDelegate OnSerialize;
+	ENGINE_API static FOnSerializeDelegate OnSerialize;
 
 	using FOnIsReadyForAsyncPostLoadDelegate = TDelegate<bool(const UAsyncLoadingTests_Shared*), FNotThreadSafeNotCheckedDelegateUserPolicy>;
-	static FOnIsReadyForAsyncPostLoadDelegate OnIsReadyForAsyncPostLoad;
+	ENGINE_API static FOnIsReadyForAsyncPostLoadDelegate OnIsReadyForAsyncPostLoad;
 
 	using FOnIsPostLoadThreadSafeDelegate = TDelegate<bool(const UAsyncLoadingTests_Shared*), FNotThreadSafeNotCheckedDelegateUserPolicy>;
-	static FOnIsReadyForAsyncPostLoadDelegate OnIsPostLoadThreadSafe;
+	ENGINE_API static FOnIsReadyForAsyncPostLoadDelegate OnIsPostLoadThreadSafe;
 
 	virtual void PostLoad() override
 	{
@@ -112,12 +124,12 @@ public:
 		return Package;
 	}
 
-	void CreateObjects();
-	void DefaultMutateObjects();
-	void SavePackages();
-	void LoadObjects();
-	void CleanupObjects();
-	void GarbageCollect();
+	ENGINE_API void CreateObjects();
+	ENGINE_API void DefaultMutateObjects();
+	ENGINE_API void SavePackages();
+	ENGINE_API void LoadObjects();
+	ENGINE_API void CleanupObjects();
+	ENGINE_API void GarbageCollect();
 	static void GarbageCollect(const TArray<FString>& PackageNames, FAutomationTestBase& AutomationTest);
 
 	FLoadingTestsScope(FAutomationTestBase* InAutomationTest, TFunction<void (FLoadingTestsScope&)> InMutateObjects = nullptr)

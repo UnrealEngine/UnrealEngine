@@ -6,7 +6,7 @@
 #include "AssetRegistry/AssetRegistryState.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/ParallelFor.h"
-#include "AsyncLoadingTests_Shared.h"
+#include "Tests/Loading/AsyncLoadingTests_Shared.h"
 #include "Serialization/PackageStore.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/LinkerLoad.h"

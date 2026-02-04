@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AsyncLoadingTests_Shared.h"
+#include "Tests/Loading/AsyncLoadingTests_Shared.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "UObject/MetaData.h"
@@ -9,6 +9,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncLoadingTests_Shared)
 
+UAsyncLoadingTests_Shared::FOnConstructDelegate UAsyncLoadingTests_Shared::OnConstruct;
 UAsyncLoadingTests_Shared::FOnPostLoadDelegate UAsyncLoadingTests_Shared::OnPostLoad;
 UAsyncLoadingTests_Shared::FOnSerializeDelegate UAsyncLoadingTests_Shared::OnSerialize;
 UAsyncLoadingTests_Shared::FOnIsReadyForAsyncPostLoadDelegate UAsyncLoadingTests_Shared::OnIsReadyForAsyncPostLoad;
@@ -122,6 +123,7 @@ void FLoadingTestsScope::CleanupObjects()
 {
 	GarbageCollect();
 
+	UAsyncLoadingTests_Shared::OnConstruct.Unbind();
 	UAsyncLoadingTests_Shared::OnPostLoad.Unbind();
 	UAsyncLoadingTests_Shared::OnSerialize.Unbind();
 	UAsyncLoadingTests_Shared::OnIsPostLoadThreadSafe.Unbind();

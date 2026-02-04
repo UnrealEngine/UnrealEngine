@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AsyncLoadingTests_Shared.h"
+#include "Tests/Loading/AsyncLoadingTests_Shared.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "Async/ManualResetEvent.h"
