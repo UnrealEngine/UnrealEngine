@@ -1185,8 +1185,10 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 		V_DIE_UNLESS_MSG(Errors.IsEmpty(), "%s", ErrorMessages.ToString());
 	}
 
+	// Collect all UObjects referenced by FProperties and assemble the GC token stream
 	if (IsStruct())
 	{
+		VerseStruct->CollectBytecodeAndPropertyReferencedObjectsRecursively();
 		VerseStruct->AssembleReferenceTokenStream(/*bForce=*/true);
 		if (!VerseStruct->ReferenceSchema.Get().IsEmpty())
 		{
@@ -1195,8 +1197,6 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 	}
 	else
 	{
-		// Collect all UObjects referenced by FProperties and assemble the GC token stream
-
 		VerseClass->CollectBytecodeAndPropertyReferencedObjectsRecursively();
 		VerseClass->AssembleReferenceTokenStream(/*bForce=*/true);
 	}
