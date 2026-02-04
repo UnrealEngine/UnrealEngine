@@ -5,13 +5,13 @@
 #include "CoreMinimal.h"
 
 #include "Dom/JsonObject.h"
-#include "Kismet/BlueprintFunctionLibrary.h"
+#include "BPToolsetRegistry.h"
 
 #include "ToolsetRegistryToolsetTest.generated.h"
 
 /** Fake Toolset that does nothing. */
 UCLASS(Blueprintable)
-class UFakeToolset : public UBlueprintFunctionLibrary
+class UFakeToolset : public UToolsetDefinition
 {
 	GENERATED_BODY()
 
@@ -40,7 +40,7 @@ static TSharedPtr<FJsonObject> GetFakeToolsetExpectedSchema();
 
 /** Fake Toolset that has method with default parameters. */
 UCLASS(Blueprintable)
-class UFakeToolsetWithDefaultParams : public UBlueprintFunctionLibrary
+class UFakeToolsetWithDefaultParams : public UToolsetDefinition
 {
 	GENERATED_BODY()
 
@@ -59,7 +59,7 @@ static TSharedPtr<FJsonObject> GetFakeToolsetWithDefaultParamsExpectedSchema();
 
 /** Fake Toolset with no tools. */
 UCLASS(Blueprintable)
-class UFakeToolsetWithNoTools : public UBlueprintFunctionLibrary
+class UFakeToolsetWithNoTools : public UToolsetDefinition
 {
 	GENERATED_BODY()
 };
@@ -68,7 +68,7 @@ static TSharedPtr<FJsonObject> GetFakeToolsetWithNoToolsExpectedSchema();
 
 /** Fake Toolset that has method with TArray parameters. */
 UCLASS(Blueprintable)
-class UFakeToolsetWithArrayParams : public UBlueprintFunctionLibrary
+class UFakeToolsetWithArrayParams : public UToolsetDefinition
 {
 	GENERATED_BODY()
 
@@ -86,7 +86,7 @@ static TSharedPtr<FJsonObject> GetFakeToolsetWithArrayParamsExpectedSchema();
 
 /** Fake Toolset that has method with TMap parameters. */
 UCLASS(Blueprintable)
-class UFakeToolsetWithMapParams : public UBlueprintFunctionLibrary
+class UFakeToolsetWithMapParams : public UToolsetDefinition
 {
 	GENERATED_BODY()
 
@@ -104,7 +104,7 @@ static TSharedPtr<FJsonObject> GetFakeToolsetWithMapParamsExpectedSchema();
 
 /** Fake Toolset that has method with TSet parameters. */
 UCLASS(Blueprintable)
-class UFakeToolsetWithSetParams : public UBlueprintFunctionLibrary
+class UFakeToolsetWithSetParams : public UToolsetDefinition
 {
 	GENERATED_BODY()
 
@@ -122,7 +122,7 @@ static TSharedPtr<FJsonObject> GetFakeToolsetWithSetParamsExpectedSchema();
 
 /** Fake Toolset with private and non-static methods. */
 UCLASS(Blueprintable)
-class UFakeToolsetWithPrivateMethods : public UBlueprintFunctionLibrary
+class UFakeToolsetWithPrivateMethods : public UToolsetDefinition
 {
 	GENERATED_BODY()
 

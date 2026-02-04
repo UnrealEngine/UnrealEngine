@@ -13,7 +13,7 @@
 #include "ToolsetRegistryModule.h"
 #include "ToolsetRegistrySubsystem.h"
 
-void UToolsetRegistry::RegisterToolsetClass(UClass* InToolsetClass)
+void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass)
 {
 	if (!InToolsetClass)
 	{
@@ -50,7 +50,7 @@ void UToolsetRegistry::RegisterToolsetClass(UClass* InToolsetClass)
 	}
 }
 
-void UToolsetRegistry::UnregisterToolsetClass(UClass* InToolsetClass)
+void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass)
 {
 	if (!InToolsetClass)
 	{
@@ -77,7 +77,7 @@ void UToolsetRegistry::UnregisterToolsetClass(UClass* InToolsetClass)
 	}
 }
 
-bool UToolsetRegistry::IsToolsetClassRegistered(UClass* InToolsetClass)
+bool UToolsetRegistry::IsToolsetClassRegistered(TSubclassOf<UToolsetDefinition> InToolsetClass)
 {
 	if (!InToolsetClass)
 	{
@@ -136,7 +136,7 @@ void UToolsetRegistry::ExecuteTool(
 	}
 }
 
-FString UToolsetRegistry::GetToolsetJsonSchema(UClass* InToolsetClass)
+FString UToolsetRegistry::GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> InToolsetClass)
 {
 	if (!InToolsetClass)
 	{

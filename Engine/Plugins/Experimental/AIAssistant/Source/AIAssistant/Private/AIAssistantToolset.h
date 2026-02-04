@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Kismet/BlueprintFunctionLibrary.h"
+#include "ToolsetRegistry/Public/BPToolsetRegistry.h"
 
 #include "AIAssistantToolset.generated.h"
 
@@ -31,7 +31,7 @@ public:
 
 /// These functions help the AI assistant inspect its state as it relates to the larger Unreal Editor.
 UCLASS(BlueprintType)
-class UAIAssistantToolset : public UBlueprintFunctionLibrary
+class UAIAssistantToolset : public UToolsetDefinition
 {
 	GENERATED_BODY()
 public:

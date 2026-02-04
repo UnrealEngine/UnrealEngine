@@ -4,8 +4,18 @@
 
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Templates/SubclassOf.h"
 
 #include "BPToolsetRegistry.generated.h"
+
+// This is the common base class for Toolsets defined as UObjects.
+// UFunctions that define tools in this class should be static functions.
+UCLASS(BlueprintType)
+class TOOLSETREGISTRY_API UToolsetDefinition : public UObject
+{
+	GENERATED_BODY()
+public:
+};
 
 // Blueprint-accessible wrapper to allow queries against the AI Toolset Registry.
 UCLASS()
@@ -17,15 +27,15 @@ public:
 
 	// Register a Blueprint function library class as a toolset.
 	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
-	static void RegisterToolsetClass(UClass* InToolsetClass);
+	static void RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass);
 
 	// Unregister a Blueprint function library class as a toolset.
 	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
-	static void UnregisterToolsetClass(UClass* InToolsetClass);
+	static void UnregisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass);
 
  	// Return whether a toolset class is already registered.
 	UFUNCTION(BlueprintPure, Category="ToolsetRegistry")
-	static bool IsToolsetClassRegistered(UClass* InToolsetClass);
+	static bool IsToolsetClassRegistered(TSubclassOf<UToolsetDefinition> InToolsetClass);
 
  	// Return whether a toolset is already registered by name.
 	UFUNCTION(BlueprintPure, Category="ToolsetRegistry")
@@ -40,5 +50,5 @@ public:
 	// Get toolset JSON schema for a toolset class.
 	// Meant for use while testing.
 	UFUNCTION(BlueprintPure, Category="ToolsetRegistry")
-	static FString GetToolsetJsonSchema(UClass* InToolsetClass);
+	static FString GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> InToolsetClass);
 };

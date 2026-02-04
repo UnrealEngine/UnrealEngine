@@ -31,7 +31,7 @@ const FString ErrorValueName(TEXT("error"));
 class ToolsetRegistryContainer
 {
   public:
-	ToolsetRegistryContainer(UClass* InToolsetClass)
+	ToolsetRegistryContainer(TSubclassOf<UToolsetDefinition> InToolsetClass)
 		: ToolsetClass(InToolsetClass)
 	{
 		UToolsetRegistry::RegisterToolsetClass(ToolsetClass);
@@ -54,7 +54,7 @@ class ToolsetRegistryContainer
 		return StaticCastSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper>(Handler);
 	}
 
-	UClass* ToolsetClass;
+	TSubclassOf<UToolsetDefinition> ToolsetClass;
 };
 
 TSharedPtr<FJsonObject> GetFakeToolsetExpectedSchema()
