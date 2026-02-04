@@ -417,7 +417,6 @@ bool FPCGTrackingManager::RemapExecutionSource(const IPCGGraphExecutionSource* I
 		{
 			PCG::TScopeLock Lock(DelayedComponentsRegistrationLock);
 			DelayedComponentsToUnregister.Remove(OldComponent);
-			ensure(DelayedComponentsToRegister.Contains(NewComponent));
 		}
 #endif
 
