@@ -142,6 +142,7 @@ namespace MegaLights
 		const FSceneTextures& SceneTextures,
 		const FVirtualShadowMapArray* VirtualShadowMapArray,
 		const TArrayView<FRDGTextureRef> NaniteShadingMasks,
+		const FBoxSphereBounds& FirstPersonWorldSpaceRepresentationViewBounds,
 		const FIntPoint SampleBufferSize,
 		FRDGTextureRef LightSamples,
 		FRDGTextureRef LightSampleRays,
@@ -303,6 +304,7 @@ public:
 	void RayTrace(
 		const FVirtualShadowMapArray& VirtualShadowMapArray,
 		const TArrayView<FRDGTextureRef> NaniteShadingMasks,
+		const FBoxSphereBounds& FirstPersonWorldSpaceRepresentationViewBounds,
 		uint32 ShadingPassIndex);
 
 	void VolumeRayTrace(ERDGPassFlags ComputePassFlags);

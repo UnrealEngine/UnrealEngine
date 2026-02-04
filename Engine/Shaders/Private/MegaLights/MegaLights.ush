@@ -221,6 +221,7 @@ struct FLightSampleRay
 	float RayDistance;			// Distance traversed by ray
 	float2 UV;
 	uint RayType;
+	bool bIsFirstPerson;		// Whether this ray is traced from First Person geometry
 	bool bCompleted;			// Whether tracing was completed
 
 	bool IsHair()
@@ -245,6 +246,7 @@ FLightSampleRay InitLightSampleRay()
 	LightSampleRay.UV = 0.5f;
 	LightSampleRay.RayDistance = 0.0f;
 	LightSampleRay.RayType = LIGHT_SAMPLE_RAY_TYPE_DEFAULT;
+	LightSampleRay.bIsFirstPerson = false;
 	LightSampleRay.bCompleted = true;
 	return LightSampleRay;
 }
@@ -261,8 +263,10 @@ uint PackLightSampleRay(FLightSampleRay LightSampleRay)
 	BitFieldSetU32(Packed, f32tof16(LightSampleRay.RayDistance), 15, 0);
 	BitFieldSetU32(Packed, LightSampleRay.bCompleted ? 1u : 0u, 1, 15);
 
-	BitFieldSetU32(Packed, uint(LightSampleRay.UV.x * 0x7F + 0.5f), 7, 16);
-	BitFieldSetU32(Packed, uint(LightSampleRay.UV.y * 0x7F + 0.5f), 7, 23);
+	BitFieldSetU32(Packed, uint(LightSampleRay.UV.x * 0x3F + 0.5f), 6, 16);
+	BitFieldSetU32(Packed, uint(LightSampleRay.UV.y * 0x3F + 0.5f), 6, 22);
+	BitFieldSetU32(Packed, LightSampleRay.bIsFirstPerson ? 1u : 0u, 1, 28);
+	// bit 29 is unused
 	BitFieldSetU32(Packed, LightSampleRay.RayType, 2, 30);
 
 	return Packed;
@@ -275,8 +279,9 @@ FLightSampleRay UnpackLightSampleRay(uint Packed)
 	LightSampleRay.RayDistance = f16tof32(BitFieldExtractU32(Packed, 15, 0));
 	LightSampleRay.bCompleted = BitFieldExtractU32(Packed, 1, 15) ? true : false;
 
-	LightSampleRay.UV.x = BitFieldExtractU32(Packed, 7, 16) / float(0x7F);
-	LightSampleRay.UV.y = BitFieldExtractU32(Packed, 7, 23) / float(0x7F);
+	LightSampleRay.UV.x = BitFieldExtractU32(Packed, 6, 16) / float(0x3F);
+	LightSampleRay.UV.y = BitFieldExtractU32(Packed, 6, 22) / float(0x3F);
+	LightSampleRay.bIsFirstPerson = BitFieldExtractU32(Packed, 1, 28) && HAS_FIRST_PERSON_GBUFFER_BIT ? true : false;
 	LightSampleRay.RayType = BitFieldExtractU32(Packed, 2, 30);
 
 	return LightSampleRay;

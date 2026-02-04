@@ -38,6 +38,7 @@ struct FMegaLightsMaterial
 	bool   bIsComplexSpecial;
 	bool   bIsHair;
 	bool   bIsTwoSided;
+	bool   bIsFirstPerson;
 	bool   bHasTransmission;
 	bool   bNeedsSeparateSubsurfaceLightAccumulation;
 	bool   bNeedsComplexTransmittance;
@@ -128,6 +129,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 			Out.bIsComplexSpecial	= false;
 			Out.bIsHair 			= true;
 			Out.bIsTwoSided			= false;
+			Out.bIsFirstPerson		= false;
 			Out.bHasTransmission	= false;
 			Out.bNeedsSeparateSubsurfaceLightAccumulation = false;
 			Out.bNeedsComplexTransmittance = true;
@@ -215,6 +217,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 		Out.bIsComplexSpecial = SubstratePixelHeader.IsComplexSpecialMaterial();
 		Out.bIsHair = SubstratePixelHeader.IsHair();
 		Out.bIsTwoSided = false;
+		Out.bIsFirstPerson = SubstratePixelHeader.IsFirstPerson();
 		Out.bHasTransmission = SubstratePixelHeader.SubstrateGetBSDFType() == SUBSTRATE_BSDF_TYPE_SLAB && SubstratePixelHeader.HasSubsurface();
 		Out.bNeedsComplexTransmittance = false;
 
@@ -289,6 +292,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	Out.bIsComplexSpecial = false;
 	Out.bIsHair = GBuffer.ShadingModelID == SHADINGMODELID_HAIR;
 	Out.bIsTwoSided = GBuffer.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE;
+	Out.bIsFirstPerson = IsFirstPerson(GBuffer);
 	Out.bHasTransmission = GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE || GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE;
 	Out.bNeedsSeparateSubsurfaceLightAccumulation = UseSubsurfaceProfile(GBuffer.ShadingModelID);
 	Out.bNeedsComplexTransmittance = GBuffer.ShadingModelID == SHADINGMODELID_HAIR && ShouldUseHairComplexTransmittance(GBuffer);

@@ -471,11 +471,13 @@ void GenerateLightSamplesCS(
 					FCandidateLightSample CandidateLightSample = UnpackCandidateLightSample(LightSampler.PackedSamples[LightSampleIndex]);
 
 					FLightSample LightSample = InitLightSample();
-					FLightSampleRay LightSampleRay = InitLightSampleRay();
 					LightSample.bVisible = true;
 					LightSample.bGuidedAsVisible = true;
 					LightSample.LocalLightIndex = CandidateLightSample.LocalLightIndex;
 					LightSample.Weight = CandidateLightSample.Weight;
+
+					FLightSampleRay LightSampleRay = InitLightSampleRay();
+					LightSampleRay.bIsFirstPerson = Material.bIsFirstPerson;
 
 					const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 					FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);

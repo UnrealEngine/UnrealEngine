@@ -197,15 +197,37 @@ static TAutoConsoleVariable<float> CVarMegaLightsHardwareRayTracingFarFieldBias(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<bool> CVarMegaLightsHairScreenTraces(
-	TEXT("r.MegaLights.Hair.ScreenTraces"),
+static TAutoConsoleVariable<bool> CVarMegaLightsScreenTracesFirstPerson(
+	TEXT("r.MegaLights.ScreenTraces.FirstPerson"),
 	true,
-	TEXT("Whether to use screen space tracing for hair."),
+	TEXT("Whether to use screen space tracing for First Person geometry pixels."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarMegaLightsHairScreenTracesBias(
-	TEXT("r.MegaLights.Hair.ScreenTraces.Bias"),
+static TAutoConsoleVariable<float> CVarMegaLightsScreenTracesFirstPersonRelativeDepthThickness(
+	TEXT("r.MegaLights.ScreenTraces.FirstPerson.RelativeDepthThickness"),
+	0.2f,
+	TEXT("Determines depth thickness of objects hit by HZB tracing, as a relative depth threshold, when screen space ray hits First Person geometry."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarMegaLightsScreenTracesFirstPersonMinimumHitDistance(
+	TEXT("r.MegaLights.ScreenTraces.FirstPerson.MinimumHitDistance"),
+	4.0f,
+	TEXT("The minimum hit distance when handing off a ray to HWRT after missing in screen space but potentially intersecting first person world space representation primitives.\n")
+	TEXT("These primitives are not visible on screen, so we must ensure HWRT has a chance to intersect them, but we also want to ensure that screen tracing covers a minimum distance to avoid self intersection artifacts between Nanite geometry and the fallback meshes in the BVH."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarMegaLightsScreenTracesHair(
+	TEXT("r.MegaLights.ScreenTraces.Hair"),
+	true,
+	TEXT("Whether to use screen space tracing for hair pixels."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarMegaLightsScreenTracesHairBias(
+	TEXT("r.MegaLights.ScreenTraces.Hair.Bias"),
 	1.0f,
 	TEXT("Extra ray bias for rays starting from hair pixels. Increasing this value can reduce screen space trace noise on hair, but also removes some contact shadows."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
@@ -353,13 +375,28 @@ namespace MegaLights
 		return false;
 	}
 
+	bool UseFirstPersonScreenTraces(const FEngineShowFlags& EngineShowFlags, EMegaLightsInput InputType)
+	{
+		if (EngineShowFlags.MegaLightsScreenTraces)
+		{
+			switch (InputType)
+			{
+				case EMegaLightsInput::GBuffer: return CVarMegaLightsScreenTracesFirstPerson.GetValueOnRenderThread();
+				case EMegaLightsInput::HairStrands: return false;
+				default: checkf(false, TEXT("MegaLight::UseFirstPersonScreenTraces not implemented")); return false;
+			}
+		}
+
+		return false;
+	}
+
 	bool UseHairScreenTraces(const FEngineShowFlags& EngineShowFlags, EMegaLightsInput InputType)
 	{
 		if (EngineShowFlags.MegaLightsScreenTraces)
 		{
 			switch (InputType)
 			{
-				case EMegaLightsInput::GBuffer: return CVarMegaLightsHairScreenTraces.GetValueOnRenderThread();
+				case EMegaLightsInput::GBuffer: return CVarMegaLightsScreenTracesHair.GetValueOnRenderThread();
 				case EMegaLightsInput::HairStrands: return true;
 				default: checkf(false, TEXT("MegaLight::UseHairScreenTraces not implemented")); return false;
 			}
@@ -510,6 +547,7 @@ class FCompactLightSampleTracesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSampleRays)
 		SHADER_PARAMETER(uint32, CompactForScreenSpaceTraces)
 		SHADER_PARAMETER(uint32, UseHairScreenTraces)
+		SHADER_PARAMETER(uint32, UseFirstPersonScreenTraces)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static uint32 GetThreadGroupSize(const uint32 RequestedSize)
@@ -1091,7 +1129,10 @@ class FScreenSpaceRayTraceLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(float, HairNonShadowedLightMaxTraceDistance)
 		SHADER_PARAMETER(float, RelativeDepthThickness)
 		SHADER_PARAMETER(float, RelativeDepthThicknessNoFallback)
+		SHADER_PARAMETER(float, RelativeDepthThicknessForFirstPerson)
 		SHADER_PARAMETER(uint32, MinimumTracingThreadOccupancy)
+		SHADER_PARAMETER(FVector4f, FirstPersonWorldSpaceRepresentationBounds)
+		SHADER_PARAMETER(float, FirstPersonMinimumHitDistanceOnScreenTraceMiss)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetGroupSize()
@@ -1458,6 +1499,7 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsTraces(
 		PassParameters->LightSampleRays = LightSampleRays;
 		PassParameters->CompactForScreenSpaceTraces = bCompactForScreenSpaceTraces ? 1 : 0;
 		PassParameters->UseHairScreenTraces = UseHairScreenTraces(View.Family->EngineShowFlags, InputType) ? 1 : 0;
+		PassParameters->UseFirstPersonScreenTraces = UseFirstPersonScreenTraces(View.Family->EngineShowFlags, InputType) ? 1 : 0;
 
 		const uint32 TraceCompactionThreadGroupSize = FCompactLightSampleTracesCS::GetThreadGroupSize(CVarMegaLightsTraceCompactionThreadGroupSize.GetValueOnRenderThread());
 		const uint32 WaveOpWaveSize = MegaLights::GetTraceCompactionWaveOpSize(View.GetShaderPlatform());
@@ -1878,6 +1920,7 @@ void MegaLights::RayTraceLightSamples(
 	const FSceneTextures& SceneTextures,
 	const FVirtualShadowMapArray* VirtualShadowMapArray,
 	const TArrayView<FRDGTextureRef> NaniteShadingMasks,
+	const FBoxSphereBounds& FirstPersonWorldSpaceRepresentationBounds,
 	const FIntPoint SampleBufferSize,
 	FRDGTextureRef LightSamples,
 	FRDGTextureRef LightSampleRays,
@@ -1950,6 +1993,7 @@ void MegaLights::RayTraceLightSamples(
 
 		const float RelativeDepthThickness = CVarMegaLightsScreenTraceRelativeDepthThreshold.GetValueOnRenderThread() * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
 		const float RelativeDepthThicknessNoFallback = CVarMegaLightsScreenTracesRelativeDepthThicknessWhenNoFallback.GetValueOnRenderThread() * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
+		const float RelativeDepthThicknessForFirstPerson = CVarMegaLightsScreenTracesFirstPersonRelativeDepthThickness.GetValueOnRenderThread() * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
 
 		const bool bNaniteComposite = NaniteShadingMasks.IsValidIndex(ViewIndex);
 
@@ -1958,14 +2002,23 @@ void MegaLights::RayTraceLightSamples(
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->RWLightSamples = GraphBuilder.CreateUAV(LightSamples);
 		PassParameters->RWLightSampleRays = GraphBuilder.CreateUAV(LightSampleRays);
-		PassParameters->HairScreenTraceBias = CVarMegaLightsHairScreenTracesBias.GetValueOnRenderThread();
+		PassParameters->HairScreenTraceBias = CVarMegaLightsScreenTracesHairBias.GetValueOnRenderThread();
 		PassParameters->MaxHierarchicalScreenTraceIterations = CVarMegaLightsScreenTracesMaxIterations.GetValueOnRenderThread();
 		PassParameters->MaxTraceDistance = CVarMegaLightsScreenTracesMaxDistance.GetValueOnRenderThread();
 		PassParameters->HairNonShadowedLightMaxTraceDistance = GetHairNonShadowedLightMaxTraceDistance();
 		PassParameters->RelativeDepthThickness = RelativeDepthThickness;
 		PassParameters->RelativeDepthThicknessNoFallback = RelativeDepthThicknessNoFallback;
+		PassParameters->RelativeDepthThicknessForFirstPerson = RelativeDepthThicknessForFirstPerson;
 		PassParameters->MinimumTracingThreadOccupancy = CVarMegaLightsScreenTracesMinimumOccupancy.GetValueOnRenderThread();
 		PassParameters->NaniteShadingMask = bNaniteComposite ? NaniteShadingMasks[ViewIndex] : nullptr;
+
+		PassParameters->FirstPersonWorldSpaceRepresentationBounds = FVector4f::Zero();
+		PassParameters->FirstPersonMinimumHitDistanceOnScreenTraceMiss = FMath::Max(CVarMegaLightsScreenTracesFirstPersonMinimumHitDistance.GetValueOnRenderThread(), UE_SMALL_NUMBER);
+		// If there are relevant primitives in the scene, the bounds will not be zero sized, in which case they are valid.
+		if (FirstPersonWorldSpaceRepresentationBounds.SphereRadius > 0.0)
+		{
+			PassParameters->FirstPersonWorldSpaceRepresentationBounds = FVector4f(FVector3f(FirstPersonWorldSpaceRepresentationBounds.Origin + View.ViewMatrices.GetPreViewTranslation()), FirstPersonWorldSpaceRepresentationBounds.SphereRadius);
+		}
 
 		const bool bUseRayTracingRepresentationBit = MegaLights::UseHardwareRayTracing(ViewFamily) == IsRayTracingEnabled() && !FMath::IsNearlyEqual(RelativeDepthThickness, RelativeDepthThicknessNoFallback, 0.00001f);
 

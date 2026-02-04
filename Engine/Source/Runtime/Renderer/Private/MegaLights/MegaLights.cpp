@@ -10,6 +10,7 @@
 #include "HairStrands/HairStrandsData.h"
 #include "StochasticLighting/StochasticLighting.h"
 #include "Froxel/FroxelGridUtils.h"
+#include "FirstPersonSceneExtension.h"
 
 static TAutoConsoleVariable<bool> CVarMegaLightsSupported(
 	TEXT("r.MegaLights.Supported"),
@@ -1948,6 +1949,7 @@ void FMegaLightsViewContext::MarkVSMPages(
 void FMegaLightsViewContext::RayTrace(
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	const TArrayView<FRDGTextureRef> NaniteShadingMasks,
+	const FBoxSphereBounds& FirstPersonWorldSpaceRepresentationBounds,
 	uint32 ShadingPassIndex)
 {
 	const bool bDebugPass = (bDebug || MegaLights::IsVisualizeRaysEnabled()) && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, View.GetShaderPlatform());
@@ -1971,6 +1973,7 @@ void FMegaLightsViewContext::RayTrace(
 		SceneTextures,
 		bUseVSM ? &VirtualShadowMapArray : nullptr,
 		NaniteShadingMasks,
+		FirstPersonWorldSpaceRepresentationBounds,
 		SampleBufferSize,
 		LightSamples,
 		LightSampleRays,
@@ -2252,6 +2255,7 @@ static void RenderMegaLightsViewContext(
 	FMegaLightsViewContext& ViewContext,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
 	const TArrayView<FRDGTextureRef> NaniteShadingMasks,
+	const FBoxSphereBounds& FirstPersonWorldSpaceRepresentationBounds,
 	FRDGTextureRef LightingChannelsTexture,
 	FMegaLightsVolume* MegaLightsVolume,
 	FRDGTextureRef OutputColorTarget)
@@ -2277,6 +2281,7 @@ static void RenderMegaLightsViewContext(
 		ViewContext.RayTrace(
 			VirtualShadowMapArray,
 			NaniteShadingMasks,
+			FirstPersonWorldSpaceRepresentationBounds,
 			ShadingPassIndex);
 
 		ViewContext.Resolve(
@@ -2311,6 +2316,12 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(
 		FMegaLightsViewContext& ViewContext = MegaLightsFrameTemporaries->ViewContexts[ViewIndex];
 		FMegaLightsViewContext& ViewContextHairStrands = MegaLightsFrameTemporaries->ViewContextsHairStrands[ViewIndex];
 		const bool bHairStrands = ViewContextHairStrands.AreSamplesGenerated();
+
+		FBoxSphereBounds FirstPersonWorldSpaceRepresentationBounds = FBoxSphereBounds(ForceInit);
+		if (const FFirstPersonSceneExtensionRenderer* FPRenderer = GetSceneExtensionsRenderers().GetRendererPtr<FFirstPersonSceneExtensionRenderer>())
+		{
+			FirstPersonWorldSpaceRepresentationBounds = FPRenderer->GetFirstPersonViewBounds(View).WorldSpaceRepresentationBounds;
+		}
 		
 		{
 			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, bHairStrands, "GBuffer");
@@ -2320,6 +2331,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(
 				ViewContext,
 				VirtualShadowMapArray,
 				NaniteShadingMasks,
+				FirstPersonWorldSpaceRepresentationBounds,
 				LightingChannelsTexture,
 				&View.GetOwnMegaLightsVolume(),
 				SceneTextures.Color.Target);
@@ -2334,6 +2346,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(
 				ViewContextHairStrands,
 				VirtualShadowMapArray,
 				NaniteShadingMasks,
+				FirstPersonWorldSpaceRepresentationBounds,
 				LightingChannelsTexture, 
 				nullptr /*MegaLightsVolume*/, 
 				View.HairStrandsViewData.VisibilityData.SampleLightingTexture);

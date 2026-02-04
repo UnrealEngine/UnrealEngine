@@ -145,6 +145,16 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		LightingContext.InstanceMask = RAY_TRACING_MASK_OPAQUE_SHADOW;
 		LightingContext.bIsShadowRay = true;
 
+#if HAS_FIRST_PERSON_GBUFFER_BIT
+		// When tracing a ray for a first person pixel, we do not want to intersect the world space representation of that first person primitive.
+		// Doing so would lead to "self"-intersection artifacts between the two representations of that mesh.
+		if (!LightSampleRay.bIsFirstPerson)
+		{
+			// This traces also against non shadow casting FP geometry, but didn't want to waste a bit on a such corner case
+			LightingContext.InstanceMask |= RAY_TRACING_MASK_OPAQUE_FP_WORLD_SPACE;
+		}
+#endif
+
 		// by default bIsShadowRay causes RAY_FLAG_SKIP_CLOSEST_HIT_SHADER to be used, but for visualizations we need CHS to run to get hit data such as HitT
 		if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_VISUALIZE_TRACING)
 		{

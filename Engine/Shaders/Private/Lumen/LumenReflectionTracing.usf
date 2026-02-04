@@ -15,6 +15,7 @@
 #define HZB_TRACE_INCLUDE_FULL_RES_DEPTH 1
 #include "LumenScreenTracing.ush"
 #include "LumenHairTracing.ush"
+#include "../StochasticLighting/StochasticLightingRayTracing.ush"
 
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 1
@@ -65,8 +66,6 @@ float MaxHierarchicalScreenTraceIterations;
 float RelativeDepthThickness;
 float HistoryDepthTestRelativeThickness;
 uint MinimumTracingThreadOccupancy;
-float4 FirstPersonWorldSpaceRepresentationBounds; // Collective bounding sphere for all the invisible primitives tagged as FirstPersonWorldSpaceRepresentation
-float FirstPersonMinimumHitDistanceOnScreenTraceMiss;
 
 #ifdef ReflectionTraceScreenTexturesCS
 
@@ -232,21 +231,7 @@ void ReflectionTraceScreenTexturesCS(
 			// This way we can skip tracing if we reached trace max distance. If not, then the next pass will correct for it using RT pullback bias.
 			float HitDistanceOffset = !bHit && !bUncertain ? 2.0f : 0.0f;
 			float HitDistance = min(sqrt(ComputeRayHitSqrDistance(TranslatedWorldPosition, HitUVz)) + HitDistanceOffset, MaxTraceDistance);
-
-#if HAS_FIRST_PERSON_GBUFFER_BIT
-			// First person world space representation primitives are invisible to the camera but visible in shadows and HWRT reflections.
-			// Screen traces can miss intersections with these invisible meshes, so when HWRT picks up, we end up seeing holes and other artifacts
-			// in the reflected meshes. To work around this issue, we move the ray position at which we hand off to HWRT outside the bounds of the
-			// invisible geometry such that HWRT has a chance to intersect it.
-			if (!bHit && FirstPersonWorldSpaceRepresentationBounds.w > 0.0f)
-			{
-				const float2 Intersections = RayIntersectSphere(TranslatedRayOrigin, RayData.Direction, FirstPersonWorldSpaceRepresentationBounds);
-				if (all(Intersections != -1.0f))
-				{
-					HitDistance = min(HitDistance, max(Intersections.x, FirstPersonMinimumHitDistanceOnScreenTraceMiss));
-				}
-			}
-#endif // HAS_FIRST_PERSON_GBUFFER_BIT
+			HitDistance = ClipFirstPersonScreenSpaceRay(TranslatedWorldPosition, RayData.Direction, HitDistance, bHit);
 
 			RWTraceHit[ReflectionTracingCoord.CoordFlatten] = EncodeRayDistance(HitDistance, bHit);
 		}

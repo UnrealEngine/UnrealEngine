@@ -11,6 +11,7 @@
 #include "../SceneTexturesCommon.ush"
 #include "MegaLights.ush"
 #include "MegaLightsRayTracing.ush"
+#include "../StochasticLighting/StochasticLightingRayTracing.ush"
 #if HAIR_VOXEL_TRACES
 	#include "../HairStrands/HairStrandsRaytracing.ush"
 #endif
@@ -53,6 +54,7 @@ float MaxTraceDistance;
 float HairNonShadowedLightMaxTraceDistance;
 float RelativeDepthThickness;
 float RelativeDepthThicknessNoFallback;
+float RelativeDepthThicknessForFirstPerson;
 uint MinimumTracingThreadOccupancy;
 
 Texture2D<uint> MegaLightsTileBitmask;
@@ -66,6 +68,7 @@ RWBuffer<uint> RWCompactedTraceTexelAllocator;
 #ifdef CompactLightSampleTracesCS
 
 uint CompactForScreenSpaceTraces;
+uint UseFirstPersonScreenTraces;
 uint UseHairScreenTraces;
 
 groupshared uint SharedGlobalTraceTexelStartOffset;
@@ -119,7 +122,11 @@ void CompactLightSampleTracesCS(
 			bool bAcceptTrace = !LightSampleRay.bCompleted;
 			if (CompactForScreenSpaceTraces != 0)
 			{
-				if (UseHairScreenTraces == 0 && LightSampleRay.IsHair())
+				if (UseFirstPersonScreenTraces == 0 && LightSampleRay.bIsFirstPerson)
+				{
+					bAcceptTrace = false;
+				}
+				else if (UseHairScreenTraces == 0 && LightSampleRay.IsHair())
 				{
 					bAcceptTrace = false;
 				}
@@ -274,6 +281,8 @@ void ScreenSpaceRayTraceLightSamplesCS(
 				TraceDistance = min(TraceDistance, HairNonShadowedLightMaxTraceDistance);
 			}
 
+			const bool bFirstPerson = LightSampleRay.bIsFirstPerson;
+
 			bool bHit;
 			bool bUncertain;
 			float3 HitUVz;
@@ -286,7 +295,7 @@ void ScreenSpaceRayTraceLightSamplesCS(
 				TraceDistance,
 				HZBUvFactorAndInvFactor,
 				MaxHierarchicalScreenTraceIterations, 
-				RelativeDepthThickness,
+				bFirstPerson ? RelativeDepthThicknessForFirstPerson : RelativeDepthThickness,
 				0,
 				MinimumTracingThreadOccupancy,
 				bHit,
@@ -300,7 +309,7 @@ void ScreenSpaceRayTraceLightSamplesCS(
 			const float2 HitScreenCoord = HitUVz.xy * View.BufferSizeAndInvSize.xy;
 
 #if USE_RAY_TRACING_REPRESENTATION_BIT
-			if (HitUVz.z < HitTileZ && !HasRaytracingRepresentation(HitScreenCoord))
+			if (!bFirstPerson && HitUVz.z < HitTileZ && !HasRaytracingRepresentation(HitScreenCoord))
 			{
 				const float HitSceneDepth = ConvertFromDeviceZ(HitTileZ);
 				const float RaySceneDepth = ConvertFromDeviceZ(HitUVz.z);
@@ -318,8 +327,9 @@ void ScreenSpaceRayTraceLightSamplesCS(
 			}
 #endif
 
-			const float RayT = sqrt(ComputeRayHitSqrDistance(TranslatedWorldPosition, HitUVz));
-			const bool bCompleted = bHit || (RayT >= LightSampleTrace.Distance * 0.999f);
+			float RayT = sqrt(ComputeRayHitSqrDistance(TranslatedWorldPosition, HitUVz));
+			RayT = ClipFirstPersonScreenSpaceRay(TranslatedWorldPosition, LightSampleTrace.Direction, RayT, bHit);
+			const bool bCompleted = bHit || (RayT >= LightSampleTrace.Distance * 0.999);
 
 			if (bCompleted)
 			{
