@@ -108,6 +108,15 @@ namespace UE::Learning
 		/** Computes the total number of frames across all entries and ranges */
 		UE_API int32 GetTotalFrameNum() const;
 
+		/** Computes the average number of frames across all entries and ranges */
+		UE_API float GetAverageFrameNum() const;
+
+		/** Gets the largest number of frames across all entries and ranges */
+		UE_API int32 GetMaxFrameNum() const;
+
+		/** Gets the smallest number of frames across all entries and ranges */
+		UE_API int32 GetMinFrameNum() const;
+
 		/** Checks if this FrameRangeSet contains a given sequence */
 		UE_API bool ContainsSequence(const int32 Sequence) const;
 

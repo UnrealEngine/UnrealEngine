@@ -1707,6 +1707,35 @@ namespace UE::Learning
 		return RangeNum == 0 ? 0 : RangeOffsets[RangeNum - 1] + RangeLengths[RangeNum - 1];
 	}
 
+	float FFrameRangeSet::GetAverageFrameNum() const
+	{
+		return GetTotalRangeNum() == 0 ? 0 : (float)GetTotalFrameNum() / (float)GetTotalRangeNum();
+	}
+
+	int32 FFrameRangeSet::GetMinFrameNum() const
+	{
+		const int32 RangeNum = GetTotalRangeNum();
+		if (RangeNum == 0) { return 0; }
+		int32 Minimum = INT32_MAX;
+		for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+		{
+			Minimum = FMath::Min(Minimum, RangeLengths[RangeIdx]);
+		}
+		return Minimum;
+	}
+
+	int32 FFrameRangeSet::GetMaxFrameNum() const
+	{
+		const int32 RangeNum = GetTotalRangeNum();
+		if (RangeNum == 0) { return 0; }
+		int32 Maximum = INT32_MIN;
+		for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+		{
+			Maximum = FMath::Max(Maximum, RangeLengths[RangeIdx]);
+		}
+		return Maximum;
+	}
+
 	bool FFrameRangeSet::ContainsSequence(const int32 Sequence) const
 	{
 		return EntrySequences.ArrayView().Contains(Sequence);

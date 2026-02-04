@@ -432,6 +432,9 @@ namespace UE::Learning
 		/** Computes the mean and log std across all frames in the log space. OutMean and OutLogStd should be size of the number of channels */
 		UE_API void LogMeanStd(TLearningArrayView<1, float> OutMean, TLearningArrayView<1, float> OutLogStd, const FFrameAttribute& In);
 
+		/** Computes the min and max across all frames. OutMin and OutMax should be size of the number of channels */
+		UE_API void MinMax(TLearningArrayView<1, float> OutMin, TLearningArrayView<1, float> OutMax, const FFrameAttribute& In);
+
 
 		/** Computes the quaternion multiplication of two frame attributes. Both arguments are assumed to have 4 channels. */
 		UE_API void QuatMul(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
@@ -571,6 +574,12 @@ namespace UE::Learning
 			const float BlendTime,
 			const float LocWeight,
 			const float VelWeight);
+
+		/** Gets distance traveled of each range in a location frame attribute */
+		UE_API void LocationDistanceTraveled(TArrayView<float> OutDistancesTraveled, const FFrameAttribute& In);
+
+		/** Gets angle traveled of each range in a quat frame attribute */
+		UE_API void QuatAngleTraveled(TArrayView<float> OutAnglesTraveled, const FFrameAttribute& In);
 	}
 }
 
