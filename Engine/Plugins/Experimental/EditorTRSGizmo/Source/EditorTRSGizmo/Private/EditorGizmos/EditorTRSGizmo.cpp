@@ -5236,6 +5236,11 @@ bool UEditorTRSGizmo::CanRender(IToolsContextRenderAPI* InRenderAPI) const
 	{
 		return false;
 	}
+	
+	if (SceneView->IsPerspectiveProjection() && FMath::IsNearlyZero(FVector::DistSquared(CurrentTransform.GetTranslation(), SceneView->ViewLocation)))
+	{
+		return false;
+	}
 
 	const FSceneViewFamily* SceneViewFamily = SceneView->Family;
 	if (!ensure(SceneViewFamily))
