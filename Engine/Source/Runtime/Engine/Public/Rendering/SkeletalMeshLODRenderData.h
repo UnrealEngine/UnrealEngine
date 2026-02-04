@@ -170,10 +170,6 @@ public:
 	/** Whether this LOD is below MinLod */
 	uint32 bIsLODOptional : 1;
 
-#if WITH_EDITOR
-	FByteBulkData BulkData;
-#endif
-
 #if RHI_RAYTRACING
 	/** Game thread reference counter of static skeletal mesh objects referencing this render data */
 	int32 NumReferencingStaticSkeletalMeshObjects = 0;

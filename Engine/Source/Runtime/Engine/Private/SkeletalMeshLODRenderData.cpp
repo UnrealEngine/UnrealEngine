@@ -1012,12 +1012,7 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 #endif
 		Ar << BuffersSize;
 
-		if (bInlined)
-		{
-			SerializeStreamedData(Ar, OwnerMesh, Idx, ClassDataStripFlags, bNeedsCPUAccess, bForceKeepCPUResources);
-			bIsLODOptional = false;
-		}
-		else if (Ar.IsFilterEditorOnly())
+		if (Ar.IsFilterEditorOnly())
 		{
 			bool bDiscardBulkData = false;
 
@@ -1037,22 +1032,28 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 					SerializeStreamedData(MemWriter, OwnerMesh, Idx, ClassDataStripFlags, bNeedsCPUAccess, bForceKeepCPUResources);
 				}
 
-				bIsLODOptional = bIsBelowMinLOD;
-				const uint32 BulkDataFlags = (bDiscardBulkData ? 0 : BULKDATA_Force_NOT_InlinePayload)
-					| (bIsLODOptional ? BULKDATA_OptionalPayload : 0);
-				const uint32 OldBulkDataFlags = BulkData.GetBulkDataFlags();
-				BulkData.ClearBulkDataFlags(0xffffffffu);
-				BulkData.SetBulkDataFlags(BulkDataFlags);
+				const uint32 OldBulkDataFlags = StreamingBulkData.GetBulkDataFlags();
+				StreamingBulkData.ClearBulkDataFlags(0xffffffffu);
 				if (TmpBuff.Num() > 0)
 				{
-					BulkData.Lock(LOCK_READ_WRITE);
-					void* BulkDataMem = BulkData.Realloc(TmpBuff.Num());
+					StreamingBulkData.Lock(LOCK_READ_WRITE);
+					void* BulkDataMem = StreamingBulkData.Realloc(TmpBuff.Num());
 					FMemory::Memcpy(BulkDataMem, TmpBuff.GetData(), TmpBuff.Num());
-					BulkData.Unlock();
+					StreamingBulkData.Unlock();
 				}
-				BulkData.Serialize(Ar, Owner, Idx);
-				BulkData.ClearBulkDataFlags(0xffffffffu);
-				BulkData.SetBulkDataFlags(OldBulkDataFlags);
+
+				bIsLODOptional = bIsBelowMinLOD;
+
+				const uint32 BulkDataInlineFlags = bInlined ? BULKDATA_ForceInlinePayload | BULKDATA_SingleUse : BULKDATA_Force_NOT_InlinePayload;
+				const uint32 BulkDataFlags = (bDiscardBulkData ? 0 : BulkDataInlineFlags)
+					| (bIsLODOptional ? BULKDATA_OptionalPayload : 0);
+
+				StreamingBulkData.SetBulkDataFlags(BulkDataFlags);
+
+				StreamingBulkData.Serialize(Ar, Owner, Idx);
+				
+				StreamingBulkData.ClearBulkDataFlags(0xffffffffu);
+				StreamingBulkData.SetBulkDataFlags(OldBulkDataFlags);
 			}
 			else
 #endif
@@ -1087,6 +1088,20 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 			{
 				SerializeAvailabilityInfo(Ar, Idx, StripFlags.IsClassDataStripped(CDSF_AdjacencyData_DEPRECATED), bNeedsCPUAccess);
 			}
+
+			if (bInlined && Ar.IsLoading() && StreamingBulkData.GetBulkDataSize() > 0)
+			{
+				void* Data = StreamingBulkData.Lock(LOCK_READ_ONLY);
+				FMemoryReaderView MemReader(MakeMemoryView(Data, StreamingBulkData.GetBulkDataSize()), true);
+				MemReader.SetByteSwapping(Ar.IsByteSwapping());
+				SerializeStreamedData(MemReader, OwnerMesh, Idx, ClassDataStripFlags, bNeedsCPUAccess, bForceKeepCPUResources);
+				StreamingBulkData.Unlock();
+			}
+		}
+		else if (bInlined)
+		{
+			SerializeStreamedData(Ar, OwnerMesh, Idx, ClassDataStripFlags, bNeedsCPUAccess, bForceKeepCPUResources);
+			bIsLODOptional = false;
 		}
 	}
 }
