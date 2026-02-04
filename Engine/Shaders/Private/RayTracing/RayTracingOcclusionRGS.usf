@@ -710,27 +710,16 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(Occlusion)
 
 			if (ENABLE_TRANSMISSION)
 			{
-				if (SSSType == SSS_TYPE_DIFFUSION_PROFILE)
-				{
-					TransmissionParameters = GetTransmissionProfileParams(SubstrateSubSurfaceHeaderGetProfileId(SSSHeader));
-				}
-				else if (SSSType == SSS_TYPE_DIFFUSION)
-				{
-					FSubsurfaceOpacityMFP SubsurfaceOpacityMFP = SubstrateGetSubsurfaceOpacityMFP(SSSHeader);
+				TransmissionParameters = GetSubstrateSubsurfaceTransmissionProfileParams(SSSType, SSSHeader);
 
-					// We know that or SSS_TYPE_DIFFUSION we have access to the mean free path. 
-					const float MFP = SubsurfaceOpacityMFP.Data;
-					const float Extinction = SubstrateShadowMFPToExtinction(MFP);
+				// If MFP is available, use the actual mean free path, otherwise, fallback to the old behavior using extinction scale in the subsurface profile.
+				SubsurfaceSamplingMeanFreePath = TransmissionParameters.ExtinctionScale;
 
-					TransmissionParameters = InitTransmissionProfileParams();
-					TransmissionParameters.ExtinctionScale = Extinction;
-					
-					SubsurfaceSamplingMeanFreePath = 1.0;
-					BRANCH
-					if (TransmissionMeanFreePathType == TransmissionMeanFreePathType_MaxMeanFreePath)
-					{
-						SubsurfaceSamplingMeanFreePath = MFP;
-					}
+				BRANCH
+				if (TransmissionMeanFreePathType == TransmissionMeanFreePathType_MaxMeanFreePath)
+				{
+					const float RadiusScale = SubstrateSubSurfaceHeaderGetProfileRadiusScale(SSSHeader);
+					SubsurfaceSamplingMeanFreePath = SubstrateExtinctionToShadowMFP(TransmissionParameters.ExtinctionScale) * RadiusScale;
 				}
 			}
 

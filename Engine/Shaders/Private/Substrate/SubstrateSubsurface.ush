@@ -257,6 +257,12 @@ float SubstrateShadowMFPToExtinction(float MFP)
 	return Extinction;
 }
 
+float SubstrateExtinctionToShadowMFP(float Extinction)
+{
+	const float MFP = 1.0f / max(0.00001f, Extinction);
+	return MFP;
+}
+
 float SubstrateShadowColoredMFPToGreyScaleMFP(float3 MFP)
 {
 	return dot(MFP, (1.0f / 3.0f).xxx);
