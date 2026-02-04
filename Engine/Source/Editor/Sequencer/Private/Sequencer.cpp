@@ -6400,8 +6400,6 @@ void FSequencer::OnNewActorsDropped(const TArray<UObject*>& DroppedObjects, cons
 				FGuid PossessableGuid = FSequencerUtilities::CreateBinding(AsShared(), *NewActor);
 				FGuid NewGuid = PossessableGuid;
 
-				OnActorAddedToSequencerEvent.Broadcast(NewActor, PossessableGuid);
-
 				if (bAddSpawnable || bAddReplaceable)
 				{
 					TSubclassOf<UMovieSceneCustomBinding> CustomBindingClass = bAddSpawnable ? UMovieSceneSpawnableActorBinding::StaticClass() : UMovieSceneReplaceableActorBinding::StaticClass();
@@ -6439,6 +6437,8 @@ void FSequencer::OnNewActorsDropped(const TArray<UObject*>& DroppedObjects, cons
 						}
 					}
 				}
+
+				OnActorAddedToSequencerEvent.Broadcast(NewActor, NewGuid);
 
 				if (NewActor && (NewActor->GetClass() == ACameraRig_Rail::StaticClass() || NewActor->GetClass() == ACameraRig_Crane::StaticClass()))
 				{
