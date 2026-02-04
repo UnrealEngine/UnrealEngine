@@ -11,6 +11,7 @@ using System.Net.Http.Json;
 using System.Net.Mime;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
+using EpicGames.Compression;
 using EpicGames.Core;
 using EpicGames.Serialization;
 using Jupiter.Common;
@@ -20,7 +21,6 @@ using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Serilog;
@@ -85,8 +85,6 @@ namespace Jupiter.FunctionalTests.Builds
 
 		protected virtual async Task SeedAsync(IServiceProvider services)
 		{
-			CompressedBufferUtils compressedBufferUtils = services.GetService<CompressedBufferUtils>()!;
-
 			// read the raw contents
 			byte[] looseFileContents = await File.ReadAllBytesAsync("Builds/TestData/SampleBuild/loose-file.bin");
 			byte[] largeFileContents = await File.ReadAllBytesAsync("Builds/TestData/SampleBuild/large-file-multipart.bin");
@@ -98,13 +96,13 @@ namespace Jupiter.FunctionalTests.Builds
 			// compress the content and use that
 			{
 				using MemoryStream ms = new MemoryStream();
-				compressedBufferUtils.CompressContent(ms, OoodleCompressorMethod.Kraken, OoodleCompressionLevel.Fast, looseFileContents);
+				CompressedBuffer.CompressContent(ms, OodleCompressorType.Kraken, OodleCompressionLevel.Fast, looseFileContents);
 				_looseFileContents = ms.ToArray();
 			}
 
 			{
 				using MemoryStream ms = new MemoryStream();
-				compressedBufferUtils.CompressContent(ms, OoodleCompressorMethod.Kraken, OoodleCompressionLevel.Fast, largeFileContents);
+				CompressedBuffer.CompressContent(ms, OodleCompressorType.Kraken, OodleCompressionLevel.Fast, largeFileContents);
 				_largeFileContents = ms.ToArray();
 			}
 		}

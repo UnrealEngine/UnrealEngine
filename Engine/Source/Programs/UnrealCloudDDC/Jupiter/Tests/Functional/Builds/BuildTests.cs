@@ -13,6 +13,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
+using EpicGames.Compression;
 using EpicGames.Core;
 using EpicGames.Serialization;
 using Jupiter.Common;
@@ -145,8 +146,6 @@ namespace Jupiter.FunctionalTests.Builds
 
 		protected virtual async Task SeedAsync(IServiceProvider services)
 		{
-			CompressedBufferUtils compressedBufferUtils = services.GetService<CompressedBufferUtils>()!;
-
 			// read the raw contents
 			byte[] looseFileContents = await File.ReadAllBytesAsync("Builds/TestData/SampleBuild/loose-file.bin");
 			byte[] smallFile1Contents = await File.ReadAllBytesAsync("Builds/TestData/SampleBuild/small-file-1.bin");
@@ -161,31 +160,31 @@ namespace Jupiter.FunctionalTests.Builds
 			// compress the content and use that
 			{
 				using MemoryStream ms = new MemoryStream();
-				compressedBufferUtils.CompressContent(ms, OoodleCompressorMethod.Kraken, OoodleCompressionLevel.Fast, looseFileContents);
+				CompressedBuffer.CompressContent(ms, OodleCompressorType.Kraken, OodleCompressionLevel.Fast, looseFileContents);
 				_looseFileContents = ms.ToArray();
 			}
 
 			{
 				using MemoryStream ms = new MemoryStream();
-				compressedBufferUtils.CompressContent(ms, OoodleCompressorMethod.Kraken, OoodleCompressionLevel.Fast, smallFile1Contents);
+				CompressedBuffer.CompressContent(ms, OodleCompressorType.Kraken, OodleCompressionLevel.Fast, smallFile1Contents);
 				_smallFile1Contents = ms.ToArray();
 			}
 
 			{
 				using MemoryStream ms = new MemoryStream();
-				compressedBufferUtils.CompressContent(ms, OoodleCompressorMethod.Kraken, OoodleCompressionLevel.Fast, smallFile2Contents);
+				CompressedBuffer.CompressContent(ms, OodleCompressorType.Kraken, OodleCompressionLevel.Fast, smallFile2Contents);
 				_smallFile2Contents = ms.ToArray();
 			}
 
 			{
 				using MemoryStream ms = new MemoryStream();
-				compressedBufferUtils.CompressContent(ms, OoodleCompressorMethod.Kraken, OoodleCompressionLevel.Fast, smallFile3Contents);
+				CompressedBuffer.CompressContent(ms, OodleCompressorType.Kraken, OodleCompressionLevel.Fast, smallFile3Contents);
 				_smallFile3Contents = ms.ToArray();
 			}
 
 			{
 				using MemoryStream ms = new MemoryStream();
-				compressedBufferUtils.CompressContent(ms, OoodleCompressorMethod.Kraken, OoodleCompressionLevel.Fast, largeFileContents);
+				CompressedBuffer.CompressContent(ms, OodleCompressorType.Kraken, OodleCompressionLevel.Fast, largeFileContents);
 				_largeFileContents = ms.ToArray();
 			}
 
@@ -196,7 +195,7 @@ namespace Jupiter.FunctionalTests.Builds
 			_block1Hash = BlobId.FromBlob(block1Contents);
 			{
 				using MemoryStream ms = new MemoryStream();
-				compressedBufferUtils.CompressContent(ms, OoodleCompressorMethod.Kraken, OoodleCompressionLevel.Fast, block1Contents);
+				CompressedBuffer.CompressContent(ms, OodleCompressorType.Kraken, OodleCompressionLevel.Fast, block1Contents);
 				_block1Contents = ms.ToArray();
 			}
 
@@ -1352,8 +1351,6 @@ namespace Jupiter.FunctionalTests.Builds
 		[TestMethod]
 		public async Task ListAndUseBlocksCompressedBufferAsync()
 		{
-			CompressedBufferUtils compressedBufferUtils = _server!.Services.GetService<CompressedBufferUtils>()!;
-
 			// register a build so we can reason about its block context
 			// this build references an existing block as well as a new one
 			CbObject blockBuild = GetBlockBuildObject("block-build-compressed-buffer", "branch-cb-blocks");
@@ -1364,7 +1361,7 @@ namespace Jupiter.FunctionalTests.Builds
 
 			{
 				using MemoryStream ms = new MemoryStream();
-				compressedBufferUtils.CompressContent(ms, OoodleCompressorMethod.Kraken, OoodleCompressionLevel.Fast, newBlockContents);
+				CompressedBuffer.CompressContent(ms, OodleCompressorType.Kraken, OodleCompressionLevel.Fast, newBlockContents);
 				newBlockContents = ms.ToArray();
 			}
 

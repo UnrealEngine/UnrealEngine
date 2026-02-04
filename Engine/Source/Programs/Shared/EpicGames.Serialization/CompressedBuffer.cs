@@ -15,48 +15,89 @@ using EpicGames.Core;
 
 namespace EpicGames.Serialization
 {
-	class CompressedBufferHeader
+	/// <summary>
+	/// Binary header for the Unreal compressed buffer format.
+	/// </summary>
+	public class CompressedBufferHeader
 	{
+		/// <summary>
+		/// The type of compression for this buffer.
+		/// </summary>
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1028:Enum Storage should be Int32", Justification = "Interop requires byte")]
 		public enum CompressionMethod : byte
 		{
-			// Header is followed by one uncompressed block. 
+			/// <summary>
+			/// Header is followed by one uncompressed block.
+			/// </summary>
 			None = 0,
-			// Header is followed by an array of compressed block sizes then the compressed blocks. 
+			/// <summary>
+			/// Header is followed by an array of compressed block sizes then the compressed blocks.
+			/// </summary>
 			Oodle = 3,
-			LZ4 = 4,
+			// Support for LZ4 is no longer required and has been removed.
+			//LZ4 = 4,
 		}
 
+		/// <summary>
+		/// A sequence of four bytes identifying a byte-stream as an Unreal compressed buffer.
+		/// </summary>
 		public const uint ExpectedMagic = 0xb7756362; // <dot>ucb
+		/// <summary>
+		/// The length of the binary header.
+		/// </summary>
 		public const uint HeaderLength = 64;
 
-		// A magic number to identify a compressed buffer. Always 0xb7756362.
-
+		/// <summary>
+		/// A magic number to identify a compressed buffer. Should always equal <see cref="ExpectedMagic"/>.
+		/// </summary>
 		public uint Magic { get; set; }
-		// A CRC-32 used to check integrity of the buffer. Uses the polynomial 0x04c11db7.
 
+		/// <summary>
+		/// A CRC-32 used to check integrity of the buffer. Uses the polynomial 0x04c11db7.
+		/// </summary>
 		public uint Crc32 { get; set; }
 
-		// The method used to compress the buffer. Affects layout of data following the header. 
+		/// <summary>
+		/// The method used to compress the buffer. Affects layout of data following the header. 
+		/// </summary>
 		public CompressionMethod Method { get; set; }
+		/// <summary>
+		/// The numerical compression level of the data. See <see cref="OodleCompressionLevel"/> for values for Oodle-compressed data.
+		/// </summary>
 		public byte CompressionLevel { get; set; }
+		/// <summary>
+		/// For Oodle compression, represents the Oodle algorithm used (Mermaid, Selkie etc), see <see cref="OodleCompressorType"/>.
+		/// </summary>
 		public byte CompressionMethodUsed { get; set; }
 
-		// The power of two size of every uncompressed block except the last. Size is 1 << BlockSizeExponent. 
+		/// <summary>
+		/// The power of two size of every uncompressed block except the last. Size is 1 binary-left-shifted by <see cref="BlockSizeExponent" />.
+		/// </summary>
 		public byte BlockSizeExponent { get; set; }
 
-		// The number of blocks that follow the header. 
+		/// <summary>
+		/// The number of blocks that follow the header.
+		/// </summary>
 		public uint BlockCount { get; set; }
 
-		// The total size of the uncompressed data. 
+		/// <summary>
+		/// The total size of the uncompressed data.
+		/// </summary>
 		public ulong TotalRawSize { get; set; }
 
-		// The total size of the compressed data including the header. 
+		/// <summary>
+		/// The total size of the compressed data including the header.
+		/// </summary>
 		public ulong TotalCompressedSize { get; set; }
 
-		/** The hash of the uncompressed data. */
+		/// <summary>
+		/// The hash of the uncompressed data.
+		/// </summary>
 		public byte[] RawHash { get; set; } = [];
 
+		/// <summary>
+		/// Swap endianness of the header if the running system is not big-endian.
+		/// </summary>
 		public void ByteSwap()
 		{
 			Magic = BinaryPrimitives.ReverseEndianness(Magic);
@@ -184,49 +225,49 @@ namespace EpicGames.Serialization
 		/// <param name="cancellationToken">Cancellation token</param>
 		/// <returns></returns>
 		/// <exception cref="Exception"></exception>
-		public static async Task DecompressContentAsync(Stream sourceStream, ulong streamSize, Stream targetStream, CancellationToken cancellationToken = default)
+		public static async Task<CompressedBufferHeader> DecompressContentAsync(Stream sourceStream, ulong streamSize, Stream targetStream, CancellationToken cancellationToken = default)
 		{
 			using BinaryReader br = new BinaryReader(sourceStream);
 			(CompressedBufferHeader header, uint[] compressedBlockSizes) = ExtractHeader(br);
 
-			if (streamSize < header.TotalCompressedSize)
+			if (streamSize != header.TotalCompressedSize)
 			{
 				throw new Exception($"Expected stream to be {header.TotalCompressedSize} but it was {streamSize}");
 			}
 
+			ulong decompressedPayloadOffset = 0;
+
+			bool willHaveBlocks = header.Method != CompressedBufferHeader.CompressionMethod.None;
+			if (willHaveBlocks)
 			{
-				ulong decompressedPayloadOffset = 0;
+				ulong blockSize = 1ul << header.BlockSizeExponent;
 
-				bool willHaveBlocks = header.Method != CompressedBufferHeader.CompressionMethod.None;
-				if (willHaveBlocks)
+				foreach (uint compressedBlockSize in compressedBlockSizes)
 				{
-					ulong blockSize = 1ul << header.BlockSizeExponent;
+					ulong rawBlockSize = Math.Min(header.TotalRawSize - decompressedPayloadOffset, blockSize);
+					byte[] compressedPayload = br.ReadBytes((int)compressedBlockSize);
 
-					foreach (uint compressedBlockSize in compressedBlockSizes)
+					int writtenBytes;
+					// if a block has the same raw and compressed size its uncompressed and we should not attempt to decompress it
+					if (rawBlockSize == compressedBlockSize)
 					{
-						ulong rawBlockSize = Math.Min(header.TotalRawSize - decompressedPayloadOffset, blockSize);
-						byte[] compressedPayload = br.ReadBytes((int)compressedBlockSize);
-
-						int writtenBytes;
-						// if a block has the same raw and compressed size its uncompressed and we should not attempt to decompress it
-						if (rawBlockSize == compressedBlockSize)
-						{
-							writtenBytes = (int)rawBlockSize;
-							targetStream.Write(compressedPayload);
-						}
-						else
-						{
-							writtenBytes = DecompressPayload(compressedPayload, header, rawBlockSize, targetStream);
-						}
-
-						decompressedPayloadOffset += (uint)writtenBytes;
+						writtenBytes = (int)rawBlockSize;
+						targetStream.Write(compressedPayload);
 					}
-				}
-				else
-				{
-					await sourceStream.CopyToAsync(targetStream, cancellationToken);
+					else
+					{
+						writtenBytes = DecompressPayload(compressedPayload, header, rawBlockSize, targetStream);
+					}
+
+					decompressedPayloadOffset += (uint)writtenBytes;
 				}
 			}
+			else
+			{
+				await sourceStream.CopyToAsync(targetStream, cancellationToken);
+			}
+
+			return header;
 		}
 
 		private static int DecompressPayload(ReadOnlySpan<byte> compressedPayload, CompressedBufferHeader header, ulong rawBlockSize, Stream target)
@@ -247,28 +288,19 @@ namespace EpicGames.Serialization
 						target.Write(result);
 						return (int)writtenBytes;
 					}
-				case CompressedBufferHeader.CompressionMethod.LZ4:
-					{
-						// Remove LZ4 support as it's not used and requires external dependency
-						/*byte[] result = new byte[rawBlockSize];
-						int writtenBytes = LZ4Codec.Decode(compressedPayload, result);
-						target.Write(result);
-						return writtenBytes;*/
-						throw new NotImplementedException("LZ4 is no longer supported");
-					}
 				default:
-					throw new NotImplementedException($"Method {header.Method} is not a support value");
+					throw new NotImplementedException($"Method {header.Method} is not a supported value");
 			}
 		}
 
 		/// <summary>
-		/// Compress a buffer into a stream
+		/// Compress a stream into a compressed buffer stream.
 		/// </summary>
-		/// <param name="s">The stream to write the compressed content into</param>
-		/// <param name="method">Which oodle compressor method to use</param>
-		/// <param name="compressionLevel">The oodle compression level</param>
-		/// <param name="rawContents">The uncompressed content you wish to compress</param>
-		/// <returns>The iohash of the uncompressed content</returns>
+		/// <param name="s">The stream to write the compressed content into.</param>
+		/// <param name="method">Which Oodle compressor method to use.</param>
+		/// <param name="compressionLevel">The Oodle compression level.</param>
+		/// <param name="rawContents">The uncompressed content you wish to compress.</param>
+		/// <returns>The iohash of the uncompressed content.</returns>
 		public static IoHash CompressContent(Stream s, OodleCompressorType method, OodleCompressionLevel compressionLevel, byte[] rawContents)
 		{
 			const long DefaultBlockSize = 256 * 1024;
@@ -289,13 +321,13 @@ namespace EpicGames.Serialization
 		}
 
 		/// <summary>
-		/// Compress a stream into a compressed buffer stream
+		/// Compress a stream into a compressed buffer stream.
 		/// </summary>
-		/// <param name="s">The stream to write the compressed content into</param>
-		/// <param name="method">Which oodle compressor method to use</param>
-		/// <param name="compressionLevel">The oodle compression level</param>
-		/// <param name="sourceStream">The uncompressed content in a stream that you wish to compress</param>
-		/// <returns>The iohash of the uncompressed content</returns>
+		/// <param name="s">The stream to write the compressed content into.</param>
+		/// <param name="method">Which Oodle compressor method to use.</param>
+		/// <param name="compressionLevel">The Oodle compression level.</param>
+		/// <param name="sourceStream">The uncompressed content in a stream that you wish to compress.</param>
+		/// <returns>The iohash of the uncompressed content.</returns>
 		public static IoHash CompressContent(Stream s, OodleCompressorType method, OodleCompressionLevel compressionLevel, Stream sourceStream)
 		{
 			const long DefaultBlockSize = 256 * 1024;
@@ -315,7 +347,17 @@ namespace EpicGames.Serialization
 			return CompressContent(s, method, compressionLevel, blocks, blockSize);
 		}
 
-		private static IoHash CompressContent(Stream s, OodleCompressorType method, OodleCompressionLevel compressionLevel, List<byte[]> blocks, long blockSize)
+		/// <summary>
+		/// Compress a stream into a compressed buffer stream
+		/// </summary>
+		/// <param name="s">The stream to write the compressed content into.</param>
+		/// <param name="method">Which Oodle compressor method to use.</param>
+		/// <param name="compressionLevel">The Oodle compression level.</param>
+		/// <param name="blocks">A list of binary blocks, the first N-1 of which should be <paramref name="blockSize"/> bytes.
+		/// The last block may be that size or less.</param>
+		/// <param name="blockSize">The size of all binary blocks but the last, and the upper bound size for the last block.</param>
+		/// <returns>The iohash of the uncompressed content.</returns>
+		public static IoHash CompressContent(Stream s, OodleCompressorType method, OodleCompressionLevel compressionLevel, List<byte[]> blocks, long blockSize)
 		{
 			long blockCount = blocks.Count;
 

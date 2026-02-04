@@ -11,6 +11,7 @@ using System.Net.Mime;
 using System.Text;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
+using EpicGames.Compression;
 using EpicGames.Core;
 using EpicGames.Serialization;
 using Jupiter.Common;
@@ -214,7 +215,7 @@ namespace Jupiter.Controllers
 				using MemoryStream compressedStream = new MemoryStream();
 
 				// compress the content so we can use our normal path for processing content
-				utils.CompressContent(compressedStream, OoodleCompressorMethod.Kraken, OoodleCompressionLevel.VeryFast, await s.ToByteArrayAsync(HttpContext.RequestAborted));
+				CompressedBuffer.CompressContent(compressedStream, OodleCompressorType.Kraken, OodleCompressionLevel.VeryFast, await s.ToByteArrayAsync(HttpContext.RequestAborted));
 
 				compressedStream.Seek(0, SeekOrigin.Begin);
 				payloadToUse = await _bufferedPayloadFactory.CreateFromStreamAsync(compressedStream, compressedStream.Length, "symbol-put-recompress", HttpContext.RequestAborted);

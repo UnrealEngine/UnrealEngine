@@ -14,19 +14,20 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Blake3;
 using EpicGames.AspNet;
+using EpicGames.Compression;
 using EpicGames.Core;
+using EpicGames.Serialization;
+using Jupiter.Controllers;
 using Jupiter.Implementation;
+using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Serilog;
 using Serilog.Core;
-using EpicGames.Serialization;
-using Jupiter.Controllers;
-using Jupiter.Tests.Functional;
-using Microsoft.Extensions.Hosting;
 
 namespace Jupiter.FunctionalTests.CompressedBlobs
 {
@@ -284,7 +285,7 @@ namespace Jupiter.FunctionalTests.CompressedBlobs
 
 					await using FileStream fs = tempCompressedFile.OpenWrite();
 					CompressedBufferUtils bufferUtils = Server!.Services.GetService<CompressedBufferUtils>()!;
-					bufferUtils.CompressContent(fs, OoodleCompressorMethod.Mermaid, OoodleCompressionLevel.HyperFast4, blocksToCompress, blockSize);
+					CompressedBuffer.CompressContent(fs, OodleCompressorType.Mermaid, OodleCompressionLevel.HyperFast4, blocksToCompress, blockSize);
 				}
 
 				logger.Information("Hashing generated file");

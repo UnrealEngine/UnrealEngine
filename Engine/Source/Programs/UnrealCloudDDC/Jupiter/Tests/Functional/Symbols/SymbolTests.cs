@@ -9,14 +9,14 @@ using System.Net.Http.Json;
 using System.Net.Mime;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
+using EpicGames.Compression;
+using EpicGames.Serialization;
 using Jupiter.Common;
 using Jupiter.Controllers;
-using Jupiter.Implementation;
 using Jupiter.Tests.Functional;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Serilog;
@@ -83,9 +83,8 @@ namespace Jupiter.FunctionalTests.Symbols
 		{
 			byte[] pdbPayload = await File.ReadAllBytesAsync($"Symbols/Payloads/EpicGames.Serialization.pdb");
 
-			CompressedBufferUtils bufferUtils = _server!.Services.GetService<CompressedBufferUtils>()!;
 			using MemoryStream compressedStream = new MemoryStream();
-			bufferUtils.CompressContent(compressedStream, OoodleCompressorMethod.Mermaid, OoodleCompressionLevel.VeryFast, pdbPayload);
+			CompressedBuffer.CompressContent(compressedStream, OodleCompressorType.Mermaid, OodleCompressionLevel.VeryFast, pdbPayload);
 
 			byte[] compressedBufferPayload = compressedStream.ToArray();
 

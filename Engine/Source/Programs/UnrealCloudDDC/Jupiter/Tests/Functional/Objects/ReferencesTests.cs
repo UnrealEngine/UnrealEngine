@@ -14,6 +14,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
+using EpicGames.Compression;
 using EpicGames.Core;
 using EpicGames.Serialization;
 using Jupiter.Common;
@@ -1543,9 +1544,8 @@ namespace Jupiter.FunctionalTests.References
 			BlobId uncompressedHash = BlobId.FromBlob(blobData);
 			RefId key = RefId.FromName("compressedObject");
 
-			CompressedBufferUtils bufferUtils = _server!.Services.GetService<CompressedBufferUtils>()!;
 			using MemoryStream compressedStream = new MemoryStream();
-			bufferUtils.CompressContent(compressedStream, OoodleCompressorMethod.Mermaid, OoodleCompressionLevel.VeryFast, blobData);
+			CompressedBuffer.CompressContent(compressedStream, OodleCompressorType.Mermaid, OodleCompressionLevel.VeryFast, blobData);
 			byte[] compressedBuffer = compressedStream.ToArray();
 			BlobId compressedHash = BlobId.FromBlob(compressedBuffer);
 
