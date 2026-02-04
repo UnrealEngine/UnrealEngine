@@ -5,12 +5,6 @@
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/Class.h"
 
-class UPropertyBagHierarchyRoot;
-struct FInstancedPropertyBag;
-struct FPropertyBagPropertyDesc;
-class FXxHash64Builder;
-struct FPropertyBagPropertyDescMetaData;
-
 namespace UE::StructUtils
 {
 	template <typename T>
@@ -125,8 +119,4 @@ namespace UE::StructUtils
 		// Clamp count between 0 and the distance to the end of the range
 		InOutCount = FMath::Clamp(InOutCount, 0, (ArrayNum - InOutIndex));
 	}
-	
-	COREUOBJECT_API void AppendPropertyDescs(FXxHash64Builder& HashBuilder, const FPropertyBagPropertyDesc& Desc);
-
-	COREUOBJECT_API uint64 CalcPropertyDescArrayHash(const TConstArrayView<FPropertyBagPropertyDesc> Descs);
 }

@@ -20,9 +20,6 @@
 #include "StructUtilsDelegates.h"
 #include "StructUtilsMetadata.h"
 #include "SInstancedStructPicker.h"
-#include "StructUtils/InstancedStructContainer.h"
-#include "Widgets/Layout/SBox.h"
-#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "StructUtilsEditor"
 
@@ -211,11 +208,6 @@ TArray<TWeakObjectPtr<const UStruct>> FInstancedStructDataDetails::GetInstanceTy
 {
 	TArray<TWeakObjectPtr<const UStruct>> Result;
 	
-	if (!StructProperty.IsValid() || !StructProperty->IsValidHandle())
-	{
-		return Result;
-	}
-	
 	StructProperty->EnumerateConstRawData([&Result](const void* RawData, const int32 /*DataIndex*/, const int32 /*NumDatas*/)
 	{
 		TWeakObjectPtr<const UStruct>& Type = Result.AddDefaulted_GetRef();
@@ -293,47 +285,6 @@ void FInstancedStructDataDetails::OnStructLayoutChanges()
 {
 	bCanHandleStructValuePostChange = false;
 	bStructChangeDetected = true;
-}
-
-FInstancedStructDataWithHeaderDetails::FInstancedStructDataWithHeaderDetails(TSharedPtr<IPropertyHandle> InStructProperty)
-	: FInstancedStructDataDetails(InStructProperty)
-{
-}
-
-void FInstancedStructDataWithHeaderDetails::GenerateHeaderRowContent(FDetailWidgetRow& NodeRow)
-{
-	FInstancedStructDataDetails::GenerateHeaderRowContent(NodeRow);
-	
-	void* Ptr;
-	if (StructProperty->GetValueData(Ptr) == FPropertyAccess::Success)
-	{
-		FInstancedStruct* StructData = static_cast<FInstancedStruct*>(Ptr);
-		
-		NodeRow.WholeRowWidget.Widget = SNew(SBox)
-		.Padding(4.f, 0.f, 0.f, 0.f)
-		.VAlign(VAlign_Center)
-		[
-			SNew(STextBlock)
-			.Text(StructData->GetScriptStruct()->GetDisplayNameText())
-			.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
-			.Font(FAppStyle::Get().GetFontStyle("DetailsView.CategoryFontStyle"))
-		];
-	}
-}
-
-FInstancedStructArrayBuilder::FInstancedStructArrayBuilder(TSharedRef<IPropertyHandle> InArrayHandle)
-	: FDetailArrayBuilder(InArrayHandle, false, false, false)
-{
-}
-
-void FInstancedStructArrayBuilder::GenerateHeaderRowContent(FDetailWidgetRow& NodeRow)
-{
-	FDetailArrayBuilder::GenerateHeaderRowContent(NodeRow);
-}
-
-void FInstancedStructArrayBuilder::GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder)
-{
-	FDetailArrayBuilder::GenerateChildContent(ChildrenBuilder);
 }
 
 void FInstancedStructDataDetails::OnStructHandlePostChange()
@@ -565,37 +516,6 @@ void FInstancedStructDetails::CustomizeChildren(TSharedRef<class IPropertyHandle
 {
 	TSharedRef<FInstancedStructDataDetails> DataDetails = MakeShared<FInstancedStructDataDetails>(StructPropertyHandle);
 	StructBuilder.AddCustomBuilder(DataDetails);
-}
-
-TSharedRef<IPropertyTypeCustomization> FInstancedStructArrayDetails::MakeInstance()
-{
-	return MakeShared<FInstancedStructArrayDetails>();
-}
-
-void FInstancedStructArrayDetails::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow,	IPropertyTypeCustomizationUtils& CustomizationUtils)
-{
-	// Leaving empty so no header is displayed
-}
-
-void FInstancedStructArrayDetails::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
-{	
-	TSharedPtr<IPropertyHandle> ValuesHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FInstancedStructArray, Values));
-	
-	TSharedPtr<IPropertyHandleArray> ArrayHandle = ValuesHandle->AsArray();
-	
-	if (!ArrayHandle.IsValid())
-	{
-		return;
-	}
-	
-	TSharedRef<FInstancedStructArrayBuilder> ArrayBuilder = MakeShared<FInstancedStructArrayBuilder>(ValuesHandle.ToSharedRef());
-	ArrayBuilder->OnGenerateArrayElementWidget(FOnGenerateArrayElementWidget::CreateSP(this, &FInstancedStructArrayDetails::OnGenerateArrayElementWidget));
-	ChildBuilder.AddCustomBuilder(ArrayBuilder);
-}
-
-void FInstancedStructArrayDetails::OnGenerateArrayElementWidget(TSharedRef<IPropertyHandle> PropertyHandle, int32 Index, IDetailChildrenBuilder& DetailChildrenBuilder)
-{
-	DetailChildrenBuilder.AddCustomBuilder(MakeShared<FInstancedStructDataWithHeaderDetails>(PropertyHandle));
 }
 
 #undef LOCTEXT_NAMESPACE

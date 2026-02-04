@@ -287,19 +287,4 @@ struct TStructOpsTypeTraits<FInstancedStructContainer> : public TStructOpsTypeTr
 	};
 };
 
-/** 
- * An editor-customized type that holds instanced structs.
- * It does not allow adding or removing structs in the editor.
- * Each struct is visualized as a category, with its properties below.
- * Using this type allows defining 'building blocks of data' in C++, while presenting them to the user as regular properties. * 
- */
-USTRUCT()
-struct FInstancedStructArray
-{
-	GENERATED_BODY()
-	
-	UPROPERTY(EditAnywhere, Category="Values")
-	TArray<FInstancedStruct> Values;
-};
-
 #undef UE_API

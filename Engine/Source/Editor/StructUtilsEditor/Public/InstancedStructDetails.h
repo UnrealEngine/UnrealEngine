@@ -5,7 +5,6 @@
 #include "IPropertyTypeCustomization.h"
 #include "IDetailCustomNodeBuilder.h"
 #include "IStructureDataProvider.h"
-#include "PropertyCustomizationHelpers.h"
 
 #define UE_API STRUCTUTILSEDITOR_API
 
@@ -111,6 +110,9 @@ private:
 	/** Cached instance types, used to invalidate the layout when types change. */
 	TArray<TWeakObjectPtr<const UStruct>> CachedInstanceTypes;
 	
+	/** Handle to the struct property being edited */
+	TSharedPtr<IPropertyHandle> StructProperty;
+
 	/** Delegate that can be used to refresh the child rows of the current struct (eg, when changing struct type) */
 	FSimpleDelegate OnRegenerateChildren;
 
@@ -122,47 +124,7 @@ private:
 	FDelegateHandle UserDefinedStructReinstancedHandle;
 
 protected:
-	/** Handle to the struct property being edited */
-	TSharedPtr<IPropertyHandle> StructProperty;
-	
 	UE_API void OnStructLayoutChanges();
-};
-
-class FInstancedStructDataWithHeaderDetails : public FInstancedStructDataDetails
-{
-public:
-	FInstancedStructDataWithHeaderDetails(TSharedPtr<IPropertyHandle> InStructProperty);
-	virtual ~FInstancedStructDataWithHeaderDetails() override = default;
-	
-	virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override;
-};
-
-class FInstancedStructArrayBuilder : public FDetailArrayBuilder, public TSharedFromThis<FInstancedStructArrayBuilder>
-{
-public:
-	FInstancedStructArrayBuilder(TSharedRef<IPropertyHandle> InArrayHandle);
-	virtual ~FInstancedStructArrayBuilder() override = default;
-	
-	virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override;
-	virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override;
-	
-private:
-	TSharedPtr<IPropertyHandle> ArrayHandle;
-};
-
-class FInstancedStructArrayDetails : public IPropertyTypeCustomization
-{
-public:
-	FInstancedStructArrayDetails() = default;
-	virtual ~FInstancedStructArrayDetails() override = default;
-	
-	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
-
-	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
-	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
-	
-private:
-	void OnGenerateArrayElementWidget(TSharedRef<IPropertyHandle> PropertyHandle, int32 Index, IDetailChildrenBuilder& DetailChildrenBuilder);
 };
 
 class FInstancedStructProvider : public IStructureDataProvider
