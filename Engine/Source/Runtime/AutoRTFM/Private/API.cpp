@@ -5,6 +5,7 @@
 #include "AutoRTFM/Defines.h"
 #include "Context.h"
 #include "ExternAPI.h"
+#include "Toggles.h"
 #include "Transaction.h"
 
 #include <random>

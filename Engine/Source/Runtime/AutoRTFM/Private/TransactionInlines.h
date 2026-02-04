@@ -9,6 +9,7 @@
 #include "HitSet.h"
 #include "Sanitizer.h"
 #include "ScopedGuard.h"
+#include "Toggles.h"
 #include "Transaction.h"
 #include "Utils.h"
 #include "WriteLog.h"
@@ -72,7 +73,6 @@ AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWrite(
 
 	if (!ShouldRecordWrite(LogicalAddress))
 	{
-		Stats.Collect<EStatsKind::HitSetSkippedBecauseOfStackLocalMemory>();
 		return;
 	}
 
@@ -85,20 +85,14 @@ AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWrite(
 
 		if (HitSet.FindOrTryInsert(HitSetEntry))
 		{
-			Stats.Collect<EStatsKind::HitSetHit>();
 			return;
 		}
-
-		Stats.Collect<EStatsKind::HitSetMiss>();
 	}
 
 	if (NewMemoryTracker.Contains(LogicalAddress, Size))
 	{
-		Stats.Collect<EStatsKind::NewMemoryTrackerHit>();
 		return;
 	}
-
-	Stats.Collect<EStatsKind::NewMemoryTrackerMiss>();
 
 	FWriteLogEntry Entry{.LogicalAddress = static_cast<std::byte*>(LogicalAddress),
 		.Data = static_cast<std::byte*>(LogicalAddress),
@@ -137,7 +131,6 @@ AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWrite(void* Lo
 	static_assert(SIZE <= 8);
 	if (!ShouldRecordWrite(LogicalAddress))
 	{
-		Stats.Collect<EStatsKind::HitSetSkippedBecauseOfStackLocalMemory>();
 		return;
 	}
 
@@ -148,7 +141,6 @@ AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWrite(void* Lo
 	switch (HitSet.FindOrTryInsertNoResize(Entry))
 	{
 		case FHitSet::EInsertResult::Exists:
-			Stats.Collect<EStatsKind::HitSetHit>();
 			return;
 		case FHitSet::EInsertResult::Inserted:
 			AUTORTFM_MUST_TAIL return FTransaction::RecordWriteInsertedSlow<SIZE>(LogicalAddress);
@@ -166,11 +158,8 @@ AUTORTFM_NO_ASAN UE_AUTORTFM_FORCENOINLINE void FTransaction::RecordWriteNotInse
 
 	if (HitSet.FindOrTryInsert(Entry))
 	{
-		Stats.Collect<EStatsKind::HitSetHit>();
 		return;
 	}
-
-	Stats.Collect<EStatsKind::HitSetMiss>();
 
 	return RecordWriteInsertedSlow<SIZE>(LogicalAddress);
 }
@@ -180,11 +169,8 @@ AUTORTFM_NO_ASAN UE_AUTORTFM_FORCENOINLINE void FTransaction::RecordWriteInserte
 {
 	if (NewMemoryTracker.Contains(LogicalAddress, SIZE))
 	{
-		Stats.Collect<EStatsKind::NewMemoryTrackerHit>();
 		return;
 	}
-
-	Stats.Collect<EStatsKind::NewMemoryTrackerMiss>();
 
 	AutoRTFM::TScopedGuard<bool> RecursionGuard(bIsInAllocateFn, true);
 
@@ -301,27 +287,6 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::PopAllDeferUntilAbortHandlers(const v
 
 	// We also need to remember to run this on our parent's nest if our transaction commits.
 	DeferredPopAllOnAbortHandlers.Push(Key);
-}
-
-UE_AUTORTFM_FORCEINLINE void FTransaction::CollectStats() const
-{
-	Stats.Collect<EStatsKind::AverageWriteLogEntries>(WriteLog.Num());
-	Stats.Collect<EStatsKind::MaximumWriteLogEntries>(WriteLog.Num());
-
-	Stats.Collect<EStatsKind::AverageWriteLogBytes>(WriteLog.TotalSize());
-	Stats.Collect<EStatsKind::MaximumWriteLogBytes>(WriteLog.TotalSize());
-
-	Stats.Collect<EStatsKind::AverageCommitTasks>(CommitTasks.Num());
-	Stats.Collect<EStatsKind::MaximumCommitTasks>(CommitTasks.Num());
-
-	Stats.Collect<EStatsKind::AveragePreAbortTasks>(PreAbortTasks.Num());
-	Stats.Collect<EStatsKind::MaximumPreAbortTasks>(PreAbortTasks.Num());
-
-	Stats.Collect<EStatsKind::AverageAbortTasks>(AbortTasks.Num());
-	Stats.Collect<EStatsKind::MaximumAbortTasks>(AbortTasks.Num());
-
-	Stats.Collect<EStatsKind::AverageHitSetSize>(HitSet.GetCount());
-	Stats.Collect<EStatsKind::AverageHitSetCapacity>(HitSet.GetCapacity());
 }
 
 }  // namespace AutoRTFM

@@ -11,7 +11,6 @@
 #include "CallNestInlines.h"
 #include "MetricsPriv.h"
 #include "StackRange.h"
-#include "Stats.h"
 #include "ToString.h"
 #include "Transaction.h"
 #include "TransactionInlines.h"
@@ -245,9 +244,6 @@ FTransaction* FContext::PushTransaction(FStackRange StackRange)
 		/* StackRange */ StackRange);
 
 	CurrentMaterializedTransaction = NewTransaction;
-
-	// Collect stats that we've got a new transaction.
-	Stats.Collect<EStatsKind::Transaction>();
 
 	return NewTransaction;
 }

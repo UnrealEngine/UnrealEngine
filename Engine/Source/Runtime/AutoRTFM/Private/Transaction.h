@@ -10,7 +10,6 @@
 #include "IntrusivePool.h"
 #include "Stack.h"
 #include "StackRange.h"
-#include "Stats.h"
 #include "TaskArray.h"
 #include "Utils.h"
 #include "WriteLog.h"
@@ -95,8 +94,6 @@ private:
 	void CommitNested();
 	void CommitOuterNest();
 
-	void CollectStats() const;
-
 	bool ShouldRecordWrite(void* LogicalAddress) const;
 
 	FContext* Context = nullptr;  // null indicates the transaction is not active
@@ -137,7 +134,6 @@ private:
 	FHitSet HitSet;
 	FIntervalTree NewMemoryTracker;
 	FWriteLog WriteLog;
-	TStatStorage<uint64_t> StatDepth = 1;
 	FStackRange StackRange;
 	TransactionID ID = 0;
 	bool bIsInAllocateFn = false;

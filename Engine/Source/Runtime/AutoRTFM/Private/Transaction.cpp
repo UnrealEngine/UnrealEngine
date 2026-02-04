@@ -26,7 +26,6 @@ void FTransaction::Resurrect(FContext* const InContext)
 	AUTORTFM_ASSERT(IsFresh());
 	Context = InContext;
 	Parent = nullptr;
-	StatDepth = 1;
 	bIsInAllocateFn = false;
 	ID = NextID++;
 }
@@ -73,15 +72,6 @@ void FTransaction::Initialize(FTransaction* InParent, FStackRange InStackRange)
 	Parent = InParent;
 	StackRange = InStackRange;
 	AUTORTFM_SANITIZER_ONLY(Sanitizer::StartTransaction(ID, StackRange));
-
-	if (Parent)
-	{
-		// For stats, record the nested depth of the transaction.
-		StatDepth = Parent->StatDepth + 1;
-	}
-
-	Stats.Collect<EStatsKind::AverageTransactionDepth>(StatDepth);
-	Stats.Collect<EStatsKind::MaximumTransactionDepth>(StatDepth);
 }
 
 bool FTransaction::IsFresh() const
@@ -95,9 +85,6 @@ void FTransaction::Abort()
 {
 	AUTORTFM_ASSERT(IsActive());
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::Aborting);
-
-	Stats.Collect<EStatsKind::Abort>();
-	CollectStats();
 
 	UpdatePeakMemoryUsageMetrics();
 	if (!Parent)
@@ -128,9 +115,6 @@ void FTransaction::Commit()
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::Committing);
 	AUTORTFM_ASSERT(Context->GetCurrentTransaction() == this);
 	AUTORTFM_SANITIZER_ONLY(Sanitizer::CommitTransaction(ID));
-
-	Stats.Collect<EStatsKind::Commit>();
-	CollectStats();
 
 	if (Parent)
 	{
