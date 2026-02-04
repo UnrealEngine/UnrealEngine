@@ -52,6 +52,7 @@ uint2 DownsampledViewSize2x1;
 uint2 DownsampledViewSize2x2;
 uint LumenStochasticSampleMode;
 uint MegaLightsStochasticSampleMode;
+uint OutputDownsampledDepthAndNormal;
 
 #if TILE_CLASSIFY_LUMEN || TILE_CLASSIFY_MEGALIGHTS || TILE_CLASSIFY_SUBSTRATE
 #if PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
@@ -201,8 +202,11 @@ void DownsampleDepthAndNormal(
 
 	if (all(Jitter == ScreenCoord % DownsampleFactor))
 	{
-		RWDownsampledDepth[DownsampledScreenCoord] = Material.IsValid() ? Material.SceneDepth : -1.0f;
-		RWDownsampledNormal[DownsampledScreenCoord] = EncodeNormal(Material.WorldNormalForPositionBias);
+		if (OutputDownsampledDepthAndNormal > 0)
+		{
+			RWDownsampledDepth[DownsampledScreenCoord] = Material.IsValid() ? Material.SceneDepth : -1.0f;
+			RWDownsampledNormal[DownsampledScreenCoord] = EncodeNormal(Material.WorldNormalForPositionBias);
+		}
 
 		uint2 SharedCoord = GroupThreadId / DownsampleFactor + TileBorder;
 		StoreDepthToCache(SharedCoord, DownsampleFactor, Material.IsValid() ? Material.SceneDepth : -1.0f);

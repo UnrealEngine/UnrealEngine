@@ -276,7 +276,7 @@ public:
 		const FSceneTextures& InSceneTextures,
 		bool bInUseVSM);
 
-	FRDGTextureRef TileClassificationMark(uint32 ShadingPassIndex, ERDGPassFlags ComputePassFlags);
+	void TileClassificationMark(uint32 ShadingPassIndex, ERDGPassFlags ComputePassFlags);
 
 	// Dependency: HZB, light grid, light function atlas
 	void SetupStageOne(

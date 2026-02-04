@@ -71,6 +71,28 @@ namespace StochasticLighting
 			OutSubPixelGridSizeAndInvSize = FVector4f(float(SubPixelGridSize.X), float(SubPixelGridSize.Y), 1.0f / SubPixelGridSize.X, 1.0f / SubPixelGridSize.Y);
 		}
 	}
+
+	FHistoryScreenParameters GetHistoryScreenParameters(const FViewInfo& View)
+	{
+		FHistoryScreenParameters Parameters;
+		InitDefaultHistoryScreenParameters(Parameters);
+
+		if (View.ViewState && !View.bCameraCut && !View.bPrevTransformsReset)
+		{
+			const FStochasticLightingViewState& StochasticLightingViewState = View.ViewState->StochasticLighting;
+
+			Parameters.HistoryScreenPositionScaleBias = StochasticLightingViewState.HistoryScreenPositionScaleBias;
+			Parameters.HistoryUVMinMax = StochasticLightingViewState.HistoryUVMinMax;
+			Parameters.HistoryGatherUVMinMax = StochasticLightingViewState.HistoryGatherUVMinMax;
+			Parameters.HistoryBufferSizeAndInvSize = StochasticLightingViewState.HistoryBufferSizeAndInvSize;
+			GetHistoryScreenCoordCodec(
+				FIntPoint(Parameters.HistoryBufferSizeAndInvSize.X, Parameters.HistoryBufferSizeAndInvSize.Y),
+				Parameters.HistorySubPixelGridSizeAndInvSize,
+				Parameters.HistoryScreenCoordDecodeShift);
+		}
+
+		return Parameters;
+	}
 }
 
 class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
@@ -110,6 +132,7 @@ class FStochasticLightingTileClassificationMarkCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, LumenStochasticSampleMode)
 		SHADER_PARAMETER(uint32, MegaLightsStochasticSampleMode)
 		SHADER_PARAMETER(uint32, StochasticLightingStateFrameIndex)
+		SHADER_PARAMETER(uint32, OutputDownsampledDepthAndNormal)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FHairStrandsViewUniformParameters, HairStrands)
 		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
@@ -297,15 +320,16 @@ void StochasticLighting::FContext::Validate(const StochasticLighting::FRunConfig
 	}
 }
 
-void StochasticLighting::FContext::Run(const FViewInfo& View, EReflectionsMethod ViewReflectionsMethod, const FRunConfig& RunConfig)
+void StochasticLighting::FContext::Run(const FRunConfig& RunConfig)
 {
+	const FViewInfo& View = RunConfig.View;
+
 	Validate(RunConfig);
 
 	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
 	TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
 
-	FHistoryScreenParameters HistoryScreenParameters;
-	InitDefaultHistoryScreenParameters(HistoryScreenParameters);
+	FHistoryScreenParameters HistoryScreenParameters = GetHistoryScreenParameters(View);
 
 	FRDGTextureRef DepthHistoryTexture = nullptr;
 	FRDGTextureRef NormalAndShadingInfoHistory = nullptr;
@@ -319,15 +343,6 @@ void StochasticLighting::FContext::Run(const FViewInfo& View, EReflectionsMethod
 
 		if (!View.bCameraCut && !View.bPrevTransformsReset)
 		{
-			HistoryScreenParameters.HistoryScreenPositionScaleBias = StochasticLightingViewState.HistoryScreenPositionScaleBias;
-			HistoryScreenParameters.HistoryUVMinMax = StochasticLightingViewState.HistoryUVMinMax;
-			HistoryScreenParameters.HistoryGatherUVMinMax = StochasticLightingViewState.HistoryGatherUVMinMax;
-			HistoryScreenParameters.HistoryBufferSizeAndInvSize = StochasticLightingViewState.HistoryBufferSizeAndInvSize;
-			GetHistoryScreenCoordCodec(
-				FIntPoint(HistoryScreenParameters.HistoryBufferSizeAndInvSize.X, HistoryScreenParameters.HistoryBufferSizeAndInvSize.Y),
-				HistoryScreenParameters.HistorySubPixelGridSizeAndInvSize,
-				HistoryScreenParameters.HistoryScreenCoordDecodeShift);
-
 			if (MaterialSource == EMaterialSource::GBuffer)
 			{
 				if (StochasticLightingViewState.SceneDepthHistory)
@@ -366,16 +381,6 @@ void StochasticLighting::FContext::Run(const FViewInfo& View, EReflectionsMethod
 				MegaLightsNumFramesAccumulatedHistory = GraphBuilder.RegisterExternalTexture(MegaLightsViewState.NumFramesAccumulatedHistory);
 			}
 		}
-	}
-
-	if (OutHistoryScreenParameters)
-	{
-		OutHistoryScreenParameters->HistoryScreenPositionScaleBias = HistoryScreenParameters.HistoryScreenPositionScaleBias;
-		OutHistoryScreenParameters->HistoryUVMinMax = HistoryScreenParameters.HistoryUVMinMax;
-		OutHistoryScreenParameters->HistoryGatherUVMinMax = HistoryScreenParameters.HistoryGatherUVMinMax;
-		OutHistoryScreenParameters->HistoryBufferSizeAndInvSize = HistoryScreenParameters.HistoryBufferSizeAndInvSize;
-		OutHistoryScreenParameters->HistorySubPixelGridSizeAndInvSize = HistoryScreenParameters.HistorySubPixelGridSizeAndInvSize;
-		OutHistoryScreenParameters->HistoryScreenCoordDecodeShift = HistoryScreenParameters.HistoryScreenCoordDecodeShift;
 	}
 
 	const bool bTileClassifySubstrate = RunConfig.bTileClassifySubstrate && MaterialSource == EMaterialSource::GBuffer;
@@ -477,7 +482,7 @@ void StochasticLighting::FContext::Run(const FViewInfo& View, EReflectionsMethod
 	PassParameters->RWLumenPackedPixelData = LumenPackedPixelDataUAV;
 	PassParameters->RWMegaLightsPackedPixelData = MegaLightsPackedPixelDataUAV;
 	LumenScreenProbeGather::SetupTileClassifyParameters(View, PassParameters->ScreenProbeGatherTileClassifyParameters);
-	LumenReflections::SetupCompositeParameters(View, ViewReflectionsMethod, PassParameters->ReflectionsCompositeParameters);
+	LumenReflections::SetupCompositeParameters(View, RunConfig.ReflectionsMethod, PassParameters->ReflectionsCompositeParameters);
 	MegaLights::SetupTileClassifyParameters(View, PassParameters->MegaLightsTileClassifyParameters);
 	PassParameters->HistoryScreenParameters = HistoryScreenParameters;
 	PassParameters->ReflectionPass = (uint32)(MaterialSource == StochasticLighting::EMaterialSource::FrontLayerGBuffer ? ELumenReflectionPass::FrontLayerTranslucency : ELumenReflectionPass::Opaque);
@@ -488,6 +493,7 @@ void StochasticLighting::FContext::Run(const FViewInfo& View, EReflectionsMethod
 	PassParameters->LumenStochasticSampleMode = LumenStochasticSampleMode;
 	PassParameters->MegaLightsStochasticSampleMode = MegaLightsStochasticSampleMode;
 	PassParameters->StochasticLightingStateFrameIndex = StateFrameIndex;
+	PassParameters->OutputDownsampledDepthAndNormal = RunConfig.bOutputDownsampledDepthAndNormal ? 1 : 0;
 	PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 	PassParameters->HairStrands = HairStrands::BindHairStrandsViewUniformParameters(View);
 	PassParameters->BlueNoise = BlueNoiseUniformBuffer;
@@ -536,6 +542,211 @@ void StochasticLighting::FContext::Run(const FViewInfo& View, EReflectionsMethod
 	}
 }
 
+/**
+ * Load GBuffer data once and transform it for subsequent lighting passes
+ * This includes full res depth and normal copy for opaque before it gets overwritten by water or other translucency writing depth
+ */
+StochasticLighting::FFrameTemporaries StochasticLighting::TileClassificationMark(
+	FRDGBuilder& GraphBuilder,
+	TConstArrayView<FViewInfo> Views,
+	const FMinimalSceneTextures& SceneTextures,
+	const FFrontLayerTranslucencyGBufferParameters& FrontLayerTranslucencyGBuffer,
+	TConstArrayView<StochasticLighting::FRunConfig> RunConfigs,
+	StochasticLighting::EMaterialSource MaterialSource)
+{
+	FFrameTemporaries FrameTemporaries;
+
+	const FViewInfo& ReferenceView = Views[0];
+
+	const uint32 ClosureCount = (MaterialSource == EMaterialSource::GBuffer) ? Substrate::GetSubstrateMaxClosureCount(ReferenceView) : 1;
+
+	bool bAnyViewCopyDepthAndNormal = false;
+	bool bAnyViewDownsampleDepthAndNormal2x1 = false;
+	bool bAnyViewDownsampleDepthAndNormal2x2 = false;
+	bool bAnyViewTileClassifyLumen = false;
+	bool bAnyViewTileClassifyMegaLights = false;
+	bool bAnyViewTileClassifySubstrate = false;
+	bool bAnyViewReprojectLumen = false;
+	bool bAnyViewReprojectMegaLights = false;
+	bool bAnyViewOutputDownsampledDepthAndNormal = false;
+
+	for (const FRunConfig& RunConfig : RunConfigs)
+	{
+		bAnyViewCopyDepthAndNormal |= RunConfig.bCopyDepthAndNormal;
+		bAnyViewDownsampleDepthAndNormal2x1 |= RunConfig.bDownsampleDepthAndNormal2x1;
+		bAnyViewDownsampleDepthAndNormal2x2 |= RunConfig.bDownsampleDepthAndNormal2x2;
+		bAnyViewTileClassifyLumen |= RunConfig.bTileClassifyLumen;
+		bAnyViewTileClassifyMegaLights |= RunConfig.bTileClassifyMegaLights;
+		bAnyViewTileClassifySubstrate |= RunConfig.bTileClassifySubstrate;
+		bAnyViewReprojectLumen |= RunConfig.bReprojectLumen;
+		bAnyViewReprojectMegaLights |= RunConfig.bReprojectMegaLights;
+		bAnyViewOutputDownsampledDepthAndNormal |= RunConfig.bOutputDownsampledDepthAndNormal;
+	}
+
+	// Actual extent of viewports -- useful for passing to EncloseVisualizeExtent (used by VisualizeTexture debug feature)
+	FIntPoint VisualizeExtent = FIntPoint(0, 0);
+	for (const FViewInfo& View : Views)
+	{
+		VisualizeExtent.X = FMath::Max(VisualizeExtent.X, View.ViewRect.Max.X);
+		VisualizeExtent.Y = FMath::Max(VisualizeExtent.Y, View.ViewRect.Max.Y);
+	}
+
+	FRDGTextureRef DepthHistory = nullptr;
+	FRDGTextureRef NormalHistory = nullptr;
+	if (bAnyViewCopyDepthAndNormal)
+	{
+		DepthHistory = FrameTemporaries.DepthHistory.CreateSharedRT(GraphBuilder,
+			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			VisualizeExtent,
+			TEXT("StochasticLighting.DepthHistory"));
+
+		NormalHistory = FrameTemporaries.NormalHistory.CreateSharedRT(GraphBuilder,
+			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			VisualizeExtent,
+			TEXT("StochasticLighting.NormalAndShadingInfoHistory"));
+	}
+
+	FRDGTextureRef DownsampledSceneDepth2x1 = nullptr;
+	FRDGTextureRef DownsampledWorldNormal2x1 = nullptr;
+	if (bAnyViewDownsampleDepthAndNormal2x1)
+	{
+		FIntPoint DownsampledBufferSize = bAnyViewOutputDownsampledDepthAndNormal ? FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, FIntPoint(2, 1)) : FIntPoint(1, 1);
+
+		DownsampledSceneDepth2x1 = FrameTemporaries.DownsampledSceneDepth2x1.CreateSharedRT(GraphBuilder,
+			FRDGTextureDesc::Create2D(DownsampledBufferSize, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			VisualizeExtent,
+			TEXT("StochasticLighting.DownsampledSceneDepth2x1"));
+
+		DownsampledWorldNormal2x1 = FrameTemporaries.DownsampledWorldNormal2x1.CreateSharedRT(GraphBuilder,
+			FRDGTextureDesc::Create2D(DownsampledBufferSize, PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			VisualizeExtent,
+			TEXT("StochasticLighting.DownsampledWorldNormal2x1"));
+	}
+
+	FRDGTextureRef DownsampledSceneDepth2x2 = nullptr;
+	FRDGTextureRef DownsampledWorldNormal2x2 = nullptr;
+	if (bAnyViewDownsampleDepthAndNormal2x2)
+	{
+		FIntPoint DownsampledBufferSize = bAnyViewOutputDownsampledDepthAndNormal ? FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, FIntPoint(2, 2)) : FIntPoint(1, 1);
+
+		DownsampledSceneDepth2x2 = FrameTemporaries.DownsampledSceneDepth2x2.CreateSharedRT(GraphBuilder,
+			FRDGTextureDesc::Create2D(DownsampledBufferSize, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			VisualizeExtent,
+			TEXT("StochasticLighting.DownsampledSceneDepth2x2"));
+
+		DownsampledWorldNormal2x2 = FrameTemporaries.DownsampledWorldNormal2x2.CreateSharedRT(GraphBuilder,
+			FRDGTextureDesc::Create2D(DownsampledBufferSize, PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			VisualizeExtent,
+			TEXT("StochasticLighting.DownsampledWorldNormal2x2"));
+	}
+
+	FRDGTextureRef LumenTileBitmask = nullptr;
+	if (bAnyViewTileClassifyLumen)
+	{
+		const FIntPoint BufferSize = (MaterialSource == EMaterialSource::GBuffer) ? Substrate::GetSubstrateTextureResolution(ReferenceView, SceneTextures.Config.Extent) : SceneTextures.Config.Extent;
+		const FIntPoint BufferSizeInTiles = FIntPoint::DivideAndRoundUp(BufferSize, TileSize);
+
+		LumenTileBitmask = FrameTemporaries.LumenTileBitmask.CreateSharedRT(GraphBuilder,
+			FRDGTextureDesc::Create2DArray(BufferSizeInTiles, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
+			VisualizeExtent,
+			TEXT("StochasticLighting.LumenTileBitmask"));
+	}
+
+	FRDGTextureRef MegaLightsTileBitmask = nullptr;
+	if (bAnyViewTileClassifyMegaLights)
+	{
+		const FIntPoint BufferSizeInTiles = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, TileSize);
+
+		MegaLightsTileBitmask = FrameTemporaries.MegaLightsTileBitmask.CreateSharedRT(GraphBuilder,
+			FRDGTextureDesc::Create2D(BufferSizeInTiles, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			VisualizeExtent,
+			TEXT("StochasticLighting.MegaLightsTileBitmask"));
+	}
+
+	FRDGTextureRef EncodedHistoryScreenCoord = nullptr;
+	FRDGTextureRef LumenPackedPixelData = nullptr;
+	FRDGTextureRef MegaLightsPackedPixelData = nullptr;
+	if (bAnyViewReprojectLumen || bAnyViewReprojectMegaLights)
+	{
+		EncodedHistoryScreenCoord = FrameTemporaries.EncodedHistoryScreenCoord.CreateSharedRT(GraphBuilder,
+			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			VisualizeExtent,
+			TEXT("StochasticLighting.EncodedHistoryScreenCoord"));
+
+		if (bAnyViewReprojectLumen)
+		{
+			LumenPackedPixelData = FrameTemporaries.LumenPackedPixelData.CreateSharedRT(GraphBuilder,
+				FRDGTextureDesc::Create2DArray(SceneTextures.Config.Extent, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
+				VisualizeExtent,
+				TEXT("StochasticLighting.LumenPackedPixelData"));
+		}
+
+		if (bAnyViewReprojectMegaLights)
+		{
+			MegaLightsPackedPixelData = FrameTemporaries.MegaLightsPackedPixelData.CreateSharedRT(GraphBuilder,
+				FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+				VisualizeExtent,
+				TEXT("StochasticLighting.MegaLightsPackedPixelData"));
+		}
+	}
+
+	FContext StochasticLightingContext(GraphBuilder, SceneTextures, FrontLayerTranslucencyGBuffer, MaterialSource);
+	StochasticLightingContext.DepthHistoryUAV = DepthHistory ? GraphBuilder.CreateUAV(DepthHistory, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+	StochasticLightingContext.NormalHistoryUAV = NormalHistory ? GraphBuilder.CreateUAV(NormalHistory, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+	StochasticLightingContext.DownsampledSceneDepth2x1UAV = DownsampledSceneDepth2x1 ? GraphBuilder.CreateUAV(DownsampledSceneDepth2x1, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+	StochasticLightingContext.DownsampledWorldNormal2x1UAV = DownsampledWorldNormal2x1 ? GraphBuilder.CreateUAV(DownsampledWorldNormal2x1, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+	StochasticLightingContext.DownsampledSceneDepth2x2UAV = DownsampledSceneDepth2x2 ? GraphBuilder.CreateUAV(DownsampledSceneDepth2x2, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+	StochasticLightingContext.DownsampledWorldNormal2x2UAV = DownsampledWorldNormal2x2 ? GraphBuilder.CreateUAV(DownsampledWorldNormal2x2, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+	StochasticLightingContext.LumenTileBitmaskUAV = LumenTileBitmask ? GraphBuilder.CreateUAV(LumenTileBitmask, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+	StochasticLightingContext.MegaLightsTileBitmaskUAV = MegaLightsTileBitmask ? GraphBuilder.CreateUAV(MegaLightsTileBitmask, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+	StochasticLightingContext.EncodedHistoryScreenCoordUAV = EncodedHistoryScreenCoord ? GraphBuilder.CreateUAV(EncodedHistoryScreenCoord, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+	StochasticLightingContext.LumenPackedPixelDataUAV = LumenPackedPixelData ? GraphBuilder.CreateUAV(LumenPackedPixelData, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+	StochasticLightingContext.MegaLightsPackedPixelDataUAV = MegaLightsPackedPixelData ? GraphBuilder.CreateUAV(MegaLightsPackedPixelData, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
+
+	bool bNeedsClear = true;
+
+	for (const FRunConfig& RunConfig : RunConfigs)
+	{
+		const FViewInfo& View = RunConfig.View;
+
+		const bool bSupportsMultipleClosureEvaluation = (MaterialSource == EMaterialSource::GBuffer) && Lumen::SupportsMultipleClosureEvaluation(View);
+
+		if (bSupportsMultipleClosureEvaluation)
+		{
+			if (LumenPackedPixelData && ClosureCount > 1 && bNeedsClear)
+			{
+				const uint32 LumenInvalidPackedPixelData = 0x30;
+
+				// Initialize LumenPackedPixelData to invalid value for all pixels belonging to slice>0, i.e. closure with index > 0. This is necessary because:
+				// 1) The classification is dispatched only on valid tiles. For closure>0, the LumenPackedPixelData won't be initialized otherwise
+				// 2) The temporal reprojection pass uses LumenPackedPixelData to update history value (in particular NumFamesAccumulated), which are used next frame to prune invalid history data.
+				// Without this, LumenScreenProbeGather will fetch invalid/uninitialized history data for closure>0, causing visual artifacts
+				FRDGTextureUAVRef LumenPackedPixelDataOverflowUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(LumenPackedPixelData, 0/*InMipLevel*/, LumenPackedPixelData->Desc.Format, 1/*InFirstArraySlice*/, ClosureCount - 1u/*InNumArraySlices*/));
+
+				// This value needs to be kept in sync with StochasticLightingCommon.ush
+				AddClearUAVPass(GraphBuilder, LumenPackedPixelDataOverflowUAV, LumenInvalidPackedPixelData, RunConfig.ComputePassFlags);
+				bNeedsClear = false;
+			}
+		}
+
+		StochasticLightingContext.Run(RunConfig);
+
+		if (bSupportsMultipleClosureEvaluation)
+		{
+			FRunConfig OverflowTileRunConfig(View);
+			OverflowTileRunConfig.ComputePassFlags = RunConfig.ComputePassFlags;
+			OverflowTileRunConfig.ReflectionsMethod = RunConfig.ReflectionsMethod;
+			OverflowTileRunConfig.bSubstrateOverflow = true;
+			OverflowTileRunConfig.bTileClassifyLumen = RunConfig.bTileClassifyLumen;
+			OverflowTileRunConfig.bReprojectLumen = RunConfig.bReprojectLumen;
+
+			StochasticLightingContext.Run(OverflowTileRunConfig);
+		}
+	}
+
+	return MoveTemp(FrameTemporaries);
+}
+
 static bool InternalRequiresStochasticLightingPass(const FViewFamilyInfo& ViewFamily, EDiffuseIndirectMethod InDiffuseIndirectMethod, EReflectionsMethod InReflectionsMethod)
 {
 	return InDiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen
@@ -575,20 +786,22 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 		ComputePassFlags = ERDGPassFlags::AsyncCompute;
 	}
 
-	bool bNeedsClear = true;
+	if (Views.IsEmpty())
+	{
+		return;
+	}
 
-	check(FrameTemporaries.StochasticLighting.HistoryScreenParameters.IsEmpty());
+	TArray<StochasticLighting::FRunConfig, TInlineAllocator<LUMEN_MAX_VIEWS>> RunConfigs;
+	RunConfigs.Reserve(Views.Num());
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = Views[ViewIndex];
 		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
-		StochasticLighting::FHistoryScreenParameters* HistoryScreenParameters = nullptr;
 
 		if (InternalRequiresStochasticLightingPass(ViewFamily, ViewPipelineState.DiffuseIndirectMethod, ViewPipelineState.ReflectionsMethod))
 		{
 			const FSceneTextureParameters& SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures);
-			const uint32 ClosureCount = Substrate::GetSubstrateMaxClosureCount(View);
 			const FIntPoint MegaLightsDownsampleFactor = MegaLights::GetDownsampleFactorXY(StochasticLighting::EMaterialSource::GBuffer, View.GetShaderPlatform());
 			const ELumenFinalGatherMethod LumenFinalGatherMethod = Lumen::GetFinalGatherMethod(ViewFamily, ShaderPlatform);
 			const bool bLumenScreenProbeGather = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && LumenFinalGatherMethod == ELumenFinalGatherMethod::ScreenProbeGather;
@@ -604,183 +817,31 @@ void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRD
 				|| (bLumenIrradianceFieldGather && LumenIrradianceFieldGather::IsUsingDownsampledDepthAndNormal(View))
 				|| (bTileClassifyMegaLights && MegaLightsDownsampleFactor == FIntPoint(2, 2));
 
-			FRDGTextureRef DepthHistory = nullptr;
-			FRDGTextureRef NormalHistory = nullptr;
-			if (bCopyDepthAndNormal)
-			{
-				DepthHistory = FrameTemporaries.StochasticLighting.DepthHistory.CreateSharedRT(GraphBuilder,
-					FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-					FrameTemporaries.ViewExtent,
-					TEXT("StochasticLighting.DepthHistory"));
-
-				NormalHistory = FrameTemporaries.StochasticLighting.NormalHistory.CreateSharedRT(GraphBuilder,
-					FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-					FrameTemporaries.ViewExtent,
-					TEXT("StochasticLighting.NormalAndShadingInfoHistory"));
-			}
-
-			FRDGTextureRef DownsampledSceneDepth2x1 = nullptr;
-			FRDGTextureRef DownsampledWorldNormal2x1 = nullptr;
-			if (bDownsampleDepthAndNormal2x1)
-			{
-				FIntPoint DownsampledBufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, FIntPoint(2, 1));
-
-				DownsampledSceneDepth2x1 = FrameTemporaries.StochasticLighting.DownsampledSceneDepth2x1.CreateSharedRT(GraphBuilder,
-					FRDGTextureDesc::Create2D(DownsampledBufferSize, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-					FrameTemporaries.ViewExtent,
-					TEXT("StochasticLighting.DownsampledSceneDepth2x1"));
-
-				DownsampledWorldNormal2x1 = FrameTemporaries.StochasticLighting.DownsampledWorldNormal2x1.CreateSharedRT(GraphBuilder,
-					FRDGTextureDesc::Create2D(DownsampledBufferSize, PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-					FrameTemporaries.ViewExtent,
-					TEXT("StochasticLighting.DownsampledWorldNormal2x1"));
-			}
-
-			FRDGTextureRef DownsampledSceneDepth2x2 = nullptr;
-			FRDGTextureRef DownsampledWorldNormal2x2 = nullptr;
-			if (bDownsampleDepthAndNormal2x2)
-			{
-				FIntPoint DownsampledBufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, FIntPoint(2, 2));
-
-				DownsampledSceneDepth2x2 = FrameTemporaries.StochasticLighting.DownsampledSceneDepth2x2.CreateSharedRT(GraphBuilder,
-					FRDGTextureDesc::Create2D(DownsampledBufferSize, PF_R32_FLOAT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-					FrameTemporaries.ViewExtent,
-					TEXT("StochasticLighting.DownsampledSceneDepth2x2"));
-
-				DownsampledWorldNormal2x2 = FrameTemporaries.StochasticLighting.DownsampledWorldNormal2x2.CreateSharedRT(GraphBuilder,
-					FRDGTextureDesc::Create2D(DownsampledBufferSize, PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-					FrameTemporaries.ViewExtent,
-					TEXT("StochasticLighting.DownsampledWorldNormal2x2"));
-			}
-
-			FRDGTextureRef LumenTileBitmask = nullptr;
-			if (bTileClassifyLumen)
-			{
-				const FIntPoint BufferSize = Substrate::GetSubstrateTextureResolution(View, SceneTextures.Config.Extent);
-				const FIntPoint BufferSizeInTiles = FIntPoint::DivideAndRoundUp(BufferSize, StochasticLighting::TileSize);
-
-				LumenTileBitmask = FrameTemporaries.StochasticLighting.LumenTileBitmask.CreateSharedRT(GraphBuilder,
-					FRDGTextureDesc::Create2DArray(BufferSizeInTiles, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
-					FrameTemporaries.ViewExtent,
-					TEXT("StochasticLighting.LumenTileBitmask"));
-			}
-
-			FRDGTextureRef MegaLightsTileBitmask = nullptr;
-			if (bTileClassifyMegaLights)
-			{
-				const FIntPoint BufferSizeInTiles = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, StochasticLighting::TileSize);
-
-				MegaLightsTileBitmask = FrameTemporaries.StochasticLighting.MegaLightsTileBitmask.CreateSharedRT(GraphBuilder,
-					FRDGTextureDesc::Create2D(BufferSizeInTiles, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-					FrameTemporaries.ViewExtent,
-					TEXT("StochasticLighting.MegaLightsTileBitmask"));
-			}
-
-			FRDGTextureRef EncodedHistoryScreenCoord = nullptr;
-			FRDGTextureRef LumenPackedPixelData = nullptr;
-			FRDGTextureRef MegaLightsPackedPixelData = nullptr;
-			if (bNeedsReprojection)
-			{
-				EncodedHistoryScreenCoord = FrameTemporaries.StochasticLighting.EncodedHistoryScreenCoord.CreateSharedRT(GraphBuilder,
-					FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-					FrameTemporaries.ViewExtent,
-					TEXT("StochasticLighting.EncodedHistoryScreenCoord"));
-
-				if (bLumenScreenProbeGather)
-				{
-					LumenPackedPixelData = FrameTemporaries.StochasticLighting.LumenPackedPixelData.CreateSharedRT(GraphBuilder,
-						FRDGTextureDesc::Create2DArray(SceneTextures.Config.Extent, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount),
-						FrameTemporaries.ViewExtent,
-						TEXT("StochasticLighting.LumenPackedPixelData"));
-				}
-
-				if (bTileClassifyMegaLights)
-				{
-					MegaLightsPackedPixelData = FrameTemporaries.StochasticLighting.MegaLightsPackedPixelData.CreateSharedRT(GraphBuilder,
-						FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-						FrameTemporaries.ViewExtent,
-						TEXT("StochasticLighting.MegaLightsPackedPixelData"));
-				}
-			}
-
-			HistoryScreenParameters = GraphBuilder.AllocParameters<StochasticLighting::FHistoryScreenParameters>();
-
-			FFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBuffer;
-			FrontLayerTranslucencyGBuffer.FrontLayerTranslucencyNormal = nullptr;
-			FrontLayerTranslucencyGBuffer.FrontLayerTranslucencySceneDepth = nullptr;
-
-			FRDGTextureUAVRef DepthHistoryUAV = DepthHistory ? GraphBuilder.CreateUAV(DepthHistory, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
-			FRDGTextureUAVRef NormalHistoryUAV = NormalHistory ? GraphBuilder.CreateUAV(NormalHistory, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
-			FRDGTextureUAVRef DownsampledSceneDepth2x1UAV = DownsampledSceneDepth2x1 ? GraphBuilder.CreateUAV(DownsampledSceneDepth2x1, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
-			FRDGTextureUAVRef DownsampledWorldNormal2x1UAV = DownsampledWorldNormal2x1 ? GraphBuilder.CreateUAV(DownsampledWorldNormal2x1, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
-			FRDGTextureUAVRef DownsampledSceneDepth2x2UAV = DownsampledSceneDepth2x2 ? GraphBuilder.CreateUAV(DownsampledSceneDepth2x2, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
-			FRDGTextureUAVRef DownsampledWorldNormal2x2UAV = DownsampledWorldNormal2x2 ? GraphBuilder.CreateUAV(DownsampledWorldNormal2x2, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
-			FRDGTextureUAVRef LumenTileBitmaskUAV = LumenTileBitmask ? GraphBuilder.CreateUAV(LumenTileBitmask, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
-			FRDGTextureUAVRef MegaLightsTileBitmaskUAV = MegaLightsTileBitmask ? GraphBuilder.CreateUAV(MegaLightsTileBitmask, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
-			FRDGTextureUAVRef EncodedHistoryScreenCoordUAV = EncodedHistoryScreenCoord ? GraphBuilder.CreateUAV(EncodedHistoryScreenCoord, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
-			FRDGTextureUAVRef LumenPackedPixelDataUAV = LumenPackedPixelData ? GraphBuilder.CreateUAV(LumenPackedPixelData, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
-			FRDGTextureUAVRef MegaLightsPackedPixelDataUAV = MegaLightsPackedPixelData ? GraphBuilder.CreateUAV(MegaLightsPackedPixelData, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
-
-			StochasticLighting::FRunConfig RunConfig;
+			StochasticLighting::FRunConfig& RunConfig = RunConfigs.Emplace_GetRef(View);
 			RunConfig.ComputePassFlags = ComputePassFlags;
-			RunConfig.bCopyDepthAndNormal = DepthHistoryUAV != nullptr;
-			RunConfig.bDownsampleDepthAndNormal2x1 = DownsampledSceneDepth2x1UAV != nullptr;
-			RunConfig.bDownsampleDepthAndNormal2x2 = DownsampledSceneDepth2x2UAV != nullptr;
-			RunConfig.bTileClassifyLumen = LumenTileBitmaskUAV != nullptr;
-			RunConfig.bTileClassifyMegaLights = MegaLightsTileBitmaskUAV != nullptr;
+			RunConfig.ReflectionsMethod = ViewPipelineState.ReflectionsMethod;
+			RunConfig.bCopyDepthAndNormal = bCopyDepthAndNormal;
+			RunConfig.bDownsampleDepthAndNormal2x1 = bDownsampleDepthAndNormal2x1;
+			RunConfig.bDownsampleDepthAndNormal2x2 = bDownsampleDepthAndNormal2x2;
+			RunConfig.bTileClassifyLumen = bTileClassifyLumen;
+			RunConfig.bTileClassifyMegaLights = bTileClassifyMegaLights;
 			RunConfig.bTileClassifySubstrate = bTileClassifySubstrate;
-			RunConfig.bReprojectLumen = LumenPackedPixelDataUAV != nullptr;
-			RunConfig.bReprojectMegaLights = MegaLightsPackedPixelDataUAV != nullptr;
-
-			// TODO: share context between views
-			StochasticLighting::FContext StochasticLightingContext(GraphBuilder, SceneTextures, FrontLayerTranslucencyGBuffer, StochasticLighting::EMaterialSource::GBuffer);
-			StochasticLightingContext.DepthHistoryUAV = DepthHistoryUAV;
-			StochasticLightingContext.NormalHistoryUAV = NormalHistoryUAV;
-			StochasticLightingContext.DownsampledSceneDepth2x1UAV = DownsampledSceneDepth2x1UAV;
-			StochasticLightingContext.DownsampledWorldNormal2x1UAV = DownsampledWorldNormal2x1UAV;
-			StochasticLightingContext.DownsampledSceneDepth2x2UAV = DownsampledSceneDepth2x2UAV;
-			StochasticLightingContext.DownsampledWorldNormal2x2UAV = DownsampledWorldNormal2x2UAV;
-			StochasticLightingContext.LumenTileBitmaskUAV = LumenTileBitmaskUAV;
-			StochasticLightingContext.MegaLightsTileBitmaskUAV = MegaLightsTileBitmaskUAV;
-			StochasticLightingContext.EncodedHistoryScreenCoordUAV = EncodedHistoryScreenCoordUAV;
-			StochasticLightingContext.LumenPackedPixelDataUAV = LumenPackedPixelDataUAV;
-			StochasticLightingContext.MegaLightsPackedPixelDataUAV = MegaLightsPackedPixelDataUAV;
-			StochasticLightingContext.OutHistoryScreenParameters = HistoryScreenParameters;
-
-			if (Lumen::SupportsMultipleClosureEvaluation(View))
-			{
-				if (LumenPackedPixelData && ClosureCount > 1 && bNeedsClear)
-				{
-					const uint32 LumenInvalidPackedPixelData = 0x30;
-
-					// Initialize LumenPackedPixelData to invalid value for all pixels belonging to slice>0, i.e. closure with index > 0. This is necessary because:
-					// 1) The classification is dispatched only on valid tiles. For closure>0, the LumenPackedPixelData won't be initialized otherwise
-					// 2) The temporal reprojection pass uses LumenPackedPixelData to update history value (in particular NumFamesAccumulated), which are used next frame to prune invalid history data.
-					// Without this, LumenScreenProbeGather will fetch invalid/uninitialized history data for closure>0, causing visual artifacts
-					FRDGTextureUAVRef LumenPackedPixelDataOverflowUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(LumenPackedPixelData, 0/*InMipLevel*/, LumenPackedPixelData->Desc.Format, 1/*InFirstArraySlice*/, ClosureCount - 1u/*InNumArraySlices*/));
-
-					// This value needs to be kept in sync with StochasticLightingCommon.ush
-					AddClearUAVPass(GraphBuilder, LumenPackedPixelDataOverflowUAV, LumenInvalidPackedPixelData, RunConfig.ComputePassFlags);
-					bNeedsClear = false;
-				}
-			}
-			
-			StochasticLightingContext.Run(View, ViewPipelineState.ReflectionsMethod, RunConfig);
-
-			if (Lumen::SupportsMultipleClosureEvaluation(View))
-			{
-				StochasticLighting::FRunConfig OverflowTileRunConfig;
-				OverflowTileRunConfig.ComputePassFlags = ComputePassFlags;
-				OverflowTileRunConfig.bSubstrateOverflow = true;
-				OverflowTileRunConfig.bTileClassifyLumen = LumenTileBitmaskUAV != nullptr;
-				OverflowTileRunConfig.bReprojectLumen = LumenPackedPixelDataUAV != nullptr;
-
-				StochasticLightingContext.Run(View, ViewPipelineState.ReflectionsMethod, OverflowTileRunConfig);
-			}
+			RunConfig.bReprojectLumen = bNeedsReprojection && bLumenScreenProbeGather;
+			RunConfig.bReprojectMegaLights = bNeedsReprojection && bTileClassifyMegaLights;
 		}
-
-		FrameTemporaries.StochasticLighting.HistoryScreenParameters.Add(HistoryScreenParameters);
 	}
+
+	FFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBuffer;
+	FrontLayerTranslucencyGBuffer.FrontLayerTranslucencyNormal = nullptr;
+	FrontLayerTranslucencyGBuffer.FrontLayerTranslucencySceneDepth = nullptr;
+
+	FrameTemporaries.StochasticLighting = StochasticLighting::TileClassificationMark(
+		GraphBuilder,
+		Views,
+		SceneTextures,
+		FrontLayerTranslucencyGBuffer,
+		RunConfigs,
+		StochasticLighting::EMaterialSource::GBuffer);
 }
 
 void FDeferredShadingSceneRenderer::QueueExtractStochasticLighting(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FFrontLayerTranslucencyData& FrontLayerTranslucencyData, const FMinimalSceneTextures& SceneTextures)

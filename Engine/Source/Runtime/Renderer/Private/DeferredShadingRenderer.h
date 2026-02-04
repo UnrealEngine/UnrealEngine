@@ -23,6 +23,7 @@
 #include "ScreenSpaceRayTracing.h"
 #include "RenderGraphUtils.h"
 #include "LightFunctionAtlas.h"
+#include "DeferredShadingRendererTypes.h"
 
 enum class ERayTracingPrimaryRaysFlag : uint32;
 enum class ESingleLayerWaterPrepassLocation : uint8;
@@ -285,29 +286,6 @@ public:
 	DECLARE_MULTICAST_DELEGATE_FourParams(FRenderDiffuseIndirectVisualizations, const FScene& /*Scene*/, const FViewInfo& /*View*/, FRDGBuilder& /*GraphBuilder*/, FGlobalIlluminationPluginResources& /*Resources*/);
 	static RENDERER_API FRenderDiffuseIndirectVisualizations& RenderDiffuseIndirectVisualizations();
 #endif //!(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-};
-
-enum class EDiffuseIndirectMethod
-{
-	Disabled,
-	SSGI,
-	Lumen,
-	Plugin,
-};
-
-enum class EAmbientOcclusionMethod
-{
-	Disabled,
-	SSAO,
-	SSGI, // SSGI can produce AO buffer at same time to correctly comp SSGI within the other indirect light such as skylight and lightmass.
-	RTAO,
-};
-
-enum class EReflectionsMethod
-{
-	Disabled,
-	SSR,
-	Lumen
 };
 
 /**

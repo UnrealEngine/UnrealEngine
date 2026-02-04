@@ -1810,8 +1810,7 @@ void UpdateHistoryScreenProbeGather(
 		}
 	}
 
-	check(FrameTemporaries.StochasticLighting.HistoryScreenParameters[ViewIndex]);
-	StochasticLighting::FHistoryScreenParameters HistoryScreenParameters = *FrameTemporaries.StochasticLighting.HistoryScreenParameters[ViewIndex];
+	StochasticLighting::FHistoryScreenParameters HistoryScreenParameters = StochasticLighting::GetHistoryScreenParameters(View);
 	HistoryScreenParameters.EncodedHistoryScreenCoordTexture = FrameTemporaries.StochasticLighting.EncodedHistoryScreenCoord.GetRenderTarget();
 	HistoryScreenParameters.PackedPixelDataTexture = FrameTemporaries.StochasticLighting.LumenPackedPixelData.GetRenderTarget();
 	

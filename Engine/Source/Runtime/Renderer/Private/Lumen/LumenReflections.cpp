@@ -827,18 +827,20 @@ FLumenReflectionTileParameters ReflectionTileClassification(
 
 	if (bFrontLayer)
 	{
-		LumenTileBitmask = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2DArray(ResolveTileBufferDimensions, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, TracedClosureCount),
-			TEXT("Lumen.Reflections.TileBitmask"));
-
-		StochasticLighting::FRunConfig RunConfig;
+		StochasticLighting::FRunConfig RunConfig(View);
 		RunConfig.ComputePassFlags = ComputePassFlags;
+		RunConfig.ReflectionsMethod = EReflectionsMethod::Lumen;
 		RunConfig.bTileClassifyLumen = true;
-		
-		StochasticLighting::FContext StochasticLightingContext(GraphBuilder, SceneTextures, FrontLayerTranslucencyGBuffer, StochasticLighting::EMaterialSource::FrontLayerGBuffer);
-		StochasticLightingContext.LumenTileBitmaskUAV = GraphBuilder.CreateUAV(LumenTileBitmask);
 
-		StochasticLightingContext.Run(View, EReflectionsMethod::Lumen, RunConfig);
+		StochasticLighting::FFrameTemporaries StochasticLightingFrameTemporaries = StochasticLighting::TileClassificationMark(
+			GraphBuilder,
+			MakeConstArrayView(&View, 1),
+			SceneTextures,
+			FrontLayerTranslucencyGBuffer,
+			MakeConstArrayView(&RunConfig, 1),
+			StochasticLighting::EMaterialSource::FrontLayerGBuffer);
+
+		LumenTileBitmask = StochasticLightingFrameTemporaries.LumenTileBitmask.GetRenderTarget();
 	}
 
 	// Classification for reflection tiles
