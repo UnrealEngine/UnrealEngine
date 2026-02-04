@@ -2279,10 +2279,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		TSet<Nanite::FPageInfo> UninstalledPages;
 		Nanite::GStreamingManager.GetAndClearModifiedPages(InstalledPages, UninstalledPages);
 
-		// TODO: Use InstalledPages / UninstalledPages to build CLAS
-
 #if RHI_RAYTRACING
-		Nanite::GRayTracingManager.RequestUpdates(ModifiedResources);
+		Nanite::GRayTracingManager.RequestUpdates(ModifiedResources, InstalledPages, UninstalledPages);
 #endif
 	}
 

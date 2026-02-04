@@ -37,7 +37,7 @@ public:
 	RENDERER_API void FillRayTracingInstanceUploadBuffer(FRHICommandList& RHICmdList);
 	RENDERER_API void FillAccelerationStructureAddressesBuffer(FRHICommandList& RHICmdList);
 
-	UE_DEPRECATED(5.8, "Use the version that takes FGPUSceneResourceParametersRHI* instead.")
+	UE_DEPRECATED(5.8, "Use the version that takes FGPUSceneResourceParametersRHI* and (optionally) provides NaniteBLASDataSRV instead.")
 	RENDERER_API void BuildRayTracingInstanceBuffer(
 		FRHICommandList& RHICmdList,
 		const FGPUScene* GPUScene,
@@ -58,6 +58,7 @@ public:
 		FRHIUnorderedAccessView* InstancesUAV,
 		FRHIUnorderedAccessView* HitGroupContributionsUAV,
 		uint32 MaxNumInstances,
+		FRHIShaderResourceView* NaniteBLASDataSRV,
 		bool bCompactOutput,
 		FRHIUnorderedAccessView* OutputStatsUAV,
 		uint32 OutputStatsOffset,

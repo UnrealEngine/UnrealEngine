@@ -10,22 +10,16 @@
 #include "/Engine/Private/Nanite/NaniteDataDecode.ush"
 #include "/Engine/Private/Nanite/NaniteAttributeDecode.ush"
 
-void GetNaniteTriangleEdges(uint TriangleDataOffset, uint NaniteAssemblyTransformOffset, out float3 LocalEdge0, out float3 LocalEdge1)
+void GetNaniteTriangleEdges(
+	uint PageIndex,
+	uint ClusterIndex,
+	uint TriIndex,
+	uint AssemblyTransformIndex,
+	uint NaniteAssemblyTransformOffset,
+	out float3 LocalEdge0,
+	out float3 LocalEdge1)
 {
-#if NANITE_ASSEMBLY_DATA
-	const uint2 PackedNaniteData = RayTracingDataBuffer.Load2(TriangleDataOffset * 8u);
-	const uint PackedTriangleData = PackedNaniteData.x;
-	const uint AssemblyTransformIndex = PackedNaniteData.y;
-#else
-	const uint PackedTriangleData = RayTracingDataBuffer.Load(TriangleDataOffset * 4u);
-	const uint AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
-#endif
-
-	const uint PageIndex = PackedTriangleData & NANITE_MAX_GPU_PAGES_MASK;
-	const uint ClusterIndex = (PackedTriangleData >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
-	const uint TriIndex = (PackedTriangleData >> (NANITE_MAX_GPU_PAGES_BITS + NANITE_MAX_CLUSTERS_PER_PAGE_BITS)) & NANITE_MAX_CLUSTER_TRIANGLES_MASK;
-
-	FCluster Cluster = GetCluster(PageIndex, ClusterIndex);
+	const FCluster Cluster = GetCluster(PageIndex, ClusterIndex);
 
 	const uint3 TriIndices = DecodeTriangleIndices(Cluster, TriIndex);
 
@@ -49,6 +43,24 @@ void GetNaniteTriangleEdges(uint TriangleDataOffset, uint NaniteAssemblyTransfor
 	
 	LocalEdge0 = PointLocalNoWPO[1] - PointLocalNoWPO[0];
 	LocalEdge1 = PointLocalNoWPO[2] - PointLocalNoWPO[0];
+}
+
+void GetNaniteTriangleEdges(uint TriangleDataOffset, uint NaniteAssemblyTransformOffset, out float3 LocalEdge0, out float3 LocalEdge1)
+{
+#if NANITE_ASSEMBLY_DATA
+	const uint2 PackedNaniteData = RayTracingDataBuffer.Load2(TriangleDataOffset * 8u);
+	const uint PackedTriangleData = PackedNaniteData.x;
+	const uint AssemblyTransformIndex = PackedNaniteData.y;
+#else
+	const uint PackedTriangleData = RayTracingDataBuffer.Load(TriangleDataOffset * 4u);
+	const uint AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
+#endif
+
+	const uint PageIndex = PackedTriangleData & NANITE_MAX_GPU_PAGES_MASK;
+	const uint ClusterIndex = (PackedTriangleData >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+	const uint TriIndex = (PackedTriangleData >> (NANITE_MAX_GPU_PAGES_BITS + NANITE_MAX_CLUSTERS_PER_PAGE_BITS)) & NANITE_MAX_CLUSTER_TRIANGLES_MASK;
+	
+	GetNaniteTriangleEdges(PageIndex, ClusterIndex, TriIndex, AssemblyTransformIndex, NaniteAssemblyTransformOffset, LocalEdge0, LocalEdge1);
 }
 
 #ifndef NANITE_PROCEDURAL_RAY_TRACING

@@ -1264,7 +1264,7 @@ struct FVertexFactoryInput
 // define this to let shaders know this alternative method is available
 #define VF_SUPPORTS_RAYTRACING_PREPARE_MATERIAL_PIXEL_PARAMETERS 1
 
-FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 RayDirection, float HitT, uint HitPrimitiveIndex, FRayTracingIntersectionAttributes HitAttributes, uint HitKind, float4 SvPosition, out float3 WorldGeoNormal)
+FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 RayDirection, float HitT, uint HitPrimitiveIndex, uint HitClusterID, FRayTracingIntersectionAttributes HitAttributes, uint HitKind, float4 SvPosition, out float3 WorldGeoNormal)
 {
 #if VF_USE_PRIMITIVE_SCENE_DATA
 	const uint GPUSceneInstanceId = GetInstanceUserData();
@@ -1282,19 +1282,35 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 
 	const uint InstanceId = SceneData.InstanceId;
 
-	const uint FirstTriangle = HitGroupSystemRootConstants.FirstPrimitive;
-#if NANITE_ASSEMBLY_DATA
-	const uint2 PackedNaniteData = RayTracingDataBuffer.Load2(8u * (PrimitiveData.NaniteRayTracingDataOffset + FirstTriangle + HitPrimitiveIndex));
-	const uint PackedTriangleData = PackedNaniteData.x;
-	const uint AssemblyTransformIndex = PackedNaniteData.y;
-#else
-	const uint PackedTriangleData = RayTracingDataBuffer.Load(4u * (PrimitiveData.NaniteRayTracingDataOffset + FirstTriangle + HitPrimitiveIndex));
-	const uint AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
-#endif
+	uint AssemblyTransformIndex;
+	uint PageIndex;
+	uint ClusterIndex;
+	uint TriIndex;
 
-	const uint PageIndex = PackedTriangleData & NANITE_MAX_GPU_PAGES_MASK;
-	const uint ClusterIndex = (PackedTriangleData >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
-	const uint TriIndex = (PackedTriangleData >> (NANITE_MAX_GPU_PAGES_BITS + NANITE_MAX_CLUSTERS_PER_PAGE_BITS)) & NANITE_MAX_CLUSTER_TRIANGLES_MASK;
+	if (UsingCLAS)
+	{
+		AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
+
+		PageIndex = HitClusterID & NANITE_MAX_GPU_PAGES_MASK;
+		ClusterIndex = (HitClusterID >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+		TriIndex = HitPrimitiveIndex;
+	}
+	else
+	{
+		const uint FirstTriangle = HitGroupSystemRootConstants.FirstPrimitive;
+	#if NANITE_ASSEMBLY_DATA
+		const uint2 PackedNaniteData = RayTracingDataBuffer.Load2(8u * (PrimitiveData.NaniteRayTracingDataOffset + FirstTriangle + HitPrimitiveIndex));
+		const uint PackedTriangleData = PackedNaniteData.x;
+		AssemblyTransformIndex = PackedNaniteData.y;
+	#else
+		const uint PackedTriangleData = RayTracingDataBuffer.Load(4u * (PrimitiveData.NaniteRayTracingDataOffset + FirstTriangle + HitPrimitiveIndex));
+		AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
+	#endif
+
+		PageIndex = PackedTriangleData & NANITE_MAX_GPU_PAGES_MASK;
+		ClusterIndex = (PackedTriangleData >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+		TriIndex = (PackedTriangleData >> (NANITE_MAX_GPU_PAGES_BITS + NANITE_MAX_CLUSTERS_PER_PAGE_BITS)) & NANITE_MAX_CLUSTER_TRIANGLES_MASK;
+	}
 
 	const FNaniteView NaniteView = GetNaniteView(0);
 

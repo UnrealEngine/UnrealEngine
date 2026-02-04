@@ -15,6 +15,7 @@
 #include "SceneRendering.h"
 #include "RayTracingInstanceCulling.h"
 #include "Rendering/RayTracingGeometryManager.h"
+#include "Nanite/NaniteRayTracing.h"
 
 static TAutoConsoleVariable<int32> CVarRayTracingSceneBuildMode(
 	TEXT("r.RayTracing.Scene.BuildMode"),
@@ -91,6 +92,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FBuildInstanceBufferPassParams, )
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, HitGroupContributionsBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, OutputStats)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, InstanceExtraDataBuffer)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, NaniteBLASData)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneResourceParameters, GPUSceneParameters)
 END_SHADER_PARAMETER_STRUCT()
@@ -411,6 +413,7 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 					PassParams->Scene = SceneUniformBuffer.GetBuffer(GraphBuilder);
 					PassParams->GPUSceneParameters = GPUScene->GetShaderParameters(GraphBuilder);
 					PassParams->OutputStats = bCompactInstanceBuffer || bStatsEnabled ? InstanceStatsBufferUAV : nullptr;
+					PassParams->NaniteBLASData = Nanite::GRayTracingManager.GetBLASDataSRV(GraphBuilder);
 
 					const uint32 OutputStatsOffset = LayerIndex * MaxNumViews + ViewIndex;
 
@@ -443,6 +446,7 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 								PassParams->InstanceBuffer->GetRHI(),
 								GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer ? PassParams->HitGroupContributionsBuffer->GetRHI() : nullptr,
 								NumNativeInstances,
+								PassParams->NaniteBLASData ? PassParams->NaniteBLASData->GetRHI() : nullptr,
 								bCompactInstanceBuffer,
 								PassParams->OutputStats ? PassParams->OutputStats->GetRHI() : nullptr,
 								OutputStatsOffset,
@@ -1116,7 +1120,12 @@ void FRayTracingScene::MarkInstanceVisible(FInstanceHandle Handle, FViewHandle I
 {
 	FLayer& Layer = Layers[uint8(Handle.Layer)];
 
-	check(Layer.Instances[Handle.Index].GeometryRHI != nullptr);
+	if(!EnumHasAnyFlags(Layer.Instances[Handle.Index].Flags, ERayTracingInstanceFlags::NaniteRayTracing))
+	{
+		// we expect visible instances to have a valid ray tracing geometry
+		// (unless it's using Nanite Ray Tracing, in which case the ray tracing geometry is determined in RayTracingBuildInstanceBufferCS)
+		check(Layer.Instances[Handle.Index].GeometryRHI != nullptr);
+	}
 
 	FLayerView& LayerView = Layer.Views[InViewHandle];
 

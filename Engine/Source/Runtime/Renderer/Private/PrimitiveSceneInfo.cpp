@@ -530,7 +530,7 @@ void FPrimitiveSceneInfo::CacheRayTracingInstance(FRayTracingInstanceData& Insta
 		InstanceData.RayTracingInstanceIndexDecal = FRayTracingScene::INVALID_INSTANCE_HANDLE.AsUint32();
 	}
 
-	bIsCachedRayTracingInstanceValid = Instance.GeometryRHI != nullptr;
+	bIsCachedRayTracingInstanceValid = Instance.GeometryRHI != nullptr || EnumHasAllFlags(Instance.Flags, ERayTracingInstanceFlags::NaniteRayTracing);
 }
 
 const FRayTracingGeometry* FPrimitiveSceneInfo::GetStaticRayTracingGeometry(int8 LODIndex) const
@@ -1431,6 +1431,11 @@ void FPrimitiveSceneInfo::SetupCachedRayTracingInstance(FPrimitiveSceneInfo* Sce
 	{
 		OutCachedRayTracingInstance.Flags |= ERayTracingInstanceFlags::TriangleCullReverse;
 	}
+
+	if (Nanite::GetRayTracingMode() == Nanite::ERayTracingMode::CLAS && SceneProxy->IsNaniteMesh())
+	{
+		OutCachedRayTracingInstance.Flags |= ERayTracingInstanceFlags::NaniteRayTracing;
+	}
 }
 
 void FPrimitiveSceneInfo::SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingGeometry* GeometryRHI, uint32 SegmentCount)
@@ -1477,7 +1482,7 @@ void FPrimitiveSceneInfo::SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingG
 		Scene->RayTracingScene.UpdateCachedInstanceGeometry(InstanceData.RayTracingInstanceIndexDecal, GeometryRHI, InstanceData.InstanceContributionToHitGroupIndexBase);
 	}
 
-	bIsCachedRayTracingInstanceValid = GeometryRHI != nullptr;
+	bIsCachedRayTracingInstanceValid = GeometryRHI != nullptr || (Nanite::GetRayTracingMode() == Nanite::ERayTracingMode::CLAS && Proxy->IsNaniteMesh());
 }
 
 void FPrimitiveSceneInfo::RemoveCachedRayTracingPrimitives()

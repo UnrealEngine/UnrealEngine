@@ -37,7 +37,7 @@ namespace Nanite
 		void Remove(FPrimitiveSceneInfo* SceneInfo);
 		void AddVisiblePrimitive(const FPrimitiveSceneInfo* SceneInfo);
 
-		void RequestUpdates(const TMap<uint32, uint32>& InUpdateRequests);
+		void RequestUpdates(const TMap<uint32, uint32>& InUpdateRequests, const TSet<FPageInfo>& InInstalledPages, const TSet<FPageInfo>& InUninstalledPages);
 
 		void Update(FRHICommandListBase& RHICmdList);
 
@@ -54,6 +54,11 @@ namespace Nanite
 		FRDGBufferSRV* GetAuxiliaryDataSRV(FRDGBuilder& GraphBuilder) const
 		{
 			return GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(AuxiliaryDataBuffer));
+		}
+
+		FRDGBufferSRV* GetBLASDataSRV(FRDGBuilder& GraphBuilder) const
+		{
+			return GetRayTracingMode() == ERayTracingMode::CLAS && BLASDataBuffer.IsValid() ? GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(BLASDataBuffer)) : nullptr;
 		}
 
 		FRHIRayTracingGeometry* GetRayTracingGeometry(const FPrimitiveSceneInfo* SceneInfo) const;
@@ -76,10 +81,20 @@ namespace Nanite
 
 	private:
 
+		void ResizeCLASBufferIfNeeded(FRDGBuilder& GraphBuilder);
+		void ResizeBLASBufferIfNeeded(FRDGBuilder& GraphBuilder);
+
+		void ProcessPendingInstalledPages(FRDGBuilder& GraphBuilder);
+		void ProcessPendingUninstalledPages(FRDGBuilder& GraphBuilder);
+		void ProcessPendingPages(FRDGBuilder& GraphBuilder);
+		void UpdateBLAS(FRDGBuilder& GraphBuilder);
+		void DebugModeCLAS(FRDGBuilder& GraphBuilder);
+		void ResetPageInstallationState();
+
 		struct FInternalData
 		{
 			TSet<FPrimitiveSceneInfo*> Primitives;
-			uint32 ResourceId;
+			uint32 RuntimeResourceID;
 			uint32 HierarchyOffset;
 			uint32 NumClusters;
 			uint32 NumNodes;
@@ -124,6 +139,9 @@ namespace Nanite
 
 		TSet<uint32> PendingRemoves;
 
+		TSet<FPageInfo> PendingInstalledPages;
+		TSet<FPageInfo> PendingUninstalledPages;
+
 		TRefCountPtr<FRDGPooledBuffer> AuxiliaryDataBuffer;
 		FSpanAllocator AuxiliaryDataAllocator;
 
@@ -132,12 +150,57 @@ namespace Nanite
 		TRefCountPtr<FRDGPooledBuffer> VertexBuffer;
 		TRefCountPtr<FRDGPooledBuffer> IndexBuffer;
 
+		TRefCountPtr<FRDGPooledBuffer> CLASBuffer;
+		TRefCountPtr<FRDGPooledBuffer> CLASAllocatorBuffer;
+
+		const uint32 PageToCLASBufferElementSize = sizeof(uint32);
+		TRefCountPtr<FRDGPooledBuffer> PageToCLASBuffer;
+		FRDGScatterUploadBuffer PageToCLASUploadBuffer;
+
+		TRefCountPtr<FRDGPooledBuffer> CLASDataBuffer;
+		FSpanAllocator CLASDataAllocator;
+
+		uint32 CLASPoolAllocationSize = 0;
+		uint32 CLASPoolSize = 0;
+		uint32 CLASBufferAllocatedSize = 0;
+		uint32 MaxGPUPageIndex = 0;
+
+		TRefCountPtr<FRDGPooledBuffer> BLASBuffer;
+		TRefCountPtr<FRDGPooledBuffer> BLASAllocatorBuffer;
+
+		TRefCountPtr<FRDGPooledBuffer> BLASDataBuffer;
+
+		uint32 BLASBufferAllocatedSize = 0;
+		uint32 MaxRuntimeResourceId = 0;
+
+		struct FInstalledPage
+		{
+			uint32 BaseIndex;
+			uint32 NumClusters;
+			uint32 RuntimeResourceID;
+		};
+
+		TMap<uint32, FInstalledPage> InstalledPages;
+
+		struct FCLASReadbackData
+		{
+			FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
+		};
+
+		TArray<FCLASReadbackData> CLASReadbackDatas;
+		uint32 CLASReadbackBuffersWriteIndex = 0;
+		uint32 CLASReadbackBuffersNumPending = 0;
+
+		TArray<FCLASReadbackData> BLASReadbackDatas;
+		uint32 BLASReadbackBuffersWriteIndex = 0;
+		uint32 BLASReadbackBuffersNumPending = 0;
+
 		struct FReadbackData
 		{
 			FRHIGPUBufferReadback* MeshDataReadbackBuffer = nullptr;
 			uint32 NumMeshDataEntries = 0;
 
-			TArray<uint32> Entries;
+			TArray<uint32> EntryGeometryId;
 		};
 
 		TArray<FReadbackData> ReadbackBuffers;

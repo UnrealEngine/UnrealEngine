@@ -18,6 +18,7 @@ enum class ERayTracingMode : uint8
 {
 	Fallback = 0u,
 	StreamOut = 1u,
+	CLAS = 2u,
 };
 
 ENGINE_API ERayTracingMode GetRayTracingMode();

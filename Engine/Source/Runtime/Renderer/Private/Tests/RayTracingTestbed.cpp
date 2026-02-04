@@ -224,6 +224,7 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 		InstanceBuffer.UAV,
 		GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer ? HitGroupContributionsBuffer.UAV : nullptr,
 		SceneInitializer.MaxNumInstances,
+		nullptr,
 		/*bCompactOutput*/ false,
 		nullptr,
 		0,

@@ -162,9 +162,6 @@ bool ShouldVisitChildInternal_Offscreen(
 
 struct FNaniteTraversalRayTracingStreamingCallback
 {
-	uint ChildIndex;
-	uint LocalNodeIndex;
-
 	FCandidateNodeRT CandidateNode;
 
 	FNaniteView NaniteView;
@@ -179,9 +176,6 @@ struct FNaniteTraversalRayTracingStreamingCallback
 
 	void Init(uint InChildIndex, uint InLocalNodeIndex, uint GroupNodeFetchIndex)
 	{
-		ChildIndex = InChildIndex;
-		LocalNodeIndex = InLocalNodeIndex;
-
 		const uint4 NodeData = GetGroupNodeData(GroupNodeFetchIndex);
 
 		CandidateNode = UnpackCandidateNodeRT(NodeData);

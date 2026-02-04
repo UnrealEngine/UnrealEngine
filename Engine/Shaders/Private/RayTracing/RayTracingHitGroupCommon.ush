@@ -16,6 +16,10 @@
 	#include "../Nanite/NaniteRayTrace.ush"
 #endif
 
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+#	include "/Engine/Public/NvidiaExtensionsCommon.ush"
+#endif
+
 uint3 LoadIndices16Bit(ByteAddressBuffer SourceBuffer, uint OffsetInBytes)
 {
 	uint3 Result;
@@ -109,7 +113,7 @@ uint GetHitGroupUserData()
 	return HitGroupSystemRootConstants.UserData;
 }
 
-float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex)
+float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex, uint ClusterID)
 {
 	float3 LocalEdges[2];
 	
@@ -119,6 +123,25 @@ float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex)
 	FInstanceSceneData InstanceData = GetInstanceSceneData(GPUSceneInstanceIndex);
 	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
 
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+	if (UsingCLAS && PrimitiveData.NaniteResourceID != uint(-1))
+	{
+		const uint AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
+
+		const uint PageIndex = ClusterID & NANITE_MAX_GPU_PAGES_MASK;
+		const uint ClusterIndex = (ClusterID >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+
+		GetNaniteTriangleEdges(
+			PageIndex,
+			ClusterIndex,
+			PrimitiveIndex,
+			AssemblyTransformIndex,
+			PrimitiveData.NaniteAssemblyTransformOffset,
+			LocalEdges[0],
+			LocalEdges[1]);
+	}
+	else
+#endif // PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
 	if (PrimitiveData.NaniteRayTracingDataOffset != uint(-1))
 	{
 		GetNaniteTriangleEdges(PrimitiveData.NaniteRayTracingDataOffset + HitGroupSystemRootConstants.FirstPrimitive + PrimitiveIndex, PrimitiveData.NaniteAssemblyTransformOffset, LocalEdges[0], LocalEdges[1]);
@@ -137,6 +160,15 @@ float3 GetGeometryNormalFromTriangleBaseAttributes(uint PrimitiveIndex)
 	float3 WorldNormal = normalize(mul(InverseTranspose3x3, LocalNormal));
 
 	return WorldNormal;
+}
+
+uint GetClusterID()
+{
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS && NANITE_RAY_TRACING
+	return UsingCLAS ? NvRtGetClusterID() : 0;
+#else
+	return 0;
+#endif
 }
 
 #endif // RAYTRACINGHITGROUPCOMMON_USH_INCLUDED // Workarround for UE-66460

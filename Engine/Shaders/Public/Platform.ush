@@ -607,6 +607,10 @@
 #define PLATFORM_SUPPORTS_VERTEX_SHADER_UAVS 0
 #endif
 
+#ifndef PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+#define PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS 0
+#endif
+
 
 // ---------------------------------------------------- Compiler specific defaults and fallbacks
 

@@ -81,6 +81,8 @@ DECLARE_LLM_MEMORY_STAT(TEXT("Nanite"), STAT_NaniteLLM, STATGROUP_LLMFULL);
 DECLARE_LLM_MEMORY_STAT(TEXT("Nanite"), STAT_NaniteSummaryLLM, STATGROUP_LLM);
 LLM_DEFINE_TAG(Nanite, NAME_None, NAME_None, GET_STATFNAME(STAT_NaniteLLM), GET_STATFNAME(STAT_NaniteSummaryLLM));
 
+DECLARE_LOG_CATEGORY_CLASS(LogNanite, Log, All);
+
 static TAutoConsoleVariable<int32> CVarNaniteAllowWorkGraphMaterials(
 	TEXT("r.Nanite.AllowWorkGraphMaterials"),
 	0,
@@ -201,7 +203,8 @@ static FAutoConsoleVariableRef CVarNaniteRayTracingMode(
 	TEXT("r.RayTracing.Nanite.Mode"),
 	GNaniteRayTracingMode,
 	TEXT("0 - fallback mesh (default);\n")
-	TEXT("1 - streamed out mesh;"),
+	TEXT("1 - streamed out mesh;\n")
+	TEXT("2 - use CLAS;"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 		{
 			FGlobalComponentRecreateRenderStateContext Context;
@@ -245,7 +248,22 @@ namespace Nanite
 {
 ERayTracingMode GetRayTracingMode()
 {
-	return (ERayTracingMode)GNaniteRayTracingMode;
+	const ERayTracingMode RequestedMode = (ERayTracingMode)GNaniteRayTracingMode;
+	ERayTracingMode Mode = RequestedMode;
+
+	static ERayTracingMode PreviousRequestedMode = ERayTracingMode::Fallback;
+	if (RequestedMode == ERayTracingMode::CLAS && !GRHIGlobals.RayTracing.SupportsClusterOps)
+	{
+		if (PreviousRequestedMode != RequestedMode)
+		{
+			UE_LOG(LogNanite, Warning, TEXT("Unable to use ERayTracingMode::CLAS because device doesn't support ray tracing cluster operations."));
+		}
+
+		Mode = ERayTracingMode::Fallback;
+	}
+	PreviousRequestedMode = RequestedMode;
+
+	return Mode;
 }
 
 bool GetSupportsCustomDepthRendering()
@@ -3598,7 +3616,8 @@ void FNaniteVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShad
 {
 	FVertexFactory::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 
-	const bool bUseNaniteUniformBuffers = Parameters.ShaderType->GetFrequency() != SF_RayHitGroup;
+	const bool bIsRayTracingHitGroup = Parameters.ShaderType->GetFrequency() == SF_RayHitGroup;
+	const bool bUseNaniteUniformBuffers = !bIsRayTracingHitGroup;
 
 	OutEnvironment.SetDefine(TEXT("IS_NANITE_SHADING_PASS"), 1);
 	OutEnvironment.SetDefine(TEXT("IS_NANITE_PASS"), 1);
@@ -3636,6 +3655,8 @@ void FNaniteVertexFactory::ModifyCompilationEnvironment(const FVertexFactoryShad
 			OutEnvironment.SetDefine(TEXT("USE_SKINNING"), 1);
 		}
 	}
+
+	OutEnvironment.SetDefine(TEXT("NANITE_RAY_TRACING"), bIsRayTracingHitGroup);
 
 	OutEnvironment.CompilerFlags.Add(CFLAG_ForceDXC);
 	OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);

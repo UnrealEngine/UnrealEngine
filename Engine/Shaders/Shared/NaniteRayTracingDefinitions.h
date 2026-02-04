@@ -93,3 +93,12 @@ struct RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC // NVAPI_D3D12_RAYTRACING_ACCELERA
 	UINT32_TYPE Reserved;
 	GPU_VIRTUAL_ADDRESS ClusterVAs; // Array of CLAS addresses
 }; // 16 bytes
+
+// --- Nanite Ray Tracing Structures -----------------------------------------------------------------------------
+
+struct FNaniteRayTracingASData
+{
+	GPU_VIRTUAL_ADDRESS Address;
+	UINT32_TYPE Size;
+	UINT32_TYPE AllocationIndex;
+};

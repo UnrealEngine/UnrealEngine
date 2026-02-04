@@ -176,9 +176,14 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingSceneInitializationData()
 			TEXT("Expected at least %d ray tracing geometry instance transforms, but got %d."),
 			InstanceDesc.NumTransforms, InstanceDesc.Transforms.Num());
 
-		checkf(InstanceDesc.GeometryRHI, TEXT("Ray tracing instance must have a valid geometry."));
+		if (!EnumHasAnyFlags(InstanceDesc.Flags, ERayTracingInstanceFlags::NaniteRayTracing))
+		{
+			// we expect visible instances to have a valid ray tracing geometry
+			// (unless it's using Nanite Ray Tracing, in which case the ray tracing geometry is determined in RayTracingBuildInstanceBufferCS)
+			checkf(InstanceDesc.GeometryRHI, TEXT("Ray tracing instance must have a valid geometry."));
+		}
 
-		uint32 GeometryIndex = UniqueGeometries.FindOrAdd(InstanceDesc.GeometryRHI, Data.ReferencedGeometries.Num());
+		const uint32 GeometryIndex = InstanceDesc.GeometryRHI != nullptr ? UniqueGeometries.FindOrAdd(InstanceDesc.GeometryRHI, Data.ReferencedGeometries.Num()) : UINT32_MAX;		
 		Data.InstanceGeometryIndices[InstanceIndex] = GeometryIndex;
 		if (GeometryIndex == Data.ReferencedGeometries.Num())
 		{
@@ -564,6 +569,8 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, CullUsingGroups)
 		SHADER_PARAMETER(int32, bUseDistanceToBox)
 
+		SHADER_PARAMETER_SRV(ByteAddressBuffer, NaniteBLASData)
+
 		SHADER_PARAMETER_UAV(RWStructuredBuffer<uint>, RWOutputStats)
 		SHADER_PARAMETER(uint32, OutputStatsOffset)
 
@@ -575,11 +582,12 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 	class FUseGPUSceneDim : SHADER_PERMUTATION_BOOL("USE_GPUSCENE");
 	class FOutputInstanceExtraDataDim : SHADER_PERMUTATION_BOOL("OUTPUT_INSTANCE_EXTRA_DATA");
 	class FGpuCullingDim : SHADER_PERMUTATION_BOOL("GPU_CULLING");
+	class FNaniteRayTracingDim : SHADER_PERMUTATION_BOOL("NANITE_RAYTRACING");
 	class FOutputStatsDim : SHADER_PERMUTATION_BOOL("OUTPUT_STATS");
 	class FCompactOutputDim : SHADER_PERMUTATION_BOOL("COMPACT_OUTPUT");
 	class FUseWaveOpsDim : SHADER_PERMUTATION_BOOL("USE_WAVE_OPS");
 	class FUseSeparateHitContributionBuffer : SHADER_PERMUTATION_BOOL("USE_SEPARATE_HIT_CONTRIBUTION_BUFFER");
-	using FPermutationDomain = TShaderPermutationDomain<FSupportInstanceGroupsDim, FUseGPUSceneDim, FOutputInstanceExtraDataDim, FGpuCullingDim, FOutputStatsDim, FCompactOutputDim, FUseWaveOpsDim, FUseSeparateHitContributionBuffer>;
+	using FPermutationDomain = TShaderPermutationDomain<FSupportInstanceGroupsDim, FUseGPUSceneDim, FOutputInstanceExtraDataDim, FGpuCullingDim, FNaniteRayTracingDim, FOutputStatsDim, FCompactOutputDim, FUseWaveOpsDim, FUseSeparateHitContributionBuffer>;
 		
 	static constexpr uint32 ThreadGroupSize = GRayTracingInstanceGroupSize;
 
@@ -600,6 +608,11 @@ struct FRayTracingBuildInstanceBufferCS : public FGlobalShader
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 
 		if (PermutationVector.Get<FUseWaveOpsDim>() && !RHISupportsWaveOperations(Parameters.Platform))
+		{
+			return false;
+		}
+		
+		if (PermutationVector.Get<FNaniteRayTracingDim>() && !PermutationVector.Get<FUseGPUSceneDim>())
 		{
 			return false;
 		}
@@ -643,6 +656,7 @@ void BuildRayTracingInstanceBuffer(
 	FRHIShaderResourceView* AccelerationStructureAddressesSRV,
 	FRHIShaderResourceView* InstanceTransformSRV,
 	const FRayTracingCullingParameters* CullingParameters,
+	FRHIShaderResourceView* NaniteBLASDataSRV,
 	bool bCompactOutput,
 	FRHIUnorderedAccessView* OutputStatsUAV,
 	uint32 OutputStatsOffset,
@@ -679,14 +693,19 @@ void BuildRayTracingInstanceBuffer(
 		PassParams.bUseDistanceToBox = CullingParameters->bUseDistanceToBox ? 1 : 0;
 	}
 
+	PassParams.NaniteBLASData = NaniteBLASDataSRV;
+
 	PassParams.RWOutputStats = OutputStatsUAV;
 	PassParams.OutputStatsOffset = OutputStatsOffset;
 
 	PassParams.RWInstanceExtraData = InstanceExtraDataUAV;
 
+	const bool bUseGPUScene = InstanceTransformSRV == nullptr;
+
 	FRayTracingBuildInstanceBufferCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FSupportInstanceGroupsDim>(InstanceGroupUploadSRV != nullptr);
-	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FUseGPUSceneDim>(InstanceTransformSRV == nullptr);
+	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FUseGPUSceneDim>(bUseGPUScene);
+	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FNaniteRayTracingDim>(bUseGPUScene && NaniteBLASDataSRV != nullptr);
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FOutputInstanceExtraDataDim>(InstanceExtraDataUAV != nullptr);
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FOutputStatsDim>(OutputStatsUAV != nullptr);
 	PermutationVector.Set<FRayTracingBuildInstanceBufferCS::FCompactOutputDim>(bCompactOutput);
@@ -725,6 +744,7 @@ void BuildRayTracingInstanceBuffer(
 	uint32 NumGPUInstanceDescriptors,
 	uint32 NumCPUInstanceDescriptors,
 	const FRayTracingCullingParameters* CullingParameters,
+	FRHIShaderResourceView* NaniteBLASDataSRV,
 	bool bCompactOutput,
 	FRHIUnorderedAccessView* OutputStatsUAV,
 	uint32 OutputStatsOffset,
@@ -748,6 +768,7 @@ void BuildRayTracingInstanceBuffer(
 			AccelerationStructureAddressesSRV,
 			nullptr,
 			CullingParameters,
+			NaniteBLASDataSRV,
 			bCompactOutput,
 			OutputStatsUAV,
 			OutputStatsOffset,
@@ -772,6 +793,7 @@ void BuildRayTracingInstanceBuffer(
 			AccelerationStructureAddressesSRV,
 			CPUInstanceTransformSRV,
 			nullptr,
+			NaniteBLASDataSRV,
 			bCompactOutput,
 			OutputStatsUAV,
 			OutputStatsOffset,
@@ -965,6 +987,7 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(
 		Data.NumGPUInstanceDescriptors,
 		Data.NumCPUInstanceDescriptors,
 		CullingParameters,
+		nullptr,
 		bCompactOutput,
 		OutputStatsUAV,
 		OutputStatsOffset,
@@ -979,6 +1002,7 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(
 	FRHIUnorderedAccessView* InstancesUAV,
 	FRHIUnorderedAccessView* HitGroupContributionsUAV,
 	uint32 MaxNumInstances,
+	FRHIShaderResourceView* NaniteBLASDataSRV,
 	bool bCompactOutput,
 	FRHIUnorderedAccessView* OutputStatsUAV,
 	uint32 OutputStatsOffset,
@@ -1000,6 +1024,7 @@ void FRayTracingInstanceBufferBuilder::BuildRayTracingInstanceBuffer(
 		Data.NumGPUInstanceDescriptors,
 		Data.NumCPUInstanceDescriptors,
 		CullingParameters,
+		NaniteBLASDataSRV,
 		bCompactOutput,
 		OutputStatsUAV,
 		OutputStatsOffset,

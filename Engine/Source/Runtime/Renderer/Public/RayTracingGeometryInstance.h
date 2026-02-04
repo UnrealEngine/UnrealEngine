@@ -14,6 +14,7 @@ enum class ERayTracingInstanceFlags : uint8
 	TriangleCullReverse = 1 << 2, // Makes triangle front-facing if its vertices are counterclockwise from ray origin.
 	ForceOpaque = 1 << 3, // Disable any-hit shader invocation for this instance.
 	ForceNonOpaque = 1 << 4, // Force any-hit shader invocation even if geometries inside the instance were marked opaque.
+	NaniteRayTracing = 1 << 5, // Instances using Nanite Ray Tracing that will get their BLAS address from NaniteBLASData buffer in RayTracingBuildInstanceBufferCS
 };
 ENUM_CLASS_FLAGS(ERayTracingInstanceFlags);
 

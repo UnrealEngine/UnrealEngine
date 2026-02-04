@@ -361,11 +361,11 @@ extern TRDGUniformBufferRef<FNaniteRasterUniformParameters> CreateDebugNaniteRas
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FNaniteRayTracingUniformParameters, RENDERER_API)
 	SHADER_PARAMETER(FIntVector4,	PageConstants)
 	SHADER_PARAMETER(uint32,		MaxNodes)
+	SHADER_PARAMETER(uint32,		UsingCLAS)
 
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, ClusterPageData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HierarchyBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, RayTracingDataBuffer)
-
 END_SHADER_PARAMETER_STRUCT()
 
 class FNaniteGlobalShader : public FGlobalShader

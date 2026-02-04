@@ -57,9 +57,9 @@ void TraceLumenShadingRay(
 }
 
 #ifndef LUMEN_HARDWARE_RAYTRACING
-float3 ComputeWorldNormal(uint PrimitiveIndex)
+float3 ComputeWorldNormal(uint PrimitiveIndex, uint ClusterId)
 {
-	return GetGeometryNormalFromTriangleBaseAttributes(PrimitiveIndex);
+	return GetGeometryNormalFromTriangleBaseAttributes(PrimitiveIndex, ClusterId);
 }
 #endif // LUMEN_HARDWARE_RAYTRACING
 

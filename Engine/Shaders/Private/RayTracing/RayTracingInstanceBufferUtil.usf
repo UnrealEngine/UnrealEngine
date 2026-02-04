@@ -10,6 +10,10 @@
 #include "../Common.ush"
 #include "/Engine/Shared/RayTracingDebugTypes.h"
 
+#if NANITE_RAYTRACING
+#	include "/Engine/Shared/NaniteRayTracingDefinitions.h"
+#endif // NANITE_RAYTRACING
+
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 1
 #endif
@@ -54,6 +58,8 @@ RWStructuredBuffer<FRayTracingInstanceExtraData> RWInstanceExtraData;
 RWStructuredBuffer<uint> RWOutputStats;
 uint OutputStatsOffset;
 #endif
+
+ByteAddressBuffer NaniteBLASData;
 
 #if GPU_CULLING
 
@@ -226,6 +232,14 @@ void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 	if (!bCulled)
 	{
 		BlasAddress = AccelerationStructureAddresses.Load2(InputDesc.AccelerationStructureIndex * 8);
+		
+#if NANITE_RAYTRACING
+		if (PrimitiveData.NaniteResourceID != uint(-1))
+		{
+			FNaniteRayTracingASData BLASData = NaniteBLASData.Load<FNaniteRayTracingASData>(PrimitiveData.NaniteResourceID * uint(sizeof(FNaniteRayTracingASData)));
+			BlasAddress = UnpackUlongType(BLASData.Address);
+		}
+#endif // NANITE_RAYTRACING
 	}
 
 	OutPlatformInstanceDescriptors[InputDesc.OutputDescriptorIndex] = BuildPlatformRayTracingInstanceDesc(

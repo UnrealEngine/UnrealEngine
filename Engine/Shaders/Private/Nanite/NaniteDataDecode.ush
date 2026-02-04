@@ -251,6 +251,7 @@ struct FNaniteFullscreenVSToPS
 	#define ClusterPageData			NaniteRayTracing.ClusterPageData
 	#define HierarchyBuffer			NaniteRayTracing.HierarchyBuffer
 	#define RayTracingDataBuffer	NaniteRayTracing.RayTracingDataBuffer
+	#define UsingCLAS				NaniteRayTracing.UsingCLAS
 
 	// These parameters shouldn't be used in RT shaders
 	#define RenderFlags				0

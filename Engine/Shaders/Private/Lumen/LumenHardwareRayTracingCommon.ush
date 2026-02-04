@@ -504,6 +504,9 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 	{
 		FTraceRayInlineContext TraceRayInlineContext = CreateTraceRayInlineContext();
 		TraceRayInlineContext.MaxIterations = Context.MaxTraversalIterations;
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS && NANITE_RAY_TRACING
+		TraceRayInlineContext.bOutputClusterID = UsingCLAS;
+#endif
 
 		FLumenTraceRayInlineCallback LumenCallback;
 		LumenCallback.HitGroupData = Context.HitGroupData;
@@ -546,9 +549,30 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 #if PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_NORMALS
 				WorldNormal = TraceResult.WorldGeometryNormal;
 #elif PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
+				float3 LocalEdges[2];
 #	if NANITE_RAY_TRACING
 				FInstanceSceneData InstanceData = GetInstanceSceneData(TraceResult.InstanceID);
 				FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
+				
+#		if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+				if (UsingCLAS && PrimitiveData.NaniteResourceID != uint(-1))
+				{
+					const uint AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
+
+					const uint PageIndex = TraceResult.ClusterID & NANITE_MAX_GPU_PAGES_MASK;
+					const uint ClusterIndex = (TraceResult.ClusterID >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+	
+					GetNaniteTriangleEdges(
+						PageIndex,
+						ClusterIndex,
+						TraceResult.PrimitiveIndex,
+						AssemblyTransformIndex,
+						PrimitiveData.NaniteAssemblyTransformOffset,
+						LocalEdges[0],
+						LocalEdges[1]);
+				}
+				else
+#		endif // PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
 				if (PrimitiveData.NaniteRayTracingDataOffset != uint(-1))
 				{
 					const uint HitGroupFirstPrimitive = GetInlineRayTracingHitGroupFirstPrimitive(
@@ -558,11 +582,7 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 						TraceResult.GeometryIndex
 					);
 					
-					float3 LocalEdges[2];
 					GetNaniteTriangleEdges(PrimitiveData.NaniteRayTracingDataOffset + HitGroupFirstPrimitive + TraceResult.PrimitiveIndex, PrimitiveData.NaniteAssemblyTransformOffset, LocalEdges[0], LocalEdges[1]);
-
-					float3 LocalNormal = cross(LocalEdges[1], LocalEdges[0]);
-					WorldNormal = normalize(mul(LocalNormal, (float3x3)TraceResult.WorldToObject3x4));
 				}
 				else
 #	endif // NANITE_RAY_TRACING
@@ -575,9 +595,12 @@ FLumenMinimalRayResult TraceLumenMinimalRay(
 						TraceResult.PrimitiveIndex
 					);
 
-					float3 LocalNormal = cross(Attributes.LocalPositions[2] - Attributes.LocalPositions[0], Attributes.LocalPositions[1] - Attributes.LocalPositions[0]);
-					WorldNormal = normalize(mul(LocalNormal, (float3x3)TraceResult.WorldToObject3x4));
+					LocalEdges[0] = Attributes.LocalPositions[1] - Attributes.LocalPositions[0];
+					LocalEdges[1] = Attributes.LocalPositions[2] - Attributes.LocalPositions[0];
 				}
+
+				const float3 LocalNormal = cross(LocalEdges[1], LocalEdges[0]);
+				WorldNormal = normalize(mul(LocalNormal, (float3x3)TraceResult.WorldToObject3x4));
 #else // !PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
 				WorldNormal = 0.0f;
 #endif // !PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
