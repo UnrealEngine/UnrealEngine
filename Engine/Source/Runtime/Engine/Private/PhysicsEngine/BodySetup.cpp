@@ -1743,29 +1743,29 @@ FVector::FReal FKAggregateGeom::GetVolume(const FVector& Scale) const
 	return GetScaledVolume(Scale);
 }
 
-FVector::FReal FKAggregateGeom::GetScaledVolume(const FVector& Scale) const
+FVector::FReal FKAggregateGeom::GetScaledVolume(const FVector& Scale3D) const
 {
 	float Volume = 0.0f;
 
-	for (auto SphereElemIt = SphereElems.CreateConstIterator(); SphereElemIt; ++SphereElemIt )
+	VisitSimElements([&Scale3D, &Volume] <typename ElementType> (const ElementType & Elem)
 	{
-		Volume += SphereElemIt->GetScaledVolume(Scale);
-	}
+		Volume += Elem.GetScaledVolume(Scale3D);
+	});
 
-	for (auto BoxElemIt = BoxElems.CreateConstIterator(); BoxElemIt; ++BoxElemIt )
-	{
-		Volume += BoxElemIt->GetScaledVolume(Scale);
-	}
+	return Volume;
+}
 
-	for (auto SphylElemIt = SphylElems.CreateConstIterator(); SphylElemIt; ++SphylElemIt )
-	{
-		Volume += SphylElemIt->GetScaledVolume(Scale);
-	}
+FVector::FReal FKAggregateGeom::GetScaledVolumeForMassContribution(const FVector& Scale3D) const
+{
+	float Volume = 0.0f;
 
-	for (auto ConvexElemIt = ConvexElems.CreateConstIterator(); ConvexElemIt; ++ConvexElemIt )
+	VisitSimElements([&Scale3D, &Volume] <typename ElementType> (const ElementType& Elem)
 	{
-		Volume += ConvexElemIt->GetScaledVolume(Scale);
-	}
+		if(Elem.GetContributeToMass())
+		{
+			Volume += Elem.GetScaledVolume(Scale3D);
+		}
+	});
 
 	return Volume;
 }
@@ -2389,7 +2389,7 @@ float UBodySetup::CalculateMass(const UPrimitiveComponent* Component) const
 	}
 
 	// Then scale mass to avoid big differences between big and small objects.
-	const FVector::FReal BasicVolume = GetScaledVolume(ComponentScale);
+	const FVector::FReal BasicVolume = GetScaledVolume(ComponentScale, EVolumeCalculationMethod::OnlyMassRelevantGeoms);
 
 	// The below TODO is probably fixed now. GetSCaledVolume handles negative scales...
 	//@TODO: Some static meshes are triggering this - disabling until content can be analyzed - ensureMsgf(BasicVolume >= 0.0f, TEXT("UBodySetup::CalculateMass(%s) - The volume of the aggregate geometry is negative"), *Component->GetReadableName());
@@ -2407,12 +2407,15 @@ float UBodySetup::GetVolume(const FVector& Scale) const
 	return GetScaledVolume(Scale);
 }
 
-
-FVector::FReal UBodySetup::GetScaledVolume(const FVector& Scale) const
+FVector::FReal UBodySetup::GetScaledVolume(const FVector& Scale, EVolumeCalculationMethod InMethod) const
 {
-	return AggGeom.GetScaledVolume(Scale);
-}
+	if(InMethod == EVolumeCalculationMethod::AllGeoms)
+	{
+		return AggGeom.GetScaledVolume(Scale);
+	}
 
+	return AggGeom.GetScaledVolumeForMassContribution(Scale);
+}
 
 /** Helper function to safely copy instances of this shape*/
 void FKLevelSetElem::CloneElem(const FKLevelSetElem& Other)

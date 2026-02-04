@@ -156,6 +156,30 @@ struct FKAggregateGeom
 		});
 	}
 
+	template<typename CallableType>
+	void VisitSimElements(CallableType&& InCallable) const
+	{
+		for(const FKSphereElem& Elem : SphereElems)
+		{
+			InCallable(Elem);
+		}
+
+		for(const FKBoxElem& Elem : BoxElems)
+		{
+			InCallable(Elem);
+		}
+
+		for(const FKSphylElem& Elem : SphylElems)
+		{
+			InCallable(Elem);
+		}
+
+		for(const FKConvexElem& Elem : ConvexElems)
+		{
+			InCallable(Elem);
+		}
+	}
+
 	FKShapeElem* GetElement(const EAggCollisionShape::Type Type, const int32 Index)
 	{
 		switch (Type)
@@ -558,6 +582,7 @@ struct FKAggregateGeom
 
 	/** Returns the volume of this element */
 	ENGINE_API FVector::FReal GetScaledVolume(const FVector& Scale3D) const;
+	ENGINE_API FVector::FReal GetScaledVolumeForMassContribution(const FVector& Scale3D) const;
 
 	ENGINE_API FGuid MakeDDCKey() const;
 

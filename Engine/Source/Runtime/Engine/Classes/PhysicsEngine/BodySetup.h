@@ -128,6 +128,13 @@ struct FCookBodySetupInfo
 
 struct FPhysXCookHelper;
 
+/** Option for GetScaledVolume to either query everything, or only geometries that will be used to calculate mass */
+enum class EVolumeCalculationMethod
+{
+	AllGeoms,
+	OnlyMassRelevantGeoms
+};
+
 /**
  * BodySetup contains all collision information that is associated with a single asset.
  * A single BodySetup instance is shared among many BodyInstances so that geometry data is not duplicated.
@@ -404,7 +411,7 @@ public:
 	ENGINE_API virtual float GetVolume(const FVector& Scale) const;
 
 	/** Returns the volume of this element givent the scale */
-	ENGINE_API virtual FVector::FReal GetScaledVolume(const FVector& Scale) const;
+	ENGINE_API virtual FVector::FReal GetScaledVolume(const FVector& Scale, EVolumeCalculationMethod InMethod = EVolumeCalculationMethod::AllGeoms) const;
 
 	/** Release Physics meshes (ConvexMeshes, TriMesh & TriMeshNegX) */
 	ENGINE_API void ClearPhysicsMeshes();
