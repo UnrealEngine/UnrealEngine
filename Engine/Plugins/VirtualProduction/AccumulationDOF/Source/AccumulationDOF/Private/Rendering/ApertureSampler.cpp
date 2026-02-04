@@ -249,7 +249,7 @@ void UApertureSampler::Shutdown()
 
 	Progress = AccumulationDOF::FApertureSamplerProgress();
 	TotalSpectralWeightPerChannel = FVector3f::ZeroVector;
-	CachedSceneFringeIntensity = 0.0f;
+	CameraState.SceneFringeIntensity = 0.0f;
 
 	if (SampleRT || AccumA || AccumB || PrefilterRT || PostProcessRT)
 	{
@@ -596,7 +596,7 @@ bool UApertureSampler::RenderAllSamples()
 
 				AccumulateSampleInternal(SampleIdx, SampleApertureOffsetCm, SpectralWeight);
 
-				++IterationCount;
+				IterationCount++;
 				Progress.CurrentIteration = IterationCount;
 				NotifyProgress();
 				SlowTask.EnterProgressFrame(1);
@@ -804,7 +804,7 @@ void UApertureSampler::RenderSample(int32 SampleIndex, const FVector2f& Aperture
 	float CapturedSceneFringe = 0.0f;
 	if (Renderer->RenderSample(Params, SampleRT, CineCam, &CapturedSceneFringe))
 	{
-		CachedSceneFringeIntensity = CapturedSceneFringe;
+		CameraState.SceneFringeIntensity = CapturedSceneFringe;
 	}
 }
 
@@ -1312,7 +1312,7 @@ void UApertureSampler::ApplySpectralLateralCA()
 		return;
 	}
 
-	const float LateralCAIntensity = CachedSceneFringeIntensity;
+	const float LateralCAIntensity = CameraState.SceneFringeIntensity;
 	const bool bDoSpectralCA = Config.bSpectralLateralChromaticAberration && (LateralCAIntensity > UE_KINDA_SMALL_NUMBER);
 
 	if (!bDoSpectralCA || !PrefilterRT || !AccumB)

@@ -131,6 +131,12 @@ private:
 	/** Current sample being rendered */
 	mutable int32 CurrentApertureSampleIndex = -1;
 
+	/** Focus distance override for axial CA (negative means no override) */
+	mutable float CurrentFocusDistanceOverride = -1.0f;
+
+	/** RGB weight for current spectral band in axial chromatic aberration */
+	FVector3f CurrentAxialCAWeight = FVector3f(1.0f);
+
 	/** Cached reference to CineCameraComponent for SVE settings. */
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UCineCameraComponent> CachedCineCameraComponent;

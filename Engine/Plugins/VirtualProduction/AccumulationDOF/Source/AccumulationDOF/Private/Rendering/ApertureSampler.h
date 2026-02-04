@@ -723,9 +723,6 @@ private:
 	/** Whether cached change detection values are valid */
 	bool bLastChangeDetectionValid = false;
 
-	/** Cached lateral chromatic aberration value */
-	float CachedSceneFringeIntensity = 0.0f;
-
 	/** Internal renderer. */
 	UPROPERTY(Transient)
 	TObjectPtr<UApertureSamplingRenderer> Renderer;
