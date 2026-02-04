@@ -23,9 +23,6 @@ public:
 	/** Default UObject constructor */
 	ENGINE_API UBlueprintAsyncActionBase(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	/** Called when the object is destroyed */
-	ENGINE_API virtual void BeginDestroy() override;
-
 	/** Called to trigger the action once the delegates have been bound */
 	UFUNCTION(BlueprintCallable, meta=(BlueprintInternalUseOnly="true"))
 	ENGINE_API virtual void Activate();
