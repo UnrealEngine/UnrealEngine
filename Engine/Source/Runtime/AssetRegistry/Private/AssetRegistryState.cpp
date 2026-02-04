@@ -2364,31 +2364,24 @@ bool FAssetRegistryState::Load(FArchive& OriginalAr, const FAssetRegistryLoadOpt
 	FSoftObjectPathSerializationScope SerializationScope(NAME_None, NAME_None,
 		ESoftObjectPathCollectType::NonPackage, ESoftObjectPathSerializeType::AlwaysSerialize);
 
-	if (Header.Version < FAssetRegistryVersion::RemovedMD5Hash)
+	if (Header.Version != FAssetRegistryVersion::LatestVersion)
 	{
-		// Cannot read states before this version
+		// Cannot read non-latest caches
 		return false;
 	}
-	else if (Header.Version < FAssetRegistryVersion::FixedTags)
+
+	FAssetRegistryReader Reader(OriginalAr, nullptr, Options.ParallelWorkers, Header);
+
+	if (Reader.IsError())
 	{
-		FNameTableArchiveReader NameTableReader(OriginalAr);
-		Load(NameTableReader, Header, Options);
+		return false;
 	}
-	else
-	{
-		FAssetRegistryReader Reader(OriginalAr, Options.ParallelWorkers, Header);
 
-		if (Reader.IsError())
-		{
-			return false;
-		}
+	// Load won't resolve asset registry tag values loaded in parallel
+	// and can run before WaitForTasks
+	Load(Reader, Header, Options);
 
-		// Load won't resolve asset registry tag values loaded in parallel
-		// and can run before WaitForTasks
-		Load(Reader, Header, Options);
-
-		Reader.WaitForTasks();
-	}
+	Reader.WaitForTasks();
 
 	return !OriginalAr.IsError();
 }
