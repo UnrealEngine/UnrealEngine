@@ -26,6 +26,7 @@ class UNavigationSystemBase;
 class FFastGeoComponent;
 class FFastGeoComponentCluster;
 class FChaosUserDefinedEntity;
+class AFastGeoSurrogateActor;
 
 struct FFastGeoComponentClusterPendingState
 {
@@ -143,6 +144,9 @@ public:
 	virtual IPhysicsBodyInstanceOwner* ResolvePhysicsBodyInstanceOwner(Chaos::FConstPhysicsObjectHandle PhysicsObject) override;
 	//~End IPhysicsBodyInstanceOwnerResolver
 
+	bool IsUsingSurrogateComponents() const;
+	AFastGeoSurrogateActor* GetSurrogateActor() const;
+
 	void OnCreated(bool bCollectReferences = true);
 	void AddComponentCluster(FFastGeoComponentCluster* ComponentCluster);
 
@@ -214,6 +218,8 @@ private:
 	void RegisterToNavigationSystem();
 	void UnregisterFromNavigationSystem();
 	void OnNavigationInitDone(const UNavigationSystemBase& NavSys);
+	void RegisterBodyInstances();
+	void UnregisterBodyInstances();
 
 	template <typename ThisType, typename TComponentCluster, typename TFunc>
 	static void ForEachComponentCluster(ThisType* Self, TFunc&& InFunc)
@@ -297,6 +303,9 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UObject>> Assets;
 
+	UPROPERTY()
+	TObjectPtr<AFastGeoSurrogateActor> SurrogateActor;
+
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	bool bPrecachedPSOs = false;
 #endif
@@ -315,6 +324,7 @@ private:
 
 	FOnUnregistered OnUnregistered;
 
+	friend class UFastGeoWorldPartitionRuntimeCellTransformer;
 	friend class FFastGeoGatherFastGeoContainerAssetRefsArchive;
 	friend struct FFastGeoRegisteredComponent;
 	friend class UFastGeoWorldSubsystem;

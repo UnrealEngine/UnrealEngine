@@ -22,6 +22,10 @@ class UFastGeoContainer;
 class FSceneInterface;
 class FPrimitiveSceneProxy;
 class FRegisterComponentContext;
+struct FBodyInstance;
+
+// Uncomment to debug FastGeo physics state creation/destruction
+// #define FASTGEO_DEBUG_PHYSICS
 
 enum class ESceneProxyCreationError
 {
@@ -59,11 +63,19 @@ public:
 	virtual void CreateRenderState(FRegisterComponentContext* Context) {}
 	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context) {}
 	virtual void UpdateVisibility() {}
+#ifdef FASTGEO_DEBUG_PHYSICS
 	virtual void OnAsyncCreatePhysicsState();
 	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread();
 	virtual void OnAsyncDestroyPhysicsState();
 	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread();
 	void OnAsyncCreatePhysicsStateEnd_GameThread();
+#else
+	virtual void OnAsyncCreatePhysicsState() {}
+	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() {}
+	virtual void OnAsyncDestroyPhysicsState() {}
+	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() {}
+#endif
+	virtual void GetBodyInstances(TArray<FBodyInstance*>& OutBodyInstances) {}
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	virtual bool ShouldPrecachePSOs() const;
@@ -90,6 +102,7 @@ protected:
 	FFastGeoComponentCluster* Owner = nullptr;
 	TUniquePtr<FRWLock> Lock;
 
+#ifdef FASTGEO_DEBUG_PHYSICS
 	enum EPhysicsStateCreation
 	{
 		NotCreated,
@@ -99,6 +112,7 @@ protected:
 	};
 
 	EPhysicsStateCreation PhysicsStateCreation = EPhysicsStateCreation::NotCreated;
+#endif
 
 	enum class EProxyCreationState : uint8
 	{

@@ -78,6 +78,7 @@ public:
 	void PushAsyncDestroyPhysicsStateJobs(UFastGeoContainer* FastGeo);
 
 	static bool IsEnableDebugView();
+	static bool ShouldAllowSurrogateComponents();
 
 #if !UE_BUILD_SHIPPING
 	static bool IsFastGeoVisible();
@@ -130,7 +131,6 @@ private:
 
 	TArray<FFastGeoRegisteredComponent> ComponentsPendingRecreate;
 	static bool bEnableDebugView;
-	static bool bIsFastGeoVisible;
 
 	FRWLock Lock;
 	int32 TimeEpoch = 0;

@@ -7,8 +7,16 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsBodyInstanceOwnerInterface)
 
-const IPhysicsBodyInstanceOwner* IPhysicsBodyInstanceOwner::GetPhysicsBodyInstanceOwnerFromHitResult(const FHitResult& Result)
+const IPhysicsBodyInstanceOwner* IPhysicsBodyInstanceOwner::GetPhysicsBodyInstanceOwnerFromHitResult(const FHitResult& Result, bool bPreferComponent)
 {
+	if (bPreferComponent)
+	{
+		if (const UPrimitiveComponent* Component = Result.GetComponent())
+		{
+			return Component;
+		}
+	}
+
 	if (IPhysicsBodyInstanceOwnerResolver* PhysicsObjectOwnerResolver = Result.PhysicsObject ? Cast<IPhysicsBodyInstanceOwnerResolver>(Result.PhysicsObjectOwner.Get()) : nullptr)
 	{
 		if (IPhysicsBodyInstanceOwner* BodyInstanceOwner = PhysicsObjectOwnerResolver->ResolvePhysicsBodyInstanceOwner(Result.PhysicsObject))
@@ -16,15 +24,20 @@ const IPhysicsBodyInstanceOwner* IPhysicsBodyInstanceOwner::GetPhysicsBodyInstan
 			return BodyInstanceOwner;
 		}
 	}
-	if (const UPrimitiveComponent* Component = Result.GetComponent())
-	{
-		return Component;
-	}
-	return nullptr;
+
+	return !bPreferComponent ? Result.GetComponent() : nullptr;
 }
 
-const IPhysicsBodyInstanceOwner* IPhysicsBodyInstanceOwner::GetPhysicsBodyInstanceOwnerFromOverlapResult(const FOverlapResult& Result)
+const IPhysicsBodyInstanceOwner* IPhysicsBodyInstanceOwner::GetPhysicsBodyInstanceOwnerFromOverlapResult(const FOverlapResult& Result, bool bPreferComponent)
 {
+	if (bPreferComponent)
+	{
+		if (const UPrimitiveComponent* Component = Result.GetComponent())
+		{
+			return Component;
+		}
+	}
+
 	if (IPhysicsBodyInstanceOwnerResolver* PhysicsObjectOwnerResolver = Result.PhysicsObject ? Cast<IPhysicsBodyInstanceOwnerResolver>(Result.PhysicsObjectOwner.Get()) : nullptr)
 	{
 		if (IPhysicsBodyInstanceOwner* BodyInstanceOwner = PhysicsObjectOwnerResolver->ResolvePhysicsBodyInstanceOwner(Result.PhysicsObject))
@@ -32,9 +45,6 @@ const IPhysicsBodyInstanceOwner* IPhysicsBodyInstanceOwner::GetPhysicsBodyInstan
 			return BodyInstanceOwner;
 		}
 	}
-	if (const UPrimitiveComponent* Component = Result.GetComponent())
-	{
-		return Component;
-	}
-	return nullptr;
+
+	return !bPreferComponent ? Result.GetComponent() : nullptr;
 }

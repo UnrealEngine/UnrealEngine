@@ -52,11 +52,17 @@ public:
 		return const_cast<IPhysicsBodyInstanceOwner*>(GetPhysicsBodyInstanceOwnerFromOverlapResult(OverlapResult));
 	}
 
-	/** Returns the IPhysicsBodyInstanceOwner based on a given hit result. */
-	static ENGINE_API const IPhysicsBodyInstanceOwner* GetPhysicsBodyInstanceOwnerFromHitResult(const FHitResult& Result);
+	/** Returns the IPhysicsBodyInstanceOwner based on a given hit result. 
+	 * @param HiResult Hit result
+	 * @param bPreferComponent Whether to prioritize the hit result component (if valid) when resolving the IPhysicsBodyInstanceOwner.
+	 */
+	static ENGINE_API const IPhysicsBodyInstanceOwner* GetPhysicsBodyInstanceOwnerFromHitResult(const FHitResult& HiResult, bool bPreferComponent = true);
 
-	/** Returns the IPhysicsBodyInstanceOwner based on a given overlap result. */
-	static ENGINE_API const IPhysicsBodyInstanceOwner* GetPhysicsBodyInstanceOwnerFromOverlapResult(const FOverlapResult& OverlapResult);
+	/** Returns the IPhysicsBodyInstanceOwner based on a given overlap result.
+	 * @param OverlapResult Overlap result
+	 * @param bPreferComponent Whether to prioritize the overlap result component (if valid) when resolving the IPhysicsBodyInstanceOwner.
+	 */
+	static ENGINE_API const IPhysicsBodyInstanceOwner* GetPhysicsBodyInstanceOwnerFromOverlapResult(const FOverlapResult& OverlapResult, bool bPreferComponent = true);
 
 	/** Whether the physics is static. */
 	virtual bool IsStaticPhysics() const = 0;
@@ -112,7 +118,7 @@ public:
 	/** Returns the body instance owner number of materials (used by FBodyInstance::GetComplexPhysicalMaterials). */
 	virtual int32 GetNumMaterials() const = 0;
 
-	/** Returns the body instance owner material for the provided material index. (used by FBodyInstance::GetComplexPhysicalMaterials). */
+	/** Returns the body instance owner material for the provided material index (used by FBodyInstance::GetComplexPhysicalMaterials). */
 	virtual UMaterialInterface* GetMaterial(int32 Index) const = 0;
 
 	friend struct FBodyInstance;

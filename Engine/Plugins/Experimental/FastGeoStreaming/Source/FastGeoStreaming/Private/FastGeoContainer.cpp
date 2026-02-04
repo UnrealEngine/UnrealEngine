@@ -5,6 +5,8 @@
 #include "FastGeoHLOD.h"
 #include "FastGeoComponent.h"
 #include "FastGeoStreamingModule.h"
+#include "FastGeoSurrogateActor.h"
+#include "FastGeoSurrogateComponent.h"
 #include "FastGeoWorldSubsystem.h"
 #include "FastGeoDestroyRenderStateContext.h"
 #include "FastGeoLog.h"
@@ -185,6 +187,14 @@ void UFastGeoContainer::Register()
 
 	if (!bIsRegistered)
 	{
+		check(!IsUsingSurrogateComponents() || !SurrogateActor->HasRegisteredWithFastGeo());
+
+		if (const bool bHasAnyPendingTasks = HasAnyPendingTasks())
+		{
+			checkf(!bHasAnyPendingTasks, TEXT("UFastGeoContainer::Register() was called while container still has pending tasks. This will lead to invalid behavior."));
+			return;
+		}
+
 		++RegistrationEpoch;
 		PendingCreate.Reset();
 
@@ -195,7 +205,7 @@ void UFastGeoContainer::Register()
 		UWorldPartition* WorldPartition = FWorldPartitionHelpers::GetWorldPartition(this);
 		const bool bApplyWorldTransform = WorldPartition && WorldPartition->HasInstanceTransform();
 		const FTransform& Transform = WorldPartition ? WorldPartition->GetInstanceTransform() : FTransform::Identity;
-		ForEachComponentCluster([bApplyWorldTransform , &Transform, this](FFastGeoComponentCluster& ComponentCluster)
+		ForEachComponentCluster([bApplyWorldTransform, &Transform, this](FFastGeoComponentCluster& ComponentCluster)
 		{
 			ComponentCluster.OnRegister();
 
@@ -317,6 +327,14 @@ void UFastGeoContainer::Unregister()
 
 	if (bIsRegistered)
 	{
+		check(!IsUsingSurrogateComponents() || SurrogateActor->HasRegisteredWithFastGeo());
+
+		if (const bool bHasAnyPendingTasks = HasAnyPendingTasks())
+		{
+			checkf(!bHasAnyPendingTasks, TEXT("UFastGeoContainer::Unregister() was called while container still has pending tasks. This will lead to invalid behavior."));
+			return;
+		}
+
 		PendingDestroy.Reset();
 
 		ForEachComponentCluster([this](FFastGeoComponentCluster& ComponentCluster)
@@ -946,11 +964,15 @@ void UFastGeoContainer::OnAsyncCreatePhysicsStateEnd_GameThread()
 	check(PhysicsStateCreation == EPhysicsStateCreation::Creating);
 	PhysicsStateCreation = EPhysicsStateCreation::Created;
 	
-	// This loop could be removed if component's PhysicsStateCreation was removed
+#ifdef FASTGEO_DEBUG_PHYSICS
+	// This loop is only necessary for debugging
 	for (FFastGeoComponent* Component : CollisionComponents)
 	{
 		Component->OnAsyncCreatePhysicsStateEnd_GameThread();
 	}
+#endif
+
+	RegisterBodyInstances();
 }
 
 void UFastGeoContainer::OnAsyncDestroyPhysicsStateBegin_GameThread()
@@ -965,6 +987,8 @@ void UFastGeoContainer::OnAsyncDestroyPhysicsStateBegin_GameThread()
 	{
 		Component->OnAsyncDestroyPhysicsStateBegin_GameThread();
 	}
+
+	UnregisterBodyInstances();
 }
 
 bool UFastGeoContainer::OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout)
@@ -992,7 +1016,6 @@ void UFastGeoContainer::OnAsyncDestroyPhysicsStateEnd_GameThread()
 	check(PhysicsStateCreation == EPhysicsStateCreation::Destroying);
 	PhysicsStateCreation = EPhysicsStateCreation::NotCreated;
 
-	// This loop could be removed if component's PhysicsStateCreation was removed
 	for (FFastGeoComponent* Component : CollisionComponents)
 	{
 		Component->OnAsyncDestroyPhysicsStateEnd_GameThread();
@@ -1019,4 +1042,49 @@ IPhysicsBodyInstanceOwner* UFastGeoContainer::ResolvePhysicsBodyInstanceOwner(Ch
 		return FFastGeoPhysicsBodyInstanceOwner::GetPhysicsBodyInstanceOwner(UserDefinedEntity);
 	}
 	return nullptr;
+}
+
+bool UFastGeoContainer::IsUsingSurrogateComponents() const
+{
+	return IsValid(SurrogateActor) && UFastGeoWorldSubsystem::ShouldAllowSurrogateComponents();
+}
+
+AFastGeoSurrogateActor* UFastGeoContainer::GetSurrogateActor() const
+{
+	return SurrogateActor;
+}
+
+void UFastGeoContainer::RegisterBodyInstances()
+{
+	if (IsUsingSurrogateComponents())
+	{
+		TMap<UFastGeoSurrogateComponent*, TArray<FBodyInstance*>> SurrogateBatches;
+		for (FFastGeoComponent* Component : CollisionComponents)
+		{
+			if (FFastGeoPrimitiveComponent* PrimComp = Component->CastTo<FFastGeoPrimitiveComponent>())
+			{
+				if (UFastGeoSurrogateComponent* SurrogateComp = SurrogateActor->GetSurrogateComponent(PrimComp->SurrogateComponentDescriptorIndex))
+				{
+					TArray<FBodyInstance*>& Batch = SurrogateBatches.FindOrAdd(SurrogateComp);
+					PrimComp->GetBodyInstances(Batch);
+				}
+			}
+		}
+		for (TPair<UFastGeoSurrogateComponent*, TArray<FBodyInstance*>>& Pair : SurrogateBatches)
+		{
+			UFastGeoSurrogateComponent* SurrogateComponent = Pair.Key;
+			SurrogateComponent->RegisterBodyInstances(Pair.Value);
+		}
+	}
+}
+
+void UFastGeoContainer::UnregisterBodyInstances()
+{
+	if (IsUsingSurrogateComponents())
+	{
+		SurrogateActor->ForEachComponent<UFastGeoSurrogateComponent>(false, [](UFastGeoSurrogateComponent* SurrogateComponent)
+		{
+			SurrogateComponent->UnregisterBodyInstances();
+		});
+	}
 }

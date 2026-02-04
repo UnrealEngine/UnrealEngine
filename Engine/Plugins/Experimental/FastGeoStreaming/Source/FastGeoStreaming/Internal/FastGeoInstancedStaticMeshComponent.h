@@ -36,6 +36,9 @@ public:
 	virtual Chaos::FPhysicsObject* GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const override;
 	virtual TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const override;
 	virtual FBodyInstance* GetBodyInstance(FName BoneName = NAME_None, bool bGetWelded = true, int32 Index = INDEX_NONE) const override;
+#if WITH_EDITOR
+	virtual void ReserveSurrogateInstanceBodyIndices(FFastGeoSurrogateBodyInstanceIndex& InOutNextAvailableInstanceBodyIndex) override;
+#endif
 	//~ End FFastGeoPrimitiveComponent interface
 
 	void ForEachInstanceMatrix(TFunctionRef<void(const FMatrix&)> Func) const;
@@ -50,6 +53,7 @@ protected:
 	virtual void ResetSceneProxyDescUnsupportedProperties() override;
 #endif
 	virtual void ApplyWorldTransform(const FTransform& InTransform) override;
+	virtual void GetBodyInstances(TArray<FBodyInstance*>& OutBodyInstances) override;
 	//~ End FFastGeoPrimitiveComponent interface
 
 	//~ Begin FFastGeoStaticMeshComponentBase interface
@@ -72,7 +76,7 @@ private:
 	};
 	FBoxSphereBounds CalculateBounds(EBoundsType BoundsType);
 	void CreateAllInstanceBodies();
-	static TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects(TArray<FBodyInstance*> InInstanceBodies);
+	static TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects(const TArray<FBodyInstance*>& InInstanceBodies);
 #if WITH_EDITOR
 	void InitializePerInstanceSMData(const TArray<FInstancedStaticMeshInstanceData>& InPerInstanceSMData);
 #endif
@@ -82,6 +86,7 @@ private:
 	TArray<FInstancedStaticMeshInstanceData> HighPrecisionPerInstanceSMData;
 	TArray<FTransform3f> LowPrecisionPerInstanceSMData;
 	bool bUseHighPrecisionPerInstanceSMData = false;
+	int32 LastInstanceBodyIndex = INDEX_NONE;
 	int32 InstancingRandomSeed = 0;
 	TArray<float> PerInstanceSMCustomData;
 	TArray<FInstancedStaticMeshRandomSeed> AdditionalRandomSeeds;

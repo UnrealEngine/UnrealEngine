@@ -6,6 +6,9 @@
 #include "FastGeoInstancedStaticMeshComponent.h"
 #include "FastGeoWorldSubsystem.h"
 #include "FastGeoComponentCluster.h"
+#include "FastGeoSurrogateBodyInstanceIndex.h"
+#include "FastGeoSurrogateComponent.h"
+#include "FastGeoSurrogateActor.h"
 #include "FastGeoDestroyRenderStateContext.h"
 #include "FastGeoWeakElement.h"
 #include "FastGeoLog.h"
@@ -48,6 +51,7 @@ FFastGeoPrimitiveComponent::FFastGeoPrimitiveComponent(const FFastGeoPrimitiveCo
 	, bRasterizeAsFilledConvexVolume(Other.bRasterizeAsFilledConvexVolume)
 	, bCanEverAffectNavigation(Other.bCanEverAffectNavigation)
 	, bMultiBodyOverlap(Other.bMultiBodyOverlap)
+	, SurrogateComponentDescriptorIndex(Other.SurrogateComponentDescriptorIndex)
 	, CustomPrimitiveData(Other.CustomPrimitiveData)
 	, bHasCustomNavigableGeometry(Other.bHasCustomNavigableGeometry)
 	, BodyInstance(Other.BodyInstance)
@@ -71,10 +75,17 @@ void FFastGeoPrimitiveComponent::Serialize(FArchive& Ar)
 	FArchive_Serialize_BitfieldBool(Ar, bRasterizeAsFilledConvexVolume);
 	FArchive_Serialize_BitfieldBool(Ar, bCanEverAffectNavigation);
 	FArchive_Serialize_BitfieldBool(Ar, bMultiBodyOverlap);
+	Ar << SurrogateComponentDescriptorIndex;
 	Ar << CustomPrimitiveData.Data;
 	Ar << bHasCustomNavigableGeometry;
 	Ar << RuntimeVirtualTextures;
 	FBodyInstance::StaticStruct()->SerializeItem(Ar, &BodyInstance, nullptr);
+	Ar << BodyInstance.InstanceBodyIndex;
+
+	if (Ar.IsLoading() && !UFastGeoWorldSubsystem::ShouldAllowSurrogateComponents())
+	{
+		BodyInstance.InstanceBodyIndex = INDEX_NONE;
+	}
 
 	// Serialize persistent data from FPrimitiveSceneProxyDesc
 	FPrimitiveSceneProxyDesc& SceneProxyDesc = GetSceneProxyDesc();
@@ -164,6 +175,7 @@ void FFastGeoPrimitiveComponent::InitializeFromComponent(UActorComponent* Compon
 	bRasterizeAsFilledConvexVolume = PrimitiveComponent->bRasterizeAsFilledConvexVolume;
 	bCanEverAffectNavigation = PrimitiveComponent->CanEverAffectNavigation();
 	bMultiBodyOverlap = PrimitiveComponent->bMultiBodyOverlap;
+	SurrogateComponentDescriptorIndex = INDEX_NONE;
 	CustomPrimitiveData = PrimitiveComponent->GetCustomPrimitiveData();
 	bHasCustomNavigableGeometry = PrimitiveComponent->bHasCustomNavigableGeometry;
 	BodyInstance.CopyBodyInstancePropertiesFrom(&PrimitiveComponent->BodyInstance);
@@ -413,8 +425,12 @@ void FFastGeoPrimitiveComponent::OnAsyncCreatePhysicsState()
 			// Initialize BodyInstanceOwner
 			BodyInstanceOwner.Initialize(this);
 
+			UFastGeoSurrogateComponent* SurrogateComponent = GetSurrogateComponent();
+			// Make sure that the BodyInstance.InstanceBodyIndex was properly set by the FastGeo runtime cell transformer
+			check(!SurrogateComponent || FFastGeoSurrogateBodyInstanceIndex::IsEncoded(BodyInstance.InstanceBodyIndex));
+
 			// Initialize the body instance
-			BodyInstance.InitBody(BodySetup, BodyTransform, nullptr, GetWorld()->GetPhysicsScene(), FInitBodySpawnParams(IsStaticPhysics(), /*bPhysicsTypeDeterminesSimulation*/false), &BodyInstanceOwner);
+			BodyInstance.InitBody(BodySetup, BodyTransform, SurrogateComponent, GetWorld()->GetPhysicsScene(), FInitBodySpawnParams(IsStaticPhysics(), /*bPhysicsTypeDeterminesSimulation*/false), &BodyInstanceOwner);
 
 			// Assign BodyInstanceOwner
 			if (Chaos::FSingleParticlePhysicsProxy* ProxyHandle = BodyInstance.GetPhysicsActor())
@@ -889,5 +905,44 @@ UPhysicalMaterial* FFastGeoPrimitiveComponent::GetPhysicsMaterialOverride() cons
 
 FBodyInstance* FFastGeoPrimitiveComponent::GetBodyInstance(FName BoneName, bool bGetWelded, int32 Index) const
 {
+	if (Index != INDEX_NONE)
+	{
+		// Handle the case where GetBodyInstance is called directly on the FastGeo component with an already transformed Index
+		if (UFastGeoSurrogateComponent* SurrogateComponent = GetSurrogateComponent())
+		{
+			if (FFastGeoSurrogateBodyInstanceIndex::IsEncoded(Index))
+			{
+				return SurrogateComponent->GetBodyInstance(BoneName, bGetWelded, Index);
+			}
+		}
+	}
 	return const_cast<FBodyInstance*>(&BodyInstance);
 }
+
+UFastGeoSurrogateComponent* FFastGeoPrimitiveComponent::GetSurrogateComponent() const
+{
+	if (UFastGeoContainer* Container = GetOwnerContainer(); ensure(Container))
+	{
+		if (Container->IsUsingSurrogateComponents())
+		{
+			if (const AFastGeoSurrogateActor* SurrogateActor = Container->GetSurrogateActor())
+			{
+				UFastGeoSurrogateComponent* Component = SurrogateActor->GetSurrogateComponent(SurrogateComponentDescriptorIndex);
+				ensure(Component);
+				return Component;
+			}
+		}
+	}
+	return nullptr;
+}
+
+#if WITH_EDITOR
+void FFastGeoPrimitiveComponent::ReserveSurrogateInstanceBodyIndices(FFastGeoSurrogateBodyInstanceIndex& InOutNextAvailableInstanceBodyIndex)
+{
+	check(BodyInstance.InstanceBodyIndex == INDEX_NONE);
+	BodyInstance.InstanceBodyIndex = InOutNextAvailableInstanceBodyIndex.GetEncoded();
+	check(FFastGeoSurrogateBodyInstanceIndex::IsEncoded(BodyInstance.InstanceBodyIndex));
+
+	++InOutNextAvailableInstanceBodyIndex;
+}
+#endif

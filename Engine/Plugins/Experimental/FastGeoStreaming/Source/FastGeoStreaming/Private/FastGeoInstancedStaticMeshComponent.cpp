@@ -3,6 +3,8 @@
 #include "FastGeoInstancedStaticMeshComponent.h"
 #include "FastGeoWorldPartitionRuntimeCellTransformer.h"
 #include "FastGeoComponentCluster.h"
+#include "FastGeoSurrogateComponent.h"
+#include "FastGeoSurrogateBodyInstanceIndex.h"
 #include "FastGeoContainer.h"
 #include "FastGeoHLOD.h"
 #include "FastGeoLog.h"
@@ -39,6 +41,7 @@ void FFastGeoInstancedStaticMeshComponent::Serialize(FArchive& Ar)
 	{
 		LowPrecisionPerInstanceSMData.BulkSerialize(Ar);
 	}
+	Ar << LastInstanceBodyIndex;
 	Ar << InstancingRandomSeed;
 	PerInstanceSMCustomData.BulkSerialize(Ar);
 	Ar << AdditionalRandomSeeds;
@@ -333,7 +336,7 @@ TArray<Chaos::FPhysicsObject*> FFastGeoInstancedStaticMeshComponent::GetAllPhysi
 	return GetAllPhysicsObjects(InstanceBodies);
 }
 
-TArray<Chaos::FPhysicsObject*> FFastGeoInstancedStaticMeshComponent::GetAllPhysicsObjects(TArray<FBodyInstance*> InInstanceBodies)
+TArray<Chaos::FPhysicsObject*> FFastGeoInstancedStaticMeshComponent::GetAllPhysicsObjects(const TArray<FBodyInstance*>& InInstanceBodies)
 {
 	TArray<Chaos::FPhysicsObject*> Objects;
 	Objects.Reserve(InInstanceBodies.Num());
@@ -349,9 +352,24 @@ TArray<Chaos::FPhysicsObject*> FFastGeoInstancedStaticMeshComponent::GetAllPhysi
 
 FBodyInstance* FFastGeoInstancedStaticMeshComponent::GetBodyInstance(FName BoneName, bool bGetWelded, int32 Index) const
 {
-	if (Index != INDEX_NONE && InstanceBodies.IsValidIndex(Index))
+	if (Index != INDEX_NONE)
 	{
-		return const_cast<FBodyInstance*>(InstanceBodies[Index]);
+		// Handle the case where GetBodyInstance is called directly on the FastGeo component with an already transformed Index
+		if (UFastGeoSurrogateComponent* SurrogateComponent = GetSurrogateComponent())
+		{
+			if (FFastGeoSurrogateBodyInstanceIndex::IsEncoded(Index))
+			{
+				return SurrogateComponent->GetBodyInstance(BoneName, bGetWelded, Index);
+			}
+		}
+		else
+		{
+			check(BodyInstance.InstanceBodyIndex == INDEX_NONE);
+			if (InstanceBodies.IsValidIndex(Index))
+			{
+				return const_cast<FBodyInstance*>(InstanceBodies[Index]);
+			}
+		}
 	}
 	return const_cast<FBodyInstance*>(&BodyInstance);
 }
@@ -379,10 +397,15 @@ void FFastGeoInstancedStaticMeshComponent::CreateAllInstanceBodies()
 		TArray<FBodyInstance*> InstanceBodiesSanitized;
 		InstanceBodiesSanitized.Reserve(NumBodies);
 
+		UFastGeoSurrogateComponent* SurrogateComponent = GetSurrogateComponent();
+		const bool bUseSurrogateComponent = !!SurrogateComponent;
+		check(!bUseSurrogateComponent || FFastGeoSurrogateBodyInstanceIndex::IsEncoded(BodyInstance.InstanceBodyIndex));
+		const int32 BaseOffset = bUseSurrogateComponent ? BodyInstance.InstanceBodyIndex : 0;
+
 		TArray<FTransform> Transforms;
 		Transforms.Reserve(NumBodies);
 		int32 InstanceBodyIndex = 0;
-		ForEachInstanceMatrix([this, &InstanceBodyIndex, &Transforms, &InstanceBodiesSanitized](const FMatrix& InstanceTransform)
+		ForEachInstanceMatrix([this, BaseOffset, &InstanceBodyIndex, &Transforms, &InstanceBodiesSanitized](const FMatrix& InstanceTransform)
 		{
 			const FTransform InstanceTM = FTransform(InstanceTransform) * WorldTransform;
 			if (InstanceTM.GetScale3D().IsNearlyZero())
@@ -395,7 +418,7 @@ void FFastGeoInstancedStaticMeshComponent::CreateAllInstanceBodies()
 				InstanceBodiesSanitized.Add(Instance);
 				InstanceBodies[InstanceBodyIndex] = Instance;
 				Instance->CopyBodyInstancePropertiesFrom(&BodyInstance);
-				Instance->InstanceBodyIndex = InstanceBodyIndex;
+				Instance->InstanceBodyIndex = BaseOffset + InstanceBodyIndex;
 				Instance->bAutoWeld = false;
 				Instance->bSimulatePhysics = false;
 				Transforms.Add(InstanceTM);
@@ -403,13 +426,15 @@ void FFastGeoInstancedStaticMeshComponent::CreateAllInstanceBodies()
 			++InstanceBodyIndex;
 		});
 
+		check(!bUseSurrogateComponent || InstanceBodiesSanitized.IsEmpty() || InstanceBodiesSanitized.Last()->InstanceBodyIndex <= LastInstanceBodyIndex);
+
 		if (InstanceBodiesSanitized.Num() > 0)
 		{
 			// Initialize BodyInstanceOwner
 			BodyInstanceOwner.Initialize(this);
 
 			// Initialize body instances
-			FBodyInstance::InitStaticBodies(MoveTemp(InstanceBodiesSanitized), MoveTemp(Transforms), BodySetup, nullptr, GetWorld()->GetPhysicsScene(), &BodyInstanceOwner);
+			FBodyInstance::InitStaticBodies(MoveTemp(InstanceBodiesSanitized), MoveTemp(Transforms), BodySetup, SurrogateComponent, GetWorld()->GetPhysicsScene(), &BodyInstanceOwner);
 
 			// Assign BodyInstanceOwner
 			TArray<Chaos::FPhysicsObject*> PhysicsObjects = GetAllPhysicsObjects(InstanceBodies);
@@ -482,5 +507,30 @@ bool FFastGeoInstancedStaticMeshComponent::DoCustomNavigableGeometryExport(FNavi
 void FFastGeoInstancedStaticMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
 {
 	return FInstancedStaticMeshComponentHelper::CollectPSOPrecacheData(*this, BasePrecachePSOParams, OutParams);
+}
+#endif
+
+void FFastGeoInstancedStaticMeshComponent::GetBodyInstances(TArray<FBodyInstance*>& OutBodyInstances)
+{
+	OutBodyInstances.Append(InstanceBodies);
+}
+
+#if WITH_EDITOR
+void FFastGeoInstancedStaticMeshComponent::ReserveSurrogateInstanceBodyIndices(FFastGeoSurrogateBodyInstanceIndex& InOutNextAvailableInstanceBodyIndex)
+{
+	const int32 InstanceCount = GetInstanceCount();
+	if (InstanceCount > 0)
+	{
+		const int32 RangeOffset = InstanceCount - 1;
+		Super::ReserveSurrogateInstanceBodyIndices(InOutNextAvailableInstanceBodyIndex);
+		check(FFastGeoSurrogateBodyInstanceIndex::IsEncoded(BodyInstance.InstanceBodyIndex));
+		LastInstanceBodyIndex = (FFastGeoSurrogateBodyInstanceIndex::FromEncoded(BodyInstance.InstanceBodyIndex) + RangeOffset).GetEncoded();
+		InOutNextAvailableInstanceBodyIndex += RangeOffset;
+	}
+	else
+	{
+		check(BodyInstance.InstanceBodyIndex == INDEX_NONE);
+		check(LastInstanceBodyIndex == INDEX_NONE);
+	}
 }
 #endif

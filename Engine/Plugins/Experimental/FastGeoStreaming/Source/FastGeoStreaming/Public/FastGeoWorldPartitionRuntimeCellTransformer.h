@@ -139,6 +139,15 @@ public:
 	UPROPERTY(EditAnywhere, Category="Settings", meta = (AllowAbstract = "true"))
 	TArray<TSubclassOf<UActorComponent>> IgnoredRemainingExactComponentClasses;
 
+	/**
+	  * Whether the transformer should generate a surrogate actor and surrogate components
+	  * which will be linked to the physics body instances when initialized.
+	  * When hitting FastGeo content, a surrogate component will be available in the HitResult & OverlapResult.
+	  * HitResult.Item & OverlapResult.ItemIndex will map to the actual FastGeo component body instance index.
+	  */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bGenerateSurrogateComponents = true;
+
 	/** Determines how instance transforms are stored in memory */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	EFastGeoInstanceStorageMode InstanceStorageMode = EFastGeoInstanceStorageMode::Full;

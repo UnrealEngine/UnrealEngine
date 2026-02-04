@@ -17,8 +17,10 @@ class FPrimitiveSceneProxy;
 class UPrimitiveComponent;
 class URuntimeVirtualTexture;
 class UFastGeoContainer;
+class UFastGeoSurrogateComponent;
 class FFastGeoPrimitiveComponent;
 class FFastGeoDestroyRenderStateContext;
+struct FFastGeoSurrogateBodyInstanceIndex;
 struct FPrimitiveSceneDesc;
 struct FPrimitiveSceneProxyDesc;
 struct FPSOPrecacheParams;
@@ -135,7 +137,10 @@ public:
 	virtual bool DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const { return true; }
 	//~ End Navigation
 
-	
+#if WITH_EDITOR
+	virtual void ReserveSurrogateInstanceBodyIndices(FFastGeoSurrogateBodyInstanceIndex& InOutNextAvailableInstanceBodyIndex);
+#endif
+
 protected:
 	virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc() = 0;
 	virtual const FPrimitiveSceneProxyDesc& GetSceneProxyDesc() const = 0;
@@ -173,6 +178,7 @@ protected:
 	uint8 bRasterizeAsFilledConvexVolume : 1 = false;
 	uint8 bCanEverAffectNavigation : 1 = false;
 	uint8 bMultiBodyOverlap : 1 = false;
+	int32 SurrogateComponentDescriptorIndex = INDEX_NONE;
 	FCustomPrimitiveData CustomPrimitiveData;
 	TEnumAsByte<EHasCustomNavigableGeometry::Type> bHasCustomNavigableGeometry = EHasCustomNavigableGeometry::No;
 	FBodyInstance BodyInstance;
@@ -192,10 +198,12 @@ protected:
 	/** All PSO related data for the component */
 	FPSOPrecacheComponentData PSOPrecacheComponentData;
 #endif
+	UFastGeoSurrogateComponent* GetSurrogateComponent() const;
 
 private:
 	bool UsePSOPrecacheFallbackMaterial() const;
 
+	friend class UFastGeoWorldPartitionRuntimeCellTransformer;
 	friend class FFastGeoComponentCluster;
 	friend class FPrimitiveComponentHelper;
 	friend class FFastGeoPhysicsBodyInstanceOwner;

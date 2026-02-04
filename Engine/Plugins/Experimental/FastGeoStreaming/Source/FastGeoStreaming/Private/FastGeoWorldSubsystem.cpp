@@ -4,6 +4,7 @@
 #include "FastGeoContainer.h"
 #include "FastGeoPrimitiveComponent.h"
 #include "FastGeoStreamingModule.h"
+#include "FastGeoSurrogateActor.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Streaming/LevelStreamingDelegates.h"
 #include "ComponentReregisterContext.h"
@@ -41,6 +42,15 @@ namespace FastGeo
 		GAsyncRenderStateTaskMaxNumComponentsToProcess,
 		TEXT("Maximum number of components to process (0 = no component limit)"),
 		ECVF_Default);
+
+	static bool GAllowSurrogateComponents = true;
+	static FAutoConsoleVariableRef CVarAllowSurrogateComponents(
+		TEXT("FastGeo.AllowSurrogateComponents"),
+		GAllowSurrogateComponents,
+		TEXT("Allows the use of generated FastGeo surrogate components.\n")
+		TEXT("Must be set at startup; cannot be changed during runtime.\n")
+		TEXT("Requires data transformed with 'bGenerateSurrogateComponents' enabled."),
+		ECVF_ReadOnly);
 
 #if !UE_BUILD_SHIPPING
 	static bool GShowFastGeo = true;
@@ -85,6 +95,11 @@ bool UFastGeoWorldSubsystem::IsFastGeoVisible()
 	return FastGeo::GShowFastGeo;
 }
 #endif
+
+bool UFastGeoWorldSubsystem::ShouldAllowSurrogateComponents()
+{
+	return FastGeo::GAllowSurrogateComponents;
+}
 
 UFastGeoWorldSubsystem::UFastGeoWorldSubsystem()
 {
@@ -267,9 +282,13 @@ void UFastGeoWorldSubsystem::OnLevelStartedAddToWorld(UWorld* World, const ULeve
 
 	if (UFastGeoContainer* FastGeo = Level->GetAssetUserData<UFastGeoContainer>())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnLevelStartedAddToWorld);
+		// Registration is handled by surrogate actor
+		if (!FastGeo->IsUsingSurrogateComponents())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnLevelStartedAddToWorld);
 
-		FastGeo->Register();
+			FastGeo->Register();
+		}
 	}
 }
 
@@ -282,9 +301,13 @@ void UFastGeoWorldSubsystem::OnLevelStartedRemoveFromWorld(UWorld* World, const 
 
 	if (UFastGeoContainer* FastGeo = Level->GetAssetUserData<UFastGeoContainer>())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnLevelStartedRemoveFromWorld);
+		// Unregistration is handled by surrogate actor
+		if (!FastGeo->IsUsingSurrogateComponents())
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnLevelStartedRemoveFromWorld);
 
-		FastGeo->Unregister();
+			FastGeo->Unregister();
+		}
 	}
 }
 

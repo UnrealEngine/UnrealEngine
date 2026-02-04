@@ -27,7 +27,9 @@ FFastGeoComponent::FFastGeoComponent(const FFastGeoComponent& Other)
 , DetailMode(Other.DetailMode)
 , Owner(Other.Owner)
 , Lock(MakeUnique<FRWLock>())
+#ifdef FASTGEO_DEBUG_PHYSICS
 , PhysicsStateCreation(EPhysicsStateCreation::NotCreated)
+#endif
 , ProxyState(EProxyCreationState::None)
 , bRenderStateDirty(false)
 {
@@ -108,6 +110,7 @@ void FFastGeoComponent::ApplyWorldTransform(const FTransform& InTransform)
 	WorldTransform = LocalTransform * InTransform;
 }
 
+#ifdef FASTGEO_DEBUG_PHYSICS
 void FFastGeoComponent::OnAsyncCreatePhysicsState()
 {
 	check(IsCollisionEnabled());
@@ -137,6 +140,7 @@ void FFastGeoComponent::OnAsyncDestroyPhysicsStateEnd_GameThread()
 	check(PhysicsStateCreation == EPhysicsStateCreation::Destroying);
 	PhysicsStateCreation = EPhysicsStateCreation::NotCreated;
 }
+#endif
 
 bool FFastGeoComponent::IsRenderStateCreated() const
 {

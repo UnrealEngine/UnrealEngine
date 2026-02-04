@@ -44,6 +44,10 @@
 #include "FastGeoInstancedStaticMeshComponent.h"
 #include "FastGeoSkinnedMeshComponent.h"
 #include "FastGeoInstancedSkinnedMeshComponent.h"
+#include "FastGeoSurrogateActor.h"
+#include "FastGeoSurrogateComponent.h"
+#include "FastGeoSurrogateComponentDescriptor.h"
+#include "FastGeoSurrogateBodyInstanceIndex.h"
 #include "FastGeoLog.h"
 #endif
 
@@ -355,6 +359,8 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 
 		TUniquePtr<FFastGeoComponentCluster> LevelComponentCluster(new FFastGeoComponentCluster(FastGeo, *FString::Printf(TEXT("FastGeoComponentCluster_%s"), *CellName)));
 
+		TMap<int32, FFastGeoSurrogateBodyInstanceIndex> LevelSurrogateComponentBodyInstanceCounter;
+		TArray<FFastGeoSurrogateComponentDescriptor> LevelSurrogateComponentDescriptors;
 		for (TMap<AActor*, FTransformableActor>::TConstIterator It = TransformableActors.CreateConstIterator(); It; ++It)
 		{
 			const TPair<AActor*, FTransformableActor>& Entry = *It;
@@ -390,6 +396,18 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 
 				FFastGeoComponent& FastGeoComponent = CurrentComponentCluster->AddComponent(FastGeoComponentType);
 				FastGeoComponent.InitializeFromComponent(Component);
+
+				if (GetSettings().bGenerateSurrogateComponents)
+				{
+					if (FFastGeoPrimitiveComponent* FastGeoPrimitiveComponent = FastGeoComponent.CastTo<FFastGeoPrimitiveComponent>(); FastGeoPrimitiveComponent && FastGeoPrimitiveComponent->IsCollisionEnabled())
+					{
+						UPrimitiveComponent* PrimitiveComponent = CastChecked<UPrimitiveComponent>(Component);
+						FFastGeoSurrogateComponentDescriptor ComponentDesc(*PrimitiveComponent);
+						FastGeoPrimitiveComponent->SurrogateComponentDescriptorIndex = LevelSurrogateComponentDescriptors.AddUnique(ComponentDesc);
+						FFastGeoSurrogateBodyInstanceIndex& NextAvailableInstanceBodyIndex = LevelSurrogateComponentBodyInstanceCounter.FindOrAdd(FastGeoPrimitiveComponent->SurrogateComponentDescriptorIndex, FFastGeoSurrogateBodyInstanceIndex::Encode(0));
+						FastGeoPrimitiveComponent->ReserveSurrogateInstanceBodyIndices(NextAvailableInstanceBodyIndex);
+					}
+				}
 
 				// Remove the component from the actor
 				Actor->RemoveOwnedComponent(Component);
@@ -429,6 +447,30 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 		if (LevelComponentCluster->HasComponents())
 		{
 			FastGeo->AddComponentCluster(LevelComponentCluster.Get());
+		}
+
+		if (LevelSurrogateComponentDescriptors.Num() > 0)
+		{
+			AFastGeoSurrogateActor* SurrogateActor = NewObject<AFastGeoSurrogateActor>(InLevel, AFastGeoSurrogateActor::StaticClass());
+			if (const IWorldPartitionCell* Cell = InLevel->GetWorldPartitionRuntimeCell())
+			{
+				SurrogateActor->SetActorLocation(Cell->GetCellBounds().GetCenter());
+			}
+			SurrogateActor->SurrogateComponentDescriptors = MoveTemp(LevelSurrogateComponentDescriptors);
+			InLevel->Actors.Add(SurrogateActor);
+			check(SurrogateActor->GetLevel() == InLevel);
+
+			for (int32 DescriptorIndex = 0; DescriptorIndex < SurrogateActor->SurrogateComponentDescriptors.Num(); ++DescriptorIndex)
+			{
+				const FFastGeoSurrogateComponentDescriptor& ComponentDesc = SurrogateActor->SurrogateComponentDescriptors[DescriptorIndex];
+				UFastGeoSurrogateComponent* SurrogateComp = NewObject<UFastGeoSurrogateComponent>(SurrogateActor);
+				SurrogateActor->AddInstanceComponent(SurrogateComp);
+				SurrogateComp->DescriptorIndex = DescriptorIndex;
+				SurrogateComp->SetSurrogateComponentDescriptor(ComponentDesc);
+				SurrogateComp->SetupAttachment(SurrogateActor->GetRootComponent());
+			}
+
+			FastGeo->SurrogateActor = SurrogateActor;
 		}
 
 		// Finalize post-creation intialization

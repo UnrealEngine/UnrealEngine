@@ -477,3 +477,8 @@ FFastGeoStaticMeshComponent::FFastGeoStaticMeshComponent(int32 InComponentIndex,
 	: Super(InComponentIndex, InType)
 {
 }
+
+void FFastGeoStaticMeshComponent::GetBodyInstances(TArray<FBodyInstance*>& OutBodyInstances)
+{
+	OutBodyInstances.Add(&BodyInstance);
+}
