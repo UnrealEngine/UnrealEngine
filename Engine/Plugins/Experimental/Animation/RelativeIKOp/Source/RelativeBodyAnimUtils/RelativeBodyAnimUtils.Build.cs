@@ -42,6 +42,8 @@ namespace UnrealBuildTool.Rules
 				"AnimationCore",
 				"GeometryCore",
 				"DynamicMesh",
+				"IKRig",
+				"IKRigEditor",
 				"MeshConversion",
 				"MeshDescription",
 				"StaticMeshDescription",
