@@ -2458,7 +2458,7 @@ void UGameViewportClient::Precache()
 			for(TObjectIterator<USoundWave> It;It;++It)
 			{
 				USoundWave* SoundWave = *It;
-				AudioDevice->Precache( SoundWave );
+				AudioDevice->Precache( SoundWave, false, false, false );
 			}
 			UE_LOG(LogPlayerManagement, Log, TEXT("Precaching sounds completed..."));
 		}

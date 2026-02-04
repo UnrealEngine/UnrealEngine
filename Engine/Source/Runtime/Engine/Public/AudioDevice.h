@@ -621,7 +621,7 @@ public:
 	 * @param	bTrackMemory	If true, the audio mem stats will be updated
 	 * @param   bForceFullDecompression If true, the sound wave will be fully decompressed regardless of size.
 	 */
-	ENGINE_API virtual void Precache(USoundWave* SoundWave, bool bSynchronous = false, bool bTrackMemory = true, bool bForceFullDecompression = false);
+	ENGINE_API virtual void Precache(USoundWave* SoundWave, bool bSynchronous = false, bool bTrackMemory = false, bool bForceFullDecompression = false);
 
 	UE_DEPRECATED(5.7, "With PCM audio caching removed, this hueristic is no longer used.")
 	ENGINE_API float GetCompressionDurationThreshold(const FSoundGroup &SoundGroup);

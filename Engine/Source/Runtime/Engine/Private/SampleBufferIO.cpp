@@ -35,7 +35,7 @@ namespace Audio
 			LoadingSoundWaveInfo.Status = FLoadingSoundWaveInfo::LoadStatus::Loading;
 
 			// Kick off a decompression/precache of the sound wave
-			AudioDevice->Precache(InSoundWave, bSynchronous, true, true);
+			AudioDevice->Precache(InSoundWave, bSynchronous, false, true);
 		}
 		else
 		{

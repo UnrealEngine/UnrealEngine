@@ -564,7 +564,7 @@ namespace Audio
 		{
 			if (PrecacheState == ESoundWavePrecacheState::NotStarted)
 			{
-				AudioDevice->Precache(InitData.SoundWave, true);
+				AudioDevice->Precache(InitData.SoundWave, true, false, false);
 			}
 			check(InitData.SoundWave->GetPrecacheState() == ESoundWavePrecacheState::Done);
 			return InitDecodingSourceInternal(InitData);

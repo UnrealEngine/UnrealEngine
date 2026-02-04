@@ -803,7 +803,7 @@ void FAudioDevice::PrecacheStartupSounds()
 		for (TObjectIterator<USoundWave> It; It; ++It)
 		{
 			USoundWave* SoundWave = *It;
-			Precache(SoundWave);
+			Precache(SoundWave, false, false, false);
 		}
 
 		bStartupSoundsPreCached = true;

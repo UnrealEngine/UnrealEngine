@@ -2394,7 +2394,7 @@ void USoundWave::PostLoad()
 		if (AudioDevice)
 		{
 			// Upload the data to the hardware, but only if we've precached startup sounds already
-			AudioDevice->Precache(this);
+			AudioDevice->Precache(this, false, false, false);
 		}
 	}
 
