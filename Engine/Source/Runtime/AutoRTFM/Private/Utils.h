@@ -51,7 +51,7 @@ std::string GetFunctionDescription(TReturnType (*FunctionPtr)(TParameterTypes...
 // the cost of calling this function (which is super unlikely to
 // be called because it is the asserting true codepath, EG. only
 // fatal process destroying explosions happen here).
-[[clang::preserve_most, noreturn]] UE_AUTORTFM_FORCENOINLINE void DoAssert(void (*Logger)());
+[[clang::preserve_most, noreturn]] UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void DoAssert(void (*Logger)());
 
 // We use a special calling convention for this call to minimize
 // the cost of calling this function (which is super unlikely to

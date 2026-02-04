@@ -45,7 +45,7 @@ struct FMemoryStats
 
 private:
 #if AUTORTFM_CHECK_FOR_ALLOCATION_UNDERFLOW
-	static void FatalErrorBytesAllocatedUnderflow();  // Not inline to break circular header dependencies.
+	UE_AUTORTFM_API static void FatalErrorBytesAllocatedUnderflow();  // Not inline to break circular header dependencies.
 #endif
 
 	UE_AUTORTFM_API static std::atomic<size_t> BytesAllocated;
