@@ -20,6 +20,7 @@
 #include "Data/DataView/PCGDataViewNativePropertySelectors.h"
 #include "Helpers/PCGActorHelpers.h"
 #include "Helpers/PCGWorldQueryHelpers.h"
+#include "RuntimeGen/PCGRuntimeGenExecutionSource.h"
 
 #include "Engine/Engine.h"
 #include "Interfaces/IPluginManager.h"
@@ -79,35 +80,36 @@ namespace PCGModule
 
 		virtual TArray<FPCGGraphExecutionSourceDescriptor> GatherExecutionSources() const override
 		{
-			TArray<FPCGGraphExecutionSourceDescriptor> ExecutionSources;
+			const TStaticArray<const UClass*, 3> ClassToGather =
+			{
+				UPCGComponent::StaticClass(),
+				UPCGDefaultExecutionSource::StaticClass(),
+				UPCGRuntimeGenExecutionSource::StaticClass()
+			};
 
 			TArray<UObject*> PCGSources;
-			GetObjectsOfClass(UPCGComponent::StaticClass(), PCGSources, /*bIncludeDerivedClasses=*/ true);
 
-			ExecutionSources.Reserve(PCGSources.Num());
-
-			for (UObject* PCGSource : PCGSources)
+			for (const UClass* Class : ClassToGather)
 			{
-				UPCGComponent* PCGComponent = CastChecked<UPCGComponent>(PCGSource, ECastCheckedType::NullAllowed);
-				if (IsValid(PCGComponent) && PCGComponent->IsRegistered() && PCGComponent->GetGraph())
-				{
-					FPCGGraphExecutionSourceDescriptor Descriptor = { /*ExecutionSource=*/ PCGComponent };
-#if WITH_EDITOR
-					Descriptor.bShowInDebugger = true;
-#endif
-					ExecutionSources.Add(MoveTemp(Descriptor));
-				}
+				GetObjectsOfClass(Class, PCGSources, /*bIncludeDerivedClasses=*/true);
 			}
 
-			PCGSources.Reset();
-			GetObjectsOfClass(UPCGDefaultExecutionSource::StaticClass(), PCGSources, /*bIncludeDerivedClasses=*/ true);
+			TArray<FPCGGraphExecutionSourceDescriptor> ExecutionSources;
 
 			for (UObject* PCGSource : PCGSources)
 			{
-				UPCGDefaultExecutionSource* PCGDefaultExecutionSource = CastChecked<UPCGDefaultExecutionSource>(PCGSource, ECastCheckedType::NullAllowed);
-				if (IsValid(PCGDefaultExecutionSource) && PCGDefaultExecutionSource->GetExecutionState().GetGraph())
+				IPCGGraphExecutionSource* ExecutionSource = CastChecked<IPCGGraphExecutionSource>(PCGSource, ECastCheckedType::NullAllowed);
+
+				bool bIsValid = IsValid(PCGSource) && ExecutionSource->GetExecutionState().GetGraph();
+
+				if (UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource))
 				{
-					FPCGGraphExecutionSourceDescriptor Descriptor = { /*ExecutionSource=*/ PCGDefaultExecutionSource };
+					bIsValid &= Component->IsRegistered();
+				}
+
+				if (bIsValid)
+				{
+					FPCGGraphExecutionSourceDescriptor Descriptor = { /*ExecutionSource=*/ ExecutionSource};
 #if WITH_EDITOR
 					Descriptor.bShowInDebugger = true;
 #endif

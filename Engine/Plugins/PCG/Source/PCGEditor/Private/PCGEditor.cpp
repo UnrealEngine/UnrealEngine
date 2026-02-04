@@ -3683,10 +3683,10 @@ void FPCGEditor::JumpToDefinition(const UClass* Class) const
 	}
 }
 
-void FPCGEditor::OnComponentUnregistered(UPCGComponent* Component)
+void FPCGEditor::OnSourceUnregistered(IPCGGraphExecutionSource* Source)
 {
-	// Refresh the debug object tree to avoid stale entries from components that have been unregistered.
-	if (!Component || Component->GetGraph() == MainGraph)
+	// Refresh the debug object tree to avoid stale entries from sources that have been unregistered.
+	if (!Source || Source->GetExecutionState().GetGraph() == MainGraph)
 	{
 		if (DebugObjectTreeWidget.IsValid())
 		{
@@ -3696,7 +3696,7 @@ void FPCGEditor::OnComponentUnregistered(UPCGComponent* Component)
 
 	if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 	{
-		PCGEditorModule->GetNodeVisualLogsMutable().ClearLogs(Component);
+		PCGEditorModule->GetNodeVisualLogsMutable().ClearLogs(Source);
 	}
 }
 
@@ -3769,7 +3769,7 @@ void FPCGEditor::RegisterDelegatesForWorld(UWorld* World)
 
 	if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(World))
 	{
-		Subsystem->OnPCGComponentUnregistered.AddRaw(this, &FPCGEditor::OnComponentUnregistered);
+		Subsystem->GetOnPCGSourceUnregistered().AddRaw(this, &FPCGEditor::OnSourceUnregistered);
 		Subsystem->GetOnPCGSourceGenerationDone().AddRaw(this, &FPCGEditor::OnSourceGenerationDone);
 	}
 }
@@ -3778,7 +3778,7 @@ void FPCGEditor::UnregisterDelegatesForWorld(UWorld* World)
 {
 	if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetInstance(World))
 	{
-		Subsystem->OnPCGComponentUnregistered.RemoveAll(this);
+		Subsystem->GetOnPCGSourceUnregistered().RemoveAll(this);
 		Subsystem->GetOnPCGSourceGenerationDone().RemoveAll(this);
 	}
 }

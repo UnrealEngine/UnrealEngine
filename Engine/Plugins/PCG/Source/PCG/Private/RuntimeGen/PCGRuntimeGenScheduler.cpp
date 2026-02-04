@@ -1887,6 +1887,50 @@ void FPCGRuntimeGenScheduler::CleanupDelayedRefreshSources()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGRuntimeGenScheduler::CleanupDelayedRefreshSources);
 
+	// Check that each refreshed local source is still intersecting its original source.
+	// If it is not, it would be leaked instead of refreshed, so we should force a full cleanup.
+	for (const FGridGenerationKey& GenerationKey : GeneratedSourcesToRemove)
+	{
+		if (!GenerationKey.IsValid())
+		{
+			continue;
+		}
+
+		const FPCGGridDescriptor GridDescriptor = GenerationKey.GetGridDescriptor();
+		const EPCGHiGenGrid Grid = GridDescriptor.GetHiGenGrid();
+		IPCGGraphExecutionSource* OriginalSource = GenerationKey.GetOriginalSource();
+		const FIntVector& GridCoords = GenerationKey.GetGridCoords();
+
+		// The unbounded grid level will always lie inside the original source, so we can skip it.
+		if (Grid == EPCGHiGenGrid::Unbounded)
+		{
+			if (OriginalSource && !OriginalSource->GetExecutionState().IsActive())
+			{
+				CleanupSource(GenerationKey, OriginalSource);
+			}
+
+			continue;
+		}
+
+		IPCGGraphExecutionSource* LocalSource = OriginalSource ? OriginalSource->GetExecutionState().GetLocalSource(GridDescriptor, GridCoords) : nullptr;
+
+		if (LocalSource)
+		{
+			const FBox OriginalBounds = OriginalSource->GetExecutionState().GetBounds();
+			const FBox LocalBounds = LocalSource->GetExecutionState().GetBounds();
+
+			if (!OriginalBounds.Intersect(LocalBounds) || !OriginalSource->GetExecutionState().IsActive())
+			{
+				CleanupSource(GenerationKey, LocalSource);
+			}
+		}
+		else
+		{
+			// If the local source could not be recovered, just clean up.
+			CleanupSource(GenerationKey, /*LocalSource=*/nullptr);
+		}
+	}
+
 	// Remove any generation keys that have been registered for deferred removal.
 	if (!GeneratedSourcesToRemove.IsEmpty())
 	{
@@ -2362,6 +2406,7 @@ void FPCGRuntimeGenScheduler::UnregisterOriginalRuntimeGenExecutionSource(UPCGCo
 
 			(*FoundRuntimeGenSource)->Cleanup(CleanupParams);
 			(*FoundRuntimeGenSource)->Unregister();
+			(*FoundRuntimeGenSource)->MarkAsGarbage();
 		}
 
 		OriginalExecutionSources.Remove(InOriginalComponent);

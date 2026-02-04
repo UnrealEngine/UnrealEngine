@@ -30,6 +30,7 @@ class UWorld;
 
 #if WITH_EDITOR
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FPCGOnPCGSourceGenerationDone, IPCGBaseSubsystem*, IPCGGraphExecutionSource*, EPCGGenerationStatus);
+DECLARE_MULTICAST_DELEGATE_OneParam(FPCGOnPCGSourceUnregistered, IPCGGraphExecutionSource*);
 #endif // WITH_EDITOR
 
 UINTERFACE()
@@ -114,6 +115,7 @@ public:
 	PCG_API virtual void OnPCGSourceGenerationDone(IPCGGraphExecutionSource* InExecutionSource, EPCGGenerationStatus InStatus);
 
 	FPCGOnPCGSourceGenerationDone& GetOnPCGSourceGenerationDone() { return OnPCGSourceGenerationDoneDelegate; }
+	FPCGOnPCGSourceUnregistered& GetOnPCGSourceUnregistered() { return OnPCGSourceUnregisteredDelegate; }
 #endif // WITH_EDITOR
 	
 protected:
@@ -133,5 +135,6 @@ protected:
 	PCG_API void SetDisableClearResults(bool bInDisableClearResults);
 
 	FPCGOnPCGSourceGenerationDone OnPCGSourceGenerationDoneDelegate;
+	FPCGOnPCGSourceUnregistered OnPCGSourceUnregisteredDelegate;
 #endif
 };

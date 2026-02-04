@@ -570,8 +570,8 @@ private:
 	 */
 	void JumpToDefinition(const UClass* Class) const;
 
-	/** Called when a PCG component unregisters. */
-	void OnComponentUnregistered(UPCGComponent* Component);
+	/** Called when a PCG execution source unregisters. */
+	void OnSourceUnregistered(IPCGGraphExecutionSource* Source);
 
 	/** Called when a component finishes executing. Useful for updating debugging tools/UIs. */
 	void OnSourceGenerationDone(IPCGBaseSubsystem* Subsystem, IPCGGraphExecutionSource* Source, EPCGGenerationStatus Status);

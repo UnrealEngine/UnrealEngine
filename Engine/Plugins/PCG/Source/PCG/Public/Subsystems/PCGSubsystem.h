@@ -52,10 +52,11 @@ class UWorld;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FPCGOnComponentGenerationCompleteOrCancelled, UPCGSubsystem*);
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FPCGOnPCGComponentUnregistered, UPCGComponent*);
-
-/** Deprecated - use FPCGOnPCGSourceGenerationDone */
+/** Deprecated 5.7 - use FPCGOnPCGSourceGenerationDone */
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FPCGOnPCGComponentGenerationDone, UPCGSubsystem*, UPCGComponent*, EPCGGenerationStatus);
+
+/** Deprecated 5.8 - use FPCGOnPCGSourceUnregistered */
+DECLARE_MULTICAST_DELEGATE_OneParam(FPCGOnPCGComponentUnregistered, UPCGComponent*);
 
 // Event triggered when GenerateAllPCGComponents is done
 DECLARE_MULTICAST_DELEGATE(FPCGOnAllComponentsGenerated);
@@ -398,14 +399,15 @@ public:
 	UE_DEPRECATED(5.8, "No longer used")
 	void NotifyLandscapeEditModeExited() {}
 
-	FPCGOnPCGComponentUnregistered OnPCGComponentUnregistered;
-
 	FPCGOnAllComponentsGenerated OnAllComponentsGenerated;
 	FPCGOnAllComponentsCleanedup OnAllComponentsCleanedup;
 	FPCGOnAllComponentsClearedLink OnAllComponentsClearedLink;
 	
 	UE_DEPRECATED(5.7, "Deprecated in favor of OnPCGSourceGenerationDone, will not be notified anymore")
 	FPCGOnPCGComponentGenerationDone OnPCGComponentGenerationDone;
+
+	UE_DEPRECATED(5.8, "Deprecated in favor of OnPCGSourceUnregistered, will not be notified anymore")
+	FPCGOnPCGComponentUnregistered OnPCGComponentUnregistered;
 
 	PCG_API void CreateMissingPartitionActors();
 

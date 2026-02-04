@@ -48,6 +48,9 @@ void UPCGRuntimeGenExecutionSource::Unregister()
 {
 	if (UPCGSubsystem* Subsystem = Cast<UPCGSubsystem>(ExecutionState.GetSubsystem()))
 	{
+#if WITH_EDITOR
+		Subsystem->GetOnPCGSourceUnregistered().Broadcast(this);
+#endif
 		Subsystem->UnregisterExecutionSource(this);
 	}
 }
@@ -567,6 +570,8 @@ void UPCGRuntimeGenExecutionSource::DestroyLocalSource(UPCGRuntimeGenExecutionSo
 		CleanupParams.bImmediate = true;
 		
 		InLocalSource->GetExecutionState().Cleanup(CleanupParams);
+		InLocalSource->Unregister();
+		InLocalSource->MarkAsGarbage();
 	}
 
 	LocalSources.Remove(InLocalSource);
