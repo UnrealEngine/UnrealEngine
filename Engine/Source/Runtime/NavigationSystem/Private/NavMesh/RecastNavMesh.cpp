@@ -61,6 +61,9 @@
 
 namespace UE::NavMesh::Private
 {
+	static bool bAllowLinkGeneration = true;
+	static FAutoConsoleVariableRef CVarAllowLinkGeneration(TEXT("ai.nav.AllowLinkGeneration"), bAllowLinkGeneration, TEXT("Set to false to force disabling link generation."), ECVF_Default);
+
 	// Max tile size in voxels. Larger than this tiles will start to get slow to build.
 	constexpr int32 ArbitraryMaxTileSizeVoxels = 1024;
 	// Min tile size on voxels. Smaller tiles than this waste computation during voxelization because the border are will be larger than usable area.
@@ -741,6 +744,11 @@ void ARecastNavMesh::CheckToDiscardSubLevelNavData(const UNavigationSystemBase& 
 	}
 }
 
+bool ARecastNavMesh::IsGeneratingLinks() const
+{
+	return bGenerateNavLinks && UE::NavMesh::Private::bAllowLinkGeneration;
+}
+
 void ARecastNavMesh::RegisterGeneratedLinksProxy()
 {
 	for (FNavLinkGenerationJumpConfig& NavLinkJumpConfig : NavLinkJumpConfigs)
@@ -838,8 +846,7 @@ void ARecastNavMesh::PostRegisterAllComponents()
 
 	// Create and register link proxy if enabled.
 
-	const FRecastNavMeshGenerator* MyGenerator = static_cast<FRecastNavMeshGenerator*>(GetGenerator());
-	if (MyGenerator && MyGenerator->IsGeneratingLinks())
+	if (IsGeneratingLinks())
 	{
 		for (FNavLinkGenerationJumpConfig& NavLinkJumpConfig : NavLinkJumpConfigs)
 		{

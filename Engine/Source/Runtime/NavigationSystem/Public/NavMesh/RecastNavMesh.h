@@ -1518,6 +1518,7 @@ protected:
 
 	NAVIGATIONSYSTEM_API void CheckToDiscardSubLevelNavData(const UNavigationSystemBase& NavSys);
 	
+	bool IsGeneratingLinks() const;
 	void RegisterGeneratedLinksProxy();
 	void UnregisterGeneratedLinksProxy();
 
