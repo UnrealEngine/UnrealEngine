@@ -2,6 +2,7 @@
 
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using EpicGames.Core;
 
 namespace UnrealBuildBase
@@ -17,33 +18,27 @@ namespace UnrealBuildBase
 		Mutex? _globalMutex;
 
 		/// <summary>
+		/// A single-threaded scheduler to run the mutex acquire / release on, to make this class safe for use within an async context.
+		/// </summary>
+		SingleThreadTaskScheduler _scheduler = new();
+
+		/// <summary>
 		/// Constructor. Attempts to acquire the global mutex
 		/// </summary>
 		/// <param name="mutexName">Name of the mutex to acquire</param>
 		/// <param name="bWaitMutex">Allow waiting for the mutex to be acquired</param>
 		public GlobalSingleInstanceMutex(string mutexName, bool bWaitMutex)
 		{
-			// Try to create the mutex, with it initially locked
-			bool bCreatedMutex;
-			_globalMutex = new Mutex(true, mutexName, out bCreatedMutex);
-
-			// If we didn't create the mutex, we can wait for it or fail immediately
-			if (!bCreatedMutex)
+			try
 			{
-				if (bWaitMutex)
-				{
-					try
-					{
-						_globalMutex.WaitOne();
-					}
-					catch (AbandonedMutexException)
-					{
-					}
-				}
-				else
-				{
-					throw new BuildLogEventException(new CompilationResultException(CompilationResult.ConflictingInstance), "A conflicting instance of {Mutex} is already running.", mutexName);
-				}
+				RunActionOnScheduler(() => GetMutex(mutexName, bWaitMutex));
+			}
+			catch
+			{
+				// If we can't construct the object fully then we should dispose our resources otherwise they would leak.
+				_globalMutex?.Dispose();
+				_scheduler.Dispose();
+				throw;
 			}
 		}
 
@@ -82,9 +77,41 @@ namespace UnrealBuildBase
 		{
 			if (disposing)
 			{
-				_globalMutex?.ReleaseMutex();
+				RunActionOnScheduler(() => _globalMutex?.ReleaseMutex());
 				_globalMutex?.Dispose();
 				_globalMutex = null;
+				_scheduler.Dispose();
+			}
+		}
+
+		private void RunActionOnScheduler(Action action)
+		{
+			Task getMutexTask = Task.Factory.StartNew(action, CancellationToken.None, TaskCreationOptions.None, _scheduler);
+			getMutexTask.GetAwaiter().GetResult();
+		}
+
+		private void GetMutex(string mutexName, bool bWaitMutex)
+		{
+			// Try to create the mutex, with it initially locked
+			_globalMutex = new Mutex(true, mutexName, out bool bCreatedMutex);
+
+			// If we didn't create the mutex, we can wait for it or fail immediately
+			if (!bCreatedMutex)
+			{
+				if (bWaitMutex)
+				{
+					try
+					{
+						_globalMutex.WaitOne();
+					}
+					catch (AbandonedMutexException)
+					{
+					}
+				}
+				else
+				{
+					throw new BuildLogEventException(new CompilationResultException(CompilationResult.ConflictingInstance), "A conflicting instance of {Mutex} is already running.", mutexName);
+				}
 			}
 		}
 	}
