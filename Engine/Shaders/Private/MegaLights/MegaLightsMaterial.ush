@@ -84,6 +84,7 @@ struct FMegaLightsMaterial
 	#elif SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
 	uint ClosureIndex;
 	float PDF;
+	FSubstrateSubsurfaceHeader SSSHeader;
 	FSubstrateBSDF BSDF;
 	float3x3 BSDFTangentBasis;
 	float BSDFAO;
@@ -207,6 +208,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 		FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(ScreenCoord, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 		FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
 
+		Out.SSSHeader = SubstrateLoadSubsurfaceHeader(Substrate.MaterialTextureArray, Substrate.FirstSliceStoringSubstrateSSSData, ScreenCoord);
 		Out.bIsValid = SubstratePixelHeader.IsSubstrateMaterial();
 		Out.bIsSimple = SubstratePixelHeader.IsSimpleMaterial();
 		Out.bIsSingle = SubstratePixelHeader.IsSingleMaterial();

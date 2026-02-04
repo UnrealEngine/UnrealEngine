@@ -13,7 +13,7 @@
 #define USE_LIGHT_FUNCTION_ATLAS 1
 
 // #MEGALIGHTS_TODO: implement two-sided and transmission path for Substrate
-#if INPUT_TYPE == 0 && SUBSTRATE_GBUFFER_FORMAT != 1
+#if INPUT_TYPE == 0
 	#define USE_TRANSMISSION 1
 	#define SUBSTRATE_SSS_TRANSMISSION 1
 #endif

@@ -377,21 +377,7 @@ void Main(
 			#if SUBSTRATE_GBUFFER_FORMAT==1
 				const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(SVPos.xy, 0)));
 				const float3 WorldNormal = TopLayerData.WorldNormal;
-
-				FTransmissionProfileParams TransmissionParams = InitTransmissionProfileParams();
-				if (SSSType == SSS_TYPE_DIFFUSION_PROFILE)
-				{
-					TransmissionParams = GetTransmissionProfileParams(SubstrateSubSurfaceHeaderGetProfileId(SSSHeader));
-				}
-				else if (SSSType == SSS_TYPE_DIFFUSION)
-				{
-					//For per pixel diffusion, use default transmission parameters (only NormalScale & ExtinctionScale are used)
-					const float3 ColoredMFP = SubstrateSubSurfaceHeaderGetMFP(SSSHeader);
-					const float GreyMFP    = SubstrateShadowColoredMFPToGreyScaleMFP(ColoredMFP);
-					const float Extinction  = SubstrateShadowMFPToExtinction(GreyMFP);
-					TransmissionParams.ExtinctionScale = Extinction;
-				}
-
+				FTransmissionProfileParams TransmissionParams = GetSubstrateSubsurfaceTransmissionProfileParams(SSSType, SSSHeader);
 			#else // SUBSTRATE_GBUFFER_FORMAT==1
 				float3 WorldNormal = GBufferData.WorldNormal;
 				FTransmissionProfileParams TransmissionParams = GetTransmissionProfileParams(ExtractSubsurfaceProfileInt(GBufferData));
@@ -576,20 +562,7 @@ void MainOnePassPointLightPS(
 
 	const bool IsSubsurfaceProfile = SubstrateSubSurfaceHeaderGetUseDiffusion(SSSHeader);
 	const float3 WorldNormal = TopLayerData.WorldNormal;
-
-	FTransmissionProfileParams TransmissionParams = InitTransmissionProfileParams();
-	if (SSSType == SSS_TYPE_DIFFUSION_PROFILE)
-	{
-		TransmissionParams = GetTransmissionProfileParams(SubstrateSubSurfaceHeaderGetProfileId(SSSHeader));
-	}
-	else if (SSSType == SSS_TYPE_DIFFUSION)
-	{
-		//For per pixel diffusion, use default transmission parameters (only NormalScale & ExtinctionScale are used)
-		const float3 ColoredMFP = SubstrateSubSurfaceHeaderGetMFP(SSSHeader);
-		const float GreyMFP     = SubstrateShadowColoredMFPToGreyScaleMFP(ColoredMFP);
-		const float Extinction  = SubstrateShadowMFPToExtinction(GreyMFP);
-		TransmissionParams.ExtinctionScale = Extinction;
-	}
+	FTransmissionProfileParams TransmissionParams = GetSubstrateSubsurfaceTransmissionProfileParams(SSSType, SSSHeader);
 
 #else // SUBSTRATE_GBUFFER_FORMAT==1
 

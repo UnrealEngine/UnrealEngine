@@ -309,3 +309,20 @@ FSubsurfaceOpacityMFP SubstrateGetSubsurfaceOpacityMFP(FSubstrateSubsurfaceHeade
 	return SubsurfaceOpacityMFP;
 }
 
+FTransmissionProfileParams GetSubstrateSubsurfaceTransmissionProfileParams(uint InSSSType, FSubstrateSubsurfaceHeader InSSSHeader)
+{
+	FTransmissionProfileParams Out = InitTransmissionProfileParams();
+	if (InSSSType == SSS_TYPE_DIFFUSION_PROFILE)
+	{
+		Out = GetTransmissionProfileParams(SubstrateSubSurfaceHeaderGetProfileId(InSSSHeader));
+	}
+	else if (InSSSType == SSS_TYPE_DIFFUSION)
+	{
+		//For per pixel diffusion, use default transmission parameters (only NormalScale & ExtinctionScale are used)
+		const float3 ColoredMFP = SubstrateSubSurfaceHeaderGetMFP(InSSSHeader);
+		const float GreyMFP    = SubstrateShadowColoredMFPToGreyScaleMFP(ColoredMFP);
+		const float Extinction  = SubstrateShadowMFPToExtinction(GreyMFP);
+		Out.ExtinctionScale = Extinction;
+	}
+	return Out;
+}
