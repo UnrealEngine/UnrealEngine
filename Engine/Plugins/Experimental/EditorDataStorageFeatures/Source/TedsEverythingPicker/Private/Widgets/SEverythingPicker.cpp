@@ -10,6 +10,29 @@
 
 namespace UE::Editor::DataStorage::Picker
 {
+	SLATE_IMPLEMENT_WIDGET(SEverythingPicker)
+	void SEverythingPicker::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+	{
+		SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, WidthOverride, EInvalidateWidgetReason::Layout);
+		SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, HeightOverride, EInvalidateWidgetReason::Layout);
+		SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, MinDesiredWidth, EInvalidateWidgetReason::Layout);
+		SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, MinDesiredHeight, EInvalidateWidgetReason::Layout);
+		SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, MaxDesiredWidth, EInvalidateWidgetReason::Layout);
+		SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, MaxDesiredHeight, EInvalidateWidgetReason::Layout);
+	}
+
+	SEverythingPicker::SEverythingPicker()
+		: WidthOverride(*this, 350.0f)
+		, HeightOverride(*this, 300.0f)
+		, MinDesiredWidth(*this)
+		, MinDesiredHeight(*this)
+		, MaxDesiredWidth(*this)
+		, MaxDesiredHeight(*this)
+	{
+	}
+
+	SEverythingPicker::~SEverythingPicker() = default;
+
 	TAutoConsoleVariable<bool> CVarPickerSystemEnabled(
 		TEXT("TEDS.Feature.PickerEnabled"),
 		false, // Defaulting to false until we hit feature parity (search bar, custom filtering, etc.)
@@ -17,10 +40,16 @@ namespace UE::Editor::DataStorage::Picker
 
 	void SEverythingPicker::Construct(const FArguments& InArgs)
 	{
+		SetWidthOverride(InArgs._WidthOverride);
+		SetHeightOverride(InArgs._HeightOverride);
+
+		SetMinDesiredWidth(InArgs._MinDesiredWidth);
+		SetMinDesiredHeight(InArgs._MinDesiredHeight);
+		SetMaxDesiredWidth(InArgs._MaxDesiredWidth);
+		SetMaxDesiredHeight(InArgs._MaxDesiredHeight);
+
 		ContextTabs = SNew(SHorizontalBox);
 		ContextTabViews = SNew(SWidgetSwitcher);
-
-		static const FVector2D PickerWindowSize(350.0f, 300.0f);
 
 		FMenuBuilder MenuBuilder(true, nullptr);
 
@@ -34,9 +63,13 @@ namespace UE::Editor::DataStorage::Picker
 			}
 
 			MenuContent =
-				SNew(SBox)
-				.WidthOverride(static_cast<float>(PickerWindowSize.X))
-				.HeightOverride(static_cast<float>(PickerWindowSize.Y))
+				SAssignNew(ContainerBox, SBox)
+				.WidthOverride(WidthOverride.Get())
+				.HeightOverride(HeightOverride.Get())
+				.MinDesiredWidth(MinDesiredWidth.Get())
+				.MinDesiredHeight(MinDesiredHeight.Get())
+				.MaxDesiredWidth(MaxDesiredWidth.Get())
+				.MaxDesiredHeight(MaxDesiredHeight.Get())
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot()
@@ -124,6 +157,66 @@ namespace UE::Editor::DataStorage::Picker
 
 		ActiveContextId = ContextId;
 		ContextTabViews->SetActiveWidgetIndex(ActiveContextId);
+	}
+
+	void SEverythingPicker::SetWidthOverride(TAttribute<FOptionalSize> InWidthOverride)
+	{
+		WidthOverride.Assign(*this, InWidthOverride);
+
+		if (ContainerBox)
+		{
+			ContainerBox->SetWidthOverride(WidthOverride.Get());
+		}
+	}
+
+	void SEverythingPicker::SetHeightOverride(TAttribute<FOptionalSize> InHeightOverride)
+	{
+		HeightOverride.Assign(*this, InHeightOverride);
+
+		if (ContainerBox)
+		{
+			ContainerBox->SetHeightOverride(HeightOverride.Get());
+		}
+	}
+
+	void SEverythingPicker::SetMinDesiredWidth(TAttribute<FOptionalSize> InMinDesiredWidth)
+	{
+		MinDesiredWidth.Assign(*this, InMinDesiredWidth);
+
+		if (ContainerBox)
+		{
+			ContainerBox->SetMinDesiredWidth(MinDesiredWidth.Get());
+		}
+	}
+
+	void SEverythingPicker::SetMinDesiredHeight(TAttribute<FOptionalSize> InMinDesiredHeight)
+	{
+		MinDesiredHeight.Assign(*this, InMinDesiredHeight);
+
+		if (ContainerBox)
+		{
+			ContainerBox->SetMinDesiredHeight(MinDesiredHeight.Get());
+		}
+	}
+
+	void SEverythingPicker::SetMaxDesiredWidth(TAttribute<FOptionalSize> InMaxDesiredWidth)
+	{
+		MaxDesiredWidth.Assign(*this, InMaxDesiredWidth);
+
+		if (ContainerBox)
+		{
+			ContainerBox->SetMaxDesiredWidth(MaxDesiredWidth.Get());
+		}
+	}
+
+	void SEverythingPicker::SetMaxDesiredHeight(TAttribute<FOptionalSize> InMaxDesiredHeight)
+	{
+		MaxDesiredHeight.Assign(*this, InMaxDesiredHeight);
+
+		if (ContainerBox)
+		{
+			ContainerBox->SetMaxDesiredHeight(MaxDesiredHeight.Get());
+		}
 	}
 }
 
