@@ -14,6 +14,13 @@ class SWidget;
 class UEdGraphPin;
 struct FSlateBrush;
 
+
+template <>
+struct TWidgetTypeTraits<class SGraphPinExec>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SGraphPinExec : public SGraphPin
 {
 public:

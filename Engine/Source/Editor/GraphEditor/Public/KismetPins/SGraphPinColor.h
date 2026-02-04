@@ -18,6 +18,12 @@ class UEdGraphPin;
 struct FGeometry;
 struct FPointerEvent;
 
+template <>
+struct TWidgetTypeTraits<class SGraphPinColor>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SGraphPinColor : public SGraphPin
 {
 public:

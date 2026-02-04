@@ -15,13 +15,19 @@
 class SWidget;
 class UEdGraphPin;
 
+template <>
+struct TWidgetTypeTraits<class SGraphPinString>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SGraphPinString : public SGraphPin
 {
 public:
 	SLATE_BEGIN_ARGS(SGraphPinString) {}
 	SLATE_END_ARGS()
 
-		UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
+	UE_API void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);
 
 protected:
 	//~ Begin SGraphPin Interface

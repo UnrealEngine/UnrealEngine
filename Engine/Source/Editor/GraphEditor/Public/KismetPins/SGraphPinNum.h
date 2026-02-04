@@ -12,6 +12,15 @@
 #include "SGraphPin.h"
 
 template <typename NumericType>
+class SGraphPinNum;
+
+template <typename NumericType>
+struct TWidgetTypeTraits<SGraphPinNum<NumericType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+template <typename NumericType>
 class SGraphPinNum : public SGraphPin
 {
 public:
