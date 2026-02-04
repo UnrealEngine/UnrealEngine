@@ -366,7 +366,14 @@ TUniquePtr<const IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateConst
 	{
 		auto MakeConstAccessor = [InAttribute, InMetadata]<typename T>(T) -> TUniquePtr<const IPCGAttributeAccessor>
 		{
-			return MakeUnique<const FPCGAttributeAccessor<T>>(static_cast<const FPCGMetadataAttribute<T>*>(InAttribute), InMetadata);
+			if (InAttribute->IsGeneric())
+			{
+				return MakeUnique<const FPCGAttributeGenericAccessor<T>>(static_cast<const FPCGMetadataAttributeGeneric*>(InAttribute), InMetadata);
+			}
+			else
+			{
+				return MakeUnique<const FPCGAttributeAccessor<T>>(static_cast<const FPCGMetadataAttribute<T>*>(InAttribute), InMetadata);
+			}
 		};
 		
 		return PCGMetadataAttribute::CallbackWithRightType(InAttribute->GetTypeId(), MakeConstAccessor);
@@ -443,7 +450,14 @@ TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessor(FP
 	{
 		auto MakeAccessor = [InAttribute, InMetadata]<typename T>(T) -> TUniquePtr<IPCGAttributeAccessor>
 		{
-			return MakeUnique<FPCGAttributeAccessor<T>>(static_cast<FPCGMetadataAttribute<T>*>(InAttribute), InMetadata);
+			if (InAttribute->IsGeneric())
+			{
+				return MakeUnique<FPCGAttributeGenericAccessor<T>>(static_cast<FPCGMetadataAttributeGeneric*>(InAttribute), InMetadata);
+			}
+			else
+			{
+				return MakeUnique<FPCGAttributeAccessor<T>>(static_cast<FPCGMetadataAttribute<T>*>(InAttribute), InMetadata);
+			}
 		};
 		
 		return PCGMetadataAttribute::CallbackWithRightType(InAttribute->GetTypeId(), MakeAccessor);
