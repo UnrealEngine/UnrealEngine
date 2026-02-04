@@ -50,7 +50,6 @@
 #include "RenderUtils.h"
 #include "MaterialShared.h"
 #include "SColorGradientEditor.h"
-#include "SWarningOrErrorBox.h"
 
 
 #define LOCTEXT_NAMESPACE "MaterialEditor"
@@ -842,43 +841,10 @@ TSharedRef<class IDetailCustomization> FMaterialDetailCustomization::MakeInstanc
 	return MakeShareable( new FMaterialDetailCustomization );
 }
 
-static void HandleNewMaterialTranslatorToggleProperty(IDetailLayoutBuilder& DetailLayout, IDetailCategoryBuilder& MaterialCategory, TSharedRef<IPropertyHandle>& PropertyHandle)
+void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& DetailLayout )
 {
 	static const auto CVarMaterialTranslatorEnableNew = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Material.Translator.EnableNew"));
-	
-	// If cvar isn't enabled, hide the property instead.
-	if (!CVarMaterialTranslatorEnableNew->GetValueOnAnyThread())
-	{
-		DetailLayout.HideProperty(PropertyHandle);
-		return;
-	}
-	
-	const FText WarningText = LOCTEXT(
-		"NewMaterialTranslatorWarning",
-		"The new material translator is enabled for this material. This path is still experimental and incomplete. Please do not use it for production."
-	);
 
-	MaterialCategory.AddCustomRow(WarningText)
-		.WholeRowContent()
-		[
-			SNew(SBox)
-				.Padding(FMargin(0.f, 4.f))
-				.Visibility_Lambda([PropertyHandle]()
-					{
-						bool bEnabled = false;
-						PropertyHandle->GetValue(bEnabled);
-						return bEnabled ? EVisibility::Visible : EVisibility::Collapsed;
-					})
-				[
-					SNew(SWarningOrErrorBox)
-						.MessageStyle(EMessageStyle::Warning)
-						.Message(WarningText)
-				]
-		];
-}
-
-void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& DetailLayout )
-{	
 	TArray<TWeakObjectPtr<UObject> > Objects;
 	DetailLayout.GetObjectsBeingCustomized( Objects );
 
@@ -949,9 +915,9 @@ void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& Detai
 					}));
 			}
 
-			if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGenerator))
+			if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGenerator) && !CVarMaterialTranslatorEnableNew->GetValueOnAnyThread())
 			{
-				HandleNewMaterialTranslatorToggleProperty(DetailLayout, MaterialCategory, PropertyHandle);
+				DetailLayout.HideProperty(PropertyHandle);
 			}
 
 #if WITH_EDITORONLY_DATA
@@ -1055,6 +1021,8 @@ TSharedRef<class IDetailCustomization> FMaterialFunctionDetailCustomization::Mak
 
 void FMaterialFunctionDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 {
+	static const auto CVarMaterialTranslatorEnableNew = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Material.Translator.EnableNew"));
+
 	// MaterialFunction category
 	{
 		IDetailCategoryBuilder& MaterialCategory = DetailLayout.EditCategory(TEXT("MaterialFunction"));
@@ -1067,10 +1035,9 @@ void FMaterialFunctionDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 			FProperty* Property = PropertyHandle->GetProperty();
 			FName PropertyName = Property->GetFName();
 
-			if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGenerator))
+			if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bEnableNewHLSLGenerator) && !CVarMaterialTranslatorEnableNew->GetValueOnAnyThread())
 			{
-				HandleNewMaterialTranslatorToggleProperty(DetailLayout, MaterialCategory, PropertyHandle);
-				break;
+				DetailLayout.HideProperty(PropertyHandle);
 			}
 		}
 	}

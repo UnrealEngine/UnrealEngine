@@ -123,7 +123,7 @@ UMaterialGraphNode_Base* FindGraphNodeForObject(const UObject* Object)
 
 void UMaterialGraph::UpdatePinTypes()
 {
-	if (Material->IsUsingNewHLSLGenerator())
+	if (Material->IsUsingNewTranslatorPrototype())
 	{
 		const FMaterialInsights* Insight = Material->MaterialInsight.Get();
 		if (!Insight)

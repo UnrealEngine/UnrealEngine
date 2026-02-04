@@ -557,8 +557,6 @@ public:
 #endif
 
 	ENGINE_API bool IsUsingNewHLSLGenerator() const;
-	
-	UE_DEPRECATED(5.8, "Use IsUsingNewHLSLGenerator instead")
 	ENGINE_API bool IsUsingNewTranslatorPrototype() const;
 
 	ENGINE_API const FSubstrateCompilationConfig& GetSubstrateCompilationConfig() const;
