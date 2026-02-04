@@ -3,7 +3,9 @@
 #pragma once
 
 #include "SMetaHumanCharacterEditorToolView.h"
+#include "UI/Widgets/SMetaHumanCharacterEditorTileView.h"
 
+enum class EMetaHumanCharacterEyesIrisPattern : uint8;
 using FEyePresetItemPtr = TSharedPtr<struct FEyePresetItem>;
 
 struct FSlateBrush;
@@ -55,4 +57,6 @@ private:
 	// List of preset items to display in the Preset Tile View
 	TArray<FEyePresetItemPtr> PresetItems;
 
+	/** Iris Pattern Tile View Widget. */
+	TSharedPtr<SMetaHumanCharacterEditorTileView<EMetaHumanCharacterEyesIrisPattern>> IrisPatternTileView;
 };

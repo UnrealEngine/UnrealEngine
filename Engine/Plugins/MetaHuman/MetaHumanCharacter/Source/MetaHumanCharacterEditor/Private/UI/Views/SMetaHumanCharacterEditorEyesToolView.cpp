@@ -138,12 +138,28 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewPre
 								.Image(&Item->Brush)
 						];
 				})
-				.OnMouseButtonDoubleClick_Lambda([this](FEyePresetItemPtr Item)
+				.OnMouseButtonDoubleClick_Lambda([this, EyesToolProperties](FEyePresetItemPtr Item)
 				{
 					if (Item.IsValid())
 					{
 						UMetaHumanCharacterEditorEyesTool* EyeTool = CastChecked<UMetaHumanCharacterEditorEyesTool>(Tool);
 						EyeTool->SetEyesFromPreset(Item->Preset.EyesSettings);
+
+						if (IrisPatternTileView.IsValid())
+						{
+							const TSharedPtr<STileView<TSharedPtr<EMetaHumanCharacterEyesIrisPattern>>> TileView = IrisPatternTileView->GetTileView();
+							if (TileView.IsValid())
+							{
+								for (const TSharedPtr<EMetaHumanCharacterEyesIrisPattern>& TileViewItem: IrisPatternTileView->GetTileViewItems())
+								{
+									if (*TileViewItem == EyesToolProperties->Eye.Iris.IrisPattern)
+									{
+										TileView->SetSelection(TileViewItem);
+										break;
+									}
+								}
+							}
+						}
 					}
 				})
 			]
@@ -229,7 +245,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorEyesToolView::CreateEyesToolViewIri
 			.Padding(4.f)
 			.AutoHeight()
 			[
-				SNew(SMetaHumanCharacterEditorTileView<EMetaHumanCharacterEyesIrisPattern>)
+				SAssignNew(IrisPatternTileView, SMetaHumanCharacterEditorTileView<EMetaHumanCharacterEyesIrisPattern>)
 				.OnGetSlateBrush(this, &SMetaHumanCharacterEditorEyesToolView::GetIrisSectionBrush)
 				.OnSelectionChanged(this, &SMetaHumanCharacterEditorEyesToolView::OnEnumPropertyValueChanged, IrisPatternProperty, (void*) IrisProperties)
 				.InitiallySelectedItem(IrisProperties->IrisPattern)

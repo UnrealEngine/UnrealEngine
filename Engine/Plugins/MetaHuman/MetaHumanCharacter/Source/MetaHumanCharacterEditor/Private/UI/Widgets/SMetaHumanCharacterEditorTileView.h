@@ -115,6 +115,16 @@ public:
 		}
 	}
 
+	TSharedPtr<STileView<TSharedPtr<TEnum>>> GetTileView() const
+	{
+		return TileView;
+	}
+
+	const TArray<TSharedPtr<TEnum>>& GetTileViewItems() const
+	{
+		return TileViewItems;
+	}
+
 private:
 	/** Called to generate the Tile View's tile widgets. */
 	TSharedRef<ITableRow> OnGenerateTile(TSharedPtr<TEnum>InItem, const TSharedRef<class STableViewBase>& InOwnerTable) const
