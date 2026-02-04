@@ -545,14 +545,14 @@ public:
 
 	ENGINE_API virtual const FMaterialCachedExpressionData& GetCachedExpressionData(TMicRecursionGuard RecursionGuard = TMicRecursionGuard()) const;
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 	/** @return The Index at which the given texture is present in the editor only Default Textures array. */
 	ENGINE_API int32 GetDefaultTextureIdx(UObject* InTexture) const;
 
 	/** @return Whether the given texture is present in the editor only Default Textures. */
 	ENGINE_API bool ContainsDefaultTexture(UObject* InTexture) const;
 
-	/** @return The array of default textures present in editor. */
+	/** @return The array of default textures. */
 	ENGINE_API const TArray<TObjectPtr<UObject>>& GetDefaultTextures() const;
 #endif
 

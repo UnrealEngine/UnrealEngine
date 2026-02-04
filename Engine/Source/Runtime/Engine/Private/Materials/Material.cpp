@@ -4762,24 +4762,20 @@ void UMaterial::DumpDebugInfo(FOutputDevice& OutputDevice) const
 
 TObjectPtr<UObject> UMaterial::GetDefaultTextureAtIdx(const int32 InIdx, TMicRecursionGuard RecursionGuard)
 {
-#if WITH_EDITORONLY_DATA
-	const TArray<TObjectPtr<UObject>>& UsedTextures = GetDefaultTextures();
-#else
-	const TArray<TObjectPtr<UObject>>& UsedTextures = ReferencedDefaultTextures;
-#endif
+	const TArrayView<const TObjectPtr<UObject>> UsedDefaultTextures = GetReferencedTextures();
 
-	if (!UsedTextures.IsValidIndex(InIdx))
+	if (!UsedDefaultTextures.IsValidIndex(InIdx))
 	{
 		static bool bWarnedOnce = false;
 		if (!bWarnedOnce)
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("%s: Requesting an invalid TextureIndex! (%u / %u)"), *GetName(), InIdx, UsedTextures.Num());
+			UE_LOG(LogMaterial, Warning, TEXT("%s: Requesting an invalid TextureIndex! (%u / %u)"), *GetName(), InIdx, UsedDefaultTextures.Num());
 			bWarnedOnce = true;
 		}
 		return nullptr;
 	}
 
-	return UsedTextures[InIdx];
+	return UsedDefaultTextures[InIdx];
 }
 
 void UMaterial::SaveShaderStableKeys(const class ITargetPlatform* TP)

@@ -272,7 +272,7 @@ struct FMaterialCachedExpressionData
 	void GetAllGlobalParametersOfType(EMaterialParameterType Type, TMap<FMaterialParameterInfo, FMaterialParameterMetadata>& OutParameters) const;
 	void GetAllGlobalParameterInfoOfType(EMaterialParameterType Type, TArray<FMaterialParameterInfo>& OutParameterInfo, TArray<FGuid>& OutParameterIds) const;
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 	/** @return The index at which the given texture sits in the default textures array or INDEX_NONE if not present. */
 	int32 GetDefaultTextureIdx(UObject* InTexture) const;
 #endif

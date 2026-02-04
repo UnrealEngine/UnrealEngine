@@ -312,7 +312,7 @@ const FMaterialCachedExpressionData& UMaterialInterface::GetCachedExpressionData
 	return LocalData ? *LocalData : FMaterialCachedExpressionData::EmptyData;
 }
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 int32 UMaterialInterface::GetDefaultTextureIdx(UObject* InTexture) const
 {
 	const FMaterialCachedExpressionData& UsedCachedData = GetCachedExpressionData();
@@ -329,7 +329,7 @@ const TArray<TObjectPtr<UObject>>& UMaterialInterface::GetDefaultTextures() cons
 	const FMaterialCachedExpressionData& UsedCachedData = GetCachedExpressionData();
 	return UsedCachedData.EditorOnlyData->EditorReferencedDefaultTextures;
 }
-#endif // WITH_EDITOR
+#endif // WITH_EDITORONLY_DATA
 
 bool UMaterialInterface::IsUsingNewHLSLGenerator() const
 {

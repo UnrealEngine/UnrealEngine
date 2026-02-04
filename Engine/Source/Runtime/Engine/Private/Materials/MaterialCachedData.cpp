@@ -1135,7 +1135,7 @@ void FMaterialCachedExpressionData::GetAllGlobalParameterInfoOfType(EMaterialPar
 	}
 }
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 int32 FMaterialCachedExpressionData::GetDefaultTextureIdx(UObject* InTexture) const
 {
 	return EditorOnlyData->EditorReferencedDefaultTextures.Find(TObjectPtr<UObject>(InTexture));
