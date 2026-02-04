@@ -497,6 +497,7 @@ private:
         case EAstNodeType::Ir_ArrayUnsafeCall:
         case EAstNodeType::Ir_ConvertToDynamic:
         case EAstNodeType::Ir_ConvertFromDynamic:
+        case EAstNodeType::Ir_DataOfDynamic:
         default:
             // Use an ensure here to report an error to crash reporter, but (hopefully) not crash the entire process.
             ULANG_ENSUREF(false, "Tried to generate IR for unknown node type: %s", AstNode.GetErrorDesc().AsCString());
@@ -519,7 +520,7 @@ private:
         {
             IrNode->IrSetResultType(AstNode.GetResultType(*_SemanticProgram));
         }
-		IrNode->_Attributes = AstNode._Attributes;
+        IrNode->_Attributes = AstNode._Attributes;
         return IrNode;
     }
 
@@ -1546,12 +1547,35 @@ private:
         {
             IrContext = GenNodeUnlessModule(Move(Context.AsRef()));
         }
-        TSRef<CExprIdentifierData> IrNode = NewIrNode<CExprIdentifierData>(
+        TSRef<CExpressionBase> IrNode = NewIrNode<CExprIdentifierData>(
             _Program,
             OverriddenPrototypeDefinition,
             Move(IrContext),
             GenNode(AstNode.Qualifier()));
-        return CoerceToType(Move(IrNode.As<CExpressionBase>()), ResultType);
+        if (const CReferenceType* ResultReferenceType = ResultType->GetNormalType().AsNullable<CReferenceType>())
+        {
+            IrNode->IrSetResultType(&_Program.GetOrCreateReferenceType(
+                OverriddenPrototypeDefinition._NegativeType,
+                OverriddenPrototypeDefinition.GetType()));
+            if (_TargetVM == SBuildParams::EWhichVM::BPVM)
+            {
+                // Type used by `ApplyTypeToExpression` when analyzing data
+                // definitions and used as the underlying representation.
+                const CNormalType& PositiveSourceType = SemanticTypeUtils::Canonicalize(*OverriddenPrototypeDefinition.GetType()).GetNormalType();
+                // Type possible given all writes.
+                const CNormalType& PositiveResultType = SemanticTypeUtils::Canonicalize(*ResultReferenceType->PositiveValueType()).GetNormalType();
+                // If the representation boxes but the use does not, unbox to a
+                // pointer into the boxed value.
+                if (PositiveSourceType.GetKind() == ETypeKind::Any && PositiveResultType.GetKind() != ETypeKind::Any)
+                {
+                    IrNode = NewIrNode<CIrDataOfDynamic>(Move(IrNode));
+                    IrNode->IrSetResultType(ResultType);
+                }
+            }
+            return IrNode;
+        }
+        IrNode->IrSetResultType(OverriddenPrototypeDefinition.GetType());
+        return CoerceToType(Move(IrNode), ResultType);
     }
 
     TSRef<CExprIdentifierTypeAlias>GenIdentifierTypeAlias(CExprIdentifierTypeAlias& AstNode)
@@ -1886,14 +1910,37 @@ private:
                 Move(IrNode));
         }
 
-        return CoerceToType(
-            Move(IrNode),
-            AstNode._NegativeType);
+        return CoerceToType(Move(IrNode), AstNode.GetResultType(_Program));
     }
 
-    TSRef<CExprPointerToReference> GenPointerToReference(CExprPointerToReference& AstNode)
+    TSRef<CExpressionBase> GenPointerToReference(CExprPointerToReference& AstNode)
     {
-        TSRef<CExprPointerToReference> IrNode = NewIrNode<CExprPointerToReference>(GenNode(*AstNode.Operand()));
+        TSRef<CExpressionBase> IrNodeOperand = GenNode(*AstNode.Operand());
+        const CPointerType& SourcePointerType = IrNodeOperand->IrGetResultType()->GetNormalType().AsChecked<CPointerType>();
+
+        TSRef<CExpressionBase> IrNode = NewIrNode<CExprPointerToReference>(Move(IrNodeOperand));
+        IrNode->IrSetResultType(&_Program.GetOrCreateReferenceType(
+            SourcePointerType.NegativeValueType(),
+            SourcePointerType.PositiveValueType()));
+
+        if (_TargetVM == SBuildParams::EWhichVM::BPVM)
+        {
+            const CTypeBase* ResultType = AstNode.GetResultType(_Program);
+            const CReferenceType& ResultReferenceType = ResultType->GetNormalType().AsChecked<CReferenceType>();
+            // Type used by `ApplyTypeToExpression` when analyzing data
+            // definitions and used as the underlying representation.
+            const CNormalType& PositiveSourceType = SemanticTypeUtils::Canonicalize(*SourcePointerType.PositiveValueType()).GetNormalType();
+            // Type possible given all writes, i.e. the instantiated type.
+            const CNormalType& PositiveResultType = SemanticTypeUtils::Canonicalize(*ResultReferenceType.PositiveValueType()).GetNormalType();
+            // If the representation boxes but the use does not, unbox to a
+            // pointer into the boxed value.
+            if (PositiveSourceType.GetKind() == ETypeKind::Any && PositiveResultType.GetKind() != ETypeKind::Any)
+            {
+                IrNode = NewIrNode<CIrDataOfDynamic>(Move(IrNode));
+                IrNode->IrSetResultType(ResultType);
+            }
+        }
+
         return IrNode;
     }
 
@@ -1901,10 +1948,11 @@ private:
     {
         CScope* Scope = AstNode._LiveScope ? AstNode._LiveScope : _Scope;
         TGuardValue<CScope*> ScopeGuard(_Scope, Scope);
-        return NewIrNode<CExprSet>(
-            AstNode._bIsLive,
-            AstNode._LiveScope,
-            GenNode(*AstNode.Operand()));
+        TSRef<CExpressionBase> IrNodeOperand = GenNode(*AstNode.Operand());
+        const CReferenceType& SourceType = IrNodeOperand->IrGetResultType()->GetNormalType().AsChecked<CReferenceType>();
+        TSRef<CExprSet> IrNode = NewIrNode<CExprSet>(AstNode._bIsLive, AstNode._LiveScope, Move(IrNodeOperand));
+        IrNode->IrSetResultType(&SourceType);
+        return IrNode;
     }
 
     TSRef<CExprNewPointer> GenNewPointer(CExprNewPointer& AstNode)
@@ -1919,7 +1967,10 @@ private:
 
     TSRef<CExprReferenceToValue> GenReferenceToValue(CExprReferenceToValue& AstNode)
     {
-        TSRef<CExprReferenceToValue> IrNode = NewIrNode<CExprReferenceToValue>(GenNode(*AstNode.Operand()));
+        TSRef<CExpressionBase> IrNodeOperand = GenNode(*AstNode.Operand());
+        const CReferenceType& IrNodeOperandResultType = IrNodeOperand->IrGetResultType()->GetNormalType().AsChecked<CReferenceType>();
+        TSRef<CExprReferenceToValue> IrNode = NewIrNode<CExprReferenceToValue>(Move(IrNodeOperand));
+        IrNode->IrSetResultType(IrNodeOperandResultType.PositiveValueType());
         return IrNode;
     }
 
@@ -2147,7 +2198,7 @@ private:
 
         CAstPackage* ScopePackage = _Scope->GetPackage();
         ULANG_ASSERT(ScopePackage);
-				
+
         TSRef<CExprCodeBlock> IrNode = NewIrNode<CExprCodeBlock>(2);
         TSRef<CExprCodeBlock> CurrentBlock = IrNode;
         bool bOutermost = true;

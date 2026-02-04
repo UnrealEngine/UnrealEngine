@@ -134,6 +134,7 @@ class CTypeVariable;
     v(Ir_ArrayUnsafeCall, CIrArrayUnsafeCall)       /* Infallibly access an element of an array */ \
     v(Ir_ConvertToDynamic, CIrConvertToDynamic)     /* Converts a value to a dynamically typed value. */ \
     v(Ir_ConvertFromDynamic, CIrConvertFromDynamic) /* Converts a value from a dynamically typed value. */ \
+    v(Ir_DataOfDynamic, CIrDataOfDynamic)           /* Access data pointer of dynamically typed value. */ \
     \
     /* Concurrency Primitives */ \
     v(Concurrent_Sync, CExprSync)                  /* sync {Coro1(); Coro2()} */ \
@@ -1530,7 +1531,19 @@ public:
     virtual void VisitImmediates(SAstVisitor& Visitor) const override         { CExpressionBase::VisitImmediates(Visitor); Visitor.VisitImmediate("ElemIdx", _ElemIdx); }
     virtual EAstNodeType   GetNodeType() const override                       { return EAstNodeType::Invoke_TupleElement; }
     virtual CUTF8String    GetErrorDesc() const override                      { return "tuple element access"; }
-    virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override { const CExpressionBase* AsyncExpr = _TupleExpr->FindFirstAsyncSubExpr(Program); return AsyncExpr ? AsyncExpr : _ElemIdxExpr->FindFirstAsyncSubExpr(Program); }
+
+    virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override
+    {
+        if (const CExpressionBase* AsyncExpr = _TupleExpr->FindFirstAsyncSubExpr(Program))
+        {
+            return AsyncExpr;
+        }
+        if (_ElemIdxExpr)
+        {
+            return _ElemIdxExpr->FindFirstAsyncSubExpr(Program);
+        }
+        return nullptr;
+    }
 };
 
 
@@ -3034,6 +3047,24 @@ public:
     virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Ir_ConvertToDynamic; }
     virtual CUTF8String GetErrorDesc() const override { return "convert value to dynamically typed value"; }
+    //~ End CExpressionBase interface
+};
+
+/**
+ * Access data pointer of dynamically typed value. Only present in the IR, not the AST.
+ */
+class AUTORTFM_DISABLE CIrDataOfDynamic : public CExprUnaryOp
+{
+public:
+    CIrDataOfDynamic(TSRef<CExpressionBase> Operand)
+        : CExprUnaryOp(Move(Operand), EVstMappingType::Ir)
+    {
+    }
+
+    //~ Begin CExpressionBase interface
+    virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
+    virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Ir_DataOfDynamic; }
+    virtual CUTF8String GetErrorDesc() const override { return "access data pointer of dynamically typed value"; }
     //~ End CExpressionBase interface
 };
 

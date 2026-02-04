@@ -1740,8 +1740,8 @@ namespace {
         typename TArg2,
         typename TFunction>
     bool MatchDataDefinition(
-        const CDataDefinition& DataDefinition1, TArg1&& Arg1,
-        const CDataDefinition& DataDefinition2, TArg2&& Arg2,
+        const CDataDefinition& DataDefinition1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        const CDataDefinition& DataDefinition2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         TFunction F)
     {
         const CTypeBase* Type1 = DataDefinition1.GetType();
@@ -1756,8 +1756,8 @@ namespace {
         }
         return uLang::Invoke(
             F,
-            Type1, uLang::ForwardArg<TArg1>(Arg1),
-            Type2, uLang::ForwardArg<TArg2>(Arg2));
+            Type1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+            Type2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2));
     }
 
     template <
@@ -1765,8 +1765,8 @@ namespace {
         typename TArg2,
         typename TFunction>
     bool MatchFunction(
-        const CFunction& Function1, TArg1&& Arg1,
-        const CFunction& Function2, TArg2&& Arg2,
+        const CFunction& Function1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        const CFunction& Function2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         TFunction F)
     {
         const CFunctionType* FunctionType1 = Function1._Signature.GetFunctionType();
@@ -1781,14 +1781,14 @@ namespace {
         }
         return uLang::Invoke(
             F,
-            Function1._Signature.GetFunctionType(), uLang::ForwardArg<TArg1>(Arg1),
-            Function2._Signature.GetFunctionType(), uLang::ForwardArg<TArg2>(Arg2));
+            Function1._Signature.GetFunctionType(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+            Function2._Signature.GetFunctionType(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2));
     }
 
     template <typename TArg1, typename TArg2, typename Function>
     bool MatchDefinition(
-        const CDefinition& Definition1, TArg1&& Arg1,
-        const CDefinition& Definition2, TArg2&& Arg2,
+        const CDefinition& Definition1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        const CDefinition& Definition2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         uint32_t UploadedAtFnVersion,
         Function F)
     {
@@ -1808,13 +1808,19 @@ namespace {
         {
             const CDataDefinition& DataMember1 = Definition1.AsChecked<CDataDefinition>();
             const CDataDefinition& DataMember2 = Definition2.AsChecked<CDataDefinition>();
-            return MatchDataDefinition(DataMember1, Arg1, DataMember2, Arg2, F);
+            return MatchDataDefinition(
+                DataMember1, Type1Polarity, Arg1,
+                DataMember2, Type2Polarity, Arg2,
+                F);
         }
         else if (DefinitionKind == CDefinition::EKind::Function)
         {
             const CFunction& Function1 = Definition1.AsChecked<CFunction>();
             const CFunction& Function2 = Definition2.AsChecked<CFunction>();
-            return MatchFunction(Function1, Arg1, Function2, Arg2, F);
+            return MatchFunction(
+                Function1, Type1Polarity, Arg1,
+                Function2, Type2Polarity, Arg2,
+                F);
         }
         else
         {
@@ -1828,8 +1834,8 @@ namespace {
 
     template <typename TArg1, typename TArg2, typename TFunction>
     bool MatchClassClass(
-        const CClass& Class1, TArg1&& Arg1,
-        const CClass& Class2, TArg2&& Arg2,
+        const CClass& Class1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        const CClass& Class2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         const uint32_t UploadedAtFnVersion,
         TFunction F)
     {
@@ -1845,8 +1851,8 @@ namespace {
             {
                 return uLang::Invoke(
                     F,
-                    Superclass, uLang::ForwardArg<TArg1>(Arg1),
-                    &Class2, uLang::ForwardArg<TArg2>(Arg2));
+                    Superclass, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                    &Class2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2));
             }
             return false;
         }
@@ -1862,7 +1868,10 @@ namespace {
         {
             const CDefinition& Definition1 = *Class1.GetDefinitions()[DefinitionIndex];
             const CDefinition& Definition2 = *Class2.GetDefinitions()[DefinitionIndex];
-            if (!MatchDefinition(Definition1, Arg1, Definition2, Arg2, UploadedAtFnVersion, F))
+            if (!MatchDefinition(
+                Definition1, Type1Polarity, Arg1,
+                Definition2, Type2Polarity, Arg2,
+                UploadedAtFnVersion, F))
             {
                 return false;
             }
@@ -1871,7 +1880,10 @@ namespace {
         {
             if (Class1._Superclass && Class2._Superclass)
             {
-                if (!MatchClassClass(*Class1._Superclass, Arg1, *Class2._Superclass, Arg2, UploadedAtFnVersion, F))
+                if (!MatchClassClass(
+                    *Class1._Superclass, Type1Polarity, Arg1,
+                    *Class2._Superclass, Type2Polarity, Arg2,
+                    UploadedAtFnVersion, F))
                 {
                     return false;
                 }
@@ -1886,7 +1898,10 @@ namespace {
                 "Classes with the same definition should have the same number of super interfaces");
             for (int32_t SuperIndex = 0; SuperIndex != NumSuperInterfaces; ++SuperIndex)
             {
-                if (!MatchInterfaceInterface(*Class1._SuperInterfaces[SuperIndex], Arg1, *Class2._SuperInterfaces[SuperIndex], Arg2, UploadedAtFnVersion, F))
+                if (!MatchInterfaceInterface(
+                    *Class1._SuperInterfaces[SuperIndex], Type1Polarity, Arg1,
+                    *Class2._SuperInterfaces[SuperIndex], Type2Polarity, Arg2,
+                    UploadedAtFnVersion, F))
                 {
                     return false;
                 }
@@ -1897,8 +1912,8 @@ namespace {
 
     template <typename TSuperInterfaces, typename TArg1, typename TArg2, typename TFunction, typename TVisited>
     bool MatchAncestorInterfaces(
-        const TSuperInterfaces& SuperInterfaces1, TArg1&& Arg1,
-        const CInterface& Interface2, TArg2&& Arg2,
+        const TSuperInterfaces& SuperInterfaces1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        const CInterface& Interface2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         TFunction F,
         bool& Matched,
         TVisited& Visited)
@@ -1912,7 +1927,10 @@ namespace {
             Visited.Insert(Interface1);
             if (Interface1->_GeneralizedInterface == Interface2._GeneralizedInterface)
             {
-                if (!uLang::Invoke(F, Interface1, Arg1, &Interface2, Arg2))
+                if (!uLang::Invoke(
+                    F,
+                    Interface1, Type1Polarity, Arg1,
+                    &Interface2, Type2Polarity, Arg2))
                 {
                     // Bail out on failure.  If this is from a `Constrain`
                     // invocation, flow types may have been mutated.
@@ -1923,7 +1941,9 @@ namespace {
                 // different type arguments.
                 Matched = true;
             }
-            else if (!MatchAncestorInterfaces(Interface1->_SuperInterfaces, Arg1, Interface2, Arg2, F, Matched, Visited))
+            else if (!MatchAncestorInterfaces(
+                Interface1->_SuperInterfaces, Type1Polarity, Arg1,
+                Interface2, Type2Polarity, Arg2, F, Matched, Visited))
             {
                 // Recursive call's use of `F` failed.  Bail out.
                 return false;
@@ -1934,14 +1954,14 @@ namespace {
 
     template <typename TSuperInterfaces, typename TArg1, typename TArg2, typename TFunction>
     bool MatchAncestorInterfaces(
-        const TSuperInterfaces& SuperInterfaces1, TArg1&& Arg1,
-        const CInterface& Interface2, TArg2&& Arg2,
+        const TSuperInterfaces& SuperInterfaces1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        const CInterface& Interface2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         TFunction F, bool& Matched)
     {
         TSet<const CInterface*> Visited;
         return MatchAncestorInterfaces(
-            SuperInterfaces1, uLang::ForwardArg<TArg1>(Arg1),
-            Interface2, uLang::ForwardArg<TArg2>(Arg2),
+            SuperInterfaces1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+            Interface2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
             F,
             Matched,
             Visited);
@@ -1949,30 +1969,30 @@ namespace {
 
     template <typename TSuperInterfaces, typename TArg1, typename TArg2, typename TFunction>
     bool MatchAncestorInterfaces(
-        const TSuperInterfaces& SuperInterfaces1, TArg1&& Arg1,
-        const CInterface& Interface2, TArg2&& Arg2,
+        const TSuperInterfaces& SuperInterfaces1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        const CInterface& Interface2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         TFunction F)
     {
         bool Matched = false;
         return MatchAncestorInterfaces(
-            SuperInterfaces1, uLang::ForwardArg<TArg1>(Arg1),
-            Interface2, uLang::ForwardArg<TArg2>(Arg2),
+            SuperInterfaces1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+            Interface2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
             F,
             Matched) && Matched;
     }
 
     template <typename TArg1, typename TArg2, typename TFunction>
     bool MatchInterfaceInterface(
-        const CInterface& Interface1, TArg1&& Arg1,
-        const CInterface& Interface2, TArg2&& Arg2,
+        const CInterface& Interface1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        const CInterface& Interface2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         uint32_t UploadedAtFnVersion,
         TFunction F)
     {
         if (Interface1._GeneralizedInterface != Interface2._GeneralizedInterface)
         {
             return MatchAncestorInterfaces(
-                Interface1._SuperInterfaces, uLang::ForwardArg<TArg1>(Arg1),
-                Interface2, uLang::ForwardArg<TArg2>(Arg2),
+                Interface1._SuperInterfaces, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                Interface2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
                 F);
         }
         if (&AsPositiveInterface(Interface1) == &AsPositiveInterface(Interface2))
@@ -1988,7 +2008,10 @@ namespace {
         {
             const CDefinition& Definition1 = *Interface1.GetDefinitions()[DefinitionIndex];
             const CDefinition& Definition2 = *Interface2.GetDefinitions()[DefinitionIndex];
-            if (!MatchDefinition(Definition1, Arg1, Definition2, Arg2, UploadedAtFnVersion, F))
+            if (!MatchDefinition(
+                Definition1, Type1Polarity, Arg1,
+                Definition2, Type2Polarity, Arg2,
+                UploadedAtFnVersion, F))
             {
                 return false;
             }
@@ -2001,7 +2024,10 @@ namespace {
                 "Interfaces with the same definition should have the same number of super interfaces");
             for (int32_t SuperIndex = 0; SuperIndex != NumSuperInterfaces; ++SuperIndex)
             {
-                if (!MatchInterfaceInterface(*Interface1._SuperInterfaces[SuperIndex], Arg1, *Interface2._SuperInterfaces[SuperIndex], Arg2, UploadedAtFnVersion, F))
+                if (!MatchInterfaceInterface(
+                    *Interface1._SuperInterfaces[SuperIndex], Type1Polarity, Arg1,
+                    *Interface2._SuperInterfaces[SuperIndex], Type2Polarity, Arg2,
+                    UploadedAtFnVersion, F))
                 {
                     return false;
                 }
@@ -2012,15 +2038,18 @@ namespace {
 
     template <typename TArg1, typename TArg2, typename TFunction>
     bool MatchClassInterface(
-        const CClass& Class1, TArg1&& Arg1,
-        const CInterface& Interface2, TArg2&& Arg2,
+        const CClass& Class1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        const CInterface& Interface2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         TFunction F)
     {
         bool Matched = false;
         TSet<const CInterface*> Visited;
         for (const CClass* I = &Class1; I; I = I->_Superclass)
         {
-            if (!MatchAncestorInterfaces(I->_SuperInterfaces, Arg1, Interface2, Arg2, F, Matched, Visited))
+            if (!MatchAncestorInterfaces(
+                I->_SuperInterfaces, Type1Polarity, Arg1,
+                Interface2, Type2Polarity, Arg2,
+                F, Matched, Visited))
             {
                 return false;
             }
@@ -2030,15 +2059,18 @@ namespace {
 
     template <typename TArg1, typename TArg2, typename TFunction>
     bool MatchNamed(
-        const CNamedType& Type1, TArg1&& Arg1,
-        const CNamedType& Type2, TArg2&& Arg2,
+        const CNamedType& Type1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        const CNamedType& Type2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         TFunction F)
     {
         if (Type1.GetName() != Type2.GetName())
         {
             return false;
         }
-        if (!uLang::Invoke(F, Type1.GetValueType(), uLang::ForwardArg<TArg1>(Arg1), Type2.GetValueType(), uLang::ForwardArg<TArg2>(Arg2)))
+        if (!uLang::Invoke(
+            F,
+            Type1.GetValueType(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+            Type2.GetValueType(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2)))
         {
             return false;
         }
@@ -2054,8 +2086,8 @@ namespace {
         typename TFirstIterator2, typename TLastIterator2, typename TArg2,
         typename TFunction>
     bool MatchElements(
-        TFirstIterator1 First1, TLastIterator1 Last1, TArg1&& Arg1,
-        TFirstIterator2 First2, TLastIterator2 Last2, TArg2&& Arg2,
+        TFirstIterator1 First1, TLastIterator1 Last1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        TFirstIterator2 First2, TLastIterator2 Last2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         TFunction F)
     {
         if (Last1 - First1 != Last2 - First2)
@@ -2064,7 +2096,7 @@ namespace {
         }
         for (; First1 != Last1; ++First1, ++First2)
         {
-            if (!uLang::Invoke(F, *First1, Arg1, *First2, Arg2))
+            if (!uLang::Invoke(F, *First1, Type1Polarity, Arg1, *First2, Type2Polarity, Arg2))
             {
                 return false;
             }
@@ -2077,8 +2109,8 @@ namespace {
         typename TFirstIterator2, typename TLastIterator2, typename TArg2,
         typename TFunction>
     bool MatchNamedElements(
-        TFirstIterator1 First1, TLastIterator1 Last1, TArg1&& Arg1,
-        TFirstIterator2 First2, TLastIterator2 Last2, TArg2&& Arg2,
+        TFirstIterator1 First1, TLastIterator1 Last1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        TFirstIterator2 First2, TLastIterator2 Last2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         TFunction F)
     {
         while(First1 != Last1 && First2 != Last2)
@@ -2101,8 +2133,8 @@ namespace {
             {
                 if (!uLang::Invoke(
                     F,
-                    NamedElementType1.GetValueType(), Arg1,
-                    NamedElementType2.GetValueType(), Arg2))
+                    NamedElementType1.GetValueType(), Type1Polarity, Arg1,
+                    NamedElementType2.GetValueType(), Type2Polarity, Arg2))
                 {
                     return false;
                 }
@@ -2131,20 +2163,20 @@ namespace {
 
     template <typename TRange1, typename TArg1, typename TRange2, typename TArg2, typename TFunction>
     bool MatchElements(
-        TRange1&& ElementTypes1, int32_t FirstNamedIndex1, TArg1&& Arg1,
-        TRange2&& ElementTypes2, int32_t FirstNamedIndex2, TArg2&& Arg2,
+        TRange1&& ElementTypes1, int32_t FirstNamedIndex1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        TRange2&& ElementTypes2, int32_t FirstNamedIndex2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         TFunction F)
     {
         if (!MatchElements(
-            ElementTypes1.begin(), ElementTypes1.begin() + FirstNamedIndex1, Arg1,
-            ElementTypes2.begin(), ElementTypes2.begin() + FirstNamedIndex2, Arg2,
+            ElementTypes1.begin(), ElementTypes1.begin() + FirstNamedIndex1, Type1Polarity, Arg1,
+            ElementTypes2.begin(), ElementTypes2.begin() + FirstNamedIndex2, Type2Polarity, Arg2,
             F))
         {
             return false;
         }
         if (!MatchNamedElements(
-            ElementTypes1.begin() + FirstNamedIndex1, ElementTypes1.end(), uLang::ForwardArg<TArg1>(Arg1),
-            ElementTypes2.begin() + FirstNamedIndex2, ElementTypes2.end(), uLang::ForwardArg<TArg2>(Arg2),
+            ElementTypes1.begin() + FirstNamedIndex1, ElementTypes1.end(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+            ElementTypes2.begin() + FirstNamedIndex2, ElementTypes2.end(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
             F))
         {
             return false;
@@ -2154,41 +2186,41 @@ namespace {
 
     template <typename TArg1, typename TArg2, typename TFunction>
     bool MatchElements(
-        const CTupleType& Type1, TArg1&& Arg1,
-        const CTupleType& Type2, TArg2&& Arg2,
+        const CTupleType& Type1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        const CTupleType& Type2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         TFunction F)
     {
         return MatchElements(
-            Type1.ElementsWithSortedNames(), Type1.GetFirstNamedIndex(), uLang::ForwardArg<TArg1>(Arg1),
-            Type2.ElementsWithSortedNames(), Type2.GetFirstNamedIndex(), uLang::ForwardArg<TArg2>(Arg2),
+            Type1.ElementsWithSortedNames(), Type1.GetFirstNamedIndex(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+            Type2.ElementsWithSortedNames(), Type2.GetFirstNamedIndex(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
             F);
     }
 
     template <typename TArg1, typename TArg2, typename TFunction>
     bool MatchElements(
-        const CTypeBase* Type1, TArg1&& Arg1,
-        const CTupleType& Type2, TArg2&& Arg2,
+        const CTypeBase* Type1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        const CTupleType& Type2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         TFunction F)
     {
         TRangeView ElementTypes1{&Type1, &Type1 + 1};
         int32_t FirstNamedIndex1 = Type1->GetNormalType().IsA<CNamedType>()? 0 : 1;
         return MatchElements(
-            ElementTypes1, FirstNamedIndex1, uLang::ForwardArg<TArg1>(Arg1),
-            Type2.ElementsWithSortedNames(), Type2.GetFirstNamedIndex(), uLang::ForwardArg<TArg2>(Arg2),
+            ElementTypes1, FirstNamedIndex1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+            Type2.ElementsWithSortedNames(), Type2.GetFirstNamedIndex(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
             F);
     }
 
     template <typename TArg1, typename TArg2, typename TFunction>
     bool MatchElements(
-        const CTupleType& Type1, TArg1&& Arg1,
-        const CTypeBase* Type2, TArg2&& Arg2,
+        const CTupleType& Type1, ETypePolarity Type1Polarity, TArg1&& Arg1,
+        const CTypeBase* Type2, ETypePolarity Type2Polarity, TArg2&& Arg2,
         TFunction F)
     {
         TRangeView ElementTypes2{&Type2, &Type2 + 1};
         int32_t FirstNamedIndex2 = Type2->GetNormalType().IsA<CNamedType>() ? 0 : 1;
         return MatchElements(
-            Type1.ElementsWithSortedNames(), Type1.GetFirstNamedIndex(), uLang::ForwardArg<TArg1>(Arg1),
-            ElementTypes2, FirstNamedIndex2, uLang::ForwardArg<TArg2>(Arg2),
+            Type1.ElementsWithSortedNames(), Type1.GetFirstNamedIndex(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+            ElementTypes2, FirstNamedIndex2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
             F);
     }
 
@@ -2222,22 +2254,22 @@ namespace {
             // appropriately moved down the lattice.
             if (!bCastable1 && bCastable2 && !uLang::Invoke(
                 F,
-                TypeType1->PositiveType(), Arg1,
-                &Program.GetOrCreateCastableType(Program._anyType), Arg2))
+                TypeType1->PositiveType(), Type1Polarity, Arg1,
+                &Program.GetOrCreateCastableType(Program._anyType), Type2Polarity, Arg2))
             {
                 return false;
             }
             if (!bConcrete1 && bConcrete2 && !uLang::Invoke(
                 F,
-                TypeType1->PositiveType(), Arg1,
-                &Program.GetOrCreateConcreteType(Program._anyType), Arg2))
+                TypeType1->PositiveType(), Type1Polarity, Arg1,
+                &Program.GetOrCreateConcreteType(Program._anyType), Type2Polarity, Arg2))
             {
                 return false;
             }
             if (TypeVariable1 != &NormalType2 && !uLang::Invoke(
                 F,
-                TypeType1->PositiveType(), uLang::ForwardArg<TArg1>(Arg1),
-                &NormalType2, uLang::ForwardArg<TArg2>(Arg2)))
+                TypeType1->PositiveType(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                &NormalType2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2)))
             {
                 return false;
             }
@@ -2267,8 +2299,8 @@ namespace {
             }
             if (!uLang::Invoke(
                 F,
-                &NormalType1, uLang::ForwardArg<TArg1>(Arg1),
-                TypeType2->NegativeType(), uLang::ForwardArg<TArg2>(Arg2)))
+                &NormalType1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                TypeType2->NegativeType(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2)))
             {
                 return false;
             }
@@ -2330,7 +2362,7 @@ namespace {
             const CTypeBase* ElementType2 = ArrayType2.GetElementType();
             for (const CTypeBase* ElementType1 : TupleType1->GetElements())
             {
-                if (!uLang::Invoke(F, ElementType1, Arg1, ElementType2, Arg2))
+                if (!uLang::Invoke(F, ElementType1, Type1Polarity, Arg1, ElementType2, Type2Polarity, Arg2))
                 {
                     return false;
                 }
@@ -2342,8 +2374,8 @@ namespace {
             if (const CTupleType* TupleType2 = NormalType2.AsNullable<CTupleType>())
             {
                 return MatchElements(
-                    *TupleType1, uLang::ForwardArg<TArg1>(Arg1),
-                    *TupleType2, uLang::ForwardArg<TArg2>(Arg2),
+                    *TupleType1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                    *TupleType2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
                     F);
             }
             if (TupleType1->Num() == 1)
@@ -2353,8 +2385,8 @@ namespace {
             }
             // A non-singleton tuple type containing named types with values may be a subtype of a single type
             return MatchElements(
-                *TupleType1, uLang::ForwardArg<TArg1>(Arg1),
-                &NormalType2, uLang::ForwardArg<TArg2>(Arg2),
+                *TupleType1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                &NormalType2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
                 F);
         }
         if (const CTupleType* TupleType2 = NormalType2.AsNullable<CTupleType>())
@@ -2366,16 +2398,16 @@ namespace {
             }
             // A single type may be a subtype of a non-singleton tuple type containing named types with values
             return MatchElements(
-                &NormalType1, uLang::ForwardArg<TArg1>(Arg1),
-                *TupleType2, uLang::ForwardArg<TArg2>(Arg2),
+                &NormalType1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                *TupleType2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
                 F);
         }
         if (NormalType1.IsA<CClass>() && NormalType2.IsA<CInterface>())
         {
             // Classes that implement a interface are subtypes of the interface type.
             return MatchClassInterface(
-                NormalType1.AsChecked<CClass>(), uLang::ForwardArg<TArg1>(Arg1),
-                NormalType2.AsChecked<CInterface>(), uLang::ForwardArg<TArg2>(Arg2),
+                NormalType1.AsChecked<CClass>(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                NormalType2.AsChecked<CInterface>(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
                 F);
         }
         const ETypeKind Kind = NormalType1.GetKind();
@@ -2395,8 +2427,8 @@ namespace {
             const CClass& Class1 = NormalType1.AsChecked<CClass>();
             const CClass& Class2 = NormalType2.AsChecked<CClass>();
             return MatchClassClass(
-                Class1, uLang::ForwardArg<TArg1>(Arg1),
-                Class2, uLang::ForwardArg<TArg2>(Arg2),
+                Class1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                Class2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
                 UploadedAtFnVersion,
                 F);
         }
@@ -2405,8 +2437,8 @@ namespace {
             const CInterface& Interface1 = NormalType1.AsChecked<CInterface>();
             const CInterface& Interface2 = NormalType2.AsChecked<CInterface>();
             return MatchInterfaceInterface(
-                Interface1, uLang::ForwardArg<TArg1>(Arg1),
-                Interface2, uLang::ForwardArg<TArg2>(Arg2),
+                Interface1, Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                Interface2, Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
                 UploadedAtFnVersion,
                 F);
         }
@@ -2417,8 +2449,8 @@ namespace {
             const CArrayType& ArrayType2 = NormalType2.AsChecked<CArrayType>();
             return uLang::Invoke(
                 F,
-                ArrayType1.GetElementType(), uLang::ForwardArg<TArg1>(Arg1),
-                ArrayType2.GetElementType(), uLang::ForwardArg<TArg2>(Arg2));
+                ArrayType1.GetElementType(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                ArrayType2.GetElementType(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2));
         }
         case ETypeKind::Generator:
         {
@@ -2426,8 +2458,8 @@ namespace {
             const CGeneratorType& GeneratorType2 = NormalType2.AsChecked<CGeneratorType>();
             return uLang::Invoke(
                 F,
-                GeneratorType1.GetElementType(), uLang::ForwardArg<TArg1>(Arg1),
-                GeneratorType2.GetElementType(), uLang::ForwardArg<TArg2>(Arg2));
+                GeneratorType1.GetElementType(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                GeneratorType2.GetElementType(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2));
         }
         case ETypeKind::Map:
         {
@@ -2439,15 +2471,15 @@ namespace {
             }
             if (!uLang::Invoke(
                 F,
-                MapType1.GetKeyType(), Arg1,
-                MapType2.GetKeyType(), Arg2))
+                MapType1.GetKeyType(), Type1Polarity, Arg1,
+                MapType2.GetKeyType(), Type2Polarity, Arg2))
             {
                 return false;
             }
             if (!uLang::Invoke(
                 F,
-                MapType1.GetValueType(), uLang::ForwardArg<TArg1>(Arg1),
-                MapType2.GetValueType(), uLang::ForwardArg<TArg2>(Arg2)))
+                MapType1.GetValueType(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                MapType2.GetValueType(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2)))
             {
                 return false;
             }
@@ -2459,15 +2491,15 @@ namespace {
             const CPointerType& PointerType2 = NormalType2.AsChecked<CPointerType>();
             if (!uLang::Invoke(
                 F,
-                PointerType2.NegativeValueType(), Arg2,
-                PointerType1.NegativeValueType(), Arg1))
+                PointerType2.NegativeValueType(), FlipPolarity(Type2Polarity), Arg2,
+                PointerType1.NegativeValueType(), FlipPolarity(Type1Polarity), Arg1))
             {
                 return false;
             }
             if (!uLang::Invoke(
                 F,
-                PointerType1.PositiveValueType(), uLang::ForwardArg<TArg1>(Arg1),
-                PointerType2.PositiveValueType(), uLang::ForwardArg<TArg2>(Arg2)))
+                PointerType1.PositiveValueType(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                PointerType2.PositiveValueType(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2)))
             {
                 return false;
             }
@@ -2479,15 +2511,15 @@ namespace {
             const CReferenceType& ReferenceType2 = NormalType2.AsChecked<CReferenceType>();
             if (!uLang::Invoke(
                 F,
-                ReferenceType2.NegativeValueType(), Arg2,
-                ReferenceType1.NegativeValueType(), Arg1))
+                ReferenceType2.NegativeValueType(), FlipPolarity(Type2Polarity), Arg2,
+                ReferenceType1.NegativeValueType(), FlipPolarity(Type1Polarity), Arg1))
             {
                 return false;
             }
             if (!uLang::Invoke(
                 F,
-                ReferenceType1.PositiveValueType(), uLang::ForwardArg<TArg1>(Arg1),
-                ReferenceType2.PositiveValueType(), uLang::ForwardArg<TArg2>(Arg2)))
+                ReferenceType1.PositiveValueType(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                ReferenceType2.PositiveValueType(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2)))
             {
                 return false;
             }
@@ -2499,8 +2531,8 @@ namespace {
             const COptionType& OptionType2 = NormalType2.AsChecked<COptionType>();
             return uLang::Invoke(
                 F,
-                OptionType1.GetValueType(), uLang::ForwardArg<TArg1>(Arg1),
-                OptionType2.GetValueType(), uLang::ForwardArg<TArg2>(Arg2));
+                OptionType1.GetValueType(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                OptionType2.GetValueType(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2));
         }
         case ETypeKind::Type:
         {
@@ -2508,15 +2540,15 @@ namespace {
             const CTypeType& TypeType2 = NormalType2.AsChecked<CTypeType>();
             if (!uLang::Invoke(
                 F,
-                TypeType2.NegativeType(), Arg2,
-                TypeType1.NegativeType(), Arg1))
+                TypeType2.NegativeType(), FlipPolarity(Type2Polarity), Arg2,
+                TypeType1.NegativeType(), FlipPolarity(Type1Polarity), Arg1))
             {
                 return false;
             }
             if (!uLang::Invoke(
                 F,
-                TypeType1.PositiveType(), uLang::ForwardArg<TArg1>(Arg1),
-                TypeType2.PositiveType(), uLang::ForwardArg<TArg2>(Arg2)))
+                TypeType1.PositiveType(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                TypeType2.PositiveType(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2)))
             {
                 return false;
             }
@@ -2533,15 +2565,15 @@ namespace {
             // Function types are co-variant in return and contra-variant in parameter.
             if (!uLang::Invoke(
                 F,
-                &FunctionType2.GetParamsType(), Arg2,
-                &FunctionType1.GetParamsType(), Arg1))
+                &FunctionType2.GetParamsType(), FlipPolarity(Type2Polarity), Arg2,
+                &FunctionType1.GetParamsType(), FlipPolarity(Type1Polarity), Arg1))
             {
                 return false;
             }
             if (!uLang::Invoke(
                 F,
-                &FunctionType1.GetReturnType(), uLang::ForwardArg<TArg1>(Arg1),
-                &FunctionType2.GetReturnType(), uLang::ForwardArg<TArg2>(Arg2)))
+                &FunctionType1.GetReturnType(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                &FunctionType2.GetReturnType(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2)))
             {
                 return false;
             }
@@ -2552,8 +2584,8 @@ namespace {
             return false;
         case ETypeKind::Named:
             return MatchNamed(
-                NormalType1.AsChecked<CNamedType>(), uLang::ForwardArg<TArg1>(Arg1),
-                NormalType2.AsChecked<CNamedType>(), uLang::ForwardArg<TArg2>(Arg2),
+                NormalType1.AsChecked<CNamedType>(), Type1Polarity, uLang::ForwardArg<TArg1>(Arg1),
+                NormalType2.AsChecked<CNamedType>(), Type2Polarity, uLang::ForwardArg<TArg2>(Arg2),
                 F);
         case ETypeKind::Int:
         {
@@ -2759,7 +2791,7 @@ namespace {
             NormalType1, ETypePolarity::Positive, nullptr,
             NormalType2, ETypePolarity::Negative, nullptr,
             UploadedAtFnVersion,
-            [&](const CTypeBase* ElementType1, auto, const CTypeBase* ElementType2, auto) {
+            [&](const CTypeBase* ElementType1, auto, auto, const CTypeBase* ElementType2, auto, auto) {
                 return Constrain(ElementType1, ElementType2, UploadedAtFnVersion, Visited);
             });
     }
@@ -2792,7 +2824,8 @@ namespace {
             NormalType1, Type1Polarity, Type1Type2,
             NormalType2, Type2Polarity, Type2Type1,
             UploadedAtFnVersion,
-            [&](const CTypeBase* ElementType1, auto& Type1Type2, const CTypeBase* ElementType2, auto& Type2Type1) {
+            [&](const CTypeBase* ElementType1, ETypePolarity Type1Polarity, auto& Type1Type2,
+                const CTypeBase* ElementType2, ETypePolarity Type2Polarity, auto& Type2Type1) {
                 return Subsumes(
                     *ElementType1, Type1Polarity, Type1Type2,
                     *ElementType2, Type2Polarity, Type2Type1,
@@ -2854,7 +2887,7 @@ namespace {
             NegativeNormalType, ETypePolarity::Negative, nullptr,
             PositiveNormalType, ETypePolarity::Positive, nullptr,
             UploadedAtFnVersion,
-            [&](const CTypeBase* NegativeElementType, auto, const CTypeBase* PositiveElementType, auto) {
+            [&](const CTypeBase* NegativeElementType, auto, auto, const CTypeBase* PositiveElementType, auto, auto) {
                 return Admissable(*NegativeElementType, *PositiveElementType, UploadedAtFnVersion, Visited);
             });
     }
@@ -3367,6 +3400,11 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
     {
         return Type1;
     }
+    // If either type is unknown or false, the result is the other type.
+    else if (NormalType1.IsA<CUnknownType>()) { return Type2; }
+    else if (NormalType2.IsA<CUnknownType>()) { return Type1; }
+    else if (NormalType1.IsA<CFalseType>()) { return Type2; }
+    else if (NormalType2.IsA<CFalseType>()) { return Type1; }
     else if ((NormalType1.IsA<CTupleType>() && NormalType2.IsA<CArrayType>())
           || (NormalType2.IsA<CTupleType>() && NormalType1.IsA<CArrayType>()))
     {
@@ -3403,11 +3441,6 @@ const CTypeBase* SemanticTypeUtils::Join(const CTypeBase* Type1, const CTypeBase
     }
     else if (NormalType1.IsA<CVoidType>() && NormalType2.IsA<CTrueType>()) { return Type2; }
     else if (NormalType1.IsA<CTrueType>() && NormalType2.IsA<CVoidType>()) { return Type1; }
-    // If either type is unknown or false, the result is the other type.
-    else if (NormalType1.IsA<CUnknownType>()) { return Type2; }
-    else if (NormalType2.IsA<CUnknownType>()) { return Type1; }
-    else if (NormalType1.IsA<CFalseType>()) { return Type2; }
-    else if (NormalType2.IsA<CFalseType>()) { return Type1; }
     else if (const CTypeVariable* TypeVariable1 = NormalType1.AsNullable<CTypeVariable>())
     {
         return JoinTypeVariable(TypeVariable1, Type2, UploadedAtFnVersion);
@@ -3901,6 +3934,11 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
     {
         return Type1;
     }
+    // If either type is any, the result is the other type.
+    else if (NormalType1.IsA<CAnyType>()) { return Type2; }
+    else if (NormalType2.IsA<CAnyType>()) { return Type1; }
+    else if (NormalType1.IsA<CVoidType>()) { return Type2; }
+    else if (NormalType2.IsA<CVoidType>()) { return Type1; }
     else if (NormalType1.IsA<CComparableType>() && NormalType2.GetComparability() != EComparability::Incomparable) { return Type2; }
     else if (NormalType2.IsA<CComparableType>() && NormalType1.GetComparability() != EComparability::Incomparable) { return Type1; }
     else if (NormalType1.IsA<CPersistableType>() && NormalType2.IsPersistable()) { return Type2; }
@@ -3933,11 +3971,6 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
         const CTypeBase* MeetType = Meet(&NormalType1, &ConcreteType2->SuperType(), UploadedAtFnVersion);
         return &Program.GetOrCreateConcreteType(*MeetType);
     }
-    // If either type is any, the result is the other type.
-    else if (NormalType1.IsA<CAnyType>()) { return Type2; }
-    else if (NormalType2.IsA<CAnyType>()) { return Type1; }
-    else if (NormalType1.IsA<CVoidType>()) { return Type2; }
-    else if (NormalType2.IsA<CVoidType>()) { return Type1; }
     else if ((NormalType1.IsA<CTupleType>() && NormalType2.IsA<CArrayType>())
           || (NormalType2.IsA<CTupleType>() && NormalType1.IsA<CArrayType>()))
     {
@@ -4746,7 +4779,180 @@ bool SemanticTypeUtils::IsAttributeType(const CTypeBase* Type)
     }
 }
 
-void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const CAstPackage* VisitorPackage, const TFunction<void(const CDefinition&,const CSymbol&)>& Functor)
+void SemanticTypeUtils::ForEachType(
+    const CTypeBase* Type, ETypePolarity TypePolarity,
+    const TFunction<void(const CTypeBase*, ETypePolarity)>& F)
+{
+    if (!Type)
+    {
+        return;
+    }
+    const CNormalType& NormalType = Type->GetNormalType();
+    switch (NormalType.GetKind())
+    {
+    case ETypeKind::Unknown:
+    case ETypeKind::False:
+    case ETypeKind::True:
+    case ETypeKind::Void:
+    case ETypeKind::Any:
+    case ETypeKind::Comparable:
+    case ETypeKind::Logic:
+    case ETypeKind::Int:
+    case ETypeKind::Rational:
+    case ETypeKind::Float:
+    case ETypeKind::Char8:
+    case ETypeKind::Char32:
+    case ETypeKind::Path:
+    case ETypeKind::Range:
+    case ETypeKind::Enumeration:
+    case ETypeKind::Persistable:
+        return;
+
+    case ETypeKind::Function:
+    {
+        const CFunctionType& FunctionType = NormalType.AsChecked<CFunctionType>();
+        F(&FunctionType.GetParamsType(), FlipPolarity(TypePolarity));
+        F(&FunctionType.GetReturnType(), TypePolarity);
+        return;
+    }
+
+    case ETypeKind::Variable:
+    {
+        const CTypeVariable& TypeVariable = NormalType.AsChecked<CTypeVariable>();
+        F(TypeVariable.GetNegativeType(), ETypePolarity::Negative);
+        F(TypeVariable.GetPositiveType(), ETypePolarity::Positive);
+        return;
+    }
+
+    case ETypeKind::Type:
+    {
+        const CTypeType& TypeType = NormalType.AsChecked<CTypeType>();
+        F(TypeType.NegativeType(), FlipPolarity(TypePolarity));
+        F(TypeType.PositiveType(), TypePolarity);
+        return;
+    }
+
+    const CLogicalScope* LogicalScope;
+    case ETypeKind::Class:
+        LogicalScope = &NormalType.AsChecked<CClass>();
+        goto case_LogicalScope;
+    case ETypeKind::Module:
+        LogicalScope = &NormalType.AsChecked<CModule>();
+        goto case_LogicalScope;
+    case ETypeKind::Interface:
+        LogicalScope = &NormalType.AsChecked<CInterface>();
+        goto case_LogicalScope;
+    case_LogicalScope:
+        for (const TSRef<CDefinition>& Definition : LogicalScope->GetDefinitions())
+        {
+            if (const CDataDefinition* DataDefinition = Definition->AsNullable<CDataDefinition>())
+            {
+                F(DataDefinition->GetType(), TypePolarity);
+            }
+            if (const CFunction* Function = Definition->AsNullable<CFunction>())
+            {
+                F(Function->_Signature.GetFunctionType(), TypePolarity);
+            }
+        }
+        return;
+
+    case ETypeKind::Array:
+        F(NormalType.AsChecked<CArrayType>().GetElementType(), TypePolarity);
+        return;
+
+    case ETypeKind::Generator:
+        F(NormalType.AsChecked<CGeneratorType>().GetElementType(), TypePolarity);
+        return;
+
+    case ETypeKind::Map:
+    {
+        const CMapType& MapType = NormalType.AsChecked<CMapType>();
+        F(MapType.GetKeyType(), TypePolarity);
+        F(MapType.GetValueType(), TypePolarity);
+        return;
+    }
+
+    case ETypeKind::Pointer:
+    {
+        const CPointerType& PointerType = NormalType.AsChecked<CPointerType>();
+        F(PointerType.NegativeValueType(), FlipPolarity(TypePolarity));
+        F(PointerType.PositiveValueType(), TypePolarity);
+        return;
+    }
+
+    case ETypeKind::Reference:
+    {
+        const CReferenceType& ReferenceType = NormalType.AsChecked<CReferenceType>();
+        F(ReferenceType.NegativeValueType(), FlipPolarity(TypePolarity));
+        F(ReferenceType.PositiveValueType(), TypePolarity);
+        return;
+    }
+
+    case ETypeKind::Option:
+        F(NormalType.AsChecked<COptionType>().GetValueType(), TypePolarity);
+        return;
+
+    case ETypeKind::Castable:
+        F(&NormalType.AsChecked<CCastableType>().SuperType(), TypePolarity);
+        return;
+
+    case ETypeKind::Concrete:
+        F(&NormalType.AsChecked<CConcreteType>().SuperType(), TypePolarity);
+        return;
+
+    case ETypeKind::Tuple:
+    {
+        const CTupleType& TupleType = NormalType.AsChecked<CTupleType>();
+        for (const CTypeBase* ElementType : TupleType.GetElements())
+        {
+            F(ElementType, TypePolarity);
+        }
+        return;
+    }
+
+    case ETypeKind::Named:
+    {
+        const CNamedType& NamedType = NormalType.AsChecked<CNamedType>();
+        F(NamedType.GetValueType(), TypePolarity);
+        return;
+    }
+
+    default:
+        ULANG_UNREACHABLE();
+    }
+}
+
+static void ForEachTypeRecursiveImpl(
+    const CTypeBase* Type, ETypePolarity TypePolarity,
+    const TFunction<void(const CTypeBase*, ETypePolarity)>& F,
+    TArray<const CTypeBase*>& Visited)
+{
+    if (!Type)
+    {
+        return;
+    }
+    if (Visited.Contains(Type))
+    {
+        return;
+    }
+    Visited.Add(Type);
+    F(Type, TypePolarity);
+    SemanticTypeUtils::ForEachType(
+        Type, TypePolarity,
+        [&](const CTypeBase* Type, ETypePolarity TypePolarity) {
+            ForEachTypeRecursiveImpl(Type, TypePolarity, F, Visited);
+        });
+}
+
+void SemanticTypeUtils::ForEachTypeRecursive(
+    const CTypeBase* Type, ETypePolarity TypePolarity,
+    const TFunction<void(const CTypeBase*, ETypePolarity)>& F)
+{
+    TArray<const CTypeBase*> Visited;
+    ForEachTypeRecursiveImpl(Type, TypePolarity, F, Visited);
+}
+
+void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const CAstPackage* VisitorPackage, const TFunction<void(const CDefinition&, const CSymbol&)>& Functor)
 {
     const CNormalType& NormalType = Type->GetNormalType();
     switch (NormalType.GetKind())
@@ -4956,14 +5162,17 @@ void SemanticTypeUtils::ForEachDataType(const CTypeBase* Type, const TFunction<v
     case ETypeKind::Persistable:
         return;
 
+    const CLogicalScope* LogicalScope;
     case ETypeKind::Class:
+        LogicalScope = &NormalType.AsChecked<CClass>();
+        goto case_LogicalScope;
     case ETypeKind::Module:
+        LogicalScope = &NormalType.AsChecked<CModule>();
+        goto case_LogicalScope;
     case ETypeKind::Interface:
-    {
-        const CNominalType* NominalType = NormalType.AsNominalType();
-        ULANG_ASSERTF(NominalType, "Failed to cast to NominalType.");
-        const CLogicalScope* LogicalScope = NominalType->Definition()->DefinitionAsLogicalScopeNullable();
-        ULANG_ASSERTF(LogicalScope, "Failed to cast to LogicalScope");
+        LogicalScope = &NormalType.AsChecked<CInterface>();
+        goto case_LogicalScope;
+    case_LogicalScope:
         for (const TSRef<CDefinition>& Definition : LogicalScope->GetDefinitions())
         {
             if (const CDataDefinition* DataDefinition = Definition->AsNullable<CDataDefinition>())
@@ -4972,7 +5181,6 @@ void SemanticTypeUtils::ForEachDataType(const CTypeBase* Type, const TFunction<v
             }
         }
         return;
-    }
 
     case ETypeKind::Array:
         F(NormalType.AsChecked<CArrayType>().GetElementType());

@@ -572,6 +572,7 @@ static SQualifierResult QualifierOf(bool bUseLocal, const CExpressionBase* Expr,
     case EAstNodeType::Ir_ArrayUnsafeCall:
     case EAstNodeType::Ir_ConvertToDynamic:
     case EAstNodeType::Ir_ConvertFromDynamic:
+    case EAstNodeType::Ir_DataOfDynamic:
     case EAstNodeType::Concurrent_Sync:
     case EAstNodeType::Concurrent_Rush:
     case EAstNodeType::Concurrent_Race:

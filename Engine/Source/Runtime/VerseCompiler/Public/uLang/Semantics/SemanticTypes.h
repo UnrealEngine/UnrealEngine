@@ -1527,6 +1527,14 @@ namespace SemanticTypeUtils
 
     VERSECOMPILER_API bool IsAttributeType(const CTypeBase* Type);
 
+    VERSECOMPILER_API void ForEachType(
+        const CTypeBase*, ETypePolarity,
+        const TFunction<void(const CTypeBase*, ETypePolarity)>&);
+
+    VERSECOMPILER_API void ForEachTypeRecursive(
+        const CTypeBase*, ETypePolarity,
+        const TFunction<void(const CTypeBase*, ETypePolarity)>&);
+
     VERSECOMPILER_API void VisitAllDefinitions(const CTypeBase* Type, const CAstPackage* VisitorPackage, const TFunction<void(const CDefinition&,const CSymbol&)>& Functor);
 
     /// Apply a function to each immediately possibly contained value's type.

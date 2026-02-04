@@ -422,6 +422,7 @@ void SReachabilityAnalysisVisitor::Visit(CAstNode& AstNode)
     case EAstNodeType::Ir_ArrayUnsafeCall:
     case EAstNodeType::Ir_ConvertToDynamic:
     case EAstNodeType::Ir_ConvertFromDynamic:
+    case EAstNodeType::Ir_DataOfDynamic:
         ULANG_ERRORF("IR node in semantic analyzer.");
         break;
 
@@ -8237,7 +8238,7 @@ private:
             // Defer analysis of parameter default expression values until after more types, data and
             // function signatures are analyzed.
             // [Same time as data member defaults and before function body analysis.]
-            EnqueueDeferredTask(Deferred_NonFunctionExpressions, [this, ParamAst, ParamDefinition = ExplicitParam.DataDefinition, NegativeParamType]
+            EnqueueDeferredTask(Deferred_NonFunctionExpressions, [this, ParamAst, ParamDefinition = ExplicitParam.DataDefinition, NegativeParamType, PositiveParamType]
             {
                 if (ParamDefinition) { _Context._DataMembers.Push(ParamDefinition); }
                 TGuard DataMembersGuard([this, ParamDefinition] { if (ParamDefinition) { _Context._DataMembers.Pop(); } });
@@ -8250,6 +8251,7 @@ private:
 
                 if (TSPtr<CExpressionBase> NewValue = ApplyTypeToExpression(
                     *NegativeParamType,
+                    PositiveParamType,
                     ParamAst->Value().AsRef(),
                     EDiagnostic::ErrSemantic_IncompatibleArgument,
                     "This parameter expects to have a default of", "this default value"))
@@ -8389,6 +8391,7 @@ private:
                     // Validate the body's result against the return type.
                     if (TSPtr<CExpressionBase> NewBodyAst = ApplyTypeToExpression(
                         Function._NegativeType->GetReturnType(),
+                        Function._Signature.GetReturnType(),
                         Function.GetAstNode()->Value().AsRef(),
                         EDiagnostic::ErrSemantic_IncompatibleReturnValue,
                         "This function returns", "the function body's result"))
@@ -8749,9 +8752,9 @@ private:
 
             if (!PositiveFunctionType->GetTypeVariables().IsEmpty())
             {
-                EnqueueDeferredTask(Deferred_ValidateType, [this, PositiveFunctionType, FunctionDefinitionAst]
-                {
-                    ValidateFunctionTypeVariables(*PositiveFunctionType, *FunctionDefinitionAst);
+                EnqueueDeferredTask(Deferred_ValidateType, [this, PositiveFunctionType, FunctionDefinitionAst] {
+                    ValidateFunctionTypeVariablePolarityUse(*PositiveFunctionType, *FunctionDefinitionAst);
+                    ValidateFunctionTypeVariableVarUse(*PositiveFunctionType, *FunctionDefinitionAst);
                 });
             }
 
@@ -10242,6 +10245,7 @@ private:
             case EAstNodeType::Ir_ArrayUnsafeCall: goto analysis_error;
             case EAstNodeType::Ir_ConvertToDynamic: goto analysis_error;
             case EAstNodeType::Ir_ConvertFromDynamic: goto analysis_error;
+            case EAstNodeType::Ir_DataOfDynamic: goto analysis_error;
 
             default:
             analysis_error:
@@ -10564,12 +10568,13 @@ private:
         ValidateSkippingJumpContext(Return);
 
         // Analyze the result subexpression.
-        const CTypeBase* ExpectedReturnType = &_Context._Function->_NegativeType->GetReturnType();
-        const bool bExpectedReturnTypeIsVoid = ExpectedReturnType->GetNormalType().IsA<CVoidType>();
+        const CTypeBase& NegativeReturnType = _Context._Function->_NegativeType->GetReturnType();
+        const CTypeBase* PositiveReturnType = _Context._Function->_Signature.GetReturnType();
+        const bool bExpectedReturnTypeIsVoid = NegativeReturnType.GetNormalType().IsA<CVoidType>();
         if (Return.Result())
         {
             const EReturnContext ResultReturnContext = ExprCtx.ReturnContext | ReturnIsDisallowedDueToSubexpressionOfAnotherReturn;
-            if (TSPtr<CExpressionBase> NewResult = AnalyzeExpressionAst(Return.Result().AsRef(), ExprCtx.WithResultIsReturned(ExpectedReturnType).With(ResultReturnContext)))
+            if (TSPtr<CExpressionBase> NewResult = AnalyzeExpressionAst(Return.Result().AsRef(), ExprCtx.WithResultIsReturned(&NegativeReturnType).With(ResultReturnContext)))
             {
                 Return.SetResult(Move(NewResult));
             }
@@ -10586,7 +10591,8 @@ private:
 
             // Validate the result subexpression's type, and apply the return functor/type.
             if (TSPtr<CExpressionBase> NewResult = ApplyTypeToExpression(
-                *ExpectedReturnType,
+                NegativeReturnType,
+                PositiveReturnType,
                 Return.Result().AsRef(),
                 EDiagnostic::ErrSemantic_IncompatibleReturnValue,
                 "This function returns", "this return's argument"))
@@ -10600,7 +10606,7 @@ private:
                 Return,
                 EDiagnostic::ErrSemantic_IncompatibleReturnValue,
                 CUTF8String("This function returns a value of type %s, but this return does provide a value to return.",
-                    ExpectedReturnType->AsCode().AsCString()));
+                    NegativeReturnType.AsCode().AsCString()));
         }
 
         // Analyze the attributes on the return expression.
@@ -11763,35 +11769,31 @@ private:
         CaptureScope->MaybeAddCapture(Definition);
     }
 
-    static bool IsDeeplyMutable(const CClass& Class)
+    bool IsDeeplyMutable(const CReferenceType& Type)
     {
-        if (!Class.IsStruct())
+        const CClass* PositiveClass = Type.PositiveValueType()->GetNormalType().AsNullable<CClass>();
+        if (!PositiveClass)
         {
             return false;
         }
-        if (Class._GeneralizedClass->_ConstructorEffects != EffectSets::Computes)
+        if (!PositiveClass->IsStruct())
+        {
+            return false;
+        }
+        if (PositiveClass->_GeneralizedClass->_ConstructorEffects != EffectSets::Computes)
+        {
+            return false;
+        }
+        if (!Matches(Type.PositiveValueType(), Type.NegativeValueType()))
         {
             return false;
         }
         return true;
     }
 
-    static bool IsDeeplyMutable(const CNormalType& Type)
+    void AssertDeeplyMutable(const CReferenceType& Type)
     {
-        if (const CReferenceType* ReferenceType = Type.AsNullable<CReferenceType>())
-        {
-            return IsDeeplyMutable(ReferenceType->NegativeValueType());
-        }
-        if (const CClass* Class = Type.AsNullable<CClass>())
-        {
-            return IsDeeplyMutable(*Class);
-        }
-        return false;
-    }
-
-    static bool IsDeeplyMutable(const CTypeBase* Type)
-    {
-        return IsDeeplyMutable(Type->GetNormalType());
+        AssertConstrain(Type.PositiveValueType(), Type.NegativeValueType());
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -12045,11 +12047,18 @@ private:
 
             MaybeAddCapture(*DataDefinition);
 
-            if (Context && !IsDeeplyMutable(Context->GetResultType(*_Program)))
+            if (Context)
             {
-                if (TSPtr<CExpressionBase> DecayedContext = DecayReference(Context.AsRef()))
+                if (const CReferenceType* ReferenceType = Context->GetResultType(*_Program)->GetNormalType().AsNullable<CReferenceType>())
                 {
-                    Context = Move(DecayedContext);
+                    if (IsDeeplyMutable(*ReferenceType))
+                    {
+                        AssertDeeplyMutable(*ReferenceType);
+                    }
+                    else if (TSPtr<CExpressionBase> DecayedContext = DecayReference(Context.AsRef()))
+                    {
+                        Context = Move(DecayedContext);
+                    }
                 }
             }
 
@@ -12622,10 +12631,8 @@ private:
                         {
                             continue;
                         }
-                        const CNormalType& PositiveNormalScopeType = PositiveScopeType->GetNormalType();
 
-                        const CNormalType* NegativeNormalScopeType;
-
+                        const CTypeBase* NegativeScopeType;
                         if (ContextReferenceType)
                         {
                             SmallDefinitionArray NegativeDefinitions = ContextReferenceType->NegativeValueType()->GetNormalType().FindInstanceMember(
@@ -12638,36 +12645,30 @@ private:
                             };
                             if (CDefinition** NegativeDefinition = NegativeDefinitions.FindByPredicate(EqualsResolvedPrototypeDefinition))
                             {
-                                const CTypeBase* NegativeScopeType = (*NegativeDefinition)->_EnclosingScope.ScopeAsType();
+                                NegativeScopeType = (*NegativeDefinition)->_EnclosingScope.ScopeAsType();
                                 ULANG_ASSERT(NegativeScopeType);
-                                NegativeNormalScopeType = &NegativeScopeType->GetNormalType();
                             }
                             else
                             {
-                                NegativeNormalScopeType = &_Program->_falseType;
+                                NegativeScopeType = &_Program->_falseType;
                             }
+                            NegativeScopeType = &_Program->GetOrCreateReferenceType(PositiveScopeType, NegativeScopeType);
+                        }
+                        else if (const CClass* PositiveScopeClass = PositiveScopeType->GetNormalType().AsNullable<CClass>())
+                        {
+                            NegativeScopeType = PositiveScopeClass->_NegativeClass;
+                        }
+                        else if (const CInterface* PositiveScopeInterface = PositiveScopeType->GetNormalType().AsNullable<CInterface>())
+                        {
+                            NegativeScopeType = PositiveScopeInterface->_NegativeInterface;
                         }
                         else
                         {
-                            NegativeNormalScopeType = &PositiveNormalScopeType;
-                        }
-
-                        if (const CClass* PositiveScopeClass = NegativeNormalScopeType->AsNullable<CClass>())
-                        {
-                            NegativeNormalScopeType = PositiveScopeClass->_NegativeClass;
-                        }
-                        else if (const CInterface* PositiveScopeInterface = NegativeNormalScopeType->AsNullable<CInterface>())
-                        {
-                            NegativeNormalScopeType = PositiveScopeInterface->_NegativeInterface;
-                        }
-
-                        if (ContextReferenceType)
-                        {
-                            NegativeNormalScopeType = &_Program->GetOrCreateReferenceType(&PositiveNormalScopeType, NegativeNormalScopeType);
+                            NegativeScopeType = PositiveScopeType;
                         }
 
                         // Do not use `AssertConstrain`.  When `Constrain` fails, an error has already been issued.
-                        (void)Constrain(ContextResultType, NegativeNormalScopeType);
+                        (void)Constrain(ContextResultType, NegativeScopeType);
                     }
                     if (ExprCtx.ResultContext == ResultIsCalled)
                     {
@@ -13709,18 +13710,15 @@ private:
         const bool bIsFallible = Invocation._CallsiteBracketStyle == CExprInvocation::EBracketingStyle::SquareBrackets;
         if (!bIsFallible)
         {
-            // void's domain is any, other types have a domain of themselves.
-            const CTypeBase* TypeDomain = &GetFunctorDomain(*NegativeType);
-
             // If the invocation is infallible, require that the argument is a subtype of invoked type's domain.
             const CTypeBase* ArgumentType = Argument->GetResultType(*_Program);
-            if (!Constrain(ArgumentType, TypeDomain))
+            if (!Constrain(ArgumentType, NegativeType))
             {
                 AppendGlitch(
                     Invocation,
                     EDiagnostic::ErrSemantic_IncompatibleArgument,
                     CUTF8String("This type predicate expects a value of type %s, but this argument is an incompatible value of type %s.",
-                        TypeDomain->AsCode().AsCString(),
+                        NegativeType->AsCode().AsCString(),
                         ArgumentType->AsCode().AsCString()));
             }
         }
@@ -15976,6 +15974,7 @@ private:
             // Check the type of the value against the data member's type.
             if (TSPtr<CExpressionBase> NewValue = ApplyTypeToExpression(
                 *NegativeMemberValueType,
+                PositiveMemberValueType,
                 Definition->Value().AsRef(),
                 EDiagnostic::ErrSemantic_IncompatibleArgument,
                 "This variable expects to be initialized with", "this initializer"))
@@ -18325,15 +18324,15 @@ private:
                 // Verse version V0 -> V1
                 SEffectSet RequiredEffects = EEffect::allocates;
                 RequireEffects(*DataDefAst, RequiredEffects, ExprCtx.AllowedEffects, "mutable data definition");
-                if (_Context._Scope->GetKind() == CScope::EKind::Class)
+                if (_Context._Scope->GetKind() == CScope::EKind::Interface)
                 {
-                    const CClass* Class = static_cast<const CClass*>(_Context._Scope);
-                    if (Class->GetParentScope()->GetKind() == CScope::EKind::Function)
+                    const CInterface* Interface = static_cast<const CInterface*>(_Context._Scope);
+                    if (Interface->GetParentScope()->GetKind() == CScope::EKind::Function)
                     {
                         AppendGlitch(
                             *DataDefAst,
                             EDiagnostic::ErrSemantic_Unimplemented,
-                            "Mutable members in parametric classes are not yet implemented.");
+                            "Mutable members in parametric interfaces are not yet implemented.");
                     }
                 }
             }
@@ -18496,10 +18495,13 @@ private:
                 _Context._DataMembers.Push(DataDefAst->_DataMember.Get());
                 TGuard DataMembersGuard([this] { _Context._DataMembers.Pop(); });
 
-                const CTypeBase* DesiredValueType = DataDefAst->_DataMember->_NegativeType;
+                const CTypeBase* NegativeValueType = DataDefAst->_DataMember->_NegativeType;
+                const CTypeBase* PositiveValueType = DataDefAst->_DataMember->GetType();
                 if (DataDefAst->_DataMember->IsVar() || DataDefAst->_DataMember->IsLive())
                 {
-                    DesiredValueType = DataDefAst->_DataMember->GetType()->GetNormalType().AsChecked<CPointerType>().NegativeValueType();
+                    const CPointerType& PointerType = DataDefAst->_DataMember->GetType()->GetNormalType().AsChecked<CPointerType>();
+                    NegativeValueType = PointerType.NegativeValueType();
+                    PositiveValueType = PointerType.PositiveValueType();
                 }
 
                 CCaptureControlScope* LiveScope = nullptr;
@@ -18513,7 +18515,7 @@ private:
                         RightCtx.bAllowExternalMacroCallInNonExternalRole = true;
                     }
                     // Analyze the value expression.
-                    RightCtx = RightCtx.WithResultIsUsed(DesiredValueType);
+                    RightCtx = RightCtx.WithResultIsUsed(NegativeValueType);
 
                     if (const CClass* DataMemberType = GetAsLeaderboardType(*DataDefAst))
                     {
@@ -18563,21 +18565,20 @@ private:
                 }
                 else
                 {                    
-                    if (DesiredValueType == nullptr)
+                    if (NegativeValueType == nullptr)
                     {
                         // When no desired type is specified, the definition's type is the rhs's type.
                         // e.g. x=5
                         //      msg="Hello, World"
-                        CTypeBase const* RhsType = DataDefAst->Value()->GetResultType(*_Program);
-
+                        const CTypeBase* RhsType = DataDefAst->Value()->GetResultType(*_Program);
                         DataDefAst->_DataMember->_NegativeType = &_Program->_anyType;
-
                         DataDefAst->_DataMember->SetType(RhsType);
                         DataDefAst->SetResultType(RhsType);
                         DataDefAst->Element()->SetResultType(RhsType);
                     }
                     else if (TSPtr<CExpressionBase> NewValue = ApplyTypeToExpression(
-                        *DesiredValueType,
+                        *NegativeValueType,
+                        PositiveValueType,
                         DataDefAst->Value().AsRef(),
                         EDiagnostic::ErrSemantic_IncompatibleArgument,
                         "This variable expects to be initialized with", "this initializer"))
@@ -19965,6 +19966,7 @@ private:
             // Apply the LHS pointer's value type to the RHS value.
             if (TSPtr<CExpressionBase> NewRhs = ApplyTypeToExpression(
                 *LhsReferenceType->NegativeValueType(),
+                LhsReferenceType->PositiveValueType(),
                 Assignment.Rhs(),
                 EDiagnostic::ErrSemantic_IncompatibleArgument,
                 "This assignment expects", "the assigned value"))
@@ -20422,36 +20424,6 @@ private:
         }
         return { Move(InstTypeVariables), FunctionType, NegativeReturnType };
     }
-
-    // Replace any functors contained in `Type` with the domain of the functor.
-    // @note This currently only handles `void` and `tuple`s of `void`.
-    const CTypeBase& GetFunctorDomain(const CTypeBase& Type)
-    {
-        if (Type.AsFlowType())
-        {
-            return Type;
-        }
-        const CNormalType& NormalType = Type.GetNormalType();
-        if (NormalType.IsA<CVoidType>())
-        {
-            return _Program->_anyType;
-        }
-        if (const CTupleType* TupleType = NormalType.AsNullable<CTupleType>())
-        {
-            const CTupleType::ElementArray& Elements = TupleType->GetElements();
-            CTupleType::ElementArray NewElements;
-            NewElements.Reserve(Elements.Num());
-            for (const CTypeBase* Element : Elements)
-            {
-                NewElements.Add(&GetFunctorDomain(*Element));
-            }
-            CTupleType& NewTupleType = _Program->GetOrCreateTupleType(
-                Move(NewElements),
-                TupleType->GetFirstNamedIndex());
-            return NewTupleType;
-        }
-        return NormalType;
-    }
   
     struct SCodePair {
         CUTF8String Expected;
@@ -20471,34 +20443,33 @@ private:
 
     void ConstrainExpressionToType(
         const TSRef<CExpressionBase>& Expression,
-        const CTypeBase& TypeOrFunctor,
+        const CTypeBase& Type,
         EDiagnostic TypeError,
-        const char* TypeOrFunctorDescription,
-        const char* ArgumentDescription)
+        const char* TypeDescription,
+        const char* ExpressionDescription)
     {
         const CTypeBase* ExpressionType = Expression->GetResultType(*_Program);
-        const CNormalType& NormalTypeOrFunctor = TypeOrFunctor.GetNormalType();
-        const CTypeBase& TypeOrFunctorDomain = GetFunctorDomain(TypeOrFunctor);
-        if (const CUnknownType* UnknownType = NormalTypeOrFunctor.AsNullable<CUnknownType>())
+        const CNormalType& NormalType = Type.GetNormalType();
+        if (const CUnknownType* UnknownType = NormalType.AsNullable<CUnknownType>())
         {
             // Suggest type if the type is unknown
             UnknownType->_SuggestedTypes.Add(ExpressionType);
         }
-        else if (!Constrain(ExpressionType, &TypeOrFunctorDomain))
+        else if (!Constrain(ExpressionType, &Type))
         {
-            if (!SemanticTypeUtils::IsUnknownType(&TypeOrFunctorDomain)
+            if (!SemanticTypeUtils::IsUnknownType(&Type)
                 && !SemanticTypeUtils::IsUnknownType(ExpressionType))
             {
-                SCodePair CodePair = QualifyIfUnqualifiedAreEqual(&TypeOrFunctorDomain, ExpressionType);
+                SCodePair CodePair = QualifyIfUnqualifiedAreEqual(&Type, ExpressionType);
                 AppendGlitch(
                     FindMappedVstNode(*Expression),
                     TypeError,
                     CUTF8String("%s a value of type %s, but %s is an incompatible value of type %s.%s",
-                        TypeOrFunctorDescription,
+                        TypeDescription,
                         CodePair.Expected.AsCString(),
-                        ArgumentDescription,
+                        ExpressionDescription,
                         CodePair.Given.AsCString(),
-                        TypeOrFunctorDomain.GetNormalType().IsA<COptionType>() ? " Did you mean `option`?" : ""));
+                        Type.GetNormalType().IsA<COptionType>() ? " Did you mean `option`?" : ""));
             }
         }
     }
@@ -20511,21 +20482,40 @@ private:
     // If a new expression is produced, it is returned. If the type is an identity function, null will
     // be returned to indicate that the input expression should be used.
     TSPtr<CExpressionBase> ApplyTypeToExpression(
-        const CTypeBase& TypeOrFunctor,
+        const CTypeBase& NegativeType,
         const TSRef<CExpressionBase>& Expression,
         EDiagnostic TypeError,
-        const char* TypeOrFunctorDescription,
-        const char* ArgumentDescription)
+        const char* TypeDescription,
+        const char* ExpressionDescription)
+    {
+        return ApplyTypeToExpression(
+            NegativeType,
+            Expression->GetResultType(*_Program),
+            Expression,
+            TypeError,
+            TypeDescription,
+            ExpressionDescription);
+    }
+
+    TSPtr<CExpressionBase> ApplyTypeToExpression(
+        // Type to be constrained against.
+        const CTypeBase& NegativeType,
+        // Type to produce.
+        const CTypeBase* PositiveType,
+        const TSRef<CExpressionBase>& Expression,
+        EDiagnostic TypeError,
+        const char* TypeDescription,
+        const char* ExpressionDescription)
     {
         ConstrainExpressionToType(
             Expression,
-            TypeOrFunctor,
+            NegativeType,
             TypeError,
-            TypeOrFunctorDescription,
-            ArgumentDescription);
+            TypeDescription,
+            ExpressionDescription);
         return TSRef<CExprInvokeType>::New(
-            &TypeOrFunctor,
-            Expression->GetResultType(*_Program),
+            &NegativeType,
+            PositiveType,
             false,
             TSPtr<CExpressionBase>(),
             TSRef<CExpressionBase>(Expression));
@@ -20793,7 +20783,7 @@ private:
                 TypeVariable.AsNameCString(), TypeVariable.AsNameCString()));
     }
 
-    void ValidateFunctionTypeVariables(const CFunctionType& FunctionType, const CAstNode& AstNode)
+    void ValidateFunctionTypeVariablePolarityUse(const CFunctionType& FunctionType, const CAstNode& AstNode)
     {
         TArray<const CTypeVariable*> TypeVariables = FunctionType.GetTypeVariables();
         TypeVariables.RemoveAll([](const CTypeVariable* Arg) { return Arg->_ExplicitParam; });
@@ -20852,6 +20842,71 @@ private:
                 ++CurrentTypeVariablePolarity;
             }
         }
+    }
+
+    void ValidateFunctionTypeVariableVarUse(const CFunctionType& FunctionType, const CAstNode& AstNode)
+    {
+        SemanticTypeUtils::ForEachTypeRecursive(
+            &FunctionType, ETypePolarity::Positive,
+            [&](const CTypeBase* Type, ETypePolarity TypePolarity) {
+                const CNormalType& NormalType = Type->GetNormalType();
+                const CLogicalScope* LogicalScope;
+                if (const CClass* Class = NormalType.AsNullable<CClass>())
+                {
+                    LogicalScope = Class;
+                }
+                else if (const CInterface* Interface = NormalType.AsNullable<CInterface>())
+                {
+                    LogicalScope = Interface;
+                }
+                else
+                {
+                    return;
+                }
+                for (const TSRef<CDefinition>& Definition : LogicalScope->GetDefinitions())
+                {
+                    const CDataDefinition* DataDefinition = Definition->AsNullable<CDataDefinition>();
+                    if (!DataDefinition)
+                    {
+                        continue;
+                    }
+                    if (!DataDefinition->IsVar())
+                    {
+                        continue;
+                    }
+                    bool bAppendedGlitch = false;
+                    SemanticTypeUtils::ForEachTypeRecursive(
+                        DataDefinition->GetType(), TypePolarity,
+                        [&](const CTypeBase* Type, ETypePolarity TypePolarity) {
+                            if (TypePolarity == ETypePolarity::Negative)
+                            {
+                                return;
+                            }
+                            const CTypeVariable* TypeVariable = Type->GetNormalType().AsNullable<CTypeVariable>();
+                            if (!TypeVariable)
+                            {
+                                return;
+                            }
+                            if (TypeVariable->_ExplicitParam)
+                            {
+                                return;
+                            }
+                            if (bAppendedGlitch)
+                            {
+                                return;
+                            }
+                            AppendGlitch(
+                                AstNode,
+                                EDiagnostic::ErrSemantic_Unsupported,
+                                CUTF8String(
+                                    "An implicit type parameter (`%s`) used in the type of mutable data (`%s.%s`) may not be used in the type of a function.",
+                                    TypeVariable->AsNameCString(),
+                                    DataDefinition->_EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
+                                    DataDefinition->AsNameCString()));
+                            bAppendedGlitch = true;
+                        });
+                }
+            });
     }
 
     static constexpr const char * const _MissingTypeString = "<INDETERMINATE>";

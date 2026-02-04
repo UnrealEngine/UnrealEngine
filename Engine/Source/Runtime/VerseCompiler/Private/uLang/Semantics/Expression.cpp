@@ -629,18 +629,9 @@ bool CExprMakeMap::CanFail(const CAstPackage* Package) const
 
 //---------------------------------------------------------------------------------------
 CExprInvokeType::CExprInvokeType(const CTypeBase* NegativeType, const CTypeBase* PositiveType, bool bIsFallible, TSPtr<CExpressionBase>&& TypeAst, TSRef<CExpressionBase>&& Argument)
-: _NegativeType(NegativeType), _bIsFallible(bIsFallible), _TypeAst(Move(TypeAst)), _Argument(Move(Argument))
+    : _NegativeType(NegativeType), _bIsFallible(bIsFallible), _TypeAst(Move(TypeAst)), _Argument(Move(Argument))
 {
-    // Invoking void returns false (i.e. the sole value of the type true), and all other types are identity functions.
-    const CSemanticProgram& Program = PositiveType->GetProgram();
-    if (PositiveType->GetNormalType().IsA<CVoidType>())
-    {
-        SetResultType(&Program._trueType);
-    }
-    else
-    {
-        SetResultType(PositiveType);
-    }
+    SetResultType(PositiveType);
 }
 
 //---------------------------------------------------------------------------------------
