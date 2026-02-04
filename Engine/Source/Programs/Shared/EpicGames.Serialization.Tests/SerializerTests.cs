@@ -218,5 +218,23 @@ namespace EpicGames.Serialization.Tests
 			Assert.AreEqual(123, output2.Dictionary["hello"]);
 			Assert.AreEqual(456, output2.Dictionary["world"]);
 		}
+
+		class ObjectWithByteArray
+		{
+			[CbField("b")]
+			public byte[] Bytes { get; set; } = null!;
+		}
+
+		[TestMethod]
+		public void ObjectWithByteArrayTest()
+		{
+			ObjectWithByteArray input = new ObjectWithByteArray();
+			byte[] b = Encoding.ASCII.GetBytes("test-string");
+			input.Bytes = b;
+			CbObject obj = CbSerializer.Serialize(input);
+
+			ObjectWithByteArray output = CbSerializer.Deserialize<ObjectWithByteArray>(obj.AsField());
+			CollectionAssert.AreEqual(b, output.Bytes.ToArray());
+		}
 	}
 }
