@@ -9,7 +9,8 @@
 
 struct FDerivedDataBuildWorkers
 {
-	FMultiPlatformTargetReceiptBuildWorkers BaseTextureBuildWorkerFactory {TEXT("$(EngineDir)/Binaries/$(Platform)/BaseTextureBuildWorker.Target")};
+	FMultiPlatformTargetReceiptBuildWorkers BaseTextureBuildWorkerFactory{TEXT("$(EngineDir)/Binaries/$(Platform)/BaseTextureBuildWorker.target")};
+	FMultiPlatformTargetReceiptBuildWorkers ShaderBuildWorkerFactory{TEXT("$(EngineDir)/Binaries/$(Platform)/ShaderBuildWorker.target")};
 };
 
 TOptional<FDerivedDataBuildWorkers> GBuildWorkers;
