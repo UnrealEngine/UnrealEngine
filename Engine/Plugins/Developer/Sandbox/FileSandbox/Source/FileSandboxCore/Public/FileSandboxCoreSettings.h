@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "UObject/FieldPath.h"
 #include "UObject/UObjectGlobals.h"
 
 #include "FileSandboxCoreSettings.generated.h"
@@ -16,8 +15,8 @@ public:
 	/**
 	 * Should we always ask the user to persist sandbox contents when leaving a sandbox?
 	 */
-	UPROPERTY(config, EditAnywhere, Category = "Actions")
-	bool bAskToPersitWhenLeavingSandbox = true;
+	UPROPERTY(config, EditAnywhere, Category = "Actions", meta = (DisplayName="Ask to persist when leaving the sandbox"))
+	bool bAskToPersistWhenLeavingSandbox = true;
 };
 
 #undef UE_API

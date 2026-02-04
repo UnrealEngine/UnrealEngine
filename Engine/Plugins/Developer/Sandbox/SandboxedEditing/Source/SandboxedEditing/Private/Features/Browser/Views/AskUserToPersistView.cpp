@@ -25,7 +25,7 @@ FAskUserToPersistView::~FAskUserToPersistView()
 void FAskUserToPersistView::ShowNotification(FAskUserToPersistWorkflow& InWorkflow) const
 {
 	UFileSandboxCoreSettings const* CurrentSettings = GetDefault<UFileSandboxCoreSettings>();
-	if (CurrentSettings && !CurrentSettings->bAskToPersitWhenLeavingSandbox)
+	if (CurrentSettings && !CurrentSettings->bAskToPersistWhenLeavingSandbox)
 	{
 		// The user has indicated that they don't want to be prompted for saving a sandbox on existing the sandbox.
 		InWorkflow.LeaveWithoutPersist(); 
