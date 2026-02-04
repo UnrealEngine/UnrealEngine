@@ -50,10 +50,7 @@ void FModularVehicleSimulation::Terminate()
 
 void FModularVehicleSimulation::Simulate(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, IPhysicsProxyBase* Proxy)
 {
-	if (RootParticle == nullptr)
-	{
-		CacheRootParticle(Proxy);
-	}
+	CacheRootParticle(Proxy);
 
 	ActionTreeUpdates();
 
