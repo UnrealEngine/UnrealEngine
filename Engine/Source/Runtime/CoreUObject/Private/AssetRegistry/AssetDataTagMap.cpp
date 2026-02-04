@@ -4,10 +4,7 @@
 
 #include "Algo/Sort.h"
 #include "AssetRegistry/AssetDataTagMapSerializationDetails.h"
-#include "AssetRegistry/AssetRegistrySerializationDetails.h"
 #include "AutoRTFM.h"
-#include "HAL/PlatformFile.h"
-#include "HAL/PlatformFileManager.h"
 #include "Misc/PackageName.h"
 #include "Misc/Optional.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
@@ -15,42 +12,9 @@
 #include "Serialization/ArrayWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
-
 #include <limits>
 
 DEFINE_LOG_CATEGORY_STATIC(LogAssetDataTags, Log, All);
-
-//////////////////////////////////////////////////////////////////////////
-
-void UE::AssetRegistry::AlignPosInArchive(FArchive& Archive)
-{
-	// see if current offset is aligned
-	int64 Pos = Archive.Tell();
-	int64 AlignedPos = Align(Pos, AlignmentForMemoryMappedArchive);
-	if (AlignedPos != Pos)
-	{
-		int64 DataToSkip = AlignedPos - Pos;
-
-		if (Archive.IsSaving())
-		{
-			char Dunnage[AlignmentForMemoryMappedArchive] = { 0 };
-
-#if 0 // for easier debugging			
-			for (SIZE_T Idx = 0; Idx < sizeof(Dunnage); ++Idx)
-			{
-				Dunnage[Idx] = static_cast<char>(Idx);
-			}
-#endif
-			Archive.Serialize(Dunnage, DataToSkip);
-		}
-		else
-		{
-			Archive.Seek(AlignedPos);
-		}
-
-		checkf(Archive.Tell() == AlignedPos, TEXT("We were not able to align the position in the archive to the desired boundary."));
-	}
-}
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -1035,36 +999,14 @@ namespace FixedTagPrivate
 		};
 	}
 
-	void* FStore::AllocateMemoryForView(SIZE_T NumBytes, SIZE_T AlignmentRequired)
-	{
-		void* Memory = FMemory::Malloc(NumBytes, static_cast<uint32>(AlignmentRequired));
-		if (LIKELY(Memory))
-		{
-			FScopeLock Lock(&ViewPointersCS);
-			ViewPointers.Add(Memory);
-		}
-		return Memory;
-	}
-
-
 	FStore::~FStore()
 	{
 		GStores.Unregister(*this);
 
-		// not locking the pointers since no other thread should be using the store at this point
-		VisitViews(*this, [this](auto& View)
-			{
-				// If the view is not memory-mmapped, destroy its elements. Memory-mapped views have no-op destructors
-				if (ViewPointers.Contains(View.GetData()))
-				{
-					DestroyElements(View);
-				}
-			}
-		);
-
-		for (void* Ptr : ViewPointers)
+		if (Data)
 		{
-			FMemory::Free(Ptr);
+			VisitViews(*this, [] (auto View) { DestroyElements(View); });
+			FMemory::Free(Data);
 		}
 	}
 
@@ -1240,110 +1182,6 @@ namespace FixedTagPrivate
 		void LoadViewData(TArrayView<WIDECHAR> View) { BulkSerialize(View); }
 		static_assert(PLATFORM_LITTLE_ENDIAN, "Byte-swapping WIDECHAR on load needed to load on big-endian platforms");
 
-		template<class T>
-		inline void LoadViewFromMemoryWithoutAttemptingToMap(FStore& Store, TArrayView<T>& View)
-		{
-			uint64 Bytes = GetBytes(View);
-			if (Bytes)
-			{
-				SetUntypedDataPtr(View, Store.AllocateMemoryForView(Bytes, alignof(T)));
-				MemZeroViewDataIfNeeded(View);
-				LoadViewData(View);
-			}
-		}
-
-		// by default, assume the type cannot be memory mapped
-		template<class T>
-		void LoadViewFromMemoryMappedArchive(FStore& Store, TArrayView<T>& View)
-		{
-			LoadViewFromMemoryWithoutAttemptingToMap(Store, View);
-		}
-
-		void LoadViewFromMemoryMappedArchive(FStore& Store, TArrayView<uint32>& View)
-		{
-#if WITH_EDITOR
-			if (Store.BackingFile.IsValid())
-			{
-				if (int64 Size = GetBytes(View))
-				{
-					int64 Offset = Ar.Tell();
-					FMemoryView Part = Store.BackingFile->GetSubView(Offset, Size);
-					if (void* DataPtr = const_cast<void*>(Part.GetData()))
-					{
-						SetUntypedDataPtr(View, DataPtr);
-						Ar.Seek(Offset + Size);
-					}
-					else
-					{
-						// in an unlikely case we could not map, switch to allocation
-						LoadViewFromMemoryWithoutAttemptingToMap(Store, View);
-					}
-				}
-			}
-			else
-#endif
-			{
-				LoadViewFromMemoryWithoutAttemptingToMap(Store, View);
-			}
-		}
-
-		// ANSI and WIDE chars can be memory mapped
-		void LoadViewFromMemoryMappedArchive(FStore& Store, TArrayView<ANSICHAR>& View)
-		{
-#if WITH_EDITOR
-			if (Store.BackingFile.IsValid())
-			{
-				if (int64 Size = GetBytes(View))
-				{
-					int64 Offset = Ar.Tell();
-					FMemoryView Part = Store.BackingFile->GetSubView(Offset, Size);
-					if (void* DataPtr = const_cast<void*>(Part.GetData()))
-					{
-						SetUntypedDataPtr(View, DataPtr);
-						Ar.Seek(Offset + Size);
-					}
-					else
-					{
-						// in an unlikely case we could not map, switch to allocation
-						LoadViewFromMemoryWithoutAttemptingToMap(Store, View);
-					}
-				}
-			}
-			else
-#endif
-			{
-				LoadViewFromMemoryWithoutAttemptingToMap(Store, View);
-			}
-		}
-		void LoadViewFromMemoryMappedArchive(FStore& Store, TArrayView<WIDECHAR>& View)
-		{
-#if WITH_EDITOR
-			if (Store.BackingFile.IsValid())
-			{
-				if (int64 Size = GetBytes(View))
-				{
-					int64 Offset = Ar.Tell();
-					FMemoryView Part = Store.BackingFile->GetSubView(Offset, Size);
-					if (void* DataPtr = const_cast<void*>(Part.GetData()))
-					{
-						SetUntypedDataPtr(View, DataPtr);
-						Ar.Seek(Offset + Size);
-					}
-					else
-					{
-						// in an unlikely case we could not map, switch to allocation
-						LoadViewFromMemoryWithoutAttemptingToMap(Store, View);
-					}
-				}
-			}
-			else
-#endif
-			{
-				LoadViewFromMemoryWithoutAttemptingToMap(Store, View);
-			}
-		}
-
-
 		FArchive& Ar;
 		FString Scratch;
 
@@ -1362,19 +1200,15 @@ namespace FixedTagPrivate
 			FArrayWriter Data;
 			TSerializer<Version>(Data).SaveViewData(Texts);
 			SaveItem(Data.Num());
-			UE::AssetRegistry::AlignPosInArchive(Ar);
 			Ar.Serialize(Data.GetData(), Data.Num());
 		}
 
 		void Save(const FStoreData& Store)
 		{
-			// Store is expected to be saved at an aligned position
-			check(UE::AssetRegistry::IsPosInArchiveAligned(Ar));
 			SaveItem(BeginMagic);
 			VisitViews(Store, [&](auto& Array) { SaveItem(Array.Num()); });
 			SaveTextData(MakeArrayView(Store.Texts));
-			// while not all data will be mmaped, give all of it a possibility to be so by aligning everything
-			VisitViews<EOrder::SkipText>(Store, [&] (auto& Array) { UE::AssetRegistry::AlignPosInArchive(Ar); SaveViewData(MakeArrayView(Array)); });
+			VisitViews<EOrder::SkipText>(Store, [&] (auto& Array) { SaveViewData(MakeArrayView(Array)); });
 			SaveItem(EndMagic);
 		}
 
@@ -1390,8 +1224,6 @@ namespace FixedTagPrivate
 
 		TOptional<ELoadOrder> LoadHeader(FStore& Store)
 		{
-			// store is expected to be saved at an aligned position, so it can align its data
-			UE::AssetRegistry::AlignPosInArchive(Ar);
 			uint32 InitialMagic = LoadItem<uint32>();
 			TOptional<ELoadOrder> Order = GetLoadOrder(InitialMagic);
 
@@ -1405,6 +1237,29 @@ namespace FixedTagPrivate
 			// Load view sizes
 			VisitViews(Store, [&] (auto& View) { SetNum(View, LoadItem<int32>()); });
 
+			// Calculate total size and allocate data
+			uint64 Bytes = 0;
+			VisitViews(Store, [&] (auto& View) 
+				{
+					static_assert(alignof(typename std::decay_t<decltype(View)>::ElementType) <= MaxViewAlignment, "");
+					Bytes = Align(Bytes, View.GetTypeAlignment()) + GetBytes(View);
+				});
+
+			uint8* Ptr = reinterpret_cast<uint8*>(FMemory::Malloc(Bytes, MaxViewAlignment));
+			Store.Data = Ptr;
+
+			// Set view data pointers
+			VisitViews(Store, [&] (auto& View)
+				{
+					Ptr = Align(Ptr, View.GetTypeAlignment());
+					SetUntypedDataPtr(View, Ptr);
+					Ptr += GetBytes(View);
+				});
+			check(Ptr - Bytes == Store.Data);
+
+			// Zero out required data
+			VisitViews(Store, [&](auto& View) { MemZeroViewDataIfNeeded(View); });
+
 			return Order;
 		}
 		
@@ -1413,10 +1268,16 @@ namespace FixedTagPrivate
 			if (TOptional<ELoadOrder> Order = LoadHeader(/* Out */ Store))
 			{
 				// Load view data
-				checkf(Order.GetValue() == ELoadOrder::TextFirst, TEXT("Loading old versions of cache is no longer supported"));
-				uint32 TextDataBytes = LoadItem<uint32>();
+				if (Order.GetValue() == ELoadOrder::TextFirst)
+				{
+					uint32 TextDataBytes = LoadItem<uint32>();
 
-				VisitViews<EOrder::TextFirst>(Store, [&] (auto& View) { UE::AssetRegistry::AlignPosInArchive(Ar); LoadViewFromMemoryMappedArchive(Store, View); });
+					VisitViews<EOrder::TextFirst>(Store, [&] (auto View) { LoadViewData(View); });
+				}
+				else
+				{
+					VisitViews(Store, [&] (auto View) { LoadViewData(View); });
+				}
 
 				if (LoadItem<uint32>() != EndMagic)
 				{
@@ -1431,20 +1292,25 @@ namespace FixedTagPrivate
 			uint32 TextDataBytes = LoadItem<uint32>();
 			TArray<uint8> Out;
 			Out.SetNumUninitialized(TextDataBytes);
-			UE::AssetRegistry::AlignPosInArchive(Ar);
 			Ar.Serialize(Out.GetData(), Out.Num());
 			return Out;
 		}
 
 		void LoadTextData(FStore& Store)
 		{
-			LoadViewFromMemoryMappedArchive(Store, Store.Texts);
+			LoadViewData(Store.Texts);
 		}
 
 		void LoadFinalData(FStore& Store, ELoadOrder Order)
 		{
-			checkf(Order == ELoadOrder::TextFirst, TEXT("Loading old versions of cache is no longer supported"));
-			VisitViews<EOrder::SkipText>(Store, [&] (auto& View) { UE::AssetRegistry::AlignPosInArchive(Ar); LoadViewFromMemoryMappedArchive(Store, View); });
+			if (Order == ELoadOrder::TextFirst)
+			{
+				VisitViews<EOrder::SkipText>(Store, [&] (auto View) { LoadViewData(View); });
+			}
+			else
+			{
+				VisitViews(Store, [&] (auto View) { LoadViewData(View); });
+			}
 			
 			if (LoadItem<uint32>() != EndMagic)
 			{
@@ -1460,7 +1326,7 @@ namespace FixedTagPrivate
 		TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).Save(Store);
 	}
 
-	TRefCountPtr<const FStore> LoadStore(FArchive& Ar, FAssetRegistryVersion::Type Version /*= FAssetRegistryVersion::LatestVersion*/, TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile /*= nullptr*/)
+	TRefCountPtr<const FStore> LoadStore(FArchive& Ar, FAssetRegistryVersion::Type Version /*= FAssetRegistryVersion::LatestVersion*/)
 	{
 		if (Ar.IsError())
 		{
@@ -1468,12 +1334,26 @@ namespace FixedTagPrivate
 		}
 
 		FStore* Store = GStores.CreateAndRegister();
-#if WITH_EDITOR
-		Store->BackingFile = InBackingFile;
-#endif
 
-		// We only support loading the latest version. All the past caches will need to be re-gathered.
-		TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).Load(*Store);
+		// Versioning support inside of TSerializer was added with FAssetRegistryVersion::ClassPaths so everything before can just be
+		// serialized with FAssetRegistryVersion::ClassPaths - 1 = FAssetRegistryVersion::AddedChunkHashes.
+		// The main purpose of hardcoding version value and passing it as template argument is to eliminate
+		// branches in performance critical serialization code.
+		// Note that we branch in this function only because it's the only function used to load legacy 
+		// asset registries in DiffAssetRegistries commandlet hence it's editor only code too
+		if (Version < FAssetRegistryVersion::ClassPaths)
+		{
+			TSerializer<FAssetRegistryVersion::AddedChunkHashes>(Ar).Load(*Store);
+		}
+		else if (Version <= FAssetRegistryVersion::AssetPackageDataHasPackageLocation)
+		{
+			TSerializer<FAssetRegistryVersion::AssetPackageDataHasPackageLocation>(Ar).Load(*Store);
+		}
+		else // Add more branches should serialization format change
+		{
+			TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).Load(*Store);
+		}
+		
 		return TRefCountPtr<const FStore>(Store);
 	}
 
@@ -1487,19 +1367,20 @@ namespace FixedTagPrivate
 		check(HeaderVersion == FAssetRegistryVersion::LatestVersion);
 		Order = TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).LoadHeader(*Store);
 
-		checkf(Order == ELoadOrder::TextFirst, TEXT("Reading old formats isn't supported."));
-
-		UE::AssetRegistry::AlignPosInArchive(Ar);
-		TArray<uint8> TextData = TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).ReadTextData();
-
-		if (TextData.Num())
+		if (Order == ELoadOrder::TextFirst)
 		{
-			return Async(EAsyncExecution::TaskGraph, [Data = MoveTemp(TextData), OutStore = Store]()
+			TArray<uint8> TextData = TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).ReadTextData();
+
+			if (TextData.Num())
 			{
-				FMemoryReader Reader(Data);
-				TSerializer<FAssetRegistryVersion::LatestVersion>(Reader).LoadTextData(*OutStore);
-			});
+				return Async(EAsyncExecution::TaskGraph, [Data = MoveTemp(TextData), OutStore = Store]()
+				{
+					FMemoryReader Reader(Data);
+					TSerializer<FAssetRegistryVersion::LatestVersion>(Reader).LoadTextData(*OutStore);
+				});
+			}
 		}
+
 		return TFuture<void>();
 	}
 
@@ -1852,41 +1733,6 @@ void FAssetDataTagMapSharedView::FMemoryCounter::ReportFixedStoreBreakdown() con
 		});
 	}
 }
-
-namespace UE::AssetRegistry
-{
-	FMemoryMappedFile::FMemoryMappedFile(const TCHAR* Path)
-	{
-		FOpenMappedResult Result = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(Path, IPlatformFile::EOpenReadFlags::AllowDelete);
-		if (!Result.HasError())
-		{
-			Handle = Result.StealValue();
-		}
-	}
-
-	FMemoryView FMemoryMappedFile::GetSubView(uint64 Start, uint64 Length) const
-	{
-		FMappedSubRegion New;
-		New.Start = Start;
-		New.Length = Length;
-
-		if (!Handle)
-		{
-			return FMemoryView();
-		}
-
-		New.Region.Reset(Handle->MapRegion(Start, Length));
-		if (!New.Region)
-		{
-			return FMemoryView();
-		}
-
-		FMemoryView Result = FMemoryView(New.Region->GetMappedPtr(), New.Region->GetMappedSize());
-		Regions.Add(MoveTemp(New));
-		return Result;
-	}
-
-} // namespace UE::AssetRegistry
 
 ////////////////////////////////////////////////////////////////////////////
 

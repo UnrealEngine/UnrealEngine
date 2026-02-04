@@ -3,7 +3,6 @@
 #pragma once
 
 #include "AssetRegistry/AssetDataTagMapSerializationDetails.h"
-#include "AssetRegistry/AssetRegistrySerializationDetails.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "UObject/NameBatchSerialization.h"
 
@@ -23,9 +22,8 @@ struct FAssetRegistryHeader
 class FAssetRegistryReader : public FArchiveProxy
 {
 public:
-	/// @param InBackingFile shared pointer to a class that allows mapping the underlying file into memory
 	/// @param NumWorkers > 0 for parallel loading
-	FAssetRegistryReader(FArchive& Inner, TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile, int32 NumWorkers, FAssetRegistryHeader Header);
+	FAssetRegistryReader(FArchive& Inner, int32 NumWorkers, FAssetRegistryHeader Header);
 	~FAssetRegistryReader();
 
 	virtual FArchive& operator<<(FName& Value) override;
