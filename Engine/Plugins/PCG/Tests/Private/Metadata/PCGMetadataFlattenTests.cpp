@@ -163,7 +163,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Flatten
 
 	// Validate the values
 	const TConstPCGValueRange<int64> FinalMetadataEntryRange = FinalPointData->GetConstMetadataEntryValueRange();
-	auto i = GENERATE(range(0, NumPoints));
+	auto i = GENERATE_COPY(range(0, NumPoints));
 	
 	SECTION("Validate values")
 	{
