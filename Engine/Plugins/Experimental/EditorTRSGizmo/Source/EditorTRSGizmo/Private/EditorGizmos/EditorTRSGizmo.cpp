@@ -1369,6 +1369,16 @@ void UEditorTRSGizmo::SetupBehaviors()
 			}
 		)
 	);
+	MouseBehavior->ModifierCheckFunc = [](const FInputDeviceState& InputDeviceState)
+	{
+		// Filter out Alt unless we explicitly want to use it to duplicate on rotation
+		if (FInputDeviceState::IsAltKeyDown(InputDeviceState))
+		{
+			return GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bDragDuplicateOnRotation;
+		}
+
+		return true;
+	};
 	AddInputBehavior(MouseBehavior);
 
 	// Listen to selection changes, so we can interrupt interaction if nothing is selected
