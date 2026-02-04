@@ -77,6 +77,10 @@ public sealed class SingleThreadTaskScheduler : TaskScheduler, IDisposable
 			{
 				// Don't do anything, we'll exit the loop immediately.
 			}
+			catch (ObjectDisposedException)
+			{
+				// Don't do anything, we'll exit the loop immediately.
+			}
 		}
 	}
 
