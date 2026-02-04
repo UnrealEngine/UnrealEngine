@@ -88,10 +88,10 @@ TArray<FPCGSettingsOverridableParam> UPCGSaveDataViewSettings::GatherOverridable
 	if (ConverterParameters.IsValid())
 	{
 		const PCGSettingsHelpers::FPCGGetAllOverridableParamsConfig Config;
-		return PCGSettingsHelpers::GetAllOverridableParams(ConverterParameters.GetScriptStruct(), Config);
+		OverridableParams.Append(PCGSettingsHelpers::GetAllOverridableParams(ConverterParameters.GetScriptStruct(), Config));
 	}
 
-	return {};
+	return OverridableParams;
 }
 #endif // WITH_EDITOR
 
