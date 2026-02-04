@@ -70,8 +70,8 @@ UObject* UChaosClothAssetFactory::FactoryCreateNew(UClass* Class, UObject* Paren
 
 	switch (SelectTemplateMessageDialog->ShowModal())
 	{
-	default:
 	case 0: TemplatePath = nullptr; break;  // No Dataflow
+	default:  // Must use the empty dataflow to validate engine tests when the message dialog fails to display and return -1
 	case 1: TemplatePath = &EmptyClothTemplatePath; break;  // Empty Dataflow with terminal node
 	case 2: TemplatePath = &StaticMeshClothTemplatePath; break;  // Static Mesh Cloth
 	case 3: TemplatePath = &SkeletalMeshClothTemplatePath; break;  // Skeletal Mesh Cloth
