@@ -48,7 +48,7 @@ class UEditorTRSEditorSettings : public UDeveloperSettings
 public:
 	/** Toggle to enable use of the Experimental Gizmo targeted for UE 5.8. */
 	UPROPERTY(Config, EditAnywhere, Category = "Experimental", DisplayName = "Enable Experimental Gizmo (5.8)")
-	bool bEnableExperimentalGizmo58 = false;
+	bool bEnableExperimentalGizmo58 = true;
 
 	UE_API void SetEnableExperimentalGizmo58(bool bInEnable);
 

@@ -57,7 +57,7 @@ public:
 	//~ Begin Experimental Gizmo Category
 	/** If true, the new TRS gizmos will be used. */
 	UPROPERTY(Config, EditAnywhere, Category = "Experimental", DisplayName = "Enable Experimental Gizmo")
-	bool bUseExperimentalGizmo = false;
+	bool bUseExperimentalGizmo = true;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Experimental", meta = (ShowOnlyInnerProperties),  meta = (EditCondition = "bUseExperimentalGizmo"))
 	FGizmosParameters GizmosParameters;
