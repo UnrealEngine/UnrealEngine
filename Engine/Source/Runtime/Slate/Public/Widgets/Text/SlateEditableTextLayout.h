@@ -523,6 +523,9 @@ public:
 	SLATE_API void SetFontFacesLoadingPaintPolicy(EFontFacesLoadingPaintPolicy InFontFacesLoadingPaintPolicy);
 
 private:
+	/** Function to call OnTextChanged on the owner widget and to properly set the PreviousText. */
+	void BroadcastOnTextChanged(const FText& InText);
+
 	/** Function called when the BoundText attribute changes. */
 	static void OnBoundTextChanged(SWidget& Widget, FSlateEditableTextLayout& SlateTextLayout)
 	{
@@ -669,7 +672,7 @@ private:
 
 	/** The text displayed in this text block */
 	TSlateNestedAttribute<FText> BoundText;
-	FText PreviousBoundText;
+	FText PreviousText;
 
 	/** The state of BoundText last Tick() (used to allow updates when the text is changed) */
 	FTextSnapshot BoundTextLastTick;
