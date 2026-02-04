@@ -75,35 +75,35 @@ void UCompositeCoreSubsystem::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 }
 
-void UCompositeCoreSubsystem::RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent)
+void UCompositeCoreSubsystem::RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, ECompositeCoreHoldoutManagement HoldoutManagement)
 {
 	TArray<UPrimitiveComponent*> PrimitiveComponents = { InPrimitiveComponent };
 
-	RegisterPrimitives(PrimitiveComponents);
+	RegisterPrimitives(PrimitiveComponents, HoldoutManagement);
 }
 
-void UCompositeCoreSubsystem::RegisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents)
+void UCompositeCoreSubsystem::RegisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, ECompositeCoreHoldoutManagement HoldoutManagement)
 {
 	const bool bValidSettings = ValidateProjectSettings();
 
 	if (bValidSettings && CompositeCoreViewExtension.IsValid())
 	{
-		CompositeCoreViewExtension->RegisterPrimitives_GameThread(InPrimitiveComponents);
+		CompositeCoreViewExtension->RegisterPrimitives_GameThread(InPrimitiveComponents, HoldoutManagement);
 	}
 }
 
-void UCompositeCoreSubsystem::UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent)
+void UCompositeCoreSubsystem::UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, ECompositeCoreHoldoutManagement HoldoutManagement)
 {
 	TArray<UPrimitiveComponent*> PrimitiveComponents = { InPrimitiveComponent };
 
-	UnregisterPrimitives(PrimitiveComponents);
+	UnregisterPrimitives(PrimitiveComponents, HoldoutManagement);
 }
 
-void UCompositeCoreSubsystem::UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents)
+void UCompositeCoreSubsystem::UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, ECompositeCoreHoldoutManagement HoldoutManagement)
 {
 	if (CompositeCoreViewExtension.IsValid())
 	{
-		CompositeCoreViewExtension->UnregisterPrimitives_GameThread(InPrimitiveComponents);
+		CompositeCoreViewExtension->UnregisterPrimitives_GameThread(InPrimitiveComponents, HoldoutManagement);
 	}
 }
 

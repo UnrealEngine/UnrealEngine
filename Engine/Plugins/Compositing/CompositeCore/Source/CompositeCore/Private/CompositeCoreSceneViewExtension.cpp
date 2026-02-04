@@ -83,7 +83,7 @@ FCompositeCoreSceneViewExtension::FCompositeCoreSceneViewExtension(const FAutoRe
 
 FCompositeCoreSceneViewExtension::~FCompositeCoreSceneViewExtension() = default;
 
-void FCompositeCoreSceneViewExtension::RegisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents)
+void FCompositeCoreSceneViewExtension::RegisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, ECompositeCoreHoldoutManagement HoldoutManagement)
 {
 	check(IsInGameThread());
 
@@ -99,7 +99,7 @@ void FCompositeCoreSceneViewExtension::RegisterPrimitives_GameThread(const TArra
 			CompositePrimitives.Add(InPrimitiveComponent);
 		}
 
-		if (!InPrimitiveComponent->bHoldout)
+		if (HoldoutManagement == ECompositeCoreHoldoutManagement::Automatic && !InPrimitiveComponent->bHoldout)
 		{
 			InPrimitiveComponent->Modify();
 			InPrimitiveComponent->SetHoldout(true);
@@ -107,7 +107,7 @@ void FCompositeCoreSceneViewExtension::RegisterPrimitives_GameThread(const TArra
 	}
 }
 
-void FCompositeCoreSceneViewExtension::UnregisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents)
+void FCompositeCoreSceneViewExtension::UnregisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, ECompositeCoreHoldoutManagement HoldoutManagement)
 {
 	check(IsInGameThread());
 
@@ -123,7 +123,7 @@ void FCompositeCoreSceneViewExtension::UnregisterPrimitives_GameThread(const TAr
 			CompositePrimitives.Remove(InPrimitiveComponent);
 		}
 
-		if (InPrimitiveComponent->bHoldout)
+		if (HoldoutManagement == ECompositeCoreHoldoutManagement::Automatic && InPrimitiveComponent->bHoldout)
 		{
 			InPrimitiveComponent->Modify();
 			InPrimitiveComponent->SetHoldout(false);

@@ -79,6 +79,7 @@ UCompositeLayerPlate::UCompositeLayerPlate(const FObjectInitializer& ObjectIniti
 	static ConstructorHelpers::FObjectFinder<UTexture2D> DefaultMediaTexture = TEXT("/Composite/Textures/T_Composite_SMPTE_Color_Bars_16x9.T_Composite_SMPTE_Color_Bars_16x9");
 	
 	Texture = Cast<UTexture>(DefaultMediaTexture.Object);
+	bIsHoldoutEnabled = true;
 	PlateMode = ECompositePlateMode::CompositeMesh;
 	Operation = ECompositeCoreMergeOp::Over;
 
@@ -112,46 +113,39 @@ void UCompositeLayerPlate::Tick(float DeltaTime)
 		return;
 	}
 
-	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
-	
-	if (IsValid(Subsystem))
+	// Update holdout on tick in case composite meshes dynamically recreate their primitives
+	TryRegisterCompositePrimitives();
+
+	// Constantly check if passes have changed to manage render targets & texture bindings on composite meshes.
+	const int32 NumValidMediaPasses = GetValidPassesNum(MediaPasses);
+	const int32 NumValidScenePasses = GetValidPassesNum(ScenePasses);
+	bool bPassesHaveChanged = false;
+
+	if (NumValidMediaPasses != CachedValidMediaPasses)
 	{
-		// TODO: We will need to separate the holdout feature from the custom render pass in the scene view extension, so that one can be used without the other.
-		Subsystem->RegisterPrimitives(GetPrimitives());
+		if (NumValidMediaPasses == 0)
+		{
+			FCompositeRenderTargetPool::Get().ReleaseTarget(MediaRenderTarget);
+		}
+
+		CachedValidMediaPasses = NumValidMediaPasses;
+		bPassesHaveChanged = true;
 	}
 
+	if (NumValidScenePasses != CachedValidScenePasses)
 	{
-		// Constantly check if passes have changed to manage render targets & texture bindings on composite meshes.
-		const int32 NumValidMediaPasses = GetValidPassesNum(MediaPasses);
-		const int32 NumValidScenePasses = GetValidPassesNum(ScenePasses);
-		bool bPassesHaveChanged = false;
-
-		if (NumValidMediaPasses != CachedValidMediaPasses)
+		if (NumValidScenePasses == 0)
 		{
-			if (NumValidMediaPasses == 0)
-			{
-				FCompositeRenderTargetPool::Get().ReleaseTarget(MediaRenderTarget);
-			}
-
-			CachedValidMediaPasses = NumValidMediaPasses;
-			bPassesHaveChanged = true;
+			FCompositeRenderTargetPool::Get().ReleaseTarget(SceneRenderTarget);
 		}
 
-		if (NumValidScenePasses != CachedValidScenePasses)
-		{
-			if (NumValidScenePasses == 0)
-			{
-				FCompositeRenderTargetPool::Get().ReleaseTarget(SceneRenderTarget);
-			}
+		CachedValidScenePasses = NumValidScenePasses;
+		bPassesHaveChanged = true;
+	}
 
-			CachedValidScenePasses = NumValidScenePasses;
-			bPassesHaveChanged = true;
-		}
-
-		if (bPassesHaveChanged)
-		{
-			UpdateCompositeMeshes();
-		}
+	if (bPassesHaveChanged)
+	{
+		UpdateCompositeMeshes();
 	}
 }
 
@@ -241,6 +235,16 @@ void UCompositeLayerPlate::SetPlateMode(ECompositePlateMode InPlateMode)
 	PlateMode = InPlateMode;
 }
 
+void UCompositeLayerPlate::SetIsHoldoutEnabled(bool bInIsHoldoutEnabled)
+{
+	bIsHoldoutEnabled = bInIsHoldoutEnabled;
+
+	if (!bIsHoldoutEnabled)
+	{
+		UnregisterCompositePrimitives();
+	}
+}
+
 UTexture* UCompositeLayerPlate::GetCompositeTexture() const
 {
 	if (CachedValidScenePasses > 0)
@@ -280,11 +284,7 @@ void UCompositeLayerPlate::PreEditChange(FProperty* PropertyThatWillChange)
 	{
 		PreEditCompositeMeshes = CompositeMeshes;
 
-		UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
-		if (IsValid(Subsystem))
-		{
-			Subsystem->UnregisterPrimitives(GetPrimitives());
-		}
+		UnregisterCompositePrimitives();
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Texture))
 	{
@@ -334,18 +334,18 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 			}
 		}
 
-		UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
-		if (IsValid(Subsystem) && IsRendering())
-		{
-			// Register primitives to be marked as holdout and rendered in the built-in composite custom render pass.
-			Subsystem->RegisterPrimitives(GetPrimitives());
-		}
+		// TODO: Remove and rely solely on the tick registration?
+		TryRegisterCompositePrimitives();
 
 		PreEditCompositeMeshes.Reset();
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Texture))
 	{
 		TryOpenMediaProfileSource();
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsHoldoutEnabled))
+	{
+		SetIsHoldoutEnabled(bIsHoldoutEnabled);
 	}
 
 	// For simplicity, we make sure to update composite meshes on any property change.
@@ -377,12 +377,8 @@ void UCompositeLayerPlate::PostTransacted(const FTransactionObjectEvent& InTrans
 		{
 			UpdateCompositeMeshes();
 
-			UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
-			if (IsValid(Subsystem) && IsRendering())
-			{
-				// Register primitives to be marked as holdout and rendered in the built-in composite custom render pass.
-				Subsystem->RegisterPrimitives(GetPrimitives());
-			}
+			// TODO: Remove and rely solely on the tick registration?
+			TryRegisterCompositePrimitives();
 		}
 	}
 }
@@ -705,6 +701,60 @@ bool UCompositeLayerPlate::IsUsingAfterDOFTranslucency(UMaterialInterface* Mater
 	return false;
 }
 
+void UCompositeLayerPlate::TryRegisterCompositePrimitives(const UWorld* SourceWorld) const
+{
+	if (!IsRendering())
+	{
+		return;
+	}
+
+	TArray<UPrimitiveComponent*> Primitives = GetPrimitives();
+
+	if (bIsHoldoutEnabled)
+	{
+		for (UPrimitiveComponent* Primitive : Primitives)
+		{
+			if (Primitive && !Primitive->bHoldout)
+			{
+				Primitive->Modify();
+				Primitive->SetHoldout(true);
+			}
+		}
+	}
+
+	if (PlateMode == ECompositePlateMode::CompositeMesh)
+	{
+		UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(SourceWorld ? SourceWorld : GetWorld());
+		if (Subsystem)
+		{
+			// Primitives to be marked as holdout and rendered in the built-in composite custom render pass.
+			Subsystem->RegisterPrimitives(GetPrimitives(), ECompositeCoreHoldoutManagement::None);
+		}
+	}
+}
+
+void UCompositeLayerPlate::UnregisterCompositePrimitives(const UWorld* SourceWorld) const
+{
+	TArray<UPrimitiveComponent*> Primitives = GetPrimitives();
+	
+	// Explicitely disable holdout since the subsystem below is only used in ECompositePlateMode::CompositeMesh. 
+	for (UPrimitiveComponent* Primitive : Primitives)
+	{
+		if (Primitive && Primitive->bHoldout)
+		{
+			Primitive->Modify();
+			Primitive->SetHoldout(false);
+		}
+	}
+
+	// Always unregister no matter the current PlateMode
+	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(SourceWorld ? SourceWorld : GetWorld());
+	if (IsValid(Subsystem))
+	{
+		Subsystem->UnregisterPrimitives(Primitives, ECompositeCoreHoldoutManagement::None);
+	}
+}
+
 void UCompositeLayerPlate::UpdateCompositeMeshes(bool bRegisterOnly) const
 {
 	for (const TSoftObjectPtr<AActor>& MeshActor : CompositeMeshes)
@@ -790,8 +840,6 @@ void UCompositeLayerPlate::UpdatePrimitiveComponent(UPrimitiveComponent& InPrimi
 
 void UCompositeLayerPlate::PropagateStateChange(bool bApply, const UWorld* SourceWorld) const
 {
-	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(SourceWorld ? SourceWorld : GetWorld());
-
 	if (bApply && IsRendering())
 	{
 		if (CompositeMeshes.IsEmpty())
@@ -802,11 +850,8 @@ void UCompositeLayerPlate::PropagateStateChange(bool bApply, const UWorld* Sourc
 		constexpr bool bRegisterOnly = true;
 		UpdateCompositeMeshes(bRegisterOnly);
 
-		if (IsValid(Subsystem))
-		{
-			// Rely on the scene view extension to mark primivites as holdout, and render them separately.
-			Subsystem->RegisterPrimitives(GetPrimitives());
-		}
+		// TODO: Remove and rely solely on the tick registration?
+		TryRegisterCompositePrimitives(SourceWorld);
 
 		// Conditionally override translucency console variables
 		for (const TSoftObjectPtr<AActor>& MeshActor : CompositeMeshes)
@@ -841,10 +886,7 @@ void UCompositeLayerPlate::PropagateStateChange(bool bApply, const UWorld* Sourc
 		{
 			UE::Composite::Private::RemoveCompositeAllAssetUserData(CompositeMeshes);
 
-			if (IsValid(Subsystem))
-			{
-				Subsystem->UnregisterPrimitives(GetPrimitives());
-			}
+			UnregisterCompositePrimitives(SourceWorld);
 		}
 
 		constexpr bool bOverride = false;

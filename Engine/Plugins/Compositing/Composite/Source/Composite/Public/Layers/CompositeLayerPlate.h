@@ -26,8 +26,13 @@ enum class ECompositePlateMode : uint8
 /**
 * Convenience layer for media texture integration, with additional processing options.
 * 
-* With composite meshes and default plugin materials, the media texture is projected into the scene & rendered separately as a custom render pass.
-* The result is dilated and combined with other layers such as the main render (where the same composite meshes are rendered as holdouts).
+* With composite meshes and default plugin materials, the media texture is projected
+* into the scene. These meshes are rendered separately in a custom render pass without
+* post-processing. By default, they are also marked as holdout such that the plate layer
+* can be composited under the main render.
+* 
+* Without composite meshes, the plate layer can be used solely as a 2D layer. In this case
+* however, interactions between CG and media in the scene are lost.
 */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Plate"))
 class UCompositeLayerPlate : public UCompositeLayerBase, public FTickableGameObject
@@ -100,6 +105,14 @@ public:
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetPlateMode(ECompositePlateMode InPlateMode);
 
+	/** Get whether primitive alpha holdout is active for composite meshes in the main render. */
+	UFUNCTION(BlueprintGetter)
+	UE_API bool GetIsHoldoutEnabled() const { return bIsHoldoutEnabled; }
+
+	/** Set whether primitive alpha holdout is active for composite meshes in the main render. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetIsHoldoutEnabled(bool bInIsHoldoutEnabled);
+
 	/** Returns the media texture, optionally pre-processed with layer & scene-only passes into a render target. */
 	UFUNCTION(BlueprintCallable, Category = "Composite")
 	UTexture* GetCompositeTexture() const;
@@ -143,7 +156,23 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetPlateMode, BlueprintSetter = SetPlateMode, Category = "", AdvancedDisplay, meta = (AllowPrivateAccess = true, DisplayName = "Mode"))
 	ECompositePlateMode PlateMode;
 
+	/**
+	* Composite meshes are marked as primitive alpha holdout for the main render.
+	* 
+	* This is default-enabled to bypass post-processing on media pixels, primarily to avoid temporal upscaling
+	* artifacts and the tone curve. However when working in 3D, holdout can be disabled to only preserve the
+	* plate projection functionality and media passes.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetIsHoldoutEnabled, BlueprintSetter = SetIsHoldoutEnabled, Category = "", AdvancedDisplay, meta = (AllowPrivateAccess = true))
+	bool bIsHoldoutEnabled;
+
 private:
+	/** Condtionally register composite mesh primitives: active holdout and add to the scene view extension custom render pass. */
+	void TryRegisterCompositePrimitives(const UWorld* SourceWorld = nullptr) const;
+
+	/** Unregister composite mesh primitives: deactive holdout and remove from the scene view extension custom render pass. */
+	void UnregisterCompositePrimitives(const UWorld* SourceWorld = nullptr) const;
+
 	/** Update the (media) texture on all composite meshes. We also add a user asset data to track changes. */
 	void UpdateCompositeMeshes(bool bRegisterOnly = false) const;
 	

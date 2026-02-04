@@ -9,6 +9,7 @@
 #include "RendererInterface.h"
 
 #include "CompositeCoreSettings.h"
+#include "CompositeCoreTypes.h"
 #include "Passes/CompositeCorePassProxy.h"
 
 class FViewInfo;
@@ -67,10 +68,10 @@ public:
 	~FCompositeCoreSceneViewExtension();
 
 	/** Register primitives for compositing. */
-	void RegisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
+	void RegisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, ECompositeCoreHoldoutManagement HoldoutManagement = ECompositeCoreHoldoutManagement::Automatic);
 
 	/** Unregister primitives for compositing. */
-	void UnregisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
+	void UnregisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, ECompositeCoreHoldoutManagement HoldoutManagement = ECompositeCoreHoldoutManagement::Automatic);
 
 	/** Set frame render work to be enqueued on the render thread. */
 	void SetRenderWork_GameThread(UE::CompositeCore::FRenderWork&& InWork);

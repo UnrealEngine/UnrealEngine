@@ -5,6 +5,7 @@
 #include "MaterialShared.h"
 #include "Subsystems/WorldSubsystem.h"
 
+#include "CompositeCoreTypes.h"
 #include "CompositeCoreSubsystem.generated.h"
 
 #define UE_API COMPOSITECORE_API
@@ -45,17 +46,17 @@ public:
 
 	/* Register a single primitive for compositing. */
 	UFUNCTION(BlueprintCallable, Category = "Composite Core")
-	UE_API void RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent);
+	UE_API void RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, ECompositeCoreHoldoutManagement HoldoutManagement = ECompositeCoreHoldoutManagement::Automatic);
 
 	/* Register multiple primitives for compositing. */
-	UE_API void RegisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
+	UE_API void RegisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, ECompositeCoreHoldoutManagement HoldoutManagement = ECompositeCoreHoldoutManagement::Automatic);
 
 	/* Unregister a single primitive from compositing. */
 	UFUNCTION(BlueprintCallable, Category = "Composite Core")
-	UE_API void UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent);
+	UE_API void UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, ECompositeCoreHoldoutManagement HoldoutManagement = ECompositeCoreHoldoutManagement::Automatic);
 
 	/* Unregister multiple primitives from compositing. */
-	UE_API void UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents);
+	UE_API void UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, ECompositeCoreHoldoutManagement HoldoutManagement = ECompositeCoreHoldoutManagement::Automatic);
 
 	/* Set scene view extension frame render work. */
 	UE_API void SetRenderWork(UE::CompositeCore::FRenderWork&& InWork);
