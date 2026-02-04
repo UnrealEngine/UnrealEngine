@@ -4,6 +4,8 @@
 
 #include "/Engine/Shared/ToonProfileDefinitions.h"
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 float3 EvaluateToonProfileRamp(in float ToonProfileId, in float NoL, in float TOON_PROFILE_RAMP)
 {
 	const float3 ToonProfileCoord = float3(
@@ -29,6 +31,8 @@ float EvaluateToonProfileShadowRamp(in float ToonProfileId, in float Transmittan
 	return EvaluateToonProfileRamp(ToonProfileId, Transmittance, TOON_PROFILE_SHADOW_RAMP_Y).r;
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 struct FToonProfileEvaluateSettings
 {
 	float DiffuseDitherPatternStrength;
@@ -39,8 +43,9 @@ struct FToonProfileEvaluateSettings
 
 FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfileId)
 {
-	const float3 ToonProfileCoord = float3(0.5f * View.ToonProfileTextureSizeAndInvSize.z,
-		(TOON_PROFILE_PARAMETERS_Y + 0.5f) * View.ToonProfileTextureSizeAndInvSize.w,		// Center of the row of texel
+	const float3 ToonProfileCoord = float3(
+		(TOON_PROFILE_EVAL_PARAMS_X + 0.5f) * View.ToonProfileTextureSizeAndInvSize.z,
+		(TOON_PROFILE_PARAMETERS_Y  + 0.5f) * View.ToonProfileTextureSizeAndInvSize.w,		// Center of the row of texel
 		ToonProfileId																		// EvaluateToonProfileDiffuseDither / Slice index
 	);
 	float4 Data = View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0);
@@ -99,6 +104,8 @@ float EvaluateToonProfileSpecularDither(in float ToonProfileId, in float2 Patter
 	return 0.0f;
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 struct FToonProfileShadowSettings
 {
 	float ShadowExtinctionCoefficientInInvCentimeter;	// Needed because transmittance evaluation code from ShadowProjectionPixelShader.usf uses centimeters.
@@ -109,8 +116,9 @@ struct FToonProfileShadowSettings
 
 FToonProfileShadowSettings GetToonProfileShadowSettings(in float ToonProfileId)
 {
-	const float3 ToonProfileCoord = float3(1.5f * View.ToonProfileTextureSizeAndInvSize.z,
-		(TOON_PROFILE_PARAMETERS_Y + 0.5f) * View.ToonProfileTextureSizeAndInvSize.w,		// Center of the row of texel
+	const float3 ToonProfileCoord = float3(
+		(TOON_PROFILE_SHADOW_PARAMS_X + 0.5f) * View.ToonProfileTextureSizeAndInvSize.z,
+		(TOON_PROFILE_PARAMETERS_Y    + 0.5f) * View.ToonProfileTextureSizeAndInvSize.w,	// Center of the row of texel
 		ToonProfileId																		// Slice index
 	);
 	float4 Data = View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0).xyzw;
@@ -164,4 +172,31 @@ float EvaluateToonProfileShadowHatching(in float ToonProfileId, in float2 Patter
 	}
 	return 1.0f;
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FToonProfileGISettings
+{
+	float DiffuseIndirectScale;
+	float SpecularIndirectScale;
+};
+
+FToonProfileGISettings GetToonProfileGISettings(in float ToonProfileId)
+{
+	const float3 ToonProfileCoord = float3(
+		(TOON_PROFILE_GI_PARAMS_X  + 0.5f) * View.ToonProfileTextureSizeAndInvSize.z,
+		(TOON_PROFILE_PARAMETERS_Y + 0.5f) * View.ToonProfileTextureSizeAndInvSize.w,		// Center of the row of texel
+		ToonProfileId																		// Slice index
+	);
+	float4 Data = View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0).xyzw;
+
+	FToonProfileGISettings Ret;
+	Ret.DiffuseIndirectScale = Data.x;
+	Ret.SpecularIndirectScale = Data.y;
+	return Ret;
+}
+
+
+
+
 

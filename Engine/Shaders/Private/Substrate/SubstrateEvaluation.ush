@@ -2101,14 +2101,16 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 			const FBxDFEnergyTermsRGB DiffuseEnergyTerms	= ComputeDiffuseEnergyTermsRGB(SafeRoughness, BSDFContext.Context.NoV);
 			const float3 EvalEnvBRDF						= SpecularEnergyTerms.E;
 
+			FToonProfileGISettings ToonProfileGISettings	= GetToonProfileGISettings(TOON_PROFILEID(BSDFContext.BSDF));
+
 			SubstrateEnvLightResult.DiffuseNormal			= BSDFContext.N;
 			SubstrateEnvLightResult.bPostProcessSubsurface	= false;
 
-			SubstrateEnvLightResult.DiffuseWeight			= DiffuseColor * DiffuseEnergyTerms.E;
+			SubstrateEnvLightResult.DiffuseWeight			= DiffuseColor * DiffuseEnergyTerms.E * ToonProfileGISettings.DiffuseIndirectScale;
 			SubstrateEnvLightResult.DiffuseColor			= DiffuseColor;
 
 			SubstrateEnvLightResult.SpecularDirection		= SubstrateGetOffSpecularPeakReflectionDir(BSDFContext.N, BSDFContext.R, SafeRoughness);
-			SubstrateEnvLightResult.SpecularWeight			= EvalEnvBRDF;
+			SubstrateEnvLightResult.SpecularWeight			= EvalEnvBRDF * ToonProfileGISettings.SpecularIndirectScale;
 			SubstrateEnvLightResult.SpecularSafeRoughness	= SafeRoughness;
 			SubstrateEnvLightResult.SpecularColor			= F0;
 		}

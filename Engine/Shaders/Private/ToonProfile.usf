@@ -20,6 +20,9 @@ float SpecularDitherPatternSize;
 float ShadowHatchingPatternSize;
 float ShadowHatchingPatternStrength;
 
+float DiffuseIndirectScale;
+float SpecularIndirectScale;
+
 RWTexture2DArray<float4>	ToonProfileTexture;
 
 Texture2D<float4>			DiffuseDitherPattern;
@@ -60,13 +63,17 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		}
 		else if (PixelPos.y == TOON_PROFILE_PARAMETERS_Y)
 		{
-			if (PixelPos.x == 0)
+			if (PixelPos.x == TOON_PROFILE_EVAL_PARAMS_X)
 			{
 				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(DiffuseDitherPatternStrength, DiffuseDitherPatternSize, SpecularDitherPatternStrength, SpecularDitherPatternSize);
 			}
-			else if (PixelPos.x == 1)
+			else if (PixelPos.x == TOON_PROFILE_SHADOW_PARAMS_X)
 			{
 				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(ToonProfileShadowExtinctionCoefficientInInvCentimeter, ShadowHatchingPatternSize, ShadowHatchingPatternStrength, 0.0f);
+			}
+			else if (PixelPos.x == TOON_PROFILE_GI_PARAMS_X)
+			{
+				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(DiffuseIndirectScale, SpecularIndirectScale, 0.0f, 0.0f);
 			}
 			else
 			{

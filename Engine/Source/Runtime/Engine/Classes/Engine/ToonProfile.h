@@ -104,6 +104,18 @@ struct FToonProfileStruct
 	UPROPERTY(Category = "Shadow", EditAnywhere, meta = (UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
 	float ShadowHatchingPatternStrength;
 
+	/**
+	 * The scale the diffuse global illumination contribution.
+	 */
+	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Diffuse Indirect Scale", UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
+	float DiffuseIndirectScale;
+
+	/**
+	 * The scale the specular global illumination contribution.
+	 */
+	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Scale", UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
+	float SpecularIndirectScale;
+
 	FToonProfileStruct();
 
 	void Invalidate()

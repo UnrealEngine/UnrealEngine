@@ -608,6 +608,21 @@ void MainPS(
 					DiffuseColor += ClothFuzz * GBuffer.CustomData.a;
 				}
 
+			#if SUBSTRATE_ENABLED
+				// This path is not calling SubstrateEvaluateForEnvLight so we need to add that specialised code here.
+				BRANCH
+				if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
+				{
+					float ToonProfileId = 0.0f;
+					float2 PatternUVs = 0.0;
+					UnpackToonCustomData(PackRGBA8(GBuffer.CustomData), PatternUVs, ToonProfileId);
+
+					FToonProfileGISettings ToonProfileGISettings = GetToonProfileGISettings(ToonProfileId);
+					DiffuseColor *= ToonProfileGISettings.DiffuseIndirectScale;
+					SpecularColor *= ToonProfileGISettings.SpecularIndirectScale;
+				}
+			#endif
+
 			#if USE_ENERGY_CONSERVATION
 				FBxDFEnergyTerms SpecularEnergyTerms = ComputeGGXSpecEnergyTerms(GBuffer.Roughness, NoV, SpecularColor);
 				float3 EnvBRDFValue = SpecularEnergyTerms.E; // EnvBRDF accounting for multiple scattering when enabled
