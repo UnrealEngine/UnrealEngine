@@ -17,9 +17,11 @@ namespace UE::Audio::Insights
 
 		TSharedPtr<const FUICommandInfo> GetToggleHorizontalViewCommand() const { return ToggleHorizontalView; }
 		TSharedPtr<const FUICommandInfo> GetShowNodeDetailsCommand() const { return ShowNodeDetails; }
+		TSharedPtr<const FUICommandInfo> GetToggleAnimateWiresCommand() const { return ToggleAnimateWires; }
 
 	private:
 		TSharedPtr<FUICommandInfo> ToggleHorizontalView;
 		TSharedPtr<FUICommandInfo> ShowNodeDetails;
+		TSharedPtr<FUICommandInfo> ToggleAnimateWires;
 	};
 } // namespace UE::Audio::Insights

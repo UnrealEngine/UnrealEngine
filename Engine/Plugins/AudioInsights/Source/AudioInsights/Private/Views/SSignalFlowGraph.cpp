@@ -29,6 +29,12 @@ namespace UE::Audio::Insights
 		constexpr float SendLabelRoundedBrushRadius = 8.0f;
 
 		constexpr float SplineRadius = 80.0f;
+		constexpr float SplineThicknessScalarMin = 1.0f;
+		constexpr float SplineThicknessDefault = 1.5f;
+		constexpr float SplineAnimatedWireThickness = 3.0f;
+		constexpr float SplineThicknessMin = 1.0f;
+		constexpr float SplineAnimPointsPerUnit = 0.2f;
+
 		constexpr float SendLabelPropAlongLine = 0.25f; // How far alone the spline we want the send level to appear (range 0 -> 1)
 
 		constexpr float SelectedNodeBorderThickness = 3.0f;
@@ -94,9 +100,9 @@ namespace UE::Audio::Insights
 			}
 		}
 
-		FSlateColor GetConnectionColor()
+		FLinearColor GetConnectionColor(const float AmplitudeValue, const float WireSplineAmplitudePowerFactor)
 		{
-			return FStyleColors::White25;
+			return FLinearColor::LerpUsingHSV(FStyleColors::Hover.GetSpecifiedColor(), FStyleColors::AccentWhite.GetSpecifiedColor(), FMath::Pow(AmplitudeValue, WireSplineAmplitudePowerFactor));
 		}
 
 		FVector2d GetSplineStartDirection(const EOrientation Orientation)
@@ -692,6 +698,7 @@ namespace UE::Audio::Insights
 		VerticalScrollBox = InArgs._VerticalScrollBox;
 		ShowNodeDetails = InArgs._ShowNodeDetails;
 		DisplayAmpPeakInDb = InArgs._DisplayAmpPeakInDb;
+		AnimateWires = InArgs._AnimateWires;
 		OnNodeSelected = InArgs._OnNodeSelected;
 
 		Clipping = EWidgetClipping::ClipToBounds;
@@ -750,6 +757,12 @@ namespace UE::Audio::Insights
 		Orientation = (Orientation == EOrientation::Orient_Vertical) ? EOrientation::Orient_Horizontal : EOrientation::Orient_Vertical;
 
 		RefreshGraph();
+	}
+
+	void SSignalFlowGraph::SetWireAnimationSettings(const float AmpPowerFactor, const float WireThicknessScalarMax)
+	{
+		WireSplineAmplitudePowerFactor = AmpPowerFactor;
+		WireSplineThicknessScalarMax = WireThicknessScalarMax;
 	}
 
 	void SSignalFlowGraph::ResetZoom()
@@ -939,10 +952,26 @@ namespace UE::Audio::Insights
 	{
 		using namespace SSignalFlowGraphStyle;
 
-		if (!ListSource)
+		if (!ListSource || !HorizontalScrollBox.IsSet() || !VerticalScrollBox.IsSet())
 		{
 			return LayerId;
 		}
+
+		TSharedPtr<SScrollBox> HorizontalScrollBoxPinned = HorizontalScrollBox.Get().Pin();
+		TSharedPtr<SScrollBox> VerticalScrollBoxPinned = VerticalScrollBox.Get().Pin();
+		if (!HorizontalScrollBoxPinned.IsValid() || !VerticalScrollBoxPinned.IsValid())
+		{
+			return LayerId;
+		}
+
+		const FGeometry& ViewportGeometry = VerticalScrollBoxPinned->GetPaintSpaceGeometry();
+
+		const FVector2D ViewportOffsetFraction(HorizontalScrollBoxPinned->GetViewOffsetFraction(), VerticalScrollBoxPinned->GetViewOffsetFraction());
+		const FVector2D ViewportPosInGraph = AllottedGeometry.GetLocalSize() * ViewportOffsetFraction;
+
+		FBox2D LocalBoundsBox(ForceInit);
+		LocalBoundsBox += FVector2D::Zero();
+		LocalBoundsBox += ViewportGeometry.GetLocalSize();
 
 		for (const TSharedPtr<ISignalFlowNode>& Node : *ListSource)
 		{
@@ -959,6 +988,7 @@ namespace UE::Audio::Insights
 			}
 
 			const FVector2D ConnectionStartPos = (*InputNode)->GetLocalOutputPos();
+			const FVector2D ConnectionStartPosInView = ConnectionStartPos - ViewportPosInGraph;
 
 			for (const FSignalFlowEntryKey& NodeOutputKey : Node->FilteredOutputs)
 			{
@@ -966,33 +996,182 @@ namespace UE::Audio::Insights
 
 				if (OutputNode.IsValid())
 				{
+					// Check if the node connection wire is inside the viewport
 					const FVector2D ConnectionEndPos = OutputNode->GetLocalInputPos();
-					if (Orientation == EOrientation::Orient_Vertical && ConnectionEndPos.Y <= ConnectionStartPos.Y)
-					{
-						continue;
-					}
-					else if (Orientation == EOrientation::Orient_Horizontal && ConnectionEndPos.X <= ConnectionStartPos.X)
+					const FVector2D ConnectionEndPosInView = ConnectionEndPos - ViewportPosInGraph;
+					if (!FMath::LineBoxIntersection2D(LocalBoundsBox, ConnectionStartPosInView, ConnectionEndPosInView))
 					{
 						continue;
 					}
 
-					FSlateDrawElement::MakeSpline(
-						OutDrawElements,
-						++LayerId,
-						AllottedGeometry.ToPaintGeometry(),
-						ConnectionStartPos,
-						GetSplineStartDirection(Orientation),
-						ConnectionEndPos,
-						GetSplineEndDirection(Orientation),
-						FMath::Max(2.0f * ZoomScaleFactor, 1.0f),
-						ESlateDrawEffect::NoPixelSnapping,
-						GetConnectionColor().GetSpecifiedColor()
-					);
+					const TSharedPtr<SSignalFlowGraphNode> RealInputNode = FindRealNode((*InputNode)->GetNodeEntryKey(), ENodeConnectionType::Input);
+					const TSharedPtr<FSignalFlowDashboardEntry> Entry = RealInputNode.IsValid() ? RealInputNode->GetEntry() : nullptr;
+
+					if (AnimateWires.Get() && Entry.IsValid() && Entry->Amplitude.IsSet())
+					{
+						FSignalFlowOutputData* OutputData = Entry->Outputs.Find(OutputNode->GetNodeEntryKey());
+						const float SendLevel = OutputData && OutputData->SendLevel.IsSet() ? OutputData->SendLevel.GetValue() : 1.0f;
+
+						LayerId = AnimateWire(AllottedGeometry, OutDrawElements, LayerId, Entry, ConnectionStartPos, ConnectionEndPos, SendLevel);
+					}
+					else
+					{
+						const float ScaledSplineThickness = FMath::Max(SplineThicknessDefault * ZoomScaleFactor, SplineThicknessMin);
+
+						FSlateDrawElement::MakeSpline(
+							OutDrawElements,
+							++LayerId,
+							AllottedGeometry.ToPaintGeometry(),
+							ConnectionStartPos,
+							GetSplineStartDirection(Orientation),
+							ConnectionEndPos,
+							GetSplineEndDirection(Orientation),
+							ScaledSplineThickness,
+							ESlateDrawEffect::NoPixelSnapping,
+							GetConnectionColor(0.0f, WireSplineAmplitudePowerFactor)
+						);
+					}
 				}
 			}
 		}
 
 		return LayerId;
+	}
+
+	int32 SSignalFlowGraph::AnimateWire(const FGeometry& AllottedGeometry,
+										FSlateWindowElementList& OutDrawElements,
+										int32 LayerId,
+										const TSharedPtr<FSignalFlowDashboardEntry>& Entry,
+										const FVector2D& ConnectionStartPos,
+										const FVector2D& ConnectionEndPos,
+										const float SendLevel) const
+	{
+		using namespace SSignalFlowGraphStyle;
+
+		if (!Entry.IsValid())
+		{
+			return LayerId;
+		}
+
+		// Use the straight line distance between the two points as an approximation of how long the spline length will be
+		const float DistanceBetweenConnections = FVector2D::Distance(ConnectionStartPos, ConnectionEndPos);
+		const int32 NumPoints = DistanceBetweenConnections * SplineAnimPointsPerUnit;
+		if (NumPoints <= 0)
+		{
+			return LayerId;
+		}
+
+		const uint32 NumAmpReadings = Entry->AmplitudeDataRange.Capacity();
+		const float AmpIndexDelta = static_cast<float>(NumAmpReadings) / static_cast<float>(NumPoints);
+
+		TArray<FVector2D> TopPoints;
+		TopPoints.Reserve(NumPoints * 2);
+
+		TArray<FVector2D> BottomPoints;
+		BottomPoints.Reserve(NumPoints * 2);
+
+		const int32 AmpWriteIndex = Entry->AmplitudeWriteIndex;
+
+		int32 ReadIndex = Entry->AmplitudeDataRange.GetPreviousIndex(AmpWriteIndex);
+		uint32 AmpReadingCount = 0u;
+
+		const FVector2D StartDirection = GetSplineStartDirection(Orientation);
+		const FVector2D EndDirection = GetSplineEndDirection(Orientation);
+		FVector2D LastPointPos = ConnectionStartPos;
+
+		float InterpolationAmount = 0.0f;
+		for (int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
+		{
+			if (AmpReadingCount >= NumAmpReadings)
+			{
+				break;
+			}
+
+			const float CurrentAmp = Entry->AmplitudeDataRange[ReadIndex] * SendLevel;
+			const float Prop = static_cast<float>(PointIndex) / static_cast<float>(NumPoints);
+
+			CollectAmplitudeConnectionPoints(CurrentAmp,
+											 ConnectionStartPos,
+											 StartDirection,
+											 ConnectionEndPos,
+											 EndDirection,
+											 Prop,
+											 TopPoints,
+											 BottomPoints,
+											 LastPointPos);
+
+			InterpolationAmount += AmpIndexDelta;
+			while (InterpolationAmount >= 1.0f)
+			{
+				InterpolationAmount -= 1.0f;
+				ReadIndex = Entry->AmplitudeDataRange.GetPreviousIndex(ReadIndex);
+				++AmpReadingCount;
+			}
+		}
+
+		const FLinearColor ConnectionColor(GetConnectionColor(Entry->Amplitude.GetValue(), WireSplineAmplitudePowerFactor));
+		FSlateDrawElement::MakeLines(OutDrawElements,
+									 ++LayerId,
+									 AllottedGeometry.ToPaintGeometry(),
+									 TopPoints,
+									 ESlateDrawEffect::None,
+									 ConnectionColor,
+									 true, /* bAntialias */
+									 SplineAnimatedWireThickness);
+
+		FSlateDrawElement::MakeLines(OutDrawElements,
+									 ++LayerId,
+									 AllottedGeometry.ToPaintGeometry(),
+									 BottomPoints,
+									 ESlateDrawEffect::None,
+									 ConnectionColor,
+									 true, /* bAntialias */
+									 SplineAnimatedWireThickness);
+
+		return LayerId;
+	}
+
+	void SSignalFlowGraph::CollectAmplitudeConnectionPoints(const float Amplitude,
+															const FVector2D& ConnectionStartPos,
+															const FVector2D& StartDirection,
+															const FVector2D& ConnectionEndPos,
+															const FVector2D& EndDirection,
+															const float Prop,
+															TArray<FVector2D>& OutTopPoints,
+															TArray<FVector2D>& OutBottomPoints,
+															FVector2D& OutLastPoint) const
+	{
+		using namespace SSignalFlowGraphStyle;
+
+		const FVector2D SplinePoint = FMath::CubicInterp(ConnectionStartPos,
+														 StartDirection,
+														 ConnectionEndPos,
+														 EndDirection,
+														 Prop);
+
+		const float SplineThickness = FMath::Lerp(SplineThicknessDefault * SplineThicknessScalarMin, SplineThicknessDefault * WireSplineThicknessScalarMax, FMath::Pow(Amplitude, WireSplineAmplitudePowerFactor));
+		const float PointHeight = SplineThickness * 0.5f;
+
+		const FVector2D LastTangent(SplinePoint.X - OutLastPoint.X, SplinePoint.Y - OutLastPoint.Y);
+		const FVector2D Normal = FVector2D(LastTangent.Y, -1.0f * LastTangent.X).GetSafeNormal();
+
+		const FVector2D Top = { SplinePoint.X - (Normal.X * PointHeight), SplinePoint.Y - (Normal.Y * PointHeight) };
+		const FVector2D Bottom = { SplinePoint.X + (Normal.X * PointHeight), SplinePoint.Y + (Normal.Y * PointHeight) };
+
+		if (Top.Equals(Bottom))
+		{
+			OutTopPoints.Add(Top);
+			OutBottomPoints.Add(Bottom);
+		}
+		else
+		{
+			OutTopPoints.Add(Top);
+			OutTopPoints.Add(Bottom);
+			OutBottomPoints.Add(Bottom);
+			OutBottomPoints.Add(Top);
+		}
+
+		OutLastPoint = SplinePoint;
 	}
 
 	FVector2D SSignalFlowGraph::ComputeDesiredSize(float InLayoutScaleMultiplier) const

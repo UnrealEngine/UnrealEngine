@@ -123,7 +123,7 @@ namespace UE::Audio::Insights
 
 	struct FSignalFlowDashboardEntry : public IObjectDashboardEntry
 	{
-		FSignalFlowDashboardEntry() = default;
+		FSignalFlowDashboardEntry();
 		virtual ~FSignalFlowDashboardEntry() = default;
 
 		virtual FText GetDisplayName() const override 
@@ -138,6 +138,9 @@ namespace UE::Audio::Insights
 
 		FSignalFlowEntryKey GetSignalFlowEntryKey() const { return { DeviceId, EntryType, SignalFlowNodeID }; }
 
+		void WriteNewAmplitudeValue(const float Value);
+		void ResetDataBuffers();
+
 		::Audio::FDeviceId DeviceId = INDEX_NONE;
 		ESignalFlowEntryType EntryType = ESignalFlowEntryType::SoundSource;
 		uint32 SignalFlowNodeID = INDEX_NONE;
@@ -148,6 +151,9 @@ namespace UE::Audio::Insights
 
 		TSet<FSignalFlowEntryKey> Inputs;
 		TSortedMap<FSignalFlowEntryKey, FSignalFlowOutputData> Outputs;
+
+		TCircularBuffer<float> AmplitudeDataRange;
+		int32 AmplitudeWriteIndex = 0;
 
 		TOptional<float> Amplitude;
 		TOptional<float> Volume;

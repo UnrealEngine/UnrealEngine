@@ -82,6 +82,18 @@ struct FSignalFlowSettings
 	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
 	FSignalFlowNodeDetailFilterSettings NodeDetailFilters;
 
+	/** Toggles whether connection wire animations driven by amplitude envelope values are enabled in the Signal Flow graph. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bAnimateWires = true;
+
+	/** Power factor applied to amplitude values when drawing animated signal flow connection wires. Controls how much additional weight is applied to quieter nodes. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow, meta = (UIMin = "0.1", UIMax = "1.0", ClampMin = "0.1", ClampMax = "1.0"))
+	float WireSplineAmplitudePowerFactor = 0.4f;
+
+	/** The maximum thickness multiplier applied to animated signal flow connection wires when a node is at high amplitudes. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow, meta = (UIMin = "1.0", UIMax = "40.0", ClampMin = "1.0", ClampMax = "40.0"))
+	float WireSplineMaxThicknessScalar = 14.0f;
+
 #if WITH_EDITOR
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnReadSignalFlowSettings, const FSignalFlowSettings&);
 	static AUDIOINSIGHTS_API FOnReadSignalFlowSettings OnReadSettings;

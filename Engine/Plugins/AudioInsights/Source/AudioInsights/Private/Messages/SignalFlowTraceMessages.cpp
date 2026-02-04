@@ -10,6 +10,11 @@ namespace UE::Audio::Insights
 		const FName SubmixToSubmixSend = "SubmixToSubmixSend";
 	};
 
+	namespace FSignalFlowDashboardEntryPrivate
+	{
+		constexpr uint32 DataPointsCapacity = 128u;
+	}
+
 	FSignalFlowMessageBase::FSignalFlowMessageBase(const Trace::IAnalyzer::FOnEventContext& InContext)
 	{
 		const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
@@ -57,5 +62,26 @@ namespace UE::Audio::Insights
 	uint32 FSubmixToSubmixSendMessage::GetSizeOf() const
 	{
 		return sizeof(FSubmixToSubmixSendMessage);
+	}
+
+	FSignalFlowDashboardEntry::FSignalFlowDashboardEntry()
+		: AmplitudeDataRange(FSignalFlowDashboardEntryPrivate::DataPointsCapacity, 0.0f)
+	{
+	}
+
+	void FSignalFlowDashboardEntry::WriteNewAmplitudeValue(const float Value)
+	{
+		AmplitudeDataRange[AmplitudeWriteIndex] = Value;
+		AmplitudeWriteIndex = AmplitudeDataRange.GetNextIndex(AmplitudeWriteIndex);
+	}
+
+	void FSignalFlowDashboardEntry::ResetDataBuffers()
+	{
+		for (uint32 Index = 0u; Index < AmplitudeDataRange.Capacity(); ++Index)
+		{
+			AmplitudeDataRange[Index] = 0.0f;
+		}
+
+		AmplitudeWriteIndex = 0;
 	}
 } // namespace UE::Audio::Insights

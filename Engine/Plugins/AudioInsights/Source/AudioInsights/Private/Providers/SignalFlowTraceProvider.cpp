@@ -513,6 +513,7 @@ namespace UE::Audio::Insights
 			if (OutEntry && OutEntry->IsValid())
 			{
 				(*OutEntry)->Amplitude = Msg.Envelope;
+				(*OutEntry)->WriteNewAmplitudeValue(Msg.Envelope);
 			}
 		});
 
@@ -838,13 +839,17 @@ namespace UE::Audio::Insights
 			ActiveEntriesArray.Add(*Itr);
 		}
 
+		// Start by gathering all parameters that are represented as single values
+		// Only amplitude envelopes require a range, and only sound sources have more parameters than just amplitude
 		ParallelFor(ActiveEntriesArray.Num(), [&CacheManager, TimeMarker, &ActiveEntriesArray, this](const int32 Index)
 		{
 			const FSignalFlowEntryKey& EntryKey = ActiveEntriesArray[Index];
 
-			if (EntryKey.EntryType != ESignalFlowEntryType::SoundSource
-				&& EntryKey.EntryType != ESignalFlowEntryType::AudioBus
-				&& EntryKey.EntryType != ESignalFlowEntryType::Submix)
+			const bool bIsEntryWithParam = EntryKey.EntryType == ESignalFlowEntryType::SoundSource
+										|| (!bAnimateWires && (EntryKey.EntryType == ESignalFlowEntryType::AudioBus 
+															|| EntryKey.EntryType == ESignalFlowEntryType::Submix));
+
+			if (!bIsEntryWithParam)
 			{
 				return;
 			}
@@ -855,19 +860,13 @@ namespace UE::Audio::Insights
 				return;
 			}
 
+			auto MatchingParamPredicate = [&EntryKey](const FSoundParameterMessage& Msg)
+			{
+				return Msg.WaveInstancePlayOrder == EntryKey.EntryID;
+			};
+
 			if (EntryKey.EntryType == ESignalFlowEntryType::SoundSource)
 			{
-				auto MatchingParamPredicate = [&EntryKey](const FSoundParameterMessage& Msg)
-				{
-					return Msg.WaveInstancePlayOrder == EntryKey.EntryID;
-				};
-
-				const FSoundEnvelopeMessage* EnvelopeMessage = CacheManager.FindClosestMessageByPredicate<FSoundEnvelopeMessage>(SoundMessageNames::EnvelopeParam, TimeMarker, MatchingParamPredicate);
-				if (EnvelopeMessage)
-				{
-					(*Entry)->Amplitude = EnvelopeMessage->Envelope;
-				}
-
 				const FSoundVolumeMessage* VolumeMessage = CacheManager.FindClosestMessageByPredicate<FSoundVolumeMessage>(SoundMessageNames::VolumeParam, TimeMarker, MatchingParamPredicate);
 				if (VolumeMessage)
 				{
@@ -916,23 +915,99 @@ namespace UE::Audio::Insights
 					(*Entry)->RelativeRenderCost = RelativeRenderCostMessage->RelativeRenderCost;
 				}
 			}
-			else if (EntryKey.EntryType == ESignalFlowEntryType::AudioBus)
+
+			// If we are not animating wires, grab the latest envelope value here
+			if (!bAnimateWires)
 			{
-				const FAudioBusEnvelopeValuesMessage* AudioBusEnvelopeMessage = CacheManager.FindClosestMessage<FAudioBusEnvelopeValuesMessage>(AudioBusMessageNames::EnvelopeValues, TimeMarker, EntryKey.EntryID);
-				if (AudioBusEnvelopeMessage)
+				if (EntryKey.EntryType == ESignalFlowEntryType::SoundSource)
 				{
-					ProcessMultiChannelEnvelopeMessage(Entry, AudioBusEnvelopeMessage->EnvelopeValues);
+					const FSoundEnvelopeMessage* EnvelopeMessage = CacheManager.FindClosestMessageByPredicate<FSoundEnvelopeMessage>(SoundMessageNames::EnvelopeParam, TimeMarker, MatchingParamPredicate);
+					if (EnvelopeMessage)
+					{
+						(*Entry)->Amplitude = EnvelopeMessage->Envelope;
+					}
+				}
+				else if (EntryKey.EntryType == ESignalFlowEntryType::AudioBus)
+				{
+					const FAudioBusEnvelopeValuesMessage* AudioBusEnvelopeMessage = CacheManager.FindClosestMessage<FAudioBusEnvelopeValuesMessage>(AudioBusMessageNames::EnvelopeValues, TimeMarker, EntryKey.EntryID);
+					if (AudioBusEnvelopeMessage)
+					{
+						ProcessMultiChannelEnvelopeMessage(Entry, AudioBusEnvelopeMessage->EnvelopeValues);
+					}
+				}
+				else if (EntryKey.EntryType == ESignalFlowEntryType::Submix)
+				{
+					const FSubmixEnvelopeValuesMessage* SubmixEnvelopeMessage = CacheManager.FindClosestMessage<FSubmixEnvelopeValuesMessage>(SubmixMessageNames::EnvelopeValues, TimeMarker, EntryKey.EntryID);
+					if (SubmixEnvelopeMessage)
+					{
+						ProcessMultiChannelEnvelopeMessage(Entry, SubmixEnvelopeMessage->EnvelopeValues);
+					}
 				}
 			}
-			else if (EntryKey.EntryType == ESignalFlowEntryType::Submix)
-			{
-				const FSubmixEnvelopeValuesMessage* SubmixEnvelopeMessage = CacheManager.FindClosestMessage<FSubmixEnvelopeValuesMessage>(SubmixMessageNames::EnvelopeValues, TimeMarker, EntryKey.EntryID);
-				if (SubmixEnvelopeMessage)
-				{
-					ProcessMultiChannelEnvelopeMessage(Entry, SubmixEnvelopeMessage->EnvelopeValues);
-				}
-			}
+			
 		});
+
+		if (bAnimateWires)
+		{
+			// Next, gather an amplitude range large enough to cover the wire animation
+			constexpr float AmplitudeLookbackTime = 2.0f;
+			const float StartTime = TimeMarker - AmplitudeLookbackTime;
+
+			constexpr int32 NumMessagesToProcess = 3; // we have 3 different types of amplitude message we want to retrieve a range for from the cache
+
+			ParallelFor(NumMessagesToProcess, [&CacheManager, TimeMarker, StartTime, this](const int32 Index)
+			{
+				switch (Index)
+				{
+					case 0: // FSoundEnvelopeMessage
+					{
+						CacheManager.IterateOverRange<FSoundEnvelopeMessage>(SoundMessageNames::EnvelopeParam, StartTime, TimeMarker, [this](const FSoundEnvelopeMessage& Message)
+						{
+							const FSignalFlowEntryKey EntryKey(Message.DeviceId, ESignalFlowEntryType::SoundSource, Message.WaveInstancePlayOrder);
+							TSharedPtr<FSignalFlowDashboardEntry>* Entry = FindDeviceEntry(Message.DeviceId, EntryKey);
+
+							if (Entry && Entry->IsValid())
+							{
+								(*Entry)->Amplitude = Message.Envelope;
+								(*Entry)->WriteNewAmplitudeValue(Message.Envelope);
+							}
+						});
+
+						break;
+					}
+
+					case 1: // FAudioBusEnvelopeValuesMessage
+					{
+						CacheManager.IterateOverRange<FAudioBusEnvelopeValuesMessage>(AudioBusMessageNames::EnvelopeValues, StartTime, TimeMarker, [this](const FAudioBusEnvelopeValuesMessage& Message)
+						{
+							const FSignalFlowEntryKey EntryKey(Message.DeviceId, ESignalFlowEntryType::AudioBus, Message.AudioBusId);
+							TSharedPtr<FSignalFlowDashboardEntry>* Entry = FindDeviceEntry(Message.DeviceId, EntryKey);
+
+							if (Entry && Entry->IsValid())
+							{
+								ProcessMultiChannelEnvelopeMessage(Entry, Message.EnvelopeValues);
+							}
+						});
+						break;
+					}
+
+					case 2: // FSubmixEnvelopeValuesMessage
+					{
+						CacheManager.IterateOverRange<FSubmixEnvelopeValuesMessage>(SubmixMessageNames::EnvelopeValues, StartTime, TimeMarker, [this](const FSubmixEnvelopeValuesMessage& Message)
+						{
+							const FSignalFlowEntryKey EntryKey(Message.DeviceId, ESignalFlowEntryType::Submix, Message.SubmixId);
+							TSharedPtr<FSignalFlowDashboardEntry>* Entry = FindDeviceEntry(Message.DeviceId, EntryKey);
+
+							if (Entry && Entry->IsValid())
+							{
+								ProcessMultiChannelEnvelopeMessage(Entry, Message.EnvelopeValues);
+							}
+						});
+						break;
+					}
+				}
+			});
+		}
 	}
 
 	void FSignalFlowTraceProvider::OnTimeControlMethodReset()
@@ -1121,6 +1196,7 @@ namespace UE::Audio::Insights
 		if (MaxPeakAmp > TNumericLimits<float>::Lowest())
 		{
 			(*OutEntry)->Amplitude = MaxPeakAmp;
+			(*OutEntry)->WriteNewAmplitudeValue(MaxPeakAmp);
 		}
 	}
 

@@ -80,6 +80,7 @@ namespace UE::Audio::Insights
 		void ToggleGraphOrientation();
 		void ToggleShowNodeDetails();
 		void ToggleEnableAllNodeDetailFilters();
+		void ToggleAnimateWires();
 
 		TSharedPtr<FSignalFlowDashboardEntry> GetFilteredAudioDeviceEntry() const;
 
@@ -157,6 +158,7 @@ namespace UE::Audio::Insights
 		bool bAutoFocusAfterGraphRefresh = false;
 		bool bShowNodeDetails = false;
 		bool bDisplayAmpPeakInDb = true;
+		bool bAnimateWires = true;
 	};
 } // namespace UE::Audio::Insights
 

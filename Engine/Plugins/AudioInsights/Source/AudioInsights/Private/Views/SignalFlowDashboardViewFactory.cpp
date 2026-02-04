@@ -279,6 +279,12 @@ namespace UE::Audio::Insights
 			FExecuteAction::CreateLambda([this]() { ToggleShowNodeDetails(); }),
 			FCanExecuteAction(),
 			FIsActionChecked::CreateLambda([this]() { return bShowNodeDetails; }));
+
+		CommandList->MapAction(
+			Commands.GetToggleAnimateWiresCommand(),
+			FExecuteAction::CreateLambda([this]() { ToggleAnimateWires(); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return bAnimateWires; }));
 	}
 
 	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateToolbar()
@@ -459,6 +465,7 @@ namespace UE::Audio::Insights
 		MenuBuilder.BeginSection("SignalFlowSettingActions", LOCTEXT("AudioDashboard_SignalFlow_Settings_HeaderText", "Settings"));
 		{
 			CreateAmpDisplayModeToggle(MenuBuilder);
+			MenuBuilder.AddMenuEntry(Commands.GetToggleAnimateWiresCommand());
 
 			MenuBuilder.AddMenuEntry(Commands.GetToggleHorizontalViewCommand());
 
@@ -651,6 +658,15 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR	
 	}
 
+	void FSignalFlowDashboardViewFactory::ToggleAnimateWires()
+	{
+		bAnimateWires = !bAnimateWires;
+
+#if WITH_EDITOR
+		FSignalFlowSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR	
+	}
+
 	TSharedPtr<FSignalFlowDashboardEntry> FSignalFlowDashboardViewFactory::GetFilteredAudioDeviceEntry() const
 	{
 		const TSharedPtr<const FSignalFlowTraceProvider> Provider = FindProvider<const FSignalFlowTraceProvider>();
@@ -815,6 +831,10 @@ namespace UE::Audio::Insights
 					.DisplayAmpPeakInDb_Lambda([this]()
 					{
 						return bDisplayAmpPeakInDb;
+					})
+					.AnimateWires_Lambda([this]()
+					{
+						return bAnimateWires;
 					})
 				]
 			]
@@ -1759,11 +1779,20 @@ namespace UE::Audio::Insights
 			{
 				GraphWidgetContents->ToggleOrientation();
 			}
+
+			GraphWidgetContents->SetWireAnimationSettings(InSettings.WireSplineAmplitudePowerFactor, InSettings.WireSplineMaxThicknessScalar);
 		}
 
 		bShowNodeDetails = InSettings.bShowNodeDetails;
 		NodeDetailFilters = InSettings.NodeDetailFilters;
 		bDisplayAmpPeakInDb = InSettings.AmplitudeDisplayMode == EAudioAmplitudeDisplayMode::Decibels;
+		bAnimateWires = InSettings.bAnimateWires;
+
+		const TSharedPtr<FSignalFlowTraceProvider> Provider = FindProvider<FSignalFlowTraceProvider>();
+		if (Provider.IsValid())
+		{
+			Provider->SetConnectionWiresAreAnimated(bAnimateWires);
+		}
 	}
 
 	void FSignalFlowDashboardViewFactory::OnWriteEditorSettings(FSignalFlowSettings& OutSettings)
@@ -1777,6 +1806,13 @@ namespace UE::Audio::Insights
 		OutSettings.bShowNodeDetails = bShowNodeDetails;
 		OutSettings.NodeDetailFilters = NodeDetailFilters;
 		OutSettings.AmplitudeDisplayMode = bDisplayAmpPeakInDb ? EAudioAmplitudeDisplayMode::Decibels : EAudioAmplitudeDisplayMode::Linear;
+		OutSettings.bAnimateWires = bAnimateWires;
+
+		const TSharedPtr<FSignalFlowTraceProvider> Provider = FindProvider<FSignalFlowTraceProvider>();
+		if (Provider.IsValid())
+		{
+			Provider->SetConnectionWiresAreAnimated(bAnimateWires);
+		}
 	}
 #endif // WITH_EDITOR
 } // namespace UE::Audio::Insights

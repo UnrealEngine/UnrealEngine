@@ -18,6 +18,8 @@ namespace UE::Audio::Insights
 		virtual UE::Trace::IAnalyzer* ConstructAnalyzer(TraceServices::IAnalysisSession& InSession) override;
 		virtual void Reset() override;
 
+		void SetConnectionWiresAreAnimated(const bool bInAnimated) { bAnimateWires = bInAnimated; }
+
 		DECLARE_MULTICAST_DELEGATE(FOnRequestGraphRefresh);
 		FOnRequestGraphRefresh OnRequestGraphRefresh;
 
@@ -54,5 +56,6 @@ namespace UE::Audio::Insights
 		FSignalFlowMessages TraceMessages;
 
 		bool bForceGraphRefresh = false;
+		bool bAnimateWires = true;
 	};
 } // namespace UE::Audio::Insights

@@ -156,6 +156,7 @@ namespace UE::Audio::Insights
 			, _NodeDetailFilterSettings(nullptr)
 			, _ShowNodeDetails(false)
 			, _DisplayAmpPeakInDb(true)
+			, _AnimateWires(true)
 		{
 		}
 
@@ -168,6 +169,7 @@ namespace UE::Audio::Insights
 		SLATE_ATTRIBUTE(TWeakPtr<SScrollBox>, VerticalScrollBox)
 		SLATE_ATTRIBUTE(bool, ShowNodeDetails)
 		SLATE_ATTRIBUTE(bool, DisplayAmpPeakInDb)
+		SLATE_ATTRIBUTE(bool, AnimateWires)
 
 		SLATE_EVENT(FOnSignalFlowNodeSelected, OnNodeSelected)
 
@@ -181,6 +183,8 @@ namespace UE::Audio::Insights
 
 		UE_API void ToggleOrientation();
 		EOrientation GetGraphOrientation() const { return Orientation; }
+
+		UE_API void SetWireAnimationSettings(const float AmpPowerFactor, const float WireThicknessScalarMax);
 
 		UE_API void ResetZoom();
 
@@ -200,6 +204,24 @@ namespace UE::Audio::Insights
 
 	private:
 		int32 OnPaintConnections(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
+
+		int32 AnimateWire(const FGeometry& AllottedGeometry,
+							FSlateWindowElementList& OutDrawElements,
+							int32 LayerId,
+							const TSharedPtr<FSignalFlowDashboardEntry>& Entry,
+							const FVector2D& ConnectionStartPos,
+							const FVector2D& ConnectionEndPos,
+							const float SendLevel) const;
+
+		void CollectAmplitudeConnectionPoints(const float Amplitude,
+												const FVector2D& ConnectionStartPos,
+												const FVector2D& StartDirection,
+												const FVector2D& ConnectionEndPos,
+												const FVector2D& EndDirection,
+												const float Prop,
+												TArray<FVector2D>& OutTopPoints,
+												TArray<FVector2D>& OutBottomPoints,
+												FVector2D& OutLastPoint) const;
 
 		void CreateGraphNodes(TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys);
 		void CreateSendLabels();
@@ -248,6 +270,7 @@ namespace UE::Audio::Insights
 		TAttribute<TSharedPtr<FSignalFlowDashboardEntry>> ActiveAudioDeviceEntry;
 		TAttribute<bool> ShowNodeDetails;
 		TAttribute<bool> DisplayAmpPeakInDb;
+		TAttribute<bool> AnimateWires;
 
 		TAttribute<TWeakPtr<SScrollBox>> HorizontalScrollBox;
 		TAttribute<TWeakPtr<SScrollBox>> VerticalScrollBox;
@@ -256,6 +279,8 @@ namespace UE::Audio::Insights
 		EOrientation Orientation = EOrientation::Orient_Vertical;
 
 		float ZoomScaleFactor = 1.0f;
+		float WireSplineAmplitudePowerFactor = 0.4f;
+		float WireSplineThicknessScalarMax = 14.0f;
 
 		bool bNeedsRefresh = false;
 		bool bAnimateZoom = false;
