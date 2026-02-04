@@ -34,6 +34,8 @@ FMassEntityView FMassEntityView::TryMakeView(const FMassEntityManager& EntityMan
 
 void* FMassEntityView::GetFragmentPtr(const UScriptStruct& FragmentType) const
 {
+	checkSlow(EntityDataHandle.IsValid(Archetype));
+
 	if (testableEnsureMsgf(Archetype, TEXT("%hs: Trying to access fragments while no archetype set"), __FUNCTION__))
 	{
 		CA_ASSUME(Archetype);
@@ -48,6 +50,8 @@ void* FMassEntityView::GetFragmentPtr(const UScriptStruct& FragmentType) const
 
 void* FMassEntityView::GetFragmentPtrChecked(const UScriptStruct& FragmentType) const
 {
+	checkSlow(EntityDataHandle.IsValid(Archetype));
+
 	if (testableEnsureMsgf(Archetype, TEXT("%hs: Trying to access fragments while no archetype set"), __FUNCTION__))
 	{
 		CA_ASSUME(Archetype);
@@ -55,6 +59,30 @@ void* FMassEntityView::GetFragmentPtrChecked(const UScriptStruct& FragmentType) 
 		return Archetype->GetFragmentData(FragmentIndex, EntityDataHandle);
 	}
 	return nullptr;
+}
+
+FStructView FMassEntityView::GetSparseFragmentPtr(const TNotNull<const UScriptStruct*> FragmentType)
+{
+	checkSlow(EntityDataHandle.IsValid(Archetype));
+
+	if (testableEnsureMsgf(Archetype, TEXT("%hs: Trying to access sparse fragments while no archetype set"), __FUNCTION__))
+	{
+		CA_ASSUME(Archetype);
+		return Archetype->GetMutableSparseElementDataForEntity(FragmentType, Entity);
+	}
+	return {};
+}
+
+FConstStructView FMassEntityView::GetSparseFragmentPtr(const TNotNull<const UScriptStruct*> FragmentType) const
+{
+	checkSlow(EntityDataHandle.IsValid(Archetype));
+
+	if (testableEnsureMsgf(Archetype, TEXT("%hs: Trying to access sparse fragments while no archetype set"), __FUNCTION__))
+	{
+		CA_ASSUME(Archetype);
+		return Archetype->GetSparseElementDataForEntity(FragmentType, Entity);
+	}
+	return {};
 }
 
 const void* FMassEntityView::GetConstSharedFragmentPtr(const UScriptStruct& FragmentType) const
@@ -83,8 +111,20 @@ void* FMassEntityView::GetSharedFragmentPtrChecked(const UScriptStruct& Fragment
 	return SharedFragment->GetMemory();
 }
 
-bool FMassEntityView::HasTag(const UScriptStruct& TagType) const
+bool FMassEntityView::HasTag(TNotNull<const UScriptStruct*> TagType, const bool bIncludeSparse) const
 {
-	check(EntityDataHandle.IsValid(Archetype));
-	return Archetype->HasTagType(&TagType);
+	checkSlow(EntityDataHandle.IsValid(Archetype));
+	return Archetype && (Archetype->HasTagType(TagType) || (bIncludeSparse && Archetype->HasSparseElementForEntity(TagType, EntityDataHandle)));
+}
+
+bool FMassEntityView::HasFragment(TNotNull<const UScriptStruct*> FragmentType, const bool bIncludeSparse) const
+{
+	checkSlow(EntityDataHandle.IsValid(Archetype));
+	return Archetype && (Archetype->HasFragmentType(FragmentType) || (bIncludeSparse && Archetype->HasSparseElementForEntity(FragmentType, EntityDataHandle)));
+}
+
+bool FMassEntityView::HasElement(TNotNull<const UScriptStruct*> ElementType, const bool bIncludeSparse) const
+{
+	checkSlow(EntityDataHandle.IsValid(Archetype));
+	return Archetype && (Archetype->HasElement(ElementType) || (bIncludeSparse && Archetype->HasSparseElementForEntity(ElementType, EntityDataHandle)));
 }

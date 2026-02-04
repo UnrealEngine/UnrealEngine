@@ -56,12 +56,21 @@ void FMassExecutionContext::ClearExecutionData()
 	ChunkFragmentViews.Reset();
 	ConstSharedFragmentViews.Reset();
 	SharedFragmentViews.Reset();
+	RequestedSparseElementsAccess.Reset();
 	CurrentArchetypeCompositionBitSet.Reset();
 	EntityListView = {};
-	ChunkSerialModificationNumber = -1;
+	ChunkEntityIndex = {};
+	ArchetypeDataPtr = nullptr;
+	bHasSparseRequirements = false;
 #if WITH_MASSENTITY_DEBUG
 	DebugColor = FColor();
 #endif // WITH_MASSENTITY_DEBUG
+}
+
+void FMassExecutionContext::SetCurrentArchetype(FMassArchetypeData& Archetype)
+{
+	CurrentArchetypeCompositionBitSet = Archetype.GetCompositionBitSet();
+	ArchetypeDataPtr = &Archetype;
 }
 
 bool FMassExecutionContext::CacheSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements)
@@ -118,6 +127,15 @@ void FMassExecutionContext::SetFragmentRequirements(const FMassFragmentRequireme
 		{
 			SharedFragmentViews.Emplace(Requirement);
 		}
+	}
+
+	RequestedSparseElementsAccess.Reset();
+	bHasSparseRequirements = FragmentRequirements.HasSparseRequirements();
+	if (bHasSparseRequirements)
+	{
+		RequestedSparseElementsAccess = FragmentRequirements.GetRequiredAllSparseElements()
+			+ FragmentRequirements.GetRequiredAnySparseElements()
+			+ FragmentRequirements.GetRequiredOptionalSparseElements();
 	}
 }
 
@@ -227,6 +245,14 @@ FMassExecutionContext::FEntityIterator FMassExecutionContext::CreateEntityIterat
 	return FEntityIterator(*this, QueriesStack.Last());
 }
 
+FMassExecutionContext::FSparseEntityIterator FMassExecutionContext::CreateSparseEntityIterator()
+{
+	testableCheckfReturn(QueriesStack.Num()
+		, return {}
+		, TEXT("Attempting to create a Sparse Entity Iterator when no entity query is being executed."));
+	return FSparseEntityIterator(FEntityIterator(*this, QueriesStack.Last()));
+}
+
 FMassEntityHandle FMassExecutionContext::CreateEntity(const FMassArchetypeHandle& ArchetypeHandle,
 	const FMassArchetypeSharedFragmentValues& SharedValues)
 {
@@ -267,6 +293,49 @@ FMassExecutionContext& FMassExecutionContext::GetDummyInstance()
 {
 	static FMassExecutionContext DummyContext(*TSharedRef<FMassEntityManager>(MakeShareable(new FMassEntityManager())));
 	return DummyContext;
+}
+
+bool FMassExecutionContext::SetCurrentChunk(const int32 ChunkIndex, const FMassArchetypeChunk& Chunk)
+{
+	if (bHasSparseRequirements == false || ExecuteSparseChunkFilterImpl(Chunk))
+	{
+		ChunkEntityIndex = FMassEntityInChunkDataHandle(Chunk.GetRawMemory(), 0, ChunkIndex, Chunk.GetSerialModificationNumber());
+		return true;
+	}
+	ChunkEntityIndex = {};
+	return false;
+}
+
+FStructView FMassExecutionContext::GetSparseElementInternal(TNotNull<const UScriptStruct*> ElementType, const FMassEntityHandle EntityHandle) const
+{
+	return EntityManager->GetMutableSparseElementDataForEntity(ElementType, EntityHandle);
+}
+
+bool FMassExecutionContext::HasSparseElement(TNotNull<const UScriptStruct*> ElementType, const FEntityIterator& EntityIterator) const
+{
+	return ArchetypeDataPtr && ArchetypeDataPtr->HasSparseElementForEntity(ElementType, EntityListView[EntityIterator]);
+}
+
+bool FMassExecutionContext::DoesChunkContainSparseElement(TNotNull<const UScriptStruct*> ElementType) const
+{
+	// we're not checking if ChunkEntityIndex.ChunkIndex is valid, ArchetypeDataPtr->DoesChunkContainSparseElement will do that.
+	return ArchetypeDataPtr && ArchetypeDataPtr->DoesChunkContainSparseElement(ElementType, ChunkEntityIndex.ChunkIndex);
+}
+
+bool FMassExecutionContext::ExecuteSparseElementsFilterImpl(const FSparseEntityIterator& EntityIt) const
+{
+	// @todo we could gain some perf if we cached required sparse elements bitsets as member variables. Needs perf measuring if worth it.
+	checkSlow(ArchetypeDataPtr);
+	const FMassEntityInChunkDataHandle EntityInChunkHandle(ChunkEntityIndex, EntityIt);
+	return ArchetypeDataPtr->DoesEntityMatchSparseComposition(EntityInChunkHandle
+		, QueriesStack.Last().Query->GetRequiredAllSparseElements()
+		, QueriesStack.Last().Query->GetRequiredAnySparseElements()
+		, QueriesStack.Last().Query->GetRequiredNoneSparseElements());
+}
+
+inline bool FMassExecutionContext::ExecuteSparseChunkFilterImpl(const FMassArchetypeChunk& Chunk) const
+{
+	return Chunk.DoesMatchComposition(QueriesStack.Last().Query->GetRequiredAllSparseElements(), QueriesStack.Last().Query->GetRequiredAnySparseElements());
 }
 
 //-----------------------------------------------------------------------------

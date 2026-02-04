@@ -88,12 +88,7 @@ namespace UE::Mass
 			return EElementType::MAX;
 		}
 
-		static void OnTypeRegistered(const TNotNull<const UStruct*> Type, int32 Index)
-		{
-			const EElementType ElementType = DetermineElementType(Type);
-			GetTypeBitArray(ElementType).AddAtIndex(Index);
-			bTypeBitSetsDirty = true;
-		}
+		static void OnTypeRegistered(const TNotNull<const UStruct*> Type, int32 Index);
 
 		static void OnModuleInitialized()
 		{
@@ -105,33 +100,26 @@ namespace UE::Mass
 			FElementBitSetBaseStructTrackerWrapper::StructTracker.OnTypeRegistered.Remove(OnTypeRegisteredDelegateHandle);
 		}
 
-		UE_FORCEINLINE_HINT static void UpdateTypeBitSets()
-		{
-			if (bTypeBitSetsDirty)
-			{
-				AllSharedFragmentsBitSet = GetTypeBitArray(EElementType::ConstSharedFragment) | GetTypeBitArray(EElementType::SharedFragment);
-				AllFragmentsAndTagsBitSet = (GetTypeBitArray(EElementType::Fragment) | GetTypeBitArray(EElementType::Tag));
-				bTypeBitSetsDirty = false;
-			}
-		}
-
 		static const FElementBitSet& GetAllFragmentsAndTags()
 		{
-			UpdateTypeBitSets();
 			return AllFragmentsAndTagsBitSet;
 		}
 
 		static const FElementBitSet& GetAllSharedFragments()
 		{
-			UpdateTypeBitSets();
 			return AllSharedFragmentsBitSet;
+		}
+
+		static const FElementBitSet& GetAllSparseElements()
+		{
+			return AllSparseElementsBitSet;
 		}
 
 	protected:
 		UE_API static TStaticArray<FElementBitSetBase, static_cast<uint8>(EElementType::MAX)> ElementTypeBitArrays;
 		UE_API static FElementBitSet AllSharedFragmentsBitSet;
 		UE_API static FElementBitSet AllFragmentsAndTagsBitSet;
-		UE_API static bool bTypeBitSetsDirty;
+		UE_API static FElementBitSet AllSparseElementsBitSet;
 		static FDelegateHandle OnTypeRegisteredDelegateHandle;
 
 	public:

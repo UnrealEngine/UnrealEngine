@@ -10,7 +10,7 @@ struct FMassElement
 	GENERATED_BODY()
 };
 
-// This is the base class for all lightweight fragments
+/** This is the base class for all Mass fragments */
 USTRUCT()
 struct FMassFragment : public FMassElement
 {
@@ -22,11 +22,32 @@ struct FMassFragment : public FMassElement
 #define MASS_INVALID_FRAGMENT_MSG  "Given struct doesn't represent a valid fragment type." _MASS_INVALID_FRAGMENT_CORE_MESSAGE
 #define MASS_INVALID_FRAGMENT_MSG_F  "Type %s is not a valid fragment type." _MASS_INVALID_FRAGMENT_CORE_MESSAGE
 
+/**
+ * Special-case base class for fragments. Derive from this if you intend to use the fragment type as a sparse fragment
+ * See UE::Mass::FSparseElementsStorage for more details on sparse elements.
+ */
+USTRUCT()
+struct FMassSparseFragment : public FMassFragment
+{
+	GENERATED_BODY()
+};
 
-// This is the base class for types that will only be tested for presence/absence, i.e. Tags.
-// Subclasses should never contain any member properties.
+/**
+ * This is the base class for types that will only be tested for presence/absence, i.e. Tags.
+ * Subclasses should never contain any member properties.
+ */
 USTRUCT()
 struct FMassTag : public FMassElement
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Special-case base class for tags. Derive from this if you intend to use the tag type as a sparse tag
+ * See UE::Mass::FSparseElementsStorage for more details on sparse elements.
+ */
+USTRUCT()
+struct FMassSparseTag : public FMassTag
 {
 	GENERATED_BODY()
 };
@@ -71,9 +92,21 @@ namespace UE::Mass
 	}
 
 	template<>
+	inline bool IsA<FMassSparseFragment>(const UStruct* Struct)
+	{
+		return Struct && Struct->IsChildOf(FMassSparseFragment::StaticStruct());
+	}
+
+	template<>
 	inline bool IsA<FMassTag>(const UStruct* Struct)
 	{
 		return Struct && Struct->IsChildOf(FMassTag::StaticStruct());
+	}
+
+	template<>
+	inline bool IsA<FMassSparseTag>(const UStruct* Struct)
+	{
+		return Struct && Struct->IsChildOf(FMassSparseTag::StaticStruct());
 	}
 
 	template<>
@@ -92,5 +125,10 @@ namespace UE::Mass
 	inline bool IsA<FMassConstSharedFragment>(const UStruct* Struct)
 	{
 		return Struct && Struct->IsChildOf(FMassConstSharedFragment::StaticStruct());
+	}
+
+	inline bool IsSparse(TNotNull<const UStruct*> Struct)
+	{
+		return Struct->IsChildOf(FMassSparseFragment::StaticStruct()) || Struct->IsChildOf(FMassSparseTag::StaticStruct());
 	}
 }

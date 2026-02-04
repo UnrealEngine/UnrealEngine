@@ -19,6 +19,7 @@
 #include "MassArchetypeGroup.h"
 #include "MassRelationManager.h"
 #include "MassEntityRelations.h"
+#include "MassSparseElementsStorage.h"
 
 #if WITH_MASSENTITY_DEBUG
 #include "Misc/EnumClassFlags.h"
@@ -404,6 +405,45 @@ public:
 	UE_API void SwapTagsForEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> FromFragmentType, TNotNull<const UScriptStruct*> ToFragmentType);
 
 	/**
+	 * Adds sparse element indicated by ElementType to the entity indicated by EntityHandle.
+	 * Works with tags too, but returns an empty struct view
+	 * For more information on Sparse Elements see FSparseElementsStorage
+	 */
+	UE_API FStructView AddSparseElementToEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType);
+
+	/**
+	 * Adds a sparse fragment to the entity and returns a reference to the newly created fragments.
+	 * This function can only fail if EntityHandle doesn't represent a valid, active entity.
+	 */
+	template<UE::Mass::CFragment T>
+	requires UE::Mass::CSparse<T>
+	T& AddSparseElementToEntity(FMassEntityHandle EntityHandle)
+	{
+		CheckIfEntityIsActive(EntityHandle);
+		return AddSparseElementToEntity(EntityHandle, T::StaticStruct()).template Get<T>();
+	}
+
+	template<UE::Mass::CTag T>
+	requires UE::Mass::CSparse<T>
+	void AddSparseElementToEntity(FMassEntityHandle EntityHandle)
+	{
+		FStructView _ = AddSparseElementToEntity(EntityHandle, T::StaticStruct());
+	}
+
+	UE_API bool RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType);
+	template<UE::Mass::CSparse T>
+	bool RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle)
+	{
+		return RemoveSparseElementFromEntity(EntityHandle, T::StaticStruct());
+	}
+
+	/**
+	 * Adds sparse elements indicated by ElementsBitset to the entity indicated by EntityHandle.
+	 * For more information on Sparse Elements see FSparseElementsStorage
+	 */
+	UE_API void AddSparseElementsToEntity(FMassEntityHandle EntityHandle, const FMassElementBitSet& ElementsBitset);
+
+	/**
 	 * Adds ElementType to the entities, treating it accordingly based on which element type it represents (i.e. Fragment or Tag).
 	 * The function will assert on unhandled types.
 	 */
@@ -411,6 +451,7 @@ public:
 
 	/**
 	 * Adds ElementType to the entity, treating it accordingly based on which element type it represents (i.e. Fragment or Tag).
+	 * This function handles sparse elements.
 	 * The function will assert on unhandled types.
 	 */
 	void AddElementToEntity(FMassEntityHandle Entity, TNotNull<const UScriptStruct*> ElementType);
@@ -429,6 +470,12 @@ public:
 
 	/** @return whether Entity has an element of ElementType */
 	UE_API bool DoesEntityHaveElement(FMassEntityHandle Entity, TNotNull<const UScriptStruct*> ElementType) const;
+
+	template<UE::Mass::CElement T>
+	bool DoesEntityHaveElement(FMassEntityHandle Entity) const
+	{
+		return DoesEntityHaveElement(Entity, T::StaticStruct());
+	}
 
 	/** 
 	 * Adds a new const shared fragment to the given entity. Note that it only works if the given entity doesn't have
@@ -511,6 +558,10 @@ public:
 	 * Adds a new const and non-const shared fragments to all entities provided via EntityCollections 
 	 */
 	UE_API void BatchAddSharedFragmentsForEntities(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, const FMassArchetypeSharedFragmentValues& AddedFragmentValues);
+
+	UE_API void BatchAddSparseElementToEntities(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, TNotNull<const UScriptStruct*> ElementType);
+	// @todo add a version with FMassArchetypeEntityCollectionWithPayload to add pre-configured fragment instances
+	UE_API void BatchRemoveSparseElementFromEntities(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, TNotNull<const UScriptStruct*> ElementType);
 
 	/**
 	 * Adds elements indicated by InOutDescriptor to the entity indicated by EntityHandle. The function also figures out which elements
@@ -700,6 +751,11 @@ public:
 		}
 	}
 
+	UE_API FStructView GetMutableSparseElementDataForEntity(TNotNull<const UScriptStruct*> ElementType, const FMassEntityHandle EntityHandle);
+	UE_API FConstStructView GetSparseElementDataForEntity(TNotNull<const UScriptStruct*> ElementType, const FMassEntityHandle EntityHandle) const;
+
+	FMassElementBitSet GetSparseElementsBitSetForEntity(const FMassEntityHandle EntityHandle) const;
+
 	uint32 GetArchetypeDataVersion() const { return ArchetypeDataVersion; }
 
 	/**
@@ -770,6 +826,24 @@ private:
 	{
 		static_assert(UE::Mass::CConstSharedFragment<T>, "Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 		return ConstSharedFragmentsContainer.FindOrAdd<T>(Hash, Forward<TArgs>(InArgs)...);
+	}
+
+	/** 
+	 * Creates UE::Mass::FSparseElementIterator instance that can be used to iterate over all instances of a given sparse element fragment
+	 * Note: works only for sparse fragments, as tags contain no data. 
+	 */
+	UE::Mass::FSparseElementIterator CreateSparseElementsIterator(TNotNull<const UScriptStruct*> ElementType)
+	{
+		return UE::Mass::IsA<FMassSparseFragment>(ElementType)
+			? SparseElementsStorage.CreateElementIterator(ElementType)
+			: UE::Mass::FSparseElementIterator();
+	}
+
+	template<UE::Mass::CSparse T>
+	requires UE::Mass::CFragment<T>
+	UE::Mass::FSparseElementIterator CreateSparseElementsIterator()
+	{
+		return SparseElementsStorage.CreateElementIterator(T::StaticStruct());
 	}
 
 	/**
@@ -1172,6 +1246,8 @@ public:
 	UE_API const UE::Mass::FStorageType& DebugGetEntityStorageInterface() const;
 
 	UE_API bool DebugHasCommandsToFlush() const;
+
+	UE_API UE::Mass::FSparseElementsStorage& DebugGetSparseElementsStorage();
 #endif // WITH_MASSENTITY_DEBUG
 
 protected:
@@ -1364,6 +1440,9 @@ private:
 
 	TSharedRef<UE::Mass::FTypeManager> TypeManager;
 	UE::Mass::FRelationManager RelationManager;
+
+	/** Stores sparse elements instances. Not accessible from outside on purpose. */
+	UE::Mass::FSparseElementsStorage SparseElementsStorage;
 
 	TMap<const FName, const int32> GroupNameToTypeIndex;
 	// @todo we'll probably have some "GroupTypeInformation" here in the future

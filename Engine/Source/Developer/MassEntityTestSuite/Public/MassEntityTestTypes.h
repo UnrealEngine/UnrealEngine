@@ -257,6 +257,44 @@ struct FTestTag_D : public FMassTag
 	GENERATED_BODY()
 };
 
+USTRUCT()
+struct FTestFragment_SparseInt : public FMassSparseFragment
+{
+	GENERATED_BODY()
+
+	FTestFragment_SparseInt(const int32 InValue = 0)
+		: Value(InValue)
+	{
+	}
+
+	int32 Value = 0;
+};
+
+USTRUCT()
+struct FTestFragment_SparseFloat : public FMassSparseFragment
+{
+	GENERATED_BODY()
+
+	FTestFragment_SparseFloat(const float InValue = 0.f)
+		: Value(InValue)
+	{
+	}
+
+	float Value = 0.f;
+};
+
+USTRUCT()
+struct FTestTag_SparseA : public FMassSparseTag
+{
+	GENERATED_BODY()
+};
+
+USTRUCT()
+struct FTestTag_SparseB : public FMassSparseTag
+{
+	GENERATED_BODY()
+};
+
 
 UCLASS(MinimalAPI)
 class UMassTestProcessorBase : public UMassProcessor

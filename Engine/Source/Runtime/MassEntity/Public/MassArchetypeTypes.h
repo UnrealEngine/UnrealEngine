@@ -313,6 +313,7 @@ struct FMassEntityInChunkDataHandle : FMassRawEntityInChunkData
 	FMassEntityInChunkDataHandle& operator=(const FMassEntityInChunkDataHandle&);
 	FMassEntityInChunkDataHandle& operator=(FMassEntityInChunkDataHandle&&);
 	FMassEntityInChunkDataHandle(uint8* InChunkRawMemory, const int32 InIndexWithinChunk, const int32 InChunkIndex, const int32 InChunkSerialNumber);
+	FMassEntityInChunkDataHandle(const FMassEntityInChunkDataHandle& Source, const int32 InIndexWithinChunk);
 
 	MASSENTITY_API bool IsValid(const FMassArchetypeData* ArchetypeData) const;
 	MASSENTITY_API bool IsValid(const FMassArchetypeHandle& ArchetypeHandle) const;
@@ -467,6 +468,12 @@ inline FMassEntityInChunkDataHandle& FMassEntityInChunkDataHandle::operator=(FMa
 inline FMassEntityInChunkDataHandle::FMassEntityInChunkDataHandle(uint8* InChunkRawMemory, const int32 InIndexWithinChunk, const int32 InChunkIndex, const int32 InChunkSerialNumber)
 		: FMassRawEntityInChunkData(InChunkRawMemory, InIndexWithinChunk)
 		, ChunkIndex(InChunkIndex), ChunkSerialNumber(InChunkSerialNumber)
+{
+}
+
+inline FMassEntityInChunkDataHandle::FMassEntityInChunkDataHandle(const FMassEntityInChunkDataHandle& Source, const int32 InIndexWithinChunk)
+	: FMassRawEntityInChunkData(Source.ChunkRawMemory, InIndexWithinChunk)
+		, ChunkIndex(Source.ChunkIndex), ChunkSerialNumber(Source.ChunkSerialNumber)
 {
 }
 

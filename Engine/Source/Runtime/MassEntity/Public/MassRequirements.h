@@ -330,6 +330,64 @@ struct FMassFragmentRequirements
 	/** Clears given tags out of all collected requirements, including negative ones */
 	MASSENTITY_API FMassFragmentRequirements& ClearTagRequirements(const FMassTagBitSet& TagsToRemoveBitSet);
 
+	/**
+	 * Adds given sparse element type as a requirement.
+	 */
+	template<UE::Mass::CSparse T>
+	FMassFragmentRequirements& AddSparseRequirement(const EMassFragmentPresence Presence = EMassFragmentPresence::All)
+	{
+		check(Presence != EMassFragmentPresence::MAX);
+		checkf(bInitialized, TEXT("Modifying requirements before initialization is not supported."));
+
+		switch (Presence)
+		{
+		case EMassFragmentPresence::All:
+			RequiredAllSparseElements.Add<T>();
+			break;
+		case EMassFragmentPresence::Any:
+			RequiredAnySparseElements.Add<T>();
+			break;
+		case EMassFragmentPresence::None:
+			RequiredNoneSparseElements.Add<T>();
+			break;
+		case EMassFragmentPresence::Optional:
+			RequiredOptionalSparseElements.Add<T>();
+			break;
+		}
+
+		IncrementChangeCounter();
+		return *this;
+	}
+
+	/**
+	 * Adds given sparse element type as a requirement.
+	 */
+	FMassFragmentRequirements& AddSparseRequirement(TNotNull<const UScriptStruct*> ElementType, const EMassFragmentPresence Presence = EMassFragmentPresence::All)
+	{
+		check(Presence != EMassFragmentPresence::MAX);
+		checkf(bInitialized, TEXT("Modifying requirements before initialization is not supported."));
+		checkf(UE::Mass::IsSparse(ElementType), TEXT("%s doesn't represent a valid sparse element type. Make sure to inherit from FMassSparseFragment or FMassSparseTag."), *ElementType->GetName());
+
+		switch (Presence)
+		{
+		case EMassFragmentPresence::All:
+			RequiredAllSparseElements.Add(*ElementType);
+			break;
+		case EMassFragmentPresence::Any:
+			RequiredAnySparseElements.Add(*ElementType);
+			break;
+		case EMassFragmentPresence::None:
+			RequiredNoneSparseElements.Add(*ElementType);
+			break;
+		case EMassFragmentPresence::Optional:
+			RequiredOptionalSparseElements.Add(*ElementType);
+			break;
+		}
+
+		IncrementChangeCounter();
+		return *this;
+	}
+
 	template<typename T>
 	FMassFragmentRequirements& AddChunkRequirement(const EMassFragmentAccess AccessMode, const EMassFragmentPresence Presence = EMassFragmentPresence::All)
 	{
@@ -628,6 +686,7 @@ struct FMassFragmentRequirements
 	 * The function validates requirements we make for queries. See the FMassFragmentRequirements struct description for details.
 	 * Even though the code of the function is non-trivial the consecutive calls will be essentially free due to the result 
 	 * being cached (note that the caching gets invalidated if the composition changes).
+	 * Note: sparse-elements-only requirements are not valid. Use FMassSparseElementIterator instead
 	 * @return whether this query's requirements follow the rules.
 	 */
 	MASSENTITY_API bool CheckValidity() const;
@@ -653,14 +712,24 @@ struct FMassFragmentRequirements
 	const FMassConstSharedFragmentBitSet& GetRequiredAllConstSharedFragments() const;
 	const FMassConstSharedFragmentBitSet& GetRequiredOptionalConstSharedFragments() const;
 	const FMassConstSharedFragmentBitSet& GetRequiredNoneConstSharedFragments() const;
+	const FMassElementBitSet& GetRequiredAllSparseElements() const;
+	const FMassElementBitSet& GetRequiredAnySparseElements() const;
+	const FMassElementBitSet& GetRequiredOptionalSparseElements() const;
+	const FMassElementBitSet& GetRequiredNoneSparseElements() const;
 
 	bool IsInitialized() const;
 	MASSENTITY_API bool IsEmpty() const;
 	bool HasPositiveRequirements() const;
 	bool HasNegativeRequirements() const;
 	bool HasOptionalRequirements() const;
+	bool HasSparseRequirements() const;
 	bool HasLinkedEntityRequirements() const;
 
+	/**
+	 * Note that DoesArchetypeMatchRequirements functions to not check sparse elements. Sparse elements are not
+	 * a part of immutable composition of a given archetype and can change at runtime, and as such cannot be used
+	 * for filtering archetypes when the results of that filtering get cached (like in FMassEntityQuery)
+	 */
 	MASSENTITY_API bool DoesArchetypeMatchRequirements(const FMassArchetypeHandle& ArchetypeHandle) const;
 	MASSENTITY_API bool DoesArchetypeMatchRequirements(const FMassElementBitSet& ArchetypeCompositionBitSet) const;
 	bool DoesArchetypeMatchRequirements(const FMassArchetypeCompositionDescriptor& ArchetypeComposition) const
@@ -710,6 +779,17 @@ protected:
 	FMassFragmentBitSet RequiredAnyFragments;
 	FMassFragmentBitSet RequiredOptionalFragments;
 	FMassFragmentBitSet RequiredNoneFragments;
+
+	/**
+	 * Sparse elements. These can only be tested at runtime - i.e. the results cannot be cached, since
+	 * as the entities move between archetypes the individual archetypes may or may not contain entities with
+	 * given sparse elements
+	 */
+	FMassElementBitSet RequiredAllSparseElements;
+	FMassElementBitSet RequiredAnySparseElements;
+	FMassElementBitSet RequiredOptionalSparseElements;
+	FMassElementBitSet RequiredNoneSparseElements;
+
 	FMassChunkFragmentBitSet RequiredAllChunkFragments;
 	FMassChunkFragmentBitSet RequiredOptionalChunkFragments;
 	FMassChunkFragmentBitSet RequiredNoneChunkFragments;
@@ -748,6 +828,7 @@ private:
 	 * still need to be satisfied.
 	 */
 	mutable uint16 bHasOptionalRequirements : 1 = false;
+	mutable uint16 bHasSparseRequirements : 1 = false;
 	
 	uint16 bInitialized : 1 = false;
 	uint16 IncrementalChangesCount = 0;
@@ -1020,6 +1101,26 @@ inline const FMassConstSharedFragmentBitSet& FMassFragmentRequirements::GetRequi
 	return RequiredNoneConstSharedFragments; 
 }
 
+inline const FMassElementBitSet& FMassFragmentRequirements::GetRequiredAllSparseElements() const 
+{ 
+	return RequiredAllSparseElements; 
+}
+
+inline const FMassElementBitSet& FMassFragmentRequirements::GetRequiredAnySparseElements() const 
+{ 
+	return RequiredAnySparseElements; 
+}
+
+inline const FMassElementBitSet& FMassFragmentRequirements::GetRequiredOptionalSparseElements() const 
+{ 
+	return RequiredOptionalSparseElements; 
+}
+
+inline const FMassElementBitSet& FMassFragmentRequirements::GetRequiredNoneSparseElements() const 
+{ 
+	return RequiredNoneSparseElements; 
+}
+
 inline bool FMassFragmentRequirements::IsInitialized() const 
 { 
 	return bInitialized; 
@@ -1038,6 +1139,11 @@ inline bool FMassFragmentRequirements::HasNegativeRequirements() const
 inline bool FMassFragmentRequirements::HasOptionalRequirements() const 
 { 
 	return bHasOptionalRequirements; 
+}
+
+inline bool FMassFragmentRequirements::HasSparseRequirements() const 
+{ 
+	return bHasSparseRequirements; 
 }
 
 inline bool FMassFragmentRequirements::HasLinkedEntityRequirements() const

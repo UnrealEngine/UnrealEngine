@@ -21,6 +21,12 @@ namespace UE::Mass
 		struct FEntityBuilderHelper;
 	}
 
+	enum class EIncludeSparseElements : uint8
+	{
+		No,
+		Yes
+	};
+
 /**
  * FEntityBuilder is a utility struct that provides a convenient way to create and configure entities
  * in the Mass framework. It bridges multiple APIs from FMassEntityManager, MassSpawnerSubsystem,
@@ -132,14 +138,14 @@ struct FEntityBuilder
 	 * @param SourceEntityHandle valid handle for a fully constructed, built entity.
 	 * @return whether the operation was successful
 	 */
-	UE_API bool AppendDataFromEntity(const FMassEntityHandle SourceEntityHandle);
+	UE_API bool AppendDataFromEntity(const FMassEntityHandle SourceEntityHandle, EIncludeSparseElements IncludeSparseElements = EIncludeSparseElements::Yes);
 
 	/**
 	 * Copies all element types and values stored by the entity indicated by SourceEntityHandle. Any existing builder data will be overridden
 	 * @param SourceEntityHandle valid handle for a fully constructed, built entity.
 	 * @return whether the operation was successful
 	 */
-	UE_API bool CopyDataFromEntity(const FMassEntityHandle SourceEntityHandle);
+	UE_API bool CopyDataFromEntity(const FMassEntityHandle SourceEntityHandle, EIncludeSparseElements IncludeSparseElements = EIncludeSparseElements::Yes);
 
 	/**
 	 * Adds a fragment of type T to the entity and returns a reference to it, constructing it with the provided arguments.
@@ -315,7 +321,8 @@ private:
 	void CacheEntityHandle() const;
 
 	static void CreateEntityImpl(FMassEntityManager& EntityManager, FMassEntityHandle EntityHandle, const FMassArchetypeHandle& ArchetypeHandle
-		, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, TConstArrayView<FInstancedStruct> Fragments, TConstArrayView<FPendingRelationParams> RelationsParams);
+		, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, TConstArrayView<FInstancedStruct> Fragments, TConstArrayView<FPendingRelationParams> RelationsParams
+		, const FMassElementBitSet& CompositionBitSet);
 
 	TArray<FInstancedStruct> Fragments;
 	TArray<FInstancedStruct> SharedFragments;

@@ -11,6 +11,30 @@ namespace UE::Mass
 	TStaticArray<FElementBitSetBase, static_cast<uint8>(EElementType::MAX)> FElementBitSet::ElementTypeBitArrays;
 	FElementBitSet FElementBitSet::AllSharedFragmentsBitSet;
 	FElementBitSet FElementBitSet::AllFragmentsAndTagsBitSet;
-	bool FElementBitSet::bTypeBitSetsDirty = false;
+	FElementBitSet FElementBitSet::AllSparseElementsBitSet;
 	FDelegateHandle FElementBitSet::OnTypeRegisteredDelegateHandle;
+
+	void FElementBitSet::OnTypeRegistered(const TNotNull<const UStruct*> Type, int32 Index)
+	{
+		const EElementType ElementType = DetermineElementType(Type);
+		GetTypeBitArray(ElementType).AddAtIndex(Index);
+
+		switch (ElementType)
+		{
+		case EElementType::Fragment: [[fallthrough]];
+		case EElementType::Tag:
+			AllFragmentsAndTagsBitSet.AddAtIndex(Index);
+			if (IsSparse(Type))
+			{
+				AllSparseElementsBitSet.AddAtIndex(Index);
+			}
+			break;
+		case EElementType::ChunkFragment:
+			break;
+		case EElementType::SharedFragment: [[fallthrough]];
+		case EElementType::ConstSharedFragment:
+			AllSharedFragmentsBitSet.AddAtIndex(Index);
+			break;
+		}
+	}
 }

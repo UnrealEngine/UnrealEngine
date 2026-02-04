@@ -40,6 +40,9 @@ namespace UE::Mass
 	template<typename T>
 	concept CSubsystem = TIsDerivedFrom<Clean<T>, USubsystem>::Value;
 
+	template<typename T>
+	concept CSparse = TIsDerivedFrom<Clean<T>, FMassSparseFragment>::Value || TIsDerivedFrom<Clean<T>, FMassSparseTag>::Value;
+
 	namespace Private
 	{
 		template<CElement T>
@@ -56,4 +59,11 @@ namespace UE::Mass
 
 	template<typename T>
 	using TElementType = typename Private::TElementTypeHelper<T>::Type;
+
+	template<typename T>
+	bool IsSparse()
+	{
+		constexpr bool bIsSparse = CSparse<typename TRemoveReference<T>::Type>;
+		return bIsSparse;
+	}
 }

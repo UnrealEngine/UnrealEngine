@@ -162,6 +162,10 @@ uint32 GetTypeHash(const FMassFragmentRequirements& Instance)
 	Hash = HashCombine(Hash, GetTypeHash(Instance.RequiredAnyFragments));
 	Hash = HashCombine(Hash, GetTypeHash(Instance.RequiredOptionalFragments));
 	Hash = HashCombine(Hash, GetTypeHash(Instance.RequiredNoneFragments));
+	Hash = HashCombine(Hash, GetTypeHash(Instance.RequiredAllSparseElements));
+	Hash = HashCombine(Hash, GetTypeHash(Instance.RequiredAnySparseElements));
+	Hash = HashCombine(Hash, GetTypeHash(Instance.RequiredOptionalSparseElements));
+	Hash = HashCombine(Hash, GetTypeHash(Instance.RequiredNoneSparseElements));
 	Hash = HashCombine(Hash, GetTypeHash(Instance.RequiredAllChunkFragments));
 	Hash = HashCombine(Hash, GetTypeHash(Instance.RequiredOptionalChunkFragments));
 	Hash = HashCombine(Hash, GetTypeHash(Instance.RequiredNoneChunkFragments));
@@ -222,11 +226,18 @@ FORCEINLINE void FMassFragmentRequirements::CacheProperties() const
 			&& RequiredNoneSharedFragments.IsEmpty()
 			&& RequiredNoneConstSharedFragments.IsEmpty());
 
+		// note that we're not including RequiredOptionalSparseElements on purpose here
+		// as that's just a way to signal that a given sparse element might get accessed
+		// and does not affect archetype filtering
 		bHasOptionalRequirements = !(RequiredOptionalFragments.IsEmpty()
-				&& RequiredOptionalTags.IsEmpty()
-				&& RequiredOptionalChunkFragments.IsEmpty()
-				&& RequiredOptionalSharedFragments.IsEmpty()
-				&& RequiredOptionalConstSharedFragments.IsEmpty());
+			&& RequiredOptionalTags.IsEmpty()
+			&& RequiredOptionalChunkFragments.IsEmpty()
+			&& RequiredOptionalSharedFragments.IsEmpty()
+			&& RequiredOptionalConstSharedFragments.IsEmpty());
+
+		bHasSparseRequirements = !(RequiredAllSparseElements.IsEmpty() 
+			&& RequiredAnySparseElements.IsEmpty()
+			&& RequiredNoneSparseElements.IsEmpty());
 
 		bPropertiesCached = true;
 	}
@@ -236,15 +247,14 @@ bool FMassFragmentRequirements::CheckValidity() const
 {
 	CacheProperties();
 	// @todo we need to add more sophisticated testing somewhere to detect contradicting requirements - like having and not having a given tag.
+	// note: bHasSparseRequirements not being tested on purpose - sparse-only requirements are not valid
 	return bHasPositiveRequirements || bHasNegativeRequirements || bHasOptionalRequirements;
 }
 
 bool FMassFragmentRequirements::IsEmpty() const
 {
 	CacheProperties();
-	// note that even though at the moment the following condition is the same as negation of current CheckValidity value
-	// that will change in the future (with additional validity checks).
-	return !bHasPositiveRequirements && !bHasNegativeRequirements && !bHasOptionalRequirements;
+	return !bHasPositiveRequirements && !bHasNegativeRequirements && !bHasOptionalRequirements && !bHasSparseRequirements;
 }
 
 bool FMassFragmentRequirements::DoesMatchAnyOptionals(const FMassElementBitSet& ArchetypeCompositionBitSet) const
@@ -316,10 +326,15 @@ void FMassFragmentRequirements::Reset()
 	RequiredAllTags.Reset();
 	RequiredAnyTags.Reset();
 	RequiredNoneTags.Reset();
+	RequiredOptionalTags.Reset();
 	RequiredAllFragments.Reset();
 	RequiredAnyFragments.Reset();
 	RequiredOptionalFragments.Reset();
 	RequiredNoneFragments.Reset();
+	RequiredAllSparseElements.Reset();
+	RequiredAnySparseElements.Reset();
+	RequiredOptionalSparseElements.Reset();
+	RequiredNoneSparseElements.Reset();
 	RequiredAllChunkFragments.Reset();
 	RequiredOptionalChunkFragments.Reset();
 	RequiredNoneChunkFragments.Reset();
@@ -331,6 +346,8 @@ void FMassFragmentRequirements::Reset()
 	RequiredNoneConstSharedFragments.Reset();
 
 	IncrementalChangesCount = 0;
+
+	bPropertiesCached = false;
 
 	// note that we're not resetting bInitialized nor CachedEntityManager, on purpose
 	// the point of this function is to just reset the contents while still being able

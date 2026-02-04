@@ -76,6 +76,20 @@ struct FMassEntityView
 		return FStructView(FragmentType, static_cast<uint8*>(GetFragmentPtr(*FragmentType)));
 	}
 
+	template<UE::Mass::CSparse T>
+	requires UE::Mass::CFragment<T>
+	const T* GetSparseFragmentDataPtr() const
+	{
+		return GetSparseFragmentPtr(T::StaticStruct()).template GetPtr<T>();
+	}
+
+	template<UE::Mass::CSparse T>
+	requires UE::Mass::CFragment<T>
+	T* GetSparseFragmentDataPtr()
+	{
+		return GetSparseFragmentPtr(T::StaticStruct()).template GetPtr<T>();
+	}
+
 	/** if the viewed entity doesn't have the given const shared fragment the function will return null */
 	template<typename T>
 	const T* GetConstSharedFragmentDataPtr() const
@@ -123,13 +137,30 @@ struct FMassEntityView
 	}
 
 	template<typename T>
-	bool HasTag() const
+	bool HasTag(bool bIncludeSparse = true) const
 	{
-		static_assert(UE::Mass::CTag<T>, "Given struct doesn't represent a valid tag type. Make sure to inherit from FMassTag or one of its child-types.");
-		return HasTag(*T::StaticStruct());
+		return HasTag(*T::StaticStruct(), bIncludeSparse);
 	}
 
-	UE_API bool HasTag(const UScriptStruct& TagType) const;
+	UE_API bool HasTag(TNotNull<const UScriptStruct*> TagType, bool bIncludeSparse = true) const;
+	bool HasTag(const UScriptStruct& TagType, bool bIncludeSparse = true) const
+	{
+		return HasTag(&TagType, bIncludeSparse);
+	}
+
+	UE_API bool HasFragment(TNotNull<const UScriptStruct*> FragmentType, bool bIncludeSparse = true) const;
+	template<UE::Mass::CFragment T>
+	bool HasFragment(bool bIncludeSparse = true) const
+	{
+		return HasFragment(T::StaticStruct(), bIncludeSparse);
+	}
+
+	UE_API bool HasElement(TNotNull<const UScriptStruct*> ElementType, bool bIncludeSparse = true) const;
+	template<UE::Mass::CSparse T>
+	bool HasElement(bool bIncludeSparse = true) const
+	{
+		return HasElement(T::StaticStruct(), bIncludeSparse);
+	}
 
 	bool IsSet() const;
 	bool IsValid() const;
@@ -142,6 +173,8 @@ protected:
 	UE_API const void* GetConstSharedFragmentPtrChecked(const UScriptStruct& FragmentType) const;
 	UE_API void* GetSharedFragmentPtr(const UScriptStruct& FragmentType) const;
 	UE_API void* GetSharedFragmentPtrChecked(const UScriptStruct& FragmentType) const;
+	UE_API FStructView GetSparseFragmentPtr(TNotNull<const UScriptStruct*> FragmentType);
+	UE_API FConstStructView GetSparseFragmentPtr(TNotNull<const UScriptStruct*> FragmentType) const;
 
 private:
 	FMassEntityHandle Entity;
