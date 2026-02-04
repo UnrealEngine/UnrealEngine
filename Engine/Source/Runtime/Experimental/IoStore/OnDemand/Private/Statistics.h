@@ -17,7 +17,7 @@
 #endif
 
 #ifndef UE_TRACK_CDN_HIT_STATUS
-	#if UE_BUILD_TEST == 0 && UE_BUILD_SHIPPING == 0
+	#if UE_BUILD_SHIPPING == 0
 		#define UE_TRACK_CDN_HIT_STATUS 1
 	#else
 		#define UE_TRACK_CDN_HIT_STATUS 0

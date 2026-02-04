@@ -415,9 +415,9 @@ FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::IssueRequest(F
 
 	UE::IoStore::HTTP::FRequest HttpRequest = EventLoop.Get(Url, ConnectionPool, &RequestParams);
 
-#if !UE_BUILD_TEST
+#if UE_TRACK_CDN_HIT_STATUS
 	HttpRequest.Header("pragma", "akamai-x-cache-on");
-#endif
+#endif // UE_TRACK_CDN_HIT_STATUS
 
 	check(Request.RequestHeaders.IsEmpty() || ((Request.RequestHeaders.Num() % 2) == 0));
 	if (!Request.RequestHeaders.IsEmpty())
