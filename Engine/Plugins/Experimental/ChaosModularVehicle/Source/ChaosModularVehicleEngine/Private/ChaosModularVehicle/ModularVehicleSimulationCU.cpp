@@ -469,6 +469,8 @@ void FModularVehicleSimulation::ApplyDeferredForces(IPhysicsProxyBase* Proxy)
 
 void FModularVehicleSimulation::FillOutputState(FModularVehicleAsyncOutput& Output)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(Stat_FModularVehicleSimulation_FillOutputState);
+
 	Output.VehicleSimOutput.NewlyCreatedModuleGuids = NewlyCreatedModuleGuids;
 	NewlyCreatedModuleGuids.Empty();
 
