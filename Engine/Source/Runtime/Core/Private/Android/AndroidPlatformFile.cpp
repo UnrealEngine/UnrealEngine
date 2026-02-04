@@ -25,6 +25,7 @@
 #include <limits>
 #include <sys/mman.h>
 #include "Misc/ScopeLock.h"
+#include "Misc/ScopeExit.h"
 #include <Async/MappedFileHandle.h>
 
 #if PLATFORM_USE_PLATFORM_FILE_MANAGED_STORAGE_WRAPPER

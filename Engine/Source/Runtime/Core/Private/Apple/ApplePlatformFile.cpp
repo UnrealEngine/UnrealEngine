@@ -22,6 +22,7 @@
 #include "HAL/PlatformFileCommon.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/PlatformFileTrace.h"
 #include "HAL/DiskUtilizationTracker.h"
 #include "Templates/Function.h"

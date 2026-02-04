@@ -23,6 +23,7 @@
 #include "Misc/App.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/PlatformFileTrace.h"
 #include "HAL/DiskUtilizationTracker.h"
 
