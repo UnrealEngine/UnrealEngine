@@ -25,8 +25,9 @@ namespace UE::Chaos::ClothAsset
 			{
 				if (const TSharedPtr<FDataflowSimulationScene>& SimulationScene = Toolkit->GetSimulationScene())
 				{
-					if (GetClothComponent(SimulationScene.Get()))
+					if (const UChaosClothComponent* const ClothComponent = GetClothComponent(SimulationScene.Get()))
 					{
+						ClothEditorSimulationVisualization.RefreshMenusForClothComponent(ClothComponent);  // Update the menus' content before building them
 						ClothEditorSimulationVisualization.ExtendViewportShowMenu(MenuBuilder, ViewportClient.ToSharedRef());
 					}
 				}
@@ -59,11 +60,6 @@ namespace UE::Chaos::ClothAsset
 	FText FClothDataflowSimulationVisualization::GetDisplayString(const FDataflowSimulationScene* SimulationScene) const
 	{
 		return ClothEditorSimulationVisualization.GetDisplayString(GetClothComponent(SimulationScene));
-	}
-
-	void FClothDataflowSimulationVisualization::SimulationSceneUpdated(const FDataflowSimulationScene* SimulationScene)
-	{
-		ClothEditorSimulationVisualization.RefreshMenusForClothComponent(GetClothComponent(SimulationScene));
 	}
 
 }  // End namespace UE::Chaos::ClothAsset
