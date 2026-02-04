@@ -47,7 +47,7 @@ FLayeredBoneBlendReference ULayeredBoneBlendLibrary::SetBlendMask(const FAnimUpd
 
 			if(InLayeredBoneBlend.BlendMode != ELayeredBoneBlendMode::BlendMask)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("SetBlendMask: Node is not set to use blend masks."), *BlendMaskName.ToString());
+				UE_LOG(LogAnimation, Warning, TEXT("SetBlendMask: Node is not set to use blend masks."));
 				return;
 			}
 

@@ -218,7 +218,7 @@ void FFindBestDevice::SelectAdapter()
 		D3D_FEATURE_LEVEL FeatureLevel;
 		if (!CreateTesingDevice(TestingAdapter, FeatureLevel))
 		{
-			UE_LOG(LogStandaloneRenderer, Log, TEXT("  Failed to create test device."), AdapterIndex);
+			UE_LOG(LogStandaloneRenderer, Log, TEXT("  Failed to create test device."));
 			continue;
 		}
 

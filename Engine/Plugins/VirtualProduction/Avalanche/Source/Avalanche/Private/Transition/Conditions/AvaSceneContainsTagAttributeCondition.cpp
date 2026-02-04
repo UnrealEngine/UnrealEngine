@@ -134,7 +134,7 @@ TArray<const FAvaTransitionScene*> FAvaSceneContainsTagAttributeConditionBase::G
 	}
 
 	ensureMsgf(InstanceData.SceneType == EAvaTransitionSceneType::Other
-		, TEXT("FAvaSceneContainsAttributeCondition::GetTargetSceneContexts did not recognize the provided transition scene type")
+		, TEXT("FAvaSceneContainsAttributeCondition::GetTargetSceneContexts did not recognize the provided transition scene type: %s")
 		, *UEnum::GetValueAsString(InstanceData.SceneType));
 
 	// Get all the Behavior Instances from Query 

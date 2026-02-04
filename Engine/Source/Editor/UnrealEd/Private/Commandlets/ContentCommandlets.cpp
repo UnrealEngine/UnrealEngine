@@ -1133,7 +1133,7 @@ void UResavePackagesCommandlet::DeleteOnePackage(const FString& Filename)
 		}
 		else
 		{
-			UE_LOG(LogContentCommandlet, Warning, TEXT("  ... failed to delete from disk."), *Filename);
+			UE_LOG(LogContentCommandlet, Warning, TEXT("  ... failed to delete from disk."));
 		}
 	}
 	else
@@ -1145,7 +1145,7 @@ void UResavePackagesCommandlet::DeleteOnePackage(const FString& Filename)
 		}
 		else
 		{
-			UE_LOG(LogContentCommandlet, Warning, TEXT("  ... failed to delete from disk."), *Filename);
+			UE_LOG(LogContentCommandlet, Warning, TEXT("  ... failed to delete from disk."));
 		}
 	}
 }
@@ -2503,7 +2503,7 @@ void UResavePackagesCommandlet::CleanTempFiles()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UResavePackagesCommandlet::CleanTempFiles);
 	const FString DirPath = GetTempFilesDirectory();
 
-	UE_LOG(LogContentCommandlet, Display, TEXT("Cleaning temp file directory"), *DirPath);
+	UE_LOG(LogContentCommandlet, Display, TEXT("Cleaning temp file directory"));
 
 	if (!IFileManager::Get().DeleteDirectory(*DirPath, false, true))
 	{

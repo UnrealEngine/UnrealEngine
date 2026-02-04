@@ -63,8 +63,7 @@ void UAutomatedMaterialPerfTest::SetupTest()
 			Camera = GetWorld()->SpawnActor<ACameraActor>();
 			if (Camera == nullptr)
 			{
-				UE_LOG(LogAutomatedPerfTest, Error, TEXT("Failed to spawn ACameraActor. Exiting..."), 
-					*Settings->MaterialPlate.ToString());
+				UE_LOG(LogAutomatedPerfTest, Error, TEXT("Failed to spawn ACameraActor. Exiting..."));
 
 				EndTestFailure();
 				return;

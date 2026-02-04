@@ -1817,7 +1817,7 @@ void FWmfMediaSession::HandleSessionTopologyStatus(HRESULT EventStatus, IMFMedia
 	{
 		if (SessionState == EMediaState::Preparing)
 		{
-			UE_LOG(LogWmfMedia, Error, TEXT("An error occured when preparing the topology"), this);
+			UE_LOG(LogWmfMedia, Error, TEXT("An error occured when preparing the topology"));
 
 			// an error occurred in the topology
 			SessionState = EMediaState::Error;

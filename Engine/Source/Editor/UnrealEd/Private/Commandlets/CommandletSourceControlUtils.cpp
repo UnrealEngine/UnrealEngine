@@ -161,7 +161,7 @@ void FQueuedSourceControlOperations::FlushDeleteOperations(bool bForceAll)
 				}
 				else
 				{
-					UE_LOG(LogSourceControlUtils, Warning, TEXT("  ... failed to delete from disk."), *Filename);
+					UE_LOG(LogSourceControlUtils, Warning, TEXT("  ... failed to delete from disk."));
 				}
 			}
 			else
@@ -173,7 +173,7 @@ void FQueuedSourceControlOperations::FlushDeleteOperations(bool bForceAll)
 				}
 				else
 				{
-					UE_LOG(LogSourceControlUtils, Warning, TEXT("  ... failed to delete from disk."), *Filename);
+					UE_LOG(LogSourceControlUtils, Warning, TEXT("  ... failed to delete from disk."));
 				}
 			}
 		}
@@ -188,7 +188,7 @@ void FQueuedSourceControlOperations::FlushDeleteOperations(bool bForceAll)
 			UE_LOG(LogSourceControlUtils, Warning, TEXT("'%s' is in an unknown revision control state, attempting to delete from disk..."), *Filename);
 			if (!FileManager.Delete(*Filename, false, true))
 			{
-				UE_LOG(LogSourceControlUtils, Warning, TEXT("  ... failed to delete from disk."), *Filename);
+				UE_LOG(LogSourceControlUtils, Warning, TEXT("  ... failed to delete from disk."));
 			}
 		}
 	}

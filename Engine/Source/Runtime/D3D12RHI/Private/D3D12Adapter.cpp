@@ -468,7 +468,7 @@ FD3D12Adapter::FD3D12Adapter(FD3D12AdapterDesc& DescIn)
 	if (FParse::Param(FCommandLine::Get(), TEXT("VMGPU")))
 	{
 		GVirtualMGPU = 1;
-		UE_LOG(LogD3D12RHI, Log, TEXT("Enabling virtual multi-GPU mode"), Desc.NumDeviceNodes);
+		UE_LOG(LogD3D12RHI, Log, TEXT("Enabling virtual multi-GPU mode"));
 	}
 #endif
 

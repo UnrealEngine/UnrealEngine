@@ -91,7 +91,7 @@ bool UMediaPlayer::CanPlaySource(UMediaSource* MediaSource)
 		return false;
 	}
 
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.CanPlaySource"), *GetFName().ToString(), *MediaSource->GetFName().ToString());
+	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.CanPlaySource %s"), *GetFName().ToString(), *MediaSource->GetFName().ToString());
 
 	return PlayerFacade->CanPlayUrl(MediaSource->GetUrl(), MediaSource);
 }
@@ -99,7 +99,7 @@ bool UMediaPlayer::CanPlaySource(UMediaSource* MediaSource)
 
 bool UMediaPlayer::CanPlayUrl(const FString& Url)
 {
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.CanPlayUrl"), *GetFName().ToString(), *Url);
+	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.CanPlayUrl %s"), *GetFName().ToString(), *Url);
 
 	if (Url.IsEmpty())
 	{

@@ -540,13 +540,13 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 					{
 						if (References.Num() > 1)
 						{
-							UE_LOG(LogElectraProtron, Warning, TEXT("Track #u contains more than one `tmcd` reference box. Using first reference only."), Tracks[TrkNum]->TrackID);
+							UE_LOG(LogElectraProtron, Warning, TEXT("Track %u contains more than one `tmcd` reference box. Using first reference only."), Tracks[TrkNum]->TrackID);
 						}
 						if (References[0].TrackIDs.Num())
 						{
 							if (References[0].TrackIDs.Num() > 1)
 							{
-								UE_LOG(LogElectraProtron, Warning, TEXT("Track #u references more than one timecode track. Using first reference only."), Tracks[TrkNum]->TrackID);
+								UE_LOG(LogElectraProtron, Warning, TEXT("Track %u references more than one timecode track. Using first reference only."), Tracks[TrkNum]->TrackID);
 							}
 							// Whether the reference is actually valid or not, a track makes an explicit reference
 							// and so we must not assign unreferenced timecode tracks later.
@@ -565,7 +565,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 								}
 								else
 								{
-									UE_LOG(LogElectraProtron, Warning, TEXT("Track #u references a non-existing timecode track #%u. Ignoring."), Tracks[TrkNum]->TrackID, RefTkId);
+									UE_LOG(LogElectraProtron, Warning, TEXT("Track %u references a non-existing timecode track #%u. Ignoring."), Tracks[TrkNum]->TrackID, RefTkId);
 									Tracks[TrkNum]->ReferencedTimecodeTrack.Reset();
 								}
 							}

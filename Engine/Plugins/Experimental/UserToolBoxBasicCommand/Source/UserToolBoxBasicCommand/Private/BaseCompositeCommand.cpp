@@ -19,7 +19,7 @@ UUTBBaseCommand* UBaseCompositeCommand::CopyCommand(UObject* Owner) const
 	UUserToolBoxBaseTab* NewTab= Cast<UUserToolBoxBaseTab>(Section->GetOuter());
 	if (!IsValid(NewTab))
 	{
-		UE_LOG(LogUserToolBoxBasicCommand, Error, TEXT("The owner of the section isn't a tab "), Section->GetOuter()?(*Section->GetOuter()->GetName()):TEXT("Null"));
+		UE_LOG(LogUserToolBoxBasicCommand, Error, TEXT("The owner %s of the section isn't a tab "), Section->GetOuter()?(*Section->GetOuter()->GetName()):TEXT("Null"));
 		return nullptr;
 	}
 	UBaseCompositeCommand* NewToggleCommand=DuplicateObject(this,Owner);

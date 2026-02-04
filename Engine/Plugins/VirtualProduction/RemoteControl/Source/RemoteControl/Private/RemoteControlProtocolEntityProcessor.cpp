@@ -542,7 +542,7 @@ namespace UE::RemoteControl::ProtocolEntityProcessor
 				}
 				else
 				{
-					ensureMsgf(0, TEXT("Struct type should but does not support masking. Cannot process remote control for struct."), *StructProperty->Struct->GetName());
+					ensureMsgf(0, TEXT("Struct type %s should but does not support masking. Cannot process remote control for struct."), *StructProperty->Struct->GetName());
 				}
 			}
 			else

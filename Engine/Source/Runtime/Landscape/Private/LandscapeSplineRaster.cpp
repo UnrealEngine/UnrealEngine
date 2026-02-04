@@ -213,7 +213,7 @@ private:
 		else
 		{
 			UE_LOG(LogLandscape, Warning, TEXT("Invalid tiling for spline falloff modulation texture of layer %s. Alpha modulation will be disabled."),
-				*InLayerInfo->GetLayerName().ToString(), Tiling);
+				*InLayerInfo->GetLayerName().ToString());
 			return false;
 		}
 

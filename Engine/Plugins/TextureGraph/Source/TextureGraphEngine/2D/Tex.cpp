@@ -1375,13 +1375,13 @@ bool Tex::LoadFile(const FString& Filename, const DesiredImageProperties* Props 
 		}
 		else
 		{
-			UE_LOG(LogTexture, Log, TEXT("CopyImageToBuffer failed for file: "), *Filename);
+			UE_LOG(LogTexture, Log, TEXT("CopyImageToBuffer failed for file: %s"), *Filename);
 			return false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogTexture, Log, TEXT("FFileHelper::LoadFileToArray failed for file: "), *Filename);
+		UE_LOG(LogTexture, Log, TEXT("FFileHelper::LoadFileToArray failed for file: %s"), *Filename);
 		return false;
 	}
 

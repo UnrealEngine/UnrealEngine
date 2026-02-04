@@ -232,7 +232,7 @@ TOptional<FTakeMetadata> UTakeArchiveIngestDevice::ReadTake(const FString& InCur
 
 		UE_LOG(LogTakeArchiveIngestDevice, Warning, TEXT("%s"), *Message);
 
-		UE_LOG(LogTakeArchiveIngestDevice, Display, TEXT("Checking backwards compatible take metadata formats"), *CurrentDirectory);
+		UE_LOG(LogTakeArchiveIngestDevice, Display, TEXT("Checking backwards compatible take metadata formats"));
 
 		TArray<FText> ValidationFailures;
 

@@ -101,7 +101,7 @@ void FSourceFilterPresets::LoadPresetCommand(const TArray<FString>& Arguments)
 	{
 		UE_LOG(SourceFilterPresets, Display, TEXT("Expecting a single argument:\n")
 		TEXT("Integer: index of preset within Trace.ListPresets output\n")
-		TEXT("or\n"),
+		TEXT("or\n")
 		TEXT("String: path to UTraceFilterCollection object\n"));
 	}
 }

@@ -106,7 +106,7 @@ namespace UE::DMX::DMXInputPort::Private::ConsoleCommands
 		{
 			// Log additional help if there were not enough arguments or arguments were invalid
 			UE_LOG(LogDMXProtocol, Warning, TEXT("Console Command %s failed. Input Port with Name '%s' does not exist."), *ConsoleCommand, *PortName);
-			UE_LOG(LogDMXProtocol, Warning, TEXT("Ports and their Names can be found in Project Settings -> Plugins -> DMX."), *ConsoleCommand, *ConsoleCommand);
+			UE_LOG(LogDMXProtocol, Warning, TEXT("Ports and their Names can be found in Project Settings -> Plugins -> DMX."));
 			
 			return false;
 		}

@@ -51,7 +51,7 @@ void FDMXFixturePatchChannel::UpdateNumberOfChannels(bool bResetDefaultValues /*
 		}
 		else if (!FixtureType->Modes.IsValidIndex(ActiveMode))
 		{
-			UE_LOG(LogDMXRuntime, Warning, TEXT("Recorded referenced Mode no longer exists in Sequence. Channel Removed from Sequencer."), *FixtureType->Name);
+			UE_LOG(LogDMXRuntime, Warning, TEXT("Recorded referenced Mode no longer exists in Sequence. Channel Removed from Sequencer."));
 		}
 
 		FunctionChannels.Empty();

@@ -291,7 +291,7 @@ FReply SConsoleVariablesEditorList::TryEnterGlobalSearch(const FString& SearchSt
 	{
 		UE_LOG(LogConsoleVariablesEditor, Verbose,
 			TEXT("%hs: Global search request is empty. Exiting Global Search."),
-			__FUNCTION__, *SearchString);
+			__FUNCTION__);
 
 		// Return to preset mode if in global search mode and rebuild list
 		if (ListModelPtr.Pin()->GetListMode() == FConsoleVariablesEditorList::EConsoleVariablesEditorListMode::GlobalSearch)

@@ -308,8 +308,7 @@ namespace PCGGeneratedResourcesLogging
 
 		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CleanupUnusedManagedResources, FINISHED:"),
 			*GetExecutionSourceString(InExecutionSource),
-			*GetExecutionSourceGraphString(InExecutionSource),
-			GeneratedResources.Num());
+			*GetExecutionSourceGraphString(InExecutionSource));
 
 		LogResources(InExecutionSource, GeneratedResources);
 #endif

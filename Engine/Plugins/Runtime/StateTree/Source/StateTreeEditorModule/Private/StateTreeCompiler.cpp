@@ -1658,8 +1658,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 				if (!Transition.RequiredEvent.IsValid())
 				{
 					Log.Reportf(EMessageSeverity::Error, Desc,
-						TEXT("On Event Transition requires at least tag or payload to be set up."),
-						*Transition.State.Name.ToString());
+						TEXT("On Event Transition requires at least tag or payload to be set up."));
 					bTransitionSucceeded = false;
 					continue;
 				}

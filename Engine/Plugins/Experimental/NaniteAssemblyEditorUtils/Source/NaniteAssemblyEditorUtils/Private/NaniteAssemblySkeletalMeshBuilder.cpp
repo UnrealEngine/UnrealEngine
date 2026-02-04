@@ -99,8 +99,7 @@ bool UNaniteAssemblySkeletalMeshBuilder::FinishAssemblyBuild(USkeletalMesh*& Out
 	if (!Builder.ApplyToSkeletalMesh(*TargetMesh, Params))
 	{
 		UE_LOG(LogNaniteAssemblyBuilder, Display,
-			TEXT("[FinishSkeletalMeshAssemblyBuild] Assembly build failed. No assembly parts were added."),
-			*TargetMesh->GetPathName());
+			TEXT("[FinishSkeletalMeshAssemblyBuild] Assembly build failed. No assembly parts were added."));
 		return false;
 	}
 

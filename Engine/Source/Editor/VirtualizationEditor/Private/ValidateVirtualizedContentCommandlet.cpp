@@ -78,7 +78,7 @@ int32 UValidateVirtualizedContentCommandlet::Main(const FString& Params)
 	TMap<FString, UE::FPackageTrailer> Packages;
 	TSet<FIoHash> Payloads;
 
-	UE_LOG(LogVirtualization, Display, TEXT("Scanning package(s) for virtualized payloads..."), PackagePaths.Num());
+	UE_LOG(LogVirtualization, Display, TEXT("Scanning package(s) for virtualized payloads..."));
 	FindVirtualizedPayloadsAndTrailers(PackagePaths, Packages, Payloads);
 	UE_LOG(LogVirtualization, Display, TEXT("Found %d virtualized package(s) with %d unique payload(s)"), Packages.Num(), Payloads.Num());
 

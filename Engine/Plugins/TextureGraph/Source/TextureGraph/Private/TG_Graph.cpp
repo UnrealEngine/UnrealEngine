@@ -917,7 +917,7 @@ int UTG_Graph::GetAllOutputParamValues(TArray<FTG_Variant>& OutVariants, TArray<
 				}
 				else
 				{
-					UE_LOG(LogTextureGraph, VeryVerbose, TEXT("Output {} variant failed to access"), *(Pin->GetAliasName().ToString()));
+					UE_LOG(LogTextureGraph, VeryVerbose, TEXT("Output %s variant failed to access"), *(Pin->GetAliasName().ToString()));
 				}
 			}
 		}

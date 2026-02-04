@@ -91,7 +91,7 @@ TSharedPtr<FDMXProtocolSACNReceiver> FDMXProtocolSACNReceiver::TryCreate(const T
 		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 		SocketSubsystem->DestroySocket(NewListeningSocket);
 
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot create sACN receiver: Platform does not support IP_PKTINFO required for sACN."), *IPAddress);
+		UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot create sACN receiver: Platform does not support IP_PKTINFO required for sACN."));
 		return nullptr;
 	}
 

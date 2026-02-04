@@ -356,7 +356,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> GenerateMutableSourc
 				}
 				else
 				{
-					FString Msg = FString::Printf(TEXT("Couldn't generate a mutable table."), *ColumnName);
+					FString Msg = FString::Printf(TEXT("Couldn't generate a mutable table."));
 					GenerationContext.Log(FText::FromString(Msg), Node);
 				}
 			}

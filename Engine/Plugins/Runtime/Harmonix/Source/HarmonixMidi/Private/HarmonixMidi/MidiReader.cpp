@@ -356,7 +356,7 @@ void FStdMidiFileReader::ReadTrackHeader()
 
 	// check for rational track data size...
 	MIDIREADER_EXPECT_WITH_ERROR((TrackHeader.GetLength() + (uint32)Archive->Tell()) <= (uint32)std::numeric_limits<int32>::max(),
-		TEXT("%s: MIDI track data length exceeds maximum length!"), *Filename, CurrentTrackIndex + 1);
+		TEXT("%s: MIDI track data length exceeds maximum length!"), *Filename);
 
 	TrackEndPos = int32(Archive->Tell() + TrackHeader.GetLength());
 	MIDIREADER_EXPECT_WITH_ERROR(TrackEndPos <= (int32)Archive->TotalSize(), TEXT("%s: MIDI track %d data length as recorded in the header exceeds the amount of data in the file!"), *Filename, CurrentTrackIndex + 1);

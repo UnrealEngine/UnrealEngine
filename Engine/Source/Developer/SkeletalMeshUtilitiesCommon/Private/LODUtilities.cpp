@@ -332,7 +332,7 @@ void FLODUtilities::RemoveLOD(FSkeletalMeshUpdateContext& UpdateContext, int32 D
 		{
 			FMessageDialog::Open( EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "NoLODToRemove", "No LODs to remove!") );
 		}
-		UE_LOG(LogLODUtilities, Warning, TEXT("Cannot remove LOD {0}, there must be at least one LOD after the removal."), DesiredLOD);
+		UE_LOG(LogLODUtilities, Warning, TEXT("Cannot remove LOD %d, there must be at least one LOD after the removal."), DesiredLOD);
 		return;
 	}
 
@@ -485,7 +485,7 @@ void FLODUtilities::RemoveLODs(FSkeletalMeshUpdateContext& UpdateContext, const 
 		}
 		else
 		{
-			UE_LOG(LogLODUtilities, Warning, TEXT("Cannot remove LOD {0}"), DesiredLOD);
+			UE_LOG(LogLODUtilities, Warning, TEXT("Cannot remove LOD %d"), DesiredLOD);
 		}
 	}
 

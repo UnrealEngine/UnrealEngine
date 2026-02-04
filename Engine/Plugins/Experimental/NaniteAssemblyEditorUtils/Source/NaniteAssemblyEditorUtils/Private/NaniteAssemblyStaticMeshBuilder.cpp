@@ -74,8 +74,7 @@ bool UNaniteAssemblyStaticMeshBuilder::FinishAssemblyBuild(UStaticMesh*& OutStat
 	if (!Builder.ApplyToStaticMesh(*TargetMesh, Params))
 	{
 		UE_LOG(LogNaniteAssemblyBuilder, Display,
-			TEXT("[FinishAssemblyBuild] Assembly build failed. No assembly parts were added."),
-			*TargetMesh->GetPathName());
+			TEXT("[FinishAssemblyBuild] Assembly build failed. No assembly parts were added."));
 		return false;
 	}
 

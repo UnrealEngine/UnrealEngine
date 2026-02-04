@@ -408,7 +408,7 @@ struct FAITest_HTNWorldRepresentation : public FHTNTestBase
 					AITEST_TRUE("Unhanled operation ID!", true);
 				}
 
-				FString Message = FString::Printf(TEXT("Testing %s on $d"), *FHTNDebug::HTNWorldStateCheckToString(OpCode), Value);
+				FString Message = FString::Printf(TEXT("Testing %s on %d"), *FHTNDebug::HTNWorldStateCheckToString(OpCode), Value);
 				AITEST_TRUE(Message, WorldState.CheckCondition(FHTNCondition(WSIndex, OpCode).SetRHSAsValue(ReferenceValue)) == bExpectedResult);
 			}
 		}

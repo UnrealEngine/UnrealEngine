@@ -1036,7 +1036,7 @@ static void WritePages(
 
 	const uint32 TotalPageGPUSize = TotalRootGPUSize + TotalStreamingGPUSize;
 	const uint32 TotalPageDiskSize = TotalRootDiskSize + TotalStreamingDiskSize;
-	UE_LOG(LogStaticMesh, Log, TEXT("WritePages:"), NumPages);
+	UE_LOG(LogStaticMesh, Log, TEXT("WritePages: %u"), NumPages);
 	UE_LOG(LogStaticMesh, Log, TEXT("  Root: GPU size: %d bytes. %d Pages. %.3f bytes per page (%.3f%% utilization)."), TotalRootGPUSize, NumRootPages, (float)TotalRootGPUSize / (float)NumRootPages, (float)TotalRootGPUSize / (float(NumRootPages * NANITE_ROOT_PAGE_GPU_SIZE)) * 100.0f);
 	if(NumStreamingPages > 0)
 	{

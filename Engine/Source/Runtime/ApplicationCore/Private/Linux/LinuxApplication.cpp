@@ -1674,7 +1674,7 @@ void FLinuxApplication::RemoveRevertFocusWindow(SDL_HWindow HWnd)
 
 		if (Window->GetHWnd() == HWnd)
 		{
-			UE_LOG(LogLinuxWindow, Verbose, TEXT("Found Window that is going to be destroyed. Going to revert focus ..."), Window->GetID());
+			UE_LOG(LogLinuxWindow, Verbose, TEXT("Found Window that is going to be destroyed. Going to revert focus ..."));
 			RevertFocusStack.RemoveAt(WindowIndex);
 
 			if(Window->IsUtilityWindow() || Window->IsDialogWindow())

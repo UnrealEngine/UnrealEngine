@@ -1463,7 +1463,7 @@ void ALandscape::CopyDataToEditLayer(ALandscapeProxy* InProxy, const FGuid& InSo
 		if (DestLayerComponentData == nullptr || !DestLayerComponentData->IsInitialized())
 		{
 			InProxy->AddLayer(FinalDestEditLayer->GetGuid());
-			UE_LOG(LogLandscape, Warning, TEXT("CopyDataToEditLayer: Defensively creating edit layer before data copy. It's expected this layer should have already been created via FixupSharedData. Other shared properties may not have upgraded properly!"), *GetName());
+			UE_LOG(LogLandscape, Warning, TEXT("CopyDataToEditLayer: Defensively creating edit layer before data copy. It's expected this layer should have already been created via FixupSharedData. Other shared properties may not have upgraded properly!"));
 		}
 
 		Component->CopyComponentDataToEditLayer(InSourceEditLayerGuid, FinalDestEditLayer->GetGuid(), bInUseObsoleteLayerData, ProcessedHeightmaps, ProcessedWeightmaps);

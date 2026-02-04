@@ -145,7 +145,7 @@ TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UO
 				else
 				{
 					EPropertyBagResult Err = res.GetError();
-					UE_LOG(LogTemp, Warning, TEXT("Could not read int"), (int32)Err);
+					UE_LOG(LogTemp, Warning, TEXT("Could not read int: error code %d"), (int32)Err);
 				}
 			}
 			else if (desc.ValueType == EPropertyBagPropertyType::Int32)
@@ -159,7 +159,7 @@ TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UO
 				else
 				{
 					EPropertyBagResult Err = res.GetError();
-					UE_LOG(LogTemp, Warning, TEXT("Could not read int"), (int32)Err);
+					UE_LOG(LogTemp, Warning, TEXT("Could not read int: error code %d"), (int32)Err);
 				}
 			}
 			else if (desc.ValueType == EPropertyBagPropertyType::Float)
@@ -173,7 +173,7 @@ TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UO
 				else
 				{
 					EPropertyBagResult Err = res.GetError();
-					UE_LOG(LogTemp, Warning, TEXT("Could not read float"), (int32)Err);
+					UE_LOG(LogTemp, Warning, TEXT("Could not read float: error code %d"), (int32)Err);
 				}
 			}
 			else if (desc.ValueType == EPropertyBagPropertyType::Double)
@@ -187,7 +187,7 @@ TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UO
 				else
 				{
 					EPropertyBagResult Err = res.GetError();
-					UE_LOG(LogTemp, Warning, TEXT("Could not read double"), (int32)Err);
+					UE_LOG(LogTemp, Warning, TEXT("Could not read double: error code %d"), (int32)Err);
 				}
 			}
 			else if (desc.ValueType == EPropertyBagPropertyType::Object)
@@ -201,7 +201,7 @@ TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UO
 				else
 				{
 					EPropertyBagResult Err = res.GetError();
-					UE_LOG(LogTemp, Warning, TEXT("Could not read Object"), (int32)Err);
+					UE_LOG(LogTemp, Warning, TEXT("Could not read Object: error code %d"), (int32)Err);
 				}
 			}
 			else if (desc.ValueType == EPropertyBagPropertyType::Bool)
@@ -215,7 +215,7 @@ TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UO
 				else
 				{
 					EPropertyBagResult Err = res.GetError();
-					UE_LOG(LogTemp, Warning, TEXT("Could not read bool"), (int32)Err);
+					UE_LOG(LogTemp, Warning, TEXT("Could not read bool: error code %d"), (int32)Err);
 				}
 			}
 		}

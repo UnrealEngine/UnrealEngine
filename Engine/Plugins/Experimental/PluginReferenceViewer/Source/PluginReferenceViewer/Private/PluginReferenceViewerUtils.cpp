@@ -440,13 +440,13 @@ namespace PluginReferenceViewerCVars
 
 	if (Plugins.IsEmpty())
 	{
-		UE_LOG(LogPluginReferenceViewerUtils, Error, TEXT("Plugin names array is empty"), *InFilename);
+		UE_LOG(LogPluginReferenceViewerUtils, Error, TEXT("Plugin names array is empty"));
 		return;
 	}
 
 	if (FPaths::GetExtension(InFilename) != TEXT("csv"))
 	{
-		UE_LOG(LogPluginReferenceViewerUtils, Error, TEXT("Invalid filename extenstion '%s'. Expected .csv"), *InFilename);
+		UE_LOG(LogPluginReferenceViewerUtils, Error, TEXT("Invalid filename extension '%s'. Expected .csv"), *InFilename);
 		return;
 	}
 

@@ -273,7 +273,7 @@ bool FPCGMetaDataPartitionProviderProxy::IsValid(FValidationData const& InValida
 
 	if (NumPartitions <= 0)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Metadata Partition will not execute, no partitions to generate."), NumPartitions);
+		UE_LOG(LogPCG, Warning, TEXT("Metadata Partition will not execute, no partitions to generate."));
 		return false;
 	}
 

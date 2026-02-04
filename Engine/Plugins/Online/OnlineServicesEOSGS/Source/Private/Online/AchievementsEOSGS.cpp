@@ -380,7 +380,7 @@ TOnlineAsyncOpHandle<FUnlockAchievements> FAchievementsEOSGS::UnlockAchievements
 				return;
 			}
 
-			UE_LOG(LogOnlineServices, Verbose, TEXT("EOS_Achievements_UnlockAchievements succeeded"), *LexToString(Data->ResultCode));
+			UE_LOG(LogOnlineServices, Verbose, TEXT("EOS_Achievements_UnlockAchievements succeeded"));
 
 			const FUnlockAchievements::Params& Params = InAsyncOp.GetParams();
 			const FDateTime TimeNow = FDateTime::Now();

@@ -585,7 +585,7 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 					return FIoStatus::Ok;
 				});
 
-			UE_LOG(LogZenStoreWriter, Display, TEXT("Fetching file manifest..."), *ProjectId, *OplogId);
+			UE_LOG(LogZenStoreWriter, Display, TEXT("Fetching file manifest..."));
 
 			TSet<FString> CopyFromPreviousCookDenyListExtensions;
 			CopyFromPreviousCookDenyListExtensions.Append({ TEXT("ushaderbytecode"),TEXT("assetinfo.json"), TEXT("stinfo"), TEXT("ushaderpipelines") });

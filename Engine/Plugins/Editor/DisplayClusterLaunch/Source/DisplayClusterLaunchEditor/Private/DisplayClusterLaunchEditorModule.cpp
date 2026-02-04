@@ -1021,7 +1021,7 @@ void FDisplayClusterLaunchEditorModule::SelectFirstNode(ADisplayClusterRootActor
 	InConfig->GetConfigData()->Cluster->Nodes.GenerateKeyArray(NodeNames);
 	if (NodeNames.Num() == 0)
 	{
-		UE_LOG(LogDisplayClusterLaunchEditor, Error, TEXT("%hs: Unable to launch nDisplay because there are no nDisplay nodes in the selected nDisplay Config named '{0}'."), __FUNCTION__, *InConfig->GetActorNameOrLabel());
+		UE_LOG(LogDisplayClusterLaunchEditor, Error, TEXT("%hs: Unable to launch nDisplay because there are no nDisplay nodes in the selected nDisplay Config named '%s'."), __FUNCTION__, *InConfig->GetActorNameOrLabel());
 		return;
 	}
 		

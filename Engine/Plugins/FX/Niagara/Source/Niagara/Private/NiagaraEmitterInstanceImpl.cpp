@@ -541,7 +541,7 @@ void FNiagaraEmitterInstanceImpl::CheckForErrors()
 	if (!EmitterData->UpdateScriptProps.Script || !EmitterData->SpawnScriptProps.Script )
 	{
 		//TODO - Arbitrary named scripts. Would need some base functionality for Spawn/Udpate to be called that can be overriden in BPs for emitters with custom scripts.
-		UE_LOG(LogNiagara, Error, TEXT("Emitter cannot be enabled because it's doesn't have both an update and spawn script."), *VersionedEmitter.Emitter->GetFullName());
+		UE_LOG(LogNiagara, Error, TEXT("Emitter %s cannot be enabled because it's doesn't have both an update and spawn script."), *VersionedEmitter.Emitter->GetFullName());
 		SetExecutionState(ENiagaraExecutionState::Disabled);
 		return;
 	}
@@ -549,7 +549,7 @@ void FNiagaraEmitterInstanceImpl::CheckForErrors()
 	if (!EmitterData->UpdateScriptProps.Script->IsReadyToRun(ENiagaraSimTarget::CPUSim) || !EmitterData->SpawnScriptProps.Script->IsReadyToRun(ENiagaraSimTarget::CPUSim))
 	{
 		//TODO - Arbitrary named scripts. Would need some base functionality for Spawn/Udpate to be called that can be overriden in BPs for emitters with custom scripts.
-		UE_LOG(LogNiagara, Error, TEXT("Emitter cannot be enabled because it's doesn't have both an update and spawn script ready to run CPU scripts."), *VersionedEmitter.Emitter->GetFullName());
+		UE_LOG(LogNiagara, Error, TEXT("Emitter %s cannot be enabled because it's doesn't have both an update and spawn script ready to run CPU scripts."), *VersionedEmitter.Emitter->GetFullName());
 		SetExecutionState(ENiagaraExecutionState::Disabled);
 		return;
 	}
@@ -1283,7 +1283,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 
 	if (GbDumpParticleData || System->bDumpDebugEmitterInfo)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("|||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||"), *VersionedEmitter.Emitter->GetPathName());
+		UE_LOG(LogNiagara, Log, TEXT("|||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||"));
 		UE_LOG(LogNiagara, Log, TEXT("|=== FNiagaraEmitterInstanceImpl::Tick [ %s ] ===============|"), *VersionedEmitter.Emitter->GetPathName());
 	}
 
@@ -2043,7 +2043,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 	if (GbDumpParticleData || System->bDumpDebugEmitterInfo)
 	{
 		UE_LOG(LogNiagara, Log, TEXT("|=== END OF FNiagaraEmitterInstanceImpl::Tick [ %s ] ===============|"), *VersionedEmitter.Emitter->GetPathName());
-		UE_LOG(LogNiagara, Log, TEXT("|||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||"), *VersionedEmitter.Emitter->GetPathName());
+		UE_LOG(LogNiagara, Log, TEXT("|||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||"));
 	}
 
 

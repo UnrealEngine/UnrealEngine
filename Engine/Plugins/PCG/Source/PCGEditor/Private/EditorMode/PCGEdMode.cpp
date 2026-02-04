@@ -115,7 +115,7 @@ namespace PCGEditorMode
 
 			if (!Actor)
 			{
-				UE_LOG(LogPCGEditor, Error, TEXT("Unable to retrieve the actor '{0}' in the pcg.tool.Isolate command."), *Args[0]);
+				UE_LOG(LogPCGEditor, Error, TEXT("Unable to retrieve the actor '%s' in the pcg.tool.Isolate command."), *Args[0]);
 				return;
 			}
 

@@ -873,8 +873,7 @@ void AGameplayDebuggerCategoryReplicator::OnReceivedDataPackPacket(int32 Categor
 					CategoryId, *Categories[CategoryId]->GetCategoryName().ToString(),
 					DataPacket.Header.DataVersion,
 					DataPacket.Header.DataOffset,
-					DataPackId, DataPack.Header.DataVersion,
-					DataPackId, DataPack.Header.DataOffset);
+					DataPackId, DataPack.Header.DataVersion);
 			}
 		}
 		else if (DataPack.Data.Num() < DataPacket.Header.DataSize)

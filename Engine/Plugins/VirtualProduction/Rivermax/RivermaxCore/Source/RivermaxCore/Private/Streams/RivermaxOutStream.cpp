@@ -425,8 +425,7 @@ namespace UE::RivermaxCore::Private
 				UE_LOG(LogRivermax, Verbose, TEXT("Early data available. CurrentTime %llu. Scheduling at %llu. NextAlign %llu. ")
 					, AfterSleepTimeNanosec
 					, StreamData.NextScheduleTimeNanosec
-					, StreamData.NextAlignmentPointNanosec
-					, (StreamData.NextScheduleTimeNanosec - AfterSleepTimeNanosec));
+					, StreamData.NextAlignmentPointNanosec);
 			}
 		}
 

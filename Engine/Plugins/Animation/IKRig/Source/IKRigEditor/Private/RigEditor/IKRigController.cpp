@@ -709,7 +709,7 @@ bool UIKRigController::SetSkeletalMesh(USkeletalMesh* SkeletalMesh) const
 	// first determine runtime compatibility between the IK Rig asset and the skeleton we're trying to run it on
 	if (!IsSkeletalMeshCompatible(SkeletalMesh))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to initialize IKRig with a Skeleton that is missing required bones. See output log. {0}"), *Asset->GetName());
+		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to initialize IKRig with a Skeleton that is missing required bones. See output log. %s"), *Asset->GetName());
 		FScopedReinitializeIKRig Reinitialize(this);
 		return false;
 	}
@@ -1307,7 +1307,7 @@ bool UIKRigController::ConnectGoalToSolver(const FName GoalName, int32 SolverInd
 	// can't add goal that is not present
 	if (GoalIndex == INDEX_NONE)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to connect unknown Goal, {0} to a solver."), *GoalName.ToString());
+		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to connect unknown Goal, %s to a solver."), *GoalName.ToString());
 		return false;
 	}
 	

@@ -449,8 +449,7 @@ void FIngestAssetCreator::PrepareSoundWave(const FCreateAssetsData::FAudioData& 
 					LogIngestAssetCreator,
 					Warning,
 					TEXT("Timecode is present in the audio file, but we could not determine a valid timecode rate (%s). This will need to be fixed manually"),
-					*CreateTimecodeString(SoundWaveTimecode, SoundWaveTimecodeInfo->TimecodeRate),
-					*CreateAssetPathString(InAssetImportTask)
+					*CreateTimecodeString(SoundWaveTimecode, SoundWaveTimecodeInfo->TimecodeRate)
 				);
 			}
 		}

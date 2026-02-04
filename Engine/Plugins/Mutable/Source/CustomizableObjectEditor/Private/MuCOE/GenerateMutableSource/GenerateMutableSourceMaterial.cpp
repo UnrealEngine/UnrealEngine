@@ -910,7 +910,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 				}
 				else
 				{
-					FString Msg = FString::Printf(TEXT("Couldn't generate a mutable table."), *ColumnName);
+					FString Msg = FString::Printf(TEXT("Couldn't generate a mutable table."));
 					GenerationContext.Log(FText::FromString(Msg), Node);
 				}
 			}
@@ -1017,7 +1017,7 @@ FGeneratedImageProperties GenerateImageProperties(const UCustomizableObjectNode*
 			Props.LODGroup = TextureGroup::TEXTUREGROUP_Character;
 
 			FString msg = FString::Printf(TEXT("The Reference texture [%s] is using TEXTUREGROUP_UI which does not support streaming. Please set a different TEXTURE group."),
-				*ReferenceTexture->GetName(), *ImageKey.ParameterName.ToString());
+				*ReferenceTexture->GetName());
 			GenerationContext.Log(FText::FromString(msg), Node, EMessageSeverity::Info);
 		}
 	}

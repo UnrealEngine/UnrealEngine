@@ -1715,7 +1715,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Imp
 
 		if (bOutInfluenceCountLimitHit)
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Asset [%s] contains too many influences."), *Arguments.AssetName, MAX_TOTAL_INFLUENCES);
+			UE_LOG(LogInterchangeImport, Warning, TEXT("Asset [%s] contains too many influences."), *Arguments.AssetName);
 		}
 
 		if (ContentInfo.bApplyGeometryOnly)

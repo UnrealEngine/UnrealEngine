@@ -383,14 +383,14 @@ int32 UGenerateMountPointPayloadManifestCommandlet::Main(const FString& Params)
 	TArray<FMountPointStatistics> Stats;
 	Stats.Reserve(MountPointMap.Num());
 
-	UE_LOG(LogVirtualization, Display, TEXT("Processing mountpoints..."), MountPointMap.Num());
+	UE_LOG(LogVirtualization, Display, TEXT("Processing mountpoints..."));
 	for (const TPair<FString, TArray<FString>>& It : MountPointMap)
 	{
 		FMountPointStatistics MountPointStats = ProcessMountPoint(It.Key, It.Value);
 		Stats.Add(MountPointStats);
 	}
 
-	UE_LOG(LogVirtualization, Display, TEXT("Processing mountpoints completed"), MountPointMap.Num());
+	UE_LOG(LogVirtualization, Display, TEXT("Processing mountpoints completed"));
 
 	EOutputFlags Flags = EOutputFlags::None;
 	if (bDetailedFilterReasons)

@@ -12878,7 +12878,7 @@ bool URigVMController::AddLink(URigVMPin* OutputPin, URigVMPin* InputPin, bool b
 					return false;
 				}
 			}
-			ReportErrorf(TEXT("Cannot link '%s' to '%s': %s."), *OutputPin->GetPinPath(), *InputPin->GetPinPath(), *FailureReason, GetCurrentByteCode());
+			ReportErrorf(TEXT("Cannot link '%s' to '%s': %s."), *OutputPin->GetPinPath(), *InputPin->GetPinPath(), *FailureReason);
 			return false;
 		}
 	}
@@ -18495,7 +18495,7 @@ void URigVMController::ConfigurePinFromProperty(FProperty* InProperty, URigVMPin
 		}
 		else
 		{
-			ReportErrorf(TEXT("Unsupported type '%s' for pin."), *ClassProperty->MetaClass->GetName(), *InOutPin->GetName());
+			ReportErrorf(TEXT("Unsupported type '%s' for pin '%s'."), *ClassProperty->MetaClass->GetName(), *InOutPin->GetName());
 			InOutPin->CPPType = FString();
 			InOutPin->CPPTypeObject = nullptr;
 		}
@@ -18508,7 +18508,7 @@ void URigVMController::ConfigurePinFromProperty(FProperty* InProperty, URigVMPin
 		}
 		else
 		{
-			ReportErrorf(TEXT("Unsupported type '%s' for pin."), *ObjectProperty->PropertyClass->GetName(), *InOutPin->GetName());
+			ReportErrorf(TEXT("Unsupported type '%s' for pin '%s'."), *ObjectProperty->PropertyClass->GetName(), *InOutPin->GetName());
 			InOutPin->CPPType = FString();
 			InOutPin->CPPTypeObject = nullptr;
 		}
@@ -18521,7 +18521,7 @@ void URigVMController::ConfigurePinFromProperty(FProperty* InProperty, URigVMPin
 		}
 		else
 		{
-			ReportErrorf(TEXT("Unsupported type '%s' for pin."), *InterfaceProperty->InterfaceClass->GetName(), *InOutPin->GetName());
+			ReportErrorf(TEXT("Unsupported type '%s' for pin '%s'."), *InterfaceProperty->InterfaceClass->GetName(), *InOutPin->GetName());
 			InOutPin->CPPType = FString();
 			InOutPin->CPPTypeObject = nullptr;
 		}

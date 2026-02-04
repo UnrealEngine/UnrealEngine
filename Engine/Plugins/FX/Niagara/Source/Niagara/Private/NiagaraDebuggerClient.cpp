@@ -232,7 +232,7 @@ void FNiagaraDebuggerClient::UpdateOutlinerSettings(const FNiagaraOutlinerCaptur
 	}
 	else
 	{
-		UE_LOG(LogNiagaraDebuggerClient, Log, TEXT("Received request to capture outliner data but the capture bool is false. | Session: %s | Instance: %s."), *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
+		UE_LOG(LogNiagaraDebuggerClient, Log, TEXT("Received request to capture outliner data but the capture bool is false. | Session: %s | Instance: %s (%s)."), *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
 	}
 }
 

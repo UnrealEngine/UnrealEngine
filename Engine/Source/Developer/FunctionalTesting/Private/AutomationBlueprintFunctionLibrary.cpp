@@ -1301,7 +1301,7 @@ bool UAutomationBlueprintFunctionLibrary::CompareImageAgainstReference(FString I
 		TSharedPtr<IImageWrapper> ImageReader = ImageWrapperModule.CreateImageWrapper(ImageFormat);
 		if (!ImageReader.IsValid())
 		{
-			UE_LOG(AutomationFunctionLibrary, Error, TEXT("Unable to locate image processor for {0} file format"), *ImageExtension);
+			UE_LOG(AutomationFunctionLibrary, Error, TEXT("Unable to locate image processor for %s file format"), *ImageExtension);
 			return false;
 		}
 
@@ -1310,19 +1310,19 @@ bool UAutomationBlueprintFunctionLibrary::CompareImageAgainstReference(FString I
 
 		if (!OpenSuccess)
 		{
-			UE_LOG(AutomationFunctionLibrary, Error, TEXT("Unable to read image {0}"), *InImagePath);
+			UE_LOG(AutomationFunctionLibrary, Error, TEXT("Unable to read image %s"), *InImagePath);
 			return false;
 		}
 
 		if (!ImageReader->SetCompressed(ImageData.GetData(), ImageData.Num()))
 		{
-			UE_LOG(AutomationFunctionLibrary, Error, TEXT("Unable to parse image {0}"), *InImagePath);
+			UE_LOG(AutomationFunctionLibrary, Error, TEXT("Unable to parse image %s"), *InImagePath);
 			return false;
 		}
 
 		if (ImageReader->GetBitDepth() != 8)
 		{
-			UE_LOG(AutomationFunctionLibrary, Error, TEXT("Automation can only compare 8bit depth channel. {0} has {1}bit per channel."), *InImagePath, *FString::FromInt(ImageReader->GetBitDepth()));
+			UE_LOG(AutomationFunctionLibrary, Error, TEXT("Automation can only compare 8bit depth channel. %s has %dbit per channel."), *InImagePath, ImageReader->GetBitDepth());
 			return false;
 		}
 
@@ -1333,7 +1333,7 @@ bool UAutomationBlueprintFunctionLibrary::CompareImageAgainstReference(FString I
 
 		if (!ImageReader->GetRaw(ERGBFormat::BGRA, 8, TArrayView64<uint8>((uint8*)ImageDataDecompressed.GetData(), ImageDataDecompressed.Num() * 4)))
 		{
-			UE_LOG(AutomationFunctionLibrary, Error, TEXT("Unable to decompress image {0}"), *InImagePath);
+			UE_LOG(AutomationFunctionLibrary, Error, TEXT("Unable to decompress image %s"), *InImagePath);
 			return false;
 		}
 

@@ -1705,7 +1705,7 @@ void FNiagaraDataBuffer::Dump(int32 StartIndex, int32 InNumInstances, const FStr
 	}
 	if (IDToIndexTable.Num() > 0)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("== ID Table =="), *Sep);
+		UE_LOG(LogNiagara, Log, TEXT("== ID Table =="));
 		for (int32 i = 0; i < IDToIndexTable.Num(); ++i)
 		{
 			UE_LOG(LogNiagara, Log, TEXT("%d = %d"), i, IDToIndexTable[i]);

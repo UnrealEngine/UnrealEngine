@@ -1122,7 +1122,7 @@ bool FOpenXRHMDModule::TryCreateInstance(XrInstanceCreateInfo& Info)
 					// Log what we are trying now.
 					if (UE_LOG_ACTIVE(LogHMD, Log))
 					{
-						UE_LOG(LogHMD, Log, TEXT("Attempting to create OpenXR instance with some extensions disabled. The following extensions were enabled:"), OpenXRResultToString(Result));
+						UE_LOG(LogHMD, Log, TEXT("Attempting to create OpenXR instance with some extensions disabled. The following extensions were enabled:"));
 						for (const char* Extension : EnabledExtensions)
 						{
 							UE_LOG(LogHMD, Log, TEXT("- %S"), Extension);

@@ -970,7 +970,7 @@ void FOpenXRHMD::SetTrackingOrigin(EHMDTrackingOrigin::Type NewOrigin)
 {
 	if (NewOrigin == EHMDTrackingOrigin::View)
 	{
-		UE_LOG(LogHMD, Warning, TEXT("SetTrackingOrigin(EHMDTrackingOrigin::View) called, which is invalid (We allow getting the view transform as a tracking space, but we do not allow setting the tracking space origin to the View).  We are setting the tracking space to Local, to maintain legacy behavior, however ideally the blueprint calling this would be fixed to use Local space."), OpenXRReferenceSpaceTypeToString(TrackingSpaceType));
+		UE_LOG(LogHMD, Warning, TEXT("SetTrackingOrigin(EHMDTrackingOrigin::View) called, which is invalid (We allow getting the view transform as a tracking space, but we do not allow setting the tracking space origin to the View).  We are setting the tracking space to Local, to maintain legacy behavior, however ideally the blueprint calling this would be fixed to use Local space."));
 		TrackingSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;  // Local space is always supported
 	}
 
@@ -2247,7 +2247,7 @@ bool FOpenXRHMD::OnStereoStartup()
 
 	if (!XR_ENSURE(xrCreateSession(Instance, &SessionInfo, &Session)))
 	{
-		UE_LOG(LogHMD, Warning, TEXT("xrCreateSession failed."), Session)
+		UE_LOG(LogHMD, Warning, TEXT("xrCreateSession failed."))
 		return false;
 	}
 
@@ -2483,7 +2483,7 @@ void FOpenXRHMD::DestroySession()
 		XR_ENSURE(xrDestroySession(Session));
 		Session = XR_NULL_HANDLE;
 		CurrentSessionState = XR_SESSION_STATE_UNKNOWN;
-		UE_LOG(LogHMD, Verbose, TEXT("Session state switched to XR_SESSION_STATE_UNKNOWN by DestroySession()"), OpenXRSessionStateToString(CurrentSessionState));
+		UE_LOG(LogHMD, Verbose, TEXT("Session state switched to XR_SESSION_STATE_UNKNOWN by DestroySession()"));
 		bStereoEnabled = false;
 		bIsReady = false;
 		bIsRunning = false;
@@ -4323,7 +4323,7 @@ void FOpenXRHMD::OnFinishRendering(IRHICommandContext* RHICmdContext)
 		return;
 	}
 	
-	UE_LOG(LogHMD, VeryVerbose, TEXT("%s WF_%i FOpenXRHMD::OnFinishRendering releasing swapchain images now."), HMDThreadString(), PipelinedFrameStateRHI.WaitCount, PipelinedFrameStateRHI.BeginCount);
+	UE_LOG(LogHMD, VeryVerbose, TEXT("%s WF_%i FOpenXRHMD::OnFinishRendering releasing swapchain images now."), HMDThreadString(), PipelinedFrameStateRHI.WaitCount);
 
 	// We need to ensure we release the swap chain images even if the session is not running.
 	if (PipelinedLayerStateRHI.ColorSwapchain)

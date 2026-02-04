@@ -521,7 +521,7 @@ bool ULandscapeComponent::ValidateCombinationMaterial(UMaterialInstanceConstant*
 		if (Allocation.LayerInfo == nullptr)
 		{
 			UE_LOG(LogLandscape, Display, TEXT("Material instance %s in landscape component %s doesn't match the expected shader combination: invalid layer info"),
-				*InCombinationMaterial->GetName(), *GetPathName(), ComponentWeightmapAllocations.Num(), TerrainLayerWeightParameters.Num());
+				*InCombinationMaterial->GetName(), *GetPathName());
 
 			return false;
 		}

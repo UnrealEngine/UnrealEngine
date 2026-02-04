@@ -245,7 +245,7 @@ public:
 		{
 			CsvProfilerDelegateHandle = CsvProfiler->OnCSVProfileFinished().AddLambda([this](const FString& Filename)
 			{
-				UE_LOG(LogICVFXTest, Display, TEXT("AutoTest OnCSVProfileFinished: CsvProfiler finished..."), ANSI_TO_TCHAR(__func__));
+				UE_LOG(LogICVFXTest, Display, TEXT("AutoTest %s: OnCSVProfileFinished: CsvProfiler finished..."), ANSI_TO_TCHAR(__func__));
 				bWaitingOnFPSChart = false;
 			});
 

@@ -983,7 +983,7 @@ void OodleNetworkHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 					if (PacketBytes < 2)
 					{
 #if !UE_BUILD_SHIPPING
-						UE_LOG(OodleNetworkHandlerComponentLog, Error, TEXT("Couldn't decode uncompressed length"), 0);
+						UE_LOG(OodleNetworkHandlerComponentLog, Error, TEXT("Couldn't decode uncompressed length"));
 #endif
 						return;
 					}

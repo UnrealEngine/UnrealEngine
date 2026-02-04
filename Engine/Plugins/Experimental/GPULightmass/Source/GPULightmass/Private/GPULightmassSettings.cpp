@@ -140,7 +140,7 @@ void UGPULightmassSubsystem::PostInitialize()
 
 	if (SettingsActor == nullptr)
 	{
-		UE_LOG(LogGPULightmass, Warning, TEXT("Failed to spawn settings actor in World: $s"), *World->GetName());
+		UE_LOG(LogGPULightmass, Warning, TEXT("Failed to spawn settings actor in World: %s"), *World->GetName());
 	}
 }
 

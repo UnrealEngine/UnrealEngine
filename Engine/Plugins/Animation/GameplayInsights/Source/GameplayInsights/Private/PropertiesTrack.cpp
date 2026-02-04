@@ -115,7 +115,7 @@ namespace RewindDebugger
 			}
 			else
 			{
-				UE_LOG(LogRewindDebugger, Warning, TEXT("Failed to find property with named id {%d} while creating it's watch track."), FoundProperty.Property.NameId, *FoundProperty.Name.ToString());
+				UE_LOG(LogRewindDebugger, Warning, TEXT("Failed to find property with named id {%d} while creating its watch track."), FoundProperty.Property.NameId);
 			}
 		}
 

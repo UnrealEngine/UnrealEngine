@@ -77,7 +77,7 @@ namespace AudioModulation
 			{
 				UE_LOG(LogAudioModulation, Error,
 					TEXT("Failed to find mix profile '%s' config file. Config cache not initialized."),
-					*Path, *ConfigPath);
+					*Path);
 				return false;
 			}
 
@@ -85,8 +85,7 @@ namespace AudioModulation
 			{
 				UE_LOG(LogAudioModulation, Error, TEXT("Failed to %s mix profile '%s' config directory."),
 					bInCreateDirIfMissing ? TEXT("create") : TEXT("find"),
-					*Path,
-					*ConfigDir);
+					*Path);
 				return false;
 			}
 

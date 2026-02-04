@@ -1618,7 +1618,7 @@ void UBaseIteratePackagesCommandlet::CleanTempFiles()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UBaseIteratePackagesCommandlet::CleanTempFiles);
 	const FString DirPath = GetTempFilesDirectory();
 
-	UE_LOG(LogIteratePackagesCommandlet, Display, TEXT("Cleaning temp file directory"), *DirPath);
+	UE_LOG(LogIteratePackagesCommandlet, Display, TEXT("Cleaning temp file directory"));
 
 	if (!IFileManager::Get().DeleteDirectory(*DirPath, false, true))
 	{

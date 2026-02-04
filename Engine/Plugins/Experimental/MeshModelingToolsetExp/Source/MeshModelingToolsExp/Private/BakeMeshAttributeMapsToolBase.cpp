@@ -584,7 +584,7 @@ void UBakeMeshAttributeMapsToolBase::GetTextureName(const EBakeMapType MapType, 
 		TexName = FString::Printf(TEXT("%s_Position"), *BaseName);
 		break;
 	case EBakeMapType::Height:
-		TexName = FString::Printf(TEXT("&s_Height"), *BaseName);
+		TexName = FString::Printf(TEXT("%s_Height"), *BaseName);
 		break;
 	case EBakeMapType::UVShell:
 		TexName = FString::Printf(TEXT("%s_UVShell"), *BaseName);

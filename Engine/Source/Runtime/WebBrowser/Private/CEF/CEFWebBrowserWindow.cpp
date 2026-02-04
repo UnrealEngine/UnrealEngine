@@ -567,7 +567,7 @@ FCEFWebBrowserWindow::~FCEFWebBrowserWindow()
 	WebBrowserHandler->OnConsoleMessage().Unbind();
 	if (IsValid())
 	{
-		UE_LOG(LogWebBrowser, Log, TEXT("Closing browser during destruction, this may cause a later crash."), *CurrentUrl);
+		UE_LOG(LogWebBrowser, Log, TEXT("Closing browser during destruction, this may cause a later crash."));
 		CloseBrowser(true, false);
 	}
 

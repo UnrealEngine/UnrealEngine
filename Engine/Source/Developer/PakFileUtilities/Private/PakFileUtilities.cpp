@@ -6409,7 +6409,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 
 				IFileManager::Get().DeleteDirectory(*TempOutputPath);
 
-				UE_LOG(LogPakFile, Display, TEXT("Generating patch from %s."), *CmdLineParameters.SourcePatchPakFilename, true);
+				UE_LOG(LogPakFile, Display, TEXT("Generating patch from %s."), *CmdLineParameters.SourcePatchPakFilename);
 
 				TArray<FGuid> UsedEncryptionKeys;
 				if (!GenerateHashesFromPak(*CmdLineParameters.SourcePatchPakFilename, *PakFilename, SourceFileHashes, true, PatchKeyChain, /*Out*/LowestSourcePakVersion, &UsedEncryptionKeys))

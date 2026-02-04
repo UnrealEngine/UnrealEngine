@@ -1557,7 +1557,7 @@ void UTakeRecorderActorSource::GetChildSceneComponents(USceneComponent* OnSceneC
 					{
 						// Only log if they care about the referenced actors
 						UE_LOG(LogTakesCore, Log, TEXT("Detected Runtime-Spawned Actor %s that is attached to current hierarchy. Adding Actor to list to be recorded so we can re-create this hierarchy through Attach Tracks!"),
-							*SceneComponent->GetName(), *SceneComponent->GetOwner()->GetName());
+							*SceneComponent->GetName());
 						NewReferencedActors.Add(SceneComponent->GetOwner());
 					}
 					continue;

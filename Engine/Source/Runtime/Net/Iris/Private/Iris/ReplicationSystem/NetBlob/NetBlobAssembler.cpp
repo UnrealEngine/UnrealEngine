@@ -79,7 +79,7 @@ void FNetBlobAssembler::AddPartialNetBlob(FNetSerializationContext& Context, FNe
 		{
 			bIsBrokenSequence = true;
 			Context.SetError(GNetError_InvalidValue);
-			UE_LOG(LogIris, Error, TEXT("NetBlobAssembler - Expected partCount with first part"), PartCount);
+			UE_LOG(LogIris, Error, TEXT("NetBlobAssembler - Expected partCount with first part"));
 			ensure(false);
 			return;
 		}

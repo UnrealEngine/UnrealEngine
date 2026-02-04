@@ -126,7 +126,7 @@ namespace UE::Dataflow
 						nodes have inconsistent display names(%s) vs(%s).There are two nodes \
 						with the same type being registered."), *NewParameters.TypeName.ToString(),
 					*ParametersMap[NewParameters.TypeName].DisplayName.ToString(),
-					*NewParameters.DisplayName.ToString(), *NewParameters.TypeName.ToString());
+					*NewParameters.DisplayName.ToString());
 			}
 			if (ParametersMap[NewParameters.TypeName].Category.IsEqual(NewParameters.Category))
 			{
@@ -135,7 +135,7 @@ namespace UE::Dataflow
 						have inconsistent categories names (%s) vs (%s). There are two different nodes \
 						with the same type being registered. "), *NewParameters.TypeName.ToString(),
 					*ParametersMap[NewParameters.TypeName].DisplayName.ToString(),
-					*NewParameters.DisplayName.ToString(), *NewParameters.TypeName.ToString());
+					*NewParameters.DisplayName.ToString());
 			}
 			if (!ClassMap.Contains(NewParameters.TypeName))
 			{

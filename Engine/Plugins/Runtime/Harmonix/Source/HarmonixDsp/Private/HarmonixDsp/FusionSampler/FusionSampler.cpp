@@ -545,7 +545,7 @@ bool FFusionSampler::TryKeyOnZone(FMidiVoiceId InVoiceId, uint8 InTriggeredNote,
 	FFusionVoice* Voice = VoicePool->GetFreeVoice(this, InVoiceId, InKeyzone, [this](FFusionVoice* Voice) { return RelinquishVoice(Voice); }, PitchShifterFactory);
 	if (Voice == nullptr)
 	{
-		UE_LOG(LogFusionSampler, Warning, TEXT("Voice pool failed to create voice, can't play note!"), InTriggeredNote);
+		UE_LOG(LogFusionSampler, Warning, TEXT("Voice pool failed to create voice, can't play note!"));
 		return false;
 	}
 

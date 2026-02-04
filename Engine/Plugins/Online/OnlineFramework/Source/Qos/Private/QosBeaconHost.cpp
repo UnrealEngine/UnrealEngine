@@ -63,7 +63,7 @@ void AQosBeaconHost::ProcessQosRequest(AQosBeaconClient* Client, const FString& 
 
 void AQosBeaconHost::DumpState() const
 {
-	UE_LOG(LogBeacon, Display, TEXT("Qos Beacon:"), *GetBeaconType());
+	UE_LOG(LogBeacon, Display, TEXT("Qos Beacon: %s"), *GetBeaconType());
 	UE_LOG(LogBeacon, Display, TEXT("Session that beacon is for: %s"), *SessionName.ToString());
 	UE_LOG(LogBeacon, Display, TEXT("Number of Qos requests: %d"), NumQosRequests);
 }

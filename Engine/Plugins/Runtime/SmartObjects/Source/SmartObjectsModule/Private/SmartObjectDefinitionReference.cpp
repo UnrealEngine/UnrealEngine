@@ -81,7 +81,7 @@ bool FSmartObjectDefinitionReference::RequiresParametersSync() const
 				// Skip overridden
 				if (PropertyOverrides.Contains(Desc.ID))
 				{
-					UE_VLOG_UELOG(SmartObjectDefinition, LogSmartObject, Verbose, TEXT("%hs - skipped since it is overridden"), __FUNCTION__, *Desc.Name.ToString());
+					UE_VLOG_UELOG(SmartObjectDefinition, LogSmartObject, Verbose, TEXT("%hs - property %s skipped since it is overridden"), __FUNCTION__, *Desc.Name.ToString());
 					continue;
 				}
 

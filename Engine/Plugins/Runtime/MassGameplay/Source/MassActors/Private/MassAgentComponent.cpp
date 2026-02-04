@@ -408,7 +408,7 @@ void UMassAgentComponent::DebugCheckStateConsistency()
 				{
 					const FMassEntityManager& EntityManager = EntitySubsystem->GetEntityManager();
 					const bool bIsValidEntity = EntityManager.IsEntityValid(AgentHandle);
-					MASSAGENT_CHECK(bIsValidEntity, TEXT("Exepecting a valid entity in state"), *UEnum::GetValueAsString(State))
+					MASSAGENT_CHECK(bIsValidEntity, TEXT("Exepecting a valid entity in state %s"), *UEnum::GetValueAsString(State))
 					if (bIsValidEntity)
 					{
 						const bool bIsBuiltEntity = EntityManager.IsEntityBuilt(AgentHandle);

@@ -739,7 +739,7 @@ bool FLiveLinkFaceConnectionIngest::StartCaptureHandler(TSharedPtr<FBaseCommandA
 
 		if (Response.IsError())
 		{
-			UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to start recording for slate %s, take number "), *StartCapture.SlateName, StartCapture.TakeNumber);
+			UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to start recording for slate %s, take number %d"), *StartCapture.SlateName, StartCapture.TakeNumber);
 			return false;
 		}
 

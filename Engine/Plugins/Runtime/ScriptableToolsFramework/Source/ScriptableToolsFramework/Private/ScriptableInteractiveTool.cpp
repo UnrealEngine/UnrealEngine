@@ -1047,7 +1047,7 @@ void UScriptableInteractiveTool::CreateTRSGizmo(
 
 	if (SubElements == ETransformGizmoSubElements::None)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[CreateTRSGizmo] Cannot create a Transform Gizmo thath as no sub-widgets"), *Identifier);
+		UE_LOG(LogTemp, Warning, TEXT("[CreateTRSGizmo] Cannot create a Transform Gizmo thath as no sub-widgets"));
 		return;
 	}
 
@@ -1056,7 +1056,7 @@ void UScriptableInteractiveTool::CreateTRSGizmo(
 		UE::TransformGizmoUtil::CreateCustomTransformGizmo(GetToolManager(), SubElements, this, Identifier);
 	if (NewGizmo == nullptr)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[CreateTRSGizmo] Gizmo creation failed"), *Identifier);
+		UE_LOG(LogTemp, Warning, TEXT("[CreateTRSGizmo] Gizmo creation failed"));
 		return;
 	}
 
