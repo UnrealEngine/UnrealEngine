@@ -14,7 +14,9 @@ FString UToolsetLibraryTemp::ListClassProperties(UClass* Class)
 	FJsonSchemaPropertyFilter Filter;
 	Filter.CheckFlags |= CPF_BlueprintVisible;
 	Filter.SkipFlags |= CPF_Deprecated;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return FJsonSchemaGenerator::UStructToJsonSchemaString(Class, Filter);	
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FString UToolsetLibraryTemp::GetObjectProperties(const UObject* Object, const TArray<FName>& PropertyNames)
