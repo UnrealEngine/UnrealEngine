@@ -38,6 +38,7 @@ public:
 	/**
 	 * Meshes to be spatially sorted
 	 */
+	UE_DEPRECATED(5.8, "This is no longer stored on the class; instead an accessor is passed in per-call")
 	TArrayView<const TriangleMeshType> InputMeshes;
 
 	/**
@@ -95,24 +96,44 @@ public:
 
 	TMeshSpatialSort() {}
 
+	UE_DEPRECATED(5.8, "Pass meshes and bounds to the Compute() method directly")
 	TMeshSpatialSort(TArrayView<const TriangleMeshType> InputMeshes, TArrayView<const FAxisAlignedBox3d> MeshBoundsIn = TArrayView<const FAxisAlignedBox3d>())
-		: InputMeshes(InputMeshes)
 	{
-		if (MeshBoundsIn.Num() == InputMeshes.Num())
+		ensure(false);
+	}
+
+	UE_DEPRECATED(5.8, "Use a version of Compute() that takes the input meshes directly")
+	void Compute()
+	{
+		ensure(false);
+	}
+
+	void Compute(TArrayView<const TriangleMeshType> InInputMeshes, TArrayView<const FAxisAlignedBox3d> MeshBoundsIn = TArrayView<const FAxisAlignedBox3d>())
+	{
+		Compute([&InInputMeshes](int32 Idx) { return &InInputMeshes[Idx]; }, InInputMeshes.Num(), MeshBoundsIn);
+	}
+
+	void Compute(TArrayView<const TriangleMeshType*> InInputMeshes, TArrayView<const FAxisAlignedBox3d> MeshBoundsIn = TArrayView<const FAxisAlignedBox3d>())
+	{
+		Compute([&InInputMeshes](int32 Idx) { return InInputMeshes[Idx]; }, InInputMeshes.Num(), MeshBoundsIn);
+	}
+
+	void Compute(TArrayView<const TUniquePtr<TriangleMeshType>> InInputMeshes, TArrayView<const FAxisAlignedBox3d> MeshBoundsIn = TArrayView<const FAxisAlignedBox3d>())
+	{
+		Compute([&InInputMeshes](int32 Idx) { return InInputMeshes[Idx].Get(); }, InInputMeshes.Num(), MeshBoundsIn);
+	}
+
+	void Compute(TFunctionRef<const TriangleMeshType*(int32)> GetInputMesh, int32 NumInputMeshes, TArrayView<const FAxisAlignedBox3d> MeshBoundsIn = TArrayView<const FAxisAlignedBox3d>())
+	{
+		MeshBounds.Reset();
+
+		if (MeshBoundsIn.Num() == NumInputMeshes)
 		{
-			MeshBounds = MeshBoundsIn;
+			MeshBounds.Append(MeshBoundsIn);
 		}
 		else
 		{
-			InitBounds();
-		}
-	}
-
-	void Compute()
-	{
-		if (!ensure(MeshBounds.Num() == InputMeshes.Num()))
-		{
-			InitBounds();
+			InitBounds(GetInputMesh, NumInputMeshes);
 		}
 
 		FAxisAlignedBox3d CombinedBounds;
@@ -122,8 +143,9 @@ public:
 		}
 
 		Nests.Empty();
+		SkippedMeshIndices.Empty();
 
-		int32 N = InputMeshes.Num();
+		int32 N = NumInputMeshes;
 		TArray<int> MeshIndices;
 		MeshIndices.SetNum(N);
 		for (int i = 0; i < N; i++)
@@ -142,7 +164,7 @@ public:
 		double DimScaleFactor = 1.0 / (CombinedBounds.MaxDim() + KINDA_SMALL_NUMBER);
 		for (int i = 0; i < N; i++)
 		{
-			double SignedVolume = TMeshQueries<TriangleMeshType>::GetVolumeNonWatertight(InputMeshes[i], DimScaleFactor);
+			double SignedVolume = TMeshQueries<TriangleMeshType>::GetVolumeNonWatertight(*GetInputMesh(i), DimScaleFactor);
 			Info[i].bPositiveVolume = SignedVolume >= 0;
 			Info[i].Volume = FMathd::Abs(SignedVolume);
 		}
@@ -163,7 +185,7 @@ public:
 		{
 			int PIdx = MeshIndices[ParentCand];
 			const FMeshInfo& PInfo = Info[PIdx];
-			const TriangleMeshType& PMesh = InputMeshes[PIdx];
+			const TriangleMeshType& PMesh = *GetInputMesh(PIdx);
 			if (NestingMethod == ENestingMethod::InLargestParent && Parent[ParentCand] != -1)
 			{
 				continue; // mesh was already contained in a larger mesh
@@ -176,13 +198,13 @@ public:
 			}
 
 			double WindingTestSign = PInfo.bPositiveVolume ? 1 : -1;
-			TMeshAABBTree3<TriangleMeshType> Spatial(&InputMeshes[PIdx]);
+			TMeshAABBTree3<TriangleMeshType> Spatial(GetInputMesh(PIdx));
 			TFastWindingTree<TriangleMeshType> Winding(&Spatial);
 			for (int ChildCand = ParentCand + 1; ChildCand < N; ChildCand++)
 			{
 				int CIdx = MeshIndices[ChildCand];
 				const FMeshInfo& CInfo = Info[CIdx];
-				const TriangleMeshType& CMesh = InputMeshes[CIdx];
+				const TriangleMeshType& CMesh = *GetInputMesh(CIdx);
 				if (CMesh.VertexCount() == 0)
 				{
 					continue;
@@ -277,13 +299,13 @@ public:
 
 private:
 
-	void InitBounds()
+	void InitBounds(TFunctionRef<const TriangleMeshType*(int32)> GetInputMesh, int32 NumInputMeshes)
 	{
 		MeshBounds.Reset();
-		MeshBounds.Reserve(InputMeshes.Num());
-		for (const TriangleMeshType& Mesh : InputMeshes)
+		MeshBounds.Reserve(NumInputMeshes);
+		for (int32 Idx = 0; Idx < NumInputMeshes; ++Idx)
 		{
-			MeshBounds.Add(TMeshQueries<TriangleMeshType>::GetBounds(Mesh));
+			MeshBounds.Add(TMeshQueries<TriangleMeshType>::GetBounds(*GetInputMesh(Idx)));
 		}
 	}
 };
