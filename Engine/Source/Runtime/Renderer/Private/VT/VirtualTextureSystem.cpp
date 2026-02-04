@@ -117,7 +117,8 @@ static TAutoConsoleVariable<int32> CVarVTEnablePlayback(
 static TAutoConsoleVariable<float> CVarVTPlaybackMipBias(
 	TEXT("r.VT.PlaybackMipBias"),
 	0,
-	TEXT("Mip bias to apply during playback of recorded feedback requests."),
+	TEXT("Mip bias to apply during playback of recorded feedback requests.\n")
+	TEXT("This is in addition to the automatic bias applied for the difference between capture and playback resolutions."),
 	ECVF_RenderThreadSafe
 );
 static TAutoConsoleVariable<int32> CVarVTPageUpdateFlushCount(
@@ -206,6 +207,16 @@ FVirtualTextureUpdateSettings::FVirtualTextureUpdateSettings()
 	MaxContinuousUpdates = VirtualTextureScalability::GetMaxContinuousUpdatesPerFrame();
 }
 
+FVirtualTextureUpdateSettings::FVirtualTextureUpdateSettings(FViewFamilyInfo const& InViewFamily)
+	: FVirtualTextureUpdateSettings()
+{
+	if (InViewFamily.bOverrideVirtualTextureThrottle)
+	{
+		EnableThrottling(false);
+	}
+	PlaybackViewSize = InViewFamily.SceneTexturesConfig.Extent;
+}
+
 static bool ShouldSyncProduceLockedTiles()
 {
 #if WITH_EDITOR
@@ -281,7 +292,7 @@ public:
 struct FAddRequestedTilesParameters
 {
 	FVirtualTextureSystem* System = nullptr;
-	uint32 LevelBias = 0u;
+	uint32 ViewLevelBias = 0u;
 	const uint64* RequestBuffer = nullptr;
 	uint32 NumRequests = 0u;
 	FUniquePageList* UniquePageList = nullptr;
@@ -2875,10 +2886,17 @@ void FVirtualTextureSystem::GatherFeedbackRequests(FConcurrentLinearBulkObjectAl
 	{
 		if (Settings.bEnablePlayback)
 		{
+			float LevelBias = CVarVTPlaybackMipBias.GetValueOnRenderThread();
+			LevelBias += UTexture2D::GetGlobalMipMapLODBias();
+			if (Settings.PlaybackViewSize.X > 0 && Settings.PlaybackViewSize.Y > 0)
+			{
+				LevelBias += FMath::Log2(FMath::Max3((float)PageRequestCaptureResolution.X / (float)Settings.PlaybackViewSize.X, (float)PageRequestCaptureResolution.Y / (float)Settings.PlaybackViewSize.Y, 1.f));
+			}
+
 			// todo: We can split this into concurrent tasks. 
 			FAddRequestedTilesParameters Parameters;
 			Parameters.System = this;
-			Parameters.LevelBias = FMath::FloorToInt(CVarVTPlaybackMipBias.GetValueOnRenderThread() + UTexture2D::GetGlobalMipMapLODBias() + 0.5f);
+			Parameters.ViewLevelBias = FMath::RoundToInt(FMath::Max(LevelBias, 0.f));
 			Parameters.RequestBuffer = PageRequestPlaybackBuffer.GetData();
 			Parameters.NumRequests = PageRequestPlaybackBuffer.Num();
 			Parameters.UniquePageList = Allocator.Create<FUniquePageList>();
@@ -2888,6 +2906,7 @@ void FVirtualTextureSystem::GatherFeedbackRequests(FConcurrentLinearBulkObjectAl
 		}
 
 		PageRequestPlaybackBuffer.Reset(0);
+		PageRequestCaptureResolution = FIntPoint::ZeroValue;
 	}
 
 	// Pages from feedback buffer were generated several frames ago, so they may no longer be valid for newly allocated VTs
@@ -3384,10 +3403,10 @@ void FVirtualTextureSystem::RecordPageRequests(FUniquePageList const* UniquePage
 
 		// PersistentHash is used to find associated AllocatedVT at playback.
 		const uint32 PersistentHash = AllocatedVT->GetPersistentHash();
-		// Log2TileCountX is used at playback to detect and adjust for any TextureLODGroup bias that has been applied.
-		const uint32 Log2TileCountX = FMath::CeilLogTwo(AllocatedVT->GetBlockWidthInTiles()) & 0xf;
+		// MaxLevel is used to detect and adjust for any TextureLODGroup bias that has been applied at playback.
+		const uint32 MaxLevel = AllocatedVT->GetMaxLevel() & 0xf;
 		const uint32 LocalAddress = (vAddress - AllocatedVT->GetVirtualAddress()) & 0xffffff;
-		const uint64 ExportPageId = ((uint64)PersistentHash << 32) | ((uint64)vLevelPlusOne << 28) | ((uint64)Log2TileCountX << 24) | (uint64)LocalAddress;
+		const uint64 ExportPageId = ((uint64)PersistentHash << 32) | ((uint64)vLevelPlusOne << 28) | ((uint64)MaxLevel << 24) | (uint64)LocalAddress;
 		
 		OutPages.Add(ExportPageId);
 	}
@@ -3411,7 +3430,7 @@ uint64 FVirtualTextureSystem::GetVirtualTextureRequestRecordBuffer(TSet<uint64>&
 
 #endif // WITH_EDITOR
 
-void FVirtualTextureSystem::RequestRecordedTiles(TArray<uint64>&& InPageRequests)
+void FVirtualTextureSystem::RequestRecordedTiles(TArray<uint64>&& InPageRequests, FIntPoint const& InCaptureResolution)
 {
 	UE::TScopeLock Lock(Mutex);
 
@@ -3423,6 +3442,11 @@ void FVirtualTextureSystem::RequestRecordedTiles(TArray<uint64>&& InPageRequests
 	{
 		PageRequestPlaybackBuffer.Append(InPageRequests);
 	}
+
+	// We expect all recorded requests to have been captured at the same resolution.
+	// If that turns out not to be the case we will need to store an array of recorded requests per resolution.
+	ensure(PageRequestCaptureResolution == FIntPoint::ZeroValue || PageRequestCaptureResolution == InCaptureResolution);
+	PageRequestCaptureResolution = InCaptureResolution;
 }
 
 void FVirtualTextureSystem::AddRequestedTilesTask(const FAddRequestedTilesParameters& Parameters)
@@ -3430,7 +3454,7 @@ void FVirtualTextureSystem::AddRequestedTilesTask(const FAddRequestedTilesParame
 	FUniquePageList* RESTRICT RequestedPageList = Parameters.UniquePageList;
 	const uint64* RESTRICT Buffer = Parameters.RequestBuffer;
 	const uint32 BufferSize = Parameters.NumRequests;
-	const uint32 ViewLevelBias = Parameters.LevelBias;
+	const uint32 ViewLevelBias = Parameters.ViewLevelBias;
 
 	uint32 CurrentPersistentHash = ~0u;
 	IAllocatedVirtualTexture* AllocatedVT = nullptr;
@@ -3453,25 +3477,23 @@ void FVirtualTextureSystem::AddRequestedTilesTask(const FAddRequestedTilesParame
 		{
 			const uint32 SourceLevelPlusOne = (uint32)(PageRequest >> 28) & 0xf;
 			const uint32 SourceLevel = FMath::Max(SourceLevelPlusOne, 1u) - 1u;
-			const uint32 SourceLog2TileCountX = (uint32)(PageRequest >> 24) & 0xf;
+			const uint32 SourceMaxLevel = (uint32)(PageRequest >> 24) & 0xf;
 			const uint32 SourceLocalAddress = (uint32)(PageRequest & 0xffffff);
 
 			// Deal with the case of texture size being reduced from recording to playback due to LOD bias in cook.
-			const uint32 Log2TileCountX = FMath::CeilLogTwo(AllocatedVT->GetBlockWidthInTiles());
-			const uint32 TextureSizeBias = SourceLog2TileCountX > Log2TileCountX ? SourceLog2TileCountX - Log2TileCountX : 0;
+			const uint32 MaxLevel = AllocatedVT->GetMaxLevel();
+			const uint32 TextureSizeBias = SourceMaxLevel > MaxLevel ? SourceMaxLevel - MaxLevel: 0;
+			const uint32 Level = FMath::Clamp((int32)SourceLevel - (int32)TextureSizeBias + (int32)ViewLevelBias, 0, MaxLevel);
 
 			const uint32 LocalAddress = SourceLocalAddress >> (TextureSizeBias * 2u);
 			const uint32 BaseAddress = AllocatedVT->GetVirtualAddress();
 			const uint32 Address = BaseAddress + LocalAddress;
-
-			const uint32 MaxLevel = AllocatedVT->GetMaxLevel();
-			const uint32 Level = FMath::Clamp((int32)SourceLevel - (int32)TextureSizeBias + (int32)ViewLevelBias, 0, MaxLevel);
-
 			const uint32 PageX = FMath::ReverseMortonCode2(Address) >> Level;
 			const uint32 PageY = FMath::ReverseMortonCode2(Address >> 1) >> Level;
+
 			const uint32 SpaceId = AllocatedVT->GetSpaceID();
 
-			const uint32 PageId = PageX | (PageY << 12) | ((Level+1) << 24) | (SpaceId << 28);
+			const uint32 PageId = PageX | (PageY << 12) | ((Level + 1) << 24) | (SpaceId << 28);
 
 			RequestedPageList->Add(PageId, 0xffff);
 		}

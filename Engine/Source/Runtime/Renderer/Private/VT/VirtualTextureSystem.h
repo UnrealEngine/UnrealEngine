@@ -33,10 +33,12 @@ struct FAddRequestedTilesParameters;
 struct FGatherRequestsParameters;
 struct FPageUpdateBuffer;
 class ISceneRenderer;
+class FViewFamilyInfo;
 
 struct FVirtualTextureUpdateSettings
 {
 	FVirtualTextureUpdateSettings();
+	FVirtualTextureUpdateSettings(FViewFamilyInfo const& ViewFamily);
 
 	/** Force settings so that throttling page uploads is effectively disabled. */
 	FVirtualTextureUpdateSettings& EnableThrottling(bool bEnable)
@@ -80,6 +82,7 @@ struct FVirtualTextureUpdateSettings
 	int32 MaxSVTPageUploads;
 	int32 MaxPagesProduced;
 	int32 MaxContinuousUpdates;
+	FIntPoint PlaybackViewSize = FIntPoint(0, 0);
 };
 
 class FVirtualTextureUpdater
@@ -162,7 +165,7 @@ public:
 	void SetVirtualTextureRequestRecordBuffer(uint64 Handle);
 	uint64 GetVirtualTextureRequestRecordBuffer(TSet<uint64>& OutPageRequests);
 #endif
-	void RequestRecordedTiles(TArray<uint64>&& InPageRequests);
+	void RequestRecordedTiles(TArray<uint64>&& InPageRequests, FIntPoint const& InCaptureResolution);
 
 	void FlushCache();
 	void FlushCache(FVirtualTextureProducerHandle const& ProducerHandle, int32 SpaceID, FIntRect const& TextureRegion, uint32 MaxLevelToEvict, uint32 MaxAgeToKeepMapped, EVTInvalidatePriority InvalidatePriority);
@@ -300,6 +303,7 @@ private:
 	TSet<uint64> PageRequestRecordBuffer;
 #endif
 	TArray<uint64> PageRequestPlaybackBuffer;
+	FIntPoint PageRequestCaptureResolution = FIntPoint::ZeroValue;
 
 #if !UE_BUILD_SHIPPING
 	void GetOnScreenMessages(FCoreDelegates::FSeverityMessageMap& OutMessages);

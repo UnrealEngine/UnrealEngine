@@ -5690,9 +5690,9 @@ uint64 FRendererModule::GetVirtualTextureRequestRecordBuffer(TSet<uint64>& OutPa
 #endif
 }
 
-void FRendererModule::RequestVirtualTextureTiles(TArray<uint64>&& InPageRequests)
+void FRendererModule::RequestVirtualTextureTiles(TArray<uint64>&& InPageRequests, FIntPoint const& InCaptureResolution)
 {
-	FVirtualTextureSystem::Get().RequestRecordedTiles(MoveTemp(InPageRequests));
+	FVirtualTextureSystem::Get().RequestRecordedTiles(MoveTemp(InPageRequests), InCaptureResolution);
 }
 
 void FRendererModule::FlushVirtualTextureCache()

@@ -58,6 +58,7 @@ void UMovieSceneCinePrestreamingTrackInstance::OnAnimate()
 	// Gather active prestreaming sections.
 	FCinePrestreamingVTData AccumulatedVirtualTextureData;
 	FCinePrestreamingNaniteData AccumulatedNaniteData;
+	FIntPoint RecordedResolution = FIntPoint::ZeroValue;
 
 	for (const FMovieSceneTrackInstanceInput& Input : GetInputs())
 	{
@@ -123,14 +124,18 @@ void UMovieSceneCinePrestreamingTrackInstance::OnAnimate()
 		// todo: Fetch the data from some time range of keyframes?
 		AccumulatedVirtualTextureData.PageIds.Append(PrestreamingData->VirtualTextureDatas[Index].PageIds);
 		AccumulatedNaniteData.RequestData.Append(PrestreamingData->NaniteDatas[Index].RequestData);
+
+		// Should be safe to assume that if we have multiple tracks then they were recorded at the same resolution.
+		ensure(RecordedResolution == FIntPoint::ZeroValue || RecordedResolution == PrestreamingData->RecordedResolution);
+		RecordedResolution = PrestreamingData->RecordedResolution;
 	}
 
 	// Submit virtual texture prestreaming data to the renderer.
 	if (AccumulatedVirtualTextureData.PageIds.Num() > 0)
 	{
-		ENQUEUE_RENDER_COMMAND(RequestTiles)([PageIds = MoveTemp(AccumulatedVirtualTextureData.PageIds)](FRHICommandListImmediate& RHICmdList) mutable
+		ENQUEUE_RENDER_COMMAND(RequestTiles)([PageIds = MoveTemp(AccumulatedVirtualTextureData.PageIds), RecordedResolution](FRHICommandListImmediate& RHICmdList) mutable
 		{
-			GetRendererModule().RequestVirtualTextureTiles(MoveTemp(PageIds));
+			GetRendererModule().RequestVirtualTextureTiles(MoveTemp(PageIds), RecordedResolution);
 		});
 	}
 

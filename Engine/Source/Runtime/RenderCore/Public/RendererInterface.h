@@ -862,8 +862,11 @@ public:
 	virtual void SetVirtualTextureRequestRecordBuffer(uint64 Handle) = 0;
 	/** Fetch the virtual texture page requests recorded since the last call to SetVirtualTextureRequestRecordBuffer. Returns the handle that was passed in. */
 	virtual uint64 GetVirtualTextureRequestRecordBuffer(TSet<uint64>& OutPageRequests) = 0;
-	/**	Request an array of virtual texture page requests that was captured with SetVirtualTextureRequestRecordBuffer. Note that the array will be moved and ownership is taken. */
-	virtual void RequestVirtualTextureTiles(TArray<uint64>&& InPageRequests) = 0;
+	/**	
+	 * Request an array of virtual texture page requests that was captured with SetVirtualTextureRequestRecordBuffer. Note that the array will be moved and ownership is taken.
+	 * Provide an optional InCaptureResolution so that a bias can be applied to account for the current playback resolution if necessary.
+	 */
+	virtual void RequestVirtualTextureTiles(TArray<uint64>&& InPageRequests, FIntPoint const& InCaptureResolution = FIntPoint::ZeroValue) = 0;
 
 	/** Evict all data from virtual texture caches. */
 	virtual void FlushVirtualTextureCache() = 0;
