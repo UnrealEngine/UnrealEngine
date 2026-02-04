@@ -47,7 +47,12 @@ static bool DoesPlatformSupportDecals(EShaderPlatform ShaderPlatform)
 
 TConstArrayView<const FVisibleDecal*> FMobileSceneRenderer::GetRelevantDeferredDecals(int32 DecalViewOffset, int32 ViewIndex, EDecalRenderStage DecalRenderStage)
 {
-	return DecalVisibilityTaskData ? DecalVisibilityTaskData->FinishRelevantDecals(DecalViewOffset, ViewIndex, DecalRenderStage) : TConstArrayView<const FVisibleDecal*>();
+	if (DecalVisibilityTaskData != nullptr && DecalViewOffset != INDEX_NONE)
+	{
+		return DecalVisibilityTaskData->FinishRelevantDecals(DecalViewOffset, ViewIndex, DecalRenderStage);
+	}
+
+	return TConstArrayView<const FVisibleDecal*>();
 }
 
 void FMobileSceneRenderer::RenderDecals(FRHICommandList& RHICmdList, FViewInfo& View, const FDecalViewInfo& DecalViewInfo, const FInstanceCullingDrawParams* InstanceCullingDrawParams)
