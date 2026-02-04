@@ -19,7 +19,7 @@
 	"Modules": [
 		{
 			"Name": "ToolsetRegistry",
-			"Type": "EditorNoCommandlet",
+			"Type": "Editor",
 			"LoadingPhase": "Default"
 		}
 	],
