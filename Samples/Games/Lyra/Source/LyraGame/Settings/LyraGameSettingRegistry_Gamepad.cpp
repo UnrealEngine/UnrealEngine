@@ -252,7 +252,8 @@ UGameSettingCollection* ULyraGameSettingRegistry::InitializeGamepadSettings(ULyr
 			const TSharedRef<FWhenCondition> WhenPlatformSupportsChangingGamepadAPI = MakeShared<FWhenCondition>(
 			[](const ULocalPlayer*, FGameSettingEditableState& InOutEditState)
 			{
-				if (!PLATFORM_WINDOWS)
+				// GameInput is unavailable on WinArm64 now, this is expected to change by mid 2026.
+				if (!PLATFORM_WINDOWS || PLATFORM_CPU_ARM_FAMILY)
 				{
 					InOutEditState.Kill(TEXT("Platform does not support changing gamepad input API"));
 				}

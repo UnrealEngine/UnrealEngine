@@ -8,8 +8,9 @@ namespace UnrealBuildTool.Rules
 	{
 		/**
 		 * Conditions which are required for this build target to have support for the GameInput library.
+		 * Temporarily disabled for WinArm64 becasue the GameInput lib is not available for arm64 yet.  This is expected to change by second quater 2026.
 		 */
-		protected virtual bool HasGameInputSupport => Target.Platform.IsInGroup(UnrealPlatformGroup.Windows);
+		protected virtual bool HasGameInputSupport => Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Architecture != UnrealArch.Arm64;
 
 		/**
 		* True on platforms which support the "Dynamic Latency Input" API of Game Input.
