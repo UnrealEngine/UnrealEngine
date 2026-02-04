@@ -132,10 +132,17 @@ void FSkeletalAnimationTrackEditor::OnPostPropertyChanged(UObject* InObject, FPr
 {
 	if (UE::Sequencer::SkeletalAnimationEditorConstants::CVarEvaluateSkeletalMeshOnPropertyChange->GetBool())
 	{
-		const FName PropertyName = (InPropertyChangedEvent.Property != nullptr) ? InPropertyChangedEvent.Property->GetFName() : NAME_None;
-		if (PropertyName == USceneComponent::GetRelativeLocationPropertyName() ||
-			PropertyName == USceneComponent::GetRelativeRotationPropertyName() ||
-			PropertyName == USceneComponent::GetRelativeScale3DPropertyName())
+		FProperty* MemberPropertyThatChanged = InPropertyChangedEvent.MemberProperty;
+		const FName MemberPropertyName = MemberPropertyThatChanged != NULL ? MemberPropertyThatChanged->GetFName() : NAME_None;
+		if (MemberPropertyName == USceneComponent::GetRelativeLocationPropertyName() ||
+			MemberPropertyName == USceneComponent::GetRelativeRotationPropertyName() ||
+			MemberPropertyName == USceneComponent::GetRelativeScale3DPropertyName())
+		{
+			return;
+		}
+
+		const TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+		if (!SequencerPtr)
 		{
 			return;
 		}
@@ -149,7 +156,7 @@ void FSkeletalAnimationTrackEditor::OnPostPropertyChanged(UObject* InObject, FPr
 			FFindOrCreateTrackResult TrackResult = FindOrCreateTrackForObject(ObjectHandle, UMovieSceneSkeletalAnimationTrack::StaticClass(), NAME_None, bCreateIfMissing);
 			if (TrackResult.Track)
 			{
-				GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+				SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 			}
 		}
 	}
