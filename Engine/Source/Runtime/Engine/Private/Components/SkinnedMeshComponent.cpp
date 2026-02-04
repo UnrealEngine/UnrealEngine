@@ -664,6 +664,18 @@ void USkinnedMeshComponent::Serialize(FArchive& Ar)
 	}
 
 	NotifyIfSkinnedAssetChanged();
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (Ar.IsMigratingRemoteObjects())
+	{
+		// TODO: Optimize by re-initializing anims (AllocateTransformData + InitAnim in SkeletalMeshComponent::PostMigrate) instead of serializing.
+		// Blocked by UE-363679 (server hang in PostMigrate).
+		Ar << ComponentSpaceTransformsArray[0];
+		Ar << ComponentSpaceTransformsArray[1];
+	}
+
+#endif
+
 }
 
 void USkinnedMeshComponent::PostLoad()
