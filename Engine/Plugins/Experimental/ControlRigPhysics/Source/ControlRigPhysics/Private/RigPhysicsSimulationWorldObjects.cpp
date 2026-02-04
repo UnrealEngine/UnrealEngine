@@ -13,6 +13,8 @@
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 
+#include "Misc/ScopeLock.h"
+
 //======================================================================================================================
 // Note that the simulation mutex will already be taken when we are called
 void FRigPhysicsSimulation::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolverSettings& SolverSettings)
@@ -167,7 +169,7 @@ void FRigPhysicsSimulation::UpdateWorldObjectsPostPhysics(
 			{
 				if (TSharedPtr<FCriticalSection> SimulationMutex = WeakSimulationMutex.Pin())
 				{
-					FScopeLock Lock(SimulationMutex.Get());
+					UE::TScopeLock Lock(*SimulationMutex.Get());
 
 					if (TStrongObjectPtr<const UWorld> World = WeakWorld.Pin())
 					{

@@ -630,7 +630,7 @@ void FRigPhysicsSimulation::Instantiate(
 	}
 
 	// Lock against access to the simulation, in case of access by the WorldObject task
-	FScopeLock Lock(SimulationMutex.Get());
+	UE::TScopeLock Lock(*SimulationMutex.Get());
 
 	// We need the simulation space in order to instantiate properly. This is not ideal, as we may
 	// end up updating the simulation space data twice (thus inserting data into the history). This
