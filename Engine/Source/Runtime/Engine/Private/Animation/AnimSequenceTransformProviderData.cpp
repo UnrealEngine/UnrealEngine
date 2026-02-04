@@ -10,13 +10,21 @@
 #include "SceneInterface.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/ObjectSaveContext.h"
 #include "ObjectCacheContext.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "Misc/DataValidation.h"
+#include "Misc/MessageDialog.h"
 
 #if WITH_EDITOR
 #include "Animation/AnimBank.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/PackageName.h"
 #endif
+
+#define LOCTEXT_NAMESPACE "AnimSequenceTranformProviderData"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -160,7 +168,7 @@ void FAnimSequenceTrackRenderData::Tick(float DeltaTime, float SourcePosition, f
 {
 	const float BlendTime = Target.GetBlendTime();
 
-	if (BlendTime > 0.0f && BlendWeight < 1.0f)
+	if (BlendTime > 0.0f && BlendWeight < 1.0f && CVarAnimSequenceTransformProviderBlending.GetValueOnRenderThread())
 	{
 		BlendWeight += DeltaTime / BlendTime;
 
@@ -285,7 +293,16 @@ bool UAnimSequenceTransformProviderData::IsEnabled() const
 		}
 	}
 
-	return bEnabled;
+	// Any disabled parent in the chain disables the child.
+	for (const UAnimSequenceTransformProviderData* Current = this; Current; Current = Current->ParentProvider)
+	{
+		if (!Current->bEnabled)
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 const FGuid& UAnimSequenceTransformProviderData::GetTransformProviderID() const
@@ -471,6 +488,63 @@ double UAnimSequenceTransformProviderData::GetWorldTime() const
 #endif
 }
 
+UTransformProviderData* UAnimSequenceTransformProviderData::GetRootTransformProvider()
+{
+	constexpr int32 MaxDepth = 8;
+	int32 Depth = 0;
+	UAnimSequenceTransformProviderData* Current = this;
+	for (; Current->ParentProvider && Depth < MaxDepth; ++Depth)
+	{
+		Current = Current->ParentProvider;
+	}
+	ensureMsgf(Depth != MaxDepth, TEXT("UAnimSequenceTransformProvider '%s' either has too deep of a hierarchy or is a circular reference."), *GetPathName());
+	return Current;
+}
+
+void UAnimSequenceTransformProviderData::SetParentProvider(UAnimSequenceTransformProviderData* ProviderData)
+{
+	ParentProvider = ProviderData;
+
+	if (ParentProvider)
+	{
+		Sequences = ProviderData->Sequences;
+	}
+	else
+	{
+		Sequences.Empty();
+	}
+}
+
+void UAnimSequenceTransformProviderData::PreSave(FObjectPreSaveContext SaveContext)
+{
+	Super::PreSave(SaveContext);
+
+	if (ParentProvider)
+	{
+		Sequences.Empty();
+	}
+}
+
+void UAnimSequenceTransformProviderData::PostSaveRoot(FObjectPostSaveRootContext SaveContext)
+{
+	Super::PostSaveRoot(SaveContext);
+
+	if (ParentProvider)
+	{
+		Sequences = ParentProvider->GetSequences();
+	}
+}
+
+void UAnimSequenceTransformProviderData::PostLoad()
+{
+	Super::PostLoad();
+
+	if (ParentProvider && IsValid(ParentProvider))
+	{
+		Sequences = ParentProvider->GetSequences();
+	}
+}
+
 #if WITH_EDITOR
 
 void UAnimSequenceTransformProviderData::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -482,21 +556,72 @@ void UAnimSequenceTransformProviderData::PostEditChangeProperty(FPropertyChanged
 		return;
 	}
 
-	// Propagate Sequences changes to all instances
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UAnimSequenceTransformProviderData, ParentProvider))
+	{
+		if (ParentProvider)
+		{
+			if (UAnimSequenceTransformProviderDataInstance* Provider = Cast<UAnimSequenceTransformProviderDataInstance>(ParentProvider))
+			{
+				FMessageDialog::Open(
+					EAppMsgType::Ok,
+					NSLOCTEXT("AnimSequenceTransformProvider", "ParentNotInstance", "AnimSequenceTransformProviderDataInstance cannot be set as a parent.")
+				);
+				ParentProvider = nullptr;
+			}
+
+			UAnimSequenceTransformProviderData* Current = ParentProvider;
+			while (Current)
+			{
+				if (Current == this)
+				{
+					FMessageDialog::Open(
+						EAppMsgType::Ok,
+						NSLOCTEXT("AnimSequenceTransformProvider", "CircularReferences", "Setting this parent provider creates a circular reference.")
+					);
+					ParentProvider = nullptr;
+					break;
+				}
+				Current = Current->ParentProvider;
+			}
+		}
+
+		SetParentProvider(ParentProvider);
+	}
+
+	// Propagate Sequences changes to all children.
+	TArray<TPair<int32, UAnimSequenceTransformProviderData*>> ChildrenByDepth;
+
+	ForEachObjectOfClass(UAnimSequenceTransformProviderData::StaticClass(), [&ChildrenByDepth](UObject* Obj)
+	{
+		if (UAnimSequenceTransformProviderData* Provider = Cast<UAnimSequenceTransformProviderData>(Obj))
+		{
+			if (Provider->ParentProvider)
+			{
+				int32 Depth = 0;
+				UAnimSequenceTransformProviderData* Current = Provider->ParentProvider;
+				while (Current)
+				{
+					++Depth;
+					Current = Current->ParentProvider;
+				}
+				ChildrenByDepth.Emplace(Depth, Provider);
+			}
+		}
+	});
+
+	ChildrenByDepth.Sort([](const auto& A, const auto& B) { return A.Key < B.Key; });
+
+	for (const auto& Pair : ChildrenByDepth)
+	{
+		Pair.Value->SetParentProvider(Pair.Value->ParentProvider);
+	}
+
+	// Mark render state dirty for components which reference it.
 	FObjectCacheContextScope ObjectCacheScope;
 	for (UInstancedSkinnedMeshComponent* Component : ObjectCacheScope.GetContext().GetInstancedSkinnedMeshComponents(GetRootTransformProvider()))
 	{
 		if (Component && IsValid(Component))
 		{
-			// Sync instance data if it's a child of this provider
-			if (UAnimSequenceTransformProviderDataInstance* Instance = Cast<UAnimSequenceTransformProviderDataInstance>(Component->GetTransformProvider()))
-			{
-				if (Instance->Parent == this)
-				{
-					Instance->Initialize(this);
-				}
-			}
-
 			Component->MarkRenderStateDirty();
 		}
 	}
@@ -604,6 +729,73 @@ UAnimSequenceTransformProviderData* UAnimSequenceTransformProviderData::CreateFr
 	return NewProviderData;
 }
 
+EDataValidationResult UAnimSequenceTransformProviderData::IsDataValid(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = Super::IsDataValid(Context);
+
+	for (const FAnimSequenceTransformProviderSequence& Sequence : Sequences)
+	{
+		if (Sequence.Sequence == nullptr)
+		{
+			Context.AddError(FText::Format(LOCTEXT("NullSequence",
+				"AnimSequenceTransformProvider {0} invalid null sequence."),
+				FText::FromString(GetPathName())
+			));
+			Result = EDataValidationResult::Invalid;
+			continue;
+		}
+
+		const USkeleton* SourceSkeleton = Sequence.Sequence->GetSkeleton();
+
+		if (SourceSkeleton == nullptr)
+		{
+			Context.AddError(FText::Format(LOCTEXT("NullSourceSkeleton",
+				"AnimSequenceTransformProvider {0} sequence {1} has a null skeleton."),
+				FText::FromString(GetPathName()),
+				FText::FromString(Sequence.Sequence->GetPathName())
+			));
+			Result = EDataValidationResult::Invalid;
+			continue;
+		}
+
+		if (SkinnedAsset)
+		{
+			const USkeleton* TargetSkeleton = SkinnedAsset->GetSkeleton();
+
+			if (TargetSkeleton == nullptr)
+			{
+				Context.AddError(FText::Format(LOCTEXT("NullTargetSkeleton",
+					"AnimSequenceTransformProvider {0} skinned mesh {1} has a null skeleton."),
+					FText::FromString(GetPathName()),
+					FText::FromString(SkinnedAsset->GetPathName())
+				));
+				Result = EDataValidationResult::Invalid;
+				continue;
+			}
+
+			if (SourceSkeleton != TargetSkeleton)
+			{
+				const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(SourceSkeleton, TargetSkeleton);
+
+				if (!SkeletonRemapping.IsValid())
+				{
+					Context.AddError(FText::Format(LOCTEXT("IncompatibleSkeletons",
+						"AnimSequenceTransformProvider {0} Incompatible skeletons: sequence {1} uses skeleton {2}, but skinned asset {3} uses skeleton {4} with no valid remapping."),
+						FText::FromString(GetPathName()),
+						FText::FromString(Sequence.Sequence->GetPathName()),
+						FText::FromString(SourceSkeleton->GetPathName()),
+						FText::FromString(SkinnedAsset->GetPathName())
+					));
+					Result = EDataValidationResult::Invalid;
+					continue;
+				}
+			}
+		}
+	}
+
+	return Result;
+}
+
 #endif // WITH_EDITOR
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -613,11 +805,22 @@ UAnimSequenceTransformProviderDataInstance* UAnimSequenceTransformProviderDataIn
 	if (IsValid(ProviderData) && IsValid(Owner))
 	{
 		UAnimSequenceTransformProviderDataInstance* AnimSequenceInstance = NewObject<UAnimSequenceTransformProviderDataInstance>(Owner);
-		AnimSequenceInstance->Initialize(ProviderData);
+		AnimSequenceInstance->SetParentProvider(ProviderData);
 		return AnimSequenceInstance;
 	}
 
 	return nullptr;
+}
+
+void UAnimSequenceTransformProviderDataInstance::SetParentProvider(UAnimSequenceTransformProviderData* ProviderData)
+{
+	Super::SetParentProvider(ProviderData);
+
+	if (ProviderData)
+	{
+		SkinnedAsset = ProviderData->SkinnedAsset;
+		bEnabled = ProviderData->bEnabled;
+	}
 }
 
 bool UAnimSequenceTransformProviderDataInstance::IsEnabled() const
@@ -639,11 +842,6 @@ uint32 UAnimSequenceTransformProviderDataInstance::GetSkinningDataOffset(int32 I
 	}
 
 	return 0u;
-}
-
-UTransformProviderData* UAnimSequenceTransformProviderDataInstance::GetRootTransformProvider()
-{
-	return Parent ? Parent->GetRootTransformProvider() : this;
 }
 
 FTransformProviderRenderProxy* UAnimSequenceTransformProviderDataInstance::CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy) const
@@ -720,14 +918,6 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 	}
 }
 
-void UAnimSequenceTransformProviderDataInstance::Initialize(UAnimSequenceTransformProviderData* ProviderData)
-{
-	SkinnedAsset = ProviderData->SkinnedAsset;
-	Parent    = ProviderData;
-	Sequences = ProviderData->Sequences;
-	bEnabled  = ProviderData->bEnabled;
-}
-
 void UAnimSequenceTransformProviderDataInstance::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
@@ -736,11 +926,6 @@ void UAnimSequenceTransformProviderDataInstance::Serialize(FArchive& Ar)
 
 	if (Ar.IsLoading())
 	{
-		if (Parent)
-		{
-			Initialize(Parent);
-		}
-
 		bNeedsPostLoadInit = true;
 	}
 }
@@ -884,3 +1069,5 @@ float UAnimSequenceTransformProviderDataInstance::GetPosition(int32 TrackIndex) 
 
 	return 0.0f;
 }
+
+#undef LOCTEXT_NAMESPACE

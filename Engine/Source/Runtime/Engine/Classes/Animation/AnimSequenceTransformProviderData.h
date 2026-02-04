@@ -18,6 +18,7 @@ class UAnimSequence;
 class UAnimSequenceTransformProviderData;
 class FAnimSequenceTransformProviderProxy;
 class IAnimSequenceTransformProvider;
+class FDataValidationContext;
 
 UENUM(BlueprintType)
 enum class EAnimSequenceTrackLoopMode : uint8
@@ -432,9 +433,14 @@ public:
 	virtual FTransformProviderRenderProxy* CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const override;
 	virtual void BeginDestroy() override;
 	virtual bool IsReadyForFinishDestroy() override;
+	virtual UTransformProviderData* GetRootTransformProvider() override;
+	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	virtual void PostSaveRoot(FObjectPostSaveRootContext SaveContext) override;
+	virtual void PostLoad() override;
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 #endif
 
 public:
@@ -460,10 +466,15 @@ protected:
 	bool IsValidFor(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const;
 
 private:
+	virtual void SetParentProvider(UAnimSequenceTransformProviderData* Provider);
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = TransformProvider, meta = (AllowPrivateAccess = "true", ShowOnlyInnerProperties))
 	TObjectPtr<USkinnedAsset> SkinnedAsset;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true", ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = TransformProvider, meta = (AllowPrivateAccess = "true", ShowOnlyInnerProperties))
+	TObjectPtr<UAnimSequenceTransformProviderData> ParentProvider;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = TransformProvider, meta = (AllowPrivateAccess = "true", ShowOnlyInnerProperties, EditCondition = "ParentProvider == nullptr"))
 	TArray<struct FAnimSequenceTransformProviderSequence> Sequences;
 
 	double GetWorldTime() const;
@@ -486,7 +497,6 @@ public:
 	virtual void BeginDestroy() override;
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void SubmitChanges() override;
-	virtual UTransformProviderData* GetRootTransformProvider() override;
 
 public:
 	// Copies items from this anim bank to create a new anim bank instance.
@@ -538,12 +548,8 @@ public:
 	ENGINE_API float GetPosition(int32 TrackIndex) const;
 
 private:
-	void Initialize(UAnimSequenceTransformProviderData* ProviderData);
 	void MarkOwnerRenderStateDirty();
-
-	// The parent provider data this instance was created from.
-	UPROPERTY()
-	TObjectPtr<UAnimSequenceTransformProviderData> Parent;
+	void SetParentProvider(UAnimSequenceTransformProviderData* Provider) override;
 
 	// Cached owner component for efficient dirty marking.
 	UInstancedSkinnedMeshComponent* CachedOwnerComponent = nullptr;
