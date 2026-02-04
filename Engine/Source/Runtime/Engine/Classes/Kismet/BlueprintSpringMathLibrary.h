@@ -415,6 +415,26 @@ public:
 	UFUNCTION(BlueprintCallable, meta=(Category="Math|Spring|Experimental"))
 	static ENGINE_API void SpringCharacterUpdate(UPARAM(ref) FVector& InOutPosition, UPARAM(ref) FVector& InOutVelocity, UPARAM(ref) FVector& InOutAcceleration, const FVector& TargetVelocity, float DeltaTime, float SmoothingTime = 0.2f);
 
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Estimates an approximate stopping distance from a smoothing time for a character using a simple damped spring
+	 *
+	 * @param Velocity The velocity of the character at the start of the stop
+	 * @param SmoothingTime The time over which to smooth velocity. It takes roughly the smoothing time in order for the character to reach the target velocity.
+	 * @return An estimation of the total distance traveled during the stop
+	 */
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental", ReturnDisplayName = "Stopping Distance"))
+	static ENGINE_API float SpringCharacterSmoothingTimeToStoppingDistance(const float Velocity, const float SmoothingTime = 0.2f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Estimates an approximate smoothing time from a stopping distance for a character using by a simple damped spring
+	 *
+	 * @param Velocity The velocity of the character at the start of the stop
+	 * @param StoppingDistance The total distance traveled during the stop
+	 * @return An estimation of the SmoothingTime of the spring
+	 */
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental", ReturnDisplayName = "Smoothing Time"))
+	static ENGINE_API float SpringCharacterStoppingDistanceToSmoothingTime(const float Velocity, const float StoppingDistance = 100.0f);
+
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
 	/** Update a position representing a character given a target velocity using a velocity spring.
 	 * A velocity spring tracks an intermediate velocity which moves at a maximum acceleration linearly towards a target.

@@ -237,6 +237,16 @@ void UBlueprintSpringMathLibrary::SpringCharacterUpdate(FVector& InOutPosition, 
 	SpringMath::SpringCharacterUpdate(InOutPosition, InOutVelocity, InOutAcceleration, TargetVelocity, SmoothingTime, DeltaTime);
 }
 
+float UBlueprintSpringMathLibrary::SpringCharacterSmoothingTimeToStoppingDistance(const float Velocity, const float SmoothingTime)
+{
+	return SpringMath::SpringCharacterSmoothingTimeToStoppingDistance(Velocity, SmoothingTime);
+}
+
+float UBlueprintSpringMathLibrary::SpringCharacterStoppingDistanceToSmoothingTime(const float Velocity, const float StoppingDistance)
+{
+	return SpringMath::SpringCharacterStoppingDistanceToSmoothingTime(Velocity, StoppingDistance);
+}
+
 void UBlueprintSpringMathLibrary::VelocitySpringCharacterUpdate(FVector& InOutPosition, FVector& InOutVelocity, FVector& InOutVelocityIntermediate,
 	FVector& InOutAcceleration, const FVector& TargetVelocity, float DeltaTime, float SmoothingTime, float MaxAcceleration)
 {

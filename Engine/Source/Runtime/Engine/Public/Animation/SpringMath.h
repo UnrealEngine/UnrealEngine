@@ -21,6 +21,11 @@ private:
 		return 4.0f / FMath::Max(SmoothingTime, UE_KINDA_SMALL_NUMBER);
 	}
 
+	static constexpr float DampingToSmoothingTime(float Damping)
+	{
+		return 4.0f / FMath::Max(Damping, UE_KINDA_SMALL_NUMBER);
+	}
+
 	/** Divides one scale by another, clamping the Rhs to be greater than some minimum */
 	static inline FVector ScaleDivMax(FVector Lhs, FVector Rhs)
 	{
@@ -612,6 +617,21 @@ public:
 				PredictTime, VDeadzone, ADeadzone);
 			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		}
+	}
+
+	/** Estimates an approximate stopping distance from a smoothing time for a character using a simple damped spring */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static inline float SpringCharacterSmoothingTimeToStoppingDistance(const float Velocity, const float SmoothingTime)
+	{
+		const float Y = SmoothingTimeToDamping(SmoothingTime) / 2.0f;
+		return 2.0f * FMath::Abs(Velocity) / FMath::Max(Y, UE_SMALL_NUMBER);
+	}
+
+	/** Estimates an approximate spring smoothing time from a stopping distance and velocity for a character using by a simple damped spring */
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	static inline float SpringCharacterStoppingDistanceToSmoothingTime(const float Velocity, const float StoppingDistance)
+	{
+		return DampingToSmoothingTime(4.0f * FMath::Abs(Velocity) / FMath::Max(StoppingDistance, UE_SMALL_NUMBER));
 	}
 
 	/** Update a position representing a character given a target velocity using a velocity spring.
