@@ -19,7 +19,7 @@ using namespace UE::Geometry;
 #define LOCTEXT_NAMESPACE "UGeometryScriptLibrary_MeshDecompositionFunctions"
 
 
-void BuildNewDynamicMeshes(UDynamicMesh* TargetMesh, UDynamicMeshPool* MeshPool, TArray<FDynamicMesh3>& SplitMeshes, TArray<UDynamicMesh*>& ComponentMeshes)
+static void BuildNewDynamicMeshes(UDynamicMesh* TargetMesh, UDynamicMeshPool* MeshPool, TArray<TUniquePtr<FDynamicMesh3>>& SplitMeshes, TArray<UDynamicMesh*>& ComponentMeshes)
 {
 	ComponentMeshes.SetNum(0);
 
@@ -40,7 +40,7 @@ void BuildNewDynamicMeshes(UDynamicMesh* TargetMesh, UDynamicMeshPool* MeshPool,
 		{
 			UDynamicMesh* ComponentMesh = (MeshPool != nullptr) ?
 				MeshPool->RequestMesh() : NewObject<UDynamicMesh>();
-			ComponentMesh->SetMesh(MoveTemp(SplitMeshes[mi]));
+			ComponentMesh->SetMesh(MoveTemp(*SplitMeshes[mi]));
 			ComponentMeshes.Add(ComponentMesh);
 		}
 	}
@@ -61,7 +61,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByComp
 		return TargetMesh;
 	}
 
-	TArray<FDynamicMesh3> SplitMeshes;
+	TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
 
 	TargetMesh->ProcessMesh([&](const FDynamicMesh3& EditMesh)
 	{
@@ -83,7 +83,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByComp
 			}
 		}
 
-		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, [&](int32 tid) { return TriSubmeshIndices[tid]; });
+		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, false, [&](int32 tid) { return TriSubmeshIndices[tid]; });
 	});
 
 	BuildNewDynamicMeshes(TargetMesh, MeshPool, SplitMeshes, ComponentMeshes);
@@ -106,14 +106,14 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByVert
 	
 	double UseThreshold = FMath::Max(ConnectVerticesThreshold, UE_DOUBLE_KINDA_SMALL_NUMBER);
 
-	TArray<FDynamicMesh3> SplitMeshes;
+	TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
 
 	TargetMesh->ProcessMesh([&SplitMeshes, UseThreshold](const FDynamicMesh3& EditMesh) -> void
 	{
 		FVertexConnectedComponents Components(EditMesh.MaxVertexID());
 		Components.ConnectTriangles(EditMesh);
 		Components.ConnectCloseVertices(EditMesh, UseThreshold, 2);
-		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, [&Components, &EditMesh](int32 TID) -> int32
+		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, false, [&Components, &EditMesh](int32 TID) -> int32
 		{
 			return Components.GetComponent(EditMesh.GetTriangle(TID).A);
 		});
@@ -141,7 +141,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByMate
 		return TargetMesh;
 	}
 
-	TArray<FDynamicMesh3> SplitMeshes;
+	TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
 	TargetMesh->ProcessMesh([&](const FDynamicMesh3& EditMesh)
 	{
 		const FDynamicMeshMaterialAttribute* MaterialIDs =
@@ -152,7 +152,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByMate
 			return;
 		}
 
-		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, [&MaterialIDs](int32 TID)
+		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, false, [&MaterialIDs](int32 TID)
 		{
 			return MaterialIDs->GetValue(TID);
 		}, INDEX_NONE, &ComponentMaterialIDs, true);
@@ -184,7 +184,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByPoly
 		return TargetMesh;
 	}
 
-	TArray<FDynamicMesh3> SplitMeshes;
+	TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
 	TargetMesh->ProcessMesh([&](const FDynamicMesh3& EditMesh)
 	{
 		TUniquePtr<FPolygroupSet> SplitGroups;
@@ -196,7 +196,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDecompositionFunctions::SplitMeshByPoly
 		}
 		SplitGroups = MakeUnique<FPolygroupSet>(&EditMesh, InputGroupLayer);
 
-		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, [&SplitGroups](int32 TID)
+		FDynamicMeshEditor::SplitMesh(&EditMesh, SplitMeshes, false, [&SplitGroups](int32 TID)
 		{
 			return SplitGroups->GetGroup(TID);
 		}, INDEX_NONE, &ComponentPolygroups, true);

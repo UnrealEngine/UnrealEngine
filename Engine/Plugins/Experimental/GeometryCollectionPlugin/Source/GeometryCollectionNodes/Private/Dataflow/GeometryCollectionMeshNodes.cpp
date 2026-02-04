@@ -182,7 +182,7 @@ void FMeshToCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 				FGeometryCollectionToDynamicMeshes Convert;
 				FGeometryCollectionToDynamicMeshes::FToCollectionOptions Options;
 
-				TArray<FDynamicMesh3> SplitMeshes;
+				TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
 				if (bInSplitIslands)
 				{
 					FVertexConnectedComponents Components(DynMesh.MaxVertexID());
@@ -191,7 +191,7 @@ void FMeshToCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 					{
 						Components.ConnectCloseVertices(DynMesh, ConnectVerticesThreshold, 2);
 					}
-					FDynamicMeshEditor::SplitMesh(&DynMesh, SplitMeshes, [&Components, &DynMesh](int32 TID)
+					FDynamicMeshEditor::SplitMesh(&DynMesh, SplitMeshes, false, [&Components, &DynMesh](int32 TID)
 						{
 							return Components.GetComponent(DynMesh.GetTriangle(TID).A);
 						});
@@ -208,9 +208,9 @@ void FMeshToCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 				if (SplitMeshes.Num() > 1)
 				{
 					Options.NewMeshParentIndex = AddRoot(NewGeometryCollection);
-					for (const FDynamicMesh3& SplitMesh : SplitMeshes)
+					for (const TUniquePtr<FDynamicMesh3>& SplitMesh : SplitMeshes)
 					{
-						Convert.AppendMeshToCollection(NewGeometryCollection, SplitMesh, FTransform::Identity, Options);
+						Convert.AppendMeshToCollection(NewGeometryCollection, *SplitMesh, FTransform::Identity, Options);
 					}
 				}
 				else
@@ -556,14 +556,14 @@ void FSplitMeshIslandsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 			{
 				InMesh->ProcessMesh([&OutMeshes, this](const FDynamicMesh3& ToSplit)
 				{
-					TArray<FDynamicMesh3> SplitMeshes;
+					TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
 					FVertexConnectedComponents Components(ToSplit.MaxVertexID());
 					Components.ConnectTriangles(ToSplit);
 					if (SplitMethod == EDataflowMeshSplitIslandsMethod::ByVertexOverlap)
 					{
 						Components.ConnectCloseVertices(ToSplit, ConnectVerticesThreshold, 2);
 					}
-					FDynamicMeshEditor::SplitMesh(&ToSplit, SplitMeshes, [&Components, &ToSplit](int32 TID)
+					FDynamicMeshEditor::SplitMesh(&ToSplit, SplitMeshes, true, [&Components, &ToSplit](int32 TID)
 					{
 						return Components.GetComponent(ToSplit.GetTriangle(TID).A);
 					});
@@ -571,7 +571,7 @@ void FSplitMeshIslandsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 					for (int32 Idx = 0; Idx < SplitMeshes.Num(); ++Idx)
 					{
 						OutMeshes[Idx] = NewObject<UDynamicMesh>();
-						OutMeshes[Idx]->SetMesh(MoveTemp(SplitMeshes[Idx]));
+						OutMeshes[Idx]->SetMesh(MoveTemp(*SplitMeshes[Idx]));
 					}
 				});
 			}
