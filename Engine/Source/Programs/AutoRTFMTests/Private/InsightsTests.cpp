@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+// These tests rely on us reaching into core using private
+// header includes which is sometimes not so fine.
+#if !defined(AUTORTFMTESTS_NO_PEEKING_AT_PRIVATES)
+
 #include "API.h"
 #include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
@@ -553,3 +557,5 @@ TEST_CASE("Insights")
 	}
 #endif
 }
+
+#endif // !defined(AUTORTFMTESTS_NO_PEEKING_AT_PRIVATES)

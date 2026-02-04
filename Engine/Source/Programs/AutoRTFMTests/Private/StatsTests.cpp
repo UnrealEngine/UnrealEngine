@@ -68,130 +68,133 @@ static int64 GetAutoRtfmStatValue()
 	return -1.0f;
 }
 
-TEST_CASE("Enable AutoRTFM Stats Gathering")
+TEST_CASE("StatsTests")
 {
-	// Try and register FHUDGroupManager::NewFrame but this may not work
-	// Because we may be running with Stats already enabled (and that registration only happens
-	// when we first enable Stats).  Attempt it anyway.
-	UE::Stats::DirectStatsCommand(TEXT("stat AutoRTFM_Tests"));
-
-	// Let's fill the stats history
-	for (int Num = 0; Num < 10; ++Num)
+	SECTION("Enable AutoRTFM Stats Gathering")
 	{
-		TickStatsAndWaitForFrameToBecomeAvailable();
+		// Try and register FHUDGroupManager::NewFrame but this may not work
+		// Because we may be running with Stats already enabled (and that registration only happens
+		// when we first enable Stats).  Attempt it anyway.
+		UE::Stats::DirectStatsCommand(TEXT("stat AutoRTFM_Tests"));
+
+		// Let's fill the stats history
+		for (int Num = 0; Num < 10; ++Num)
+		{
+			TickStatsAndWaitForFrameToBecomeAvailable();
+		}
 	}
-}
 
-TEST_CASE("Stats FScopedCycleCounter Outside Transaction")
-{
-	SCOPE_CYCLE_COUNTER(STAT_StandardCycleCounter);
-}
-
-TEST_CASE("Stats FScopedCycleCounter Inside Transaction")
-{
-	int64 PreviousValue = GetAutoRtfmStatValue();
-	AutoRTFM::Testing::Abort([&]
+	SECTION("Stats FScopedCycleCounter Outside Transaction")
 	{
 		SCOPE_CYCLE_COUNTER(STAT_StandardCycleCounter);
-		AutoRTFM::AbortTransaction();
-	});
+	}
 
-	TickStatsAndWaitForFrameToBecomeAvailable();
-
-	int64 NewValue = GetAutoRtfmStatValue();
-	CATCH_CHECK(NewValue > PreviousValue);
-	PreviousValue = NewValue;
-
-	AutoRTFM::Testing::Commit([&]
+	SECTION("Stats FScopedCycleCounter Inside Transaction")
 	{
-		SCOPE_CYCLE_COUNTER(STAT_StandardCycleCounter);
-	});
+		int64 PreviousValue = GetAutoRtfmStatValue();
+		AutoRTFM::Testing::Abort([&]
+		{
+			SCOPE_CYCLE_COUNTER(STAT_StandardCycleCounter);
+			AutoRTFM::AbortTransaction();
+		});
 
-	TickStatsAndWaitForFrameToBecomeAvailable();
-	NewValue = GetAutoRtfmStatValue();
-	CATCH_CHECK(NewValue > PreviousValue);
-}
+		TickStatsAndWaitForFrameToBecomeAvailable();
 
-TEST_CASE("Stats Multi-FScopedCycleCounter Re-Entrant w/ Transaction")
-{
-	auto ChainCall = [] AUTORTFM_ENABLE (TFunctionRef<void()> ChainedFunc)
+		int64 NewValue = GetAutoRtfmStatValue();
+		CATCH_CHECK(NewValue > PreviousValue);
+		PreviousValue = NewValue;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			SCOPE_CYCLE_COUNTER(STAT_StandardCycleCounter);
+		});
+
+		TickStatsAndWaitForFrameToBecomeAvailable();
+		NewValue = GetAutoRtfmStatValue();
+		CATCH_CHECK(NewValue > PreviousValue);
+	}
+
+	SECTION("Stats Multi-FScopedCycleCounter Re-Entrant w/ Transaction")
 	{
-		SCOPE_CYCLE_COUNTER(STAT_StandardCycleCounter);
-		ChainedFunc();
-	};
+		auto ChainCall = [] AUTORTFM_ENABLE(TFunctionRef<void()> ChainedFunc)
+		{
+			SCOPE_CYCLE_COUNTER(STAT_StandardCycleCounter);
+			ChainedFunc();
+		};
 
-	int64 PreviousValue = GetAutoRtfmStatValue();
-	AutoRTFM::Testing::Abort([&]
-	{
-		ChainCall([&]
+		int64 PreviousValue = GetAutoRtfmStatValue();
+		AutoRTFM::Testing::Abort([&]
 		{
 			ChainCall([&]
 			{
-				AutoRTFM::AbortTransaction();
+				ChainCall([&]
+				{
+					AutoRTFM::AbortTransaction();
+				});
 			});
 		});
-	});
 
-	TickStatsAndWaitForFrameToBecomeAvailable();
-	int64 NewValue = GetAutoRtfmStatValue();
-	CATCH_CHECK(NewValue > PreviousValue);
-	PreviousValue = NewValue;
+		TickStatsAndWaitForFrameToBecomeAvailable();
+		int64 NewValue = GetAutoRtfmStatValue();
+		CATCH_CHECK(NewValue > PreviousValue);
+		PreviousValue = NewValue;
 
-	AutoRTFM::Testing::Commit([&]
-	{
-		ChainCall([&]
+		AutoRTFM::Testing::Commit([&]
 		{
 			ChainCall([&]
 			{
+				ChainCall([&]
+				{
+				});
 			});
 		});
-	});
 
-	TickStatsAndWaitForFrameToBecomeAvailable();
-	NewValue = GetAutoRtfmStatValue();
-	CATCH_CHECK(NewValue > PreviousValue);
-}
+		TickStatsAndWaitForFrameToBecomeAvailable();
+		NewValue = GetAutoRtfmStatValue();
+		CATCH_CHECK(NewValue > PreviousValue);
+	}
 
-TEST_CASE("Stats FScopedCycleCounter w/ Manual Counter")
-{
-	auto ChainCall = [] AUTORTFM_ENABLE (TFunctionRef<void()> ChainedFunc)
+	SECTION("Stats FScopedCycleCounter w/ Manual Counter")
 	{
-		SCOPE_CYCLE_COUNTER(STAT_StandardCycleCounter);
-		ChainedFunc();
-	};
+		auto ChainCall = [] AUTORTFM_ENABLE(TFunctionRef<void()> ChainedFunc)
+		{
+			SCOPE_CYCLE_COUNTER(STAT_StandardCycleCounter);
+			ChainedFunc();
+		};
 
-	int64 PreviousValue = GetAutoRtfmStatValue();
-	AutoRTFM::Testing::Abort([&]
-	{
-		ChainCall([&]
+		int64 PreviousValue = GetAutoRtfmStatValue();
+		AutoRTFM::Testing::Abort([&]
+		{
+			ChainCall([&]
 			{
 				ChainCall([&]
-					{
-						AddDummyStatsMessage();
-						AutoRTFM::AbortTransaction();
-					});
+				{
+					AddDummyStatsMessage();
+					AutoRTFM::AbortTransaction();
+				});
 			});
-	});
+		});
 
-	TickStatsAndWaitForFrameToBecomeAvailable();
-	int64 NewValue = GetAutoRtfmStatValue();
-	CATCH_CHECK(NewValue > PreviousValue);
-	PreviousValue = NewValue;
+		TickStatsAndWaitForFrameToBecomeAvailable();
+		int64 NewValue = GetAutoRtfmStatValue();
+		CATCH_CHECK(NewValue > PreviousValue);
+		PreviousValue = NewValue;
 
-	AutoRTFM::Testing::Commit([&]
-	{
-		ChainCall([&]
+		AutoRTFM::Testing::Commit([&]
+		{
+			ChainCall([&]
 			{
 				ChainCall([&]
-					{
-						AddDummyStatsMessage();
-					});
+				{
+					AddDummyStatsMessage();
+				});
 			});
-	});
+		});
 
-	TickStatsAndWaitForFrameToBecomeAvailable();
-	NewValue = GetAutoRtfmStatValue();
-	CATCH_CHECK(NewValue > PreviousValue);
+		TickStatsAndWaitForFrameToBecomeAvailable();
+		NewValue = GetAutoRtfmStatValue();
+		CATCH_CHECK(NewValue > PreviousValue);
+	}
 }
 
 #endif
