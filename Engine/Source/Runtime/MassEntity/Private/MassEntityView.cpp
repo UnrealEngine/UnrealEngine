@@ -111,20 +111,22 @@ void* FMassEntityView::GetSharedFragmentPtrChecked(const UScriptStruct& Fragment
 	return SharedFragment->GetMemory();
 }
 
-bool FMassEntityView::HasTag(TNotNull<const UScriptStruct*> TagType, const bool bIncludeSparse) const
+bool FMassEntityView::HasTag(TNotNull<const UScriptStruct*> TagType) const
 {
 	checkSlow(EntityDataHandle.IsValid(Archetype));
-	return Archetype && (Archetype->HasTagType(TagType) || (bIncludeSparse && Archetype->HasSparseElementForEntity(TagType, EntityDataHandle)));
+	return Archetype && Archetype->HasTagType(TagType);
 }
 
-bool FMassEntityView::HasFragment(TNotNull<const UScriptStruct*> FragmentType, const bool bIncludeSparse) const
+bool FMassEntityView::HasFragment(TNotNull<const UScriptStruct*> FragmentType) const
 {
 	checkSlow(EntityDataHandle.IsValid(Archetype));
-	return Archetype && (Archetype->HasFragmentType(FragmentType) || (bIncludeSparse && Archetype->HasSparseElementForEntity(FragmentType, EntityDataHandle)));
+	return Archetype && Archetype->HasFragmentType(FragmentType);
 }
 
-bool FMassEntityView::HasElement(TNotNull<const UScriptStruct*> ElementType, const bool bIncludeSparse) const
+bool FMassEntityView::HasElement(TNotNull<const UScriptStruct*> ElementType, const UE::Mass::EIncludeSparseElements IncludeSparseElements) const
 {
 	checkSlow(EntityDataHandle.IsValid(Archetype));
-	return Archetype && (Archetype->HasElement(ElementType) || (bIncludeSparse && Archetype->HasSparseElementForEntity(ElementType, EntityDataHandle)));
+	return Archetype
+		&& (Archetype->HasElement(ElementType, UE::Mass::EIncludeSparseElements::No) 
+			|| (IncludeSparseElements == UE::Mass::EIncludeSparseElements::Yes && Archetype->HasSparseElementForEntity(ElementType, EntityDataHandle)));
 }

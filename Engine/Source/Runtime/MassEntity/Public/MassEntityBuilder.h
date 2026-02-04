@@ -21,12 +21,6 @@ namespace UE::Mass
 		struct FEntityBuilderHelper;
 	}
 
-	enum class EIncludeSparseElements : uint8
-	{
-		No,
-		Yes
-	};
-
 /**
  * FEntityBuilder is a utility struct that provides a convenient way to create and configure entities
  * in the Mass framework. It bridges multiple APIs from FMassEntityManager, MassSpawnerSubsystem,

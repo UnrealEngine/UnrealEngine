@@ -377,37 +377,32 @@ public:
 
 	/**
 	 * checks whether a given fragment type is part of this archetype's entities' composition
-	 * @param bIncludeSparse if true and FragmentType is a sparse element, the function will
-	 *	check if it hosts any entities owning such a fragment
 	 */
-	bool HasFragmentType(const UScriptStruct* FragmentType, const bool bIncludeSparse = false) const
+	bool HasFragmentType(const UScriptStruct* FragmentType) const
 	{
-		return (UE::Mass::IsA<FMassFragment>(FragmentType) 
-			&& (CompositionBitSet.Contains(*FragmentType)
-				|| (bIncludeSparse && UE::Mass::IsSparse(FragmentType) && SparseElementsBitSet.Contains(*FragmentType))));
+		return UE::Mass::IsA<FMassFragment>(FragmentType) 
+			&& CompositionBitSet.Contains(*FragmentType);
 	}
 
 	/**
 	 * checks whether a given tag type is part of this archetype's entities' composition
-	 * @param bIncludeSparse if true and TagType is a sparse element, the function will
-	 *	check if it hosts any entities owning such a tag
 	 */
-	bool HasTagType(const UScriptStruct* TagType, const bool bIncludeSparse = false) const
+	bool HasTagType(const UScriptStruct* TagType) const
 	{
-		return (UE::Mass::IsA<FMassTag>(TagType)
-			&& (CompositionBitSet.Contains(*TagType)
-				|| (bIncludeSparse && UE::Mass::IsSparse(TagType) && SparseElementsBitSet.Contains(*TagType))));
+		return UE::Mass::IsA<FMassTag>(TagType)
+			&& CompositionBitSet.Contains(*TagType);
 	}
 
 	/**
 	 * checks whether a given element type is part of this archetype's entities' composition
-	 * @param bIncludeSparse if true and ElementType is a sparse element, the function will
-	 *	check if it hosts any entities owning such an element
+	 * @param IncludeSparseElements whether the function should check if the archetype hosts any entities
+	 *	owning such a fragment, provided FragmentType represents a sparse element type
 	 */
-	bool HasElement(const UScriptStruct* ElementType, const bool bIncludeSparse = false) const
+	bool HasElement(const UScriptStruct* ElementType, const UE::Mass::EIncludeSparseElements IncludeSparseElements/* = UE::Mass::EIncludeSparseElements::No*/) const
 	{
 		return (CompositionBitSet.Contains(*ElementType)
-				|| (bIncludeSparse && UE::Mass::IsSparse(ElementType) && SparseElementsBitSet.Contains(*ElementType)));
+				|| (IncludeSparseElements == UE::Mass::EIncludeSparseElements::Yes
+					&& UE::Mass::IsSparse(ElementType) && SparseElementsBitSet.Contains(*ElementType)));
 	}
 
 	bool IsEquivalent(const FMassElementBitSet& OtherCompositionBitSet, const UE::Mass::FArchetypeGroups& OtherGroups) const;
@@ -426,7 +421,10 @@ public:
 	void AddEntity(FMassEntityHandle Entity, const FMassArchetypeSharedFragmentValues& InSharedFragmentValues);
 	void RemoveEntity(FMassEntityHandle Entity);
 
-	/** @return if ElementType is not a tag the function will return FInstancedStruct ptr pointing at the appropriate data */
+	/**
+	 * @return if ElementType is a tag the function will return an empty struct view. Otherwise, the function will
+	 *	return a valid view to the element owned by the entity, provided it does own one, or an empty view otherwise.
+	 */
 	FStructView AddSparseElementToEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType);
 	/** Works with all sparse element types (fragments and tags). */
 	bool RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType);
@@ -442,17 +440,6 @@ public:
 
 	bool HasSparseElementForEntity(TNotNull<const UScriptStruct*> ElementType, const FMassEntityHandle EntityHandle) const;
 	bool HasSparseElementForEntity(TNotNull<const UScriptStruct*> ElementType, const FMassEntityInChunkDataHandle& EntityInChunkHandle) const;
-	bool DoesChunkContainSparseElement(TNotNull<const UScriptStruct*> ElementType, const int32 ChunkIndex) const
-	{
-		checkf(Chunks.IsValidIndex(ChunkIndex), TEXT("Invalid chunk index (%d out of %d)"), ChunkIndex, Chunks.Num());
-
-		if (SparseElementsBitSet.Contains(*ElementType) && Chunks[ChunkIndex].HasSparseElements())
-		{
-			const UE::Mass::FChunkSparseElements& SparseElements = Chunks[ChunkIndex].GetSparseElementsUnsafe();
-			return (SparseElements.IsEmpty() == false) && SparseElements.Contains(ElementType);
-		}
-		return false;
-	}
 	bool DoesEntityMatchSparseComposition(const FMassEntityInChunkDataHandle& EntityInChunkHandle
 		, const FMassElementBitSet& RequiredAllSparseElements
 		, const FMassElementBitSet& RequiredAnySparseElements

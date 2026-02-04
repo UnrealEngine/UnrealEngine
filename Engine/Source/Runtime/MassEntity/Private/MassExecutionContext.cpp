@@ -316,12 +316,6 @@ bool FMassExecutionContext::HasSparseElement(TNotNull<const UScriptStruct*> Elem
 	return ArchetypeDataPtr && ArchetypeDataPtr->HasSparseElementForEntity(ElementType, EntityListView[EntityIterator]);
 }
 
-bool FMassExecutionContext::DoesChunkContainSparseElement(TNotNull<const UScriptStruct*> ElementType) const
-{
-	// we're not checking if ChunkEntityIndex.ChunkIndex is valid, ArchetypeDataPtr->DoesChunkContainSparseElement will do that.
-	return ArchetypeDataPtr && ArchetypeDataPtr->DoesChunkContainSparseElement(ElementType, ChunkEntityIndex.ChunkIndex);
-}
-
 bool FMassExecutionContext::ExecuteSparseElementsFilterImpl(const FSparseEntityIterator& EntityIt) const
 {
 	// @todo we could gain some perf if we cached required sparse elements bitsets as member variables. Needs perf measuring if worth it.

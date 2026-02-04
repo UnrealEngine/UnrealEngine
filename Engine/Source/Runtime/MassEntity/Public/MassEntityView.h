@@ -137,29 +137,29 @@ struct FMassEntityView
 	}
 
 	template<typename T>
-	bool HasTag(bool bIncludeSparse = true) const
+	bool HasTag() const
 	{
-		return HasTag(*T::StaticStruct(), bIncludeSparse);
+		return HasTag(*T::StaticStruct());
 	}
 
-	UE_API bool HasTag(TNotNull<const UScriptStruct*> TagType, bool bIncludeSparse = true) const;
-	bool HasTag(const UScriptStruct& TagType, bool bIncludeSparse = true) const
+	UE_API bool HasTag(TNotNull<const UScriptStruct*> TagType) const;
+	bool HasTag(const UScriptStruct& TagType) const
 	{
-		return HasTag(&TagType, bIncludeSparse);
+		return HasTag(&TagType);
 	}
 
-	UE_API bool HasFragment(TNotNull<const UScriptStruct*> FragmentType, bool bIncludeSparse = true) const;
+	UE_API bool HasFragment(TNotNull<const UScriptStruct*> FragmentType) const;
 	template<UE::Mass::CFragment T>
-	bool HasFragment(bool bIncludeSparse = true) const
+	bool HasFragment() const
 	{
-		return HasFragment(T::StaticStruct(), bIncludeSparse);
+		return HasFragment(T::StaticStruct());
 	}
 
-	UE_API bool HasElement(TNotNull<const UScriptStruct*> ElementType, bool bIncludeSparse = true) const;
+	UE_API bool HasElement(TNotNull<const UScriptStruct*> ElementType, const UE::Mass::EIncludeSparseElements IncludeSparseElements = UE::Mass::EIncludeSparseElements::Yes) const;
 	template<UE::Mass::CSparse T>
-	bool HasElement(bool bIncludeSparse = true) const
+	bool HasElement(const UE::Mass::EIncludeSparseElements IncludeSparseElements = UE::Mass::EIncludeSparseElements::Yes) const
 	{
-		return HasElement(T::StaticStruct(), bIncludeSparse);
+		return HasElement(T::StaticStruct(), IncludeSparseElements);
 	}
 
 	bool IsSet() const;

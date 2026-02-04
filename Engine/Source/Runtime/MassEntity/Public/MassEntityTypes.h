@@ -62,6 +62,12 @@ namespace UE::Mass
 		int32 MaxChunkIndex;
 		int32 EntityCountRemaining;
 	};
+
+	enum class EIncludeSparseElements : uint8
+	{
+		No,
+		Yes
+	};
 }
 
 /** The type summarily describing a composition of an entity or an archetype. It contains information on both the

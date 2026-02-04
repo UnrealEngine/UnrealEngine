@@ -769,7 +769,6 @@ public:
 	}
 
 	MASSENTITY_API bool HasSparseElement(TNotNull<const UScriptStruct*> ElementType, const FEntityIterator& EntityIterator) const;
-	MASSENTITY_API bool DoesChunkContainSparseElement(TNotNull<const UScriptStruct*> ElementType) const;
 
 	/** Sparse chunk related operation */
 	const FMassArchetypeEntityCollection& GetEntityCollection() const { return EntityCollection; }

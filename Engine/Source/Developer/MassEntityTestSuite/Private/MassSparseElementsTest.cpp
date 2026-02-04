@@ -49,12 +49,12 @@ namespace UE::Mass::Test::SparseElements
 	{
 		static bool HasElement(const FMassArchetypeHandle& ArchetypeHandle, TNotNull<UScriptStruct*> SparseElementType, bool bIncludeTransient)
 		{
-			return FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle).HasTagType(SparseElementType, bIncludeTransient);
+			return FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle).HasElement(SparseElementType, bIncludeTransient ? EIncludeSparseElements::Yes : EIncludeSparseElements::No);
 		}
 
 		static bool HasElement(FMassEntityView EntityView, TNotNull<UScriptStruct*> SparseElementType)
 		{
-			return EntityView.HasTag(SparseElementType);
+			return EntityView.HasElement(SparseElementType);
 		}
 
 		TNotNull<UScriptStruct*> MakeSparseElement()
@@ -74,12 +74,12 @@ namespace UE::Mass::Test::SparseElements
 	{
 		static bool HasElement(const FMassArchetypeHandle& ArchetypeHandle, TNotNull<UScriptStruct*> SparseElementType, bool bIncludeTransient)
 		{
-			return FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle).HasFragmentType(SparseElementType, bIncludeTransient);
+			return FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle).HasElement(SparseElementType, bIncludeTransient ? EIncludeSparseElements::Yes : EIncludeSparseElements::No);
 		}
 
 		static bool HasElement(FMassEntityView EntityView, TNotNull<UScriptStruct*> SparseElementType)
 		{
-			return EntityView.HasFragment(SparseElementType);
+			return EntityView.HasElement(SparseElementType);
 		}
 
 		TNotNull<UScriptStruct*> MakeSparseElement()
