@@ -32,6 +32,7 @@ namespace UE::Dataflow
 
 	private:
 		TMap<FName, FRenderableTypes> RenderableTypesByPrimaryType;
+		TSet<FName> RegisteredAnyTypes;
 	};
 }
 

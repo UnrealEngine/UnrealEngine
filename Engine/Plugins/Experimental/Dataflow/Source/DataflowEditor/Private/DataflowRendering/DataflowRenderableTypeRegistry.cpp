@@ -2,6 +2,7 @@
 
 #include "DataflowRendering/DataflowRenderableTypeRegistry.h"
 
+#include "Dataflow/DataflowAnyTypeRegistry.h"
 #include "DataflowRendering/DataflowRenderableType.h"
 
 namespace UE::Dataflow
@@ -16,8 +17,13 @@ namespace UE::Dataflow
 	{
 		if (RenderableType)
 		{
+			const FName OutputType = RenderableType->GetOutputType();
+			if (FAnyTypesRegistry::IsAnyTypeStatic(OutputType))
+			{
+				RegisteredAnyTypes.Add(OutputType);
+			}
 			RenderableTypesByPrimaryType
-				.FindOrAdd(RenderableType->GetOutputType())
+				.FindOrAdd(OutputType)
 				.Add(RenderableType);
 		}
 	}
@@ -29,6 +35,17 @@ namespace UE::Dataflow
 		if (const FRenderableTypes* RenderableTypes = RenderableTypesByPrimaryType.Find(PrimaryType))
 		{
 			return *RenderableTypes;
+		}
+		// no specific type  regsitered, let's check if there's a anytype compatible
+		for (FName RegisteredAnyType : RegisteredAnyTypes)
+		{
+			if (FAnyTypesRegistry::AreTypesCompatibleStatic(PrimaryType, RegisteredAnyType))
+			{
+				if (const FRenderableTypes* RenderableTypes = RenderableTypesByPrimaryType.Find(RegisteredAnyType))
+				{
+					return *RenderableTypes;
+				}
+			}
 		}
 		return EmptyTypes;
 	}
