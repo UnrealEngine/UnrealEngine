@@ -337,6 +337,7 @@ public:
 	virtual void OpenSizeMapUI(TArray<FAssetIdentifier> SelectedIdentifiers) override;
 	virtual void OpenSizeMapUI(TArray<FName> SelectedPackages) override;	
 	virtual void OpenShaderCookStatistics(TArray<FName> SelectedIdentifiers) override;
+	virtual void OpenAssetSizeTreeViewUI(const FString& SelectedPlugin) override;
 	virtual bool GetStringValueForCustomColumn(const FAssetData& AssetData, FName ColumnName, FString& OutValue, const FAssetManagerEditorRegistrySource* OverrideRegistrySource = nullptr) override;
 	virtual bool GetDisplayTextForCustomColumn(const FAssetData& AssetData, FName ColumnName, FText& OutValue, const FAssetManagerEditorRegistrySource* OverrideRegistrySource = nullptr) override;
 	virtual bool GetIntegerValueForCustomColumn(const FAssetData& AssetData, FName ColumnName, int64& OutValue, const FAssetManagerEditorRegistrySource* OverrideRegistrySource = nullptr) override;
@@ -1069,6 +1070,16 @@ void FAssetManagerEditorModule::OpenShaderCookStatistics(TArray<FName> SelectedP
 		TSharedRef<SWidget> Content = Tab->GetContent();
 		IStatsViewer* StatsView = (IStatsViewer*)&*Content;
 		StatsView->SwitchAndFilterPage(EStatsPage::ShaderCookerStats, CommonPath, FString("Path"));
+	}
+}
+
+void FAssetManagerEditorModule::OpenAssetSizeTreeViewUI(const FString& SearchTerm)
+{
+	if (TSharedPtr<SDockTab> NewTab = FGlobalTabmanager::Get()->TryInvokeTab(AssetDiskSizeTabName))
+	{
+		TSharedRef<SAssetTableTreeView> AssetTableTreeView = StaticCastSharedRef<SAssetTableTreeView>(NewTab->GetContent());
+
+		AssetTableTreeView->SetFilterToName(SearchTerm);
 	}
 }
 

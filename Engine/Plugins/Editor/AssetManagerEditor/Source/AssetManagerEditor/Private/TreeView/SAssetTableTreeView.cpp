@@ -14,16 +14,11 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/FileManager.h"
-#include "HAL/PlatformFileManager.h"
 #include "IContentBrowserSingleton.h"
 #include "InsightsCore/Common/Log.h"
 #include "InsightsCore/Common/Stopwatch.h"
-#include "InsightsCore/Filter/ViewModels/FilterConfigurator.h"
-#include "InsightsCore/Table/ViewModels/TableCellValueFormatter.h"
-#include "InsightsCore/Table/ViewModels/TableColumn.h"
 #include "InsightsCore/Table/ViewModels/TreeNodeGrouping.h"
 #include "Interfaces/IPluginManager.h"
-#include "Logging/MessageLog.h"
 #include "Misc/FileHelper.h"
 #include "Modules/ModuleManager.h"
 #include "Serialization/ArrayReader.h"
@@ -36,11 +31,7 @@
 #include "TreeView/AssetDependencyGrouping.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Input/SCheckBox.h"
-#include "Widgets/SToolTip.h"
-
-#include <limits>
-#include <memory>
+#include "Widgets/Input/SSearchBox.h"
 
 #define LOCTEXT_NAMESPACE "SAssetTableTreeView"
 
@@ -1652,6 +1643,18 @@ void SAssetTableTreeView::TreeView_OnSelectionChanged(UE::Insights::FTableTreeNo
 	}
 }
 
+TSharedRef<SWidget> SAssetTableTreeView::ConstructSearchBox()
+{
+	SAssignNew(SearchBox, SSearchBox)
+		.HintText(LOCTEXT("SearchBox_Hint", "Search"))
+		.ToolTipText(LOCTEXT("SearchBox_ToolTip", "Type here to search the tree hierarchy by item or group name."))
+		.OnTextChanged(this, &SAssetTableTreeView::SearchBox_OnTextChanged);
+
+	SearchBoxWidget = SearchBox;
+
+	return SearchBoxWidget.ToSharedRef();
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void SAssetTableTreeView::QuickPopulateAssetTableRow(FAssetTableRow& OutRow, const FAssetData& AssetData, FAssetTable& AssetTable) const
@@ -2339,6 +2342,14 @@ void SAssetTableTreeView::RebuildTree(bool bResync)
 	const double SyncTime = SyncStopwatch.GetAccumulatedTime();
 	UE_LOG(LogInsights, Log, TEXT("[AssetTree] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d asset nodes"),
 		TotalTime, SyncTime, TotalTime - SyncTime, TableRowNodes.Num());
+}
+
+void SAssetTableTreeView::SetFilterToName(const FString& Name)
+{
+	if (SearchBoxWidget.IsValid())
+	{
+		StaticCastSharedPtr<SSearchBox>(SearchBoxWidget)->SetText(FText::FromString(Name));
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

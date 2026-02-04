@@ -443,6 +443,9 @@ public:
 	/** Open the Shader cook stats */
 	virtual void OpenShaderCookStatistics(TArray<FName> SelectedIdentifiers) = 0;
 
+	/** Open the Asset Disk Size Tree View*/
+	virtual void OpenAssetSizeTreeViewUI(const FString& SearchTerm) = 0;
+
 	/** Called by SReferenceViewer to update given list of commands with any of the registered delegates */
 	virtual void AppendRegisteredCommandsToCommandList(TSharedRef<FUICommandList> ListToAppendTo) = 0;
 
