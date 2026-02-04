@@ -629,7 +629,13 @@ public:
 	/* Migrate packages and dependencies to another folder */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Asset Tools", BlueprintPure = false)
 	virtual void MigratePackages(const TArray<FName>& PackageNamesToMigrate, const FString& DestinationPath, const struct FMigrationOptions& Options = FMigrationOptions()) const = 0;
+	
+	/* Migrate packages and dependencies to another folder */
+	virtual void MigratePackages(const TArray<FName>& PackageNamesToMigrate, const FString& DestinationPath, TSet<FName> AllDependenciesToMigrate, TSet<FName> ExcludedDependencies, const struct FMigrationOptions& Options = FMigrationOptions()) const = 0;
 
+	/* Build dependency packages and excluded dependencies from a list of packages to migrate */
+	virtual void BuildMigrateDependencies(const TArray<FName>& PackageNamesToMigrate, TSet<FName>& OutAllDependenciesToMigrate, TSet<FName>& OutExcludedDependencies) const = 0;
+	
 	/**
 	 * Event called when some packages are migrated
 	 * Note this is only true when AssetTools.UseNewPackageMigration is true
