@@ -29,7 +29,10 @@ bool UAssetValidator_AssetReferenceRestrictions::CanValidateAsset_Implementation
 {
 	if (InAsset)
 	{
-		return GEditor->GetEditorSubsystem<UAssetReferencingPolicySubsystem>()->ShouldValidateAssetReferences(AssetData);
+		if (UAssetReferencingPolicySubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetReferencingPolicySubsystem>())
+		{
+			return Subsystem->ShouldValidateAssetReferences(AssetData);
+		}
 	}
 
 	return false;
@@ -62,6 +65,8 @@ EDataValidationResult UAssetValidator_AssetReferenceRestrictions::ValidateLoaded
 void UAssetValidator_AssetReferenceRestrictions::ValidateAssetInternal(const FAssetData& InAssetData, const IAssetRegistry& InAssetRegistry)
 {
     UAssetReferencingPolicySubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetReferencingPolicySubsystem>();
+	check(Subsystem);
+
 	if (TValueOrError<void, TArray<FAssetReferenceError>> Result = Subsystem->ValidateAssetReferences(InAssetData, EAssetReferenceFilterRole::Validation);
 		Result.HasError())
 	{

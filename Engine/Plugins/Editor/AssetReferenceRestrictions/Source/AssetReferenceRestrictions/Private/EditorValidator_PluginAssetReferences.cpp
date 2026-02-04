@@ -23,6 +23,12 @@
 
 bool UEditorValidator_PluginAssetReferences::CanValidateAsset_Implementation(const FAssetData& InAssetData, UObject* InObject, FDataValidationContext& InContext) const
 {
+	if (!GEditor->GetEditorSubsystem<UAssetReferencingPolicySubsystem>())
+	{
+		// AssetReferenceRestrictions is disabled
+		return false;
+	}
+
     if (UDataValidationChangelist* Changelist = Cast<UDataValidationChangelist>(InObject))
     {
         for (const FString& ModifiedFilePath : Changelist->ModifiedFiles)

@@ -25,7 +25,7 @@ namespace AssetReferencingPolicySubsystem::Private
 
 bool UAssetReferencingPolicySubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
-	return true;
+	return GetDefault<UAssetReferencingPolicySettings>()->bUseAssetReferenceRestrictions;
 }
 
 void UAssetReferencingPolicySubsystem::Initialize(FSubsystemCollectionBase& Collection)
