@@ -6,6 +6,7 @@ using System.Security.Claims;
 using EpicGames.Horde.Acls;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Sessions;
+using EpicGames.Horde.Telemetry;
 using EpicGames.Horde.Tools;
 using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
@@ -16,6 +17,7 @@ using HordeServer.Acls;
 using HordeServer.Agents;
 using HordeServer.Agents.Sessions;
 using HordeServer.Agents.Telemetry;
+using HordeServer.Telemetry;
 using HordeServer.Tools;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
@@ -42,11 +44,20 @@ namespace HordeServer.Server
 		readonly IAclService _aclService;
 		readonly IOptionsSnapshot<ComputeConfig> _computeConfig;
 		readonly ILogger _logger;
+		readonly ITelemetryWriter _telemetryWriter;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public RpcService(AgentService agentService, ILifetimeService lifetimeService, IToolCollection toolCollection, IAgentTelemetryCollection agentTelemetryCollection, IAclService aclService, IOptionsSnapshot<ComputeConfig> computeConfig, ILogger<RpcService> logger)
+		public RpcService(
+			AgentService agentService, 
+			ILifetimeService lifetimeService, 
+			IToolCollection toolCollection, 
+			IAgentTelemetryCollection agentTelemetryCollection, 
+			IAclService aclService, 
+			IOptionsSnapshot<ComputeConfig> computeConfig, 
+			ILogger<RpcService> logger,
+			ITelemetryWriter telemetryWriter)
 		{
 			_agentService = agentService;
 			_lifetimeService = lifetimeService;
@@ -55,6 +66,7 @@ namespace HordeServer.Server
 			_aclService = aclService;
 			_computeConfig = computeConfig;
 			_logger = logger;
+			_telemetryWriter = telemetryWriter;
 		}
 
 		/// <summary>
@@ -421,14 +433,33 @@ namespace HordeServer.Server
 		/// <inheritdoc/>
 		public override Task<Empty> UploadTelemetry(RpcUploadTelemetryRequest request, ServerCallContext context)
 		{
-			_logger.LogDebug("Posting telemetry data for {AgentId}", new AgentId(request.AgentId));
+			AgentId agentId = new AgentId(request.AgentId);
+
+			_logger.LogDebug("Posting telemetry data for {AgentId}", agentId);
 
 			NewAgentTelemetry telemetry = new NewAgentTelemetry(
 				request.UserCpu, request.IdleCpu, request.SystemCpu, 
 				(int)request.FreeRam, (int)request.UsedRam, (int)request.TotalRam, 
 				(long)request.WorkingFreeDisk, (long)request.WorkingTotalDisk,
 				(long)request.SystemFreeDisk, (long)request.SystemTotalDisk);
-			_agentTelemetryCollection.Add(new AgentId(request.AgentId), telemetry);
+			_agentTelemetryCollection.Add(agentId, telemetry);
+
+			if (_telemetryWriter.Enabled)
+			{
+				_logger.LogDebug("Writing telemetry event for {AgentId} to data sink(s).", agentId);
+
+				try
+				{
+					_telemetryWriter.WriteEvent(
+						TelemetryStoreId.Default,
+						new AgentTelemetry(telemetry, agentId)
+					);
+				}
+				catch (Exception ex)
+				{
+					_logger.LogError(ex, "Failed to publish agent telemetry.");
+				}
+			}
 
 			return Task.FromResult(new Empty());
 		}
