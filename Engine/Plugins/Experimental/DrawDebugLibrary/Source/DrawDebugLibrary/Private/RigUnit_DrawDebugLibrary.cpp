@@ -449,6 +449,11 @@ FRigUnit_DrawDebugName_Execute()
 	UDrawDebugLibrary::DrawDebugName(Drawer, Name, Location, Rotation, LineStyle, bDepthTest, Settings);
 }
 
+FRigUnit_DrawDebugNames_Execute()
+{
+	UDrawDebugLibrary::DrawDebugNamesArrayView(Drawer, Names, Location, Rotation, Separator, LineStyle, bDepthTest, Settings);
+}
+
 FRigUnit_DrawDebugVisualLoggerDrawString_Execute()
 {
 	UDrawDebugLibrary::VisualLoggerDrawStringView(Drawer, String, Location, Color);

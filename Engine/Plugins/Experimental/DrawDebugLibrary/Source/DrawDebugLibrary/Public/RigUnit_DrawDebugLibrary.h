@@ -3016,6 +3016,48 @@ struct FRigUnit_DrawDebugName : public FRigUnit_DrawDebugLibraryBase
 	FDrawDebugStringSettings Settings;
 };
 
+// Debug draws several names
+USTRUCT(meta = (DisplayName = "Draw Debug Names"))
+struct FRigUnit_DrawDebugNames : public FRigUnit_DrawDebugLibraryBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// Debug Drawer
+	UPROPERTY(meta = (Input))
+	FDebugDrawer Drawer;
+
+	// Names to draw
+	UPROPERTY(meta = (Input))
+	TArray<FName> Names;
+
+	// Draw Location
+	UPROPERTY(meta = (Input))
+	FVector Location = FVector::ZeroVector;
+
+	// Draw Rotation
+	UPROPERTY(meta = (Input))
+	FRotator Rotation = FRotator::ZeroRotator;
+
+	// Separator to put between names
+	UPROPERTY(meta = (Input))
+	FString Separator = TEXT(", ");
+
+	// Line Style
+	UPROPERTY(meta = (Input))
+	FDrawDebugLineStyle LineStyle;
+
+	// If to use depth testing while drawing
+	UPROPERTY(meta = (Input))
+	bool bDepthTest = true;
+
+	// String Settings
+	UPROPERTY(meta = (Input))
+	FDrawDebugStringSettings Settings;
+};
+
 // Debug Draw a string to the visual logger. Will do nothing if not using a VisualLoggerDrawer. Will not display on-screen during recording.
 USTRUCT(meta = (DisplayName = "Visual Logger Draw String"))
 struct FRigUnit_DrawDebugVisualLoggerDrawString : public FRigUnit_DrawDebugLibraryBase
