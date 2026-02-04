@@ -442,8 +442,13 @@ bool ALandscapeProxy::IsNaniteMeshUpToDate() const
 {
 	if (IsNaniteEnabled() && !HasAnyFlags(RF_ClassDefaultObject) && LandscapeComponents.Num() > 0)
 	{
-		const FGuid NaniteContentId = GetNaniteContentId();
-		return AreNaniteComponentsValid(NaniteContentId);
+		// Consider that the Nanite mesh is up-to-date in the standalone editor (!GIsEditor) because the nanite content Id cannot be relied up in that mode and we still want to display Nanite. 
+		//  This means the Nanite mesh might not be accurate, though. We could rebuild it then, just as we do on cook, but that would impact the standalone editor performance, and we don't want that. 
+		if (GIsEditor)
+		{
+			const FGuid NaniteContentId = GetNaniteContentId();
+			return AreNaniteComponentsValid(NaniteContentId);
+		}
 	}
 
 	return true;
@@ -453,11 +458,10 @@ FGraphEventRef ALandscapeProxy::UpdateNaniteRepresentationAsync(const ITargetPla
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ALandscapeProxy::UpdateNaniteRepresentationAsync);
 	FGraphEventRef BatchBuildEvent;
+	check(GIsEditor);
 
 	if (IsNaniteEnabled() && !HasAnyFlags(RF_ClassDefaultObject) && LandscapeComponents.Num() > 0)
 	{
-		const FGuid NaniteContentId = GetNaniteContentId();
-
 		int32 NumNewNaniteComponents = NumNaniteRequiredComponents();
 		if (NumNewNaniteComponents != NaniteComponents.Num())
 		{
@@ -465,9 +469,7 @@ FGraphEventRef ALandscapeProxy::UpdateNaniteRepresentationAsync(const ITargetPla
 			CreateNaniteComponents(NumNewNaniteComponents);
 		}
 
-		const FGuid ComponentNaniteContentId = GetNaniteComponentContentId();
-		const bool bNaniteContentDirty = ComponentNaniteContentId != NaniteContentId;
-
+		const bool bNaniteContentDirty = !IsNaniteMeshUpToDate();
 		if (bNaniteContentDirty && IsRunningCookCommandlet())
 		{
 			UE_LOG(LogLandscape, Display, TEXT("Landscape Nanite out of date. Map requires resaving. Actor: '%s' Package: '%s'"), *GetActorNameOrLabel(), *GetPackage()->GetName());
@@ -486,7 +488,7 @@ FGraphEventRef ALandscapeProxy::UpdateNaniteRepresentationAsync(const ITargetPla
 
 			if (bNaniteContentDirty)
 			{
-				FGraphEventRef ComponentProcessTask = NaniteComponents[i]->InitializeForLandscapeAsync(this, NaniteContentId, NaniteComponents[i]->GetSourceLandscapeComponents(), i);
+				FGraphEventRef ComponentProcessTask = NaniteComponents[i]->InitializeForLandscapeAsync(this, GetNaniteContentId(), NaniteComponents[i]->GetSourceLandscapeComponents(), i);
 				SingleProxyDependencies.Add(ComponentProcessTask);
 			}
 
@@ -532,6 +534,18 @@ void ALandscapeProxy::UpdateNaniteRepresentation(const ITargetPlatform* InTarget
 	TRACE_CPUPROFILER_EVENT_SCOPE(ALandscapeProxy::UpdateNaniteRepresentation);
 	check(IsInGameThread());
 
+	if (!GIsEditor)
+	{
+		return;
+	}
+
+	// If Nanite was disabled, we want to remove Nanite components no matter what 
+	if (!IsNaniteEnabled())
+	{
+		RemoveNaniteComponents();
+		return;
+	}
+
 	FGraphEventRef GraphEvent = UpdateNaniteRepresentationAsync(InTargetPlatform);
 
 	UWorld* World = GetWorld();
@@ -560,7 +574,8 @@ void ALandscapeProxy::InvalidateNaniteRepresentation(bool bInCheckContentId)
 {
 	if (HasNaniteComponents())
 	{
-		if (!bInCheckContentId || GetNaniteComponentContentId() != GetNaniteContentId())
+		// If Nanite was disabled, we want to remove Nanite components no matter what
+		if (!IsNaniteEnabled() || !bInCheckContentId || !IsNaniteMeshUpToDate())
 		{
 			RemoveNaniteComponents();
 		}
@@ -591,6 +606,11 @@ void ALandscapeProxy::InvalidateOrUpdateNaniteRepresentation(bool bInCheckConten
 FGuid ALandscapeProxy::GetNaniteContentId() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ALandscapeProxy::GetNaniteContentId);
+
+	// This function isn't meant to be called outside the actual editor (i.e. not in the -game editor), as it relies on ULandscapeTextureHash, which is editor-only
+	// The only purpose of querying this is to detect whether Nanite landscape is out of date and regenerate it, which only doable in the editor anyway. 
+	check(GIsEditor); 
+	
 	if (!IsNaniteEnabled())
 	{
 		return FGuid();
@@ -6161,7 +6181,7 @@ void ULandscapeInfo::UpdateNanite(const ITargetPlatform* InTargetPlatform)
 	}
 
 #if WITH_EDITOR
-	if (!Landscape->IsNaniteEnabled())
+	if (!Landscape->IsNaniteEnabled() || !GIsEditor)
 	{
 		return;
 	}
@@ -7691,17 +7711,6 @@ TSet<FPrimitiveComponentId> ALandscapeProxy::GetNanitePrimitiveComponentIds() co
 	return PrimitiveComponentIds;
 }
 
-FGuid ALandscapeProxy::GetNaniteComponentContentId() const
-{
-	if (NaniteComponents.IsEmpty())
-	{
-		return FGuid();
-	}
-
-	FGuid ContentId = NaniteComponents[0] ? NaniteComponents[0]->GetProxyContentId() : FGuid();
-	return ContentId;
-}
-
 bool ALandscapeProxy::AuditNaniteMaterials() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ALandscapeProxy::AuditMaterials);
@@ -7801,7 +7810,7 @@ void ALandscapeProxy::UpdateRenderingMethod()
 #if WITH_EDITOR
 	if (bNaniteActive)
 	{
-		bNaniteActive = GetNaniteComponentContentId() == GetNaniteContentId();
+		bNaniteActive = IsNaniteMeshUpToDate();
 	}
 #endif //WITH_EDITOR
 

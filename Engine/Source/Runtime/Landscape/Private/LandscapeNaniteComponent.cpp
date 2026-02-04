@@ -233,6 +233,9 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 
 	check(bVisibleInRayTracing == false);
 
+	// Make sure we don't allow Nanite landscape to be built in standalone editor (-game) mode (see GetNaniteContentId())
+	check(GIsEditor);
+
 	UWorld* World = Landscape->GetWorld();
 	
 	ULandscapeSubsystem* LandscapeSubSystem = World->GetSubsystem<ULandscapeSubsystem>();

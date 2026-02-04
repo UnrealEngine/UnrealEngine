@@ -1055,7 +1055,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bool AreNaniteComponentsValid(const FGuid& InProxyContentId) const;
 	bool HasNaniteComponents() const { return !NaniteComponents.IsEmpty(); }
 	LANDSCAPE_API TSet<FPrimitiveComponentId> GetNanitePrimitiveComponentIds() const;
-	FGuid GetNaniteComponentContentId() const;
+
 	bool AuditNaniteMaterials() const;
 	void EnableNaniteComponents(bool bInNaniteActive);
 

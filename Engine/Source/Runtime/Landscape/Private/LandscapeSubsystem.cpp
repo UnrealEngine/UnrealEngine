@@ -226,24 +226,24 @@ namespace UE::Landscape
 	{
 		if (GEditor)
 		{
-		if (UWorld* World = GEditor->GetEditorWorldContext().World())
-		{
-			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+			if (UWorld* World = GEditor->GetEditorWorldContext().World())
 			{
+				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+				{
 					LandscapeSubsystem->MarkModifiedLandscapesAsDirty(InBuildFlags);
 				}
 			}
 		}
 	}
-	
+
 	void BuildGrassMaps(EBuildFlags InBuildFlags)
 	{
 		if (GEditor)
 		{
-		if (UWorld* World = GEditor->GetEditorWorldContext().World())
-		{
-			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+			if (UWorld* World = GEditor->GetEditorWorldContext().World())
 			{
+				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+				{
 					LandscapeSubsystem->BuildGrassMaps(InBuildFlags);
 				}
 			}
@@ -254,10 +254,10 @@ namespace UE::Landscape
 	{
 		if (GEditor)
 		{
-		if (UWorld* World = GEditor->GetEditorWorldContext().World())
-		{
-			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+			if (UWorld* World = GEditor->GetEditorWorldContext().World())
 			{
+				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+				{
 					LandscapeSubsystem->BuildPhysicalMaterial(InBuildFlags);
 				}
 			}
@@ -268,10 +268,10 @@ namespace UE::Landscape
 	{
 		if (GEditor)
 		{
-		if (UWorld* World = GEditor->GetEditorWorldContext().World())
-		{
-			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+			if (UWorld* World = GEditor->GetEditorWorldContext().World())
 			{
+				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+				{
 					LandscapeSubsystem->BuildNanite(InBuildFlags);
 				}
 			}
@@ -282,14 +282,14 @@ namespace UE::Landscape
 	{
 		if (GEditor)
 		{
-		if (UWorld* World = GEditor->GetEditorWorldContext().World())
-		{
-			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+			if (UWorld* World = GEditor->GetEditorWorldContext().World())
 			{
+				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+				{
 					LandscapeSubsystem->BuildAll(InBuildFlags);
+				}
 			}
 		}
-	}
 	}
 
 	static FAutoConsoleCommand CmdLandscapeRebuildPhysicalMaterial(
@@ -1103,7 +1103,7 @@ void ULandscapeSubsystem::BuildNanite(UE::Landscape::EBuildFlags InBuildFlags, T
 	const bool bForceRebuild = EnumHasAnyFlags(InBuildFlags, UE::Landscape::EBuildFlags::ForceRebuild);
 
 	UWorld* World = GetWorld();
-	if (!World || World->IsGameWorld())
+	if (!World || World->IsGameWorld() || !GIsEditor)
 	{
 		return;
 	}
