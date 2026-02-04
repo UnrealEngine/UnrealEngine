@@ -12,6 +12,14 @@
     <NoWarn>CA1812</NoWarn>
   </PropertyGroup>
 
+  <!-- Version information - uebp_CL is set by Horde on build machines -->
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+    <BuildChangelist>$(uebp_CL)</BuildChangelist>
+    <BuildChangelist Condition="'$(BuildChangelist)' == ''">NoCL</BuildChangelist>
+    <InformationalVersion>$(Version)-$(BuildChangelist)</InformationalVersion>
+  </PropertyGroup>
+
     <PropertyGroup>
       <IsWindows Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Windows)))' == 'true'">true</IsWindows> 
       <IsOSX Condition="'$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::OSX)))' == 'true'">true</IsOSX> 

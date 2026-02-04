@@ -44,6 +44,15 @@ namespace P4VUtils
 		public static IDictionary<string, Command> Commands = new Dictionary<string, Command>();
 		public static IDictionary<CommandCategory, List<string>> CommandCategories = new Dictionary<CommandCategory, List<string>>();
 
+		/// <summary>
+		/// Returns the P4 changelist number this build was created from, or "NoCL" if unavailable.
+		/// </summary>
+		public static string GetBuildVersion()
+		{
+			AssemblyInformationalVersionAttribute? version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+			return version?.InformationalVersion ?? "NoCL";
+		}
+
 		static void PrintHelp(ILogger Logger)
 		{
 			Logger.LogInformation("P4VUtils");
