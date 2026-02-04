@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0",
 	"FriendlyName": "Material Asset Wizard",
-	"Description": "Enables new factories for Materials and Material Instances. Requires setting Tagged Asset Browser Configuration properties in Material Editor Settings.",
+	"Description": "Enables new factories for Materials and Material Instances.\nRequires setting Tagged Asset Browser Configuration properties under Editor Preferences -> Material Editor Settings.",
 	"Category": "Editor",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
