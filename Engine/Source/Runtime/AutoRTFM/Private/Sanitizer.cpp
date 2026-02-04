@@ -14,6 +14,7 @@
 #include "StackRange.h"
 #include "Utils.h"
 
+#include <memory>
 #include <mutex>
 
 namespace AutoRTFM::Sanitizer
@@ -49,11 +50,39 @@ struct AUTORTFM_DISABLE_NO_SANITIZE FOSAllocator
 	{
 		free(Ptr);
 	}
+
+	// Deleter that can be used as the default destruction policy of std::unique_ptr.
+	struct FDeleter
+	{
+		template <typename T>
+		void operator()(T* Ptr) const
+		{
+			Delete<FOSAllocator>(Ptr);
+		}
+	};
 };
 static_assert(Allocator<FOSAllocator>);
 
 struct AUTORTFM_DISABLE_NO_SANITIZE FSanitizer
 {
+	using FCallstackTree = TCallstackTree<FOSAllocator>;
+
+	struct FConflictingWrite
+	{
+		using FPtr = std::unique_ptr<FConflictingWrite, FOSAllocator::FDeleter>;
+
+		autortfm_log_severity const Severity;
+		void* const Ptr;
+		size_t const Size;
+		FCallstackTree::FCallstack const OpenWriteCallstack;
+		FCallstackTree::FCallstack const ClosedWriteCallstack;
+
+		// Report the conflicting write, aborting the application if severity is autortfm_log_fatal.
+		// As logging the conflicting write may call back into autortfm_sanitizer_open_write(), this
+		// must be called without the FSanitizer lock held.
+		void Report() const;
+	};
+
 	struct FLock;
 
 	static std::atomic<Sanitizer::EMode> Mode;
@@ -72,11 +101,10 @@ struct AUTORTFM_DISABLE_NO_SANITIZE FSanitizer
 	void CommitTransaction(TransactionID ID);
 	void AbortTransaction(TransactionID ID);
 
-	void OpenWrite(void* Ptr, size_t Size, void* ProgramCounter);
+	[[nodiscard]] FConflictingWrite::FPtr OpenWrite(void* Ptr, size_t Size, void* ProgramCounter);
 	void ClosedWrite(TransactionID ID, void* Ptr, size_t Size, void* ProgramCounter);
 
 private:
-	using FCallstackTree = TCallstackTree<FOSAllocator>;
 	using TClosedWriteTree = TIntervalTree<FCallstackTree::FHandle, FOSAllocator>;
 
 	struct AUTORTFM_DISABLE_NO_SANITIZE FTransaction
@@ -107,12 +135,7 @@ private:
 
 	void PopTransaction(TransactionID ID);
 
-	void ReportConflictingOpenWrite(
-		void* Ptr, size_t Size, void* OpenWriteProgramCounter, FCallstackTree::FHandle ClosedWriteCallstack);
-
 	FCallstackTree::FHandle GetCallstackHandle(void* ProgramCounter);
-
-	void LogCallstack(FCallstackTree::FHandle, autortfm_log_severity);
 
 	FTransaction* CurrentTransaction = nullptr;
 	FCallstackTree CallstackTree;
@@ -238,11 +261,11 @@ void FSanitizer::AbortTransaction(TransactionID ID)
 	PopTransaction(ID);
 }
 
-void FSanitizer::OpenWrite(void* Ptr, size_t Size, void* ProgramCounter)
+[[nodiscard]] FSanitizer::FConflictingWrite::FPtr FSanitizer::OpenWrite(void* Ptr, size_t Size, void* ProgramCounter)
 {
 	if (!CurrentTransaction || CurrentTransaction->DisableCount)
 	{
-		return;
+		return nullptr;
 	}
 
 	for (FTransaction* Transaction = CurrentTransaction; Transaction; Transaction = Transaction->Parent)
@@ -251,12 +274,28 @@ void FSanitizer::OpenWrite(void* Ptr, size_t Size, void* ProgramCounter)
 		// false if the queried interval starts outside of an interval added by
 		// FIntervalTree::Insert() but still overlaps an inserted interval.
 		// Fix this.
-		if (const FCallstackTree::FHandle* Callstack = Transaction->ClosedWrites.Get(Ptr, Size); AUTORTFM_UNLIKELY(Callstack))
+		if (FCallstackTree::FHandle const* const ClosedWriteCallstack = Transaction->ClosedWrites.Get(Ptr, Size);
+			AUTORTFM_UNLIKELY(ClosedWriteCallstack))
 		{
-			ReportConflictingOpenWrite(Ptr, Size, ProgramCounter, *Callstack);
-			return;
+			autortfm_log_severity const Severity = (Mode == Sanitizer::EMode::Error) ? autortfm_log_error : autortfm_log_warn;
+
+			FCallstackTree::FHandle const OpenWriteCallstack = GetCallstackHandle(ProgramCounter);
+			if (Severity == autortfm_log_warn)
+			{
+				if (!ReportedCallstacks.emplace(OpenWriteCallstack, *ClosedWriteCallstack).second)
+				{
+					break;  // Already reported
+				}
+			}
+
+			NumIssues++;
+
+			return FConflictingWrite::FPtr(New<FOSAllocator, FConflictingWrite>(
+				Severity, Ptr, Size, CallstackTree.Get(OpenWriteCallstack), CallstackTree.Get(*ClosedWriteCallstack)));
 		}
 	}
+
+	return nullptr;
 }
 
 void FSanitizer::ClosedWrite(TransactionID ID, void* Ptr, size_t Size, void* ProgramCounter)
@@ -276,54 +315,6 @@ void FSanitizer::PopTransaction(TransactionID ID)
 	Delete<FOSAllocator>(CurrentTransaction);
 	CurrentTransaction = Parent;
 	--NumTransactionsRunning;
-}
-
-void FSanitizer::ReportConflictingOpenWrite(
-	void* Ptr, size_t Size, void* OpenWriteProgramCounter, FCallstackTree::FHandle ClosedWriteCallstack)
-{
-	const autortfm_log_severity Severity = (Mode == Sanitizer::EMode::Error) ? autortfm_log_error : autortfm_log_warn;
-
-	FCallstackTree::FHandle const OpenWriteCallstack = GetCallstackHandle(OpenWriteProgramCounter);
-
-	if (Severity == autortfm_log_warn)
-	{
-		if (!ReportedCallstacks.emplace(OpenWriteCallstack, ClosedWriteCallstack).second)
-		{
-			return;  // Already reported
-		}
-	}
-
-	NumIssues++;
-
-	AUTORTFM_LOG_AT_SEVERITY(Severity, "");
-	AUTORTFM_LOG_AT_SEVERITY(
-		Severity, "********************************************************************************************");
-	AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: 0x%zu bytes at %p was modified in the closed and now the open.", Size, Ptr);
-	AUTORTFM_LOG_AT_SEVERITY(Severity, "This may lead to memory corruption if the transaction is aborted.");
-	AUTORTFM_LOG_AT_SEVERITY(Severity, "");
-
-	if (ClosedWriteCallstack != FCallstackTree::InvalidHandle)
-	{
-		AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: The last transactional write to this address was at:");
-		LogCallstack(ClosedWriteCallstack, Severity);
-		AUTORTFM_LOG_AT_SEVERITY(Severity, "");
-	}
-	else if (!bRecordClosedWriteCallstacks)
-	{
-		AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: Transactional write callstack recording is not enabled.");
-		AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: Enable to see callstack of the last closed write.");
-	}
-
-	AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: The open write was at:");
-	LogCallstack(OpenWriteCallstack, Severity);
-	AUTORTFM_LOG_AT_SEVERITY(
-		Severity, "********************************************************************************************");
-	AUTORTFM_LOG_AT_SEVERITY(Severity, "");
-
-	if (Mode == Sanitizer::EMode::Error)
-	{
-		AUTORTFM_FATAL("<AutoRTFMSan fatal error>");
-	}
 }
 
 FSanitizer::FCallstackTree::FHandle FSanitizer::GetCallstackHandle(void* ProgramCounter)
@@ -351,11 +342,43 @@ FSanitizer::FCallstackTree::FHandle FSanitizer::GetCallstackHandle(void* Program
 	return CallstackTree.Add(NumCaptured - FramesToSkip, Callstack + FramesToSkip);
 }
 
-void FSanitizer::LogCallstack(FCallstackTree::FHandle Handle, autortfm_log_severity Severity)
+void FSanitizer::FConflictingWrite::Report() const
 {
-	if (auto Callstack = CallstackTree.Get(Handle); !Callstack.IsEmpty())
+	AUTORTFM_LOG_AT_SEVERITY(Severity, "");
+	AUTORTFM_LOG_AT_SEVERITY(
+		Severity, "********************************************************************************************");
+	AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: 0x%zu bytes at %p was modified in the closed and now the open.", Size, Ptr);
+	AUTORTFM_LOG_AT_SEVERITY(Severity, "This may lead to memory corruption if the transaction is aborted.");
+	AUTORTFM_LOG_AT_SEVERITY(Severity, "");
+
+	if (!ClosedWriteCallstack.IsEmpty())
 	{
-		GExternAPI.LogCallstack(Severity, Callstack.Num(), &Callstack.Front());
+		AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: The last transactional write to this address was at:");
+		GExternAPI.LogCallstack(Severity, ClosedWriteCallstack.Num(), &ClosedWriteCallstack.Front());
+		AUTORTFM_LOG_AT_SEVERITY(Severity, "");
+	}
+	else if (!bRecordClosedWriteCallstacks)
+	{
+		AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: Transactional write callstack recording is not enabled.");
+		AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: Enable to see callstack of the last closed write.");
+	}
+
+	AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: The open write was at:");
+	if (!OpenWriteCallstack.IsEmpty())
+	{
+		GExternAPI.LogCallstack(Severity, OpenWriteCallstack.Num(), &OpenWriteCallstack.Front());
+	}
+	else
+	{
+		AUTORTFM_LOG_AT_SEVERITY(Severity, "<no callstack>");
+	}
+	AUTORTFM_LOG_AT_SEVERITY(
+		Severity, "********************************************************************************************");
+	AUTORTFM_LOG_AT_SEVERITY(Severity, "");
+
+	if (Mode == Sanitizer::EMode::Error)
+	{
+		AUTORTFM_FATAL("<AutoRTFMSan fatal error>");
 	}
 }
 
@@ -412,10 +435,18 @@ extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_AP
 	// if the sanitizer is disabled.
 	if (AnyTransactionsInFlight() && FSanitizer::Mode != EMode::Disabled)
 	{
-		FSanitizer::FLock Sanitizer;
-		if (Sanitizer)
+		FSanitizer::FConflictingWrite::FPtr Err;
 		{
-			Sanitizer->OpenWrite(Ptr, Size, __builtin_return_address(0));
+			FSanitizer::FLock Sanitizer;
+			if (Sanitizer)
+			{
+				Err = Sanitizer->OpenWrite(Ptr, Size, __builtin_return_address(0));
+			}
+		}
+		if (Err)
+		{
+			// Must be called outside of the sanitizer lock.
+			Err->Report();
 		}
 	}
 }

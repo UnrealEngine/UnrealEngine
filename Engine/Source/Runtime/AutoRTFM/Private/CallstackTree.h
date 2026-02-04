@@ -24,6 +24,7 @@ class AUTORTFM_DISABLE_NO_SANITIZE TCallstackTree final
 {
 public:
 	using FHandle = uint32_t;
+	using FCallstack = TStack<autortfm_callstack_frame, 8, Allocator>;
 	static constexpr FHandle InvalidHandle = 0;
 	static constexpr FHandle MaxHandle = ~InvalidHandle;
 
@@ -56,9 +57,9 @@ public:
 	}
 
 	// Retrieves a callstack previously added with Add().
-	TStack<autortfm_callstack_frame, 8, Allocator> Get(FHandle Handle) const
+	FCallstack Get(FHandle Handle) const
 	{
-		TStack<autortfm_callstack_frame, 8, Allocator> StackTrace;
+		FCallstack StackTrace;
 		while (Handle != InvalidHandle)
 		{
 			FEntry const& Entry = Entries[Handle - 1];
