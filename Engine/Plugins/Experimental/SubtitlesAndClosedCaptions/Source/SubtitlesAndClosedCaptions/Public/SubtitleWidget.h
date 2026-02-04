@@ -16,6 +16,9 @@ class USubtitleWidget : public UUserWidget
 {
 	GENERATED_BODY()
 
+private:
+	TMap<ESubtitleType, TOptional<FSubtitleAssetData>> CurrentlyDisplayedSubtitles;
+
 protected:
 	UE_API virtual void NativeConstruct() override;
 
@@ -40,7 +43,8 @@ protected:
 	TObjectPtr<UBorder> DescriptionBorder;
 public:
 	void StartDisplayingSubtitle(const FSubtitleAssetData& Subtitle);
-	void StopDisplayingSubtitle(const ESubtitleType SubtitleType);
+	void StopDisplayingSubtitle(const FSubtitleAssetData& Subtitle);
+	void StopDisplayingAllSubtitles();
 };
 
 #undef UE_API

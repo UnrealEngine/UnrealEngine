@@ -58,7 +58,6 @@ void USubtitlesSubsystem::QueueSubtitle(FQueueSubtitleParameters Params, const E
 	const FSubtitleAssetData& Subtitle = Params.Subtitle;
 	UE_LOG(LogSubtitlesAndClosedCaptions, Display, TEXT("QueueSubtitle: '%s'"), *Subtitle.Text.ToString());
 
-
 	// Externally-timed subtitles will be removed by the system queueing them, so they have an otherwise-infinite duration.
 	float Duration = InfiniteDuration;
 	if (Timing == ESubtitleTiming::InternallyTimed)
@@ -155,19 +154,34 @@ void USubtitlesSubsystem::MakeDelayedSubtitleActive(const FSubtitleAssetData& Su
 void USubtitlesSubsystem::AddAndDisplaySubtitle(FActiveSubtitleAssetData& NewActiveSubtitle)
 {
 	const FSubtitleAssetData& NewSubtitle = NewActiveSubtitle.Subtitle;
+	const float NewPriority = NewSubtitle.Priority;
+	const ESubtitleType Category = NewSubtitle.SubtitleType;
 
 	bool ShouldAddSubtitle = true;
 	// Warn if the subtitle won't play due to being lower-priority than the currently-playing subtitle in that category.
 	for (const FActiveSubtitleAssetData& PreQueuedSubtitle : ActiveSubtitles)
 	{
 		const FSubtitleAssetData& PreQueuedSubtitleData = PreQueuedSubtitle.Subtitle;
-		if (PreQueuedSubtitleData.SubtitleType == NewSubtitle.SubtitleType && (PreQueuedSubtitleData.Priority > NewSubtitle.Priority))
+		if (PreQueuedSubtitleData.SubtitleType == Category && (PreQueuedSubtitleData.Priority > NewPriority))
 		{
 			UE_LOG(LogSubtitlesAndClosedCaptions, Display, TEXT("Subtitle %s won't display: its priority is lower than the currently-playing subtitle in that category."), *NewSubtitle.Text.ToString());
 			ShouldAddSubtitle = false;
 			break;
 		}
 	}
+
+	// Remove newly lower-priority subtitles.
+	FTimerManager& TimerManager = GetWorldRef().GetTimerManager();
+
+	const int32 FirstRemovedIndex = Algo::StableRemoveIf(ActiveSubtitles,
+		[NewPriority, Category](const FActiveSubtitleAssetData& RemovalCandidate) {return (RemovalCandidate.Subtitle.Priority < NewPriority) && RemovalCandidate.Subtitle.SubtitleType == Category; }
+	);
+	for (int32 Index = FirstRemovedIndex; Index < ActiveSubtitles.Num(); ++Index)
+	{
+		TimerManager.ClearTimer(ActiveSubtitles[Index].DurationTimerHandle);
+	}
+
+	ActiveSubtitles.SetNum(FirstRemovedIndex);
 
 	if (ShouldAddSubtitle)
 	{
@@ -219,9 +233,7 @@ void USubtitlesSubsystem::StopAllSubtitles()
 	// Clear the widget's display
 	if (IsValid(SubtitleWidget))
 	{
-		SubtitleWidget->StopDisplayingSubtitle(ESubtitleType::AudioDescription);
-		SubtitleWidget->StopDisplayingSubtitle(ESubtitleType::ClosedCaption);
-		SubtitleWidget->StopDisplayingSubtitle(ESubtitleType::Subtitle);
+		SubtitleWidget->StopDisplayingAllSubtitles();
 	}
 	else 
 	{
@@ -264,7 +276,7 @@ void USubtitlesSubsystem::RemoveActiveSubtitle(const FSubtitleAssetData& Subtitl
 	// Stop Displaying the removed subtitle and display a newly-most-relevant one if applicable.
 	if (bSuccessfullyRemoved && IsValid(SubtitleWidget))
 	{
-		SubtitleWidget->StopDisplayingSubtitle(Subtitle.SubtitleType);
+		SubtitleWidget->StopDisplayingSubtitle(Subtitle);
 
 		if (!ActiveSubtitles.IsEmpty())
 		{

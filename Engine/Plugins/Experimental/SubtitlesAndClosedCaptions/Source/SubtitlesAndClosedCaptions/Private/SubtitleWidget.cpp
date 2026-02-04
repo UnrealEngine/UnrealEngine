@@ -11,35 +11,11 @@ void USubtitleWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
-	// Ensure the text blocks don't start visible.
-	if (IsValid(DialogSubtitleBlock))
-	{
-		DialogSubtitleBlock->SetVisibility(ESlateVisibility::Collapsed);
-	}
+	CurrentlyDisplayedSubtitles.Add({ ESubtitleType::Subtitle,			TOptional<FSubtitleAssetData>() });
+	CurrentlyDisplayedSubtitles.Add({ ESubtitleType::AudioDescription,	TOptional<FSubtitleAssetData>() });
+	CurrentlyDisplayedSubtitles.Add({ ESubtitleType::ClosedCaption,		TOptional<FSubtitleAssetData>() });
 
-	if (IsValid(CaptionSubtitleBlock))
-	{
-		CaptionSubtitleBlock->SetVisibility(ESlateVisibility::Collapsed);
-	}
-
-	if (IsValid(DescriptionSubtitleBlock))
-	{
-		DescriptionSubtitleBlock->SetVisibility(ESlateVisibility::Collapsed);
-	}
-
-	// Borders should also not be visible on startup.
-	if (IsValid(DialogBorder))
-	{
-		DialogBorder->SetVisibility(ESlateVisibility::Collapsed);
-	}
-	if (IsValid(CaptionBorder))
-	{
-		CaptionBorder->SetVisibility(ESlateVisibility::Collapsed);
-	}
-	if (IsValid(DescriptionBorder))
-	{
-		DescriptionBorder->SetVisibility(ESlateVisibility::Collapsed);
-	}
+	StopDisplayingAllSubtitles();
 }
 
 void USubtitleWidget::StartDisplayingSubtitle(const FSubtitleAssetData& Subtitle)
@@ -48,7 +24,9 @@ void USubtitleWidget::StartDisplayingSubtitle(const FSubtitleAssetData& Subtitle
 	UTextBlock* TextToModify = nullptr;
 	UBorder* BorderToModify = nullptr;
 
-	switch (Subtitle.SubtitleType)
+	const ESubtitleType SubtitleType = Subtitle.SubtitleType;
+
+	switch (SubtitleType)
 	{
 	default:
 	{
@@ -90,47 +68,88 @@ void USubtitleWidget::StartDisplayingSubtitle(const FSubtitleAssetData& Subtitle
 		{
 			BorderToModify->SetVisibility(ESlateVisibility::HitTestInvisible);
 		}
+
+		// Track the currently-displayed subtitle for comparison when removing later
+		CurrentlyDisplayedSubtitles[SubtitleType] = Subtitle;
 	}
 }
 
-void USubtitleWidget::StopDisplayingSubtitle(const ESubtitleType SubtitleType)
+void USubtitleWidget::StopDisplayingSubtitle(const FSubtitleAssetData& Subtitle)
 {
 	UTextBlock* TextToModify = nullptr;
 	UBorder* BorderToModify = nullptr;
 
-	switch (SubtitleType)
+	// Confirm that the removed subtitle is actually being displayed before trying to stop it.
+	const ESubtitleType SubtitleType = Subtitle.SubtitleType;
+	if (CurrentlyDisplayedSubtitles[SubtitleType].IsSet() && CurrentlyDisplayedSubtitles[SubtitleType] == Subtitle)
 	{
-	default: // Fallthrough, no break (see ::StartDisplayingSubtitle)
-	case ESubtitleType::Subtitle:
-	{
-		TextToModify = DialogSubtitleBlock;
-		BorderToModify = DialogBorder;
-		break;
-	}
-
-	case ESubtitleType::ClosedCaption:
-	{
-		TextToModify = CaptionSubtitleBlock;
-		BorderToModify = CaptionBorder;
-		break;
-	}
-
-	case ESubtitleType::AudioDescription:
-	{
-		TextToModify = DescriptionSubtitleBlock;
-		BorderToModify = DescriptionBorder;
-		break;
-	}
-
-	}
-
-	if (IsValid(TextToModify))
-	{
-		TextToModify->SetVisibility(ESlateVisibility::Collapsed);
-
-		if (IsValid(BorderToModify))
+		switch (SubtitleType)
 		{
-			BorderToModify->SetVisibility(ESlateVisibility::Collapsed);
+		default: // Fallthrough, no break (see ::StartDisplayingSubtitle)
+		case ESubtitleType::Subtitle:
+		{
+			TextToModify = DialogSubtitleBlock;
+			BorderToModify = DialogBorder;
+			break;
 		}
+
+		case ESubtitleType::ClosedCaption:
+		{
+			TextToModify = CaptionSubtitleBlock;
+			BorderToModify = CaptionBorder;
+			break;
+		}
+
+		case ESubtitleType::AudioDescription:
+		{
+			TextToModify = DescriptionSubtitleBlock;
+			BorderToModify = DescriptionBorder;
+			break;
+		}
+
+		}
+
+		if (IsValid(TextToModify))
+		{
+			TextToModify->SetVisibility(ESlateVisibility::Collapsed);
+
+			if (IsValid(BorderToModify))
+			{
+				BorderToModify->SetVisibility(ESlateVisibility::Collapsed);
+			}
+		}
+	}
+}
+
+void USubtitleWidget::StopDisplayingAllSubtitles()
+{
+	// Ensure the text blocks don't start visible.
+	if (IsValid(DialogSubtitleBlock))
+	{
+		DialogSubtitleBlock->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	if (IsValid(CaptionSubtitleBlock))
+	{
+		CaptionSubtitleBlock->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	if (IsValid(DescriptionSubtitleBlock))
+	{
+		DescriptionSubtitleBlock->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	// Borders should also not be visible on startup.
+	if (IsValid(DialogBorder))
+	{
+		DialogBorder->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (IsValid(CaptionBorder))
+	{
+		CaptionBorder->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (IsValid(DescriptionBorder))
+	{
+		DescriptionBorder->SetVisibility(ESlateVisibility::Collapsed);
 	}
 }
