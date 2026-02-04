@@ -138,6 +138,7 @@ public:
 	mutable FParticlePerfStats* ParticlePerfStats = nullptr;
 #endif
 
+	virtual void PrecacheAssetPSOs() {};
 	const bool HasLaunchedPSOPrecaching() const { return PSOPrecachingLaunched; }
 	const FGraphEventRef& GetPrecachePSOsEvent() const { return PrecachePSOsEvent; }
 	const TArray<FMaterialPSOPrecacheRequestID>& GetMaterialPSOPrecacheRequestIDs() const { return MaterialPSOPrecacheRequestIDs; }
@@ -145,7 +146,7 @@ public:
 	
 protected:
 	
-	ENGINE_API void LaunchPSOPrecaching(const FMaterialInterfacePSOPrecacheParamsList& PSOPrecacheParamsList);
+	ENGINE_API void LaunchPSOPrecachingInternal(const FMaterialInterfacePSOPrecacheParamsList& PSOPrecacheParamsList);
 
 	bool PSOPrecachingLaunched = false;
 	FGraphEventRef PrecachePSOsEvent;
@@ -436,7 +437,7 @@ public:
 
 	//~ End UObject Interface.
 
-	void PrecachePSOs();
+	virtual void PrecacheAssetPSOs() override;
 
 	bool CanBePooled()const;
 

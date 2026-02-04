@@ -322,6 +322,7 @@ private:
 	bool CheckPSOCacheIsReadyToRun();
 
 public:
+	NIAGARA_API virtual void PrecachePSOs() override;
 
 	UFUNCTION(BlueprintCallable, Category = Niagara)
 	NIAGARA_API void SetGpuComputeDebug(bool bEnableDebug);

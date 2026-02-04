@@ -401,7 +401,7 @@ public:
 
 	NIAGARA_API bool AllowScalabilityForLocalPlayerFX()const;
 
-	NIAGARA_API void PrecachePSOs();
+	NIAGARA_API virtual void PrecacheAssetPSOs() override;
 
 private:
 	NIAGARA_API bool IsReadyToRunInternal() const;

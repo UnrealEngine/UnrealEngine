@@ -1586,7 +1586,7 @@ void UNiagaraSystem::PostLoad()
 	const FNiagaraReadinessSettings& CurrentReadinessSettings = GetReadinessSettings();
 	if (CurrentReadinessSettings.PSOPrecacheSettings.bCacheOnLoad)
 	{
-		PrecachePSOs();
+		PrecacheAssetPSOs();
 	}
 }
 
@@ -1641,7 +1641,7 @@ void UNiagaraSystem::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutCons
 }
 #endif
 
-void UNiagaraSystem::PrecachePSOs()
+void UNiagaraSystem::PrecacheAssetPSOs()
 {
 	if (HasLaunchedPSOPrecaching() || (!IsComponentPSOPrecachingEnabled() && !IsResourcePSOPrecachingEnabled()))
 	{
@@ -1675,7 +1675,7 @@ void UNiagaraSystem::PrecachePSOs()
 		}
 	}
 
-	LaunchPSOPrecaching(MaterialInterfacePSOPrecacheParamsList);
+	LaunchPSOPrecachingInternal(MaterialInterfacePSOPrecacheParamsList);
 }
 
 #if WITH_EDITORONLY_DATA

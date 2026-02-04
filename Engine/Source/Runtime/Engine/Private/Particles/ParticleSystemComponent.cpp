@@ -311,7 +311,8 @@ void UFXSystemComponent::PrecacheAssetPSOs(UFXSystemAsset* FXSystemAsset)
 		return;
 	}
 	bPSOPrecacheCalled = true;
-
+	FXSystemAsset->PrecacheAssetPSOs();
+	
 	FGraphEventRef GraphEvent = FXSystemAsset->GetPrecachePSOsEvent();
 
 	check(IsInGameThread() || IsInParallelGameThread());
@@ -820,7 +821,7 @@ void UParticleSystemComponent::PostLoad()
 	if (Template && UPSOPrecacheSettingsManager::GetSettings().ParticlePrecachingTime > 1)
 	{
 		Template->ConditionalPostLoad();
-		Template->PrecachePSOs();
+		Template->PrecacheAssetPSOs();
 	}
 }
 

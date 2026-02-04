@@ -30,7 +30,7 @@ UFXSystemAsset::UFXSystemAsset(const FObjectInitializer& ObjectInitializer)
 {
 }
 
-void UFXSystemAsset::LaunchPSOPrecaching(const FMaterialInterfacePSOPrecacheParamsList& PSOPrecacheParamsList)
+void UFXSystemAsset::LaunchPSOPrecachingInternal(const FMaterialInterfacePSOPrecacheParamsList& PSOPrecacheParamsList)
 {
 	FGraphEventArray PrecachePSOsEvents;
 	if (IsComponentPSOPrecachingEnabled())
@@ -498,7 +498,7 @@ void UParticleSystem::PostLoad()
 
 	if (UPSOPrecacheSettingsManager::GetSettings().ParticlePrecachingTime >= 3)
 	{
-		PrecachePSOs();
+		PrecacheAssetPSOs();
 	}
 
 #if WITH_EDITOR
@@ -601,7 +601,7 @@ void UParticleSystem::PostLoad()
 	SetupSoloing();
 }
 
-void UParticleSystem::PrecachePSOs()
+void UParticleSystem::PrecacheAssetPSOs()
 {
 	if (HasLaunchedPSOPrecaching() || (!IsComponentPSOPrecachingEnabled() && !IsResourcePSOPrecachingEnabled()))
 	{
@@ -661,7 +661,7 @@ void UParticleSystem::PrecachePSOs()
 		}
 	}
 
-	LaunchPSOPrecaching(PSOPrecacheParamsList);
+	LaunchPSOPrecachingInternal(PSOPrecacheParamsList);
 }
 
 void UParticleSystem::Serialize(FArchive& Ar)

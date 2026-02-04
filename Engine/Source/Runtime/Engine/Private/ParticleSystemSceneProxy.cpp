@@ -536,7 +536,7 @@ FPrimitiveSceneProxy* UParticleSystemComponent::CreateSceneProxy()
 		{
 			if (UPSOPrecacheSettingsManager::GetSettings().ParticlePrecachingTime == 1)
 			{
-				Template->PrecachePSOs();
+				Template->PrecacheAssetPSOs();
 			}
 			PrecacheAssetPSOs(Template);
 		}
