@@ -127,13 +127,13 @@ namespace UE::AIAssistant
 		// Reset the conversation state.
 		void ResetConversationState();
 
-		// Reset the application state.
-		void ResetState(const TOptional<ELoadState>&& NewLoadState = TOptional<ELoadState>());
-
 		// Whether the assistant application has been loaded.
 		bool IsLoaded() const;
 
 	protected:
+		// Reset the application state.
+		void ResetState(const TOptional<ELoadState>&& NewLoadState = TOptional<ELoadState>());
+
 		// Get the toolset registry. This is virtual to allow overriding in tests.
 		virtual UE::ToolsetRegistry::FToolsetRegistry& GetToolsetRegistry();
 
