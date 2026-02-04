@@ -1137,11 +1137,7 @@ bool UModeManagerInteractiveToolsContext::MouseEnter(FEditorViewportClient* View
 
 	if (!bIsTrackingMouse)
 	{
-		CurrentMouseState.Mouse.Position2D = FVector2D(x, y);
-		CurrentMouseState.Mouse.WorldRay = GetRayFromMousePos(ViewportClient, Viewport, x, y);
-
-		CurrentMouseState.Mouse.UnboundedPosition2D = CurrentMouseState.Mouse.Position2D;
-		CurrentMouseState.Mouse.UnboundedWorldRay = CurrentMouseState.Mouse.WorldRay;
+		UpdateMousePosition(ViewportClient, Viewport, x, y);
 	}
 
 	return false;
@@ -1154,16 +1150,10 @@ bool UModeManagerInteractiveToolsContext::MouseMove(FEditorViewportClient* Viewp
 	UE_LOG(LogInteractiveToolsContext, Warning, TEXT("HOVER %p"), ViewportClient);
 #endif
 
-	CurrentMouseState.Mouse.Position2D = FVector2D(x, y);
-	CurrentMouseState.Mouse.WorldRay = GetRayFromMousePos(ViewportClient, Viewport, x, y);
+	UpdateMousePosition(ViewportClient, Viewport, x, y);
+
 	FInputDeviceState InputState = CurrentMouseState;
 	InputState.InputDevice = EInputDevices::Mouse;
-
-	if (!bIsTrackingMouse)
-	{
-		CurrentMouseState.Mouse.UnboundedPosition2D = CurrentMouseState.Mouse.Position2D;
-		CurrentMouseState.Mouse.UnboundedWorldRay = CurrentMouseState.Mouse.WorldRay;
-	}
 
 	FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
 	InputState.SetModifierKeyStates(
@@ -1198,12 +1188,6 @@ bool UModeManagerInteractiveToolsContext::MouseLeave(FEditorViewportClient* View
 #ifdef ENABLE_DEBUG_PRINTING
 	UE_LOG(LogInteractiveToolsContext, Warning, TEXT("MOUSE LEAVE"));
 #endif
-
-	if (!bIsTrackingMouse)
-	{
-		CurrentMouseState.Mouse.UnboundedPosition2D = CurrentMouseState.Mouse.Position2D;
-		CurrentMouseState.Mouse.UnboundedWorldRay = CurrentMouseState.Mouse.WorldRay;
-	}
 
 	return false;
 }
@@ -1274,6 +1258,21 @@ bool UModeManagerInteractiveToolsContext::EndTracking(FEditorViewportClient* InV
 	}
 
 	return false;
+}
+
+void UModeManagerInteractiveToolsContext::UpdateMousePosition(FEditorViewportClient* InViewportClient, FViewport* InViewport, int32 X, int32 Y)
+{
+	FVector2D NewPosition(X, Y);
+	
+	CurrentMouseState.Mouse.Position2D = NewPosition;
+	CurrentMouseState.Mouse.WorldRay = GetRayFromMousePos(InViewportClient, InViewport, X, Y);
+	
+	FIntPoint UnboundedMousePos;
+	InViewport->GetUnboundedMousePos(UnboundedMousePos);
+	const FVector2D UnboundedPosition = UnboundedMousePos;
+
+	CurrentMouseState.Mouse.UnboundedPosition2D = UnboundedPosition;
+	CurrentMouseState.Mouse.UnboundedWorldRay = GetRayFromMousePos(InViewportClient, InViewport, UnboundedPosition.X, UnboundedPosition.Y, false);
 }
 
 bool UModeManagerInteractiveToolsContext::GetCursor(EMouseCursor::Type& OutCursor) const
