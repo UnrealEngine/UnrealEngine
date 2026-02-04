@@ -980,40 +980,39 @@ namespace PluginUtils
 				GWarn->EndSlowTask();
 			}
 			
-			if (!CreationParams.PostCreatePythonScriptPath.IsEmpty())
-			{
-				const bool bIsEnginePlugin = FPaths::IsUnderDirectory(PluginFilePath, FPaths::EnginePluginsDir());
-				
-				FText OutPythonScriptFailReason;
-				const bool bPythonOk = RunPostCreatePythonScript(
-					PluginName,
-					PluginFolder,
-					CreationParams.TemplateFolders,
-					CreationParams.PostCreatePythonScriptPath,
-					CreationParams.PostCreatePythonScriptArguments,
-					CreationParams.PostCreatePythonScriptAdditionalArguments,
-					bIsEnginePlugin,
-					OutPythonScriptFailReason
-				);
-
-				if (!bPythonOk)
-				{
-					if (LoadParams.OutFailReason)
-					{
-						*LoadParams.OutFailReason = OutPythonScriptFailReason;
-					}
-					
-					bSucceeded = false;
-					break;
-				}
-			}
-			
 		} while (false);
 
 		if (!CoreRedirectList.IsEmpty())
 		{
 			// Remove the package redirectors now that all the generated content has been saved.
 			FCoreRedirects::RemoveRedirectList(CoreRedirectList, TEXT("GenerateNewPlugin"));
+		}
+			
+		if (!CreationParams.PostCreatePythonScriptPath.IsEmpty())
+		{
+			const bool bIsEnginePlugin = FPaths::IsUnderDirectory(PluginFilePath, FPaths::EnginePluginsDir());
+				
+			FText OutPythonScriptFailReason;
+			const bool bPythonOk = RunPostCreatePythonScript(
+				PluginName,
+				PluginFolder,
+				CreationParams.TemplateFolders,
+				CreationParams.PostCreatePythonScriptPath,
+				CreationParams.PostCreatePythonScriptArguments,
+				CreationParams.PostCreatePythonScriptAdditionalArguments,
+				bIsEnginePlugin,
+				OutPythonScriptFailReason
+			);
+
+			if (!bPythonOk)
+			{
+				if (LoadParams.OutFailReason)
+				{
+					*LoadParams.OutFailReason = OutPythonScriptFailReason;
+				}
+					
+				bSucceeded = false;
+			}
 		}
 
 		if (!bSucceeded)
