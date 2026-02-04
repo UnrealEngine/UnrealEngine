@@ -10,7 +10,7 @@
 void AccumulateThinTranslucentModel(inout float3 DualBlendSurfaceLuminancePostCoverage,
 								inout float3 DualBlendSurfaceTransmittancePreCoverage,
 								inout float DualBlendSurfaceCoverage,
-								FMaterialPixelParameters MaterialParams,
+								inout FMaterialPixelParameters MaterialParams,
 								FGBufferData GBuffer,
 								float3 DiffuseColor,
 								float3 SpecularColor,
