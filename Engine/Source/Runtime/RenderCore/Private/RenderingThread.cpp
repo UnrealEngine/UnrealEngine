@@ -2500,20 +2500,6 @@ namespace FFrameEndSync
 
 		check(IsInGameThread());
 
-	#if !UE_BUILD_SHIPPING && PLATFORM_SUPPORTS_FLIP_TRACKING
-		// Set the FrameDebugInfo on platforms that have accurate frame tracking.
-		ENQUEUE_RENDER_COMMAND(FrameDebugInfo)(
-			[CurrentFrameCounter = GFrameCounter, CurrentInputTime = GInputTime](FRHICommandListImmediate& RHICmdList)
-		{
-			RHICmdList.EnqueueLambda(
-				[CurrentFrameCounter, CurrentInputTime](FRHICommandListImmediate&)
-			{
-				// Set the FrameCount and InputTime for input latency stats and flip debugging.
-				RHISetFrameDebugInfo(GRHIPresentCounter - 1, CurrentFrameCounter, CurrentInputTime);
-			});
-		});
-	#endif
-
 		// Always sync with the render thread (either current frame, or N-1 frame)
 		RenderThreadFences.Emplace();
 		while (RenderThreadFences.Num() > (bFullSync ? 0 : 1))

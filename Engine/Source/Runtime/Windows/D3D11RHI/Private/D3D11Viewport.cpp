@@ -365,7 +365,7 @@ bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 Syn
 	HRESULT Result = S_OK;
 	bool bNeedNativePresent = true;
 
-#if !UE_BUILD_SHIPPING && PLATFORM_SUPPORTS_FLIP_TRACKING
+#if UE_INPUT_LATENCY_TRACKING
 	if (SwapChain.IsValid())
 	{
 		static FRHIFlipDetails LastFlipFrame;
@@ -378,18 +378,13 @@ bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 Syn
 			NewFlipFrame.PresentIndex = stats.PresentCount;
 			NewFlipFrame.VBlankTimeInCycles = stats.SyncQPCTime.QuadPart;
 
-			RHISetVsyncDebugInfo(NewFlipFrame);
+			RHIFrameInfoSetVsyncDetails(NewFlipFrame);
 
 			LastFlipFrame = NewFlipFrame;
 			LastStats = stats;
 		}
 	}
 #endif
-
-	if (PresentBeginLatencyCallback)
-	{
-		PresentBeginLatencyCallback();
-	}
 
 	if (IsValidRef(CustomPresent))
 	{
@@ -401,6 +396,11 @@ bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 Syn
 	{
 		if (SwapChain.IsValid())
 		{
+			if (PresentBeginLatencyCallback)
+			{
+				PresentBeginLatencyCallback();
+			}
+
 			// Check if the viewport's swap chain has been invalidated by DXGI.
 			BOOL bSwapChainFullscreenState;
 			TRefCountPtr<IDXGIOutput> SwapChainOutput;
@@ -505,7 +505,7 @@ bool FD3D11Viewport::PresentChecked(IRHICommandContext& RHICmdContext, int32 Syn
 	UINT PresentID;
 	if ( (SwapChain.IsValid()) && (SUCCEEDED(SwapChain->GetLastPresentCount(&PresentID))) )
 	{
-		GRHIPresentCounter = PresentID;
+		GRHIPresentCounter = PresentID + 1;
 	}
 	else
 	{

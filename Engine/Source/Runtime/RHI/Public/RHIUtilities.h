@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
+#include "Async/Mutex.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/UnrealMathUtility.h"
 #include "Containers/ResourceArray.h"
@@ -14,6 +15,13 @@
 #include "RHIDefinitions.h"
 #include "RHICommandList.h"
 #include "Tasks/Task.h"
+#include "Containers/Map.h"
+
+#if !UE_BUILD_SHIPPING && PLATFORM_SUPPORTS_FLIP_TRACKING
+	#define UE_INPUT_LATENCY_TRACKING 1
+#else
+	#define UE_INPUT_LATENCY_TRACKING 0
+#endif
 
 inline EPixelFormat GetBlockCompressedFormatUAVAliasFormat(EPixelFormat Format)
 {
@@ -737,12 +745,6 @@ extern RHI_API bool RHIGetSyncAllowVariable();
 
 extern RHI_API void RHITriggerTaskEventOnFlip(uint64 PresentIndex, const UE::Tasks::FTaskEvent& TaskEvent);
 
-/** Sets the FrameIndex and InputTime for the current frame. */
-extern RHI_API void RHISetFrameDebugInfo(uint64 PresentIndex, uint64 FrameIndex, uint64 InputTime);
-
-/** Sets the Vsync information for a new frame */
-extern RHI_API void RHISetVsyncDebugInfo(FRHIFlipDetails& NewFlipFrame);
-
 extern RHI_API void RHIInitializeFlipTracking();
 extern RHI_API void RHIShutdownFlipTracking();
 
@@ -753,3 +755,52 @@ extern RHI_API void RHICalculateFrameTime();
 
 /** Returns the VendorID of the preferred vendor or -1 if none were specified. */
 extern RHI_API EGpuVendorId RHIGetPreferredAdapterVendor();
+
+class FRHIFrameInfo
+{
+public:
+	static constexpr uint32 FrameInfoHistoryCount = 16;
+
+	struct FRHIFrameInfoMarker
+	{
+		//Present Counter that correlate the the Game Frame Index
+		uint64 PresentCounter = 0;
+		//Wall clock cycles when Input was sample on the CPU
+		uint64 InputCycle = 0;
+		//Wall clock cycles when the frame was flip to the Display composition
+		uint64 VSyncCycle = 0;
+		//Frame Input latency from InputCycle to Display composition in milliseconds
+		double InputLatencyMS = 0.0;
+	};
+
+
+	FRHIFrameInfo()		
+	{}
+
+	virtual ~FRHIFrameInfo() {}
+
+	std::atomic<float> AverageInputLatencyMs = 0.0f;
+	
+public:
+	void SetInputSampleMarker(uint64 FrameIndex) ;
+	void SetPresentCounter(uint64 FrameIndex, uint64 PresentCounter);
+	void SetVsyncDetails(const FRHIFlipDetails& NewFlipFrame);
+
+	float GetAverageInputLatencyInMs()  { return AverageInputLatencyMs; }
+
+private:
+	void ComputeAndTrimHistory(uint64 FrameIndex);
+
+	TMap<uint64,FRHIFrameInfoMarker> Frames;
+	UE::FMutex FramesMutex;
+};
+
+#if UE_INPUT_LATENCY_TRACKING
+extern RHI_API void RHIFrameInfoSetInputSampleMarker(uint64 FrameNumber);
+extern RHI_API void RHIFrameInfoSetPresentCounter(uint64 FrameNumber, uint64 PresentCounter);
+extern RHI_API void RHIFrameInfoSetVsyncDetails (const FRHIFlipDetails& NewFlipFrame);
+#else
+inline RHI_API void RHIFrameInfoSetInputSampleMarker(uint64 FrameNumber) {}
+inline RHI_API void RHIFrameInfoSetPresentCounter(uint64 FrameNumber, uint64 PresentCounter) {}
+inline RHI_API void RHIFrameInfoSetVsyncDetails(const FRHIFlipDetails& NewFlipFrame) {}
+#endif 

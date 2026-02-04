@@ -364,7 +364,7 @@ HRESULT FD3D12Viewport::PresentInternal(int32 SyncInterval)
 	{
 		// Ignore time spent waiting in Present. This function blocks based on GPU progress and space in the swap chain.
 		FRenderThreadIdleScope Scope(ERenderThreadIdleTypes::WaitingForGPUPresent);
-#if !UE_BUILD_SHIPPING && PLATFORM_SUPPORTS_FLIP_TRACKING
+#if UE_INPUT_LATENCY_TRACKING
 		static FRHIFlipDetails LastFlipFrame;
 		static DXGI_FRAME_STATISTICS LastStats = { 0 };
 		HRESULT GetStatHR;
@@ -375,7 +375,7 @@ HRESULT FD3D12Viewport::PresentInternal(int32 SyncInterval)
 			NewFlipFrame.PresentIndex = stats.PresentCount;
 			NewFlipFrame.VBlankTimeInCycles = stats.SyncQPCTime.QuadPart;
 
-			RHISetVsyncDebugInfo(NewFlipFrame);
+			RHIFrameInfoSetVsyncDetails(NewFlipFrame);
 
 			LastFlipFrame = NewFlipFrame;
 			LastStats = stats;
@@ -391,7 +391,8 @@ HRESULT FD3D12Viewport::PresentInternal(int32 SyncInterval)
 		UINT PresentID;
 		if (SUCCEEDED(SwapChain1->GetLastPresentCount(&PresentID)))
 		{
-			GRHIPresentCounter = PresentID;
+			// Assuming Next PresentID == Current PresentID + 1 , this might be not true in some cases
+			GRHIPresentCounter = PresentID + 1;
 		}
 		else
 		{

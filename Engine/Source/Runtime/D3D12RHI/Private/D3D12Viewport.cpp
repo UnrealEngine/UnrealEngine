@@ -595,7 +595,7 @@ bool FD3D12Viewport::SchedulePresent(FD3D12CommandContextBase* BaseContext, cons
 #if CPUPROFILERTRACE_ENABLED
 	UE_TRACE_LOG_SCOPED_T(Cpu, SchedulePresent, CpuChannel)
 		<< SchedulePresent.BackBuffer(CurrentBackBufferIndex_RHIThread)
-		<< SchedulePresent.PresentCounter(GRHIPresentCounter+1)
+		<< SchedulePresent.PresentCounter(GRHIPresentCounter)
 		<< SchedulePresent.FrameCounter(InPresentArgs.FrameCounter)
 		;
 #endif // CPUPROFILERTRACE_ENABLED
@@ -627,7 +627,7 @@ void FD3D12Viewport::PresentOnSubmissionThread(FD3D12PresentArgs& PresentArgs)
 #if CPUPROFILERTRACE_ENABLED
 	UE_TRACE_LOG_SCOPED_T(Cpu, Present_SubmissionThread, CpuChannel)
 		<< Present_SubmissionThread.BackBuffer(CurrentBackBufferIndex_RHIThread)
-		<< Present_SubmissionThread.PresentCounter(GRHIPresentCounter+1)
+		<< Present_SubmissionThread.PresentCounter(GRHIPresentCounter)
 		<< Present_SubmissionThread.FrameCounter(PresentArgs.FrameCounter)
 		;
 #endif // CPUPROFILERTRACE_ENABLED
@@ -699,13 +699,6 @@ void FD3D12Viewport::WaitForLastPresent() const
 
 bool FD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, const FRHIPresentArgs& InPresentArgs)
 {
-#if CPUPROFILERTRACE_ENABLED
-	UE_TRACE_LOG_SCOPED_T(Cpu, End_Rendering, CpuChannel)
-		<< End_Rendering.BackBuffer(CurrentBackBufferIndex_RHIThread)
-		<< End_Rendering.PresentCounter(GRHIPresentCounter+1)
-		<< End_Rendering.FrameCounter(InPresentArgs.FrameCounter);
-#endif // CPUPROFILERTRACE_ENABLED
-	
 	if (!IsPresentAllowed() || !InPresentArgs.bPresent )
 	{
 		bLastFramePresented = false;
@@ -713,6 +706,13 @@ bool FD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, const F
 	}
 	
 	bLastFramePresented = true;
+
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, End_Rendering, CpuChannel)
+		<< End_Rendering.BackBuffer(CurrentBackBufferIndex_RHIThread)
+		<< End_Rendering.PresentCounter(GRHIPresentCounter)
+		<< End_Rendering.FrameCounter(InPresentArgs.FrameCounter);
+#endif // CPUPROFILERTRACE_ENABLED
 
 	check(ContextBase.GetParentAdapter() == GetParentAdapter());
 

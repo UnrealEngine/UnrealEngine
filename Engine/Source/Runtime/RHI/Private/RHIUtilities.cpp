@@ -21,12 +21,14 @@ RHIUtilities.cpp:
 
 #define USE_FRAME_OFFSET_THREAD 1
 
-#if !UE_BUILD_SHIPPING && PLATFORM_SUPPORTS_FLIP_TRACKING
+#if UE_INPUT_LATENCY_TRACKING
 bool GVsyncInformationInsights = false;
 static FAutoConsoleVariableRef CVarVsyncInformationInsights(
 	TEXT("r.VsyncInformationInsights"),
 	GVsyncInformationInsights,
 	TEXT("Whether to show Vsync and Input events in UnrealInsights"));
+
+static FRHIFrameInfo GRHIFrameInfo;
 #endif
 
 TAutoConsoleVariable<FString> FDumpTransitionsHelper::CVarDumpTransitionsForResource(
@@ -215,16 +217,6 @@ struct FRHIFrameOffsetThread : public FRunnable
 
 	static FEvent* WaitEvent;
 
-#if !UE_BUILD_SHIPPING
-	struct FFrameDebugInfo
-	{
-		uint64 PresentIndex;
-		uint64 FrameIndex;
-		uint64 InputTime;
-	};
-	TArray<FFrameDebugInfo> FrameDebugInfos;
-#endif
-
 	virtual uint32 Run() override
 	{
 		while (bRun)
@@ -241,33 +233,16 @@ struct FRHIFrameOffsetThread : public FRunnable
 			FPlatformProcess::Sleep(Timeout);
 
 			{
-				FScopeLock Lock(&CS);
-				LastFlipFrame = NewFlipFrame;
-				LastFlipFrame.FlipTimeInSeconds = LastFlipFrame.FlipTimeInSeconds + TargetFrameTimeInSeconds - SlackInSeconds;
-				LastFlipFrame.VBlankTimeInSeconds = LastFlipFrame.VBlankTimeInSeconds + TargetFrameTimeInSeconds - SlackInSeconds;
-				LastFlipFrame.PresentIndex++;
-
-#if !UE_BUILD_SHIPPING && PLATFORM_SUPPORTS_FLIP_TRACKING
-				for (int32 DebugInfoIndex = FrameDebugInfos.Num() - 1; DebugInfoIndex >= 0; --DebugInfoIndex)
 				{
-					auto const& DebugInfo = FrameDebugInfos[DebugInfoIndex];
-					if (NewFlipFrame.PresentIndex == DebugInfo.PresentIndex)
-					{
-						uint64 VBlankTimeInCycle = (uint64)(NewFlipFrame.VBlankTimeInSeconds / FPlatformTime::GetSecondsPerCycle64());
-
-						GInputLatencyTime = (VBlankTimeInCycle) - DebugInfo.InputTime;
-
-						if (GVsyncInformationInsights)
-						{
-							TRACE_BOOKMARK_CYCLES(VBlankTimeInCycle, TEXT("Vsync P:%" UINT64_FMT " F:%" UINT64_FMT " Lat:%.2f"), DebugInfo.PresentIndex, DebugInfo.FrameIndex, FPlatformTime::ToMilliseconds64(GInputLatencyTime))
-						}
-					}
-
-					if (DebugInfo.PresentIndex <= NewFlipFrame.PresentIndex)
-					{
-						FrameDebugInfos.RemoveAtSwap(DebugInfoIndex);
-					}
+					FScopeLock Lock(&CS);
+					LastFlipFrame = NewFlipFrame;
+					LastFlipFrame.FlipTimeInSeconds = LastFlipFrame.FlipTimeInSeconds + TargetFrameTimeInSeconds - SlackInSeconds;
+					LastFlipFrame.VBlankTimeInSeconds = LastFlipFrame.VBlankTimeInSeconds + TargetFrameTimeInSeconds - SlackInSeconds;
+					LastFlipFrame.PresentIndex++;
 				}
+
+#if UE_INPUT_LATENCY_TRACKING
+				RHIFrameInfoSetVsyncDetails(NewFlipFrame);
 #endif
 			}
 
@@ -345,24 +320,6 @@ public:
 			delete Thread;
 			Thread = nullptr;
 		}
-	}
-
-	static void SetFrameDebugInfo(uint64 PresentIndex, uint64 FrameIndex, uint64 InputTime)
-	{
-#if !UE_BUILD_SHIPPING && PLATFORM_SUPPORTS_FLIP_TRACKING
-		FScopeLock Lock(&Singleton.CS);
-
-		FFrameDebugInfo DebugInfo;
-		DebugInfo.PresentIndex = PresentIndex;
-		DebugInfo.FrameIndex = FrameIndex;
-		DebugInfo.InputTime = InputTime;
-		Singleton.FrameDebugInfos.Add(DebugInfo);
-
- 		if (GVsyncInformationInsights)
- 		{
- 			TRACE_BOOKMARK_CYCLES(DebugInfo.InputTime, TEXT("Input P:%" UINT64_FMT " F:%" UINT64_FMT), DebugInfo.PresentIndex, DebugInfo.FrameIndex)
- 		}
-#endif
 	}
 
 private:
@@ -566,47 +523,6 @@ void RHITriggerTaskEventOnFlip(uint64 PresentIndex, const UE::Tasks::FTaskEvent&
 	FRHIFrameFlipTrackingRunnable::TriggerTaskEventOnFlip(PresentIndex, Event);
 }
 
-void RHISetFrameDebugInfo(uint64 PresentIndex, uint64 FrameIndex, uint64 InputTime)
-{
-#if USE_FRAME_OFFSET_THREAD
-	FRHIFrameOffsetThread::SetFrameDebugInfo(PresentIndex, FrameIndex, InputTime);
-#endif
-}
-
-void RHISetVsyncDebugInfo(FRHIFlipDetails& NewFlipFrame)
-{
-#if !UE_BUILD_SHIPPING && USE_FRAME_OFFSET_THREAD && PLATFORM_SUPPORTS_FLIP_TRACKING
-	check(FRHIFrameOffsetThread::Thread == nullptr);
-
-	FScopeLock Lock(&FRHIFrameOffsetThread::Singleton.CS);
-	FRHIFrameOffsetThread::Singleton.LastFlipFrame = NewFlipFrame;
-
-	for (int32 DebugInfoIndex = FRHIFrameOffsetThread::Singleton.FrameDebugInfos.Num() - 1; DebugInfoIndex >= 0; --DebugInfoIndex)
-	{
-		auto const& DebugInfo = FRHIFrameOffsetThread::Singleton.FrameDebugInfos[DebugInfoIndex];
-		//Note that we are using PresentIndex-1 since RHISetFrameDebugInfo is setting GRHIPresentCounter-1 due to other platforms setup
-		if ((NewFlipFrame.PresentIndex-1) == DebugInfo.PresentIndex)
-		{
-			uint64 VBlankTimeInCycle = NewFlipFrame.VBlankTimeInCycles;
-
-			if (VBlankTimeInCycle > DebugInfo.InputTime)
-			{
-				GInputLatencyTime = VBlankTimeInCycle - DebugInfo.InputTime;
-			}
-			
-			if (GVsyncInformationInsights)
-			{
-				TRACE_BOOKMARK_CYCLES(VBlankTimeInCycle, TEXT("Vsync P:%" UINT64_FMT " F:%" UINT64_FMT " Lat:%.2f"), DebugInfo.PresentIndex, DebugInfo.FrameIndex, FPlatformTime::ToMilliseconds64(GInputLatencyTime))
-			}
-		}
-
-		if (DebugInfo.PresentIndex <= NewFlipFrame.PresentIndex)
-		{
-			FRHIFrameOffsetThread::Singleton.FrameDebugInfos.RemoveAtSwap(DebugInfoIndex);
-		}
-	}
-#endif
-}
 
 void RHIInitializeFlipTracking()
 {
@@ -825,3 +741,126 @@ EGpuVendorId RHIGetPreferredAdapterVendor()
 
 	return EGpuVendorId::Unknown;
 }
+
+void FRHIFrameInfo::SetInputSampleMarker(uint64 FrameIndex)
+{
+	uint64 Cycles64 = FPlatformTime::Cycles64(); 
+		
+	{
+		UE::TUniqueLock ScopeLock(FramesMutex);
+
+		FRHIFrameInfoMarker& FrameMarker = Frames.FindOrAdd(FrameIndex);
+		FrameMarker.InputCycle = Cycles64;
+	}	
+}
+
+void FRHIFrameInfo::SetPresentCounter(uint64 FrameIndex, uint64 PresentCounter)
+{
+	{
+		UE::TUniqueLock ScopeLock(FramesMutex);
+
+		FRHIFrameInfoMarker& FrameMarker = Frames.FindOrAdd(FrameIndex);
+		FrameMarker.PresentCounter = PresentCounter;
+	}
+	
+}
+
+
+void FRHIFrameInfo::SetVsyncDetails(const FRHIFlipDetails& NewFlipFrame)
+{ 
+	uint64 LatestFrameCounter = 0;
+
+	{
+		UE::TUniqueLock ScopeLock(FramesMutex);
+
+		for (TPair<uint64, FRHIFrameInfoMarker>& Elem : Frames)
+		{
+			if (Elem.Value.PresentCounter == NewFlipFrame.PresentIndex)
+			{
+				//if VBlankTimeInCycles is not set we compute it from VBlankTimeInSeconds
+				uint64 VBlankTimeInCycle = (NewFlipFrame.VBlankTimeInCycles != 0) ? NewFlipFrame.VBlankTimeInCycles : ((uint64)(NewFlipFrame.VBlankTimeInSeconds / FPlatformTime::GetSecondsPerCycle64()));
+
+				Elem.Value.VSyncCycle = VBlankTimeInCycle;
+				//LatestFrameCounter = Elem.Value.FrameIndex;
+				LatestFrameCounter = Elem.Key; 
+			
+				uint64 CurrentInputLatency = 0;
+
+				if (VBlankTimeInCycle > Elem.Value.InputCycle)
+				{
+					CurrentInputLatency = VBlankTimeInCycle - Elem.Value.InputCycle;
+				}
+
+				if (CurrentInputLatency)
+				{
+					GInputLatencyTime = CurrentInputLatency;
+				}
+
+				Elem.Value.InputLatencyMS = FPlatformTime::ToMilliseconds64(CurrentInputLatency);
+
+#if UE_INPUT_LATENCY_TRACKING
+				if (GVsyncInformationInsights)
+				{
+					TRACE_BOOKMARK_CYCLES(Elem.Value.InputCycle, TEXT("Input P:%" UINT64_FMT " F:%" UINT64_FMT), Elem.Value.PresentCounter, LatestFrameCounter)
+					TRACE_BOOKMARK_CYCLES(VBlankTimeInCycle, TEXT("Vsync P:%" UINT64_FMT " F:%" UINT64_FMT " Lat:%.2f"), Elem.Value.PresentCounter, LatestFrameCounter, Elem.Value.InputLatencyMS)
+				}
+#endif
+				break;
+			}
+		}
+	}
+
+	ComputeAndTrimHistory(LatestFrameCounter);
+}
+
+void FRHIFrameInfo::ComputeAndTrimHistory(uint64 FrameNumber)
+{
+	UE::TUniqueLock ScopeLock(FramesMutex);
+
+	const uint64 FrameThreshold = FrameNumber < FrameInfoHistoryCount ? FrameInfoHistoryCount : FrameNumber - FrameInfoHistoryCount;
+
+	uint32 ElementCount = 0;
+	double AccumulatedInputLatency = 0.0;
+
+	for (auto It = Frames.CreateIterator(); It; ++It)
+	{
+		if (It->Value.InputLatencyMS != 0.0)
+		{
+			AccumulatedInputLatency += It->Value.InputLatencyMS;
+			ElementCount++;
+		}
+
+		if (It->Key <= FrameThreshold)
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	if (ElementCount)
+	{
+		AverageInputLatencyMs = AccumulatedInputLatency / ((double)ElementCount);
+	}
+
+	// Array should not grow indefinitely 
+	if (Frames.Num() > (FrameInfoHistoryCount*2))
+	{
+		Frames.CreateIterator().RemoveCurrent();
+	}
+}
+
+#if UE_INPUT_LATENCY_TRACKING
+extern RHI_API void RHIFrameInfoSetVsyncDetails(const FRHIFlipDetails& NewFlipFrame)
+{
+	GRHIFrameInfo.SetVsyncDetails(NewFlipFrame);
+}
+
+extern RHI_API void RHIFrameInfoSetInputSampleMarker(uint64 FrameNumber)
+{
+	GRHIFrameInfo.SetInputSampleMarker(FrameNumber);
+}
+
+extern RHI_API void RHIFrameInfoSetPresentCounter(uint64 FrameNumber, uint64 PresentCounter)
+{
+	GRHIFrameInfo.SetPresentCounter(FrameNumber, PresentCounter);
+}
+#endif

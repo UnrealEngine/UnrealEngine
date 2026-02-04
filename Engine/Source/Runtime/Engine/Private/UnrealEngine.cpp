@@ -2841,6 +2841,8 @@ void UEngine::SetInputSampleLatencyMarker(uint64 FrameNumber)
 {
 	TArray<ILatencyMarkerModule*> LatencyMarkerModules = IModularFeatures::Get().GetModularFeatureImplementations<ILatencyMarkerModule>(ILatencyMarkerModule::GetModularFeatureName());
 
+	RHIFrameInfoSetInputSampleMarker(FrameNumber);
+
 	for (ILatencyMarkerModule* LatencyMarkerModule : LatencyMarkerModules)
 	{
 		LatencyMarkerModule->SetInputSampleLatencyMarker(FrameNumber);
