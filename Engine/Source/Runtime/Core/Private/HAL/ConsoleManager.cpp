@@ -757,7 +757,8 @@ constexpr bool IsArrayPriority(EConsoleVariableFlags Priority)
 		Priority == ECVF_SetByHotfix ||
 		Priority == ECVF_SetByDeviceProfile ||
 		Priority == ECVF_SetByScalability ||
-		Priority == ECVF_SetByPreview;
+		Priority == ECVF_SetByPreview ||
+		Priority == ECVF_SetByTemp;
 }
 
 template <class T>

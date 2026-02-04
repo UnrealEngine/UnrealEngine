@@ -171,8 +171,10 @@ enum EConsoleVariableFlags
 	ECVF_SetByCommandline =			0x0D000000,
 	// Used for high priority temporary debugging or operation modes
 	ECVF_SetByCode =				0x0E000000,
+	// Used for temporarily replacing a variable.  THIS IS AN ARRAY TYPE meaning multiple vales with this SetBy are stored in the history
+	ECVF_SetByTemp =                0x0F000000,
 	// Highest priority used via editor UI or or game/editor interactive console
-	ECVF_SetByConsole =				0x0F000000,
+	ECVF_SetByConsole =				0x10000000,
 
 
 	// ------------------------------------------------
@@ -194,6 +196,7 @@ enum EConsoleVariableFlags
 	op(Preview) \
 	op(Commandline) \
 	op(Code) \
+	op(Temp) \
 	op(Console)
 
 
