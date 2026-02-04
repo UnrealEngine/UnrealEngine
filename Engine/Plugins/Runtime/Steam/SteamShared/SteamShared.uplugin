@@ -17,8 +17,7 @@
 			"PlatformAllowList": [
 				"Win64",
 				"Mac",
-				"Linux",
-				"Android"
+				"Linux"
 			],
 			"PlatformArchitectureDenyList": [
 				"Win64:arm64"
