@@ -1169,7 +1169,7 @@ void FCurveTableEditor::OnDeleteCurves()
 	UCurveTable* Table = Cast<UCurveTable>(GetEditingObject());
 	check(Table != nullptr);
 
-	const TMap<FCurveEditorTreeItemID, ECurveEditorTreeSelectionState>& SelectedRows = CurveEditor->GetTreeSelection();
+	const TMap<FCurveEditorTreeItemID, ECurveEditorTreeSelectionState> SelectedRows = CurveEditor->GetTreeSelection();
 
 	if (SelectedRows.Num() >= 1)
 	{
