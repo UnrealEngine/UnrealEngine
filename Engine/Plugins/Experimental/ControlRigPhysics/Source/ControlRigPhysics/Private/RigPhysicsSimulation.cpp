@@ -71,7 +71,7 @@ FRigPhysicsSimulation::FRigPhysicsSimulation(const FName InOwnerName)
 	: FRigPhysicsSimulationBase(FRigPhysicsSimulation::StaticStruct()), OwnerName(InOwnerName)
 {
 	WorldObjects = MakeShared<TMap<uint32, FWorldObject>>();
-	SimulationMutex = MakeShared<FCriticalSection>();
+	SimulationMutex = MakeShared<FTransactionallySafeCriticalSection>();
 }
 
 //======================================================================================================================

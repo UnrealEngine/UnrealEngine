@@ -478,6 +478,6 @@ private:
 	// Guard against access to the low level simulation. Note that this access may come from an
 	// async/spawned task, so the mutex itself needs to be shared, as we (as primary owners) may get
 	// deleted whilst the spawned task is in flight.
-	TSharedPtr<FCriticalSection> SimulationMutex;
+	TSharedPtr<FTransactionallySafeCriticalSection> SimulationMutex;
 };
 
