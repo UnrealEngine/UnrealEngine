@@ -1530,11 +1530,15 @@ FVideoDecoderNVDECElectra::EConvertResult FVideoDecoderNVDECElectra::ConvertDeco
 			return EConvertResult::Failure;
 		}
 	}
-	// Remove outdated entries.
-	InDecoderInput.RemoveAll([&](const TSharedPtr<FDecoderInput, ESPMode::NotThreadSafe>& e)
+	// Remove entries that are severely outdated and have not been returned for some reason.
+	if (DecodeState != EDecodeState::Draining)
 	{
-		return e->AccessUnit.PTS < FramePTS;
-	});
+		FramePTS -= FTimespan::FromSeconds(1.0);
+		InDecoderInput.RemoveAll([&](const TSharedPtr<FDecoderInput, ESPMode::NotThreadSafe>& e)
+		{
+			return e->AccessUnit.PTS < FramePTS;
+		});
+	}
 
 	// Output to be dropped?
 	if (In->bDropOutput)
