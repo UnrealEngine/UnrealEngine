@@ -113,6 +113,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 		,	bForceWireframe(InMeshDesc.bForceWireframe)
 		,	bCanHighlightSelectedSections(InMeshDesc.bCanHighlightSelectedSections)
 		,	bRenderStatic(InMeshDesc.bRenderStatic)
+		,	bMobileGPUScene(false)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		,	bDrawDebugSkeleton(InMeshDesc.ShouldDrawDebugSkeleton())
 #endif
@@ -343,14 +344,11 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 	}
 
 	EnableGPUSceneSupportFlags();
-
-	if (UseGPUScene(GetScene().GetShaderPlatform(), FeatureLevel))
-	{
-		bVFRequiresPrimitiveUniformBuffer = PlatformGPUSceneUsesUniformBufferView(GetScene().GetShaderPlatform());
-	}
+	bMobileGPUScene = UseGPUScene(GetScene().GetShaderPlatform(), FeatureLevel) && PlatformGPUSceneUsesUniformBufferView(GetScene().GetShaderPlatform());
+	bVFRequiresPrimitiveUniformBuffer |= bMobileGPUScene;
 
 	if (IsAllowingApproximateOcclusionQueries())
-	{		
+	{
 		bAllowApproximateOcclusion = (bAllowApproximateOcclusion || bRenderStatic);
 	}
 
@@ -757,7 +755,7 @@ void FSkeletalMeshSceneProxy::GetStaticMeshBatch(
 	BatchElement.IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
 	BatchElement.bFetchInstanceCountFromScene = bInstancedSkinnedMesh;
 	BatchElement.NumInstances = GetInstanceDataHeader().NumInstances;
-	BatchElement.bForceInstanceCulling = true;
+	BatchElement.bForceInstanceCulling = bMobileGPUScene && VertexFactory && !VertexFactory->GetType()->SupportsGPUSkinPassThrough();
 
 	if (bUseGpuLodSelection)
 	{
@@ -811,7 +809,7 @@ void FSkeletalMeshSceneProxy::CreateBaseMeshBatch(const FSceneView* View, const 
 	BatchElement.NumInstances = GetInstanceDataHeader().NumInstances;
 	BatchElement.NumPrimitives = Section.NumTriangles;
 	BatchElement.PrimitiveUniformBuffer = GetUniformBuffer();
-	BatchElement.bForceInstanceCulling = true;
+	BatchElement.bForceInstanceCulling = bMobileGPUScene && Mesh.VertexFactory && !Mesh.VertexFactory->GetType()->SupportsGPUSkinPassThrough();
 }
 
 uint8 FSkeletalMeshSceneProxy::GetCurrentFirstLODIdx_Internal() const
