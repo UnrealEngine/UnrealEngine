@@ -51,6 +51,10 @@ extern FString GOBBOverflow1FilePath;
 extern FString GOBBOverflow2FilePath;
 extern FString GAPKFilename;
 
+// NOTE: We don't want WebRTC logic to always run. 
+// Plugins that wish to use WebRTC should provide an implementation of this method.
+extern "C" void InitWebRTCOnAndroid(JavaVM*) __attribute__((weak));
+
 FOnActivityResult FJavaWrapper::OnActivityResultDelegate;
 FOnSafetyNetAttestationResult FJavaWrapper::OnSafetyNetAttestationResultDelegate;
 FOnRouteServiceIntent FJavaWrapper::OnRouteServiceIntentDelegate;
@@ -2044,6 +2048,11 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* InJavaVM, void* InReserved)
 	OnAndroidLaunchURL = FAndroidLaunchURLDelegate::CreateStatic(&AndroidThunkCpp_LaunchURL);
 
 	FPlatformMisc::LowLevelOutputDebugString(TEXT("In the JNI_OnLoad function 5"));
+
+	if (InitWebRTCOnAndroid)
+	{
+		InitWebRTCOnAndroid(GJavaVM);
+	}
 	
 	return JNI_CURRENT_VERSION;
 }

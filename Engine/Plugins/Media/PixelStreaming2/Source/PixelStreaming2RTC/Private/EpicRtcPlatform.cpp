@@ -18,4 +18,14 @@
         }
     }
 
+
+    // WebRTC
+	#include "sdk/android/native_api/base/init.h"
+	#include "modules/utility/include/jvm_android.h"
+
+    extern "C" void InitWebRTCOnAndroid(JavaVM* InJavaVM)
+    {
+        webrtc::InitAndroid(InJavaVM);
+        webrtc::JVM::Initialize(InJavaVM);
+    }
 #endif // PLATFORM_ANDROID
