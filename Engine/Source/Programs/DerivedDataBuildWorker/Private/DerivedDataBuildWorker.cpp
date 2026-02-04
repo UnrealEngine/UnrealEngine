@@ -472,7 +472,7 @@ DERIVEDDATABUILDWORKER_API int32 BuildWorkerMain(int32 ArgC, TCHAR* ArgV[], cons
 		return 1;
 	}
 
-	UE_LOG(LogDerivedDataBuildWorker, Display, TEXT("Worker completed in %fms"), FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64()-WorkerStartTime));
+	UE_LOG(LogDerivedDataBuildWorker, Log, TEXT("Worker completed in %.3fms"), FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64()-WorkerStartTime));
 
 	return 0;
 }

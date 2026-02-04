@@ -21,6 +21,7 @@ public abstract class DerivedDataBuildWorkerTarget : TargetRules
 		bCompileICU 						= false;
 		bCompileWithAccessibilitySupport	= false;
 		bCompileWithPluginSupport			= false;
+		bEnableConfigSystem					= false;
 		bUsesSlate							= false;
 		bUseXGEController					= false;
 		bWithLiveCoding						= false;

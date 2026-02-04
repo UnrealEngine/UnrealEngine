@@ -71,8 +71,13 @@ public:
 		// Delete previous local execution state from the primary process.
 		if (GetMultiprocessId() == 0)
 		{
-			UE_LOGFMT(LogDerivedDataBuildLocalExecutor, Display, "Deleting existing local execution state from '{SandboxRoot}'.", *SandboxRoot);
-			IFileManager::Get().DeleteDirectory(*SandboxRoot, /*bRequireExists*/ false, /*bTree*/ true);
+			TStringBuilder<256> DeleteRoot(InPlace, SandboxRoot, '.', FGuid::NewGuid());
+			if (IFileManager::Get().DirectoryExists(*SandboxRoot))
+			{
+				UE_LOGFMT(LogDerivedDataBuildLocalExecutor, Display, "Deleting existing local execution state from '{SandboxRoot}'.", *SandboxRoot);
+				IFileManager::Get().Move(*DeleteRoot, *SandboxRoot);
+				IFileManager::Get().DeleteDirectory(*DeleteRoot, /*bRequireExists*/ false, /*bTree*/ true);
+			}
 		}
 
 		IModularFeatures::Get().RegisterModularFeature(IBuildWorkerExecutor::FeatureName, this);
