@@ -373,6 +373,11 @@ TAutoConsoleVariable<float> CVarTSRThinGeometryDetectionErrorMultiplier(
 	TEXT("(Default = 200)."),
 	ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<int32> CVarTSRThinGeometryDetectionAntiFlickering(
+	TEXT("r.TSR.ThinGeometryDetection.AntiFlickering"), 1,
+	TEXT("Thin geometry detection can sometimes fail. Whether the anti-flickering logic considers the thin geometry detection pass."),
+	ECVF_RenderThreadSafe);
+
 #if !UE_BUILD_OPTIMIZED_SHOWFLAGS
 
 TAutoConsoleVariable<int32> CVarTSRVisualize(
@@ -968,6 +973,7 @@ class FTSRRejectShadingCS : public FTSRConvolutionNetworkShader
 		SHADER_PARAMETER(float, ExposureOffsetFactor)
 		SHADER_PARAMETER(int32, RejectShadingMode)
 		SHADER_PARAMETER(FVector2f, TotalVariationCountInvThreshold)
+		SHADER_PARAMETER(int32, ThinGeometryAffectMoireError)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, InputMoireLumaTexture)
@@ -2960,7 +2966,10 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PassParameters->bEnableFlickeringHeuristic = FlickeringFramePeriod > 0.0f;
 		PassParameters->bPassthroughAlpha = IsPrimitiveAlphaHoldoutEnabled(View);
 		PassParameters->RejectShadingMode = CVarTSRShadingRejectionMode.GetValueOnRenderThread();
-		PassParameters->TotalVariationCountInvThreshold = FVector2f((1.0 - FMath::Pow(1.0 - 0.05 /*MinBlendFinal*/, FlickeringFramePeriod)));
+		PassParameters->TotalVariationCountInvThreshold = FVector2f(
+			(1.0 - FMath::Pow(1.0 - 0.05 /*MinBlendFinal*/, FlickeringFramePeriod)),
+			(1.0 - FMath::Pow(1.0 - 0.05 /*MinBlendFinal*/, 3.0f * FlickeringFramePeriod))); // Total variation count for thin geometry region.
+		PassParameters->ThinGeometryAffectMoireError = CVarTSRThinGeometryDetectionAntiFlickering.GetValueOnRenderThread();
 
 		PassParameters->InputTexture = PassInputs.SceneColor.Texture;
 		if (PassInputs.FlickeringInputTexture.IsValid() && FlickeringFramePeriod > 0.0f)

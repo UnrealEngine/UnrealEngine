@@ -30,6 +30,7 @@ float ExposureOffsetFactor;
 float FlickeringFramePeriod;
 uint bPassthroughAlpha;
 uint RejectShadingMode;
+int ThinGeometryAffectMoireError;
 
 // Cache the threshold at which the variation count should quick in
 float2 TotalVariationCountInvThreshold;
@@ -218,12 +219,17 @@ void ComputeMoireError(
 	tsr_tensor_halfC OriginalOpaqueInput,
 	tsr_tensor_half4 OriginalTranslucencyInput,
 	tsr_tensor_half4 PrevMoireHistory,
+#if CONFIG_THIN_GEOMETRY_DETECTION
+	tsr_tensor_half HistoryRelaxationFactor,
+	const bool bEnableThinGeometry,
+#endif
 	out tsr_tensor_half4 OutMoireHistory,
 	out tsr_tensor_half  OutMoireError)
 {
 	const tsr_half MinBlendFinal = tsr_half(0.05);
 	const tsr_half MoireEncodingError = tsr_half(rcp(127.0));
 	const tsr_half MaxPrevTotalVariationCount = tsr_half(20.0);
+     const tsr_tensor_half ValidGeometryGradientThreshold = tsr_tensor_half::Const(tsr_half(0.00007));
 
 	// Input luminance to monitor flickering from.
 	tsr_tensor_half InputLuma = GCSToSMCS(MoireInput);
@@ -295,6 +301,38 @@ void ComputeMoireError(
 			FilteredBoxMin = Min[0];
 			FilteredBoxMax = Max[0];
 		
+		#if CONFIG_THIN_GEOMETRY_DETECTION
+			// The scene can still flicker with thin geometry detection. Add thin geometry logic so that the moire error can
+			// detect the residual flickering.
+			if (bEnableThinGeometry)
+			{
+				// VGPR optimization for LerpClamp3x3()
+				HistoryRelaxationFactor = select(HistoryRelaxationFactor > tsr_tensor_half::Const(tsr_half(1.0f / 127.0f)), HistoryRelaxationFactor, tsr_tensor_half::Const(0));
+				tsr_tensor_half LerpFactorVector = HistoryRelaxationFactor;
+		
+				PLATFORM_SPECIFIC_ISOLATE
+				{
+					tsr_tensor_half ToClampBoundaryMin;
+					tsr_tensor_half ToClampBoundaryMax;
+					MinMax3x3(FilteredHistory, /*out*/ToClampBoundaryMin, /*out*/ToClampBoundaryMax);
+
+					FilteredBoxMin = lerp(FilteredBoxMin, ToClampBoundaryMin, LerpFactorVector);
+					FilteredBoxMax = lerp(FilteredBoxMax, ToClampBoundaryMax, LerpFactorVector);
+				}
+		
+				tsr_tensor_half LerpClampedHistoryInput = fastClamp(FilteredHistory, FilteredBoxMin, FilteredBoxMax);
+
+				{
+					tsr_tensor_half ToClampBoundaryMin;
+					tsr_tensor_half ToClampBoundaryMax;
+					MinMax3x3(LerpClampedHistoryInput, /*out*/ToClampBoundaryMin, /*out*/ToClampBoundaryMax);
+
+					FilteredBoxMin = select(LerpFactorVector > tsr_tensor_half::Const(0), ToClampBoundaryMin, FilteredBoxMin);
+					FilteredBoxMax = select(LerpFactorVector > tsr_tensor_half::Const(0), ToClampBoundaryMax, FilteredBoxMax);
+				}
+			}
+		#endif
+
 			InputC2BoxSize = Max[1] - Min[1];
 		}
 
@@ -374,13 +412,24 @@ void ComputeMoireError(
 	tsr_tensor_bool bGradientsAreSameSign = CurrentGradient * PrevGradient > tsr_tensor_half::Const(0.0);
 	tsr_tensor_bool bGradientsAreWithinError = or(abs(CurrentGradient) < MoireEncodingErrors, abs(PrevGradient) < MoireEncodingErrors);
 	//bool bCurrentGradientSubstentialEnough = abs(LocalCurrentGradient) > View.GeneralPurposeTweak * abs(LocalPrevGradient); // - 2.0 * MoireEncodingError;
+	
+	#if CONFIG_THIN_GEOMETRY_DETECTION
+	tsr_tensor_bool bGradientsAreThinGeometryRegion = tsr_tensor_bool::Const(false);
+	if (bEnableThinGeometry)
+	{
+		tsr_tensor_bool bIsPotentialGeometryFlickering = HistoryRelaxationFactor > tsr_tensor_half::Const(0.0);
+		tsr_tensor_bool bAnyGradient = or(abs(CurrentGradient) > ValidGeometryGradientThreshold,abs(PrevGradient) > ValidGeometryGradientThreshold);
+		bGradientsAreThinGeometryRegion = and(and(bIsPotentialGeometryFlickering, bAnyGradient), bGradientsAreWithinError);
+		bGradientsAreWithinError = select(bGradientsAreThinGeometryRegion, tsr_tensor_bool::Const(false), bGradientsAreWithinError);
+	}
+	#endif
+	
 	tsr_tensor_bool bCameraCuts = tsr_tensor_bool::Const(bool(bCameraCut));
 	tsr_tensor_half IsFlicker = select(or(
 			or(bGradientsAreSameSign,
 			bGradientsAreWithinError),
 			//!bCurrentGradientSubstentialEnough ||
 			bCameraCuts), tsr_tensor_half::Const(0.0), tsr_tensor_half::Const(tsr_half(1.0)));
-
 
 	// Compute the total variation of the gradient over time.
 	tsr_tensor_half GradientVariation = min(abs(PrevGradient), abs(CurrentGradient)) * IsFlicker;
@@ -414,15 +463,23 @@ void ComputeMoireError(
 	tsr_tensor_half QuantizedNewTotalVariationCount = floor(NewTotalVariationCount * (tsr_half(255.0) / MaxPrevTotalVariationCount)) * (MaxPrevTotalVariationCount / tsr_half(255.0));
 	NewTotalVariation = NewTotalVariation * QuantizedNewTotalVariationCount * SafeRcp(NewTotalVariationCount);
 
-	// Compute the final luminance 
-	#if 1
-		tsr_tensor_half CountFadeIn = saturate(NewTotalVariationCount * tsr_half(TotalVariationCountInvThreshold[0]) - tsr_half(0.5));
+	// Compute the final luminance
+	#if CONFIG_THIN_GEOMETRY_DETECTION
+		const tsr_tensor_half TotalVariationCountInvThresholdDefault = tsr_tensor_half::Const(tsr_half(TotalVariationCountInvThreshold[0]));
+		const tsr_tensor_half TotalVariationCountInvThresholdThinGeo = tsr_tensor_half::Const(tsr_half(TotalVariationCountInvThreshold[1]));
+		
+		tsr_tensor_half TotalVariationCountInvThresholds = select(bGradientsAreThinGeometryRegion, TotalVariationCountInvThresholdThinGeo, TotalVariationCountInvThresholdDefault);
 	#else
-		tsr_tensor_half CountFadeIn = saturate(NewTotalVariationCount - rcp(tsr_half(TotalVariationCountInvThreshold[0])));
+		tsr_tensor_half TotalVariationCountInvThresholds = tsr_tensor_half::Const(tsr_half(TotalVariationCountInvThreshold[0]));
 	#endif
 
-	OutMoireError = (abs(NewTotalVariation * SafeRcp(NewTotalVariationCount)) + NewTotalVariationCount * MoireEncodingError) *
-CountFadeIn;
+	#if 1
+		tsr_tensor_half CountFadeIn = saturate(NewTotalVariationCount * TotalVariationCountInvThresholds - tsr_half(0.5));
+	#else
+		tsr_tensor_half CountFadeIn = saturate(NewTotalVariationCount - rcp(TotalVariationCountInvThresholds));
+	#endif
+
+	OutMoireError = (abs(NewTotalVariation * SafeRcp(NewTotalVariationCount)) + NewTotalVariationCount * MoireEncodingError) * CountFadeIn;
 	
 	OutMoireHistory = Concatenate( 
 						Concatenate(FinalFlickeringHistory, NewGradient * tsr_half(127.0 / 255.0) + tsr_half(127.0 / 255.0)),

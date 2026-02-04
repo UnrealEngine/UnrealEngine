@@ -461,7 +461,9 @@ void RejectShadingCS(
 	{
 		Debug[DebugId].SetAllElements(0.0);
 	}
-		
+	#if CONFIG_THIN_GEOMETRY_DETECTION
+	bool bApplyThinGeometryRelaxation = false;
+	#endif	
 	// Analyses the moire pattern overtime.
 	tsr_tensor_half  MoireError;
 	#if CONFIG_MOIRE_DETECTION
@@ -491,7 +493,18 @@ void RejectShadingCS(
 				/* out */ PrevMoireHistory,
 				/* out */ bIsStatic);
 		}
-	
+		
+		#if CONFIG_THIN_GEOMETRY_DETECTION
+		tsr_tensor_half ThinGeometryRelaxationFactor = tsr_tensor_half::Const(0);
+		if (ThinGeometryAffectMoireError)
+		{
+			tsr_tensor_short2 PixelPos = ComputePixelPos();
+			tsr_tensor_bool IsThinGeometryRegion;
+			FetchThinGeometryEdge(PixelPos, ThinGeometryRelaxationFactor, IsThinGeometryRegion);
+			bApplyThinGeometryRelaxation = AnyThread(AnyComponent(ThinGeometryRelaxationFactor > tsr_tensor_half::Const(0)));
+		}
+		#endif
+
 		tsr_tensor_half4 MoireHistory;
 		ComputeMoireError(
 			bIsDisoccluded,
@@ -500,6 +513,10 @@ void RejectShadingCS(
 			OriginalOpaqueInput,
 			OriginalTranslucencyInput,
 			PrevMoireHistory,
+		#if CONFIG_THIN_GEOMETRY_DETECTION
+			ThinGeometryRelaxationFactor,
+			bApplyThinGeometryRelaxation,
+		#endif
 			/* out */ MoireHistory,
 			/* out */ MoireError);
 
@@ -625,13 +642,20 @@ void RejectShadingCS(
 	tsr_tensor_half RejectionClampBlend = tsr_tensor_half::Const(1.0);
 	tsr_tensor_bool bAliasingIsVisible = tsr_tensor_bool::Const(false);
 #if CONFIG_THIN_GEOMETRY_DETECTION
-	bool bApplyThinGeometryRelaxation = false;
 	tsr_tensor_half ThinGeometryRelaxationFactor = tsr_tensor_half::Const(0);
 	{
 		tsr_tensor_short2 PixelPos = ComputePixelPos();
 		tsr_tensor_bool IsThinGeometryRegion;
-		FetchThinGeometryEdge(PixelPos, ThinGeometryRelaxationFactor, IsThinGeometryRegion);
-		bApplyThinGeometryRelaxation = AnyThread(AnyComponent(ThinGeometryRelaxationFactor > tsr_tensor_half::Const(0)));
+		#if CONFIG_MOIRE_DETECTION
+			BRANCH
+			if (bApplyThinGeometryRelaxation)
+			{
+				FetchThinGeometryEdge(PixelPos, ThinGeometryRelaxationFactor, IsThinGeometryRegion);
+			}
+		#else
+			FetchThinGeometryEdge(PixelPos, ThinGeometryRelaxationFactor, IsThinGeometryRegion);
+			bApplyThinGeometryRelaxation = AnyThread(AnyComponent(ThinGeometryRelaxationFactor > tsr_tensor_half::Const(0)));
+		#endif
 	}
 #endif
 	#if CONFIG_HISTORY_RESURRECTION
@@ -684,7 +708,7 @@ void RejectShadingCS(
 			/* HistoryC2 = */  ClampedHistory,
 			/* MoireError = */ MoireError,
 #if CONFIG_THIN_GEOMETRY_DETECTION
-			ThinGeometryRelaxationFactor ,
+			ThinGeometryRelaxationFactor,
 			bApplyThinGeometryRelaxation,
 #endif
 			/* bEnableMoireError = */ CONFIG_MOIRE_DETECTION != 0 && bEnableFlickeringHeuristic != 0,
