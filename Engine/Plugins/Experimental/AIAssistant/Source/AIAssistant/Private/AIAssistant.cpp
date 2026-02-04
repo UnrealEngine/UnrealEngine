@@ -19,6 +19,7 @@
 #include "AIAssistantSlateQuerier.h"
 #include "AIAssistantStyle.h"
 #include "AIAssistantWebBrowser.h"
+#include "AIAssistantFileLockManager.h"
 
 #define LOCTEXT_NAMESPACE "FAIAssistantModule"
 
@@ -80,10 +81,15 @@ static const FName AIAssistantTabName("AIAssistant");
 	if (GEditor)
 	{
 		RegisterStatusBarPanelDrawerSummon();
+		UE::AIAssistant::FFileLockManager::RegisterWithEditor();
 	}
 	else
 	{
 		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAIAssistantModule::RegisterStatusBarPanelDrawerSummon);
+		FCoreDelegates::OnPostEngineInit.AddLambda([]()
+		{
+			UE::AIAssistant::FFileLockManager::RegisterWithEditor();
+		});
 	}
 
 	// Some scenarios, like commandlets, don't have slate initialized
@@ -114,6 +120,8 @@ static const FName AIAssistantTabName("AIAssistant");
 	FAIAssistantStyle::Shutdown();
 
 	FAIAssistantCommands::Unregister();
+	
+	UE::AIAssistant::FFileLockManager::UnregisterFromEditor();
 
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(AIAssistantTabName);
 }
