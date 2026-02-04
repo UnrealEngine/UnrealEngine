@@ -105,6 +105,13 @@ void FVerseStringProperty::AddReferencedObjects(FReferenceCollector& Collector)
 	}
 }
 
+void FVerseStringProperty::PostDuplicate(const FField& InField)
+{
+	const FVerseStringProperty* Source = CastFieldChecked<FVerseStringProperty>(&InField);
+	Inner = CastFieldChecked<FProperty>(FField::Duplicate(Source->Inner, this));
+	Super::PostDuplicate(InField);
+}
+
 void FVerseStringProperty::AddCppProperty(FProperty* Property)
 {
 	check(Property);

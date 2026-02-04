@@ -44,6 +44,7 @@ public:
 	// FField interface
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	UE_API virtual void PostDuplicate(const FField& InField) override;
 	UE_API virtual void AddCppProperty(FProperty* Property) override;
 	// End of FField interface
 
