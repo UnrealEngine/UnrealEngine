@@ -1032,8 +1032,9 @@ public:
 	UE_DEPRECATED(5.8, "Experimental bEnableExecWire is no longer supported.")
 	UPROPERTY(EditAnywhere, Category = Material)
 	uint8 bEnableExecWire : 1;
-
-	UPROPERTY(EditAnywhere, Category = Material)
+	
+	/** when true, the new material translator is used to translate this material */
+	UPROPERTY(EditAnywhere, Category = Material, meta=(DisplayName="Enable new material translator"))
 	uint8 bEnableNewHLSLGenerator : 1;
 
 	/** when true, the material casts ray tracing shadows. */
