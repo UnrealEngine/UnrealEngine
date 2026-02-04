@@ -29,7 +29,7 @@ FJiraService::FJiraService(const FJiraParameters& InJiraSettings, const int32 In
 		LoadJiraIssues();
 		if (ServiceProvider.Pin()->GetService<FCredentialsService>()->HasJiraCredentials())
 		{
-			FetchJiraTickets(true);
+			FetchJiraTickets(true, true);
 		}
 	}
 }
@@ -104,14 +104,14 @@ void FJiraService::ObtainOAuth(TFunction<void(bool)> InCallback)
 	}
 }
 
-bool FJiraService::FetchJiraTickets(bool InForce)
+bool FJiraService::FetchJiraTickets(bool InForce, bool bInFailSilently)
 {
 	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<FCredentialsService>();
 	if(CredentialsService->HasJiraCredentials() && !Definition.ServerAddress.IsEmpty() && !Definition.bDisableJira)
 	{
 		if (InForce || JiraIssues.Num() == 0)
 		{
-			QueryIssues();
+			QueryIssues(bInFailSilently);
 			return true;
 		}
 	}
@@ -124,7 +124,7 @@ void FJiraService::Reset()
 	JiraIssues.Reset();
 }
 
-void FJiraService::QueryIssues()
+void FJiraService::QueryIssues(bool bInFailSilently)
 {
 	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<FCredentialsService>();
 	if(JiraRequest.IsValid() || Definition.bDisableJira || !CredentialsService->HasJiraCredentials())
@@ -135,8 +135,7 @@ void FJiraService::QueryIssues()
 	FHttpModule& HttpModule = FModuleManager::GetModuleChecked<FHttpModule>("HTTP");
 	JiraRequest = HttpModule.Get().CreateRequest();
 	
-	JiraRequest->OnProcessRequestComplete().BindRaw(this, &FJiraService::QueryIssues_HttpRequestComplete);
-
+	JiraRequest->OnProcessRequestComplete().BindLambda([this, bInFailSilently](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) { QueryIssues_HttpRequestComplete(HttpRequest, HttpResponse, bSucceeded, bInFailSilently); });
 
 	FString Url;
 	if (Definition.OAuthClientId.IsEmpty())
@@ -157,7 +156,7 @@ void FJiraService::QueryIssues()
 	JiraRequest->ProcessRequest();
 }
 
-void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
+void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded, bool bFailSilently)
 {
 	JiraRequest = nullptr;
 	bOngoingRequest = false;
@@ -225,7 +224,14 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 		}
 		else
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Jira Request failed with error code %d, please make sure you're logging with the right credentials. if your Okta password expired recently, make sure you log into JIRA via browser at least once."), HttpResponse->GetResponseCode());
+			if (bFailSilently)
+			{
+				UE_LOG(LogSubmitToolDebug, Error, TEXT("Suppressed Log: Jira Request failed with error code %d, please make sure you're logging with the right credentials. if your Okta password expired recently, make sure you log into JIRA via browser at least once."), HttpResponse->GetResponseCode());
+			}
+			else
+			{
+				UE_LOG(LogSubmitTool, Error, TEXT("Jira Request failed with error code %d, please make sure you're logging with the right credentials. if your Okta password expired recently, make sure you log into JIRA via browser at least once."), HttpResponse->GetResponseCode());
+			}
 			CredentialsService->InvalidateCredentials();
 		}
 	}

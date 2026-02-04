@@ -32,7 +32,7 @@ public:
 	~FJiraService();
 	void ObtainOAuth(TFunction<void(bool)> InCallback);
 
-	bool FetchJiraTickets(bool InForce = false);
+	bool FetchJiraTickets(bool InForce = false, bool bInFailSilently = false);
 	void Reset();
 
 	const TMap<FString, FJiraIssue>& GetIssues() { return this->JiraIssues; }
@@ -48,8 +48,8 @@ public:
 	void GetIssueAndCreateServiceDeskRequest(const FString& Key, const FString& Description, const FString& SwarmURL, const FString& InCurrentStream, const TMap<FString, TSharedPtr<FIntegrationOptionBase>>& InIntegrationOptions, const FOnBooleanValueChanged OnComplete);
 	void CreateServiceDeskRequest(TSharedPtr<FJsonObject> InBaseJiraJsonObject, const FString& Description, const FString& SwarmURL, const FString& InCurrentStream, const TMap<FString, TSharedPtr<FIntegrationOptionBase>>& InIntegrationOptions, const FOnBooleanValueChanged OnComplete);
 private:
-	void QueryIssues();
-	void QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded);
+	void QueryIssues(bool bInFailSilently = false);
+	void QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded, bool bFailSilently);
 
 	bool ParseJsonObject(const TSharedPtr<FJsonObject>* InJsonObject, FJiraIssue& OutJiraIssue) const;
 
