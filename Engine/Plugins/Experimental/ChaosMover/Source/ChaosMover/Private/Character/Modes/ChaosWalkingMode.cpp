@@ -57,7 +57,7 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosWalkingMode"));
+		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosWalkingMode. Check you have a Chaos Backend"));
 		return;
 	}
 
@@ -226,7 +226,7 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosWalkingMode"));
+		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosWalkingMode. Check you have a Chaos Backend"));
 		return;
 	}
 

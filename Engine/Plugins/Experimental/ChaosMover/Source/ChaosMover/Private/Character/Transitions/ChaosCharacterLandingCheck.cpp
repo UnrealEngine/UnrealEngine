@@ -23,9 +23,13 @@ UChaosCharacterLandingCheck::UChaosCharacterLandingCheck(const FObjectInitialize
 
 FTransitionEvalResult UChaosCharacterLandingCheck::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
-	check(Simulation);
-
 	FTransitionEvalResult EvalResult;
+
+	if (!Simulation)
+	{
+		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterLandingCheck. Check you have a Chaos Backend"));
+		return EvalResult;
+	}
 
 	const FMoverTickStartData& StartState = Params.StartState;
 
@@ -90,20 +94,23 @@ FTransitionEvalResult UChaosCharacterLandingCheck::Evaluate_Implementation(const
 
 void UChaosCharacterLandingCheck::Trigger_Implementation(const FSimulationTickParams& Params)
 {
-	// Add a landed event to the simulation (will be broadcast on GT during post sim)
-	if (UChaosMoverSimulation* Sim = GetSimulation_Mutable())
+	if (!Simulation)
 	{
-		if (const UMoverBlackboard* Blackboard = Sim->GetBlackboard())
+		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterLandingCheck. Check you have a Chaos Backend"));
+		return;
+	}
+
+	// Add a landed event to the simulation (will be broadcast on GT during post sim)
+	if (const UMoverBlackboard* Blackboard = Simulation->GetBlackboard())
+	{
+		FFloorCheckResult FloorResult;
+		if (Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult))
 		{
-			FFloorCheckResult FloorResult;
-			if (Blackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult))
+			const TSharedPtr<FLandedEventData> LandedEventData = AllocLandedEventData();
+			if (LandedEventData.IsValid())
 			{
-				const TSharedPtr<FLandedEventData> LandedEventData = AllocLandedEventData();
-				if (LandedEventData.IsValid())
-				{
-					PopulateLandedEventData(Params, FloorResult, *LandedEventData);
-					Sim->AddEvent(LandedEventData);
-				}
+				PopulateLandedEventData(Params, FloorResult, *LandedEventData);
+				Simulation->AddEvent(LandedEventData);
 			}
 		}
 	}

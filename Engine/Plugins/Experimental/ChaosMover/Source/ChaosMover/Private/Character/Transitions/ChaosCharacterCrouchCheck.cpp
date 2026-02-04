@@ -110,7 +110,7 @@ FTransitionEvalResult UChaosCharacterCrouchCheck::Evaluate_Implementation(const 
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterCrouchCheck"));
+		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterCrouchCheck. Check you have a Chaos Backend"));
 		return EvalResult;
 	}
 
@@ -159,6 +159,12 @@ FTransitionEvalResult UChaosCharacterCrouchCheck::Evaluate_Implementation(const 
 
 void UChaosCharacterCrouchCheck::Trigger_Implementation(const FSimulationTickParams& TickParams)
 {
+	if (!Simulation)
+	{
+		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterCrouchCheck. Check you have a Chaos Backend"));
+		return;
+	}
+
 	if (bTriggerCrouch)
 	{
 		Crouch(TickParams);

@@ -41,10 +41,15 @@ FTransitionEvalResult UChaosCharacterFallingCheck::Evaluate_Implementation(const
 
 	if (TransitionToFallingMode.IsNone())
 	{
+		UE_LOG(LogChaosMover, Warning, TEXT("No TransitionToFallingMode set on UChaosCharacterFallingCheck."));
 		return EvalResult;
 	}
 	
-	check(Simulation);
+	if (!Simulation)
+	{
+		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterFallingCheck. Check you have a Chaos Backend"));
+		return EvalResult;
+	}
 
 	const FMoverTickStartData& StartState = Params.StartState;
 

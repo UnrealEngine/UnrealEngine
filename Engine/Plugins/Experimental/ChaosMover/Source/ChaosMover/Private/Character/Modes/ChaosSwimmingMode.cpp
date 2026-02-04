@@ -32,10 +32,12 @@ void UChaosSwimmingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 {
 	QUICK_SCOPE_CYCLE_COUNTER(ChaosSwimmingMode_GenerateMove);
 
-	if (!ensureMsgf(Simulation, TEXT("No Simulation set on ChaosSwimmingMode")))
+	if (!Simulation)
 	{
+		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosSwimmingMode. Check you have a Chaos Backend"));
 		return;
 	}
+
 	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!ensureMsgf(DefaultSimInputs, TEXT("ChaosSwimmingMode requires FChaosMoverSimulationDefaultInputs")))
 	{
@@ -242,10 +244,12 @@ void UChaosSwimmingMode::SimulationTick_Implementation(const FSimulationTickPara
 {
 	QUICK_SCOPE_CYCLE_COUNTER(ChaosSwimmingMode_SimulationTick);
 
-	if (!ensureMsgf(Simulation, TEXT("No Simulation set on ChaosSwimmingMode")))
+	if (!Simulation)
 	{
+		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosSwimmingMode. Check you have a Chaos Backend"));
 		return;
-	}	
+	}
+
 	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!ensureMsgf(DefaultSimInputs != nullptr, TEXT("No FChaosMoverSimulationDefaultInputs in UChaosSwimmingMode::SimulationTick_Implementation, skipping")))
 	{

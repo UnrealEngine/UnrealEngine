@@ -23,9 +23,13 @@ UChaosCharacterWaterCheck::UChaosCharacterWaterCheck(const FObjectInitializer& O
 
 FTransitionEvalResult UChaosCharacterWaterCheck::Evaluate_Implementation(const FSimulationTickParams& Params) const
 {
-	check(Simulation);
-
 	FTransitionEvalResult EvalResult;
+
+	if (!Simulation)
+	{
+		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterWaterCheck. Check you have a Chaos Backend"));
+		return EvalResult;
+	}
 
 	const FMoverTickStartData& StartState = Params.StartState;
 

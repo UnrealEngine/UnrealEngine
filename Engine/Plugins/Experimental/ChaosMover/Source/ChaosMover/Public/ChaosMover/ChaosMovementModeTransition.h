@@ -36,6 +36,10 @@ public:
 		Simulation = InSimulation;
 	}
 
+#if WITH_EDITOR
+	CHAOSMOVER_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+#endif // WITH_EDITOR
+
 protected:
 	UChaosMoverSimulation* Simulation;
 };

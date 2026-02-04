@@ -7,8 +7,6 @@
 
 #include "ChaosMovementMode.generated.h"
 
-#define UE_API CHAOSMOVER_API
-
 class UChaosMoverSimulation;
 namespace Chaos
 {
@@ -31,7 +29,7 @@ class UChaosMovementMode : public UBaseMovementMode
 	GENERATED_BODY()
 
 public:
-	UE_API UChaosMovementMode(const FObjectInitializer& ObjectInitializer);
+	CHAOSMOVER_API UChaosMovementMode(const FObjectInitializer& ObjectInitializer);
 
 	UFUNCTION(BlueprintPure, Category = ChaosMover)
 	const UChaosMoverSimulation* GetSimulation() const
@@ -39,7 +37,7 @@ public:
 		return Simulation;
 	}
 
-	UE_API void SetSimulation(UChaosMoverSimulation* InSimulation);
+	CHAOSMOVER_API void SetSimulation(UChaosMoverSimulation* InSimulation);
 
 	// Whether this movement mode is relative to a basis transform
 	virtual bool UsesMovementBasisTransform() const
@@ -60,6 +58,10 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Collision Settings")
 	EChaosMoverIgnoredCollisionMode IgnoredCollisionMode = EChaosMoverIgnoredCollisionMode::DisableCollisionsWithIgnored;
+
+#if WITH_EDITOR
+	CHAOSMOVER_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+#endif // WITH_EDITOR
 
 protected:
 	UChaosMoverSimulation* Simulation;

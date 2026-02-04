@@ -46,7 +46,7 @@ void UChaosCharacterLaunchCheck::Trigger_Implementation(const FSimulationTickPar
 {
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterLaunchCheck"));
+		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterLaunchCheck. Check you have a Chaos Backend"));
 		return;
 	}
 

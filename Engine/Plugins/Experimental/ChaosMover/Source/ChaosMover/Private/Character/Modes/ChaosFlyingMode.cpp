@@ -30,7 +30,7 @@ void UChaosFlyingMode::GenerateMove_Implementation(const FMoverTickStartData& St
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosFlyingMode"));
+		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosFlyingMode. Check you have a Chaos Backend"));
 		return;
 	}
 
@@ -114,7 +114,7 @@ void UChaosFlyingMode::SimulationTick_Implementation(const FSimulationTickParams
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosFlyingMode"));
+		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosFlyingMode. Check you have a Chaos Backend"));
 		return;
 	}
 
