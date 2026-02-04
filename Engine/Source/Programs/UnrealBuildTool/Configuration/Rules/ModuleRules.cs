@@ -309,6 +309,7 @@ namespace UnrealBuildTool
 			MM,
 		}
 
+#pragma warning disable CA1034 // Nested types should not be visible - preserve API of APIs exposed to Rules files
 		/// <summary>
 		/// Information about a file which is required by the target at runtime, and must be moved around with it.
 		/// </summary>
@@ -609,6 +610,7 @@ namespace UnrealBuildTool
 				Include = include;
 			}
 		}
+#pragma warning restore CA1034
 
 		/// <summary>
 		/// Name of this module

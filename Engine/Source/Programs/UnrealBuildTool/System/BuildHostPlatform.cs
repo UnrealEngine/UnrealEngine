@@ -73,6 +73,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public abstract string BinarySuffix { get; }
 
+#pragma warning disable CA1034 // Nested types should not be visible - preserve API of APIs exposed to UAT
 		/// <summary>
 		/// Class that holds information about a running process
 		/// </summary>
@@ -124,6 +125,7 @@ namespace UnrealBuildTool
 			/// <inheritdoc/>
 			public override string? ToString() => $"{Name}, {Filename}";
 		}
+#pragma warning restore CA1034
 
 		/// <summary>
 		/// Gets all currently running processes.

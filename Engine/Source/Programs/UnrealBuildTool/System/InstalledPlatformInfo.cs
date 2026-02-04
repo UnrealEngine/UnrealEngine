@@ -55,6 +55,7 @@ namespace UnrealBuildTool
 	/// </summary>
 	public static class InstalledPlatformInfo
 	{
+#pragma warning disable CA1034 // Nested types should not be visible - preserve API of APIs exposed to UAT
 		/// <summary>
 		/// Information about a single installed platform configuration
 		/// </summary>
@@ -116,6 +117,7 @@ namespace UnrealBuildTool
 				bCanBeDisplayed = bInCanBeDisplayed;
 			}
 		}
+#pragma warning restore CA1034
 
 		private static readonly List<InstalledPlatformConfiguration>? InstalledPlatformConfigurations;
 

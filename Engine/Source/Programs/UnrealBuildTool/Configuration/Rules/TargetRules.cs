@@ -569,6 +569,7 @@ namespace UnrealBuildTool
 	/// </summary>
 	public abstract partial class TargetRules
 	{
+#pragma warning disable CA1034 // Nested types should not be visible - preserve API of APIs exposed to Rules files
 		/// <summary>
 		/// Static class wrapping constants aliasing the global TargetType enum.
 		/// </summary>
@@ -599,6 +600,7 @@ namespace UnrealBuildTool
 			/// </summary>
 			public const global::UnrealBuildTool.TargetType Program = global::UnrealBuildTool.TargetType.Program;
 		}
+#pragma warning restore CA1034
 
 		/// <summary>
 		/// The name of this target

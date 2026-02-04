@@ -16,6 +16,7 @@ namespace UnrealBuildTool
 	/// </summary>
 	public static class EncryptionAndSigning
 	{
+#pragma warning disable CA1034 // Nested types should not be visible - preserve API of APIs exposed to UAT
 		/// <summary>
 		/// Wrapper class for a single RSA key
 		/// </summary>
@@ -211,6 +212,7 @@ namespace UnrealBuildTool
 				return false;
 			}
 		}
+#pragma warning restore CA1034
 
 		/// <summary>
 		/// Helper class for formatting incoming hex signing key strings

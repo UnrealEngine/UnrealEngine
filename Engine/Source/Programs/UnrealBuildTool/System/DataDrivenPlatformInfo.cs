@@ -14,6 +14,7 @@ namespace UnrealBuildTool
 	/// </summary>
 	public static class DataDrivenPlatformInfo
 	{
+#pragma warning disable CA1034 // Nested types should not be visible - preserve API of APIs exposed to UAT
 		/// <summary>
 		/// All data driven information about a platform
 		/// </summary>
@@ -58,7 +59,8 @@ namespace UnrealBuildTool
 			/// The raw DataDrivenPlatformInfo.ini file
 			/// </summary>
 			public ConfigFile? PlatformConfig = null;
-		};
+		}
+#pragma warning restore CA1034
 
 		static IReadOnlyDictionary<string, ConfigDataDrivenPlatformInfo>? PlatformInfos = null;
 		static readonly object LockObject = new object();

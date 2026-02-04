@@ -468,6 +468,7 @@ namespace UnrealBuildTool
 			System.IO.File.SetAttributes(InFilePath, System.IO.File.GetAttributes(InFilePath) & ~FileAttributes.ReadOnly);
 		}
 
+#pragma warning disable CA1034 // Nested types should not be visible - preserve API of APIs exposed to Rules files
 #pragma warning disable 8618
 		/// <summary>
 		/// Test metadata class.
@@ -606,5 +607,6 @@ namespace UnrealBuildTool
 #pragma warning restore CA2227
 		}
 #pragma warning restore 8618
+#pragma warning restore CA1034
 	}
 }
