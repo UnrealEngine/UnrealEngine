@@ -38,6 +38,16 @@ TRelativeBodyClass* FindExactTypeBodyModifier(UAnimationModifiersAssetUserData* 
 	return nullptr;
 }
 
+void URelativeBodyAnimBlueprintFunctions::SetPropAttachBone(UPARAM(ref) FPropsInfo& Info, FName AttachBoneName)
+{
+	Info.AttachBone = AttachBoneName;
+}
+
+FName URelativeBodyAnimBlueprintFunctions::GetPropAttachBone(const FPropsInfo& Info)
+{
+	return Info.AttachBone.BoneName;
+}
+
 void URelativeBodyAnimBlueprintFunctions::BulkUpdateRelativeBodyModifiers(TArray<UAnimSequenceBase*>& AnimationList, const FRelativeBodyAnimModifierOptions& Options)
 {
 	FScopedSlowTask ApplyModifiersTask(static_cast<float>(AnimationList.Num()), LOCTEXT("BulkUpdateProgress", "Updating and applying modifier to animation list"));

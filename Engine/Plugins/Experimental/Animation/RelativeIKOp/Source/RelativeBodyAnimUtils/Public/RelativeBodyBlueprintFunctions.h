@@ -69,6 +69,12 @@ class RELATIVEBODYANIMUTILS_API URelativeBodyAnimBlueprintFunctions : public UBl
 public:
 	
 	UFUNCTION(BlueprintCallable, Category = "Anim Modifier")
+	static void SetPropAttachBone(UPARAM(ref) FPropsInfo& Info, FName AttachBoneName);
+	
+	UFUNCTION(BlueprintCallable, Category = "Anim Modifier")
+	static FName GetPropAttachBone(const FPropsInfo& Info);
+	
+	UFUNCTION(BlueprintCallable, Category = "Anim Modifier")
 	static void BulkUpdateRelativeBodyModifiers(UPARAM(ref) TArray<UAnimSequenceBase*>& AnimationList, const FRelativeBodyAnimModifierOptions& Options);
 	
 	UFUNCTION(BlueprintCallable, Category = "Anim Modifier")
