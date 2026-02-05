@@ -58,7 +58,7 @@ UBlueprintGraphEditor* UBlueprintGraphEditor::CreateAndEditFunctionGraph(UBluepr
 	return GraphEditor;
 }
 
-UBlueprintGraphEditor* UBlueprintGraphEditor::GetGraphEditor(UBlueprint* InBlueprint, FName GraphName)
+UBlueprintGraphEditor* UBlueprintGraphEditor::GetGraphEditorByName(UBlueprint* InBlueprint, FName GraphName)
 {
 	const auto FindGraphByName = [](const TArray<UEdGraph*>& GraphList, FName Name)
 	{
@@ -84,6 +84,26 @@ UBlueprintGraphEditor* UBlueprintGraphEditor::GetGraphEditor(UBlueprint* InBluep
 	UBlueprintGraphEditor* GraphEditor = NewObject<UBlueprintGraphEditor>();
 	GraphEditor->Blueprint = InBlueprint;
 	GraphEditor->Graph = *FoundGraph;
+	return GraphEditor;
+}
+
+UBlueprintGraphEditor* UBlueprintGraphEditor::GetGraphEditor(UEdGraph* InGraph)
+{
+	if(!InGraph)
+	{
+		UE_LOGFMT(LogBlueprint, Error, "Cannot make a graph editor for a null graph");
+		return nullptr;
+	}
+
+	UBlueprint* BP = FBlueprintEditorUtils::FindBlueprintForGraph(InGraph);
+	if(!BP)
+	{
+		UE_LOGFMT(LogBlueprint, Error, "Provided graph is not part of a blueprint: {GraphName}", InGraph->GetPathName());
+	}
+	
+	UBlueprintGraphEditor* GraphEditor = NewObject<UBlueprintGraphEditor>();
+	GraphEditor->Blueprint = BP;
+	GraphEditor->Graph = InGraph;
 	return GraphEditor;
 }
 

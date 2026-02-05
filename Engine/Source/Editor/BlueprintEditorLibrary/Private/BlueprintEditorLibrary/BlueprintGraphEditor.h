@@ -63,8 +63,12 @@ public:
 	
 	/** returns a new UBlueprintGraphEditor for a graph in InBlueprint named GraphName - useful for editing graphs that already exist */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	static UBlueprintGraphEditor* GetGraphEditor(UBlueprint* InBlueprint, FName GraphName);
-	
+	static UBlueprintGraphEditor* GetGraphEditorByName(UBlueprint* InBlueprint, FName GraphName);
+
+	/** returns a new UBlueprintGraphEditor for the provided graph - useful for editing graphs that already exist */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	static UBlueprintGraphEditor* GetGraphEditor(UEdGraph* InGraph);
+
 	/**
 	 * Lists all nodes in the graph
 	 */
