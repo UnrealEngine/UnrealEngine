@@ -118,6 +118,10 @@ struct FPinBoneSettings
 	// The method used to calculate the rotation of the bone.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit))
 	EPinBoneRotationMode RotationMode = EPinBoneRotationMode::CopyGlobalRotation;
+	
+	// Alpha between primary and secondary pair distance relationship
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit))
+	double PropScalar = 1.0;
 };
 
 UENUM()
@@ -133,6 +137,8 @@ struct FRelativeIKFrameBoneConstraint
 	ERelativeIKFrameBoneConstraintType ConstraintType;
 	
 	double Weight;
+	double FeasibilityWeight;
+	FVector ContactOffset;
 	FVector Offset;
 
 	FRelativeIKFrameBoneConstraint()
@@ -171,7 +177,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	
 	// Maximum distance for which prop-floor info is baked
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.0"))
-    double FloorConstraintScaler = 10.00;
+    double FloorConstraintScalar = 10.00;
 	
 	// List of bones to pin. Should include all attach bones that may be affected by relative ik bake data 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Settings", meta=(ReinitializeOnEdit))
@@ -253,9 +259,31 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
 	bool bMultiBoneSolve = true;
 	
-	// Regularization additive constant for stabilizing multibone solve
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0", ClampMax = "1"))
-	double MultiBoneRegularization = 0.0;
+	// Regularization additive constant for stabilizing multibone solve, the higher the body bones will stay at original position
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0.001"))
+	double MultiBoneRegularization = 0.001;
+
+		
+	// Add Props scale as a parameter for optimization
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Scaling")
+	bool bSolveWithPropScale = false;
+	
+	// Props scalar change ratio which allow to change per frame
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Scaling", meta=(ClampMin = "0.0001", ClampMax = "10"))
+	double PropScalarLearningRate = 0.001;
+	
+	// Test Parameter for prop scalar range allow to change, it will clamp prop scalar between [PinPropBone.Propscalar-PropScalarRange, PinPropBone.Propscalar+PropScalarRange]
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Scaling", meta=(ClampMin = "0", ClampMax = "10"))
+	double PropScalarRange = 0.25;
+	
+	// Regularization additive constant for stabilizing prop bone position, the higher the prop bones will stay at original position
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Scaling", meta=(ClampMin = "0.001"))
+	double PropScalarBoneRegularization = 1;
+	
+	// Regularization additive constant for stabilizing prop bone scalar, the higher the prop bones will stay at original Propscalar set in PinPropBone Settings 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Scaling", meta=(ClampMin = "0.001"))
+	double PropScalarDamping = 500;
+
 	
 	// Distance blend body pairs towards each contact position if both can move
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
@@ -336,6 +364,8 @@ private:
 		FTransform SourceLocalRefTfm;
 		FTransform TargetLocalRefTfm;
 		FQuat RefRotDelta;
+		
+		double PropScalar;
 	};
 	
 	void InitializePinData(const FIKRetargetProcessor& Processor);
@@ -378,6 +408,12 @@ private:
 		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
 	
 	void ApplyMatrixBodyPairTargets(
+		TArray<FIKRigGoal>& OutIKGoals,
+		const TArray<FTransform>& TargetPose,
+		FDebugRelativeIKDrawInfo& DebugInfo,
+		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
+	
+	void ApplyMatrixBodyPairTargetsWithPropScale(
 		TArray<FIKRigGoal>& OutIKGoals,
 		const TArray<FTransform>& TargetPose,
 		FDebugRelativeIKDrawInfo& DebugInfo,
@@ -531,6 +567,8 @@ private:
 	TArray<FName> CachePinSourcePropBones;
 	TArray<FRelativeIKPinBoneData> CachePinBoneData;
 	TArray<FTransform> CachePinTargetPropTransforms;
+	TArray<int32> CachePropId2PinTargetPropSettingId;
+	TArray<int32> CachePropId2PinBoneDataId;
 
 	// Cached montage instance/segment info for early-out matching in preupdate
 	const FAnimMontageInstance* MontageInstance;
