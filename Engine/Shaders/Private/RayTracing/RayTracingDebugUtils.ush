@@ -11,11 +11,13 @@ struct FRayTracingDebugPayload : FMinimalPayload
 	uint TriangleIndex;
 	uint InstanceIndex;
 	uint GeometryIndex;
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+	uint ClusterId;
+#endif
 
 	float3 WorldNormal;
 	
 	uint TriangleHitCountPerRay;
-	uint ScenePrimitiveIndex;
 	uint Flags;
 	
 	void SetFrontFace()

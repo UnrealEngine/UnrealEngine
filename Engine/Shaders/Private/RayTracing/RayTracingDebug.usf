@@ -316,7 +316,9 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 	Payload.WorldNormal = WorldNormal;
 	Payload.InstanceIndex = TraceRayResult.InstanceIndex;
 	Payload.GeometryIndex = TraceRayResult.GeometryIndex;
-	Payload.ScenePrimitiveIndex = InstanceSceneData.PrimitiveId;
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+	Payload.ClusterId = TraceRayResult.ClusterID;
+#endif
 
 	if (TraceRayResult.bIsFrontFace)
 	{
@@ -341,6 +343,12 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 		const float3 InstanceColor = IntToColor(Payload.GPUSceneInstanceId);
 		const float3 GeometryColor = IntToColor(MurmurAdd(Payload.GPUSceneInstanceId, Payload.GeometryIndex));
 		const float3 TriangleColor = IntToColor(MurmurAdd(Payload.GPUSceneInstanceId, Payload.TriangleIndex));
+
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+		const uint PageIndex = Payload.ClusterId & NANITE_MAX_GPU_PAGES_MASK;
+		const uint ClusterIndex = (Payload.ClusterId >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+		const float3 ClusterColor = IntToColor(MurmurAdd(PageIndex, ClusterIndex)); // match NaniteVisualize.usf
+#endif
 
 		const FRayTracingInstanceExtraData InstanceExtraData = InstancesExtraData[Payload.InstanceIndex];
 		const FRayTracingInstanceDebugData InstanceDebugData = InstancesDebugData[InstanceExtraData.SceneInstanceIndex];
@@ -368,6 +376,11 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 		case RAY_TRACING_DEBUG_VIZ_TRIANGLES:
 			Result.rgb = TriangleColor;
 			break;
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+		case RAY_TRACING_DEBUG_VIZ_CLUSTERS:
+			Result.rgb = ClusterColor;
+			break;
+#endif
 		case RAY_TRACING_DEBUG_VIZ_DYNAMIC_INSTANCES:
 			Result.rgb = InstanceDebugData.Flags ? float3(0.25f, 0.50f, 0.25f) : float3(0.50f, 0.25f, 0.25f);
 			break;
