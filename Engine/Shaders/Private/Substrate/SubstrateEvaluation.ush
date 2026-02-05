@@ -1330,6 +1330,11 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 
 			// TransmissionThickness in fact already stores transmittance.
 			float TransmittanceShadow = ShadowTerms.TransmittanceOrOpticalThickness;
+			{
+				// Apply shadow/transmittance hatching pattern
+				FToonProfileShadowSettings ToonProfileShadowSettings = GetToonProfileShadowSettings(ToonProfileId);
+				TransmittanceShadow *= EvaluateToonProfileShadowHatching(ToonProfileId, ToonPatternUV, ToonProfileShadowSettings, TransmittanceShadow);
+			}
 
 			// Diffuse
 			Sample.DiffuseColor				= DiffuseColor * EvaluateToonProfileDiffuseRamp(ToonProfileId, BSDFContext.Context.NoL + ToonProfileDiffuseDither); // AreaLight.NoL to handle capsule shape?
