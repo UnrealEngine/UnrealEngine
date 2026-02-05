@@ -52,6 +52,7 @@ UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direc
 UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, const FText& FriendlyName, UCustomizableObjectNodePinData* PinData)
 {
 	UEdGraphPin* Pin = CreatePin(Direction, Category, Name);
+	
 	Pin->PinFriendlyName = FriendlyName;
 	
 	if (PinData)
@@ -810,6 +811,11 @@ TArray<FName> UCustomizableObjectNode::GetAllowedPinViewerCreationTypes() const
 
 
 TArray<FName> UCustomizableObjectNode::GetPinAllowedTypes(const UEdGraphPin& Pin) const
+{
+	return {};
+}
+
+TArray<FName> UCustomizableObjectNode::GetPinAllowedSubTypes(const UEdGraphPin& Pin) const
 {
 	return {};
 }

@@ -101,34 +101,34 @@ TSharedRef<SWidget> SPinViewerListRow::GenerateWidgetForColumn(const FName& Colu
 	{
 		if (TStrongObjectPtr<UCustomizableObjectNode> PinnedPinOwner = PinOwner.Pin())
 		{
-			if (PinnedPinOwner->GetPinAllowedTypes(*PinReference.Get()).Num() > 0)
-			{
-				return SNew(SVerticalBox)
+			return SNew(SVerticalBox)
 				
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(4)
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Left)
-				[
-					SNew(SMutablePinTypeSelector)
-					.PinReference(PinReference)
-				];
-			}
-			// If three is no more than one possible pin type for this pin just expose the type as a non-editable text
-			else
-			{
-				return SNew(SVerticalBox)
-					
-				+ SVerticalBox::Slot()
-				.AutoHeight().Padding(4)
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Left)
-				[
-					SNew(STextBlock)
-					.Text(UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetInitiallySelectedPinType()))
-				];
-			}
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(4)
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Left)
+			[
+				SNew(SMutablePinTypeSelector)
+				.PinReference(PinReference)
+			];
+		}
+	}
+	else if (ColumnName == SPinViewer::COLUMN_SUBTYPE)
+	{
+		if (TStrongObjectPtr<UCustomizableObjectNode> PinnedPinOwner = PinOwner.Pin())
+		{
+			return SNew(SVerticalBox)
+				
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(4)
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Left)
+			[
+				SNew(SMutablePinSubTypeSelector)
+				.PinReference(PinReference)
+			];
 		}
 	}
 	else if (ColumnName == SPinViewer::COLUMN_VISIBILITY)
@@ -218,6 +218,19 @@ FName SPinViewerListRow::GetInitiallySelectedPinType() const
 	if (UEdGraphPin* PinPointer = PinReference.Get())
 	{
 		return PinPointer->PinType.PinCategory;
+	}
+	else 
+	{
+		return NAME_Name;
+	}
+}
+
+
+FName SPinViewerListRow::GetInitiallySelectedPinSubType() const
+{
+	if (UEdGraphPin* PinPointer = PinReference.Get())
+	{
+		return PinPointer->PinType.PinSubCategory;
 	}
 	else 
 	{

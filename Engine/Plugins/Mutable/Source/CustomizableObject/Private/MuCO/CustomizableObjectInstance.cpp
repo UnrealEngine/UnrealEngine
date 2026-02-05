@@ -5309,22 +5309,40 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 
 		// It is not safe to replace the materials of a SkeletalMesh whose resources are initialized. Use overrides instead.
 		const bool bUseOverrideMaterialsOnly = !bIsTransientMesh || (Context->bUseMeshCache && SkeletalMesh->GetResourceForRendering()->IsInitialized());
-
-		UMaterialInterface* OverlayMaterial = nullptr;
-
+		
 		FCustomizableInstanceComponentData& ComponentData = GetComponentData(Component->Id);
 		ComponentData.OverrideMaterials.Reset();
+		ComponentData.OverlayMaterials.Reset();
 		ComponentData.OverlayMaterial = nullptr;
 			
 		if (Component->OverlayMaterialIndex != INDEX_NONE)
 		{
-			FBuildMaterialOut Out = BuildMaterial(Context, Component->OverlayMaterialIndex, !bUVChanged);
-			OverlayMaterial = Out.Material;
+			const FBuildMaterialOut Out = BuildMaterial(Context, Component->OverlayMaterialIndex, !bUVChanged);
 			ComponentData.OverlayMaterial = Out.Material;
 				
 			NotifyUpdateOnInstanceComponent[ComponentIndex] = Out.bNotifyPrimitiveUpdated;
 		}
 			
+		for (int32 OverlayMaterialIndex = 0; OverlayMaterialIndex < Component->OverlayMaterialCount; ++OverlayMaterialIndex)
+		{
+			const FInstanceUpdateData::FOverlayMaterial& OverlayMaterial = Context->InstanceUpdateData.OverlayMaterials[Component->FirstOverlayMaterial + OverlayMaterialIndex];
+				
+			const int32 SlotIndex = SkeletalMesh->GetMaterials().IndexOfByPredicate([&](const FSkeletalMaterial& Material)
+			{
+				return Material.MaterialSlotName == OverlayMaterial.SlotName;
+			});
+				
+			if (SlotIndex != INDEX_NONE)
+			{
+				const FBuildMaterialOut NewMaterial = BuildMaterial(Context, OverlayMaterial.MaterialIndex, !bUVChanged);
+					
+				ComponentData.OverlayMaterials.SetNum(SlotIndex + 1);
+				ComponentData.OverlayMaterials[SlotIndex] = NewMaterial.Material;
+					
+				NotifyUpdateOnInstanceComponent[ComponentIndex] = NewMaterial.bNotifyPrimitiveUpdated;
+			}
+		}
+		
 		for (int32 MaterialIndex = 0; MaterialIndex < Component->OverrideMaterialCount; ++MaterialIndex)
 		{
 			const FInstanceUpdateData::FOverrideMaterial& OverrideMaterial = Context->InstanceUpdateData.OverrideMaterials[Component->FirstOverrideMaterial + MaterialIndex];
@@ -5336,7 +5354,7 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 				
 			if (SlotIndex != INDEX_NONE)
 			{
-				FBuildMaterialOut Out = BuildMaterial(Context, OverrideMaterial.MaterialIndex, !bUVChanged);
+				const FBuildMaterialOut Out = BuildMaterial(Context, OverrideMaterial.MaterialIndex, !bUVChanged);
 					
 				ComponentData.OverrideMaterials.SetNum(SlotIndex + 1);
 				ComponentData.OverrideMaterials[SlotIndex] = Out.Material;
@@ -5347,8 +5365,8 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 
 		if (!bUseOverrideMaterialsOnly)
 		{
-			RecreateRenderStateOnInstanceComponent[ComponentIndex] |= SkeletalMesh->GetOverlayMaterial() != OverlayMaterial;
-			SkeletalMesh->SetOverlayMaterial(OverlayMaterial);
+			RecreateRenderStateOnInstanceComponent[ComponentIndex] |= SkeletalMesh->GetOverlayMaterial() != ComponentData.OverlayMaterial;
+			SkeletalMesh->SetOverlayMaterial(ComponentData.OverlayMaterial);
 		}
 
 		TArray<FSkeletalMaterial> SkeletalMaterials;

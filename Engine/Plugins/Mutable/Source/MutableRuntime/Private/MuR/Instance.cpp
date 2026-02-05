@@ -194,6 +194,21 @@ int32 FInstance::GetStringCount(int32 ComponentIndex, int32 LODIndex, int32 Surf
     	return Components[ComponentIndex].OverrideMaterials[MaterialIndex].MaterialId;
 	}
 
+	
+	int32 FInstance::GetOverlayMaterialCount(int32 ComponentIndex) const
+	{
+    	return Components[ComponentIndex].OverlayMaterials.Num();
+	}
+
+	FName FInstance::GetOverlayMaterialSlotSlotName(int32 ComponentIndex, int32 MaterialIndex) const
+	{
+    	return Components[ComponentIndex].OverlayMaterials[MaterialIndex].SlotName;
+	}
+
+	FMaterialId FInstance::GetOverlayMaterialId(int32 ComponentIndex, int32 MaterialIndex) const
+	{
+    	return Components[ComponentIndex].OverlayMaterials[MaterialIndex].MaterialId;
+	}
 
 	FMaterialId FInstance::GetMaterialId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const
 	{
@@ -362,6 +377,16 @@ int32 FInstance::GetStringCount(int32 ComponentIndex, int32 LODIndex, int32 Surf
     	}
 
     	Components[ComponentIndex].OverrideMaterials.Add({ SlotName, MaterialId });
+	}
+
+	void FInstance::AddOverlayMaterial(int32 ComponentIndex, const FName& SlotName, const FMaterialId& MaterialId)
+	{
+    	while (ComponentIndex >= Components.Num())
+    	{
+    		AddComponent();
+    	}
+
+    	Components[ComponentIndex].OverlayMaterials.Add({ SlotName, MaterialId });
 	}
 
 

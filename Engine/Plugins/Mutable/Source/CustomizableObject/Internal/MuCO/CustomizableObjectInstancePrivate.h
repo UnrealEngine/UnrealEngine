@@ -107,6 +107,9 @@ struct FCustomizableInstanceComponentData
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> OverlayMaterial;
+	
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInterface>> OverlayMaterials;
 };
 
 USTRUCT()

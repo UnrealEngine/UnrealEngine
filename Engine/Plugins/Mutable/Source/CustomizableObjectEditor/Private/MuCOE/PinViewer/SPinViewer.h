@@ -33,6 +33,7 @@ public:
 
 	static const FName COLUMN_NAME;
 	static const FName COLUMN_TYPE;
+	static const FName COLUMN_SUBTYPE;
 	static const FName COLUMN_VISIBILITY;
 	
 	void Construct(const FArguments& InArgs);

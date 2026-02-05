@@ -31,6 +31,7 @@
 
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "MuCOE/EdGraphSchema_CustomizableObject.h"
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
@@ -155,32 +156,69 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 		ComponentNode->Id = GenerationContext.ComponentNames.Add(ComponentName);
 		ComponentNode->SkeletalMesh = UE::Mutable::Private::GenerateMutableSourceSkeletalMesh(Pin, GenerationContext);
 
-		// Override Material slots
-		for (const FEdGraphPinReference& OverrideMaterialPin : TypedComponentPassthroughMesh->MaterialSlotOverridePins)
+		// Overlay material (applied to the whole component)
+		if (UEdGraphPin* OverlayMaterialPin = TypedComponentPassthroughMesh->OverlayMaterialPin.Get())
+		{
+			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*OverlayMaterialPin))
+			{
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> MaterialNode = 
+					GenerateMutableSourceMaterial(ConnectedPin,GenerationContext, FGenerationMaterialOptions());
+				
+				ComponentNode->OverlayMaterial = MaterialNode;
+			}
+		}
+		
+		
+		// Override/Overlay Material slots
+		TArray<FName> ProcessedSlotNames;
+		for (const FEdGraphPinReference& InputMaterialPinReference : TypedComponentPassthroughMesh->MaterialSlotPins)
 		{
 			// Pin Data
 			FName TargetMaterialSlotName;
-			if (const UEdGraphPin* MaterialOverridePinPointer = OverrideMaterialPin.Get())
+			if (const UEdGraphPin* InputMaterialPin = InputMaterialPinReference.Get())
 			{
-				const UCONodeComponentPassthroughMeshMaterialOverridePinData& OverrideMaterialPinData =
-					TypedComponentPassthroughMesh->GetPinData<UCONodeComponentPassthroughMeshMaterialOverridePinData>(*MaterialOverridePinPointer);
+				const UCONodeComponentPassthroughMeshMaterialPinData& OverrideMaterialPinData =
+					TypedComponentPassthroughMesh->GetPinData<UCONodeComponentPassthroughMeshMaterialPinData>(*InputMaterialPin);
 
 				TargetMaterialSlotName = OverrideMaterialPinData.TargetMaterialSlotName;
 			}
-
+			
 			// Material node
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> MaterialNode = nullptr;
-			if (const UEdGraphPin* MaterialOverridePin = OverrideMaterialPin.Get())
+			if (const UEdGraphPin* MaterialOverridePin = InputMaterialPinReference.Get())
 			{
 				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*MaterialOverridePin))
 				{
+					// Skip invalid slot names (None)
+					if (TargetMaterialSlotName.IsNone())
+					{
+						GenerationContext.Log(LOCTEXT("NoneMaterialSlotName", "'None' is not a valid Material slot name."), Node, EMessageSeverity::Warning);
+						continue;
+					}
+					
+					// Skip repeated slot names
+					if (ProcessedSlotNames.Contains(TargetMaterialSlotName))
+					{
+						GenerationContext.Log(FText::Format(LOCTEXT("RepeatedMaterialSlotName", "The slot name '{0}' has been defined multiple times. Only the first entry will be used."), FText::FromName(TargetMaterialSlotName)), Node, EMessageSeverity::Warning);
+						continue;
+					}
+				
 					MaterialNode = GenerateMutableSourceMaterial(ConnectedPin, GenerationContext, FGenerationMaterialOptions());
 				}
 			}
 
 			if (MaterialNode)
 			{
-				ComponentNode->OverrideMaterials.Add(TargetMaterialSlotName, MaterialNode);
+				if (InputMaterialPinReference.Get()->PinType.PinSubCategory == UEdGraphSchema_CustomizableObject::PSC_Material_Override)
+				{
+					ComponentNode->OverrideMaterials.Add(TargetMaterialSlotName, MaterialNode);
+				}
+				else if (InputMaterialPinReference.Get()->PinType.PinSubCategory == UEdGraphSchema_CustomizableObject::PSC_Material_Overlay)
+				{
+					ComponentNode->OverlayMaterials.Add(TargetMaterialSlotName, MaterialNode);
+				}
+				
+				ProcessedSlotNames.Add(TargetMaterialSlotName);
 			}
 		}
 		

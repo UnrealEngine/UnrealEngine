@@ -947,6 +947,15 @@ namespace UE::Mutable::Private
 		}
 
 		case EOpType::IN_ADDOVERLAYMATERIAL:
+        {
+        	const OP::InstanceAddOverlayMaterialArgs Args = program.GetOpArgs<OP::InstanceAddOverlayMaterialArgs>(at);
+
+        	f(Args.Instance);
+        	f(Args.Material);
+        		
+        	break;
+        }
+        	
 		case EOpType::IN_ADDMATERIAL:
 		{
 			const OP::InstanceAddMaterialArgs Args = program.GetOpArgs<OP::InstanceAddMaterialArgs>(at);

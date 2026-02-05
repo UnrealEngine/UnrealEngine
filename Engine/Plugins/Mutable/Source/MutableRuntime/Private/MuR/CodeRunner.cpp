@@ -879,7 +879,7 @@ namespace UE::Mutable::Private
         	{
         		MUTABLE_CPUPROFILER_SCOPE(IN_ADDOVERLAYMATERIAL);
         		
-        		OP::InstanceAddMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddMaterialArgs>(Item.At);
+        		OP::InstanceAddOverlayMaterialArgs Args = Program.GetOpArgs<OP::InstanceAddOverlayMaterialArgs>(Item.At);
         		switch (Item.Stage)
         		{
         		case 0:
@@ -906,8 +906,17 @@ namespace UE::Mutable::Private
 
         				if (Args.Material)
         				{
-        					FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, Model, Parameters, Args.Material);
-        					Result->SetOverlayMaterialId(0, MaterialId);
+        					const FMaterialId MaterialId = FSystem::GetMaterialId(LiveInstance->MaterialIdRegistry, Model, Parameters, Args.Material);
+        					
+        					const FName& SlotName = Args.SlotName == INDEX_NONE ? FName() : FName(Program.ConstantStrings[Args.SlotName]);
+        					if (SlotName.IsNone())
+        					{
+        						Result->SetOverlayMaterialId(0, MaterialId);
+        					}
+					        else
+					        {
+					        	Result->AddOverlayMaterial(0, SlotName, MaterialId);
+					        }
         				}
 
         				StoreInstance(Item, Result);

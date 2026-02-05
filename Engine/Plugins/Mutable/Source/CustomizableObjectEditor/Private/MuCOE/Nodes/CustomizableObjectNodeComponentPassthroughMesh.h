@@ -27,7 +27,7 @@ class UEdGraphPin;
 
 
 UCLASS(MinimalAPI)
-class UCONodeComponentPassthroughMeshMaterialOverridePinData : public UCustomizableObjectNodePinData
+class UCONodeComponentPassthroughMeshMaterialPinData : public UCustomizableObjectNodePinData
 {
 	GENERATED_BODY()
 
@@ -68,16 +68,22 @@ public:
 	virtual FText GetPinEditableName(const UEdGraphPin& Pin) const override;
 	virtual bool CustomRemovePin(UEdGraphPin& Pin) override;
 	
+	// Override / Overlay pin configuration
+	virtual TArray<FName> GetPinAllowedSubTypes(const UEdGraphPin& Pin) const override;
+	
 	UPROPERTY()
 	FEdGraphPinReference SkeletalMeshPin;
+	
+	UPROPERTY()
+	FEdGraphPinReference OverlayMaterialPin;
 
 	UPROPERTY()
-	TArray<FEdGraphPinReference> MaterialSlotOverridePins;
+	TArray<FEdGraphPinReference> MaterialSlotPins;
 
 private:
-	UEdGraphPin* CreateMaterialSlotOverridePin(UCONodeComponentPassthroughMeshMaterialOverridePinData* InPinData);
+	UEdGraphPin* CreateMaterialSlotPin(const FName& PinSubCategory, UCONodeComponentPassthroughMeshMaterialPinData* InPinData);
 
-	bool IsMaterialSlotOverridePin(const UEdGraphPin& Pin) const;
+	bool IsMaterialSlotPin(const UEdGraphPin& Pin) const;
 
 protected:
 	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;

@@ -51,6 +51,11 @@ namespace UE::Mutable::Private
 		FMaterialId MaterialId;
 	};
 	
+	struct FOverlayMaterial
+	{
+		FName SlotName;
+		FMaterialId MaterialId;
+	};
 
 	struct FInstanceComponent
 	{
@@ -60,6 +65,8 @@ namespace UE::Mutable::Private
 
 		TArray<FOverrideMaterial> OverrideMaterials;
 
+		TArray<FOverlayMaterial> OverlayMaterials;
+		
 		FSkeletalMeshId SkeletalMeshId;
 
 		TArray<FInstanceLOD, TInlineAllocator<1>> LODs;
@@ -169,6 +176,13 @@ namespace UE::Mutable::Private
 
 		UE_API FMaterialId GetOverrideMaterialId(int32 ComponentIndex, int32 MaterialIndex) const;
 		
+		
+		UE_API int32 GetOverlayMaterialCount(int32 ComponentIndex) const;
+
+		UE_API FName GetOverlayMaterialSlotSlotName(int32 ComponentIndex, int32 MaterialIndex) const;
+
+		UE_API FMaterialId GetOverlayMaterialId(int32 ComponentIndex, int32 MaterialIndex) const;
+		
 		UE_API FMaterialId GetMaterialId(int32 ComponentIndex, int32 LODIndex, int32 SurfaceIndex) const;
 
 		//! Get the number of ExtensionData values in a component
@@ -200,6 +214,8 @@ namespace UE::Mutable::Private
 		
 		void AddOverrideMaterial(int32 ComponentIndex, const FName& SlotName, const FMaterialId& MaterialId);
 
+		void AddOverlayMaterial(int32 ComponentIndex, const FName& SlotName, const FMaterialId& MaterialId);
+		
 		void SetExtensionData(const TManagedRef<const FExtensionData>& Data, FName Name);
 		
 		TArray<FInstanceComponent, TInlineAllocator<1>> Components;

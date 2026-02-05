@@ -344,6 +344,8 @@ public:
 	 */
 	UE_API virtual TArray<FName> GetPinAllowedTypes(const UEdGraphPin& Pin) const;
 
+	UE_API virtual TArray<FName> GetPinAllowedSubTypes(const UEdGraphPin& Pin) const;
+
 	UE_API virtual bool IsCompatibleWithGraph(UEdGraph const* Graph) const override;
 	
 	FPostEditChangePropertyDelegate PostEditChangePropertyDelegate;

@@ -317,6 +317,11 @@ const FName UEdGraphSchema_CustomizableObject::PC_PoseAsset("poseAsset");
 const FName UEdGraphSchema_CustomizableObject::PC_Transform("transform");
 const FName UEdGraphSchema_CustomizableObject::PC_String("string");
 
+// DO NOT change the values because it will break the external pin nodes!
+const FName UEdGraphSchema_CustomizableObject::PSC_Material_Override("overrideMaterial");
+const FName UEdGraphSchema_CustomizableObject::PSC_Material_Overlay("overlayMaterial");
+
+
 // Add more pin types to this array if needed
 const TArray<FName> UEdGraphSchema_CustomizableObject::SupportedMacroPinTypes = { PC_Object, PC_Component, PC_MeshSection, PC_Modifier, PC_Mesh, PC_Texture,
 	PC_Texture_Passthrough, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Enum, PC_Stack, PC_Material, PC_PoseAsset, PC_Transform, PC_String };
@@ -898,8 +903,7 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 			const FLinearColor Color = AssetDefinitionRegistry->GetAssetDefinitionForClass(USkeletalMesh::StaticClass())->GetAssetColor();
 			PinCategoryColors.Add(PC_SkeletalMesh, Color);
 			PinCategoryColors.Add(PC_SkeletalMesh_Passthrough, Color); 	
-			PinCategoryColors.Add(PC_SkeletalMesh_PassthroughParameter, Color); 	
-			
+			PinCategoryColors.Add(PC_SkeletalMesh_PassthroughParameter, Color);
 		}
 
 		{
@@ -1147,17 +1151,44 @@ void UEdGraphSchema_CustomizableObject::GetContextMenuActions(UToolMenu* Menu, U
 				}
 				
 				const TArray<FName> AllowedTypes = Node->GetPinAllowedTypes(*Pin);
-				if (AllowedTypes.Num())
+				if (AllowedTypes.Num() > 1)
 				{
 					FEdGraphPinReference PinReference = FEdGraphPinReference(const_cast<UEdGraphPin*>(Pin));
 					TSharedRef<SMutablePinTypeSelector> TypeSelectionSlate = SNew(SMutablePinTypeSelector).PinReference(PinReference);
+					
+					// In order to not access to invalid node data close the widget containing the SMutablePinTypeSelector
+					Node->PostReconstructNodeDelegate.AddLambda([WeakMenu = TypeSelectionSlate->AsWeak()](){
+						if (TSharedPtr<SWidget> Menu = WeakMenu.Pin())
+						{
+							FSlateApplication::Get().DismissMenuByWidget(Menu.ToSharedRef());
+						}
+					});
 					
 					FToolMenuSection& Section = Menu->FindOrAddSection("EdGraphSchemaPinActions");
 					Section.AddEntry(FToolMenuEntry::InitWidget("Pin Type Selector", TypeSelectionSlate,  LOCTEXT("SetPinType_Label", "Pin Type"), true));
 				}
 				
+				const TArray<FName> AllowedSubTypes = Node->GetPinAllowedSubTypes(*Pin);
+				if (AllowedSubTypes.Num() > 1)
+				{
+					FEdGraphPinReference PinReference = FEdGraphPinReference(const_cast<UEdGraphPin*>(Pin));
+					TSharedRef<SMutablePinSubTypeSelector> SubTypeSelectionSlate = SNew(SMutablePinSubTypeSelector).PinReference(PinReference);
+					
+					// In order to not access to invalid node data close the widget containing the SubTypeSelectionSlate
+					Node->PostReconstructNodeDelegate.AddLambda([WeakMenu = SubTypeSelectionSlate->AsWeak()](){
+						if (TSharedPtr<SWidget> Menu = WeakMenu.Pin())
+						{
+							FSlateApplication::Get().DismissMenuByWidget(Menu.ToSharedRef());
+						}
+					});
+					
+					FToolMenuSection& Section = Menu->FindOrAddSection("EdGraphSchemaPinActions");
+					Section.AddEntry(FToolMenuEntry::InitWidget("Pin Subtype Selector", SubTypeSelectionSlate,  LOCTEXT("SetPinSubtype_Label", "Pin Subtype"), true));
+				}
+				
 				if (TSharedPtr<IDetailsView> Widget = Node->CustomizePinDetails(*Pin))
 				{
+					// In order to not access to invalid node data close the widget containing the custom widget
 					Node->PostReconstructNodeDelegate.AddLambda([WeakMenu = Widget->AsWeak()](){
 						if (TSharedPtr<SWidget> Menu = WeakMenu.Pin())
 						{
@@ -1653,6 +1684,20 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const UScriptStruct*
 	}
 }
 
+FName UEdGraphSchema_CustomizableObject::GetPinSubCategoryName(const FName& PinSubCategory)
+{
+	if (PinSubCategory == PSC_Material_Overlay)
+	{
+		return TEXT("Overlay");
+	}
+	else if (PinSubCategory == PSC_Material_Override)
+	{
+		return TEXT("Override");
+	}
+	
+	return {};
+}
+
 
 FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName& PinCategory)
 {
@@ -1776,6 +1821,21 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const UScrip
 }
 
 
+FText UEdGraphSchema_CustomizableObject::GetPinSubCategoryFriendlyName(const FName& PinSubcategory)
+{
+	if (PinSubcategory == PSC_Material_Overlay)
+	{
+		return LOCTEXT("Material_Overlay_Pin_Subcategory", "Overlay");
+	}
+	else if (PinSubcategory == PSC_Material_Override)
+	{
+		return LOCTEXT("Material_Override_Pin_Subcategory", "Override");
+	}
+	
+	return {};
+}
+
+
 bool UEdGraphSchema_CustomizableObject::IsPassthrough(const FName& PinCategory)
 {
 	return PinCategory == PC_Texture_Passthrough || 
@@ -1809,6 +1869,21 @@ bool UEdGraphSchema_CustomizableObject::IsTypeNative(const UScriptStruct* Type)
 		Type == UE::Mutable::FFloatAdapter::StaticStruct() ||
 		Type == UE::Mutable::FVectorAdapter::StaticStruct() ||
 		Type == UE::Mutable::FMaterialAdapter::StaticStruct();
+}
+
+
+FText UEdGraphSchema_CustomizableObject::GetSubCategoryTooltipText(FName PinSubType)
+{
+	if (PinSubType == PSC_Material_Override)
+	{
+		return LOCTEXT("PSC_Material_Override_Tooltip", "Replaces one material with another one.");
+	}
+	else if (PinSubType == PSC_Material_Overlay)
+	{
+		return LOCTEXT("PSC_Material_Overlay_Tooltip", "Renders a secondary material on top of the already set one.");
+	}
+
+	return {};
 }
 
 

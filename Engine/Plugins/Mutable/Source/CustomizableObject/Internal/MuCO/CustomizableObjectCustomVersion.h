@@ -217,6 +217,10 @@ struct FCustomizableObjectCustomVersion
 		MeshSectionNodeInputPinsAsReferences,
 		
 		WrongVariationNodeInputOrderAfterSerializationFix,
+		
+		PassthroughSkeletalMeshComponentOverrideSubtypeFix,
+		
+		PassthroughSkeletalMeshComponentComponentMaterialOverride,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

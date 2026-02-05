@@ -28,6 +28,9 @@ namespace UE::Mutable::Private
 		/** Map where the key is the target Material slot and the value the replacement material to be used in the target material slot*/
 		TMap<const FName, Ptr<NodeMaterial>> OverrideMaterials;
 		
+		/** Map where the key is the target Material slot and the value the material to be rendered on top in the target material slot*/
+		TMap<const FName, Ptr<NodeMaterial>> OverlayMaterials;
+		
 		//-----------------------------------------------------------------------------------------
         // Node interface
 		//-----------------------------------------------------------------------------------------		

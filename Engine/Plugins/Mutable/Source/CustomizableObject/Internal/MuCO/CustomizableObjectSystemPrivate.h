@@ -322,6 +322,13 @@ struct FInstanceUpdateData
 		
 		uint32 MaterialIndex = INDEX_NONE;
 	};
+	
+	struct FOverlayMaterial
+	{
+		FName SlotName;
+		
+		uint32 MaterialIndex = INDEX_NONE;
+	};
 
 	struct FBone
 	{
@@ -342,6 +349,9 @@ struct FInstanceUpdateData
 		uint16 FirstOverrideMaterial = 0;
 		uint16 OverrideMaterialCount = 0;
 		
+		uint16 FirstOverlayMaterial = 0;
+		uint16 OverlayMaterialCount = 0;
+
 		uint32 OverlayMaterialIndex = INDEX_NONE;
 		
 		UE::Mutable::Private::FSkeletalMeshId SkeletalMeshId;
@@ -353,6 +363,7 @@ struct FInstanceUpdateData
 	TArray<TSharedRef<FComponent>> Components;
 	TArray<TSharedRef<FLOD>> LODs;
 	TArray<FOverrideMaterial> OverrideMaterials;
+	TArray<FOverlayMaterial> OverlayMaterials;
 	TArray<TSharedRef<FMaterial>> Materials;
 	TArray<TSharedRef<FSurface>> Surfaces;
 	TArray<TSharedRef<FImage>> Images;
@@ -380,6 +391,7 @@ struct FInstanceUpdateData
 		Components.Empty();
 		Surfaces.Empty();
 		OverrideMaterials.Empty();
+		OverlayMaterials.Empty();
 		Materials.Empty();
 		Images.Empty();
 		Scalars.Empty();

@@ -1350,14 +1350,27 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 		}
 
 
-		UMaterialInterface* OverlayMaterial = nullptr;
-		if (bUseOverrideMaterials && ComponentData)
 		{
-			OverlayMaterial = ComponentData->OverlayMaterial;
+			UMaterialInterface* OverlayMaterial = nullptr;
+			if (bUseOverrideMaterials && ComponentData)
+			{
+				OverlayMaterial = ComponentData->OverlayMaterial;
+			}
+
+			bAttachedParentUpdated |= Parent->GetOverlayMaterial() != OverlayMaterial;
+			Parent->SetOverlayMaterial(OverlayMaterial);
 		}
 
-		bAttachedParentUpdated |= Parent->GetOverlayMaterial() != OverlayMaterial;
-		Parent->SetOverlayMaterial(OverlayMaterial);
+		if (bUseOverrideMaterials && ComponentData)
+		{
+			for (int32 OverlayMaterialIndex = 0; OverlayMaterialIndex < ComponentData->OverlayMaterials.Num(); ++OverlayMaterialIndex)
+			{
+				UMaterialInterface* OverlayMaterial = ComponentData->OverlayMaterials[OverlayMaterialIndex]; 
+					
+				bAttachedParentUpdated |= Parent->GetOverlayMaterial(true, OverlayMaterialIndex) != OverlayMaterial;
+				Parent->SetOverlayMaterial(OverlayMaterial, true, OverlayMaterialIndex);
+			}
+		}
 		
 		if (CustomizableObjectInstancePrivateData->HasCOInstanceFlags(ReplacePhysicsAssets) &&
 			SkeletalMesh &&
@@ -2206,6 +2219,24 @@ namespace impl
 				Material->MaterialId = MaterialId;
 			}
 			
+			// OVERLAY MATERIALS
+			const int32 OverlayMaterialCount = Instance->GetOverlayMaterialCount(ComponentIndex);
+			Component->FirstOverlayMaterial = OperationData->InstanceUpdateData.OverlayMaterials.Num();
+			for (int32 MaterialIndex = 0; MaterialIndex < OverlayMaterialCount; ++MaterialIndex)
+			{
+				if (UE::Mutable::Private::FMaterialId SlotMaterialId = Instance->GetOverlayMaterialId(ComponentIndex, MaterialIndex))
+				{
+					FInstanceUpdateData::FOverlayMaterial& OverlayMaterial = OperationData->InstanceUpdateData.OverlayMaterials.AddDefaulted_GetRef();
+					++Component->OverlayMaterialCount;
+					OverlayMaterial.SlotName = Instance->GetOverlayMaterialSlotSlotName(ComponentIndex, MaterialIndex);
+					
+					OverlayMaterial.MaterialIndex = OperationData->InstanceUpdateData.Materials.Num();
+					TSharedRef<FInstanceUpdateData::FMaterial> Material = OperationData->InstanceUpdateData.Materials.Add_GetRef(MakeShared<FInstanceUpdateData::FMaterial>());
+					Material->MaterialId = SlotMaterialId;
+				}	
+			}
+			
+			// OVERRIDE MATERIALS
 			const int32 OverrideMaterialCount = Instance->GetOverrideMaterialCount(ComponentIndex);
 			Component->FirstOverrideMaterial = OperationData->InstanceUpdateData.OverrideMaterials.Num();
 			for (int32 MaterialIndex = 0; MaterialIndex < OverrideMaterialCount; ++MaterialIndex)

@@ -3,6 +3,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentPassthroughMesh.h"
 
 #include "CONodeMaterialBreak.h"
+// #include "PropertyEditorModule.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCO/LoadUtils.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -13,7 +14,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeComponentPassthroughMesh)
 
-class UCustomizableObjectNodeRemapPinsByName;
 class UObject;
 
 
@@ -40,6 +40,38 @@ void UCustomizableObjectNodeComponentPassthroughMesh::BackwardsCompatibleFixup(i
 			SkeletalMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
 		}
 	}
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::PassthroughSkeletalMeshComponentOverrideSubtypeFix)
+	{
+		// Set the subcategory of the pins that do require one defined. We use the "Override" one as that is the behaviour the pins had before the option to make them able to be set as "overlay" was added.
+		for (FEdGraphPinReference MaterialPinReference : MaterialSlotPins)
+		{
+			UEdGraphPin* MaterialPin = MaterialPinReference.Get();
+			if (!MaterialPin)
+			{
+				checkNoEntry();
+				continue;
+			}
+			
+			MaterialPin->PinType.PinSubCategory = UEdGraphSchema_CustomizableObject::PSC_Material_Override;
+			MaterialPin->PinFriendlyName = FText::FromString("Override Material");
+			MaterialPin->PinName = FName("Override Material");
+		}
+	}
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::PassthroughSkeletalMeshComponentComponentMaterialOverride)
+	{
+		// Add an overlay material pin after the PassthroughSkeletalMeshPin so it gets to be on top of the Material Override/Overlay pins.
+		
+		const UEdGraphPin* PassthroughSkeletalMeshPin = SkeletalMeshPin.Get();
+		const int32 PassthroughMeshPinIndex = Pins.IndexOfByKey(PassthroughSkeletalMeshPin);
+		
+		check(PassthroughMeshPinIndex != INDEX_NONE);
+		
+		UEdGraphPin* NewMaterialOverlayPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, "Overlay Material" , FText::FromString("Overlay Material"));
+		Pins.Remove(NewMaterialOverlayPin);
+		Pins.Insert(NewMaterialOverlayPin, PassthroughMeshPinIndex + 1);
+		
+		OverlayMaterialPin = NewMaterialOverlayPin;
+	}
 }
 
 
@@ -48,24 +80,34 @@ void UCustomizableObjectNodeComponentPassthroughMesh::AllocateDefaultPins(UCusto
 	Super::AllocateDefaultPins(RemapPins);
 
 	SkeletalMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
-
+	
+	OverlayMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, "Overlay Material" , FText::FromString("Overlay Material"), nullptr);
+	
 	// Get old pins
 	const TArray<UEdGraphPin*> AllPins = GetAllNonOrphanPins();
 	
 	// Regenerate the new pins from the old pins
-	MaterialSlotOverridePins.Reset();
+	MaterialSlotPins.Reset();
 	for (const UEdGraphPin* OldPin : AllPins)
 	{
+		check(OldPin)
+		
 		if (OldPin->Direction != EEdGraphPinDirection::EGPD_Input)
 		{
 			continue;
 		}
 		
-		if (UCONodeComponentPassthroughMeshMaterialOverridePinData* PinData = Cast<UCONodeComponentPassthroughMeshMaterialOverridePinData>(GetPinData(*OldPin)))
+		if (UCONodeComponentPassthroughMeshMaterialPinData* OldPinData = Cast<UCONodeComponentPassthroughMeshMaterialPinData>(GetPinData(*OldPin)))
 		{
+			UCONodeComponentPassthroughMeshMaterialPinData* PinData = NewObject<UCONodeComponentPassthroughMeshMaterialPinData>(this);
+			PinData->TargetMaterialSlotName = OldPinData->TargetMaterialSlotName;
+			
+			// The SubCategory could have changed after a node refresh
+			const FName OldPinSubCategory = OldPin->PinType.PinSubCategory;
+			
 			// Use the same pin data as the old pin since the new one is a copy
-			const UEdGraphPin* NewPin = CreateMaterialSlotOverridePin(PinData);
-			MaterialSlotOverridePins.Add(NewPin);
+			const UEdGraphPin* NewPin = CreateMaterialSlotPin(OldPinSubCategory, PinData);
+			MaterialSlotPins.Add(NewPin);
 		}
 	}
 }
@@ -96,11 +138,12 @@ void UCustomizableObjectNodeComponentPassthroughMesh::AddPinFromUI()
 	FScopedTransaction Transaction(LOCTEXT("UCustomizableObjectNodeComponentPassthroughMesh_AddPinFromNodeUITransaction", "Add Pin from Node UI"));
 	Modify();
 
-	UCONodeComponentPassthroughMeshMaterialOverridePinData* PinData = NewObject<UCONodeComponentPassthroughMeshMaterialOverridePinData>(this);
+	UCONodeComponentPassthroughMeshMaterialPinData* PinData = NewObject<UCONodeComponentPassthroughMeshMaterialPinData>(this);
 	
-	if (const UEdGraphPin* NewPin = CreateMaterialSlotOverridePin(PinData))
+	// By default create Override subtype pins
+	if (const UEdGraphPin* NewPin = CreateMaterialSlotPin(UEdGraphSchema_CustomizableObject::PSC_Material_Override, PinData))
 	{		
-		MaterialSlotOverridePins.Add(NewPin);
+		MaterialSlotPins.Add(NewPin);
 		GetGraph()->NotifyNodeChanged(this);
 	}
 }
@@ -114,20 +157,20 @@ bool UCustomizableObjectNodeComponentPassthroughMesh::CanPinBeRemoved(const UEdG
 		return false;
 	}
 
-	return IsMaterialSlotOverridePin(Pin);
+	return IsMaterialSlotPin(Pin);
 }
 
 
 
 bool UCustomizableObjectNodeComponentPassthroughMesh::CanRenamePin(const UEdGraphPin& Pin) const
 {
-	return IsMaterialSlotOverridePin(Pin) || Super::CanRenamePin(Pin);
+	return IsMaterialSlotPin(Pin) || Super::CanRenamePin(Pin);
 }
 
 
 EEditablePinNameBoxVisibilityPolicy UCustomizableObjectNodeComponentPassthroughMesh::GetEditablePinNameVisibilityPolicy(const UEdGraphPin& Pin) const
 {
-	if (IsMaterialSlotOverridePin(Pin))
+	if (IsMaterialSlotPin(Pin))
 	{
 		return EEditablePinNameBoxVisibilityPolicy::ALWAYS_VISIBLE;
 	}
@@ -138,7 +181,7 @@ EEditablePinNameBoxVisibilityPolicy UCustomizableObjectNodeComponentPassthroughM
 
 bool UCustomizableObjectNodeComponentPassthroughMesh::ShouldPinViewerShowPinEditableName(const UEdGraphPin& Pin) const
 {
-	if (IsMaterialSlotOverridePin(Pin))
+	if (IsMaterialSlotPin(Pin))
 	{
 		return true;
 	}
@@ -149,14 +192,14 @@ bool UCustomizableObjectNodeComponentPassthroughMesh::ShouldPinViewerShowPinEdit
 
 void UCustomizableObjectNodeComponentPassthroughMesh::SetPinEditableName(const UEdGraphPin& Pin, const FText& Value)
 {
-	if (IsMaterialSlotOverridePin(Pin))
+	if (IsMaterialSlotPin(Pin))
 	{
-		if (UCONodeComponentPassthroughMeshMaterialOverridePinData* PinData = Cast<UCONodeComponentPassthroughMeshMaterialOverridePinData>(GetPinData(Pin)))
+		if (UCONodeComponentPassthroughMeshMaterialPinData* PinData = CastChecked<UCONodeComponentPassthroughMeshMaterialPinData>(GetPinData(Pin)))
 		{
 			const FName NewName = FName{Value.ToString()};
 			if (NewName != PinData->TargetMaterialSlotName)		
 			{
-				FScopedTransaction LocalTransaction(LOCTEXT("UCustomizableObjectNodeComponentPassthroughMesh_SetOverrideMaterialPinEditableNameTransaction", "Change OverrideMaterial PinName"));
+				FScopedTransaction LocalTransaction(LOCTEXT("UCustomizableObjectNodeComponentPassthroughMesh_SetMaterialPinEditableNameTransaction", "Change Material PinName"));
 				PinData->Modify();
 				
 				PinData->TargetMaterialSlotName = NewName;
@@ -175,9 +218,9 @@ void UCustomizableObjectNodeComponentPassthroughMesh::SetPinEditableName(const U
 
 FText UCustomizableObjectNodeComponentPassthroughMesh::GetPinEditableName(const UEdGraphPin& Pin) const
 {
-	if (IsMaterialSlotOverridePin(Pin))
+	if (IsMaterialSlotPin(Pin))
 	{
-		if (const UCONodeComponentPassthroughMeshMaterialOverridePinData* PinData = Cast<UCONodeComponentPassthroughMeshMaterialOverridePinData>(GetPinData(Pin)))
+		if (const UCONodeComponentPassthroughMeshMaterialPinData* PinData = Cast<UCONodeComponentPassthroughMeshMaterialPinData>(GetPinData(Pin)))
 		{
 			return FText::FromName(PinData->TargetMaterialSlotName);
 		}
@@ -187,28 +230,48 @@ FText UCustomizableObjectNodeComponentPassthroughMesh::GetPinEditableName(const 
 }
 
 
-bool UCustomizableObjectNodeComponentPassthroughMesh::IsMaterialSlotOverridePin(const UEdGraphPin& Pin) const
+bool UCustomizableObjectNodeComponentPassthroughMesh::IsMaterialSlotPin(const UEdGraphPin& Pin) const
 {
-	return Pin.Direction == EEdGraphPinDirection::EGPD_Input && Pin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Material;
+	return MaterialSlotPins.Contains(&Pin);
 }
 
 
 UCustomizableObjectNodeRemapPins* UCustomizableObjectNodeComponentPassthroughMesh::CreateRemapPinsDefault() const
 {
-	return Super::CreateRemapPinsByPosition();
+	return NewObject<UCustomizableObjectNodeRemapPinsByPosition>();
 }
 
 
 bool UCustomizableObjectNodeComponentPassthroughMesh::CustomRemovePin(UEdGraphPin& Pin)
 {
-	MaterialSlotOverridePins.Remove(&Pin);
+	MaterialSlotPins.Remove(&Pin);
 	return Super::CustomRemovePin(Pin);
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeComponentPassthroughMesh::CreateMaterialSlotOverridePin(UCONodeComponentPassthroughMeshMaterialOverridePinData* InPinData)
+TArray<FName> UCustomizableObjectNodeComponentPassthroughMesh::GetPinAllowedSubTypes(const UEdGraphPin& Pin) const
 {
-	return CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, TEXT("Override Material"), LOCTEXT("OverrideMaterial", "Override Material"), InPinData);
+	if (IsMaterialSlotPin(Pin))
+	{
+		const TArray<FName> PinAllowedSubTypes =  {
+			UEdGraphSchema_CustomizableObject::PSC_Material_Overlay, 
+			UEdGraphSchema_CustomizableObject::PSC_Material_Override
+		};
+		return PinAllowedSubTypes;
+	}
+	
+	return Super::GetPinAllowedSubTypes(Pin);
+}
+
+
+UEdGraphPin* UCustomizableObjectNodeComponentPassthroughMesh::CreateMaterialSlotPin(const FName& PinSubCategory, UCONodeComponentPassthroughMeshMaterialPinData* InPinData)
+{
+	const FName NewPinName = UEdGraphSchema_CustomizableObject::GetPinSubCategoryName(PinSubCategory);
+	const FText NewPinFriendlyName =  FText::FromString( UEdGraphSchema_CustomizableObject::GetPinSubCategoryFriendlyName(PinSubCategory).ToString() + " Material");
+	
+	UEdGraphPin* NewMaterialPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Material, NewPinName, NewPinFriendlyName, InPinData);
+	NewMaterialPin->PinType.PinSubCategory = PinSubCategory;
+	return NewMaterialPin;
 }
 
 

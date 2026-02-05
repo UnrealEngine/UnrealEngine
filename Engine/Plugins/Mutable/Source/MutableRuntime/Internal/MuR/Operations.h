@@ -1176,8 +1176,16 @@ namespace UE::Mutable::Private
 		{
 			ADDRESS Instance;
 			ADDRESS Material;
-			CONSTANT_STRING_INDEX SlotName;
+			CONSTANT_STRING_INDEX SlotName = INDEX_NONE;
 		};
+    	
+    	struct InstanceAddOverlayMaterialArgs
+    	{
+    		ADDRESS Instance;
+    		ADDRESS Material;
+    		
+    		CONSTANT_STRING_INDEX SlotName = INDEX_NONE;
+    	};
 
         struct LayoutPackArgs
         {

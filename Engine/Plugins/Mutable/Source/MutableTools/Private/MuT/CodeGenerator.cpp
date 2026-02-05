@@ -2,6 +2,7 @@
 
 #include "MuT/CodeGenerator.h"
 
+#include "ASTOpAddOverlayMaterial.h"
 #include "ASTOpAddOverrideMaterial.h"
 #include "ASTOpAddSkeletalMesh.h"
 #include "ASTOpEntry.h"
@@ -585,9 +586,9 @@ namespace UE::Mutable::Private
 					
 				if (Ptr<NodeMaterial> MaterialNode = InNode->OverlayMaterial)
 				{
-					Ptr<ASTOpAddMaterial> AddOverlayMaterialOp = new ASTOpAddMaterial();
-					AddOverlayMaterialOp->Type = EOpType::IN_ADDOVERLAYMATERIAL;
+					Ptr<ASTOpAddOverlayMaterial> AddOverlayMaterialOp = new ASTOpAddOverlayMaterial();
 					AddOverlayMaterialOp->Instance = LastInstOp;
+					AddOverlayMaterialOp->SlotName = NAME_None;
 
 					// Material
 					FMaterialGenerationOptions MaterialOptions;
@@ -598,18 +599,32 @@ namespace UE::Mutable::Private
 					LastInstOp = AddOverlayMaterialOp;
 				}
 				
-				for (TPair<const FName, Ptr<NodeMaterial>> Pair : InNode->OverrideMaterials)
+				for (const TPair<const FName, Ptr<NodeMaterial>>& NameAndMaterial : InNode->OverrideMaterials)
 				{
 					Ptr<ASTOpAddOverrideMaterial> AddOverrideMaterialOp = new ASTOpAddOverrideMaterial();
-					AddOverrideMaterialOp->SlotName = Pair.Key;
+					AddOverrideMaterialOp->SlotName = NameAndMaterial.Key;
 					AddOverrideMaterialOp->Instance = LastInstOp;
 
 					FMaterialGenerationOptions MaterialOptions;
 					FMaterialGenerationResult MaterialResult;
-					GenerateMaterial(MaterialOptions, MaterialResult, Pair.Value);
+					GenerateMaterial(MaterialOptions, MaterialResult, NameAndMaterial.Value);
 					AddOverrideMaterialOp->Material = MaterialResult.op;
 
 					LastInstOp = AddOverrideMaterialOp;
+				}
+					
+				for (const TPair<const FName, Ptr<NodeMaterial>>& NameAndMaterial : InNode->OverlayMaterials)
+				{ 
+					Ptr<ASTOpAddOverlayMaterial> AddOverlayMaterialOp = new ASTOpAddOverlayMaterial();
+					AddOverlayMaterialOp->SlotName = NameAndMaterial.Key;
+					AddOverlayMaterialOp->Instance = LastInstOp;
+
+					FMaterialGenerationOptions MaterialOptions;
+					FMaterialGenerationResult MaterialResult;
+					GenerateMaterial(MaterialOptions, MaterialResult, NameAndMaterial.Value);
+					AddOverlayMaterialOp->Material = MaterialResult.op;
+
+					LastInstOp = AddOverlayMaterialOp;
 				}
 
 				Ptr<ASTOpComponentAdd> InstanceOp = new ASTOpComponentAdd();

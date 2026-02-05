@@ -22,6 +22,8 @@ const FName SPinViewer::COLUMN_NAME(TEXT("Name"));
 
 const FName SPinViewer::COLUMN_TYPE(TEXT("Type"));
 
+const FName SPinViewer::COLUMN_SUBTYPE(TEXT("Subtype"));
+
 const FName SPinViewer::COLUMN_VISIBILITY(TEXT("Visible"));
 
 
@@ -103,6 +105,45 @@ void Sort(const FName& Method, const EColumnSortMode::Type& SortMode, TArray<TSh
 						return SortPinsByNameAsc(PinReferenceA, PinReferenceB);
 					}
 					else if (PinReferenceA->Get()->PinType.PinCategory.FastLess(PinReferenceB->Get()->PinType.PinCategory))
+					{
+						return true;
+					}
+					else
+					{
+						return false;
+					}
+				});
+		}
+	}
+	else if (Method == SPinViewer::COLUMN_SUBTYPE)
+	{
+		if (SortMode == EColumnSortMode::Descending)
+		{
+			Pins.Sort([](const TSharedPtr<FEdGraphPinReference>& PinReferenceA, const TSharedPtr<FEdGraphPinReference>& PinReferenceB)
+				{
+					if (PinReferenceA->Get()->PinType.PinSubCategory == PinReferenceB->Get()->PinType.PinSubCategory)
+					{
+						return SortPinsByNameDesc(PinReferenceA, PinReferenceB);
+					}
+					else if (PinReferenceA->Get()->PinType.PinSubCategory.FastLess(PinReferenceB->Get()->PinType.PinSubCategory))
+					{
+						return false;
+					}
+					else
+					{
+						return true;
+					}
+				});
+		}
+		else
+		{
+			Pins.Sort([](const TSharedPtr<FEdGraphPinReference>& PinReferenceA, const TSharedPtr<FEdGraphPinReference>& PinReferenceB)
+				{
+					if (PinReferenceA->Get()->PinType.PinSubCategory == PinReferenceB->Get()->PinType.PinSubCategory)
+					{
+						return SortPinsByNameAsc(PinReferenceA, PinReferenceB);
+					}
+					else if (PinReferenceA->Get()->PinType.PinSubCategory.FastLess(PinReferenceB->Get()->PinType.PinSubCategory))
 					{
 						return true;
 					}
@@ -260,13 +301,20 @@ void SPinViewer::Construct(const FArguments& InArgs)
 				.DefaultLabel(LOCTEXT("TypeLabel", "Type"))
 				.SortMode(this, &SPinViewer::GetColumnSortMode, COLUMN_TYPE)
 				.OnSort(this, &SPinViewer::SortListView)
-				.FillWidth(0.25)
+				.FillWidth(0.20)
+				
+				// todo: since it is not the norm having a pin with a SubCategory set, maybe hide this column is no pin has a subcategory set.
+				+ SHeaderRow::Column(COLUMN_SUBTYPE)
+				.DefaultLabel(LOCTEXT("SubTypeLabel", "Subtype"))
+				.SortMode(this, &SPinViewer::GetColumnSortMode, COLUMN_SUBTYPE)
+				.OnSort(this, &SPinViewer::SortListView)
+				.FillWidth(0.20)
 
 				+ SHeaderRow::Column(COLUMN_VISIBILITY)
 				.DefaultLabel(LOCTEXT("VisibilityLabel", "Visibility"))
 				.SortMode(this, &SPinViewer::GetColumnSortMode, COLUMN_VISIBILITY)
 				.OnSort(this, &SPinViewer::SortListView)
-				.FillWidth(0.25)
+				.FillWidth(0.10)
 			)
 		]
 	];

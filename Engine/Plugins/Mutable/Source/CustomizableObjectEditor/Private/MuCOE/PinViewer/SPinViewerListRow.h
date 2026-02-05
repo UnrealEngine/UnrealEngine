@@ -43,7 +43,8 @@ public:
 private:
 	
 	FName GetInitiallySelectedPinType() const;
-	
+	FName GetInitiallySelectedPinSubType() const;
+
 	SPinViewer* PinViewer = nullptr;
 	
 	/** Weak pointer to the Customizable Object node that contains this property */

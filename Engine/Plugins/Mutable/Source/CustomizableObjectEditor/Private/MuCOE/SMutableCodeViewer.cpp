@@ -1721,7 +1721,7 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, UE:
 		
 	case UE::Mutable::Private::EOpType::IN_ADDOVERLAYMATERIAL:
 	{
-		UE::Mutable::Private::OP::InstanceAddMaterialArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddMaterialArgs>(InParentAddress);
+		UE::Mutable::Private::OP::InstanceAddOverlayMaterialArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::InstanceAddOverlayMaterialArgs>(InParentAddress);
 		AddOpFunc(Args.Instance, TEXT("instance "));
 		AddOpFunc(Args.Material, TEXT("value "));
 		break;

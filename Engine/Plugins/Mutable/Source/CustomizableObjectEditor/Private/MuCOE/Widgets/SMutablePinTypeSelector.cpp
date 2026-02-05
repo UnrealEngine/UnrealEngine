@@ -14,7 +14,7 @@ void SMutablePinTypeSelector::Construct(const FArguments& InArgs)
 {
 	PinReference = InArgs._PinReference;
 
-	UEdGraphPin* Pin = PinReference.Get();
+	const UEdGraphPin* Pin = PinReference.Get();
 	check(Pin);
 	
 	if (UCustomizableObjectNode* OwningNode = Cast<UCustomizableObjectNode>(Pin->GetOwningNode()))
@@ -27,19 +27,32 @@ void SMutablePinTypeSelector::Construct(const FArguments& InArgs)
 		checkNoEntry();
 	}
 	
-	ChildSlot
-	[
-		SNew(SComboBox<FName>)
-		.OptionsSource(&AllowedPinTypes)
-		.InitiallySelectedItem(GetInitiallySelectedPinType())
-		.IsEnabled(this, &SMutablePinTypeSelector::ShouldVariableTypePropertyBeEnabled)
-		.OnGenerateWidget(this, &SMutablePinTypeSelector::OnGenerateVariableTypeRow)
-		.OnSelectionChanged(this, &SMutablePinTypeSelector::OnTypeDropdownSelectionChange)
-		.Content()
+	if (AllowedPinTypes.Num() > 1)
+	{
+		ChildSlot
 		[
-			GenerateCurrentSelectedTypeWidget()
-		]
-	];
+			SNew(SComboBox<FName>)
+			.OptionsSource(&AllowedPinTypes)
+			.InitiallySelectedItem(GetInitiallySelectedPinType())
+			.IsEnabled(this, &SMutablePinTypeSelector::ShouldVariableTypePropertyBeEnabled)
+			.OnGenerateWidget(this, &SMutablePinTypeSelector::OnGenerateVariableTypeRow)
+			.OnSelectionChanged(this, &SMutablePinTypeSelector::OnTypeDropdownSelectionChange)
+			.Content()
+			[
+				GenerateCurrentSelectedTypeWidget()
+			]
+		];
+	}
+	else
+	{
+		ChildSlot
+		[
+			SNew(STextBlock)
+			.Text(UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetInitiallySelectedPinType()))
+		];
+	}
+	
+
 }
 
 
@@ -58,7 +71,12 @@ FName SMutablePinTypeSelector::GetInitiallySelectedPinType() const
 
 bool SMutablePinTypeSelector::ShouldVariableTypePropertyBeEnabled() const
 {
-	return PinReference.Get()->LinkedTo.Num() == 0;
+	if (PinReference.Get())
+	{
+		return PinReference.Get()->LinkedTo.Num() == 0;
+	}
+	
+	return false;
 }
 
 
@@ -108,5 +126,99 @@ TSharedRef<SWidget> SMutablePinTypeSelector::GenerateCurrentSelectedTypeWidget()
 	
 	return OnGenerateVariableTypeRow(InitiallySelectedPinType);
 }
+
+
+
+void SMutablePinSubTypeSelector::Construct(const FArguments& InArgs)
+{
+	PinReference = InArgs._PinReference;
+
+	const UEdGraphPin* Pin = PinReference.Get();
+	check(Pin);
+	
+	if (UCustomizableObjectNode* OwningNode = Cast<UCustomizableObjectNode>(Pin->GetOwningNode()))
+	{
+		AllowedPinSubtypes = OwningNode->GetPinAllowedSubTypes(*Pin);
+		PinOwner = MakeWeakObjectPtr(OwningNode);
+	}
+	else
+	{
+		checkNoEntry();
+	}
+	
+	if (AllowedPinSubtypes.Num() > 1)
+	{
+		ChildSlot
+		[
+			SNew(SComboBox<FName>)
+			.OptionsSource(&AllowedPinSubtypes)
+			.InitiallySelectedItem(GetInitiallySelectedPinSubType())
+			.IsEnabled(true)
+			.OnGenerateWidget(this, &SMutablePinSubTypeSelector::OnGenerateVariableSubtypeRow)
+			.OnSelectionChanged(this, &SMutablePinSubTypeSelector::OnTypeDropdownSelectionChange)
+			.Content()
+			[
+				GenerateCurrentSelectedTypeWidget()
+			]
+		];
+	}
+	else
+	{
+		ChildSlot
+		[
+			SNew(STextBlock)
+			.Text(UEdGraphSchema_CustomizableObject::GetPinSubCategoryFriendlyName(GetInitiallySelectedPinSubType()))
+		];
+	}
+	
+}
+
+
+FName SMutablePinSubTypeSelector::GetInitiallySelectedPinSubType() const
+{
+	if (UEdGraphPin* PinPointer = PinReference.Get())
+	{
+		return PinPointer->PinType.PinSubCategory;
+	}
+	else 
+	{
+		return NAME_Name;
+	}
+}
+
+
+TSharedRef<SWidget> SMutablePinSubTypeSelector::OnGenerateVariableSubtypeRow(FName Subtype)
+{
+	TSharedRef<STextBlock> RowWidget = SNew(STextBlock)
+				.Text(Subtype.IsValid() ? UEdGraphSchema_CustomizableObject::GetPinSubCategoryFriendlyName(Subtype) : FText::FromString("Invalid"))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.ToolTipText(UEdGraphSchema_CustomizableObject::GetSubCategoryTooltipText(Subtype));
+
+	return RowWidget;
+}
+
+
+void SMutablePinSubTypeSelector::OnTypeDropdownSelectionChange(FName NewSubTypeName, ESelectInfo::Type Arg) const
+{
+	if (UEdGraphPin* Pin = PinReference.Get())
+	{
+		Pin->PinType.PinSubCategory = NewSubTypeName;
+		
+		if (TStrongObjectPtr<UCustomizableObjectNode> Node = PinOwner.Pin())
+		{
+			Node->ReconstructNode();
+		}
+	}
+}
+
+
+TSharedRef<SWidget> SMutablePinSubTypeSelector::GenerateCurrentSelectedTypeWidget()
+{
+	const FName InitiallySelectedPinSubType = GetInitiallySelectedPinSubType();
+	check(AllowedPinSubtypes.Contains(InitiallySelectedPinSubType))
+	
+	return OnGenerateVariableSubtypeRow(InitiallySelectedPinSubType);
+}
+
 
 #undef LOCTEXT_NAMESPACE
