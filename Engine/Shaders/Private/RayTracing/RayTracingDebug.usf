@@ -254,7 +254,7 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 
 	const FInstanceSceneData InstanceSceneData = GetInstanceSceneData(GPUSceneInstanceId);
 
-	Payload.InstanceHash = MurmurAdd(InstanceSceneData.PrimitiveId, InstanceSceneData.RelativeId);
+	Payload.GPUSceneInstanceId = GPUSceneInstanceId;
 	Payload.TriangleIndex = TraceRayResult.PrimitiveIndex;
 
 	float3 WorldNormal;
@@ -338,9 +338,9 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 
 	if (Payload.IsHit())
 	{
-		const float3 InstanceColor = IntToColor(Payload.InstanceHash);
-		const float3 GeometryColor = IntToColor(Payload.InstanceHash + Payload.GeometryIndex);
-		const float3 TriangleColor = IntToColor(Payload.InstanceHash + Payload.TriangleIndex);
+		const float3 InstanceColor = IntToColor(Payload.GPUSceneInstanceId);
+		const float3 GeometryColor = IntToColor(MurmurAdd(Payload.GPUSceneInstanceId, Payload.GeometryIndex));
+		const float3 TriangleColor = IntToColor(MurmurAdd(Payload.GPUSceneInstanceId, Payload.TriangleIndex));
 
 		const FRayTracingInstanceExtraData InstanceExtraData = InstancesExtraData[Payload.InstanceIndex];
 		const FRayTracingInstanceDebugData InstanceDebugData = InstancesDebugData[InstanceExtraData.SceneInstanceIndex];

@@ -17,7 +17,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(RayTracingDebugMainCHS,
 
 	const FInstanceSceneData InstanceSceneData = GetInstanceSceneData(GPUSceneInstanceId);
 
-	Payload.InstanceHash = MurmurAdd(InstanceSceneData.PrimitiveId, InstanceSceneData.RelativeId);
+	Payload.GPUSceneInstanceId = GPUSceneInstanceId;
 
 	Payload.TriangleIndex = PrimitiveIndex();
 

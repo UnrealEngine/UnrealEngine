@@ -7,7 +7,7 @@
 
 struct FRayTracingDebugPayload : FMinimalPayload
 {
-	uint InstanceHash;
+	uint GPUSceneInstanceId;
 	uint TriangleIndex;
 	uint InstanceIndex;
 	uint GeometryIndex;
