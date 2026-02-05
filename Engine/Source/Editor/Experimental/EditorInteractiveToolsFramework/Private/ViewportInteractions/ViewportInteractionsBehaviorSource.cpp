@@ -32,7 +32,7 @@ static FAutoConsoleVariableRef CVarEnableITFViewportInteractions(
 );
 
 // CVar initializer
-static int32 VerboseITFViewportInteractions = 1;
+static int32 VerboseITFViewportInteractions = 0;
 static FAutoConsoleVariableRef CVarEnableVerboseITFViewportInteractions(
 	TEXT("ViewportInteractions.Verbose"),
 	VerboseITFViewportInteractions,
