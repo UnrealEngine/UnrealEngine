@@ -122,6 +122,7 @@ public:
 		Data.SequenceIndex = AutoPlayData.SequenceIndex;
 		Data.bAutoPlay = 1;
 		Data.LoopMode = static_cast<uint32>(AutoPlayData.LoopMode);
+		Data.bFullPatch = 1;
 		Data.PatchFlags = 0;
 		Data.bHasPreviousPosition = false;
 		Data.Auto.ReferenceTimestamp = GetTimestamp(WorldTime, AutoPlayData.Position, AutoPlayData.PlayRate);
@@ -146,6 +147,7 @@ public:
 		Data.SequenceIndex = ManualData.SequenceIndex;
 		Data.bAutoPlay = 0;
 		Data.LoopMode = static_cast<uint32>(ManualData.LoopMode);
+		Data.bFullPatch = 1;
 		Data.PatchFlags = 0;
 		Data.bHasPreviousPosition = ManualData.bHasPreviousPosition;
 		Data.Manual.Position = GetPosition(ManualData.LoopMode, ManualData.Position, SequenceLength);
@@ -204,6 +206,12 @@ public:
 	void ResetPatchFlags()
 	{
 		PatchFlags = 0;
+		bFullPatch = 0;
+	}
+
+	bool IsFullPatch() const
+	{
+		return bFullPatch;
 	}
 
 	EAnimSequenceTrackPatchFlags GetPatchFlags() const
@@ -280,8 +288,8 @@ private:
 	uint32 LoopMode : 1;
 	uint32 bAutoPlay : 1;
 	uint32 bHasPreviousPosition : 1;
+	uint32 bFullPatch : 1;
 	uint32 PatchFlags : 8;
-	uint32 Unused : 1 = 0;
 
 	union
 	{

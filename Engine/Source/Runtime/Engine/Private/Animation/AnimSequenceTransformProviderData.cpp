@@ -87,6 +87,7 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 		LoopMode = (PackedBits >> LoopModeShift) & LoopModeMask;
 		bAutoPlay = (PackedBits >> AutoPlayShift) & AutoPlayMask;
 		bHasPreviousPosition = (PackedBits >> HasPreviousPositionShift) & HasPreviousPositionMask;
+		bFullPatch = 1;
 		PatchFlags = 0;
 
 		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AnimSequenceTrackTimestamps)
@@ -130,7 +131,7 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 void FAnimSequenceTrackRenderData::Patch(const FAnimSequenceTrackPackedData& Data, double WorldTime, bool bWasActive)
 {
 	// Only patching specific flags.
-	if (Data.GetPatchFlags() != EAnimSequenceTrackPatchFlags::None)
+	if (!Data.IsFullPatch() && Data.GetPatchFlags() != EAnimSequenceTrackPatchFlags::None)
 	{
 		if (EnumHasAnyFlags(Data.GetPatchFlags(), EAnimSequenceTrackPatchFlags::PlayRate))
 		{
@@ -143,9 +144,6 @@ void FAnimSequenceTrackRenderData::Patch(const FAnimSequenceTrackPackedData& Dat
 			Source.SetLoopMode(Data.GetLoopMode());
 			Target.SetLoopMode(Data.GetLoopMode());
 		}
-
-		Source.ResetPatchFlags();
-		Target.ResetPatchFlags();
 	}
 	// Patching the entire struct. Starts a new animation.
 	else
@@ -162,6 +160,9 @@ void FAnimSequenceTrackRenderData::Patch(const FAnimSequenceTrackPackedData& Dat
 		BlendWeight = 0.0f;
 		Target = Data;
 	}
+
+	Source.ResetPatchFlags();
+	Target.ResetPatchFlags();
 }
 
 void FAnimSequenceTrackRenderData::Tick(float DeltaTime, float SourcePosition, float TargetPosition)
