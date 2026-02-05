@@ -37,6 +37,9 @@ namespace UE::Dataflow
 		/** Returns the display name of this instance */
 		FString GetDisplayName() const;
 
+		/** Returns the display name of this instance */
+		FName GetComponentName(const FName& InComponentName) const;
+
 		/** Get the corresponding  */
 		void GetPrimitiveComponents(FRenderableComponents& OutComponents) const;
 

@@ -25,6 +25,8 @@
 #include "GraphEditorSettings.h"
 #include "Dataflow/DataflowSchema.h"
 #include "Dataflow/DataflowSPin.h"
+#include "Dataflow/DataflowPoints.h"
+#include "GeometryCollection/Facades/PointsFacade.h"
 
 #define LOCTEXT_NAMESPACE "SDataflowEdNode"
 
@@ -50,7 +52,20 @@ namespace UE::Dataflow::Private
 			{
 				OutString += FString::Printf(TEXT("%s : FBox not set\n"), *Output.GetName().ToString());
 			}
-		
+
+		}
+		else if (Output.GetType() == "FDataflowPoints")
+		{
+			const FDataflowPoints DefaultValue;
+			const FDataflowPoints& Value = Output.ReadValue(Context, DefaultValue);
+
+			GeometryCollection::Facades::FPointsFacade PointFacade = Value.GetPointsFacade();
+
+			const int32 NumPoints = PointFacade.GetNumPoints();
+			const int32 NumAttrs = PointFacade.GetNumAttrs() - 1;
+			FString Attrs = PointFacade.GetAttrsAsString(true);
+
+			OutString += FString::Printf(TEXT("%s : %d point(s) | %d attribute(s): %s\n"), *Output.GetName().ToString(), NumPoints, NumAttrs, *Attrs);
 		}
 		else if (FDataflowSelectionTypePolicy::SupportsTypeStatic(Output.GetType()))
 		{

@@ -85,6 +85,29 @@ namespace UE::Dataflow
 		return { TEXT("-- Unknown --") };
 	}
 
+	//
+	// Schema: ComponentName = CustomName + OutputName + NodeName
+	//
+	FName FRenderableTypeInstance::GetComponentName(const FName& InComponentName) const
+	{
+		if (RenderableType)
+		{
+			if (Node)
+			{
+				if (const FDataflowOutput* Output = Node->FindOutput(OutputName))
+				{
+					const FString NodeNamestr = Node->GetName().ToString();
+					const FString OutputNameStr = OutputName.ToString();
+					const FString ComponentNameStr = InComponentName.ToString();
+
+					return FName(FString::Format(TEXT("{0}_{1}_{2}"), { ComponentNameStr, OutputName.ToString(), NodeNamestr }));
+				}
+			}
+		}
+
+		return FName(TEXT("-- Unknown --"));
+	}
+
 	void FRenderableTypeInstance::GetPrimitiveComponents(FRenderableComponents& OutComponents) const
 	{
 		if (RenderableType)
