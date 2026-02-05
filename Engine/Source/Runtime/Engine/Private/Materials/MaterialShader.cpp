@@ -3437,7 +3437,7 @@ FPSOPrecacheDataArray FMaterialShaderMap::CollectPSOPrecacheData(const FMaterial
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialShaderMap::CollectPSOPrecacheData);
 
 	// Shouldn't get here if the type doesn't support precaching
-	check(PrecacheParams.VertexFactoryData.VertexFactoryType->SupportsPSOPrecaching());
+	check(PrecacheParams.VertexFactoryData.VertexFactoryType == nullptr || PrecacheParams.VertexFactoryData.VertexFactoryType->SupportsPSOPrecaching());
 
 #if PSO_PRECACHING_VALIDATE
 	ConditionalBreakOnPSOPrecacheMaterial(*PrecacheParams.Material, INDEX_NONE);
