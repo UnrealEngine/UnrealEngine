@@ -1,9 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "OXRVisionOSSwapChain.h"
-
-
-
+#include "OXRVisionOSSwapchain.h"
 
 #if PLATFORM_MAC
 #include "Mac/CocoaTextView.h"
