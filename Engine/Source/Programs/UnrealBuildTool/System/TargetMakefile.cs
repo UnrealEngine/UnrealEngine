@@ -307,6 +307,11 @@ namespace UnrealBuildTool
 		public TargetInfo[] PreBuildTargets = Array.Empty<TargetInfo>();
 
 		/// <summary>
+		/// LogEvents captured during makefile creation
+		/// </summary>
+		public LogEvent[] LogEvents;
+
+		/// <summary>
 		/// Every action in the action graph
 		/// </summary>
 		public List<IExternalAction> Actions;
@@ -479,6 +484,7 @@ namespace UnrealBuildTool
 			this.UbtPlugins = UbtPlugins;
 			this.EnabledUbtPlugins = EnabledUbtPlugins;
 			this.EnabledUhtPlugins = EnabledUhtPlugins;
+			LogEvents = Array.Empty<LogEvent>();
 			Actions = new List<IExternalAction>();
 			OutputItems = new List<FileItem>();
 			ModuleNameToOutputItems = new Dictionary<string, FileItem[]>(StringComparer.OrdinalIgnoreCase);
@@ -531,6 +537,7 @@ namespace UnrealBuildTool
 			UHTAdditionalArguments = Reader.ReadArray(() => Reader.ReadString())!;
 			PreBuildScripts = Reader.ReadArray(() => Reader.ReadFileReference())!;
 			PreBuildTargets = Reader.ReadArray(() => new TargetInfo(Reader))!;
+			LogEvents = Reader.ReadArray(() => Reader.ReadLogEvent())!;
 			Actions = Reader.ReadList(() => Reader.ReadAction())!;
 			EnvironmentVariables = Reader.ReadList(() => Tuple.Create(Reader.ReadString(), Reader.ReadString()))!;
 			OutputItems = Reader.ReadList(() => Reader.ReadFileItem())!;
@@ -622,6 +629,7 @@ namespace UnrealBuildTool
 			Writer.WriteArray(UHTAdditionalArguments, Item => Writer.WriteString(Item));
 			Writer.WriteArray(PreBuildScripts, Item => Writer.WriteFileReference(Item));
 			Writer.WriteArray(PreBuildTargets, Item => Item.Write(Writer));
+			Writer.WriteArray(LogEvents, Item => Writer.WriteLogEvent(Item));
 			Writer.WriteList(Actions, x => Writer.WriteAction(x));
 			Writer.WriteList(EnvironmentVariables, x =>
 			{

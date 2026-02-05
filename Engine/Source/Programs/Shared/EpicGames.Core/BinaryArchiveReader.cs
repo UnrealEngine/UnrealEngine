@@ -198,6 +198,15 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Reads a LogEvent from the stream
+		/// </summary>
+		/// <returns>The value that was read</returns>
+		public LogEvent ReadLogEvent()
+		{
+			return LogEvent.Read(ReadByteArray());
+		}
+
+		/// <summary>
 		/// Reads a byte array from the stream
 		/// </summary>
 		/// <returns>The data that was read</returns>

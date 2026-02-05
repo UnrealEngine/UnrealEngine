@@ -1313,42 +1313,51 @@ namespace UnrealBuildTool
 								// If we couldn't load a valid makefile, create a new one
 								if (makefile == null)
 								{
-									buildTarget.PreBuildSetup(logger);
-
-									// Create the pre-build scripts
-									FileReference[] PreBuildScripts = buildTarget.CreatePreBuildScripts();
-
-									// Execute the pre-build scripts
-									if (!ranPrebuildScripts)
+									CaptureLogger captureLogger = new();
+									try
 									{
-										Utils.ExecuteCustomBuildSteps(PreBuildScripts, logger);
-										ranPrebuildScripts = true;
-									}
+										buildTarget.PreBuildSetup(captureLogger);
 
-									SourceFileMetadataCache sourceFileMetaDataCache;
-									if (descriptor.ProjectFile != null)
+										// Create the pre-build scripts
+										FileReference[] PreBuildScripts = buildTarget.CreatePreBuildScripts();
+
+										// Execute the pre-build scripts
+										if (!ranPrebuildScripts)
+										{
+											Utils.ExecuteCustomBuildSteps(PreBuildScripts, captureLogger);
+											ranPrebuildScripts = true;
+										}
+
+										SourceFileMetadataCache sourceFileMetaDataCache = descriptor.ProjectFile != null
+											? sourceFileMetadataCaches[descriptor.ProjectFile].Result
+											: SourceFileMetadataCache.CreateHierarchy(null, logger);
+
+										// Build the target
+										UEBuildTarget.BuildContext context = buildTarget.BuildMakefile1(buildConfiguration, descriptor, captureLogger, sourceFileMetaDataCache);
+										buildContexts[index] = context;
+
+										makefile = context.Makefile;
+
+										makefile.PreBuildScripts = PreBuildScripts;
+
+										makefile.MemoryPerActionGB = buildTarget.Rules.MemoryPerActionGB;
+
+										// Save the additional command line arguments
+										makefile.AdditionalArguments = descriptor.AdditionalArguments.GetRawArray();
+
+										generatedHeaderFuncs = context.GenerateHeaderFuncs;
+										makefile.LogEvents = [.. captureLogger.Events];
+									}
+									finally
 									{
-										sourceFileMetaDataCache = sourceFileMetadataCaches[descriptor.ProjectFile].Result;
+										captureLogger.RenderTo(logger);
 									}
-									else
-									{
-										sourceFileMetaDataCache = SourceFileMetadataCache.CreateHierarchy(null, logger);
-									}
-
-									// Build the target
-									UEBuildTarget.BuildContext context = buildTarget.BuildMakefile1(buildConfiguration, descriptor, logger, sourceFileMetaDataCache);
-									buildContexts[index] = context;
-
-									makefile = context.Makefile;
-
-									makefile.PreBuildScripts = PreBuildScripts;
-
-									makefile.MemoryPerActionGB = buildTarget.Rules.MemoryPerActionGB;
-
-									// Save the additional command line arguments
-									makefile.AdditionalArguments = descriptor.AdditionalArguments.GetRawArray();
-
-									generatedHeaderFuncs = context.GenerateHeaderFuncs;
+								}
+								else
+								{
+									CaptureLogger captureLogger = new();
+									captureLogger.Events.AddRange(makefile.LogEvents);
+									captureLogger.RenderTo(logger);
 								}
 
 								lock (contextsForCodeGen)
@@ -1356,7 +1365,7 @@ namespace UnrealBuildTool
 									contextsForCodeGen.Add(new UEBuildTarget.CodeGenContext()
 									{
 										Descriptor = descriptor,
-										Makefile = makefile!,
+										Makefile = makefile,
 										TargetName = buildTarget.TargetName,
 										GenerateHeaderFuncs = generatedHeaderFuncs,
 									});

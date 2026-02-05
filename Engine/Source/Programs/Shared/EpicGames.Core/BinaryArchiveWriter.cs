@@ -251,6 +251,15 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Writes a LogEvent to the output
+		/// </summary>
+		/// <param name="value">Value to write</param>
+		public void WriteLogEvent(LogEvent value)
+		{
+			WriteByteArray(value.ToJsonBytes());
+		}
+
+		/// <summary>
 		/// Writes an array of bytes to the output
 		/// </summary>
 		/// <param name="data">Data to write. May be null.</param>
