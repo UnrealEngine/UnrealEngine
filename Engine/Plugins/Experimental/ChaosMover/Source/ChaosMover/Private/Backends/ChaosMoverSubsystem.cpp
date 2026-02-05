@@ -198,8 +198,10 @@ void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
 
 	const bool ForceSingleThread = UE::ChaosMover::CVars::bForceSingleThreadedGT;
 
-	// Pop each async output
-	while (Chaos::TSimCallbackOutputHandle<UE::ChaosMover::FAsyncCallbackOutput> AsyncOutput = AsyncCallback->PopFutureOutputData_External())
+	// Pop each async output which START TIME is <= ResultsTimeInMs
+	// Since they are ordered, this ensures that we will pop the last output which end time is greater than ResultsTimeInMs, if there is such an output available,
+	// but not the ones after that, which will remain in the queue
+	while (Chaos::TSimCallbackOutputHandle<UE::ChaosMover::FAsyncCallbackOutput> AsyncOutput = AsyncCallback->PopOutputData_External())
 	{
 		auto LambdaParallelUpdate = [&AsyncOutput](int32 Idx) {
 			if (UChaosMoverBackendComponent* Backend = AsyncOutput->Backends[Idx].Get())
