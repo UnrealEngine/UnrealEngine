@@ -14,7 +14,6 @@
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "Modules/ModuleManager.h"
-#include "AssetEditorMessages.h"
 #include "ImageComparer.h"
 #include "AutomationControllerSettings.h"
 #include "Interfaces/IScreenShotToolsModule.h"
@@ -28,6 +27,7 @@
 
 #if WITH_EDITOR
 #include "UnrealEdGlobals.h"
+#include "AssetEditorMessages.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Logging/MessageLog.h"
 #include "Tests/AutomationCommon.h"
@@ -446,7 +446,9 @@ void FAutomationControllerManager::Init()
 
 void FAutomationControllerManager::RequestLoadAsset(const FString& InAssetName)
 {
+#if WITH_EDITOR
 	MessageEndpoint->Publish(FMessageEndpoint::MakeMessage<FAssetEditorRequestOpenAsset>(InAssetName), EMessageScope::Process);
+#endif
 }
 
 void FAutomationControllerManager::Tick()

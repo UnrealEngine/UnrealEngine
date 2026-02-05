@@ -20,8 +20,6 @@ namespace UnrealBuildTool.Rules
 				{
                     "AssetRegistry",
 					"AutomationMessages",
-					"UnrealEdMessages",
-                    "MessageLog",
                     "Json",
                     "JsonUtilities",
 					"ScreenShotComparisonTools",
@@ -35,7 +33,9 @@ namespace UnrealBuildTool.Rules
                 PrivateDependencyModuleNames.AddRange(
                     new string[] {
 						"EditorFramework",
-                        "UnrealEd",
+						"MessageLog",
+						"UnrealEdMessages",
+						"UnrealEd",
                         "Engine", // Needed for UWorld/GWorld to find current level
 				    }
                 );
