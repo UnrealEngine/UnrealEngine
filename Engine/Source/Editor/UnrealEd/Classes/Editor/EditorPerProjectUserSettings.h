@@ -185,11 +185,8 @@ class UEditorPerProjectUserSettings : public UObject
 	
 public:
 	// Per project user settings for which asset viewer profile should be used
-	UPROPERTY()
+	UPROPERTY(Config)
 	int32 AssetViewerProfileIndex;
-
-	UPROPERTY(config)
-	FString AssetViewerProfileName;
 
 	/** The feature level we should use when loading or creating a new world */
 	UPROPERTY(config)

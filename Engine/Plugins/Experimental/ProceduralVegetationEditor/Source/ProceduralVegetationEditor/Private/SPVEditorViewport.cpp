@@ -144,7 +144,7 @@ TSharedPtr<SWidget> SPVEditorViewport::BuildViewportToolbar()
 		RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
 		UE::AdvancedPreviewScene::Menus::ExtendAdvancedPreviewSceneSettings(
 			"PVE.ViewportToolbar.AssetViewerProfile",
-			UE::AdvancedPreviewScene::Menus::FSettingsOptions().ShowToggleGrid(false)
+			UE::AdvancedPreviewScene::Menus::FSettingsOptions()
 		);
 
 		RightSection.AddEntry(CreateVisualizationModeToolbarMenu());

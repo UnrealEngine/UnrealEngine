@@ -977,9 +977,9 @@ void SStaticMeshEditorViewport::BindCommands()
 
 	CommandList->MapAction(
 		Commands.SetShowGrid,
-		FExecuteAction::CreateRaw( PreviewScene.Get(), &FAdvancedPreviewScene::HandleToggleGrid ),
+		FExecuteAction::CreateSP( EditorViewportClientRef, &FStaticMeshEditorViewportClient::SetShowGrid ),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateRaw( PreviewScene.Get(), &FAdvancedPreviewScene::IsGridEnabled ) );
+		FIsActionChecked::CreateSP( EditorViewportClientRef, &FStaticMeshEditorViewportClient::IsSetShowGridChecked ) );
 
 	CommandList->MapAction(
 		Commands.SetShowBounds,

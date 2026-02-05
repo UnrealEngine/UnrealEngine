@@ -86,8 +86,7 @@ void FDataflowEditorViewportClientBase::RegisterDelegates()
 				checkf(DefaultSettings && DefaultSettings->Profiles.IsValidIndex(CurrentProfileIndex), TEXT("Invalid default settings pointer or current profile index"));
 
 				const FPreviewSceneProfile& Profile = DefaultSettings->Profiles[CurrentProfileIndex];
-				EngineShowFlags.Grid = Profile.bShowGrid;
-				DrawHelper.bDrawGrid = Profile.bShowGrid;
+				DrawHelper.bDrawGrid = EngineShowFlags.Grid;
 
 				if (Profile.bPostProcessingEnabled)
 				{
@@ -105,8 +104,7 @@ void FDataflowEditorViewportClientBase::RegisterDelegates()
 
 	OnAssetViewerSettingsChangedDelegateHandle = UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().AddLambda([this, SyncEngineShowFlags](const FName& InPropertyName)
 	{
-		if ((InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bShowGrid)) ||
-			(InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bPostProcessingEnabled)) ||
+		if ((InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bPostProcessingEnabled)) ||
 			(InPropertyName == NAME_None))		// NAME_None is passed in when the current profile changes
 		{
 			SyncEngineShowFlags();

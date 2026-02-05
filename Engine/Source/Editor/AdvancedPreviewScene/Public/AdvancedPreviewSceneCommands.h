@@ -12,7 +12,9 @@
 
 class FUICommandInfo;
 
-class ADVANCEDPREVIEWSCENE_API FAdvancedPreviewSceneCommands : public TCommands<FAdvancedPreviewSceneCommands>
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // For ToggleGrid
+class ADVANCEDPREVIEWSCENE_API FAdvancedPreviewSceneCommands 
+	: public TCommands<FAdvancedPreviewSceneCommands>
 {
 
 public:
@@ -30,15 +32,23 @@ public:
 
 	/** Toggles floor visibility */
 	TSharedPtr< FUICommandInfo > ToggleFloor;
-
-	/** Toggles the grid */
-	TSharedPtr< FUICommandInfo > ToggleGrid;
 	
 	/** Toggles post processing */
 	TSharedPtr< FUICommandInfo > TogglePostProcessing;
+	
+	/** Toggles the grid */
+	UE_DEPRECATED(5.8, "No longer in use, will be removed")
+	TSharedPtr< FUICommandInfo > ToggleGrid;
+	
+	/** Navigate to next profile */
+	TSharedPtr<FUICommandInfo> NextProfile;
+	
+	/** Navigate to previous profile */
+	TSharedPtr<FUICommandInfo> PreviousProfile;
 
 	/**
 	 * Initialize commands
 	 */
 	virtual void RegisterCommands() override;
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS // For ToggleGrid

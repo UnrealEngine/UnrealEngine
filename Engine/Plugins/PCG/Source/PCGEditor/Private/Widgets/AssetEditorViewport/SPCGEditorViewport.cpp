@@ -272,7 +272,7 @@ TSharedPtr<SWidget> SPCGEditorViewport::BuildViewportToolbar()
 		RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
 		UE::AdvancedPreviewScene::Menus::ExtendAdvancedPreviewSceneSettings(
 			"PCG.ViewportToolbar.AssetViewerProfile",
-			UE::AdvancedPreviewScene::Menus::FSettingsOptions().ShowToggleGrid(false)
+			UE::AdvancedPreviewScene::Menus::FSettingsOptions()
 		);
 
 		RightSection.AddEntry(UE::PCGEditor::CreatePCGViewportSubmenu());

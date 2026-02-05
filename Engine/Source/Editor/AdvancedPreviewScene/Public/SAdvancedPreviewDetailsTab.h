@@ -8,6 +8,7 @@
 #include "Widgets/SCompoundWidget.h"
 #include "PropertyEditorDelegates.h"
 #include "AdvancedPreviewSceneModule.h"
+#include "AssetViewerSettings.h"
 
 #define UE_API ADVANCEDPREVIEWSCENE_API
 
@@ -37,10 +38,8 @@ public:
 
 	SLATE_END_ARGS()
 
-public:
-	/** **/
 	UE_API SAdvancedPreviewDetailsTab();
-	UE_API ~SAdvancedPreviewDetailsTab();
+	UE_API virtual ~SAdvancedPreviewDetailsTab() override;
 
 	/** SWidget functions */
 	UE_API void Construct(const FArguments& InArgs, const TSharedRef<FAdvancedPreviewScene>& InPreviewScene);
@@ -53,11 +52,14 @@ protected:
 	UE_API void UpdateSettingsView();
 	UE_API void UpdateProfileNames();
 	UE_API FReply AddProfileButtonClick();
+	UE_API FReply CloneProfileButtonClick();
 	UE_API FReply RemoveOrResetProfileButtonClick();
-protected:
+
 	UE_API void OnAssetViewerSettingsRefresh(const FName& InPropertyName);
 	UE_API void OnAssetViewerSettingsPostUndo();
-protected:
+
+	UE_API void OnProfileChanged(const FPreviewSceneProfile& InPreviewSceneProfile, FName InName);
+
 	/** Property viewing widget */
 	TSharedPtr<IDetailsView> SettingsView;
 	TSharedPtr<STextComboBox> ProfileComboBox;

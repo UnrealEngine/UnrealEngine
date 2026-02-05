@@ -34,7 +34,8 @@ FAdvancedPreviewScene::FAdvancedPreviewScene(ConstructionValues CVS, float InFlo
 
 	RefreshDelegate = DefaultSettings->OnAssetViewerSettingsChanged().AddRaw(this, &FAdvancedPreviewScene::OnAssetViewerSettingsRefresh);
 
-	CurrentProfileIndex = DefaultSettings->Profiles.IsValidIndex(CurrentProfileIndex) ? GetDefault<UEditorPerProjectUserSettings>()->AssetViewerProfileIndex : 0;
+	const int32 SettingsProfileIndex = GetDefault<UEditorPerProjectUserSettings>()->AssetViewerProfileIndex;
+	CurrentProfileIndex = DefaultSettings->Profiles.IsValidIndex(SettingsProfileIndex) ? SettingsProfileIndex : 0;
 	ensureMsgf(DefaultSettings->Profiles.IsValidIndex(CurrentProfileIndex), TEXT("Invalid default settings pointer or current profile index"));
 	FPreviewSceneProfile& Profile = DefaultSettings->Profiles[CurrentProfileIndex];
 	Profile.LoadEnvironmentMap();
@@ -77,14 +78,16 @@ FAdvancedPreviewScene::FAdvancedPreviewScene(ConstructionValues CVS, float InFlo
 	PostProcessComponent->bUnbound = true;
 	AddComponent(PostProcessComponent, Transform);
 
-	UStaticMesh* FloorMesh = LoadObject<UStaticMesh>(NULL, TEXT("/Engine/EditorMeshes/AssetViewer/Floor_Mesh.Floor_Mesh"), NULL, LOAD_None, NULL);
-	check(FloorMesh);
 	FloorMeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage());
-	FloorMeshComponent->SetStaticMesh(FloorMesh);
 	FloorMeshComponent->bSelectable = false;
+	UStaticMesh* FloorMesh = Profile.GetEnvironmentFloorMesh();
+	SetFloorMesh(FloorMesh);
 
-	FTransform FloorTransform(FRotator(0, 0, 0), FVector(0, 0, -(InFloorOffset)), FVector(4.0f, 4.0f, 1.0f ));
-	AddComponent(FloorMeshComponent, FloorTransform);	
+	UMaterialInterface* FloorMaterial = Profile.GetEnvironmentFloorMaterial();
+	SetFloorMaterial(FloorMaterial);
+
+	FTransform FloorTransform(Profile.EnvironmentFloorRotation, FVector(0, 0, -(InFloorOffset)), Profile.EnvironmentFloorScale);
+	AddComponent(FloorMeshComponent, FloorTransform);
 
 	SetLightDirection(Profile.DirectionalLightRotation);
 
@@ -134,46 +137,62 @@ void FAdvancedPreviewScene::UpdateScene(FPreviewSceneProfile& Profile, bool bUpd
 		}
 	}
 
-	if (bUpdateEnvironment && SkyLight)
+	if (bUpdateEnvironment)
 	{
-		static const FName SkyBoxName("SkyBox");
-		static const FName CubeMapRotationName("CubemapRotation");
-
-		UTextureCube* EnvironmentTexture = Profile.EnvironmentCubeMap.LoadSynchronous();
-		UTexture* Texture = EnvironmentTexture;
-		InstancedSkyMaterial->GetTextureParameterValue(SkyBoxName, Texture);
-
-		if (Texture != EnvironmentTexture)
+		if (SkyLight)
 		{
-			InstancedSkyMaterial->SetTextureParameterValueEditorOnly(SkyBoxName, EnvironmentTexture);
-			SetSkyCubemap(EnvironmentTexture);
-			bSkyChanged = true;
-		}
+			static const FName SkyBoxName("SkyBox");
+			static const FName CubeMapRotationName("CubemapRotation");
+
+			UTextureCube* EnvironmentTexture = Profile.EnvironmentCubeMap.LoadSynchronous();
+			UTexture* Texture = EnvironmentTexture;
+			InstancedSkyMaterial->GetTextureParameterValue(SkyBoxName, Texture);
+
+			if (Texture != EnvironmentTexture)
+			{
+				InstancedSkyMaterial->SetTextureParameterValueEditorOnly(SkyBoxName, EnvironmentTexture);
+				SetSkyCubemap(EnvironmentTexture);
+				bSkyChanged = true;
+			}
 		
-		static const float OneOver360 = 1.0f / 360.0f;
-		float Rotation = Profile.LightingRigRotation;
-		InstancedSkyMaterial->GetScalarParameterValue(CubeMapRotationName, Rotation);
-		const bool bLightRighRotationChanged = !FMath::IsNearlyEqual(Rotation, Profile.LightingRigRotation, 0.05f);
+			static const float OneOver360 = 1.0f / 360.0f;
+			float Rotation = Profile.LightingRigRotation;
+			InstancedSkyMaterial->GetScalarParameterValue(CubeMapRotationName, Rotation);
+			const bool bLightRighRotationChanged = !FMath::IsNearlyEqual(Rotation, Profile.LightingRigRotation, 0.05f);
 
-		// We also test any change of light direction because the default profile light orientation might not match the LightingRigRotation.
-		FRotator LightDir = GetLightDirection();
-		const bool bLightDirChanged = LightDir != Profile.DirectionalLightRotation;
+			// We also test any change of light direction because the default profile light orientation might not match the LightingRigRotation.
+			FRotator LightDir = GetLightDirection();
+			const bool bLightDirChanged = LightDir != Profile.DirectionalLightRotation;
 
-		if (bLightRighRotationChanged || bLightDirChanged)
-		{			
-			InstancedSkyMaterial->SetScalarParameterValueEditorOnly(CubeMapRotationName, Profile.LightingRigRotation * OneOver360);
+			if (bLightRighRotationChanged || bLightDirChanged)
+			{			
+				InstancedSkyMaterial->SetScalarParameterValueEditorOnly(CubeMapRotationName, Profile.LightingRigRotation * OneOver360);
 
-			// NOTE: this code is only executed when the UI rig rotation angle is interacted with.
-			// the l+mouse shortcut and the rig smooth rotation are handled at other places for the directional light
-			LightDir.Yaw += UILightingRigRotationDelta;
-			UILightingRigRotationDelta = 0;
-			SetLightDirection(LightDir);
-			DefaultSettings->Profiles[CurrentProfileIndex].DirectionalLightRotation = LightDir;
+				// NOTE: this code is only executed when the UI rig rotation angle is interacted with.
+				// the l+mouse shortcut and the rig smooth rotation are handled at other places for the directional light
+				LightDir.Yaw += UILightingRigRotationDelta;
+				UILightingRigRotationDelta = 0;
+				SetLightDirection(LightDir);
+				DefaultSettings->Profiles[CurrentProfileIndex].DirectionalLightRotation = LightDir;
 
-			SkyLight->SourceCubemapAngle = Profile.LightingRigRotation;
-			bSkyChanged = true;
+				SkyLight->SourceCubemapAngle = Profile.LightingRigRotation;
+				bSkyChanged = true;
+			}
 		}
-	}		
+
+		if (FloorMeshComponent)
+		{
+			UStaticMesh* FloorMesh = Profile.GetEnvironmentFloorMesh();
+			SetFloorMesh(FloorMesh);
+			FloorMeshComponent->SetRelativeScale3D(Profile.EnvironmentFloorScale);
+			FloorMeshComponent->SetRelativeRotation(Profile.EnvironmentFloorRotation);
+			UMaterialInterface* FloorMaterial = Profile.GetEnvironmentFloorMaterial();
+			for (int32 Index = 0; Index < FloorMeshComponent->GetNumMaterials(); Index++)
+			{
+				FloorMeshComponent->SetMaterial(Index, FloorMaterial);
+			}
+		}
+	}
 
 	if (bUpdatePostProcessing)
 	{
@@ -211,18 +230,21 @@ FLinearColor FAdvancedPreviewScene::GetBackgroundColor() const
 
 float FAdvancedPreviewScene::GetFloorOffset() const
 {
-	return -(float)FloorMeshComponent->GetRelativeTransform().GetLocation().Z;
+	return -(float)FloorMeshComponent->GetRelativeLocation().Z;
 }
 
 void FAdvancedPreviewScene::SetFloorOffset(const float InFloorOffset)
 {
-	FTransform FloorTransform(FRotator(0, 0, 0), FVector(0, 0, -(InFloorOffset)), FVector(4.0f, 4.0f, 1.0f));
-
-	FloorMeshComponent->SetRelativeTransform(FloorTransform);
+	FloorMeshComponent->SetRelativeLocation(FVector(0, 0, -(InFloorOffset)));
 }
 
 void FAdvancedPreviewScene::SetProfileIndex(const int32 InProfileIndex)
 {
+	if (CurrentProfileIndex == InProfileIndex)
+	{
+		return;
+	}
+
 	CurrentProfileIndex = InProfileIndex;
 	DefaultSettings->Profiles[CurrentProfileIndex].LoadEnvironmentMap();
 	SetLightDirection(DefaultSettings->Profiles[CurrentProfileIndex].DirectionalLightRotation);
@@ -438,24 +460,19 @@ void FAdvancedPreviewScene::BindCommands()
 		FCanExecuteAction(),
 		FIsActionChecked::CreateRaw(this, &FAdvancedPreviewScene::IsEnvironmentEnabled)
 	);
-	
-	UICommandList->MapAction(Commands.ToggleGrid,
-		FExecuteAction::CreateRaw(this, &FAdvancedPreviewScene::HandleToggleGrid),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateRaw(this, &FAdvancedPreviewScene::IsGridEnabled)
-	);
-	
-	// Override the grid toggle command so that toggling the grid toggles the setting first
-	UICommandList->MapAction(FShowFlagMenuCommands::Get().FindCommandForFlag(FEngineShowFlags::SF_Grid),
-		FExecuteAction::CreateRaw(this, &FAdvancedPreviewScene::HandleToggleGrid),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateRaw(this, &FAdvancedPreviewScene::IsGridEnabled)
-	);
 
 	UICommandList->MapAction(Commands.TogglePostProcessing,
 		FExecuteAction::CreateRaw(this, &FAdvancedPreviewScene::HandleTogglePostProcessing),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateRaw(this, &FAdvancedPreviewScene::IsPostProcessingEnabled)
+	);
+
+	UICommandList->MapAction(Commands.NextProfile,
+		FExecuteAction::CreateRaw(this, &FAdvancedPreviewScene::NavigateProfile, ENavigationDirection::Forward)
+	);
+
+	UICommandList->MapAction(Commands.PreviousProfile,
+		FExecuteAction::CreateRaw(this, &FAdvancedPreviewScene::NavigateProfile, ENavigationDirection::Backward)
 	);
 }
 
@@ -486,16 +503,13 @@ bool FAdvancedPreviewScene::IsFloorEnabled() const
 
 void FAdvancedPreviewScene::HandleToggleGrid()
 {
-	FProperty* GridProperty = FindFProperty<FProperty>(FPreviewSceneProfile::StaticStruct(), GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bShowGrid));
-	DefaultSettings->Profiles[CurrentProfileIndex].bShowGrid = !DefaultSettings->Profiles[CurrentProfileIndex].bShowGrid;
-
-	FPropertyChangedEvent PropertyEvent(GridProperty);
-	DefaultSettings->PostEditChangeProperty(PropertyEvent);
+	// DEPRECATED : Do nothing
 }
 
 bool FAdvancedPreviewScene::IsGridEnabled() const
 {
-	return DefaultSettings->Profiles[CurrentProfileIndex].bShowGrid;
+	// DEPRECATED
+	return false;
 }
 
 void FAdvancedPreviewScene::HandleTogglePostProcessing()
@@ -516,6 +530,48 @@ bool FAdvancedPreviewScene::IsPostProcessingEnabled() const
 	return DefaultSettings->Profiles[CurrentProfileIndex].bPostProcessingEnabled;
 }
 
+void FAdvancedPreviewScene::SetFloorMesh(UStaticMesh* InFloorMesh)
+{
+	if (FloorMeshComponent)
+	{
+		FloorMeshComponent->SetStaticMesh(InFloorMesh);
+	}
+}
+
+void FAdvancedPreviewScene::SetFloorMaterial(UMaterialInterface* InFloorMaterial, int32 InIndex)
+{
+	if (FloorMeshComponent)
+	{
+		if (InIndex == INDEX_NONE)
+		{
+			for (int32 Index = 0; Index < FloorMeshComponent->GetNumMaterials(); Index++)
+			{
+				FloorMeshComponent->SetMaterial(Index, InFloorMaterial);
+			}
+		}
+		else
+		{
+			FloorMeshComponent->SetMaterial(InIndex, InFloorMaterial);
+		}
+	}
+}
+
+void FAdvancedPreviewScene::SetFloorMeshRotation(const FRotator& InRotation)
+{
+	if (FloorMeshComponent)
+	{
+		FloorMeshComponent->SetRelativeRotation(InRotation);
+	}
+}
+
+void FAdvancedPreviewScene::SetFloorMeshScale(const FVector& InScale)
+{
+	if (FloorMeshComponent)
+	{
+		FloorMeshComponent->SetRelativeScale3D(InScale);
+	}
+}
+
 void FAdvancedPreviewScene::OnAssetViewerSettingsRefresh(const FName& InPropertyName)
 {
 	// If the profile was changed, update the current index and the scene.
@@ -534,7 +590,18 @@ void FAdvancedPreviewScene::OnAssetViewerSettingsRefresh(const FName& InProperty
 	{
 		const bool bNameNone = InPropertyName == NAME_None;
 
-		const bool bUpdateEnvironment = (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, EnvironmentCubeMap)) || (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, LightingRigRotation) || (InPropertyName == GET_MEMBER_NAME_CHECKED(UAssetViewerSettings, Profiles)));
+		static const TSet<FName> EnvironmentPropertiesName
+		{
+			GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, EnvironmentCubeMap),
+			GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, EnvironmentFloorMesh),
+			GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, EnvironmentFloorRotation),
+			GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, EnvironmentFloorScale),
+			GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, EnvironmentFloorMaterial),
+			GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, LightingRigRotation),
+			GET_MEMBER_NAME_CHECKED(UAssetViewerSettings, Profiles)
+		};
+
+		const bool bUpdateEnvironment = EnvironmentPropertiesName.Contains(InPropertyName);
 		const bool bUpdateSkyLight = bUpdateEnvironment || (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, SkyLightIntensity) || InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bUseSkyLighting) || (InPropertyName == GET_MEMBER_NAME_CHECKED(UAssetViewerSettings, Profiles)));
 		const bool bUpdateDirectionalLight = (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, DirectionalLightIntensity)) || (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, DirectionalLightColor));
 		const bool bUpdatePostProcessing = (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, PostProcessingSettings)) || (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bPostProcessingEnabled));
@@ -546,4 +613,18 @@ void FAdvancedPreviewScene::OnAssetViewerSettingsRefresh(const FName& InProperty
 		
 		OnProfileChangedDelegate.Broadcast(DefaultSettings->Profiles[CurrentProfileIndex], InPropertyName);
 	}
+}
+
+void FAdvancedPreviewScene::NavigateProfile(ENavigationDirection InDirection)
+{
+	const bool bMoveForward = InDirection == ENavigationDirection::Forward;
+	int32 NewProfileIndex = bMoveForward ? CurrentProfileIndex + 1 : CurrentProfileIndex - 1;
+	if (!DefaultSettings->Profiles.IsValidIndex(NewProfileIndex))
+	{
+		NewProfileIndex = bMoveForward ? 0 : DefaultSettings->Profiles.Num() - 1;
+	}
+	// This is to avoid a desync and hit ensure in FPreviewProfileController
+	GetMutableDefault<UEditorPerProjectUserSettings>()->AssetViewerProfileIndex = NewProfileIndex;
+	SetProfileIndex(NewProfileIndex);
+	OnProfileChangedDelegate.Broadcast(DefaultSettings->Profiles[NewProfileIndex], /** Proprety */NAME_None);
 }

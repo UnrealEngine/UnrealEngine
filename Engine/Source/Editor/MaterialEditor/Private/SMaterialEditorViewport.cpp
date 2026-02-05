@@ -1007,7 +1007,7 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 				UE::MaterialEditor::ExtendPreviewSceneSettingsSubmenu(AssetViewerProfileMenuName);
 				UE::AdvancedPreviewScene::Menus::ExtendAdvancedPreviewSceneSettings(
 					AssetViewerProfileMenuName,
-					UE::AdvancedPreviewScene::Menus::FSettingsOptions().ShowToggleGrid(false)
+					UE::AdvancedPreviewScene::Menus::FSettingsOptions()
 				);
 				UE::UnrealEd::ExtendPreviewSceneSettingsWithTabEntry(AssetViewerProfileMenuName);
 			}

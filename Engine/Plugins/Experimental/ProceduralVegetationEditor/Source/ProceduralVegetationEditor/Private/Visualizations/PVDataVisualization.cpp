@@ -90,10 +90,7 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 		// Reapply view mode settings as for some reason SetFloorVisibility changes EngineFlags
 		InOutParams.EditorViewportClient->SetViewMode(InOutParams.EditorViewportClient->GetViewMode());
 		InOutParams.EditorViewportClient->SetRealtime(true);
-		if (!InOutParams.Scene->IsGridEnabled())
-		{
-			InOutParams.Scene->HandleToggleGrid();
-		}
+		
 		if (InOutParams.Scene->IsEnvironmentEnabled())
 		{
 			InOutParams.Scene->HandleToggleEnvironment();

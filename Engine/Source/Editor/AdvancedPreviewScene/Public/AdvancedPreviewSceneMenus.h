@@ -16,6 +16,7 @@ namespace UE::AdvancedPreviewScene::Menus
 struct FSettingsOptions
 {
 	bool bShowToggleEnvironment = true;
+	UE_DEPRECATED(5.8, "No longer in use, will be removed")
 	bool bShowToggleGrid = true;
 	bool bShowToggleFloor = true;
 	bool bShowTogglePostProcessing = true;
@@ -26,9 +27,9 @@ struct FSettingsOptions
 		return *this;
 	}
 
+	UE_DEPRECATED(5.8, "No longer in use, will be removed")
 	FSettingsOptions& ShowToggleGrid(bool bInShowToggleGrid)
 	{
-		bShowToggleGrid = bInShowToggleGrid;
 		return *this;
 	}
 
