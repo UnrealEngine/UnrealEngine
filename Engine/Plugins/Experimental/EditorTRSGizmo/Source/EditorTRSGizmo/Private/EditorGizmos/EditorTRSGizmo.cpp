@@ -1369,12 +1369,13 @@ void UEditorTRSGizmo::SetupBehaviors()
 			}
 		)
 	);
-	MouseBehavior->ModifierCheckFunc = [](const FInputDeviceState& InputDeviceState)
+
+	MouseBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputDeviceState)
 	{
-		// Filter out Alt unless we explicitly want to use it to duplicate on rotation
+		// Filter out Alt unless we need it for duplication
 		if (FInputDeviceState::IsAltKeyDown(InputDeviceState))
 		{
-			return GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bDragDuplicateOnRotation;
+			return AllowsDragDuplicate();
 		}
 
 		return true;
@@ -3868,6 +3869,11 @@ void UEditorTRSGizmo::ResetDragTranslate(const FInputDeviceRay& DragPos)
 bool UEditorTRSGizmo::CameraFollowsMovement() const
 {
 	return bCameraFollowsMovement && bInInteraction && CurrentMode == EGizmoTransformMode::Translate;
+}
+
+bool UEditorTRSGizmo::AllowsDragDuplicate() const
+{
+	return CurrentMode == EGizmoTransformMode::Translate || (CurrentMode == EGizmoTransformMode::Rotate && GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bDragDuplicateOnRotation);
 }
 
 FEditorViewportClient* UEditorTRSGizmo::GetEditorViewportClient() const

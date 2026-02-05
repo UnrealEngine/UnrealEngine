@@ -883,6 +883,8 @@ private:
 	void ResetDragTranslate(const FInputDeviceRay& DragPos);
 	bool CameraFollowsMovement() const;
 
+	bool AllowsDragDuplicate() const;
+
 	FEditorViewportClient* GetEditorViewportClient() const;
 
 #pragma region Translation
