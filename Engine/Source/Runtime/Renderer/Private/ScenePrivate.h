@@ -75,6 +75,7 @@
 DECLARE_GPU_STAT_NAMED_EXTERN(ShadowProjection, TEXT("Shadow Projection"));
 
 class AWorldSettings;
+class ASceneCaptureCube;
 class FMaterialParameterCollectionInstanceResource;
 class FPrecomputedLightVolume;
 class FScene;
@@ -1753,6 +1754,24 @@ protected:
 	TMap<FGuid, FReflectionCaptureCacheEntry> CaptureData;
 };
 
+struct FReflectionEnvironmentCachedShadow
+{
+	uint32 X;
+	uint32 Y;
+	FVector4 Position;
+	FMatrix WorldToLight;
+	FMatrix LightToWorld;
+};
+
+struct FReflectionEnvironmentCachedShadowAtlas
+{
+	TRefCountPtr<IPooledRenderTarget> AtlasRenderTarget;
+	FIntPoint AtlasSize = { 0, 0 };
+	uint32 TimesliceAtlasFrame = 0;
+	bool TimesliceAtlasFailed = false;							// Set to true if a valid shadow in the atlas couldn't be found
+	TArray<FReflectionEnvironmentCachedShadow> Shadows;
+};
+
 /** Scene state used to manage the reflection environment feature. */
 class FReflectionEnvironmentSceneData
 {
@@ -1808,6 +1827,16 @@ public:
 	int32 ReflectionCaptureSizeGameThread;
 	int32 DesiredReflectionCaptureSizeGameThread;
 
+	/** Singleton actor used for runtime captures.  A scene capture is used, as these are more optimized than the editor reflection capture logic. */
+	TObjectPtr<ASceneCaptureCube> RuntimeCaptureActor;
+
+	/** Data for timesliced runtime reflection captures */
+	UReflectionCaptureComponent* RuntimeCaptureTimesliceComponent;			/** Current component being timesliced (game thread) */
+	int32 RuntimeCaptureTimesliceFaceCount_GT;								/** Number of faces rendered so far (game thread) */
+	int32 RuntimeCaptureTimesliceFaceCount_RT;								/** Mirror of above (render thread) */
+	TRefCountPtr<IPooledRenderTarget> RuntimeCaptureTarget;					/** Cached render target storing cube map faces (render thread) */
+	FReflectionEnvironmentCachedShadowAtlas RuntimeCaptureShadows;			/** Cached shadow maps shared for all cube map faces (render thread) */
+
 	FReflectionEnvironmentSceneData(ERHIFeatureLevel::Type InFeatureLevel) :
 		bRegisteredReflectionCapturesHasChanged(true),
 		bSkylightHasChanged(false),
@@ -1815,7 +1844,10 @@ public:
 		CubemapArray(InFeatureLevel),
 		MaxAllocatedReflectionCubemapsGameThread(0),
 		ReflectionCaptureSizeGameThread(0),
-		DesiredReflectionCaptureSizeGameThread(0)
+		DesiredReflectionCaptureSizeGameThread(0),
+		RuntimeCaptureTimesliceComponent(nullptr),
+		RuntimeCaptureTimesliceFaceCount_GT(0),
+		RuntimeCaptureTimesliceFaceCount_RT(0)
 	{}
 
 	/** Set Data necessary to determine if GPU resources will need future updates */
@@ -3949,6 +3981,9 @@ public:
 
      /** Update the DrawnInGame and the DrawnInEditor flags on the provided scene proxies */
 	virtual void UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProxy*> PrimitiveSceneProxies, bool bIsDrawn) override;
+
+	/** Swaps cached shadow state for a timesliced runtime reflection capture, to avoid artifacts if the shadow is moving during the timeslice. */
+	void SwapMobileReflectionCaptureCachedShadowState();
 
 protected:
 

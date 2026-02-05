@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "SceneManagement.h"
 #include "SceneRendererInterface.h"
 #include "StaticMeshBatch.h"
 #include "MeshPassProcessor.h"
@@ -77,4 +78,17 @@ float CalcStaticMeshLODScreenMultipleForRadius(const FMatrix& ProjMatrix, float 
 inline float CalcStaticMeshLODScreenMultipleForRadiusSquared(const FMatrix& ProjMatrix, float ViewLODDistanceFactor)
 {
 	return FMath::Square(CalcStaticMeshLODScreenMultipleForRadius(ProjMatrix, ViewLODDistanceFactor));
+}
+
+extern float ScreenVisibilityGetMinScreenBoundsRadiusSquared(const FSceneView& View);
+
+inline bool IsScreenSizeCulled(const FSceneView& View, const FBoxSphereBounds& Bounds, float MinScreenBoundsRadiusSquared)
+{
+	if (!MinScreenBoundsRadiusSquared)
+	{
+		return false;
+	}
+
+	const float ComputedScreenRadiusSquared = ComputeBoundsScreenRadiusSquared(Bounds.Origin, Bounds.SphereRadius, View);
+	return ComputedScreenRadiusSquared < MinScreenBoundsRadiusSquared;
 }

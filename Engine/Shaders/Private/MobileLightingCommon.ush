@@ -348,9 +348,17 @@ half3 GetImageBasedReflectionLighting_Mobile(
 	half Roughness, 
 	half IndirectIrradiance, 
 	half CompositeAlpha, 
-	uint GridIndex)
+	uint GridIndex
+#if DIFFUSE_FROM_CAPTURE
+	, half3 NormalVector,
+	out half4 OutDiffuseIBL		// W value returns scale to be applied to diffuse sky lighting (diffuse from captures takes precedence over sky lighting)
+#endif
+	)
 {
 	half3 SpecularIBL = (half3)0.0f;
+#if DIFFUSE_FROM_CAPTURE
+	OutDiffuseIBL = half4(0.0, 0.0, 0.0, 1.0);
+#endif
 
 #if ENABLE_CLUSTERED_REFLECTION
 	FCulledReflectionCapturesGridHeader CulledReflectionCapturesGridHeader = GetCulledReflectionCapturesGridHeader(GridIndex);
@@ -366,7 +374,11 @@ half3 GetImageBasedReflectionLighting_Mobile(
 		CulledReflectionCapturesGridHeader.NumReflectionCaptures,
 		CulledReflectionCapturesGridHeader.DataStartIndex,
 		0,
-		true);
+		true
+#if DIFFUSE_FROM_CAPTURE
+		, NormalVector, OutDiffuseIBL
+#endif
+		);
 
 #elif MOBILE_DEFERRED_LIGHTING
 
@@ -458,8 +470,9 @@ float3 GetImageBasedReflectionSpecular(
 	return Out;
 }
 
-// Version used for legacy shading
-void AccumulateReflection(
+// Version used for legacy shading.  Return value is scale to be applied to diffuse sky lighting.  The "DIFFUSE_FROM_CAPTURE" feature applies
+// ambient diffuse light from a low mip of the reflection capture, taking precedence over sky lighting where present.
+half AccumulateReflection(
 	FGBufferData GBuffer, 
 	half4 SvPosition,
 	half3 CameraVector, 
@@ -484,12 +497,17 @@ void AccumulateReflection(
 	SpecularOcclusion = GetSpecularOcclusion(NoV, RoughnessSq, SpecularOcclusion);
 
 	// IBL reflection (primary)
+	half4 DiffuseIBL = half4(0.0, 0.0, 0.0, 1.0);
 	half3 SpecularIBL = GetImageBasedReflectionLighting_Mobile(ReflectionVector
 		, TranslatedWorldPosition
 		, GBuffer.Roughness
 		, IndirectIrradiance
 		, SpecularOcclusion
 		, GridIndex
+#if DIFFUSE_FROM_CAPTURE
+		, GBuffer.WorldNormal
+		, DiffuseIBL
+#endif
 	);
 
 
@@ -527,12 +545,19 @@ void AccumulateReflection(
 		SpecularIBLLighting += SpecularIBL * LayerAttenuation * (SpecularColor * AB.x + AB.y * saturate(50 * SpecularColor.g) * (1 - ClearCoat));
 
 		// IBL reflection (secondary)
+#if DIFFUSE_FROM_CAPTURE
+		half4 IgnoredSecondaryDiffuseIBL = 0;
+#endif
 		SpecularIBL = GetImageBasedReflectionLighting_Mobile(TopLayerR
 			, TranslatedWorldPosition
 			, ClearCoatRoughness
 			, IndirectIrradiance
 			, F * SpecularOcclusion
 			, GridIndex
+#if DIFFUSE_FROM_CAPTURE
+			, GBuffer.WorldNormal
+			, IgnoredSecondaryDiffuseIBL
+#endif
 		);
 		SpecularIBLLighting += SpecularIBL;
 	}
@@ -544,7 +569,14 @@ void AccumulateReflection(
 	{
 		SpecularIBLLighting += SpecularIBL * GetEnvBRDF(SpecularColor, GBuffer.Roughness, NoV);
 	}
-	LightAccumulator_AddSplit(DirectLighting, 0.0f, SpecularIBLLighting, 0.0f, 1.0f, false);
+
+#if DIFFUSE_FROM_CAPTURE
+	DiffuseIBL.xyz *= DiffuseColor * GBuffer.GBufferAO;
+#endif
+
+	LightAccumulator_AddSplit(DirectLighting, DiffuseIBL.xyz, SpecularIBLLighting, 0.0f, 1.0f, false);
+
+	return DiffuseIBL.w;
 }
 
 /*------------------------------------------------------------------------------

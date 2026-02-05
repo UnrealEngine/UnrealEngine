@@ -329,6 +329,7 @@ public:
 protected:
 
 	friend class FScene;
+	friend class FSceneRenderer;
 	friend class FLightSceneInfo;
 
 	/** The light component. (Only necessary for FScene::GetRelevantLights) */
@@ -560,6 +561,10 @@ protected:
 
 	/** IES texture atlas id. */
 	uint32 IESAtlasId;
+
+	/** Lookup for cached shadow atlas information for timesliced runtime reflection captures. */
+	uint8 TimesliceAtlasIndex[4];		// Index in array of cached atlased shadows, by ProjectionIndex
+	uint32 TimesliceAtlasFrame;			// Frame number to track if AtlasIndex is valid (matches frame number of current active capture)
 
 	/**
 	 * Updates the light proxy's cached transforms.

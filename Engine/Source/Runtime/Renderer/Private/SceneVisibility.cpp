@@ -669,6 +669,33 @@ inline bool ShouldCullForRayTracing(const FScene& Scene, FViewInfo& View, int32 
 };
 #endif //RHI_RAYTRACING
 
+///////////////////////////////////////////////////////////////////////////////
+
+// (brad.blankenship): This is an initial prototype of the work for having objects cull themselves by
+// their projected screen size. It's very simple right now, only taking into account the r^2 vs. the cutoff. 
+// as part of the future work for the prototype we are looking at enabling a fade between visible and not visible
+// to reduce popin, as well as seeing what it would take to piggyback off of other features such as closeness to
+// screen center, view relevance, etc.
+float GMinScreenBoundsRadius = 0.0f;
+static FAutoConsoleVariableRef CVarFrustumCullMaxScreenSpaceBoundsRadius(
+	TEXT("r.MinScreenBoundsRadius.Experimental"),
+	GMinScreenBoundsRadius,
+	TEXT("Specifies a minimum value for the screen space radius of the projected bounding sphere for visibility tests. ")
+	TEXT("Value must be from 0.0 (disabled) to 1.0 (100% of the longest dimension of the screen). "),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+float GMinScreenBoundsRadiusRuntimeReflection = 0.02f;
+static FAutoConsoleVariableRef CVarMinScreenBoundsRadiusRuntimeReflection(
+	TEXT("r.MinScreenBoundsRadius.RuntimeReflection"),
+	GMinScreenBoundsRadiusRuntimeReflection,
+	TEXT("Specifies a minimum value for the screen space radius of the projected bounding sphere for visibility tests, for runtime reflection captures. ")
+	TEXT("Value must be from 0.0 (disabled) to 1.0 (100% of the longest dimension of the screen). "),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+///////////////////////////////////////////////////////////////////////////////
+
 inline void ComputeDistances(const FPrimitiveBounds& Bounds, const FVector& ViewOriginForDistanceCulling, float& OutClosestDistSq, float& OutFurthestDistSq)
 {
 	float Dist = (Bounds.BoxSphereBounds.Origin - ViewOriginForDistanceCulling).Length();
@@ -772,6 +799,18 @@ static void UpdateAlwaysVisible(const FScene& Scene, FViewInfo& View, FFrustumCu
 	}
 }
 
+float ScreenVisibilityGetMinScreenBoundsRadiusSquared(const FSceneView& View)
+{
+	// Values above 1 are considered invalid, and disable size culling
+	float MinScreenBoundsRadiusSquared = FMath::Square(View.IsRuntimeReflectionCapture() ? GMinScreenBoundsRadiusRuntimeReflection : GMinScreenBoundsRadius);
+	if (MinScreenBoundsRadiusSquared > 1.0f)
+	{
+		MinScreenBoundsRadiusSquared = 0.0f;
+	}
+
+	return MinScreenBoundsRadiusSquared;
+}
+
 static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFlags Flags, float MaxDrawDistanceScale, const FHLODVisibilityState* const HLODState, const FSceneBitArray* VisibleNodes, const FVisibilityTaskConfig& TaskConfig, int32 TaskIndex)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FrustumCull_Loop);
@@ -797,6 +836,8 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 
 	const bool bRayTracingEnabled = IsRayTracingEnabled(View.GetShaderPlatform()) && View.IsRayTracingAllowedForView();
 #endif
+
+	float MinScreenBoundsRadiusSquared = ScreenVisibilityGetMinScreenBoundsRadiusSquared(View);
 
 	for (int32 WordIndex = TaskWordOffset; WordIndex < TaskWordOffset + int32(TaskConfig.FrustumCull.NumWordsPerTask) && WordIndex * NumBitsPerDWORD < BitArrayNumInner; WordIndex++)
 	{
@@ -880,6 +921,12 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 
 						bIsVisible = !bPartiallyOutside || IsPrimitiveVisible(View, PermutedPlanePtr, ViewCullingFrustum, Bounds, VisibilityId, Flags);
 					}
+				}
+
+				// Screen size culling next
+				if (bIsVisible)
+				{
+					bIsVisible = !IsScreenSizeCulled(View, Bounds.BoxSphereBounds, MinScreenBoundsRadiusSquared);
 				}
 
 				// Distance cull if frustum cull passed
@@ -3585,6 +3632,15 @@ FVisibilityTaskConfig::FVisibilityTaskConfig(const FScene& Scene, TConstArrayVie
 
 		// Ensure that the dword alignment code is correct and we never have partial dword offsets
 		check(uint32(NumTestedPrimitives % NumBitsPerDWORD) == 0u);
+	}
+
+	// Clear out the list of primitives if we are rendering timesliced shadows only.  This makes visibility and mesh command generation a NOP,
+	// more or less.  Completely disabling the visibility task might be another option, but it requires still running light visibility (handled
+	// by the visibility task), and several other downstream changes.  This approach of just not processing any primitives for visibility is
+	// presumed to be simpler to maintain, and we could always do something more aggressive later.
+	if (IsMobilePlatform(Scene.GetShaderPlatform()) && Views[0]->IsRuntimeReflectionCapture() && Scene.ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT == 0)
+	{
+		NumTestedPrimitives = 0;
 	}
 
 	const uint32 NumWorkerThreads = FMath::Min(LowLevelTasks::FScheduler::Get().GetNumWorkers(), 16u);

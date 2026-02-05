@@ -1650,6 +1650,25 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 		FRDGTextureRef AtlasDepthTexture = GraphBuilder.RegisterExternalTexture(ShadowMapAtlas.RenderTargets.DepthTarget);
 		const FIntPoint AtlasSize = AtlasDepthTexture->Desc.Extent;
 
+		// On mobile CSM atlas sampled only in pixel shaders
+		ERHIAccess AtlasDepthTextureAccessFinal = (IsMobilePlatform(ShaderPlatform) && !ShouldRenderVolumetricFog() ? ERHIAccess::SRVGraphics : ERHIAccess::SRVMask);
+
+		// Check if we are using timesliced shadows for a runtime reflection capture
+		if (Views[0].IsRuntimeReflectionCapture())
+		{
+			if (ShadowMapAtlas.Shadows.Num() && ShadowMapAtlas.Shadows[0]->GetLightSceneInfo().Proxy->TimesliceAtlasFrame == GFrameNumberRenderThread)
+			{
+				// We've started timeslicing on the current frame for the shadows in this atlas.  Mark the frame we are rendering those shadows.
+				Scene->ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFrame = GFrameNumberRenderThread;
+			}
+			else if (Scene->ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFrame)
+			{
+				// Timeslicing is active from a previous frame, and we don't need to render.  Make readable because AtlasDepthTexture is not tracked via RDG yet.
+				ShadowMapAtlas.RenderTargets.DepthTarget = ConvertToExternalAccessTexture(GraphBuilder, ExternalAccessQueue, AtlasDepthTexture, AtlasDepthTextureAccessFinal);
+				continue;
+			}
+		}
+
 		RDG_EVENT_SCOPE(GraphBuilder, "Atlas%u %ux%u", AtlasIndex, AtlasSize.X, AtlasSize.Y);
 
 		TArray<FProjectedShadowInfo*, SceneRenderingAllocator> ParallelShadowPasses;
@@ -1748,8 +1767,6 @@ void FSceneRenderer::RenderShadowDepthMapAtlases(FRDGBuilder& GraphBuilder)
 		}
 
 		// Make readable because AtlasDepthTexture is not tracked via RDG yet
-		// On mobile CSM atlas sampled only in pixel shaders
-		ERHIAccess AtlasDepthTextureAccessFinal = (IsMobilePlatform(ShaderPlatform) && !ShouldRenderVolumetricFog()? ERHIAccess::SRVGraphics : ERHIAccess::SRVMask);
 		ShadowMapAtlas.RenderTargets.DepthTarget = ConvertToExternalAccessTexture(GraphBuilder, ExternalAccessQueue, AtlasDepthTexture, AtlasDepthTextureAccessFinal);
 	}
 

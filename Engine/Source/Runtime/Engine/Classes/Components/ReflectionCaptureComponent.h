@@ -54,12 +54,20 @@ class UReflectionCaptureComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=ReflectionCapture, AdvancedDisplay)
 	FVector CaptureOffset;
 
+	/** Skylight scale factor applied to runtime reflection capture.  Represents amount of sky light to leak where the sky isn't otherwise visible (so pitch black areas have some light). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=ReflectionCapture)
+	FLinearColor RuntimeSkylightScale;
+
 	/** Guid for map build data */
 	UPROPERTY()
 	FGuid MapBuildDataId;
 
 	/** Cubemap texture resource used for rendering with the encoded HDR values. */
 	class FReflectionTextureCubeResource* EncodedHDRCubemapTexture;
+
+	/** Reflection capture is generated at runtime.  Ignored for planar reflections.  If CVar r.ReflectionCapture.Runtime==2, all captures are runtime, regardless of this setting. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ReflectionCapture)
+	bool bRuntimeCapture;
 
 #if WITH_EDITOR
 	/** Check to see if MapBuildDataId was loaded - otherwise we need to display a warning on cook */
@@ -123,7 +131,14 @@ class UReflectionCaptureComponent : public USceneComponent
 	virtual void FinishDestroy() override;
 	//~ End UObject Interface
 
+public:
+	/** Accessor for bRuntimeCapture setting. */
+	bool IsRuntimeCapture() const { return bRuntimeCapture; }
+
 private:
+
+	/** Last frame this reflection capture was rendered at runtime. */
+	uint32 RuntimeLastRenderedFrame;
 
 	/** Whether the reflection capture needs to re-capture the scene. */
 	bool bNeedsRecaptureOrUpload;
@@ -155,6 +170,7 @@ private:
 	void SafeReleaseEncodedHDRCubemapTexture();
 
 	friend class FReflectionCaptureProxy;
+	friend class FScene;
 };
 
 ENGINE_API extern void GenerateEncodedHDRData(const TArray<uint8>& FullHDRData, int32 CubemapSize, TArray<uint8>& OutEncodedHDRData);

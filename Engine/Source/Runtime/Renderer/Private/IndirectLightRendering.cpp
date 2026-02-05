@@ -676,6 +676,8 @@ void SetupReflectionUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo
 		&& Scene->ReflectionSceneData.CubemapArray.IsValid()
 		&& Scene->ReflectionSceneData.RegisteredReflectionCaptures.Num())
 	{
+		FVisualizeTexture::AddVisualizeTexturePass(GraphBuilder, GetGlobalShaderMap(GMaxRHIFeatureLevel), GraphBuilder.RegisterExternalTexture(Scene->ReflectionSceneData.CubemapArray.GetRenderTarget()), /*bUseConfig=*/ true);
+
 		CubeArrayTexture = Scene->ReflectionSceneData.CubemapArray.GetRenderTarget()->GetRHI();
 	}
 

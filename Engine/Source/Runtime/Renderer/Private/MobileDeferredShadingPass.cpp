@@ -19,7 +19,15 @@
 #include "DistanceFieldAmbientOcclusion.h"
 #include "ClearQuad.h"
 
+static TAutoConsoleVariable<bool> CVarMobileDiffuseFromCapture(
+	TEXT("r.Mobile.DiffuseFromCapture"),
+	false,
+	TEXT("Diffuse lighting comes from reflection captures on mobile, replacing sky lighting where present.  Default = false."),
+	ECVF_RenderThreadSafe
+);
+
 DECLARE_GPU_STAT(DeferredShading);
+DECLARE_GPU_STAT(ReflectionEnvironment);
 
 static const TCHAR* DeferredMobileLightMaterialPSOCollectorName = TEXT("DeferredMobileLightMaterialPSOCollector");
 
@@ -333,6 +341,7 @@ public:
 	class FEnableSkyLight				: SHADER_PERMUTATION_BOOL("ENABLE_SKY_LIGHT");
 	class FMobileSSRQuality				: SHADER_PERMUTATION_ENUM_CLASS("MOBILE_SSR_QUALITY", EMobileSSRQuality);
 	class FSkyShadowing					: SHADER_PERMUTATION_BOOL("APPLY_SKY_SHADOWING");
+	class FDiffuseFromCapture			: SHADER_PERMUTATION_BOOL("DIFFUSE_FROM_CAPTURE");
 
 	using FPermutationDomain = TShaderPermutationDomain<
 		FEnableShadingModelSupport, 
@@ -340,7 +349,8 @@ public:
 		FEnablePlanarReflection,
 		FEnableSkyLight,
 		FMobileSSRQuality,
-		FSkyShadowing
+		FSkyShadowing,
+		FDiffuseFromCapture
 	>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -387,6 +397,31 @@ public:
 };
 
 IMPLEMENT_GLOBAL_SHADER(FMobileReflectionEnvironmentSkyLightingPS, "/Engine/Private/MobileDeferredShading.usf", "MobileReflectionEnvironmentSkyLightingPS", SF_Pixel);
+
+class FMobileSkyLightToSkyPS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FMobileSkyLightToSkyPS);
+	SHADER_USE_PARAMETER_STRUCT(FMobileSkyLightToSkyPS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER(FLinearColor, SkylightUnscaledColor)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return IsMobilePlatform(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FMobileSkyLightToSkyPS, "/Engine/Private/MobileDeferredShading.usf", "MobileSkyLightToSkyPS", SF_Pixel);
+
 
 constexpr uint32 GetLightingChannel(uint32 LightingChannelMask)
 {
@@ -454,6 +489,59 @@ uint8 PassShadingModelStencilValue(bool bEnableShadingModelSupport)
 	return bEnableShadingModelSupport ? GET_STENCIL_BIT_MASK(MOBILE_SHADINGMODELS, 1) : GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1);
 }
 
+static void RenderSkyLightToSky(
+	FRHICommandList& RHICmdList,
+	const FScene& Scene,
+	const FViewInfo& View)
+{
+	FGraphicsPipelineStateInitializer GraphicsPSOInit;
+	RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
+	GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGB, BO_Add, BF_One, BF_One>::GetRHI();
+	GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
+	GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<
+		false, CF_Always,
+		true, CF_Equal, SO_Keep, SO_Keep, SO_Keep,
+		false, CF_Always, SO_Keep, SO_Keep, SO_Keep,
+		GET_STENCIL_MOBILE_SM_MASK(0xff), 0x00>::GetRHI();
+
+	TShaderMapRef<FPostProcessVS> VertexShader(View.ShaderMap);
+	TShaderMapRef<FMobileSkyLightToSkyPS> PixelShader(View.ShaderMap);
+
+	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
+	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
+	GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
+	GraphicsPSOInit.PrimitiveType = PT_TriangleList;
+
+	FMobileSkyLightToSkyPS::FParameters PassParameters;
+	PassParameters.View = GetShaderBinding(View.ViewUniformBuffer);
+
+	float SkyPreExposureInv = 1.0f;
+	if (Scene.SkyLight->bRealTimeCaptureEnabled)
+	{
+		TConsoleVariableData<float>* PreExposureCVar = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.SkyLight.RealTimeReflectionCapture.PreExposure"));
+		if (PreExposureCVar)
+		{
+			SkyPreExposureInv = FMath::Exp2(PreExposureCVar->GetValueOnRenderThread());
+		}
+	}
+	PassParameters.SkylightUnscaledColor = Scene.SkyLight->GetEffectiveLightColor() * SkyPreExposureInv;
+
+	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
+	SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters);
+
+	const FIntPoint TargetSize = View.GetSceneTexturesConfig().Extent;
+
+	DrawRectangle(
+		RHICmdList,
+		0, 0,
+		View.ViewRect.Width(), View.ViewRect.Height(),
+		View.ViewRect.Min.X, View.ViewRect.Min.Y,
+		View.ViewRect.Width(), View.ViewRect.Height(),
+		FIntPoint(View.ViewRect.Width(), View.ViewRect.Height()),
+		TargetSize,
+		VertexShader);
+}
+
 void RenderReflectionEnvironmentSkyLighting(
 	FRHICommandList& RHICmdList, 
 	const FScene& Scene, 
@@ -471,6 +559,7 @@ void RenderReflectionEnvironmentSkyLighting(
 		return;
 	}
 
+	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, ReflectionEnvironment, "ReflectionEnvironment");
 	SCOPED_DRAW_EVENT(RHICmdList, ReflectionEnvironmentSkyLighting);
 
 	FGraphicsPipelineStateInitializer GraphicsPSOInit;
@@ -529,6 +618,7 @@ void RenderReflectionEnvironmentSkyLighting(
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FMobileSSRQuality>(MobileSSRQuality);
 	extern bool UseDistanceFieldAO();
 	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FSkyShadowing>(DynamicBentNormalAOTexture && UseDistanceFieldAO() && IsMobileDistanceFieldAOEnabled(View.GetShaderPlatform()));
+	PermutationVector.Set<FMobileReflectionEnvironmentSkyLightingPS::FDiffuseFromCapture>(CVarMobileDiffuseFromCapture.GetValueOnRenderThread());
 	TShaderMapRef<FMobileReflectionEnvironmentSkyLightingPS> PixelShader(View.ShaderMap, PermutationVector);
 		
 	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
@@ -743,6 +833,12 @@ static int RenderDirectionalLights(
 			RenderDirectionalLight(RHICmdList, Scene, View, DefaultLightMaterial, *DirectionalLight, ChannelIdx, bInlineReflectionAndSky, DynamicBentNormalAOTexture);
 		}
 	}
+
+	if (View.IsRuntimeReflectionCapture() && View.Family->EngineShowFlags.SkyLighting && Scene.SkyLight)
+	{
+		RenderSkyLightToSky(RHICmdList, Scene, View);
+	}
+
 	return NumLights;
 }
 

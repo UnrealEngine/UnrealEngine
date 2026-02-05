@@ -728,6 +728,132 @@ void AccumulateCubeFacesPS(
 }
 
 
+RWTexture2DArray<float4> OutCubeFaces;
+Texture2D SHTexture;
+float MipInvSize;
+
+float3 GetCubeVector(uint3 DispatchThreadId)
+{
+	float2 UV = (DispatchThreadId.xy + 0.5) * MipInvSize;
+	UV = UV * 2.0 - 1.0;
+
+	float3 CubeVector;
+	if (DispatchThreadId.z == 0)
+	{
+		CubeVector = float3(1, -UV.y, -UV.x);
+	}
+	else if (DispatchThreadId.z == 1)
+	{
+		CubeVector = float3(-1, -UV.y, UV.x);
+	}
+	else if (DispatchThreadId.z == 2)
+	{
+		CubeVector = float3(UV.x, 1, UV.y);
+	}
+	else if (DispatchThreadId.z == 3)
+	{
+		CubeVector = float3(UV.x, -1, -UV.y);
+	}
+	else if (DispatchThreadId.z == 4)
+	{
+		CubeVector = float3(UV.x, -UV.y, 1);
+	}
+	else if (DispatchThreadId.z == 5)
+	{
+		CubeVector = float3(-UV.x, -UV.y, -1);
+	}
+	return normalize(CubeVector);
+}
+
+// Computes diffuse irradiance from SH coefficients
+[numthreads(8, 8, 1)]
+void SHCoefficientsToCubemapCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	float3 CubeVector = GetCubeVector(DispatchThreadId);
+	
+	float4 Coefficients[9] =
+	{
+		SHTexture.Load(int3(0, 0, 0)),
+		SHTexture.Load(int3(1, 0, 0)),
+		SHTexture.Load(int3(2, 0, 0)),
+		SHTexture.Load(int3(3, 0, 0)),
+		SHTexture.Load(int3(4, 0, 0)),
+		SHTexture.Load(int3(5, 0, 0)),
+		SHTexture.Load(int3(6, 0, 0)),
+		SHTexture.Load(int3(7, 0, 0)),
+		SHTexture.Load(int3(8, 0, 0))
+	};
+
+	FThreeBandSHVectorRGB SHVector;
+	SHVector.R.V0 = half4(Coefficients[0].r, Coefficients[1].r, Coefficients[2].r, Coefficients[3].r);
+	SHVector.R.V1 = half4(Coefficients[4].r, Coefficients[5].r, Coefficients[6].r, Coefficients[7].r);
+	SHVector.R.V2 = Coefficients[8].r;
+	SHVector.G.V0 = half4(Coefficients[0].g, Coefficients[1].g, Coefficients[2].g, Coefficients[3].g);
+	SHVector.G.V1 = half4(Coefficients[4].g, Coefficients[5].g, Coefficients[6].g, Coefficients[7].g);
+	SHVector.G.V2 = Coefficients[8].g;
+	SHVector.B.V0 = half4(Coefficients[0].b, Coefficients[1].b, Coefficients[2].b, Coefficients[3].b);
+	SHVector.B.V1 = half4(Coefficients[4].b, Coefficients[5].b, Coefficients[6].b, Coefficients[7].b);
+	SHVector.B.V2 = Coefficients[8].b;
+
+	FThreeBandSHVector SHBasis = SHBasisFunction3(CubeVector);
+
+	OutCubeFaces[DispatchThreadId] = half4(DotSH3(SHVector, SHBasis), 1.0);
+}
+
+Texture2DArray<float4> InCubeFaces;
+int InMipSizeMinusOne;
+float InMipInvSize;
+
+// Reference shader that directly computes diffuse irradiance from a source cubemap
+[numthreads(8, 8, 1)]
+void DiffuseIrradianceReferenceCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	float3 Normal = GetCubeVector(DispatchThreadId);
+	float3 Irradiance = float3(0.0, 0.0, 0.0);
+	float TotalWeight = 0.0;
+
+	for (int IndexY = 0; IndexY <= InMipSizeMinusOne; IndexY++)
+	{
+		for (int IndexX = 0; IndexX <= InMipSizeMinusOne; IndexX++)
+		{
+			float2 UV = (float2(IndexX, IndexY) + 0.5) * InMipInvSize;
+			float2 ScaledUVs = UV * 2.0 - 1.0;
+			float3 NormalizedUVs = normalize(float3(ScaledUVs, 1.0));
+
+			float SquaredUVs = 1 + dot(ScaledUVs, ScaledUVs);
+			float TexelWeight = 4 / (sqrt(SquaredUVs) * SquaredUVs);
+
+			// Positive/negative X faces.  Note that only one vector of an opposing pair can be in the positive half space of the normal,
+			// so we select between the two faces, and adjust the UVs.  This cuts the number of texture samples in half.
+			float NormalWeight = dot(Normal, float3(NormalizedUVs.z, -NormalizedUVs.y, -NormalizedUVs.x));
+			int3 FaceUV = NormalWeight >= 0.0 ? int3(IndexX, IndexY, 0) : int3(IndexX, InMipSizeMinusOne - IndexY, 1);
+
+			NormalWeight = TexelWeight * abs(NormalWeight);
+			Irradiance += InCubeFaces.Load(int4(FaceUV, 0)).rgb * NormalWeight;
+			TotalWeight += NormalWeight;
+
+			// Positive/negative Y faces.
+			NormalWeight = dot(Normal, float3(NormalizedUVs.x, NormalizedUVs.z, NormalizedUVs.y));
+			FaceUV = NormalWeight >= 0.0 ? int3(IndexX, IndexY, 2) : int3(InMipSizeMinusOne - IndexX, IndexY, 3);
+
+			NormalWeight = TexelWeight * abs(NormalWeight);
+			Irradiance += InCubeFaces.Load(int4(FaceUV, 0)).rgb * NormalWeight;
+			TotalWeight += NormalWeight;
+				
+			// Positive/negative Z faces.			
+			NormalWeight = dot(Normal, float3(NormalizedUVs.x, -NormalizedUVs.y, NormalizedUVs.z));
+			FaceUV = NormalWeight >= 0.0 ? int3(IndexX, IndexY, 4) : int3(IndexX, InMipSizeMinusOne - IndexY, 5);
+
+			NormalWeight = TexelWeight * abs(NormalWeight);
+			Irradiance += InCubeFaces.Load(int4(FaceUV, 0)).rgb * NormalWeight;
+			TotalWeight += NormalWeight;
+		}
+	}
+
+	OutCubeFaces[DispatchThreadId] = float4(Irradiance * (1.0 / TotalWeight), 1.0);
+}
+
+
 #ifdef SHADER_DIFFUSE_TO_SH
 
 #include "SHCommon.ush"

@@ -129,42 +129,49 @@ void ReflectionEnvironmentSkyLighting(
 {
 	half IndirectIrradiance = GBuffer.IndirectIrradiance;
 
-#if ENABLE_SKY_LIGHT
-
-	half3 N = GBuffer.WorldNormal;
-	half3 V = -CameraVector;
-	half NoV = saturate(abs(dot(N, V)) + 1e-5);
-#if APPLY_SKY_SHADOWING
-	half3 BentNormal  = GBuffer.WorldNormal;
-	const float2 BentNormalUV = (SvPosition.xy - View.ViewRectMin.xy) * View.BufferSizeAndInvSize.zw;
-	BentNormal = UpsampleDFAO(BentNormalUV, GBuffer.Depth, GBuffer.WorldNormal);
-#endif
-
-	half3 DiffuseColor = GBuffer.DiffuseColor;
-	half3 SpecularColor = GBuffer.SpecularColor;
-	RemapClearCoatDiffuseAndSpecularColor(GBuffer, NoV, DiffuseColor, SpecularColor);
-#if APPLY_SKY_SHADOWING
-	//const float3 DiffuseColor = GBuffer.BaseColor; // not used
-	const float2 BufferUV = SvPosition * View.BufferSizeAndInvSize.zw; // not used
-	float2 ScreenPosition = SvPositionToScreenPosition(SvPosition).xy;
-	// Sky lighting (already pre-exposed)
-	half3 SkyLighting = SkyLightDiffuse(GBuffer, GatheredAmbientOcclusion, BufferUV, ScreenPosition, BentNormal, DiffuseColor);
-#else
-	half3 SkyLighting = SkyLightDiffuseMobile(GBuffer, DiffuseColor, V, IndirectIrradiance);
-#endif
-	const bool bNeedsSeparateSubsurfaceLightAccumulation = UseSubsurfaceProfile(GBuffer.ShadingModelID);
-	LightAccumulator_Add(DirectLighting, SkyLighting, SkyLighting, 1.0f, bNeedsSeparateSubsurfaceLightAccumulation);
-#endif // ENABLE_SKY_LIGHT 
-
 	// IBL
-	AccumulateReflection(GBuffer
-		, SvPosition
-		, CameraVector
-		, TranslatedWorldPosition
-		, ReflectionVector
-		, IndirectIrradiance
-		, GridIndex
-		, DirectLighting);
+	half DiffuseAlpha = 
+		AccumulateReflection(GBuffer
+			, SvPosition
+			, CameraVector
+			, TranslatedWorldPosition
+			, ReflectionVector
+			, IndirectIrradiance
+			, GridIndex
+			, DirectLighting);
+
+#if ENABLE_SKY_LIGHT
+	BRANCH
+	if (DiffuseAlpha > 0.0f)
+	{
+		half3 N = GBuffer.WorldNormal;
+		half3 V = -CameraVector;
+		half NoV = saturate(abs(dot(N, V)) + 1e-5);
+#if APPLY_SKY_SHADOWING
+		half3 BentNormal  = GBuffer.WorldNormal;
+		const float2 BentNormalUV = (SvPosition.xy - View.ViewRectMin.xy) * View.BufferSizeAndInvSize.zw;
+		BentNormal = UpsampleDFAO(BentNormalUV, GBuffer.Depth, GBuffer.WorldNormal);
+#endif
+
+		half3 DiffuseColor = GBuffer.DiffuseColor;
+		half3 SpecularColor = GBuffer.SpecularColor;
+		RemapClearCoatDiffuseAndSpecularColor(GBuffer, NoV, DiffuseColor, SpecularColor);
+#if APPLY_SKY_SHADOWING
+		//const float3 DiffuseColor = GBuffer.BaseColor; // not used
+		const float2 BufferUV = SvPosition * View.BufferSizeAndInvSize.zw; // not used
+		float2 ScreenPosition = SvPositionToScreenPosition(SvPosition).xy;
+		// Sky lighting (already pre-exposed)
+		half3 SkyLighting = SkyLightDiffuse(GBuffer, GatheredAmbientOcclusion, BufferUV, ScreenPosition, BentNormal, DiffuseColor);
+#else
+		half3 SkyLighting = SkyLightDiffuseMobile(GBuffer, DiffuseColor, V, IndirectIrradiance);
+#endif
+
+		SkyLighting *= DiffuseAlpha;
+
+		const bool bNeedsSeparateSubsurfaceLightAccumulation = UseSubsurfaceProfile(GBuffer.ShadingModelID);
+		LightAccumulator_Add(DirectLighting, SkyLighting, SkyLighting, 1.0f, bNeedsSeparateSubsurfaceLightAccumulation);
+	}
+#endif
 }
   
 void MobileDirectionalLightPS(
@@ -456,7 +463,7 @@ void MobileReflectionEnvironmentSkyLightingPS(
 	uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), GBuffer.Depth, EyeIndex);
 
 	half GatheredAmbientOcclusion = 1;
-#if ENABLE_SKY_LIGHT && ENABLE_AMBIENT_OCCLUSION
+#if (ENABLE_SKY_LIGHT || DIFFUSE_FROM_CAPTURE) && ENABLE_AMBIENT_OCCLUSION
 	GatheredAmbientOcclusion = Texture2DSample(MobileBasePass.AmbientOcclusionTexture, MobileBasePass.AmbientOcclusionSampler, UVAndScreenPos.xy).r;
 	#if ALLOW_STATIC_LIGHTING
 		GatheredAmbientOcclusion = lerp(1.0, GatheredAmbientOcclusion, MobileBasePass.AmbientOcclusionStaticFraction);
@@ -476,5 +483,36 @@ void MobileReflectionEnvironmentSkyLightingPS(
 	OutColor.rgb = ReflectionAndSky.rgb;
 	// Blend is enabled only for static skylights
 	OutColor.a = GatheredAmbientOcclusion;
+#endif
+}
+
+// Write of sky light pixels to sky needs to not include SkylightScale, which is used to adjust indirect
+// skylight on surfaces, not the sky itself.  So we use a separate parameter.
+float4 SkylightUnscaledColor;
+
+// Writes sky light color to sky pixels (assumes stencil is set up to mask sky pixels)
+void MobileSkyLightToSkyPS(
+	noperspective float4 UVAndScreenPos : TEXCOORD0,
+#if USE_GLES_FBF_DEFERRED
+	out HALF4_TYPE OutProxyAdditive : SV_Target0,
+	out HALF4_TYPE OutGBufferA : SV_Target1,
+	out HALF4_TYPE OutGBufferB : SV_Target2,
+	out HALF4_TYPE OutGBufferC : SV_Target3
+#else
+	out HALF4_TYPE OutColor : SV_Target0
+#endif
+	)
+{
+	FGBufferData GBuffer = MobileFetchAndDecodeGBuffer(UVAndScreenPos.xy, UVAndScreenPos.zw);
+	float2 ScreenPos = UVAndScreenPos.zw;
+	float3 TranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPos, GBuffer.Depth), GBuffer.Depth, 1), PrimaryView.ScreenToTranslatedWorld).xyz;
+
+	half3 Color = TextureCubeSampleLevel(ReflectionStruct.SkyLightCubemap, SharedSkyLightCubemapSampler, TranslatedWorldPosition, 0).rgb * SkylightUnscaledColor.rgb;
+
+#if USE_GLES_FBF_DEFERRED
+	OutProxyAdditive.rgb = Color;
+#else
+	OutColor.rgb = Color;
+	OutColor.a = 1;
 #endif
 }

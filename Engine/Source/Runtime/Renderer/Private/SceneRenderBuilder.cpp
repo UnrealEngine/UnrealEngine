@@ -881,7 +881,7 @@ void FSceneRenderProcessor::Execute()
 
 				if (!Renderer.ViewFamily.EngineShowFlags.HitProxies)
 				{
-					VISUALIZE_TEXTURE_BEGIN_VIEW(Scene->GetFeatureLevel(), Renderer.Views[0].GetViewKey(), FunctionInputs.FullPath, Renderer.Views[0].bIsSceneCapture);
+					VISUALIZE_TEXTURE_BEGIN_VIEW(Scene->GetFeatureLevel(), Renderer.Views[0].GetViewKey(), FunctionInputs.FullPath, Renderer.Views[0].bIsSceneCapture, Renderer.Views[0].bIsReflectionCapture);
 				}
 	
 				bool bRenderCalled = false;

@@ -35,6 +35,7 @@
 #include "Math/PackedVector.h"
 #include "GlobalRenderResources.h"
 #include "UObject/UObjectAnnotation.h"
+#include "UObject/UObjectIterator.h"
 #include "DataDrivenShaderPlatformInfo.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ReflectionCaptureComponent)
@@ -59,6 +60,25 @@ TAutoConsoleVariable<int32> CVarReflectionCaptureUpdateEveryFrame(
 	TEXT("r.ReflectionCaptureUpdateEveryFrame"),
 	0,
 	TEXT("When set, reflection captures will constantly be scheduled for update.\n")
+);
+
+TAutoConsoleVariable<int32> CVarReflectionCaptureRuntime(
+	TEXT("r.ReflectionCapture.Runtime"),
+	1,
+	TEXT("0: Runtime reflection captures disabled (only baked captures render)\n")
+	TEXT("1: Runtime reflection capture opt-in per capture\n")
+	TEXT("2: Runtime reflection captures force enabled for all captures\n"),
+
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* /*Variable*/)
+	{
+		for (TObjectIterator<UReflectionCaptureComponent> It; It; ++It)
+		{
+			if (It->IsRuntimeCapture() && !It->IsA<UPlaneReflectionCaptureComponent>())
+			{
+				It->MarkRenderStateDirty();
+			}
+		}
+	})
 );
 
 static int32 SanitizeReflectionCaptureSize(int32 ReflectionCaptureSize)
@@ -702,6 +722,9 @@ UReflectionCaptureComponent::UReflectionCaptureComponent(const FObjectInitialize
 	EncodedHDRCubemapTexture = nullptr;
 	CachedAverageBrightness = 1.0f;
 	bNeedsRecaptureOrUpload = false;
+	bRuntimeCapture = false;
+	RuntimeLastRenderedFrame = 0;
+	RuntimeSkylightScale = FLinearColor(0.1f, 0.1f, 0.1f);
 }
 
 void UReflectionCaptureComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Context)
@@ -710,7 +733,7 @@ void UReflectionCaptureComponent::CreateRenderState_Concurrent(FRegisterComponen
 
 	UpdatePreviewShape();
 
-	if (ShouldComponentAddToScene() && ShouldRender())
+	if (ShouldComponentAddToScene() && ShouldRender() && (!IsRuntimeCapture() || CVarReflectionCaptureRuntime.GetValueOnGameThread() || IsA<UPlaneReflectionCaptureComponent>()))
 	{
 		GetWorld()->Scene->AddReflectionCapture(this);
 	}
@@ -1078,9 +1101,26 @@ void UReflectionCaptureComponent::UpdateReflectionCaptureContents(UWorld* WorldT
 		const bool bHasCapturesToLoad = ReflectionCapturesToUpdateForLoad.Num() > 0;
 		const bool bAlwaysUpdatesCaptures = CVarReflectionCaptureUpdateEveryFrame.GetValueOnGameThread() != 0;
 		const bool bNeedsAnyUpdate = bHasCapturesToUpdate || bHasCapturesToLoad || bAlwaysUpdatesCaptures;
-		
+
+		// If runtime captures are enabled, "AllocateReflectionCaptures" is always called during world tick, to update timesliced runtime captures.
+		int32 ReflectionCaptureRuntime = CVarReflectionCaptureRuntime.GetValueOnGameThread();
+
+		// Track the previous value of the CVar.  If the previous frame had runtime captures enabled, but the current does not, we still need to call
+		// AllocateReflectionCaptures one last time to clean up any active runtime captures.  Because we only call that during world tick, only update
+		// ReflectionCaptureRuntimeLast during a world tick as well.
+		static int32 ReflectionCaptureRuntimeLast = 0;
+		bool bPreviousFrameRuntimeCaptures = ReflectionCaptureRuntimeLast != 0;
+		if (bInsideTick)
+		{
+			ReflectionCaptureRuntimeLast = ReflectionCaptureRuntime;
+		}
+
 		if (!bNeedsAnyUpdate)
 		{
+			if ((ReflectionCaptureRuntime != 0 || bPreviousFrameRuntimeCaptures) && bInsideTick)
+			{
+				WorldToUpdate->Scene->AllocateReflectionCaptures({}, CaptureReason, bVerifyOnlyCapturing, bCapturingForMobile, bInsideTick);
+			}
 			return;
 		}
 

@@ -12,7 +12,16 @@
 #include "GlobalShader.h"
 #include "RenderGraphDefinitions.h"
 
+// OutIrradianceEnvironmentMap is optional -- if not set, diffuse irradiance is written back to the low mips of LightingSource
 extern void ComputeDiffuseIrradiance(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTexture* LightingSource,  FSHVectorRGB3* OutIrradianceEnvironmentMap);
+
+// LightingSource and LightingDest can be the same texture
+extern void ComputeDiffuseIrradianceReference(
+	FRDGBuilder& GraphBuilder,
+	ERHIFeatureLevel::Type FeatureLevel,
+	FGlobalShaderMap* ShaderMap,
+	FRDGTexture* LightingSource,
+	FRDGTexture* LightingDest);
 
 FMatrix CalcCubeFaceViewRotationMatrix(ECubeFace Face);
 FMatrix GetCubeProjectionMatrix(float HalfFovDeg, float CubeMapSize, float NearPlane);

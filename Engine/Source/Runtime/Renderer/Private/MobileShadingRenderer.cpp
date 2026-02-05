@@ -131,6 +131,7 @@ TAutoConsoleVariable<int32> GAdrenoOcclusionUseFDM(
 	ECVF_RenderThreadSafe);
 
 DECLARE_GPU_STAT_NAMED(MobileSceneRender, TEXT("Mobile Scene Render"));
+DECLARE_GPU_STAT_NAMED(CapMobileSceneRender, TEXT("Mobile Scene Render (Cap)"));
 
 extern bool IsMobileEyeAdaptationEnabled(const FViewInfo& View);
 
@@ -494,7 +495,8 @@ void FMobileSceneRenderer::InitViews(
 
 	check(Scene);
 
-	const bool bRendererOutputFinalSceneColor = (GetRendererOutput() != ERendererOutput::DepthPrepassOnly);
+	const bool bShadowOnlyTimeslice = Views[0].IsRuntimeReflectionCapture() && Scene->ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT == 0;
+	const bool bRendererOutputFinalSceneColor = (GetRendererOutput() != ERendererOutput::DepthPrepassOnly) && !bShadowOnlyTimeslice;
 
 	PreVisibilityFrameSetup(GraphBuilder);
 
@@ -588,14 +590,15 @@ void FMobileSceneRenderer::InitViews(
 	static auto CVarMobileSupportInsetShadows = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.SupportInsetShadows"));
 	const bool bInsetShadows = (CVarMobileSupportInsetShadows != nullptr && CVarMobileSupportInsetShadows->GetInt() != 0);
 
+	// Runtime reflection captures should support shadows.  Offline reflection captures do not.
 	bRequiresShadowProjections = (MobileUsesShadowMaskTexture(ShaderPlatform) || bInsetShadows)
 		&& ViewFamily.EngineShowFlags.Lighting
-		&& !Views[0].bIsReflectionCapture
+		&& (!Views[0].bIsReflectionCapture || Views[0].IsRuntimeReflectionCapture())
 		&& !Views[0].bIsPlanarReflection
 		&& !ViewFamily.EngineShowFlags.HitProxies
 		&& !ViewFamily.EngineShowFlags.VisualizeLightCulling
 		&& !ViewFamily.UseDebugViewPS()
-		&& bRendererOutputFinalSceneColor; 
+		&& (bRendererOutputFinalSceneColor || bShadowOnlyTimeslice);
 
 	bShouldRenderHZB = ShouldRenderHZB(Views) && bRendererOutputFinalSceneColor;
 
@@ -629,6 +632,7 @@ void FMobileSceneRenderer::InitViews(
 	// never keep MSAA depth if SceneDepthAux is enabled
 	bKeepDepthContent = ((NumMSAASamples > 1) && bRequiresSceneDepthAux) ? false : bKeepDepthContent;
 
+	// Runtime reflection captures should support DFAO.  Offline reflection captures do not.
 	extern int32 GDistanceFieldAOApplyToStaticIndirect;
 	bEnableDistanceFieldAO =
 		Scene->SkyLight && Scene->SkyLight->bCastShadows
@@ -639,7 +643,7 @@ void FMobileSceneRenderer::InitViews(
 		&& ShouldRenderDistanceFieldAO(Views, ViewFamily.EngineShowFlags, AnyViewHasGIMethodSupportingDFAO())
 		&& ShouldRenderDistanceFieldLighting(Scene->DistanceFieldSceneData, Views)
 		&& ViewFamily.EngineShowFlags.AmbientOcclusion
-		&& !Views[0].bIsReflectionCapture;
+		&& (!Views[0].bIsReflectionCapture || Views[0].IsRuntimeReflectionCapture());
 	
 	// Depth is needed for Editor Primitives
 	if (bShouldCompositeEditorPrimitives)
@@ -722,7 +726,7 @@ void FMobileSceneRenderer::InitViews(
 		}		
 	}
 
-	if (bRendererOutputFinalSceneColor)
+	if (bRendererOutputFinalSceneColor || bShadowOnlyTimeslice)
 	{
 		const bool bDynamicShadows = ViewFamily.EngineShowFlags.DynamicShadows;
 		if (bDynamicShadows)
@@ -1090,9 +1094,22 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* SceneUpdateInputs)
 {
 	const ERendererOutput RendererOutput = GetRendererOutput();
-	const bool bRendererOutputFinalSceneColor = (RendererOutput != ERendererOutput::DepthPrepassOnly);
+	const bool bShadowOnlyTimeslice = Views[0].IsRuntimeReflectionCapture() && Scene->ReflectionSceneData.RuntimeCaptureTimesliceFaceCount_RT == 0;
+	const bool bRendererOutputFinalSceneColor = (RendererOutput != ERendererOutput::DepthPrepassOnly) && !bShadowOnlyTimeslice;
 
-	RDG_RHI_EVENT_SCOPE_STAT(GraphBuilder, MobileSceneRender, MobileSceneRender);
+	// Allow GPU cost of scene captures to be distinguished from main views, useful for profiling the amortized GPU cost of runtime reflection captures.
+	RDG_RHI_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, MobileSceneRender,    MobileSceneRender,    !Views[0].bIsSceneCapture);
+	RDG_RHI_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, CapMobileSceneRender, CapMobileSceneRender,  Views[0].bIsSceneCapture);
+
+	// Shadow state swapping (to a transform cached in the scene, rather than the current transform) is necessary for timesliced shadows, in case the
+	// shadow casting actor moved since timeslicing started (say there is a time of day progression, or it is moved in the editor).  Even small changes
+	// to the transform will cause shadows to be radically incorrect, making this a necessity.
+	bool bShadowStateSwapped = false;
+	if (Views[0].IsRuntimeReflectionCapture() && Scene->ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFrame)
+	{
+		Scene->SwapMobileReflectionCaptureCachedShadowState();
+		bShadowStateSwapped = true;
+	}
 
 	IVisibilityTaskData* VisibilityTaskData = OnRenderBegin(GraphBuilder, SceneUpdateInputs);
 
@@ -1120,7 +1137,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 				const FEngineShowFlags& EngineShowFlags = Family->EngineShowFlags;
 				const FSceneView& View = *Family->Views[0];
 	
-				if (EngineShowFlags.Lighting && !EngineShowFlags.VisualizeLightCulling && !Family->UseDebugViewPS() && !View.bIsReflectionCapture && !View.bIsPlanarReflection)
+				// Runtime reflection captures should support distance field shadows.  Offline reflection captures do not
+				if (EngineShowFlags.Lighting && !EngineShowFlags.VisualizeLightCulling && !Family->UseDebugViewPS() && (!View.bIsReflectionCapture || View.IsRuntimeReflectionCapture()) && !View.bIsPlanarReflection)
 				{
 					UpdateGlobalDistanceFieldViewOrigin(*SceneUpdateInputs);
 					PrepareDistanceFieldScene(GraphBuilder, ExternalAccessQueue, *SceneUpdateInputs);
@@ -1365,6 +1383,12 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	}
 	else
 	{
+		if (bShadowOnlyTimeslice)
+		{
+			RenderShadowDepthMaps(GraphBuilder, nullptr, InstanceCullingManager, ExternalAccessQueue);
+			ExternalAccessQueue.Submit(GraphBuilder);
+		}
+
 		SetDummyLocalFogVolumeForViews(GraphBuilder, Views);
 	}
 	
@@ -1574,7 +1598,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		}
 	}
 
-	if (bIsFullDepthPrepassEnabled)
+	if (bIsFullDepthPrepassEnabled && !bShadowOnlyTimeslice)
 	{
 		RenderFullDepthPrepass(GraphBuilder, Views, SceneTextures, InstanceCullingManager);
 
@@ -1815,6 +1839,11 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	if (Scene->InstanceCullingOcclusionQueryRenderer)
 	{
 		Scene->InstanceCullingOcclusionQueryRenderer->EndFrame(GraphBuilder);
+	}
+
+	if (bShadowStateSwapped)
+	{
+		Scene->SwapMobileReflectionCaptureCachedShadowState();
 	}
 }
 

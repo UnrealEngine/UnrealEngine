@@ -518,6 +518,7 @@ private:
  /** Injects a scope onto both the RDG and RHI timeline. */
 #define RDG_RHI_EVENT_SCOPE(     GraphBuilder, Name)       RDG_EVENT_SCOPE(GraphBuilder, #Name);            RHI_BREADCRUMB_EVENT(GraphBuilder.RHICmdList, #Name)
 #define RDG_RHI_EVENT_SCOPE_STAT(GraphBuilder, Stat, Name) RDG_EVENT_SCOPE_STAT(GraphBuilder, Stat, #Name); RHI_BREADCRUMB_EVENT_STAT(GraphBuilder.RHICmdList, Stat, #Name)
+#define RDG_RHI_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, Stat, Name, Condition) RDG_EVENT_SCOPE_CONDITIONAL_STAT(GraphBuilder, Condition, Stat, #Name); RHI_BREADCRUMB_EVENT_CONDITIONAL_STAT(GraphBuilder.RHICmdList, Stat, Condition, #Name)
 
 #define RDG_RHI_GPU_STAT_SCOPE(  GraphBuilder, StatName)   UE_DEPRECATED_MACRO(5.8, "The legacy GPU profiler has been removed from the engine. RDG_RHI_GPU_STAT_SCOPE has been deprecated, and now does nothing. Use RDG_RHI_EVENT_SCOPE_STAT instead.")
 

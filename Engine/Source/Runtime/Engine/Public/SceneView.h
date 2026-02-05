@@ -188,6 +188,7 @@ struct FSceneViewInitOptions : public FSceneViewProjectionData
 	FLinearColor BackgroundColor;
 	FLinearColor OverlayColor;
 	FLinearColor ColorScale;
+	FLinearColor SkylightScale;
 
 	/** For stereoscopic rendering, whether or not this is a full pass, or a primary / secondary pass */
 	EStereoscopicPass StereoPass;
@@ -281,6 +282,7 @@ struct FSceneViewInitOptions : public FSceneViewProjectionData
 		, BackgroundColor(FLinearColor::Transparent)
 		, OverlayColor(FLinearColor::Transparent)
 		, ColorScale(FLinearColor::White)
+		, SkylightScale(FLinearColor::White)
 		, StereoPass(EStereoscopicPass::eSSP_FULL)
 		, StereoViewIndex(INDEX_NONE)
 		, WorldToMetersScale(100.f)
@@ -1526,6 +1528,9 @@ public:
 	/** Color scale multiplier used during post processing */
 	FLinearColor ColorScale;
 
+	/** Color scale multiplier applied to sky light color */
+	FLinearColor SkylightScale;
+
 	/** For stereoscopic rendering, whether or not this is a full pass, or a left / right eye pass */
 	EStereoscopicPass StereoPass;
 
@@ -2143,6 +2148,11 @@ public:
 	inline bool HasEyeAdaptationViewState() const
 	{
 		return EyeAdaptationViewState != nullptr;
+	}
+
+	inline bool IsRuntimeReflectionCapture() const
+	{
+		return bIsSceneCaptureCube && bIsReflectionCapture;
 	}
 
 protected:

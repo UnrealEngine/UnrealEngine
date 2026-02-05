@@ -1877,3 +1877,4 @@ struct FCompareFProjectedShadowInfoBySplitIndex
 	}
 };
 
+bool IsSceneCaptureCubeShareCascadesEnabled(EShaderPlatform Platform);

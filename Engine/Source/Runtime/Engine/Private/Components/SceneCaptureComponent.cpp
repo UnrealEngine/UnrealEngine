@@ -266,8 +266,9 @@ void USceneCaptureComponent::ReleaseGarbageReferences()
 void USceneCaptureComponent::OnRegister()
 {
 #if WITH_EDITORONLY_DATA
+	// Check IsListedInSceneOutliner() to filter out hidden singleton runtime reflection capture component from showing up as an object in the editor.
 	AActor* MyOwner = GetOwner();
-	if ((MyOwner != nullptr) && !IsRunningCommandlet())
+	if ((MyOwner != nullptr) && !IsRunningCommandlet() && MyOwner->IsListedInSceneOutliner())
 	{
 		if (ProxyMeshComponent == nullptr)
 		{
@@ -1306,6 +1307,9 @@ USceneCaptureComponentCube::USceneCaptureComponentCube(const FObjectInitializer&
 	PrimaryComponentTick.bAllowTickOnDedicatedServer = false;
 	bTickInEditor = true;
 	bCaptureRotation = false;
+	ReflectionTimeSliceFirst = 0;
+	ReflectionTimeSliceCount = 0;
+	ReflectionComponent = nullptr;
 
 	// default to full blend weight..
 	PostProcessBlendWeight = 1.0f;

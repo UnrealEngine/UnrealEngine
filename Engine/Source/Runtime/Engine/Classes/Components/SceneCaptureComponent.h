@@ -194,6 +194,9 @@ public:
 	UPROPERTY(EditAnywhere, interp, Category = SceneCapture)
 	FString ProfilingEventName;
 
+	/** Skylight color multiplier, used by reflection captures (not exposed as a UPROPERTY for now) */
+	FLinearColor SkylightScale;
+
 	ENGINE_API virtual void BeginDestroy() override;
 
 	//~ Begin UActorComponent Interface

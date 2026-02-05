@@ -7181,3 +7181,25 @@ FVirtualShadowMapArrayCacheManager* FScene::GetVirtualShadowMapCache()
 {
 	return GetExtensionPtr<FVirtualShadowMapArrayCacheManager>();
 }
+
+void FScene::SwapMobileReflectionCaptureCachedShadowState()
+{
+	for (FLightSceneInfo* MobileDirectionalLightSceneInfo : MobileDirectionalLights)
+	{
+		if (MobileDirectionalLightSceneInfo && MobileDirectionalLightSceneInfo->Proxy->TimesliceAtlasFrame == ReflectionSceneData.RuntimeCaptureShadows.TimesliceAtlasFrame)
+		{
+			FReflectionEnvironmentCachedShadow& CachedShadow = ReflectionSceneData.RuntimeCaptureShadows.Shadows[MobileDirectionalLightSceneInfo->Proxy->TimesliceAtlasIndex[0]];
+
+			// Generate payload for update command
+			FUpdateLightTransformParameters TransformParameters;
+			TransformParameters.LightToWorld = CachedShadow.LightToWorld;
+			TransformParameters.Position     = CachedShadow.Position;
+
+			// Store off the old transformation, so we can swap back to it later with a second call to this function
+			CachedShadow.LightToWorld = MobileDirectionalLightSceneInfo->Proxy->LightToWorld;
+			CachedShadow.Position     = MobileDirectionalLightSceneInfo->Proxy->Position;
+
+			SceneLightInfoUpdates->Enqueue(MobileDirectionalLightSceneInfo, MoveTemp(TransformParameters));
+		}
+	}
+}

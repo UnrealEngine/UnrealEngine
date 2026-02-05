@@ -437,7 +437,8 @@ extern TArray<FSceneView*> SetupViewFamilyForSceneCapture(
 	const FFinalPostProcessSettings* InheritedMainViewPostProcessSettings,
 	float PostProcessBlendWeight,
 	const AActor* ViewActor,
-	int32 CubemapFaceIndex);
+	int32 CubemapFaceIndex,
+	int32 CubemapFaceOffset);
 
 extern void SetupSceneViewExtensionsForSceneCapture(
 	FSceneViewFamily& ViewFamily,
@@ -566,7 +567,8 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 		/* InheritedMainViewPostProcessSettings = */ nullptr,
 		1.0f,
 		/*ViewActor =*/ nullptr,
-		/*CubemapFaceIndex =*/ INDEX_NONE);
+		/*CubemapFaceIndex =*/ INDEX_NONE,
+		/*CubemapFaceOffset =*/ 0);
 
 	// Fork main renderer's screen percentage interface to have exactly same settings.
 	ViewFamily.EngineShowFlags.ScreenPercentage = ParentSceneRenderer.ViewFamily.EngineShowFlags.ScreenPercentage;
