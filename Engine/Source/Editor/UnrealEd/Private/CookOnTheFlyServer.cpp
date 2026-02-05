@@ -11588,6 +11588,27 @@ void UCookOnTheFlyServer::GenerateInitialRequests(FBeginCookContext& BeginContex
 			}
 		}
 	}
+	if (FParse::Value(FCommandLine::Get(), TEXT("-CookPackageDir="), Text))
+	{
+		TArray<FString> Array;
+		Text.ParseIntoArray(Array, CommandLineDelimiters.GetData(), CommandLineDelimiters.Num(), true);
+		FARFilter Filter;
+		Filter.bRecursivePaths = true;
+		// search in all paths specified
+		for (FString& PackageDir : Array)
+		{
+			Filter.PackagePaths.Add(*PackageDir);
+		}
+
+		// add each discovered package to the list of packages to cook
+		TArray<FAssetData> FoundAssets;
+		AssetRegistry->GetAssets(Filter, FoundAssets);
+		for (FAssetData& AssetData : FoundAssets)
+		{
+			// add path to package, not any asset within
+			CookMaps.AddUnique(AssetData.GetSoftObjectPath().GetLongPackageName());
+		}
+	}
 
 
 	TArray<FName> FilesInPath;
