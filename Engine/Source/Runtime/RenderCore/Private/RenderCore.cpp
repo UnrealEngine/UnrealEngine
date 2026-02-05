@@ -417,19 +417,19 @@ TAutoConsoleVariable<int32> CVarHDROutputEnabled(
 	ECVF_RenderThreadSafe
 );
 
-TAutoConsoleVariable<float> CVarHDRReferenceWhite(
-	TEXT("r.HDR.ReferenceWhite"),
+TAutoConsoleVariable<float> CVarHDRPaperWhite(
+	TEXT("r.HDR.PaperWhite"),
 	203.f,
 	TEXT("Luminance in nits to redefine HDR Reference White as specified in BT.2408."),
 	ECVF_RenderThreadSafe
 );
 
-TAutoConsoleVariable<int32> CVarHDRReferenceWhiteMode(
-	TEXT("r.HDR.ReferenceWhite.Mode"),
+TAutoConsoleVariable<int32> CVarHDRPaperWhiteMode(
+	TEXT("r.HDR.PaperWhite.Mode"),
 	0,
 	TEXT("Specifies how scene content incorporates paper white values.\n")
-	TEXT("0: Use the platform's paper white if available, otherwise r.HDR.ReferenceWhite (default)\n")
-	TEXT("1: Use r.HDR.ReferenceWhite"),
+	TEXT("0: Use the platform's paper white if available, otherwise r.HDR.PaperWhite (default)\n")
+	TEXT("1: Use r.HDR.PaperWhite"),
 	ECVF_RenderThreadSafe
 );
 
@@ -634,14 +634,14 @@ RENDERCORE_API void HDRGetMetaDataForWindow(FHDRMetaData& OutHDRMetaData, const 
 	OutHDRMetaData.MaximumLuminanceInNits = OutHDRMetaData.bHDRSupported ? DisplayList[BestDisplayForWindow].MaximumLuminanceInNits : 100.f;
 	OutHDRMetaData.MaximumFullFrameLuminanceInNits = OutHDRMetaData.bHDRSupported ? DisplayList[BestDisplayForWindow].MaximumFullFrameLuminanceInNits : 100.f;
 #if PLATFORM_PROVIDES_HDR_PAPER_WHITE
-	if (CVarHDRReferenceWhiteMode.GetValueOnAnyThread() == 0)
+	if (CVarHDRPaperWhiteMode.GetValueOnAnyThread() == 0)
 	{
 		OutHDRMetaData.HDRPaperWhiteInNits = DisplayList[BestDisplayForWindow].HDRPaperWhiteInNits;
 	}
 	else
 #endif
 	{
-		OutHDRMetaData.HDRPaperWhiteInNits = CVarHDRReferenceWhite.GetValueOnAnyThread();
+		OutHDRMetaData.HDRPaperWhiteInNits = CVarHDRPaperWhite.GetValueOnAnyThread();
 	}
 	OutHDRMetaData.LimitingColorSpace = OutHDRMetaData.bHDRSupported ? DisplayList[BestDisplayForWindow].LimitingColorSpace : UE::Color::FColorSpace::GetSRGB();
 

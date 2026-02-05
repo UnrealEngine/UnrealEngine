@@ -92,7 +92,7 @@ TAutoConsoleVariable<int32> CVarHDRUILuminanceMode(
 	TEXT("r.HDR.UI.Luminance.Mode"),
 	0,
 	TEXT("Specifies how UI content incorporates paper white values.\n")
-	TEXT("0: Use the white value according to r.HDR.ReferenceWhite.Mode (default)\n")
+	TEXT("0: Use the paper white value according to r.HDR.PaperWhite.Mode (default)\n")
 	TEXT("1: Use r.HDR.UI.Luminance"),
 	ECVF_RenderThreadSafe
 );

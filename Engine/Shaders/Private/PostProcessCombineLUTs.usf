@@ -47,9 +47,6 @@ float3x3 GetLimitingXYZToRgb()
 	return float3x3(LimitingXYZToRgb0, LimitingXYZToRgb1, LimitingXYZToRgb2);
 }
 
-float HDRPaperWhiteRatio;
-float InvHDRPaperWhiteRatio;
-
 uint bIsTemperatureWhiteBalance;
 
 float LUTSize;
@@ -166,6 +163,9 @@ float3 ColorCorrectAll( float3 WorkingColor )
 uint OutputDevice;
 uint OutputGamut;
 float OutputMaxLuminance;
+
+float HDRPaperWhiteRatio;
+float InvHDRPaperWhiteRatio;
 
 uint GetOutputDevice()
 {
