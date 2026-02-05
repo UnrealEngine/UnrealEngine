@@ -606,10 +606,7 @@ namespace Audio
 			return;
 		}
 		
-		static int32 UnderrunCount = 0;
-		static int32 CurrentUnderrunCount = 0;
-		static uint64 TimeLastWarningCycles = 0;
-
+	
 		int32 NumSamplesPopped = 0;
 		TArrayView<const uint8> PoppedAudio = OutputBuffer.PopBufferData(NumSamplesPopped);
 

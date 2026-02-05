@@ -686,6 +686,9 @@ namespace Audio
 
 		/** Whether or not we warned of buffer underrun. */
 		bool bWarnedBufferUnderrun;
+		int32 UnderrunCount = 0;
+		int32 CurrentUnderrunCount = 0;
+		uint64 TimeLastWarningCycles = 0;
 
 		/** The audio render thread. */
 		//FRunnableThread* AudioRenderThread;
