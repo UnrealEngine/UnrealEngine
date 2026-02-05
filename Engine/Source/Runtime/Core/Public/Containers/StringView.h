@@ -602,11 +602,9 @@ template <UE::CCharType CharType>
 	return FWideStringView(String, (int32)Size);
 }
 
-[[nodiscard]] /*constexpr*/ inline FUtf8StringView operator""_PrivateU8SV(const ANSICHAR* String, size_t Size)
+[[nodiscard]] constexpr inline FUtf8StringView operator""_PrivateU8SV(const UTF8CHAR* String, size_t Size)
 {
-	// Would like this operator to be constexpr, but cannot be until after this operator can take a UTF8CHAR*
-	// rather than an ANSICHAR*, which won't be until we have C++20 char8_t string literals.
-	return FUtf8StringView(reinterpret_cast<const UTF8CHAR*>(String), (int32)Size);
+	return FUtf8StringView(String, (int32)Size);
 }
 
 #if PLATFORM_TCHAR_IS_UTF8CHAR
@@ -616,7 +614,7 @@ template <UE::CCharType CharType>
 #endif
 #define ANSITEXTVIEW(str) (str##_PrivateASV)
 #define WIDETEXTVIEW(str) UE_JOIN(WIDETEXT(str), _PrivateWSV)
-#define UTF8TEXTVIEW(str) (str##_PrivateU8SV)
+#define UTF8TEXTVIEW(str) UE_JOIN(UTF8TEXT(str), _PrivateU8SV)
 
 namespace UE::Core::Private
 {

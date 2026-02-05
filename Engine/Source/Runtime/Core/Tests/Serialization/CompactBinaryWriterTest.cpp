@@ -346,7 +346,7 @@ TEST_CASE_NAMED(FCbWriterStringTest, "System::Core::Serialization::CbWriter::Str
 		{
 			for (FCbFieldView Field : Fields)
 			{
-				CHECK_EQUALS(TEXT("FCbWriter(String, Unicode).AsString()"), Field.AsString(), UTF8TEXTVIEW("\xf0\x9f\x98\x80"));
+				CHECK_EQUALS(TEXT("FCbWriter(String, Unicode).AsString()"), Field.AsString(), ANSITEXTVIEW("\xf0\x9f\x98\x80"));
 			}
 		}
 	}
