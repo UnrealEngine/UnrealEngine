@@ -216,7 +216,7 @@ namespace Nanite
 
 		using FPermutationDomain = TShaderPermutationDomain<>;
 
-		static constexpr int32 NumThreadsPerGroup = FGPUScene::FInstanceGPULoadBalancer::ThreadGroupSize;
+		static constexpr int32 ThreadGroupSize = FGPUScene::FInstanceGPULoadBalancer::ThreadGroupSize;
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
@@ -224,6 +224,8 @@ namespace Nanite
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 			FGPUScene::FInstanceGPULoadBalancer::SetShaderDefines(OutEnvironment);
+
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FRayTracingStreamingInitQueueCS, "/Engine/Private/Nanite/NaniteRayTracing.usf", "InitQueueCS", SF_Compute);
@@ -300,12 +302,14 @@ namespace Nanite
 
 		using FPermutationDomain = TShaderPermutationDomain<>;
 
+		static const uint32 ThreadGroupSize = 64;
+
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
 			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
-			FGPUScene::FInstanceGPULoadBalancer::SetShaderDefines(OutEnvironment);
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 		}
 
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -332,10 +336,14 @@ namespace Nanite
 
 		using FPermutationDomain = TShaderPermutationDomain<>;
 
+		static const uint32 ThreadGroupSize = 64;
+
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
 			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 		}
 
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -408,10 +416,14 @@ namespace Nanite
 
 		using FPermutationDomain = TShaderPermutationDomain<>;
 
+		static const uint32 ThreadGroupSize = 64;
+
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
 			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 		}
 
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -446,10 +458,14 @@ namespace Nanite
 
 		using FPermutationDomain = TShaderPermutationDomain<>;
 
+		static const uint32 ThreadGroupSize = 64;
+
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
 			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 		}
 
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -483,10 +499,14 @@ namespace Nanite
 
 		using FPermutationDomain = TShaderPermutationDomain<>;
 
+		static const uint32 ThreadGroupSize = 64;
+
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
 			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 		}
 
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -667,10 +687,14 @@ namespace Nanite
 
 		using FPermutationDomain = TShaderPermutationDomain<>;
 
+		static const uint32 ThreadGroupSize = 64;
+
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
 			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 		}
 
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -684,23 +708,6 @@ namespace Nanite
 		}
 	};
 	IMPLEMENT_GLOBAL_SHADER(FNaniteRayTracingDebugHistogramCS, "/Engine/Private/Nanite/NaniteClusterRayTracing.usf", "DebugHistogramCS", SF_Compute);
-
-	struct FClusterStreamOutRequest
-	{
-		uint32 GPUPageIndex;
-		uint32 ClusterIndex;
-		uint32 VertexBufferOffset;
-		uint32 IndexBufferOffset;
-		uint32 GeometryIndexAndFlagsBufferOffset;
-		uint32 SegmentMappingOffset;
-	};
-
-	struct FGeometryClusterCutRequest
-	{
-		uint32 HierarchyOffset;
-		uint32 BaseAddressIndex;
-		uint32 RuntimeResourceID;
-	};
 
 	/*
 	* Stream out nanite mesh data into buffers in a uncompressed format
@@ -742,7 +749,7 @@ namespace Nanite
 		FNaniteRayTracingStreamOutClusterCS::FPermutationDomain PermutationVector;
 
 		auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingStreamOutClusterCS>(PermutationVector);
-		FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(NumRequests, 64);
+		FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(NumRequests, FNaniteRayTracingStreamOutClusterCS::ThreadGroupSize);
 
 		//FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::StreamOutClusters"), ComputeShader, PassParams, GroupCount);
 
@@ -1846,7 +1853,7 @@ namespace Nanite
 				FNaniteRayTracingResetAllocatorCS::FPermutationDomain PermutationVector;
 
 				auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingResetAllocatorCS>(PermutationVector);
-				FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(CLASPoolSize, 64);
+				FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(CLASPoolSize, FNaniteRayTracingResetAllocatorCS::ThreadGroupSize);
 
 				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::ResetCLASAllocator"), ComputeShader, PassParameters, GroupCount);
 
@@ -2207,7 +2214,7 @@ namespace Nanite
 			FNaniteRayTracingAllocateClusterCS::FPermutationDomain PermutationVector;
 
 			auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingAllocateClusterCS>(PermutationVector);
-			FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(NumInstalledClusters, 64);
+			FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(NumInstalledClusters, FNaniteRayTracingAllocateClusterCS::ThreadGroupSize);
 
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::AllocateClusters"), ComputeShader, PassParameters, GroupCount);
 		}
@@ -2533,7 +2540,7 @@ namespace Nanite
 
 			auto ComputeShader = ShaderMap->GetShader<FRayTracingGeometryClusterCutInitQueueCS>(PermutationVector);
 
-			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::InitQueue"), ComputeShader, PassParameters, FComputeShaderUtils::GetGroupCountWrapped(NumRequests, 64));
+			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::InitQueue"), ComputeShader, PassParameters, FComputeShaderUtils::GetGroupCountWrapped(NumRequests, FRayTracingGeometryClusterCutInitQueueCS::ThreadGroupSize));
 		}
 
 		{
@@ -2851,7 +2858,7 @@ namespace Nanite
 			FNaniteRayTracingAllocateBLASCS::FPermutationDomain PermutationVector;
 
 			auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingDebugHistogramCS>(PermutationVector);
-			FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(CLASDataAllocator.GetMaxSize(), 64);
+			FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(CLASDataAllocator.GetMaxSize(), FNaniteRayTracingDebugHistogramCS::ThreadGroupSize);
 
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::DebugHistogramCLAS"), ComputeShader, PassParameters, GroupCount);
 		}
@@ -2879,7 +2886,7 @@ namespace Nanite
 			FNaniteRayTracingAllocateBLASCS::FPermutationDomain PermutationVector;
 
 			auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingDebugHistogramCS>(PermutationVector);
-			FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(MaxRuntimeResourceId + 1, 64);
+			FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(MaxRuntimeResourceId + 1, FNaniteRayTracingDebugHistogramCS::ThreadGroupSize);
 
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::DebugHistogramBLAS"), ComputeShader, PassParameters, GroupCount);
 		}

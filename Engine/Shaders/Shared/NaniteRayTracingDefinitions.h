@@ -102,3 +102,20 @@ struct FNaniteRayTracingASData
 	UINT32_TYPE Size;
 	UINT32_TYPE AllocationIndex;
 };
+
+struct FClusterStreamOutRequest
+{
+	UINT32_TYPE GPUPageIndex;
+	UINT32_TYPE ClusterIndex;
+	UINT32_TYPE VertexBufferOffset;
+	UINT32_TYPE IndexBufferOffset;
+	UINT32_TYPE GeometryIndexAndFlagsBufferOffset;
+	UINT32_TYPE SegmentMappingOffset;
+};
+
+struct FGeometryClusterCutRequest
+{
+	UINT32_TYPE HierarchyOffset;
+	UINT32_TYPE BaseAddressIndex;
+	UINT32_TYPE RuntimeResourceID;
+};

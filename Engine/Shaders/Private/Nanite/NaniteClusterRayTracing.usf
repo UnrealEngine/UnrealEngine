@@ -28,25 +28,8 @@
 #include "NaniteCullingCommon.ush"
 #include "NaniteStreaming.ush"
 
-struct FClusterStreamOutRequest
-{
-	uint GPUPageIndex;
-	uint ClusterIndex;
-	uint VertexBufferOffset;
-	uint IndexBufferOffset;
-	uint GeometryIndexAndFlagsBufferOffset;
-	uint SegmentMappingOffset;
-};
-
 StructuredBuffer<FClusterStreamOutRequest> StreamOutRequests;
 uint NumStreamOutRequests;
-
-struct FGeometryClusterCutRequest
-{
-	uint HierarchyOffset;
-	uint BaseAddressIndex;
-	uint RuntimeResourceID;
-};
 
 StructuredBuffer<FGeometryClusterCutRequest> CutRequests;
 uint NumCutRequests;
@@ -354,7 +337,7 @@ RWByteAddressBuffer Nodes;
 StructuredBuffer<GPU_VIRTUAL_ADDRESS> ResourceAddressesBuffer;
 RWStructuredBuffer<RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC> RWBLASBuildBuffer;
 
-[numthreads(64, 1, 1)]
+[numthreads(THREADGROUP_SIZE, 1, 1)]
 void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
 	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
@@ -400,7 +383,7 @@ RWByteAddressBuffer RWGeometryIndexAndFlagsBuffer;
 RWStructuredBuffer<uint> RWClusterCount;
 RWStructuredBuffer<RAYTRACING_CLUSTER_OPS_BUILD_CLAS_DESC> RWCLASBuildDescs;
 
-[numthreads(64, 1, 1)]
+[numthreads(THREADGROUP_SIZE, 1, 1)]
 void StreamOutClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
 {
 	const uint RequestIndex = DispatchThreadId.x;
@@ -514,7 +497,7 @@ RWStructuredBuffer<GPU_VIRTUAL_ADDRESS> RWDstAddresses;
 ByteAddressBuffer PageToCLASData;
 RWByteAddressBuffer RWCLASData;
 
-[numthreads(64, 1, 1)]
+[numthreads(THREADGROUP_SIZE, 1, 1)]
 void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
 {
 	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
@@ -558,7 +541,7 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 	RWCLASData.Store<FNaniteRayTracingASData>(CLASDataIndex * uint(sizeof(CLASData)), CLASData);
 }
 
-[numthreads(64, 1, 1)]
+[numthreads(THREADGROUP_SIZE, 1, 1)]
 void FreeClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
 {
 	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
@@ -656,7 +639,7 @@ void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID,
 RWStructuredBuffer<int> RWAllocator;
 uint PoolSize;
 
-[numthreads(64, 1, 1)]
+[numthreads(THREADGROUP_SIZE, 1, 1)]
 void ResetAllocatorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
 	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
@@ -699,7 +682,7 @@ uint HistogramSize;
 
 RWStructuredBuffer<uint> RWSizeSum;
 
-[numthreads(64, 1, 1)]
+[numthreads(THREADGROUP_SIZE, 1, 1)]
 void DebugHistogramCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
 	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);

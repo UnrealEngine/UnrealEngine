@@ -316,7 +316,7 @@ void NaniteRayTracingStreamingTraversalCS(uint GroupID : SV_GroupID, uint GroupI
 RWStructuredBuffer<FQueueState> QueueState;
 RWByteAddressBuffer Nodes;
 
-[numthreads(64, 1, 1)]
+[numthreads(THREADGROUP_SIZE, 1, 1)]
 void InitQueueCS(uint3 GroupId : SV_GroupID, int GroupThreadIndex : SV_GroupIndex)
 {
 	FInstanceWorkSetup WorkSetup = InstanceCullingLoadBalancer_Setup(GroupId, GroupThreadIndex, 0U);
