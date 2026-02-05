@@ -25,7 +25,7 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolumeTraceCompactionThreadGrou
 static TAutoConsoleVariable<bool> CVarMegaLightsScreenTraces(
 	TEXT("r.MegaLights.ScreenTraces"),
 	true,
-	TEXT("Whether to use screen space tracing for shadow rays."),
+	TEXT("Whether to trace screen space shadow rays."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -200,7 +200,7 @@ static TAutoConsoleVariable<float> CVarMegaLightsHardwareRayTracingFarFieldBias(
 static TAutoConsoleVariable<bool> CVarMegaLightsScreenTracesFirstPerson(
 	TEXT("r.MegaLights.ScreenTraces.FirstPerson"),
 	true,
-	TEXT("Whether to use screen space tracing for First Person geometry pixels."),
+	TEXT("Whether to trace screen space shadow rays from First Person Geometry pixels."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -222,7 +222,7 @@ static TAutoConsoleVariable<float> CVarMegaLightsScreenTracesFirstPersonMinimumH
 static TAutoConsoleVariable<bool> CVarMegaLightsScreenTracesHair(
 	TEXT("r.MegaLights.ScreenTraces.Hair"),
 	true,
-	TEXT("Whether to use screen space tracing for hair pixels."),
+	TEXT("Whether to trace screen space shadow rays from pixels with a hair shading model (usually hair cards)."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -248,7 +248,7 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolumeWorldSpaceTraces(
 static TAutoConsoleVariable<bool> CVarMegaLightsScreenTracesHairStrands(
 	TEXT("r.MegaLights.HairStrands.ScreenTraces"),
 	false,
-	TEXT("Whether to use screen space tracing for shadow rays with hair strands."),
+	TEXT("Whether to trace screen space shadow rays in a dedicated Hair Strands rendering pass."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
