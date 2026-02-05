@@ -810,7 +810,7 @@ void FWinHttpConnectionWebSocket::HandleWebSocketStatusCallback(HINTERNET Resour
 			// This shouldn't happen, but ignoring this case since we don't handle it below
 			if (SocketStatus->eBufferType == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE)
 			{
-				UE_LOG(LogWinHttp, Error, TEXT("WinHttp WebSocket sent unexpected Close message"), this);
+				UE_LOG(LogWinHttp, Error, TEXT("WinHttp WebSocket sent unexpected Close message"));
 				return;
 			}
 

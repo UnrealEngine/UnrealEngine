@@ -1349,7 +1349,7 @@ bool FAndroidMediaPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInde
 
 			if (TrackIndex == INDEX_NONE)
 			{
-				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Disabling audio"), this, TrackIndex);
+				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Disabling audio"), this);
 
 				JavaMediaPlayer->SetAudioEnabled(false);
 			}
@@ -1360,7 +1360,7 @@ bool FAndroidMediaPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInde
 					return false;
 				}
 
-				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Enabling audio"), this, TrackIndex);
+				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Enabling audio"), this);
 
 				JavaMediaPlayer->SetAudioEnabled(true);
 			}
@@ -1376,7 +1376,7 @@ bool FAndroidMediaPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInde
 
 			if (TrackIndex == INDEX_NONE)
 			{
-				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Disabling captions"), this, TrackIndex);
+				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Disabling captions"), this);
 			}
 			else
 			{
@@ -1385,7 +1385,7 @@ bool FAndroidMediaPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInde
 					return false;
 				}
 
-				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Enabling captions"), this, TrackIndex);
+				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Enabling captions"), this);
 			}
 
 			SelectedCaptionTrack = TrackIndex;
@@ -1399,7 +1399,7 @@ bool FAndroidMediaPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInde
 
 			if (TrackIndex == INDEX_NONE)
 			{
-				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Disabling video"), this, TrackIndex);
+				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Disabling video"), this);
 				JavaMediaPlayer->SetVideoEnabled(false);
 			}
 			else
@@ -1409,7 +1409,7 @@ bool FAndroidMediaPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInde
 					return false;
 				}
 
-				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Enabling video"), this, TrackIndex);
+				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Enabling video"), this);
 				JavaMediaPlayer->SetVideoEnabled(true);
 			}
 

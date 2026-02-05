@@ -1297,7 +1297,7 @@ bool FAndroidCameraPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInd
 
 			if (TrackIndex == INDEX_NONE)
 			{
-				UE_LOG(LogAndroidCamera, VeryVerbose, TEXT("Player %p: Disabling audio"), this, TrackIndex);
+				UE_LOG(LogAndroidCamera, VeryVerbose, TEXT("Player %p: Disabling audio"), this);
 
 				JavaCameraPlayer->SetAudioEnabled(false);
 			}
@@ -1308,7 +1308,7 @@ bool FAndroidCameraPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInd
 					return false;
 				}
 
-				UE_LOG(LogAndroidCamera, VeryVerbose, TEXT("Player %p: Enabling audio"), this, TrackIndex);
+				UE_LOG(LogAndroidCamera, VeryVerbose, TEXT("Player %p: Enabling audio"), this);
 
 				JavaCameraPlayer->SetAudioEnabled(true);
 			}
@@ -1324,7 +1324,7 @@ bool FAndroidCameraPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInd
 
 			if (TrackIndex == INDEX_NONE)
 			{
-				UE_LOG(LogAndroidCamera, VeryVerbose, TEXT("Player %p: Disabling captions"), this, TrackIndex);
+				UE_LOG(LogAndroidCamera, VeryVerbose, TEXT("Player %p: Disabling captions"), this);
 			}
 			else
 			{
@@ -1333,7 +1333,7 @@ bool FAndroidCameraPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInd
 					return false;
 				}
 
-				UE_LOG(LogAndroidCamera, VeryVerbose, TEXT("Player %p: Enabling captions"), this, TrackIndex);
+				UE_LOG(LogAndroidCamera, VeryVerbose, TEXT("Player %p: Enabling captions"), this);
 			}
 
 			SelectedCaptionTrack = TrackIndex;
@@ -1347,7 +1347,7 @@ bool FAndroidCameraPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInd
 
 			if (TrackIndex == INDEX_NONE)
 			{
-				UE_LOG(LogAndroidCamera, VeryVerbose, TEXT("Player %p: Disabling video"), this, TrackIndex);
+				UE_LOG(LogAndroidCamera, VeryVerbose, TEXT("Player %p: Disabling video"), this);
 				JavaCameraPlayer->SetVideoEnabled(false);
 			}
 			else

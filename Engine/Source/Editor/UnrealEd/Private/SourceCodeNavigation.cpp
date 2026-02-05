@@ -700,7 +700,7 @@ void FSourceCodeNavigationImpl::NavigateToFunctionSource( const FString& Functio
                 {
                     if (!FPaths::FileExists(FullDsymPath))
                     {
-                        UE_LOG(LogSelectionDetails, Warning, TEXT("NavigateToFunctionSource: Missing dSYM files, please install Editor symbols for debugging"), *Results);
+                        UE_LOG(LogSelectionDetails, Warning, TEXT("NavigateToFunctionSource: Missing dSYM files, please install Editor symbols for debugging"));
                     }
                     else
                     {
