@@ -2069,19 +2069,28 @@ bool FLevelEditorActionCallbacks::Cut_CanExecute()
 	}
 
 	bool bCanCut = false;
-	if (TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
+
+	FTypedElementCommonActions_CopyPasteCapability CanCopy;
 	{
 		static const FName NAME_LevelEditor = "LevelEditor";
 		if (TSharedPtr<ILevelEditor> LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(NAME_LevelEditor).GetLevelEditorInstance().Pin())
 		{
 			const UTypedElementSelectionSet* SelectionSet = LevelEditor->GetElementSelectionSet();
-			SelectionSet->ForEachSelectedElement<ITypedElementWorldInterface>([&bCanCut](const TTypedElement<ITypedElementWorldInterface>& InWorldElement)
-				{
-					bCanCut |= InWorldElement.CanCopyElement();
-					return !bCanCut;
-				});
+			UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions();
+			
+			if (CommonActions && SelectionSet)
+			{
+				CanCopy = CommonActions->CanCopySelectedElements(SelectionSet);
+			}
 		}
 	}
+	
+	// If the level editor common action customizations are capable of copying the elements
+	// then defer to it to allowing cut
+	if (CanCopy.bCapable)
+	{
+		bCanCut = CanCopy.bAllowed;
+	} 
 	else if (GEditor->GetSelectedComponentCount() > 0)
 	{
 		// Make sure the components can be copied and deleted
@@ -2132,19 +2141,28 @@ bool FLevelEditorActionCallbacks::Copy_CanExecute()
 	}
 
 	bool bCanCopy = false;
-	if (TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
+	
+	FTypedElementCommonActions_CopyPasteCapability CanCopy;
 	{
 		static const FName NAME_LevelEditor = "LevelEditor";
 		if (TSharedPtr<ILevelEditor> LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(NAME_LevelEditor).GetLevelEditorInstance().Pin())
 		{
 			const UTypedElementSelectionSet* SelectionSet = LevelEditor->GetElementSelectionSet();
-			SelectionSet->ForEachSelectedElement<ITypedElementWorldInterface>([&bCanCopy](const TTypedElement<ITypedElementWorldInterface>& InWorldElement)
-				{
-					bCanCopy |= InWorldElement.CanCopyElement();
-					return !bCanCopy;
-				});
+			UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions();
+			
+			if (CommonActions && SelectionSet)
+			{
+				CanCopy = CommonActions->CanCopySelectedElements(SelectionSet);
+			}
 		}
 	}
+	
+	// If the level editor common action customizations are capable of copying the elements
+	// then defer to it to allowing copy
+	if (CanCopy.bCapable)
+	{
+		bCanCopy = CanCopy.bAllowed;
+	} 
 	else if (GEditor->GetSelectedComponentCount() > 0)
 	{
 		TArray<UActorComponent*> SelectedComponents;
@@ -2192,16 +2210,30 @@ bool FLevelEditorActionCallbacks::Paste_CanExecute()
 		return false;
 	}
 
-	bool bCanPaste = false;
-	if (TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
+	FTypedElementCommonActions_CopyPasteCapability CanPaste;
 	{
-		// Todo Copy and Paste find the right logic for a extensible can paste
-		// but for now just set it to true
-		bCanPaste = true;
+		static const FName NAME_LevelEditor = "LevelEditor";
+		if (TSharedPtr<ILevelEditor> LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>(NAME_LevelEditor).GetLevelEditorInstance().Pin())
+		{
+			UTypedElementSelectionSet* SelectionSet = LevelEditor->GetMutableElementSelectionSet();
+			UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions();
+			
+			if (CommonActions && SelectionSet)
+			{
+				FTypedElementPasteOptions Options;
+				Options.SelectionSetToModify = SelectionSet;
+				CanPaste = CommonActions->CanPasteElements(Options);
+			}
+		}
 	}
-
+	
+	bool bCanPaste = false;
+	if (CanPaste.bCapable)
+	{
+		bCanPaste = CanPaste.bAllowed;
+	}
 	// Legacy style copy and paste format
-	if (!bCanPaste)
+	else
 	{
 		if (GEditor->GetSelectedComponentCount() > 0)
 		{

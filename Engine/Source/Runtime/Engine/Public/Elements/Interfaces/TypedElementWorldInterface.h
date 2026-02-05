@@ -62,6 +62,7 @@ struct FWorldElementPasteImporter
 	{
 		FTypedElementListConstPtr CurrentSelection;
 		UWorld* World;
+		FTypedElementHandle PasteUnder;
 		FStringView Text;
 	};
 	

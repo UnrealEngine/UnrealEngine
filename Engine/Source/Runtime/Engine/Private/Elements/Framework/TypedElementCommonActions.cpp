@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Elements/Framework/TypedElementCommonActions.h"
+
+#include "Algo/RemoveIf.h"
 #include "Elements/Framework/TypedElementListProxy.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Framework/TypedElementRegistry.h"
@@ -33,6 +35,26 @@ bool FTypedElementCommonActionsCustomization::DeleteElements(ITypedElementWorldI
 void FTypedElementCommonActionsCustomization::DuplicateElements(ITypedElementWorldInterface* InWorldInterface, TArrayView<const FTypedElementHandle> InElementHandles, UWorld* InWorld, const FVector& InLocationOffset, TArray<FTypedElementHandle>& OutNewElements)
 {
 	InWorldInterface->DuplicateElements(InElementHandles, InWorld, InLocationOffset, OutNewElements);
+}
+
+bool FTypedElementCommonActionsCustomization::IsCopyCapable() const
+{
+	return false;
+}
+
+bool FTypedElementCommonActionsCustomization::CanCopyElements(ITypedElementWorldInterface* InWorldInterface,
+                                                              TArrayView<const FTypedElementHandle> InElementHandles)
+{
+	// We can copy only if all are copyable AND there are handles that can be copied in the first place
+	bool bCanCopy = !InElementHandles.IsEmpty();
+	for (const FTypedElementHandle& Handle : InElementHandles)
+	{
+		if (!InWorldInterface->CanCopyElement(Handle))
+		{
+			return false;
+		}
+	}
+	return bCanCopy;
 }
 
 void FTypedElementCommonActionsCustomization::CopyElements(ITypedElementWorldInterface* InWorldInterface, TArrayView<const FTypedElementHandle> InElementHandles, FOutputDevice& Out)
@@ -120,6 +142,50 @@ TArray<FTypedElementHandle> UTypedElementCommonActions::DuplicateNormalizedEleme
 	return NewElements;
 }
 
+FTypedElementCommonActions_CopyPasteCapability UTypedElementCommonActions::CanCopySelectedElements(const UTypedElementSelectionSet* SelectionSet)
+{
+	if (SelectionSet == nullptr)
+	{
+		return FTypedElementCommonActions_CopyPasteCapability();
+	}
+	
+	FTypedElementListRef NormalizedElements = SelectionSet->GetNormalizedSelection(FTypedElementSelectionNormalizationOptions());
+	
+	TMap<FTypedHandleTypeId, TArray<FTypedElementHandle>> ElementsToCopyByType;
+	TypedElementUtil::BatchElementsByType(NormalizedElements, ElementsToCopyByType);
+	
+	if (ElementsToCopyByType.IsEmpty())
+	{
+		return FTypedElementCommonActions_CopyPasteCapability();
+	}
+
+	UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
+	
+	bool bCapable = true;
+	bool bAllowed = true;
+	for (const TPair<FTypedHandleTypeId, TArray<FTypedElementHandle>>& ElementsByTypePair : ElementsToCopyByType)
+	{
+		FTypedElementCommonActionsCustomization* CommonActionsCustomization = GetInterfaceCustomizationByTypeId(ElementsByTypePair.Key);
+		ITypedElementWorldInterface* WorldInterface = Registry->GetElementInterface<ITypedElementWorldInterface>(ElementsByTypePair.Key);
+		if (CommonActionsCustomization && WorldInterface)
+		{
+			bCapable = bCapable & CommonActionsCustomization->IsCopyCapable();
+			bAllowed = bAllowed && CommonActionsCustomization->CanCopyElements(WorldInterface, ElementsByTypePair.Value);
+		}
+		else
+		{
+			bCapable = false;
+			bAllowed = false;
+			break; // No need to check more
+		}
+	}
+	return FTypedElementCommonActions_CopyPasteCapability
+	{
+		.bCapable = bCapable,
+		.bAllowed = bAllowed,
+	};
+}
+
 bool UTypedElementCommonActions::CopySelectedElements(UTypedElementSelectionSet* SelectionSet)
 {
 	if (!SelectionSet)
@@ -193,6 +259,164 @@ bool UTypedElementCommonActions::CopyNormalizedElements(const FTypedElementListC
 	return bHasExportedSomething;
 }
 
+TArray<TPair<TSharedRef<FWorldElementPasteImporter>, FStringView>> UTypedElementCommonActions::ParsePasteTextAndCreateImporters(
+	const FTypedElementPasteOptions& PasteOptions, 
+	const FString& InputString, 
+	UTypedElementRegistry* Registry, 
+	const FTypedElementListConstPtr& ElementListPtr, 
+	UWorld* World)
+{
+	const TCHAR* StringToImport = *InputString;
+	
+	TArray<TPair<TSharedRef<FWorldElementPasteImporter>, FStringView>> ImportersAndText;
+	
+	// Break the text into the group for their respective importer
+	const TCHAR** CurrentPosInString = &StringToImport;
+
+	FStringView* CurrentBlock = nullptr;
+	const TCHAR* StartOfBlock = nullptr;
+	FString LookingForEndTag;
+	FStringView Line;
+	const TCHAR* BeginChars = TEXT("Begin ");
+	const int32 BeginCharsLen = FCString::Strlen(BeginChars);
+	TCHAR Buffer[NAME_SIZE];
+	const TCHAR* TypedElementChar = TEXT("ElementGroup");
+
+	while (FParse::Line(CurrentPosInString, Line))
+	{
+		if (!LookingForEndTag.IsEmpty())
+		{
+			if (Line.StartsWith(LookingForEndTag))
+			{
+				if (CurrentBlock)
+				{
+					(*CurrentBlock) = MakeStringView(StartOfBlock, int32((Line.GetData() + Line.Len()) - StartOfBlock));
+				}
+				LookingForEndTag.Reset();
+			}
+		}
+		else if (Line.StartsWith(BeginChars))
+		{
+			const TCHAR* PositionInLine = Line.GetData() + BeginCharsLen;
+			if (FParse::Token(PositionInLine, Buffer, NAME_SIZE, false))
+			{
+				if (FCString::Strcmp(TypedElementChar, Buffer) == 0)
+				{
+					// Trim any spaces at the start of the line
+					while(PositionInLine[0] == TEXT(' '))
+					{
+						++PositionInLine;
+					}
+
+					FName TypeName;
+					if (!FParse::Value(PositionInLine, TEXT("Type="), TypeName))
+					{
+						continue;
+					}
+					FTypedHandleTypeId TypeID = Registry->GetRegisteredElementTypeId(TypeName);
+					if (TypeID == 0)
+					{
+						continue;
+					}
+					ITypedElementWorldInterface* WorldInterface = Registry->GetElementInterface<ITypedElementWorldInterface>(TypeID);
+					if (!WorldInterface)
+					{
+						continue;
+					}
+					FTypedElementCommonActionsCustomization* CommonActionsCustomization = GetInterfaceCustomizationByTypeId(TypeID);
+					if (CommonActionsCustomization == nullptr)
+					{
+						// Ignore blocks for which we cannot find a common action set
+						continue;
+					}
+					TSharedPtr<FWorldElementPasteImporter> Importer = CommonActionsCustomization->GetPasteImporter(WorldInterface, ElementListPtr, World);
+					if (!Importer)
+					{
+						continue;
+					}
+					StartOfBlock = Line.GetData();
+					TPair<TSharedRef<FWorldElementPasteImporter>, FStringView>& Pair = ImportersAndText.Add_GetRef(
+						TPair<TSharedRef<FWorldElementPasteImporter>, FStringView>(Importer.ToSharedRef(), FStringView())
+						);
+					CurrentBlock = &Pair.Value;
+
+					LookingForEndTag = FString::Printf(TEXT("End %s"), Buffer);
+				}
+				else
+				{
+					FStringView BufferView(Buffer);
+					if (const TFunction<TSharedRef<FWorldElementPasteImporter> ()>* GetImporterFunction = PasteOptions.ExtraCustomImport.Find(BufferView))
+					{
+						StartOfBlock = Line.GetData();
+						TPair<TSharedRef<FWorldElementPasteImporter>, FStringView>& Pair = ImportersAndText.Add_GetRef(
+							TPair<TSharedRef<FWorldElementPasteImporter>, FStringView>((*GetImporterFunction)(), FStringView())
+						);
+						CurrentBlock = &Pair.Value;
+
+						LookingForEndTag = FString::Printf(TEXT("End %s"), Buffer);
+					}
+				}
+			}
+		}
+	}
+	
+	// Remove importers with empty inner text
+	const int32 LastInRange = Algo::StableRemoveIf(ImportersAndText, [](TPair<TSharedRef<FWorldElementPasteImporter>, FStringView>& Pair)
+		{
+			return Pair.Value.IsEmpty();
+		});
+	ImportersAndText.SetNum(LastInRange);
+	
+	return ImportersAndText;
+}
+
+FTypedElementCommonActions_CopyPasteCapability UTypedElementCommonActions::CanPasteElements(
+	const FTypedElementPasteOptions& PasteOptions,
+	const FString* OptionalInputString)
+{
+	FString ClipboardString;
+	if (!OptionalInputString)
+	{
+		FPlatformApplicationMisc::ClipboardPaste(ClipboardString);
+	}
+	
+	UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
+	TArray<TPair<TSharedRef<FWorldElementPasteImporter>, FStringView>> ImportersAndText;
+	
+	const FTypedElementListConstPtr ElementListPtr;
+	UWorld* World = nullptr;
+	
+	ImportersAndText = ParsePasteTextAndCreateImporters(
+		PasteOptions, 
+		OptionalInputString ? *OptionalInputString : ClipboardString, 
+		Registry,
+		ElementListPtr,
+		World);
+	
+	// If there is at least one Begin <Type> that has a paste importer assigned to it
+	// then it is possible to paste the elements
+	// Note, this does mean that ElementGroups where there is no paste importer will be skipped during the paste
+	// If it is desired to not skip them, then implement the paste importer for the respective type
+	// Also note, permissibility differs depending on copy (where the output is controlled) and paste (where the input is not).
+	// In the copy case, we require everything to be copyable.  In the paste case, it is best effort and paste as much as we are capable.
+	if (ImportersAndText.IsEmpty())
+	{
+		return FTypedElementCommonActions_CopyPasteCapability
+		{
+			.bCapable = false,
+			.bAllowed = false
+		};
+	}
+	else
+	{
+		return FTypedElementCommonActions_CopyPasteCapability
+		{
+			.bCapable = true,
+			.bAllowed = true
+		};
+	}
+}
+
 TArray<FTypedElementHandle> UTypedElementCommonActions::PasteElements(UTypedElementSelectionSet* SelectionSet, UWorld* World, const FTypedElementPasteOptions& PasteOption, const FString* OptionalInputString)
 {
 	FTypedElementListRef NormalizedElements = SelectionSet->GetNormalizedSelection(FTypedElementSelectionNormalizationOptions());
@@ -217,93 +441,13 @@ TArray<FTypedElementHandle> UTypedElementCommonActions::PasteNormalizedElements(
 
 	UTypedElementRegistry* Registry = ElementListPtr->GetRegistry();
 	TArray<TPair<TSharedRef<FWorldElementPasteImporter>, FStringView>> ImportersAndText;
-
-	// Break the text into the group for their respective importer
-	{
-		const TCHAR** CurrentPosInString = &StringToImport;
-
-		FStringView* CurrentBlock = nullptr;
-		const TCHAR* StartOfBlock = nullptr;
-		FString LookingForEndTag;
-		FStringView Line;
-		const TCHAR* BeginChars = TEXT("Begin ");
-		const int32 BeginCharsLen = FCString::Strlen(BeginChars);
-		TCHAR Buffer[NAME_SIZE];
-		const TCHAR* TypedElementChar = TEXT("ElementGroup");
-
-		while (FParse::Line(CurrentPosInString, Line))
-		{
-			if (!LookingForEndTag.IsEmpty())
-			{
-				if (Line.StartsWith(LookingForEndTag))
-				{
-					if (CurrentBlock)
-					{
-						(*CurrentBlock) = MakeStringView(StartOfBlock, int32((Line.GetData() + Line.Len()) - StartOfBlock));
-					}
-					LookingForEndTag.Reset();
-				}
-			}
-			else if (Line.StartsWith(BeginChars))
-			{
-				const TCHAR* PositionInLine = Line.GetData() + BeginCharsLen;
-				if (FParse::Token(PositionInLine, Buffer, NAME_SIZE, false))
-				{
-					if (FCString::Strcmp(TypedElementChar, Buffer) == 0)
-					{
-						// Trim any spaces at the start of the line
-						while(PositionInLine[0] == TEXT(' '))
-						{
-							++PositionInLine;
-						}
-
-						FName TypeName;
-						if (!FParse::Value(PositionInLine, TEXT("Type="), TypeName))
-						{
-							continue;
-						}
-						FTypedHandleTypeId TypeID = Registry->GetRegisteredElementTypeId(TypeName);
-						if (TypeID == 0)
-						{
-							continue;
-						}
-						ITypedElementWorldInterface* WorldInterface = Registry->GetElementInterface<ITypedElementWorldInterface>(TypeID);
-						if (!WorldInterface)
-						{
-							continue;
-						}
-						FTypedElementCommonActionsCustomization* CommonActionsCustomization = GetInterfaceCustomizationByTypeId(TypeID);
-						TSharedPtr<FWorldElementPasteImporter> Importer = CommonActionsCustomization->GetPasteImporter(WorldInterface, ElementListPtr, World);
-						if (!Importer)
-						{
-							continue;
-						}
-						StartOfBlock = Line.GetData();
-						TPair<TSharedRef<FWorldElementPasteImporter>, FStringView>& Pair = ImportersAndText.Add_GetRef(
-							TPair<TSharedRef<FWorldElementPasteImporter>, FStringView>(Importer.ToSharedRef(), FStringView())
-							);
-						CurrentBlock = &Pair.Value;
-
-						LookingForEndTag = FString::Printf(TEXT("End %s"), Buffer);
-					}
-					else
-					{
-						FStringView BufferView(Buffer);
-						if (const TFunction<TSharedRef<FWorldElementPasteImporter> ()>* GetImporterFunction = PasteOptions.ExtraCustomImport.Find(BufferView))
-						{
-							StartOfBlock = Line.GetData();
-							TPair<TSharedRef<FWorldElementPasteImporter>, FStringView>& Pair = ImportersAndText.Add_GetRef(
-								TPair<TSharedRef<FWorldElementPasteImporter>, FStringView>((*GetImporterFunction)(), FStringView())
-							);
-							CurrentBlock = &Pair.Value;
-
-							LookingForEndTag = FString::Printf(TEXT("End %s"), Buffer);
-						}
-					}
-				}
-			}
-		}
-	}
+	
+	ImportersAndText = ParsePasteTextAndCreateImporters(
+		PasteOptions, 
+		OptionalInputString ? *OptionalInputString : ClipboardString, 
+		Registry,
+		ElementListPtr,
+		World);
 
 	TArray<FTypedElementHandle> PastedHandles; 
 
@@ -316,6 +460,7 @@ TArray<FTypedElementHandle> UTypedElementCommonActions::PasteNormalizedElements(
 			Context.CurrentSelection = ElementListPtr;
 			Context.World = World;
 			Context.Text = Pair.Value;
+			Context.PasteUnder = PasteOptions.PasteUnder.Get(FTypedElementHandle());
 			Pair.Key->Import(Context);
 		}
 		

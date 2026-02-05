@@ -109,6 +109,7 @@
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "Subsystems/EditorActorSubsystem.h"
 #include "Elements/Framework/TypedElementCommonActions.h"
+#include "HAL/PlatformApplicationMisc.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogUnrealEdSrv, Log, All);
 
@@ -1556,31 +1557,26 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 		{
 			return true;
 		}
-
-		if (TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
+		
+		bool bExportedViaCommonActions = false;
+		if (GCurrentLevelEditingViewportClient)
 		{
-			if (GCurrentLevelEditingViewportClient)
+			if (TSharedPtr<ILevelEditor> LevelEditor = GCurrentLevelEditingViewportClient->ParentLevelEditor.Pin())
 			{
-				if (TSharedPtr<ILevelEditor> LevelEditor = GCurrentLevelEditingViewportClient->ParentLevelEditor.Pin())
+				if (UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions())
 				{
-					if (UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions())
-					{
-						UTypedElementSelectionSet* SelectionSet = LevelEditor->GetMutableElementSelectionSet();
-
-						if (!bComponentsSelected)
-						{
-							FEditorDelegates::OnEditCopyActorsBegin.Broadcast();
-						}
-
-						CommonActions->CopySelectedElements(SelectionSet);
-
-						if (!bComponentsSelected)
-						{
-							FEditorDelegates::OnEditCopyActorsEnd.Broadcast();
-						}
-					}
+					UTypedElementSelectionSet* SelectionSet = LevelEditor->GetMutableElementSelectionSet();
+					bExportedViaCommonActions = CommonActions->CopySelectedElements(SelectionSet);
 				}
 			}
+		}
+
+		// Legacy code path
+		// The customization for the common actions of level editor for both components and actors prevent copy/pasting via typed elements
+		// Therefore we would fall into this legacy system
+		if (bExportedViaCommonActions)
+		{
+			// Do nothing
 		}
 		else if (bComponentsSelected)
 		{
@@ -1599,65 +1595,71 @@ bool UUnrealEdEngine::Exec_Edit( UWorld* InWorld, const TCHAR* Str, FOutputDevic
 		{
 			return true;
 		}
-
-		bool bImportedElements = false;
-		if (TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
+		
+		bool bPastedViaCommonActions = false;
+		if (GCurrentLevelEditingViewportClient)
 		{
-			if (GCurrentLevelEditingViewportClient)
+			if (TSharedPtr<ILevelEditor> LevelEditor = GCurrentLevelEditingViewportClient->ParentLevelEditor.Pin())
 			{
-				if (TSharedPtr<ILevelEditor> LevelEditor = GCurrentLevelEditingViewportClient->ParentLevelEditor.Pin())
+				if (UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions())
 				{
-					if (UTypedElementCommonActions* CommonActions = LevelEditor->GetCommonActions())
+					FString ClipboardPaste;
+					FPlatformApplicationMisc::ClipboardPaste(ClipboardPaste);
+					if (!ClipboardPaste.IsEmpty())
 					{
-						FText TransDescription = NSLOCTEXT("UnrealEd", "Paste", "Paste");
-
 						UTypedElementSelectionSet* SelectionSet = LevelEditor->GetMutableElementSelectionSet();
-						FTypedElementPasteOptions PasteOptions;
-						PasteOptions.SelectionSetToModify = SelectionSet;
-
+						
+						bool bPasteAtLocation = false;
+						FVector PasteLocation = FVector::ZeroVector;
 						FString TempStr;
+						FText TransDescription = NSLOCTEXT("UnrealEd", "Paste", "Paste");
 						if (FParse::Value(Str, TEXT("TO="), TempStr))
 						{
 							if (!FCString::Strcmp(*TempStr, TEXT("HERE")))
 							{
-								PasteOptions.bPasteAtLocation = true;
+								bPasteAtLocation = true;
 								const FSnappedPositioningData PositioningData = FSnappedPositioningData(GCurrentLevelEditingViewportClient, ClickLocation, ClickPlane)
 									.AlignToSurfaceRotation(false);
-								PasteOptions.PasteLocation = FActorPositioning::GetSnappedSurfaceAlignedTransform(PositioningData).GetLocation();
-
+								FVector SaveClickLocation = FActorPositioning::GetSnappedSurfaceAlignedTransform(PositioningData).GetLocation();
+								
+								PasteLocation = SaveClickLocation;
 								TransDescription = NSLOCTEXT("UnrealEd", "PasteHere", "Paste Here");
 							}
 							else
 							{
 								if (!FCString::Strcmp(*TempStr, TEXT("ORIGIN")))
 								{
-									PasteOptions.bPasteAtLocation = true;
-									PasteOptions.PasteLocation = FVector::ZeroVector;
+									bPasteAtLocation = false;
 									TransDescription = NSLOCTEXT("UnrealEd", "PasteToWorldOrigin", "Paste To World Origin");
 								}
 							}
 						}
-
+						
 						
 						const FScopedTransaction Transaction(TransDescription);
-
-						if (!bComponentsSelected)
-						{
-							FEditorDelegates::OnEditPasteActorsBegin.Broadcast();
-						}
-						
-						bImportedElements = !CommonActions->PasteElements(SelectionSet, InWorld, PasteOptions).IsEmpty();
-
-						if (!bComponentsSelected)
-						{
-							FEditorDelegates::OnEditPasteActorsEnd.Broadcast();
-						}
+						FTypedElementPasteOptions Options;
+						Options.SelectionSetToModify = SelectionSet;
+						Options.bPasteAtLocation = bPasteAtLocation;
+						Options.PasteLocation = PasteLocation;
+						TArray<FScriptTypedElementHandle> PastedElements = CommonActions->PasteElementsFromString(SelectionSet, InWorld, Options, ClipboardPaste);
+						bPastedViaCommonActions = !PastedElements.IsEmpty();
+					}
+					else
+					{
+						// Grabbing clipboard contents can fail on some platforms if another program has the lock.
+						// Our HAL doesn't expose that though.  If the clipboard is empty then fail to go the legacy path (which internally will
+						// retry the clipboard - this MAY succeed and we don't want to go down that path if it does).
+						bPastedViaCommonActions = true;
 					}
 				}
 			}
 		}
 
-		if (!bImportedElements)
+		if (bPastedViaCommonActions)
+		{
+			// do nothing
+		}
+		else
 		{ 
 			if (bComponentsSelected)
 			{

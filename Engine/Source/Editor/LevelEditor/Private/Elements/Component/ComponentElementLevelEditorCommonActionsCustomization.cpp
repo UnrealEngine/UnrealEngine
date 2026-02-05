@@ -7,6 +7,26 @@
 #include "EditorModeManager.h"
 #include "Toolkits/IToolkitHost.h"
 
+bool FComponentElementLevelEditorCommonActionsCustomization::IsCopyCapable() const
+{
+	return TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled();
+}
+
+bool FComponentElementLevelEditorCommonActionsCustomization::CanCopyElements(ITypedElementWorldInterface* InWorldInterface,
+                                                                             TArrayView<const FTypedElementHandle> InElementHandles)
+{
+	return TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled();
+}
+
+void FComponentElementLevelEditorCommonActionsCustomization::CopyElements(ITypedElementWorldInterface* InWorldInterface,
+	TArrayView<const FTypedElementHandle> InElementHandles, FOutputDevice& Out)
+{
+	if (TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
+	{
+		FTypedElementCommonActionsCustomization::CopyElements(InWorldInterface, InElementHandles, Out);
+	}
+}
+
 bool FComponentElementLevelEditorCommonActionsCustomization::DeleteElements(ITypedElementWorldInterface* InWorldInterface, TArrayView<const FTypedElementHandle> InElementHandles, UWorld* InWorld, UTypedElementSelectionSet* InSelectionSet, const FTypedElementDeletionOptions& InDeletionOptions)
 {
 	if (const IToolkitHost* ToolkitHostPtr = GetToolkitHost())
@@ -33,4 +53,14 @@ void FComponentElementLevelEditorCommonActionsCustomization::DuplicateElements(I
 	}
 
 	FTypedElementCommonActionsCustomization::DuplicateElements(InWorldInterface, InElementHandles, InWorld, InLocationOffset, OutNewElements);
+}
+
+TSharedPtr<FWorldElementPasteImporter> FComponentElementLevelEditorCommonActionsCustomization::GetPasteImporter(
+	ITypedElementWorldInterface* InWorldInterface, const FTypedElementListConstPtr& InSelectedHandles, UWorld* InWorld)
+{
+	if (TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
+	{
+		return Super::GetPasteImporter(InWorldInterface,InSelectedHandles,InWorld );
+	}
+	return nullptr;
 }

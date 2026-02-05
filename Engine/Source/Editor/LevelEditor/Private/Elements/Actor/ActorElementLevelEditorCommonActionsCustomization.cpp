@@ -9,6 +9,30 @@
 #include "EditorModeManager.h"
 #include "Toolkits/IToolkitHost.h"
 
+bool FActorElementLevelEditorCommonActionsCustomization::IsCopyCapable() const
+{
+	return TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled();
+}
+
+bool FActorElementLevelEditorCommonActionsCustomization::CanCopyElements(ITypedElementWorldInterface* InWorldInterface,
+	TArrayView<const FTypedElementHandle> InElementHandles)
+{
+	return TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled();
+}
+
+void FActorElementLevelEditorCommonActionsCustomization::CopyElements(ITypedElementWorldInterface* InWorldInterface,
+                                                                      TArrayView<const FTypedElementHandle> InElementHandles, FOutputDevice& Out)
+{
+	if (TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
+	{
+		FEditorDelegates::OnEditCopyActorsBegin.Broadcast();
+	
+		FTypedElementCommonActionsCustomization::CopyElements(InWorldInterface, InElementHandles, Out);
+	
+		FEditorDelegates::OnEditCopyActorsEnd.Broadcast();
+	}
+}
+
 bool FActorElementLevelEditorCommonActionsCustomization::DeleteElements(ITypedElementWorldInterface* InWorldInterface, TArrayView<const FTypedElementHandle> InElementHandles, UWorld* InWorld, UTypedElementSelectionSet* InSelectionSet, const FTypedElementDeletionOptions& InDeletionOptions)
 {
 	if (const IToolkitHost* ToolkitHostPtr = GetToolkitHost())
@@ -35,4 +59,14 @@ void FActorElementLevelEditorCommonActionsCustomization::DuplicateElements(IType
 	}
 
 	FTypedElementCommonActionsCustomization::DuplicateElements(InWorldInterface, InElementHandles, InWorld, InLocationOffset, OutNewElements);
+}
+
+TSharedPtr<FWorldElementPasteImporter> FActorElementLevelEditorCommonActionsCustomization::GetPasteImporter(
+	ITypedElementWorldInterface* InWorldInterface, const FTypedElementListConstPtr& InSelectedHandles, UWorld* InWorld)
+{
+	if (TypedElementCommonActionsUtils::IsElementCopyAndPasteEnabled())
+	{
+		return Super::GetPasteImporter(InWorldInterface, InSelectedHandles, InWorld);
+	}
+	return nullptr;
 }
