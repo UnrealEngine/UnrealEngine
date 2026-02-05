@@ -20,6 +20,7 @@ FPrimitiveSceneProxyDesc::FPrimitiveSceneProxyDesc()
 	bVisibleInReflectionCaptures = true;
 	bVisibleInRealTimeSkyCaptures = true;
 	bVisibleInRayTracing = true;
+	bVisibleInReflections = true;
 	bRenderInDepthPass = true;
 	bRenderInMainPass = true;
 	bTreatAsBackgroundForOcclusion = false;
@@ -91,6 +92,7 @@ void FPrimitiveSceneProxyDesc::InitializeFromPrimitiveComponent(const UPrimitive
 	bVisibleInReflectionCaptures = InComponent->bVisibleInReflectionCaptures;
 	bVisibleInRealTimeSkyCaptures = InComponent->bVisibleInRealTimeSkyCaptures;
 	bVisibleInRayTracing = InComponent->bVisibleInRayTracing;
+	bVisibleInReflections = InComponent->bVisibleInReflections;
 	bRenderInDepthPass = InComponent->bRenderInDepthPass;
 	bRenderInMainPass = InComponent->bRenderInMainPass;
 	bTreatAsBackgroundForOcclusion = InComponent->bTreatAsBackgroundForOcclusion;

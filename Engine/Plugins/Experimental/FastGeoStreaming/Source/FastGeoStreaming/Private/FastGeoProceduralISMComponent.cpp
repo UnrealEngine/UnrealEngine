@@ -37,6 +37,7 @@ void FFastGeoProceduralISMComponent::InitializeFromComponentDescriptor(const FPr
 	SceneProxyDesc.TranslucencySortPriority = InDescriptor.TranslucencySortPriority;
 	SceneProxyDesc.CustomDepthStencilValue = InDescriptor.CustomDepthStencilValue;
 	SceneProxyDesc.bVisibleInRayTracing = InDescriptor.bVisibleInRayTracing;
+	SceneProxyDesc.bVisibleInReflections = InDescriptor.bVisibleInReflections;
 	SceneProxyDesc.RayTracingGroupId = InDescriptor.RayTracingGroupId;
 	SceneProxyDesc.RayTracingGroupCullingPriority = InDescriptor.RayTracingGroupCullingPriority;
 	SceneProxyDesc.CastShadow = InDescriptor.bCastShadow;

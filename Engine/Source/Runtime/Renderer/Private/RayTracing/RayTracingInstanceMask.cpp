@@ -26,6 +26,9 @@ enum class ERayTracingInstanceMaskType : uint8
 	TranslucentShadow,
 	ThinShadow,
 
+	// Mask types for reflection rays
+	OpaqueVisibleInReflections,
+
 	// Geometry specific ray types
 	HairStrands,
 
@@ -55,6 +58,8 @@ static uint8 ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType MaskType,
 			return RAY_TRACING_MASK_TRANSLUCENT_SHADOW;
 		case ERayTracingInstanceMaskType::ThinShadow:
 			return RAY_TRACING_MASK_THIN_SHADOW;
+		case ERayTracingInstanceMaskType::OpaqueVisibleInReflections:
+			return RAY_TRACING_MASK_OPAQUE_REFLECTION;
 		case ERayTracingInstanceMaskType::HairStrands:
 			return RAY_TRACING_MASK_HAIR_STRANDS | RAY_TRACING_MASK_THIN_SHADOW;
 		case ERayTracingInstanceMaskType::FirstPersonWorldSpaceRepresentation:
@@ -82,6 +87,8 @@ static uint8 ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType MaskType,
 			return PATHTRACER_MASK_SHADOW;
 		case ERayTracingInstanceMaskType::ThinShadow:
 			return PATHTRACER_MASK_HAIR_SHADOW;
+		case ERayTracingInstanceMaskType::OpaqueVisibleInReflections:
+			return PATHTRACER_MASK_IGNORE;
 		case ERayTracingInstanceMaskType::FirstPersonWorldSpaceRepresentation:
 			return PATHTRACER_MASK_IGNORE;
 		case ERayTracingInstanceMaskType::HairStrands:
@@ -125,6 +132,7 @@ struct FSceneProxyRayTracingMaskInfo
 	bool bVisibleToCamera = false;
 	bool bVisibleToShadow = false;
 	bool bVisibleToIndirect = false;
+	bool bVisibleInReflections = false;
 	bool bIsFirstPersonWorldSpaceRepresentation = false;
 	ERayTracingType RayTracingType = ERayTracingType::RayTracing;
 };
@@ -158,6 +166,7 @@ static FSceneProxyRayTracingMaskInfo GetSceneProxyRayTracingMaskInfo(const FPrim
 		MaskInfo.bVisibleToIndirect = PrimitiveSceneProxy.AffectsIndirectLightingWhileHidden();
 	}
 
+	MaskInfo.bVisibleInReflections = MaskInfo.bVisibleToIndirect && PrimitiveSceneProxy.IsVisibleInReflections();
 	MaskInfo.bIsFirstPersonWorldSpaceRepresentation = PrimitiveSceneProxy.IsFirstPersonWorldSpaceRepresentation();
 
 	return MaskInfo;
@@ -259,6 +268,11 @@ FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(const FRayTracingIns
 		);
 	}
 
+	if (MaskInfo.bVisibleInReflections && (Result.Mask & ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::Opaque, RayTracingType)))
+	{
+		Result.Mask |= ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::OpaqueVisibleInReflections, RayTracingType);
+	}
+
 	Result.Mask = ApplyFirstPersonRayTracingInstanceMaskFlag(Result.Mask, RayTracingType, MaskInfo.bIsFirstPersonWorldSpaceRepresentation);
 
 	return Result;
@@ -323,7 +337,11 @@ void SetupRayTracingMeshCommandMaskAndStatus(FRayTracingMeshCommand& MeshCommand
 				ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::TranslucentShadow, RayTracingType) |
 				ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::ThinShadow, RayTracingType));
 		}
+	}
 
+	if (MaskInfo.bVisibleInReflections && (MeshCommand.InstanceMask & ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::Opaque, RayTracingType)))
+	{
+		MeshCommand.InstanceMask |= ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::OpaqueVisibleInReflections, RayTracingType);
 	}
 }
 

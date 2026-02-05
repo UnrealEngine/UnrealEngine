@@ -799,6 +799,7 @@ public:
 	inline bool IsVisibleInReflectionCaptures() const { return bVisibleInReflectionCaptures; }
 	inline bool IsVisibleInRealTimeSkyCaptures() const { return bVisibleInRealTimeSkyCaptures; }
 	inline bool IsVisibleInRayTracing() const { return bVisibleInRayTracing; }
+	inline bool IsVisibleInReflections() const { return bVisibleInReflections; }
 	inline bool IsVisibleInLumenScene() const { return bVisibleInLumenScene; }
 	inline bool IsOpaqueOrMasked() const { return bOpaqueOrMasked; }
 	inline bool SupportsMaterialCache() const { return bSupportsMaterialCache; }
@@ -1370,6 +1371,9 @@ private:
 
 	/** If true, this component will be visible in ray tracing effects. Turning this off will remove it from ray traced reflections, shadows, etc. */
 	uint8 bVisibleInRayTracing : 1;
+
+	/** If true, this component will be visible in ray traced reflections. */
+	uint8 bVisibleInReflections : 1;
 
 	/** If true this primitive Renders in the depthPass */
 	uint8 bRenderInDepthPass : 1;

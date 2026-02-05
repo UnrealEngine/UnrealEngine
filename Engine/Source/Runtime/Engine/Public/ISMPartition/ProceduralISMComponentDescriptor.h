@@ -122,6 +122,9 @@ public:
 	uint8 bVisibleInRayTracing : 1;
 
 	UPROPERTY()
+	uint8 bVisibleInReflections : 1;
+
+	UPROPERTY()
 	uint8 bCastShadow : 1;
 
 	UPROPERTY()

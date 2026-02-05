@@ -182,6 +182,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenReflectionHardwareRayTracing)
 			MaxTraversalIterations,
 			MeshSectionVisibilityTest != 0);
 
+		Context.InstanceMask = RAY_TRACING_MASK_OPAQUE_REFLECTION;
 		Context.bHiResSurface = UseHighResSurface != 0;
 		Context.MaxReflectionBounces = MaxReflectionBounces;
 		Context.bUseBookmark = true;

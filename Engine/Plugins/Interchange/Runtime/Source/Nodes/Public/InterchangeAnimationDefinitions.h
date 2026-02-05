@@ -48,6 +48,7 @@ enum class EInterchangePropertyTracks : int32
 	SingleSampleShadowFromStationaryLights,
 	TranslucencySortDistanceOffset,
 	VisibleInRayTracing,
+	VisibleInReflections,
 	VisibleInSceneCaptureOnly,
 	ActorHiddenInGame, // This visibility property is set on the Actor
 

@@ -436,6 +436,9 @@ public:
 	bool bVisibleInRayTracing = true;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	bool bVisibleInReflections = true;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	bool bAffectDynamicIndirectLighting = true;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")

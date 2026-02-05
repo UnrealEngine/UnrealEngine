@@ -114,6 +114,7 @@ void FSplineMeshComponentDescriptorBase::InitFrom(const UStaticMeshComponent* Te
 	bIsEditorOnly = Template->bIsEditorOnly;
 	bVisible = Template->GetVisibleFlag();
 	bVisibleInRayTracing = Template->bVisibleInRayTracing;
+	bVisibleInReflections = Template->bVisibleInReflections;
 	bEvaluateWorldPositionOffset = Template->bEvaluateWorldPositionOffset;
 	WorldPositionOffsetDisableDistance = Template->WorldPositionOffsetDisableDistance;
 	ShadowCacheInvalidationBehavior = Template->ShadowCacheInvalidationBehavior;
@@ -217,6 +218,7 @@ bool FSplineMeshComponentDescriptorBase::operator==(const FSplineMeshComponentDe
 	bIsEditorOnly == Other.bIsEditorOnly &&
 	bVisible == Other.bVisible &&
 	bVisibleInRayTracing == Other.bVisibleInRayTracing &&
+	bVisibleInReflections == Other.bVisibleInReflections &&
 	bEvaluateWorldPositionOffset == Other.bEvaluateWorldPositionOffset &&
 	bReverseCulling == Other.bReverseCulling &&
 	bUseDefaultCollision == Other.bUseDefaultCollision &&
@@ -342,6 +344,7 @@ void FSplineMeshComponentDescriptorBase::InitComponent(USplineMeshComponent* Spl
 	SplineMeshComponent->bIsEditorOnly = bIsEditorOnly;
 	SplineMeshComponent->SetVisibleFlag(bVisible);
 	SplineMeshComponent->bVisibleInRayTracing = bVisibleInRayTracing;
+	SplineMeshComponent->bVisibleInReflections = bVisibleInReflections;
 	SplineMeshComponent->bEvaluateWorldPositionOffset = bEvaluateWorldPositionOffset;
 	SplineMeshComponent->bReverseCulling = bReverseCulling;
 	SplineMeshComponent->bUseDefaultCollision = bUseDefaultCollision;

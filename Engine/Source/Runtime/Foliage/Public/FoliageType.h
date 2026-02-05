@@ -358,6 +358,9 @@ public:
 	uint8 bVisibleInRayTracing : 1;
 
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = InstanceSettings)
+	uint8 bVisibleInReflections : 1;
+
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = InstanceSettings)
 	uint8 bEvaluateWorldPositionOffset : 1;
 
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = InstanceSettings, meta = (ClampMin=0))

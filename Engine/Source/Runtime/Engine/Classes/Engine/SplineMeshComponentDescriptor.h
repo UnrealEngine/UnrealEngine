@@ -150,6 +150,9 @@ public:
 	uint8 bVisibleInRayTracing : 1;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bVisibleInReflections : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	uint8 bHiddenInGame : 1;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")

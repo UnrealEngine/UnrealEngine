@@ -630,6 +630,7 @@ UFoliageType::UFoliageType(const FObjectInitializer& ObjectInitializer)
 	OverriddenLightMapRes = 8;
 	bUseAsOccluder = false;
 	bVisibleInRayTracing = true;
+	bVisibleInReflections = true;
 	bEvaluateWorldPositionOffset = true;
 	WorldPositionOffsetDisableDistance = 0;
 	NanitePixelProgrammableDistance = 0.f;
@@ -1716,6 +1717,11 @@ void FFoliageStaticMesh::UpdateComponentSettings(const UFoliageType_InstancedSta
 		if (Component->bVisibleInRayTracing != FoliageType->bVisibleInRayTracing)
 		{
 			Component->bVisibleInRayTracing = FoliageType->bVisibleInRayTracing;
+			bNeedsMarkRenderStateDirty = true;
+		}
+		if (Component->bVisibleInReflections != FoliageType->bVisibleInReflections)
+		{
+			Component->bVisibleInReflections = FoliageType->bVisibleInReflections;
 			bNeedsMarkRenderStateDirty = true;
 		}
 		if (Component->bEvaluateWorldPositionOffset != FoliageType->bEvaluateWorldPositionOffset)

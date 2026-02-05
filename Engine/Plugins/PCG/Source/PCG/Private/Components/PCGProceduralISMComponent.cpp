@@ -214,6 +214,7 @@ void UPCGProceduralISMComponent::InitFromDescriptor(const FPCGProceduralISMCompo
 	ShadowCacheInvalidationBehavior = InDescriptor.ShadowCacheInvalidationBehavior;
 	DetailMode = InDescriptor.DetailMode;
 	bVisibleInRayTracing = InDescriptor.bVisibleInRayTracing;
+	bVisibleInReflections = InDescriptor.bVisibleInReflections;
 	RayTracingGroupId = InDescriptor.RayTracingGroupId;
 	RayTracingGroupCullingPriority = InDescriptor.RayTracingGroupCullingPriority;
 }

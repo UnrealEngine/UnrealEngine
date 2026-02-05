@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Framework/AvaGizmoComponent.h"
 
@@ -137,6 +137,7 @@ void UAvaGizmoComponent::ApplyGizmoValues()
 				InComponent->bVisibleInReflectionCaptures = false;
 				InComponent->bVisibleInRealTimeSkyCaptures = false;
 				InComponent->bVisibleInRayTracing = false;
+				InComponent->bVisibleInReflections = false;
 				InComponent->SetVisibleInRayTracing(false);
 				InComponent->SetVisibleInSceneCaptureOnly(false);
 				
@@ -232,6 +233,7 @@ void UAvaGizmoComponent::RestoreComponentValues()
 				Component->bVisibleInReflectionCaptures = StoredComponentValues->bVisibleInReflectionCaptures;
 				Component->bVisibleInRealTimeSkyCaptures = StoredComponentValues->bVisibleInRealTimeSkyCaptures;
 				Component->bVisibleInRayTracing = StoredComponentValues->bVisibleInRayTracing;
+				Component->bVisibleInReflections = StoredComponentValues->bVisibleInReflections;
 
 				Component->SetAffectDistanceFieldLighting(StoredComponentValues->bAffectDistanceFieldLighting);
 				Component->SetAffectDynamicIndirectLighting(StoredComponentValues->bAffectDynamicIndirectLighting);
@@ -543,6 +545,7 @@ void UAvaGizmoComponent::StoreComponentValues()
 					StoredComponentValues.bVisibleInReflectionCaptures = InComponent->bVisibleInReflectionCaptures;
 					StoredComponentValues.bVisibleInRealTimeSkyCaptures = InComponent->bVisibleInRealTimeSkyCaptures;
 					StoredComponentValues.bVisibleInRayTracing = InComponent->bVisibleInRayTracing;
+					StoredComponentValues.bVisibleInReflections = InComponent->bVisibleInReflections;
 
 					StoredComponentValues.bAffectDistanceFieldLighting = InComponent->bAffectDistanceFieldLighting;
 					StoredComponentValues.bAffectDynamicIndirectLighting = InComponent->bAffectDynamicIndirectLighting;

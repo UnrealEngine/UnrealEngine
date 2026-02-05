@@ -43,6 +43,7 @@ struct FPrimitiveSceneProxyDesc
 	uint32 bVisibleInReflectionCaptures : 1;
 	uint32 bVisibleInRealTimeSkyCaptures : 1;
 	uint32 bVisibleInRayTracing : 1;
+	uint32 bVisibleInReflections : 1;
 	uint32 bRenderInDepthPass : 1;
 	uint32 bRenderInMainPass : 1;
 	uint32 bTreatAsBackgroundForOcclusion : 1;

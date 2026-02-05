@@ -124,6 +124,7 @@ FDebugDraw::FCustomSceneProxyDesc::FCustomSceneProxyDesc(UObject* InOwner)
 	bVisibleInReflectionCaptures = false;
 	bVisibleInRealTimeSkyCaptures = false;
 	bVisibleInRayTracing = false;
+	bVisibleInReflections = false;
 
 	bCastDynamicShadow = false;
 	bCastStaticShadow = false;

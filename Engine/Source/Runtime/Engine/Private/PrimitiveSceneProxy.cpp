@@ -314,6 +314,7 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 ,	bVisibleInReflectionCaptures(InProxyDesc.bVisibleInReflectionCaptures)
 ,	bVisibleInRealTimeSkyCaptures(InProxyDesc.bVisibleInRealTimeSkyCaptures)
 ,	bVisibleInRayTracing(InProxyDesc.bVisibleInRayTracing)
+,	bVisibleInReflections(InProxyDesc.bVisibleInReflections)
 ,	bRenderInDepthPass(InProxyDesc.bRenderInDepthPass)
 ,	bRenderInMainPass(InProxyDesc.bRenderInMainPass)
 ,	bForceHidden(false)

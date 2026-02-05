@@ -359,6 +359,7 @@ UPrimitiveComponent::UPrimitiveComponent(const FObjectInitializer& ObjectInitial
 	bVisibleInReflectionCaptures = true;
 	bVisibleInRealTimeSkyCaptures = true;
 	bVisibleInRayTracing = true;
+	bVisibleInReflections = true;
 	bRenderInMainPass = true;
 	bRenderInDepthPass = true;
 	VisibilityId = INDEX_NONE;

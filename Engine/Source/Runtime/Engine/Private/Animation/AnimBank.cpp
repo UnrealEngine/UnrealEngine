@@ -1722,6 +1722,7 @@ void FSkinnedMeshComponentDescriptorBase::InitFrom(const UInstancedSkinnedMeshCo
 	bCastCinematicShadow = Template->bCastCinematicShadow;
 	bCastShadowAsTwoSided = Template->bCastShadowAsTwoSided;
 	bVisibleInRayTracing = Template->bVisibleInRayTracing;
+	bVisibleInReflections = Template->bVisibleInReflections;
 	bAffectDynamicIndirectLighting = Template->bAffectDynamicIndirectLighting;
 	bAffectDistanceFieldLighting = Template->bAffectDistanceFieldLighting;
 	PrimitiveBoundsOverride = Template->GetPrimitiveBoundsOverride();
@@ -1754,6 +1755,7 @@ void FSkinnedMeshComponentDescriptorBase::InitComponent(UInstancedSkinnedMeshCom
 	Component->bCastCinematicShadow = bCastCinematicShadow;
 	Component->bCastShadowAsTwoSided = bCastShadowAsTwoSided;
 	Component->bVisibleInRayTracing = bVisibleInRayTracing;
+	Component->bVisibleInReflections = bVisibleInReflections;
 	Component->bAffectDynamicIndirectLighting = bAffectDynamicIndirectLighting;
 	Component->bAffectDistanceFieldLighting = bAffectDistanceFieldLighting;
 	Component->SetPrimitiveBoundsOverride(PrimitiveBoundsOverride);
@@ -1802,6 +1804,7 @@ bool FSkinnedMeshComponentDescriptorBase::operator==(const FSkinnedMeshComponent
 		NumInstancesGPUOnly == Other.NumInstancesGPUOnly &&
 		NumCustomDataFloatsGPUOnly == Other.NumCustomDataFloatsGPUOnly &&
 		bVisibleInRayTracing == Other.bVisibleInRayTracing &&
+		bVisibleInReflections == Other.bVisibleInReflections &&
 		bAffectDynamicIndirectLighting == Other.bAffectDynamicIndirectLighting &&
 		bAffectDistanceFieldLighting == Other.bAffectDistanceFieldLighting;
 }
