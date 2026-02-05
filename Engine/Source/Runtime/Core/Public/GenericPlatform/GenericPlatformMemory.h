@@ -81,11 +81,11 @@ enum class EMemcpyCachePolicy : uint8
 
 /** 
  * Struct used to hold common memory constants for all platforms.
- * These values don't change over the entire life of the executable.
+ * These values generally don't change over the life of the executable, except for memory hotplugging and the addition or removal of swap space.
  */
 struct FGenericPlatformMemoryConstants
 {
-	/** The amount of actual physical memory, in bytes (needs to handle >4GB for 64-bit devices running 32-bit code). */
+	/** The amount of actual physical memory, in bytes. */
 	uint64 TotalPhysical = 0;
 
 	/** The amount of virtual memory, in bytes. */

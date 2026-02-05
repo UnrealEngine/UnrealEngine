@@ -427,7 +427,9 @@ const FPlatformMemoryConstants& FAndroidPlatformMemory::GetConstants()
 		if (0 == sysinfo(&SysInfo))
 		{
 			MaxPhysicalRAMBytes = static_cast< unsigned long long >(SysInfo.mem_unit) * static_cast< unsigned long long >(SysInfo.totalram);
-			MaxVirtualRAMBytes = static_cast< unsigned long long >(SysInfo.mem_unit) * static_cast< unsigned long long >(SysInfo.totalswap);
+			MaxVirtualRAMBytes
+				= MaxPhysicalRAMBytes
+				+ static_cast< unsigned long long >(SysInfo.mem_unit) * static_cast< unsigned long long >(SysInfo.totalswap);
 		}
 
 		MemoryConstants.TotalPhysical = MaxPhysicalRAMBytes;
