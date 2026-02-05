@@ -1560,7 +1560,7 @@ void FUtils::OpenProgrammaticGraphs(UUAFRigVMAssetEditorData* EditorData, const 
 FString FUtils::MakeFunctionWrapperVariableName(FName InFunctionName, FName InVariableName)
 {
 	// We assume the function name is enough for variable name uniqueness in this graph (We don't yet desire global uniqueness).
-	return TEXT("__InternalVar_") + InFunctionName.ToString() + "_" + InVariableName.ToString();
+	return InternalVariablePrefix + InFunctionName.ToString() + "_" + InVariableName.ToString();
 }
 
 FString FUtils::MakeFunctionWrapperEventName(FName InFunctionName)

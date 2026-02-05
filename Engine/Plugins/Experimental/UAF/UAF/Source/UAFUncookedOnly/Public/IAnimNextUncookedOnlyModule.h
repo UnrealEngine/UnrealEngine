@@ -32,6 +32,7 @@ public:
 	// @param   InStruct         The struct type for this variable binding's data (must be a child struct of FAnimNextVariableBindingData)
 	virtual TSharedPtr<IVariableBindingType> FindVariableBindingType(const UScriptStruct* InInstanceIdStruct) const = 0;
 	
+#if WITH_EDITOR
 	// Try and retrieve a valid FGuid representing the provided variable (by name) within the source object
 	// @param	InName			Name of the variable to retrieve the FGuid for
 	// @param	InObject		Object, supposed to be, containing the variable (UScriptStruct, UUAFRigVMAsset or UUAFRigVMAssetEditorData)
@@ -41,6 +42,7 @@ public:
 	// @param	InGuid			FGuid of the variable to retrieve the FName for
 	// @param	InObject		Object, supposed to be, containing the variable (UScriptStruct, UUAFRigVMAsset or UUAFRigVMAssetEditorData)
 	virtual FName GetVariableNameByGuid(const FGuid InGuid, const UObject* InObject) const = 0;
+#endif // WITH_EDITOR
 	
 	static IAnimNextUncookedOnlyModule& Get() { return FModuleManager::Get().LoadModuleChecked<IAnimNextUncookedOnlyModule>("UAFUncookedOnly"); }
 };

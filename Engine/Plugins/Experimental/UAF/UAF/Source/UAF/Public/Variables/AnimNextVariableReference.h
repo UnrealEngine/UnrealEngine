@@ -14,7 +14,14 @@ namespace UE::UAF::Tests
 class FVariableReferenceTest;
 }
 
-// A reference to an AnimNext variable
+namespace UE::UAF
+{
+static const FString InternalVariablePrefix(TEXT("__InternalVar_"));
+// Whether the variable is a function internal one
+static bool IsInternalVariableName(FName InVariableName) { return InVariableName.ToString().StartsWith(InternalVariablePrefix); }
+}
+
+// A reference to a specific variable (UAnimNextVariableEntry) on UUAFRigVMAsset derived class or FProperty on UScriptStruct (NativeSharedVariables).
 USTRUCT(BlueprintType)
 struct FAnimNextVariableReference
 {

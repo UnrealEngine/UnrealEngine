@@ -207,9 +207,12 @@ void FUAFInstanceVariableData::RebuildNameMaps()
 					check(Descs.Num() == NumVariablesInSet);
 					for (int32 VariableIndex = 0; VariableIndex < NumVariablesInSet; ++VariableIndex)
 					{
-						FUAFInstanceVariableData::FVariableMapping Mapping(SharedVariableSetIndex, VariableIndex);
-						VariablesMap.Add(FAnimNextVariableReference::FromName(Descs[VariableIndex].Name, Asset), Mapping);
-						LegacyVariableNameMap.Add(Descs[VariableIndex].Name, Mapping);
+						if (!IsInternalVariableName(Descs[VariableIndex].Name))
+						{
+							FUAFInstanceVariableData::FVariableMapping Mapping(SharedVariableSetIndex, VariableIndex);
+							VariablesMap.Add(FAnimNextVariableReference::FromName(Descs[VariableIndex].Name, Asset), Mapping);
+							LegacyVariableNameMap.Add(Descs[VariableIndex].Name, Mapping);
+						}
 					}
 				}
 				break;
@@ -224,10 +227,13 @@ void FUAFInstanceVariableData::RebuildNameMaps()
 					check(Properties.Num() == NumVariablesInSet);
 					for (int32 VariableIndex = 0; VariableIndex < NumVariablesInSet; ++VariableIndex)
 					{
-						FName Name = Properties[VariableIndex].Property->GetFName();
-						FUAFInstanceVariableData::FVariableMapping Mapping(SharedVariableSetIndex, VariableIndex);
-						VariablesMap.Add(FAnimNextVariableReference::FromProperty(Properties[VariableIndex].Property, Struct), Mapping);
-						LegacyVariableNameMap.Add(Name, Mapping);
+						const FName Name = Properties[VariableIndex].Property->GetFName();
+						if (!IsInternalVariableName(Name))
+						{
+							FUAFInstanceVariableData::FVariableMapping Mapping(SharedVariableSetIndex, VariableIndex);
+							VariablesMap.Add(FAnimNextVariableReference::FromProperty(Properties[VariableIndex].Property, Struct), Mapping);
+							LegacyVariableNameMap.Add(Name, Mapping);
+						}
 					}
 				}
 				break;

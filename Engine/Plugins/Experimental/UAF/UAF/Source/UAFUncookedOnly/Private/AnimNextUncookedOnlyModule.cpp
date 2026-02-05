@@ -53,6 +53,7 @@ TSharedPtr<IVariableBindingType> FModule::FindVariableBindingType(const UScriptS
 	return VariableBindingTypes.FindRef(*InStruct->GetPathName());
 }
 
+#if WITH_EDITOR
 FGuid FModule::GetVariableGuidByName(const FName InName, const UObject* InObject) const
 {
 	FGuid Guid;
@@ -139,6 +140,7 @@ FName FModule::GetVariableNameByGuid(const FGuid InGuid, const UObject* InObject
 	
 	return NAME_None;
 }
+#endif // WITH_EDITOR
 
 }
 

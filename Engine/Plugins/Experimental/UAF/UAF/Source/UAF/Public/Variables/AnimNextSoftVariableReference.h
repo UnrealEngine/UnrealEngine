@@ -19,7 +19,10 @@ struct FAnimNextSoftVariableReference
 		return FAnimNextSoftVariableReference(InName, InSoftObjectPath);
 	}
 
-	explicit FAnimNextSoftVariableReference(const FAnimNextVariableReference& VariableReference) : Name(VariableReference.GetName()), SoftObjectPath(VariableReference.GetObject()) {}
+	explicit FAnimNextSoftVariableReference(const FAnimNextVariableReference& VariableReference) : Name(VariableReference.GetName()), SoftObjectPath(VariableReference.GetObject()) 
+	{
+		ensureAlwaysMsgf(!UE::UAF::IsInternalVariableName(Name), TEXT("Attempting to create soft variable reference using a variable name indicative of a programmatic variable %s"), *Name.ToString());
+	}
 
 	// Get the name of the variable
 	FName GetName() const

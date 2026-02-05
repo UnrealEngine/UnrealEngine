@@ -18,6 +18,7 @@ FAnimNextVariableReference FAnimNextVariableReference::FromProperty(const FPrope
 	check(Name != NAME_None);
 	FGuid Guid;
 #if WITH_EDITOR
+	ensureAlwaysMsgf(!UE::UAF::IsInternalVariableName(Name), TEXT("Attempting to create variable reference using a variable name indicative of a programmatic variable %s"), *Name.ToString());
 	Guid = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(Name, InStruct);
 	if (!Guid.IsValid())
 	{
@@ -33,6 +34,8 @@ FAnimNextVariableReference FAnimNextVariableReference::FromName(FName InName, co
 	check(InObject && InName != NAME_None);
 	FGuid Guid;
 #if WITH_EDITOR
+	ensureAlwaysMsgf(!UE::UAF::IsInternalVariableName(InName), TEXT("Attempting to create variable reference using a variable name indicative of a programmatic variable %s"), *InName.ToString());
+
 	Guid = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(InName, InObject);
 	if (!Guid.IsValid())
 	{
@@ -54,6 +57,7 @@ FAnimNextVariableReference::FAnimNextVariableReference(FName InName, FGuid InGui
 	
 #if WITH_EDITORONLY_DATA 
 	check(Name != NAME_None	|| InGuid.IsValid());
+	ensureAlwaysMsgf(!UE::UAF::IsInternalVariableName(Name), TEXT("Attempting to create variable reference using a variable name indicative of a programmatic variable %s"), *Name.ToString());
 #else
 	check(Name != NAME_None);
 #endif // WITH_EDITORONLY_DATA
@@ -66,6 +70,7 @@ FAnimNextVariableReference::FAnimNextVariableReference(const FAnimNextSoftVariab
 	check(Object == nullptr || Object->IsA<UUAFRigVMAsset>() || Object->IsA<UScriptStruct>());
 
 #if WITH_EDITOR
+	ensureAlwaysMsgf(!UE::UAF::IsInternalVariableName(Name), TEXT("Attempting to create variable reference using a variable name indicative of a programmatic variable %s"), *Name.ToString());
 	if (Object != nullptr)
 	{
 		CachedGuid = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(Name, Object);
@@ -82,6 +87,7 @@ FAnimNextVariableReference::FAnimNextVariableReference(FName InName, const UUAFR
 	, Object(InAsset)
 {
 	check(InAsset != nullptr);
+	ensureAlwaysMsgf(!UE::UAF::IsInternalVariableName(Name), TEXT("Attempting to create variable reference using a variable name indicative of a programmatic variable %s"), *Name.ToString());
 }
 
 FAnimNextVariableReference::FAnimNextVariableReference(FName InName, const UScriptStruct* InStruct)
@@ -89,6 +95,7 @@ FAnimNextVariableReference::FAnimNextVariableReference(FName InName, const UScri
 	, Object(InStruct)
 {
 	check(InStruct != nullptr);
+	ensureAlwaysMsgf(!UE::UAF::IsInternalVariableName(Name), TEXT("Attempting to create variable reference using a variable name indicative of a programmatic variable %s"), *Name.ToString());
 }
 
 #if WITH_EDITOR
