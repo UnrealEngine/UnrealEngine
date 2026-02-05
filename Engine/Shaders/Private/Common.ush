@@ -127,7 +127,7 @@ float FarthestDeviceDepth(float DepthA,
                           float DepthC = NearDepthValue
 )
 {
-	return max3(DepthA, DepthB, DepthC);
+	return min3(DepthA, DepthB, DepthC);
 }
 
 const static MaterialFloat PI = 3.1415926535897932f;
