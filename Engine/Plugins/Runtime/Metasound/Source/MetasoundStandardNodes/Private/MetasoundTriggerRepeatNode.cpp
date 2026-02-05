@@ -137,6 +137,8 @@ namespace Metasound
 
 				if (!bShouldRepeat)
 				{
+					// Disable repeat node if have satisfied the number of repeats
+					bEnabled = false;
 					break;
 				}
 
