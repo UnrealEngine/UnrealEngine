@@ -406,8 +406,24 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 TSharedPtr<SWidget> SStatsView::TreeView_GetMenuContent()
 {
-	const int32 NumSelectedNodes = TreeView->GetNumItemsSelected();
+	int32 NumSelectedNodes = TreeView->GetNumItemsSelected();
 	FStatsNodePtr SingleSelectedNode;
+	bool bIsValidNode = false;
+
+	if (NumSelectedNodes == 1)
+	{
+		TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+		check(SelectedNodes.Num() == 1);
+		SingleSelectedNode = SelectedNodes[0];
+		if (SingleSelectedNode.IsValid())
+		{
+			bIsValidNode = (SingleSelectedNode->GetType() != EStatsNodeType::Group);
+		}
+		else
+		{
+			NumSelectedNodes = 0;
+		}
+	}
 
 	FText SelectionStr;
 	if (NumSelectedNodes == 0)
@@ -416,10 +432,7 @@ TSharedPtr<SWidget> SStatsView::TreeView_GetMenuContent()
 	}
 	else if (NumSelectedNodes == 1)
 	{
-		TArray<FStatsNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-		check(SelectedNodes.Num() == 1);
-		SingleSelectedNode = SelectedNodes[0];
-
+		check(SingleSelectedNode.IsValid());
 		FString ItemName = SingleSelectedNode->GetName().ToString();
 		const int32 MaxStringLen = 64;
 		if (ItemName.Len() > MaxStringLen)
@@ -464,10 +477,6 @@ TSharedPtr<SWidget> SStatsView::TreeView_GetMenuContent()
 	// Counter options section
 	MenuBuilder.BeginSection("CounterOptions", LOCTEXT("ContextMenu_Section_CounterOptions", "Counter Options"));
 	{
-		const bool bIsValidNode =
-			SingleSelectedNode.IsValid() &&
-			SingleSelectedNode->GetType() != EStatsNodeType::Group;
-
 		auto CanExecute = [this, bIsValidNode]()
 		{
 			return bIsValidNode && GetTimingView().IsValid();

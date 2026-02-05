@@ -603,8 +603,24 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 TSharedPtr<SWidget> STimersView::TreeView_GetMenuContent()
 {
-	const int32 NumSelectedNodes = TreeView->GetNumItemsSelected();
+	int32 NumSelectedNodes = TreeView->GetNumItemsSelected();
 	FTimerNodePtr SingleSelectedNode;
+	bool bIsValidNode = false;
+
+	if (NumSelectedNodes == 1)
+	{
+		TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
+		check(SelectedNodes.Num() == 1);
+		SingleSelectedNode = SelectedNodes[0];
+		if (SingleSelectedNode.IsValid())
+		{
+			bIsValidNode = (SingleSelectedNode->GetType() != ETimerNodeType::Group);
+		}
+		else
+		{
+			NumSelectedNodes = 0;
+		}
+	}
 
 	FText SelectionStr;
 	if (NumSelectedNodes == 0)
@@ -613,10 +629,7 @@ TSharedPtr<SWidget> STimersView::TreeView_GetMenuContent()
 	}
 	else if (NumSelectedNodes == 1)
 	{
-		TArray<FTimerNodePtr> SelectedNodes = TreeView->GetSelectedItems();
-		check(SelectedNodes.Num() == 1);
-		SingleSelectedNode = SelectedNodes[0];
-
+		check(SingleSelectedNode.IsValid());
 		FString ItemName = SingleSelectedNode->GetName().ToString();
 		const int32 MaxStringLen = 64;
 		if (ItemName.Len() > MaxStringLen)
@@ -661,10 +674,6 @@ TSharedPtr<SWidget> STimersView::TreeView_GetMenuContent()
 	// Timer options section
 	MenuBuilder.BeginSection("TimerOptions", LOCTEXT("ContextMenu_Section_TimerOptions", "Timer Options"));
 	{
-		const bool bIsValidNode =
-			SingleSelectedNode.IsValid() &&
-			SingleSelectedNode->GetType() != ETimerNodeType::Group;
-
 		auto CanExecute = [this, bIsValidNode]()
 		{
 			return bIsValidNode && GetTimingView().IsValid();
@@ -731,11 +740,7 @@ TSharedPtr<SWidget> STimersView::TreeView_GetMenuContent()
 
 			FString File;
 			uint32 Line = 0;
-			bool bIsValidSource = false;
-			if (SingleSelectedNode.IsValid() && SingleSelectedNode->GetType() != ETimerNodeType::Group)
-			{
-				bIsValidSource = SingleSelectedNode->GetSourceFileAndLine(File, Line);
-			}
+			bool bIsValidSource = bIsValidNode && SingleSelectedNode->GetSourceFileAndLine(File, Line);
 			FString UsablePath;
 			const bool bPathExists = FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(File, UsablePath);
 

@@ -34,8 +34,10 @@ namespace UE::Insights
 namespace UE::Insights::TimingProfiler
 {
 
+enum class ESelectEventType : uint32;
 class SFrameTrack;
 class FTimingGraphTrack;
+class STimingProfilerWindow;
 class STimingView;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -81,6 +83,7 @@ public:
 
 private:
 	void InitCommandList();
+
 	FTimerNodePtr CreateTimerNodeRec(const TraceServices::FTimingProfilerButterflyNode& Node, const TraceServices::ITimingProfilerProvider& TimingProfilerProvider);
 	void ExpandNodesRec(FTimerNodePtr NodePtr, int32 Depth);
 
@@ -125,10 +128,10 @@ private:
 	void TreeView_FindMenu(FMenuBuilder& MenuBuilder);
 
 	bool ContextMenu_FindInstance_CanExecute() const;
-	void ContextMenu_FindInstance_Execute(bool bFindMax) const;
+	void ContextMenu_FindInstance_Execute(ESelectEventType EventType) const;
 
 	bool ContextMenu_FindInstanceInSelection_CanExecute() const;
-	void ContextMenu_FindInstanceInSelection_Execute(bool bFindMax) const;
+	void ContextMenu_FindInstanceInSelection_Execute(ESelectEventType EventType) const;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Tree View - Columns' Header
@@ -255,6 +258,7 @@ private:
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	TSharedPtr<STimingProfilerWindow> GetProfilerWindow() const;
 	TSharedPtr<STimingView> GetTimingView() const;
 
 	FTimerNodePtr GetTimerNodeRec(uint32 TimerId, const FTimerNodePtr TimerNode) const;
