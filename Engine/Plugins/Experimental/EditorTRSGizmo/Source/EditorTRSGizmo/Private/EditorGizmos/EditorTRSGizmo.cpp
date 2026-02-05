@@ -4758,24 +4758,25 @@ void UEditorTRSGizmo::OnTerminateSingleClickAndDragSequence()
 		return;
 	}
 
-	if (StateTarget)
-	{
-		StateTarget->EndUpdate();
-	}
+	EndTransformEditSequence();
 
 	bInInteraction = false;
 	bOnlyUpdatePivot = false;
 
+	UpdateCursor(EGizmoElementInteractionState::Interacting, LastHitPart, true);
+		
 	if (HitTarget && LastHitPart != ETransformGizmoPartIdentifier::Default)
 	{
-		PendingDragFunction.Reset();
+		ResetSelectedStates(CurrentMode);
 
-		using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
+		UpdateSelectedState(true, LastHitPart);
 		UpdateInteractingState(false, LastHitPart);
 
-		EndDeltas();
-		UpdateCursor(EGizmoElementInteractionState::Interacting, LastHitPart, true);
+		UpdateSelectedState(true, GetCurrentModeLastHitPart(), true);
 	}
+	
+	PendingDragFunction.Reset();
+	EndDeltas();
 }
 
 void UEditorTRSGizmo::OnKeyPressed(const FKey& KeyID)
