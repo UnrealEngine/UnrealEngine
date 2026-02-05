@@ -147,6 +147,11 @@ void FDebuggerRecordingControls::StopRecordingLocalSession()
 	}
 }
 
+UE::TraceBasedDebuggers::ETraceTransportMode FDebuggerRecordingControls::GetTransportModeOverrideForTargetTypeInternal(const EBuildTargetType InBuildTarget) const
+{
+	return URewindDebuggerSettings::Get().GetTransportModeForTargetType(InBuildTarget);
+}
+
 bool FDebuggerRecordingControls::ConnectToLiveSession_RelayInternal(const FGuid& InSessionId)
 {
 #if UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS

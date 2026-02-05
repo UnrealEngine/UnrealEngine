@@ -29,6 +29,8 @@ protected:
 
 	virtual void AddToMenuInternal(FToolMenuSection& InSection) override;
 	virtual FString GetSaveDirPath() const override;
+
+	virtual UE::TraceBasedDebuggers::ETraceTransportMode GetTransportModeOverrideForTargetTypeInternal(EBuildTargetType InBuildTarget) const override;
 	virtual bool ConnectToLiveSession_RelayInternal(const FGuid& InSessionId) override;
 	virtual bool ConnectToLiveSession_DirectInternal(const FGuid& InSessionId) override;
 	virtual bool IsRecordingAvailableForSessionInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo) const override;
