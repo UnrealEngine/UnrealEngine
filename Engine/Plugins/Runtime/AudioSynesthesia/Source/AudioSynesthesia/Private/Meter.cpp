@@ -21,6 +21,10 @@ TUniquePtr<Audio::IAnalyzerSettings> UMeterSettings::GetSettings(const int32 InS
 		Settings->MeterPeakMode = Audio::EPeakMode::RootMeanSquared;
 		break;
 
+	case EMeterPeakType::TruePeak:
+		Settings->MeterPeakMode = Audio::EPeakMode::TruePeak;
+		break;
+
 	default:
 	case EMeterPeakType::Peak:
 		Settings->MeterPeakMode = Audio::EPeakMode::Peak;
@@ -31,6 +35,7 @@ TUniquePtr<Audio::IAnalyzerSettings> UMeterSettings::GetSettings(const int32 InS
 	Settings->MeterReleaseTime = MeterReleaseTime;
 	Settings->PeakHoldTime = PeakHoldTime;
 	Settings->ClippingThreshold = ClippingThreshold;
+	Settings->bIsAnalog = bIsAnalog;
 
 	return Settings;
 }

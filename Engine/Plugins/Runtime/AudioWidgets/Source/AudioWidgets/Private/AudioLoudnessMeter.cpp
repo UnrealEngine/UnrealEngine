@@ -2,6 +2,7 @@
 
 #include "AudioLoudnessMeter.h"
 
+#include "AudioMeterTypes.h"
 #include "LoudnessMeterRackUnitSettings.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -102,6 +103,11 @@ namespace AudioWidgets
 		LKFSSettings = TStrongObjectPtr(NewObject<ULKFSSettings>());
 		LKFSSettings->bCalculateOverallLoudnessRange = true;
 
+		TruePeakSettings = TStrongObjectPtr(NewObject<UMeterSettings>());
+		TruePeakSettings->PeakMode = EMeterPeakType::TruePeak;
+		TruePeakSettings->bIsAnalog = false;
+		TruePeakSettings->MeterAttackTime = 0;
+
 		AudioDeviceId = InAudioDeviceId;
 
 		// Only create analyzers etc if we have an audio device:
@@ -114,23 +120,38 @@ namespace AudioWidgets
 			AudioBus->AudioBusChannels = EAudioBusChannels(InNumChannels - 1);
 
 			CreateLKFSAnalyzer();
+			CreateTruePeakAnalyzer();
 
 			LKFSAnalyzer->StartAnalyzing(InAudioDeviceId, AudioBus.Get());
+			TruePeakAnalyzer->StartAnalyzing(InAudioDeviceId, AudioBus.Get());
 		}
 	}
 
 	void FAudioLoudnessMeter::Teardown()
 	{
-		if (UObjectInitialized() && LKFSAnalyzer.IsValid() && LKFSAnalyzer->IsValidLowLevel())
+		if (UObjectInitialized())
 		{
-			LKFSAnalyzer->StopAnalyzing();
-			ReleaseLKFSAnalyzer();
+			if (TruePeakAnalyzer.IsValid() && TruePeakAnalyzer->IsValidLowLevel())
+			{
+				TruePeakAnalyzer->StopAnalyzing();
+				ReleaseTruePeakAnalyzer();
+			}
+
+			if (LKFSAnalyzer.IsValid() && LKFSAnalyzer->IsValidLowLevel())
+			{
+				LKFSAnalyzer->StopAnalyzing();
+				ReleaseLKFSAnalyzer();
+			}
 		}
+
+		LatestOverallTruePeakMeterResultsDelegateHandle.Reset();
+		TruePeakAnalyzer.Reset();
 
 		LatestOverallLKFSResultsDelegateHandle.Reset();
 		LKFSAnalyzer.Reset();
 
 		AudioBus.Reset();
+		TruePeakSettings.Reset();
 		LKFSSettings.Reset();
 		bUseExternalAudioBus = false;
 	}
@@ -156,6 +177,65 @@ namespace AudioWidgets
 		LKFSAnalyzer.Reset();
 	}
 
+	void FAudioLoudnessMeter::ResetLKFSAnalyzer()
+	{
+		// Reset loudness analyzer
+		if (LKFSAnalyzer.IsValid())
+		{
+			LKFSAnalyzer->StopAnalyzing();
+			ReleaseLKFSAnalyzer();
+		}
+
+		LatestLoudnessResults.Reset();
+
+		// Recreate loudness analyzer
+		if (AudioDeviceId != FAudioBusInfo::InvalidAudioDeviceId)
+		{
+			CreateLKFSAnalyzer();
+			LKFSAnalyzer->StartAnalyzing(AudioDeviceId, AudioBus.Get());
+		}
+	}
+
+	void FAudioLoudnessMeter::CreateTruePeakAnalyzer()
+	{
+		ensure(!TruePeakAnalyzer.IsValid());
+		ensure(!LatestOverallTruePeakMeterResultsDelegateHandle.IsValid());
+
+		TruePeakAnalyzer = TStrongObjectPtr(NewObject<UMeterAnalyzer>());
+		TruePeakAnalyzer->Settings = TruePeakSettings.Get();
+		LatestOverallTruePeakMeterResultsDelegateHandle = TruePeakAnalyzer->OnLatestOverallMeterResultsNative.AddRaw(this, &FAudioLoudnessMeter::OnTruePeakOutput);
+	}
+
+	void FAudioLoudnessMeter::ReleaseTruePeakAnalyzer()
+	{
+		if (ensure(TruePeakAnalyzer.IsValid() && LatestOverallTruePeakMeterResultsDelegateHandle.IsValid()))
+		{
+			TruePeakAnalyzer->OnLatestOverallMeterResultsNative.Remove(LatestOverallTruePeakMeterResultsDelegateHandle);
+		}
+
+		LatestOverallTruePeakMeterResultsDelegateHandle.Reset();
+		TruePeakAnalyzer.Reset();
+	}
+
+	void FAudioLoudnessMeter::ResetTruePeakAnalyzer()
+	{
+		// Reset true peak analyzer
+		if (TruePeakAnalyzer.IsValid())
+		{
+			TruePeakAnalyzer->StopAnalyzing();
+			ReleaseTruePeakAnalyzer();
+		}
+
+		LatestTruePeakResults.Reset();
+
+		// Recreate true peak analyzer
+		if (AudioDeviceId != FAudioBusInfo::InvalidAudioDeviceId)
+		{
+			CreateTruePeakAnalyzer();
+			TruePeakAnalyzer->StartAnalyzing(AudioDeviceId, AudioBus.Get());
+		}
+	}
+
 	void FAudioLoudnessMeter::InitLoudnessMeterWidgetView(const FAudioAnalyzerRackUnitConstructParams& Params)
 	{
 		// Initializing these callbacks outside of the FAudioLoudnessMeter constructor allows us to use the CreateSP(...) smart pointer variants for attributes/delegates:
@@ -176,6 +256,7 @@ namespace AudioWidgets
 			{
 				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterRackUnitSettings, LongTermLoudness),
 				.DisplayName = LOCTEXT("LongTermLoudnessDisplayName", "Long Term"),
+				.MeterMetric = EAudioMeterMetric::Loudness,
 				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return (LatestLoudnessResults.IsSet()) ? TOptional<float>(LatestLoudnessResults->GatedLoudness) : NullOpt; }),
 				.bShowValue = true,
 				.bShowMeter = false,
@@ -183,6 +264,7 @@ namespace AudioWidgets
 			{
 				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterRackUnitSettings, ShortTermLoudness),
 				.DisplayName = LOCTEXT("ShortTermLoudnessDisplayName", "Short Term"),
+				.MeterMetric = EAudioMeterMetric::Loudness,
 				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return (LatestLoudnessResults.IsSet()) ? TOptional<float>(LatestLoudnessResults->ShortTermLoudness) : NullOpt; }),
 				.bShowValue = false,
 				.bShowMeter = true,
@@ -190,6 +272,7 @@ namespace AudioWidgets
 			{
 				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterRackUnitSettings, MomentaryLoudness),
 				.DisplayName = LOCTEXT("MomentaryLoudnessDisplayName", "Momentary"),
+				.MeterMetric = EAudioMeterMetric::Loudness,
 				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return (LatestLoudnessResults.IsSet()) ? TOptional<float>(LatestLoudnessResults->Loudness) : NullOpt; }),
 				.bShowValue = false,
 				.bShowMeter = true,
@@ -197,9 +280,19 @@ namespace AudioWidgets
 			{
 				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterRackUnitSettings, LoudnessRange),
 				.DisplayName = LOCTEXT("LoudnessRangeDisplayName", "Range"),
+				.MeterMetric = EAudioMeterMetric::Loudness,
 				.Range = TAttribute<TOptional<FFloatInterval>>::CreateSPLambda(this, [this]() { return (LatestLoudnessResults.IsSet()) ? LatestLoudnessResults->LoudnessRange : NullOpt; }),
 				.bShowValue = true,
 				.bShowMeter = false,
+			},
+			{
+				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterRackUnitSettings, TruePeak),
+				.DisplayName = LOCTEXT("TruePeakDisplayName", "True Peak"),
+				.MeterMetric = EAudioMeterMetric::Decibels,
+				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return (LatestTruePeakResults.IsSet()) ? TOptional<float>(LatestTruePeakResults->MeterValue) : NullOpt; }),
+				.bShowValue = true,
+				.bShowMeter = false,
+				.OnClicked = FSimpleDelegate::CreateSPLambda(this, [this]() { ResetTruePeakAnalyzer(); })
 			}
 		};
 
@@ -219,24 +312,24 @@ namespace AudioWidgets
 					});
 
 				LoudnessScaleParams.Range.BindLambda([=]() { return SettingsHelper.GetRackUnitSettings().LoudnessScaleRange; });
-				LoudnessScaleParams.OnRangeValueChanged.BindLambda([=](int Value) { SettingsHelper.GetRackUnitSettings().LoudnessScaleRange = Value; });
-				LoudnessScaleParams.OnRangeValueCommitted.BindLambda([=](int Value, ETextCommit::Type CommitType)
+				LoudnessScaleParams.OnRangeValueChanged.BindLambda([=](int32 Value) { SettingsHelper.GetRackUnitSettings().LoudnessScaleRange = Value; });
+				LoudnessScaleParams.OnRangeValueCommitted.BindLambda([=](int32 Value, ETextCommit::Type CommitType)
 					{
 						SettingsHelper.GetRackUnitSettings().LoudnessScaleRange = Value;
 						SettingsHelper.SaveConfig();
 					});
 
 				LoudnessScaleParams.Offset.BindLambda([=]() { return SettingsHelper.GetRackUnitSettings().LoudnessScaleOffset; });
-				LoudnessScaleParams.OnOffsetValueChanged.BindLambda([=](int Value) { SettingsHelper.GetRackUnitSettings().LoudnessScaleOffset = Value; });
-				LoudnessScaleParams.OnOffsetValueCommitted.BindLambda([=](int Value, ETextCommit::Type CommitType)
+				LoudnessScaleParams.OnOffsetValueChanged.BindLambda([=](int32 Value) { SettingsHelper.GetRackUnitSettings().LoudnessScaleOffset = Value; });
+				LoudnessScaleParams.OnOffsetValueCommitted.BindLambda([=](int32 Value, ETextCommit::Type CommitType)
 					{
 						SettingsHelper.GetRackUnitSettings().LoudnessScaleOffset = Value;
 						SettingsHelper.SaveConfig();
 					});
 
 				LoudnessScaleParams.Target.BindLambda([=]() { return SettingsHelper.GetRackUnitSettings().LoudnessScaleTarget; });
-				LoudnessScaleParams.OnTargetValueChanged.BindLambda([=](int Value) { SettingsHelper.GetRackUnitSettings().LoudnessScaleTarget = Value; });
-				LoudnessScaleParams.OnTargetValueCommitted.BindLambda([=](int Value, ETextCommit::Type CommitType)
+				LoudnessScaleParams.OnTargetValueChanged.BindLambda([=](int32 Value) { SettingsHelper.GetRackUnitSettings().LoudnessScaleTarget = Value; });
+				LoudnessScaleParams.OnTargetValueCommitted.BindLambda([=](int32 Value, ETextCommit::Type CommitType)
 					{
 						SettingsHelper.GetRackUnitSettings().LoudnessScaleTarget = Value;
 						SettingsHelper.SaveConfig();
@@ -251,14 +344,14 @@ namespace AudioWidgets
 					});
 
 				ValuesDisplayOrderParams.PermutationIndex.BindLambda([=]() { return SettingsHelper.GetRackUnitSettings().ValuesOrderingPermutation; });
-				ValuesDisplayOrderParams.OnPermutationChanged.BindLambda([=](int NewPermutationIndex)
+				ValuesDisplayOrderParams.OnPermutationChanged.BindLambda([=](int32 NewPermutationIndex)
 					{
 						SettingsHelper.GetRackUnitSettings().ValuesOrderingPermutation = NewPermutationIndex;
 						SettingsHelper.SaveConfig();
 					});
 
 				MetersDisplayOrderParams.PermutationIndex.BindLambda([=]() { return SettingsHelper.GetRackUnitSettings().MetersOrderingPermutation; });
-				MetersDisplayOrderParams.OnPermutationChanged.BindLambda([=](int NewPermutationIndex)
+				MetersDisplayOrderParams.OnPermutationChanged.BindLambda([=](int32 NewPermutationIndex)
 					{
 						SettingsHelper.GetRackUnitSettings().MetersOrderingPermutation = NewPermutationIndex;
 						SettingsHelper.SaveConfig();
@@ -349,6 +442,25 @@ namespace AudioWidgets
 		}
 	}
 
+	void FAudioLoudnessMeter::OnTruePeakOutput(UMeterAnalyzer* InMeterAnalyzer, const FMeterResults& InMeterResults)
+	{
+		if (InMeterAnalyzer == TruePeakAnalyzer.Get())
+		{
+			if (!LatestTruePeakResults.IsSet())
+			{
+				LatestTruePeakResults = InMeterResults;
+			}
+			else
+			{
+				// Keep always the max true peak value (unless reset)
+				const float PreviousTruePeakValue = LatestTruePeakResults->MeterValue;
+
+				LatestTruePeakResults = InMeterResults;
+				LatestTruePeakResults->MeterValue = FMath::Max<float>(PreviousTruePeakValue, InMeterResults.MeterValue);
+			}
+		}
+	}
+
 	FTimespan FAudioLoudnessMeter::GetAnalysisTime() const
 	{
 		if (LatestLoudnessResults.IsSet() && LKFSSettings.IsValid())
@@ -362,19 +474,8 @@ namespace AudioWidgets
 
 	FReply FAudioLoudnessMeter::HandleResetButtonClicked()
 	{
-		if (LKFSAnalyzer.IsValid())
-		{
-			LKFSAnalyzer->StopAnalyzing();
-			ReleaseLKFSAnalyzer();
-		}
-
-		LatestLoudnessResults.Reset();
-
-		if (AudioDeviceId != FAudioBusInfo::InvalidAudioDeviceId)
-		{
-			CreateLKFSAnalyzer();
-			LKFSAnalyzer->StartAnalyzing(AudioDeviceId, AudioBus.Get());
-		}
+		ResetLKFSAnalyzer();
+		ResetTruePeakAnalyzer();
 
 		return FReply::Handled();
 	}

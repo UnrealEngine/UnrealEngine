@@ -5,6 +5,7 @@
 #include "Containers/Ticker.h"
 #include "LKFS.h"
 #include "LoudnessMeterWidgetView.h"
+#include "Meter.h"
 
 namespace AudioWidgets
 {
@@ -43,10 +44,16 @@ namespace AudioWidgets
 
 		void CreateLKFSAnalyzer();
 		void ReleaseLKFSAnalyzer();
+		void ResetLKFSAnalyzer();
+
+		void CreateTruePeakAnalyzer();
+		void ReleaseTruePeakAnalyzer();
+		void ResetTruePeakAnalyzer();
 
 		void InitLoudnessMeterWidgetView(const FAudioAnalyzerRackUnitConstructParams& Params);
 
 		void OnLoudnessOutput(ULKFSAnalyzer* InLKFSAnalyzer, const FLKFSResults& InLoudnessResults);
+		void OnTruePeakOutput(UMeterAnalyzer* InMeterAnalyzer, const FMeterResults& InMeterResults);
 
 		FTimespan GetAnalysisTime() const;
 		FReply HandleResetButtonClicked();
@@ -54,17 +61,29 @@ namespace AudioWidgets
 		/** Creates the meters widget */
 		FLoudnessMeterWidgetView LoudnessMeterWidgetView;
 		
-		/** Audio analyzer object. */
+		/** Loudness analyzer object. */
 		TStrongObjectPtr<ULKFSAnalyzer> LKFSAnalyzer;
 
-		/** Analyzer settings. */
+		/** Loudness analyzer settings. */
 		TStrongObjectPtr<ULKFSSettings> LKFSSettings;
 
-		/** Handle for results delegate for analyzer. */
+		/** Handle for results delegate for loudness analyzer. */
 		FDelegateHandle LatestOverallLKFSResultsDelegateHandle;
 
-		/** Most recent results from the analyzer. */
+		/** Most recent results from the loudness analyzer. */
 		TOptional<FLKFSResults> LatestLoudnessResults;
+
+		/** True peak analyzer object. */
+		TStrongObjectPtr<UMeterAnalyzer> TruePeakAnalyzer;
+
+		/** True peak analyzer settings. */
+		TStrongObjectPtr<UMeterSettings> TruePeakSettings;
+
+		/** Handle for results delegate for true peak analyzer. */
+		FDelegateHandle LatestOverallTruePeakMeterResultsDelegateHandle;
+
+		/** Most recent results from the true peak analyzer. */
+		TOptional<FMeterResults> LatestTruePeakResults;
 
 		Audio::FDeviceId AudioDeviceId = INDEX_NONE;
 

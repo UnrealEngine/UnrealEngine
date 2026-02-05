@@ -15,6 +15,7 @@ enum class EMeterPeakType : uint8
 	MeanSquared,
 	RootMeanSquared,
 	Peak,
+	TruePeak,
 	Count UMETA(Hidden)
 };
 
@@ -53,6 +54,10 @@ public:
 	/** What volume threshold to throw clipping detection notifications. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = AudioAnalyzer, meta = (ClampMin = "0.0"))
 	float ClippingThreshold = 1.0f;
+
+	/** Analog response. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = AudioAnalyzer)
+	bool bIsAnalog = true;
 
 	/** Convert UMeterSettings to IAnalyzerSettings */
 	UE_API TUniquePtr<Audio::IAnalyzerSettings> GetSettings(const int32 InSampleRate, const int32 InNumChannels) const;

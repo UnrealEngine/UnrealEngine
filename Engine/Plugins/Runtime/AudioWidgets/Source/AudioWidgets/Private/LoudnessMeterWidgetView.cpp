@@ -31,6 +31,12 @@ namespace AudioWidgets
 		using FLoudnessScaleParams = FLoudnessMeterWidgetView::FLoudnessScaleParams;
 		using FLoudnessMetricRef = TSharedRef<const FLoudnessMeterWidgetView::FLoudnessMetric>;
 
+		const FNumberFormattingOptions NumberFormattingOptions = FNumberFormattingOptions()
+			.SetMinimumFractionalDigits(1)
+			.SetMaximumFractionalDigits(1);
+
+		const FText NegativeInfinityText = LOCTEXT("NegativeInfinity", "-∞");
+
 		/**
 		 * Derived meter widget type adds bindable attributes for scale DisplayRange and Offset.
 		 */
@@ -46,8 +52,8 @@ namespace AudioWidgets
 
 				SLATE_ATTRIBUTE(FSlateColor, MeterValueColor)
 				SLATE_ATTRIBUTE(TArray<FAudioMeterChannelInfo>, MeterChannelInfo)
-				SLATE_ATTRIBUTE(int, DisplayRange)
-				SLATE_ATTRIBUTE(int, Offset)
+				SLATE_ATTRIBUTE(int32, DisplayRange)
+				SLATE_ATTRIBUTE(int32, Offset)
 
 			SLATE_END_ARGS()
 
@@ -87,8 +93,8 @@ namespace AudioWidgets
 
 		private:
 			const TUniquePtr<FAudioMeterWidgetStyle> AudioMeterWidgetStyle = MakeUnique<FAudioMeterWidgetStyle>(FAudioMeterWidgetStyle::GetDefault());
-			TAttribute<int> Offset;
-			TAttribute<int> DisplayRange;
+			TAttribute<int32> Offset;
+			TAttribute<int32> DisplayRange;
 		};
 
 		/**
@@ -124,13 +130,13 @@ namespace AudioWidgets
 				{
 					return FText::GetEmpty();
 				}
-				else if (*Value == -std::numeric_limits<float>::infinity())
+				else if (*Value <= MIN_VOLUME_DECIBELS)
 				{
-					return LOCTEXT("NegativeInfinity", "-∞");
+					return NegativeInfinityText;
 				}
 
 				const float ConvertedValue = ConvertValue(*Value);
-				return FText::AsNumber(ConvertedValue, GetNumberFormattingOptions());
+				return FText::AsNumber(ConvertedValue, &NumberFormattingOptions);
 			}
 
 			FText FormatRangeText(TOptional<FFloatInterval> Range) const
@@ -141,21 +147,12 @@ namespace AudioWidgets
 				}
 
 				// Range size is already relative units, so no need to call ConvertValue.
-				return FText::AsNumber(Range->Size(), GetNumberFormattingOptions());
+				return FText::AsNumber(Range->Size(), &NumberFormattingOptions);
 			}
 
 		private:
-			static const FNumberFormattingOptions* GetNumberFormattingOptions()
-			{
-				static FNumberFormattingOptions NumberFormattingOptions = FNumberFormattingOptions()
-					.SetMinimumFractionalDigits(1)
-					.SetMaximumFractionalDigits(1);
-
-				return &NumberFormattingOptions;
-			}		
-
 			TAttribute<bool> bRelativeScale;
-			TAttribute<int> Target;
+			TAttribute<int32> Target;
 		};
 
 		/**
@@ -178,14 +175,35 @@ namespace AudioWidgets
 					SNew(STextBlock)
 						.Text_Lambda([InItem, LoudnessValueConverter]()
 							{
-								if (InItem->IsRanged())
+								switch (InItem->MeterMetric.Get())
 								{
-									return LoudnessValueConverter.FormatRangeText(InItem->Range.Get());
+									case EAudioMeterMetric::Decibels:
+									{
+										const TOptional<float> ValueOpt = InItem->Value.Get();
+										if (!ValueOpt.IsSet())
+										{
+											return FText::GetEmpty();
+										}
+
+										const float Value = ValueOpt.GetValue();
+
+										return (Value <= MIN_VOLUME_DECIBELS)
+											? NegativeInfinityText
+											: FText::AsNumber(Value, &NumberFormattingOptions);
+									}
+
+									case EAudioMeterMetric::Loudness:
+									{
+										return InItem->IsRanged()
+											? LoudnessValueConverter.FormatRangeText(InItem->Range.Get())
+											: LoudnessValueConverter.FormatNumericValueText(InItem->Value.Get());
+									}
+
+									default:
+										break;
 								}
-								else
-								{
-									return LoudnessValueConverter.FormatNumericValueText(InItem->Value.Get());
-								}
+
+								return FText::GetEmpty();
 							})
 						.Font(FStyleDefaults::GetFontInfo(14))
 						.ColorAndOpacity_Lambda(GetValueColorAndOpacity)
@@ -195,7 +213,22 @@ namespace AudioWidgets
 				.VAlign(EVerticalAlignment::VAlign_Bottom)
 				[
 					SNew(STextBlock)
-						.Text_Lambda([InItem, bRelativeScale = LoudnessScaleParams.bRelativeScale]() { return (InItem->IsRanged() || bRelativeScale.Get()) ? INVTEXT("LU") : INVTEXT("LUFS"); })
+						.Text_Lambda([InItem, bRelativeScale = LoudnessScaleParams.bRelativeScale]()
+						{
+							switch (InItem->MeterMetric.Get())
+							{
+								case EAudioMeterMetric::Decibels:
+									return INVTEXT("dB");
+
+								case EAudioMeterMetric::Loudness:
+									return (InItem->IsRanged() || bRelativeScale.Get()) ? INVTEXT("LU") : INVTEXT("LUFS");
+
+								default:
+									break;
+							}
+
+							return FText::GetEmpty();
+						})
 						.Font(FStyleDefaults::GetFontInfo(6))
 						.ColorAndOpacity_Lambda(GetValueColorAndOpacity)
 						.Justification(ETextJustify::Right)
@@ -257,9 +290,20 @@ namespace AudioWidgets
 						.MeterChannelInfo_Lambda([InItem, LoudnessValueConverter]() -> TArray<FAudioMeterChannelInfo>
 							{
 								constexpr float DefaultInvalidValue = MIN_VOLUME_DECIBELS;
-								if (InItem->IsRanged())
+
+								if (InItem->MeterMetric.Get() == EAudioMeterMetric::Decibels)
 								{
-									// Display meter bar as a range:
+									return
+									{
+										{
+											.MeterValue = InItem->Value.Get().Get(DefaultInvalidValue),
+											.PeakValue = DefaultInvalidValue
+										}
+									};
+								}
+								else if (InItem->IsRanged())
+								{
+									// Display loudness meter bar as a range:
 									const TOptional<FFloatInterval> Range = InItem->Range.Get();
 									const TOptional<float> ConvertedMin = LoudnessValueConverter.ConvertValue(Range.IsSet() ? Range->Min : TOptional<float>());
 									const TOptional<float> ConvertedMax = LoudnessValueConverter.ConvertValue(Range.IsSet() ? Range->Max : TOptional<float>());
@@ -272,21 +316,27 @@ namespace AudioWidgets
 										}
 									};
 								}
-								else
+
+								// Display standard loudness meter bar:
+								const TOptional<float> ConvertedValue = LoudnessValueConverter.ConvertValue(InItem->Value.Get());
+								return
 								{
-									// Display standard meter bar:
-									const TOptional<float> ConvertedValue = LoudnessValueConverter.ConvertValue(InItem->Value.Get());
-									return
 									{
-										{
-											.MeterValue = ConvertedValue.Get(DefaultInvalidValue),
-											.PeakValue = DefaultInvalidValue
-										}
-									};
-								}
+										.MeterValue = ConvertedValue.Get(DefaultInvalidValue),
+										.PeakValue = DefaultInvalidValue
+									}
+								};
 							})
 						.DisplayRange(LoudnessScaleParams.Range)
-						.Offset_Lambda([Offset = LoudnessScaleParams.Offset, LoudnessValueConverter] { return LoudnessValueConverter.ConvertValue(Offset.Get()); })
+						.Offset_Lambda([InItem, Offset = LoudnessScaleParams.Offset, LoudnessValueConverter]
+						{
+							if (InItem->MeterMetric.Get() == EAudioMeterMetric::Decibels)
+							{
+								return Offset.Get();
+							}
+
+							return static_cast<int32>(LoudnessValueConverter.ConvertValue(Offset.Get()));
+						})
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()
@@ -611,7 +661,7 @@ namespace AudioWidgets
 
 					if (LoudnessScaleParams.OnRangeValueCommitted.IsBound())
 					{
-						TSharedRef RangeWidget = SNew(SNumericEntryBox<int>)
+						TSharedRef RangeWidget = SNew(SNumericEntryBox<int32>)
 							.MinDesiredValueWidth(100.0f)
 							.MinSliderValue(10)
 							.MaxSliderValue(70)
@@ -625,7 +675,7 @@ namespace AudioWidgets
 
 					if (LoudnessScaleParams.OnOffsetValueCommitted.IsBound())
 					{
-						TSharedRef OffsetWidget = SNew(SNumericEntryBox<int>)
+						TSharedRef OffsetWidget = SNew(SNumericEntryBox<int32>)
 							.MinDesiredValueWidth(100.0f)
 							.MinSliderValue(-10)
 							.MaxSliderValue(30)
@@ -639,7 +689,7 @@ namespace AudioWidgets
 
 					if (LoudnessScaleParams.OnTargetValueCommitted.IsBound())
 					{
-						TSharedRef TargetWidget = SNew(SNumericEntryBox<int>)
+						TSharedRef TargetWidget = SNew(SNumericEntryBox<int32>)
 							.MinDesiredValueWidth(100.0f)
 							.MinSliderValue(-60)
 							.MaxSliderValue(30)
@@ -786,7 +836,11 @@ namespace AudioWidgets
 			.ItemWidth(MeterWidth)
 			.ItemAlignment(EListItemAlignment::CenterAligned)
 			.SelectionMode(ESelectionMode::Single)
-			.ScrollbarVisibility(EVisibility::Collapsed);
+			.ScrollbarVisibility(EVisibility::Collapsed)
+			.OnMouseButtonClick_Lambda([](FLoudnessMetricRef InItem)
+			{
+				InItem->OnClicked.ExecuteIfBound();
+			});
 
 		MeterTileView->SetItemHeight(TAttribute<float>::CreateLambda([&TileView = *MeterTileView]()
 			{
@@ -892,6 +946,10 @@ namespace AudioWidgets
 							.ItemWidth(60.0f)
 							.ItemAlignment(EListItemAlignment::CenterAligned)
 							.SelectionMode(ESelectionMode::Single)
+							.OnMouseButtonClick_Lambda([](FLoudnessMetricRef InItem)
+							{
+								InItem->OnClicked.ExecuteIfBound();
+							})
 					]
 					+ SVerticalBox::Slot()
 					.AutoHeight()

@@ -25,13 +25,13 @@ struct FLoudnessMeterRackUnitSettings
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ClampMin = "10", ClampMax = "70", UIMin = "10", UIMax = "70"))
-	int LoudnessScaleRange = 60;
+	int32 LoudnessScaleRange = 60;
 
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ClampMin = "-10", ClampMax = "30", UIMin = "-10", UIMax = "30"))
-	int LoudnessScaleOffset = 0;
+	int32 LoudnessScaleOffset = 0;
 
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ClampMin = "-60", ClampMax = "30", UIMin = "-60", UIMax = "30"))
-	int LoudnessScaleTarget = -23;
+	int32 LoudnessScaleTarget = -23;
 
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
 	bool bUseRelativeLoudnessScale = false;
@@ -51,9 +51,12 @@ struct FLoudnessMeterRackUnitSettings
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
 	FLoudnessMetricDisplayOptions LoudnessRange = { .bShowValue = true, .bShowMeter = false };
 
-	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ClampMin = "0", ClampMax = "23", UIMin = "0", UIMax = "23"))
-	uint64 ValuesOrderingPermutation = 0; // Max == 4! - 1
+	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
+	FLoudnessMetricDisplayOptions TruePeak = { .bShowValue = true, .bShowMeter = false };
 
-	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ClampMin = "0", ClampMax = "23", UIMin = "0", UIMax = "23"))
-	uint64 MetersOrderingPermutation = 0; // Max == 4! - 1
+	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ClampMin = "0", ClampMax = "119", UIMin = "0", UIMax = "119"))
+	uint64 ValuesOrderingPermutation = 0; // Max == 5! - 1
+
+	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ClampMin = "0", ClampMax = "119", UIMin = "0", UIMax = "119"))
+	uint64 MetersOrderingPermutation = 0; // Max == 5! - 1
 };

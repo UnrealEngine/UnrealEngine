@@ -9,6 +9,12 @@
 
 namespace AudioWidgets
 {
+	enum class EAudioMeterMetric : uint8
+	{
+		Loudness,
+		Decibels
+	};
+
 	/**
 	 * A widget that displays various loudness metrics as numeric values and/or meters.
 	 * Could be moved to AudioWidgetsCore Public once API is stable.
@@ -22,6 +28,7 @@ namespace AudioWidgets
 		{
 			FName Name;
 			FText DisplayName;
+			TAttribute<EAudioMeterMetric> MeterMetric;
 			TAttribute<TOptional<float>> Value;
 			TAttribute<TOptional<FFloatInterval>> Range;
 			TAttribute<bool> bShowValue = false;
@@ -32,6 +39,7 @@ namespace AudioWidgets
 			FOnLinearColorValueChanged OnColorChanged;
 			FOnWindowClosed OnColorPickerWindowClosed;
 			FSimpleDelegate OnResetColorRequested;
+			FSimpleDelegate OnClicked;
 
 			bool IsRanged() const { return Range.IsBound() || Range.Get(NullOpt).IsSet(); }
 		};
@@ -44,20 +52,20 @@ namespace AudioWidgets
 			FSimpleDelegate OnVisibilityToggleRequested;
 		};
 
-		DECLARE_DELEGATE_OneParam(FOnIntValueChanged, int /*NewValue*/);
-		DECLARE_DELEGATE_TwoParams(FOnIntValueCommitted, int /*NewValue*/, ETextCommit::Type /*CommitType*/);
+		DECLARE_DELEGATE_OneParam(FOnIntValueChanged, int32 /*NewValue*/);
+		DECLARE_DELEGATE_TwoParams(FOnIntValueCommitted, int32 /*NewValue*/, ETextCommit::Type /*CommitType*/);
 
 		struct FLoudnessScaleParams
 		{
-			TAttribute<int> Range = 60;
+			TAttribute<int32> Range = 60;
 			FOnIntValueChanged OnRangeValueChanged;
 			FOnIntValueCommitted OnRangeValueCommitted;
 
-			TAttribute<int> Offset = 0;
+			TAttribute<int32> Offset = 0;
 			FOnIntValueChanged OnOffsetValueChanged;
 			FOnIntValueCommitted OnOffsetValueCommitted;
 
-			TAttribute<int> Target = -23;
+			TAttribute<int32> Target = -23;
 			FOnIntValueChanged OnTargetValueChanged;
 			FOnIntValueCommitted OnTargetValueCommitted;
 

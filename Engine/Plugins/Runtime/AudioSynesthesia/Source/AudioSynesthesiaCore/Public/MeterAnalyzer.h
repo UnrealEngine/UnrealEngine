@@ -24,6 +24,8 @@ namespace Audio
 
 		// The volume threshold to detect clipping
 		float ClippingThreshold = 1.0f;
+
+		bool bIsAnalog = true;
 	};
 
 	// Per-channel analyzer results
