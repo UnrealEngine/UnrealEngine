@@ -189,6 +189,7 @@ private:
 	int32 PreviousNaniteVSMInvalidateOnLODDelta;
 	int32 PreviousAllowSlateThrottling;
 	bool PreviousAlphaOutput;
+	int32 PreviousLUTSize;
 };
 
 #undef UE_API

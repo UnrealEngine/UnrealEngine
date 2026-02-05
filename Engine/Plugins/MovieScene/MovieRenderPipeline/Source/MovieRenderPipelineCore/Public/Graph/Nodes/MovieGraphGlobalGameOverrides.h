@@ -247,6 +247,7 @@ private:
 	int32 PreviousNaniteVSMInvalidateOnLODDelta;
 	int32 PreviousAllowSlateThrottling;
 	bool PreviousAlphaOutput;
+	int32 PreviousLUTSize;
 
 #if WITH_EDITOR
 	int32 PreviousGeoCacheStreamerShowNotification;
