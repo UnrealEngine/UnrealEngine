@@ -172,6 +172,7 @@ private:
 	int32 PreviousFoliageDitheredLOD;
 	int32 PreviousFoliageForceLOD;
 	int32 PreviousNeverMuteNonRealtimeAudio;
+	bool PreviousNeverDisableSubmixes;
 	int32 PreviousSkyLightRealTimeReflectionCaptureTimeSlice;
 	int32 PreviousVolumetricRenderTarget;
 	int32 PreviousVolumetricRenderTargetMode;

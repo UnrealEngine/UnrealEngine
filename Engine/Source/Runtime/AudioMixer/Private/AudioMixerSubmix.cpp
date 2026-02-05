@@ -46,6 +46,16 @@ FAutoConsoleVariableRef CVarLogSubmixEnablement(
 	TEXT("1: Submix enablement logging is on. 0: Submix enablement/disablement logging is off."),
 	ECVF_Default);
 
+static bool bNeverDisableSubmixes = false;
+static FAutoConsoleVariableRef CVarNeverDisableSubmixes(
+	TEXT("au.NeverDisableSubmixes"),
+	bNeverDisableSubmixes,
+	TEXT("Forces submixes to stay enabled and ignore the bAutoDisable value for situations where rendering silence is required instead of no audio rendering\n")
+	TEXT("0: Submixes use auto disable as normal\n")
+	TEXT("1: Submixes always render silence instead of disabling\n"),
+	ECVF_Default
+);
+
 // Define profiling categories for submixes. 
 DEFINE_STAT(STAT_AudioMixerEndpointSubmixes);
 DEFINE_STAT(STAT_AudioMixerSubmixes);
@@ -1339,7 +1349,7 @@ namespace Audio
 		float* BufferPtr = InputBuffer.GetData();
 
 		// As an optimization, early out if we're set to auto-disable and we're not rendering audio
-		if (bAutoDisable && !IsRenderingAudio())
+		if (bAutoDisable && !IsRenderingAudio() && !bNeverDisableSubmixes)
 		{
 			if (!bIsCurrentlyDisabled)
 			{
@@ -1694,7 +1704,7 @@ namespace Audio
 		const bool bShouldTraceHasActivityMsg = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel) && OwningSubmixObject.IsValid();
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
-		if (bAutoDisable)
+		if (bAutoDisable && !bNeverDisableSubmixes)
 		{
 			bIsNowSilent = FMixerSubmixPrivate::IsAudioBufferSilent(OutAudioBuffer);
 
