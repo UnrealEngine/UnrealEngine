@@ -509,6 +509,8 @@ private:
 	bool bLoggedPayloadBufferOverflow = false;
 #endif // UE_BUILD_SHIPPING
 	uint64 InstancePayloadDataSizeReserveUnclamped = 0;
+	// Used to track the GetCachedScalabilityCVars().ViewDistanceScale such that we can trigger a full upload if it changes, this is required as the value is baked into some values such as in FPrimitiveUniformShaderParametersBuilder::InstanceWorldPositionOffsetDisableDistance
+	float TrackedViewDistanceScle = -1.0f;
 };
 
 class FGPUSceneScopeBeginEndHelper

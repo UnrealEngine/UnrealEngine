@@ -31,6 +31,7 @@
 #include "PrimitiveUniformShaderParametersBuilder.h"
 #include "InstanceDataSceneProxy.h"
 #include "SceneRendererInterface.h"
+#include "UnrealEngine.h"
 
 // Useful for debugging
 #define FORCEINLINE_GPUSCENE FORCEINLINE
@@ -152,6 +153,12 @@ static TAutoConsoleVariable<bool> CVarGPUSceneUseReservedResources(
 	TEXT("Turning this on makes all GPU-Scene buffers default to using reserved resource allocations."),
 	ECVF_ReadOnly);
 
+static TAutoConsoleVariable<bool> CVarGPUSceneViewDistanceScaleWorkaround(
+	TEXT("r.GPUScene.ViewDistanceScaleWorkaround"),
+	true,
+	TEXT("If true (default) the whole GPU scene is reuploaded whenever the view distance scale is changed to work around the fact that the scale is baked into some primitive data."),
+	ECVF_RenderThreadSafe
+);
 LLM_DECLARE_TAG_API(GPUScene, RENDERER_API);
 DECLARE_LLM_MEMORY_STAT(TEXT("GPUScene"), STAT_GPUSceneLLM, STATGROUP_LLMFULL);
 DECLARE_LLM_MEMORY_STAT(TEXT("GPUScene"), STAT_GPUSceneSummaryLLM, STATGROUP_LLM);
@@ -782,6 +789,19 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& S
 #if !UE_BUILD_SHIPPING
 	MaxInstancesDuringPrevUpdate = uint32(InstanceSceneDataAllocator.GetMaxSize());
 #endif // UE_BUILD_SHIPPING
+
+	if (CVarGPUSceneViewDistanceScaleWorkaround.GetValueOnRenderThread())
+	{
+		if (GetCachedScalabilityCVars().ViewDistanceScale != TrackedViewDistanceScle)
+		{
+			bUpdateAllPrimitives = true;
+		}
+		TrackedViewDistanceScle = GetCachedScalabilityCVars().ViewDistanceScale;
+	}
+	else
+	{
+		TrackedViewDistanceScle = -1.0f;
+	}
 
 	bool bPrevUseTiledInstanceDataLayout = bUseTiledInstanceDataLayout;
 	bUseTiledInstanceDataLayout = CVarGPUSceneInstanceDataTileSizeLog2.GetValueOnRenderThread() >= 0;
