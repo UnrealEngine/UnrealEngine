@@ -713,14 +713,16 @@ void FDataflowNode::Invalidate(const UE::Dataflow::FTimestamp& InModifiedTimesta
 	}
 }
 
-void FDataflowNode::EvaluateNode(UE::Dataflow::FContext& Context) const
+bool FDataflowNode::EvaluateNode(UE::Dataflow::FContext& Context) const
 {
 	// TODO(dataflow) : in the future we should also have the possibility to evaluate the watched output if needed by the context 
+	bool bWasEvaluatedOrForwarded = false;
 	if (IsActive())
 	{
 		if (ExpandedOutputs.IsEmpty())
 		{
 			Evaluate(Context, nullptr);
+			bWasEvaluatedOrForwarded = true;
 		}
 		else if (!IsFrozen())
 		{
@@ -732,6 +734,7 @@ void FDataflowNode::EvaluateNode(UE::Dataflow::FContext& Context) const
 					if (!Context.HasData(Output->CacheKey(), GetTimestamp()))
 					{
 						Evaluate(Context, Output);
+						bWasEvaluatedOrForwarded = true;
 					}
 				}
 			}
@@ -746,10 +749,12 @@ void FDataflowNode::EvaluateNode(UE::Dataflow::FContext& Context) const
 				if (const FDataflowInput* const PassthroughInput = Output->GetPassthroughInput())
 				{
 					Output->ForwardInput(PassthroughInput, Context);
+					bWasEvaluatedOrForwarded = true;
 				}
 			}
 		}
 	}
+	return bWasEvaluatedOrForwarded;
 }
 
 const FProperty* FDataflowNode::FindProperty(const UStruct* Struct, const void* InProperty, const FName& PropertyName, TArray<const FProperty*>* OutPropertyChain) const

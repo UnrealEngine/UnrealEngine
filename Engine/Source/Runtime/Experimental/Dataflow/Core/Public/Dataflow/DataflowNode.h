@@ -360,8 +360,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	* This evaluate the node based on the existing state of the outputs
 	* if the node has no output then evaluate will be called with a null output 
 	* otherwise Evaluate will be called for each connected output if it has an outdated cached value in teh context
+	* Return true if at least one output was evaluated or forwarded
 	*/
-	void EvaluateNode(UE::Dataflow::FContext& Context) const;
+	bool EvaluateNode(UE::Dataflow::FContext& Context) const;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput*) const { ensure(false); }
 
