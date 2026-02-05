@@ -1174,9 +1174,12 @@ public:
 #if USE_USD_SDK
 		LLM_SCOPE_BYTAG(Usd);
 
+#if PLATFORM_WINDOWS
 #if !USE_USD_MEMORY_MANAGER
+		// Only Windows need to register the memory overloads when enabled in the USD SDK
 		pxr::MemoryOverloads::RegisterMallocFree(FMemory_Malloc, FMemory_Free);
 #endif
+#endif // PLATFORM_WINDOWS
 		
 		// Path to USD base plugins
 		FString UsdPluginsPath = FPaths::Combine(TEXT(".."), TEXT("ThirdParty"), TEXT("USD"), TEXT("UsdResources"));

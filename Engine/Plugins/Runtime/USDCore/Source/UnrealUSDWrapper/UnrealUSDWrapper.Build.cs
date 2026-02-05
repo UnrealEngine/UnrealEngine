@@ -12,17 +12,18 @@ namespace UnrealBuildTool.Rules
 		// within your module, make sure that you call CheckAndSetupUsdSdk so that your module is properly setup for USD use.
 		public static bool CheckAndSetupUsdSdk(ReadOnlyTargetRules Target, ModuleRules Module)
 		{
-			bool bUseUsdMemoryOverloadsIfSupported = true;
+			// Must be set to true if the USD SDK was compiled with PXR_ENABLE_RUNTIME_MEMORY_OVERLOADS=ON
+			// Only relevant on Windows since on Linux/Mac, the UE allocators will always be used
+			bool bEnableUEAllocatorsInUSD = true;
 			bool bIsUsdSdkEnabled = EnableUsdSdk(Target, Module);
-			bool bEnableUsdMemoryOverloads = (bIsUsdSdkEnabled && bUseUsdMemoryOverloadsIfSupported) &&
-				((Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture == UnrealArch.X64) //||
-				//Target.Platform == UnrealTargetPlatform.Mac ||
-				//Target.Platform == UnrealTargetPlatform.Linux
-				);
+			
+			// Only Windows require memory overloads in the USD SDK
+			bool bPlatformNeedsUsdMemoryOverloads = Target.Platform == UnrealTargetPlatform.Win64;
+			bool bEnableUsdMemoryOverloads = bIsUsdSdkEnabled && bEnableUEAllocatorsInUSD && bPlatformNeedsUsdMemoryOverloads;
 			Module.PublicDefinitions.Add("ENABLE_USD_MEMORY_OVERLOADS=" + (bEnableUsdMemoryOverloads ? "1" : "0"));
 
 			Module.PublicDefinitions.Add("USD_MERGED_MODULES=" + (Target.bMergeModules ? "1" : "0"));
-			if (!Target.bMergeModules && !bEnableUsdMemoryOverloads)
+			if (!Target.bMergeModules && !bEnableUsdMemoryOverloads && bPlatformNeedsUsdMemoryOverloads)
 			{
 				Module.PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
 			}
