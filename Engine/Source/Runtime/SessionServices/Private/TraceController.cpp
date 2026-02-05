@@ -193,6 +193,9 @@ void FTraceController::OnSettings(const FTraceControlSettings& Message, const TS
 		Settings.bUseImportantCache = Message.bUseImportantCache;
 		Settings.bUseWorkerThread = Message.bUseWorkerThread;
 		Settings.TailSizeBytes = Message.TailSizeBytes;
+		Algo::Transform(Message.Capabilities, Settings.Capabilities, [](const FTraceCapability& In) { 
+				return FTraceStatus::FCapability { In.Name }; 
+		});
 
 		Settings.ChannelPresets.Empty();
 		for (const FTraceChannelPreset& Preset : Message.ChannelPresets)
@@ -241,6 +244,25 @@ bool FTraceController::IsActive(FGuid InstanceId, double TimeoutSec) const
 		}
 	}
 
+	return false;
+}
+
+bool FTraceController::HasCapability(FGuid InstanceId, FStringView Name) 
+{
+	FReadScopeLock _(InstancesLock);
+	if (const auto& InstanceAddress = InstanceToAddress.Find(InstanceId))
+	{
+		if (auto* Instance = Instances.Find(*InstanceAddress))
+		{
+			for (const auto& Capability : Instance->Status.Settings.Capabilities)
+			{
+				if (Name.Equals(Capability.Name, ESearchCase::IgnoreCase))
+				{
+					return true;
+				}
+			}
+		}
+	}
 	return false;
 }
 

@@ -52,6 +52,11 @@ struct FTraceStatus
 		FString ChannelList;
 		bool bIsReadOnly;
 	};
+
+	struct FCapability
+	{
+		FString Name;
+	};
 	
 	struct FSettings
 	{
@@ -63,6 +68,8 @@ struct FTraceStatus
 		uint32 TailSizeBytes;
 		/** The channel presets defined by the process. */
 		TArray<FChannelPreset> ChannelPresets;
+		/** Capabilities of the target */
+		TArray<FCapability> Capabilities;
 	};
 
 	struct FChannel
@@ -243,6 +250,15 @@ public:
 	 * @param Func Functor to execute
 	 */
 	virtual void WithInstance(FGuid InstanceId, FCallback Func) = 0;
+
+
+	/**
+	 * Queries a session about a specific capability.
+	 * @param InstanceId InstanceId to query
+	 * @param Name Name of capability
+	 * @return True if session lists capability, false otherwise
+	 */
+	virtual bool HasCapability(FGuid InstanceId, FStringView Name) = 0;
 
 	/**
 	 * Create an instance using a custom message bus

@@ -31,6 +31,7 @@ private:
 	virtual void SendSettingsUpdateRequest() override;
 	virtual bool HasAvailableInstance(const FGuid& InstanceId) override;
 	virtual bool IsActive(FGuid InstanceId, double TimeoutSec = 5.0f) const override;
+	virtual bool HasCapability(FGuid InstanceId, FStringView Name) override;
 	virtual void WithInstance(FGuid InstanceId, FCallback Func) override;
 	
 	DECLARE_DERIVED_EVENT(FTraceController, ITraceController::FStatusReceivedEvent, FStatusReceivedEvent);
@@ -86,7 +87,7 @@ private:
 	FSecureResponseEvent SecureResponse;
 
 	/** Lock to protect access to Instances list */
-	FRWLock InstancesLock;
+	mutable FRWLock InstancesLock;
 
 	/** Known instances with an active trace service */
 	TMap<FMessageAddress, FTracingInstance> Instances;
