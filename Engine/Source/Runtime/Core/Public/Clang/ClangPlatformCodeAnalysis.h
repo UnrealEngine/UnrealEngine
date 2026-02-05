@@ -113,8 +113,9 @@
 	#define USING_THREAD_SANITISER 0
 #endif
 
-// Clang does not expose __has_feature(undefined_behavior_sanitizer) so this define comes directly from UBT.
-#ifndef USING_UNDEFINED_BEHAVIOR_SANITISER
+#if defined(__has_feature) && __has_feature(undefined_behavior_sanitizer)
+	#define USING_UNDEFINED_BEHAVIOR_SANITISER 1
+#else
 	#define USING_UNDEFINED_BEHAVIOR_SANITISER 0
 #endif
 

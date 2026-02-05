@@ -141,6 +141,14 @@
 	#define USING_HW_ADDRESS_SANITISER 0
 #endif
 
+#ifndef USING_THREAD_SANITISER
+	#define USING_THREAD_SANITISER 0
+#endif
+
+#ifndef USING_UNDEFINED_BEHAVIOR_SANITISER
+	#define USING_UNDEFINED_BEHAVIOR_SANITISER 0
+#endif
+
 #ifndef PLATFORM_HAS_ASAN_INCLUDE
 	#define PLATFORM_HAS_ASAN_INCLUDE __has_include(<sanitizer/asan_interface.h>)
 #endif
