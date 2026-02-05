@@ -3522,6 +3522,12 @@ FGraphEventArray FVersionedNiagaraEmitterData::PrecacheComputePSOs(const UNiagar
 	{
 		return PSOReadyGraphTasks;
 	}
+	
+	FPSOPrecacheRequestParams PSORequestParams;
+	PSORequestParams.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+	PSORequestParams.PrecachePriority = EPSOPrecachePriority::High;
+	PSORequestParams.Name = TEXT("NiagaraEmitter");
+	PSORequestParams.bForcePrecache = true;
 
 	// Compute PSO can fail on some platforms even though the shader compiled successfully this path will wait for the PSO precache to complete before the emitter is allowed to run
 	if (GNiagaraEmitterComputePSOPrecacheMode == 3)
@@ -3536,7 +3542,7 @@ FGraphEventArray FVersionedNiagaraEmitterData::PrecacheComputePSOs(const UNiagar
 			}
 
 			FRHIComputeShader* ComputeShader = ShaderRef.GetComputeShader();
-			FPSOPrecacheRequestResult PSOPrecacheRequestResult = PipelineStateCache::PrecacheComputePipelineState(ComputeShader, EPSOPrecacheInMemoryMode::Uncached, TEXT("NiagaraEmitter"), true);
+			FPSOPrecacheRequestResult PSOPrecacheRequestResult = PipelineStateCache::PrecacheComputePipelineState(ComputeShader, PSORequestParams);
 			if (PSOPrecacheRequestResult.AsyncCompileEvent.IsValid())
 			{
 				PSOPrecacheEvents.Add(PSOPrecacheRequestResult.AsyncCompileEvent);
@@ -3628,7 +3634,7 @@ FGraphEventArray FVersionedNiagaraEmitterData::PrecacheComputePSOs(const UNiagar
 			}
 
 			FRHIComputeShader* ComputeShader = ShaderRef.GetComputeShader();
-			FPSOPrecacheRequestResult PSOPrecacheRequestResult = PipelineStateCache::PrecacheComputePipelineState(ComputeShader, EPSOPrecacheInMemoryMode::Uncached, TEXT("NiagaraEmitter"), true);
+			FPSOPrecacheRequestResult PSOPrecacheRequestResult = PipelineStateCache::PrecacheComputePipelineState(ComputeShader, PSORequestParams);
 			if (PSOPrecacheRequestResult.AsyncCompileEvent != nullptr && bAddToPSOReadyGraphTasks)
 			{
 				PSOReadyGraphTasks.Add(PSOPrecacheRequestResult.AsyncCompileEvent);

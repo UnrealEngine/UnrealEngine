@@ -31,9 +31,12 @@ ENUM_CLASS_FLAGS(EApplyRendertargetOption);
  */
 enum class EPSOPrecachePriority : uint8
 {
+	Low = 0,
 	Medium,
 	High,
 	Highest,
+	Num,
+	NotSet = Num,
 };
 
 /**
@@ -43,6 +46,17 @@ enum class EPSOPrecacheInMemoryMode : uint8
 {
 	Cached,		//< Keep precached PSO in memory
 	Uncached,	//< Don't keep precached PSO in memory (release after async compile)
+};
+
+/**
+* PSO Precache parameters provided to the graphics and compute precache function
+*/
+struct FPSOPrecacheRequestParams
+{
+	EPSOPrecachePriority PrecachePriority = EPSOPrecachePriority::Medium;
+	EPSOPrecacheInMemoryMode InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;	
+	FString Name;
+	bool bForcePrecache = false;
 };
 
 enum class ERayTracingPipelineCacheFlags : uint8
@@ -223,10 +237,10 @@ namespace PipelineStateCache
 	extern RHI_API bool						IsPSOPrecachingEnabled();
 
 	/* Precache the compute shader and return a request ID if precached async */
-	extern RHI_API FPSOPrecacheRequestResult PrecacheComputePipelineState(const FComputePipelineStateInitializer& ComputeInitializer, EPSOPrecacheInMemoryMode InMemoryMode, const TCHAR* Name = nullptr, bool bForcePrecache = false);
+	extern RHI_API FPSOPrecacheRequestResult PrecacheComputePipelineState(const FComputePipelineStateInitializer& ComputeInitializer, const FPSOPrecacheRequestParams& RequestParams);
 
 	/* Precache the graphics PSO and return an optional graph event if precached async */
-	extern RHI_API FPSOPrecacheRequestResult PrecacheGraphicsPipelineState(const FGraphicsPipelineStateInitializer& PipelineStateInitializer, EPSOPrecacheInMemoryMode InMemoryMode);
+	extern RHI_API FPSOPrecacheRequestResult PrecacheGraphicsPipelineState(const FGraphicsPipelineStateInitializer& PipelineStateInitializer, const FPSOPrecacheRequestParams& RequestParams);
 
 	/* Retrieve the current PSO precache result state (slightly slower than IsPrecaching) */
 	extern RHI_API EPSOPrecacheResult		CheckPipelineStateInCache(const FGraphicsPipelineStateInitializer& PipelineStateInitializer, FGraphEventRef& OutCompletionEvent, FPSOPrecacheRequestID& OutPSOPrecacheRequestID);	

@@ -5110,12 +5110,14 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 						{
 							// PSO precache shaders are not required to all load correctly
 							constexpr bool bRequired = false;
-
 							FRHIComputeShader* RHIComputeShader = static_cast<FRHIComputeShader*>(GlobalShader.GetRHIShaderBase(SF_Compute, bRequired));
 							if (RHIComputeShader)
-							{
-								const TCHAR* TypeName = GlobalShader.GetType()->GetName();
-								PipelineStateCache::PrecacheComputePipelineState(RHIComputeShader, EPSOPrecacheInMemoryMode::Uncached, TypeName);
+							{								
+								FPSOPrecacheRequestParams PSORequestParams;
+								PSORequestParams.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+								PSORequestParams.PrecachePriority = EPSOPrecachePriority::Medium;
+								PSORequestParams.Name = GlobalShader.GetType()->GetName();
+								PipelineStateCache::PrecacheComputePipelineState(RHIComputeShader, PSORequestParams);
 							}
 						}
 					));
@@ -5137,9 +5139,12 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 							bool bRequired = false;
 							FRHIComputeShader* RHIComputeShader = static_cast<FRHIComputeShader*>(GlobalShader.GetRHIShaderBase(SF_Compute, bRequired));
 							if (RHIComputeShader)
-							{
-								const TCHAR* TypeName = GlobalShader.GetType()->GetName();
-								PipelineStateCache::PrecacheComputePipelineState(RHIComputeShader, EPSOPrecacheInMemoryMode::Uncached, TypeName);
+							{								
+								FPSOPrecacheRequestParams PSORequestParams;
+								PSORequestParams.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+								PSORequestParams.PrecachePriority = EPSOPrecachePriority::Medium;
+								PSORequestParams.Name = GlobalShader.GetType()->GetName();
+								PipelineStateCache::PrecacheComputePipelineState(RHIComputeShader, PSORequestParams);
 							}
 						}
 					});

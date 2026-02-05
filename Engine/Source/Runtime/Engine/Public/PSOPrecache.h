@@ -255,6 +255,9 @@ struct FPSOPrecacheData
 	// (proxy creation won't wait for these PSOs if enabled)
 	bool bRequired;
 
+	// Precache priority mode
+	EPSOPrecachePriority Priority = EPSOPrecachePriority::Medium;
+
 	// Keep the PSO in memory until the owning material is request deleted
 	EPSOPrecacheInMemoryMode InMemoryMode;
 

@@ -199,7 +199,10 @@ public:
 		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
 		UE_TRACE_METADATA_CLEAR_SCOPE();
-		FMaterialPSOPrecacheRequestID RequestID = INDEX_NONE;		
+		FMaterialPSOPrecacheRequestID RequestID = INDEX_NONE;
+
+		// only support medium and high priorities via the material PSO precaching system
+		check(Priority == EPSOPrecachePriority::Medium || Priority == EPSOPrecachePriority::High);
 
 		if (GetPSOPrecacheMode() == EPSOPrecacheMode::PreloadShader)
 		{

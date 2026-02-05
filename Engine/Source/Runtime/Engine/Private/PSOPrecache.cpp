@@ -232,6 +232,11 @@ FPSOPrecacheRequestResultArray RequestPrecachePSOs(EPSOPrecacheType PSOPrecacheT
 	FPSOPrecacheRequestResultArray Results;
 	for (const FPSOPrecacheData& PrecacheData : PSOInitializers)
 	{
+		FPSOPrecacheRequestParams PSORequestParams;
+		PSORequestParams.InMemoryMode = PrecacheData.InMemoryMode;
+		PSORequestParams.PrecachePriority = PrecacheData.Priority;
+
+		FPSOPrecacheRequestResult PSOPrecacheResult;
 		switch (PrecacheData.Type)
 		{
 			case FPSOPrecacheData::EType::Graphics:
@@ -242,12 +247,8 @@ FPSOPrecacheRequestResultArray RequestPrecachePSOs(EPSOPrecacheType PSOPrecacheT
 					CSV_CUSTOM_STAT(PSOPrecache, PrecachedGraphics, 1, ECsvCustomStatOp::Accumulate);
 				}
 				#endif // PSO_PRECACHING_VALIDATE			
-
-				FPSOPrecacheRequestResult PSOPrecacheResult = PipelineStateCache::PrecacheGraphicsPipelineState(PrecacheData.GraphicsPSOInitializer, PrecacheData.InMemoryMode);
-				if (PSOPrecacheResult.IsValid() && PrecacheData.bRequired)
-				{
-					Results.AddUnique(PSOPrecacheResult);
-				}
+				
+				PSOPrecacheResult = PipelineStateCache::PrecacheGraphicsPipelineState(PrecacheData.GraphicsPSOInitializer, PSORequestParams);
 				break;
 			}
 			case FPSOPrecacheData::EType::Compute:
@@ -259,13 +260,13 @@ FPSOPrecacheRequestResultArray RequestPrecachePSOs(EPSOPrecacheType PSOPrecacheT
 				}
 				#endif // PSO_PRECACHING_VALIDATE
 			
-				FPSOPrecacheRequestResult PSOPrecacheResult = PipelineStateCache::PrecacheComputePipelineState(PrecacheData.ComputeInitializer, PrecacheData.InMemoryMode);
-				if (PSOPrecacheResult.IsValid() && PrecacheData.bRequired)
-				{
-					Results.AddUnique(PSOPrecacheResult);
-				}
+				PSOPrecacheResult = PipelineStateCache::PrecacheComputePipelineState(PrecacheData.ComputeInitializer, PSORequestParams);
 				break;
 			}
+		}
+		if (PSOPrecacheResult.IsValid() && PrecacheData.bRequired)
+		{
+			Results.AddUnique(PSOPrecacheResult);
 		}
 	}
 
@@ -307,7 +308,11 @@ public:
 		{
 			FGraphicsPipelineStateInitializer Initializer = InInitializer;
 			Initializer.StatePrecachePSOHash = StatePrecachePSOHash;
-			return PipelineStateCache::PrecacheGraphicsPipelineState(Initializer, EPSOPrecacheInMemoryMode::Uncached);
+			
+			FPSOPrecacheRequestParams PSORequestParams;
+			PSORequestParams.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+			PSORequestParams.PrecachePriority = EPSOPrecachePriority::Highest;
+			return PipelineStateCache::PrecacheGraphicsPipelineState(Initializer, PSORequestParams);
 		};
 		return PrecachePSOInternal(StatePrecachePSOHash, StartPSOPrecache);			
 	}
@@ -317,8 +322,11 @@ public:
 		uint64 ComputePSOHash = GetTypeHash(InInitializer.ComputeShader->GetHash());
 		
 		auto StartPSOPrecache = [InInitializer]()
-		{
-			return PipelineStateCache::PrecacheComputePipelineState(InInitializer, EPSOPrecacheInMemoryMode::Uncached);
+		{			
+			FPSOPrecacheRequestParams PSORequestParams;
+			PSORequestParams.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+			PSORequestParams.PrecachePriority = EPSOPrecachePriority::Highest;
+			return PipelineStateCache::PrecacheComputePipelineState(InInitializer, PSORequestParams);
 		};
 		return PrecachePSOInternal(ComputePSOHash, StartPSOPrecache);			
 	}
@@ -353,10 +361,6 @@ private:
 			FPrecacheStateAndRequestData NewStateAndRequestData;
 			NewStateAndRequestData.RequestData = StartPrecacheFunction();
 			NewStateAndRequestData.bIsPrecached = !PipelineStateCache::IsPrecaching(NewStateAndRequestData.RequestData.RequestID);
-			if (!NewStateAndRequestData.bIsPrecached)
-			{
-				PipelineStateCache::BoostPrecachePriority(EPSOPrecachePriority::Highest, NewStateAndRequestData.RequestData.RequestID);
-			}
 			ActiveRequestData.bIsPrecached = NewStateAndRequestData.bIsPrecached;
 			
 			// Add with write lock

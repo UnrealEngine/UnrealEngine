@@ -101,10 +101,10 @@ private:
 	uint8 bPSOPrecacheCalled : 1 = false;
 
 	/** PSOs requested priority */
-	EPSOPrecachePriority PSOPrecacheRequestPriority : 2 = EPSOPrecachePriority::Medium;
-	static_assert((int)EPSOPrecachePriority::Highest < 1 << 2);
+	EPSOPrecachePriority PSOPrecacheRequestPriority : 3 = EPSOPrecachePriority::Medium;
+	static_assert((int)EPSOPrecachePriority::Highest < 1 << 3);
 
-	int32 LatestPSOPrecacheJobSet : 29 = 0;
+	int32 LatestPSOPrecacheJobSet : 28 = 0;
 
 	/** Cached array of material PSO requests which can be used to boost the priority */
 	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
