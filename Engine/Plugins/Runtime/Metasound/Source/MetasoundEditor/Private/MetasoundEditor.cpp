@@ -2525,24 +2525,29 @@ namespace Metasound
 				return EVisibility::Collapsed;
 			});
 
-			MenuBuilder.BeginSection("ConvertConfigurationHeader", LOCTEXT("ConvertConfigurationDisplayName", "Convert Configuration"), ClearVisibility);
+
+			IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
+			if (!MetaSoundEditorModule.IsRestrictedMode())
 			{
-				if (const FMetaSoundFrontendDocumentBuilder* DocBuilder = GetFrontendBuilder())
+				MenuBuilder.BeginSection("ConvertConfigurationHeader", LOCTEXT("ConvertConfigurationDisplayName", "Convert Configuration"), ClearVisibility);
 				{
-					if (const UScriptStruct* ConfigStruct = DocBuilder->GetConstDocumentConfiguration().GetScriptStruct())
+					if (const FMetaSoundFrontendDocumentBuilder* DocBuilder = GetFrontendBuilder())
 					{
-						MenuBuilder.AddMenuEntry(
-							FText::Format(LOCTEXT("ClearConfigurationButtonText", "Convert From '{0}' ..."), ConfigStruct->GetDisplayNameText()),
-							LOCTEXT("ConvertFromConfigurationTooltip", "Removes the MetaSound's configuration, leaving the MetaSound state intact and enabling editing of configuration-managed MetaSound functionality."),
-							FSlateIcon(),
-							FUIAction(FExecuteAction::CreateSP(this, &FEditor::ShowConvertFromConfigDialog)),
-							{ },
-							EUserInterfaceActionType::Button
-						);
+						if (const UScriptStruct* ConfigStruct = DocBuilder->GetConstDocumentConfiguration().GetScriptStruct())
+						{
+							MenuBuilder.AddMenuEntry(
+								FText::Format(LOCTEXT("ClearConfigurationButtonText", "Convert From '{0}' ..."), ConfigStruct->GetDisplayNameText()),
+								LOCTEXT("ConvertFromConfigurationTooltip", "Removes the MetaSound's configuration, leaving the MetaSound state intact and enabling editing of configuration-managed MetaSound functionality."),
+								FSlateIcon(),
+								FUIAction(FExecuteAction::CreateSP(this, &FEditor::ShowConvertFromConfigDialog)),
+								{ },
+								EUserInterfaceActionType::Button
+							);
+						}
 					}
 				}
+				MenuBuilder.EndSection();
 			}
-			MenuBuilder.EndSection();
 
 			MenuBuilder.BeginSection("SetConfigurationSectionHeader", LOCTEXT("SelectConfigurationSectionName", "Set Configuration"));
 			{

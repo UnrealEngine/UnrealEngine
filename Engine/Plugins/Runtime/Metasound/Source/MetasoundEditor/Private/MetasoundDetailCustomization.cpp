@@ -217,8 +217,8 @@ namespace Metasound::Editor
 								{
 									if (FDocumentConfiguration* Config = DocBuilder.GetDocumentConfiguration().GetPtr())
 									{
-										DocBuilder.ConfigureDocument();
 										Config->OnPropertyChanged(InEvent, DocBuilder);
+										DocBuilder.ConfigureDocument();
 										DocBuilder.GetDocumentDelegates().OnDocumentConfigurationChanged.Broadcast({ EDocumentConfigChangeType::Property });
 									}
 								}

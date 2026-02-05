@@ -160,11 +160,20 @@ void FMetaSoundFrontendPresetDocumentConfiguration::OnPropertyChanged(const FPro
 
 	if (InEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FMetaSoundFrontendPresetDocumentConfiguration, Parent))
 	{
-		if (Parent.GetObject() != nullptr)
+		if (UObject* ParentObject = Parent.GetObject())
 		{
-			if (FMetasoundAssetBase* MetaSoundAsset = IMetaSoundAssetManager::GetChecked().GetAsAsset(*Parent.GetObject()))
+			if (FMetasoundAssetBase* ParentAsset = IMetaSoundAssetManager::GetChecked().GetAsAsset(*ParentObject))
 			{
-				MetaSoundAsset->UpdateAndRegisterForExecution(IMetaSoundAssetManager::GetChecked().GetRegistrationOptions());
+				const bool bCreatesLoop = OutBuilder.GetMetasoundAsset().AddingReferenceCausesLoop(*ParentAsset);
+				if (bCreatesLoop)
+				{
+					UE_LOG(LogMetaSound, Error, TEXT("Parent could not be set to '%s': Causes reference loop."), *ParentObject->GetFullName());
+					Parent = nullptr;
+				}
+				else
+				{
+					ParentAsset->UpdateAndRegisterForExecution(IMetaSoundAssetManager::GetChecked().GetRegistrationOptions());
+				}
 			}
 		}
 	}
