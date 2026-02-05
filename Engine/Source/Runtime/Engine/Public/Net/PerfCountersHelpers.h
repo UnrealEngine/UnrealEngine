@@ -14,6 +14,10 @@
 
 	/** @brief Helper function for setting a performance counter. Compiled out if PerfCounterModule isn't used.
 	*/
+	void ENGINE_API PerfCountersSet(const FString& Name, double Val, uint32 Flags = 0);
+
+	/** @brief Helper function for setting a performance counter. Compiled out if PerfCounterModule isn't used.
+	*/
 	void ENGINE_API PerfCountersSet(const FString& Name, int32 Val, uint32 Flags = 0);
 
 	/** @brief Helper function for setting a performance counter. Compiled out if PerfCounterModule isn't used.
