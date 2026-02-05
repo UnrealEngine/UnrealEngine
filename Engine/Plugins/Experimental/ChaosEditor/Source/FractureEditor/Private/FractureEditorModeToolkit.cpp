@@ -353,17 +353,17 @@ FReply FFractureEditorModeToolkit::OnDataflowOverridesUpdateAsset()
 	{
 		if (FractureEditorModeToolkit::Private::bUseNewDataflowEvaluator)
 		{
-			auto OnEvaluationCompleted = [DataflowContext = DataflowContext](UE::Dataflow::FContext&)
+			/*auto OnEvaluationCompleted = [DataflowContext = DataflowContext](UE::Dataflow::FContext&)
 				{
 					if (DataflowContext)
 					{
 						DataflowContext->UpdateAssetFromTerminalNodes(true);
 					}
-				};
+				};*/
 			DataflowEvaluator.Reset();
 			if (DataflowContext)
 			{
-				DataflowEvaluator = DataflowContext->EvaluateGraph<UE::Dataflow::FDataflowTickEvaluator>(OnEvaluationCompleted);
+				DataflowEvaluator = DataflowContext->EvaluateGraph<UE::Dataflow::FDataflowTaskGraphEvaluator>(/*OnEvaluationCompleted*/{});
 				if (!DataflowEvaluator.IsValid())
 				{
 					UE_LOG(LogFractureTool, Error, TEXT("FractureMode: Failed to start evaluating Dataflow graph for geometry collection %s"), *FractureSettings->RestCollection->GetFName().ToString());

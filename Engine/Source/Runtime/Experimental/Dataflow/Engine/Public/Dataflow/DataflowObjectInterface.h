@@ -48,11 +48,6 @@ namespace UE::Dataflow
 			return {};
 			
 		}
-
-		void UpdateAssetFromTerminalNodes(bool bUseAllTerminals)
-		{
-			Private::UpdateAssetFromTerminalNodes(*this, Owner, bUseAllTerminals);
-		}
 	};
 
 	typedef TEngineContext<FContextSingle> FEngineContext;

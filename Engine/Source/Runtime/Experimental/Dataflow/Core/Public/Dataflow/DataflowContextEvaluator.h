@@ -4,11 +4,11 @@
 
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Array.h"
+#include "Containers/Ticker.h"
 #include "Misc/Guid.h"
+#include "Tasks/Task.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
-#include "Containers/Ticker.h"
-#include "Tasks/Task.h"
 
 struct FDataflowNode;
 struct FDataflowOutput;
@@ -21,6 +21,7 @@ namespace UE::Dataflow
 	class FContext;
 
 	using FOnPostEvaluationFunction = TFunction<void(FContext&)>;
+	using FOnTerminalNodeEvaluatedFunction = TFunction<void(FContext&, const FDataflowNode& Node)>;
 
 	/*
 	* Asynchronously evaluate a dataflow nodes
@@ -84,10 +85,39 @@ namespace UE::Dataflow
 		TSet<FNodeId> CompletedTasks;
 	};
 
+	struct FDataflowEvaluatorParameters
+	{
+		FDataflowEvaluatorParameters(TSharedRef<const FCompiledGraph> InCompiledGraph)
+			: CompiledGraph(InCompiledGraph)
+		{}
+
+		/** Compiled graph to evaluate */
+		TSharedRef<const FCompiledGraph> CompiledGraph;
+
+		/** 
+		* Optional Id of the node to evaluate in particular
+		* Evaluator will try to its best to evaluate only the relevant nodes that leads to this one 
+		* If not specified the entire graph will be evaluated
+		*/
+		FGuid NodeId;
+
+		/** 
+		* Optional function to call when evaluation is done 
+		*/
+		FOnPostEvaluationFunction OnPostEvaluation;
+
+		/** 
+		* Optional function to call each time after a "terminal" node has been evaluated
+		* A terminal node is a type of node that has its IsTerminal() method to return true 
+		* (see FDataflowTerminalNode, FDataflowSubGraphOutputNode, FDataflowExecutionNode)
+		*/
+		FOnTerminalNodeEvaluatedFunction OnTerminalNodeEvaluated;
+	};
+
 	struct IDataflowEvaluator
 	{
 		virtual ~IDataflowEvaluator() = default;
-		virtual void Start(TSharedRef<const FGraph> InDataflowGraph, TSharedRef<const FCompiledGraph> InCompiledGraph, const FGuid& InNodeId, FOnPostEvaluationFunction OnPostEvaluation) = 0;
+		virtual void Start(const FDataflowEvaluatorParameters& InParams) = 0;
 		virtual void Cancel() = 0;
 
 		virtual bool IsRunning() const = 0;
@@ -108,6 +138,7 @@ namespace UE::Dataflow
 
 		void SetProgress(float InCurrent, float InTotal, FName InNodeName);
 		void SetProgress(float InProgress, FName InNodeName);
+		void AddProgress(float InProgressDelta, FName InNodeName);
 	
 	private:
 		mutable FCriticalSection ProgressLock;
@@ -128,7 +159,7 @@ namespace UE::Dataflow
 		virtual ~FDataflowDirectEvaluator() = default;
 
 		//~ Begin IDataflowEvaluator interface
-		virtual void Start(TSharedRef<const FGraph> InDataflowGraph, TSharedRef<const FCompiledGraph> InCompiledGraph, const FGuid& InNodeId, FOnPostEvaluationFunction OnPostEvaluation) override;
+		virtual void Start(const FDataflowEvaluatorParameters& StartParams) override;
 		virtual void Cancel() override;
 		virtual bool IsRunning() const override;
 		virtual float GetProgress() const override;
@@ -155,7 +186,7 @@ namespace UE::Dataflow
 		DATAFLOWCORE_API virtual ~FDataflowTickEvaluator();
 
 		//~ Begin IDataflowEvaluator interface
-		virtual void Start(TSharedRef<const FGraph> InDataflowGraph, TSharedRef<const FCompiledGraph> InCompiledGraph, const FGuid& InNodeId, FOnPostEvaluationFunction OnPostEvaluation) override;
+		virtual void Start(const FDataflowEvaluatorParameters& InParams) override;
 		virtual void Cancel() override;
 		virtual bool IsRunning() const override;
 		virtual float GetProgress() const override;
@@ -172,6 +203,7 @@ namespace UE::Dataflow
 		TSharedPtr<const FCompiledGraph> CompiledGraph;
 		TSharedPtr<const FGraph> DataflowGraph;
 		FOnPostEvaluationFunction PostEvaluationFunction;
+		FOnTerminalNodeEvaluatedFunction TerminalNodeEvaluatedFunction;
 		FGuid NodeId;
 
 		FTSTicker::FDelegateHandle TickDelegateHandle;
@@ -183,6 +215,8 @@ namespace UE::Dataflow
 
 		FThreadSafeProgressTracker ProgressTracker;
 	};
+
+	struct FTask;
 
 	/**
 	* This evaluator will evaluate the graph in one go when Start is called
@@ -197,7 +231,7 @@ namespace UE::Dataflow
 		virtual ~FDataflowTaskGraphEvaluator() = default;
 
 		//~ Begin IDataflowEvaluator interface
-		virtual void Start(TSharedRef<const FGraph> InDataflowGraph, TSharedRef<const FCompiledGraph> InCompiledGraph, const FGuid& InNodeId, FOnPostEvaluationFunction OnPostEvaluation) override;
+		virtual void Start(const FDataflowEvaluatorParameters& InParams) override;
 		virtual void Cancel() override;
 		virtual bool IsRunning() const override;
 		virtual float GetProgress() const override;
@@ -207,10 +241,10 @@ namespace UE::Dataflow
 	private:
 		FContext& OwningContext;
 
-		UE::Tasks::FTask CompletionTask;
+		TSharedPtr<FTask> CompletionTask;
 		TSharedRef<UE::Tasks::FCancellationToken> CancellationToken;
 
-		FThreadSafeProgressTracker ProgressTracker;
+		TSharedRef<FThreadSafeProgressTracker> ProgressTracker;
 	};
 }
 

@@ -4,6 +4,15 @@
 
 namespace UE::Dataflow
 {
+	FCompiledGraph::FCompiledGraph(TSharedRef<const FGraph> InSourceGraph)
+		: SourceGraph(InSourceGraph)
+	{}
+
+	TSharedRef<const FGraph> FCompiledGraph::GetSourceGraph() const
+	{
+		return SourceGraph;
+	}
+
 	int32 FCompiledGraph::StartTask()
 	{
 		return Tasks.Emplace(FTask{ .CommandIndex = Commands.Num() });

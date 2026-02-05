@@ -291,8 +291,14 @@ namespace UE::Dataflow
 
 	/*static*/ bool FCompiler::CompileGraph(const UEdGraph& GraphObject, const FCompilerParameters& Params, FCompilerResults& Results)
 	{
+		const UDataflow* Dataflow = UDataflow::GetDataflowAssetFromEdGraph(&GraphObject);
+		if (!Dataflow || !Dataflow->Dataflow.IsValid())
+		{
+			return false;
+		}
+
 		// Now build the command buffer
-		TSharedRef<FCompiledGraph> CompiledGraph = MakeShared<FCompiledGraph>();
+		TSharedRef<FCompiledGraph> CompiledGraph = MakeShared<FCompiledGraph>(Dataflow->Dataflow.ToSharedRef());
 		Results.AddCompiledGraph(&GraphObject, CompiledGraph);
 
 		// Find first the left nost thread as start node for the node thread

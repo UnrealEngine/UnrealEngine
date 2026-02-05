@@ -5,9 +5,12 @@
 #include "Containers/Array.h"
 #include "HAL/Platform.h"
 #include "Misc/Guid.h"
+#include "Templates/SharedPointer.h"
 
 namespace UE::Dataflow
 {
+	class FGraph;
+
 	/** 
 	* This structure stores a compiled graph
 	* A compiled graph allow a dataflow evaluator to evaluate a graph efficiently without having to parse the graph again
@@ -22,6 +25,8 @@ namespace UE::Dataflow
 	struct FCompiledGraph
 	{
 	public:
+		DATAFLOWCORE_API FCompiledGraph(TSharedRef<const FGraph> InSourceGraph);
+
 		DATAFLOWCORE_API int32 StartTask();
 		DATAFLOWCORE_API void AddNode(FGuid NodeId);
 		DATAFLOWCORE_API void AddDependency(int32 TaskId);
@@ -33,6 +38,8 @@ namespace UE::Dataflow
 		DATAFLOWCORE_API int32 GetNumTasks() const;
 		DATAFLOWCORE_API void GetTasksNodesAndDependencies(int32 TaskId, TArray<FGuid>& OutNodeIds, TArray<int32>& OutParentTaskIds) const;
 
+		DATAFLOWCORE_API TSharedRef<const FGraph> GetSourceGraph() const;
+		
 	private:
 		enum class ECommandType
 		{
@@ -76,5 +83,7 @@ namespace UE::Dataflow
 
 		/** List of commands (with reference to the task and node arrays) */
 		TArray<FCommand> Commands;
+
+		TSharedRef<const FGraph> SourceGraph;
 	};
 }
