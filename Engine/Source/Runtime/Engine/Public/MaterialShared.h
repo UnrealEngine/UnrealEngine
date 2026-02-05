@@ -699,7 +699,7 @@ public:
 	ENGINE_API FString GetSummaryString() const;
 
 #if WITH_EDITOR
-	TArray<FShaderParametersMetadata*> CreateBufferStructs();
+	TArray<FShaderParametersMetadata*> CreateBufferStructs(EShaderPrecisionModifier::Type ParameterPrecision);
 #endif
 
 	void SetParameterCollections(TConstArrayView<const class UMaterialParameterCollection*> Collections);

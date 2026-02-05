@@ -3862,9 +3862,9 @@ static TAutoConsoleVariable<int32> CVarMobileAllowDistanceFieldShadows(
 static TAutoConsoleVariable<int32> CVarMobileFloatPrecisionMode(
 	TEXT("r.Mobile.FloatPrecisionMode"),
 	0,
-	TEXT("0: Use Half-precision (default)\n"
-		 "1: Half precision, except Full precision for material expressions\n"
-		 "2: Force use of high precision in pixel shaders.\n"),
+	TEXT("0: Use Half-precision ALU & some uniform buffers (default)\n"
+		 "1: Half precision ALU, except Full precision for material expressions\n"
+		 "2: Force use of high precision ALU & uniform buffers in pixel shaders.\n"),
 	ECVF_ReadOnly);
 
 static TAutoConsoleVariable<bool> CVarMobileAllowDitheredLODTransition(

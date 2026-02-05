@@ -3685,7 +3685,18 @@ bool FMaterial::BeginCompileShaderMap(
 		FShaderCompileUtilities::ApplyDerivedDefines(*MaterialEnvironment, nullptr, (EShaderPlatform)GetShaderPlatform());
 
 		{
-			TArray<FShaderParametersMetadata*> UniformBufferStructs = NewCompilationOutput.UniformExpressionSet.CreateBufferStructs();
+			// Get this material's override floating point precision setting
+			EMaterialFloatPrecisionMode MaterialFloatPrecisionMode = EMaterialFloatPrecisionMode::MFPM_Default;
+			const UMaterialInterface* MaterialInterface = GetMaterialInterface();
+			if (MaterialInterface)
+			{
+				MaterialFloatPrecisionMode = MaterialInterface->GetMaterial()->FloatPrecisionMode;
+			}
+
+			// Sets the floating point precision to be used for the PreshaderBuffer uniform. This is controlled via this material's floating point override set in the material editor
+			EShaderPrecisionModifier::Type ParameterPrecision = (IsMobilePlatform((EShaderPlatform)GetShaderPlatform()) && MaterialFloatPrecisionMode == MFPM_Half_WithShaderParameters) ? EShaderPrecisionModifier::Half : EShaderPrecisionModifier::Float;
+			TArray<FShaderParametersMetadata*> UniformBufferStructs = NewCompilationOutput.UniformExpressionSet.CreateBufferStructs(ParameterPrecision);
+
 			SetupMaterialEnvironment(UniformBufferStructs, NewCompilationOutput.UniformExpressionSet, *MaterialEnvironment);
 			for (FShaderParametersMetadata* UniformBufferStruct : UniformBufferStructs)
 			{

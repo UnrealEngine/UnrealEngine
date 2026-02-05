@@ -66,5 +66,8 @@ FORTNITE_RELEASE_VERSION(ChaosClothAddNewFictitiousForcesModes, 18)
 // Updated how blend spaces calculate the effective animation length of the sample point
 FORTNITE_RELEASE_VERSION(BlendSpaceUpdatedSamplePointAnimationLengthDerivation, 19)
 
+// Fix to make the override option to "Use Half Precision" work in Material Editor when the cvar r.Mobile.FloatPrecisionMode=2
+FORTNITE_RELEASE_VERSION(MaterialHalfPrecisionFixup, 20)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_RELEASE_VERSION

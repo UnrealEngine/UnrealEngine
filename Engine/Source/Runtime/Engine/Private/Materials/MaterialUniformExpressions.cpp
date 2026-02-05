@@ -521,7 +521,7 @@ static bool IsNumericMember(const FShaderParametersMetadata::FMember& Member)
 
 }
 
-TArray<FShaderParametersMetadata*> FUniformExpressionSet::CreateBufferStructs()
+TArray<FShaderParametersMetadata*> FUniformExpressionSet::CreateBufferStructs(EShaderPrecisionModifier::Type ParameterPrecision)
 {
 	// Make sure FUniformExpressionSet::CreateDebugLayout() is in sync
 	TArray<FShaderParametersMetadata::FMember> Members;
@@ -634,8 +634,13 @@ TArray<FShaderParametersMetadata*> FUniformExpressionSet::CreateBufferStructs()
 	}
 
 	if (UniformPreshaderBufferSize > 0u)
-	{
-		new(Members) FShaderParametersMetadata::FMember(TEXT("PreshaderBuffer"),TEXT(""),__LINE__,NextMemberOffset,UBMT_FLOAT32,EShaderPrecisionModifier::Float,1,4, UniformPreshaderBufferSize,NULL);
+	{	
+		// ParameterPrecision below will either be Half or Float based on a user's selection on this material's override floating point option in Material Editor
+		// "PreshaderBuffer" uses half precision when the option "Use Half-precision also on shader parameters" is selected
+		// Other options will make the uniform "PreshaderBuffer" use full float precision
+		// Using the material fp override on a per material case gives users fine grained control to choose between taking the cvar r.Mobile.FloatPrecisionMode value with "Default" or by explicitly choosing the level of half-precision they want 
+		new(Members) FShaderParametersMetadata::FMember(TEXT("PreshaderBuffer"), TEXT(""), __LINE__, NextMemberOffset, UBMT_FLOAT32, ParameterPrecision, 1, 4, UniformPreshaderBufferSize, NULL);
+		
 		NextMemberOffset += UniformPreshaderBufferSize * sizeof(FVector4f);
 		if (CompactUniformsVS && CompactUniformsVS->UniformPreshaderBufferSize > 0)
 		{

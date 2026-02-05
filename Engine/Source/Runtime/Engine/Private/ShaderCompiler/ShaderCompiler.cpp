@@ -3654,7 +3654,8 @@ void GlobalBeginCompileShader(
 		Input.Environment.CompilerFlags.Add(CFLAG_NoFastMath);
 	}
     
-	if (bUsingMobileRenderer)
+	// At this point only apply the cvar r.Mobile.FloatPrecisionMode value to global shaders
+	if (bUsingMobileRenderer && (ShaderType == nullptr || ShaderType->GetGlobalShaderType() != nullptr))
     {
         static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.FloatPrecisionMode"));
         Input.Environment.FullPrecisionInPS |= CVar ? (CVar->GetInt() == EMobileFloatPrecisionMode::Full) : false;

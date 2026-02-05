@@ -915,10 +915,14 @@ public:
 	uint8 bUseFullPrecision_DEPRECATED : 1;
 
 	/**
-	 *	How to use full (highp) precision in the pixel shader.
-	 *	highp is slower than the default (mediump) but can be used to work around precision-related rendering errors.
-	 *  Use 'Full-precision for MaterialExpressions only' if you still want to keep the precision of the halfs in .ush/.usf
-	 *	This setting has no effect on older mobile devices that do not support high precision.
+	 *	Per Material override to change floating point precision in the pixel shader (ALU and uniforms precision)
+	 *	Full-precision (highp) is slower than (half-precision/mediump) but can be used to work around precision-related rendering errors.
+	 *  Use:
+	 *  'Default' to take the precision set by the project wide cvar r.Mobile.FloatPrecisionMode. It defaults to 0 (half precision)
+	 *	'Full-precision for MaterialExpressions only' if you still want to keep half precision in.ush/.usf shaders (global shaders)
+	 *	'Full-precision for every float' to force every float and uniform to full-precision
+	 *	'Half-precision' to try to use half precision ALU and uniforms where appropriate
+	 *	'Half-precision including shader parameters' same behaviour as 'Half-precision' but it also uses half precision for uniforms with custom parameters like PreshaderBuffer uniform
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Mobile)
 	TEnumAsByte<EMaterialFloatPrecisionMode> FloatPrecisionMode;

@@ -108,6 +108,11 @@
 #include "ThumbnailRendering/SceneThumbnailInfoWithPrimitive.h"
 #include "Editor.h"
 #include "ScopedTransaction.h"
+#include "Engine/RendererSettings.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "UObject/SavePackage.h"
+#include "Misc/MapErrors.h"
+#include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
 #endif
 #include "ShaderCodeLibrary.h"
 #include "String/ParseTokens.h"
@@ -4470,7 +4475,7 @@ void UMaterial::PostLoad()
 		DecalBlendMode = DBM_Translucent;
 	}
 
-	if(bUseFullPrecision_DEPRECATED && FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half)
+	if(bUseFullPrecision_DEPRECATED && (FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half || FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters))
 	{
 		FloatPrecisionMode = EMaterialFloatPrecisionMode::MFPM_Full;
 		bUseFullPrecision_DEPRECATED = false;
@@ -4602,6 +4607,49 @@ void UMaterial::PostLoad()
 			PropagateDataToMaterialProxy();
 		}
 	}
+	
+	// Avoid running the following checks when running cooks
+	if (!IsRunningCookCommandlet())
+	{
+		if(FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half && GetLinkerCustomVersion(FFortniteReleaseBranchCustomObjectVersion::GUID) < FFortniteReleaseBranchCustomObjectVersion::MaterialHalfPrecisionFixup)
+		{
+			static const auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.FloatPrecisionMode"));
+			if (CVar)
+			{
+				int CVarMobilePrecisionMode = FMath::Clamp(CVar->GetInt(), (int32)EMobileFloatPrecisionMode::Half, (int32)EMobileFloatPrecisionMode::Full);
+				if (CVarMobilePrecisionMode == EMobileFloatPrecisionMode::Full)
+				{
+					// Choosing 'Use Half Precision' on a per material property in the Material Editor was not working as intended when the cvar r.Mobile.FloatPrecisionMode=2 (it was a no-op)
+					// With this option now fixed, we revert this material's Float Precision option from Half --> Default to maintain the generated code the same and avoid performance/visual regressions
+					FloatPrecisionMode = EMaterialFloatPrecisionMode::MFPM_Default;
+
+					const FText FloatPrecisionModeSelectedOnMaterial =
+						FText::Format(LOCTEXT("MapCheck_Message_MaterialUseHalfPrecisionCheck",
+							"Material {0} had the option \"Use Half Precision\" from Float Precision Mode checked. This option was not working as intended before so it's being reverted to Default to maintain previous behaviour."),
+							FText::FromName(this->GetFName()));
+
+					FMessageLog("MapCheck").Warning()
+						->AddToken(FTextToken::Create(FloatPrecisionModeSelectedOnMaterial))
+						->AddToken(FActionToken::Create(LOCTEXT("MapCheck_SaveMaterialWithDefaultFloatingPointPrecision", "Please save the material to keep this change"),
+							LOCTEXT("MapCheck_SaveMaterialWithDefaultFloatingPointPrecision_Desc", "Reverts this material precision from Half -> Default to preserve previous behaviour and saves it"),
+							FOnActionTokenExecuted::CreateWeakLambda(this, [this]()
+								{
+									this->Modify();
+									this->MarkPackageDirty();
+									UPackage* Package = this->GetOutermost();
+
+									FSavePackageArgs SaveArgs;
+									SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+
+									const FString PackageFilename = FPackageName::LongPackageNameToFilename(Package->GetName(), FPackageName::GetAssetPackageExtension());
+									UPackage::SavePackage(Package, this, *PackageFilename, SaveArgs);
+
+								})));
+				}
+			}
+		}
+	}
+
 #endif // WITH_EDITOR
 
 	checkf(CachedExpressionData, TEXT("Missing cached expression data for material, should have been either serialized or created during PostLoad"));

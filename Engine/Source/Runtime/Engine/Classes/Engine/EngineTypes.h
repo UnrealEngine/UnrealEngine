@@ -271,8 +271,10 @@ enum EMaterialFloatPrecisionMode : int
 	MFPM_Full_MaterialExpressionOnly UMETA(DisplayName = "Use Full-precision for MaterialExpressions only"),
 	/** All the floats are full-precision */
 	MFPM_Full UMETA(DisplayName = "Use Full-precision for every float"),
-	/** Half precision, except explict 'float' in .ush/.usf*/
+	/** Half precision, except explicit 'float' in .ush/.usf*/
 	MFPM_Half UMETA(DisplayName = "Use Half-precision"),
+	/* Same as 'Half precision' but includes custom shader parameters uniforms */
+	MFPM_Half_WithShaderParameters UMETA(DisplayName = "Use Half-precision including shader parameters"),
 	MFPM_MAX,
 };
 
