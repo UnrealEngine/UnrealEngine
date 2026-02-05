@@ -10,7 +10,6 @@
 #include "TraitInterfaces/IGarbageCollection.h"
 #include "TraitInterfaces/IHierarchy.h"
 #include "TraitInterfaces/IUpdate.h"
-#include "TraitInterfaces/IAttributeProvider.h"
 #include "TraitInterfaces/IInertializerBlend.h"
 #include "TraitInterfaces/ITimeline.h"
 #include "TraitInterfaces/ISmoothBlend.h"
@@ -102,7 +101,7 @@ namespace UE::UAF
 	 * 
 	 * Used as base trait in state machine-like setups where state machine is the additive trait that pushes graphs and blend settings to the blend stack.
 	 */
-	struct FBlendStackCoreTrait : FBaseTrait, IUpdate, IUpdateTraversal, IHierarchy, IDiscreteBlend, ISmoothBlend, IInertializerBlend, IAttributeProvider, ITimeline, IGarbageCollection, IBlendStack, ISmoothBlendPerBone
+	struct FBlendStackCoreTrait : FBaseTrait, IUpdate, IUpdateTraversal, IHierarchy, IDiscreteBlend, ISmoothBlend, IInertializerBlend, ITimeline, IGarbageCollection, IBlendStack, ISmoothBlendPerBone
 	{
 		DECLARE_ANIM_TRAIT(FBlendStackCoreTrait, FBaseTrait)
 
@@ -119,10 +118,6 @@ namespace UE::UAF
 
 			// The graph instance
 			TSharedPtr<FAnimNextGraphInstance> Instance;
-
-			// Our child handle
-			// Weak handle to the graph instance's root
-			FTraitPtr ChildPtr;
 
 			// The length of time this subgraph has been alive
 			float Lifetime;
@@ -147,6 +142,16 @@ namespace UE::UAF
 				}
 				return FWeakTraitPtr();
 			}
+
+			void SetChildPtr(FWeakTraitPtr InChildPtr)
+			{
+				ChildPtr = InChildPtr;
+			}
+
+		private:
+			// Our child handle
+			// Weak handle to the graph instance's root
+			FTraitPtr ChildPtr;
 		};
 
 		struct FInstanceData : FTrait::FInstanceData
@@ -173,6 +178,7 @@ namespace UE::UAF
 		// IHierarchy impl
 		virtual uint32 GetNumChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const override;
 		virtual void GetChildren(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding, FChildrenArray& Children) const override;
+		virtual FWeakTraitPtr GetStackForwardingChild(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const override;
 
 		// IDiscreteBlend impl
 		virtual float GetBlendWeight(FExecutionContext& Context, const TTraitBinding<IDiscreteBlend>& Binding, int32 ChildIndex) const override;
@@ -188,9 +194,6 @@ namespace UE::UAF
 		virtual float GetBlendTime(FExecutionContext& Context, const TTraitBinding<ISmoothBlend>& Binding, int32 ChildIndex) const override;
 		virtual EAlphaBlendOption GetBlendType(FExecutionContext& Context, const TTraitBinding<ISmoothBlend>& Binding, int32 ChildIndex) const override;
 		virtual UCurveFloat* GetCustomBlendCurve(FExecutionContext& Context, const TTraitBinding<ISmoothBlend>& Binding, int32 ChildIndex) const override;
-
-		// IAttributeProvider impl
-		virtual FOnExtractRootMotionAttribute GetOnExtractRootMotionAttribute(FExecutionContext& Context, const TTraitBinding<IAttributeProvider>& Binding) const override;
 
 		// ITimeline impl
 		virtual bool GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineState& OutTimelineState) const override;

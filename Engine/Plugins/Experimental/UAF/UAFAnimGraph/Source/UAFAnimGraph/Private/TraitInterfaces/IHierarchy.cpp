@@ -79,39 +79,16 @@ namespace UE::UAF
 		return NumChildren;
 	}
 
-	FWeakTraitPtr IHierarchy::GetStackForwardingChild(const FExecutionContext& Context, const FTraitStackBinding& Binding)
+	FWeakTraitPtr IHierarchy::GetStackForwardingChild(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const
 	{
-		if (!Binding.IsValid())
+		// By default, the 'forwarding child' is a singular child for the whole stack, and multi child stacks must override this function if they want to forward
+		FChildrenArray Children;
+		GetChildren(Context, Binding, Children);
+
+		if (Children.Num() == 1 && Children[0].IsValid())
 		{
-			return FWeakTraitPtr();
+			return Children[0];
 		}
-
-		TTraitBinding<IHierarchy> HierarchyTrait;
-
-		// Visit the trait stack and query for a forwarding child
-		FWeakTraitPtr ForwardingChild;
-		Binding.GetInterface(HierarchyTrait);
-		while (HierarchyTrait.IsValid())
-		{
-			// The 'forwarding child' is a singular child for the whole stack
-			FChildrenArray Children;
-			HierarchyTrait.GetChildren(Context, Children);
-			if (Children.Num() == 1 && Children[0].IsValid())
-			{
-				if (ForwardingChild.IsValid())
-				{
-					// Already have a forwarding child, we can only have one so fail early
-					return FWeakTraitPtr();
-				}
-				else
-				{
-					ForwardingChild = Children[0];
-				}
-			}
-
-			Binding.GetInterfaceSuper(HierarchyTrait, HierarchyTrait);
-		}
-
-		return ForwardingChild;
+		return FWeakTraitPtr();
 	}
 }

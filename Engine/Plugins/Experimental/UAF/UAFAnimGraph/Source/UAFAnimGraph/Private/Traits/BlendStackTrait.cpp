@@ -30,7 +30,6 @@ namespace UE::UAF
 		GeneratorMacro(ISmoothBlend) \
 		GeneratorMacro(ISmoothBlendPerBone) \
 		GeneratorMacro(IInertializerBlend) \
-		GeneratorMacro(IAttributeProvider) \
 		GeneratorMacro(ITimeline) \
 		GeneratorMacro(IUpdateTraversal) \
 		GeneratorMacro(IBlendStack) \
@@ -121,6 +120,19 @@ namespace UE::UAF
 			// Even if the request is inactive, we queue an empty handle
 			Children.Add(ChildGraph.GetChildPtr());
 		}
+	}
+
+	FWeakTraitPtr FBlendStackCoreTrait::GetStackForwardingChild(const FExecutionContext& Context, const TTraitBinding<IHierarchy>& Binding) const
+	{
+		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+
+		const int32 CurrentlyActiveGraphIndex = InstanceData->CurrentlyActiveGraphIndex;
+		if (CurrentlyActiveGraphIndex != INDEX_NONE)
+		{
+			return InstanceData->ChildGraphs[CurrentlyActiveGraphIndex].GetChildPtr();
+		}
+		
+		return FWeakTraitPtr();
 	}
 
 	void FBlendStackCoreTrait::QueueChildrenForTraversal(FUpdateTraversalContext& Context, const TTraitBinding<IUpdateTraversal>& Binding, const FTraitUpdateState& TraitState, FUpdateTraversalQueue& TraversalQueue) const
@@ -218,7 +230,7 @@ namespace UE::UAF
 				}
 			case EGraphRequestType::Child:
 				{
-					Graph.ChildPtr = Graph.Request.ChildPtr;
+					Graph.SetChildPtr(Graph.Request.ChildPtr);
 					break;
 				}
 			}
@@ -315,42 +327,6 @@ namespace UE::UAF
 			// Unknown child
 			return nullptr;
 		}
-	}
-
-	FOnExtractRootMotionAttribute FBlendStackCoreTrait::GetOnExtractRootMotionAttribute(FExecutionContext& Context, const TTraitBinding<IAttributeProvider>& Binding) const
-	{
-		TTraitBinding<IBlendStack> BlendStackTrait;
-		Binding.GetStackInterface(BlendStackTrait);
-
-		FAnimNextGraphInstance* ActiveGraphInstance = nullptr;
-		BlendStackTrait.GetActiveGraphInstance(Context, ActiveGraphInstance);
-
-		if (ActiveGraphInstance != nullptr)
-		{
-			// @TODO: Selecting the first active graph in a blend stack doesn't typically make sense, a wrapper trait is better.
-			// However this implementation is still useful for prototyping / debugging purposes. Still consider future removal.
-			const UAnimSequence* AnimSequence = nullptr;
-			ActiveGraphInstance->AccessVariablesStruct<FAnimNextSequencePlayerTraitSharedData>([&AnimSequence](FAnimNextSequencePlayerTraitSharedData&InAnimSequencePlayer)
-			{
-				if (InAnimSequencePlayer.AnimSequence)
-				{
-					AnimSequence = InAnimSequencePlayer.AnimSequence;
-				}
-			});
-
-			if (AnimSequence)
-			{
-				auto ExtractRootMotionAttribute = [AnimSequence](float StartTime, float DeltaTime, bool bAllowLooping)
-					{
-						// We do not check for lifetimes, assume the sequence is alive during pose list execution.
-						check(AnimSequence->IsValidLowLevel());
-						return AnimSequence->ExtractRootMotion(FAnimExtractContext(static_cast<double>(StartTime), true, FDeltaTimeRecord(DeltaTime), bAllowLooping && AnimSequence->bLoop)); 
-					};
-				return FOnExtractRootMotionAttribute::CreateLambda(ExtractRootMotionAttribute);
-			}
-		}
-
-		return FOnExtractRootMotionAttribute();
 	}
 
 	bool FBlendStackCoreTrait::GetState(const FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineState& OutTimelineState) const

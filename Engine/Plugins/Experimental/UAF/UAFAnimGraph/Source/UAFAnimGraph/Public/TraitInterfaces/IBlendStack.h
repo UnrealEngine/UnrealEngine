@@ -138,27 +138,7 @@ namespace UE::UAF
 		virtual FAnimNextGraphInstance* GetGraphInstance(FExecutionContext& Context, int32 InChildIndex) const
 		{
 			return GetInterface()->GetGraphInstance(Context, *this, InChildIndex);
-		}
-
-		// Queries the most recent child graph's trait stack and then its forwarding children for a trait implementing the specified interface.
-		// The trait child found implementing the interface is returned
-		template<class TraitInterface>
-		bool GetActiveGraphForwardedStackInterface(FExecutionContext& Context, FTraitStackBinding& StackBinding, TTraitBinding<TraitInterface>& OutBinding)
-		{
-			FAnimNextGraphInstance* ChildInstance = nullptr;
-			GetActiveGraphInstance(Context, ChildInstance);
-			if (ChildInstance)
-			{
-				FTraitStackBinding ChildTraitStack;
-				FWeakTraitPtr RootTrait = ChildInstance->GetGraphRootPtr();
-				Context.GetStack(RootTrait, ChildTraitStack);
-
-				return IHierarchy::GetForwardedStackInterface<TraitInterface>(Context, ChildTraitStack, StackBinding, OutBinding);
-			}
-
-			return false;
-		}
-		
+		}		
 
 	protected:
 		const IBlendStack* GetInterface() const { return GetInterfaceTyped<IBlendStack>(); }

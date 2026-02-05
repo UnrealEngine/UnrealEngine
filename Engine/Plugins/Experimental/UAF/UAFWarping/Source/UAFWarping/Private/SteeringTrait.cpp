@@ -12,6 +12,7 @@
 #include "TraitInterfaces/ITimeline.h"
 #include "VisualLogger/VisualLogger.h"
 #include "Animation/SpringMath.h"
+#include "TraitInterfaces/IHierarchy.h"
 
 bool bAnimNextSteeringTraitEnabled = true;
 static FAutoConsoleVariableRef CVarAnimNextSteeringTraitEnabled(
@@ -58,9 +59,10 @@ namespace UE::UAF
 		// Get Current Anim Asset
 		{
 			TTraitBinding<IAttributeProvider> AttributeTrait;
-			if (Binding.GetStackInterface(AttributeTrait))
+			FTraitStackBinding StackBinding;
+			if (IHierarchy::GetForwardedStackInterface<IAttributeProvider>(Context, Binding, StackBinding, AttributeTrait))
 			{
-				InstanceData->OnExtractRootMotionAttribute = AttributeTrait.GetOnExtractRootMotionAttribute(Context);
+  				InstanceData->OnExtractRootMotionAttribute = AttributeTrait.GetOnExtractRootMotionAttribute(Context);
 			}
 		}
 
@@ -68,7 +70,8 @@ namespace UE::UAF
 		{
 			TTraitBinding<ITimeline> TimelineTrait;
 			FTimelineState TimelineState;
-			if (Binding.GetStackInterface(TimelineTrait) && TimelineTrait.GetState(Context, TimelineState))
+			FTraitStackBinding StackBinding;
+			if (IHierarchy::GetForwardedStackInterface<ITimeline>(Context, Binding, StackBinding, TimelineTrait) && TimelineTrait.GetState(Context, TimelineState))
 			{
 				InstanceData->CurrentAnimAssetTime = TimelineState.GetPosition();
 			}

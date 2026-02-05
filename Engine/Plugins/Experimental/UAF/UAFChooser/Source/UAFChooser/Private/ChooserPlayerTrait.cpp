@@ -60,19 +60,13 @@ namespace UE::UAF
 			
 			Settings.PlayingAsset = InstanceData->CurrentSelection;
 
-			TTraitBinding<IBlendStack> BlendStackTrait;
-			Binding.GetStackInterface(BlendStackTrait);
-
-			TTraitBinding<ITimeline> Timeline;
+			TTraitBinding<ITimeline> TimelineTrait;
+			FTimelineState TimelineState;
 			FTraitStackBinding StackBinding;
-			if (BlendStackTrait.GetActiveGraphForwardedStackInterface(Context, StackBinding, Timeline))
+			if (IHierarchy::GetForwardedStackInterface<ITimeline>(Context, Binding, StackBinding, TimelineTrait) && TimelineTrait.GetState(Context, TimelineState))
 			{
-				FTimelineState ChildState;
-				if (Timeline.GetState(Context, ChildState))
-				{
-					// @TODO: This won't work well with blendspaces and Motion Matching.
-					Settings.PlayingAssetAccumulatedTime = ChildState.GetPosition();
-				}
+				// @TODO: This won't work well with blendspaces and Motion Matching.
+				Settings.PlayingAssetAccumulatedTime = TimelineState.GetPosition();
 			}
 
 			// @TODO: Add support for mirroring and blendspace parameters. 
@@ -127,6 +121,9 @@ namespace UE::UAF
 				
 				if (AnimationGraph != nullptr)
 				{
+					TTraitBinding<IBlendStack> BlendStackTrait;
+					Binding.GetStackInterface(BlendStackTrait);
+
 					GraphRequest.FactoryObject = Result;
 					GraphRequest.AnimationGraph = AnimationGraph;
 					GraphRequest.BlendArgs.BlendTime = Settings.BlendTime;
@@ -197,22 +194,19 @@ namespace UE::UAF
 			TTraitBinding<IBlendStack> BlendStackTrait;
          	Binding.GetStackInterface(BlendStackTrait);
 
-			TTraitBinding<ITimeline> Timeline;
+			TTraitBinding<ITimeline> TimelineTrait;
+			FTimelineState TimelineState;
 			FTraitStackBinding StackBinding;
-			if (BlendStackTrait.GetActiveGraphForwardedStackInterface(Context, StackBinding, Timeline))
+			if (IHierarchy::GetForwardedStackInterface<ITimeline>(Context, Binding, StackBinding, TimelineTrait) && TimelineTrait.GetState(Context, TimelineState))
 			{
-				FTimelineState ChildState;
-				if (Timeline.GetState(Context, ChildState))
+				const float ChildTimeLeft = TimelineState.GetTimeLeft();
+
+				if (ChildTimeLeft > InstanceData->CachedTimeLeft)
 				{
-					const float ChildTimeLeft = ChildState.GetTimeLeft();
-
-					if (ChildTimeLeft > InstanceData->CachedTimeLeft)
-					{
-						EvaluateChooser(Context, Binding, TraitState);
-					}
-
-					InstanceData->CachedTimeLeft = ChildTimeLeft;
+					EvaluateChooser(Context, Binding, TraitState);
 				}
+
+				InstanceData->CachedTimeLeft = ChildTimeLeft;
 			}
 		}
 	}
