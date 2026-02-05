@@ -6,6 +6,7 @@
 #include "HAL/PlatformTLS.h"
 #include "Containers/ArrayView.h"
 #include "Containers/StringFwd.h"
+#include "Serialization/VarInt.h"
 
 ////////////////////////////////////////////////////////////////////////////////
 #if !defined(UE_CALLSTACK_TRACE_ENABLED)
@@ -121,7 +122,7 @@ inline bool  CallstackTrace_ResolveFullCallStack() { return true; }
 
 /**
  * Simple run length compression of arrays of addresses (e.g stack frames).
- * Needs to be available regardless if tracing is enabled to allow analysis to decompress.
+ * Needs to be available regardless if tracing is enabled to allow compress/decompress analysis.
  */
 namespace FCallstackXORAndRLE
 {
@@ -154,11 +155,10 @@ namespace FCallstackXORAndRLE
 		return CompressedBytes;
 	}
 
-	inline uint32 Uncompress(TConstArrayView<uint8> Compressed, TArrayView<uint64> Addresses)
+	inline uint32 Uncompress(TConstArrayView<uint8> Compressed, TArrayView<uint64> Addresses, uint32& OutTotalAddressCount)
 	{
 		const int32 Bytes = Compressed.Num();
 		int32 ByteIndex = 0;
-		uint32 AddressCount = 0;
 		uint64 LastAddress = 0;
 		while (ByteIndex < Bytes)
 		{
@@ -176,28 +176,28 @@ namespace FCallstackXORAndRLE
 					BitsShift += 8;
 				}
 			}
-			
-			if (AddressCount)
-			{
-				OutAddress = LastAddress ^ OutAddress;
-			}
-
+			OutAddress = LastAddress ^ OutAddress;
 			LastAddress = OutAddress;
-			Addresses[AddressCount++] = OutAddress;
+
+			if (OutTotalAddressCount < (uint32)Addresses.Num())
+			{
+			    Addresses[OutTotalAddressCount] = OutAddress;
+			}
+			OutTotalAddressCount++;
 		}
-		return AddressCount;
+		return FMath::Min(OutTotalAddressCount,  (uint32)Addresses.Num());
 	}
 } // namespace FCallstackXORAndRLE
 
 /**
- * ZigZag encoding with Variable-length integer compression of arrays of addresses (e.g stack frames).
- * Needs to be available regardless if tracing is enabled to allow analysis to decompress.
+ * Delta + ZigZag encoding with 7bit compression of arrays of addresses (e.g stack frames).
+ * Needs to be available regardless if tracing is enabled to allow compress/decompress analysis.
  */
-namespace FCallstackZigZagAndVLE
+namespace FCallstackDelta7bit
 {
 	inline uint32 Compress(TConstArrayView<uint64> Addresses, TArrayView<uint8> Compressed)
 	{
-		check(Addresses.Num() * 8 <= Compressed.Num());
+		check(Addresses.Num() * 10 <= Compressed.Num());
 		uint32 CompressedBytes = 0;
 		uint64 LastAddress = 0;
 		for(uint8 Index = 0; Index < Addresses.Num(); ++Index)
@@ -218,11 +218,10 @@ namespace FCallstackZigZagAndVLE
 		return CompressedBytes;
 	}
 
-	inline uint32 Uncompress(TConstArrayView<uint8> Compressed, TArrayView<uint64> Addresses)
+	inline uint32 Uncompress(TConstArrayView<uint8> Compressed, TArrayView<uint64> Addresses, uint32& OutTotalAddressCount)
 	{
 		const int32 Bytes = Compressed.Num();
 		int32 ByteIndex = 0;
-		uint32 AddressCount = 0;
 		uint64 LastAddress = 0;
 		while (ByteIndex < Bytes)
 		{
@@ -240,8 +239,57 @@ namespace FCallstackZigZagAndVLE
 			uint64 Address = LastAddress + Delta;
 			LastAddress = Address;
 			
-			Addresses[AddressCount++] = Address;
+			if (OutTotalAddressCount < (uint32)Addresses.Num())
+			{
+			    Addresses[OutTotalAddressCount] = Address;
+			}
+			OutTotalAddressCount++;
 		}
-		return AddressCount;
+		return FMath::Min(OutTotalAddressCount,  (uint32)Addresses.Num());
 	}
-} // namespace FCallstackZigZag
+} // namespace FCallstackDelta7bit
+
+/**
+ * Delta + ZigZag encoding with VarInt compression of arrays of addresses (e.g stack frames).
+ * Needs to be available regardless if tracing is enabled to allow compress/decompress analysis.
+ */
+namespace FCallstackDeltaVarInt
+{
+	inline uint32 Compress(TConstArrayView<uint64> Addresses, TArrayView<uint8> Compressed)
+	{
+		check(Addresses.Num() * 9 <= Compressed.Num());
+		uint8* CompressedPtr = Compressed.GetData();
+		uint64 LastAddress = 0;
+		for(uint8 Index = 0; Index < Addresses.Num(); ++Index)
+		{
+			const uint64 Address = Addresses[Index];
+			int64 Delta = int64(Address - LastAddress);
+			LastAddress = Address;
+
+			uint32 BytesCompressed = WriteVarInt(Delta, CompressedPtr);
+			CompressedPtr += BytesCompressed;
+		}
+		return uint32(CompressedPtr - Compressed.GetData());
+	}
+
+	inline uint32 Uncompress(TConstArrayView<uint8> Compressed, TArrayView<uint64> Addresses, uint32& OutTotalAddressCount)
+	{
+		const uint8* CompressedPtr = Compressed.GetData();
+		const uint8* EndPtr = CompressedPtr + Compressed.Num();
+		uint64 Address = 0;
+		while (CompressedPtr < EndPtr)
+		{
+			uint32 BytesFound = 0;
+			int64 Delta = ReadVarInt(CompressedPtr, BytesFound);
+			CompressedPtr += BytesFound;
+			Address += Delta;
+
+			if (OutTotalAddressCount < (uint32)Addresses.Num())
+			{
+			    Addresses[OutTotalAddressCount] = Address;
+			}
+			OutTotalAddressCount++;
+		}
+		return FMath::Min(OutTotalAddressCount,  (uint32)Addresses.Num());
+	}
+} // namespace FCallstackDeltaVarInt

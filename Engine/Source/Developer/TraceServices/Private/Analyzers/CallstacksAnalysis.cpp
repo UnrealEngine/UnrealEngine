@@ -16,7 +16,8 @@ enum ERoutes
 {
 	RouteId_Callstack,
 	RouteId_CallstackXORAndRLE,
-	RouteId_CallstackZigZagAndVLE
+	RouteId_CallstackDelta7bit,
+	RouteId_CallstackDeltaVarInt
 };
 	
 ////////////////////////////////////////////////////////////////////////////////
@@ -33,7 +34,9 @@ void FCallstacksAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	FInterfaceBuilder& Builder = Context.InterfaceBuilder;
 	Builder.RouteEvent(RouteId_Callstack, "Memory", "CallstackSpec");
 	Builder.RouteEvent(RouteId_CallstackXORAndRLE, "Memory", "CallstackSpecXORAndRLE");
-	Builder.RouteEvent(RouteId_CallstackZigZagAndVLE, "Memory", "CallstackSpecZigZagAndVLE");
+	// NOTE: Update Event Tag to 'CallstackSpecDelta7bit' before UE 5.8 
+	Builder.RouteEvent(RouteId_CallstackDelta7bit, "Memory", "CallstackSpecZigZagAndVLE");
+	Builder.RouteEvent(RouteId_CallstackDeltaVarInt, "Memory", "CallstackSpecDeltaVarInt");
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -41,6 +44,28 @@ bool FCallstacksAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCo
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/FCallstacksAnalyzer"));
 
+	const auto CompressionRoute = [&](auto UncompressFunction)
+	{
+		const TArrayReader<uint8>& CompressedData = Context.EventData.GetArray<uint8>("CompressedFrames");
+		if (const uint32 Id = Context.EventData.GetValue<uint32>("CallstackId"))
+		{
+			TStaticArray<uint64, 255> Frames;
+			uint32 TotalFrameCount = 0;
+			const uint32 FrameCount = UncompressFunction(
+				MakeArrayView(CompressedData.GetData(), CompressedData.Num()),
+				Frames,
+				TotalFrameCount
+			);
+
+			check(FrameCount <= 255);
+			if (TotalFrameCount != FrameCount)
+	        {
+				UE_LOG(LogTraceServices, Warning, TEXT("Callstack with Id=%u has %u frames, but it will be limited to %u frames!"), Id, TotalFrameCount, FrameCount);
+	        }
+			Provider->AddCallstack(Id, Frames.GetData(), uint8(FrameCount));
+		}
+	};
+	
 	switch (RouteId)
 	{
 		case RouteId_Callstack:
@@ -69,31 +94,19 @@ bool FCallstacksAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCo
 
 		case RouteId_CallstackXORAndRLE:
 		{
-			const TArrayReader<uint8>& CompressedFrames = Context.EventData.GetArray<uint8>("CompressedFrames");
-			TStaticArray<uint64, UE_CALLSTACK_TRACE_MAX_FRAMES> Frames;
-			const uint32 FrameCount = FCallstackXORAndRLE::Uncompress(
-				MakeArrayView(CompressedFrames.GetData(), CompressedFrames.Num()),
-				Frames
-			);
-			if (const uint32 Id = Context.EventData.GetValue<uint32>("CallstackId"))
-			{
-				Provider->AddCallstack(Id, Frames.GetData(), uint8(FrameCount));
-			}
+			CompressionRoute(&FCallstackXORAndRLE::Uncompress);
 		}
 		break;
 
-		case RouteId_CallstackZigZagAndVLE:
+		case RouteId_CallstackDelta7bit:
 		{
-			const TArrayReader<uint8>& CompressedFrames = Context.EventData.GetArray<uint8>("CompressedFrames");
-			TStaticArray<uint64, UE_CALLSTACK_TRACE_MAX_FRAMES> Frames;
-			const uint32 FrameCount = FCallstackZigZagAndVLE::Uncompress(
-				MakeArrayView(CompressedFrames.GetData(), CompressedFrames.Num()),
-				Frames
-			);
-			if (const uint32 Id = Context.EventData.GetValue<uint32>("CallstackId"))
-			{
-				Provider->AddCallstack(Id, Frames.GetData(), uint8(FrameCount));
-			}
+			CompressionRoute(&FCallstackDelta7bit::Uncompress);
+		}
+		break;
+
+		case RouteId_CallstackDeltaVarInt:
+		{
+			CompressionRoute(&FCallstackDeltaVarInt::Uncompress);
 		}
 		break;
 	}
