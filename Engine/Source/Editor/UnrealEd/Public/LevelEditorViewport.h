@@ -753,7 +753,9 @@ protected:
 	UNREALED_API virtual void RedrawAllViewportsIntoThisScene() override;
 
 private:
-	UNREALED_API FTransform CachePreDragActorTransform(const AActor* InActor);
+	// Currently used by a couple friended classes 
+	// TODO: Should probably either rewrite those to not use it, or make some element-based version public
+	UNREALED_API FTransform GetPreDragActorTransform(const AActor* InActor) const;
 
 	/**
 	 * Checks to see the viewports locked actor need updating
@@ -870,8 +872,8 @@ private:
 	 */
 	UNREALED_API bool DropObjectsOnWidget(FSceneView* View, struct FViewportCursorLocation& Cursor, const TArray<UObject*>& DroppedObjects, bool bCreateDropPreview = false);
 
-	/** Project the specified actors into the world according to the current drag parameters */
-	UNREALED_API void ProjectActorsIntoWorld(const TArray<AActor*>& Actors, FViewport* Viewport, const FVector& Drag, const FRotator& Rot);
+	/** Project the specified elements into the world according to the current drag parameters */
+	void ProjectSelectedElementsIntoWorld(FViewport* Viewport, const FVector& Drag, const FRotator& Rot);
 
 	/** Draw additional details for brushes in the world */
 	UNREALED_API void DrawBrushDetails(const FSceneView* View, FPrimitiveDrawInterface* PDI);
@@ -960,12 +962,7 @@ private:
 	/** If currently creating a preview actor. */
 	static UNREALED_API bool bIsDroppingPreviewActor;
 
-	// TODO: Remove this to always use PreDragElementTransforms. That requires modifications to ProjectActorsIntoWorld
-	/** A map of actor locations before a drag operation */
-	mutable TMap<TWeakObjectPtr<const AActor>, FTransform> PreDragActorTransforms;
-
-	/** Map of element locations keyed by their handle. Currently used for the preview drop elements. Should
-	 eventually replace PreDragActorTransforms entirely. */
+	/** Map of element locations before a drag operation, keyed by their handle. */
 	TMap<FTypedElementHandle, FTransform> PreDragElementTransforms;
 
 	/** The elements (from the current selection set) that this viewport can manipulate (eg, via the transform gizmo) */

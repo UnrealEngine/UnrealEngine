@@ -1532,7 +1532,7 @@ bool FSplineComponentVisualizer::HandleInputDelta(FEditorViewportClient* Viewpor
 
 	// It's tough to port the actor "surface snapping" toggle behavior here because the original code only works on actors
 	// and involves things like keeping track of last transform, snapping to surface even if moving in a different plane, etc
-	// (see FLevelEditorViewportClient::ProjectActorsIntoWorld). However we can at least support the limited but useful case
+	// (see FLevelEditorViewportClient::ProjectSelectedElementsIntoWorld). However we can at least support the limited but useful case
 	// of trying to drag points around by the ball of the widget.
 	const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
 	const float SnapOffsetExtent = (ViewportSettings->SnapToSurface.bEnabled) ? (ViewportSettings->SnapToSurface.SnapOffsetExtent) : (0.0f);

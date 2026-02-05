@@ -101,7 +101,7 @@ void FActorElementLevelEditorViewportInteractionCustomization::ModifyScale(AActo
 
 		const FBox LocalBox = InActor->GetComponentsBoundingBox(true);
 		const FVector ScaledExtents = LocalBox.GetExtent() * CurrentScale;
-		const FTransform PreDragTransform = GetMutableLevelEditorViewportClient()->CachePreDragActorTransform(InActor);
+		const FTransform PreDragTransform = GetMutableLevelEditorViewportClient()->GetPreDragActorTransform(InActor);
 
 		FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale(PreDragTransform.GetScale3D(), InDragAxis, CurrentScale, ScaledExtents, ScaleDelta, bCheckSmallExtent);
 

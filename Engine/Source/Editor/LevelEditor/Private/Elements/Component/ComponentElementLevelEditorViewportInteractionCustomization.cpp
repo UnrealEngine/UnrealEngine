@@ -94,7 +94,7 @@ void FComponentElementLevelEditorViewportInteractionCustomization::GizmoManipula
 void FComponentElementLevelEditorViewportInteractionCustomization::ModifyScale(USceneComponent* InComponent, const EAxisList::Type InDragAxis, FVector& ScaleDelta)
 {
 	AActor* Actor = InComponent->GetOwner();
-	const FTransform PreDragTransform = GetMutableLevelEditorViewportClient()->CachePreDragActorTransform(Actor);
+	const FTransform PreDragTransform = GetMutableLevelEditorViewportClient()->GetPreDragActorTransform(Actor);
 	const FBox LocalBox = Actor->GetComponentsBoundingBox(true);
 	const FVector ScaledExtents = LocalBox.GetExtent() * InComponent->GetRelativeScale3D();
 
