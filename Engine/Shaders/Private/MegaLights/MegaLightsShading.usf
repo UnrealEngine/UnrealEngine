@@ -364,31 +364,37 @@ void ShadeLightSamplesCS(
 											TransmissionDistance /= float(NumTransmissionSamples);
 											LightAttenuation.z = SurfaceVisibility / float(NumTransmissionSamples);
 
-											float MaterialDepthScale = 1.f;
-											float MaterialOpacity = 1.f;
+											float MaterialDepthScale = 1.0;
+											float MaterialOpacity = 1.0;
+											bool bHasTransmissionProfile = false;
+
 											#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 1
-											const uint SSSType = BSDF_GETSSSTYPE(Material.BSDF);
-											const bool bHasTransmissionProfile = SSSType == SSS_TYPE_DIFFUSION_PROFILE || SSSType == SSS_TYPE_DIFFUSION;
-											if (bHasTransmissionProfile)
 											{
-												const FTransmissionProfileParams TransmissionParams = GetSubstrateSubsurfaceTransmissionProfileParams(SSSType, Material.SSSHeader);
-												MaterialDepthScale = TransmissionParams.ExtinctionScale * 3.1f;
-											}
-											else
-											{
-												MaterialOpacity = min(SubstrateSubSurfaceHeaderGetWrapOpacity(Material.SSSHeader), 0.99f);
+												const uint SSSType = BSDF_GETSSSTYPE(Material.BSDF);
+												bHasTransmissionProfile = SSSType == SSS_TYPE_DIFFUSION_PROFILE || SSSType == SSS_TYPE_DIFFUSION;
+												if (bHasTransmissionProfile)
+												{
+													const FTransmissionProfileParams TransmissionParams = GetSubstrateSubsurfaceTransmissionProfileParams(SSSType, Material.SSSHeader);
+													MaterialDepthScale = TransmissionParams.ExtinctionScale * 3.1f;
+												}
+												else
+												{
+													MaterialOpacity = min(SubstrateSubSurfaceHeaderGetWrapOpacity(Material.SSSHeader), 0.99f);
+												}
 											}
 											#else
-											const bool bHasTransmissionProfile = Material.GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE;
-											if (bHasTransmissionProfile)
 											{
-												// Follow CalculateEncodedOpticalDepth() computations
-												const FTransmissionProfileParams TransmissionParams = GetTransmissionProfileParams(ExtractSubsurfaceProfileInt(Material.GBuffer));
-												MaterialDepthScale = TransmissionParams.ExtinctionScale * 3.1f;
-											}
-											else
-											{
-												MaterialOpacity = SubsurfaceDensityFromOpacity(Material.GBuffer.CustomData.a);
+												bHasTransmissionProfile = Material.GBuffer.ShadingModelID == SHADINGMODELID_SUBSURFACE_PROFILE;
+												if (bHasTransmissionProfile)
+												{
+													// Follow CalculateEncodedOpticalDepth() computations
+													const FTransmissionProfileParams TransmissionParams = GetTransmissionProfileParams(ExtractSubsurfaceProfileInt(Material.GBuffer));
+													MaterialDepthScale = TransmissionParams.ExtinctionScale * 3.1f;
+												}
+												else
+												{
+													MaterialOpacity = SubsurfaceDensityFromOpacity(Material.GBuffer.CustomData.a);
+												}
 											}
 											#endif
 
@@ -399,8 +405,7 @@ void ShadeLightSamplesCS(
 											}
 											else
 											{
-												float SubsurfaceDensity = SubsurfaceDensityFromOpacity(MaterialOpacity);
-												LightAttenuation.w = GetSubSurfaceTransmission(TransmissionDistance, SubsurfaceDensity);
+												LightAttenuation.w = GetSubSurfaceTransmission(TransmissionDistance, MaterialOpacity);
 											}
 										}
 									}
