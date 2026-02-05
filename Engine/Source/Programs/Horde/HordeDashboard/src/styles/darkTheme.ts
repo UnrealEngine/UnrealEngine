@@ -263,7 +263,7 @@ export const darkTheme = createTheme({
                 },
                 root: {
                     selectors: {
-                        "&:not(.is-checked):hover .ms-Checkbox-checkbox": {
+                        "&:not(.is-checked):not(.is-disabled):hover .ms-Checkbox-checkbox": {
                             borderColor: `${checkboxBorderHoverColor} !important`,
                         },
                         "&.is-disabled .ms-Checkbox-checkbox": {
