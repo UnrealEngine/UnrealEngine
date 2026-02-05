@@ -13,6 +13,7 @@
 #include "Types/UIFWidgetTree.h"
 #include "Types/UIFWidgetOwner.h"
 #include "Types/UIFWidgetTreeOwner.h"
+#include "UIFLog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UIFWidget)
 
@@ -232,6 +233,17 @@ void UUIFrameworkWidget::LocalCreateUMGWidget(IUIFrameworkWidgetTreeOwner* InOwn
 				LocalOnUMGWidgetCreated();
 			}
 		}
+
+		if (LocalUMGWidget)
+		{
+			UE_LOG(LogUIFramework, VeryVerbose, TEXT("UMG Widget object %s created on the client."), *LocalUMGWidget->GetName());
+
+		}
+		else
+		{ 
+			UE_LOG(LogUIFramework, VeryVerbose, TEXT("No UMG Widget object was created for widget ID  '%" INT64_FMT "'."), Id.GetKey());
+		}
+
 	}
 
 	if (bDidCreateWidgetPtr)
