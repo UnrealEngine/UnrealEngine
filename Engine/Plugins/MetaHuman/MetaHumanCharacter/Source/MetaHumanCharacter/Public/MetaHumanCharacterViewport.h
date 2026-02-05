@@ -134,8 +134,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	bool bShowFaceBones = false;
 
+	UPROPERTY(EditAnywhere, Category = "Viewport", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	float FaceBoneSize = 1.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	bool bShowBodyBones = false;
+
+	UPROPERTY(EditAnywhere, Category = "Viewport", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	float BodyBoneSize = 1.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	bool bShowFaceNormals = false;

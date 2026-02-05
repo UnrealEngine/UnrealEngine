@@ -669,6 +669,7 @@ void PopulateDebugSubmenu(UToolMenu* InMenu)
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.Padding(5.0f, 1.0f)
+		.AutoHeight()
 		[
 			SNew(SCheckBox)
 			.Padding(5.0f)
@@ -708,18 +709,57 @@ void PopulateDebugSubmenu(UToolMenu* InMenu)
 				[
 					SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowBonesOnFace", "Bones"))
 				]
-				
 			]
+			
+		]
+		+SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(5.0f, 1.0f)
+		[
+			SNew(SSlider)
+			.Visibility_Lambda([WeakMetaHumanCharacterEditorViewport]() -> EVisibility
+			{
+				if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+				{
+					UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+					return MetaHumanCharacter->ViewportSettings.bShowFaceBones? EVisibility::Visible : EVisibility::Collapsed;
+				}
+				return EVisibility::Collapsed;
+			})
+			.Value_Lambda([WeakMetaHumanCharacterEditorViewport]() -> float
+			{
+				float BoneSize = 1.f;	
+				if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+				{
+					UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+					BoneSize = MetaHumanCharacter->ViewportSettings.FaceBoneSize;
+				}
+
+				return BoneSize;
+			})
+			.OnValueChanged_Lambda([WeakMetaHumanCharacterEditorViewport](float InValue)
+			{
+				if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+				{
+					UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+					MetaHumanCharacter->ViewportSettings.FaceBoneSize = InValue;
+
+					MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->ShowFaceBonesOnCharacter(true);
+				}
+			}
+			)
 		]
 		,
 		FText(),
 		true
-	));
+		));
+
 
 	BodyDebugOptionsSection.AddEntry(FToolMenuEntry::InitWidget(
 		NAME_None,
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
+		.AutoHeight()
 		.Padding(5.0f,1.0)
 		[
 			SNew(SCheckBox)
@@ -762,6 +802,43 @@ void PopulateDebugSubmenu(UToolMenu* InMenu)
 					SNew(STextBlock).Text(LOCTEXT("DebugSubmenuShowBonesOnBody", "Bones"))
 				]
 			]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(5.0f, 1.f)
+		[
+			SNew(SSlider)
+				.Visibility_Lambda([WeakMetaHumanCharacterEditorViewport]() -> EVisibility
+					{
+						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+						{
+							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+							return MetaHumanCharacter->ViewportSettings.bShowBodyBones ? EVisibility::Visible : EVisibility::Collapsed;
+						}
+						return EVisibility::Collapsed;
+					})
+				.Value_Lambda([WeakMetaHumanCharacterEditorViewport]() -> float
+					{
+						float BoneSize = 1.f;
+						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+						{
+							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+							BoneSize = MetaHumanCharacter->ViewportSettings.BodyBoneSize;
+						}
+
+						return BoneSize;
+					})
+				.OnValueChanged_Lambda([WeakMetaHumanCharacterEditorViewport](float InValue)
+					{
+						if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+						{
+							UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
+							MetaHumanCharacter->ViewportSettings.BodyBoneSize = InValue;
+
+							MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->ShowBodyBonesOnCharacter(true);
+						}
+					}
+				)
 		]
 		,
 		FText(),

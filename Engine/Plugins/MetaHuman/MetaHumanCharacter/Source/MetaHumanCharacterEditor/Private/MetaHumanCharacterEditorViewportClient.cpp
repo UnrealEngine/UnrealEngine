@@ -20,6 +20,7 @@
 #include "MetaHumanCharacterEditorActor.h"
 #include "MetaHumanCharacterEnvironmentLightRig.h"
 #include "Animation/DebugSkelMeshComponent.h"
+#include "Containers/Ticker.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorViewportClient"
 
@@ -270,10 +271,16 @@ void FMetaHumanCharacterViewportClient::SwitchProjection(EMetaHumanCharacterProj
 		{
 			if(WeakCharacter.IsValid())
 			{
-				WeakCharacter.Pin()->ViewportSettings.CameraMode = EMetaHumanCharacterProjectionMode::Perspective;
+				UMetaHumanCharacter* Character = WeakCharacter.Get();
+				Character->ViewportSettings.CameraMode = EMetaHumanCharacterProjectionMode::Perspective;
 				SetViewportType(LVT_Perspective);
 				FocusOnFace(0.75f, FVector{ 0, 0, 0.4 }, /*bInInstant*/false);
 				ToggleOrbitCamera(true);
+				
+				if(Character->ViewportSettings.RenderingQuality == EMetaHumanCharacterRenderingQuality::Epic)
+				{
+					EngineShowFlags.SetGlobalIllumination(true);
+				}
 			}
 		}
 		else
@@ -281,9 +288,15 @@ void FMetaHumanCharacterViewportClient::SwitchProjection(EMetaHumanCharacterProj
 			if(WeakCharacter.IsValid())
 			{
 				ToggleOrbitCamera(false);
-				WeakCharacter.Pin()->ViewportSettings.CameraMode = EMetaHumanCharacterProjectionMode::Orthographic;
+				UMetaHumanCharacter* Character = WeakCharacter.Get();
+				Character->ViewportSettings.CameraMode = EMetaHumanCharacterProjectionMode::Orthographic;
 				SetOrthoView(WeakCharacter.Pin()->ViewportSettings.OrthoView);
 				SetOrthoZoom(FMath::Clamp(GetOrthoZoom(), 250.f, 200000.f));
+
+				if (Character->ViewportSettings.RenderingQuality == EMetaHumanCharacterRenderingQuality::Epic)
+				{
+					EngineShowFlags.SetGlobalIllumination(true);
+				}
 			}
 		}
 	}
@@ -424,7 +437,7 @@ void FMetaHumanCharacterViewportClient::ChangeRenderQuality(EMetaHumanCharacterR
 			EngineShowFlags.SetDynamicShadows(true);
 			EngineShowFlags.SetSubsurfaceScattering(true);
 			EngineShowFlags.SetGlobalIllumination(true);
-			EngineShowFlags.SetLumenGlobalIllumination(true);
+			EngineShowFlags.SetLumenGlobalIllumination(false);
 			EngineShowFlags.SetLumenReflections(true);
 
 			SetPreviewingScreenPercentage(true);
@@ -535,6 +548,10 @@ void FMetaHumanCharacterViewportClient::DrawInfos(FCanvas* InCanvas, const FText
 void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
 {
 	FEditorViewportClient::Draw(InViewport, InCanvas);
+
+	const FRotator ViewRot = GetViewRotation();
+
+	DrawAxes(InViewport, InCanvas, &ViewRot, EAxisList::XYZ );
 
 	const UMetaHumanCharacter* Character = WeakCharacter.Get();
 	const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
@@ -737,9 +754,23 @@ void FMetaHumanCharacterViewportClient::ShowBodyBonesOnCharacter(const bool InDr
 
 void FMetaHumanCharacterViewportClient::DrawDebugBones(const USkeletalMeshComponent* MetaHumanSkeletalMeshComponent, bool bIsFaceComponent, FPrimitiveDrawInterface* PDI)
 {
+	const UMetaHumanCharacter* Character = WeakCharacter.Get();
+	float BoneSize = 1.f;
+	if(Character)
+	{
+		if(bIsFaceComponent)
+		{
+			BoneSize = Character->ViewportSettings.FaceBoneSize;
+		}
+		else
+		{
+			BoneSize = Character->ViewportSettings.BodyBoneSize;
+		}
+	}
+
 	FSkelDebugDrawConfig DrawConfig;
 	DrawConfig.BoneDrawMode = EBoneDrawMode::All;
-	DrawConfig.BoneDrawSize = 1.0f;
+	DrawConfig.BoneDrawSize = BoneSize;
 	DrawConfig.bForceDraw = true;
 	DrawConfig.bAddHitProxy = false;
 	DrawConfig.bUseMultiColorAsDefaultColor = true;
@@ -778,7 +809,6 @@ void FMetaHumanCharacterViewportClient::DrawDebugBones(const USkeletalMeshCompon
 	{	
 		TArray<FTransform> OverrideDebugBodyTransforms;
 		
-		const UMetaHumanCharacter* Character = WeakCharacter.Get();
 		if (Character)
 		{
 			if (const TSharedRef<FMetaHumanCharacterEditorData>* MetaHumanCharacterEditorData = UMetaHumanCharacterEditorSubsystem::Get()->GetMetaHumanCharacterEditorData(Character))

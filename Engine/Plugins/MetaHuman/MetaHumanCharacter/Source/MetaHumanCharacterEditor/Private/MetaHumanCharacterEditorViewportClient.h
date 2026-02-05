@@ -84,6 +84,9 @@ private:
 
 	void DrawInfos(FCanvas* InCanvas, const FText& Title, const TArray<TPair<FText, FText>>& Infos, const FDrawInfoOptions& InDrawInfoOptions) const;
 
+	/** This function is used to force ViewportClient to tick becease when enabling Normals/Tangents/Binormals we need more than 1 tick for these to show on MH */
+	void ForceTicks(uint32 NumberOfTicks);
+
 private:
 	/** Flag whether an initial viewport camera framing has been performed. */
 	bool bIsViewportFramed;
