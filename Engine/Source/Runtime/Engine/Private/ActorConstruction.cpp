@@ -20,7 +20,6 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
-#include "EditorWidgetFocusUtils.h"
 #else
 #include "Engine/World.h"
 #include "UObject/Package.h"
@@ -248,7 +247,6 @@ bool AActor::HasNonTrivialUserConstructionScript() const
 	}
 	return false;
 }
-
 
 #if WITH_EDITOR
 void AActor::RerunConstructionScripts()
@@ -577,9 +575,6 @@ void AActor::RerunConstructionScripts()
 			}
 		}
 
-		using namespace WidgetFocusRestorationUtils;
-		TOptional<FFocusedWidgetData> FocusedWidgetData = GetFocusedWidgetData();
-		
 		// Destroy existing components
 		DestroyConstructedComponents();
 
@@ -800,8 +795,6 @@ void AActor::RerunConstructionScripts()
 		{
 			CurrentTransactionAnnotation = nullptr;
 		}
-
-		RestoreFocusedWidget(FocusedWidgetData);
 
 		// Remove the name to SCS node maps now that we're done constructing
 		for (const UBlueprintGeneratedClass* BPClass : ParentBPClassStack)
