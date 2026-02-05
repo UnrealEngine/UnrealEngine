@@ -10,6 +10,7 @@
 #include "WorldPartition/DataLayer/ExternalDataLayerAsset.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerInstance.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerManager.h"
+#include "WorldPartition/HLOD/HLODActor.h"
 #include "DataLayer/DataLayerEditorSubsystem.h"
 #include "DataLayer/ExternalDataLayerFactory.h"
 #include "UObject/StrongObjectPtr.h"
@@ -33,6 +34,7 @@ UGameFeatureActionConvertContentBundleWorldPartitionBuilder::UGameFeatureActionC
 	: Super(ObjectInitializer)
 	, bReportOnly(false)
 	, bRemoveContentBundleAction(false)
+	, bDeleteHLODs(false)
 {}
 
 bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::PreRun(UWorld* World, FPackageSourceControlHelper& PackageHelper)
@@ -45,6 +47,7 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::PreRun(UWorld*
 	DestinationFolder = DestFolderPtr ? *DestFolderPtr : FString();
 	bReportOnly = Switches.Contains(TEXT("ReportOnly"));
 	bRemoveContentBundleAction = Switches.Contains(TEXT("RemoveContentBundleAction"));
+	bDeleteHLODs = Switches.Contains(TEXT("DeleteHLODs"));
 
 	if (FString const* ContentBundlesToConvertString = CommandLineParams.Find(TEXT("ContentBundles")))
 	{
@@ -240,6 +243,13 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::RunInternal(UW
 			PackagesToSave.Add(EDLWorldDataLayers->GetPackage());
 		}
 
+		// In case we want to delete HLODs
+		TArray<UClass*> HLODActorClasses =
+		{
+			AWorldPartitionHLOD::StaticClass(),
+			FindObject<UClass>(nullptr, TEXT("/Script/Engine.SpatialHashRuntimeGridInfo"))
+		};
+
 		TArray<FGuid> ConvertedActorGuids;
 		TArray<FWorldPartitionReference> ActorReferences;
 		bool bContentBundleActorConversionSuccess = true;
@@ -258,6 +268,20 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::RunInternal(UW
 			AActor* Actor = ActorRef.GetActor();
 			UPackage* OldActorPackage = Actor->GetExternalPackage();
 			ResetLoaders(OldActorPackage);
+
+			// Content bundles can contain HLODs, and since their names are partly based on the content bundle they were in, moving/renaming them over in an EDL is not straightforward.
+			// It's easier to delete them and let the automated nightly recreate them properly.
+			// Only need to use this option if a HLOD is preventing FExternalDataLayerHelper::MoveActorsToExternalDataLayer from succeeding, and you want to avoid a manual Remove HLOD step
+			if (bDeleteHLODs)
+			{
+				if (HLODActorClasses.FindByPredicate([ActorClass = Actor->GetClass()](const UClass* HLODClass) { return ActorClass->IsChildOf(HLODClass); }))
+				{
+					PackagesToDelete.Add(Actor->GetExternalPackage());
+					ConvertedActorGuids.Add(It->GetGuid());
+					UE_LOG(LogConvertContentBundleBuilder, Log, TEXT("Deleted HLOD-related Actor %s."), *Actor->GetFullName());
+					continue;
+				}
+			}
 
 			FText FailureReason;
 			if (!FExternalDataLayerHelper::MoveActorsToExternalDataLayer({ Actor }, ExternalDataLayerInstance, &FailureReason))
@@ -423,3 +447,4 @@ UExternalDataLayerAsset* UGameFeatureActionConvertContentBundleWorldPartitionBui
 	}
 	return NewExternalDataLayerAsset;
 }
+
