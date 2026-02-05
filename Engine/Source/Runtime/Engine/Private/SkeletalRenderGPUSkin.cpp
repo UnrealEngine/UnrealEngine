@@ -980,14 +980,14 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 				}
 
 				MorphVertexBuffer = &LOD.MorphVertexBufferPool->GetMorphVertexBufferForWriting();
+				MorphVertexBuffer->SectionIds = DynamicData->SectionIdsUseByActiveMorphTargets;
 
 				// Force an update if this is the first use of the buffer
 				if (!MorphVertexBuffer->bHasBeenUpdated)
 				{
 					bMorphNeedsUpdate = true;
 				}
-			MorphVertexBuffer->SectionIds = DynamicData->SectionIdsUseByActiveMorphTargets;
-			
+
 				if (bMorphNeedsUpdate)
 				{
 					LOD.MorphVertexBufferPool->SetUpdatedFrameNumber(BoneTransformFrameNumber);
