@@ -110,7 +110,10 @@ protected:
 				.Padding(4.f, 2.f, 40.f, 2.f)
 				[
 					SNew(SMetaHumanCharacterEditorComboBox<TEnum>)
-					.InitiallySelectedItem(SelectedItem)
+					.CurrentValue_Lambda([this, Property, PropertyContainerPtr]()
+					{
+						return GetEnumPropertyValue<TEnum>(Property, PropertyContainerPtr);
+					})
 					.OnSelectionChanged(this, &SMetaHumanCharacterEditorToolView::OnEnumPropertyValueChanged, Property, PropertyContainerPtr)
 				]
 			]
@@ -181,7 +184,28 @@ protected:
 	bool GetBoolPropertyValue(FProperty* Property, void* PropertyContainerPtr) const;
 
 	/** Gets the value of the given Enum or Byte Property, if valid. */
-	uint64 GetEnumPropertyValue(FProperty* Property, void* PropertyContainerPtr) const;
+	template<typename TEnum>
+	TEnum GetEnumPropertyValue(FProperty* Property, void* PropertyContainerPtr) const
+	{
+		static_assert(std::is_enum_v<TEnum>, "TEnum must be an enum type");
+		using UnderT = std::underlying_type_t<TEnum>;
+
+		uint64 PropertyValue = 0;
+
+		if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
+		{
+			const FNumericProperty* UnderlyingProp = EnumProperty->GetUnderlyingProperty();
+			const void* ValuePtr = EnumProperty->ContainerPtrToValuePtr<void>(PropertyContainerPtr);
+			PropertyValue = UnderlyingProp->GetUnsignedIntPropertyValue(ValuePtr);
+		}
+		else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
+		{
+			const void* ValuePtr = ByteProperty->ContainerPtrToValuePtr<void>(PropertyContainerPtr);
+			PropertyValue = ByteProperty->GetPropertyValue(ValuePtr);
+		}
+
+		return static_cast<TEnum>(static_cast<UnderT>(PropertyValue));
+	}
 
 	/** Gets the value of the given Color Property, if valid. */
 	FLinearColor GetColorPropertyValue(FProperty* Property, void* PropertyContainerPtr) const;

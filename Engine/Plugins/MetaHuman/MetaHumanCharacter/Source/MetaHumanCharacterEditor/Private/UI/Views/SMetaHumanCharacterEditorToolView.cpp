@@ -701,25 +701,6 @@ bool SMetaHumanCharacterEditorToolView::GetBoolPropertyValue(FProperty* Property
 	return PropertyValue;
 }
 
-uint64 SMetaHumanCharacterEditorToolView::GetEnumPropertyValue(FProperty* Property, void* PropertyContainerPtr) const
-{
-	uint64 PropertyValue = 0;
-
-	if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
-	{
-		FNumericProperty* UnderlyingProp = EnumProperty->GetUnderlyingProperty();
-		void* ValuePtr = EnumProperty->ContainerPtrToValuePtr<void>(PropertyContainerPtr);
-		PropertyValue = UnderlyingProp->GetUnsignedIntPropertyValue(ValuePtr);
-	}
-	else if (FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
-	{
-		void* ValuePtr = ByteProperty->ContainerPtrToValuePtr<void>(PropertyContainerPtr);
-		PropertyValue = ByteProperty->GetPropertyValue(ValuePtr);
-	}
-
-	return PropertyValue;
-}
-
 FLinearColor SMetaHumanCharacterEditorToolView::GetColorPropertyValue(FProperty* Property, void* PropertyContainerPtr) const
 {
 	FLinearColor PropertyValue = FLinearColor::White;

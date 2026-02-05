@@ -295,7 +295,10 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubTo
 				.Padding(4.f, 2.f)
 				[
 					SAssignNew(TeethEditablePropertyComboBox, SMetaHumanCharacterEditorComboBox<EMetaHumanCharacterTeethPropertyType>)
-					.InitiallySelectedItem(HeadModelProperties->EditableProperty)
+					.CurrentValue_Lambda([this, EditablePropertyProperty, HeadModelProperties]()
+					{
+						return GetEnumPropertyValue<EMetaHumanCharacterTeethPropertyType>(EditablePropertyProperty, HeadModelProperties);
+					})
 					.OnSelectionChanged(this, &SMetaHumanCharacterEditorHeadModelToolView::OnTeethEditablePropertyValueChanged, EditablePropertyProperty, static_cast<void*>(HeadModelProperties))
 				]
 

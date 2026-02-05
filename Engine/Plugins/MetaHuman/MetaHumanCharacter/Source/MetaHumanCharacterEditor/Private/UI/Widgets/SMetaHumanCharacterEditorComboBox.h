@@ -18,8 +18,10 @@ public:
 	
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorComboBox<TEnum>) {}
 
-		/** The initially selected item of the Combo Box. */
-		SLATE_ATTRIBUTE(TEnum, InitiallySelectedItem)
+		/** The currently selected item of the Combo Box.
+		 * Note: This will also be used as InitiallySelectedItem during Construct
+		 */
+		SLATE_ATTRIBUTE(TEnum, CurrentValue)
 
 		/** Called when the selection of the Combo Box has changed. */
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
@@ -30,14 +32,14 @@ public:
 	void Construct(const typename SMetaHumanCharacterEditorComboBox<TEnum>::FArguments& InArgs)
 	{
 		OnSelectionChanged = InArgs._OnSelectionChanged;
+		CurrentValue = InArgs._CurrentValue;
 		ComboBoxOptions = GetEnumOptions();
 
+		check(CurrentValue.IsSet());
 		check(OnSelectionChanged.IsBound());
 		check(!ComboBoxOptions.IsEmpty());
 
-		const TEnum InitiallySelectedItem = InArgs._InitiallySelectedItem.IsSet() ? InArgs._InitiallySelectedItem.Get() : static_cast<TEnum>(0);
-
-		TSharedPtr<TEnum> InitialItem = nullptr;
+		TSharedPtr<TEnum> InitiallySelectedItem = nullptr;
 		for (const TSharedPtr<TEnum>& ItemPtr : ComboBoxOptions)
 		{
 			if (!ItemPtr.IsValid())
@@ -46,22 +48,18 @@ public:
 			}
 
 			const TEnum Item = *ItemPtr.Get();
-			if (Item == InitiallySelectedItem)
+			if (Item == CurrentValue.Get())
 			{
-				InitialItem = ItemPtr;
+				InitiallySelectedItem = ItemPtr;
+				break;
 			}
-		}
-
-		if (!InitialItem)
-		{
-			InitialItem = ComboBoxOptions[0];
 		}
 
 		ChildSlot
 			[
 				SAssignNew(ComboBox, SComboBox<TSharedPtr<TEnum>>)
 				.OptionsSource(&ComboBoxOptions)
-				.InitiallySelectedItem(InitialItem)
+				.InitiallySelectedItem(InitiallySelectedItem)
 				.OnGenerateWidget(this, &SMetaHumanCharacterEditorComboBox::OnGenerateWidget)
 				.OnSelectionChanged(this, &SMetaHumanCharacterEditorComboBox::OnComboBoxSelectionChanged)
 				.IsEnabled(InArgs._IsEnabled)
@@ -74,8 +72,8 @@ public:
 			];
 	}
 
-	/** Gets the Enum name by the given index. */
-	void SetSelectedItem(TEnum InItem) const
+	/** Sets the selected combo box item and executes selection change callback if bound and bExecuteOnSelectionChanged is true */
+	void SetSelectedItem(TEnum InItem, const bool bExecuteOnSelectionChanged = true) const
 	{
 		TSharedPtr<TEnum> ItemToSelect = nullptr;
 		for (const TSharedPtr<TEnum>& ItemPtr : ComboBoxOptions)
@@ -89,6 +87,7 @@ public:
 			if (Item == InItem)
 			{
 				ItemToSelect = ItemPtr;
+				break;
 			}
 		}
 
@@ -97,7 +96,10 @@ public:
 			if (ComboBox->GetSelectedItem() != ItemToSelect)
 			{
 				ComboBox->SetSelectedItem(ItemToSelect);
-				OnSelectionChanged.ExecuteIfBound(static_cast<FEnumType>(InItem));
+				if (bExecuteOnSelectionChanged)
+				{
+					OnSelectionChanged.ExecuteIfBound(static_cast<FEnumType>(InItem));
+				}
 			}
 		}
 	}
@@ -174,8 +176,20 @@ private:
 		}
 	}
 
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
+	{
+		if (!ComboBox->GetSelectedItem().IsValid() || CurrentValue.Get() != *ComboBox->GetSelectedItem().Get())
+		{
+			// Since we are only updating the combo box selected item view as a result of property update aka CurrentValue, 
+			// we don't need to execute OnSelectionChanged
+			SetSelectedItem(CurrentValue.Get(), /* bExecuteOnSelectionChanged */ false);
+		}
+	}
+
 	/** The delegate to execute when the selection of the Combo Box has changed. */
 	FOnSelectionChanged OnSelectionChanged;
+	
+	TAttribute<TEnum> CurrentValue;
 
 	/** The array of Combo Box options. */
 	TArray<TSharedPtr<TEnum>> ComboBoxOptions;
