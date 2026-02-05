@@ -88,34 +88,43 @@ extern int32 GIasHttpConcurrentRequests;
 
 ////////////////////////////////////////////////////////////////////////////////
 static FOnDemandImmediateAnalyticHandler OnDemandImmediateAnalyticEventHandler;
+static TArray<FOnDemandImmediateAnalytic> QueuedOnDemandImmediateAnalyticEventStartupEvents;
 static FMutex OnDemandImmediateAnalyticEventHandlerMutex;
 void OnDemandSetImmediateAnalyticHandler(FOnDemandImmediateAnalyticHandler&& EventHandler)
 {
 	TUniqueLock Lock(OnDemandImmediateAnalyticEventHandlerMutex);
 	OnDemandImmediateAnalyticEventHandler = MoveTemp(EventHandler);
+
+	if (OnDemandImmediateAnalyticEventHandler.EventHandler)
+	{
+		if (GIaxImmediateAnalyticsChance > 0.0f && FMath::FRand() <= GIaxImmediateAnalyticsChance)
+		{
+			for (FOnDemandImmediateAnalytic& QueuedEvent : QueuedOnDemandImmediateAnalyticEventStartupEvents)
+			{
+				OnDemandImmediateAnalyticEventHandler.EventHandler(MoveTemp(QueuedEvent));
+			}
+		}
+
+		QueuedOnDemandImmediateAnalyticEventStartupEvents.Empty();
+	}
 }
 
 static void SendImmediateAnalytic(FOnDemandImmediateAnalytic&& Event)
 {
-	// FSafeHandler avoids racing with OnDemandSetImmediateAnalyticHandler.
-	// The handler should be set once before any event is sent.
-	struct FSafeHandler
-	{
-		FSafeHandler()
-		{
-			TUniqueLock Lock(OnDemandImmediateAnalyticEventHandlerMutex);
-			EventHandler = MoveTemp(OnDemandImmediateAnalyticEventHandler.EventHandler);
-		}
-
-		TUniqueFunction<void(FOnDemandImmediateAnalytic)> EventHandler;
-	};
-
 	if (GIaxImmediateAnalyticsChance > 0.0f && FMath::FRand() <= GIaxImmediateAnalyticsChance)
 	{
-		static FSafeHandler SafeHandler;
-		if (SafeHandler.EventHandler)
+		TUniqueLock Lock(OnDemandImmediateAnalyticEventHandlerMutex);
+
+		if (OnDemandImmediateAnalyticEventHandler.EventHandler)
 		{
-			SafeHandler.EventHandler(MoveTemp(Event));
+			OnDemandImmediateAnalyticEventHandler.EventHandler(MoveTemp(Event));
+		}
+		else
+		{
+			if (ensure(QueuedOnDemandImmediateAnalyticEventStartupEvents.Num() < 16))
+			{
+				QueuedOnDemandImmediateAnalyticEventStartupEvents.Add(MoveTemp(Event));
+			}
 		}
 	}
 }
