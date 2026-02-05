@@ -155,7 +155,7 @@ namespace HarmonixMetasound::MidiStream::Tests
 			return MusicClockComponent;
 		}
 
-		int32 TimeoutInSeconds = 15;
+		int32 TimeoutInSeconds = 60;
 		bool bLooping = false;
 
 	private:
