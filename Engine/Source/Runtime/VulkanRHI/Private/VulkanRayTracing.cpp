@@ -846,7 +846,7 @@ FVulkanRayTracingShaderTable::FVulkanRayTracingShaderTable(FRHICommandListBase& 
 				Alloc.Region.size = Alloc.HandleCount * (uint32)GVulkanRayTracingMaxShaderGroupStride;
 
 				// Host buffer
-				Alloc.HostBuffer.SetNumUninitialized(Alloc.Region.size);
+				Alloc.HostBuffer.SetNumZeroed(Alloc.Region.size);
 			}
 		};
 
