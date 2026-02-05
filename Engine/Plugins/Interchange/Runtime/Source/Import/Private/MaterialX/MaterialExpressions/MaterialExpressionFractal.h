@@ -3,19 +3,20 @@
 
 #include "Materials/MaterialExpression.h"
 
-#include "MaterialExpressionFractal3D.generated.h"
+#include "MaterialExpressionFractal.generated.h"
 
 /**
- * Zero-centered 3D Fractal noise in 1, 2, 3 or 4 channels, created by summing several
- * octaves of 3D Perlin noise, increasing the frequency and decreasing the amplitude at each octave.
+ * Zero-centered 2D or 3D Fractal noise in 1, 2, 3 or 4 channels, created by summing several
+ * octaves of 2D or 3D Perlin noise, increasing the frequency and decreasing the amplitude at each octave.
+ * Defaulting to a fractal 3D. Inputting a 2D vector will create a fractal 2D.
  */
 
 UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, meta = (Private))
-class UMaterialExpressionMaterialXFractal3D : public UMaterialExpression
+class UMaterialExpressionMaterialXFractal : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
 
-	/** The name of a vector3-type node specifying the 3D position at which the noise is evaluated. By default the vector is in local space*/
+	/** The 3D position at which the noise is evaluated. By default the vector is in local space*/
 	UPROPERTY()
 	FExpressionInput Position;	
 
@@ -70,6 +71,11 @@ class UMaterialExpressionMaterialXFractal3D : public UMaterialExpression
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	virtual FName GetInputName(int32 InputIndex) const override;
+	virtual void GetConnectorToolTip(int32 InputIndex, int32 OutputIndex, TArray<FString>& OutToolTip) override;
+
+private:
+	bool bFractal2dType = false;
 #endif
 	//~ End UMaterialExpressionMaterialX Interface
 };

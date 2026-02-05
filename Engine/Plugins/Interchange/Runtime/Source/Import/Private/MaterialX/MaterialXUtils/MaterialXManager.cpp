@@ -76,6 +76,7 @@ FMaterialXManager::FMaterialXManager()
 	   {{TEXT(""),                            TEXT("value2")},      ExpressionInput(UE::Expressions::Inputs::B)},
 	   {{mx::Category::Atan2,                 TEXT("iny")},         ExpressionInput(UE::Expressions::Inputs::Y)},
 	   {{mx::Category::Atan2,                 TEXT("inx")},         ExpressionInput(UE::Expressions::Inputs::X)},
+	   {{mx::Category::Fractal2D,             TEXT("texcoord")},    ExpressionInput(UE::Expressions::Inputs::Position)},
 	   {{mx::Category::HeightToNormal,        TEXT("scale")},       ExpressionInput(*UE::Interchange::Materials::Standard::Nodes::NormalFromHeightMap::Inputs::Intensity.ToString())},
 	   {{mx::Category::IfGreater,             TEXT("in1")},         ExpressionInput(UE::Expressions::Inputs::AGreaterThanB)},
 	   {{mx::Category::IfGreater,             TEXT("in2")},         ExpressionInput(UE::Expressions::Inputs::ALessThanB)},     //another input is added for the case 'equal', see ConnectIfGreater
@@ -188,8 +189,6 @@ FMaterialXManager::FMaterialXManager()
 		{mx::Category::RampTB,       UE::Expressions::Names::MaterialXRampTopBottom},
 		{mx::Category::SplitLR,      UE::Expressions::Names::MaterialXSplitLeftRight},
 		{mx::Category::SplitTB,      UE::Expressions::Names::MaterialXSplitTopBottom},
-		// Procedural3D nodes
-		{mx::Category::Fractal3D,    UE::Expressions::Names::MaterialXFractal3D},
 		// Geometric nodes 
 		{mx::Category::GeomColor,    UE::Expressions::Names::VertexColor},
 		// Adjustment nodes,
@@ -295,9 +294,11 @@ FMaterialXManager::FMaterialXManager()
 		mx::Category::Distance,
 		mx::Category::DeonHairAbsorptionFromMelanin,
 		mx::Category::Extract,
+		mx::Category::Fractal2D,
 		mx::Category::Fractal3D,
 		mx::Category::GoochShade,
 		mx::Category::HsvAdjust,
+		mx::Category::LatLongImage,
 		mx::Category::Line,
 		mx::Category::LinAdobeRgbToLinRec709,
 		mx::Category::LinDisplayP3ToLinRec709,

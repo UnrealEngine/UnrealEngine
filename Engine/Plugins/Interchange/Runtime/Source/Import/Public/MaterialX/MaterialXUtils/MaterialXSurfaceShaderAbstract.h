@@ -338,11 +338,15 @@ protected:
 
 	/** <luminance>*/
 	void ConnectLuminanceInputToOutput(const FConnectNode& Connect);
-
-	/** <hextiledimage>
-	  * <hextilednormalmap>
-	  */
+	
+	/** <hextiledimage> <hextilednormalmap>  */
 	void ConnectHexTiledInputToOutput(const FConnectNode& Connect);
+
+	/** <latlongimage> */
+	void ConnectLatLongImageInputToOutput(const FConnectNode& Connect);
+
+	/** <fractal2d/3d> */
+	void ConnectFractalInputToOutput(const FConnectNode& Connect);
 	/** End Connect MaterialX nodes*/
 
 	/** Function used only by both Standard Surface and OpenPBR to have both Subsurface and Transmission*/

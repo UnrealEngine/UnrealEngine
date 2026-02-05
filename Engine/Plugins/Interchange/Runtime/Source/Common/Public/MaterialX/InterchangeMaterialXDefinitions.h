@@ -176,7 +176,7 @@ namespace UE
 			inline constexpr const TCHAR* MaterialXDifference = TEXT("MaterialXDifference");
 			inline constexpr const TCHAR* MaterialXDisjointover = TEXT("MaterialXDisjointover");
 			inline constexpr const TCHAR* MaterialXDodge = TEXT("MaterialXDodge");
-			inline constexpr const TCHAR* MaterialXFractal3D = TEXT("MaterialXFractal3D");
+			inline constexpr const TCHAR* MaterialXFractal = TEXT("MaterialXFractal");
 			inline constexpr const TCHAR* MaterialXIn = TEXT("MaterialXIn");
 			inline constexpr const TCHAR* MaterialXLuminance = TEXT("MaterialXLuminance");
 			inline constexpr const TCHAR* MaterialXMask = TEXT("MaterialXMask");
@@ -323,6 +323,7 @@ namespace UE
 			inline constexpr const TCHAR* MxHexTiledImage = TEXT("/InterchangeAssets/Functions/MX_HexTiledImage.MX_HexTiledImage");
 			inline constexpr const TCHAR* MxHexTiledNormalMap= TEXT("/InterchangeAssets/Functions/MX_HexTiledNormalMap.MX_HexTiledNormalMap");
 			inline constexpr const TCHAR* MxHsvAdjust = TEXT("/InterchangeAssets/Functions/MX_HSVAdjust.MX_HSVAdjust");
+			inline constexpr const TCHAR* MxLatLongImage = TEXT("/InterchangeAssets/Functions/MX_LatLongImage.MX_LatLongImage");
 			inline constexpr const TCHAR* MxLine = TEXT("/InterchangeAssets/Functions/MX_Line.MX_Line");
 			inline constexpr const TCHAR* MxLinearAdobeRGBToRec709 = TEXT("/InterchangeAssets/Functions/MX_LinearAdobeRGBToRec709.MX_LinearAdobeRGBToRec709");
 			inline constexpr const TCHAR* MxLinearDisplayP3ToRec709 = TEXT("/InterchangeAssets/Functions/MX_LinearDisplayP3ToRec709.MX_LinearDisplayP3ToRec709");
@@ -699,8 +700,6 @@ MATERIALX_NAMESPACE_BEGIN
 		inline constexpr const char* Exp = "exp";
 		inline constexpr const char* Floor = "floor";
 		inline constexpr const char* Fract = "fract";
-		inline constexpr const char* HexTiledImage = "hextiledimage";
-		inline constexpr const char* HexTiledNormalMap = "hextilednormalmap";
 		inline constexpr const char* Invert = "invert";
 		inline constexpr const char* InvertMatrix = "invertmatrix";
 		inline constexpr const char* Ln = "ln";
@@ -773,6 +772,7 @@ MATERIALX_NAMESPACE_BEGIN
 		inline constexpr const char* CellNoise2D = "cellnoise2d";
 		inline constexpr const char* Checkerboard = "checkerboard";
 		inline constexpr const char* Circle = "circle";
+		inline constexpr const char* Fractal2D = "fractal2d";
 		inline constexpr const char* Line = "line";
 		inline constexpr const char* Noise2D = "noise2d";
 		inline constexpr const char* Ramp4 = "ramp4";
@@ -795,7 +795,10 @@ MATERIALX_NAMESPACE_BEGIN
 		// Organization nodes 
 		inline constexpr const char* Dot = "dot";
 		// Texture nodes 
+		inline constexpr const char* HexTiledImage = "hextiledimage";
+		inline constexpr const char* HexTiledNormalMap = "hextilednormalmap";
 		inline constexpr const char* Image = "image";
+		inline constexpr const char* LatLongImage = "latlongimage";
 		inline constexpr const char* TiledImage = "tiledimage";
 		// Geometric nodes
 		inline constexpr const char* Bitangent = "bitangent";
