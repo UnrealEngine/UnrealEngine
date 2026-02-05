@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IO/HttpIoDispatcher.h"
+
 #include "Containers/AnsiString.h"
+#include "IO/IoChunkId.h"
 #include "Misc/StringBuilder.h"
 
 DEFINE_LOG_CATEGORY(LogHttpIoDispatcher);
@@ -12,6 +14,48 @@ namespace UE
 ////////////////////////////////////////////////////////////////////////////////
 TSharedPtr<IHttpIoDispatcher> GHttpIoDispatcher;
 const FIoHttpOptions FIoHttpOptions::Default = FIoHttpOptions();
+
+////////////////////////////////////////////////////////////////////////////////
+#if UE_HTTP_METADATA_ENABLED
+struct FIoHttpMetadata::FMetadata
+{
+	FIoChunkId ChunkId = FIoChunkId::InvalidChunkId;
+};
+#endif
+
+////////////////////////////////////////////////////////////////////////////////
+FIoHttpMetadata::FIoHttpMetadata()
+#if UE_HTTP_METADATA_ENABLED
+	: Metadata(MakeShared<FMetadata>())
+#endif
+{
+}
+
+FIoHttpMetadata::FIoHttpMetadata(const FIoChunkId& ChunkId)
+	: FIoHttpMetadata()
+{
+	SetChunkId(ChunkId);
+}
+
+FIoHttpMetadata::~FIoHttpMetadata()
+{
+}
+
+const FIoChunkId& FIoHttpMetadata::GetChunkId() const
+{
+#if UE_HTTP_METADATA_ENABLED
+	return Metadata->ChunkId;
+#else
+	return FIoChunkId::InvalidChunkId;
+#endif
+}
+
+void FIoHttpMetadata::SetChunkId(const FIoChunkId& ChunkId)
+{
+#if UE_HTTP_METADATA_ENABLED
+	Metadata->ChunkId = ChunkId;
+#endif
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 FIoHttpHeaders& FIoHttpHeaders::Add(FAnsiString&& HeaderName, FAnsiString&& HeaderValue)

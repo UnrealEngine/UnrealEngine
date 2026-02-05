@@ -220,7 +220,7 @@ void FHttpIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 			ResolvedRequest->ChunkInfo.HostGroupName(),
 			ResolvedRequest->ChunkInfo.RelativeUrl(),
 			FIoHttpHeaders(),
-			FIoHttpOptions(Request->Priority, HttpRetryCount, EIoHttpFlags::Default, HttpRange),
+			FIoHttpOptions(Request->Priority, HttpRetryCount, EIoHttpFlags::Default, HttpRange, FIoHttpMetadata(Request->ChunkId)),
 			ResolvedRequest->ChunkInfo.ChunkEntry().Hash,
 			[this, ResolvedRequest](FIoHttpResponse&& HttpResponse)
 			{

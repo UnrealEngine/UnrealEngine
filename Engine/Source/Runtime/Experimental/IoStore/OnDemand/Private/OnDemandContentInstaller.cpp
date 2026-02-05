@@ -1063,6 +1063,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 		TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::IssueRequest);
 		FSharedOnDemandContainer& Container		= InstallRequest.ResolvedChunks[HttpRequest.ContainerIndex].Container;
 		FOnDemandChunkInfo ChunkInfo			= FOnDemandChunkInfo(Container, Container->ChunkEntries[HttpRequest.EntryIndex]);
+		const FIoChunkId& ChunkId				= Container->ChunkIds[HttpRequest.EntryIndex];
 		const uint8 HttpCategory				= 1; // see FOnDemandHttpThread
 
 		FChunkDownloadRequest* PendingChunkRequest = nullptr;
@@ -1092,6 +1093,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 			FIoHttpOptions HttpOptions = FIoHttpOptions(Request.Priority, HttpRetryCount, EIoHttpFlags::None);
 			HttpOptions.SetCategory(HttpCategory);
 			HttpOptions.SetRange(FIoHttpRange(0, ChunkInfo.Entry.GetDiskSize()));
+			HttpOptions.SetMetadata(FIoHttpMetadata(ChunkId));
 
 			UE_LOG(LogIoStoreOnDemand, VeryVerbose, TEXT("Created request for chunk: ChunkHash=%s, RequestId=%u"),
 				*TStringBuilder<64>(InPlace, ChunkHash), PendingChunkRequest->RequestId);

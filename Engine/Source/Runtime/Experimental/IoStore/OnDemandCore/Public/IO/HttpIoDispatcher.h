@@ -18,6 +18,17 @@
 
 UE_API DECLARE_LOG_CATEGORY_EXTERN(LogHttpIoDispatcher, Log, All);
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+#if !defined(UE_HTTP_METADATA_ENABLED)
+	#if !UE_BUILD_SHIPPING
+		#define UE_HTTP_METADATA_ENABLED UE_TRACE_ENABLED
+	#else
+		#define UE_HTTP_METADATA_ENABLED 0
+	#endif
+#endif
+
+class FIoChunkId;
+
 namespace UE
 {
 
@@ -112,10 +123,28 @@ FIoHttpRange FIoHttpRange::FromOffsetAndLength(const FIoOffsetAndLength& OffsetA
 	return FIoHttpRange(IntCastChecked<uint32>(OffsetAndLength.GetOffset()), IntCastChecked<uint32>(End));
 }
 
+/** Non shipping metadata about an HTTP request. */
+class FIoHttpMetadata
+{
+public:
+	UE_API						FIoHttpMetadata();
+	UE_API						FIoHttpMetadata(const FIoChunkId& ChunkId);
+	UE_API						~FIoHttpMetadata();
+	UE_API void					SetChunkId(const FIoChunkId& ChunkId);
+	UE_API const FIoChunkId&	GetChunkId() const;
+
+private:
+#if UE_HTTP_METADATA_ENABLED
+	struct FMetadata;
+	TSharedPtr<FMetadata>		Metadata;
+#endif
+};
+
 /** Options for controlling the behavior of an HTTP request. */
 struct FIoHttpOptions
 {
 public:
+	inline						FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags, const FIoHttpRange& InRange, FIoHttpMetadata Metadata);
 	inline						FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags, const FIoHttpRange& InRange);
 	inline						FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags);
 	inline						FIoHttpOptions(int32 InPriority, int32 InRetryCount);
@@ -127,11 +156,13 @@ public:
 	int32						GetRetryCount()	const { return RetryCount; }
 	EIoHttpFlags				GetFlags()		const { return Flags; }
 	uint8						GetCategory()	const { return Category; }
+	const FIoHttpMetadata&		GetMetadata()	const { return Metadata; }
 
 	void						SetRange(const FIoHttpRange InRange)	{ Range = InRange; }
 	void						SetPriority(int32 InPriority)			{ Priority = InPriority; }
 	void						SetRetryCount(int32 InRetryCount)		{ RetryCount = InRetryCount; }
 	void						SetCategory(uint8 InCategory)			{ Category = InCategory; }
+	void						SetMetadata(FIoHttpMetadata&& InMeta)	{ Metadata = MoveTemp(InMeta); }
 
 	UE_API static const FIoHttpOptions Default;
 
@@ -141,7 +172,17 @@ private:
 	int32			RetryCount = 0;
 	EIoHttpFlags	Flags = EIoHttpFlags::Default;
 	uint8			Category = 0;
+	FIoHttpMetadata	Metadata;
 };
+
+FIoHttpOptions::FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags, const FIoHttpRange& InRange, FIoHttpMetadata InMetadata)
+	: Range(InRange)
+	, Priority(InPriority)
+	, RetryCount(InRetryCount)
+	, Flags(InFlags)
+	, Metadata(InMetadata)
+{
+}
 
 FIoHttpOptions::FIoHttpOptions(int32 InPriority, int32 InRetryCount, EIoHttpFlags InFlags, const FIoHttpRange& InRange)
 	: Range(InRange)
