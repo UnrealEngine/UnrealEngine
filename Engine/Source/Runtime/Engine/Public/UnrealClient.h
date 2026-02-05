@@ -539,14 +539,14 @@ public:
 	/**
 	 *	Starts a new rendering frame. Called from the rendering thread.
 	 */
-	ENGINE_API virtual void	BeginRenderFrame(FRHICommandListImmediate& RHICmdList);
+	virtual void BeginRenderFrame(FRHICommandListImmediate& RHICmdList) = 0;
 
 	/**
 	 *	Ends a rendering frame. Called from the rendering thread.
 	 *	@param bPresent		Whether the frame should be presented to the screen
 	 *	@param bLockToVsync	Whether the GPU should block until VSYNC before presenting
 	 */
-	ENGINE_API virtual void	EndRenderFrame(FRHICommandListImmediate& RHICmdList, bool bPresent, bool bLockToVsync);
+	virtual void EndRenderFrame(FRHICommandListImmediate& RHICmdList, bool bPresent, bool bLockToVsync) = 0;
 
 	/**
 	 * Returns the GPU nodes on which to render this viewport.
@@ -730,7 +730,7 @@ public:
 	 *
 	 * @param InitialSizeXY	The initial size of the viewport
 	 */
-	ENGINE_API void SetInitialSize( FIntPoint InitialSizeXY );
+	virtual void SetInitialSize( FIntPoint InitialSizeXY ) = 0;
 
 	/** Returns true if the viewport is for play in editor */
 	bool IsPlayInEditorViewport() const
@@ -773,12 +773,6 @@ protected:
 
 	/** The viewport's client. */
 	FViewportClient* ViewportClient;
-
-	/**
-	 * Updates the viewport RHI with the current viewport state.
-	 * @param bDestroyed - True if the viewport has been destroyed.
-	 */
-	ENGINE_API virtual void UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 NewSizeY, EWindowMode::Type NewWindowMode, EPixelFormat PreferredPixelFormat);
 
 	/**
 	 * Take a high-resolution screenshot and save to disk.

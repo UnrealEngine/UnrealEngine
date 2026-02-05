@@ -34,6 +34,15 @@ public:
 		bSceneHDREnabled = bInSceneHDREnabled;
 	}
 
+	virtual void SetInitialSize(FIntPoint InitialSizeXY) override
+	{
+	    if (GetSizeXY() == FIntPoint::ZeroValue)
+	    {
+			SizeX = InitialSizeXY.X;
+			SizeY = InitialSizeXY.Y;
+	    }
+	}
+
 	virtual void*	GetWindow() override { return 0; }
 	virtual void	MoveWindow(int32 NewPosX, int32 NewPosY, int32 NewSizeX, int32 NewSizeY) override {}
 	virtual void	Destroy() override {}

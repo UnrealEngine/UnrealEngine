@@ -1943,6 +1943,15 @@ void FSceneViewport::SetRenderTargetTextureRenderThread(FTextureRHIRef& RT)
 	}
 }
 
+void FSceneViewport::SetInitialSize(FIntPoint InitialSizeXY)
+{
+	// Initial size only works if the viewport has not yet been resized
+	if (GetSizeXY() == FIntPoint::ZeroValue)
+	{
+		UpdateViewportRHI(false, InitialSizeXY.X, InitialSizeXY.Y, EWindowMode::Windowed, PF_Unknown);
+	}
+}
+
 void FSceneViewport::UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 NewSizeY, EWindowMode::Type NewWindowMode, EPixelFormat PreferredPixelFormat)
 {
 	{

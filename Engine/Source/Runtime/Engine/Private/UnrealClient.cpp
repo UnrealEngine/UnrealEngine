@@ -1595,10 +1595,12 @@ void FViewport::HighResScreenshot()
 	const FString CachedScreenshotName = FScreenshotRequest::GetFilename();
 
 	FDummyViewport* DummyViewport = new FDummyViewport(ViewportClient);
-	DummyViewport->SetupHDR(GetDisplayColorGamut(), GetDisplayOutputFormat(), GetSceneHDREnabled());
+	DummyViewport->SetInitialSize(FIntPoint(
+		(GScreenshotResolutionX > 0) ? GScreenshotResolutionX : SizeX,
+		(GScreenshotResolutionY > 0) ? GScreenshotResolutionY : SizeY
+	));
 
-	DummyViewport->SizeX = (GScreenshotResolutionX > 0) ? GScreenshotResolutionX : SizeX;
-	DummyViewport->SizeY = (GScreenshotResolutionY > 0) ? GScreenshotResolutionY : SizeY;
+	DummyViewport->SetupHDR(GetDisplayColorGamut(), GetDisplayOutputFormat(), GetSceneHDREnabled());
 
 	BeginInitResource(DummyViewport);
 
@@ -1709,35 +1711,6 @@ void FViewport::HighResScreenshot()
 	HighResScreenshotBeginFrame(nullptr);
 }
 
-/** Starts a new rendering frame. Called from the rendering thread. */
-void FViewport::BeginRenderFrame(FRHICommandListImmediate& RHICmdList)
-{
-	check( IsInRenderingThread() );
-	UpdateRenderTargetSurfaceRHIToCurrentBackBuffer();
-}
-
-/**
- *	Ends a rendering frame. Called from the rendering thread.
- *	@param bPresent		Whether the frame should be presented to the screen
- *	@param bLockToVsync	Whether the GPU should block until VSYNC before presenting
- */
-void FViewport::EndRenderFrame(FRHICommandListImmediate& RHICmdList, bool bPresent, bool bLockToVsync)
-{
-	check( IsInRenderingThread() );
-
-	GetViewportRHI()->SetPresentLatencyCallbacks(
-		[CurrentFrameCounter = GFrameCounterRenderThread]()
-	{
-		UEngine::SetPresentLatencyMarkerStart(CurrentFrameCounter);
-	},
-	[CurrentFrameCounter = GFrameCounterRenderThread]()
-	{
-		UEngine::SetPresentLatencyMarkerEnd(CurrentFrameCounter);
-	});
-
-	RHICmdList.EndDrawingViewport(GetViewportRHI(), FRHIPresentArgs(/*.FrameCounter*/ GFrameCounterRenderThread, /*.bPresent*/ bPresent, /*.bLockToVsync*/ bLockToVsync));
-}
-
 FRHIGPUMask FViewport::GetGPUMask(FRHICommandListImmediate& RHICmdList) const
 {
 	return FRHIGPUMask::FromIndex(RHIGetViewportNextPresentGPUIndex(GetViewportRHI()));
@@ -1753,7 +1726,6 @@ void FViewport::EnqueueBeginRenderFrame(const bool bShouldPresent)
 		BeginRenderFrame(RHICmdList);
 	});
 }
-
 
 void FViewport::EnqueueEndRenderFrame(const bool bLockToVsync, const bool bShouldPresent)
 {
@@ -2184,66 +2156,6 @@ void FViewport::EnumerateHitProxiesInRect(FIntRect InRect, TFunctionRef<bool(HHi
 	}
 }
 
-void FViewport::UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 NewSizeY, EWindowMode::Type NewWindowMode, EPixelFormat PreferredPixelFormat)
-{
-	{
-		// Temporarily stop rendering thread.
-		FlushRenderingCommands();
-
-		// Update the viewport attributes.
-		// This is done AFTER the command flush done by UpdateViewportRHI, to avoid disrupting rendering thread accesses to the old viewport size.
-		SizeX = NewSizeX;
-		SizeY = NewSizeY;
-		WindowMode = NewWindowMode;
-
-		// Release the viewport's resources.
-		BeginReleaseResource(this);
-
-		// Don't reinitialize the viewport RHI if the viewport has been destroyed.
-		if(bDestroyed)
-		{
-			if(IsValidRef(ViewportRHI))
-			{
-				// If the viewport RHI has already been initialized, release it.
-				ViewportRHI.SafeRelease();
-			}
-		}
-		else
-		{
-			if(IsValidRef(ViewportRHI))
-			{
-				// If the viewport RHI has already been initialized, resize it.
-				RHIResizeViewport(
-					ViewportRHI,
-					SizeX,
-					SizeY,
-					IsFullscreen(),
-					PreferredPixelFormat
-					);
-			}
-			else
-			{
-				// Initialize the viewport RHI with the new viewport state.
-				ViewportRHI = RHICreateViewport(
-					GetWindow(),
-					SizeX,
-					SizeY,
-					IsFullscreen(),
-					EPixelFormat::PF_Unknown /* ie, use default format */);
-			}
-		
-			// Initialize the viewport's resources.
-			BeginInitResource(this);
-		}
-	}
-
-	if ( !bDestroyed )
-	{
-		// send a notification that the viewport has been resized
-		ViewportResizedEvent.Broadcast(this, 0);
-	}
-}
-
 FIntRect FViewport::CalculateViewExtents(float AspectRatio, float DesiredAspectRatio, const FIntRect& ViewRect, const FIntPoint& DestSize)
 {
 	FIntRect Result = ViewRect;
@@ -2446,16 +2358,6 @@ void FViewport::UpdateRenderTargetSurfaceRHIToCurrentBackBuffer()
 		RenderTargetTextureRHI = RHIGetViewportBackBuffer(ViewportRHI);
 	}
 }
-
-void FViewport::SetInitialSize( FIntPoint InitialSizeXY )
-{
-	// Initial size only works if the viewport has not yet been resized
-	if( GetSizeXY() == FIntPoint::ZeroValue )
-	{
-		UpdateViewportRHI( false, InitialSizeXY.X, InitialSizeXY.Y, EWindowMode::Windowed, PF_Unknown );
-	}
-}
-
 
 ENGINE_API bool GetViewportScreenShot(FViewport* Viewport, TArray<FColor>& Bitmap, const FIntRect& ViewRect /*= FIntRect()*/, const FReadSurfaceDataFlags& ReadSurfaceFlags /*= FReadSurfaceDataFlags()*/)
 {

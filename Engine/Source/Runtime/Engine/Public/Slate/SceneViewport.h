@@ -41,6 +41,7 @@ public:
 
 	/** FViewport interface */
 	virtual void MoveWindow(int32 NewPosX, int32 NewPosY, int32 NewSizeX, int32 NewSizeY) override {}
+	ENGINE_API virtual void SetInitialSize(FIntPoint InitialSizeXY) override;
 	ENGINE_API virtual bool HasMouseCapture() const override;
 	ENGINE_API virtual bool HasFocus() const override;
 	ENGINE_API virtual bool IsForegroundWindow() const override;
@@ -220,7 +221,7 @@ public:
 	}
 
 	/** Updates the viewport RHI with a new size and fullscreen flag */
-	ENGINE_API virtual void UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 NewSizeY, EWindowMode::Type NewWindowMode, EPixelFormat PreferredPixelFormat) override;
+	ENGINE_API void UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 NewSizeY, EWindowMode::Type NewWindowMode, EPixelFormat PreferredPixelFormat);
 
 	/** ISlateViewport interface */
 	ENGINE_API virtual bool IsCameraCut() const override;
