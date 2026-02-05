@@ -90,6 +90,12 @@ private:
 	bool bIsRealtime;
 };
 
+template<>
+struct TWidgetTypeTraits<class SGraphNodeMaterialBase>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SGraphNodeMaterialBase : public SGraphNode
 {
 public:

@@ -9,6 +9,12 @@
 #include "Widgets/Notifications/SErrorText.h"
 #include "Widgets/Input/SComboButton.h"
 
+template <>
+struct TWidgetTypeTraits<class SPopupErrorText>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPopupErrorText : public SComboButton, public IErrorReportingWidget
 {
 public:

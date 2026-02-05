@@ -119,6 +119,7 @@ FReply SGraphNodeResizable::OnMouseButtonUp( const FGeometry& MyGeometry, const 
 		UserSize.Y = FMath::RoundToFloat(UserSize.Y);
 
 		GetNodeObj()->ResizeNode(UserSize);
+		Invalidate(EInvalidateWidgetReason::Prepass);
 
 		// End resize transaction
 		ResizeTransactionPtr.Reset();
@@ -206,6 +207,7 @@ FReply SGraphNodeResizable::OnMouseMove(const FGeometry& MyGeometry, const FPoin
 			UserSize = SnappedSize;
 			GraphNode->ResizeNode( UserSize );
 			DeltaNodePos = GetCorrectedNodePosition() - GetPosition2f();
+			Invalidate(EInvalidateWidgetReason::Prepass);
 		}
 
 		if (!ResizeTransactionPtr.IsValid() && UserSize != StoredUserSize)

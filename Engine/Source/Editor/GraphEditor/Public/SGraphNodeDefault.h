@@ -11,6 +11,13 @@
 
 class UEdGraphNode;
 
+
+template <>
+struct TWidgetTypeTraits<class SGraphNodeDefault>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SGraphNodeDefault : public SGraphNode
 {
 public:

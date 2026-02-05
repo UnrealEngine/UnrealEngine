@@ -31,6 +31,13 @@ struct FPointerEvent;
 DECLARE_DELEGATE_RetVal( bool, FIsGraphNodeHovered );
 DECLARE_DELEGATE_OneParam( FOnCommentBubbleToggled, bool );
 
+
+template <>
+struct TWidgetTypeTraits<class SCommentBubble>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SCommentBubble : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS( SCommentBubble )

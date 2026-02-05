@@ -8,6 +8,12 @@
 
 #define UE_API MATERIALEDITOR_API
 
+template <>
+struct TWidgetTypeTraits<class SGraphNodeMaterialCustom>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SGraphNodeMaterialCustom : public SGraphNodeMaterialBase
 {
 public:

@@ -28,6 +28,12 @@ public:
 };
 
 
+template <>
+struct TWidgetTypeTraits<class SErrorText>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Implements a widget that displays an error text message.
  */
@@ -63,9 +69,6 @@ public:
 	SLATE_API virtual TSharedRef<SWidget> AsWidget() override;
 
 private:
-
-	TAttribute< FSlateFontInfo > Font;
-
 	TAttribute<EVisibility> CustomVisibility;
 	EVisibility MyVisibility() const;
 

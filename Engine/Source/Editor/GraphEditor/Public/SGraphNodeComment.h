@@ -27,6 +27,13 @@ struct FGeometry;
 struct FPointerEvent;
 struct FSlateBrush;
 
+
+template <>
+struct TWidgetTypeTraits<class SGraphNodeComment>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SGraphNodeComment : public SGraphNodeResizable
 {
 public:

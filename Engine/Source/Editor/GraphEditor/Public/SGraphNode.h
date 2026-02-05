@@ -60,6 +60,12 @@ struct FSlateBrush;
 /////////////////////////////////////////////////////
 // SNodeTitle
 
+template <>
+struct TWidgetTypeTraits<class SNodeTitle>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SNodeTitle : public SCompoundWidget
 {
 public:
@@ -121,6 +127,12 @@ protected:
 
 /////////////////////////////////////////////////////
 // SGraphNode
+
+template <>
+struct TWidgetTypeTraits<class SGraphNode>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 class SGraphNode : public SNodePanel::SNode
 {
