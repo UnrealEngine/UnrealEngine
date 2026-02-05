@@ -100,6 +100,11 @@ class FIoStoreShaderLibraryProcessor
 		TArray<FIoChunkId> ShaderGroupChunkIds;
 	};
 
+	struct FContainerShaderArchives
+	{
+		TArray<FSerializedShaderArchiveBuffer*> AssignedSerializedShaders;
+	};
+
 	// Input arguments
 	FCookedPackageStore* PackageStore = nullptr;
 	FOodleDataCompression::ECompressor ShaderOodleCompressor = FOodleDataCompression::ECompressor::NotSet;
@@ -111,6 +116,21 @@ class FIoStoreShaderLibraryProcessor
 	TMap<FContainerTargetSpec*, TSet<FShaderInfo*>> ContainerTargetToShaderLibrary;
 	FShaderMapAssetAssociations ShaderMapAssetAssociations;
 
+	//@lh-todo
+	// Move this information into FContainerSourceSpec and FContainerTargetSpec.
+	// This information should be determined in `ParseContainerGenerationArguments()` when the source containers are built,
+	// and then transferred to the target containers in `InitializeContainerTargetsAndPackages()`.
+	// More testing beyond shaders for this is required, so keep this information private to the shader library processor for now.
+	// Same goes for `IsTargetFileGlobalShaderLibrary()`, which should be determined as soon as the source container is generated
+	// instead of parsing the filename later on to extract those flags.
+	struct FContainerChunkDependency
+	{
+		int32 ChunkId = INDEX_NONE;
+		bool bIsExternalContainer = false; // Is the container loaded externally? E.g. pakchunk100iad, pakchunk100ondemand, etc.
+		TSet<int32> ChunkDependencies;
+	};
+	TMap<const FContainerTargetSpec*, FContainerChunkDependency> ContainerTargetToChunkDependencies;
+
 	// Intermediate data while processing a subset of target files
 	TArray<FShaderGroupIoChunk> CodeIoChunks;
 	TArray<FShaderGroupIoChunkMap> CodeIoChunkMaps; // Maps from shadermap index to shader group IoChunks
@@ -119,6 +139,7 @@ class FIoStoreShaderLibraryProcessor
 	// Intermediate data for chunk re-assignment
 	TMap<FString, TUniquePtr<FEditorShaderCodeArchive>> AllMonolithicShaderArchives; // Shader format to archive
 	TMap<const FContainerTargetFile*, TUniquePtr<FSerializedShaderArchiveBuffer>> AllAssignedSerializedShaders;
+	TMap<int32, FContainerShaderArchives> ChunkIdToContainerInfo; // Maps ChunkId to the container information with all their assigned shader archives
 
 	// Debug information (used with CVar `r.ShaderCodeLibrary.PakChunkOverride.DumpDebugInfo`)
 	enum EChunkAssignmentType

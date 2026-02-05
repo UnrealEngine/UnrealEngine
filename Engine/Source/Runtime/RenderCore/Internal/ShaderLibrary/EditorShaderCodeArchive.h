@@ -135,7 +135,7 @@ public:
 	RENDERCORE_API TUniquePtr<FEditorShaderCodeArchive> CreateChunk(int32 ChunkId, const TSet<FName>& PackagesInChunk);
 
 	/** Produces another archive that contains the code only for these assets and uses a custom chunk name. */
-	RENDERCORE_API TUniquePtr<FEditorShaderCodeArchive> CreateNamedChunk(const FString& ChunkName, const TSet<FName>& PackagesInChunk);
+	RENDERCORE_API TUniquePtr<FEditorShaderCodeArchive> CreateNamedChunk(const FString& ChunkName, const TSet<FName>& PackagesInChunk, FShaderMapAssetAssociations::FShaderMapFilterFunction ShouldExcludeShaderMap = nullptr);
 
 	/** Adds entries for the specified shader map from another archive with all its individual shaders and their code to this archive. */
 	RENDERCORE_API int32 AddShaderCode(int32 OtherShaderMapIndex, const FEditorShaderCodeArchive& OtherArchive, ECookShaderLibrarySource CookSource);

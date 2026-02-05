@@ -6,6 +6,7 @@
 #include "IO/IoStore.h"
 #include "IoStoreUtilitiesCore.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ChunkDependencyInfo.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -1054,6 +1055,28 @@ bool FIoStoreShaderLibraryProcessor::DumpChunkOverrideDebugInfo(FName FormatAndP
 	return true;
 }
 
+// Print the set of chunk dependency IDs to string for logging, e.g. "None", "0", "0, 1" etc.
+static FString PrintChunkDependenciesToString(const TSet<int32>& InChunkDependencies)
+{
+	TStringBuilder<1024> OutString;
+	if (InChunkDependencies.IsEmpty())
+	{
+		OutString.Append(TEXT("None"));
+	}
+	else
+	{
+		for (int32 ChunkId : InChunkDependencies)
+		{
+			if (OutString.Len() > 0)
+			{
+				OutString.Append(TEXT(", "));
+			}
+			OutString.Appendf(TEXT("%d"), ChunkId);
+		}
+	}
+	return FString(OutString);
+}
+
 bool FIoStoreShaderLibraryProcessor::AssignShaderArchives(const FContainerTargetFile& TargetFile)
 {
 	// Convert shader format and platform name from *.ushaderbytecode filename
@@ -1074,6 +1097,50 @@ bool FIoStoreShaderLibraryProcessor::AssignShaderArchives(const FContainerTarget
 		PackagesInChunk.Add(CookedPackage->PackageName);
 	}
 
+	// Gather all chunk dependencies to deduplicate redundant shadermap entries
+	FContainerChunkDependency& ContainerChunkDependency = ContainerTargetToChunkDependencies.FindOrAdd(ContainerTarget);
+	if (ContainerChunkDependency.ChunkId == INDEX_NONE)
+	{
+		FString ContainerTargetChunkIdSuffix;
+		if (FShaderLibraryNameInfo::ParsePakChunkId(ContainerTarget->Name.ToString(), ContainerChunkDependency.ChunkId, ContainerTargetChunkIdSuffix))
+		{
+			if (UChunkDependencyInfo* DependencyInfo = GetMutableDefault<UChunkDependencyInfo>())
+			{
+				// Get chunk dependency graph to determine what shadermaps are already included in a parent chunk
+				DependencyInfo->GetOrBuildChunkDependencyGraph(ContainerChunkDependency.ChunkId);
+				DependencyInfo->GetChunkDependencies(ContainerChunkDependency.ChunkId, ContainerChunkDependency.ChunkDependencies);
+				ContainerChunkDependency.ChunkDependencies.Remove(ContainerChunkDependency.ChunkId);
+				ContainerChunkDependency.bIsExternalContainer = !ContainerTargetChunkIdSuffix.IsEmpty();
+
+				// Log information about chunk dependencies for shader library
+				UE_LOG(LogIoStore, Display, TEXT("Processing chunk dependency for container '%s': ChunkId=%d, bIsExternalContainer=%s, ChunkDependencies=(%s)"),
+					*ContainerTarget->Name.ToString(), ContainerChunkDependency.ChunkId, ContainerChunkDependency.bIsExternalContainer ? TEXT("Yes") : TEXT("No"),
+					*PrintChunkDependenciesToString(ContainerChunkDependency.ChunkDependencies));
+			}
+		}
+	}
+
+	// Lambda to determine what shadermaps to exclude from current target file to deduplicate them across their chunk dependency tree
+	auto ExcludeShaderMap = [this, &ContainerChunkDependency, ContainerTarget](const FSHAHash& ShaderMapHash) -> bool
+		{
+			// Check if shadermap hash is already stored in any of the current container's chunk dependencies
+			for (int32 ChunkDependencyId : ContainerChunkDependency.ChunkDependencies)
+			{
+				if (const FContainerShaderArchives* ContainerInfo = this->ChunkIdToContainerInfo.Find(ChunkDependencyId))
+				{
+					for (const FSerializedShaderArchiveBuffer* ShaderArchive : ContainerInfo->AssignedSerializedShaders)
+					{
+						if (ShaderArchive->ShaderMapHashes.Contains(ShaderMapHash))
+						{
+							// Found shadermap in a container that is a parent of the current container, so exclude this shadermap from assigning it to this one
+							return true;
+						}
+					}
+				}
+			}
+			return false;
+		};
+
 	// Build intermediate shader archive and assign relevant shaders from preloaded serialized shaders
 	const FString FormatAndPlatformName = LibraryNameInfo.GetFormatAndPlatformName();
 	if (TUniquePtr<FEditorShaderCodeArchive>* FoundMonolithicShaderArchive = AllMonolithicShaderArchives.Find(FormatAndPlatformName))
@@ -1082,7 +1149,7 @@ bool FIoStoreShaderLibraryProcessor::AssignShaderArchives(const FContainerTarget
 		check(MonolithicShaderArchive);
 
 		// Create new chunk for packages.
-		TUniquePtr<FEditorShaderCodeArchive> NewChunkShaderArchive = MonolithicShaderArchive->CreateNamedChunk(LibraryNameInfo.ChunkName, PackagesInChunk);
+		TUniquePtr<FEditorShaderCodeArchive> NewChunkShaderArchive = MonolithicShaderArchive->CreateNamedChunk(LibraryNameInfo.ChunkName, PackagesInChunk, ExcludeShaderMap);
 		check(NewChunkShaderArchive);
 
 		// Convert constructed intermediate shader archive to final serialized archive with flat buffer
@@ -1097,6 +1164,18 @@ bool FIoStoreShaderLibraryProcessor::AssignShaderArchives(const FContainerTarget
 			{
 				UE_LOG(LogIoStore, Error, TEXT("Could not serialize shaders from monolithic archive '%s'"), *LibraryNameInfo.GetLibraryName());
 				return false;
+			}
+
+			// Link shader archive to current container chunk dependency if this is not an external container, i.e. no OnDemand or Optional ID suffix.
+			// This information can be retrieved by subsequent shader archives in `ExcludeShaderMap` using their chunk dependency IDs
+			// to check what shadermaps are already contained in their parent chunks to deduplicate them.
+			// @lh-todo:
+			//  This currently relies on the containers arriving in the order of their dependency, which means this is potentially missing out on a tighter deduplication.
+			//  For the exact order, we need to iterate through all containers according to the dependency graph.
+			if (ContainerChunkDependency.ChunkId != INDEX_NONE && !ContainerChunkDependency.bIsExternalContainer)
+			{
+				FContainerShaderArchives& ContainerInfo = ChunkIdToContainerInfo.FindOrAdd(ContainerChunkDependency.ChunkId);
+				ContainerInfo.AssignedSerializedShaders.Add(AssignedShaderArchive.Get());
 			}
 
 			// Keep track of old and new pakchunks if debug information is enabled
