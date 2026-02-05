@@ -19,10 +19,15 @@
 #include "DerivedDataPrivate.h"
 #include "Misc/Guid.h"
 
-namespace UE::DerivedData::Private
+namespace UE::DerivedData
 {
 
 DEFINE_LOG_CATEGORY(LogDerivedDataBuild);
+
+} // UE::DerivedData
+
+namespace UE::DerivedData::Private
+{
 
 /**
  * Derived Data Build System

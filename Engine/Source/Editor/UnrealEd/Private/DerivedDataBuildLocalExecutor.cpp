@@ -298,16 +298,16 @@ public:
 		// Calculate the worker hash that uniquely identifies the files of the worker.
 		FXxHash128Builder WorkerHashBuilder;
 		TArray<FIoHash> WorkerFileHashes;
-		TArray<TTuple<FStringView, bool>> WorkerFileMeta;
+		TArray<TTuple<FUtf8StringView, bool>> WorkerFileMeta;
 
-		Worker.IterateExecutables([&WorkerHashBuilder, &WorkerFileHashes, &WorkerFileMeta](FStringView Path, const FIoHash& RawHash, uint64 RawSize)
+		Worker.IterateExecutables([&WorkerHashBuilder, &WorkerFileHashes, &WorkerFileMeta](FUtf8StringView Path, const FIoHash& RawHash, uint64 RawSize)
 		{
 			WorkerHashBuilder.Update(MakeMemoryView(&RawHash, 1));
 			WorkerFileHashes.Emplace(RawHash);
 			WorkerFileMeta.Emplace(Path, true);
 		});
 
-		Worker.IterateFiles([&WorkerHashBuilder, &WorkerFileHashes, &WorkerFileMeta](FStringView Path, const FIoHash& RawHash, uint64 RawSize)
+		Worker.IterateFiles([&WorkerHashBuilder, &WorkerFileHashes, &WorkerFileMeta](FUtf8StringView Path, const FIoHash& RawHash, uint64 RawSize)
 		{
 			WorkerHashBuilder.Update(MakeMemoryView(&RawHash, 1));
 			WorkerFileHashes.Emplace(RawHash);
@@ -366,7 +366,7 @@ public:
 
 		std::atomic<bool> bOk = true;
 		FRequestOwner BlockingOwner(EPriority::Blocking);
-		Worker.FindFileData(WorkerFileHashes, BlockingOwner, [&Worker, &FileManager, &ScratchPath, &WorkerFileMeta, &bOk](FBuildWorkerFileDataCompleteParams&& Params)
+		Worker.Resolve(WorkerFileHashes, BlockingOwner, [&Worker, &FileManager, &ScratchPath, &WorkerFileMeta, &bOk](FBuildWorkerResolvedParams&& Params)
 		{
 			uint32 MetaIndex = 0;
 			for (const FCompressedBuffer& Buffer : Params.Files)
@@ -423,9 +423,9 @@ public:
 		return bExists;
 	}
 
-	TConstArrayView<FStringView> GetHostPlatforms() const final
+	TConstArrayView<FUtf8StringView> GetHostPlatforms() const final
 	{
-		static constexpr FStringView HostPlatforms[]{TEXTVIEW("Win64")};
+		static constexpr FUtf8StringView HostPlatforms[]{UTF8TEXTVIEW("Win64")};
 		return HostPlatforms;
 	}
 

@@ -239,9 +239,9 @@ public:
 		new FRemoteBuildExecutionRequest(*this, Action, Inputs, Policy, Worker, BuildSystem, Owner, MoveTemp(OnComplete));
 	}
 
-	TConstArrayView<FStringView> GetHostPlatforms() const final
+	TConstArrayView<FUtf8StringView> GetHostPlatforms() const final
 	{
-		static constexpr FStringView HostPlatforms[]{TEXTVIEW("Win64"), TEXTVIEW("Linux"), TEXTVIEW("Mac")};
+		static constexpr FUtf8StringView HostPlatforms[]{UTF8TEXTVIEW("Win64"), UTF8TEXTVIEW("Linux"), UTF8TEXTVIEW("Mac")};
 		return HostPlatforms;
 	}
 
@@ -518,14 +518,14 @@ FCbObject FRemoteBuildExecutionRequest::BuildWorkerDescriptor(const FBuildWorker
 	//WorkerDescriptor.AddInteger(ANSITEXTVIEW("memory"), 1 * 1024 * 1024 * 1024);
 
 	WorkerDescriptor.BeginArray(ANSITEXTVIEW("environment"));
-	Worker.IterateEnvironment([&WorkerDescriptor](FStringView Name, FStringView Value)
+	Worker.IterateEnvironment([&WorkerDescriptor](FUtf8StringView Name, FUtf8StringView Value)
 		{
-			WorkerDescriptor.AddString(WriteToString<256>(Name, "=", Value));
+			WorkerDescriptor.AddString(WriteToUtf8String<256>(Name, "=", Value));
 		});
 	WorkerDescriptor.EndArray();
 
 	WorkerDescriptor.BeginArray(ANSITEXTVIEW("executables"));
-	Worker.IterateExecutables([&WorkerDescriptor](FStringView Key, const FIoHash& RawHash, uint64 RawSize)
+	Worker.IterateExecutables([&WorkerDescriptor](FUtf8StringView Key, const FIoHash& RawHash, uint64 RawSize)
 		{
 			WorkerDescriptor.BeginObject();
 			WorkerDescriptor.AddString(ANSITEXTVIEW("name"), Key);
@@ -536,7 +536,7 @@ FCbObject FRemoteBuildExecutionRequest::BuildWorkerDescriptor(const FBuildWorker
 	WorkerDescriptor.EndArray();
 
 	WorkerDescriptor.BeginArray("files");
-	Worker.IterateFiles([&WorkerDescriptor](FStringView Key, const FIoHash& RawHash, uint64 RawSize)
+	Worker.IterateFiles([&WorkerDescriptor](FUtf8StringView Key, const FIoHash& RawHash, uint64 RawSize)
 		{
 			WorkerDescriptor.BeginObject();
 			WorkerDescriptor.AddString(ANSITEXTVIEW("name"), Key);
@@ -676,7 +676,7 @@ void FRemoteBuildExecutionRequest::PostWorkerPackage_Async()
 
 			{
 				TSet<FIoHash> WorkerFileHashes;
-				State.BuildWorker.IterateExecutables([NeedHashes = State.NeedHashes, &WorkerFileHashes](FStringView Path, const FIoHash& RawHash, uint64 RawSize)
+				State.BuildWorker.IterateExecutables([NeedHashes = State.NeedHashes, &WorkerFileHashes](FUtf8StringView Path, const FIoHash& RawHash, uint64 RawSize)
 					{
 						if (NeedHashes.Contains(RawHash))
 						{
@@ -684,7 +684,7 @@ void FRemoteBuildExecutionRequest::PostWorkerPackage_Async()
 						}
 					});
 
-				State.BuildWorker.IterateFiles([NeedHashes = State.NeedHashes, &WorkerFileHashes](FStringView Path, const FIoHash& RawHash, uint64 RawSize)
+				State.BuildWorker.IterateFiles([NeedHashes = State.NeedHashes, &WorkerFileHashes](FUtf8StringView Path, const FIoHash& RawHash, uint64 RawSize)
 					{
 						if (NeedHashes.Contains(RawHash))
 						{
@@ -702,7 +702,7 @@ void FRemoteBuildExecutionRequest::PostWorkerPackage_Async()
 				}
 
 				FRequestOwner BlockingOwner(EPriority::Blocking);
-				State.BuildWorker.FindFileData(WorkerFileHashes.Array(), BlockingOwner, [&Package, &AttachmentBytes](FBuildWorkerFileDataCompleteParams&& Params)
+				State.BuildWorker.Resolve(WorkerFileHashes.Array(), BlockingOwner, [&Package, &AttachmentBytes](FBuildWorkerResolvedParams&& Params)
 					{
 						for (const FCompressedBuffer& Buffer : Params.Files)
 						{

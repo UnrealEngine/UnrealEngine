@@ -3,137 +3,184 @@
 #include "DerivedDataBuildWorkerRegistry.h"
 
 #include "Algo/Find.h"
+#include "Async/SharedLock.h"
+#include "Async/SharedMutex.h"
+#include "Async/UniqueLock.h"
 #include "Containers/SharedString.h"
 #include "Containers/StringView.h"
-#include "Containers/UnrealString.h"
 #include "DerivedDataBuildKey.h"
 #include "DerivedDataBuildPrivate.h"
 #include "DerivedDataBuildWorker.h"
 #include "Features/IModularFeatures.h"
-#include "HAL/CriticalSection.h"
-#include "IO/IoHash.h"
-#include "Misc/Guid.h"
-#include "Misc/ScopeRWLock.h"
+#include "Serialization/CompactBinaryWriter.h"
 #include "Templates/Function.h"
-#include "Templates/Tuple.h"
 
-namespace UE::DerivedData::Private
+namespace UE::DerivedData
 {
 
-class FBuildWorkerInternal final : public FBuildWorker, public FBuildWorkerBuilder
+FBuildWorker::FBuildWorker(const FBuildWorkerKey& InKey, FCbObject&& InWorker, TUniquePtr<IBuildWorkerResolver> InResolver)
+	: Worker(MoveTemp(InWorker))
+	, Key(InKey)
+	, Resolver(MoveTemp(InResolver))
 {
-public:
-	inline explicit FBuildWorkerInternal(IBuildWorkerFactory* InFactory)
-		: Factory(InFactory)
+}
+
+FBuildWorkerKey FBuildWorker::GetKey() const
+{
+	return Key;
+}
+
+FUtf8StringView FBuildWorker::GetName() const
+{
+	return Worker.FindView(ANSITEXTVIEW("Name")).AsString();
+}
+
+FUtf8StringView FBuildWorker::GetPath() const
+{
+	return Worker.FindView(ANSITEXTVIEW("Path")).AsString();
+}
+
+FUtf8StringView FBuildWorker::GetHostPlatform() const
+{
+	return Worker.FindView(ANSITEXTVIEW("HostPlatform")).AsString();
+}
+
+FGuid FBuildWorker::GetBuildSystemVersion() const
+{
+	return Worker.FindView(ANSITEXTVIEW("BuildSystemVersion")).AsUuid();
+}
+
+void FBuildWorker::IterateFunctions(TFunctionRef<void (FUtf8StringView Name, const FGuid& Version)> Visitor) const
+{
+	for (FCbFieldView It : Worker.FindView(ANSITEXTVIEW("Functions")))
 	{
+		Visitor(It[ANSITEXTVIEW("Name")].AsString(), It[ANSITEXTVIEW("Version")].AsUuid());
 	}
+}
 
-	void Build();
+void FBuildWorker::IterateFiles(TFunctionRef<void (FUtf8StringView Path, const FIoHash& RawHash, uint64 RawSize)> Visitor) const
+{
+	for (FCbFieldView It : Worker.FindView(ANSITEXTVIEW("Files")))
+	{
+		Visitor(It[ANSITEXTVIEW("Path")].AsString(), It[ANSITEXTVIEW("RawHash")].AsHash(), It[ANSITEXTVIEW("RawSize")].AsUInt64());
+	}
+}
 
-	inline FStringView GetName() const final { return WorkerName; }
-	inline FStringView GetPath() const final { return WorkerPath; }
-	inline FStringView GetHostPlatform() const final { return HostPlatform; }
-	inline FGuid GetBuildSystemVersion() const final { return BuildSystemVersion; }
+void FBuildWorker::IterateExecutables(TFunctionRef<void (FUtf8StringView Path, const FIoHash& RawHash, uint64 RawSize)> Visitor) const
+{
+	for (FCbFieldView It : Worker.FindView(ANSITEXTVIEW("Executables")))
+	{
+		Visitor(It[ANSITEXTVIEW("Path")].AsString(), It[ANSITEXTVIEW("RawHash")].AsHash(), It[ANSITEXTVIEW("RawSize")].AsUInt64());
+	}
+}
 
-	void FindFileData(TConstArrayView<FIoHash> RawHashes, IRequestOwner& Owner, FOnBuildWorkerFileDataComplete&& OnComplete) const final;
+void FBuildWorker::IterateEnvironment(TFunctionRef<void (FUtf8StringView Name, FUtf8StringView Value)> Visitor) const
+{
+	for (FCbFieldView It : Worker.FindView(ANSITEXTVIEW("Environment")))
+	{
+		Visitor(It[ANSITEXTVIEW("Name")].AsString(), It[ANSITEXTVIEW("Value")].AsString());
+	}
+}
 
-	void IterateFunctions(TFunctionRef<void (FUtf8StringView Name, const FGuid& Version)> Visitor) const final;
-	void IterateFiles(TFunctionRef<void (FStringView Path, const FIoHash& RawHash, uint64 RawSize)> Visitor) const final;
-	void IterateExecutables(TFunctionRef<void (FStringView Path, const FIoHash& RawHash, uint64 RawSize)> Visitor) const final;
-	void IterateEnvironment(TFunctionRef<void (FStringView Name, FStringView Value)> Visitor) const final;
+void FBuildWorker::Resolve(TConstArrayView<FIoHash> RawHashes, IRequestOwner& Owner, FOnBuildWorkerResolved&& OnResolved) const
+{
+	Resolver->Resolve(RawHashes, Owner, MoveTemp(OnResolved));
+}
 
-private:
-	inline void SetName(FStringView Name) final { WorkerName = Name; }
-	inline void SetPath(FStringView Path) final { WorkerPath = Path; }
-	inline void SetHostPlatform(FStringView Name) final { HostPlatform = Name; }
-	inline void SetBuildSystemVersion(const FGuid& Version) final { BuildSystemVersion = Version; }
+TOptional<FBuildWorker> FBuildWorker::Load(const FBuildWorkerKey& Key, FCbObject&& Worker, TUniquePtr<IBuildWorkerResolver> Resolver)
+{
+	if (Key.Hash == Worker.GetHash())
+	{
+		return FBuildWorker(Key, MoveTemp(Worker), MoveTemp(Resolver));
+	}
+	return {};
+}
 
-	void AddFunction(FUtf8StringView Name, const FGuid& Version) final;
-	void AddFile(FStringView Path, const FIoHash& RawHash, uint64 RawSize) final;
-	void AddExecutable(FStringView Path, const FIoHash& RawHash, uint64 RawSize) final;
-	void SetEnvironment(FStringView Name, FStringView Value) final;
-
-private:
-	FString WorkerName;
-	FString WorkerPath;
-	FString HostPlatform;
-	FGuid BuildSystemVersion;
-	TArray<TTuple<FUtf8SharedString, FGuid>> Functions;
-	TArray<TTuple<FString, FIoHash, uint64>> Files;
-	TArray<TTuple<FString, FIoHash, uint64>> Executables;
-	TArray<TTuple<FString, FString>> Environment;
-	IBuildWorkerFactory* Factory;
-};
-
-void FBuildWorkerInternal::Build()
+FBuildWorker FBuildWorkerBuilder::Build(TUniquePtr<IBuildWorkerResolver> Resolver)
 {
 	Functions.Sort();
 	Files.Sort();
 	Executables.Sort();
 	Environment.Sort();
-}
 
-void FBuildWorkerInternal::FindFileData(TConstArrayView<FIoHash> RawHashes, IRequestOwner& Owner, FOnBuildWorkerFileDataComplete&& OnComplete) const
-{
-	return Factory->FindFileData(RawHashes, Owner, MoveTemp(OnComplete));
-}
+	TCbWriter<4096> Writer;
+	Writer.BeginObject();
 
-void FBuildWorkerInternal::IterateFunctions(TFunctionRef<void (FUtf8StringView Name, const FGuid& Version)> Visitor) const
-{
-	for (const TTuple<FUtf8SharedString, FGuid>& Function : Functions)
+	Writer.AddString(ANSITEXTVIEW("Name"), WorkerName);
+	Writer.AddString(ANSITEXTVIEW("Path"), WorkerPath);
+	Writer.AddString(ANSITEXTVIEW("HostPlatform"), HostPlatform);
+	Writer.AddUuid(ANSITEXTVIEW("BuildSystemVersion"), BuildSystemVersion);
+
+	if (!Functions.IsEmpty())
 	{
-		Function.ApplyAfter(Visitor);
+		Writer.BeginArray(ANSITEXTVIEW("Functions"));
+		for (const TTuple<FUtf8String, FGuid>& Function : Functions)
+		{
+			const FUtf8String& Name = Function.Get<FUtf8String>();
+			const FGuid& Version = Function.Get<FGuid>();
+			UE_CLOGF(!Version.IsValid(), LogDerivedDataBuild, Error,
+				"Version of zero is not allowed in build function with the name %s in build worker '%s'.",
+				*WriteToUtf8String<32>(Name), *WorkerName);
+			Writer.BeginObject();
+			Writer.AddString(ANSITEXTVIEW("Name"), Name);
+			Writer.AddUuid(ANSITEXTVIEW("Version"), Version);
+			Writer.EndObject();
+		}
+		Writer.EndArray();
 	}
-}
 
-void FBuildWorkerInternal::IterateFiles(TFunctionRef<void (FStringView Path, const FIoHash& RawHash, uint64 RawSize)> Visitor) const
-{
-	for (const TTuple<FString, FIoHash, uint64>& File : Files)
+	if (!Files.IsEmpty())
 	{
-		File.ApplyAfter(Visitor);
+		Writer.BeginArray(ANSITEXTVIEW("Files"));
+		for (const TTuple<FUtf8String, FIoHash, uint64>& File : Files)
+		{
+			Writer.BeginObject();
+			Writer.AddString(ANSITEXTVIEW("Path"), File.Get<FUtf8String>());
+			Writer.AddBinaryAttachment(ANSITEXTVIEW("RawHash"), File.Get<FIoHash>());
+			Writer.AddInteger(ANSITEXTVIEW("RawSize"), File.Get<uint64>());
+			Writer.EndObject();
+		}
+		Writer.EndArray();
 	}
-}
 
-void FBuildWorkerInternal::IterateExecutables(TFunctionRef<void (FStringView Path, const FIoHash& RawHash, uint64 RawSize)> Visitor) const
-{
-	for (const TTuple<FString, FIoHash, uint64>& Executable : Executables)
+	if (!Executables.IsEmpty())
 	{
-		Executable.ApplyAfter(Visitor);
+		Writer.BeginArray(ANSITEXTVIEW("Executables"));
+		for (const TTuple<FUtf8String, FIoHash, uint64>& Executable : Executables)
+		{
+			Writer.BeginObject();
+			Writer.AddString(ANSITEXTVIEW("Path"), Executable.Get<FUtf8String>());
+			Writer.AddBinaryAttachment(ANSITEXTVIEW("RawHash"), Executable.Get<FIoHash>());
+			Writer.AddInteger(ANSITEXTVIEW("RawSize"), Executable.Get<uint64>());
+			Writer.EndObject();
+		}
+		Writer.EndArray();
 	}
-}
 
-void FBuildWorkerInternal::IterateEnvironment(TFunctionRef<void (FStringView Name, FStringView Value)> Visitor) const
-{
-	for (const TTuple<FString, FString>& Variable : Environment)
+	if (!Environment.IsEmpty())
 	{
-		Variable.ApplyAfter(Visitor);
+		Writer.BeginArray(ANSITEXTVIEW("Environment"));
+		for (const TTuple<FUtf8String, FUtf8String>& Var : Environment)
+		{
+			Writer.BeginObject();
+			Writer.AddString(ANSITEXTVIEW("Name"), Var.Get<0>());
+			Writer.AddString(ANSITEXTVIEW("Value"), Var.Get<1>());
+			Writer.EndObject();
+		}
+		Writer.EndArray();
 	}
+
+	Writer.EndObject();
+	FCbObject Worker = Writer.Save().AsObject();
+	return FBuildWorker({Worker.GetHash()}, MoveTemp(Worker), MoveTemp(Resolver));
 }
 
-void FBuildWorkerInternal::AddFunction(FUtf8StringView Name, const FGuid& Version)
-{
-	UE_CLOG(!Version.IsValid(), LogDerivedDataBuild, Error,
-		TEXT("Version of zero is not allowed in build function with the name %s in build worker '%s'."),
-		*WriteToString<32>(Name), *WorkerName);
-	Functions.Emplace(Name, Version);
-}
-
-void FBuildWorkerInternal::AddFile(FStringView Path, const FIoHash& RawHash, uint64 RawSize)
-{
-	Files.Emplace(Path, RawHash, RawSize);
-}
-
-void FBuildWorkerInternal::AddExecutable(FStringView Path, const FIoHash& RawHash, uint64 RawSize)
-{
-	Executables.Emplace(Path, RawHash, RawSize);
-}
-
-void FBuildWorkerInternal::SetEnvironment(FStringView Name, FStringView Value)
-{
-	Environment.Emplace(Name, Value);
-}
+} // UE::DerivedData
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+namespace UE::DerivedData::Private
+{
 
 class FBuildWorkerRegistry final : public IBuildWorkerRegistry
 {
@@ -155,10 +202,10 @@ private:
 	void RemoveWorker(IBuildWorkerFactory* Factory);
 
 private:
-	mutable FRWLock Lock;
 	IBuildWorkerExecutor* Executor = nullptr;
 	TMap<IBuildWorkerFactory*, TUniquePtr<FBuildWorker>> Workers;
 	TMultiMap<TTuple<FUtf8SharedString, FGuid>, FBuildWorker*> Functions;
+	mutable FSharedMutex Mutex;
 };
 
 FBuildWorkerRegistry::FBuildWorkerRegistry()
@@ -187,7 +234,7 @@ void FBuildWorkerRegistry::OnModularFeatureRegistered(const FName& Type, IModula
 {
 	if (!Executor && Type == IBuildWorkerExecutor::FeatureName)
 	{
-		FWriteScopeLock WriteLock(Lock);
+		TUniqueLock Lock(Mutex);
 		Executor = static_cast<IBuildWorkerExecutor*>(ModularFeature);
 	}
 	else if (Type == IBuildWorkerFactory::FeatureName)
@@ -206,7 +253,7 @@ void FBuildWorkerRegistry::OnModularFeatureUnregistered(const FName& Type, IModu
 		{
 			NextExecutor = &ModularFeatures.GetModularFeature<IBuildWorkerExecutor>(IBuildWorkerExecutor::FeatureName);
 		}
-		FWriteScopeLock WriteLock(Lock);
+		TUniqueLock Lock(Mutex);
 		Executor = static_cast<IBuildWorkerExecutor*>(NextExecutor);
 	}
 	else if (Type == IBuildWorkerFactory::FeatureName)
@@ -217,21 +264,22 @@ void FBuildWorkerRegistry::OnModularFeatureUnregistered(const FName& Type, IModu
 
 void FBuildWorkerRegistry::AddWorker(IBuildWorkerFactory* Factory)
 {
-	TUniquePtr<FBuildWorkerInternal> Worker = MakeUnique<FBuildWorkerInternal>(Factory);
-	Factory->Build(*Worker);
-	Worker->Build();
-
-	FWriteScopeLock WriteLock(Lock);
-	Worker->IterateFunctions([this, Worker = Worker.Get()](FUtf8StringView Name, const FGuid& Version)
+	FBuildWorkerBuilder Builder;
+	if (TOptional<FBuildWorker> OptionalWorker = Factory->Build(Builder))
 	{
-		Functions.Emplace(MakeTuple(FUtf8SharedString(Name), Version), Worker);
-	});
-	Workers.Emplace(Factory, MoveTemp(Worker));
+		TUniquePtr<FBuildWorker> Worker = MakeUnique<FBuildWorker>(MoveTemp(OptionalWorker.GetValue()));
+		TUniqueLock Lock(Mutex);
+		Worker->IterateFunctions([this, Worker = Worker.Get()](FUtf8StringView Name, const FGuid& Version)
+		{
+			Functions.Emplace(MakeTuple(FUtf8SharedString(Name), Version), Worker);
+		});
+		Workers.Emplace(Factory, MoveTemp(Worker));
+	}
 }
 
 void FBuildWorkerRegistry::RemoveWorker(IBuildWorkerFactory* Factory)
 {
-	FWriteScopeLock WriteLock(Lock);
+	TUniqueLock Lock(Mutex);
 	TUniquePtr<FBuildWorker>& Worker = Workers.FindChecked(Factory);
 	Worker->IterateFunctions([this, Worker = Worker.Get()](FUtf8StringView Name, const FGuid& Version)
 	{
@@ -246,10 +294,10 @@ FBuildWorker* FBuildWorkerRegistry::FindWorker(
 	const FGuid& BuildSystemVersion,
 	IBuildWorkerExecutor*& OutWorkerExecutor) const
 {
-	FReadScopeLock ReadLock(Lock);
+	TSharedLock Lock(Mutex);
 	if (Executor)
 	{
-		TConstArrayView<FStringView> ExecutorHostPlatforms = Executor->GetHostPlatforms();
+		TConstArrayView<FUtf8StringView> ExecutorHostPlatforms = Executor->GetHostPlatforms();
 		TArray<FBuildWorker*, TInlineAllocator<8>> FunctionWorkers;
 		Functions.MultiFind(MakeTuple(Function, FunctionVersion), FunctionWorkers);
 		for (FBuildWorker* Worker : FunctionWorkers)
