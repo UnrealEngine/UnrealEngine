@@ -34,6 +34,10 @@
 <Option Name="TargetPlatforms" DefaultValue="" Description="Alternative to 'WithFoo', a list of Platforms to build and test. Android+IOS etc"/>
 <Option Name="CookedEditorPlatforms" DefaultValue="" Description="Alternative to 'WithFooCookedEditor', a list of editors to build and cooked. Win64+Mac etc"/>
 
+<Option Name="Win64Variations" DefaultValue="Default+arm64+arm64ec+MultiArch" Description="List of variation to build on Win64"/>
+<Option Name="LinuxVariations" DefaultValue="Default" Description="List of variation to build on Linux"/>
+<Option Name="MacVariations" DefaultValue="Default" Description="List of variation to build on Mac"/>
+
 <Option Name="EditorPlatformWin64AgentOverride" DefaultValue="Win64" Restrict="Win64|Linux|Mac" Description="Platform to use to build an editor for Win64 target"/>
 <Option Name="EditorPlatformLinuxAgentOverride" DefaultValue="Linux" Restrict="Win64|Linux|Mac" Description="Platform to use to build an editor for Linux target"/>
 <Option Name="EditorPlatformMacAgentOverride" DefaultValue="Mac" Restrict="Win64|Linux|Mac" Description="Platform to use to build an editor for Mac target"/>
@@ -49,6 +53,7 @@
 <Option Name="TargetPlatformsToSkipTests" DefaultValue="IOS+TVOS" Restrict=".*" Description="List of target platforms that target tests won't be run on" />
 <Option Name="CookedEditorPlatformsToSkipTests" DefaultValue="" Restrict=".*" Description="List of editor cooked platforms that editor tests won't be run on" />
 <Option Name="PlatformsToSkipTests" DefaultValue="" Restrict=".*" Description="List of platforms that all tests won't be run on. Overrides Editor/TargetPlatformsToSkipTests when non-empty." />
+<Option Name="VariationsToSkipTests" DefaultValue="arm64+arm64ec" Description="List of variations that all tests won't be run with."/>
 
 <!-- Packaging isn't supported by Gauntlet yet :( )-->
 <Property Name="PlatformsToSkipPackaging" Value="Win64+Linux" />
@@ -83,6 +88,17 @@
 <Option Name="WithMac" DefaultValue="false" Description="Build and test Mac"/>
 <Option Name="WithTVOS" DefaultValue="false" Description="Build and test TVOS"/>
 <Option Name="WithWin64" DefaultValue="false" Description="Build and test Win64"/>
+
+<Option Name="WithDefaultVariation" DefaultValue="true" Description="Build and test Default Variations"/>
+<Option Name="WithArm64Variation" DefaultValue="false" Description="Build and test arm64 Variations"/>
+<Option Name="WithArm64ecVariation" DefaultValue="false" Description="Build and test arm64ec Variations"/>
+<Option Name="WithMultiArchVariation" DefaultValue="false" Description="Build and test x64+arm64 Variations"/>
+
+<Property Name="RequestedVariations" Value=""/>
+<Property Name="RequestedVariations" Value="Default" If="$(WithDefaultVariation)"/>
+<Property Name="RequestedVariations" Value="$(RequestedVariations)+arm64" If="$(WithArm64Variation)"/>
+<Property Name="RequestedVariations" Value="$(RequestedVariations)+arm64ec" If="$(WithArm64ecVariation)"/>
+<Property Name="RequestedVariations" Value="$(RequestedVariations)+MultiArch" If="$(WithMultiArchVariation)"/>
 
 <Option Name="AndroidCookFlavor" DefaultValue="ETC2" Description="Cook flavor to use for build/cook/run when target platform is Android"/>
 
