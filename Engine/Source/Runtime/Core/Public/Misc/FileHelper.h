@@ -15,6 +15,7 @@
 #include "Math/MathFwd.h"
 #include "Memory/MemoryFwd.h"
 #include "Misc/EnumClassFlags.h"
+#include "Tasks/Task.h"
 #include "Templates/UnrealTemplate.h"
 
 class FArchive;
@@ -54,6 +55,14 @@ struct FFileHelper
 		All
 	};
 
+	/** Options for methods that load files, for use with designated initializers */
+	struct FLoadFileAsyncOptions
+	{
+		IPlatformFile* OverridePlatformFile			= nullptr;
+		EAsyncIOPriorityAndFlags PriorityAndFlags 	= AIOP_Normal;
+		IPlatformFile::EOpenReadFlags FileOpenFlags = IPlatformFile::EOpenReadFlags::None;
+		EHashOptions VerifyFlags 					= EHashOptions::None;
+	};
 	/**
 	 * Load a text file to an FString.
 	 * Supports all combination of ANSI/Unicode files and platforms.
@@ -129,6 +138,21 @@ struct FFileHelper
 	 * @param VerifyFlags  Flags controlling the hash verification behavior ( see EHashOptions )
 	 */
 	static CORE_API bool LoadFileToString(FString& Result, IPlatformFile* PlatformFile, const TCHAR* Filename, EHashOptions VerifyFlags = EHashOptions::None, uint32 ReadFlags = 0);
+
+	/**
+	 * Asynchronously load a text file to an FString. Supports all combination of ANSI/Unicode files and platforms.
+	 *
+	 * @param Filename     Name of the file to load
+	 * @param Options	   Additional options to control behavior, use designated initializers for customization.
+	 *
+	 * e.g. 
+	 * @code
+	 * FFileHelper::LoadFileToStringAsync(TEXT("foo.txt"), {});
+	 * FFileHelper::LoadFileToStringAsync(TEXT("foo.txt"),
+	 * 		{ .OverridePlatformFile = MyPlatformFile, .FileOpenFlags = IPlatformFile::EOpenReadFlags::NoBuffering });
+	 * @endcode  
+	 */
+	static CORE_API UE::Tasks::TTask<TValueOrError<FString, FFileSystemError>> LoadFileToStringAsync(const TCHAR* Filename, FLoadFileAsyncOptions Options);
 
 	/**
 	 * Load a text file to an array of strings. Supports all combination of ANSI/Unicode files and platforms.
