@@ -194,6 +194,7 @@ namespace UE::Audio::Insights
 			Set("AudioInsights.Analyzers.BackgroundColor", FLinearColor(0.0075f, 0.0075f, 0.0075f, 1.0f));
 
 			// Icons
+			const FVector2D Icon12(12.0f, 12.0f);
 			const FVector2D Icon16(16.0f, 16.0f);
 			const FVector2D Icon20(20.0f, 20.0f);
 			const FVector2D Icon24(24.0f, 24.0f);
@@ -206,6 +207,8 @@ namespace UE::Audio::Insights
 			Set("AudioInsights.Icon.CheckBoxIndeterminate", new IMAGE_BRUSH_SVG(TEXT("Icons/checkboxindeterminate"), Icon16));
 			Set("AudioInsights.Icon.Dashboard", new IMAGE_BRUSH_SVG(TEXT("Icons/audio_dashboard"), Icon16));
 			Set("AudioInsights.Icon.Event", new IMAGE_BRUSH_SVG(TEXT("Icons/audio_event"), Icon16));
+			Set("AudioInsights.Icon.ExpandArrowDown", new IMAGE_BRUSH_SVG(TEXT("Icons/expand_arrow_down"), Icon12));
+			Set("AudioInsights.Icon.ExpandArrowUp", new IMAGE_BRUSH_SVG(TEXT("Icons/expand_arrow_up"), Icon12));
 			Set("AudioInsights.Icon.Log", new IMAGE_BRUSH_SVG(TEXT("Icons/audio_log"), Icon16));
 			Set("AudioInsights.Icon.OnlyTraceAudioChannels", new IMAGE_BRUSH_SVG(TEXT("Icons/only_trace_audio_channels"), Icon16));
 			Set("AudioInsights.Icon.Open", new IMAGE_BRUSH_SVG(TEXT("Icons/open"), Icon20));
@@ -292,6 +295,16 @@ namespace UE::Audio::Insights
 				.SetPadding(FMargin(5.0f, 2.0f, 5.0f, 2.0f))
 				.SetCheckedHoveredImage(RoundedWhiteAlphaBrush)
 				.SetUncheckedHoveredImage(RoundedWhiteAlphaBrush)
+			);
+
+			Set("AudioInsights.ExpandArrowToggle", FCheckBoxStyle(FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("TransparentCheckBox"))
+				.SetCheckBoxType(ESlateCheckBoxType::ToggleButton)
+				.SetCheckedImage(IMAGE_BRUSH_SVG(TEXT("Icons/expand_arrow_up"), Icon12, FStyleColors::Foreground))
+				.SetCheckedHoveredImage(IMAGE_BRUSH_SVG(TEXT("Icons/expand_arrow_up"), Icon12, FStyleColors::ForegroundHover))
+				.SetCheckedPressedImage(IMAGE_BRUSH_SVG(TEXT("Icons/expand_arrow_up"), Icon12, FStyleColors::ForegroundHover))
+				.SetUncheckedImage(IMAGE_BRUSH_SVG(TEXT("Icons/expand_arrow_down"), Icon12, FStyleColors::Foreground))
+				.SetUncheckedHoveredImage(IMAGE_BRUSH_SVG(TEXT("Icons/expand_arrow_down"), Icon12, FStyleColors::ForegroundHover))
+				.SetUncheckedPressedImage(IMAGE_BRUSH_SVG(TEXT("Icons/expand_arrow_down"), Icon12, FStyleColors::ForegroundHover))
 			);
 
 			FSlateStyleRegistry::RegisterSlateStyle(*this);

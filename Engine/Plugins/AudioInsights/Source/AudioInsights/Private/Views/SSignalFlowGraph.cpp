@@ -11,6 +11,7 @@
 #include "Styling/StyleColors.h"
 #include "Views/SignalFlowNodes.h"
 #include "Widgets/Colors/SColorBlock.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -379,7 +380,19 @@ namespace UE::Audio::Insights
 	{
 		using namespace SSignalFlowGraphStyle;
 
-		const int32 NumParamsVisible = NodeDetailFilterSettings ? NodeDetailFilterSettings->GetNumVisibleParams() : 0;
+		int32 NumParamsVisible = 0;
+		if (NodeDetailFilterSettings)
+		{
+			if (bNodeDetailsAreExpanded)
+			{
+				NumParamsVisible = NodeDetailFilterSettings->GetNumVisibleParams();
+			}
+			// We always show amplitude if the node is collapsed
+			else if (Entry.IsValid() && Entry->Amplitude.IsSet())
+			{
+				NumParamsVisible = 1;
+			}
+		}
 
 		const FVector2D Size = SCompoundWidget::ComputeDesiredSize(InLayoutScaleMultiplier);
 		const FVector2D ClampedSize = { FMath::Min(Size.X, NodeMaxWidth), FMath::Min(Size.Y, GetNodeMaxHeight(NumParamsVisible, ShowNodeDetails.Get())) };
@@ -446,7 +459,7 @@ namespace UE::Audio::Insights
 		return CachedPositionInGraph;
 	}
 
-	TSharedRef<SHorizontalBox> SSignalFlowGraphNode::CreateNodeName(const SSignalFlowGraphNode::FArguments& InArgs) const
+	TSharedRef<SHorizontalBox> SSignalFlowGraphNode::CreateNodeName(const SSignalFlowGraphNode::FArguments& InArgs)
 	{
 		using namespace SSignalFlowGraphStyle;
 
@@ -469,6 +482,28 @@ namespace UE::Audio::Insights
 				.Justification(ETextJustify::Left)
 				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 				.Clipping(EWidgetClipping::ClipToBounds)
+			]
+		
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.MinSize(12.0f)
+			.MaxSize(12.0f)
+			.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+			[
+				SNew(SCheckBox)
+				.Style(&FSlateStyle::Get().GetWidgetStyle<FCheckBoxStyle>("AudioInsights.ExpandArrowToggle"))
+				.Visibility_Lambda([this]()
+				{ 
+					return NodeDetailsExpanderArrowIsEnabled() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				.IsChecked_Lambda([this]()
+				{
+					return bNodeDetailsAreExpanded ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](const ECheckBoxState CheckboxState)
+				{
+					bNodeDetailsAreExpanded = CheckboxState == ECheckBoxState::Checked;
+				})
 			];
 	}
 
@@ -549,7 +584,9 @@ namespace UE::Audio::Insights
 				.Visibility_Lambda([this, ParamType]()
 				{
 					const bool bParamIsFiltered = NodeDetailFilterSettings && NodeDetailFilterSettings->GetParameterIsVisible(ParamType);
-					return bParamIsFiltered && Entry.IsValid() && GetNodeDetailParamValue(Entry, ParamType).IsSet() ? EVisibility::Visible : EVisibility::Collapsed;
+					const bool bParamIsHiddenByExpander = !bNodeDetailsAreExpanded && ParamType != ESignalFlowNodeDetailParam::Amplitude;
+
+					return bParamIsFiltered && !bParamIsHiddenByExpander && Entry.IsValid() && GetNodeDetailParamValue(Entry, ParamType).IsSet() ? EVisibility::Visible : EVisibility::Collapsed;
 				})
 
 				+ SHorizontalBox::Slot()
@@ -588,6 +625,46 @@ namespace UE::Audio::Insights
 					.Font(FCoreStyle::Get().GetFontStyle("SmallFont"))
 					.Justification(ETextJustify::Left)
 				];
+	}
+
+	bool SSignalFlowGraphNode::NodeDetailsExpanderArrowIsEnabled() const
+	{
+		using namespace SSignalFlowGraphStyle;
+
+		// The expander arrow should only be visible if a parameter other than amplitude is visible on the node
+		// This requires show node details to be switched on, the parameter filter to be enabled, and data to be available for that parameter
+		if (!ShowNodeDetails.Get() || !Entry.IsValid() || NodeDetailFilterSettings == nullptr)
+		{
+			return false;
+		}
+
+		const int32 NumVisibleParams = NodeDetailFilterSettings->GetNumVisibleParams();
+		if (NumVisibleParams <= 0)
+		{
+			return false;
+		}
+
+		if (NodeDetailFilterSettings->GetNumVisibleParams() == 1 && NodeDetailFilterSettings->GetParameterIsVisible(ESignalFlowNodeDetailParam::Amplitude))
+		{
+			return false;
+		}
+		
+		const int32 NumFilters = static_cast<uint8>(ESignalFlowNodeDetailParam::MAX);
+		for (uint8 FilterID = 0u; FilterID < NumFilters; ++FilterID)
+		{
+			const ESignalFlowNodeDetailParam Param = static_cast<ESignalFlowNodeDetailParam>(FilterID);
+			if (Param == ESignalFlowNodeDetailParam::Amplitude)
+			{
+				continue;
+			}
+
+			if (NodeDetailFilterSettings->GetParameterIsVisible(Param) && GetNodeDetailParamValue(Entry, Param).IsSet())
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	void SSignalFlowGraphSendLabel::Construct(const SSignalFlowGraphSendLabel::FArguments& InArgs)
