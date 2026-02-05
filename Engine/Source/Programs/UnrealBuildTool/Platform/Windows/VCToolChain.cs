@@ -1109,6 +1109,7 @@ namespace UnrealBuildTool
 					if (MinCpuArchX64 >= MinimumCpuArchitectureX64.AVX2)
 					{
 						Arguments.Add("-mavx2");
+						Arguments.Add("-mfma"); // Matching MSVC which includes FMA with /arch:AVX2
 					}
 					if (MinCpuArchX64 >= MinimumCpuArchitectureX64.AVX512)
 					{
