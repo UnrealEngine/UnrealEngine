@@ -308,7 +308,7 @@ public:
 	/**
 	 * A flavor of FEntityIterator that skips all the entities that don't match current query's sparse element requirements.
 	 * This means that if there are no sparse requirements then FSparseEntityIterator will behave like a regular FEntityIterator
-	 * but a less efficiently so.
+	 * but less efficiently so.
 	 */
 	struct FSparseEntityIterator : FEntityIterator
 	{

@@ -398,8 +398,6 @@ FMassArchetypeHandle FMassEntityManager::GetOrCreateSuitableArchetype(const FMas
 FMassArchetypeHandle FMassEntityManager::CreateArchetype(const FMassArchetypeCompositionDescriptor& Composition, const FMassArchetypeCreationParams& CreationParams)
 {
 	LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));
-	/*FMassElementBitSet AndToo = Composition.GetElementsBitSet() & FMassElementBitSet::GetAllSparseElements();
-	check(AndToo.IsEmpty());*/
 	FMassElementBitSet NonSparseComposition = Composition.GetElementsBitSet().AndNot(FMassElementBitSet::GetAllSparseElements());
 	const uint32 TypeHash = HashCombine(GetTypeHash(NonSparseComposition), GetTypeHash(UE::Mass::FArchetypeGroups()));
 
@@ -474,8 +472,6 @@ FMassArchetypeHandle FMassEntityManager::InternalCreateSimilarArchetype(const FM
 	// be there if IDs were added and removed to this specific Groups container instance
 	checkf(Groups.IsShrunk(), TEXT("A group container with invalid trailing IDs has been passed to archetype creation - this is not expected and will cause issues. Make sure to Shrink your Groups before passing to %hs"), __FUNCTION__);
 
-	/*FMassElementBitSet AndToo = NewComposition.GetElementsBitSet() & FMassElementBitSet::GetAllSparseElements();
-	check(AndToo.IsEmpty());*/
 	FMassElementBitSet NonSparseComposition = NewComposition.GetElementsBitSet().AndNot(FMassElementBitSet::GetAllSparseElements());
 	const uint32 TypeHash = HashCombine(GetTypeHash(NonSparseComposition), GetTypeHash(UE::Mass::FArchetypeGroups()));
 
