@@ -17,42 +17,10 @@
 #include "EntitySystem/MovieSceneEntitySystemRunner.h"
 #include "MovieSceneTracksComponentTypes.h"
 #include "MovieSceneAudioModulationComponentTypes.h"
+#include "SoundControlBus.h"
+#include "AudioModulationStatics.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAudioControlBusSystem)
-
-using AudioControlBusSectionData = UE::MovieScene::AudioControlBusSectionData;
-
-namespace UE::MovieScene
-{
-	enum class EPreAnimatedAudioControlBusStateType
-	{
-		ControlBusLifespan
-	};
-
-	template<typename BaseTraits>
-	struct FPreAnimatedAudioControlBusStateTraits : BaseTraits
-	{
-		using KeyType = FObjectKey;
-		using StorageType = EPreAnimatedAudioControlBusStateType;
-
-		EPreAnimatedAudioControlBusStateType CachePreAnimatedValue(FObjectKey InKey)
-		{
-			return EPreAnimatedAudioControlBusStateType::ControlBusLifespan;
-		}
-
-		void RestorePreAnimatedValue(FObjectKey InKey, EPreAnimatedAudioControlBusStateType InStateType, const FRestoreStateParams& Params)
-		{
-		}
-	};
-
-	using FPreAnimatedBoundObjectAudioControlBusStateTraits = FPreAnimatedAudioControlBusStateTraits<FBoundObjectPreAnimatedStateTraits>;
-
-	struct FPreAnimatedAudioControlBusStorage : TPreAnimatedStateStorage_ObjectTraits<FPreAnimatedBoundObjectAudioControlBusStateTraits>
-	{
-		static TAutoRegisterPreAnimatedStorageID<FPreAnimatedAudioControlBusStorage> StorageID;
-	};
-	TAutoRegisterPreAnimatedStorageID<FPreAnimatedAudioControlBusStorage> FPreAnimatedAudioControlBusStorage::StorageID;
-}
 
 namespace UE::MovieScene
 {
@@ -117,40 +85,54 @@ namespace UE::MovieScene
 			FObjectKey SectionKey(AudioSection);
 
 			// Grab the cached modulator
-			const AudioControlBusSectionData* EvaluationData = AudioSystem->GetAudioControlBusComponentEvaluationData(SectionKey);
+			const FAudioControlBusSectionData* EvaluationData = AudioSystem->GetAudioControlBusComponentEvaluationData(AudioSection);
 
-			check(AudioData.Section->MixBus);
+			if (AudioData.Section->ControlBus == nullptr)
+			{
+				return;
+			}
 
-			FString MixBusID = FString::Printf(TEXT("%s_%d"), *AudioData.Section->MixBus.GetFName().ToString(), Instance.GetSequenceID().GetInternalValue());
+			FString MixBusID = FString::Printf(TEXT("%s_%d"), *AudioData.Section->ControlBus.GetFName().ToString(), Instance.GetSequenceID().GetInternalValue());
 
 			const UObject* PlaybackContext = Instance.GetSharedPlaybackState()->GetPlaybackContext();
 			check(PlaybackContext);
-			const UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
+			UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
 			check(World);
 
-			if (FAudioDevice* AudioDevice = World->GetAudioDeviceRaw())
+			if (!UAudioModulationStatics::GetAudioWorld(World))
 			{
-				if (AudioDevice->IsModulationPluginEnabled())
+				return; // If we have no audio world then control bus mixes do not get created or updated properly
+			}
+
+			USoundControlBus* Bus = CastChecked<USoundControlBus>(AudioData.Section->ControlBus);
+
+			// If no cached value exists, we need to initialize
+			if (!EvaluationData || !EvaluationData->ControlBusMix->IsValidLowLevel() || EvaluationData->ControlBusMix == nullptr)
+			{
+				if (EvaluationData) // If we have evaluation data but the control mix asset is now invalid, we need to deactivate the unused mix before making a new one
 				{
-					if (IAudioModulationManager* Modulation = AudioDevice->ModulationInterface.Get())
-					{
-						// If no cached value exists, we need to initialize and put it in pre animated storage so it gets cleared correctly when sequence ends
-						if (!EvaluationData)
-						{
-							EvaluationData = AudioSystem->AddAudioControlBusComponentEvaluationData(InstanceHandle, AudioSection, AudioData.Section->MixBus, FName(*MixBusID));
-							
-							AudioSystem->PreAnimatedStorage->BeginTrackingEntity(EntityID, true, RootInstanceHandle, AudioData.Section->MixBus);
-							AudioSystem->PreAnimatedStorage->CachePreAnimatedValue(
-								FCachePreAnimatedValueParams(), AudioData.Section->MixBus,
-								[](FObjectKey InKey) { return EPreAnimatedAudioControlBusStateType::ControlBusLifespan; });
-							check(AudioDevice->ModulationInterface != nullptr);
-							AudioDevice->ModulationInterface->CreateNewSequencerBusMix(World, FName(*MixBusID), { AudioData.Section->MixBus }, BusValue);
-						}
-						check(EvaluationData);
-						Modulation->UpdateMixByModulator(World, FName(*MixBusID), *AudioData.Section->MixBus, BusValue);
-					}
+					UAudioModulationStatics::DeactivateBusMixByID(World, EvaluationData->BusMixID);
+
+					AudioSystem->RemoveAudioControlBusComponentEvaluationData(AudioSection);
+				}
+
+				if (USoundControlBusMix* NewMix = UAudioModulationStatics::CreateBusMixFromValue(World, Bus->GetFName(), {Bus}, BusValue))
+				{
+					EvaluationData = AudioSystem->AddAudioControlBusComponentEvaluationData(InstanceHandle, AudioSection, Bus, NewMix);
 				}
 			}
+
+			ensure(EvaluationData);
+
+			if (EvaluationData != nullptr)
+			{
+				if (!UAudioModulationStatics::IsControlBusMixActive(World, EvaluationData->ControlBusMix.Get()))
+				{
+					UAudioModulationStatics::ActivateBusMix(World, EvaluationData->ControlBusMix.Get());
+				}
+
+				UAudioModulationStatics::UpdateMixByFilter(World, EvaluationData->ControlBusMix.Get(), Bus->Address, nullptr, Bus->Parameter, BusValue, -1);
+			}		
 		}
 	};
 }
@@ -215,9 +197,6 @@ void UMovieSceneAudioControlBusSystem::OnRun(FSystemTaskPrerequisites& InPrerequ
 
 void UMovieSceneAudioControlBusSystem::OnLink()
 {
-	using namespace UE::MovieScene;
-
-	PreAnimatedStorage = Linker->PreAnimatedState.GetOrCreateStorage<FPreAnimatedAudioControlBusStorage>();
 }
 
 void UMovieSceneAudioControlBusSystem::OnUnlink()
@@ -229,37 +208,38 @@ void UMovieSceneAudioControlBusSystem::ClearBusMixes()
 {
 	if (FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
 	{
-		DeviceManager->IterateOverAllDevices([this](::Audio::FDeviceId DeviceId, FAudioDevice* AudioDevice)
+		if (FAudioDevice* AudioDevice = DeviceManager->GetAudioDeviceFromWorldContext(GetWorld()))
 		{
-			if (AudioDevice->IsModulationPluginEnabled())
+			for (const TPair<FObjectKey, FAudioControlBusSectionData> Modulator : ModulatorsByObjectKey)
 			{
-				if (IAudioModulationManager* ModulationManager = AudioDevice->ModulationInterface.Get())
-				{
-					for (const TPair<FObjectKey, AudioControlBusSectionData>& Modulator : ModulatorsByObjectKey)
-					{
-						ModulationManager->ClearSequencerBusMix(Modulator.Value.ControlBusMixName);
-					}
-				}
+				UAudioModulationStatics::DeactivateBusMix(GetWorld(), Modulator.Value.ControlBusMix.Get());
 			}
-		});
+		}
 	}
-
+	
 	ModulatorsByObjectKey.Reset();
 }
 
-const AudioControlBusSectionData* UMovieSceneAudioControlBusSystem::GetAudioControlBusComponentEvaluationData(const FObjectKey SectionKey) const
+const FAudioControlBusSectionData* UMovieSceneAudioControlBusSystem::GetAudioControlBusComponentEvaluationData(const TObjectPtr<UMovieSceneAudioControlBusSection> SectionKey) const
 {
-	const AudioControlBusSectionData* data = ModulatorsByObjectKey.Find(SectionKey);
+	const FAudioControlBusSectionData* data = ModulatorsByObjectKey.Find(SectionKey);
 
 	return data;
 }
 
-AudioControlBusSectionData* UMovieSceneAudioControlBusSystem::AddAudioControlBusComponentEvaluationData(FInstanceHandle InstanceHandle, FObjectKey SectionKey, USoundModulatorBase* SectionData, FName ID)
+FAudioControlBusSectionData* UMovieSceneAudioControlBusSystem::AddAudioControlBusComponentEvaluationData(FInstanceHandle InstanceHandle, TObjectPtr<UMovieSceneAudioControlBusSection> SectionKey, USoundModulatorBase* SectionData, USoundControlBusMix* Mix)
 {
 	using namespace UE::MovieScene;
 	check(SectionData != nullptr);
 
-	AudioControlBusSectionData NewData = AudioControlBusSectionData(SectionData, ID);
+	FAudioControlBusSectionData NewData = FAudioControlBusSectionData(Mix, Mix->GetUniqueID());
 
-	return &ModulatorsByObjectKey.Add(SectionKey, NewData);
+	FAudioControlBusSectionData* Result = &ModulatorsByObjectKey.Add(SectionKey, NewData);
+
+	return Result;
+}
+
+void UMovieSceneAudioControlBusSystem::RemoveAudioControlBusComponentEvaluationData(TObjectPtr<UMovieSceneAudioControlBusSection> SectionKey)
+{
+	ModulatorsByObjectKey.Remove(SectionKey);
 }

@@ -6,9 +6,11 @@
 #include "EntitySystem/IMovieSceneEntityProvider.h"
 #include "IAudioModulation.h"
 #include "MovieSceneSection.h"
+#include "SoundControlBus.h"
 #include "UObject/ObjectMacros.h"
 
 #include "MovieSceneAudioControlBusSection.generated.h"
+
 
 UCLASS(MinimalAPI)
 class UMovieSceneAudioControlBusSection 
@@ -23,12 +25,12 @@ public:
 	AUDIOMODULATION_API virtual void ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
 
 
-	AUDIOMODULATION_API void SetBus(USoundModulatorBase* NewBus);
+	AUDIOMODULATION_API void SetBus(USoundControlBus* NewBus);
 
 	UPROPERTY()
 	FMovieSceneFloatChannel BusValue;
 
 	UPROPERTY()
-	TObjectPtr<USoundModulatorBase> MixBus;
+	TObjectPtr<USoundControlBus> ControlBus;
 };
 

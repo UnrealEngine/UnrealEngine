@@ -40,24 +40,6 @@ namespace AudioModulation
 
 		UE_API virtual void GetControlBusAssetPath(TArray<FTopLevelAssetPath>& OutClassNames) override;
 
-		UE_API virtual void CreateNewSequencerBusMix(
-			const UObject* WorldContextObject,
-			FName Name,
-			const TArray<USoundModulatorBase*>& Buses,
-			float Value = 1.0f,
-			float AttackTime = 0.1f,
-			float ReleaseTime = 0.1f,
-			bool bActivate = true) override;
-
-		UE_API virtual void UpdateMixByModulator(
-			const UObject* WorldContextObject,
-			FName Mix,
-			USoundModulatorBase& Modulator,
-			float Value = 1.0f,
-			float FadeTime = -1.0f);
-
-		UE_API virtual void ClearSequencerBusMix(FName Name) override;
-
 #if !UE_BUILD_SHIPPING
 		UE_API virtual void SetDebugBusFilter(const FString* InFilter);
 		UE_API virtual void SetDebugMixFilter(const FString* InFilter);
@@ -98,6 +80,7 @@ namespace AudioModulation
 		UE_API void DeactivateBus(const USoundControlBus& InBus);
 
 		UE_API void DeactivateBusMix(const USoundControlBusMix& InBusMix);
+		UE_API void DeactivateBusMixByID(const uint32 ID);
 		UE_API void DeactivateAllBusMixes();
 
 		UE_DEPRECATED(5.4, "Deactivation of modulators in this manner is now deprecated. Use USoundModulationDestination to safety activate and track a given modulator")
@@ -124,7 +107,6 @@ namespace AudioModulation
 
 	private:
 		FAudioModulationSystem* ModSystem = nullptr;
-		TMap<FName, TObjectPtr<USoundControlBusMix>> SequencerBusMixes;
 	};
 
 	AUDIOMODULATION_API FAudioModulationManager* GetDeviceModulationManager(Audio::FDeviceId InDeviceId);

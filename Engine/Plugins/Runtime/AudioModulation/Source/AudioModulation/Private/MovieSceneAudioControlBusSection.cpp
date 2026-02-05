@@ -15,7 +15,7 @@ UMovieSceneAudioControlBusSection::UMovieSceneAudioControlBusSection(const FObje
 	: Super(ObjectInitializer)
 {
 	BusValue.SetDefault(1.f);
-	MixBus = nullptr;
+	ControlBus = nullptr;
 
 	EvalOptions.EnableAndSetCompletionMode(EMovieSceneCompletionMode::ProjectDefault);
 }
@@ -27,7 +27,7 @@ EMovieSceneChannelProxyType UMovieSceneAudioControlBusSection::CacheChannelProxy
 
 #if WITH_EDITOR
 	FMovieSceneChannelMetaData Data;
-	Data.SetIdentifiers(TEXT("Control Value"), FText::FromName(MixBus == nullptr ? TEXT("Control Bus") : MixBus->GetFName()));
+	Data.SetIdentifiers(TEXT("Control Value"), FText::FromName(ControlBus == nullptr ? TEXT("Control Bus") : ControlBus->GetFName()));
 
 	Channels.Add(BusValue, Data, TMovieSceneExternalValue<float>::Make());
 #else
@@ -62,7 +62,7 @@ void UMovieSceneAudioControlBusSection::ImportEntityImpl(UMovieSceneEntitySystem
 	);
 }
 
-void UMovieSceneAudioControlBusSection::SetBus(USoundModulatorBase* NewBus)
+void UMovieSceneAudioControlBusSection::SetBus(USoundControlBus* NewBus)
 {
-	MixBus = NewBus;
+	ControlBus = NewBus;
 }

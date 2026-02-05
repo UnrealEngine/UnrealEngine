@@ -97,6 +97,7 @@ namespace AudioModulation
 
 		/** Deactivates given bus mix */
 		void DeactivateBusMix(const USoundControlBusMix& InBusMix);
+		void DeactivateBusMixByID(const uint32 ID);
 
 		/** Deactivates all bus mixes */
 		void DeactivateAllBusMixes();
@@ -337,6 +338,7 @@ namespace AudioModulation
 		void DeactivateAllBusMixes() { }
 		void DeactivateBus(const USoundControlBus& InBus) { }
 		void DeactivateBusMix(const USoundControlBusMix& InBusMix) { }
+		void DeactivateBusMixByID(const uint32 ID) {}
 		void DeactivateGenerator(const USoundModulationGenerator& InGenerator) { }
 
 		Audio::FDeviceId GetAudioDeviceId() const { return 0; }

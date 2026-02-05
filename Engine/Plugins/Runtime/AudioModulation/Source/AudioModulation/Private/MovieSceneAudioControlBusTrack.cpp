@@ -13,7 +13,7 @@ UMovieSceneAudioControlBusTrack::UMovieSceneAudioControlBusTrack(const FObjectIn
 {
 }
 
-UMovieSceneSection* UMovieSceneAudioControlBusTrack::AddNewControlBus(USoundModulatorBase* Bus)
+UMovieSceneSection* UMovieSceneAudioControlBusTrack::AddNewControlBus(USoundControlBus* Bus)
 {
 	check(Bus);
 
@@ -90,9 +90,18 @@ void UMovieSceneAudioControlBusTrack::GetCompatibleUserDecorationsImpl(TSet<UCla
 #if WITH_EDITOR
 FText UMovieSceneAudioControlBusTrack::GetDefaultDisplayName() const
 {
+	ensure(AudioSections.Num() > 0);
+
 	if (AudioSections.Num() > 0)
 	{
-		return FText::FromString(Cast<UMovieSceneAudioControlBusSection>(AudioSections[0])->MixBus->GetName());
+		const UMovieSceneAudioControlBusSection* Section = Cast<UMovieSceneAudioControlBusSection>(AudioSections[0]);
+
+		check(Section);
+
+		if (Section->ControlBus)
+		{
+			return FText::FromString(Section->ControlBus->GetName());
+		}
 	}
 
 	return NSLOCTEXT("MovieSceneAudioControlBusTrack","DefaultTrackName", "Control Bus");
@@ -100,13 +109,22 @@ FText UMovieSceneAudioControlBusTrack::GetDefaultDisplayName() const
 
 void UMovieSceneAudioControlBusTrack::PostLoad()
 {
-	if (AudioSections.Num() > 0 && GetDisplayName().EqualTo(FText::FromString(Cast<UMovieSceneAudioControlBusSection>(AudioSections[0])->MixBus->GetName())))
+	ensure(AudioSections.Num() > 0);
+
+	if (AudioSections.Num() > 0)
 	{
-		UMovieSceneSequence* Sequence = GetTypedOuter<UMovieSceneSequence>();
-		UE_LOG(LogMovieScene, Display, TEXT("Control Bus Track: Removing display name %s from %s because it matches default asset name and will not update automatically with asset changes"), *AudioSections[0]->GetName(), *GetNameSafe(Sequence));
-		SetDisplayName(FText::GetEmpty());
+		const UMovieSceneAudioControlBusSection* Section = Cast<UMovieSceneAudioControlBusSection>(AudioSections[0]);
+
+		check(Section);
+
+		if (Section->ControlBus && GetDisplayName().EqualTo(FText::FromString(Section->ControlBus->GetName())))
+		{
+			UMovieSceneSequence* Sequence = GetTypedOuter<UMovieSceneSequence>();
+			UE_LOG(LogMovieScene, Display, TEXT("Control Bus Track: Removing display name %s from %s because it matches default asset name and will not update automatically with asset changes"), *AudioSections[0]->GetName(), *GetNameSafe(Sequence));
+			SetDisplayName(FText::GetEmpty());
+		}
 	}
 	Super::PostLoad();
 }
 
-#endif
+#endif // WITH_EDITOR

@@ -1,26 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
+#include "AudioModulation.h"
 #include "CoreTypes.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
 #include "EntitySystem/MovieSceneEntitySystem.h"
 #include "EntitySystem/MovieSceneSequenceInstanceHandle.h"
+#include "MovieSceneAudioControlBusSection.h"
 #include "MovieSceneTracksComponentTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "IAudioModulation.h"
+#include "SoundControlBusMix.h"
 
 #include "MovieSceneAudioControlBusSystem.generated.h"
 
-namespace UE::MovieScene
+USTRUCT()
+struct FAudioControlBusSectionData
 {
-	struct FPreAnimatedAudioControlBusStorage;
+	GENERATED_BODY()
 
-	struct AudioControlBusSectionData
-	{
-		TObjectPtr<USoundModulatorBase> ControlBus;
-		FName ControlBusMixName;
-	};
-}
+	UPROPERTY(Transient)
+	TObjectPtr<USoundControlBusMix> ControlBusMix;
+	uint32 BusMixID;
+};
 
 UCLASS()
 class UMovieSceneAudioControlBusSystem : public UMovieSceneEntitySystem
@@ -29,6 +32,7 @@ class UMovieSceneAudioControlBusSystem : public UMovieSceneEntitySystem
 
 public:
 	using FInstanceHandle = UE::MovieScene::FInstanceHandle;
+
 	UMovieSceneAudioControlBusSystem(const FObjectInitializer& ObjInit);
 
 	virtual void OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler) override;
@@ -39,15 +43,11 @@ public:
 
 	void ClearBusMixes();
 
-	using AudioControlBusSectionData = UE::MovieScene::AudioControlBusSectionData;
+	const FAudioControlBusSectionData* GetAudioControlBusComponentEvaluationData(const TObjectPtr<UMovieSceneAudioControlBusSection> SectionKey) const;
+	FAudioControlBusSectionData* AddAudioControlBusComponentEvaluationData(FInstanceHandle InstanceHandle, TObjectPtr<UMovieSceneAudioControlBusSection> SectionKey, USoundModulatorBase* SectionData, USoundControlBusMix* Mix);
+	void RemoveAudioControlBusComponentEvaluationData(TObjectPtr<UMovieSceneAudioControlBusSection> SectionKey);
 
-	const AudioControlBusSectionData* GetAudioControlBusComponentEvaluationData(const FObjectKey SectionKey) const;
-	AudioControlBusSectionData* AddAudioControlBusComponentEvaluationData(FInstanceHandle InstanceHandle, FObjectKey SectionKey, USoundModulatorBase* SectionData, FName ID);
-
-	TArray<USoundModulatorBase*> Modulators;
-
-	/** Pre-animated state */
-	TSharedPtr<UE::MovieScene::FPreAnimatedAudioControlBusStorage> PreAnimatedStorage;
-
-	TMap<FObjectKey, AudioControlBusSectionData> ModulatorsByObjectKey;
+protected:
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<UMovieSceneAudioControlBusSection>, FAudioControlBusSectionData> ModulatorsByObjectKey;
 };

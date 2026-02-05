@@ -202,24 +202,6 @@ public:
 
 	virtual void GetControlBusAssetPath(TArray<FTopLevelAssetPath>& OutClassNames) = 0;
 
-	virtual void CreateNewSequencerBusMix(
-		const UObject* WorldContextObject,
-		FName Name,
-		const TArray<USoundModulatorBase*>& Buses,
-		float Value = 1.0f,
-		float AttackTime = 0.1f,
-		float ReleaseTime = 0.1f,
-		bool bActivate = true) = 0;
-
-	virtual void UpdateMixByModulator(
-		const UObject* WorldContextObject,
-		FName Mix,
-		USoundModulatorBase& Modulator,
-		float Value = 1.0f,
-		float FadeTime = -1.0f) = 0;
-
-	virtual void ClearSequencerBusMix(FName Name) = 0;
-
 #if !UE_BUILD_SHIPPING
 	/** Request to post help from active plugin (non-shipping builds only) */
 	virtual bool OnPostHelp(FCommonViewportClient* ViewportClient, const TCHAR* Stream) = 0; 

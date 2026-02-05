@@ -274,6 +274,21 @@ namespace AudioModulation
 		});
 	}
 
+	void FAudioModulationSystem::DeactivateBusMixByID(const uint32 ID)
+	{
+		ActiveBusMixIds.Remove(ID);
+
+		RunCommandOnProcessingThread([this, BusMixId = static_cast<FBusMixId>(ID)]()
+			{
+				FBusMixHandle MixHandle = FBusMixHandle::Get(BusMixId, RefProxies.BusMixes);
+				if (MixHandle.IsValid())
+				{
+					FModulatorBusMixProxy& MixProxy = MixHandle.FindProxy();
+					MixProxy.SetStopping();
+				}
+			});
+	}
+
 	void FAudioModulationSystem::DeactivateAllBusMixes()
 	{
 		ClearAllGlobalBusMixValues();

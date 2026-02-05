@@ -40,21 +40,20 @@ void USoundControlBusMix::BeginDestroy()
 {
 	using namespace AudioModulation;
 
-	if (UWorld* World = GetWorld())
+	if (FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
 	{
-		FAudioDeviceHandle AudioDevice = World->GetAudioDevice();
-		if (AudioDevice.IsValid())
-		{
-			if (AudioDevice->IsModulationPluginEnabled())
+		DeviceManager->IterateOverAllDevices([this](::Audio::FDeviceId DeviceId, FAudioDevice* AudioDevice)
 			{
-				if (IAudioModulationManager* ModulationInterface = AudioDevice->ModulationInterface.Get())
+				if (AudioDevice->IsModulationPluginEnabled())
 				{
-					FAudioModulationManager* Modulation = static_cast<FAudioModulationManager*>(ModulationInterface);
-					check(Modulation);
-					Modulation->DeactivateBusMix(*this);
+					if (IAudioModulationManager* ModulationInterface = AudioDevice->ModulationInterface.Get())
+					{
+						FAudioModulationManager* Modulation = static_cast<FAudioModulationManager*>(ModulationInterface);
+						check(Modulation);
+						Modulation->DeactivateBusMix(*this);
+					}
 				}
-			}
-		}
+			});
 	}
 
 	// Call parent destroy at end to ensure object is in a valid state for the modulation manager to clean up first

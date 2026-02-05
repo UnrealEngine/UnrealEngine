@@ -240,6 +240,11 @@ public:
 	)
 	static UE_API void DeactivateBusMix(const UObject* WorldContextObject, USoundControlBusMix* Mix);
 
+	///** Deactivates a modulation bus mix. Does nothing if an instance of the provided bus mix is already inactive.
+	// * @param MixID - Mix to deactivate
+	// */
+	static UE_API void DeactivateBusMixByID(const UObject* WorldContextObject, uint32 MixID);
+
 	/** Deactivates a modulation generator. Does nothing if an instance of the provided generator is already inactive.
 	 * @param Generator - Generator to activate
 	 */

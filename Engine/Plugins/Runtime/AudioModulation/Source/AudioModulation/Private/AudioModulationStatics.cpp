@@ -389,6 +389,15 @@ void UAudioModulationStatics::DeactivateBusMix(const UObject* WorldContextObject
 	}
 }
 
+void UAudioModulationStatics::DeactivateBusMixByID(const UObject* WorldContextObject, uint32 MixID)
+{
+	UWorld* World = GetAudioWorld(WorldContextObject);
+	if (AudioModulation::FAudioModulationManager* ModSystem = GetModulation(World))
+	{
+		ModSystem->DeactivateBusMixByID(MixID);
+	}
+}
+
 void UAudioModulationStatics::DeactivateGenerator(const UObject* WorldContextObject, USoundModulationGenerator* Generator)
 {
 	UWorld* World = GetAudioWorld(WorldContextObject);
@@ -463,6 +472,7 @@ void UAudioModulationStatics::UpdateMix(const UObject* WorldContextObject, USoun
 USoundControlBusMix* UAudioModulationStatics::CreateBusMixFromValue(const UObject* WorldContextObject, FName Name, const TArray<USoundControlBus*>& Buses, float Value, float AttackTime, float ReleaseTime, bool bActivate)
 {
 	UWorld* World = GetAudioWorld(WorldContextObject);
+
 	if (AudioModulation::FAudioModulationManager* ModSystem = GetModulation(World))
 	{
 		if (USoundControlBusMix* NewMix = ModSystem->CreateBusMixFromValue(Name, Buses, Value, AttackTime, ReleaseTime))

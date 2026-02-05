@@ -5,6 +5,7 @@
 #include "IAudioModulation.h"
 #include "MovieSceneNameableTrack.h"
 #include "MovieSceneSection.h"
+#include "SoundControlBus.h"
 #include "UObject/ObjectMacros.h"
 
 #include "MovieSceneAudioControlBusTrack.generated.h"
@@ -17,7 +18,7 @@ class UMovieSceneAudioControlBusTrack
 
 public:
 
-	AUDIOMODULATION_API UMovieSceneSection* AddNewControlBus(USoundModulatorBase* Bus);
+	AUDIOMODULATION_API UMovieSceneSection* AddNewControlBus(USoundControlBus* Bus);
 
 	// UMovieSceneTrack interface
 
