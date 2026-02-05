@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Chaos/ChaosVDEngineEditorBridge.h"
 
@@ -199,7 +199,7 @@ void FChaosVDEngineEditorBridge::BuildRecordingStatusInternal(UE::TraceBasedDebu
 	const FChaosVDRuntimeModule& RuntimeModule = FChaosVDRuntimeModule::Get();
 
 	OutStatusMessage.DebuggerId = RuntimeModule.GetDebuggerId();
-	OutStatusMessage.bIsRecording = RuntimeModule.IsRecording();
+	OutStatusMessage.RequesterId = RuntimeModule.GetRecordingRequesterId();
 	OutStatusMessage.ElapsedTime = RuntimeModule.GetAccumulatedRecordingTime();
 	OutStatusMessage.BufferedDataBytesSize = RuntimeModule.GetBufferedDataBytesSize();
 }

@@ -72,7 +72,7 @@ struct FRecordingStatusMessage
 	FGuid DebuggerId = FGuid();
 
 	UPROPERTY()
-	bool bIsRecording = false;
+	FGuid RequesterId = FGuid();
 
 	UPROPERTY()
 	float ElapsedTime = false;
@@ -97,6 +97,9 @@ USTRUCT(MinimalAPI)
 struct FStartRecordingCommandMessage
 {
 	GENERATED_BODY()
+
+	UPROPERTY()
+	FGuid InstanceId = FGuid();
 
 	UPROPERTY()
 	FString Target;
@@ -382,10 +385,11 @@ private:
 	void SendPing();
 
 	/**
-	 * Broadcast to the network a small subset of this instance information, in to a received session ping.
+	 * Replies directly to the ping sender with a small subset of this instance information.
 	 * @param InMessage Ping message that was received
+	 * @param InContext Message context for the received Ping
 	 */
-	void SendPong(const FSessionPing& InMessage);
+	void SendPong(const FSessionPing& InMessage, const TSharedRef<IMessageContext>& InContext);
 
 	void HandleSessionPongMessage(const FSessionPong& InMessage, const TSharedRef<IMessageContext>& InContext);
 	void HandleSessionPingMessage(const FSessionPing& InMessage, const TSharedRef<IMessageContext>& InContext);

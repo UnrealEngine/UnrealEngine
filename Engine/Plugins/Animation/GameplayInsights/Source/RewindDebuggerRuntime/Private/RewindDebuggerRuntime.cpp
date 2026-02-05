@@ -43,6 +43,7 @@ namespace RewindDebugger
 		using namespace UE::TraceBasedDebuggers;
 		FRuntimeModule::StartRecording(FStartRecordingCommandMessage
 			{
+				.InstanceId = FApp::GetInstanceId(),
 				.Target = TEXT("127.0.0.1"),
 				.RecordingMode = ERecordingMode::Live,
 				.TransportMode = ETraceTransportMode::TraceServer

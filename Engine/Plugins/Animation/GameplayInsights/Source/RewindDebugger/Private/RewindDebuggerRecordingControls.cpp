@@ -87,7 +87,7 @@ void FDebuggerRecordingControls::AddToMenuInternal(FToolMenuSection& InSection)
 					if (Dir.Len() > 0)
 					{
 						TArray<FString> Files;
-						IFileManager::Get().FindFiles(Files, *Dir, TEXT(".utrace"));
+						IFileManager::Get().FindFiles(Files, *Dir, TEXT("utrace"));
 						for (const FString& File : Files)
 						{
 							const FString FullPath = FString::Printf(TEXT("%s/%s"), *Dir, *File);
@@ -170,6 +170,13 @@ bool FDebuggerRecordingControls::IsRecordingAvailableForSessionInternal(const TS
 	return (InSessionInfo->BuildTargetType == EBuildTargetType::Editor
 			&& (FRewindDebugger::Instance()->IsPIEStarted()))
 		|| InSessionInfo->BuildTargetType != EBuildTargetType::Editor;
+}
+
+bool FDebuggerRecordingControls::ShouldFilterOutSessionInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo) const
+{
+	// Do not allow users to see and start recordings in other Editor processes (locally or on the network)
+	return (InSessionInfo->InstanceId != TraceBasedDebuggers::FRemoteSessionsManager::LocalEditorSessionID
+		&& InSessionInfo->BuildTargetType == EBuildTargetType::Editor);
 }
 
 TNotNull<TUniquePtr<TraceBasedDebuggers::FStartRecordingCommandMessage>> FDebuggerRecordingControls::BuildStartRecordingParamsInternal()

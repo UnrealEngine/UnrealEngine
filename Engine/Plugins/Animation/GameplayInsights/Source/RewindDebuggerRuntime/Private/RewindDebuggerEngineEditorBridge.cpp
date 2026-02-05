@@ -156,7 +156,7 @@ void FRewindDebuggerEngineEditorBridge::BuildRecordingStatusInternal(TraceBasedD
 	if (const FRewindDebuggerRuntime* Runtime = FRewindDebuggerRuntime::Instance())
 	{
 		OutStatusMessage.DebuggerId = Runtime->GetDebuggerId();
-		OutStatusMessage.bIsRecording = Runtime->IsRecording();
+		OutStatusMessage.RequesterId = Runtime->GetRecordingRequesterId();
 		OutStatusMessage.ElapsedTime = Runtime->GetAccumulatedRecordingTime();
 		OutStatusMessage.BufferedDataBytesSize = Runtime->GetBufferedDataBytesSize();
 	}

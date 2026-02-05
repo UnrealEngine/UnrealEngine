@@ -59,7 +59,7 @@ struct FFullSessionInfoResponseMessage
 	TArray<FInstancedStruct> DebuggerSpecificData;
 
 	UPROPERTY()
-	bool bIsRecording = false;
+	FGuid RecordingRequesterId = FGuid();
 };
 
 UENUM()
@@ -129,11 +129,11 @@ public:
 
 	UE_API const FTraceConnectionDetails& GetTraceConnectionDetails();
 
-	/** @return Whether any debugger, regardless of its type, is currently recording */
+	/** @return Whether any debugger is currently recording, regardless of its type, or by which application instance it was requested */
 	UE_API virtual bool IsAnyDebuggerRecording() const;
 
 	/** 
-	 * Indicates whether a given debugger type is currently recording.
+	 * Indicates whether a given debugger type has an active recording requested by the current application instance.
 	 * @param DebuggerTypeId The identifier of the debugger type
 	 * @return Whether the provided debugger type id is currently recording
 	 */

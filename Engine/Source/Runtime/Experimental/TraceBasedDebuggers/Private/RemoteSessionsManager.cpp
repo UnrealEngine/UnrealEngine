@@ -35,7 +35,7 @@ const FGuid FRemoteSessionsManager::InvalidSessionGUID = FGuid();
 
 const FString FRemoteSessionsManager::LocalEditorSessionName = TEXT("Local Editor");
 const FGuid FRemoteSessionsManager::LocalEditorSessionID = IsController() ? FApp::GetInstanceId() : InvalidSessionGUID;
-const FName FRemoteSessionsManager::MessageBusEndpointName = FName("TraceBasedDebuggerSessionManagerEndpoint");
+const FName FRemoteSessionsManager::MessageBusEndpointName = FName("FDebuggerSessionManager");
 const FString FRemoteSessionsManager::AllRemoteSessionsTargetName = TEXT("All Remote");
 const FString FRemoteSessionsManager::AllRemoteServersTargetName = TEXT("All Remote Servers");
 const FString FRemoteSessionsManager::AllRemoteClientsTargetName = TEXT("All Remote Clients");
@@ -49,13 +49,13 @@ const FTraceConnectionDetails& FSessionInfo::GetTraceConnectionDetails()
 
 bool FSessionInfo::IsAnyDebuggerRecording() const
 {
-	return LastKnownRecordingState.bIsRecording;
+	return LastKnownRecordingState.RequesterId.IsValid();
 }
 
 bool FSessionInfo::IsRecording(const FGuid& DebuggerTypeId) const
 {
 	return LastKnownRecordingState.DebuggerId == DebuggerTypeId
-		&& LastKnownRecordingState.bIsRecording;
+		&& LastKnownRecordingState.RequesterId == FRemoteSessionsManager::LocalEditorSessionID;
 }
 
 uint64 FSessionInfo::GetBufferedBytesNum() const
@@ -172,7 +172,13 @@ TSharedPtr<FSessionInfo> FRemoteSessionsManager::CreatedWrapperSessionInfo(FGuid
 
 TSharedPtr<FMessageEndpoint> FRemoteSessionsManager::CreateEndPoint(const TSharedRef<IMessageBus>& InMessageBus)
 {
-	FMessageEndpointBuilder EndpointBuilder = FMessageEndpoint::Builder(MessageBusEndpointName, InMessageBus)
+	// Create process specific name to make it easier to debug messages
+	const FName EndPointName(FString::Format(TEXT("{0} ({1} {2})"),
+		{ MessageBusEndpointName.ToString()
+		, FApp::GetProjectName()
+		, FString::FromInt(FPlatformProcess::GetCurrentProcessId()) }));
+
+	FMessageEndpointBuilder EndpointBuilder = FMessageEndpoint::Builder(EndPointName, InMessageBus)
 		.Handling<FSessionPing>(this, &FRemoteSessionsManager::HandleSessionPingMessage)
 		.Handling<FFullSessionInfoRequestMessage>(this, &FRemoteSessionsManager::HandleFullSessionStateRequestMessage);
 
@@ -258,6 +264,11 @@ void FRemoteSessionsManager::ShutdownMessagingSystem()
 	{
 		// Unsubscribe from all message types (i.e. no delegate required)
 		MessageEndpoint->Unsubscribe();
+
+		if (const TSharedPtr MessageBus = MessageBusPtr.Pin())
+		{
+			MessageBus->Unregister(MessageEndpoint->GetAddress());
+		}
 	}
 
 	MessageBusPtr.Reset();
@@ -400,7 +411,7 @@ void FRemoteSessionsManager::SendPing()
 	}
 }
 
-void FRemoteSessionsManager::SendPong(const FSessionPing& InMessage)
+void FRemoteSessionsManager::SendPong(const FSessionPing& InMessage, const TSharedRef<IMessageContext>& InContext)
 {
 	if (!ensure(MessageEndpoint))
 	{
@@ -415,22 +426,16 @@ void FRemoteSessionsManager::SendPong(const FSessionPing& InMessage)
 		const EBuildTargetType TargetType = GetBuildTargetType();
 		PongMessage->BuildTargetType = static_cast<uint8>(TargetType);
 
-		if (InMessage.ControllerInstanceId == PongMessage->InstanceId)
-		{
-			PongMessage->SessionName = LocalEditorSessionName;
-		}
-		else
-		{
-			FString AppSessionName = FApp::GetSessionName();
-			PongMessage->SessionName = AppSessionName == TEXT("None") || AppSessionName.IsEmpty()
-				? FString::Format(TEXT("{0} {1} {2}"),
-						{FApp::GetProjectName()
-						, FString(LexToString(TargetType))
-						, FString::FromInt(FPlatformProcess::GetCurrentProcessId())})
-				: AppSessionName;
-		}
+		FString AppSessionName = FApp::GetSessionName();
+		PongMessage->SessionName = AppSessionName == TEXT("None") || AppSessionName.IsEmpty()
+			? FString::Format(TEXT("{0} {1} {2}"),
+					{FApp::GetProjectName()
+					, FString(LexToString(TargetType))
+					, FString::FromInt(FPlatformProcess::GetCurrentProcessId())})
+			: AppSessionName;
 
-		MessageEndpoint->Publish(PongMessage, EMessageScope::Network);
+		// Send answer back directly to the sender of the Ping message (i.e., no broadcast)
+		MessageEndpoint->Send(PongMessage, InContext.Get().GetSender());
 	}
 }
 
@@ -477,6 +482,13 @@ void FRemoteSessionsManager::HandleSessionPongMessage(const FSessionPong& InMess
 		SessionInfoPtr->Address = InContext->GetSender();
 		SessionInfoPtr->InstanceId = InMessage.InstanceId;
 		SessionInfoPtr->SessionName = InMessage.SessionName;
+
+		// We received the message from our own process, so let's use the user 
+		// friendly name for that session (i.e., Local Editor)
+		if (InMessage.InstanceId == LocalEditorSessionID)
+		{
+			SessionInfoPtr->SessionName = LocalEditorSessionName;
+		}
 		SessionInfoPtr->BuildTargetType = static_cast<EBuildTargetType>(InMessage.BuildTargetType);
 
 		RegisterSessionInMultiSessionWrapper(SessionInfoPtr.ToSharedRef());
@@ -498,7 +510,7 @@ void FRemoteSessionsManager::HandleSessionPingMessage(const FSessionPing& InMess
 {
 	// If this instance is not running trace, don't answer to the ping as the debugger instance will not be able to do anything useful with it
 #if !TRACE_BASED_DEBUGGERS_WITHOUT_TRACE
-	SendPong(InMessage);
+	SendPong(InMessage, InContext);
 #endif
 }
 
@@ -510,10 +522,10 @@ void FRemoteSessionsManager::HandleRecordingStatusUpdateMessage(const FRecording
 		check(SessionInfoPtr);
 
 		const FGuid& LastKnownDebuggerTypeId = SessionInfoPtr->LastKnownRecordingState.DebuggerId;
-		const bool bLastKnownDebuggerIsRecording = SessionInfoPtr->LastKnownRecordingState.bIsRecording;
+		const FGuid LastKnownRecordingRequestedId = SessionInfoPtr->LastKnownRecordingState.RequesterId;
 		if (LastKnownDebuggerTypeId.IsValid()
 			&& LastKnownDebuggerTypeId != Message.DebuggerId
-			&& bLastKnownDebuggerIsRecording)
+			&& LastKnownRecordingRequestedId.IsValid())
 		{
 			ensureMsgf(false, TEXT("A trace-based debugger changed is recording status while another debugger is already recording."
 				" This is not supported and indicates a problem on the runtime modules side."));
@@ -524,15 +536,20 @@ void FRemoteSessionsManager::HandleRecordingStatusUpdateMessage(const FRecording
 		// process request from their debugger Id.
 		SessionInfoPtr->LastKnownRecordingState = Message;
 
-		if (bLastKnownDebuggerIsRecording != Message.bIsRecording)
+		// Only process message if we (current application instance) instigated the recording
+		if (LastKnownRecordingRequestedId == LocalEditorSessionID
+			|| Message.RequesterId == LocalEditorSessionID)
 		{
-			if (Message.bIsRecording)
+			if (LastKnownRecordingRequestedId != Message.RequesterId)
 			{
-				RecordingStartedDelegate.Broadcast(SessionInfoPtr);
-			}
-			else
-			{
-				RecordingStoppedDelegate.Broadcast(SessionInfoPtr);
+				if (Message.RequesterId.IsValid())
+				{
+					RecordingStartedDelegate.Broadcast(SessionInfoPtr);
+				}
+				else
+				{
+					RecordingStoppedDelegate.Broadcast(SessionInfoPtr);
+				}
 			}
 		}
 	}
@@ -591,7 +608,7 @@ void FRemoteSessionsManager::HandleFullSessionStateResponseMessage(const FFullSe
 	{
 		if (const TSharedPtr<FSessionInfo>& SessionInfo = *SessionInfoPtr)
 		{
-			SessionInfo->LastKnownRecordingState.bIsRecording = InMessage.bIsRecording;
+			SessionInfo->LastKnownRecordingState.RequesterId = InMessage.RecordingRequesterId;
 			SessionInfo->LastKnownRecordingState.DebuggerId = InMessage.DebuggerId;
 
 			// Allow external handlers to process the message

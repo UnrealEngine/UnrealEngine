@@ -186,6 +186,12 @@ TSharedRef<SWidget> FRecordingControls::GenerateTargetSessionDropdown()
 						return true;
 					}
 
+					// Allow derived classes to ignore some sessions
+					if (ShouldFilterOutSessionInternal(InSessionInfoRef))
+					{
+						return true;
+					}
+
 					const FText SessionNameAsText = FText::AsCultureInvariant(InSessionInfoRef->SessionName);
 					MenuBuilder.AddMenuEntry(
 						SessionNameAsText,
@@ -384,7 +390,7 @@ void FRecordingControls::CancelInFlightConnectionAttempt(const TSharedPtr<FSessi
 		}
 		else
 		{
-			UE_LOG_REF(LogCategory, Verbose, TEXT("[%hs] Attempted to cancel a connection of a Session that is no linger valid | Session ID [%s] ."), __func__, *SessionID.ToString());
+			UE_LOG_REF(LogCategory, Verbose, TEXT("[%hs] Attempted to cancel a connection of a Session that is no linger valid | Session ID [%s]."), __func__, *SessionID.ToString());
 		}
 
 		return;
@@ -399,17 +405,37 @@ void FRecordingControls::HandleRemoteSessionsUpdated()
 	const TSharedPtr<FSessionInfo> CurrentSessionPtr = GetCurrentSessionInfo();
 	if (!CurrentSessionPtr)
 	{
+		bool bValidSessionSelected = false;
+
 		// if the session that is currently selected is not valid, try to find a valid session and select that as default target session
 		if (const TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = RemoteSessionManagerWeakPtr.Pin())
 		{
-			if (const TSharedPtr<FSessionInfo> FirstValidSession = RemoteSessionManager->GetFirstAvailableSingleSessionInfo().Pin())
-			{
-				SelectTargetSession(FirstValidSession->InstanceId);
-				return;
-			}
+			RemoteSessionManager->EnumerateActiveSessions([this, &bValidSessionSelected](const TSharedRef<FSessionInfo>& InSessionInfoRef)
+				{
+					if (EnumHasAnyFlags(InSessionInfoRef->GetSessionTypeAttributes(), ERemoteSessionAttributes::IsMultiSessionWrapper))
+					{
+						return true;
+					}
+
+					// Allow derived classes to ignore some sessions
+					if (ShouldFilterOutSessionInternal(InSessionInfoRef))
+					{
+						return true;
+					}
+
+					UE_LOG_REF(LogCategory, Verbose, TEXT("[%hs] Selecting first valid session [%s: %s]."), __func__, *InSessionInfoRef->SessionName, LexToString(InSessionInfoRef->BuildTargetType));
+					SelectTargetSession(InSessionInfoRef->InstanceId);
+					bValidSessionSelected = true;
+
+					// Stop the iteration
+					return false;
+				});
 		}
 
-		SelectTargetSession(FRemoteSessionsManager::InvalidSessionGUID);
+		if (!bValidSessionSelected)
+		{
+			SelectTargetSession(FRemoteSessionsManager::InvalidSessionGUID);
+		}
 	}
 }
 
@@ -597,6 +623,7 @@ void FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 			};
 
 		TNotNull<TUniquePtr<FStartRecordingCommandMessage>> RecordingParams = BuildStartRecordingParamsInternal();
+		RecordingParams->InstanceId = FApp::GetInstanceId();
 		RecordingParams->RecordingMode = ERecordingMode::Live;
 		RecordingParams->TransportMode = DataTransportOverrideMode != ETraceTransportMode::Invalid ? DataTransportOverrideMode : ETraceTransportMode::Direct;
 
@@ -735,10 +762,15 @@ bool FRecordingControls::IsRecordingPossibleForSession(const TSharedPtr<FSession
 		return false;
 	}
 
-	// Do not allow recording if another trace-based debuggers is already recording in the current session
-	if (InSessionInfo->LastKnownRecordingState.DebuggerId.IsValid()
-		&& InSessionInfo->LastKnownRecordingState.DebuggerId != DebuggerGuid
-		&& InSessionInfo->LastKnownRecordingState.bIsRecording)
+	const FRecordingStatusMessage& LastState = InSessionInfo->LastKnownRecordingState;
+	const bool bWasRecording = LastState.DebuggerId.IsValid() && LastState.RequesterId.IsValid();
+
+	// Do not allow start/stop recording if a trace-based debuggers is already recording in the current session
+	// AND it is not associated to the current debugger type (i.e., DebuggerId)
+	// OR it was not requested by the current application instance (e.g., multiple editors trying to debug the same remote process)
+	if (bWasRecording
+		&& (LastState.DebuggerId != DebuggerGuid
+			|| LastState.RequesterId != FApp::GetInstanceId()))
 	{
 		return false;
 	}
@@ -834,6 +866,11 @@ ETraceTransportMode FRecordingControls::GetTransportModeOverrideForTargetTypeInt
 bool FRecordingControls::IsRecordingAvailableForSessionInternal(const TSharedRef<FSessionInfo>& InSessionInfo) const
 {
 	return true;
+}
+
+bool FRecordingControls::ShouldFilterOutSessionInternal(const TSharedRef<FSessionInfo>& InSessionInfo) const
+{
+	return false;
 }
 
 bool FRecordingControls::IsRecording() const

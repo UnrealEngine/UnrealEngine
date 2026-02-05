@@ -6,6 +6,7 @@
 #include "Containers/Ticker.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "TraceDataRelayTransport.h"
+#include "Misc/Guid.h"
 
 #define UE_API TRACEBASEDDEBUGGERS_API
 
@@ -67,7 +68,13 @@ public:
 	/** Returns true if we are currently recording trace data for the current debugger */
 	bool IsRecording() const
 	{
-		return bIsRecording;
+		return ActiveRecordingRequesterId.IsValid();
+	}
+
+	/** @return Unique identifier of the application instance that requested the current recording, if active. */
+	const FGuid& GetRecordingRequesterId() const
+	{
+		return ActiveRecordingRequesterId;
 	}
 
 	/** @return Unique identifier for the current debugger type */
@@ -223,12 +230,15 @@ private:
 
 	TMap<FString, bool> OriginalTraceChannelsState;
 
+	/** Unique identifier of the debugger type associated to this instance */
 	FGuid DebuggerGuid;
+
+	/** Id of the application instance that requested the current active recording; invalid if not currently recording */
+	FGuid ActiveRecordingRequesterId = FGuid{};
 
 	float AccumulatedRecordingTime = 0.0f;
 
 	ETraceTransportMode CurrentTransportMode = ETraceTransportMode::Invalid;
-	bool bIsRecording = false;
 	bool bRequestedStop = false;
 };
 

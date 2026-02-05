@@ -75,7 +75,7 @@ void FSessionsHandler::OnBuildingFullSessionInfoResponseMessage(
 {
 	if (const ::RewindDebugger::FRewindDebuggerRuntime* Runtime = ::RewindDebugger::FRewindDebuggerRuntime::Instance())
 	{
-		InMessage.bIsRecording = Runtime->IsRecording();
+		InMessage.RecordingRequesterId = Runtime->GetRecordingRequesterId();
 		InMessage.DebuggerId = DebuggerGuid;
 	}
 

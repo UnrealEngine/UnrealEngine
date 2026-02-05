@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TraceBasedDebuggerRuntime.h"
 
@@ -69,6 +69,7 @@ void FRuntimeModule::StartRecording(const TConstArrayView<FString> Args)
 {
 	using namespace UE::TraceBasedDebuggers;
 	FStartRecordingCommandMessage StartRecordingCommand;
+	StartRecordingCommand.InstanceId = FApp::GetInstanceId();
 
 	// Default (i.e., no arguments) or "File" trace to file using GenerateRecordingFileName
 	if (Args.Num() == 0 || Args[0] == TEXT("File"))
@@ -152,7 +153,7 @@ void FRuntimeModule::StartRecording(const TConstArrayView<FString> Args)
 void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecordingStartCommand)
 {
 	using namespace UE::TraceBasedDebuggers;
-	if (!ensureAlwaysMsgf(!bIsRecording, TEXT("Received a recording start command while a recording is already active")))
+	if (!ensureAlwaysMsgf(!IsRecording(), TEXT("Received a recording start command while a recording is already active")))
 	{
 		UE_LOG_REF(LogCategory, Log, TEXT("[%hs] There is an active recording. Attempting to stop it..."), __func__)
 		StopRecording();
@@ -160,6 +161,8 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 
 	// Start with a generic Failure reason
 	FText FailureReason = LOCTEXT("SeeLogsForErrorDetailsText", "Please see the logs for more details...");
+
+	bool bIsRecording = false;
 
 #if UE_TRACE_ENABLED || UE_TRACE_MINIMAL_ENABLED
 
@@ -290,6 +293,24 @@ void FRuntimeModule::StartRecording(const FStartRecordingCommandMessage& InRecor
 		// Allow derived classes to perform additional actions on failure
 		OnRecordingStartFailedInternal(FailureReason);
 	}
+
+	if (bIsRecording)
+	{
+		if (ensureMsgf(InRecordingStartCommand.InstanceId.IsValid()
+			, TEXT("FStartRecordingCommandMessage sent without a valid InstanceId, using local instance Id as a fallback."
+			" Make sure all code paths properly set 'InstanceId'.")))
+		{
+			ActiveRecordingRequesterId = InRecordingStartCommand.InstanceId;
+		}
+		else
+		{
+			ActiveRecordingRequesterId = FApp::GetInstanceId();
+		}
+	}
+	else
+	{
+		ActiveRecordingRequesterId = FGuid{};
+	}
 }
 
 void FRuntimeModule::StopRecording()
@@ -302,7 +323,7 @@ void FRuntimeModule::StopRecording()
 
 	CurrentTransportMode = ETraceTransportMode::Invalid;
 
-	if (!bIsRecording)
+	if (!IsRecording())
 	{
 		UE_LOG_REF(LogCategory, Warning, TEXT("[%hs] Attempted to stop recorded when there is no recording active."), __func__);
 		return;
@@ -328,7 +349,7 @@ void FRuntimeModule::StopRecording()
 		RelayWriter->Close();
 	}
 
-	bIsRecording = false;
+	ActiveRecordingRequesterId = FGuid{};
 	AccumulatedRecordingTime = 0.0f;
 
 	// Allow derived classes to perform additional actions
@@ -490,7 +511,7 @@ void FRuntimeModule::ClearRelayDataPumpDelegates()
 
 bool FRuntimeModule::RecordingTimerTick(float DeltaTime)
 {
-	if (bIsRecording)
+	if (IsRecording())
 	{
 		AccumulatedRecordingTime += DeltaTime;
 	}
@@ -508,7 +529,7 @@ void FRuntimeModule::HandleTraceConnectionEstablished()
 		OnConnectionDelegateHandle.Reset();
 	}
 
-	if (!ensureAlwaysMsgf(bIsRecording, TEXT("Received a trace connection established callback but no trace is active. This should not happen.")))
+	if (!ensureAlwaysMsgf(IsRecording(), TEXT("Received a trace connection established callback but no trace is active. This should not happen.")))
 	{
 		return;
 	}
@@ -526,7 +547,7 @@ void FRuntimeModule::HandleTraceConnectionEstablished()
 
 void FRuntimeModule::HandleTraceStopRequest(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
 {
-	if (bIsRecording)
+	if (IsRecording())
 	{
 		if (!ensure(bRequestedStop))
 		{

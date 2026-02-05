@@ -96,7 +96,7 @@ void FChaosVDRemoteSessionsHandler::OnBuildingFullSessionInfoResponseMessage(
 {
 	using namespace Chaos::VisualDebugger;
 
-	InMessage.bIsRecording = FChaosVDRuntimeModule::Get().IsRecording();
+	InMessage.RecordingRequesterId = FChaosVDRuntimeModule::Get().GetRecordingRequesterId();
 	InMessage.DebuggerId = Chaos::VD::DebuggerGuid;
 
 	FChaosVDFullSessionInfoResponseData MessageData;
