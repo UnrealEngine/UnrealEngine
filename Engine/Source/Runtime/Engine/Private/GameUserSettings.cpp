@@ -218,7 +218,7 @@ bool UGameUserSettings::IsDynamicResolutionEnabled() const
 bool UGameUserSettings::IsScreenResolutionDirty() const
 {
 	bool bIsDirty = false;
-	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->ViewportFrame)
+	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
 	{
 		bIsDirty = (ResolutionSizeX != GSystemResolution.ResX || ResolutionSizeY != GSystemResolution.ResY) ? true : false;
 	}
@@ -228,7 +228,7 @@ bool UGameUserSettings::IsScreenResolutionDirty() const
 bool UGameUserSettings::IsFullscreenModeDirty() const
 {
 	bool bIsDirty = false;
-	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->ViewportFrame)
+	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
 	{
 		EWindowMode::Type CurrentFullscreenMode = GEngine->GameViewport->Viewport->GetWindowMode();
 		EWindowMode::Type NewFullscreenMode = GetFullscreenMode();
@@ -240,7 +240,7 @@ bool UGameUserSettings::IsFullscreenModeDirty() const
 bool UGameUserSettings::IsVSyncDirty() const
 {
 	bool bIsDirty = false;
-	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->ViewportFrame)
+	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
 	{
 		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VSync"));
 		bIsDirty = (bUseVSync != (CVar->GetValueOnAnyThread() != 0));
@@ -251,7 +251,7 @@ bool UGameUserSettings::IsVSyncDirty() const
 bool UGameUserSettings::IsDynamicResolutionDirty() const
 {
 	bool bIsDirty = false;
-	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->ViewportFrame)
+	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
 	{
 		bIsDirty = (bUseDynamicResolution != GEngine->GetDynamicResolutionUserSetting());
 	}

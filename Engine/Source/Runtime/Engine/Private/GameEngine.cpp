@@ -300,11 +300,9 @@ void UGameEngine::CreateGameViewport( UGameViewportClient* GameViewportClient )
 	// The viewport widget needs an interface so it knows what should render
 	GameViewportWidgetRef->SetViewportInterface( SceneViewport.ToSharedRef() );
 
-	FSceneViewport* ViewportFrame = SceneViewport.Get();
+	GameViewport->SetViewport(SceneViewport.Get());
 
-	GameViewport->SetViewportFrame(ViewportFrame);
-
-	GameViewport->GetGameLayerManager()->SetSceneViewport(ViewportFrame);
+	GameViewport->GetGameLayerManager()->SetSceneViewport(SceneViewport.Get());
 
 	FViewport::ViewportResizedEvent.AddUObject(this, &UGameEngine::OnViewportResized);
 }
@@ -816,7 +814,7 @@ void UGameEngine::OnGameWindowClosed( const TSharedRef<SWindow>& WindowBeingClos
 {
 	FSlateApplication::Get().UnregisterGameViewport();
 	// This will shutdown the game
-	GameViewport->CloseRequested( SceneViewport->GetViewport() );
+	GameViewport->CloseRequested(SceneViewport.Get());
 	SceneViewport.Reset();
 }
 

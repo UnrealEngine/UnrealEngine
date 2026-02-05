@@ -336,7 +336,7 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 			FRenderTarget* RenderTarget = nullptr;
 			if (CaptureSource->GetSceneViewport())
 			{
-				RenderTarget = CaptureSource->GetSceneViewport()->GetViewport();
+				RenderTarget = CaptureSource->GetSceneViewport().Get();
 			}
 			else if (CaptureSource->GetRenderTarget())
 			{

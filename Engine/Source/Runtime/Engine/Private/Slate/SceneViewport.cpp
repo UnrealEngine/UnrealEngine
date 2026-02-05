@@ -31,8 +31,6 @@ DEFINE_LOG_CATEGORY(LogViewport);
 
 extern EWindowMode::Type GetWindowModeType(EWindowMode::Type WindowMode);
 
-const FName NAME_SceneViewport = FName("SceneViewport");
-
 FSceneViewport::FSceneViewport( FViewportClient* InViewportClient, TSharedPtr<SViewport> InViewportWidget )
 	: FViewport( InViewportClient )
 	, CurrentReplyState( FReply::Unhandled() )
@@ -69,7 +67,6 @@ FSceneViewport::FSceneViewport( FViewportClient* InViewportClient, TSharedPtr<SV
 	, LimitingColorSpace(UE::Color::EColorSpace::sRGB)
 {
 	bIsSlateViewport = true;
-	ViewportType = NAME_SceneViewport;
 	RenderThreadSlateTexture = new FSlateRenderTargetRHI(nullptr, 0, 0);
 
 	if (InViewportClient)

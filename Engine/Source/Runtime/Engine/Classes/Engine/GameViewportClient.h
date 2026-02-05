@@ -20,13 +20,13 @@
 #include "UObject/SoftObjectPath.h"
 #include "StereoRendering.h"
 #include "AudioDeviceHandle.h"
+#include "Slate/SceneViewport.h"
 
 #include "GameViewportClient.generated.h"
 
 class FCanvas;
 class FSceneView;
 class FSceneViewport;
-class FViewportFrame;
 class IGameLayerManager;
 class SOverlay;
 class SViewport;
@@ -325,13 +325,17 @@ public:
 	 * Set this GameViewportClient's viewport and viewport frame to the viewport specified
 	 * @param	InViewportFrame	The viewportframe to set
 	 */
-	ENGINE_API virtual void SetViewportFrame( FViewportFrame* InViewportFrame );
+	UE_DEPRECATED(5.8, "UGameViewportClient::SetViewportFrame and FViewportFrame are deprecated. Use FSceneViewport/SetViewport.")
+	inline void SetViewportFrame(FSceneViewport* InViewportFrame)
+	{
+		SetViewport(InViewportFrame);
+	}
 
 	/**
 	 * Set this GameViewportClient's viewport to the viewport specified
 	 * @param	InViewportFrame	The viewport to set
 	 */
-	ENGINE_API virtual void SetViewport( FViewport* InViewportFrame );
+	ENGINE_API virtual void SetViewport( FSceneViewport* InViewportFrame );
 
 	/** Assigns the viewport overlay widget to use for this viewport client.  Should only be called when first created */
 	ENGINE_API void SetViewportOverlayWidget(TSharedPtr< SWindow > InWindow, TSharedRef<SOverlay> InViewportOverlayWidget);
@@ -681,11 +685,15 @@ public:
 	/** The show flags used by the viewport's players. */
 	FEngineShowFlags EngineShowFlags;
 
-	/** The platform-specific viewport which this viewport client is attached to. */
-	FViewport* Viewport;
+	union
+	{
+		/** The platform-specific viewport which this viewport client is attached to. */
+		FSceneViewport* Viewport;
 
-	/** The platform-specific viewport frame which this viewport is contained by. */
-	FViewportFrame* ViewportFrame;
+		/** The platform-specific viewport frame which this viewport is contained by. */
+		UE_DEPRECATED(5.8, "ViewportFrame is deprecated. Use the Viewport member instead.")
+		FSceneViewport* ViewportFrame;
+	};
 
 	/**
 	 * Controls suppression of the blue transition text messages 

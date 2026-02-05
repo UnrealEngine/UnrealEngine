@@ -36,7 +36,7 @@ class SGameViewport : public SCompoundWidget
 		ViewportWidget->SetViewportInterface(SceneViewport.ToSharedRef());
 
 		ViewportClient.Reset(InViewportClient);
-		ViewportClient->SetViewportFrame(SceneViewport.Get());
+		ViewportClient->SetViewport(SceneViewport.Get());
 
 		ChildSlot
 		[

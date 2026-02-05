@@ -485,20 +485,12 @@ FSceneViewport* UGameViewportClient::CreateGameViewport(TSharedPtr<SViewport> In
 
 FSceneViewport* UGameViewportClient::GetGameViewport()
 {
-	if (Viewport && Viewport->GetViewportType() == NAME_SceneViewport)
-	{
-		return static_cast<FSceneViewport*>(Viewport);
-	}
-	return nullptr;
+	return Viewport;
 }
 
 const FSceneViewport* UGameViewportClient::GetGameViewport() const
 {
-	if (Viewport && Viewport->GetViewportType() == NAME_SceneViewport)
-	{
-		return static_cast<FSceneViewport*>(Viewport);
-	}
-	return nullptr;
+	return Viewport;
 }
 
 
@@ -1253,16 +1245,9 @@ TOptional<TSharedRef<SWidget>> UGameViewportClient::MapCursor(FViewport* InViewp
 	return TOptional<TSharedRef<SWidget>>();
 }
 
-void UGameViewportClient::SetViewportFrame( FViewportFrame* InViewportFrame )
+void UGameViewportClient::SetViewport( FSceneViewport* InViewport )
 {
-	ViewportFrame = InViewportFrame;
-	SetViewport( ViewportFrame ? ViewportFrame->GetViewport() : NULL );
-}
-
-
-void UGameViewportClient::SetViewport( FViewport* InViewport )
-{
-	FViewport* PreviousViewport = Viewport;
+	FSceneViewport* PreviousViewport = Viewport;
 	Viewport = InViewport;
 
 	if ( PreviousViewport == NULL && Viewport != NULL )
@@ -2575,7 +2560,7 @@ void UGameViewportClient::CloseRequested(FViewport* InViewport)
 	// broadcast close request to anyone that registered an interest
 	CloseRequestedDelegate.Broadcast(InViewport);
 
-	SetViewportFrame(NULL);
+	SetViewport(nullptr);
 
 	TSharedPtr< IGameLayerManager > GameLayerManager(GameLayerManagerPtr.Pin());
 	if (GameLayerManager.IsValid())
@@ -3958,7 +3943,7 @@ bool UGameViewportClient::HandlePreCacheCommand( const TCHAR* Cmd, FOutputDevice
 
 bool UGameViewportClient::SetDisplayConfiguration(const FIntPoint* Dimensions, EWindowMode::Type WindowMode)
 {
-	if (Viewport == NULL || ViewportFrame == NULL)
+	if (Viewport == nullptr)
 	{
 		return true;
 	}
@@ -4081,7 +4066,7 @@ bool UGameViewportClient::HandleToggleFullscreenCommand()
 
 bool UGameViewportClient::HandleSetResCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	if(Viewport && ViewportFrame)
+	if (Viewport)
 	{
 		int32 X=FCString::Atoi(Cmd);
 		const TCHAR* CmdTemp = FCString::Strchr(Cmd,'x') ? FCString::Strchr(Cmd,'x')+1 : FCString::Strchr(Cmd,'X') ? FCString::Strchr(Cmd,'X')+1 : TEXT("");

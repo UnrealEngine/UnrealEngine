@@ -2929,7 +2929,7 @@ bool SLevelViewport::IsFoliageTypeVisible(TWeakObjectPtr<UFoliageType> InFoliage
 
 FViewport* SLevelViewport::GetActiveViewport() 
 { 
-	return ActiveViewport->GetViewport(); 
+	return ActiveViewport.Get();
 }
 
 void SLevelViewport::OnFocusViewportToSelection() 

@@ -714,10 +714,9 @@ private:
 			return nullptr;
 		}
 
-		FViewport* Viewport = ViewportClient->Viewport;
-		if (Viewport && Viewport->GetViewportType() == TEXT("SceneViewport"))
+		if (FViewport* Viewport = ViewportClient->Viewport)
 		{
-			return static_cast<FSceneViewport*>(Viewport);
+			return Viewport->AsSceneViewport();
 		}
 		
 		return nullptr;

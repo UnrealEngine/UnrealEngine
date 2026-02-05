@@ -107,7 +107,7 @@ int32 UUnitTestCommandlet::Main(const FString& Params)
 				NewViewport->SetViewportOverlayWidget(nullptr, DudOverlay);
 
 				// Set the internal FViewport, for the new game viewport, to avoid another bit of auto-exit code
-				NewViewport->Viewport = new FDummyViewport(NewViewport);
+				NewViewport->Viewport = new FSceneViewport(NewViewport, nullptr);
 
 				// Set the main engine world context game viewport, to match the newly created viewport, in order to prevent crashes
 				CurContext->GameViewport = NewViewport;

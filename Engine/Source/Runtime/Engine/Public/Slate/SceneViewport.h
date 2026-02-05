@@ -26,12 +26,10 @@ class SWindow;
 /** Called in FSceneViewport::ResizeFrame after ResizeViewport*/
 DECLARE_DELEGATE_OneParam( FOnSceneViewportResize, FVector2D );
 
-extern const FName NAME_SceneViewport;
-
 /**
  * A viewport for use with Slate SViewport widgets.
  */
-class FSceneViewport : public FViewportFrame, public FViewport, public ISlateViewport
+class FSceneViewport : public FViewport, public ISlateViewport
 {
 public:
 	ENGINE_API FSceneViewport( FViewportClient* InViewportClient, TSharedPtr<SViewport> InViewportWidget );
@@ -129,8 +127,15 @@ public:
 	ENGINE_API virtual void DeferInvalidateHitProxy() override;
 
 	/** FViewportFrame interface */
-	virtual FViewport* GetViewport() override { return this; }
+	UE_DEPRECATED(5.8, "FSceneViewport::GetViewport() is deprecated because FViewportFrame is also deprecated. This function call is unnecessary and can be removed.")
+	FViewport* GetViewport() { return this; }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "FSceneViewport::GetViewportFrame() and FViewportFrame are deprecated. Use the scene viewport directly.")
 	virtual FViewportFrame* GetViewportFrame() override { return this; }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	virtual FSceneViewport* AsSceneViewport() override { return this; }
 
 	/** @return The viewport widget being used */
 	TWeakPtr<SViewport> GetViewportWidget() const { return ViewportWidget; }
@@ -183,7 +188,7 @@ public:
 	 */
 	virtual bool RequiresVsync() const override { return bRequiresVsync; }
 
-	virtual void SetMonitorIndexForResize(int32 MonitorIndex) override { MonitorIndexForResize = MonitorIndex; }
+	void SetMonitorIndexForResize(int32 MonitorIndex) { MonitorIndexForResize = MonitorIndex; }
 
 	/**
 	 * Called to resize the actual window where this viewport resides
@@ -192,7 +197,7 @@ public:
 	 * @param NewSizeY		The new height of the viewport
 	 * @param NewWindowMode	 What window mode should the viewport be resized to
 	 */
-	ENGINE_API virtual void ResizeFrame(uint32 NewSizeX,uint32 NewSizeY,EWindowMode::Type NewWindowMode) override;
+	ENGINE_API void ResizeFrame(uint32 NewSizeX,uint32 NewSizeY,EWindowMode::Type NewWindowMode);
 
 	/**
 	 *	Sets the Viewport resize delegate.

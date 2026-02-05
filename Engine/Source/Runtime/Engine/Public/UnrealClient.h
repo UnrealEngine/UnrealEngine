@@ -178,18 +178,7 @@ protected:
 	FTextureRHIRef RenderTargetTextureRHI;
 };
 
-
-/**
-* An interface to the platform-specific implementation of a UI frame for a viewport.
-*/
-class FViewportFrame
-{
-public:
-
-	virtual class FViewport* GetViewport() = 0;
-	virtual void SetMonitorIndexForResize(int32 MonitorIndex) = 0;
-	virtual void ResizeFrame(uint32 NewSizeX,uint32 NewSizeY,EWindowMode::Type NewWindowMode) = 0;
-};
+using FViewportFrame UE_DEPRECATED(5.8, "FViewportFrame is deprecated. Use FSceneViewport instead.") = class FSceneViewport;
 
 /**
 * The maximum size that the hit proxy kernel is allowed to be set to
@@ -645,7 +634,13 @@ public:
 	 * Retrieves the interface to the viewport's frame, if it has one.
 	 * @return The viewport's frame interface.
 	 */
-	virtual FViewportFrame* GetViewportFrame() = 0;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "FViewport::GetViewportFrame() and FViewportFrame are deprecated. Use FSceneViewport instead.")
+	virtual FViewportFrame* GetViewportFrame()
+	{
+		return nullptr;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Calculates the view inside the viewport when the aspect ratio is locked.
@@ -767,7 +762,8 @@ public:
 	/** Returns dimensions of RenderTarget texture. Can be called on a game thread. */
 	virtual FIntPoint GetRenderTargetTextureSizeXY() const { return GetSizeXY(); }
 
-	inline FName GetViewportType() const { return ViewportType; }
+	/** Casts this instance to an FSceneViewport, or returns nullptr if this is not a scene viewport. */
+	virtual class FSceneViewport* AsSceneViewport() { return nullptr; }
 
 protected:
 
@@ -839,16 +835,16 @@ protected:
 	FViewportRHIRef ViewportRHI;
 
 	/** The initial position of the viewport. */
-	uint32 InitialPositionX;
+	uint32 InitialPositionX = 0;
 
 	/** The initial position of the viewport. */
-	uint32 InitialPositionY;
+	uint32 InitialPositionY = 0;
 
 	/** The width of the viewport. */
-	uint32 SizeX;
+	uint32 SizeX = 0;
 
 	/** The height of the viewport. */
-	uint32 SizeY;
+	uint32 SizeY = 0;
 
 	/** The size of the region to check hit proxies */
 	uint32 HitProxySize;
@@ -873,9 +869,6 @@ protected:
 
 	/** If true this viewport is being displayed on a HDR monitor */
 	uint32 bIsHDR : 1;
-
-	/** Used internally for testing runtime instance type before casting */
-	FName ViewportType;
 
 	/** true if we should draw game viewports (has no effect on Editor viewports) */
 	ENGINE_API static bool bIsGameRenderingEnabled;

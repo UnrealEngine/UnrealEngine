@@ -18,13 +18,12 @@ public:
 	//~ Begin FViewport Interface
 	virtual void BeginRenderFrame(FRHICommandListImmediate& RHICmdList) override
 	{
-		check( IsInRenderingThread() );
-		//SetRenderTarget(RHICmdList,  RenderTargetTextureRHI,  FTextureRHIRef() );
+		check(IsInRenderingThread());
 	};
 
 	virtual void EndRenderFrame(FRHICommandListImmediate& RHICmdList, bool bPresent, bool bLockToVsync) override
 	{
-		check( IsInRenderingThread() );
+		check(IsInRenderingThread());
 	}
 
 	void SetupHDR(EDisplayColorGamut InDisplayColorGamut, EDisplayOutputFormat InDisplayOutputFormat, bool bInSceneHDREnabled)
@@ -57,7 +56,6 @@ public:
 	virtual FIntPoint ViewportToVirtualDesktopPixel(FVector2D ViewportCoordinate) const override { return FIntPoint::ZeroValue; }
 	virtual void InvalidateDisplay() override { }
 	virtual void DeferInvalidateHitProxy() override { }
-	virtual FViewportFrame* GetViewportFrame() override { return 0; }
 	virtual FCanvas* GetDebugCanvas() override { return DebugCanvas; }
 	ENGINE_API virtual EDisplayColorGamut GetDisplayColorGamut() const;
 	ENGINE_API virtual EDisplayOutputFormat GetDisplayOutputFormat() const;

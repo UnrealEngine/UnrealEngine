@@ -55,8 +55,6 @@ static FAutoConsoleVariableRef CVarShowTimeStampsInStatUnit(
 bool FViewport::bIsGameRenderingEnabled = true;
 int32 FViewport::PresentAndStopMovieDelay = 0;
 
-static const FName NAME_DummyViewport = FName("DummyViewport");
-
 bool FRenderTarget::ReadPixels(TArray< FColor >& OutImageData, FReadSurfaceDataFlags InFlags, FIntRect InSrcRect)
 {
 	if(InSrcRect == FIntRect(0, 0, 0, 0))
@@ -1474,19 +1472,14 @@ int32 FStatHitchesData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32
 /** Send when a viewport is resized */
 FViewport::FOnViewportResized FViewport::ViewportResizedEvent;
 
-FViewport::FViewport(FViewportClient* InViewportClient):
-	ViewportClient(InViewportClient),
-	InitialPositionX(0),
-	InitialPositionY(0),
-	SizeX(0),
-	SizeY(0),
-	WindowMode(IsRunningGame() ? GSystemResolution.WindowMode : EWindowMode::Windowed),
-	bHitProxiesCached(false),
-	bHasRequestedToggleFreeze(false),
-	bIsSlateViewport(false),
-	bIsHDR(false),
-	ViewportType(NAME_None),
-	bTakeHighResScreenShot(false)
+FViewport::FViewport(FViewportClient* InViewportClient)
+	: ViewportClient(InViewportClient)
+	, WindowMode(IsRunningGame() ? GSystemResolution.WindowMode : EWindowMode::Windowed)
+	, bHitProxiesCached(false)
+	, bHasRequestedToggleFreeze(false)
+	, bIsSlateViewport(false)
+	, bIsHDR(false)
+	, bTakeHighResScreenShot(false)
 {
 	//initialize the hit proxy kernel
 	HitProxySize = 5;
@@ -2642,10 +2635,9 @@ FDummyViewport::FDummyViewport(FViewportClient* InViewportClient)
 	: FViewport(InViewportClient)
 	, DebugCanvas(NULL)
 {
-	ViewportType = NAME_DummyViewport;
 	UWorld* CurWorld = (InViewportClient != NULL ? InViewportClient->GetWorld() : NULL);
 	DebugCanvas = new FCanvas(this, NULL, CurWorld, (CurWorld != NULL ? CurWorld->GetFeatureLevel() : GMaxRHIFeatureLevel));
-		
+
 	DebugCanvas->SetAllowedModes(0);
 }
 

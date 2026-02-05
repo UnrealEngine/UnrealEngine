@@ -2356,7 +2356,7 @@ void FSceneView::EndFinalPostprocessSettings(const FSceneViewInitOptions& ViewIn
 		{
 			// ...and if this is the viewport associated with the highres screenshot UI
 			auto ConfigViewport = Config.TargetViewport.Pin();
-			if (ConfigViewport.IsValid() && Family->RenderTarget == ConfigViewport->GetViewport())
+			if (ConfigViewport.IsValid() && Family->RenderTarget == ConfigViewport.Get())
 			{
 				static const FName ParamName = "RegionRect";
 				FLinearColor NormalizedCaptureRegion;

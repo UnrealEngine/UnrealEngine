@@ -3476,9 +3476,8 @@ TSharedRef<SPIEViewport> UEditorEngine::GeneratePIEViewportWindow(const FRequest
 
 	InSlateInfo.SlatePlayInEditorWindow = PieWindow;
 
-	// Let the viewport client know what viewport is using it.  We need to set the Viewport Frame as 
-	// well (which in turn sets the viewport) so that SetRes command will work.
-	InViewportClient->SetViewportFrame(InSlateInfo.SlatePlayInEditorWindowViewport.Get());
+	// Let the viewport client know what viewport is using it.
+	InViewportClient->SetViewport(InSlateInfo.SlatePlayInEditorWindowViewport.Get());
 	// Mark the viewport as PIE viewport
 	InViewportClient->Viewport->SetPlayInEditorViewport(InViewportClient->bIsPlayInEditorViewport);
 

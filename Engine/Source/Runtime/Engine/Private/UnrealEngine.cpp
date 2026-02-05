@@ -1131,11 +1131,11 @@ void SystemResolutionSinkCallback()
 			// tell anyone listening about the change
 			FCoreDelegates::OnSystemResolutionChanged.Broadcast(ResX, ResY);
 
-			if (GEngine && GEngine->GameViewport && GEngine->GameViewport->ViewportFrame)
+			if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
 			{
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Resizing viewport due to setres change, %d x %d, MonitorIndex=%d\n"), ResX, ResY, MonitorIndex);
-				GEngine->GameViewport->ViewportFrame->SetMonitorIndexForResize(MonitorIndex);
-				GEngine->GameViewport->ViewportFrame->ResizeFrame(ResX, ResY, WindowMode);
+				GEngine->GameViewport->Viewport->SetMonitorIndexForResize(MonitorIndex);
+				GEngine->GameViewport->Viewport->ResizeFrame(ResX, ResY, WindowMode);
 			}
 		}
 	}
