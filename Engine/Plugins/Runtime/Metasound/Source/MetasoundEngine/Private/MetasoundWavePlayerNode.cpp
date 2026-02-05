@@ -332,7 +332,7 @@ namespace Metasound
 		TEXT("Default: 512"),
 		ECVF_Default);
 
-	static bool UseNewWavePlayerOperator = true;
+	static bool UseNewWavePlayerOperator = false;
 	FAutoConsoleVariableRef CVarMetaSoundWavePlayerUseNewWavePlayer(
 		TEXT("au.MetaSound.WavePlayer.UseNewOperator"),
 		UseNewWavePlayerOperator,
