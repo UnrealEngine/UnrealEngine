@@ -78,6 +78,7 @@ namespace UE::ReferenceChainSearch
 			return VertexToObject(PotentialInner)->IsIn(VertexToObject(Outer));
 		}
 
+		PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
 		bool IsRoot(FVertex Vertex, EReferenceChainSearchMode SearchMode) const
 		{
 			const UObject* Object = VertexToObject(Vertex);
@@ -86,6 +87,7 @@ namespace UE::ReferenceChainSearch
 				|| (GARBAGE_COLLECTION_KEEPFLAGS != RF_NoFlags && Object->HasAnyFlags(GARBAGE_COLLECTION_KEEPFLAGS)
 					&& !(SearchMode & EReferenceChainSearchMode::FullChain));
 		}
+		PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 
 		bool IsGarbage(FVertex Vertex) const
 		{
@@ -189,6 +191,7 @@ namespace UE::ReferenceChainSearch
 			return VertexToObject(PotentialInner)->IsIn(VertexToObject(Outer));
 		}
 
+		PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
 		bool IsRoot(FVertex Vertex, EReferenceChainSearchMode SearchMode) const
 		{
 			ObjectType Object = VertexToObject(Vertex);
@@ -197,6 +200,7 @@ namespace UE::ReferenceChainSearch
 				|| (GARBAGE_COLLECTION_KEEPFLAGS != RF_NoFlags && Object->HasAnyFlags(GARBAGE_COLLECTION_KEEPFLAGS)
 					&& !(SearchMode & EReferenceChainSearchMode::FullChain));
 		}
+		PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 
 		bool IsGarbage(FVertex Vertex) const
 		{

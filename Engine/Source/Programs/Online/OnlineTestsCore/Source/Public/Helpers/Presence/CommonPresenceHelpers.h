@@ -5,7 +5,7 @@
 #include "Online/Presence.h"
 using namespace UE::Online;
 
-TSharedRef<FUserPresence> GetGenericPresenceA(FAccountId AccountId)
+inline TSharedRef<FUserPresence> GetGenericPresenceA(FAccountId AccountId)
 {
 	TSharedRef<FUserPresence> Presence = MakeShared<FUserPresence>();
 
@@ -20,7 +20,7 @@ TSharedRef<FUserPresence> GetGenericPresenceA(FAccountId AccountId)
 	return Presence;
 }
 
-TSharedRef<FUserPresence> GetGenericPresenceB(FAccountId AccountId)
+inline TSharedRef<FUserPresence> GetGenericPresenceB(FAccountId AccountId)
 {
 	TSharedRef<FUserPresence> Presence = MakeShared<FUserPresence>();
 
@@ -35,7 +35,7 @@ TSharedRef<FUserPresence> GetGenericPresenceB(FAccountId AccountId)
 	return Presence;
 }
 
-FPartialUpdatePresence::Params GetGenericPresenceMutationAtoB(FAccountId AccountId)
+inline FPartialUpdatePresence::Params GetGenericPresenceMutationAtoB(FAccountId AccountId)
 {
 	FPartialUpdatePresence::Params Params;
 
@@ -51,7 +51,7 @@ FPartialUpdatePresence::Params GetGenericPresenceMutationAtoB(FAccountId Account
 	return Params;
 }
 
-void CheckPresenceAreEqual(const FUserPresence& Presence1, const FUserPresence& Presence2)
+inline void CheckPresenceAreEqual(const FUserPresence& Presence1, const FUserPresence& Presence2)
 {
 	CHECK(Presence1.AccountId == Presence2.AccountId);
 	CHECK(Presence1.GameStatus == Presence2.GameStatus);
@@ -73,7 +73,7 @@ void CheckPresenceAreEqual(const FUserPresence& Presence1, const FUserPresence& 
 }
 
 // don't check user ids here- may be used to check for an update on a specific user
-void CheckPresencesNotEqual(const FUserPresence& Presence1, const FUserPresence& Presence2)
+inline void CheckPresencesNotEqual(const FUserPresence& Presence1, const FUserPresence& Presence2)
 {
 	CHECK(Presence1.GameStatus != Presence2.GameStatus);
 	CHECK(Presence1.Joinability != Presence2.Joinability);

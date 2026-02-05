@@ -5,6 +5,7 @@
 #include "CVarUtilities.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "IO/OnDemandError.h"
+#include "IO/IoStoreOnDemand.h"
 #include "Misc/CoreDelegates.h"
 #include "OnDemandBackendStatus.h"
 #include "ProfilingDebugging/CountersTrace.h"

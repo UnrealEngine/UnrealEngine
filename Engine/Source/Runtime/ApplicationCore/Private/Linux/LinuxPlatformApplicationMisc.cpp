@@ -215,7 +215,7 @@ EAppReturnType::Type MessageBoxExtImpl(EAppMsgType::Type MsgType, const TCHAR* T
 	EAppReturnType::Type Answer = EAppReturnType::Type::Cancel;
 
 	FSlowHeartBeatScope SuspendHeartBeat;
-	if (SDL_ShowMessageBox(&MessageBoxData, &ButtonPressed) == -1)
+	if (!SDL_ShowMessageBox(&MessageBoxData, &ButtonPressed))
 	{
 		FString Message = GetHeadlessMessageBoxMessage(MsgType, Caption, Text, Answer);
 		UE_LOG(LogLinux, Warning, TEXT("%s"), *Message);

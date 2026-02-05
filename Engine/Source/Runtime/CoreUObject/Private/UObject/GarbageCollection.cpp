@@ -6044,7 +6044,10 @@ void FReachabilityAnalysisState::PerformReachabilityAnalysisAndConditionallyPurg
 				const double ReferenceProcessingTotalTimeMs = ReferenceProcessingTotalTime * 1000;
 				const double IncrementalMarkPhaseTotalTimeMs = IncrementalMarkPhaseTotalTime * 1000;
 				UE_LOG(LogGarbage, Log, TEXT("GC Reachability Analysis total time: %.2f ms (%.2f ms on reference traversal)"), IncrementalMarkPhaseTotalTimeMs, ReferenceProcessingTotalTimeMs);
-				FString ExtraDetail = WITH_VERSE_VM ? FString::Printf(TEXT("and %d Verse cells"), Stats.NumVerseCells) : FString();
+				FString ExtraDetail;
+#if WITH_VERSE_VM
+				ExtraDetail = FString::Printf(TEXT("and %d Verse cells"), Stats.NumVerseCells);
+#endif
 				UE_LOG(LogGarbage, Log, TEXT("%.2f ms for %sGC - %d refs/ms while processing %d references from %d objects %s with %d clusters"),
 					IncrementalMarkPhaseTotalTimeMs,
 					bForceNonIncrementalReachability ? TEXT("") : TEXT("Incremental "),

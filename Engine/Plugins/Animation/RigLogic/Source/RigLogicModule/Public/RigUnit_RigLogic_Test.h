@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if WITH_DEV_AUTOMATION_TESTS
+
 #include "CoreTypes.h"
 #include "CoreMinimal.h"
 #include "UObject/StrongObjectPtr.h"
@@ -9,9 +11,7 @@
 
 #include "DNAReader.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
-	#include "RigUnit_RigLogic.h"
-#endif
+#include "RigUnit_RigLogic.h"
 
 struct FRigUnit_RigLogic_JointUpdateParams;
 
@@ -1027,3 +1027,5 @@ private:
 public:
 	FRigUnit_RigLogic_Data* GetData() { return &(Unit->Data); };
 };
+
+#endif

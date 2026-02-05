@@ -4,7 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
-#include "Misc/CoreMiscdefines.h"
+#include "Misc/CoreMiscDefines.h"
 
 namespace Chaos::VD
 {
