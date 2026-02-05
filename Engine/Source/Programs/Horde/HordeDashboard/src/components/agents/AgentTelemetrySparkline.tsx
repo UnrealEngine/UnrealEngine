@@ -208,7 +208,7 @@ export const AgentTelemetrySparkline: React.FC<{ handler: AgentTelemetryHandler 
          ramText = `${v.replace("RAM=", "")} GB`;
       }
 
-      if (v.startsWith("DiskTotalSize=")) {
+      if (v.startsWith("WorkingDiskTotalSize=")) {
          const elements = v.split("=");
          if (elements.length === 2) {
 

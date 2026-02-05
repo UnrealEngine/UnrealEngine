@@ -2193,8 +2193,8 @@ const AgentViewInner: React.FC<{ agentId?: string, poolId?: string, searchParams
                   toCheck = localState.columnSearchState['storage'][agent.id];
                }
                else {
-                  let diskFree: string | number | null = getAgentCapability(agent, "DiskFreeSpace");
-                  let diskCapacity: string | number | null = getAgentCapability(agent, "DiskTotalSize");
+                  let diskFree: string | number | null = getAgentCapability(agent, "WorkingDiskFreeSpace");
+                  let diskCapacity: string | number | null = getAgentCapability(agent, "WorkingDiskTotalSize");
                   toCheck = "Unknown";
                   if (diskFree !== null && diskCapacity !== null) {
                      diskFree = Number(diskFree) / 1073741824;
@@ -2876,8 +2876,8 @@ const AgentViewInner: React.FC<{ agentId?: string, poolId?: string, searchParams
                </Stack.Item>
             </Stack>);
          case 'storage':
-            let diskFree: string | number | null = getAgentCapability(agent, "DiskFreeSpace");
-            let diskCapacity: string | number | null = getAgentCapability(agent, "DiskTotalSize");
+            let diskFree: string | number | null = getAgentCapability(agent, "WorkingDiskFreeSpace");
+            let diskCapacity: string | number | null = getAgentCapability(agent, "WorkingDiskTotalSize");
 
             let realPercentage = 0;
             let nudgedPercentage = 0;
