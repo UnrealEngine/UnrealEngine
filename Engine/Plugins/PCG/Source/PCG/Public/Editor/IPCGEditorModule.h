@@ -9,7 +9,6 @@
 #include "Internationalization/Text.h"
 #include "Modules/ModuleInterface.h"
 
-class UPropertyBagHierarchyRoot;
 class IPCGBaseSubsystem;
 struct FPCGStackContext;
 class APCGWorldActor;
@@ -37,7 +36,6 @@ public:
 	virtual bool CanSelectPartitionActors() const = 0;
 	virtual void SetPermissionMode(EPCGEditorPermissionMode InPermissionMode) = 0;
 	virtual EPCGEditorPermissionMode GetPermissionMode() const = 0;
-	virtual void TransferPropertyBagMetadataIntoHierarchy(UPCGGraph* Graph) const = 0;
 
 	DECLARE_EVENT_OneParam(IPCGEditorModule, FPermissionModeChanged, EPCGEditorPermissionMode);
 	virtual FPermissionModeChanged& OnPermissionModeChanged() = 0;

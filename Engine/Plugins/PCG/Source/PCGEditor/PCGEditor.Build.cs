@@ -16,9 +16,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"CoreUObject",
 					"PlacementMode", 
-					"PCG",
-					"StructUtilsEditor",
-					"DataHierarchyEditor"
+					"PCG"
 				});
 
 			if (Target.WithAutomationTests)
@@ -64,7 +62,8 @@ namespace UnrealBuildTool.Rules
 					"Slate",
 					"SlateCore",
 					"SourceControl",
-					"StatusBar", 
+					"StatusBar",
+					"StructUtilsEditor",
 					"SubobjectEditor",
 					"SubobjectDataInterface",
 					"ToolMenus",

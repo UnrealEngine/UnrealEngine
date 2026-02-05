@@ -40,7 +40,6 @@ public:
 	virtual bool CanSelectPartitionActors() const override;
 	virtual void SetPermissionMode(EPCGEditorPermissionMode InPermissionMode) override;
 	virtual EPCGEditorPermissionMode GetPermissionMode() const { return PermissionMode; }
-	virtual void TransferPropertyBagMetadataIntoHierarchy(UPCGGraph* Graph) const override;
 	
 	DECLARE_DERIVED_EVENT(FPCGEditorModule, IPCGEditorModule::FPermissionModeChanged, FPermissionModeChanged);
 	virtual FPermissionModeChanged& OnPermissionModeChanged() override { return PermissionModeChangedEvent; }

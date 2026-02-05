@@ -25,8 +25,6 @@
 #include "AssetRegistry/AssetData.h"
 #include "Logging/StructuredLog.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
-#include "UObject/FortniteMainBranchObjectVersion.h"
-#include "UObject/ObjectEditorOptionalSupport.h"
 
 #if WITH_EDITOR
 #include "CoreGlobals.h"
@@ -184,11 +182,6 @@ FText UPCGGraphInterface::GetDisplayName() const
 bool UPCGGraphInterface::IsStandaloneGraph() const
 {
 	return GetGraph() && GetGraph()->bIsStandaloneGraph;
-}
-
-UObject* UPCGGraphInterface::GetUserParameterHierarchyRoot() const
-{
-	return nullptr;
 }
 
 bool UPCGGraphInterface::IsStandaloneGraphAsset(const FAssetData& InAssetData)
@@ -521,13 +514,6 @@ UPCGGraph::UPCGGraph(const FObjectInitializer& ObjectInitializer)
 	// Force the user parameters to have an empty property bag. It is necessary to catch the first
 	// add property into the undo/redo history.
 	UserParameters.MigrateToNewBagStruct(UPropertyBag::GetOrCreateFromDescs({}));
-
-#if WITH_EDITOR
-	if (UClass* UserParametersHierarchyRootClass = StaticLoadClass(UObject::StaticClass(), nullptr, TEXT("/Script/PCGEditor.PCGPropertyBagHierarchyRoot")))
-	{
-		UserParameterHierarchyRoot = ObjectInitializer.CreateEditorOnlyDefaultSubobject(this, TEXT("UserParametersHierarchyRoot"), UserParametersHierarchyRootClass, false);
-	}
-#endif
 }
 
 void UPCGGraph::PostLoad()
@@ -636,15 +622,6 @@ void UPCGGraph::PostLoad()
 	}
 
 	GenerationRadii.ApplyDeprecation();
-	
-	int32 CustomVersion = GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID);
-	if (CustomVersion < FFortniteMainBranchObjectVersion::PCG_PropertyBagHierarchySupport)
-	{
-		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
-		{
-			PCGEditorModule->TransferPropertyBagMetadataIntoHierarchy(this);
-		}
-	}
 #endif // WITH_EDITOR
 }
 
@@ -682,15 +659,6 @@ bool UPCGGraph::IsEditorOnly() const
 	}
 
 	return bIsCurrentlyEditorOnly;
-}
-
-void UPCGGraph::Serialize(FArchive& Ar)
-{
-	LLM_SCOPE_BYTAG(PCG);
-	
-	Super::Serialize(Ar);
-	
-	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 }
 
 bool UPCGGraph::IsEditorOnly_Internal() const
@@ -2920,11 +2888,6 @@ TOptional<FText> UPCGGraphInstance::GetTitleOverride() const
 TOptional<FLinearColor> UPCGGraphInstance::GetColorOverride() const
 {
 	return (!bOverrideColor && Graph) ? Graph->GetColorOverride() : UPCGGraphInterface::GetColorOverride();
-}
-
-UObject* UPCGGraphInstance::GetUserParameterHierarchyRoot() const
-{
-	return Graph ? Graph->GetUserParameterHierarchyRoot() : nullptr;
 }
 #endif // WITH_EDITOR
 
