@@ -5,12 +5,15 @@
 
 #include "HarmonixDsp/Streaming/TrackChannelInfo.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogHarmonixAudioDataRenderer, Log, All);
+
 class IStretcherAndPitchShifter;
 struct FTrackChannelInfo;
 template<typename Type> 
 class TAudioBuffer;
 class FGainMatrix;
 class FFusionSampler;
+class FSoundWaveData;
 class FSoundWaveProxy;
 struct FTimeStretchConfig;
 
@@ -29,11 +32,17 @@ public:
 
 	virtual ~IAudioDataRenderer() = default;
 
-	virtual void SetAudioData(TSharedRef<FSoundWaveProxy> SoundWaveProxy, const FSettings& InSettings) = 0;
+	UE_DEPRECATED(5.8, "Mutable get/set is deprecated, please call SetSoundWaveData() instead")
+	virtual void SetAudioData(TSharedRef<FSoundWaveProxy> SoundWaveProxy, const FSettings& InSettings) {};
+
+	UE_DEPRECATED(5.8, "Mutable get/set is deprecated, please call GetSoundWaveData() instead")
+	virtual const TSharedPtr<FSoundWaveProxy> GetAudioData() const { return {}; };
+
+	virtual void SetSoundWaveData(const TSharedRef<const FSoundWaveData>& InSoundWaveData, const FSettings& InSettings);
+	virtual TSharedPtr<const FSoundWaveData> GetSoundWaveData() const;
 
 	virtual void Reset() = 0;
 	
-	virtual const TSharedPtr<FSoundWaveProxy> GetAudioData() const = 0;
 
 	virtual void MigrateToSampler(const FFusionSampler* InSampler) = 0;
 

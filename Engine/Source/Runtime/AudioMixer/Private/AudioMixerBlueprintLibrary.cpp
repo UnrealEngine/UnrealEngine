@@ -602,23 +602,26 @@ void UAudioMixerBlueprintLibrary::PrimeSoundForPlayback(USoundWave* SoundWave, c
 	if (!SoundWave)
 	{
 		UE_LOG(LogAudioMixer, Warning, TEXT("Prime Sound For Playback called with a null SoundWave pointer."));
+		OnLoadCompletion.ExecuteIfBound(SoundWave, true);
+
+		return;
 	}
-	else
+
+	TSharedRef<const FSoundWaveProxy> SoundWaveProxy = SoundWave->GetSoundWaveProxy();
+
+	IStreamingManager::Get().GetAudioStreamingManager().RequestChunk(SoundWaveProxy->GetSoundWaveDataRef(), 1, [OnLoadCompletion, SoundWave](EAudioChunkLoadResult InResult)
 	{
-		IStreamingManager::Get().GetAudioStreamingManager().RequestChunk(SoundWave->CreateSoundWaveProxy(), 1, [OnLoadCompletion, SoundWave](EAudioChunkLoadResult InResult)
-		{
-			AsyncTask(ENamedThreads::GameThread, [OnLoadCompletion, SoundWave, InResult]() {
-				if (InResult == EAudioChunkLoadResult::Completed || InResult == EAudioChunkLoadResult::AlreadyLoaded)
-				{
-					OnLoadCompletion.ExecuteIfBound(SoundWave, false);
-				}
-				else
-				{
-					OnLoadCompletion.ExecuteIfBound(SoundWave, true);
-				}
-			});
+		AsyncTask(ENamedThreads::GameThread, [OnLoadCompletion, SoundWave, InResult]() {
+			if (InResult == EAudioChunkLoadResult::Completed || InResult == EAudioChunkLoadResult::AlreadyLoaded)
+			{
+				OnLoadCompletion.ExecuteIfBound(SoundWave, false);
+			}
+			else
+			{
+				OnLoadCompletion.ExecuteIfBound(SoundWave, true);
+			}
 		});
-	}
+	});
 }
 
 void UAudioMixerBlueprintLibrary::PrimeSoundCueForPlayback(USoundCue* SoundCue)

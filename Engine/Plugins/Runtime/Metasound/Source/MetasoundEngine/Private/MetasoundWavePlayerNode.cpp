@@ -533,12 +533,12 @@ namespace Metasound
 			// Reset flag to track render cost.
 			bDidWaveRenderThisBlock = false;
 
-#if PLATFORM_DESKTOP && !UE_BUILD_SHIPPING
-			if (bIsPlaying && WaveAsset->IsSoundWaveValid() && WaveAsset->GetSoundWaveProxy()->TryGetLatest())
+ #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
+			if (bIsPlaying && WaveAsset->IsSoundWaveValid() && !WaveAsset->GetWaveProxy()->IsLatestData(CurrentSoundWaveData.Get()))
 			{
 				StartPlaying();
 			}
-#endif // #if PLATFORM_DESKTOP && !UE_BUILD_SHIPPING
+ #endif // #if UE_USOUNDWAVE_HOT_RELOADING_ENABLED
 
 			// Update wave proxy reader with any new looping bounds. 
 			if (WaveProxyReader.IsValid())
@@ -813,7 +813,7 @@ namespace Metasound
 			// Copy the wave asset off on init in case the user changes it while we're playing it.
 			// We'll only check for new wave assets when the current one finishes for sample accurate concantenation
 			CurrentWaveAsset = *WaveAsset;
-			FSoundWaveProxyPtr WaveProxy = CurrentWaveAsset.GetSoundWaveProxy();
+			TSharedPtr<const FSoundWaveProxy> WaveProxy = CurrentWaveAsset.GetWaveProxy();
 
 			bOnNearlyDoneTriggeredForWave = false;
 			bIsPlaying = false;
@@ -828,14 +828,12 @@ namespace Metasound
 			if (WaveProxy.IsValid())
 			{
 				// Make sure we have up-to-date SoundWaveData
-#if PLATFORM_DESKTOP
-				WaveProxy->TryGetLatest();
-#endif // #if PLATFORM_DESKTOP
+				CurrentSoundWaveData = WaveProxy->GetSoundWaveDataRef();
 
-				UE_LOG(LogMetaSound, Verbose, TEXT("Starting Sound: '%s'"), *CurrentWaveAsset->GetFName().ToString());
+				UE_LOG(LogMetaSound, Verbose, TEXT("Starting Sound: '%s'"), *CurrentSoundWaveData->GetFName().ToString());
 
 				// Create local sorted copy of cue points and loop regions.
-				SortedCuePoints = WaveProxy->GetCuePointsAndLoopRegions();
+				SortedCuePoints = CurrentSoundWaveData->GetCuePointsAndLoopRegions();
 				Algo::SortBy(SortedCuePoints, WavePlayerNodePrivate::GetCuePointFrame);
 				
 				// Create the wave proxy reader.
@@ -849,7 +847,7 @@ namespace Metasound
 				WaveReaderSettings.bIsLooping = *bLoop;
 				WaveReaderSettings.bMaintainAudioSync = bMaintainAudioSync;
 
-				WaveProxyReader = FSoundWaveProxyReader::Create(WaveProxy.ToSharedRef(), WaveReaderSettings);
+				WaveProxyReader = FSoundWaveProxyReader::Create(CurrentSoundWaveData.ToSharedRef(), WaveReaderSettings);
 
 				DeinterleaveBufferBlockSizeInFrames = FMath::IsPowerOfTwo(DeinterleaveBlockSizeInFrames) ? 
 					DeinterleaveBlockSizeInFrames : FMath::RoundUpToPowerOfTwo(DeinterleaveBlockSizeInFrames);
@@ -1135,7 +1133,7 @@ namespace Metasound
 				int32 NumFramesProduced = Resampler->ProcessAndConsumeAudio(SourceCircularBuffer, OutBuffer);
 				if (NumFramesProduced < 1)
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Aborting currently playing metasound wave %s. Failed to produce any resampled audio frames with %d input frames and a frame ratio of %f."), *CurrentWaveAsset->GetFName().ToString(), NumSourceFramesAvailable, GetFrameRatio());
+					UE_LOG(LogMetaSound, Error, TEXT("Aborting currently playing metasound wave %s. Failed to produce any resampled audio frames with %d input frames and a frame ratio of %f."), *CurrentSoundWaveData->GetFName().ToString(), NumSourceFramesAvailable, GetFrameRatio());
 					bIsPlaying = false;
 					break;
 				}
@@ -1187,6 +1185,7 @@ namespace Metasound
 		TUniquePtr<Audio::FMultichannelLinearResampler> Resampler;
 
 		FWaveAsset CurrentWaveAsset;
+		TSharedPtr<const FSoundWaveData> CurrentSoundWaveData;
 		TArray<FSoundWaveCuePoint> SortedCuePoints;
 		Audio::FAlignedFloatBuffer InterleavedBuffer;
 		Audio::FMultichannelBuffer DeinterleavedBuffer;

@@ -13,6 +13,7 @@
 
 #define UE_API HARMONIXDSP_API
 
+class FSoundWaveData;
 class FSoundWaveProxy;
 class FSoundWaveProxyReader;
 class FFusionSampler;
@@ -30,8 +31,10 @@ public:
 	UE_API ~FStreamingAudioRendererV2();
 
 	UE_API virtual void Reset() override;
-	UE_API virtual void SetAudioData(TSharedRef<FSoundWaveProxy> SoundWaveProxy, const FSettings& InSettings) override;
-	UE_API virtual const TSharedPtr<FSoundWaveProxy> GetAudioData() const override;
+
+	UE_API virtual void SetSoundWaveData(const TSharedRef<const FSoundWaveData>& InSoundWaveData, const FSettings& InSettings) override;
+
+	UE_API virtual TSharedPtr<const FSoundWaveData> GetSoundWaveData() const override;
 	
 	UE_API virtual void MigrateToSampler(const FFusionSampler* InSampler) override;
 
@@ -60,7 +63,7 @@ private:
 
 	uint32 GetSourceAudioFrameIndex();
 
-	static TUniquePtr<FSoundWaveProxyReader> CreateProxyReader(TSharedRef<FSoundWaveProxy> WaveProxy);
+	static TUniquePtr<FSoundWaveProxyReader> CreateProxyReader(TSharedRef<const FSoundWaveData> WaveData);
 
 	bool HasLoopSection() const;
 	uint32 GetLoopStartFrame() const;
@@ -72,8 +75,8 @@ private:
 
 	// Ref to the actual streaming audio data
 	// this data is a shared instance of audio data
-	// it will get loaded on construction 
-	TSharedPtr<FSoundWaveProxy> SoundWaveProxy;
+	// it is set by SetSoundWaveData()
+	TSharedPtr<const FSoundWaveData> SoundWaveData;
 
 	TUniquePtr<FSoundWaveProxyReader> WaveProxyReader;
 

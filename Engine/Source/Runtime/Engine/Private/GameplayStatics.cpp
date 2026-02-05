@@ -50,6 +50,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Sound/SoundCue.h"
+#include "Sound/SoundWave.h"
 #include "Audio/ActorSoundParameterInterface.h"
 #include "Audio/AudioTraceUtil.h"
 #include "Engine/DamageEvents.h"
@@ -1978,10 +1979,11 @@ void UGameplayStatics::PrimeSound(USoundBase* InSound)
 #if WITH_EDITORONLY_DATA
 		InSoundWave->CachePlatformData(false); // (an ensure told me to do this)
 #endif // WITH_EDITORONLY_DATA
-
+		
+		TSharedRef<const FSoundWaveProxy> SoundWaveProxy = InSoundWave->GetSoundWaveProxy();
 		if (InSoundWave->HasStreamingChunks() && InSoundWave->GetNumChunks() > 1)
 		{
-			IStreamingManager::Get().GetAudioStreamingManager().RequestChunk(InSoundWave->CreateSoundWaveProxy(), 1, [](EAudioChunkLoadResult) {});
+			IStreamingManager::Get().GetAudioStreamingManager().RequestChunk(SoundWaveProxy->GetSoundWaveDataRef(), 1, [](EAudioChunkLoadResult) {});
 		}
 	}
 }

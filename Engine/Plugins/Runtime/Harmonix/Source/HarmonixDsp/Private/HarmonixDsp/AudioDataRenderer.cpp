@@ -3,20 +3,55 @@
 #include "HarmonixDsp/AudioDataRenderer.h"
 #include "Sound/SoundWave.h"
 
+DEFINE_LOG_CATEGORY(LogHarmonixAudioDataRenderer);
+
+void IAudioDataRenderer::SetSoundWaveData(const TSharedRef<const FSoundWaveData>& InSoundWaveData, const FSettings& InSettings)
+{
+	static bool bDidWarn = false;
+	if (!bDidWarn)
+	{
+		UE_LOG(LogHarmonixAudioDataRenderer, Warning, TEXT("IAudioDataRenderer::SetSoundWaveData() must be overridden, and will be pure virtual in a future release."));
+		bDidWarn = true;
+	}
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	SetAudioData(ConstCastSharedRef<FSoundWaveProxy>(FSoundWaveProxy::CreateNonUpdatingCopy(InSoundWaveData)), InSettings);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+TSharedPtr<const FSoundWaveData> IAudioDataRenderer::GetSoundWaveData() const
+{
+	static bool bDidWarn = false;
+	if (!bDidWarn)
+	{
+		UE_LOG(LogHarmonixAudioDataRenderer, Warning, TEXT("IAudioDataRenderer::GetSoundWaveData() must be overridden, and will be pure virtual in a future release."));
+		bDidWarn = true;
+	}
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (const TSharedPtr<FSoundWaveProxy> Proxy = GetAudioData())
+	{
+		return Proxy->GetSoundWaveDataRef().ToSharedPtr();
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	return {};
+}
+
 double IAudioDataRenderer::CalculateLerpData(FLerpData* LerpArray, int32 InNumPoints, uint32 InNumOutFrames, double InPos, int32 InMaxFrame, bool InHonorLoopPoints, double InInc) const
 {
 	check(InNumPoints >= (int32)InNumOutFrames);
 	FMemory::Memset(LerpArray, 0, sizeof(FLerpData) * InNumPoints);
 
-	const TSharedPtr<FSoundWaveProxy> SoundWaveProxy = GetAudioData();
-	if (!SoundWaveProxy)
+	TSharedPtr<const FSoundWaveData> SoundWaveData = GetSoundWaveData();
+	if (!SoundWaveData)
 	{
 		return 0.0;
 	}
 
-	if (InMaxFrame < 0 || InMaxFrame > (int32)SoundWaveProxy->GetNumFrames())
+	if (InMaxFrame < 0 || InMaxFrame > (int32)SoundWaveData->GetNumFrames())
 	{
-		InMaxFrame = (int32)SoundWaveProxy->GetNumFrames();
+		InMaxFrame = (int32)SoundWaveData->GetNumFrames();
 	}
 
 	double NumSourceFrames = (double)InMaxFrame;
@@ -25,12 +60,13 @@ double IAudioDataRenderer::CalculateLerpData(FLerpData* LerpArray, int32 InNumPo
 	uint32 LoopEndFrameIndex = 0;
 	bool IsLooping = false;
 	bool HasTailSection = false;
-	if (SoundWaveProxy->GetLoopRegions().Num() > 0)
+	if (SoundWaveData->GetLoopRegions().Num() > 0)
 	{
-		const FSoundWaveCuePoint& LoopRegion = SoundWaveProxy->GetLoopRegions()[0];
+		const uint32 NumFramesClamped = FMath::Max(1, SoundWaveData->GetNumFrames()) - 1;
+		const FSoundWaveCuePoint& LoopRegion = SoundWaveData->GetLoopRegions()[0];
 		LoopStartFrameIndex = LoopRegion.FramePosition;
 		LoopEndFrameIndex = LoopRegion.FramePosition + LoopRegion.FrameLength;
-		HasTailSection = LoopEndFrameIndex != SoundWaveProxy->GetNumFrames() - 1;
+		HasTailSection = LoopEndFrameIndex != NumFramesClamped;
 		IsLooping = (!HasTailSection || (HasTailSection && InHonorLoopPoints));
 	}
 
