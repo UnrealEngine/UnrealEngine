@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "CoreTypes.h"
+
 #if WITH_LOW_LEVEL_TESTS && WITH_TEXT_ARCHIVE_SUPPORT
 
 #include "Containers/StringView.h"
