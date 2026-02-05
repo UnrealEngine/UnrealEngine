@@ -132,10 +132,9 @@ void USoundNode::PrimeChildWavePlayers(bool bRecurse)
 				{
 					if (USoundWave* SoundWave = WavePlayer->GetSoundWave())
 					{
-						TSharedRef<const FSoundWaveProxy> SoundWaveProxy = SoundWave->GetSoundWaveProxy();
 						if (SoundWave->IsStreaming() && SoundWave->GetNumChunks() > 1)
 						{
-							Mgr.RequestChunk(SoundWaveProxy->GetSoundWaveDataRef(), 1, [](EAudioChunkLoadResult) {});
+							Mgr.RequestChunk(SoundWave->CreateSoundWaveProxy(), 1, [](EAudioChunkLoadResult) {});
 						}
 					}
 				}

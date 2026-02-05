@@ -21,19 +21,17 @@ FAutoConsoleVariableRef CVarDisableMetasoundWaveAssetCachePriming(
 
 namespace Metasound
 {
-	FWaveAsset::FWaveAsset(const TSharedPtr<const Audio::IProxyData>& InInitData)
+	FWaveAsset::FWaveAsset(const TSharedPtr<Audio::IProxyData>& InInitData)
 	{
 		if (InInitData.IsValid())
 		{
 			if (InInitData->CheckTypeCast<FSoundWaveProxy>())
 			{
-				// todo: remove const cast once deprecated getters can be removed and SoundWaveProxy is const.
-				SoundWaveProxy = ConstCastSharedPtr<FSoundWaveProxy>(InInitData->GetAs<const FSoundWaveProxy>().AsShared().ToSharedPtr());
+				// should we be getting handed a SharedPtr here?
+				SoundWaveProxy = MakeShared<FSoundWaveProxy, ESPMode::ThreadSafe>(InInitData->GetAs<FSoundWaveProxy>());
 
 				if (ensureAlways(SoundWaveProxy.IsValid()))
 				{
-					TSharedRef<const FSoundWaveData> SoundWaveData = SoundWaveProxy->GetSoundWaveDataRef();
-					
 					// TODO HACK: Prime the sound for playback.
 					//
 					// Preferably playback latency would be controlled externally.
@@ -52,14 +50,14 @@ namespace Metasound
 					// time that the decoder attempts to decode audio.
 					if (0 == DisableMetasoundWaveAssetCachePriming)
 					{
-						if (SoundWaveData->IsStreaming())
+						if (SoundWaveProxy->IsStreaming())
 						{
-							if (SoundWaveData->GetNumChunks() > 1)
+							if (SoundWaveProxy->GetNumChunks() > 1)
 							{
 								if (FStreamingManagerCollection* StreamingMgr = IStreamingManager::Get_Concurrent())
 								{
 									IAudioStreamingManager& AudioStreamingMgr = StreamingMgr->GetAudioStreamingManager();
-									AudioStreamingMgr.RequestChunk(SoundWaveData->AsShared(), 1, [](EAudioChunkLoadResult) {});
+									AudioStreamingMgr.RequestChunk(SoundWaveProxy, 1, [](EAudioChunkLoadResult) {});
 								}
 							}
 						}

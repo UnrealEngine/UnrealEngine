@@ -95,18 +95,18 @@ public:
 	virtual bool SupportsStreaming() const override {return true;}
 	virtual bool StreamCompressedData(uint8* InDestination, bool bLooping, uint32 BufferSize, int32& OutNumBytesStreamed) override;
 	virtual int32 GetCurrentChunkIndex() const override {return CurrentStreamingChunkIndex;}
-	virtual int32 GetCurrentChunkOffset() const override { return (CurrentStreamingChunksSize > 0)? BufferOffset % CurrentStreamingChunksSize : -1; }
+	virtual int32 GetCurrentChunkOffset() const override {return BufferOffset % CurrentStreamingChunksSize;}
 	virtual bool HasError() const override;
 	// End of ICompressedAudioInfo Interface
 
 protected:
-	VORBISAUDIODECODER_API virtual bool StreamCompressedInfoInternal(const TSharedRef<const FSoundWaveData>& InWaveData, struct FSoundQualityInfo* QualityInfo) override;
+	virtual bool StreamCompressedInfoInternal(const FSoundWaveProxyPtr& InWaveProxy, struct FSoundQualityInfo* QualityInfo) override;
 
 	friend class FAudioFormatOgg;
 	VORBISAUDIODECODER_API int32 GetAudioDataStartOffset() const;
 private:
 	using Super = ICompressedAudioInfo; 
-	const uint8* GetLoadedChunk(const TSharedRef<const FSoundWaveData>& InSoundWaveData, uint32 ChunkIndex, uint32& OutChunkSize);
+	const uint8* GetLoadedChunk(FSoundWaveProxyPtr InSoundWave, uint32 ChunkIndex, uint32& OutChunkSize);
 
 	struct FVorbisFileWrapper* VFWrapper;
 	const uint8* SrcBufferData;

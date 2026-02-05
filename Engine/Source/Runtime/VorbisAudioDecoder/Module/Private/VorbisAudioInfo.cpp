@@ -198,19 +198,19 @@ size_t FVorbisAudioInfo::ReadStreaming(void *Ptr, uint32 Size )
 
 			check(CurrentStreamingChunkIndex >= 0);
 
-			if (static_cast<uint32>(CurrentStreamingChunkIndex) >= StreamingSoundWaveData->GetNumChunks())
+			if (static_cast<uint32>(CurrentStreamingChunkIndex) >= StreamingSoundWave->GetNumChunks())
 			{
 				CurrentStreamingChunkData = nullptr;
 				CurrentStreamingChunksSize = 0;
 			}
 			else
 			{
-				CurrentStreamingChunkData = GetLoadedChunk(StreamingSoundWaveData.ToSharedRef(), CurrentStreamingChunkIndex, CurrentStreamingChunksSize);
+				CurrentStreamingChunkData = GetLoadedChunk(StreamingSoundWave, CurrentStreamingChunkIndex, CurrentStreamingChunksSize);
 			}
 
 			if (CurrentStreamingChunkData)
 			{
-				check(CurrentStreamingChunkIndex < (int32)StreamingSoundWaveData->GetNumChunks());
+				check(CurrentStreamingChunkIndex < (int32)StreamingSoundWave->GetNumChunks());
 				CurrentBufferChunkOffset = 0;
 			}
 		}
@@ -600,44 +600,49 @@ void FVorbisAudioInfo::EnableHalfRate( bool HalfRate )
 	ov_halfrate(&VFWrapper->vf, int32(HalfRate));
 }
 
-bool FVorbisAudioInfo::StreamCompressedInfoInternal(const TSharedRef<const FSoundWaveData>& InWaveData, struct FSoundQualityInfo* QualityInfo)
+bool FVorbisAudioInfo::StreamCompressedInfoInternal(const FSoundWaveProxyPtr& InWaveProxy, struct FSoundQualityInfo* QualityInfo)
 {
-	if (!bDllLoaded)
+	if (ensure(InWaveProxy.IsValid()))
 	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::StreamCompressedInfoInternal failed to parse header due to vorbis DLL not being loaded for sound '%s'."), *InWaveData->GetFName().ToString());
-		return false;
+		if (!bDllLoaded)
+		{
+			UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::StreamCompressedInfoInternal failed to parse header due to vorbis DLL not being loaded for sound '%s'."), *InWaveProxy->GetFName().ToString());
+			return false;
+		}
+
+	
+
+		FScopeLock ScopeLock(&VorbisCriticalSection);
+
+		if (!VFWrapper)
+		{
+			UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::StreamCompressedInfoInternal failed due to no vorbis wrapper for sound '%s'."), *InWaveProxy->GetFName().ToString());
+			return false;
+		}
+
+		ov_callbacks Callbacks;
+
+		SrcBufferData = NULL;
+		SrcBufferDataSize = 0;
+		BufferOffset = 0;
+
+		Callbacks.read_func = OggReadStreaming;
+		Callbacks.close_func = OggCloseStreaming;
+		Callbacks.seek_func = NULL;	// Force streaming
+		Callbacks.tell_func = NULL;	// Force streaming
+
+		bHeaderParsed = GetCompressedInfoCommon(&Callbacks, QualityInfo);
+		if (!bHeaderParsed)
+		{
+			UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::StreamCompressedInfoInternal failed to parse header for '%s'. LastError=%s"), 
+				*InWaveProxy->GetFName().ToString(), GetVorbisError(LastErrorCode));
+		}
+	
+
+		return bHeaderParsed;
 	}
 
-
-
-	FScopeLock ScopeLock(&VorbisCriticalSection);
-
-	if (!VFWrapper)
-	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::StreamCompressedInfoInternal failed due to no vorbis wrapper for sound '%s'."), *InWaveData->GetFName().ToString());
-		return false;
-	}
-
-	ov_callbacks Callbacks;
-
-	SrcBufferData = NULL;
-	SrcBufferDataSize = 0;
-	BufferOffset = 0;
-
-	Callbacks.read_func = OggReadStreaming;
-	Callbacks.close_func = OggCloseStreaming;
-	Callbacks.seek_func = NULL;	// Force streaming
-	Callbacks.tell_func = NULL;	// Force streaming
-
-	bHeaderParsed = GetCompressedInfoCommon(&Callbacks, QualityInfo);
-	if (!bHeaderParsed)
-	{
-		UE_LOG(LogAudio, Error, TEXT("FVorbisAudioInfo::StreamCompressedInfoInternal failed to parse header for '%s'. LastError=%s"), 
-			*InWaveData->GetFName().ToString(), GetVorbisError(LastErrorCode));
-	}
-
-
-	return bHeaderParsed;
+	return false;
 }
 
 int32 FVorbisAudioInfo::GetAudioDataStartOffset() const
@@ -652,25 +657,30 @@ int32 FVorbisAudioInfo::GetAudioDataStartOffset() const
 }
 
 
-const uint8* FVorbisAudioInfo::GetLoadedChunk(const TSharedRef<const FSoundWaveData>& InSoundWaveData, uint32 ChunkIndex, uint32& OutChunkSize)
+const uint8* FVorbisAudioInfo::GetLoadedChunk(FSoundWaveProxyPtr InSoundWave, uint32 ChunkIndex, uint32& OutChunkSize)
 {
-	if (ChunkIndex >= InSoundWaveData->GetNumChunks())
+	if (ensure(InSoundWave.IsValid()))
 	{
-		OutChunkSize = 0;
-		return nullptr;
+		if (ChunkIndex >= InSoundWave->GetNumChunks())
+		{
+			OutChunkSize = 0;
+			return nullptr;
+		}
+		else if (ChunkIndex == 0)
+		{
+			TArrayView<const uint8> ZerothChunk = FSoundWaveProxy::GetZerothChunk(InSoundWave, true);
+			OutChunkSize = ZerothChunk.Num();
+			return ZerothChunk.GetData();
+		}
+		else
+		{
+			CurCompressedChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(InSoundWave, ChunkIndex, /* bBlockForLoad */ true, true);
+			OutChunkSize = CurCompressedChunkHandle.Num();
+			return CurCompressedChunkHandle.GetData();
+		}
 	}
-	else if (ChunkIndex == 0)
-	{
-		TArrayView<const uint8> ZerothChunk = InSoundWaveData->GetZerothChunk(true);
-		OutChunkSize = ZerothChunk.Num();
-		return ZerothChunk.GetData();
-	}
-	else
-	{
-		CurCompressedChunkHandle = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(InSoundWaveData, ChunkIndex, /* bBlockForLoad */ true, true);
-		OutChunkSize = CurCompressedChunkHandle.Num();
-		return CurCompressedChunkHandle.GetData();
-	}
+
+	return nullptr;
 }
 
 bool FVorbisAudioInfo::StreamCompressedData(uint8* InDestination, bool bLooping, uint32 BufferSize, int32& OutNumBytesStreamed)
@@ -706,9 +716,9 @@ bool FVorbisAudioInfo::StreamCompressedData(uint8* InDestination, bool bLooping,
 			// if we read 0 bytes or there was an error, instead of assuming we looped, lets write out zero's.
 			// this means that the chunk wasn't loaded in time.
 
-			check(StreamingSoundWaveData->GetNumChunks() < ((uint32)TNumericLimits<int32>::Max()));
+			check(StreamingSoundWave->GetNumChunks() < ((uint32)TNumericLimits<int32>::Max()));
 
-			if (NextStreamingChunkIndex < static_cast<int32>(StreamingSoundWaveData->GetNumChunks()))
+			if (NextStreamingChunkIndex < static_cast<int32>(StreamingSoundWave->GetNumChunks()))
 			{
 				// zero out the rest of the buffer
 				FMemory::Memzero(InDestination, BufferSize);
