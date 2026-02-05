@@ -163,6 +163,8 @@ void UContextualAnimSceneActorComponent::PlayAnimation_Internal(UAnimSequenceBas
 			AnimInstance->OnMontageBlendingOut.AddUniqueDynamic(this, &UContextualAnimSceneActorComponent::OnMontageBlendingOut);
 			AnimInstance->OnPlayMontageNotifyBegin.AddUniqueDynamic(this, &UContextualAnimSceneActorComponent::OnPlayMontageNotifyBegin);
 
+			LoopCounter = 0;
+
 			//@TODO: Move this out of this function
 			if (bSyncPlaybackTime)
 			{
@@ -1434,6 +1436,39 @@ void UContextualAnimSceneActorComponent::OnPlayMontageNotifyBegin(FName NotifyNa
 
 void UContextualAnimSceneActorComponent::OnTickPose(class USkinnedMeshComponent* SkinnedMeshComponent, float DeltaTime, bool bNeedsValidRootMotion)
 {
+	// Fire OnMontageReachedEndDelegate if needed.
+	const FContextualAnimSceneBinding* BindingPtr = Bindings.IsValid() ? Bindings.FindBindingByActor(GetOwner()) : nullptr;
+	const FAnimMontageInstance* MontageInstance = BindingPtr ? BindingPtr->GetAnimMontageInstance() : nullptr;
+	if (MontageInstance && MontageInstance->Montage && MontageInstance->Montage == BindingPtr->GetAnimation())
+	{
+		const float MontagePos = MontageInstance->GetPosition();
+		const FName NextSection = MontageInstance->GetNextSection();
+
+		// EnableAutoBlendOut in the montage is set to false
+		if (NextSection == NAME_None && MontageInstance->Montage->bEnableAutoBlendOut == false)
+		{
+			float StartTime = 0.f;
+			float EndTime = 0.f;
+			MontageInstance->Montage->GetSectionStartAndEndTime(MontageInstance->Montage->GetSectionIndex(MontageInstance->GetCurrentSection()), StartTime, EndTime);
+
+			// Use LoopCounter in this case as a flag to ensure we fire OnMontageReachedEndDelegate only once
+			if (LoopCounter == 0 && FMath::IsNearlyEqual(MontagePos, EndTime, UE_KINDA_SMALL_NUMBER)) 
+			{
+				OnMontageReachedEndDelegate.Broadcast(this, MontageInstance->Montage, 0);
+				LoopCounter++;
+			}
+		}
+		// Section in the montage is set to loop
+		else if (NextSection == MontageInstance->GetCurrentSection())
+		{
+			if (MontagePos < MontageInstance->GetPreviousPosition())
+			{
+				LoopCounter++;
+				OnMontageReachedEndDelegate.Broadcast(this, MontageInstance->Montage, LoopCounter);
+			}
+		}
+	}
+
 	//@TODO: Check for LOD too to prevent this update if the actor is too far away
 	if (GetNetMode() != NM_DedicatedServer)
 	{

@@ -19,6 +19,7 @@ class UAnimSequenceBase;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FContextualAnimSceneActorCompDelegate, class UContextualAnimSceneActorComponent*, SceneActorComponent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FContextualAnimPlayMontageNotifyBeginDelegate, class UContextualAnimSceneActorComponent*, SceneActorComponent, FName, NotifyName);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FContextualAnimOnMontageBlendingOutDelegate, class UContextualAnimSceneActorComponent*, SceneComponent, UAnimMontage* const, BlendingOutMontage, bool, bInterrupted);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FContextualAnimOnMontageReachedEndDelegate, class UContextualAnimSceneActorComponent*, SceneComponent, UAnimMontage* const, Montage, int32, LoopCounter);
 
 USTRUCT(BlueprintType)
 struct FContextualAnimWarpTarget
@@ -171,6 +172,10 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Events")
 	FContextualAnimOnMontageBlendingOutDelegate OnMontageBlendingOutDelegate;
+
+	/** Delegate called when the currently playing montage reaches the end but does not blends out */
+	UPROPERTY(BlueprintAssignable, Category = "Events")
+	FContextualAnimOnMontageReachedEndDelegate OnMontageReachedEndDelegate;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
 	TObjectPtr<class UContextualAnimSceneAsset> SceneAsset;
@@ -376,6 +381,7 @@ protected:
 private:
 
 	TArray<TWeakObjectPtr<const UAnimMontage>, TInlineAllocator<5>> AnimsPlayed;
+	int32 LoopCounter = 0;
 };
 
 #undef UE_API
