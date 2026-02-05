@@ -8,18 +8,17 @@
 #include "Framework/Docking/TabManager.h"
 #include "IPropertyRowGenerator.h"
 #include "IStructureDetailsView.h"
-#include "Misc/TransportControlsHelper.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "CurveEditorAxis.h"
 #include "ICurveEditorExtension.h"
-#include "LevelSequence.h"
 #include "SCurveEditorView.h"
 #include "SCurveEditorPanel.h"
 #include "SCurveEditorToolProperties.h"
 #include "SCurveKeyDetailPanel.h"
+#include "SPopoutTabInlineContent.h"
 #include "SSequencerTreeFilterStatusBar.h"
 #include "STemporarilyFocusedSpinBox.h"
 #include "Sequencer.h"
@@ -28,7 +27,6 @@
 #include "Modification/Resolution/CurveMetaDataIdentifiers.h"
 #include "Modification/Resolution/CurveModelLookUpInfo.h"
 #include "Modification/Utils/ScopedSelectionChange.h"
-#include "SPopoutTabInlineContent.h"
 #include "Toolkits/IToolkitHost.h"
 #include "Tree/SCurveEditorTree.h"
 #include "Tree/SCurveEditorTreeFilterStatusBar.h"
@@ -40,6 +38,7 @@
 #include "Widgets/Layout/SScrollBorder.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
+#include "Views/CurveEditor/CurveEditorWidgetOwner.h"
 
 #define LOCTEXT_NAMESPACE "SequencerCurveEditorExtension"
 
@@ -375,8 +374,6 @@ void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderA
 		return;
 	}
 
-	const TSharedRef<FSequencer> SequencerRef = Sequencer.ToSharedRef();
-
 	// Create the curve editor;
 	{
 		FCurveEditorInitParams CurveEditorInitParams;
@@ -388,7 +385,7 @@ void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderA
 		CurveEditorInitParams.ResolveCurveModelDelegate.BindStatic(&ResolveCurveEditorModel, Sequencer.ToWeakPtr());
 		
 		CurveEditorModel = MakeShared<FSequencerCurveEditor>(Sequencer, TimeSliderArgs.NumericTypeInterface);
-		CurveEditorModel->SetBounds(MakeUnique<FSequencerCurveEditorBounds>(SequencerRef));
+		CurveEditorModel->SetBounds(MakeUnique<FSequencerCurveEditorBounds>(Sequencer.ToSharedRef()));
 		CurveEditorModel->InitCurveEditor(CurveEditorInitParams);
 
 		CurveEditorModel->InputSnapEnabledAttribute = MakeAttributeLambda([SequencerSettings] { return SequencerSettings->GetIsSnapEnabled(); });
@@ -407,227 +404,38 @@ void FCurveEditorExtension::CreateCurveEditor(const FTimeSliderArgs& TimeSliderA
 	// aware of our custom bounds logic. Currently the range the bar displays is tied to Sequencer 
 	// timeline and not the Bounds, so we need a way of changing it to look at the Bounds but only for 
 	// the Curve Editor time slider controller. We want everything else to just pass through though.
-	TSharedRef<ITimeSliderController> CurveEditorTimeSliderController = MakeShared<FSequencerCurveEditorTimeSliderController>(
-			TimeSliderArgs, Sequencer, CurveEditorModel.ToSharedRef());
+	const TSharedRef<ITimeSliderController> CurveEditorTimeSliderController = MakeShared<FSequencerCurveEditorTimeSliderController>(
+		TimeSliderArgs, Sequencer, CurveEditorModel.ToSharedRef());
 	
-	PlayTimeDisplay = StaticCastSharedRef<STemporarilyFocusedSpinBox<double>>(Sequencer->MakePlayTimeDisplay());
-
-	CurveEditorTreeView = SNew(SCurveEditorTree, CurveEditorModel);
-	CurveEditorPanel = SNew(SCurveEditorPanel, CurveEditorModel.ToSharedRef())
-		// Grid lines match the color specified in FSequencerTimeSliderController::OnPaintViewArea
-		.GridLineTint(FLinearColor(0.f, 0.f, 0.f, 0.3f))
-		.ExternalTimeSliderController(CurveEditorTimeSliderController)
-		.MinimumViewPanelHeight(0.f)
-		.TabManager(TabManager)
-		.DisabledTimeSnapTooltip(LOCTEXT("CurveEditorTimeSnapDisabledTooltip", "Time Snapping is currently driven by Sequencer."))
-		.TreeContent()
-		[
-			SNew(SVerticalBox)
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SBorder)
-				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-				.Clipping(EWidgetClipping::ClipToBounds)
-				[
-					SAssignNew(CurveEditorSearchBox, SCurveEditorTreeTextFilter, CurveEditorModel)
-				]
-			]
-
-			+ SVerticalBox::Slot()
-			[
-				SNew(SOverlay)
-
-				+ SOverlay::Slot()
-				[
-					SNew(SScrollBorder, CurveEditorTreeView.ToSharedRef())
-					[
-						CurveEditorTreeView.ToSharedRef()
-					]
-				]
-
-				+ SOverlay::Slot()
-				.VAlign(VAlign_Bottom)
-				[
-					SNew(SHorizontalBox)
-
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					[
-						SAssignNew(CurveEditorTreeFilterStatusBar, SCurveEditorTreeFilterStatusBar, CurveEditorModel)
-						.Visibility(EVisibility::Hidden) // Initially hidden, visible on hover of the info button
-					]
-				]
-			]
-
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(SBorder)
-				.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-				.Clipping(EWidgetClipping::ClipToBounds)
-				.Visibility(this, &FCurveEditorExtension::GetPopoutTransportControlsVisibility)
-				[
-					SNew(SHorizontalBox)
-
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.HAlign(HAlign_Left)
-					[
-						SNew(SButton)
-						.VAlign(EVerticalAlignment::VAlign_Center)
-						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-						.ToolTipText_Lambda([this] { return LOCTEXT("ShowStatus", "Show Status"); })
-						.ContentPadding(FMargin(1, 0))
-						.OnHovered_Lambda([this] { CurveEditorTreeFilterStatusBar->ShowStatusBar(); })
-						.OnUnhovered_Lambda([this] { CurveEditorTreeFilterStatusBar->FadeOutStatusBar(); })
-						.OnClicked_Lambda([this] { CurveEditorTreeFilterStatusBar->HideStatusBar(); return FReply::Handled(); })
-						[
-							SNew(SImage)
-							.ColorAndOpacity(FSlateColor::UseForeground())
-							.Image(FAppStyle::Get().GetBrush("Icons.Info.Small"))
-						]
-					]
-
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Fill)
-					[
-						MakePopoutTransportControls(SequencerRef, TabManager)
-					]
-
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.HAlign(HAlign_Right)
-					[
-						SNew(SButton)
-						.VAlign(EVerticalAlignment::VAlign_Center)
-						.ButtonStyle(FAppStyle::Get(), "NoBorder")
-						.ContentPadding(FMargin(1, 0))
-						[
-							SNew(SHorizontalBox)
-
-							+ SHorizontalBox::Slot()
-							.AutoWidth()
-							.VAlign(VAlign_Center)
-							.HAlign(HAlign_Right)
-							.Padding(FMargin(3.f, 0.f, 0.f, 0.f))
-							[
-								SNew(SBorder)
-								.BorderImage(nullptr)
-								[
-									PlayTimeDisplay.ToSharedRef()
-								]
-							]
-						]
-					]
-				]
-			]
-		];
-
-	// Register an instanced custom property type layout to handle converting FFrameNumber from Tick Resolution to Display Rate.
-	CurveEditorPanel->GetKeyDetailsView()->GetPropertyRowGenerator()->RegisterInstancedCustomPropertyTypeLayout(
-			"FrameNumber", 
-			FOnGetPropertyTypeCustomizationInstance::CreateSP(SequencerRef, &FSequencer::MakeFrameNumberDetailsCustomization));
-	CurveEditorPanel->GetToolPropertiesPanel()->GetStructureDetailsView()->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout(
-		"FrameNumber",
-		FOnGetPropertyTypeCustomizationInstance::CreateSP(SequencerRef, &FSequencer::MakeFrameNumberDetailsCustomization));
-
-	// And jump to the Curve Editor tree search if you have the Curve Editor focused
-	CurveEditorModel->GetCommands()->MapAction(
-		FSequencerCommands::Get().QuickTreeSearch,
-		FExecuteAction::CreateLambda([this] { FSlateApplication::Get().SetKeyboardFocus(CurveEditorSearchBox, EFocusCause::SetDirectly); })
-	);
-
-	CurveEditorModel->GetCommands()->MapAction(
-		FSequencerCommands::Get().ToggleShowGotoBox,
-		FExecuteAction::CreateLambda([this] { PlayTimeDisplay->Setup(); FSlateApplication::Get().SetKeyboardFocus(PlayTimeDisplay, EFocusCause::SetDirectly); })
-	);
-
-	CurveEditorWidget = SNew(SSequencerCurveEditor, CurveEditorPanel.ToSharedRef(), Sequencer);
-
-	CurveEditorPanel->OnFilterClassChanged.BindRaw(this, &FCurveEditorExtension::FilterClassChanged);
-
-	// Check to see if the tab is already opened due to the saved window layout.
-	if (const TSharedPtr<SDockTab> ExistingCurveEditorTab = TabManager->FindExistingLiveTab(CurveEditorTabName))
-	{
-		ExistingCurveEditorTab->SetContent(CurveEditorWidget.ToSharedRef());
-	}
-}
-
-void FCurveEditorExtension::FilterClassChanged()
-{
-	TSharedPtr<FSequencerEditorViewModel> OwnerModel = WeakOwnerModel.Pin();
-	if (!ensure(OwnerModel))
-	{
-		return;
-	}
-
-	TSharedPtr<FSequencer> Sequencer = OwnerModel->GetSequencerImpl();
-	if (!ensure(Sequencer))
-	{
-		return;
-	}
-
-	if (CurveEditorPanel)
-	{
-		TSharedPtr<SCurveEditorFilterPanel> FilterPanel = CurveEditorPanel->GetFilterPanel();
-		if (FilterPanel)
-		{
-			TWeakPtr<ISequencer> WeakSequencer(Sequencer);
-			FilterPanel->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout(
-				"FrameNumber",
-				FOnGetPropertyTypeCustomizationInstance::CreateSP(Sequencer.ToSharedRef(), &FSequencer::MakeFrameNumberDetailsCustomization));
-		}
-	}
+	WidgetOwner = MakePimpl<FCurveEditorWidgetOwner>(
+		Sequencer.ToSharedRef(), CurveEditorModel.ToSharedRef(), CurveEditorTimeSliderController
+		);
 }
 
 void FCurveEditorExtension::OpenCurveEditor()
 {
-	const TSharedPtr<FTabManager> TabManager = GetTabManager();
-	if (!ensure(TabManager))
+	if (WidgetOwner)
 	{
-		return;
-	}
-
-	// Request the Tab Manager invoke the tab. This will spawn the tab if needed, otherwise pull it to focus. This assumes
-	// that the Toolkit Host's Tab Manager has already registered a tab with a NullWidget for content.
-	if (const TSharedPtr<SDockTab> CurveEditorTab = TabManager->TryInvokeTab(CurveEditorTabName))
-	{
-		CurveEditorTab->SetContent(CurveEditorWidget.ToSharedRef());
-
-		const FSlateIcon SequencerGraphIcon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCurveEditor.TabIcon");
-		CurveEditorTab->SetTabIcon(SequencerGraphIcon.GetIcon());
-
-		CurveEditorTab->SetLabel(LOCTEXT("SequencerMainGraphEditorTitle", "Sequencer Curves"));
-
-		CurveEditorModel->ZoomToFit();
+		WidgetOwner->OpenCurveEditor();
 	}
 }
 
 bool FCurveEditorExtension::IsCurveEditorOpen() const
 {
-	if (const TSharedPtr<FTabManager> TabManager = GetTabManager())
-	{
-		return TabManager->FindExistingLiveTab(CurveEditorTabName).IsValid();
-	}
-	return false;
+	return WidgetOwner && WidgetOwner->IsCurveEditorOpen();
 }
 
 void FCurveEditorExtension::CloseCurveEditor()
 {
-	const TSharedPtr<FTabManager> TabManager = GetTabManager();
-	if (!TabManager.IsValid())
+	if (WidgetOwner)
 	{
-		return;
+		WidgetOwner->CloseCurveEditor();
 	}
+}
 
-	if (const TSharedPtr<SDockTab> CurveEditorTab = TabManager->FindExistingLiveTab(CurveEditorTabName))
-	{
-		CurveEditorTab->RequestCloseTab();
-	}
+TSharedPtr<SCurveEditorTree> FCurveEditorExtension::GetCurveEditorTreeView() const
+{
+	return WidgetOwner ? WidgetOwner->GetTreeView() : nullptr;
 }
 
 FKeyAttributes FCurveEditorExtension::GetDefaultKeyAttributes() const
@@ -650,7 +458,7 @@ FKeyAttributes FCurveEditorExtension::GetDefaultKeyAttributes() const
 static bool bSyncSelectionRequested = false;
 void FCurveEditorExtension::RequestSyncSelection()
 {
-	if (bSyncSelectionRequested)
+	if (bSyncSelectionRequested || !WidgetOwner)
 	{
 		return;
 	}
@@ -691,11 +499,11 @@ void FCurveEditorExtension::RequestSyncSelection()
 			return;
 		}
 
-		FCurveEditorExtension* This = RootViewModel->CastDynamic<FCurveEditorExtension>();
-		if (This)
+		
+		if (FCurveEditorExtension* This = RootViewModel->CastDynamic<FCurveEditorExtension>())
 		{
 			This->SyncSelectionHandle.Invalidate();
-			This->SyncSelection();
+			This->WidgetOwner->SyncSelection();
 		}
 
 		// Order matters: this appends a sub-transaction for the selection change...
@@ -703,127 +511,6 @@ void FCurveEditorExtension::RequestSyncSelection()
 		// ... and only then can the parent transaction be closed. 
 		Transaction.Reset();
 	});
-}
-static void GetAllChildrenRecursively(TSharedPtr<SCurveEditorTree>& CurveEditorTreeView, const FCurveEditorTreeItemID Item, int32& LastAddedItem,
-	TMap<const FCurveEditorTreeItemID, int32>& ItemToSortOrder)
-{
-	ItemToSortOrder.Add(Item, LastAddedItem++);
-
-	TArray<FCurveEditorTreeItemID> Children;
-
-	CurveEditorTreeView->GetTreeItemChildren(Item, Children);
-	// Add them to the output array
-	for (const FCurveEditorTreeItemID ChildItemID : Children)
-	{
-		GetAllChildrenRecursively(CurveEditorTreeView, ChildItemID, LastAddedItem, ItemToSortOrder);
-	}
-}
-
-//we now sync to the first non-channel in the tree hierarchy, this is needed for hosted channels with control rigs
-//we need to sort the hierarchy each time since the curve id's being used previously were not consistent in order of viewing/creationg, persistent now for undo/redo
-void FCurveEditorExtension::SyncSelection()
-{
-	if (!ensure(CurveEditorModel && CurveEditorTreeView))
-	{
-		return;
-	}
-
-	TSharedPtr<FSequencerEditorViewModel> OwnerModel = WeakOwnerModel.Pin();
-	if (!ensure(OwnerModel))
-	{
-		return;
-	}
-
-	TSharedPtr<ISequencer> Sequencer = OwnerModel->GetSequencer();
-	if (!ensure(Sequencer))
-	{
-		return;
-	}
-
-	CurveEditorModel->SuspendBroadcast();
-
-	CurveEditorTreeView->ClearSelection();
-
-	//map of tree items id's to their actually sort order, need to use this since tree items ids are not in order anymore
-	TMap<const FCurveEditorTreeItemID, int32>  ItemToSortOrder;
-	int32 LastAddedItem = 0;
-	TArray<FCurveEditorTreeItemID> Children;
-	TArrayView<const FCurveEditorTreeItemID> RootItems = CurveEditorTreeView->GetRootItems();
-
-
-	for (const FCurveEditorTreeItemID RootItemID : RootItems)
-	{
-		GetAllChildrenRecursively(CurveEditorTreeView, RootItemID, LastAddedItem, ItemToSortOrder);
-	}
-
-	auto GetSortOrder = [&ItemToSortOrder](FCurveEditorTreeItemID InTreeItemID) -> int32
-	{
-		if (const int32* SortOrder = ItemToSortOrder.Find(InTreeItemID))
-		{
-			return *SortOrder;
-		}
-		return INDEX_NONE;
-	};
-
-	FCurveEditorTreeItemID FirstCurveEditorTreeItemID;
-	int32 FirstSortOrder = INDEX_NONE;
-	bool bSelectedIsChannel = true;
-
-	for (TViewModelPtr<IOutlinerExtension> SelectedItem : OwnerModel->GetSelection()->Outliner)
-	{
-		if (TViewModelPtr<ICurveEditorTreeItemExtension> CurveEditorItem = SelectedItem.ImplicitCast())
-		{
-			FCurveEditorTreeItemID CurveEditorTreeItem = CurveEditorItem->GetCurveEditorItemID();
-			if (CurveEditorTreeItem != FCurveEditorTreeItemID::Invalid())
-			{
-				if (!CurveEditorTreeView->IsItemSelected(CurveEditorTreeItem))
-				{
-					CurveEditorTreeView->SetItemSelection(CurveEditorTreeItem, true);
-					bool bIsChannel = SelectedItem.AsModel()->IsA<FChannelModel>() || SelectedItem.AsModel()->IsA<FChannelGroupOutlinerModel>()
-					|| SelectedItem.AsModel()->IsA<FChannelGroupModel>();
-					if (!FirstCurveEditorTreeItemID.IsValid())
-					{
-						FirstCurveEditorTreeItemID = CurveEditorTreeItem;
-						FirstSortOrder = GetSortOrder(CurveEditorTreeItem);
-						bSelectedIsChannel = bIsChannel;
-					}
-					else
-					{
-						int32 SortOrder = GetSortOrder(CurveEditorTreeItem);
-						if (bIsChannel == false)
-						{
-							if (bSelectedIsChannel == true)
-							{
-								FirstCurveEditorTreeItemID = CurveEditorTreeItem;
-								FirstSortOrder = SortOrder;
-								bSelectedIsChannel = false;
-							}
-							else if (SortOrder < FirstSortOrder)
-							{
-								FirstCurveEditorTreeItemID = CurveEditorTreeItem;
-								FirstSortOrder = SortOrder;
-								bSelectedIsChannel = false;
-							}
-						}
-						else if (bSelectedIsChannel == true) //its a channel only sort if selected is a non channel
-						{
-							if (SortOrder < FirstSortOrder)
-							{
-								FirstCurveEditorTreeItemID = CurveEditorTreeItem;
-								FirstSortOrder = SortOrder;
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-	if (FirstCurveEditorTreeItemID.IsValid())
-	{
-		CurveEditorTreeView->RequestScrollIntoView(FirstCurveEditorTreeItemID);
-	}
-
-	CurveEditorModel->ResumeBroadcast();
 }
 
 void FCurveEditorExtension::CleanUpPendingSyncSelection()
@@ -834,31 +521,6 @@ void FCurveEditorExtension::CleanUpPendingSyncSelection()
 	{
 		GEditor->GetTimerManager()->ClearTimer(SyncSelectionHandle);
 	}
-}
-
-EVisibility FCurveEditorExtension::GetPopoutTransportControlsVisibility() const
-{
-	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return EVisibility::Collapsed;
-	}
-
-	const UMovieSceneSequence* const RootSequence = Sequencer->GetRootMovieSceneSequence();
-	if (!RootSequence || !RootSequence->IsA<ULevelSequence>())
-	{
-		return EVisibility::Visible;
-	}
-
-	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
-	if (!SequencerSettings)
-	{
-		return EVisibility::Visible;
-	}
-
-	const bool ShowTransportControls = GetDefault<UCurveEditorSettings>()->GetShowTransportControls();
-	const bool TransportControlsPoppedOut = SequencerSettings->AreTransportControlsPoppedOut();
-	return (!ShowTransportControls || TransportControlsPoppedOut) ? EVisibility::Collapsed : EVisibility::Visible;
 }
 
 } // namespace Sequencer

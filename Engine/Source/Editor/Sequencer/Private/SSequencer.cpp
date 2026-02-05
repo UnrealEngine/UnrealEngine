@@ -288,7 +288,7 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 	RootCustomization.AddMenuExtender = InArgs._AddMenuExtender;
 	RootCustomization.ToolbarExtender = InArgs._ToolbarExtender;
 
-	PlayTimeDisplay = StaticCastSharedRef<STemporarilyFocusedSpinBox<double>>(SequencerPtr.Pin()->MakePlayTimeDisplay());
+	PlayTimeDisplay = SequencerPtr.Pin()->MakePlayTimeDisplay();
 
 	check(SequencerPtr.IsValid());
 	const TSharedRef<FSequencer> SequencerRef = SequencerPtr.Pin().ToSharedRef();

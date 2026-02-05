@@ -84,6 +84,7 @@ struct FNotificationInfo;
 struct FEditorViewportViewModifierParams;
 struct FMovieSceneMarkedFrame;
 struct FSidebarDrawerConfig;
+template<typename T> struct STemporarilyFocusedSpinBox;
 
 enum class EMapChangeType : uint8;
 enum class ENearestKeyOption : uint8;
@@ -1217,7 +1218,7 @@ public:
 	/** Get the name of the movie renderer to use, defaults to the first available if the setting is empty */
 	FString GetMovieRendererName() const;
 
-	TSharedRef<SWidget> MakePlayTimeDisplay();
+	TSharedRef<STemporarilyFocusedSpinBox<double>> MakePlayTimeDisplay();
 
 	/** @return True if the Sequencer is currently limiting selection to only Sequencer key-able objects */
 	bool IsViewportSelectionLimited() const override;

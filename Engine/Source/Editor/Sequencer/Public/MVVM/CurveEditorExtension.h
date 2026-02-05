@@ -29,6 +29,7 @@ namespace Sequencer
 {
 
 class FSequencerEditorViewModel;
+class FCurveEditorWidgetOwner;
 
 class FCurveEditorExtension : public IDynamicExtension
 {
@@ -55,7 +56,7 @@ public:
 	UE_API void CloseCurveEditor();
 
 	/** Curve editor tree widget */
-	TSharedPtr<SCurveEditorTree> GetCurveEditorTreeView() const { return CurveEditorTreeView; }
+	UE_API TSharedPtr<SCurveEditorTree> GetCurveEditorTreeView() const;
 
 	/**
 	 * Synchronize curve editor selection with sequencer outliner selection on the next update.
@@ -75,17 +76,9 @@ private:
 
 	/** Get the default key attributes to apply to newly created keys on the curve editor */
 	UE_API FKeyAttributes GetDefaultKeyAttributes() const;
-
-	/** Syncs the selection of the curve editor with that of the sequencer */
-	UE_API void SyncSelection();
-
-	/** Executed when the filter class has changed */
-	UE_API void FilterClassChanged();
 	
 	/** Cancels any pending transactions. */
 	void CleanUpPendingSyncSelection();
-
-	EVisibility GetPopoutTransportControlsVisibility() const;
 
 private:
 
@@ -94,18 +87,9 @@ private:
 
 	/** Curve editor */
 	TSharedPtr<FCurveEditor> CurveEditorModel;
-	/** Curve editor tree widget */
-	TSharedPtr<SCurveEditorTree> CurveEditorTreeView;
-	/** The search widget for filtering curves in the Curve Editor tree. */
-	TSharedPtr<SWidget> CurveEditorSearchBox;
-	/** The curve editor widget containing the curve editor panel */
-	TSharedPtr<SWidget> CurveEditorWidget;
-	/** The curve editor panel. This is created and updated even if it is not currently visible. */
-	TSharedPtr<SCurveEditorPanel> CurveEditorPanel;
-	/** Filter Status Bar */
-	TSharedPtr<SCurveEditorTreeFilterStatusBar> CurveEditorTreeFilterStatusBar;
-	/** The current playback time display. */
-	TSharedPtr<STemporarilyFocusedSpinBox<double>> PlayTimeDisplay;
+	
+	/** Responsible for creating the UI. */
+	TPimplPtr<FCurveEditorWidgetOwner> WidgetOwner; 
 
 	/** Handle to latent refresh of selection. */
 	FTimerHandle SyncSelectionHandle;
