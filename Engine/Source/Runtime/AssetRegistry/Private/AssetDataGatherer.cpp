@@ -2,8 +2,9 @@
 
 #include "AssetDataGatherer.h"
 #include "AssetDataGathererPrivate.h"
-#include "AssetRegistryImpl.h"
 #include "AssetRegistry.h"
+#include "AssetRegistryImpl.h"
+#include "AssetRegistry/AssetDataTagMapSerializationDetails.h"
 #include "AssetRegistry/AssetRegistryTelemetry.h"
 
 #include "Algo/AnyOf.h"
@@ -13,7 +14,6 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistryArchive.h"
 #include "AssetRegistryPrivate.h"
-#include "Async/MappedFileHandle.h"
 #include "Async/ParallelFor.h"
 #include "Containers/BinaryHeap.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -46,6 +46,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
+#include "Serialization/MemoryHasher.h"
 
 namespace UE::AssetDataGather::Private
 {
@@ -61,6 +62,12 @@ static FAutoConsoleVariableRef CVarIgnoreEmptyDirectories(
 	TEXT("AssetRegistry.IgnoreEmptyDirectories"),
 	bIgnoreEmptyDirectories,
 	TEXT("If true, completely empty leaf directories are ignored by the asset registry while scanning"));
+
+bool bMemoryMappedCacheFiles = true;
+static FAutoConsoleVariableRef CVarMemoryMappedCacheFiles(
+	TEXT("AssetRegistry.MemoryMappedCacheFiles"),
+	bMemoryMappedCacheFiles,
+	TEXT("If true, asset registry cache file will be memory mapped, reducing memory usage"));
 
 void LexFromString(EFeatureEnabledReadWrite& OutValue, FStringView Text)
 {
@@ -3345,6 +3352,10 @@ FAssetDataDiscovery::FDirectoryResult::FDirectoryResult(FStringView InDirAbsPath
 
 }
 
+// this namespace contains deprecated code
+namespace AssetRegistryBackwardCompat
+{
+
 // Reads an FMemoryView once
 class FMemoryViewReader
 {
@@ -3607,14 +3618,6 @@ private:
 	virtual void Seek(int64 InPos) override								{ unimplemented(); }
 };
 
-class FChecksumArchiveWriter : public FChecksumArchiveBase
-{
-public:
-	using FChecksumArchiveBase::FChecksumArchiveBase;
-	virtual void Serialize(void* V, int64 Len) override { Save(FMemoryView(V, Len)); }
-	virtual int64 Tell() override { return InnerArchive.Tell() + GetCurrentBlock().GetUsedSize(); }
-};
-
 class FChecksumArchiveReader : public FChecksumArchiveBase
 {
 public:
@@ -3702,37 +3705,7 @@ private:
 	}
 };
 
-// Util that maps an entire file
-class FMemoryMappedFile
-{
-public:
-	explicit FMemoryMappedFile(const TCHAR* Path)
-	{
-		FOpenMappedResult Result = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(Path);
-		if (!Result.HasError())
-		{
-			Handle = Result.StealValue();
-			Region.Reset(Handle->MapRegion());
-		}
-	}
-
-	void Preload(int64 Size = MAX_int64) const
-	{
-		if (Region)
-		{
-			Region->PreloadHint(0, Size);
-		}
-	}
-	
-	FMemoryView View() const
-	{
-		return Region ? FMemoryView(Region->GetMappedPtr(), Region->GetMappedSize()) : FMemoryView();
-	}
-
-private:
-	TUniquePtr<IMappedFileHandle> Handle;
-	TUniquePtr<IMappedFileRegion> Region;
-};
+}
 
 #if UE_EDITOR
 /** A class to preload the AssetData cache and start the AssetDataDiscovery thread (which does its own cache loading)
@@ -5324,21 +5297,28 @@ int64 FAssetDataGatherer::SaveCacheFileInternal(const FString& CacheFilename, co
 	TUniquePtr<FArchive> FileAr(IFileManager::Get().CreateFileWriter(*TempFilename, 0));
 	if (FileAr)
 	{
-		using namespace UE::AssetDataGather::Private;
-		uint64 CurrentVersion = FGatherSettings::CurrentVersion;
-		*FileAr << CurrentVersion;
-
-#if ALLOW_NAME_BATCH_SAVING
 		{
-			// We might be able to reduce load time by using AssetRegistry::SerializationOptions
-			// to save certain common tags as FName.
-			UE::AssetDataGather::Private::FChecksumArchiveWriter ChecksummingWriter(*FileAr);
-			FAssetRegistryWriter Ar(FAssetRegistryWriterOptions(), ChecksummingWriter);
-			UE::AssetDataGather::Private::SerializeCacheSave(Ar, AssetsToSave);
+			UE::THashingArchiveProxy<FBlake3> FileArHash(*FileAr);
+
+			using namespace UE::AssetDataGather::Private;
+			uint64 CurrentVersion = FGatherSettings::CurrentVersion;
+			FileArHash << CurrentVersion;
+
+	#if ALLOW_NAME_BATCH_SAVING
+			{
+				// We might be able to reduce load time by using AssetRegistry::SerializationOptions
+				// to save certain common tags as FName.
+				FAssetRegistryWriter Ar(FAssetRegistryWriterOptions(), FileArHash);
+				UE::AssetDataGather::Private::SerializeCacheSave(Ar, AssetsToSave);
+			}
+	#else		
+			static_assert(false, "Cannot save asset registry cache in this configuration");
+	#endif
+			// write the integrity checksum
+			FBlake3Hash Hash = FileArHash.GetHash();
+			FileAr->Serialize(&Hash, sizeof(Hash));
 		}
-#else		
-		checkf(false, TEXT("Cannot save asset registry cache in this configuration"));
-#endif
+
 		int64 CacheSize = FileAr->TotalSize();
 		// Close file handle before moving temp file to target 
 		FileAr.Reset();
@@ -5440,7 +5420,13 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames)
 	TArray<FCachePayload> Results;
 	Results.AddDefaulted(InCacheFilenames.Num());
 
-	auto DoLoad = [](FArchive& ChecksummingReader)
+	// disable memory mapping on the builder machines until the situation with deletion clarifies
+	if (GIsBuildMachine)
+	{
+		UE::AssetDataGather::Private::bMemoryMappedCacheFiles = false;
+	}
+
+	auto DoLoad = [](FArchive& FilemappedReader, TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> BackingFile, FAssetRegistryVersion::Type VersionToRead = FAssetRegistryVersion::LatestVersion)
 		{
 			// We are already using AsyncTasks for our own ParallelFor, passing non-zero NumAsyncWorkers into
 			// FAssetRegistryReader will cause our current task to block waiting for another task to run
@@ -5448,181 +5434,152 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames)
 			// if we don't have a large number of threads, so disable the parallelism.
 			constexpr int32 NumAsyncWorkers = 0;
 
-			// The discovery cache is always serialized with a fixed format.
-			// We discard it before this point if it's not the latest version, and it always includes editor-only data.
+			// The discovery cache always includes editor-only data.
 			FAssetRegistryHeader Header;
-			Header.Version = FAssetRegistryVersion::LatestVersion;
+			Header.Version = VersionToRead;
 			Header.bFilterEditorOnlyData = false;
-			FAssetRegistryReader RegistryReader(ChecksummingReader, NumAsyncWorkers, Header);
+
+			FAssetRegistryReader RegistryReader(FilemappedReader, UE::AssetDataGather::Private::bMemoryMappedCacheFiles ? BackingFile : nullptr, NumAsyncWorkers, Header);
 			return RegistryReader.IsError() ? FCachePayload() : SerializeCacheLoad(RegistryReader);
+		};
+
+	auto VerifyIntegrity = [](FArchive* Ar)
+		{
+			// same size as in FMD5Hash::HashFileFromArchive
+			constexpr int32 kLocalScratchSize = 64 * 1024;
+			TArray<uint8> LocalScratch;
+			LocalScratch.SetNumUninitialized(kLocalScratchSize);
+
+			// we're going to hash all the file except the last N bytes which hold the hash we need to compare
+			constexpr int32 kHashSize = sizeof(FBlake3Hash);
+			const int64 SizeToHash = Ar->TotalSize() - kHashSize;
+
+			if (SizeToHash > 0)
+			{
+				int64 Position = 0;
+				FBlake3Hash ComputedHash = [&]()
+					{
+						THashingArchiveProxy<FBlake3> HashingAr(*Ar);
+						// Read in BufferSize chunks
+						while (Position < SizeToHash)
+						{
+							const auto ReadNum = FMath::Min(SizeToHash - Position, (int64)LocalScratch.Num());
+							HashingAr.Serialize(LocalScratch.GetData(), ReadNum);
+
+							Position += ReadNum;
+						};
+
+						return HashingAr.GetHash();
+					}();
+
+				int64 HashToRead = Ar->TotalSize() - Position;
+				if (HashToRead == sizeof(ComputedHash))
+				{
+					FBlake3Hash ReadHash;
+					Ar->Serialize(&ReadHash, sizeof(ReadHash));
+					Ar->Seek(0);	// return to the beginning so if verification succeeds, we can proceed to read the file as usual
+					return (ReadHash == ComputedHash);
+				}
+			}
+
+			return false;
 		};
 
 	if (FPlatformProperties::SupportsMemoryMappedFiles())
 	{
-		FCriticalSection ParallelForLock;
-		struct FSharedFileData
-		{
-			void ConditionalConstruct(const TCHAR* FilePath)
-			{
-				if (!File)
-				{
-					File.Emplace(FilePath);
-				}
-			}
-			void ConditionalQueueDestruction(TArray<FSharedFileData*>& Queue)
-			{
-				if (bLoadComplete && bAsyncCacheComplete)
-				{
-					Queue.Add(this);
-				}
-			}
-			TOptional<FMemoryMappedFile> File;
-			bool bLoadComplete = false;
-			bool bAsyncCacheComplete = false;
-		};
-
-		// Allocate multiple ParallelFor body invocations for each cache file.
-		// Each group of ParallelFor body invocations will work on the same cache file together in parallel,
-		// or in series if we run out of threads.
-		enum class ETaskType : uint8
-		{
-			// Load byts from the MemoryMapped file and parse its data into Results
-			DoLoad = 0,
-			// Call Preload on the MemoryMapped file to swap its bytes into memory.
-			// This starts at the same time or later than DoLoad, but it will outpace DoLoad
-			// because DoLoad is doing a lot of cpuwork, and so the AsyncCache thread will 
-			// be the one that incurs IO costs rather than the DoLoad thread.
-			AsyncCache,
-			Count,
-		};
-		constexpr int32 TasksPerResult = (int32)ETaskType::Count;
-		TArray<FSharedFileData> CacheFiles;
-		TArray<FSharedFileData*> DestructQueue;
-		CacheFiles.SetNum(InCacheFilenames.Num());
-		DestructQueue.Reserve(InCacheFilenames.Num());
-		const int32 NumTasks = InCacheFilenames.Num() * TasksPerResult;
-		int32 NextTaskIndex = 0;
-
-		// We want to restrict the number of threads to reduce maximum memory use due to having multiple intermediate cache files
-		// in parallel. But ParallelFor only provides an API for restricting MinBatchSize.
-		const int32 MaxNumThreads = FGatherSettings::GARGatherCacheParallelism * TasksPerResult;
+		const int32 NumTasks = InCacheFilenames.Num();
+		const int32 MaxNumThreads = FGatherSettings::GARGatherCacheParallelism;
 		const int32 MinBatchSize = FMath::DivideAndRoundUp(NumTasks, MaxNumThreads);
 
 		ParallelFor(TEXT("AssetDataGatherer::LoadCacheFiles"), NumTasks, MinBatchSize,
-			[&DoLoad, &ParallelForLock, &InCacheFilenames, &Results, &CacheFiles, &DestructQueue, &NextTaskIndex]
-			(int32 /* Unused ParallelFor Index */)
+			[&DoLoad, &InCacheFilenames, &Results, &VerifyIntegrity](int32 Index)
 		{
-			FSharedFileData* FileData = nullptr;
-			const FString* CacheFilename = nullptr;
-			bool bShouldAsyncCache = false;
+			const FString& CacheFilename = InCacheFilenames[Index];
 
-			int32 ResultIndex = -1;
-			ETaskType TaskType = ETaskType::DoLoad;
-			FSharedFileData* DestructData = nullptr;
+			FCachePayload Payload;
+			bool bVerifiedOk = false;
 
-			do
+			// First, verify the file and refuse to read if hashes do not agree
+			// We do it before memory mapping the file to avoid bringing into the process memory areas of the file
+			// that we do not expect to touch, and would have to explicitly evict later.
+			TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileReader(*CacheFilename));
+			if (Ar)
 			{
-				// Pick up the next TaskIndex, but before doing that, destruct any previously completed CacheFiles,
-				// to reduce the maximum amount of memory we have allocated at once across the multiple threads.
-				DestructData = nullptr;
+				bVerifiedOk = VerifyIntegrity(Ar.Get());
+			}
+
+			// now read the file if it is valid
+			if (bVerifiedOk)
+			{
+				TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> File = MakeShared<UE::AssetRegistry::FMemoryMappedFile>(*CacheFilename);
+
+				// we already know (from the verification) that Ar is non-empty
+				uint64 Version;
+				*Ar << Version;
+
+				if (Version == FGatherSettings::CurrentVersion)
 				{
-					FScopeLock ParallelForScopeLock(&ParallelForLock);
+					Payload = DoLoad(*Ar, File);
+					UE_CLOG(Payload.bSucceeded, LogAssetRegistry, Display,
+						TEXT("Asset registry cache read as %.1f MiB from %s"),
+						static_cast<float>(Ar->TotalSize()) / 1024.f / 1024.f, *CacheFilename);
+					UE_CLOG(!Payload.bSucceeded, LogAssetRegistry, Warning,
+						TEXT("There was an error loading the asset registry cache from %s."),
+						*CacheFilename);
+				}
+			}
+			else // check if it was a past version
+			{
+				Ar.Reset();
 
-					// Peek at what our task would be but don't claim it yet.
-					int32 TaskIndex = NextTaskIndex;
-					ResultIndex = TaskIndex / TasksPerResult;
-					TaskType = (ETaskType)(TaskIndex - ResultIndex * TasksPerResult);
-					check(0 <= (int32)TaskType && TaskType < ETaskType::Count);
-
-					if (!DestructQueue.IsEmpty()
-						// Don't do destruct work on the last AsyncCache thread, save it for after the parallelfor
-						&& (TaskType == ETaskType::DoLoad || ResultIndex + 1 < InCacheFilenames.Num()))
+				TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> File = MakeShared<UE::AssetRegistry::FMemoryMappedFile>(*CacheFilename);
+				if (File)
+				{
+					AssetRegistryBackwardCompat::FMemoryViewReader FileReader(File->GetWholeFileView());
+					TOptional<uint64> VersionOpt = FileReader.TryLoad<uint64>();
+					// all later versions should have a valid integrity hash, so if we're here with a later version archive, it is genuinely corrupted and this is not a compat issue.
+					if (VersionOpt.IsSet() && static_cast<FAssetRegistryVersion::Type>(VersionOpt.GetValue()) < FAssetRegistryVersion::MemoryMappedTagDataStore)
 					{
-						DestructData = DestructQueue.Pop(EAllowShrinking::No);
-						check(DestructData != nullptr);
+						FAssetRegistryVersion::Type Version = static_cast<FAssetRegistryVersion::Type>(VersionOpt.GetValue());
+						AssetRegistryBackwardCompat::FChecksumViewReader ChecksummingReader(MoveTemp(FileReader), *CacheFilename);
+						Payload = DoLoad(ChecksummingReader, nullptr, Version);	// cannot pass the mmaped file, as we cannot map the data in old format
+						UE_CLOG(Payload.bSucceeded, LogAssetRegistry, Display,
+							TEXT("Asset registry older version (%d) cache read as %.1f MiB from %s."),
+							Version,
+							static_cast<float>(FileReader.GetTotalSize()) / 1024.f / 1024.f, *CacheFilename);
+						UE_CLOG(!Payload.bSucceeded, LogAssetRegistry, Warning,
+							TEXT("There was an error loading the asset registry cache in old format (version %d) using memory mapping from %s."),
+							Version,
+							*CacheFilename);
 					}
 					else
 					{
-						// Claim the task.
-						NextTaskIndex++;
-
-						CacheFilename = &InCacheFilenames[ResultIndex];
-						FileData = &CacheFiles[ResultIndex];
-						FileData->ConditionalConstruct(**CacheFilename);
-						bShouldAsyncCache = TaskType == ETaskType::AsyncCache && !FileData->bLoadComplete;
+						UE_LOG(LogAssetRegistry, Warning, TEXT("Corrupted AssetRegistry cache file %s"),
+							*CacheFilename
+						);
 					}
 				}
-
-				if (DestructData)
-				{
-					DestructData->File.Reset();
-				}
-			} while (DestructData != nullptr);
-			check(FileData != nullptr && CacheFilename != nullptr); // Required to inform static analysis.
-
-			if (TaskType == ETaskType::AsyncCache)
-			{
-				if (bShouldAsyncCache)
-				{
-					FileData->File->Preload();
-				}
-				FScopeLock ParallelForScopeLock(&ParallelForLock);
-				FileData->bAsyncCacheComplete = true;
-				FileData->ConditionalQueueDestruction(DestructQueue);
-				// Don't do any destruction work on our current loop: we are possibly the last iteration
-				// and should allow the ParallelFor to complete, and destruct in a non-blocking task afterwards.
 			}
-			else // ETaskType::DoLoad
-			{
-				FCachePayload Payload;
-				FMemoryViewReader FileReader(FileData->File->View());
-				TOptional<uint64> Version = FileReader.TryLoad<uint64>();
-				if (Version == FGatherSettings::CurrentVersion)
-				{
-					FChecksumViewReader ChecksummingReader(MoveTemp(FileReader), *CacheFilename);
-					Payload = DoLoad(ChecksummingReader);
-					UE_CLOG(Payload.bSucceeded, LogAssetRegistry, Display,
-						TEXT("Asset registry cache read as %.1f MiB from %s."),
-						static_cast<float>(FileReader.GetTotalSize()) / 1024.f / 1024.f, **CacheFilename);
-					UE_CLOG(!Payload.bSucceeded, LogAssetRegistry, Warning,
-						TEXT("There was an error loading the asset registry cache using memory mapping from %s."),
-						**CacheFilename);
-				}
-				Results[ResultIndex] = MoveTemp(Payload);
+			Results[Index] = MoveTemp(Payload);
 
-				FScopeLock ParallelForScopeLock(&ParallelForLock);
-				FileData->bLoadComplete = true;
-				FileData->ConditionalQueueDestruction(DestructQueue);
-				// Don't do any destruction work on our current loop: we are possibly the last iteration
-				// and should allow the ParallelFor to complete, and destruct in a non-blocking task afterwards.
-			}
 		}, EParallelForFlags::BackgroundPriority);
-		for (FSharedFileData& FileData : CacheFiles)
-		{
-			check(FileData.bLoadComplete && FileData.bAsyncCacheComplete);
-		}
-
-		// Ignore the remaining elements of the DestructQueue, and instead pass the entire set of CacheFiles to another
-		// thread to finish the destruction of any that still need it.
-		DestructQueue.Empty();
-		UE::Tasks::Launch(UE_SOURCE_LOCATION, [KillAsync = MoveTemp(CacheFiles)]() {});
 	}
 	else
 	{
-		ParallelFor(InCacheFilenames.Num(), [&DoLoad, &InCacheFilenames, &Results](int32 Index)
+		ParallelFor(InCacheFilenames.Num(), [&DoLoad, &InCacheFilenames, &Results, &VerifyIntegrity](int32 Index)
 		{
 			const FString& CacheFilename = InCacheFilenames[Index];
 
 			FCachePayload Payload;
 			TUniquePtr<FArchive> FileAr(IFileManager::Get().CreateFileReader(*CacheFilename, FILEREAD_Silent));
-			if (FileAr && !FileAr->IsError() && FileAr->TotalSize() > sizeof(uint64))
+			// old archive versions (predating the hash) may fail verification, but this path only supports current version anyway
+			if (FileAr && !FileAr->IsError() && FileAr->TotalSize() > sizeof(uint64) && VerifyIntegrity(FileAr.Get()))
 			{
 				uint64 Version = 0;
 				*FileAr << Version;
 				if (Version == FGatherSettings::CurrentVersion)
 				{
-					FChecksumArchiveReader ChecksummingReader(*FileAr);
-					Payload = DoLoad(ChecksummingReader);
+					Payload = DoLoad(*FileAr, nullptr);
 					UE_CLOG(Payload.bSucceeded, LogAssetRegistry, Display,
 						TEXT("Asset registry cache read as %.1f MiB from %s"),
 						static_cast<float>(FileAr->TotalSize()) / 1024.f / 1024.f, *CacheFilename);

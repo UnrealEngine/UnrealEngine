@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetDataTagMap.h"
+#include "AssetRegistrySerializationDetails.h"
 #include "Async/Async.h"
 #include "AutoRTFM.h"
 #include "HAL/ThreadSafeCounter.h"
@@ -62,7 +63,16 @@ namespace FixedTagPrivate
 		TArrayView<FMarshalledText> Texts;
 
 		const uint32 Index;
-		void* Data = nullptr;
+
+#if WITH_EDITOR
+		/**
+		 * File where the data is kept, if any. If nullptr, the archive is not using memory-mapped files. Editor cache
+		 * files usually use memory-mapped files, but in-game cooked AssetRegistry.bin data do not.
+		 */
+		mutable TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> BackingFile;
+#endif
+		/** Allocates a pointer from the heap if a view cannot use the memory-mapped data in place. */
+		void* AllocateMemoryForView(SIZE_T NumBytes, SIZE_T AlignmentRequired);
 
 		void AddRef() const
 		{
@@ -93,6 +103,11 @@ namespace FixedTagPrivate
 		~FStore();
 
 		mutable FThreadSafeCounter RefCount;
+
+		/** Guards access to the View pointers. No need for an R/O as we're only accessing the set when we're about to modify it. */
+		FCriticalSection ViewPointersCS;
+		/** Pointers to individual views that aren't mmapped but allocated from the heap */
+		TSet<void*> ViewPointers;
 	};
 
 	struct FOptions
@@ -255,7 +270,7 @@ namespace FixedTagPrivate
 	enum class ELoadOrder { Member, TextFirst };
 
 	COREUOBJECT_API void SaveStore(const FStoreData& Store, FArchive& Ar);
-	COREUOBJECT_API TRefCountPtr<const FStore> LoadStore(FArchive& Ar, FAssetRegistryVersion::Type Version = FAssetRegistryVersion::LatestVersion);
+	COREUOBJECT_API TRefCountPtr<const FStore> LoadStore(FArchive& Ar, FAssetRegistryVersion::Type Version = FAssetRegistryVersion::LatestVersion, TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile = nullptr);
 
 	/// Loads tag store with async creation of expensive tag values
 	///
@@ -279,6 +294,19 @@ namespace FixedTagPrivate
 		///
 		/// @return indexed store, usable for FPartialMapHandle::MakeFullHandle()
 		COREUOBJECT_API TRefCountPtr<const FStore> LoadFinalData(FArchive& Ar, FAssetRegistryVersion::Type HeaderVersion);
+
+		/** Passes backing file for memory mapping to the store. */
+		inline void SetStoreBackingFile(TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile)
+		{
+#if WITH_EDITOR
+			Store->BackingFile = MoveTemp(InBackingFile);
+#else
+			if (InBackingFile)
+			{
+				UE_LOG(LogAssetData, Error, TEXT("Reading asset registry from a memory mapped file is not supported in a non-editor binary."));
+			}
+#endif
+		}
 
 	private:
 		TRefCountPtr<FStore> Store;

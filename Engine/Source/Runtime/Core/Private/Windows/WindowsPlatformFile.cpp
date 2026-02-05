@@ -1591,14 +1591,18 @@ FOpenMappedResult FWindowsPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpe
 {
 	int64 Size = FileSize(Filename);
 	uint32  Access = GENERIC_READ;
-	uint32  WinFlags = FILE_SHARE_READ | GetFileShareDeleteFlagIfEnabled();
+	uint32  WinFlags = FILE_SHARE_READ |
+		(EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowDelete) ? FILE_SHARE_DELETE : 0) |
+		GetFileShareDeleteFlagIfEnabled();
 	uint32  Create = OPEN_EXISTING;
 	DWORD	Protect = PAGE_READONLY;
 
 	if (EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite))
 	{
 		Access = GENERIC_READ | GENERIC_WRITE;
-		WinFlags = FILE_SHARE_READ | FILE_SHARE_WRITE | GetFileShareDeleteFlagIfEnabled();
+		WinFlags = FILE_SHARE_READ | FILE_SHARE_WRITE |
+			(EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowDelete) ? FILE_SHARE_DELETE : 0) |
+			GetFileShareDeleteFlagIfEnabled();
 		Create = CREATE_ALWAYS;
 		Protect = PAGE_READWRITE;
 		Size = MaximumSize;
