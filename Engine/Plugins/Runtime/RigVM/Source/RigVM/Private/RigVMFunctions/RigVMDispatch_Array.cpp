@@ -1586,12 +1586,14 @@ const TArray<FRigVMExecuteArgument>& FRigVMDispatch_ArrayIterator::GetExecuteArg
 	return ExecuteArguments;
 }
 
+#if WITH_EDITORONLY_DATA
 const TArray<FName>& FRigVMDispatch_ArrayIterator::GetControlFlowBlocks_Impl(
-	const FRigVMDispatchContext& InContext) const
+	const FRigVMDispatchContext& InContext, const FRigVMTemplateTypeMap& InTypeMap) const
 {
 	static const TArray<FName> Blocks = {FRigVMStruct::ExecuteContextName, FRigVMStruct::ControlFlowCompletedName};
 	return Blocks;
 }
+#endif
 
 const bool FRigVMDispatch_ArrayIterator::IsControlFlowBlockSliced(const FName& InBlockName) const
 {

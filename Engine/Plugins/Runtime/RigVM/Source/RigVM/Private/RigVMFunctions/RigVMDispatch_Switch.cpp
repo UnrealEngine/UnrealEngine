@@ -9,13 +9,14 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMDispatch_Switch)
 #define LOCTEXT_NAMESPACE "RigVMDispatch_Switch"
 
-FName FRigVMDispatch_SwitchInt32::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
+FName FRigVMDispatch_SwitchBase::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const
 {
 	static const FLazyName ArgumentNames[] = {
 		IndexName,
 		FRigVMStruct::ControlFlowBlockToRunName
 	};
 	check(InTotalOperands == UE_ARRAY_COUNT(ArgumentNames));
+	check(InOperandIndex < InTotalOperands);
 	return ArgumentNames[InOperandIndex];
 }
 
@@ -29,7 +30,7 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_SwitchInt32::GetArgumen
 	return CachedArgumentInfos;
 }
 
-const TArray<FRigVMExecuteArgument>& FRigVMDispatch_SwitchInt32::GetExecuteArguments_Impl(const FRigVMDispatchContext& InContext) const
+const TArray<FRigVMExecuteArgument>& FRigVMDispatch_SwitchBase::GetExecuteArguments_Impl(const FRigVMDispatchContext& InContext) const
 {
 	static const TArray<FRigVMExecuteArgument> Arguments =
 	{
@@ -42,7 +43,7 @@ const TArray<FRigVMExecuteArgument>& FRigVMDispatch_SwitchInt32::GetExecuteArgum
 
 #if WITH_EDITOR
 
-FString FRigVMDispatch_SwitchInt32::GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const
+FString FRigVMDispatch_SwitchBase::GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const
 {
 	if(InArgumentName == CasesName)
 	{
@@ -54,7 +55,7 @@ FString FRigVMDispatch_SwitchInt32::GetArgumentMetaData(const FName& InArgumentN
 	return FRigVMDispatch_CoreBase::GetArgumentMetaData(InArgumentName, InMetaDataKey);
 }
 
-FString FRigVMDispatch_SwitchInt32::GetArgumentDefaultValue(const FName& InArgumentName,
+FString FRigVMDispatch_SwitchBase::GetArgumentDefaultValue(const FName& InArgumentName,
 	TRigVMTypeIndex InTypeIndex) const
 {
 	if(InArgumentName == CasesName)
@@ -65,7 +66,7 @@ FString FRigVMDispatch_SwitchInt32::GetArgumentDefaultValue(const FName& InArgum
 	return FRigVMDispatch_CoreBase::GetArgumentDefaultValue(InArgumentName, InTypeIndex);
 }
 
-FName FRigVMDispatch_SwitchInt32::GetDisplayNameForArgument(const FName& InArgumentName) const
+FName FRigVMDispatch_SwitchInt32::GetDisplayNameForArgument(const FName& InArgumentName, const FRigVMTemplateTypeMap& InTypes) const
 {
 	static const FString CasesPrefix = CasesName.ToString() + TEXT(".");
 	const FString ArgumentNameString = InArgumentName.ToString();
@@ -79,10 +80,10 @@ FName FRigVMDispatch_SwitchInt32::GetDisplayNameForArgument(const FName& InArgum
 			return GetCaseDisplayName(CaseIndex);
 		}
 	}
-	return FRigVMDispatch_CoreBase::GetDisplayNameForArgument(InArgumentName);
+	return FRigVMDispatch_CoreBase::GetDisplayNameForArgument(InArgumentName, InTypes);
 }
 
-FText FRigVMDispatch_SwitchInt32::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+FText FRigVMDispatch_SwitchBase::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
 {
 	if (InArgumentName == IndexName)
 	{
@@ -97,7 +98,8 @@ FText FRigVMDispatch_SwitchInt32::GetArgumentTooltip(const FName& InArgumentName
 
 #endif
 
-const TArray<FName>& FRigVMDispatch_SwitchInt32::GetControlFlowBlocks_Impl(const FRigVMDispatchContext& InContext) const
+#if WITH_EDITORONLY_DATA
+const TArray<FName>& FRigVMDispatch_SwitchInt32::GetControlFlowBlocks_Impl(const FRigVMDispatchContext& InContext, const FRigVMTemplateTypeMap& InTypeMap) const
 {
 	static const TArray<FName> DefaultBlocks = {FRigVMStruct::ControlFlowCompletedName};
 	
@@ -133,6 +135,7 @@ const TArray<FName>& FRigVMDispatch_SwitchInt32::GetControlFlowBlocks_Impl(const
 
 	return DefaultBlocks;
 }
+#endif
 
 FRigVMFunctionPtr FRigVMDispatch_SwitchInt32::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const
 {
@@ -159,7 +162,7 @@ void FRigVMDispatch_SwitchInt32::Execute(FRigVMExtendedExecuteContext& InContext
 	}
 }
 
-FName FRigVMDispatch_SwitchInt32::GetCaseName(int32 InIndex)
+FName FRigVMDispatch_SwitchBase::GetCaseName(int32 InIndex)
 {
 	using MapType = TMap<int32, FName>;
 	UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(MapType, NamesFromInt);
@@ -189,5 +192,167 @@ FName FRigVMDispatch_SwitchInt32::GetCaseDisplayName(int32 InIndex)
     NamesFromInt.Add(InIndex, Result);
     return Result;
 }
+
+
+const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_SwitchEnum::GetArgumentInfos(FRigVMRegistryHandle& InRegistry) const
+{
+	if(CachedArgumentInfos.IsEmpty())
+	{
+		static const TArray<FRigVMTemplateArgument::ETypeCategory> EnumCategories = {
+			FRigVMTemplateArgument::ETypeCategory_SingleEnumValue
+		};
+		
+		CachedArgumentInfos.Emplace(IndexName, ERigVMPinDirection::Input, EnumCategories);
+		CachedArgumentInfos.Emplace(FRigVMStruct::ControlFlowBlockToRunName, ERigVMPinDirection::Hidden, RigVMTypeUtils::TypeIndex::FName);
+	}
+	return CachedArgumentInfos;
+}
+
+FRigVMTemplateTypeMap FRigVMDispatch_SwitchEnum::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, FRigVMRegistryHandle& InRegistry) const
+{
+	return {
+			{IndexName, InTypeIndex},
+			{FRigVMStruct::ControlFlowBlockToRunName, RigVMTypeUtils::TypeIndex::FName}
+	};
+}
+
+#if WITH_EDITOR
+
+FName FRigVMDispatch_SwitchEnum::GetDisplayNameForArgument(const FName& InArgumentName, const FRigVMTemplateTypeMap& InTypes) const
+{
+	static const FString CasesPrefix = CasesName.ToString() + TEXT(".");
+	const FString ArgumentNameString = InArgumentName.ToString();
+	if(ArgumentNameString.StartsWith(CasesPrefix))
+	{
+		FString Left, Right;
+		verify(RigVMStringUtils::SplitPinPathAtEnd(ArgumentNameString, Left, Right));
+		if(Right.IsNumeric())
+		{
+			UEnum* Enum = nullptr;
+			if (const TRigVMTypeIndex* IndexType = InTypes.Find(IndexName))
+			{
+				FRigVMTemplateArgumentType Type = FRigVMRegistry::Get().GetType(*IndexType);
+				if (UEnum* TypeEnum = Cast<UEnum>(Type.CPPTypeObject))
+				{
+					Enum = TypeEnum;
+				}
+			}
+			const int32 CaseIndex = FCString::Atoi(*Right);
+			return GetCaseDisplayName(CaseIndex, Enum);
+		}
+	}
+	return FRigVMDispatch_CoreBase::GetDisplayNameForArgument(InArgumentName, InTypes);
+}
+
+#endif
+
+#if WITH_EDITORONLY_DATA
+const TArray<FName>& FRigVMDispatch_SwitchEnum::GetControlFlowBlocks_Impl(const FRigVMDispatchContext& InContext, const FRigVMTemplateTypeMap& InTypeMap) const
+{
+	static const TArray<FName> DefaultBlocks = {FRigVMStruct::ControlFlowCompletedName};
+
+	UEnum* Enum = nullptr;
+	if (const TRigVMTypeIndex* IndexTypeIndex = InTypeMap.Find(IndexName))
+	{
+		const FRigVMTemplateArgumentType& IndexType = FRigVMRegistry::Get().GetType(*IndexTypeIndex);
+		if (UEnum* IndexEnum = Cast<UEnum>(IndexType.CPPTypeObject))
+		{
+			Enum = IndexEnum;
+		}
+	}
+	
+	if (Enum)
+	{
+		static TMap<FString, TArray<FName>> BlockCache;
+		if(const TArray<FName>* ExistingBlocks = BlockCache.Find(Enum->GetName()))
+		{
+			return *ExistingBlocks;
+		}
+		TArray<FName>& Blocks = BlockCache.Add(Enum->GetName());
+		
+		const int32 NumCases = Enum->NumEnums() - 1; // Exclude 'MAX' enum value.
+		for (int32 i=0; i<NumCases; ++i)
+		{
+			if (Enum->HasMetaData(TEXT("Hidden"), i))
+			{
+				continue;
+			}
+			
+			Blocks.Add(GetCaseName(i));
+		}
+		Blocks.Append(DefaultBlocks);
+		return Blocks;
+	}
+
+	return DefaultBlocks;
+}
+#endif
+
+FRigVMFunctionPtr FRigVMDispatch_SwitchEnum::GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes, const FRigVMRegistryHandle& InRegistry) const
+{
+	return &FRigVMDispatch_SwitchEnum::Execute;
+}
+
+void FRigVMDispatch_SwitchEnum::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates)
+{
+#if WITH_EDITOR
+	check(CastField<FEnumProperty>(Handles[0].GetProperty()) || CastField<FByteProperty>(Handles[0].GetProperty()));
+	check(Handles[1].IsName());
+#endif
+	
+	int32 Index = INDEX_NONE;
+	{
+		const FNumericProperty* NumericProperty = nullptr;
+		const FProperty* IndexProperty = Handles[0].GetProperty();
+		UEnum* Enum = nullptr;
+		if(const FEnumProperty* EnumProperty = CastField<FEnumProperty>(IndexProperty))
+		{
+			Enum = EnumProperty->GetEnum();
+			NumericProperty = EnumProperty->GetUnderlyingProperty();
+		}
+		else if(const FByteProperty* ByteProperty = CastField<FByteProperty>(IndexProperty))
+		{
+			Enum = ByteProperty->GetIntPropertyEnum();
+			NumericProperty = ByteProperty;
+		}
+		check(NumericProperty && NumericProperty->IsInteger());
+		check(Enum);
+		
+		const uint8* ValuePtr = Handles[0].GetInputData();
+		const int64 Value = NumericProperty->GetSignedIntPropertyValue(ValuePtr);
+		
+		Index = Enum->GetIndexByValue(Value);
+	}
+
+	FName& BlockToRun = *reinterpret_cast<FName*>(Handles[1].GetOutputData());
+
+	if(BlockToRun.IsNone() && Index != INDEX_NONE)
+	{
+		BlockToRun = GetCaseName(Index);
+	}
+	else
+	{
+		BlockToRun = FRigVMStruct::ControlFlowCompletedName;
+	}
+}
+
+#if WITH_EDITORONLY_DATA
+FName FRigVMDispatch_SwitchEnum::GetCaseDisplayName(int32 InIndex, const UEnum* InEnum)
+{
+	using MapType = TMap<int32, FName>;
+	UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR(MapType, NamesFromInt);
+
+	FName Result = NAME_None;
+	if (InEnum)
+	{
+		// The input index represents the index of visible values,
+		// so we need to find the actual real index
+		Result = *InEnum->GetDisplayNameTextByIndex(InIndex).ToString();
+	}
+    return Result;
+}
+
+#endif
+
 
 #undef LOCTEXT_NAMESPACE

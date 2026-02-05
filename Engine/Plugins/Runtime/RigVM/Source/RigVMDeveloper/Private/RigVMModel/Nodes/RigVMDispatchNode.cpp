@@ -67,7 +67,7 @@ const TArray<FName>& URigVMDispatchNode::GetControlFlowBlocks() const
 {
 	if (const FRigVMDispatchFactory* Factory = GetFactory())
 	{
-		return Factory->GetControlFlowBlocks(GetDispatchContext());
+		return Factory->GetControlFlowBlocks(GetDispatchContext(), GetTemplatePinTypeMap());
 	}
 	return Super::GetControlFlowBlocks();
 }
@@ -281,5 +281,14 @@ FRigVMStructUpgradeInfo URigVMDispatchNode::GetUpgradeInfo() const
 		return Factory->GetUpgradeInfo(GetTemplatePinTypeMap(), GetDispatchContext());
 	}
 	return FRigVMStructUpgradeInfo();
+}
+
+FName URigVMDispatchNode::GetDisplayNameForPin(const URigVMPin* InPin) const
+{
+	if(const FRigVMDispatchFactory* Factory = GetFactory())
+	{
+		return Factory->GetDisplayNameForArgument(*InPin->GetSubPinPath(InPin->GetRootPin(), true), GetTemplatePinTypeMap());
+	}
+	return Super::GetDisplayNameForPin(InPin);
 }
 

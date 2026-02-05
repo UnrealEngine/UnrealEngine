@@ -48,6 +48,7 @@ public:
 	UE_API virtual TArray<URigVMPin*> GetAggregateOutputs() const override;
 	UE_API virtual FName GetNextAggregateName(const FName& InLastAggregatePinName) const override;
 	UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const override;
+	UE_API virtual FName GetDisplayNameForPin(const URigVMPin* InPin) const override;
 
 	UE_API const FRigVMDispatchFactory* GetFactory() const;
 	UE_API virtual bool IsOutDated() const override;

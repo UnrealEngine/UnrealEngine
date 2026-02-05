@@ -113,7 +113,7 @@ public:
 	RIGVM_API virtual FName GetNextAggregateName(const FName& InLastAggregatePinName) const;
 
 	// Returns the display name text for an argument 
-	RIGVM_API virtual FName GetDisplayNameForArgument(const FName& InArgumentName) const;
+	RIGVM_API virtual FName GetDisplayNameForArgument(const FName& InArgumentName, const FRigVMTemplateTypeMap& InTypes) const;
 
 	// Returns meta data on the property of the permutations 
 	RIGVM_API virtual FString GetArgumentMetaData(const FName& InArgumentName, const FName& InMetaDataKey) const;
@@ -140,11 +140,13 @@ public:
 	// arguments get unrolled.
 	RIGVM_API virtual FName GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const;
 
+#if WITH_EDITORONLY_DATA
 	// returns true if the dispatch is a control flow dispatch
-	bool IsControlFlowDispatch(const FRigVMDispatchContext& InContext) const { return !GetControlFlowBlocks(InContext).IsEmpty(); }
+	bool IsControlFlowDispatch(const FRigVMDispatchContext& InContext, const FRigVMTemplateTypeMap& InTypeMap) const { return !GetControlFlowBlocks(InContext, InTypeMap).IsEmpty(); }
 
 	// returns the control flow blocks of this dispatch
-	RIGVM_API const TArray<FName>& GetControlFlowBlocks(const FRigVMDispatchContext& InContext) const;
+	RIGVM_API const TArray<FName>& GetControlFlowBlocks(const FRigVMDispatchContext& InContext, const FRigVMTemplateTypeMap& InTypeMap) const;
+#endif
 
 	// returns true if a given control flow block needs to be sliced
 	virtual const bool IsControlFlowBlockSliced(const FName& InBlockName) const { return false; }
@@ -274,8 +276,10 @@ protected:
 		return bCondition;
 	}
 #endif
-
-	RIGVM_API virtual const TArray<FName>& GetControlFlowBlocks_Impl(const FRigVMDispatchContext& InContext) const;
+	
+#if WITH_EDITORONLY_DATA
+	RIGVM_API virtual const TArray<FName>& GetControlFlowBlocks_Impl(const FRigVMDispatchContext& InContext, const FRigVMTemplateTypeMap& InTypeMap) const;
+#endif
 
 	static const inline TCHAR* DispatchPrefix = TEXT("DISPATCH_");
 	static const inline TCHAR* TrueString = TEXT("True");

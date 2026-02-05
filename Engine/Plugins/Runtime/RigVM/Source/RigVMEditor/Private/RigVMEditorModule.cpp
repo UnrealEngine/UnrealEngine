@@ -46,6 +46,7 @@
 #include "Toolkits/ToolkitManager.h"
 #include "ToolMenus.h"
 #include "Editor/RigVMPythonLogDetails.h"
+#include "RigVMFunctions/RigVMDispatch_Switch.h"
 #include "RigVMFunctions/Execution/RigVMFunction_Sequence.h"
 #include "RigVMModel/RigVMControllerActions.h"
 #include "Widgets/SRigVMSwapFunctionsWidget.h"
@@ -1872,6 +1873,14 @@ void FRigVMEditorModule::GetPinDebugContextMenuActions(TScriptInterface<IRigVMCl
 
 void FRigVMEditorModule::GetPinArrayContextMenuActions(TScriptInterface<IRigVMClientHost> RigVMClientHost, const UEdGraphPin* EdGraphPin, URigVMPin* ModelPin, UToolMenu* Menu) const
 {
+	if (URigVMDispatchNode* DispatchNode = Cast<URigVMDispatchNode>(ModelPin->GetNode()))
+	{
+		if (DispatchNode->GetFactory()->GetScriptStruct() == FRigVMDispatch_SwitchEnum::StaticStruct())
+		{
+			return;
+		}
+	}
+	
 	URigVMController* Controller = RigVMClientHost->GetRigVMClient()->GetController(ModelPin->GetGraph());
 	if (ModelPin->IsArray() && !ModelPin->IsExecuteContext())
 	{

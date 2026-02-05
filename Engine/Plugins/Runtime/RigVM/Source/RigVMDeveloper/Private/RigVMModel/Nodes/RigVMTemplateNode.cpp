@@ -721,7 +721,7 @@ FName URigVMTemplateNode::GetDisplayNameForPin(const URigVMPin* InPin, const TAr
 
 FName URigVMTemplateNode::GetDisplayNameForPin(const URigVMPin* InPin) const
 {
-	return GetDisplayNameForPin(InPin, TArray<int32>());
+	return GetDisplayNameForPin(InPin, GetResolvedPermutationIndices(true));
 }
 
 TRigVMTypeIndex URigVMTemplateNode::TryReduceTypesToSingle(const TArray<TRigVMTypeIndex>& InTypes, const TRigVMTypeIndex PreferredType) const

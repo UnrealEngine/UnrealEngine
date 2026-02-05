@@ -345,6 +345,8 @@ float FRigVMStruct::GetRatioFromIndex(int32 InIndex, int32 InCount)
 	return ((float)FMath::Clamp<int32>(InIndex, 0, InCount - 1)) / ((float)(InCount - 1));
 }
 
+#if WITH_EDITORONLY_DATA
+
 bool FRigVMStruct::IsForLoop() const
 {
 	UE_LOG(LogRigVM, Warning, TEXT("FRigVMStruct::IsForLoop is deprecated. Please call FRigVMStruct::IsControlFlowNode instead."));
@@ -375,6 +377,7 @@ const TArray<FName>& FRigVMStruct::GetControlFlowBlocks() const
 #endif
 	return Blocks;
 }
+#endif
 
 TArray<FRigVMUserWorkflow> FRigVMStruct::GetWorkflows(ERigVMUserWorkflowType InType, const UObject* InSubject) const
 {
@@ -880,11 +883,13 @@ bool FRigVMStruct::ApplyUpgradeInfo(const FRigVMStructUpgradeInfo& InUpgradeInfo
 	return true;
 }
 
+#if WITH_EDITORONLY_DATA
 const TArray<FName>& FRigVMStruct::GetControlFlowBlocks_Impl() const
 {
 	static const TArray<FName> EmptyArray;
 	return EmptyArray;
 }
+#endif
 
 #if WITH_EDITOR
 

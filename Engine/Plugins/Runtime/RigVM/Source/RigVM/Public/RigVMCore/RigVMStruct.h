@@ -205,10 +205,12 @@ public:
 	virtual void Execute() {}
 
 	// control flow related
+	virtual int32 GetNumSlices() const { return 1; }
+#if WITH_EDITORONLY_DATA
 	RIGVM_API bool IsForLoop() const;
 	RIGVM_API bool IsControlFlowNode() const; 
-	virtual int32 GetNumSlices() const { return 1; }
 	RIGVM_API const TArray<FName>& GetControlFlowBlocks() const;
+#endif
 	virtual const bool IsControlFlowBlockSliced(const FName& InBlockName) const { return false; }
 
 	// node creation
@@ -304,7 +306,10 @@ protected:
 	RIGVM_API TMap<FName, FString> GetDefaultValues(UScriptStruct* InScriptStruct) const;
 	RIGVM_API bool ApplyUpgradeInfo(const FRigVMStructUpgradeInfo& InUpgradeInfo);
 	virtual TArray<FRigVMUserWorkflow> GetSupportedWorkflows(const UObject* InSubject) const { return TArray<FRigVMUserWorkflow>(); }
+	
+#if WITH_EDITORONLY_DATA
 	RIGVM_API virtual const TArray<FName>& GetControlFlowBlocks_Impl() const;
+#endif
 
 #if WITH_EDITOR
 	RIGVM_API static void ValidateControlFlowBlocks(const TArray<FName>& InBlocks);

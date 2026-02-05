@@ -34,6 +34,7 @@
 #include "StructUtils/UserDefinedStruct.h"
 #include "RigVMFunctions/RigVMDispatch_If.h"
 #include "RigVMFunctions/RigVMDispatch_Select.h"
+#include "RigVMFunctions/RigVMDispatch_Switch.h"
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/Nodes/RigVMBranchNode.h"
 #include "RigVMModel/Nodes/RigVMArrayNode.h"
@@ -20964,7 +20965,7 @@ bool URigVMController::FullyResolveTemplateNode(URigVMTemplateNode* InNode, int3
 
 				if(Factory)
 				{
-					const FName DisplayNameText = Factory->GetDisplayNameForArgument(MissingPin.GetName());
+					const FName DisplayNameText = Factory->GetDisplayNameForArgument(MissingPin.GetName(), InNode->GetTemplatePinTypeMap(true));
 					if(!DisplayNameText.IsNone())
 					{
 						Pin->DisplayName = *DisplayNameText.ToString();
@@ -21161,6 +21162,8 @@ bool URigVMController::ResolveWildCardPin(URigVMPin* InPin, TRigVMTypeIndex InTy
 		Action.SetTitle(TEXT("Resolve Wildcard Pin"));
 		GetActionStack()->BeginAction(Action);
 	}
+	
+	FRigVMControllerCompileBracketScope CompileScope(this);
 
 	if (!InPin->IsWildCard())
 	{
@@ -21180,6 +21183,52 @@ bool URigVMController::ResolveWildCardPin(URigVMPin* InPin, TRigVMTypeIndex InTy
 	}
 
 	UpdateTemplateNodePinTypes(TemplateNode, bSetupUndoRedo);
+	
+	if(const URigVMDispatchNode* DispatchNode = Cast<URigVMDispatchNode>(TemplateNode))
+	{
+		if (DispatchNode->GetFactory()->GetScriptStruct() == FRigVMDispatch_SwitchEnum::StaticStruct())
+		{
+			URigVMPin* IndexPin = DispatchNode->FindPin(FRigVMDispatch_SwitchEnum::IndexName.ToString());
+			URigVMPin* CasesPin = DispatchNode->FindPin(FRigVMDispatch_SwitchEnum::CasesName.ToString());
+			if (IndexPin && CasesPin)
+			{
+				if (UEnum* Enum = Cast<UEnum>(IndexPin->GetCPPTypeObject()))
+				{
+					const int32 NumCases = Enum->NumEnums() - 1; // Exclude 'MAX' enum value.
+					int32 SubPinIndex = 0;
+					
+					ClearArrayPin(CasesPin->GetPinPath(), bSetupUndoRedo);
+					CasesPin->GetSubPins()[0]->Rename(TEXT("OldName"), nullptr); // Make sure no subpins will have a name clash
+					TArray<FString> Names;
+					Names.Reserve(NumCases);
+					for (int32 i=0; i<NumCases; ++i)
+					{
+						if (Enum->HasMetaData(TEXT("Hidden"), i))
+						{
+							continue;
+						}
+					
+						if (SubPinIndex > 0)
+						{
+							AddArrayPin(CasesPin->GetPinPath(), FString(), bSetupUndoRedo);
+						}
+						Names.Add(FString::FromInt(i));
+						SubPinIndex++;
+					}
+					
+					for (int32 i=Names.Num()-1; i>= 0; --i)
+					{
+						URigVMPin* SubPin = CasesPin->GetSubPins()[i];
+						SubPin->Rename(*Names[i], nullptr);
+						SubPin->CachedDisplayName.ResetCachedValue();
+						SubPin->CachedPinPath.ResetCachedValue();
+						SubPin->CachedPinPathWithNodePath.ResetCachedValue();
+						Notify(ERigVMGraphNotifType::PinDisplayNameChanged, SubPin);
+					}
+				}
+			}
+		}
+	}
 
 	if (bSetupUndoRedo)
 	{

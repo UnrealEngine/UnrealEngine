@@ -1334,7 +1334,13 @@ FText FRigVMTemplate::GetDisplayNameForArgument(const FName& InArgumentName, con
 {
 	if(const FRigVMDispatchFactory* Factory = GetDispatchFactory())
 	{
-		const FName DisplayName = Factory->GetDisplayNameForArgument(InArgumentName);
+		FRigVMTemplateTypeMap Types;
+		if (InPermutationIndices.Num() == 1)
+		{
+			Types = GetTypesForPermutation_NoLock(InPermutationIndices[0], FRigVMRegistryReadLock());
+		}
+		
+		const FName DisplayName = Factory->GetDisplayNameForArgument(InArgumentName, Types);
 		if(DisplayName.IsNone())
 		{
 			return FText();

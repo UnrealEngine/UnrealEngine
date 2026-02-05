@@ -37,7 +37,7 @@ FName FRigVMDispatchFactory::GetNextAggregateName(const FName& InLastAggregatePi
 	return FRigVMStruct().GetNextAggregateName(InLastAggregatePinName);
 }
 
-FName FRigVMDispatchFactory::GetDisplayNameForArgument(const FName& InArgumentName) const
+FName FRigVMDispatchFactory::GetDisplayNameForArgument(const FName& InArgumentName, const FRigVMTemplateTypeMap& InTypes) const
 {
 	if(InArgumentName == FRigVMStruct::ExecuteContextName)
 	{
@@ -219,25 +219,29 @@ FName FRigVMDispatchFactory::GetArgumentNameForOperandIndex(int32 InOperandIndex
 	return GetArgumentInfos(InRegistry)[InOperandIndex].Name;
 }
 
-const TArray<FName>& FRigVMDispatchFactory::GetControlFlowBlocks(const FRigVMDispatchContext& InContext) const
+#if WITH_EDITORONLY_DATA
+const TArray<FName>& FRigVMDispatchFactory::GetControlFlowBlocks(const FRigVMDispatchContext& InContext, const FRigVMTemplateTypeMap& InTypeMap) const
 {
-	const TArray<FName>& Blocks = GetControlFlowBlocks_Impl(InContext);
+	const TArray<FName>& Blocks = GetControlFlowBlocks_Impl(InContext, InTypeMap);
 #if WITH_EDITOR
 	FRigVMStruct::ValidateControlFlowBlocks(Blocks);
 #endif
 	return Blocks;
 }
+#endif
 
 bool FRigVMDispatchFactory::SupportsExecuteContextStruct(const UScriptStruct* InExecuteContextStruct) const
 {
 	return InExecuteContextStruct->IsChildOf(GetExecuteContextStruct());
 }
 
-const TArray<FName>& FRigVMDispatchFactory::GetControlFlowBlocks_Impl(const FRigVMDispatchContext& InContext) const
+#if WITH_EDITORONLY_DATA
+const TArray<FName>& FRigVMDispatchFactory::GetControlFlowBlocks_Impl(const FRigVMDispatchContext& InContext, const FRigVMTemplateTypeMap& InTypeMap) const
 {
 	static const TArray<FName> EmptyArray;
 	return EmptyArray;
 }
+#endif
 
 const TArray<FName>* FRigVMDispatchFactory::UpdateArgumentNameCache(int32 InNumberOperands, FRigVMRegistryHandle& InRegistry) const
 {

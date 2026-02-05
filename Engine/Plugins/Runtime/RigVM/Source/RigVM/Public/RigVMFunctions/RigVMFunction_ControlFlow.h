@@ -31,6 +31,7 @@ struct FRigVMFunction_ControlFlowBranch : public FRigVMFunction_ControlFlowBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute();
 
+#if WITH_EDITORONLY_DATA
 	virtual const TArray<FName>& GetControlFlowBlocks_Impl() const override
 	{
 		static const TArray<FName> Blocks = {
@@ -40,6 +41,7 @@ struct FRigVMFunction_ControlFlowBranch : public FRigVMFunction_ControlFlowBase
 		};
 		return Blocks;
 	}
+#endif
 
 	// The input execution pin to hook up to the graph
 	UPROPERTY(meta=(Input, DisplayName="Execute"))
@@ -83,6 +85,7 @@ struct FRigVMFunction_ControlFlowRunOnce : public FRigVMFunction_ControlFlowBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute();
 
+#if WITH_EDITORONLY_DATA
 	virtual const TArray<FName>& GetControlFlowBlocks_Impl() const override
 	{
 		static const TArray<FName> Blocks = {
@@ -91,6 +94,7 @@ struct FRigVMFunction_ControlFlowRunOnce : public FRigVMFunction_ControlFlowBase
 		};
 		return Blocks;
 	}
+#endif
 
 	// The input execution pin to hook up to the graph
 	UPROPERTY(meta=(Input, DisplayName="Execute"))
@@ -132,6 +136,7 @@ struct FRigVMFunction_ControlFlowTimer : public FRigVMFunction_ControlFlowBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute();
 
+#if WITH_EDITORONLY_DATA
 	virtual const TArray<FName>& GetControlFlowBlocks_Impl() const override
 	{
 		static const TArray<FName> Blocks = {
@@ -142,6 +147,7 @@ struct FRigVMFunction_ControlFlowTimer : public FRigVMFunction_ControlFlowBase
 		};
 		return Blocks;
 	}
+#endif
 
 	// The input execution pin to hook up to the graph
 	UPROPERTY(meta=(Input, DisplayName="Execute"))

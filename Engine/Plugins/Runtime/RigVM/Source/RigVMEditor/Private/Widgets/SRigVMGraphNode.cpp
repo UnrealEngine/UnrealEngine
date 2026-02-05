@@ -44,6 +44,7 @@
 #include "Widgets/SRigVMVariantTagWidget.h"
 #include "Widgets/SToolTip.h"
 #include "Overrides/OverrideStatusWidgetMenuBuilder.h"
+#include "RigVMFunctions/RigVMDispatch_Switch.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -622,6 +623,14 @@ void SRigVMGraphNode::CreateAddPinButton()
 		AddPinPadding.Top += 2.0f;
 		AddPinPadding.Left -= 2.0f;
 		EHorizontalAlignment HorizontalAlignment = HAlign_Left;
+		
+		if (URigVMDispatchNode* DispatchNode = Cast<URigVMDispatchNode>(ModelNode.Get()))
+		{
+			if (DispatchNode->GetFactory()->GetScriptStruct() == FRigVMDispatch_SwitchEnum::StaticStruct())
+			{
+				return;
+			}
+		}
 		
 		if(ModelNode->IsAggregate() || ModelNode->IsA<URigVMAggregateNode>())
 		{
