@@ -8,7 +8,7 @@
 #include "LayerAssetDataTraitData.generated.h"
 
 
-/** A trait that creates a anim graph at runtime based on asset and factory params of the layering setup and pushes it onto a blend stack*/
+/** A trait that creates an UAF Graph at runtime based on the given asset in the layering setup and pushes it onto a blend stack*/
 USTRUCT(meta = (DisplayName = "Layer Data Provider", ShowTooltip=true, Hidden))
 struct FUAFLayerAssetDataTraitSharedData : public FAnimNextTraitSharedData
 {
@@ -16,14 +16,10 @@ struct FUAFLayerAssetDataTraitSharedData : public FAnimNextTraitSharedData
 	
 	UPROPERTY(EditAnywhere, Category = "Layer|Content", meta = (GetAllowedClasses = "/Script/UAFAnimGraph.AnimNextAnimGraphSettings:GetAllowedAssetClasses"))
 	TObjectPtr<UObject> Asset = nullptr;
-
-	UPROPERTY(EditAnywhere, Category = "Layer|Content", meta=(FactorySourceProperty = "Asset"))
-	FAnimNextFactoryParams Parameters;
 	
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
-	GeneratorMacro(Asset) \
-	GeneratorMacro(Parameters)
+	GeneratorMacro(Asset)
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FUAFLayerAssetDataTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR

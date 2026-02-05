@@ -6,6 +6,7 @@
 #include "Factory/AnimGraphFactory.h"
 #include "TraitInterfaces/IBlendStack.h"
 #include "TraitInterfaces/IGraphFactory.h"
+#include "UAF/UAFAssetFactory.h"
 
 namespace UE::UAF
 {
@@ -36,34 +37,35 @@ void FLayerAssetDataProviderTrait::PreUpdate(FUpdateTraversalContext& Context, c
 	if (SharedDataAsset != InstanceData->CachedAsset)
 	{
 		TTraitBinding<IBlendStack> BlendStackBinding;
-		if(!Binding.GetStackInterface<IBlendStack>(BlendStackBinding))
+		if(Binding.GetStackInterface<IBlendStack>(BlendStackBinding))
+		{
+			InstanceData->CachedAsset = SharedDataAsset;
+			if (SharedDataAsset != nullptr)
+			{
+				FGraphAssetHandle AssetHandle = FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFGraphFactoryAsset>(SharedDataAsset);
+				FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForAsset(AssetHandle);
+		
+				const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, AssetHandle, FactoryParams);
+				if(AnimationGraph)
+				{
+					IBlendStack::FGraphRequest NewGraphRequest;
+					NewGraphRequest.BlendArgs = FAlphaBlendArgs(0.0f);
+					NewGraphRequest.FactoryObject = SharedDataAsset;
+					NewGraphRequest.AnimationGraph = AnimationGraph;
+					NewGraphRequest.FactoryParams =  MoveTemp(FactoryParams);;
+
+					BlendStackBinding.PushGraph(Context, MoveTemp(NewGraphRequest));
+				}
+				else
+				{
+					UAF_TRAIT_LOG(Error, TEXT("Failed to create graph!"));
+				}
+			}
+		}
+		else
 		{
 			UAF_TRAIT_LOG(Error, TEXT("Blend Stack Trait is required but not found in stack!"));
-			return;
 		}
-		
-		FAnimNextFactoryParams Params = SharedData->GetParameters(Binding);
-		if (!Params.IsValid())
-		{
-			UAF_TRAIT_LOG(Warning, TEXT("No valid factory params provided. Can not create graph."));
-			return;
-		}
-		
-		const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, SharedDataAsset, Params);
-		if(AnimationGraph == nullptr)
-		{
-			UAF_TRAIT_LOG(Error, TEXT("Failed to create graph!"));
-			return;
-		}
-
-		IBlendStack::FGraphRequest NewGraphRequest;
-		NewGraphRequest.BlendArgs = FAlphaBlendArgs(0.0f);
-		NewGraphRequest.FactoryObject = SharedDataAsset;
-		NewGraphRequest.AnimationGraph = AnimationGraph;
-		NewGraphRequest.FactoryParams = Params;
-
-		BlendStackBinding.PushGraph(Context, MoveTemp(NewGraphRequest));
-		InstanceData->CachedAsset = SharedDataAsset;
 	}
 		
 	IUpdate::PreUpdate(Context, Binding, TraitState);

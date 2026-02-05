@@ -8,6 +8,7 @@
 #include "AnimNextRigVMAssetEditorData.h"
 #include "AssetThumbnail.h"
 #include "PropertyCustomizationHelpers.h"
+#include "ScopedTransaction.h"
 #include "Factory/AnimGraphFactory.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
 #include "Layers/UAFLayer.h"
@@ -23,7 +24,7 @@
 
 URigVMPin* FUAFLayerAssetProvider::CreateLayerContentTrait(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext)
 {
-	LayerCreationContext.LastNodeLocation += FVector2D(0.0f, 300.0f);
+	LayerCreationContext.LastNodeLocation += FVector2D(0.0f, 500.0f);
 	URigVMUnitNode* ContentHostTraitStackNode = LayerCreationContext.GraphController->AddUnitNode(FRigUnit_AnimNextTraitStack::StaticStruct(), FRigVMStruct::ExecuteName, LayerCreationContext.LastNodeLocation, FString(), false);
 	if (ContentHostTraitStackNode == nullptr)
 	{
@@ -61,7 +62,6 @@ URigVMPin* FUAFLayerAssetProvider::CreateLayerContentTrait(UE::UAF::Layering::FL
 		// Create asset data provider trait 
 		FUAFLayerAssetDataTraitSharedData AssetDataDefaults;
 		AssetDataDefaults.Asset = LayerAsset;
-		AssetDataDefaults.Parameters = Parameters;
 		
 		const FName AssetDataTraitName = LayerCreationContext.GraphController->AddTraitStruct(ContentHostTraitStackNode, TInstancedStruct<FUAFLayerAssetDataTraitSharedData>::Make(AssetDataDefaults), INDEX_NONE, false, false);
 		if (AssetDataTraitName.IsNone())
@@ -69,6 +69,9 @@ URigVMPin* FUAFLayerAssetProvider::CreateLayerContentTrait(UE::UAF::Layering::FL
 			LayerCreationContext.CompileSettings.ReportError(TEXT("Failed to create Layer Asset DataTrait."));
 			return nullptr;
 		}
+		
+		URigVMPin* TraitPin = ContentHostTraitStackNode->FindTrait(AssetDataTraitName);
+		LayerCreationContext.GraphController->SetPinExpansion(TraitPin->GetPinPath(), true, false);
 	}
 
 	URigVMPin* BlendTraitStackResult = ContentHostTraitStackNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimNextTraitStack, Result));
@@ -83,18 +86,24 @@ URigVMPin* FUAFLayerAssetProvider::CreateLayerContentTrait(UE::UAF::Layering::FL
 
 void FUAFLayerAssetProvider::SetLayerAsset(UObject* InNewAsset)
 {
+	const FScopedTransaction Transaction(LOCTEXT("OnLayerAssetSelectionChangedAction", "Set Layer Asset"));
+	if (OuterLayer.IsValid())
+	{
+		OuterLayer->Modify();
+	}
+	
 	LayerAsset = InNewAsset;
+	
+	if (OuterLayer.IsValid())
+	{
+		OuterLayer->BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged);
+	}
 }
 
 void FUAFLayerAssetProvider::OnLayerAssetSelectionChanged(const FAssetData& InAssetData)
 {
 	UObject* Obj = Cast<UObject>(InAssetData.GetAsset());
 	SetLayerAsset(Obj);
-	
-	if (OuterLayer.IsValid())
-	{
-		OuterLayer->BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged);
-	}
 }
 
 TSharedRef<SWidget> FUAFLayerAssetProvider::CreateLayerContentWidget(UUAFLayer* InLayer)
