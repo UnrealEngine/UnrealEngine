@@ -125,7 +125,7 @@ void FRigPhysicsSimulation::UpdateWorldObjectsPostPhysics(
 		return;
 	}
 
-	TWeakPtr<FCriticalSection> WeakSimulationMutex = SimulationMutex;
+	TWeakPtr<FTransactionallySafeCriticalSection> WeakSimulationMutex = SimulationMutex;
 
 	TWeakPtr<TMap<uint32, FWorldObject>> WeakWorldObjects = WorldObjects;
 	int64 UpdateCounterCopy = UpdateCounter;
@@ -165,9 +165,9 @@ void FRigPhysicsSimulation::UpdateWorldObjectsPostPhysics(
 			[WeakSimulationMutex, WeakWorld, WeakWorldObjects, OverlapAABox, OverlapAABoxCenter, QueryParams, 
 			ObjectQueryParams, UpdateCounterCopy, OwningActorPtrCopy, SimulationCopy]()
 			{
-				if (TSharedPtr<FCriticalSection> SimulationMutex = WeakSimulationMutex.Pin())
+				if (TSharedPtr<FTransactionallySafeCriticalSection> SimulationMutex = WeakSimulationMutex.Pin())
 				{
-					FScopeLock Lock(SimulationMutex.Get());
+					UE::TScopeLock<FTransactionallySafeCriticalSection> Lock(*SimulationMutex.Get());
 
 					if (TStrongObjectPtr<const UWorld> World = WeakWorld.Pin())
 					{

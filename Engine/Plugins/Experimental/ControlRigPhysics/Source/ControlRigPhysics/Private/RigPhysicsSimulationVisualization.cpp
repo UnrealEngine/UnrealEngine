@@ -384,7 +384,7 @@ void FRigPhysicsSimulation::Draw(
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_Draw);
 
 	// Lock against access to the simulation, in case of access by the WorldObject task
-	FScopeLock Lock(SimulationMutex.Get());
+	UE::TScopeLock<FTransactionallySafeCriticalSection> Lock(*SimulationMutex.Get());
 
 #if CHAOS_DEBUG_DRAW
 	// Danny TODO enable/disable chaos debug draw with a cvar or flag
