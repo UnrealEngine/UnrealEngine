@@ -849,9 +849,14 @@ public:
 	virtual void UnregisterSanitizeNameDelegate(const FName OwnerName) = 0;
 
 	/** Get the default name for the supplied class (if one is registered) to use when creating new assets of that type */
-	virtual TOptional<FString> GetDefaultAssetNameForClass(const UClass* Class) = 0;
+	virtual TOptional<FString> GetDefaultAssetNameForClass(const UClass* Class, const UFactory* Factory = nullptr, const UObject* SourceObject = nullptr) = 0;
+
 	/** Get the default name for the supplied class (if one is registered) to use when creating a new asset of that type from the input source object */
-	virtual TOptional<FString> GetDefaultAssetNameForClassFromSource(const UClass* Class, const UObject* SourceObject) = 0;
+	UE_DEPRECATED(5.8, "Use GetDefaultAssetNameForClass and pass a source object")
+	virtual TOptional<FString> GetDefaultAssetNameForClassFromSource(const UClass* Class, const UObject* SourceObject, const UFactory* Factory = nullptr) final
+	{
+		return GetDefaultAssetNameForClass(Class, Factory, SourceObject);
+	}
 	/** Register a default name for the supplied class to use when creating new assets of that type */
 	virtual void RegisterDefaultAssetNameForClass(const UClass* Class, const FString& DefaultName) = 0;
 	/** Remove any previously registered name for the supplied class */

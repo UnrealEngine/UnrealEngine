@@ -267,9 +267,9 @@ UControlRigBlueprint* FControlRigBlueprintActions::CreateControlRigFromSkeletalM
 	FString PackagePath = InSelectedObject->GetPathName();
 
 	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
-	const TOptional<FString> DefaultControlRigName = AssetToolsModule.Get().GetDefaultAssetNameForClassFromSource(UControlRigBlueprint::StaticClass(), InSelectedObject);
+	const TOptional<FString> DefaultControlRigName = AssetToolsModule.Get().GetDefaultAssetNameForClass(UControlRigBlueprint::StaticClass(), nullptr, InSelectedObject);
 
-	FString ControlRigName = DefaultControlRigName.IsSet() ? DefaultControlRigName.GetValue() : FString::Printf(TEXT("%s_CtrlRig"), *InSelectedObject->GetName());
+	FString ControlRigName = DefaultControlRigName.Get(FString::Printf(TEXT("%s_CtrlRig"), *InSelectedObject->GetName()));
 
 	int32 LastSlashPos = INDEX_NONE;
 	if (PackagePath.FindLastChar('/', LastSlashPos))

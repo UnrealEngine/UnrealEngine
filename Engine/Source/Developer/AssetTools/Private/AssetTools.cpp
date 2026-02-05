@@ -1841,9 +1841,9 @@ void UAssetToolsImpl::CreateAssetsFrom(TConstArrayView<UObject*> SourceObjects, 
 			if (UFactory* Factory = FactoryConstructor(SourceObject))
 			{
 				// Create an appropriate and unique name 
-				TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClassFromSource(CreateAssetType, SourceObject);
+				TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClass(CreateAssetType, Factory, SourceObject);
 
-				const FString BasePackageName = DefaultAssetName.IsSet() ? DefaultAssetName.GetValue() : SourceObject->GetName();
+				const FString BasePackageName = DefaultAssetName.Get(SourceObject->GetName());
 				const FString Suffix = DefaultAssetName.IsSet() ? FString() : DefaultSuffix;
 
 				const FString PackagePath = FPackageName::GetLongPackagePath(SourceObject->GetPackage()->GetName());
@@ -1868,9 +1868,9 @@ void UAssetToolsImpl::CreateAssetsFrom(TConstArrayView<UObject*> SourceObjects, 
 				if (UFactory* Factory = FactoryConstructor(SourceObject))
 				{
 					// Determine an appropriate name
-					const TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClassFromSource(CreateAssetType, SourceObject);
+					TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClass(CreateAssetType, Factory, SourceObject);
 
-					const FString BasePackageName = DefaultAssetName.IsSet() ? DefaultAssetName.GetValue() : SourceObject->GetName();
+					const FString BasePackageName = DefaultAssetName.Get(SourceObject->GetName());
 					const FString Suffix = DefaultAssetName.IsSet() ? FString() : DefaultSuffix;
 
 					const FString PackagePath = FPackageName::GetLongPackagePath(SourceObject->GetPackage()->GetName());
@@ -1936,8 +1936,8 @@ UObject* UAssetToolsImpl::CreateAssetWithDialog(UClass* AssetClass, UFactory* Fa
 		}
 
 		// Determine an appropriate name
-		const TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClass(AssetClass);
-		const FString BaseAssetName = DefaultAssetName.IsSet() ? DefaultAssetName.GetValue() : Factory->GetDefaultNewAssetName();
+		TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClass(AssetClass, Factory, nullptr);
+		const FString BaseAssetName = DefaultAssetName.Get(Factory->GetDefaultNewAssetName());
 
 		FString PackageName;
 		FString AssetName;
@@ -2021,9 +2021,13 @@ bool UAssetToolsImpl::CreateAssetWithDialogAsync(UClass* AssetClass, UFactory* F
 		AssetPath = TEXT("/Game");
 	}
 
+	// Determine an appropriate name
+	const TOptional<FString> DefaultAssetName = GetDefaultAssetNameForClass(AssetClass, Factory, nullptr);
+	const FString BaseAssetName = DefaultAssetName.Get(Factory->GetDefaultNewAssetName());
+
 	FString PackageName;
 	FString AssetName;
-	CreateUniqueAssetName(AssetPath / Factory->GetDefaultNewAssetName(), TEXT(""), PackageName, AssetName);
+	CreateUniqueAssetName(AssetPath / BaseAssetName, TEXT(""), PackageName, AssetName);
 
 	return CreateAssetWithDialogAsync(AssetName, AssetPath, AssetClass, Factory, OnComplete, OnCancelled, CallingContext);
 }
@@ -7160,50 +7164,43 @@ void UAssetToolsImpl::UnregisterSanitizeNameDelegate(const FName OwnerName)
 	SanitizeNameDelegates.Remove(OwnerName);
 }
 
-TOptional<FString> UAssetToolsImpl::GetDefaultAssetNameForClass(const UClass* Class)
+TOptional<FString> UAssetToolsImpl::GetDefaultAssetNameForClass(const UClass* Class, const UFactory* Factory, const UObject* SourceObject)
 {
+	FString DefaultAssetName;
 	if (FString* AssetName = DefaultNewAssetNames.Find(Class))
 	{
-		FString DefaultAssetName = *AssetName;
-		SanitizeName(DefaultAssetName);
-
-		FString SanitizedDefaultName = ObjectTools::SanitizeInvalidChars(DefaultAssetName, INVALID_LONGPACKAGE_CHARACTERS INVALID_OBJECTNAME_CHARACTERS);
-
-		FText ErrorText;
-		if (!FFileHelper::IsFilenameValidForSaving(SanitizedDefaultName, ErrorText))
-		{
-			UE_LOG(LogAssetTools, Warning, TEXT("The default name '%s' for class '%s' is invalid: %s"), *SanitizedDefaultName, *Class->GetName(), *ErrorText.ToString());
-			return TOptional<FString>();
-		}
-
-		return SanitizedDefaultName;
+		DefaultAssetName = *AssetName;
 	}
 
-	return TOptional<FString>();
-}
-
-TOptional<FString> UAssetToolsImpl::GetDefaultAssetNameForClassFromSource(const UClass* Class, const UObject* SourceObject)
-{
-	if (FString* AssetName = DefaultNewAssetNames.Find(Class))
+	if (const FAssetNamingConventionEntry* NamingConvention = GetDefault<UAssetToolsEditorSettings>()->AssetNamingConventionOverrides.Find(Class))
 	{
-		FString DefaultAssetName = *AssetName;
-		DefaultAssetName = DefaultAssetName.Replace(TEXT("{source}"), *SourceObject->GetName(), ESearchCase::IgnoreCase);
-
-		SanitizeName(DefaultAssetName);
-
-		FString SanitizedDefaultName = ObjectTools::SanitizeInvalidChars(DefaultAssetName, INVALID_LONGPACKAGE_CHARACTERS INVALID_OBJECTNAME_CHARACTERS);
-
-		FText ErrorText;
-		if (!FFileHelper::IsFilenameValidForSaving(SanitizedDefaultName, ErrorText))
-		{
-			UE_LOG(LogAssetTools, Warning, TEXT("The default name '%s' for class '%s' is invalid: %s"), *SanitizedDefaultName, *Class->GetName(), *ErrorText.ToString());
-			return TOptional<FString>();
-		}
-
-		return SanitizedDefaultName;
+		DefaultAssetName = FString::Format(TEXT("{0}{1}{2}"),
+			{
+				NamingConvention->Prefix.Get(TEXT("")),
+				DefaultAssetName.IsEmpty() ? NamingConvention->AssetName.Get(Factory ? Factory->GetDefaultNewAssetName() : TEXT("")) : DefaultAssetName,
+				NamingConvention->Suffix.Get(TEXT(""))
+			});
 	}
 
-	return TOptional<FString>();
+	if (DefaultAssetName.IsEmpty())
+	{
+		return TOptional<FString>();
+	}
+
+	DefaultAssetName = DefaultAssetName.Replace(TEXT("{source}"), SourceObject ? *SourceObject->GetName() : TEXT(""), ESearchCase::IgnoreCase);
+
+	SanitizeName(DefaultAssetName);
+
+	FString SanitizedDefaultName = ObjectTools::SanitizeInvalidChars(DefaultAssetName, INVALID_LONGPACKAGE_CHARACTERS INVALID_OBJECTNAME_CHARACTERS);
+
+	FText ErrorText;
+	if (!FFileHelper::IsFilenameValidForSaving(SanitizedDefaultName, ErrorText))
+	{
+		UE_LOG(LogAssetTools, Warning, TEXT("The default name '%s' for class '%s' is invalid: %s"), *SanitizedDefaultName, *Class->GetName(), *ErrorText.ToString());
+		return TOptional<FString>();
+	}
+
+	return SanitizedDefaultName;
 }
 
 void UAssetToolsImpl::RegisterDefaultAssetNameForClass(const UClass* Class, const FString& DefaultName)
