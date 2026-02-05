@@ -782,6 +782,13 @@ public:
 
 	static UE_API const TSet<FString>& GetDlcPlugins();
 
+	/**
+	 * Returns true if plugin is a GameFeaturePlugin
+	 * @param InPlugin The plugin to check
+	 * @return True if plugin considered a GameFeaturePlugin
+	 */
+	static UE_API bool IsGameFeaturePlugin(const TSharedPtr<IPlugin>& InPlugin);
+
 	UE_API bool GetPluginDebugStateEnabled(const FString& PluginUrl) const;
 	UE_API void SetPluginDebugStateEnabled(const FString& PluginUrl, bool bEnabled);
 

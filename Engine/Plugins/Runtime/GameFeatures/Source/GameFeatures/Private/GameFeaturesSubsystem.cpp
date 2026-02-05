@@ -4879,6 +4879,22 @@ const TSet<FString>& UGameFeaturesSubsystem::GetDlcPlugins()
 	return DlcPlugins;
 }
 
+bool UGameFeaturesSubsystem::IsGameFeaturePlugin(const TSharedPtr<IPlugin>& InPlugin)
+{
+	const FString PluginsFolderRoot = (InPlugin->GetLoadedFrom() == EPluginLoadedFrom::Project) ? FPaths::ProjectPluginsDir() : FPaths::EnginePluginsDir();
+	FString PluginPathRelativeToDomain = InPlugin->GetBaseDir();
+	if (FPaths::MakePathRelativeTo(PluginPathRelativeToDomain, *PluginsFolderRoot))
+	{
+		PluginPathRelativeToDomain = TEXT("/") + PluginPathRelativeToDomain + TEXT("/");
+	}
+	else
+	{
+		PluginPathRelativeToDomain = FString();
+	}
+
+	return PluginPathRelativeToDomain.StartsWith(TEXT("/GameFeatures/"));
+}
+
 bool UGameFeaturesSubsystem::GetPluginDebugStateEnabled(const FString& PluginUrl) const
 {
 #if !UE_BUILD_SHIPPING
