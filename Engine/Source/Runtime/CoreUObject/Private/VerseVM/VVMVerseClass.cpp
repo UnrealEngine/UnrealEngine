@@ -1786,6 +1786,7 @@ void UVerseClass::StripVerseGeneratedFunctions(TArray<TKeyValuePair<FName, TObje
 		}
 		Current = NextField;
 	}
+	ClearFunctionMapsCaches();
 }
 
 #if WITH_VERSE_BPVM

@@ -172,6 +172,7 @@ struct VClass : VNamedType
 		PersonaConstructible = 1 << 9,
 		CustomAttribute = 1 << 10,
 		Unique = 1 << 11,
+		EmulateCaseInsensitiveOverrides = 1 << 12,
 	};
 
 	EKind GetKind() const { return Kind; }

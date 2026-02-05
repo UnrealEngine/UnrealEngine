@@ -545,6 +545,8 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Cont
 {
 	V_DIE_IF_MSG(IsNativeRepresentation(), "This code path for archetype instantiation should only be executed for non-native Verse objects!");
 
+	TMap<FName, VValue> FunctionsByFName;
+
 	VArchetype* NextArchetype = InArchetype.NextArchetype.IsUninitialized() ? Archetype.Get() : InArchetype.NextArchetype.Get(Context).DynamicCast<VArchetype>();
 
 	// TODO: This in the future shouldn't even require a hash table lookup when we introduce inline caching for this.
@@ -552,7 +554,7 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Cont
 	ShapeFields.Reserve(InArchetype.NumEntries);
 	int32 BaseIndex = 0;
 	WalkArchetypeFields(Context, InArchetype, *this, NextArchetype, BaseIndex, {},
-		[&ShapeFields, Context](VArchetype::VEntry& Entry, int32, VClass&) {
+		[this, Context, &FunctionsByFName, &ShapeFields](VArchetype::VEntry& Entry, int32, VClass&) {
 			// e.g. for `c := class { var X:int = 0 }`, `X`'s data is stored in the object, not the shape.
 			if (!Entry.IsConstant())
 			{
@@ -566,7 +568,13 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForVObject(FAllocationContext Cont
 			}
 			else
 			{
-				ShapeFields.FindOrAdd({Context, *Entry.Name}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
+				VValue EntryValue = Entry.Value.Get();
+				if (Entry.IsMethod() && EnumHasAllFlags(Flags, EFlags::EmulateCaseInsensitiveOverrides))
+				{
+					EntryValue = FunctionsByFName.FindOrAdd(FName(Entry.Name->AsStringView()), EntryValue);
+				}
+
+				ShapeFields.FindOrAdd({Context, *Entry.Name}, VShape::VEntry::Constant(Context, EntryValue));
 			}
 			return true;
 		});
@@ -677,11 +685,13 @@ VShape* VClass::CreateShapeForUStruct(
 		SuperShape = &SuperClass->Shape.Get(Context).StaticCast<VShape>();
 	}
 
+	TMap<FName, VValue> FunctionsByFName;
+
 	VShape::FieldsMap ShapeFields;
 	ShapeFields.Reserve(Archetype->NumEntries);
 	int32 BaseIndex = 0;
 	WalkArchetypeFields(Context, *Archetype.Get(), *this, Archetype->NextArchetype.Get(Context).DynamicCast<VArchetype>(), BaseIndex, {},
-		[this, Context, &CreateProperty, &CreateFunction, VerseClass, SuperShape, &ShapeFields](VArchetype::VEntry& Entry, int32 Index, VClass&) {
+		[this, Context, &CreateProperty, &CreateFunction, VerseClass, SuperShape, &FunctionsByFName, &ShapeFields](VArchetype::VEntry& Entry, int32 Index, VClass&) {
 			if (ShapeFields.Contains({Context, *Entry.Name}))
 			{
 				return true;
@@ -690,8 +700,14 @@ VShape* VClass::CreateShapeForUStruct(
 			// UObjects store data fields as properties in the object, and methods in the function map.
 			if (Entry.IsMethod())
 			{
+				VValue EntryValue = Entry.Value.Get();
+				if (EnumHasAllFlags(Flags, EFlags::EmulateCaseInsensitiveOverrides))
+				{
+					EntryValue = FunctionsByFName.FindOrAdd(FName(Entry.Name->AsStringView()), EntryValue);
+				}
+
 				CreateFunction(Entry);
-				ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
+				ShapeFields.Add({Context, *Entry.Name}, VShape::VEntry::Constant(Context, EntryValue));
 			}
 			else if (Entry.Value.Get().IsCellOfType<VAccessor>())
 			{
