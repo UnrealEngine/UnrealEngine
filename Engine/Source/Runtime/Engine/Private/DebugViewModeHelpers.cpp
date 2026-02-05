@@ -377,6 +377,7 @@ bool CompileDebugViewModeShaders(EDebugViewShaderMode ShaderMode, EMaterialQuali
 		}
 
 		// Are we asked to cancel the operation?
+		ProgressTask->TickProgress();
 		if (GWarn->ReceivedUserCancel())
 		{
 			bAllMaterialsCompiledSuccessfully = false;
