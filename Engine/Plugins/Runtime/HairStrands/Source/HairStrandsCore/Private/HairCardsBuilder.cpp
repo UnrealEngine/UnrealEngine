@@ -361,6 +361,7 @@ static bool InternalCreateCardsGuides(
 		OutGuides.StrandsCurves.CurvesCount[CardIt] = PointCount;
 		OutGuides.StrandsCurves.CurvesOffset[CardIt] = PointOffset;
 		OutGuides.StrandsCurves.CurvesLength[CardIt] = TotalLength;
+		OutGuides.Flags = 0u; // Card's guide don't have any particular flag (no shuffling, no extra point, no decimated points/curves, ...)
 		if (OutGuides.StrandsCurves.CurvesRootUV.Num()) OutGuides.StrandsCurves.CurvesRootUV[CardIt] = FVector2f(0, 0);
 
 		float CurrentLength = 0;

@@ -55,7 +55,7 @@ bool DoesHairStrandsSupportCompressedPosition();
 
 FString FGroomBuilder::GetVersion()
 {
-	FString Out = TEXT("v21");
+	FString Out = TEXT("v21_102031A3EE7E4570B3093414EF3956F3");
 	if (IsRenderCurveEnabled())
 	{
 		Out += TEXT("_Curve4a");
@@ -621,6 +621,7 @@ namespace HairStrandsBuilder
 		OutBulkData.Header.ImportedAttributeFlags = HairStrands.GetAttributeFlags();
 		OutBulkData.Header.Transcoding.PositionOffset = FVector3f::ZeroVector;
 		OutBulkData.Header.Transcoding.PositionScale = FVector3f::ZeroVector;
+		OutBulkData.Header.Hash = HairStrands.GetHash();
 
 		// Transfer group trimmed pt./curve info from group to header. This allows to display this information 
 		// in the groom editor by reading the bulk data header

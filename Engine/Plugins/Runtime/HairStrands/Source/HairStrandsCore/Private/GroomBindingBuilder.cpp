@@ -92,7 +92,7 @@ FGroomBindingBuilder::FInput::FInput(UGroomBindingAsset* BindingAsset, const ITa
 FString FGroomBindingBuilder::GetVersion()
 {
 	// Important to update the version when groom building changes
-	return TEXT("6d");
+	return TEXT("6d_563D4DE9469C41D590AE5810A85AA71B");
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2476,7 +2476,7 @@ namespace GroomBinding_Transfer
 }
 // namespace GroomBinding_Transfer
 
-static void InitHairStrandsRootData(TArray<FHairStrandsRootData>& Out, uint32 CurveCount, uint32 PointCount, uint32 LODCount, uint32 MinLOD, uint32 NumSamples)
+static void InitHairStrandsRootData(TArray<FHairStrandsRootData>& Out, uint32 CurveCount, uint32 PointCount, uint32 LODCount, uint32 MinLOD, uint32 NumSamples, uint32 InFlags, const FHairStrandsDatas::FHash& InHash)
 {
 	Out.SetNum(LODCount);
 	uint32 LODIndex = 0;
@@ -2498,6 +2498,8 @@ static void InitHairStrandsRootData(TArray<FHairStrandsRootData>& Out, uint32 Cu
 		OutLOD.MeshInterpolationWeightsBuffer.Empty();
 		OutLOD.MeshSampleIndicesBuffer.Empty();
 		OutLOD.RestSamplePositionsBuffer.Empty();
+		OutLOD.Flags = InFlags;
+		OutLOD.Hash = InHash;
 		OutLOD.LODIndex = LODIndex++;
 	}
 }
@@ -2577,6 +2579,8 @@ static void BuildRootBulkData(
 		Out.Header.UniqueTriangleCount 	= In.UniqueTriangleIndexBuffer.Num();
 		Out.Header.UniqueSectionIndices	= In.UniqueSectionIds;
 		Out.Header.MeshSectionCount		= In.MeshSectionCount;
+		Out.Header.Flags				= FHairStrandsBulkData::ConvertDataFlagsFromHairStrandsFlags(In.Flags);
+		Out.Header.Hash					= In.Hash;
 	}
 
 	// Data
@@ -2727,6 +2731,37 @@ static void BuildGroupPlatformData(
 }
 
 } // namespace GroomBinding_BulkCopy
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// Helper functions for binding validation code
+
+bool GetHairStrandsBindingDataValidation();
+
+#if WITH_EDITORONLY_DATA
+
+static FHairStrandsCommonDatas::FHash GetHash(const FHairStrandsDatas& In)
+{
+	return In.GetHash();
+}
+
+static uint32 GetFlags(const FHairStrandsDatas& In)
+{
+	return In.Flags;
+}
+
+#else
+
+static FHairStrandsCommonDatas::FHash GetHash(const FHairStrandsBulkData& In)
+{
+	return FHairStrandsCommonDatas::FHash();
+}
+
+static uint32 GetFlags(const FHairStrandsBulkData& In)
+{
+	return FHairStrandsBulkData::ConvertDataFlagsToHairStrandsFlags(In.Header.Flags);
+}
+
+#endif
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Main entry (CPU path)
@@ -2928,14 +2963,14 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 			// Guides
 			const uint32 GuidesCurveCount = GuidesDataSource.GetNumCurves();
 			const uint32 GuidesPointCount = GuidesDataSource.GetNumPoints();
-			InitHairStrandsRootData(OutData.SimRootDatas, GuidesCurveCount, GuidesPointCount, MeshLODCount, In.TargetMeshMinLOD, In.NumInterpolationPoints);
+			InitHairStrandsRootData(OutData.SimRootDatas, GuidesCurveCount, GuidesPointCount, MeshLODCount, In.TargetMeshMinLOD, In.NumInterpolationPoints, GetFlags(GuidesDataSource), GetHash(GuidesDataSource));
 
 			// Strands
 			if (bNeedStrandsRoot)
 			{
 				const uint32 StrandsCurveCount = StrandsDataSource.GetNumCurves();
 				const uint32 StrandsPointCount = StrandsDataSource.GetNumPoints();
-				InitHairStrandsRootData(OutData.RenRootDatas, StrandsCurveCount, StrandsPointCount, MeshLODCount, In.TargetMeshMinLOD, In.NumInterpolationPoints);
+				InitHairStrandsRootData(OutData.RenRootDatas, StrandsCurveCount, StrandsPointCount, MeshLODCount, In.TargetMeshMinLOD, In.NumInterpolationPoints, GetFlags(StrandsDataSource), GetHash(StrandsDataSource));
 			}
 
 			// Cards
@@ -2949,19 +2984,15 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 					FHairStrandsDatas LODGuidesData;
 					const bool bIsValid = In.GroomAsset->GetHairCardsGuidesDatas(InGroupIndex, CardsLODIt, LODGuidesData);
 #else
+					const FHairStrandsBulkData& LODGuidesData = GroupData.Cards.LODs[CardsLODIt].GuideBulkData;
 					const bool bIsValid = GroupData.Cards.LODs[CardsLODIt].BulkData.IsValid();
 #endif
 					if (bIsValid)
 					{
-#if WITH_EDITORONLY_DATA
 						const uint32 CardsCurveCount = LODGuidesData.GetNumCurves();
 						const uint32 CardsPointCount = LODGuidesData.GetNumPoints(); 
-#else
-						const uint32 CardsCurveCount = GroupData.Cards.LODs[CardsLODIt].GuideBulkData.GetNumCurves();
-						const uint32 CardsPointCount = GroupData.Cards.LODs[CardsLODIt].GuideBulkData.GetNumPoints();
-#endif
 
-						InitHairStrandsRootData(OutData.CardsRootDatas[CardsLODIt], CardsCurveCount, CardsPointCount, MeshLODCount, In.TargetMeshMinLOD, In.NumInterpolationPoints);
+						InitHairStrandsRootData(OutData.CardsRootDatas[CardsLODIt], CardsCurveCount, CardsPointCount, MeshLODCount, In.TargetMeshMinLOD, In.NumInterpolationPoints, GetFlags(LODGuidesData), GetHash(LODGuidesData));
 					}
 				}
 			}
@@ -3016,6 +3047,17 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 			{
 				const GroomBinding_Mesh::FHairStrandRootPositions GuidesData(GuidesDataSource);
 
+				// Sanity check
+				#if WITH_EDITORONLY_DATA
+				if (GetHairStrandsBindingDataValidation())
+				{
+					for (const FHairStrandsRootData& RootData : OutData.SimRootDatas)
+					{
+						check(RootData.Hash == GuidesDataSource.GetHash());
+					}
+				}
+				#endif
+
 				if (!GroomBinding_RootProjection::Project(
 					GuidesData,
 					TargetMeshData.Get(),
@@ -3033,6 +3075,17 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 			if (bNeedStrandsRoot)
 			{
 				const GroomBinding_Mesh::FHairStrandRootPositions StrandsData(StrandsDataSource);
+
+				// Sanity check
+				#if WITH_EDITORONLY_DATA
+				if (GetHairStrandsBindingDataValidation())
+				{
+					for (const FHairStrandsRootData& RootData : OutData.RenRootDatas)
+					{
+						check(RootData.Hash == StrandsDataSource.GetHash());
+					}
+				}
+				#endif
 
 				if (!GroomBinding_RootProjection::Project(
 					StrandsData,
@@ -3056,6 +3109,16 @@ bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGro
 #if WITH_EDITORONLY_DATA
 					FHairStrandsDatas LODGuidesDataSource;
 					const bool bIsValid = In.GroomAsset->GetHairCardsGuidesDatas(InGroupIndex, CardsLODIt, LODGuidesDataSource);
+
+					// Sanity check
+					if (GetHairStrandsBindingDataValidation())
+					{
+						const FHairStrandsCommonDatas::FHash SourceHash = LODGuidesDataSource.GetHash();
+						for (const FHairStrandsRootData& RootData : OutData.CardsRootDatas[CardsLODIt])
+						{
+							check(RootData.Hash == SourceHash);
+						}
+					}
 #else
 					const bool bIsValid = GroupData.Cards.LODs[CardsLODIt].IsValid();
 					const FHairStrandsBulkData& LODGuidesDataSource = GroupData.Cards.LODs[CardsLODIt].GuideBulkData;

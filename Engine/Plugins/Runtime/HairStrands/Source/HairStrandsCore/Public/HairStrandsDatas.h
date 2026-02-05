@@ -600,6 +600,21 @@ struct FHairStrandsCurves
 /** Hair strands datas that are stored on CPU */
 struct FHairStrandsCommonDatas
 {
+	struct FHash
+	{
+		uint64 PositionHash = 0;
+		uint64 CurveCountHash = 0;
+		uint64 CurveOffsetHash = 0;
+
+		bool operator==(const FHash& In) const
+		{
+			return 
+				In.PositionHash == PositionHash &&
+				In.CurveCountHash == CurveCountHash &&
+				In.CurveOffsetHash == CurveOffsetHash;
+		}
+	};
+
 	/* Get the total number of points */
 	uint32 GetNumPoints() const { return StrandsPoints.Num(); }
 
@@ -613,6 +628,8 @@ struct FHairStrandsCommonDatas
 	UE_API void Reset();
 
 	bool IsValid() const { return StrandsCurves.Num() > 0 && StrandsPoints.Num() > 0; }
+
+	FHash GetHash() const;
 
 	/** List of all the strands points */
 	FHairStrandsPoints StrandsPoints;
@@ -662,6 +679,9 @@ struct FHairStrandsBulkData : FHairStrandsBulkCommon
 		DataFlags_HasShuffledCurves = 0x80u,	// Curve data has been shuffled
 		DataFlags_HasExtraEndingPoint = 0x100u	// Curve contains an extra ending control point
 	};
+
+	static uint32 ConvertDataFlagsToHairStrandsFlags(uint32 In);
+	static uint32 ConvertDataFlagsFromHairStrandsFlags(uint32 In);
 
 	UE_API virtual void SerializeHeader(FArchive& Ar, UObject* Owner) override;
 	UE_API virtual uint32 GetResourceCount() const override;
@@ -719,6 +739,8 @@ struct FHairStrandsBulkData : FHairStrandsBulkCommon
 
 		// Coverage scale
 		TArray<float> CoverageScales;
+
+		FHairStrandsCommonDatas::FHash Hash;
 
 		// Data transcoding parameters
 		struct FTranscoding
@@ -954,6 +976,12 @@ struct FHairStrandsRootData
 
 	/* Number of control points */
 	uint32 PointCount = 0;
+
+	/** General flags (shuffled curve, extra ending point, ...) */
+	uint32 Flags = 0;
+
+	/** Source data's hash for validation */
+	FHairStrandsDatas::FHash Hash;
 };
 
 /* Bulk data for root resources (GPU resources are stored into FHairStrandsRootResources) */
@@ -973,6 +1001,7 @@ struct FHairStrandsRootBulkData : FHairStrandsBulkCommon
 #if !WITH_EDITORONLY_DATA
 	bool IsCookedBulkDataLoadedForCPUAccess() const;
 #endif
+	bool HasFlags(FHairStrandsBulkData::EDataFlags In) const { return !!(Header.Flags & In); }
 
 	struct FHeader
 	{		
@@ -982,6 +1011,8 @@ struct FHairStrandsRootBulkData : FHairStrandsBulkCommon
 		uint32 SampleCount = 0; 				// Number of samples used for the mesh interpolation
 		uint32 MeshSectionCount = 0;			// Number of section of the target mesh
 		uint32 UniqueTriangleCount = 0;			
+		uint32 Flags = 0;
+		FHairStrandsDatas::FHash Hash;
 		TArray<uint32> UniqueSectionIndices; 	// Store the mesh section indices which are relevant for this root LOD data
 
 		struct FStrides

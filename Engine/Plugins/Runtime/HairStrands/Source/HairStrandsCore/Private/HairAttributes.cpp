@@ -3,6 +3,7 @@
 #include "HairAttributes.h"
 #include "HairStrandsDefinitions.h"
 #include "HairStrandsDatas.h"
+#include "Hash/CityHash.h"
 
 namespace HairAttribute
 {
@@ -181,4 +182,13 @@ void FHairStrandsDatas::CopyCurve(const FHairStrandsDatas& In, FHairStrandsDatas
 	{
 		Out.StrandsCurves.CurvesMapping[OutIndex] = In.StrandsCurves.CurvesMapping.IsValidIndex(InIndex) ? In.StrandsCurves.CurvesMapping[InIndex] : InIndex;
 	}
+}
+
+FHairStrandsDatas::FHash FHairStrandsCommonDatas::GetHash() const
+{
+	FHairStrandsDatas::FHash Out;
+	Out.CurveCountHash 	= CityHash64WithSeed((const char*)StrandsCurves.CurvesCount.GetData(), StrandsCurves.CurvesCount.Num() * sizeof(uint16), Out.CurveCountHash);
+	Out.CurveOffsetHash = CityHash64WithSeed((const char*)StrandsCurves.CurvesOffset.GetData(), StrandsCurves.CurvesOffset.Num() * sizeof(uint32), Out.CurveOffsetHash);
+	Out.PositionHash 	= CityHash64WithSeed((const char*)StrandsPoints.PointsPosition.GetData(), StrandsPoints.PointsPosition.Num() * sizeof(FVector3f), Out.PositionHash);
+	return Out;
 }

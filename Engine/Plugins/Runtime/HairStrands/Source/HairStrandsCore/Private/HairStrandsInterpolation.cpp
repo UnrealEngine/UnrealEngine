@@ -64,7 +64,19 @@ static FAutoConsoleVariableRef CVarHairStrands_ScaleHairRadiusByTransform(TEXT("
 static int32 GVarHairStrands_AddDeformerStrandsDisplacement = 0;
 static FAutoConsoleVariableRef CVarHairStrands_AddDeformerStrandsDisplacement(TEXT("r.HairStrands.Strands.AddDeformerStrandsDisplacement"), GVarHairStrands_AddDeformerStrandsDisplacement, TEXT("Add the deformer displacement to the current position. If set to 0 the deformer position will overwrite the deformed one"));
 
+static int32 GVarHairStrands_BindingDataValidation = 1;
+static FAutoConsoleVariableRef CVarVarHairStrands_BindingDataValidation(TEXT("r.HairStrands.Strands.BindingDataValidation"), GVarHairStrands_BindingDataValidation, TEXT("Add binding data validation at runtime (for debugging purpose)"));
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool GetHairStrandsBindingDataValidation()
+{
+	#if WITH_EDITORONLY_DATA
+	return GVarHairStrands_BindingDataValidation > 0;
+	#else
+	return false;
+	#endif
+}
 
 uint32 GetHairStrandsForceSingleGuideInterpolation()
 {
@@ -611,6 +623,9 @@ void AddHairStrandsInterpolationPass(
 	const FHairGroupInstance* Instance,
 	const uint32 VertexCount,
 	const uint32 CurveCount,
+	const FHairStrandsRestResource* RenRestResource,
+	const FHairStrandsRestResource* SimRestResource,
+	const bool bSimDataValid,
 	const uint32 MaxPointPerCurve,
 	const int32 MeshLODIndex,
 	const float HairLengthScale,
@@ -694,6 +709,11 @@ void AddHairStrandsInterpolationPass(
 		{
 			Parameters->SimRootDeformedPositionBuffer = RegisterAsSRV(GraphBuilder, Sim_DeformedLODDatas.GetDeformedUniqueTrianglePositionBuffer(DeformedFrame));
 		}
+
+		if (bSimDataValid && GetHairStrandsBindingDataValidation())
+		{
+			check(SimRestResource->BulkData.Header.Hash == Sim_RestLODDatas.GetBulkData().Header.Hash);
+		}
 	}
 
 	// Strands
@@ -708,6 +728,11 @@ void AddHairStrandsInterpolationPass(
 		}
 		{
 			Parameters->RenRootDeformedPositionBuffer = RegisterAsSRV(GraphBuilder, Ren_DeformedLODDatas.GetDeformedUniqueTrianglePositionBuffer(DeformedFrame));
+		}
+
+		if (GetHairStrandsBindingDataValidation())
+		{
+			check(RenRestResource->BulkData.Header.Hash == Ren_RestLODDatas.GetBulkData().Header.Hash);
 		}
 	}
 
