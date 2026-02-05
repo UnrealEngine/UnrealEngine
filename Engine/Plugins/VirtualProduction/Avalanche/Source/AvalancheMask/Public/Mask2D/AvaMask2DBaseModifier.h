@@ -260,7 +260,7 @@ protected:
 
 	/** Cached actor data to apply/restore */
 	UE_DEPRECATED(5.8, "ActorData has been deprecated. Material Container State is used instead.")
-	UPROPERTY(DuplicateTransient, meta=(DeprecatedProperty))
+	UPROPERTY(NonPIEDuplicateTransient, meta=(DeprecatedProperty))
 	TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData> ActorData_DEPRECATED;
 
 	/** Reference to the last resolved canvas name, as stored in CanvasWeak */
