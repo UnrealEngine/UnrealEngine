@@ -336,6 +336,8 @@ protected:
 	UE_API virtual void Shutdown() override;
 		
 	FDeviceButtonState OnGetButtonStateFallback(const FKey& Key) const;
+	
+	void UpdateMousePosition(FEditorViewportClient* InViewportClient, FViewport* InViewport, int32 X, int32 Y);
 
 	/** Input event instance used to keep track of various button states, etc, that we cannot directly query on-demand */
 	FInputDeviceState CurrentMouseState;
