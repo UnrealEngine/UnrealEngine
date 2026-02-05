@@ -52,7 +52,7 @@ struct VTask : VValueObject
 	TWriteBarrier<VTaskGroup> TaskGroup;
 
 	// To be run on resume or unwind. May point back to the resumer.
-	TWriteBarrier<VTaskNativeHook> NativeDefer;
+	TWriteBarrier<VTaskNativeHook> NativeDefers;
 
 	// Currently tracked suspended native Await() calls.
 	// Invoked in FIFO order when this task completes.
@@ -190,23 +190,23 @@ struct VTask : VValueObject
 		requires(!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)
 	AUTORTFM_DISABLE void Defer(FAllocationContext Context, FunctorType&& Func)
 	{
-		V_DIE_IF(NativeDefer);
-
-		NativeDefer.SetTransactionally(Context, VTaskNativeHook::New(Context, Forward<FunctorType>(Func)));
+		VTaskNativeHook& NewDefers = VTaskNativeHook::New(Context, Forward<FunctorType>(Func));
+		NewDefers.Next.SetTransactionally(Context, NativeDefers.Get());
+		NativeDefers.SetTransactionally(Context, NewDefers);
 	}
 
 	template <typename FunctorType>
 		requires(!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)
 	AUTORTFM_DISABLE void DeferOpen(FAllocationContext Context, FunctorType&& Func)
 	{
-		V_DIE_IF(NativeDefer);
-
-		NativeDefer.SetTransactionally(Context, VTaskNativeHook::NewOpen(Context, Forward<FunctorType>(Func)));
+		VTaskNativeHook& NewDefers = VTaskNativeHook::NewOpen(Context, Forward<FunctorType>(Func));
+		NewDefers.Next.SetTransactionally(Context, NativeDefers.Get());
+		NativeDefers.SetTransactionally(Context, NewDefers);
 	}
 
 	void ClearDefer()
 	{
-		NativeDefer.ResetTransactionally();
+		NativeDefers.ResetTransactionally();
 	}
 
 	template <

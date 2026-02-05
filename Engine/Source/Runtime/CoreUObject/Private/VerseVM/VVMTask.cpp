@@ -291,12 +291,13 @@ void VTask::TerminateRecursively(FAllocationContext Context)
 
 	// If anything was awaiting this task's completion, now is the time!
 	// These loops are structured similarly to ExecNativeDefer and ExecNativeAwaits, but the hooks are invoked non-transactionally.
-	if (NativeDefer)
+	while (NativeDefers)
 	{
-		VTaskNativeHook& Hook = *NativeDefer;
-		NativeDefer.Reset();
+		VTaskNativeHook& Hook = *NativeDefers;
+		NativeDefers.Set(Context, Hook.Next.Get());
 		Hook.Invoke(Context, this);
 	}
+	NativeDefers.Reset();
 	while (NativeAwaitsHead)
 	{
 		VTaskNativeHook& Hook = *NativeAwaitsHead;
@@ -344,10 +345,10 @@ void VTask::Await(FAllocationContext Context, VTaskNativeHook& Hook)
 
 void VTask::ExecNativeDefer(FAllocationContext Context)
 {
-	if (NativeDefer)
+	while (NativeDefers)
 	{
-		VTaskNativeHook& Hook = *NativeDefer;
-		NativeDefer.ResetTransactionally();
+		VTaskNativeHook& Hook = *NativeDefers;
+		NativeDefers.SetTransactionally(Context, Hook.Next.Get());
 		Hook.InvokeTransactionally(Context, this);
 	}
 }
@@ -415,7 +416,7 @@ void VTask::VisitReferencesImpl(TVisitor& Visitor)
 
 	Visitor.Visit(TaskGroup, TEXT("TaskGroup"));
 
-	Visitor.Visit(NativeDefer, TEXT("NativeDefer"));
+	Visitor.Visit(NativeDefers, TEXT("NativeDefers"));
 	Visitor.Visit(NativeAwaitsHead, TEXT("NativeAwaitsHead"));
 	Visitor.Visit(NativeAwaitsTail, TEXT("NativeAwaitsTail"));
 
