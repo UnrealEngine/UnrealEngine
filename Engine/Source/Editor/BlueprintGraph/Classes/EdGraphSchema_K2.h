@@ -1299,6 +1299,7 @@ private:
 
 	static UE_API const UScriptStruct* VectorStruct;
 	static UE_API const UScriptStruct* Vector3fStruct;
+	static UE_API const UScriptStruct* Vector2DStruct;
 	static UE_API const UScriptStruct* RotatorStruct;
 	static UE_API const UScriptStruct* TransformStruct;
 	static UE_API const UScriptStruct* LinearColorStruct;
