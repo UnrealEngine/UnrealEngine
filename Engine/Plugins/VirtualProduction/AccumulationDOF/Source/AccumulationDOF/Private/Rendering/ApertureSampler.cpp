@@ -975,7 +975,10 @@ bool UApertureSampler::ComputeProjectionMatrix(
 		}
 	}
 
-	const float NearCm = GNearClippingPlane;
+	FMinimalViewInfo CameraView;
+	CineCam->GetCameraView(0.0f, CameraView);
+
+	const float NearCm = CameraView.GetFinalPerspectiveNearClipPlane();
 	const float FarCm = NearCm;  // Infinite far plane
 
 	// Apply overscan to sensor dimensions (expands frustum to capture overscanned region)
