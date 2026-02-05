@@ -902,11 +902,6 @@ UClass* GetClass(FRemoteObjectId ObjectId, ERemoteObjectGetClassBehavior GetClas
 	return nullptr;
 }
 
-FRemoteObjectStub* DebugFindRemoteObjectStub(FRemoteObjectId ObjectId)
-{
-	return UE::RemoteObject::Private::FindRemoteObjectStub(ObjectId);
-}
-
 bool IsTransactionallyPostMigratingObjects()
 {
 	return UE::RemoteObject::Private::GIsTransactionallyPostMigratingObjects;
@@ -1516,6 +1511,20 @@ COREUOBJECT_API UE::RemoteObject::Handle::FRemoteObjectStub* DebugFindRemoteObje
 	}
 
 	FRemoteObjectId ObjId { Object };
+	return UE::RemoteObject::Private::ObjectMaps->FindStub(ObjId);
+}
+
+/**
+ * Put this in a Debug Watch Window to get the FRemoteObjectStub of a given ObjectId.
+ * e.g. DebugFindRemoteObjectStub(2,123)
+ */
+COREUOBJECT_API UE::RemoteObject::Handle::FRemoteObjectStub* DebugFindRemoteObjectStub(uint32 ServerId, uint64 SerialNumber)
+{
+	// Sanitize inputs
+	ServerId = (ServerId <= MAX_REMOTE_OBJECT_SERVER_ID) ? ServerId : 0;
+	SerialNumber = (SerialNumber <= MAX_REMOTE_OBJECT_SERIAL_NUMBER) ? SerialNumber : 0;
+
+	const FRemoteObjectId ObjId { FRemoteServerId::FromIdNumber(ServerId), SerialNumber };
 	return UE::RemoteObject::Private::ObjectMaps->FindStub(ObjId);
 }
 
