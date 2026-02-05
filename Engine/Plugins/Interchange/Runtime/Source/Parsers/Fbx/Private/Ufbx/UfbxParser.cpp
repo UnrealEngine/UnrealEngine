@@ -652,7 +652,7 @@ bool FUfbxParser::FetchAnimationBakeTransformPayload(const TArray<UE::Interchang
 		{
 			const FSkeletalAnimationPayloadContext& SkeletalAnimationPayloadContext = PayloadContexts.GetAnimation(*PayloadContext);
 			FAnimationPayloadData PayloadData = FAnimationPayloadData(SkeletalAnimationPayloadContext.NodeUid, PayloadQuery.PayloadKey);
-			FUfbxAnimation::FetchSkinnedAnimation(PayloadQuery, SkeletalAnimationPayloadContext, PayloadData);
+			FUfbxAnimation::FetchSkinnedAnimation(Scene, PayloadQuery, SkeletalAnimationPayloadContext, PayloadData);
 
 			FString QueryHashString = PayloadQuery.GetHashString();
 
