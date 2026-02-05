@@ -50,7 +50,7 @@ void FSceneStateTask::PostEditChange(UE::SceneState::FTaskEditChange& InEditChan
 {
 	if (InTaskInstance.IsValid())
 	{
-		OnPostEditChange(InEditChange, InTaskInstance);
+		OnPostTaskEditChange(InEditChange, InTaskInstance);
 	}
 }
 #endif

@@ -155,7 +155,12 @@ protected:
 	 * Called when a property within a task has changed
 	 * @see PostEditChange
 	 */
-	virtual void OnPostEditChange(UE::SceneState::FTaskEditChange& InEditChange, FStructView InTaskInstance) const
+	virtual void OnPostTaskEditChange(UE::SceneState::FTaskEditChange& InEditChange, FStructView InTaskInstance)
+	{
+	}
+
+	/** DEPRECATED 5.8, "Use OnPostTaskEditChange() that is non-const instead */
+	virtual void OnPostEditChange(UE::SceneState::FTaskEditChange& InEditChange, FStructView InTaskInstance) const final
 	{
 	}
 #endif

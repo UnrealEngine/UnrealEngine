@@ -19,12 +19,11 @@ const UScriptStruct* FSceneStateSpawnActorTask::OnGetTaskInstanceType() const
 	return FInstanceDataType::StaticStruct();
 }
 
-void FSceneStateSpawnActorTask::OnPostEditChange(UE::SceneState::FTaskEditChange& InEditChange, FStructView InTaskInstance) const
+void FSceneStateSpawnActorTask::OnPostTaskEditChange(UE::SceneState::FTaskEditChange& InEditChange, FStructView InTaskInstance)
 {
 	using namespace UE::SceneState;
 
-	if (InEditChange.ChangedObject == ETaskObjectType::Task
-		&& InEditChange.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FSceneStateSpawnActorTask, ActorClass))
+	if (InEditChange.IsTaskChange() && InEditChange.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FSceneStateSpawnActorTask, ActorClass))
 	{
 		UpdateActorTemplate(InEditChange.Outer, InTaskInstance);
 	}
