@@ -13,7 +13,6 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"Engine",
 					"DeveloperSettings",
-					"Settings",
 					"MovieScene",
 					"MovieSceneTracks",
 					"AnimGraphRuntime",
@@ -30,6 +29,11 @@ namespace UnrealBuildTool.Rules
 					"MovieSceneTracks",
 				}
 			);
+
+			if (Target.bBuildDeveloperTools)
+			{
+				PrivateDependencyModuleNames.Add("Settings");
+			}
 
 			if (Target.bBuildWithEditorOnlyData && Target.bBuildEditor)
 			{

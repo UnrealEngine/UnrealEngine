@@ -4,9 +4,12 @@
 
 #include "AnimNode_SequencerMixerTarget.h"
 #include "MovieSceneAnimMixerSettings.h"
-#include "ISettingsModule.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
+
+#if WITH_UNREAL_DEVELOPER_TOOLS
+#include "ISettingsModule.h"
+#endif
 
 DEFINE_LOG_CATEGORY(LogMovieSceneAnimMixer);
 
@@ -25,6 +28,7 @@ namespace UE::MovieScene
 
 void FMovieSceneAnimMixerModule::StartupModule()
 {
+#if WITH_UNREAL_DEVELOPER_TOOLS
 	ISettingsModule& SettingsModule = FModuleManager::Get().LoadModuleChecked<ISettingsModule>("Settings");
 	
 	SettingsModule.RegisterSettings("Plugins", "Animation", "AnimMixer",
@@ -32,6 +36,7 @@ void FMovieSceneAnimMixerModule::StartupModule()
 		LOCTEXT("RuntimeSettingsDescription", "Configure project settings relating to the Anim Mixer Plugin"),
 		GetMutableDefault<UMovieSceneAnimMixerSettings>()
 	);
+#endif
 
 	CVarDefaultAnimNextInjectionSite->Set(*GetMutableDefault<UMovieSceneAnimMixerSettings>()->DefaultInjectionSite.ToString(), ECVF_SetByProjectSetting);
 	
