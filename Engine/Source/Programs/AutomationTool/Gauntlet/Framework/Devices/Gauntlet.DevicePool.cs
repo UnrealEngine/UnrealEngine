@@ -644,6 +644,7 @@ namespace Gauntlet
 					{
 						string[] DevicesList = InputReference.Split(',');
 
+						int UserDeviceIndex = 0;
 						foreach (string DeviceRef in DevicesList)
 						{
 
@@ -691,7 +692,8 @@ namespace Gauntlet
 							Def.Name = DeviceAddress;
 							Def.Platform = DevicePlatform;
 							Def.Model = Model;
-							UnprovisionedDevices.Add(Def);
+							UnprovisionedDevices.Insert(UserDeviceIndex, Def); // add user-specified devices at the start of the list so they are given priority
+							UserDeviceIndex++;
 						}
 					}
 				}

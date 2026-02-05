@@ -32,23 +32,65 @@ public static class RemoteWinSupport
 	public static readonly string DeviceType = "RemoteWin";
 	private static string WdRemotePath => Environment.ExpandEnvironmentVariables("%LocalAppData%\\Microsoft\\WinGet\\Links\\wdRemote.exe");
 
-	public static List<DeviceInfo> GetDevices(UnrealTargetPlatform Platform)
+	public static bool IsAvailable()
 	{
-		List<DeviceInfo> Devices = [];
+		return File.Exists(WdRemotePath);
+	}
+
+	public static bool IsRemoteDevice( string DeviceName, UnrealTargetPlatform Platform )
+	{
+		return GetAllRemoteDeviceNames(Platform).Contains(DeviceName);
+	}
+	
+	public static List<string> GetAllRemoteDeviceNames(UnrealTargetPlatform Platform)
+	{
+		List<string> Result = [];
 
 		// read device names from the engine ini. must already be paired
 		// best place is %LOCALAPPDATA%\Unreal Engine\Engine\Config\UserEngine.ini
 		ConfigHierarchy EngineConfig = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, null, Platform);
 		if (EngineConfig.GetArray("RemoteWin", "DeviceNames", out List<string> DeviceNames))
 		{
-			foreach (string DeviceName in DeviceNames)
-			{
-				string SoftwareVersion = Environment.OSVersion.Version.ToString(); // NB. this is the local version, not the remote
-				Devices.Add(new DeviceInfo(Platform, DeviceName, DeviceName, SoftwareVersion, DeviceType, true, true));
-			}
+			Result.AddRange(DeviceNames);
+		}
+
+		return Result;
+	}
+
+	public static List<DeviceInfo> GetDevices(UnrealTargetPlatform Platform)
+	{
+		List<DeviceInfo> Devices = [];
+
+		foreach (string DeviceName in GetAllRemoteDeviceNames(Platform))
+		{
+			string SoftwareVersion = Environment.OSVersion.Version.ToString(); // NB. this is the local version, not the remote
+			Devices.Add(new DeviceInfo(Platform, DeviceName, DeviceName, SoftwareVersion, DeviceType, true, true));
 		}
 
 		return Devices;
+	}
+
+	public static bool Deploy( string DeviceName, string SourcePath, string DestinationPath )
+	{
+		return RunWdRemote($"/action:deploy /source:{StringUtils.QuoteArgument(SourcePath)} /destination:{StringUtils.QuoteArgument(DestinationPath)}", DeviceName);
+	}
+
+	public static bool Run(string DeviceName, string RemoteExecutablePath, string ClientCmdLine)
+	{
+		// escape all quotes
+		// @fixme: this is only necessary because we're using wdremote.exe who's /args needs a quoted string. 
+		//         this will break if ClientCmdLine already contains escaped quotes!
+		ClientCmdLine = ClientCmdLine.Replace("\"", "\\\"");
+
+		RemoteExecutablePath = StringUtils.QuoteArgument(RemoteExecutablePath);
+		RemoteExecutablePath = RemoteExecutablePath.Replace('/', '\\');
+
+		return RunWdRemote($"/action:launch /path:{RemoteExecutablePath} /args:\"{ClientCmdLine}\"", DeviceName);
+	}
+
+	public static bool Kill(string DeviceName)
+	{
+		return RunWdRemote("/action:terminate", DeviceName);
 	}
 
 	public static bool Deploy(UnrealTargetPlatform Platform, ProjectParams Params, DeploymentContext SC)
@@ -66,7 +108,7 @@ public static class RemoteWinSupport
 				string SourcePath = SC.StageDirectory.FullName;
 				string DestinationPath = GetDestinationRoot(Platform, Params);
 
-				if (!RunWdRemote($"/action:deploy /source:{StringUtils.QuoteArgument(SourcePath)} /destination:{StringUtils.QuoteArgument(DestinationPath)}", DeviceName))
+				if (!Deploy(DeviceName, SourcePath, DestinationPath))
 				{
 					throw new AutomationException("Remote deployment to {0} failed", Params.Devices[0]);
 				}
@@ -93,7 +135,7 @@ public static class RemoteWinSupport
 				string DeviceName = GetTargetDeviceName(Device);
 				string ExecutablePath = GetRemoteExecutablePath(Platform, ClientApp, Params);
 
-				if (!RunWdRemote($"/action:launch /path:{StringUtils.QuoteArgument(ExecutablePath)} /args:\"{ClientCmdLine}\"", DeviceName))
+				if (!Run(DeviceName, ExecutablePath, ClientCmdLine))
 				{
 					throw new AutomationException("Remote launch on {0} failed", Device);
 				}
@@ -175,11 +217,6 @@ public static class RemoteWinSupport
 		RemoveParam("-project=", bOnlyIfUsingAbsolutePath:true);
 		RemoveParam("-abslog=");
 
-		// escape all quotes
-		// @fixme: this is only necessary because we're using wdremote.exe who's /args needs a quoted string. 
-		//         this will break if ClientCmdLine already contains escaped quotes!
-		ClientCmdLine = ClientCmdLine.Replace("\"", "\\\"");
-
 		return ClientCmdLine;
 	}
 
@@ -260,7 +297,7 @@ public static class RemoteWinSupport
 
 		public void StopProcess(bool KillDescendants = true)
 		{
-			RemoteWinSupport.RunWdRemote("/action:terminate", DeviceName);
+			Kill(DeviceName);
 		}
 
 		public bool HasExited => true; // @todo: cannot monitor the remote process yet. assume it has terminated so launching doesn't get stuck waiting indefinitely

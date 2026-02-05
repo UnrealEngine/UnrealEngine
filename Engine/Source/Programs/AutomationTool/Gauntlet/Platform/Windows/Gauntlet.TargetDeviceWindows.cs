@@ -481,6 +481,11 @@ namespace Gauntlet
 
 		public ITargetDevice CreateDevice(string InRef, string InCachePath, string InParam = null)
 		{
+			if (RemoteWinSupport.IsRemoteDevice(InRef, UnrealTargetPlatform.Win64))
+			{
+				return new TargetDeviceRemoteWin(InRef, InCachePath, UnrealTargetPlatform.Win64);
+			}
+
 			return new TargetDeviceWindows(InRef, InCachePath);
 		}
 	}
