@@ -891,7 +891,7 @@ void ULandscapeEditorObject::RefreshImportLayersList(bool bRefreshFromTarget, bo
 	else
 	{
 		Material = NewLandscape_Material.Get();
-		LayerNames = ALandscapeProxy::GetLayersFromMaterial(Material);
+		LayerNames = UE::Landscape::RetrieveTargetLayerNamesFromMaterial(Material);
 	}
 
 	TArray<FLandscapeImportLayer>& LandscapeLayers = bRefreshFromTarget ? ImportLandscape_Layers : NewLandscape_Layers;

@@ -1081,6 +1081,12 @@ public:
 	/** Returns the components's LandscapeHoleMaterial, or the Component's OverrideLandscapeHoleMaterial if set */
 	LANDSCAPE_API UMaterialInterface* GetLandscapeHoleMaterial() const;
 
+	/**
+	 * Retrieve the list of all materials that might be used by this landscape component (LandscapeMaterial, LandscapeHoleMaterial, etc.)
+	 * @param OutMaterials list of unique materials retrieved. The materials found will be appended to the list
+	 */
+	LANDSCAPE_API void RetrieveAllLandscapeMaterials(TSet<UMaterialInterface*>& OutMaterials) const;
+
 	FBox ComputeApproximateBounds();
 
 #if WITH_EDITOR

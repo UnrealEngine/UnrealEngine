@@ -1123,6 +1123,20 @@ UMaterialInterface* ULandscapeComponent::GetLandscapeHoleMaterial() const
 	return nullptr;
 }
 
+void ULandscapeComponent::RetrieveAllLandscapeMaterials(TSet<UMaterialInterface*>& OutMaterials) const
+{
+	if (UMaterialInterface* Material = GetLandscapeMaterial(); 
+		Material && (Material != UMaterial::GetDefaultMaterial(MD_Surface)))
+	{
+		OutMaterials.Add(Material);
+	}
+	if (UMaterialInterface* Material = GetLandscapeHoleMaterial();
+		Material && (Material != UMaterial::GetDefaultMaterial(MD_Surface)))
+	{
+		OutMaterials.Add(Material);
+	}
+}
+
 #if WITH_EDITOR
 bool ULandscapeComponent::IsLandscapeHoleMaterialValid() const
 {
@@ -5229,6 +5243,31 @@ UMaterialInterface* ALandscapeStreamingProxy::GetLandscapeHoleMaterial() const
 	//  potentially returns an invalid material depending on whether ALandscape is loaded. 
 
 	return nullptr;
+}
+
+void ALandscapeProxy::RetrieveAllLandscapeMaterials(TSet<UMaterialInterface*>& OutMaterials) const
+{
+	// Retrieve the materials specified in the proxy or its parent landscape (for a streaming proxy)
+	if (UMaterialInterface* Material = GetLandscapeMaterial();
+		Material && (Material != UMaterial::GetDefaultMaterial(MD_Surface)))
+	{
+		OutMaterials.Add(Material);
+	}
+
+	if (UMaterialInterface* Material = GetLandscapeHoleMaterial();
+		Material && (Material != UMaterial::GetDefaultMaterial(MD_Surface)))
+	{
+		OutMaterials.Add(Material);
+	}
+
+	// Also retrieve the materials from the components, as they may override the proxy's materials : 
+	for (ULandscapeComponent* Component : LandscapeComponents)
+	{
+		if (Component != nullptr)
+		{
+			Component->RetrieveAllLandscapeMaterials(OutMaterials);
+		}
+	}
 }
 
 #if WITH_EDITOR

@@ -1071,22 +1071,11 @@ bool ALandscapeProxy::GetReferencedContentObjects(TArray<UObject*>& Objects) con
 {
 	Super::GetReferencedContentObjects(Objects);
 
-	if (LandscapeMaterial != nullptr)
+	TSet<UMaterialInterface*> LandscapeMaterials;
+	RetrieveAllLandscapeMaterials(LandscapeMaterials);
+	for (UMaterialInterface* Material : LandscapeMaterials)
 	{
-		Objects.AddUnique(LandscapeMaterial);
-	}
-
-	for (const FLandscapePerLODMaterialOverride& LODOverrideMaterial : PerLODOverrideMaterials)
-	{
-		if (LODOverrideMaterial.Material != nullptr)
-		{
-			Objects.AddUnique(LODOverrideMaterial.Material);
-		}
-	}
-
-	if (LandscapeHoleMaterial != nullptr)
-	{
-		Objects.AddUnique(LandscapeHoleMaterial);
+		Objects.AddUnique(Material);
 	}
 
 	return true;
@@ -3083,53 +3072,27 @@ struct FHeightmapInfo
 	TArray<FColor*> HeightmapTextureMipData;
 };
 
+// Deprecated
 const TArray<FName> ALandscapeProxy::GetLayersFromMaterial(UMaterialInterface* MaterialInterface)
 {
-	if (MaterialInterface)
-	{
-		const FMaterialCachedExpressionData& CachedExpressionData = MaterialInterface->GetCachedExpressionData();
-		if (CachedExpressionData.EditorOnlyData)
-		{
-			TArray<FName> LayerNames = CachedExpressionData.EditorOnlyData->LandscapeLayerNames;
-			LayerNames.RemoveAll([](const FName& Name)
-			{
-				return Name.IsNone();
-			});
-
-			return LayerNames;
-		}
-	}
-	return FMaterialCachedExpressionEditorOnlyData::EmptyData.LandscapeLayerNames;
+	return UE::Landscape::RetrieveTargetLayerNamesFromMaterial(MaterialInterface);
 }
 
+// Deprecated
 const TArray<FName> ALandscapeProxy::GetLayersFromMaterial() const
 {
-	return GetLayersFromMaterial(LandscapeMaterial);
+	return RetrieveTargetLayerNamesFromMaterials();
 }
 
 TArray<FName> ALandscapeProxy::RetrieveTargetLayerNamesFromMaterials() const
 {
+	TSet<UMaterialInterface*> LandscapeMaterials;
+	RetrieveAllLandscapeMaterials(LandscapeMaterials);
+
 	TSet<FName> LayerNames;
-	LayerNames.Append(GetLayersFromMaterial());
-
-	for (int32 ComponentIndex = 0; ComponentIndex < LandscapeComponents.Num(); ComponentIndex++)
+	for (UMaterialInterface* Material : LandscapeMaterials)
 	{
-		const ULandscapeComponent* Component = LandscapeComponents[ComponentIndex];
-
-		// Add layers from per-component override materials
-		if ((Component != nullptr) && (Component->OverrideMaterial != nullptr))
-		{
-			LayerNames.Append(GetLayersFromMaterial(Component->OverrideMaterial));
-
-			// Hole Override material
-			LayerNames.Append(GetLayersFromMaterial( Component->OverrideHoleMaterial));
-				
-			// LOD Materials
-			for(const FLandscapePerLODMaterialOverride& OverrideMaterial : Component->GetPerLODOverrideMaterials())
-			{
-				LayerNames.Append(GetLayersFromMaterial(OverrideMaterial.Material));	
-			}
-		}
+		LayerNames.Append(UE::Landscape::RetrieveTargetLayerNamesFromMaterial(Material));
 	}
 	return LayerNames.Array();
 }

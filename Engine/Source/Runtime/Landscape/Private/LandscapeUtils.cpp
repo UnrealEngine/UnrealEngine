@@ -21,6 +21,7 @@
 #include "Editor/UnrealEdEngine.h"
 #include "EditorDirectories.h"
 #include "Engine/Texture2D.h"
+#include "MaterialCachedData.h"
 #include "MaterialDomain.h"
 #include "LandscapeComponent.h"
 #include "LandscapeMaterialInstanceConstant.h"
@@ -567,6 +568,24 @@ bool DeleteActors(const TArray<AActor*>& InActorsToDelete, UWorld* InWorld, bool
 	}
 
 	return bSuccess;
+}
+
+TArray<FName> RetrieveTargetLayerNamesFromMaterial(UMaterialInterface* InMaterial)
+{
+	TArray<FName> LayerNames;
+	if (InMaterial)
+	{
+		const FMaterialCachedExpressionData& CachedExpressionData = InMaterial->GetCachedExpressionData();
+		if (CachedExpressionData.EditorOnlyData)
+		{
+			LayerNames = CachedExpressionData.EditorOnlyData->LandscapeLayerNames;
+			LayerNames.RemoveAll([](const FName& Name)
+				{
+					return Name.IsNone();
+				});
+		}
+	}
+	return LayerNames;
 }
 
 #endif // WITH_EDITOR

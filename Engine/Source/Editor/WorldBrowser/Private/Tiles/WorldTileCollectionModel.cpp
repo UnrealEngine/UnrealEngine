@@ -46,6 +46,7 @@
 #include "LandscapeMeshProxyComponent.h"
 #include "LandscapeFileFormatInterface.h"
 #include "LandscapeEditorModule.h"
+#include "LandscapeUtils.h"
 #include "IMeshReductionManagerModule.h"
 #include "IMeshMergeUtilities.h"
 #include "MeshMergeModule.h"
@@ -599,7 +600,7 @@ void FWorldTileCollectionModel::FillWeightmapsSubMenu(FMenuBuilder& InMenuBuilde
 		auto TileModel = StaticCastSharedPtr<FWorldTileModel>(LevelModel);
 		if (TileModel->IsLandscapeBased())
 		{
-			TArray<FName> Layers = ALandscapeProxy::GetLayersFromMaterial(TileModel->GetLandscape()->LandscapeMaterial);
+			TArray<FName> Layers = UE::Landscape::RetrieveTargetLayerNamesFromMaterial(TileModel->GetLandscape()->LandscapeMaterial);
 			for (FName LayerName : Layers)
 			{
 				LayerNames.AddUnique(LayerName);

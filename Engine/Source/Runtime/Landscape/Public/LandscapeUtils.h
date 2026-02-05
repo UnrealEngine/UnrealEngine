@@ -355,6 +355,15 @@ LANDSCAPE_API FString ConvertTargetLayerNamesToString(const TArrayView<const FNa
  */
 LANDSCAPE_API bool DeleteActors(const TArray<AActor*>& InActorsToDelete, UWorld* InWorld, bool bInAllowUI);
 
+
+/**
+ * Analyzes the material's material expressions and return the landscape target layer names declared in them
+ * @param InMaterial the material to analyze
+ * 
+ * @return the list of unique target layer names declared in that material
+ */
+LANDSCAPE_API TArray<FName> RetrieveTargetLayerNamesFromMaterial(UMaterialInterface* InMaterial);
+
 #endif // WITH_EDITOR
 
 /** Helper to sort ALandscapeProxy actors by their section base. Compares X axis values by default and Y values if needed */
