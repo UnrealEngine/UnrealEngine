@@ -209,7 +209,6 @@ namespace BuildGraph.Tasks
 				IProcessResult result = CommandUtils.Run(symbolDumperExeForFile, dumpSymsArgs, null, CommandUtils.ERunOptions.AppMustExist, null, FilterSpew, null, workingDirectory);
 				if (result.ExitCode == 0)
 				{
-					StringBuilder processedSymbols = null;
 					if (bUseRadSym)
 					{
 						// rad dumper outputs to a file, we thunk to a custom exe to do symbol munging for speed.
@@ -221,31 +220,20 @@ namespace BuildGraph.Tasks
 					}
 					else
 					{
+						// Use streaming approach to avoid 2GB string limitation
+						// Read directly from the process output without materializing it as a string
 						try
 						{
-							// Process the symbols
-							using (StringReader reader = new StringReader(result.Output))
+							using (StringBuilderReader reader = result.GetOutputReader())
 							{
-								ProcessSymbols(reader, out processedSymbols);
-							}
-						}
-						catch (OutOfMemoryException)
-						{
-							// If we catch an OOM, it is too large to turn into a string.
-							// Write to a file and then load it into a string.
-							string tempFileName = Path.Combine(Path.GetTempPath(), Path.GetTempFileName());
-							FileReference symbolFile = (result as ProcessResult).WriteOutputToFile(tempFileName);
-
-							try
-							{
-								using (StreamReader reader = new StreamReader(symbolFile.FullName))
+								if (reader != null)
 								{
-									ProcessSymbols(reader, out processedSymbols);
+									using (StreamWriter writer = new StreamWriter(symbolFileName))
+									{
+										ProcessSymbols(reader, writer);
+										symbolFiles.Add(new FileReference(symbolFileName));
+									}
 								}
-							}
-							finally
-							{
-								FileReference.Delete(symbolFile);
 							}
 						}
 						catch (Exception ex)
@@ -253,15 +241,6 @@ namespace BuildGraph.Tasks
 							// There was a problem generating symbols with the dump_syms tool
 							throw new AutomationException($"Symbol generation failed: Error Generating Symbols for {symbolFileName}, Error: {ExceptionUtils.FormatException(ex)}");
 						}
-					}
-
-					if (processedSymbols != null && processedSymbols.Length > 0)
-					{
-						using (StreamWriter writer = new StreamWriter(symbolFileName))
-						{
-							writer.Write(processedSymbols);
-						}
-						symbolFiles.Add(new FileReference(symbolFileName));
 					}
 				}
 				else
@@ -292,26 +271,23 @@ namespace BuildGraph.Tasks
 		/// Processes the raw symbol dump
 		/// </summary>
 
-		static bool ProcessSymbols(TextReader reader, out StringBuilder processedSymbols)
+		static bool ProcessSymbols(StringBuilderReader reader, TextWriter writer)
 		{
 			char[] fieldSeparator = { ' ' };
 			string rootDirectory = CommandUtils.ConvertSeparators(PathSeparator.Slash, Unreal.RootDirectory.FullName).TrimEnd('/');
 
-			processedSymbols = new StringBuilder();
-
-			string line;
 			bool bSawModule = false;
-			while ((line = reader.ReadLine()) != null)
+			while (reader.ReadLine(out ReadOnlySpan<char> lineSpan))
 			{
-				if (line.Contains(" = ", StringComparison.InvariantCulture))
+				if (lineSpan.Contains(" = ", StringComparison.InvariantCulture))
 				{
-					Logger.LogInformation("{Text}", line);
+					Logger.LogInformation("{Text}", lineSpan.ToString());
 					continue;
 				}
 				// Ignore any output from symbol dump before MODULE, these may included erroneous warnings, etc
 				if (!bSawModule)
 				{
-					if (!line.StartsWith("MODULE", StringComparison.InvariantCulture))
+					if (!lineSpan.StartsWith("MODULE", StringComparison.InvariantCulture))
 					{
 						continue;
 					}
@@ -319,30 +295,35 @@ namespace BuildGraph.Tasks
 					bSawModule = true;
 				}
 
-				string newLine = line;
-
 				// Process source reference FILE blocks
-				if (line.StartsWith("FILE", StringComparison.InvariantCulture))
+				if (lineSpan.StartsWith("FILE", StringComparison.InvariantCulture))
 				{
+					// Convert to string only for FILE lines that need processing
+					string line = lineSpan.ToString();
 					string[] fields = line.Split(fieldSeparator, 3);
 
-					string fileName = CommandUtils.ConvertSeparators(PathSeparator.Slash, fields[2]);
-
-					// If the file exists locally, and is within the root, convert path
-					if (File.Exists(fileName) && fileName.StartsWith(rootDirectory, StringComparison.OrdinalIgnoreCase))
+					// Check we got all the expected fields
+					if (fields.Length == 3)
 					{
-						// Restore proper filename case on Windows (the symbol dump filenames are all lowercase)
-						if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
-						{
-							fileName = FileUtils.FindCorrectCase(new FileInfo(fileName)).FullName;
-						}
+						string fileName = CommandUtils.ConvertSeparators(PathSeparator.Slash, fields[2]);
 
-						// Shave off the root directory
-						newLine = String.Format("FILE {0} {1}", fields[1], fileName.Substring(rootDirectory.Length + 1).Replace('\\', '/'));
+						// If the file exists locally, and is within the root, convert path
+						if (File.Exists(fileName) && fileName.StartsWith(rootDirectory, StringComparison.OrdinalIgnoreCase))
+						{
+							// Restore proper filename case on Windows (the symbol dump filenames are all lowercase)
+							if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
+							{
+								fileName = FileUtils.FindCorrectCase(new FileInfo(fileName)).FullName;
+							}
+
+							// Shave off the root directory
+							writer.WriteLine(String.Format("FILE {0} {1}", fields[1], fileName.Substring(rootDirectory.Length + 1).Replace('\\', '/')));
+							continue;
+						}
 					}
 				}
 
-				processedSymbols.AppendLine(newLine);
+				writer.WriteLine(lineSpan);
 			}
 
 			return true;

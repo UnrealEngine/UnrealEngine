@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
@@ -19,6 +20,132 @@ using static AutomationTool.CommandUtils;
 
 namespace AutomationTool
 {
+	/// <summary>
+	/// Reads from a StringBuilder line-by-line using pooled buffers to minimize allocations.
+	/// This avoids the 2GB string limitation when processing large outputs.
+	/// Uses GetChunks() for O(n) iteration instead of O(n²) from indexer access.
+	/// </summary>
+	public class StringBuilderReader : IDisposable
+	{
+		// Note: ChunkEnumerator is a struct - do NOT mark as readonly or MoveNext() won't work!
+		private StringBuilder.ChunkEnumerator ChunkEnumerator;
+		private ReadOnlyMemory<char> CurrentChunk;
+		private int ChunkPosition;
+		private bool HasMoreChunks;
+		private char[] Buffer;
+
+		public StringBuilderReader(StringBuilder builder)
+		{
+			if (builder == null)
+			{
+				throw new ArgumentNullException(nameof(builder));
+			}
+			ChunkEnumerator = builder.GetChunks();
+			HasMoreChunks = ChunkEnumerator.MoveNext();
+			if (HasMoreChunks)
+			{
+				CurrentChunk = ChunkEnumerator.Current;
+			}
+			ChunkPosition = 0;
+			Buffer = ArrayPool<char>.Shared.Rent(4096);
+		}
+
+		/// <summary>
+		/// Reads the next line as a ReadOnlySpan. The span is only valid until the next call to ReadLine.
+		/// Returns false when there are no more lines to read.
+		/// </summary>
+		public bool ReadLine(out ReadOnlySpan<char> Line)
+		{
+			if (!HasMoreChunks || (ChunkPosition >= CurrentChunk.Length && !MoveToNextChunk()))
+			{
+				Line = default;
+				return false;
+			}
+
+			int BufferPos = 0;
+
+			// Read characters until we hit a newline or end of content
+			while (HasMoreChunks)
+			{
+				ReadOnlySpan<char> ChunkSpan = CurrentChunk.Span;
+
+				while (ChunkPosition < ChunkSpan.Length)
+				{
+					char C = ChunkSpan[ChunkPosition];
+
+					if (C == '\r' || C == '\n')
+					{
+						// Skip the newline character(s)
+						ChunkPosition++;
+						// Handle \r\n sequence
+						if (C == '\r')
+						{
+							// Check if next char is \n (may be in next chunk)
+							if (ChunkPosition < ChunkSpan.Length)
+							{
+								if (ChunkSpan[ChunkPosition] == '\n')
+								{
+									ChunkPosition++;
+								}
+							}
+							else if (MoveToNextChunk())
+							{
+								if (CurrentChunk.Span[0] == '\n')
+								{
+									ChunkPosition = 1;
+								}
+							}
+						}
+						goto Done;
+					}
+
+					// Ensure buffer is large enough
+					if (BufferPos >= Buffer.Length)
+					{
+						char[] NewBuffer = ArrayPool<char>.Shared.Rent(Buffer.Length * 2);
+						Buffer.AsSpan(0, BufferPos).CopyTo(NewBuffer);
+						ArrayPool<char>.Shared.Return(Buffer, clearArray: true);
+						Buffer = NewBuffer;
+					}
+
+					Buffer[BufferPos++] = C;
+					ChunkPosition++;
+				}
+
+				// Move to next chunk
+				if (!MoveToNextChunk())
+				{
+					break;
+				}
+			}
+
+		Done:
+			Line = Buffer.AsSpan(0, BufferPos);
+			return true;
+		}
+
+		private bool MoveToNextChunk()
+		{
+			if (ChunkEnumerator.MoveNext())
+			{
+				CurrentChunk = ChunkEnumerator.Current;
+				ChunkPosition = 0;
+				return true;
+			}
+			HasMoreChunks = false;
+			return false;
+		}
+
+		public void Dispose()
+		{
+			if (Buffer != null)
+			{
+				ArrayPool<char>.Shared.Return(Buffer, clearArray: true);
+				Buffer = null;
+			}
+		}
+	}
+
 	public enum CtrlTypes
 	{
 		CTRL_C_EVENT = 0,
@@ -249,6 +376,7 @@ namespace AutomationTool
 		string ToString();
 		void WaitForExit();
 		FileReference WriteOutputToFile(string FileName);
+		StringBuilderReader GetOutputReader() => throw new NotImplementedException("GetOutputReader is not supported on this platform");
 	}
 	
 	/// <summary>
@@ -614,6 +742,15 @@ namespace AutomationTool
 			}
 
 			return new FileReference(FileName);
+		}
+
+		public StringBuilderReader GetOutputReader()
+		{
+			if (ProcessOutput == null)
+			{
+				return null;
+			}
+			return new StringBuilderReader(ProcessOutput);
 		}
 
 		/// <summary>
