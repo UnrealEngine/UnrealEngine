@@ -2263,6 +2263,32 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Combines multiple manifests into one. Target manifest can be included in the merge sources
+		/// </summary>
+		internal static void CombineManifests(FileReference TargetManifestPath, IEnumerable<FileReference> SourceManifestPaths, ILogger Logger)
+		{
+			HashSet<string> BuildProducts = [];
+			HashSet<string> DeployTargetFiles = [];
+
+			foreach (FileReference SourceManifestPath in SourceManifestPaths)
+			{
+				BuildManifest SourceManifest = Utils.ReadClass<BuildManifest>(SourceManifestPath.FullName, Logger);
+				if (SourceManifest != null)
+				{
+					BuildProducts.AddRange(SourceManifest.BuildProducts);
+					DeployTargetFiles.AddRange(SourceManifest.DeployTargetFiles);
+				}
+			}
+
+			BuildManifest Manifest = new BuildManifest();
+			Manifest.BuildProducts.AddRange(BuildProducts);
+			Manifest.DeployTargetFiles.AddRange(DeployTargetFiles);
+
+			Logger.LogInformation("Writing merged manifest to {ManifestPath}", TargetManifestPath);
+			Utils.WriteClass<BuildManifest>(Manifest, TargetManifestPath.FullName, "", Logger);
+		}
+
+		/// <summary>
 		/// Prepare all the module manifests for this target
 		/// </summary>
 		/// <returns>Dictionary mapping from filename to module manifest</returns>
@@ -3040,7 +3066,7 @@ namespace UnrealBuildTool
 			return timestampTasks;
 		}
 
-		internal void BuildMakefile2(ISourceFileWorkingSet WorkingSet, ILogger Logger, BuildContext context, FileHashCache fileHashCache)
+		internal void BuildMakefile2(ISourceFileWorkingSet WorkingSet, ILogger Logger, BuildContext context, FileHashCache fileHashCache, IEnumerable<FileReference>? customManifestFileNames = null)
 		{
 			SourceFileMetadataCache MetadataCache = context.MetadataCache;
 			TargetDescriptor TargetDescriptor = context.Descriptor;
@@ -3365,7 +3391,7 @@ namespace UnrealBuildTool
 			}
 
 			// If we're only generating the manifest, return now
-			foreach (FileReference ManifestFileName in Rules.ManifestFileNames)
+			foreach (FileReference ManifestFileName in customManifestFileNames ?? Rules.ManifestFileNames)
 			{
 				GenerateManifest(ManifestFileName, BuildProducts, Logger);
 			}

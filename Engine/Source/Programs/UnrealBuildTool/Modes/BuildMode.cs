@@ -1136,6 +1136,7 @@ namespace UnrealBuildTool
 
 				FileReference?[] makefileLocations = new FileReference[descriptorCount];
 				UEBuildTarget[] buildTargets = new UEBuildTarget[descriptorCount];
+				IReadOnlyList<FileReference>[] manifestFileNames = new IReadOnlyList<FileReference>[descriptorCount];
 
 				// Start loading unique makefiles
 				// Note, there are (very) rare instances of this being the wrong makefile
@@ -1394,8 +1395,9 @@ namespace UnrealBuildTool
 								if (buildContext != null)
 								{
 									UEBuildTarget buildTarget = buildTargets[index];
+									manifestFileNames[index] = (index == 0) ? buildTarget.Rules.ManifestFileNames : [.. buildTarget.Rules.ManifestFileNames.Select( x => x.ChangeExtension($".{index}.xml") )]; // generate unique names for the manifests for other threads
 
-									buildTarget.BuildMakefile2(workingSet, logger, buildContext, fileHashCache);
+									buildTarget.BuildMakefile2(workingSet, logger, buildContext, fileHashCache, manifestFileNames[index]);
 
 									// Save the makefile for next time
 									FileReference? makefileLocation = makefileLocations[index];
@@ -1496,6 +1498,25 @@ namespace UnrealBuildTool
 				{
 					Task.WaitAll(outTasks.ToArray());
 					outTasks.Clear();
+				}
+
+				// Merge the manifest files back together. @todo: could do better
+				for (int index = 1; index != descriptorCount; ++index)
+				{
+					if (manifestFileNames[index] != null && manifestFileNames[index].Count > 0)
+					{
+						IReadOnlyList<FileReference> targetManifests = buildTargets[index].Rules.ManifestFileNames;
+						IReadOnlyList<FileReference> workingSetManifests = manifestFileNames[index];
+						if (workingSetManifests.Count != targetManifests.Count)
+						{
+							throw new BuildException("Manifest count mismatch for {0} ... {1} != {2}", buildTargets[index].TargetName, workingSetManifests.Count, targetManifests.Count);
+						}
+						for (int manifestIndex = 0; manifestIndex < workingSetManifests.Count; ++manifestIndex)
+						{
+							FileReference[] sourceManifests = [targetManifests[manifestIndex], workingSetManifests[manifestIndex]];
+							UEBuildTarget.CombineManifests( targetManifests[manifestIndex], sourceManifests, logger);
+						}
+					}
 				}
 			}
 
