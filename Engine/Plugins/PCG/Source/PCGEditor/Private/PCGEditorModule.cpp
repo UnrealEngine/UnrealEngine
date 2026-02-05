@@ -91,6 +91,8 @@
 #include "EditorMode/Tools/PCGInteractiveToolSettings.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "HierarchyEditor/PropertyBagHierarchyViewModel.h"
+#include "Schema/PCGGraphParametersSchema.h"
 #include "UObject/ObjectSaveContext.h"
 #include "Widgets/SPCGNodeSourceTextBox.h"
 
@@ -408,6 +410,16 @@ void FPCGEditorModule::SetPermissionMode(EPCGEditorPermissionMode InPermissionMo
 
 	PermissionMode = InPermissionMode;
 	PermissionModeChangedEvent.Broadcast(PermissionMode);
+}
+
+void FPCGEditorModule::TransferPropertyBagMetadataIntoHierarchy(UPCGGraph* Graph) const
+{
+	if (!Graph || !Graph->UserParameterHierarchyRoot || !Graph->UserParameterHierarchyRoot->IsA<UPropertyBagHierarchyRoot>())
+	{
+		return;
+	}
+	
+	GetDefault<UPCGGraphParametersSchema>()->TransferPropertyBagMetadataIntoHierarchy(Graph->UserParameters, *Cast<UPropertyBagHierarchyRoot>(Graph->UserParameterHierarchyRoot));
 }
 
 void FPCGEditorModule::RegisterDetailsCustomizations()

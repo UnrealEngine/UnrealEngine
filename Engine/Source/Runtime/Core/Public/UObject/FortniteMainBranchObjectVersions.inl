@@ -763,5 +763,8 @@ FORTNITE_MAIN_VERSION(RigVMPinDefaultValueObjectPtr, 249)
 // AnimSequenceTracks now have timestamps
 FORTNITE_MAIN_VERSION(AnimSequenceTrackTimestamps, 250)
 
+// PCG Graph's Instanced Property Bags now support Hierarchy Editor, post loading existing data into new format
+FORTNITE_MAIN_VERSION(PCG_PropertyBagHierarchySupport, 251)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
