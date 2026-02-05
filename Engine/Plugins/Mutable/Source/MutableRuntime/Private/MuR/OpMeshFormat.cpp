@@ -667,11 +667,15 @@ namespace UE::Mutable::Private
 			return;
 		}
 
-		Result->CopyFrom(*Format);
-		Result->MeshIDPrefix = Source->MeshIDPrefix;
+		EMeshCopyFlags CopyFlags = EMeshCopyFlags::AllFlags;
+		EnumRemoveFlags(CopyFlags, EMeshCopyFlags::WithVertexBuffers | EMeshCopyFlags::WithIndexBuffers | EMeshCopyFlags::WithLayouts);
+
+		Result->CopyFrom(*Source, CopyFlags);
 
 		if (bFormatVertices)
 		{
+			Result->VertexBuffers = Format->VertexBuffers;
+
 			UpdateBoneIndexFormatIfNeeded(Source, Result->GetVertexBuffers());
 
 			FormatBufferSet(Source->GetVertexBuffers(), Result->GetVertexBuffers(),
@@ -684,6 +688,8 @@ namespace UE::Mutable::Private
 
 		if (bFormatIndices)
 		{
+			Result->IndexBuffers = Format->IndexBuffers;
+
 			// \todo Make sure that the vertex indices will fit in this format, or extend it.
 			FormatBufferSet(Source->GetIndexBuffers(), Result->GetIndexBuffers(), bKeepSystemBuffers,
 				bIgnoreMissingChannels, false);
@@ -693,36 +699,11 @@ namespace UE::Mutable::Private
 			Result->IndexBuffers = Source->GetIndexBuffers();
 		}
 
-		// Copy the rest of the data
-		Result->SetSkeleton(Source->GetSkeleton());
-
-		Result->SetPhysicsBody(Source->GetPhysicsBody());
-		Result->PhysicsAssets = Source->PhysicsAssets;
-
-		Result->Layouts.Empty();
+		Result->Layouts.Reset(Source->Layouts.Num());
 		for (const TManagedPtr<const FLayout>& Layout : Source->Layouts)
 		{
 			Result->Layouts.Add(Layout->Clone());
 		}
-
-		Result->Tags = Source->Tags;
-		Result->StreamedResources = Source->StreamedResources;
-		Result->SkeletalMeshes = Source->SkeletalMeshes;
-
-		Result->AdditionalBuffers = Source->AdditionalBuffers;
-
-		Result->BonePoses = Source->BonePoses;
-		Result->BonePosePriority = Source->BonePosePriority;
-		Result->BoneMap = Source->BoneMap;
-
-		Result->SkeletonObjects = Source->SkeletonObjects;
-
-		// A shallow copy is done here, it should not be a problem.
-		Result->AdditionalPhysicsBodies = Source->AdditionalPhysicsBodies;
-		Result->AdditionalPhysicsAssets = Source->AdditionalPhysicsAssets;
-
-		Result->Surfaces = Source->Surfaces;
-		Result->ClothSections = Source->ClothSections;
 
 		Result->ResetStaticFormatFlags();
 		Result->EnsureSurfaceData();

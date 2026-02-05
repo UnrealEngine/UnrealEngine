@@ -115,9 +115,9 @@ void SetBuffersFormat(FMutableCompilationContext& Context,
 	// Limit skinning weights if necessary
 	// \todo: make it more flexible to support 3 or 5 or 1 weight, since there is support for this in 4.25
 	int32 MutableBonesPerVertex = 0;
-	if (FGPUBaseSkinVertexFactory::GetUnlimitedBoneInfluences(Context.Options.TargetPlatform))
+	if (!FGPUBaseSkinVertexFactory::GetUnlimitedBoneInfluences(Context.Options.TargetPlatform))
 	{
-		MutableBonesPerVertex = FMath::Min(MaxNumBonesPerVertex, EXTRA_BONE_INFLUENCES);
+		MutableBonesPerVertex = FMath::Min(MaxNumBonesPerVertex, (int32)Context.Options.CustomizableObjectNumBoneInfluences, EXTRA_BONE_INFLUENCES);
 	}
 	else
 	{
