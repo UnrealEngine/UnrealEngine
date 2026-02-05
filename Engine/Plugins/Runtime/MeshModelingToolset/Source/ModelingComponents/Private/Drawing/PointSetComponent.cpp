@@ -300,6 +300,24 @@ int32 UPointSetComponent::AddPoints(
 	return NumPoints;
 }
 
+int32 UPointSetComponent::AddPoints(const TArray<FRenderablePoint>& InPoints)
+{
+	const int NumPoints = InPoints.Num();
+	if (NumPoints == 0)
+	{
+		return 0;
+	}
+
+	MarkRenderStateDirty();
+	bBoundsDirty = true;
+
+	for (int32 Idx = 0; Idx < NumPoints; ++Idx)
+	{
+		Points.Add(InPoints[Idx]);
+	}
+
+	return NumPoints;
+}
 
 void UPointSetComponent::InsertPoint(const int32 ID, const FRenderablePoint& OverlayPoint)
 {
