@@ -3,6 +3,9 @@
 #include "ToolsetRegistrySubsystem.h"
 #include "Editor.h"
 
+#include "AgentSkill.h"
+#include "BPToolsetRegistry.h"
+#include "Subsystems/SubsystemCollection.h"
 #include "ToolsetRegistryModule.h"
 
 TValueOrError<TObjectPtr<UToolsetRegistrySubsystem>, FString> UToolsetRegistrySubsystem::Get(
@@ -32,4 +35,16 @@ TValueOrError<TObjectPtr<UToolsetRegistrySubsystem>, FString> UToolsetRegistrySu
 	}
 
 	return MakeValue(ToolsetRegistrySubsystem);
+}
+
+void UToolsetRegistrySubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	UToolsetRegistry::RegisterToolsetClass(UAgentSkillToolset::StaticClass());
+}
+
+void UToolsetRegistrySubsystem::Deinitialize()
+{
+	UToolsetRegistry::UnregisterToolsetClass(UAgentSkillToolset::StaticClass());
+	Super::Deinitialize();
 }

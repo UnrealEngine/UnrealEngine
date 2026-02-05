@@ -12,6 +12,8 @@
 
 #include "ToolsetRegistrySubsystem.generated.h"
 
+class FSubsystemCollectionBase;
+
 UCLASS(BlueprintType)
 class TOOLSETREGISTRY_API UToolsetRegistrySubsystem : public UEditorSubsystem
 {
@@ -22,6 +24,9 @@ public:
 	// Get the toolset registry subsystem.  Optionally log a warning if passed a non-empty string (the warning
 	// message will start with the passed-in string).
 	static TValueOrError<TObjectPtr<UToolsetRegistrySubsystem>, FString> Get(const FString& WarningMessage = FString());
+	
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
 
 	// The set of registered toolset handlers.
 	UE::ToolsetRegistry::FToolsetRegistry ToolsetRegistry;
