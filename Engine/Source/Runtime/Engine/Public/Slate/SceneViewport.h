@@ -17,14 +17,14 @@
 class FCanvas;
 class FDebugCanvasDrawer;
 class FSlateRenderer;
+class FSlateRenderTargetRHI;
 class FSlateWindowElementList;
+class SDebugCanvas;
 class SViewport;
 class SWindow;
 
 /** Called in FSceneViewport::ResizeFrame after ResizeViewport*/
 DECLARE_DELEGATE_OneParam( FOnSceneViewportResize, FVector2D );
-
-class SViewport;
 
 extern const FName NAME_SceneViewport;
 
@@ -63,7 +63,7 @@ public:
 	/** Gets the proper RenderTarget based on the current thread*/
 	ENGINE_API virtual const FTextureRHIRef& GetRenderTargetTexture() const;
 
-	ENGINE_API virtual void SetRenderTargetTextureRenderThread(FTextureRHIRef& RT);
+	ENGINE_API virtual void SetRenderTargetTextureRenderThread(FRHITexture* InRenderTargetTexture);
 
 	/**
 	 * Captures or uncaptures the joystick
@@ -296,7 +296,7 @@ public:
 	};
 
 	/** Sets the debug canvas used to display FCanvas on top of this viewport */
-	ENGINE_API void SetDebugCanvas(TSharedPtr<class SDebugCanvas> InDebugCanvas);
+	ENGINE_API void SetDebugCanvas(TSharedPtr<SDebugCanvas> InDebugCanvas);
 
 	/** Adds a draw element for the debug canvas.  Called externally by a widget that manages where the debug canvas draws */
 	ENGINE_API void PaintDebugCanvas(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
@@ -365,9 +365,6 @@ private:
 	/** Utility function to figure out if we are currently a game viewport */
 	ENGINE_API bool IsCurrentlyGameViewport();
 
-	UE_DEPRECATED(5.5, "WindowRenderTargetUpdate is no longer used")
-	void WindowRenderTargetUpdate(FSlateRenderer* Renderer, SWindow* Window) {}
-
 	/** @return Returns true if we should always render to a separate render target (rather than rendering directly to the
 	    viewport backbuffer, taking into account any temporary requirements of head-mounted displays */
 	bool UseSeparateRenderTarget() const override
@@ -418,7 +415,7 @@ private:
 	/**	Whether the software cursor should be drawn in the viewport */
 	bool bIsSoftwareCursorVisible;	
 	/** Draws the debug canvas in Slate */
-	TSharedPtr<class FDebugCanvasDrawer, ESPMode::ThreadSafe> DebugCanvasDrawer;
+	TSharedPtr<FDebugCanvasDrawer, ESPMode::ThreadSafe> DebugCanvasDrawer;
 	/** The Slate viewport widget where this viewport is drawn */
 	TWeakPtr<SViewport> ViewportWidget;
 	/** Debug canvas widget we invalidate if our FCanvas has draw elements */
@@ -466,15 +463,29 @@ private:
 
 	/** Reprojection on some HMD RHI's requires ViewportTargets to be buffered */
 	/** The render target used by Slate to draw the viewport.  Can be null if this viewport renders directly to the backbuffer */
-	TArray<class FSlateRenderTargetRHI*> BufferedSlateHandles;
-	TArray<FTextureRHIRef> BufferedRenderTargetsRHI;
-	TArray<FTextureRHIRef> BufferedShaderResourceTexturesRHI;
+
+	struct FFrameData
+	{
+		FFrameData() = default;
+		FFrameData(FSlateRenderTargetRHI* InSlateHandle)
+			: SlateHandle(InSlateHandle)
+		{
+		}
+
+		FSlateRenderTargetRHI* SlateHandle = nullptr;
+		FTextureRHIRef         RenderTarget;
+		FTextureRHIRef         ResourceTexture;
+	};
+	TArray<FFrameData, TInlineAllocator<1>> BufferedFrames;
 
 	FTextureRHIRef RenderTargetTextureRenderThreadRHI;
-	class FSlateRenderTargetRHI* RenderThreadSlateTexture;
+	FSlateRenderTargetRHI* RenderThreadSlateTexture;
 
-	int32 CurrentBufferedTargetIndex;
-	int32 NextBufferedTargetIndex;
+	int32 BufferIndex_GT = 0;
+	int32 NextBufferIndex_GT = 0;
+
+	int32 BufferIndex_RT = 0;
+	int32 NumBufferedFrames = 0;
 
 	/** Tracks the number of touches currently active on the viewport */
 	int32 NumTouches;
