@@ -35,19 +35,16 @@ private:
 
 	struct FBoneTables
 	{
-		TArray<int32> TransformToMesh;
-		TArray<int32> MeshToCompact;
-		TArray<int32> CompactToMesh;
-		TArray<int32> CompactToParent;
-		TArray<int32> CompactToTargetSkeleton;
-		uint32 NumTransforms = 0;
+		TArray<uint16> MeshToCompact;
+		TArray<uint16> CompactToMesh;
+		TArray<uint16> CompactToParent;
+		TArray<uint16> CompactToTargetSkeleton;
 		uint32 NumMeshBones = 0;
 		uint32 NumCompactBones = 0;
 	};
 
 	void BuildBoneTables(
 		FBoneTables& BoneTables,
-		EBoneTransformStorageMode TransformStorageMode,
 		const USkinnedAsset* SkinnedMesh,
 		const FSkeletalMeshLODRenderData& LODRenderData);
 
@@ -56,8 +53,8 @@ private:
 		TArray<EBoneTranslationRetargetingMode::Type> Mode;
 		TArray<FTransform3f> Transform;
 		TArray<TTuple<FQuat4f, FQuat4f>> RefPoseRetargetQuats;
-		TArray<int32> CompactToAnim;
-		TArray<int32> AnimToCompact;
+		TArray<uint16> CompactToAnim;
+		TArray<uint16> AnimToCompact;
 		bool bRequiresRefPoseRetarget = false;
 	};
 
@@ -211,6 +208,7 @@ private:
 		float Position;
 		float PreviousPosition;
 		bool bHasPreviousPosition;
+		bool bAutoPlay;
 	};
 
 	class FTrackHistory
@@ -224,39 +222,39 @@ private:
 			uint8 bNeedsPrevious : 1 = 0;
 		};
 
-		FUpdateResult Update(const FTrackData& SourceTrack, const FTrackData& TargetTrack, int32 SlotIndex, bool bForceUpdate)
+		FUpdateResult Update(const FTrackData& Track, int32 SlotIndex, bool bForceUpdate)
 		{
+			check(SlotIndex == 0 || SlotIndex == 1);
+
 			FUpdateResult Result;
-			Result.bNeedsCurrent = bForceUpdate;
+			Result.bNeedsCurrent  = bForceUpdate || Track.bAutoPlay;
 			Result.bNeedsPrevious = bForceUpdate;
-			UpdateSlot(SourceSequenceIndex, SourceSlots, SourceTrack, SlotIndex, Result);
-			UpdateSlot(TargetSequenceIndex, TargetSlots, TargetTrack, SlotIndex, Result);
+
+			// Auto-play always rebuilds current transforms. Caching is disabled because blending
+			// between sequences with independent play rates makes reliable change detection impractical.
+			if (!Track.bAutoPlay)
+			{
+				if (SequenceIndex != Track.SequenceIndex)
+				{
+					SequenceIndex = Track.SequenceIndex;
+					Slots = FVector2f{ Invalid, Invalid };
+				}
+
+				Result.bNeedsCurrent  |= Slots[ SlotIndex] != Track.Position;
+				Result.bNeedsPrevious |= Slots[!SlotIndex] != Track.PreviousPosition && Track.bHasPreviousPosition;
+				Slots[SlotIndex] = Track.Position;
+
+				if (Track.bHasPreviousPosition)
+				{
+					Slots[!SlotIndex] = Track.PreviousPosition;
+				}
+			}
 			return Result;
 		}
 
 	private:
-		void UpdateSlot(int32& SequenceIndex, FVector2f& Slots, const FTrackData& Track, int32 InCurrentSlot, FUpdateResult& Result)
-		{
-			if (SequenceIndex != Track.SequenceIndex)
-			{
-				SequenceIndex = Track.SequenceIndex;
-				Slots = FVector2f{ Invalid, Invalid };
-			}
-
-			Result.bNeedsCurrent  |= Slots[ InCurrentSlot] != Track.Position;
-			Result.bNeedsPrevious |= Slots[!InCurrentSlot] != Track.PreviousPosition && Track.bHasPreviousPosition;
-			Slots[InCurrentSlot] = Track.Position;
-
-			if (Track.bHasPreviousPosition)
-			{
-				Slots[!InCurrentSlot] = Track.PreviousPosition;
-			}
-		}
-
-		int32 SourceSequenceIndex = INDEX_NONE;
-		int32 TargetSequenceIndex = INDEX_NONE;
-		FVector2f SourceSlots{ Invalid, Invalid };
-		FVector2f TargetSlots{ Invalid, Invalid };
+		int32 SequenceIndex = INDEX_NONE;
+		FVector2f Slots{ Invalid, Invalid };
 	};
 
 	class FProxyUserData : public FInstancedSkinningSceneExtensionProxyUserData
@@ -290,6 +288,7 @@ private:
 				, .Position = Position
 				, .PreviousPosition = PreviousPosition
 				, .bHasPreviousPosition = Data.HasPreviousPosition()
+				, .bAutoPlay = Data.IsAutoPlay()
 			};
 		}
 
@@ -299,7 +298,8 @@ private:
 			FLeafBonePathData LeafBonePathData;
 			FBufferAllocation LeafBonePathBufferAllocation;
 			int32 BoneMapBufferOffset = 0;
-			TArray<int32> SectionBoneMaps;
+			bool bSinglePass = false;
+			bool bUploaded = false;
 
 			bool IsValid() const
 			{

@@ -19,6 +19,8 @@ RWByteAddressBuffer LocalSpaceTransformBufferUAV;
 #define RETARGET_MODE_ANIMATION_RELATIVE 3
 #define RETARGET_MODE_ORIENT_AND_SCALE 4
 
+#define INVALID_BONE_INDEX 0xFFFF
+
 FBoneRetargetingData LoadBoneRetargetingData(ByteAddressBuffer Buffer, uint BaseOffset, uint Index)
 {
 	uint Offset = BaseOffset + Index * (uint)sizeof(FBoneRetargetingData);
@@ -64,7 +66,7 @@ FBoneTransformWithUniformScale EvaluateAndRetargetBone(
 
 	FBoneTransformWithUniformScale RetargetingTransform = LoadBoneTransformWithUniformScale(SequenceTransformBuffer, RetargetingTransformBufferOffset, RetargetingTransformIndex);
 
-	if (RetargetingData.AnimBoneIndex == BONE_RETARGETING_DATA_INVALID_BONE_INDEX)
+	if (RetargetingData.AnimBoneIndex == INVALID_BONE_INDEX)
 	{
 		// When the anim bone doesn't exist the ref pose is stored in the retargeting transform.
 		return RetargetingTransform;
@@ -201,7 +203,7 @@ RWByteAddressBuffer GlobalSpaceTransformBufferUAV;
 
 groupshared FBoneTransformWithUniformScale SharedTransform[BONES_PER_GROUP];
 
-FBoneTransformWithUniformScale LoadSharedTransform(uint TransformBufferOffset, uint BoneIndex)
+FBoneTransformWithUniformScale LoadLocalSpaceTransform(uint TransformBufferOffset, uint BoneIndex)
 {
 	if (BoneIndex < BONES_PER_GROUP)
 	{
@@ -211,11 +213,6 @@ FBoneTransformWithUniformScale LoadSharedTransform(uint TransformBufferOffset, u
 	{
 		return LoadBoneTransformWithUniformScale(LocalSpaceTransformBuffer, TransformBufferOffset, BoneIndex);
 	}
-}
-
-void StoreSharedTransform(uint BoneIndex, FBoneTransformWithUniformScale Transform)
-{
-	SharedTransform[BoneIndex] = Transform;
 }
 
 [numthreads(BONES_PER_GROUP, 1, 1)]
@@ -230,7 +227,7 @@ void ConcatenateLocalToGlobalCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV
 
 	if (PrefetchBoneIndex < BlockHeader.NumPrefetchBones)
 	{
-		StoreSharedTransform(PrefetchBoneIndex, LoadBoneTransformWithUniformScale(LocalSpaceTransformBuffer, BlockHeader.TransformBufferOffset, PrefetchBoneIndex));
+		SharedTransform[PrefetchBoneIndex] = LoadBoneTransformWithUniformScale(LocalSpaceTransformBuffer, BlockHeader.TransformBufferOffset, PrefetchBoneIndex);
 	}
 	GroupMemoryBarrierWithGroupSync();
 
@@ -246,7 +243,7 @@ void ConcatenateLocalToGlobalCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV
 	const uint PathHeaderOffset = BlockHeader.LeafBonePathBufferOffset + RelativePathHeaderOffset;
 
 	FLeafBonePathHeader PathHeader = LeafBonePathBuffer.Load<FLeafBonePathHeader>(PathHeaderOffset);
-	FBoneTransformWithUniformScale ParentTransform = LoadSharedTransform(BlockHeader.TransformBufferOffset, 0);
+	FBoneTransformWithUniformScale ParentTransform = LoadLocalSpaceTransform(BlockHeader.TransformBufferOffset, 0);
 
 	if (PathHeader.bIsRootOwned)
 	{
@@ -263,7 +260,7 @@ void ConcatenateLocalToGlobalCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV
 			PathNode = LeafBonePathBuffer.Load<FLeafBonePathNode>(PathNodeOffset);
 			PathNodeOffset += PathElementSize;
 
-			FBoneTransformWithUniformScale ChildTransform = LoadSharedTransform(BlockHeader.TransformBufferOffset, PathNode.BoneIndex);
+			FBoneTransformWithUniformScale ChildTransform = LoadLocalSpaceTransform(BlockHeader.TransformBufferOffset, PathNode.BoneIndex);
 			ParentTransform = MultiplyBoneTransformWithUniformScale(ChildTransform, ParentTransform);
 
 			if (PathNode.bIsOwned)
@@ -284,6 +281,18 @@ ByteAddressBuffer GlobalSpaceTransformBuffer;
 ByteAddressBuffer BoneMapBuffer;
 FCompressedBoneTransformRWBuffer SkinningTransformBufferUAV;
 
+void ScatterGlobalSpaceTransform(uint DstTransformBufferOffset1, uint DstTransformBufferOffset2, uint TransformIndex, FBoneTransformWithUniformScale GlobalTransform)
+{
+	float4x3 OutputMatrix = (float4x3)MatrixFromBoneTransformWithUniformScale(GlobalTransform);
+
+	StoreCompressedBoneTransform(SkinningTransformBufferUAV, DstTransformBufferOffset1, TransformIndex, OutputMatrix);
+
+	if (DstTransformBufferOffset1 != DstTransformBufferOffset2)
+	{
+		StoreCompressedBoneTransform(SkinningTransformBufferUAV, DstTransformBufferOffset2, TransformIndex, OutputMatrix);
+	}
+}
+
 [numthreads(BONES_PER_GROUP, 1, 1)]
 void ScatterTransformsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
@@ -299,20 +308,115 @@ void ScatterTransformsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupI
 
 	const uint TransformIndex = LocalTransformIndex + (BlockHeader.BlockLocalIndex * BONES_PER_GROUP);
 
-	const uint CompactBoneIndex = BoneMapBuffer.Load<uint>(BlockHeader.BoneMapOffset + TransformIndex * uint(sizeof(uint)));
+	const uint CompactBoneIndex = BoneMapBuffer.Load<uint>(BlockHeader.BoneMapBufferOffset + TransformIndex * uint(sizeof(uint)));
 
-	if (CompactBoneIndex != ~0u)
+	if (CompactBoneIndex != INVALID_BONE_INDEX)
 	{
 		FBoneTransformWithUniformScale InvGlobalRefPoseTransform = LoadBoneTransformWithUniformScale(SequenceTransformBuffer, BlockHeader.InvGlobalRefPoseTransformBufferOffset, CompactBoneIndex);
 		FBoneTransformWithUniformScale GlobalSpaceTransform = LoadBoneTransformWithUniformScale(GlobalSpaceTransformBuffer, BlockHeader.SrcTransformBufferOffset, CompactBoneIndex);
 		GlobalSpaceTransform = MultiplyBoneTransformWithUniformScale(InvGlobalRefPoseTransform, GlobalSpaceTransform);
-		float4x3 OutputMatrix = (float4x3)MatrixFromBoneTransformWithUniformScale(GlobalSpaceTransform);
 
-		StoreCompressedBoneTransform(SkinningTransformBufferUAV, BlockHeader.DstTransformBufferOffset1, TransformIndex, OutputMatrix);
+		ScatterGlobalSpaceTransform(BlockHeader.DstTransformBufferOffset1, BlockHeader.DstTransformBufferOffset2, TransformIndex, GlobalSpaceTransform);
+	}
+}
 
-		if (BlockHeader.DstTransformBufferOffset1 != BlockHeader.DstTransformBufferOffset2)
-		{
-			StoreCompressedBoneTransform(SkinningTransformBufferUAV, BlockHeader.DstTransformBufferOffset2, TransformIndex, OutputMatrix);
-		}
+FBoneHierarchyData LoadBoneHierarchyData(ByteAddressBuffer Buffer, uint BaseOffset, uint Index)
+{
+	uint Offset = BaseOffset + Index * (uint)sizeof(FBoneHierarchyData);
+	return Buffer.Load<FBoneHierarchyData>(Offset);
+}
+
+FBoneTransformWithUniformScale ConcatenateToGlobal(
+	uint BoneIndex,
+	uint BoneMapBufferOffset,
+	uint InvGlobalRefPoseTransformBufferOffset,
+	out uint OutTransformIndex)
+{
+	FBoneTransformWithUniformScale GlobalTransform = SharedTransform[BoneIndex];
+	
+	FBoneHierarchyData HierarchyData = LoadBoneHierarchyData(BoneMapBuffer, BoneMapBufferOffset, BoneIndex);
+	OutTransformIndex = HierarchyData.TransformIndex;
+
+	while (HierarchyData.ParentIndex != INVALID_BONE_INDEX)
+	{
+		GlobalTransform = MultiplyBoneTransformWithUniformScale(GlobalTransform, SharedTransform[HierarchyData.ParentIndex]);
+		HierarchyData = LoadBoneHierarchyData(BoneMapBuffer, BoneMapBufferOffset, HierarchyData.ParentIndex);
+	}
+
+	FBoneTransformWithUniformScale InvRefPose = LoadBoneTransformWithUniformScale(SequenceTransformBuffer, InvGlobalRefPoseTransformBufferOffset, BoneIndex);
+	return MultiplyBoneTransformWithUniformScale(InvRefPose, GlobalTransform);
+}
+
+[numthreads(BONES_PER_GROUP, 1, 1)]
+void EvaluateConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+{
+	const uint BlockIndex = GroupId.x;
+	const uint BoneIndex = GroupIndex;
+
+	FEvaluateConcatenateScatterBlockHeader BlockHeader = EvaluateBlockHeaderBuffer.Load<FEvaluateConcatenateScatterBlockHeader>(BlockIndex * uint(sizeof(FEvaluateConcatenateScatterBlockHeader)));
+
+	if (BoneIndex < BlockHeader.NumCompactBones)
+	{
+		SharedTransform[BoneIndex] = EvaluateAndRetargetBone(
+			BoneIndex,
+			BlockHeader.SequenceTransformBufferOffset,
+			BlockHeader.RetargetingTransformBufferOffset,
+			BlockHeader.RetargetingDataBufferOffset,
+			BlockHeader.KeyIndex0,
+			BlockHeader.KeyIndex1,
+			BlockHeader.Alpha,
+			BlockHeader.NumAnimBones);
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (BoneIndex < BlockHeader.NumCompactBones)
+	{
+		uint TransformIndex;
+		FBoneTransformWithUniformScale GlobalTransform = ConcatenateToGlobal(BoneIndex, BlockHeader.BoneMapBufferOffset, BlockHeader.InvGlobalRefPoseTransformBufferOffset, TransformIndex);
+		ScatterGlobalSpaceTransform(BlockHeader.DstTransformBufferOffset1, BlockHeader.DstTransformBufferOffset2, TransformIndex, GlobalTransform);
+	}
+}
+
+[numthreads(BONES_PER_GROUP, 1, 1)]
+void EvaluateBlendConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
+{
+	const uint BlockIndex = GroupId.x;
+	const uint BoneIndex = GroupIndex;
+
+	FEvaluateBlendConcatenateScatterBlockHeader BlockHeader = EvaluateBlockHeaderBuffer.Load<FEvaluateBlendConcatenateScatterBlockHeader>(BlockIndex * uint(sizeof(FEvaluateBlendConcatenateScatterBlockHeader)));
+
+	if (BoneIndex < BlockHeader.NumCompactBones)
+	{
+		FBoneTransformWithUniformScale SourceTransform = EvaluateAndRetargetBone(
+			BoneIndex,
+			BlockHeader.SourceSequenceTransformBufferOffset,
+			BlockHeader.SourceRetargetingTransformBufferOffset,
+			BlockHeader.SourceRetargetingDataBufferOffset,
+			BlockHeader.SourceKeyIndex0,
+			BlockHeader.SourceKeyIndex1,
+			BlockHeader.SourceAlpha,
+			BlockHeader.SourceNumAnimBones);
+
+		FBoneTransformWithUniformScale TargetTransform = EvaluateAndRetargetBone(
+			BoneIndex,
+			BlockHeader.TargetSequenceTransformBufferOffset,
+			BlockHeader.TargetRetargetingTransformBufferOffset,
+			BlockHeader.TargetRetargetingDataBufferOffset,
+			BlockHeader.TargetKeyIndex0,
+			BlockHeader.TargetKeyIndex1,
+			BlockHeader.TargetAlpha,
+			BlockHeader.TargetNumAnimBones);
+
+		SharedTransform[BoneIndex] = BlendBoneTransformsWithUniformScale(SourceTransform, TargetTransform, BlockHeader.BlendWeight);
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (BoneIndex < BlockHeader.NumCompactBones)
+	{
+		uint TransformIndex;
+		FBoneTransformWithUniformScale GlobalTransform = ConcatenateToGlobal(BoneIndex, BlockHeader.BoneMapBufferOffset, BlockHeader.InvGlobalRefPoseTransformBufferOffset, TransformIndex);
+		ScatterGlobalSpaceTransform(BlockHeader.DstTransformBufferOffset1, BlockHeader.DstTransformBufferOffset2, TransformIndex, GlobalTransform);
 	}
 }

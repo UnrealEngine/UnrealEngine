@@ -468,7 +468,6 @@ FSkeletalMeshRenderData::FSkeletalMeshRenderData()
 	, PendingFirstLODIdx(0)
 	, LODBiasModifier(0)
 	, bSupportRayTracing(true)
-	, bUnifiedBoneMap(false)
 	, bInitialized(false)
 {
 	ClearNaniteResources(NaniteResourcesPtr);
@@ -627,38 +626,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-static bool HasUnifiedBoneMap(const TIndirectArray<FSkeletalMeshLODRenderData>& LODRenderData)
-{
-	const int32 NumLODs = LODRenderData.Num();
-
-	if (NumLODs <= 1)
-	{
-		return true;
-	}
-
-	const FSkeletalMeshLODRenderData& LOD0 = LODRenderData[0];
-
-	for (int32 LODIndex = 1; LODIndex < NumLODs; ++LODIndex)
-	{
-		const FSkeletalMeshLODRenderData& LODData = LODRenderData[LODIndex];
-
-		if (LODData.RenderSections.Num() != LOD0.RenderSections.Num())
-		{
-			return false;
-		}
-
-		for (int32 SectionIndex = 0; SectionIndex < LOD0.RenderSections.Num(); ++SectionIndex)
-		{
-			if (LOD0.RenderSections[SectionIndex].BoneMap != LODData.RenderSections[SectionIndex].BoneMap)
-			{
-				return false;
-			}
-		}
-	}
-
-	return true;
-}
-
 void FSkeletalMeshRenderData::InitResources(bool bNeedsVertexColors, USkinnedAsset* Owner)
 {
 	if (!bInitialized)
@@ -684,8 +651,6 @@ void FSkeletalMeshRenderData::InitResources(bool bNeedsVertexColors, USkinnedAss
 				RenderData.InitResources(bNeedsVertexColors, LODIndex, Owner);
 			}
 		}
-
-		bUnifiedBoneMap = ::HasUnifiedBoneMap(LODRenderData);
 
 		check(NaniteResourcesPtr.IsValid());
 		NaniteResourcesPtr->InitResources(Owner);
