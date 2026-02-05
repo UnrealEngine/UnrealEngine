@@ -1439,7 +1439,7 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 				.Padding(1, 0)
 				.AutoWidth()
 				[
-					CreateTypeSelectionWidget(ChildPropertyHandle, BagStructProperty, PropUtils, SPinTypeSelector::ESelectorType::Compact, bAllowContainers, PropertyBagSchema->GetClass())
+					CreateTypeSelectionWidget(ChildPropertyHandle, BagStructProperty, PropUtils, SPinTypeSelector::ESelectorType::Compact, bAllowContainers, GetPropertyBagSchemaClass())
 				];
 		}
 
@@ -1660,7 +1660,7 @@ void FPropertyBagInstanceDataDetails::OnChildRowAdded(IDetailPropertyRow& ChildR
 						PropUtils,
 						SPinTypeSelector::ESelectorType::Full,
 						bAllowContainers,
-						PropertyBagSchema->GetClass()),
+						GetPropertyBagSchemaClass()),
 					/*InLabel=*/FText::GetEmpty());
 				MenuBuilder.EndSection();
 			}
@@ -2324,7 +2324,7 @@ TSharedRef<SWidget> FPropertyBagInstanceDataDetails::OnPropertyNameContent(TShar
 				PropUtils,
 				SPinTypeSelector::ESelectorType::Full,
 				bAllowContainers,
-				PropertyBagSchema->GetClass())
+				GetPropertyBagSchemaClass())
 		],
 		FText::GetEmpty());
 
@@ -2364,6 +2364,11 @@ TSharedRef<SWidget> FPropertyBagInstanceDataDetails::OnPropertyNameContent(TShar
 	);
 
 	return MenuBuilder.MakeWidget();
+}
+
+TSubclassOf<UPropertyBagSchema> FPropertyBagInstanceDataDetails::GetPropertyBagSchemaClass() const
+{
+	return PropertyBagSchema.IsValid() ? PropertyBagSchema->GetClass() : UPropertyBagSchema::StaticClass();
 }
 
 void FPropertyBagInstanceDataDetails::GenerateHierarchySectionRow(IDetailChildrenBuilder& ChildrenBuilder)

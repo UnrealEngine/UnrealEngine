@@ -337,6 +337,8 @@ protected:
 	// Default to UPropertyBagSchema, can be set with metadata PropertyBagSchemaClass
 	TWeakObjectPtr<const UPropertyBagSchema> PropertyBagSchema;
 	
+	TSubclassOf<UPropertyBagSchema> GetPropertyBagSchemaClass() const;
+	
 	/**~ Hierarchy Editor API */
 	void GenerateHierarchySectionRow(IDetailChildrenBuilder& ChildrenBuilder);
 	void GenerateHierarchyRootRows(IDetailChildrenBuilder& ChildrenBuilder);
