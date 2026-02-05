@@ -42,6 +42,7 @@
 #include "DataflowRendering/DataflowGeometryCollectionRenderableType.h"
 #include "DataflowRendering/DataflowGeometryCollectionProximityRenderableType.h"
 #include "DataflowRendering/DataflowPointRenderableType.h"
+#include "DataflowRendering/DataflowPointArrayRenderableType.h"
 #include "DataflowRendering/DataflowBoxRenderableType.h"
 #include "DataflowRendering/DataflowSphereRenderableType.h"
 #include "DataflowRendering/DataflowMaterialRenderableType.h"
@@ -338,6 +339,7 @@ void FDataflowEditorModule::StartupModule()
 	UE::Dataflow::Private::RegisterGeometryCollectionRenderableTypes();
 	UE::Dataflow::Private::RegisterGeometryCollectionProximityRenderableTypes();
 	UE::Dataflow::Private::RegisterPointRenderableTypes();
+	UE::Dataflow::Private::RegisterPointArrayRenderableTypes();
 	UE::Dataflow::Private::RegisterBoxRenderableTypes();
 	UE::Dataflow::Private::RegisterSphereRenderableTypes();
 	UE::Dataflow::Private::RegisterMaterialRenderableTypes();
