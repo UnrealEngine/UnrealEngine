@@ -655,6 +655,25 @@ namespace UE::Dataflow
 		DATAFLOWCORE_API FContextValue ToArray() const;
 
 		DATAFLOWCORE_API FConstStructView GetConstStructView() const;
+		DATAFLOWCORE_API FInstancedStruct GetInstancedStruct() const;
+
+		template<typename T>
+		const T* GetTypedStructPtr() const
+		{
+			return GetConstStructView().GetPtr<T>();
+		}
+
+		template<typename T>
+		const TInstancedStruct<T> GetTypedInstancedStruct() const
+		{
+			TInstancedStruct<T> OutInstancedStruct;
+			FConstStructView StructView = GetConstStructView();
+			if (StructView.IsValid())
+			{
+				OutInstancedStruct.InitializeAsScriptStruct(StructView.GetScriptStruct(), StructView.GetMemory());
+			}
+			return OutInstancedStruct;
+		}
 
 		UE_DEPRECATED(5.8, "From release 5.10, this method is going to be private, direct access to the cache element is not authorized and the rest of the API of this class should be used instead to get data from the cache")
 		DATAFLOWCORE_API const FContextCacheElementBase* GetCacheEntry() const;

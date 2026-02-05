@@ -70,7 +70,7 @@ void FDataflowValueSamplerToAttributeNode::Evaluate(UE::Dataflow::FContext& Cont
 		}
 		else
 		{
-			if (const FDataflowValueSampler* InSampler = GetValue(Context, &Sampler).GetConstStructView().GetPtr<FDataflowValueSampler>())
+			if (const FDataflowValueSampler* InSampler = GetValue(Context, &Sampler).GetTypedStructPtr<FDataflowValueSampler>())
 			{
 				TArrayView<float> Values = MakeArrayView<float>(TargetAttribute.GetData(), TargetAttribute.Num());
 				InSampler->Sample(VertexAttribute->GetConstArray(), Values);

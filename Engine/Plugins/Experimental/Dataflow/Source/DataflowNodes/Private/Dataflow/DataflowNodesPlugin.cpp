@@ -21,6 +21,7 @@
 #include "Dataflow/DataflowGetCollectionBoundsNode.h"
 #include "Dataflow/SamplerNodes/DataflowSamplerTypes.h"
 #include "Dataflow/SamplerNodes/DataflowGradientSamplerNode.h"
+#include "Dataflow/SamplerNodes/DataflowTransformSamplerNode.h"
 
 #define LOCTEXT_NAMESPACE "DataflowNodes"
 
@@ -66,6 +67,7 @@ void IDataflowNodesPlugin::StartupModule()
 
 	UE::Dataflow::RegisterValueSamplerToAttributeNodes();
 	UE::Dataflow::RegisterGradientValueSamplerNodes();
+	UE::Dataflow::RegisterTransformValueSamplerNodes();
 
 	UE::Dataflow::DataflowCollectionAttributeKeyNodes();
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionAddScalarVertexPropertyNode);

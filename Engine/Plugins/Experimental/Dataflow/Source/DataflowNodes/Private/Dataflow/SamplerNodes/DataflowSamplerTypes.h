@@ -3,6 +3,7 @@
 #pragma once 
 
 #include "Dataflow/DataflowAnyType.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "DataflowSamplerTypes.generated.h"
 

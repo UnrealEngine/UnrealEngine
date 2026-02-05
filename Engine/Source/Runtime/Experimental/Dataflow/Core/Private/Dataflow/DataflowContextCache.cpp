@@ -351,6 +351,18 @@ namespace UE::Dataflow
 		return {};
 	}
 
+	FInstancedStruct FContextValue::GetInstancedStruct() const
+	{
+		FInstancedStruct OutInstancedStruct;
+		FConstStructView StructView = GetConstStructView();
+		if (StructView.IsValid())
+		{
+			OutInstancedStruct.InitializeAs(StructView.GetScriptStruct(), StructView.GetMemory());
+		}
+		return OutInstancedStruct;
+	}
+
+
 	const FContextCacheElementBase* FContextValue::GetCacheEntry() const
 	{
 		return GetCacheEntryPrivate();
