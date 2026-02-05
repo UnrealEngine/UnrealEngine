@@ -3809,7 +3809,7 @@ void DeferredLightGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesCo
 	EShaderPlatform ShaderPlatform = SceneTexturesConfig.ShaderPlatform;
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ShaderPlatform);
 
-	auto AddPSOInitializer = [&](bool bIsHairShader, bool bCameraInsideLightGeometry, bool bReverseCulling, bool bIsDirectional, ESubstrateTileType SubstrateTileMaterialType, FRHIPixelShader* PixelShaderRHI)
+	auto AddPSOInitializer = [&](bool bIsHairShader, bool bSimpleLight, bool bCameraInsideLightGeometry, bool bReverseCulling, bool bIsDirectional, ESubstrateTileType SubstrateTileMaterialType, FRHIPixelShader* PixelShaderRHI)
 	{
 		FGraphicsPipelineStateInitializer GraphicsPSOInit;	
 
@@ -3852,6 +3852,12 @@ void DeferredLightGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesCo
 
 				GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 				GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShaderRHI;
+
+				if (bSimpleLight)
+				{
+					GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
+					GraphicsPSOInit.bDepthBounds = false;
+				}
 			}
 
 			AddRenderTargetInfo(SceneTexturesConfig.ColorFormat, SceneTexturesConfig.ColorCreateFlags, RenderTargetsInfo);
@@ -3872,6 +3878,7 @@ void DeferredLightGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesCo
 
 		FPSOPrecacheData PSOPrecacheData;
 		PSOPrecacheData.bRequired = true;
+		PSOPrecacheData.Priority = EPSOPrecachePriority::High;
 		PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
 		PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
 #if PSO_PRECACHING_VALIDATE
@@ -3880,6 +3887,24 @@ void DeferredLightGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesCo
 #endif // PSO_PRECACHING_VALIDATE
 
 		PSOInitializers.Add(MoveTemp(PSOPrecacheData));
+	};
+
+	auto PSOInitializerForSubstrateTileType = [ & ](FRHIPixelShader* RHIPixelShader, FDeferredLightPS::FPermutationDomain& PermutationVector, ESubstrateTileType TileType)
+	{
+		// Extract useful information from the permutation vector
+		bool bIsDirectional = (PermutationVector.Get< FDeferredLightPS::FSourceShapeDim >() == ELightSourceShape::Directional);
+		bool bIsHairShader = PermutationVector.Get<FDeferredLightPS::FHairLighting>() > 0;
+				
+		AddPSOInitializer(bIsHairShader, false /* bSimpleLight*/, true /*bCameraInsideLightGeometry*/, true /*bReverCulling*/, bIsDirectional, TileType, RHIPixelShader);
+		AddPSOInitializer(bIsHairShader, false /* bSimpleLight*/, true /*bCameraInsideLightGeometry*/, false /*bReverCulling*/, bIsDirectional, TileType, RHIPixelShader);
+		if (!bIsDirectional)
+		{
+			AddPSOInitializer(bIsHairShader, false /* bSimpleLight*/, false /*bCameraInsideLightGeometry*/, true /*bReverCulling*/, bIsDirectional, TileType, RHIPixelShader);
+			AddPSOInitializer(bIsHairShader, false /* bSimpleLight*/, false /*bCameraInsideLightGeometry*/, false /*bReverCulling*/, bIsDirectional, TileType, RHIPixelShader);
+
+			AddPSOInitializer(bIsHairShader, true /* bSimpleLight*/, false /*bCameraInsideLightGeometry*/, true /*bReverCulling*/, bIsDirectional, TileType, RHIPixelShader);
+			AddPSOInitializer(bIsHairShader, true /* bSimpleLight*/, false /*bCameraInsideLightGeometry*/, false /*bReverCulling*/, bIsDirectional, TileType, RHIPixelShader);
+		}
 	};
 
 	// Precache PSOs are never required
@@ -3907,17 +3932,16 @@ void DeferredLightGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesCo
 					continue;
 				}
 
-				// Extract useful information from the permutation vector
-				bool bIsDirectional = (PermutationVector.Get< FDeferredLightPS::FSourceShapeDim >() == ELightSourceShape::Directional);
-				ESubstrateTileType SubstrateTileMaterialType = Substrate::IsSubstrateEnabled() ? (ESubstrateTileType) PermutationVector.Get< Substrate::FSubstrateTileType >() : ESubstrateTileType::ECount;
-				bool bIsHairShader = PermutationVector.Get<FDeferredLightPS::FHairLighting>() > 0;
-
-				AddPSOInitializer(bIsHairShader, true /*bCameraInsideLightGeometry*/, true /*bReverCulling*/, bIsDirectional, SubstrateTileMaterialType, RHIPixelShader);
-				AddPSOInitializer(bIsHairShader, true /*bCameraInsideLightGeometry*/, false /*bReverCulling*/, bIsDirectional, SubstrateTileMaterialType, RHIPixelShader);
-				if (!bIsDirectional)
+				if (Substrate::IsSubstrateEnabled())
 				{
-					AddPSOInitializer(bIsHairShader, false /*bCameraInsideLightGeometry*/, true /*bReverCulling*/, bIsDirectional, SubstrateTileMaterialType, RHIPixelShader);
-					AddPSOInitializer(bIsHairShader, true /*bCameraInsideLightGeometry*/, false /*bReverCulling*/, bIsDirectional, SubstrateTileMaterialType, RHIPixelShader);
+					for (int32 TypeIndex = 0; TypeIndex <= (int32)ESubstrateTileType::EComplexSpecial; ++TypeIndex)
+					{
+						PSOInitializerForSubstrateTileType(RHIPixelShader, PermutationVector, (ESubstrateTileType) TypeIndex);
+					}
+				}
+				else
+				{
+					PSOInitializerForSubstrateTileType(RHIPixelShader, PermutationVector, ESubstrateTileType::ECount);
 				}
 			}
 		}

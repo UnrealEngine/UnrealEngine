@@ -1829,35 +1829,42 @@ void AddSlatePSOInitializer(
 {
 	check(VertexShaderRHI && PixelShaderRHI);
 
-	FGraphicsPipelineStateInitializer GraphicsPSOInit;	
+	auto AddPSOInitializer = [&](EPixelFormat RenderTargetFormat)
+	{
+		FGraphicsPipelineStateInitializer GraphicsPSOInit;	
 
-	GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-	GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid>::GetRHI();
-	GraphicsPSOInit.BlendState = BlendState;
+		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
+		GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid>::GetRHI();
+		GraphicsPSOInit.BlendState = BlendState;
 
-	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = bInstanced ? GSlateInstancedVertexDeclaration.VertexDeclarationRHI : GSlateVertexDeclaration.VertexDeclarationRHI;
-	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShaderRHI;
-	GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShaderRHI;
-	GraphicsPSOInit.PrimitiveType = GetRHIPrimitiveType(DrawPrimitiveType);
+		GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = bInstanced ? GSlateInstancedVertexDeclaration.VertexDeclarationRHI : GSlateVertexDeclaration.VertexDeclarationRHI;
+		GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShaderRHI;
+		GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShaderRHI;
+		GraphicsPSOInit.PrimitiveType = GetRHIPrimitiveType(DrawPrimitiveType);
 
-	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
-	AddRenderTargetInfo(GetDefaultBackBufferPixelFormat(), ETextureCreateFlags::RenderTargetable, RenderTargetsInfo);
-	RenderTargetsInfo.NumSamples = 1;
+		FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
+		AddRenderTargetInfo(RenderTargetFormat, ETextureCreateFlags::RenderTargetable, RenderTargetsInfo);
+		RenderTargetsInfo.NumSamples = 1;
 
-	GraphicsPSOInit.StatePrecachePSOHash = RHIComputeStatePrecachePSOHash(GraphicsPSOInit);		
-	ApplyTargetsInfo(GraphicsPSOInit, RenderTargetsInfo);
+		GraphicsPSOInit.StatePrecachePSOHash = RHIComputeStatePrecachePSOHash(GraphicsPSOInit);		
+		ApplyTargetsInfo(GraphicsPSOInit, RenderTargetsInfo);
 
-	FPSOPrecacheData PSOPrecacheData;
-	PSOPrecacheData.bRequired = true;
-	PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
-	PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
-	PSOPrecacheData.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached; //< Don't cache Slate PSOs in memory - we have way too many unused ones which would eat up memory (should be make this an option?)
-#if PSO_PRECACHING_VALIDATE
-	PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
-	PSOPrecacheData.VertexFactoryType = nullptr;
-#endif // PSO_PRECACHING_VALIDATE
+		FPSOPrecacheData PSOPrecacheData;
+		PSOPrecacheData.bRequired = true;
+		PSOPrecacheData.Priority = EPSOPrecachePriority::High;
+		PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
+		PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
+		PSOPrecacheData.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached; //< Don't cache Slate PSOs in memory - we have way too many unused ones which would eat up memory (should be make this an option?)
+		#if PSO_PRECACHING_VALIDATE
+		PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
+		PSOPrecacheData.VertexFactoryType = nullptr;
+		#endif // PSO_PRECACHING_VALIDATE
 
-	PSOInitializers.Add(MoveTemp(PSOPrecacheData));
+		PSOInitializers.Add(MoveTemp(PSOPrecacheData));
+	};
+
+	AddPSOInitializer(GetDefaultBackBufferPixelFormat());
+	AddPSOInitializer(PF_B8G8R8A8); //< For render to texture
 }
 
 void SlateGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesConfig, int32 GlobalPSOCollectorIndex, TArray<FPSOPrecacheData>& PSOInitializers)
@@ -1869,7 +1876,7 @@ void SlateGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesConfig, in
 
 	// Collect all possible permutations of the FSlateElementPS (out of 5K possible permutations only 10 unique Pixel shaders are found)	
 	TSet<FRHIPixelShader*> SlateElementPixelShaders;
-	for (int32 ShaderTypeIndex = 0; ShaderTypeIndex <= (int32)ESlateShader::MsdfFont; ++ShaderTypeIndex)
+	for (int32 ShaderTypeIndex = 0; ShaderTypeIndex <= (int32)ESlateShader::Dynamic; ++ShaderTypeIndex)
 	{
 		ESlateShader ShaderType = (ESlateShader) ShaderTypeIndex;
 		for (int32 DrawEffectsIndex = 0; DrawEffectsIndex <= (int32)ESlateDrawEffect::ReverseGamma; ++DrawEffectsIndex)
@@ -1907,6 +1914,7 @@ void SlateGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesConfig, in
 		{
 			bool bInstanced = false;
 			AddSlatePSOInitializer(BlendState, bInstanced, ESlateDrawPrimitive::TriangleList, RHIVertexShader, SlateElementPixelShader, SceneTexturesConfig, GlobalPSOCollectorIndex, PSOInitializers);
+			AddSlatePSOInitializer(BlendState, bInstanced, ESlateDrawPrimitive::LineList, RHIVertexShader, SlateElementPixelShader, SceneTexturesConfig, GlobalPSOCollectorIndex, PSOInitializers);
 		}
 	}
 }

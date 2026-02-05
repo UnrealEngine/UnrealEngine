@@ -3445,7 +3445,12 @@ FPSOPrecacheDataArray FMaterialShaderMap::CollectPSOPrecacheData(const FMaterial
 
 	// Has data for this VF type
 	const FMaterialShaderMapContent* LocalContent = GetContent();
-	if (LocalContent == nullptr || !LocalContent->GetMeshShaderMap(PrecacheParams.VertexFactoryData.VertexFactoryType->GetHashedName()))
+	if (LocalContent == nullptr)
+	{
+		return FPSOPrecacheDataArray();
+	}
+	bool bHasShaderMapForVFType = PrecacheParams.Material->IsUIMaterial() || (PrecacheParams.VertexFactoryData.VertexFactoryType && LocalContent->GetMeshShaderMap(PrecacheParams.VertexFactoryData.VertexFactoryType->GetHashedName()));
+	if (!bHasShaderMapForVFType)
 	{
 		return FPSOPrecacheDataArray();
 	}

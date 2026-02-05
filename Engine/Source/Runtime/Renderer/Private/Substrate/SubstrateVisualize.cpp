@@ -71,6 +71,11 @@ class FMaterialPrintInfoCS : public FGlobalShader
 	{
 		return IsSupported(Parameters.Platform, Parameters.Flags);
 	}
+	
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters) 
+	{ 
+		return EShaderPermutationPrecacheRequest::NotPrecached; 
+	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
