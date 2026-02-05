@@ -35,8 +35,8 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 		TPCGValueRange<int64> PointArrayDataMetadataEntryRange = PointArrayData->GetMetadataEntryValueRange(/*bAllocate=*/false);
 
 		FPCGMetadataDomain* Domain = PointArrayData->MutableMetadata()->GetDefaultMetadataDomain();
-		FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<double>(DoubleGenericAttributeName, 0., true, false);
-		FPCGMetadataAttribute<double>* TypedAttribute = Domain->CreateAttribute<double>(DoubleAttributeName, 0., true, false);
+		FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<double>(DoubleGenericAttributeName, 0.);
+		FPCGMetadataAttribute<double>* TypedAttribute = Domain->CreateAttribute<double>(DoubleAttributeName, 0., /*bAllowsInterpolation=*/true, /*bOverrideParent=*/false);
 		
 		// Allocate entry keys and values
 		TStaticArray<double, NumPoints> Values;
@@ -162,8 +162,8 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 		TPCGValueRange<int64> PointArrayDataMetadataEntryRange = PointArrayData->GetMetadataEntryValueRange(/*bAllocate=*/false);
 
 		FPCGMetadataDomain* Domain = PointArrayData->MutableMetadata()->GetDefaultMetadataDomain();
-		FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<FString>(StringGenericAttributeName, FString{}, true, false);
-		FPCGMetadataAttribute<FString>* TypedAttribute = Domain->CreateAttribute<FString>(StringAttributeName, FString{}, true, false);
+		FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<FString>(StringGenericAttributeName, FString{});
+		FPCGMetadataAttribute<FString>* TypedAttribute = Domain->CreateAttribute<FString>(StringAttributeName, FString{}, /*bAllowsInterpolation=*/true, /*bOverrideParent=*/false);
 
 		// Allocate entry keys and values
 		TStaticArray<FString, NumPoints> Values;

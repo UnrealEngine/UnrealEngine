@@ -236,9 +236,12 @@ public:
 	* Create a new generic attribute.
 	*/
 	template<typename T>
-	FPCGMetadataAttributeGeneric* CreateGenericAttribute(FName AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent);
+	FPCGMetadataAttributeGeneric* CreateGenericAttribute(FName AttributeName, const T& DefaultValue, bool bAllowsInterpolation = true, bool bOverrideParent = false);
 	
-	UE_API FPCGMetadataAttributeGeneric* CreateGenericAttribute(const FPCGMetadataAttributeDesc& Desc, bool bAllowsInterpolation, bool bOverrideParent);
+	/**
+	* Create a new generic attribute from a desc.
+	*/
+	UE_API FPCGMetadataAttributeGeneric* CreateGenericAttribute(const FPCGMetadataAttributeDesc& Desc, bool bAllowsInterpolation = true, bool bOverrideParent = false);
 
 	UE_API FPCGMetadataAttributeGeneric* GetMutableGenericAttribute(FName AttributeName);
 	UE_API const FPCGMetadataAttributeGeneric* GetConstGenericAttribute(FName AttributeName) const;

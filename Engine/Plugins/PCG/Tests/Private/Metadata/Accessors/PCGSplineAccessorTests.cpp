@@ -35,8 +35,8 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Accesso
 		TUniquePtr<IPCGAttributeAccessor> DoubleAttributeAccessor = PCGAttributeAccessorHelpers::CreateAccessor(InputData, FPCGAttributePropertySelector::CreateAttributeSelector(DoubleAttributeName));
 		TUniquePtr<IPCGAttributeAccessorKeys> DoubleAttributeKeys = PCGAttributeAccessorHelpers::CreateKeys(InputData, FPCGAttributePropertySelector::CreateAttributeSelector(DoubleAttributeName));
 
-		CHECK(DoubleAttributeAccessor.IsValid());
-		CHECK(DoubleAttributeKeys.IsValid());
+		REQUIRE(DoubleAttributeAccessor.IsValid());
+		REQUIRE(DoubleAttributeKeys.IsValid());
 
 		REQUIRE_EQUAL(InputData->MutableMetadata()->GetItemCountForChild(), 0);
 		REQUIRE_EQUAL(DoubleAttributeKeys->GetNum(), 5);

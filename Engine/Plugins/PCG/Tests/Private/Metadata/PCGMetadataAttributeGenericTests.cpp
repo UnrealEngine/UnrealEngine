@@ -13,6 +13,8 @@
 #include <catch2/generators/catch_generators_range.hpp>
 
 #include "TestHarness.h"
+#include "Async/Async.h"
+#include "HAL/Event.h"
 
 namespace PCGAttributeGenericTests
 {
@@ -396,13 +398,13 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 	
 		if (AttributeTester.OverrideDesc.IsSet())
 		{
-			GenericAttribute = Domain->CreateGenericAttribute(*AttributeTester.OverrideDesc, false, false);
+			GenericAttribute = Domain->CreateGenericAttribute(*AttributeTester.OverrideDesc);
 			REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
 			GenericAttribute->SetDefaultValue<T>(AttributeTester.DefaultValue);
 		}
 		else
 		{
-			GenericAttribute = Domain->CreateGenericAttribute<T>(PCGAttributeGenericTests::AttributeName, AttributeTester.DefaultValue, false, false);
+			GenericAttribute = Domain->CreateGenericAttribute<T>(PCGAttributeGenericTests::AttributeName, AttributeTester.DefaultValue);
 			REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
 		}
 		
@@ -566,13 +568,13 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 	
 		if (AttributeTester.OverrideDesc.IsSet())
 		{
-			GenericAttribute = Domain->CreateGenericAttribute(*AttributeTester.OverrideDesc, false, false);
+			GenericAttribute = Domain->CreateGenericAttribute(*AttributeTester.OverrideDesc);
 			REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
 			GenericAttribute->SetDefaultValue<T>(AttributeTester.DefaultValue);
 		}
 		else
 		{
-			GenericAttribute = Domain->CreateGenericAttribute<T>(PCGAttributeGenericTests::AttributeName, AttributeTester.DefaultValue, false, false);
+			GenericAttribute = Domain->CreateGenericAttribute<T>(PCGAttributeGenericTests::AttributeName, AttributeTester.DefaultValue);
 			REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
 		}
 		
@@ -713,7 +715,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 		UPCGParamData* ParamData = CreateData<UPCGParamData>();
 		FPCGMetadataDomain* Domain = ParamData->MutableMetadata()->GetDefaultMetadataDomain();
 		
-		FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<RealType>(PCGAttributeGenericTests::AttributeName, InValue, false, false);
+		FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<RealType>(PCGAttributeGenericTests::AttributeName, InValue);
 		
 		SECTION("Get Value with wrong type")
 		{
@@ -847,7 +849,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 	FPCGMetadataDomain* Domain = PointArrayData->MutableMetadata()->GetDefaultMetadataDomain();
 	
 	// Initialize the default value to a value we will add later on.
-	FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<FString>(PCGAttributeGenericTests::AttributeName, TEXT("Value: 0"), false, false);
+	FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<FString>(PCGAttributeGenericTests::AttributeName, TEXT("Value: 0"));
 	REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
 	
 	// First set half the points with different values
@@ -894,4 +896,242 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 	GenericAttribute->GetValuesFromItemKeys<const FString*>(PCGValueRangeHelpers::MakeConstValueRange(PointArrayDataMetadataEntryRange), ReadValues);
 	
 	CHECK_THAT(Values, Catch::Matchers::RangeEquals(ReadValues, [](const FString& a, const FString* b){ return a == *b; } ));
+}
+
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric::MultiThreadedWrite", "[PCG][AttributeGeneric]")
+{
+	auto Tester = [this]<typename T, typename ReadType>(PCGAttributeGenericTests::TypedAttributeTester<T, ReadType> AttributeTester, bool bLockless)
+	{
+		// Preparing the data
+		constexpr int32 NumEntries = 10000;
+		constexpr int32 Chunks = 100;
+		constexpr int32 ChunksPerThread = 10;
+		constexpr int32 ElementsPerThreads = Chunks * ChunksPerThread;
+		constexpr int32 NumThreads = NumEntries / ElementsPerThreads;
+		
+		constexpr int32 Seed = 42;
+		UPCGParamData* ParamData = CreateData<UPCGParamData>();
+		FPCGMetadataDomain* Domain = ParamData->MutableMetadata()->GetDefaultMetadataDomain();
+	
+		FRandomStream RandomStream(Seed);
+	
+		FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<T>(PCGAttributeGenericTests::AttributeName, AttributeTester.DefaultValue);
+		REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
+	
+		TStaticArray<T, NumEntries> Values{};
+		TStaticArray<PCGMetadataEntryKey, NumEntries> EntryKeys;
+		TStaticArray<PCGMetadataEntryKey*, NumEntries> EntryKeysPtr;
+		int32 StartIndex = INDEX_NONE;
+		
+		for (int32 i = 0; i < NumEntries; ++i)
+		{
+			EntryKeys[i] = Domain->AddEntry();
+			EntryKeysPtr[i] = &EntryKeys[i];
+			AttributeTester.GenerateRandom(RandomStream, Values[i]);
+		}
+		
+		if (bLockless)
+		{
+			StartIndex = GenericAttribute->PreallocateValues(EntryKeysPtr, /*bLockless=*/true);
+		}
+		
+		FEvent* StartEvent = FPlatformProcess::GetSynchEventFromPool(/*bIsManualReset=*/true);
+		FEvent* LastEvent = FPlatformProcess::GetSynchEventFromPool(/*bIsManualReset=*/true);
+		TAtomic<uint64> ActiveCount{ 0 };
+		TAtomic<bool> bSuccess = true;
+		TAtomic<uint64> NumActualThreads = 0;
+	
+		for (int32 i = 0; i < NumThreads; ++i)
+		{
+			auto Process = [&Values, &EntryKeysPtr, StartEvent, i, ElementsPerThreads, Chunks, ChunksPerThread, bLockless, &bSuccess, GenericAttribute, StartIndex, &ActiveCount, LastEvent, &NumActualThreads]()
+			{
+				if (StartEvent->Wait(2000))
+				{
+					for (int32 j = 0; j < ChunksPerThread; ++j)
+					{
+						const int32 ValuesIndex = i * ElementsPerThreads + j * Chunks;
+						TArrayView<PCGMetadataEntryKey*> EntryKeysView = MakeArrayView(EntryKeysPtr.GetData() + ValuesIndex, Chunks);
+						TArrayView<T> ValuesView = MakeArrayView(Values.GetData() + ValuesIndex, Chunks);
+					
+						if (bLockless)
+						{
+							GenericAttribute->SetValues_TryLockless<T>(EntryKeysView, ValuesView, StartIndex + ValuesIndex);
+						}
+						else
+						{
+							GenericAttribute->SetValues<T>(EntryKeysView, ValuesView);
+						}
+					}
+				}
+				else
+				{
+					bSuccess = false;
+				}
+					
+				// Verify that it was actually done in MT. 
+				if (!IsInGameThread())
+				{
+					++NumActualThreads;
+				}
+					
+				if (--ActiveCount == 0)
+				{
+					LastEvent->Trigger();
+				}
+			};
+			
+			++ActiveCount;
+			Async(i < FTaskGraphInterface::Get().GetNumWorkerThreads() ? EAsyncExecution::TaskGraph : EAsyncExecution::Thread, MoveTemp(Process));
+		}
+		
+		StartEvent->Trigger();
+		LastEvent->Wait();
+		
+		FPlatformProcess::ReturnSynchEventToPool(StartEvent);
+		FPlatformProcess::ReturnSynchEventToPool(LastEvent);
+		
+		REQUIRE(bSuccess);
+		
+		// Making sure we had concurrency.
+		CHECK(NumActualThreads > 1);
+		
+		REQUIRE_EQUAL(GenericAttribute->GetNumberOfEntries(), Values.Num());
+
+		SECTION("Read back and verify values")
+		{
+			TStaticArray<ReadType, NumEntries> ReadValues;
+			GenericAttribute->GetValuesFromItemKeys<ReadType>(EntryKeys, ReadValues);
+			CHECK_THAT(Values, Catch::Matchers::RangeEquals(ReadValues, [&AttributeTester](const auto& a, const auto& b){ return AttributeTester.Verify(a, b); } ));
+		}
+	};
+
+	SECTION("Float Attribute")
+	{
+		SECTION("With lock")
+		{
+			Tester(PCGAttributeGenericTests::FloatTester(), /*bLockless=*/false);
+		}
+		
+		SECTION("Without lock")
+		{
+			Tester(PCGAttributeGenericTests::FloatTester(), /*bLockless=*/true);
+		}
+	}
+	
+	SECTION("Double Attribute")
+	{
+		SECTION("With lock")
+		{
+			Tester(PCGAttributeGenericTests::DoubleTester(), /*bLockless=*/false);
+		}
+		
+		SECTION("Without lock")
+		{
+			Tester(PCGAttributeGenericTests::DoubleTester(), /*bLockless=*/true);
+		}
+	}
+	
+	SECTION("Vector Attribute")
+	{
+		SECTION("With lock")
+		{
+			Tester(PCGAttributeGenericTests::VectorTester_Basic(), /*bLockless=*/false);
+		}
+		
+		SECTION("Without lock")
+		{
+			Tester(PCGAttributeGenericTests::VectorTester_Basic(), /*bLockless=*/true);
+		}
+	}
+	
+	SECTION("String Attribute")
+	{
+		SECTION("With lock")
+		{
+			Tester(PCGAttributeGenericTests::StringTester(), /*bLockless=*/false);
+		}
+		
+		SECTION("Without lock")
+		{
+			Tester(PCGAttributeGenericTests::StringTester(), /*bLockless=*/true);
+		}
+	}
+	
+	SECTION("FPCGPoint Attribute")
+	{		
+		SECTION("With lock")
+		{
+			Tester(PCGAttributeGenericTests::FPCGPointTester(), /*bLockless=*/false);
+		}
+		
+		SECTION("Without lock")
+		{
+			Tester(PCGAttributeGenericTests::FPCGPointTester(), /*bLockless=*/true);
+		}
+	}
+	
+	SECTION("Array of Double Attribute")
+	{		
+		SECTION("With lock")
+		{
+			Tester(PCGAttributeGenericTests::ArrayDoubleTester(), /*bLockless=*/false);
+		}
+		
+		SECTION("Without lock")
+		{
+			Tester(PCGAttributeGenericTests::ArrayDoubleTester(), /*bLockless=*/true);
+		}
+	}
+	
+	SECTION("Array of FPCGPoint Attribute")
+	{	
+		SECTION("With lock")
+		{
+			Tester(PCGAttributeGenericTests::ArrayFPCGPointTester(), /*bLockless=*/false);
+		}
+		
+		SECTION("Without lock")
+		{
+			Tester(PCGAttributeGenericTests::ArrayFPCGPointTester(), /*bLockless=*/true);
+		}
+	}
+	
+	SECTION("Set of Double Attribute")
+	{		
+		SECTION("With lock")
+		{
+			Tester(PCGAttributeGenericTests::SetDoubleTester(), /*bLockless=*/false);
+		}
+		
+		SECTION("Without lock")
+		{
+			Tester(PCGAttributeGenericTests::SetDoubleTester(), /*bLockless=*/true);
+		}
+	}
+	
+	SECTION("Map of String -> Double Attribute")
+	{
+		SECTION("With lock")
+		{
+			Tester(PCGAttributeGenericTests::MapStringDoubleTester(), /*bLockless=*/false);
+		}
+		
+		SECTION("Without lock")
+		{
+			Tester(PCGAttributeGenericTests::MapStringDoubleTester(), /*bLockless=*/true);
+		}
+	}
+	
+	SECTION("Enum attribute")
+	{
+		SECTION("With lock")
+		{
+			Tester(PCGAttributeGenericTests::EnumTester(), /*bLockless=*/false);
+		}
+		
+		SECTION("Without lock")
+		{
+			Tester(PCGAttributeGenericTests::EnumTester(), /*bLockless=*/true);
+		}
+	}
 }
