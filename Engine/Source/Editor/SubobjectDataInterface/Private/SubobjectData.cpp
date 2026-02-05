@@ -401,9 +401,26 @@ UBlueprint* FSubobjectData::GetBlueprintBeingEdited() const
 	{
 		return BP;
 	}
-	else if (Object->IsTemplate())
+	else
 	{
-		return GetBlueprint();
+		// walk to the root handle and see if it's a CDO or blueprint root object:
+		FSubobjectDataHandle RootHandle = GetRootSubobject();
+		if (const FSubobjectData* RootData = RootHandle.GetData())
+		{
+			UObject* Obj = RootData->WeakObjectPtr.Get();
+			if(Obj && Obj->HasAnyFlags(RF_ClassDefaultObject))
+			{
+				return Cast<UBlueprint>(Obj->GetClass()->ClassGeneratedBy);
+			}
+			else if(const UBlueprintGeneratedClass* BPGC = Cast<UBlueprintGeneratedClass>(Obj))
+			{
+				return Cast<UBlueprint>(BPGC->ClassGeneratedBy);
+			}
+			else
+			{
+				return Cast<UBlueprint>(Obj);
+			}
+		}
 	}
 
 	return nullptr;
