@@ -1,0 +1,120 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+#include "GeometryCollection/ManagedArrayCollection.h"
+#include "UObject/NameTypes.h"
+
+#include "PointsFacade.generated.h"
+
+UENUM()
+enum class EFilterByAttributeOperation : uint8
+{
+	Equal UMETA(DisplayName = "=="),
+	NotEqual UMETA(DisplayName = "!="),
+	Greater UMETA(DisplayName = ">"),
+	GreaterOrEqual UMETA(DisplayName = ">="),
+	Smaller UMETA(DisplayName = "<"),
+	SmallerOrEqual UMETA(DisplayName = "<="),
+};
+
+namespace GeometryCollection::Facades
+{
+	/**
+	* FPointsFacade
+	* 
+	* Defines common API for storing points with attributes in a collection.
+	* The points/attributes are stored in the Points group.
+	* 
+	*/
+
+	class FPointsFacade
+	{
+	public:
+		CHAOS_API static const FName PointsGroup;
+		CHAOS_API static const FName PointAttribute;
+
+		/**
+		* FPointsFacade Constuctor
+		*/
+		CHAOS_API FPointsFacade(FManagedArrayCollection& InSelf);
+		CHAOS_API FPointsFacade(const FManagedArrayCollection& InSelf);
+
+		FPointsFacade(const FPointsFacade&) = delete;
+		FPointsFacade& operator= (const FPointsFacade&) = delete;
+
+		/** Is the facade defined constant. */
+		bool IsConst() const { return MutableCollection == nullptr; }
+
+		/** Is the facade defined constant. */
+		CHAOS_API bool IsValid() const;
+
+		/** Adds neccessary group/Attribute */
+		void DefineSchema();
+
+		/**
+		* Get number of points in the collection
+		*/
+		CHAOS_API int32 GetNumPoints() const;
+
+		/**
+		* Get number of attributes on the points
+		*/
+		CHAOS_API int32 GetNumAttrs() const;
+
+		/**
+		* Get list of attributes on the points
+		*/
+		CHAOS_API TArray<FName> GetAttrs() const;
+		CHAOS_API FString GetAttrsAsString(bool bAddCommaSeparator = true) const;
+
+		/**
+		* Add points to the collection
+		*/
+		CHAOS_API void AddPoints(const TArray<FVector3f>& InPoints);
+		CHAOS_API void AddPoints(const TArray<FVector>& InPoints);
+
+		/**
+		* Add attribute to the points
+		*/
+		CHAOS_API void AddFloatAttribute(const FName InAttribute, const TArray<float>& InValues);
+		CHAOS_API void AddBoolAttribute(const FName InAttribute, const TArray<bool>& InValues);
+		CHAOS_API void AddIntAttribute(const FName InAttribute, const TArray<int32>& InValues);
+		CHAOS_API void AddVector2Attribute(const FName InAttribute, const TArray<FVector2f>& InValues);
+		CHAOS_API void AddVector3Attribute(const FName InAttribute, const TArray<FVector3f>& InValues);
+
+		/**
+		* Check if attribute exist
+		*/
+		CHAOS_API bool HasAttribute(const FName& InAttribute) const;
+
+		/**
+		* Get attribute type
+		*/
+		CHAOS_API EManagedArrayType GetAttributeType(const FName& InAttribute) const;
+
+		/**
+		* Filter points by a float attribute value
+		*/
+		CHAOS_API void FilterByFloatAttributeToCollection(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, FManagedArrayCollection& OutCollection) const;
+		CHAOS_API void FilterByFloatAttributeToArray(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, TArray<FVector>& OutPoints) const;
+		CHAOS_API void FilterByFloatAttributeToSelection(const FName InAttribute, const EFilterByAttributeOperation InOperation, float InValue, TArray<int32>& OutPointSelection) const;
+
+		/**
+		* Get the points as a TArray<FVector> (it returns the point positions, all attributes will be lost)
+		*/
+		CHAOS_API TArray<FVector> GetPointsAsArray() const;
+
+		/**
+		* Get the values of a specified attribute as an array
+		*/
+		CHAOS_API const TArray<float>& GetFloatAttributeValues(const FName InAttribute) const;
+		CHAOS_API const TBitArray<>& GetBoolAttributeValues(const FName InAttribute) const;
+		CHAOS_API const TArray<int32>& GetIntAttributeValues(const FName InAttribute) const;
+		CHAOS_API const TArray<FVector2f>& GetVector2AttributeValues(const FName InAttribute) const;
+		CHAOS_API const TArray<FVector3f>& GetVector3AttributeValues(const FName InAttribute) const;
+
+	private:
+		const FManagedArrayCollection& ConstCollection;
+		FManagedArrayCollection* MutableCollection = nullptr;
+	};
+}
