@@ -563,7 +563,7 @@ bool FAutomationTestFramework::RunSmokeTests()
 					
 					int32 RoleIndex = 0;  //always default to "local" role index.  Only used for multi-participant tests
 					StartTestByName( TestCommand, RoleIndex );
-					const bool CurTestSuccessful = StopTest(CurExecutionInfo);
+					const bool CurTestSuccessful = GIsAutomationTesting && StopTest(CurExecutionInfo);
 
 					bAllSuccessful = bAllSuccessful && CurTestSuccessful;
 				}
