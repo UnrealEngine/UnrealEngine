@@ -3,13 +3,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Graph/UAFGraphInstanceComponent.h"
-#include "Module/UAFModuleInstanceComponent.h"
-#include "Engine/EngineBaseTypes.h"
 #include "AlphaBlend.h"
-#include "Animation/AnimNotifyQueue.h"
-#include "Animation/AnimMontage.h"
 #include "MontageTrait.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimNotifyQueue.h"
+#include "Engine/EngineBaseTypes.h"
+#include "Graph/RigUnit_AnimNextBase.h"
+#include "Module/UAFModuleInstanceComponent.h"
 #include "UAFMontageComponent.generated.h"
 
 struct FUAFUpdateMontageTickFunction : public FTickFunction
@@ -45,7 +45,13 @@ public:
 		, BlendStartAlpha(InBlendStartAlpha)
 	{
 	}
-
+	
+	// Returns true if the montage in this eval data is active (valid and not blending out)
+	bool IsActive() const { return (Montage != nullptr && BlendInfo.GetDesiredValue() != 0.0f); }
+	
+	// Return the montage for this eval data
+	const UAnimMontage* GetMontage() const {return Montage;}
+	
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimMontage> Montage = nullptr;
@@ -75,6 +81,7 @@ public:
 	FUAFMontageComponent() = default;
 	virtual ~FUAFMontageComponent() override;
 
+	bool IsSlotActive(FName SlotNodeName) const;
 private:
 	virtual void OnBindToInstance() override;
 
@@ -125,3 +132,22 @@ struct TStructOpsTypeTraits<FUAFMontageComponent> : public TStructOpsTypeTraitsB
 		WithCopy = false,
 	};
 };
+
+// Return true if the running UAF System has an active montage in the given slot. A UAnimMontage that is playing in the slot and blending out is not determined to be "active". 
+USTRUCT(meta=(DisplayName="Is Slot Active", Category="Injection", NodeColor="0, 1, 1", Keywords="Slot, Active, Montage"))
+struct FRigUnit_IsSlotActive : public FRigUnit_AnimNextBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	void Execute();
+	
+	// The name of the slot
+	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
+	FName SlotNodeName = NAME_None;
+	
+	// True if the running UAF System has an active montage in the given slot and it's not blending out
+	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Output))
+	bool Result = false;
+};
+

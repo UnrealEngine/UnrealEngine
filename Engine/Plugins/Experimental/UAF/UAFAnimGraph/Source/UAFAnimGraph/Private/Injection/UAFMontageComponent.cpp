@@ -1,18 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Injection/UAFMontageComponent.h"
-#include "Graph/AnimNextGraphInstance.h"
-#include "Module/AnimNextModuleInstance.h"
-#include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
-#include "Component/AnimNextComponent.h"
-#include "Animation/AnimNotifies/AnimNotifyState.h"
-#include "Traits/NotifyDispatcher.h"
+
+#include "UAFLogging.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "Component/AnimNextComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Engine/World.h"
 #include "Engine/Level.h"
+#include "Engine/World.h"
 #include "Logging/StructuredLog.h"
+#include "Module/AnimNextModuleInstance.h"
+#include "Traits/NotifyDispatcher.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFMontageComponent)
@@ -109,6 +109,22 @@ FUAFMontageComponent::~FUAFMontageComponent()
 			}
 		}
 	}
+}
+
+bool FUAFMontageComponent::IsSlotActive(FName SlotNodeName) const
+{
+	if (SlotNodeName != NAME_None)
+	{
+		for (const FUAFMontageEvalData& EvalData : MontageEvalData)
+		{
+			if (EvalData.IsActive() && EvalData.GetMontage()->IsValidSlot(SlotNodeName))
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 bool FUAFMontageComponent::GetActiveNotifiesForSlot(FName SlotName, TArray<FAnimNotifyEventReference>& OutNotifies) const
@@ -227,4 +243,28 @@ void FUAFMontageComponent::OnBindToInstance()
 			}
 		});
 }
+
+FRigUnit_IsSlotActive_Execute()
+{
+	if (SlotNodeName == NAME_None)
+	{
+		Result = false;
+		UAF_RIGUNIT_LOG(Warning, TEXT("[%s] is not a valid slot name."), *SlotNodeName.ToString());
+		return;
+	}
+	
+	const FAnimNextModuleContextData& ModuleContextData = ExecuteContext.GetContextData<FAnimNextModuleContextData>();
+	FAnimNextModuleInstance& ModuleInstance = ModuleContextData.GetModuleInstance();
+	const FUAFMontageComponent* MontageComponent = ModuleInstance.TryGetComponent<FUAFMontageComponent>();
+	if (MontageComponent)
+	{
+		Result = MontageComponent->IsSlotActive(SlotNodeName);
+	}
+	else
+	{
+		Result = false;
+		UAF_RIGUNIT_LOG(Warning, TEXT("Could not check if slot [%s] is active, montages are not setup in this system."), *SlotNodeName.ToString());
+	}
+}
+
 
