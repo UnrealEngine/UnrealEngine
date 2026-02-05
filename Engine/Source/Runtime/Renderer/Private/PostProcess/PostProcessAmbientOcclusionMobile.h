@@ -9,3 +9,4 @@
 #include "RendererInterface.h"
 
 bool RequiresMobileAmbientOcclusionPass(class FScene* Scene, const FViewInfo& View);
+bool MobileSSAOUsesCompute();

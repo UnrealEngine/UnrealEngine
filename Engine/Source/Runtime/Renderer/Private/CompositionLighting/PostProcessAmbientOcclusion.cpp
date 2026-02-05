@@ -86,6 +86,13 @@ static TAutoConsoleVariable<int32> CVarAmbientOcclusionDepthBoundsTest(
 	TEXT("Whether to use depth bounds test to cull distant pixels during AO pass. This option is only valid when pixel shader path is used (r.AmbientOcclusion.Compute=0), without upsampling."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarAmbientOcclusionFramebufferCompression(
+	TEXT("r.AmbientOcclusion.FramebufferCompression"),
+	0,
+	TEXT("Whether to use framebuffer compression for AO texture if platform supports it.\n"),
+	ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarAmbientOcclusionMethod(
 	TEXT("r.AmbientOcclusion.Method"),
 	0,
@@ -178,9 +185,9 @@ int32 FSSAOHelper::GetAmbientOcclusionShaderLevel(const FSceneView& View)
 		(QualityPercent > 5.0f);
 }
 
-bool FSSAOHelper::IsAmbientOcclusionCompute(const ERHIFeatureLevel::Type FeatureLevel)
+bool FSSAOHelper::IsAmbientOcclusionCompute()
 {
-	return FeatureLevel >= ERHIFeatureLevel::SM5 && CVarAmbientOcclusionCompute.GetValueOnAnyThread() >= 1;
+	return CVarAmbientOcclusionCompute.GetValueOnAnyThread() >= 1;
 }
 
 int32 FSSAOHelper::GetNumAmbientOcclusionLevels()
@@ -210,7 +217,7 @@ bool FSSAOHelper::IsAmbientOcclusionAsyncCompute(const FViewInfo& View, uint32 A
 {
 	// if AsyncCompute is feasible
 	// only single level is allowed.  more levels end up reading from gbuffer normals atm which is not allowed.
-	if(IsAmbientOcclusionCompute(View.GetFeatureLevel()) && (AOPassCount == 1))
+	if(IsAmbientOcclusionCompute() && (AOPassCount == 1))
 	{
 		int32 ComputeCVar = CVarAmbientOcclusionCompute.GetValueOnRenderThread();
 
@@ -241,7 +248,7 @@ uint32 FSSAOHelper::ComputeAmbientOcclusionPassCount(const FViewInfo& View)
 	{
 		int32 CVarLevel = GetNumAmbientOcclusionLevels();
 
-		if (IsAmbientOcclusionCompute(View.GetFeatureLevel()) || IsForwardShadingEnabled(View.GetShaderPlatform()))
+		if (IsAmbientOcclusionCompute() || IsForwardShadingEnabled(View.GetShaderPlatform()))
 		{	
 			if (CVarLevel<0)
 			{
@@ -307,10 +314,15 @@ EGTAOType FSSAOHelper::GetGTAOPassType(const FViewInfo& View, uint32 Levels)
 	return EGTAOType::EOff;
 }
 
+bool FSSAOHelper::IsDepthBoundsTestEnabled()
+{
+	return GSupportsDepthBoundsTest && CVarAmbientOcclusionDepthBoundsTest.GetValueOnRenderThread() != 0;
+}
+
 FRDGTextureDesc GetScreenSpaceAOTextureDesc(ERHIFeatureLevel::Type FeatureLevel, FIntPoint Extent)
 {
 	ETextureCreateFlags TextureCreateFlags = TexCreate_UAV | TexCreate_RenderTargetable | TexCreate_ShaderResource | GFastVRamConfig.ScreenSpaceAO;
-	if (FSSAOHelper::IsAmbientOcclusionCompute(FeatureLevel))
+	if (FSSAOHelper::IsAmbientOcclusionCompute())
 	{
 		TextureCreateFlags |= TexCreate_NoFastClear;
 	}
@@ -347,7 +359,7 @@ static FSSAOShaderParameters GetSSAOShaderParameters(
 {
 	const FFinalPostProcessSettings& Settings = View.FinalPostProcessSettings;
 
-	const FIntPoint RandomizationSize = GSystemTextures.SSAORandomization->GetDesc().Extent;
+	const FIntPoint RandomizationSize = GSystemTextures.SSAORandomization->GetDesc().Extent * InputViewport.Extent / OutputViewport.Extent;
 	FVector2D ViewportUVToRandomUV(InputViewport.Extent.X / (float)RandomizationSize.X, InputViewport.Extent.Y / (float)RandomizationSize.Y);
 
 	// e.g. 4 means the input texture is 4x smaller than the buffer size
@@ -516,14 +528,9 @@ public:
 	DECLARE_GLOBAL_SHADER(FAmbientOcclusionSetupPS);
 	SHADER_USE_PARAMETER_STRUCT(FAmbientOcclusionSetupPS, FGlobalShader);
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-	}
-
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureShaderParameters, SceneTextures)
 
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSSAOShaderParameters, SSAOParameters)
 
@@ -571,7 +578,7 @@ FScreenPassTexture AddAmbientOcclusionSetupPass(
 
 	FAmbientOcclusionSetupPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAmbientOcclusionSetupPS::FParameters>();
 	PassParameters->View = View.GetShaderParameters();
-	PassParameters->SceneTextures = CommonParameters.SceneTexturesUniformBuffer;
+	PassParameters->SceneTextures = CommonParameters.SceneTextures;
 	PassParameters->SSAOParameters = GetSSAOShaderParameters(View, InputViewport, OutputViewport, CommonParameters.SceneTexturesViewport, EAOTechnique::SSAO);
 	PassParameters->ThresholdInverse = ThresholdInverseValue;
 	PassParameters->InputExtentInverse = FVector2f(1.0f) / FVector2f(InputViewport.Extent);
@@ -609,11 +616,6 @@ public:
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEY"), 8);
 	}
 
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-	}
-
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, SSAOSmoothOutputViewport)
 		SHADER_PARAMETER(FScreenTransform, SSAOSmoothOutputToInput)
@@ -625,6 +627,31 @@ public:
 	END_SHADER_PARAMETER_STRUCT();
 };
 IMPLEMENT_GLOBAL_SHADER(FAmbientOcclusionSmoothCS, "/Engine/Private/PostProcessAmbientOcclusion.usf", "MainSSAOSmoothCS", SF_Compute);
+
+
+class FAmbientOcclusionSmoothPS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FAmbientOcclusionSmoothPS);
+	SHADER_USE_PARAMETER_STRUCT(FAmbientOcclusionSmoothPS, FGlobalShader);
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("COMPUTE_SHADER"), 0);
+	}
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, SSAOSmoothOutputViewport)
+		SHADER_PARAMETER(FScreenTransform, SSAOSmoothOutputToInput)
+
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SSAOSmoothInputTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SSAOSmoothInputSampler)
+		
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT();
+};
+IMPLEMENT_GLOBAL_SHADER(FAmbientOcclusionSmoothPS, "/Engine/Private/PostProcessAmbientOcclusion.usf", "MainSSAOSmoothPS", SF_Pixel);
 
 void AddAmbientOcclusionSmoothPass(
 	FRDGBuilder& GraphBuilder,
@@ -641,22 +668,45 @@ void AddAmbientOcclusionSmoothPass(
 	const FScreenPassTextureViewportParameters InputViewportParameters = GetScreenPassTextureViewportParameters(InputViewport);
 	const FScreenPassTextureViewportParameters OutputViewportParameters = GetScreenPassTextureViewportParameters(OutputViewport);
 
- 	FAmbientOcclusionSmoothCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAmbientOcclusionSmoothCS::FParameters>();
-	PassParameters->SSAOSmoothOutputViewport = OutputViewportParameters;
-	PassParameters->SSAOSmoothOutputToInput = FScreenTransform::ChangeTextureUVCoordinateFromTo(OutputViewport, InputViewport);
-	PassParameters->SSAOSmoothInputTexture = Input.Texture;
-	PassParameters->SSAOSmoothInputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-	PassParameters->SSAOSmoothOutputTexture = GraphBuilder.CreateUAV(Output.Texture);
+	if (SSAOType == ESSAOType::EPS)
+	{
+		FAmbientOcclusionSmoothPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAmbientOcclusionSmoothPS::FParameters>();
+		PassParameters->SSAOSmoothOutputViewport = OutputViewportParameters;
+		PassParameters->SSAOSmoothOutputToInput = FScreenTransform::ChangeTextureUVCoordinateFromTo(OutputViewport, InputViewport);
+		PassParameters->SSAOSmoothInputTexture = Input.Texture;
+		PassParameters->SSAOSmoothInputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
-	TShaderMapRef<FAmbientOcclusionSmoothCS> ComputeShader(View.ShaderMap);
+		TShaderMapRef<FAmbientOcclusionSmoothPS> PixelShader(View.ShaderMap);
 
-	FComputeShaderUtils::AddPass(
-		GraphBuilder,
-		RDG_EVENT_NAME("AmbientOcclusionSmooth %dx%d", OutputViewport.Rect.Width(), OutputViewport.Rect.Height()),
-		SSAOType == ESSAOType::EAsyncCS ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute,
-		ComputeShader,
-		PassParameters,
-		FComputeShaderUtils::GetGroupCount(OutputViewport.Rect.Size(), 8));
+		AddDrawScreenPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("AmbientOcclusionSmooth %dx%d", OutputViewport.Rect.Width(), OutputViewport.Rect.Height()),
+			View,
+			OutputViewport,
+			InputViewport,
+			PixelShader,
+			PassParameters);
+	}
+	else
+	{
+		FAmbientOcclusionSmoothCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAmbientOcclusionSmoothCS::FParameters>();
+		PassParameters->SSAOSmoothOutputViewport = OutputViewportParameters;
+		PassParameters->SSAOSmoothOutputToInput = FScreenTransform::ChangeTextureUVCoordinateFromTo(OutputViewport, InputViewport);
+		PassParameters->SSAOSmoothInputTexture = Input.Texture;
+		PassParameters->SSAOSmoothInputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		PassParameters->SSAOSmoothOutputTexture = GraphBuilder.CreateUAV(Output.Texture);
+
+		TShaderMapRef<FAmbientOcclusionSmoothCS> ComputeShader(View.ShaderMap);
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("AmbientOcclusionSmooth %dx%d", OutputViewport.Rect.Width(), OutputViewport.Rect.Height()),
+			SSAOType == ESSAOType::EAsyncCS ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute,
+			ComputeShader,
+			PassParameters,
+			FComputeShaderUtils::GetGroupCount(OutputViewport.Rect.Size(), 8));
+	}
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -670,7 +720,7 @@ void AddAmbientOcclusionSmoothPass(
 
 BEGIN_SHADER_PARAMETER_STRUCT(FAmbientOcclusionParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureShaderParameters, SceneTextures)
 
 	SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FSSAOShaderParameters, SSAOParameters)
@@ -679,6 +729,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAmbientOcclusionParameters, )
 	SHADER_PARAMETER(FVector2f, SSAO_DownsampledAOUVViewportMin)
 	SHADER_PARAMETER(FVector2f, SSAO_DownsampledAOUVViewportMax)
 	SHADER_PARAMETER(FVector2f, SSAO_SvPositionScaleBias)
+	SHADER_PARAMETER(uint32, SSAO_ShadingModelsExcludeMask)
 
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SSAO_SetupTexture)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SSAO_NormalsTexture)
@@ -690,17 +741,65 @@ BEGIN_SHADER_PARAMETER_STRUCT(FAmbientOcclusionParameters, )
 	SHADER_PARAMETER_SAMPLER(SamplerState, RandomNormalTextureSampler)
 END_SHADER_PARAMETER_STRUCT();
 
+struct FAmbientOcclusionPermutations
+{
+	class FUseUpsampleDim		: SHADER_PERMUTATION_BOOL("USE_UPSAMPLE");
+	class FUseAoSetupAsInputDim : SHADER_PERMUTATION_BOOL("USE_AO_SETUP_AS_INPUT");
+	class FOutputDepthDim		: SHADER_PERMUTATION_BOOL("OUTPUT_DEPTH");
+	class FUseSMExcludeMaskDim	: SHADER_PERMUTATION_BOOL("USE_SM_EXCLUDE_MASK");
+	class FShaderQualityDim		: SHADER_PERMUTATION_INT("SHADER_QUALITY", 5);
+
+	using FPermutationDomain = TShaderPermutationDomain<FUseUpsampleDim, FUseAoSetupAsInputDim, FUseSMExcludeMaskDim, FOutputDepthDim, FShaderQualityDim>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, EShaderFrequency Frequency)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (!IsMobilePlatform(Parameters.Platform))
+		{
+			// Mobile specific features
+			if (PermutationVector.Get<FUseSMExcludeMaskDim>() || PermutationVector.Get<FOutputDepthDim>())
+			{
+				return false;
+			}
+		}
+
+		// SM mask requires access to GBuffer, only pixel shader version can do it
+		const bool bSMAccess = !IsMobilePlatform(Parameters.Platform) || (IsMobileDeferredShadingEnabled(Parameters.Platform) && MobileUsesGBufferCustomData(Parameters.Platform));
+		if (PermutationVector.Get<FUseSMExcludeMaskDim>() && (Frequency != SF_Pixel || !bSMAccess))
+		{
+			return false;
+		}
+
+		// OUTPUT_DEPTH is only used in a specific setup with a bilateral upsample
+		if (PermutationVector.Get<FOutputDepthDim>() &&
+			(PermutationVector.Get<FUseUpsampleDim>() || PermutationVector.Get<FUseAoSetupAsInputDim>()))
+		{
+			return false;
+		}
+		
+		return true;
+	}
+
+	static FPermutationDomain BuildPermutationVector(bool bDoUpsample, bool bAOSetupAsInput, int32 ShaderQuality, bool bOutputDepth, uint32 SMExcludeMask)
+	{
+		FPermutationDomain PermutationVector;
+		PermutationVector.Set<FUseUpsampleDim>(bDoUpsample);
+		PermutationVector.Set<FUseAoSetupAsInputDim>(bAOSetupAsInput);
+		PermutationVector.Set<FShaderQualityDim>(ShaderQuality);
+		PermutationVector.Set<FOutputDepthDim>(bOutputDepth);
+		PermutationVector.Set<FUseSMExcludeMaskDim>(SMExcludeMask != 0);
+		return PermutationVector;
+	}
+};
+
 class FAmbientOcclusionPS : public FGlobalShader
 {
 public:
 	DECLARE_GLOBAL_SHADER(FAmbientOcclusionPS);
 	SHADER_USE_PARAMETER_STRUCT(FAmbientOcclusionPS, FGlobalShader);
 
-	class FUseUpsampleDim       : SHADER_PERMUTATION_BOOL("USE_UPSAMPLE");
-	class FUseAoSetupAsInputDim : SHADER_PERMUTATION_BOOL("USE_AO_SETUP_AS_INPUT");
-	class FShaderQualityDim     : SHADER_PERMUTATION_INT("SHADER_QUALITY", 5);
-
-	using FPermutationDomain = TShaderPermutationDomain<FUseUpsampleDim, FUseAoSetupAsInputDim, FShaderQualityDim>;
+	using FPermutationDomain = FAmbientOcclusionPermutations::FPermutationDomain;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -710,7 +809,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		return FAmbientOcclusionPermutations::ShouldCompilePermutation(Parameters, SF_Pixel);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -727,11 +826,7 @@ public:
 	DECLARE_GLOBAL_SHADER(FAmbientOcclusionCS);
 	SHADER_USE_PARAMETER_STRUCT(FAmbientOcclusionCS, FGlobalShader);
 
-	class FUseUpsampleDim       : SHADER_PERMUTATION_BOOL("USE_UPSAMPLE");
-	class FUseAoSetupAsInputDim : SHADER_PERMUTATION_BOOL("USE_AO_SETUP_AS_INPUT");
-	class FShaderQualityDim     : SHADER_PERMUTATION_INT("SHADER_QUALITY", 5);
-
-	using FPermutationDomain = TShaderPermutationDomain<FUseUpsampleDim, FUseAoSetupAsInputDim, FShaderQualityDim>;
+	using FPermutationDomain = FAmbientOcclusionPermutations::FPermutationDomain;
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
@@ -743,7 +838,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+		return FAmbientOcclusionPermutations::ShouldCompilePermutation(Parameters, SF_Compute);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -785,6 +880,12 @@ FScreenPassRenderTarget CreateAmbientOcclusionOutputTarget(
 		OutputDesc.Format = IntermediateFormatOverride;
 	}
 
+	if (UE::PixelFormat::HasCapabilities(OutputDesc.Format, EPixelFormatCapabilities::LossyCompressible) 
+		&& CVarAmbientOcclusionFramebufferCompression.GetValueOnRenderThread() != 0)
+	{
+		OutputDesc.Flags |= TexCreate_LossyCompressionLowBitrate;
+	}
+
 	return FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, TEXT("AmbientOcclusion")), ViewRect, ERenderTargetLoadAction::ENoAction);
 }
 
@@ -808,11 +909,17 @@ void AddAmbientOcclusionPass(
 
 	const FScreenPassTextureViewport OutputViewport(Output);
 
-	const bool bDoUpsample = DownsampledAO.IsValid();
-
+	bool bDoUpsample = DownsampledAO.IsValid();
+	if (CommonParameters.MobileHalfResolutionSetting > 0)
+	{
+		// these are not supported with half-res SSAO
+		bDoUpsample = false;
+		bAOSetupAsInput = false;
+	}
+	
 	FAmbientOcclusionParameters SharedParameters;
 	SharedParameters.View = View.GetShaderParameters();
-	SharedParameters.SceneTextures = CommonParameters.SceneTexturesUniformBuffer;
+	SharedParameters.SceneTextures = CommonParameters.SceneTextures;
 	SharedParameters.HZBParameters = GetHZBParametersForAO(GraphBuilder, View, CommonParameters.SceneTexturesViewport.Extent, EAOTechnique::SSAO);
 	SharedParameters.SSAOParameters = GetSSAOShaderParameters(View, InputViewport, OutputViewport, CommonParameters.SceneTexturesViewport, EAOTechnique::SSAO);
 
@@ -848,8 +955,18 @@ void AddAmbientOcclusionPass(
 		SharedParameters.SSAO_DownsampledAOUVViewportMax = FVector2f(1.0f, 1.0f);
 	}
 
-	SharedParameters.SSAO_SvPositionScaleBias = FVector2f(1, 0);
+	if (CommonParameters.MobileHalfResolutionSetting > 0)
+	{
+		// Downscaled 
+		SharedParameters.SSAO_SvPositionScaleBias = FVector2f(2, -0.5);
+	}
+	else
+	{
+		SharedParameters.SSAO_SvPositionScaleBias = FVector2f(1, 0);
+	}
 	
+	SharedParameters.SSAO_ShadingModelsExcludeMask = CommonParameters.MobileShadingModelsExcludeMask;
+			
 	SharedParameters.SSAO_Sampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
 	SharedParameters.RandomNormalTexture = GSystemTextures.SSAORandomization->GetRHI();
@@ -866,10 +983,13 @@ void AddAmbientOcclusionPass(
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		PassParameters->OutTexture = GraphBuilder.CreateUAV(Output.Texture);
 
-		FAmbientOcclusionCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FAmbientOcclusionCS::FUseUpsampleDim>(bDoUpsample);
-		PermutationVector.Set<FAmbientOcclusionCS::FUseAoSetupAsInputDim>(bAOSetupAsInput);
-		PermutationVector.Set<FAmbientOcclusionCS::FShaderQualityDim>(CommonParameters.ShaderQuality);
+		FAmbientOcclusionCS::FPermutationDomain PermutationVector = FAmbientOcclusionPermutations::BuildPermutationVector(
+			bDoUpsample, 
+			bAOSetupAsInput, 
+			CommonParameters.ShaderQuality, 
+			CommonParameters.MobileHalfResolutionSetting > 1,
+			0// SMExcludeMask
+		);
 
 		TShaderMapRef<FAmbientOcclusionCS> ComputeShader(View.ShaderMap, PermutationVector);
 		FComputeShaderUtils::AddPass(
@@ -882,21 +1002,21 @@ void AddAmbientOcclusionPass(
 	}
 	else
 	{
-		const uint32 ScaleToFullRes = CommonParameters.SceneTexturesViewport.Extent.X / InputViewport.Extent.X;
+		const bool bFullRes = (CommonParameters.SceneTexturesViewport == OutputViewport);
 		const bool bDepthBoundsTestEnabled =
 			!bDoUpsample
-			&& CVarAmbientOcclusionDepthBoundsTest.GetValueOnRenderThread()
-			&& ScaleToFullRes == 1
-			&& GSupportsDepthBoundsTest
+			&& bFullRes
+			&& FSSAOHelper::IsDepthBoundsTestEnabled()
 			&& CommonParameters.SceneDepth.IsValid()
 			&& CommonParameters.SceneDepth.Texture->Desc.NumSamples == 1;
 
-		FDepthStencilBinding DepthStencilBinding(CommonParameters.SceneDepth.Texture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
-
+		FDepthStencilBinding DepthStencilBinding{};
 		float DepthFar = 0.0f;
 
 		if (bDepthBoundsTestEnabled)
 		{
+			DepthStencilBinding = FDepthStencilBinding(CommonParameters.SceneDepth.Texture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
+			
 			const FFinalPostProcessSettings& Settings = View.FinalPostProcessSettings;
 			const FMatrix& ProjectionMatrix = View.ViewMatrices.GetViewToClip();
 			const FVector4f Far = (FVector4f)ProjectionMatrix.TransformFVector4(FVector4(0, 0, Settings.AmbientOcclusionFadeDistance));
@@ -949,10 +1069,13 @@ void AddAmbientOcclusionPass(
 			PassParameters->RenderTargets.DepthStencil = DepthStencilBinding;
 		}
 		
-		FAmbientOcclusionPS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FAmbientOcclusionPS::FUseUpsampleDim>(bDoUpsample);
-		PermutationVector.Set<FAmbientOcclusionPS::FUseAoSetupAsInputDim>(bAOSetupAsInput);
-		PermutationVector.Set<FAmbientOcclusionPS::FShaderQualityDim>(CommonParameters.ShaderQuality);
+		FAmbientOcclusionPS::FPermutationDomain PermutationVector = FAmbientOcclusionPermutations::BuildPermutationVector(
+			bDoUpsample, 
+			bAOSetupAsInput, 
+			CommonParameters.ShaderQuality, 
+			CommonParameters.MobileHalfResolutionSetting > 1,
+			CommonParameters.MobileShadingModelsExcludeMask
+		);
 
 		TShaderMapRef<FAmbientOcclusionPS> PixelShader(View.ShaderMap, PermutationVector);
 		TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
@@ -1102,7 +1225,7 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureShaderParameters, SceneTextures)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 
@@ -1146,7 +1269,7 @@ FGTAOHorizonSearchOutputs AddGTAOHorizonSearchIntegratePass(
 
 	FGTAOHorizonSearchAndIntegrateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGTAOHorizonSearchAndIntegrateCS::FParameters>();
 	PassParameters->View = View.ViewUniformBuffer;
-	PassParameters->SceneTextures = CommonParameters.SceneTexturesUniformBuffer;
+	PassParameters->SceneTextures = CommonParameters.SceneTextures;
 	PassParameters->HZBParameters = GetHZBParametersForAO(GraphBuilder, View, SceneViewport.Extent, EAOTechnique::GTAO);
 	PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 	PassParameters->SSAOParameters = GetSSAOShaderParameters(View, SceneViewport, OutputViewport, CommonParameters.SceneTexturesViewport, EAOTechnique::GTAO);
@@ -1193,7 +1316,7 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureShaderParameters, SceneTextures)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSSAOShaderParameters, SSAOParameters)
@@ -1239,7 +1362,7 @@ FScreenPassTexture AddGTAOInnerIntegratePass(
 	FGTAOInnerIntegratePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGTAOInnerIntegratePS::FParameters>();
 
 	PassParameters->View = View.ViewUniformBuffer;
-	PassParameters->SceneTextures = CommonParameters.SceneTexturesUniformBuffer;
+	PassParameters->SceneTextures = CommonParameters.SceneTextures;
 	PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 	PassParameters->SSAOParameters = GetSSAOShaderParameters(View, InputViewport, OutputViewport, CommonParameters.SceneTexturesViewport, EAOTechnique::GTAO);
 	PassParameters->GTAOParameters = GetGTAOShaderParameters(View, OutputViewport.Extent);
@@ -1290,7 +1413,7 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureShaderParameters, SceneTextures)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FHZBParameters, HZBParameters)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 
@@ -1318,7 +1441,7 @@ FGTAOHorizonSearchOutputs AddGTAOHorizonSearchPass(
 	FGTAOHorizonSearchCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGTAOHorizonSearchCS::FParameters>();
 
 	PassParameters->View = View.ViewUniformBuffer;
-	PassParameters->SceneTextures = CommonParameters.SceneTexturesUniformBuffer;
+	PassParameters->SceneTextures = CommonParameters.SceneTextures;
 	PassParameters->HZBParameters = GetHZBParametersForAO(GraphBuilder, View, SceneViewport.Extent, EAOTechnique::GTAO);
 	PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 	PassParameters->SSAOParameters = GetSSAOShaderParameters(View, SceneViewport, OutputViewport, CommonParameters.SceneTexturesViewport, EAOTechnique::GTAO);
@@ -1367,7 +1490,7 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureShaderParameters, SceneTextures)
 
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSSAOShaderParameters, SSAOParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGTAOShaderParameters, GTAOParameters)
@@ -1442,7 +1565,7 @@ FGTAOTemporalOutputs AddGTAOTemporalPass(
 	FGTAOTemporalFilterCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGTAOTemporalFilterCS::FParameters>();
 
 	PassParameters->View = View.ViewUniformBuffer;
-	PassParameters->SceneTextures = CommonParameters.SceneTexturesUniformBuffer;
+	PassParameters->SceneTextures = CommonParameters.SceneTextures;
 	PassParameters->SSAOParameters = GetSSAOShaderParameters(View, InputViewport, OutputViewport, CommonParameters.SceneTexturesViewport, EAOTechnique::GTAO);
 	PassParameters->GTAOParameters = GetGTAOShaderParameters(View, OutputViewport.Extent);
 
@@ -1505,7 +1628,7 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureShaderParameters, SceneTextures)
 
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSSAOShaderParameters, SSAOParameters)
 
@@ -1553,7 +1676,7 @@ FScreenPassTexture AddGTAOSpatialFilter(
 
 	FGTAOSpatialFilterCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGTAOSpatialFilterCS::FParameters>();
 	PassParameters->View = View.ViewUniformBuffer;
-	PassParameters->SceneTextures = CommonParameters.SceneTexturesUniformBuffer;
+	PassParameters->SceneTextures = CommonParameters.SceneTextures;
 	PassParameters->SSAOParameters = GetSSAOShaderParameters(View, InputViewport, OutputViewport, CommonParameters.SceneTexturesViewport, EAOTechnique::GTAO);
 
 	PassParameters->GTAOSpatialFilterExtents = OutputViewport.Rect.Size();

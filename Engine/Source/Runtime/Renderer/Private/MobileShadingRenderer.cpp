@@ -1617,7 +1617,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		}
 
 		// When renderer is in ERendererOutput::DepthPrepassOnly mode, bRequiresAmbientOcclusionPass is set to false in InitViews()
-		if (bRendererOutputFinalSceneColor)
+		// Render SSAO after base pass when possible, for GBuffer access. AsyncCompute is suspposed to run with a BasePass
+		if (bRendererOutputFinalSceneColor && ((!bDeferredShading || !bRequiresMultiPass) || MobileSSAOUsesCompute()))
 		{
 			BasePassTextures.AmbientOcclusionTexture = RenderAmbientOcclusion(GraphBuilder, SceneTextures);
 		}
@@ -2804,7 +2805,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 		RenderDeferredMultiPassDecals(GraphBuilder, View, ViewContext.DecalViewOffset, ViewContext.ViewIndex, SceneTextures, InstanceCullingManager);
 	}
 
-	if (!bIsFullDepthPrepassEnabled)
+	if (!HasBeenProduced(BasePassTextures.AmbientOcclusionTexture))
 	{
 		BasePassTextures.AmbientOcclusionTexture = RenderAmbientOcclusion(GraphBuilder, SceneTextures);
 	}
@@ -3253,10 +3254,8 @@ void FMobileSceneRenderer::PreTonemapMSAA(FRHICommandList& RHICmdList, const FMi
 
 bool FMobileSceneRenderer::ShouldRenderHZB(TArrayView<FViewInfo> InViews)
 {
-	static const auto MobileAmbientOcclusionTechniqueCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.AmbientOcclusionTechnique"));
-
 	// Mobile SSAO requests HZB
-	bool bIsFeatureRequested =  RequiresMobileAmbientOcclusionPass(Scene, InViews[0]) && MobileAmbientOcclusionTechniqueCVar->GetValueOnRenderThread() == 1;
+	bool bIsFeatureRequested =  RequiresMobileAmbientOcclusionPass(Scene, InViews[0]);
 
 	// Instance occlusion culling requires HZB
 	if (FInstanceCullingContext::IsOcclusionCullingEnabled())
