@@ -1240,9 +1240,6 @@ void FSceneViewState::FEyeAdaptationManager::SafeRelease()
 	for (int32 Index = 0; Index < NUM_BUFFERS; Index++)
 	{
 		ExposureBufferData[Index].SafeRelease();
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		PooledRenderTarget[Index].SafeRelease();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	for (int32 Index = 0; Index < ExposureReadbackBuffers.Num(); ++Index)
@@ -1253,33 +1250,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			ExposureReadbackBuffers[Index] = nullptr;
 		}
 	}
-}
-
-const TRefCountPtr<IPooledRenderTarget>& FSceneViewState::FEyeAdaptationManager::GetTexture(uint32 TextureIndex) const
-{
-	check(0 <= TextureIndex && TextureIndex < NUM_BUFFERS);
-	
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return PooledRenderTarget[TextureIndex];
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-const TRefCountPtr<IPooledRenderTarget>& FSceneViewState::FEyeAdaptationManager::GetOrCreateTexture(FRDGBuilder& GraphBuilder, uint32 TextureIndex)
-{
-	check(0 <= TextureIndex && TextureIndex < NUM_BUFFERS);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Create texture if needed.
-	if (!PooledRenderTarget[TextureIndex].IsValid())
-	{
-		const FRDGTextureDesc RDGTextureDesc = FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_A32B32G32R32F, FClearValueBinding::None, TexCreate_UAV | TexCreate_ShaderResource);
-		FRDGTextureRef RDGTexture = GraphBuilder.CreateTexture(RDGTextureDesc, TEXT("EyeAdaptationTexture"), ERDGTextureFlags::MultiFrame);
-
-		PooledRenderTarget[TextureIndex] = GraphBuilder.ConvertToExternalTexture(RDGTexture);
-	}
-
-	return PooledRenderTarget[TextureIndex];
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 const TRefCountPtr<FRDGPooledBuffer>& FSceneViewState::FEyeAdaptationManager::GetBuffer(uint32 BufferIndex) const

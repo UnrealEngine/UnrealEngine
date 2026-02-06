@@ -898,9 +898,6 @@ private:
 		uint64 GetGPUSizeBytes(bool bLogSizes) const;
 
 	private:
-		const TRefCountPtr<IPooledRenderTarget>& GetTexture(uint32 TextureIndex) const;
-		const TRefCountPtr<IPooledRenderTarget>& GetOrCreateTexture(FRDGBuilder& GraphBuilder, uint32 TextureIndex);
-
 		const TRefCountPtr<FRDGPooledBuffer>& GetBuffer(uint32 BufferIndex) const;
 		const TRefCountPtr<FRDGPooledBuffer>& GetOrCreateBuffer(FRDGBuilder& GraphBuilder, uint32 BufferIndex);
 
@@ -920,9 +917,6 @@ private:
 		float LastExposure = 0;
 		float LastAverageLocalExposure = 1.0f;
 		float LastAverageSceneLuminance = 0; // 0 means invalid. Used for Exposure Compensation Curve.
-
-		UE_DEPRECATED(5.2, "Use ExposureBufferData instead.")
-		TRefCountPtr<IPooledRenderTarget> PooledRenderTarget[NUM_BUFFERS];
 
 		TRefCountPtr<FRDGPooledBuffer> ExposureBufferData[NUM_BUFFERS];
 		TArray<FRHIGPUBufferReadback*> ExposureReadbackBuffers;
