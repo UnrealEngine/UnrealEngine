@@ -13,6 +13,7 @@
 #include "Math/Quat.h"
 #include "Math/IntVector.h"
 #include "Math/Vector4.h"
+#include "Math/Rotator.h"
 #include "HAL/Platform.h"
 #include "Curves/RichCurve.h"
 #include "Containers/StaticArray.h"
@@ -745,6 +746,24 @@ namespace UE::Mutable::Private
 		arch >> v.X;
 		arch >> v.Y;
 		arch >> v.Z;
+	}
+
+
+	//---------------------------------------------------------------------------------------------
+	template< typename T >
+	inline void operator<< (FOutputArchive& arch, const UE::Math::TRotator<T>& R)
+	{
+		arch << R.Pitch;
+		arch << R.Yaw;
+		arch << R.Roll;
+	}
+
+	template< typename T >
+	inline void operator>> (FInputArchive& arch, UE::Math::TRotator<T>& R)
+	{
+		arch >> R.Pitch;
+		arch >> R.Yaw;
+		arch >> R.Roll;
 	}
 
 

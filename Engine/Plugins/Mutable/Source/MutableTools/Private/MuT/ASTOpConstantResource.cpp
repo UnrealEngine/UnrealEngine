@@ -229,9 +229,6 @@ namespace UE::Mutable::Private
 			{
 				const EMeshCopyFlags MetadataDataCopyFlags = 
 						EMeshCopyFlags::WithSurfaces          |
-						EMeshCopyFlags::WithTags              |
-						EMeshCopyFlags::WithSkeletonIDs       |
-						EMeshCopyFlags::WithStreamedResources |
 						EMeshCopyFlags::WithMorphMetaData     ;
 
 				TManagedPtr<FMesh> MeshMetadataData = MeshData->Clone(MetadataDataCopyFlags);

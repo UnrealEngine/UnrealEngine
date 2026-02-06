@@ -7,6 +7,7 @@
 #include "HAL/PlatformMath.h"
 #include "Math/Transform.h"
 #include "Math/VectorRegister.h"
+#include "Math/Rotator.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/EnumClassFlags.h"
 #include "MuR/Layout.h"
@@ -138,6 +139,24 @@ namespace UE::Mutable::Private
 		void Unserialise(FInputArchive&);
 	};
 
+
+	struct FMeshSocket
+	{
+		FName SocketName;
+		FName BoneName;
+		FVector RelativeLocation = FVector::ZeroVector;
+		FRotator RelativeRotation = FRotator::ZeroRotator;
+		FVector RelativeScale = FVector::ZeroVector;
+
+		bool bForceAlwaysAnimated = false;
+
+		int8 Priority = 0; // Not serialized. AddMetadata may modify it
+
+		bool operator==(const FMeshSocket&) const = default;
+
+		void Serialise(FOutputArchive&) const;
+		void Unserialise(FInputArchive&);
+	};
 	
 	/** Fill an array with the indices of all triangles belonging to the same UV island as InFirstTriangle.
 	*/
@@ -211,7 +230,7 @@ namespace UE::Mutable::Private
 		WithTags = 1 << 6,
 		WithVertexBuffers = 1 << 7,
 		WithIndexBuffers = 1 << 8,
-		// deprecated WithFaceBuffers = 1 << 9,
+		WithSockets = 1 << 9,
 		WithAdditionalBuffers = 1 << 10,
 		WithLayouts = 1 << 11,
 		WithPoses = 1 << 12,
@@ -419,7 +438,7 @@ namespace UE::Mutable::Private
 		UE_API int32 GetBonePoseCount() const;
 
 		//!
-		UE_API void SetBonePose(int32 Index, FBoneIdOrIndex BoneName, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags);
+		UE_API void SetBonePose(int32 Index, FBoneIdOrIndex BoneName, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags, int8 Priority = 0);
 
 		//! @return - Bone identifier of the pose at 'Index'.
 		UE_API FBoneIdOrIndex GetBonePoseId(int32 BoneIndex) const;
@@ -527,7 +546,7 @@ namespace UE::Mutable::Private
 			EBoneUsageFlags BoneUsageFlags = EBoneUsageFlags::None;
 			
 			// Not serialized. Add Metadata may overwrite it. 
-			int16 BonePosePriority = 0;
+			int8 BonePosePriority = 0;
 
 			FTransform3f BoneTransform;
 
@@ -549,12 +568,12 @@ namespace UE::Mutable::Private
 		 */
 		TMemoryTrackedArray<FBonePose> BonePoses;
 
-		/** Priority used to decide which bone pose to keep when merging two meshes with same BoneUsageFlags. Serialized in the Metadata args */
-		int16 BonePosePriority = 0;
-
 		/** Array containing the bonemaps of all surfaces in the mesh. */
 		TArray<FBoneIdOrIndex> BoneMap;
     	
+		/** Array containing the sockets of this mesh. Not serialized. Added with Metadata */
+		TArray<FMeshSocket> Sockets;
+
 		inline void Serialise(FOutputArchive& arch) const;
 
 		inline void Unserialise(FInputArchive& arch);
@@ -609,12 +628,13 @@ namespace UE::Mutable::Private
 				bEqual &= AdditionalBuffers[i] == Other.AdditionalBuffers[i];
 			}
 
-			bEqual &= BonePosePriority == Other.BonePosePriority;
 			bEqual &= BonePoses.Num() == Other.BonePoses.Num();
 			for (int32 i = 0; bEqual && i < BonePoses.Num(); ++i)
 			{
 				bEqual &= BonePoses[i] == Other.BonePoses[i];
 			}
+
+			bEqual &= Sockets == Other.Sockets;
 
 			if (bEqual) bEqual = BoneMap == Other.BoneMap;
 

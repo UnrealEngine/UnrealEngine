@@ -525,6 +525,7 @@ namespace UE::Mutable::Private
     		PARAMETER SkeletalMeshParameter;
     		uint8 LOD = 0;
 			uint8 Section = 0;
+			uint8 Flags = 0;
 			uint32 MeshID = 0;
 		};
 
@@ -1101,6 +1102,8 @@ namespace UE::Mutable::Private
 				IsAdditionalPhysicsAssetList = 1 << 7,
 				HasRealTimeMorphNames = 1 << 8,
 				IsRealTimeMorphNamesList = 1 << 9,	
+				HasSockets = 1 << 10,	
+				IsSocketsList = 1 << 11,	
             };
 
             union StringAddressOrUInt32ListAddress
@@ -1121,8 +1124,15 @@ namespace UE::Mutable::Private
 				LIST_UINT32_ADDRESS ListAddress;
 			};
 
+			union SocketIdOrUInt32ListAddress
+			{
+				uint32 SocketId;
+				LIST_UINT32_ADDRESS ListAddress;
+			};
+
             EnumFlags Flags; 
-			int16 BonePosePriority;
+			int8 BonePosePriority;
+			int8 SocketPriority;
             ADDRESS Source;
             PASSTHROUGH_ID SkeletonId;
             StringAddressOrUInt32ListAddress Tags;
@@ -1130,6 +1140,7 @@ namespace UE::Mutable::Private
 			PASSTHROUGH_ID PhysicsAssetId; // Main Physics Asset of the mesh
 			PassthroughIDOrUInt32ListAddress AdditionalPhysicsAssetsIds; // Physics Assets used by AnimBPs
             StringAddressOrUInt32ListAddress RealTimeMorphNames;
+			SocketIdOrUInt32ListAddress Sockets;
         };
         static_assert(sizeof(MeshAddMetadataArgs) == sizeof(uint64)*5, "MeshAddMetadataArgs has an unexpected size.");
 
@@ -1200,7 +1211,7 @@ namespace UE::Mutable::Private
 
 		struct LayoutRemoveBlocksArgs
 		{
-			/** Layout to be processedand modified. */
+			/** Layout to be processed and modified. */
 			ADDRESS Source;
 
 			/** Source layout to scan for active blocks. */

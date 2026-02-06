@@ -816,7 +816,9 @@ namespace UE::Mutable::Private
 
 				TArray<uint64> ResourceIds;
 				PASSTHROUGH_ID SkeletonID = PASSTHROUGH_ID_INVALID;
-				int16 BonePosePriority = 0;
+				const int8 BonePosePriority = NodeCopy->BonePosePriority;
+				TArray<FMeshSocket> Sockets;
+				const int8 SocketPriority = NodeCopy->SocketPriority;
 				PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
 				TArray<PASSTHROUGH_ID> AdditionalPhysicsAssetId;
 
@@ -824,7 +826,9 @@ namespace UE::Mutable::Private
 					Mesh->SkeletonObjects.Num() > 0 ||
 					Mesh->Tags.Num() ||
 					Mesh->StreamedResources.Num() ||
-					Mesh->BonePosePriority != 0 ||
+					BonePosePriority != 0 ||
+					Mesh->Sockets.Num() != 0 ||
+					(Mesh->Sockets.Num() && SocketPriority != 0) ||
 					Mesh->PhysicsAssets.Num() ||
 					Mesh->AdditionalPhysicsAssets.Num();
 
@@ -842,8 +846,6 @@ namespace UE::Mutable::Private
 
 					SkeletonID = Mesh->SkeletonObjects.IsEmpty() ? PASSTHROUGH_ID_INVALID : Mesh->SkeletonObjects[0].GetId();
 
-					BonePosePriority = Mesh->BonePosePriority;
-
 					if (Mesh->PhysicsAssets.Num())
 					{
 						check(Mesh->PhysicsAssets.Num() == 1);
@@ -860,9 +862,10 @@ namespace UE::Mutable::Private
 					MetadatalessMesh->Tags.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->StreamedResources.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->SkeletonObjects.SetNum(0, EAllowShrinking::No);
-					MetadatalessMesh->BonePosePriority = 0;
 					MetadatalessMesh->PhysicsAssets.SetNum(0, EAllowShrinking::No);
 					MetadatalessMesh->AdditionalPhysicsAssets.SetNum(0, EAllowShrinking::No);
+
+					Exchange(Sockets, MetadatalessMesh->Sockets);
 
 					Mesh = MetadatalessMesh;
 				}
@@ -952,6 +955,9 @@ namespace UE::Mutable::Private
 					AddMetadataOp->SkeletonId = SkeletonID;
 
 					AddMetadataOp->BonePosePriority = BonePosePriority;
+
+					AddMetadataOp->Sockets = MoveTemp(Sockets);
+					AddMetadataOp->SocketPriority = SocketPriority;
 
 					AddMetadataOp->PhysicsAssetId = PhysicsAssetId;
 					AddMetadataOp->AdditionalPhysicsAssetIds = MoveTemp(AdditionalPhysicsAssetId);
@@ -1449,6 +1455,7 @@ namespace UE::Mutable::Private
 				Op->SkeletalMeshParameter = SkeletalMeshParameter;
 				Op->LODIndex = Node->LODIndex + (Node->bAutomaticLODs ? StaticOptions.LODIndex : 0);
 				Op->SectionIndex = Node->SectionIndex;
+				Op->ConversionFlags = Node->ConversionFlags;
 
 				// Assign an ID prefix to the mesh. 
 				uint32 MeshID = Op->Hash();
@@ -1478,11 +1485,14 @@ namespace UE::Mutable::Private
 				RealTimeMorphNames.Reserve(Node->RealTimeMorphNames.Num());
 				Algo::Transform(Node->RealTimeMorphNames, RealTimeMorphNames, [](const FName& Name) { return Name.ToString(); });
 
-				if (RealTimeMorphNames.Num() > 0)
+				const bool bAddMetadata = RealTimeMorphNames.Num() || Node->BonePosePriority != 0 || Node->SocketPriority != 0;
+				if (bAddMetadata)
 				{
 					Ptr<ASTOpMeshAddMetadata> AddMetadataOp = new ASTOpMeshAddMetadata;
 
 					AddMetadataOp->RealTimeMorphNames = MoveTemp(RealTimeMorphNames);
+					AddMetadataOp->BonePosePriority = Node->BonePosePriority;
+					AddMetadataOp->SocketPriority = Node->SocketPriority;
 
 					AddMetadataOp->Source = Result.MeshOp;
 					Result.MeshOp = AddMetadataOp;

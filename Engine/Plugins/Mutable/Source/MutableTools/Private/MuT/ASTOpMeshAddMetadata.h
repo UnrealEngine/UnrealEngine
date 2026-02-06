@@ -33,7 +33,13 @@ namespace UE::Mutable::Private
 		TArray<FString> RealTimeMorphNames;
 
 		/** Bone Pose priority when merging two meshes. */
-		int16 BonePosePriority = 0;
+		int8 BonePosePriority = 0;
+
+		/** Socket priority when merging two meshes. */
+		int8 SocketPriority = 0;
+
+		/** Array of sockets. */
+		TArray<FMeshSocket> Sockets;
 
 		/** PhysicsAsset to add */
 		PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;

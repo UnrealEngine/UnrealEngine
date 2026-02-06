@@ -34,6 +34,7 @@ namespace UE::Mutable::Private
 			return Type == Other->Type &&
 				LODIndex == Other->LODIndex &&
 				SectionIndex == Other->SectionIndex &&
+				ConversionFlags == Other->ConversionFlags &&
 				MeshID == Other->MeshID &&
 				SkeletalMeshParameter == Other->SkeletalMeshParameter;
 		}
@@ -48,6 +49,7 @@ namespace UE::Mutable::Private
 		New->Type = Type;
 		New->LODIndex = LODIndex;
 		New->SectionIndex = SectionIndex;
+		New->ConversionFlags = ConversionFlags;
 		New->MeshID = MeshID;
 		New->SkeletalMeshParameter = ASTChild(New, MapChild(SkeletalMeshParameter.child()));
 
@@ -68,6 +70,7 @@ namespace UE::Mutable::Private
 		Result = HashCombineFast(Result, GetTypeHash(SkeletalMeshParameter));
 		Result = HashCombineFast(Result, GetTypeHash(LODIndex));
 		Result = HashCombineFast(Result, GetTypeHash(SectionIndex));
+		Result = HashCombineFast(Result, GetTypeHash(ConversionFlags));
 		Result = HashCombineFast(Result, GetTypeHash(MeshID));
 
 		return Result;
@@ -96,6 +99,7 @@ namespace UE::Mutable::Private
 
 			Args.LOD = LODIndex;
 			Args.Section = SectionIndex;
+			Args.Flags = ConversionFlags;
 			Args.MeshID = MeshID;
 
 			AppendCode(Program.ByteCode, Args);

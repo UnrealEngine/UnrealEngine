@@ -3245,6 +3245,8 @@ void UCustomizableObjectPrivate::LogMemory()
 			SkeletonsTotal += sizeof(UE::Mutable::Private::FSkeleton) + Entry->BoneNames.GetAllocatedSize() + Entry->BoneIds.GetAllocatedSize() + Entry->BoneParents.GetAllocatedSize();
 		}
 
+		int32 SocketsTotal = Program.ConstantSockets.GetAllocatedSize();
+
 		int32 PhysicsTotal = Program.ConstantPhysicsBodies.GetAllocatedSize();
 		for (const UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FPhysicsBody>& Entry : Program.ConstantPhysicsBodies)
 		{
@@ -3269,6 +3271,7 @@ void UCustomizableObjectPrivate::LogMemory()
 			+ ImageTotal + MeshesTotal 
 			+ StringsTotal + ConstantNames
 			+ SkeletonsTotal + PhysicsTotal
+			+ SocketsTotal
 			+ ParametersTotal;
 
 
@@ -3289,11 +3292,8 @@ void UCustomizableObjectPrivate::LogMemory()
 			{
 				Arch << ModelResources->ReferenceSkeletalMeshesData;
 				Arch << ModelResources->PassthroughObjects;
-				Arch << ModelResources->PhysicsAssets;
 				Arch << ModelResources->AnimBPs;
 				Arch << ModelResources->AnimBpOverridePhysiscAssetsInfo;
-				Arch << ModelResources->MaterialSlotNames;
-				Arch << ModelResources->Sockets;
 				Arch << ModelResources->SkinWeightProfilesInfo;
 				Arch << ModelResources->MeshMetadata;
 				Arch << ModelResources->SurfaceMetadata;
@@ -3321,6 +3321,7 @@ void UCustomizableObjectPrivate::LogMemory()
 		UE_LOG(LogMutable, Log, TEXT("    OpAddress        : %8d"), OpAddress);
 		UE_LOG(LogMutable, Log, TEXT("    Roms             : %8d"), Roms);
 		UE_LOG(LogMutable, Log, TEXT("    Strings          : %8d"), StringsTotal);
+		UE_LOG(LogMutable, Log, TEXT("    Names			   : %8d"), ConstantNames);
 		UE_LOG(LogMutable, Log, TEXT("    Images           : %8d"), ImageTotal);
 		UE_LOG(LogMutable, Log, TEXT("      Buffer         : %8d"), ConstantImages);
 		UE_LOG(LogMutable, Log, TEXT("      LODIndices     : %8d"), ConstantImageLODIndices);
@@ -3332,6 +3333,7 @@ void UCustomizableObjectPrivate::LogMemory()
 		UE_LOG(LogMutable, Log, TEXT("      PermanentBuf   : %8d"), ConstantMeshesPermanent);
 		UE_LOG(LogMutable, Log, TEXT("      Permanent      : %8d"), PermanentMeshes);
 		UE_LOG(LogMutable, Log, TEXT("    Skeletons        : %8d"), SkeletonsTotal);
+		UE_LOG(LogMutable, Log, TEXT("    Sockets	       : %8d"), SocketsTotal);
 		UE_LOG(LogMutable, Log, TEXT("    PhysicBodies     : %8d"), PhysicsTotal);
 		UE_LOG(LogMutable, Log, TEXT("    Parameters       : %8d"), ParametersTotal);
 	}
@@ -3375,8 +3377,7 @@ bool FMutableRefSocket::operator==(const FMutableRefSocket& Other) const
 		RelativeLocation == Other.RelativeLocation &&
 		RelativeRotation == Other.RelativeRotation &&
 		RelativeScale == Other.RelativeScale &&
-		bForceAlwaysAnimated == Other.bForceAlwaysAnimated &&
-		Priority == Other.Priority;
+		bForceAlwaysAnimated == Other.bForceAlwaysAnimated;
 }
 
 
@@ -3447,7 +3448,6 @@ FArchive& operator<<(FArchive& Ar, FMutableRefSocket& Data)
 	Ar << Data.RelativeRotation;
 	Ar << Data.RelativeScale;
 	Ar << Data.bForceAlwaysAnimated;
-	Ar << Data.Priority;
 
 	return Ar;
 }

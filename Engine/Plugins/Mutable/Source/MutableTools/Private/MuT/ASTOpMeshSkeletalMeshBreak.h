@@ -20,8 +20,9 @@ namespace UE::Mutable::Private
 		EOpType Type = EOpType::ME_SKELETALMESH_BREAK;
 
 		/** Used by some parameter types (Mesh) to specify which subdata from the actual parameter value should be used in the operation. */
-		int32 LODIndex = 0;
-		int32 SectionIndex = 0;
+		uint8 LODIndex = 0;
+		uint8 SectionIndex = 0;
+		uint8 ConversionFlags = 0;
 		uint32 MeshID = 0;
 
 		ASTChild SkeletalMeshParameter;

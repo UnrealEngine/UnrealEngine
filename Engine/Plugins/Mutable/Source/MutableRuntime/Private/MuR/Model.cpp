@@ -10,13 +10,15 @@
 #include "Misc/AssertionMacros.h"
 #include "MuR/Image.h"
 #include "MuR/Mesh.h"
-#include "MuR/Model.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
 #include "MuR/Serialisation.h"
-#include "MuR/Serialisation.h"
 #include "MuR/Types.h"
-#include "Templates/Tuple.h"
+
+#if WITH_EDITOR
+#include "Hash/xxhash.h"
+#include "Serialization/MemoryWriter.h"
+#endif
 
 class UTexture;
 class USkeletalMesh;
@@ -132,6 +134,7 @@ namespace UE::Mutable::Private
 		Arch << RelevantParameterList;
 		Arch << ConstantMaterials;
 		Arch << ConstantNames;
+		Arch << ConstantSockets;
 	}
 
 
@@ -164,6 +167,7 @@ namespace UE::Mutable::Private
 		Arch >> RelevantParameterList;
 		Arch >> ConstantMaterials;
 		Arch >> ConstantNames;
+		Arch >> ConstantSockets;
 
 		PostLoad();
 	}
@@ -221,7 +225,7 @@ namespace UE::Mutable::Private
 #endif
     }
 	
-
+#if WITH_EDITOR
     OP::CONSTANT_EXTENSIONDATA_INDEX FProgram::AddConstant(const TManagedPtr<const FExtensionData>& Data)
     {
 	    // Ensure unique
@@ -306,6 +310,60 @@ namespace UE::Mutable::Private
 	    return index;
     }
 
+
+	uint32 AddSocketToProgram(TMap<uint32, FMeshSocket>& ConstantSockets, FMeshSocket Socket, TArray<uint8>& AuxData)
+	{
+		AuxData.SetNum(0, EAllowShrinking::No);
+		FMemoryWriter Writer(AuxData);
+
+		FString SocketName = Socket.SocketName.ToString().ToLower();
+		Writer << SocketName;
+
+		FString BoneName = Socket.BoneName.ToString().ToLower();
+		Writer << BoneName;
+
+		Writer << Socket.RelativeLocation;
+		Writer << Socket.RelativeRotation;
+		Writer << Socket.RelativeScale;
+		Writer << Socket.bForceAlwaysAnimated;
+
+		uint32 SocketDataHash = static_cast<uint32>(FXxHash64::HashBuffer(AuxData.GetData(), AuxData.Num()).Hash);
+		
+		for (uint32 NumTries = 0; NumTries < TNumericLimits<uint32>::Max(); ++NumTries)
+		{
+			FMeshSocket& FoundData = ConstantSockets.FindOrAdd(SocketDataHash, Socket);
+			if (FoundData == Socket)
+			{
+				break;
+			}
+
+			SocketDataHash++;
+		}
+
+		return SocketDataHash;
+	}
+
+
+	uint32 FProgram::AddConstant(const FMeshSocket& Socket)
+	{
+		TArray<uint8> SocketData;
+		return AddSocketToProgram(ConstantSockets, Socket, SocketData);
+	}
+
+
+	OP::LIST_UINT32_ADDRESS FProgram::AddConstant(const TArray<FMeshSocket>& Sockets)
+	{
+		TArray<uint32> SocketIds;
+		SocketIds.Reset(Sockets.Num());
+
+		TArray<uint8> SocketData;
+		for (const FMeshSocket& Socket : Sockets)
+		{
+			SocketIds.Add(AddSocketToProgram(ConstantSockets, Socket, SocketData));
+		}
+
+		return AddConstant(SocketIds);
+	}
 
     OP::CONSTANT_STRING_INDEX FProgram::AddConstant(const FString& Str)
     {     
@@ -446,7 +504,7 @@ namespace UE::Mutable::Private
 	    ConstantMaterials.Add(Material);
 	    return Index;
     }
-	
+#endif // WITH_EDITOR
 
     void FProgram::GetExtensionDataConstant(int32 ConstantIndex, TManagedPtr<const FExtensionData>& Result) const
     {

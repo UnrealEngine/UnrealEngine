@@ -973,8 +973,6 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 
 		ModelResources->AnimBPs = MoveTemp(GenerationContext.AnimBPAssets);
 
-		ModelResources->MaterialSlotNames = MoveTemp(GenerationContext.ReferencedMaterialSlotNames);
-
 		TArray<FGeneratedImageProperties> ImageProperties;
 		GenerationContext.ImageProperties.GenerateValueArray(ImageProperties);
 		
@@ -1674,11 +1672,8 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 			ModelResources->ExternalOperationVersions.Add(ExternalOperation.Value.GetScriptStruct(), Version);
 		}
 		
-		ModelResources->PhysicsAssets = MoveTemp(CompilationContext->PhysicsAssets);
 		ModelResources->AnimBpOverridePhysiscAssetsInfo = MoveTemp(CompilationContext->AnimBpOverridePhysicsAssetsInfo);
 		
-		ModelResources->Sockets = MoveTemp(CompilationContext->Sockets);
-
 		ModelResources->SkinWeightProfilesInfo = MoveTemp(CompilationContext->SkinWeightProfilesInfo);
 
 		ModelResources->StreamedResourceDataEditor = MoveTemp(CompilationContext->StreamedResourceData);

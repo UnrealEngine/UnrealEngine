@@ -140,6 +140,12 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 	}
 
 	// Copy additional buffers
+	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithSockets))
+	{
+		Sockets = From.Sockets;
+	}
+
+	// Copy additional buffers
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithAdditionalBuffers))
 	{
 		AdditionalBuffers = From.AdditionalBuffers;
@@ -150,16 +156,11 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 	{
 		Layouts = From.Layouts;
 	}
-    // The skeleton is not copied because it is not owned by this mesh and it is always assumed
-    // to be shared.
-
-	// physics body doen't need to be deep copied either as they are also assumed to be shared.
 	
 	// Copy bone poses
 	if (EnumHasAnyFlags(InFlags, EMeshCopyFlags::WithPoses))
 	{
 		BonePoses = From.BonePoses;
-		BonePosePriority = From.BonePosePriority;
 	}
 
 	// Copy BoneMap
@@ -626,12 +627,12 @@ int32 UE::Mutable::Private::FMesh::GetBonePoseCount() const
 }
 
 
-void UE::Mutable::Private::FMesh::SetBonePose(int32 Index, FBoneIdOrIndex BoneId, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags)
+void UE::Mutable::Private::FMesh::SetBonePose(int32 Index, FBoneIdOrIndex BoneId, FTransform3f Transform, EBoneUsageFlags BoneUsageFlags, int8 Priority)
 {
 	check(BonePoses.IsValidIndex(Index));
 	if (BonePoses.IsValidIndex(Index))
 	{
-		BonePoses[Index] = FBonePose{ BoneId, BoneUsageFlags, 0, Transform };
+		BonePoses[Index] = FBonePose{ BoneId, BoneUsageFlags, Priority, Transform };
 	}
 }
 
@@ -966,6 +967,28 @@ void FMeshMorph::Unserialise(FInputArchive& Arch)
 	Arch >> NumTotalBatches;
 	Arch >> PositionPrecision;
 	Arch >> TangentZPrecision;
+}
+
+
+void FMeshSocket::Serialise(FOutputArchive& Arch) const
+{
+	Arch << SocketName;
+	Arch << BoneName;
+	Arch << RelativeLocation;
+	Arch << RelativeRotation;
+	Arch << RelativeScale;
+	Arch << bForceAlwaysAnimated;
+}
+
+
+void FMeshSocket::Unserialise(FInputArchive& Arch)
+{
+	Arch >> SocketName;
+	Arch >> BoneName;
+	Arch >> RelativeLocation;
+	Arch >> RelativeRotation;
+	Arch >> RelativeScale;
+	Arch >> bForceAlwaysAnimated;
 }
 
 

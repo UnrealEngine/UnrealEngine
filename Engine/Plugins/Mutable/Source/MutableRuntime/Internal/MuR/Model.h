@@ -328,6 +328,10 @@ namespace UE::Mutable::Private
 		/** Constant FNames */
 		TMap<uint32, FName> ConstantNames;
 
+		/** Constant Mesh Sockets */
+		TMap<uint32, FMeshSocket> ConstantSockets;
+
+
     	TSharedPtr<const IExternalOperationProvider> ExternalOperationProvider;
     	
 #if WITH_EDITOR
@@ -364,7 +368,8 @@ namespace UE::Mutable::Private
 		 * returns -1.
 		 */
     	UE_API int32 GetConstantImageRomId(int32 ConstantImageIndex, int32 LODIndex) const;
-    	
+
+#if WITH_EDITOR
         UE_API OP::CONSTANT_EXTENSIONDATA_INDEX AddConstant(const TManagedPtr<const FExtensionData>& Data);
     	
         UE_API OP::ADDRESS AddConstant(const TManagedPtr<const FLayout>& Layout);
@@ -372,6 +377,10 @@ namespace UE::Mutable::Private
         UE_API OP::ADDRESS AddConstant(const TManagedPtr<const FSkeleton>& Skeleton);
     	
         UE_API OP::ADDRESS AddConstant(const TManagedPtr<const FPhysicsBody>& PhysicsBody);
+
+        UE_API uint32 AddConstant(const FMeshSocket& Socket);
+
+        UE_API OP::LIST_UINT32_ADDRESS AddConstant(const TArray<FMeshSocket>& Sockets);
     	
         UE_API OP::CONSTANT_STRING_INDEX AddConstant(const FString& Str);
     	
@@ -394,6 +403,7 @@ namespace UE::Mutable::Private
         UE_API OP::ADDRESS AddConstant(const FRichCurve& Constant);
     	
         UE_API OP::ADDRESS AddConstant(const TManagedPtr<const FMaterial>& Material);
+#endif //WITH_EDITOR
 
 		void GetExtensionDataConstant(int32 ConstantIndex, TManagedPtr<const FExtensionData>& Result) const;
 

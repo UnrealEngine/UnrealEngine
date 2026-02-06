@@ -1275,78 +1275,24 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 		}
 
 		MutableMesh->SetBoneMap(MutableBoneMap);
-
-		MutableMesh->BonePosePriority = Source.BonePosePriority;
 	}
 
 	if (!bIgnoreSkinning)
 	{
-		constexpr uint32 InvalidResourceId = 0;
-
-		TArray<uint8> SocketData;
-
 		for (int32 SocketIndex = 0; SocketIndex < SkeletalMesh->NumSockets(); ++SocketIndex)
 		{
-			USkeletalMeshSocket* Socket = SkeletalMesh->GetSocketByIndex(SocketIndex);
+			const USkeletalMeshSocket* Socket = SkeletalMesh->GetSocketByIndex(SocketIndex);
+			check(Socket);
 
-			FMutableRefSocket MutableSocket;
+			UE::Mutable::Private::FMeshSocket MutableSocket;
 			MutableSocket.SocketName = Socket->SocketName;
 			MutableSocket.BoneName = Socket->BoneName;
 			MutableSocket.RelativeLocation = Socket->RelativeLocation;
 			MutableSocket.RelativeRotation = Socket->RelativeRotation;
 			MutableSocket.RelativeScale = Socket->RelativeScale;
 			MutableSocket.bForceAlwaysAnimated = Socket->bForceAlwaysAnimated;
-			MutableSocket.Priority = Source.SocketPriority;
-	
 
-			SocketData.SetNum(0, EAllowShrinking::No);
-			FMemoryWriter MemoryWriter(SocketData);
-			MemoryWriter << MutableSocket;
-
-			uint32 SocketDataHash = CityHash32(reinterpret_cast<const char*>(SocketData.GetData()), SocketData.Num());
-			const FMutableRefSocket* FoundData = Context.Sockets.Find(SocketDataHash);
-
-			// NOTE: This way of unique hash generation guarantees all valid values can be used but given its 
-			// sequential nature a cascade of changes can occur if new meshes are added. Not many hash collisions 
-			// are expected so it should not be problematic.
-			if (FoundData && *FoundData != MutableSocket)
-			{
-				uint32 NumTries = 0;
-				for (; NumTries < TNumericLimits<uint32>::Max(); ++NumTries)
-				{
-					SocketDataHash++;
-
-					if (SocketDataHash == InvalidResourceId)
-					{
-						continue;
-					}
-
-					FoundData = Context.Sockets.Find(SocketDataHash);
-
-					if (!FoundData || *FoundData == MutableSocket)
-					{
-						break;
-					}
-				}
-
-				if (NumTries == TNumericLimits<uint32>::Max())
-				{
-					UE_LOG(LogMutable, Warning, TEXT("Maximum number of mesh sockets reached, some meshes may not work as expected."));
-					SocketDataHash = InvalidResourceId;
-				}
-				
-			}
-
-			if (SocketDataHash != InvalidResourceId)
-			{
-				Context.Sockets.Add(SocketDataHash, MutableSocket);
-
-				FCustomizableObjectStreameableResourceId StreamedMorphResource;
-				StreamedMorphResource.Id = SocketDataHash;
-				StreamedMorphResource.Type = static_cast<uint8>(FCustomizableObjectStreameableResourceId::EType::Socket);
-
-				MutableMesh->AddStreamedResource(BitCast<uint64>(StreamedMorphResource));
-			}
+			MutableMesh->Sockets.Add(MutableSocket);
 		}
 	}
 
@@ -1673,10 +1619,8 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMe
 	Source.Flags = GenerationContext.MeshGenerationFlags.Last();
 	Source.MessageContext = CurrentNode;
 	Source.ComponentId = GenerationContext.CurrentSkeletalMeshComponent;
-	Source.SocketPriority = GenerationContext.SocketPriorityStack.Last();
-	Source.BonePosePriority = GenerationContext.BonePosePriorityStack.Last();
 
-	// Prepare source data for realtime morph targets
+	// Prepare source data for real-time morph targets
 	const UCustomizableObjectNodeSkeletalMesh* NodeTypedSkMesh = Cast<UCustomizableObjectNodeSkeletalMesh>(CurrentNode);
 	if (NodeTypedSkMesh)
 	{
@@ -2821,6 +2765,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 			MeshNode->RealTimeMorphNames = GetUsedRealTimeMorphsNames(Source, GenerationContext.CompilationContext->RealTimeMorphTargetsOverrides);
 
+			MeshNode->BonePosePriority = GenerationContext.BonePosePriorityStack.Last();
+			MeshNode->SocketPriority = GenerationContext.SocketPriorityStack.Last();
+
 			const FString MeshName = TypedNodeSkel->SkeletalMesh.GetLongPackageName().ToLower();
 			MeshNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*MeshName), MeshName.Len() * sizeof(FString::ElementType));
 			MeshNode->SourceDataDescriptor.OptionalMaxLODSize = 0;
@@ -3507,6 +3454,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 			BreakNode->bAutomaticLODs = GenerationContext.CurrentAutoLODStrategy == ECustomizableObjectAutomaticLODStrategy::AutomaticFromMesh;
 		}
 		
+		BreakNode->ConversionFlags = (uint8)GenerationContext.MeshGenerationFlags.Last();
+		BreakNode->BonePosePriority = GenerationContext.BonePosePriorityStack.Last();
+		BreakNode->SocketPriority = GenerationContext.SocketPriorityStack.Last();
+
+
 		TSoftObjectPtr<UStreamableRenderAsset> NodeMesh = TypedNodeParam->GetMesh();
 		FMutableSourceMeshData Source;
 		Source.Mesh = NodeMesh;

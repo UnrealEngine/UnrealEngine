@@ -90,7 +90,6 @@ struct FCustomizableObjectStreameableResourceId
 	{
 		None                  = 0,
 		AssetUserData         = 1,
-		Socket	              = 4,
 	};
 
 	uint64 Id   : 64 - 8;
@@ -329,10 +328,6 @@ struct FMutableRefSocket
 
 	UPROPERTY()
 	bool bForceAlwaysAnimated = false;
-
-	// When two sockets have the same name, the one with higher priority will be picked and the other discarded
-	UPROPERTY()
-	int32 Priority = -1;
 
 	CUSTOMIZABLEOBJECT_API bool operator ==(const FMutableRefSocket& Other) const;
 
@@ -1028,10 +1023,6 @@ public:
 	TArray<TSoftObjectPtr<UTexture2D>> RuntimeReferencedTextures;
 #endif
 	
-	/** Physics assets gathered from the SkeletalMeshes, to be used in mesh generation in-game */
-	UPROPERTY()
-	TArray<TSoftObjectPtr<UPhysicsAsset>> PhysicsAssets;
-
 	/** UAnimBlueprint assets gathered from the SkeletalMesh, to be used in mesh generation in-game */
 	UPROPERTY()
 	TArray<TSoftClassPtr<UAnimInstance>> AnimBPs;
@@ -1039,14 +1030,6 @@ public:
 	/** */
 	UPROPERTY()
 	TArray<FAnimBpOverridePhysicsAssetsInfo> AnimBpOverridePhysiscAssetsInfo;
-
-	/** Material slot names for the materials referenced by the surfaces. */
-	UPROPERTY()
-	TArray<FName> MaterialSlotNames;
-
-	/** Mesh sockets provided by the part skeletal meshes, to be merged in the generated meshes */
-	UPROPERTY()
-	TMap<uint32, FMutableRefSocket> Sockets;
 
 	UPROPERTY()
 	TArray<FMutableSkinWeightProfileInfo> SkinWeightProfilesInfo;
@@ -1500,6 +1483,8 @@ enum class ECustomizableObjectVersions : int32
 	MutableSkeletonToPassthroughObject,
 	
 	UseCompressedMorphsForAllMorphData,
+
+	TestMoveSocketsToCore,
 	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

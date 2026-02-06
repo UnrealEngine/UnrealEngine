@@ -25,6 +25,11 @@ namespace UE::Mutable::Private
 
 		uint8 SectionIndex = 0;
 
+		uint8 ConversionFlags = 0;
+
+		int8 BonePosePriority = 0;
+		int8 SocketPriority = 0;
+
 		bool bAutomaticLODs = false;
 
 		Ptr<NodeSkeletalMeshParameter> SkeletalMeshParameter;

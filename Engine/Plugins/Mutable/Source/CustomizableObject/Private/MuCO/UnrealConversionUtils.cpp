@@ -8,6 +8,7 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuCO/MutableMeshBufferUtils.h"
+#include "MuCO/UnrealToMutableTextureConversionUtils.h"
 #include "MuR/Skeleton.h"
 #include "MuR/Mesh.h"
 #include "MuR/MeshBufferSet.h"
@@ -15,6 +16,7 @@
 #include "Animation/Skeleton.h"
 #include "Containers/StaticArray.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkeletalMeshSocket.h"
 #include "UObject/StrongObjectPtr.h"
 #include "GPUSkinVertexFactory.h"
 #include "SkinnedAssetCompiler.h"
@@ -1411,7 +1413,7 @@ namespace UnrealConversionUtils
 	}
 
 	
-	UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result)
+	UE::Tasks::FTask ConvertSkeletalMeshFromRuntimeData(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, uint8 ConversionFlags, UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FMesh> Result)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(ConvertSkeletalMeshFromRuntimeData);
 
@@ -1529,7 +1531,7 @@ namespace UnrealConversionUtils
 
 		
 		UE::Tasks::FTask FinalConversionTask = UE::Tasks::Launch( TEXT("MutableRuntimeMeshConversionFinal"),
-			[Context, SkeletalMesh = TStrongObjectPtr(SkeletalMesh), LODIndex, SectionIndex, Result]()
+			[Context, SkeletalMesh = TStrongObjectPtr(SkeletalMesh), LODIndex, SectionIndex, ConversionFlags = (EMutableMeshConversionFlags)ConversionFlags, Result]()
 			{
 				MUTABLE_CPUPROFILER_SCOPE(MeshConversion);
 
@@ -1554,9 +1556,13 @@ namespace UnrealConversionUtils
 				Result->SkeletalMeshes.AddUnique(SkeletalMesh);
 
 				const FSkelMeshRenderSection& Section = Context->OriginalLOD->RenderSections[SectionIndex];
-					
-				bool bIgnoreSkeleton = false;
-				if (!bIgnoreSkeleton)
+				
+				const bool bIgnoreSkinning = EnumHasAnyFlags(ConversionFlags, EMutableMeshConversionFlags::IgnoreSkinning);
+				const bool bIgnorePhysics = bIgnoreSkinning || EnumHasAnyFlags(ConversionFlags, EMutableMeshConversionFlags::IgnorePhysics);
+				const bool bIgnoreMorphs = EnumHasAnyFlags(ConversionFlags, EMutableMeshConversionFlags::IgnoreMorphs);
+				const bool bIgnoreTexCoords = EnumHasAnyFlags(ConversionFlags, EMutableMeshConversionFlags::IgnoreTexCoords);
+
+				if (!bIgnoreSkinning)
 				{
 					MUTABLE_CPUPROFILER_SCOPE(MeshConversion_Skeleton)
 					USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
@@ -1630,9 +1636,28 @@ namespace UnrealConversionUtils
 					Result->SetBoneMap(MutableBoneMap);
 				}
 
+				if (!bIgnoreSkinning)
+				{
+					for (int32 SocketIndex = 0; SocketIndex < SkeletalMesh->NumSockets(); ++SocketIndex)
+					{
+						const USkeletalMeshSocket* Socket = SkeletalMesh->GetSocketByIndex(SocketIndex);
+						check(Socket);
+
+						UE::Mutable::Private::FMeshSocket MutableSocket;
+						MutableSocket.SocketName = Socket->SocketName;
+						MutableSocket.BoneName = Socket->BoneName;
+						MutableSocket.RelativeLocation = Socket->RelativeLocation;
+						MutableSocket.RelativeRotation = Socket->RelativeRotation;
+						MutableSocket.RelativeScale = Socket->RelativeScale;
+						MutableSocket.bForceAlwaysAnimated = Socket->bForceAlwaysAnimated;
+
+						Result->Sockets.Add(MutableSocket);
+					}
+				}
+
 				// Physics
 				TObjectPtr<UPhysicsAsset> PhysicsAsset = SkeletalMesh->GetPhysicsAsset();
-				if (!bIgnoreSkeleton && PhysicsAsset && Result->GetSkeleton()/* && Context.Options.bPhysicsAssetMergeEnabled*/)
+				if (!bIgnorePhysics && PhysicsAsset && Result->GetSkeleton())
 				{
 					UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FPhysicsBody> PhysicsBody = UnrealConversionUtils::CreatePhysicsBodyForMesh(*PhysicsAsset, *Result);
 
@@ -1709,6 +1734,7 @@ namespace UnrealConversionUtils
 				}
 
 				// Texture coords buffer
+				if(!bIgnoreTexCoords)
 				{
 					MUTABLE_CPUPROFILER_SCOPE(MeshConversion_TexCoords)
 
@@ -1743,24 +1769,27 @@ namespace UnrealConversionUtils
 				}
 
 				// Skin buffer
-				if (Section.MaxBoneInfluences > 0)
+				if (!bIgnoreSkinning)
 				{
-					MUTABLE_CPUPROFILER_SCOPE(MeshConversion_Skin)
+					if (Section.MaxBoneInfluences > 0)
+					{
+						MUTABLE_CPUPROFILER_SCOPE(MeshConversion_Skin)
 
-					const FSkinWeightVertexBuffer* SkinBuffer = Context->DataLOD->GetSkinWeightVertexBuffer();
-					const int32 MaxBoneIndexTypeSizeBytes = SkinBuffer->GetBoneIndexByteSize();
-					const int32 MaxBoneWeightTypeSizeBytes = SkinBuffer->GetBoneWeightByteSize();
-					const int32 MaxBonesPerVertex = SkinBuffer->GetMaxBoneInfluences();
-					MutableMeshBufferUtils::SetupSkinBuffer(CurrentVertexBuffer, MaxBoneIndexTypeSizeBytes, MaxBoneWeightTypeSizeBytes, MaxBonesPerVertex, Vertices);
+							const FSkinWeightVertexBuffer* SkinBuffer = Context->DataLOD->GetSkinWeightVertexBuffer();
+						const int32 MaxBoneIndexTypeSizeBytes = SkinBuffer->GetBoneIndexByteSize();
+						const int32 MaxBoneWeightTypeSizeBytes = SkinBuffer->GetBoneWeightByteSize();
+						const int32 MaxBonesPerVertex = SkinBuffer->GetMaxBoneInfluences();
+						MutableMeshBufferUtils::SetupSkinBuffer(CurrentVertexBuffer, MaxBoneIndexTypeSizeBytes, MaxBoneWeightTypeSizeBytes, MaxBonesPerVertex, Vertices);
 
-					int32 ElementSize = Vertices.Buffers[CurrentVertexBuffer].ElementSize;
-					const uint8* SourceVertexData = ((const uint8*)SkinBuffer->GetDataVertexBuffer()->GetWeightData()) + FirstVertexIndex * ElementSize;
+						int32 ElementSize = Vertices.Buffers[CurrentVertexBuffer].ElementSize;
+						const uint8* SourceVertexData = ((const uint8*)SkinBuffer->GetDataVertexBuffer()->GetWeightData()) + FirstVertexIndex * ElementSize;
 
-					check(ElementSize * (FirstVertexIndex + VertexCount) <= (int32)SkinBuffer->GetVertexDataSize());
+						check(ElementSize * (FirstVertexIndex + VertexCount) <= (int32)SkinBuffer->GetVertexDataSize());
 
-					FMemory::Memcpy(Vertices.GetBufferData(CurrentVertexBuffer), SourceVertexData, ElementSize * VertexCount);
+						FMemory::Memcpy(Vertices.GetBufferData(CurrentVertexBuffer), SourceVertexData, ElementSize * VertexCount);
 
-					++CurrentVertexBuffer;
+						++CurrentVertexBuffer;
+					}
 				}
 
 				// Colour buffer
@@ -1840,15 +1869,19 @@ namespace UnrealConversionUtils
 					}
 				}
 
-				SetMorphData(
-						Result.Get(), SkeletalMesh.Get(), 
-						LODIndex, SectionIndex, 
-						(int32)Section.BaseVertexIndex, (int32)Section.NumVertices, (int32)Context->OriginalLOD->GetNumVertices(), 
+				if (!bIgnoreMorphs)
+				{
+					SetMorphData(
+						Result.Get(), SkeletalMesh.Get(),
+						LODIndex, SectionIndex,
+						(int32)Section.BaseVertexIndex, (int32)Section.NumVertices, (int32)Context->OriginalLOD->GetNumVertices(),
 						nullptr);
-					
+				}
+
 				Result->EnsureSurfaceData();
 
 				// Cloth
+				if(!bIgnoreSkinning)
 				{
 					FSkeletalMeshVertexClothBuffer& ClothVertexBuffer = Context->OriginalLOD->ClothVertexBuffer;
 
@@ -1889,11 +1922,6 @@ namespace UnrealConversionUtils
 						Result->ClothSections[0].Data.SetNumUninitialized(NumVertices);
 						FMemory::Memcpy(Result->ClothSections[0].Data.GetData(), &ClothVertexBuffer.MappingData(SectionClothIndexMapping.BaseVertexIndex), NumVertices * sizeof(FMeshToMeshVertData));
 					}	
-				}
-
-				// Physics Asset
-				{
-					// TODO
 				}
 			},
 			ConversionTask);

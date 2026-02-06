@@ -68,7 +68,6 @@ struct FAnimBpOverridePhysicsAssetsInfo;
 struct FMutableGraphGenerationContext;
 struct FMutableParameterData;
 struct FMutableRefSkeletalMeshData;
-struct FMutableRefSocket;
 struct FMutableSkinWeightProfileInfo;
 struct FMorphTargetVertexData;
 struct FMutableSourceSurfaceMetadata;
@@ -524,9 +523,6 @@ struct FMutableCompilationContext
 	TMap<uint32, int32> StreamedResourceIndices;
 	TArray<FCustomizableObjectResourceData> StreamedResourceData;
 
-	/** Stores the sockets provided by the part skeletal meshes, to be merged in the generated meshes */
-	TMap<uint32, FMutableRefSocket> Sockets;
-
 	/** Data used for SkinWeightProfiles reconstruction. */
 	TArray<FMutableSkinWeightProfileInfo> SkinWeightProfilesInfo;
 
@@ -826,7 +822,6 @@ struct FMutableGraphGenerationContext
 	
 	TArray<FMutableRefSkeletalMeshData> ReferenceSkeletalMeshesData;
 	
-	TArray<FName> ReferencedMaterialSlotNames;
 	TMap<FGeneratedImagePropertiesKey, FGeneratedImageProperties> ImageProperties;
 	TArray<const UCustomizableObjectNode*> NoNameNodeObjectArray;
 	TMap<FString, FCustomizableObjectIdPair> GroupNodeMap;
@@ -878,12 +873,12 @@ struct FMutableGraphGenerationContext
 	/** Used to propagate the socket priority defined in group nodes to their child skeletal mesh nodes
 	* It's a stack because group nodes are recursive
 	*/
-	TArray<int32> SocketPriorityStack;
+	TArray<int8> SocketPriorityStack;
 	
 	/** Used to propagate the BonePose priority defined in group nodes to their child skeletal mesh nodes
 	* It's a stack because group nodes are recursive
 	*/
-	TArray<int16> BonePosePriorityStack;
+	TArray<int8> BonePosePriorityStack;
 
 	// Stores what param names use a certain table as a table can be used from multiple table nodes, useful for partial compilations to restrict params
 	TMap<FString, FMutableParamNameSet> TableToParamNames;

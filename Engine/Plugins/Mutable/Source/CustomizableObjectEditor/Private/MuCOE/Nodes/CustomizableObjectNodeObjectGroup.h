@@ -38,12 +38,12 @@ public:
 	// The pose defined in meshes deriving from this node will inherit this bone pose priority. Decides the bone pose to keep when two bones
 	// that have the same bone usage flags (E.g. EBoneUsageFlags::Skinning). The one with higher priority will be kept.
 	UPROPERTY(EditAnywhere, Category = MeshPose)
-	int16 BonePosePriority = 0;
+	int8 BonePosePriority = 0;
 
 	// The sockets defined in meshes deriving from this node will inherit this socket priority. When in the generated merged mesh there
 	// are clashes with socket names, the one with higher priority will be kept and the other discarded.
 	UPROPERTY(EditAnywhere, Category = MeshSockets)
-	int32 SocketPriority = 0;
+	int8 SocketPriority = 0;
 	
 	UPROPERTY()
 	FEdGraphPinReference NamePin;

@@ -3250,7 +3250,7 @@ void FMutableCodeTreeElement::GenerateLabelText()
 	case UE::Mutable::Private::EOpType::ME_SKELETALMESH_BREAK:
 	{
 		UE::Mutable::Private::OP::MeshSkeletalMeshBreakArgs Args = Program.GetOpArgs<UE::Mutable::Private::OP::MeshSkeletalMeshBreakArgs>(MutableOperation);
-		OpName += FString::Printf( TEXT(" LOD %d Section %d"), Args.LOD, Args.Section );
+		OpName += FString::Printf( TEXT(" LOD %d Section %d Flags %d"), Args.LOD, Args.Section, Args.Flags );
 		break;
 	}
 

@@ -36,6 +36,8 @@ namespace UE::Mutable::Private
 				ResourceIds == Other->ResourceIds &&
 				SkeletonId == Other->SkeletonId &&
 				BonePosePriority == Other->BonePosePriority &&
+				SocketPriority == Other->SocketPriority &&
+				Sockets == Other->Sockets && 
 				PhysicsAssetId == Other->PhysicsAssetId &&
 				AdditionalPhysicsAssetIds == Other->AdditionalPhysicsAssetIds &&
 				RealTimeMorphNames == Other->RealTimeMorphNames;
@@ -53,6 +55,8 @@ namespace UE::Mutable::Private
 		NewOp->Tags = Tags;
 		NewOp->ResourceIds = ResourceIds;
 		NewOp->BonePosePriority = BonePosePriority;
+		NewOp->SocketPriority = SocketPriority;
+		NewOp->Sockets = Sockets;
 		NewOp->PhysicsAssetId = PhysicsAssetId;
 		NewOp->AdditionalPhysicsAssetIds = AdditionalPhysicsAssetIds;
 		NewOp->RealTimeMorphNames = RealTimeMorphNames;
@@ -139,7 +143,23 @@ namespace UE::Mutable::Private
 
 			Args.SkeletonId = SkeletonId;
 			Args.BonePosePriority = BonePosePriority;
-			
+			Args.SocketPriority = SocketPriority;
+
+			if (Sockets.Num())
+			{
+				EnumAddFlags(Args.Flags, OpEnumFlags::HasSockets);
+
+				if (Sockets.Num() > 1)
+				{
+					EnumAddFlags(Args.Flags, OpEnumFlags::IsSocketsList);
+					Args.Sockets.ListAddress = Program.AddConstant(Sockets);
+				}
+				else
+				{
+					Args.Sockets.SocketId = Program.AddConstant(Sockets[0]);
+				}
+			}
+
 			Args.PhysicsAssetId = PhysicsAssetId;
 
 			if (AdditionalPhysicsAssetIds.Num())

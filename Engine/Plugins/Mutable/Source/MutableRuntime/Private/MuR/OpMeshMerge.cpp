@@ -1134,6 +1134,29 @@ namespace OpMeshMergeClothInternal
 		}
 
 
+		// Sockets
+		//---------------------------
+		{
+			// Copy sockets from the first mesh
+			Result->Sockets = pFirst->Sockets;
+
+			for (const FMeshSocket& Socket : pSecond->Sockets)
+			{
+				FMeshSocket* Found = Result->Sockets.FindByPredicate(
+					[SocketName = Socket.SocketName](const FMeshSocket& OtherSocket) { return OtherSocket.SocketName == SocketName; });
+
+				if (!Found)
+				{
+					Result->Sockets.Add(Socket);
+				}
+				else if (Found->Priority < Socket.Priority)
+				{
+					*Found = Socket;
+				}
+			}
+		}
+
+
 		// PhysicsBodies
 		//---------------------------
 		{

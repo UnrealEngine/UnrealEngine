@@ -3814,97 +3814,60 @@ bool BuildSkeletonData(const TSharedRef<FUpdateContextPrivate>& Context, USkelet
 }
 
 
-void BuildMeshSockets(USkeletalMesh* SkeletalMesh, const UModelResources& ModelResources, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh)
+void BuildMeshSockets(USkeletalMesh* SkeletalMesh, const UModelResources& ModelResources, const FMutableRefSkeletalMeshData& RefSkeletalMeshData, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh>& MutableMesh)
 {
 	// Build mesh sockets.
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::BuildMeshSockets);
-	check(SkeletalMesh);
 
-	const uint32 SocketCount = RefSkeletalMeshData.Sockets.Num();
+	check(SkeletalMesh);
+	check(MutableMesh);
 
 	TArray<TObjectPtr<USkeletalMeshSocket>>& Sockets = SkeletalMesh->GetMeshOnlySocketList();
-	Sockets.Empty(SocketCount);
-	TMap<FName, TTuple<int32, int32>> SocketMap; // Maps Socket name to Sockets Array index and priority
-	
+	TArray<FName> SocketNames;
+
+	const int32 NumSockets = FMath::Max(RefSkeletalMeshData.Sockets.Num(), MutableMesh->Sockets.Num());
+	Sockets.Reserve(NumSockets);
+	SocketNames.Reserve(NumSockets);
+
+	// Add Mutable mesh sockets.
+	for (const UE::Mutable::Private::FMeshSocket& MutableSocket : MutableMesh->Sockets)
+	{
+		USkeletalMeshSocket* Socket = NewObject<USkeletalMeshSocket>(SkeletalMesh, MutableSocket.SocketName);
+		Socket->SocketName = MutableSocket.SocketName;
+		Socket->BoneName = MutableSocket.BoneName;
+
+		Socket->RelativeLocation = MutableSocket.RelativeLocation;
+		Socket->RelativeRotation = MutableSocket.RelativeRotation;
+		Socket->RelativeScale = MutableSocket.RelativeScale;
+
+		Socket->bForceAlwaysAnimated = MutableSocket.bForceAlwaysAnimated;
+
+		Sockets.Add(Socket);
+		SocketNames.Add(MutableSocket.SocketName);
+	}
+
 	// Add sockets used by the SkeletalMesh of reference.
+	for (const FMutableRefSocket& RefSocket : RefSkeletalMeshData.Sockets)
 	{
-		MUTABLE_CPUPROFILER_SCOPE(BuildMeshSockets_RefMeshSockets);
+		if (SocketNames.Find(RefSocket.SocketName) != INDEX_NONE)
+		{
+			continue;
+		}
+
+		USkeletalMeshSocket* Socket = NewObject<USkeletalMeshSocket>(SkeletalMesh, RefSocket.SocketName);
+		Socket->SocketName = RefSocket.SocketName;
+		Socket->BoneName = RefSocket.BoneName;
+
+		Socket->RelativeLocation = RefSocket.RelativeLocation;
+		Socket->RelativeRotation = RefSocket.RelativeRotation;
+		Socket->RelativeScale = RefSocket.RelativeScale;
+
+		Socket->bForceAlwaysAnimated = RefSocket.bForceAlwaysAnimated;
+
+		Sockets.Add(Socket);
+		SocketNames.Add(RefSocket.SocketName);
+	}
 	
-		for (uint32 SocketIndex = 0; SocketIndex < SocketCount; ++SocketIndex)
-		{
-			const FMutableRefSocket& RefSocket = RefSkeletalMeshData.Sockets[SocketIndex];
-
-			USkeletalMeshSocket* Socket = NewObject<USkeletalMeshSocket>(SkeletalMesh, RefSocket.SocketName);
-
-			Socket->SocketName = RefSocket.SocketName;
-			Socket->BoneName = RefSocket.BoneName;
-
-			Socket->RelativeLocation = RefSocket.RelativeLocation;
-			Socket->RelativeRotation = RefSocket.RelativeRotation;
-			Socket->RelativeScale = RefSocket.RelativeScale;
-
-			Socket->bForceAlwaysAnimated = RefSocket.bForceAlwaysAnimated;
-			const int32 LastIndex = Sockets.Add(Socket);
-
-			SocketMap.Add(Socket->SocketName, TTuple<int32, int32>(LastIndex, RefSocket.Priority));
-		}
-	}
-
-	// Add or update sockets modified by Mutable.
-	if (MutableMesh)
-	{
-		MUTABLE_CPUPROFILER_SCOPE(BuildMeshSockets_MutableSockets);
-
-		const TArray<uint64>& StreamedResources = MutableMesh->GetStreamedResources();
-
-		for (uint64 ResourceId : StreamedResources)
-		{
-			FCustomizableObjectStreameableResourceId TypedResourceId = BitCast<FCustomizableObjectStreameableResourceId>(ResourceId);
-
-			if (TypedResourceId.Type == (uint8)FCustomizableObjectStreameableResourceId::EType::Socket)
-			{
-				check(TypedResourceId.Id != 0 && TypedResourceId.Id <= TNumericLimits<uint32>::Max());
-				if (const FMutableRefSocket* MutableSocket = ModelResources.Sockets.Find(TypedResourceId.Id))
-				{
-					int32 IndexToWriteSocket = -1;
-
-					if (TTuple<int32, int32>* FoundSocket = SocketMap.Find(MutableSocket->SocketName))
-					{
-						if (FoundSocket->Value < MutableSocket->Priority)
-						{
-							// Overwrite the existing socket because the new mesh part one is higher priority
-							IndexToWriteSocket = FoundSocket->Key;
-							FoundSocket->Value = MutableSocket->Priority;
-						}
-					}
-					else
-					{
-						// New Socket
-						USkeletalMeshSocket* Socket = NewObject<USkeletalMeshSocket>(SkeletalMesh, MutableSocket->SocketName);
-						IndexToWriteSocket = Sockets.Add(Socket);
-						SocketMap.Add(MutableSocket->SocketName, TTuple<int32, int32>(IndexToWriteSocket, MutableSocket->Priority));
-					}
-
-					if (IndexToWriteSocket >= 0)
-					{
-						check(Sockets.IsValidIndex(IndexToWriteSocket));
-
-						USkeletalMeshSocket* SocketToWrite = Sockets[IndexToWriteSocket];
-
-						SocketToWrite->SocketName = MutableSocket->SocketName;
-						SocketToWrite->BoneName = MutableSocket->BoneName;
-
-						SocketToWrite->RelativeLocation = MutableSocket->RelativeLocation;
-						SocketToWrite->RelativeRotation = MutableSocket->RelativeRotation;
-						SocketToWrite->RelativeScale = MutableSocket->RelativeScale;
-
-						SocketToWrite->bForceAlwaysAnimated = MutableSocket->bForceAlwaysAnimated;
-					}
-				}
-			}
-		}
-	}
-
 #if !WITH_EDITOR
 	SkeletalMesh->RebuildSocketMap();
 #endif // !WITH_EDITOR

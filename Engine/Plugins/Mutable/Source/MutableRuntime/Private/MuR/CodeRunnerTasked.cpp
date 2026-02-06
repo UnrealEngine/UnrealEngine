@@ -2227,7 +2227,7 @@ namespace UE::Mutable::Private
 	{
 	public:
 
-		FMeshExternalLoadTask(const FScheduledOp&, CodeRunner::FExternalResourceId, int32 InLODIndex, int32 InSectionIndex, uint32 MeshID);
+		FMeshExternalLoadTask(const FScheduledOp&, CodeRunner::FExternalResourceId, int32 InLODIndex, int32 InSectionIndex, uint8 ConversionFlags, uint32 MeshID);
 
 		// FIssuedTask interface
 		virtual bool Prepare(CodeRunner*, bool& bOutFailed) override;
@@ -2238,6 +2238,7 @@ namespace UE::Mutable::Private
 		CodeRunner::FExternalResourceId Id;
 		int32 LODIndex = 0;
 		int32 SectionIndex = 0;
+		uint8 ConversionFlags = 0;
 		uint32 MeshID = 0;
 
 		TManagedPtr<FMesh> Result;
@@ -2246,11 +2247,12 @@ namespace UE::Mutable::Private
 	};
 
 
-	FMeshExternalLoadTask::FMeshExternalLoadTask(const FScheduledOp& InOp, CodeRunner::FExternalResourceId InId, int32 InLODIndex, int32 InSectionIndex, uint32 InMeshID)
+	FMeshExternalLoadTask::FMeshExternalLoadTask(const FScheduledOp& InOp, CodeRunner::FExternalResourceId InId, int32 InLODIndex, int32 InSectionIndex, uint8 InConversionFlags, uint32 InMeshID)
 		: FIssuedTask(InOp)
 		, Id(InId)
 		, LODIndex(InLODIndex)
 		, SectionIndex(InSectionIndex)
+		, ConversionFlags(InConversionFlags)
 		, MeshID(InMeshID)
 	{
 	}
@@ -2273,7 +2275,7 @@ namespace UE::Mutable::Private
 				Result = InResult;
 			};
 
-		Tie(Event, ExternalCleanUpFunc) = Runner->LoadExternalMeshAsync(Id, LODIndex, SectionIndex, ResultCallback);
+		Tie(Event, ExternalCleanUpFunc) = Runner->LoadExternalMeshAsync(Id, LODIndex, SectionIndex, ConversionFlags, ResultCallback);
 
 		// return false indicating there is no work to do so Event is not overriden by a DoWork task.
 		return false;
@@ -2451,7 +2453,7 @@ namespace UE::Mutable::Private
 
 				CodeRunner::FExternalResourceId FullId;
 				FullId.MeshParameter = SkeletalMesh->PassthroughObject.Get();
-				Issued = MakeShared<FMeshExternalLoadTask>(Item, FullId, LODIndex, SectionIndex, Args.MeshID);
+				Issued = MakeShared<FMeshExternalLoadTask>(Item, FullId, LODIndex, SectionIndex, Args.Flags, Args.MeshID);
 			}
 
 			break;

@@ -9,6 +9,31 @@
 
 #define UE_API CUSTOMIZABLEOBJECT_API
 
+// Flags that can influence the mesh conversion
+enum class EMutableMeshConversionFlags : uint8
+{
+	// 
+	None = 0,
+	// Ignore the skeleton and skinning
+	IgnoreSkinning = 1 << 0,
+
+	// Ignore Physics assets
+	IgnorePhysics = 1 << 1,
+
+	// Ignore Morphs
+	IgnoreMorphs = 1 << 2,
+
+	// Ignore Texture coordinates
+	IgnoreTexCoords = 1 << 3,
+
+	// Ignore AssetUserData
+	IgnoreAUD = 1 << 4,
+
+	// Prevent this mesh generation from adding per mesh metadata. 
+	DoNotCreateMeshMetadata = 1 << 5
+};
+
+
 #if WITH_EDITOR
 
 // Forward declarations
@@ -47,31 +72,6 @@ private:
 	bool bIsNormalComposite = false;
 };
 
-
-
-// Flags that can influence the mesh conversion
-enum class EMutableMeshConversionFlags : uint32
-{
-	// 
-	None = 0,
-	// Ignore the skeleton and skinning
-	IgnoreSkinning = 1 << 0,
-
-	// Ignore Physics assets
-	IgnorePhysics = 1 << 1,
-
-	// Ignore Morphs
-	IgnoreMorphs = 1 << 2,
-
-	// Ignore Texture coordinates
-	IgnoreTexCoords = 1 << 3,
-
-	// Ignore AssetUserData
-	IgnoreAUD = 1 << 4,
-
-	// Prevent this mesh generation from adding per mesh metadata. 
-	DoNotCreateMeshMetadata = 1 << 5
-};
 
 ENUM_CLASS_FLAGS(EMutableMeshConversionFlags)
 
@@ -112,10 +112,6 @@ struct FMutableSourceMeshData
 	TArray<FString> UsedRealTimeMorphTargetNames;
 
 	/** */
-	int32 SocketPriority = 0;
-	int16 BonePosePriority = 0;
-
-	/** */
 	bool bOnlyConnectedLOD = false;
 
 	/** Context for log messages. */
@@ -133,8 +129,6 @@ inline uint32 GetTypeHash(const FMutableSourceMeshData& Key)
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.BaseLODIndex));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.BaseSectionIndex));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.LODOffset));
-	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.SocketPriority));
-	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.BonePosePriority));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.bOnlyConnectedLOD));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.ComponentId));
 	GuidHash = HashCombineFast(GuidHash, GetTypeHash(Key.Flags));

@@ -19,28 +19,23 @@ namespace UE::Mutable::Private
 		// to multiply PoseXform * ModelRefXform. 
 		// (Note, transform multiplication application is from right to left for this comment, but TTransform::operator* is reversed).
 		const int32 ResultNumBones = InOutResult->GetBonePoseCount();
-		for (int32 PoseIndex = 0; PoseIndex < ResultNumBones; ++PoseIndex)
+		for (FMesh::FBonePose& BonePose : InOutResult->BonePoses)
 		{
-			const FBoneIdOrIndex BoneId = InOutResult->BonePoses[PoseIndex].BoneId;
-			const int32 FoundPoseIndex = BoneToPoseIndex[BoneId.Index];
+			const int32 FoundPoseIndex = BoneToPoseIndex[BonePose.BoneId.Index];
 			if (FoundPoseIndex == INDEX_NONE)
 			{
 				continue;
 			}
 
-			FTransform3f ModelRefTransform;
-			InOutResult->GetBonePoseTransform(PoseIndex, ModelRefTransform);
-
 			FTransform3f PoseTransform;
 			PoseMesh->GetBonePoseTransform(FoundPoseIndex, PoseTransform); 
+
+			BonePose.BoneTransform = BonePose.BoneTransform * PoseTransform;
 
 			// Adding the Reshaped flag will prioritize this bone over other bones without the flag
 			// when merging poses with the same bone.
 			// TODO: Add another flag to indicate this case or generalize the Reshaped flag. 
-			EBoneUsageFlags UsageFlags = InOutResult->GetBoneUsageFlags(PoseIndex);
-			EnumAddFlags(UsageFlags, EBoneUsageFlags::Reshaped);
-			
-			InOutResult->SetBonePose(PoseIndex, BoneId, ModelRefTransform * PoseTransform, UsageFlags);
+			EnumAddFlags(BonePose.BoneUsageFlags, EBoneUsageFlags::Reshaped);
 		}
 	}
 

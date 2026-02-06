@@ -247,7 +247,7 @@ namespace UE::Mutable::Private
 	}
 
 
-	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalMeshAsync(FExternalResourceId Id, int32 LODIndex, int32 SectionIndex, TFunction<void(TManagedPtr<FMesh>)>& ResultCallback)
+	TTuple<UE::Tasks::FTask, TFunction<void()>> CodeRunner::LoadExternalMeshAsync(FExternalResourceId Id, int32 LODIndex, int32 SectionIndex, uint8 ConversionFlags, TFunction<void(TManagedPtr<FMesh>)>& ResultCallback)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(LoadExternalImageAsync);
 
@@ -256,7 +256,7 @@ namespace UE::Mutable::Private
 			if (Id.ReferenceResourceId == PASSTHROUGH_ID_INVALID)
 			{
 				// It's a parameter mesh
-				return ExternalResourceProvider->GetMeshAsync(Id.MeshParameter, LODIndex, SectionIndex, ResultCallback);
+				return ExternalResourceProvider->GetMeshAsync(Id.MeshParameter, LODIndex, SectionIndex, ConversionFlags, ResultCallback);
 			}
 			else
 			{
@@ -2894,13 +2894,39 @@ namespace UE::Mutable::Private
 					}
 					
 					
-					if (Result->BonePosePriority != OpArgs.BonePosePriority)
+					if (OpArgs.BonePosePriority != 0)
 					{
-						Result->BonePosePriority = OpArgs.BonePosePriority;
-
 						for (FMesh::FBonePose& BonePose : Result->BonePoses)
 						{
 							BonePose.BonePosePriority = OpArgs.BonePosePriority;
+						}
+					}
+
+					if (EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsSocketsList) &&
+						Program.ConstantUInt32Lists.IsValidIndex(OpArgs.Sockets.ListAddress))
+					{
+						const TArray<uint32>& ConstantSocketsList = Program.ConstantUInt32Lists[OpArgs.Sockets.ListAddress];
+						Result->Sockets.Reserve(ConstantSocketsList.Num());
+
+						for (uint32 SocketId : ConstantSocketsList)
+						{
+							Result->Sockets.Emplace(Program.ConstantSockets.FindChecked(SocketId));
+						}
+					}
+					else if(EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::HasSockets))
+					{
+						Result->Sockets.Emplace(Program.ConstantSockets.FindChecked(OpArgs.Sockets.SocketId));
+					}
+					else
+					{	
+						check(!EnumHasAnyFlags(OpArgs.Flags, OpEnumFlags::IsSocketsList));
+					}
+
+					if (OpArgs.SocketPriority != 0)
+					{
+						for (FMeshSocket& Socket : Result->Sockets)
+						{
+							Socket.Priority = OpArgs.SocketPriority;
 						}
 					}
 

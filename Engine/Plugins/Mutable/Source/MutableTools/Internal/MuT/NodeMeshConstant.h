@@ -29,6 +29,9 @@ namespace UE::Mutable::Private
 		
 		TArray<FName> RealTimeMorphNames;
 
+		int8 BonePosePriority = 0;
+		int8 SocketPriority = 0;
+
 	public:
 
 		// Node Interface
