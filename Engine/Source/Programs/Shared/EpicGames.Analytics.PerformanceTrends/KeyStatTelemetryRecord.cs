@@ -10,7 +10,7 @@ namespace EpicGames.Analytics
 	/// Telemetry record that describes key stats for performance tests.
 	/// </summary>
 	[AnalyticsTableGen]
-	[Table("personal_schema.jgamble.state_performance_key_stat")]
+	[Table("ingest.horde.state_performance_key_stats")]
 	public record KeyStatTelemetryRecord : PerformanceTrendTelemetry
 	{
 		/// <summary>
@@ -28,7 +28,7 @@ namespace EpicGames.Analytics
 		/// <summary>
 		/// Average GPU time.
 		/// </summary>
-		[Column("gpu_time_avg")]
+		[Column("gp_utime_avg")]
 		public float GpuTimeAvg { get; init; }
 
 		/// <summary>
@@ -42,12 +42,6 @@ namespace EpicGames.Analytics
 		/// </summary>
 		[Column("dynamic_resolution_vsm_nanite")]
 		public int DynamicResolutionVsmNanite { get; init; }
-
-		/// <summary>
-		/// Render thread time on critical path.
-		/// </summary>
-		[Column("render_thread_time_critical_path")]
-		public float RenderThreadTimeCriticalPath { get; init; }
 
 		/// <summary>
 		/// MVP.
@@ -78,12 +72,6 @@ namespace EpicGames.Analytics
 		/// </summary>
 		[Column("render_threadtime_avg")]
 		public float RenderThreadtimeAvg { get; init; }
-
-		/// <summary>
-		/// Game thead time on critical path.
-		/// </summary>
-		[Column("game_thread_time_critical_path")]
-		public float GameThreadTimeCriticalPath { get; init; }
 
 		/// <summary>
 		/// Dynamic reoslution percentage average.
