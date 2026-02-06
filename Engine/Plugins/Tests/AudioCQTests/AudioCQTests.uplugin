@@ -16,7 +16,7 @@
   "Modules": [
     {
       "Name": "AudioCQTests",
-      "Type": "Runtime",
+      "Type": "DeveloperTool",
       "LoadingPhase": "Default"
     }
   ]
