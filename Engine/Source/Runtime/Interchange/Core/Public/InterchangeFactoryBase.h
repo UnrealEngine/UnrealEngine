@@ -234,11 +234,6 @@ public:
 		const UInterchangeFactoryBaseNode* ReimportFactoryNode = nullptr;
 
 		/**
-		 * Get all assets we are importing the actor could point on
-		 */
-		TArray<TObjectPtr<UObject>> ImportAssets;
-
-		/**
 		 * true if we are re-importing
 		 */
 		bool bIsReimport = false;

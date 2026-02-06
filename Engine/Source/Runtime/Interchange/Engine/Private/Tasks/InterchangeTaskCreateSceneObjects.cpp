@@ -51,19 +51,6 @@ void UE::Interchange::FTaskCreateSceneObjects_GameThread::Execute()
 		return;
 	}
 
-	TArray<TObjectPtr<UObject>> ImportObjects;
-	AsyncHelper->IterateImportedAssets(SourceIndex, [&ImportObjects](const TArray<UE::Interchange::FImportAsyncHelper::FImportedObjectInfo>& ImportedObjectInfos)
-		{
-			for (const UE::Interchange::FImportAsyncHelper::FImportedObjectInfo& Info : ImportedObjectInfos)
-			{
-				UObject* ImportObject = Info.GetImportedObject();
-				if(IsValid(ImportObject))
-				{
-					ImportObjects.Add(ImportObject);
-				}
-			}
-		});
-
 	UObject* ReimportObject = AsyncHelper->TaskData.ReimportObject;
 	ULevel* ImportLevel = AsyncHelper->TaskData.ImportLevel ? AsyncHelper->TaskData.ImportLevel : GWorld->GetCurrentLevel();
 	UWorld* ImportWorld = ImportLevel->GetWorld();
@@ -134,7 +121,6 @@ void UE::Interchange::FTaskCreateSceneObjects_GameThread::Execute()
 		CreateSceneObjectsParams.ObjectName = SceneNodeName;
 		CreateSceneObjectsParams.FactoryNode = FactoryNode;
 		CreateSceneObjectsParams.Level = FactoryImportLevel;
-		CreateSceneObjectsParams.ImportAssets = ImportObjects;
 		CreateSceneObjectsParams.ReimportObject = FFactoryCommon::GetObjectToReimport(Factory, ReimportObject, *FactoryNode, FactoryNodeWorldPath, FactoryNodeWorldName, FactoryNodeSceneNodeName);
 		CreateSceneObjectsParams.ReimportFactoryNode = FFactoryCommon::GetFactoryNode(ReimportObject, FactoryNodeWorldPath, FactoryNodeWorldName, FactoryNodeSceneNodeName);
 		CreateSceneObjectsParams.bIsReimport = ReimportObject != nullptr;
@@ -156,19 +142,10 @@ void UE::Interchange::FTaskCreateSceneObjects_GameThread::Execute()
 		UObject* SceneObject = Factory->ImportSceneObject_GameThread(CreateSceneObjectsParams);
 		if (SceneObject)
 		{
-			const FImportAsyncHelper::FImportedObjectInfo* ImportedInfoPtr = AsyncHelper->FindImportedSceneObjects(SourceIndex, [SceneObject](const FImportAsyncHelper::FImportedObjectInfo& CurInfo)
-				{
-					return CurInfo.GetImportedObject() == SceneObject;
-				});
-
-			if (!ImportedInfoPtr)
-			{
-				UE::Interchange::FImportAsyncHelper::FImportedObjectInfo& ObjectInfo = AsyncHelper->AddDefaultImportedSceneObjectGetRef(SourceIndex);
-				ObjectInfo.SetImportedObject(SceneObject);
-				ObjectInfo.Factory = Factory;
-				ObjectInfo.FactoryNode = FactoryNode;
-			}
-
+			UE::Interchange::FImportAsyncHelper::FImportedObjectInfo& ObjectInfo = AsyncHelper->AddDefaultImportedSceneObjectGetRef(SourceIndex);
+			ObjectInfo.SetImportedObject(SceneObject);
+			ObjectInfo.Factory = Factory;
+			ObjectInfo.FactoryNode = FactoryNode;
 			FactoryNode->SetCustomReferenceObject(FSoftObjectPath(SceneObject));
 		}
 	}
