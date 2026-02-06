@@ -18,7 +18,7 @@ void FMediaSourceColorSettings::UpdateColorSpaceChromaticities()
 FNativeMediaSourceColorSettings::FNativeMediaSourceColorSettings()
 	: EncodingOverride(UE::Color::EEncoding::None)
 	, ColorSpaceOverride()
-	, ChromaticAdaptationMethod(UE::Color::EChromaticAdaptationMethod::Bradford)
+	, ChromaticAdaptationMethod(UE::Color::DEFAULT_CHROMATIC_ADAPTATION_METHOD)
 {}
 
 FNativeMediaSourceColorSettings::~FNativeMediaSourceColorSettings() = default;
