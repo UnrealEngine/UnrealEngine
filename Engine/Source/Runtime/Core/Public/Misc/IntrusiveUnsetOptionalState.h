@@ -27,6 +27,9 @@
  *     // This static member should be constexpr, public and equal to true.
  *     static constexpr bool bHasIntrusiveUnsetOptionalState = true;
  *
+ *     // This alias should be set to the class type itself.
+ *     using IntrusiveUnsetOptionalStateType = FMyType;
+ *
  *     explicit FMyType(int32 InIndex)
  *     {
  *         // Validate class invariant.
