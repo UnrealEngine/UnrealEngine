@@ -827,13 +827,13 @@ void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer&
 						FMinimalReplicationTagCountMap& MTagMap = GetMinimalReplicationTags_Mutable();
 						if (MTagMap.TagMap.Contains(Tag))
 						{
-							MTagMap.RemoveTag(Tag);
+							MTagMap.SetTagCount(Tag, 0);
 						}
 
 						FMinimalReplicationTagCountMap& RLTagMap = GetReplicatedLooseTags_Mutable();
 						if (RLTagMap.TagMap.Contains(Tag))
 						{
-							RLTagMap.RemoveTag(Tag);
+							RLTagMap.SetTagCount(Tag, 0);
 						}
 					}
 				}
