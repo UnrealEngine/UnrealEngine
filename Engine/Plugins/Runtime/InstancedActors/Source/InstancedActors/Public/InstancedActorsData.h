@@ -180,7 +180,7 @@ public:
 	// Per-instance transforms. This essentially forms the 'instance list' until Entities are spawned from this.
 	// Note: This list can contain invalid 'removed' entries with 0'd values which will be skipped by
 	//       UInstancedActorsInitializerProcessor
-	UPROPERTY()
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=InstancedActors)
 	TArray<FTransform> InstanceTransforms;
 
 	// InstanceTransforms.Num() - number of invalid transforms
