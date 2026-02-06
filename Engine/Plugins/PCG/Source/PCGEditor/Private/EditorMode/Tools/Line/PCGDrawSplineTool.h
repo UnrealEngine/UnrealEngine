@@ -141,9 +141,6 @@ private:
 	int32 FreeDrawStrokeStartIndex = 0;
 
 	EPCGDrawSplineDrawMode PreviousDrawMode = EPCGDrawSplineDrawMode::None;
-
-protected:
-	double CachedMinPointSpacingSquared = 0;
 };
 
 UCLASS(Experimental)
