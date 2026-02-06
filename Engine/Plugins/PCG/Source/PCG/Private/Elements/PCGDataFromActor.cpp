@@ -91,8 +91,7 @@ namespace PCGDataFromActorHelpers
 		{
 			auto AddComponent = [&LocalComponents, bGetAllGrids, AllowedGrids](UPCGComponent* LocalComponent)
 			{
-				const EPCGHiGenGrid UnscaledGrid = LocalComponent->GetUnscaledGenerationGrid();
-				if (bGetAllGrids || (AllowedGrids & (int32)UnscaledGrid))
+				if (bGetAllGrids || (AllowedGrids & (int32)LocalComponent->GetGenerationGrid()))
 				{
 					LocalComponents.Add(LocalComponent);
 				}
@@ -1016,9 +1015,7 @@ void FPCGDataFromActorElement::ProcessActor(FPCGContext* InContext, const UPCGDa
 					}
 #endif
 
-					// Use stable/canonical grid size for tags.
-					const EPCGHiGenGrid UnscaledGrid = Component->GetUnscaledGenerationGrid();
-					DuplicatedTaggedData.Tags.Add(PCGDataFromActorConstants::PCGComponentDataGridSizeTagPrefix + FString::FromInt(PCGHiGenGrid::GridToGridSize(UnscaledGrid)));
+					DuplicatedTaggedData.Tags.Add(PCGDataFromActorConstants::PCGComponentDataGridSizeTagPrefix + FString::FromInt(PCGHiGenGrid::GridToGridSize(Component->GetGenerationGrid())));
 
 					// Add some logging if we have un-expected output pin
 					if (DuplicatedTaggedData.Pin != PCGPinConstants::DefaultOutputLabel && !Settings->ExpectedPins.IsEmpty() && !Settings->ExpectedPins.Contains(TaggedData.Pin))

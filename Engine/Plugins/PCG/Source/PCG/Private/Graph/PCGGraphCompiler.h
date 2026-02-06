@@ -108,25 +108,25 @@ private:
 
 	/** Propagates grid sizes through a graph's compiled tasks. */
 	static void ResolveGridSizes(
-		uint32 GenerationGridSize,
+		EPCGHiGenGrid GenerationGrid,
 		const TArray<FPCGGraphTask>& CompiledTasks,
 		const FPCGStackContext& StackContext,
-		uint32 ScaledDefaultGridSize,
-		TArray<uint32>& InOutTaskGenerationGrid);
+		EPCGHiGenGrid GenerationDefaultGrid,
+		TArray<EPCGHiGenGrid>& InOutTaskGenerationGrid);
 
 	/** Returns the execution grid for the given task. */
-	static uint32 CalculateGridRecursive(
+	static EPCGHiGenGrid CalculateGridRecursive(
 		FPCGTaskId InTaskId,
-		uint32 InScaledDefaultGridSize,
+		EPCGHiGenGrid GenerationDefaultGrid,
 		const FPCGStackContext& InStackContext,
 		const TArray<FPCGGraphTask>& InCompiledTasks,
-		TArray<uint32>& InOutTaskGenerationGridSize);
+		TArray<EPCGHiGenGrid>& InOutTaskGenerationGrid);
 
 	/** Create linkage tasks for edges that cross from large grid to small grid tasks. */
 	static void CreateGridLinkages(
 		UPCGGraph* InGraph,
-		uint32 InGenerationGrid,
-		TArray<uint32>& TaskGenerationGrid,
+		EPCGHiGenGrid InGenerationGrid,
+		TArray<EPCGHiGenGrid>& TaskGenerationGrid,
 		TArray<FPCGGraphTask>& InOutCompiledTasks,
 		const FPCGStackContext& InStackContext,
 		bool bIsCooking);

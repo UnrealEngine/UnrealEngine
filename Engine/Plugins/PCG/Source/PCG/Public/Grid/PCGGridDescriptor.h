@@ -48,8 +48,8 @@ private:
 public:
 	FPCGGridDescriptor& SetGridSize(uint32 InGridSize) { check(!Hash.IsSet()); GridSize = InGridSize; return *this; }
 	uint32 GetGridSize() const { return GridSize; }
-
-	bool IsUnboundedGrid() const { return GetGridSize() == PCGHiGenGrid::UnboundedGridSize(); }
+		
+	EPCGHiGenGrid GetHiGenGrid() const { return PCGHiGenGrid::GridSizeToGrid(GetGridSize()); }
 
 	FPCGGridDescriptor& SetIs2DGrid(bool bInIs2DGrid) { check(!Hash.IsSet()); bIs2DGrid = bInIs2DGrid; return *this; }
 	bool Is2DGrid() const { return bIs2DGrid; }
@@ -90,11 +90,6 @@ private:
 	uint32 ComputeHash() const;
 
 	mutable TOptional<uint32> Hash;
-
-	// Deprecated section
-public:
-	UE_DEPRECATED(5.8, "Use GetGridSize")
-	EPCGHiGenGrid GetHiGenGrid() const { return PCGHiGenGrid::GridSizeToGrid(GetGridSize()); }
 };
 
 /**

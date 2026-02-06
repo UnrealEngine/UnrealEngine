@@ -369,12 +369,9 @@ public:
 	virtual const UPCGGraph* GetGraph() const override { return this; }
 	/** ~End UPCGGraphInterface interface */
 
-	/** Default grid for generation.For hierarchical generation, nodes outside of grid size graph ranges will generate on this grid. */
-	EPCGHiGenGrid GetDefaultGrid() const;
-
-	/** Default grid size for generation.For hierarchical generation, nodes outside of grid size graph ranges will generate on this grid. */
+	// Default grid size for generation. For hierarchical generation, nodes outside of grid size graph ranges will generate on this grid.
+	UE_API EPCGHiGenGrid GetDefaultGrid() const;
 	UE_API uint32 GetDefaultGridSize() const;
-
 	UE_API bool IsHierarchicalGenerationEnabled() const;
 	UE_API bool Use2DGrid() const;
 
@@ -500,14 +497,14 @@ public:
 	/** Returns all parent grid sizes for the given child grid size, calculated by inspecting nodes. */
 	UE_API void GetParentGridSizes(const uint32 InChildGridSize, PCGHiGenGrid::FSizeArray& OutParentGridSizes) const;
 
-	/** Returns multiplier on grid size. */
-	double GetGridSizeMultiplier() const { return PCGHiGenGrid::SanitizeGridSizeMultiplier(HiGenGridSizeMultiplier); }
+	/** Returns exponential on grid size, which represents a shift in the grid */
+	uint32 GetGridExponential() const { return HiGenExponential; }
 
-	/** Gets generation radius from grid, considering grid size multiplier. */
-	UE_API double GetGridGenerationRadiusFromGrid(uint32 Grid) const;
+	/** Gets generation radius from grid, considering grid exponential. */
+	UE_API double GetGridGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const;
 
-	/** Gets cleanup radius from grid, considering grid size multiplier. */
-	UE_API double GetGridCleanupRadiusFromGrid(uint32 Grid) const;
+	/** Gets cleanup radius from grid, considering grid exponential. */
+	UE_API double GetGridCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const;
 
 	/** Allows executing runtime PCG graphs without partition actors and local PCG components. */
 	bool UseActorComponentlessGeneration() const;
@@ -674,9 +671,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (DisplayName = "HiGen Default Grid Size", EditCondition = "CanEditHierarchicalGeneration() && bUseHierarchicalGeneration", EditConditionHides))
 	EPCGHiGenGrid HiGenGridSize = EPCGHiGenGrid::Grid256;
 
-	/** Scales the grid sizes allowing to use larger or smaller grids than those provided out of the box. Can be useful to align generation to other grids in the world. */
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (DisplayName = "HiGen Grid Size Multiplier", EditCondition = "SupportHierarchicalGeneration && bUseHierarchicalGeneration", EditConditionHides))
-	double HiGenGridSizeMultiplier = 1.0;
+	/** Shifts the grid sizes upwards based on the value, which allows to use larger grids. A value of 1 will effectively use the graph's Grid-400 values x 2 for the actual Grid-800 sizes and so on. */
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMax = "10", DisplayName = "HiGen Grid Size Exponent", EditCondition = "SupportHierarchicalGeneration && bUseHierarchicalGeneration", EditConditionHides))
+	uint32 HiGenExponential = 0;
 
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (DisplayName = "2D Grid", EditCondition = "CanEditHierarchicalGeneration() && bUseHierarchicalGeneration", EditConditionHides))
 	bool bUse2DGrid = true;
@@ -779,20 +776,6 @@ private:
 	bool bIsInspecting = false;
 	FPCGStack InspectedStack;
 #endif // WITH_EDITOR
-
-	// Deprecated section
-public:
-	UE_DEPRECATED(5.8, "Use version that takes uint32 grid size instead")
-	double GetGridGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const { return GetGridGenerationRadiusFromGrid(PCGHiGenGrid::GridToGridSize(Grid)); }
-	UE_DEPRECATED(5.8, "Use version that takes uint32 grid size instead")
-	double GetGridCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const { return GetGridCleanupRadiusFromGrid(PCGHiGenGrid::GridToGridSize(Grid)); }
-	UE_DEPRECATED(5.8, "Use GetGridSizeMultiplier instead")
-	uint32 GetGridExponential() const { return FMath::RoundToInt(FMath::Log2(FMath::Max(HiGenGridSizeMultiplier, UE_KINDA_SMALL_NUMBER))); }
-protected:
-	UE_DEPRECATED(5.8, "Use HiGenGridSizeMultiplier instead")
-	UPROPERTY()
-	uint32 HiGenExponential = 0;
-
 };
 
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural), hidecategories = (Object))

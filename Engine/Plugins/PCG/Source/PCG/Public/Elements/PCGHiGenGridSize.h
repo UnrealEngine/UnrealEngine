@@ -15,7 +15,8 @@ class UPCGHiGenGridSizeSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
-	uint32 GetScaledGridSize() const;
+	EPCGHiGenGrid GetGrid() const;
+	uint32 GetGridSize() const;
 
 	bool ShouldOutputCellVolumeData() const;
 

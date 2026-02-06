@@ -48,7 +48,7 @@ protected:
 	virtual bool UsesDebugBrush() const;
 
 private:
-	FLinearColor GetGridLabelColor(uint32 NodeGrid) const;
+	static FLinearColor GetGridLabelColor(EPCGHiGenGrid NodeGrid);
 
 	/** Adds the Hierarchical Generation overlay to the array, displaying the HiGen grid size on the node. */
 	void AddHiGenOverlayWidget(TArray<FOverlayWidgetInfo>& OverlayWidgets) const;
@@ -66,7 +66,7 @@ private:
 	* Get the border brush for the given combination of grid sizes and enabled state. All a big workaround for FSlateRoundedBoxBrush not respecting
 	* the tint colour.
 	*/
-	const FSlateBrush* GetBorderBrush(uint32 InspectedGrid, uint32 NodeGrid) const;
+	const FSlateBrush* GetBorderBrush(EPCGHiGenGrid InspectedGrid, EPCGHiGenGrid NodeGrid) const;
 
 	UPCGEditorGraphNodeBase* PCGEditorGraphNode = nullptr;
 };

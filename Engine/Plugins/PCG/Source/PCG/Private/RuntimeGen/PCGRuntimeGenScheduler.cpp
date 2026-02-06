@@ -622,7 +622,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 				WorldStreamingQueryGridSizes.SetNumZeroed(GridSizes.Num());
 			}
 
-			const uint32 MaxGrid = bHasUnbounded ? PCGHiGenGrid::UnboundedGridSize() : GridSizes[0];
+			const EPCGHiGenGrid MaxGrid = bHasUnbounded ? EPCGHiGenGrid::Unbounded : PCGHiGenGrid::GridSizeToGrid(GridSizes[0]);
 			const double MaxGenerationRadius = OriginalExecutionState.GetGenerationRadiusFromGrid(MaxGrid);
 
 			for (const IPCGGenSourceBase* GenSource : *Inputs.GenSources)
@@ -671,7 +671,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 					{
 						ensure(PCGHiGenGrid::IsValidGridSize(GridSize));
 
-						const double GenerationRadius = OriginalExecutionState.GetGenerationRadiusFromGrid(GridSize);
+						const double GenerationRadius = OriginalExecutionState.GetGenerationRadiusFromGrid(PCGHiGenGrid::GridSizeToGrid(GridSize));
 
 						DrawDebugSphere(Context.World, GenSourcePosition, GenerationRadius, 64, FColor::Red, /*bPersistentLines=*/false, /*LifeTime=*/0.0f);
 					}
@@ -734,7 +734,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 					const uint32 GridSize = GridSizes[GridIndex];
 
 					const FIntVector GenSourceGridPosition = UPCGActorHelpers::GetCellCoord(GenSourcePosition, GridSize, bIs2DGrid);
-					const double GenerationRadius = OriginalExecutionState.GetGenerationRadiusFromGrid(GridSize);
+					const double GenerationRadius = OriginalExecutionState.GetGenerationRadiusFromGrid(PCGHiGenGrid::GridSizeToGrid(GridSize));
 					const int32 GridRadius = FMath::CeilToInt32(GenerationRadius / GridSize); // Radius discretized to # of grid cells.
 					const int32 VerticalGridRadius = bIs2DGrid ? 0 : GridRadius; // Flatten the vertical grid radius in the 2D case.
 
@@ -894,7 +894,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 			}
 
 			// Unbounded will grab the base GenerationRadius used for non-partitioned and unbounded.
-			const double MaxGenerationRadius = OriginalExecutionState.GetGenerationRadiusFromGrid(PCGHiGenGrid::UnboundedGridSize());
+			const double MaxGenerationRadius = OriginalExecutionState.GetGenerationRadiusFromGrid(EPCGHiGenGrid::Unbounded);
 
 			for (const IPCGGenSourceBase* GenSource : *Inputs.GenSources)
 			{
@@ -1006,6 +1006,7 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 			}
 
 			const FPCGGridDescriptor GridDescriptor = GenerationKey.GetGridDescriptor();
+			const EPCGHiGenGrid Grid = GridDescriptor.GetHiGenGrid();
 			const FIntVector& GridCoords = GenerationKey.GetGridCoords();
 			IPCGGraphExecutionSource* OriginalSource = GenerationKey.GetOriginalSource();
 			check(OriginalSource);
@@ -1013,11 +1014,11 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 			const UPCGSchedulingPolicyBase* Policy = OriginalSource->GetExecutionState().GetRuntimeGenSchedulingPolicy();
 			ensure(Policy);
 
-			const double CleanupRadius = OriginalSource->GetExecutionState().GetCleanupRadiusFromGrid(GridDescriptor.GetGridSize());
+			const double CleanupRadius = OriginalSource->GetExecutionState().GetCleanupRadiusFromGrid(Grid);
 			const double CleanupRadiusSquared = CleanupRadius * CleanupRadius;
 
 			// If the Grid is unbounded, we have a non-partitioned or unbounded execution source.
-			if (GridDescriptor.IsUnboundedGrid())
+			if (Grid == EPCGHiGenGrid::Unbounded)
 			{
 				if (!OriginalSource->GetExecutionState().IsActive())
 				{
@@ -1127,7 +1128,7 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 				continue;
 			}
 
-			const IPCGGraphExecutionSource* ExecutionSource = (Key.GetGridDescriptor().GetGridSize() == PCGHiGenGrid::UnboundedGridSize()) ? Key.GetOriginalSource() : Key.GetCachedLocalSource();
+			const IPCGGraphExecutionSource* ExecutionSource = (Key.GetGridDescriptor().GetHiGenGrid() == EPCGHiGenGrid::Unbounded) ? Key.GetOriginalSource() : Key.GetCachedLocalSource();
 
 			if (ExecutionSource && ExecutionSource->GetExecutionState().IsGenerating())
 			{
@@ -1168,6 +1169,7 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 		const double Priority = It.Value();
 
 		const FPCGGridDescriptor GridDescriptor = Key.GetGridDescriptor();
+		const EPCGHiGenGrid Grid = GridDescriptor.GetHiGenGrid();
 
 		const FIntVector GridCoords = Key.GetGridCoords();
 		IPCGGraphExecutionSource* OriginalSource = Key.GetOriginalSource();
@@ -1180,7 +1182,7 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 		IPCGGraphExecutionState& OriginalExecutionState = OriginalSource->GetExecutionState();
 
 		// If the Grid is unbounded, we have a non-partitioned or unbounded execution source.
-		if (GridDescriptor.IsUnboundedGrid())
+		if (Grid == EPCGHiGenGrid::Unbounded)
 		{
 			if (!OriginalExecutionState.IsGenerating())
 			{
@@ -1381,7 +1383,6 @@ void FPCGRuntimeGenScheduler::TickRequestVirtualTexturePriming(const TSet<IPCGGe
 
 		const UPCGComponent* OriginalComponent = OriginalComponentKey.ResolveObjectPtr();
 		check(OriginalComponent);
-		const UPCGGraph* Graph = OriginalComponent->GetGraph();
 
 		const FBox OriginalComponentBounds = OriginalComponent->GetGridBounds();
 
@@ -1403,9 +1404,7 @@ void FPCGRuntimeGenScheduler::TickRequestVirtualTexturePriming(const TSet<IPCGGe
 			{
 				check(VirtualTextureComponent);
 
-				const uint32 GridSize = PCGHiGenGrid::GridToGridSize(PrimingInfo.Grid) * (Graph ? Graph->GetGridSizeMultiplier() : 1.0);
-
-				const double PrimingRadius = OriginalComponent->GetGenerationRadiusFromGrid(GridSize) + GridSize;
+				const double PrimingRadius = OriginalComponent->GetGenerationRadiusFromGrid(PrimingInfo.Grid) + PCGHiGenGrid::GridToGridSize(PrimingInfo.Grid);
 
 				for (const IPCGGenSourceBase* GenSource : InGenSources)
 				{
@@ -1711,13 +1710,14 @@ void FPCGRuntimeGenScheduler::CleanupLocalSources(const APCGWorldActor* InPCGWor
 		}
 
 		const FPCGGridDescriptor GridDescriptor = GenerationKey.GetGridDescriptor();
+		const EPCGHiGenGrid Grid = GridDescriptor.GetHiGenGrid();
 		const FIntVector& GridCoords = GenerationKey.GetGridCoords();
 		IPCGGraphExecutionSource* OriginalSource = GenerationKey.GetOriginalSource();
 		check(OriginalSource);
 		OriginalSources.Add(OriginalSource);
 
 		// Only operate on LocalSources.
-		if (!GridDescriptor.IsUnboundedGrid())
+		if (Grid != EPCGHiGenGrid::Unbounded)
 		{
 			IPCGGraphExecutionSource* LocalSource = OriginalSource->GetExecutionState().GetLocalSource(GridDescriptor, GridCoords);
 			SourcesToClean.Add({ GenerationKey, LocalSource });
@@ -1830,6 +1830,7 @@ void FPCGRuntimeGenScheduler::CleanupSource(const FGridGenerationKey& Generation
 	check(TrackingManager);
 
 	const FPCGGridDescriptor GridDescriptor = GenerationKey.GetGridDescriptor();
+	const EPCGHiGenGrid Grid = GridDescriptor.GetHiGenGrid();
 	const FIntVector GridCoords = GenerationKey.GetGridCoords();
 
 	APCGPartitionActor* PartitionActor = nullptr;
@@ -1845,7 +1846,7 @@ void FPCGRuntimeGenScheduler::CleanupSource(const FGridGenerationKey& Generation
 	{
 		PartitionActor = InGeneratedSource->GetExecutionState().GetTypedTarget<APCGPartitionActor>();
 
-		if (GridDescriptor.IsUnboundedGrid())
+		if (Grid == EPCGHiGenGrid::Unbounded)
 		{
 			if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread())
 			{
@@ -1896,11 +1897,12 @@ void FPCGRuntimeGenScheduler::CleanupDelayedRefreshSources()
 		}
 
 		const FPCGGridDescriptor GridDescriptor = GenerationKey.GetGridDescriptor();
+		const EPCGHiGenGrid Grid = GridDescriptor.GetHiGenGrid();
 		IPCGGraphExecutionSource* OriginalSource = GenerationKey.GetOriginalSource();
 		const FIntVector& GridCoords = GenerationKey.GetGridCoords();
 
 		// The unbounded grid level will always lie inside the original source, so we can skip it.
-		if (GridDescriptor.IsUnboundedGrid())
+		if (Grid == EPCGHiGenGrid::Unbounded)
 		{
 			if (OriginalSource && !OriginalSource->GetExecutionState().IsActive())
 			{
@@ -2110,9 +2112,10 @@ void FPCGRuntimeGenScheduler::RefreshExecutionSource(IPCGGraphExecutionSource* I
 			for (FGridGenerationKey GenerationKey : GenerationKeys)
 			{
 				const FPCGGridDescriptor GridDescriptor = GenerationKey.GetGridDescriptor();
+				const EPCGHiGenGrid Grid = GridDescriptor.GetHiGenGrid();
 
-				// If the grid is unbounded, we have a non-partitioned or unbounded execution source.
-				if (GridDescriptor.IsUnboundedGrid())
+				// If the Grid is unbounded, we have a non-partitioned or unbounded execution source.
+				if (Grid == EPCGHiGenGrid::Unbounded)
 				{
 					if (bLoggingEnabled)
 					{

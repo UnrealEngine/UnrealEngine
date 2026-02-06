@@ -276,6 +276,11 @@ bool FPCGRuntimeGenExecutionState::Use2DGrid() const
 	return Source->Use2DGrid();
 }
 
+EPCGHiGenGrid FPCGRuntimeGenExecutionState::GetGenerationGrid() const
+{
+	check(Source);
+	return Source->GetGenerationGrid();
+}
 
 uint32 FPCGRuntimeGenExecutionState::GetGenerationGridSize() const
 {
@@ -307,13 +312,13 @@ const FPCGRuntimeGenerationRadii& FPCGRuntimeGenExecutionState::GetGenerationRad
 	return Source->GetGenerationRadii();
 }
 
-double FPCGRuntimeGenExecutionState::GetGenerationRadiusFromGrid(uint32 InGrid) const
+double FPCGRuntimeGenExecutionState::GetGenerationRadiusFromGrid(EPCGHiGenGrid InGrid) const
 {
 	check(Source);
 	return Source->GetGenerationRadiusFromGrid(InGrid);
 }
 
-double FPCGRuntimeGenExecutionState::GetCleanupRadiusFromGrid(uint32 InGrid) const
+double FPCGRuntimeGenExecutionState::GetCleanupRadiusFromGrid(EPCGHiGenGrid InGrid) const
 {
 	check(Source);
 	return Source->GetCleanupRadiusFromGrid(InGrid);

@@ -735,14 +735,16 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateStructuralVisualization(const IPCG
 
 	// Set the inspected grid size - this is used for grid size visualization.
 	uint32 InspectingGridSize = PCGHiGenGrid::UninitializedGridSize();
+	EPCGHiGenGrid InspectingGrid = EPCGHiGenGrid::Uninitialized;
 	if (TopGraph && TopGraph->IsHierarchicalGenerationEnabled() && InSourceBeingDebugged && (InSourceBeingDebugged->GetExecutionState().IsPartitioned() || InSourceBeingDebugged->GetExecutionState().IsLocalSource()))
 	{
 		InspectingGridSize = InSourceBeingDebugged->GetExecutionState().GetGenerationGridSize();
+		InspectingGrid = InSourceBeingDebugged->GetExecutionState().GetGenerationGrid();
 	}
 
-	if (InspectedGridSize != InspectingGridSize)
+	if (InspectedGenerationGrid != InspectingGrid)
 	{
-		InspectedGridSize = InspectingGridSize;
+		InspectedGenerationGrid = InspectingGrid;
 		ChangeType |= EPCGChangeType::Cosmetic;
 	}
 
@@ -765,7 +767,7 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateStructuralVisualization(const IPCG
 	// Don't do culling visualization on newly placed nodes. Let the execution complete notification update that.
 	bool bIsCulled = !bNewlyPlaced && !PCGEditorGraphNodeBase::ShouldDisplayAsActive(this, InSourceBeingDebugged, InStackBeingInspected);
 
-	uint32 ThisGridSize = PCGHiGenGrid::UninitializedGridSize();
+	EPCGHiGenGrid ThisGrid = EPCGHiGenGrid::Uninitialized;
 
 	// Show grid size visualization if higen is enabled and if we're inspecting a specific grid, and we're inspecting a subgraph since subgraphs
 	// execute at the invoked grid level.
@@ -790,21 +792,20 @@ EPCGChangeType UPCGEditorGraphNodeBase::UpdateStructuralVisualization(const IPCG
 				bIsCulled = false;
 			}
 
-			ThisGridSize = NodeGridSize;
+			ThisGrid = PCGHiGenGrid::GridSizeToGrid(NodeGridSize);
 		}
 		else
 		{
 			// If higen is enabled then we are inspecting an invoked subgraph. Display the inspected grid size so that the user still
 			// gets the execution grid information.
-			ThisGridSize = InspectingGridSize;
+			ThisGrid = PCGHiGenGrid::GridSizeToGrid(InspectingGridSize);
 		}
 	}
 
-	if (GenerationGridSize != ThisGridSize)
+	if (GenerationGrid != ThisGrid)
 	{
-		// Update node if the grid size has changed.
+		GenerationGrid = ThisGrid;
 		ChangeType |= EPCGChangeType::Cosmetic;
-		GenerationGridSize = ThisGridSize;
 	}
 
 	SetIsCulledFromExecution(bIsCulled);

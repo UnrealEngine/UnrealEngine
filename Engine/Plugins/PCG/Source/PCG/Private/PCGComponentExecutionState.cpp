@@ -165,13 +165,13 @@ const FPCGRuntimeGenerationRadii& FPCGComponentExecutionState::GetGenerationRadi
 	return Component->GetGenerationRadii();
 }
 
-double FPCGComponentExecutionState::GetGenerationRadiusFromGrid(uint32 InGrid) const
+double FPCGComponentExecutionState::GetGenerationRadiusFromGrid(EPCGHiGenGrid InGrid) const
 {
 	check(Component);
 	return Component->GetGenerationRadiusFromGrid(InGrid);
 }
 
-double FPCGComponentExecutionState::GetCleanupRadiusFromGrid(uint32 InGrid) const
+double FPCGComponentExecutionState::GetCleanupRadiusFromGrid(EPCGHiGenGrid InGrid) const
 {
 	check(Component);
 	return Component->GetCleanupRadiusFromGrid(InGrid);
@@ -211,6 +211,12 @@ FPCGGridDescriptor FPCGComponentExecutionState::GetGridDescriptor(uint32 InGridS
 {
 	check(Component);
 	return Component->GetGridDescriptor(InGridSize);
+}
+
+EPCGHiGenGrid FPCGComponentExecutionState::GetGenerationGrid() const
+{
+	check(Component);
+	return (IsPartitioned() || IsLocalSource()) ? Component->GetGenerationGrid() : EPCGHiGenGrid::Uninitialized;
 }
 
 uint32 FPCGComponentExecutionState::GetGenerationGridSize() const
@@ -277,7 +283,7 @@ FPCGTaskId FPCGComponentExecutionState::Generate(const FGenerateParams& InGenera
 {
 	check(Component);
 
-	const uint32 Grid = InGenerateParams.bGenerateLocalSources ? PCGHiGenGrid::UninitializedGridSize() : GetGenerationGridSize();
+	const EPCGHiGenGrid Grid = InGenerateParams.bGenerateLocalSources ? EPCGHiGenGrid::Uninitialized : GetGenerationGrid();
 	const EPCGComponentGenerationTrigger GenTrigger = IsManagedByRuntimeGenSystem() ? EPCGComponentGenerationTrigger::GenerateAtRuntime : EPCGComponentGenerationTrigger::GenerateOnDemand;
 	return Component->GenerateLocalGetTaskId(GenTrigger, InGenerateParams.bEvenIfAlreadyGenerated, Grid, InGenerateParams.Dependencies);
 }

@@ -27,21 +27,22 @@ namespace PCGHiGenGridSizeConstants
 	const int32 ChangeGridSizePreconfiguredIndex = 1;
 }
 
-uint32 UPCGHiGenGridSizeSettings::GetScaledGridSize() const
+EPCGHiGenGrid UPCGHiGenGridSizeSettings::GetGrid() const
 {
-	if (HiGenGridSize == EPCGHiGenGrid::Unbounded)
+	if (GetOuter() && GetOuter()->GetOuter() && GetOuter()->GetOuter()->IsA<UPCGGraph>())
 	{
-		return PCGHiGenGrid::UnboundedGridSize();
+		UPCGGraph* Graph = Cast<UPCGGraph>(GetOuter()->GetOuter());
+		return static_cast<EPCGHiGenGrid>(static_cast<uint32>(HiGenGridSize) << Graph->GetGridExponential());
 	}
-
-	uint32 GridSize = PCGHiGenGrid::GridToGridSize(HiGenGridSize);
-
-	if (UPCGGraph* Graph = GetOuter() ? GetOuter()->GetTypedOuter<UPCGGraph>() : nullptr)
+	else
 	{
-		GridSize = FMath::RoundToInt(GridSize * Graph->GetGridSizeMultiplier());
+		return HiGenGridSize;
 	}
+}
 
-	return GridSize;
+uint32 UPCGHiGenGridSizeSettings::GetGridSize() const
+{
+	return (HiGenGridSize == EPCGHiGenGrid::Unbounded) ? PCGHiGenGrid::UnboundedGridSize() : PCGHiGenGrid::GridToGridSize(GetGrid());
 }
 
 bool UPCGHiGenGridSizeSettings::ShouldOutputCellVolumeData() const
@@ -155,17 +156,7 @@ FString UPCGHiGenGridSizeSettings::GetAdditionalTitleInformation() const
 	const UEnum* EnumPtr = StaticEnum<EPCGHiGenGrid>();
 	if (ensure(EnumPtr))
 	{
-		FString AdditionalTitle = EnumPtr->GetDisplayNameTextByValue(static_cast<int64>(HiGenGridSize)).ToString();
-
-		const UPCGNode* Node = GetTypedOuter<UPCGNode>();
-		const UPCGGraph* Graph = Node ? Node->GetGraph() : nullptr;
-
-		if (Graph && Graph->GetGridSizeMultiplier() != 1.0)
-		{
-			AdditionalTitle = FString::Format(TEXT("{0} (Scaled: {1})"), { AdditionalTitle, GetScaledGridSize()});
-		}
-
-		return AdditionalTitle;
+		return EnumPtr->GetDisplayNameTextByValue(static_cast<int64>(HiGenGridSize)).ToString();
 	}
 	else
 	{
@@ -256,7 +247,7 @@ bool FPCGHiGenGridSizeElement::ExecuteInternal(FPCGContext* Context) const
 	check(Settings);
 
 	const UPCGGraph* Graph = Context->Node ? Context->Node->GetGraph() : nullptr;
-	if (Graph && Graph->IsHierarchicalGenerationEnabled() && (Graph->GetDefaultGridSize() < Settings->GetScaledGridSize()))
+	if (Graph && Graph->IsHierarchicalGenerationEnabled() && (Graph->GetDefaultGrid() < Settings->GetGrid()))
 	{
 		PCGE_LOG(Warning, GraphAndLog, LOCTEXT("GridSizeLargerThanGraphGridSize", "Grid size is larger than graph default grid size and will be automatically clamped."));
 	}

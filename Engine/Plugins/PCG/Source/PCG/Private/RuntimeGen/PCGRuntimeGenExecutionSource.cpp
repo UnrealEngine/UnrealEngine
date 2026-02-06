@@ -484,6 +484,21 @@ bool UPCGRuntimeGenExecutionSource::Use2DGrid() const
 	return OwningSource->GetExecutionState().Use2DGrid();
 }
 
+EPCGHiGenGrid UPCGRuntimeGenExecutionSource::GetGenerationGrid() const
+{
+	if (PCGHiGenGrid::IsValidGridSize(GridSize))
+	{
+		return PCGHiGenGrid::GridSizeToGrid(GridSize);
+	}
+	else if (GridSize == PCGHiGenGrid::UnboundedGridSize())
+	{
+		return EPCGHiGenGrid::Unbounded;
+	}
+	else
+	{
+		return PCGHiGenGrid::GridSizeToGrid(GetGraph()->GetDefaultGridSize());
+	}
+}
 
 uint32 UPCGRuntimeGenExecutionSource::GetGenerationGridSize() const
 {
@@ -514,13 +529,13 @@ const FPCGRuntimeGenerationRadii& UPCGRuntimeGenExecutionSource::GetGenerationRa
 	return OwningSource->GetExecutionState().GetGenerationRadii();
 }
 
-double UPCGRuntimeGenExecutionSource::GetGenerationRadiusFromGrid(uint32 InGrid) const
+double UPCGRuntimeGenExecutionSource::GetGenerationRadiusFromGrid(EPCGHiGenGrid InGrid) const
 {
 	check(OwningSource);
 	return OwningSource->GetExecutionState().GetGenerationRadiusFromGrid(InGrid);
 }
 
-double UPCGRuntimeGenExecutionSource::GetCleanupRadiusFromGrid(uint32 InGrid) const
+double UPCGRuntimeGenExecutionSource::GetCleanupRadiusFromGrid(EPCGHiGenGrid InGrid) const
 {
 	check(OwningSource);
 	return OwningSource->GetExecutionState().GetCleanupRadiusFromGrid(InGrid);

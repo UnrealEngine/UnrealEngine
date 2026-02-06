@@ -226,6 +226,9 @@ public:
 	/** Returns a GridDescriptor based on this execution source for the specified grid size. */
 	PCG_API virtual FPCGGridDescriptor GetGridDescriptor(uint32 InGridSize) const;
 
+	/** Get the HiGen grid this execution source executes on. */
+	virtual EPCGHiGenGrid GetGenerationGrid() const { return EPCGHiGenGrid::Uninitialized; }
+
 	/** Get the size for the HiGen grid this execution source executes on. */
 	virtual uint32 GetGenerationGridSize() const { return PCGHiGenGrid::UninitializedGridSize(); }
 
@@ -243,10 +246,10 @@ public:
 	PCG_API virtual const FPCGRuntimeGenerationRadii& GetGenerationRadii() const;
 
 	/** Gets the radius inside of which this execution source will be generated when using runtime generation. */
-	virtual double GetGenerationRadiusFromGrid(uint32 InGrid) const { return 0.0f; }
+	virtual double GetGenerationRadiusFromGrid(EPCGHiGenGrid InGrid) const { return 0.0f; }
 
 	/** Gets the radius outside of which this execution source will be cleaned up when using runtime generation. */
-	virtual double GetCleanupRadiusFromGrid(uint32 InGrid) const { return 0.0f; }
+	virtual double GetCleanupRadiusFromGrid(EPCGHiGenGrid InGrid) const { return 0.0f; }
 
 	/** Returns true if the generated artifacts are transient */
 	virtual bool IsInPreviewMode() const { return false; }

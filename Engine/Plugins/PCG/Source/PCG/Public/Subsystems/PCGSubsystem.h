@@ -155,9 +155,6 @@ public:
 	PCG_API UPCGLandscapeCache* GetLandscapeCache();
 
 	/** Schedule graph(owner->graph) */
-	PCG_API FPCGTaskId ScheduleComponent(UPCGComponent* PCGComponent, uint32 Grid, bool bForce, const TArray<FPCGTaskId>& InDependencies);
-
-	UE_DEPRECATED(5.8, "Use the version that takes a uint32 Grid")
 	PCG_API FPCGTaskId ScheduleComponent(UPCGComponent* PCGComponent, EPCGHiGenGrid Grid, bool bForce, const TArray<FPCGTaskId>& InDependencies);
 
 	/** Schedule cleanup(owner->graph). */
