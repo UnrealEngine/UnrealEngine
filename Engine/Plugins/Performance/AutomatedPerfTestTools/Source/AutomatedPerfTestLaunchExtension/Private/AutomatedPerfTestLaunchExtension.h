@@ -2,9 +2,8 @@
 
 #pragma once
 
-#if WITH_EDITOR
-
 #include "Extension/AutomatedTestLaunchExtension.h"
+#include "Model/ProjectLauncherModel.h"
 #include "Templates/UnrealTemplate.h"
 
 enum class EAutomatedPerfTestType : uint8
@@ -44,6 +43,9 @@ private:
 	void SetTestType(EAutomatedPerfTestType Type);
 	EAutomatedPerfTestType GetTestType() const;
 
+	const ProjectLauncher::FProjectSettings GetProjectSettings() const;
+	const FConfigSection* GetConfigSection(EAutomatedPerfTestType TestType) const;
+
 	template<EAutomatedPerfTestType TestType>
 	ProjectLauncher::FLaunchProfileTreeNode::FCallbacks GetTestTypeCallbacks()
 	{
@@ -71,6 +73,6 @@ public:
 	virtual TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> CreateInstanceForProfile(ProjectLauncher::FLaunchExtensionInstance::FArgs& InArgs) override;
 	virtual const TCHAR* GetInternalName() const override;
 	virtual FText GetDisplayName() const override;
+	virtual void GetExtensionsMenuEntry(FExtensionsMenuEntry& MenuEntry) const override;
 };
 
-#endif // #if WITH_EDITOR

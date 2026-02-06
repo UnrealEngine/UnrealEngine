@@ -1,57 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutomatedPerfTestLaunchExtension.h"
-#include "CoreMinimal.h"
-
-#if WITH_EDITOR
-
-#include "AutomatedProfileGoTest.h"
-#include "AutomatedMaterialPerfTest.h"
-#include "AutomatedReplayPerfTest.h"
-#include "AutomatedSequencePerfTest.h"
-#include "StaticCameraTests/AutomatedStaticCameraPerfTestBase.h"
-#include "StaticCameraTests/AutomatedPlacedStaticCameraPerfTest.h"
-
-#include "Engine/World.h" 
-#include "Editor/EditorEngine.h"
-#include "IPropertyTypeCustomization.h"
-#include "PropertyHandle.h"
-#include "Kismet/GameplayStatics.h"
-
-#include "HAL/PlatformMisc.h"
-#include "HAL/PlatformProcess.h"
 #include "Templates/SharedPointer.h"
-
-#include "SlateOptMacros.h"
-#include "Widgets/SCompoundWidget.h"
-#include "Styling/SlateTypes.h"
-#include "Styling/CoreStyle.h"
-#include "Styling/SlateWidgetStyleAsset.h"
-#include "Fonts/SlateFontInfo.h"
 #include "Model/ProjectLauncherModel.h"
-
-#include "Misc/Attribute.h"
-#include "Misc/MessageDialog.h"
-#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Misc/ConfigCacheIni.h"
 
-#include "Styling/AppStyle.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SButton.h"
-#include "Widgets/Text/STextBlock.h"
 #include "Widgets/Shared/SCustomLaunchCombo.h"
-
-#include "Containers/UnrealString.h"
-#include "Logging/LogMacros.h"
 
 #define LOCTEXT_NAMESPACE "FAutomatedPerfTestLaunchExtension"
 
 namespace AutomatedPerfTestConfig
 {
+	using EConfigType = ProjectLauncher::FLaunchExtensionInstance::EConfig;
+	constexpr EConfigType ConfigTypeCommon = EConfigType::PerProfile;
+
 	constexpr const TCHAR* EnableCSVProfilerConfig = TEXT("EnableCSVProfiler");
 	constexpr const TCHAR* WindowedConfig = TEXT("Windowed");
 	constexpr const TCHAR* IterationsConfig = TEXT("Iterations");
+	constexpr const TCHAR* LLMConfig = TEXT("LLM");
+	constexpr const TCHAR* GPUPerfConfig = TEXT("GPUPerf");
+	constexpr const TCHAR* GPUReshapeConfig = TEXT("GPUReshape");
+	constexpr const TCHAR* LockDynamicResConfig = TEXT("LockDynamicRes");
 
 	constexpr const TCHAR* ProfileGoMapConfig = TEXT("ProfileGoMapName");
 	constexpr const TCHAR* ReplayConfig = TEXT("ReplayTestName");
@@ -111,6 +83,30 @@ void FAutomatedPerfTestLaunchExtensionInstance::OnTestAdded(ILauncherProfileAuto
 	AutomatedTest->SetTests(TestNode);
 }
 
+const ProjectLauncher::FProjectSettings FAutomatedPerfTestLaunchExtensionInstance::GetProjectSettings() const
+{
+	using namespace ProjectLauncher;
+	TSharedRef<FModel> LauncherModel = GetModel();
+	return LauncherModel->GetProjectSettings(GetProfile());
+}
+
+const FConfigSection* FAutomatedPerfTestLaunchExtensionInstance::GetConfigSection(EAutomatedPerfTestType TestType) const
+{
+	const ProjectLauncher::FProjectSettings ProjectSettings = GetProjectSettings();
+	FConfigCacheIni* const Config = ProjectSettings.Config;
+	static const TMap<EAutomatedPerfTestType, FString> TestTypeSectionMap =
+	{
+		{ EAutomatedPerfTestType::Sequence,		TEXT("/Script/AutomatedPerfTesting.AutomatedSequencePerfTestProjectSettings") },
+		{ EAutomatedPerfTestType::Replay,		TEXT("/Script/AutomatedPerfTesting.AutomatedReplayPerfTestProjectSetting") },
+		{ EAutomatedPerfTestType::ProfileGo,	TEXT("/Script/AutomatedPerfTesting.AutomatedProfileGoTestProjectSetting") },
+		{ EAutomatedPerfTestType::StaticCamera,	TEXT("/Script/AutomatedPerfTesting.AutomatedStaticCameraPerfTestProjectSettings") },
+		{ EAutomatedPerfTestType::Material,		TEXT("/Script/AutomatedPerfTesting.AutomatedMaterialPerfTestProjectSetting") },
+	};
+
+	const FConfigSection* Section = Config->GetSection(*TestTypeSectionMap[TestType], true, GEngineIni);
+	return Section;
+}
+
 void FAutomatedPerfTestLaunchExtensionInstance::CustomizeTree(ProjectLauncher::FLaunchProfileTreeData& ProfileTreeData)
 {
 	using namespace ProjectLauncher;
@@ -147,7 +143,6 @@ void FAutomatedPerfTestLaunchExtensionInstance::CustomizeTree(ProjectLauncher::F
 	// for the test types above as well to ensure test types can be added on and is 
 	// extensible in the future.
 
-	constexpr EConfig ConfigTypeCommon = EConfig::PerProfile;
 	FLaunchProfileTreeNode& TreeNode = 
 		AddDefaultHeading(ProfileTreeData)
 		.AddBoolean(LOCTEXT("APTEnableCSVLabel", "Enable CSV Profiler"), 
@@ -159,6 +154,26 @@ void FAutomatedPerfTestLaunchExtensionInstance::CustomizeTree(ProjectLauncher::F
 		{
 			.GetValue = [this]()          { return GetConfigBool(ConfigTypeCommon, WindowedConfig);},
 			.SetValue = [this](bool bVal) { SetConfigBool(ConfigTypeCommon, WindowedConfig, bVal ); },
+		})
+		.AddBoolean(LOCTEXT("LLMLabel","Enable LLM (Low Level Memory) Tracking"),
+		{
+			.GetValue = [this]()          { return GetConfigBool(ConfigTypeCommon, LLMConfig);},
+			.SetValue = [this](bool bVal) { SetConfigBool(ConfigTypeCommon, LLMConfig, bVal ); },
+		})
+		.AddBoolean(LOCTEXT("GPUPerfLabel","Enable GPU Perf"),
+		{
+			.GetValue = [this]()          { return GetConfigBool(ConfigTypeCommon, GPUPerfConfig);},
+			.SetValue = [this](bool bVal) { SetConfigBool(ConfigTypeCommon, GPUPerfConfig, bVal ); },
+		})
+		.AddBoolean(LOCTEXT("GPUReshapeLabel","Enable GPU Reshape"),
+		{
+			.GetValue = [this]()          { return GetConfigBool(ConfigTypeCommon, GPUReshapeConfig);},
+			.SetValue = [this](bool bVal) { SetConfigBool(ConfigTypeCommon, GPUReshapeConfig, bVal ); },
+		})
+		.AddBoolean(LOCTEXT("LockDynResLabel","Lock Dynamic Resolution (Default = 60%)"),
+		{
+			.GetValue = [this]()          { return GetConfigBool(ConfigTypeCommon, LockDynamicResConfig);},
+			.SetValue = [this](bool bVal) { SetConfigBool(ConfigTypeCommon, LockDynamicResConfig, bVal ); },
 		})
 		.AddInteger(LOCTEXT("IterationsLabel", "Iterations"), 
 		{
@@ -194,29 +209,50 @@ void FAutomatedPerfTestLaunchExtensionInstance::CustomizeUATCommandLine(FString&
 	// Gauntlet controller which launches the automated perf test with the required 
 	// params based on the options passed down here.
 
-	if (GetConfigBool(EConfig::User_PerProfile, EnableCSVProfilerConfig, true))
+	if (GetConfigBool(ConfigTypeCommon, EnableCSVProfilerConfig, true))
 	{
 		InOutCommandLine += TEXT(" -AutomatedPerfTest.DoCSVProfiler");
+	}
+
+	if (GetConfigBool(ConfigTypeCommon, LLMConfig))
+	{
+		InOutCommandLine += TEXT(" -AutomatedPerfTest.DoLLM");
+	}
+
+	if (GetConfigBool(ConfigTypeCommon, GPUPerfConfig))
+	{
+		InOutCommandLine += TEXT(" -AutomatedPerfTest.DoGPUPerf");
+	}
+
+	if (GetConfigBool(ConfigTypeCommon, GPUReshapeConfig))
+	{
+		InOutCommandLine += TEXT(" -AutomatedPerfTest.DoGPUReshape");
+	}
+
+	if (GetConfigBool(ConfigTypeCommon, LockDynamicResConfig))
+	{
+		InOutCommandLine += TEXT(" -AutomatedPerfTest.LockDynamicRes");
 	}
 
 	const auto AddStringParamConfig = 
 	[this, &InOutCommandLine](const FString& Config, const FString& Param, const FString& DefaultVal = "")
 	{
-		FString ConfigVal = GetConfigString(EConfig::PerProfile, *Config, *DefaultVal);
+		FString ConfigVal = GetConfigString(ConfigTypeCommon, *Config, *DefaultVal);
 		if (!ConfigVal.IsEmpty())
 		{
-			InOutCommandLine += FString::Printf(TEXT(" -%s=%s"), *Param, *ConfigVal);
+			InOutCommandLine += FString::Printf(TEXT(" -%s=\"%s\""), *Param, *EscapeJsonString(ConfigVal));
 		}
 	};
 
-	const int32 IterationCount = GetConfigInteger(EConfig::User_PerProfile, IterationsConfig, DefaultIterationCount);
+	const int32 IterationCount = GetConfigInteger(ConfigTypeCommon, IterationsConfig, DefaultIterationCount);
 	InOutCommandLine += FString::Printf(TEXT(" -iterations=%d"), IterationCount);
 
-	switch (CurrentTestType)
+	const EAutomatedPerfTestType Type = GetTestType();
+	switch (Type)
 	{
 	case EAutomatedPerfTestType::ProfileGo: 
 	{
-	    FString ConfigPath = GetConfigString(EConfig::PerProfile, ProfileGoConfigFileName);
+	    FString ConfigPath = GetConfigString(ConfigTypeCommon, ProfileGoConfigFileName);
 		if(ConfigPath.IsEmpty())
 		{
 			ConfigPath = FPaths::Combine(FPaths::ProjectDir(), "Saved", "Profiling", "ProfileGo.json");
@@ -224,7 +260,7 @@ void FAutomatedPerfTestLaunchExtensionInstance::CustomizeUATCommandLine(FString&
 
 		if (FPaths::FileExists(ConfigPath))
 		{
-			InOutCommandLine += FString::Printf(TEXT(" -profilego.config=%s"), *ConfigPath);
+			InOutCommandLine += FString::Printf(TEXT(" -profilego.config=\"%s\""), *EscapeJsonString(ConfigPath));
 		}
 
 		AddStringParamConfig(ProfileGoMapConfig, TEXT("Map"));
@@ -253,7 +289,7 @@ void FAutomatedPerfTestLaunchExtensionInstance::CustomizeUATCommandLine(FString&
 	default: break;
 	}
 
-	if (GetConfigBool(EConfig::PerProfile, WindowedConfig))
+	if (GetConfigBool(ConfigTypeCommon, WindowedConfig))
 	{
 		InOutCommandLine += TEXT(" -windowed");
 	}
@@ -261,9 +297,10 @@ void FAutomatedPerfTestLaunchExtensionInstance::CustomizeUATCommandLine(FString&
 
 void FAutomatedPerfTestLaunchExtensionInstance::ExportProfileGoScenarios(const FString& Filename)
 {
-	// Exporting ProfileGo Scenarios is only supported in editor 
-	// as we will not have engine context otherwise.
-#if WITH_EDITOR
+	// Note: This needs to exist outside this extension. Profile Go scenario creation and 
+	// export should ideally be handled in-editor. Disabling this for now and to be removed 
+	// once ProfileGo workflow is finalized. 
+#if 0
 	UWorld* World = GWorld;
 	UEditorEngine* EditorEngine = Cast<UEditorEngine>(GEngine);
 	if (GIsEditor && EditorEngine != nullptr && EditorEngine->PlayWorld != nullptr)
@@ -280,7 +317,7 @@ void FAutomatedPerfTestLaunchExtensionInstance::ExportProfileGoScenarios(const F
 		ProfileGo.AddScenariosInLevel(World);
 		ProfileGo.SaveToJSON(OutputPath);
 	}
-#endif // WITH_EDITOR
+#endif
 }
 
 void FAutomatedPerfTestLaunchExtensionInstance::AddTestNodeOptions(ProjectLauncher::FLaunchProfileTreeNode& TreeNode)
@@ -294,18 +331,36 @@ void FAutomatedPerfTestLaunchExtensionInstance::AddTestNodeOptions(ProjectLaunch
 
 void FAutomatedPerfTestLaunchExtensionInstance::AddSequenceTestNodeOptions(ProjectLauncher::FLaunchProfileTreeNode& TreeNode)
 {
+	constexpr auto TestType = EAutomatedPerfTestType::Sequence;
 	ProjectLauncher::FLaunchProfileTreeNode::FCallbacks&& Callbacks =
-		GetTestTypeCallbacks<EAutomatedPerfTestType::Sequence>();
+		GetTestTypeCallbacks<TestType>();
 
 	TArray<FString> Sequences;
-
-#if WITH_EDITOR
-	const UAutomatedSequencePerfTestProjectSettings* const Settings = GetDefault<UAutomatedSequencePerfTestProjectSettings>();
-	for (const FAutomatedPerfTestMapSequenceCombo& Combo : Settings->MapsAndSequencesToTest)
+	if(const FConfigSection* Section = GetConfigSection(TestType))
 	{
-		Sequences.Add(Combo.ComboName.ToString());
+		TArray<FString> ComboStructs;
+		Section->GetArray(TEXT("MapsAndSequencesToTest"), ComboStructs);
+
+		// The ini config has the combo name as well as other
+		// metadata which is not needed to launch the test. So
+		// we extract the combo name only. 
+		for (const FString& ComboStruct : ComboStructs)
+		{
+			constexpr TCHAR ComboStr[] = TEXT("ComboName=\"");
+			const int32 ComboPos = ComboStruct.Find(ComboStr);
+			const int32 FirstCommaPos = ComboStruct.Find(",");
+			if (ComboPos == INDEX_NONE || FirstCommaPos == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const int32 StartIndex = ComboPos + FCString::Strlen(ComboStr);
+			const int32 EndIndex = FirstCommaPos - 1;
+			const int32 Length = EndIndex - StartIndex;
+			const FString ComboName = ComboStruct.Mid(StartIndex, Length);
+			Sequences.AddUnique(ComboName);
+		}
 	}
-#endif // WITH_EDITOR
 
 	constexpr const TCHAR* ConfigName = SequenceTestNameConfig;
 	auto OnSequenceChanged = [this](FString Combo)
@@ -317,9 +372,6 @@ void FAutomatedPerfTestLaunchExtensionInstance::AddSequenceTestNodeOptions(Proje
 	auto GetSequence = [this]() { return GetConfigString(EConfig::PerProfile, ConfigName); };
 	auto GetDisplayName = [this](FString Combo) -> FText { return FText::FromString(GetConfigString(EConfig::PerProfile, ConfigName, *Combo)); };
 
-	// TODO: In non-editor builds, we should make this a string input box
-	// so that end-users can still run perf tests even if the settings are 
-	// not available.
 	TreeNode.AddWidget(LOCTEXT("SequenceComboNameLabel", "Sequence Combo Name"),
 		MoveTemp(Callbacks),
 		SNew(SCustomLaunchCombo<FString>)
@@ -362,10 +414,10 @@ void FAutomatedPerfTestLaunchExtensionInstance::AddProfileGoTestNodeOptions(Proj
 	auto OnMapChanged = [this](FString Map)
 	{
 		OnPropertyChanged();
-		SetConfigString(EConfig::PerProfile, ConfigName, Map);
+		SetConfigString(ConfigTypeCommon, ConfigName, Map);
 	};
 
-	auto GetMap = [this]() { return GetConfigString(EConfig::PerProfile, ConfigName); };
+	auto GetMap = [this]() { return GetConfigString(ConfigTypeCommon, ConfigName); };
 	auto GetDisplayName = [this](FString Map) -> FText { return FText::FromString(*Map); };
 
 	TreeNode.AddWidget(LOCTEXT("TestExportLabel", "Export ProfileGo"),
@@ -391,7 +443,8 @@ void FAutomatedPerfTestLaunchExtensionInstance::AddProfileGoTestNodeOptions(Proj
 		.Text(LOCTEXT("SettingsUpdateLabelButton", "Update"))
 		.OnClicked_Lambda([this]() -> FReply
 		{
-		#if WITH_EDITOR
+		// This needs to exist outside this extension. Disabling for now. 
+		#if 0
 			// TEMP: Will be removed once ProfileGo scenario workflow creation is finalized.
 			UWorld* World = GWorld;
 			UEditorEngine* EditorEngine = Cast<UEditorEngine>(GEngine);
@@ -425,19 +478,17 @@ void FAutomatedPerfTestLaunchExtensionInstance::AddProfileGoTestNodeOptions(Proj
 
 void FAutomatedPerfTestLaunchExtensionInstance::AddStaticCameraTestNodeOptions(ProjectLauncher::FLaunchProfileTreeNode& TreeNode)
 {
+	constexpr auto TestType = EAutomatedPerfTestType::StaticCamera;
 	ProjectLauncher::FLaunchProfileTreeNode::FCallbacks&& Callbacks =
-		GetTestTypeCallbacks<EAutomatedPerfTestType::StaticCamera>();
+		GetTestTypeCallbacks<TestType>();
 
 	constexpr const TCHAR* ConfigName = StaticCameraMapConfig;
-	TArray<FString> Maps;
 
-#if WITH_EDITOR
-	const UAutomatedStaticCameraPerfTestProjectSettings* const Settings = GetDefault<UAutomatedStaticCameraPerfTestProjectSettings>();
-	for (const FSoftObjectPath& Map : Settings->MapsToTest)
+	TArray<FString> Maps;
+	if(const FConfigSection* Section = GetConfigSection(TestType))
 	{
-		Maps.Add(Map.ToString());
+		Section->GetArray(TEXT("MapsToTest"), Maps);
 	}
-#endif // WITH_EDITOR
 
 	auto OnMapChanged = [this](FString Map)
 	{
@@ -446,7 +497,7 @@ void FAutomatedPerfTestLaunchExtensionInstance::AddStaticCameraTestNodeOptions(P
 	};
 
 	auto GetMap = [this]() { return GetConfigString(EConfig::PerProfile, ConfigName); };
-	auto GetDisplayName = [this](FString Map) -> FText { return FText::FromString(GetConfigString(EConfig::PerProfile, ConfigName, *Map)); };
+	auto GetDisplayName = [this](FString Map) -> FText { return FText::FromString(*Map); };
 
 	TreeNode.AddWidget(LOCTEXT("StaticCameraTestNameLabel", "Static Camera Map Name"), 
 		 MoveTemp(Callbacks),
@@ -496,8 +547,11 @@ FText FAutomatedPerfTestLaunchExtension::GetDisplayName() const
 	return LOCTEXT("ExtensionName", "Automated Perf Test");
 }
 
+void FAutomatedPerfTestLaunchExtension::GetExtensionsMenuEntry(FExtensionsMenuEntry& MenuEntry) const
+{
+	MenuEntry = FExtensionsMenuEntry::OwnSection;
+}
 
 #undef LOCTEXT_NAMESPACE
 
 
-#endif // WITH_EDITOR
