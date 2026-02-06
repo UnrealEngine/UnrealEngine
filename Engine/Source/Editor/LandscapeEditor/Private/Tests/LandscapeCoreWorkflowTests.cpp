@@ -20,6 +20,7 @@
 #include "LandscapeEditorDetailCustomization_NewLandscape.h"
 #include "LandscapeEditorObject.h"
 #include "LandscapeEdModeTools.h"
+#include "LandscapeSettings.h"
 #include "LevelEditor.h"
 #include "Layers/LayersSubsystem.h"
 #include "Tests/AutomationEditorCommon.h"
@@ -257,6 +258,12 @@ TEST_CLASS_WITH_FLAGS(LandscapeCoreWorkflow, "Editor.Landscape", EAutomationTest
 		LandscapeEditMode->UISettings->NewLandscape_ComponentCount.X = 8;
 		LandscapeEditMode->UISettings->NewLandscape_ComponentCount.Y = 8;
 		LandscapeEditMode->UISettings->NewLandscape_ClampSize();
+
+		// The tests expect the default landscape material, not the cached material from the editor ini.
+		if (const ULandscapeSettings* LandscapeSettings = GetDefault<ULandscapeSettings>())
+		{
+			LandscapeEditMode->UISettings->NewLandscape_Material = LandscapeSettings->GetDefaultLandscapeMaterial().LoadSynchronous();
+		}
 
 		// Call the function that triggers the landscape creation
 		const TSharedPtr<FLandscapeEditorDetailCustomization_NewLandscape> Customization = MakeShareable(new FLandscapeEditorDetailCustomization_NewLandscape);
