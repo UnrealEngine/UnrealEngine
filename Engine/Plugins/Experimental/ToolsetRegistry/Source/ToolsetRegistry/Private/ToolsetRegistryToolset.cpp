@@ -108,10 +108,8 @@ namespace UE::ToolsetRegistry
 		for (UFunction* Function : ValidTools)
 		{
 			check(Function);
-
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			TSharedPtr<FJsonObject> ToolEntry = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			
+			TSharedPtr<FJsonObject> ToolEntry = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);			
 
 			// Modify tool name from "ClassName.FunctionName" to "ToolsetName.FunctionName".
 			FString ToolName = ToolEntry->GetStringField(TEXT("name"));

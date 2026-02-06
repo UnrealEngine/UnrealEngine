@@ -4,8 +4,6 @@
 
 #include "JsonSchema/JsonSchemaGeneratorEditor.h"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 /*virtual*/ FJsonSchemaEditorMetadata FJsonUtilitiesEditorModularFeature::FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
 	const FJsonSchemaPropertyFilter& PropertyFilter) const
 {
@@ -18,4 +16,3 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return FJsonSchemaGeneratorEditor::UStructToJsonSchemaMetadata(Struct, PropertyFilter);
 }
 
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

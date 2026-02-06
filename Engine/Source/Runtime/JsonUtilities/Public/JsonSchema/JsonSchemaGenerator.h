@@ -12,12 +12,9 @@
 #include "JsonSchemaEditorMetadata.h"
 
 /**
- * Used for generating a JSON schema from any UStruct or FProperty.
- * 
- * See all NOTE_JSON_UTILITIES_EXPERIMENTAL_CLASSES.
- * Currently deprecated to display warnings in build, and warning state in IDEs.
+ * Used for generating a JSON schema from any UStruct or FProperty. 
  */
-class [[deprecated("Experimental class - Subject to change")]] FJsonSchemaGenerator
+class FJsonSchemaGenerator
 {
 public:
 	
@@ -36,7 +33,7 @@ public:
 	 *
 	 * Importantly, the derived JSON Schema describes the JSON which would be produced by FJsonObjectConverter::UPropertyToJsonValue for a property 
 	 * value of this type. And conversely, any JSON adhering to this JSON Schema, may then be deserialized to this property,
-	 * using FJsonObjectConverter::JsonValueToUProperty.     
+	 * using FJsonObjectConverter::JsonValueToUProperty.
 	 *
 	 * e.g:
 	 *
@@ -47,8 +44,8 @@ public:
 	 * @param Property The property to build a schema for.
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
 	 * @param CachedEditorMetadata If valid, use this metadata instead of collecting it. Otherwise, it will be automatically collected
-	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process. 
-	 * @return Schema for the FProperty, as a JSON object. 
+	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process.
+	 * @return Schema for the FProperty, as a JSON object.
 	 */
 	JSONUTILITIES_API TSharedPtr<FJsonObject> static FPropertyToJsonSchemaObject(TNotNull<const FProperty*> Property,
 		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter(), 
@@ -62,10 +59,10 @@ public:
 	 * @param Property The property to build a schema for.
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
 	 * @param CachedEditorMetadata If valid, use this metadata instead of collecting it. Otherwise, it will be automatically collected
-	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process. 
+	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process.
 	 * @param Indent How many additional tabs to add to the json serializer output.
 	 * @param bPrettyPrint Option to use pretty print (e.g., adds line endings), otherwise condensed print.
-	 * @return Schema for the property, as a JSON string. 
+	 * @return Schema for the property, as a JSON string.
 	 */
 	JSONUTILITIES_API static FString FPropertyToJsonSchemaString(TNotNull<const FProperty*> Property,
 		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter(), 
@@ -85,7 +82,7 @@ public:
 	 * 
 	 * Importantly, the derived JSON Schema describes the JSON which would be produced by FJsonObjectConverter::StructToJsonObject for an instance
 	 * of the given UStruct. And conversely, any JSON adhering to this JSON Schema, may then be deserialized to an instance of Struct,
-	 * using FJsonObjectConverter::JsonObjectToUStruct.     
+	 * using FJsonObjectConverter::JsonObjectToUStruct.
 	 *
 	 * e.g:
 	 *
@@ -146,8 +143,8 @@ public:
 	 * @param Struct The type to build a schema for. Can be either UScriptStruct, UClass or UFunction.
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
 	 * @param CachedEditorMetadata If valid, use this metadata instead of collecting it. Otherwise, it will be automatically collected
-	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process. 
-	 * @return Schema for the UStruct, as a JSON object. 
+	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process.
+	 * @return Schema for the UStruct, as a JSON object.
 	 */
 	JSONUTILITIES_API static TSharedPtr<FJsonObject> UStructToJsonSchemaObject(TNotNull<const UStruct*> Struct,
 		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter(),
@@ -161,8 +158,8 @@ public:
 	 * 
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
 	 * @param CachedEditorMetadata If valid, use this metadata instead of collecting it. Otherwise, it will be automatically collected
-	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process. 
-	 * @return Schema for the UStruct, as a JSON object. 
+	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process.
+	 * @return Schema for the UStruct, as a JSON object.
 	 */
 	template<typename InStructType>
 	static TSharedPtr<FJsonObject> UStructToJsonSchemaObject(
@@ -188,10 +185,10 @@ public:
 	 * @param Struct The type to build a schema for. Can be either UScriptStruct, UClass or UFunction.
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
 	 * @param CachedEditorMetadata If valid, use this metadata instead of collecting it. Otherwise, it will be automatically collected
-	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process. 
+	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process.
 	 * @param Indent How many additional tabs to add to the json serializer output.
 	 * @param bPrettyPrint Option to use pretty print (e.g., adds line endings), otherwise condensed print.
-	 * @return Schema for the UStruct, as a JSON string. 
+	 * @return Schema for the UStruct, as a JSON string.
 	 */
 	JSONUTILITIES_API static FString UStructToJsonSchemaString(TNotNull<const UStruct*> Struct,
 		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter(),
@@ -206,10 +203,10 @@ public:
 	 * 
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
 	 * @param CachedEditorMetadata If valid, use this metadata instead of collecting it. Otherwise, it will be automatically collected
-	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process. 
+	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process.
 	 * @param Indent How many additional tabs to add to the json serializer output.
 	 * @param bPrettyPrint Option to use pretty print (e.g., adds line endings), otherwise condensed print.
-	 * @return Schema for the UStruct, as a JSON string. 
+	 * @return Schema for the UStruct, as a JSON string.
 	 */
 	template<typename InStructType>
 	static FString UStructToJsonSchemaString(

@@ -9,7 +9,7 @@
 #include "JsonSchema/JsonSchemaPropertyFilter.h"
 #include "JsonSchema/JsonSchemaEditorMetadata.h"
 
-class [[deprecated("Experimental class - Subject to change")]] FJsonSchemaGeneratorEditor
+class FJsonSchemaGeneratorEditor
 {
 public:
 	

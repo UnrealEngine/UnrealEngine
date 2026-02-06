@@ -1280,9 +1280,7 @@ FString UBlueprintEditorLibrary::PinTypeToJsonSchema(const FEdGraphPinType& PinT
 		return TEXT("");
 	}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TSharedPtr<FJsonObject> PinSchema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Property);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS	
 	FString OutString;
 	if(PinSchema)
 	{

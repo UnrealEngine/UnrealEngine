@@ -13,7 +13,6 @@
 #include "UObject/FieldIterator.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 namespace UE::ToolsetRegistry
 {
@@ -501,4 +500,3 @@ namespace UE::ToolsetRegistry
 	}
 }
 
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
