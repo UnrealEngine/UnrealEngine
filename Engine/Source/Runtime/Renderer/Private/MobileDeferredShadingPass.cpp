@@ -27,7 +27,6 @@ static TAutoConsoleVariable<bool> CVarMobileDiffuseFromCapture(
 );
 
 DECLARE_GPU_STAT(DeferredShading);
-DECLARE_GPU_STAT(ReflectionEnvironment);
 
 static const TCHAR* DeferredMobileLightMaterialPSOCollectorName = TEXT("DeferredMobileLightMaterialPSOCollector");
 

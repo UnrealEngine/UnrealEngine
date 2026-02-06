@@ -73,6 +73,7 @@
 
 /** Extern GPU stats (used in multiple modules) **/
 DECLARE_GPU_STAT_NAMED_EXTERN(ShadowProjection, TEXT("Shadow Projection"));
+DECLARE_GPU_STAT_NAMED_EXTERN(ReflectionEnvironment, TEXT("Reflection Environment"));
 
 class AWorldSettings;
 class ASceneCaptureCube;
