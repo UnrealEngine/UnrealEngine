@@ -84,24 +84,28 @@ enum class ETransactionResult
 	// The transaction aborted because of unhandled constructs in the code (atomics, unhandled function calls, etc).
 	AbortedByLanguage = autortfm_transaction_aborted_by_language,
 
-	// The transaction aborted because a new transaction nest was attempted (via OnCommit) while the
-	// current transaction was being committed.
-	AbortedByTransactDuringCommit = autortfm_transaction_aborted_by_transact_during_commit,
-
-	// The transaction aborted because a new transaction nest was attempted (via OnAbort) while the
-	// current transaction was being aborted.
-	AbortedByTransactDuringAbort = autortfm_transaction_aborted_by_transact_during_abort,
-
-	// The transaction aborted because a new transaction nest was attempted (via OnRetry) while the
-	// current transaction was being retried.
-	AbortedByTransactDuringRetry = autortfm_transaction_aborted_by_transact_during_retry,
-
-	// The transaction aborted because a new transaction nest was attempted (via OnComplete) while the
-	// current transaction was being retried.
-	AbortedByTransactDuringCompletion = autortfm_transaction_aborted_by_transact_during_complete,
-
 	// The transaction aborted because of an explicit call to CascadingAbortTransaction.
 	AbortedByCascadingAbort = autortfm_transaction_aborted_by_cascading_abort,
+
+	// A transaction was rejected because a new transaction nest was attempted
+	// after a cascading abort or cascading retry.
+	RejectedTransactDuringUnwind = autortfm_transaction_rejected_during_unwind,
+
+	// A transaction was rejected because a new transaction nest was attempted
+	// (via OnCommit) while the current transaction was being committed.
+	RejectedTransactDuringCommit = autortfm_transaction_rejected_during_commit,
+
+	// A transaction was rejected because a new transaction nest was attempted
+	// (via OnAbort) while the current transaction was being aborted.
+	RejectedTransactDuringAbort = autortfm_transaction_rejected_during_abort,
+
+	// A transaction was rejected because a new transaction nest was attempted
+	// (via OnRetry) while the current transaction was being retried.
+	RejectedTransactDuringRetry = autortfm_transaction_rejected_during_retry,
+
+	// A transaction was rejected because a new transaction nest was attempted
+	// (via OnComplete) while the current transaction was being retried.
+	RejectedTransactDuringCompletion = autortfm_transaction_rejected_during_complete,
 };
 
 // Returns true if the given ETransactionResult represents a transaction that
@@ -116,18 +120,18 @@ inline bool HasAborted(ETransactionResult State)
 
 		case ETransactionResult::AbortedByRequest:
 		case ETransactionResult::AbortedByLanguage:
-		case ETransactionResult::AbortedByTransactDuringCommit:
-		case ETransactionResult::AbortedByTransactDuringAbort:
-		case ETransactionResult::AbortedByTransactDuringRetry:
-		case ETransactionResult::AbortedByTransactDuringCompletion:
 		case ETransactionResult::AbortedByCascadingAbort:
+		case ETransactionResult::RejectedTransactDuringUnwind:
+		case ETransactionResult::RejectedTransactDuringCommit:
+		case ETransactionResult::RejectedTransactDuringAbort:
+		case ETransactionResult::RejectedTransactDuringRetry:
+		case ETransactionResult::RejectedTransactDuringCompletion:
 			break;
 	}
 	return true;
 }
 
 // The transaction status provides information on how a transaction is currently executing or completed.
-// ETransactionStatus is a superset of ETransactionResult.
 enum class ETransactionStatus
 {
 	// The transaction aborted because of an explicit call to AbortTransaction.
@@ -142,22 +146,6 @@ enum class ETransactionStatus
 
 	// The transaction aborted because of unhandled constructs in the code (atomics, unhandled function calls, etc).
 	AbortedByLanguage = autortfm_transaction_aborted_by_language,
-
-	// The transaction aborted because a new transaction nest was attempted (via OnCommit) while the
-	// current transaction was being committed.
-	AbortedByTransactDuringCommit = autortfm_transaction_aborted_by_transact_during_commit,
-
-	// The transaction aborted because a new transaction nest was attempted (via OnAbort) while the
-	// current transaction was being aborted.
-	AbortedByTransactDuringAbort = autortfm_transaction_aborted_by_transact_during_abort,
-
-	// The transaction aborted because a new transaction nest was attempted (via OnRetry) while the
-	// current transaction was being retried.
-	AbortedByTransactDuringRetry = autortfm_transaction_aborted_by_transact_during_retry,
-
-	// The transaction aborted because a new transaction nest was attempted (via OnComplete) while the
-	// current transaction was being retried.
-	AbortedByTransactDuringCompletion = autortfm_transaction_aborted_by_transact_during_complete,
 
 	// The transaction aborted because of an explicit call to CascadingAbortTransaction.
 	AbortedByCascadingAbort = autortfm_transaction_aborted_by_cascading_abort,
@@ -178,10 +166,6 @@ inline bool HasAborted(ETransactionStatus State)
 
 		case ETransactionStatus::AbortedByRequest:
 		case ETransactionStatus::AbortedByLanguage:
-		case ETransactionStatus::AbortedByTransactDuringCommit:
-		case ETransactionStatus::AbortedByTransactDuringAbort:
-		case ETransactionStatus::AbortedByTransactDuringRetry:
-		case ETransactionStatus::AbortedByTransactDuringCompletion:
 		case ETransactionStatus::AbortedByCascadingAbort:
 		case ETransactionStatus::AbortedByCascadingRetry:
 			break;
@@ -203,10 +187,6 @@ inline bool IsCascading(ETransactionStatus Status)
 		case ETransactionStatus::Committed:
 		case ETransactionStatus::AbortedByRequest:
 		case ETransactionStatus::AbortedByLanguage:
-		case ETransactionStatus::AbortedByTransactDuringCommit:
-		case ETransactionStatus::AbortedByTransactDuringAbort:
-		case ETransactionStatus::AbortedByTransactDuringRetry:
-		case ETransactionStatus::AbortedByTransactDuringCompletion:
 			break;
 	}
 	return false;
@@ -221,6 +201,10 @@ enum class EContextStatus : uint8_t
 
 	// An OnTrack status means we are in transactional code.
 	OnTrack = autortfm_status_on_track,
+
+	// An Unwinding status means we've performed a cascading abort / retry and
+	// are now in the process of unwinding the stack to the outermost Transact()
+	Unwinding = autortfm_status_unwinding,
 
 	// We are currently running the on-commit handlers for a transaction.
 	Committing = autortfm_status_committing,
@@ -441,24 +425,25 @@ UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsRetrying()
 	return autortfm_is_context_status(autortfm_status_retrying);
 }
 
-// Returns true when inside an on-abort, on-commit, on-complete, on-retry handler
-// or inside a static initializer.
+// Returns true when inside an on-abort, on-commit, on-complete, on-retry handler,
+// unwinding from a cascading abort / cascading retry, or inside a static initializer.
 // TODO(SOL-8967): This function name is misleading. Rename to something sensible.
 UE_AUTORTFM_CRITICAL_INLINE_ALWAYS bool IsCommittingOrAborting()
 {
 	switch (ContextStatus())
 	{
+		case AutoRTFM::EContextStatus::Idle:
+		case AutoRTFM::EContextStatus::OnTrack:
+			return false;
 		case AutoRTFM::EContextStatus::Committing:
 		case AutoRTFM::EContextStatus::Aborting:
 		case AutoRTFM::EContextStatus::Completing:
 		case AutoRTFM::EContextStatus::Retrying:
 		case AutoRTFM::EContextStatus::InStaticLocalInitializer:
-			return true;
-		default:
-		case AutoRTFM::EContextStatus::Idle:
-		case AutoRTFM::EContextStatus::OnTrack:
-			return false;
+		case AutoRTFM::EContextStatus::Unwinding:
+			break;
 	}
+	return true;
 }
 
 // Returns true if the passed-in pointer is on the stack of the currently-executing transaction.

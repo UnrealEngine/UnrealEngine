@@ -151,6 +151,8 @@ void FContext::AbortTransaction(ETransactionStatus Reason)
 			CurrentMaterializedTransaction->Abort();
 			PopTransaction();
 		}
+
+		Status = EContextStatus::Unwinding;
 	}
 	else
 	{
@@ -171,9 +173,9 @@ void FContext::AbortTransaction(ETransactionStatus Reason)
 			CurrentMaterializedTransaction->Abort();
 			PopTransaction();
 		}
-	}
 
-	Status = EContextStatus::OnTrack;
+		Status = EContextStatus::OnTrack;
+	}
 }
 
 void FContext::SetCallNestTransactionCascadingStatus(ETransactionStatus TransactionStatus)
@@ -335,14 +337,16 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 {
 	switch (Status)
 	{
+		[[unlikely]] case EContextStatus::Unwinding:
+			return ETransactionResult::RejectedTransactDuringUnwind;
 		[[unlikely]] case EContextStatus::Committing:
-			return ETransactionResult::AbortedByTransactDuringCommit;
+			return ETransactionResult::RejectedTransactDuringCommit;
 		[[unlikely]] case EContextStatus::Aborting:
-			return ETransactionResult::AbortedByTransactDuringAbort;
+			return ETransactionResult::RejectedTransactDuringAbort;
 		[[unlikely]] case EContextStatus::Retrying:
-			return ETransactionResult::AbortedByTransactDuringRetry;
+			return ETransactionResult::RejectedTransactDuringRetry;
 		[[unlikely]] case EContextStatus::Completing:
-			return ETransactionResult::AbortedByTransactDuringCompletion;
+			return ETransactionResult::RejectedTransactDuringCompletion;
 
 		case EContextStatus::Idle:
 		case EContextStatus::OnTrack:
@@ -491,7 +495,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 
 void FContext::EndScopedTransaction()
 {
-	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
+	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack || Status == EContextStatus::Unwinding);
 	if (CurrentMaterializedTransaction == nullptr)
 	{
 		// No more transactions in flight.
@@ -503,11 +507,13 @@ void FContext::EndScopedTransaction()
 
 void FContext::CallCompletionTasks()
 {
-	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 	AUTORTFM_ASSERT(CurrentMaterializedTransaction == nullptr);
-	Status = EContextStatus::Completing;
-	CompletionTasks.RemoveEachForward([](TTask<void()>& Task) { Task(); });
-	Status = EContextStatus::OnTrack;
+	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack || Status == EContextStatus::Unwinding);
+
+	{
+		AUTORTFM_SCOPED_ASSIGNMENT(Status, EContextStatus::Completing);
+		CompletionTasks.RemoveEachForward([](TTask<void()>& Task) { Task(); });
+	}
 }
 
 void FContext::Reset()

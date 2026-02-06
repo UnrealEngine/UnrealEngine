@@ -17,6 +17,8 @@ inline const char* ToString(EContextStatus Status)
 			return "Idle";
 		case EContextStatus::OnTrack:
 			return "OnTrack";
+		case EContextStatus::Unwinding:
+			return "Unwinding";
 		case EContextStatus::Committing:
 			return "Committing";
 		case EContextStatus::Aborting:
@@ -42,14 +44,6 @@ inline const char* ToString(ETransactionStatus Status)
 			return "AbortedByRequest";
 		case ETransactionStatus::AbortedByLanguage:
 			return "AbortedByLanguage";
-		case ETransactionStatus::AbortedByTransactDuringCommit:
-			return "AbortedByTransactDuringCommit";
-		case ETransactionStatus::AbortedByTransactDuringAbort:
-			return "AbortedByTransactDuringAbort";
-		case ETransactionStatus::AbortedByTransactDuringRetry:
-			return "AbortedByTransactDuringRetry";
-		case ETransactionStatus::AbortedByTransactDuringCompletion:
-			return "AbortedByTransactDuringCompletion";
 		case ETransactionStatus::AbortedByCascadingAbort:
 			return "AbortedByCascadingAbort";
 		case ETransactionStatus::AbortedByCascadingRetry:
@@ -67,14 +61,16 @@ inline const char* ToString(ETransactionResult Result)
 			return "AbortedByRequest";
 		case ETransactionResult::AbortedByLanguage:
 			return "AbortedByLanguage";
-		case ETransactionResult::AbortedByTransactDuringCommit:
-			return "AbortedByTransactDuringCommit";
-		case ETransactionResult::AbortedByTransactDuringAbort:
-			return "AbortedByTransactDuringAbort";
-		case ETransactionResult::AbortedByTransactDuringRetry:
-			return "AbortedByTransactDuringRetry";
-		case ETransactionResult::AbortedByTransactDuringCompletion:
-			return "AbortedByTransactDuringCompletion";
+		case ETransactionResult::RejectedTransactDuringUnwind:
+			return "RejectedTransactDuringUnwind";
+		case ETransactionResult::RejectedTransactDuringCommit:
+			return "RejectedTransactDuringCommit";
+		case ETransactionResult::RejectedTransactDuringAbort:
+			return "RejectedTransactDuringAbort";
+		case ETransactionResult::RejectedTransactDuringRetry:
+			return "RejectedTransactDuringRetry";
+		case ETransactionResult::RejectedTransactDuringCompletion:
+			return "RejectedTransactDuringCompletion";
 		case ETransactionResult::AbortedByCascadingAbort:
 			return "AbortedByCascadingAbort";
 	}

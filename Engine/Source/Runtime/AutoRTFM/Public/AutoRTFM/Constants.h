@@ -16,6 +16,7 @@ extern "C"
 	{
 		autortfm_status_idle = 0,
 		autortfm_status_on_track,
+		autortfm_status_unwinding,
 		autortfm_status_committing,
 		autortfm_status_aborting,
 		autortfm_status_retrying,

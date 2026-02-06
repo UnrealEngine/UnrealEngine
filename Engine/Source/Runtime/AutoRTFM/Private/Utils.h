@@ -173,6 +173,36 @@ inline constexpr T Log2(T Value)
 	return Value > 0 ? NumBits - __builtin_clzg(Value) - 1 : 0;
 }
 
+// RAII helper to assign a value to a variable for the lifetime of the
+// FScopedAssignment, restoring the original value when the FScopedAssignment is
+// destructed.
+template <typename T>
+struct TScopedAssignment
+{
+	inline TScopedAssignment(T& Variable, T NewValue) : Variable(Variable), OldValue(Variable)
+	{
+		Variable = NewValue;
+	}
+
+	inline ~TScopedAssignment()
+	{
+		Variable = OldValue;
+	}
+
+private:
+	TScopedAssignment(const TScopedAssignment&) = delete;
+	TScopedAssignment(TScopedAssignment&&) = delete;
+	TScopedAssignment& operator=(const TScopedAssignment&) = delete;
+	TScopedAssignment& operator=(TScopedAssignment&&) = delete;
+	T& Variable;
+	T OldValue;
+};
+
+// Assigns Value to Variable, and restores the original value of Variable at the
+// end of the current scope.
+#define AUTORTFM_SCOPED_ASSIGNMENT(Variable, Value) \
+	TScopedAssignment UE_AUTORTFM_CONCAT(ScopedAssignment, __COUNTER__){Variable, Value};
+
 }  // namespace AutoRTFM
 
 #define AUTORTFM_REQUIRE_SEMICOLON static_assert(true)

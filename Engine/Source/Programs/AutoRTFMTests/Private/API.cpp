@@ -1515,10 +1515,12 @@ TEST_CASE("API.CascadingAbortTransaction_WithinUnscopedTransaction")
 		{
 			AutoRTFM::StartTransaction();
 			AutoRTFM::CascadingAbortTransaction();
+			REQUIRE(AutoRTFM::ContextStatus() == AutoRTFM::EContextStatus::Unwinding);
 		});
 
 		FAIL("unreachable");
 	});
+	REQUIRE(AutoRTFM::ContextStatus() == AutoRTFM::EContextStatus::Idle);
 }
 
 TEST_CASE("API.CascadingRetryTransaction")
@@ -1615,6 +1617,38 @@ TEST_CASE("API.CascadingRetryTransaction")
 			});
 		});
 		REQUIRE(!bTransactionalWrite);
+		REQUIRE(CallCount == 1);
+	}
+
+	SECTION("Open")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			bTransactionalWrite = true;
+			if (CallCount == 0)
+			{
+				AutoRTFM::OnRetry([&]
+				{
+					// The write above would have been undone.
+					REQUIRE(!bTransactionalWrite);
+					CallCount++;
+				});
+				AutoRTFM::Open([&]
+				{
+					AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
+					{
+						AutoRTFM::Open([&]
+						{
+							AutoRTFM::CascadingRetryTransaction();
+							REQUIRE(AutoRTFM::ContextStatus() == AutoRTFM::EContextStatus::Unwinding);
+						});
+					});
+					REQUIRE(AutoRTFM::ContextStatus() == AutoRTFM::EContextStatus::Unwinding);
+					REQUIRE(Status == AutoRTFM::ETransactionStatus::AbortedByCascadingRetry);
+				});
+			}
+		});
+		REQUIRE(bTransactionalWrite);
 		REQUIRE(CallCount == 1);
 	}
 

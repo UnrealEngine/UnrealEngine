@@ -117,7 +117,7 @@ TEST_CASE("Abort.TransactionInOnCommit")
 				bDidSomething = true;
 			});
 
-			REQUIRE(AutoRTFM::ETransactionResult::AbortedByTransactDuringCommit == Result);
+			REQUIRE(AutoRTFM::ETransactionResult::RejectedTransactDuringCommit == Result);
 			REQUIRE(false == bDidSomething);
 		});
 	});
@@ -137,7 +137,7 @@ TEST_CASE("Abort.TransactionInOnAbort")
 				bDidSomething = true;
 			});
 
-			REQUIRE(AutoRTFM::ETransactionResult::AbortedByTransactDuringAbort == InnerResult);
+			REQUIRE(AutoRTFM::ETransactionResult::RejectedTransactDuringAbort == InnerResult);
 			REQUIRE(false == bDidSomething);
 		});
 
@@ -160,7 +160,7 @@ TEST_CASE("Abort.TransactionInOnPreAbort")
 				bDidSomething = true;
 			});
 
-			REQUIRE(AutoRTFM::ETransactionResult::AbortedByTransactDuringAbort == InnerResult);
+			REQUIRE(AutoRTFM::ETransactionResult::RejectedTransactDuringAbort == InnerResult);
 			REQUIRE(false == bDidSomething);
 		});
 
@@ -183,7 +183,7 @@ TEST_CASE("Abort.TransactionInAbortedOnComplete")
 				bDidSomething = true;
 			});
 
-			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringCompletion);
+			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::RejectedTransactDuringCompletion);
 			REQUIRE(!bDidSomething);
 		});
 
@@ -210,7 +210,7 @@ TEST_CASE("Abort.TransactionInOnComplete")
 			});
 
 			REQUIRE(!bDidSomething);
-			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringCompletion);
+			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::RejectedTransactDuringCompletion);
 		});
 	});
 	REQUIRE(CallCount == 1);
@@ -235,7 +235,7 @@ TEST_CASE("Abort.TransactionInOnRetry")
 			});
 
 			REQUIRE(!bDidSomething);
-			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::AbortedByTransactDuringRetry);
+			REQUIRE(InnerResult == AutoRTFM::ETransactionResult::RejectedTransactDuringRetry);
 		});
 		
 		if (CallCount == 0)
