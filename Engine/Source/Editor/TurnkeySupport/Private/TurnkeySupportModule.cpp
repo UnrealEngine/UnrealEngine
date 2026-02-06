@@ -237,11 +237,6 @@ public:
 		return FString::Printf(TEXT("-ReportFilename=\"%s\" -log=\"%s\""), *ReportFilename, *LogFilename);
 	}
 
-	static void OpenLegacyProjectLauncher()
-	{
-		FGlobalTabmanager::Get()->TryInvokeTab(FTabId("LegacyProjectLauncher"));
-	}
-
 	static void OpenProjectLauncher()
 	{
 		FGlobalTabmanager::Get()->TryInvokeTab(FTabId("ProjectLauncher"));
@@ -3206,14 +3201,6 @@ TSharedRef<SWidget> FTurnkeySupportModule::MakeTurnkeyMenuWidget() const
 					FUIAction(FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::OpenProjectLauncher))
 				);
 			}
-
-			ProjectLauncherSection.AddMenuEntry(
-				NAME_None,
-				LOCTEXT("OpenLegacyProjectLauncher", "Project Launcher (Legacy)..."),
-				LOCTEXT("OpenLegacyProjectLauncher_ToolTip", "Open the legacy Project Launcher for advanced packaging, deploying and launching of your projects"),
-				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Launcher.TabIcon"),
-				FUIAction(FExecuteAction::CreateStatic(&FTurnkeySupportCallbacks::OpenLegacyProjectLauncher))
-			);
 		}
 
 		FToolMenuSection& ContentManagementSection = Menu->AddSection("ContentManagementSection", LOCTEXT("TurnkeySection_ContentManagement", "Cook or Package"));
