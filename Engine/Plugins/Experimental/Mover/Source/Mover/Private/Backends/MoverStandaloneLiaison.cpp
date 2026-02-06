@@ -5,6 +5,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
 #include "MoverComponent.h"
+#include "MoverSimulation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoverStandaloneLiaison)
 
@@ -84,6 +85,8 @@ UMoverStandaloneLiaisonComponent::UMoverStandaloneLiaisonComponent(const FObject
 	bAutoActivate = true;
 	SetIsReplicatedByDefault(false);
 
+	SimulationClass = UMoverSimulation::StaticClass();
+
 	CurrentSimTimeMs = 0.0;
 	CurrentSimFrame = 0;
 
@@ -126,6 +129,27 @@ bool UMoverStandaloneLiaisonComponent::WritePendingSyncState(const FMoverSyncSta
 
 	return true;
 }
+
+void UMoverStandaloneLiaisonComponent::InitializeComponent()
+{
+	Super::InitializeComponent();
+
+	Simulation = NewObject<UMoverSimulation>(GetOwner(), SimulationClass, TEXT("MoverSimulation"), RF_Transient);
+
+	MoverComp = GetOwner()->FindComponentByClass<UMoverComponent>();
+
+	if (MoverComp)
+	{
+		MoverComp->SetSimulation(*Simulation);
+	}
+}
+
+void UMoverStandaloneLiaisonComponent::UninitializeComponent()
+{
+	Simulation = nullptr;
+	Super::UninitializeComponent();
+}
+
 
 void UMoverStandaloneLiaisonComponent::BeginPlay()
 {
