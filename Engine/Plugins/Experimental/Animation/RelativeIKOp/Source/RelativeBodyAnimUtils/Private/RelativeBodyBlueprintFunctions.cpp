@@ -48,67 +48,15 @@ FName URelativeBodyAnimBlueprintFunctions::GetPropAttachBone(const FPropsInfo& I
 	return Info.AttachBone.BoneName;
 }
 
-void URelativeBodyAnimBlueprintFunctions::BulkUpdateRelativeBodyModifiers(TArray<UAnimSequenceBase*>& AnimationList, const FRelativeBodyAnimModifierOptions& Options)
+float URelativeBodyAnimBlueprintFunctions::GetSegmentStartTime(const FAnimNotifyEvent& AnimNotifyEvent)
 {
-	FScopedSlowTask ApplyModifiersTask(static_cast<float>(AnimationList.Num()), LOCTEXT("BulkUpdateProgress", "Updating and applying modifier to animation list"));
-	ApplyModifiersTask.MakeDialog();
-	for (UAnimSequenceBase* Anim : AnimationList)
-	{
-		ApplyModifiersTask.EnterProgressFrame(1.0f, FText::FromString(Anim->GetName()));
-		UAnimationModifiersAssetUserData* AssetUserData = Anim->GetAssetUserData<UAnimationModifiersAssetUserData>();
-		if (!AssetUserData)
-		{
-			UE_LOG(LogAnimation, Warning, TEXT("Unable to find modifier user data for anim: %s"), *Anim->GetName());
-			continue;
-		}
-
-		TObjectPtr<URelativeBodyAnimModifier> UpdateModifierInst = FindRelativeBodyModifier<URelativeBodyAnimModifier>(AssetUserData);
-		if (!UpdateModifierInst)
-		{
-			if (!AssetUserData->AddAnimationModifierOfClass(Anim, URelativeBodyAnimModifier::StaticClass()))
-			{
-				UE_LOG(LogAnimation, Warning, TEXT("Unable to create new modifier for anim: %s"), *Anim->GetName());
-				continue;
-			}
-
-			UpdateModifierInst = FindRelativeBodyModifier<URelativeBodyAnimModifier>(AssetUserData);
-		}
-
-		if (!UpdateModifierInst)
-		{
-			continue;
-		}
-
-		UpdateModifierInst->SampleRate = Options.SampleRate;
-		UpdateModifierInst->ContactThreshold = Options.ContactThreshold;
-		UpdateModifierInst->SkeletalMeshAsset = Options.SkeletalMeshAsset;
-		UpdateModifierInst->PhysicsAssetOverride = Options.PhysicsAssetOverride;
-		UpdateModifierInst->DomainBodyNames = Options.DomainBodyNames;
-		UpdateModifierInst->ContactBodyNames = Options.ContactBodyNames;
-		UpdateModifierInst->NotifyClass = Options.NotifyClass;
-
-		UAnimSequence* AnimSeq = Cast<UAnimSequence>(Anim);
-		if (AnimSeq)
-		{
-			UpdateModifierInst->ApplyToAnimationSequence(AnimSeq);
-		}
-	}
+	return AnimNotifyEvent.GetTime();
 }
 
-void URelativeBodyAnimBlueprintFunctions::BulkUpdatePropBodyModifiers(UPARAM(ref) TArray<UAnimSequenceBase*>& AnimationList, const FPropBodyAnimModifierOptions& Options)
+void URelativeBodyAnimBlueprintFunctions::SetRelativeAnimModifiers(UPARAM(ref) TArray<UAnimSequenceBase*>& AnimationList, const FPropBodyAnimModifierOptions& Options)
 {
-	// Just run body mod update if the options don't contain prop info
-	if (Options.PropNotifyClass == nullptr || Options.PropMeshSettings.IsEmpty())
-	{
-		BulkUpdateRelativeBodyModifiers(AnimationList, Options);
-		return;
-	}
-	
-	FScopedSlowTask ApplyModifiersTask(static_cast<float>(AnimationList.Num()), LOCTEXT("BulkUpdatePropProgress", "Updating and applying prop/body modifiers to animation list"));
-	ApplyModifiersTask.MakeDialog();
 	for (UAnimSequenceBase* Anim : AnimationList)
 	{
-		ApplyModifiersTask.EnterProgressFrame(1.0f, FText::FromString(Anim->GetName()));
 		UAnimationModifiersAssetUserData* AssetUserData = Anim->GetAssetUserData<UAnimationModifiersAssetUserData>();
 		if (!AssetUserData)
 		{
@@ -169,15 +117,92 @@ void URelativeBodyAnimBlueprintFunctions::BulkUpdatePropBodyModifiers(UPARAM(ref
 		{
 			UpdateModifierInst->NotifyClass = Options.NotifyClass;
 		}
+	}
+}
+
+void URelativeBodyAnimBlueprintFunctions::BulkUpdateRelativeBodyModifiers(TArray<UAnimSequenceBase*>& AnimationList, const FRelativeBodyAnimModifierOptions& Options)
+{
+	FScopedSlowTask ApplyModifiersTask(static_cast<float>(AnimationList.Num()), LOCTEXT("BulkUpdateProgress", "Updating and applying modifier to animation list"));
+	ApplyModifiersTask.MakeDialog();
+	for (UAnimSequenceBase* Anim : AnimationList)
+	{
+		ApplyModifiersTask.EnterProgressFrame(1.0f, FText::FromString(Anim->GetName()));
+		UAnimationModifiersAssetUserData* AssetUserData = Anim->GetAssetUserData<UAnimationModifiersAssetUserData>();
+		if (!AssetUserData)
+		{
+			UE_LOG(LogAnimation, Warning, TEXT("Unable to find modifier user data for anim: %s"), *Anim->GetName());
+			continue;
+		}
+
+		TObjectPtr<URelativeBodyAnimModifier> UpdateModifierInst = FindRelativeBodyModifier<URelativeBodyAnimModifier>(AssetUserData);
+		if (!UpdateModifierInst)
+		{
+			if (!AssetUserData->AddAnimationModifierOfClass(Anim, URelativeBodyAnimModifier::StaticClass()))
+			{
+				UE_LOG(LogAnimation, Warning, TEXT("Unable to create new modifier for anim: %s"), *Anim->GetName());
+				continue;
+			}
+
+			UpdateModifierInst = FindRelativeBodyModifier<URelativeBodyAnimModifier>(AssetUserData);
+		}
+
+		if (!UpdateModifierInst)
+		{
+			continue;
+		}
+
+		UpdateModifierInst->SampleRate = Options.SampleRate;
+		UpdateModifierInst->ContactThreshold = Options.ContactThreshold;
+		UpdateModifierInst->SkeletalMeshAsset = Options.SkeletalMeshAsset;
+		UpdateModifierInst->PhysicsAssetOverride = Options.PhysicsAssetOverride;
+		UpdateModifierInst->DomainBodyNames = Options.DomainBodyNames;
+		UpdateModifierInst->ContactBodyNames = Options.ContactBodyNames;
+		UpdateModifierInst->NotifyClass = Options.NotifyClass;
 
 		UAnimSequence* AnimSeq = Cast<UAnimSequence>(Anim);
 		if (AnimSeq)
 		{
 			UpdateModifierInst->ApplyToAnimationSequence(AnimSeq);
-			if (bUpdateSeparateBodyModifier)
-			{
-				BodyModifierInst->ApplyToAnimationSequence(AnimSeq);
-			}
+		}
+	}
+}
+
+void URelativeBodyAnimBlueprintFunctions::BulkUpdatePropBodyModifiers(UPARAM(ref) TArray<UAnimSequenceBase*>& AnimationList, const FPropBodyAnimModifierOptions& Options)
+{
+	FScopedSlowTask ApplyModifiersTask(static_cast<float>(AnimationList.Num()), LOCTEXT("BulkUpdatePropProgress", "Updating and applying prop/body modifiers to animation list"));
+	ApplyModifiersTask.MakeDialog();
+	SetRelativeAnimModifiers(AnimationList, Options);
+	
+	for (UAnimSequenceBase* Anim : AnimationList)
+	{
+		ApplyModifiersTask.EnterProgressFrame(1.0f, FText::FromString(Anim->GetName()));
+		UAnimationModifiersAssetUserData* AssetUserData = Anim->GetAssetUserData<UAnimationModifiersAssetUserData>();
+		if (!AssetUserData)
+		{
+			UE_LOG(LogAnimation, Warning, TEXT("Unable to find modifier user data for anim: %s"), *Anim->GetName());
+			continue;
+		}
+
+		TObjectPtr<URelativePropsAnimModifier> PropModifierInst = FindRelativeBodyModifier<URelativePropsAnimModifier>(AssetUserData);
+		TObjectPtr<URelativeBodyAnimModifier> BodyModifierInst = FindExactTypeBodyModifier<URelativeBodyAnimModifier>(AssetUserData);
+		if (!PropModifierInst && !BodyModifierInst)
+		{
+			continue;
+		}
+
+		UAnimSequence* AnimSeq = Cast<UAnimSequence>(Anim);
+		if (!AnimSeq)
+		{
+			continue;
+		}
+		
+		if (PropModifierInst)
+		{
+			PropModifierInst->ApplyToAnimationSequence(AnimSeq);
+		}
+		if (BodyModifierInst)
+		{
+			BodyModifierInst->ApplyToAnimationSequence(AnimSeq);
 		}
 	}
 }

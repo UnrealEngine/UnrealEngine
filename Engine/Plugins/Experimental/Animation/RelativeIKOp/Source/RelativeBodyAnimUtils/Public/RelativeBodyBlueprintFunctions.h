@@ -74,6 +74,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Anim Modifier")
 	static FName GetPropAttachBone(const FPropsInfo& Info);
 	
+	UFUNCTION(BlueprintCallable, Category = "Anim Notify")
+	static float GetSegmentStartTime(const FAnimNotifyEvent& AnimNotifyEvent);
+	
+	UFUNCTION(BlueprintCallable, Category = "Anim Modifier")
+	static void SetRelativeAnimModifiers(UPARAM(ref) TArray<UAnimSequenceBase*>& AnimationList, const FPropBodyAnimModifierOptions& Options);
+	
 	UFUNCTION(BlueprintCallable, Category = "Anim Modifier")
 	static void BulkUpdateRelativeBodyModifiers(UPARAM(ref) TArray<UAnimSequenceBase*>& AnimationList, const FRelativeBodyAnimModifierOptions& Options);
 	
