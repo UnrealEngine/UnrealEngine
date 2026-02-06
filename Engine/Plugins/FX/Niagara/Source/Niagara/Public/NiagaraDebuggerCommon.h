@@ -484,9 +484,13 @@ struct FNiagaraDebugHUDSettingsData
 	UPROPERTY(EditAnywhere, Category = "Debug Overview", meta = (DisplayName = "Debug Overview Sort Mode"))
 	ENiagaraDebugHUDDOverviewSort OverviewSortMode = ENiagaraDebugHUDDOverviewSort::Name;
 
-	/** When enabled the overview display will include cascade FX. */
+	/** When enabled the overview display will include Cascade FX. */
 	UPROPERTY(EditAnywhere, Category = "Debug Overview", AdvancedDisplay)
 	bool bIncludeCascade = true;
+
+	/** When enabled the overview display will include Niagara FX. */
+	UPROPERTY(EditAnywhere, Category = "Debug Overview", AdvancedDisplay)
+	bool bIncludeNiagara = true;
 
 	UPROPERTY(EditAnywhere, Category = "Debug Overview")
 	bool bShowRegisteredComponents = false;
@@ -497,11 +501,15 @@ struct FNiagaraDebugHUDSettingsData
 
 	UPROPERTY(EditAnywhere, Category = "Debug Overview", AdvancedDisplay)
 	bool bShowGlobalBudgetInfo = false;
-	
+
+	/** Master control for enabling and disabling filtering by asset / actor / component */
+	UPROPERTY(EditAnywhere, Category = "Debug Filter")
+	bool bFiltersEnabled = false;
+
 	/**
 	If enabled, then only systems matching the filters will be considered by the debug hud
 	*/
-	UPROPERTY(EditAnywhere, Category = "Debug Filter", meta = (DisplayName = "Filter Displayed Systems"))
+	UPROPERTY(EditAnywhere, Category = "Debug Filter", meta = (InlineEditConditionToggle))
 	bool bSystemFilterEnabled = false;
 
 	/**
