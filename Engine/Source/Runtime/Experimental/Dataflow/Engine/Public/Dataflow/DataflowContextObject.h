@@ -63,6 +63,8 @@ public:
 	virtual void SetDataflowAsset(const TObjectPtr<UDataflow>& InAsset) { DataflowGraph = InAsset; }
 	TObjectPtr<UDataflow> GetDataflowAsset() const { return DataflowGraph;  }
 
+	TSharedPtr<UE::Dataflow::IDataflowEvaluator> GetDataflowEvalutor() const { return DataflowEvaluator; }
+
 	/** Collection passing through the currently selected node and a flag indicating whether it's on a node input or output */
 	void SetSelectedCollection(TSharedPtr<const FManagedArrayCollection> InSelectedCollection, bool bInUsingInputCollection) 
 	{ 
@@ -72,6 +74,7 @@ public:
 	const TSharedPtr<const FManagedArrayCollection> GetSelectedCollection() const { return SelectedCollection; }
 	bool IsUsingInputCollection() const { return bUsingInputCollection; }
 
+	UE_API void EvaluateGraph(UE::Dataflow::FOnPostEvaluationFunction OnPostEvaluation);
 
 	//~ UObject interface
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
@@ -90,6 +93,9 @@ protected:
 
 	/** Engine context (data flow owner/asset) to be used for dataflow evaluation */
 	TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = nullptr;
+
+	/** EValuator being used to evaluate the graph*/
+	TSharedPtr<UE::Dataflow::IDataflowEvaluator> DataflowEvaluator = nullptr;
 
 	/** Dataflow graph for evaluation */
 	UPROPERTY(Transient, SkipSerialization)

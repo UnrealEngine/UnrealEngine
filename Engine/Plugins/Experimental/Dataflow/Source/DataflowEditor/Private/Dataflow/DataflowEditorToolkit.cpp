@@ -91,6 +91,9 @@ bool bDataflowForceGraphEditable = false;
 FAutoConsoleVariableRef CVARbDataflowForceGraphEditable(TEXT("p.Dataflow.Editor.ForceGraphEditable"), bDataflowForceGraphEditable,
 	TEXT("when enabled all graph will be editable and the Unlock/lock editing buttons will not be visible.[def:false]"));
 
+bool bDataflowEnableNewEvaluation = false;
+FAutoConsoleVariableRef CVARDataflowEnableNewEvaluation(TEXT("p.Dataflow.Editor.EnableNewEvaluation"), bDataflowEnableNewEvaluation,
+	TEXT("When enable, use the new evaluation system using evaluators directly [def:false]"));
 
 const FName FDataflowEditorToolkit::GraphCanvasTabId(TEXT("DataflowEditor_GraphCanvas"));
 const FName FDataflowEditorToolkit::SubGraphCanvasTabId(TEXT("DataflowEditor_SubGraphTab"));
@@ -2302,10 +2305,17 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 								ToolKit->bViewsNeedRefresh = true;
 							}
 						};
-					
 
-					// If Node is null, the terminal node with the given name will be used instead
-					FDataflowEditorCommands::EvaluateNode(*EditorContent->GetDataflowContext().Get(), *Node, Output, EditorContent->GetTerminalAsset(), InOutTimestamp, OnEvaluationCompleted);
+					if (bDataflowEnableNewEvaluation)
+					{
+						// TODO : maybe this should be in the commands EvaluateNode as there's logic with the timestamp
+						EditorContent->EvaluateGraph(OnEvaluationCompleted);
+					}
+					else
+					{
+						// If Node is null, the terminal node with the given name will be used instead
+						FDataflowEditorCommands::EvaluateNode(*EditorContent->GetDataflowContext().Get(), *Node, Output, EditorContent->GetTerminalAsset(), InOutTimestamp, OnEvaluationCompleted);
+					}
 				}
 			}
 		}

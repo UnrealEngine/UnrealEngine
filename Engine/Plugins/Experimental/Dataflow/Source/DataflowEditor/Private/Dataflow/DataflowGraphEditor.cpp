@@ -1231,6 +1231,16 @@ void SDataflowGraphEditor::InitEvaluationProgressBar()
 			{
 				bVisible = Context->IsAsyncEvaluating();
 			}
+			if (bVisible == false && DataflowEditor)
+			{
+				if (TObjectPtr<UDataflowBaseContent> EditorContent = DataflowEditor->GetEditorContent())
+				{
+					if (TSharedPtr<UE::Dataflow::IDataflowEvaluator> Evaluator = EditorContent->GetDataflowEvalutor())
+					{
+						bVisible = Evaluator->IsRunning();
+					}
+				}
+			}
 			return bVisible ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
 		};
 
@@ -1250,6 +1260,16 @@ void SDataflowGraphEditor::InitEvaluationProgressBar()
 					NumRunningTasks,
 					NumCompletedTasks
 				);
+				if (NumPendingTasks == 0)
+				{
+					if (TObjectPtr<UDataflowBaseContent> EditorContent = DataflowEditor->GetEditorContent())
+					{
+						if (TSharedPtr<UE::Dataflow::IDataflowEvaluator> Evaluator = EditorContent->GetDataflowEvalutor())
+						{
+							ProgressText = Evaluator->GetProgressMessage();
+						}
+					}
+				}
 			}
 			return ProgressText;
 		};
@@ -1268,6 +1288,17 @@ void SDataflowGraphEditor::InitEvaluationProgressBar()
 				if (TotalTasks > 0)
 				{
 					Percent = static_cast<float>(NumCompletedTasks) / static_cast<float>(TotalTasks);
+				}
+
+				if (NumPendingTasks == 0)
+				{
+					if (TObjectPtr<UDataflowBaseContent> EditorContent = DataflowEditor->GetEditorContent())
+					{
+						if (TSharedPtr<UE::Dataflow::IDataflowEvaluator> Evaluator = EditorContent->GetDataflowEvalutor())
+						{
+							Percent = Evaluator->GetProgress();
+						}
+					}
 				}
 			}
 			return Percent;
