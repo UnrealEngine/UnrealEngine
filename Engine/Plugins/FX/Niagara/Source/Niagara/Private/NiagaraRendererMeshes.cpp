@@ -1970,11 +1970,5 @@ int FNiagaraRendererMeshes::GetDynamicDataSize()const
 
 bool FNiagaraRendererMeshes::IsMaterialValid(const UMaterialInterface* Mat)const
 {
-	bool bIsMaterialValid = false;
-	if (Mat)
-	{
-		bIsMaterialValid = Mat->CheckMaterialUsage_Concurrent(MATUSAGE_NiagaraMeshParticles);
-	}
-
-	return bIsMaterialValid;
+	return Mat && Mat->CheckMaterialUsage_Concurrent(MATUSAGE_NiagaraMeshParticles);
 }

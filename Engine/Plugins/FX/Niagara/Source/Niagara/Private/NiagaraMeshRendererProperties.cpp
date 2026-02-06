@@ -1002,6 +1002,31 @@ TArray<FNiagaraVariable> UNiagaraMeshRendererProperties::GetBoundAttributes() co
 	{
 		BoundAttributes.AddUnique(MaterialParamBinding.GetParamMapBindableVariable());
 	}
+
+	if (MeshesBinding.IsSetToDefault() == false)
+	{
+		BoundAttributes.AddUnique(MeshesBinding.AliasedParameter);
+	}
+
+	for (const FNiagaraMeshRendererMeshProperties& Mesh : Meshes)
+	{
+		if (Mesh.MeshParameterBinding.IsSetToDefault() == false)
+		{
+			BoundAttributes.AddUnique(Mesh.MeshParameterBinding.AliasedParameter);
+		}
+	}
+
+	if (bOverrideMaterials)
+	{
+		for (const FNiagaraMeshMaterialOverride& OverrideMaterial : OverrideMaterials)
+		{
+			if (OverrideMaterial.UserParamBinding.Parameter.IsValid())
+			{
+				BoundAttributes.AddUnique(OverrideMaterial.UserParamBinding.Parameter);
+			}
+		}
+	}
+
 	return BoundAttributes;
 }
 #endif
@@ -1477,7 +1502,6 @@ void UNiagaraMeshRendererProperties::CheckMaterialUsage()
 				UMaterialInterface *MaterialInterface = MeshProperties.Mesh->GetMaterial(Section.MaterialIndex);
 				if (MaterialInterface)
 				{
-					const UMaterial* Material = MaterialInterface->GetMaterial();
 					MaterialInterface->CheckMaterialUsage(MATUSAGE_NiagaraMeshParticles);
 				}
 			}
