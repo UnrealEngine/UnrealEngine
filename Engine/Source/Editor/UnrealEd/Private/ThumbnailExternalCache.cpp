@@ -115,6 +115,9 @@ void FThumbnailExternalCache::LoadCompressAndAppend(const TArrayView<FAssetData>
 		}
 	}
 
+	// Init() is not threadsafe, so call it here before doing ParallelFor below in case it hasn't already been previously called.
+	Init();
+
 	// Load and compress
 	ParallelFor(AssetsToProcess.Num(), [&AssetsToProcess, &CombinedCache](int32 Index)
 	{
