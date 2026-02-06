@@ -188,8 +188,15 @@ public:
     UE_API bool IsConstructor() const;
 
     // CDefinition interface.
-    void SetPrototypeDefinition(const CFunction& PrototypeDefinition) { CDefinition::SetPrototypeDefinition(PrototypeDefinition); }
-    const CFunction* GetPrototypeDefinition() const { return static_cast<const CFunction*>(CDefinition::GetPrototypeDefinition()); }
+    const CFunction* GetPrototypeDefinition() const
+    {
+        return static_cast<const CFunction*>(CDefinition::GetPrototypeDefinition());
+    }
+    
+    const CFunction* GetImmediatePrototypeDefinition() const
+    {
+        return static_cast<const CFunction*>(CDefinition::GetImmediatePrototypeDefinition());
+    }
 
     UE_API void SetAstNode(CExprFunctionDefinition* AstNode);
     UE_API CExprFunctionDefinition* GetAstNode() const;

@@ -88,8 +88,10 @@ public:
     }
 
     // CDefinition interface.
-    void SetPrototypeDefinition(const CDataDefinition& PrototypeDefinition) { CDefinition::SetPrototypeDefinition(PrototypeDefinition); }
-    const CDataDefinition* GetPrototypeDefinition() const { return static_cast<const CDataDefinition*>(CDefinition::GetPrototypeDefinition()); }
+    const CDataDefinition* GetPrototypeDefinition() const
+    {
+        return static_cast<const CDataDefinition*>(CDefinition::GetPrototypeDefinition());
+    }
 
     UE_API void SetAstNode(CExprDefinition* AstNode);
     UE_API CExprDefinition* GetAstNode() const;

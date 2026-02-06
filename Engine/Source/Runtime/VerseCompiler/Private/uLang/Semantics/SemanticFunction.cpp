@@ -268,7 +268,7 @@ void CFunction::InstantiateDefinition(CScope& InstPositiveScope, CScope& InstNeg
 {
     TSRef<CFunction> InstFunction = InstPositiveScope.CreateFunction(GetName());
     InstFunction->_ExtensionFieldAccessorKind = _ExtensionFieldAccessorKind;
-    InstFunction->SetPrototypeDefinition(*GetPrototypeDefinition());
+    InstFunction->SetImmediatePrototypeDefinition(*this);
     InstFunction->SetInstantiatedOverriddenDefinition(InstType, *this);
     const CFunctionType* NegativeFunctionType = _NegativeType;
     const CFunctionType* FunctionType = _Signature.GetFunctionType();
@@ -287,7 +287,7 @@ void CFunction::CreateNegativeDefinition(CScope& NegativeScope) const
 {
     TSRef<CFunction> NegativeFunction = NegativeScope.CreateFunction(GetName());
     NegativeFunction->_ExtensionFieldAccessorKind = _ExtensionFieldAccessorKind;
-    NegativeFunction->SetPrototypeDefinition(*GetPrototypeDefinition());
+    NegativeFunction->SetImmediatePrototypeDefinition(*GetImmediatePrototypeDefinition());
 }
 
 
