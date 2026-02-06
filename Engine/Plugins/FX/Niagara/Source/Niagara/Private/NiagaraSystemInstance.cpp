@@ -2627,6 +2627,17 @@ void FNiagaraSystemInstance::Tick_GameThread(float DeltaSeconds)
 	Age += DeltaSeconds;
 	TickCount += 1;
 	
+#if UE_WITH_PSO_PRECACHING
+	for (const FNiagaraEmitterInstanceRef& EmitterRef : Emitters)
+	{
+		//TODO (mga) add a flag to the system instance to skip iterating over the emitters if they are all done with PSOs
+		if (EmitterRef->IsWaitingForPSOCaching())
+		{
+			EmitterRef->UpdatePSOStatus();
+		}
+	}
+#endif
+	
 #if WITH_EDITOR
 	// We need to tick the rapid iteration parameters when in the editor
 	for (const FNiagaraEmitterInstanceRef& EmitterRef : Emitters)

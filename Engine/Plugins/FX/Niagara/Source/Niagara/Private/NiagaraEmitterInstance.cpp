@@ -177,6 +177,11 @@ UNiagaraDataInterface* FNiagaraEmitterInstance::FindDataInterface(const FNiagara
 	return nullptr;
 }
 
+void FNiagaraEmitterInstance::UpdatePSOStatus()
+{
+	// nothing to do here, can be overriden by the emitter implementation
+}
+
 FNiagaraScriptExecutionContext& FNiagaraEmitterInstance::GetSpawnExecutionContext()
 {
 	FNiagaraEmitterInstanceImpl* StatefulEmitter = AsStateful();

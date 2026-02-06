@@ -994,11 +994,6 @@ void FNiagaraEmitterInstanceImpl::PostTick()
 				}
 			}
 		}
-		
-		if (bWaitingForPSO)
-		{
-			UpdatePSOStatus();
-		}
 
 #if STATS
 		EmitterData->GetStatData().AddStatCapture(TTuple<uint64, ENiagaraScriptUsage>((uint64)this, ENiagaraScriptUsage::ParticleSpawnScript), GetSpawnExecutionContext().ReportStats());

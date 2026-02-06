@@ -102,6 +102,8 @@ public:
 	[[nodiscard]] NIAGARA_API UNiagaraDataInterface* FindDataInterface(const FNiagaraVariable& InVariable) const;
 
 	[[nodiscard]] FNiagaraEmitterID GetEmitterID() const{ return FNiagaraEmitterID(EmitterIndex); }
+	
+	virtual void UpdatePSOStatus();
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 

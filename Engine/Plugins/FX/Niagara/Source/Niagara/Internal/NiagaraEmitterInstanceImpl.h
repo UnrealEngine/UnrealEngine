@@ -112,9 +112,10 @@ public:
 
 	bool IsParticleComponentActive(FObjectKey ComponentKey, int32 ParticleID) const;
 
+	virtual void UpdatePSOStatus() override;
+
 private:
 	void CheckForErrors();
-	void UpdatePSOStatus();
 
 	void BuildConstantBufferTable(
 		const FNiagaraScriptExecutionContext& ExecContext,
