@@ -339,7 +339,7 @@ bool HasCandidateAsParent(UCustomizableObjectNodeObject* Node, UCustomizableObje
 }
 
 
-UCustomizableObject* GetFullGraphRootObject(const UCustomizableObjectNodeObject* Node, TArray<UCustomizableObject*>& VisitedObjects)
+UCustomizableObject* GetFullGraphRootObject(const UCustomizableObjectNodeObject* Node, TArray<const UObject*>& VisitedObjects)
 {
 	if (Node->ParentObject != nullptr)
 	{
@@ -369,28 +369,6 @@ UCustomizableObject* GetFullGraphRootObject(const UCustomizableObjectNodeObject*
 }
 
 
-UCustomizableObject* GetCylindricallyReferencedObject(const UCustomizableObjectNodeObject* Node, TArray<UCustomizableObject*>& VisitedObjects)
-{
-	if (Node->ParentObject != nullptr)
-	{
-		VisitedObjects.Add(Node->ParentObject);
-
-		UCustomizableObjectNodeObject* Root = GetRootNode(Node->ParentObject);
-		check(Root);
-		
-		if (VisitedObjects.Contains(Root->ParentObject))
-		{
-			//There is a cycle so report about what node is the cause
-			return Root->ParentObject;
-		}
-		else
-		{
-			return GetCylindricallyReferencedObject(Root, VisitedObjects);
-		}
-	}
-
-	return nullptr;
-}
 
 
 UCustomizableObject* GraphTraversal::GetObject(const UCustomizableObjectNode& Node)
@@ -404,43 +382,34 @@ UCustomizableObject* GraphTraversal::GetObject(const UCustomizableObjectNode& No
 }
 
 
-UCustomizableObject* GraphTraversal::GetRootObject(UCustomizableObject* ChildObject)
+UCustomizableObject* GraphTraversal::GetRootObject(UCustomizableObject* ChildObject, TArray<const UObject*>* OutVisitedObjects)
 {
 	const UCustomizableObject* ConstChildObject = ChildObject;
-	return const_cast<UCustomizableObject*>(GetRootObject(ConstChildObject));
+	return const_cast<UCustomizableObject*>(GetRootObject(ConstChildObject, OutVisitedObjects));
 }
 
 
-const UCustomizableObject* GraphTraversal::GetRootObject(const UCustomizableObject* ChildObject)
+const UCustomizableObject* GraphTraversal::GetRootObject(const UCustomizableObject* ChildObject, TArray<const UObject*>* OutVisitedObjects)
 {
 	// Grab a node to start the search -> Get the root since it should be always present
 	UCustomizableObjectNodeObject* ObjectRootNode = GetRootNode(ChildObject);
 
 	if (ObjectRootNode && ObjectRootNode->ParentObject)
 	{
-		TArray<UCustomizableObject*> VisitedNodes;
-		return GetFullGraphRootObject(ObjectRootNode, VisitedNodes);
+		if (!OutVisitedObjects)	
+		{
+			TArray<const UObject*> VisitedObjects;
+			return GetFullGraphRootObject(ObjectRootNode, VisitedObjects);
+		}
+		else
+		{
+			return GetFullGraphRootObject(ObjectRootNode, *OutVisitedObjects);
+		}
 	}
 
 	// No parent object found, return input as the parent of the graph
 	// This can also mean the ObjectRootNode does not exist because it has not been opened yet (so no nodes have been generated)
 	return ChildObject;
-}
-
-
-const UCustomizableObject* GraphTraversal::GetCylindricallyReferencedObject(const UCustomizableObject* ChildObject)
-{
-	// Grab a node to start the search -> Get the root since it should be always present
-	UCustomizableObjectNodeObject* ObjectRootNode = GetRootNode(ChildObject);
-
-	if (ObjectRootNode && ObjectRootNode->ParentObject)
-	{
-		TArray<UCustomizableObject*> VisitedNodes;
-		return GetCylindricallyReferencedObject(ObjectRootNode, VisitedNodes);
-	}
-
-	// No parent object found so there can be no cycle
-	return nullptr;
 }
 
 
@@ -613,7 +582,7 @@ UCustomizableObjectNodeObject* GraphTraversal::GetFullGraphRootNode(const UCusto
 			}
 			else
 			{
-				return GetFullGraphRootNode(Root->ParentObject, VisitedObjects);
+				return GraphTraversal::GetFullGraphRootNode(Root->ParentObject, VisitedObjects);
 			}
 		}
 	}

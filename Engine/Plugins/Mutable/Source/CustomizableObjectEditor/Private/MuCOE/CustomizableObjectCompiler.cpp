@@ -7,7 +7,6 @@
 #include "ClothConfig.h"
 #include "HAL/RunnableThread.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
-
 #include "MessageLogModule.h"
 #include "GenerateMutableSource/GenerateMutableSourceComponent.h"
 #include "MuCO/CustomizableObject.h"
@@ -298,13 +297,27 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 		return;
 	}
 
-	const UCustomizableObject* RootObject = GraphTraversal::GetRootObject(CurrentObject);
+	TArray<const UObject*> VisitedCustomizableObjects;
+	const UCustomizableObject* RootObject = GraphTraversal::GetRootObject(CurrentObject, &VisitedCustomizableObjects); 
+	
+	// No root object means a cycle was found when looking for it
 	if (!RootObject)
 	{
-		const UCustomizableObject* OtherObject = GraphTraversal::GetCylindricallyReferencedObject(CurrentObject);
-		check(OtherObject);
+		CompilerLog(LOCTEXT("CompilationFailure_COCircularReferenceFound", "Failed to compile Customizable Object. Customizable Object circular reference found."), CurrentObject, EMessageSeverity::Warning);
 
-		CompilerLog( LOCTEXT("CompilationFailure_COCircularReferenceFound", "Failed to compile Customizable Object. A circular reference between this and another CO was found."), {CurrentObject, OtherObject}, EMessageSeverity::Warning);
+		// Report objects part of the cycle
+		check(VisitedCustomizableObjects.Num() >= 2);
+		if (VisitedCustomizableObjects.Num() >= 2)
+		{
+			const FString InvalidObjectName = "Unknown";
+				
+			const FText CycleStartObjectName =  FText::FromString( ensure(VisitedCustomizableObjects[0]) ? VisitedCustomizableObjects[0]->GetName() : InvalidObjectName );
+			const FText CycleClosureObjectName = FText::FromString( ensure(VisitedCustomizableObjects[VisitedCustomizableObjects.Num() - 1]) ? VisitedCustomizableObjects[VisitedCustomizableObjects.Num() - 1]->GetName() : InvalidObjectName );
+			const FText WarningText = FText::Format(LOCTEXT("CompilationFailure_COCircularReferenceFoundDetails", "Circular reference found starting at '{0}' CO and finishing at '{1}' CO. COs part of the cycle :"),  CycleStartObjectName,  CycleClosureObjectName);
+		
+			CompilerLog( WarningText , VisitedCustomizableObjects, EMessageSeverity::Warning);
+		}
+
 		CompleteRequest(ECompilationStatePrivate::Completed, ECompilationResultPrivate::Errors);
 		return;
 	}
