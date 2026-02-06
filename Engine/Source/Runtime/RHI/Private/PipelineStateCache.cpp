@@ -78,16 +78,21 @@ static inline uint32 GetTypeHash(const FBoundShaderStateInput& Input)
 {
 	uint32 Hash = GetTypeHash(Input.VertexDeclarationRHI);
 	Hash = HashCombineFast(Hash, GetTypeHash(Input.VertexShaderRHI));
+	Hash = HashCombineFast(Hash, GetTypeHash(Input.VertexShaderSpecializationConstants));
 	Hash = HashCombineFast(Hash, GetTypeHash(Input.PixelShaderRHI));
+	Hash = HashCombineFast(Hash, GetTypeHash(Input.PixelShaderSpecializationConstants));
 #if PLATFORM_SUPPORTS_MESH_SHADERS
 	Hash = HashCombineFast(Hash, GetTypeHash(Input.GetMeshShader()));
+	Hash = HashCombineFast(Hash, GetTypeHash(Input.MeshShaderSpecializationConstants));
 	Hash = HashCombineFast(Hash, GetTypeHash(Input.GetAmplificationShader()));
+	Hash = HashCombineFast(Hash, GetTypeHash(Input.AmplificationShaderSpecializationConstants));
 #endif
 #if PLATFORM_SUPPORTS_WORKGRAPH_SHADERS
 	Hash = HashCombineFast(Hash, GetTypeHash(Input.GetWorkGraphShader()));
 #endif
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 	Hash = HashCombineFast(Hash, GetTypeHash(Input.GetGeometryShader()));
+	Hash = HashCombineFast(Hash, GetTypeHash(Input.GeometryShaderSpecializationConstants));
 #endif
 	return Hash;
 }
@@ -100,6 +105,7 @@ inline uint32 GetTypeHash(const FExclusiveDepthStencil& Ds)
 static inline uint32 GetTypeHash(const FComputePipelineStateInitializer& Initializer)
 {
 	uint32 Hash = GetTypeHash(Initializer.ComputeShader);
+	Hash = HashCombineFast(Hash, GetTypeHash(Initializer.SpecializationConstants));
 	return Hash;
 }
 
@@ -3263,7 +3269,7 @@ public:
 
 	static FORCEINLINE uint64 PipelineStateInitializerHash(const FComputePipelineStateInitializer& Key)
 	{
-		return GetTypeHash(Key.ComputeShader->GetHash());
+		return HashCombineFast(GetTypeHash(Key.ComputeShader->GetHash()), GetTypeHash(Key.SpecializationConstants));
 	}
 };
 
@@ -4108,6 +4114,7 @@ static void InternalAsyncCompilePipelineState(const TPipelineInitializer& Initia
 
 static void InternalCreateComputePipelineState(const FComputePipelineStateInitializer& Initializer, bool bDoAsyncCompile, EPSOPrecacheResult PSOPrecacheResult, EPSOPrecachePriority PrecachePriority, bool bPrecachedPSOMarkedUsed, FComputePipelineState* CachedState, const FPSOCompilationDebugData& PSOCompilationDebugData, bool bInImmediateCmdList)
 {
+	check(!Initializer.ComputeShader->HasSpecializationConstants() || !Initializer.SpecializationConstants.IsEmpty());
 	FGraphEventRef GraphEvent = CachedState->GetCompletionEvent();
 
 	// create a compilation task, or just do it now...

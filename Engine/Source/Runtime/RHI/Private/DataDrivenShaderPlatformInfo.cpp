@@ -322,6 +322,7 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsWorkGraphsTier1_1);
 	GET_SECTION_BOOL_HELPER(bSupportsDLSSShaders);
 	GET_SECTION_BOOL_HELPER(bSupportsAdaptiveGBuffer);
+	GET_SECTION_BOOL_HELPER(bSupportsSpecializationConstants);
 #undef GET_SECTION_BOOL_HELPER
 #undef GET_SECTION_INT_HELPER
 #undef GET_SECTION_SUPPORT_HELPER
@@ -565,6 +566,7 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bSupportsMeshShadersTier1);
 				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bStripNaniteVertexShaders);
 				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bSupportsMobileMultiView);
+				PREVIEW_DISABLE_IF_RUNTIME_UNSUPPORTED(bSupportsSpecializationConstants);
 
 				// Settings that need to match the runtime
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsGPUScene);

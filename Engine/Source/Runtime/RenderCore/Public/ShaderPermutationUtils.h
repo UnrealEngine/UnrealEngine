@@ -98,22 +98,33 @@ namespace UE::ShaderPermutationUtils
 		{
 			FormatPermutationDomain(E, OutString, bFullNames, Prefix);
 		}
-		else if constexpr (std::is_base_of_v<FShaderPermutationBool, TDimension>)
+		else if constexpr (std::is_base_of_v<FShaderPermutationBool<SHADER_SPECIALIZATION>, TDimension>)
 		{
 			if (bFullNames)
 			{
-				OutString.Appendf(TEXT("%s (%s)"), TDimension::DefineName, !FShaderPermutationBool::ToDefineValue(E) ? TEXT("false") : TEXT("true"));
+				OutString.Appendf(TEXT("%s (%s) *spec*"), TDimension::DefineName, !FShaderPermutationBool<SHADER_SPECIALIZATION>::ToDefineValue(E) ? TEXT("false") : TEXT("true"));
 			}
 			else
 			{
-				OutString.Appendf(TEXT("%d"), static_cast<int32>(FShaderPermutationBool::ToDefineValue(E)));
+				OutString.Appendf(TEXT("%d"), static_cast<int32>(FShaderPermutationBool<SHADER_SPECIALIZATION>::ToDefineValue(E)));
+			}
+		}
+		else if constexpr (std::is_base_of_v<FShaderPermutationBool<SHADER_PERMUTATION>, TDimension>)
+		{
+			if (bFullNames)
+			{
+				OutString.Appendf(TEXT("%s (%s)"), TDimension::DefineName, !FShaderPermutationBool<SHADER_PERMUTATION>::ToDefineValue(E) ? TEXT("false") : TEXT("true"));
+			}
+			else
+			{
+				OutString.Appendf(TEXT("%d"), static_cast<int32>(FShaderPermutationBool<SHADER_PERMUTATION>::ToDefineValue(E)));
 			}
 		}
 		else
 		{
 			if (bFullNames)
 			{
-				OutString.Appendf(TEXT("%s (%d)"), TDimension::DefineName, static_cast<int32>(TDimension::ToDefineValue(E)));
+				OutString.Appendf(TEXT("%s (%d)%s"), TDimension::DefineName, static_cast<int32>(TDimension::ToDefineValue(E)), TDimension::IsSpecialization ? TEXT(" *spec*") : TEXT(""));
 			}
 			else
 			{
@@ -133,5 +144,18 @@ namespace UE::ShaderPermutationUtils
 			}
 		}
 		return false;
+	}
+
+	template <typename DomainType>
+	int32 ConvertToUnspecializedId(const EShaderPlatform Platform, const DomainType& PermutationVector)
+	{
+		if (FDataDrivenShaderPlatformInfo::GetSupportsSpecializationConstants(Platform))
+		{
+			return DomainType::ToDimensionUnspecializedId(PermutationVector);
+		}
+		else
+		{
+			return DomainType::ToDimensionValueId(PermutationVector);
+		}
 	}
 }

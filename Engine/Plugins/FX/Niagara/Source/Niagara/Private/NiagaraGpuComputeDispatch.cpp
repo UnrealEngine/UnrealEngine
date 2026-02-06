@@ -1752,7 +1752,8 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 			[this, ShaderParametersMetadata, DispatchParameters, ComputeShader, TickPtr=&Tick, InstanceDataPtr=&InstanceData, SimStageDataPtr=&SimStageData](FRHICommandList& RHICmdList)
 			{
 				FRHIComputeShader* RHIComputeShader = ComputeShader.GetComputeShader();
-				SetComputePipelineState(RHICmdList, RHIComputeShader);
+				FComputePipelineStateInitializer Initializer(RHIComputeShader, ComputeShader.GetSpecializationConstants());
+				SetComputePipelineState(RHICmdList, Initializer);
 
 				FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 
@@ -1845,7 +1846,8 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 			[this, ShaderParametersMetadata, DispatchParameters, ComputeShader, ThreadGroupCount, TickPtr=&Tick, InstanceDataPtr=&InstanceData, SimStageDataPtr=&SimStageData](FRHICommandList& RHICmdList)
 			{
 				FRHIComputeShader* RHIComputeShader = ComputeShader.GetComputeShader();
-				SetComputePipelineState(RHICmdList, RHIComputeShader);
+				FComputePipelineStateInitializer Initializer(RHIComputeShader, ComputeShader.GetSpecializationConstants());
+				SetComputePipelineState(RHICmdList, Initializer);
 
 				FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 

@@ -80,10 +80,13 @@ public:
 		const TCHAR* InFunctionName,
 		uint32 InFrequency,					// ugly - ignored for OCIO shaders but needed for IMPLEMENT_SHADER_TYPE macro magic
 		int32 InTotalPermutationCount,
+		int32 InTotalSpecializationCount,
 		ConstructSerializedType InConstructSerializedRef,
 		ConstructCompiledType InConstructCompiledRef,
 		ShouldCompilePermutationType InShouldCompilePermutationRef,
 		ShouldPrecachePermutationType InShouldPrecachePermutationRef,
+		GetUnspecializedIdType InGetUnspecializedIdRef,
+		GetSpecializationValuesType InGetSpecializationValuesRef,
 		GetRayTracingPayloadTypeType InGetRayTracingPayloadTypeRef,
 		GetShaderBindingLayoutType InGetShaderBindingLayoutTypeRef,
 #if WITH_EDITOR
@@ -96,12 +99,15 @@ public:
 #if WITH_EDITOR
 		, GetPermutationIdStringType InGetPermutationIdStringRef = nullptr
 #endif // WITH_EDITOR
-		):
-		FShaderType(EShaderTypeForDynamicCast::OCIO, InTypeLayout, InName, InSourceFilename, InFunctionName, SF_Pixel, InTotalPermutationCount,
+	):
+		FShaderType(EShaderTypeForDynamicCast::OCIO, InTypeLayout, InName, InSourceFilename, InFunctionName, SF_Pixel, InTotalPermutationCount, InTotalSpecializationCount,
+
 			InConstructSerializedRef,
 			InConstructCompiledRef,
 			InShouldCompilePermutationRef,
 			InShouldPrecachePermutationRef,
+			InGetUnspecializedIdRef,
+			InGetSpecializationValuesRef,
 			InGetRayTracingPayloadTypeRef,
 			InGetShaderBindingLayoutTypeRef,
 #if WITH_EDITOR

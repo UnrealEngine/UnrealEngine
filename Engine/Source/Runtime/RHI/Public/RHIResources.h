@@ -848,11 +848,25 @@ public:
 	TArray<FShaderCodeValidationType> DebugUAVTypeValidationData;
 	TArray<FShaderCodeValidationUBSize> DebugUBSizeValidationData;
 
+	TMap<uint32, TArray<uint32>> DebugSpecializationExclusions;
+	bool IsExcludedFromSpecialization(uint32 BindPoint, uint32 SpecializationHash) const
+	{
+		if (bHasSpecializationConstants)
+		{
+			if (const TArray<uint32>* Array = DebugSpecializationExclusions.Find(BindPoint))
+			{
+				return Array->Find(SpecializationHash) != INDEX_NONE;
+			}
+		}
+		return false;
+	}
+
 #else
 
 	bool HasShaderName() const { return false; }
 	const TCHAR* GetShaderName() const { return TEXT("<unknown>"); }
 	FString GetUniformBufferName(uint32 Index) const { return TEXT("<unknown>"); }
+	bool IsExcludedFromSpecialization(uint32 BindPoint, uint32 SpecializationHash) const { return false; }
 
 #endif
 
@@ -862,6 +876,7 @@ public:
 		, Frequency(InFrequency)
 		, bNoDerivativeOps(false)
 		, bHasShaderBundleUsage(false)
+		, bHasSpecializationConstants(false)
 	{
 	}
 
@@ -895,11 +910,22 @@ public:
 		return bHasShaderBundleUsage;
 	}
 
+	inline void SetSpecializationConstants(bool bValue)
+	{
+		bHasSpecializationConstants = bValue;
+	}
+
+	inline bool HasSpecializationConstants() const
+	{
+		return bHasSpecializationConstants;
+	}
+
 private:
 	FSHAHash Hash;
 	EShaderFrequency Frequency;
 	uint8 bNoDerivativeOps : 1;
 	uint8 bHasShaderBundleUsage : 1;
+	uint8 bHasSpecializationConstants : 1;
 #if PLATFORM_WINDOWS
 	volatile int16 InUseByPSOCompilation = 0;
 #endif // PLATFORM_WINDOWS
@@ -4429,6 +4455,8 @@ struct FBoundShaderStateInput
 	void SetMeshShader(FRHIMeshShader* InMeshShader) { MeshShaderRHI = InMeshShader; }
 	FRHIAmplificationShader* GetAmplificationShader() const { return AmplificationShaderRHI; }
 	void SetAmplificationShader(FRHIAmplificationShader* InAmplificationShader) { AmplificationShaderRHI = InAmplificationShader; }
+	FSpecializationContainerType MeshShaderSpecializationConstants;
+	FSpecializationContainerType AmplificationShaderSpecializationConstants;
 #else
 	constexpr FRHIMeshShader* GetMeshShader() const { return nullptr; }
 	void SetMeshShader(FRHIMeshShader*) {}
@@ -4439,6 +4467,7 @@ struct FBoundShaderStateInput
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 	FRHIGeometryShader* GetGeometryShader() const { return GeometryShaderRHI; }
 	void SetGeometryShader(FRHIGeometryShader* InGeometryShader) { GeometryShaderRHI = InGeometryShader; }
+	FSpecializationContainerType GeometryShaderSpecializationConstants;
 #else
 	constexpr FRHIGeometryShader* GetGeometryShader() const { return nullptr; }
 	void SetGeometryShader(FRHIGeometryShader*) {}
@@ -4455,6 +4484,8 @@ struct FBoundShaderStateInput
 	FRHIVertexDeclaration* VertexDeclarationRHI = nullptr;
 	FRHIVertexShader* VertexShaderRHI = nullptr;
 	FRHIPixelShader* PixelShaderRHI = nullptr;
+	FSpecializationContainerType VertexShaderSpecializationConstants;
+	FSpecializationContainerType PixelShaderSpecializationConstants;
 private:
 #if PLATFORM_SUPPORTS_MESH_SHADERS
 	FRHIMeshShader* MeshShaderRHI = nullptr;
@@ -4773,22 +4804,36 @@ public:
 		: ComputeShader(InComputeShader)
 		, Flags(0)
 	{
+		checkf(!InComputeShader || !InComputeShader->HasSpecializationConstants(), TEXT("Shader requires specialization constants to be passed in using FComputePipelineStateInitializer."));
 	}
 
 	FComputePipelineStateInitializer(
 		FRHIComputeShader* InComputeShader,
+		const FSpecializationContainerType& InSpecializationConstants)
+		: ComputeShader(InComputeShader)
+		, SpecializationConstants(InSpecializationConstants)
+		, Flags(0)
+	{
+	}
+
+	FComputePipelineStateInitializer(
+		FRHIComputeShader* InComputeShader,
+		const FSpecializationContainerType& InSpecializationConstants,
 		uint8 InFlags)
 		: ComputeShader(InComputeShader)
+		, SpecializationConstants(InSpecializationConstants)
 		, Flags(InFlags)
 	{
 	}
 
 	bool operator==(const FComputePipelineStateInitializer& Other) const
 	{
-		return ComputeShader == Other.ComputeShader;
+		return (ComputeShader == Other.ComputeShader) && 
+			(SpecializationConstants == Other.SpecializationConstants);
 	}
 
 	FRHIComputeShader* ComputeShader;
+	FSpecializationContainerType SpecializationConstants;
 
 	// Note: these flags do NOT affect compilation of this PSO.
 	// The resulting object is invariant with respect to whatever is set here, they are

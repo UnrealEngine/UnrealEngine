@@ -14,6 +14,8 @@ inline constexpr bool bLogPermutations = false;
 
 struct FShaderCompilerEnvironment;
 
+
+
 // Flags that can specialize shader permutations compiled for specific platforms
 enum class EShaderPermutationFlags : uint32
 {
@@ -44,6 +46,7 @@ struct FShaderPermutationParameters
 };
 
 /** Defines at compile time a boolean permutation dimension. */
+template <bool TIsSpecialization>
 struct FShaderPermutationBool
 {
 	/** Setup the dimension's type in permutation domain as boolean. */
@@ -56,6 +59,9 @@ struct FShaderPermutationBool
 	 * define can conventily be set up in SHADER_PERMUTATION_BOOL.
 	 */
 	static constexpr bool IsMultiDimensional = false;
+
+	/** Specialization constant data. */
+	static constexpr bool IsSpecialization = TIsSpecialization;
 
 
 	/** Converts dimension boolean value to dimension's value id. */
@@ -76,11 +82,19 @@ struct FShaderPermutationBool
 		checkf(PermutationId == 0 || PermutationId == 1, TEXT("Invalid shader permutation dimension id %i."), PermutationId);
 		return PermutationId == 1;
 	}
+
+	/** Returns all the possible values of a specialization. */
+	static void GetPossibleValues(TArray<int32>& OutValues)
+	{
+		checkf(TIsSpecialization, TEXT("Getting possible values should only be called for specializations!"));
+		OutValues.Add(0);
+		OutValues.Add(1);
+	}
 };
 
 
 /** Defines at compile time a permutation dimension made of int32 from 0 to N -1. */
-template <typename TType, int32 TDimensionSize, int32 TFirstValue=0>
+template <bool TIsSpecialization, typename TType, int32 TDimensionSize, int32 TFirstValue=0>
 struct TShaderPermutationInt
 {
 	/** Setup the dimension's type in permutation domain as integer. */
@@ -94,6 +108,9 @@ struct TShaderPermutationInt
 	 */
 	static constexpr bool IsMultiDimensional = false;
 	
+	/** Specialization constant data. */
+	static constexpr bool IsSpecialization = TIsSpecialization;
+
 	/** Min and max values. */
 	static constexpr Type MinValue = static_cast<Type>(TFirstValue);
 	static constexpr Type MaxValue = static_cast<Type>(TFirstValue + TDimensionSize - 1);
@@ -102,7 +119,7 @@ struct TShaderPermutationInt
 	/** Converts dimension's integer value to dimension's value id. */
 	static int32 ToDimensionValueId(Type E)
 	{
-		int32 PermutationId = static_cast<int32>(E) - TFirstValue;
+		const int32 PermutationId = static_cast<int32>(E) - TFirstValue;
 		checkf(PermutationId < PermutationCount && PermutationId >= 0, TEXT("Unknown shader permutation dimension value id %i."), PermutationId);
 		return PermutationId;
 	}
@@ -119,11 +136,21 @@ struct TShaderPermutationInt
 		checkf(PermutationId < PermutationCount && PermutationId >= 0, TEXT("Invalid shader permutation dimension value id %i."), PermutationId);
 		return static_cast<Type>(PermutationId + TFirstValue);
 	}
+
+	/** Returns all the possible values of a specialization. */
+	static void GetPossibleValues(TArray<int32>& OutValues)
+	{
+		checkf(TIsSpecialization, TEXT("Getting possible values should only be called for specializations!"));
+		for (int32 Value = MinValue; Value <= MaxValue; ++Value)
+		{
+			OutValues.Add(Value);
+		}
+	}
 };
 
 
 /** Defines at compile time a permutation dimension made of specific int32. */
-template <int32... Ts>
+template <bool TIsSpecialization, int32... Ts>
 struct TShaderPermutationSparseInt
 {
 	/** Setup the dimension's type in permutation domain as integer. */
@@ -137,6 +164,8 @@ struct TShaderPermutationSparseInt
 	 */
 	static constexpr bool IsMultiDimensional = false;
 
+	/** Specialization constant data. */
+	static constexpr bool IsSpecialization = TIsSpecialization;
 
 	/** Converts dimension's integer value to dimension's value id, bu in this case fail because the dimension value was wrong. */
 	static int32 ToDimensionValueId(Type E)
@@ -151,22 +180,29 @@ struct TShaderPermutationSparseInt
 		checkf(false, TEXT("Invalid shader permutation dimension id %i."), PermutationId);
 		return Type(0);
 	}
+
+	/** Returns all the possible values of a specialization. */
+	static void GetPossibleValues(TArray<int32>& OutValues)
+	{
+	}
 };
 
-template <int32 TUniqueValue, int32... Ts>
-struct TShaderPermutationSparseInt<TUniqueValue, Ts...>
+template <bool TIsSpecialization, int32 TUniqueValue, int32... Ts>
+struct TShaderPermutationSparseInt<TIsSpecialization, TUniqueValue, Ts...>
 {
 	/** Setup the dimension's type in permutation domain as integer. */
 	using Type = int32;
 
 	/** Setup the dimension's number of permutation. */
-	static constexpr int32 PermutationCount = TShaderPermutationSparseInt<Ts...>::PermutationCount + 1;
+	static constexpr int32 PermutationCount = TShaderPermutationSparseInt<TIsSpecialization, Ts...>::PermutationCount + 1;
 	
 	/** Setup the dimension as non multi-dimensional, so that the ModifyCompilationEnvironement's
 	 * define can conventily be set up in SHADER_PERMUTATION_SPARSE_INT.
 	 */
 	static constexpr bool IsMultiDimensional = false;
 
+	/** Specialization constant data. */
+	static constexpr bool IsSpecialization = TIsSpecialization;
 
 	/** Converts dimension's integer value to dimension's value id. */
 	static int32 ToDimensionValueId(Type E)
@@ -175,7 +211,7 @@ struct TShaderPermutationSparseInt<TUniqueValue, Ts...>
 		{
 			return PermutationCount - 1;
 		}
-		return TShaderPermutationSparseInt<Ts...>::ToDimensionValueId(E);
+		return TShaderPermutationSparseInt<TIsSpecialization, Ts...>::ToDimensionValueId(E);
 	}
 
 	/** Pass down a int32 to FShaderCompilerEnvironment::SetDefine(). */
@@ -191,7 +227,15 @@ struct TShaderPermutationSparseInt<TUniqueValue, Ts...>
 		{
 			return TUniqueValue;
 		}
-		return TShaderPermutationSparseInt<Ts...>::FromDimensionValueId(PermutationId);
+		return TShaderPermutationSparseInt<TIsSpecialization, Ts...>::FromDimensionValueId(PermutationId);
+	}
+
+	/** Returns all the possible values of a specialization. */
+	static void GetPossibleValues(TArray<int32>& OutValues)
+	{
+		checkf(TIsSpecialization, TEXT("Getting possible values should only be called for specializations!"));
+		OutValues.Add(TUniqueValue);
+		return TShaderPermutationSparseInt<TIsSpecialization, Ts...>::GetPossibleValues(OutValues);
 	}
 };
 
@@ -238,6 +282,8 @@ struct TShaderPermutationDomain
 	/** Total number of permutation within the domain is one if no dimension at all. */
 	static constexpr int32 PermutationCount = 1;
 
+	/** Total number of specialization within the domain is one if no dimension at all. */
+	static constexpr int32 SpecializationCount = 0;
 
 	/** Constructors. */
 	TShaderPermutationDomain<Ts...>() {}
@@ -272,6 +318,11 @@ struct TShaderPermutationDomain
 	/** Modify compilation environment. */
 	void ModifyCompilationEnvironment(FShaderCompilerEnvironment& OutEnvironment) const {}
 
+	/** Returns if the permutation is a specialization (requries a specialization constant array to be set on the shader). */
+	bool IsSpecialization() const { return false; }
+
+	/** Generate a specialization constant array. */
+	void ToSpecializationConstantArray(FSpecializationContainerType& OutArray) const {}
 
 	/** Converts domain permutation vector to domain's value id. */
 	static int32 ToDimensionValueId(const Type& PermutationVector)
@@ -284,6 +335,15 @@ struct TShaderPermutationDomain
 		return ToDimensionValueId(*this);
 	}
 
+	static int32 ToDimensionUnspecializedId(const Type& PermutationVector)
+	{
+		return 0;
+	}
+
+	int32 ToDimensionUnspecializedId() const
+	{
+		return ToDimensionUnspecializedId(*this);
+	}
 
 	/** Returns the permutation domain from the unique ID. */
 	static Type FromDimensionValueId(const int32 PermutationId)
@@ -310,14 +370,36 @@ public:
 	template<typename TPermutationVector, typename TDimension>
 	static void ModifyCompilationEnvironment(const TPermutationVector& PermutationVector, FShaderCompilerEnvironment& OutEnvironment)
 	{
-
 		if constexpr (bLogPermutations)
 		{
 			UE_LOG(LogShaders, Verbose, TEXT("		%s = %d"), TDimension::DefineName, TDimension::ToDefineValue(PermutationVector.DimensionValue));
 		}
 
 		OutEnvironment.SetDefine(TDimension::DefineName, TDimension::ToDefineValue(PermutationVector.DimensionValue));
+
+		if constexpr (TDimension::IsSpecialization)
+		{
+			const int32 SpecializationConstantIndex = OutEnvironment.SpecializationConstantValues.Num();
+			OutEnvironment.SetDefine(TDimension::SpecializationIndexName, SpecializationConstantIndex);
+
+			TArray<int32>& Values = OutEnvironment.SpecializationConstantValues.AddDefaulted_GetRef();
+			Values.Reserve(TDimension::PermutationCount);
+			TDimension::GetPossibleValues(Values);
+		}
+
 		return PermutationVector.Tail.ModifyCompilationEnvironment(OutEnvironment);
+	}
+
+
+	template<typename TPermutationVector, typename TDimension>
+	static void ToSpecializationConstantArray(const TPermutationVector& PermutationVector, FSpecializationContainerType& OutArray)
+	{
+		if constexpr (TDimension::IsSpecialization)
+		{
+			OutArray.Add(TDimension::ToDefineValue(PermutationVector.DimensionValue));
+		}
+
+		return PermutationVector.Tail.ToSpecializationConstantArray(OutArray);
 	}
 
 	template<typename TPermutationVector, typename TDimensionToGet>
@@ -331,7 +413,6 @@ public:
 	{
 		return PermutationVector.Tail.template Set<TDimensionToSet>(Value);
 	}
-
 };
 
 template<>
@@ -346,6 +427,13 @@ public:
 		return PermutationVector.Tail.ModifyCompilationEnvironment(OutEnvironment);
 	}
 
+	template<typename TPermutationVector, typename TDimension>
+	static void ToSpecializationConstantArray(const TPermutationVector& PermutationVector, FSpecializationContainerType& OutArray)
+	{
+		PermutationVector.DimensionValue.ToSpecializationConstantArray(OutArray);
+		return PermutationVector.Tail.ToSpecializationConstantArray(OutArray);
+	}
+
 	template<typename TPermutationVector, typename TDimensionToGet>
 	static const typename TDimensionToGet::Type& GetDimension(const TPermutationVector& PermutationVector)
 	{
@@ -357,7 +445,6 @@ public:
 	{
 		PermutationVector.DimensionValue = Value;
 	}
-
 };
 
 
@@ -378,6 +465,19 @@ struct TShaderPermutationDomain<TDimension, Ts...>
 	/** Total number of permutation within the domain. */
 	static constexpr int32 PermutationCount = Super::PermutationCount * TDimension::PermutationCount;
 
+	/** Total number of specializations within the domain. */
+	static constexpr int32 GetDimensionSpecCount()
+	{
+		if constexpr (TDimension::IsMultiDimensional)
+		{
+			return TDimension::SpecializationCount;
+		}
+		else
+		{
+			return TDimension::IsSpecialization ? 1 : 0;
+		}
+	}
+	static constexpr int32 SpecializationCount = Super::SpecializationCount + GetDimensionSpecCount();
 
 	/** Constructors. */
 	TShaderPermutationDomain<TDimension, Ts...>()
@@ -422,6 +522,20 @@ struct TShaderPermutationDomain<TDimension, Ts...>
 		TShaderPermutationDomainSpetialization<TDimension::IsMultiDimensional>::template ModifyCompilationEnvironment<Type, TDimension>(*this, OutEnvironment);
 	}
 
+	/** Returns true if any of the specialization values are in use (different than 0).
+	* All shaders created are created with the default value of 0 for every specialization constant,
+	* as soon as a value differs from 0 the permutation is considered to be a specialization.
+	*/
+	bool IsSpecialization() const
+	{
+		return ToDimensionValueId(*this) != ToDimensionUnspecializedId(*this);
+	}
+
+	/** Fill an array with all the specialization constant values. */
+	void ToSpecializationConstantArray(FSpecializationContainerType& OutArray) const
+	{
+		TShaderPermutationDomainSpetialization<TDimension::IsMultiDimensional>::template ToSpecializationConstantArray<Type, TDimension>(*this, OutArray);
+	}
 
 	/** Converts domain permutation vector to domain's value id. */
 	static int32 ToDimensionValueId(const Type& PermutationVector)
@@ -434,6 +548,32 @@ struct TShaderPermutationDomain<TDimension, Ts...>
 		return TDimension::ToDimensionValueId(DimensionValue) + TDimension::PermutationCount * Tail.ToDimensionValueId();
 	}
 
+	/** Same as ToDimensionValueId but only collects values for Dimensions that are not specializations. 
+	* Used to map a specialization to an actual shader permutation.
+	*/
+	static int32 ToDimensionUnspecializedId(const Type& PermutationVector)
+	{
+		return PermutationVector.ToDimensionUnspecializedId();
+	}
+
+	int32 ToDimensionUnspecializedId() const
+	{
+		if constexpr (TDimension::IsMultiDimensional)
+		{
+			return TDimension::ToDimensionUnspecializedId(DimensionValue) + TDimension::PermutationCount * Tail.ToDimensionUnspecializedId();
+		}
+		else
+		{
+			if constexpr (TDimension::IsSpecialization)
+			{
+				return TDimension::PermutationCount * Tail.ToDimensionUnspecializedId();
+			}
+			else
+			{
+				return TDimension::ToDimensionValueId(DimensionValue) + TDimension::PermutationCount * Tail.ToDimensionUnspecializedId();
+			}
+		}
+	}
 
 	/** Returns the permutation domain from the unique ID. */
 	static Type FromDimensionValueId(const int32 PermutationId)
@@ -468,11 +608,18 @@ using FShaderPermutationNone = TShaderPermutationDomain<>;
 
 
 // Internal implementation of non multi-dimensional shader permutation dimension.
-#define DECLARE_SHADER_PERMUTATION_IMPL(InDefineName,PermutationMetaType,...) \
-	public PermutationMetaType<__VA_ARGS__> { \
+#define DECLARE_SHADER_PERMUTATION_IMPL(IsSpecialization,InDefineName,PermutationMetaType,...) \
+	public PermutationMetaType<IsSpecialization,__VA_ARGS__> { \
 	public: \
-		static constexpr const TCHAR* DefineName = TEXT(InDefineName); \
+		static constexpr const TCHAR* DefineName = IsSpecialization ? TEXT(InDefineName "_DEFAULT") : TEXT(InDefineName); \
+		static constexpr const TCHAR* SpecializationIndexName = IsSpecialization ? TEXT(InDefineName "_INDEX") : nullptr; \
 	}
+
+
+
+// Make things clearer in macro below
+#define SHADER_SPECIALIZATION	true
+#define SHADER_PERMUTATION		false
 
 
 /** Implements a boolean shader permutation dimensions. Meant to be used like so:
@@ -480,32 +627,50 @@ using FShaderPermutationNone = TShaderPermutationDomain<>;
  * class FMyShaderDim : SHADER_PERMUTATION_BOOL("MY_SHADER_DEFINE_NAME");
  */
 #define SHADER_PERMUTATION_BOOL(InDefineName) \
-	public FShaderPermutationBool { \
+	public FShaderPermutationBool<SHADER_PERMUTATION> { \
 	public: \
 		static constexpr const TCHAR* DefineName = TEXT(InDefineName); \
+		static constexpr const TCHAR* SpecializationIndexName = nullptr; \
 	}
-	
+
+#define SHADER_SPECIALIZATION_BOOL(InDefineName) \
+	public FShaderPermutationBool<SHADER_SPECIALIZATION> { \
+	public: \
+		static constexpr const TCHAR* DefineName = TEXT(InDefineName "_DEFAULT"); \
+		static constexpr const TCHAR* SpecializationIndexName = TEXT(InDefineName "_INDEX"); \
+	}
+
+
 /** Implements an integer shader permutation dimensions with N permutation values from [[0; N[[. Meant to be used like so:
  *
  * class FMyShaderDim : SHADER_PERMUTATION_INT("MY_SHADER_DEFINE_NAME", N);
  */
 #define SHADER_PERMUTATION_INT(InDefineName, Count) \
-	DECLARE_SHADER_PERMUTATION_IMPL(InDefineName, TShaderPermutationInt, int32, Count)
-	
+	DECLARE_SHADER_PERMUTATION_IMPL(SHADER_PERMUTATION, InDefineName, TShaderPermutationInt, int32, Count)
+
+#define SHADER_SPECIALIZATION_INT(InDefineName, Count) \
+	DECLARE_SHADER_PERMUTATION_IMPL(SHADER_SPECIALIZATION, InDefineName, TShaderPermutationInt, int32, Count)
+
 /** Implements an integer shader permutation dimensions with N permutation values from [[X; X+N[[. Meant to be used like so:
  *
  * class FMyShaderDim : SHADER_PERMUTATION_RANGE_INT("MY_SHADER_DEFINE_NAME", X, N);
  */
 #define SHADER_PERMUTATION_RANGE_INT(InDefineName, Start, Count) \
-	DECLARE_SHADER_PERMUTATION_IMPL(InDefineName, TShaderPermutationInt, int32, Count, Start)
+	DECLARE_SHADER_PERMUTATION_IMPL(SHADER_PERMUTATION, InDefineName, TShaderPermutationInt, int32, Count, Start)
+
+#define SHADER_SPECIALIZATION_RANGE_INT(InDefineName, Start, Count) \
+	DECLARE_SHADER_PERMUTATION_IMPL(SHADER_SPECIALIZATION, InDefineName, TShaderPermutationInt, int32, Count, Start)
 
 /** Implements an integer shader permutation dimensions with non contiguous permutation values. Meant to be used like so:
  *
  * class FMyShaderDim : SHADER_PERMUTATION_SPARSE_INT("MY_SHADER_DEFINE_NAME", 1, 2, 4, 8);
  */
 #define SHADER_PERMUTATION_SPARSE_INT(InDefineName,...) \
-	DECLARE_SHADER_PERMUTATION_IMPL(InDefineName, TShaderPermutationSparseInt, __VA_ARGS__)
-	
+	DECLARE_SHADER_PERMUTATION_IMPL(SHADER_PERMUTATION, InDefineName, TShaderPermutationSparseInt, __VA_ARGS__)
+
+#define SHADER_SPECIALIZATION_SPARSE_INT(InDefineName,...) \
+	DECLARE_SHADER_PERMUTATION_IMPL(SHADER_SPECIALIZATION, InDefineName, TShaderPermutationSparseInt, __VA_ARGS__)
+
 /** Implements an shader permutation dimensions with an enum class assumed to have contiguous integer values. Meant to be used like so:
  *
  * enum class EMyEnum
@@ -519,4 +684,11 @@ using FShaderPermutationNone = TShaderPermutationDomain<>;
  * class FMyShaderDim : SHADER_PERMUTATION_ENUM_CLASS("MY_SHADER_DEFINE_NAME", EMyEnum);
  */
 #define SHADER_PERMUTATION_ENUM_CLASS(InDefineName, EnumName) \
-	DECLARE_SHADER_PERMUTATION_IMPL(InDefineName, TShaderPermutationInt, EnumName, static_cast<int32>(EnumName::MAX))
+	DECLARE_SHADER_PERMUTATION_IMPL(SHADER_PERMUTATION, InDefineName, TShaderPermutationInt, EnumName, static_cast<int32>(EnumName::MAX))
+
+#define SHADER_SPECIALIZATION_ENUM_CLASS(InDefineName, EnumName) \
+	DECLARE_SHADER_PERMUTATION_IMPL(SHADER_SPECIALIZATION, InDefineName, TShaderPermutationInt, EnumName, static_cast<int32>(EnumName::MAX))
+
+
+
+

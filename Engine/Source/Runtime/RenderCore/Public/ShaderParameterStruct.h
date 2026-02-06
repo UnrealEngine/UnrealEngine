@@ -118,17 +118,32 @@ inline void ValidateShaderParameterResourcesRHI(const void* Contents, const FRHI
 /** Raise fatal error when a required shader parameter has not been set. */
 extern RENDERCORE_API void EmitNullShaderParameterFatalError(const TShaderRef<FShader>& Shader, const FShaderParametersMetadata* ParametersMetadata, uint16 MemberOffset);
 
+/** Generate a list of excluded resources from the specialization constants. */
+using FResourceExclusionArray = TArray<uint16>;
+using FResourceExclusionArrayView = TArrayView<uint16>;
+#if RHI_INCLUDE_SHADER_DEBUG_DATA
+extern RENDERCORE_API FResourceExclusionArray GetSpecializationResourceExclusions(const TShaderRef<FShader>& Shader);
+#else
+inline FResourceExclusionArray GetSpecializationResourceExclusions(const TShaderRef<FShader>& Shader) { return FResourceExclusionArray();  }
+#endif
+
 /** Validates that all resource parameters of a shader are set. */
 #if DO_CHECK
-extern RENDERCORE_API void ValidateShaderParameters(const TShaderRef<FShader>& Shader, const FShaderParametersMetadata* ParametersMetadata, const void* ParametersData);
+extern RENDERCORE_API void ValidateShaderParameters(const TShaderRef<FShader>& Shader, const FShaderParametersMetadata* ParametersMetadata, const void* ParametersData, const FResourceExclusionArrayView ExclusionList);
 #else
-inline void ValidateShaderParameters(const TShaderRef<FShader>& Shader, const FShaderParametersMetadata* ParametersMetadata, const void* ParametersData) {}
+inline void ValidateShaderParameters(const TShaderRef<FShader>& Shader, const FShaderParametersMetadata* ParametersMetadata, const void* ParametersData, const FResourceExclusionArrayView ExclusionList) {}
 #endif
+
+inline void ValidateShaderParameters(const TShaderRef<FShader>& Shader, const FShaderParametersMetadata* ParametersMetadata, const void* ParametersData)
+{
+	ValidateShaderParameters(Shader, ParametersMetadata, ParametersData, GetSpecializationResourceExclusions(Shader));
+}
+
 
 template<typename TShaderClass>
 inline void ValidateShaderParameters(const TShaderRef<TShaderClass>& Shader, const typename TShaderClass::FParameters& Parameters)
 {
-	return ValidateShaderParameters(Shader, TShaderClass::FParameters::FTypeInfo::GetStructMetadata(), &Parameters);
+	ValidateShaderParameters(Shader, TShaderClass::FParameters::FTypeInfo::GetStructMetadata(), &Parameters);
 }
 
 template<typename TParameterType>
@@ -248,7 +263,18 @@ RENDERCORE_API void SetShaderParameters(
 	FRHIBatchedShaderParameters& BatchedParameters,
 	const FShaderParameterBindings& Bindings,
 	const FShaderParametersMetadata* ParametersMetadata,
-	const void* ParametersData);
+	const void* ParametersData,
+	const FResourceExclusionArrayView ResourceExclusions);
+
+inline void SetShaderParameters(
+	FRHIBatchedShaderParameters& BatchedParameters,
+	const FShaderParameterBindings& Bindings,
+	const FShaderParametersMetadata* ParametersMetadata,
+	const void* ParametersData)
+{
+	const FResourceExclusionArrayView NoResourceExclusions;
+	SetShaderParameters(BatchedParameters, Bindings, ParametersMetadata, ParametersData, NoResourceExclusions);
+}
 
 template<typename TShaderClass>
 inline void SetShaderParameters(
@@ -283,21 +309,45 @@ RENDERCORE_API void SetShaderParameters(
 	FRHIComputeShader* ShaderRHI,
 	const FShaderParameterBindings& Bindings,
 	const FShaderParametersMetadata* ParametersMetadata,
-	const void* ParametersData);
+	const void* ParametersData,
+	const FResourceExclusionArrayView ResourceExclusions);
+
+//UE_DEPRECATED(5.8, "Calls to SetShaderParameters now require ResourceExclusions to be specified.")
+inline void SetShaderParameters(FRHIComputeCommandList& RHICmdList, FRHIComputeShader* ShaderRHI, const FShaderParameterBindings& Bindings, const FShaderParametersMetadata* ParametersMetadata, const void* ParametersData)
+{
+	checkf(!ShaderRHI->HasSpecializationConstants(), TEXT("SetShaderParameters called with a shader using specialization constants, a ResourceExclusion array needs to be specified."));
+	SetShaderParameters(RHICmdList, ShaderRHI, Bindings, ParametersMetadata, ParametersData, FResourceExclusionArrayView());
+}
 
 RENDERCORE_API void SetShaderParameters(
 	FRHICommandList& RHICmdList,
 	FRHIGraphicsShader* ShaderRHI,
 	const FShaderParameterBindings& Bindings,
 	const FShaderParametersMetadata* ParametersMetadata,
-	const void* ParametersData);
+	const void* ParametersData,
+	const FResourceExclusionArrayView ResourceExclusions);
+
+//UE_DEPRECATED(5.8, "Calls to SetShaderParameters now require ResourceExclusions to be specified.")
+inline void SetShaderParameters(FRHICommandList& RHICmdList, FRHIGraphicsShader* ShaderRHI, const FShaderParameterBindings& Bindings, const FShaderParametersMetadata* ParametersMetadata, const void* ParametersData)
+{
+	checkf(!ShaderRHI->HasSpecializationConstants(), TEXT("SetShaderParameters called with a shader using specialization constants, a ResourceExclusion array needs to be specified."));
+	SetShaderParameters(RHICmdList, ShaderRHI, Bindings, ParametersMetadata, ParametersData, FResourceExclusionArrayView());
+}
 
 RENDERCORE_API void SetShaderParameters(
 	FRHICommandList& RHICmdList,
 	FRHIComputeShader* ShaderRHI,
 	const FShaderParameterBindings& Bindings,
 	const FShaderParametersMetadata* ParametersMetadata,
-	const void* ParametersData);
+	const void* ParametersData,
+	const FResourceExclusionArrayView ResourceExclusions);
+
+//UE_DEPRECATED(5.8, "Calls to SetShaderParameters now require ResourceExclusions to be specified.")
+inline void SetShaderParameters(FRHICommandList& RHICmdList, FRHIComputeShader* ShaderRHI, const FShaderParameterBindings& Bindings, const FShaderParametersMetadata* ParametersMetadata, const void* ParametersData)
+{
+	checkf(!ShaderRHI->HasSpecializationConstants(), TEXT("SetShaderParameters called with a shader using specialization constants, a ResourceExclusion array needs to be specified."));
+	SetShaderParameters(RHICmdList, ShaderRHI, Bindings, ParametersMetadata, ParametersData, FResourceExclusionArrayView());
+}
 
 template<typename TRHICmdList, typename TShaderClass, typename TShaderRHI>
 inline void SetShaderParameters(
@@ -307,11 +357,13 @@ inline void SetShaderParameters(
 	const FShaderParametersMetadata* ParametersMetadata,
 	const typename TShaderClass::FParameters& Parameters)
 {
-	ValidateShaderParameters(Shader, ParametersMetadata, &Parameters);
+	FResourceExclusionArray ResourceExclusions = GetSpecializationResourceExclusions(Shader);
+
+	ValidateShaderParameters(Shader, ParametersMetadata, &Parameters, ResourceExclusions);
 
 	// TODO(RDG): Once all shader sets their parameter through this, can refactor RHI so all shader parameters get sets through a single RHI function call.
 
-	SetShaderParameters(RHICmdList, ShaderRHI, Shader->Bindings, ParametersMetadata, &Parameters);
+	SetShaderParameters(RHICmdList, ShaderRHI, Shader->Bindings, ParametersMetadata, &Parameters, ResourceExclusions);
 }
 
 template<typename TRHICmdList, typename TShaderClass, typename TShaderRHI>

@@ -505,7 +505,7 @@ struct FShaderParameterReader
 
 #if DO_CHECK
 
-void ValidateShaderParameters(const TShaderRef<FShader>& Shader, const FShaderParametersMetadata* ParametersMetadata, const void* ParametersData)
+void ValidateShaderParameters(const TShaderRef<FShader>& Shader, const FShaderParametersMetadata* ParametersMetadata, const void* ParametersData, const FResourceExclusionArrayView ExclusionList)
 {
 	const FShaderParameterBindings& Bindings = Shader->Bindings;
 
@@ -532,7 +532,7 @@ void ValidateShaderParameters(const TShaderRef<FShader>& Shader, const FShaderPa
 			case UBMT_SAMPLER:
 			{
 				const FRHIResource* Resource = Reader.Read<const FRHIResource*>(Parameter);
-				if (!Resource)
+				if (!Resource && !ExclusionList.Contains(Parameter.BaseIndex))
 				{
 					EmitNullShaderParameterFatalError(Shader, ParametersMetadata, Parameter.ByteOffset);
 				}
@@ -541,7 +541,7 @@ void ValidateShaderParameters(const TShaderRef<FShader>& Shader, const FShaderPa
 			case UBMT_RDG_TEXTURE:
 			{
 				const FRDGTexture* GraphTexture = Reader.Read<const FRDGTexture*>(Parameter);
-				if (!GraphTexture)
+				if (!GraphTexture && !ExclusionList.Contains(Parameter.BaseIndex))
 				{
 					EmitNullShaderParameterFatalError(Shader, ParametersMetadata, Parameter.ByteOffset);
 				}
@@ -555,7 +555,7 @@ void ValidateShaderParameters(const TShaderRef<FShader>& Shader, const FShaderPa
 			{
 				const FRDGResource* GraphResource = Reader.Read<const FRDGResource*>(Parameter);
 
-				if (!GraphResource)
+				if (!GraphResource && !ExclusionList.Contains(Parameter.BaseIndex))
 				{
 					EmitNullShaderParameterFatalError(Shader, ParametersMetadata, Parameter.ByteOffset);
 				}
@@ -616,6 +616,32 @@ void ValidateShaderParameterResourcesRHI(const void* Contents, const FRHIUniform
 }
 
 #endif // DO_CHECK
+
+#if RHI_INCLUDE_SHADER_DEBUG_DATA
+FResourceExclusionArray GetSpecializationResourceExclusions(const TShaderRef<FShader>& Shader)
+{
+	FRHIShader* RHIShader = Shader.GetRHIShaderBase(Shader->GetFrequency());
+	if (RHIShader->HasSpecializationConstants())
+	{
+		FResourceExclusionArray ResourceExclusions;
+
+		const uint32 SpecializationHash = GetTypeHash(Shader.GetSpecializationConstants());
+		const FShaderParameterBindings& Bindings = Shader->Bindings;
+		for (const FShaderParameterBindings::FResourceParameter& Parameter : Bindings.ResourceParameters)
+		{
+			// Check if this resource should be excluded from this combination of specialization constants
+			if (RHIShader->IsExcludedFromSpecialization(Parameter.BaseIndex, SpecializationHash))
+			{
+				ResourceExclusions.Add(Parameter.BaseIndex);
+			}
+		}
+
+		return ResourceExclusions;
+	}
+
+	return FResourceExclusionArray();
+}
+#endif // RHI_INCLUDE_SHADER_DEBUG_DATA
 
 template<typename BindingParameterType>
 FRHIShaderParameterResource ExtractShaderParameterResource(FShaderParameterReader Reader, const BindingParameterType& Parameter)
@@ -837,7 +863,8 @@ static void ExtractShaderParameterResources(
 	FRHIBatchedShaderParameters& BatchedParameters,
 	const FShaderParameterBindings& Bindings,
 	TConstArrayView<uint8> ParametersData,
-	EUniformBufferBindingFlags UniformBufferBindingFlags)
+	EUniformBufferBindingFlags UniformBufferBindingFlags,
+	const FResourceExclusionArrayView ResourceExclusions)
 {
 	const FShaderParameterReader Reader(ParametersData);
 
@@ -858,6 +885,11 @@ static void ExtractShaderParameterResources(
 	{
 		for (const FShaderParameterBindings::FResourceParameter& Parameter : Bindings.ResourceParameters)
 		{
+			if (ResourceExclusions.Contains(Parameter.BaseIndex))
+			{
+				continue;
+			}
+
 			const FRHIShaderParameterResource ShaderParameterResource = ExtractShaderParameterResource(Reader, Parameter);
 			BatchedParameters.AddResourceParameter(ShaderParameterResource);
 		}
@@ -889,7 +921,8 @@ void SetShaderParameters(
 	FRHIBatchedShaderParameters& BatchedParameters,
 	const FShaderParameterBindings& Bindings,
 	const FShaderParametersMetadata* ParametersMetadata,
-	const void* InParametersData)
+	const void* InParametersData,
+	const FResourceExclusionArrayView ResourceExclusions)
 {
 	TConstArrayView<uint8> FullParametersData((const uint8*)InParametersData, ParametersMetadata->GetSize());
 
@@ -898,7 +931,7 @@ void SetShaderParameters(
 		BatchedParameters.SetShaderParameter(Parameter.BufferIndex, Parameter.BaseIndex, Parameter.ByteSize, FullParametersData.GetData() + Parameter.ByteOffset);
 	}
 
-	ExtractShaderParameterResources(BatchedParameters, Bindings, FullParametersData, EUniformBufferBindingFlags::Shader);
+	ExtractShaderParameterResources(BatchedParameters, Bindings, FullParametersData, EUniformBufferBindingFlags::Shader, ResourceExclusions);
 }
 
 /** Set shader's parameters from its parameters struct. */
@@ -908,13 +941,14 @@ inline void SetShaderParametersInternal(
 	TShaderRHI* ShaderRHI,
 	const FShaderParameterBindings& Bindings,
 	const FShaderParametersMetadata* ParametersMetadata,
-	const void* InParametersData)
+	const void* InParametersData,
+	const FResourceExclusionArrayView ResourceExclusions)
 {
 	checkf(Bindings.RootParameterBufferIndex == FShaderParameterBindings::kInvalidBufferIndex, TEXT("Can't use SetShaderParameters() for root parameter buffer index."));
 	checkf(!IsRayTracingShaderFrequency(ShaderRHI->GetFrequency()), TEXT("Can't use SetShaderParameters() with RHICmdList parameter for ray tracing shaders."));
 
 	FRHIBatchedShaderParameters& ShaderParameters = RHICmdList.GetScratchShaderParameters();
-	SetShaderParameters(ShaderParameters, Bindings, ParametersMetadata, InParametersData);
+	SetShaderParameters(ShaderParameters, Bindings, ParametersMetadata, InParametersData, ResourceExclusions);
 	RHICmdList.SetBatchedShaderParameters(ShaderRHI, ShaderParameters);
 }
 
@@ -923,9 +957,10 @@ void SetShaderParameters(
 	FRHIComputeShader* ShaderRHI,
 	const FShaderParameterBindings& Bindings,
 	const FShaderParametersMetadata* ParametersMetadata,
-	const void* ParametersData)
+	const void* ParametersData,
+	const FResourceExclusionArrayView ResourceExclusions)
 {
-	SetShaderParametersInternal(RHICmdList, ShaderRHI, Bindings, ParametersMetadata, ParametersData);
+	SetShaderParametersInternal(RHICmdList, ShaderRHI, Bindings, ParametersMetadata, ParametersData, ResourceExclusions);
 }
 
 void SetShaderParameters(
@@ -933,9 +968,10 @@ void SetShaderParameters(
 	FRHIGraphicsShader* ShaderRHI,
 	const FShaderParameterBindings& Bindings,
 	const FShaderParametersMetadata* ParametersMetadata,
-	const void* ParametersData)
+	const void* ParametersData,
+	const FResourceExclusionArrayView ResourceExclusions)
 {
-	SetShaderParametersInternal(RHICmdList, ShaderRHI, Bindings, ParametersMetadata, ParametersData);
+	SetShaderParametersInternal(RHICmdList, ShaderRHI, Bindings, ParametersMetadata, ParametersData, ResourceExclusions);
 }
 
 void SetShaderParameters(
@@ -943,9 +979,10 @@ void SetShaderParameters(
 	FRHIComputeShader* ShaderRHI,
 	const FShaderParameterBindings& Bindings,
 	const FShaderParametersMetadata* ParametersMetadata,
-	const void* ParametersData)
+	const void* ParametersData,
+	const FResourceExclusionArrayView ResourceExclusions)
 {
-	SetShaderParametersInternal(RHICmdList, ShaderRHI, Bindings, ParametersMetadata, ParametersData);
+	SetShaderParametersInternal(RHICmdList, ShaderRHI, Bindings, ParametersMetadata, ParametersData, ResourceExclusions);
 }
 
 #if RHI_RAYTRACING
@@ -1127,7 +1164,8 @@ void SetRayTracingShaderParameters(
 
 #endif
 
-	ExtractShaderParameterResources(BatchedParameters, Bindings, FullParametersData, EUniformBufferBindingFlags::StaticAndShader);
+	const FResourceExclusionArrayView NoExclusions;  // Specialization constants not supported in ray tracing yet
+	ExtractShaderParameterResources(BatchedParameters, Bindings, FullParametersData, EUniformBufferBindingFlags::StaticAndShader, NoExclusions);
 
 	// Root uniform buffer.
 	if (Bindings.RootParameterBufferIndex != FShaderParameterBindings::kInvalidBufferIndex)

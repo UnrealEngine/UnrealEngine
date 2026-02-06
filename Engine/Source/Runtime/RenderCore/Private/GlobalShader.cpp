@@ -519,6 +519,48 @@ bool FGlobalShaderType::ShouldCompilePipeline(const FShaderPipelineType* ShaderP
 	return true;
 }
 
+bool FGlobalShaderType::ForEachCompiledPermutation(EShaderPlatform Platform, EShaderPermutationFlags PermutationFlags, TFunction<bool(int32)> Function)
+{
+	bool bSuccess = true;
+	if (FDataDrivenShaderPlatformInfo::GetSupportsSpecializationConstants(Platform) && (GetSpecializationCount() > 0))
+	{
+		// If the shader type includes specialization, collapse the permutations into valid IDs
+		TSet<int32> UnspecializedIDs;
+		UnspecializedIDs.Reserve(GetPermutationCount());
+		for (int32 PermutationId = 0; PermutationId < GetPermutationCount(); PermutationId++)
+		{
+			if (ShouldCompilePermutation(Platform, PermutationId, PermutationFlags))
+			{
+				UnspecializedIDs.Add(GetUnspecializedId(PermutationId));
+			}
+		}
+		for (int32 PermutationId : UnspecializedIDs)
+		{
+			if (!Function(PermutationId))
+			{
+				bSuccess = false;
+				break;
+			}
+		}
+	}
+	else
+	{
+		for (int32 PermutationId = 0; PermutationId < GetPermutationCount(); PermutationId++)
+		{
+			if (ShouldCompilePermutation(Platform, PermutationId, PermutationFlags))
+			{
+				if (!Function(PermutationId))
+				{
+					bSuccess = false;
+					break;
+				}
+			}
+		}
+	}
+	return bSuccess;
+}
+
+
 FGlobalShader::FGlobalShader(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
 :	FShader(Initializer)
 {}
@@ -573,10 +615,10 @@ bool FGlobalShaderMapSection::Serialize(FShaderSerializeContext& Ctx)
 	return Super::Serialize(Ctx);
 }
 
-TShaderRef<FShader> FGlobalShaderMapSection::GetShader(FShaderType* ShaderType, int32 PermutationId) const
+TShaderRef<FShader> FGlobalShaderMapSection::GetShader(EShaderPlatform ShaderPlatform, FShaderType* ShaderType, int32 PermutationId) const
 {
-	FShader* Shader = GetContent()->GetShader(ShaderType, PermutationId);
-	return Shader ? TShaderRef<FShader>(Shader, *this) : TShaderRef<FShader>();
+	FShader* Shader = GetContent()->GetShader(ShaderType, FDataDrivenShaderPlatformInfo::GetSupportsSpecializationConstants(ShaderPlatform) ? ShaderType->GetUnspecializedId(PermutationId) : PermutationId);
+	return Shader ? TShaderRef<FShader>(Shader, *this, ShaderType->GetSpecializationValues(PermutationId)) : TShaderRef<FShader>();
 }
 
 FShaderPipelineRef FGlobalShaderMapSection::GetShaderPipeline(const FShaderPipelineType* PipelineType) const
@@ -608,7 +650,7 @@ FGlobalShaderMap::~FGlobalShaderMap()
 TShaderRef<FShader> FGlobalShaderMap::GetShader(FShaderType* ShaderType, int32 PermutationId) const
 {
 	FGlobalShaderMapSection* const* Section = SectionMap.Find(ShaderType->GetHashedShaderFilename());
-	return Section ? (*Section)->GetShader(ShaderType, PermutationId) : TShaderRef<FShader>();
+	return Section ? (*Section)->GetShader(Platform, ShaderType, PermutationId) : TShaderRef<FShader>();
 }
 
 FShaderPipelineRef FGlobalShaderMap::GetShaderPipeline(const FShaderPipelineType* ShaderPipelineType) const
@@ -674,13 +716,13 @@ bool FGlobalShaderMap::IsComplete(const ITargetPlatform* TargetPlatform) const
 		}
 
 		int32 PermutationCountToCompile = 0;
-		for (int32 PermutationId = 0; PermutationId < GlobalShaderType->GetPermutationCount(); PermutationId++)
+		const bool bSuccess = GlobalShaderType->ForEachCompiledPermutation(Platform, PermutationFlags, [&](int32 PermutationId)
 		{
-			if (GlobalShaderType->ShouldCompilePermutation(Platform, PermutationId, PermutationFlags)
-				&& !HasShader(GlobalShaderType, PermutationId))
-			{
-				return false;
-			}
+			return HasShader(GlobalShaderType, PermutationId);
+		});
+		if (!bSuccess)
+		{
+			return false;
 		}
 	}
 

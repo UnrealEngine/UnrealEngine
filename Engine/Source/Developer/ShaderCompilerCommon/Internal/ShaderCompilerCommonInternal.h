@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "ShaderCompilerCore.h"
 #include "HlslParserInternal.h"
+#include "SpirvReflectCommon.h"
+#include "ShaderConductorContext.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -38,5 +40,12 @@ namespace UE::ShaderCompilerCommon
 	// Get an IMalloc to overload DXC's allocator with our own in Windows
 	extern SHADERCOMPILERCOMMON_API IMalloc* GetDxcMalloc();
 #endif
+
+	extern SHADERCOMPILERCOMMON_API int32 ProcessSpirvSpecializationConstants(
+		const FShaderCompilerInput& Input,
+		CrossCompiler::FShaderConductorContext& CompilerContext,
+		spv_reflect::ShaderModule& Reflection,
+		const FSpirvReflectBindings& UnspecializedBindings,
+		FShaderCompilerOutput& Output);
 }
 

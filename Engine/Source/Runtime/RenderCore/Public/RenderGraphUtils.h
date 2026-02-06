@@ -455,7 +455,7 @@ namespace FComputeShaderUtils
 			const typename TShaderClass::FParameters& Parameters)
 		{
 			FRHIComputeShader* ShaderRHI = ComputeShader.GetComputeShader();
-			SetComputePipelineState(RHICmdList, ShaderRHI);
+			SetComputePipelineState(RHICmdList, { ShaderRHI, ComputeShader.GetSpecializationConstants() });
 			SetShaderParameters(RHICmdList, ComputeShader, ShaderRHI, ParametersMetadata, Parameters);
 		}
 

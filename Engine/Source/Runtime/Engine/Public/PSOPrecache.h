@@ -274,7 +274,7 @@ struct FPSOPrecacheData
 		}
 		else
 		{
-			ComputeInitializer = FComputePipelineStateInitializer(InComputeShader.GetComputeShader());
+			ComputeInitializer = FComputePipelineStateInitializer(InComputeShader.GetComputeShader(), InComputeShader.GetSpecializationConstants());
 		}
 	}
 

@@ -4171,6 +4171,7 @@ void GlobalBeginCompileShader(
 	SET_SHADER_DEFINE(Input.Environment, PLATFORM_SUPPORTS_BARYCENTRICS_SEMANTIC, FDataDrivenShaderPlatformInfo::GetSupportsBarycentricsSemantic(EShaderPlatform(Target.Platform)) != ERHIFeatureSupport::Unsupported);
 	SET_SHADER_DEFINE(Input.Environment, PLATFORM_SUPPORTS_BINDLESS, FDataDrivenShaderPlatformInfo::GetSupportsBindless(ShaderPlatform));
 	SET_SHADER_DEFINE(Input.Environment, PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS, FDataDrivenShaderPlatformInfo::GetSupportsRayTracingClusterOps(ShaderPlatform));
+	SET_SHADER_DEFINE(Input.Environment, PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS, FDataDrivenShaderPlatformInfo::GetSupportsSpecializationConstants(ShaderPlatform));
 
 	SET_SHADER_DEFINE(Input.Environment, UE_BINDLESS_ENABLED, Input.bBindlessEnabled);
 
@@ -4883,12 +4884,11 @@ void VerifyGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* Target
 			continue;
 		}
 
+		const bool bOutdated = OutdatedShaderTypes && OutdatedShaderTypes->Contains(GlobalShaderType);
+
 		int32 PermutationCountToCompile = 0;
-		for (int32 PermutationId = 0; PermutationId < GlobalShaderType->GetPermutationCount(); PermutationId++)
+		GlobalShaderType->ForEachCompiledPermutation(Platform, PermutationFlags, [&](int32 PermutationId)
 		{
-			if (GlobalShaderType->ShouldCompilePermutation(Platform, PermutationId, PermutationFlags))
-			{
-				bool bOutdated = OutdatedShaderTypes && OutdatedShaderTypes->Contains(GlobalShaderType);
 				TShaderRef<FShader> GlobalShader = GlobalShaderMap->GetShader(GlobalShaderType, PermutationId);
 				if (bOutdated || !GlobalShader.IsValid())
 				{
@@ -4920,8 +4920,8 @@ void VerifyGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* Target
 #endif // WITH_EDITOR
 					}
 				}
-			}
-		}
+			return true;
+		});
 
 		int32 PermutationCountLimit = 832;	// Nanite culling as of today (2022-01-11) can go up to 832 permutations
 		if (Substrate::IsSubstrateEnabled())
@@ -5113,12 +5113,15 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 							constexpr bool bRequired = false;
 							FRHIComputeShader* RHIComputeShader = static_cast<FRHIComputeShader*>(GlobalShader.GetRHIShaderBase(SF_Compute, bRequired));
 							if (RHIComputeShader)
-							{								
+							{
 								FPSOPrecacheRequestParams PSORequestParams;
 								PSORequestParams.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
 								PSORequestParams.PrecachePriority = EPSOPrecachePriority::Medium;
 								PSORequestParams.Name = GlobalShader.GetType()->GetName();
-								PipelineStateCache::PrecacheComputePipelineState(RHIComputeShader, PSORequestParams);
+
+								check(!RHIComputeShader->HasSpecializationConstants() || !GlobalShader.GetSpecializationConstants().IsEmpty());
+								FComputePipelineStateInitializer ComputeInitializer(RHIComputeShader, GlobalShader.GetSpecializationConstants());
+								PipelineStateCache::PrecacheComputePipelineState(ComputeInitializer, PSORequestParams);
 							}
 						}
 					));
@@ -5140,12 +5143,15 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 							bool bRequired = false;
 							FRHIComputeShader* RHIComputeShader = static_cast<FRHIComputeShader*>(GlobalShader.GetRHIShaderBase(SF_Compute, bRequired));
 							if (RHIComputeShader)
-							{								
+							{
 								FPSOPrecacheRequestParams PSORequestParams;
 								PSORequestParams.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
 								PSORequestParams.PrecachePriority = EPSOPrecachePriority::Medium;
 								PSORequestParams.Name = GlobalShader.GetType()->GetName();
-								PipelineStateCache::PrecacheComputePipelineState(RHIComputeShader, PSORequestParams);
+
+								check(!RHIComputeShader->HasSpecializationConstants() || !GlobalShader.GetSpecializationConstants().IsEmpty());
+								FComputePipelineStateInitializer ComputeInitializer(RHIComputeShader, GlobalShader.GetSpecializationConstants());
+								PipelineStateCache::PrecacheComputePipelineState(ComputeInitializer, PSORequestParams);
 							}
 						}
 					});

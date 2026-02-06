@@ -134,6 +134,7 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsWorkGraphsTier1_1 : 1;
 	uint32 bSupportsDLSSShaders : 1;
 	uint32 bSupportsAdaptiveGBuffer : 1;
+	uint32 bSupportsSpecializationConstants : 1;
 
 	// NOTE: When adding fields, you must also add to ParseDataDrivenShaderInfo!
 	uint32 bContainsValidPlatformInfo : 1;
@@ -883,6 +884,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Infos[Platform].bSupportsAdaptiveGBuffer;
 	}
 	
+	static inline const bool GetSupportsSpecializationConstants(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return Infos[Platform].bSupportsSpecializationConstants;
+	}
+
 	static inline const bool IsValid(const FStaticShaderPlatform Platform)
 	{
 		return Infos[Platform].bContainsValidPlatformInfo;

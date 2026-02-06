@@ -242,10 +242,13 @@ FShaderType::FShaderType(
 	const TCHAR* InFunctionName,
 	uint32 InFrequency,
 	int32 InTotalPermutationCount,
+	int32 InTotalSpecializationCount,
 	ConstructSerializedType InConstructSerializedRef,
 	ConstructCompiledType InConstructCompiledRef,
 	ShouldCompilePermutationType InShouldCompilePermutationRef,
 	ShouldPrecachePermutationType InShouldPrecachePermutationRef,
+	GetUnspecializedIdType InGetUnspecializedIdRef,
+	GetSpecializationValuesType InGetSpecializationValuesRef,
 	GetRayTracingPayloadTypeType InGetRayTracingPayloadTypeRef,
 	GetShaderBindingLayoutType InGetShaderBindingLayoutTypeRef,
 #if WITH_EDITOR
@@ -270,10 +273,13 @@ FShaderType::FShaderType(
 	, Frequency(InFrequency)
 	, TypeSize(InTypeSize)
 	, TotalPermutationCount(InTotalPermutationCount)
+	, TotalSpecializationCount(InTotalSpecializationCount)
 	, ConstructSerializedRef(InConstructSerializedRef)
 	, ConstructCompiledRef(InConstructCompiledRef)
 	, ShouldCompilePermutationRef(InShouldCompilePermutationRef)
 	, ShouldPrecachePermutationRef(InShouldPrecachePermutationRef)
+	, GetUnspecializedIdRef(InGetUnspecializedIdRef)
+	, GetSpecializationValuesRef(InGetSpecializationValuesRef)
 	, GetRayTracingPayloadTypeRef(InGetRayTracingPayloadTypeRef)
 	, GetShaderBindingLayoutTypeRef(InGetShaderBindingLayoutTypeRef)
 #if WITH_EDITOR
@@ -475,6 +481,21 @@ bool FShaderType::ShouldCompilePermutation(const FShaderPermutationParameters& P
 EShaderPermutationPrecacheRequest FShaderType::ShouldPrecachePermutation(const FShaderPermutationParameters& Parameters) const
 {
 	return ShouldCompileShaderFrequency((EShaderFrequency)Frequency, Parameters.Platform) ? (*ShouldPrecachePermutationRef)(Parameters) : EShaderPermutationPrecacheRequest::NotUsed;
+}
+
+bool FShaderType::IsSpecialization(const int32 PermutationId) const
+{
+	return PermutationId != (*GetUnspecializedIdRef)(PermutationId);
+}
+
+int32 FShaderType::GetUnspecializedId(const int32 PermutationId) const
+{
+	return (TotalSpecializationCount > 0) ? (*GetUnspecializedIdRef)(PermutationId) : PermutationId;
+}
+
+FSpecializationContainerType FShaderType::GetSpecializationValues(const int32 PermutationId) const
+{
+	return (*GetSpecializationValuesRef)(PermutationId);
 }
 
 const FShaderBindingLayout* FShaderType::GetShaderBindingLayout(const FShaderPermutationParameters& Parameters) const

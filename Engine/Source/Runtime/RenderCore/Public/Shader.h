@@ -999,10 +999,12 @@ class TShaderRefBase
 public:
 	TShaderRefBase() : ShaderContent(nullptr), ShaderMap(nullptr) {}
 	TShaderRefBase(ShaderType* InShader, const FShaderMapBase& InShaderMap) : ShaderContent(InShader), ShaderMap(&InShaderMap) { checkSlow(InShader); }
+	TShaderRefBase(ShaderType* InShader, const FShaderMapBase& InShaderMap, const FSpecializationContainerType& InSpecConsts)
+		: ShaderContent(InShader), ShaderMap(&InShaderMap), SpecConsts(InSpecConsts) { checkSlow(InShader); }
 	TShaderRefBase(const TShaderRefBase&) = default;
 
 	template<typename OtherShaderType, typename OtherPointerTableType>
-	TShaderRefBase(const TShaderRefBase<OtherShaderType, OtherPointerTableType>& Rhs) : ShaderContent(Rhs.GetShader()), ShaderMap(Rhs.GetShaderMap()) {}
+	TShaderRefBase(const TShaderRefBase<OtherShaderType, OtherPointerTableType>& Rhs) : ShaderContent(Rhs.GetShader()), ShaderMap(Rhs.GetShaderMap()), SpecConsts(Rhs.GetSpecializationConstants()) {}
 
 	TShaderRefBase& operator=(const TShaderRefBase&) = default;
 
@@ -1011,19 +1013,20 @@ public:
 	{
 		ShaderContent = Rhs.GetShader();
 		ShaderMap = Rhs.GetShaderMap();
+		SpecConsts = Rhs.GetSpecializationConstants();
 		return *this;
 	}
 
 	template<typename OtherShaderType, typename OtherPointerTableType>
 	static TShaderRefBase<ShaderType, PointerTableType> Cast(const TShaderRefBase<OtherShaderType, OtherPointerTableType>& Rhs)
 	{
-		return TShaderRefBase<ShaderType, PointerTableType>(static_cast<ShaderType*>(Rhs.GetShader()), Rhs.GetShaderMap());
+		return TShaderRefBase<ShaderType, PointerTableType>(static_cast<ShaderType*>(Rhs.GetShader()), Rhs.GetShaderMap(), Rhs.GetSpecializationConstants());
 	}
 
 	template<typename OtherShaderType, typename OtherPointerTableType>
 	static TShaderRefBase<ShaderType, PointerTableType> ReinterpretCast(const TShaderRefBase<OtherShaderType, OtherPointerTableType>& Rhs)
 	{
-		return TShaderRefBase<ShaderType, PointerTableType>(reinterpret_cast<ShaderType*>(Rhs.GetShader()), Rhs.GetShaderMap());
+		return TShaderRefBase<ShaderType, PointerTableType>(reinterpret_cast<ShaderType*>(Rhs.GetShader()), Rhs.GetShaderMap(), Rhs.GetSpecializationConstants());
 	}
 
 	inline bool IsValid() const { return ShaderContent != nullptr; }
@@ -1158,9 +1161,19 @@ public:
 	}
 #endif // RHI_RAYTRACING
 
+	inline const FSpecializationContainerType& GetSpecializationConstants() const
+	{
+		return SpecConsts;
+	}
+
+	inline void SetSpecializationConstants(FSpecializationContainerType& InSpecConsts)
+	{
+		SpecConsts = InSpecConsts;
+	}
+
 private:
-	TShaderRefBase(ShaderType* InShader, const FShaderMapBase* InShaderMap)
-		: ShaderContent(InShader), ShaderMap(InShaderMap)
+	TShaderRefBase(ShaderType* InShader, const FShaderMapBase* InShaderMap, const FSpecializationContainerType& InSpecConsts)
+		: ShaderContent(InShader), ShaderMap(InShaderMap), SpecConsts(InSpecConsts)
 	{
 		checkSlow((!InShader && !InShaderMap) || (InShader && InShaderMap));
 	}
@@ -1185,6 +1198,8 @@ private:
 		return !operator==(Lhs, Rhs);
 	}
 
+protected:
+	FSpecializationContainerType SpecConsts;
 };
 
 template<typename ShaderType>
@@ -1229,6 +1244,8 @@ public:
 	typedef FShader* (*ConstructCompiledType)(const FShader::CompiledShaderInitializerType& Initializer);
 	typedef bool (*ShouldCompilePermutationType)(const FShaderPermutationParameters&);
 	typedef EShaderPermutationPrecacheRequest (*ShouldPrecachePermutationType)(const FShaderPermutationParameters&);
+	typedef int32(*GetUnspecializedIdType)(const int32 PermutationId);
+	typedef FSpecializationContainerType (*GetSpecializationValuesType)(const int32 PermutationId);
 	typedef ERayTracingPayloadType(*GetRayTracingPayloadTypeType)(const int32 PermutationId);
 	typedef const FShaderBindingLayout*(*GetShaderBindingLayoutType)(const FShaderPermutationParameters&);
 #if WITH_EDITOR
@@ -1265,10 +1282,13 @@ public:
 		const TCHAR* InFunctionName,
 		uint32 InFrequency,
 		int32 TotalPermutationCount,
+		int32 TotalSpecializationCount,
 		ConstructSerializedType InConstructSerializedRef,
 		ConstructCompiledType InConstructCompiledRef,
 		ShouldCompilePermutationType InShouldCompilePermutationRef,
 		ShouldPrecachePermutationType InShouldPrecachePermutationRef,
+		GetUnspecializedIdType InGetUnspecializedIdRef,
+		GetSpecializationValuesType InGetSpecializationValuesRef,
 		GetRayTracingPayloadTypeType InGetRayTracingPayloadTypeRef,
 		GetShaderBindingLayoutType InGetShaderBindingLayoutTypeRef,
 #if WITH_EDITOR
@@ -1281,7 +1301,6 @@ public:
 #if WITH_EDITOR
 		, GetPermutationIdStringType InGetPermutationIdStringRef = nullptr
 #endif
-
 	);
 
 	RENDERCORE_API virtual ~FShaderType();
@@ -1292,7 +1311,10 @@ public:
 
 	RENDERCORE_API bool ShouldCompilePermutation(const FShaderPermutationParameters& Parameters) const;
 	RENDERCORE_API EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FShaderPermutationParameters& Parameters) const;
-	RENDERCORE_API const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters) const; 
+	RENDERCORE_API bool IsSpecialization(const int32 PermutationId) const;
+	RENDERCORE_API int32 GetUnspecializedId(const int32 PermutationId) const;
+	RENDERCORE_API FSpecializationContainerType GetSpecializationValues(const int32 PermutationId) const;
+	RENDERCORE_API const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters) const;
 
 #if WITH_EDITOR
 	RENDERCORE_API void ModifyCompilationEnvironment(const FShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment) const;
@@ -1472,6 +1494,11 @@ public:
 		return TotalPermutationCount;
 	}
 
+	inline int32 GetSpecializationCount() const
+	{
+		return TotalSpecializationCount;
+	}
+
 	/** Returns the meta data for the root shader parameter struct. */
 	inline const FShaderParametersMetadata* GetRootParametersMetadata() const
 	{
@@ -1506,11 +1533,14 @@ private:
 	uint32 Frequency;
 	uint32 TypeSize;
 	int32 TotalPermutationCount;
+	int32 TotalSpecializationCount;
 
 	ConstructSerializedType ConstructSerializedRef;
 	ConstructCompiledType ConstructCompiledRef;
 	ShouldCompilePermutationType ShouldCompilePermutationRef;
 	ShouldPrecachePermutationType ShouldPrecachePermutationRef;
+	GetUnspecializedIdType GetUnspecializedIdRef;
+	GetSpecializationValuesType GetSpecializationValuesRef;
 	GetRayTracingPayloadTypeType GetRayTracingPayloadTypeRef;
 	GetShaderBindingLayoutType GetShaderBindingLayoutTypeRef;
 #if WITH_EDITOR
@@ -1625,6 +1655,17 @@ struct FShaderCompiledShaderInitializerType
 	{ return ShaderClass::ShouldCompilePermutation(static_cast<const typename ShaderClass::FPermutationParameters&>(Parameters)); } \
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutationImpl(const FShaderPermutationParameters& Parameters) \
 	{ return ShaderClass::ShouldPrecachePermutation(static_cast<const typename ShaderClass::FPermutationParameters&>(Parameters)); } \
+	static int32 GetUnspecializedIdImpl(const int32 PermutationID) \
+	{ return typename ShaderClass::FPermutationDomain(PermutationID).ToDimensionUnspecializedId(); } \
+	static FSpecializationContainerType GetSpecializationValuesImpl(const int32 PermutationID) \
+	{ \
+		if constexpr (ShaderClass::FPermutationDomain::SpecializationCount > 0) {\
+			FSpecializationContainerType SpecConsts; \
+			SpecConsts.Reserve(ShaderClass::FPermutationDomain::SpecializationCount); \
+			typename ShaderClass::FPermutationDomain(PermutationID).ToSpecializationConstantArray(SpecConsts); \
+			return SpecConsts; \
+		} else { return FSpecializationContainerType(); } \
+	} \
 	SHADER_DECLARE_EDITOR_VTABLE(ShaderClass)
 
 
@@ -1681,6 +1722,8 @@ struct FShaderCompiledShaderInitializerType
 	ShaderClass::ConstructCompiledInstance, \
 	ShaderClass::ShouldCompilePermutationImpl, \
 	ShaderClass::ShouldPrecachePermutationImpl, \
+	ShaderClass::GetUnspecializedIdImpl, \
+	ShaderClass::GetSpecializationValuesImpl, \
 	ShaderClass::GetRayTracingPayloadType, \
 	ShaderClass::GetShaderBindingLayout \
 	SHADER_TYPE_EDITOR_VTABLE(ShaderClass)
@@ -1699,6 +1742,7 @@ struct FShaderCompiledShaderInitializerType
 			FunctionName, \
 			Frequency, \
 			ShaderClass::FPermutationDomain::PermutationCount, \
+			ShaderClass::FPermutationDomain::SpecializationCount, \
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
 			ShaderClass::GetRootParametersMetadata() \
@@ -1721,6 +1765,7 @@ struct FShaderCompiledShaderInitializerType
 			FunctionName, \
 			Frequency, \
 			ShaderClass::FPermutationDomain::PermutationCount, \
+			ShaderClass::FPermutationDomain::SpecializationCount, \
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
 			ShaderClass::GetRootParametersMetadata() \
@@ -1743,6 +1788,7 @@ struct FShaderCompiledShaderInitializerType
 			ShaderClass::GetFunctionName(), \
 			Frequency, \
 			ShaderClass::FPermutationDomain::PermutationCount, \
+			ShaderClass::FPermutationDomain::SpecializationCount, \
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
 			ShaderClass::GetRootParametersMetadata() \
@@ -1767,6 +1813,7 @@ struct FShaderCompiledShaderInitializerType
 			ShaderClass::GetFunctionName(), \
 			Frequency, \
 			ShaderClass::FPermutationDomain::PermutationCount, \
+			ShaderClass::FPermutationDomain::SpecializationCount, \
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
 			ShaderClass::GetRootParametersMetadata() \
@@ -1789,6 +1836,7 @@ struct FShaderCompiledShaderInitializerType
 			ShaderClass::GetFunctionName(), \
 			Frequency, \
 			ShaderClass::FPermutationDomain::PermutationCount, \
+			ShaderClass::FPermutationDomain::SpecializationCount, \
 			SHADER_TYPE_VTABLE(ShaderClass), \
 			sizeof(ShaderClass), \
 			ShaderClass::GetRootParametersMetadata() \
@@ -1808,10 +1856,13 @@ struct FShaderCompiledShaderInitializerType
 		const TCHAR* InFunctionName, \
 		uint32 InFrequency, \
 		int32 InTotalPermutationCount, \
+		int32 InTotalSpecializationCount, \
 		ConstructSerializedType InConstructSerializedRef, \
 		ConstructCompiledType InConstructCompiledRef, \
 		ShouldCompilePermutationType InShouldCompilePermutationRef, \
 		ShouldPrecachePermutationType InShouldPrecachePermutationRef, \
+		GetUnspecializedIdType InGetUnspecializedIdRef, \
+		GetSpecializationValuesType InGetSpecializationValuesRef, \
 		GetRayTracingPayloadTypeType InGetRayTracingPayloadTypeRef, \
 		GetShaderBindingLayoutType InGetShaderBindingLayoutTypeRef, \
 		ModifyCompilationEnvironmentType InModifyCompilationEnvironmentRef, \
@@ -1829,10 +1880,13 @@ struct FShaderCompiledShaderInitializerType
 			InFunctionName, \
 			InFrequency, \
 			InTotalPermutationCount, \
+			InTotalSpecializationCount, \
 			InConstructSerializedRef, \
 			InConstructCompiledRef, \
 			InShouldCompilePermutationRef, \
 			InShouldPrecachePermutationRef, \
+			InGetUnspecializedIdRef, \
+			InGetSpecializationValuesRef, \
 			InGetRayTracingPayloadTypeRef, \
 			InGetShaderBindingLayoutTypeRef, \
 			InModifyCompilationEnvironmentRef, \
@@ -1858,10 +1912,13 @@ struct FShaderCompiledShaderInitializerType
 		const TCHAR* InFunctionName, \
 		uint32 InFrequency, \
 		int32 InTotalPermutationCount, \
+		int32 InTotalSpecializationCount, \
 		ConstructSerializedType InConstructSerializedRef, \
 		ConstructCompiledType InConstructCompiledRef, \
 		ShouldCompilePermutationType InShouldCompilePermutationRef, \
 		ShouldPrecachePermutationType InShouldPrecachePermutationRef, \
+		GetUnspecializedIdType InGetUnspecializedIdRef, \
+		GetSpecializationValuesType InGetSpecializationValuesRef, \
 		GetRayTracingPayloadTypeType InGetRayTracingPayloadTypeRef, \
 		GetShaderBindingLayoutType InGetShaderBindingLayoutTypeRef, \
 		uint32 InTypeSize, \
@@ -1875,10 +1932,13 @@ struct FShaderCompiledShaderInitializerType
 			InFunctionName, \
 			InFrequency, \
 			InTotalPermutationCount, \
+			InTotalSpecializationCount, \
 			InConstructSerializedRef, \
 			InConstructCompiledRef, \
 			InShouldCompilePermutationRef, \
 			InShouldPrecachePermutationRef, \
+			InGetUnspecializedIdRef, \
+			InGetSpecializationValuesRef, \
 			InGetRayTracingPayloadTypeRef, \
 			InGetShaderBindingLayoutTypeRef, \
 			InTypeSize, \
@@ -2306,7 +2366,7 @@ public:
 	template<typename ShaderType>
 	ShaderType* GetShader( const typename ShaderType::FPermutationDomain& PermutationVector ) const
 	{
-		return GetShader<ShaderType>( PermutationVector.ToDimensionValueId() );
+		return GetShader<ShaderType>(UE::ShaderPermutationUtils::ConvertToUnspecializedId(GetShaderPlatform(), PermutationVector));
 	}
 
 	/** Finds the shader with the given type.  May return NULL. */
@@ -2606,7 +2666,9 @@ public:
 		const typename ShaderType::ShaderMapType* ShaderIndex,
 		const typename ShaderType::FPermutationDomain& PermutationVector)
 		: TShaderRef<ShaderType>(ShaderIndex->template GetShader<ShaderType>(PermutationVector.ToDimensionValueId())) // gcc3 needs the template quantifier so it knows the < is not a less-than
-	{ }
+	{
+		checkf(TShaderRef<ShaderType>::SpecConsts.Num() == ShaderType::FPermutationDomain::SpecializationCount, TEXT("Shader returned without specialization constant values."));
+	}
 };
 
 /** A reference to an optional shader, initialized with a shader type from a shader map if it is available or nullptr if it is not. */

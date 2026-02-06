@@ -1489,3 +1489,10 @@ uint WaveGetActiveLaneIndexLast()
 #define GET_SCALAR_ARRAY_ELEMENT(PackedArray, ElementIndex) PackedArray[(uint)ElementIndex>>2u][(uint)ElementIndex&3u]
 #endif
 
+// Specialization constant support
+#ifndef UE_DECL
+	#define UE_DECL(Name)
+#endif
+#ifndef UE_EVAL
+	#define UE_EVAL(Name) Name##_DEFAULT
+#endif

@@ -559,6 +559,9 @@ struct FShaderCompilerEnvironment
 	// Serialized version of the shader binding layout which can be used during platform specific shader code generation and serialization
 	FRHIShaderBindingLayout RHIShaderBindingLayout;
 
+	// Array of possible values for each specialization constants
+	TArray<TArray<int32>> SpecializationConstantValues;
+
 	const ITargetPlatform* TargetPlatform = nullptr;
 
 	// Used for mobile platforms to allow per shader/material precision modes
@@ -567,7 +570,7 @@ struct FShaderCompilerEnvironment
 	/** Default constructor. */
 	RENDERCORE_API FShaderCompilerEnvironment();
 
-	/** Constructor used when enviroment is constructed temporarily purely for the purpose of hashing for inclusion in DDC keys. */
+	/** Constructor used when environment is constructed temporarily purely for the purpose of hashing for inclusion in DDC keys. */
 	RENDERCORE_API FShaderCompilerEnvironment(FMemoryHasherBlake3& Hasher);
 
 	/**
@@ -753,6 +756,7 @@ enum class EShaderOptionalDataKey : uint8
 	ShaderBindingLayout  = uint8('s'),
 	EntryPoint           = uint8('e'),
 	GlobalUniformBufferConfiguration = uint8('G'),
+	SpecializationConstant = uint8('k'),
 };
 
 enum class EShaderResourceUsageFlags : uint8
@@ -902,6 +906,24 @@ struct FShaderCodeVendorExtension
 		return !(A == B);
 	}
 
+};
+
+
+struct FSpecializationConstantData
+{
+	// for FindOptionalData() and AddOptionalData()
+	static constexpr EShaderOptionalDataKey Key = EShaderOptionalDataKey::SpecializationConstant;
+	static constexpr uint16 StaticVersion = 0;
+
+	TMap<uint32, TArray<uint32>> SpecializationConstantExclusions;
+	uint16 Version = StaticVersion;
+
+	friend FArchive& operator<<(FArchive& Ar, FSpecializationConstantData& Extension)
+	{
+		Ar << Extension.Version;
+		Ar << Extension.SpecializationConstantExclusions;
+		return Ar;
+	}
 };
 
 

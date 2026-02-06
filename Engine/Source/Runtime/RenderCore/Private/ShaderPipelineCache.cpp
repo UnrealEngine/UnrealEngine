@@ -1118,10 +1118,12 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 			
 			if (LIKELY(!GShaderPipelineCacheDoNotPrecompileComputePSO))
 			{
-				FComputeShaderRHIRef ComputeInitializer = FShaderCodeLibrary::CreateComputeShader(Platform, PSO.ComputeDesc.ComputeShader);
-				if (ComputeInitializer.IsValid())
+				FComputeShaderRHIRef ComputeShaderRef = FShaderCodeLibrary::CreateComputeShader(Platform, PSO.ComputeDesc.ComputeShader);
+				if (ComputeShaderRef.IsValid() && !ComputeShaderRef->HasSpecializationConstants())  // :todo-jn: add specialization support to CS precaching
 				{
-					FComputePipelineState* ComputeResult = PipelineStateCache::GetAndOrCreateComputePipelineState(RHICmdList, ComputeInitializer, true);
+					FComputePipelineStateInitializer ComputeInitializer(ComputeShaderRef);
+					ComputeInitializer.bFromPSOFileCache = true;
+					FComputePipelineState* ComputeResult = PipelineStateCache::GetAndOrCreateComputePipelineState(RHICmdList, ComputeInitializer);
 					bOk = ComputeResult != nullptr;
 				}
 			}

@@ -74,6 +74,13 @@ static_assert(sizeof(void*) <= SHADER_PARAMETER_POINTER_ALIGNMENT, "The alignmen
 #define HAS_GPU_STATS ((STATS || CSV_PROFILER_STATS) && (!UE_BUILD_SHIPPING))
 #endif
 
+
+/**
+ * The type used to pass the specialization values around
+ */
+using FSpecializationContainerType = TArray<int32>;
+
+
 /**
  * A type used only for printing a string for debugging/profiling.
  * Adds Number as a suffix to the printed string even if the base name includes a number, so may prints a string like: Base_1_1

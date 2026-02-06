@@ -1528,6 +1528,7 @@ void FShaderCompilerEnvironment::SerializeEverythingButFiles(FArchive& Ar)
 	Ar << ResourceTableMap.Resources;
 	Ar << UniformBufferMap;
 	Ar << RHIShaderBindingLayout;
+	Ar << SpecializationConstantValues;
 	Ar << FullPrecisionInPS;
 	if (Ar.IsLoading())
 	{
@@ -1544,6 +1545,7 @@ void FShaderCompilerEnvironment::SerializeCompilationDependencies(FArchive& Ar)
 	Ar << ResourceTableMap.Resources;
 	Ar << UniformBufferMap;
 	Ar << RHIShaderBindingLayout;
+	Ar << SpecializationConstantValues;
 	Ar << FullPrecisionInPS;
 	if (Ar.IsLoading())
 	{
@@ -1601,6 +1603,20 @@ void FShaderCompilerOutput::SerializeShaderCodeValidation()
 		Writer << ShaderCodeValidationExtension;
 
 		ShaderCode.AddOptionalData(FShaderCodeValidationExtension::Key, WriterBytes.GetData(), WriterBytes.Num());
+	}
+}
+
+void FShaderCompilerOutput::SerializeSpecializationConstantData()
+{
+	if (SpecializationConstantExclusions.Num() > 0)
+	{
+		FSpecializationConstantData SpecializationConstantData;
+		SpecializationConstantData.SpecializationConstantExclusions = SpecializationConstantExclusions;
+
+		TArray<uint8> WriterBytes;
+		FMemoryWriter Writer(WriterBytes);
+		Writer << SpecializationConstantData;
+		ShaderCode.AddOptionalData(FSpecializationConstantData::Key, WriterBytes.GetData(), WriterBytes.Num());
 	}
 }
 

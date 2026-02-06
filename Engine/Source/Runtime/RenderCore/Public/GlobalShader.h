@@ -117,6 +117,8 @@ public:
 #endif // WITH_EDITOR
 
 	RENDERCORE_API static bool ShouldCompilePipeline(const FShaderPipelineType* ShaderPipelineType, EShaderPlatform Platform, EShaderPermutationFlags Flags);
+
+	RENDERCORE_API bool ForEachCompiledPermutation(EShaderPlatform Platform, EShaderPermutationFlags PermutationFlags, TFunction<bool(int32)> Function);
 };
 
 class FGlobalShaderMapContent : public FShaderMapContent
@@ -166,7 +168,13 @@ private:
 		AssignContent(new FGlobalShaderMapContent(InPlatform, InHashedSourceFilename));
 	}
 
-	TShaderRef<FShader> GetShader(FShaderType* ShaderType, int32 PermutationId = 0) const;
+	UE_DEPRECATED(5.8, "Specifying the shader platform is now required when getting a shader from the FGlobalShaderMapSection.")
+		inline TShaderRef<FShader> GetShader(FShaderType* ShaderType, int32 PermutationId = 0) const
+	{
+		return GetShader(GetShaderPlatform(), ShaderType, PermutationId);
+	}
+
+	TShaderRef<FShader> GetShader(EShaderPlatform ShaderPlatform, FShaderType* ShaderType, int32 PermutationId = 0) const;
 	FShaderPipelineRef GetShaderPipeline(const FShaderPipelineType* PipelineType) const;
 };
 
@@ -190,7 +198,7 @@ public:
 	TShaderRef<ShaderType> GetShader(int32 PermutationId) const
 	{
 		TShaderRef<FShader> Shader = GetShader(&ShaderType::GetStaticType(), PermutationId);
-		checkf(Shader.IsValid(), TEXT("Failed to find shader type %s in Platform %s"), ShaderType::GetStaticType().GetName(), *LegacyShaderPlatformToShaderFormat(Platform).ToString());
+		checkf(Shader.IsValid(), TEXT("Failed to find permutation %d of shader type %s in Platform %s"), PermutationId, ShaderType::GetStaticType().GetName(), *LegacyShaderPlatformToShaderFormat(Platform).ToString());
 
 		// Validate that the permutation has been precached
 		ensureMsgf(ShaderType::ShouldPrecachePermutation(FGlobalShaderPermutationParameters(ShaderType::GetStaticType().GetFName(), Platform, PermutationId)) != EShaderPermutationPrecacheRequest::NotUsed,
@@ -203,7 +211,7 @@ public:
 	template<typename ShaderType>
 	TShaderRef<ShaderType> GetShader(const typename ShaderType::FPermutationDomain& PermutationVector) const
 	{
-		return GetShader<ShaderType>(PermutationVector.ToDimensionValueId());
+		return GetShader<ShaderType>(UE::ShaderPermutationUtils::ConvertToUnspecializedId(GetPlatform(), PermutationVector));
 	}
 
 	bool HasShader(FShaderType* Type, int32 PermutationId) const
@@ -214,6 +222,11 @@ public:
 	bool HasShaderPipeline(const FShaderPipelineType* ShaderPipelineType) const
 	{
 		return GetShaderPipeline(ShaderPipelineType).IsValid();
+	}
+
+	EShaderPlatform GetPlatform() const
+	{
+		return Platform;
 	}
 
 	RENDERCORE_API bool IsEmpty() const;
@@ -403,6 +416,7 @@ inline FGlobalShaderMap* GetGlobalShaderMap(ERHIFeatureLevel::Type FeatureLevel)
 		sizeof(ShaderClass), \
 		sizeof(ShaderClass::FEditorContent), \
 		ShaderClass::GetRootParametersMetadata() \
+		ShaderClass::FPermutationDomain::SpecializationCount, \
 		)
 		*/
 
