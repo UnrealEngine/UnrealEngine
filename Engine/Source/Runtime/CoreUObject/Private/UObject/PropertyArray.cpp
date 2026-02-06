@@ -7,7 +7,6 @@
 #include "UObject/LinkerLoad.h"
 #include "UObject/ObjectInstancingGraph.h"
 #include "UObject/OverriddenPropertySet.h"
-#include "UObject/OverriddenObjectsExternalHandler.h"
 #include "UObject/PropertyHelper.h"
 #include "UObject/UnrealTypePrivate.h"
 #include "UObject/UObjectThreadContext.h"
@@ -240,12 +239,10 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 		Inner->SerializeItem(Slot, Item);
 	};
 
-	const FPropertyTag* PropertyTag = FPropertyTagScope::GetCurrentPropertyTag();
-
 	// Make sure the container is reloading accordingly to the value set in the property tag if any
-	if (UnderlyingArchive.IsLoading() && PropertyTag)
+	if (UnderlyingArchive.IsLoading() && FPropertyTagScope::GetCurrentPropertyTag())
 	{
-		bExperimentalOverridableLogic = PropertyTag->bExperimentalOverridableLogic;
+		bExperimentalOverridableLogic = FPropertyTagScope::GetCurrentPropertyTag()->bExperimentalOverridableLogic;
 	}
 
 	// *** Experimental *** Special serialization path for array with overridable serialization
@@ -253,79 +250,25 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 	{
 		checkf(!UnderlyingArchive.ArUseCustomPropertyList, TEXT("Using custom property list is not supported by overridable serialization"));
 
-		// Container for temporarily tracking some indices & communicating with external objects handler
-		FOverridableObjectArrayOverrides	ContainerOverrides;
-
-		const FObjectPropertyBase* InnerObjectProperty = CastField<FObjectPropertyBase>(Inner);
-		
-		// this indicates whether or not we can use external objects overrides in this particular serializing situation
-		const bool bCouldUseExternalObjects = InnerObjectProperty && HasAnyPropertyFlags(CPF_ExperimentalExternalObjects) && UnderlyingArchive.IsPersistent() && !UnderlyingArchive.HasAnyPortFlags(PPF_DuplicateForPIE);
-
-		// this indicates whether or not this object is to use external objects for overrides (can be overriden in certain deprecation cases)
-		// this flag will either loaded from the serialized tag, or calculated during save
-		const bool bTaggedUsingExternalsObjects = PropertyTag ? PropertyTag->bExperimentalExternalObjects.Get(false) : false;
-		
 		FStructuredArchive::FRecord Record = Slot.EnterRecord();
 		if (UnderlyingArchive.IsLoading())
 		{
-#if WITH_EDITOR
-			bool bUsingExternalObjects = bTaggedUsingExternalsObjects && bCouldUseExternalObjects;
-
-			if (bCouldUseExternalObjects)
-			{
-				// Final determination for bUsingExternalObjects is delegated to handler if the property
-				// was saved before started to include this state in the tag
-				bool bUseHandlerForUsingExternalObjects = false;
-				if (PropertyTag && !PropertyTag->bExperimentalExternalObjects.IsSet())
-				{
-					bUseHandlerForUsingExternalObjects = true;
-				}
-
-				// Invoke the external object handler to obtain the overrides for this property and the 'usingExternalObjects' state if we get it from there
-				check(Context->SerializedObject);
-				if ((bTaggedUsingExternalsObjects || bUseHandlerForUsingExternalObjects))
-				{					
-					bool bHandlerUsingExternalObjects = FPropertyArrayExternalObjectHandler::Get().GetExternalOverrides(Context->SerializedObject, this, &ContainerOverrides);
-					if (bUseHandlerForUsingExternalObjects)
-					{
-						bUsingExternalObjects = bHandlerUsingExternalObjects;
-					}
-					else
-					{
-						// in case we're keeping this value from the tag validate all everything is as expected
-						check(bHandlerUsingExternalObjects == bUsingExternalObjects);
-					}
-				}
-			}
-#else			 
-			check(!bTaggedUsingExternalsObjects);
-			const bool bUsingExternalObjects = false;
-#endif // WITH_EDITOR
-
 			int32 NumReplaced = 0;
 			FStructuredArchive::FArray ReplacedArray = Record.EnterArray(TEXT("Replaced"), NumReplaced);
 			if (NumReplaced != INDEX_NONE)
 			{
-				if (bUsingExternalObjects)
-				{
-					check(ContainerOverrides.ObjectsOperation == EOverriddenPropertyOperation::Replace);
-					check(NumReplaced == 0);
-				}
-				else
-				{
-					FSerializedPropertyScope SerializedProperty(UnderlyingArchive, Inner, this);
+				FSerializedPropertyScope SerializedProperty(UnderlyingArchive, Inner, this);
 
-					ArrayHelper.EmptyAndAddValues(NumReplaced);
-				
-					for (int32 i = 0; i < NumReplaced; i++)
-					{
-						SerializeContainerItem(ReplacedArray.EnterElement(), ArrayHelper.GetRawPtr(i));
-					}
+				ArrayHelper.EmptyAndAddValues(NumReplaced);
+				for (int32 i = 0; i < NumReplaced; i++)
+				{
+					SerializeContainerItem(ReplacedArray.EnterElement(), ArrayHelper.GetRawPtr(i));
 				}
 			}
 			else
 			{
 				// Only Array of Instanced subobject are handled here as sort of a set where the matching key is done using the archetype
+				const FObjectPropertyBase* InnerObjectProperty = CastFieldChecked<FObjectPropertyBase>(Inner);
 				checkf(InnerObjectProperty->HasAnyPropertyFlags(CPF_PersistentInstance), TEXT("Only supported code path here is the instanced subobjects"));
 
 				FOverriddenPropertySet* OverriddenProperties = FOverridableSerializationLogic::GetOverriddenProperties();
@@ -336,7 +279,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 
 				// If the arrays are not the same size, the code will not be able to remove items correctly
 				// as it searches for the items to remove in the default array but removes them from this array.
-				checkf (bUsingExternalObjects || (DefaultsArrayHelper.Num() == ArrayHelper.Num()), TEXT("The array \'%s\' is expected to be the same size as it default for removal logic."), *GetName());
+				checkf(DefaultsArrayHelper.Num() == ArrayHelper.Num(), TEXT("The array \'%s\' is expected to be the same size as it default for removal logic."), *GetName());
 
 				auto FindObject = [InnerObjectProperty](UObject* Object, UObject* Object2, FScriptArrayHelper& ArrayHelper) -> int32
 				{
@@ -392,7 +335,12 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 								UE_LOG(LogOverridableObject, VeryVerbose, TEXT("Unable to load removed item %s(0x%p)"), *GetNameSafe(RemovedSubObject), RemovedSubObject);
 							}
 
-							ContainerOverrides.RemovedArchetypes.Add(RemovedSubObject);
+							// Need to fetch the ArrayOverriddenPropertyNode every loop as the previous iteration might have reallocated the node.
+							if (FOverriddenPropertyNode* ArrayOverriddenPropertyNode = OverriddenProperties ? OverriddenProperties->RestoreOverriddenPropertyOperation(EOverriddenPropertyOperation::Modified, UnderlyingArchive.GetSerializedPropertyChain(), /*Property*/nullptr) : nullptr)
+							{
+								// Rebuild the overridden info
+								OverriddenProperties->RestoreSubObjectOperation(EOverriddenPropertyOperation::Remove, *ArrayOverriddenPropertyNode, RemovedSubObject);
+							}
 						}
 					}
 
@@ -468,7 +416,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 									InnerObjectProperty->SetObjectPropertyValue(ArrayHelper.GetRawPtr(Index), ShadowedObject);
 								}
 							}
-#endif // WITH_EDITORONLY_DATA
+#endif //  WITH_EDITORONLY_DATA
 
 						}
 					}
@@ -503,62 +451,38 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 							}
 							InnerObjectProperty->SetObjectPropertyValue(ArrayHelper.GetRawPtr(Index), AddedSubObject);
 
-							ContainerOverrides.Added.Add(AddedSubObject);
+							// Need to fetch the ArrayOverriddenPropertyNode every loop as the previous iteration might have reallocated the node.
+							if (FOverriddenPropertyNode* ArrayOverriddenPropertyNode = OverriddenProperties ? OverriddenProperties->RestoreOverriddenPropertyOperation(EOverriddenPropertyOperation::Modified, UnderlyingArchive.GetSerializedPropertyChain(), /*Property*/nullptr) : nullptr)
+							{
+								// Rebuild the overridden info
+								OverriddenProperties->RestoreSubObjectOperation(EOverriddenPropertyOperation::Add, *ArrayOverriddenPropertyNode, AddedSubObject);
+							}
 						}
 					}
 				}
-
-				// If we were tagged as using external objects restore the externalize override state even if we didn't
-				// use it for serialization. 
-				// 
-				// For example, objects being reinstanced will pass through a non persistent archive during CopyPropertiesForUnrelatedObjects
-				// and this will lose the override state if we don't restore it here. 
-				if (bTaggedUsingExternalsObjects)
-				{
-					if (OverriddenProperties)
-					{
-						if (FOverriddenPropertyNode* ArrayOverriddenPropertyNode = OverriddenProperties ? OverriddenProperties->RestoreOverriddenPropertyOperation(EOverriddenPropertyOperation::Modified, UnderlyingArchive.GetSerializedPropertyChain(), /*Property*/nullptr) : nullptr)
-						{
-							OverriddenProperties->RestoreSubPropertyOperation(EOverriddenPropertyOperation::Externalized, *ArrayOverriddenPropertyNode, FOverriddenPropertyNodeID());
-						}
-					}
-				}
-			
-				// Restore overrides
-				for (int32 i = 0; i < ContainerOverrides.RemovedArchetypes.Num(); i++)
-				{
-					// Need to fetch the ArrayOverriddenPropertyNode every loop as the previous iteration might have reallocated the node.
-					if (FOverriddenPropertyNode* ArrayOverriddenPropertyNode = OverriddenProperties ? OverriddenProperties->RestoreOverriddenPropertyOperation(EOverriddenPropertyOperation::Modified, UnderlyingArchive.GetSerializedPropertyChain(), /*Property*/nullptr) : nullptr)
-					{
-						// Rebuild the overridden info
-						OverriddenProperties->RestoreSubObjectOperation(EOverriddenPropertyOperation::Remove, *ArrayOverriddenPropertyNode, ContainerOverrides.RemovedArchetypes[i]);
-					}
-				}
-				for (int32 i = 0; i < ContainerOverrides.Added.Num(); i++)
-				{
-					// Need to fetch the ArrayOverriddenPropertyNode every loop as the previous iteration might have reallocated the node.
-					if (FOverriddenPropertyNode* ArrayOverriddenPropertyNode = OverriddenProperties ? OverriddenProperties->RestoreOverriddenPropertyOperation(EOverriddenPropertyOperation::Modified, UnderlyingArchive.GetSerializedPropertyChain(), /*Property*/nullptr) : nullptr)
-					{
-						// Rebuild the overridden info
-						OverriddenProperties->RestoreSubObjectOperation(EOverriddenPropertyOperation::Add, *ArrayOverriddenPropertyNode, ContainerOverrides.Added[i]);
-					}
-				}
-
 			}
 		}
 		else
 		{
-			bool bUsingExternalObjects = bTaggedUsingExternalsObjects && bCouldUseExternalObjects;
-
 			// Container for temporarily tracking some indices
 			TArray<int32> RemovedIndices;
 			TArray<int32> AddedIndices;
 			TArray<int32> ShadowIndices;
 
+			// We filter out external objects if:
+			//	- We're an array of objects.
+			//	- We have the ExperimentalExternalObjects flag.
+			//	- We're writing to a persistent archive.
+			//	- We have at least one external entity object.
+			// For now, this will be considered as a full array replacement.
+			FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Inner);
+			const bool bFilterExternalObjects = ObjectProperty && HasAnyPropertyFlags(CPF_ExperimentalExternalObjects) && UnderlyingArchive.IsPersistent() && !UnderlyingArchive.HasAnyPortFlags(PPF_DuplicateForPIE);
+
 			bool bReplaceArray = !Defaults || !UnderlyingArchive.DoDelta() || UnderlyingArchive.IsTransacting();
 
 			if (!bReplaceArray)
 			{
+				const FObjectPropertyBase* InnerObjectProperty = CastField<FObjectPropertyBase>(Inner);
 				EOverriddenPropertyOperation ArrayOverrideOp = EOverriddenPropertyOperation::None;
 				FOverriddenPropertySet* OverriddenProperties = FOverridableSerializationLogic::GetOverriddenProperties();
 				if (OverriddenProperties)
@@ -574,8 +498,6 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 
 				if (!bReplaceArray)
 				{
-					FScriptArrayHelper DefaultsArrayHelper(this, Defaults);
-
 					if (FOverridableSerializationLogic::ShouldPropertyShadowSerializeSubObject(this))
 					{
 						const int32 ArrayNum = ArrayHelper.Num();
@@ -590,7 +512,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 
 					if (OverriddenProperties && ArrayOverrideOp != EOverriddenPropertyOperation::None)
 					{
-						auto FindObject = [InnerObjectProperty](const FOverriddenPropertyNodeID& ObjectToFind, FScriptArrayHelper& ArrayHelper) -> int32
+						auto FindObject = [InnerObjectProperty, bFilterExternalObjects](const FOverriddenPropertyNodeID& ObjectToFind, FScriptArrayHelper& ArrayHelper) -> int32
 						{
 							const int32 ArrayNum = ArrayHelper.Num();
 							for (int i = 0; i < ArrayNum; ++i)
@@ -606,6 +528,8 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 
 							return INDEX_NONE;
 						};
+
+						FScriptArrayHelper DefaultsArrayHelper(this, Defaults);
 
 						if (const FOverriddenPropertyNode* ArrayOverriddenPropertyNode = OverriddenProperties->GetOverriddenPropertyNode(UnderlyingArchive.GetSerializedPropertyChain()))
 						{
@@ -632,17 +556,16 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
  										if (Index != INDEX_NONE)
 										{
 											ShadowIndices.Remove(Index);
-											AddedIndices.Add(Index);
+
+											if (!bFilterExternalObjects || !InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(Index))->IsPackageExternal())
+											{
+												AddedIndices.Add(Index);												
+											}
 										}
 										else
 										{
 											UE_LOG(LogOverridableObject, VeryVerbose, TEXT("Unable to save added item %s"), *SubNode.GetNodeID().ToDebugString());
 										}
-										break;
-									}
-								case EOverriddenPropertyOperation::Externalized:
-									{
-										// nothing to do here
 										break;
 									}
 								default:
@@ -653,78 +576,51 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 						}
 					}
 				}
-
-				ContainerOverrides.ObjectsOperation = ArrayOverrideOp;
 			}
 
 			if (bReplaceArray)
 			{
-				if (bUsingExternalObjects)
-				{
-					// External objects always acquire their size on reload
-					int32 NumReplaced = 0;
-					FStructuredArchive::FArray ReplacedArray = Record.EnterArray(TEXT("Replaced"), NumReplaced);
-				}
-				else
-				{
-					int32 NumReplaced = ArrayHelper.Num();
-					FStructuredArchive::FArray ReplacedArray = Record.EnterArray(TEXT("Replaced"), NumReplaced);
+				int32 NumReplaced = ArrayHelper.Num();
+				FStructuredArchive::FArray ReplacedArray = Record.EnterArray(TEXT("Replaced"), NumReplaced);
 
-					for (int32 i = 0; i < NumReplaced; ++i)
-					{
-						SerializeContainerItem(ReplacedArray.EnterElement(), ArrayHelper.GetRawPtr(i));
-					}
+				for (int32 i = 0; i < NumReplaced; ++i)
+				{
+					SerializeContainerItem(ReplacedArray.EnterElement(), ArrayHelper.GetRawPtr(i));
 				}
 			}
 			else
 			{
+				int32 NumReplaced = INDEX_NONE;
+				Record.EnterArray(TEXT("Replaced"), NumReplaced);
+
+				checkf(Defaults, TEXT("Expecting overridable serialization to have defaults to compare to"));
 				FScriptArrayHelper DefaultsArrayHelper(this, Defaults);
 
-#if WITH_EDITOR		
-				if (bUsingExternalObjects)
+				int32 NumRemoved = RemovedIndices.Num();
+				FStructuredArchive::FArray RemovedArray = Record.EnterArray(TEXT("Removed"), NumRemoved);
+				for (int32 i : RemovedIndices)
 				{
-					// These are stored as external objects so we let the serialized object handle the storage 
-					// of the override info.
-					int32 NoOpReplaced = INDEX_NONE;
-					int32 NoOp = 0;
-					Record.EnterArray(TEXT("Replaced"), NoOpReplaced);
-					Record.EnterArray(TEXT("Removed"), NoOp);
-					Record.EnterArray(TEXT("Modified"), NoOp);
-					Record.EnterArray(TEXT("Shadowed"), NoOp);
-					Record.EnterArray(TEXT("Added"), NoOp);
+					SerializeContainerItem(RemovedArray.EnterElement(), DefaultsArrayHelper.GetRawPtr(i));
 				}
-				else
-#endif // WITH_EDITOR
-				{					
-					int32 NumReplaced = INDEX_NONE;
-					Record.EnterArray(TEXT("Replaced"), NumReplaced);
 
-					int32 NumRemoved = RemovedIndices.Num();
-					FStructuredArchive::FArray RemovedArray = Record.EnterArray(TEXT("Removed"), NumRemoved);
-					for (int32 i : RemovedIndices)
-					{
-						SerializeContainerItem(RemovedArray.EnterElement(), DefaultsArrayHelper.GetRawPtr(i));
-					}
+				// We should not have modified elements anymore but keeping for eventual support of modified values like struct
+				int32 NumModified = 0;
+				FStructuredArchive::FArray ModifiedArray = Record.EnterArray(TEXT("Modified"), NumModified);
 
-					// We should not have modified elements anymore but keeping for eventual support of modified values like struct
-					int32 NumModified = 0;
-					FStructuredArchive::FArray ModifiedArray = Record.EnterArray(TEXT("Modified"), NumModified);
+				// Support of subobject shadowed serialization
+				// Introduced from EUnrealEngineObjectUE5Version::OS_SUB_OBJECT_SHADOW_SERIALIZATION
+				int32 NumShadowed = ShadowIndices.Num();
+				FStructuredArchive::FArray ShadowedArray = Record.EnterArray(TEXT("Shadowed"), NumShadowed);
+				for (int32 i : ShadowIndices)
+				{
+					SerializeContainerItem(ShadowedArray.EnterElement(), ArrayHelper.GetRawPtr(i));
+				}
 
-					// Support of subobject shadowed serialization
-					// Introduced from EUnrealEngineObjectUE5Version::OS_SUB_OBJECT_SHADOW_SERIALIZATION
-					int32 NumShadowed = ShadowIndices.Num();
-					FStructuredArchive::FArray ShadowedArray = Record.EnterArray(TEXT("Shadowed"), NumShadowed);
-					for (int32 i : ShadowIndices)
-					{
-						SerializeContainerItem(ShadowedArray.EnterElement(), ArrayHelper.GetRawPtr(i));
-					}
-
-					int32 NumAdded = AddedIndices.Num();
-					FStructuredArchive::FArray AddedArray = Record.EnterArray(TEXT("Added"), NumAdded);
-					for (int32 i : AddedIndices)
-					{
-						SerializeContainerItem(AddedArray.EnterElement(), ArrayHelper.GetRawPtr(i));
-					}
+				int32 NumAdded = AddedIndices.Num();
+				FStructuredArchive::FArray AddedArray = Record.EnterArray(TEXT("Added"), NumAdded);
+				for (int32 i : AddedIndices)
+				{
+					SerializeContainerItem(AddedArray.EnterElement(), ArrayHelper.GetRawPtr(i));
 				}
 			}
 		}

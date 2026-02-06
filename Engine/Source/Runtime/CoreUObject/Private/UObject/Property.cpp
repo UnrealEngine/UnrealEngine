@@ -2029,22 +2029,7 @@ const TCHAR* FProperty::ImportSingleProperty( const TCHAR* Str, void* DestData, 
 							ArrayHelper.ExpandForIndex(Index);
 							break;
 						}
-						case EOverriddenPropertyOperation::Externalized:
-						{
-							checkf(ArrayProperty->Inner->HasAnyPropertyFlags(CPF_PersistentInstance), TEXT("Only instanced sub object is supporting externalized operation"));
-							const FObjectPropertyBase* InnerObjectProperty = CastFieldChecked<FObjectPropertyBase>(ArrayProperty->Inner);
 
-							if (Path)
-							{
-								FArchiveSerializedPropertyChain Chain = Path->ToSerializedPropertyChain();
-								if (FOverriddenPropertyNode* ArrayOverriddenPropertyNode = OverriddenProperties ? OverriddenProperties->RestoreOverriddenPropertyOperation(EOverriddenPropertyOperation::Modified, &Chain, /*Property*/nullptr) : nullptr)
-								{
-									OverriddenProperties->RestoreSubPropertyOperation(EOverriddenPropertyOperation::Externalized, *ArrayOverriddenPropertyNode, FOverriddenPropertyNodeID());
-								}
-							}
-
-							break;
-						}
 						default:
 							checkf(false, TEXT("Unsupported array operation while importing text"));
 							return nullptr;

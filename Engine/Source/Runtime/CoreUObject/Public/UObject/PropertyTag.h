@@ -66,7 +66,6 @@ public:
 	EPropertyTagSerializeType SerializeType = EPropertyTagSerializeType::Unknown;
 	EOverriddenPropertyOperation OverrideOperation; // Overridable serialization state reconstruction 
 	bool	bExperimentalOverridableLogic = false; // Remember if property had CPF_ExperimentalOverridableLogic when saved
-	TOptional<bool>	bExperimentalExternalObjects; // Remember if property had CPF_ExperimentalOverridableLogic|CPF_ExperimentalExternalObjects when saved and the object enabled serialization of external objects for that property
 
 	// Constructors.
 	FPropertyTag();

@@ -10,10 +10,8 @@
 #include "UObject/BlueprintsObjectVersion.h"
 #include "UObject/DebugSerializationFlags.h"
 #include "UObject/OverriddenPropertySet.h"
-#include "UObject/OverriddenObjectsExternalHandler.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
-#include "UObject/UObjectThreadContext.h"
 
 #ifndef UE_ENABLE_SERIALIZE_TAGGED_PROPERTY_TRACING
 #define UE_ENABLE_SERIALIZE_TAGGED_PROPERTY_TRACING 0
@@ -49,7 +47,6 @@ enum class EPropertyTagExtension : uint8
 	////////////////////////////////////////////////
 	// First extension group
 	OverridableInformation		= 0x02,
-	HasExternalsObjects			= 0x04,
 
 	//
 	// Add more extensions for the first group here
@@ -158,20 +155,6 @@ static EPropertyTagExtension CalculatePropertyExtensionFlags(FArchive& Underlyin
 		{
 			Tag.bExperimentalOverridableLogic = false;
 		}
-		
-		Tag.bExperimentalExternalObjects = false;
-#if WITH_EDITOR
-		if (Tag.GetProperty()->HasAllPropertyFlags(CPF_ExperimentalOverridableLogic|CPF_ExperimentalExternalObjects) && !UnderlyingArchive.IsCooking())
-		{
-			FUObjectSerializeContext* Context = FUObjectThreadContext::Get().GetSerializeContext();
-			if (Context->SerializedObject)
-			{
-				Tag.bExperimentalExternalObjects = FPropertyArrayExternalObjectHandler::Get().IsSavingExternal(Context->SerializedObject, Tag.GetProperty());
-			}
-			
-			PropertyTagExtensions |= EPropertyTagExtension::HasExternalsObjects;
-		}		
-#endif // WITH_EDITOR
 	}
 
 	return PropertyTagExtensions;
@@ -194,13 +177,6 @@ static void SerializePropertyExtensions(FStructuredArchive::FSlot Slot, EPropert
 	{
 		Slot << SA_ATTRIBUTE(TEXT("OverriddenPropertyOperation"), Tag.OverrideOperation);
 		Slot << SA_ATTRIBUTE(TEXT("ExperimentalOverridableLogic"), Tag.bExperimentalOverridableLogic);
-	}
-
-	if (EnumHasAnyFlags(PropertyTagExtensions, EPropertyTagExtension::HasExternalsObjects))
-	{
-		bool bValue = Tag.bExperimentalExternalObjects.Get(false);
-		Slot << SA_ATTRIBUTE(TEXT("ExperimentalExternalObjects"), bValue);
-		Tag.bExperimentalExternalObjects = bValue;
 	}
 }
 

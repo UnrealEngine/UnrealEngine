@@ -12,22 +12,6 @@
 
 COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogOverridableObject, Warning, All);
 
-struct FOverridableObjectArrayOverrides
-{	
-	COREUOBJECT_API FOverridableObjectArrayOverrides();
-
-	// Returned during loading
-	TArray<UObject*> Added;
-	TArray<UObject*> RemovedArchetypes; // Ptr to the Archetype of the removed object  
-	
-	// Objects that are present in the array (inherited from the archetype or wholly replaced) 
-	// and that are not the result of an Add/Remove  (see next enum for a specific interpretation)
-	TArray<UObject*> Objects; 
-	
-	// Indicates the override operation for the Objects in the previous array 
-	EOverriddenPropertyOperation ObjectsOperation;
-};
-
 struct FArchiveSerializedPropertyChain;
 
 struct FOverridableSerializationLogicInternalAdapter;
@@ -199,7 +183,6 @@ enum class EOverriddenPropertyOperation : uint8
 	Add,		/* this element was added in the container */
 	Remove,		/* this element was removed from the container */
 	SubObjectsShadowing, /* only used to serialize/collect the subobjects, this saved data can be skipped at loading unless loading a loose property or in a placeholder which will keep reference to subobjects */
-	Externalized, /* this indicates the elements are stored externally */
 };
 
 inline TOptional<EOverriddenPropertyOperation> GetOverriddenOperationFromString(const FString& OverriddenOperationString)
@@ -482,12 +465,6 @@ public:
 	 * @param PropertyIterator leading to the property that is changing, invalid iterator means it is the object itself that is changing
 	 * @param Data memory of the current property */
 	UE_API void OverrideProperty(FPropertyVisitorPath::Iterator PropertyIterator, const void* Data);
-
-	/**
-	 * Utility method that allows to indicate if an array property has its content externalized or not
-	 * @param Property The property in the set that is being externalized/internalized 
-	 * @param bExternal Indicate if the content will be stored externally */
-	UE_API void SetExternalizedOverriddenProperty(const FOverriddenPropertyNodeID& NodeID, bool bExternal);
 
 	/**
 	 * Handling and storing modification on a property of an object
