@@ -321,7 +321,7 @@ void SWebBrowser::LoadURL(FString NewURL)
 {
 	if (BrowserView.IsValid())
 	{
-		BrowserView->LoadURL(NewURL);
+		BrowserView->LoadURL(MoveTemp(NewURL));
 	}
 }
 
@@ -329,7 +329,7 @@ void SWebBrowser::LoadString(FString Contents, FString DummyURL)
 {
 	if (BrowserView.IsValid())
 	{
-		BrowserView->LoadString(Contents, DummyURL);
+		BrowserView->LoadString(MoveTemp(Contents), MoveTemp(DummyURL));
 	}
 }
 

@@ -312,7 +312,7 @@ void SWebBrowserView::LoadURL(FString NewURL)
 	AddressBarUrl = FText::FromString(NewURL);
 	if (BrowserWindow.IsValid())
 	{
-		BrowserWindow->LoadURL(NewURL);
+		BrowserWindow->LoadURL(MoveTemp(NewURL));
 	}
 }
 
@@ -320,7 +320,7 @@ void SWebBrowserView::LoadString(FString Contents, FString DummyURL)
 {
 	if (BrowserWindow.IsValid())
 	{
-		BrowserWindow->LoadString(Contents, DummyURL);
+		BrowserWindow->LoadString(MoveTemp(Contents), MoveTemp(DummyURL));
 	}
 }
 
