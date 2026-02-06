@@ -11,6 +11,7 @@
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/UObjectArchetypeHelper.h"
 #include "UObject/UObjectThreadContext.h"
+#include "UObject/OverriddenObjectsExternalHandler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OverriddenPropertySet)
 
@@ -1185,6 +1186,9 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 							{
 								AddedSubObjectOverriddenProperties->bWasAdded = true;
 							}
+#if WITH_EDITOR
+							FPropertyArrayExternalObjectHandler::Get().NotifyAdd(Owner, Property, AddedSubObject);
+#endif
 						}
 					}
 				};
@@ -1214,6 +1218,10 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 								{
 									RemovedSubObjectNode.SetOperation(EOverriddenPropertyOperation::Remove);
 								}
+
+#if WITH_EDITOR
+								FPropertyArrayExternalObjectHandler::Get().NotifyRemove(Owner, Property, RemovedSubObject, RemovedSubObjectArchetype);
+#endif
 							}
 							else
 							{
@@ -1231,6 +1239,10 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 									{
 										bNeedsCleanup = true;
 									}
+
+#if WITH_EDITOR
+									FPropertyArrayExternalObjectHandler::Get().NotifyRemove(Owner, Property, RemovedSubObject, nullptr);
+#endif
 								}
 								else
 								{
@@ -1746,6 +1758,26 @@ void FOverriddenPropertySet::OverrideProperty(FPropertyVisitorPath::Iterator Pro
 	NotifyPropertyChange(&RootNode, EPropertyNotificationType::PostEdit, PropertyIterator, EPropertyChangeType::Unspecified, Data, bNeedsCleanup);
 }
 
+void FOverriddenPropertySet::SetExternalizedOverriddenProperty(const FOverriddenPropertyNodeID& NodeID, bool bExternal)
+{	
+	FOverriddenPropertyNode& Node = RootNode.FindOrAddNode(NodeID);
+	FOverriddenPropertyNodeID ExternalizedID;
+
+	if (bExternal)
+	{
+		FOverriddenPropertyNode& ExternalizeNode = Node.FindOrAddNode(ExternalizedID);
+		ExternalizeNode.SetOperation(EOverriddenPropertyOperation::Externalized);
+	}
+	else
+	{
+		Node.RemoveSubPropertyNode(ExternalizedID);
+		if (Node.GetSubPropertyNodes().Num() == 0)
+		{
+			Node.SetOperation(EOverriddenPropertyOperation::None);
+		}
+	}
+}
+
 void FOverriddenPropertySet::NotifyPropertyChange(const EPropertyNotificationType Notification, FPropertyVisitorPath::Iterator PropertyIterator, const EPropertyChangeType::Type ChangeType, const void* Data)
 {
 	bool bNeedsCleanup = false;
@@ -1985,6 +2017,11 @@ const FOverriddenPropertyNode* FOverriddenPropertySet::GetOverriddenPropertyNode
 	}
 
 	return OverriddenPropertyNode;
+}
+
+FOverridableObjectArrayOverrides::FOverridableObjectArrayOverrides() :
+	ObjectsOperation(EOverriddenPropertyOperation::None)
+{
 }
 
 FScopedPropertyValue::FScopedPropertyValue(FProperty* InProperty)
