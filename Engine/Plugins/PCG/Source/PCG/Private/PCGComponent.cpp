@@ -1715,8 +1715,6 @@ void UPCGComponent::OnUnregister()
 			Subsystem->CancelGeneration(this);
 		}
 
-		Subsystem->GetOnPCGSourceUnregistered().Broadcast(IsValidChecked(this) ? this : nullptr);
-
 		// Always unregister here if we are being unloaded (we are not being re-registered)
 		if (bUnregisteredThroughLoading)
 		{

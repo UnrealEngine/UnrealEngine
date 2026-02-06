@@ -2263,6 +2263,10 @@ bool UPCGSubsystem::RemapExecutionSource(const IPCGGraphExecutionSource* InOldEx
 
 void UPCGSubsystem::UnregisterExecutionSource(IPCGGraphExecutionSource* InExecutionSource, bool bForce)
 {
+#if WITH_EDITOR
+	GetOnPCGSourceUnregistered().Broadcast(InExecutionSource);
+#endif
+
 	return TrackingManager->UnregisterExecutionSource(InExecutionSource, bForce);
 }
 
