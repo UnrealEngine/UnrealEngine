@@ -920,6 +920,7 @@ void FShadowSceneRenderer::RenderVirtualShadowMapProjectionMaskBits(
 		IsVSMOnePassProjectionEnabled(SceneRenderer.ViewFamily.EngineShowFlags) &&
 		bNeedVSMOnePassProjection;
 
+	HairTransmittanceMaskBits.Empty();
 	if (bShouldUseVirtualShadowMapOnePassProjection)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "VirtualShadowMapProjectionMaskBits");
@@ -953,7 +954,7 @@ void FShadowSceneRenderer::RenderVirtualShadowMapProjectionMaskBits(
 					VirtualShadowMapMaskBitsHairStrands);
 
 				// Transmittance bits
-				HairTransmittanceMaskBits = RenderHairStrandsOnePassTransmittanceMask(GraphBuilder, View, ViewIndex, VirtualShadowMapMaskBitsHairStrands, VirtualShadowMapArray).TransmittanceMask;
+				HairTransmittanceMaskBits.Add(RenderHairStrandsOnePassTransmittanceMask(GraphBuilder, View, ViewIndex, VirtualShadowMapMaskBitsHairStrands, VirtualShadowMapArray).TransmittanceMask);
 			}
 		}
 	}
@@ -961,7 +962,6 @@ void FShadowSceneRenderer::RenderVirtualShadowMapProjectionMaskBits(
 	{
 		VirtualShadowMapMaskBits = nullptr;//Dummy;
 		VirtualShadowMapMaskBitsHairStrands = nullptr;//Dummy;
-		HairTransmittanceMaskBits = nullptr; //Dummy
 	}
 }
 
