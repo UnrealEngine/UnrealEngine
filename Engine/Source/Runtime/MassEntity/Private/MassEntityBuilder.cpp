@@ -430,7 +430,7 @@ bool FEntityBuilder::AppendDataFromEntity(const FMassEntityHandle SourceEntityHa
 			CA_ASSUME(SparseElementType);
 			const FConstStructView FragmentInstance = EntityManager->GetSparseElementDataForEntity(SparseElementType, SourceEntityHandle);
 
-			if (Composition.GetElementsBitSet().GetAtIndex(*It))
+			if (Composition.GetElementsBitSet().IsBitSet(*It))
 			{
 				// it's possible there's an instance in Fragments already
 				FInstancedStruct* ExistingStruct = Fragments.FindByPredicate([&SparseElementType](const FInstancedStruct& Element)

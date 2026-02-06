@@ -295,7 +295,7 @@ struct FMassRawEntityInChunkData
 	bool operator==(const FMassRawEntityInChunkData & Other) const;
 
 	uint8* const ChunkRawMemory = nullptr;
-	const int32 IndexWithinChunk = INDEX_NONE;;
+	const int32 IndexWithinChunk = INDEX_NONE;
 };
 
 //-----------------------------------------------------------------------------

@@ -726,7 +726,7 @@ struct FMassFragmentRequirements
 	bool HasLinkedEntityRequirements() const;
 
 	/**
-	 * Note that DoesArchetypeMatchRequirements functions to not check sparse elements. Sparse elements are not
+	 * Note that DoesArchetypeMatchRequirements functions do not check sparse elements. Sparse elements are not
 	 * a part of immutable composition of a given archetype and can change at runtime, and as such cannot be used
 	 * for filtering archetypes when the results of that filtering get cached (like in FMassEntityQuery)
 	 */

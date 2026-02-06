@@ -1198,15 +1198,6 @@ public:
 	}
 
 	/**
-	 * Checks whether the bitset has a bit set at Index.
-	 * Indices past the end of the bitset are handled seamlessly (returning false).
-	 */
-	bool GetAtIndex(const int32 Index) const
-	{
-		return (Index >=0) && StructTypesBitArray.Contains(Index);
-	}
-
-	/**
 	 * Performs a union operation with another bitset.
 	 * @param Other - The other bitset to combine with.
 	 * @return A new bitset representing the union.
