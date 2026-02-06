@@ -1489,11 +1489,6 @@ DECLARE_GPU_STAT(TemporalSuperResolution);
 
 } //! namespace
 
-bool ComposeSeparateTranslucencyInTSR(const FViewInfo& View)
-{
-	return true;
-}
-
 float GetTSRExposureOffsetFactor()
 {
 	float TSRExposureOffsetFactor = FMath::Pow(2.0f, 
