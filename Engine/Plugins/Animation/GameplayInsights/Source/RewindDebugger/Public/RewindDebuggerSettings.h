@@ -82,7 +82,7 @@ public:
 	FString DebugTargetActor;
 	
 	/** Get Mutable CDO of URewindDebuggerSettings */
-	static URewindDebuggerSettings & Get();
+	UE_API static URewindDebuggerSettings & Get();
 
 private:
 	/** Default Data Transport for Game Servers - Used to change the transport mode for the trace data. This is not saved in the config by design */
