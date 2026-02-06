@@ -1228,7 +1228,7 @@ namespace UnrealBuildTool
 			// Check if this module is invalid for the current target, based on Module attributes
 			if (Rules.CppCompileWarningSettings.ModuleUnsupportedWarningLevel != WarningLevel.Off)
 			{
-				if (!ModuleRules.IsValidForTarget(Rules.GetType(), Rules.Target, out string? InvalidReason))
+				if (!ModuleRules.IsValidForTarget(Rules, Rules.Target, out string? InvalidReason))
 				{
 					if (Rules.CppCompileWarningSettings.ModuleUnsupportedWarningLevel == WarningLevel.Warning)
 					{

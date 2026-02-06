@@ -1853,6 +1853,44 @@ namespace UnrealBuildTool
 			return true;
 		}
 
+		internal static bool IsValidForTarget(ModuleRules module, ReadOnlyTargetRules targetRules, [NotNullWhen(false)] out string? invalidReason)
+		{
+			// Additional checks for game/client/server based on module file path
+			if (targetRules.Type != TargetType.Editor && targetRules.Type != TargetType.Program)
+			{
+				// Check if a module is set as non-redistributable
+				if (targetRules.Configuration == UnrealTargetConfiguration.Shipping && targetRules.bCheckLicenseViolations && module.IsRedistributableOverride == false)
+				{
+					invalidReason = $"Target type '{targetRules.Type}' Configuration '{targetRules.Configuration}' and IsRedistributableOverride=false";
+					return false;
+				}
+
+				foreach (DirectoryReference ExtensionDir in Unreal.GetExtensionDirs(Unreal.EngineDirectory))
+				{
+					// Check if an engine Developer module is referenced
+					if (targetRules.Configuration == UnrealTargetConfiguration.Shipping && targetRules.bCheckLicenseViolations && module.IsRedistributableOverride == null)
+					{
+						DirectoryReference SourceDeveloperDir = DirectoryReference.Combine(ExtensionDir, "Source/Developer");
+						if (module.File.IsUnderDirectory(SourceDeveloperDir))
+						{
+							invalidReason = $"Non-Redistributable (rules file located under '{SourceDeveloperDir.MakeRelativeTo(Unreal.RootDirectory)}')";
+							return false;
+						}
+					}
+
+					// Check if an engine Editor module is referenced
+					DirectoryReference SourceEditorDir = DirectoryReference.Combine(ExtensionDir, "Source/Editor");
+					if (module.File.IsUnderDirectory(SourceEditorDir))
+					{
+						invalidReason = $"Editor module for target type '{targetRules.Type}' (rules file located under '{SourceEditorDir.MakeRelativeTo(Unreal.RootDirectory)}')";
+						return false;
+					}
+				}
+			}
+
+			return IsValidForTarget(module.GetType(), targetRules, out invalidReason);
+		}
+
 		/// <summary>
 		/// Determines if this module can be precompiled for the current target.
 		/// </summary>

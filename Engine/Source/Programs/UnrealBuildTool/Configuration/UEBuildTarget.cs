@@ -3402,8 +3402,7 @@ namespace UnrealBuildTool
 				// Check the distribution level of all binaries based on the dependencies they have
 				if (ProjectFile == null && !Rules.bLegalToDistributeBinary)
 				{
-					List<DirectoryReference> RootDirectories = new List<DirectoryReference>();
-					RootDirectories.Add(Unreal.EngineDirectory);
+					List<DirectoryReference> RootDirectories = [Unreal.EngineDirectory];
 					DirectoryReference? ProjectDir = DirectoryReference.FromFile(ProjectFile);
 					if (ProjectDir != null)
 					{
@@ -3428,10 +3427,10 @@ namespace UnrealBuildTool
 						throw new BuildException("Unable to create binaries in less restricted locations than their input files.");
 					}
 				}
-
-				// Check for linking against modules prohibited by the EULA
-				CheckForEULAViolation(Logger);
 			}
+
+			// Check for referencing modules prohibited by the EULA
+			CheckForEULAViolation(Logger);
 
 			// Add all the plugins to be tracked
 			foreach (FileReference PluginFile in PluginsBase.EnumeratePlugins(ProjectFile))
