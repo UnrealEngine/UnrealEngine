@@ -246,7 +246,7 @@ namespace Chaos
 			const T SupportBSimd = VectorAdd(VectorQuaternionRotateVector(Rotation, SupportBLocalSimd), Translation);
 			const T WSimd = VectorSubtract(SupportASimd, SupportBSimd);
 
-			if (VectorMaskBits(VectorCompareGT(VectorDot3(V, WSimd), Inflation)))
+			if (::VectorMaskBits(VectorCompareGT(VectorDot3(V, WSimd), Inflation)))
 			{
 				return false;
 			}
@@ -256,11 +256,11 @@ namespace Chaos
 			V = VectorSimplexFindClosestToOrigin<T, false>(SimplexSimd, NumVerts, BarycentricSimd, nullptr, nullptr);
 
 			const T NewDist2Simd = VectorDot3(V, V);
-			bNearZero = VectorMaskBits(VectorCompareLT(NewDist2Simd, Inflation2)) != 0;
+			bNearZero = ::VectorMaskBits(VectorCompareLT(NewDist2Simd, Inflation2)) != 0;
 
 			//as simplices become degenerate we will stop making progress. This is a side-effect of precision, in that case take V as the current best approximation
 			//question: should we take previous v in case it's better?
-			bool bMadeProgress = VectorMaskBits(VectorCompareLT(NewDist2Simd, PrevDist2Simd)) != 0;
+			bool bMadeProgress = ::VectorMaskBits(VectorCompareLT(NewDist2Simd, PrevDist2Simd)) != 0;
 			bTerminate = bNearZero || !bMadeProgress;
 			PrevDist2Simd = NewDist2Simd;
 
@@ -341,7 +341,7 @@ namespace Chaos
 
 			VectorRegister4Float VDotW = VectorDot3(V, W);
 
-			if (VectorMaskBits(VectorCompareGT(VDotW, InflationSimd)))
+			if (::VectorMaskBits(VectorCompareGT(VDotW, InflationSimd)))
 			{
 				return false;
 			}
@@ -351,11 +351,11 @@ namespace Chaos
 			V = VectorSimplexFindClosestToOrigin<VectorRegister4Float, false>(Simplex, NumVerts, Barycentric, nullptr, nullptr);
 			const VectorRegister4Float NewDist2 = VectorDot3(V, V);
 			
-			bNearZero = static_cast<bool>(VectorMaskBits(VectorCompareGT(Inflation2Simd, NewDist2)));
+			bNearZero = static_cast<bool>(::VectorMaskBits(VectorCompareGT(Inflation2Simd, NewDist2)));
 
 			//as simplices become degenerate we will stop making progress. This is a side-effect of precision, in that case take V as the current best approximation
 			//question: should we take previous v in case it's better?
-			const bool bMadeProgress = static_cast<bool>(VectorMaskBits(VectorCompareGT(PrevDist2, NewDist2)));
+			const bool bMadeProgress = static_cast<bool>(::VectorMaskBits(VectorCompareGT(PrevDist2, NewDist2)));
 			bTerminate = bNearZero || !bMadeProgress;
 
 			PrevDist2 = NewDist2;
@@ -1681,12 +1681,12 @@ namespace Chaos
 
 			T VDotWGTInflationSimd = VectorCompareGT(VDotW, Inflation);
 
-			if (VectorMaskBits(VDotWGTInflationSimd))
+			if (::VectorMaskBits(VDotWGTInflationSimd))
 			{
 				const T VDotRayDir = VectorDot3(V, RayDir);
 				T VDotRayDirGEZero = VectorCompareGE(VDotRayDir, TVectorZero<T>());
 
-				if (VectorMaskBits(VDotRayDirGEZero))
+				if (::VectorMaskBits(VDotRayDirGEZero))
 				{
 					return false;
 				}
@@ -1695,10 +1695,10 @@ namespace Chaos
 				// @todo(ccaulfield): this can still overflow - the comparisons against zero above should be changed (though not sure to what yet)
 				Lambda = VectorSubtract(Lambda, VectorDivide(VectorSubtract(VDotW, Inflation), VDotRayDir));
 				T LambdaGTPreLambda = VectorCompareGT(Lambda, PreLambda);
-				if (VectorMaskBits(LambdaGTPreLambda))
+				if (::VectorMaskBits(LambdaGTPreLambda))
 				{
 					T LambdaGTRayLength = VectorCompareGT(Lambda, RayLengthSimd);
-					if (VectorMaskBits(LambdaGTRayLength))
+					if (::VectorMaskBits(LambdaGTRayLength))
 					{
 						return false;
 					}
@@ -1724,11 +1724,11 @@ namespace Chaos
 				Simplex[NumVerts++] = W;	//this is really X - P which is what we need for simplex computation
 			}
 
-			if (bInflatedCloseEnough && VectorMaskBits(VectorCompareGE(VDotW, TVectorZero<T>())))
+			if (bInflatedCloseEnough && ::VectorMaskBits(VectorCompareGE(VDotW, TVectorZero<T>())))
 			{
 				//Inflated shapes are close enough, but we want MTD so we need to find closest point on core shape
 				const T VDotW2 = VectorDot3(VDotW, VDotW);
-				bCloseEnough = static_cast<bool>(VectorMaskBits(VectorCompareGE(VectorAdd(Eps2Simd, VDotW), GJKPreDist2)));
+				bCloseEnough = static_cast<bool>(::VectorMaskBits(VectorCompareGE(VectorAdd(Eps2Simd, VDotW), GJKPreDist2)));
 			}
 
 			if (!bCloseEnough)
@@ -1737,13 +1737,13 @@ namespace Chaos
 				V = VectorSimplexFindClosestToOrigin<T>(Simplex, NumVerts, Barycentric, As, Bs);
 
 				T NewDist2 = VectorDot3(V, V);	//todo: relative error
-				bCloseEnough = static_cast<bool>(VectorMaskBits(VectorCompareGT(Inflation2Simd, NewDist2)));
-				bDegenerate = static_cast<bool>(VectorMaskBits(VectorCompareGE(NewDist2, GJKPreDist2)));
+				bCloseEnough = static_cast<bool>(::VectorMaskBits(VectorCompareGT(Inflation2Simd, NewDist2)));
+				bDegenerate = static_cast<bool>(::VectorMaskBits(VectorCompareGE(NewDist2, GJKPreDist2)));
 				GJKPreDist2 = NewDist2;
 
 				if (bComputeMTD && bCloseEnough)
 				{
-					const T LambdaEqZero = VectorCompareEQ(Lambda, TVectorZero<T>());
+					const T LambdaEqZero = ::VectorCompareEQ(Lambda, TVectorZero<T>());
 					const T InGJKPreDist2GTEps2 = VectorCompareGT(GJKPreDist2, Eps2Simd);
 					const T Inflation22GTEps2 = VectorCompareGT(Inflation2Simd, Eps2Simd);
 
@@ -1757,7 +1757,7 @@ namespace Chaos
 					//	bCloseEnough = false;
 					//	bInflatedCloseEnough = true;
 					//}
-					bInflatedCloseEnough = static_cast<bool>(VectorMaskBits(IsInflatCloseEnough)) && Is4GTNumVerts;
+					bInflatedCloseEnough = static_cast<bool>(::VectorMaskBits(IsInflatCloseEnough)) && Is4GTNumVerts;
 					bCloseEnough = !bInflatedCloseEnough;
 				}
 			}
@@ -1831,7 +1831,7 @@ namespace Chaos
 				GJKClosestB = Bs[0];
 			}
 
-			if (VectorMaskBits(IsDone))
+			if (::VectorMaskBits(IsDone))
 			{
 				const T ClosestBInA = VectorAdd(StartPoint, GJKClosestB);
 				const T InGJKPreDist = VectorSqrt(GJKPreDist2);

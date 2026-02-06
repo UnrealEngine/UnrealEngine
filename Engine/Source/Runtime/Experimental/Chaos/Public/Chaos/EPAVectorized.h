@@ -33,7 +33,7 @@ struct VectorTEPAEntry
 
 	FORCEINLINE bool operator>(const VectorTEPAEntry& Other) const
 	{
-		return static_cast<bool>(VectorMaskBits(VectorCompareGT(Distance, Other.Distance)));
+		return static_cast<bool>(::VectorMaskBits(VectorCompareGT(Distance, Other.Distance)));
 	}
 
 	FORCEINLINE_DEBUGGABLE bool Initialize(const VectorRegister4Float* VerticesA, const VectorRegister4Float* VerticesB, int32 InIdx0, int32 InIdx1, int32 InIdx2, const TVector<int32, 3>& InAdjFaces, const TVector<int32, 3>& InAdjEdges)
@@ -48,7 +48,7 @@ struct VectorTEPAEntry
 		const VectorRegister4Float NormLenSq = VectorDot3(Norm, Norm);
 		constexpr VectorRegister4Float Eps = MakeVectorRegisterFloatConstant(1e-4f, 1e-4f, 1e-4f, 1e-4f);
 		const VectorRegister4Float EpsGTNormLenSq = VectorCompareGT(Eps, NormLenSq);
-		if (VectorMaskBits(EpsGTNormLenSq))
+		if (::VectorMaskBits(EpsGTNormLenSq))
 		{
 			return false;
 		}
@@ -141,7 +141,7 @@ struct VectorTEPAEntry
 
 		const VectorRegister4Float IsFalse = VectorBitwiseOr(IsFalse1, IsFalse2);
 
-		return !static_cast<bool>(VectorMaskBits(IsFalse));
+		return !static_cast<bool>(::VectorMaskBits(IsFalse));
 	}
 };
 template <typename SupportALambda, typename SupportBLambda >
@@ -166,7 +166,7 @@ bool VectorInitializeEPA(TArray<VectorRegister4Float>& VertsA, TArray<VectorRegi
 
 		const VectorRegister4Float IsDist1GEDist0 = VectorCompareGE(Dist1, Dist0);
 
-		if (VectorMaskBits(IsDist1GEDist0))
+		if (::VectorMaskBits(IsDist1GEDist0))
 		{
 			VertsA.Add(A1);
 			VertsB.Add(B1);
@@ -199,7 +199,7 @@ bool VectorInitializeEPA(TArray<VectorRegister4Float>& VertsA, TArray<VectorRegi
 
 		constexpr VectorRegister4Float Eps = MakeVectorRegisterFloatConstant(1e-4f, 1e-4f, 1e-4f, 1e-4f);
 		const VectorRegister4Float Valid = VectorCompareGT(VectorDot3(Dir, Dir),  Eps);
-		if (VectorMaskBits(Valid))	//two verts given are distinct
+		if (::VectorMaskBits(Valid))	//two verts given are distinct
 		{
 			// return MakeVectorRegisterFloatFromDouble(LoadFloat3(Center));
 			const VectorRegister4Float DirAbs = VectorAbs(Dir);
@@ -303,7 +303,7 @@ bool VectorInitializeEPA(TArray<VectorRegister4Float>& VertsA, TArray<VectorRegi
 			MaxSignedDistance = VectorSelect(AbsDistGTMax, Entry.Distance, MaxSignedDistance);
 		}
 		VectorRegister4Float MaxSignedDistanceNeg = VectorCompareGT(VectorZero(), MaxSignedDistance);
-		if (VectorMaskBits(MaxSignedDistanceNeg))
+		if (::VectorMaskBits(MaxSignedDistanceNeg))
 		{
 			for (VectorTEPAEntry& Entry : OutEntries)
 			{
@@ -336,7 +336,7 @@ FORCEINLINE_DEBUGGABLE void VectorEPAComputeVisibilityBorder(TEPAWorkingArray<Ve
 		VectorTEPAEntry& Entry = Entries[FloodEntry.EntryIdx];
 		if (!Entry.bObsolete)
 		{
-			if (VectorMaskBits(VectorCompareLE(Entry.DistanceToPlane(W), Eps)))
+			if (::VectorMaskBits(VectorCompareLE(Entry.DistanceToPlane(W), Eps)))
 			{
 				//W can't see this triangle so mark the edge as a border
 				OutBorderEdges.Add(FloodEntry);
@@ -385,10 +385,10 @@ FORCEINLINE_DEBUGGABLE void VectorComputeEPAResults(const VectorRegister4Float* 
 	constexpr VectorRegister4Float Eps = MakeVectorRegisterFloatConstant(EpsFloat, EpsFloat, EpsFloat, EpsFloat);
 
 	// @todo(chaos): pass in epsilon? Does it need to match anything in GJK?
-	if (VectorMaskBits(VectorCompareGT(Eps, OutPenetration)))	//if closest point is on the origin (edge case when surface is right on the origin)
+	if (::VectorMaskBits(VectorCompareGT(Eps, OutPenetration)))	//if closest point is on the origin (edge case when surface is right on the origin)
 	{
 		OutDir = Entry.PlaneNormal;	//just fall back on plane normal
-		if (VectorMaskBits(VectorCompareGT(VectorZero(), Entry.Distance)))
+		if (::VectorMaskBits(VectorCompareGT(VectorZero(), Entry.Distance)))
 		{
 			OutPenetration = VectorNegate(OutPenetration); // We are a bit outside of the shape so penetration is negative
 		}
@@ -396,7 +396,7 @@ FORCEINLINE_DEBUGGABLE void VectorComputeEPAResults(const VectorRegister4Float* 
 	else
 	{
 		OutDir = VectorDivide(OutDir, OutPenetration);
-		if (VectorMaskBits(VectorCompareGT(VectorZero(), Entry.Distance)))
+		if (::VectorMaskBits(VectorCompareGT(VectorZero(), Entry.Distance)))
 		{
 			//The origin is on the outside, so the direction is reversed
 			OutDir = VectorNegate(OutDir);
@@ -448,7 +448,7 @@ EEPAResult VectorEPA(TArray<VectorRegister4Float>& VertsABuffer, TArray<VectorRe
 	TEPAWorkingArray<int32> Queue;
 	for(int32 Idx = 0; Idx < Entries.Num(); ++Idx)
 	{
-		const bool bIsZeroGTDist = static_cast<bool>(VectorMaskBits(VectorCompareGE(VectorZero(), Entries[Idx].Distance)));
+		const bool bIsZeroGTDist = static_cast<bool>(::VectorMaskBits(VectorCompareGE(VectorZero(), Entries[Idx].Distance)));
 		//ensure(Entries[Idx].Distance > -Eps);
 		// Entries[Idx].Distance <= 0.0f is true if the origin is a bit out of the polytope (we need to support this case for robustness)
 		if(bIsZeroGTDist || Entries[Idx].IsOriginProjectedInside(VertsABuffer.GetData(), VertsBBuffer.GetData(), OriginInsideEps))
@@ -493,7 +493,7 @@ EEPAResult VectorEPA(TArray<VectorRegister4Float>& VertsABuffer, TArray<VectorRe
 			continue;
 		}
 
-		if (VectorMaskBits(VectorCompareGT(Entry.Distance, UpperBound)))
+		if (::VectorMaskBits(VectorCompareGT(Entry.Distance, UpperBound)))
 		{
 			ResultStatus = EEPAResult::Ok;
 			break;
@@ -518,7 +518,7 @@ EEPAResult VectorEPA(TArray<VectorRegister4Float>& VertsABuffer, TArray<VectorRe
 		// In this case the upper bound will be negative, at which point we should just exit. 
 		const VectorRegister4Float UpperBoundTolerance = VectorAdd(VectorMultiply(OnePlusRelativeEps, VectorAbs(LowerBound)), SmallFloatEps);
 		const VectorRegister4Float UpperBoundLEUpperBoundTolerance = VectorCompareLE(UpperBound, UpperBoundTolerance);
-		if (VectorMaskBits(UpperBoundLEUpperBoundTolerance))
+		if (::VectorMaskBits(UpperBoundLEUpperBoundTolerance))
 		{
 			ResultStatus = EEPAResult::Ok;
 			LastEntry = Entry;
@@ -526,7 +526,7 @@ EEPAResult VectorEPA(TArray<VectorRegister4Float>& VertsABuffer, TArray<VectorRe
 		}
 
 		const VectorRegister4Float LowGTUp = VectorCompareGT(LowerBound, UpperBound);
-		if (VectorMaskBits(LowGTUp))
+		if (::VectorMaskBits(LowGTUp))
 		{
 			//we cannot get any better than what we saw, so just return previous face
 			ResultStatus = EEPAResult::Ok;
@@ -582,10 +582,10 @@ EEPAResult VectorEPA(TArray<VectorRegister4Float>& VertsABuffer, TArray<VectorRe
 				// However these Entries still have good normals, and needs to be included to prevent
 				// this exiting with very deep penetration results
 				
-				if (bValidTri && VectorMaskBits(VectorCompareGE(UpperBound, NewEntry.Distance)))
+				if (bValidTri && ::VectorMaskBits(VectorCompareGE(UpperBound, NewEntry.Distance)))
 				{
 					// NewEntry.Distance <= 0.0f is if the origin is a bit out of the polytope
-					if (VectorMaskBits(VectorCompareGE(VectorZero(), NewEntry.Distance))|| NewEntry.IsOriginProjectedInside(VertsABuffer.GetData(), VertsBBuffer.GetData(), OriginInsideEps))
+					if (::VectorMaskBits(VectorCompareGE(VectorZero(), NewEntry.Distance))|| NewEntry.IsOriginProjectedInside(VertsABuffer.GetData(), VertsBBuffer.GetData(), OriginInsideEps))
 					{
 						Queue.Add(NewIdx);
 						bQueueDirty = true;
