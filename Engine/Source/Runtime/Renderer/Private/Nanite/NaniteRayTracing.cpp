@@ -394,6 +394,9 @@ namespace Nanite
 		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingAllocateClusterCS, FNaniteGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FAllocateClustersRequest>, AllocateClustersRequests)
+			SHADER_PARAMETER(uint32, NumAllocateClustersRequests)
+
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CLASSizes)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<GPU_VIRTUAL_ADDRESS>, CLASAddresses)
 			SHADER_PARAMETER(uint32, NumCLAS)
@@ -409,7 +412,6 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<GPU_VIRTUAL_ADDRESS>, RWSrcAddresses)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<GPU_VIRTUAL_ADDRESS>, RWDstAddresses)
 
-			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FClusterStreamOutRequest>, StreamOutRequests)
 			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PageToCLASData)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWCLASData)
 		END_SHADER_PARAMETER_STRUCT()
@@ -444,6 +446,9 @@ namespace Nanite
 		SHADER_USE_PARAMETER_STRUCT(FNaniteRayTracingFreeClusterCS, FNaniteGlobalShader);
 
 		BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FFreeClustersRequest>, FreeClustersRequests)
+			SHADER_PARAMETER(uint32, NumFreeClustersRequests)
+
 			SHADER_PARAMETER(uint32, NumCLAS)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<int>, RWAllocator)
@@ -451,8 +456,6 @@ namespace Nanite
 			SHADER_PARAMETER(uint32, PoolSize)
 			SHADER_PARAMETER(uint32, CLASBufferSize)
 
-			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FClusterStreamOutRequest>, StreamOutRequests)
-			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PageToCLASData)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWCLASData)
 		END_SHADER_PARAMETER_STRUCT()
 
@@ -2014,30 +2017,48 @@ namespace Nanite
 
 		// Upload cluster stream out request buffer
 
-		FRDGBufferRef RequestBuffer = nullptr;
+		FRDGBufferRef StreamOutRequestBuffer = nullptr;
+		FRDGBufferRef AllocateClustersRequestBuffer = nullptr;
 
 		{
-			FRDGUploadData<FClusterStreamOutRequest> UploadData(GraphBuilder, NumInstalledClusters);
+			FRDGUploadData<FClusterStreamOutRequest> StreamOutUploadData(GraphBuilder, NumInstalledClusters);
+			FRDGUploadData<FAllocateClustersRequest> AllocateClustersUploadData(GraphBuilder, PendingInstalledPages.Num());
 
-			uint32 Index = 0;
+			uint32 StreamOutIndex = 0;
+			uint32 AllocateClustersIndex = 0;
+
+			uint32 NumInstalledClustersTmp = 0;
 
 			for (FPageInfo& PageInfo : PendingInstalledPages)
 			{
 				for (uint32 ClusterIndex = 0; ClusterIndex < PageInfo.NumClusters; ++ClusterIndex)
 				{
-					FClusterStreamOutRequest& Request = UploadData[Index];
+					FClusterStreamOutRequest& Request = StreamOutUploadData[StreamOutIndex];
 					Request.GPUPageIndex = PageInfo.GPUPageIndex;
 					Request.ClusterIndex = ClusterIndex;
-					Request.VertexBufferOffset = Index * NANITE_MAX_CLUSTER_VERTICES * 3 * sizeof(float);
-					Request.IndexBufferOffset = Index * NANITE_MAX_CLUSTER_TRIANGLES * 3 * sizeof(uint32);
-					Request.GeometryIndexAndFlagsBufferOffset = Index * NANITE_MAX_CLUSTER_TRIANGLES * sizeof(uint32);
+					Request.VertexBufferOffset = StreamOutIndex * NANITE_MAX_CLUSTER_VERTICES * 3 * sizeof(float);
+					Request.IndexBufferOffset = StreamOutIndex * NANITE_MAX_CLUSTER_TRIANGLES * 3 * sizeof(uint32);
+					Request.GeometryIndexAndFlagsBufferOffset = StreamOutIndex * NANITE_MAX_CLUSTER_TRIANGLES * sizeof(uint32);
 					Request.SegmentMappingOffset = SegmentMappingOffsets[PageInfo.RuntimeResourceID];
 
-					++Index;
+					++StreamOutIndex;
 				}
+
+				check(InstalledPages.Contains(PageInfo.GPUPageIndex));
+				FInstalledPage& InstalledPage = *InstalledPages.Find(PageInfo.GPUPageIndex);
+
+				FAllocateClustersRequest& Request = AllocateClustersUploadData[AllocateClustersIndex];
+				Request.BaseCLASIndex = NumInstalledClustersTmp;
+				Request.BaseCLASDataIndex = InstalledPage.BaseIndex;
+				Request.NumClusters = InstalledPage.NumClusters;
+
+				++AllocateClustersIndex;
+
+				NumInstalledClustersTmp += PageInfo.NumClusters;
 			}
 
-			RequestBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.RequestBuffer"), UploadData);
+			StreamOutRequestBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.StreamOutRequestBuffer"), StreamOutUploadData);
+			AllocateClustersRequestBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.AllocateClustersRequestBuffer"), AllocateClustersUploadData);
 		}
 
 		// Stream out cluster data from installed pages into VB/IB
@@ -2097,7 +2118,7 @@ namespace Nanite
 			GraphBuilder,
 			ShaderMap,
 			NumInstalledClusters,
-			RequestBuffer,
+			StreamOutRequestBuffer,
 			ClusterVertexBuffer,
 			MaxNumVertices,
 			ClusterIndexBuffer,
@@ -2196,6 +2217,8 @@ namespace Nanite
 
 		{
 			FNaniteRayTracingAllocateClusterCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingAllocateClusterCS::FParameters>();
+			PassParameters->AllocateClustersRequests = GraphBuilder.CreateSRV(AllocateClustersRequestBuffer);
+			PassParameters->NumAllocateClustersRequests = PendingInstalledPages.Num();
 			PassParameters->CLASSizes = GraphBuilder.CreateSRV(CLASSizesBuffer);
 			PassParameters->CLASAddresses = GraphBuilder.CreateSRV(CLASAddressesBuffer);
 			PassParameters->NumCLAS = NumInstalledClusters;
@@ -2207,7 +2230,6 @@ namespace Nanite
 			PassParameters->RWMoveCount = GraphBuilder.CreateUAV(MoveCountBuffer);
 			PassParameters->RWSrcAddresses = GraphBuilder.CreateUAV(SrcAddressesBuffer);
 			PassParameters->RWDstAddresses = GraphBuilder.CreateUAV(DstAddressesBuffer);
-			PassParameters->StreamOutRequests = GraphBuilder.CreateSRV(RequestBuffer);
 			PassParameters->PageToCLASData = GraphBuilder.CreateSRV(PageToCLASBufferRDG);
 			PassParameters->RWCLASData = GraphBuilder.CreateUAV(CLASDataBufferRDG);
 
@@ -2313,42 +2335,28 @@ namespace Nanite
 		FRDGBufferRef CLASAllocatorBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASAllocatorBuffer);
 		FRDGBufferUAVRef CLASAllocatorBufferUAV = GraphBuilder.CreateUAV(CLASAllocatorBufferRDG);
 
-		uint32 NumUninstalledClusters = 0;
-
-		for (FPageInfo& PageInfo : PendingUninstalledPages)
-		{
-			check(InstalledPages.Contains(PageInfo.GPUPageIndex));
-			FInstalledPage& InstalledPage = *InstalledPages.Find(PageInfo.GPUPageIndex);
-
-			NumUninstalledClusters += InstalledPage.NumClusters;
-		}
-
-		// Upload cluster uninstall request buffer
+		// Upload page uninstall request buffer
 
 		FRDGBufferRef RequestBuffer = nullptr;
+		uint32 NumUninstalledClusters = 0;
 
 		{
-			FRDGUploadData<FClusterStreamOutRequest> UploadData(GraphBuilder, NumUninstalledClusters);
+			FRDGUploadData<FFreeClustersRequest> UploadData(GraphBuilder, PendingUninstalledPages.Num());
 
 			uint32 Index = 0;
 
-			for (FPageInfo& PageInfo : PendingUninstalledPages)
+			for (const FPageInfo& PageInfo : PendingUninstalledPages)
 			{
 				check(InstalledPages.Contains(PageInfo.GPUPageIndex));
 				FInstalledPage& InstalledPage = *InstalledPages.Find(PageInfo.GPUPageIndex);
 
-				for (uint32 ClusterIndex = 0; ClusterIndex < InstalledPage.NumClusters; ++ClusterIndex)
-				{
-					FClusterStreamOutRequest& Request = UploadData[Index];
-					Request.GPUPageIndex = PageInfo.GPUPageIndex;
-					Request.ClusterIndex = ClusterIndex;
-					Request.VertexBufferOffset = 0;
-					Request.IndexBufferOffset = 0;
-					Request.GeometryIndexAndFlagsBufferOffset = 0;
-					Request.SegmentMappingOffset = 0;
+				FFreeClustersRequest& Request = UploadData[Index];
+				Request.BaseCLASDataIndex = InstalledPage.BaseIndex;
+				Request.NumClusters = InstalledPage.NumClusters;
 
-					++Index;
-				}
+				NumUninstalledClusters += InstalledPage.NumClusters;
+
+				++Index;
 			}
 
 			RequestBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.UninstallRequestBuffer"), UploadData);
@@ -2362,19 +2370,19 @@ namespace Nanite
 
 		{
 			FNaniteRayTracingFreeClusterCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingFreeClusterCS::FParameters>();
+			PassParameters->FreeClustersRequests = GraphBuilder.CreateSRV(RequestBuffer);
+			PassParameters->NumFreeClustersRequests = PendingUninstalledPages.Num();
 			PassParameters->NumCLAS = NumUninstalledClusters;
 			PassParameters->RWAllocator = CLASAllocatorBufferUAV;
 			PassParameters->AllocationSize = CLASPoolAllocationSize;
 			PassParameters->PoolSize = CLASPoolSize;
 			PassParameters->CLASBufferSize = CLASBufferRDG->GetSize();
-			PassParameters->StreamOutRequests = GraphBuilder.CreateSRV(RequestBuffer);
-			PassParameters->PageToCLASData = GraphBuilder.CreateSRV(PageToCLASBufferRDG);
 			PassParameters->RWCLASData = GraphBuilder.CreateUAV(CLASDataBufferRDG);
 
 			FNaniteRayTracingFreeClusterCS::FPermutationDomain PermutationVector;
 
 			auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingFreeClusterCS>(PermutationVector);
-			FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(NumUninstalledClusters, 64);
+			FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(PassParameters->NumFreeClustersRequests, 64);
 
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::FreeClusters"), ComputeShader, PassParameters, GroupCount);
 		}

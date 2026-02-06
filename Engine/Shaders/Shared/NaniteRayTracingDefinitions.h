@@ -119,3 +119,16 @@ struct FGeometryClusterCutRequest
 	UINT32_TYPE BaseAddressIndex;
 	UINT32_TYPE RuntimeResourceID;
 };
+
+struct FAllocateClustersRequest
+{
+	UINT32_TYPE BaseCLASIndex;
+	UINT32_TYPE BaseCLASDataIndex;
+	UINT32_TYPE NumClusters;
+};
+
+struct FFreeClustersRequest
+{
+	UINT32_TYPE BaseCLASDataIndex;
+	UINT32_TYPE NumClusters;
+};
