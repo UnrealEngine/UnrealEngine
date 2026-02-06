@@ -188,6 +188,11 @@ void UPixelCaptureMediaCapture::OnCustomCapture_RenderingThread(
 			PassParams,
 			ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,								
 			[WeakThis, PassParams](FRDGAsyncTask, FRHICommandList& RHICmdList) {
+				if (!WeakThis.IsValid())
+				{
+					return;
+				}
+				
 				if (TStrongObjectPtr<UPixelCaptureMediaCapture> This = WeakThis.Pin())
 				{
 					FGPUFenceRHIRef Fence = GDynamicRHI->RHICreateGPUFence(TEXT("UPixelCaptureMediaCapture Fence"));
