@@ -447,6 +447,12 @@ namespace UE::ToolsetRegistry
 				ReturnJsonObject->SetField(TEXT("returnValue"), ReturnJsonValue);
 			}
 		}
+		else
+		{
+			// If the return value is void, declare the returnValue type as "null".
+			ReturnJsonObject = MakeShared<FJsonObject>();
+			ReturnJsonObject->SetStringField(FString("returnValue"), FString("null"));
+		}
 
 		return MakeValue(ReturnJsonObject);
 	}

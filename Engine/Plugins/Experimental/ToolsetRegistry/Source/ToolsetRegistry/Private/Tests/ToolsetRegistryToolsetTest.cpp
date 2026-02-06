@@ -76,7 +76,6 @@ TSharedPtr<FJsonObject> GetFakeToolsetExpectedSchema()
 		FJsonDomBuilder::FObject OutputSchema = MakeSchema();
 		FJsonDomBuilder::FObject OutputProperties;
 		OutputProperties.Set(ReturnValueName, MakeProperty(TEXT("string")));
-		OutputProperties.Set(ErrorValueName, MakeProperty(TEXT("string")));
 		AddPropertiesToSchema(OutputSchema, OutputProperties);
 		AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
@@ -97,17 +96,10 @@ TSharedPtr<FJsonObject> GetFakeToolsetExpectedSchema()
 		AddPropertiesToSchema(InputSchema, Properties);
 		AddRequiredListToSchema(InputSchema, TArray<FString>({ParamName}));
 
-		FJsonDomBuilder::FObject OutputSchema = MakeSchema();
-		FJsonDomBuilder::FObject OutputProperties;
-		FJsonDomBuilder::FObject NullPropertyType;
-		NullPropertyType.Set(TEXT("type"), nullptr);
-		OutputProperties.Set(ReturnValueName, NullPropertyType);
-		OutputProperties.Set(ErrorValueName, MakeProperty(TEXT("string")));
-		AddPropertiesToSchema(OutputSchema, OutputProperties);
-
-		FJsonDomBuilder::FObject ToolEntry = MakeToolSchemaEntry(
-			TEXT("ToolsetRegistry.FakeToolset.SimpleNoReturnTool"), TEXT("Simple tool that does nothing and returns nothing."),
-			InputSchema, OutputSchema);
+		FJsonDomBuilder::FObject ToolEntry;
+		ToolEntry.Set(TEXT("description"), TEXT("Simple tool that does nothing and returns nothing."));
+		ToolEntry.Set(TEXT("name"), TEXT("ToolsetRegistry.FakeToolset.SimpleNoReturnTool"));
+		ToolEntry.Set(TEXT("inputSchema"), InputSchema);
 
 		AddToolSchema(SchemaBuilder, ToolsArray, ToolEntry);
 	}
@@ -135,7 +127,6 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithDefaultParamsExpectedSchema()
 	FJsonDomBuilder::FObject OutputSchema = MakeSchema();
 	FJsonDomBuilder::FObject OutputProperties;
 	OutputProperties.Set(ReturnValueName, MakeProperty(TEXT("string")));
-	OutputProperties.Set(ErrorValueName, MakeProperty(TEXT("string")));
 	AddPropertiesToSchema(OutputSchema, OutputProperties);
 	AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
@@ -170,7 +161,6 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithArrayParamsExpectedSchema()
 	FJsonDomBuilder::FObject OutputSchema = MakeSchema();
 	FJsonDomBuilder::FObject OutputProperties;
 	OutputProperties.Set(ReturnValueName, MakeArrayProperty(TEXT("number")));
-	OutputProperties.Set(ErrorValueName, MakeProperty(TEXT("string")));
 	AddPropertiesToSchema(OutputSchema, OutputProperties);
 	AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
@@ -205,7 +195,6 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithSetParamsExpectedSchema()
 	FJsonDomBuilder::FObject OutputSchema = MakeSchema();
 	FJsonDomBuilder::FObject OutputProperties;
 	OutputProperties.Set(ReturnValueName, MakeSetProperty(TEXT("number")));
-	OutputProperties.Set(ErrorValueName, MakeProperty(TEXT("string")));
 	AddPropertiesToSchema(OutputSchema, OutputProperties);
 	AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
@@ -240,7 +229,6 @@ TSharedPtr<FJsonObject> GetFakeToolsetWithMapParamsExpectedSchema()
 	FJsonDomBuilder::FObject OutputSchema = MakeSchema();
 	FJsonDomBuilder::FObject OutputProperties;
 	OutputProperties.Set(ReturnValueName, MakeMapProperty(TEXT("number")));
-	OutputProperties.Set(ErrorValueName, MakeProperty(TEXT("string")));
 	AddPropertiesToSchema(OutputSchema, OutputProperties);
 	AddRequiredListToSchema(OutputSchema, TArray<FString>({ReturnValueName}));
 
@@ -673,16 +661,10 @@ bool FToolsetRegistryToolsetTestExecutePythonToolWithError::RunTest(const FStrin
 	FString Error;
 	UToolsetRegistry::ExecuteTool(
 		"toolset_registry.tests.demo_toolset.ErrorProneToolset", "bad_tool", Input, Result, Error);
-	TestTrue("Tool was called correctly", Error.IsEmpty());
 
-	TSharedPtr<FJsonObject> ResultObject;
-	if (TestTrue("Deserialized tool output correctly",
-				 FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Result), ResultObject) &&
-				 ResultObject.IsValid()))
-	{
-		FString ToolError = ResultObject->GetStringField(TEXT("error"));
-		TestFalse("Tool raised internal error", ToolError.IsEmpty());
-	}
+	TestFalse("Tool error was returned", Error.IsEmpty());
+	TestTrue("Error contains exception type", Error.Contains(TEXT("NameError")));
+	TestTrue("Error contains exception message", Error.Contains(TEXT("Bad tool bad")));
 
 	PythonCommand.Command = TEXT(
 		"from toolset_registry.tests.demo_toolset import ErrorProneToolset; "

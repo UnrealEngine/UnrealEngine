@@ -124,36 +124,6 @@ namespace UE::ToolsetRegistry
 				ToolEntry->SetStringField(TEXT("name"), *NewToolName);
 			}
 
-			// Insert error field into outputSchema, creating it if it doesn't exist.
-			TSharedPtr<FJsonObject> OutputSchemaProperties;
-			TSharedPtr<FJsonObject> OutputSchema;
-			FString OutputSchemaName = TEXT("outputSchema");
-			if (!ToolEntry->HasField(OutputSchemaName))
-			{
-				OutputSchema = MakeShared<FJsonObject>();
-				ToolEntry->SetObjectField(OutputSchemaName, OutputSchema);
-				OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
-				OutputSchemaProperties = MakeShared<FJsonObject>();
-				TSharedPtr<FJsonObject> ReturnValueProperty = MakeShared<FJsonObject>();
-				ReturnValueProperty->SetField(TEXT("type"), MakeShared<FJsonValueNull>());
-				OutputSchemaProperties->SetObjectField(TEXT("returnValue"), ReturnValueProperty);
-				OutputSchema->SetObjectField(TEXT("properties"), OutputSchemaProperties);
-			}
-			else
-			{
-				OutputSchema = ToolEntry->GetObjectField(OutputSchemaName);
-				check(OutputSchema->HasField(TEXT("properties")));
-				OutputSchemaProperties = OutputSchema->GetObjectField(TEXT("properties"));
-			}
-
-			const FString ErrorFieldName = FString(TEXT("error"));
-			if (!OutputSchemaProperties->HasField(ErrorFieldName))
-			{
-				TSharedPtr<FJsonObject> ErrorProperty = MakeShared<FJsonObject>();
-				ErrorProperty->SetStringField(TEXT("type"), TEXT("string"));
-				OutputSchemaProperties->SetObjectField(ErrorFieldName, ErrorProperty);
-			}
-
 			ToolsArray.Add(MakeShared<FJsonValueObject>(ToolEntry));
 		}
 		Schema->SetArrayField(FString(TEXT("tools")), ToolsArray);
@@ -203,57 +173,37 @@ namespace UE::ToolsetRegistry
 		TSharedPtr<FObjectFunctionToolCall> ToolCall = *ToolCallPtr;
 		check(ToolCall);
 
-		TSharedPtr<FJsonObject> ToolCallReturnValue;
 		FObjectFunctionToolCall::FFunctionInputParamsJson JsonParams;
 		JsonParams.Set<FString>(JsonInput);
 
-		// Capture script errors raised by the tool during execution.  Note: script errors raised by tools
-		// running outside of the game thread will not be captured correctly.
+		// Capture script errors raised by the tool during execution. Note: script errors raised by
+		// tools running outside of the game thread will not be captured correctly.
 		FToolCallScriptExceptionHandler ExceptionHandler;
 		ensureAlways(IsInGameThread());
 
 		FObjectFunctionToolCall::FToolCallResult ToolCallResult = ToolCall->Execute(JsonParams);
-
 		if (ToolCallResult.HasError())
 		{
-			FString Error = ToolCallResult.StealError();
-			OutError = FString::Printf(TEXT("Error executing tool %s: %s"), *ToolName, *Error);
+			OutError = ToolCallResult.StealError();
 			return;
 		}
-
-		if (ToolCallResult.HasValue())
+		else if (FString ScriptException = ExceptionHandler.GetException();
+		         !ScriptException.IsEmpty())
 		{
-			ToolCallReturnValue = ToolCallResult.StealValue();
-		}
-		else
-		{
-			OutError = FString::Printf(TEXT("Invalid return value from executing tool %s"), *ToolName);
+			// If the tool raised an error, return that.
+			OutError = ScriptException;
 			return;
 		}
-
-		if (!ToolCallReturnValue.IsValid())
-		{
-			// There was a returned value, but it was null.
-			ToolCallReturnValue = MakeShared<FJsonObject>();
-			ToolCallReturnValue->SetStringField(FString("returnValue"), FString("null"));
-		}
-
-		// If the tool raised an error, return that.
-		if (FString ScriptException = ExceptionHandler.GetException();
-			!ScriptException.IsEmpty())
-		{
-			ToolCallReturnValue->SetStringField(TEXT("error"), MoveTemp(ScriptException));
-		}
-
-		if (!FJsonSerializer::Serialize(
-				ToolCallReturnValue.ToSharedRef(),
+		check(ToolCallResult.HasValue());
+		TSharedPtr<FJsonObject> ResultValue = ToolCallResult.StealValue();
+		if (!ResultValue.IsValid()
+			|| !FJsonSerializer::Serialize(
+				ResultValue.ToSharedRef(),
 				TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&OutResult)))
 		{
 			OutError = FString::Printf(TEXT("Unable to serialize result from executing tool %s"), *ToolName);
 			return;
 		}
-
-		return;
 	}
 
 	TArray<FString> FToolsetLibraryWrapper::GetToolNames()

@@ -35,6 +35,9 @@ namespace UE::AIAssistant
 		}
 		else
 		{
+			// The Backend currently expects a response to be present, even
+			// when an error occurs. This should be removed when that is fixed.
+			ToolResponse.ResponseRawJson = TEXT("{}");
 			ToolResponse.ErrorMessage = ToolResult.GetError();
 		}
 		return Options;
