@@ -393,9 +393,9 @@ private:
 
 	FString DebugName;
 
-	bool bProfilerEventStarted = false;
-
 	bool bInterpretCancelledNodeAsComplete = false;
+
+	bool bBroadcastingStepComplete = false;
 
 	int32 UnnamedNodeCounter = 0;
 
@@ -415,6 +415,8 @@ private:
 	TArray<TSharedRef<FControlFlowNode>> FlowQueue;
 
 	TSharedPtr<FTrackedActivity> Activity;
+
+	bool bProfilerEventStarted = false;
 };
 
 #if CPUPROFILERTRACE_ENABLED
