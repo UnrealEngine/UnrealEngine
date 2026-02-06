@@ -70,7 +70,6 @@ namespace VerseFN
         inline bool DisableParametricTypeEffectSpecifiers(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
         inline bool IfWithVerseInputUpgrade(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
         inline bool DisallowEditableInstancesOfTypeVariables(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
-        inline bool ReturnDisallowedInStructuredConcurrency(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
         inline bool RejectCaseInsensitiveOverrides(const uint32_t CurrentVersion)          { return CurrentVersion >= 4000; }
     }
 }

@@ -10426,24 +10426,6 @@ private:
                 AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfBranch);
                 return true;
             }
-            else if (VerseFN::UploadedAtFNVersion::ReturnDisallowedInStructuredConcurrency(_Context._Package->_UploadedAtFNVersion)
-                     && _Context._Breakable->GetNodeType() == EAstNodeType::Concurrent_Race)
-            {
-                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfRace);
-                return true;
-            }
-            else if (VerseFN::UploadedAtFNVersion::ReturnDisallowedInStructuredConcurrency(_Context._Package->_UploadedAtFNVersion)
-                     && _Context._Breakable->GetNodeType() == EAstNodeType::Concurrent_Rush)
-            {
-                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfRush);
-                return true;
-            }
-            else if (VerseFN::UploadedAtFNVersion::ReturnDisallowedInStructuredConcurrency(_Context._Package->_UploadedAtFNVersion)
-                     && _Context._Breakable->GetNodeType() == EAstNodeType::Concurrent_Sync)
-            {
-                AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfSync);
-                return true;
-            }
             else if (_Context._Breakable->GetNodeType() == EAstNodeType::Invoke_ArchetypeInstantiation)
             {
                 AppendGlitch(AstNode, EDiagnostic::ErrSemantic_MayNotSkipOutOfArchetype);
