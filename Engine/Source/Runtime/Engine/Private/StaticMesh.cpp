@@ -2156,7 +2156,7 @@ void FStaticMeshRayTracingProxyLOD::InitWithStreamedData(FRHICommandListBase& RH
 	{
 		{
 			FRHIResourceReplaceBatcher Batcher(RHICmdList, 1);
-			FRayTracingGeometryInitializer IntermediateInitializer = RayTracingGeometry->Initializer;
+			FRayTracingGeometryInitializer IntermediateInitializer = RayTracingGeometry->GetInitializer();
 			IntermediateInitializer.Type = ERayTracingGeometryInitializerType::StreamingSource;
 
 			if (!RayTracingGeometry->RawData.IsEmpty())
@@ -2830,7 +2830,10 @@ void FStaticMeshRenderData::InitResources(ERHIFeatureLevel::Type InFeatureLevel,
 
 						if (bHasStreamableData || LODIndex < CurrentFirstLODIdx)
 						{
+							PRAGMA_DISABLE_DEPRECATION_WARNINGS
+							// TODO: Shouldn't directly modify FRayTracingGeometry initializer
 							RayTracingLOD.RayTracingGeometry->Initializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
+							PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						}
 
 						RayTracingLOD.RayTracingGeometry->LODIndex = LODIndex;

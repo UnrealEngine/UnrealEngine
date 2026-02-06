@@ -218,7 +218,7 @@ FRayTracingGeometryManager::FBuildRequestIndex FRayTracingGeometryManager::Reque
 	GeometryBuildRequests[RequestIndex].RequestIndex = RequestIndex;
 
 	INC_DWORD_STAT(STAT_RayTracingPendingBuilds);
-	INC_DWORD_STAT_BY(STAT_RayTracingPendingBuildPrimitives, InGeometry->Initializer.TotalPrimitiveCount);
+	INC_DWORD_STAT_BY(STAT_RayTracingPendingBuildPrimitives, InGeometry->GetInitializer().TotalPrimitiveCount);
 
 	InGeometry->RayTracingBuildRequestIndex = RequestIndex;
 	
@@ -230,7 +230,7 @@ void FRayTracingGeometryManager::RemoveBuildRequest(FBuildRequestIndex InRequest
 	FScopeLock ScopeLock(&RequestCS);
 
 	DEC_DWORD_STAT(STAT_RayTracingPendingBuilds);
-	DEC_DWORD_STAT_BY(STAT_RayTracingPendingBuildPrimitives, GeometryBuildRequests[InRequestIndex].Owner->Initializer.TotalPrimitiveCount);
+	DEC_DWORD_STAT_BY(STAT_RayTracingPendingBuildPrimitives, GeometryBuildRequests[InRequestIndex].Owner->GetInitializer().TotalPrimitiveCount);
 
 	GeometryBuildRequests.RemoveAt(InRequestIndex);
 }
@@ -475,13 +475,16 @@ void FRayTracingGeometryManager::RefreshRegisteredGeometry(FGeometryHandle Handl
 	if (RegisteredGeometries.IsValidIndex(Handle))
 	{
 		FRegisteredGeometry& RegisteredGeometry = RegisteredGeometries[Handle];
+		
+		const FRayTracingGeometryInitializer& GeometryInitializer = RegisteredGeometry.Geometry->GetInitializer();
 
 		const uint32 OldSize = RegisteredGeometry.Size;
 
 		// Update size - Geometry RHI might not be valid yet (evicted or uninitialized), so calculate size using Initializer here
 		{
-			bool bAllSegmentsAreValid = RegisteredGeometry.Geometry->Initializer.Segments.Num() > 0;
-			for (const FRayTracingGeometrySegment& Segment : RegisteredGeometry.Geometry->Initializer.Segments)
+			// TODO: Should call RegisteredGeometry.Geometry->HasValidInitializer() instead?
+			bool bAllSegmentsAreValid = GeometryInitializer.Segments.Num() > 0;
+			for (const FRayTracingGeometrySegment& Segment : GeometryInitializer.Segments)
 			{
 				if (!Segment.VertexBuffer)
 				{
@@ -492,9 +495,9 @@ void FRayTracingGeometryManager::RefreshRegisteredGeometry(FGeometryHandle Handl
 
 			if (bAllSegmentsAreValid)
 			{
-				RegisteredGeometry.Size = RHICalcRayTracingGeometrySize(RegisteredGeometry.Geometry->Initializer).ResultSize;
+				RegisteredGeometry.Size = RHICalcRayTracingGeometrySize(GeometryInitializer).ResultSize;
 
-				if (ShouldCompactAfterBuild(RegisteredGeometry.Geometry->Initializer))
+				if (ShouldCompactAfterBuild(GeometryInitializer))
 				{
 					RegisteredGeometry.Size = uint32(RegisteredGeometry.Size * GRayTracingApproximateCompactionRatio);
 				}
@@ -546,7 +549,7 @@ void FRayTracingGeometryManager::RefreshRegisteredGeometry(FGeometryHandle Handl
 
 		checkf(!AlwaysResidentGeometries.Contains(Handle) || !RegisteredGeometry.bEvicted || !IsRayTracingEnabled(), TEXT("Always resident geometries can't be evicted"));
 
-		if (RegisteredGeometry.Geometry->Initializer.Type == ERayTracingGeometryInitializerType::StreamingDestination)
+		if (GeometryInitializer.Type == ERayTracingGeometryInitializerType::StreamingDestination)
 		{
 			RegisteredGeometry.Status = FRegisteredGeometry::FStatus::StreamedOut;
 		}
@@ -1032,7 +1035,7 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 		return true;
 	}
 
-	const bool bStreamBVH = Geometry->Initializer.Type == ERayTracingGeometryInitializerType::StreamingDestination;
+	const bool bStreamBVH = Geometry->GetInitializer().Type == ERayTracingGeometryInitializerType::StreamingDestination;
 	const bool bStreamBuffers = bStreamBVH || (RegisteredGeometry.StreamableBuffersSize > 0 && !RegisteredGeometry.StreamableAsset->AreBuffersStreamedIn() && ReferencedGeometryGroupsForDynamicUpdate.Contains(RegisteredGeometry.Geometry->GroupHandle));
 
 	if (!bStreamBuffers && !bStreamBVH)
@@ -1106,7 +1109,7 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 	{
 		{
 			FRHIResourceReplaceBatcher Batcher(RHICmdList, 1);
-			FRayTracingGeometryInitializer IntermediateInitializer = Geometry->Initializer;
+			FRayTracingGeometryInitializer IntermediateInitializer = Geometry->GetInitializer();
 			IntermediateInitializer.Type = ERayTracingGeometryInitializerType::StreamingSource;
 			IntermediateInitializer.OfflineData = nullptr;
 
@@ -1166,7 +1169,7 @@ void FRayTracingGeometryManager::ProcessCompletedStreamingRequests(FRHICommandLi
 			}
 			else if (!PendingRequest.Request.IsOk())
 			{
-				UE_LOG(LogRayTracingGeometryManager, Warning, TEXT("Ray Tracing Geometry IO Request failed (%s)"), *RegisteredGeometry.Geometry->Initializer.DebugName.ToString());
+				UE_LOG(LogRayTracingGeometryManager, Warning, TEXT("Ray Tracing Geometry IO Request failed (%s)"), *RegisteredGeometry.Geometry->GetInitializer().DebugName.ToString());
 
 				// Manager will retry again if still necessary on the next frame
 			}
@@ -1364,7 +1367,7 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 				SetupBuildParams(Request, BuildParams, ReleaseBuffers);
 
 				// Requested enough?
-				PrimitivesBuild += Request.Owner->Initializer.TotalPrimitiveCount;
+				PrimitivesBuild += Request.Owner->GetInitializer().TotalPrimitiveCount;
 				if (!bInBuildAll && (PrimitivesBuild > GRayTracingMaxBuiltPrimitivesPerFrame))
 				{
 					bAddBuildRequest = false;
@@ -1400,6 +1403,7 @@ void FRayTracingGeometryManager::ProcessBuildRequests(FRHIComputeCommandList& In
 void FRayTracingGeometryManager::SetupBuildParams(const FBuildRequest& InBuildRequest, TArray<FRayTracingGeometryBuildParams>& InBuildParams, TArray<FRayTracingGeometry*>& InReleaseBuffers, bool bRemoveFromRequestArray)
 {
 	FRHIRayTracingGeometry* RayTracingGeometryRHI = InBuildRequest.Owner->GetRHI();
+	const FRayTracingGeometryInitializer& GeometryInitializer = InBuildRequest.Owner->GetInitializer();
 
 	check(InBuildRequest.RequestIndex != INDEX_NONE && InBuildRequest.RequestIndex == InBuildRequest.Owner->RayTracingBuildRequestIndex);
 	checkf(RayTracingGeometryRHI != nullptr, TEXT("Build request for FRayTracingGeometry without valid RHI. Was the FRayTracingGeometry evicted or released without calling RemoveBuildRequest()?"));
@@ -1411,7 +1415,9 @@ void FRayTracingGeometryManager::SetupBuildParams(const FBuildRequest& InBuildRe
 
 	if (RequiredScratchBufferSize > MaxScratchBufferSize)
 	{
-		UE_LOG(LogRayTracingGeometryManager, Warning, TEXT("Ray Tracing Geometry (%s) with %d primitives requires too large scratch buffer (%llu) - skipping the build."), *InBuildRequest.Owner->Initializer.DebugName.ToString(), InBuildRequest.Owner->Initializer.TotalPrimitiveCount, RequiredScratchBufferSize);
+		UE_LOG(LogRayTracingGeometryManager, Warning, TEXT("Ray Tracing Geometry (%s) with %d primitives requires too large scratch buffer (%llu) - skipping the build."),
+			*GeometryInitializer.DebugName.ToString(),
+			GeometryInitializer.TotalPrimitiveCount, RequiredScratchBufferSize);
 		return;
 	}
 
@@ -1433,7 +1439,7 @@ void FRayTracingGeometryManager::SetupBuildParams(const FBuildRequest& InBuildRe
 	}
 
 	DEC_DWORD_STAT(STAT_RayTracingPendingBuilds);
-	DEC_DWORD_STAT_BY(STAT_RayTracingPendingBuildPrimitives, InBuildRequest.Owner->Initializer.TotalPrimitiveCount);
+	DEC_DWORD_STAT_BY(STAT_RayTracingPendingBuildPrimitives, GeometryInitializer.TotalPrimitiveCount);
 
 	if (bRemoveFromRequestArray)
 	{

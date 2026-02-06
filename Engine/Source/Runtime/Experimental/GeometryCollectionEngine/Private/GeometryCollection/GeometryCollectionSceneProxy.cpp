@@ -654,7 +654,7 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 					false,
 					VertexCount,
 					VertexCount * (uint32)sizeof(FVector3f),
-					RayTracingGeometry.Initializer.TotalPrimitiveCount,
+					RayTracingGeometry.GetInitializer().TotalPrimitiveCount,
 					&RayTracingGeometry,
 					VertexBuffer,
 					true

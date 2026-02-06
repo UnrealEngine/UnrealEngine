@@ -966,7 +966,7 @@ void FTextRenderSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 				false,
 				(uint32)VertexBuffers.PositionVertexBuffer.GetNumVertices(),
 				uint32((SIZE_T)VertexBuffers.PositionVertexBuffer.GetNumVertices() * sizeof(FVector3f)),
-				RayTracingGeometry.Initializer.TotalPrimitiveCount,
+				RayTracingGeometry.GetInitializer().TotalPrimitiveCount,
 				&RayTracingGeometry,
 				nullptr /* VertexBuffer */,
 				true
@@ -974,8 +974,8 @@ void FTextRenderSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 		);
 	}
 	check(CachedRayTracingMaterials.Num() == RayTracingInstance.GetMaterials().Num());
-	checkf(RayTracingInstance.Geometry->Initializer.Segments.Num() == CachedRayTracingMaterials.Num(), TEXT("Segments/Materials mismatch. Number of segments: %d. Number of Materials: %d."),
-		RayTracingInstance.Geometry->Initializer.Segments.Num(),
+	checkf(RayTracingInstance.Geometry->GetInitializer().Segments.Num() == CachedRayTracingMaterials.Num(), TEXT("Segments/Materials mismatch. Number of segments: %d. Number of Materials: %d."),
+		RayTracingInstance.Geometry->GetInitializer().Segments.Num(),
 		CachedRayTracingMaterials.Num());
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)

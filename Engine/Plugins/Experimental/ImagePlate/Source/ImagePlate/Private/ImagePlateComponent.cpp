@@ -267,7 +267,7 @@ namespace
 
 			if (RayTracingGeometry.IsValid())
 			{
-				check(RayTracingGeometry.Initializer.IndexBuffer.IsValid());
+				check(RayTracingGeometry.GetInitializer().IndexBuffer.IsValid());
 
 				FRayTracingInstance RayTracingInstance;
 				RayTracingInstance.Geometry = &RayTracingGeometry;

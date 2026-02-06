@@ -1405,7 +1405,7 @@ static void UpdateHairAccelerationStructure(FRHICommandList& RHICmdList, FRayTra
 	FRayTracingGeometryBuildParams Params;
 	Params.BuildMode = InMode;
 	Params.Geometry = RayTracingGeometry->GetRHI();
-	Params.Segments = RayTracingGeometry->Initializer.Segments;
+	Params.Segments = RayTracingGeometry->GetInitializer().Segments;
 
 	RHICmdList.BuildAccelerationStructures(MakeArrayView(&Params, 1));
 }

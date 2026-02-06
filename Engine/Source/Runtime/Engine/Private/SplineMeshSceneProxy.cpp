@@ -372,7 +372,7 @@ void FSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 				false,
 				NumVertices,
 				uint32((size_t)NumVertices * sizeof(FVector3f)),
-				Geometry.Initializer.TotalPrimitiveCount,
+				Geometry.GetInitializer().TotalPrimitiveCount,
 				&Geometry,
 				VertexBuffer,
 				true
@@ -383,8 +383,8 @@ void FSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 	}
 
 	check(CachedRayTracingMaterials.Num() == RayTracingInstance.GetMaterials().Num());
-	checkf(RayTracingInstance.Geometry->Initializer.Segments.Num() >= CachedRayTracingMaterials.Num(), TEXT("Segments/Materials mismatch. Number of segments: %d. Number of Materials: %d. LOD Index: %d"),
-		RayTracingInstance.Geometry->Initializer.Segments.Num(),
+	checkf(RayTracingInstance.Geometry->GetInitializer().Segments.Num() >= CachedRayTracingMaterials.Num(), TEXT("Segments/Materials mismatch. Number of segments: %d. Number of Materials: %d. LOD Index: %d"),
+		RayTracingInstance.Geometry->GetInitializer().Segments.Num(),
 		CachedRayTracingMaterials.Num(),
 		LODIndex);
 

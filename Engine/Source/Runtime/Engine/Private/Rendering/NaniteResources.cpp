@@ -2018,7 +2018,7 @@ void FSceneProxy::CreateDynamicRayTracingGeometries(FRHICommandListBase& RHICmdL
 
 	for (int32 LODIndex = RayTracingMinLOD; LODIndex < RayTracingLODs.Num(); LODIndex++)
 	{
-		FRayTracingGeometryInitializer Initializer = RayTracingLODs[LODIndex].RayTracingGeometry->Initializer;
+		FRayTracingGeometryInitializer Initializer = RayTracingLODs[LODIndex].RayTracingGeometry->GetInitializer();
 		for (FRayTracingGeometrySegment& Segment : Initializer.Segments)
 		{
 			Segment.VertexBuffer = nullptr;
@@ -2212,7 +2212,7 @@ void FSceneProxy::GetDynamicRayTracingInstances_Internal(FRayTracingInstanceColl
 				false,
 				NumVertices,
 				NumVertices * (uint32)sizeof(FVector3f),
-				DynamicRayTracingGeometry->Initializer.TotalPrimitiveCount,
+				DynamicRayTracingGeometry->GetInitializer().TotalPrimitiveCount,
 				DynamicRayTracingGeometry,
 				DynamicVertexBuffer,
 				true
@@ -3050,7 +3050,7 @@ void FSkinnedSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollec
 	const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
 
 	check(LODData.RenderSections.Num() > 0);
-	check(LODData.RenderSections.Num() == RayTracingGeometry->Initializer.Segments.Num());
+	check(LODData.RenderSections.Num() == RayTracingGeometry->GetInitializer().Segments.Num());
 
 	FRayTracingInstance RayTracingInstance;
 	RayTracingInstance.Geometry = RayTracingGeometry;

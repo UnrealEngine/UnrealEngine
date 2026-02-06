@@ -3208,7 +3208,10 @@ void FLandscapeComponentSceneProxy::GetDynamicRayTracingInstances(FRayTracingIns
 							// which is a requirement for the shared vertex buffer usage
 
 							// Index buffer could have been changed due to LOD change
+							PRAGMA_DISABLE_DEPRECATION_WARNINGS
+							// TODO: Shouldn't directly modify FRayTracingGeometry initializer
 							SectionRayTracingState.Geometry.Initializer.IndexBuffer = BatchElement.IndexBuffer->IndexBufferRHI;
+							PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 							// Recreate the dynamic vertex buffer if the LOD changed - different primitive count
 							if (bLODChanged)

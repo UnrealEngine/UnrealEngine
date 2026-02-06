@@ -2188,7 +2188,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 						false,
 						NumVertices,
 						uint32((SIZE_T)NumVertices * sizeof(FVector3f)),
-						DynamicData.Geometry.Initializer.TotalPrimitiveCount,
+						DynamicData.Geometry.GetInitializer().TotalPrimitiveCount,
 						&DynamicData.Geometry,
 						nullptr,
 						true,
@@ -2271,7 +2271,7 @@ void FInstancedStaticMeshSceneProxy::SetupRayTracingDynamicInstances(FRHICommand
 	{
 		FRayTracingDynamicInstanceData& DynamicData = RayTracingDynamicInstanceData.AddDefaulted_GetRef();
 
-		FRayTracingGeometryInitializer Initializer = RayTracingLOD.RayTracingGeometry->Initializer;
+		FRayTracingGeometryInitializer Initializer = RayTracingLOD.RayTracingGeometry->GetInitializer();
 		for (FRayTracingGeometrySegment& Segment : Initializer.Segments)
 		{
 			Segment.VertexBuffer = nullptr;

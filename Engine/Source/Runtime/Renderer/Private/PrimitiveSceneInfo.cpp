@@ -409,7 +409,7 @@ void FPrimitiveSceneInfo::AllocateRayTracingSBT(FRayTracingInstanceData& Instanc
 	{
 		// If there is a valid FRayTracingGeometry, retrieve the RHI object and segment count from this object (RenderThread timeline valid)
 		RayTracingGeometry = InstanceData.RayTracingGeometry->GetRHI();
-		SegmentCount = InstanceData.RayTracingGeometry->Initializer.Segments.Num();
+		SegmentCount = InstanceData.RayTracingGeometry->GetInitializer().Segments.Num();
 	}
 	else
 	{
@@ -460,7 +460,7 @@ void FPrimitiveSceneInfo::CacheRayTracingShaderBindingData(FRayTracingInstanceDa
 	if (InstanceData.RayTracingGeometry != nullptr)
 	{
 		RayTracingGeometry = InstanceData.RayTracingGeometry->GetRHI();
-		bDynamicRayTracingGeometry = InstanceData.RayTracingGeometry->Initializer.bAllowUpdate;
+		bDynamicRayTracingGeometry = InstanceData.RayTracingGeometry->GetInitializer().bAllowUpdate;
 	}
 	else
 	{
@@ -1389,7 +1389,7 @@ void FPrimitiveSceneInfo::SetupCachedRayTracingInstance(FPrimitiveSceneInfo* Sce
 		checkf(RayTracingInstance.Geometry, TEXT("Cached ray tracing instances must have valid geometries.")); // unless using nanite ray tracing
 
 		OutCachedRayTracingInstance.GeometryRHI = RayTracingInstance.Geometry->GetRHI();
-		OutSegmentCount = RayTracingInstance.Geometry->Initializer.Segments.Num();
+		OutSegmentCount = RayTracingInstance.Geometry->GetInitializer().Segments.Num();
 	}
 
 	// At this point (in AddToScene()) PrimitiveIndex has been set

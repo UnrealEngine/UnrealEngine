@@ -350,6 +350,9 @@ int64 FRayTracingDynamicGeometryUpdateManager::BeginUpdate()
 	return SharedBufferGenerationID;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+// TODO: Shouldn't directly modify FRayTracingGeometry initializer
+
 void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryToUpdate(
 	FRHICommandListBase& RHICmdList,
 	const FScene* Scene,
@@ -503,6 +506,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryToUpdate(
 		Geometry.DynamicGeometrySharedBufferGenerationID = FRayTracingGeometry::NonSharedVertexBuffers;
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FRWBuffer* FRayTracingDynamicGeometryUpdateManager::AllocateSharedBuffer(FRHICommandListBase& RHICmdList, uint32 VertexBufferSize, uint32& OutVertexBufferOffset)
 {
@@ -643,7 +647,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDispatchCommands(
 
 						const uint32 IndexStride = IndexBufferRHI->GetStride();
 						const uint32 NumTriangles = UpdateParams.NumTriangles;
-						const uint32 IndexBufferOffset = UpdateParams.Geometry->Initializer.IndexBufferOffset / IndexStride + MeshBatch.Elements[0].FirstIndex;
+						const uint32 IndexBufferOffset = UpdateParams.Geometry->GetInitializer().IndexBufferOffset / IndexStride + MeshBatch.Elements[0].FirstIndex;
 
 						SingleShaderBindings.Add(Shader->IndexBuffer,
 							RHICmdList.CreateShaderResourceView(IndexBufferRHI,
@@ -735,9 +739,10 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(bool bUseTracingFe
 	auto AddGeometryBuildParamsToBuildList = [this, SegmentData, &BLASScratchSize](const FRayTracingDynamicGeometryBuildParams& InBuildParams)
 		{
 			FRHIRayTracingGeometry* RayTracingGeometry = InBuildParams.Geometry->GetRHI();
+			const FRayTracingGeometryInitializer& GeometryInitializer = InBuildParams.Geometry->GetInitializer();
 
 			const uint32 ScratchAlignment = GRHIRayTracingScratchBufferAlignment;
-			const uint32 NumBuildPrimitives = InBuildParams.Geometry->Initializer.TotalPrimitiveCount;
+			const uint32 NumBuildPrimitives = GeometryInitializer.TotalPrimitiveCount;
 
 			const uint32 ScratchSize = RayTracingGeometry->GetSizeInfo().BuildScratchSize;
 			BLASScratchSize = Align(BLASScratchSize + ScratchSize, ScratchAlignment);
@@ -751,11 +756,11 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(bool bUseTracingFe
 
 			if (InBuildParams.SegmentOffset >= 0)
 			{
-				RTGeoBuildParams.Segments = MakeArrayView(&SegmentData[InBuildParams.SegmentOffset], InBuildParams.Geometry->Initializer.Segments.Num());
+				RTGeoBuildParams.Segments = MakeArrayView(&SegmentData[InBuildParams.SegmentOffset], GeometryInitializer.Segments.Num());
 			}
 			else
 			{
-				RTGeoBuildParams.Segments = InBuildParams.Geometry->Initializer.Segments;
+				RTGeoBuildParams.Segments = GeometryInitializer.Segments;
 			}
 
 			BuildParams.Add(MoveTemp(RTGeoBuildParams));
@@ -769,7 +774,7 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(bool bUseTracingFe
 	for (const FRayTracingDynamicGeometryBuildParams& Build : DynamicGeometryBuilds)
 	{
 		AddGeometryBuildParamsToBuildList(Build);
-		NumBuildPrimitives += Build.Geometry->Initializer.TotalPrimitiveCount;
+		NumBuildPrimitives += Build.Geometry->GetInitializer().TotalPrimitiveCount;
 	}
 
 	const uint32 MaxUpdatePrimitivesPerFrame = uint32(CVarRTDynGeomMaxUpdatePrimitivesPerFrame.GetValueOnRenderThread());
@@ -806,7 +811,8 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(bool bUseTracingFe
 	for (const FRayTracingDynamicGeometryBuildParams& Update : DynamicGeometryUpdates)
 	{
 		FRHIRayTracingGeometry* RayTracingGeometry = Update.Geometry->GetRHI();
-		const uint32 TotalPrimitiveCount = Update.Geometry->Initializer.TotalPrimitiveCount;
+		const FRayTracingGeometryInitializer& GeometryInitializer = Update.Geometry->GetInitializer();
+		const uint32 TotalPrimitiveCount = GeometryInitializer.TotalPrimitiveCount;
 
 		if (bUseTracingFeedback && !GRayTracingGeometryManager->IsGeometryVisible(Update.Geometry->GetGeometryHandle()))
 		{
@@ -839,11 +845,11 @@ void FRayTracingDynamicGeometryUpdateManager::ScheduleUpdates(bool bUseTracingFe
 		BuildParam.BuildMode = EAccelerationStructureBuildMode::Update;
 		if (Update.SegmentOffset >= 0)
 		{
-			BuildParam.Segments = MakeArrayView(&SegmentData[Update.SegmentOffset], Update.Geometry->Initializer.Segments.Num());
+			BuildParam.Segments = MakeArrayView(&SegmentData[Update.SegmentOffset], GeometryInitializer.Segments.Num());
 		}
 		else
 		{
-			BuildParam.Segments = Update.Geometry->Initializer.Segments;
+			BuildParam.Segments = GeometryInitializer.Segments;
 		}
 		BuildParams.Add(MoveTemp(BuildParam));
 
@@ -1032,7 +1038,7 @@ void FRayTracingDynamicGeometryUpdateManager::DispatchUpdates(FRHICommandList& R
 #if WANTS_DRAW_MESH_EVENTS				
 				SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, RayTracingDynamicGeometryDispatch, GShowMaterialDrawEvents != 0, 
 					TEXT("%s - NumVertices:%d MinVertexIndex:%d WPO:%d")
-					, Cmd.Geometry->Initializer.DebugName
+					, Cmd.Geometry->GetInitializer().DebugName
 					, Cmd.NumCPUVertices
 					, Cmd.MinVertexIndex
 					, (Cmd.bApplyWorldPositionOffset ? 1 : 0)

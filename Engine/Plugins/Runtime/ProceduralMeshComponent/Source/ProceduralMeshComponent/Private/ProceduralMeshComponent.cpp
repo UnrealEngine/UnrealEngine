@@ -449,7 +449,7 @@ public:
 				
 				if (Section->RayTracingGeometry.IsValid())
 				{
-					check(Section->RayTracingGeometry.Initializer.IndexBuffer.IsValid());
+					check(Section->RayTracingGeometry.GetInitializer().IndexBuffer.IsValid());
 
 					FRayTracingInstance RayTracingInstance;
 					RayTracingInstance.Geometry = &Section->RayTracingGeometry;

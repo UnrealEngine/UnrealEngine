@@ -95,7 +95,7 @@ void FStaticMeshStreamIn::FIntermediateBuffers::TransferBuffers(FStaticMeshLODRe
 
 void FStaticMeshStreamIn::FIntermediateRayTracingGeometry::CreateFromCPUData(FRHICommandListBase& RHICmdList, FRayTracingGeometry& RayTracingGeometry)
 {
-	Initializer = RayTracingGeometry.Initializer;
+	Initializer = RayTracingGeometry.GetInitializer();
 	Initializer.Type = ERayTracingGeometryInitializerType::StreamingSource;
 
 	if (RayTracingGeometry.RawData.Num())
@@ -174,7 +174,7 @@ void FStaticMeshStreamIn::CreateBuffers(const FContext& Context)
 			if (IsRayTracingEnabled() && LODResource.RayTracingGeometry != nullptr && LODResource.GetNumVertices() > 0)
 			{
 #if DO_CHECK
-				CheckRayTracingGeometryInitializer(LODResource, ERayTracingGeometryInitializerType::StreamingDestination, LODResource.RayTracingGeometry->Initializer);
+				CheckRayTracingGeometryInitializer(LODResource, ERayTracingGeometryInitializerType::StreamingDestination, LODResource.RayTracingGeometry->GetInitializer());
 #endif
 
 				IntermediateRayTracingGeometry[LODIdx].CreateFromCPUData(*StreamingRHICmdList, *LODResource.RayTracingGeometry);
@@ -249,7 +249,7 @@ void FStaticMeshStreamIn::DoFinishUpdate(const FContext& Context)
 #if DO_CHECK
 				// Streaming LODs in/out shouldn't affect the ray tracing geometry initializer
 				// Here we check that assumption
-				CheckRayTracingGeometryInitializer(LODResource, ERayTracingGeometryInitializerType::Rendering, LODResource.RayTracingGeometry->Initializer);
+				CheckRayTracingGeometryInitializer(LODResource, ERayTracingGeometryInitializerType::Rendering, LODResource.RayTracingGeometry->GetInitializer());
 
 				check(EnumHasAllFlags(LODResource.RayTracingGeometry->GetGeometryState(), FRayTracingGeometry::EGeometryStateFlags::StreamedIn));
 #endif

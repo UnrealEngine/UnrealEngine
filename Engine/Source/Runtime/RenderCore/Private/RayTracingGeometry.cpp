@@ -48,6 +48,9 @@ bool FRayTracingGeometry::HasValidInitializer() const
 
 void FRayTracingGeometry::SetInitializer(FRayTracingGeometryInitializer InInitializer)
 {
+	// TODO: Check or warn if RHI is already initialized. 
+	// High level code should release RHI and/or recreate geometry when changing the initializer to avoid ending up in stale state.
+
 	Initializer = MoveTemp(InInitializer);
 
 	if (!CVarDebugForceRuntimeBLAS.GetValueOnAnyThread())

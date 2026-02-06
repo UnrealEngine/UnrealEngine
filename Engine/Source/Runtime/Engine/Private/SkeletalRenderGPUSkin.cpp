@@ -1202,11 +1202,11 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(
 		// check(LODIndex == MeshObject->GetRayTracingLOD());
 		bool bRequireRecreatingRayTracingGeometry = LODIndex != RayTracingGeometry.LODIndex
 			|| MeshObject->bHiddenMaterialVisibilityDirtyForRayTracing
-			|| RayTracingGeometry.Initializer.Segments.Num() == 0;
+			|| RayTracingGeometry.GetInitializer().Segments.Num() == 0;
 
 		if (!bRequireRecreatingRayTracingGeometry)
 		{
-			for (FRayTracingGeometrySegment& Segment : RayTracingGeometry.Initializer.Segments)
+			for (const FRayTracingGeometrySegment& Segment : RayTracingGeometry.GetInitializer().Segments)
 			{
 				if (Segment.VertexBuffer == nullptr)
 				{
@@ -1303,12 +1303,15 @@ void FSkeletalMeshObjectGPUSkin::UpdateRayTracingGeometry_Internal(
 		}
 		else if (!bAnySegmentUsesWorldPositionOffset)
 		{
-			check(LODModel.RenderSections.Num() == RayTracingGeometry.Initializer.Segments.Num());
+			check(LODModel.RenderSections.Num() == RayTracingGeometry.GetInitializer().Segments.Num());
 
 			// Refit BLAS with new vertex buffer data
 			for (int32 SectionIndex = 0; SectionIndex < LODModel.RenderSections.Num(); ++SectionIndex)
 			{
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				// TODO: Shouldn't directly modify FRayTracingGeometry initializer
 				FRayTracingGeometrySegment& Segment = RayTracingGeometry.Initializer.Segments[SectionIndex];
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				Segment.VertexBuffer = VertexBuffers[SectionIndex];
 				Segment.VertexBufferOffset = 0;
 

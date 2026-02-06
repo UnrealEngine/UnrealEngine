@@ -50,6 +50,7 @@ public:
 	// How many updates since the last build (only dynamic geometry)
 	uint32 NumUpdatesSinceLastBuild = 0;
 
+	UE_DEPRECATED(5.8, "Use SetInitializer(...) / GetInitializer() instead.")
 	FRayTracingGeometryInitializer Initializer;
 
 	FRHIRayTracingGeometry* GetRHI() const
@@ -87,6 +88,12 @@ public:
 	FRIEND_ENUM_CLASS_FLAGS(EGeometryStateFlags);
 
 	RENDERCORE_API void SetInitializer(FRayTracingGeometryInitializer InInitializer);
+	const FRayTracingGeometryInitializer& GetInitializer() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return Initializer;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	RENDERCORE_API bool HasValidInitializer() const;
 	RENDERCORE_API bool IsValid() const;

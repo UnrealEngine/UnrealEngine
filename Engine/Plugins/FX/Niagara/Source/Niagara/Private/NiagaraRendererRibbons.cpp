@@ -1201,8 +1201,11 @@ void FNiagaraRendererRibbons::GetDynamicRayTracingInstances(FRayTracingInstanceC
 		RayTracingInstance.InstanceTransforms.Add(FMatrix::Identity);
 		if (bDataGeneratedOnGpu == false)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			// TODO: Shouldn't directly modify FRayTracingGeometry initializer
 			RayTracingGeometry.Initializer.IndexBuffer = RenderingViewResources->IndexBuffer->IndexBufferRHI;
 			RayTracingGeometry.Initializer.IndexBufferOffset = RenderingViewResources->IndexBuffer->FirstIndex * RenderingViewResources->IndexBuffer->IndexBufferRHI->GetStride();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		RayTracingInstance.Materials.Add(MeshBatch);
 

@@ -942,7 +942,8 @@ namespace RayTracing
 					const int32 ViewInstanceSceneDataOffset = View.RayTracingDynamicPrimitiveCollector.GetInstanceSceneDataOffset();
 
 					const FRayTracingGeometry* Geometry = Instance.Geometry;
-					const int32 NumSegments = Geometry->Initializer.Segments.Num();
+					const FRayTracingGeometryInitializer& GeometryInitializer = Geometry->GetInitializer();
+					const int32 NumSegments = GeometryInitializer.Segments.Num();
 
 					if (!ensureMsgf(Geometry->DynamicGeometrySharedBufferGenerationID == FRayTracingGeometry::NonSharedVertexBuffers
 						|| Geometry->DynamicGeometrySharedBufferGenerationID == SharedBufferGenerationID,
@@ -950,7 +951,7 @@ namespace RayTracing
 						TEXT("When shared vertex buffers are used, the contents is expected to be written every frame. ")
 						TEXT("Possibly AddDynamicMeshBatchForGeometryUpdate() was not called for this geometry."),
 						Geometry->DynamicGeometrySharedBufferGenerationID, SharedBufferGenerationID, FRayTracingGeometry::NonSharedVertexBuffers,
-						*Geometry->Initializer.DebugName.ToString()))
+						*GeometryInitializer.DebugName.ToString()))
 					{
 						continue;
 					}
@@ -973,8 +974,8 @@ namespace RayTracing
 					// Validate the material/segment counts
 					if (!ensureMsgf(InstanceMaterials.Num() <= NumSegments,
 						TEXT("Ray tracing material assignment validation failed for geometry '%s'. "
-							"Instance.GetMaterials().Num() = %d, Geometry->Initializer.Segments.Num() = %d."),
-						*Geometry->Initializer.DebugName.ToString(), InstanceMaterials.Num(),
+							"Instance.GetMaterials().Num() = %d, GeometryInitializer.Segments.Num() = %d."),
+						*GeometryInitializer.DebugName.ToString(), InstanceMaterials.Num(),
 						NumSegments))
 					{
 						continue;
@@ -1184,14 +1185,14 @@ namespace RayTracing
 
 						WorkItem.SceneProxy = SceneProxy;
 						WorkItem.RayTracingGeometry = Geometry->GetRHI();
-						WorkItem.bDynamicRayTracingGeometry = Geometry->Initializer.bAllowUpdate;
+						WorkItem.bDynamicRayTracingGeometry = GeometryInitializer.bAllowUpdate;
 						WorkItem.SBTAllocation = SBTAllocation;
 					}
 					else
 					{
 						for (const FMeshBatch& MeshBatch : InstanceMaterials)
 						{
-							FDynamicRayTracingMeshCommandContext CommandContext(View.DynamicRayTracingMeshCommandStorage, View.VisibleRayTracingShaderBindings, Geometry->GetRHI(), MeshBatch.SegmentIndex, Geometry->Initializer.bAllowUpdate, SBTAllocation);
+							FDynamicRayTracingMeshCommandContext CommandContext(View.DynamicRayTracingMeshCommandStorage, View.VisibleRayTracingShaderBindings, Geometry->GetRHI(), MeshBatch.SegmentIndex, GeometryInitializer.bAllowUpdate, SBTAllocation);
 							FRayTracingMeshProcessor RayTracingMeshProcessor(&CommandContext, &Scene, &View, Scene.CachedRayTracingMeshCommandsType);
 							RayTracingMeshProcessor.AddMeshBatch(MeshBatch, 1, SceneProxy);
 						}

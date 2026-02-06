@@ -1107,7 +1107,7 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 		return;
 	}
 
-	check(RayTracingGeometry->Initializer.IndexBuffer.IsValid());
+	check(RayTracingGeometry->GetInitializer().IndexBuffer.IsValid());
 
 	// Update BLAS if build is required, RT geometry is not valid or evicted
 	bool bRequiresUpdate = RayTracingGeometry->GetRequiresUpdate() || !RayTracingGeometry->IsValid() || RayTracingGeometry->IsEvicted();
@@ -1125,7 +1125,7 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 	check(LODSection.SectionElements.Num() == LODData.RenderSections.Num());
 				
 	//#dxr_todo (UE-113617): verify why this condition is not fulfilled sometimes
-	if (!ensure(LODSection.SectionElements.Num() == RayTracingGeometry->Initializer.Segments.Num()))
+	if (!ensure(LODSection.SectionElements.Num() == RayTracingGeometry->GetInitializer().Segments.Num()))
 	{
 		return;
 	}
@@ -1202,7 +1202,10 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 			GeometrySections.Add(Segment);
 		}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// TODO: Shouldn't directly modify FRayTracingGeometry initializer
 		RayTracingGeometry->Initializer.Segments = GeometrySections;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		Collector.AddRayTracingGeometryUpdate(
 			FirstActiveView,
@@ -1212,7 +1215,7 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 				false,
 				LODData.GetNumVertices(),
 				LODData.GetNumVertices() * (uint32)sizeof(FVector3f),
-				RayTracingGeometry->Initializer.TotalPrimitiveCount,
+				RayTracingGeometry->GetInitializer().TotalPrimitiveCount,
 				RayTracingGeometry,
 				MeshObject->GetRayTracingDynamicVertexBuffer(),
 				true

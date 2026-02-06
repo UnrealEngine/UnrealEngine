@@ -934,7 +934,7 @@ void FStaticMeshSceneProxy::CreateDynamicRayTracingGeometries(FRHICommandListBas
 
 	for (int32 LODIndex = 0; LODIndex < RayTracingLODs.Num(); LODIndex++)
 	{
-		FRayTracingGeometryInitializer Initializer = RayTracingLODs[LODIndex].RayTracingGeometry->Initializer;
+		FRayTracingGeometryInitializer Initializer = RayTracingLODs[LODIndex].RayTracingGeometry->GetInitializer();
 		for (FRayTracingGeometrySegment& Segment : Initializer.Segments)
 		{
 			Segment.VertexBuffer = nullptr;
@@ -2325,7 +2325,7 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 					false,
 					NumVertices,
 					uint32((size_t)NumVertices * sizeof(FVector3f)),
-					Geometry.Initializer.TotalPrimitiveCount,
+					Geometry.GetInitializer().TotalPrimitiveCount,
 					&Geometry,
 					VertexBuffer,
 					true
@@ -2334,8 +2334,8 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 		}
 
 		check(CachedRayTracingMaterials.Num() == RayTracingInstance.GetMaterials().Num());
-		checkf(RayTracingInstance.Geometry->Initializer.Segments.Num() >= CachedRayTracingMaterials.Num(), TEXT("Segments/Materials mismatch. Number of segments: %d. Number of Materials: %d. LOD Index: %d"),
-			RayTracingInstance.Geometry->Initializer.Segments.Num(), 
+		checkf(RayTracingInstance.Geometry->GetInitializer().Segments.Num() >= CachedRayTracingMaterials.Num(), TEXT("Segments/Materials mismatch. Number of segments: %d. Number of Materials: %d. LOD Index: %d"),
+			RayTracingInstance.Geometry->GetInitializer().Segments.Num(),
 			CachedRayTracingMaterials.Num(), 
 			LODIndex);
 

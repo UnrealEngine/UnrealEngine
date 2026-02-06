@@ -733,10 +733,13 @@ public:
 
 			if (RTGeometry && RTGeometry->RayTracingGeometry.IsValid())
 			{
-				for (const FRayTracingGeometrySegment& Segment : RTGeometry->RayTracingGeometry.Initializer.Segments)
+				const FRayTracingGeometryInitializer& RayTracingGeometryInitializer = RTGeometry->RayTracingGeometry.GetInitializer();
+
+				for (const FRayTracingGeometrySegment& Segment : RayTracingGeometryInitializer.Segments)
 				{
 					check(Segment.VertexBuffer.IsValid());
 				}
+
 				// ViewFamily.EngineShowFlags.PathTracing
 				if (FMeshBatch* MeshBatch = CreateMeshBatch(*FirstActiveView->Family, Collector, EHairMeshBatchType::Raytracing, Instance, GroupIt, nullptr))
 				{

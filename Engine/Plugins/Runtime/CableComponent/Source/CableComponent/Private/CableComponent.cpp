@@ -504,7 +504,7 @@ public:
 
 		FRayTracingGeometry& Geometry = bEvaluateWPO ? DynamicRayTracingGeometry : StaticRayTracingGeometry;
 
-		if (Geometry.Initializer.TotalPrimitiveCount <= 0)
+		if (Geometry.GetInitializer().TotalPrimitiveCount <= 0)
 		{
 			return;
 		}
@@ -576,7 +576,7 @@ public:
 					false,
 					(uint32)VertexCount,
 					uint32((SIZE_T)VertexCount * sizeof(FVector3f)),
-					Geometry.Initializer.TotalPrimitiveCount,
+					Geometry.GetInitializer().TotalPrimitiveCount,
 					&Geometry,
 					VertexBuffer,
 					true
@@ -585,8 +585,8 @@ public:
 		}
 
 		check(CachedRayTracingMaterials.Num() == RayTracingInstance.GetMaterials().Num());
-		checkf(RayTracingInstance.Geometry->Initializer.Segments.Num() == CachedRayTracingMaterials.Num(), TEXT("Segments/Materials mismatch. Number of segments: %d. Number of Materials: %d."),
-			RayTracingInstance.Geometry->Initializer.Segments.Num(),
+		checkf(RayTracingInstance.Geometry->GetInitializer().Segments.Num() == CachedRayTracingMaterials.Num(), TEXT("Segments/Materials mismatch. Number of segments: %d. Number of Materials: %d."),
+			RayTracingInstance.Geometry->GetInitializer().Segments.Num(),
 			CachedRayTracingMaterials.Num());
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
@@ -647,7 +647,7 @@ private:
 #if RHI_RAYTRACING
 	void CreateDynamicRayTracingGeometries(FRHICommandListBase& RHICmdList)
 	{
-		FRayTracingGeometryInitializer Initializer = StaticRayTracingGeometry.Initializer;
+		FRayTracingGeometryInitializer Initializer = StaticRayTracingGeometry.GetInitializer();
 		for (FRayTracingGeometrySegment& Segment : Initializer.Segments)
 		{
 			Segment.VertexBuffer = nullptr;
