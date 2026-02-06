@@ -119,7 +119,7 @@ bool URigVMFunctionReferenceNode::ReferencesFunctionInSamePackage() const
 	// so these references are usually not fixed-up properly. Thus, it is meaningless to validate them.
 	if (ThisPackagePath.StartsWith(TEXT("/Temp/")))
 	{
-		return false;
+		return true;
 	}
 	
 	const FRigVMGraphFunctionIdentifier& LibraryPointer = ReferencedFunctionHeader.LibraryPointer;
