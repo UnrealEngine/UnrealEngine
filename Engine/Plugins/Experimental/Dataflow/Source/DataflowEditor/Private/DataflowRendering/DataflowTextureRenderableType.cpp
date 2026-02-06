@@ -104,7 +104,8 @@ namespace UE::Dataflow::Private
 			// this allow us to display multiple images at the same time without having them overlapping 
 			const int32 NumComponents = OutComponents.GetComponents().Num();
 
-			static const FName ComponentName = TEXT("Texture");
+			const FName ComponentName = Instance.GetComponentName(TEXT("Texture"));
+
 			if (UStaticMeshComponent* Component = OutComponents.AddNewComponent<UStaticMeshComponent>(ComponentName))
 			{
 				if (Texture)

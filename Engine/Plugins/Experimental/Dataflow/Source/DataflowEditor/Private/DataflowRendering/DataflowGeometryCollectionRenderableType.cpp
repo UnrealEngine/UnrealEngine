@@ -270,7 +270,8 @@ namespace UE::Dataflow::Private
 							}
 						}
 
-						static const FName PointComponentName = TEXT("VertexSelection");
+						const FName PointComponentName = Instance.GetComponentName(TEXT("VertexSelection"));
+
 						if (UPointSetComponent* PointComponent = OutComponents.AddNewComponent<UPointSetComponent>(PointComponentName))
 						{
 							constexpr float PointSize = 8.f;
@@ -498,7 +499,8 @@ namespace UE::Dataflow::Private
 		{
 			if (const TObjectPtr<UGeometryCollection> AssetPtr = GetGeometryCollectionAsset(Instance))
 			{
-				static FName ComponentName(TEXT("Geometry Collection Asset"));
+				const FName ComponentName = Instance.GetComponentName(TEXT("Geometry Collection Asset"));
+
 				if (UGeometryCollectionComponent* Component = OutComponents.AddNewComponent<UGeometryCollectionComponent>(ComponentName))
 				{
 					Component->SetCastShadow(false);

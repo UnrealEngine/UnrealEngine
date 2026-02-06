@@ -53,7 +53,7 @@ namespace UE::Dataflow::Private
 				: LoadObject<UMaterial>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/PointSetOverlaidComponentMaterial"));
 		}
 
-		virtual void GetPrimitiveComponents(const UE::Dataflow::FRenderableTypeInstance& Instance, FRenderableComponents& OutComponents) const override
+		virtual void GetPrimitiveComponents(const FRenderableTypeInstance& Instance, FRenderableComponents& OutComponents) const override
 		{
 			const UDataflowPointRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowPointRenderSettings>();
 			if (Settings)

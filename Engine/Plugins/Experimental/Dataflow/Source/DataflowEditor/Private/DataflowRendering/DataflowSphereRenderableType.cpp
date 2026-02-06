@@ -35,7 +35,7 @@ namespace UE::Dataflow::Private
 		{
 			const FSphere Sphere = GetSphere(Instance, {});
 
-			static const FName SphereComponentName = TEXT("Sphere");
+			const FName SphereComponentName = Instance.GetComponentName(TEXT("Sphere"));
 
 			UStaticMesh* SphereMesh = UE::Dataflow::RenderGeometry::GetDataflowSphere();
 			if (SphereMesh)
@@ -92,7 +92,7 @@ namespace UE::Dataflow::Private
 
 				if (SphereArray.Num())
 				{
-					static const FName SphereArrayComponentName = TEXT("SphereArray");
+					const FName SphereArrayComponentName = Instance.GetComponentName(TEXT("SphereArray"));
 
 					const int32 NumSpheres = SphereArray.Num();
 

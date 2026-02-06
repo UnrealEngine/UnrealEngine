@@ -32,7 +32,9 @@ namespace UE::Dataflow::Private
 		{
 			if (const TObjectPtr<UDynamicMesh> DynamicMesh = GetDynamicMesh(Instance, nullptr))
 			{
-				if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>())
+				const FName ComponentName = Instance.GetComponentName(TEXT("Mesh"));
+
+				if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>(DynamicMesh->GetFName()))
 				{
 					Component->SetDynamicMesh(DynamicMesh);
 
@@ -62,7 +64,9 @@ namespace UE::Dataflow::Private
 			{
 				if (const UE::Geometry::FDynamicMesh3* DynamicMesh = DataflowMesh->GetDynamicMesh())
 				{
-					if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>())
+					const FName ComponentName = Instance.GetComponentName(TEXT("Mesh"));
+
+					if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>(DataflowMesh->GetFName()))
 					{
 						UE::Geometry::FDynamicMesh3 MeshToSet = *DynamicMesh;
 						Component->SetMesh(MoveTemp(MeshToSet));
@@ -94,7 +98,9 @@ namespace UE::Dataflow::Private
 			{
 				if (DynamicMesh)
 				{
-					if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>())
+					const FName ComponentName = Instance.GetComponentName(DynamicMesh->GetFName());
+
+					if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>(ComponentName))
 					{
 						Component->SetDynamicMesh(DynamicMesh);
 					}

@@ -31,7 +31,9 @@ namespace UE::Dataflow::Private
 		{
 			if (const TObjectPtr<USkeletalMesh> SkeletalMesh = GetSkeletalMesh(Instance, nullptr))
 			{
-				if (USkeletalMeshComponent* Component = OutComponents.AddNewComponent<USkeletalMeshComponent>(SkeletalMesh->GetFName()))
+				const FName ComponentName = Instance.GetComponentName(SkeletalMesh->GetFName());
+
+				if (USkeletalMeshComponent* Component = OutComponents.AddNewComponent<USkeletalMeshComponent>(ComponentName))
 				{
 					Component->SetSkeletalMesh(SkeletalMesh);
 				}

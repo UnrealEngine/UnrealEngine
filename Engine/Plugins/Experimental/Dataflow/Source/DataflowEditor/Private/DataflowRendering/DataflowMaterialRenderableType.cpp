@@ -38,7 +38,8 @@ namespace UE::Dataflow::Private
 		{
 			const TObjectPtr<UMaterialInterface> Material = GetMaterial(Instance, {});
 
-			static const FName MaterialComponentName = TEXT("Material");
+			const FName MaterialComponentName = Instance.GetComponentName(TEXT("Material"));
+
 			if (UStaticMeshComponent* Component = OutComponents.AddNewComponent<UStaticMeshComponent>(MaterialComponentName))
 			{
 				//LoadMaterialPreviewMesh

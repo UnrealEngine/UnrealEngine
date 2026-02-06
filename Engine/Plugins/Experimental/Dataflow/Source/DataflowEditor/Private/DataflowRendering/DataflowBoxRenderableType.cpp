@@ -36,7 +36,7 @@ namespace UE::Dataflow::Private
 		{
 			const FBox Box = GetBox(Instance, {});
 
-			static const FName BoxComponentName = TEXT("Box");
+			const FName BoxComponentName = Instance.GetComponentName(TEXT("Box"));
 
 			UStaticMesh* BoxMesh = UE::Dataflow::RenderGeometry::GetDataflowBox();
 			if (BoxMesh)
@@ -93,7 +93,7 @@ namespace UE::Dataflow::Private
 
 				if (BoxArray.Num())
 				{
-					static const FName BoxArrayComponentName = TEXT("BoxArray");
+					const FName BoxArrayComponentName = Instance.GetComponentName(TEXT("BoxArray"));
 
 					const int32 NumBoxes = BoxArray.Num();
 

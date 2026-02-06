@@ -136,7 +136,8 @@ namespace UE::Dataflow::Private
 
 				if (bShowCenters && Centers.Num())
 				{
-					static const FName PointComponentName = TEXT("Connectivity_Points");
+					const FName PointComponentName = Instance.GetComponentName(TEXT("Connectivity_Points"));
+
 					if (UPointSetComponent* PointComponent = OutComponents.AddNewComponent<UPointSetComponent>(PointComponentName))
 					{
 						const float PointSize = Settings ? Settings->PointSize : 15.0f;
@@ -149,7 +150,8 @@ namespace UE::Dataflow::Private
 
 				if (bShowConnections && LineStarts.Num() && LineStarts.Num() == LineEnds.Num())
 				{
-					static const FName LineComponentName = TEXT("Connectivity_Lines");
+					const FName LineComponentName = Instance.GetComponentName(TEXT("Connectivity_Lines"));
+
 					if (ULineSetComponent* LineComponent = OutComponents.AddNewComponent<ULineSetComponent>(LineComponentName))
 					{
 						const float LineThickness = Settings? Settings->LineThickness: 4.0f;
