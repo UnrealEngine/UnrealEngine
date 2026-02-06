@@ -706,7 +706,7 @@ UPCGLandscapeCache* UPCGSubsystem::GetLandscapeCache()
 	return LandscapeCacheOwner ? LandscapeCacheOwner->LandscapeCacheObject.Get() : nullptr;
 }
 
-FPCGTaskId UPCGSubsystem::ScheduleComponent(UPCGComponent* PCGComponent, EPCGHiGenGrid Grid, bool bForce, const TArray<FPCGTaskId>& InDependencies)
+FPCGTaskId UPCGSubsystem::ScheduleComponent(UPCGComponent* PCGComponent, uint32 Grid, bool bForce, const TArray<FPCGTaskId>& InDependencies)
 {
 	check(GraphExecutor);
 
@@ -748,12 +748,12 @@ FPCGTaskId UPCGSubsystem::ScheduleComponent(UPCGComponent* PCGComponent, EPCGHiG
 	if (!PCGComponent->IsPartitioned())
 	{
 		// This component is either an unpartitioned original component or a local component. Generate if grid size matches preference (if provided).
-		bGeneratePCGComponent = (Grid == EPCGHiGenGrid::Uninitialized) || !!(Grid & PCGComponent->GetGenerationGrid());
+		bGeneratePCGComponent = (Grid == PCGHiGenGrid::UninitializedGridSize()) || (Grid == PCGComponent->GetGenerationGridSize());
 	}
 	else
 	{
 		// This component is a partitioned original component. Generate if the graph has unbounded nodes and if this grid matches preference (if provided).
-		bGeneratePCGComponent = bHasUnbounded && (!!(Grid & EPCGHiGenGrid::Unbounded) || Grid == EPCGHiGenGrid::Uninitialized);
+		bGeneratePCGComponent = bHasUnbounded && (Grid == PCGHiGenGrid::UnboundedGridSize() || Grid == PCGHiGenGrid::UninitializedGridSize());
 	}
 
 	if (bGeneratePCGComponent)
@@ -782,7 +782,7 @@ FPCGTaskId UPCGSubsystem::ScheduleComponent(UPCGComponent* PCGComponent, EPCGHiG
 				// Local component with invalid grid size. Grid sizes may have changed in graph.
 				return LocalComponent->CleanupLocal(/*bRemoveComponents=*/true, Dependencies);
 			}
-			else if (Grid != EPCGHiGenGrid::Uninitialized && !(Grid & LocalComponent->GetGenerationGrid()))
+			else if (Grid != PCGHiGenGrid::UninitializedGridSize() && Grid != LocalComponent->GetGenerationGridSize())
 			{
 				// Grid size does not match the given target grid, so skip.
 				return InvalidPCGTaskId;
@@ -826,7 +826,7 @@ FPCGTaskId UPCGSubsystem::ScheduleComponent(UPCGComponent* PCGComponent, EPCGHiG
 				AllDependencies = &AdditionalDependencies;
 			}
 
-			return LocalComponent->GenerateInternal(bForce, LocalComponent->GetGenerationGrid(), EPCGComponentGenerationTrigger::GenerateOnDemand, *AllDependencies);
+			return LocalComponent->GenerateInternal(bForce, LocalComponent->GetGenerationGridSize(), EPCGComponentGenerationTrigger::GenerateOnDemand, *AllDependencies);
 		};
 
 		ExecutionDependencyTasks.Append(TrackingManager->DispatchToRegisteredLocalComponents(PCGComponent, LocalGenerateTask));
@@ -862,6 +862,12 @@ FPCGTaskId UPCGSubsystem::ScheduleComponent(UPCGComponent* PCGComponent, EPCGHiG
 		}
 		return InvalidPCGTaskId;
 	}
+}
+
+// Deprecated 5.8
+FPCGTaskId UPCGSubsystem::ScheduleComponent(UPCGComponent* PCGComponent, EPCGHiGenGrid Grid, bool bForce, const TArray<FPCGTaskId>& InDependencies)
+{
+	return ScheduleComponent(PCGComponent, PCGHiGenGrid::GridToGridSize(Grid), bForce, InDependencies);
 }
 
 FPCGTaskId UPCGSubsystem::ScheduleCleanup(UPCGComponent* PCGComponent, bool bRemoveComponents, const TArray<FPCGTaskId>& Dependencies)
@@ -1157,7 +1163,7 @@ FPCGTaskId UPCGSubsystem::ForAllOverlappingCells(UPCGComponent* InComponent, con
 	PCGHiGenGrid::FSizeArray GridSizes = InGridSizes;
 
 	// We have no use for unbounded grids as this is a grid-centric function. Also discard invalid grid sizes.
-	GridSizes.Remove(static_cast<uint32>(EPCGHiGenGrid::Unbounded));
+	GridSizes.Remove(PCGHiGenGrid::UnboundedGridSize());
 	GridSizes.RemoveAll([](uint32 GridSize) { return !ensure(PCGHiGenGrid::IsValidGridSize(GridSize)); });
 
 	if (GridSizes.IsEmpty())

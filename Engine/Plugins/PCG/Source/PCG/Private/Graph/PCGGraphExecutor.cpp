@@ -3458,9 +3458,9 @@ namespace PCGGraphExecutor
 	}
 
 	bool ExecuteGridLinkage(
-		EPCGHiGenGrid InGenerationGrid,
-		EPCGHiGenGrid InFromGrid,
-		EPCGHiGenGrid InToGrid,
+		uint32 InGenerationGrid,
+		uint32 InFromGrid,
+		uint32 InToGrid,
 		const FString& InResourceKey,
 		FName InUpstreamPinLabel,
 		FPCGGridLinkageContext* InContext)
@@ -3479,32 +3479,29 @@ namespace PCGGraphExecutor
 
 		// Non-hierarchical generation - no linkage required - data should just pass through.
 		if (!ExecutionState.GetGraph()->IsHierarchicalGenerationEnabled()
-			|| !ensure(PCGHiGenGrid::IsValidGrid(InFromGrid) || InFromGrid == EPCGHiGenGrid::Unbounded))
+			|| !ensure(PCGHiGenGrid::IsValidGridSize(InFromGrid) || InFromGrid == PCGHiGenGrid::UnboundedGridSize()))
 		{
 			InContext->OutputData = InContext->InputData;
 			return true;
 		}
 
-		const uint32 FromGridSize = PCGHiGenGrid::IsValidGrid(InFromGrid) ? PCGHiGenGrid::GridToGridSize(InFromGrid) : PCGHiGenGrid::UnboundedGridSize();
-		const uint32 ToGridSize = PCGHiGenGrid::IsValidGrid(InToGrid) ? PCGHiGenGrid::GridToGridSize(InToGrid) : PCGHiGenGrid::UnboundedGridSize();
-
 		// Never allow a large grid to read data from small grid - this violates hierarchy.
-		if (FromGridSize < ToGridSize)
+		if (InFromGrid < InToGrid)
 		{
 #if WITH_EDITOR
 			if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 			{
 				// Using the low level logging call because we have only a node pointer for the downstream node. Note that InContext
 				// is the context for the linkage element/task, which is not represented on the graph and cannot receive graph warnings/errors.
-				if (ToGridSize == PCGHiGenGrid::UnboundedGridSize())
+				if (InToGrid == PCGHiGenGrid::UnboundedGridSize())
 				{
 					PCGEditorModule->GetNodeVisualLogsMutable().Log(
 						*InContext->GetStack(),
 						ELogVerbosity::Error,
 						FText::Format(
 							NSLOCTEXT("PCGGraphCompiler", "InvalidLinkageToUnbounded", "Could not read data across grid levels - cannot read from grid size {0} to Unbounded domain."),
-							FromGridSize,
-							ToGridSize));
+							InFromGrid,
+							InToGrid));
 				}
 				else
 				{
@@ -3513,8 +3510,8 @@ namespace PCGGraphExecutor
 						ELogVerbosity::Error,
 						FText::Format(
 							NSLOCTEXT("PCGGraphCompiler", "InvalidLinkageInvalidGridSizes", "Could not read data across grid levels - origin grid size {0} must be greater than destination grid size {1}. Graph default grid size may need increasing."),
-							FromGridSize,
-							ToGridSize));
+							InFromGrid,
+							InToGrid));
 				}
 			}
 #endif
@@ -3522,24 +3519,24 @@ namespace PCGGraphExecutor
 			return true;
 		}
 
-		if (!!(InFromGrid & InGenerationGrid) && FromGridSize != ToGridSize)
+		if (InFromGrid == InGenerationGrid && InFromGrid != InToGrid)
 		{
 			FPCGDataCollection Data;
 
 			// Grid linkages have a single virtual input pin with the label matching the upstream pin. A grid linkage is created for each edge.
 			Data.TaggedData = InContext->InputData.GetInputsByPin(InUpstreamPinLabel);
 
-			PCGGraphExecutionLogging::LogGridLinkageTaskExecuteStore(InContext, InGenerationGrid, FromGridSize, ToGridSize, InResourceKey, Data.TaggedData.Num());
+			PCGGraphExecutionLogging::LogGridLinkageTaskExecuteStore(InContext, InGenerationGrid, InFromGrid, InToGrid, InResourceKey, Data.TaggedData.Num());
 			
 			ExecutionState.StoreOutputDataForPin(InResourceKey, Data);
 		}
-		else if (InToGrid == InGenerationGrid && FromGridSize != ToGridSize)
+		else if (InToGrid == InGenerationGrid && InFromGrid != InToGrid)
 		{
-			PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieve(InContext, InGenerationGrid, FromGridSize, ToGridSize, InResourceKey);
+			PCGGraphExecutionLogging::LogGridLinkageTaskExecuteRetrieve(InContext, InGenerationGrid, InFromGrid, InToGrid, InResourceKey);
 
 			IPCGGraphExecutionSource* ExecSourceWithData = nullptr;
 
-			if (FromGridSize == PCGHiGenGrid::UnboundedGridSize())
+			if (InFromGrid == PCGHiGenGrid::UnboundedGridSize())
 			{
 				ExecSourceWithData = ExecutionState.GetOriginalSource();
 			}
@@ -3551,9 +3548,9 @@ namespace PCGGraphExecutor
 					return false;
 				}
 
-				const FPCGGridDescriptor GridDescriptor = OriginalSource->GetExecutionState().GetGridDescriptor(FromGridSize);
+				const FPCGGridDescriptor GridDescriptor = OriginalSource->GetExecutionState().GetGridDescriptor(InFromGrid);
 
-				// Get grid coords using the parent grid (FromGridSize).
+				// Get grid coords using the parent grid (InFromGrid).
 				const FIntVector CellCoords = UPCGActorHelpers::GetCellCoord(ExecutionState.GetTransform().GetLocation(), GridDescriptor.GetGridSize(), GridDescriptor.Is2DGrid());
 
 				ExecSourceWithData = ExecutionState.GetLocalSource(GridDescriptor, CellCoords);

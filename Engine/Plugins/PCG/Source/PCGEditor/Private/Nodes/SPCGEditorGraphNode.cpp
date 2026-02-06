@@ -2,6 +2,7 @@
 
 #include "SPCGEditorGraphNode.h"
 
+#include "PCGGraph.h"
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
@@ -339,7 +340,7 @@ void SPCGEditorGraphNode::OnNodeChanged()
 
 bool SPCGEditorGraphNode::UsesHiGenOverlay() const
 {
-	return PCGEditorGraphNode->GetInspectedGenerationGrid() != EPCGHiGenGrid::Uninitialized && PCGEditorGraphNode->IsNodeEnabled();
+	return PCGEditorGraphNode->GetInspectedGridSize() != PCGHiGenGrid::UninitializedGridSize() && PCGEditorGraphNode->IsNodeEnabled();
 }
 
 bool SPCGEditorGraphNode::UsesGPUOverlay() const
@@ -361,10 +362,24 @@ bool SPCGEditorGraphNode::UsesDebugBrush() const
 	return Schema ? Schema->ShouldAddDebugBrushOnNode() : true;
 }
 
-FLinearColor SPCGEditorGraphNode::GetGridLabelColor(EPCGHiGenGrid NodeGrid)
+FLinearColor SPCGEditorGraphNode::GetGridLabelColor(uint32 NodeGrid) const
 {
-	// All colours hand tweaked to give a kind of "temperature scale" for the hierarchy.
-	switch (NodeGrid)
+	check(PCGEditorGraphNode);
+
+	EPCGHiGenGrid UnscaledGrid = EPCGHiGenGrid::Uninitialized;
+
+	if (UPCGGraph* Graph = PCGEditorGraphNode->GetPCGNode() ? PCGEditorGraphNode->GetPCGNode()->GetGraph() : nullptr)
+	{
+		// Account for grid scaling.
+		UnscaledGrid = PCGHiGenGrid::ScaledGridSizeToGrid(NodeGrid, Graph->GetGridSizeMultiplier());
+	}
+	else
+	{
+		UnscaledGrid = PCGHiGenGrid::GridSizeToGrid(NodeGrid);
+	}
+
+	// All colors hand tweaked to give a kind of "temperature scale" for the hierarchy.
+	switch (UnscaledGrid)
 	{
 	case EPCGHiGenGrid::Unbounded:
 		return FColor(255, 255, 255, 255);
@@ -412,24 +427,23 @@ void SPCGEditorGraphNode::AddHiGenOverlayWidget(TArray<FOverlayWidgetInfo>& Over
 	check(UsesHiGenOverlay());
 
 	// Higen grid size overlay widget. All magic numbers below hand tweaked to match UI mockup.
-	const EPCGHiGenGrid InspectedGrid = PCGEditorGraphNode->GetInspectedGenerationGrid();
+	const uint32 InspectedGrid = PCGEditorGraphNode->GetInspectedGridSize();
+	const uint32 Grid = PCGEditorGraphNode->GetGenerationGridSize();
 
 	FText GenerationGridText;
-	const EPCGHiGenGrid Grid = PCGEditorGraphNode->GetGenerationGrid();
 
-	if (Grid == EPCGHiGenGrid::Unbounded)
+	if (Grid == PCGHiGenGrid::UnboundedGridSize())
 	{
 		GenerationGridText = FText::FromString(TEXT("UB"));
 	}
 	else
 	{
 		// Meters are easier on the eyes.
-		const uint32 GridSize = PCGHiGenGrid::GridToGridSize(Grid) / 100;
-		GenerationGridText = FText::AsNumber(GridSize, &FNumberFormattingOptions::DefaultNoGrouping());
+		GenerationGridText = FText::AsNumber(Grid / 100, &FNumberFormattingOptions::DefaultNoGrouping());
 	}
 
 	FLinearColor Tint = FLinearColor::White;
-	if (Grid != EPCGHiGenGrid::Uninitialized)
+	if (Grid != PCGHiGenGrid::UninitializedGridSize())
 	{
 		Tint = GetGridLabelColor(Grid);
 	}
@@ -511,7 +525,7 @@ void SPCGEditorGraphNode::AddGPUOverlayWidget(TArray<FOverlayWidgetInfo>& Overla
 	OverlayWidgets.Add(GPUUsageLabelInfo);
 }
 
-const FSlateBrush* SPCGEditorGraphNode::GetBorderBrush(EPCGHiGenGrid InspectedGrid, EPCGHiGenGrid NodeGrid) const
+const FSlateBrush* SPCGEditorGraphNode::GetBorderBrush(uint32 InspectedGrid, uint32 NodeGrid) const
 {
 	if (InspectedGrid == NodeGrid)
 	{

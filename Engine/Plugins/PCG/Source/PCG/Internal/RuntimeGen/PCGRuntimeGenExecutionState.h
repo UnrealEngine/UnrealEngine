@@ -59,14 +59,13 @@ public:
 	virtual bool IsPartitioned() const override;
 	virtual bool IsLocalSource() const override;
 	virtual bool Use2DGrid() const override;
-	virtual EPCGHiGenGrid GetGenerationGrid() const override;
 	virtual uint32 GetGenerationGridSize() const override;
 	virtual FIntVector GetGenerationGridCoords() const override;
 	virtual bool IsManagedByRuntimeGenSystem() const override;
 	virtual const UPCGSchedulingPolicyBase* GetRuntimeGenSchedulingPolicy() const override;
 	virtual const FPCGRuntimeGenerationRadii& GetGenerationRadii() const override;
-	virtual double GetGenerationRadiusFromGrid(EPCGHiGenGrid InGrid) const override;
-	virtual double GetCleanupRadiusFromGrid(EPCGHiGenGrid InGrid) const override;
+	virtual double GetGenerationRadiusFromGrid(uint32 InGrid) const override;
+	virtual double GetCleanupRadiusFromGrid(uint32 InGrid) const override;
 	/** ~End IPCGGraphExecutionState interface */
 
 	void SetSource(UPCGRuntimeGenExecutionSource* InSource);

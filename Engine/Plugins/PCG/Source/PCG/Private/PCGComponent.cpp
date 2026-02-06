@@ -90,6 +90,12 @@ namespace PCGComponent
 		constexpr double Factor = 10000;
 		return FMath::RoundToDouble(InTrackingPriority * Factor) / Factor;
 	}
+
+	EPCGHiGenGrid GetUnscaledGenerationGrid(uint32 ScaledGridSize, const UPCGGraph* Graph)
+	{
+		const double GridScale = Graph ? Graph->GetGridSizeMultiplier() : 1.0;
+		return PCGHiGenGrid::ScaledGridSizeToGrid(ScaledGridSize, GridScale);
+	}
 }
 
 UPCGComponent::UPCGComponent(const FObjectInitializer& InObjectInitializer)
@@ -475,27 +481,45 @@ void UPCGComponent::GenerateLocal(bool bForce)
 	GenerateLocalGetTaskId(bForce);
 }
 
-void UPCGComponent::GenerateLocal(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid, const TArray<FPCGTaskId>& Dependencies)
+void UPCGComponent::GenerateLocal(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, uint32 Grid, const TArray<FPCGTaskId>& Dependencies)
 {
 	GenerateInternal(bForce, Grid, RequestedGenerationTrigger, Dependencies);
 }
 
-FPCGTaskId UPCGComponent::GenerateLocalGetTaskId(bool bForce)
+// Deprecated 5.8
+void UPCGComponent::GenerateLocal(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid, const TArray<FPCGTaskId>& Dependencies)
 {
-	return GenerateInternal(bForce, EPCGHiGenGrid::Uninitialized, EPCGComponentGenerationTrigger::GenerateOnDemand, {});
+	GenerateInternal(bForce, PCGHiGenGrid::GridToGridSize(Grid), RequestedGenerationTrigger, Dependencies);
 }
 
-FPCGTaskId UPCGComponent::GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid)
+FPCGTaskId UPCGComponent::GenerateLocalGetTaskId(bool bForce)
+{
+	return GenerateInternal(bForce, PCGHiGenGrid::UninitializedGridSize(), EPCGComponentGenerationTrigger::GenerateOnDemand, {});
+}
+
+FPCGTaskId UPCGComponent::GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, uint32 Grid)
 {
 	return GenerateInternal(bForce, Grid, RequestedGenerationTrigger, {});
 }
 
-FPCGTaskId UPCGComponent::GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid, const TArray<FPCGTaskId>& Dependencies)
+FPCGTaskId UPCGComponent::GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, uint32 Grid, const TArray<FPCGTaskId>& Dependencies)
 {
 	return GenerateInternal(bForce, Grid, RequestedGenerationTrigger, Dependencies);
 }
 
-FPCGTaskId UPCGComponent::GenerateInternal(bool bForce, EPCGHiGenGrid Grid, EPCGComponentGenerationTrigger RequestedGenerationTrigger, const TArray<FPCGTaskId>& Dependencies)
+// Deprecated 5.8
+FPCGTaskId UPCGComponent::GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid)
+{
+	return GenerateInternal(bForce, PCGHiGenGrid::GridToGridSize(Grid), RequestedGenerationTrigger, {});
+}
+
+// Deprecated 5.8
+FPCGTaskId UPCGComponent::GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid, const TArray<FPCGTaskId>& Dependencies)
+{
+	return GenerateInternal(bForce, PCGHiGenGrid::GridToGridSize(Grid), RequestedGenerationTrigger, Dependencies);
+}
+
+FPCGTaskId UPCGComponent::GenerateInternal(bool bForce, uint32 Grid, EPCGComponentGenerationTrigger RequestedGenerationTrigger, const TArray<FPCGTaskId>& Dependencies)
 {
 	if (IsGenerating() || !GetSubsystem() || !ShouldGenerate(bForce, RequestedGenerationTrigger))
 	{
@@ -1226,21 +1250,9 @@ AActor* UPCGComponent::ClearPCGLink(const FPCGMoveResourceParams& InParams)
 	return NewActor;
 }
 
-EPCGHiGenGrid UPCGComponent::GetGenerationGrid() const
+EPCGHiGenGrid UPCGComponent::GetUnscaledGenerationGrid() const
 {
-	const uint32 GridSize = GetGenerationGridSize();
-	if (PCGHiGenGrid::IsValidGridSize(GridSize))
-	{
-		return PCGHiGenGrid::GridSizeToGrid(GridSize);
-	}
-	else if (GridSize == PCGHiGenGrid::UnboundedGridSize())
-	{
-		return EPCGHiGenGrid::Unbounded;
-	}
-	else
-	{
-		return PCGHiGenGrid::GridSizeToGrid(GetGraph()->GetDefaultGridSize());
-	}
+	return PCGComponent::GetUnscaledGenerationGrid(GetGenerationGridSize(), GetGraph());
 }
 
 void UPCGComponent::StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData)
@@ -1299,17 +1311,19 @@ const FPCGRuntimeGenerationRadii& UPCGComponent::GetGenerationRadii() const
 	return (bOverrideGenerationRadii || !GetGraph()) ? GenerationRadii : GetGraph()->GenerationRadii;
 }
 
-double UPCGComponent::GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const
+double UPCGComponent::GetGenerationRadiusFromGrid(uint32 Grid) const
 {
 	const double Multiplier = FMath::Max(PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationRadiusMultiplier.GetValueOnAnyThread(), 0.0f);
 
+	const UPCGGraph* Graph = GetGraph();
+	ensure(Graph);
+
 	if (bOverrideGenerationRadii)
 	{
-		return Multiplier * GenerationRadii.GetGenerationRadiusFromGrid(Grid);
+		const EPCGHiGenGrid UnscaledGrid = PCGComponent::GetUnscaledGenerationGrid(Grid, GetGraph());
+		return Multiplier * GenerationRadii.GetGenerationRadiusFromGrid(UnscaledGrid);
 	}
-
-	const UPCGGraph* Graph = GetGraph();
-	if (ensure(Graph))
+	else if (Graph)
 	{
 		return Multiplier * Graph->GetGridGenerationRadiusFromGrid(Grid);
 	}
@@ -1317,17 +1331,19 @@ double UPCGComponent::GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const
 	return 0;
 }
 
-double UPCGComponent::GetCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const
+double UPCGComponent::GetCleanupRadiusFromGrid(uint32 Grid) const
 {
 	const double Multiplier = FMath::Max(PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationRadiusMultiplier.GetValueOnAnyThread(), 0.0f);
 
+	const UPCGGraph* Graph = GetGraph();
+	ensure(Graph);
+
 	if (bOverrideGenerationRadii)
 	{
-		return Multiplier * GenerationRadii.GetCleanupRadiusFromGrid(Grid);
+		const EPCGHiGenGrid UnscaledGrid = PCGComponent::GetUnscaledGenerationGrid(Grid, GetGraph());
+		return Multiplier * GenerationRadii.GetCleanupRadiusFromGrid(UnscaledGrid);
 	}
-
-	const UPCGGraph* Graph = GetGraph();
-	if (ensure(Graph))
+	else if (Graph)
 	{
 		return Multiplier * Graph->GetGridCleanupRadiusFromGrid(Grid);
 	}
@@ -1680,7 +1696,7 @@ void UPCGComponent::BeginPlay()
 
 	if (OriginalComponent && bActivated && !bAlreadyGenerated && GenerationTrigger == EPCGComponentGenerationTrigger::GenerateOnLoad)
 	{
-		GenerateInternal(/*bForce=*/false, EPCGHiGenGrid::Uninitialized, EPCGComponentGenerationTrigger::GenerateOnLoad, {});
+		GenerateInternal(/*bForce=*/false, PCGHiGenGrid::UninitializedGridSize(), EPCGComponentGenerationTrigger::GenerateOnLoad, {});
 	}
 }
 
