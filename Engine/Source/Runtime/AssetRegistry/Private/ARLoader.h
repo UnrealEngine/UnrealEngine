@@ -4,6 +4,7 @@
 
 #include "ARTypes.h"
 #include "AssetRegistry/AssetRegistryState.h"
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
 #include "HAL/CriticalSection.h"
@@ -44,7 +45,8 @@ public:
 		Failed,
 		Deferred
 	};
-	using FConsumeFunction = TFunction<void(ELoadResult LoadResult, FAssetRegistryState&& ARState)>;
+	using FConsumeFunction = TFunction<void(ELoadResult LoadResult, FAssetRegistryState&& ARState,
+		FStringView StateFilePath)>;
 
 	FPreloader();
 	~FPreloader();
@@ -144,7 +146,8 @@ struct FAsyncConsumer
 	void Wait(FInterfaceWriteScopeLock& ScopeLock);
 	/** Callback from the async thread to consume the Premade ARState */
 	void Consume(UAssetRegistryImpl& UARI, UE::AssetRegistry::Impl::FEventContext& EventContext,
-		ELoadResult LoadResult, FAssetRegistryState&& ARState);
+		UE::AssetRegistry::FInterfaceWriteScopeLock& ProofOfWriteLock,
+		ELoadResult LoadResult, FAssetRegistryState&& ARState, FStringView StateFilePath);
 
 private:
 	/**

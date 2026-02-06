@@ -31,14 +31,13 @@ struct FFileChangeData;
 class FPackageReader;
 class UAssetRegistryImpl;
 namespace UE::AssetRegistry::DependsNode { struct FGatherDependencyDataScratchpad; }
-namespace UE::AssetRegistry::Impl { struct FEventContext; }
 namespace UE::AssetRegistry::Premade { enum class ELoadResult : uint8; }
 namespace UE::AssetRegistry::Premade { struct FAsyncConsumer; }
+namespace UE::AssetRegistry::Impl { struct FEventContext; }
 namespace UE::AssetRegistry::Impl { struct FInitializeContext; }
 namespace UE::AssetRegistry::Impl { struct FScanPathContext; }
 namespace UE::AssetRegistry::Impl { struct FTickContext; }
 namespace UE::AssetRegistry::Impl { struct FClassInheritanceContext; }
-
 #if WITH_EDITOR
 namespace UE::AssetDependencyGatherer::Private { class FRegisteredAssetDependencyGatherer; }
 #endif
@@ -257,9 +256,12 @@ public:
 		Impl::FClassInheritanceContext& InheritanceContext, FString& DirPath, int64 BeforeTimeStamp);
 	void AddLoadedAssetToProcess(const UObject& AssetLoaded);
 #endif
-	void OnContentPathMounted(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext, Impl::FClassInheritanceContext& InheritanceContext,
-		const FString& InAssetPath, const FString& AssetPathWithTrailingSlash, const FString& FileSystemPath);
-	void OnMultipleContentPathsDismounted(Impl::FEventContext& EventContext, TConstArrayView<TTuple<FString, FString>> UnmountedAssetFilesystemPairs);
+	void OnMultipleMountPointsMounted(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext,
+		Impl::FClassInheritanceContext& InheritanceContext,
+		UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock,
+		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> MountedMountPoints);
+	void OnMultipleMountPointsDismounted(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext,
+		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> DismountedMountPoints);
 
 	// Other helper functions called by UAssetRegistryImpl
 
@@ -405,7 +407,12 @@ public:
 	 * For performance reasons, this must be called within the WriteScopeLock, and the caller 
 	 * must handle the possibility that it leaves and reenters the lock.
 	 */
-	void ConditionalLoadPremadeAssetRegistry(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, UE::AssetRegistry::Impl::FEventContext& EventContext);
+	void ConditionalLoadPremadeAssetRegistry(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock,
+		UE::AssetRegistry::Impl::FEventContext& EventContext);
+
+	/** Unload specified MountPoints, helper for OnMultipleMountPointsDismounted and others. */
+	void UnloadMountPoints(Impl::FEventContext& EventContext,
+		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> MountPoints);
 
 #if WITH_EDITOR
 	/** Request to pause or resume background processing of scan results.
@@ -528,10 +535,12 @@ private:
 	void UpdateInheritanceBuffer(Impl::FClassInheritanceBuffer& OutBuffer) const;
 
 	/** Conditionally loads the Premade AssetRegistry from disk, or queues it for asynchronous loading if not yet loaded. */
-	void ConsumeOrDeferPreloadedPremade(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext);
+	void ConsumeOrDeferPreloadedPremade(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext,
+		FInterfaceWriteScopeLock& ProofOfWriteLock);
 	/** Moves a premade asset registry state into this AR */
-	void LoadPremadeAssetRegistry(Impl::FEventContext& Context,
-		Premade::ELoadResult LoadResult, FAssetRegistryState&& ARState);
+	void LoadPremadeAssetRegistry(UAssetRegistryImpl& UARI, Impl::FEventContext& Context,
+		FInterfaceWriteScopeLock& ProofOfWriteLock,
+		Premade::ELoadResult LoadResult, FAssetRegistryState&& ARState, FStringView StateFilepath);
 	/** Add MountPoints of all AssetDatas currently registered in this->State to the list of PersistentMountPoints. */
 	void UpdatePersistentMountPoints();
 	void OnInitialSearchCompleted(Impl::FEventContext& EventContext);
@@ -1012,7 +1021,12 @@ void EnumerateMemoryAssets(const FARCompiledFilter& InFilter, TSet<FName>& OutPa
 // Normalization functions for paths. We require that normalized paths are case-insensitively string-identical for the same input
 // path specification. e.g. all slashes must be replaced with forward-slashes. Special case: a leading \\ is left unreplaced,
 // so //share will be seen as different than \\share.
+FString CreateStandardFilename(FStringView InPath);
 FString CreateStandardFilename(const FString& InFilename);
+// Normalization for LongPackageNames that identify a directory. Ensures it ends with a trailing forward-slash.
+FString CreateStandardLongPackageNameDirectory(FStringView LongPackageName);
+// Normalization for LongPackageNames that should not end in a trailing slash.
+FName CreateStandardLongPackageFNameNoTrailingSlash(FStringView LongPackageName);
 
 } // namespace UE::AssetRegistry
 
