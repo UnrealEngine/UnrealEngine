@@ -3,13 +3,14 @@
 #pragma once
 
 #include "UObject/Object.h"
-#include "MoveLibrary/RollbackBlackboardWrappers.h"
+
 #include "MoverSimulation.generated.h"
 
 #define UE_API MOVER_API
 
 class UMoverBlackboard;
 struct FMoverSyncState;
+class URollbackBlackboard_InternalWrapper;
 
 /**
 * WIP Base class for a Mover simulation.
@@ -33,7 +34,11 @@ public:
 	UE_API UMoverBlackboard* GetBlackboard_Mutable();
 
 	UFUNCTION(BlueprintPure, Category = Mover)
-	UE_API FRollbackBlackboardSimWrapper GetRollbackBlackboardSimWrapper() const;
+	UE_API const URollbackBlackboard_InternalWrapper* GetRollbackBlackboard() const;
+
+	UFUNCTION(BlueprintPure, Category = Mover)
+	UE_API URollbackBlackboard_InternalWrapper* GetRollbackBlackboard_Mutable();
+
 
 	/**
 	* Attempt to teleport to TargetTransform. The teleport is not guaranteed to happen. This function is meant to be called by an instant movement effect as part of its effect application.
@@ -47,18 +52,16 @@ public:
 	virtual void AttemptTeleport(const FMoverTimeStep& TimeStep, const FTransform& TargetTransform, bool bUseActorRotation, FMoverSyncState& OutputState) {}
 
 
+	// Used during initialization only
+	UE_API void SetRollbackBlackboard(URollbackBlackboard_InternalWrapper* RollbackSimBlackboard);
+
 protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UMoverBlackboard> Blackboard = nullptr;
 
 	UPROPERTY(Transient)
-	TObjectPtr<URollbackBlackboard> RollbackBlackboard = nullptr;
+	TObjectPtr<URollbackBlackboard_InternalWrapper> RollbackBlackboard = nullptr;
 
-	FRollbackBlackboardSimWrapper RollbackBlackboardSimWrapper;
-
-// TODO: These friend clases are temporary until the control flow changes to include a Simulation object consistently
-friend class UMoverComponent;
-friend class UMoverNetworkPhysicsLiaisonComponentBase;
 };
 
 #undef UE_API

@@ -2,9 +2,8 @@
 
 #include "Backends/MoverNetworkPhysicsLiaisonBase.h"
 
-#include "MoveLibrary/RollbackBlackboardWrappers.h"
+#include "MoveLibrary/RollbackBlackboard.h"
 #include "MovementModeStateMachine.h"
-#include "MoverSimulation.h"
 #include "PBDRigidsSolver.h"
 #include "Chaos/PhysicsObjectInterface.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
@@ -233,8 +232,6 @@ UMoverNetworkPhysicsLiaisonComponentBase::UMoverNetworkPhysicsLiaisonComponentBa
 	{
 		SetIsReplicatedByDefault(true);
 	}
-
-	SimulationClass = UMoverSimulation::StaticClass();
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -296,12 +293,12 @@ void UMoverNetworkPhysicsLiaisonComponentBase::HandleComponentPhysicsStateChange
 	{
 		if (UMoverComponent& MoverComp = GetMoverComponent(); MoverComp.ModeFSM)
 		{
-			RollbackBlackboard->BeginSimulationFrame(GetCurrentAsyncMoverTimeStep_External());
+			MoverComp.RollbackBlackboard_InternalWrapper->BeginSimulationFrame(GetCurrentAsyncMoverTimeStep_External());
 
 			MoverComp.ModeFSM->SetModeImmediately(MoverComp.StartingMovementMode);
 			MoverComp.SimBlackboard->InvalidateAll();
 
-			RollbackBlackboard->EndSimulationFrame();
+			MoverComp.RollbackBlackboard_InternalWrapper->EndSimulationFrame();
 		}
 
 		InitializeSimOutputData();
@@ -334,10 +331,6 @@ void UMoverNetworkPhysicsLiaisonComponentBase::InitializeComponent()
 	{
 		UMoverComponent& MoverComp = GetMoverComponent();
 	}
-
-	Simulation = NewObject<UMoverSimulation>(GetOwner(), SimulationClass, TEXT("MoverSimulation"), RF_Transient);
-	GetMoverComponent().SetSimulation(*Simulation);
-	RollbackBlackboard = Simulation->RollbackBlackboard;
 
 	if (Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled() && bUsingAsyncPhysics)
 	{
@@ -842,7 +835,7 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PerformPreSimulate_Internal(const
 	FMoverTickEndData TickEndData;
 	TickEndData.SyncState = TickStartData.SyncState;
 
-	RollbackBlackboard->BeginSimulationFrame(TimeStep);
+	MoverComp.RollbackBlackboard_InternalWrapper->BeginSimulationFrame(TimeStep);
 
 
 	MoverComp.ModeFSM->OnSimulationTick(MoverComp.UpdatedComponent, MoverComp.UpdatedCompAsPrimitive, MoverComp.GetSimBlackboard_Mutable(), TickStartData, TimeStep, TickEndData);
@@ -869,8 +862,8 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PerformPreSimulate_Internal(const
 
 		//@todo DanH: Does the base need to concern itself with setting W on the particle?
 	}
-	
-	RollbackBlackboard->EndSimulationFrame();
+
+	MoverComp.RollbackBlackboard_InternalWrapper->EndSimulationFrame();
 
 }
 

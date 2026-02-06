@@ -7,6 +7,7 @@
 #include "ChaosMover/PathedMovement/ChaosPathedMovementTypes.h"
 #include "ChaosMover/ChaosMoverStateMachine.h"
 #include "MoveLibrary/MovementMixer.h"
+#include "MoveLibrary/MoverBlackboard.h"
 #include "MoverTypes.h"
 #include "MoverSimulation.h"
 #include "PhysicsEngine/ConstraintInstance.h"

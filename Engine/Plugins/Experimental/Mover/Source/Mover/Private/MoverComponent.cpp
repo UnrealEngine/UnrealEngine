@@ -4,7 +4,6 @@
 #include "MoverComponent.h"
 #include "MoverSimulationTypes.h"
 #include "MovementModeStateMachine.h"
-#include "MoverSimulation.h"
 #include "MotionWarpingMoverAdapter.h"
 #include "DefaultMovementSet/Modes/WalkingMode.h"
 #include "DefaultMovementSet/Modes/FallingMode.h"
@@ -12,7 +11,7 @@
 #include "MoveLibrary/MovementMixer.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/FloorQueryUtils.h"
-#include "MoveLibrary/RollbackBlackboardWrappers.h"
+#include "MoveLibrary/RollbackBlackboard.h"
 #include "InputContainerStruct.h"
 #include "MoverLog.h"
 #include "InstantMovementEffect.h"
@@ -96,29 +95,21 @@ void UMoverComponent::InitializeComponent()
 
 		SimBlackboard = NewObject<UMoverBlackboard>(this, TEXT("MoverBlackboard"), RF_Transient);
 
+		RollbackBlackboard = NewObject<URollbackBlackboard>(this, TEXT("RollbackBlackboard"), RF_Transient);
+		RollbackBlackboard_InternalWrapper = NewObject<URollbackBlackboard_InternalWrapper>(this, TEXT("RollbackBlackboard_Internal"), RF_Transient);
+		RollbackBlackboard_InternalWrapper->Init(*RollbackBlackboard);
+
+		// create any internal entries
+		static URollbackBlackboard::EntrySettings ModeChangeRecordSettings;
+		ModeChangeRecordSettings.SizingPolicy = EBlackboardSizingPolicy::FixedDeclaredSize;
+		ModeChangeRecordSettings.FixedSize = 4;
+		ModeChangeRecordSettings.PersistencePolicy = EBlackboardPersistencePolicy::Forever;
+		ModeChangeRecordSettings.RollbackPolicy = EBlackboardRollbackPolicy::InvalidatedOnRollback;
+
+		RollbackBlackboard->CreateEntry<FMovementModeChangeRecord>(CommonBlackboard::LastModeChangeRecord, ModeChangeRecordSettings);
+
 
 		FindDefaultUpdatedComponent();
-
-
-		// Instantiate our sister backend component that will actually talk to the system driving the simulation
-		if (BackendClass)
-		{
-			UActorComponent* NewLiaisonComp = NewObject<UActorComponent>(this, BackendClass, TEXT("BackendLiaisonComponent"));
-			BackendLiaisonComp.SetObject(NewLiaisonComp);
-			BackendLiaisonComp.SetInterface(CastChecked<IMoverBackendLiaisonInterface>(NewLiaisonComp));
-			if (BackendLiaisonComp)
-			{
-				NewLiaisonComp->RegisterComponent();
-				NewLiaisonComp->InitializeComponent();
-				NewLiaisonComp->SetNetAddressable();
-			}
-		}
-		else
-		{
-			UE_LOG(LogMover, Error, TEXT("No backend class set on %s. Mover actor will not function."), *GetNameSafe(GetOwner()));
-		}
-
-
 
 		// Set up FSM and initial movement states
 		ModeFSM = NewObject<UMovementModeStateMachine>(this, TEXT("MoverStateMachine"), RF_Transient);
@@ -153,6 +144,24 @@ void UMoverComponent::InitializeComponent()
 		{
 			ModeFSM->SetDefaultMode(StartingMovementMode);
 			ModeFSM->QueueNextMode(StartingMovementMode);
+		}
+
+		// Instantiate our sister backend component that will actually talk to the system driving the simulation
+		if (BackendClass)
+		{
+			UActorComponent* NewLiaisonComp = NewObject<UActorComponent>(this, BackendClass, TEXT("BackendLiaisonComponent"));
+			BackendLiaisonComp.SetObject(NewLiaisonComp);
+			BackendLiaisonComp.SetInterface(CastChecked<IMoverBackendLiaisonInterface>(NewLiaisonComp));
+			if (BackendLiaisonComp)
+			{
+				NewLiaisonComp->RegisterComponent();
+				NewLiaisonComp->InitializeComponent();
+				NewLiaisonComp->SetNetAddressable();
+			}
+		}
+		else
+		{
+			UE_LOG(LogMover, Error, TEXT("No backend class set on %s. Mover actor will not function."), *GetNameSafe(GetOwner()));
 		}
 	}
 
@@ -243,19 +252,7 @@ void UMoverComponent::PostLoad()
 void UMoverComponent::BeginPlay()
 {
 	Super::BeginPlay();
-
-	if (ensureMsgf(Simulation != nullptr, TEXT("MoverComponent requires a Simulation to be set during initialization! The backend should have done this already.")))
-	{
-		ModeFSM->SetSimulation(*Simulation);
-
-		static URollbackBlackboard::EntrySettings ModeChangeRecordSettings;
-		ModeChangeRecordSettings.SizingPolicy = EBlackboardSizingPolicy::FixedDeclaredSize;
-		ModeChangeRecordSettings.FixedSize = 4;
-		ModeChangeRecordSettings.PersistencePolicy = EBlackboardPersistencePolicy::Forever;
-		ModeChangeRecordSettings.RollbackPolicy = EBlackboardRollbackPolicy::InvalidatedOnRollback;
-		RollbackBlackboardExternalWrapper.CreateEntry<FMovementModeChangeRecord>(CommonBlackboard::LastModeChangeRecord, ModeChangeRecordSettings);
-	}
-
+	
 	FindDefaultUpdatedComponent();
 	ensureMsgf(UpdatedComponent != nullptr, TEXT("No root component found on %s. Simulation initialization will most likely fail."), *GetPathNameSafe(GetOwner()));
 
@@ -614,8 +611,8 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 		OnPreMovement.Broadcast(MoverTimeStep, SimInput.InputCmd, SimInput.SyncState, SimInput.AuxState);
 	}
 
-	RollbackBlackboard->BeginSimulationFrame(MoverTimeStep);
-	
+	RollbackBlackboard_InternalWrapper->BeginSimulationFrame(MoverTimeStep);
+
 	// Tick the actual simulation. This is where the proposed moves are queried and executed, affecting change to the moving actor's gameplay state and captured in the output sim state
 	if (IsInGameThread())
 	{
@@ -643,7 +640,7 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 		}
 	}
 
-	RollbackBlackboard->EndSimulationFrame();
+	RollbackBlackboard_InternalWrapper->EndSimulationFrame();
 
 	if (!SimOutput.MoveRecord.GetTotalMoveDelta().IsZero())
 	{
@@ -1029,15 +1026,6 @@ void UMoverComponent::CreateDefaultInputAndState(FMoverInputCmdContext& OutInput
 
 }
 
-void UMoverComponent::SetSimulation(UMoverSimulation& InSimulation)
-{
-	Simulation = &InSimulation;
-	check(Simulation->RollbackBlackboard != nullptr);
-	
-	RollbackBlackboard = Simulation->RollbackBlackboard;	// TODO: fetching the true blackboard is temporary: this will be removed once simulations are used consistently
-	RollbackBlackboardExternalWrapper = FRollbackBlackboardExternalWrapper(*Simulation->RollbackBlackboard);
-}
-
 void UMoverComponent::HandleImpact(FMoverOnImpactParams& ImpactParams)
 {
 	if (ImpactParams.MovementModeName.IsNone())
@@ -1138,11 +1126,11 @@ void UMoverComponent::OnSimulationRollback(const FMoverSyncState* SyncState, con
 {
 	SimBlackboard->Invalidate(EInvalidationReason::Rollback);
 
-	RollbackBlackboard->BeginRollback(NewBaseTimeStep);
+	RollbackBlackboard_InternalWrapper->BeginRollback(NewBaseTimeStep);
 
 	ModeFSM->OnSimulationRollback(SyncState, AuxState, NewBaseTimeStep);
 
-	RollbackBlackboard->EndRollback();
+	RollbackBlackboard_InternalWrapper->EndRollback();
 	bHasJustRolledBack = true;
 }
 

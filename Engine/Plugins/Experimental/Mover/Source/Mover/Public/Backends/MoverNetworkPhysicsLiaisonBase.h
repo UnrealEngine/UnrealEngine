@@ -9,8 +9,6 @@
 #include "PhysicsMover/PhysicsMoverSimulationTypes.h"
 #include "MoverNetworkPhysicsLiaisonBase.generated.h"
 
-class UMoverSimulation;
-
 #define UE_API MOVER_API
 
 //////////////////////////////////////////////////////////////////////////
@@ -316,16 +314,6 @@ protected:
 	
 	bool bCachedInputIsValid = false;
 	bool bUsingAsyncPhysics = false;
-
-	// Type of simulation to instantiate as the system spins up
-	TSubclassOf<UMoverSimulation> SimulationClass;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMoverSimulation> Simulation;
-
-	UPROPERTY(Transient)
-	TObjectPtr<URollbackBlackboard> RollbackBlackboard;
-
 };
 
 #undef UE_API

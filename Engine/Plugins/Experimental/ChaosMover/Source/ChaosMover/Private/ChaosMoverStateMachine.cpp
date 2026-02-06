@@ -9,7 +9,7 @@
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "MoveLibrary/MovementMixer.h"
 #include "MoveLibrary/MovementUtils.h"
-#include "MoveLibrary/RollbackBlackboardWrappers.h"
+#include "MoveLibrary/RollbackBlackboard.h"
 #include "MovementModeTransition.h"
 #include "MoverComponent.h"
 #include "MoverDeveloperSettings.h"
@@ -832,14 +832,16 @@ namespace UE::ChaosMover
 						}
 
 						// Track last mode change in the blackboard
-						FRollbackBlackboardSimWrapper RollbackBlackboard = SimStrongObjPtr->GetRollbackBlackboardSimWrapper();
-						FMovementModeChangeRecord ModeChangeRecord;
-						ModeChangeRecord.ModeName = CurrentModeName;
-						ModeChangeRecord.PrevModeName = PreviousModeName;
-						ModeChangeRecord.Frame = InternalSimTime.ServerFrame;
-						ModeChangeRecord.SimTimeMs = InternalSimTime.BaseSimTimeMs;
+						if (URollbackBlackboard_InternalWrapper* RollbackBlackboard = SimStrongObjPtr->GetRollbackBlackboard_Mutable())
+						{
+							FMovementModeChangeRecord ModeChangeRecord;
+							ModeChangeRecord.ModeName = CurrentModeName;
+							ModeChangeRecord.PrevModeName = PreviousModeName;
+							ModeChangeRecord.Frame = InternalSimTime.ServerFrame;
+							ModeChangeRecord.SimTimeMs = InternalSimTime.BaseSimTimeMs;
 
-						RollbackBlackboard.TrySet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord);
+							RollbackBlackboard->TrySet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord);
+						}
 
 						if (TStrongObjectPtr<UBaseMovementMode> CurrentMode = Modes[CurrentModeName].Pin())
 						{	

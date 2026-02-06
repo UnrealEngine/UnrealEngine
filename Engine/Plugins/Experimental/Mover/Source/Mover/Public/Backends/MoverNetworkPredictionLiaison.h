@@ -16,7 +16,6 @@
 #define UE_API MOVER_API
 
 class UMoverComponent;
-class UMoverSimulation;
 
 
 using KinematicMoverStateTypes = TNetworkPredictionStateTypes<FMoverInputCmdContext, FMoverSyncState, FMoverAuxStateContext>;
@@ -92,12 +91,6 @@ protected:
 	TObjectPtr<UMoverComponent> MoverComp;	// the component that we're in charge of driving
 	FMoverSyncState* StartingOutSync;
 	FMoverAuxStateContext* StartingOutAux;
-
-	// Type of simulation to instantiate as the system spins up
-	TSubclassOf<UMoverSimulation> SimulationClass;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMoverSimulation> Simulation;
 };
 
 #undef UE_API

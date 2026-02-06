@@ -6,7 +6,6 @@
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/SubclassOf.h"
 #include "MovementMode.h"
-#include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "InstantMovementEffect.h"
 #include "MovementModeStateMachine.generated.h"
 
@@ -37,9 +36,6 @@ public:
 	UE_API void RegisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition);
 	UE_API void UnregisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition);
 	UE_API void ClearAllGlobalTransitions();
-
-	// TODO: Warning: this function will be removed once the full simulation context (including blackboard) comes in as part of the Simulation**** function params
-	UE_API void SetSimulation(UMoverSimulation& InSimulation);
 
 	UE_API void SetDefaultMode(FName NewDefaultModeName);
 
@@ -91,9 +87,6 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UImmediateMovementModeTransition> QueuedModeTransition;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMoverSimulation> Simulation;
 
 	FName DefaultModeName = NAME_None;
 	FName CurrentModeName = NAME_None;
