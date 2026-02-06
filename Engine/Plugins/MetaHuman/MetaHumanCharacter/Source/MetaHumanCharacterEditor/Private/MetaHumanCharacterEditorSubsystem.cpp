@@ -441,6 +441,26 @@ void UMetaHumanCharacterEditorSubsystem::Initialize(FSubsystemCollectionBase& Co
 			SaveCharacterThumbnails(Character);
 		}
 	});
+
+	// Callback when FGlobalComponentReregisterContext is destroyed post components re-register.
+	// Components are un-registered and re-registered during .mhpkg import and other engine level functions like LoadPackage etc.
+	// If an MHC editor is open we have to set DrivingSkeletalMesh on CharacterActor and ReinitAnimation
+	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().AddWeakLambda(this, [this]()
+	{
+		for (const TTuple<TObjectKey<UMetaHumanCharacter>, TSharedRef<FMetaHumanCharacterEditorData>>& CharacterData: CharacterDataMap)
+		{
+			const TSharedRef<FMetaHumanCharacterEditorData>& CharacterEditorData = CharacterData.Value;
+			ForEachCharacterActor(CharacterEditorData, [CharacterEditorData](const TScriptInterface<IMetaHumanCharacterEditorActorInterface>& CharacterActor)
+			{
+				USkeletalMeshComponent* SkelMeshComponent = CharacterEditorData->InvisibleDrivingActor->GetSkeletalMeshComponent();
+				if (ensureMsgf(IsValid(SkelMeshComponent), TEXT("Cannot set driving skeletal mesh. Skeletal mesh component is invalid.")))
+				{
+					CharacterActor->SetDrivingSkeletalMesh(SkelMeshComponent);
+				}
+				CharacterActor->ReinitAnimation();
+			});
+		}
+	});
 }
 
 void UMetaHumanCharacterEditorSubsystem::SaveCharacterThumbnails(TNotNull<UMetaHumanCharacter*> InCharacter)
