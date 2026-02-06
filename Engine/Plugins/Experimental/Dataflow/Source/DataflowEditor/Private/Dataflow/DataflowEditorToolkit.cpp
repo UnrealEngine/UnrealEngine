@@ -3194,11 +3194,20 @@ FText FDataflowEditorToolkit::GetToolkitName() const
 {
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 	{
-		if (EditorContent->GetDataflowOwner())
+		if(EditorContent->GetDataflowOwner())
 		{
-			return  GetLabelForObject(EditorContent->GetDataflowOwner());
+			// If we have an asset userdata type it is potentially a wrapper around a dataflow asset.
+			// In this case, check for an underlying asset and prefer to use the asset name rather
+			// than the name of the wrapper for the tab label
+			const UAssetUserData* AsUserData = Cast<UAssetUserData>(EditorContent->GetDataflowOwner());
+
+			if(!AsUserData || !EditorContent->GetDataflowAsset())
+			{
+				return  GetLabelForObject(EditorContent->GetDataflowOwner());
+			}
 		}
-		else if (EditorContent->GetDataflowAsset())
+
+		if (EditorContent->GetDataflowAsset())
 		{
 			return  GetLabelForObject(EditorContent->GetDataflowAsset());
 		}
