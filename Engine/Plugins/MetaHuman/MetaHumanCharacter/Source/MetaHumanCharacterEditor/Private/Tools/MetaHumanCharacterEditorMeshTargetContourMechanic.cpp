@@ -230,8 +230,9 @@ void UMeshTargetContourMechanic::ProjectTo3DPoints()
 				
 				constexpr bool bTestTarget = true;
 				constexpr bool bTestChar = false;
+				constexpr bool bSelectVertexId = false;
 				FMetaHumanTargetHitResult HitTestResult;
-				if (MeshTargetScene->HitTestMesh(ContourPointRay, bTestTarget, bTestChar, HitTestResult))
+				if (MeshTargetScene->HitTestMesh(ContourPointRay, bTestTarget, bTestChar, bSelectVertexId, HitTestResult))
 				{
 					FVector ComponentPos = TargetComponentTransform.Inverse().TransformPosition(HitTestResult.HitResult.Location);
 					TrackingContour3D.Add(ComponentPos);

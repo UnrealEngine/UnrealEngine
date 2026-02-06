@@ -488,8 +488,9 @@ bool UMetaHumanCharacterEditorMeshImportTool::HitTest(const FRay& InRay, FHitRes
 
 	constexpr bool bTestTarget = true;
 	constexpr bool bTestChar = true;
+	constexpr bool bSelectVertexId = true;
 	FMetaHumanTargetHitResult HitResult;
-	if (MeshTargetScene->HitTestMesh(InRay, bTestTarget, bTestChar, HitResult))
+	if (MeshTargetScene->HitTestMesh(InRay, bTestTarget, bTestChar, bSelectVertexId,HitResult))
 	{
 		LastHitResult = HitResult;
 		OutHit = LastHitResult.HitResult;	
@@ -622,8 +623,9 @@ void UMetaHumanCharacterEditorMeshImportTool::OnTick(float InDeltaTime)
 		EHitMeshType ManipulatorHitType = KeyPointsMechanic3D->GetDraggingManipulatorHitMeshType();
 		bool bHitTestTarget = ManipulatorHitType == EHitMeshType::TargetBody || ManipulatorHitType == EHitMeshType::TargetHead;
 		bool bHitTestChar = !bHitTestTarget;
+		constexpr bool bSelectVertexId = true;
 		FMetaHumanTargetHitResult HitResult;
-		if (MeshTargetScene->HitTestMesh(LastWorldRay, bHitTestTarget, bHitTestChar, HitResult))
+		if (MeshTargetScene->HitTestMesh(LastWorldRay, bHitTestTarget, bHitTestChar, bSelectVertexId, HitResult))
 		{
 			LastHitResult = HitResult;
 			KeyPointsMechanic3D->UpdateDraggingManipulatorPosition(LastHitResult);

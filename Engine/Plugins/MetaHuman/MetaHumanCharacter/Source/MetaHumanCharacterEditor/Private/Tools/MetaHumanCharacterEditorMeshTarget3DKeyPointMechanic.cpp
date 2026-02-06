@@ -416,6 +416,11 @@ void UMeshTarget3DKeyPointMechanic::Initialize(TObjectPtr<UMetaHumanCharacter> I
 	MetaHumanCharacter = InMetaHumanCharacter;
 	TargetMeshKey = InTargetMeshKey;
 	MeshTargetScene = InMeshTargetScene;
+	if (MeshTargetScene)
+	{
+		TargetBodyComponentTransform = MeshTargetScene->GetBodyComponentTransform();	
+		TargetHeadComponentTransform = MeshTargetScene->GetHeadComponentTransform();	
+	}	
 	RebuildKeyPointData(InBodyState, InFaceState);
 }
 
@@ -512,14 +517,10 @@ void UMeshTarget3DKeyPointMechanic::DrawHUD(FCanvas* InCanvas, IToolsContextRend
 		{
 			const FVector2D ScreenOffset(12.0f, -12.0f);
 			FVector2D Text2DLocation = (Manipulator2DPixelLocation / DPIScale) + ScreenOffset;
-
-			FText KeyPointText = FText::FromName(KeyPointData.ManipulatorIDToKeyPointName[ManipulatorIndex]);
-			FCanvasTextItem TextItem(Text2DLocation, KeyPointText, Font, TextColor);
-			TextItem.EnableShadow(FLinearColor::Black);
+			const FString Label = KeyPointData.ManipulatorIDToKeyPointName[ManipulatorIndex].ToString();
 			
-			InCanvas->DrawItem(TextItem);
+			InCanvas->DrawShadowedString(Text2DLocation.X, Text2DLocation.Y, *Label, Font, TextColor);
 		}
-
 	}
 }
 
@@ -946,7 +947,7 @@ bool UMeshTarget3DKeyPointMechanic::IsManipulatorVisible(const FSceneView* InSce
 		{
 			return false;
 		}
-		
+
 		FVector ManipulatorPosition = KeyPointData.ManipulatorPositions[InManipulatorIndex];
 		if (!InSceneView->ViewFrustum.IntersectPoint(ManipulatorPosition))
 		{
@@ -961,8 +962,9 @@ bool UMeshTarget3DKeyPointMechanic::IsManipulatorVisible(const FSceneView* InSce
 			
 			constexpr bool bTestTarget = true;
 			constexpr bool bTestChar = true;
+			constexpr bool bSelectVertexId = false;
 			FMetaHumanTargetHitResult HitTestResult;
-			if (MeshTargetScene->HitTestMesh(ManipulatorRay, bTestTarget, bTestChar, HitTestResult))
+			if (MeshTargetScene->HitTestMesh(ManipulatorRay, bTestTarget, bTestChar, bSelectVertexId, HitTestResult))
 			{
 				double MeshDistance = HitTestResult.HitResult.Distance;
 				double ManipulatorDistance = FVector::Dist(ManipulatorPosition, Origin);

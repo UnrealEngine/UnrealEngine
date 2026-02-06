@@ -404,7 +404,7 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::SetMeshOverlay(bool bShould
 	BodyDynamicMeshComponent->SetTranslucentSortPriority(bShouldOverlay ? 10 : 0);
 }
 
-bool UMetaHumanCharacterEditorMeshImportTargetScene::HitTestMesh(const FRay& InRay, bool bInTestTarget, bool bInTestCharacter, FMetaHumanTargetHitResult& OutHitResult)
+bool UMetaHumanCharacterEditorMeshImportTargetScene::HitTestMesh(const FRay& InRay, bool bInTestTarget, bool bInTestCharacter, bool bSelectVertexId, FMetaHumanTargetHitResult& OutHitResult)
 {
 	bool bIntersectionFound = false;
 	FHitResult TargetBodyHitResult;
@@ -465,38 +465,46 @@ bool UMetaHumanCharacterEditorMeshImportTargetScene::HitTestMesh(const FRay& InR
 		{
 			OutHitResult.HitMeshType = EHitMeshType::CharacterBody;
 			OutHitResult.HitResult = CharacterBodyHitResult;
+			OutHitResult.HitVertexID = INDEX_NONE;
 
-			FVector HitVertex;
-			FVector HitNormal;
-			OutHitResult.HitVertexID = UMetaHumanCharacterEditorSubsystem::Get()->SelectBodyVertex(MetaHumanCharacter, InRay, HitVertex, HitNormal);
+			if (bSelectVertexId)
+			{
+				FVector HitVertex;
+				FVector HitNormal;
+				OutHitResult.HitVertexID = UMetaHumanCharacterEditorSubsystem::Get()->SelectBodyVertex(MetaHumanCharacter, InRay, HitVertex, HitNormal);
 			
-			if (OutHitResult.HitVertexID != INDEX_NONE)
-			{
-				OutHitResult.HitResult.Location = HitVertex;
-				OutHitResult.HitResult.Normal = HitNormal;
-			}
-			else
-			{
-				return false;
+				if (OutHitResult.HitVertexID != INDEX_NONE)
+				{
+					OutHitResult.HitResult.Location = HitVertex;
+					OutHitResult.HitResult.Normal = HitNormal;
+				}
+				else
+				{
+					return false;
+				}
 			}
 		}
 		else
 		{
 			OutHitResult.HitMeshType = EHitMeshType::CharacterHead;
 			OutHitResult.HitResult = CharacterHeadHitResult;
+			OutHitResult.HitVertexID = INDEX_NONE;
 
-			FVector HitVertex;
-			FVector HitNormal;
-			OutHitResult.HitVertexID = UMetaHumanCharacterEditorSubsystem::Get()->SelectFaceVertex(MetaHumanCharacter, InRay, HitVertex, HitNormal);
+			if (bSelectVertexId)
+			{
+				FVector HitVertex;
+				FVector HitNormal;
+				OutHitResult.HitVertexID = UMetaHumanCharacterEditorSubsystem::Get()->SelectFaceVertex(MetaHumanCharacter, InRay, HitVertex, HitNormal);
 		
-			if (OutHitResult.HitVertexID != INDEX_NONE)
-			{
-				OutHitResult.HitResult.Location = HitVertex;
-				OutHitResult.HitResult.Normal = HitNormal;
-			}
-			else
-			{
-				return false;
+				if (OutHitResult.HitVertexID != INDEX_NONE)
+				{
+					OutHitResult.HitResult.Location = HitVertex;
+					OutHitResult.HitResult.Normal = HitNormal;
+				}
+				else
+				{
+					return false;
+				}
 			}
 		}
 		return true;

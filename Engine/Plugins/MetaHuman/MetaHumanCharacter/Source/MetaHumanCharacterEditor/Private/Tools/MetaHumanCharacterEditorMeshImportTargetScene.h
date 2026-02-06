@@ -35,7 +35,7 @@ public:
 	void SetTargetMaterialsFromMeshes(UObject* InBodyMesh, UObject* InHeadMesh);
 	void SetMeshOverlay(bool bShouldOverlay);
 	
-	bool HitTestMesh(const FRay& InRay, bool bInTestTarget, bool bInTestCharacter, FMetaHumanTargetHitResult& OutHitResult);
+	bool HitTestMesh(const FRay& InRay, bool bInTestTarget, bool bInTestCharacter, bool bSelectVertexId, FMetaHumanTargetHitResult& OutHitResult);
 	
 	void SetMeshLocation(const FVector& InLocation);
 	void SetMeshTransform(const FTransform& InTransform);
