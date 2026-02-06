@@ -189,6 +189,13 @@ namespace UE::StateTree::PropertyRefHelpers
 						return true;
 					}
 				}
+				else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(TestProperty))
+				{
+					if (ByteProperty->Enum == TargetRefField)
+					{
+						return true;
+					}
+				}
 			}
 		}
 
@@ -616,9 +623,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				else if (UEnum* Enum = Cast<UEnum>(TargetRefField))
 				{
-					PinType.PinCategory = UEdGraphSchema_K2::PC_Enum;
 					PinType.PinSubCategoryObject = Enum;
-					if (Enum->GetMaxEnumValue() <= (int64)std::numeric_limits<uint8>::max())
+					if (Enum->GetCppForm() == UEnum::ECppForm::EnumClass)
+					{
+						PinType.PinCategory = UEdGraphSchema_K2::PC_Enum;
+					}
+					else
 					{
 						// Use byte for BP. It will use the correct picker and enum k2 node.
 						PinType.PinCategory = UEdGraphSchema_K2::PC_Byte;

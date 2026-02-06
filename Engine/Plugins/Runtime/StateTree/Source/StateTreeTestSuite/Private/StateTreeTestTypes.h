@@ -158,6 +158,74 @@ struct FTestStateTreeExecutionContext : public FStateTreeExecutionContext
 	
 };
 
+namespace UE::StateTree::Test
+{
+	UENUM()
+	enum class ECppClassEnumByte : uint8
+	{
+		A = 0,
+		B = 0x11,
+		C = 0x22,
+	};
+
+	UENUM()
+	enum class ECppClassEnumInt : uint32
+	{
+		A = 0,
+		B = 0xF333F333,
+		C = 0xF444F444,
+	};
+
+	UENUM()
+	namespace ENamespaceEnumByte
+	{
+		enum Type : uint8
+		{
+			A = 0,
+			B = 0x55,
+			C = 0x66,
+		};
+	}
+
+	UENUM()
+	enum EEnumByte : uint8
+	{
+		EEnumByte_A = 0,
+		EEnumByte_B = 0x77,
+		EEnumByte_C = 0x88,
+	};
+
+	USTRUCT()
+	struct FStructWithEnum
+	{
+		GENERATED_BODY()
+
+		UPROPERTY()
+		ECppClassEnumByte CppClassEnumByte;
+		UPROPERTY()
+		ECppClassEnumInt CppClassEnumInt;
+		UPROPERTY()
+		TEnumAsByte<ENamespaceEnumByte::Type> NamespaceEnumByte;
+		UPROPERTY()
+		TEnumAsByte<EEnumByte> EnumByte;
+	};
+
+	USTRUCT()
+	struct FStructWithEnumRef
+	{
+		GENERATED_BODY()
+
+		UPROPERTY()
+		TStateTreePropertyRef<ECppClassEnumByte> CppClassEnumByte;
+		UPROPERTY()
+		TStateTreePropertyRef<ECppClassEnumInt> CppClassEnumInt;
+		UPROPERTY()
+		TStateTreePropertyRef<TEnumAsByte<ENamespaceEnumByte::Type>> NamespaceEnumByte;
+		UPROPERTY()
+		TStateTreePropertyRef<TEnumAsByte<EEnumByte>> EnumByte;
+	};
+}
+
 USTRUCT()
 struct FTestEval_AInstanceData
 {

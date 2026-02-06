@@ -179,6 +179,15 @@ namespace UE::StateTree::PropertyRefHelpers
 		}
 	};
 
+	template<typename T>
+	struct Validator<TEnumAsByte<T>>
+	{
+		static bool IsValid(const FProperty& Property)
+		{
+			return Property.IsA<FByteProperty>();
+		}
+	};
+
 	/* Checks if provided property is compatible with selected ScriptStruct. */
 	bool STATETREEMODULE_API IsPropertyCompatibleWithStruct(const FProperty& Property, const class UScriptStruct& Struct);
 

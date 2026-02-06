@@ -701,10 +701,11 @@ namespace EpicGames.UHT.Types
 			}
 
 			tokenReader.Require('<');
-
+			//@todo support TObjectptr, TOptional and other container.
 			bool isRefToArray = tokenReader.TryOptional("TArray");
+			bool isByteEnum = tokenReader.TryOptional("TEnumAsByte");
 
-			if (isRefToArray)
+			if (isRefToArray || isByteEnum)
 			{
 				tokenReader.Require('<');
 			}
@@ -745,9 +746,12 @@ namespace EpicGames.UHT.Types
 				rootSettings.MetaData.Add(RefTypeName, identifier.Join("::"));
 			}
 
-			if (isRefToArray)
+			if (isRefToArray || isByteEnum)
 			{
 				tokenReader.Require(">");
+			}
+			if (isRefToArray)
+			{
 				rootSettings.MetaData.Add(IsRefToArrayName, true);
 			}
 
