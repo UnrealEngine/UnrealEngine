@@ -844,6 +844,7 @@ namespace Gauntlet
 			{
 				lock (Mutex)
 				{
+					Thread.Sleep(5000);
 					AppiumContainer.CancelAppleSignOnAlert(IOSInstall.PackageName);
 				}
 			}
