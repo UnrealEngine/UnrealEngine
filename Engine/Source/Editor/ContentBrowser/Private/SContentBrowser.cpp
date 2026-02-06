@@ -1065,9 +1065,11 @@ TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig
 			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
 			.Padding(AssetViewPadding)
 			[
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 				SNew(SInvalidationPanel)
 				.UseDynamicInvalidation(true)
 				[
+#endif
 					SNew(SVerticalBox)
 
 					+ SVerticalBox::Slot()
@@ -1076,7 +1078,9 @@ TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig
 					[
 						LegacyContentSourceWidgets->AssetViewPtr.ToSharedRef()
 					]
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 				]
+#endif
 			];
 
 	return LegacyContentSourceWidgets->AssetViewBorder.ToSharedRef();

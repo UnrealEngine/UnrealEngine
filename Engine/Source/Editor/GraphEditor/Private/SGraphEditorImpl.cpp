@@ -754,18 +754,23 @@ void SGraphEditorImpl::Construct( const FArguments& InArgs )
 		.OnNodeSingleClicked(InArgs._GraphEvents.OnNodeSingleClicked);
 
 	TSharedPtr<SWidget> GraphPanelWidget;
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 	if (InArgs._GraphSupportsInvalidation)
 	{
 		GraphPanelWidget = SNew(SInvalidationPanel)
 		.UseDynamicInvalidation(true)
+
 		[
 			GraphPanel.ToSharedRef()
 		];
 	}
 	else
 	{
+#endif
 		GraphPanelWidget = GraphPanel;
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 	}
+#endif
 
 	this->ChildSlot
 	[

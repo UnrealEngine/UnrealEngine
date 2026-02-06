@@ -263,9 +263,11 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 
 		+SOverlay::Slot()
 		[
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 			SNew(SInvalidationPanel)
 			.UseDynamicInvalidation(true)
 			[
+#endif
 				SAssignNew( OutlinerTreeView, SSceneOutlinerTreeView, StaticCastSharedRef<SSceneOutliner>(AsShared()) )
 
 				// Determined by the mode
@@ -315,7 +317,9 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 
 				// Preserve the selection when the selected item is hidden due to a parent collapsing
 				.AllowInvisibleItemSelection(true)
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 			]
+#endif
 		]
 	];
 

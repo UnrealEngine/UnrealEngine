@@ -438,16 +438,20 @@ namespace UE::Editor::ContentBrowser::Private
 					+ SVerticalBox::Slot()
 					.Padding(FMargin(0, 1))
 					[
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 						SNew(SInvalidationPanel)
 						.UseDynamicInvalidation(true)
 						[
+#endif
 							// Surround scrollable with a scrollbox (adds drop shadows)
 							SNew(SScrollBorder, InBody)
 							[
 								BodyScrollableWidget->GetScrollWidget()
 							]
 							.Style(InArgs._bEnableShadowBoxStyle ? InArgs._ShadowBoxStyle : &FCoreStyle::Get().GetWidgetStyle<FScrollBorderStyle>("ScrollBorder"))
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 						]
+#endif
 					]
 				]
 
