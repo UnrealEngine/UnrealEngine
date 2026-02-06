@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Modules/ModuleInterface.h"
+#include "Views/AudioModulationDashboardViewFactory.h"
 
 #define UE_API AUDIOMODULATIONINSIGHTS_API
 
@@ -12,7 +13,7 @@ public:
 	UE_API virtual void ShutdownModule() override;
 
 private:
-	
+	TSharedPtr<AudioModulationInsights::FAudioModulationDashboardViewFactory> AudioModulationDashboardViewFactory;
 };
 
 #undef UE_API

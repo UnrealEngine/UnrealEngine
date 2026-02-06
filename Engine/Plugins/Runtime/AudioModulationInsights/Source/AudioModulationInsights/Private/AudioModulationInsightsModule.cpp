@@ -22,6 +22,9 @@ void FAudioModulationInsightsModule::StartupModule()
 		
 		AudioInsightsModule.RegisterDashboardViewFactory(MakeShared<AudioModulationInsights::FControlBusDashboardViewFactory>());
 		AudioInsightsModule.RegisterDashboardViewFactory(MakeShared<AudioModulationInsights::FModulationMatrixDashboardViewFactory>());
+
+		AudioModulationDashboardViewFactory = MakeShared<AudioModulationInsights::FAudioModulationDashboardViewFactory>();
+		AudioInsightsModule.RegisterDashboardViewFactory(AudioModulationDashboardViewFactory.ToSharedRef());
 	}
 }
 
@@ -47,6 +50,11 @@ void FAudioModulationInsightsModule::ShutdownModule()
 			
 		AudioInsightsModule.UnregisterDashboardViewFactory("ControlBuses");
 		AudioInsightsModule.UnregisterDashboardViewFactory("ModulationMatrix");
+
+		if (AudioModulationDashboardViewFactory.IsValid())
+		{
+			AudioInsightsModule.UnregisterDashboardViewFactory(AudioModulationDashboardViewFactory->GetName());
+		}
 	}
 }
 
