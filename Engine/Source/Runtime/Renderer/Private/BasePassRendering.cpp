@@ -480,7 +480,7 @@ void SetDepthStencilStateForBasePass(
 	bool bEnableReceiveDecalOutput,
 	bool bForceEnableStencilDitherState)
 {
-	const bool bMaskedInEarlyPass = (MaterialResource.IsMasked() || bDitheredLODTransition) && MaskedInEarlyPass(GShaderPlatformForFeatureLevel[FeatureLevel]);
+	const bool bMaskedInEarlyPass = (IsMaskedBlendMode(MaterialResource) || bDitheredLODTransition) && MaskedInEarlyPass(GShaderPlatformForFeatureLevel[FeatureLevel]);
 	if (bEnableReceiveDecalOutput)
 	{
 		if (bMaskedInEarlyPass)
