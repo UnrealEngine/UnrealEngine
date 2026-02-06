@@ -4590,11 +4590,15 @@ void UEditorTRSGizmo::EndDeltas()
 			RotateAxisSetElement->GetAxisElement(EAxis::Z)->EndDelta();
 		}
 
-		if (RotateGimbalElement && !RotateGimbalElement->GetSubElements().IsEmpty())
+		if (RotateGimbalElement)
 		{
-			RotateGimbalElement->GetAxisElement<UGizmoElementRotateAxis>(EAxis::X)->EndDelta();
-			RotateGimbalElement->GetAxisElement<UGizmoElementRotateAxis>(EAxis::Y)->EndDelta();
-			RotateGimbalElement->GetAxisElement<UGizmoElementRotateAxis>(EAxis::Z)->EndDelta();
+			for (const TObjectPtr<UGizmoElementBase>& Element : RotateGimbalElement->GetSubElements())
+			{
+				if (UGizmoElementRotateAxis* Axis = Cast<UGizmoElementRotateAxis>(Element))
+				{
+					Axis->EndDelta();
+				}
+			}
 		}
 
 		if (ScaleGroupElement)
