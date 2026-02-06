@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RHIStrings.h"
+#include "Containers/BitArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHIAccess.h"
 #include "RHIGlobals.h"
@@ -723,6 +724,10 @@ const TCHAR* GetUniformBufferBaseTypeString(EUniformBufferBaseType BaseType)
 		return TEXT("UBMT_REFERENCED_STRUCT");
 	case UBMT_RENDER_TARGET_BINDING_SLOTS:
 		return TEXT("UBMT_RENDER_TARGET_BINDING_SLOTS");
+	case UBMT_RESOURCE_COLLECTION:
+		return TEXT("UBMT_RESOURCE_COLLECTION");
+	case UBMT_DESCRIPTOR_RANGE:
+		return TEXT("UBMT_DESCRIPTOR_RANGE");
 	}
 	return TEXT("");
 }
@@ -753,6 +758,8 @@ const TCHAR* GetShaderCodeResourceBindingTypeName(EShaderCodeResourceBindingType
 	case EShaderCodeResourceBindingType::RWStructuredBuffer:				return TEXT("RWStructuredBuffer");
 	case EShaderCodeResourceBindingType::RWByteAddressBuffer:				return TEXT("RWByteAddressBuffer");
 	case EShaderCodeResourceBindingType::RasterizerOrderedTexture2D:		return TEXT("RasterizerOrderedTexture2D");
+	case EShaderCodeResourceBindingType::ResourceCollection:				return TEXT("ResourceCollection");
+	case EShaderCodeResourceBindingType::DescriptorRange:					return TEXT("DescriptorRange");
 	default:																checkf(false, TEXT("Missing EShaderCodeResourceBindingType %d"), BindingType);
 	}
 	return TEXT("");
@@ -799,5 +806,53 @@ const TCHAR* GetBindlessConfigurationString(ERHIBindlessConfiguration InBindless
 		checkf(false, TEXT("Unknown Bindless Configuration: %d"), static_cast<uint32>(InBindlessConfiguration));
 		return TEXT("");
 	}
+}
+
+const TCHAR* GetDescriptorTypeString(ERHIDescriptorType InDescriptorType)
+{
+	switch (InDescriptorType)
+	{
+	case ERHIDescriptorType::BufferSRV:             return TEXT("BufferSRV");
+	case ERHIDescriptorType::BufferUAV:             return TEXT("BufferUAV");
+	case ERHIDescriptorType::TypedBufferSRV:        return TEXT("TypedBufferSRV");
+	case ERHIDescriptorType::TypedBufferUAV:        return TEXT("TypedBufferUAV");
+	case ERHIDescriptorType::TextureSRV:            return TEXT("TextureSRV");
+	case ERHIDescriptorType::TextureUAV:            return TEXT("TextureUAV");
+	case ERHIDescriptorType::CBV:                   return TEXT("CBV");
+	case ERHIDescriptorType::Sampler:               return TEXT("Sampler");
+	case ERHIDescriptorType::AccelerationStructure: return TEXT("AccelerationStructure");
+	case ERHIDescriptorType::Invalid:               return TEXT("Invalid");
+	default:
+		checkf(false, TEXT("Unknown DescriptorType: %d"), static_cast<uint32>(InDescriptorType));
+		return TEXT("");
+	}
+}
+
+FString GetDescriptorMaskString(ERHIDescriptorTypeMask InTypeMask)
+{
+	FStringBuilderBase Result;
+
+	if (InTypeMask == ERHIDescriptorTypeMask::None)
+	{
+		Result.Append(TEXT("<empty>"));
+	}
+	else
+	{
+		uint32 IterMask = static_cast<uint32>(InTypeMask);
+		while (IterMask)
+		{
+			const uint32 TypeIndex = FBitSet::GetAndClearNextBit(IterMask);
+			const ERHIDescriptorType DescriptorType = static_cast<ERHIDescriptorType>(TypeIndex);
+
+			if (Result.Len())
+			{
+				Result.Append(TEXT("|"));
+			}
+
+			Result.Append(GetDescriptorTypeString(DescriptorType));
+		}
+	}
+
+	return Result.ToString();
 }
 

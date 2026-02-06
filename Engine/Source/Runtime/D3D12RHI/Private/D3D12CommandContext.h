@@ -54,6 +54,7 @@ struct FD3D12DeferredDeleteObject
 		Heap,
 		DescriptorHeap,
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		DescriptorAllocation,
 		BindlessDescriptor,
 		BindlessDescriptorHeap,
 #endif
@@ -73,11 +74,20 @@ struct FD3D12DeferredDeleteObject
 
 		TUniqueFunction<void()>* Func;
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+		struct
+		{
+			FRHIDescriptorAllocation Allocation;
+			ERHIDescriptorTypeMask TypeMask;
+			FD3D12Device* Device;
+		} DescriptorAllocation;
+
 		struct
 		{
 			FRHIDescriptorHandle Handle;
 			FD3D12Device* Device;
 		} BindlessDescriptor;
+#endif
 
 		void* CPUAllocation;
 
@@ -130,6 +140,11 @@ struct FD3D12DeferredDeleteObject
 	{}
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	explicit FD3D12DeferredDeleteObject(FRHIDescriptorAllocation Allocation, ERHIDescriptorTypeMask TypeMask, FD3D12Device* Device)
+		: Type(EType::DescriptorAllocation)
+		, DescriptorAllocation({ Allocation, TypeMask, Device })
+	{}
+
 	explicit FD3D12DeferredDeleteObject(FRHIDescriptorHandle Handle, FD3D12Device* Device)
 		: Type(EType::BindlessDescriptor)
 		, BindlessDescriptor({ Handle, Device })

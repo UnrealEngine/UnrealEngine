@@ -37,6 +37,9 @@ RHI_API bool GetBindlessConfigurationFromString(FStringView InString, ERHIBindle
 /** Get the string for the given BindlessConfiguration or return an empty string if invalid. */
 RHI_API const TCHAR* GetBindlessConfigurationString(ERHIBindlessConfiguration InBindlessConfiguration);
 
+RHI_API const TCHAR* GetDescriptorTypeString(ERHIDescriptorType InDescriptorType);
+RHI_API FString GetDescriptorMaskString(ERHIDescriptorTypeMask InTypeMask);
+
 /** Stringifies ERHIFeatureLevel */
 RHI_API FString LexToString(ERHIFeatureLevel::Type Level);
 

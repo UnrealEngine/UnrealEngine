@@ -473,6 +473,12 @@ void FD3D12DynamicRHI::RHIProcessDeleteQueue()
 					ObjectToDelete.D3DObject->Release();
 					break;
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+				case FD3D12DeferredDeleteObject::EType::DescriptorAllocation:
+					ObjectToDelete.DescriptorAllocation.Device->GetBindlessDescriptorAllocator().FreeDescriptors(
+						ObjectToDelete.DescriptorAllocation.Allocation,
+						ObjectToDelete.DescriptorAllocation.TypeMask
+					);
+					break;
 				case FD3D12DeferredDeleteObject::EType::BindlessDescriptor:
 					ObjectToDelete.BindlessDescriptor.Device->GetBindlessDescriptorManager().ImmediateFree(ObjectToDelete.BindlessDescriptor.Handle);
 					break;

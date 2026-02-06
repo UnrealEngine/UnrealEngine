@@ -578,6 +578,15 @@ bool UE::ShaderCompilerCommon::RemoveDeadCode(FShaderSource& InOutPreprocessedSh
 	return UE::ShaderCompilerCommon::RemoveDeadCode(InOutPreprocessedShaderSource, RequiredSymbols, OutErrors);
 }
 
+inline bool IsDescriptorRangeParameter(const FShaderParameterParser& ShaderParameterParser, FStringView MemberName)
+{
+	if (const FShaderParameterParser::FParsedShaderParameter* ParsedParameter = ShaderParameterParser.FindParameterInfosUnsafe(MemberName))
+	{
+		return (ParsedParameter->BaseType == UBMT_DESCRIPTOR_RANGE);
+	}
+	return false;
+}
+
 void HandleReflectedGlobalConstantBufferMember(
 	const FShaderCompilerInput& Input,
 	const FShaderParameterParser& ShaderParameterParser,
@@ -589,7 +598,12 @@ void HandleReflectedGlobalConstantBufferMember(
 )
 {
 	FStringView MemberName = InMemberName;
-	const EShaderParameterType ParameterType = FShaderParameterParser::ParseAndRemoveBindlessParameterPrefix(MemberName);
+	EShaderParameterType ParameterType = FShaderParameterParser::ParseAndRemoveBindlessParameterPrefix(MemberName);
+
+	if (ParameterType == EShaderParameterType::LooseData && IsDescriptorRangeParameter(ShaderParameterParser, MemberName))
+	{
+		ParameterType = EShaderParameterType::DescriptorRange;
+	}
 
 	Output.ParameterMap.AddParameterAllocation(
 		MemberName,
@@ -676,7 +690,12 @@ void HandleReflectedRootConstantBufferMember(
 	ShaderParameterParser.ValidateShaderParameterType(Input, InMemberName, ReflectionOffset, ReflectionSize, Output);
 
 	FStringView MemberName = InMemberName;
-	const EShaderParameterType ParameterType = FShaderParameterParser::ParseAndRemoveBindlessParameterPrefix(MemberName);
+	EShaderParameterType ParameterType = FShaderParameterParser::ParseAndRemoveBindlessParameterPrefix(MemberName);
+
+	if (ParameterType == EShaderParameterType::LooseData && IsDescriptorRangeParameter(ShaderParameterParser, MemberName))
+	{
+		ParameterType = EShaderParameterType::DescriptorRange;
+	}
 
 	// Root constant buffer members only need reflection when they are specific to resources
 	if (ParameterType != EShaderParameterType::LooseData)

@@ -101,6 +101,21 @@
 #endif
 
 //
+// Descriptor Range support - Experimental feature, this code may completely change in the future.
+
+// .x = StartIndex
+// .y = Count
+typedef uint2 FDescriptorRange;
+
+#if UE_BINDLESS_ENABLED && PLATFORM_SUPPORTS_DESCRIPTOR_RANGE
+	uint GetDescriptorRangeStartIndex(FDescriptorRange InDescriptorRange) { return InDescriptorRange.x; }
+	uint GetDescriptorRangeCount     (FDescriptorRange InDescriptorRange) { return InDescriptorRange.y; }
+
+	#define GetDescriptorRangeSRV(InType, InDescriptorRange, InIndex) GetSRVFromHeap(InType, GetDescriptorRangeStartIndex(InDescriptorRange) + InIndex)
+	#define GetDescriptorRangeUAV(InType, InDescriptorRange, InIndex) GetUAVFromHeap(InType, GetDescriptorRangeStartIndex(InDescriptorRange) + InIndex)
+#endif
+
+//
 // Resource Collection support
 
 #if UE_BINDLESS_ENABLED

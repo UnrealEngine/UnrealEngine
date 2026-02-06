@@ -86,7 +86,8 @@ struct FShaderParameterStructBindingContext
 				BaseType == UBMT_TEXTURE ||
 				BaseType == UBMT_SRV ||
 				BaseType == UBMT_UAV ||
-				BaseType == UBMT_SAMPLER);
+				BaseType == UBMT_SAMPLER ||
+				BaseType == UBMT_DESCRIPTOR_RANGE);
 
 			const bool bIsRDGResource =
 				IsRDGResourceReferenceShaderParameterType(BaseType);
@@ -208,7 +209,7 @@ struct FShaderParameterStructBindingContext
 				}
 				else if (bIsRHIResource || bIsRDGResource)
 				{
-					if (IsParameterBindless(ParameterAllocation->Type))
+					if (IsParameterBindless(ParameterAllocation->Type) || ParameterAllocation->Type == EShaderParameterType::DescriptorRange)
 					{
 						FShaderParameterBindings::FBindlessResourceParameter Parameter;
 						Parameter.GlobalConstantOffset = ParameterAllocation->BaseIndex;
@@ -673,6 +674,12 @@ FRHIShaderParameterResource ExtractShaderParameterResource(FShaderParameterReade
 		FRHISamplerState* SamplerState = Reader.Read<FRHISamplerState*>(Parameter);
 		checkSlow(SamplerState);
 		return FRHIShaderParameterResource(SamplerState, GetParameterIndex(Parameter));
+	}
+	case UBMT_DESCRIPTOR_RANGE:
+	{
+		FRHIDescriptorRange* DescriptorRange = Reader.Read<FRHIDescriptorRange*>(Parameter);
+		checkSlow(DescriptorRange);
+		return FRHIShaderParameterResource(DescriptorRange, GetParameterIndex(Parameter));
 	}
 	case UBMT_RDG_TEXTURE:
 	{
