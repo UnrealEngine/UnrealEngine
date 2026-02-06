@@ -252,7 +252,7 @@ void FEditorShaderCodeArchive::CopyToArchiveAndClear(FSerializedShaderArchive& T
 				{
 					TargetShaderEntry.Offset = TargetFlatShaderCode.Num();
 					check(SourceShaderEntry.Size == SourceShaderCode.GetSize());
-					if ((MaxShaderSize > 0 && TargetFlatShaderCode.Num() + (int64)SourceShaderCode.GetSize() > MaxShaderSize) ||
+					if ((MaxShaderSize > 0 && (int64)TargetFlatShaderCode.Num() + (int64)SourceShaderCode.GetSize() > MaxShaderSize) ||
 						(MaxShaderCount > 0 && NumShadersSentWithCode + 1 > MaxShaderCount))
 					{
 						// We have to stop here to avoid overflowing the shader limit. Send the shaders we have accumulated
