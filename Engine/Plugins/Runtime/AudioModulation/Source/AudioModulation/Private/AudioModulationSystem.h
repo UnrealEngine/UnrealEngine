@@ -60,14 +60,6 @@ namespace AudioModulation
 	};
 } // namespace AudioModulation
 
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-UE_TRACE_EVENT_BEGIN_EXTERN(Audio, ModulatingSourceDeactivate)
-	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
-	UE_TRACE_EVENT_FIELD(uint32, SourceId)
-	UE_TRACE_EVENT_FIELD(double, Timestamp)
-UE_TRACE_EVENT_END()
-#endif
-
 #if WITH_AUDIOMODULATION
 namespace AudioModulation
 {
@@ -272,10 +264,68 @@ namespace AudioModulation
 		Audio::FDeviceId AudioDeviceId = INDEX_NONE;
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
+
+		/*
+		* Note: The following mirrors data from Engine/Plugins/Runtime/AudioModulationInsights
+		*
+		* Duplication is required as AudioInsights cannot depend on any engine code
+		* As it must be able to run in standalone (where engine code is not available)
+		* 
+		* Caution: Since this means we no longer have a single source of truth
+		* We must ensure this data is kept in sync
+		*
+		* Intentionally not using the EModulatorType within AudioModulationSystem.cpp:
+		* 1. For the reasons above
+		* 2. To allow inclusion of Control Bus Mixes
+		* 3. To avoid being unintentionally stomped over by future engine changes to EModulatorType
+		*/
+
+		// Mirrors EModulatorTraceType: Engine/Plugins/Runtime/AudioModulationInsights/Source/AudioModulationInsights/Private/AudioModulationDataTypes.h
+		enum class EModulatorTraceType : Audio::FModulatorTypeId
+		{
+			ControlBus,
+			ControlBusMix,
+			Generator,
+			ParameterPatch,
+
+			COUNT
+		};
+
 		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 
-		float ControlBusActivePingTimeSec = 0.0f;
-		static constexpr float ControlBusActivePingIntervalTimeSec = 1.0f;
+		void UpdateAudioInsightsTraceMessages(const double InElapsed);
+
+		void TraceActivateModulatorMessage(const Audio::FModulatorId InModulatorId,
+			const EModulatorTraceType InModulatorTraceType,
+			const FString& InModulatorName);
+
+		template <typename TModulatorProxy>
+		void TraceUpdateModulatorMessage(const Audio::FModulatorId InModulatorId,
+			const TModulatorProxy& InModulatorProxy,
+			const EModulatorTraceType InModulatorTraceType,
+			TArrayView<const Audio::FModulatorId> InContributingModulatorIds = TArrayView<const Audio::FModulatorId>(),
+			TArrayView<const float> InContributingModulatorValues = TArrayView<const float>());
+
+		void TraceDeactivateModulatorMessage(const Audio::FModulatorId InModulatorId);
+
+		bool bIsAudioModulationInsightsPluginEnabled { false };
+
+		float ModulatorActivePingTimeSec { 0.0f };
+		static constexpr float ModulatorActivePingIntervalTimeSec { 1.0f };
+
+		struct AudioInsightsControlBusMixData
+		{
+			Audio::FModulatorId ControlBusMixId;
+			Audio::FModulatorId ControlBusId;
+			float Value;
+		};
+
+		TArray<Audio::FModulatorId, TInlineAllocator<32>> CurrentlyActiveModulatorIds;
+		TArray<Audio::FModulatorId, TInlineAllocator<32>> PreviouslyActiveModulatorIds;
+		
+		TArray<float, TInlineAllocator<32>> ContributingModulatorValues;
+		TArray<Audio::FModulatorId, TInlineAllocator<32>> ContributingModulatorIds;
+		TArray<AudioInsightsControlBusMixData, TInlineAllocator<32>> ControlBusMixContributingDataContainer;
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 #if !UE_BUILD_SHIPPING

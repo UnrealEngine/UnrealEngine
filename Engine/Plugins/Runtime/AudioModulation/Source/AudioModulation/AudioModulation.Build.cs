@@ -32,6 +32,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"DeveloperSettings",
 					"Engine",
+					"Projects",
 					"SignalProcessing",
 					"TraceLog"
 				}

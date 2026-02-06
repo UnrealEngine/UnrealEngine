@@ -3,7 +3,6 @@
 
 #include "AudioDeviceManager.h"
 #include "IAudioModulation.h"
-#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "SoundControlBus.h"
 #include "SoundModulationParameter.h"
 #include "SoundModulationProxy.h"
@@ -67,8 +66,6 @@ namespace AudioModulation
 	public:
 		FControlBusProxy();
 		FControlBusProxy(FControlBusSettings&& InSettings, FAudioModulationSystem& InModSystem);
-		
-		~FControlBusProxy();
 
 		FControlBusProxy& operator =(FControlBusSettings&& InSettings);
 
@@ -82,10 +79,6 @@ namespace AudioModulation
 		void MixIn(const float InValue);
 		void MixGenerators();
 		void Reset();
-
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-		void OnTraceStarted(FAudioModulationSystem& InModSystem) const;
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 	private:
 		void Init(FControlBusSettings&& InSettings);
