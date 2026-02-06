@@ -340,7 +340,7 @@ RWStructuredBuffer<RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC> RWBLASBuildBuffer;
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
-	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
+	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
 
 	if (Index < NumCutRequests)
 	{
@@ -500,7 +500,7 @@ RWByteAddressBuffer RWCLASData;
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
+	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
 
 	if (Index >= NumCLAS)
 	{
@@ -544,7 +544,7 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void FreeClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
+	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
 
 	if (Index >= NumCLAS)
 	{
@@ -642,7 +642,7 @@ uint PoolSize;
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void ResetAllocatorCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
-	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
+	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
 
 	if (Index == 0)
 	{
@@ -685,7 +685,7 @@ RWStructuredBuffer<uint> RWSizeSum;
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void DebugHistogramCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
-	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, 64);
+	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
 
 	if (Index >= NumAS)
 	{
