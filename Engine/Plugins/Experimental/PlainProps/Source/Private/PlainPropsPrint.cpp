@@ -1312,10 +1312,10 @@ void FMemberPrinter::PrintLeaf(FMemberId Id, FLeafView LeafView)
 	case ELeafType::Unicode:
 		switch (LeafView.Leaf.Width)
 		{
-			case ELeafWidth::B8:	MarkupBuilder.AddValue(LeafView.AsChar8());	break;
-			case ELeafWidth::B16:	MarkupBuilder.AddValue(LeafView.AsChar16());	break;
-			case ELeafWidth::B32:	MarkupBuilder.AddValue(LeafView.AsChar32());	break;
-			case ELeafWidth::B64:	check(false);								break;
+			case ELeafWidth::B8:	MarkupBuilder.AddValue(LeafView.AsChar8());	 break;
+			case ELeafWidth::B16:	MarkupBuilder.AddValue(LeafView.AsChar16()); break;
+			case ELeafWidth::B32:	MarkupBuilder.AddValue(LeafView.AsChar32()); break;
+			case ELeafWidth::B64:	check(false);								 break;
 		};
 	}
 
