@@ -261,6 +261,7 @@ private:
 
 	friend class FIoDispatcher;
 	friend class FIoDispatcherImpl;
+	friend class FIoDispatcherInternal;
 	friend class FIoBatch;
 };
 

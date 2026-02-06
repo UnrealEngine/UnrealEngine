@@ -106,6 +106,7 @@ public:
 
 private:
 	friend class FIoDispatcherImpl;
+	friend class FIoDispatcherInternal;
 	friend class FIoRequest;
 	friend class FIoBatch;
 	friend class FIoRequestStats;

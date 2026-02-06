@@ -12,6 +12,7 @@
 #include "IO/IoDispatcherBackend.h"
 #include "IO/IoDispatcherConfig.h"
 #include "IO/IoDispatcherChunkDecoder.h"
+#include "IO/IoDispatcherInternal.h"
 #include "IO/IoDispatcherPrivate.h"
 #include "IO/IoOffsetLength.h"
 #include "IO/PlatformIoDispatcher.h"
@@ -1482,5 +1483,36 @@ FIoRequest::Release()
 	{
 		Impl->ReleaseRef();
 		Impl = nullptr;
+	}
+}
+
+bool
+FIoDispatcherInternal::HasPackageData()
+{
+	// Checking for the global script objects chunk is currently the best means 
+	// to know if the IoDispatcher will be loading packaged data
+	const FIoDispatcher& Dispatcher = FIoDispatcher::Get();
+	static const bool HasScriptObjectsChunk = Dispatcher.DoesChunkExist(CreateIoChunkId(0, 0, EIoChunkType::ScriptObjects));
+	return HasScriptObjectsChunk;
+}
+
+void
+FIoDispatcherInternal::MountContainerMeta(const FString& FilePath)
+{
+	FIoDispatcher::Get().MountContainerMeta(FilePath);
+}
+
+FUtf8StringView
+FIoDispatcherInternal::GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName)
+{
+	return FIoDispatcher::Get().GetFilename(ChunkId, OutFilename, OutContainerName);
+}
+
+void
+FIoDispatcherInternal::GetDebugInfo(const FIoRequest& IoRequest, FIoRequestDebugInfo& OutDebugInfo)
+{
+	if (IoRequest.Impl && IoRequest.Impl->Backend)
+	{
+		OutDebugInfo.BackendName = IoRequest.Impl->Backend->GetName();
 	}
 }

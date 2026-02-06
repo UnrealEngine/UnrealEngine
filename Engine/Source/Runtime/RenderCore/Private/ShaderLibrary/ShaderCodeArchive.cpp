@@ -23,6 +23,7 @@
 #include "Serialization/StaticMemoryReader.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
 #include "IO/IoDispatcherBackend.h"
+#include "IO/IoDispatcherInternal.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Misc/Optional.h"
@@ -2289,44 +2290,42 @@ void FIoStoreShaderCodeArchive::SaveIoStoreShaderCodeArchive(const FIoStoreShade
 }
 
 // Dumps all shader, shader map, and shader group hashes and how they are connected to a text file for debugging purposes.
-static void DumpShaderCodeArchiveHashes(const FIoStoreShaderCodeArchiveHeader& InLibraryHeader, const TCHAR* InFilename)
+static void DumpShaderCodeArchiveHashes(const FIoStoreShaderCodeArchiveHeader& InLibraryHeader, FArchive& Ar)
 {
-	if (TUniquePtr<FArchive> DumpFile = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(InFilename)))
+	FString DebugOutput;
+
+	DebugOutput.Appendf(TEXT("--------------- ShaderGroupIoHashes: ---------------\n"));
+	for (int32 GroupIndex = 0; GroupIndex < InLibraryHeader.ShaderGroupIoHashes.Num(); ++GroupIndex)
 	{
-		FString DumpContent;
+		const FIoChunkId& ShaderGroupChunkId = InLibraryHeader.ShaderGroupIoHashes[GroupIndex];
+		const FIoStoreShaderGroupEntry& GroupEntry = InLibraryHeader.ShaderGroupEntries[GroupIndex];
+		DebugOutput.Appendf(TEXT("%s (%d shaders)\n"), *LexToString(ShaderGroupChunkId), GroupEntry.NumShaders);
 
-		DumpContent.Appendf(TEXT("--------------- ShaderGroupIoHashes: ---------------\n"));
-		for (int32 GroupIndex = 0; GroupIndex < InLibraryHeader.ShaderGroupIoHashes.Num(); ++GroupIndex)
+		for (uint32 ShaderIndex = 0; ShaderIndex < GroupEntry.NumShaders; ++ShaderIndex)
 		{
-			const FIoChunkId& ShaderGroupChunkId = InLibraryHeader.ShaderGroupIoHashes[GroupIndex];
-			const FIoStoreShaderGroupEntry& GroupEntry = InLibraryHeader.ShaderGroupEntries[GroupIndex];
-			DumpContent.Appendf(TEXT("%s (%d shaders)\n"), *LexToString(ShaderGroupChunkId), GroupEntry.NumShaders);
-
-			for (uint32 ShaderIndex = 0; ShaderIndex < GroupEntry.NumShaders; ++ShaderIndex)
-			{
-				const int32 MappedShaderIndex = InLibraryHeader.ShaderIndices[GroupEntry.ShaderIndicesOffset + ShaderIndex];
-				DumpContent.Appendf(TEXT("  %s\n"), *InLibraryHeader.ShaderHashes[MappedShaderIndex].ToString());
-			}
-			DumpContent.Append(TEXT("\n"));
+			const int32 MappedShaderIndex = InLibraryHeader.ShaderIndices[GroupEntry.ShaderIndicesOffset + ShaderIndex];
+			DebugOutput.Appendf(TEXT("  %s\n"), *InLibraryHeader.ShaderHashes[MappedShaderIndex].ToString());
 		}
-		DumpContent.Append(TEXT("\n\n\n"));
-
-		DumpContent.Appendf(TEXT("--------------- ShaderHashes: ---------------\n"));
-		for (const FSHAHash& ShaderHash : InLibraryHeader.ShaderHashes)
-		{
-			DumpContent.Appendf(TEXT("%s\n"), *ShaderHash.ToString());
-		}
-		DumpContent.Append(TEXT("\n\n\n"));
-
-		DumpContent.Appendf(TEXT("--------------- ShaderMapHashes: ---------------\n"));
-		for (const FSHAHash& ShaderMapHash : InLibraryHeader.ShaderMapHashes)
-		{
-			DumpContent.Appendf(TEXT("%s\n"), *ShaderMapHash.ToString());
-		}
-		DumpContent.Append(TEXT("\n\n\n"));
-
-		DumpFile->Serialize(DumpContent.GetCharArray().GetData(), DumpContent.Len() * sizeof(TCHAR));
+		DebugOutput.Append(TEXT("\n"));
 	}
+	DebugOutput.Append(TEXT("\n\n\n"));
+
+	DebugOutput.Appendf(TEXT("--------------- ShaderHashes: ---------------\n"));
+	for (const FSHAHash& ShaderHash : InLibraryHeader.ShaderHashes)
+	{
+		DebugOutput.Appendf(TEXT("%s\n"), *ShaderHash.ToString());
+	}
+	DebugOutput.Append(TEXT("\n\n\n"));
+
+	DebugOutput.Appendf(TEXT("--------------- ShaderMapHashes: ---------------\n"));
+	for (const FSHAHash& ShaderMapHash : InLibraryHeader.ShaderMapHashes)
+	{
+		DebugOutput.Appendf(TEXT("%s\n"), *ShaderMapHash.ToString());
+	}
+	DebugOutput.Append(TEXT("\n\n\n"));
+
+	FTCHARToUTF8 DebugOutputUtf8Converter(*DebugOutput);
+	Ar.Serialize(const_cast<UTF8CHAR*>(reinterpret_cast<const UTF8CHAR*>(DebugOutputUtf8Converter.Get())), DebugOutputUtf8Converter.Length());
 }
 
 FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InPlatform, const FString& InLibraryName, FIoDispatcher& InIoDispatcher)
@@ -2386,7 +2385,10 @@ FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InP
 					UE_LOG(LogShaderLibrary, Display, TEXT("Dump IoStoreShaderCodeArchive '%s-%s' header to file '%s'"),
 						*InLibraryName, *PlatformName.ToString(), *DumpFilename);
 
-					DumpShaderCodeArchiveHashes(Library->Header, *DumpFilename);
+					if (TUniquePtr<FArchive> DumpFile = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*DumpFilename)))
+					{
+						DumpShaderCodeArchiveHashes(Library->Header, *DumpFile);
+					}
 				}
 			}
 
@@ -2805,6 +2807,13 @@ int32 FIoStoreShaderCodeArchive::FindShaderIndex(const FSHAHash& Hash)
 	return INDEX_NONE;
 }
 
+static const TCHAR* GetIoRequestBackendName(const FIoRequest& IoRequest)
+{
+	FIoRequestDebugInfo DebugInfo;
+	FIoDispatcherInternal::GetDebugInfo(IoRequest, DebugInfo);
+	return DebugInfo.BackendName ? DebugInfo.BackendName : TEXT("<None>");
+}
+
 TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderIndex, bool bRequired)
 {
 	LLM_SCOPE(ELLMTag::Shaders);
@@ -2874,14 +2883,12 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	// we should not have this situation, but if we do, log a little more info about it before dying
 	if (UNLIKELY(PreloadEntryPtr->IoRequest.GetResult() == nullptr))
 	{
-		FString ShaderGroupIoHash;
-		Header.ShaderGroupIoHashes[GroupIndex].ToString(ShaderGroupIoHash);
 		UE_LOG(LogShaderLibrary, Warning, TEXT("IoRequest backing buffer is not there when we need it, about to crash. Library '%s', shader hash '%s' (freq=%d), group %d IoChunkId '%s', started preloading at frame %d, current frame is %d, preloading %s"),
 			*GetName(),
 			*Header.ShaderHashes[ShaderIndex].ToString(),
 			ShaderEntry.Frequency,
 			GroupIndex,
-			*ShaderGroupIoHash,
+			*LexToString(Header.ShaderGroupIoHashes[GroupIndex]),
 			PreloadEntryPtr->FramePreloadStarted,
 			GFrameNumber,
 			PreloadEntryPtr->PreloadEvent.IsValid() ? (PreloadEntryPtr->PreloadEvent->IsComplete() ? TEXT("is complete") : TEXT("is NOT complete!")) : TEXT("event is NOT VALID!")
@@ -2889,6 +2896,10 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	}
 
 	const uint8* ShaderCode = PreloadEntryPtr->IoRequest.GetResultOrDie().Data();
+
+	// Verbose logging from what IoDispatcher backend this shader chunk was loaded. If this is null, GetResultOrDie() will have already crashed.
+	UE_LOG(LogShaderLibrary, VeryVerbose, TEXT("Received shader chunk '%s' in library '%s' from '%s'"),
+		*LexToString(Header.ShaderGroupIoHashes[GroupIndex]), *GetName(), GetIoRequestBackendName(PreloadEntryPtr->IoRequest));
 
 	FMemStackBase& MemStack = FMemStack::Get();
 	FMemMark Mark(MemStack);

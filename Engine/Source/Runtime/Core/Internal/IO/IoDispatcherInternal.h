@@ -1,31 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+#include "HAL/Platform.h"
 #include "IO/IoDispatcher.h"
 #include "IO/IoChunkId.h"
 #include "Containers/StringFwd.h"
 
 // This header is used for IoDispatcher functionality we don't want to expose outside of the engine
 
+struct FIoRequestDebugInfo
+{
+	const TCHAR* BackendName = nullptr;
+};
+
 class FIoDispatcherInternal final
 {
 public:
-	static bool HasPackageData()
-	{
-		// Checking for the global script objects chunk is currently the best means 
-		// to know if the IoDispatcher will be loading packaged data
-		const FIoDispatcher& Dispatcher = FIoDispatcher::Get();
-		static const bool HasScriptObjectsChunk = Dispatcher.DoesChunkExist(CreateIoChunkId(0, 0, EIoChunkType::ScriptObjects));
-		return HasScriptObjectsChunk;
-	}
-	
-	static void MountContainerMeta(const FString& FilePath)
-	{
-		FIoDispatcher::Get().MountContainerMeta(FilePath);
-	}
-
-	static FUtf8StringView GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName)
-	{
-		return FIoDispatcher::Get().GetFilename(ChunkId, OutFilename, OutContainerName);
-	}
+	static CORE_API bool HasPackageData();
+	static CORE_API void MountContainerMeta(const FString& FilePath);
+	static CORE_API FUtf8StringView GetFilename(const FIoChunkId& ChunkId, FUtf8StringBuilderBase& OutFilename, FUtf8StringView& OutContainerName);
+	static CORE_API void GetDebugInfo(const FIoRequest& IoRequest, FIoRequestDebugInfo& OutDebugInfo);
 };
