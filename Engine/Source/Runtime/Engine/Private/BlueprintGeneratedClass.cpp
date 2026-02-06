@@ -1244,6 +1244,16 @@ void UBlueprintGeneratedClass::SetupObjectInitializer(FObjectInitializer& Object
 	GetSuperClass()->SetupObjectInitializer(ObjectInitializer);
 }
 
+void UBlueprintGeneratedClass::PostInitInstance(UObject* InObj, FObjectInstancingGraph* InstanceGraph)
+{
+	GetSuperClass()->PostInitInstance(InObj, InstanceGraph);
+}
+
+void UBlueprintGeneratedClass::PostLoadInstance(UObject* InObj)
+{
+	GetSuperClass()->PostLoadInstance(InObj);
+}
+
 void UBlueprintGeneratedClass::InitPropertiesFromCustomList(uint8* DataPtr, const uint8* DefaultDataPtr)
 {
 	// autortfm: we've introduced a conditional lock here because while running under autortfm, we

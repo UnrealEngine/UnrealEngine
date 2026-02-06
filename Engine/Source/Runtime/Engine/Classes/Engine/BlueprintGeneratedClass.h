@@ -635,6 +635,8 @@ public:
 
 	ENGINE_API virtual void InitPropertiesFromCustomList(uint8* DataPtr, const uint8* DefaultDataPtr) override;
 	ENGINE_API virtual void SetupObjectInitializer(FObjectInitializer& ObjectInitializer) const override;
+	ENGINE_API virtual void PostInitInstance(UObject* InObj, FObjectInstancingGraph* InstanceGraph) override;
+	ENGINE_API virtual void PostLoadInstance(UObject* InObj) override;
 
 protected:
 
