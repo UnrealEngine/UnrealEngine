@@ -25,6 +25,11 @@ namespace TraceServices
 	struct FTimingProfilerEvent;
 }
 
+namespace UE::Insights
+{
+	class FUtf8FileWriter;
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 namespace UE::Insights::TimingProfiler
@@ -200,59 +205,12 @@ public:
 	};
 
 private:
-	static constexpr int32 StringBuilderBufferSize = 32 * 1024;
-	typedef TUtf8StringBuilder<StringBuilderBufferSize> FUtf8StringBuilder;
-
-	class FUtf8Writer
-	{
-	public:
-		FUtf8Writer(IFileHandle* InFileHandle, bool bIsCSV)
-			: FileHandle(InFileHandle)
-			, Separator(bIsCSV ? UTF8CHAR(',') : UTF8CHAR('\t'))
-		{
-			check(FileHandle);
-		}
-
-		~FUtf8Writer() = default;
-
-		FUtf8StringBuilder& GetStringBuilder() { return StringBuilder; }
-		UTF8CHAR GetSeparator() const { return Separator; }
-		UTF8CHAR GetLineEnd() const { return UTF8CHAR('\n'); }
-
-		void AppendSeparator()
-		{
-			StringBuilder.AppendChar(Separator);
-		}
-
-		void AppendLineEnd()
-		{
-			StringBuilder.AppendChar(UTF8CHAR('\n'));
-			WriteStringBuilder(StringBuilderBufferSize - 1024);
-		}
-
-		void AppendString(const TCHAR* InString);
-		void Append(const FString& InString) { StringBuilder.Append(InString); }
-
-		void Flush()
-		{
-			WriteStringBuilder(0);
-		}
-
-	private:
-		void WriteStringBuilder(int32 CacheLen);
-
-	private:
-		IFileHandle* FileHandle;
-		FUtf8StringBuilder StringBuilder;
-		UTF8CHAR Separator;
-	};
-
 	struct FExportTimingEventsInternalParams
 	{
 		const FTimingExporter& Exporter;
 		const FExportTimingEventsParams& UserParams;
 		const TArray<FName>& Columns;
-		FUtf8Writer& Writer;
+		FUtf8FileWriter& Writer;
 		uint32 ThreadId;
 		const TCHAR* ThreadName;
 	};

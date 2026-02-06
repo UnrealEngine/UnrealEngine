@@ -3,129 +3,46 @@
 #pragma once
 
 #include "CoreTypes.h"
+
 #include "Containers/Array.h"
-#include "Containers/Map.h"
-#include "Containers/Set.h"
-#include "HAL/Platform.h"
-#include "Templates/Function.h"
-#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
-// TraceServices
-#include "Insights/MemoryProfiler/ViewModels/MemAllocTable.h"
+//TraceServices
 #include "TraceServices/Model/AllocationsProvider.h"
-#include "TraceServices/Model/AnalysisSession.h"
-#include "TraceServices/Model/Callstack.h"
+#include "TraceServices/Model/MetadataProvider.h"
 
-// Standard Library
-#include <limits>
-
-// Forward Declarations
 class IFileHandle;
+
 namespace TraceServices
 {
-	class FMetadataSchema;
 	class IDefinitionProvider;
-	class IMetadataProvider;
+	struct FCallstack;
 }
 
+namespace UE::Insights
+{
+	class FUtf8FileWriter;
+}
 
 namespace UE::Insights::MemoryProfiler
 {
+
 struct FExportMemoryLeakSnapshotParams;
+
 class FMemoryExporter
 {
-private:
-	static constexpr int32 StringBuilderBufferSize = 64 * 1024;
 public:
 	/**
-	* The list of parameters to run memory leak snapshot
+	* The list of parameters to export memory allocs
 	*/
-	struct FExportMemoryLeakSnapshotParams
+	struct FExportMemoryAllocsParams
 	{
 		FString OutputPathName;
 		FString Columns;
-		double TimeA, TimeB, TimeC;
+		TraceServices::IAllocationsProvider::EQueryRule Rule;
+		double TimeA, TimeB, TimeC, TimeD;
 		int32 MaxResults;
 	};
-	// Just like TimeExporter.h, we created a writer class
-	// Why not UTF8?: SMemAllocTableTreeView.cpp uses UTF16 and decided to comply with the standard. 
-	// We made it public though, so other future cmd line exporters can use this helper
-	class FUtf16Writer
-	{
-	public:
-		FUtf16Writer(IFileHandle* InFileHandle, bool bIsCSV)
-			: FileHandle(InFileHandle)
-			, Separator(bIsCSV ? UTF16CHAR(',') : UTF16CHAR('\t'))
-		{
-			check(FileHandle);
-			WriteBOM();
-		}
-
-		~FUtf16Writer() = default;
-
-		TStringBuilder<StringBuilderBufferSize>& GetStringBuilder() { return StringBuilder; }
-		UTF16CHAR GetSeparator() const { return Separator; }
-		UTF16CHAR GetLineEnd() const { return UTF16CHAR('\n'); }
-
-		void AppendSeparator()
-		{
-			StringBuilder.AppendChar(Separator);
-		}
-
-		void AppendLineEnd()
-		{
-			StringBuilder.AppendChar(UTF16CHAR('\n'));
-			WriteStringBuilder(StringBuilderBufferSize - 1024);
-		}
-
-		void AppendString(const TCHAR* InString);
-		void Append(const FString& InString);
-
-		void Flush()
-		{
-			WriteStringBuilder(0);
-		}
-
-	private:
-		void WriteBOM();
-		void WriteStringBuilder(int32 CacheLen);
-
-	private:
-		IFileHandle* FileHandle;
-		TStringBuilder<StringBuilderBufferSize> StringBuilder;
-		UTF16CHAR Separator;
-
-	};
-
-private:
-	//////////////////////////////////////////////////////////////////////
-	// Utilities
-	void ExportMemorySnapshot_InitColumns();
-	bool QueryAllocations(
-		const FExportMemoryLeakSnapshotParams& Params,
-		TArray<const TraceServices::IAllocationsProvider::FAllocation*>& OutAllocations);
-	bool WriteSnapshotCSV(const FString& FilePath,
-		const TArray<const TraceServices::IAllocationsProvider::FAllocation*>& Allocations,
-		const TArray<FName>& ExportColumns);
-	void MakeExportMemoryLeakSnapshotColumnList(const FString& InColumnsString, TArray<FName>& OutColumnList);
-	void InitializeAvailableColumns();
-	FString GetTopFunction(const TraceServices::FCallstack* Callstack);
-	FString GetTopSourceFile(const TraceServices::FCallstack* Callstack);
-	FString FormatCallstackForCSV(const TraceServices::FCallstack* Callstack);
-	void WriteColumnValue(FUtf16Writer& Writer, const FName& ColumnId,
-		const TraceServices::IAllocationsProvider::FAllocation* Alloc,
-		const TraceServices::IAllocationsProvider* AllocationsProvider,
-		const TraceServices::FCallstack* AllocCallstack,
-		const TraceServices::FCallstack* FreeCallstack,
-		const FString& AssetName, const FString& ClassName, const FString& PackageName, uint64 PageSize);
-	void ExtractMetadata(const TraceServices::IAllocationsProvider::FAllocation* Allocation, 
-		uint16 AssetMetadataType,
-		const TraceServices::IMetadataProvider* MetadataProvider,
-		const TraceServices::FMetadataSchema* MetadataSchema,
-		const TraceServices::IDefinitionProvider* DefinitionProvider,
-		FString& OutAssetName, FString& OutClassName, FString& OutPackageName);
-
 
 public:
 	FMemoryExporter(const TraceServices::IAnalysisSession& InSession);
@@ -133,22 +50,66 @@ public:
 
 	//////////////////////////////////////////////////////////////////////
 	// Exporters
-	int32 ExportMemoryLeakSnapshotAsText(FExportMemoryLeakSnapshotParams& Params);
+
+	int32 ExportMemoryAllocsAsText(FExportMemoryAllocsParams& Params);
 
 	//////////////////////////////////////////////////////////////////////
 	// Utilities
+
 	bool FindBookmarkByName(const FString& BookmarkName, double& OutTime) const;
+
+private:
+	void InitDefaultColumns();
+	void InitAvailableColumns();
+	void MakeColumnList(const FString& InColumnsString, TArray<FName>& OutColumnList);
+
+	bool QueryAllocations(
+		const FExportMemoryAllocsParams& Params,
+		TArray<const TraceServices::IAllocationsProvider::FAllocation*>& OutAllocations);
+
+	bool ExportAllocations(
+		const FString& FilePath,
+		const TArray<const TraceServices::IAllocationsProvider::FAllocation*>& Allocations,
+		const TArray<FName>& ExportColumns);
+
+	FUtf8String GetTopFunction(const TraceServices::FCallstack* Callstack);
+	FUtf8String GetTopSourceFile(const TraceServices::FCallstack* Callstack);
+	FUtf8String FormatCallstack(const TraceServices::FCallstack* Callstack);
+	void AppendCallstack(FUtf8FileWriter& InWriter, const TraceServices::FCallstack* Callstack);
+
+	struct FWriteColumnValueParams
+	{
+		uint64 PageSize = 0;
+		const TraceServices::IAllocationsProvider* AllocationsProvider = nullptr;
+		const TraceServices::IMetadataProvider* MetadataProvider = nullptr;
+		const TraceServices::FMetadataSchema* MetadataSchema = nullptr;
+		const TraceServices::IDefinitionProvider* DefinitionProvider = nullptr;
+		uint16 AssetMetadataType = TraceServices::IMetadataProvider::InvalidMetadataType;
+		const TraceServices::FCallstack* AllocCallstack = nullptr;
+		const TraceServices::FCallstack* FreeCallstack = nullptr;
+		const TCHAR* AssetName = nullptr;
+		const TCHAR* ClassName = nullptr;
+		const TCHAR* PackageName = nullptr;
+	};
+
+	void ExtractMetadata(
+		const TraceServices::IAllocationsProvider::FAllocation* Alloc,
+		FWriteColumnValueParams& InOutParams);
+
+	void WriteColumnValue(
+		FUtf8FileWriter& InWriter,
+		const FName& InColumnId,
+		const TraceServices::IAllocationsProvider::FAllocation* Alloc,
+		const FWriteColumnValueParams& InParams);
 
 private:
 	const TraceServices::IAnalysisSession& Session;
 
 	TArray<FName> AvailableColumns;
-	TArray<FName> SnapshotDefaultColumns;
-	
-	static const FName ExportMemoryLeakSnapshot_AllocCallstack;
-	static const FName ExportMemoryLeakSnapshot_FreeCallstack;
+	TArray<FName> DefaultColumns;
 
-	
+	static const FName AllocCallstackColumnId;
+	static const FName FreeCallstackColumnId;
 };
-} // namespace UE::Insights::MemoryProfiler
 
+} // namespace UE::Insights::MemoryProfiler

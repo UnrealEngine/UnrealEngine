@@ -18,6 +18,7 @@
 #include "InsightsCore/Common/Stopwatch.h"
 
 // TraceInsights
+#include "Insights/Common/Utf8FileWriter.h"
 #include "Insights/Log.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/Tracks/GpuTimingTrack.h"
@@ -75,46 +76,6 @@ void FTimingExporter::Error(const TCHAR* InTitle, const TCHAR* InMessage) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FTimingExporter::FUtf8Writer::AppendString(const TCHAR* Str)
-{
-	if (Str == nullptr || Str[0] == TCHAR('\0'))
-	{
-		// nothing to append
-	}
-	else if (FCString::Strchr(Str, TCHAR(Separator)) != nullptr)
-	{
-		if (FCString::Strchr(Str, TEXT('\"')) != nullptr)
-		{
-			FString String = Str;
-			String.ReplaceInline(TEXT("\""), TEXT("\"\""));
-			String = FString::Printf(TEXT("\"%s\""), *String);
-			StringBuilder.Append(TCHAR_TO_UTF8(*String));
-		}
-		else
-		{
-			FString String = FString::Printf(TEXT("\"%s\""), Str);
-			StringBuilder.Append(TCHAR_TO_UTF8(*String));
-		}
-	}
-	else
-	{
-		StringBuilder.Append(TCHAR_TO_UTF8(Str));
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FTimingExporter::FUtf8Writer::WriteStringBuilder(int32 CacheLen)
-{
-	if (StringBuilder.Len() > CacheLen)
-	{
-		FileHandle->Write((const uint8*)StringBuilder.ToString(), StringBuilder.Len() * sizeof(UTF8CHAR));
-		StringBuilder.Reset();
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 int32 FTimingExporter::ExportThreadsAsText(const FString& Filename, FExportThreadsParams& Params) const
 {
 	const TCHAR* ErrorTitle = TEXT("Failed to export threads!");
@@ -135,16 +96,15 @@ int32 FTimingExporter::ExportThreadsAsText(const FString& Filename, FExportThrea
 		return -1;
 	}
 	bool bIsCSV = Filename.EndsWith(TEXT(".csv"));
-	FUtf8Writer Writer(ExportFileHandle.Get(), bIsCSV);
-	FUtf8StringBuilder& StringBuilder = Writer.GetStringBuilder();
+	FUtf8FileWriter Writer(ExportFileHandle.Get(), bIsCSV);
 
 	// Write header.
 	{
-		StringBuilder.Append(UTF8TEXT("Id"));
+		Writer.Append(UTF8TEXTVIEW("Id"));
 		Writer.AppendSeparator();
-		StringBuilder.Append(UTF8TEXT("Name"));
+		Writer.Append(UTF8TEXTVIEW("Name"));
 		Writer.AppendSeparator();
-		StringBuilder.Append(UTF8TEXT("Group"));
+		Writer.Append(UTF8TEXTVIEW("Group"));
 		Writer.AppendLineEnd();
 	}
 
@@ -154,30 +114,30 @@ int32 FTimingExporter::ExportThreadsAsText(const FString& Filename, FExportThrea
 	{
 		// Old GPU Profiler tracks
 		{
-			StringBuilder.Appendf(UTF8TEXT("%u"), FGpuTimingTrack::Gpu1ThreadId);
+			Writer.AppendValue(FGpuTimingTrack::Gpu1ThreadId);
 			Writer.AppendSeparator();
-			StringBuilder.Append(UTF8TEXT("GPU1"));
+			Writer.Append(UTF8TEXTVIEW("GPU1"));
 			Writer.AppendSeparator();
-			StringBuilder.Append(UTF8TEXT("GPU"));
+			Writer.Append(UTF8TEXTVIEW("GPU"));
 			Writer.AppendLineEnd();
 			++ThreadCount;
 
-			StringBuilder.Appendf(UTF8TEXT("%u"), FGpuTimingTrack::Gpu2ThreadId);
+			Writer.AppendValue(FGpuTimingTrack::Gpu2ThreadId);
 			Writer.AppendSeparator();
-			StringBuilder.Append(UTF8TEXT("GPU2"));
+			Writer.Append(UTF8TEXTVIEW("GPU2"));
 			Writer.AppendSeparator();
-			StringBuilder.Append(UTF8TEXT("GPU"));
+			Writer.Append(UTF8TEXTVIEW("GPU"));
 			Writer.AppendLineEnd();
 			++ThreadCount;
 		}
 
 		// Verse track
 		{
-			StringBuilder.Appendf(UTF8TEXT("%u"), FVerseTimingTrack::VerseThreadId);
+			Writer.AppendValue(FVerseTimingTrack::VerseThreadId);
 			Writer.AppendSeparator();
-			StringBuilder.Append(UTF8TEXT("VerseSampling"));
+			Writer.Append(UTF8TEXTVIEW("VerseSampling"));
 			Writer.AppendSeparator();
-			StringBuilder.Append(UTF8TEXT("Verse"));
+			Writer.Append(UTF8TEXTVIEW("Verse"));
 			Writer.AppendLineEnd();
 			++ThreadCount;
 		}
@@ -189,11 +149,11 @@ int32 FTimingExporter::ExportThreadsAsText(const FString& Filename, FExportThrea
 			const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(Session);
 			for (uint32 FrameType = 0; FrameType < (uint32)ETraceFrameType::TraceFrameType_Count; ++FrameType)
 			{
-				StringBuilder.Appendf(UTF8TEXT("%u"), GetFrameTypeNonCollidingId(FrameType));
+				Writer.AppendValue(GetFrameTypeNonCollidingId(FrameType));
 				Writer.AppendSeparator();
-				StringBuilder.Append(FFrameTimingTrack::GetFrameTrackName(FrameType));
+				Writer.Append(FFrameTimingTrack::GetFrameTrackName(FrameType));
 				Writer.AppendSeparator();
-				StringBuilder.Append(UTF8TEXT("Frame Tracks"));
+				Writer.Append(UTF8TEXTVIEW("Frame Tracks"));
 				Writer.AppendLineEnd();
 				++ThreadCount;
 			}
@@ -209,11 +169,11 @@ int32 FTimingExporter::ExportThreadsAsText(const FString& Filename, FExportThrea
 				TimingProfilerProvider->EnumerateGpuQueues(
 					[&](const TraceServices::FGpuQueueInfo& QueueInfo)
 					{
-						StringBuilder.Appendf(UTF8TEXT("%u"), GetNonCollidingId(QueueInfo.Id));
+						Writer.AppendValue(GetNonCollidingId(QueueInfo.Id));
 						Writer.AppendSeparator();
-						StringBuilder.Append(QueueInfo.GetDisplayName());
+						Writer.AppendValue(QueueInfo.GetDisplayName());
 						Writer.AppendSeparator();
-						StringBuilder.Append(UTF8TEXT("GPU"));
+						Writer.Append(UTF8TEXTVIEW("GPU"));
 						Writer.AppendLineEnd();
 						++ThreadCount;
 					});
@@ -229,11 +189,11 @@ int32 FTimingExporter::ExportThreadsAsText(const FString& Filename, FExportThrea
 			ThreadProvider.EnumerateThreads(
 				[&](const TraceServices::FThreadInfo& ThreadInfo)
 				{
-					StringBuilder.Appendf(UTF8TEXT("%u"), ThreadInfo.Id);
+					Writer.AppendValue(ThreadInfo.Id);
 					Writer.AppendSeparator();
-					Writer.AppendString(ThreadInfo.Name);
+					Writer.AppendValue(ThreadInfo.Name);
 					Writer.AppendSeparator();
-					Writer.AppendString(ThreadInfo.GroupName);
+					Writer.AppendValue(ThreadInfo.GroupName);
 					Writer.AppendLineEnd();
 					++ThreadCount;
 				});
@@ -242,7 +202,7 @@ int32 FTimingExporter::ExportThreadsAsText(const FString& Filename, FExportThrea
 
 	Writer.Flush();
 	ExportFileHandle->Flush();
-	ExportFileHandle.Reset(nullptr);
+	ExportFileHandle.Reset();
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
@@ -273,20 +233,19 @@ int32 FTimingExporter::ExportTimersAsText(const FString& Filename, FExportTimers
 		return -1;
 	}
 	bool bIsCSV = Filename.EndsWith(TEXT(".csv"));
-	FUtf8Writer Writer(ExportFileHandle.Get(), bIsCSV);
-	FUtf8StringBuilder& StringBuilder = Writer.GetStringBuilder();
+	FUtf8FileWriter Writer(ExportFileHandle.Get(), bIsCSV);
 
 	// Write header.
 	{
-		StringBuilder.Append(UTF8TEXT("Id"));
+		Writer.Append(UTF8TEXTVIEW("Id"));
 		Writer.AppendSeparator();
-		StringBuilder.Append(UTF8TEXT("Type"));
+		Writer.Append(UTF8TEXTVIEW("Type"));
 		Writer.AppendSeparator();
-		StringBuilder.Append(UTF8TEXT("Name"));
+		Writer.Append(UTF8TEXTVIEW("Name"));
 		Writer.AppendSeparator();
-		StringBuilder.Append(UTF8TEXT("File"));
+		Writer.Append(UTF8TEXTVIEW("File"));
 		Writer.AppendSeparator();
-		StringBuilder.Append(UTF8TEXT("Line"));
+		Writer.Append(UTF8TEXTVIEW("Line"));
 		Writer.AppendLineEnd();
 	}
 
@@ -309,24 +268,24 @@ int32 FTimingExporter::ExportTimersAsText(const FString& Filename, FExportTimers
 		for (uint32 TimerIndex = 0; TimerIndex < TimerCount; ++TimerIndex)
 		{
 			const TraceServices::FTimingProfilerTimer& Timer = *(TimerReader.GetTimer(TimerIndex));
-			StringBuilder.Appendf(UTF8TEXT("%u"), Timer.Id);
+			Writer.AppendValue(Timer.Id);
 			Writer.AppendSeparator();
 			switch (Timer.Type)
 			{
 			case TraceServices::ETimingProfilerTimerType::GpuScope:
-				StringBuilder.Append(UTF8TEXT("GPU"));
+				Writer.Append(UTF8TEXTVIEW("GPU"));
 				break;
 			case TraceServices::ETimingProfilerTimerType::CpuScope:
-				StringBuilder.Append(UTF8TEXT("CPU"));
+				Writer.Append(UTF8TEXTVIEW("CPU"));
 				break;
 			case TraceServices::ETimingProfilerTimerType::CpuSampling:
-				StringBuilder.Append(UTF8TEXT("CpuSampling"));
+				Writer.Append(UTF8TEXTVIEW("CpuSampling"));
 				break;
 			case TraceServices::ETimingProfilerTimerType::VerseSampling:
-				StringBuilder.Append(UTF8TEXT("VerseSampling"));
+				Writer.Append(UTF8TEXTVIEW("VerseSampling"));
 				break;
 			default:
-				StringBuilder.Append(UTF8TEXT("Unknown"));
+				Writer.Append(UTF8TEXTVIEW("Unknown"));
 				break;
 			}
 			Writer.AppendSeparator();
@@ -334,26 +293,26 @@ int32 FTimingExporter::ExportTimersAsText(const FString& Filename, FExportTimers
 			{
 				TStringBuilder<1024> NameStringBuilder;
 				TimingProfilerProvider->MakeTimerDisplayName(Timer, NameStringBuilder);
-				Writer.AppendString(*NameStringBuilder);
+				Writer.AppendValue(NameStringBuilder.ToView());
 			}
 			else
 			{
-				Writer.AppendString(Timer.Name);
+				Writer.AppendValue(Timer.Name);
 			}
 			Writer.AppendSeparator();
 			if (Timer.File)
 			{
-				StringBuilder.Append((const UTF8CHAR*)TCHAR_TO_UTF8(Timer.File));
+				Writer.AppendValue(Timer.File);
 			}
 			Writer.AppendSeparator();
-			StringBuilder.Appendf(UTF8TEXT("%u"), Timer.Line);
+			Writer.AppendValue(Timer.Line);
 			Writer.AppendLineEnd();
 		}
 	}
 
 	Writer.Flush();
 	ExportFileHandle->Flush();
-	ExportFileHandle.Reset(nullptr);
+	ExportFileHandle.Reset();
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
@@ -442,7 +401,7 @@ void FTimingExporter::ExportTimingEvents_WriteHeader(FExportTimingEventsInternal
 			{
 				Params.Writer.AppendSeparator();
 			}
-			Params.Writer.Append(Column.GetPlainNameString());
+			Params.Writer.AppendValue(Column.GetPlainNameString());
 		}
 	}
 	Params.Writer.AppendLineEnd();
@@ -472,7 +431,6 @@ int32 FTimingExporter::ExportTimingEvents_WriteEvents(FExportTimingEventsInterna
 					{
 						if (!Params.UserParams.TimingEventFilter || Params.UserParams.TimingEventFilter(EventStartTime, EventEndTime, EventDepth, Event, &TimerReader))
 						{
-							FUtf8StringBuilder& StringBuilder = Params.Writer.GetStringBuilder();
 							bool bFirst = true;
 							for (const FName& Column : Params.Columns)
 							{
@@ -489,11 +447,11 @@ int32 FTimingExporter::ExportTimingEvents_WriteEvents(FExportTimingEventsInterna
 
 									if (Column == ExportTimingEvents_ThreadIdColumn)
 									{
-										StringBuilder.Appendf(UTF8TEXT("%u"), Params.ThreadId);
+										Params.Writer.AppendValue(Params.ThreadId);
 									}
 									else if (Column == ExportTimingEvents_ThreadNameColumn)
 									{
-										Params.Writer.AppendString(Params.ThreadName);
+										Params.Writer.AppendValue(Params.ThreadName);
 									}
 									else if (Column == ExportTimingEvents_TimerIdColumn)
 									{
@@ -503,35 +461,35 @@ int32 FTimingExporter::ExportTimingEvents_WriteEvents(FExportTimingEventsInterna
 											TimerIndex = TimerReader.GetOriginalTimerIdFromMetadata(TimerIndex);
 										}
 
-										StringBuilder.Appendf(UTF8TEXT("%u"), TimerIndex);
+										Params.Writer.AppendValue(TimerIndex);
 									}
 									else if (Column == ExportTimingEvents_TimerNameColumn)
 									{
 										const TraceServices::FTimingProfilerTimer* Timer = TimerReader.GetTimer(Event.TimerIndex);
 										if (Timer != nullptr)
 										{
-											Params.Writer.AppendString(Timer->Name);
+											Params.Writer.AppendValue(Timer->Name);
 										}
 										else
 										{
-											StringBuilder.Appendf(UTF8TEXT("[0x%x]"), Event.TimerIndex);
+											Params.Writer.GetStringBuilder().Appendf(UTF8TEXT("[0x%x]"), Event.TimerIndex);
 										}
 									}
 									else if (Column == ExportTimingEvents_StartTimeColumn)
 									{
-										StringBuilder.Appendf(UTF8TEXT("%.9g"), EventStartTime);
+										Params.Writer.AppendValueAsTimestamp(EventStartTime);
 									}
 									else if (Column == ExportTimingEvents_EndTimeColumn)
 									{
-										StringBuilder.Appendf(UTF8TEXT("%.9g"), EventEndTime);
+										Params.Writer.AppendValueAsTimestamp(EventEndTime);
 									}
 									else if (Column == ExportTimingEvents_DurationColumn)
 									{
-										StringBuilder.Appendf(UTF8TEXT("%.9f"), EventEndTime - EventStartTime);
+										Params.Writer.AppendValueAsDuration(EventEndTime - EventStartTime);
 									}
 									else if (Column == ExportTimingEvents_DepthColumn)
 									{
-										StringBuilder.Appendf(UTF8TEXT("%u"), EventDepth);
+										Params.Writer.AppendValue(EventDepth);
 									}
 								}
 							}
@@ -548,7 +506,6 @@ int32 FTimingExporter::ExportTimingEvents_WriteEvents(FExportTimingEventsInterna
 			[&Params, &TimingEventCount]
 			(const TraceServices::FFrame& Frame)
 			{
-				FUtf8StringBuilder& StringBuilder = Params.Writer.GetStringBuilder();
 				bool bFirst = true;
 				for (const FName& Column : Params.Columns)
 				{
@@ -565,35 +522,35 @@ int32 FTimingExporter::ExportTimingEvents_WriteEvents(FExportTimingEventsInterna
 
 						if (Column == ExportTimingEvents_ThreadIdColumn)
 						{
-							StringBuilder.Appendf(UTF8TEXT("%u"), Params.ThreadId);
+							Params.Writer.AppendValue(Params.ThreadId);
 						}
 						else if (Column == ExportTimingEvents_ThreadNameColumn)
 						{
-							Params.Writer.AppendString(Params.ThreadName);
+							Params.Writer.AppendValue(Params.ThreadName);
 						}
 						else if (Column == ExportTimingEvents_TimerIdColumn)
 						{
-							StringBuilder.Appendf(UTF8TEXT("%u"), (uint32)Frame.Index);
+							Params.Writer.AppendValue((uint32)Frame.Index);
 						}
 						else if (Column == ExportTimingEvents_TimerNameColumn)
 						{
-							Params.Writer.AppendString(*FFrameTimingTrack::GetFrameName((uint32)Frame.FrameType, Frame.Index));
+							Params.Writer.AppendValue(*FFrameTimingTrack::GetFrameName((uint32)Frame.FrameType, Frame.Index));
 						}
 						else if (Column == ExportTimingEvents_StartTimeColumn)
 						{
-							StringBuilder.Appendf(UTF8TEXT("%.9g"), Frame.StartTime);
+							Params.Writer.AppendValueAsTimestamp(Frame.StartTime);
 						}
 						else if (Column == ExportTimingEvents_EndTimeColumn)
 						{
-							StringBuilder.Appendf(UTF8TEXT("%.9g"), Frame.EndTime);
+							Params.Writer.AppendValueAsTimestamp(Frame.EndTime);
 						}
 						else if (Column == ExportTimingEvents_DurationColumn)
 						{
-							StringBuilder.Appendf(UTF8TEXT("%.9f"), Frame.EndTime - Frame.StartTime);
+							Params.Writer.AppendValueAsDuration(Frame.EndTime - Frame.StartTime);
 						}
 						else if (Column == ExportTimingEvents_DepthColumn)
 						{
-							StringBuilder.Appendf(UTF8TEXT("%u"), 1u);
+							Params.Writer.Append(UTF8TEXTVIEW("1"));
 						}
 					}
 				}
@@ -757,8 +714,7 @@ int32 FTimingExporter::ExportTimingEventsAsText(const FString& Filename, FExport
 		return -1;
 	}
 	bool bIsCSV = Filename.EndsWith(TEXT(".csv"));
-	FUtf8Writer Writer(ExportFileHandle.Get(), bIsCSV);
-	FUtf8StringBuilder& StringBuilder = Writer.GetStringBuilder();
+	FUtf8FileWriter Writer(ExportFileHandle.Get(), bIsCSV);
 
 	FExportTimingEventsInternalParams InternalParams = { *this, Params, Columns, Writer, 0 };
 
@@ -770,7 +726,7 @@ int32 FTimingExporter::ExportTimingEventsAsText(const FString& Filename, FExport
 
 	Writer.Flush();
 	ExportFileHandle->Flush();
-	ExportFileHandle.Reset(nullptr);
+	ExportFileHandle.Reset();
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
@@ -1139,28 +1095,33 @@ int32 FTimingExporter::ExportTimerCalleesAsText(const FString& Filename, const F
 	}
 
 	const bool bIsCSV = Filename.EndsWith(TEXT(".csv"));
-	FUtf8Writer Writer(ExportFileHandle.Get(), bIsCSV);
+	FUtf8FileWriter Writer(ExportFileHandle.Get(), bIsCSV);
 
 	// Write header
 	{
-		TArray<FStringView> Columns
+		TArray<FUtf8StringView> Columns
 		{
-			TEXTVIEW("TimerId"),
-			TEXTVIEW("ParentId"),
-			TEXTVIEW("TimerName"),
-			TEXTVIEW("Count"),
-			TEXTVIEW("Inc.Time"),
-			TEXTVIEW("Exc.Time"),
-			TEXTVIEW("NumFrames")
+			UTF8TEXTVIEW("TimerId"),
+			UTF8TEXTVIEW("ParentId"),
+			UTF8TEXTVIEW("TimerName"),
+			UTF8TEXTVIEW("Count"),
+			UTF8TEXTVIEW("Inc.Time"),
+			UTF8TEXTVIEW("Exc.Time"),
+			UTF8TEXTVIEW("NumFrames")
 		};
 
-		for (const FStringView ColumnName : Columns)
+		bool bFirst = true;
+		for (FUtf8StringView ColumnName : Columns)
 		{
-			Writer.AppendString(ColumnName.GetData());
-			if (ColumnName != Columns.Last())
+			if (bFirst)
+			{
+				bFirst = false;
+			}
+			else
 			{
 				Writer.AppendSeparator();
 			}
+			Writer.Append(ColumnName);
 		}
 		Writer.AppendLineEnd();
 	}
@@ -1180,9 +1141,6 @@ int32 FTimingExporter::ExportTimerCalleesAsText(const FString& Filename, const F
 
 	// Write rows
 	{
-		FUtf8StringBuilder& StringBuilder = Writer.GetStringBuilder();
-		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
-
 		for (uint32 TimerId : Params.TimerIds)
 		{
 			TArray<const TraceServices::FTimingProfilerButterflyNode*> NodesToVisit{ &Butterfly->GenerateCalleesTree(TimerId) };
@@ -1197,28 +1155,35 @@ int32 FTimingExporter::ExportTimerCalleesAsText(const FString& Filename, const F
 
 				NodesToVisit.Append(CurrentNode->Children);
 
-				StringBuilder.Appendf(UTF8TEXT("%u"), CurrentNode->Timer->Id);
+				Writer.AppendValue(CurrentNode->Timer->Id);
 				Writer.AppendSeparator();
-				StringBuilder.Appendf(UTF8TEXT("%u"), CurrentNode->Parent ? CurrentNode->Parent->Timer->Id : uint32(-1));
+				if (CurrentNode->Parent)
+				{
+					Writer.AppendValue(CurrentNode->Parent->Timer->Id);
+				}
+				else
+				{
+					Writer.Append(UTF8TEXTVIEW("-1"));
+				}
 				Writer.AppendSeparator();
 				if (Params.bShowFormatInTimerNames)
 				{
 					TStringBuilder<1024> NameStringBuilder;
 					TimingProfilerProvider->MakeTimerDisplayName(*CurrentNode->Timer, NameStringBuilder);
-					Writer.AppendString(*NameStringBuilder);
+					Writer.AppendValue(NameStringBuilder.ToView());
 				}
 				else
 				{
-					Writer.AppendString(CurrentNode->Timer->Name);
+					Writer.AppendValue(CurrentNode->Timer->Name);
 				}
 				Writer.AppendSeparator();
-				StringBuilder.Appendf(UTF8TEXT("%llu"), CurrentNode->Count);
+				Writer.AppendValue(CurrentNode->Count);
 				Writer.AppendSeparator();
-				StringBuilder.Appendf(UTF8TEXT("%.9g"), CurrentNode->InclusiveTime);
+				Writer.AppendValueAsDuration(CurrentNode->InclusiveTime);
 				Writer.AppendSeparator();
-				StringBuilder.Appendf(UTF8TEXT("%.9g"), CurrentNode->ExclusiveTime);
+				Writer.AppendValueAsDuration(CurrentNode->ExclusiveTime);
 				Writer.AppendSeparator();
-				StringBuilder.Appendf(UTF8TEXT("%llu"), NumFrames);
+				Writer.AppendValue(NumFrames);
 				Writer.AppendLineEnd();
 			}
 		}
@@ -1505,16 +1470,15 @@ int32 FTimingExporter::ExportCountersAsText(const FString& Filename, FExportCoun
 		return -1;
 	}
 	bool bIsCSV = Filename.EndsWith(TEXT(".csv"));
-	FUtf8Writer Writer(ExportFileHandle.Get(), bIsCSV);
-	FUtf8StringBuilder& StringBuilder = Writer.GetStringBuilder();
+	FUtf8FileWriter Writer(ExportFileHandle.Get(), bIsCSV);
 
 	// Write header.
 	{
-		StringBuilder.Append(UTF8TEXT("Id"));
+		Writer.Append(UTF8TEXTVIEW("Id"));
 		Writer.AppendSeparator();
-		StringBuilder.Append(UTF8TEXT("Type"));
+		Writer.Append(UTF8TEXTVIEW("Type"));
 		Writer.AppendSeparator();
-		StringBuilder.Append(UTF8TEXT("Name"));
+		Writer.Append(UTF8TEXTVIEW("Name"));
 		Writer.AppendLineEnd();
 	}
 
@@ -1530,22 +1494,22 @@ int32 FTimingExporter::ExportCountersAsText(const FString& Filename, FExportCoun
 		CounterProvider.EnumerateCounters(
 			[&](uint32 CounterId, const TraceServices::ICounter& Counter)
 			{
-				StringBuilder.Appendf(UTF8TEXT("%u"), CounterId);
+				Writer.AppendValue(CounterId);
 				Writer.AppendSeparator();
 				if (Counter.IsFloatingPoint())
 				{
-					StringBuilder.Append(UTF8TEXT("Double"));
+					Writer.Append(UTF8TEXTVIEW("Double"));
 				}
 				else
 				{
-					StringBuilder.Append(UTF8TEXT("Int64"));
+					Writer.Append(UTF8TEXTVIEW("Int64"));
 				}
 				if (Counter.IsResetEveryFrame())
 				{
-					StringBuilder.Append(UTF8TEXT("|ResetEveryFrame"));
+					Writer.Append(UTF8TEXTVIEW("|ResetEveryFrame"));
 				}
 				Writer.AppendSeparator();
-				Writer.AppendString(Counter.GetName());
+				Writer.AppendValue(Counter.GetName());
 				Writer.AppendLineEnd();
 				++CounterCount;
 			});
@@ -1553,7 +1517,7 @@ int32 FTimingExporter::ExportCountersAsText(const FString& Filename, FExportCoun
 
 	Writer.Flush();
 	ExportFileHandle->Flush();
-	ExportFileHandle.Reset(nullptr);
+	ExportFileHandle.Reset();
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
@@ -1659,24 +1623,23 @@ int32 FTimingExporter::ExportCounterAsText(const FString& FilenamePattern, uint3
 		return -1;
 	}
 	bool bIsCSV = Filename.EndsWith(TEXT(".csv"));
-	FUtf8Writer Writer(ExportFileHandle.Get(), bIsCSV);
-	FUtf8StringBuilder& StringBuilder = Writer.GetStringBuilder();
+	FUtf8FileWriter Writer(ExportFileHandle.Get(), bIsCSV);
 
 	// Write header.
 	if (Params.bExportOps)
 	{
-		StringBuilder.Append(UTF8TEXT("Time"));
+		Writer.Append(UTF8TEXTVIEW("Time"));
 		Writer.AppendSeparator();
-		StringBuilder.Append(UTF8TEXT("Op"));
+		Writer.Append(UTF8TEXTVIEW("Op"));
 		Writer.AppendSeparator();
-		StringBuilder.Append(UTF8TEXT("Value"));
+		Writer.Append(UTF8TEXTVIEW("Value"));
 		Writer.AppendLineEnd();
 	}
 	else
 	{
-		StringBuilder.Append(UTF8TEXT("Time"));
+		Writer.Append(UTF8TEXTVIEW("Time"));
 		Writer.AppendSeparator();
-		StringBuilder.Append(UTF8TEXT("Value"));
+		Writer.Append(UTF8TEXTVIEW("Value"));
 		Writer.AppendLineEnd();
 	}
 
@@ -1700,21 +1663,21 @@ int32 FTimingExporter::ExportCounterAsText(const FString& FilenamePattern, uint3
 						Counter.EnumerateFloatOps(Params.IntervalStartTime, Params.IntervalEndTime, false,
 							[&](double Time, TraceServices::ECounterOpType Op, double Value)
 							{
-								StringBuilder.Appendf(UTF8TEXT("%.9f"), Time);
+								Writer.AppendValueAsTimestamp(Time);
 								Writer.AppendSeparator();
 								switch (Op)
 								{
 									case TraceServices::ECounterOpType::Set:
-										StringBuilder.Append(UTF8TEXT("Set"));
+										Writer.Append(UTF8TEXTVIEW("Set"));
 										break;
 									case TraceServices::ECounterOpType::Add:
-										StringBuilder.Append(UTF8TEXT("Add"));
+										Writer.Append(UTF8TEXTVIEW("Add"));
 										break;
 									default:
-										StringBuilder.Appendf(UTF8TEXT("%d"), int32(Op));
+										Writer.AppendValue(int32(Op));
 								}
 								Writer.AppendSeparator();
-								StringBuilder.Appendf(UTF8TEXT("%.9f"), Value);
+								Writer.AppendValue(Value);
 								Writer.AppendLineEnd();
 								++ValueCount;
 							});
@@ -1724,21 +1687,21 @@ int32 FTimingExporter::ExportCounterAsText(const FString& FilenamePattern, uint3
 						Counter.EnumerateOps(Params.IntervalStartTime, Params.IntervalEndTime, false,
 							[&](double Time, TraceServices::ECounterOpType Op, int64 IntValue)
 							{
-								StringBuilder.Appendf(UTF8TEXT("%.9f"), Time);
+								Writer.AppendValueAsTimestamp(Time);
 								Writer.AppendSeparator();
 								switch (Op)
 								{
 									case TraceServices::ECounterOpType::Set:
-										StringBuilder.Append(UTF8TEXT("Set"));
+										Writer.Append(UTF8TEXTVIEW("Set"));
 										break;
 									case TraceServices::ECounterOpType::Add:
-										StringBuilder.Append(UTF8TEXT("Add"));
+										Writer.Append(UTF8TEXTVIEW("Add"));
 										break;
 									default:
-										StringBuilder.Appendf(UTF8TEXT("%d"), int32(Op));
+										Writer.AppendValue(int32(Op));
 								}
 								Writer.AppendSeparator();
-								StringBuilder.Appendf(UTF8TEXT("%lli"), IntValue);
+								Writer.AppendValue(IntValue);
 								Writer.AppendLineEnd();
 								++ValueCount;
 							});
@@ -1751,9 +1714,9 @@ int32 FTimingExporter::ExportCounterAsText(const FString& FilenamePattern, uint3
 						Counter.EnumerateFloatValues(Params.IntervalStartTime, Params.IntervalEndTime, false,
 							[&](double Time, double Value)
 							{
-								StringBuilder.Appendf(UTF8TEXT("%.9f"), Time);
+								Writer.AppendValueAsTimestamp(Time);
 								Writer.AppendSeparator();
-								StringBuilder.Appendf(UTF8TEXT("%.9f"), Value);
+								Writer.AppendValue(Value);
 								Writer.AppendLineEnd();
 								++ValueCount;
 							});
@@ -1763,9 +1726,9 @@ int32 FTimingExporter::ExportCounterAsText(const FString& FilenamePattern, uint3
 						Counter.EnumerateValues(Params.IntervalStartTime, Params.IntervalEndTime, false,
 							[&](double Time, int64 IntValue)
 							{
-								StringBuilder.Appendf(UTF8TEXT("%.9f"), Time);
+								Writer.AppendValueAsTimestamp(Time);
 								Writer.AppendSeparator();
-								StringBuilder.Appendf(UTF8TEXT("%lli"), IntValue);
+								Writer.AppendValue(IntValue);
 								Writer.AppendLineEnd();
 								++ValueCount;
 							});
@@ -1776,7 +1739,7 @@ int32 FTimingExporter::ExportCounterAsText(const FString& FilenamePattern, uint3
 
 	Writer.Flush();
 	ExportFileHandle->Flush();
-	ExportFileHandle.Reset(nullptr);
+	ExportFileHandle.Reset();
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();

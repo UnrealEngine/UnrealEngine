@@ -2,15 +2,41 @@
 
 #include "MemoryExportCommandParser.h"
 
+#include "Misc/Parse.h"
+
 namespace UE::Insights::MemoryProfiler
 {
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 DEFINE_LOG_CATEGORY(LogMemoryCommandParser);
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FMemoryExportCommandParser::FMemoryExportCommandParser() :
 	TimeA(-1.0), TimeB(-1.0), TimeC(-1.0), TimeD(-1.0), MaxResults(0)
 {
-
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+static bool ParseTimeParameter(double& OutTime, const FString& Value, const TCHAR* TimeName)
+{
+	if (!Value.IsNumeric())
+	{
+		UE_LOG(LogMemoryCommandParser, Error, TEXT("Time%s value (%s) is not a valid number."), TimeName, *Value);
+		return false;
+	}
+	OutTime = FCString::Atod(*Value);
+	if (OutTime < 0.0)
+	{
+		UE_LOG(LogMemoryCommandParser, Error, TEXT("Cannot pass a negative value (%.2f) for Time%s."), OutTime, TimeName);
+		return false;
+	}
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool FMemoryExportCommandParser::ParseParameters(const TCHAR* Cmd, FOutputDevice& Ar)
 {
@@ -42,19 +68,19 @@ bool FMemoryExportCommandParser::ParseParameters(const TCHAR* Cmd, FOutputDevice
 				Token.TrimQuotesInline();
 				if (Token.IsEmpty())
 				{
-					UE_LOG(LogMemoryCommandParser, Error, TEXT("Exporter stopped because no Rule was provided. Please, specify one. Ex: -Rule=AaBCf"));
+					UE_LOG(LogMemoryCommandParser, Error, TEXT("Exporter stopped because no Rule was provided! Please, specify one. Ex: -Rule=AaBCf"));
 					return false;
 				}
-				const QueryRule* RuleEnumPtr = QueryRuleMap().Find(Token);
+				const EQueryRule* RuleEnumPtr = QueryRuleMap().Find(Token);
 				if (RuleEnumPtr == nullptr)
 				{
-					UE_LOG(LogMemoryCommandParser, Error, TEXT("Exporter stopped because Rule (%s) is not a valid one"), *Token);
+					UE_LOG(LogMemoryCommandParser, Error, TEXT("Exporter stopped because Rule (%s) is not valid!"), *Token);
 					TArray<FString> RuleNames;
 					QueryRuleMap().GetKeys(RuleNames);
-					UE_LOG(LogMemoryCommandParser, Error, TEXT("Try one of the following Rules only: [%s]"), *FString::Join(RuleNames, TEXT(" | ")));
+					UE_LOG(LogMemoryCommandParser, Error, TEXT("Available rules: %s"), *FString::Join(RuleNames, TEXT(", ")));
 					return false;
 				}
-				Rule = Token;
+				RuleName = Token;
 				RuleEnum = *RuleEnumPtr;
 			}
 			else if (Token.StartsWith(OutputToken))
@@ -94,15 +120,8 @@ bool FMemoryExportCommandParser::ParseParameters(const TCHAR* Cmd, FOutputDevice
 				{
 					continue;
 				}
-				if (!Token.IsNumeric())
+				if (!ParseTimeParameter(TimeA, Token, TEXT("A")))
 				{
-					UE_LOG(LogMemoryCommandParser, Error, TEXT("TimeA value %s is not a valid number"), *Token);
-					return false;
-				}
-				TimeA = FCString::Atod(*Token);
-				if (TimeA < 0.0)
-				{
-					UE_LOG(LogMemoryCommandParser, Error, TEXT("Cannot pass a negative value (%.2f) for TimeA"), TimeA);
 					return false;
 				}
 			}
@@ -113,15 +132,8 @@ bool FMemoryExportCommandParser::ParseParameters(const TCHAR* Cmd, FOutputDevice
 				{
 					continue;
 				}
-				if (!Token.IsNumeric())
+				if (!ParseTimeParameter(TimeB, Token, TEXT("B")))
 				{
-					UE_LOG(LogMemoryCommandParser, Error, TEXT("TimeB value %s is not a valid number"), *Token);
-					return false;
-				}
-				TimeB = FCString::Atod(*Token);
-				if (TimeB < 0.0)
-				{
-					UE_LOG(LogMemoryCommandParser, Error, TEXT("Cannot pass a negative value (%.2f) for TimeB"), TimeB);
 					return false;
 				}
 			}
@@ -132,15 +144,8 @@ bool FMemoryExportCommandParser::ParseParameters(const TCHAR* Cmd, FOutputDevice
 				{
 					continue;
 				}
-				if (!Token.IsNumeric())
+				if (!ParseTimeParameter(TimeC, Token, TEXT("C")))
 				{
-					UE_LOG(LogMemoryCommandParser, Error, TEXT("TimeC value %s is not a valid number"), *Token);
-					return false;
-				}
-				TimeC = FCString::Atod(*Token);
-				if (TimeC < 0.0)
-				{
-					UE_LOG(LogMemoryCommandParser, Error, TEXT("Cannot pass a negative value (%.2f) for TimeC"), TimeC);
 					return false;
 				}
 			}
@@ -151,27 +156,21 @@ bool FMemoryExportCommandParser::ParseParameters(const TCHAR* Cmd, FOutputDevice
 				{
 					continue;
 				}
-				if (!Token.IsNumeric())
+				if (!ParseTimeParameter(TimeD, Token, TEXT("D")))
 				{
-					UE_LOG(LogMemoryCommandParser, Error, TEXT("TimeD value %s is not a valid number"), *Token);
-					return false;
-				}
-				TimeD = FCString::Atod(*Token);
-				if (TimeD < 0.0)
-				{
-					UE_LOG(LogMemoryCommandParser, Error, TEXT("Cannot pass a negative value (%.2f) for TimeD"), TimeD);
 					return false;
 				}
 			}
 			else if (Token.StartsWith(MaxResultsToken))
 			{
+				Token.RightChopInline(UE_ARRAY_COUNT(MaxResultsToken) - 1);
+
 				// If user pass the parameter without values or with garbage, Atoi handles it
 				// and MaxResults will default to 0
-				Token.RightChopInline(UE_ARRAY_COUNT(MaxResultsToken) - 1);
 				MaxResults = FCString::Atoi(*Token);
 				if (MaxResults < 0)
 				{
-					UE_LOG(LogMemoryCommandParser, Error, TEXT("Cannot pass a negative value (%d) for MaxResults"), MaxResults);
+					UE_LOG(LogMemoryCommandParser, Error, TEXT("Cannot pass a negative value (%d) for MaxResults!"), MaxResults);
 					return false;
 				}
 			}
@@ -194,20 +193,13 @@ bool FMemoryExportCommandParser::ParseParameters(const TCHAR* Cmd, FOutputDevice
 	return true;
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 bool FMemoryExportCommandParser::ValidateParameters(const FMemoryExporter& Exporter)
 {
-	// Validate required parameters
-	if (Rule.IsEmpty())
+	if (RuleName.IsEmpty())
 	{
 		UE_LOG(LogMemoryCommandParser, Error, TEXT("Rule must be specified. Ex: -Rule=AaBCf"));
-		return false;
-	}
-
-	// TODO: Implement all exporter rules. 
-	// Only AaBCf is implemented
-	if (RuleEnum != QueryRule::AaBCf)
-	{
-		UE_LOG(LogMemoryCommandParser, Error, TEXT("Rule '%s' not implemented yet via command line. Please use the UI."), *Rule);
 		return false;
 	}
 
@@ -218,52 +210,93 @@ bool FMemoryExportCommandParser::ValidateParameters(const FMemoryExporter& Expor
 		return false;
 	}
 
-	// Validate Time usages based off of rule groups
-	if (!ValidTimeParameters(RuleEnum, RulesUsingTimeA(), BookmarkA, TimeA, TEXT("A"), Exporter))
+	// Validate BookmarkX and TimeX parameters
+	if (!ValidateTimeParameters(RuleEnum, 1, BookmarkA, TimeA, TEXT("A"), Exporter))
 	{
 		return false;
 	}
-	if (!ValidTimeParameters(RuleEnum, RulesUsingTimeB(), BookmarkB, TimeB, TEXT("B"), Exporter))
+	if (!ValidateTimeParameters(RuleEnum, 2, BookmarkB, TimeB, TEXT("B"), Exporter))
 	{
 		return false;
 	}
-	if (!ValidTimeParameters(RuleEnum, RulesUsingTimeC(), BookmarkC, TimeC, TEXT("C"), Exporter))
+	if (!ValidateTimeParameters(RuleEnum, 3, BookmarkC, TimeC, TEXT("C"), Exporter))
 	{
 		return false;
 	}
-	if (!ValidTimeParameters(RuleEnum, RulesUsingTimeD(), BookmarkD, TimeD, TEXT("D"), Exporter))
+	if (!ValidateTimeParameters(RuleEnum, 4, BookmarkD, TimeD, TEXT("D"), Exporter))
 	{
 		return false;
 	}
+
 	return true;
 }
 
-bool FMemoryExportCommandParser::ValidTimeParameters(QueryRule RuleEnumerator, 
-	const TSet<QueryRule>& RulesUsingTimeX, 
-	const FString& BookmarkX, 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+uint32 FMemoryExportCommandParser::GetNumTimeMarkers(EQueryRule Rule)
+{
+	switch (Rule)
+	{
+	case EQueryRule::aAf:
+	case EQueryRule::afA:
+	case EQueryRule::Aaf:
+		return 1;
+
+	case EQueryRule::aAfB:
+	case EQueryRule::AaBf:
+	case EQueryRule::aAfaBf:
+	case EQueryRule::AfB:
+	case EQueryRule::AaB:
+	case EQueryRule::AafB:
+	case EQueryRule::aABf:
+	case EQueryRule::AoB:
+	case EQueryRule::AiB:
+		return 2;
+
+	case EQueryRule::AaBCf:
+	case EQueryRule::AaBfC:
+	case EQueryRule::aABfC:
+		return 3;
+
+	case EQueryRule::AaBCfD:
+		return 4;
+
+	default:
+		return 0;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FMemoryExportCommandParser::ValidateTimeParameters(
+	EQueryRule Rule,
+	uint32 TimeMarkerId,
+	const FString& BookmarkX,
 	double& TimeX,
 	const TCHAR* TimeName,
 	const FMemoryExporter& Exporter)
 {
-	if (RulesUsingTimeX.Contains(RuleEnumerator))
+	const uint32 NumTimeMarkers = GetNumTimeMarkers(Rule);
+
+	if (TimeMarkerId <= NumTimeMarkers)
 	{
 		if (BookmarkX.IsEmpty() && TimeX < 0.0)
 		{
-			UE_LOG(LogMemoryCommandParser, Error, 
-				TEXT("Time%s must be specified using either -Bookmark%s=<a bookmark name> or -Time%s=<a real positive number in seconds>"),
+			UE_LOG(LogMemoryCommandParser, Error,
+				TEXT("Time%s must be specified using either -Bookmark%s=\"<a bookmark name>\" or -Time%s=<a real positive number in seconds> parameters!"),
 				TimeName, TimeName, TimeName);
 			return false;
 		}
 		if (!BookmarkX.IsEmpty() && TimeX >= 0.0)
 		{
-			UE_LOG(LogMemoryCommandParser, Error, TEXT("Cannot specify both -Bookmark%s= and -Time%s=. Choose one."),
+			UE_LOG(LogMemoryCommandParser, Error, TEXT("Cannot specify both -Bookmark%s= and -Time%s= parameters! Choose one."),
 				TimeName, TimeName);
 			return false;
 		}
 		// Only when a bookmark has been provided, then lookup the Timestamp
 		if (!BookmarkX.IsEmpty() && !Exporter.FindBookmarkByName(BookmarkX, TimeX))
 		{
-			UE_LOG(LogMemoryCommandParser, Error, TEXT("Bookmark '%s' not found, please re-run trace with valid bookmark name"), *BookmarkX);
+			UE_LOG(LogMemoryCommandParser, Error, TEXT("Bookmark '%s' not found! Please re-run trace with valid bookmark name."), *BookmarkX);
 			return false;
 		}
 	}
@@ -271,75 +304,33 @@ bool FMemoryExportCommandParser::ValidTimeParameters(QueryRule RuleEnumerator,
 	return true;
 }
 
-// Certain rules need specific TimeX (Where X=A,B,C or D).
-// Since only one rule is implemented so far (AaBCf), the following functions
-// will serve for devs to add the rules they find using Time A,B,C or D.
-// As more rules are introduced in AllocationsProvider.h, they should be specified in these groups.
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
-const TSet<FMemoryExportCommandParser::QueryRule> FMemoryExportCommandParser::RulesUsingTimeA()
+const TMap<FString, FMemoryExportCommandParser::EQueryRule> FMemoryExportCommandParser::QueryRuleMap()
 {
-	static const TSet<QueryRule> Rules =
+	static const TMap<FString, EQueryRule> Map =
 	{
-		QueryRule::aAf, QueryRule::afA, QueryRule::Aaf, QueryRule::aAfB,
-		QueryRule::AaBf, QueryRule::aAfaBf, QueryRule::AfB, QueryRule::AaB,
-		QueryRule::AafB, QueryRule::aABf, QueryRule::AaBCf, QueryRule::AaBfC,
-		QueryRule::aABfC, QueryRule::AaBCfD, QueryRule::AoB, QueryRule::AiB
-	}; // TimeA is used in all rules
-
-	return Rules;
-}
-
-const TSet<FMemoryExportCommandParser::QueryRule> FMemoryExportCommandParser::RulesUsingTimeB()
-{
-	static const TSet<QueryRule> Rules =
-	{
-		QueryRule::aAfB, QueryRule::AaBf, QueryRule::aAfaBf, QueryRule::AfB, QueryRule::AaB,
-		QueryRule::AafB, QueryRule::aABf, QueryRule::AaBCf, QueryRule::AaBfC, QueryRule::aABfC,
-		QueryRule::AaBCfD, QueryRule::AoB, QueryRule::AiB
-	};
-	return Rules;
-}
-
-const TSet<FMemoryExportCommandParser::QueryRule> FMemoryExportCommandParser::RulesUsingTimeC()
-{
-	static const TSet<QueryRule> Rules =
-	{
-		QueryRule::AaBCf, QueryRule::AaBfC, QueryRule::aABfC, QueryRule::AaBCfD
-	};
-	return Rules;
-}
-
-const TSet<FMemoryExportCommandParser::QueryRule> FMemoryExportCommandParser::RulesUsingTimeD()
-{
-	static const TSet<QueryRule> Rules =
-	{
-		QueryRule::AaBCfD
-	};
-	return Rules;
-}
-
-const TMap<FString, FMemoryExportCommandParser::QueryRule> FMemoryExportCommandParser::QueryRuleMap()
-{
-	static const TMap<FString, QueryRule> Map =
-	{
-		{ TEXT("aAf"),     QueryRule::aAf },
-		{ TEXT("afA"),     QueryRule::afA },
-		{ TEXT("Aaf"),     QueryRule::Aaf },
-		{ TEXT("aAfB"),    QueryRule::aAfB },
-		{ TEXT("AaBf"),    QueryRule::AaBf },
-		{ TEXT("aAfaBf"),  QueryRule::aAfaBf },
-		{ TEXT("AfB"),     QueryRule::AfB },
-		{ TEXT("AaB"),     QueryRule::AaB },
-		{ TEXT("AafB"),    QueryRule::AafB },
-		{ TEXT("aABf"),    QueryRule::aABf },
-		{ TEXT("AaBCf"),   QueryRule::AaBCf },
-		{ TEXT("AaBfC"),   QueryRule::AaBfC },
-		{ TEXT("aABfC"),   QueryRule::aABfC },
-		{ TEXT("AaBCfD"),  QueryRule::AaBCfD },
-		{ TEXT("AoB"),     QueryRule::AoB },
-		{ TEXT("AiB"),     QueryRule::AiB }
+		{ TEXT("aAf"),     EQueryRule::aAf },
+		{ TEXT("afA"),     EQueryRule::afA },
+		{ TEXT("Aaf"),     EQueryRule::Aaf },
+		{ TEXT("aAfB"),    EQueryRule::aAfB },
+		{ TEXT("AaBf"),    EQueryRule::AaBf },
+		{ TEXT("aAfaBf"),  EQueryRule::aAfaBf },
+		{ TEXT("AfB"),     EQueryRule::AfB },
+		{ TEXT("AaB"),     EQueryRule::AaB },
+		{ TEXT("AafB"),    EQueryRule::AafB },
+		{ TEXT("aABf"),    EQueryRule::aABf },
+		{ TEXT("AaBCf"),   EQueryRule::AaBCf },
+		{ TEXT("AaBfC"),   EQueryRule::AaBfC },
+		{ TEXT("aABfC"),   EQueryRule::aABfC },
+		{ TEXT("AaBCfD"),  EQueryRule::AaBCfD },
+		{ TEXT("AoB"),     EQueryRule::AoB },
+		{ TEXT("AiB"),     EQueryRule::AiB }
 	};
 	return Map;
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights::MemoryProfiler

@@ -35,6 +35,7 @@
 #include "InsightsCore/Table/Widgets/SAsyncOperationStatus.h"
 
 // TraceInsights
+#include "Insights/Common/Utf8FileWriter.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/Log.h"
 #include "Insights/Table/ViewModels/TableCommands.h"
@@ -2365,7 +2366,7 @@ void SStatsView::ContextMenu_Export_Execute()
 		return;
 	}
 
-	IFileHandle* ExportFileHandle = OpenExportFile(*Filename);
+	TUniquePtr<IFileHandle> ExportFileHandle{ OpenExportFile(*Filename) };
 	if (!ExportFileHandle)
 	{
 		return;
@@ -2374,19 +2375,8 @@ void SStatsView::ContextMenu_Export_Execute()
 	FStopwatch Stopwatch;
 	Stopwatch.Start();
 
-	UTF16CHAR BOM = UNICODE_BOM;
-	ExportFileHandle->Write((uint8*)&BOM, sizeof(UTF16CHAR));
-
-	TCHAR Separator = TEXT('\t');
-	if (Filename.EndsWith(TEXT(".csv")))
-	{
-		Separator = TEXT(',');
-	}
-	constexpr TCHAR LineEnd = TEXT('\n');
-	constexpr TCHAR QuotationMarkBegin = TEXT('\"');
-	constexpr TCHAR QuotationMarkEnd = TEXT('\"');
-
-	TStringBuilder<1024> StringBuilder;
+	bool bIsCSV = Filename.EndsWith(TEXT(".csv"));
+	FUtf8FileWriter Writer(ExportFileHandle.Get(), bIsCSV);
 
 	TArray<TSharedRef<FTableColumn>> VisibleColumns;
 	Table->GetVisibleColumns(VisibleColumns);
@@ -2402,23 +2392,13 @@ void SStatsView::ContextMenu_Export_Execute()
 			}
 			else
 			{
-				StringBuilder.AppendChar(Separator);
+				Writer.AppendSeparator();
 			}
-			FString Value = ColumnRef->GetShortName().ToString().ReplaceCharWithEscapedChar();
-			int32 CharIndex;
-			if (Value.FindChar(Separator, CharIndex))
-			{
-				StringBuilder.AppendChar(QuotationMarkBegin);
-				StringBuilder.Append(Value);
-				StringBuilder.AppendChar(QuotationMarkEnd);
-			}
-			else
-			{
-				StringBuilder.Append(Value);
-			}
+
+			FString ColumnName = ColumnRef->GetShortName().ToString();
+			Writer.AppendValue(ColumnName);
 		}
-		StringBuilder.AppendChar(LineEnd);
-		ExportFileHandle->Write((const uint8*)StringBuilder.ToString(), StringBuilder.Len() * sizeof(TCHAR));
+		Writer.AppendLineEnd();
 	}
 
 	if (CurrentSorter.IsValid())
@@ -2431,8 +2411,6 @@ void SStatsView::ContextMenu_Export_Execute()
 	{
 		const FBaseTreeNodePtr& Node = SelectedNodes[Index];
 
-		StringBuilder.Reset();
-
 		bool bIsFirstColumn = true;
 		for (const TSharedRef<FTableColumn>& ColumnRef : VisibleColumns)
 		{
@@ -2442,29 +2420,18 @@ void SStatsView::ContextMenu_Export_Execute()
 			}
 			else
 			{
-				StringBuilder.AppendChar(Separator);
+				Writer.AppendSeparator();
 			}
 
-			FString Value = ColumnRef->GetValueAsSerializableString(*Node).ReplaceCharWithEscapedChar();
-			int32 CharIndex;
-			if (Value.FindChar(Separator, CharIndex))
-			{
-				StringBuilder.AppendChar(QuotationMarkBegin);
-				StringBuilder.Append(Value);
-				StringBuilder.AppendChar(QuotationMarkEnd);
-			}
-			else
-			{
-				StringBuilder.Append(Value);
-			}
+			FString Value = ColumnRef->GetValueAsSerializableString(*Node);
+			Writer.AppendValue(Value);
 		}
-		StringBuilder.AppendChar(LineEnd);
-		ExportFileHandle->Write((const uint8*)StringBuilder.ToString(), StringBuilder.Len() * sizeof(TCHAR));
+		Writer.AppendLineEnd();
 	}
 
+	Writer.Flush();
 	ExportFileHandle->Flush();
-	delete ExportFileHandle;
-	ExportFileHandle = nullptr;
+	ExportFileHandle.Reset();
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
@@ -2656,7 +2623,7 @@ bool SStatsView::OpenSaveTextFileDialog(const FString& InDialogTitle, const FStr
 			InDialogTitle,
 			DefaultPath,
 			InDefaultFile,
-			TEXT("Tab-Separated Values (*.tsv)|*.tsv|Text Files (*.txt)|*.txt|Comma-Separated Values (*.csv)|*.csv|All Files (*.*)|*.*"),
+			TEXT("Comma-Separated Values (*.csv)|*.csv|Tab-Separated Values (*.tsv)|*.tsv|Text Files (*.txt)|*.txt|All Files (*.*)|*.*"),
 			EFileDialogFlags::None,
 			SaveFilenames
 		);

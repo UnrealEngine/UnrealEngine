@@ -30,6 +30,7 @@
 #include "InsightsCore/Common/TimeUtils.h"
 
 // TraceInsights
+#include "Insights/Common/Utf8FileWriter.h"
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/Log.h"
@@ -1695,7 +1696,7 @@ void SLogView::ToggleTimeFormat()
 {
 	bUseRelativeTime = !bUseRelativeTime;
 	TSharedPtr<SHeaderRow> Row = ListView->GetHeaderRow();
-	
+
 	Row->RemoveColumn(Row->GetColumns()[1].ColumnId);
 	Row->InsertColumn(
 		SHeaderRow::Column(bUseRelativeTime ? LogViewColumns::SessionTimeColumnName : LogViewColumns::RealTimeColumnName)
@@ -1889,16 +1890,18 @@ void SLogView::CopyRange() const
 
 		for (const TSharedPtr<FLogMessage>& Message : FilteredMessages)
 		{
-			LogProvider.ReadMessage(Message->GetIndex(), [this, SelectionStartTime, SelectionEndTime, &StringBuilder, &NumMessagesInSelectedRange](const TraceServices::FLogMessageInfo& MessageInfo)
-			{
-				if (MessageInfo.Time >= SelectionStartTime && MessageInfo.Time <= SelectionEndTime)
+			LogProvider.ReadMessage(Message->GetIndex(),
+				[this, SelectionStartTime, SelectionEndTime, &StringBuilder, &NumMessagesInSelectedRange]
+				(const TraceServices::FLogMessageInfo& MessageInfo)
 				{
-					FLogMessageRecord Log(MessageInfo);
-					AppendFormatMessageDelimited(Log, StringBuilder, TEXT('\t'));
-					StringBuilder.AppendChar(TEXT('\n'));
-					++NumMessagesInSelectedRange;
-				}
-			});
+					if (MessageInfo.Time >= SelectionStartTime && MessageInfo.Time <= SelectionEndTime)
+					{
+						FLogMessageRecord Log(MessageInfo);
+						AppendFormatMessageDelimited(Log, StringBuilder, TEXT('\t'));
+						StringBuilder.AppendChar(TEXT('\n'));
+						++NumMessagesInSelectedRange;
+					}
+				});
 		}
 	}
 
@@ -1937,12 +1940,14 @@ void SLogView::CopyAll() const
 
 		for (const TSharedPtr<FLogMessage>& Message : FilteredMessages)
 		{
-			LogProvider.ReadMessage(Message->GetIndex(), [this, &StringBuilder](const TraceServices::FLogMessageInfo& MessageInfo)
-			{
-				FLogMessageRecord Log(MessageInfo);
-				AppendFormatMessageDelimited(Log, StringBuilder, TEXT('\t'));
-				StringBuilder.AppendChar(TEXT('\n'));
-			});
+			LogProvider.ReadMessage(Message->GetIndex(),
+				[this, &StringBuilder]
+				(const TraceServices::FLogMessageInfo& MessageInfo)
+				{
+					FLogMessageRecord Log(MessageInfo);
+					AppendFormatMessageDelimited(Log, StringBuilder, TEXT('\t'));
+					StringBuilder.AppendChar(TEXT('\n'));
+				});
 		}
 	}
 
@@ -2029,15 +2034,10 @@ void SLogView::SaveLogsToFile(bool bSaveLogsInSelectedRangeOnly) const
 		return;
 	}
 
-	FString& Path = SaveFilenames[0];
-	TCHAR Separator = TEXT('\t');
-	if (Path.EndsWith(TEXT(".csv")))
-	{
-		Separator = TEXT(',');
-	}
+	FString& Filename = SaveFilenames[0];
 
-	IFileHandle* ExportFileHandle = FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*Path);
-	if (ExportFileHandle == nullptr)
+	TUniquePtr<IFileHandle> ExportFileHandle{ FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*Filename) };
+	if (!ExportFileHandle)
 	{
 		FMessageLog ReportMessageLog(FInsightsManager::Get()->GetLogListingName());
 		ReportMessageLog.Error(LOCTEXT("FailedToOpenFile", "Save logs failed. Failed to open file for write."));
@@ -2048,16 +2048,16 @@ void SLogView::SaveLogsToFile(bool bSaveLogsInSelectedRangeOnly) const
 	UE::Insights::FStopwatch Stopwatch;
 	Stopwatch.Start();
 
-	UTF16CHAR BOM = UNICODE_BOM;
-	ExportFileHandle->Write((uint8*)&BOM, sizeof(UTF16CHAR));
+	const bool bIsCSV = Filename.EndsWith(TEXT(".csv"));
+	const TCHAR Separator = bIsCSV ? TEXT(',') : TEXT('\t');
+	FUtf8FileWriter Writer(ExportFileHandle.Get(), bIsCSV);
 
 	// Write header.
 	{
-		TStringBuilder<1024> StringBuilder;
-		AppendFormatMessageDelimitedHeader(StringBuilder, Separator);
-		StringBuilder.AppendChar(TEXT('\n'));
-		FTCHARToUTF16 UTF16String(StringBuilder.ToString(), StringBuilder.Len());
-		ExportFileHandle->Write((const uint8*)UTF16String.Get(), UTF16String.Length() * sizeof(UTF16CHAR));
+		TStringBuilder<1024> Line;
+		AppendFormatMessageDelimitedHeader(Line, Separator);
+		Writer.GetStringBuilder().Append(Line.ToView());
+		Writer.AppendLineEnd();
 	}
 
 	int32 NumMessagesInSelectedRange = 0;
@@ -2070,25 +2070,26 @@ void SLogView::SaveLogsToFile(bool bSaveLogsInSelectedRangeOnly) const
 
 		for (const TSharedPtr<FLogMessage>& Message : FilteredMessages)
 		{
-			LogProvider.ReadMessage(Message->GetIndex(), [this, bSaveLogsInSelectedRangeOnly, SelectionStartTime, SelectionEndTime, Separator, ExportFileHandle, &NumMessagesInSelectedRange](const TraceServices::FLogMessageInfo& MessageInfo)
-			{
-				if (!bSaveLogsInSelectedRangeOnly || (MessageInfo.Time >= SelectionStartTime && MessageInfo.Time <= SelectionEndTime))
+			LogProvider.ReadMessage(Message->GetIndex(),
+				[this, bSaveLogsInSelectedRangeOnly, SelectionStartTime, SelectionEndTime, Separator, &Writer, &NumMessagesInSelectedRange]
+				(const TraceServices::FLogMessageInfo& MessageInfo)
 				{
-					TStringBuilder<1024> StringBuilder;
-					FLogMessageRecord Log(MessageInfo);
-					AppendFormatMessageDelimited(Log, StringBuilder, Separator);
-					StringBuilder.AppendChar(TEXT('\n'));
-					FTCHARToUTF16 UTF16String(StringBuilder.ToString(), StringBuilder.Len());
-					ExportFileHandle->Write((const uint8*)UTF16String.Get(), UTF16String.Length() * sizeof(UTF16CHAR));
-					++NumMessagesInSelectedRange;
-				}
-			});
+					if (!bSaveLogsInSelectedRangeOnly || (MessageInfo.Time >= SelectionStartTime && MessageInfo.Time <= SelectionEndTime))
+					{
+						FLogMessageRecord Log(MessageInfo);
+						TStringBuilder<1024> Line;
+						AppendFormatMessageDelimited(Log, Line, Separator);
+						Writer.GetStringBuilder().Append(Line.ToView());
+						Writer.AppendLineEnd();
+						++NumMessagesInSelectedRange;
+					}
+				});
 		}
 	}
 
+	Writer.Flush();
 	ExportFileHandle->Flush();
-	delete ExportFileHandle;
-	ExportFileHandle = nullptr;
+	ExportFileHandle.Reset();
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
@@ -2112,7 +2113,7 @@ void SLogView::OpenSource() const
 		FLogMessageRecord& Record = Cache.Get(SelectedLogMessage->GetIndex());
 		const FString File = Record.GetFile();
 		const uint32 Line = Record.GetLine();
-		
+
 		ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
 		if (FPaths::FileExists(File))
 		{

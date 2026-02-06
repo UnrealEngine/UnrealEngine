@@ -8,17 +8,18 @@
 #include "TraceServices/Model/AllocationsProvider.h"
 #include "TraceServices/Model/Memory.h"
 
-// ViewModels
+// TraceInsights
 #include "ViewModels/MemoryExporter.h"
-
 
 namespace UE::Insights::MemoryProfiler
 {
+
 DECLARE_LOG_CATEGORY_EXTERN(LogMemoryCommandParser, Log, All);
 
 class FMemoryExportCommandParser
 {
-typedef TraceServices::IAllocationsProvider::EQueryRule QueryRule;
+public:
+	typedef TraceServices::IAllocationsProvider::EQueryRule EQueryRule;
 
 public:
 	FMemoryExportCommandParser();
@@ -28,9 +29,10 @@ public:
 	bool ValidateParameters(const FMemoryExporter& Exporter);
 
 	// Getters
-	const FString& GetRuleName() const { return Rule; }
-	const QueryRule GetRuleEnum() const { return RuleEnum; }
-	const FString& GetOutputPathName() const { return OutputPath;  }
+	const FString& GetRuleName() const { return RuleName; }
+	uint32 GetRuleNumTimeMarkers() const { return GetNumTimeMarkers(RuleEnum); }
+	const EQueryRule GetRuleEnum() const { return RuleEnum; }
+	const FString& GetOutputPathName() const { return OutputPath; }
 	const FString& GetBookmarkA() const { return BookmarkA; }
 	const FString& GetBookmarkB() const { return BookmarkB; }
 	const FString& GetBookmarkC() const { return BookmarkC; }
@@ -42,32 +44,26 @@ public:
 	int32 GetMaxResults() const { return MaxResults; }
 	const FString& GetColumns() const { return Columns; }
 
-
 private:
-	bool ValidTimeParameters(QueryRule RuleEnumerator,
-		const TSet<QueryRule>& RulesUsingTime,
+	bool ValidateTimeParameters(
+		EQueryRule Rule,
+		uint32 TimeMarkerId,
 		const FString& Bookmark,
 		double& Time,
 		const TCHAR* TimeName,
 		const FMemoryExporter& Exporter);
 
-	static const TSet<QueryRule> RulesUsingTimeA();
-	static const TSet<QueryRule> RulesUsingTimeB();
-	static const TSet<QueryRule> RulesUsingTimeC();
-	static const TSet<QueryRule> RulesUsingTimeD();
-	static const TMap<FString, QueryRule> QueryRuleMap();
+	static uint32 GetNumTimeMarkers(EQueryRule Rule);
+	static const TMap<FString, EQueryRule> QueryRuleMap();
 
 private:
-	FString Rule;
-	QueryRule RuleEnum;
+	FString RuleName;
+	EQueryRule RuleEnum;
 	FString OutputPath;
 	FString BookmarkA, BookmarkB, BookmarkC, BookmarkD;
 	double TimeA, TimeB, TimeC, TimeD;
 	int32 MaxResults;
 	FString Columns;
-
-		
-
 };
 
 } // namespace UE::Insights::MemoryProfiler
