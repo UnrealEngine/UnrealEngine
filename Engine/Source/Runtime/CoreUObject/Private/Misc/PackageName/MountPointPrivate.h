@@ -55,9 +55,6 @@ public:
 	virtual void AddRef() const override;
 	virtual FReturnedRefCountValue Release() const override;
 	virtual FReturnedRefCountValue GetRefCount() const override;
-protected:
-	virtual FMountPoint* AsFMountPoint() override;
-public:
 
 	// FMountPoint additional API
 
@@ -80,7 +77,7 @@ public:
 	 * be set to true and we will skip the effort in TryUnregisterAndDelete of removing it from the container.
 	 */
 	void SetMounted(bool bInMounted, UE::TWriteScopeLock<FTransactionallySafeRWLock>& ProofOfWriteLock,
-		const TRefCountPtr<IMountPoint>& ProofOfCallerRefCount, bool& bOutRemoveFromContainer);
+		const TRefCountPtr<FMountPoint>& ProofOfCallerRefCount, bool& bOutRemoveFromContainer);
 
 	/**
 	 * Get/Set the Ephemeral ordering value. MountPoints that have the same RootPath or ContentPath as other
@@ -97,7 +94,6 @@ public:
 	static uint32 GetTypeHashKey(const FString& LongPackageNameOfKey, const FString& LocalPathStandardOfKey);
 	static bool KeysAreEqual(const FString& LongPackageNameA, const FString& LocalPathStandardA,
 		const FString& LongPackageNameB, const FString& LocalPathStandardB);
-	static bool IsHigherOverridePriority(FMountPoint* A, FMountPoint* B);
 
 private:
 	/**
@@ -184,11 +180,6 @@ inline FStringView FMountPoint::GetLocalPathStandard() const
 inline FStringView FMountPoint::GetLocalPathAbsolute() const
 {
 	return LocalPathAbsolute;
-}
-
-inline FMountPoint* FMountPoint::AsFMountPoint()
-{
-	return this;
 }
 
 inline bool FMountPoint::IsRemovable() const
@@ -302,26 +293,6 @@ inline bool FMountPoint::KeysAreEqual(const FString& LongPackageNameA, const FSt
 {
 	return LongPackageNameA.Equals(LongPackageNameB, ESearchCase::IgnoreCase)
 		&& LocalPathStandardA.Equals(LocalPathStandardB, ESearchCase::IgnoreCase);
-}
-
-inline bool FMountPoint::IsHigherOverridePriority(FMountPoint* A, FMountPoint* B)
-{
-	// Must be called within FLongPackagePathsSingleton->MountLock so that GetMountOrder is readable.
-	if ((A != nullptr) != (B != nullptr))
-	{
-		return A != nullptr;
-	}
-	if (A == nullptr)
-	{
-		return false; // equal
-	}
-	CA_ASSUME(B != nullptr);
-
-	if (A->IsMounted() != B->IsMounted())
-	{
-		return A->IsMounted();
-	}
-	return A->GetMountOrder() > B->GetMountOrder();
 }
 
 } // namespace UE::PackageName

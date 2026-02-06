@@ -25,7 +25,7 @@ bool FMountPoint::IsMounted() const
 }
 
 void FMountPoint::SetMounted(bool bInMounted, UE::TWriteScopeLock<FTransactionallySafeRWLock>& /* ProofOfWriteLock */,
-	const TRefCountPtr<IMountPoint>& /* ProofOfCallerRefCount */, bool& bOutRemoveFromContainer)
+	const TRefCountPtr<FMountPoint>& /* ProofOfCallerRefCount */, bool& bOutRemoveFromContainer)
 {
 	bOutRemoveFromContainer = false;
 

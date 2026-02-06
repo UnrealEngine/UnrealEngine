@@ -4,12 +4,10 @@
 
 #include "AssetRegistryImpl.h"
 #include "Containers/Ticker.h"
-#include "Misc/PackageName.h"
 #include "UObject/Object.h"
 
 #include "AssetRegistry.generated.h"
 
-class FAssetDataGatherer;
 namespace UE::AssetRegistry::Premade { struct FAsyncConsumer; }
 
 /**
@@ -112,8 +110,7 @@ public:
 	virtual void ScanModifiedAssetFiles(const TArray<FString>& InFilePaths) override;
 	virtual void ScanModifiedAssetFiles(const TArray<FString>& InFilePaths, UE::AssetRegistry::EScanFlags ScanFlags) override;
 	virtual void Serialize(FArchive& Ar) override;
-	virtual void AppendState(const FAssetRegistryState& InState,
-		UE::AssetRegistry::EAppendMode AppendMode = UE::AssetRegistry::EAppendMode::Append) override;
+	virtual void AppendState(const FAssetRegistryState& InState, UE::AssetRegistry::EAppendMode AppendMode = UE::AssetRegistry::EAppendMode::Append) override;
 	virtual SIZE_T GetAllocatedSize(bool bLogDetailed = false) const override;
 	virtual void LoadPackageRegistryData(FArchive& Ar, FLoadPackageRegistryData& InOutData) const override;
 	virtual void LoadPackageRegistryData(const FString& PackageFilename, FLoadPackageRegistryData& InOutData) const override;
@@ -253,22 +250,29 @@ private:
 #endif
 
 	/**
-	 * Called by the engine core when a new MountPoint is added dynamically at runtime.  This is wired to
+	 * Called by the engine core when a new content path is added dynamically at runtime.  This is wired to
 	 * FPackageName's static delegate.
+	 *
+	 * @param	AssetPath		The new content root asset path that was added (e.g. "/MyPlugin/")
+	 * @param	FileSystemPath	The filesystem path that the AssetPath is mapped to
 	 */
-	void OnMountPointMounted(const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint);
+	void OnContentPathMounted(const FString& AssetPath, const FString& FileSystemPath);
 
 	/**
-	 * Called by the engine core when a MountPoint is removed dynamically at runtime.  This is wired to
+	 * Called by the engine core when a content path is removed dynamically at runtime.  This is wired to
 	 * FPackageName's static delegate.
+	 *
+	 * @param	AssetPath		The new content root asset path that was added (e.g. "/MyPlugin/")
+	 * @param	FileSystemPath	The filesystem path that the AssetPath is mapped to
 	 */
-	void OnMountPointDismounted(const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint);
+	void OnContentPathDismounted(const FString& AssetPath, const FString& FileSystemPath);
 
-	/** Batched processing version of OnMountPointMounted. */
-	void OnMultipleMountPointsMounted(TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> MountedMountPoints);
-
-	/** Batched processing version of the OnMountPointDismounted. */
-	void OnMultipleMountPointsDismounted(TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> DismountedMountPoints);
+	/**
+	 * Batched processing version of the OnContentPathDismounted
+	 *
+	 * @param	UnmountedAssetFilesystemPairs	the list of pairs AssetPath - FilesystemPath
+	 */
+	void OnMultipleContentPathsDismounted(TConstArrayView<TTuple<FString, FString>> UnmountedAssetFilesystemPairs);
 
 	/** Called to refresh the native classes list, called at end of engine initialization. */
 	void OnPostEngineInit();
@@ -316,9 +320,7 @@ private:
 	bool IsDirAlreadyWatchedByRootWatchers(const FString& Directory) const;
 #endif
 
-	// Implementation methods for FSuspendPathsMounting and FSuspendPathsDismounting
-	virtual void SuspendPathsMounting() override;
-	virtual void ResumePathsMounting() override;
+	// Implementation methods for FSuspendPathsDismounting
 	virtual void SuspendPathsDismounting() override;
 	virtual void ResumePathsDismounting() override;
 
@@ -445,17 +447,14 @@ private:
 	FTSTicker::FDelegateHandle TickRequestHandle;
 	FCriticalSection DeferredEventsCriticalSection;
 
-	// Suspension and resuming of paths mounting and dismounting. Used for batching many
-	// OnMountPointMounted/OnMountPointDismounted calls together.
-	std::atomic<int32> SuspendMountingCounter = 0;
+	/** Handles suspension and resume of paths dismounting Used for batching many Dismount calls together. */
 	std::atomic<int32> SuspendDismountingCounter = 0;
-	FCriticalSection MountingCriticalSection;
-	TArray<TRefCountPtr<UE::PackageName::IMountPoint>> ListOfMountedMountPoints;
-	TArray<TRefCountPtr<UE::PackageName::IMountPoint>> ListOfDismountedMountPoints;
+	FCriticalSection DismountingCriticalSection;
+	TArray<TTuple<FString, FString>> ListOfUnmountedPaths;
 
 
-	friend FAssetDataGatherer;
-	friend UE::AssetRegistry::FAssetRegistryImpl;
-	friend UE::AssetRegistry::Premade::FAsyncConsumer;
+	friend class FAssetDataGatherer;
+	friend class UE::AssetRegistry::FAssetRegistryImpl;
+	friend struct UE::AssetRegistry::Premade::FAsyncConsumer;
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

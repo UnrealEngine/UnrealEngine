@@ -1155,20 +1155,7 @@ public:
 	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FEnumerateAssetsEvent, const FARCompiledFilter& /*Filter*/, UE::AssetRegistry::EEnumerateAssetsFlags /*Flag*/)
 	virtual FEnumerateAssetsEvent& OnEnumerateAssetsEvent() = 0;
 
-	/**
-	 * Request to pause paths mounting.
-	 * Can be used by the calling code to temporarily pause loading of data inside the AssetRegistry in response
-	 * to mounted MountPoints (e.g. ActiveMountLoading). All mounting requests will be executed in one batch at the
-	 * end of that scope.
-	 */
-	struct FSuspendPathsMounting
-	{
-		UE_NODISCARD_CTOR FSuspendPathsMounting() { IAssetRegistry::GetChecked().SuspendPathsMounting(); }
-		~FSuspendPathsMounting() { IAssetRegistry::GetChecked().ResumePathsMounting(); }
-	};
-
-	/**
-	 * Request to pause paths dismounting.
+	/** Request to pause paths dismounting.
 	 * Can be used by the calling code to temporarily pause clearing of data inside the AssetRegistry.
 	 * All unmounting requests will be executed in one batch at the end of that scope.
 	 */
@@ -1180,9 +1167,7 @@ public:
 
 protected:
 
-	// Implementation methods for FSuspendPathsMounting and FSuspendPathsDismounting
-	virtual void SuspendPathsMounting() {};
-	virtual void ResumePathsMounting() {};
+	// Implementation methods for FSuspendPathsDismounting
 	virtual void SuspendPathsDismounting() {};
 	virtual void ResumePathsDismounting() {};
 
