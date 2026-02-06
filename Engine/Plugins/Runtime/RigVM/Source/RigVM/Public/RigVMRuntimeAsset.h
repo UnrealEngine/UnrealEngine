@@ -152,7 +152,6 @@ protected:
 
 	virtual FRigVMRuntimeSettings& GetVMRuntimeSettings() override { return RuntimeSettings; }
 	virtual FRigVMVariant& GetAssetVariant() override { return AssetVariant; }
-	virtual TArray<FRigVMGraphFunctionHeader>& GetPublicGraphFunctions() { return PublicGraphFunctions; }
 	virtual TMap<FString, FSoftObjectPath>& GetUserDefinedStructGuidToPathName() override { return UserDefinedStructGuidToPathName; }
 	virtual TMap<FString, FSoftObjectPath>& GetUserDefinedEnumToPathName() override { return UserDefinedEnumToPathName; }
 	virtual TSet<TObjectPtr<UObject>>& GetUserDefinedTypesInUse() override { return UserDefinedTypesInUse; }
@@ -205,6 +204,8 @@ public:
 #if WITH_EDITORONLY_DATA
 	virtual TArray<FRigVMReferenceNodeData>& GetFunctionReferenceNodeData() { return FunctionReferenceNodeData; }
 #endif
+	virtual const TArray<FRigVMGraphFunctionHeader>& GetPublicGraphFunctions() const { return PublicGraphFunctions; }
+	virtual void SetPublicGraphFunctions(const TArray<FRigVMGraphFunctionHeader>& InHeaders) { PublicGraphFunctions = InHeaders; }
 
 protected:
 

@@ -102,7 +102,8 @@ public:
 	virtual UObject* GetAssetObjectForEditor() override { return this; }
 	UE_API virtual void BeginDestroy() override;
 	virtual UObject* GetObject() override { return this; }
-	virtual TArray<FRigVMGraphFunctionHeader>& GetPublicGraphFunctions() override { return PublicGraphFunctions; }
+	virtual const TArray<FRigVMGraphFunctionHeader>& GetPublicGraphFunctions() const override { return PublicGraphFunctions; }
+	virtual void SetPublicGraphFunctions(const TArray<FRigVMGraphFunctionHeader>& InHeaders) override { PublicGraphFunctions = InHeaders; }
 	virtual FRigVMClient* GetRigVMClient() override { return &RigVMClient; }
 	virtual const FRigVMClient* GetRigVMClient() const override { return &RigVMClient; }
 	virtual FRigVMVariant& GetAssetVariant() override { return AssetVariant; }

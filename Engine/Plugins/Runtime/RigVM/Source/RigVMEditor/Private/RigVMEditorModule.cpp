@@ -517,9 +517,9 @@ void FRigVMEditorModule::GetTypeActions(FRigVMEditorAssetInterfacePtr RigVMBluep
 				{
 					PublicFunctions = EditorAsset->GetPublicGraphFunctions();
 				}
-				if (IRigVMRuntimeAssetInterface* RuntimeAsset = Cast<IRigVMRuntimeAssetInterface>(AssetObject))
+				if (URigVMRuntimeAsset* RuntimeAsset = Cast<URigVMRuntimeAsset>(AssetObject))
 				{
-					PublicFunctions = TScriptInterface<IRigVMEditorAssetInterface>(RuntimeAsset->GetEditorOnlyData())->GetPublicGraphFunctions();
+					PublicFunctions = RuntimeAsset->GetPublicGraphFunctions();
 				}
 				else if(URigVMBlueprintGeneratedClass* GeneratedClass = Cast<URigVMBlueprintGeneratedClass>(AssetObject))
 				{

@@ -395,7 +395,8 @@ protected:
 	IRigVMEditorAssetInterface() {}
 	UE_API IRigVMEditorAssetInterface(const FObjectInitializer& ObjectInitializer);
 
-	virtual TArray<FRigVMGraphFunctionHeader>& GetPublicGraphFunctions() = 0;
+	virtual const TArray<FRigVMGraphFunctionHeader>& GetPublicGraphFunctions() const = 0;
+	virtual void SetPublicGraphFunctions(const TArray<FRigVMGraphFunctionHeader>& InHeaders) = 0;
 	
 	virtual void RemovePinWatch(UEdGraphPin* InPin) = 0;
 	virtual void ClearPinWatches() = 0;
@@ -887,7 +888,8 @@ class URigVMEditorAsset : public UObject, public IRigVMEditorAssetInterface, pub
 	UE_API virtual FRigVMVariant& GetAssetVariant() override;
 	UFUNCTION(BlueprintCallable, Category = "VM")
 	UE_API virtual FRigVMVariantRef GetAssetVariantRef() const override;
-	UE_API virtual TArray<FRigVMGraphFunctionHeader>& GetPublicGraphFunctions() override;
+	UE_API virtual const TArray<FRigVMGraphFunctionHeader>& GetPublicGraphFunctions() const override;
+	UE_API virtual void SetPublicGraphFunctions(const TArray<FRigVMGraphFunctionHeader>& InHeaders) override;
 	virtual UClass* GetRigVMGeneratedClassPrototype() const override { return nullptr; }
 	virtual TArray<struct FEditedDocumentInfo>& GetLastEditedDocuments() override { return LastEditedDocuments; }
 	virtual UObject* GetDefaultsObject() override { return GetRuntimeAssetInterface().GetObject(); }

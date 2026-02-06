@@ -1486,12 +1486,14 @@ void IRigVMEditorAssetInterface::PreSave(FObjectPreSaveContext ObjectSaveContext
 	{
 		FRigVMGraphFunctionStore* Store = FunctionHost->GetRigVMGraphFunctionStore();
 
-		GetPublicGraphFunctions().Reset();
-		GetPublicGraphFunctions().SetNum(Store->PublicFunctions.Num());
-		for (int32 i=0; i<GetPublicGraphFunctions().Num(); ++i)
+		TArray<FRigVMGraphFunctionHeader> PublicFunctions;
+		PublicFunctions.Reset();
+		PublicFunctions.SetNum(Store->PublicFunctions.Num());
+		for (int32 i=0; i<Store->PublicFunctions.Num(); ++i)
 		{
-			GetPublicGraphFunctions()[i] = Store->PublicFunctions[i].Header;
+			PublicFunctions[i] = Store->PublicFunctions[i].Header;
 		}
+		SetPublicGraphFunctions(PublicFunctions);
 
 		URigVMFunctionLibrary* FunctionLibrary = GetLocalFunctionLibrary();
 		FunctionLibrary->FunctionToVariant.Reset();
@@ -4982,14 +4984,22 @@ FRigVMVariantRef URigVMEditorAsset::GetAssetVariantRef() const
 	return IRigVMEditorAssetInterface::GetAssetVariantRefImpl();
 }
 
-TArray<FRigVMGraphFunctionHeader>& URigVMEditorAsset::GetPublicGraphFunctions()
+const TArray<FRigVMGraphFunctionHeader>& URigVMEditorAsset::GetPublicGraphFunctions() const
 {
-	if (URigVMRuntimeAsset* RuntimeAsset = GetRuntimeAsset())
+	if (const URigVMRuntimeAsset* RuntimeAsset = GetRuntimeAsset())
 	{
 		return RuntimeAsset->GetPublicGraphFunctions();
 	}
 	static TArray<FRigVMGraphFunctionHeader> EmptyArray = TArray<FRigVMGraphFunctionHeader>();
 	return EmptyArray;
+}
+
+void URigVMEditorAsset::SetPublicGraphFunctions(const TArray<FRigVMGraphFunctionHeader>& InHeaders) 
+{
+	if (URigVMRuntimeAsset* RuntimeAsset = GetRuntimeAsset())
+	{
+		return RuntimeAsset->SetPublicGraphFunctions(InHeaders);
+	}
 }
 
 void URigVMEditorAsset::DebuggingWorldRegistrationHelper(UObject* ObjectProvidingWorld, UObject* ValueToRegister)
