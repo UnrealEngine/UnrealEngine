@@ -18,7 +18,7 @@ namespace PlainProps
 {
 
 class FScratchAllocator;
-class FYamlTokenizer;
+class FMarkupTokenizer;
 struct FBuiltStruct;
 struct FEnumerator;
 
@@ -188,7 +188,7 @@ struct FParseDeclarations final : IDeclarations
 class FBatchParser
 {
 public:
-	FBatchParser(FYamlTokenizer& InTokenizer, FScratchAllocator& InScratch)
+	FBatchParser(FMarkupTokenizer& InTokenizer, FScratchAllocator& InScratch)
 	: Tokenizer(InTokenizer), Scratch(InScratch), Types(FDebugIds(Names))
 	{}
 
@@ -202,7 +202,7 @@ private:
 	void ParseObjects(TConstArrayView64<FToken> TokensView);
 	void Write(TArray64<uint8>& Out);
 
-	FYamlTokenizer&									Tokenizer;
+	FMarkupTokenizer&								Tokenizer;
 	FScratchAllocator&								Scratch;
 	FTextIndexer									Names;
 	FParseDeclarations								Types;
