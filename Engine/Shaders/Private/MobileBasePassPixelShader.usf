@@ -879,7 +879,7 @@ void Main(
 		MobileEncodeGBuffer(GBuffer, OutGBufferA, OutGBufferB, OutGBufferC, OutGBufferD);
 	#endif
 
-		Color = DirectLighting.TotalLight;
+		Color = DirectLighting.TotalLight + Export.EmissiveLuminance;
 	}
 #endif // MATERIAL_SUBSTRATE_OPAQUE_PRECOMPUTED_LIGHTING
 
