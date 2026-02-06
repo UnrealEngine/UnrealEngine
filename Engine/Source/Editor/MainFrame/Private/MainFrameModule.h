@@ -296,6 +296,9 @@ private:
 		DelayedShowMainFrameDelegate.Unbind();
 	}
 
+	// Destroy the given array of windows if they are regular windows and not the root one
+	void DestroyRegularAndNonRootWindows(TArray<TSharedRef<SWindow>> InWindowsToDestroy) const;
+
 	// Register HomeScreen file window menu
 	static void RegisterHomeScreenFileMenu();
 
