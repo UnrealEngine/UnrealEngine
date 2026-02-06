@@ -1102,12 +1102,13 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 
 	checkf(FRemoteObjectId(Object) == SerializedObjectId, TEXT("Created an object with a different ID:%s than requested:%s"), *FRemoteObjectId(Object).ToString(), *SerializedObjectId.ToString());
 
-	MarkAsLocal(Object);
 	if (UE::RemoteObject::Handle::FRemoteObjectStub* Stub = UE::RemoteObject::Private::FindRemoteObjectStub(SerializedObjectId))
 	{
 		// If we don't reset the migrated data immediatetly we will enter an infinite recursion when trying to resolve this object's inner object's outer (this Object)
 		Stub->MigratedData = nullptr;
 	}
+	SetResidence(Object, EResidence::Local, FRemoteServerId::GetLocalServerId());
+
 	// Update internal flags on the migrated object. It's possible the object being migrated already existed in memory on this server and had the EInternalObjectFlags::Garbage flag set.
 	// Unless the migrated version also had this flag set we need to clear it.
 	// It's also possible that the local object didn't have this flag set but the migrated one has so we need to set it on this server too (it's not impossible to migrate objects marked as garbage)

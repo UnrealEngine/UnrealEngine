@@ -56,7 +56,7 @@ TRefCountPtr<FTransactionalMigrationData> StoreMigratedObjectData(FRemoteObjectD
 /**
 * Removes the specified migrated data from the stubs of objects serialized inside of the migrated data
 */
-void ResetMigratedData(TRefCountPtr<FTransactionalMigrationData> MigratedData, FRemoteServerId);
+void ResetMigratedData(TRefCountPtr<FTransactionalMigrationData> MigratedData);
 
 /**
 * Creates, deserializes and PostMigrates an object(s) from object data received from another server
@@ -252,7 +252,7 @@ public:
 					}
 					else
 					{
-						ResetMigratedData(MigratedData, HighestPriorityRequest->DestinationServerId);
+						ResetMigratedData(MigratedData);
 						ObjectData = MoveTemp(MigratedData->Data);						
 						
 						for (FRemoteObjectId SerializedId : ObjectData)
@@ -312,7 +312,7 @@ public:
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 								ObjectToSend->PostMigrate(MigrationContext);
 #endif								
-								MarkAsRemote(ObjectToSend, HighestPriorityRequest->DestinationServerId);
+								SetResidence(ObjectToSend, EResidence::Remote, HighestPriorityRequest->DestinationServerId);
 								UE::RemoteObject::Handle::ChangeOwnerServerId(ObjectToSend, OwnerServerId);
 							}
 							else
@@ -727,7 +727,7 @@ public:
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 			SentObject->PostMigrate(MigrationContext);
 #endif
-			MarkAsRemote(SentObject, OwnerServerId);
+			SetResidence(SentObject, EResidence::Remote, OwnerServerId);
 		}
 
 		UE_AUTORTFM_OPEN
@@ -969,7 +969,7 @@ TRefCountPtr<FTransactionalMigrationData> StoreMigratedObjectData(FRemoteObjectD
 		}
 		if (UObject* Object = StaticFindObjectFastInternal(SerializedId))
 		{
-			MarkAsLocal(Object);
+			SetResidence(Object, EResidence::LocalNotReady, FRemoteServerId::GetLocalServerId());
 		}
 	};
 
@@ -1144,7 +1144,7 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 	return Result;
 } 
 
-void ResetMigratedData(TRefCountPtr<FTransactionalMigrationData> MigratedData, FRemoteServerId ResidentServerId)
+void ResetMigratedData(TRefCountPtr<FTransactionalMigrationData> MigratedData)
 {
 	using namespace UE::RemoteObject::Handle;
 	using namespace UE::RemoteObject::Private;
@@ -1155,8 +1155,8 @@ void ResetMigratedData(TRefCountPtr<FTransactionalMigrationData> MigratedData, F
 	for (FRemoteObjectId SerializedId : MigratedData->Data)
 	{
 		FRemoteObjectStub* Stub = FindRemoteObjectStub(SerializedId);
-		checkf(Stub->MigratedData == MigratedData || !Stub->MigratedData, TEXT("Stub for serialized object id %s does not have the expected migrated object data"), *SerializedId.ToString());
-		Stub->ResidentServerId = ResidentServerId;
+		checkf(Stub, TEXT("Resetting migrated data for %s but its stub does not exist"), *SerializedId.ToString());
+		checkf(Stub->MigratedData == MigratedData || !Stub->MigratedData, TEXT("Stub for serialized object id %s does not have the expected migrated object data"), *SerializedId.ToString());		
 		Stub->MigratedData = nullptr;
 	}
 	MigratedData->bCompleted = true;
@@ -1177,7 +1177,20 @@ void TransactionallyMigrateObjects(TRefCountPtr<FTransactionalMigrationData> Mig
 		MigrateObjectFromObjectData(MigratedData->Data, MigratedData->Context);
 		SetTransactionallyPostMigratingObjects(false);
 
-		ResetMigratedData(MigratedData, FRemoteServerId::GetLocalServerId());
+		ResetMigratedData(MigratedData);
+
+#if DO_CHECK
+		for (FRemoteObjectId SerializedId : MigratedData->Data)
+		{
+			FRemoteObjectStub* Stub = FindRemoteObjectStub(SerializedId);
+			checkf(Stub, TEXT("Object %s has been fully migrated but its stub does not exist"), *SerializedId.ToString());
+			checkf(Stub->ResidentServerId == FRemoteServerId::GetLocalServerId(), TEXT("Object %s has been fully migrated but its resident server is not local (%s)"), *SerializedId.ToString(), *Stub->ResidentServerId.ToString());
+			checkf(Stub->MigratedData == nullptr, TEXT("Stub for serialized object %s still has its migrated data stored even though the data has been fully deserialized"), *SerializedId.ToString());
+			UObject* Object = StaticFindObjectFastInternal(SerializedId);
+			checkf(Object != nullptr, TEXT("Object %s has been migrated but its UObject does not exist locally"), *SerializedId.ToString());
+			checkf(GetResidence(Object) == EResidence::Local, TEXT("Object %s %s has been fully migrated but its residence is not Local (%s)"), *SerializedId.ToString(), *GetPathNameSafe(Object), EnumToString(GetResidence(Object)));
+		}
+#endif
 	}
 #if DO_CHECK
 	else
@@ -1385,7 +1398,7 @@ void TransferObjectOwnershipToRemoteServer(UObject* Object, FRemoteServerId Dest
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 			SentObject->PostMigrate(MigrationContext);
 #endif
-			MarkAsRemote(SentObject, DestinationServerId);
+			SetResidence(SentObject, EResidence::Remote, DestinationServerId);
 			UE::RemoteObject::Handle::ChangeOwnerServerId(SentObject, DestinationServerId);
 		}
 	}
@@ -1533,7 +1546,7 @@ void StoreObjectToDatabase(UObject* Object, FRemoteObjectId ObjectId)
 		// This ensure should never fire.  We shouldn't be able to store a non-locally-owned Object into the Database (that is the job of the Owning Server).  A scenario where I've seen this:
 		// We borrowed an Object that was Marked As Garbage and didn't return it to the Owning Server before a GC.
 		ensureMsgf(false, TEXT("%hs was about to store non-locally-owned Object %s (residence: %d) to Server %s's Database; making it remote instead"), __func__, *GetNameSafe(Object), Residence, *LocalServerId.ToString());
-		MarkAsRemote(Object, OwnerServerId);
+		SetResidence(Object, EResidence::Remote, OwnerServerId);
 		return;
 	}
 
@@ -1581,7 +1594,7 @@ void StoreObjectToDatabase(UObject* Object, FRemoteObjectId ObjectId)
 
 		// MarkAsRemote clears EInternalObjectFlags::RemoteReference flag which will prevent re-enetring this loop with the same outermost object but 
 		// we still want to separately process its subobjects (so that they're stored as separate entries in the database) so only mark the root object as remote
-		MarkAsRemote(OutermostUnreachableRemoteReference, DatabaseId);
+		SetResidence(OutermostUnreachableRemoteReference, EResidence::Remote, DatabaseId);
 
 		// It's possible that OutermostUnreachableRemoteReference no longer referenced this Object and Object hasn't been stored to disk
 		// in which case we need to repeat this loop until Object is marked as remote (and is no longer marked as RemoteReference).

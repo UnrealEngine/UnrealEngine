@@ -343,17 +343,62 @@ void RegisterSharedObject(UObject* Object)
 	MarkAsRemoteReference(Object);
 }
 
-void MarkAsRemote(UObject* Object, FRemoteServerId DestinationServerId)
+void SetResidence(UObject* Object, EResidence Residence, FRemoteServerId ResidentServerId)
 {
+	using namespace UE::RemoteObject::Handle;
+
 	static_assert(sizeof(FObjectHandle) == sizeof(UObject*));
-	checkf(!Object->IsTemplate(), TEXT("Attempted to Migrate Template Object '%s' which is considered an asset and never allowed to migrate"), *GetNameSafe(Object));
+
+	checkf(ObjectMaps, TEXT("Trying to set residence for %s to %s but the remote object system is not initialized!"), *GetPathNameSafe(Object), EnumToString(Residence));
+	checkf(Object, TEXT("Trying to set residence for a null object!"));
+	checkf(Residence == EResidence::Remote || ResidentServerId.IsLocal(), TEXT("Setting residence for %s to %s with a non-local server id (%s)"), *GetPathNameSafe(Object), EnumToString(Residence), *ResidentServerId.ToString());
+	ensureMsgf(!Object->HasAnyFlags(EObjectFlags::RF_ClassDefaultObject | EObjectFlags::RF_ArchetypeObject), TEXT("We're about to set an ArchetypeObject %s as remote reference"), *GetNameSafe(Object));
+	
+	EInternalObjectFlags ClearFlags = EInternalObjectFlags::None;
+	EInternalObjectFlags SetFlags = EInternalObjectFlags::None;
+
+	switch (Residence)
+	{
+	case EResidence::Local:
+		{
+			ClearFlags = (EInternalObjectFlags::Remote | EInternalObjectFlags::LocalNotReady);
+			SetFlags = EInternalObjectFlags::RemoteReference;
+		}
+		break;
+	case EResidence::LocalNotReady:
+		{
+			ClearFlags = EInternalObjectFlags::Remote;
+			SetFlags = (EInternalObjectFlags::RemoteReference | EInternalObjectFlags::LocalNotReady);
+		}
+		break;
+	case EResidence::Remote:
+		{
+			ClearFlags = (EInternalObjectFlags_RootFlags | EInternalObjectFlags::RemoteReference | EInternalObjectFlags::Borrowed | EInternalObjectFlags::LocalNotReady);
+			SetFlags = EInternalObjectFlags::Remote;			
+		}
+		break;
+	default:
+		checkf(false, TEXT("Attempted to set an unknown residence (%d) for %s"), (int32)Residence, *GetPathNameSafe(Object));
+		break;
+	}
 
 	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	ObjectItem->SetFlags(EInternalObjectFlags::Remote);
-	ObjectItem->ClearFlags(EInternalObjectFlags_RootFlags | EInternalObjectFlags::RemoteReference | EInternalObjectFlags::Borrowed);
-#endif
-	ObjectMaps->FindOrAddStub(Object, DestinationServerId);
+	ObjectItem->ClearFlags(ClearFlags);
+	ObjectItem->SetFlags(SetFlags);
+	if (FRemoteObjectStub* Stub = ObjectMaps->FindOrAddStub(Object, ResidentServerId)) // FindOrAddStub always needs to be called. It's not only for debugging purposes
+	{
+		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("Setting residence for %s %s to %s"), *Stub->Id.ToString(), *GetPathNameSafe(Object), EnumToString(Residence));
+
+		checkf(Residence != EResidence::LocalNotReady || Stub->MigratedData, TEXT("Setting residence for %s to LocalNotReady is only possible if the stub references migrated data"), 
+			*Stub->Id.ToString(ERemoteIdToStringVerbosity::PathName));
+		checkf(Residence == EResidence::LocalNotReady || !Stub->MigratedData, TEXT("Setting residence for %s to %s is only possible if the stub does NOT reference migrated data"), 
+			*Stub->Id.ToString(ERemoteIdToStringVerbosity::PathName), EnumToString(Residence));
+	}
+}
+
+void MarkAsRemote(UObject* Object, FRemoteServerId ResidentServerId)
+{
+	SetResidence(Object, EResidence::Remote, ResidentServerId);
 }
 
 void MarkAsRemoteReference(const UObject* Object)
@@ -392,14 +437,7 @@ bool IsBorrowed(const UObject* Object)
 
 void MarkAsLocal(UObject* Object)
 {
-	ensureMsgf(!Object->HasAnyFlags(EObjectFlags::RF_ClassDefaultObject | EObjectFlags::RF_ArchetypeObject), TEXT("We're about to set an ArchetypeObject %s as remote reference"), *GetNameSafe(Object));
-
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
-	ObjectItem->ClearFlags(EInternalObjectFlags::Remote);
-	ObjectItem->SetFlags(EInternalObjectFlags::RemoteReference);
-#endif
-	ObjectMaps->FindOrAddStub(Object, FRemoteServerId::GetLocalServerId());
+	SetResidence(Object, EResidence::Local, FRemoteServerId::GetLocalServerId());
 }
 
 void StoreAssetPath(UObject* Object)
@@ -589,16 +627,18 @@ EResidence GetResidence(const UObject* Object)
 	{
 		const int32 InternalIndex = GUObjectArray.ObjectToIndex(Object);
 		const FUObjectItem* ObjectItem = InternalIndex >= 0 ? GUObjectArray.IndexToObject(InternalIndex) : nullptr;
-		if (!ObjectItem || ObjectItem->HasAnyFlags(EInternalObjectFlags::PendingConstruction))
+		if (ObjectItem && !ObjectItem->HasAnyFlags(EInternalObjectFlags::PendingConstruction))
 		{
-			return EResidence::Local;
+			if (ObjectItem->HasAnyFlags(EInternalObjectFlags::LocalNotReady))
+			{
+				return EResidence::LocalNotReady;
+			}
+			else if (ObjectItem->HasAnyFlags(EInternalObjectFlags::Remote))
+			{
+				return EResidence::Remote;
+			}
 		}
-		else if (!ObjectItem->HasAnyFlags(EInternalObjectFlags::Remote))
-		{
-			UE::RemoteObject::Handle::FRemoteObjectStub* Stub = ObjectMaps->FindStub(ObjectItem->GetRemoteId());
-			return Stub && Stub->MigratedData ? EResidence::LocalNotReady : EResidence::Local;
-		}
-		return EResidence::Remote;
+		return EResidence::Local;
 	}
 #endif
 	return EResidence::Local;

@@ -38,8 +38,17 @@ namespace UE::RemoteObject::Private
 	void ShutdownRemoteObjects();
 
 	/**
+	* Sets residence of an object
+	* @param Object Object which residence will be set
+	* @param Residence Residence to set
+	* @param ResidentServerId Server where the object is currently resident (should be FRemoteServerId::GetLocalServerId() for EResidence::Local and LocalNotReady)
+	*/
+	void SetResidence(UObject* Object, EResidence Residence, FRemoteServerId ResidentServerId);
+
+	/**
 	* Marks object memory as remote and creates its stub
 	*/
+	UE_DEPRECATED(5.8, "Use SetResidence(Object, EResidence::Remote, ResidentServerId) instead.")
 	void MarkAsRemote(UObject* Object, FRemoteServerId DestinationServerId);
 
 	/**
@@ -55,6 +64,7 @@ namespace UE::RemoteObject::Private
 	/**
 	* Marks object memory as local
 	*/
+	UE_DEPRECATED(5.8, "Use SetResidence(Object, EResidence::Local, FRemoteServerId::GetLocalServerId()) instead.")
 	void MarkAsLocal(UObject* Object);
 
 	/**
