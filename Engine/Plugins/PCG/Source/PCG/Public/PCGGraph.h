@@ -187,6 +187,8 @@ public:
 	UFUNCTION()
 	UE_API bool IsStandaloneGraph() const;
 
+	UFUNCTION()
+	UE_API virtual UObject* GetUserParameterHierarchyRoot() const; 
 protected:
 	/** By default export to library is visible only for graph that are assets, but can be enabled/disabled if needed. */
 	UFUNCTION()
@@ -325,8 +327,11 @@ public:
 	/** ~Begin UObject interface */
 	UE_API virtual void PostLoad() override;
 	UE_API virtual bool IsEditorOnly() const override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITOR
+	UE_API void SetupEditorData();
+	
 	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
@@ -639,6 +644,11 @@ protected:
 
 	// Editor graph created from PCG Editor but owned by this, reference is collected using AddReferencedObjects
 	TObjectPtr<UPCGEditorGraph> PCGEditorGraph = nullptr;
+	
+	UPROPERTY(meta=(PCGNoHash))
+	TObjectPtr<UObject> UserParameterHierarchyRoot;
+	
+	virtual UObject* GetUserParameterHierarchyRoot() const override { return UserParameterHierarchyRoot; }
 #endif // WITH_EDITORONLY_DATA
 
 	// Parameters
@@ -852,6 +862,8 @@ public:
 
 	UFUNCTION()
 	bool ShowToolDataOverrides() const { return IsAsset(); }
+	
+	UE_API virtual UObject* GetUserParameterHierarchyRoot() const override;
 #endif // WITH_EDITOR
 
 	/** Because subgraph nodes hold graph instances, delegation of the selection can't be done elsewhere, so this function gets called when the dialog is opened and will forward to the graph customization if filtering is applied. */
@@ -861,7 +873,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Instance, AssetRegistrySearchable, meta = (GetAssetFilter = "GraphAssetFilter"))
 	TObjectPtr<UPCGGraphInterface> Graph;
 
-	UPROPERTY(EditAnywhere, Category = Instance, meta = (NoResetToDefault))
+	UPROPERTY(EditAnywhere, Category = Instance, meta = (NoResetToDefault, PropertyBagSchemaClass="/Script/PCGEditor.PCGGraphParametersSchema"))
 	FPCGOverrideInstancedPropertyBag ParametersOverrides;
 
 	virtual const FInstancedPropertyBag* GetUserParametersStruct() const override { return &ParametersOverrides.Parameters; }

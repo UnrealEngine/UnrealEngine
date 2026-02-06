@@ -41,6 +41,11 @@ UObject* UPCGGraphFactory::FactoryCreateNew(UClass* InClass, UObject* InParent, 
 		NewGraph = NewObject<UPCGGraph>(InParent, InClass, InName, Flags);
 	}
 
+	if (NewGraph)
+	{
+		NewGraph->SetupEditorData();
+	}
+	
 	return NewGraph;
 }
 

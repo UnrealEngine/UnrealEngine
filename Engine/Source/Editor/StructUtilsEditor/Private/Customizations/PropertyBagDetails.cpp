@@ -2969,6 +2969,11 @@ TSubclassOf<UPropertyBagHierarchySection> UPropertyBagSchema::GetHierarchySectio
 
 void UPropertyBagSchema::TransferPropertyBagMetadataIntoHierarchy(const FInstancedPropertyBag& PropertyBag,	UPropertyBagHierarchyRoot& HierarchyRoot) const
 {
+	if (PropertyBag.GetPropertyBagStruct() == nullptr)
+	{
+		return;
+	}
+	
 	TMap<const FPropertyBagPropertyDesc*, TArray<FString>> PropertyCategoryMap;
 	
 	for (const FPropertyBagPropertyDesc& Desc : PropertyBag.GetPropertyBagStruct()->GetPropertyDescs())

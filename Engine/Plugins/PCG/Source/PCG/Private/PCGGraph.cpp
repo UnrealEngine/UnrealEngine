@@ -25,6 +25,8 @@
 #include "AssetRegistry/AssetData.h"
 #include "Logging/StructuredLog.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/ObjectEditorOptionalSupport.h"
 
 #if WITH_EDITOR
 #include "CoreGlobals.h"
@@ -182,6 +184,11 @@ FText UPCGGraphInterface::GetDisplayName() const
 bool UPCGGraphInterface::IsStandaloneGraph() const
 {
 	return GetGraph() && GetGraph()->bIsStandaloneGraph;
+}
+
+UObject* UPCGGraphInterface::GetUserParameterHierarchyRoot() const
+{
+	return nullptr;
 }
 
 bool UPCGGraphInterface::IsStandaloneGraphAsset(const FAssetData& InAssetData)
@@ -630,6 +637,23 @@ void UPCGGraph::PostLoad()
 		HiGenExponential = 0;
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+	SetupEditorData();
+	
+	int32 CustomVersion = GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (CustomVersion < FFortniteMainBranchObjectVersion::PCG_PropertyBagHierarchySupport)
+	{
+		if (!HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad))
+		{
+			if (UserParameterHierarchyRoot)
+			{
+				if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+				{
+					PCGEditorModule->TransferPropertyBagMetadataIntoHierarchy(this);
+				}
+			}
+		}
+	}
 #endif // WITH_EDITOR
 }
 
@@ -667,6 +691,15 @@ bool UPCGGraph::IsEditorOnly() const
 	}
 
 	return bIsCurrentlyEditorOnly;
+}
+
+void UPCGGraph::Serialize(FArchive& Ar)
+{
+	LLM_SCOPE_BYTAG(PCG);
+	
+	Super::Serialize(Ar);
+	
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 }
 
 bool UPCGGraph::IsEditorOnly_Internal() const
@@ -780,6 +813,21 @@ UPCGNode* UPCGGraph::FindNodeByTitleName(FName NodeTitle, bool bRecursive, const
 }
 
 #if WITH_EDITOR
+
+void UPCGGraph::SetupEditorData()
+{
+	if (HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad) == false)
+	{
+		if (UserParameterHierarchyRoot == nullptr)
+		{
+			if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
+			{
+				UserParameterHierarchyRoot = PCGEditorModule->CreatePropertyBagHierarchyRootObject(this);
+			}
+		}
+	}
+}
+
 void UPCGGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
@@ -2879,6 +2927,11 @@ TOptional<FText> UPCGGraphInstance::GetTitleOverride() const
 TOptional<FLinearColor> UPCGGraphInstance::GetColorOverride() const
 {
 	return (!bOverrideColor && Graph) ? Graph->GetColorOverride() : UPCGGraphInterface::GetColorOverride();
+}
+
+UObject* UPCGGraphInstance::GetUserParameterHierarchyRoot() const
+{
+	return Graph ? Graph->GetUserParameterHierarchyRoot() : nullptr;
 }
 #endif // WITH_EDITOR
 
