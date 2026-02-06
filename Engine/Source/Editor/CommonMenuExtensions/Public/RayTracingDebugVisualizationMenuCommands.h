@@ -65,7 +65,8 @@ private:
 	void BuildCommandMap();
 
 	bool AddCommandTypeToSection(FToolMenuSection& InSection, const FVisualizationType Type) const;
-	bool AddLayerCommands(FToolMenuSection& InSection) const;
+	bool AddLayersSection(UToolMenu& InMenu) const;
+	bool AddOptionsSection(UToolMenu& InMenu) const;
 
 	static void ChangeRayTracingDebugVisualizationMode(TWeakPtr<FEditorViewportClient> WeakClient, FName InName);
 	static bool IsRayTracingDebugVisualizationModeSelected(TWeakPtr<FEditorViewportClient> WeakClient, FName InName);
@@ -74,6 +75,8 @@ private:
 
 	TSharedPtr<FUICommandInfo> ShowNearFieldCommand;
 	TSharedPtr<FUICommandInfo> ShowFarFieldCommand;
+
+	TSharedPtr<FUICommandInfo> ShowOpaqueOnlyCommand;
 };
 
 #undef UE_API

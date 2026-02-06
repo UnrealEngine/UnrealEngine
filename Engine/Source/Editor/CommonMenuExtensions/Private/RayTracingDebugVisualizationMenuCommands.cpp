@@ -95,6 +95,8 @@ void FRayTracingDebugVisualizationMenuCommands::BuildCommandMap()
 
 	UI_COMMAND(ShowNearFieldCommand, "Near Field", "Visualizations will show the near field layer of the ray tracing scene (disables r.RayTracing.Visualize.FarField).", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND(ShowFarFieldCommand, "Far Field", "Visualizations will show the far field layer of the ray tracing scene (enables r.RayTracing.Visualize.FarField).", EUserInterfaceActionType::RadioButton, FInputChord());
+
+	UI_COMMAND(ShowOpaqueOnlyCommand, "Opaque Only", "Whether to only show opaque instances in ray tracing debug visualizations (r.RayTracing.Visualize.OpaqueOnly).", EUserInterfaceActionType::ToggleButton, FInputChord());
 }
 
 void FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu(UToolMenu* InMenu)
@@ -144,10 +146,8 @@ void FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu(UToolM
 		Commands.AddCommandTypeToSection(OtherSection, FVisualizationType::Other);
 	}
 
-	{
-		FToolMenuSection& LayersSection = InMenu->AddSection("LevelViewportRayTracingVisualizationLayers", LOCTEXT("RayTracingVisualizationLayers", "Layers"));
-		Commands.AddLayerCommands(LayersSection);
-	}
+	Commands.AddLayersSection(*InMenu);
+	Commands.AddOptionsSection(*InMenu);
 }
 
 bool FRayTracingDebugVisualizationMenuCommands::AddCommandTypeToSection(FToolMenuSection& InSection, const FVisualizationType Type) const
@@ -167,10 +167,19 @@ bool FRayTracingDebugVisualizationMenuCommands::AddCommandTypeToSection(FToolMen
 	return bAddedCommands;
 }
 
-bool FRayTracingDebugVisualizationMenuCommands::AddLayerCommands(FToolMenuSection& InSection) const
+bool FRayTracingDebugVisualizationMenuCommands::AddLayersSection(UToolMenu& InMenu) const
 {
-	InSection.AddMenuEntry(ShowNearFieldCommand);
-	InSection.AddMenuEntry(ShowFarFieldCommand);
+	FToolMenuSection& Section = InMenu.AddSection("LevelViewportRayTracingVisualizationLayers", LOCTEXT("RayTracingVisualizationLayers", "Layers"));
+	Section.AddMenuEntry(ShowNearFieldCommand);
+	Section.AddMenuEntry(ShowFarFieldCommand);
+
+	return true;
+}
+
+bool FRayTracingDebugVisualizationMenuCommands::AddOptionsSection(UToolMenu& InMenu) const
+{
+	FToolMenuSection& Section = InMenu.AddSection("LevelViewportRayTracingVisualizationOptions", LOCTEXT("RayTracingVisualizationOptions", "Options"));
+	Section.AddMenuEntry(ShowOpaqueOnlyCommand);
 
 	return true;
 }
@@ -231,6 +240,24 @@ void FRayTracingDebugVisualizationMenuCommands::BindCommands(FUICommandList& Com
 			}),
 		FCanExecuteAction::CreateLambda([]() { return true; }),
 		FIsActionChecked::CreateLambda([=]() { return FarFieldCVar->GetBool(); })
+	);
+
+	IConsoleVariable* OpaqueOnlyCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Visualize.OpaqueOnly"));
+	check(OpaqueOnlyCVar);
+
+	CommandList.MapAction(
+		ShowOpaqueOnlyCommand,
+		FExecuteAction::CreateLambda([=]()
+			{
+				OpaqueOnlyCVar->Set(!OpaqueOnlyCVar->GetBool());
+
+				if (TSharedPtr<FEditorViewportClient> Client = WeakClient.Pin())
+				{
+					Client->Invalidate();
+				}
+			}),
+		FCanExecuteAction::CreateLambda([]() { return true; }),
+		FIsActionChecked::CreateLambda([=]() { return OpaqueOnlyCVar->GetBool(); })
 	);
 }
 

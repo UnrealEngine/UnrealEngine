@@ -18,6 +18,7 @@
 #include "RayTracingShadows.h"
 #include "Experimental/Containers/SherwoodHashTable.h"
 #include "RHIShaderBindingLayout.h"
+#include "Engine/Engine.h"
 #include "Async/ParallelFor.h"
 #include <type_traits>
 
@@ -201,6 +202,8 @@ static void RefreshRayTracingInstancesSinkFunction()
 
 static FAutoConsoleVariableSink CVarRefreshRayTracingInstancesSink(FConsoleCommandDelegate::CreateStatic(&RefreshRayTracingInstancesSinkFunction));
 
+extern bool IsRayTracingVisualizeOpaqueOnly();
+
 namespace RayTracing
 {
 	// Configure ray tracing scene options based on currently enabled features and their needs
@@ -221,14 +224,20 @@ namespace RayTracing
 			bTranslucentGeometry = true;
 		}
 
-		if (ViewFamily.EngineShowFlags.RayTracingDebug)
-		{
-			bTranslucentGeometry = true; // could check r.RayTracing.Visualize.OpaqueOnly, but not critical as this is only for debugging purposes
-		}
-
 		if (ViewFamily.EngineShowFlags.PathTracing
 			&& FDataDrivenShaderPlatformInfo::GetSupportsPathTracing(Scene.GetShaderPlatform()))
 		{
+			bTranslucentGeometry = true;
+		}
+
+		if (ViewFamily.EngineShowFlags.RayTracingDebug && !IsRayTracingVisualizeOpaqueOnly())
+		{
+			if (!bTranslucentGeometry)
+			{
+#if !UE_BUILD_SHIPPING
+				GEngine->AddOnScreenDebugMessage(uint64(0x529F427D1), 1.f, FColor::Yellow, TEXT("Translucent geometry is only being included in ray tracing scene due to debug visualization mode."));
+#endif
+			}
 			bTranslucentGeometry = true;
 		}
 
