@@ -1148,9 +1148,9 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	self.view.clearsContextBeforeDrawing = NO;
 #if !PLATFORM_TVOS
 	self.view.multipleTouchEnabled = NO;
-#endif
 
 	[self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+#endif
 }
 
 /**
