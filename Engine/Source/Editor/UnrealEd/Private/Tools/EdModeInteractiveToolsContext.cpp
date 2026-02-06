@@ -1501,6 +1501,18 @@ void UModeManagerInteractiveToolsContext::SetBypassAltModifier(bool bInBypassAlt
 	bBypassAltModifier = bInBypassAltModifier;
 }
 
+void UModeManagerInteractiveToolsContext::SetViewportInteractionsEnabled(bool bInEnabled)
+{
+	if (bUsesViewportInteractions != bInEnabled)
+	{
+		bUsesViewportInteractions = bInEnabled;
+		if (!bInEnabled)
+		{
+			UnregisterViewportInteractions();
+		}
+	}
+}
+
 bool UModeManagerInteractiveToolsContext::UsesViewportInteractions() const
 {
 	return bUsesViewportInteractions && UE::Editor::ViewportInteractions::UseEditorViewportInteractions();

@@ -393,10 +393,7 @@ public:
 	/**
 	 * Enable ITF Input tools support (e.g. Viewport Interactions as camera movement and selection)
 	 */
-	void SetViewportInteractionsEnabled(bool bInEnabled)
-	{
-		bUsesViewportInteractions = bInEnabled;
-	}
+	UE_API void SetViewportInteractionsEnabled(bool bInEnabled);
 
 	/**
 	 * Are Drag Tools supported? e.g. Marquee Select
