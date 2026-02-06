@@ -23,13 +23,16 @@
 
 #include "Blueprint/UserWidget.h"
 #include "ContextObjectStore.h"
-#include "Overlay/SDraggableBoxOverlay.h"
 #include "Utility/ScriptableToolContextObjects.h"
 #include "Slate/SObjectWidget.h"
 #include "Components/Widget.h"
 
 
 #include "UObject/EnumProperty.h"
+
+#if WITH_UNREAL_DEVELOPER_TOOLS
+#include "Overlay/SDraggableBoxOverlay.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableInteractiveTool)
 
@@ -1362,7 +1365,7 @@ void UScriptableInteractiveTool::SetOverlayWidget(UUserWidget* Widget, bool bMak
 	{
 		if (bMakeDraggable)
 		{
-
+#if WITH_UNREAL_DEVELOPER_TOOLS
 			TSharedRef<SWidget> WrappedWidget = Widget->TakeDerivedWidget<ScriptableInteractiveToolLocals::SScriptableToolViewportOverlayDragContainer>([](UUserWidget* Widget, TSharedRef<SWidget> Content) {
 				return SNew(ScriptableInteractiveToolLocals::SScriptableToolViewportOverlayDragContainer, Widget)
 					[
@@ -1372,9 +1375,10 @@ void UScriptableInteractiveTool::SetOverlayWidget(UUserWidget* Widget, bool bMak
 						]
 					];
 				});
-
+#else
+			TSharedRef<SWidget> WrappedWidget = Widget->TakeWidget();
+#endif
 			ViewportWidgetAPI->SetOverlayWidget(WrappedWidget);
-
 		}
 		else
 		{
