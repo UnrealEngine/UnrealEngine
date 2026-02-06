@@ -4810,7 +4810,7 @@ void FAssetRegistryState::Dump(const TArray<FString>& Arguments, TArray<FString>
 #else
 			PageBuffer << FIoHash();
 #endif
-			PageBuffer.Appendf(TEXT(" : %d bytes"), PackageData->DiskSize);
+			PageBuffer.Appendf(TEXT(" : %" INT64_FMT " bytes"), PackageData->DiskSize);
 			AddLine();
 		}
 
