@@ -322,22 +322,17 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 	V_DIE_IF(IsStruct());
 
 	UClass* Class = GetUETypeChecked<UClass>();
-
-	UObject* Outer = FInstantiationScope::Context.Outer;
-	// TODO: Should this use FContentScope's GetInstantiationOuter before falling back to the transient package?
-	if (!Outer)
-	{
-		Outer = GetTransientPackage();
-	}
+	UObject* const Outer = verse::GetInstantiationOuter();
+	EObjectFlags const SetFlags = FInstantiationScope::Context.Flags;
 
 	VNativeConstructorWrapper* Result = nullptr;
 	UObject* Object = nullptr;
 	auto NewUObject = [&] AUTORTFM_ENABLE {
-		Object = StaticAllocateObject(Class, Outer, NAME_None, FInstantiationScope::Context.Flags);
+		Object = StaticAllocateObject(Class, Outer, NAME_None, SetFlags);
 
 		// Blueprint classes (like prefabs), as well as CDO subobjects, use instancing to initialize their properties.
 		bool bInstanceSubobjects = false;
-		if (EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject))
+		if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject))
 		{
 			bInstanceSubobjects = true;
 		}
