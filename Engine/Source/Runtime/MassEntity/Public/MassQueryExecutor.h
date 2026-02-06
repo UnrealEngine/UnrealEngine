@@ -760,7 +760,7 @@ struct FConstSubsystemAccess
 	const TSubsystem& Get() const
 	{
 		check(Subsystem);
-		return Subsystem;
+		return *Subsystem;
 	}
 
 	inline const TSubsystem& operator*() const
