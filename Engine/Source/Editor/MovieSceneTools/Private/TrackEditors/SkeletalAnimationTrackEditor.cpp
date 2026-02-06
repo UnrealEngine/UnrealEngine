@@ -149,7 +149,16 @@ void FSkeletalAnimationTrackEditor::OnPostPropertyChanged(UObject* InObject, FPr
 
 		// If the object changed has any animation track, notify sequencer to update because animations tick on their own and sequencer needs to evaluate again
 		const bool bCreateIfMissing = false;
-		FFindOrCreateHandleResult HandleResult = FindOrCreateHandleToObject(InObject, bCreateIfMissing);
+		FFindOrCreateHandleResult HandleResult;
+		if (InObject->IsA(AActor::StaticClass()))
+		{
+			HandleResult = FindOrCreateHandleToObject(InObject, bCreateIfMissing);
+		}
+		else
+		{
+			HandleResult = FindOrCreateHandleToObject(InObject->GetTypedOuter<AActor>(), bCreateIfMissing);
+		}
+		
 		FGuid ObjectHandle = HandleResult.Handle;
 		if (ObjectHandle.IsValid())
 		{
