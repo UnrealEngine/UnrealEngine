@@ -391,6 +391,7 @@ class FMarkupBuilder
 	: public IMarkupBuilder
 {
 public:
+	virtual		~FMarkupBuilder()				= default;
 	void		BeginDocument()					{ PushDocument(); }
 	void		EndDocument()					{ PopDocument(); }
 	void		BeginStruct()					{ PushStruct(); }
@@ -931,9 +932,9 @@ const FMemberId* FStructSchemaReader::GetMemberNames() const
 
 ///////////////////////////////////////////////////////////////////////////////
 
-void FYamlBuilderDeleter::operator()(FYamlBuilder* YamlBuilder) const
+void FMarkupBuilderDeleter::operator()(FMarkupBuilder* MarkupBuilder) const
 {
-	delete YamlBuilder;
+	delete MarkupBuilder;
 }
 
 FYamlBuilderPtr MakeYamlBuilder(FUtf8Builder& StringBuilder)
@@ -1090,10 +1091,6 @@ void FYamlBuilder::PopScope()
 
 
 ///////////////////////////////////////////////////////////////////////////////
-
-FBatchPrinter::FBatchPrinter(FYamlBuilder& InMarkupBuilder, const FBatchIds& InIds)
-: FBatchPrinter(static_cast<FMarkupBuilder&>(InMarkupBuilder), InIds)
-{}
 
 FBatchPrinter::FBatchPrinter(FMarkupBuilder& InMarkupBuilder, const FBatchIds& InIds)
 : MarkupBuilder(InMarkupBuilder)
