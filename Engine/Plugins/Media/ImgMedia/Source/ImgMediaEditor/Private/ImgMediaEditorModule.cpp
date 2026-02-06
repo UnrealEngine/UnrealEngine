@@ -217,9 +217,9 @@ protected:
 				// Add menu entry.
 				if (UImgMediaSource* ImgMediaSource = Cast<UImgMediaSource>(Context->SelectedAssets[0].GetAsset()))
 				{
-					// Get path from media source.
+					// Get the full path from media source.
 					// Make sure it ends with / so it opens the directory.
-					FString InputPath = ImgMediaSource->GetSequencePath();
+					FString InputPath = ImgMediaSource->GetFullPath();
 					if (InputPath.EndsWith(TEXT("/")) == false)
 					{
 						InputPath += TEXT("/");
