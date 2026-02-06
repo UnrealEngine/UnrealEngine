@@ -905,6 +905,15 @@ TSharedPtr< SWidget > SSkeletonTree::CreateContextMenu()
 					FText::GetEmpty(),
 					FNewMenuDelegate::CreateStatic(&SSkeletonTree::CreateMenuForBoneReduction, this, LastCachedLODForPreviewMeshComponent, false)
 					);
+				
+				MenuBuilder.AddSeparator();
+				
+				MenuBuilder.AddMenuEntry(
+					LOCTEXT("SkeletonTreeBoneReductionForLOD_RemoveAllUnskinnedBones", "Remove All Unused")
+					, LOCTEXT("SkeletonTreeBoneReductionForLOD_RemoveAllUnskinnedBonesTooltip", "Remove all bones that have no vertices weighted against them from LOD 0 and below. Parent bones, and parents of parents of needed bones will be kept.")
+					, FSlateIcon()
+					, FUIAction(FExecuteAction::CreateSP(this, &SSkeletonTree::RemoveFromLOD, 0, EBoneReductionSelectionMode::AllUnusedBones, true))
+					);
 			}
 			MenuBuilder.EndSection();
 		}
@@ -1080,18 +1089,19 @@ void SSkeletonTree::OnVirtualTargetBonePicked(FName TargetBoneName, TArray<TShar
 
 void SSkeletonTree::CreateMenuForBoneReduction(FMenuBuilder& MenuBuilder, SSkeletonTree * Widget, int32 LODIndex, bool bIncludeSelected)
 {
+	const EBoneReductionSelectionMode SelectionMode = bIncludeSelected ? EBoneReductionSelectionMode::SelectedBones : EBoneReductionSelectionMode::ChildrenOfSelectedBones;
 	MenuBuilder.AddMenuEntry
 	(FText::FromString(FString::Printf(TEXT("From LOD %d and below"), LODIndex))
 		, FText::FromString(FString::Printf(TEXT("Remove Selected %s from current LOD %d and all lower LODs"), (bIncludeSelected) ? TEXT("bones") : TEXT("children"), LODIndex))
 		, FSlateIcon()
-		, FUIAction(FExecuteAction::CreateSP(Widget, &SSkeletonTree::RemoveFromLOD, LODIndex, bIncludeSelected, true))
+		, FUIAction(FExecuteAction::CreateSP(Widget, &SSkeletonTree::RemoveFromLOD, LODIndex, SelectionMode, true))
 		);
 
 	MenuBuilder.AddMenuEntry
 	(FText::FromString(FString::Printf(TEXT("From LOD %d only"), LODIndex))
 		, FText::FromString(FString::Printf(TEXT("Remove selected %s from current LOD %d only"), (bIncludeSelected) ? TEXT("bones") : TEXT("children"), LODIndex))
 		, FSlateIcon()
-		, FUIAction(FExecuteAction::CreateSP(Widget, &SSkeletonTree::RemoveFromLOD, LODIndex, bIncludeSelected, false))
+		, FUIAction(FExecuteAction::CreateSP(Widget, &SSkeletonTree::RemoveFromLOD, LODIndex, SelectionMode, false))
 		);
 }
 
@@ -1109,7 +1119,7 @@ void SSkeletonTree::SetBoneTranslationRetargetingModeRecursive(EBoneTranslationR
 	GetEditableSkeletonInternal()->SetBoneTranslationRetargetingModeRecursive(BoneNames, NewRetargetingMode);
 }
 
-void SSkeletonTree::RemoveFromLOD(int32 LODIndex, bool bIncludeSelected, bool bIncludeBelowLODs)
+void SSkeletonTree::RemoveFromLOD(int32 LODIndex, EBoneReductionSelectionMode SelectionMode, bool bIncludeBelowLODs)
 {
 	// we cant do this without a preview scene
 	if (!GetPreviewScene().IsValid())
@@ -1118,7 +1128,7 @@ void SSkeletonTree::RemoveFromLOD(int32 LODIndex, bool bIncludeSelected, bool bI
 	}
 
 	UDebugSkelMeshComponent* PreviewMeshComponent = GetPreviewScene()->GetPreviewMeshComponent();
-	USkeletalMesh *SkeletalMesh = PreviewMeshComponent->GetSkeletalMeshAsset();
+	USkeletalMesh* SkeletalMesh = PreviewMeshComponent->GetSkeletalMeshAsset();
 	if (!SkeletalMesh)
 	{
 		return;
@@ -1131,64 +1141,47 @@ void SSkeletonTree::RemoveFromLOD(int32 LODIndex, bool bIncludeSelected, bool bI
 		TArray<TSharedPtr<ISkeletonTreeItem>> SelectedItems = SkeletonTreeView->GetSelectedItems();
 		FSkeletonTreeSelection TreeSelection(SelectedItems);
 		const FReferenceSkeleton& RefSkeleton = GetEditableSkeletonInternal()->GetSkeleton().GetReferenceSkeleton();
-
+		
+		IMeshBoneReductionModule& MeshBoneReductionModule = FModuleManager::Get().LoadModuleChecked<IMeshBoneReductionModule>("MeshBoneReduction");
+		IMeshBoneReduction& MeshBoneReduction = *MeshBoneReductionModule.GetMeshBoneReductionInterface();
+		
 		TArray<FName> BonesToRemove;
+		TArray<FName> ForceKeepBones;
 
-		//Scoped post edit change
+		if (SelectionMode == EBoneReductionSelectionMode::AllUnusedBones)
 		{
-			FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkeletalMesh);
-
+			MeshBoneReduction.BuildBonesToBeRemovedUsedBySkinWeights(SkeletalMesh, ForceKeepBones, BonesToRemove);
+		}
+		else
+		{
 			for (const TSharedPtr<FSkeletonTreeBoneItem>& Item : TreeSelection.GetSelectedItems<FSkeletonTreeBoneItem>())
 			{
 				FName BoneName = Item->GetRowItemName();
 				int32 BoneIndex = RefSkeleton.FindBoneIndex(BoneName);
 				if (BoneIndex != INDEX_NONE)
 				{
-					if (bIncludeSelected)
+					if (SelectionMode == EBoneReductionSelectionMode::SelectedBones)
 					{
-						PreviewMeshComponent->GetSkeletalMeshAsset()->AddBoneToReductionSetting(LODIndex, BoneName);
 						BonesToRemove.AddUnique(BoneName);
 					}
 					else
 					{
+						// Add all child bones.
 						for (int32 ChildIndex = BoneIndex + 1; ChildIndex < RefSkeleton.GetRawBoneNum(); ++ChildIndex)
 						{
 							if (RefSkeleton.GetParentIndex(ChildIndex) == BoneIndex)
 							{
 								FName ChildBoneName = RefSkeleton.GetBoneName(ChildIndex);
-								PreviewMeshComponent->GetSkeletalMeshAsset()->AddBoneToReductionSetting(LODIndex, ChildBoneName);
 								BonesToRemove.AddUnique(ChildBoneName);
 							}
 						}
 					}
 				}
 			}
-
-			IMeshBoneReductionModule& MeshBoneReductionModule = FModuleManager::Get().LoadModuleChecked<IMeshBoneReductionModule>("MeshBoneReduction");
-			IMeshBoneReduction& MeshBoneReduction = *MeshBoneReductionModule.GetMeshBoneReductionInterface();
-			constexpr bool bCallPostEditChange = false;
-			
-			if (bIncludeBelowLODs)
-			{
-				const int32 TotalLOD = SkeletalMesh->GetLODNum();
-				for (int32 Index = LODIndex + 1; Index < TotalLOD; ++Index)
-				{
-					SkeletalMesh->AddBoneToReductionSetting(Index, BonesToRemove);
-					// We don't pass BoneNamesToRemove, as AddBoneToReductionSetting has added them to the LODInfoArray[LODIndex].BonesToRemove
-					// Which will be used by RemoveBonesFromMesh if we pass null BonesNamesToRemove (else will just remove the newly deleted bones, which is wrong)
-					MeshBoneReduction.ReduceBoneCounts(SkeletalMesh, Index, nullptr, bCallPostEditChange);
-				}
-			}
-
-			// remove from current LOD
-			// We don't pass BoneNamesToRemove, as AddBoneToReductionSetting has added them to the LODInfoArray[LODIndex].BonesToRemove
-			// Which will be used by RemoveBonesFromMesh if we pass null BonesNamesToRemove (else will just remove the newly deleted bones, which is wrong)
-			MeshBoneReduction.ReduceBoneCounts(SkeletalMesh, LODIndex, nullptr, bCallPostEditChange);
-			
-			// Ensure the mesh gets regenerated. The bone hierarchy should be a part of the DDC key, but isn't, so we forcibly update the
-			// base GUID instead.
-			SkeletalMesh->InvalidateDeriveDataCacheGUID();
 		}
+
+		MeshBoneReduction.ReduceBoneCounts(SkeletalMesh, ForceKeepBones, BonesToRemove, LODIndex, bIncludeBelowLODs);
+
 		// update UI to reflect the change
 		OnLODSwitched();
 	}

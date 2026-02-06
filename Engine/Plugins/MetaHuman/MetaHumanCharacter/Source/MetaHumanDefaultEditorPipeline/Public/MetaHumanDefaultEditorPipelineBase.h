@@ -491,6 +491,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dependencies|Skeletons", meta = (PipelineDisplay = "Advanced"))
 	TSoftObjectPtr<class USkeleton> BodySkeleton;
 
+	/** Bone count optimization. */
+	UPROPERTY(EditAnywhere, Category = "Animation", meta = (
+		PipelineDisplay = "Advanced",
+		ToolTip = "Optimizes bone counts for all generated skeletal meshes except the Body by removing bones that do not have vertices weighted against them from all LODs. The Body mesh is excluded because it serves as the driving skeletal mesh and must retain unweighted bones (such as corrective bones) so other meshes can correctly copy bone transforms from and follow it."))
+	bool bOptimizeBoneCounts = true;
+
 	/**
 	 * If enabled, the materials used in editor will be baked down to textures, so that the built
 	 * MetaHuman can use simplified materials that are faster to render.
@@ -598,6 +604,13 @@ protected:
 												  TNotNull<USkeleton*> InBaseSkeleton,
 												  const FString& InTargetFolderName,
 												  TNotNull<UObject*> InOuterForGeneratedAssets) const;
+	
+	/**
+	 * Reduce bone count of a skeletal mesh by removing bones that are not used by skin weights, while preserving manually specified bones to keep.
+	 * @param SkeletalMesh The skeletal mesh asset to optimize.
+	 * @param ExtraBonesToKeep Additional bones that must be preserved.
+	 */
+	static void OptimizeBoneCount(USkeletalMesh* SkeletalMesh, int32 LODIndex = 0, const TArray<FName>& ForceKeepBones = {});
 
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;

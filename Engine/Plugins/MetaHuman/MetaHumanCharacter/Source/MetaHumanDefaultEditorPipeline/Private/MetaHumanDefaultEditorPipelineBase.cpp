@@ -70,6 +70,7 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "MeshBoneReduction.h"
 
 #include "MetaHumanCharacterActorInterface.h"
 #include "MetaHumanRigLogicUnpackLibrary.h"
@@ -3121,6 +3122,26 @@ void UMetaHumanDefaultEditorPipelineBase::RemoveLODsIfNeeded(FMetaHumanCharacter
 			InGeneratedAssets.SynthesizedFaceTextures.Remove(EFaceTextureType::Cavity);
 		}
 	}
+}
+
+void UMetaHumanDefaultEditorPipelineBase::OptimizeBoneCount(USkeletalMesh* SkeletalMesh, int32 LODIndex, const TArray<FName>& ForceKeepBones)
+{
+	if (!SkeletalMesh)
+	{
+		return;
+	}
+
+	IMeshBoneReductionModule& MeshBoneReductionModule = FModuleManager::Get().LoadModuleChecked<IMeshBoneReductionModule>("MeshBoneReduction");
+	IMeshBoneReduction& MeshBoneReduction = *MeshBoneReductionModule.GetMeshBoneReductionInterface();
+	
+	TArray<FName> BonesToRemove;
+	MeshBoneReduction.BuildBonesToBeRemovedUsedBySkinWeights(SkeletalMesh, ForceKeepBones, BonesToRemove);
+	
+	MeshBoneReduction.ReduceBoneCounts(SkeletalMesh, ForceKeepBones, BonesToRemove, LODIndex, true);
+
+	SkeletalMesh->Modify();
+	SkeletalMesh->MarkPackageDirty();
+	SkeletalMesh->PostEditChange();
 }
 
 #undef LOCTEXT_NAMESPACE

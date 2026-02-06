@@ -129,9 +129,22 @@ public:
 
 	/** Set Bone Translation Retargeting Mode for bone selection, and their children. */
 	void SetBoneTranslationRetargetingModeRecursive(EBoneTranslationRetargetingMode::Type NewRetargetingMode);
+	
+	enum class EBoneReductionSelectionMode : uint8
+	{
+		SelectedBones,
+		ChildrenOfSelectedBones,
+		AllUnusedBones
+	};
+	void RemoveFromLOD(int32 LODIndex, EBoneReductionSelectionMode SelectionMode, bool bIncludeBelowLODs);
 
 	/** Remove the selected bones from LOD of LODIndex when using simplygon **/
-	void RemoveFromLOD(int32 LODIndex, bool bIncludeSelected, bool bIncludeBelowLODs);
+	UE_DEPRECATED(5.8, "RemoveFromLOD(int32, bool, bool) is deprecated. Use RemoveFromLOD(int32, bool, ERemoveFromLODMode).")
+	inline void RemoveFromLOD(int32 LODIndex, bool bIncludeSelected, bool bIncludeBelowLODs)
+	{
+		const EBoneReductionSelectionMode SelectionMode = bIncludeSelected ? EBoneReductionSelectionMode::SelectedBones : EBoneReductionSelectionMode::ChildrenOfSelectedBones;
+		RemoveFromLOD(LODIndex, SelectionMode, bIncludeBelowLODs);
+	}
 
 	/** Called when the preview mesh is changed - simply rebuilds the skeleton tree for the new mesh */
 	void OnLODSwitched();

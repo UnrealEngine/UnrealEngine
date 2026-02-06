@@ -297,7 +297,7 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 			UClass* ComponentClass = ActorComponent->GetClass();
 			FString ComponentName = ActorComponent->GetName();
 			ComponentName.RemoveFromEnd(UActorComponent::ComponentTemplateNameSuffix);
-
+			
 			if (ComponentName == TEXT("Face"))
 			{
 				SetSkeletalMesh(ActorComponent, AssemblyStruct->FaceMesh);
@@ -410,6 +410,13 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 			});
 	}
 
+	// Optimize bone counts for all skeletal meshes except the driving skeletal mesh (Body). This removes all bones from all
+	// LODs that do not have any vertices weighted against them. This will be done for all following skeletal meshes.
+	if (bOptimizeBoneCounts)
+	{
+		OptimizeBoneCounts(InBlueprint, ActorCDO);
+	}
+
 	// Additional modifications from extenders.	
 	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCharacterPipelineExtender::FeatureName))
 	{
@@ -430,6 +437,60 @@ bool UMetaHumanDefaultEditorPipelineLegacy::UpdateActorBlueprint(const UMetaHuma
 	FBlueprintEditorUtils::PostEditChangeBlueprintActors(InBlueprint, bComponentEditChange);
 
 	return true;
+}
+
+void UMetaHumanDefaultEditorPipelineLegacy::OptimizeBoneCounts(UBlueprint* InBlueprint, AActor* ActorCDO)
+{
+	if (!InBlueprint || !ActorCDO)
+	{
+		return;
+	}
+
+	USubobjectDataSubsystem* SubobjectDataSubsystem = USubobjectDataSubsystem::Get();
+	if (!SubobjectDataSubsystem)
+	{
+		return;
+	}
+
+	TArray<FSubobjectDataHandle> SubobjectDataHandles;
+	SubobjectDataSubsystem->GatherSubobjectData(ActorCDO, SubobjectDataHandles);
+	if (SubobjectDataHandles.IsEmpty())
+	{
+		return;
+	}
+
+	SubobjectDataHandles = TSet<FSubobjectDataHandle>(SubobjectDataHandles).Array();
+	for (const FSubobjectDataHandle& Handle : SubobjectDataHandles)
+	{
+		if (!Handle.IsValid() || !Handle.GetData())
+		{
+			continue;
+		}
+		
+		if (UActorComponent* ActorComponent = const_cast<UActorComponent*>(Handle.GetData()->GetObjectForBlueprint<UActorComponent>(InBlueprint)))
+		{
+			FString ComponentName = ActorComponent->GetName();
+			ComponentName.RemoveFromEnd(UActorComponent::ComponentTemplateNameSuffix);
+
+			// Skip the body for bone count reduction. 
+			// Body skeletons often only hold hands and feet meshes and do contain a lot of bones that do not have vertices weighted against them, like e.g.
+			// the corrective bones in the shoulder area. The body is running rig logic To drive these. We need to keep them present for our driving skeletal mesh,
+			// so that following skeletal meshes can copy the bone transforms from it. 
+			if (ComponentName == TEXT("Body"))
+			{
+				continue;
+			}
+
+			// Bone count reduction.
+			if (USkeletalMeshComponent* SkelMeshComponent = Cast<USkeletalMeshComponent>(ActorComponent))
+			{
+				if (USkeletalMesh* SkeletalMesh = SkelMeshComponent->GetSkeletalMeshAsset())
+				{
+						OptimizeBoneCount(SkeletalMesh);
+				}
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
