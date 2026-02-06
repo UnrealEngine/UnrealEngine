@@ -154,6 +154,7 @@ public:
 	 * 
 	 * @param Instance The instance that needs to be replicated
 	 * @param Params Optional configuration parameters to specify how the root object will be replicated.
+	 * @param NetFactoryId NetFactory to use for this object.
 	 * @return The NetRefHandle associated to this object if the operation succeeded.
 	 */
 	IRISCORE_API FNetRefHandle StartReplicatingRootObject(UObject* Instance, const FRootObjectReplicationParams& Params, UE::Net::FNetObjectFactoryId NetFactoryId);
@@ -161,10 +162,9 @@ public:
 	/**
 	 * Start replicating a SubObject and return a valid NetRefHandle if successful.
 	 * 
-	 * @param OwnerHandle The owner of the subobject
-	 * @param Instance The instance that needs to be replicated
-	 * @param InsertRelativeToSubObjectHandle When valid the new subobject will be inserted in the subobject replication list next to the specified handle and the wanted insertion order.
-	 * @param InsertionOrder When none will always add the new subobject at the end of the list. 
+	 * @param Instance, the object that should be replicated as a SubObject
+	 * @param Params, See FSubObjectReplicationParams for details.
+	 * @param NetFactoryId NetFactory to use for this SubObject.
 	 * @return The NetRefHandle of the subobject if successful.
 	 */
 	IRISCORE_API FNetRefHandle StartReplicatingSubObject(UObject* Instance, const FSubObjectReplicationParams& Params, UE::Net::FNetObjectFactoryId NetFactoryId);
@@ -173,8 +173,7 @@ public:
 	 * Stop replicating any type of NetObject. @see UReplicationBridge::StopReplicatingNetObject for more details.
 	 * @param Instance The instance that won't be replicated anymore
 	 * @param EndReplicationFlags Optional settings to modify the function behavior. Defaults to destroy the  instance on remote clients.
-	 * 
-	 * */
+	 */
 	IRISCORE_API void StopReplicatingNetObject(UObject* Instance, EEndReplicationFlags EndReplicationFlags = EEndReplicationFlags::Destroy);
 
 	/** 
@@ -333,11 +332,22 @@ public:
 
 	struct FSubObjectReplicationParams
 	{
-		/** The root object that the subobject will be attached to*/
+		/** The root object that the subobject will be attached to */
 		FNetRefHandle RootObjectHandle;
 
-		/** Optional handle to another subobject indicating where in the subobject list we inserted */
+		/**
+		 * Optional handle to another parent subobject sharing the same Root, if set, the added subobject will replicate as a child to the specified 
+		 * parent and be subject to any conditionals applied to the parent. If not set, the RootObjectHandle will be used instead.
+		 */
+		FNetRefHandle ParentSubObjectHandle;
+
+		/** Optional handle to another subobject, used in combination with InsertionOrder to provide control over replication order for subobjects sharing the same Parent (Root or specified Parent). */
 		FNetRefHandle InsertRelativeToSubObjectHandle; 
+
+		/** Specify if child subobjects added to this SubObject should replicate before or after the parent. Note: Root always replicate before SubObjects.
+		 * This mostly exists to allow ActorComponents to keep old behavior where they always replicated SubObjects before the component itself.
+		 */
+		UE::Net::EChildSubObjectsReplicationOrder ChildSubObjectsReplicationOrder = UE::Net::EChildSubObjectsReplicationOrder::AfterParent;
 
 		/** Optional enum to select where in the list this subobject will be inserted */
 		UE::Net::ESubObjectInsertionOrder InsertionOrder = UE::Net::ESubObjectInsertionOrder::None;

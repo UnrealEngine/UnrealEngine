@@ -891,7 +891,11 @@ UE_NET_TEST_FIXTURE(FTestConditionalsFixture, HierarchicalSubObjectIsNotReplicat
 	// Spawn object + subobjects on server
 	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0, 0);
 	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
-	UTestReplicatedIrisObject* ServerSubSubObject = Server->CreateSubObject<UTestReplicatedIrisObject>(ServerObject->NetRefHandle, ServerSubObject->NetRefHandle, ESubObjectInsertionOrder::ReplicateWith);
+	UTestReplicatedIrisObject* ServerSubSubObject = Server->CreateSubObjectWithParams<UTestReplicatedIrisObject>(
+		{ 
+			.RootObjectHandle = ServerObject->NetRefHandle, 
+			.ParentSubObjectHandle = ServerSubObject->NetRefHandle,
+		});
 
 	// Set condition to only replicate if root is the owning connection
 	Server->ReplicationBridge->SetSubObjectNetCondition(ServerSubObject->NetRefHandle, ELifetimeCondition::COND_SkipOwner);
@@ -956,6 +960,44 @@ UE_NET_TEST_FIXTURE(FTestConditionalsFixture, HierarchicalSubObjectIsNotReplicat
 		UE_NET_ASSERT_NE(ClientSubSubObject, nullptr);
 	}
 
+}
+
+UE_NET_TEST_FIXTURE(FTestConditionalsFixture, SubObjectWithCustomOrderGetsCorrectConditional)
+{
+	// Add client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object + subobjects on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(0, 0);
+	UTestReplicatedIrisObject* ServerSubObject0 = Server->CreateSubObject(ServerObject->NetRefHandle, 0, 0);
+	// Set condition on first subobject to not replicate
+	Server->ReplicationBridge->SetSubObjectNetCondition(ServerSubObject0->NetRefHandle, ELifetimeCondition::COND_Never);
+
+	// Add another subobject
+	UTestReplicatedIrisObject* ServerSubObject1 = Server->CreateSubObjectWithParams<UTestReplicatedIrisObject>(
+		{ 
+			.RootObjectHandle = ServerObject->NetRefHandle, 
+			.InsertionOrder = ESubObjectInsertionOrder::InsertAtStart
+		});
+
+	// Set some values
+	ServerSubObject0->IntA = 1; 
+	ServerSubObject1->IntA = 2; 
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+	
+	// Object should have been created on the client
+	const UTestReplicatedIrisObject* ClientObject = Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle));
+	UE_NET_ASSERT_NE(ClientObject, nullptr);
+
+	// SubObject0 should not have been created, 
+	const UTestReplicatedIrisObject* ClientSubObject0 = Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject0->NetRefHandle));
+	UE_NET_ASSERT_EQ(ClientSubObject0, nullptr);
+
+	// SubObject1 should have been created, 
+	const UTestReplicatedIrisObject* ClientSubObject1 = Cast<UTestReplicatedIrisObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject1->NetRefHandle));
+	UE_NET_ASSERT_NE(ClientSubObject1, nullptr);	
 }
 
 UE_NET_TEST_FIXTURE(FTestConditionalsFixture, NoneIsReplicated)

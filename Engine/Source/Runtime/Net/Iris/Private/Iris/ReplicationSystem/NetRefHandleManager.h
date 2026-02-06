@@ -50,11 +50,12 @@ typedef uint32 FInternalNetRefIndex;
 enum class EAddSubObjectFlags : uint32
 {
 	None = 0U,
-	ReplicateWithSubObject = 1U,
-	/** Insert the subject at the start of the list */
-	InsertAtStart = ReplicateWithSubObject << 1U, 
-	/** Insert at the start of the list or right after the relative handle if one is set */
+	/** Insert the subject at the start of the parents list */
+	InsertAtStart = 1U, 
+	/** Insert at the start of the parents list or right after the relative handle if one is set */
 	InsertAtStartOrAfterOther = InsertAtStart << 1U,
+	/** If set, children of this SubObject will replicate after the parent */
+	ReplicateChildSubObjectsAfterParent  = InsertAtStartOrAfterOther << 1U,
 };
 ENUM_CLASS_FLAGS(EAddSubObjectFlags);
 
@@ -120,6 +121,8 @@ public:
 		/** Subobjects only: Internal index of the ParentObject of this subobject */
 		FInternalNetRefIndex SubObjectParentIndex = InvalidInternalIndex;
 
+		/** SubObjects only: Determine if child subobjects should replicate before or after parent */
+		uint16 bReplicateChildSubObjectsAfterParent : 1U = 0;
 		uint16 bShouldPropagateChangedStates : 1U = 0;
 		uint16 bTearOff : 1U = 0;
 		uint16 bFlush : 1U = 0;
@@ -306,8 +309,8 @@ public:
 	const FNetBitArray& GetSubObjectInternalIndices() const { return SubObjectInternalIndices; }
 	const FNetBitArrayView GetSubObjectInternalIndicesView() const { return MakeNetBitArrayView(SubObjectInternalIndices); }
 
-	bool AddSubObject(FNetRefHandle RootObjectHandle, FNetRefHandle SubObjectHandle, FNetRefHandle RelativeOtherSubObjectHandle, EAddSubObjectFlags Flags = EAddSubObjectFlags::None);
-	bool AddSubObject(FNetRefHandle RootObjectHandle, FNetRefHandle SubObjectHandle, EAddSubObjectFlags Flags = EAddSubObjectFlags::None);
+	bool AddSubObject(FNetRefHandle ParentObjectHandle, FNetRefHandle SubObjectHandle, FNetRefHandle RelativeOtherSubObjectHandle, EAddSubObjectFlags Flags = EAddSubObjectFlags::None);
+	bool AddSubObject(FNetRefHandle ParentObjectHandle, FNetRefHandle SubObjectHandle, EAddSubObjectFlags Flags = EAddSubObjectFlags::None);
 	void RemoveSubObject(FNetRefHandle SubObjectHandle);
 	
 	FNetRefHandle GetRootObjectOfAnyObject(FNetRefHandle NetRefHandle) const;
@@ -497,7 +500,7 @@ private:
 	// Get the next free internal index, returns InvalidInternalIndex if a free one cannot be found
 	FInternalNetRefIndex GetNextFreeInternalIndex() const;
 
-	bool InternalAddSubObject(FInternalNetRefIndex RootObjectInternalIndex, FInternalNetRefIndex SubObjectInternalIndex, FInternalNetRefIndex RelativeOtherSubObjectInternalIndex, EAddSubObjectFlags Flags);
+	bool InternalAddSubObject(FInternalNetRefIndex RootObjectInternalIndex, FInternalNetRefIndex ParentSubObjectInternalIndex, FInternalNetRefIndex SubObjectInternalIndex, FInternalNetRefIndex RelativeOtherSubObjectInternalIndex, EAddSubObjectFlags Flags);
 
 	inline void SetIsSubObject(FInternalNetRefIndex InternalIndex, bool IsSubObject) { SubObjectInternalIndices.SetBitValue(InternalIndex, IsSubObject); }
 	void InternalRemoveSubObject(FInternalNetRefIndex RootObjectInternalIndex, FInternalNetRefIndex SubObjectInternalIndex, bool bRemoveFromSubObjectArray = true);
@@ -756,7 +759,13 @@ TArrayView<const FInternalNetRefIndex> FNetRefHandleManager::GetSubObjects(FInte
 
 bool FNetRefHandleManager::GetChildSubObjects(FInternalNetRefIndex OwnerIndex, FChildSubObjectsInfo& OutInfo) const
 {
-	return SubObjects.GetChildSubObjects(OwnerIndex, OutInfo);
+	if (!SubObjects.GetChildSubObjects(OwnerIndex, OutInfo) || OutInfo.NumSubObjects == 0U)
+	{
+		return false;
+	}
+
+	OutInfo.bReplicateChildSubObjectsAfterParent = GetReplicatedObjectDataNoCheck(OwnerIndex).bReplicateChildSubObjectsAfterParent;
+	return true;
 }
 
 TArrayView<const FInternalNetRefIndex> FNetRefHandleManager::GetChildSubObjects(FInternalNetRefIndex OwnerIndex) const

@@ -919,13 +919,13 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingSubObject(UObje
 
 	const FInternalNetRefIndex RootObjectIndex = LocalNetRefHandleManager.GetInternalIndex(Params.RootObjectHandle);
 
-	if (!ensureMsgf(!Instance->IsTemplate(), TEXT("Iris cannot replicate subobject %s owned by %s because it's an %s"), 
+	if (!ensureMsgf(!Instance->IsTemplate(), TEXT("Iris cannot replicate subobject %s with root %s because it's an %s"), 
 		*GetNameSafe(Instance), *GetNameSafe(LocalNetRefHandleManager.GetReplicatedObjectInstance(RootObjectIndex)), Instance->HasAnyFlags(RF_ArchetypeObject)?TEXT("Archetype"):TEXT("DefaultObject")))
 	{
 		return FNetRefHandle::GetInvalid();
 	}
 
-	if (!ensureMsgf(IsReplicatedHandle(Params.RootObjectHandle), TEXT("Owner %s (%s) must be replicated for subobject %s to replicate."), 
+	if (!ensureMsgf(IsReplicatedHandle(Params.RootObjectHandle), TEXT("Root %s (%s) must be replicated for subobject %s to replicate."), 
 		*GetNameSafe(LocalNetRefHandleManager.GetReplicatedObjectInstance(RootObjectIndex)), *Params.RootObjectHandle.ToString(), *GetNameSafe(Instance)))
 	{
 		return FNetRefHandle::GetInvalid();
@@ -933,9 +933,19 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingSubObject(UObje
 
 	if (!LocalNetRefHandleManager.IsScopableIndex(RootObjectIndex))
 	{
-		UE_LOG_OBJECTREPLICATIONBRIDGE(Warning, TEXT("Owner %s (%s) must be in scope for subobject %s to replicate."), 
+		UE_LOG_OBJECTREPLICATIONBRIDGE(Warning, TEXT("Root %s (%s) must be in scope for subobject %s to replicate."), 
 			*GetNameSafe(LocalNetRefHandleManager.GetReplicatedObjectInstance(RootObjectIndex)), *Params.RootObjectHandle.ToString(), *GetNameSafe(Instance))
 		return FNetRefHandle::GetInvalid();
+	}
+
+	// Verify that ParentSubObjectHandle is valid if specified
+	if (Params.ParentSubObjectHandle.IsValid() && (Params.ParentSubObjectHandle != Params.RootObjectHandle))
+	{		
+		if (!ensureMsgf(NetRefHandleManager->GetRootObjectOfSubObject(Params.ParentSubObjectHandle) == Params.RootObjectHandle, TEXT("ParentSubObjectHandle %s must be a replicated subobject with same RootObjectHandle %s. Trying to add subobject: %s"), 
+			*LocalNetRefHandleManager.PrintObjectFromNetRefHandle(Params.ParentSubObjectHandle), *LocalNetRefHandleManager.PrintObjectFromNetRefHandle(Params.RootObjectHandle), *GetNameSafe(Instance)))
+		{
+			return FNetRefHandle::GetInvalid();
+		}
 	}
 
 	// Pre-registering subobjects is not supported
@@ -972,9 +982,18 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingSubObject(UObje
 	}
 
 	// Add subobject
-	InternalAddSubObject(Params.RootObjectHandle, SubObjectRefHandle, Params.InsertRelativeToSubObjectHandle, Params.InsertionOrder);
-
-	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("StartReplicatingSubObject Added %s RelativeToSubObjectHandle %s"), *PrintObjectFromNetRefHandle(SubObjectRefHandle), *PrintObjectFromNetRefHandle(Params.InsertRelativeToSubObjectHandle));
+	{
+		if (Params.ParentSubObjectHandle.IsValid() && Params.ParentSubObjectHandle != Params.RootObjectHandle)
+		{
+			InternalAddSubObject(Params.ParentSubObjectHandle, SubObjectRefHandle, Params.InsertRelativeToSubObjectHandle, Params.InsertionOrder, Params.ChildSubObjectsReplicationOrder);
+			UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("StartReplicatingChildSubObject Added %s RelativeToSubObjectHandle %s"), *PrintObjectFromNetRefHandle(SubObjectRefHandle), *PrintObjectFromNetRefHandle(Params.InsertRelativeToSubObjectHandle));
+		}
+		else
+		{
+			InternalAddSubObject(Params.RootObjectHandle, SubObjectRefHandle, Params.InsertRelativeToSubObjectHandle, Params.InsertionOrder, Params.ChildSubObjectsReplicationOrder);
+			UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("StartReplicatingSubObject Added %s RelativeToSubObjectHandle %s"), *PrintObjectFromNetRefHandle(SubObjectRefHandle), *PrintObjectFromNetRefHandle(Params.InsertRelativeToSubObjectHandle));
+		}
+	}
 
 	// SubObjects should always poll with owner
 	SetPollWithObject(Params.RootObjectHandle, SubObjectRefHandle);

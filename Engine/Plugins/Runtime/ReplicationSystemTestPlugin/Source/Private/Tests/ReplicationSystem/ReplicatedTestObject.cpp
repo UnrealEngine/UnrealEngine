@@ -82,12 +82,12 @@ UE::Net::FNetRefHandle UReplicatedTestObjectBridge::BeginReplication(UReplicated
 	return Handle;
 }
 
-UE::Net::FNetRefHandle UReplicatedTestObjectBridge::BeginReplication(FNetRefHandle OwnerHandle, UReplicatedTestObject* SubObjectInstance, FNetRefHandle InsertRelativeToSubObjectHandle, UE::Net::ESubObjectInsertionOrder InsertionOrder)
+UE::Net::FNetRefHandle UReplicatedTestObjectBridge::BeginReplication(FNetRefHandle OwnerHandle, UReplicatedTestObject* SubObjectInstance)
 {
 	check(OwnerHandle.IsValid());
 
 	// Create NetRefHandle for the registered fragments
-	const FSubObjectReplicationParams Params { .RootObjectHandle = OwnerHandle, .InsertRelativeToSubObjectHandle = InsertRelativeToSubObjectHandle, .InsertionOrder = InsertionOrder };
+	const FSubObjectReplicationParams Params { .RootObjectHandle = OwnerHandle };
 	FNetRefHandle Handle = Super::StartReplicatingSubObject(SubObjectInstance, Params, ReplicatedObjectFactoryId);
 
 	if (Handle.IsValid())
@@ -98,6 +98,23 @@ UE::Net::FNetRefHandle UReplicatedTestObjectBridge::BeginReplication(FNetRefHand
 	}
 	
 	return Handle;
+}
+
+UE::Net::FNetRefHandle UReplicatedTestObjectBridge::BeginReplication(UReplicatedTestObject* SubObjectInstance, const FSubObjectReplicationParams& Params)
+{
+	check(Params.RootObjectHandle.IsValid());
+
+	// Create NetRefHandle for the registered fragments
+	FNetRefHandle Handle = Super::StartReplicatingSubObject(SubObjectInstance, Params, ReplicatedObjectFactoryId);
+
+	if (Handle.IsValid())
+	{
+		// This is optional but typically we want to cache at least the NetRefHandle in the game instance to avoid doing map lookups to find it
+		SubObjectInstance->NetRefHandle = Handle;
+		SubObjectInstance->bIsSubObject = true;
+	}
+	
+	return Handle;	
 }
 
 void UReplicatedTestObjectBridge::EndReplication(UReplicatedTestObject* Instance, EEndReplicationFlags Flags)

@@ -22,6 +22,7 @@ struct FChildSubObjectsInfo
 	const FInternalNetRefIndex* ChildSubObjects = nullptr;
 	const FLifeTimeConditionStorage* SubObjectLifeTimeConditions = nullptr;
 	uint32 NumSubObjects = 0U;
+	bool bReplicateChildSubObjectsAfterParent = true;
 };
 
 struct FDependentObjectInfo

@@ -98,12 +98,20 @@ namespace UE::Net
 	enum class ESubObjectInsertionOrder : uint8
 	{
 		None,
-		/** Insert the subobject so it will replicate before the other subobject. */
-		ReplicateWith,
-		/** Insert the subobject at the start of the list so it can be created and replicated first */
+		/** DEPRECATED: Specify ParentSubObject in SubObjectReplicationParams instead. See FSubObjectReplicationParams for details. */
+		ReplicateWith UE_DEPRECATED(5.8, "Specify ParentSubObject in SubObjectReplicationParams instead. See FSubObjectReplicationParams for details."),
+		/** Insert the subobject at the start of the parents list of subobjeccts so it can be created and replicated first */
 		InsertAtStart,
-		/** Insert at the start of the list or right after the relative handle if one is set */
+		/** Insert at the start of the parents list of subobjects or right after the relative handle if one is set */
 		InsertAtStartOrAfterOther,
+	};
+
+	enum class EChildSubObjectsReplicationOrder : uint8
+	{
+		/** Child subobjects will replicate before the parent */
+		BeforeParent,
+		/** Child subobjects will replicate after the parent */
+		AfterParent,
 	};
 
 } // end namespace UE::Net
@@ -226,8 +234,12 @@ protected:
 	/** Destroy the handle and all internal book keeping associated with it. */
 	IRISCORE_API void InternalDestroyNetObject(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex);
 	
-	/** Add SubObjectHandle as SubObject to OwnerHandle. */
-	IRISCORE_API void InternalAddSubObject(FNetRefHandle OwnerHandle, FNetRefHandle SubObjectHandle, FNetRefHandle InsertRelativeToSubObjectHandle, UE::Net::ESubObjectInsertionOrder InsertionOrder);
+	/**
+	 * Add SubObjectHandle as SubObject to ParentHandle. If the ParentHandle is a SubObject itself the SubObject will be share the same RootObject but will be subjects to the Parents conditionals.
+	 * InsertRelativeToSubObjectHandle and InsertionOrder applies to the order of child subobjects of the parent.
+	 * ChildSubObjectsReplicationOrder specified so if a parents childsubobjects replicate before or after the parent itself.
+	 */
+	IRISCORE_API void InternalAddSubObject(FNetRefHandle ParentHandle, FNetRefHandle SubObjectHandle, FNetRefHandle InsertRelativeToSubObjectHandle, UE::Net::ESubObjectInsertionOrder InsertionOrder, UE::Net::EChildSubObjectsReplicationOrder ChildSubObjectsReplicationOrder);
 
 	/** 
 	 * Restart/cancel pending async stop replication.

@@ -556,7 +556,7 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestSubObjectDefa
 	UE_NET_ASSERT_GT(ClientSubObject2->LastRepOrderCounter, ClientSubObject1->LastRepOrderCounter);
 }
 
-UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestSubObjectSpecifiedReplicationOrder)
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestSubObjectReplicationOrderWithChildSubObjectsReplicatingBeforeParent)
 {
 	// Add a client
 	FReplicationSystemTestClient* Client = CreateClient();
@@ -564,12 +564,70 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestSubObjectSpec
 	// Spawn object on server
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
 
-	// Spawn some subobjects
-	UReplicatedSubObjectOrderObject* ServerSubObject0 = Server->CreateSubObject<UReplicatedSubObjectOrderObject>(ServerObject->NetRefHandle);
-	// Specify Subobject1 to replicate with SubObject0, which means that it will replicate before Subobjet0 is replicated
-	UReplicatedSubObjectOrderObject* ServerSubObject1 = Server->CreateSubObject<UReplicatedSubObjectOrderObject>(ServerObject->NetRefHandle, ServerSubObject0->NetRefHandle, UE::Net::ESubObjectInsertionOrder::ReplicateWith);
-	// Specify SubObect 2 to replicate with no specific order (it will be added to the owner and thus replicate last)
-	UReplicatedSubObjectOrderObject* ServerSubObject2 = Server->CreateSubObject<UReplicatedSubObjectOrderObject>(ServerObject->NetRefHandle, ServerSubObject1->NetRefHandle, UE::Net::ESubObjectInsertionOrder::None);
+	// Spawn subobject set to replicate its child subobjects before the parent
+	UReplicatedSubObjectOrderObject* ServerSubObject0 = Server->CreateSubObjectWithParams<UReplicatedSubObjectOrderObject>(
+		{
+			.RootObjectHandle = ServerObject->NetRefHandle,
+			.ChildSubObjectsReplicationOrder = EChildSubObjectsReplicationOrder::BeforeParent,
+		});
+
+	// Specify Subobject1 to replicate with SubObject0 as its parent, and since SubObject0 is set to replicate children before itself we expect this to be reflected in the order.
+	UReplicatedSubObjectOrderObject* ServerSubObject1 = Server->CreateSubObjectWithParams<UReplicatedSubObjectOrderObject>(
+		{
+			.RootObjectHandle = ServerObject->NetRefHandle,
+			.ParentSubObjectHandle = ServerSubObject0->NetRefHandle
+		});
+
+	// Create SubObject 2 to replicate with no specific order (it will be added Last in the root list and thus replicate last.)
+	UReplicatedSubObjectOrderObject* ServerSubObject2 = Server->CreateSubObjectWithParams<UReplicatedSubObjectOrderObject>(
+		{
+			.RootObjectHandle = ServerObject->NetRefHandle,
+		});
+
+	UReplicatedSubObjectOrderObject::RepOrderCounter = 0U;
+
+	// Send and deliver packet
+	Server->UpdateAndSend({Client});
+
+	// Verify that objects have replicated
+	UReplicatedSubObjectOrderObject* ClientSubObject0 = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject0->NetRefHandle));
+	UReplicatedSubObjectOrderObject* ClientSubObject1 = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject1->NetRefHandle));
+	UReplicatedSubObjectOrderObject* ClientSubObject2 = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject2->NetRefHandle));
+
+	UE_NET_ASSERT_NE(ClientSubObject0, nullptr);
+	UE_NET_ASSERT_NE(ClientSubObject1, nullptr);
+	UE_NET_ASSERT_NE(ClientSubObject2, nullptr);
+
+	// Verify that they have replicated in expected order setup earlier
+	UE_NET_ASSERT_EQ(ClientSubObject1->LastRepOrderCounter, 1U);
+	UE_NET_ASSERT_EQ(ClientSubObject0->LastRepOrderCounter, 2U);
+	UE_NET_ASSERT_EQ(ClientSubObject2->LastRepOrderCounter, 3U);
+}
+
+UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestSubObjectReplicationOrderWithChildSubObjectsReplicatingAfterParent)
+{
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn object on server
+	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
+
+	// Spawn subobject set to replicate its child subobjects after the parent
+	UReplicatedSubObjectOrderObject* ServerSubObject0 = Server->CreateSubObjectWithParams<UReplicatedSubObjectOrderObject>(
+		{
+			.RootObjectHandle = ServerObject->NetRefHandle,
+			.ChildSubObjectsReplicationOrder = EChildSubObjectsReplicationOrder::AfterParent,
+		});
+
+	// Specify Subobject1 to replicate with SubObject0 as its parent, and since SubObject0 is set to replicate children after itself we expect this to be reflected in the order.
+	UReplicatedSubObjectOrderObject* ServerSubObject1 = Server->CreateSubObjectWithParams<UReplicatedSubObjectOrderObject>(
+		{
+			.RootObjectHandle = ServerObject->NetRefHandle, 
+			.ParentSubObjectHandle = ServerSubObject0->NetRefHandle, 
+		});
+
+	// Specify SubObect 2 to replicate with no specific order (it will be added to the root list and thus replicate last)
+	UReplicatedSubObjectOrderObject* ServerSubObject2 = Server->CreateSubObject<UReplicatedSubObjectOrderObject>(ServerObject->NetRefHandle);
 
 	UReplicatedSubObjectOrderObject::RepOrderCounter = 0U;
 
@@ -588,11 +646,10 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestSubObjectSpec
 	UE_NET_ASSERT_NE(ClientSubObject2, nullptr);
 
 	// Verify that they have replicated in expected order setup earlier
-	UE_NET_ASSERT_EQ(ClientSubObject1->LastRepOrderCounter, 1U);
-	UE_NET_ASSERT_EQ(ClientSubObject0->LastRepOrderCounter, 2U);
+	UE_NET_ASSERT_EQ(ClientSubObject0->LastRepOrderCounter, 1U);
+	UE_NET_ASSERT_EQ(ClientSubObject1->LastRepOrderCounter, 2U);
 	UE_NET_ASSERT_EQ(ClientSubObject2->LastRepOrderCounter, 3U);
 }
-
 
 UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestSubObjectInsertAtStart)
 {
@@ -603,13 +660,33 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestSubObjectInse
 	UReplicatedObjectTestSubObjectCreationOrder* ServerObject = Server->CreateObject<UReplicatedObjectTestSubObjectCreationOrder>();
 
 	// Spawn a subobject
-	UReplicatedSubObjectOrderObject* ServerSubObject0 = Server->CreateSubObject<UReplicatedSubObjectOrderObject>(ServerObject->NetRefHandle);
+	UReplicatedSubObjectOrderObject* ServerSubObject0 = Server->CreateSubObjectWithParams<UReplicatedSubObjectOrderObject>(
+		{
+			.RootObjectHandle = ServerObject->NetRefHandle,
+			.ChildSubObjectsReplicationOrder = EChildSubObjectsReplicationOrder::AfterParent,
+		});
 	
-	// Spawn a subobject and make it replicate before SubObject0
-	UReplicatedSubObjectOrderObject* ServerSubObject1 = Server->CreateSubObject<UReplicatedSubObjectOrderObject>(ServerObject->NetRefHandle, ServerSubObject0->NetRefHandle, UE::Net::ESubObjectInsertionOrder::ReplicateWith);
-	
-	// Spawn a subobject and make it replicate first
-	UReplicatedSubObjectOrderObject* ServerSubObject2 = Server->CreateSubObject<UReplicatedSubObjectOrderObject>(ServerObject->NetRefHandle, FNetRefHandle::GetInvalid(), UE::Net::ESubObjectInsertionOrder::InsertAtStart);
+	// Spawn a subobject and make it replicate as a child to SubObject0,
+	UReplicatedSubObjectOrderObject* ServerSubObject1 = Server->CreateSubObjectWithParams<UReplicatedSubObjectOrderObject>(
+		{
+			.RootObjectHandle = ServerObject->NetRefHandle,
+			.ParentSubObjectHandle = ServerSubObject0->NetRefHandle, 
+		});
+
+	// Spawn a subobject and make it replicate as a child to SubObbject0 but before ServerSubObject1
+	UReplicatedSubObjectOrderObject* ServerSubObject2 = Server->CreateSubObjectWithParams<UReplicatedSubObjectOrderObject>(
+		{
+			.RootObjectHandle = ServerObject->NetRefHandle,
+			.ParentSubObjectHandle = ServerSubObject0->NetRefHandle, 
+			.InsertionOrder = UE::Net::ESubObjectInsertionOrder::InsertAtStart
+		});
+
+	// Spawn a subobject and make it replicate first of all subobjects 
+	UReplicatedSubObjectOrderObject* ServerSubObject3 = Server->CreateSubObjectWithParams<UReplicatedSubObjectOrderObject>(
+		{
+			.RootObjectHandle = ServerObject->NetRefHandle, 
+			.InsertionOrder = UE::Net::ESubObjectInsertionOrder::InsertAtStart
+		});
 
 	UReplicatedSubObjectOrderObject::RepOrderCounter = 0U;
 
@@ -620,21 +697,25 @@ UE_NET_TEST_FIXTURE(FReplicationSystemServerClientTestFixture, TestSubObjectInse
 	UReplicatedSubObjectOrderObject* ClientSubObject0 = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject0->NetRefHandle));
 	UReplicatedSubObjectOrderObject* ClientSubObject1 = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject1->NetRefHandle));
 	UReplicatedSubObjectOrderObject* ClientSubObject2 = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject2->NetRefHandle));
+	UReplicatedSubObjectOrderObject* ClientSubObject3 = Cast<UReplicatedSubObjectOrderObject>(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject3->NetRefHandle));
 
 	UE_NET_ASSERT_NE(ClientSubObject0, nullptr);
 	UE_NET_ASSERT_NE(ClientSubObject1, nullptr);
 	UE_NET_ASSERT_NE(ClientSubObject2, nullptr);
 
 	// Verify that they were created in the expected order
-	UE_NET_ASSERT_EQ(ClientSubObject2->CreationOrder, 1);
-	UE_NET_ASSERT_EQ(ClientSubObject1->CreationOrder, 2);
-	UE_NET_ASSERT_EQ(ClientSubObject0->CreationOrder, 3);
+	UE_NET_ASSERT_EQ(ClientSubObject3->CreationOrder, 1);
+	UE_NET_ASSERT_EQ(ClientSubObject0->CreationOrder, 2);
+	UE_NET_ASSERT_EQ(ClientSubObject2->CreationOrder, 3);
+	UE_NET_ASSERT_EQ(ClientSubObject1->CreationOrder, 4);
 
 	// Verify that they have replicated in the expected order
-	UE_NET_ASSERT_EQ(ClientSubObject2->LastRepOrderCounter, 1U);
-	UE_NET_ASSERT_EQ(ClientSubObject1->LastRepOrderCounter, 2U);
-	UE_NET_ASSERT_EQ(ClientSubObject0->LastRepOrderCounter, 3U);
+	UE_NET_ASSERT_EQ(ClientSubObject3->LastRepOrderCounter, 1U);
+	UE_NET_ASSERT_EQ(ClientSubObject0->LastRepOrderCounter, 2U);
+	UE_NET_ASSERT_EQ(ClientSubObject2->LastRepOrderCounter, 3U);
+	UE_NET_ASSERT_EQ(ClientSubObject1->LastRepOrderCounter, 4U);
 }
+
 
 class FTestNetTokensFixture : public FReplicationSystemServerClientTestFixture
 {

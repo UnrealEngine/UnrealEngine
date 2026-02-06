@@ -575,73 +575,117 @@ void FReplicationConditionals::Update()
 	}
 }
 
-void FReplicationConditionals::GetChildSubObjectsToReplicate(uint32 ReplicatingConnectionId, const FConditionalsMask& LifetimeConditionals,  const FInternalNetRefIndex ParentObjectIndex, FSubObjectsToReplicateArray& OutSubObjectsToReplicate) const
+void FReplicationConditionals::GetChildSubObjectsToReplicate(uint32 ReplicatingConnectionId, const FConditionalsMask& LifetimeConditionals,  const FInternalNetRefIndex ParentObjectIndex, const FChildSubObjectsInfo& SubObjectsInfo, FSubObjectsToReplicateArray& OutSubObjectsToReplicate) const
 {
-	// To mimic old system we use a weird replication order based on hierarchy, SubSubObjects are replicated before the parent
-	FChildSubObjectsInfo SubObjectsInfo;
-	if (NetRefHandleManager->GetChildSubObjects(ParentObjectIndex, SubObjectsInfo))
+	if (SubObjectsInfo.SubObjectLifeTimeConditions == nullptr)
 	{
-		if (SubObjectsInfo.SubObjectLifeTimeConditions == nullptr)
+		for (uint32 ArrayIndex = 0; ArrayIndex < SubObjectsInfo.NumSubObjects; ++ArrayIndex)
 		{
-			for (uint32 ArrayIndex = 0; ArrayIndex < SubObjectsInfo.NumSubObjects; ++ArrayIndex)
-			{
-				FInternalNetRefIndex SubObjectIndex = SubObjectsInfo.ChildSubObjects[ArrayIndex];
-				GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, OutSubObjectsToReplicate);
-				OutSubObjectsToReplicate.Add(SubObjectIndex);
-			}
-		}
-		else
-		{
-			// Append child subobjects that fulfill the condition
-			for (uint32 ArrayIndex = 0; ArrayIndex < SubObjectsInfo.NumSubObjects; ++ArrayIndex)
-			{
-				const FInternalNetRefIndex SubObjectIndex = SubObjectsInfo.ChildSubObjects[ArrayIndex];
-				const ELifetimeCondition LifeTimeCondition = (ELifetimeCondition)SubObjectsInfo.SubObjectLifeTimeConditions[ArrayIndex];
-				if (LifeTimeCondition == COND_NetGroup)
-				{
-					bool bShouldReplicateSubObject = false;
-					//TArray<FNetObjectGroupHandle> GroupsMemberOf;
-					//NetObjectGroups->GetGroupHandlesOfNetObject(SubObjectIndex, GroupsMemberOf);
-					// 
-					 const TArrayView<const FNetObjectGroupHandle::FGroupIndexType> GroupIndexes = NetObjectGroups->GetGroupIndexesOfNetObject(SubObjectIndex);
-					for (const FNetObjectGroupHandle::FGroupIndexType GroupIndex : GroupIndexes)
-					{
-						const FNetObjectGroupHandle NetGroup = NetObjectGroups->GetHandleFromIndex(GroupIndex);
+			FInternalNetRefIndex SubObjectIndex = SubObjectsInfo.ChildSubObjects[ArrayIndex];
 
-						if (NetGroup.IsNetGroupOwnerNetObjectGroup())
-						{
-							bShouldReplicateSubObject = LifetimeConditionals.IsConditionEnabled(COND_OwnerOnly);
-						}
-						else if (NetGroup.IsNetGroupReplayNetObjectGroup())
-						{
-							bShouldReplicateSubObject = LifetimeConditionals.IsConditionEnabled(COND_ReplayOnly);
-						}
-						else
-						{
-							ENetFilterStatus ReplicationStatus = ENetFilterStatus::Disallow;
-							ensureMsgf(ReplicationFiltering->GetSubObjectFilterStatus(NetGroup, ReplicatingConnectionId, ReplicationStatus), TEXT("FReplicationConditionals::GetChildSubObjectsToReplicat Trying to filter with group %u that is not a SubObjectFilterGroup"), NetGroup.GetGroupIndex());
-							bShouldReplicateSubObject = ReplicationStatus != ENetFilterStatus::Disallow;
-						}
-						
-						if (bShouldReplicateSubObject)
-						{
-							GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, OutSubObjectsToReplicate);
-							OutSubObjectsToReplicate.Add(SubObjectIndex);
-							break;
-						}
-					}
-
-					UE_CLOG(!bShouldReplicateSubObject, LogIrisConditionals, VeryVerbose, TEXT("%s Filtered out by COND_NetGroup"), *NetRefHandleManager->PrintObjectFromIndex(SubObjectIndex));
-				}
-				else if (LifetimeConditionals.IsConditionEnabled(LifeTimeCondition))
+			FChildSubObjectsInfo ChildSubObjectsInfo;
+			if (NetRefHandleManager->GetChildSubObjects(SubObjectIndex, ChildSubObjectsInfo))
+			{
+				// If SubObject has ChildSubObjects we need to consider replication order.
+				if (ChildSubObjectsInfo.bReplicateChildSubObjectsAfterParent)
 				{
-					GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, OutSubObjectsToReplicate);
 					OutSubObjectsToReplicate.Add(SubObjectIndex);
+					GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, ChildSubObjectsInfo, OutSubObjectsToReplicate);
 				}
 				else
 				{
-					UE_LOG(LogIrisConditionals, VeryVerbose, TEXT("%s Filtered out by %s"), *NetRefHandleManager->PrintObjectFromIndex(SubObjectIndex), *UEnum::GetValueAsString(LifeTimeCondition));
+					GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, ChildSubObjectsInfo, OutSubObjectsToReplicate);
+					OutSubObjectsToReplicate.Add(SubObjectIndex);
 				}
+			}
+			else
+			{
+				OutSubObjectsToReplicate.Add(SubObjectIndex);
+			}
+		}
+	}
+	else
+	{
+		// Append child subobjects that fulfill the condition
+		for (uint32 ArrayIndex = 0; ArrayIndex < SubObjectsInfo.NumSubObjects; ++ArrayIndex)
+		{
+			const FInternalNetRefIndex SubObjectIndex = SubObjectsInfo.ChildSubObjects[ArrayIndex];
+			const ELifetimeCondition LifeTimeCondition = (ELifetimeCondition)SubObjectsInfo.SubObjectLifeTimeConditions[ArrayIndex];
+			if (LifeTimeCondition == COND_NetGroup)
+			{
+				bool bShouldReplicateSubObject = false;
+				const TArrayView<const FNetObjectGroupHandle::FGroupIndexType> GroupIndexes = NetObjectGroups->GetGroupIndexesOfNetObject(SubObjectIndex);
+				for (const FNetObjectGroupHandle::FGroupIndexType GroupIndex : GroupIndexes)
+				{
+					const FNetObjectGroupHandle NetGroup = NetObjectGroups->GetHandleFromIndex(GroupIndex);
+
+					if (NetGroup.IsNetGroupOwnerNetObjectGroup())
+					{
+						bShouldReplicateSubObject = LifetimeConditionals.IsConditionEnabled(COND_OwnerOnly);
+					}
+					else if (NetGroup.IsNetGroupReplayNetObjectGroup())
+					{
+						bShouldReplicateSubObject = LifetimeConditionals.IsConditionEnabled(COND_ReplayOnly);
+					}
+					else
+					{
+						ENetFilterStatus ReplicationStatus = ENetFilterStatus::Disallow;
+						ensureMsgf(ReplicationFiltering->GetSubObjectFilterStatus(NetGroup, ReplicatingConnectionId, ReplicationStatus), TEXT("FReplicationConditionals::GetChildSubObjectsToReplicat Trying to filter with group %u that is not a SubObjectFilterGroup"), NetGroup.GetGroupIndex());
+						bShouldReplicateSubObject = ReplicationStatus != ENetFilterStatus::Disallow;
+					}
+						
+					if (bShouldReplicateSubObject)
+					{
+						FChildSubObjectsInfo ChildSubObjectsInfo;
+						if (NetRefHandleManager->GetChildSubObjects(SubObjectIndex, ChildSubObjectsInfo))
+						{
+							// If SubObject has ChildSubObjects we need to consider replication order.
+							if (ChildSubObjectsInfo.bReplicateChildSubObjectsAfterParent)
+							{
+								OutSubObjectsToReplicate.Add(SubObjectIndex);
+								GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, ChildSubObjectsInfo, OutSubObjectsToReplicate);
+							}
+							else
+							{
+								GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, ChildSubObjectsInfo, OutSubObjectsToReplicate);
+								OutSubObjectsToReplicate.Add(SubObjectIndex);
+							}
+						}
+						else
+						{
+							OutSubObjectsToReplicate.Add(SubObjectIndex);
+						}
+						break;
+					}
+				}
+
+				UE_CLOG(!bShouldReplicateSubObject, LogIrisConditionals, VeryVerbose, TEXT("%s Filtered out by COND_NetGroup"), *NetRefHandleManager->PrintObjectFromIndex(SubObjectIndex));
+			}
+			else if (LifetimeConditionals.IsConditionEnabled(LifeTimeCondition))
+			{
+				FChildSubObjectsInfo ChildSubObjectsInfo;
+				if (NetRefHandleManager->GetChildSubObjects(SubObjectIndex, ChildSubObjectsInfo))
+				{
+					// If SubObject has ChildSubObjects we need to consider replication order.
+					if (ChildSubObjectsInfo.bReplicateChildSubObjectsAfterParent)
+					{
+						OutSubObjectsToReplicate.Add(SubObjectIndex);
+						GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, ChildSubObjectsInfo, OutSubObjectsToReplicate);
+					}
+					else
+					{
+						GetChildSubObjectsToReplicate(ReplicatingConnectionId, LifetimeConditionals, SubObjectIndex, ChildSubObjectsInfo, OutSubObjectsToReplicate);
+						OutSubObjectsToReplicate.Add(SubObjectIndex);
+					}
+				}
+				else
+				{
+					OutSubObjectsToReplicate.Add(SubObjectIndex);
+				}
+			}
+			else
+			{
+				UE_LOG(LogIrisConditionals, VeryVerbose, TEXT("%s Filtered out by %s"), *NetRefHandleManager->PrintObjectFromIndex(SubObjectIndex), *UEnum::GetValueAsString(LifeTimeCondition));
 			}
 		}
 	}
@@ -651,12 +695,15 @@ void FReplicationConditionals::GetSubObjectsToReplicate(uint32 ReplicationConnec
 {
 	//IRIS_PROFILER_SCOPE_VERBOSE(FReplicationConditionals_GetSubObjectsToReplicate);
 
-	// For now, we do nothing to detect if a conditional has changed on the RootParent, we simply defer this until the next
-	// time the subobjects are marked as dirty. We might want to consider to explicitly mark object and subobjects as dirty when 
-	// the owning connections or conditionals such as bRepPhysics or Role is changed.
 	constexpr bool bInitialState = false;
 	const FConditionalsMask LifetimeConditionals = GetLifetimeConditionals(ReplicationConnectionId, RootObjectIndex, bInitialState);
-	GetChildSubObjectsToReplicate(ReplicationConnectionId, LifetimeConditionals, RootObjectIndex, OutSubObjectsToReplicate);
+
+	FChildSubObjectsInfo SubObjectsInfo;
+
+	if (NetRefHandleManager->GetChildSubObjects(RootObjectIndex, SubObjectsInfo))
+	{
+		GetChildSubObjectsToReplicate(ReplicationConnectionId, LifetimeConditionals, RootObjectIndex, SubObjectsInfo, OutSubObjectsToReplicate);
+	}
 }
 
 bool FReplicationConditionals::ApplyConditionalsToChangeMask(uint32 ReplicatingConnectionId, bool bIsInitialState, FInternalNetRefIndex ParentObjectIndex, FInternalNetRefIndex ObjectIndex, uint32* ChangeMaskData, const uint32* ConditionalChangeMaskData, const FReplicationProtocol* Protocol)

@@ -144,7 +144,7 @@ void FNetRefHandleManager::Init(const FInitParams& InitParams)
 		InitNetBitArray(&WantToBeDormantInternalIndices);
 		InitNetBitArray(&ObjectsWithPreUpdate);
 		InitNetBitArray(&DormantObjectsPendingFlushNet);
-		InitNetBitArray(&ObjectsWithFullPushBasedDirtiness);	
+		InitNetBitArray(&ObjectsWithFullPushBasedDirtiness);
 	}
 
 	// Mark the invalid index as used
@@ -752,29 +752,34 @@ void FNetRefHandleManager::DestroyObjectsPendingDestroy()
 	++UpdatePendingDestroyCounter;
 }
 
-bool FNetRefHandleManager::AddSubObject(FNetRefHandle RootObjectHandle, FNetRefHandle SubObjectHandle, FNetRefHandle RelativeOtherSubObjectHandle, EAddSubObjectFlags Flags)
+bool FNetRefHandleManager::AddSubObject(FNetRefHandle ParentObjectHandle, FNetRefHandle SubObjectHandle, FNetRefHandle RelativeOtherSubObjectHandle, EAddSubObjectFlags Flags)
 {
-	check(RootObjectHandle != SubObjectHandle);
+	check(ParentObjectHandle != SubObjectHandle);
 
 	// validate objects
-	const FInternalNetRefIndex RootObjectInternalIndex = GetInternalIndex(RootObjectHandle);
+	const FInternalNetRefIndex ParentObjectInternalIndex = GetInternalIndex(ParentObjectHandle);
 	const FInternalNetRefIndex SubObjectInternalIndex = GetInternalIndex(SubObjectHandle);
 
-	const bool bIsValidOwner = ensure(RootObjectInternalIndex != InvalidInternalIndex);
+	const bool bIsValidParent = ensure(ParentObjectInternalIndex != InvalidInternalIndex);
 	const bool bIsValidSubObject = ensure(SubObjectInternalIndex != InvalidInternalIndex);
 
-	if (!bIsValidOwner || !bIsValidSubObject)
+	if (!bIsValidParent || !bIsValidSubObject)
 	{
 		return false;
 	}
 
-	UE_NET_TRACE_SUBOBJECT(RootObjectHandle, SubObjectHandle);
+	const FInternalNetRefIndex RootObjectInternalIndex = GetRootObjectInternalIndexOfAnyObject(ParentObjectInternalIndex);
 
-	const FInternalNetRefIndex RelativeOtherSubObjectInternalIndex = EnumHasAnyFlags(Flags, EAddSubObjectFlags::ReplicateWithSubObject | EAddSubObjectFlags::InsertAtStartOrAfterOther) ? GetInternalIndex(RelativeOtherSubObjectHandle) : InvalidInternalIndex;
-	return InternalAddSubObject(RootObjectInternalIndex, SubObjectInternalIndex, RelativeOtherSubObjectInternalIndex, Flags);
+#if UE_NET_TRACE_ENABLED
+	const FNetRefHandle RootObjectHandle = GetReplicatedObjectDataNoCheck(RootObjectInternalIndex).RefHandle;
+	UE_NET_TRACE_SUBOBJECT(RootObjectHandle, SubObjectHandle);
+#endif
+
+	const FInternalNetRefIndex RelativeOtherSubObjectInternalIndex = EnumHasAnyFlags(Flags, EAddSubObjectFlags::InsertAtStartOrAfterOther) ? GetInternalIndex(RelativeOtherSubObjectHandle) : InvalidInternalIndex;
+	return InternalAddSubObject(RootObjectInternalIndex, ParentObjectInternalIndex, SubObjectInternalIndex, RelativeOtherSubObjectInternalIndex, Flags);
 }
 
-bool FNetRefHandleManager::InternalAddSubObject(FInternalNetRefIndex RootObjectInternalIndex, FInternalNetRefIndex SubObjectInternalIndex, FInternalNetRefIndex RelativeOtherSubObjectInternalIndex, EAddSubObjectFlags Flags)
+bool FNetRefHandleManager::InternalAddSubObject(FInternalNetRefIndex RootObjectInternalIndex, FInternalNetRefIndex OptionalParentSubObjectInternalIndex, FInternalNetRefIndex SubObjectInternalIndex, FInternalNetRefIndex RelativeOtherSubObjectInternalIndex, EAddSubObjectFlags Flags)
 {
 	using namespace UE::Net::Private;
 
@@ -784,27 +789,9 @@ bool FNetRefHandleManager::InternalAddSubObject(FInternalNetRefIndex RootObjectI
 		return false;
 	}
 
-	// Add the subobject to the RootObject
+	// Add the subobject to the RootObject, this array contains all subobjects associated with the root in the order they are added
 	FNetDependencyData::FInternalNetRefIndexArray& SubObjectArray = SubObjects.GetOrCreateInternalIndexArray<FNetDependencyData::SubObjects>(RootObjectInternalIndex);
-
-	if (EnumHasAnyFlags(Flags, EAddSubObjectFlags::InsertAtStart))
-	{
-		// Add at the start
-		SubObjectArray.Insert(SubObjectInternalIndex, 0);
-	}
-	else if (EnumHasAnyFlags(Flags, EAddSubObjectFlags::InsertAtStartOrAfterOther))
-	{
-		// Insert the object right after the other one, or at the start if it wasn't in the list
-		const int32 RelativeIndex = RelativeOtherSubObjectInternalIndex != FNetRefHandleManager::InvalidInternalIndex ? SubObjectArray.Find(RelativeOtherSubObjectInternalIndex) : INDEX_NONE;
-		const int32 InsertIndex = (RelativeIndex == INDEX_NONE) ? 0 : (RelativeIndex + 1);
-
-		SubObjectArray.Insert(SubObjectInternalIndex, InsertIndex);
-	}
-	else
-	{
-		// At at the end
-		SubObjectArray.Add(SubObjectInternalIndex);
-	}
+	SubObjectArray.Add(SubObjectInternalIndex);
 	
 	SubObjectData.SubObjectRootIndex = RootObjectInternalIndex;
 
@@ -813,17 +800,17 @@ bool FNetRefHandleManager::InternalAddSubObject(FInternalNetRefIndex RootObjectI
 
 	FInternalNetRefIndex ParentOfSubObjectIndex = RootObjectInternalIndex;
 	
-	// Make sure the non-rootobject Parent is a subobject of the same RootObject
-	if (EnumHasAnyFlags(Flags, EAddSubObjectFlags::ReplicateWithSubObject) && RelativeOtherSubObjectInternalIndex != InvalidInternalIndex)
+	if (OptionalParentSubObjectInternalIndex != InvalidInternalIndex && OptionalParentSubObjectInternalIndex != RootObjectInternalIndex)
 	{
-		const bool bIsValidOuter = SubObjectArray.Contains(RelativeOtherSubObjectInternalIndex);
-		if (ensureMsgf(bIsValidOuter, TEXT("RelativeOtherSubObjectHandle %s must be a Subobject of %s"), *PrintObjectFromIndex(RelativeOtherSubObjectInternalIndex), *PrintObjectFromIndex(RootObjectInternalIndex)))
+		// Make sure the non-rootobject Parent is a subobject of the same RootObject
+		const bool bIsValidOuter = SubObjectArray.Contains(OptionalParentSubObjectInternalIndex);
+		if (ensureMsgf(bIsValidOuter, TEXT("ParentSubObjectInternalIndex %s must be a Subobject of %s"), *PrintObjectFromIndex(OptionalParentSubObjectInternalIndex), *PrintObjectFromIndex(RootObjectInternalIndex)))
 		{
-			ParentOfSubObjectIndex = RelativeOtherSubObjectInternalIndex;
+			ParentOfSubObjectIndex = OptionalParentSubObjectInternalIndex;
 		}
 	}
 
-	// Add the subobject to his Parent's list
+	// Add the subobject to its Parent's list which is what we use to define replication order.
 	FNetDependencyData::FSubObjectConditionalsArray* SubObjectConditionalsArray = nullptr;
 	FNetDependencyData::FInternalNetRefIndexArray& ChildSubObjectArray = SubObjects.GetOrCreateInternalChildSubObjectsArray(ParentOfSubObjectIndex, SubObjectConditionalsArray);
 
@@ -831,6 +818,10 @@ bool FNetRefHandleManager::InternalAddSubObject(FInternalNetRefIndex RootObjectI
 	{
 		// Add at the start
 		ChildSubObjectArray.Insert(SubObjectInternalIndex, 0);
+		if (SubObjectConditionalsArray)
+		{
+			SubObjectConditionalsArray->Insert(ELifetimeCondition::COND_None, 0);
+		}
 	}
 	else if (EnumHasAnyFlags(Flags, EAddSubObjectFlags::InsertAtStartOrAfterOther))
 	{
@@ -839,20 +830,23 @@ bool FNetRefHandleManager::InternalAddSubObject(FInternalNetRefIndex RootObjectI
 		const int32 InsertIndex = (RelativeIndex == INDEX_NONE) ? 0 : (RelativeIndex + 1);
 
 		ChildSubObjectArray.Insert(SubObjectInternalIndex, InsertIndex);
+		if (SubObjectConditionalsArray)
+		{
+			SubObjectConditionalsArray->Insert(ELifetimeCondition::COND_None, InsertIndex);
+		}
 	}
 	else
 	{
 		// At at the end
 		ChildSubObjectArray.Add(SubObjectInternalIndex);
+		if (SubObjectConditionalsArray)
+		{
+			SubObjectConditionalsArray->Add(ELifetimeCondition::COND_None);
+		}
 	}
 	
-
-	if (SubObjectConditionalsArray)
-	{
-		SubObjectConditionalsArray->Add(ELifetimeCondition::COND_None);
-	}
-
 	SubObjectData.SubObjectParentIndex = ParentOfSubObjectIndex;
+	SubObjectData.bReplicateChildSubObjectsAfterParent = EnumHasAnyFlags(Flags, EAddSubObjectFlags::ReplicateChildSubObjectsAfterParent) ? 1U : 0U;
 
 	return true;
 }
@@ -885,7 +879,7 @@ void FNetRefHandleManager::InternalRemoveSubObject(FInternalNetRefIndex RootObje
 			if (SubObjects.GetInternalChildSubObjectAndConditionalArrays(SubObjectData.SubObjectParentIndex, ChildSubObjectArray, SubObjectConditionsArray))
 			{
 				const int32 ArrayIndex = ChildSubObjectArray->Find(SubObjectInternalIndex);
-				if (ensureMsgf(ArrayIndex != INDEX_NONE, TEXT("Subobject: %s not found in the list of his parent"), *PrintObjectFromIndex(SubObjectInternalIndex)))
+				if (ensureMsgf(ArrayIndex != INDEX_NONE, TEXT("Subobject: %s not found in the list of the parent"), *PrintObjectFromIndex(SubObjectInternalIndex)))
 				{
 					ChildSubObjectArray->RemoveAt(ArrayIndex);
 					if (SubObjectConditionsArray)

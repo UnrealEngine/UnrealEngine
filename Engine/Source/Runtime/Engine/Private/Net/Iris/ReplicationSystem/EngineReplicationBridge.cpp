@@ -88,6 +88,14 @@ static FAutoConsoleVariableRef CVarEnableDynamicNetUpdateFrequency(
 	TEXT("When true changes to AActor::NetUpdateFrequency will be updated in Iris after being registered for replication.")
 );
 
+// Due to how it is setup in legacy replication system default is to replicate child subobjects before the actorcomponents
+static bool bDefaultReplicateActorComponentSubobjectsAfterComponent = false;
+static FAutoConsoleVariableRef CVarDefaultReplicateActorComponentSubobjectsAfterComponent(
+		TEXT("net.Iris.DefaultReplicateActorComponentSubobjectsAfterComponent"),
+		bDefaultReplicateActorComponentSubobjectsAfterComponent,
+		TEXT("If set to true, ChildSubObjects of ActorComponents will replicate after component. Default is false.")
+);
+
 bool IsActorValidForIrisReplication(const AActor* Actor)
 {
 	return IsValid(Actor) && !Actor->IsActorBeingDestroyed() && !Actor->IsUnreachable();
@@ -561,7 +569,12 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingComponent(FNetR
 		}
 
 		// Start replicating the subobject with its owner.
-		const FSubObjectReplicationParams Params{ .RootObjectHandle = RootObjectHandle };
+		// TODO: Add control over this from ActorComponent and support it from legacy replication system as well. JIRA UE-237066
+		const FSubObjectReplicationParams Params
+		{ 
+			.RootObjectHandle = RootObjectHandle,
+			.ChildSubObjectsReplicationOrder = UE::Net::Private::bDefaultReplicateActorComponentSubobjectsAfterComponent ? EChildSubObjectsReplicationOrder::AfterParent : EChildSubObjectsReplicationOrder::BeforeParent
+		};
 		ReplicatedComponentHandle = Super::StartReplicatingSubObject(SubObject, Params, SubObjectFactoryId);
 	}
 
@@ -578,8 +591,7 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingComponent(FNetR
 		const FSubObjectReplicationParams Params
 		{
 			.RootObjectHandle = RootObjectHandle,
-			.InsertRelativeToSubObjectHandle = ReplicatedComponentHandle,
-			.InsertionOrder = ESubObjectInsertionOrder::ReplicateWith
+			.ParentSubObjectHandle = ReplicatedComponentHandle,
 		};
 	
 		for (const FSubObjectRegistry::FEntry& SubObjectInfo : RepComponentInfo->SubObjects.GetRegistryList())

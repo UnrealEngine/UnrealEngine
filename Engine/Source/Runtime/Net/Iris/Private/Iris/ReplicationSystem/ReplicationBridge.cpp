@@ -332,7 +332,7 @@ void UReplicationBridge::DestroyLocalNetHandle(FNetRefHandle Handle, EEndReplica
 	}
 }
 
-void UReplicationBridge::InternalAddSubObject(FNetRefHandle OwnerHandle, FNetRefHandle SubObjectHandle, FNetRefHandle InsertRelativeToSubObjectHandle, UE::Net::ESubObjectInsertionOrder InsertionOrder)
+void UReplicationBridge::InternalAddSubObject(FNetRefHandle ParentHandle, FNetRefHandle SubObjectHandle, FNetRefHandle InsertRelativeToSubObjectHandle, UE::Net::ESubObjectInsertionOrder InsertionOrder, UE::Net::EChildSubObjectsReplicationOrder ChildSubObjectsReplicationOrder)
 {
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
@@ -343,9 +343,21 @@ void UReplicationBridge::InternalAddSubObject(FNetRefHandle OwnerHandle, FNetRef
 	{
 		case ESubObjectInsertionOrder::None: 
 			break;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		case ESubObjectInsertionOrder::ReplicateWith:
-			AddSubObjectFlags |= EAddSubObjectFlags::ReplicateWithSubObject;
+		{
+			// This flag is being deprecated.
+			ensureMsgf(false, TEXT("ESubObjectInsertionOrder::ReplicateWith is being deprecated in favor of explicitly specifying the parent using FSubObjectReplicationParams::ParentSubObjectHandle"));
+			if (InsertRelativeToSubObjectHandle.IsValid())
+			{
+				ParentHandle = InsertRelativeToSubObjectHandle;
+				InsertRelativeToSubObjectHandle = FNetRefHandle();
+			}
 			break;
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		case ESubObjectInsertionOrder::InsertAtStart:
 			AddSubObjectFlags |= EAddSubObjectFlags::InsertAtStart;
 			break;
@@ -357,7 +369,12 @@ void UReplicationBridge::InternalAddSubObject(FNetRefHandle OwnerHandle, FNetRef
 			break;
 	}
 
-	if (NetRefHandleManager->AddSubObject(OwnerHandle, SubObjectHandle, InsertRelativeToSubObjectHandle, AddSubObjectFlags))
+	if (ChildSubObjectsReplicationOrder == UE::Net::EChildSubObjectsReplicationOrder::AfterParent)
+	{
+		AddSubObjectFlags |= EAddSubObjectFlags::ReplicateChildSubObjectsAfterParent;	
+	}
+
+	if (NetRefHandleManager->AddSubObject(ParentHandle, SubObjectHandle, InsertRelativeToSubObjectHandle, AddSubObjectFlags))
 	{
 		// If the subobject is new we need to update it immediately to pick it up for replication with its new parent
 		ForceNetUpdate(ReplicationSystem->GetId(), NetRefHandleManager->GetInternalIndex(SubObjectHandle));

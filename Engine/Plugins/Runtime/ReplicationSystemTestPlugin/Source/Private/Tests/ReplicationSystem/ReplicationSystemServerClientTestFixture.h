@@ -176,17 +176,33 @@ public:
 	}
 
 	template<typename T>
-	T* CreateSubObject(FNetRefHandle OwnerHandle, FNetRefHandle InsertRelativeToSubObjectHandle = FNetRefHandle::GetInvalid(), UE::Net::ESubObjectInsertionOrder InsertionOrder = UE::Net::ESubObjectInsertionOrder::None)
+	T* CreateSubObject(FNetRefHandle OwnerHandle)
 	{
-		T* CreatedObject = NewObject<T>();
-		if (Cast<UReplicatedTestObject>(CreatedObject))
+		T* CreatedSubObject = NewObject<T>();
+		if (Cast<UReplicatedTestObject>(CreatedSubObject))
 		{
-			CreatedObjects.Add(TStrongObjectPtr<UObject>(CreatedObject));
+			CreatedObjects.Add(TStrongObjectPtr<UObject>(CreatedSubObject));
 
 			// Add it to the bridge for replication
-			ReplicationBridge->BeginReplication(OwnerHandle, CreatedObject, InsertRelativeToSubObjectHandle, InsertionOrder);
+			ReplicationBridge->BeginReplication(OwnerHandle, CreatedSubObject);
 	
-			return CreatedObject;
+			return CreatedSubObject;
+		}
+		return nullptr;
+	}
+
+	template<typename T>
+	T* CreateSubObjectWithParams(const UObjectReplicationBridge::FSubObjectReplicationParams& SubObjectParams)
+	{
+		T* CreatedSubObject = NewObject<T>();
+		if (Cast<UReplicatedTestObject>(CreatedSubObject))
+		{
+			CreatedObjects.Add(TStrongObjectPtr<UObject>(CreatedSubObject));
+
+			// Add it to the bridge for replication
+			ReplicationBridge->BeginReplication(CreatedSubObject, SubObjectParams);
+	
+			return CreatedSubObject;
 		}
 		return nullptr;
 	}

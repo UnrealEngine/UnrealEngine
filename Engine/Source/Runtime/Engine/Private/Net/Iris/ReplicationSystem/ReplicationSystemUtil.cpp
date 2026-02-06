@@ -454,8 +454,7 @@ void FReplicationSystemUtil::StartReplicatingActorComponentSubObject(UActorCompo
 							const UObjectReplicationBridge::FSubObjectReplicationParams Params
 							{ 
 								.RootObjectHandle = ActorRefHandle,
-								.InsertRelativeToSubObjectHandle = ActorComponentRefHandle,
-								.InsertionOrder = ESubObjectInsertionOrder::ReplicateWith
+								.ParentSubObjectHandle = ActorComponentRefHandle
 							};
 							const FNetRefHandle SubObjectRefHandle = Bridge->StartReplicatingSubObject(SubObject, Params);
 							if (SubObjectRefHandle.IsValid() && NetCondition != ELifetimeCondition::COND_None)
