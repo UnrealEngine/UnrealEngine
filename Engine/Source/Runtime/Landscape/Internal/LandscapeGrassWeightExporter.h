@@ -21,12 +21,10 @@ namespace UE::Landscape
 	LANDSCAPE_API bool CanRenderGrassMap(ULandscapeComponent* Component);
 	UE_DEPRECATED(5.8, "Renamed to SupportsRuntimeGrassMapGeneration (LandscapeUtils.h)")
 	LANDSCAPE_API bool IsRuntimeGrassMapGenerationSupported();
-} // UE::Landscape
+} // namespace UE::Landscape
 
 namespace UE::Landscape::Grass
 {
-	void AddGrassWeightShaderTypes(FMaterialShaderTypes& InOutShaderTypes);
-
 	enum class EGrassWeightExporterFlags
 	{
 		None = 0,
@@ -95,18 +93,17 @@ public:
 	{
 		InvalidComponentKey, 
 		InvalidFlags,
-		InvalidGrassType,
+		InvalidGrassName,
 	};
 	/**
 	 * Return the location of the grass data for the requested component in the output texture
 	 * @param InComponentKey Key of the component being requested
-	 * @param InGrassType 
+	 * @param InGrassName Name of the grass map being requested 
 	 * 
 	 * @return If the component / grass data is found, a FIntRect that contains the pixels containing the requested grass data in the generated texture, along with the channel index. 
 	 *  Returns an error otherwise.
 	 */
-	// TODO [jonathan.bard] : replace grass type with FName
-	LANDSCAPE_API TValueOrError<TPair<FIntRect /*OutputRect*/, uint8 /*ChannelIndex*/>, EGrassmapTextureInfoError> GetTextureInfoForGrass(const FIntPoint& InComponentKey, ULandscapeGrassType* InGrassType);
+	LANDSCAPE_API TValueOrError<TPair<FIntRect /*OutputRect*/, uint8 /*ChannelIndex*/>, EGrassmapTextureInfoError> GetTextureInfoForGrass(const FIntPoint& InComponentKey, const FName& InGrassName);
 
 private:
 	/** Creates a texture and renders the component to it, and then and triggers a readback of the texture. */
@@ -116,7 +113,7 @@ private:
 	struct FComponentInfo
 	{
 		FComponentInfo(ULandscapeComponent* InComponent, UE::Landscape::Grass::EGrassWeightExporterFlags InFlags,
-			TConstArrayView<TObjectPtr<ULandscapeGrassType>> InRequestedGrassTypes, TConstArrayView<int32> InRequestedHeightMips);
+			TConstArrayView<FName> InRequestedGrassNames, TConstArrayView<int32> InRequestedHeightMips);
 
 		int32 GetNumPasses() const
 		{
@@ -146,8 +143,7 @@ private:
 
 		// Identifier for this component (use its key because it's a render-thread object so we don't want to access TObjectPtr there)
 		FIntPoint ComponentKey = FIntPoint(MAX_int32, MAX_int32);
-		// TODO [jonathan.bard] : this is a render thread object, this should not have a TObjectPtr (replace with FName)
-		TMap<TObjectPtr<ULandscapeGrassType>, FPassChannelIndex> PerGrassTypePassChannelIndices;
+		TMap<FName, FPassChannelIndex> PerGrassNamePassChannelIndices;
 		TArray<FIntVector4> PerPassPerChannelGrassWeightIndices;
 		FVector2D ViewOffset = FVector2D::ZeroVector;
 		int32 PixelOffsetX = 0;
@@ -189,11 +185,11 @@ public:
 	 * @param InLandscape - Parent landscape. All requested component must share the same parent landscape
 	 * @param InRequestedComponents - List of components for which to export weight (/height) maps
 	 * @param InFlags - Flags for specializing what to export and how to read back the results
-	 * @param InRequestedGrassTypes - (Optional) List of grass types requested for readback. If empty, all grass types are exported
+	 * @param InRequestedGrassNames - (Optional) List of grass map names requested for readback. If empty, all grass maps are exported
 	 * @param InRequestedHeightMips - (Optional) List of mip levels requested for reading back heightmaps
 	 */
 	LANDSCAPE_API FLandscapeGrassWeightExporter(ALandscape* InLandscape, TArrayView<ULandscapeComponent* const> InRequestedComponents, UE::Landscape::Grass::EGrassWeightExporterFlags InFlags,
-		TConstArrayView<TObjectPtr<ULandscapeGrassType>> InRequestedGrassTypes = {}, TConstArrayView<int32> InRequestedHeightMips = {});
+		TConstArrayView<FName> InRequestedGrassNames = {}, TConstArrayView<int32> InRequestedHeightMips = {});
 
 	// If using the async readback path, check its status and update if needed. Return true when the AsyncReadbackResults are available.
 	// You must call this periodically, or the async readback may not complete.

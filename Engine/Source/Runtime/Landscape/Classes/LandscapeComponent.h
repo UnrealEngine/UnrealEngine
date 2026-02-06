@@ -9,8 +9,9 @@
 #include "Engine/TextureStreamingTypes.h"
 #include "Components/PrimitiveComponent.h"
 #include "UObject/PerPlatformProperties.h"
-#include "LandscapePhysicalMaterial.h"
+#include "LandscapeGrassType.h"
 #include "LandscapeInfo.h"
+#include "LandscapePhysicalMaterial.h"
 #include "LandscapeWeightmapUsage.h"
 #include "Containers/ArrayView.h"
 #include "Engine/StreamableRenderAsset.h"
@@ -30,8 +31,8 @@ class FMeshMapBuildData;
 class FPrimitiveSceneProxy;
 class ITargetPlatform;
 class ULandscapeComponent;
-class ULandscapeGrassType;
 class ULandscapeHeightfieldCollisionComponent;
+class ULandscapeHeightmapTextureEdgeFixup;
 class ULandscapeInfo;
 class ULandscapeLayerInfoObject;
 class ULightComponent;
@@ -40,12 +41,11 @@ class UMaterialInterface;
 class UTexture2D;
 struct FConvexVolume;
 struct FEngineShowFlags;
+struct FLandscapeEditDataInterface;
+struct FLandscapeGroup;
+struct FLandscapeMobileRenderData;
 struct FLandscapeTextureDataInfo;
 struct FStaticLightingPrimitiveInfo;
-struct FLandscapeEditDataInterface;
-struct FLandscapeMobileRenderData;
-class ULandscapeHeightmapTextureEdgeFixup;
-struct FLandscapeGroup;
 enum class ELandscapeTextureUsage : uint8;
 enum class ELandscapeTextureType : uint8;
 
@@ -232,7 +232,7 @@ struct FLandscapeComponentGrassData
 	//  therefore empty) or not known yet (== UnknownNumElements)
 	int32 NumElements = UnknownNumElements;
 	// Serialized in one block to prevent Slack waste
-	TMap<TObjectPtr<ULandscapeGrassType>, int32> WeightOffsets;
+	TMap<FName, int32> WeightOffsets;
 	TArray<uint8> HeightWeightData;
 
 	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
@@ -252,18 +252,22 @@ struct FLandscapeComponentGrassData
 	// Returns whether the data is completely empty (e.g. all-zero weightmap data). Returns false if the data just wasn't computed yet :
 	bool HasData() const;
 
+#if WITH_EDITOR
+	// Initialize function meant for deserializing from old data : the new format doesn't take ULandscapeGrassType* but FName :
 	void InitializeFrom(const TArray<uint16>& HeightData, const TMap<ULandscapeGrassType*, TArray<uint8>>& WeightData);
-	void InitializeFrom(IBuffer2DView<uint16>* HeightData, TMap<ULandscapeGrassType*, IBuffer2DView<uint8>*>& WeightData, bool bStripEmptyWeights);
+	void FixupFallbackGrassNames(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes);
+#endif // WITH_EDITOR
+	void InitializeFrom(IBuffer2DView<uint16>* HeightData, TMap<FName, IBuffer2DView<uint8>*>& WeightData, bool bStripEmptyWeights);
 
 	bool HasWeightData() const;
-	TArrayView<uint8> GetWeightData(const ULandscapeGrassType* GrassType);
-	bool Contains(ULandscapeGrassType* GrassType) const;
+	TArrayView<uint8> GetWeightData(const FName& GrassName);
+	bool Contains(const FName& GrassName) const;
 	TArrayView<uint16> GetHeightData();
 
 	SIZE_T GetAllocatedSize() const;
 
 	// Check whether we can discard any data not needed with current scalability settings
-	void ConditionalDiscardDataOnLoad();
+	void ConditionalDiscardDataOnLoad(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes);
 
 	friend FArchive& operator<<(FArchive& Ar, FLandscapeComponentGrassData& Data);
 };
@@ -563,8 +567,11 @@ private:
 	TArray<FLandscapePerLODMaterialOverride> PerLODOverrideMaterials;
 
 #if WITH_EDITORONLY_DATA
-	/** The value of the landscape material AllStateCRC the last time the GrassTypes array was updated from it */
-	uint32 LastLandscapeMaterialAllStateCRCWhenGrassTypesBuilt = 0;
+	/** A CRC of everything that can lead NamedGrassTypes to be changed (e.g. the material changing, or grass type overrides changing) */
+	uint32 GrassTypesCRC = 0;
+
+	UPROPERTY()
+	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypes_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
 
 	/** Cached list of grass types supported by the component's material.
@@ -572,7 +579,7 @@ private:
 	* on the cooked material.
 	* Call UpdateGrassTypes() to ensure this array is up to date */
 	UPROPERTY()
-	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypes;
+	TMap<FName, TObjectPtr<ULandscapeGrassType>> NamedGrassTypes;
 
 public:
 	// Non-serialized runtime cache of values derived from the assigned grass types.
@@ -584,7 +591,7 @@ public:
 		double MaxInstanceDiscardDistance = DBL_MAX;
 	};
 	FGrassTypeSummary GrassTypeSummary;
-	inline bool IsGrassTypeSummaryValid() { return GrassTypeSummary.bInvalid; }
+	inline bool IsGrassTypeSummaryValid() { return !GrassTypeSummary.bInvalid; }
 
 	/** Invalidate the grass type summary.  Call whenever grass types are changed to indicate that the summary values are out of date. */
 	LANDSCAPE_API void InvalidateGrassTypeSummary();
@@ -746,8 +753,6 @@ public:
 	static void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
 #endif
 
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
-
 #if WITH_EDITOR
 	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	virtual void PreEditUndo() override;
@@ -892,19 +897,22 @@ public:
 	LANDSCAPE_API ULandscapeInfo* GetLandscapeInfo() const;
 
 	UFUNCTION(BlueprintCallable, Category = "Landscape|Grass", meta=(DisplayName = "GetGrassTypes", Tooltip = "Returns the grass types used by the landscape material on this component"))
-	const TArray<ULandscapeGrassType*>& GetGrassTypesBP() const { return ObjectPtrDecay(GrassTypes); }
+	TArray<ULandscapeGrassType*> GetGrassTypesBP() const;
 
 	/** Returns the array of grass types used by the landscape material. Call UpdateGrassTypes first to ensure this array is up to date. */
-	const TArray<TObjectPtr<ULandscapeGrassType>>& GetGrassTypes() const { return GrassTypes; }
+	UE_DEPRECATED(5.8, "Use GetNamedGrassTypes")
+	TArray<TObjectPtr<ULandscapeGrassType>> GetGrassTypes() const;
+
+	const TMap<FName, TObjectPtr<ULandscapeGrassType>>& GetNamedGrassTypes() const { return NamedGrassTypes; }
 
 	/** Temporarily sets the grass type for this component. Any call to UpdateGrassTypes may override what has been set using this method. */
-	void SetGrassTypes(const TArray<TObjectPtr<ULandscapeGrassType>>& InGrassTypes)
+	void SetNamedGrassTypes(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes)
 	{
-		GrassTypes = InGrassTypes;
+		NamedGrassTypes = InNamedGrassTypes;
 		InvalidateGrassTypeSummary();
 	}
 	
-	bool MaterialHasGrass() const { return !GetGrassTypes().IsEmpty(); }
+	bool MaterialHasGrass() const { return !GetNamedGrassTypes().IsEmpty(); }
 
 	double GetGrassTypesMaxDiscardDistance() const { return GrassTypeSummary.MaxInstanceDiscardDistance; }
 	void SetGrassTypesMaxDiscardDistance(const float InGrassTypesMaxDiscardDistance) { GrassTypeSummary.MaxInstanceDiscardDistance = InGrassTypesMaxDiscardDistance; GrassTypeSummary.bInvalid = false; }

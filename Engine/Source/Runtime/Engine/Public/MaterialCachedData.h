@@ -369,9 +369,14 @@ struct FMaterialCachedExpressionData
 	UPROPERTY()
 	TArray<FMaterialParameterCollectionInfo> ParameterCollectionInfos;
 
+#if WITH_EDITORONLY_DATA
 	UPROPERTY()
-	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypes;
-	
+	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypes_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA	
+
+	UPROPERTY()
+	TMap<FName, TObjectPtr<ULandscapeGrassType>> NamedGrassTypes;
+
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialCacheVirtualTextureTag>> MaterialCacheTags;
 

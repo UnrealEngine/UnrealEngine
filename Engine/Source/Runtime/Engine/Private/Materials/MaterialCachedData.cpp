@@ -113,7 +113,10 @@ void FMaterialCachedExpressionData::AddReferencedObjects(FReferenceCollector& Co
  	Collector.AddStableReferenceArray(&EditorOnlyData->EditorReferencedDefaultTextures);
 #endif
 	Collector.AddStableReferenceArray(&ReferencedTextureCollections);
-	Collector.AddStableReferenceArray(&GrassTypes);
+	for (TPair<FName, TObjectPtr<ULandscapeGrassType>>& ItPair : NamedGrassTypes)
+	{
+		Collector.AddStableReference(&ItPair.Value);
+	}
 	Collector.AddStableReferenceArray(&MaterialCacheTags);
 	Collector.AddStableReferenceArray(&MaterialLayers.Layers);
 	Collector.AddStableReferenceArray(&MaterialLayers.Blends);
@@ -627,9 +630,9 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 		}
 		else if (UMaterialExpressionLandscapeGrassOutput* ExpressionGrassOutput = Cast<UMaterialExpressionLandscapeGrassOutput>(Expression))
 		{
-			for (const auto& Type : ExpressionGrassOutput->GrassTypes)
+			for (const FGrassInput& Input : ExpressionGrassOutput->GrassTypes)
 			{
-				GrassTypes.Add(Type.GrassType);
+				NamedGrassTypes.Add(Input.Name, Input.GrassType);
 			}
 		}
 		else if (UMaterialExpressionQualitySwitch* QualitySwitchNode = Cast<UMaterialExpressionQualitySwitch>(Expression))
@@ -1017,6 +1020,28 @@ void FMaterialCachedExpressionData::PostSerialize(const FArchive& Ar)
 		{
 			PropertyConnectedMask = uint64(PropertyConnectedBitmask_DEPRECATED);
 		}
+
+#if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// Handle loading cached expression data where grass types were still serialized as an array. This could happen when loading a material with bIsCookedForEditor,
+		//  in which case we wouldn't have access to the grass name associated with the ULandscapeGrassType asset, since it's part of UMaterialExpressionLandscapeGrassOutput and is only 
+		//  updated when UpdateCachedExpressionData is called (which is not the case for bIsCookedForEditor stuff)
+		if (!GrassTypes_DEPRECATED.IsEmpty())
+		{
+			check(NamedGrassTypes.IsEmpty()); // This situation should only happen when loading cooked data that doesn't have the new, named, grass types yet
+			for (TObjectPtr<ULandscapeGrassType> GrassType : GrassTypes_DEPRECATED)
+			{
+				if (GrassType != nullptr)
+				{
+					// Just use the grass type's fallback name as a fallback :
+					check(!NamedGrassTypes.Contains(GrassType->GetGrassNameFallback())); // Should be unique as the old GrassTypes were forced unique by the UX code
+					NamedGrassTypes.Add(GrassType->GetGrassNameFallback(), GrassType);
+				}
+			}
+			GrassTypes_DEPRECATED.Empty();
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
 	}
 
 #if WITH_EDITORONLY_DATA

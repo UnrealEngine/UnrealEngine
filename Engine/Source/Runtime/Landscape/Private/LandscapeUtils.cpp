@@ -7,6 +7,7 @@
 #include "LandscapeLayerInfoObject.h"
 #include "LandscapeProxy.h"
 #include "LandscapeEditTypes.h"
+#include "LandscapeGrassType.h"
 #include "Algo/Transform.h"
 #include "RenderGraphBuilder.h"
 #include "TextureResource.h"
@@ -613,3 +614,33 @@ bool LandscapeProxySortPredicate(const TWeakObjectPtr<ALandscapeProxy> APtr, con
 }
 
 } // end namespace UE::Landscape
+
+
+// ----------------------------------------------------------------------------------
+
+namespace UE::Landscape::Grass
+{
+
+TArray<TPair<FName, TObjectPtr<ULandscapeGrassType>>> ConvertToNamedGrassTypesList(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes)
+{
+	TArray<TPair<FName, TObjectPtr<ULandscapeGrassType>>> LocalNamedGrassTypes;
+	LocalNamedGrassTypes.Reserve(InNamedGrassTypes.Num());
+	Algo::Transform(InNamedGrassTypes, LocalNamedGrassTypes, [](const TPair<FName, TObjectPtr<ULandscapeGrassType>>& ItPair) { return ItPair; });
+	return LocalNamedGrassTypes;
+}
+
+TMap<FName, TObjectPtr<ULandscapeGrassType>> FilterValidNamedGrassTypes(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes)
+{
+	TMap<FName, TObjectPtr<ULandscapeGrassType>> ValidNamedGrassTypes;
+	ValidNamedGrassTypes.Reserve(InNamedGrassTypes.Num());
+	for (const TPair<FName, TObjectPtr<ULandscapeGrassType>>& ItPair : InNamedGrassTypes)
+	{
+		if (!ItPair.Key.IsNone() && (ItPair.Value != nullptr))
+		{
+			ValidNamedGrassTypes.Add(ItPair);
+		}
+	}
+	return ValidNamedGrassTypes;
+}
+
+} // namespace UE::Landscape::Grass

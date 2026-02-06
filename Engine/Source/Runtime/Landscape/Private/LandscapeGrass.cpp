@@ -29,6 +29,7 @@
 #include "LandscapePrivate.h"
 #include "LandscapeProxy.h"
 #include "LandscapeInfo.h"
+#include "LandscapeUtils.h"
 #include "LandscapeUtilsPrivate.h"
 #include "LightMap.h"
 #include "Engine/MapBuildDataRegistry.h"
@@ -189,12 +190,6 @@ static FAutoConsoleVariableRef CVarGrassCreationPrioritizedMultipler(
 	GGrassCreationPrioritizedMultipler,
 	TEXT("Multiplier applied to MaxCreatePerFrame and MaxAsyncTasks when grass creation is prioritized."));
 
-static int32 GGrassUpdateAllOnRebuild = 0;
-static FAutoConsoleVariableRef CVarUpdateAllOnRebuild(
-	TEXT("grass.UpdateAllOnRebuild"),
-	GGrassUpdateAllOnRebuild,
-	TEXT(""));
-
 static TAutoConsoleVariable<int32> CVarRayTracingLandscapeGrass(
 	TEXT("r.RayTracing.Geometry.LandscapeGrass"),
 	0,
@@ -233,6 +228,7 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 		bool bDetailed = false;
 		bool bByProxy = false;
 		bool bByComponent = false;
+		bool bByGrassName = false;
 		bool bByGrassType = false;
 		bool bFull = false;
 		for (const FString& Arg : Args)
@@ -261,6 +257,10 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 			{
 				bByComponent = true;
 			}
+			if (FParse::Param(*Arg, TEXT("bygrassname")))
+			{
+				bByGrassName = true;
+			}
 			if (FParse::Param(*Arg, TEXT("bygrasstype")))
 			{
 				bByGrassType = true;
@@ -270,7 +270,7 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 				bFull = true;
 			}
 		}
-		if (!bDetailed && !bByProxy && !bByComponent && !bByGrassType && !bFull)
+		if (!bDetailed && !bByProxy && !bByComponent && !bByGrassName && !bByGrassType && !bFull)
 		{
 			// If nothing specified, assume full report :
 			bFull = true;
@@ -278,24 +278,29 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 
 		struct FSortDataEntry
 		{
-			FSortDataEntry(const UWorld* InWorld, const ALandscape* InActor, const ALandscapeProxy* InProxy, const ULandscapeComponent* InComponent, const ULandscapeGrassType* InGrassType, int32 InOffset)
+			FSortDataEntry(const UWorld* InWorld, const ALandscape* InActor, const ALandscapeProxy* InProxy, const ULandscapeComponent* InComponent, const FName& InGrassName, const ULandscapeGrassType* InGrassType, int32 InOffset, bool bInIsHeightData)
 				: World(InWorld)
 				, Actor(InActor)
 				, Proxy(InProxy)
 				, Component(InComponent)
+				, GrassName(InGrassName)
 				, GrassType(InGrassType)
 				, Offset(InOffset)
+				, bIsHeightData(bInIsHeightData)
 			{}
 			const UWorld* World = nullptr;
 			const ALandscape* Actor = nullptr;
 			const ALandscapeProxy* Proxy = nullptr;
 			const ULandscapeComponent* Component = nullptr;
-			const ULandscapeGrassType* GrassType = nullptr; // If nullptr, this entry corresponds to height data 
+			FName GrassName; // Can be NAME_None for height data 
+			const ULandscapeGrassType* GrassType = nullptr; // Can be nullptr if this entry corresponds to height data or if we have some grass data in the grass map but no grass type associated with it
 			int32 Offset = 0;
 			int32 Size = 0;
+			bool bIsHeightData = false;
 		};
 		TArray<FSortDataEntry> SortData;
 		TSet<const ULandscapeGrassType*> UniqueGrassTypes;
+		TSet<FName> UniqueGrassNames;
 
 		// Gather all data first : 
 		for (TObjectIterator<const ULandscapeComponent> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
@@ -312,17 +317,27 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 							int32 MinWeightOffset = MAX_int32;
 							for (auto ItPair : Component->GrassData->WeightOffsets)
 							{
-								const ULandscapeGrassType* GrassType = ItPair.Key;
-								int32 GrassTypeOffset = ItPair.Value;
-								SortData.Add(FSortDataEntry(World, Actor, Proxy, Component, GrassType, GrassTypeOffset));
-								MinWeightOffset = FMath::Min(GrassTypeOffset, MinWeightOffset);
+								const FName& GrassName = ItPair.Key;
+								const ULandscapeGrassType* GrassType = nullptr;
+								check(!GrassName.IsNone());
+								if (const TObjectPtr<ULandscapeGrassType>* FoundGrassType = Component->GetNamedGrassTypes().Find(GrassName))
+								{
+									GrassType = *FoundGrassType;
+									int32 GrassTypeOffset = ItPair.Value;
+									SortData.Add(FSortDataEntry(World, Actor, Proxy, Component, GrassName, GrassType, GrassTypeOffset, /*bInIsHeightData = */false));
+									MinWeightOffset = FMath::Min(GrassTypeOffset, MinWeightOffset);
 
-								UniqueGrassTypes.Add(GrassType);
+									UniqueGrassNames.Add(GrassName);
+									if (GrassType != nullptr)
+									{
+										UniqueGrassTypes.Add(GrassType);
+									}
+								}
 							}
 							// Height data, if any, is at the beginning so if one the weight offsets is at index 0, then there's no height data on this component at all
 							int32 HeightOffset = (MinWeightOffset == 0) ? INDEX_NONE : 0;
 							// Always add an entry for height, even if no height data was found (makes reporting easier) : 
-							SortData.Add(FSortDataEntry(World, Actor, Proxy, Component, /* InGrassType = */nullptr, HeightOffset));
+							SortData.Add(FSortDataEntry(World, Actor, Proxy, Component, /*InGrassName = */NAME_None, /* InGrassType = */nullptr, HeightOffset, /*bInIsHeightData = */true));
 						}
 					}
 				}
@@ -374,7 +389,7 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 			SortData[NumEntries - 1].Size = CurrentComponent->GrassData->HeightWeightData.Num() - CurrentOffsetInComponent;
 		}
 
-		// Sort by World, then Actor, then Proxy, then Component, then GrassType : 
+		// Sort by World, then Actor, then Proxy, then Component, then grass name : 
 		SortData.Sort([](const FSortDataEntry& InLHS, const FSortDataEntry& InRHS)
 		{
 			if (InLHS.World == InRHS.World)
@@ -385,7 +400,7 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 					{
 						if (InLHS.Component == InRHS.Component)
 						{
-							return InLHS.GrassType < InRHS.GrassType;
+							return InLHS.GrassName.LexicalLess(InRHS.GrassName);
 						}
 						else
 						{
@@ -410,7 +425,8 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 
 		auto GetFormattedObjectName = [bUseFullNames](const UObject* InObject) -> FString { return bUseFullNames ? InObject->GetFullName() : InObject->GetName(); };
 		auto GetFormattedActorName = [bUseFullNames](const AActor* InActor) -> FString { return bUseFullNames ? InActor->GetFullName() : InActor->GetActorNameOrLabel(); };
-		auto GetFormattedGrassTypeName = [bUseFullNames](const ULandscapeGrassType* InGrassType) -> FString { return (InGrassType != nullptr) ? (bUseFullNames ? InGrassType->GetFullName() : InGrassType->GetName()) : FString("(HeightData)"); };
+		auto GetFormattedGrassName = [](const FName& InGrassName) -> FString { check(!InGrassName.IsNone()); return InGrassName.ToString(); };
+		auto GetFormattedGrassTypeName = [bUseFullNames](const ULandscapeGrassType* InGrassType) -> FString { return (InGrassType != nullptr) ? (bUseFullNames ? InGrassType->GetFullName() : InGrassType->GetName()) : FString(TEXT("(null)")); };
 		auto LogWorldActorLine = [GetFormattedObjectName, GetFormattedActorName](const UWorld* InWorld, const ALandscape* InActor) { GLog->Logf(TEXT("-- World: %s - Landscape Actor: %s --"), *GetFormattedObjectName(InWorld), *GetFormattedActorName(InActor)); };
 
 		// List of lines to display in a sub-report (one element per entry):
@@ -432,16 +448,28 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 
 			if (bCSV)
 			{
-				GLog->Logf(TEXT("World,Landscape Actor,Landscape Proxy,Landscape Component,Landscape Grass Type,Size (KB)"));
+				GLog->Logf(TEXT("World,Landscape Actor,Landscape Proxy,Landscape Component,Landscape Grass Name,Landscape Grass Type,Size (KB)"));
 				for (const FSortDataEntry& Entry : SortData)
 				{
-					if ((Entry.GrassType != nullptr) || (bIncludeEmpty || (Entry.Size > 0)))
+					if (Entry.bIsHeightData)
 					{
-						FString Line = FString::Printf(TEXT("%s,%s,%s,%s,%s,%.2f"),
+						FString Line = FString::Printf(TEXT("%s,%s,%s,%s,(HeightData),(HeightData),%.2f"),
 							*GetFormattedObjectName(Entry.World),
 							*GetFormattedActorName(Entry.Actor),
 							*GetFormattedActorName(Entry.Proxy),
 							*Entry.Component->GetName(),
+							Entry.Size / 1024.0f);
+						// Use the line itself as the sort key since it's already formatted the way we want: 
+						AddLineToSubReport(Line, Line);
+					}
+					else if ((Entry.GrassType != nullptr) || (bIncludeEmpty || (Entry.Size > 0)))
+					{
+						FString Line = FString::Printf(TEXT("%s,%s,%s,%s,%s,%s,%.2f"),
+							*GetFormattedObjectName(Entry.World),
+							*GetFormattedActorName(Entry.Actor),
+							*GetFormattedActorName(Entry.Proxy),
+							*Entry.Component->GetName(),
+							*GetFormattedGrassName(Entry.GrassName),
 							*GetFormattedGrassTypeName(Entry.GrassType),
 							Entry.Size / 1024.0f);
 						// Use the line itself as the sort key since it's already formatted the way we want: 
@@ -519,7 +547,7 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 						bCurrentActorHasGrassData = true;
 						bCurrentProxyHasGrassData = true;
 						bCurrentComponentHasGrassData = true;
-						if (Entry.GrassType == nullptr)
+						if (Entry.bIsHeightData)
 						{
 							TotalHeightDataSize += Entry.Size;
 						}
@@ -552,6 +580,7 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 				GLog->Logf(TEXT("Num landscape actors with grass data: %i"), NumActorsWithGrassData);
 				GLog->Logf(TEXT("Num landscape proxies with grass data: %i"), NumProxiesWithGrassData);
 				GLog->Logf(TEXT("Num landscape components with grass data: %i"), NumComponentsWithGrassData);
+				GLog->Logf(TEXT("Num grass names used: %i"), UniqueGrassNames.Num());
 				GLog->Logf(TEXT("Num grass types used: %i"), UniqueGrassTypes.Num());
 				GLog->Logf(TEXT("Total height data size (KB): %.2f"), TotalHeightDataSize / 1024.0f);
 				GLog->Logf(TEXT("Total weight data size (KB): %.2f"), TotalWeightDataSize / 1024.0f);
@@ -570,13 +599,14 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 			LogWorldActorLine(SortData[0].World, SortData[0].Actor);
 			const ALandscape* CurrentActor = SortData[0].Actor;
 
-			auto LogCSVHeader = [bCSV]() { if (bCSV) { GLog->Logf(TEXT("Landscape Proxy,Num Grass Types,Total Height Data Size (KB), Total Weight Data Size (KB), Total Data Size (KB)")); } };
-			auto LogLine = [bCSV, AddLineToSubReport](const TCHAR* InProxyName, int32 InNumGrassTypes, int32 InTotalHeightDataSizeBytes, int32 InTotalWeightDataSizeBytes)
+			auto LogCSVHeader = [bCSV]() { if (bCSV) { GLog->Logf(TEXT("Landscape Proxy,Num Grass Names,Num Grass Types,Total Height Data Size (KB), Total Weight Data Size (KB), Total Data Size (KB)")); } };
+			auto LogLine = [bCSV, AddLineToSubReport](const TCHAR* InProxyName, int32 InNumGrassNames, int32 InNumGrassTypes, int32 InTotalHeightDataSizeBytes, int32 InTotalWeightDataSizeBytes)
 			{
 				if (bCSV)
 				{
-					AddLineToSubReport(FString(InProxyName), FString::Printf(TEXT("%s,%i,%.2f,%.2f,%.2f"),
+					AddLineToSubReport(FString(InProxyName), FString::Printf(TEXT("%s,%i,%i,%.2f,%.2f,%.2f"),
 						InProxyName,
+						InNumGrassNames,
 						InNumGrassTypes,
 						InTotalHeightDataSizeBytes / 1024.0f,
 						InTotalWeightDataSizeBytes / 1024.0f,
@@ -584,8 +614,9 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 				}
 				else
 				{
-					AddLineToSubReport(FString(InProxyName), FString::Printf(TEXT("%s: Num grass types = %i, total height data size = %.2f KB, total weight data size = %.2f KB, total data size = %.2f KB"),
+					AddLineToSubReport(FString(InProxyName), FString::Printf(TEXT("%s: Num grass names = %i, Num grass types = %i, total height data size = %.2f KB, total weight data size = %.2f KB, total data size = %.2f KB"),
 						InProxyName,
+						InNumGrassNames,
 						InNumGrassTypes,
 						InTotalHeightDataSizeBytes / 1024.0f,
 						InTotalWeightDataSizeBytes / 1024.0f,
@@ -597,6 +628,7 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 			const ALandscapeProxy* CurrentProxy = SortData[0].Proxy;
 			int32 HeightDataSizeForCurrentProxy = 0;
 			int32 WeightDataSizeForCurrentProxy = 0;
+			TSet<FName> UniqueGrassNamesForCurrentProxy;
 			TSet<const ULandscapeGrassType*> UniqueGrassTypesForCurrentProxy;
 			for (int32 Index = 0; Index < NumEntries; ++Index)
 			{
@@ -604,12 +636,13 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 				if (Entry.Proxy != CurrentProxy)
 				{
 					// The info from CurrentProxy is now complete, we can dump it :
-					LogLine(*GetFormattedActorName(CurrentProxy), UniqueGrassTypesForCurrentProxy.Num(), HeightDataSizeForCurrentProxy, WeightDataSizeForCurrentProxy);
+					LogLine(*GetFormattedActorName(CurrentProxy), UniqueGrassNamesForCurrentProxy.Num(), UniqueGrassTypesForCurrentProxy.Num(), HeightDataSizeForCurrentProxy, WeightDataSizeForCurrentProxy);
 
 					// Start gathering stats for the next proxy :
 					CurrentProxy = Entry.Proxy;
 					HeightDataSizeForCurrentProxy = 0;
 					WeightDataSizeForCurrentProxy = 0;
+					UniqueGrassNamesForCurrentProxy.Empty();
 					UniqueGrassTypesForCurrentProxy.Empty();
 				}
 
@@ -625,20 +658,24 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 				// Accumulate data about this proxy :
 				if (Entry.Size > 0)
 				{
-					if (Entry.GrassType != nullptr)
+					if (Entry.bIsHeightData)
 					{
-						WeightDataSizeForCurrentProxy += Entry.Size;
-						UniqueGrassTypesForCurrentProxy.Add(Entry.GrassType);
+						HeightDataSizeForCurrentProxy += Entry.Size;
 					}
 					else
 					{
-						HeightDataSizeForCurrentProxy += Entry.Size;
+						WeightDataSizeForCurrentProxy += Entry.Size;
+						UniqueGrassNamesForCurrentProxy.Add(Entry.GrassName);
+						if (Entry.GrassType != nullptr)
+						{
+							UniqueGrassTypesForCurrentProxy.Add(Entry.GrassType);
+						}
 					}
 				}
 			}
 
 			// And dump one more time, for the last proxy, which hasn't been reported yet :
-			LogLine(*GetFormattedActorName(CurrentProxy), UniqueGrassTypesForCurrentProxy.Num(), HeightDataSizeForCurrentProxy, WeightDataSizeForCurrentProxy);
+			LogLine(*GetFormattedActorName(CurrentProxy), UniqueGrassNamesForCurrentProxy.Num(), UniqueGrassTypesForCurrentProxy.Num(), HeightDataSizeForCurrentProxy, WeightDataSizeForCurrentProxy);
 			FinalizeSubReport();
 		}
 
@@ -653,14 +690,15 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 			LogWorldActorLine(SortData[0].World, SortData[0].Actor);
 			const ALandscape* CurrentActor = SortData[0].Actor;
 
-			auto LogCSVHeader = [bCSV]() { if (bCSV) { GLog->Logf(TEXT("Landscape Proxy,Landscape Component,Num Grass Types,Total Height Data Size (KB), Total Weight Data Size (KB), Total Data Size (KB)")); } };
-			auto LogLine = [bCSV, AddLineToSubReport](const TCHAR* InProxyName, const TCHAR* InComponentName, int32 InNumGrassTypes, int32 InTotalHeightDataSizeBytes, int32 InTotalWeightDataSizeBytes)
+			auto LogCSVHeader = [bCSV]() { if (bCSV) { GLog->Logf(TEXT("Landscape Proxy,Landscape Component,Num Grass Names,Num Grass Types,Total Height Data Size (KB), Total Weight Data Size (KB), Total Data Size (KB)")); } };
+			auto LogLine = [bCSV, AddLineToSubReport](const TCHAR* InProxyName, const TCHAR* InComponentName, int32 InNumGrassNames, int32 InNumGrassTypes, int32 InTotalHeightDataSizeBytes, int32 InTotalWeightDataSizeBytes)
 			{
 				if (bCSV)
 				{
-					AddLineToSubReport(FString(InComponentName), FString::Printf(TEXT("%s,%s,%i,%.2f,%.2f,%.2f"),
+					AddLineToSubReport(FString(InComponentName), FString::Printf(TEXT("%s,%s,%i,%i,%.2f,%.2f,%.2f"),
 						InProxyName,
 						InComponentName,
+						InNumGrassNames,
 						InNumGrassTypes,
 						InTotalHeightDataSizeBytes / 1024.0f,
 						InTotalWeightDataSizeBytes / 1024.0f,
@@ -668,9 +706,10 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 				}
 				else
 				{
-					AddLineToSubReport(FString(InComponentName), FString::Printf(TEXT("%s (%s): Num grass types = %i, total height data size = %.2f KB, total weight data size = %.2f KB, total data size = %.2f KB"),
+					AddLineToSubReport(FString(InComponentName), FString::Printf(TEXT("%s (%s): Num grass names = %i, Num grass types = %i, total height data size = %.2f KB, total weight data size = %.2f KB, total data size = %.2f KB"),
 						InProxyName,
 						InComponentName,
+						InNumGrassNames,
 						InNumGrassTypes,
 						InTotalHeightDataSizeBytes / 1024.0f,
 						InTotalWeightDataSizeBytes / 1024.0f,
@@ -680,22 +719,24 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 
 			LogCSVHeader();
 			const ULandscapeComponent* CurrentComponent = SortData[0].Component;
-			int32 NumGrassTypesForCurrentComponent = 0;
 			int32 HeightDataSizeForCurrentComponent = 0;
 			int32 WeightDataSizeForCurrentComponent = 0;
+			TSet<FName> UniqueGrassNamesForCurrentComponent;
+			TSet<const ULandscapeGrassType*> UniqueGrassTypesForCurrentComponent;
 			for (int32 Index = 0; Index < NumEntries; ++Index)
 			{
 				const FSortDataEntry& Entry = SortData[Index];
 				if (Entry.Component != CurrentComponent)
 				{
 					// The info from CurrentComponent is now complete, we can dump it :
-					LogLine(*GetFormattedActorName(CurrentComponent->GetLandscapeProxy()), *CurrentComponent->GetName(), NumGrassTypesForCurrentComponent, HeightDataSizeForCurrentComponent, WeightDataSizeForCurrentComponent);
+					LogLine(*GetFormattedActorName(CurrentComponent->GetLandscapeProxy()), *CurrentComponent->GetName(), UniqueGrassNamesForCurrentComponent.Num(), UniqueGrassTypesForCurrentComponent.Num(), HeightDataSizeForCurrentComponent, WeightDataSizeForCurrentComponent);
 
 					// Start gathering stats for the next component :
 					CurrentComponent = Entry.Component;
-					NumGrassTypesForCurrentComponent = 0;
 					HeightDataSizeForCurrentComponent = 0;
 					WeightDataSizeForCurrentComponent = 0;
+					UniqueGrassNamesForCurrentComponent.Empty();
+					UniqueGrassTypesForCurrentComponent.Empty();
 				}
 
 				if (Entry.Actor != CurrentActor)
@@ -710,33 +751,135 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 				// Accumulate data about this component :
 				if (Entry.Size > 0)
 				{
-					if (Entry.GrassType != nullptr)
+					if (Entry.bIsHeightData)
 					{
-						++NumGrassTypesForCurrentComponent;
-						WeightDataSizeForCurrentComponent += Entry.Size;
+						HeightDataSizeForCurrentComponent += Entry.Size;
 					}
 					else
 					{
-						HeightDataSizeForCurrentComponent += Entry.Size;
+						WeightDataSizeForCurrentComponent += Entry.Size;
+						UniqueGrassNamesForCurrentComponent.Add(Entry.GrassName);
+						if (Entry.GrassType != nullptr)
+						{
+							UniqueGrassTypesForCurrentComponent.Add(Entry.GrassType);
+						}
 					}
 				}
 			}
 
 			// And dump one more time, for the last component, which hasn't been reported yet :
-			LogLine(*GetFormattedActorName(CurrentComponent->GetLandscapeProxy()), *CurrentComponent->GetName(), NumGrassTypesForCurrentComponent, HeightDataSizeForCurrentComponent, WeightDataSizeForCurrentComponent);
+			LogLine(*GetFormattedActorName(CurrentComponent->GetLandscapeProxy()), *CurrentComponent->GetName(), UniqueGrassNamesForCurrentComponent.Num(), UniqueGrassTypesForCurrentComponent.Num(), HeightDataSizeForCurrentComponent, WeightDataSizeForCurrentComponent);
+			FinalizeSubReport();
+		}
+
+		if (bFull || bByGrassName)
+		{
+			// Sort by Grass Name, then Component: 
+			SortData.Sort([](const FSortDataEntry& InLHS, const FSortDataEntry& InRHS)
+				{
+					if (InLHS.bIsHeightData == InRHS.bIsHeightData)
+					{
+						if (InLHS.GrassName == InRHS.GrassName)
+						{
+							return (InLHS.Component < InRHS.Component);
+						}
+						return InLHS.GrassName.LexicalLess(InRHS.GrassName);
+					}
+					// Put the height data entries first :
+					return InLHS.bIsHeightData;
+				});
+
+			// Start a new sub-report :
+			GLog->Logf(TEXT("By grass name report:"));
+			ON_SCOPE_EXIT{ GLog->Logf(TEXT("--------")); };
+
+			auto LogCSVHeader = [bCSV]() { if (bCSV) { GLog->Logf(TEXT("Grass Name,Num Components,Total Data Size (KB)")); } };
+			auto LogLine = [bCSV, AddLineToSubReport](const TCHAR* InGrassName, int32 InNumComponents, int32 InTotalDataSizeBytes)
+				{
+					if (bCSV)
+					{
+						AddLineToSubReport(FString(InGrassName), FString::Printf(TEXT("%s,%i,%.2f"),
+							InGrassName,
+							InNumComponents,
+							InTotalDataSizeBytes / 1024.0f));
+					}
+					else
+					{
+						AddLineToSubReport(FString(InGrassName), FString::Printf(TEXT("%s: Num components = %i, total data size = %.2f KB"),
+							InGrassName,
+							InNumComponents,
+							InTotalDataSizeBytes / 1024.0f));
+					}
+				};
+
+			LogCSVHeader();
+
+			int32 Index = 0;
+			int32 HeightDataSize = 0;
+			int32 NumComponentsWithHeightData = 0;
+			// Display all the height data first : 
+			for (; (Index < NumEntries) && SortData[Index].bIsHeightData; ++Index)
+			{
+				const FSortDataEntry& Entry = SortData[Index];
+				check(Entry.bIsHeightData);
+				HeightDataSize += Entry.Size;
+				++NumComponentsWithHeightData;
+			}
+			if (NumComponentsWithHeightData > 0)
+			{
+				// Dump info for height :
+				LogLine(TEXT("(HeightData)"), NumComponentsWithHeightData, HeightDataSize);
+			}
+
+			FName CurrentGrassName = (Index < NumEntries) ? SortData[Index].GrassName : NAME_None;
+			int32 DataSizeForCurrentGrassName = 0;
+			int32 NumComponentsForCurrentGrassName = 0;
+			for (; Index < NumEntries; ++Index)
+			{
+				const FSortDataEntry& Entry = SortData[Index];
+				check(!Entry.bIsHeightData);
+				if (Entry.GrassName != CurrentGrassName)
+				{
+					// The info from CurrentGrassName is now complete, we can dump it :
+					LogLine(*GetFormattedGrassName(CurrentGrassName), NumComponentsForCurrentGrassName, DataSizeForCurrentGrassName);
+
+					// Start gathering stats for the next grass type :
+					CurrentGrassName = Entry.GrassName;
+					DataSizeForCurrentGrassName = 0;
+					NumComponentsForCurrentGrassName = 0;
+				}
+
+				// Accumulate data about this grass type :
+				if (Entry.Size > 0)
+				{
+					DataSizeForCurrentGrassName += Entry.Size;
+					++NumComponentsForCurrentGrassName;
+				}
+			}
+
+			// And dump one more time, for the last grass type, which hasn't been reported yet :
+			if (!CurrentGrassName.IsNone())
+			{
+				LogLine(*GetFormattedGrassName(CurrentGrassName), NumComponentsForCurrentGrassName, DataSizeForCurrentGrassName);
+			}
 			FinalizeSubReport();
 		}
 
 		if (bFull || bByGrassType)
 		{
-			// Sort by Grass Type, then Component: 
+			// Sort by HeightData first, then Grass Type, then Component: 
 			SortData.Sort([](const FSortDataEntry& InLHS, const FSortDataEntry& InRHS)
 			{
-				if (InLHS.GrassType == InRHS.GrassType)
+				if (InLHS.bIsHeightData == InRHS.bIsHeightData)
 				{
-					return (InLHS.Component < InRHS.Component);
+					if (InLHS.GrassType == InRHS.GrassType)
+					{
+						return (InLHS.Component < InRHS.Component);
+					}
+					return (InLHS.GrassType < InRHS.GrassType);
 				}
-				return (InLHS.GrassType < InRHS.GrassType);
+				// Put the height data entries first :
+				return InLHS.bIsHeightData;
 			});
 
 			// Start a new sub-report :
@@ -763,12 +906,31 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 			};
 
 			LogCSVHeader();
-			const ULandscapeGrassType* CurrentGrassType = SortData[0].GrassType;
-			int32 DataSizeForCurrentGrassType = 0;
-			int32 NumComponentsForCurrentGrassType = 0;
-			for (int32 Index = 0; Index < NumEntries; ++Index)
+
+			int32 Index = 0;
+			int32 HeightDataSize = 0;
+			int32 NumComponentsWithHeightData = 0;
+			// Display all the height data first : 
+			for (; (Index < NumEntries) && SortData[Index].bIsHeightData; ++Index)
 			{
 				const FSortDataEntry& Entry = SortData[Index];
+				check(Entry.bIsHeightData);
+				HeightDataSize += Entry.Size;
+				++NumComponentsWithHeightData;
+			}
+			if (NumComponentsWithHeightData > 0)
+			{
+				// Dump info for height :
+				LogLine(TEXT("(HeightData)"), NumComponentsWithHeightData, HeightDataSize);
+			}
+			
+			const ULandscapeGrassType* CurrentGrassType = (Index < NumEntries) ? SortData[Index].GrassType : nullptr;
+			int32 DataSizeForCurrentGrassType = 0;
+			int32 NumComponentsForCurrentGrassType = 0;
+			for (; Index < NumEntries; ++Index)
+			{
+				const FSortDataEntry& Entry = SortData[Index];
+				check(!Entry.bIsHeightData);
 				if (Entry.GrassType != CurrentGrassType)
 				{
 					// The info from CurrentGrassType is now complete, we can dump it :
@@ -789,7 +951,10 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 			}
 
 			// And dump one more time, for the last grass type, which hasn't been reported yet :
-			LogLine(*GetFormattedGrassTypeName(CurrentGrassType), NumComponentsForCurrentGrassType, DataSizeForCurrentGrassType);
+			if (CurrentGrassType != nullptr)
+			{
+				LogLine(*GetFormattedGrassTypeName(CurrentGrassType), NumComponentsForCurrentGrassType, DataSizeForCurrentGrassType);
+			}
 			FinalizeSubReport();
 		}
 	}));
@@ -881,15 +1046,35 @@ void ULandscapeComponent::InvalidateGrassTypeSummary()
 bool ULandscapeComponent::UpdateGrassTypes(bool bForceUpdate)
 {
 	bool bChanged = false;
+
+	auto BuildNamedGrassTypes = [](UMaterialInterface* InMaterial, ALandscapeProxy* InProxy) 
+		{
+			// Build the final list of grass types for this component : start by using the material's list (we won't ever be able to support anything that is not declared in that list anyway) : 
+			TMap<FName, TObjectPtr<ULandscapeGrassType>> LocalNamedGrassTypes = InMaterial->GetMaterial()->GetCachedExpressionData().NamedGrassTypes;
+			const TMap<FName, TObjectPtr<ULandscapeGrassType>>& GrassTypeOverrides = InProxy->GetGrassTypeOverrides();
+
+			// And apply eventual overrides onto it : 
+			for (TPair<FName, TObjectPtr<ULandscapeGrassType>>& ItPair : LocalNamedGrassTypes)
+			{
+				if (const TObjectPtr<ULandscapeGrassType>* GrassTypeOverride = GrassTypeOverrides.Find(ItPair.Key))
+				{
+					ItPair.Value = *GrassTypeOverride;
+				}
+			}
+
+			return LocalNamedGrassTypes;
+		};
+
 #if WITH_EDITOR
 	if (UMaterialInterface* Material = GetLandscapeMaterial())
 	{
-		uint32 CurMaterialAllStateCRC = Material->ComputeAllStateCRC();
-		if (bForceUpdate || (LastLandscapeMaterialAllStateCRCWhenGrassTypesBuilt != CurMaterialAllStateCRC))
+		TMap<FName, TObjectPtr<ULandscapeGrassType>> LocalNamedGrassTypes = BuildNamedGrassTypes(Material, GetLandscapeProxy());
+		uint32 NewGrassTypesCRC = HashCombine(Material->ComputeAllStateCRC(), UE::Landscape::Grass::Private::ComputeNamedGrassTypesHash(LocalNamedGrassTypes));
+		if (bForceUpdate || (GrassTypesCRC != NewGrassTypesCRC))
 		{
-			LastLandscapeMaterialAllStateCRCWhenGrassTypesBuilt = CurMaterialAllStateCRC;
+			GrassTypesCRC = NewGrassTypesCRC;
 
-			SetGrassTypes(Material->GetMaterial()->GetCachedExpressionData().GrassTypes);
+			SetNamedGrassTypes(LocalNamedGrassTypes);
 			bChanged = true;
 		}
 	}
@@ -900,7 +1085,8 @@ bool ULandscapeComponent::UpdateGrassTypes(bool bForceUpdate)
 	{
 		if (UMaterialInterface* Material = GetLandscapeMaterial())
 		{
-			SetGrassTypes(Material->GetMaterial()->GetCachedExpressionData().GrassTypes);
+			TMap<FName, TObjectPtr<ULandscapeGrassType>> LocalNamedGrassTypes = BuildNamedGrassTypes(Material, GetLandscapeProxy());
+			SetNamedGrassTypes(LocalNamedGrassTypes);
 			bChanged = true;
 		}
 	}
@@ -908,8 +1094,15 @@ bool ULandscapeComponent::UpdateGrassTypes(bool bForceUpdate)
 	return bChanged;
 }
 
+namespace UE::Landscape::Grass::Private
+{
+	void AddGrassWeightShaderTypes(FMaterialShaderTypes& InOutShaderTypes);
+} // namespace UE::Landscape::Grass::Private
+
 bool ULandscapeComponent::CanRenderGrassMap() const
 {
+	using namespace UE::Landscape::Grass::Private;
+
 	// Check we can render
 	const UWorld* World = GetWorld();
 	if (GUsingNullRHI || !World || !SceneProxy)
@@ -948,7 +1141,7 @@ bool ULandscapeComponent::CanRenderGrassMap() const
 
 	// We only need the GrassWeight shaders on the fixed grid vertex factory to render grass maps : 
 	FMaterialShaderTypes ShaderTypes;
-	UE::Landscape::Grass::AddGrassWeightShaderTypes(ShaderTypes);
+	AddGrassWeightShaderTypes(ShaderTypes);
 
 	const FVertexFactoryType* LandscapeGrassVF = FindVertexFactoryType(FName(TEXT("FLandscapeFixedGridVertexFactory"), FNAME_Find));
 	if (!MaterialResource->HasShaders(ShaderTypes, LandscapeGrassVF))
@@ -1061,18 +1254,18 @@ void ALandscapeProxy::UpdateGrassTypeSummary()
 		{
 			// Update the component grass type summary
 			ComponentMaxGrassCullDistance = 0.0;
-			for (ULandscapeGrassType* GrassType : Component->GetGrassTypes())
+			TMap<FName, TObjectPtr<ULandscapeGrassType>>  ValidNamedGrassTypes = UE::Landscape::Grass::FilterValidNamedGrassTypes(Component->GetNamedGrassTypes());
+			for (const TPair<FName, TObjectPtr<ULandscapeGrassType>>& ItPair : ValidNamedGrassTypes)
 			{
-				if (GrassType != nullptr)
+				check(!ItPair.Key.IsNone() && (ItPair.Value != nullptr));
+
+				for (FGrassVariety& GrassVariety : ItPair.Value->GrassVarieties)
 				{
-					for (FGrassVariety& GrassVariety : GrassType->GrassVarieties)
+					if (GrassVariety.GrassMesh != nullptr)
 					{
-						if (GrassVariety.GrassMesh != nullptr)
-						{
-							int32 EndCullDistance = bGrassQualityLevelEnabled ? GrassVariety.EndCullDistanceQuality.GetValue(GGrassQualityLevel) : GrassVariety.EndCullDistance.GetValue();
-							ComponentMaxGrassCullDistance = FMath::Max(ComponentMaxGrassCullDistance, EndCullDistance);
-							ComponentGrassVarietyCount++;
-						}
+						int32 EndCullDistance = bGrassQualityLevelEnabled ? GrassVariety.EndCullDistanceQuality.GetValue(GGrassQualityLevel) : GrassVariety.EndCullDistance.GetValue();
+						ComponentMaxGrassCullDistance = FMath::Max(ComponentMaxGrassCullDistance, EndCullDistance);
+						ComponentGrassVarietyCount++;
 					}
 				}
 			}
@@ -1403,7 +1596,7 @@ void ULandscapeGrassType::PostEditChangeProperty(FPropertyChangedEvent& Property
 			{
 				for (ULandscapeComponent* Component : Proxy->LandscapeComponents)
 				{
-					if (Component->GetGrassTypes().Contains(this))
+					if (const FName* FoundGrassNameForType = Component->GetNamedGrassTypes().FindKey(this))
 					{
 						Component->InvalidateGrassTypeSummary();
 					}
@@ -1435,6 +1628,7 @@ uint32 ULandscapeGrassType::ComputeStateHash()
 
 	return Hash;
 }
+
 
 //
 // FLandscapeComponentGrassData
@@ -1474,11 +1668,11 @@ bool FLandscapeComponentGrassData::HasData() const
 	return false;
 }
 
-TArrayView<uint8> FLandscapeComponentGrassData::GetWeightData(const ULandscapeGrassType* GrassType)
+TArrayView<uint8> FLandscapeComponentGrassData::GetWeightData(const FName& GrassName)
 {
 	if (!HeightWeightData.IsEmpty())
 	{
-		if (int32* OffsetPtr = WeightOffsets.Find(GrassType))
+		if (int32* OffsetPtr = WeightOffsets.Find(GrassName))
 		{
 			int32 Offset = *OffsetPtr;
 			check(Offset + NumElements <= HeightWeightData.Num());
@@ -1490,9 +1684,9 @@ TArrayView<uint8> FLandscapeComponentGrassData::GetWeightData(const ULandscapeGr
 	return TArrayView<uint8>();
 }
 
-bool FLandscapeComponentGrassData::Contains(ULandscapeGrassType* GrassType) const
+bool FLandscapeComponentGrassData::Contains(const FName& GrassName) const
 {
-	return WeightOffsets.Contains(GrassType);
+	return WeightOffsets.Contains(GrassName);
 }
 
 TArrayView<uint16> FLandscapeComponentGrassData::GetHeightData()
@@ -1506,6 +1700,8 @@ TArrayView<uint16> FLandscapeComponentGrassData::GetHeightData()
 	return MakeArrayView<uint16>((uint16*)&HeightWeightData[0], NumElements);
 }
 
+#if WITH_EDITOR
+// Initialize function meant for deserializing from old data : the new format doesn't take ULandscapeGrassType* but FName :
 void FLandscapeComponentGrassData::InitializeFrom(const TArray<uint16>& HeightData, const TMap<ULandscapeGrassType*, TArray<uint8>>& WeightData)
 {
 	WeightOffsets.Empty(WeightData.Num());
@@ -1534,7 +1730,11 @@ void FLandscapeComponentGrassData::InitializeFrom(const TArray<uint16>& HeightDa
 		
 	for (const TPair<ULandscapeGrassType*,TArray<uint8>>& Pair : WeightData)
 	{
-		WeightOffsets.Add(Pair.Key, CopyOffset);
+		// At the time this data was serialized, weights were stored per ULandscapeGrassType. Nowadays, we use FNames instead, but for old data, we 
+		//  use the ULandscapeGrassType's name as its grass name : 
+		ULandscapeGrassType* GrassType = Pair.Key;
+		FName GrassName = GrassType->GetGrassNameFallback();
+		WeightOffsets.Add(GrassName, CopyOffset);
 		check(Pair.Value.Num() == NumElements);
 		check((CopyOffset + CopySize) <= HeightWeightData.Num());
 
@@ -1543,8 +1743,45 @@ void FLandscapeComponentGrassData::InitializeFrom(const TArray<uint16>& HeightDa
 	}
 }
 
+void FLandscapeComponentGrassData::FixupFallbackGrassNames(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes)
+{
+	TMap<FName, int32> FixedUpWeightOffsets;
+	FixedUpWeightOffsets.Reserve(WeightOffsets.Num());
+	for (const TPair<FName, int32>& ItPair : WeightOffsets)
+	{
+		const FName& GrassNameToFixup = ItPair.Key;
+		const int32 Offset = ItPair.Value;
+		// If the name is already included in the official list of available grass names, keep it as is (failsafe, in case the function is run on already fixed-up data) :
+		if (InNamedGrassTypes.Contains(GrassNameToFixup))
+		{
+			check(!FixedUpWeightOffsets.Contains(GrassNameToFixup));
+			FixedUpWeightOffsets.Add(GrassNameToFixup, Offset);
+		}
+		else
+		{
+			if (const TPair<FName, TObjectPtr<ULandscapeGrassType>>* FoundPair = Algo::FindByPredicate(InNamedGrassTypes, [GrassNameToFixup](const TPair<FName, TObjectPtr<ULandscapeGrassType>>& InPair)
+				{
+					const ULandscapeGrassType* GrassType = InPair.Value;
+					return (GrassType != nullptr) && (GrassType->GetGrassNameFallback() == GrassNameToFixup);
+				}))
+			{ 
+				// We've found the new, proper, grass name corresponding to the grass type's fallback name, let's use this
+				FixedUpWeightOffsets.Add(FoundPair->Key, Offset);
+			}
+			else
+			{
+				UE_LOG(LogLandscape, Log, TEXT("Couldn't fixup grass name %s : this grass type will be unavailable for spawning grass until generating new grass data"), *GrassNameToFixup.ToString());
+			}
+		}
+	}
+
+	// Update the weight offsets with the new names : 
+	Swap(FixedUpWeightOffsets, WeightOffsets);
+}
+#endif // WITH_EDITOR
+
 // Note that this is a relatively expensive operation (in the runtime sense), as it's making a copy of the buffers
-void FLandscapeComponentGrassData::InitializeFrom(IBuffer2DView<uint16>* HeightData, TMap<ULandscapeGrassType*, IBuffer2DView<uint8>*>& WeightData, bool bStripEmptyWeights)
+void FLandscapeComponentGrassData::InitializeFrom(IBuffer2DView<uint16>* HeightData, TMap<FName, IBuffer2DView<uint8>*>& WeightData, bool bStripEmptyWeights)
 {
 	const int32 OriginalGrassTypeCount = WeightData.Num();
 	WeightOffsets.Empty(OriginalGrassTypeCount);
@@ -1573,7 +1810,7 @@ void FLandscapeComponentGrassData::InitializeFrom(IBuffer2DView<uint16>* HeightD
 	CopyOffset += CopySize;
 	CopySize = NumElements * sizeof(uint8);
 
-	for (const TPair<ULandscapeGrassType*, IBuffer2DView<uint8>*>& Pair : WeightData)
+	for (const TPair<FName, IBuffer2DView<uint8>*>& Pair : WeightData)
 	{
 		check(Pair.Value->Num() == NumElements);
 		check((CopyOffset + CopySize) <= HeightWeightData.Num());
@@ -1684,8 +1921,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		Data.InitializeFrom(DeprecatedHeightData, DeprecatedWeightData);
 	}
+	else if ((Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::OverridableLandscapeGrassTypes) && Ar.IsLoading())
+	{
+		Ar << Data.NumElements;
+
+		TMap<ULandscapeGrassType*, int32> DeprecatedWeightOffsets;
+		Ar << DeprecatedWeightOffsets;
+
+		// Convert from ULandscapeGrassType* to fallback FNames for the new format (this will eventually get fixed up afterwards to proper grass names, extracted from the material, in ULandscapeComponent::PostLoad)
+		for (const auto& ItPair : DeprecatedWeightOffsets)
+		{
+			if (ItPair.Key != nullptr)
+			{
+				Data.WeightOffsets.FindOrAdd(ItPair.Key->GetGrassNameFallback(), ItPair.Value);
+			}
+		}
+
+		Ar << Data.HeightWeightData;
+	}
 	else
-#endif
+#endif // WITH_EDITORONLY_DATA
 	{
 		Ar << Data.NumElements;
 		Ar << Data.WeightOffsets;
@@ -1695,18 +1950,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return Ar;
 }
 
-void FLandscapeComponentGrassData::ConditionalDiscardDataOnLoad()
+void FLandscapeComponentGrassData::ConditionalDiscardDataOnLoad(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes)
 {
 	//check(HasValidData());
 	if (!GIsEditor && GGrassDiscardDataOnLoad)
 	{
 		bool bRemoved = false;
 		// Remove data for grass types which have scalability enabled
-		for (auto GrassTypeIt = WeightOffsets.CreateIterator(); GrassTypeIt; ++GrassTypeIt)
+		for (auto It = WeightOffsets.CreateIterator(); It; ++It)
 		{
-			if (!GrassTypeIt.Key() || GrassTypeIt.Key()->bEnableDensityScaling)
+			const TObjectPtr<ULandscapeGrassType>* FoundGrassType = InNamedGrassTypes.Find(It->Key);
+			if ((FoundGrassType == nullptr) || (*FoundGrassType == nullptr) || (*FoundGrassType)->bEnableDensityScaling)
 			{
-				GrassTypeIt.RemoveCurrent();
+				It.RemoveCurrent();
 				bRemoved = true;
 			}
 		}
@@ -1721,7 +1977,7 @@ void FLandscapeComponentGrassData::ConditionalDiscardDataOnLoad()
 		}
 		else if (bRemoved) 
 		{
-			TMap<ULandscapeGrassType*, int32> PreviousOffsets(ObjectPtrDecay(MoveTemp(WeightOffsets)));
+			TMap<FName, int32> PreviousOffsets(ObjectPtrDecay(MoveTemp(WeightOffsets)));
 			TArray<uint8> PreviousHeightWeightData(MoveTemp(HeightWeightData));
 			HeightWeightData.SetNumUninitialized(NumElements * sizeof(uint16) + NumElements * PreviousOffsets.Num() * sizeof(uint8), EAllowShrinking::Yes);
 
@@ -1737,7 +1993,7 @@ void FLandscapeComponentGrassData::ConditionalDiscardDataOnLoad()
 			CopyOffset += CopySize;
 			CopySize = NumElements * sizeof(uint8);
 
-			for (const TPair<ULandscapeGrassType*, int32>& Pair : PreviousOffsets)
+			for (const TPair<FName, int32>& Pair : PreviousOffsets)
 			{
 				int32 PreviousOffset = Pair.Value;
 				WeightOffsets.Add(Pair.Key, CopyOffset);
@@ -1820,10 +2076,10 @@ struct FGrassBuilderBase
 // FLandscapeComponentGrassAccess - accessor wrapper for data for one GrassType from one Component
 struct FLandscapeComponentGrassAccess
 {
-	FLandscapeComponentGrassAccess(const ULandscapeComponent* InComponent, const ULandscapeGrassType* GrassType)
+	FLandscapeComponentGrassAccess(const ULandscapeComponent* InComponent, const FName& InGrassName)
 	: GrassData(InComponent->GrassData)
 	, HeightData(InComponent->GrassData->GetHeightData())
-	, WeightData(InComponent->GrassData->GetWeightData(GrassType))
+	, WeightData(InComponent->GrassData->GetWeightData(InGrassName))
 	, Stride(InComponent->ComponentSizeQuads + 1)
 	{}
 
@@ -1893,9 +2149,10 @@ struct FAsyncGrassBuilder : public FGrassBuilderBase
 	TArray<FClusterNode> ClusterTree;
 	int32 OutOcclusionLayerNum;
 
-	FAsyncGrassBuilder(ALandscapeProxy* Landscape, ULandscapeComponent* Component, const ULandscapeGrassType* GrassType, const FGrassVariety& GrassVariety, ERHIFeatureLevel::Type FeatureLevel, UGrassInstancedStaticMeshComponent* GrassInstancedStaticMeshComponent, int32 SqrtSubsections, int32 SubX, int32 SubY, uint32 InHaltonBaseIndex, TArray<FBox>& InExcludedBoxes)
+	FAsyncGrassBuilder(ALandscapeProxy* Landscape, ULandscapeComponent* Component, const FName& GrassName, const ULandscapeGrassType* GrassType, const FGrassVariety& GrassVariety, 
+		ERHIFeatureLevel::Type FeatureLevel, UGrassInstancedStaticMeshComponent* GrassInstancedStaticMeshComponent, int32 SqrtSubsections, int32 SubX, int32 SubY, uint32 InHaltonBaseIndex, TArray<FBox>& InExcludedBoxes)
 		: FGrassBuilderBase(Landscape, Component, GrassVariety, FeatureLevel, SqrtSubsections, SubX, SubY, GrassType->bEnableDensityScaling)
-		, GrassData(Component, GrassType)
+		, GrassData(Component, GrassName)
 		, Scaling(GrassVariety.Scaling)
 		, ScaleX(GrassVariety.ScaleX)
 		, ScaleY(GrassVariety.ScaleY)
@@ -2714,148 +2971,112 @@ void ALandscapeProxy::UpdateGrass(const TArray<FVector>& Cameras, int32& InOutNu
 					Component->ChangeTag = GGrassExclusionChangeTag;
 				}
 
-				const TArray<ULandscapeGrassType*>& LandscapeGrassTypes = Component->GetGrassTypes();
-				for (ULandscapeGrassType* GrassType : LandscapeGrassTypes)
+				const TMap<FName, TObjectPtr<ULandscapeGrassType>> ValidNamedGrassTypes = UE::Landscape::Grass::FilterValidNamedGrassTypes(Component->GetNamedGrassTypes());
+				for (const TPair<FName, TObjectPtr<ULandscapeGrassType>>& ItPair : ValidNamedGrassTypes)
 				{
-					if (GrassType)
+					const FName GrassName = ItPair.Key;
+					TObjectPtr<ULandscapeGrassType> GrassType = ItPair.Value;
+					check(!GrassName.IsNone() && (GrassType != nullptr));
+
+					if (World->IsGameWorld() && !Component->GrassData->Contains(GrassName))		// TODO [chris.tchou] why do we only do this in game worlds?
 					{
-						if (World->IsGameWorld() && !Component->GrassData->Contains(GrassType))		// TODO [chris.tchou] why do we only do this in game worlds?
-						{
-							continue;
-						}
+						continue;
+					}
 
-						int32 GrassVarietyIndex = -1;
-						uint32 HaltonBaseIndex = 1;
-						for (auto& GrassVariety : GrassType->GrassVarieties)
+					int32 GrassVarietyIndex = -1;
+					uint32 HaltonBaseIndex = 1;
+					for (auto& GrassVariety : GrassType->GrassVarieties)
+					{
+						GrassVarietyIndex++;
+						int32 EndCullDistance = GrassVariety.GetEndCullDistance();
+						if (GrassVariety.GrassMesh && GrassVariety.GetDensity() > 0.0f && EndCullDistance > 0)
 						{
-							GrassVarietyIndex++;
-							int32 EndCullDistance = GrassVariety.GetEndCullDistance();
-							if (GrassVariety.GrassMesh && GrassVariety.GetDensity() > 0.0f && EndCullDistance > 0)
+							float MustHaveDistance = GuardBand * (float)EndCullDistance * CullDistanceScale;
+							float DiscardDistance = DiscardGuardBand * (float)EndCullDistance * CullDistanceScale;
+
+							bool bUseHalton = !GrassVariety.bUseGrid;
+
+							if (!bUseHalton && MinDistanceToComp > DiscardDistance)
 							{
-								float MustHaveDistance = GuardBand * (float)EndCullDistance * CullDistanceScale;
-								float DiscardDistance = DiscardGuardBand * (float)EndCullDistance * CullDistanceScale;
+								continue; // we can early out if we're not using halton sequence (otherwise we have to at least update the HaltonBaseIndex)
+							}
 
-								bool bUseHalton = !GrassVariety.bUseGrid;
+							FGrassBuilderBase ForSubsectionMath(this, Component, GrassVariety, FeatureLevel);
+							int32 SqrtSubsections = 1;
+							if (ForSubsectionMath.bHaveValidData && ForSubsectionMath.SqrtMaxInstances > 0)
+							{
+								SqrtSubsections = FMath::Clamp<int32>(FMath::CeilToInt(float(ForSubsectionMath.SqrtMaxInstances) / FMath::Sqrt((float)MaxInstancesPerComponent)), 1, 16);
+							}
+							int32 MaxInstancesSub = FMath::Square(ForSubsectionMath.SqrtMaxInstances / SqrtSubsections);
 
-								if (!bUseHalton && MinDistanceToComp > DiscardDistance)
+							if (bUseHalton && MinDistanceToComp > DiscardDistance)
+							{
+								HaltonBaseIndex += MaxInstancesSub * SqrtSubsections * SqrtSubsections;
+								continue; // now that we have updated the halton base index, it's ok to skip the rest
+							}
+
+							FBox LocalBox = Component->CachedLocalBox;
+							FVector LocalExtentDiv = (LocalBox.Max - LocalBox.Min) * FVector(1.0f / float(SqrtSubsections), 1.0f / float(SqrtSubsections), 1.0f);
+							for (int32 SubX = 0; SubX < SqrtSubsections; SubX++)
+							{
+								for (int32 SubY = 0; SubY < SqrtSubsections; SubY++)
 								{
-									continue; // we can early out if we're not using halton sequence (otherwise we have to at least update the HaltonBaseIndex)
-								}
+									float MinDistanceToSubComp = MinDistanceToComp;
 
-								FGrassBuilderBase ForSubsectionMath(this, Component, GrassVariety, FeatureLevel);
-								int32 SqrtSubsections = 1;
-								if (ForSubsectionMath.bHaveValidData && ForSubsectionMath.SqrtMaxInstances > 0)
-								{
-									SqrtSubsections = FMath::Clamp<int32>(FMath::CeilToInt(float(ForSubsectionMath.SqrtMaxInstances) / FMath::Sqrt((float)MaxInstancesPerComponent)), 1, 16);
-								}
-								int32 MaxInstancesSub = FMath::Square(ForSubsectionMath.SqrtMaxInstances / SqrtSubsections);
+									FBox WorldSubBox;
 
-								if (bUseHalton && MinDistanceToComp > DiscardDistance)
-								{
-									HaltonBaseIndex += MaxInstancesSub * SqrtSubsections * SqrtSubsections;
-									continue; // now that we have updated the halton base index, it's ok to skip the rest
-								}
-
-								FBox LocalBox = Component->CachedLocalBox;
-								FVector LocalExtentDiv = (LocalBox.Max - LocalBox.Min) * FVector(1.0f / float(SqrtSubsections), 1.0f / float(SqrtSubsections), 1.0f);
-								for (int32 SubX = 0; SubX < SqrtSubsections; SubX++)
-								{
-									for (int32 SubY = 0; SubY < SqrtSubsections; SubY++)
+									if ((bCullSubsections && SqrtSubsections > 1) || Component->ActiveExcludedBoxes.Num())
 									{
-										float MinDistanceToSubComp = MinDistanceToComp;
+										FVector BoxMin;
+										BoxMin.X = LocalBox.Min.X + LocalExtentDiv.X * float(SubX);
+										BoxMin.Y = LocalBox.Min.Y + LocalExtentDiv.Y * float(SubY);
+										BoxMin.Z = LocalBox.Min.Z;
 
-										FBox WorldSubBox;
+										FVector BoxMax;
+										BoxMax.X = LocalBox.Min.X + LocalExtentDiv.X * float(SubX + 1);
+										BoxMax.Y = LocalBox.Min.Y + LocalExtentDiv.Y * float(SubY + 1);
+										BoxMax.Z = LocalBox.Max.Z;
 
-										if ((bCullSubsections && SqrtSubsections > 1) || Component->ActiveExcludedBoxes.Num())
+										FBox LocalSubBox(BoxMin, BoxMax);
+										WorldSubBox = LocalSubBox.TransformBy(Component->GetComponentTransform());
+
+										if (bCullSubsections && SqrtSubsections > 1)
 										{
-											FVector BoxMin;
-											BoxMin.X = LocalBox.Min.X + LocalExtentDiv.X * float(SubX);
-											BoxMin.Y = LocalBox.Min.Y + LocalExtentDiv.Y * float(SubY);
-											BoxMin.Z = LocalBox.Min.Z;
-
-											FVector BoxMax;
-											BoxMax.X = LocalBox.Min.X + LocalExtentDiv.X * float(SubX + 1);
-											BoxMax.Y = LocalBox.Min.Y + LocalExtentDiv.Y * float(SubY + 1);
-											BoxMax.Z = LocalBox.Max.Z;
-
-											FBox LocalSubBox(BoxMin, BoxMax);
-											WorldSubBox = LocalSubBox.TransformBy(Component->GetComponentTransform());
-
-											if (bCullSubsections && SqrtSubsections > 1)
+											MinDistanceToSubComp = Cameras.Num() ? MAX_flt : 0.0f;
+											for (auto& Pos : Cameras)
 											{
-												MinDistanceToSubComp = Cameras.Num() ? MAX_flt : 0.0f;
-												for (auto& Pos : Cameras)
-												{
-													MinDistanceToSubComp = FMath::Min<float>(MinDistanceToSubComp, static_cast<float>(ComputeSquaredDistanceFromBoxToPoint(WorldSubBox.Min, WorldSubBox.Max, Pos)));
-												}
-												MinDistanceToSubComp = FMath::Sqrt(MinDistanceToSubComp);
+												MinDistanceToSubComp = FMath::Min<float>(MinDistanceToSubComp, static_cast<float>(ComputeSquaredDistanceFromBoxToPoint(WorldSubBox.Min, WorldSubBox.Max, Pos)));
 											}
+											MinDistanceToSubComp = FMath::Sqrt(MinDistanceToSubComp);
 										}
+									}
 
-										if (bUseHalton)
-										{
-											HaltonBaseIndex += MaxInstancesSub;  // we are going to pre-increment this for all of the continues...however we need to subtract later if we actually do this sub
-										}
+									if (bUseHalton)
+									{
+										HaltonBaseIndex += MaxInstancesSub;  // we are going to pre-increment this for all of the continues...however we need to subtract later if we actually do this sub
+									}
 
-										if (MinDistanceToSubComp > DiscardDistance)
-										{
-											continue;
-										}
+									if (MinDistanceToSubComp > DiscardDistance)
+									{
+										continue;
+									}
 
-										FCachedLandscapeFoliage::FGrassComp NewComp;
-										NewComp.Key.BasedOn = Component;
-										NewComp.Key.GrassType = GrassType;
-										NewComp.Key.SqrtSubsections = SqrtSubsections;
-										NewComp.Key.CachedMaxInstancesPerComponent = MaxInstancesPerComponent;
-										NewComp.Key.SubsectionX = SubX;
-										NewComp.Key.SubsectionY = SubY;
-										NewComp.Key.NumVarieties = GrassType->GrassVarieties.Num();
-										NewComp.Key.VarietyIndex = GrassVarietyIndex;
+									FCachedLandscapeFoliage::FGrassComp NewComp;
+									NewComp.Key.BasedOn = Component;
+									NewComp.Key.GrassType = GrassType;
+									NewComp.Key.GrassName = GrassName;
+									NewComp.Key.SqrtSubsections = SqrtSubsections;
+									NewComp.Key.CachedMaxInstancesPerComponent = MaxInstancesPerComponent;
+									NewComp.Key.SubsectionX = SubX;
+									NewComp.Key.SubsectionY = SubY;
+									NewComp.Key.NumVarieties = GrassType->GrassVarieties.Num();
+									NewComp.Key.VarietyIndex = GrassVarietyIndex;
 
-										bool bRebuildForBoxes = false;
+									bool bRebuildForBoxes = false;
 
-										{
-											FCachedLandscapeFoliage::FGrassComp* Existing = FoliageCache.CachedGrassComps.Find(NewComp.Key);
-											if (Existing && !Existing->PreviousFoliage.IsValid() && Existing->ExclusionChangeTag != GGrassExclusionChangeTag && !Existing->PendingRemovalRebuild && !Existing->Pending)
-											{
-												for (const ULandscapeComponent::FExcludeBox& BoxWrapper : Component->ActiveExcludedBoxes)
-												{
-													if (BoxWrapper.Box.Intersect(WorldSubBox))
-													{
-														NewComp.ExcludedBoxes.Add(BoxWrapper.Box);
-													}
-												}
-												NewComp.ExcludedBoxes.Shrink();
-												if (NewComp.ExcludedBoxes != Existing->ExcludedBoxes)
-												{
-													bRebuildForBoxes = true;
-													NewComp.PreviousFoliage = Existing->Foliage;
-													Existing->PendingRemovalRebuild = true;
-												}
-												else
-												{
-													Existing->ExclusionChangeTag = GGrassExclusionChangeTag;
-												}
-											}
-
-											if (Existing || MinDistanceToSubComp > MustHaveDistance)
-											{
-												if (Existing)
-												{
-													Existing->Touch();
-												}
-												if (!bRebuildForBoxes)
-												{
-													continue;
-												}
-											}
-										}
-
-										if (!bRebuildForBoxes && !bForceSync && (InOutNumCompsCreated >= GrassMaxCreatePerFrame || AsyncFoliageTasks.Num() >= MaxTasks))
-										{
-											continue; // one per frame, but we still want to touch the existing ones and we must do the rebuilds because we changed the tag
-										}
-										if (!bRebuildForBoxes)
+									{
+										FCachedLandscapeFoliage::FGrassComp* Existing = FoliageCache.CachedGrassComps.Find(NewComp.Key);
+										if (Existing && !Existing->PreviousFoliage.IsValid() && Existing->ExclusionChangeTag != GGrassExclusionChangeTag && !Existing->PendingRemovalRebuild && !Existing->Pending)
 										{
 											for (const ULandscapeComponent::FExcludeBox& BoxWrapper : Component->ActiveExcludedBoxes)
 											{
@@ -2865,139 +3086,178 @@ void ALandscapeProxy::UpdateGrass(const TArray<FVector>& Cameras, int32& InOutNu
 												}
 											}
 											NewComp.ExcludedBoxes.Shrink();
-										}
-										NewComp.ExclusionChangeTag = GGrassExclusionChangeTag;
-
-										check(Component->GrassData->HasValidData());
-
-										InOutNumCompsCreated++;
-
-										SCOPE_CYCLE_COUNTER(STAT_FoliageGrassStartComp);
-
-										// To guarantee consistency across platforms, we force the string to be lowercase and always treat it as an ANSI string.
-										int32 FolSeed = FCrc::StrCrc32( StringCast<ANSICHAR>( *FString::Printf( TEXT("%s%s%d %d %d"), *GrassType->GetName().ToLower(), *Component->GetName().ToLower(), SubX, SubY, GrassVarietyIndex)).Get() );
-										if (FolSeed == 0)
-										{
-											FolSeed++;
-										}
-
-										// Do not record the transaction of creating temp component for visualizations
-										ClearFlags(RF_Transactional);
-										bool PreviousPackageDirtyFlag = GetOutermost()->IsDirty();
-
-										UGrassInstancedStaticMeshComponent* GrassInstancedStaticMeshComponent;
-										{
-											QUICK_SCOPE_CYCLE_COUNTER(STAT_GrassCreateComp);
-											GrassInstancedStaticMeshComponent = NewObject<UGrassInstancedStaticMeshComponent>(this, NAME_None, RF_Transient);
-										}
-										NewComp.Foliage = GrassInstancedStaticMeshComponent;
-										FoliageCache.CachedGrassComps.Add(NewComp);
-
-										GrassInstancedStaticMeshComponent->Mobility = EComponentMobility::Static;
-										GrassInstancedStaticMeshComponent->SetStaticMesh(GrassVariety.GrassMesh);
-										GrassInstancedStaticMeshComponent->MinLOD = GrassVariety.MinLOD;
-										GrassInstancedStaticMeshComponent->bSelectable = false;
-										GrassInstancedStaticMeshComponent->bHasPerInstanceHitProxies = false;
-										GrassInstancedStaticMeshComponent->bReceivesDecals = GrassVariety.bReceivesDecals;
-										static FName NoCollision("NoCollision");
-										GrassInstancedStaticMeshComponent->SetCollisionProfileName(NoCollision);
-										GrassInstancedStaticMeshComponent->bDisableCollision = true;
-										GrassInstancedStaticMeshComponent->SetCanEverAffectNavigation(false);
-										GrassInstancedStaticMeshComponent->InstancingRandomSeed = FolSeed;
-										GrassInstancedStaticMeshComponent->LightingChannels = GrassVariety.LightingChannels;
-										GrassInstancedStaticMeshComponent->bHoldout = bHoldout;
-										GrassInstancedStaticMeshComponent->bCastStaticShadow = false;
-										GrassInstancedStaticMeshComponent->CastShadow = (GrassVariety.bCastDynamicShadow || GrassVariety.bCastContactShadow) && !bDisableDynamicShadows;
-										GrassInstancedStaticMeshComponent->bAffectDistanceFieldLighting = GrassVariety.bAffectDistanceFieldLighting;
-										GrassInstancedStaticMeshComponent->bCastDynamicShadow = GrassVariety.bCastDynamicShadow && !bDisableDynamicShadows;
-										GrassInstancedStaticMeshComponent->bCastContactShadow = GrassVariety.bCastContactShadow && !bDisableDynamicShadows;
-										GrassInstancedStaticMeshComponent->OverrideMaterials = GrassVariety.OverrideMaterials;
-										GrassInstancedStaticMeshComponent->bEvaluateWorldPositionOffset = true;
-										GrassInstancedStaticMeshComponent->WorldPositionOffsetDisableDistance = GrassVariety.InstanceWorldPositionOffsetDisableDistance;
-										GrassInstancedStaticMeshComponent->ShadowCacheInvalidationBehavior = GrassVariety.ShadowCacheInvalidationBehavior;
-										
-										GrassInstancedStaticMeshComponent->PrecachePSOs();
-
-										const FMeshMapBuildData* MeshMapBuildData = Component->GetMeshMapBuildData();
-
-										if (GrassVariety.bUseLandscapeLightmap
-											&& GrassVariety.GrassMesh->GetNumLODs() > 0
-											&& MeshMapBuildData
-											&& MeshMapBuildData->LightMap)
-										{
-											GrassInstancedStaticMeshComponent->SetLODDataCount(GrassVariety.GrassMesh->GetNumLODs(), GrassVariety.GrassMesh->GetNumLODs());
-
-											FLightMapRef GrassLightMap = new FLandscapeGrassLightMap(*MeshMapBuildData->LightMap->GetLightMap2D());
-											FShadowMapRef GrassShadowMap = MeshMapBuildData->ShadowMap ? new FLandscapeGrassShadowMap(*MeshMapBuildData->ShadowMap->GetShadowMap2D()) : nullptr;
-
-											for (auto& LOD : GrassInstancedStaticMeshComponent->LODData)
+											if (NewComp.ExcludedBoxes != Existing->ExcludedBoxes)
 											{
-												// This trasient OverrideMapBuildData will be cleaned up by UMapBuildDataRegistry::CleanupTransientOverrideMapBuildData() if the underlying MeshMapBuildData is gone
-												LOD.OverrideMapBuildData = MakeUnique<FMeshMapBuildData>();
-												LOD.OverrideMapBuildData->LightMap = GrassLightMap;
-												LOD.OverrideMapBuildData->ShadowMap = GrassShadowMap;
-												LOD.OverrideMapBuildData->ResourceCluster = MeshMapBuildData->ResourceCluster;
+												bRebuildForBoxes = true;
+												NewComp.PreviousFoliage = Existing->Foliage;
+												Existing->PendingRemovalRebuild = true;
+											}
+											else
+											{
+												Existing->ExclusionChangeTag = GGrassExclusionChangeTag;
 											}
 										}
 
-										if (!Cameras.Num() || bDisableGPUCull)
+										if (Existing || MinDistanceToSubComp > MustHaveDistance)
 										{
-											// if we don't have any cameras, then we are rendering landscape LOD materials or somesuch and we want to disable culling
-											GrassInstancedStaticMeshComponent->InstanceStartCullDistance = 0;
-											GrassInstancedStaticMeshComponent->InstanceEndCullDistance = 0;
-										}
-										else
-										{
-											GrassInstancedStaticMeshComponent->InstanceStartCullDistance = static_cast<int32>(GrassVariety.GetStartCullDistance() * CullDistanceScale);
-											GrassInstancedStaticMeshComponent->InstanceEndCullDistance = static_cast<int32>(GrassVariety.GetEndCullDistance() * CullDistanceScale);
-										}
-
-										{
-											QUICK_SCOPE_CYCLE_COUNTER(STAT_GrassAttachComp);
-
-											GrassInstancedStaticMeshComponent->AttachToComponent(GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
-											FTransform DesiredTransform = GetRootComponent()->GetComponentTransform();
-											DesiredTransform.RemoveScaling();
-											GrassInstancedStaticMeshComponent->SetWorldTransform(DesiredTransform);
-
-											FoliageComponents.Add(GrassInstancedStaticMeshComponent);
-										}
-
-										FAsyncGrassBuilder* Builder;
-
-										{
-											QUICK_SCOPE_CYCLE_COUNTER(STAT_GrassCreateBuilder);
-
-											uint32 HaltonIndexForSub = 0;
-											if (bUseHalton)
+											if (Existing)
 											{
-												check(HaltonBaseIndex > (uint32)MaxInstancesSub);
-												HaltonIndexForSub = HaltonBaseIndex - (uint32)MaxInstancesSub;
+												Existing->Touch();
 											}
-											Builder = new FAsyncGrassBuilder(this, Component, GrassType, GrassVariety, FeatureLevel, GrassInstancedStaticMeshComponent, SqrtSubsections, SubX, SubY, HaltonIndexForSub, NewComp.ExcludedBoxes);
+											if (!bRebuildForBoxes)
+											{
+												continue;
+											}
 										}
-
-										if (Builder->bHaveValidData)
-										{
-											FAsyncTask<FAsyncGrassTask>* Task = new FAsyncTask<FAsyncGrassTask>(Builder, NewComp.Key, GrassInstancedStaticMeshComponent);
-
-											Task->StartBackgroundTask();
-
-											AsyncFoliageTasks.Add(Task);
-										}
-										else
-										{
-											delete Builder;
-										}
-										{
-											QUICK_SCOPE_CYCLE_COUNTER(STAT_GrassRegisterComp);
-
-											GrassInstancedStaticMeshComponent->RegisterComponent();
-										}
-
-										SetFlags(RF_Transactional);
-										GetOutermost()->SetDirtyFlag(PreviousPackageDirtyFlag);
 									}
+
+									if (!bRebuildForBoxes && !bForceSync && (InOutNumCompsCreated >= GrassMaxCreatePerFrame || AsyncFoliageTasks.Num() >= MaxTasks))
+									{
+										continue; // one per frame, but we still want to touch the existing ones and we must do the rebuilds because we changed the tag
+									}
+									if (!bRebuildForBoxes)
+									{
+										for (const ULandscapeComponent::FExcludeBox& BoxWrapper : Component->ActiveExcludedBoxes)
+										{
+											if (BoxWrapper.Box.Intersect(WorldSubBox))
+											{
+												NewComp.ExcludedBoxes.Add(BoxWrapper.Box);
+											}
+										}
+										NewComp.ExcludedBoxes.Shrink();
+									}
+									NewComp.ExclusionChangeTag = GGrassExclusionChangeTag;
+
+									check(Component->GrassData->HasValidData());
+
+									InOutNumCompsCreated++;
+
+									SCOPE_CYCLE_COUNTER(STAT_FoliageGrassStartComp);
+
+									// To guarantee consistency across platforms, we force the string to be lowercase and always treat it as an ANSI string.
+									int32 FolSeed = FCrc::StrCrc32(StringCast<ANSICHAR>(*FString::Printf(TEXT("%s_%s_%d_%d_%d_%d_%d"),
+										*GrassName.ToString().ToLower(), *GrassType->GetName().ToLower(), Component->GetSectionBase().X, Component->GetSectionBase().Y, SubX, SubY, GrassVarietyIndex)).Get());
+									if (FolSeed == 0)
+									{
+										FolSeed++;
+									}
+
+									// Do not record the transaction of creating temp component for visualizations
+									ClearFlags(RF_Transactional);
+									bool PreviousPackageDirtyFlag = GetOutermost()->IsDirty();
+
+									UGrassInstancedStaticMeshComponent* GrassInstancedStaticMeshComponent;
+									{
+										QUICK_SCOPE_CYCLE_COUNTER(STAT_GrassCreateComp);
+										GrassInstancedStaticMeshComponent = NewObject<UGrassInstancedStaticMeshComponent>(this, NAME_None, RF_Transient);
+									}
+									NewComp.Foliage = GrassInstancedStaticMeshComponent;
+									FoliageCache.CachedGrassComps.Add(NewComp);
+
+									GrassInstancedStaticMeshComponent->Mobility = EComponentMobility::Static;
+									GrassInstancedStaticMeshComponent->SetStaticMesh(GrassVariety.GrassMesh);
+									GrassInstancedStaticMeshComponent->MinLOD = GrassVariety.MinLOD;
+									GrassInstancedStaticMeshComponent->bSelectable = false;
+									GrassInstancedStaticMeshComponent->bHasPerInstanceHitProxies = false;
+									GrassInstancedStaticMeshComponent->bReceivesDecals = GrassVariety.bReceivesDecals;
+									static FName NoCollision("NoCollision");
+									GrassInstancedStaticMeshComponent->SetCollisionProfileName(NoCollision);
+									GrassInstancedStaticMeshComponent->bDisableCollision = true;
+									GrassInstancedStaticMeshComponent->SetCanEverAffectNavigation(false);
+									GrassInstancedStaticMeshComponent->InstancingRandomSeed = FolSeed;
+									GrassInstancedStaticMeshComponent->LightingChannels = GrassVariety.LightingChannels;
+									GrassInstancedStaticMeshComponent->bHoldout = bHoldout;
+									GrassInstancedStaticMeshComponent->bCastStaticShadow = false;
+									GrassInstancedStaticMeshComponent->CastShadow = (GrassVariety.bCastDynamicShadow || GrassVariety.bCastContactShadow) && !bDisableDynamicShadows;
+									GrassInstancedStaticMeshComponent->bAffectDistanceFieldLighting = GrassVariety.bAffectDistanceFieldLighting;
+									GrassInstancedStaticMeshComponent->bCastDynamicShadow = GrassVariety.bCastDynamicShadow && !bDisableDynamicShadows;
+									GrassInstancedStaticMeshComponent->bCastContactShadow = GrassVariety.bCastContactShadow && !bDisableDynamicShadows;
+									GrassInstancedStaticMeshComponent->OverrideMaterials = GrassVariety.OverrideMaterials;
+									GrassInstancedStaticMeshComponent->bEvaluateWorldPositionOffset = true;
+									GrassInstancedStaticMeshComponent->WorldPositionOffsetDisableDistance = GrassVariety.InstanceWorldPositionOffsetDisableDistance;
+									GrassInstancedStaticMeshComponent->ShadowCacheInvalidationBehavior = GrassVariety.ShadowCacheInvalidationBehavior;
+
+									GrassInstancedStaticMeshComponent->PrecachePSOs();
+
+									const FMeshMapBuildData* MeshMapBuildData = Component->GetMeshMapBuildData();
+
+									if (GrassVariety.bUseLandscapeLightmap
+										&& GrassVariety.GrassMesh->GetNumLODs() > 0
+										&& MeshMapBuildData
+										&& MeshMapBuildData->LightMap)
+									{
+										GrassInstancedStaticMeshComponent->SetLODDataCount(GrassVariety.GrassMesh->GetNumLODs(), GrassVariety.GrassMesh->GetNumLODs());
+
+										FLightMapRef GrassLightMap = new FLandscapeGrassLightMap(*MeshMapBuildData->LightMap->GetLightMap2D());
+										FShadowMapRef GrassShadowMap = MeshMapBuildData->ShadowMap ? new FLandscapeGrassShadowMap(*MeshMapBuildData->ShadowMap->GetShadowMap2D()) : nullptr;
+
+										for (auto& LOD : GrassInstancedStaticMeshComponent->LODData)
+										{
+											// This trasient OverrideMapBuildData will be cleaned up by UMapBuildDataRegistry::CleanupTransientOverrideMapBuildData() if the underlying MeshMapBuildData is gone
+											LOD.OverrideMapBuildData = MakeUnique<FMeshMapBuildData>();
+											LOD.OverrideMapBuildData->LightMap = GrassLightMap;
+											LOD.OverrideMapBuildData->ShadowMap = GrassShadowMap;
+											LOD.OverrideMapBuildData->ResourceCluster = MeshMapBuildData->ResourceCluster;
+										}
+									}
+
+									if (!Cameras.Num() || bDisableGPUCull)
+									{
+										// if we don't have any cameras, then we are rendering landscape LOD materials or somesuch and we want to disable culling
+										GrassInstancedStaticMeshComponent->InstanceStartCullDistance = 0;
+										GrassInstancedStaticMeshComponent->InstanceEndCullDistance = 0;
+									}
+									else
+									{
+										GrassInstancedStaticMeshComponent->InstanceStartCullDistance = static_cast<int32>(GrassVariety.GetStartCullDistance() * CullDistanceScale);
+										GrassInstancedStaticMeshComponent->InstanceEndCullDistance = static_cast<int32>(GrassVariety.GetEndCullDistance() * CullDistanceScale);
+									}
+
+									{
+										QUICK_SCOPE_CYCLE_COUNTER(STAT_GrassAttachComp);
+
+										GrassInstancedStaticMeshComponent->AttachToComponent(GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+										FTransform DesiredTransform = GetRootComponent()->GetComponentTransform();
+										DesiredTransform.RemoveScaling();
+										GrassInstancedStaticMeshComponent->SetWorldTransform(DesiredTransform);
+
+										FoliageComponents.Add(GrassInstancedStaticMeshComponent);
+									}
+
+									FAsyncGrassBuilder* Builder;
+
+									{
+										QUICK_SCOPE_CYCLE_COUNTER(STAT_GrassCreateBuilder);
+
+										uint32 HaltonIndexForSub = 0;
+										if (bUseHalton)
+										{
+											check(HaltonBaseIndex > (uint32)MaxInstancesSub);
+											HaltonIndexForSub = HaltonBaseIndex - (uint32)MaxInstancesSub;
+										}
+										Builder = new FAsyncGrassBuilder(this, Component, GrassName, GrassType, GrassVariety, FeatureLevel, GrassInstancedStaticMeshComponent, SqrtSubsections, SubX, SubY, HaltonIndexForSub, NewComp.ExcludedBoxes);
+									}
+
+									if (Builder->bHaveValidData)
+									{
+										FAsyncTask<FAsyncGrassTask>* Task = new FAsyncTask<FAsyncGrassTask>(Builder, NewComp.Key, GrassInstancedStaticMeshComponent);
+
+										Task->StartBackgroundTask();
+
+										AsyncFoliageTasks.Add(Task);
+									}
+									else
+									{
+										delete Builder;
+									}
+									{
+										QUICK_SCOPE_CYCLE_COUNTER(STAT_GrassRegisterComp);
+
+										GrassInstancedStaticMeshComponent->RegisterComponent();
+									}
+
+									SetFlags(RF_Transactional);
+									GetOutermost()->SetDirtyFlag(PreviousPackageDirtyFlag);
 								}
 							}
 						}

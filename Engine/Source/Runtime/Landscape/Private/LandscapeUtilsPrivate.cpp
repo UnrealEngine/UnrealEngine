@@ -4,8 +4,10 @@
 
 #include "DataDrivenShaderPlatformInfo.h"
 #include "LandscapeComponent.h"
+#include "LandscapeGrassType.h"
 #include "LandscapeProxy.h"
 #include "LandscapeInfo.h"
+#include "LandscapeUtils.h"
 #include "RenderingThread.h"
 
 #if WITH_EDITOR
@@ -219,3 +221,34 @@ void SubmitGPUCommands(bool bBlockUntilRTComplete, bool bBlockRTUntilGPUComplete
 }
 
 } // end namespace UE::Landscape::Private
+
+
+// ----------------------------------------------------------------------------------
+
+namespace UE::Landscape::Grass::Private
+{
+
+uint32 ComputeNamedGrassTypesHash(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes)
+{
+	uint32 Hash = 0;
+
+	// Only keep the valid entries
+	TMap<FName, TObjectPtr<ULandscapeGrassType>> ValidNamedGrassTypes = FilterValidNamedGrassTypes(InNamedGrassTypes);
+	// Turn into an array  
+	const TArray<TPair<FName, TObjectPtr<ULandscapeGrassType>>> SortedNamedGrassTypes = ConvertToNamedGrassTypesList(ValidNamedGrassTypes);
+	// Then sort by grass name for hash stability
+	Algo::SortBy(SortedNamedGrassTypes, &TPair<FName, TObjectPtr<ULandscapeGrassType>>::Key, FNameLexicalLess());
+
+	// If anything changes in the grass types, that affects the grass instances
+	for (const TPair<FName, TObjectPtr<ULandscapeGrassType>>& ItPair : SortedNamedGrassTypes)
+	{
+		check(!ItPair.Key.IsNone() && (ItPair.Value != nullptr));
+
+		Hash = FCrc::TypeCrc32(GetTypeHash(ItPair.Key.ToString().ToLower()), Hash);
+		Hash = FCrc::TypeCrc32(ItPair.Value->StateHash, Hash);
+	}
+
+	return Hash;
+}
+
+} // namespace UE::Landscape::Grass::Private

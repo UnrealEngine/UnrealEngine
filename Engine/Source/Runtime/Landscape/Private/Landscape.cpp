@@ -9,6 +9,7 @@ Landscape.cpp: Terrain rendering
 #include "Algo/Count.h"
 #include "Algo/ForEach.h"
 #include "Algo/IsSorted.h"
+#include "Algo/NoneOf.h"
 #include "Algo/Transform.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/BufferArchive.h"
@@ -46,6 +47,7 @@ Landscape.cpp: Terrain rendering
 #include "DerivedDataCacheInterface.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "LandscapeMeshCollisionComponent.h"
+#include "MaterialCachedData.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "LandscapeMaterialInstanceConstant.h"
@@ -696,6 +698,61 @@ FGuid ALandscapeProxy::GetNaniteContentId() const
 	return FGuid(Hash[0] ^ Hash[4], Hash[1], Hash[2], Hash[3]);
 }
 
+void ALandscapeProxy::CheckForErrors()
+{
+	Super::CheckForErrors();
+
+	ValidateGrassTypeOverrides();
+}
+
+void ALandscapeProxy::ValidateGrassTypeOverrides() 
+{
+	if (GrassTypesOverrides.IsEmpty())
+	{
+		return;
+	}
+
+ 	TSet<UMaterialInterface*> LandscapeMaterials;
+	RetrieveAllLandscapeMaterials(LandscapeMaterials);
+
+	TArray<FString> MissingGrassOverrides;
+	for (const auto& ItPair : GrassTypesOverrides)
+	{
+		FName GrassName = ItPair.Key;
+		if (!GrassName.IsNone())
+		{
+			// If that grass name is unknown to all of our landscape materials, report : 
+			if (Algo::NoneOf(LandscapeMaterials, [&GrassName](UMaterialInterface* InMaterial) 
+				{ 
+					return InMaterial->GetCachedExpressionData().NamedGrassTypes.Contains(GrassName);
+				}))
+			{ 
+				MissingGrassOverrides.AddUnique(GrassName.ToString());
+			}
+		}
+	}
+
+	if (!MissingGrassOverrides.IsEmpty())
+	{
+		TArray<FString> LandscapeMaterialStrings;
+		LandscapeMaterialStrings.Reserve(LandscapeMaterials.Num());
+		Algo::Transform(LandscapeMaterials, LandscapeMaterialStrings, [](UMaterialInterface* InMaterial) { return InMaterial->GetName(); });
+
+		FFormatNamedArguments Arguments;
+		Arguments.Add(TEXT("NumMissingGrassOverrides"), MissingGrassOverrides.Num());
+		Arguments.Add(TEXT("MissingGrassOverrides"), FText::FromString(FString::Join(MissingGrassOverrides, TEXT(","))));
+		Arguments.Add(TEXT("NumLandscapeMaterials"), LandscapeMaterialStrings.Num());
+		Arguments.Add(TEXT("LandscapeMaterials"), FText::FromString(FString::Join(LandscapeMaterialStrings, TEXT(","))));
+
+		FMessageLog MessageLog("MapCheck");
+		MessageLog.Warning()->AddToken(FUObjectToken::Create(this, FText::FromString(GetActorNameOrLabel())))
+			->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_InvalidLandscapeGrassTypesOverride", 
+				"None of the following grass type overrides '{MissingGrassOverrides}' can be found in the proxy landscape "
+				"{NumLandscapeMaterials}|plural(one=material,other=materials) '{LandscapeMaterials}'. {NumMissingGrassOverrides}|plural(one=This override,other=These overrides) will be ineffective."), Arguments)))
+			->AddToken(FMapErrorToken::Create(FMapErrors::LandscapeProxyInvalidGrassTypesOverride_Warning));
+	}
+}
+
 void ULandscapeComponent::CheckGenerateMobilePlatformData(bool bIsCooking, const ITargetPlatform* TargetPlatform)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeComponent::CheckGenerateMobilePlatformData);
@@ -989,9 +1046,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 #if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::NewLandscapeMaterialPerLOD)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (MobileMaterialInterface_DEPRECATED != nullptr)
 		{
 			MobileMaterialInterfaces.AddUnique(MobileMaterialInterface_DEPRECATED);
@@ -1001,8 +1058,26 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		{
 			MobileCombinationMaterialInstances.AddUnique(MobileCombinationMaterialInstance_DEPRECATED);
 		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+
+	if (Ar.IsLoading())
+	{
+		if (!GrassTypes_DEPRECATED.IsEmpty())
+		{
+			check(NamedGrassTypes.IsEmpty()); 
+			for (TObjectPtr<ULandscapeGrassType> GrassType : GrassTypes_DEPRECATED)
+			{
+				if (GrassType != nullptr)
+				{
+					// Just use the grass type's fallback name for backwards compatibility since we do the same in FMaterialCachedExpressionData::PostSerialize, 
+					//  this will be updated by UpdateGrassTypes to support the actual remapping feature that comes with NamedGrassTypes
+					check(!NamedGrassTypes.Contains(GrassType->GetGrassNameFallback())); // Should be unique as the old GrassTypes were forced unique by the UX code
+					NamedGrassTypes.Emplace(GrassType->GetGrassNameFallback(), GrassType);
+				}
+			}
+		}
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
 	if (Ar.UEVer() >= VER_UE4_SERIALIZE_LANDSCAPE_GRASS_DATA)
@@ -1589,9 +1664,22 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif // !WITH_EDITORONLY_DATA
 
+	if (GIsEditor && GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::OverridableLandscapeGrassTypes)
+	{
+		// Make sure grass types are up-to-date (i.e. the grass names are updated based on the material). We need to make sure the material has performed its post-load :
+		if (UMaterialInterface* Material = GetLandscapeMaterial())
+		{
+			Material->ConditionalPostLoad();
+		}
+		UpdateGrassTypes();
+		// Prior to this version, GrassData contained ULandscapeGrassType* entries. These have turned into GrassName (FName), as declared by the landscape material. We can do the fixup here
+		//  since we have access to the material-declared grass types here (while FLandscapeComponentGrassData's operator<< cannot) :
+		GrassData->FixupFallbackGrassNames(GetNamedGrassTypes());
+	}
+
 #endif // WITH_EDITOR
 
-	GrassData->ConditionalDiscardDataOnLoad();
+	GrassData->ConditionalDiscardDataOnLoad(GetNamedGrassTypes());
 }
 
 void ULandscapeComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
@@ -1644,14 +1732,6 @@ void ULandscapeComponent::DeclareConstructClasses(TArray<FTopLevelAssetPath>& Ou
 	OutConstructClasses.Add(FTopLevelAssetPath(ULandscapeMaterialInstanceConstant::StaticClass()));
 }
 #endif
-
-void ULandscapeComponent::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
-{
-	Super::AddReferencedObjects(InThis, Collector);
-
-	ThisClass* const TypedThis = Cast<ThisClass>(InThis);
-	Collector.AddReferencedObjects(TypedThis->GrassData->WeightOffsets, TypedThis);
-}
 
 #if WITH_EDITORONLY_DATA
 TArray<ALandscapeProxy*> ALandscapeProxy::LandscapeProxies;
@@ -2111,6 +2191,25 @@ ERuntimeVirtualTextureMainPassType ULandscapeComponent::GetVirtualTextureRenderP
 ULandscapeInfo* ULandscapeComponent::GetLandscapeInfo() const
 {
 	return GetLandscapeProxy()->GetLandscapeInfo();
+}
+
+TArray<ULandscapeGrassType*> ULandscapeComponent::GetGrassTypesBP() const
+{
+	TArray<ULandscapeGrassType*> GrassTypes;
+	GrassTypes.Reserve(NamedGrassTypes.Num());
+	for (const TPair<FName, TObjectPtr<ULandscapeGrassType>>& ItPair : NamedGrassTypes)
+	{
+		if (ItPair.Value != nullptr)
+		{
+			GrassTypes.Add(ItPair.Value);
+		}
+	}
+	return GrassTypes;
+}
+
+TArray<TObjectPtr<ULandscapeGrassType>> ULandscapeComponent::GetGrassTypes() const
+{
+	return ObjectPtrWrap(GetGrassTypesBP());
 }
 
 void ULandscapeComponent::BeginDestroy()

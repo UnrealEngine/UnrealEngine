@@ -56,7 +56,7 @@ RWTexture2D<float> OutUnpackedHeight;
 StructuredBuffer<int> InComponentHeightOffsets;
 StructuredBuffer<int2> InComponentGrassmapOffsetAndChannels;
 StructuredBuffer<int> InOutputIndexToExportIndex;
-int InNumExportedGrassTypes;
+int InNumExportedGrassMaps;
 
 int4 InLinearTileIndexToComponentIndex[PCG_MAX_NUM_LANDSCAPE_COMPONENTS]; // Only x component used, 16 byte alignment on arrays
 uint2 InNumTiles;
@@ -117,7 +117,7 @@ void PCGGrassMapUnpacker_CS(const uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	// Coordinates into input height & grass maps (see packing above).
 	const int ExportSlice = InOutputIndexToExportIndex[OutputSlice];
-	const int2 ComponentAndGrassXOffsetAndChannel = (ExportSlice > -1) ? InComponentGrassmapOffsetAndChannels[ComponentIndex * InNumExportedGrassTypes + ExportSlice] : -1;
+	const int2 ComponentAndGrassXOffsetAndChannel = (ExportSlice > -1) ? InComponentGrassmapOffsetAndChannels[ComponentIndex * InNumExportedGrassMaps + ExportSlice] : -1;
 	if (ComponentAndGrassXOffsetAndChannel.x != -1)
 	{
 		const uint ComponentXOffset = ComponentAndGrassXOffsetAndChannel.x;

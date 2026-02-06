@@ -266,7 +266,10 @@ struct FCachedLandscapeFoliage
 	struct FGrassCompKey
 	{
 		TWeakObjectPtr<ULandscapeComponent> BasedOn;
+		// We store both the GrassName and GrassType in the key, since they're not entirely synonymous anymore : 
+		//  A given grass type can be used by 2 different grass names now. They will be treated as 2 separate entries in the foliage cache
 		TWeakObjectPtr<ULandscapeGrassType> GrassType;
+		FName GrassName;
 		int32 SqrtSubsections;
 		int32 CachedMaxInstancesPerComponent;
 		int32 SubsectionX;
@@ -292,13 +295,14 @@ struct FCachedLandscapeFoliage
 				SubsectionY == Other.SubsectionY &&
 				BasedOn == Other.BasedOn &&
 				GrassType == Other.GrassType &&
+				GrassName == Other.GrassName &&
 				NumVarieties == Other.NumVarieties &&
 				VarietyIndex == Other.VarietyIndex;
 		}
 
 		friend uint32 GetTypeHash(const FGrassCompKey& Key)
 		{
-			return GetTypeHash(Key.BasedOn) ^ GetTypeHash(Key.GrassType) ^ Key.SqrtSubsections ^ Key.CachedMaxInstancesPerComponent ^ (Key.SubsectionX << 16) ^ (Key.SubsectionY << 24) ^ (Key.NumVarieties << 3) ^ (Key.VarietyIndex << 13);
+			return GetTypeHash(Key.BasedOn) ^ GetTypeHash(Key.GrassType)  ^ GetTypeHash(Key.GrassName) ^ Key.SqrtSubsections ^ Key.CachedMaxInstancesPerComponent ^ (Key.SubsectionX << 16) ^ (Key.SubsectionY << 24) ^ (Key.NumVarieties << 3) ^ (Key.VarietyIndex << 13);
 		}
 
 	};
@@ -804,6 +808,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, Category=Lightmass, meta = (LandscapeInherited))
 	FLightmassPrimitiveSettings LightmassSettings;
 
+	// TODO [jonathan.bard] Hidden for now because we want a UX solution to help the user choose appropriate grass names from the assigned materials. Add this when ready : EditAnywhere, Category=Grass
+	UPROPERTY(meta = (LandscapeOverridable))
+	TMap<FName, TObjectPtr<ULandscapeGrassType>> GrassTypesOverrides;
+
 	// Landscape LOD to use for collision tests. Higher numbers use less memory and process faster, but are much less accurate
 	UPROPERTY(EditAnywhere, Category=Collision, meta = (LandscapeOverridable))
 	int32 CollisionMipLevel;
@@ -1183,10 +1191,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FDelegateHandle FeatureLevelChangedDelegateHandle;
 
 	FGuid GetNaniteContentId() const;
+
+	void ValidateGrassTypeOverrides();
 #endif // WITH_EDITOR
 
 	//~ Begin UObject Interface.
 #if WITH_EDITOR
+	virtual void CheckForErrors() override;
 	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
 	virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
 #endif // WITH_EDITOR
@@ -1275,6 +1286,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param OutMaterials list of unique materials retrieved. The materials found will be appended to the list
 	 */
 	LANDSCAPE_API void RetrieveAllLandscapeMaterials(TSet<UMaterialInterface*>& OutMaterials) const;
+
+	LANDSCAPE_API TMap<FName, TObjectPtr<ULandscapeGrassType>> GetGrassTypeOverrides() const
+	{
+		return GrassTypesOverrides;
+	}
 
 #if WITH_EDITOR
 	/* Serialize all hashes/guids that record the current state of this proxy */

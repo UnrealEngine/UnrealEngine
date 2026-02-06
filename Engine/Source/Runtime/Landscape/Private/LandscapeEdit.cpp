@@ -6184,6 +6184,16 @@ void ALandscapeProxy::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 			UpdateRenderingMethod();
 		}
 	}
+	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ALandscapeProxy, GrassTypesOverrides))
+	{
+		for (ULandscapeComponent* Component : LandscapeComponents)
+		{
+			if (Component != nullptr)
+			{
+				Component->UpdateGrassTypes();
+			}
+		}
+	}
 
 	// Remove any null landscape components
 	LandscapeComponents.RemoveAll([](const ULandscapeComponent* Component) { return Component == nullptr; });

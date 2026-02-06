@@ -29,7 +29,7 @@ public:
 		SHADER_PARAMETER(FUintVector2, InNumTiles)
 		SHADER_PARAMETER(FIntPoint, InTileGridOrigin)
 		SHADER_PARAMETER(uint32, InLandscapeComponentResolution)
-		SHADER_PARAMETER(int32, InNumExportedGrassTypes)
+		SHADER_PARAMETER(int32, InNumExportedGrassMaps)
 		SHADER_PARAMETER(float, InLandscapeScaleZ)
 		SHADER_PARAMETER(float, InLandscapeRootZ)
 		SHADER_PARAMETER(uint32, InOutputHeight)

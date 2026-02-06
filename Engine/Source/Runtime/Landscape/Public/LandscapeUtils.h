@@ -18,6 +18,7 @@ class ALandscapeProxy;
 class FRDGBuilder;
 class FRDGEventName;
 class ULandscapeComponent;
+class ULandscapeGrassType;
 class ULandscapeLayerInfoObject;
 class ULandscapeMaterialInstanceConstant;
 class ULevel;
@@ -370,3 +371,15 @@ LANDSCAPE_API TArray<FName> RetrieveTargetLayerNamesFromMaterial(UMaterialInterf
 LANDSCAPE_API bool LandscapeProxySortPredicate(const TWeakObjectPtr<ALandscapeProxy> APtr, const TWeakObjectPtr<ALandscapeProxy> BPtr);
 
 } // end namespace UE::Landscape
+
+
+// ----------------------------------------------------------------------------------
+
+namespace UE::Landscape::Grass
+{
+
+LANDSCAPE_API TArray<TPair<FName, TObjectPtr<ULandscapeGrassType>>> ConvertToNamedGrassTypesList(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes);
+/** From the list of named grass types, only retain those with a valid name and grass type. */
+LANDSCAPE_API TMap<FName, TObjectPtr<ULandscapeGrassType>> FilterValidNamedGrassTypes(const TMap<FName, TObjectPtr<ULandscapeGrassType>>& InNamedGrassTypes);
+
+} // namespace UE::Landscape::Grass

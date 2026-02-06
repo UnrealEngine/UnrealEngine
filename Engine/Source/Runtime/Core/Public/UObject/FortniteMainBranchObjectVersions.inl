@@ -769,5 +769,8 @@ FORTNITE_MAIN_VERSION(PCG_PropertyBagHierarchySupport_Outdated, 251)
 // PCG Graph's Instanced Property Bags now support Hierarchy Editor, post loading existing data into new format
 FORTNITE_MAIN_VERSION(PCG_PropertyBagHierarchySupport, 252)
 
+// Introduce per-proxy overridable landscape grass 
+FORTNITE_MAIN_VERSION(OverridableLandscapeGrassTypes, 253)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

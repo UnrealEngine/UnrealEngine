@@ -27,6 +27,10 @@ class UPCGGenerateLandscapeTexturesSettings : public UPCGSettings
 public:
 	UPCGGenerateLandscapeTexturesSettings();
 
+	//~Begin UObject interface
+	virtual void Serialize(FArchive& Ar) override;
+	//~End UObject interface
+
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GenerateLandscapeTextures")); }
@@ -53,7 +57,7 @@ protected:
 public:
 	/** Select which grass types to generate. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "!bOverrideFromInput"))
-	TArray<FString> SelectedGrassTypes;
+	TArray<FName> SelectedGrassTypes;
 
 	/** Override grass types from input. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
@@ -85,6 +89,10 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta=(ClampMin=1))
 	int32 NumLandscapeComponentsGeneratedPerFrame = 1;
+
+	/** Use the Landscape Grass Type asset's names, rather than the grass names to sample the grass maps. Mostly there for deprecation purposes : it used to be that these were the only way to address grass maps, but that is not the case anymore : the grass input's name in the Landscape Grass Output material expression is what drives the grass maps, so they should be used from now on (for example, the material can now use the same Landscape Grass Type asset for 2 different grass maps, so addressing them by asset name is not sufficient to differentiate them). */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
+	bool bTagDataWithLandscapeGrassTypeAssetNames = false;
 };
 
 struct FPCGGenerateLandscapeTexturesContext : public FPCGContext
@@ -109,13 +117,13 @@ public:
 	/** Exported result textures. */
 	TSharedPtr<FOutputTextureData, ESPMode::ThreadSafe> OutputTextureData;
 
-	/** The grass types passed to the grass exporter. Each of these grass types is present on at least one of the landscape components. */
-	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypesToExport;
+	/** The grass names passed to the grass exporter. Each of these grass names is present on at least one of the landscape components. */
+	TArray<FName> GrassNamesToExport;
 
-	/** The grass types to output from the node. Grass types that were not present on the overlapping landscape components will emit empty/black texture data. */
-	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypesToOutput;
+	/** The grass names to output from the node. Grass names that were not present on the overlapping landscape components will emit empty/black texture data. */
+	TArray<FName> GrassNamesToOutput;
 
-	/** Maps output grass type indices to exported grass type indices. */
+	/** Maps output grass name indices to exported grass name indices. */
 	TArray<int32> OutputIndexToExportIndex;
 
 	TWeakObjectPtr<ALandscape> Landscape;
@@ -157,6 +165,10 @@ public:
 
 	TObjectPtr<UTexture> BlackTexture;
 
+	/** Indirection table to support bTagDataWithLandscapeGrassTypeAssetNames, where grass names for PCG(that used to be the Landscape Grass Type asset names) don't match the actual landscape grass names
+	 (that come from the input pins of the Landscape Grass Output Material Expression) */
+	TMap<FName, FName> GrassTypeToGrassNameMap;
+
 protected:
 	virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override;
 
@@ -176,6 +188,10 @@ public:
 	TRefCountPtr<IPooledRenderTarget> HeightHandle = nullptr;
 	UE_DEPRECATED(5.8, "Replaced with FOutputTextureData")
 	TRefCountPtr<IPooledRenderTarget> GrassMapHandle = nullptr;
+	UE_DEPRECATED(5.8, "Replaced with GrassNamesToExport")
+	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypesToExport;
+	UE_DEPRECATED(5.8, "Replaced with GrassNamesToOutput")
+	TArray<TObjectPtr<ULandscapeGrassType>> GrassTypesToOutput;
 };
 
 class FPCGGenerateLandscapeTexturesElement : public IPCGElement
