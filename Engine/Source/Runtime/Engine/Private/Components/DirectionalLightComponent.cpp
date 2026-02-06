@@ -831,8 +831,8 @@ private:
 
 		const FViewMatrices& ViewMatrices = View.GetShadowViewMatrices();
 
-		const FMatrix& ViewMatrix = ViewMatrices.GetViewMatrix();
-		const FMatrix& ProjectionMatrix = ViewMatrices.GetProjectionNoAAMatrix();
+		const FMatrix& ViewMatrix = ViewMatrices.GetWorldToView();
+		const FMatrix& ProjectionMatrix = ViewMatrices.GetViewToClipNoAA();
 
 		const FVector CameraDirection = ViewMatrix.GetColumn(2);
 

@@ -1309,7 +1309,7 @@ FLocalVertexFactoryInstanceDitherParameters FInstancedStaticMeshSceneProxy::GetI
 			float FinalCull = MAX_flt;
 			if (MinSize > 0.0)
 			{
-				FinalCull = ComputeBoundsDrawDistance(MinSize, SphereRadius, View->ViewMatrices.GetProjectionMatrix()) * LODScale;
+				FinalCull = ComputeBoundsDrawDistance(MinSize, SphereRadius, View->ViewMatrices.GetViewToClip()) * LODScale;
 			}
 			if (UserData_AllInstances.EndCullDistance > 0.0f)
 			{
@@ -1319,14 +1319,14 @@ FLocalVertexFactoryInstanceDitherParameters FInstancedStaticMeshSceneProxy::GetI
 			InstancingViewZCompare.Z = FinalCull;
 			if (int(InstancedLODIndex) < UserData_AllInstances.MeshRenderData->LODResources.Num() - 1)
 			{
-				float NextCut = ComputeBoundsDrawDistance(UserData_AllInstances.MeshRenderData->ScreenSize[InstancedLODIndex + 1].GetValue(), SphereRadius, View->ViewMatrices.GetProjectionMatrix()) * LODScale;
+				float NextCut = ComputeBoundsDrawDistance(UserData_AllInstances.MeshRenderData->ScreenSize[InstancedLODIndex + 1].GetValue(), SphereRadius, View->ViewMatrices.GetViewToClip()) * LODScale;
 				InstancingViewZCompare.Z = FMath::Min(NextCut, FinalCull);
 			}
 
 			InstancingViewZCompare.X = MIN_flt;
 			if (int(InstancedLODIndex) > FirstLOD)
 			{
-				float CurCut = ComputeBoundsDrawDistance(UserData_AllInstances.MeshRenderData->ScreenSize[InstancedLODIndex].GetValue(), SphereRadius, View->ViewMatrices.GetProjectionMatrix()) * LODScale;
+				float CurCut = ComputeBoundsDrawDistance(UserData_AllInstances.MeshRenderData->ScreenSize[InstancedLODIndex].GetValue(), SphereRadius, View->ViewMatrices.GetViewToClip()) * LODScale;
 				if (CurCut < FinalCull)
 				{
 					InstancingViewZCompare.Y = CurCut;

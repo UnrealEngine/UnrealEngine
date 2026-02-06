@@ -315,7 +315,7 @@ public:
 						if (bEnableFixedSpriteIcons)
 						{
 							ControlPointSpriteScale *= MyLocalToWorld.GetScaleVector().X;
-							const FMatrix& ProjectionMatrix = View->ViewMatrices.GetProjectionMatrix();
+							const FMatrix& ProjectionMatrix = View->ViewMatrices.GetViewToClip();
 							const double ZoomFactor = FMath::Min<double>(ProjectionMatrix.M[0][0], ProjectionMatrix.M[1][1]);
 							const double Scale = View->WorldToScreen(ControlPointLocation).W * (4.0f / View->UnscaledViewRect.Width() / ZoomFactor);
 							ControlPointSpriteScale *= Scale;

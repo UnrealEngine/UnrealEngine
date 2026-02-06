@@ -450,7 +450,7 @@ void FNiagaraRendererSprites::InitializeSortInfo(FParticleSpriteRenderData& Part
 
 	const FViewMatrices& ViewMatrices = GetViewMatrices(View);
 	OutSortInfo.ViewOrigin = ViewMatrices.GetViewOrigin();
-	OutSortInfo.ViewDirection = ViewMatrices.GetViewMatrix().GetColumn(2);
+	OutSortInfo.ViewDirection = ViewMatrices.GetWorldToView().GetColumn(2);
 
 	if (UseLocalSpace(&SceneProxy))
 	{

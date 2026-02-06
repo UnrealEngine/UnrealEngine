@@ -478,7 +478,7 @@ namespace UE::VirtualCamera::Private
 
 			const FIntPoint ViewportSize = ActiveViewport->GetSizeXY();
 			const FIntRect ViewRect = FIntRect(0, 0, ViewportSize.X, ViewportSize.Y);
-			const FMatrix InvViewProjectionMatrix = View->ViewMatrices.GetInvViewProjectionMatrix();
+			const FMatrix InvViewProjectionMatrix = View->ViewMatrices.GetClipToWorld();
 			FSceneView::DeprojectScreenToWorld(InScreenPosition, ViewRect, InvViewProjectionMatrix, OutWorldPosition, OutWorldDirection);
 			return true;
 		}

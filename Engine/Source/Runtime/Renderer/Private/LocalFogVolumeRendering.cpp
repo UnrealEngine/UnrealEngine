@@ -1200,7 +1200,7 @@ void RenderLocalFogVolumeMobile(
 	// This distance is the start distance account for global and all local fog volume start distance from the camera.
 	const float FinalStartDistance = GetLocalFogVolumeViewStartDistance(View);
 
-	FDepthBoundSetup DepthBoundSetup = GetDepthBoundSetup(FinalStartDistance, View.ViewMatrices.GetViewToClip(), View.ViewMatrices.GetInvProjectionMatrix());
+	FDepthBoundSetup DepthBoundSetup = GetDepthBoundSetup(FinalStartDistance, View.ViewMatrices.GetViewToClip(), View.ViewMatrices.GetClipToView());
 	GraphicsPSOInit.bDepthBounds = DepthBoundSetup.bEnabled;
 
 	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);

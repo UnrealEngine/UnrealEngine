@@ -321,7 +321,7 @@ bool UVCamOutputRemoteSession::DeprojectScreenToWorld(const FVector2D& InScreenP
 
 					const FIntPoint ViewportSize = ActiveViewport->GetSizeXY();
 					const FIntRect ViewRect = FIntRect(0, 0, ViewportSize.X, ViewportSize.Y);
-					const FMatrix InvViewProjectionMatrix = View->ViewMatrices.GetInvViewProjectionMatrix();
+					const FMatrix InvViewProjectionMatrix = View->ViewMatrices.GetClipToWorld();
 					FSceneView::DeprojectScreenToWorld(InScreenPosition, ViewRect, InvViewProjectionMatrix, OutWorldPosition, OutWorldDirection);
 					bSuccess = true;
 				}

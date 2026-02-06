@@ -345,10 +345,10 @@ void UGeometryMaskCanvasResource::Draw(const ULevel* InLevel, FSceneView& InView
 			Canvas->SetRenderTarget_GameThread(RenderTarget->GameThread_GetRenderTargetResource());
 		}
 
-		FMatrix ProjectionMatrix = InView.ViewMatrices.GetProjectionMatrix();
+		FMatrix ProjectionMatrix = InView.ViewMatrices.GetViewToClip();
 		UE::GeometryMask::Private::OverscanProjectionMatrix(ProjectionMatrix, MaxViewportSize, /*Padding*/0);
 
-		DrawingContext->ViewProjectionMatrix = InView.ViewMatrices.GetViewMatrix() * ProjectionMatrix;
+		DrawingContext->ViewProjectionMatrix = InView.ViewMatrices.GetWorldToView() * ProjectionMatrix;
 		DrawingContext->ViewProjectionMatrix.M[2][2] = UE_KINDA_SMALL_NUMBER; // Prevents div by zero later
 
 		InLevel->OwningWorld->FlushDeferredParameterCollectionInstanceUpdates();

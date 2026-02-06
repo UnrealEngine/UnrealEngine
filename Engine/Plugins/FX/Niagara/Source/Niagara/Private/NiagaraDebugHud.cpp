@@ -691,7 +691,7 @@ namespace NiagaraDebugLocal
 		FCanvas* DrawCanvas = Canvas->Canvas;
 		if (SceneView && DrawCanvas)
 		{
-			const FMatrix& ViewMatrix = SceneView->ViewMatrices.GetViewMatrix();
+			const FMatrix& ViewMatrix = SceneView->ViewMatrices.GetWorldToView();
 			const float AxisLength = 50.0f;
 			const float BoxSize = 10.0f;
 			const FVector XAxis(ViewMatrix.TransformVector(Rotation.RotateVector(FVector(1.0f, 0.0f, 0.0f))));

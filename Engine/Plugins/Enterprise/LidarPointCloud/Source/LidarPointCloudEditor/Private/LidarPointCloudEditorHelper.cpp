@@ -396,7 +396,7 @@ namespace
 		FConvexVolume ConvexVolume;
 
 		const TSharedPtr<const FSceneView> View = GetEditorView(ViewportClient);
-		const FMatrix InvViewProjectionMatrix = View->ViewMatrices.GetInvViewProjectionMatrix();
+		const FMatrix InvViewProjectionMatrix = View->ViewMatrices.GetClipToWorld();
 
 		TArray<FVector> Origins; Origins.AddUninitialized(Points.Num() + 2);
 		TArray<FVector> Normals; Normals.AddUninitialized(Points.Num() + 2);
@@ -821,7 +821,7 @@ FLidarPointCloudRay FLidarPointCloudEditorHelper::MakeRayFromScreenPosition(FVec
 	}
 	
 	const TSharedPtr<const FSceneView> View = GetEditorView(ViewportClient);
-	const FMatrix InvViewProjectionMatrix = View->ViewMatrices.GetInvViewProjectionMatrix();
+	const FMatrix InvViewProjectionMatrix = View->ViewMatrices.GetClipToWorld();
 
 	FVector3d Origin, Direction;
 	

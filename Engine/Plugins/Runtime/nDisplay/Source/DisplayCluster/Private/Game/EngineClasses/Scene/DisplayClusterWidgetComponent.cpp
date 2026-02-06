@@ -104,7 +104,7 @@ public:
 							const FSceneView* View = Views[ViewIndex];
 
 							const FMatrix WorldToLocal = GetLocalToWorld().InverseFast();
-							const FMatrix ViewToLocal = View->ViewMatrices.GetInvViewMatrix() * WorldToLocal;
+							const FMatrix ViewToLocal = View->ViewMatrices.GetViewToWorld() * WorldToLocal;
 							const FVector TangentX = -ViewToLocal.TransformVector(FVector(1.0f, 0.0f, 0.0f));
 							const FVector TangentY = -ViewToLocal.TransformVector(FVector(0.0f, 1.0f, 0.0f));
 							const FVector TangentZ = -ViewToLocal.TransformVector(FVector(0.0f, 0.0f, 1.0f));

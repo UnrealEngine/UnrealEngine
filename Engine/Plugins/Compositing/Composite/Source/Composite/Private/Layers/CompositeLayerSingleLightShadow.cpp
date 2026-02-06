@@ -77,8 +77,8 @@ namespace UE
 				// Calculate scene depth screen to world matrix (without jitter).
 				FMatrix44f SceneDepthScreenToWorld = FMatrix44f(
 					InView.ViewMatrices.GetScreenToClipMatrix() *
-					InView.ViewMatrices.GetProjectionNoAAMatrix().Inverse() *
-					InView.ViewMatrices.GetInvViewMatrix()
+					InView.ViewMatrices.GetViewToClipNoAA().Inverse() *
+					InView.ViewMatrices.GetViewToWorld()
 				);
 
 				// The shadow map texture size

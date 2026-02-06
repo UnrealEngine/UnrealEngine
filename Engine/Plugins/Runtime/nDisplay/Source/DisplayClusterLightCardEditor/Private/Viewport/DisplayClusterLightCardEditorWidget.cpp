@@ -27,7 +27,7 @@ void FDisplayClusterLightCardEditorWidget::Draw(const FSceneView* View, const FD
 
 	const float SizeScalar = GetSizeScreenScalar(View, ViewportClient);
 	const float LengthScalar = GetLengthScreenScalar(View, ViewportClient, Transform.GetTranslation());
-	const float OrthoScalar = bIsOrthographic ? 1.0f / View->ViewMatrices.GetProjectionMatrix().M[0][0] : 1.0f;
+	const float OrthoScalar = bIsOrthographic ? 1.0f / View->ViewMatrices.GetViewToClip().M[0][0] : 1.0f;
 
 	if (WidgetMode == EWidgetMode::WM_RotateZ)
 	{
@@ -177,7 +177,7 @@ float FDisplayClusterLightCardEditorWidget::GetLengthScreenScalar(const FSceneVi
 	const float ResolutionScale = View->UnconstrainedViewRect.Size().X / (DPIScale * ReferenceResolution);
 
 	const float DistanceFromView = FMath::Max(FVector::Dist(Origin, View->ViewMatrices.GetViewOrigin()), 1.f);
-	const FMatrix& ProjectionMatrix = View->ViewMatrices.GetProjectionMatrix();
+	const FMatrix& ProjectionMatrix = View->ViewMatrices.GetViewToClip();
 	const float ProjectionScale = bIsOrthographic ? 
 		1.0 / (View->ViewMatrices.GetScreenScale() * FMath::Abs(ProjectionMatrix.M[0][0])) :
 		DistanceFromView / View->ViewMatrices.GetScreenScale();
@@ -200,7 +200,7 @@ float FDisplayClusterLightCardEditorWidget::GetSizeScreenScalar(const FSceneView
 	const bool bIsOrthographic = ViewportClient->GetRenderViewportType() != LVT_Perspective;
 	const float ResolutionScale = View->UnconstrainedViewRect.Size().X / (DPIScale * ReferenceResolution);
 
-	const FMatrix& ProjectionMatrix = View->ViewMatrices.GetProjectionMatrix();
+	const FMatrix& ProjectionMatrix = View->ViewMatrices.GetViewToClip();
 	const float ProjectionScale = !bIsOrthographic ? FMath::Abs(ProjectionMatrix.M[0][0]) : 1.0f;
 
 	const float FinalScalar = DPIScale * ResolutionScale / ProjectionScale;

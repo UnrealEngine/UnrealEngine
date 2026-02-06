@@ -548,8 +548,8 @@ bool FDisplayClusterLightCardEditorHelper::CalculateOriginAndDirectionFromPixelP
 
 void FDisplayClusterLightCardEditorHelper::PixelToWorld(const FSceneView& View, const FIntPoint& PixelPos, FVector& OutOrigin, FVector& OutDirection) const
 {
-	const FMatrix& InvProjMatrix = View.ViewMatrices.GetInvProjectionMatrix();
-	FMatrix InvViewMatrix = View.ViewMatrices.GetInvViewMatrix();
+	const FMatrix& InvProjMatrix = View.ViewMatrices.GetClipToView();
+	FMatrix InvViewMatrix = View.ViewMatrices.GetViewToWorld();
 
 	// Cancel out the root actor's orientation
 	if (USceneComponent* OriginComponent = ProjectionOriginComponent.Get())
@@ -600,8 +600,8 @@ bool FDisplayClusterLightCardEditorHelper::WorldToPixel(const FSceneView& View, 
 
 bool FDisplayClusterLightCardEditorHelper::WorldToPixel(const FSceneView& View, const FVector& WorldPos, FVector2D& OutPixelPos, EDisplayClusterMeshProjectionType OverrideProjectionMode) const
 {
-	const FMatrix& ViewMatrix = View.ViewMatrices.GetViewMatrix();
-	const FMatrix& ProjMatrix = View.ViewMatrices.GetProjectionMatrix();
+	const FMatrix& ViewMatrix = View.ViewMatrices.GetWorldToView();
+	const FMatrix& ProjMatrix = View.ViewMatrices.GetViewToClip();
 
 	const FVector ViewPos = ViewMatrix.TransformPosition(WorldPos);
 	const FVector ProjectedViewPos = FDisplayClusterMeshProjectionRenderer::ProjectViewPosition(ViewPos, OverrideProjectionMode);

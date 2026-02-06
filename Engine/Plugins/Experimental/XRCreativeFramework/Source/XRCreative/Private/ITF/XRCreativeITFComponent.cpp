@@ -760,8 +760,8 @@ void UXRCreativeITFComponent::ToolsTick(float InDeltaTime)
 #ifdef XRCREATIVE_CALC_ITF_MOUSE_2D
 	FVector4 ScreenPos = SceneView->PixelToScreen(ViewportMousePos.X, ViewportMousePos.Y, 0);
 
-	const FMatrix InvViewMatrix = SceneView->ViewMatrices.GetInvViewMatrix();
-	const FMatrix InvProjMatrix = SceneView->ViewMatrices.GetInvProjectionMatrix();
+	const FMatrix InvViewMatrix = SceneView->ViewMatrices.GetViewToWorld();
+	const FMatrix InvProjMatrix = SceneView->ViewMatrices.GetClipToView();
 
 	const float ScreenX = ScreenPos.X;
 	const float ScreenY = ScreenPos.Y;

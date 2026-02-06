@@ -215,16 +215,16 @@ void UAvaGameViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
 
 				IStreamingManager::Get().AddViewInformation(View->ViewMatrices.GetViewOrigin()
 					, View->UnscaledViewRect.Width()
-					, View->UnscaledViewRect.Width() * View->ViewMatrices.GetProjectionMatrix().M[0][0]
+					, View->UnscaledViewRect.Width() * View->ViewMatrices.GetViewToClip().M[0][0]
 					, StreamingScale);
 
 				World->ViewLocationsRenderedLastFrame.Add(View->ViewMatrices.GetViewOrigin());
 
 				FWorldCachedViewInfo& WorldViewInfo = World->CachedViewInfoRenderedLastFrame.AddDefaulted_GetRef();
-				WorldViewInfo.ViewMatrix           = View->ViewMatrices.GetViewMatrix();
-				WorldViewInfo.ProjectionMatrix     = View->ViewMatrices.GetProjectionMatrix();
-				WorldViewInfo.ViewProjectionMatrix = View->ViewMatrices.GetViewProjectionMatrix();
-				WorldViewInfo.ViewToWorld          = View->ViewMatrices.GetInvViewMatrix();
+				WorldViewInfo.ViewMatrix           = View->ViewMatrices.GetWorldToView();
+				WorldViewInfo.ProjectionMatrix     = View->ViewMatrices.GetViewToClip();
+				WorldViewInfo.ViewProjectionMatrix = View->ViewMatrices.GetWorldToClip();
+				WorldViewInfo.ViewToWorld          = View->ViewMatrices.GetViewToWorld();
 
 				World->LastRenderTime = World->GetTimeSeconds();
 			}

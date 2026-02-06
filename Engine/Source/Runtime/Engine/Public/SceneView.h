@@ -520,18 +520,27 @@ public:
 		return FirstPersonToWorld;
 	}
 
-	// Aliased accessors, to be deprecated
-
+	UE_DEPRECATED(5.8, "Use GetViewToClip() instead")
 	inline const FMatrix& GetProjectionMatrix()						const { return GetViewToClip(); }	
+	UE_DEPRECATED(5.8, "Use GetViewToClipNoAA() instead")
 	inline const FMatrix& GetProjectionNoAAMatrix() 				const { return GetViewToClipNoAA(); }	
+	UE_DEPRECATED(5.8, "Use GetClipToView() instead")
 	inline const FMatrix& GetInvProjectionMatrix() 					const { return GetClipToView(); }	
+	UE_DEPRECATED(5.8, "Use GetWorldToView() instead")
 	inline const FMatrix& GetViewMatrix() 							const { return GetWorldToView(); }	
+	UE_DEPRECATED(5.8, "Use GetViewToWorld() instead")
 	inline const FMatrix& GetInvViewMatrix() 						const { return GetViewToWorld(); }
+	UE_DEPRECATED(5.8, "Use GetWorldToClip() instead")
 	inline const FMatrix& GetViewProjectionMatrix() 				const { return GetWorldToClip(); }
+	UE_DEPRECATED(5.8, "Use GetClipToWorld() instead")
 	inline const FMatrix& GetInvViewProjectionMatrix() 				const { return GetClipToWorld(); }
+	UE_DEPRECATED(5.8, "Use GetTranslatedWorldToClip() instead")
 	inline const FMatrix& GetTranslatedViewProjectionMatrix() 		const { return GetTranslatedWorldToClip(); }
+	UE_DEPRECATED(5.8, "Use GetClipToTranslatedWorld() instead")
 	inline const FMatrix& GetInvTranslatedViewProjectionMatrix()	const { return GetClipToTranslatedWorld(); }
+	UE_DEPRECATED(5.8, "Use GetWorldToFirstPerson() instead")
 	inline const FMatrix& GetFirstPersonTransform() 				const { return GetWorldToFirstPerson(); }
+	UE_DEPRECATED(5.8, "Use GetFirstPersonToWorld() instead")
 	inline const FMatrix& GetInvFirstPersonTransform() 				const { return GetFirstPersonToWorld(); }
 
 	inline float GetFirstPersonScale() const

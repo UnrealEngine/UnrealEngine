@@ -941,7 +941,7 @@ FVector4f FNiagaraRenderer::CalcMacroUVParameters(const FSceneView& View, FVecto
 	FVector4f MacroUVParameters = FVector4f(0.0f, 0.0f, 1.0f, 1.0f);
 	if (MacroUVRadius > 0.0f)
 	{
-		const FMatrix& ViewProjMatrix = View.ViewMatrices.GetViewProjectionMatrix();
+		const FMatrix& ViewProjMatrix = View.ViewMatrices.GetWorldToClip();
 		const FMatrix& ViewMatrix = View.ViewMatrices.GetTranslatedViewMatrix();
 
 		const FVector4 ObjectPostProjectionPositionWithW = ViewProjMatrix.TransformPosition(MacroUVPosition);

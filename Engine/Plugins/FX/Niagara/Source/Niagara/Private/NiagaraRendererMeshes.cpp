@@ -657,7 +657,7 @@ void FNiagaraRendererMeshes::InitializeSortInfo(const FParticleMeshRenderData& P
 
 	const TArray<const FSceneView*>& AllViewsInFamily = View.Family->Views;
 	const FViewMatrices& ViewMatrices = GetViewMatrices(View, OutSortInfo.ViewOrigin);
-	OutSortInfo.ViewDirection = ViewMatrices.GetViewMatrix().GetColumn(2);
+	OutSortInfo.ViewDirection = ViewMatrices.GetWorldToView().GetColumn(2);
 
 	if (bIsInstancedStereo)
 	{
@@ -1099,7 +1099,7 @@ FNiagaraMeshUniformBufferRef FNiagaraRendererMeshes::CreateVFUniformBuffer(const
 FVector4f FNiagaraRendererMeshes::GetShaderLODScreenSize(const FSceneView& View, const FMeshData& MeshData)
 {
 	const FSceneView& LODView = GetLODView(View);
-	const FMatrix& ProjMatrix = LODView.ViewMatrices.GetProjectionMatrix();
+	const FMatrix& ProjMatrix = LODView.ViewMatrices.GetViewToClip();
 	const float LODSize = MeshData.LODScreenSize.Z * FMath::Max(ProjMatrix.M[0][0], ProjMatrix.M[1][1]) * 0.5f;
 
 	return FVector4f(

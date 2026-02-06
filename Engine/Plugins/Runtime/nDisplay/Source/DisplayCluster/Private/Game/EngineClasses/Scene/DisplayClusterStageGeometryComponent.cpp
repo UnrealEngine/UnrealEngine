@@ -72,10 +72,10 @@ bool UDisplayClusterStageGeometryComponent::GetStageDistanceAndNormal(const FVec
 		};
 
 		// Use the view matrix of the geometry map to convert from world coordinates to view coordinates, then convert those coordinates into dome projection space
-		const FVector ViewPos = GeometryMap.ViewMatrices.GetViewMatrix().TransformVector(InDirection);
+		const FVector ViewPos = GeometryMap.ViewMatrices.GetWorldToView().TransformVector(InDirection);
 		const FVector ProjectedViewPos = FDisplayClusterMeshProjectionRenderer::ProjectViewPosition(ViewPos, EDisplayClusterMeshProjectionType::Azimuthal);
 
-		const FVector4 ScreenPos = GeometryMap.ViewMatrices.GetProjectionMatrix().TransformFVector4(FVector4(ProjectedViewPos, 1));
+		const FVector4 ScreenPos = GeometryMap.ViewMatrices.GetViewToClip().TransformFVector4(FVector4(ProjectedViewPos, 1));
 
 		if (ScreenPos.W != 0.0)
 		{
@@ -100,7 +100,7 @@ bool UDisplayClusterStageGeometryComponent::GetStageDistanceAndNormal(const FVec
 			// Make sure the depth value is not 0, as that will cause a divide by zero when transformed, resulting in an NaN distance being returned
 			const float Depth = FMath::Max(0.001f, NormalData.A);
 
-			FVector4 DepthPos = GeometryMap.ViewMatrices.GetInvProjectionMatrix().TransformFVector4(FVector4(ScreenPos.X * InvW, ScreenPos.Y * InvW, Depth, 1.0f));
+			FVector4 DepthPos = GeometryMap.ViewMatrices.GetClipToView().TransformFVector4(FVector4(ScreenPos.X * InvW, ScreenPos.Y * InvW, Depth, 1.0f));
 			DepthPos /= DepthPos.W;
 
 			const FVector UnprojectedDepthPos = FDisplayClusterMeshProjectionRenderer::UnprojectViewPosition(DepthPos, EDisplayClusterMeshProjectionType::Azimuthal);

@@ -479,9 +479,9 @@ void FDisplayClusterLightCardEditorViewportClient::Draw(const FSceneView* View, 
 					float ViewedSizeX = SpriteProxy.SpriteScale * UL;
 					float ViewedSizeY = SpriteProxy.SpriteScale * VL;
 
-					if (SpriteProxy.bIsScreenSizeScaled && (View->ViewMatrices.GetProjectionMatrix().M[3][3] != 1.0f))
+					if (SpriteProxy.bIsScreenSizeScaled && (View->ViewMatrices.GetViewToClip().M[3][3] != 1.0f))
 					{
-						const float ZoomFactor = FMath::Min<float>(View->ViewMatrices.GetProjectionMatrix().M[0][0], View->ViewMatrices.GetProjectionMatrix().M[1][1]);
+						const float ZoomFactor = FMath::Min<float>(View->ViewMatrices.GetViewToClip().M[0][0], View->ViewMatrices.GetViewToClip().M[1][1]);
 						if(ZoomFactor != 0.0f)
 						{
 							const float Radius = View->WorldToScreen(ProjectedLocation).W * (SpriteProxy.ScreenSize / ZoomFactor);
@@ -552,14 +552,14 @@ void FDisplayClusterLightCardEditorViewportClient::Draw(const FSceneView* View, 
 			EditorWidgetCoordinateSystem == FDisplayClusterLightCardEditorHelper::ECoordinateSystem::Cartesian;
 
 		EditorWidget->SetTransform(CachedEditorWidgetWorldTransform);
-		EditorWidget->SetProjectionTransform(FDisplayClusterMeshProjectionTransform(ProjectionMode, View->ViewMatrices.GetViewMatrix()));
+		EditorWidget->SetProjectionTransform(FDisplayClusterMeshProjectionTransform(ProjectionMode, View->ViewMatrices.GetWorldToView()));
 		EditorWidget->Draw(View, this, PDI, bDrawZAxis);
 	}
 
 	// Draw polygonal lightcard in progress
 	if (DrawnMousePositions.Num())
 	{
-		const FDisplayClusterMeshProjectionTransform ProjectionTransform(ProjectionMode, View->ViewMatrices.GetViewMatrix());
+		const FDisplayClusterMeshProjectionTransform ProjectionTransform(ProjectionMode, View->ViewMatrices.GetWorldToView());
 
 		const FLinearColor LineColor = FLinearColor::Green;
 		constexpr float LineThickness = 5;
@@ -574,8 +574,8 @@ void FDisplayClusterLightCardEditorViewportClient::Draw(const FSceneView* View, 
 			ScreenPosA.Z = 1;
 			ScreenPosB.Z = 1;
 
-			FVector4 ViewPosA = View->ViewMatrices.GetInvProjectionMatrix().TransformFVector4(ScreenPosA);
-			FVector4 ViewPosB = View->ViewMatrices.GetInvProjectionMatrix().TransformFVector4(ScreenPosB);
+			FVector4 ViewPosA = View->ViewMatrices.GetClipToView().TransformFVector4(ScreenPosA);
+			FVector4 ViewPosB = View->ViewMatrices.GetClipToView().TransformFVector4(ScreenPosB);
 
 			constexpr float NearPlaneSafetyFactor = 1.01;
 
@@ -588,8 +588,8 @@ void FDisplayClusterLightCardEditorViewportClient::Draw(const FSceneView* View, 
 				ViewPosA.Z = GNearClippingPlane * NearPlaneSafetyFactor;
 			}
 
-			const FVector4 WorldPosA = View->ViewMatrices.GetInvViewMatrix().TransformFVector4(ViewPosA);
-			const FVector4 WorldPosB = View->ViewMatrices.GetInvViewMatrix().TransformFVector4(ViewPosB);
+			const FVector4 WorldPosA = View->ViewMatrices.GetViewToWorld().TransformFVector4(ViewPosA);
+			const FVector4 WorldPosB = View->ViewMatrices.GetViewToWorld().TransformFVector4(ViewPosB);
 
 			const FVector PointA = WorldPosA / WorldPosA.W;
 			const FVector PointB = WorldPosB / WorldPosB.W;
@@ -2640,7 +2640,7 @@ FVector2D FDisplayClusterLightCardEditorViewportClient::GetActorScaleDelta(FView
 	const double DistanceFromCamera = FMath::Max(FVector::Dist(WorldWidgetOrigin, View->ViewMatrices.GetViewOrigin()), 1.0f);
 	const double ScreenSize = RenderViewportType == LVT_Perspective 
 		? View->ViewMatrices.GetScreenScale() * SizeToScale.Length() / DistanceFromCamera 
-		: SizeToScale.Length() * View->ViewMatrices.GetProjectionMatrix().M[0][0] * View->UnscaledViewRect.Width();
+		: SizeToScale.Length() * View->ViewMatrices.GetViewToClip().M[0][0] * View->UnscaledViewRect.Width();
 
 	// Compute the scale delta as s' - s = 2d / h_0
 	const double ScaleMagnitude = 2.0f * (ScaleDir | DragDir) / ScreenSize;
@@ -2792,7 +2792,7 @@ AActor* FDisplayClusterLightCardEditorViewportClient::TraceScreenForActor(const 
 
 FVector FDisplayClusterLightCardEditorViewportClient::ProjectWorldPosition(const FVector& UnprojectedWorldPosition, const FViewMatrices& ViewMatrices) const
 {
-	FDisplayClusterMeshProjectionTransform Transform(ProjectionMode, ViewMatrices.GetViewMatrix());
+	FDisplayClusterMeshProjectionTransform Transform(ProjectionMode, ViewMatrices.GetWorldToView());
 	return Transform.ProjectPosition(UnprojectedWorldPosition);
 }
 
@@ -2810,7 +2810,7 @@ bool FDisplayClusterLightCardEditorViewportClient::WorldToScreenDirection(const 
 	else
 	{
 		// If either the start or end of the vector is not onscreen, translate the vector to be in front of the camera to approximate the screen space direction
-		const FMatrix InvViewMatrix = View.ViewMatrices.GetInvViewMatrix();
+		const FMatrix InvViewMatrix = View.ViewMatrices.GetViewToWorld();
 		const FVector ViewLocation = InvViewMatrix.GetOrigin();
 		const FVector ViewDirection = InvViewMatrix.GetUnitAxis(EAxis::Z);
 		const FVector Offset = ViewDirection * (FVector::DotProduct(ViewLocation - WorldPos, ViewDirection) + 100.0f);

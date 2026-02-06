@@ -349,7 +349,7 @@ void FCompositeCoreSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& I
 		PassInput.ViewRotationMatrix = InView.ViewMatrices.GetWorldToView().RemoveTranslation();
 		PassInput.ViewRotationMatrix.RemoveScaling();
 
-		// Note: Projection matrix here is without jitter, GetProjectionNoAAMatrix() is invalid (not yet available).
+		// Note: Projection matrix here is without jitter, GetViewToClipNoAA() is invalid (not yet available).
 		PassInput.ProjectionMatrix = InView.ViewMatrices.GetViewToClip();
 		PassInput.ViewActor = InView.ViewActor;
 		PassInput.ShowOnlyPrimitives = CompositeCorePrimitiveIds;

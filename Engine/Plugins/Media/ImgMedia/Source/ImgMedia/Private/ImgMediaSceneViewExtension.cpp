@@ -90,7 +90,7 @@ void FImgMediaSceneViewExtension::CacheViewInfo(FSceneViewFamily& InViewFamily, 
 	FImgMediaViewInfo Info;
 	Info.Location = View.ViewMatrices.GetViewOrigin();
 	Info.ViewDirection = View.GetViewDirection();
-	Info.ViewProjectionMatrix = View.ViewMatrices.GetViewProjectionMatrix();
+	Info.ViewProjectionMatrix = View.ViewMatrices.GetWorldToClip();
 	
 	// This converts a potential narrowing conversion crash to an error. 
 	// If FIntRect does 32 to 64 bit widening and then checked narrowing from 64 to 32, which could cause a crash
@@ -125,7 +125,7 @@ void FImgMediaSceneViewExtension::CacheViewInfo(FSceneViewFamily& InViewFamily, 
 	}
 	else
 	{
-		FMatrix AdjustedProjectionMatrix = View.ViewMatrices.GetProjectionMatrix();
+		FMatrix AdjustedProjectionMatrix = View.ViewMatrices.GetViewToClip();
 
 		const double HalfHorizontalFOV = FMath::Atan(1.0 / AdjustedProjectionMatrix.M[0][0]);
 		const double HalfVerticalFOV = FMath::Atan(1.0 / AdjustedProjectionMatrix.M[1][1]);
@@ -133,7 +133,7 @@ void FImgMediaSceneViewExtension::CacheViewInfo(FSceneViewFamily& InViewFamily, 
 		AdjustedProjectionMatrix.M[0][0] = 1.0 / FMath::Tan(HalfHorizontalFOV * FieldOfViewMultiplier);
 		AdjustedProjectionMatrix.M[1][1] = 1.0 / FMath::Tan(HalfVerticalFOV * FieldOfViewMultiplier);
 
-		Info.OverscanViewProjectionMatrix = View.ViewMatrices.GetViewMatrix() * AdjustedProjectionMatrix;
+		Info.OverscanViewProjectionMatrix = View.ViewMatrices.GetWorldToView() * AdjustedProjectionMatrix;
 	}
 
 	// We store hidden or show-only ids to later avoid needless calculations when objects are not in view.

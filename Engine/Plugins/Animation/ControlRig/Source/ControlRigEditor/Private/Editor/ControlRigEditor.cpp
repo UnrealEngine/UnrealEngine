@@ -3370,8 +3370,8 @@ FVector2D FControlRigBaseEditor::ComputePersonaProjectedScreenPos(const FVector&
 		FSceneView* SceneView = Client.CalcSceneView(&ViewFamily);
 	
 		// Compute the MinP/MaxP in pixel coord, relative to View.ViewRect.Min
-		const FMatrix& WorldToView = SceneView->ViewMatrices.GetViewMatrix();
-		const FMatrix& ViewToProj = SceneView->ViewMatrices.GetProjectionMatrix();
+		const FMatrix& WorldToView = SceneView->ViewMatrices.GetWorldToView();
+		const FMatrix& ViewToProj = SceneView->ViewMatrices.GetViewToClip();
 		const float NearClippingDistance = SceneView->NearClippingDistance + SMALL_NUMBER;
 		const FIntRect ViewRect = SceneView->UnconstrainedViewRect;
 

@@ -33,11 +33,11 @@ namespace UE::TextureShare::SceneViewExtension
 
 	static void GetTextureShareCoreSceneViewMatrices(const FViewMatrices& InViewMatrices, FTextureShareCoreSceneViewMatrices& OutViewMatrices)
 	{
-		OutViewMatrices.ProjectionMatrix = InViewMatrices.GetProjectionMatrix();
-		OutViewMatrices.ProjectionNoAAMatrix = InViewMatrices.GetProjectionNoAAMatrix();
-		OutViewMatrices.ViewMatrix = InViewMatrices.GetViewMatrix();
-		OutViewMatrices.ViewProjectionMatrix = InViewMatrices.GetViewProjectionMatrix();
-		OutViewMatrices.TranslatedViewProjectionMatrix = InViewMatrices.GetTranslatedViewProjectionMatrix();
+		OutViewMatrices.ProjectionMatrix = InViewMatrices.GetViewToClip();
+		OutViewMatrices.ProjectionNoAAMatrix = InViewMatrices.GetViewToClipNoAA();
+		OutViewMatrices.ViewMatrix = InViewMatrices.GetWorldToView();
+		OutViewMatrices.ViewProjectionMatrix = InViewMatrices.GetWorldToClip();
+		OutViewMatrices.TranslatedViewProjectionMatrix = InViewMatrices.GetTranslatedWorldToClip();
 		OutViewMatrices.PreViewTranslation = InViewMatrices.GetPreViewTranslation();
 		OutViewMatrices.ViewOrigin = InViewMatrices.GetViewOrigin();
 		OutViewMatrices.ProjectionScale = InViewMatrices.GetProjectionScale();
