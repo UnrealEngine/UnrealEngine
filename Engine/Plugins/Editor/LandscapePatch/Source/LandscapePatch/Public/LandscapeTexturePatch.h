@@ -1021,6 +1021,8 @@ private:
 	FLandscapeTexturePatchAlphaSettings& GetWeightPatchAlphaSettings(ULandscapeWeightPatchTextureInfo* WeightPatch);
 	const FLandscapeTexturePatchAlphaSettings& GetWeightPatchAlphaSettingsConst(ULandscapeWeightPatchTextureInfo* WeightPatch) const; 
 
+	TObjectPtr<ULandscapeWeightPatchTextureInfo> GetWeightPatch(const FName& InWeightmapLayerName, const TCHAR* InDebugLogName = TEXT("ULandscapeTexturePatch::GetWeightPatch")) const;
+
 #if WITH_EDITOR
 	void TransitionHeightSourceModeInternal(ELandscapeTexturePatchSourceMode OldMode, ELandscapeTexturePatchSourceMode NewMode);
 	FLandscapeHeightPatchConvertToNativeParams GetHeightConvertToNativeParams() const;
