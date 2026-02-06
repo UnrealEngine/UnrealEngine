@@ -31,6 +31,7 @@ enum class EInterchangeFactoryAssetType : uint8
 	Grooms,
 	Sounds,
 	Levels,
+	Variants,
 	Custom
 };
 
