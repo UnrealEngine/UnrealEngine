@@ -193,9 +193,13 @@ void UNiagaraStackRenderItemGroup::Paste(const UNiagaraClipboardContent* Clipboa
 
 			UNiagaraRendererProperties* NewRenderer = ClipboardRenderer->RendererProperties->StaticDuplicateWithNewMergeId(RenderersOwner->GetOwnerObject());
 			RenderersOwner->AddRenderer(NewRenderer);
-			if(ClipboardRenderer->StackNoteData.IsValid())
+			if(ClipboardRenderer->StackNoteData.IsSet())
 			{
-				GetStackEditorData().AddOrReplaceStackNote(FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(*NewRenderer), ClipboardRenderer->StackNoteData);
+				GetStackEditorData().AddOrReplaceStackNote(FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(*NewRenderer), ClipboardRenderer->StackNoteData.GetValue());
+			}
+			if (ClipboardRenderer->AlternateDisplayName.IsSet())
+			{
+				GetStackEditorData().SetStackEntryDisplayName(FNiagaraStackGraphUtilities::StackKeys::GenerateStackRendererEditorDataKey(*NewRenderer), ClipboardRenderer->AlternateDisplayName.GetValue());
 			}
 		}
 	}

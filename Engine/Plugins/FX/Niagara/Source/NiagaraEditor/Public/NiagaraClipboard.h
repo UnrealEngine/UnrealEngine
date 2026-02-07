@@ -101,13 +101,16 @@ class UNiagaraClipboardRenderer : public UObject
 	GENERATED_BODY()
 
 public:
-	static NIAGARAEDITOR_API const UNiagaraClipboardRenderer* CreateRenderer(UObject* InOuter, UNiagaraRendererProperties* Renderer, TOptional<FNiagaraStackNoteData> StackNoteData = TOptional<FNiagaraStackNoteData>());
+	static NIAGARAEDITOR_API const UNiagaraClipboardRenderer* CreateRenderer(UObject* InOuter, UNiagaraRendererProperties* Renderer, TOptional<FNiagaraStackNoteData> StackNoteData = TOptional<FNiagaraStackNoteData>(), TOptional<FText> AlternateDisplayName = TOptional<FText>());
 
 	UPROPERTY()
 	TObjectPtr<UNiagaraRendererProperties> RendererProperties;
 
 	UPROPERTY()
-	FNiagaraStackNoteData StackNoteData;
+	TOptional<FNiagaraStackNoteData> StackNoteData;
+
+	UPROPERTY()
+	TOptional<FText> AlternateDisplayName;
 };
 
 UENUM()

@@ -131,14 +131,18 @@ bool UNiagaraClipboardFunctionInput::CopyValuesFrom(const UNiagaraClipboardFunct
 	return true;
 }
 
-const UNiagaraClipboardRenderer* UNiagaraClipboardRenderer::CreateRenderer(UObject* InOuter, UNiagaraRendererProperties* Renderer, TOptional<FNiagaraStackNoteData> StackNoteData)
+const UNiagaraClipboardRenderer* UNiagaraClipboardRenderer::CreateRenderer(UObject* InOuter, UNiagaraRendererProperties* Renderer, TOptional<FNiagaraStackNoteData> StackNoteData, TOptional<FText> AlternateDisplayName)
 {
 	UNiagaraClipboardRenderer* NewRenderer = Cast<UNiagaraClipboardRenderer>(NewObject<UNiagaraClipboardRenderer>(InOuter));
 	NewRenderer->RendererProperties = CastChecked<UNiagaraRendererProperties>(StaticDuplicateObject(Renderer, InOuter));
 
-	if(StackNoteData.IsSet())
+	if (StackNoteData.IsSet() && StackNoteData.GetValue().IsValid())
 	{
-		NewRenderer->StackNoteData = StackNoteData.GetValue();
+		NewRenderer->StackNoteData = StackNoteData;
+	}
+	if (AlternateDisplayName.IsSet() && !AlternateDisplayName.GetValue().IsEmpty())
+	{
+		NewRenderer->AlternateDisplayName = AlternateDisplayName;
 	}
 
 	return NewRenderer;
