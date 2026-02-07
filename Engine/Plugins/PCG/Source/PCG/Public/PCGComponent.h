@@ -219,11 +219,11 @@ public:
 	UE_API void GenerateLocal(bool bForce);
 
 	/** Requests the component to generate only on the specified grid level (all grid levels if EPCGHiGenGrid::Uninitialized). */
-	UE_API void GenerateLocal(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized, const TArray<FPCGTaskId>& Dependencies = {});
+	UE_API void GenerateLocal(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, uint32 Grid = PCGHiGenGrid::UninitializedGridSize(), const TArray<FPCGTaskId>& Dependencies = {});
 
 	UE_API FPCGTaskId GenerateLocalGetTaskId(bool bForce);
-	UE_API FPCGTaskId GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized);
-	UE_API FPCGTaskId GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid, const TArray<FPCGTaskId>& Dependencies);
+	UE_API FPCGTaskId GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, uint32 Grid = PCGHiGenGrid::UninitializedGridSize());
+	UE_API FPCGTaskId GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, uint32 Grid, const TArray<FPCGTaskId>& Dependencies);
 
 	/** Cleans up the generation from a local (vs. remote) standpoint. Will not be replicated. Will be delayed. */
 	UFUNCTION(BlueprintCallable, Category = PCG)
@@ -274,7 +274,9 @@ public:
 
 	uint32 GetGenerationGridSize() const { return GenerationGridSize; }
 	void SetGenerationGridSize(uint32 InGenerationGridSize) { GenerationGridSize = InGenerationGridSize; }
-	UE_API EPCGHiGenGrid GetGenerationGrid() const;
+
+	/** Get the grid that this component is executing on without grid scaling applied. */
+	EPCGHiGenGrid GetUnscaledGenerationGrid() const;
 
 	/** Store data with a resource key that identifies the pin. */
 	UE_API void StoreOutputDataForPin(const FString& InResourceKey, const FPCGDataCollection& InData);
@@ -291,11 +293,11 @@ public:
 	/** Get the generation radii that are currently active for this component. */
 	UE_API const FPCGRuntimeGenerationRadii& GetGenerationRadii() const;
 
-	/** Get the runtime generation radius for the given grid size. */
-	UE_API double GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const;
+	/** Get the runtime generation radius for the given (scaled) grid size. */
+	UE_API double GetGenerationRadiusFromGrid(uint32 Grid) const;
 
-	/** Compute the runtime cleanup radius for the given grid size. */
-	UE_API double GetCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const;
+	/** Compute the runtime cleanup radius for the given (scaled) grid size. */
+	UE_API double GetCleanupRadiusFromGrid(uint32 Grid) const;
 
 	/** Allows executing runtime PCG graphs without partition actors and local PCG components. */
 	UE_API bool UseActorComponentlessGeneration() const;
@@ -672,7 +674,7 @@ private:
 	UE_API bool ShouldGenerate(bool bForce, EPCGComponentGenerationTrigger RequestedGenerationTrigger) const;
 
 	/* Internal call that allows to delay a Generate/Cleanup call, chain with dependencies and keep track of the task id created. This task id is also returned. */
-	UE_API FPCGTaskId GenerateInternal(bool bForce, EPCGHiGenGrid Grid, EPCGComponentGenerationTrigger RequestedGenerationTrigger, const TArray<FPCGTaskId>& Dependencies);
+	UE_API FPCGTaskId GenerateInternal(bool bForce, uint32 Grid, EPCGComponentGenerationTrigger RequestedGenerationTrigger, const TArray<FPCGTaskId>& Dependencies);
 
 	/* Internal call to create tasks to generate the component. If there is nothing to do, an invalid task id will be returned. Should only be used by the subsystem. */
 	UE_API FPCGTaskId CreateGenerateTask(bool bForce, const TArray<FPCGTaskId>& Dependencies);
@@ -843,6 +845,21 @@ public:
 
 private:
 	FPCGComponentExecutionState ExecutionState;
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "Use the version that takes uint32 grid size instead")
+	UE_API void GenerateLocal(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized, const TArray<FPCGTaskId>& Dependencies = {});
+	UE_DEPRECATED(5.8, "Use the version that takes uint32 grid size instead")
+	UE_API FPCGTaskId GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid);
+	UE_DEPRECATED(5.8, "Use the version that takes uint32 grid size instead")
+	UE_API FPCGTaskId GenerateLocalGetTaskId(EPCGComponentGenerationTrigger RequestedGenerationTrigger, bool bForce, EPCGHiGenGrid Grid, const TArray<FPCGTaskId>& Dependencies);
+	UE_DEPRECATED(5.8, "Use GetGenerationGridSize")
+	EPCGHiGenGrid GetGenerationGrid() const { return PCGHiGenGrid::GridSizeToGrid(GetGenerationGridSize()); }
+	UE_DEPRECATED(5.8, "Use version that takes uint32 grid size instead")
+	double GetGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const { return GetGenerationRadiusFromGrid(PCGHiGenGrid::GridToGridSize(Grid)); }
+	UE_DEPRECATED(5.8, "Use version that takes uint32 grid size instead")
+	double GetCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const { return GetCleanupRadiusFromGrid(PCGHiGenGrid::GridToGridSize(Grid)); }
 };
 
 USTRUCT()

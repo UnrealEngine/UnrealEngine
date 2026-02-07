@@ -135,11 +135,11 @@ public:
 	/** Bitmask of inactive output pins. Bit N will be set if output pin index N is inactive. */
 	uint64 GetInactiveOutputPinMask() const { return InactiveOutputPinMask; }
 
-	/** The grid that this node executes on if higen is enabled, otherwise Unitialized. */
-	EPCGHiGenGrid GetGenerationGrid() const { return GenerationGrid; }
+	/** The grid that this node executes on if higen is enabled, otherwise UninitializedGridSize(). */
+	uint32 GetGenerationGridSize() const { return GenerationGridSize; }
 
-	/** The higen grid currently being inspected if any, otherwise Uninitialized. */
-	EPCGHiGenGrid GetInspectedGenerationGrid() const { return InspectedGenerationGrid; }
+	/** The higen grid currently being inspected if any, otherwise UninitializedGridSize(). */
+	uint32 GetInspectedGridSize() const { return InspectedGridSize; }
 
 	/** Whether the given output pin was active in the previous execution. */
 	bool IsOutputPinActive(const UEdGraphPin* InOutputPin) const;
@@ -199,10 +199,22 @@ protected:
 	/** Bitmask of inactive output pins. Bit N will be set if output pin index N is inactive. */
 	uint64 InactiveOutputPinMask = 0;
 
-	/** The grid that this node executes on if higen is enabled, otherwise Unitialized. */
-	EPCGHiGenGrid GenerationGrid = EPCGHiGenGrid::Uninitialized;
+	/** The grid that this node executes on if higen is enabled, otherwise UninitializedGridSize(). */
+	uint32 GenerationGridSize = PCGHiGenGrid::UninitializedGridSize();
 
-	/** The higen grid currently being inspected if any, otherwise Uninitialized. */
+	/** The higen grid currently being inspected if any, otherwise UninitializedGridSize(). */
+	uint32 InspectedGridSize = PCGHiGenGrid::UninitializedGridSize();
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "Use GenerationGridSize")
+	EPCGHiGenGrid GetGenerationGrid() const { return PCGHiGenGrid::GridSizeToGrid(GenerationGridSize); }
+	UE_DEPRECATED(5.8, "Use GetInspectedGridSize")
+	EPCGHiGenGrid GetInspectedGenerationGrid() const { return PCGHiGenGrid::GridSizeToGrid(InspectedGridSize); }
+protected:
+	UE_DEPRECATED(5.8, "Use GenerationGridSize")
+	EPCGHiGenGrid GenerationGrid = EPCGHiGenGrid::Uninitialized;
+	UE_DEPRECATED(5.8, "Use InspectedGridSize")
 	EPCGHiGenGrid InspectedGenerationGrid = EPCGHiGenGrid::Uninitialized;
 };
 

@@ -817,7 +817,7 @@ namespace PCGHelpers
 			if (ComponentInner && World->IsGameWorld())
 			{
 				FString Text;
-				if (ComponentInner->GetGenerationGrid() == EPCGHiGenGrid::Unbounded)
+				if (ComponentInner->GetGenerationGridSize() == PCGHiGenGrid::UnboundedGridSize())
 				{
 					if (ComponentInner->GetOwner())
 					{

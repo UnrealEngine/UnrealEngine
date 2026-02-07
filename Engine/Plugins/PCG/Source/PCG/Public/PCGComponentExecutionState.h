@@ -36,14 +36,13 @@ public:
 	virtual bool IsManagedByRuntimeGenSystem() const override;
 	virtual const UPCGSchedulingPolicyBase* GetRuntimeGenSchedulingPolicy() const override;
 	virtual const FPCGRuntimeGenerationRadii& GetGenerationRadii() const override;
-	virtual double GetGenerationRadiusFromGrid(EPCGHiGenGrid InGrid) const override;
-	virtual double GetCleanupRadiusFromGrid(EPCGHiGenGrid InGrid) const override;
+	virtual double GetGenerationRadiusFromGrid(uint32 InGrid) const override;
+	virtual double GetCleanupRadiusFromGrid(uint32 InGrid) const override;
 	virtual IPCGGraphExecutionSource* GetOriginalSource() const override;
 	virtual IPCGGraphExecutionSource* GetLocalSource(const FPCGGridDescriptor& GridDescriptor, const FIntVector& CellCoords) const override;
 	virtual bool IsPartitioned() const override;
 	virtual bool IsLocalSource() const override;
 	virtual FPCGGridDescriptor GetGridDescriptor(uint32 InGridSize) const override;
-	virtual EPCGHiGenGrid GetGenerationGrid() const override;
 	virtual uint32 GetGenerationGridSize() const override;
 	virtual FIntVector GetGenerationGridCoords() const override;
 	virtual bool IsInPreviewMode() const override;

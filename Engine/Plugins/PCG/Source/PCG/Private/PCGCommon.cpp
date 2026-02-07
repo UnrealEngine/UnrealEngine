@@ -3,7 +3,6 @@
 #include "PCGCommon.h"
 #include "PCGComponent.h"
 #include "PCGSubsystem.h"
-#include "PCGWorldActor.h"
 
 #include "EngineDefines.h" // For UE_ENABLE_DEBUG_DRAWING
 
@@ -140,19 +139,7 @@ namespace PCGHiGenGrid
 {
 	bool IsValidGridSize(uint32 InGridSize)
 	{
-		// Must be a power of 2 (in m) and within the valid range
-		// TODO: support other units
-		if (FMath::IsPowerOfTwo(InGridSize / 100)
-			&& InGridSize >= GridToGridSize(EPCGHiGenGrid::GridMin)
-			&& InGridSize <= GridToGridSize(EPCGHiGenGrid::GridMax))
-		{
-			return true;
-		}
-
-		UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld();
-		APCGWorldActor* PCGWorldActor = PCGSubsystem ? PCGSubsystem->GetPCGWorldActor() : nullptr;
-
-		return !PCGWorldActor || PCGWorldActor->PartitionGridSize == InGridSize;
+		return InGridSize > UninitializedGridSize() && InGridSize < UnboundedGridSize();
 	}
 
 	bool IsValidGrid(EPCGHiGenGrid InGrid)
@@ -164,6 +151,11 @@ namespace PCGHiGenGrid
 	bool IsValidGridOrUninitialized(EPCGHiGenGrid InGrid)
 	{
 		return IsValidGrid(InGrid) || InGrid == EPCGHiGenGrid::Uninitialized;
+	}
+
+	bool IsValidGridOrUninitialized(uint32 InGridSize)
+	{
+		return IsValidGridSize(InGridSize) || InGridSize == PCGHiGenGrid::UninitializedGridSize();
 	}
 
 	uint32 GridToGridSize(EPCGHiGenGrid InGrid)
@@ -194,6 +186,27 @@ namespace PCGHiGenGrid
 		return static_cast<EPCGHiGenGrid>(RoundedGridSizeMeters);
 	}
 
+	EPCGHiGenGrid ScaledGridSizeToGrid(uint32 InScaledGridSize, double InGridScale)
+	{
+		if (InScaledGridSize == UnboundedGridSize())
+		{
+			return EPCGHiGenGrid::Unbounded;
+		}
+		else if (InScaledGridSize == UninitializedGridSize())
+		{
+			return EPCGHiGenGrid::Uninitialized;
+		}
+		else if (InGridScale <= UE_KINDA_SMALL_NUMBER)
+		{
+			ensure(false);
+			return EPCGHiGenGrid::Uninitialized;
+		}
+
+		const uint32 UnscaledGridSize = static_cast<uint32>(FMath::RoundToInt(static_cast<double>(InScaledGridSize) / InGridScale));
+
+		return GridSizeToGrid(UnscaledGridSize);
+	}
+
 	uint32 UninitializedGridSize()
 	{
 		return static_cast<uint32>(EPCGHiGenGrid::Uninitialized);
@@ -202,6 +215,15 @@ namespace PCGHiGenGrid
 	uint32 UnboundedGridSize()
 	{
 		return static_cast<uint32>(EPCGHiGenGrid::Unbounded);
+	}
+
+	double SanitizeGridSizeMultiplier(double InGridSizeMultiplier)
+	{
+		// The smallest grid scaled by the multiplier have an integral size.
+		const double SmallestGridSize = static_cast<double>(GridToGridSize(EPCGHiGenGrid::GridMin));
+		// Arbitrary choice. We could reduce this if we hear the requirement to have smaller grid cells.
+		const double SmallestScaledGridSize = 100.0;
+		return FMath::Max(SmallestScaledGridSize, FMath::RoundToDouble(InGridSizeMultiplier * SmallestGridSize)) / SmallestGridSize;
 	}
 }
 

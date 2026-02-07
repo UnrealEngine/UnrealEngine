@@ -647,6 +647,14 @@ void UPCGGraph::PostLoad()
 			}
 		}
 	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (HiGenExponential != 0)
+	{
+		HiGenGridSizeMultiplier = static_cast<double>(1 << HiGenExponential);
+		HiGenExponential = 0;
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 }
 
@@ -1053,7 +1061,7 @@ uint32 UPCGGraph::GetDefaultGridSize() const
 
 	if (IsHierarchicalGenerationEnabled() && PCGHiGenGrid::IsValidGrid(HiGenGridSize))
 	{
-		return PCGHiGenGrid::GridToGridSize(HiGenGridSize) * (1 << HiGenExponential);
+		return FMath::RoundToInt(PCGHiGenGrid::GridToGridSize(HiGenGridSize) * GetGridSizeMultiplier());
 	}
 	else
 	{
@@ -1779,44 +1787,16 @@ void UPCGGraph::GetParentGridSizes(const uint32 InChildGridSize, PCGHiGenGrid::F
 	ChildGridSizeToParentGridSizes.Add(InChildGridSize, OutParentGridSizes);
 }
 
-double UPCGGraph::GetGridGenerationRadiusFromGrid(EPCGHiGenGrid Grid) const
+double UPCGGraph::GetGridGenerationRadiusFromGrid(uint32 Grid) const
 {
-	if (Grid == EPCGHiGenGrid::Unbounded || Grid == EPCGHiGenGrid::Uninitialized)
-	{
-		return GenerationRadii.GetGenerationRadiusFromGrid(Grid);
-	}
-	// If the queried grid is smaller than the min grid including the exponent, we'll take the min grid and scale it down
-	else if (static_cast<uint32>(Grid) < (static_cast<uint32>(EPCGHiGenGrid::GridMin) << HiGenExponential))
-	{
-		check(static_cast<uint32>(Grid) >= static_cast<uint32>(EPCGHiGenGrid::GridMin));
-		uint32 Multiplier = static_cast<uint32>(Grid) / static_cast<uint32>(EPCGHiGenGrid::GridMin);
-		return GenerationRadii.GetGenerationRadiusFromGrid(EPCGHiGenGrid::GridMin) * Multiplier;
-	}
-	else
-	{
-		EPCGHiGenGrid AdjustedGrid = static_cast<EPCGHiGenGrid>(static_cast<uint32>(Grid) >> HiGenExponential);
-		return GenerationRadii.GetGenerationRadiusFromGrid(AdjustedGrid) * (1ULL << HiGenExponential);
-	}
+	const EPCGHiGenGrid UnscaledGrid = PCGHiGenGrid::ScaledGridSizeToGrid(Grid, GetGridSizeMultiplier());
+	return GenerationRadii.GetGenerationRadiusFromGrid(UnscaledGrid);
 }
 
-double UPCGGraph::GetGridCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const
+double UPCGGraph::GetGridCleanupRadiusFromGrid(uint32 Grid) const
 {
-	if (Grid == EPCGHiGenGrid::Unbounded || Grid == EPCGHiGenGrid::Uninitialized)
-	{
-		return GenerationRadii.GetCleanupRadiusFromGrid(Grid);
-	}
-	// If the queried grid is smaller than the min grid including the exponent, we'll take the min grid and scale it down
-	else if (static_cast<uint32>(Grid) < (static_cast<uint32>(EPCGHiGenGrid::GridMin) << HiGenExponential))
-	{
-		check(static_cast<uint32>(Grid) >= static_cast<uint32>(EPCGHiGenGrid::GridMin));
-		uint32 Multiplier = static_cast<uint32>(Grid) / static_cast<uint32>(EPCGHiGenGrid::GridMin);
-		return GenerationRadii.GetCleanupRadiusFromGrid(EPCGHiGenGrid::GridMin) * Multiplier;
-	}
-	else
-	{
-		EPCGHiGenGrid AdjustedGrid = static_cast<EPCGHiGenGrid>(static_cast<uint32>(Grid) >> HiGenExponential);
-		return GenerationRadii.GetCleanupRadiusFromGrid(AdjustedGrid) * (1ULL << HiGenExponential);
-	}
+	const EPCGHiGenGrid UnscaledGrid = PCGHiGenGrid::ScaledGridSizeToGrid(Grid, GetGridSizeMultiplier());
+	return GenerationRadii.GetCleanupRadiusFromGrid(UnscaledGrid);
 }
 
 bool UPCGGraph::UseActorComponentlessGeneration() const
@@ -2206,6 +2186,7 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 	}
 
 	const FName MemberPropertyName = MemberProperty->GetFName();
+	bool bHiGenSettingsChanged = false;
 
 	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bLandscapeUsesMetadata) ||
 		MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bHasDefaultConstructedInputs))
@@ -2283,11 +2264,15 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, HiGenGridSize)
 		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUseHierarchicalGeneration)
 		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUse2DGrid)
-		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, HiGenExponential)
 		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUseActorComponentlessGeneration))
 	{
-		// The higen settings change the structure of the graph (presence or absence of links between grid levels).
-		NotifyGraphChanged(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
+		bHiGenSettingsChanged = true;
+	}
+	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, HiGenGridSizeMultiplier))
+	{
+		HiGenGridSizeMultiplier = PCGHiGenGrid::SanitizeGridSizeMultiplier(HiGenGridSizeMultiplier);
+
+		bHiGenSettingsChanged = true;
 	}
 	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Title)
 		|| MemberPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideTitle)
@@ -2310,6 +2295,12 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 	else if (VerifyAndUpdateIfGraphParameterValueChanged(PropertyChangedEvent))
 	{
 		// Handled in the function
+	}
+
+	if (bHiGenSettingsChanged)
+	{
+		// The higen settings change the structure of the graph (presence or absence of links between grid levels).
+		NotifyGraphChanged(EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
 	}
 
 	PreviousPropertyBag = nullptr;
@@ -2532,7 +2523,7 @@ uint32 UPCGGraph::CalculateNodeGridSizeRecursive_Unsafe(const UPCGNode* InNode, 
 	const UPCGHiGenGridSizeSettings* GridSizeSettings = Cast<UPCGHiGenGridSizeSettings>(InNode->GetSettings());
 	if (GridSizeSettings && GridSizeSettings->bEnabled)
 	{
-		GridSize = FMath::Min(GridSize, GridSizeSettings->GetGridSize());
+		GridSize = FMath::Min(GridSize, GridSizeSettings->GetScaledGridSize());
 	}
 	else
 	{

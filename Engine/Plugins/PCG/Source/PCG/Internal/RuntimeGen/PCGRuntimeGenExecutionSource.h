@@ -85,14 +85,13 @@ public:
 	bool IsPartitioned() const;
 	bool IsLocalSource() const;
 	bool Use2DGrid() const;
-	EPCGHiGenGrid GetGenerationGrid() const;
 	uint32 GetGenerationGridSize() const;
 	FIntVector GetGenerationGridCoords() const;
 	bool IsManagedByRuntimeGenSystem() const;
 	const UPCGSchedulingPolicyBase* GetRuntimeGenSchedulingPolicy() const;
 	const FPCGRuntimeGenerationRadii& GetGenerationRadii() const;
-	double GetGenerationRadiusFromGrid(EPCGHiGenGrid InGrid) const;
-	double GetCleanupRadiusFromGrid(EPCGHiGenGrid InGrid) const;
+	double GetGenerationRadiusFromGrid(uint32 InGrid) const;
+	double GetCleanupRadiusFromGrid(uint32 InGrid) const;
 	/** End mirror of FPCGRuntimeGenExecutionState */
 
 	/** Creates a local execution source that is automatically setup and registered with this original execution source. Nullptr if this is not a partitioned original source. */

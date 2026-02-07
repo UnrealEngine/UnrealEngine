@@ -534,7 +534,7 @@ namespace PCGGraphExecutor
 	class FPCGGridLinkageElement : public FPCGGenericElement
 	{
 	public:
-		FPCGGridLinkageElement(TFunction<bool(FPCGContext*)> InOperation, const FContextAllocator& InContextAllocator, EPCGHiGenGrid InFromGrid, EPCGHiGenGrid InToGrid, EPCGHiGenGrid InGenerationGrid, const FString& InResourceKey, const UPCGPin* InUpstreamPin)
+		FPCGGridLinkageElement(TFunction<bool(FPCGContext*)> InOperation, const FContextAllocator& InContextAllocator, uint32 InFromGrid, uint32 InToGrid, uint32 InGenerationGrid, const FString& InResourceKey, const UPCGPin* InUpstreamPin)
 			: FPCGGenericElement(InOperation, InContextAllocator)
 			, FromGrid(InFromGrid)
 			, ToGrid(InToGrid)
@@ -557,6 +557,8 @@ namespace PCGGraphExecutor
 
 	public:
 		const UPCGPin* GetUpstreamPin() const { return UpstreamPin.Get(); }
+		uint32 GetFromGridSize() const { return FromGrid; }
+		uint32 GetToGridSize() const { return ToGrid; }
 
 #if WITH_EDITOR
 		/** Return true if the grid sizes & path match. */
@@ -565,11 +567,11 @@ namespace PCGGraphExecutor
 
 	private:
 		// These values are stored here so that we can compare two grid linkage elements for equivalence.
-		EPCGHiGenGrid FromGrid = EPCGHiGenGrid::Uninitialized;
-		EPCGHiGenGrid ToGrid = EPCGHiGenGrid::Uninitialized;
+		uint32 FromGrid = PCGHiGenGrid::UninitializedGridSize();
+		uint32 ToGrid = PCGHiGenGrid::UninitializedGridSize();
 
 		// This tells us which side of the From/To relationship this grid linkage is on.
-		EPCGHiGenGrid GenerationGrid = EPCGHiGenGrid::Uninitialized; 
+		uint32 GenerationGrid = PCGHiGenGrid::UninitializedGridSize();
 
 		FString ResourceKey;
 		TWeakObjectPtr<const UPCGPin> UpstreamPin = nullptr;
@@ -577,9 +579,9 @@ namespace PCGGraphExecutor
 
 	/** Compares InFromGrid and InToGrid and performs data storage/retrieval as necessary to marshal data across execution grids. */
 	bool ExecuteGridLinkage(
-		EPCGHiGenGrid InGenerationGrid,
-		EPCGHiGenGrid InFromGrid,
-		EPCGHiGenGrid InToGrid,
+		uint32 InGenerationGridSize,
+		uint32 InFromGridSize,
+		uint32 InToGridSize,
 		const FString& InResourceKey,
 		FName InUpstreamPinLabel,
 		FPCGGridLinkageContext* InContext);
@@ -598,13 +600,13 @@ protected:
 
 public:
 	UPROPERTY()
-	EPCGHiGenGrid FromGrid = EPCGHiGenGrid::Uninitialized;
+	uint32 FromGrid = PCGHiGenGrid::UninitializedGridSize();
 
 	UPROPERTY()
-	EPCGHiGenGrid ToGrid = EPCGHiGenGrid::Uninitialized;
+	uint32 ToGrid = PCGHiGenGrid::UninitializedGridSize();
 
 	UPROPERTY()
-	EPCGHiGenGrid GenerationGrid = EPCGHiGenGrid::Uninitialized;
+	uint32 GenerationGrid = PCGHiGenGrid::UninitializedGridSize();
 
 	UPROPERTY()
 	FString ResourceKey;

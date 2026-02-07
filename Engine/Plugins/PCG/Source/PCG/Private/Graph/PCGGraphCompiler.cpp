@@ -480,11 +480,11 @@ UPCGComputeGraph* FPCGGraphCompiler::GetComputeGraph(const UPCGGraph* InGraph, u
 }
 
 void FPCGGraphCompiler::ResolveGridSizes(
-	EPCGHiGenGrid GenerationGrid,
+	uint32 GenerationGrid,
 	const TArray<FPCGGraphTask>& CompiledTasks,
 	const FPCGStackContext& StackContext,
-	EPCGHiGenGrid GenerationDefaultGrid,
-	TArray<EPCGHiGenGrid>& InOutTaskGenerationGrid)
+	uint32 GenerationDefaultGrid,
+	TArray<uint32>& InOutTaskGenerationGrid)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCompiler::ResolveGridSizes);
 
@@ -506,8 +506,8 @@ void FPCGGraphCompiler::ResolveGridSizes(
 
 void FPCGGraphCompiler::CreateGridLinkages(
 	UPCGGraph* InGraph,
-	EPCGHiGenGrid InGenerationGrid,
-	TArray<EPCGHiGenGrid>& InOutTaskGenerationGrid,
+	uint32 InGenerationGrid,
+	TArray<uint32>& InOutTaskGenerationGrid,
 	TArray<FPCGGraphTask>& InOutCompiledTasks,
 	const FPCGStackContext& InStackContext,
 	bool bIsCooking)
@@ -527,7 +527,7 @@ void FPCGGraphCompiler::CreateGridLinkages(
 	const int32 NumCompiledTasksBefore = InOutCompiledTasks.Num();
 	for (FPCGTaskId TaskId = 0; TaskId < NumCompiledTasksBefore; ++TaskId)
 	{
-		const EPCGHiGenGrid GraphGenerationGrid = InOutTaskGenerationGrid[TaskId];
+		const uint32 GraphGenerationGrid = InOutTaskGenerationGrid[TaskId];
 
 		for (int32 InputIndex = 0; InputIndex < InOutCompiledTasks[TaskId].Inputs.Num(); ++InputIndex)
 		{
@@ -548,10 +548,10 @@ void FPCGGraphCompiler::CreateGridLinkages(
 				continue;
 			}
 
-			const EPCGHiGenGrid InputGraphGenerationGrid = InOutTaskGenerationGrid[TaskInput.TaskId];
+			const uint32 InputGraphGenerationGrid = InOutTaskGenerationGrid[TaskInput.TaskId];
 			// Register linkage task if grid sizes don't match - either way! This allows us to generate an execution-time error if going from
 			// small grid to large grid.
-			if (InputGraphGenerationGrid != EPCGHiGenGrid::Uninitialized && InputGraphGenerationGrid > GraphGenerationGrid)
+			if (InputGraphGenerationGrid != PCGHiGenGrid::UninitializedGridSize() && InputGraphGenerationGrid > GraphGenerationGrid)
 			{
 				// Build a string identifier for the data
 				FString ResourceKey;
@@ -579,8 +579,8 @@ void FPCGGraphCompiler::CreateGridLinkages(
 
 				LinkTask.Inputs.Emplace(TaskInput.TaskId, UpstreamPinProps, DownstreamPinProps);
 
-				const EPCGHiGenGrid FromGrid = InOutTaskGenerationGrid[TaskInput.TaskId];
-				const EPCGHiGenGrid ToGrid = InOutTaskGenerationGrid[TaskId];
+				const uint32 FromGrid = InOutTaskGenerationGrid[TaskInput.TaskId];
+				const uint32 ToGrid = InOutTaskGenerationGrid[TaskId];
 
 				// This lambda runs at execution time and attempts to retrieve the data from a larger grid. Capture by value is intentional.
 				auto GridLinkageOperation = [FromGrid, ToGrid, ResourceKey, InGenerationGrid, UpstreamPinLabel=UpstreamPinProps.Label](FPCGContext* InContext)
@@ -624,21 +624,22 @@ void FPCGGraphCompiler::CreateGridLinkages(
 				// Set the task input's UpstreamPin so that it has the correct type.
 				InOutCompiledTasks[TaskId].Inputs[InputIndex].UpstreamPin = UpstreamPinProps;
 
-				// The link needs to execute at both FROM grid size (store) and TO grid size (retrieve).
-				InOutTaskGenerationGrid.Add(FromGrid | ToGrid);
+				// The link executes at both FROM grid size (store) and TO grid size (retrieve). Just store from grid size here - the task culling lambda checks for
+				// grind links and checks both grid sizes.
+				InOutTaskGenerationGrid.Add(FromGrid);
 			}
 		}
 	}
 }
 
-EPCGHiGenGrid FPCGGraphCompiler::CalculateGridRecursive(
+uint32 FPCGGraphCompiler::CalculateGridRecursive(
 	FPCGTaskId InTaskId,
-	EPCGHiGenGrid GenerationDefaultGrid,
+	uint32 GenerationDefaultGrid,
 	const FPCGStackContext& InStackContext,
 	const TArray<FPCGGraphTask>& InCompiledTasks,
-	TArray<EPCGHiGenGrid>& InOutTaskGenerationGrid)
+	TArray<uint32>& InOutTaskGenerationGrid)
 {
-	if (InOutTaskGenerationGrid[InTaskId] != EPCGHiGenGrid::Uninitialized)
+	if (InOutTaskGenerationGrid[InTaskId] != PCGHiGenGrid::UninitializedGridSize())
 	{
 		return InOutTaskGenerationGrid[InTaskId];
 	}
@@ -651,12 +652,12 @@ EPCGHiGenGrid FPCGGraphCompiler::CalculateGridRecursive(
 	const UPCGSettings* Settings = Node ? Node->GetSettings() : nullptr;
 	const UPCGHiGenGridSizeSettings* GridSizeSettings = Cast<UPCGHiGenGridSizeSettings>(Settings);
 
-	EPCGHiGenGrid Grid = EPCGHiGenGrid::Uninitialized;
+	uint32 GridSize = PCGHiGenGrid::UninitializedGridSize();
 
 	// Grid Size nodes in the top graph set the execution grid level.
 	if (GridSizeSettings && GridSizeSettings->bEnabled && bTopLevelGraph)
 	{
-		Grid = FMath::Min(GenerationDefaultGrid, GridSizeSettings->GetGrid());
+		GridSize = FMath::Min(GenerationDefaultGrid, GridSizeSettings->GetScaledGridSize());
 	}
 	else
 	{
@@ -665,36 +666,36 @@ EPCGHiGenGrid FPCGGraphCompiler::CalculateGridRecursive(
 			if (bTopLevelGraph)
 			{
 				// Tasks with no inputs in top graph get prescribed the default generation grid.
-				Grid = GenerationDefaultGrid;
+				GridSize = GenerationDefaultGrid;
 			}
 			else
 			{
 				// Tasks with no inputs in a subgraph should execute on the same grid as the subgraph node task.
 				check(InCompiledTasks[InTaskId].ParentId != InvalidPCGTaskId);
-				Grid = CalculateGridRecursive(InCompiledTasks[InTaskId].ParentId, GenerationDefaultGrid, InStackContext, InCompiledTasks, InOutTaskGenerationGrid);
+				GridSize = CalculateGridRecursive(InCompiledTasks[InTaskId].ParentId, GenerationDefaultGrid, InStackContext, InCompiledTasks, InOutTaskGenerationGrid);
 			}
 		}
 		else
 		{
 			// This task has inputs. Grid of this task is minimum of all input grids. We can link in data from a larger grid, but
 			// not from a finer grid (this goes against hierarchy).
-			Grid = EPCGHiGenGrid::Unbounded;
+			GridSize = PCGHiGenGrid::UnboundedGridSize();
 			for (FPCGGraphTaskInput InputTask : InCompiledTasks[InTaskId].Inputs)
 			{
-				const EPCGHiGenGrid InputGrid = CalculateGridRecursive(InputTask.TaskId, GenerationDefaultGrid, InStackContext, InCompiledTasks, InOutTaskGenerationGrid);
-				if (PCGHiGenGrid::IsValidGrid(InputGrid))
+				const uint32 InputGridSize = CalculateGridRecursive(InputTask.TaskId, GenerationDefaultGrid, InStackContext, InCompiledTasks, InOutTaskGenerationGrid);
+				if (PCGHiGenGrid::IsValidGridSize(InputGridSize))
 				{
-					Grid = FMath::Min(InputGrid, Grid);
+					GridSize = FMath::Min(InputGridSize, GridSize);
 				}
 			}
 		}
 	}
 
-	ensure(Grid != EPCGHiGenGrid::Uninitialized);
+	ensure(GridSize != PCGHiGenGrid::UninitializedGridSize());
 
-	InOutTaskGenerationGrid[InTaskId] = Grid;
+	InOutTaskGenerationGrid[InTaskId] = GridSize;
 
-	return Grid;
+	return GridSize;
 }
 
 bool FPCGGraphCompiler::CalculateStaticallyActiveRecursive(FPCGTaskId InTaskId, const TArray<FPCGGraphTask>& InCompiledTasks, TMap<FPCGTaskId, bool>& InOutTaskIdToActiveFlag)
@@ -1388,22 +1389,39 @@ void FPCGGraphCompiler::CompileTopGraph(UPCGGraph* InGraph, uint32 GenerationGri
 		// TODO - we could add an else branch for higen disabled that culls the grid size nodes.
 		if (InGraph->IsHierarchicalGenerationEnabled() && GenerationGridSize != PCGHiGenGrid::UninitializedGridSize())
 		{
-			const EPCGHiGenGrid GenerationGrid = PCGHiGenGrid::GridSizeToGrid(GenerationGridSize);
-			const EPCGHiGenGrid DefaultGrid = PCGHiGenGrid::GridSizeToGrid(InGraph->GetDefaultGridSize());
+			const uint32 DefaultGrid = InGraph->GetDefaultGridSize();
 
 			// Propagate grid size nodes through the graph to determine which grid size each task should execute on.
-			TArray<EPCGHiGenGrid> TaskGenerationGrid;
+			TArray<uint32> TaskGenerationGrid;
 			TaskGenerationGrid.SetNumZeroed(CompiledTasks.Num());
-			ResolveGridSizes(GenerationGrid, CompiledTasks, StackContext, DefaultGrid, TaskGenerationGrid);
+			ResolveGridSizes(GenerationGridSize, CompiledTasks, StackContext, DefaultGrid, TaskGenerationGrid);
 
 			// Create linkage tasks for edges that cross from large grid to small grid tasks.
-			CreateGridLinkages(InGraph, GenerationGrid, TaskGenerationGrid, CompiledTasks, StackContext, bIsCooking);
+			CreateGridLinkages(InGraph, GenerationGridSize, TaskGenerationGrid, CompiledTasks, StackContext, bIsCooking);
 
 			// Cull any task that should not execute on the current grid.
-			CullTasks(CompiledTasks, /*bAddPassthroughWires=*/false, [GenerationGrid, &TaskGenerationGrid](const FPCGGraphTask& InTask)
+			CullTasks(CompiledTasks, /*bAddPassthroughWires=*/false, [GenerationGridSize, &TaskGenerationGrid](const FPCGGraphTask& InTask)
 			{
-				const EPCGHiGenGrid TaskGrid = TaskGenerationGrid[InTask.NodeId];
-				return TaskGrid != EPCGHiGenGrid::Uninitialized && !(TaskGrid & GenerationGrid);
+				const uint32 TaskGridSize = TaskGenerationGrid[InTask.NodeId];
+				if (TaskGridSize == PCGHiGenGrid::UninitializedGridSize())
+				{
+					// Don't cull if no grid size set.
+					return false;
+				}
+
+				if (InTask.Element && InTask.Element->IsGridLinkage()) // Non-cooking case
+				{
+					PCGGraphExecutor::FPCGGridLinkageElement* LinkElement = static_cast<PCGGraphExecutor::FPCGGridLinkageElement*>(InTask.Element.Get());
+					return LinkElement->GetFromGridSize() != GenerationGridSize && LinkElement->GetToGridSize() != GenerationGridSize;
+				}
+				else if (const UPCGGridLinkageSettings* GridLinkSettings = Cast<UPCGGridLinkageSettings>(InTask.CookedSettings)) // Cooking case
+				{
+					return GridLinkSettings->FromGrid != GenerationGridSize && GridLinkSettings->ToGrid != GenerationGridSize;
+				}
+				else
+				{
+					return TaskGridSize != GenerationGridSize;
+				}
 			});
 		}
 	}
