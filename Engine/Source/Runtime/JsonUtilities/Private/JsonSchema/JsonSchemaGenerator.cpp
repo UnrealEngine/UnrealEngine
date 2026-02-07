@@ -197,6 +197,7 @@ public:
 		if (!bUseJsonRpcFormat)
 		{
 			OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
+			OutputSchema->SetStringField(TEXT("title"), Struct->GetName());
 		}
 
 		// Special case handling for FJsonObjectWrapper, where we know this must be a Json object.   
@@ -376,6 +377,7 @@ private:
 		}
 
 		OutputSchema->SetStringField(TEXT("type"), TEXT("string"));
+		OutputSchema->SetStringField(TEXT("title"), EnumDef->GetName());
 		OutputSchema->SetField(TEXT("enum"), EnumNames.AsJsonValue());
 		return true;
 	}
@@ -401,6 +403,7 @@ private:
 			EditorMetadata.CurrentPropertyMemberPath, 
 			PropertyFilter,
 			OutputSchema);
+		OutputSchema->SetStringField("title", StructProperty.Struct->GetName());
 		return true;
 	}
 
@@ -414,10 +417,10 @@ private:
 			EditorMetadata.CurrentPropertyMemberPath, 
 			PropertyFilter,
 			ItemsJson);
-		
+
 		// Don't double-up the description for the inner items. Especially as the description will be written for the container e.g: "A list of ..."
 		ItemsJson->RemoveField(TEXT("description"));
-		
+
 		OutputSchema->SetStringField(TEXT("type"), TEXT("array"));
 		OutputSchema->SetObjectField(TEXT("items"), ItemsJson);
 		return true;
@@ -477,6 +480,7 @@ private:
 		{
 			OutputSchema->SetStringField(TEXT("type"), TEXT("string"));
 		}
+		OutputSchema->SetStringField(TEXT("title"), ObjectProperty.PropertyClass.GetName());
 		return true;
 	}
 
