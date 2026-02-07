@@ -5,6 +5,9 @@
 #include "Containers/StringView.h"
 #include "Templates/RefCounting.h"
 
+namespace UE::PackageName { class FMountPoint; }
+struct FLongPackagePathsSingleton;
+
 namespace UE::PackageName
 {
 
@@ -77,6 +80,15 @@ public:
 	 * Mutable but atomic, can be read from any thread.
 	 */
 	virtual bool IsMounted() const = 0;
+
+protected:
+	/**
+	 * A downcast function to the implementation class inside FPackageName. There should be no other implementation of
+	 * IMountPoint; we log an error if this fails.
+	 */
+	virtual FMountPoint* AsFMountPoint() = 0;
+
+	friend FLongPackagePathsSingleton;
 };
 
 } // namespace UE::PackageName

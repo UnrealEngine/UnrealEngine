@@ -64,17 +64,27 @@ struct FLongPackagePathsSingleton
 	 * LocalPathStandard is a relative path and is consistent with FileManager relative paths.
 	 * @return false if the input strings are not recognizable as mountpoint strings, else true.
 	 */
-	bool TryNormalizePaths(const FString& InLongPackageName, const FString& InLocalPath,
+	bool TryNormalizePaths(FStringView InLongPackageName, FStringView InLocalPath,
 		FString& OutLongPackageName, FString& OutLocalPathStandard, FString& OutLocalPathAbsolute, bool bSilenceLogs);
-	bool TryNormalizeLongPackageNamePath(const FString& InLongPackageName, FString& OutLongPackageName,
+	bool TryNormalizeLongPackageNamePath(FStringView InLongPackageName, FString& OutLongPackageName,
 		bool bSilenceLogs);
-	bool TryNormalizeLocalPath(const FString& InLocalPath, FString& OutLocalPathStandard,
+	bool TryNormalizeLocalPath(FStringView InLocalPath, FString& OutLocalPathStandard,
 		FString& OutLocalPathAbsolute, bool bSilenceLogs);
 
-	void InsertMountPoint(const FString& RootPath, const FString& ContentPath);
+	TRefCountPtr<UE::PackageName::IMountPoint> InsertMountPoint(const FString& RootPath, const FString& ContentPath);
+	void InsertMountPoint(const TRefCountPtr<UE::PackageName::IMountPoint>& InMountPoint);
 
 	/** This will remove a previously inserted mount point. */
 	void RemoveMountPoint(const FString& RootPath, const FString& ContentPath);
+	void RemoveMountPoint(const TRefCountPtr<UE::PackageName::IMountPoint>& InMountPoint);
+
+	TRefCountPtr<UE::PackageName::IMountPoint> FindMountPointByRootPackageName(FStringView RootLongPackageName);
+	TRefCountPtr<UE::PackageName::IMountPoint> FindMountPointByRootLocalPath(FStringView RootLocalPath);
+	TRefCountPtr<UE::PackageName::IMountPoint> FindMountPoint(FStringView RootLongPackageName,
+		FStringView RootLocalPath);
+	TRefCountPtr<UE::PackageName::IMountPoint> FindOrAddMountPoint(FStringView RootLongPackageName,
+		FStringView RootLocalPath);
+	TRefCountPtr<UE::PackageName::IMountPoint> FindMountPointByChildLongPackageName(FStringView ChildLongPackageName);
 
 	/** Checks whether the specific root path is a valid mount point. */
 	bool MountPointExists(FStringView RootPath);
@@ -89,6 +99,12 @@ private:
 	FLongPackagePathsSingleton();
 	~FLongPackagePathsSingleton();
 	void ReassignMountOrders();
+	void BroadcastMountPointMounted(const TRefCountPtr<UE::PackageName::IMountPoint>& PublicMountPoint,
+		UE::PackageName::FMountPoint* MountPoint);
+	bool TryRemoveMountPointInternal(const TRefCountPtr<UE::PackageName::IMountPoint>& InternallyHeldMountPoint,
+		UE::TWriteScopeLock<FTransactionallySafeRWLock>& ProofOfWriteLock, UE::PackageName::FMountPoint* MountPoint);
+	void BroadcastMountPointDismounted(const TRefCountPtr<UE::PackageName::IMountPoint>& PublicMountPoint,
+		UE::PackageName::FMountPoint* MountPoint);
 
 #if !UE_BUILD_SHIPPING
 	void ExecDumpMountPoints(const TArray<FString>& Args);

@@ -373,7 +373,8 @@ void FAssetRegistryImpl::ConditionalLoadPremadeAssetRegistry(UE::AssetRegistry::
 	AsyncConsumer.Wait(ScopeLock);
 }
 
-void FAssetRegistryImpl::ConsumeOrDeferPreloadedPremade(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext)
+void FAssetRegistryImpl::ConsumeOrDeferPreloadedPremade(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext,
+	FInterfaceWriteScopeLock& ProofOfWriteLock)
 {
 	// Called from inside WriteLock on InterfaceLock
 	using namespace UE::AssetRegistry::Premade;
@@ -387,20 +388,24 @@ void FAssetRegistryImpl::ConsumeOrDeferPreloadedPremade(UAssetRegistryImpl& UARI
 
 	if (Premade::CanLoadAsync())
 	{
-		FPreloader::FConsumeFunction ConsumeFromAsyncThread = [this, &UARI](Premade::ELoadResult LoadResult, FAssetRegistryState&& ARState)
+		FPreloader::FConsumeFunction ConsumeFromAsyncThread = [this, &UARI](Premade::ELoadResult LoadResult,
+			FAssetRegistryState&& ARState, FStringView StateFilePath)
 		{
 			Impl::FEventContext EventContext;
 			{
 				UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(UARI.InterfaceLock);
-				AsyncConsumer.Consume(UARI, EventContext, LoadResult, MoveTemp(ARState));
+				AsyncConsumer.Consume(UARI, EventContext, InterfaceScopeLock, LoadResult,
+					MoveTemp(ARState), StateFilePath);
 			}
 			UARI.Broadcast(EventContext);
 		};
-		auto ConsumeOnCurrentThread = [ConsumeFromAsyncThread](Premade::ELoadResult LoadResult, FAssetRegistryState&& ARState) mutable
+		auto ConsumeOnCurrentThread = [ConsumeFromAsyncThread](Premade::ELoadResult LoadResult,
+			FAssetRegistryState&& ARState, FStringView InStateFilePath) mutable
 		{
-			Async(EAsyncExecution::TaskGraph, [LoadResult, ARState=MoveTemp(ARState), ConsumeFromAsyncThread=MoveTemp(ConsumeFromAsyncThread)]() mutable
+			Async(EAsyncExecution::TaskGraph, [LoadResult, ARState=MoveTemp(ARState),
+				ConsumeFromAsyncThread=MoveTemp(ConsumeFromAsyncThread), StateFilePath=FString(InStateFilePath)]() mutable
 			{
-				ConsumeFromAsyncThread(LoadResult, MoveTemp(ARState));
+				ConsumeFromAsyncThread(LoadResult, MoveTemp(ARState), StateFilePath);
 			});
 		};
 
@@ -409,9 +414,12 @@ void FAssetRegistryImpl::ConsumeOrDeferPreloadedPremade(UAssetRegistryImpl& UARI
 	}
 	else
 	{
-		GPreloader.Consume([this, &EventContext](Premade::ELoadResult LoadResult, FAssetRegistryState&& ARState)
+		GPreloader.Consume(
+			[this, &UARI, &EventContext, &ProofOfWriteLock](Premade::ELoadResult LoadResult,
+			FAssetRegistryState&& ARState, FStringView StateFilePath)
 			{
-				LoadPremadeAssetRegistry(EventContext, LoadResult, MoveTemp(ARState));
+				LoadPremadeAssetRegistry(UARI, EventContext, ProofOfWriteLock, LoadResult,
+					MoveTemp(ARState), StateFilePath);
 			});
 	}
 }
@@ -537,8 +545,9 @@ FAssetRegistryImpl::FAssetRegistryImpl()
 {
 }
 
-void FAssetRegistryImpl::LoadPremadeAssetRegistry(Impl::FEventContext& EventContext,
-	Premade::ELoadResult LoadResult, FAssetRegistryState&& ARState)
+void FAssetRegistryImpl::LoadPremadeAssetRegistry(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext,
+	FInterfaceWriteScopeLock& ProofOfWriteLock,
+	Premade::ELoadResult LoadResult, FAssetRegistryState&& ARState, FStringView StateFilePath)
 {
 	SCOPED_BOOT_TIMING("LoadPremadeAssetRegistry");
 	UE_SCOPED_ENGINE_ACTIVITY("Loading premade asset registry");
@@ -552,6 +561,7 @@ void FAssetRegistryImpl::LoadPremadeAssetRegistry(Impl::FEventContext& EventCont
 		{
 			if (State.GetNumAssets() == 0)
 			{
+				// Add the premade state into the global AssetRegistry
 				State = MoveTemp(ARState);
 				CachePathsFromState(EventContext, State);
 				if (bEmitAssetEvents)
@@ -559,28 +569,38 @@ void FAssetRegistryImpl::LoadPremadeAssetRegistry(Impl::FEventContext& EventCont
 					EventContext.AssetEvents.Reserve(State.GetNumAssets());
 					State.EnumerateAllAssets([&EventContext](const FAssetData& AssetData)
 					{
-						EventContext.AssetEvents.Emplace(AssetData, UE::AssetRegistry::Impl::FEventContext::EEvent::Added);
+						EventContext.AssetEvents.Emplace(AssetData,
+							UE::AssetRegistry::Impl::FEventContext::EEvent::Added);
 					});
 				}
-			}
-			else if (State.GetNumAssets() < ARState.GetNumAssets())
-			{
-				FAssetRegistryState ExistingState = MoveTemp(State);
-				State = MoveTemp(ARState);
-				CachePathsFromState(EventContext, State);
-				if (bEmitAssetEvents)
-				{
-					EventContext.AssetEvents.Reserve(State.GetNumAssets());
-					State.EnumerateAllAssets([&EventContext](const FAssetData& AssetData)
-					{
-						EventContext.AssetEvents.Emplace(AssetData, UE::AssetRegistry::Impl::FEventContext::EEvent::Added);
-					});
-				}
-				AppendState(EventContext, ExistingState);
 			}
 			else
 			{
-				AppendState(EventContext, ARState, FAssetRegistryState::EInitializationMode::OnlyUpdateNew, bEmitAssetEvents);
+				// This is unexpected, we should not have called AppendState or in any other way added Assets to the
+				// AssetRegistry before loading the premade AssetRegistry. However, we can handle it with only minor
+				// performance issues.
+
+				// Add the premade state into the global AssetRegistry
+				if (State.GetNumAssets() < ARState.GetNumAssets())
+				{
+					FAssetRegistryState ExistingState = MoveTemp(State);
+					State = MoveTemp(ARState);
+					CachePathsFromState(EventContext, State);
+					if (bEmitAssetEvents)
+					{
+						EventContext.AssetEvents.Reserve(State.GetNumAssets());
+						State.EnumerateAllAssets([&EventContext](const FAssetData& AssetData)
+							{
+								EventContext.AssetEvents.Emplace(AssetData,
+									UE::AssetRegistry::Impl::FEventContext::EEvent::Added);
+							});
+					}
+					AppendState(EventContext, ExistingState);
+				}
+				else
+				{
+					AppendState(EventContext, ARState, FAssetRegistryState::EInitializationMode::OnlyUpdateNew, bEmitAssetEvents);
+				}
 			}
 			UpdatePersistentMountPoints();
 			State.bCookedGlobalAssetRegistryState = true;
@@ -729,7 +749,7 @@ void FAssetRegistryImpl::Initialize(UE::AssetRegistry::FInterfaceWriteScopeLock&
 		}
 	}
 
-	ConsumeOrDeferPreloadedPremade(Context.UARI, Context.Events);
+	ConsumeOrDeferPreloadedPremade(Context.UARI, Context.Events, ScopeLock);
 
 	// Report startup time. This does not include DirectoryWatcher startup time.
 	double StartupDuration = FPlatformTime::Seconds() - StartupStartTime;
@@ -916,8 +936,8 @@ void UAssetRegistryImpl::InitializeEvents(UE::AssetRegistry::Impl::FInitializeCo
 
 	// Listen for new content paths being added or removed at runtime.  These are usually plugin-specific asset paths that
 	// will be loaded a bit later on.
-	FPackageName::OnContentPathMounted().AddUObject(this, &UAssetRegistryImpl::OnContentPathMounted);
-	FPackageName::OnContentPathDismounted().AddUObject(this, &UAssetRegistryImpl::OnContentPathDismounted);
+	FPackageName::OnMountPointMounted().AddUObject(this, &UAssetRegistryImpl::OnMountPointMounted);
+	FPackageName::OnMountPointDismounted().AddUObject(this, &UAssetRegistryImpl::OnMountPointDismounted);
 
 	// If we were called before engine has fully initialized, refresh classes on initialize. If not this won't do anything as it already happened
 	FCoreDelegates::OnPostEngineInit.AddUObject(this, &UAssetRegistryImpl::OnPostEngineInit);
@@ -1698,8 +1718,8 @@ void UAssetRegistryImpl::FinishDestroy()
 		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
 
 		// Stop listening for content mount point events
-		FPackageName::OnContentPathMounted().RemoveAll(this);
-		FPackageName::OnContentPathDismounted().RemoveAll(this);
+		FPackageName::OnMountPointMounted().RemoveAll(this);
+		FPackageName::OnMountPointDismounted().RemoveAll(this);
 		FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 		FCoreDelegates::OnPreExit.RemoveAll(this);
 		IPluginManager::Get().OnLoadingPhaseComplete().RemoveAll(this);
@@ -5625,7 +5645,7 @@ void FAssetRegistryImpl::OnAdditionalMountSearchCompleted(Impl::FEventContext& E
 	SetPerformanceMode(Impl::EPerformanceMode::MostlyStatic);
 
 	LogSearchDiagnostics(AdditionalMountSearchStartTime, /* bInitialScan */ false);
-	CSV_TRACE_REGION_END(TEXT("Additional Mount Search"), TEXT("AssetRegistry")); // Matching CSV_TRACE_REGION_BEGIN in OnContentPathMounted
+	CSV_TRACE_REGION_END(TEXT("Additional Mount Search"), TEXT("AssetRegistry")); // Matching CSV_TRACE_REGION_BEGIN in OnMountPointMounted
 
 	GlobalGatherer->UpdateCacheForSaving();
 	GlobalGatherer->OnAdditionalMountSearchCompleted();
@@ -8317,7 +8337,7 @@ void FAssetRegistryImpl::OnDirectoryRescanRequired(FInterfaceWriteScopeLock& Sco
 		{
 			if (FPackageName::TryGetMountPointForPath(MountedLongPackageName, UnusedPackageName, MountedFilePath, UnusedRelPath))
 			{
-				FString NormalizeMountedFilePath = UE::AssetRegistry::CreateStandardFilename(FString(MountedFilePath));
+				FString NormalizeMountedFilePath = UE::AssetRegistry::CreateStandardFilename(MountedFilePath);
 				if (FPaths::IsUnderDirectory(NormalizeMountedFilePath, NormalizedDirPath))
 				{
 					DirPathsAndPackageNames.Emplace(MoveTemp(NormalizeMountedFilePath), MoveTemp(MountedLongPackageName));
@@ -8366,7 +8386,7 @@ void FAssetRegistryImpl::OnDirectoryRescanRequired(FInterfaceWriteScopeLock& Sco
 					// Convert Filename to a PackagePath. We know the base dir so its faster to use that than FPackageName
 					// which has to scan all mount dirs
 					FStringView RelPath;
-					FString NormalizedFilename = UE::AssetRegistry::CreateStandardFilename(Filename);
+					FString NormalizedFilename = UE::AssetRegistry::CreateStandardFilename(FStringView(Filename));
 					if (!FPathViews::TryMakeChildPathRelativeTo(NormalizedFilename, LocalPath, RelPath))
 					{
 						return true;
@@ -8752,35 +8772,38 @@ void FAssetRegistryImpl::ScanModifiedAssetFiles(FInterfaceWriteScopeLock& ScopeL
 
 }
 
-void UAssetRegistryImpl::OnContentPathMounted(const FString& InAssetPath, const FString& FileSystemPath)
+void UAssetRegistryImpl::OnMountPointMounted(const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(AssetRegistry_OnContentPathMounted);
-	// Sanitize
-	FString AssetPathWithTrailingSlash;
-	if (!InAssetPath.EndsWith(TEXT("/"), ESearchCase::CaseSensitive))
+	if (SuspendMountingCounter.load(std::memory_order_acquire) > 0)
 	{
-		// We actually want a trailing slash here so the path can be properly converted while searching for assets
-		AssetPathWithTrailingSlash = InAssetPath + TEXT("/");
+		FScopeLock Guard(&MountingCriticalSection);
+		ListOfMountedMountPoints.Emplace(MountPoint);
+		return;
 	}
-	else
-	{
-		AssetPathWithTrailingSlash = InAssetPath;
-	}
+
+	OnMultipleMountPointsMounted(TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>>(&MountPoint, 1));
+}
+
+void UAssetRegistryImpl::OnMultipleMountPointsMounted(TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> MountedMountPoints)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(AssetRegistry_OnMultipleMountPointsMounted);
+	LLM_SCOPE(ELLMTag::AssetRegistry);
 
 #if WITH_EDITOR
 	FDirectoryWatcherModule& DirectoryWatcherModule = FModuleManager::LoadModuleChecked<FDirectoryWatcherModule>(TEXT("DirectoryWatcher"));
 	IDirectoryWatcher* DirectoryWatcher = nullptr;
 	if (UE::AssetRegistry::Impl::IsDirectoryWatcherEnabled())
 	{
-		LLM_SCOPE(ELLMTag::AssetRegistry);
 		DirectoryWatcher = DirectoryWatcherModule.Get();
-		if (DirectoryWatcher)
+		for (const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint : MountedMountPoints)
 		{
-			// Make sure the directory exits on disk so that the OS level DirectoryWatcher can be used to monitor it.
-			IPlatformFile::GetPlatformPhysical().CreateDirectoryTree(*FileSystemPath);
+			if (DirectoryWatcher)
+			{
+				// Make sure the directory exits on disk so that the OS level DirectoryWatcher can be used to monitor it.
+				IPlatformFile::GetPlatformPhysical().CreateDirectoryTree(*WriteToString<512>(MountPoint->GetLocalPathStandard()));
+			}
 		}
 	}
-		
 #endif
 
 	UE::AssetRegistry::Impl::FEventContext EventContext;
@@ -8790,25 +8813,29 @@ void UAssetRegistryImpl::OnContentPathMounted(const FString& InAssetPath, const 
 		UE::AssetRegistry::Impl::FClassInheritanceContext InheritanceContext;
 		UE::AssetRegistry::Impl::FClassInheritanceBuffer InheritanceBuffer;
 		GetInheritanceContextWithRequiredLock(InterfaceScopeLock, InheritanceContext, InheritanceBuffer);
-		GuardedData.OnContentPathMounted(InterfaceScopeLock, EventContext, InheritanceContext, InAssetPath, AssetPathWithTrailingSlash,
-			FileSystemPath);
+		GuardedData.OnMultipleMountPointsMounted(*this, EventContext,
+			InheritanceContext, InterfaceScopeLock, MountedMountPoints);
 
 		// Listen for directory changes in this content path
 #if WITH_EDITOR
-		const FString StandardFileSystemPath = UE::AssetRegistry::CreateStandardFilename(FileSystemPath);
-		// In-game doesn't listen for directory changes
-		if (DirectoryWatcher && !IsDirAlreadyWatchedByRootWatchers(StandardFileSystemPath))
+		for (const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint : MountedMountPoints)
 		{
-			if (!OnDirectoryChangedDelegateHandles.Contains(AssetPathWithTrailingSlash))
+			const FString StandardFileSystemPath = UE::AssetRegistry::CreateStandardFilename(MountPoint->GetLocalPathStandard());
+			// In-game doesn't listen for directory changes
+			if (DirectoryWatcher && !IsDirAlreadyWatchedByRootWatchers(StandardFileSystemPath))
 			{
-				FDelegateHandle NewHandle;
-				DirectoryWatcher->RegisterDirectoryChangedCallback_Handle(
-					StandardFileSystemPath,
-					IDirectoryWatcher::FDirectoryChanged::CreateUObject(this, &UAssetRegistryImpl::OnDirectoryChanged),
-					NewHandle, 
-					IDirectoryWatcher::WatchOptions::IncludeDirectoryChanges);
+				const FString AssetPathWithTrailingSlash = UE::AssetRegistry::CreateStandardLongPackageNameDirectory(MountPoint->GetLongPackageName());
+				if (!OnDirectoryChangedDelegateHandles.Contains(AssetPathWithTrailingSlash))
+				{
+					FDelegateHandle NewHandle;
+					DirectoryWatcher->RegisterDirectoryChangedCallback_Handle(
+						StandardFileSystemPath,
+						IDirectoryWatcher::FDirectoryChanged::CreateUObject(this, &UAssetRegistryImpl::OnDirectoryChanged),
+						NewHandle,
+						IDirectoryWatcher::WatchOptions::IncludeDirectoryChanges);
 
-				OnDirectoryChangedDelegateHandles.Add(AssetPathWithTrailingSlash, NewHandle);
+					OnDirectoryChangedDelegateHandles.Add(AssetPathWithTrailingSlash, NewHandle);
+				}
 			}
 		}
 #endif // WITH_EDITOR
@@ -8820,56 +8847,63 @@ void UAssetRegistryImpl::OnContentPathMounted(const FString& InAssetPath, const 
 namespace UE::AssetRegistry
 {
 
-void FAssetRegistryImpl::OnContentPathMounted(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext,
-	Impl::FClassInheritanceContext& InheritanceContext, const FString& InAssetPath,
-	const FString& AssetPathWithTrailingSlash, const FString& FileSystemPath)
+void FAssetRegistryImpl::OnMultipleMountPointsMounted(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext,
+	Impl::FClassInheritanceContext& InheritanceContext,
+	UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, 
+	TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> MountedMountPoints)
 {
-	// Content roots always exist
-	AddPath(EventContext, UE::String::RemoveFromEnd(FStringView(AssetPathWithTrailingSlash), TEXTVIEW("/")));
-
-	if (GlobalGatherer.IsValid() && bSearchAllAssets)
+	for (const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint : MountedMountPoints)
 	{
-		if (GlobalGatherer->IsSynchronous())
-		{
-			Impl::FScanPathContext Context(EventContext, InheritanceContext, { FileSystemPath }, TArray<FString>());
-			ScanPathsSynchronous(&ScopeLock, Context);
-		}
-		else
-		{
-			if (!IsGathering())
-			{
-				CSV_TRACE_REGION_BEGIN(TEXT("Additional Mount Search"), TEXT("AssetRegistry")); // Matching CSV_TRACE_REGION_END in OnAdditionalMountSearchCompleted
-				AdditionalMountSearchStartTime = FPlatformTime::Seconds();
-				bAdditionalMountSearchInProgress.store(true, std::memory_order_relaxed);
-				GlobalGatherer->SetIsAdditionalMountSearchInProgress(true);
-#if WITH_EDITOR
-				bGatherNeedsApplyObjectRedirects = true;
-#endif
-			}
+		FString FileSystemPath(MountPoint->GetLocalPathStandard());
+		const FString AssetPathWithTrailingSlash = UE::AssetRegistry::CreateStandardLongPackageNameDirectory(MountPoint->GetLongPackageName());
 
-			GlobalGatherer->AddMountPoint(FileSystemPath, InAssetPath);
-			GlobalGatherer->SetIsOnAllowList(FileSystemPath, true);
+		// Content roots always exist
+		AddPath(EventContext, UE::String::RemoveFromEnd(FStringView(AssetPathWithTrailingSlash), TEXTVIEW("/")));
+
+		if (GlobalGatherer.IsValid() && bSearchAllAssets)
+		{
+			if (GlobalGatherer->IsSynchronous())
+			{
+				Impl::FScanPathContext Context(EventContext, InheritanceContext, { FileSystemPath }, TArray<FString>());
+				ScanPathsSynchronous(&ScopeLock, Context);
+			}
+			else
+			{
+				if (!IsGathering())
+				{
+					CSV_TRACE_REGION_BEGIN(TEXT("Additional Mount Search"), TEXT("AssetRegistry")); // Matching CSV_TRACE_REGION_END in OnAdditionalMountSearchCompleted
+					AdditionalMountSearchStartTime = FPlatformTime::Seconds();
+					bAdditionalMountSearchInProgress.store(true, std::memory_order_relaxed);
+					GlobalGatherer->SetIsAdditionalMountSearchInProgress(true);
+#if WITH_EDITOR
+					bGatherNeedsApplyObjectRedirects = true;
+#endif
+				}
+
+				GlobalGatherer->AddMountPoint(MountPoint->GetLocalPathStandard(), MountPoint->GetLongPackageName());
+				GlobalGatherer->SetIsOnAllowList(MountPoint->GetLocalPathStandard(), true);
+			}
 		}
 	}
 }
 
 }
 
-void UAssetRegistryImpl::OnContentPathDismounted(const FString& InAssetPath, const FString& FileSystemPath)
+void UAssetRegistryImpl::OnMountPointDismounted(const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint)
 {
 	if (SuspendDismountingCounter.load(std::memory_order_acquire) > 0)
 	{
-		FScopeLock Guard(&DismountingCriticalSection);
-		ListOfUnmountedPaths.Emplace(InAssetPath, FileSystemPath);
+		FScopeLock Guard(&MountingCriticalSection);
+		ListOfDismountedMountPoints.Emplace(MountPoint);
 		return;
 	}
 
-	OnMultipleContentPathsDismounted({MakeTuple(InAssetPath, FileSystemPath)});
+	OnMultipleMountPointsDismounted(TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>>(&MountPoint, 1));
 }
 
-void UAssetRegistryImpl::OnMultipleContentPathsDismounted(TConstArrayView<TTuple<FString, FString>> UnmountedAssetFilesystemPairs)
+void UAssetRegistryImpl::OnMultipleMountPointsDismounted(TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> DismountedMountPoints)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(AssetRegistry_OnMultipleContentPathsDismounted);
+	TRACE_CPUPROFILER_EVENT_SCOPE(AssetRegistry_OnMultipleMountPointsDismounted);
 #if WITH_EDITOR
 	FDirectoryWatcherModule& DirectoryWatcherModule = FModuleManager::LoadModuleChecked<FDirectoryWatcherModule>(TEXT("DirectoryWatcher"));
 	IDirectoryWatcher* DirectoryWatcher = nullptr;
@@ -8883,22 +8917,18 @@ void UAssetRegistryImpl::OnMultipleContentPathsDismounted(TConstArrayView<TTuple
 	{
 		LLM_SCOPE(ELLMTag::AssetRegistry);
 		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-		GuardedData.OnMultipleContentPathsDismounted(EventContext, UnmountedAssetFilesystemPairs);
+		GuardedData.OnMultipleMountPointsDismounted(*this, EventContext,
+			DismountedMountPoints);
 
 		// Stop listening for directory changes in this content path
 #if WITH_EDITOR
-		for (const TTuple<FString, FString>& Pair : UnmountedAssetFilesystemPairs)
+		for (const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint : DismountedMountPoints)
 		{
-			const FString StandardFileSystemPath = UE::AssetRegistry::CreateStandardFilename(Pair.Value);
+			const FString StandardFileSystemPath = UE::AssetRegistry::CreateStandardFilename(MountPoint->GetLocalPathStandard());
 			if (DirectoryWatcher && !IsDirAlreadyWatchedByRootWatchers(StandardFileSystemPath))
 			{
-				// Make sure OnDirectoryChangedDelegateHandles key is symmetrical with the one used in OnContentPathMounted
-				FString AssetPathWithTrailingSlash = Pair.Key;
-				if (!AssetPathWithTrailingSlash.EndsWith(TEXT("/"), ESearchCase::CaseSensitive))
-				{
-					AssetPathWithTrailingSlash += TEXT("/");
-				}
-
+				// Make sure OnDirectoryChangedDelegateHandles key is symmetrical with the one used in OnMountPointMounted
+				FString AssetPathWithTrailingSlash = UE::AssetRegistry::CreateStandardLongPackageNameDirectory(MountPoint->GetLongPackageName());
 				FDelegateHandle DirectoryChangedHandle;
 				if (ensure(OnDirectoryChangedDelegateHandles.RemoveAndCopyValue(AssetPathWithTrailingSlash, DirectoryChangedHandle)))
 				{
@@ -8914,51 +8944,57 @@ void UAssetRegistryImpl::OnMultipleContentPathsDismounted(TConstArrayView<TTuple
 namespace UE::AssetRegistry
 {
 
-void FAssetRegistryImpl::OnMultipleContentPathsDismounted(
+void FAssetRegistryImpl::OnMultipleMountPointsDismounted(UAssetRegistryImpl& UARI,
 	Impl::FEventContext& EventContext,
-	TConstArrayView<TTuple<FString, FString>> UnmountedAssetFilesystemPairs)
+	TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> DismountedMountPoints)
 {
 	// For the GlobalGatherer we remove all input MountPoints; we don't need to keep information about their gather.
 	// But for the FAssetData stored inside our AssetRegistryState, for some mount points
 	// we are configured to keep those assets in memory even when dismounted.
-	TSet<FName> MountPointsToRemoveAssetsFrom;
-	for (const TTuple<FString, FString>& Pair : UnmountedAssetFilesystemPairs)
+	TArray<TRefCountPtr<UE::PackageName::IMountPoint>> MountPointsToRemoveAssetsFrom;
+	MountPointsToRemoveAssetsFrom.Reserve(DismountedMountPoints.Num());
+	for (const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint : DismountedMountPoints)
 	{
 		if (GlobalGatherer.IsValid())
 		{
-			GlobalGatherer->RemoveMountPoint(Pair.Value);
+			GlobalGatherer->RemoveMountPoint(MountPoint->GetLocalPathStandard());
 		}
+
 		// The input AssetPaths of the unmounted MountPoints are unnormalized and might have a trailing slash,
 		// but we are comparing them by exact string inside our containers 
 		// and need to normalize them to not have a trailing slash.
-		FStringView AssetPathNoTrailingSlash = Pair.Key;
-		if (AssetPathNoTrailingSlash.EndsWith(TEXT("/"), ESearchCase::CaseSensitive))
-		{
-			// We don't want a trailing slash here as it could interfere with RemoveAssetPath
-			AssetPathNoTrailingSlash.LeftChopInline(1);
-		}
-		FName AssetPathNoTrailingSlashFName(AssetPathNoTrailingSlash);
+		FName AssetPathNoTrailingSlashFName = UE::AssetRegistry::CreateStandardLongPackageFNameNoTrailingSlash(
+			MountPoint->GetLongPackageName());
 		if (PersistentMountPoints.Contains(AssetPathNoTrailingSlashFName))
 		{
-			// This path is not marked to never remove its AssetDatas.
+			// This path is marked to never remove its AssetDatas.
 			continue;
 		}
 
-		MountPointsToRemoveAssetsFrom.Add(AssetPathNoTrailingSlashFName);
+		MountPointsToRemoveAssetsFrom.Add(MountPoint);
 	}
+	UnloadMountPoints(EventContext, MountPointsToRemoveAssetsFrom);
+}
 
+void FAssetRegistryImpl::UnloadMountPoints(Impl::FEventContext& EventContext,
+	TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> MountPoints)
+{
 	// Collect the list of paths from given list of roots
 	TSet<FName> AssetPathsToRemoveAssetsFrom;
+	TArray<FName> MountPointRootNoTrailingSlashFNames;
+
+	const bool bRecurse = true;
+	MountPointRootNoTrailingSlashFNames.Reserve(MountPoints.Num());
+	for (const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint : MountPoints)
 	{
-		const bool bRecurse = true;
-		for (FName AssetPathNoTrailingSlashFName : MountPointsToRemoveAssetsFrom)
-		{
-			CachedPathTree.GetSubPaths(AssetPathNoTrailingSlashFName, AssetPathsToRemoveAssetsFrom, bRecurse);
-			AssetPathsToRemoveAssetsFrom.Add(AssetPathNoTrailingSlashFName);
-		}
+		FName AssetPathNoTrailingSlashFName = UE::AssetRegistry::CreateStandardLongPackageFNameNoTrailingSlash(
+			MountPoint->GetLongPackageName());
+		CachedPathTree.GetSubPaths(AssetPathNoTrailingSlashFName, AssetPathsToRemoveAssetsFrom, bRecurse);
+		AssetPathsToRemoveAssetsFrom.Add(AssetPathNoTrailingSlashFName);
+		MountPointRootNoTrailingSlashFNames.Add(AssetPathNoTrailingSlashFName);
 	}
 
-	// Remove all cached assets and Verse files found at this location
+	// Remove all cached assets and Verse files found in the mountpoints.
 	{
 		TArray<FAssetData*> AllAssetDataToRemove;
 		for (FName PathName : AssetPathsToRemoveAssetsFrom)
@@ -8985,8 +9021,8 @@ void FAssetRegistryImpl::OnMultipleContentPathsDismounted(
 		RemoveAssetDatas(EventContext, AllAssetDataToRemove);
 	}
 
-	// Remove the root path
-	for (FName AssetPathNoTrailingSlashFName : MountPointsToRemoveAssetsFrom)
+	// Remove the root paths of the mountpoints.
+	for (FName AssetPathNoTrailingSlashFName : MountPointRootNoTrailingSlashFNames)
 	{
 		const bool bEvenIfAssetsStillExist = true;
 		RemoveAssetPath(EventContext, AssetPathNoTrailingSlashFName, bEvenIfAssetsStillExist);
@@ -9247,6 +9283,24 @@ bool UAssetRegistryImpl::IsDirAlreadyWatchedByRootWatchers(const FString& Direct
 
 #endif
 
+void UAssetRegistryImpl::SuspendPathsMounting()
+{
+	SuspendMountingCounter.fetch_add(1, std::memory_order_acq_rel);
+}
+
+void UAssetRegistryImpl::ResumePathsMounting()
+{
+	if (SuspendMountingCounter.fetch_sub(1, std::memory_order_acq_rel) == 1)
+	{
+		TArray<TRefCountPtr<UE::PackageName::IMountPoint>> LocalList;
+		{
+			FScopeLock Guard(&MountingCriticalSection);
+			LocalList = MoveTemp(ListOfMountedMountPoints);
+		}
+		OnMultipleMountPointsMounted(LocalList);
+	}
+}
+
 void UAssetRegistryImpl::SuspendPathsDismounting()
 {
 	SuspendDismountingCounter.fetch_add(1, std::memory_order_acq_rel);
@@ -9254,13 +9308,15 @@ void UAssetRegistryImpl::SuspendPathsDismounting()
 
 void UAssetRegistryImpl::ResumePathsDismounting()
 {
-	TArray<TTuple<FString, FString>> LocalList;
 	if (SuspendDismountingCounter.fetch_sub(1, std::memory_order_acq_rel) == 1)
 	{
-		FScopeLock Guard(&DismountingCriticalSection);
-		LocalList = MoveTemp(ListOfUnmountedPaths);
+		TArray<TRefCountPtr<UE::PackageName::IMountPoint>> LocalList;
+		{
+			FScopeLock Guard(&MountingCriticalSection);
+			LocalList = MoveTemp(ListOfDismountedMountPoints);
+		}
+		OnMultipleMountPointsDismounted(LocalList);
 	}
-	OnMultipleContentPathsDismounted(LocalList);
 }
 
 void UAssetRegistryImpl::RequestPauseBackgroundProcessing()
@@ -10851,6 +10907,11 @@ bool FInterruptionContext::ShouldExitEarly()
 
 }
 
+FString CreateStandardFilename(FStringView InPath)
+{
+	return CreateStandardFilename(FString(InPath));
+}
+
 FString CreateStandardFilename(const FString& InPath)
 {
 	FString Result = FPaths::CreateStandardFilename(InPath);
@@ -10868,5 +10929,27 @@ FString CreateStandardFilename(const FString& InPath)
 	}
 	return Result;
 }
+
+FString CreateStandardLongPackageNameDirectory(FStringView LongPackageName)
+{
+	FString Result(LongPackageName);
+	if (!Result.EndsWith(TEXT("/"), ESearchCase::CaseSensitive))
+	{
+		Result = Result + TEXT("/");
+	}
+	return Result;
+}
+
+FName CreateStandardLongPackageFNameNoTrailingSlash(FStringView LongPackageName)
+{
+	FStringView ResultNoTrailingSlash = LongPackageName;
+	if (ResultNoTrailingSlash.EndsWith(TEXT("/"), ESearchCase::CaseSensitive))
+	{
+		// We don't want a trailing slash here as it could interfere with RemoveAssetPath
+		ResultNoTrailingSlash.LeftChopInline(1);
+	}
+	return FName(ResultNoTrailingSlash);
+}
+
 
 } // namespace AssetRegistry

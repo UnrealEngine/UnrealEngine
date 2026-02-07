@@ -220,6 +220,7 @@ void FPreloader::TryLoadAsync()
 	// Trigger outside the lock so that a locked Consume function that is waiting on PreloadReady can wait inside the lock.
 	PreloadReady->Trigger();
 
+	FString StateFilePath;
 	FConsumeFunction LocalConsumeCallback;
 	{
 		FScopeLock Lock(&StateLock);
@@ -229,6 +230,7 @@ void FPreloader::TryLoadAsync()
 			LoadState = EState::Loaded;
 			if (ConsumeCallback)
 			{
+				StateFilePath = ARPath;
 				LocalConsumeCallback = MoveTemp(ConsumeCallback);
 				ConsumeCallback.Reset();
 				LoadState = EState::Consumed;
@@ -240,7 +242,7 @@ void FPreloader::TryLoadAsync()
 	{
 		// No further threads will read/write payload at this point (until destructor, which is called after all async threads are complete
 		// so we can use it outside the lock
-		LocalConsumeCallback(LocalResult, MoveTemp(Payload));
+		LocalConsumeCallback(LocalResult, MoveTemp(Payload), StateFilePath);
 		Shutdown();
 	}
 }
@@ -256,7 +258,7 @@ FPreloader::EConsumeResult FPreloader::ConsumeInternal(FConsumeFunction&& Consum
 	{
 		Lock.Unlock(); // Unlock before calling external code in Consume callback
 		ELoadResult LocalResult = (LoadState == EState::Consumed || ConsumeCallback) ? ELoadResult::AlreadyConsumed : ELoadResult::Inactive;
-		ConsumeSynchronous(LocalResult, FAssetRegistryState());
+		ConsumeSynchronous(LocalResult, FAssetRegistryState(), FString());
 		return EConsumeResult::Failed;
 	}
 
@@ -264,8 +266,9 @@ FPreloader::EConsumeResult FPreloader::ConsumeInternal(FConsumeFunction&& Consum
 	{
 		ELoadResult LocalResult = TrySetPath() ? TryLoad() : ELoadResult::NotFound;
 		LoadState = EState::Consumed;
+		FString StateFilePath = ARPath;
 		Lock.Unlock(); // Unlock before calling external code in Consume callback
-		ConsumeSynchronous(LocalResult, MoveTemp(Payload));
+		ConsumeSynchronous(LocalResult, MoveTemp(Payload), StateFilePath);
 		Shutdown(); // Shutdown can be called outside the lock since AsyncThread doesn't exist
 		return LocalResult == ELoadResult::Succeeded ? EConsumeResult::Succeeded : EConsumeResult::Failed;
 	}
@@ -293,8 +296,9 @@ FPreloader::EConsumeResult FPreloader::ConsumeInternal(FConsumeFunction&& Consum
 	LoadState = EState::Consumed;
 
 	// No further async threads exist that will read/write payload at this point so we can use it outside the lock
+	FString StateFilePath = ARPath;
 	Lock.Unlock(); // Unlock before calling external code in Consume callback
-	ConsumeSynchronous(LocalResult, MoveTemp(Payload));
+	ConsumeSynchronous(LocalResult, MoveTemp(Payload), StateFilePath);
 	Shutdown(); // Shutdown can be called outside the lock since we have set state to Consumed and the Async thread will notice and exit
 	return LocalResult == ELoadResult::Succeeded ? EConsumeResult::Succeeded : EConsumeResult::Failed;
 }
@@ -361,10 +365,13 @@ void FAsyncConsumer::Wait(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock
 	}
 }
 
-void FAsyncConsumer::Consume(UAssetRegistryImpl& UARI, UE::AssetRegistry::Impl::FEventContext& EventContext, ELoadResult LoadResult, FAssetRegistryState&& ARState)
+void FAsyncConsumer::Consume(UAssetRegistryImpl& UARI, UE::AssetRegistry::Impl::FEventContext& EventContext,
+	UE::AssetRegistry::FInterfaceWriteScopeLock& ProofOfWriteLock, ELoadResult LoadResult,
+	FAssetRegistryState&& ARState, FStringView StateFilePath)
 {
 	// Called within the lock
-	UARI.GuardedData.LoadPremadeAssetRegistry(EventContext, LoadResult, MoveTemp(ARState));
+	UARI.GuardedData.LoadPremadeAssetRegistry(UARI, EventContext, ProofOfWriteLock, LoadResult,
+		MoveTemp(ARState), StateFilePath);
 	check(ReferenceCount >= 1);
 	check(Consumed != nullptr);
 	Consumed->Trigger();
