@@ -311,7 +311,6 @@ class SNiagaraSystemOverviewEntryListRow : public STableRow<UNiagaraStackEntry*>
 	{
 		if (UNiagaraStackModuleItem* ModuleItem = Cast<UNiagaraStackModuleItem>(StackEntry))
 		{
-			
 			// if the user double-clicks a collapsed module we uncollapse it
 			UNiagaraStackEditorData& StackEditorData = ModuleItem->GetSystemViewModel()->GetEditorData().GetStackEditorData();
 			if (ModuleItem->GetIsEnabled() == false && StackEditorData.bHideDisabledModules)
@@ -324,6 +323,11 @@ class SNiagaraSystemOverviewEntryListRow : public STableRow<UNiagaraStackEntry*>
 			{
 				return FReply::Handled();
 			}			
+		}
+		else if (UNiagaraStackRendererItem* RenderItem = Cast<UNiagaraStackRendererItem>(StackEntry))
+		{
+			RenderItem->OpenSourceCodeLocation();
+			return FReply::Handled();
 		}
 		return FReply::Unhandled();
 	}

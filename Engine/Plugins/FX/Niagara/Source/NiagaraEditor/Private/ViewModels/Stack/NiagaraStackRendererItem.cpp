@@ -31,6 +31,7 @@
 
 #include "Materials/MaterialInterface.h"
 #include "MaterialEditorValidation.h"
+#include "SourceCodeNavigation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraStackRendererItem)
 
@@ -273,6 +274,14 @@ const UNiagaraRendererProperties* UNiagaraStackRendererItem::GetRendererProperti
 	return RendererProperties.Get();
 }
 
+void UNiagaraStackRendererItem::OpenSourceCodeLocation() const
+{
+	if (UNiagaraRendererProperties* RendererProps = RendererProperties.Get())
+	{
+		FSourceCodeNavigation::NavigateToClass(RendererProps->GetClass());
+	}
+}
+
 FText UNiagaraStackRendererItem::GetDisplayName() const
 {
 	if(DisplayNameCache.IsSet() == false)
@@ -332,7 +341,7 @@ bool UNiagaraStackRendererItem::TestCanCopyWithMessage(FText& OutMessage) const
 
 void UNiagaraStackRendererItem::Copy(UNiagaraClipboardContent* ClipboardContent) const
 {
-	ClipboardContent->Renderers.Add(UNiagaraClipboardRenderer::CreateRenderer(ClipboardContent, RendererProperties.Get(), GetStackNoteData()));
+	ClipboardContent->Renderers.Add(UNiagaraClipboardRenderer::CreateRenderer(ClipboardContent, RendererProperties.Get(), GetStackNoteData(), GetAlternateDisplayName()));
 }
 
 bool UNiagaraStackRendererItem::TestCanPasteWithMessage(const UNiagaraClipboardContent* ClipboardContent, FText& OutMessage) const
@@ -802,4 +811,3 @@ TArray<FNiagaraStackItemCustomIcon> UNiagaraStackRendererItem::GetCustomIcons() 
 }
 
 #undef LOCTEXT_NAMESPACE
-

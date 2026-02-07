@@ -25,7 +25,9 @@ public:
 
 	NIAGARAEDITOR_API UNiagaraRendererProperties* GetRendererProperties();
 	NIAGARAEDITOR_API const UNiagaraRendererProperties* GetRendererProperties() const;
-	
+
+	NIAGARAEDITOR_API void OpenSourceCodeLocation() const;
+
 	NIAGARAEDITOR_API virtual FText GetDisplayName() const override;
 
 	virtual bool SupportsCut() const override { return true; }

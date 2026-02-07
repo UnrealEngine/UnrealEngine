@@ -364,8 +364,17 @@ void SNiagaraStackTableRow::AddFillRowContextMenuHandler(FOnFillRowContextMenu F
 	OnFillRowContextMenuHanders.Add(FillRowContextMenuHandler);
 }
 
-FReply SNiagaraStackTableRow::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
+FReply SNiagaraStackTableRow::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& MouseEvent)
 {
+	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		if (UNiagaraStackRendererItem* RendererItem = Cast<UNiagaraStackRendererItem>(StackEntry))
+		{
+			RendererItem->OpenSourceCodeLocation();
+			return FReply::Handled();
+		}
+	}
+
 	return FReply::Unhandled();
 }
 
