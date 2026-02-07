@@ -9,6 +9,15 @@
 
 #define LOCTEXT_NAMESPACE "VectorTextBox"
 
+template <typename NumericType>
+class SVectorTextBox;
+
+template <typename NumericType>
+struct TWidgetTypeTraits<SVectorTextBox<NumericType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 // Class implementation to create 3 editable text boxes to represent vector/rotator graph pin
 template <typename NumericType>
 class SVectorTextBox : public SCompoundWidget

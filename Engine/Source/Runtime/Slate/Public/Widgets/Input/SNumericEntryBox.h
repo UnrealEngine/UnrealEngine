@@ -27,6 +27,16 @@
 #include "Widgets/Colors/SColorBlock.h"
 #include "Containers/UnrealString.h"
 
+
+template <typename NumericType>
+class SNumericEntryBox;
+
+template <typename NumericType>
+struct TWidgetTypeTraits<SNumericEntryBox<NumericType>>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Implementation for a box that only accepts a numeric value or that can display an undetermined value via a string
  * Supports an optional spin box for manipulating a value by dragging with the mouse

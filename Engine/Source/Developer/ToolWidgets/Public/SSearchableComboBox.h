@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reservekd.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -13,6 +13,13 @@
 #include "Widgets/Input/SComboBox.h"
 
 class SEditableTextBox;
+
+template <>
+struct TWidgetTypeTraits<class SSearchableComboBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A searchable text combo box
  */
