@@ -4,6 +4,7 @@
 
 #include "Widgets/SCompoundWidget.h"
 
+#include "Misc/FrameRate.h"
 #include "SMediaViewer.h"
 
 namespace UE::MediaViewer
@@ -83,6 +84,37 @@ protected:
 	 * Returns true if an asset was created.
 	 */
 	bool CreateAndSetImageSequence(const FExternalDragOperation& InFileDragDropOp);
+
+	/**
+	 * Checks if the given file is a supported image sequence frame.
+	 * Looks for a known image extension and a trailing frame number in the filename.
+	 * 
+	 * @param InFilePath The full path to the file.
+	 * @param OutFrameNumber If successful, the extracted frame number.
+	 * 
+	 * @return True if the file looks like an image sequence frame.
+	 */
+	static bool IsImageSequenceFile(const FString& InFilePath, int32& OutFrameNumber);
+
+	/**
+	 * Scans a directory for image files with the given extension and returns the smallest frame number found.
+	 * 
+	 * @param InDirectoryPath The directory to scan.
+	 * @param InExtension The file extension to filter by (exclude '.').
+	 * 
+	 * @return The minimum frame number, or 0 if none found.
+	 */
+	static int32 GetFirstFrameNumber(const FString& InDirectoryPath, const FString& InExtension);
+
+	/**
+	 * Shows a modal dialog to let the user pick a frame rate for an image sequence.
+	 * 
+	 * @param OutFrameRate Receives the selected frame rate.
+	 * @param InDefaultFrameRate The frame rate to pre-select in the dialog.
+	 * 
+	 * @return True if the user confirmed.
+	 */
+	static bool ShowFrameRatePickerDialog(FFrameRate& OutFrameRate, const FFrameRate& InDefaultFrameRate = FFrameRate(30, 1));
 };
 
 } // UE::MediaViewer::Private

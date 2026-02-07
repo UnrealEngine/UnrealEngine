@@ -40,6 +40,7 @@ public class MediaViewer : ModuleRules
 				"RHI",
 				"SlateCore",
 				"Slate",
+				"TimeManagement",
 				"ToolWidgets",
 				"WorkspaceMenuStructure",
 				"UMG",
