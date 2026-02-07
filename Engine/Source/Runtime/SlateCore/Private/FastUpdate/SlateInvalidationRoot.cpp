@@ -429,7 +429,7 @@ FSlateInvalidationResult FSlateInvalidationRoot::PaintInvalidationRoot(const FSl
 	if (!bNeedsSlowPath)
 	{
 		// In case widgets were added during Slow Path or PrePass, we need to recheck if we can call ProcessPreUpdate
-		bNeedsSlowPath = !GetRootWidget()->SupportsInvalidationRecursive(SWidget::EInvalidationStrategy::UseCachedValue);
+		bNeedsSlowPath = !CanCacheThisFrame();
 	}
 #endif
 

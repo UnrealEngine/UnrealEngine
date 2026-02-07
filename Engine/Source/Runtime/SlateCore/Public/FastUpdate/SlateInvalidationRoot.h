@@ -126,6 +126,12 @@ public:
 
 	SLATECORE_API void Advanced_ResetInvalidation(bool bClearResourcesImmediately);
 
+	/**
+	 * @return if the InvalidationRoot can cache this frame. This can return false for a Dynamic Invalidation Panel
+	 * not supporting invalidation, or a disabled Invalidation Panel.
+	 */
+	virtual bool CanCacheThisFrame() const { return true; };
+
 #if WITH_SLATE_DEBUGGING
 	/** @return the last paint type the invalidation root handle used. */
 	ESlateInvalidationPaintType GetLastPaintType() const { return LastPaintType; }

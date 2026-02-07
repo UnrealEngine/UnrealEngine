@@ -81,6 +81,8 @@ public:
 	SLATE_API bool CanUseDynamicInvalidation() const;
 
 	SLATE_API virtual bool SupportsInvalidationRecursive(EInvalidationStrategy InInvalidationStrategy) const override;
+
+	SLATE_API virtual bool CanCacheThisFrame() const override;
 #endif
 
 	//~ SWidget overrides

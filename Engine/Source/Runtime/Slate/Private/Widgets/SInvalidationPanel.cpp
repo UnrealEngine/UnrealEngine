@@ -292,6 +292,22 @@ bool SInvalidationPanel::SupportsInvalidationRecursive(EInvalidationStrategy InI
 	}
 	return SWidget::SupportsInvalidationRecursive(InInvalidationStrategy);
 }
+
+bool SInvalidationPanel::CanCacheThisFrame() const
+{
+#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
+
+	const bool bSupportsInvalidationRecursive = SupportsInvalidationRecursive(EInvalidationStrategy::UseCachedValue);
+	const bool bCanCacheValue = GetCanCache();
+	const bool bCanCacheThisFrame = bCanCacheValue & bSupportsInvalidationRecursive;
+
+#else
+	const bool bCanCacheThisFrame = GetCanCache();
+#endif
+
+	return bCanCacheThisFrame;
+}
+
 #endif
 
 UE_TRACE_EVENT_BEGIN(Cpu, SInvalidationPanel_SupportsInvalidationRecursive, NoSync)
@@ -309,25 +325,20 @@ int32 SInvalidationPanel::OnPaint( const FPaintArgs& Args, const FGeometry& Allo
 	bPaintedSinceLastPrepass = true;
 	SInvalidationPanel* MutableThis = const_cast<SInvalidationPanel*>(this);
 
-#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
-	bool bSupportsInvalidationRecursive;
+	bool bCanCacheThisFrame;
 	{
-		#if UE_SLATE_TRACE_ENABLED
-			UE_TRACE_LOG_SCOPED_T(Cpu, SInvalidationPanel_SupportsInvalidationRecursive, SlateChannel)
-				<< SInvalidationPanel_SupportsInvalidationRecursive.DuringOnPaint(true)
-				<< SInvalidationPanel_SupportsInvalidationRecursive.CreatedInLocation(*GetCreatedInLocation().ToString());
-		#endif // UE_SLATE_TRACE_ENABLED
-
-		bSupportsInvalidationRecursive = SupportsInvalidationRecursive(EInvalidationStrategy::UseCachedValue);
+#if UE_SLATE_TRACE_ENABLED && UE_SLATE_WITH_DYNAMIC_INVALIDATION
+		UE_TRACE_LOG_SCOPED_T(Cpu, SInvalidationPanel_SupportsInvalidationRecursive, SlateChannel)
+			<< SInvalidationPanel_SupportsInvalidationRecursive.DuringOnPaint(true)
+			<< SInvalidationPanel_SupportsInvalidationRecursive.CreatedInLocation(*GetCreatedInLocation().ToString());
+#endif
+		bCanCacheThisFrame = CanCacheThisFrame();
 	}
-	const bool bCanCacheValue = GetCanCache();
-	const bool bCanCacheThisFrame = bCanCacheValue & bSupportsInvalidationRecursive;
-#if WITH_SLATE_DEBUGGING
-	FSlateDebugging::IncrementInvalidationPanelCount(bCanCacheValue, CanUseDynamicInvalidation(), bSupportsInvalidationRecursive);
+
+#if WITH_SLATE_DEBUGGING && UE_SLATE_WITH_DYNAMIC_INVALIDATION
+	FSlateDebugging::IncrementInvalidationPanelCount(GetCanCache(), CanUseDynamicInvalidation(), SupportsInvalidationRecursive(EInvalidationStrategy::UseCachedValue));
 #endif
-#else
-	const bool bCanCacheThisFrame = GetCanCache();
-#endif
+
 	if (bCanCacheThisFrame != bWasCachable)
 	{
 		MutableThis->InvalidateRootChildOrder();
