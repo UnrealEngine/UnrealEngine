@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -287,11 +286,12 @@ namespace UnrealBuildTool
 					UEBuildFramework Framework;
 					if (FrameworkRules.IsZipFile())
 					{
+						FileReference ZipFile = FileReference.Combine(ModuleDirectory, FrameworkRules.Path);
 						// If FrameworkPath ends in .zip, it needs to be extracted
 						Framework = new UEBuildFramework(
 							Name: FrameworkRules.Name,
-							ZipFile: FileReference.Combine(ModuleDirectory, FrameworkRules.Path),
-							OutputDirectory: DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "UnzippedFrameworks", FrameworkRules.Name, Path.GetFileNameWithoutExtension(FrameworkRules.Path)),
+							ZipFile: ZipFile,
+							OutputDirectory: DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "UnzippedFrameworks", FrameworkRules.Name, ZipFile.GetFileNameWithoutExtension()),
 							CopyBundledAssets: FrameworkRules.CopyBundledAssets,
 							bLinkFramework, bCopyFramework, Logger);
 					}
