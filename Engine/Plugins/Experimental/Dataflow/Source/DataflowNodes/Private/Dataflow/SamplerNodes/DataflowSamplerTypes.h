@@ -8,27 +8,33 @@
 #include "DataflowSamplerTypes.generated.h"
 
 /**
-* A Value sampler, sample at a specific 3D point and return a single value
+* A float sampler, sample at a specific 3D position  and return a single float value per position 
 */
 USTRUCT()
-struct FDataflowValueSampler
+struct FDataflowFloatSamplerBase
 {
 	GENERATED_BODY();
 public:
-	virtual ~FDataflowValueSampler() = default;
-	virtual void Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const { check(false); }
+	virtual ~FDataflowFloatSamplerBase() = default;
+	virtual void Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const {};
+	virtual FBox GetRenderBounds() const { return FBox(EForceInit::ForceInitToZero); };
 };
 
-/** Value sampler anytype */
 USTRUCT()
-struct FDataflowValueSamplerTypes : public FDataflowAnyType
+struct FDataflowFloatSampler : public FDataflowFloatSamplerBase
 {
-	using FPolicyType = FDataflowUDerivedStructTypePolicy<FDataflowValueSampler>;
-	using FStorageType = void;
 	GENERATED_BODY()
+
+public:
+	FDataflowFloatSampler() = default;
+	FDataflowFloatSampler(const TSharedPtr<const FDataflowFloatSamplerBase>& InImpl);
+
+	virtual void Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const override;
+	virtual FBox GetRenderBounds() const override;
+	
+	const TSharedPtr<const FDataflowFloatSamplerBase>& GetImpl() const { return Impl; }
+
+private:
+	TSharedPtr<const FDataflowFloatSamplerBase> Impl;
 };
 
-namespace UE::Dataflow
-{
-	void RegisterValueSamplerTypes();
-}

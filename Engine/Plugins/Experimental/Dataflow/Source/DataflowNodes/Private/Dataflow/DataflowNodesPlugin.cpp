@@ -17,9 +17,8 @@
 #include "Dataflow/DataflowTextureToAttributeNode.h"
 #include "Dataflow/DataflowVertexColorToAttributeNode.h"
 #include "Dataflow/DataflowVisualizeAttributeNode.h"
-#include "Dataflow/DataflowValueSamplerToAttributeNode.h"
+#include "Dataflow/DataflowSamplerToAttributeNode.h"
 #include "Dataflow/DataflowGetCollectionBoundsNode.h"
-#include "Dataflow/SamplerNodes/DataflowSamplerTypes.h"
 #include "Dataflow/SamplerNodes/DataflowGradientSamplerNode.h"
 #include "Dataflow/SamplerNodes/DataflowTransformSamplerNode.h"
 
@@ -53,8 +52,6 @@ const FName FGeometryCollectionAddScalarVertexPropertyCallbacks::Name = FName("F
 
 void IDataflowNodesPlugin::StartupModule()
 {
-	UE::Dataflow::RegisterValueSamplerTypes();
-
 	UE::Dataflow::RegisterSkeletalMeshNodes();
 	UE::Dataflow::RegisterStaticMeshNodes();
 	UE::Dataflow::RegisterSelectionNodes();
@@ -65,9 +62,9 @@ void IDataflowNodesPlugin::StartupModule()
 	UE::Dataflow::RegisterVertexColorToAttributeNodes();
 	UE::Dataflow::RegisterVisualizeAttributeNodes();
 
-	UE::Dataflow::RegisterValueSamplerToAttributeNodes();
-	UE::Dataflow::RegisterGradientValueSamplerNodes();
-	UE::Dataflow::RegisterTransformValueSamplerNodes();
+	UE::Dataflow::RegisterSamplerToAttributeNodes();
+	UE::Dataflow::RegisterGradientSamplerNodes();
+	UE::Dataflow::RegisterTransformSamplerNodes();
 
 	UE::Dataflow::DataflowCollectionAttributeKeyNodes();
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionAddScalarVertexPropertyNode);

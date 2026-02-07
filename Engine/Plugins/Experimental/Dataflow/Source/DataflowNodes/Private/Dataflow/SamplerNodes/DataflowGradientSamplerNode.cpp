@@ -5,17 +5,17 @@
 
 namespace UE::Dataflow
 {
-	void RegisterGradientValueSamplerNodes()
+	void RegisterGradientSamplerNodes()
 	{
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowLinearGradientValueSamplerNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowLinearGradientFromBoxValueSamplerNode);
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowRadialGradientValueSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowLinearGradientFloatSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowLinearGradientFromBoxFloatSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowRadialGradientFloatSamplerNode);
 	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FDataflowLinearGradientValueSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
+void FDataflowLinearGradientFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
 {
 	const FVector3f GradientDirection = EndPoint - StartPoint;
 	const double SquareLength = GradientDirection.SquaredLength();
@@ -43,34 +43,36 @@ void FDataflowLinearGradientValueSampler::Sample(TArrayView<const FVector3f> Pos
 	}
 }
 
-FDataflowLinearGradientValueSamplerNode::FDataflowLinearGradientValueSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+FDataflowLinearGradientFloatSamplerNode::FDataflowLinearGradientFloatSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
-	RegisterInputConnection(&Gradient.StartPoint, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientValueSampler, StartPoint));
-	RegisterInputConnection(&Gradient.StartValue, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientValueSampler, StartValue));
-	RegisterInputConnection(&Gradient.EndPoint, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientValueSampler, EndPoint));
-	RegisterInputConnection(&Gradient.EndValue, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientValueSampler, EndValue));
-	RegisterInputConnection(&Gradient.bClamp, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientValueSampler, bClamp));
-	RegisterOutputConnection(&Gradient);
+	RegisterInputConnection(&Gradient.StartPoint, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFloatSampler, StartPoint));
+	RegisterInputConnection(&Gradient.StartValue, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFloatSampler, StartValue));
+	RegisterInputConnection(&Gradient.EndPoint, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFloatSampler, EndPoint));
+	RegisterInputConnection(&Gradient.EndValue, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFloatSampler, EndValue));
+	RegisterInputConnection(&Gradient.bClamp, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFloatSampler, bClamp));
+	RegisterOutputConnection(&Sampler);
 }
 
-void FDataflowLinearGradientValueSamplerNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+void FDataflowLinearGradientFloatSamplerNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA(&Gradient))
+	if (Out->IsA(&Sampler))
 	{
-		FDataflowLinearGradientValueSampler OutGradient;
-		OutGradient.StartPoint = GetValue(Context, &Gradient.StartPoint, Gradient.StartPoint);
-		OutGradient.StartValue = GetValue(Context, &Gradient.StartValue, Gradient.StartValue);
-		OutGradient.EndPoint = GetValue(Context, &Gradient.EndPoint, Gradient.EndPoint);
-		OutGradient.EndValue = GetValue(Context, &Gradient.EndValue, Gradient.EndValue);
-		OutGradient.bClamp = GetValue(Context, &Gradient.bClamp, Gradient.bClamp);
-		SetValue(Context, OutGradient, &Gradient);
+		TSharedRef<FDataflowLinearGradientFloatSampler> Impl = MakeShared<FDataflowLinearGradientFloatSampler>(Gradient);
+		Impl->StartPoint = GetValue(Context, &Gradient.StartPoint);
+		Impl->StartValue = GetValue(Context, &Gradient.StartValue);
+		Impl->EndPoint = GetValue(Context, &Gradient.EndPoint);
+		Impl->EndValue = GetValue(Context, &Gradient.EndValue);
+		Impl->bClamp = GetValue(Context, &Gradient.bClamp);
+
+		FDataflowFloatSampler OutSampler(Impl.ToSharedPtr());
+		SetValue(Context, OutSampler, &Sampler);
 	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FDataflowLinearGradientFromBoxValueSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
+void FDataflowLinearGradientFromBoxFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
 {
 	const FVector BoxCenter = Box.GetCenter();
 	const FVector BoxHalfExtent = Box.GetExtent();
@@ -89,7 +91,7 @@ void FDataflowLinearGradientFromBoxValueSampler::Sample(TArrayView<const FVector
 	const FVector StartPoint = Transform.GetTranslation() + BoxCenter - GradientHalfExtent;
 	const FVector EndPoint = Transform.GetTranslation() + BoxCenter + GradientHalfExtent;
 
-	FDataflowLinearGradientValueSampler RegularGradientSampler;
+	FDataflowLinearGradientFloatSampler RegularGradientSampler;
 	RegularGradientSampler.StartPoint = FVector3f(StartPoint);
 	RegularGradientSampler.StartValue = StartValue;
 	RegularGradientSampler.EndPoint = FVector3f(EndPoint);
@@ -99,38 +101,40 @@ void FDataflowLinearGradientFromBoxValueSampler::Sample(TArrayView<const FVector
 	RegularGradientSampler.Sample(Positions, OutValues);
 }
 
-FDataflowLinearGradientFromBoxValueSamplerNode::FDataflowLinearGradientFromBoxValueSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+FDataflowLinearGradientFromBoxFloatSamplerNode::FDataflowLinearGradientFromBoxFloatSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
-	RegisterInputConnection(&Gradient.Box, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxValueSampler, Box));
-	RegisterInputConnection(&Gradient.Axis, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxValueSampler, Axis));
-	RegisterInputConnection(&Gradient.Transform, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxValueSampler, Transform));
-	RegisterInputConnection(&Gradient.StartValue, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxValueSampler, StartValue));
-	RegisterInputConnection(&Gradient.EndValue, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxValueSampler, EndValue));
-	RegisterInputConnection(&Gradient.bClamp, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxValueSampler, bClamp));
-	RegisterOutputConnection(&Gradient);
+	RegisterInputConnection(&Gradient.Box, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxFloatSampler, Box));
+	RegisterInputConnection(&Gradient.Axis, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxFloatSampler, Axis));
+	RegisterInputConnection(&Gradient.Transform, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxFloatSampler, Transform));
+	RegisterInputConnection(&Gradient.StartValue, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxFloatSampler, StartValue));
+	RegisterInputConnection(&Gradient.EndValue, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxFloatSampler, EndValue));
+	RegisterInputConnection(&Gradient.bClamp, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxFloatSampler, bClamp));
+	RegisterOutputConnection(&Sampler);
 }
 
-void FDataflowLinearGradientFromBoxValueSamplerNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+void FDataflowLinearGradientFromBoxFloatSamplerNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA(&Gradient))
+	if (Out->IsA(&Sampler))
 	{
-		FDataflowLinearGradientFromBoxValueSampler OutGradient{ Gradient };
-		OutGradient.Box = GetValue(Context, &Gradient.Box, Gradient.Box);
-		OutGradient.Axis = GetValue(Context, &Gradient.Axis, Gradient.Axis);
-		OutGradient.Transform = GetValue(Context, &Gradient.Transform, Gradient.Transform);
-		OutGradient.StartValue= GetValue(Context, &Gradient.StartValue, Gradient.StartValue);
-		OutGradient.EndValue = GetValue(Context, &Gradient.EndValue, Gradient.EndValue);
-		OutGradient.bClamp = GetValue(Context, &Gradient.bClamp, Gradient.bClamp);
-		SetValue(Context, OutGradient, &Gradient);
+		TSharedRef<FDataflowLinearGradientFromBoxFloatSampler> Impl = MakeShared<FDataflowLinearGradientFromBoxFloatSampler>(Gradient);
+		Impl->Box = GetValue(Context, &Gradient.Box);
+		Impl->Axis = GetValue(Context, &Gradient.Axis);
+		Impl->Transform = GetValue(Context, &Gradient.Transform);
+		Impl->StartValue= GetValue(Context, &Gradient.StartValue);
+		Impl->EndValue = GetValue(Context, &Gradient.EndValue);
+		Impl->bClamp = GetValue(Context, &Gradient.bClamp);
+
+		FDataflowFloatSampler OutSampler(Impl.ToSharedPtr());
+		SetValue(Context, OutSampler, &Sampler);
 	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FDataflowRadialGradientValueSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
+void FDataflowRadialGradientFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
 {
-	if (Radius == UE_SMALL_NUMBER)
+	if (Radius < UE_SMALL_NUMBER)
 	{
 		for (float& OutValue : OutValues)
 		{
@@ -154,28 +158,30 @@ void FDataflowRadialGradientValueSampler::Sample(TArrayView<const FVector3f> Pos
 	}
 }
 
-FDataflowRadialGradientValueSamplerNode::FDataflowRadialGradientValueSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+FDataflowRadialGradientFloatSamplerNode::FDataflowRadialGradientFloatSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
-	RegisterInputConnection(&Gradient.Center, GET_MEMBER_NAME_CHECKED(FDataflowRadialGradientValueSampler, Center));
-	RegisterInputConnection(&Gradient.Radius, GET_MEMBER_NAME_CHECKED(FDataflowRadialGradientValueSampler, Radius));
-	RegisterInputConnection(&Gradient.CenterValue, GET_MEMBER_NAME_CHECKED(FDataflowRadialGradientValueSampler, CenterValue));
-	RegisterInputConnection(&Gradient.EdgeValue, GET_MEMBER_NAME_CHECKED(FDataflowRadialGradientValueSampler, EdgeValue));
-	RegisterInputConnection(&Gradient.bClamp, GET_MEMBER_NAME_CHECKED(FDataflowRadialGradientValueSampler, bClamp));
-	RegisterOutputConnection(&Gradient);
+	RegisterInputConnection(&Gradient.Center, GET_MEMBER_NAME_CHECKED(FDataflowRadialGradientFloatSampler, Center));
+	RegisterInputConnection(&Gradient.Radius, GET_MEMBER_NAME_CHECKED(FDataflowRadialGradientFloatSampler, Radius));
+	RegisterInputConnection(&Gradient.CenterValue, GET_MEMBER_NAME_CHECKED(FDataflowRadialGradientFloatSampler, CenterValue));
+	RegisterInputConnection(&Gradient.EdgeValue, GET_MEMBER_NAME_CHECKED(FDataflowRadialGradientFloatSampler, EdgeValue));
+	RegisterInputConnection(&Gradient.bClamp, GET_MEMBER_NAME_CHECKED(FDataflowRadialGradientFloatSampler, bClamp));
+	RegisterOutputConnection(&Sampler);
 }
 
-void FDataflowRadialGradientValueSamplerNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+void FDataflowRadialGradientFloatSamplerNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA(&Gradient))
+	if (Out->IsA(&Sampler))
 	{
-		FDataflowRadialGradientValueSampler OutGradient;
-		OutGradient.Center = GetValue(Context, &Gradient.Center, Gradient.Center);
-		OutGradient.Radius = GetValue(Context, &Gradient.Radius, Gradient.Radius);
-		OutGradient.CenterValue = GetValue(Context, &Gradient.CenterValue, Gradient.CenterValue);
-		OutGradient.EdgeValue = GetValue(Context, &Gradient.EdgeValue, Gradient.EdgeValue);
-		OutGradient.bClamp = GetValue(Context, &Gradient.bClamp, Gradient.bClamp);
-		SetValue(Context, OutGradient, &Gradient);
+		TSharedRef<FDataflowRadialGradientFloatSampler> Impl = MakeShared<FDataflowRadialGradientFloatSampler>(Gradient);
+		Impl->Center = GetValue(Context, &Gradient.Center, Gradient.Center);
+		Impl->Radius = GetValue(Context, &Gradient.Radius, Gradient.Radius);
+		Impl->CenterValue = GetValue(Context, &Gradient.CenterValue, Gradient.CenterValue);
+		Impl->EdgeValue = GetValue(Context, &Gradient.EdgeValue, Gradient.EdgeValue);
+		Impl->bClamp = GetValue(Context, &Gradient.bClamp, Gradient.bClamp);
+
+		FDataflowFloatSampler OutSampler(Impl.ToSharedPtr());
+		SetValue(Context, OutSampler, &Sampler);
 	}
 }
 

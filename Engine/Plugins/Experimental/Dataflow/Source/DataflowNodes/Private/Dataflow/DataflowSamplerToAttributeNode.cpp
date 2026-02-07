@@ -1,24 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Dataflow/DataflowValueSamplerToAttributeNode.h"
+#include "Dataflow/DataflowSamplerToAttributeNode.h"
 
 #include "Dataflow/DataflowNodeFactory.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowValueSamplerToAttributeNode)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowSamplerToAttributeNode)
 
-#define LOCTEXT_NAMESPACE "DataflowValueSamplerToAttributeNode"
+#define LOCTEXT_NAMESPACE "DataflowSamplerToAttributeNode"
 
 namespace UE::Dataflow
 {
-	void RegisterValueSamplerToAttributeNodes()
+	void RegisterSamplerToAttributeNodes()
 	{
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowValueSamplerToAttributeNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowFloatSamplerToAttributeNode);
 	}
 };
 
-FDataflowValueSamplerToAttributeNode::FDataflowValueSamplerToAttributeNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+FDataflowFloatSamplerToAttributeNode::FDataflowFloatSamplerToAttributeNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&Collection);
@@ -27,7 +27,7 @@ FDataflowValueSamplerToAttributeNode::FDataflowValueSamplerToAttributeNode(const
 	RegisterOutputConnection(&Collection, &Collection);
 }
 
-void FDataflowValueSamplerToAttributeNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+void FDataflowFloatSamplerToAttributeNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA(&Collection))
 	{
@@ -56,12 +56,12 @@ void FDataflowValueSamplerToAttributeNode::Evaluate(UE::Dataflow::FContext& Cont
 		const TManagedArray<FVector3f>* VertexAttribute = InCollection.FindAttribute<FVector3f>(FGeometryCollection::VertexPositionAttribute, InVertexGroupName);
 		if (!VertexAttribute)
 		{
-			// cannot really include cloth here so we need to directly serach for the vertex color attribute in the render vertices ( eventually we may converge to use only geometry collections )
+			// cannot really include cloth here so we need to directly search for the vertex position attribute in the render vertices ( eventually we may converge to use only geometry collections )
 			VertexAttribute = InCollection.FindAttribute<FVector3f>("RenderPosition", InVertexGroupName);
 		}
 		if (!VertexAttribute)
 		{
-			// cannot really include cloth here so we need to directly serach for the vertex color attribute in the render vertices ( eventually we may converge to use only geometry collections )
+			// cannot really include cloth here so we need to directly search for the vertex position  attribute in the render vertices ( eventually we may converge to use only geometry collections )
 			VertexAttribute = InCollection.FindAttribute<FVector3f>("SimPosition3D", InVertexGroupName);
 		}
 		if (!VertexAttribute)
@@ -70,18 +70,16 @@ void FDataflowValueSamplerToAttributeNode::Evaluate(UE::Dataflow::FContext& Cont
 		}
 		else
 		{
-			if (const FDataflowValueSampler* InSampler = GetValue(Context, &Sampler).GetTypedStructPtr<FDataflowValueSampler>())
-			{
-				TArrayView<float> Values = MakeArrayView<float>(TargetAttribute.GetData(), TargetAttribute.Num());
-				InSampler->Sample(VertexAttribute->GetConstArray(), Values);
-			}
+			const FDataflowFloatSampler InSampler = GetValue(Context, &Sampler);
+			TArrayView<float> Values = MakeArrayView<float>(TargetAttribute.GetData(), TargetAttribute.Num());
+			InSampler.Sample(VertexAttribute->GetConstArray(), Values);
 		}
 		
 		SetValue(Context, MoveTemp(InCollection), &Collection);
 	}
 }
 
-FDataflowNode::FAttributeKey FDataflowValueSamplerToAttributeNode::GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const
+FDataflowNode::FAttributeKey FDataflowFloatSamplerToAttributeNode::GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const
 {
 	return FAttributeKey
 	{

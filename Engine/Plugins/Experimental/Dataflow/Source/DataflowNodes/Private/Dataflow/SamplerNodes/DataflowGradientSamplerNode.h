@@ -10,11 +10,11 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 USTRUCT()
-struct FDataflowLinearGradientValueSampler : public FDataflowValueSampler
+struct FDataflowLinearGradientFloatSampler : public FDataflowFloatSamplerBase
 {
 	GENERATED_BODY();
 
-	virtual ~FDataflowLinearGradientValueSampler() override = default;
+	virtual ~FDataflowLinearGradientFloatSampler() override = default;
 	virtual void Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const override;
 
 public:
@@ -43,17 +43,20 @@ public:
  * Output a linear gradient sampler 
  */
 USTRUCT()
-struct FDataflowLinearGradientValueSamplerNode : public FDataflowNode
+struct FDataflowLinearGradientFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowLinearGradientValueSamplerNode, "Linear Gradient Sampler", "Samplers", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowLinearGradientFloatSamplerNode, "Linear Gradient Sampler", "Samplers", "")
 
 public:
-	FDataflowLinearGradientValueSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	FDataflowLinearGradientFloatSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 private:
-	UPROPERTY(EditAnywhere, Category = Sampler, meta = (DataflowOutput, ShowOnlyInnerProperties))
-	FDataflowLinearGradientValueSampler Gradient;
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowFloatSampler Sampler;
+
+	UPROPERTY(EditAnywhere, Category = Sampler, meta = (ShowOnlyInnerProperties))
+	FDataflowLinearGradientFloatSampler Gradient;
 
 	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
@@ -61,11 +64,11 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 USTRUCT()
-struct FDataflowLinearGradientFromBoxValueSampler : public FDataflowValueSampler
+struct FDataflowLinearGradientFromBoxFloatSampler : public FDataflowFloatSamplerBase
 {
 	GENERATED_BODY();
 
-	virtual ~FDataflowLinearGradientFromBoxValueSampler() override = default;
+	virtual ~FDataflowLinearGradientFromBoxFloatSampler() override = default;
 	virtual void Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const override;
 
 public:
@@ -98,29 +101,32 @@ public:
  * Output a linear gradient sampler
  */
 USTRUCT()
-struct FDataflowLinearGradientFromBoxValueSamplerNode : public FDataflowNode
+struct FDataflowLinearGradientFromBoxFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowLinearGradientFromBoxValueSamplerNode, "Linear Gradient From Box Sampler", "Samplers", "Bounds Bounding Box Axis")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowLinearGradientFromBoxFloatSamplerNode, "Linear Gradient From Box Sampler", "Samplers", "Bounds Bounding Box Axis")
 
 public:
-	FDataflowLinearGradientFromBoxValueSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	FDataflowLinearGradientFromBoxFloatSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 private:
-	UPROPERTY(EditAnywhere, Category = Sampler, meta = (DataflowOutput, ShowOnlyInnerProperties))
-	FDataflowLinearGradientFromBoxValueSampler Gradient;
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowFloatSampler Sampler;
 
+	UPROPERTY(EditAnywhere, Category = Sampler, meta = (ShowOnlyInnerProperties))
+	FDataflowLinearGradientFromBoxFloatSampler Gradient;
+	
 	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 USTRUCT()
-struct FDataflowRadialGradientValueSampler : public FDataflowValueSampler
+struct FDataflowRadialGradientFloatSampler : public FDataflowFloatSamplerBase
 {
 	GENERATED_BODY();
 
-	virtual ~FDataflowRadialGradientValueSampler() override = default;
+	virtual ~FDataflowRadialGradientFloatSampler() override = default;
 	virtual void Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const override;
 
 public:
@@ -149,17 +155,20 @@ public:
  * Output a radial gradient sampler
  */
 USTRUCT()
-struct FDataflowRadialGradientValueSamplerNode : public FDataflowNode
+struct FDataflowRadialGradientFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowRadialGradientValueSamplerNode, "Radial Gradient Sampler", "Samplers", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowRadialGradientFloatSamplerNode, "Radial Gradient Sampler", "Samplers", "")
 
 public:
-	FDataflowRadialGradientValueSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	FDataflowRadialGradientFloatSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 private:
-	UPROPERTY(EditAnywhere, Category = Sampler, meta = (DataflowOutput, ShowOnlyInnerProperties))
-	FDataflowRadialGradientValueSampler Gradient;
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowFloatSampler Sampler;
+
+	UPROPERTY(EditAnywhere, Category = Sampler, meta = (ShowOnlyInnerProperties))
+	FDataflowRadialGradientFloatSampler Gradient;;
 
 	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
@@ -168,5 +177,5 @@ private:
 
 namespace UE::Dataflow
 {
-	void RegisterGradientValueSamplerNodes();
+	void RegisterGradientSamplerNodes();
 }

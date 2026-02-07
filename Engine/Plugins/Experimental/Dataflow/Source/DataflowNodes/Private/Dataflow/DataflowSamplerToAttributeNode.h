@@ -7,19 +7,19 @@
 #include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
 #include "Dataflow/SamplerNodes/DataflowSamplerTypes.h"
 
-#include "DataflowValueSamplerToAttributeNode.generated.h"
+#include "DataflowSamplerToAttributeNode.generated.h"
 
 /**
-* Use a value sampler to generate the value of an attribute
+* Use a foat sampler to generate the value of an attribute
 */
 USTRUCT()
-struct FDataflowValueSamplerToAttributeNode : public FDataflowNode
+struct FDataflowFloatSamplerToAttributeNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowValueSamplerToAttributeNode, "ValueSamplerToAttribute", "Dataflow", "Transfer Generate")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowFloatSamplerToAttributeNode, "FloatSamplerToAttribute", "Dataflow", "Transfer Generate")
 
 public:
-	FDataflowValueSamplerToAttributeNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	FDataflowFloatSamplerToAttributeNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 private:
 	/** Collection to set the attribute data to */
@@ -28,7 +28,7 @@ private:
 
 	/** Sampler to use to set the value of the attribute */
 	UPROPERTY(EditAnywhere, Category = Source, meta = (DataflowInput))
-	FDataflowValueSamplerTypes Sampler;
+	FDataflowFloatSampler Sampler;
 
 	/** Name of the attribute to set the value on */
 	UPROPERTY(EditAnywhere, Category = Target, meta = (DataflowInput))
@@ -44,6 +44,6 @@ private:
 
 namespace UE::Dataflow
 {
-	void RegisterValueSamplerToAttributeNodes();
+	void RegisterSamplerToAttributeNodes();
 }
 

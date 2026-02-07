@@ -5,43 +5,52 @@
 
 namespace UE::Dataflow
 {
-	void RegisterTransformValueSamplerNodes()
+	void RegisterTransformSamplerNodes()
 	{
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowTransformValueSamplerNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowTransformFloatSamplerNode);
 	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FDataflowTransformValueSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
+void FDataflowTransformFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
 {
-	if (const FDataflowValueSampler* SamplerPtr = Sampler.GetPtr())
+	if (Sampler.IsValid())
 	{
 		TArray<FVector3f> TransformedPositions;
 		TransformedPositions.SetNumUninitialized(Positions.Num());
 		for (int32 Index = 0; Index < Positions.Num(); ++Index)
 		{
-			TransformedPositions[Index] = FVector3f(Transform.InverseTransformPosition(FVector(Positions[Index])));
+			if (bInverseTransform)
+			{
+				TransformedPositions[Index] = FVector3f(Transform.InverseTransformPosition(FVector(Positions[Index])));
+			}
+			else
+			{
+				TransformedPositions[Index] = FVector3f(Transform.TransformPosition(FVector(Positions[Index])));
+			}
 		}
-		SamplerPtr->Sample(TransformedPositions, OutValues);
+		Sampler->Sample(TransformedPositions, OutValues);
 	}
 }
 
-FDataflowTransformValueSamplerNode::FDataflowTransformValueSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+FDataflowTransformFloatSamplerNode::FDataflowTransformFloatSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
-	RegisterInputConnection(&TransformSampler.Transform, GET_MEMBER_NAME_CHECKED(FDataflowTransformValueSampler, Transform));
 	RegisterInputConnection(&Sampler);
-	RegisterOutputConnection(&TransformSampler);
+	RegisterInputConnection(&TransformSampler.Transform, GET_MEMBER_NAME_CHECKED(FDataflowTransformFloatSampler, Transform));
+	RegisterOutputConnection(&Sampler, &Sampler);
 }
 
-void FDataflowTransformValueSamplerNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+void FDataflowTransformFloatSamplerNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA(&TransformSampler))
+	if (Out->IsA(&Sampler))
 	{
-		FDataflowTransformValueSampler OutTransformSampler;
-		OutTransformSampler.Transform = GetValue(Context, &TransformSampler.Transform);
-		OutTransformSampler.Sampler = GetValue(Context, &Sampler).GetTypedInstancedStruct<FDataflowValueSampler>();
-		SetValue(Context, OutTransformSampler, &TransformSampler);
+		TSharedRef<FDataflowTransformFloatSampler> Impl = MakeShared<FDataflowTransformFloatSampler>(TransformSampler);
+		Impl->Transform = GetValue(Context, &TransformSampler.Transform);
+		Impl->Sampler = GetValue(Context, &Sampler).GetImpl();
+	
+		FDataflowFloatSampler OutSampler(Impl.ToSharedPtr());
+		SetValue(Context, OutSampler, &Sampler);
 	}
 }

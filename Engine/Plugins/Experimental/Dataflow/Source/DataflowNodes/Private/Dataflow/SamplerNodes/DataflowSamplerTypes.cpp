@@ -3,10 +3,23 @@
 #include "Dataflow/SamplerNodes/DataflowSamplerTypes.h"
 #include "Dataflow/DataflowAnyTypeRegistry.h"
 
-namespace UE::Dataflow
+FDataflowFloatSampler::FDataflowFloatSampler(const TSharedPtr<const FDataflowFloatSamplerBase>& InImpl)
+	: Impl(InImpl)
 {
-	void RegisterValueSamplerTypes()
+}
+
+void FDataflowFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
+{
+	if (Impl)
 	{
-		UE_DATAFLOW_REGISTER_ANYTYPE(FDataflowValueSamplerTypes);
+		Impl->Sample(Positions, OutValues);
 	}
+}
+FBox FDataflowFloatSampler::GetRenderBounds() const
+{
+	if (Impl)
+	{
+		return Impl->GetRenderBounds();
+	}
+	return FDataflowFloatSamplerBase::GetRenderBounds();
 }

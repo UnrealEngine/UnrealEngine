@@ -7,14 +7,12 @@
 
 #include "DataflowTransformSamplerNode.generated.h"
 
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
 USTRUCT()
-struct FDataflowTransformValueSampler : public FDataflowValueSampler
+struct FDataflowTransformFloatSampler : public FDataflowFloatSamplerBase
 {
 	GENERATED_BODY();
 
-	virtual ~FDataflowTransformValueSampler() override = default;
+	virtual ~FDataflowTransformFloatSampler() override = default;
 	virtual void Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const override;
 
 public:
@@ -22,34 +20,36 @@ public:
 	UPROPERTY(EditAnywhere, Category = Transform, meta = (DataflowInput))
 	FTransform Transform;
 
+	UPROPERTY(EditAnywhere, Category = Transform)
+	bool bInverseTransform = false;
+
 	/** Sampler to send the transformed point to */
-	UPROPERTY()
-	TInstancedStruct<FDataflowValueSampler> Sampler;
+	TSharedPtr<const FDataflowFloatSamplerBase> Sampler;
 };
 
 /**
- * Output a transform sampler 
+ * Output a transform sampler
  */
 USTRUCT()
-struct FDataflowTransformValueSamplerNode : public FDataflowNode
+struct FDataflowTransformFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowTransformValueSamplerNode, "Transform Sampler", "Samplers", "Offset Translation Rotation Scale Space points")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowTransformFloatSamplerNode, "Transform Sampler", "Samplers", "Offset Translation Rotation Scale Space points")
 
 public:
-	FDataflowTransformValueSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	FDataflowTransformFloatSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 private:
-	UPROPERTY(meta = (DataflowInput))
-	FDataflowValueSamplerTypes Sampler;
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = Sampler))
+	FDataflowFloatSampler Sampler;
 
-	UPROPERTY(EditAnywhere, Category = Sampler, meta = (DataflowOutput, ShowOnlyInnerProperties))
-	FDataflowTransformValueSampler TransformSampler;
+	UPROPERTY(EditAnywhere, Category = Sampler, meta = (ShowOnlyInnerProperties))
+	FDataflowTransformFloatSampler TransformSampler;
 
 	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
 
 namespace UE::Dataflow
 {
-	void RegisterTransformValueSamplerNodes();
+	void RegisterTransformSamplerNodes();
 }
