@@ -9,10 +9,7 @@
 
 #define UE_API METAHUMANPIPELINECORE_API
 
-namespace UE::NNE
-{
-	class IModelInstanceRunSync;
-}
+class FSpeechAnimationSolverV3;
 
 namespace UE::MetaHuman::Pipeline
 {
@@ -51,12 +48,9 @@ public:
 
 private:
 
-	TSharedPtr<UE::NNE::IModelInstanceRunSync> Model = nullptr;
-	FString NNEBackend;
+	TSharedPtr<FSpeechAnimationSolverV3> Solver = nullptr;
 
-	TArray<float, TAlignedHeapAllocator<64>> AudioBuffer; // IREE case requires 64 byte alignment
-	TArray<float, TAlignedHeapAllocator<64>> CurveValues;
-	TArray<int64, TAlignedHeapAllocator<64>> Step;
+	FString NNEBackend;
 
 	EAudioDrivenAnimationMood Mood = EAudioDrivenAnimationMood::Neutral;
 	float MoodIntensity = 1.0;
@@ -64,11 +58,6 @@ private:
 
 	int32 Lookahead = 80;
 	FCriticalSection LookaheadMutex;
-
-	TArray<float> InputBuffer;
-	TArray<float> FrameBuffer;
-
-	FFrameAnimationData AnimOut;
 };
 
 }

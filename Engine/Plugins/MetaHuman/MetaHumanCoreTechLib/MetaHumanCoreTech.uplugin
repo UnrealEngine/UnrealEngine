@@ -62,6 +62,10 @@
 		{
 			"Name": "CaptureData",
 			"Enabled": true
+		},
+		{
+			"Name": "StreamingADA",
+			"Enabled": true
 		}
 	]
 }

@@ -101440,6 +101440,7 @@
     <File Name="Engine/Plugins/Animation/AnimatorKit/Content/UtilityRigs/CRU_SingleSim.uasset" Hash="962760b19779103f2e04e8c333bb8a1c454ea2de" />
     <File Name="Engine/Plugins/Animation/AnimatorKit/Content/UtilityRigs/CRU_SplinePath.uasset" Hash="0a25ceb69d561f949bc5fa38603a7d59ccd18180" />
     <File Name="Engine/Plugins/Animation/AnimatorKit/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
+    <File Name="Engine/Plugins/Animation/AudioDrivenAnimation/StreamingADA/Content/xsada_face_base_fp32_v1_0_0.uasset" Hash="59907323f28f419c304a24a0a72661e4dbcbaac3" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Controls/ControlRigGizmoMaterial.uasset" Hash="c8f45c77abc0f69a0e6447a5b8c079c1e2391b73" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Controls/ControlRigXRayMaterial.uasset" Hash="02798c4c49bcbcde215acc465eff1574b9a96b39" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Controls/ControlRig_Arrow2_1mm.uasset" Hash="c8576fae2d3a370c263d600cb0a75f0e0079c515" />
@@ -113188,7 +113189,6 @@
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/ArchetypeDNA/SKM_Face.dna" Hash="bc67f5dc406d4407999acbdb66477b10e0fbed90" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/ArchetypeDNA/body_head_combined.dna" Hash="5a3a99bcaf061089bc030c8979dc41df1ad35733" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/GenericTracker/FaceDetector.uasset" Hash="cd1356dbf26983cad7613c7f33f2d0db00af5abf" />
-    <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/RealtimeAudio/xsada_face_base_fp32_v1_0_0.uasset" Hash="59907323f28f419c304a24a0a72661e4dbcbaac3" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/RealtimeMono/DefaultSmoothing.uasset" Hash="304bd09f6bfcba1fe6c59e3ff4b228161dc08e59" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/RealtimeMono/HeavySmoothing.uasset" Hash="97fe9c015a7dc303a8540d7cba6b6c3c43a69d08" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanCoreTechLib/Content/RealtimeMono/TAO Pretrained Classification Model Weights.tps" Hash="ac0d374fde6b71ea1b1409df4261cbff4ce1557e" />

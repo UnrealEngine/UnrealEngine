@@ -83,6 +83,7 @@ public class MetaHumanPerformance : ModuleRules
 			"CaptureDataUtils",
 			"AudioPlatformConfiguration",
 			"MetaHumanSpeech2Face",
+			"SpeechAnimationSolver",
 		});
 	}
 }

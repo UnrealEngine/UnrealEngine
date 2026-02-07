@@ -30,6 +30,7 @@ public class MetaHumanLocalLiveLinkSource : ModuleRules
 			"MetaHumanPipelineCore",
 			"MetaHumanImageViewer",
 			"MetaHumanCoreTech",
+			"SpeechAnimationSolver",
 		});
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
