@@ -1172,7 +1172,7 @@ int32 UMaterialValidationLibrary::GetModifiedShaderCount(UMaterialValidationGrou
 
 		FMaterialValidationAssetData_MaterialInstance AssetData;
 		UMaterialInstanceConstant* MaterialInstance = nullptr;
-		const bool bValidAssetData = GetMaterialInstanceAssetData(PackagePath, ModifiedObjectPackagePaths, MaterialDesc, PermutationData, AssetData, MaterialInstance);
+		const bool bValidAssetData = MaterialValidationLibrary::GetMaterialInstanceAssetData(PackagePath, ModifiedObjectPackagePaths, MaterialDesc, PermutationData, AssetData, MaterialInstance);
 
 		if (!bValidAssetData)
 		{
@@ -1212,6 +1212,128 @@ int32 UMaterialValidationLibrary::GetModifiedShaderCount(UMaterialValidationGrou
 	}
 
 	return NumShaders;
+}
+
+/** 
+ * Note there is quite a bit of duplication with GetModifiedShaderCount() in this function. 
+ * It might be good to consolidate on a single material instance visitor that can do arbitrary work?
+ */
+void UMaterialValidationLibrary::GetMaterialInstanceAssetDatas(
+	UMaterialValidationGroup const* InGroup, 
+	FString const& MaterialPath,
+	TArray<FString>& OutMaterialInstancePaths, 
+	TArray<FMaterialValidationAssetData_MaterialInstance>& OutMaterialInstanceAssetDatas,
+	TArray<FName>& OutStaticSwitchNames,
+	TArray<FName>& OutComponentMaskNames)
+{
+	if (InGroup == nullptr)
+	{
+		return;
+	}
+
+	FMaterialValidationDesc const* MaterialDesc = InGroup->Materials.Find(MaterialPath);
+	if (MaterialDesc == nullptr)
+	{
+		return;
+	}
+
+	TSoftObjectPtr<UMaterial> MaterialSoftPtr(MaterialValidationLibrary::ConvertStringPathToSoftObjectPath(MaterialPath));
+	UMaterial const* Material = MaterialSoftPtr.LoadSynchronous();
+	if (Material == nullptr)
+	{
+		return;
+	}
+
+	TArray<FString> SearchPaths;
+	TArray<FString> ExcludePaths;
+	MaterialValidationLibrary::GetSearchPaths(*InGroup, SearchPaths, ExcludePaths);
+
+	MaterialValidationLibrary::FMaterialPermutationData PermutationData;
+	BuildPermutationData(*Material, PermutationData);
+
+	for (FMaterialParameterInfo const& Info : PermutationData.StaticSwitchParameterInfo)
+	{
+		OutStaticSwitchNames.Add(Info.Name);
+	}
+	for (FMaterialParameterInfo const& Info : PermutationData.ComponentMaskParameterInfo)
+	{
+		OutComponentMaskNames.Add(Info.Name);
+	}
+
+	FMaterialValidationAssetData_Material MaterialAssetData = MaterialDesc->AssetData;
+
+	// Get the material instance hierarchy from the asset registry.
+	TArray<FName> PackageNames;
+	TArray<int32> HierarchyDepths;
+	MaterialValidationLibrary::GetMaterialInstanceHierarchy(*Material, ExcludePaths, PackageNames, HierarchyDepths);
+
+	// Use a stack of asset data to walk the hierarchy with the asset data overrides applied at each level.
+	TArray<FMaterialValidationAssetData_MaterialInstance> AssetDataStack;
+
+	// Build the root asset data from the base material.
+	{
+		FMaterialValidationAssetData_MaterialInstance& Root = AssetDataStack.AddDefaulted_GetRef();
+		Root.StaticSwitchOverrideValues = MaterialAssetData.StaticSwitchValues;
+		Root.ComponentMaskOverrideValues = MaterialAssetData.ComponentMaskValues;
+		Root.StaticProperties = MaterialAssetData.StaticProperties;
+		Root.MaterialLayerHash = MaterialAssetData.MaterialLayerHash;
+		Root.PermutationHash = MaterialAssetData.PermutationHash;
+	}
+
+	// Walk the material instance hierarchy.
+	for (int32 Index = 1; Index < PackageNames.Num(); ++Index)
+	{
+		const int32 CurrentDepth = HierarchyDepths[Index];
+		FString PackagePath = MaterialValidationLibrary::AddPackagePathExtension(PackageNames[Index]);
+
+		bool bValidAssetData = false;
+		FMaterialValidationAssetData_MaterialInstance AssetData;
+		if (int32 const* AssetDataIndex = MaterialDesc->MaterialInstances.Find(PackagePath))
+		{
+			if (*AssetDataIndex == INDEX_NONE)
+			{
+				// Set up a default asset data with the right sizes.
+				const int32 StaticSwitchArrayNum = MaterialDesc->AssetData.StaticSwitchValues.Num();
+				AssetData.StaticSwitchOverrideMask.SetNumZeroed(StaticSwitchArrayNum);
+				AssetData.StaticSwitchOverrideValues.SetNumZeroed(StaticSwitchArrayNum);
+				const int32 ComponentMaskArrayNum = MaterialDesc->AssetData.ComponentMaskValues.Num();
+				AssetData.ComponentMaskOverrideMask.SetNumZeroed(ComponentMaskArrayNum);
+				AssetData.ComponentMaskOverrideValues.SetNumZeroed(ComponentMaskArrayNum);
+				bValidAssetData = true;
+			}
+			else if (MaterialDesc->MaterialInstanceAssetDatas.IsValidIndex(*AssetDataIndex))
+			{
+				AssetData = MaterialDesc->MaterialInstanceAssetDatas[*AssetDataIndex];
+				bValidAssetData = true;
+			}
+		}
+		
+		if (!bValidAssetData)
+		{
+			// Ignore material instance and it's children.
+			while (Index < PackageNames.Num() - 1 && HierarchyDepths[Index + 1] > CurrentDepth)
+			{
+				++Index;
+			}
+			continue;
+		}
+
+		// Apply the current asset data overrides to the parent to get the final asset data for the child.
+		AssetDataStack.SetNum(CurrentDepth + 1);
+		FMaterialValidationAssetData_MaterialInstance& Child = AssetDataStack[CurrentDepth];
+		FMaterialValidationAssetData_MaterialInstance const& Parent = AssetDataStack[CurrentDepth - 1];
+
+		Child.StaticSwitchOverrideValues.SetNumZeroed(Parent.StaticSwitchOverrideValues.Num());
+		Child.ComponentMaskOverrideValues.SetNumZeroed(Parent.ComponentMaskOverrideValues.Num());
+		MaterialValidationLibrary::ApplyBitMaskOverrides(Parent.StaticSwitchOverrideValues, AssetData.StaticSwitchOverrideMask, AssetData.StaticSwitchOverrideValues, Child.StaticSwitchOverrideValues);
+		MaterialValidationLibrary::ApplyBitMaskOverrides(Parent.ComponentMaskOverrideValues, AssetData.ComponentMaskOverrideMask, AssetData.ComponentMaskOverrideValues, Child.ComponentMaskOverrideValues);
+		MaterialValidationLibrary::ApplyBasePropertyOverrides(Parent.StaticProperties, AssetData.StaticPropertyOverrideFlags, AssetData.StaticProperties, Child.StaticProperties);
+		Child.MaterialLayerHash = AssetData.MaterialLayerHash;
+		Child.PermutationHash = MaterialValidationLibrary::BuildPermutationHash(Child.StaticProperties, Child.StaticSwitchOverrideValues, Child.ComponentMaskOverrideValues, Child.MaterialLayerHash);
+
+		OutMaterialInstancePaths.Add(PackagePath);
+		OutMaterialInstanceAssetDatas.Add(Child);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

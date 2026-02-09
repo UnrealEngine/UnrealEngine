@@ -17,3 +17,15 @@ class UAssetDefinition_MaterialValidationGroup : public UAssetDefinitionDefault
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override;
 	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
 };
+
+/** Enumeration of material instance property types used to filter editor toolkit tables. */
+UENUM()
+enum class EMaterialInstanceColumnType
+{
+	Default,
+	StaticProperty,
+	UsageFlag,
+	StaticSwitch,
+	ComponentMask,
+	Count
+};

@@ -89,6 +89,7 @@ class UMaterialValidationLibrary : public UBlueprintFunctionLibrary
 	 *
 	 * @returns	The total number of shaders calculated at the last time we updated the group.
 	 */
+	UFUNCTION(BlueprintCallable, Category = Material)
 	static int32 GetShaderCount(UMaterialValidationGroup const* InGroup, UMaterial* InMaterial);
 
 	/**
@@ -102,4 +103,13 @@ class UMaterialValidationLibrary : public UBlueprintFunctionLibrary
 	 */
 	UFUNCTION(BlueprintCallable, Category = Material)
 	static int32 GetModifiedShaderCount(UMaterialValidationGroup const* InGroup, UMaterial* InMaterial, TArray<UMaterialInterface*>& InModifiedObjects);
+
+	/** Get all of the material instance data for a single material. */
+	static void GetMaterialInstanceAssetDatas(
+		UMaterialValidationGroup const* InGroup,
+		FString const& MaterialPath,
+		TArray<FString>& OutMaterialInstancePaths,
+		TArray<struct FMaterialValidationAssetData_MaterialInstance>& OutMaterialInstanceAssetDatas,
+		TArray<FName>& OutStaticSwitchNames,
+		TArray<FName>& OutComponentMaskNames);
 };
