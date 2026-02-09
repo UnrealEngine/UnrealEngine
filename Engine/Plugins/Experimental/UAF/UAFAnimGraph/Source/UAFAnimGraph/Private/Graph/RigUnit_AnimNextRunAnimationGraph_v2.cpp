@@ -12,7 +12,7 @@
 #include "Injection/GraphInstanceInjectionComponent.h"
 #include "TraitCore/TraitEventList.h"
 #include "Injection/AnimNextModuleInjectionComponent.h"
-#include "TraceAnimNextGraphInstances.h"
+#include "Graph/UAFAnimGraphTrace.h"
 #include "Factory/AnimGraphFactory.h"
 #include "UAF/UAFSkeletonUserData.h"
 #include "UAFLogging.h"

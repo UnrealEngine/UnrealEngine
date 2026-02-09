@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "TraceAnimNextGraphInstances.h"
+#include "Graph/UAFAnimGraphTrace.h"
 
 #include "EvaluationVM/EvaluationProgram.h"
 #include "EvaluationVM/SerializableEvaluationProgram.h"
@@ -70,7 +70,7 @@ namespace UE::UAF
 		}
 	}
 
-	void TraceEvaluationProgram(const FEvaluationProgram& Program, const FAnimNextGraphInstance& RootGraph)
+	void TraceEvaluationProgram(const FEvaluationProgram& Program,  const FAnimNextGraphInstance& RootGraph)
 	{
 		bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(UAFChannel);
 		if (!bChannelEnabled)
@@ -81,25 +81,18 @@ namespace UE::UAF
 		uint64 OuterObjectId = 0;
 		if (FAnimNextModuleInstance* ModuleInstance = RootGraph.GetModuleInstance())
 		{
-			if (const UObject* OuterObject = ModuleInstance->GetObject())
-			{
-				OuterObjectId = FObjectTrace::GetObjectId(OuterObject);
-			}
+			TraceEvaluationProgram(Program, RootGraph, ModuleInstance->GetObject());
 		}
+	}
 		
+	void TraceEvaluationProgram(const FEvaluationProgram& Program,  const FUAFAssetInstance& RootGraph, const UObject* OuterObject)
+	{
 		uint64 InstanceId = RootGraph.GetUniqueId();
 		
 		double RecordingTime = 0;
-		if (RootGraph.GetModuleInstance())
+		if (OuterObject)
 		{
-			if (UObject* OuterObject = RootGraph.GetModuleInstance()->GetObject())
-			{
-				if (CANNOT_TRACE_OBJECT(OuterObject))
-				{
-					return;
-				}
-				RecordingTime = FObjectTrace::GetWorldElapsedTime(OuterObject->GetWorld());
-			}
+			RecordingTime = FObjectTrace::GetWorldElapsedTime(OuterObject->GetWorld());
 		}
 
 		TArray<uint8> ArchiveData;
@@ -112,7 +105,7 @@ namespace UE::UAF
 		
 		UE_TRACE_LOG(UAFAnimGraph, EvaluationProgram, UAFChannel)
 				<< EvaluationProgram.Cycle(FPlatformTime::Cycles64())
-				<< EvaluationProgram.OuterObjectId(OuterObjectId)
+				<< EvaluationProgram.OuterObjectId(FObjectTrace::GetObjectId(OuterObject))
 				<< EvaluationProgram.RecordingTime(RecordingTime)
 				<< EvaluationProgram.InstanceId(InstanceId)
 				<< EvaluationProgram.ProgramData(ArchiveData.GetData(), ArchiveData.Num());

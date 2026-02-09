@@ -136,6 +136,11 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 	// @param	InTaskFunction		The function to run
 	// @param	InLocation			Where to run the task, before or after
 	UE_API void QueueTask(FName InEventName, TUniqueFunction<void(const UE::UAF::FModuleTaskContext&)>&& InTaskFunction, UE::UAF::ETaskRunLocation InLocation = UE::UAF::ETaskRunLocation::Before);
+	
+	#if UAF_TRACE_ENABLED
+    	// trace this module if it hasn't already been traced this frame
+    	UE_API void Trace();
+    #endif
 
 private:
 	// Setup the entry
@@ -150,11 +155,6 @@ private:
 
 	// Flip proxy variable buffers then copy any dirty values
 	void CopyProxyVariables();
-
-#if UAF_TRACE_ENABLED
-	// trace this module if it hasn't already been traced this frame
-	UE_API void Trace();
-#endif
 
 #if WITH_EDITOR
 	// Resets internal state if the module we are bound to is recompiled in editor

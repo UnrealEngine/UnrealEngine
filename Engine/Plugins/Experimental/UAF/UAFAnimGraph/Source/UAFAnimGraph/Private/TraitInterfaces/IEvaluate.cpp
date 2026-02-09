@@ -10,7 +10,7 @@
 #include "EvaluationVM/EvaluationVM.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "Graph/AnimNext_LODPose.h"
-#include "Graph/TraceAnimNextGraphInstances.h"
+#include "Graph/UAFAnimGraphTrace.h"
 
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
