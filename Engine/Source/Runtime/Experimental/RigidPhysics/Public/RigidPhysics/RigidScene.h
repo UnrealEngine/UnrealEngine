@@ -9,6 +9,7 @@
 #include "RigidPhysics/RigidLog.h"
 #include "RigidPhysics/RigidObjectId.h"
 #include "RigidPhysics/RigidObjectPtr.h"
+#include "RigidPhysics/RigidSceneHandle.h"
 #include "RigidPhysics/RigidTyped.h"
 #include "Templates/SharedPointer.h"
 
@@ -142,7 +143,10 @@ namespace UE::Physics
 			return (SceneRaw != nullptr);
 		}
 
-		FRigidSceneHandle GetHandle() const;
+		FRigidSceneHandle GetHandle() const
+		{
+			return SceneRaw->GetHandle();
+		}
 
 		IRigidBodyContainer* GetBodyContainer(const FRigidObjectId& InBodyContainerId) const
 		{
@@ -164,13 +168,30 @@ namespace UE::Physics
 			SceneRaw->UnregisterModifier(Modifier);
 		}
 
-		// Impl in RigidBody.h
-		TRigidBodyPtr<FContext> CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType);
-		void DestroyBody(TRigidBodyPtr<FContext>&& InBody);
+		TRigidBodyPtr<FContext> CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType)
+		{
+			return SceneRaw->CreateBody(InName, InMovementType);
+		}
 
-		// Impl in RigidGeometryCollection.h
-		TRigidGeometryCollectionPtr<FContext> CreateGeometryCollection(const FRigidDebugName& InName, const FSimulationParameters& InParameters);
-		void DestroyGeometryCollection(TRigidGeometryCollectionPtr<ContextType>&& InGC);
+		void DestroyBody(TRigidBodyPtr<FContext>&& InBody)
+		{
+			if (InBody.IsValid())
+			{
+				SceneRaw->DestroyBody(InBody.Get());
+				InBody.Reset();
+			}
+		}
+
+		TRigidGeometryCollectionPtr<FContext> CreateGeometryCollection(const FRigidDebugName& InName, const FSimulationParameters& InParameters)
+		{
+			return SceneRaw->CreateGeometryCollection(InName, InParameters);
+		}
+
+		void DestroyGeometryCollection(TRigidGeometryCollectionPtr<ContextType>&& InGC)
+		{
+			SceneRaw->DestroyGeometryCollection(InGC.Get());
+			InGC.Reset();
+		}
 
 		bool Query(const FRigidQueryDesc& QueryDesc, TArray<FRigidQueryHit>& OutHits)  const
 		{
@@ -190,44 +211,6 @@ namespace UE::Physics
 	private:
 		IRigidScene* SceneRaw;
 	};
-
-
-	// A handle to a rigid body scene. FRigidSceneHandle is only used in the GameContext
-	// because all PhysicsContect use cases (callbacks, modifiers, etc.) will be passed their
-	// scene as a TRigidScenePtr.
-	class FRigidSceneHandle
-	{
-	public:
-		RIGIDPHYSICS_API FRigidSceneHandle();
-		UE_INTERNAL RIGIDPHYSICS_API FRigidSceneHandle(FRigidScene* InScene);
-
-		// Lock the scene on the game thread and return a locked context for use in pinning object handles
-		RIGIDPHYSICS_API FRigidContextGameRO LockRO() const;
-		RIGIDPHYSICS_API FRigidContextGameRW LockRW() const;
-
-		UE_INTERNAL RIGIDPHYSICS_API void Reset();
-		UE_INTERNAL RIGIDPHYSICS_API IRigidScene* Get() const;
-
-		friend bool operator==(const FRigidSceneHandle& L, const FRigidSceneHandle& R) = default;
-		friend bool operator!=(const FRigidSceneHandle& L, const FRigidSceneHandle& R) = default;
-
-	private:
-		// Impl in RigidContext.h
-		template<typename ContextType>
-		ContextType Lock() const;
-
-		// NOTE: Always the GT Scene, but never accessed on PT
-		FRigidScene* SceneRaw;
-#if UE_RIGIDPHYSICS_SCENEHANDLE_SAFTEY_ENABLED
-		FRigidSceneWeakPtr SceneWeak;
-#endif
-	};
-
-	template<typename ContextType>
-	FRigidSceneHandle TRigidScenePtrImpl<ContextType>::GetHandle() const
-	{
-		return SceneRaw->GetHandle();
-	}
 }
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

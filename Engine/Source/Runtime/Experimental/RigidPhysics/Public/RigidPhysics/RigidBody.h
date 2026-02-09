@@ -8,13 +8,13 @@
 #include "Math/Bounds.h"
 #include "Math/Transform.h"
 #include "RigidPhysics/RigidBodyContainer.h"
+#include "RigidPhysics/RigidBodyHandle.h"
 #include "RigidPhysics/RigidCollider.h"
 #include "RigidPhysics/RigidLog.h"
 #include "RigidPhysics/RigidObjectId.h"
 #include "RigidPhysics/RigidObjectPtr.h"
 #include "RigidPhysics/RigidScene.h"
 #include "RigidPhysics/RigidTyped.h"
-#include "Templates/SharedPointer.h"
 
 namespace UE::Physics
 {
@@ -273,9 +273,19 @@ namespace UE::Physics
 			return BodyRaw->GetTypeId();
 		}
 
-		FRigidBodyHandle GetHandle() const;
+		FRigidBodyHandle GetHandle() const
+		{
+			if (BodyRaw != nullptr)
+			{
+				return BodyRaw->GetHandle();
+			}
+			return FRigidBodyHandle();
+		}
 
-		FRigidBodyContainerHandle GetContainerHandle() const;
+		FRigidBodyContainerHandle GetContainerHandle() const
+		{
+			return GetHandle().GetContainerHandle();
+		}
 
 		bool IsActive() const
 		{
@@ -449,112 +459,6 @@ namespace UE::Physics
 		// IRigidBody implementation depends on Context type
 		IRigidBody* BodyRaw;
 	};
-
-
-	// A handle to a rigid body in a container.
-	// This handle may be copied and stored, and can be used to retrieve a
-	// body reference by "pinning" it and providing the context.
-	// 
-	// Example contexts are: 
-	// - Read-Only Game-Thread
-	// - Read-Write Game Thread
-	// - Read-Write Physics-Thread Callback
-	//
-	class FRigidBodyHandle
-	{
-	public:
-		FRigidBodyHandle() = default;
-		FRigidBodyHandle(const FRigidBodyHandle& R) = default;
-
-		UE_INTERNAL FRigidBodyHandle(const FRigidBodyContainerHandle& InBodyContainerHandle, const FRigidObjectId& InBodyId)
-			: BodyId(InBodyId)
-			, BodyContainerHandle(InBodyContainerHandle)
-		{
-		}
-
-		const FRigidObjectId& GetId() const
-		{
-			return BodyId;
-		}
-
-		const FRigidBodyContainerHandle& GetContainerHandle() const
-		{
-			return BodyContainerHandle;
-		}
-
-		void Reset()
-		{
-			BodyContainerHandle.Reset();
-			BodyId.Reset();
-		}
-
-		// Convert the handle to a pointer in the specified context
-		// Impl in RigidContext.h
-		template<typename ContextType>
-		TRigidBodyPtr<ContextType> Pin(const ContextType& InContext) const;
-
-		friend bool operator==(const FRigidBodyHandle& L, const FRigidBodyHandle& R) = default;
-		friend bool operator!=(const FRigidBodyHandle& L, const FRigidBodyHandle& R) = default;
-
-	private:
-		FRigidObjectId BodyId;
-		FRigidBodyContainerHandle BodyContainerHandle;
-	};
-
-	template<typename ContextType>
-	FRigidBodyHandle TRigidBodyPtrImpl<ContextType>::GetHandle() const
-	{
-		if (BodyRaw != nullptr)
-		{
-			return BodyRaw->GetHandle();
-		}
-		return FRigidBodyHandle();
-	}
-
-	template<typename ContextType>
-	FRigidBodyContainerHandle TRigidBodyPtrImpl<ContextType>::GetContainerHandle() const
-	{
-		return GetHandle().GetContainerHandle();
-	}
-
-	//
-	// Implementations to avoid circular dependency in headers
-	//
-
-	template<typename ContextType>
-	TRigidBodyPtr<ContextType> TRigidBodyContainerPtrImpl<ContextType>::GetBody(const FRigidObjectId& InBodyId) const
-	{
-		return BodyContainerRaw->GetBody(InBodyId);
-	}
-
-	template<typename ContextType>
-	TRigidBodyPtr<ContextType> TRigidBodyContainerPtrImpl<ContextType>::CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType) const
-	{
-		return BodyContainerRaw->CreateBody(InName, InMovementType);
-	}
-
-	template<typename ContextType>
-	void TRigidBodyContainerPtrImpl<ContextType>::DestroyBody(TRigidBodyPtr<FContext>&& InBodyPtr)
-	{
-		BodyContainerRaw->DestroyBody(InBodyPtr.Get());
-	}
-
-	template<typename ContextType>
-	TRigidBodyPtr<ContextType> TRigidScenePtrImpl<ContextType>::CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType)
-	{
-		return SceneRaw->CreateBody(InName, InMovementType);
-	}
-
-	template<typename ContextType>
-	void TRigidScenePtrImpl<ContextType>::DestroyBody(TRigidBodyPtr<ContextType>&& InBody)
-	{
-		if (InBody.IsValid())
-		{
-			SceneRaw->DestroyBody(InBody.Get());
-			InBody.Reset();
-		}
-	}
-
 }
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

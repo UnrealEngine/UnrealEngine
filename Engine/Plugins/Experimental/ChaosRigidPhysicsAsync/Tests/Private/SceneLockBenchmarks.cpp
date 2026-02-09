@@ -9,6 +9,7 @@
 #include "PhysicsInterfaceDeclaresCore.h"
 #include "Physics/Experimental/PhysInterface_Chaos.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "RigidPhysics/RigidBody.h"
 #include "RigidPhysics/RigidCollider.h"
 #include "RigidPhysics/RigidContext.h"
 

@@ -14,42 +14,6 @@ namespace UE::Physics
 	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(IRigidScene, IRigidLockable);
 	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(IRigidSceneSettings, IRigidTyped);
 
-	FRigidSceneHandle::FRigidSceneHandle()
-		: SceneRaw(nullptr)
-	{
-	}
-
-	FRigidSceneHandle::FRigidSceneHandle(FRigidScene* InScene)
-		: SceneRaw(InScene)
-#if UE_RIGIDPHYSICS_SCENEHANDLE_SAFTEY_ENABLED
-		, SceneWeak(InScene)
-#endif
-	{
-	}
-
-	void FRigidSceneHandle::Reset()
-	{
-		SceneRaw = nullptr;
-#if UE_RIGIDPHYSICS_SCENEHANDLE_SAFTEY_ENABLED
-		SceneWeak.Reset();
-#endif
-	}
-
-	IRigidScene* FRigidSceneHandle::Get() const
-	{
-		return SceneRaw;
-	}
-
-	FRigidContextGameRO FRigidSceneHandle::LockRO() const
-	{
-		return Lock<FRigidContextGameRO>();
-	}
-
-	FRigidContextGameRW FRigidSceneHandle::LockRW() const
-	{
-		return Lock<FRigidContextGameRW>();
-	}
-
 	FRigidScene::FRigidScene()
 	{
 		// TODO_CHAOSAPI: registry slack should be a parameter
