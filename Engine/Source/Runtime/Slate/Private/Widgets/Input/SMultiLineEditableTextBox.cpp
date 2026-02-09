@@ -437,20 +437,38 @@ void SMultiLineEditableTextBox::SetError(const FString& InError)
 {
 	const bool bHaveError = !InError.IsEmpty();
 
-	if ( !ErrorReporting.IsValid() )
+	if (!ErrorReporting)
 	{
-		// No error reporting was specified; make a default one
-		TSharedPtr<SPopupErrorText> ErrorTextWidget;
-		Box->AddSlot()
-		.AutoWidth()
-		.Padding(3,0)
-		[
-			SAssignNew( ErrorTextWidget, SPopupErrorText )
-		];
-		ErrorReporting = ErrorTextWidget;
+		// If we are clearing an error but none was set before, we can leave.
+		// If we have an active timer, we might have called this function previously, so we still need to register a timer
+		if (!bHaveError && !HasActiveTimers())
+		{
+			return;
+		}
+		RegisterActiveTimer( 0.f,
+			FWidgetActiveTimerDelegate::CreateLambda([this, InError](double, float)
+			{
+				if (!ErrorReporting) // SetError might have been called a few times, so ErrorReporting might be set
+				{
+					// No error reporting was specified; make a default one
+					TSharedPtr<SPopupErrorText> ErrorTextWidget;
+					Box->AddSlot()
+					.AutoWidth()
+					.Padding(3,0)
+					[
+						SAssignNew( ErrorTextWidget, SPopupErrorText )
+					];
+					ErrorReporting = ErrorTextWidget;
+				}
+				SetError(InError);
+				return EActiveTimerReturnType::Stop;
+			})
+		);
+		return;
 	}
 
-	ErrorReporting->SetError( InError );
+	ErrorReporting->AsWidget()->SetVisibility(bHaveError ? EVisibility::Visible : EVisibility::Collapsed);
+	ErrorReporting->SetError(InError);
 }
 
 bool SMultiLineEditableTextBox::HasError() const

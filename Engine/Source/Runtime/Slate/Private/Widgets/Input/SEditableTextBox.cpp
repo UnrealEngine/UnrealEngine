@@ -151,32 +151,39 @@ void SEditableTextBox::SetError( const FText& InError )
 void SEditableTextBox::SetError( const FString& InError )
 {
 	const bool bHaveError = !InError.IsEmpty();
-	if (!bHaveError)
-	{
-		if (ErrorReporting.IsValid())
-		{
-			ErrorReporting->AsWidget()->SetVisibility(EVisibility::Collapsed);
-			ErrorReporting->SetError(FString());
-		}
 
+	if (!ErrorReporting)
+	{
+		// If we are clearing an error but none was set before, we can leave.
+		// If we have an active timer, we might have called this function previously, so we still need to register a timer
+		if (!bHaveError && !HasActiveTimers())
+		{
+			return;
+		}
+		RegisterActiveTimer( 0.f,
+			FWidgetActiveTimerDelegate::CreateLambda([this, InError](double, float)
+			{
+				if (!ErrorReporting) // SetError might have been called a few times, so ErrorReporting might be set
+				{
+					// No error reporting was specified; make a default one
+					TSharedPtr<SPopupErrorText> ErrorTextWidget;
+					Box->AddSlot()
+					.AutoWidth()
+					.Padding(3,0)
+					[
+						SAssignNew( ErrorTextWidget, SPopupErrorText )
+					];
+					ErrorReporting = ErrorTextWidget;
+				}
+				SetError(InError);
+				return EActiveTimerReturnType::Stop;
+			})
+		);
 		return;
 	}
 
-	if ( !ErrorReporting.IsValid() )
-	{
-		// No error reporting was specified; make a default one
-		TSharedPtr<SPopupErrorText> ErrorTextWidget;
-		Box->AddSlot()
-		.AutoWidth()
-		.Padding(3,0)
-		[
-			SAssignNew( ErrorTextWidget, SPopupErrorText )
-		];
-		ErrorReporting = ErrorTextWidget;
-	}
-
-	ErrorReporting->AsWidget()->SetVisibility(EVisibility::Visible);
-	ErrorReporting->SetError( InError );
+	ErrorReporting->AsWidget()->SetVisibility(bHaveError ? EVisibility::Visible : EVisibility::Collapsed);
+	ErrorReporting->SetError(InError);
 }
 
 
@@ -509,16 +516,20 @@ void SEditableTextBox::OnEditableTextChanged(const FText& InText)
 {
 	OnTextChanged.ExecuteIfBound(InText);
 
-	FText OutErrorMessage;
-	if (!FTextEditHelper::VerifyTextLength(InText, OutErrorMessage, MaximumLength.Get(0)) ||
-		(OnVerifyTextChanged.IsBound() && !OnVerifyTextChanged.Execute(InText, OutErrorMessage)))
+	const int32 MaximumLengthValue = MaximumLength.Get();
+	if (OnVerifyTextChanged.IsBound() || MaximumLengthValue >= 0)
 	{
-		// Display as an error.
-		SetError(OutErrorMessage);
-	}
-	else
-	{
-		SetError(FText::GetEmpty());
+		FText OutErrorMessage;
+		if (!FTextEditHelper::VerifyTextLength(InText, OutErrorMessage, MaximumLengthValue) ||
+			(OnVerifyTextChanged.IsBound() && !OnVerifyTextChanged.Execute(InText, OutErrorMessage)))
+		{
+			// Display as an error.
+			SetError(OutErrorMessage);
+		}
+		else
+		{
+			SetError(FText::GetEmpty());
+		}
 	}
 }
 
