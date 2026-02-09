@@ -1192,13 +1192,6 @@ void FStateTreeExecutionContext::SetLinkedStateTreeOverrides(FStateTreeReference
 		return;
 	}
 
-	FStateTreeExecutionState& Exec = GetExecState();
-	if (!ensureMsgf(Exec.CurrentPhase == EStateTreeUpdatePhase::Unset, TEXT("%hs can't be called while already in %s ('%s' using StateTree '%s')."),
-		__FUNCTION__, *UEnum::GetDisplayValueAsText(Exec.CurrentPhase).ToString(), *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree)))
-	{
-		return;
-	}
-
 	bool bValid = true;
 
 	// Confirms that the overrides schema matches.
