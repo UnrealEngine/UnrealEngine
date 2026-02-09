@@ -23,6 +23,7 @@
 #include "PCGEditorSettings.h"
 #include "PCGEditorStyle.h"
 #include "PCGEditorUtils.h"
+#include "SPCGMetadataAttributeGenericViewer.h"
 #include "DataVisualizations/PCGDataVisualizationHelpers.h"
 #include "Managers/PCGEditorInspectionDataManager.h"
 #include "Nodes/PCGEditorGraphNodeBase.h"
@@ -141,6 +142,10 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 
 	// Make the text clickable for soft object paths
 	bool bIsClickable = false;
+	
+	// @todo_pcg: To be removed when we do not make the distinction between typed and generic.
+	bool bDataRetrievedWithAccessors = false;
+	TTuple<const FPCGMetadataAttributeGeneric*, PCGMetadataEntryKey> AttrAndKey{nullptr, PCGInvalidEntryKey};
 
 	ETextOverflowPolicy OverflowPolicy = GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.GeneralOverflowPolicy;
 
@@ -149,6 +154,7 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 		// We have to make sure the data is still valid otherwise this will crash.
 		if (ensure(SharedAttributeListView->DataPtr) && PCGColumnData->DataAccessor.IsValid() && PCGColumnData->DataKeys.IsValid())
 		{
+			bDataRetrievedWithAccessors = true;
 			const int32 Index = InternalItem->Index;
 			auto Callback = [&PCGColumnData, Index, &RowText, &bShouldComputeCellWidth, &bIsClickable, &OverflowPolicy, ColumnId] (auto Dummy)
 			{
@@ -201,6 +207,15 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 
 			PCGMetadataAttribute::CallbackWithRightType(PCGColumnData->DataAccessor->GetUnderlyingType(), Callback);
 		}
+		else if (PCGColumnData->DataKeys.IsValid() && PCGColumnData->GenericAttribute)
+		{
+			const PCGMetadataEntryKey* Key = nullptr;
+			if (PCGColumnData->DataKeys->GetKey<PCGMetadataEntryKey>(Key))
+			{
+				AttrAndKey.Get<0>() = PCGColumnData->GenericAttribute;
+				AttrAndKey.Get<1>() = *Key;
+			}
+		}
 	}
 
 	if (bShouldComputeCellWidth)
@@ -237,10 +252,37 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 
 		return Hyperlink.ToSharedRef();
 	}
-	else
+	else if (bDataRetrievedWithAccessors)
 	{
 		return SNew(STextBlock)
 			.Text(RowText)
+			.OverflowPolicy(OverflowPolicy)
+			.Margin(Margin)
+			.TextStyle(TextStyle);
+	}
+	else if (AttrAndKey.Get<0>() && SharedAttributeListView->DataPtr)
+	{
+		return SNew(SButton)
+			.Text(INVTEXT("..."))
+			.OnClicked_Lambda([AttrAndKey, WeakData = TWeakObjectPtr<const UPCGData>(SharedAttributeListView->DataPtr)]()
+				{
+					TSharedRef<SWindow> ModalWindow = SNew(SWindow)
+						.Title(INVTEXT("Viewer"))
+						.ClientSize(FVector2D(700, 700));
+
+					TSharedRef<SPCGMetadataAttributeGenericViewer> Viewer = SNew(SPCGMetadataAttributeGenericViewer);
+					Viewer->Setup(WeakData, AttrAndKey.Get<0>(), AttrAndKey.Get<1>());
+
+					ModalWindow->SetContent(Viewer);
+
+					GEditor->EditorAddModalWindow(ModalWindow);
+					return FReply::Handled();
+				});
+	}
+	else
+	{
+		return SNew(STextBlock)
+			.Text(INVTEXT(""))
 			.OverflowPolicy(OverflowPolicy)
 			.Margin(Margin)
 			.TextStyle(TextStyle);
@@ -1792,6 +1834,7 @@ void SPCGEditorGraphAttributeListView::AddColumn(const FPCGTableVisualizerColumn
 	FPCGColumnData& ColumnData = PCGColumnData.Add(InColumnInfo.Id);
 	ColumnData.DataAccessor = InColumnInfo.Accessor;
 	ColumnData.DataKeys = InColumnInfo.AccessorKeys;
+	ColumnData.GenericAttribute = InColumnInfo.GenericAttribute;
 
 	const float ColumnWidth = InColumnInfo.Width < 0.0f ? PCGEditorGraphAttributeListView::CalculateColumnWidth(InColumnInfo.Label) : InColumnInfo.Width;
 	ColumnsMaxWidthMapping.FindOrAdd(InColumnInfo.Id) = ColumnWidth;

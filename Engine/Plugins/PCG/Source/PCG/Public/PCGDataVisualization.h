@@ -11,6 +11,7 @@
 
 #if WITH_EDITOR
 class AActor;
+class FPCGMetadataAttributeGeneric;
 class UPCGData;
 class UPCGSettingsInterface;
 struct FPCGContext;
@@ -63,6 +64,7 @@ struct FPCGTableVisualizerColumnInfo
 	EPCGTableVisualizerCellAlignment CellAlignment = EPCGTableVisualizerCellAlignment::Right;
 	TSharedPtr<const IPCGAttributeAccessor> Accessor;
 	TSharedPtr<const IPCGAttributeAccessorKeys> AccessorKeys;
+	const FPCGMetadataAttributeGeneric* GenericAttribute = nullptr;
 };
 
 struct FPCGTableVisualizerInfo

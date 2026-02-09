@@ -61,6 +61,7 @@ namespace UnrealBuildTool.Rules
 					"RHI",
 					"RenderCore",
 					"SceneOutliner",
+					"ScriptableEditorWidgets",
 					"Slate",
 					"SlateCore",
 					"SourceControl",

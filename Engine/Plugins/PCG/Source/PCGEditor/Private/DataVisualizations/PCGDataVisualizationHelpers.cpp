@@ -166,7 +166,20 @@ namespace PCGDataVisualizationHelpers
 
 		for (int32 I = 0; I < AttributeNames.Num(); I++)
 		{
+			const int32 ColumnInfosNum = OutInfo.ColumnInfos.Num();
 			PCGMetadataAttribute::CallbackWithRightType(static_cast<uint16>(AttributeTypes[I]), AddInfo, AttributeNames[I]);
+			if (ColumnInfosNum == OutInfo.ColumnInfos.Num())
+			{
+				if (const FPCGMetadataAttributeGeneric* GenericAttr = MetadataDomain->GetConstGenericAttribute(AttributeNames[I]))
+				{
+					FPCGTableVisualizerColumnInfo& ColumnInfo = OutInfo.ColumnInfos.Emplace_GetRef();
+					ColumnInfo.Label = FText::FromName(AttributeNames[I]);
+					ColumnInfo.Id = AttributeNames[I] == NAME_None ? TEXT("AttrNone") : AttributeNames[I];
+					ColumnInfo.GenericAttribute = GenericAttr;
+					Selector.SetAttributeName(AttributeNames[I]);
+					ColumnInfo.AccessorKeys = TSharedPtr<const IPCGAttributeAccessorKeys>(PCGAttributeAccessorHelpers::CreateConstKeys(Data, Selector).Release());
+				}
+			}
 		}
 	}
 
