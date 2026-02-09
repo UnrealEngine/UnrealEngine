@@ -5,6 +5,7 @@
 #include "HAL/Thread.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformAffinity.h"
+#include "HAL/LowLevelMemTracker.h"
 
 #if UE_MEMORY_TRACE_ENABLED
 
