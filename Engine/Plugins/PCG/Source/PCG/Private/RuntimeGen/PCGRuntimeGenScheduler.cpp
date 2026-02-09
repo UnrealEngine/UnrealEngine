@@ -129,6 +129,12 @@ namespace PCGRuntimeGenSchedulerHelpers
 		false,
 		TEXT("Draws debug boxes to indicate regions where PCG is requesting virtual texture priming."));
 
+	static float GTimeBetweenTicks = 0.0f;
+	static FAutoConsoleVariableRef CVarTimeBetweenTicks(
+		TEXT("pcg.RuntimeGeneration.TimeBetweenRuntimeGenSchedulerTicks"),
+		GTimeBetweenTicks,
+		TEXT("Period between ticks of the runtime generation scheduler. Saves processing time. If scheduling work is in progress or execution sources updated or refreshed, tick will process every frame until scheduler is idle."));
+
 #if PCG_RGS_ONSCREENDEBUGMESSAGES
 	static TAutoConsoleVariable<bool> CVarEnableDebugOverlay(
 		TEXT("pcg.RuntimeGeneration.EnableDebugOverlay"),
@@ -305,13 +311,13 @@ FPCGRuntimeGenScheduler::~FPCGRuntimeGenScheduler()
 	FLevelStreamingDelegates::OnLevelStreamingStateChanged.RemoveAll(this);
 }
 
-void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InEndTime)
+void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InDeltaTime, double InEndTime)
 {
 	check(InPCGWorldActor && GenSourceManager);
 
 	// 0. Preamble - check if we should be active in this world and do lazy initialization.
 
-	if (!ShouldTick())
+	if (!ShouldTick(InDeltaTime))
 	{
 		return;
 	}
@@ -392,6 +398,12 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InEnd
 		// Only apply time budget to cleanup currently. Currently too easy to introduce latency issues so don't hold back generation new execution sources
 		// (and we already have CVarNumGeneratingComponentsAtSameTime to throttle new generations).
 		TickScheduleGeneration(SourcesToGenerate);
+
+		if (!SourcesToGenerate.IsEmpty())
+		{
+			// Continue next frame.
+			TimeToNextTick = 0.0;
+		}
 	}
 
 #if PCG_RGS_ONSCREENDEBUGMESSAGES
@@ -399,14 +411,21 @@ void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InEnd
 #endif
 }
 
-bool FPCGRuntimeGenScheduler::ShouldTick()
+bool FPCGRuntimeGenScheduler::ShouldTick(double InDeltaTime)
 {
 	check(Context.World);
 
-	if (!PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnable.GetValueOnAnyThread())
+	if (!PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnable.GetValueOnGameThread())
 	{
 		return false;
 	}
+
+	TimeToNextTick -= InDeltaTime;
+	if (TimeToNextTick > 0.0)
+	{
+		return false;
+	}
+	TimeToNextTick = PCGRuntimeGenSchedulerHelpers::GTimeBetweenTicks;
 
 	// Disable tick of editor scheduling if in runtime or PIE.
 	if (PCGHelpers::IsRuntimeOrPIE() && !Context.World->IsGameWorld())
@@ -1107,6 +1126,11 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 		// Record that we completed a cleanup scan.
 		bCleanupScanRequired = false;
 	}
+	else
+	{
+		// Continue next frame.
+		TimeToNextTick = 0.0;
+	}
 }
 
 void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, double>& InOutSourcesToGenerate)
@@ -1522,6 +1546,8 @@ void FPCGRuntimeGenScheduler::OnOriginalComponentRegistered(UPCGComponent* InOri
 	// When an original/non-partitioned component is registered, we need to dirty the state.
 	bContextDirty = true;
 
+	TimeToNextTick = 0.0f;
+
 #if WITH_EDITOR
 	RegisterGraphParameterChangedEvent(InOriginalComponent);
 #endif
@@ -1541,6 +1567,8 @@ void FPCGRuntimeGenScheduler::OnOriginalComponentUnregistered(UPCGComponent* InO
 
 	// When an original/non-partitioned component is unregistered, we need to dirty the state.
 	bContextDirty = true;
+
+	TimeToNextTick = 0.0f;
 
 	// Make sure we perform a scan for cells that need cleanup on next tick.
 	bCleanupScanRequired = true;
@@ -1984,6 +2012,8 @@ void FPCGRuntimeGenScheduler::RefreshExecutionSource(IPCGGraphExecutionSource* I
 
 	// Trigger a rescan of generation cells for this execution source.
 	ChangeDetector.FlushCachedState(OriginalSource);
+
+	TimeToNextTick = 0.0;
 
 	const bool bLoggingEnabled = PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread();
 

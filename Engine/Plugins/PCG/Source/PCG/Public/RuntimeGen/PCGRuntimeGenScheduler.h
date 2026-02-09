@@ -79,7 +79,7 @@ public:
 	FPCGRuntimeGenScheduler& operator=(const FPCGRuntimeGenScheduler& other) = delete;
 	FPCGRuntimeGenScheduler& operator=(FPCGRuntimeGenScheduler&& other) = delete; 
 
-	void Tick(APCGWorldActor* InPCGWorldActor, double InEndTime);
+	void Tick(APCGWorldActor* InPCGWorldActor, double InDeltaTime, double InEndTime);
 
 	void OnOriginalComponentRegistered(UPCGComponent* InOriginalComponent);
 	void OnOriginalComponentUnregistered(UPCGComponent* InOriginalComponent);
@@ -167,7 +167,7 @@ protected:
 	};
 
 	/** Returns true if the scheduler should tick this frame. */
-	bool ShouldTick();
+	bool ShouldTick(double InDeltaTime);
 
 	// Add constructor, get moves for the sets
 	struct FTickQueueSourcesForGenerationInputs
@@ -323,6 +323,8 @@ private:
 
 	/** Maps an original PCG component to its runtime gen execution source. This relationship only exists for components whose graphs opt-in to actor-component-less generation. */
 	TMap<TObjectKey<UPCGComponent>, TObjectPtr<UPCGRuntimeGenExecutionSource>> OriginalExecutionSources;
+
+	double TimeToNextTick = 0.0;
 
 	friend struct PCGRuntimeGenSchedulerHelpers::FStatsOverlay;
 

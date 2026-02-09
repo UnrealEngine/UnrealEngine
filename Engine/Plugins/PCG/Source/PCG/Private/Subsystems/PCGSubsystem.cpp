@@ -412,7 +412,7 @@ void UPCGSubsystem::Tick(float DeltaSeconds)
 
 	if (PCGWorldActor)
 	{
-		RuntimeGenScheduler->Tick(PCGWorldActor, EndTime);
+		RuntimeGenScheduler->Tick(PCGWorldActor, DeltaSeconds, EndTime);
 	}
 }
 
