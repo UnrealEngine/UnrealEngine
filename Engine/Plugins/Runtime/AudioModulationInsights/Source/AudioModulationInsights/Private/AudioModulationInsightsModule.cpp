@@ -2,8 +2,6 @@
 #include "AudioModulationInsightsModule.h"
 
 #include "IAudioInsightsModule.h"
-#include "Views/ControlBusDashboardViewFactory.h"
-#include "Views/ModulationMatrixDashboardViewFactory.h"
 
 #if WITH_EDITOR
 #include "IAudioInsightsEditorModule.h"
@@ -19,9 +17,6 @@ void FAudioModulationInsightsModule::StartupModule()
 #else
 		IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetChecked();
 #endif // WITH_EDITOR
-		
-		AudioInsightsModule.RegisterDashboardViewFactory(MakeShared<AudioModulationInsights::FControlBusDashboardViewFactory>());
-		AudioInsightsModule.RegisterDashboardViewFactory(MakeShared<AudioModulationInsights::FModulationMatrixDashboardViewFactory>());
 
 		AudioModulationDashboardViewFactory = MakeShared<AudioModulationInsights::FAudioModulationDashboardViewFactory>();
 		AudioInsightsModule.RegisterDashboardViewFactory(AudioModulationDashboardViewFactory.ToSharedRef());
@@ -47,9 +42,6 @@ void FAudioModulationInsightsModule::ShutdownModule()
 
 		IAudioInsightsModule& AudioInsightsModule = IAudioInsightsModule::GetChecked();
 	#endif // WITH_EDITOR
-			
-		AudioInsightsModule.UnregisterDashboardViewFactory("ControlBuses");
-		AudioInsightsModule.UnregisterDashboardViewFactory("ModulationMatrix");
 
 		if (AudioModulationDashboardViewFactory.IsValid())
 		{
