@@ -1075,6 +1075,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					NamedGrassTypes.Emplace(GrassType->GetGrassNameFallback(), GrassType);
 				}
 			}
+			GrassTypes_DEPRECATED.Empty();
 		}
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
