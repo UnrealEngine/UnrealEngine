@@ -2248,7 +2248,10 @@ void UStaticMeshComponent::PostLoad()
 	}
 
 	// Legacy content may contain a lightmap resolution of 0, which was valid when vertex lightmaps were supported, but not anymore with only texture lightmaps
-	OverriddenLightMapRes = FMath::Max(OverriddenLightMapRes, 4);
+	if (OverriddenLightMapRes < 4)
+	{
+		OverriddenLightMapRes = 4;
+	}
 
 	// Initialize the resources for the freshly loaded component.
 	InitResources();
