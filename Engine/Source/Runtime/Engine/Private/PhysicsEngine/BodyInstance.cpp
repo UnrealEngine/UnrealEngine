@@ -4676,6 +4676,10 @@ void FBodyInstance::InitDynamicProperties_AssumesLocked()
 			{
 				FPhysicsInterface::SetWakeCounter_AssumesLocked(GetPhysicsActor(), 0.0f);
 				FPhysicsInterface::PutToSleep_AssumesLocked(GetPhysicsActor());
+
+				// Initialising the velocity above will trigger a wake event on a sleeping actor so although the
+				// actor will stay sleeping the user will receive a wake event unless we clear it prior to simulation
+				FPhysicsInterface::ClearWakeEvent_AssumesLocked(GetPhysicsActor());
 			}
 		}
 

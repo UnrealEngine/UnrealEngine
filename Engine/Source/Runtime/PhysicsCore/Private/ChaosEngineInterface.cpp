@@ -460,6 +460,11 @@ void FChaosEngineInterface::SetSendsSleepNotifies_AssumesLocked(const FPhysicsAc
 	//check(bSendSleepNotifies == false);
 }
 
+void FChaosEngineInterface::ClearWakeEvent_AssumesLocked(const FPhysicsActorHandle& InActorReference)
+{
+	InActorReference->GetGameThreadAPI().ClearEvents();
+}
+
 void FChaosEngineInterface::PutToSleep_AssumesLocked(const FPhysicsActorHandle& InActorReference)
 {
 	// NOTE: We want to set the state whether or not it's asleep - if we currently think we're
