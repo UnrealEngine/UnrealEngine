@@ -3524,7 +3524,16 @@ void UMovieSceneControlRigParameterSection::ChangeControlRotationOrder(const FNa
 			ControlElement->Settings.ControlType == ERigControlType::Transform ||
 			ControlElement->Settings.ControlType == ERigControlType::TransformNoScale)
 		{
-
+			const int32 StartIndex = (ControlElement->Settings.ControlType == ERigControlType::Rotator) ? 0 : 3;
+			const int32 XIndex = StartIndex + ChannelIndex;
+			const int32 YIndex = XIndex + 1;
+			const int32 ZIndex = XIndex + 2;
+			
+			if (!(FloatChannels.IsValidIndex(XIndex) && FloatChannels.IsValidIndex(YIndex) && FloatChannels.IsValidIndex(ZIndex)))
+			{
+				return;
+			}
+			
 			auto AddArrayToSortedMap = [](const TArray<FFrameNumber>& InFrames, TSortedMap<FFrameNumber, FFrameNumber>& OutFrameMap)
 			{
 				for (const FFrameNumber& Frame : InFrames)
@@ -3532,11 +3541,6 @@ void UMovieSceneControlRigParameterSection::ChangeControlRotationOrder(const FNa
 					OutFrameMap.Add(Frame, Frame);
 				}
 			};
-
-			const int32 StartIndex = (ControlElement->Settings.ControlType == ERigControlType::Rotator) ? 0 : 3;
-			const int32 XIndex = StartIndex + ChannelIndex;
-			const int32 YIndex = XIndex + 1;
-			const int32 ZIndex = XIndex + 2;
 
 			TSortedMap<FFrameNumber, FFrameNumber> AllKeys;
 			TArray<FFrameNumber> KeyTimes;
@@ -3550,9 +3554,49 @@ void UMovieSceneControlRigParameterSection::ChangeControlRotationOrder(const FNa
 			}
 			KeyTimes.SetNum(0);
 			AllKeys.GenerateKeyArray(KeyTimes);
-			if (KeyTimes.Num() <= 0)
+			
+			auto UpdateRotator = [&OldOrder, &NewOrder](FRotator& InOutRotator)
 			{
-				//no keys so bail
+				constexpr bool bUseUEHandiness = true;
+				FQuat Quat;
+				
+				//if set use animation core conversion, else use rotator conversion
+				if (OldOrder.IsSet())
+				{
+					const FVector Vector = InOutRotator.Euler();
+					Quat = AnimationCore::QuatFromEuler(Vector, OldOrder.GetValue(), bUseUEHandiness);
+				}
+				else
+				{
+					Quat = FQuat(InOutRotator);
+				}
+				
+				if (NewOrder.IsSet())
+				{
+					const FVector Vector = AnimationCore::EulerFromQuat(Quat, NewOrder.GetValue(), bUseUEHandiness);
+					InOutRotator = FRotator::MakeFromEuler(Vector);
+				}
+				else
+				{
+					InOutRotator = FRotator(Quat);
+				}
+			};
+			
+			// no keys, update defaults
+			if (KeyTimes.IsEmpty())
+			{
+				const TOptional<float>& OptRoll = FloatChannels[XIndex]->GetDefault();
+				const TOptional<float>& OptPitch = FloatChannels[YIndex]->GetDefault();
+				const TOptional<float>& OptYaw = FloatChannels[ZIndex]->GetDefault();
+				if (OptRoll || OptPitch || OptYaw)
+				{
+					FRotator Rotator(OptPitch ? *OptPitch : 0.f, OptYaw ? *OptYaw : 0.f, OptRoll ? *OptRoll : 0.f);
+					UpdateRotator(Rotator);
+					
+					FloatChannels[XIndex]->SetDefault(Rotator.Roll);
+					FloatChannels[YIndex]->SetDefault(Rotator.Pitch);
+					FloatChannels[ZIndex]->SetDefault(Rotator.Yaw);
+				}
 				return;
 			}
 			FRotator Rotator(0.0f, 0.0f, 0.0f);
@@ -3565,26 +3609,9 @@ void UMovieSceneControlRigParameterSection::ChangeControlRotationOrder(const FNa
 				FloatChannels[YIndex]->Evaluate(Frame, Pitch);
 				FloatChannels[ZIndex]->Evaluate(Frame, Yaw);
 				Rotator = FRotator(Pitch, Yaw, Roll);
-				FQuat Quat;
-				//if set use animation core conversion, else use rotator conversion
-				if (OldOrder.IsSet())
-				{
-					FVector Vector = Rotator.Euler();
-					Quat = AnimationCore::QuatFromEuler(Vector, OldOrder.GetValue(),true);
-				}
-				else
-				{
-					Quat = FQuat(Rotator);
-				}
-				if (NewOrder.IsSet())
-				{
-					FVector Vector = AnimationCore::EulerFromQuat(Quat, NewOrder.GetValue(), true);
-					Rotator = FRotator::MakeFromEuler(Vector);
-				}
-				else
-				{
-					Rotator = FRotator(Quat);
-				}
+				
+				UpdateRotator(Rotator);
+				
 				//this will reuse tangent like we want and only add if new
 				AddKeyToChannel(FloatChannels[XIndex], Frame, Rotator.Roll, Interpolation);
 				AddKeyToChannel(FloatChannels[YIndex], Frame, Rotator.Pitch, Interpolation);
