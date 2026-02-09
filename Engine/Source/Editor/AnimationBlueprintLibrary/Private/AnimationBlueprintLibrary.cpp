@@ -2967,4 +2967,38 @@ template void UAnimationBlueprintLibrary::GetCurveKeysInternal<float, FFloatCurv
 template void UAnimationBlueprintLibrary::GetCurveKeysInternal<FVector, FVectorCurve, ERawCurveTrackTypes::RCT_Vector>(UAnimSequenceBase* AnimationSequenceBase, FName CurveName, TArray<float>& Times, TArray<FVector>& KeyData);
 template void UAnimationBlueprintLibrary::GetCurveKeysInternal<FTransform, FTransformCurve, ERawCurveTrackTypes::RCT_Transform>(UAnimSequenceBase* AnimationSequenceBase, FName CurveName, TArray<float>& Times, TArray<FTransform>& KeyData);
 
+void UAnimationBlueprintLibrary::SetSkeletonPreviewMesh(USkeleton* Skeleton, USkeletalMesh* PreviewMesh, bool bMarkAsDirty)
+{
+	if (Skeleton)
+	{
+		Skeleton->SetPreviewMesh(PreviewMesh, bMarkAsDirty);
+	}
+}
+
+ USkeletalMesh* UAnimationBlueprintLibrary::GetSkeletonPreviewMesh(USkeleton* Skeleton, bool bFindIfNotSet)
+ {
+	if (Skeleton)
+	{
+		return Skeleton->GetPreviewMesh(bFindIfNotSet);
+	}
+	return nullptr;
+ }
+
+ void UAnimationBlueprintLibrary::SetSkeletonAdditionalPreviewMeshes(USkeleton* Skeleton, UDataAsset* AdditionalMeshes)
+ {
+	if (Skeleton)
+	{
+		Skeleton->SetAdditionalPreviewSkeletalMeshes(AdditionalMeshes);
+	}
+ }
+
+ UDataAsset* UAnimationBlueprintLibrary::GetSkeletonAdditionalPreviewMeshes(const USkeleton* Skeleton)
+ {
+	if (Skeleton)
+	{
+		return Skeleton->GetAdditionalPreviewSkeletalMeshes();
+	}
+	return nullptr;
+ }
+
 #undef LOCTEXT_NAMESPACE // "AnimationBlueprintLibrary"
