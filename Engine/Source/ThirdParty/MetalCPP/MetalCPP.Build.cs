@@ -5,6 +5,8 @@ public class MetalCPP : ModuleRules
 {
 	public MetalCPP(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		string MTLCPPPath = Target.UEThirdPartySourceDirectory + "MetalCPP/";
 
 		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.IOS ||

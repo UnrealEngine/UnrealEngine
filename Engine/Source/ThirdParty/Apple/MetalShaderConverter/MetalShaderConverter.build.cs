@@ -6,6 +6,8 @@ public class MetalShaderConverter : ModuleRules
 {
 	public MetalShaderConverter(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bRequiresPlatformSDK = true;
+		
 		string SourcePath = Path.Combine(Target.UEThirdPartySourceDirectory,"Apple", "MetalShaderConverter");
 		string IncludePath = Path.Combine(SourcePath, "include");
 		string BinariesPath = Path.Combine(Target.UEThirdPartyBinariesDirectory, "Apple", "MetalShaderConverter");
