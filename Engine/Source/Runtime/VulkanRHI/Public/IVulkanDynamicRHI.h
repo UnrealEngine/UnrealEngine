@@ -76,6 +76,8 @@ struct IVulkanDynamicRHI : public FDynamicRHI
 	virtual VkFormat         RHIGetSwapChainVkFormat(EPixelFormat InFormat) const = 0;
 	virtual bool             RHISupportsEXTFragmentDensityMap2() const = 0;
 
+	virtual void 			 RHISetFDMOffsets(const FVector2f GazePoint[2], FIntPoint FramebufferSize) = 0;
+
 	virtual TArray<VkExtensionProperties> RHIGetAllInstanceExtensions() const = 0;
 	virtual TArray<VkExtensionProperties> RHIGetAllDeviceExtensions(VkPhysicalDevice InPhysicalDevice) const = 0;
 	virtual TArray<FAnsiString> RHIGetLoadedDeviceExtensions() const = 0;

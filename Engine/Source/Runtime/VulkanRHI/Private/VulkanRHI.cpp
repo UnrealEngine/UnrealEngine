@@ -2133,5 +2133,29 @@ void FVulkanDynamicRHI::RHIUpdateResourceCollection(FRHICommandListBase& RHICmdL
 }
 #endif
 
+void FVulkanDynamicRHI::RHISetFDMOffsets(const FVector2f GazePoint[2], FIntPoint FramebufferSize)
+{
+	if (GRHISupportsVariableRateShadingImageOffsets)
+	{
+		// Eye Offsets are in -1.0..1.0 space
+		const float LeftXOffset = FMath::Clamp(GazePoint[0].X, -1.0, 1.0);
+		const float LeftYOffset = FMath::Clamp(GazePoint[0].Y, -1.0, 1.0);
+		const float RightXOffset = FMath::Clamp(GazePoint[1].X, -1.0, 1.0);
+		const float RightYOffset = FMath::Clamp(GazePoint[1].Y, -1.0, 1.0);
+
+		// Sanity check, these two should never be 0.  If so, for some reason the extension property initialization has failed
+		check(GRHIVariableRateShadingImageOffsetGranularity.X > 0 && GRHIVariableRateShadingImageOffsetGranularity.Y > 0);
+
+		// Offsets need to be quantized to the pixel size defined in the extension's properties struct
+		const FVector2D QuantizedGranularity((float)FramebufferSize.X / (float)GRHIVariableRateShadingImageOffsetGranularity.X,
+			(float)FramebufferSize.Y / (float)GRHIVariableRateShadingImageOffsetGranularity.Y);
+
+		// Quantize the offsets to the minimum offset allowed by the FDM Offset granularity
+		GRHIVariableRateShadingImageOffsets[0].X = FMath::RoundToInt(LeftXOffset * 0.5 * QuantizedGranularity.X) * GRHIVariableRateShadingImageOffsetGranularity.X;
+		GRHIVariableRateShadingImageOffsets[0].Y = FMath::RoundToInt(LeftYOffset * 0.5 * QuantizedGranularity.Y) * GRHIVariableRateShadingImageOffsetGranularity.Y;
+		GRHIVariableRateShadingImageOffsets[1].X = FMath::RoundToInt(RightXOffset * 0.5 * QuantizedGranularity.X) * GRHIVariableRateShadingImageOffsetGranularity.X;
+		GRHIVariableRateShadingImageOffsets[1].Y = FMath::RoundToInt(RightYOffset * 0.5 * QuantizedGranularity.Y) * GRHIVariableRateShadingImageOffsetGranularity.Y;
+	}
+}
 
 #undef LOCTEXT_NAMESPACE

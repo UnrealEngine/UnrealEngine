@@ -48,6 +48,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTASTCDecodeMode : 1;
 			uint64 HasEXTFragmentDensityMap : 1;
 			uint64 HasEXTFragmentDensityMap2 : 1;
+			uint64 HasEXTFragmentDensityMapOffset : 1;
 			uint64 HasKHRFragmentShadingRate : 1;
 			uint64 HasKHRFragmentShaderBarycentric : 1;
 			uint64 HasEXTFullscreenExclusive : 1;

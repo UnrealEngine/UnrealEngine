@@ -91,7 +91,38 @@ void FVulkanCommandBuffer::FreeMemory()
 void FVulkanCommandBuffer::EndRenderPass()
 {
 	checkf(IsInsideRenderPass(), TEXT("Can't EndRP as we're NOT inside one! CmdBuffer 0x%p State=%d"), CommandBufferHandle, (int32)State);
-	VulkanRHI::vkCmdEndRenderPass(CommandBufferHandle);
+
+	if (Device.GetOptionalExtensions().HasKHRRenderPass2)
+	{
+		VkSubpassEndInfo SubpassEndInfo;
+		ZeroVulkanStruct(SubpassEndInfo, VK_STRUCTURE_TYPE_SUBPASS_END_INFO);
+
+		VkRenderPassFragmentDensityMapOffsetEndInfoEXT FDMOffsetInfo;
+		if (Device.GetOptionalExtensions().HasEXTFragmentDensityMapOffset && GRHISupportsVariableRateShadingImageOffsets)
+		{
+			VkOffset2D Offsets[2];
+
+			Offsets[0].x = GRHIVariableRateShadingImageOffsets[0].X;
+			Offsets[0].y = GRHIVariableRateShadingImageOffsets[0].Y;
+			Offsets[1].x = GRHIVariableRateShadingImageOffsets[1].X;
+			Offsets[1].y = GRHIVariableRateShadingImageOffsets[1].Y;
+
+			ZeroVulkanStruct(FDMOffsetInfo, VK_STRUCTURE_TYPE_RENDER_PASS_FRAGMENT_DENSITY_MAP_OFFSET_END_INFO_EXT);
+			FDMOffsetInfo.pFragmentDensityOffsets = Offsets;
+			FDMOffsetInfo.fragmentDensityOffsetCount = 2;
+			FDMOffsetInfo.pFragmentDensityOffsets = Offsets;
+			FDMOffsetInfo.pNext = nullptr;
+ 		
+			SubpassEndInfo.pNext = &FDMOffsetInfo;
+		}
+		
+		VulkanRHI::vkCmdEndRenderPass2KHR(CommandBufferHandle, &SubpassEndInfo);
+	}
+	else
+	{
+		VulkanRHI::vkCmdEndRenderPass(CommandBufferHandle);
+	}
+
 	State = EState::IsInsideBegin;
 	CurrentMultiViewCount = 0;
 }
@@ -142,7 +173,35 @@ void FVulkanCommandBuffer::BeginDynamicRendering(const VkRenderingInfo& Renderin
 void FVulkanCommandBuffer::EndDynamicRendering()
 {
 	check(GetCommandBufferType() != EVulkanCommandBufferType::Secondary);
-	VulkanRHI::vkCmdEndRenderingKHR(CommandBufferHandle);
+
+	// vkCmdEndRendering2KHR is provided by VK_EXT_fragment_density_map_offset to attach the offset info struct
+	if (Device.GetOptionalExtensions().HasEXTFragmentDensityMapOffset && GRHISupportsVariableRateShadingImageOffsets)
+	{
+		VkRenderingEndInfoKHR SubpassEndInfo;
+		ZeroVulkanStruct(SubpassEndInfo, VK_STRUCTURE_TYPE_RENDERING_END_INFO_KHR);
+
+		VkRenderPassFragmentDensityMapOffsetEndInfoEXT FDMOffsetInfo;
+		VkOffset2D Offsets[2];
+
+		Offsets[0].x = GRHIVariableRateShadingImageOffsets[0].X;
+		Offsets[0].y = GRHIVariableRateShadingImageOffsets[0].Y;
+		Offsets[1].x = GRHIVariableRateShadingImageOffsets[1].X;
+		Offsets[1].y = GRHIVariableRateShadingImageOffsets[1].Y;
+
+		ZeroVulkanStruct(FDMOffsetInfo, VK_STRUCTURE_TYPE_RENDER_PASS_FRAGMENT_DENSITY_MAP_OFFSET_END_INFO_EXT);
+		FDMOffsetInfo.pFragmentDensityOffsets = Offsets;
+		FDMOffsetInfo.fragmentDensityOffsetCount = 2;
+		FDMOffsetInfo.pFragmentDensityOffsets = Offsets;
+		FDMOffsetInfo.pNext = nullptr;
+ 		
+		SubpassEndInfo.pNext = &FDMOffsetInfo;
+		VulkanRHI::vkCmdEndRendering2KHR(CommandBufferHandle, &SubpassEndInfo);
+	}
+	else
+	{
+		VulkanRHI::vkCmdEndRenderingKHR(CommandBufferHandle);
+	}
+
 	State = EState::IsInsideBegin;
 }
 

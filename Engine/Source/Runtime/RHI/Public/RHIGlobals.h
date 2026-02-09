@@ -600,6 +600,15 @@ struct FRHIGlobals
 		/** Whether Variable Rate Shading deferred shading rate texture update is supported. */
 		bool SupportsLateUpdate = false;
 
+		/** Whether or not the RHI can support offsets for image-based Variable Rate Shading. Currently requires VK_EXT_fragment_density_map_offset to be supported and enabled. */
+		bool SupportsImageOffsets = false;
+		
+		/** Current offsets of the shading rate image, in pixels. NOTE: This MUST be quantized by the amount specified in ImageOffsetGranularity below! */
+		FIntPoint ImageOffsets[2];
+		
+		/** The granularity of the offset, in pixels, required by the RHI. This is queried at runtime, and must be used to enforce granularity for the ImageOffsets above. */
+		FIntPoint ImageOffsetGranularity;
+
 	} VariableRateShading;
 
 	/** Format used for the backbuffer when outputting to a HDR display. */
@@ -914,6 +923,9 @@ extern RHI_API FRHIGlobals GRHIGlobals;
 #define GRHIVariableRateShadingImageDataType                   GRHIGlobals.VariableRateShading.ImageDataType
 #define GRHIVariableRateShadingImageFormat                     GRHIGlobals.VariableRateShading.ImageFormat
 #define GRHISupportsLateVariableRateShadingUpdate              GRHIGlobals.VariableRateShading.SupportsLateUpdate
+#define GRHISupportsVariableRateShadingImageOffsets			   GRHIGlobals.VariableRateShading.SupportsImageOffsets
+#define GRHIVariableRateShadingImageOffsets					   GRHIGlobals.VariableRateShading.ImageOffsets
+#define GRHIVariableRateShadingImageOffsetGranularity		   GRHIGlobals.VariableRateShading.ImageOffsetGranularity
 #define GRHIHDRDisplayOutputFormat                             GRHIGlobals.HDRDisplayOutputFormat
 #define GRHIPresentCounter                                     GRHIGlobals.PresentCounter
 #define GRHISupportsArrayIndexFromAnyShader                    GRHIGlobals.SupportsArrayIndexFromAnyShader

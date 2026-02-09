@@ -473,12 +473,22 @@ FXRSwapChainPtr CreateSwapchain_Vulkan(XrSession InSession, uint8 Format, uint8&
 	void* Next = !(CreateFlags & TexCreate_SRGB) ? &FormatListInfo : nullptr;
 
 	XrSwapchainCreateInfoFoveationFB FoveationCreateInfo { XR_TYPE_SWAPCHAIN_CREATE_INFO_FOVEATION_FB };
+	XrVulkanSwapchainCreateInfoMETA VulkanMetaCreateInfo { XR_TYPE_VULKAN_SWAPCHAIN_CREATE_INFO_META };
 	if (EnumHasAllFlags(AuxiliaryCreateFlags, TexCreate_Foveation))
 	{
 		FoveationCreateInfo.next = Next;
 		FoveationCreateInfo.flags = XR_SWAPCHAIN_CREATE_FOVEATION_FRAGMENT_DENSITY_MAP_BIT_FB;
 
 		Next = &FoveationCreateInfo;
+
+		if (GRHISupportsVariableRateShadingImageOffsets)
+		{
+			VulkanMetaCreateInfo.next = &FoveationCreateInfo;
+			VulkanMetaCreateInfo.additionalUsageFlags = 0;
+			VulkanMetaCreateInfo.additionalCreateFlags = VK_IMAGE_CREATE_FRAGMENT_DENSITY_MAP_OFFSET_BIT_EXT;
+
+			Next = &VulkanMetaCreateInfo;
+		}
 	}
 
 	XrSwapchain Swapchain = FOpenXRSwapchain::CreateSwapchain(InSession, ViewFormatList[0], SizeX, SizeY, ArraySize, NumMips, NumSamples, CreateFlags, Next);

@@ -2542,6 +2542,16 @@ void FWrapLayer::CmdEndRenderPass(VkResult Result, VkCommandBuffer CommandBuffer
 	}
 }
 
+void FWrapLayer::CmdEndRenderPass2KHR(VkResult Result, VkCommandBuffer CommandBuffer)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		CmdPrintfBegin(CommandBuffer, TEXT("----- vkCmdEndRenderPass2KHR()"));
+#endif
+	}
+}
+
 void FWrapLayer::CmdNextSubpass(VkResult Result, VkCommandBuffer CommandBuffer, VkSubpassContents Contents)
 {
 	if (Result == VK_RESULT_MAX_ENUM)
@@ -2568,6 +2578,16 @@ void FWrapLayer::CmdEndRenderingKHR(VkResult Result, VkCommandBuffer CommandBuff
 	{
 #if VULKAN_ENABLE_DUMP_LAYER
 		CmdPrintfBegin(CommandBuffer, TEXT("----- vkCmdEndRenderingKHR()"));
+#endif
+	}
+}
+
+void FWrapLayer::CmdEndRendering2KHR(VkResult Result, VkCommandBuffer CommandBuffer)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		CmdPrintfBegin(CommandBuffer, TEXT("----- vkCmdEndRendering2KHR()"));
 #endif
 	}
 }

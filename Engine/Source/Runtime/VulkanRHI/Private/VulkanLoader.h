@@ -149,6 +149,7 @@
 	EnumMacro(PFN_vkCmdBeginRenderPass, vkCmdBeginRenderPass) \
 	EnumMacro(PFN_vkCmdNextSubpass, vkCmdNextSubpass) \
 	EnumMacro(PFN_vkCmdEndRenderPass, vkCmdEndRenderPass) \
+	EnumMacro(PFN_vkCmdEndRenderPass2KHR, vkCmdEndRenderPass2KHR) \
 	EnumMacro(PFN_vkCmdExecuteCommands, vkCmdExecuteCommands) \
 	EnumMacro(PFN_vkCreateSwapchainKHR, vkCreateSwapchainKHR) \
 	EnumMacro(PFN_vkDestroySwapchainKHR, vkDestroySwapchainKHR) \
@@ -206,6 +207,7 @@
 	EnumMacro(PFN_vkCmdBeginRenderPass2KHR, vkCmdBeginRenderPass2KHR) \
 	EnumMacro(PFN_vkCmdBeginRenderingKHR, vkCmdBeginRenderingKHR) \
 	EnumMacro(PFN_vkCmdEndRenderingKHR, vkCmdEndRenderingKHR) \
+	EnumMacro(PFN_vkCmdEndRendering2KHR, vkCmdEndRendering2KHR) \
 	EnumMacro(PFN_vkGetDeviceImageMemoryRequirementsKHR, vkGetDeviceImageMemoryRequirementsKHR) \
 	EnumMacro(PFN_vkGetDeviceBufferMemoryRequirementsKHR, vkGetDeviceBufferMemoryRequirementsKHR) \
 	EnumMacro(PFN_vkResetQueryPoolEXT, vkResetQueryPoolEXT) \
