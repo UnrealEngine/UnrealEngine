@@ -34,6 +34,9 @@ namespace UE::Editor::DataStorage
 			/** Delegate fired on expansion change */
 			SLATE_EVENT( FOnExpansionChanged, OnExpansionChanged )
 
+			/** Delegate fired on a request to change expansion on an item and it's children */
+			SLATE_EVENT( FOnSetExpansionRecursive, OnSetExpansionRecursive )
+
 			/** Delegate that determines the selection mode */
 			SLATE_ATTRIBUTE( ESelectionMode::Type, SelectionMode )
 

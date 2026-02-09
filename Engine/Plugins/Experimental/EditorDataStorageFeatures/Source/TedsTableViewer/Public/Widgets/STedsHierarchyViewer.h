@@ -187,6 +187,8 @@ namespace UE::Editor::DataStorage
 		void RefreshColumnWidgets();
 
 		void OnExpansionChanged(TableViewerItemPtr Item, bool bExpanded) const;
+		
+		void OnSetExpansionRecursive(TableViewerItemPtr Item, bool bExpanded) const;
 
 		void OnListSelectionChanged(TableViewerItemPtr Item, ESelectInfo::Type SelectInfo);
 

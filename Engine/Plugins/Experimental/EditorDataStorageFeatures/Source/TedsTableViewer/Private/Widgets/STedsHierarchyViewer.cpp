@@ -95,6 +95,7 @@ namespace UE::Editor::DataStorage
 			.RowsSource(&Model->GetItems())
 			.OnGenerateRow(this, &SHierarchyViewer::MakeTableRowWidget)
 			.OnExpansionChanged(this, &SHierarchyViewer::OnExpansionChanged)
+			.OnSetExpansionRecursive(this, &SHierarchyViewer::OnSetExpansionRecursive)
 			.OnSelectionChanged(this, &SHierarchyViewer::OnListSelectionChanged)
 			.SelectionMode(InArgs._ListSelectionMode)
 			.AllowInvisibleItemSelection(InArgs._AllowInvisibleItemSelection);
@@ -301,6 +302,21 @@ namespace UE::Editor::DataStorage
 					Storage->RemoveColumns<FExpandedInUITag>(UIRow);
 				}
 			}
+		}
+	}
+
+	void SHierarchyViewer::OnSetExpansionRecursive(TableViewerItemPtr Item, bool bExpanded) const
+	{
+		if (const ICoreProvider* Storage = Model->GetDataStorageInterface(); HierarchyInterface.IsValid())
+		{
+			TArray<RowHandle> ChildRowsToSet;
+			HierarchyInterface->WalkDepthFirst(*Storage, Item.RowHandle,
+			[&ChildRowsToSet](const ICoreProvider&, RowHandle, const RowHandle Target)
+			{
+				ChildRowsToSet.Add(Target);
+			});
+			
+			SetExpansionState_Internal(FRowHandleArrayView(ChildRowsToSet, FRowHandleArrayView::EFlags::IsUnique), bExpanded);
 		}
 	}
 
