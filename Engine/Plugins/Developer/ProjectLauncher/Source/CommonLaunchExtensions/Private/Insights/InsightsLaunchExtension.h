@@ -16,7 +16,8 @@ public:
 
 	// ... ICmdLineParametersExtensionFactory
 	virtual TSharedRef<ProjectLauncher::FCmdLineParametersExtension> Create( const ProjectLauncher::FCmdLineParametersExtension::FArgs& InArgs ) override;
-	virtual bool SupportsCmdLineType( const FString& Type ) const override;
+	virtual void GetCmdLineParameters( TArray<FString>& OutParameters ) const override;
+	virtual FText GetCmdLineParameterDisplayName( const FString& InParameter ) const override;
 
 private:
 	class FInsightsCommandLineExtension : public ProjectLauncher::FCmdLineParametersExtension
@@ -24,9 +25,7 @@ private:
 	public:
 		FInsightsCommandLineExtension( const ProjectLauncher::FCmdLineParametersExtension::FArgs& InArgs );
 
-		virtual bool GetExtensionParameters( TArray<FString>& OutParameters ) const override;
-		virtual FText GetExtensionParameterDisplayName( const FString& InParameter ) const override;
-	
+
 		virtual void CustomizeParametersSubmenu( FMenuBuilder& MenuBuilder ) override;
 
 		void CacheTraceChannels();

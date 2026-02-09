@@ -29,16 +29,6 @@ namespace ProjectLauncher
 		Profile->OnProjectChanged().RemoveAll(this);
 	}
 
-	FText FCmdLineParametersExtension::GetExtensionParameterDisplayName( const FString& InParameter ) const
-	{
-		return FText::FromString(InParameter);
-	}
-
-	bool FCmdLineParametersExtension::GetExtensionParameters( TArray<FString>& OutParameters ) const
-	{
-		return false;
-	}
-
 	void FCmdLineParametersExtension::SetCommandLine( const FString& InCommandLine )
 	{
 		SetCommandLineDelegate(InCommandLine);
@@ -51,55 +41,13 @@ namespace ProjectLauncher
 	}
 
 
-	void FCmdLineParametersExtension::MakeCommandLineSubmenu( FMenuBuilder& MenuBuilder )
-	{
-		// create the menu entry
-		auto ToggleParameter = [this]( FString Parameter )
-		{
-			FString CommandLine = GetCommandLine();
-			if (CmdLineUtils::IsParameterUsed(CommandLine, Parameter))
-			{
-				CmdLineUtils::RemoveParameter(CommandLine, Parameter);
-			}
-			else
-			{
-				CmdLineUtils::AddParameter(CommandLine, Parameter);
-			}
-			SetCommandLine(CommandLine);
-		};
-
-		TArray<FString> Parameters;
-		if (GetExtensionParameters(Parameters) && Parameters.Num() > 0)
-		{
-			for (const FString& Parameter : Parameters)
-			{
-				FText ParameterDisplayName = GetExtensionParameterDisplayName(Parameter);
-				FText ParameterToolTip = FText::FromString(Parameter);
-
-				MenuBuilder.AddMenuEntry( 
-					ParameterDisplayName,
-					ParameterToolTip,
-					FSlateIcon(),
-					FUIAction(
-						FExecuteAction::CreateLambda(ToggleParameter, Parameter),
-						FCanExecuteAction(),
-						FIsActionChecked::CreateLambda( [this, Parameter]() { return CmdLineUtils::IsParameterUsed(GetCommandLine(), Parameter); } )
-					),
-					NAME_None,
-					EUserInterfaceActionType::Check);
-			}
-		}
-
-		CustomizeParametersSubmenu(MenuBuilder);
-	}
-
-
-
-
 	static TMap<uint64,TArray<TSharedRef<FCmdLineParametersExtension>>> GCmdLineParametersExtensions;
 
 	void ICmdLineParametersExtensionFactory::MakeCmdLineParametersSubmenu(FMenuBuilder& MenuBuilder, uint64 InstanceID, const FString& TypeName, TSharedRef<FModel> Model, TSharedRef<FLaunchExtensionInstance> ExtensionInstance, const FLaunchProfileTreeNode::FSetString& SetValue, const FLaunchProfileTreeNode::FGetString& GetValue )
 	{
+		ProjectLauncher::ICmdLineParametersExtensionFactory* CmdLineParametersFactory = ExtensionInstance->AsCmdLineParametersFactory();
+		check(CmdLineParametersFactory); // should have been verified before calling
+
 		// get the command line instances for this field
 		if (!GCmdLineParametersExtensions.Contains(InstanceID))
 		{
@@ -120,9 +68,6 @@ namespace ProjectLauncher
 		else
 		{
 			// create & cache a new extension instance
-			ProjectLauncher::ICmdLineParametersExtensionFactory* CmdLineParametersFactory = ExtensionInstance->AsCmdLineParametersFactory();
-			check(CmdLineParametersFactory); // should have been verified before calling
-
 			FCmdLineParametersExtension::FArgs Args
 			{
 				.Model = Model,
@@ -137,9 +82,56 @@ namespace ProjectLauncher
 		}
 
 		// create the menu
-		CmdLineExtension->MakeCommandLineSubmenu(MenuBuilder);
+		TArray<FString> Parameters;
+		CmdLineParametersFactory->GetCmdLineParameters(Parameters);
+		if (Parameters.Num() > 0)
+		{
+			auto ToggleParameter = [CmdLineExtension]( FString Parameter )
+			{
+				FString CommandLine = CmdLineExtension->GetCommandLine();
+				if (CmdLineUtils::IsParameterUsed(CommandLine, Parameter))
+				{
+					CmdLineUtils::RemoveParameter(CommandLine, Parameter);
+				}
+				else
+				{
+					CmdLineUtils::AddParameter(CommandLine, Parameter);
+				}
+				CmdLineExtension->SetCommandLine(CommandLine);
+			};
+
+
+			for (const FString& Parameter : Parameters)
+			{
+				FText ParameterDisplayName = CmdLineParametersFactory->GetCmdLineParameterDisplayName(Parameter);
+				FText ParameterToolTip = FText::FromString(Parameter);
+
+				MenuBuilder.AddMenuEntry( 
+					ParameterDisplayName,
+					ParameterToolTip,
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda(ToggleParameter, Parameter),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateLambda( [CmdLineExtension, Parameter]() { return CmdLineUtils::IsParameterUsed(CmdLineExtension->GetCommandLine(), Parameter); } )
+					),
+					NAME_None,
+					EUserInterfaceActionType::Check);
+			}
+		}
+
+		CmdLineExtension->CustomizeParametersSubmenu(MenuBuilder);
 	}
 
+	TSharedRef<FCmdLineParametersExtension> ICmdLineParametersExtensionFactory::Create( const FCmdLineParametersExtension::FArgs& InArgs )
+	{
+		return MakeShared<ProjectLauncher::FCmdLineParametersExtension>(InArgs);
+	}
+
+	FText ICmdLineParametersExtensionFactory::GetCmdLineParameterDisplayName( const FString& InParameter ) const
+	{
+		return FText::FromString(InParameter);
+	}
 
 	void ICmdLineParametersExtensionFactory::DestroyCmdLineParametersExtensions(TSharedPtr<FLaunchExtensionInstance> Instance)
 	{
@@ -164,13 +156,6 @@ namespace ProjectLauncher
 			GCmdLineParametersExtensions.Remove(EmptyInstanceID);
 		}
 	}
-
-	bool ICmdLineParametersExtensionFactory::DefaultSupportsType( const FString& Type )
-	{
-		return Type.Equals(ProjectLauncher::CmdLineType::Launch);
-	}
-
-
 }
 
 #undef LOCTEXT_NAMESPACE

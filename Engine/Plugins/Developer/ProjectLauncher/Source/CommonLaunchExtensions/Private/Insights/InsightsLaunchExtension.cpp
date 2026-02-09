@@ -18,10 +18,6 @@ TSharedRef<ProjectLauncher::FCmdLineParametersExtension> FInsightsLaunchExtensio
 	return MakeShared<FInsightsCommandLineExtension>(InArgs);
 }
 
-bool FInsightsLaunchExtensionInstance::SupportsCmdLineType( const FString& Type ) const
-{
-	return ICmdLineParametersExtensionFactory::DefaultSupportsType(Type);
-}
 
 
 
@@ -30,16 +26,14 @@ FInsightsLaunchExtensionInstance::FInsightsCommandLineExtension::FInsightsComman
 {
 }
 
-bool FInsightsLaunchExtensionInstance::FInsightsCommandLineExtension::GetExtensionParameters( TArray<FString>& OutParameters ) const
+void FInsightsLaunchExtensionInstance::GetCmdLineParameters( TArray<FString>& OutParameters ) const
 {
 	OutParameters.Add(HostParam);
 	OutParameters.Add(FileParam);
 	OutParameters.Add(StatNamedEventsParam);
-
-	return true;
 }
 
-FText FInsightsLaunchExtensionInstance::FInsightsCommandLineExtension::GetExtensionParameterDisplayName( const FString& InParameter ) const
+FText FInsightsLaunchExtensionInstance::GetCmdLineParameterDisplayName( const FString& InParameter ) const
 {
 	if (InParameter == HostParam)
 	{
@@ -54,7 +48,7 @@ FText FInsightsLaunchExtensionInstance::FInsightsCommandLineExtension::GetExtens
 		return LOCTEXT("TraceNamedEventsParam", "Capture named events");
 	}
 
-	return ProjectLauncher::FCmdLineParametersExtension::GetExtensionParameterDisplayName(InParameter);
+	return ProjectLauncher::ICmdLineParametersExtensionFactory::GetCmdLineParameterDisplayName(InParameter);
 
 }
 

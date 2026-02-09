@@ -129,8 +129,8 @@ namespace ProjectLauncher
 	/* common command line types */
 	namespace CmdLineType
 	{
-		extern const TCHAR* Launch;
-		extern const TCHAR* UAT;
+		extern UE_API const TCHAR* Launch;
+		extern UE_API const TCHAR* UAT;
 	}
 
 

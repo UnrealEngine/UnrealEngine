@@ -9,6 +9,14 @@
 
 namespace ProjectLauncher
 {
+	/* common command line types */
+	namespace CmdLineType
+	{
+		extern UE_API const TCHAR* Launch;
+		extern UE_API const TCHAR* UAT;
+	}
+
+
 	/**
 	 * Base for a command line extension
 	 */
@@ -26,21 +34,6 @@ namespace ProjectLauncher
 
 		UE_API FCmdLineParametersExtension( const FArgs& InArgs );
 		UE_API virtual ~FCmdLineParametersExtension();
-
-		/**
-		 * Returns the parameters that this extension provides. They will be added to the submenu.
-		 */
-		UE_API virtual bool GetExtensionParameters( TArray<FString>& OutParameters ) const;
-
-		/**
-		 * Returns the user-facing name for the given parameter. It will default to the parameter itself.
-		 */
-		UE_API virtual FText GetExtensionParameterDisplayName( const FString& InParameter ) const;
-
-		/**
-		 * Creates the submenu for picking command line parameters
-		 */
-		UE_API void MakeCommandLineSubmenu( FMenuBuilder& MenuBuilder );
 
 		/** 
 		 * Get the extension we belong to
@@ -91,6 +84,8 @@ namespace ProjectLauncher
 		FLaunchProfileTreeNode::FSetString SetCommandLineDelegate;
 		FLaunchProfileTreeNode::FGetString GetCommandLineDelegate;
 		FString TypeName;
+
+		friend class ICmdLineParametersExtensionFactory;
 	};
 
 
@@ -103,14 +98,31 @@ namespace ProjectLauncher
 		virtual ~ICmdLineParametersExtensionFactory() = default;
 
 		/**
-		 * A launch extension must override this to create a command line extension
+		 * Create an instance of a command line extension. A launch extension can override this to customize the command line menu
 		 */
-		virtual TSharedRef<FCmdLineParametersExtension> Create( const FCmdLineParametersExtension::FArgs& InArgs ) = 0;
+		UE_API virtual TSharedRef<FCmdLineParametersExtension> Create( const FCmdLineParametersExtension::FArgs& InArgs );
 
 		/**
-		 * Whether the extension supports the given type. Either a custom string or one of ProjectLauncher::CmdLineType::
+		 * Which commandline type the extension supports. Either a custom string or one of ProjectLauncher::CmdLineType::
 		 */
-		virtual bool SupportsCmdLineType( const FString& Type ) const = 0;
+		virtual FString GetCmdLineType() const { return CmdLineType::Launch; }
+
+		/**
+		 * Returns the user-facing name for the given parameter. It will default to the parameter itself.
+		 */
+		UE_API virtual FText GetCmdLineParameterDisplayName( const FString& InParameter ) const;
+
+		/**
+		 * Returns the parameters that this extension provides. They will be added to the submenu.
+		 */
+		virtual void GetCmdLineParameters( TArray<FString>& OutParameters ) const = 0;
+
+		/**
+		 * Returns the parameters that will be automatically added to the command line when this extension is enabled.
+		 * Not available for 'always created' extensions
+		 */
+		virtual void GetDefaultCmdLineParameters( TArray<FString>& OutParameters ) const {}
+
 
 
 		/**
@@ -123,10 +135,6 @@ namespace ProjectLauncher
 		 */
 		static UE_API void DestroyCmdLineParametersExtensions(TSharedPtr<FLaunchExtensionInstance> Instance);
 
-		/**
-		 * Helper function for interface implementers - returns True for Launch command lines (the most common case)
-		 */
-		static UE_API bool DefaultSupportsType( const FString& Type );
 	};
 };
 

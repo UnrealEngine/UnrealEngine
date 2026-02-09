@@ -1100,7 +1100,7 @@ void SCustomLaunchCustomProfileEditor::MakeExtensionMenu( FMenuBuilder& MenuBuil
 					TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> Instance = Extension->AsUATCommandFactory()->CreateUATCommandExtensionInstance(CurrentProfile.ToSharedRef(), Model.ToSharedRef(), TreeBuilder->GetProfileTree().Get());
 					if (Instance.IsValid())
 					{
-						TreeBuilder->GetProfileTree()->RequestFullTreeRebuild();
+						TreeBuilder->GetProfileTree()->OnLaunchExtensionToggle(Instance.ToSharedRef(), true);
 						PendingNewHeadingAdded = Instance->GetUATCommand()->GetInternalName();
 					}
 				})
@@ -1113,6 +1113,8 @@ void SCustomLaunchCustomProfileEditor::MakeExtensionMenu( FMenuBuilder& MenuBuil
 		{
 			if (ExtensionInstance.IsValid())
 			{
+				TreeBuilder->GetProfileTree()->OnLaunchExtensionToggle(ExtensionInstance.ToSharedRef(), false);
+
 				// defer the delete until the next tick
 				PendingExtensionDeletes.AddUnique(ExtensionInstance.ToSharedRef());
 			}
@@ -1121,8 +1123,7 @@ void SCustomLaunchCustomProfileEditor::MakeExtensionMenu( FMenuBuilder& MenuBuil
 				TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> Instance = ProjectLauncher::FLaunchExtension::CreateExtensionInstance(Extension, CurrentProfile.ToSharedRef(), Model.ToSharedRef(), TreeBuilder->GetProfileTree().Get());
 				if (Instance.IsValid())
 				{
-					TreeBuilder->GetProfileTree()->RequestFullTreeRebuild();
-
+					TreeBuilder->GetProfileTree()->OnLaunchExtensionToggle(Instance.ToSharedRef(), true);
 					TreeBuilder->OnPropertyChanged();
 					CurrentProfile->RefreshCustomWarningsAndErrors();
 				}
@@ -1260,6 +1261,10 @@ void SCustomLaunchCustomProfileEditor::MakeUATCommandSubMenu( FMenuBuilder& Menu
 				{
 					// see if there is an extension associated with this UAT command
 					TSharedPtr<ProjectLauncher::FLaunchExtensionInstance> ExtensionInstance = GetExtensionForUATCommand(UATCommand);
+					if (ExtensionInstance.IsValid())
+					{
+						TreeData->OnLaunchExtensionToggle(ExtensionInstance.ToSharedRef(), false);
+					}
 
 					TreeData->Profile->RemoveUATCommand(UATCommand->GetInternalName()); 
 

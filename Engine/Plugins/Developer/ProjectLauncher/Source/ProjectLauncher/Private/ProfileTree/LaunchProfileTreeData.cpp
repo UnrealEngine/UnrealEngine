@@ -4,6 +4,7 @@
 #include "ProfileTree/ILaunchProfileTreeBuilder.h"
 #include "Extension/LaunchExtension.h"
 #include "Extension/CmdLineParametersExtension.h"
+#include "Utils/LauncherCmdLineUtils.h"
 #include "Styling/ProjectLauncherStyle.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
@@ -211,6 +212,69 @@ namespace ProjectLauncher
 	void FLaunchProfileTreeData::RequestFullTreeRebuild()
 	{
 		bRequestTreeFullRebuild = true;
+	}
+
+	void FLaunchProfileTreeData::OnLaunchExtensionToggle( const TSharedRef<FLaunchExtensionInstance>& ExtensionInstance, bool bAdded )
+	{
+		ProjectLauncher::ICmdLineParametersExtensionFactory* CmdLineFactory = ExtensionInstance->AsCmdLineParametersFactory();
+		if (CmdLineFactory)
+		{
+			FString TypeName = CmdLineFactory->GetCmdLineType();
+
+			// toggle the default command line parameters for all matching command line properties
+			for ( const FCommandLineField& CommandLineField : AllCommandLineFields )
+			{
+				if (CommandLineField.TypeName == TypeName)
+				{
+					// get the relevant parameters for this extension
+					static const bool bOnlyRemoveDefaultCmdLineParameters = false;
+
+					TArray<FString> Parameters;
+					if (bAdded || bOnlyRemoveDefaultCmdLineParameters)
+					{
+						CmdLineFactory->GetDefaultCmdLineParameters( Parameters );
+					}
+					else
+					{
+						CmdLineFactory->GetCmdLineParameters( Parameters );
+					}
+
+					// toggle them all
+					if (Parameters.Num() > 0)
+					{
+						FString CommandLine = CommandLineField.GetValue();
+						for (const FString& Parameter : Parameters)
+						{
+							if (bAdded)
+							{
+								CmdLineUtils::AddParameter(CommandLine, Parameter);
+							}
+							else
+							{
+								CmdLineUtils::RemoveParameter(CommandLine, Parameter);
+							}
+						}
+						CommandLineField.SetValue(CommandLine);
+					}
+				}
+			}
+		}
+
+		if (bAdded)
+		{
+			RequestFullTreeRebuild();
+		}
+	}
+
+	void FLaunchProfileTreeData::OnCommandLineFieldCreated( FLaunchProfileTreeNode& InNode, const FLaunchProfileTreeNode::FStringCallbacks& InStringCallbacks, const FString& InTypeName )
+	{
+		// store the command line callback
+		AllCommandLineFields.Emplace( FLaunchProfileTreeData::FCommandLineField 
+		{ 
+			.GetValue = InStringCallbacks.GetValue, 
+			.SetValue = InStringCallbacks.SetValue,
+			.TypeName = InTypeName,
+		});
 	}
 
 	void FLaunchProfileTreeData::OnPropertyChanged()
@@ -645,6 +709,7 @@ namespace ProjectLauncher
 
 		check(StringCallbacks.GetValue);
 		check(StringCallbacks.SetValue);
+		TreeData->OnCommandLineFieldCreated( *this, StringCallbacks, InType );
 
 		FCallbacks WidgetCallbacks
 		{
@@ -687,7 +752,7 @@ namespace ProjectLauncher
 			for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : TreeData->ExtensionInstances)
 			{
 				ProjectLauncher::ICmdLineParametersExtensionFactory* CmdLineParametersFactory = ExtensionInstance->AsCmdLineParametersFactory();
-				if (CmdLineParametersFactory == nullptr || !CmdLineParametersFactory->SupportsCmdLineType(TypeName))
+				if (CmdLineParametersFactory == nullptr || CmdLineParametersFactory->GetCmdLineType() != TypeName)
 				{
 					continue;
 				}

@@ -197,6 +197,8 @@ namespace ProjectLauncher
 		UE_API void OnPropertyChanged();
 		UE_API void RequestTreeRefresh();
 		UE_API void RequestFullTreeRebuild();
+		UE_API void OnCommandLineFieldCreated( FLaunchProfileTreeNode& InNode, const FLaunchProfileTreeNode::FStringCallbacks& InStringCallbacks, const FString& InTypeName );
+		UE_API void OnLaunchExtensionToggle( const TSharedRef<class FLaunchExtensionInstance>& ExtensionInstance, bool bAdded );
 
 		/* Member variables */
 		ILauncherProfilePtr Profile;                                     // associated profile
@@ -214,6 +216,15 @@ namespace ProjectLauncher
 		UE_API static const TCHAR* GeneralSettingsSectionName;
 		UE_API static const int32 GeneralSettingsSortOrder;
 		UE_API static const int32 DefaultSortOrder;
+
+	private:
+		struct FCommandLineField
+		{
+			FLaunchProfileTreeNode::FGetString GetValue = nullptr;
+			FLaunchProfileTreeNode::FSetString SetValue = nullptr;
+			FString TypeName;
+		};
+		TArray<FCommandLineField> AllCommandLineFields;
 	};
 
 
