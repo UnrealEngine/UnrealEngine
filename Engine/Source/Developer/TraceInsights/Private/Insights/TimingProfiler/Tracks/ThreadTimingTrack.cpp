@@ -165,6 +165,12 @@ static void AppendMetadataToTooltip(FTooltipDrawState& InOutTooltip, const Trace
 	FCborReader CborReader(&MemoryReader, ECborEndianness::StandardCompliant);
 	FCborContext Context;
 
+	// We have 3 cases:
+	// 1. InMetadataSpec in not null and InMetadata is a list of values (dynamic metadata)
+	// 2. InMetadataSpec is null and InMetadata is a list of values (dynamic metadata without a spec emitted or saved)
+	// 3. InMetadataSpec is null and InMetadata is a map of key value pairs. (static metadata)
+	bool bIsMap = false;
+	bool bHasReadFirstValue = false;
 	if (InMetadataSpec == nullptr)
 	{
 		if (!CborReader.ReadNext(Context))
@@ -173,17 +179,13 @@ static void AppendMetadataToTooltip(FTooltipDrawState& InOutTooltip, const Trace
 			return;
 		}
 
-		if (Context.MajorType() == ECborCode::TextString)
+		if (Context.MajorType() == ECborCode::Map)
 		{
-			InOutTooltip.AddTitle(TEXTVIEW("Metadata..."), FLinearColor(0.3f, 0.3f, 0.3f, 1.0f));
-			InOutTooltip.AddNameValueTextLine(TEXTVIEW(""), Context.AsString());
-			return;
+			bIsMap = true;
 		}
-
-		if (Context.MajorType() != ECborCode::Map)
+		else
 		{
-			InOutTooltip.AddTitle(TEXTVIEW("<invalid metadata>"), FLinearColor(1.0f, 0.5f, 0.5f, 1.0f));
-			return;
+			bHasReadFirstValue = true;
 		}
 	}
 
@@ -205,7 +207,7 @@ static void AppendMetadataToTooltip(FTooltipDrawState& InOutTooltip, const Trace
 				Key = TEXT(""); // undefined field
 			}
 		}
-		else
+		else if (bIsMap)
 		{
 			// Read key
 			if (!CborReader.ReadNext(Context) || !Context.IsString())
@@ -218,9 +220,12 @@ static void AppendMetadataToTooltip(FTooltipDrawState& InOutTooltip, const Trace
 		}
 
 		// Read value
-		if (!CborReader.ReadNext(Context))
+		if (Index > 0 || !bHasReadFirstValue) // Skip reading if we already read the first value.
 		{
-			break;
+			if (!CborReader.ReadNext(Context))
+			{
+				break;
+			}
 		}
 
 		switch (Context.MajorType())
@@ -304,7 +309,7 @@ static void AppendMetadataToTooltip(FTooltipDrawState& InOutTooltip, const Trace
 
 		InOutTooltip.AddNameValueTextLine(Key, TEXTVIEW("???")); // unknown field type
 
-		if (Context.IsFiniteContainer())
+		if (Context.MajorType() == ECborCode::Array)
 		{
 			CborReader.SkipContainer(ECborCode::Array);
 		}
@@ -325,25 +330,30 @@ static void AppendMetadataToString(FString& InOutStr, TArrayView<const uint8>& I
 		return;
 	}
 
-	if (Context.MajorType() == ECborCode::TextString)
+	bool bIsMap = false;
+	if (Context.MajorType() == ECborCode::Map)
 	{
-		InOutStr += TEXTVIEW(" - ");
-		InOutStr += Context.AsString();
-		return;
-	}
-
-	if (Context.MajorType() != ECborCode::Map)
-	{
-		InOutStr += TEXTVIEW(" - <invalid metadata>");
-		return;
+		bIsMap = true;
 	}
 
 	for (uint32 Index = 0; true; ++Index)
 	{
-		// Read key
-		if (!CborReader.ReadNext(Context) || !Context.IsString())
+		if (bIsMap)
 		{
-			break;
+			// Read key
+			if (!CborReader.ReadNext(Context) || !Context.IsString())
+			{
+				break;
+			}
+		}
+
+		if (Index > 0 || bIsMap) // Skip reading if we already read the first value
+		{
+			// Read value
+			if (!CborReader.ReadNext(Context))
+			{
+				break;
+			}
 		}
 
 		if (Index == 0)
@@ -353,16 +363,6 @@ static void AppendMetadataToString(FString& InOutStr, TArrayView<const uint8>& I
 		else
 		{
 			InOutStr += TEXTVIEW(", ");
-		}
-
-		//FString Key(Context.AsLength(), Context.AsCString());
-		//InOutStr += Key;
-		//InOutStr += TEXTVIEW(":");
-
-		// Read value
-		if (!CborReader.ReadNext(Context))
-		{
-			break;
 		}
 
 		switch (Context.MajorType())
@@ -438,7 +438,7 @@ static void AppendMetadataToString(FString& InOutStr, TArrayView<const uint8>& I
 
 		InOutStr += TEXTVIEW("???"); // unknown field type
 
-		if (Context.IsFiniteContainer())
+		if (Context.MajorType() == ECborCode::Array)
 		{
 			CborReader.SkipContainer(ECborCode::Array);
 		}
@@ -498,7 +498,7 @@ static void AppendMetadataToString(FString& InOutStr, const FString& InFormat, T
 
 	for (uint32 Index = 0; !Format.IsEmpty(); ++Index)
 	{
-		// Read key
+		// Read value
 		if (!CborReader.ReadNext(Context))
 		{
 			break;
@@ -574,7 +574,7 @@ static void AppendMetadataToString(FString& InOutStr, const FString& InFormat, T
 		GetNextFormatSection();
 		AddValueToName(Data, MaxLength, FString(TEXT("%s")), TEXT("???")); // unknown field type
 
-		if (Context.IsFiniteContainer())
+		if (Context.MajorType() == ECborCode::Array)
 		{
 			CborReader.SkipContainer(ECborCode::Array);
 		}

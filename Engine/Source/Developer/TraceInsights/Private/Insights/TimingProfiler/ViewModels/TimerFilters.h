@@ -13,7 +13,7 @@
 
 namespace TraceServices
 {
-	class ITimingProfilerTimerReader;
+	struct FMetadataSpec;
 }
 
 namespace UE::Insights::TimingProfiler
@@ -138,7 +138,9 @@ private:
 	FText GetTermTextBoxValue() const;
 	void OnTermTextBoxValueCommitted(const FText& InNewText, ETextCommit::Type InTextCommit);
 
-	bool ApplyFilterToMetadata(TArrayView<const uint8>& Metadata) const;
+	bool ApplyFilterToMetadata(const TraceServices::FMetadataSpec* MetadataSpec, TArrayView<const uint8>& Metadata) const;
+
+	bool ShouldShowAllMetadataEvents() const { return bKeyAllowsAll && bTermAllowsAll; }
 
 private:
 	FString Key;
@@ -147,7 +149,8 @@ private:
 	typedef TVariant<double, int64, bool> ConvertedDataVariant;
 	ConvertedDataVariant ConvertedData;
 
-	bool bShowAllMetadataEvents = false;
+	bool bKeyAllowsAll = false;
+	bool bTermAllowsAll = false;
 
 	TArray<TSharedPtr<FMetadataFilterDataTypeEntry>> AvailableDataTypes;
 	TSharedPtr<FMetadataFilterDataTypeEntry> SelectedDataType;
