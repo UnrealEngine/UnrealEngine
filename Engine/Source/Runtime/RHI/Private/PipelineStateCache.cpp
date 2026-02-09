@@ -3132,7 +3132,7 @@ protected:
 		else
 		{
 			FPlatformAtomics::InterlockedDecrement(&PerPriorityCompileCount[(int32)PrecachePriority]);
-			check(PerPriorityCompileCount[(int32)PrecachePriority] >= 0);
+			ensure(PerPriorityCompileCount[(int32)PrecachePriority] >= 0);
 		}
 	}
 
