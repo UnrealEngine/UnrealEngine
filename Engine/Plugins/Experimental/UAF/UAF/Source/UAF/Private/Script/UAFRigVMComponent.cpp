@@ -29,7 +29,12 @@ void FUAFRigVMComponent::OnBindToInstance()
 	// Hookup the runtime data ptrs
 	const TArray<FRigVMExternalVariableDef>& ExternalVariableDefs = VM->GetExternalVariableDefs();
 	const int32 NumExternalVariables = ExternalVariableDefs.Num();
-	check(AssetInstance.Variables.NumInternalVariables == NumExternalVariables);
+
+	if (!ensure(AssetInstance.Variables.NumInternalVariables == NumExternalVariables))
+	{
+		return;
+	}
+
 	if(NumExternalVariables > 0)
 	{
 		TArray<FRigVMExternalVariableRuntimeData> ExternalVariableRuntimeData;
@@ -59,7 +64,10 @@ void FUAFRigVMComponent::StaticCallEvent(TStructView<FUAFScriptComponent> InScri
 {
 	FUAFRigVMComponent& This = InScriptComponent.Get<FUAFRigVMComponent>();
 #if DO_CHECK
-	check(This.bIsInitialized);
+	if (!ensure(This.bIsInitialized))
+	{
+		return;
+	}
 #endif
 
 	if(This.VM == nullptr)

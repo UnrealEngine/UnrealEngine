@@ -1146,7 +1146,12 @@ void FUAFInstanceVariableContainer::GetRigVMMemoryForVariables(TConstArrayView<F
 				{
 					const FPropertyBagPropertyDesc& Desc = Descs[VariableIndex];
 					const FRigVMExternalVariableDef& Def = InVariableDefs[VariableIndex];
-					check(Desc.CachedProperty->GetClass() == Def.GetProperty()->GetClass());
+
+					if (!ensure(Desc.CachedProperty->GetClass() == Def.GetProperty()->GetClass()))
+					{
+						OutRuntimeData.Empty();
+						return;
+					}
 					OutRuntimeData.Emplace(Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(BasePtr));
 				}
 			}
@@ -1168,7 +1173,11 @@ void FUAFInstanceVariableContainer::GetRigVMMemoryForVariables(TConstArrayView<F
 				{
 					const FStructDataCache::FPropertyInfo& Property = Properties[VariableIndex];
 					const FRigVMExternalVariableDef& Def = InVariableDefs[VariableIndex];
-					check(Property.Property->GetClass() == Def.GetProperty()->GetClass());
+					if (!ensure(Property.Property->GetClass() == Def.GetProperty()->GetClass()))
+					{
+						OutRuntimeData.Empty();
+						return;
+					}
 					OutRuntimeData.Emplace(Property.Property->ContainerPtrToValuePtr<uint8>(BasePtr));
 				}
 			}
