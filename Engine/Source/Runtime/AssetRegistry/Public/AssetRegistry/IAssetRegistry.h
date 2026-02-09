@@ -1175,7 +1175,7 @@ public:
 	struct FSuspendPathsDismounting
 	{
 		UE_NODISCARD_CTOR FSuspendPathsDismounting() { IAssetRegistry::GetChecked().SuspendPathsDismounting(); }
-		~FSuspendPathsDismounting() { IAssetRegistry::GetChecked().ResumePathsDismounting(); }
+		~FSuspendPathsDismounting() { IAssetRegistry* AR = IAssetRegistry::Get(); if (AR) { AR->ResumePathsDismounting(); } }
 	};
 
 protected:

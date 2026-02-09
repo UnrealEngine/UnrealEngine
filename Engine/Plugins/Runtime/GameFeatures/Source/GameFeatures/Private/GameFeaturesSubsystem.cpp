@@ -4978,9 +4978,10 @@ UGameFeaturesSubsystem::FAmmortizedLoadContext::~FAmmortizedLoadContext()
 		}
 	}
 
-	CompleteDelegate.ExecuteIfBound(Results);
+	// if we are exiting we may have lost some of these singletones we are calling into, just avoid calling into to prevent random crashes on exit
 	if (!IsEngineExitRequested())
 	{
+		CompleteDelegate.ExecuteIfBound(Results);
 		UGameFeaturesSubsystem::Get().ActiveAmmoritzedLoads.Remove(GUID);
 	}
 }
