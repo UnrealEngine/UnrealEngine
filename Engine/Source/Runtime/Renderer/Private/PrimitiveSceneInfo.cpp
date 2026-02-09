@@ -498,7 +498,7 @@ void FPrimitiveSceneInfo::CacheRayTracingInstance(FRayTracingInstanceData& Insta
 	check(InstanceData.RayTracingInstanceIndexMain == UINT32_MAX);
 	check(InstanceData.RayTracingInstanceIndexDecal == UINT32_MAX);
 
-	const int32 GeometryHandle = InstanceData.RayTracingGeometry ? InstanceData.RayTracingGeometry->GetGeometryHandle() : INDEX_NONE;
+	const RayTracing::FGeometryHandle GeometryHandle = InstanceData.RayTracingGeometry ? InstanceData.RayTracingGeometry->GetGeometryHandle() : RayTracing::FGeometryHandle();
 
 	const bool bIsFarFieldInstance = Proxy->IsRayTracingFarField();
 

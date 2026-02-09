@@ -1311,7 +1311,7 @@ namespace RayTracing
 					Context.UsedCoarseMeshStreamingHandles.AddElement(PrimitiveRayTracingData.CoarseMeshStreamingHandle);
 				}
 
-				if (bUsingReferenceBasedResidency && PrimitiveRayTracingData.RayTracingGeometryGroupHandle != INDEX_NONE)
+				if (bUsingReferenceBasedResidency && !PrimitiveRayTracingData.RayTracingGeometryGroupHandle.IsNull())
 				{
 					Context.ReferencedGeometryGroups.Add(PrimitiveRayTracingData.RayTracingGeometryGroupHandle);
 				}

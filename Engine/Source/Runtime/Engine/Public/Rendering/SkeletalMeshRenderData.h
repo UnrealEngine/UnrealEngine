@@ -47,7 +47,7 @@ public:
 	FName OwnerName = NAME_None;
 
 #if RHI_RAYTRACING
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
+	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 #endif
 
 #if WITH_EDITORONLY_DATA

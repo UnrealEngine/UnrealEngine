@@ -2886,10 +2886,10 @@ void FStaticMeshRenderData::ReleaseResources()
 		ENQUEUE_RENDER_COMMAND(CmdReleaseRayTracingGeometryGroup)(
 			[this](FRHICommandListImmediate&)
 			{
-				if (RayTracingGeometryGroupHandle != INDEX_NONE)
+				if (!RayTracingGeometryGroupHandle.IsNull())
 				{
 					GRayTracingGeometryManager->ReleaseRayTracingGeometryGroup(RayTracingGeometryGroupHandle);
-					RayTracingGeometryGroupHandle = INDEX_NONE;
+					RayTracingGeometryGroupHandle = {};
 				}
 			});
 	}

@@ -19,6 +19,7 @@
 #include "RayTracingShaderBindingTable.h"
 #include "RayTracingInstanceBufferUtil.h"
 #include "RayTracingGeometryInstance.h"
+#include "RayTracingGeometryManagerTypes.h"
 #include "RayTracingDebugTypes.h"
 
 class FGPUScene;
@@ -120,7 +121,7 @@ public:
 	FRayTracingScene();
 	~FRayTracingScene();
 
-	FInstanceHandle AddCachedInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer Layer, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, int32 GeometryHandle = INDEX_NONE);
+	FInstanceHandle AddCachedInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer Layer, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, RayTracing::FGeometryHandle GeometryHandle = {});
 	void FreeCachedInstance(FInstanceHandle Handle);
 	void FreeCachedInstance(uint32 PackedHandle);
 
@@ -130,7 +131,7 @@ public:
 	FRHIRayTracingGeometry* GetCachedInstanceGeometry(FInstanceHandle Handle) const;
 	FRHIRayTracingGeometry* GetCachedInstanceGeometry(uint32 PackedHandle) const;
 
-	FInstanceHandle AddTransientInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer Layer, FViewHandle ViewHandle, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, int32 GeometryHandle = INDEX_NONE);
+	FInstanceHandle AddTransientInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer Layer, FViewHandle ViewHandle, const FPrimitiveSceneProxy* Proxy = nullptr, bool bDynamic = false, RayTracing::FGeometryHandle GeometryHandle = {});
 
 	void MarkInstanceVisible(FInstanceHandle Handle, FViewHandle ViewHandle);
 	void MarkInstanceVisible(uint32 PackedHandle, FViewHandle ViewHandle);
@@ -263,7 +264,7 @@ private:
 
 		// Feedback
 		FRDGBufferRef GeometryHandleBuffer = nullptr;
-		TArray<int32> GeometryHandles;
+		TArray<RayTracing::FGeometryHandle> GeometryHandles;
 
 		// Special data for debugging purposes
 		FRDGBufferRef InstanceDebugBuffer = nullptr;

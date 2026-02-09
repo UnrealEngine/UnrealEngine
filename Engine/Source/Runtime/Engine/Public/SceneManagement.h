@@ -34,6 +34,7 @@
 
 #if RHI_RAYTRACING
 #include "RayTracingInstance.h"
+#include "RayTracingGeometryManagerTypes.h"
 #endif // RHI_RAYTRACING
 
 class FCanvas;
@@ -68,12 +69,6 @@ class FViewport;
 class FLandscapeRayTracingStateList;
 struct FPrimitiveUniformShaderParametersBuilder;
 struct FSceneViewStateSystemMemoryMirror;
-
-namespace RayTracing
-{
-	using FGeometryGroupHandle = int32;
-	using GeometryGroupHandle UE_DEPRECATED(5.6, "Use FGeometryGroupHandle instead.") = FGeometryGroupHandle;
-}
 
 namespace UE { namespace Color { class FColorSpace; } }
 

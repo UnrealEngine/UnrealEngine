@@ -468,9 +468,11 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 			// Feedback
 			if (bTracingFeedbackEnabled)
 			{
+				static_assert(sizeof(typename decltype(Layer.GeometryHandles)::ElementType) == sizeof(uint32));
+
 				FRDGBufferDesc GeometryHandleBufferDesc;
 				GeometryHandleBufferDesc.Usage = EBufferUsageFlags::ShaderResource | EBufferUsageFlags::StructuredBuffer;
-				GeometryHandleBufferDesc.BytesPerElement = sizeof(int32);
+				GeometryHandleBufferDesc.BytesPerElement = sizeof(uint32);
 				GeometryHandleBufferDesc.NumElements = FMath::Max(Layer.GeometryHandles.Num(), 1);
 
 				Layer.GeometryHandleBuffer = GraphBuilder.CreateBuffer(GeometryHandleBufferDesc, TEXT("FRayTracingScene::GeometryHandleBuffer"));
@@ -791,9 +793,9 @@ void FRayTracingScene::FinishTracingFeedback(FRDGBuilder& GraphBuilder, ERDGPass
 
 	while (FeedbackReadbackNumPending > 0)
 	{
-		uint32 Index = (FeedbackReadbackWriteIndex + MaxReadbackBuffers - FeedbackReadbackNumPending) % MaxReadbackBuffers;
-		FRHIGPUBufferReadback* GeometryHandleReadbackBuffer = FeedbackReadback[Index].GeometryHandleReadbackBuffer;
-		FRHIGPUBufferReadback* GeometryCountReadbackBuffer = FeedbackReadback[Index].GeometryCountReadbackBuffer;
+		uint32 ReadbackIndex = (FeedbackReadbackWriteIndex + MaxReadbackBuffers - FeedbackReadbackNumPending) % MaxReadbackBuffers;
+		FRHIGPUBufferReadback* GeometryHandleReadbackBuffer = FeedbackReadback[ReadbackIndex].GeometryHandleReadbackBuffer;
+		FRHIGPUBufferReadback* GeometryCountReadbackBuffer = FeedbackReadback[ReadbackIndex].GeometryCountReadbackBuffer;
 		check(GeometryHandleReadbackBuffer->IsReady() == GeometryCountReadbackBuffer->IsReady());
 		if (GeometryHandleReadbackBuffer->IsReady() && GeometryCountReadbackBuffer->IsReady())
 		{
@@ -805,11 +807,14 @@ void FRayTracingScene::FinishTracingFeedback(FRDGBuilder& GraphBuilder, ERDGPass
 
 			const int32* GeometryHandlesPtr = (const int32*)GeometryHandleReadbackBuffer->Lock(sizeof(int32) * GeometryCount);
 
-			for (uint32 i = 0; i < GeometryCount; i++)
+			for (uint32 Index = 0; Index < GeometryCount; Index++)
 			{
-				if (ensure(GeometryHandlesPtr[i] != INDEX_NONE))
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				const RayTracing::FGeometryHandle GeometryHandle = RayTracing::FGeometryHandle(GeometryHandlesPtr[Index]);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				if (ensure(!GeometryHandle.IsNull()))
 				{
-					GRayTracingGeometryManager->AddVisibleGeometry(GeometryHandlesPtr[i]);
+					GRayTracingGeometryManager->AddVisibleGeometry(GeometryHandle);
 				}
 			}
 
@@ -980,7 +985,7 @@ uint32 FRayTracingScene::GetNumNativeInstances(ERayTracingSceneLayer InLayer, FV
 	return LayerView.InstanceBufferBuilder.GetMaxNumInstances();
 }
 
-FRayTracingScene::FInstanceHandle FRayTracingScene::AddCachedInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer InLayer, const FPrimitiveSceneProxy* Proxy, bool bDynamic, int32 InGeometryHandle)
+FRayTracingScene::FInstanceHandle FRayTracingScene::AddCachedInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer InLayer, const FPrimitiveSceneProxy* Proxy, bool bDynamic, RayTracing::FGeometryHandle InGeometryHandle)
 {
 	ensure(!bCachedInstancesLocked);
 
@@ -1004,7 +1009,7 @@ FRayTracingScene::FInstanceHandle FRayTracingScene::AddCachedInstance(FRayTracin
 
 	if (bTracingFeedbackEnabled)
 	{
-		int32& GeometryHandle = Layer.GeometryHandles.IsValidIndex(InstanceIndex) ? Layer.GeometryHandles[InstanceIndex] : Layer.GeometryHandles.AddDefaulted_GetRef();
+		RayTracing::FGeometryHandle& GeometryHandle = Layer.GeometryHandles.IsValidIndex(InstanceIndex) ? Layer.GeometryHandles[InstanceIndex] : Layer.GeometryHandles.AddDefaulted_GetRef();
 		GeometryHandle = InGeometryHandle;
 		check(Layer.Instances.Num() == Layer.GeometryHandles.Num());
 	}
@@ -1077,7 +1082,7 @@ FRHIRayTracingGeometry* FRayTracingScene::GetCachedInstanceGeometry(uint32 Packe
 	return GetCachedInstanceGeometry(FInstanceHandle(PackedHandle));
 }
 
-FRayTracingScene::FInstanceHandle FRayTracingScene::AddTransientInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer InLayer, FViewHandle InViewHandle, const FPrimitiveSceneProxy* Proxy, bool bDynamic, int32 GeometryHandle)
+FRayTracingScene::FInstanceHandle FRayTracingScene::AddTransientInstance(FRayTracingGeometryInstance Instance, ERayTracingSceneLayer InLayer, FViewHandle InViewHandle, const FPrimitiveSceneProxy* Proxy, bool bDynamic, RayTracing::FGeometryHandle GeometryHandle)
 {
 	ensure(bCachedInstancesLocked);
 

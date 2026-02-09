@@ -51,12 +51,6 @@ namespace Nanite
 	using CoarseMeshStreamingHandle = int16;
 }
 
-namespace RayTracing
-{
-	using FGeometryGroupHandle = int32;
-	using GeometryGroupHandle UE_DEPRECATED(5.6, "Use FGeometryGroupHandle instead.") = FGeometryGroupHandle;
-}
-
 /** Data used to track a primitive's allocation in the volume texture atlas that stores indirect lighting. */
 class FIndirectLightingCacheAllocation
 {

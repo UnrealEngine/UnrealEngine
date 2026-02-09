@@ -44,6 +44,7 @@
 #if RHI_RAYTRACING
 #include "RayTracing/RayTracingScene.h"
 #include "RayTracing/RayTracingShaderBindingTable.h"
+#include "RayTracingGeometryManagerTypes.h"
 #endif
 #include "Nanite/Nanite.h"
 #include "Lumen/LumenViewState.h"

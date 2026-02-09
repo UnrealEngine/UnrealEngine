@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RayTracingGeometryManagerTypes.h"
 #include "Containers/DynamicRHIResourceArray.h"
 #include "RenderResource.h"
 #include "RHI.h"
@@ -11,8 +12,6 @@ class FRHICommandListBase;
 
 namespace RayTracing
 {
-	using FGeometryGroupHandle = int32;
-
 	RENDERCORE_API bool ShouldForceRuntimeBLAS();
 }
 
@@ -58,7 +57,7 @@ public:
 		return RayTracingGeometryRHI;
 	}
 
-	RayTracing::FGeometryGroupHandle GroupHandle = INDEX_NONE;
+	RayTracing::FGeometryGroupHandle GroupHandle;
 
 	/** LOD of the mesh associated with this ray tracing geometry object (-1 if unknown) */
 	int8 LODIndex = -1;
@@ -167,16 +166,19 @@ public:
 	RENDERCORE_API virtual void InitResource(FRHICommandListBase& RHICmdList) override;
 	RENDERCORE_API virtual void ReleaseResource() override;
 
-	int32 GetGeometryHandle() const { return RayTracingGeometryHandle; }
+	RayTracing::FGeometryHandle GetGeometryHandle() const { return RayTracingGeometryHandle; }
+
 protected:
 	RENDERCORE_API void RemoveBuildRequest();
 
 	FRayTracingGeometryRHIRef RayTracingGeometryRHI;
 
-	friend class FRayTracingGeometryManager;
 	EGeometryStateFlags GeometryState = EGeometryStateFlags::Invalid;
-	int32 RayTracingBuildRequestIndex = INDEX_NONE;
-	int32 RayTracingGeometryHandle = INDEX_NONE; // Only valid when ray tracing is dynamic
+
+	RayTracing::FBuildRequestHandle RayTracingBuildRequestIndex;
+	RayTracing::FGeometryHandle RayTracingGeometryHandle; // Only valid when ray tracing is dynamic
+
+	friend class FRayTracingGeometryManager;
 #endif
 };
 

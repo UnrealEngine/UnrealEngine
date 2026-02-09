@@ -137,8 +137,8 @@ void FRayTracingGeometry::Evict()
 	EnumAddFlags(GeometryState, EGeometryStateFlags::Evicted);
 	
 	GRayTracingGeometryManager->RefreshRegisteredGeometry(RayTracingGeometryHandle);
-	
-	if (GroupHandle != INDEX_NONE)
+
+	if (!GroupHandle.IsNull())
 	{
 		GRayTracingGeometryManager->RequestUpdateCachedRenderState(GroupHandle);
 	}
@@ -266,7 +266,6 @@ void FRayTracingGeometry::RemoveBuildRequest()
 	if (HasPendingBuildRequest())
 	{
 		GRayTracingGeometryManager->RemoveBuildRequest(RayTracingBuildRequestIndex);
-		RayTracingBuildRequestIndex = INDEX_NONE;
 	}
 }
 
@@ -276,7 +275,7 @@ void FRayTracingGeometry::InitResource(FRHICommandListBase& RHICmdList)
 
 	FRenderResource::InitResource(RHICmdList);
 
-	if (RayTracingGeometryHandle == INDEX_NONE)
+	if (RayTracingGeometryHandle.IsNull())
 	{
 		RayTracingGeometryHandle = GRayTracingGeometryManager->RegisterRayTracingGeometry(this);
 	}
@@ -286,10 +285,10 @@ void FRayTracingGeometry::ReleaseResource()
 {
 	ensureMsgf(IsRayTracingAllowed() || !IsInitialized(), TEXT("FRayTracingGeometry (%s) should only be initialized when Ray Tracing is allowed."), *Initializer.DebugName.ToString());
 
-	if (RayTracingGeometryHandle != INDEX_NONE)
+	if (!RayTracingGeometryHandle.IsNull())
 	{
 		GRayTracingGeometryManager->ReleaseRayTracingGeometryHandle(RayTracingGeometryHandle);
-		RayTracingGeometryHandle = INDEX_NONE;
+		RayTracingGeometryHandle = {};
 	}
 
 	FRenderResource::ReleaseResource();
@@ -301,7 +300,7 @@ void FRayTracingGeometry::ReleaseResource()
 
 bool FRayTracingGeometry::HasPendingBuildRequest() const
 {
-	const bool bHasPendingBuildRequest = RayTracingBuildRequestIndex != INDEX_NONE;
+	const bool bHasPendingBuildRequest = !RayTracingBuildRequestIndex.IsNull();
 
 	if (bHasPendingBuildRequest)
 	{

@@ -25,6 +25,7 @@
 #include "MeshDrawCommandStatsDefines.h"
 #include "InstanceDataTypes.h"
 #include "PSOPrecacheFwd.h"
+#include "RayTracingGeometryManagerTypes.h"
 
 class FLightSceneInfo;
 class FLightSceneProxy;
@@ -54,14 +55,6 @@ namespace Nanite
 {
 	using CoarseMeshStreamingHandle = int16;
 }
-
-#if RHI_RAYTRACING
-namespace RayTracing
-{
-	using FGeometryGroupHandle = int32;
-	using GeometryGroupHandle UE_DEPRECATED(5.6, "Use FGeometryGroupHandle instead.") = FGeometryGroupHandle;
-}
-#endif
 
 struct FDesiredLODLevel
 {
@@ -483,7 +476,7 @@ public:
 	virtual Nanite::CoarseMeshStreamingHandle GetCoarseMeshStreamingHandle() const { return INDEX_NONE; }
 
 	/** @return The handle of the ray tracing geometry group used by this primitive */
-	virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const { return INDEX_NONE; }
+	virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const { return {}; }
 
 	/** @return The handle of the ray tracing geometry group used by this primitive */
 	ENGINE_API ERayTracingProxyType GetRayTracingProxyType() const;

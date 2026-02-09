@@ -682,7 +682,7 @@ void FSkeletalMeshRenderData::ReleaseResources()
 				[this]
 				{
 					GRayTracingGeometryManager->ReleaseRayTracingGeometryGroup(RayTracingGeometryGroupHandle);
-					RayTracingGeometryGroupHandle = INDEX_NONE;
+					RayTracingGeometryGroupHandle = {};
 				});
 		}
 #endif

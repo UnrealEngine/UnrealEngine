@@ -47,14 +47,6 @@ class FDistanceFieldVolumeData;
 class UBodySetup;
 class USimpleConstructionScript;
 
-#if RHI_RAYTRACING
-namespace RayTracing
-{
-	using FGeometryGroupHandle = int32;
-	using GeometryGroupHandle UE_DEPRECATED(5.6, "Use FGeometryGroupHandle instead.") = FGeometryGroupHandle;
-}
-#endif
-
 /** The maximum number of static mesh LODs allowed. */
 #define MAX_STATIC_MESH_LODS 8
 
@@ -797,7 +789,7 @@ public:
 	FBoxSphereBounds Bounds;
 
 #if RHI_RAYTRACING
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
+	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 #endif
 
 	bool IsInitialized() const

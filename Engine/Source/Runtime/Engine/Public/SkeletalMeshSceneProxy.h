@@ -257,7 +257,7 @@ protected:
 	class FCardRepresentationData* CardRepresentationData = nullptr;
 
 #if RHI_RAYTRACING
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle = INDEX_NONE;
+	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 #endif
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
