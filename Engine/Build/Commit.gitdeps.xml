@@ -122772,18 +122772,14 @@
     <File Name="Engine/Source/Programs/Shared/EpicGames.Horde.Tests/Resources/TextFile.dat" Hash="33167f1c45a9864a99937ec0ef46d461ece2c787" />
     <File Name="Engine/Source/Programs/Shared/EpicGames.Horde/Protos/horde/log_rpc.proto" Hash="524a808eb5f711f0742ed1bd4d15b368485070c9" />
     <File Name="Engine/Source/Programs/Shared/EpicGames.Horde/Protos/horde/log_rpc_messages.proto" Hash="218d2c9992522a7c44306f04e55bcfead6850ea6" />
-    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/Sdk/2.9.10/linux/lib/liboo2corelinux64.so.9" Hash="0714af19dfbdf411313169cf4d199abd14a63446" />
-    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/Sdk/2.9.10/linux/oodle2_version_2.9.10" Hash="c419ed322af76b7c4211e5d1fa97bf928d09e3c1" />
-    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/Sdk/2.9.10/linuxarm/lib/liboo2corelinuxarm32.so.9" Hash="e36527870430ff9bf52f76cb702ed2d0200dbe83" />
-    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/Sdk/2.9.10/linuxarm/lib/liboo2corelinuxarm64.so.9" Hash="e5b55c75b2b7de8d6b9647394bad4510957e4e98" />
-    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/Sdk/2.9.10/linuxarm/oodle2_version_2.9.10" Hash="c419ed322af76b7c4211e5d1fa97bf928d09e3c1" />
-    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/Sdk/2.9.10/mac/lib/liboo2coremac64.2.9.10.dylib" Hash="418c2bccc1d8aea807bee27b68980467fdb0ea8c" />
-    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/Sdk/2.9.10/mac/oodle2_version_2.9.10" Hash="c419ed322af76b7c4211e5d1fa97bf928d09e3c1" />
-    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/Sdk/2.9.10/win/oodle2_version_2.9.10" Hash="c419ed322af76b7c4211e5d1fa97bf928d09e3c1" />
-    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/Sdk/2.9.10/win/redist/oo2core_9_win32.dll" Hash="b0ad8cf415a7d58684589bf0034c64e8a2b0c7b4" />
-    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/Sdk/2.9.10/win/redist/oo2core_9_win64.dll" Hash="b5120a64e2756eb99978a9ddc4fb36939a3d4cfe" />
-    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/Sdk/2.9.10/winuwp/oodle2_version_2.9.10" Hash="c419ed322af76b7c4211e5d1fa97bf928d09e3c1" />
-    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/Sdk/2.9.10/winuwp/redist/oo2core_9_winuwparm64.dll" Hash="ae709ced66b060975ec66c787c95fa44815ae3e0" />
+    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/2.9.10/runtimes/linux-arm/native/liboo2core.so" Hash="e36527870430ff9bf52f76cb702ed2d0200dbe83" />
+    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/2.9.10/runtimes/linux-arm64/native/liboo2core.so" Hash="e5b55c75b2b7de8d6b9647394bad4510957e4e98" />
+    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/2.9.10/runtimes/linux-x64/native/liboo2core.so" Hash="0714af19dfbdf411313169cf4d199abd14a63446" />
+    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/2.9.10/runtimes/osx-arm64/native/liboo2core.dylib" Hash="418c2bccc1d8aea807bee27b68980467fdb0ea8c" />
+    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/2.9.10/runtimes/osx-x64/native/liboo2core.dylib" Hash="418c2bccc1d8aea807bee27b68980467fdb0ea8c" />
+    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/2.9.10/runtimes/win-arm64/native/oo2core.dll" Hash="ae709ced66b060975ec66c787c95fa44815ae3e0" />
+    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/2.9.10/runtimes/win-x64/native/oo2core.dll" Hash="b5120a64e2756eb99978a9ddc4fb36939a3d4cfe" />
+    <File Name="Engine/Source/Programs/Shared/EpicGames.Oodle/2.9.10/runtimes/win-x86/native/oo2core.dll" Hash="b0ad8cf415a7d58684589bf0034c64e8a2b0c7b4" />
     <File Name="Engine/Source/Programs/Shared/EpicGames.Serialization.Tests/CompactBinaryObjects/ReferenceOutput" Hash="a500bce6111808120b7bae71db2e7b5bfad2aa54" />
     <File Name="Engine/Source/Programs/Shared/EpicGames.Serialization.Tests/CompactBinaryObjects/build" Hash="94e4fae579e36a3295be47086d370824177ca767" />
     <File Name="Engine/Source/Programs/Shared/EpicGames.Serialization.Tests/CompactBinaryObjects/compact_binary" Hash="846fd812f611c66d6837803b9c421d7a15aed004" />
@@ -218029,7 +218025,6 @@
     <Blob Hash="c41793f980de48aa47a0ffc9b6faa2c51f5240f4" Size="19216" PackHash="fa54e3c8a06256cad9f93779c2a5e2d2dcfa7884" PackOffset="37968" />
     <Blob Hash="c417c7c1ae94ac422928c2e7e12d850df4976a58" Size="226733" PackHash="b0ec3ab1ad94007a77565fa89ca6ca66481a4c51" PackOffset="1447782" />
     <Blob Hash="c418e73ac0e42e4514b70b329cc7f384ce020836" Size="288" PackHash="87f9081b839dd50b50677f943504b49c75f21983" PackOffset="1415032" />
-    <Blob Hash="c419ed322af76b7c4211e5d1fa97bf928d09e3c1" Size="8" PackHash="3a943e31d6f325baf41585eadb4f4c2b4dbdc986" PackOffset="2097151" />
     <Blob Hash="c419fc7ffd46d54bcff0ce67b0271a15a3909649" Size="33080" PackHash="1717a935fa2caf8a9ea22cccd053cc525588623e" PackOffset="62024" />
     <Blob Hash="c41ab7e44c4828b293407456edcd665674ff3a1c" Size="7312" PackHash="eb9008b94edcf43877a73a16bcab3a1aa5b5f5dc" PackOffset="615714" />
     <Blob Hash="c41bfc5039ebfc9d074c620408ec3c5d70b7a9c6" Size="2510" PackHash="4d949c48d23f1f7e7620e0179e1fd360f2efc6e9" PackOffset="149306" />
