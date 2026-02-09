@@ -17,7 +17,6 @@
 
 #define LOCTEXT_NAMESPACE "OpenColorIOConfigurationCustomization"
 
-
 void FOpenColorIOConfigurationCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	TArray<TWeakObjectPtr<UObject>> Objects;
@@ -28,22 +27,21 @@ void FOpenColorIOConfigurationCustomization::CustomizeDetails(IDetailLayoutBuild
 		return;
 	}
 
-	ConfigTypes.Reset();
-	ConfigTypes.Add(MakeShared<FString>(TEXT("default")));
-	ConfigTypes.Add(MakeShared<FString>(TEXT("cg-config-latest")));
-	ConfigTypes.Add(MakeShared<FString>(TEXT("studio-config-latest")));
-
 	if (UOpenColorIOConfiguration* OpenColorIOConfig = Cast<UOpenColorIOConfiguration>(Objects[0].Get()))
 	{
 		if (FOpenColorIOWrapperConfig* Wrapper = OpenColorIOConfig->GetConfigWrapper())
 		{
-			TArray<FString> ConfigNames = Wrapper->GetBuiltInConfigNames();
-
-			for (const FString& Name : ConfigNames)
-			{
-				ConfigTypes.Add(MakeShared<FString>(Name));
-			}
+			constexpr bool bRecommendedOnly = false;
+			constexpr bool bShortenUIName = true;
+			CachedConfigNamePairs = Wrapper->GetBuiltInConfigNames(bRecommendedOnly, bShortenUIName);
 		}
+	}
+	
+	ConfigTypes.Reset(CachedConfigNamePairs.Num());
+
+	for (const TPair<FString, FString>& Pair : CachedConfigNamePairs)
+	{
+		ConfigTypes.Add(MakeShared<FString>(Pair.Value));
 	}
 
 	ConfigTypes.Add(MakeShared<FString>(TEXT("External File")));
@@ -148,12 +146,20 @@ void FOpenColorIOConfigurationCustomization::OnConfigTypeChanged(TSharedPtr<FStr
 
 				if (InValue->Equals(*ConfigTypes.Last()))
 				{
+					// If external file, we clear the path
 					NewFilePath.FilePath = TEXT("");
 				}
 				else
 				{
-					NewFilePath.FilePath = *InValue;
-					NewFilePath.FilePath.InsertAt(0, TEXT("ocio://"));
+					for (const TPair<FString, FString>& Pair : CachedConfigNamePairs)
+					{
+						if (InValue->Equals(Pair.Value))
+						{
+							NewFilePath.FilePath = Pair.Key;
+							NewFilePath.FilePath.InsertAt(0, TEXT("ocio://"));
+							break;
+						}
+					}
 				}
 
 				FString TextValue;
@@ -183,18 +189,21 @@ void FOpenColorIOConfigurationCustomization::OnConfigurationFileChanged()
 
 		if (CurrentFilePath != nullptr)
 		{
-			FString CurrentType = CurrentFilePath->FilePath;
-			CurrentType.RemoveFromStart(TEXT("ocio://"));
+			FString ResolvedPath = FOpenColorIOWrapperConfig::ResolveConfigPath(*CurrentFilePath->FilePath);
+			ResolvedPath.RemoveFromStart(TEXT("ocio://"));
 
-			const TSharedPtr<FString>* FoundType = ConfigTypes.FindByPredicate([&CurrentType](const TSharedPtr<FString>& InValue) -> bool
-				{
-					return InValue.IsValid() ? InValue->Equals(CurrentType) : false;
-				});
-
-			if (FoundType)
+			if (const FString* UIName = CachedConfigNamePairs.Find(ResolvedPath))
 			{
-				CurrentConfigType = *FoundType;
-				bUpdated = true;
+				const TSharedPtr<FString>* FoundType = ConfigTypes.FindByPredicate([UIName](const TSharedPtr<FString>& InValue) -> bool
+					{
+						return InValue.IsValid() ? InValue->Equals(*UIName) : false;
+					});
+
+				if (FoundType)
+				{
+					CurrentConfigType = *FoundType;
+					bUpdated = true;
+				}
 			}
 		}
 	}

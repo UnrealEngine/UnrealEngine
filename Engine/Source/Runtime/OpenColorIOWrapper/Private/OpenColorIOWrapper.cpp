@@ -436,25 +436,39 @@ FString FOpenColorIOWrapperConfig::GetDebugString() const
 	return DebugStringBuilder.ToString();
 }
 
-TArray<FString> FOpenColorIOWrapperConfig::GetBuiltInConfigNames(bool bRecommendedOnly) const
+TMap<FString, FString> FOpenColorIOWrapperConfig::GetBuiltInConfigNames(bool bRecommendedOnly, bool bShortenUIName) const
 {
-	TArray<FString> Names;
-
+	TMap<FString, FString> Names;
+	
 	const OCIO_NAMESPACE::BuiltinConfigRegistry& Registry = OCIO_NAMESPACE::BuiltinConfigRegistry::Get();
+	const int32 NumBuiltIns = Registry.getNumBuiltinConfigs();
+	Names.Reserve(NumBuiltIns);
 
-	for (size_t Index = 0; Index < Registry.getNumBuiltinConfigs(); ++Index)
-	{
-		const ANSICHAR* Name = Registry.getBuiltinConfigName(Index);
-		
+	for (size_t Index = 0; Index < NumBuiltIns; ++Index)
+	{		
 		if (bRecommendedOnly && !Registry.isBuiltinConfigRecommended(Index))
 		{
 			continue;
 		}
 
-		Names.Add(Name);
+		const ANSICHAR* Name = Registry.getBuiltinConfigName(Index);
+		FString UIName = Registry.getBuiltinConfigUIName(Index);
+		
+		if (bShortenUIName)
+		{
+			UIName.RemoveFromStart(TEXT("Academy Color Encoding System - "));
+		}
+
+		Names.Emplace(Name, MoveTemp(UIName));
 	}
 
+
 	return Names;
+}
+
+FString FOpenColorIOWrapperConfig::ResolveConfigPath(const TCHAR* InOriginalPath) noexcept
+{
+	return OCIO_NAMESPACE::ResolveConfigPath(TCHAR_TO_ANSI(InOriginalPath));
 }
 
 

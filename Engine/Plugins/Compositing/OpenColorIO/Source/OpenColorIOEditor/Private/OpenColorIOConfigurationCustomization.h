@@ -38,6 +38,9 @@ private:
 	/** Get the current config type label. */
 	FText GetCurrentConfigTypeLabel() const;
 
+	/** Cached OpenColorIO built-in name/UI-name pairs. */
+	TMap<FString, FString> CachedConfigNamePairs;
+
 	/** List of available config types */
 	TArray<TSharedPtr<FString>> ConfigTypes;
 

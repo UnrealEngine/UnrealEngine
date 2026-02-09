@@ -120,8 +120,11 @@ public:
 	/** Returns a config debug string. */
 	OPENCOLORIOWRAPPER_API FString GetDebugString() const;
 
-	/** Returns all the available built-in config names. */
-	OPENCOLORIOWRAPPER_API TArray<FString> GetBuiltInConfigNames(bool bRecommendedOnly = false) const;
+	/** Returns all the available built-in config name/UI name pairs. */
+	OPENCOLORIOWRAPPER_API TMap<FString, FString> GetBuiltInConfigNames(bool bRecommendedOnly, bool bShortenUIName) const;
+
+	/** Make a config path forward-compatible by replacing special built-in config names with the current name. */
+	OPENCOLORIOWRAPPER_API static FString ResolveConfigPath(const TCHAR* InOriginalPath) noexcept;
 
 protected:
 
