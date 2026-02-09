@@ -111,6 +111,7 @@ public:
 #endif
 
 #if METAL_USE_METAL_SHADER_CONVERTER
+	void CacheHeapResidency(MTL::Heap* InHeap, EMetalShaderStages const Frequency);
 	void CacheOrSkipResourceResidencyUpdate(MTL::Resource* InResource, EMetalShaderStages const Frequency, bool bReadOnly, bool bForceUseResource = false);
 	
     void IRMakeSRVResident(EMetalShaderStages const Frequency, FMetalShaderResourceView* SRV);
@@ -126,6 +127,9 @@ public:
 	 * @param Size Size in bytes
 	 */
 	FMetalBufferPtr IRSideUploadToBuffer(void const* Content, uint64 Size);
+	
+	template<EMetalShaderStages Frequency, MTL::FunctionType FunctionType>
+	void FlushUsedResources(FMetalCommandEncoder* Encoder);
 	
     template<class ShaderType, EMetalShaderStages Frequency, MTL::FunctionType FunctionType>
     void IRBindResourcesToEncoder(ShaderType Shader, FMetalCommandEncoder* Encoder);
@@ -156,8 +160,10 @@ public:
 	void SetShaderBufferDirty(EMetalShaderStages const Frequency, NS::UInteger const Index);
 	void SetRenderStoreActions(FMetalCommandEncoder& CommandEncoder, bool const bConditionalSwitch = false);
 	void SetRenderState(FMetalCommandEncoder& CommandEncoder);
-	void CommitRenderResources(FMetalCommandEncoder* Raster);
+	
+	void CommitRenderResources(FMetalCommandEncoder* Raster);	
 	void CommitComputeResources(FMetalCommandEncoder* Compute);
+
 	void CommitResourceTable(EMetalShaderStages const Frequency, MTL::FunctionType const Type, FMetalCommandEncoder& CommandEncoder);
 	void StartRenderPass(const FRHIRenderPassInfo& Info, FMetalQueryBufferRef QueryBuffer, MTL::RenderPassDescriptor* InDesc, bool bInIsParallelContext);
 	void EndRenderPass();

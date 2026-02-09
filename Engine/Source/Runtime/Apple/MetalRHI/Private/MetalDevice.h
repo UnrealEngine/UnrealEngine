@@ -95,8 +95,9 @@ enum class EMetalShaderValidationType
 };
 
 class FMetalBindlessDescriptorManager;
-
+class FMetalStaticSamplers;
 class FMetalRayTracingCompactionRequestHandler;
+class FMetalRayTracingPipelineCache;
 
 class FMetalDevice
 {
@@ -148,6 +149,11 @@ public:
     {
         return BindlessDescriptorManager;
     }
+	
+	FMetalStaticSamplers* GetStaticSamplers()
+	{
+		return StaticSamplers;
+	}
 #endif
 	
 #if METAL_DEBUG_OPTIONS
@@ -248,11 +254,13 @@ private:
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
     /** Bindless Descriptor Heaps manager. */
     FMetalBindlessDescriptorManager* BindlessDescriptorManager;
+	FMetalStaticSamplers* StaticSamplers;
 #endif
 
 #if METAL_RHI_RAYTRACING
 	FMetalRayTracingCompactionRequestHandler* RayTracingCompactionRequestHandler;
-
+	FMetalRayTracingPipelineCache* RayTracingPipelineCache;
+	
 	void InitializeRayTracing();
 	void CleanUpRayTracing();
 	
@@ -260,6 +268,7 @@ public:
 	void UpdateRayTracing(FMetalRHICommandContext& Context);
 
 	inline FMetalRayTracingCompactionRequestHandler* GetRayTracingCompactionRequestHandler() const { return RayTracingCompactionRequestHandler; }
+	inline FMetalRayTracingPipelineCache* GetRayTracingPipelineCache() const { return RayTracingPipelineCache; }
 	
 	// Dummy Index buffer used when creating descriptors
 	FMetalBufferPtr DummyIndexBuffer;

@@ -114,6 +114,18 @@ public:
 	void FlushPendingDescriptorUpdates(FMetalRHICommandContext& Context, const FMetalPendingDescriptorUpdates& PendingDescriptorUpdates);
     void BindDescriptorHeapsToEncoder(FMetalCommandEncoder* Encoder, MTL::FunctionType FunctionType, EMetalShaderStages Frequency);
 
+	FMetalRHIBuffer* GetStandardResourceHeap() 
+	{
+		check(StandardResources.GetHeap());
+		return StandardResources.GetHeap();
+	}
+	
+	FMetalRHIBuffer* GetSamplerResourceHeap() 
+	{
+		check(SamplerResources.GetHeap());
+		return SamplerResources.GetHeap();
+	}
+	
 	bool IsSupported() const
 	{
 		return bIsSupported;

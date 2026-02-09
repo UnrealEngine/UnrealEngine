@@ -11,11 +11,6 @@
 #include "RHIFeatureLevel.h"
 #include "RHIShaderPlatform.h"
 
-//
-#ifndef UE_METAL_USE_METAL_SHADER_CONVERTER
-#define UE_METAL_USE_METAL_SHADER_CONVERTER PLATFORM_SUPPORTS_BINDLESS_RENDERING
-#endif // UE_METAL_USE_METAL_SHADER_CONVERTER
-
 // IOS and TVOS use the mobile toolchain.
 enum EAppleSDKType
 {

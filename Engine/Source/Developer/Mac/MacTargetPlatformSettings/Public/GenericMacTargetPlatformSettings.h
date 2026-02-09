@@ -117,11 +117,6 @@ public:
 
 #endif //WITH_ENGINE
 
-	static FORCEINLINE bool SupportsRayTracing()
-	{
-		return true;
-	}
-
 	virtual bool UsesRayTracing() const override
 	{
 		bool bEnableRayTracing = false;
@@ -129,10 +124,15 @@ public:
 	 
 		return bEnableRayTracing;
 	}
-
+	
 	virtual ERayTracingRuntimeMode GetRayTracingMode() const override
 	{
-		return UsesRayTracing() ? ERayTracingRuntimeMode::Inline : ERayTracingRuntimeMode::Disabled;
+		if (!TTargetPlatformSettingsBase<TProperties>::UsesRayTracing())
+		{
+			return ERayTracingRuntimeMode::Disabled;
+		}
+
+		return TTargetPlatformSettingsBase<TProperties>::ParseRuntimeRayTracingMode(TEXT("/Script/MacTargetPlatform.MacTargetSettings"));
 	}
 
 	//~ End ITargetPlatform Interface

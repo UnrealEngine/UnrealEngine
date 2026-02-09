@@ -512,6 +512,7 @@ public:
 	 */
 	void SetComputePipelineState(FMetalShaderPipelinePtr State);
 
+	void SetComputePipelineState(MTL::ComputePipelineState* State);
 #pragma mark - Public Ring-Buffer Accessor -
 	
 	/*

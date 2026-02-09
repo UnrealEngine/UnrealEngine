@@ -140,6 +140,10 @@ public:
 	}
 	
 	void SetIndirectArgumentBuffer(FMetalBufferPtr IndirectArgs);
+	void SetHitContributionsBuffer(FMetalBufferPtr InHitContributionsBuffer)
+	{
+		HitContributionsBuffer = InHitContributionsBuffer;
+	}
 	
 	FMetalBufferPtr GetIndirectArgumentBuffer()
 	{
@@ -151,11 +155,17 @@ public:
 		return AccelerationStructure;
 	}
 	
+	FMetalBufferPtr GetHitContributionsBuffer()
+	{
+		return HitContributionsBuffer;
+	}
+	
 private:
 	MTLAccelerationStructurePtr AccelerationStructure; 
 	uint32_t Size;
 	
 	FMetalBufferPtr IndirectArgumentBuffer;
+	FMetalBufferPtr HitContributionsBuffer;
 };
 #endif
 
@@ -652,6 +662,8 @@ class FMetalSuballocatedUniformBuffer;
 class FMetalRayTracingScene;
 class FMetalRayTracingGeometry;
 class FMetalRayTracingShaderBindingTable;
+class FMetalRayTracingPipelineState;
+class FMetalRayShader;
 #endif // METAL_RHI_RAYTRACING
 #if PLATFORM_SUPPORTS_MESH_SHADERS
 class FMetalMeshShader;
@@ -757,5 +769,15 @@ template<>
 struct TMetalResourceTraits<FRHIShaderBindingTable>
 {
 	typedef FMetalRayTracingShaderBindingTable TConcreteType;
+};
+template<>
+struct TMetalResourceTraits<FRHIRayTracingShader>
+{
+	typedef FMetalRayShader TConcreteType;
+};
+template<>
+struct TMetalResourceTraits<FRHIRayTracingPipelineState>
+{
+	typedef FMetalRayTracingPipelineState TConcreteType;
 };
 #endif // METAL_RHI_RAYTRACING

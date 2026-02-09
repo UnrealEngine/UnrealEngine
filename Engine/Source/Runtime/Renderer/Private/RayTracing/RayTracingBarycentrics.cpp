@@ -43,7 +43,8 @@ class FRayTracingBarycentricsRGS : public FGlobalShader
 
 		// TODO: Check this using DDPI
 		const bool bUseNvAPITimestamp = PermutationVector.Get<FUseNvAPITimestamp>();
-		if (bUseNvAPITimestamp && IsVulkanPlatform(Parameters.Platform))
+		if (bUseNvAPITimestamp && 
+			(IsVulkanPlatform(Parameters.Platform) || IsMetalPlatform(Parameters.Platform)))
 		{
 			return false;
 		}

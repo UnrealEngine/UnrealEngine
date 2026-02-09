@@ -133,6 +133,11 @@ struct FMacPlatformProperties
 	{
 		return !IsServerOnly() && !HasEditorOnlyData();
 	}
+	
+	static constexpr UE_FORCEINLINE_HINT bool SupportsRayTracing()
+	{
+		return true;
+	}
 };
 
 #ifdef PROPERTY_HEADER_SHOULD_DEFINE_TYPE

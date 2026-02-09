@@ -18,9 +18,9 @@
 
 #pragma once
 
-#if (!defined MTL_EXTERN) && (!defined _MTL_EXTERN)
-#error This file requires Metal.h or Metal.hpp to be included before it.
-#endif
+// UE BEGIN CHANGE - Ignore in Non Unity if Metal.h is undefined
+#if (defined MTL_EXTERN) || (defined _MTL_EXTERN)
+// UE END CHANGE - Ignore in Non Unity if Metal.h is undefined
 
 #ifdef IR_RUNTIME_METALCPP
 typedef NS::Error*                          nserror_t;
@@ -70,7 +70,11 @@ extern "C" {
 #endif
 
 #define IR_MIN(a,b) ( ((a) < (b)) ? (a) : (b) )
-#define IR_INLINE       __attribute__((always_inline))
+
+// BEGIN UE Changes - Changes to include from a library
+#define IR_DLL_EXPORT   __attribute__((visibility("default")))
+#define IR_INLINE       IR_DLL_EXPORT
+// END UE Changes
 #define IR_OVERLOADABLE __attribute__((overloadable))
 
 extern const uint64_t kIRArgumentBufferBindPoint;
@@ -575,15 +579,16 @@ void IRRuntimeCalculateThreadgroupSizeForGeometry(IRRuntimePrimitiveType primiti
 #endif
 #endif
 
-
-const uint64_t kIRArgumentBufferBindPoint                   = 2;
-const uint64_t kIRArgumentBufferHullDomainBindPoint         = 3;
-const uint64_t kIRDescriptorHeapBindPoint                   = 0;
-const uint64_t kIRSamplerHeapBindPoint                      = 1;
-const uint64_t kIRArgumentBufferDrawArgumentsBindPoint      = 4;
-const uint64_t kIRArgumentBufferUniformsBindPoint           = 5;
-const uint64_t kIRVertexBufferBindPoint                     = 6;
-const uint64_t kIRStageInAttributeStartIndex                = 11;
+// BEGIN UE Changes - Changes to include from a library
+IR_DLL_EXPORT const uint64_t kIRArgumentBufferBindPoint                   = 2;
+IR_DLL_EXPORT const uint64_t kIRArgumentBufferHullDomainBindPoint         = 3;
+IR_DLL_EXPORT const uint64_t kIRDescriptorHeapBindPoint                   = 0;
+IR_DLL_EXPORT const uint64_t kIRSamplerHeapBindPoint                      = 1;
+IR_DLL_EXPORT const uint64_t kIRArgumentBufferDrawArgumentsBindPoint      = 4;
+IR_DLL_EXPORT const uint64_t kIRArgumentBufferUniformsBindPoint           = 5;
+IR_DLL_EXPORT const uint64_t kIRVertexBufferBindPoint                     = 6;
+IR_DLL_EXPORT const uint64_t kIRStageInAttributeStartIndex                = 11;
+// END UE Changes - Changes to include from a library
 
 const char* kIRIndirectTriangleIntersectionFunctionName     = "irconverter.wrapper.intersection.function.triangle";
 const char* kIRIndirectProceduralIntersectionFunctionName   = "irconverter.wrapper.intersection.function.procedural";
@@ -1888,3 +1893,7 @@ exit_stagein_function_error:
 #undef IR_MIN
 #undef IR_INLINE
 #undef IR_OVERLOADABLE
+
+// UE BEGIN CHANGE - Ignore in Non Unity if Metal.h is undefined
+#endif
+// UE END CHANGE - Ignore in Non Unity if Metal.h is undefined

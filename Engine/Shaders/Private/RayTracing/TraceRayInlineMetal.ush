@@ -16,14 +16,6 @@
 
 #define PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES 1
 
-struct FMetalHitGroupSystemParameters
-{
-	uint BindlessHitGroupSystemIndexBuffer;
-	uint BindlessHitGroupSystemVertexBuffers;
-	
-	FHitGroupSystemRootConstants RootConstants;
-};
-
 #define FRayTracingSceneMetadataRecord FMetalHitGroupSystemParameters
 
 uint GetInlineRayTracingHitGroupFirstPrimitive(
@@ -54,7 +46,7 @@ FTriangleBaseAttributes LoadInlineRayTracingTriangleAttributes(
 	const uint VertexBufferOffsetInBytes = 0; // Base offset is already applied when the buffer is bound to the hit group
 	
 	const uint IndexBufferHandle = Params.BindlessHitGroupSystemIndexBuffer;
-	const uint VertexBufferHandle = Params.BindlessHitGroupSystemVertexBuffers;
+	const uint VertexBufferHandle = Params.BindlessHitGroupSystemVertexBuffer;
 
 	ByteAddressBuffer IndexBuffer = ResourceDescriptorHeap[NonUniformResourceIndex(IndexBufferHandle)];
 	ByteAddressBuffer VertexBuffer = ResourceDescriptorHeap[NonUniformResourceIndex(VertexBufferHandle)];	

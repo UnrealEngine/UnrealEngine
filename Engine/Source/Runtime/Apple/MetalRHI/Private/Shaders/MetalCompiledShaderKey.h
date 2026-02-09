@@ -11,23 +11,20 @@
 
 struct FMetalCompiledShaderKey
 {
-	FMetalCompiledShaderKey(uint32 InCodeSize, uint32 InCodeCRC)
-		: CodeSize(InCodeSize)
-		, CodeCRC(InCodeCRC)
+	FMetalCompiledShaderKey(uint32 CodeSize, uint32 CodeCRC, bool bIsExtendedBytecode = false)
 	{
-		// VOID
+		Hash = HashCombine(HashCombine(GetTypeHash(CodeSize), GetTypeHash(CodeCRC)), bIsExtendedBytecode);
 	}
 
 	friend bool operator ==(const FMetalCompiledShaderKey& A, const FMetalCompiledShaderKey& B)
 	{
-		return A.CodeSize == B.CodeSize && A.CodeCRC == B.CodeCRC;
+		return A.Hash == B.Hash;
 	}
 
 	friend uint32 GetTypeHash(const FMetalCompiledShaderKey &Key)
 	{
-		return HashCombine(HashCombine(GetTypeHash(Key.CodeSize), GetTypeHash(Key.CodeCRC)));
+		return Key.Hash;
 	}
 
-	uint32 CodeSize;
-	uint32 CodeCRC;
+	uint32 Hash;
 };

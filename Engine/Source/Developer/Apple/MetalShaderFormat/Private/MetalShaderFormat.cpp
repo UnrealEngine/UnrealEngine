@@ -449,30 +449,34 @@ public:
 		else if (Input.ShaderFormat == NAME_SF_METAL_SM6)
 		{
 			Input.Environment.SetDefine(TEXT("METAL_SM6_PROFILE"), 1);
+			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_STATIC_SAMPLERS"), 1);	
+			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_CALLABLE_SHADERS"), true);
 		}
 
 		Input.Environment.SetDefine(TEXT("COMPILER_HLSLCC"), 2);
-#if UE_METAL_USE_METAL_SHADER_CONVERTER
 		const bool bUseMetalShaderConverter = FDataDrivenShaderPlatformInfo::GetSupportsBindless(Input.Target.GetPlatform());
 		
 		if (bUseMetalShaderConverter)
 		{
 			Input.Environment.SetDefine(TEXT("COMPILER_METAL_SHADER_CONVERTER"), 1);
 		}
-#endif
 		
-#if !UE_METAL_USE_METAL_SHADER_CONVERTER
-		if (Input.Environment.FullPrecisionInPS || (IsValidRef(Input.SharedEnvironment) && Input.SharedEnvironment->FullPrecisionInPS))
+		if (!bUseMetalShaderConverter)
 		{
-			Input.Environment.SetDefine(TEXT("FORCE_FLOATS"), (uint32)1);
+			if (Input.Environment.FullPrecisionInPS || (IsValidRef(Input.SharedEnvironment) && Input.SharedEnvironment->FullPrecisionInPS))
+			{
+				Input.Environment.SetDefine(TEXT("FORCE_FLOATS"), (uint32)1);
+			}
 		}
-#else
-		// We can use 16bits types with Msc (since we do not use the frontend).
-		if (Input.Environment.CompilerFlags.Contains(CFLAG_AllowRealTypes))
+		else
 		{
-			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_REAL_TYPES"), 1);
+			// We can use 16bits types with Msc (since we do not use the frontend).
+			if (Input.Environment.CompilerFlags.Contains(CFLAG_AllowRealTypes))
+			{
+				Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_REAL_TYPES"), 1);
+			}
 		}
-#endif
+		
 		if (Input.Environment.CompilerFlags.Contains(CFLAG_AvoidFlowControl)
 			|| Input.Environment.CompilerFlags.Contains(CFLAG_PreferFlowControl))
 		{

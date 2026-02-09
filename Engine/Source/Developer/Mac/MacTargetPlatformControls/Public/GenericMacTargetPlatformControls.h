@@ -127,11 +127,6 @@ public:
 		return TProperties::GetVariantPriority();
 	}
 
-	static FORCEINLINE bool SupportsRayTracing()
-	{
-		return true;
-	}
-
 	//~ End ITargetPlatform Interface
 
 private:

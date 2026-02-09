@@ -105,10 +105,16 @@ void FMetalTransitionData::EndResourceTransitions(FMetalCommandEncoder& CurrentE
 				}
 				break;
 			}
-
+			case FRHITransitionInfo::EType::BVH:
+			{
+				// TODO: Carl - Metal 4
+				break;
+			}
 			default:
+			{
 				checkNoEntry();
 				break;
+			}
 		}
 	}
 }

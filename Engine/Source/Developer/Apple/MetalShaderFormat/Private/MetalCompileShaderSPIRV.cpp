@@ -31,15 +31,14 @@ extern void BuildMetalShaderOutput(
 	uint32 InvariantBuffers,
 	uint32 TypedUAVs,
 	uint32 ConstantBuffers,
-	bool bAllowFastIntriniscs
-#if UE_METAL_USE_METAL_SHADER_CONVERTER
-	, uint32 NumCBVs,
+	bool bAllowFastIntriniscs,
+	uint32 NumCBVs,
 	uint32 OutputSizeVS,
 	uint32 MaxInputPrimitivesPerMeshThreadgroupGS,
 	const bool bUsesDiscard,
 	char const* ShaderReflectionJSON,
-	FMetalShaderBytecode const& CompiledShaderBytecode
-#endif
+	FMetalShaderBytecode const& CompiledShaderBytecode,
+	FMetalBindlessShaderInfo* ShaderInfo
 );
 
 static void Patch16bitInHlslSource(const FShaderCompilerInput& Input, FAnsiString& SourceData)
@@ -1365,11 +1364,29 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 	if (Result != 0)
 	{
 		Output.Target = Input.Target;
-		BuildMetalShaderOutput(Output, Input, ShaderParameterParser, MetalSource.c_str(), MetalSource.length(), CRCLen, CRC, VersionEnum, *Standard, *MinOSVersion, Output.Errors, OutputData.TypedBuffers, OutputData.InvariantBuffers, OutputData.TypedUAVs, OutputData.ConstantBuffers, bAllowFastIntrinsics
-#if UE_METAL_USE_METAL_SHADER_CONVERTER
-		  , 0, 0, 0, false, nullptr, FMetalShaderBytecode()
-#endif
-		);
+		BuildMetalShaderOutput(Output,
+			Input,
+			ShaderParameterParser,
+			MetalSource.c_str(),
+			MetalSource.length(),
+			CRCLen,
+			CRC,
+			VersionEnum,
+			*Standard,
+			*MinOSVersion,
+			Output.Errors,
+			OutputData.TypedBuffers,
+			OutputData.InvariantBuffers,
+			OutputData.TypedUAVs, 
+			OutputData.ConstantBuffers,
+			bAllowFastIntrinsics,
+			0,
+			0,
+			0,
+			false,
+			nullptr,
+			FMetalShaderBytecode(),
+			nullptr);
 	}
 	else
 	{

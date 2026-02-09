@@ -20,7 +20,8 @@ public class MetalShaderFormat : ModuleRules
 				"HlslParser",
 				"ShaderPreprocessor",
 				"FileUtilities",
-				"RHI"
+				"RHI",
+				"Shaders"
 			}
 			);
 

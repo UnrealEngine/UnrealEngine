@@ -70,10 +70,9 @@ FAmplificationShaderRHIRef FMetalDynamicRHI::RHICreateAmplificationShader(TArray
 #if METAL_RHI_RAYTRACING
 FRayTracingShaderRHIRef FMetalDynamicRHI::RHICreateRayTracingShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency)
 {
-	switch (ShaderFrequency)
-    {
-		default: checkNoEntry(); return nullptr;
-	}
+	MTL_SCOPED_AUTORELEASE_POOL;
+	
+	return new FMetalRayShader(*Device, Code, ShaderFrequency);
 }
 #endif // METAL_RHI_RAYTRACING
 

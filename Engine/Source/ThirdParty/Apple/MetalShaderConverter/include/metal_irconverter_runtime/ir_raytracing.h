@@ -18,6 +18,10 @@
 
 #pragma once
 
+// UE BEGIN CHANGE - Ignore in Non Unity if Metal.h is undefined
+#if (defined MTL_EXTERN) || (defined _MTL_EXTERN)
+// UE END CHANGE - Ignore in Non Unity if Metal.h is undefined
+
 #ifndef __METAL_VERSION__
     #ifdef __cplusplus
         #include <cstdint>
@@ -229,8 +233,10 @@ void IRShaderIdentifierInitWithCustomIntersection(IRShaderIdentifier* identifier
 
 #ifdef IR_PRIVATE_IMPLEMENTATION
         
-const char* kIRRayDispatchIndirectionKernelName = "RaygenIndirection";
-const uint64_t kIRRayDispatchArgumentsBindPoint = 3;
+// BEGIN UE Changes - Changes to include from a library
+IR_DLL_EXPORT const char* kIRRayDispatchIndirectionKernelName = "RaygenIndirection";
+IR_DLL_EXPORT const uint64_t kIRRayDispatchArgumentsBindPoint = 3;
+// END UE Changes - Changes to include from a library		
 
 IR_INLINE
 void IRShaderIdentifierInit(IRShaderIdentifier* identifier, uint64_t shaderHandle) IR_OVERLOADABLE
@@ -302,3 +308,7 @@ void IRRaytracingSetAccelerationStructure(uint8_t* headerBuffer,
 #undef RaygenFunctionPointerTable
 #undef IFT
 #undef IR_CONSTANT_PTR
+
+// UE BEGIN CHANGE - Ignore in Non Unity if Metal.h is undefined
+#endif
+// UE END CHANGE - Ignore in Non Unity if Metal.h is underined

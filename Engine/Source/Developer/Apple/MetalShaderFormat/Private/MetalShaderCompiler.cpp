@@ -252,15 +252,14 @@ void BuildMetalShaderOutput(
 	uint32 InvariantBuffers,
 	uint32 TypedUAVs,
 	uint32 ConstantBuffers,
-	bool bAllowFastIntriniscs
-#if UE_METAL_USE_METAL_SHADER_CONVERTER
-    , uint32 NumCBVs,
+	bool bAllowFastIntriniscs,
+	uint32 NumCBVs,
     uint32 OutputSizeVS,
     uint32 MaxInputPrimitivesPerMeshThreadgroupGS,
     const bool bUsesDiscard,
     char const* ShaderReflectionJSON,
-    FMetalShaderBytecode const& CompiledShaderBytecode
-#endif
+    FMetalShaderBytecode const& CompiledShaderBytecode,
+	FMetalBindlessShaderInfo* ShaderInfo = nullptr
 	)
 {
 	ShaderOutput.bSucceeded = false;
@@ -421,9 +420,7 @@ void BuildMetalShaderOutput(
 	}
 
 	bool bUseMetalShaderConverter = false;
-#if UE_METAL_USE_METAL_SHADER_CONVERTER
 	bUseMetalShaderConverter = bBindlessEnabled;
-#endif
 	
 	// Packed Uniform Buffers
 	TMap<int, TMap<CrossCompiler::EPackedTypeName, uint16> > PackedUniformBuffersSize;
@@ -526,7 +523,6 @@ void BuildMetalShaderOutput(
 		HandleReflectedShaderSampler(SamplerState.Name, SamplerState.Index, SamplerMap[SamplerState.Name], ShaderOutput);
 	}
 
-#if UE_METAL_USE_METAL_SHADER_CONVERTER
     if (bUseMetalShaderConverter)
     {
 #if PLATFORM_MAC || PLATFORM_WINDOWS
@@ -545,7 +541,6 @@ void BuildMetalShaderOutput(
         if (Frequency == SF_Vertex)
         {
             Header.Bindings.IRConverterReflectionJSON = FString(ShaderReflectionJSON);
-			IRShaderReflectionReleaseString(ShaderReflectionJSON);
 			check(ShaderReflectionJSON && Header.Bindings.IRConverterReflectionJSON.Len() > 0);
         }
         else
@@ -553,6 +548,11 @@ void BuildMetalShaderOutput(
             Header.Bindings.IRConverterReflectionJSON = TEXT("");
         }
 
+		if(ShaderReflectionJSON)
+		{
+			IRShaderReflectionReleaseString(ShaderReflectionJSON);
+		}
+		
         Header.Bindings.RSNumCBVs = NumCBVs;
         Header.Bindings.OutputSizeVS = OutputSizeVS;
 		if (bUsesDiscard)
@@ -584,16 +584,10 @@ void BuildMetalShaderOutput(
 		UE_LOG(LogMetalShaderCompiler, Fatal, TEXT("Attempting to build using MSC on unsupported platform"));
 #endif
     }
-#endif
 
 	Header.NumThreadsX = CCHeader.NumThreads[0];
 	Header.NumThreadsY = CCHeader.NumThreads[1];
 	Header.NumThreadsZ = CCHeader.NumThreads[2];
-	
-	if (Frequency == SF_Compute)
-	{
-		Header.RayTracing.InstanceIndexBuffer = CCHeader.RayTracingInstanceIndexBuffer;
-	}
 
 	Header.SideTable = CCHeader.SideTable;
 	Header.Bindings.ArgumentBufferMasks = CCHeader.ArgumentBuffers;
@@ -603,12 +597,43 @@ void BuildMetalShaderOutput(
 		Header.Bindings.ArgumentBuffers |= (1 << Pair.Key);
 	}
 	
+	if (ShaderInput.IsRayTracingShader())
+	{
+		uint32 RayTracingPayloadType = 0;
+		uint32 RayTracingPayloadSize = 0;
+
+		bool bArgFound = ShaderInput.Environment.GetCompileArgument(TEXT("RT_PAYLOAD_TYPE"), RayTracingPayloadType);
+		checkf(bArgFound, TEXT("Ray tracing shaders must provide a payload type as this information is required for offline RTPSO compilation. Check that FShaderType::ModifyCompilationEnvironment correctly set this value."));
+		bArgFound = ShaderInput.Environment.GetCompileArgument(TEXT("RT_PAYLOAD_MAX_SIZE"), RayTracingPayloadSize);
+		checkf(bArgFound, TEXT("Ray tracing shaders must provide a payload size as this information is required for offline RTPSO compilation. Check that FShaderType::ModifyCompilationEnvironment correctly set this value."));
+
+		check(RayTracingPayloadType != 0);
+		checkf((FMath::CountBits(RayTracingPayloadType) == 1 && (Header.Frequency == SF_RayHitGroup || Header.Frequency == SF_RayMiss || Header.Frequency == SF_RayCallable)) ||
+				(FMath::CountBits(RayTracingPayloadType) >= 1 && (Header.Frequency == SF_RayGen)),
+				TEXT("Ray Tracing Shader has %d bits set, which is not the expected count for shader frequency %d"), FMath::CountBits(RayTracingPayloadType), int(Header.Frequency)
+		);
+
+		Header.RayTracing.PayloadType = RayTracingPayloadType;
+		Header.RayTracing.PayloadSize = RayTracingPayloadSize;
+		Header.RayTracing.DefaultBytecodeStage = ShaderInfo->DefaultBytecodeShaderStage;
+		Header.RayTracing.ExtendedBytecodeStage = ShaderInfo->ExtendedBytecodeShaderStage;
+		Header.RayTracing.EntryPoint = ShaderInfo->UniqueEntryPointName;
+		Header.RayTracing.AnyHitEntryPoint = ShaderInfo->UniqueRayAnyHitEntryPoint;
+		Header.RayTracing.IntersectionEntryPoint = ShaderInfo->UniqueRayIntersectionEntryPoint;
+		Header.RayTracing.GlobalRootParams = ShaderInfo->GlobalRootParams;
+		Header.RayTracing.LocalRootParams = ShaderInfo->LocalRootParams;
+	}
+	
 	// Build the SRT for this shader.
 	{
 		// Build the generic SRT for this shader.
 		FShaderCompilerResourceTable GenericSRT;
 		BuildResourceTableMapping(ShaderInput.Environment.ResourceTableMap, ShaderInput.Environment.UniformBufferMap, UsedUniformBufferSlots, ShaderOutput.ParameterMap, GenericSRT);
-		CullGlobalUniformBuffers(ShaderInput.Environment.UniformBufferMap, ShaderOutput.ParameterMap);
+		
+		if (ShaderInput.Target.Frequency != SF_RayGen)
+		{
+			CullGlobalUniformBuffers(ShaderInput.Environment.UniformBufferMap, ShaderOutput.ParameterMap);
+		}
 
 		UE::ShaderCompilerCommon::BuildShaderResourceTable(GenericSRT, SRT);
 
@@ -682,6 +707,7 @@ void BuildMetalShaderOutput(
 		
 		bool bDebugInfoSucceded = false;
 		FMetalShaderBytecode Bytecode;
+		FMetalShaderBytecode ExtendedBytecode;
 		FMetalShaderDebugInfo DebugCode;
 		
 		FString HashedName = FString::Printf(TEXT("%u_%u"), SourceCRCLen, SourceCRC);
@@ -707,20 +733,24 @@ void BuildMetalShaderOutput(
 			Error->ErrorLineString = TEXT("0");
 			Error->StrippedErrorMessage = FString(Message);
 		}
-#if UE_METAL_USE_METAL_SHADER_CONVERTER
 		else if (bUseMetalShaderConverter)
         {
             // The base name (which is <temp>/CRCHash_Length)
             FString BaseFileName = FPaths::Combine(TempDir, HashedName);
             FString MetalFileName = BaseFileName + FMetalCompilerToolchain::MetalExtention;
 
+			check(ShaderInfo);
+			
             Bytecode.NativePath = MetalFileName;
-            Bytecode.ObjectFile = CompiledShaderBytecode.ObjectFile;
-            Bytecode.OutputFile = CompiledShaderBytecode.OutputFile;
+            Bytecode.ObjectFile = ShaderInfo->MetalBytecode.ObjectFile;
+            Bytecode.OutputFile = ShaderInfo->MetalBytecode.OutputFile;
+			
+			ExtendedBytecode.NativePath = MetalFileName;
+			ExtendedBytecode.ObjectFile = ShaderInfo->MetalBytecodeExtended.ObjectFile;
+			ExtendedBytecode.OutputFile = ShaderInfo->MetalBytecodeExtended.OutputFile;
 
             bSucceeded = true;
         }
-#endif
 		else
 		{
 			// Compiler available - more intermediate files will be created. 
@@ -834,6 +864,11 @@ void BuildMetalShaderOutput(
 				ShaderOutput.ShaderCode.AddOptionalData(EShaderOptionalDataKey::ObjectFile, Bytecode.ObjectFile.GetData(), Bytecode.ObjectFile.Num());
 			}
 			
+			if(ExtendedBytecode.OutputFile.Num())
+			{
+				ShaderOutput.ShaderCode.AddOptionalData(EShaderOptionalDataKey::VendorExtension, ExtendedBytecode.ObjectFile.GetData(), ExtendedBytecode.ObjectFile.Num());
+			}
+			
 			if (bDebugInfoSucceded && !ShaderInput.Environment.CompilerFlags.Contains(CFLAG_Archive) && DebugCode.CompressedData.Num())
 			{
 				ShaderOutput.ShaderCode.AddOptionalData(EShaderOptionalDataKey::CompressedDebugCode, DebugCode.CompressedData.GetData(), DebugCode.CompressedData.Num());
@@ -841,7 +876,7 @@ void BuildMetalShaderOutput(
 				ShaderOutput.ShaderCode.AddOptionalData(EShaderOptionalDataKey::UncompressedSize, (const uint8*)&DebugCode.UncompressedSize, sizeof(DebugCode.UncompressedSize));
 			}
 			
-			if (ShaderInput.Environment.CompilerFlags.Contains(CFLAG_ExtraShaderData))
+			if (ShaderInput.Environment.CompilerFlags.Contains(CFLAG_ExtraShaderData) && !ExtendedBytecode.OutputFile.Num())
 			{
 				// store data we can pickup later with ShaderCode.FindOptionalData(FShaderCodeName::Key), could be removed for shipping
 				ShaderOutput.ShaderCode.AddOptionalData(FShaderCodeName::Key, TCHAR_TO_UTF8(*ShaderInput.GenerateShaderName()));
@@ -871,12 +906,16 @@ void BuildMetalShaderOutput(
 bool PreprocessMetalShader(const FShaderCompilerInput& Input, const FShaderCompilerEnvironment& Environment, FShaderPreprocessOutput& PreprocessOutput)
 {
 	const EShaderFrequency Frequency = (EShaderFrequency)Input.Target.Frequency;
-	if (!(Frequency == SF_Vertex || Frequency == SF_Pixel || Frequency == SF_Compute
-#if UE_METAL_USE_METAL_SHADER_CONVERTER
+	if (!(Frequency == SF_Vertex 
+		  || Frequency == SF_Pixel 
+		  || Frequency == SF_Compute
           || Frequency == SF_Geometry
           || Frequency == SF_Mesh
           || Frequency == SF_Amplification
-#endif
+		  || Frequency == SF_RayGen
+		  || Frequency == SF_RayMiss
+		  || Frequency == SF_RayHitGroup
+		  || Frequency == SF_RayCallable
           ))
 	{
 		PreprocessOutput.LogError(FString::Printf(
@@ -1100,14 +1139,12 @@ void CompileMetalShader(const FShaderCompilerInput& Input, const FShaderPreproce
 		MaxUnrollLoops = 0;
 	}
 
-
-#if UE_METAL_USE_METAL_SHADER_CONVERTER
+	FMetalBindlessShaderInfo BindlessShaderInfo;
 	if (Input.IsBindlessEnabled())
 	{
-		FMetalCompileShaderMSC::DoCompileMetalShader(Input, ShaderParameterParser, Output, PreprocessedSource, VersionEnum, Semantics, MaxUnrollLoops, (EShaderFrequency)Input.Target.Frequency, bDumpDebugInfo, Standard, MinOSVersion);
+		FMetalCompileShaderMSC::DoCompileMetalShader(Input, ShaderParameterParser, Output, PreprocessedSource, VersionEnum, Semantics, MaxUnrollLoops, (EShaderFrequency)Input.Target.Frequency, bDumpDebugInfo, Standard, MinOSVersion, BindlessShaderInfo);
 	}
 	else
-#endif
 	{
 		FMetalCompileShaderSPIRV::DoCompileMetalShader(Input, ShaderParameterParser, Output, PreprocessedSource, VersionEnum, Semantics, MaxUnrollLoops, (EShaderFrequency)Input.Target.Frequency, bDumpDebugInfo, Standard, MinOSVersion);
 	}
@@ -1149,6 +1186,7 @@ bool StripShader_Metal(TArray<uint8>& Code, class FString const& DebugPath, bool
 			SourceCode.Append(SourceCodePtr, ShaderCode.GetActualShaderCodeSize() - CodeOffset);
 			
 			const ANSICHAR* ShaderSource = ShaderCode.FindOptionalData(EShaderOptionalDataKey::SourceCode);
+			
 			const size_t ShaderSourceLength = ShaderSource ? FCStringAnsi::Strlen(ShaderSource) : 0;
 			bool const bHasShaderSource = ShaderSourceLength > 0;
 			
@@ -1193,6 +1231,25 @@ bool StripShader_Metal(TArray<uint8>& Code, class FString const& DebugPath, bool
 				}
 			}
 			
+			// We store the extra code in the SourceCode section temporarily
+			static constexpr const EShaderOptionalDataKey ExtendedCodeSection = EShaderOptionalDataKey::VendorExtension;
+						
+			// Include optional shader data sections if H or I is present (to include extended source code for shaders with complex entrypoints; e.g. RT shaders).
+			int32 ExtendedCodeDataSize = -1;
+			uint8 const* ExtendedCodeArch = nullptr; 
+			
+			if(IsRayTracingShaderFrequency((EShaderFrequency)Header.Frequency))
+			{
+				ExtendedCodeArch = ShaderCode.FindOptionalDataAndSize(ExtendedCodeSection, ExtendedCodeDataSize);
+			}
+
+			if (ExtendedCodeArch && ExtendedCodeDataSize > 0)
+			{
+				Header.RayTracing.ExtendedCodeDataSize = ExtendedCodeDataSize;
+				Header.RayTracing.ExtendedCodeDataOffset = SourceCode.Num();
+				SourceCode.Append(ExtendedCodeArch, ExtendedCodeDataSize);
+			}
+
 			// Strip any optional data
 			if (bNative || ShaderCode.GetOptionalDataSize() > 0)
 			{
@@ -1263,21 +1320,72 @@ uint64 AppendShader_Metal(FString const& WorkingDir, const FSHAHash& Hash, TArra
 					Object = SourceCodePtr;
 				}
 				
+				// For archiving, we need to move the extended section to a separate object file
+				// (as cooked builds do a library lookup; rather than creating a new one from binary).
+				bool bHasExtendedObjectFile = false;
+				FString ExtendedObjFilename;
+				
+				if (Header.RayTracing.ExtendedCodeDataSize > 0)
+				{
+					ExtendedObjFilename = WorkingDir / FString::Printf(TEXT("Ex_%s_%0.8x_%0.8x.o"), *Header.RayTracing.EntryPoint, Header.SourceLen, Header.SourceCRC);
+					bHasExtendedObjectFile = IFileManager::Get().FileExists(*ExtendedObjFilename);
+					
+					const uint8* ExtendedCodeArchPtr = SourceCodePtr + Header.RayTracing.ExtendedCodeDataOffset;
+
+					check(Header.RayTracing.ExtendedCodeDataSize > 0);
+					check(ExtendedCodeArchPtr);
+
+					TArrayView<const uint8> ExtendedObjectCodeArray(ExtendedCodeArchPtr, Header.RayTracing.ExtendedCodeDataSize);
+
+					// write out shader object code source (IR) for archiving to a single library file later
+					if( FFileHelper::SaveArrayToFile(ExtendedObjectCodeArray, *ExtendedObjFilename) )
+					{
+						bHasExtendedObjectFile = true;
+					}
+				}
+				
 				TArrayView<const uint8> ObjectCodeArray(Object, ObjectCodeDataSize);
 				
 				// Object code segment
 				FString ObjFilename = WorkingDir / FString::Printf(TEXT("Main_%0.8x_%0.8x.o"), Header.SourceLen, Header.SourceCRC);
 
-				bool const bHasObjectData = (ObjectCodeDataSize > 0) || IFileManager::Get().FileExists(*ObjFilename);
+				bool bHasObjectFile = IFileManager::Get().FileExists(*ObjFilename);
+				bool const bHasObjectData = (ObjectCodeDataSize > 0) || bHasObjectFile;
+				
 				if (bHasObjectData)
 				{
 					// metal commandlines
 					int32 ReturnCode = 0;
 					FString Results;
 					FString Errors;
-					
-					bool bHasObjectFile = IFileManager::Get().FileExists(*ObjFilename);
-					if (ObjectCodeDataSize > 0)
+						
+					if (bHasExtendedObjectFile)
+					{
+						// Write the main lib to a temporary location.
+						FString TmpObjFilename = WorkingDir / FString::Printf(TEXT("Main_%s_%0.8x_%0.8x.o"), *Header.RayTracing.EntryPoint, Header.SourceLen, Header.SourceCRC);
+						if( FFileHelper::SaveArrayToFile(ObjectCodeArray, *TmpObjFilename) )
+						{
+							bHasObjectFile = true;
+						}
+						check(bHasObjectFile);
+
+						const TCHAR* SourcePackingOption = TEXT("-pack-sources internal");
+						FString AirPackParams = FString::Printf(TEXT("-pack-metallibs internal -pack-descriptors internal -pack-reflections none %s \"%s\" \"%s\" -o \"%s\""), SourcePackingOption, *TmpObjFilename, *ExtendedObjFilename, *ObjFilename);
+
+						const FMetalCompilerToolchain* Toolchain = FMetalCompilerToolchain::Get();
+
+						bool bSuccess = Toolchain->ExecMetalPack(AppleSDKMac, *AirPackParams, &ReturnCode, &Results, &Errors);
+
+						// handle compile error
+						if (!bSuccess || ReturnCode != 0)
+						{
+							UE_LOG(LogShaders, Error, TEXT("Archiving failed: air-pack failed with code %d: %s %s"), ReturnCode, *Results, *Errors);
+
+							// Make sure we propagate failure to the caller.
+							bHasObjectFile = false;
+						}
+					}
+					else if (ObjectCodeDataSize > 0)
 					{
 						// write out shader object code source (IR) for archiving to a single library file later
 						if( FFileHelper::SaveArrayToFile(ObjectCodeArray, *ObjFilename) )
@@ -1358,7 +1466,7 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 		UE_LOG(LogMetalShaderCompiler, Display, TEXT("Creating Native Library %s"), *LibraryPath);
         
 		bool bArchiveFileValid = false;
-#if UE_METAL_USE_METAL_SHADER_CONVERTER
+
         if (bCompiledWithMetalShaderConverter)
         {
             // Merge .metallib into a single .metallib.
@@ -1471,7 +1579,6 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
             }
         }
         else
-#endif
 		{
 			// Archive build phase - like unix ar, build metal archive from all the object files
 			UE_LOG(LogMetalShaderCompiler, Display, TEXT("Archiving %d shaders for shader platform: %s"), Shaders.Num(), *Format.GetPlainNameString());
@@ -1526,9 +1633,7 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 		}
 		
 		// Lib build phase, metalar to metallib 
-#if UE_METAL_USE_METAL_SHADER_CONVERTER
         if (!bCompiledWithMetalShaderConverter)
-#endif
 		{
 			// handle compile error
 			if (ReturnCode != 0 || !bArchiveFileValid)

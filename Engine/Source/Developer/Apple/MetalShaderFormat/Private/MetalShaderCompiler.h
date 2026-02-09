@@ -67,19 +67,6 @@ struct FMetalShaderBytecodeJob
 	int32 ReturnCode;
 };
 
-struct FMetalShaderBytecode
-{
-	FString NativePath;
-	TArray<uint8> OutputFile;
-	TArray<uint8> ObjectFile;
-	
-	friend FArchive& operator<<( FArchive& Ar, FMetalShaderBytecode& Info )
-	{
-		Ar << Info.NativePath << Info.OutputFile << Info.ObjectFile;
-		return Ar;
-	}
-};
-
 struct FMetalShaderPreprocessed
 {
 	FString NativePath;

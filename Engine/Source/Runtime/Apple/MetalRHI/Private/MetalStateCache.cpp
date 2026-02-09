@@ -14,6 +14,7 @@
 #include "RHIShaderParametersShared.h"
 #include "MetalResourceCollection.h"
 #include "MetalDynamicRHI.h"
+#include "MetalStaticSamplers.h"
 #include "RHIUniformBufferUtilities.h"
 
 #if PLATFORM_MAC
@@ -1470,6 +1471,11 @@ void FMetalStateCache::SetShaderBuffer(EMetalShaderStages const Frequency, FMeta
 
 #if METAL_USE_METAL_SHADER_CONVERTER
 
+void FMetalStateCache::CacheHeapResidency(MTL::Heap* InHeap, EMetalShaderStages const Frequency)
+{
+	HeapsUsedByStage[Frequency].Add(InHeap);
+}
+
 void FMetalStateCache::CacheOrSkipResourceResidencyUpdate(MTL::Resource* InResource, EMetalShaderStages const Frequency, bool bReadOnly, bool bForceUseResource)
 {
 	bool bAlreadyInSet = false;
@@ -1524,6 +1530,7 @@ void FMetalStateCache::IRMakeSRVResident(EMetalShaderStages const Frequency, FMe
         {
             FMetalAccelerationStructure* AccelerationStructure = SRV->GetAccelerationStructure();
 			CacheOrSkipResourceResidencyUpdate(AccelerationStructure->GetIndirectArgumentBuffer()->GetMTLBuffer(), Frequency, true);
+			CacheOrSkipResourceResidencyUpdate(AccelerationStructure->GetHitContributionsBuffer()->GetMTLBuffer(), Frequency, true);
 			CacheOrSkipResourceResidencyUpdate(AccelerationStructure->GetAccelerationStructure().get(), Frequency, true);
 			
 			break;
@@ -1605,9 +1612,7 @@ void FMetalStateCache::IRMakeTextureResident(EMetalShaderStages const Frequency,
 		CacheOrSkipResourceResidencyUpdate(Texture->parentTexture(), Frequency, true, true);
 	}
 	
-	{
-		CacheOrSkipResourceResidencyUpdate(Texture, Frequency, true, true);
-	}
+	CacheOrSkipResourceResidencyUpdate(Texture, Frequency, true, true);
 }
 
 void FMetalStateCache::IRBindPackedUniforms(EMetalShaderStages const Frequency, int32 Index, uint8 const* Bytes, const uint32 Size, FMetalBufferPtr& Buffer)
@@ -1877,8 +1882,8 @@ FMetalBufferPtr FMetalStateCache::IRSideUploadToBuffer(void const* Content, uint
 	return Buffer;
 }
 
-template<class ShaderType, EMetalShaderStages Frequency, MTL::FunctionType FunctionType>
-void FMetalStateCache::IRBindResourcesToEncoder(ShaderType Shader, FMetalCommandEncoder* Encoder)
+template<EMetalShaderStages Frequency, MTL::FunctionType FunctionType>
+void FMetalStateCache::FlushUsedResources(FMetalCommandEncoder* Encoder)
 {
 	MTL::RenderStages RenderStage = (MTL::RenderStages)0;
 	switch (FunctionType)
@@ -1918,6 +1923,12 @@ void FMetalStateCache::IRBindResourcesToEncoder(ShaderType Shader, FMetalCommand
 	HeapsUsedByStage[Frequency].Reset();
 	ROResourcesByStage[Frequency].Reset();
 	RWResourcesByStage[Frequency].Reset();
+}
+
+template<class ShaderType, EMetalShaderStages Frequency, MTL::FunctionType FunctionType>
+void FMetalStateCache::IRBindResourcesToEncoder(ShaderType Shader, FMetalCommandEncoder* Encoder)
+{ 	
+	FlushUsedResources<Frequency, FunctionType>(Encoder);
 	
     // Bind Standard/Sampler descriptor heaps.
     FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
@@ -1931,8 +1942,13 @@ void FMetalStateCache::IRBindResourcesToEncoder(ShaderType Shader, FMetalCommand
 		OverriddenDescriptorHeap->BindToEncoder(Encoder, FunctionType, kIRStandardHeapBindPoint);
 	}
 
+	FMetalStaticSamplers* StaticSamplersTable = Device.GetStaticSamplers();
+	const uint64 StaticSamplersTableVA = StaticSamplersTable->GetGPUAddress();
+
+	CBVTable[Frequency][Shader->Bindings.RSNumCBVs] = StaticSamplersTableVA;
+	
     // Bind CBV Table
-    Encoder->SetShaderBytes(FunctionType, (const uint8*)CBVTable[Frequency], sizeof(uint64) * Shader->Bindings.RSNumCBVs, kIRArgumentBufferBindPoint);
+    Encoder->SetShaderBytes(FunctionType, (const uint8*)CBVTable[Frequency], sizeof(uint64) * (Shader->Bindings.RSNumCBVs+1), kIRArgumentBufferBindPoint);
 }
 
 void FMetalStateCache::IRMapVertexBuffers(MTL::RenderCommandEncoder* Encoder, bool bBindForMeshShaders)

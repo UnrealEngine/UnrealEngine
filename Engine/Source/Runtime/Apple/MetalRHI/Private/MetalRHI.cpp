@@ -8,11 +8,11 @@
 #include "Apple/ScopeAutoreleasePool.h"
 
 #include "MetalThirdParty.h"
+#include "HAL/Platform.h"
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 #include "metal_irconverter.h"
 #define IR_RUNTIME_METALCPP 1
-#define IR_PRIVATE_IMPLEMENTATION 1
 #include "metal_irconverter_runtime.h"
 #endif
 

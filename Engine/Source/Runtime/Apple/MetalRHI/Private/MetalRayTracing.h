@@ -14,10 +14,10 @@
 
 struct FMetalHitGroupSystemParameters
 {	
+	FHitGroupSystemRootConstants RootConstants;
+	
 	uint32 BindlessHitGroupSystemIndexBuffer;
 	uint32 BindlessHitGroupSystemVertexBuffer;
-	
-	FHitGroupSystemRootConstants RootConstants;
 };
 
 class FMetalRayTracingGeometry : public FRHIRayTracingGeometry

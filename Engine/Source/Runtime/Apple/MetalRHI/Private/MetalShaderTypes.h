@@ -13,3 +13,4 @@
 #include "Shaders/Types/MetalComputeShader.h"
 #include "Shaders/Types/MetalMeshShader.h"
 #include "Shaders/Types/MetalAmplificationShader.h"
+#include "Shaders/Types/MetalRayShader.h"

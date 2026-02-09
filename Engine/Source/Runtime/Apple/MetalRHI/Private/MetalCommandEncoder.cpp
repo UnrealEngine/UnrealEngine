@@ -1456,6 +1456,15 @@ void FMetalCommandEncoder::SetComputePipelineState(FMetalShaderPipelinePtr State
 	}
 }
 
+void FMetalCommandEncoder::SetComputePipelineState(MTL::ComputePipelineState* State)
+{
+	check (ComputeCommandEncoder);
+	check (State);
+	{
+		ComputeCommandEncoder->setComputePipelineState(State);
+	}
+}
+
 #pragma mark - Public Ring-Buffer Accessor -
 	
 FMetalSubBufferRing& FMetalCommandEncoder::GetRingBuffer(void)

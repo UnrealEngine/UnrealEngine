@@ -18,6 +18,7 @@
 #include "HAL/PlatformFramePacer.h"
 #include "Runtime/HeadMountedDisplay/Public/IHeadMountedDisplayModule.h"
 
+#include "MetalStaticSamplers.h"
 #include "MetalProfiler.h"
 #include "MetalCommandBuffer.h"
 
@@ -420,6 +421,7 @@ FMetalDevice::FMetalDevice(MTL::Device* MetalDevice, uint32 InDeviceIndex)
 #endif
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
     BindlessDescriptorManager = new FMetalBindlessDescriptorManager(*this);
+	StaticSamplers = new FMetalStaticSamplers(*this);
 #endif
 	
 	CounterSampler = new FMetalCounterSampler(this, 4096);
@@ -450,6 +452,7 @@ FMetalDevice::~FMetalDevice()
 #endif
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
     delete BindlessDescriptorManager;
+	delete StaticSamplers;
 #endif
 	
 #if PLATFORM_MAC

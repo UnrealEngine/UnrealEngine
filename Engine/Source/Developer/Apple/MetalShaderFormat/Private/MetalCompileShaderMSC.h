@@ -7,8 +7,7 @@
 #include "HlslccHeaderWriter.h"
 #include "HlslccDefinitions.h"
 #include "MetalShaderFormat.h"
-
-#if UE_METAL_USE_METAL_SHADER_CONVERTER
+#include "MetalShaderResources.h"
 
 class FMetalCompileShaderMSC
 {
@@ -24,8 +23,8 @@ public:
 		EShaderFrequency Frequency,
 		bool bDumpDebugInfo,
 		const FString& Standard,
-		const FString& MinOSVersion
+		const FString& MinOSVersion,
+		FMetalBindlessShaderInfo& ShaderInfo
 	);
 };
 
-#endif
