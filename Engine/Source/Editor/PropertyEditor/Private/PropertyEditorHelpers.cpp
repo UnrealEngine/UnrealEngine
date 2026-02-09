@@ -1486,6 +1486,18 @@ namespace PropertyEditorHelpers
 
 		return nullptr;
 	}
+
+	FText GetNumElementsText(const FText& InContainerText, const FPropertyEditor& InPropertyEditor)
+	{
+		void* DummyValueAddress;
+		if (InPropertyEditor.GetPropertyHandle()->GetValueData(DummyValueAddress) == FPropertyAccess::MultipleValues)
+		{
+			return PropertyEditorConstants::DefaultUndeterminedText;
+		}
+
+		return FText::Format(LOCTEXT("NumItemsFmt", "{0} {1} {0}|plural(one=element,other=elements)"), FText::AsNumber(InPropertyEditor.GetPropertyNode()->GetNumChildNodes()), InContainerText);
+	}
+
 }
 
 #undef LOCTEXT_NAMESPACE

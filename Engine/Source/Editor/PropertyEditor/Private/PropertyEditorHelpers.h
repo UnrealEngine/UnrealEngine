@@ -351,5 +351,13 @@ namespace PropertyEditorHelpers
 	 * @return nullptr if the class could not be found, or if the path doesn't correspond to a class object
 	 */
 	const UClass* FindOrLoadClass(const FString& ClassPath);
+
+	/** Returns the text to inform the users of the number of elements in a given container property 
+	 * @param InContainerText the name of the container to use in the text (e.g. "Map" for a TMap)
+	 * @param InPropertyEditor container to use in the text (e.g. "Map" for a TMap)
+	 * 
+	 * @return the localized text
+	 */
+	FText GetNumElementsText(const FText& InContainerText, const FPropertyEditor& InPropertyEditor);
 }
 
