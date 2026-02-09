@@ -1077,6 +1077,12 @@ namespace UnrealBuildTool
 						string DestPlatform = AppleExports.GetDestinationPlatform(Platform, Architectures);
 						DestinationParam = String.Join(" ", DestinationIds.Select(x => $"-destination \"platform={DestPlatform},{IdOrNameParam(x)}\""));
 					}
+
+					if(bUseAutomaticCodeSigning && !Unreal.IsBuildMachine())
+					{
+						(new AppleCertificateVerification(Logger)).VerifyCertificateInstallation();
+					}
+
 					List<string> Arguments = new()
 					{
 						"UBT_NO_POST_DEPLOY=true",
