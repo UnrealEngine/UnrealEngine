@@ -75,8 +75,12 @@ namespace FNavigationSystem
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FNavigationSystem::AddNavigationSystemToWorld);
 
-		UE_LOG(LogNavigation, Verbose, TEXT("%hs bOverridePreviousNavSys=%i (NavigationSystemConfig: %s) (WorldOwner: %s)"),
-			__FUNCTION__, bOverridePreviousNavSys, *GetNameSafe(NavigationSystemConfig), *WorldOwner.GetOuter()->GetName());
+		UE_LOG(LogNavigation, Verbose, TEXT("%hs bOverridePreviousNavSys=%i (NavigationSystemConfig: %s) (WorldOwner: %s) (DefaultAgentName: %s)"),
+			__FUNCTION__,
+			bOverridePreviousNavSys,
+			*GetNameSafe(NavigationSystemConfig),
+			*WorldOwner.GetOuter()->GetName(),
+			NavigationSystemConfig ? *NavigationSystemConfig->DefaultAgentName.ToString() : TEXT("none"));
 
 		const FNavigationSystemRunMode ResolvedRunMode = (RunMode == FNavigationSystemRunMode::InferFromWorldMode) ? FindRunModeFromWorldType(WorldOwner) : RunMode;
 
