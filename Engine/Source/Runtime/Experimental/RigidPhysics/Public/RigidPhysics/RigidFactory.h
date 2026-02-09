@@ -12,18 +12,13 @@ namespace UE::Physics
 	class IRigidFactory
 	{
 	public:
-		IRigidFactory()
-		{
-		}
-
-		virtual ~IRigidFactory()
-		{
-		}
+		IRigidFactory() = default;
+		virtual ~IRigidFactory() = default;
 
 		virtual const FRigidTypeId& GetSceneTypeId() const = 0;
 		virtual FRigidSceneHandle CreateScene(const FRigidDebugName& InName, const IRigidSceneSettings* InSettings) = 0;
 		virtual void DestroyScene(const FRigidSceneHandle& InSceneHandle) = 0;
 	};
-}
+} // namespace UE::Physics
 
-#endif
+#endif // UE_RIGIDPHYSICS_API_ENABLED

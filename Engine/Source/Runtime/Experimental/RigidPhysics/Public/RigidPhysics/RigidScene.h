@@ -15,21 +15,6 @@
 
 namespace UE::Physics
 {
-	class IRigidSceneFactory
-	{
-	public:
-		IRigidSceneFactory()
-		{
-		}
-
-		virtual ~IRigidSceneFactory()
-		{
-		}
-
-		virtual FRigidSceneHandle CreateScene(const FRigidDebugName& InName) = 0;
-		virtual void DestroyScene(const FRigidSceneHandle& InSceneHandle) = 0;
-	};
-
 	// The interface to a rigid body scene. The rigid body scene owns the physics simulations and
 	// manages a set of rigid body containers which in turn manage sets of rigid bodies.
 	class UE_INTERNAL IRigidScene : public IRigidLockable

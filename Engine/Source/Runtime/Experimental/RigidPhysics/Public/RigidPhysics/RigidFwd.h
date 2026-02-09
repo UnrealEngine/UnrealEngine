@@ -66,11 +66,11 @@ namespace UE::Physics
 
 	class IRigidBody;
 	class IRigidBodyContainer;
+	class IRigidFactory;
 	class IRigidGeometryCollection;
 	class IRigidLockable;
 	class IRigidQuery;
 	class IRigidScene;
-	class IRigidSceneFactory;
 	class IRigidSceneModifier;
 	class IRigidSceneSettings;
 	class IRigidTyped;
