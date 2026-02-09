@@ -1276,6 +1276,15 @@ void UModeManagerInteractiveToolsContext::UpdateMousePosition(FEditorViewportCli
 	}
 }
 
+void UModeManagerInteractiveToolsContext::OnApplicationFocusChanged(bool bInIsFocused)
+{
+	if (!bInIsFocused)
+	{
+		// Any pressed mouse or modifier keys need to be reset as they are no longer reliable.	
+		CurrentMouseState = FInputDeviceState();
+	}
+}
+
 bool UModeManagerInteractiveToolsContext::GetCursor(EMouseCursor::Type& OutCursor) const
 {	
 	UToolsContextCursorAPI* ToolsContextCursorAPI = ToolManager->GetContextObjectStore()->FindContext<UToolsContextCursorAPI>();
@@ -1409,6 +1418,11 @@ void UModeManagerInteractiveToolsContext::Initialize(IToolsContextQueriesAPI* Qu
 	UE::Editor::ViewportInteractions::OnEditorViewportInteractionsDeactivated().AddUObject(this, &UModeManagerInteractiveToolsContext::UnregisterViewportInteractions);
 	
 	CurrentMouseState.OnGetButtonStateFallback.BindUObject(this, &UModeManagerInteractiveToolsContext::OnGetButtonStateFallback);
+	
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this, &UModeManagerInteractiveToolsContext::OnApplicationFocusChanged);
+	}
 }
 
 void UModeManagerInteractiveToolsContext::Shutdown()
@@ -1434,6 +1448,11 @@ void UModeManagerInteractiveToolsContext::Shutdown()
 	}
 
 	FWorldDelegates::PreLevelRemovedFromWorld.RemoveAll(this);
+
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnApplicationActivationStateChanged().RemoveAll(this);
+	}
 
 	Super::Shutdown();
 }

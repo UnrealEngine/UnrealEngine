@@ -337,8 +337,6 @@ protected:
 		
 	FDeviceButtonState OnGetButtonStateFallback(const FKey& Key) const;
 	
-	void UpdateMousePosition(FEditorViewportClient* InViewportClient, FViewport* InViewport, int32 X, int32 Y);
-
 	/** Input event instance used to keep track of various button states, etc, that we cannot directly query on-demand */
 	FInputDeviceState CurrentMouseState;
 	// called when PIE is about to start, shuts down active tools
@@ -351,6 +349,9 @@ protected:
 	FDelegateHandle ViewportClientListChangedHandle;
 
 private:
+	void UpdateMousePosition(FEditorViewportClient* InViewportClient, FViewport* InViewport, int32 X, int32 Y);
+	void OnApplicationFocusChanged(bool bInIsFocused);
+	
 	bool bIsTrackingMouse;
 
 	FGetUnsupportedInteractions GetUnsupportedInteractionsDelegate;
