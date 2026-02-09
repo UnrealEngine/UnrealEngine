@@ -2,6 +2,7 @@
 
 #include "PluginManifest.h"
 #include "Misc/FileHelper.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "JsonUtils/JsonConversion.h"
@@ -35,6 +36,7 @@ namespace PluginManifest
 
 TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPluginManifest& Result)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UE::Projects::Private::Read FPluginManifest");
 	using namespace UE::Json;
 
 	TOptional<FConstArray> JsonContents = GetArrayField(Object, TEXT("Contents"));
@@ -78,12 +80,16 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 
 bool FPluginManifest::Load(const FString& FileName, FText& OutFailReason)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FPluginManifest::Load");
 	// Read the file to a string
 	FString FileContents;
-	if (!FFileHelper::LoadFileToString(FileContents, *FileName))
 	{
-		OutFailReason = FText::Format(LOCTEXT("FailedToLoadDescriptorFile", "Failed to open descriptor file '{0}'"), FText::FromString(FileName));
-		return false;
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("LoadFileToString");
+		if (!FFileHelper::LoadFileToString(FileContents, *FileName))
+		{
+			OutFailReason = FText::Format(LOCTEXT("FailedToLoadDescriptorFile", "Failed to open descriptor file '{0}'"), FText::FromString(FileName));
+			return false;
+		}
 	}
 
 	{
@@ -99,23 +105,20 @@ bool FPluginManifest::Load(const FString& FileName, FText& OutFailReason)
 			ensure(FFileHelper::LoadFileToString(FileContents, *FileName));
 			OutFailReason = FText::Format(LOCTEXT("FailedToReadDescriptorFile", "Failed to read file. {0}"), FText::FromString(Document.GetError().CreateMessage(FileContents)));
 			
-		return false;
-	}
+			return false;
+		}
 
 		TOptional<UE::Json::FConstObject> RootObject = UE::Json::GetRootObject(Document.GetValue());
 		if (RootObject.IsSet())
 		{
-			//for (int32 N = 0; N < 1000; ++N)
-	{
-				if (TOptional<FText> Result = UE::Projects::Private::Read(*RootObject, *this))
-		{
-					OutFailReason = *Result;
-			return false;
+			if (TOptional<FText> Result = UE::Projects::Private::Read(*RootObject, *this))
+			{
+				OutFailReason = *Result;
+				return false;
+			}
 		}
-	}
 
-	return true;
-		}
+		return true;
 	}
 
 	return false;

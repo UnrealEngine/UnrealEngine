@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "JsonUtils/RapidJsonUtils.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 namespace UE::Json
 {
@@ -232,6 +233,7 @@ FString FParseError::CreateMessage(const FStringView JsonText) const
 
 TValueOrError<FDocument, FParseError> Parse(const FStringView JsonText)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UE::Json::Parse");
 	FDocument Result;
 	Result.Parse<DefaultParseFlags, FDocumentEncoding>(JsonText.GetData(), JsonText.Len());
 
@@ -248,6 +250,7 @@ TValueOrError<FDocument, FParseError> Parse(const FStringView JsonText)
 
 TValueOrError<FDocument, FParseError> ParseInPlace(TArrayView<TCHAR> JsonText)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UE::Json::ParseInPlace");
 	if (JsonText.IsEmpty())
 	{
 		// the in-place read crashes if the text is empty

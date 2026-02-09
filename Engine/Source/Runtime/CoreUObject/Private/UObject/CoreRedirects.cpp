@@ -2,6 +2,7 @@
 
 #include "UObject/CoreRedirects.h"
 
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/CoreRedirects/CoreRedirectsContext.h"
 #include "UObject/CoreRedirects/RedirectionSummary.h"
 #include "UObject/Linker.h"
@@ -2713,6 +2714,7 @@ bool FCoreRedirectTest::RunTest(const FString& Parameters)
 
 bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FCoreRedirects::ReadRedirectsFromIni");
 	FScopeCoreRedirectsWriteLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
 	ensureMsgf(IsInitialized(), TEXT("FCoreRedirects must be initialized on the game thread before use."));
 

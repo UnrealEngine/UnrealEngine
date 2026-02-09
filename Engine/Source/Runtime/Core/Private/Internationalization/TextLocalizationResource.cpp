@@ -15,6 +15,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/CommandLine.h"
 #include "Serialization/MemoryReader.h"
+#include "Trace/Trace.h"
+#include "Trace/Trace.inl"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTextLocalizationResource, Log, All);
 
@@ -47,8 +49,17 @@ int32 GetLocalizationTargetPathIdFromLocResId(const FTextKey& InLocResID)
 
 }
 
+UE_TRACE_EVENT_BEGIN(Cpu, LoadTextLocalizationMetaDataResourceFromFile, NoSync)
+UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Path)
+UE_TRACE_EVENT_END()
+
 bool FTextLocalizationMetaDataResource::LoadFromFile(const FString& FilePath)
 {
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, LoadTextLocalizationMetaDataResourceFromFile, CpuChannel)
+		<< LoadTextLocalizationMetaDataResourceFromFile.Path(*FilePath);
+#endif // CPUPROFILERTRACE_ENABLED
+
 	TUniquePtr<FArchive> Reader;
 #if PRELOAD_LOCMETA_FILES
 	TArray<uint8> FileBytes;

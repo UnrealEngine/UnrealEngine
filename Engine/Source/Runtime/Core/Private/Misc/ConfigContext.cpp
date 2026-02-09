@@ -18,6 +18,8 @@
 #include "Logging/MessageLog.h"
 #include "Async/Async.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Trace/Trace.h"
+#include "Trace/Trace.inl"
 
 extern double GPrepareForLoadTime;
 extern double GPerformLoadTime;
@@ -224,9 +226,17 @@ static FConfigFile& ActiveFile(FConfigContext* Context)
 }
 
 
+UE_TRACE_EVENT_BEGIN(Cpu, FConfigContextLoad, NoSync)
+UE_TRACE_EVENT_FIELD(UE::Trace::WideString, BaseName)
+UE_TRACE_EVENT_END()
+
 bool FConfigContext::Load(const TCHAR* InBaseIniName, FString& OutFinalFilename)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FConfigContext::Load);
+#if CPUPROFILERTRACE_ENABLED
+	UE_TRACE_LOG_SCOPED_T(Cpu, FConfigContextLoad, CpuChannel)
+		<< FConfigContextLoad.BaseName(InBaseIniName);
+#endif // CPUPROFILERTRACE_ENABLED
 
 	if (Branch != nullptr && Branch->bIsSafeUnloaded)
 	{

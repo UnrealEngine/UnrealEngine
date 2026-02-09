@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/UnrealNames.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "UObject/NameBatchSerialization.h"
 #include "Async/Async.h"
 #include "Misc/AssertionMacros.h"
@@ -23,6 +24,7 @@
 #include "UObject/ObjectVersion.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "Misc/ScopeRWLock.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/StringsTrace.h"
 #include "ProfilingDebugging/MetadataTrace.h"
 #include "Containers/Set.h"
@@ -5275,6 +5277,7 @@ struct FNameBatchLoader
 	// @return true if there's anything to load
 	bool Read(FArchive& Ar)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("FNameBatchLoader::Read");
 		uint32 Num = 0;
 		Ar << Num;
 
@@ -5306,6 +5309,7 @@ struct FNameBatchLoader
 
 	TArray<FDisplayNameEntryId> Load()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("FNameBatchLoader::Load");
 		check(Headers.Num());
 
 		TArray<FDisplayNameEntryId> Out;
@@ -5365,6 +5369,7 @@ struct FNameBatchAsyncLoader : FNameBatchLoader
 
 	void DoWork()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("FNameBatchAsyncLoader::DoWork");
 		if (EnumHasAnyFlags(Flags, ENameBatchLoadingFlags::RespectOrder))
 		{
 			LoadSeparatedNameBatchInInputOrder(Out, Hashes.GetData(), Headers, Strings);
@@ -5378,6 +5383,7 @@ struct FNameBatchAsyncLoader : FNameBatchLoader
 
 	TArray<FDisplayNameEntryId> GetResult()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_STR("FNameBatchAsyncLoader::GetResult");
 		check(DoneEvent);
 
 		DoneEvent->Wait();

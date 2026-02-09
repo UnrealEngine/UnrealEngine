@@ -9,6 +9,8 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Paths.h"
+#include "Trace/Trace.h"
+#include "Trace/Trace.inl"
 
 bool FLocalizationResourceTextSource::GetNativeCultureName(const ELocalizedTextSourceCategory InCategory, FString& OutNativeCultureName)
 {
@@ -149,6 +151,11 @@ void FLocalizationResourceTextSource::LoadLocalizedResources(const ELocalization
 	LoadLocalizedResourcesFromPaths(PrioritizedNativePaths, PrioritizedLocalizationPaths, GameNativePaths, InLoadFlags, InPrioritizedCultures, InOutNativeResource, InOutLocalizedResource);
 }
 
+UE_TRACE_EVENT_BEGIN(Cpu, LoadLocalizationResourcesForCulture, NoSync)
+UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Culture)
+UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Filename)
+UE_TRACE_EVENT_END()
+
 void FLocalizationResourceTextSource::LoadLocalizedResourcesFromPaths(TArrayView<const FString> InPrioritizedNativePaths, TArrayView<const FString> InPrioritizedLocalizationPaths, TArrayView<const FString> InGameNativePaths, const ELocalizationLoadFlags InLoadFlags, TArrayView<const FString> InPrioritizedCultures, FTextLocalizationResource& InOutNativeResource, FTextLocalizationResource& InOutLocalizedResource) const
 {
 	SCOPED_BOOT_TIMING("LoadLocalizedResourcesFromPaths");
@@ -170,12 +177,24 @@ void FLocalizationResourceTextSource::LoadLocalizedResourcesFromPaths(TArrayView
 			}
 		}
 
-		const FString PlatformAgnosticLocResFilename = InLocalizationPath / InCulture / InLocResFilename;
-		InOutLocRes.LoadFromFile(PlatformAgnosticLocResFilename, InLocResPriority);
+		{ 
+			const FString PlatformAgnosticLocResFilename = InLocalizationPath / InCulture / InLocResFilename;
+#if CPUPROFILERTRACE_ENABLED
+			UE_TRACE_LOG_SCOPED_T(Cpu, LoadLocalizationResourcesForCulture, CpuChannel)
+				<< LoadLocalizationResourcesForCulture.Culture(*InCulture)
+				<< LoadLocalizationResourcesForCulture.Filename(*PlatformAgnosticLocResFilename);
+#endif // CPUPROFILERTRACE_ENABLED
+			InOutLocRes.LoadFromFile(PlatformAgnosticLocResFilename, InLocResPriority);
+		}
 
 		const FString PlatformSpecificLocResFilename = InLocalizationPath / PlatformLocalizationFolderName / PlatformName / InCulture / InLocResFilename;
 		if (FPaths::FileExists(PlatformSpecificLocResFilename))
 		{
+#if CPUPROFILERTRACE_ENABLED
+			UE_TRACE_LOG_SCOPED_T(Cpu, LoadLocalizationResourcesForCulture, CpuChannel)
+				<< LoadLocalizationResourcesForCulture.Culture(*InCulture)
+				<< LoadLocalizationResourcesForCulture.Filename(*PlatformSpecificLocResFilename);
+#endif // CPUPROFILERTRACE_ENABLED
 			InOutLocRes.LoadFromFile(PlatformSpecificLocResFilename, InLocResPriority);
 		}
 	};
