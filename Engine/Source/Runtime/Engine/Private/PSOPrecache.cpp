@@ -225,7 +225,7 @@ int32 FGlobalPSOCollectorManager::GetIndex(const TCHAR* Name)
 }
 
 /**
- * Start the actual PSO precache tasks for all the initializers provided and return the request result array containing the graph event on which to wait for the PSOs to finish compiling
+ * Start the actual PSO precache tasks for all the initializers provided and return the request result array containing the graph event on which to wait for the PSOs to finish compiling (doesn't add not required PSOs to the graph event list)
  */
 FPSOPrecacheRequestResultArray RequestPrecachePSOs(EPSOPrecacheType PSOPrecacheType, const FPSOPrecacheDataArray& PSOInitializers)
 {
@@ -234,31 +234,28 @@ FPSOPrecacheRequestResultArray RequestPrecachePSOs(EPSOPrecacheType PSOPrecacheT
 	{
 		FPSOPrecacheRequestParams PSORequestParams;
 		PSORequestParams.InMemoryMode = PrecacheData.InMemoryMode;
-		PSORequestParams.PrecachePriority = PrecacheData.Priority;
+		// Make low priority when not required
+		PSORequestParams.PrecachePriority = PrecacheData.bRequired ? PrecacheData.Priority : EPSOPrecachePriority::Low;
+		PSORequestParams.Name = PrecacheData.Name;
 
+		bool bUpdateStats = false;
 		FPSOPrecacheRequestResult PSOPrecacheResult;
 		switch (PrecacheData.Type)
 		{
 			case FPSOPrecacheData::EType::Graphics:
 			{
-				#if PSO_PRECACHING_VALIDATE
-				if (PSOCollectorStats::GetFullPSOPrecacheStatsCollector().AddStateToCache(PSOPrecacheType, PrecacheData.GraphicsPSOInitializer, PSOCollectorStats::GetPSOPrecacheHash, nullptr, PrecacheData.PSOCollectorIndex, PrecacheData.VertexFactoryType))
-				{
-					CSV_CUSTOM_STAT(PSOPrecache, PrecachedGraphics, 1, ECsvCustomStatOp::Accumulate);
-				}
-				#endif // PSO_PRECACHING_VALIDATE			
+			#if PSO_PRECACHING_VALIDATE
+				bUpdateStats = PSOCollectorStats::GetFullPSOPrecacheStatsCollector().AddStateToCache(PSOPrecacheType, PrecacheData.GraphicsPSOInitializer, PSOCollectorStats::GetPSOPrecacheHash, nullptr, PrecacheData.PSOCollectorIndex, PrecacheData.VertexFactoryType);
+			#endif // PSO_PRECACHING_VALIDATE			
 				
 				PSOPrecacheResult = PipelineStateCache::PrecacheGraphicsPipelineState(PrecacheData.GraphicsPSOInitializer, PSORequestParams);
 				break;
 			}
 			case FPSOPrecacheData::EType::Compute:
 			{
-				#if PSO_PRECACHING_VALIDATE
-				if (PSOCollectorStats::GetFullPSOPrecacheStatsCollector().AddStateToCache(PSOPrecacheType, PrecacheData.ComputeInitializer, PSOCollectorStats::GetPSOPrecacheHash, nullptr, PrecacheData.PSOCollectorIndex, nullptr))
-				{
-					CSV_CUSTOM_STAT(PSOPrecache, PrecachedCompute, 1, ECsvCustomStatOp::Accumulate);
-				}
-				#endif // PSO_PRECACHING_VALIDATE
+			#if PSO_PRECACHING_VALIDATE
+				bUpdateStats = PSOCollectorStats::GetFullPSOPrecacheStatsCollector().AddStateToCache(PSOPrecacheType, PrecacheData.ComputeInitializer, PSOCollectorStats::GetPSOPrecacheHash, nullptr, PrecacheData.PSOCollectorIndex, nullptr);
+			#endif // PSO_PRECACHING_VALIDATE
 			
 				PSOPrecacheResult = PipelineStateCache::PrecacheComputePipelineState(PrecacheData.ComputeInitializer, PSORequestParams);
 				break;
@@ -268,6 +265,14 @@ FPSOPrecacheRequestResultArray RequestPrecachePSOs(EPSOPrecacheType PSOPrecacheT
 		{
 			Results.AddUnique(PSOPrecacheResult);
 		}
+			
+#if PSO_PRECACHING_VALIDATE
+		if (bUpdateStats)
+		{			
+			// Only update stats when updated (first hit)
+			PSOCollectorStats::UpdateGlobalStats(PSOPrecacheType, PrecacheData);
+		}
+#endif // PSO_PRECACHING_VALIDATE
 	}
 
 	return Results;

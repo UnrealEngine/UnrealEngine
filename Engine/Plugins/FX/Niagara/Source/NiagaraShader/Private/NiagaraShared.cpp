@@ -521,7 +521,12 @@ void FNiagaraShaderScript::UpdateCachedData_PostCompile(bool bCalledFromSerializ
 	CachedData.bViewUniformBufferUsed = 0;
 
 	if (GameThreadShaderMap != nullptr && GameThreadShaderMap->IsValid())
-	{
+	{		
+		FPSOPrecacheDataArray PSOInitializers;
+		PSOInitializers.Reserve(CachedData.NumPermutations);
+
+		static const int32 PSOCollectorIndex = FGlobalPSOCollectorManager::GetIndex(TEXT("NiagaraComputePSOCollector"));
+
 		for (int32 iPermutation = 0; iPermutation < CachedData.NumPermutations; ++iPermutation)
 		{
 			TNiagaraShaderRef<FShader> Shader = GameThreadShaderMap->GetShader(&FNiagaraShader::GetStaticType(), iPermutation);
@@ -554,13 +559,23 @@ void FNiagaraShaderScript::UpdateCachedData_PostCompile(bool bCalledFromSerializ
 					FRHIShader* RHIShader = GameThreadShaderMap->GetResource()->GetShader(Shader->GetResourceIndex());
 					FRHIComputeShader* RHIComputeShader = static_cast<FRHIComputeShader*>(RHIShader);
 
-					FPSOPrecacheRequestParams RequestParams;
-					RequestParams.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
-					RequestParams.PrecachePriority = EPSOPrecachePriority::High;
-					RequestParams.Name = TEXT("NiagaraCompute");
-					PipelineStateCache::PrecacheComputePipelineState(RHIComputeShader, RequestParams);
+					FPSOPrecacheData PSOPrecacheData;
+					PSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
+					PSOPrecacheData.ComputeInitializer = FComputePipelineStateInitializer(RHIComputeShader);
+					PSOPrecacheData.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+					PSOPrecacheData.Priority = EPSOPrecachePriority::High;
+				#if PSO_PRECACHING_VALIDATE
+					PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
+					PSOPrecacheData.VertexFactoryType = nullptr;
+				#endif // PSO_PRECACHING_VALIDATE
+					PSOInitializers.Add(MoveTemp(PSOPrecacheData));
 				}
 			}
+		}
+
+		if (!PSOInitializers.IsEmpty())
+		{
+			RequestPrecachePSOs(EPSOPrecacheType::Global, PSOInitializers);
 		}
 	}
 	else

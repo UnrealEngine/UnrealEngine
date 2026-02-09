@@ -1065,19 +1065,19 @@ FGraphEventArray GetPrecacheRequestsCompletePrereqs(const TArray<FMaterialPSOPre
 #if CSV_PROFILER_STATS
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(RHI_API, PSOPrecacheCompiling);
 
-struct FPSOPrecacheStats
+struct FMaterialPSOPrecacheStats
 {
 	TCsvPersistentCustomStat<int>* ProxiesWaitingForMaterialPSOs = FCsvProfiler::Get()->GetOrCreatePersistentCustomStatInt(TEXT("ProxiesWaitingForMaterialPSOs"), CSV_CATEGORY_INDEX(PSOPrecacheCompiling));
 
-	static FPSOPrecacheStats& GetStats()
+	static FMaterialPSOPrecacheStats& GetStats()
 	{
-		static FPSOPrecacheStats PersistentStats;
+		static FMaterialPSOPrecacheStats PersistentStats;
 		return PersistentStats;
 	}
 
 	static bool AreEnabled()
 	{
-		return FCsvProfiler::Get()->IsCategoryEnabled(CSV_CATEGORY_INDEX(PSOPrecacheCompiling));
+		return FCsvProfiler::Get() && FCsvProfiler::Get()->IsCategoryEnabled(CSV_CATEGORY_INDEX(PSOPrecacheCompiling));
 	}
 };
 #endif
@@ -1093,14 +1093,14 @@ void BoostPSOPriorityOnDraw(const TArray<FMaterialPSOPrecacheRequestID>& Materia
 	if(!AllRequests.IsEmpty())
 	{ 
 #if CSV_PROFILER_STATS
-		if (FPSOPrecacheStats::AreEnabled())
+		if (FMaterialPSOPrecacheStats::AreEnabled())
 		{
-			FPSOPrecacheStats::GetStats().ProxiesWaitingForMaterialPSOs->Add(1);
+			FMaterialPSOPrecacheStats::GetStats().ProxiesWaitingForMaterialPSOs->Add(1);
 
 			FFunctionGraphTask::CreateAndDispatchWhenReady(
 				[]
 				{
-					FPSOPrecacheStats::GetStats().ProxiesWaitingForMaterialPSOs->Add(-1);
+					FMaterialPSOPrecacheStats::GetStats().ProxiesWaitingForMaterialPSOs->Add(-1);
 				},
 				TStatId{}, &AllRequests
 			);

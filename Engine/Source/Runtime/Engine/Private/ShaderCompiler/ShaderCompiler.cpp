@@ -5039,6 +5039,11 @@ void VerifyGlobalShaders(EShaderPlatform Platform, bool bLoadedFromCacheFile, co
 	VerifyGlobalShaders(Platform, nullptr, bLoadedFromCacheFile, OutdatedShaderTypes, OutdatedShaderPipelineTypes);
 }
 
+// Declare dummy global PSO collector which doesn't do anything during collection but list to compile is setup below
+// in optimized tasks so shaders can be created in parallel to offload the game thread during startup (5+ shaders)
+static const TCHAR* GlobalComputePSOCollectorName = TEXT("GlobalComputePSOCollector");
+FRegisterGlobalPSOCollectorFunction RegisterGlobalComputePSOCollector(nullptr, GlobalComputePSOCollectorName);
+
 void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type FeatureLevel, const ITargetPlatform* TargetPlatform)
 {
 	int32 PrecacheGlobalShaders = UPSOPrecacheSettingsManager::GetSettings().GlobalShaderMode;
@@ -5101,59 +5106,78 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 		{
 			UE_LOG(LogShaders, Display, TEXT("Precaching %d global compute shaders"), ComputeShadersToPrecache.Num());
 
+			struct FGlobalComputePSOPrecacheData
+			{
+				FGlobalComputePSOPrecacheData(int Count)
+				{
+					PSOInitializers.Reserve(Count);
+				}
+
+				FPSOPrecacheDataArray PSOInitializers;
+				FCriticalSection PSOInitializersCS;
+			};
+			FGlobalComputePSOPrecacheData* GlobalComputePSOPrecacheData = new FGlobalComputePSOPrecacheData(ComputeShadersToPrecache.Num());			
+
+			auto PrecacheComputePipelineState = [GlobalComputePSOPrecacheData](TShaderRef<FShader>& GlobalShader)
+			{
+				// PSO precache shaders are not required to all load correctly
+				constexpr bool bRequired = false;
+				FRHIComputeShader* RHIComputeShader = static_cast<FRHIComputeShader*>(GlobalShader.GetRHIShaderBase(SF_Compute, bRequired));
+				if (RHIComputeShader)
+				{							
+					static const int32 GlobalComputePSOCollectorIndex = FGlobalPSOCollectorManager::GetIndex(GlobalComputePSOCollectorName);
+
+					check(!RHIComputeShader->HasSpecializationConstants() || !GlobalShader.GetSpecializationConstants().IsEmpty());
+					FComputePipelineStateInitializer ComputeInitializer(RHIComputeShader, GlobalShader.GetSpecializationConstants());
+								
+					FPSOPrecacheData PSOPrecacheData;
+					PSOPrecacheData.Name = GlobalShader.GetType()->GetName();
+					PSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
+					PSOPrecacheData.ComputeInitializer = ComputeInitializer;
+					PSOPrecacheData.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+				#if PSO_PRECACHING_VALIDATE
+					PSOPrecacheData.PSOCollectorIndex = GlobalComputePSOCollectorIndex;
+					PSOPrecacheData.VertexFactoryType = nullptr;
+				#endif // PSO_PRECACHING_VALIDATE
+
+					FScopeLock ScopeLock(&GlobalComputePSOPrecacheData->PSOInitializersCS);
+					GlobalComputePSOPrecacheData->PSOInitializers.Add(MoveTemp(PSOPrecacheData));
+				}
+			};
+
 			if (GRHIGlobals.SupportsMultithreadedShaderCreation)
 			{
 				TArray<UE::Tasks::TTask<void>> Tasks;
 				for (TShaderRef<FShader>& GlobalShader : ComputeShadersToPrecache)
 				{
 					Tasks.Emplace(UE::Tasks::Launch(TEXT("PrecachePSOsForGlobalShaders"),
-						[&GlobalShader]()
+						[&GlobalShader, PrecacheComputePipelineState]()
 						{
-							// PSO precache shaders are not required to all load correctly
-							constexpr bool bRequired = false;
-							FRHIComputeShader* RHIComputeShader = static_cast<FRHIComputeShader*>(GlobalShader.GetRHIShaderBase(SF_Compute, bRequired));
-							if (RHIComputeShader)
-							{
-								FPSOPrecacheRequestParams PSORequestParams;
-								PSORequestParams.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
-								PSORequestParams.PrecachePriority = EPSOPrecachePriority::Medium;
-								PSORequestParams.Name = GlobalShader.GetType()->GetName();
-
-								check(!RHIComputeShader->HasSpecializationConstants() || !GlobalShader.GetSpecializationConstants().IsEmpty());
-								FComputePipelineStateInitializer ComputeInitializer(RHIComputeShader, GlobalShader.GetSpecializationConstants());
-								PipelineStateCache::PrecacheComputePipelineState(ComputeInitializer, PSORequestParams);
-							}
+							PrecacheComputePipelineState(GlobalShader);
 						}
 					));
 				}
 				ENQUEUE_RENDER_COMMAND(WaitOnPSOPrecacheTasks)(
-					[ComputeShadersToPrecache = MoveTemp(ComputeShadersToPrecache), Tasks = MoveTemp(Tasks)](FRHICommandListImmediate& RHICmdList)
+					[ComputeShadersToPrecache = MoveTemp(ComputeShadersToPrecache), Tasks = MoveTemp(Tasks), GlobalComputePSOPrecacheData](FRHICommandListImmediate& RHICmdList)
 					{
 						UE::Tasks::Wait(Tasks);
+
+						RequestPrecachePSOs(EPSOPrecacheType::Global, GlobalComputePSOPrecacheData->PSOInitializers);
+						delete GlobalComputePSOPrecacheData;
 					});
 			}
 			else
 			{
 				ENQUEUE_RENDER_COMMAND(PrecachePSOsForGlobalShaders)(
-					[ComputeShadersToPrecache = MoveTemp(ComputeShadersToPrecache)](FRHICommandListImmediate& RHICmdList)
+					[ComputeShadersToPrecache = MoveTemp(ComputeShadersToPrecache), GlobalComputePSOPrecacheData, PrecacheComputePipelineState](FRHICommandListImmediate& RHICmdList)
 					{
 						for (TShaderRef<FShader> GlobalShader : ComputeShadersToPrecache)
 						{
-							// PSO precache shaders are not required to all load correctly
-							bool bRequired = false;
-							FRHIComputeShader* RHIComputeShader = static_cast<FRHIComputeShader*>(GlobalShader.GetRHIShaderBase(SF_Compute, bRequired));
-							if (RHIComputeShader)
-							{
-								FPSOPrecacheRequestParams PSORequestParams;
-								PSORequestParams.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
-								PSORequestParams.PrecachePriority = EPSOPrecachePriority::Medium;
-								PSORequestParams.Name = GlobalShader.GetType()->GetName();
-
-								check(!RHIComputeShader->HasSpecializationConstants() || !GlobalShader.GetSpecializationConstants().IsEmpty());
-								FComputePipelineStateInitializer ComputeInitializer(RHIComputeShader, GlobalShader.GetSpecializationConstants());
-								PipelineStateCache::PrecacheComputePipelineState(ComputeInitializer, PSORequestParams);
-							}
+							PrecacheComputePipelineState(GlobalShader);
 						}
+						
+						RequestPrecachePSOs(EPSOPrecacheType::Global, GlobalComputePSOPrecacheData->PSOInitializers);
+						delete GlobalComputePSOPrecacheData;
 					});
 			}
 		}

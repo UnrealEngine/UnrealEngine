@@ -3508,6 +3508,10 @@ void UNiagaraEmitter::GenerateStatID() const
 #endif
 }
 
+// Register global PSO collector so compile time and tracked in the stats
+static const TCHAR* NiagaraComputePSOCollectorName = TEXT("NiagaraComputePSOCollector");
+FRegisterGlobalPSOCollectorFunction RegisterNiagaraComputePSOCollector(nullptr, NiagaraComputePSOCollectorName);
+
 FGraphEventArray FVersionedNiagaraEmitterData::PrecacheComputePSOs(const UNiagaraEmitter& NiagaraEmitter)
 {
 	FGraphEventArray PSOReadyGraphTasks;
@@ -3522,16 +3526,16 @@ FGraphEventArray FVersionedNiagaraEmitterData::PrecacheComputePSOs(const UNiagar
 	{
 		return PSOReadyGraphTasks;
 	}
-	
-	FPSOPrecacheRequestParams PSORequestParams;
-	PSORequestParams.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
-	PSORequestParams.PrecachePriority = EPSOPrecachePriority::High;
-	PSORequestParams.Name = TEXT("NiagaraEmitter");
-	PSORequestParams.bForcePrecache = true;
 
 	// Compute PSO can fail on some platforms even though the shader compiled successfully this path will wait for the PSO precache to complete before the emitter is allowed to run
 	if (GNiagaraEmitterComputePSOPrecacheMode == 3)
 	{
+		FPSOPrecacheRequestParams PSORequestParams;
+		PSORequestParams.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+		PSORequestParams.PrecachePriority = EPSOPrecachePriority::High;
+		PSORequestParams.Name = TEXT("NiagaraEmitter");
+		PSORequestParams.bForcePrecache = true;
+
 		FGraphEventArray PSOPrecacheEvents;
 		for (int32 i = 0; i < ShaderScript->GetNumPermutations(); ++i)
 		{
@@ -3623,8 +3627,11 @@ FGraphEventArray FVersionedNiagaraEmitterData::PrecacheComputePSOs(const UNiagar
 	// In this mode we either force them to cache or respect that precaching is enabled
 	else if (GNiagaraEmitterComputePSOPrecacheMode == 2 || PipelineStateCache::IsPSOPrecachingEnabled() )
 	{
-		EPSOPrecacheProxyCreationStrategy ProxyCreationStrategy = GetPSOPrecacheProxyCreationStrategy();
-		bool bAddToPSOReadyGraphTasks = GNiagaraEmitterComputePSOPrecacheMode == 1 && ProxyCreationStrategy != EPSOPrecacheProxyCreationStrategy::AlwaysCreate;
+		FPSOPrecacheDataArray PSOInitializers;
+		PSOInitializers.Reserve(ShaderScript->GetNumPermutations());
+		
+		static const int32 NiagaraEmitterPSOCollectorIndex = FGlobalPSOCollectorManager::GetIndex(NiagaraComputePSOCollectorName);
+
 		for (int32 i=0; i < ShaderScript->GetNumPermutations(); ++i)
 		{
 			FNiagaraShaderRef ShaderRef = ShaderScript->GetShaderGameThread(i);
@@ -3633,11 +3640,30 @@ FGraphEventArray FVersionedNiagaraEmitterData::PrecacheComputePSOs(const UNiagar
 				continue;
 			}
 
-			FRHIComputeShader* ComputeShader = ShaderRef.GetComputeShader();
-			FPSOPrecacheRequestResult PSOPrecacheRequestResult = PipelineStateCache::PrecacheComputePipelineState(ComputeShader, PSORequestParams);
-			if (PSOPrecacheRequestResult.AsyncCompileEvent != nullptr && bAddToPSOReadyGraphTasks)
+			FPSOPrecacheData PSOPrecacheData;
+			PSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
+			PSOPrecacheData.ComputeInitializer = FComputePipelineStateInitializer(ShaderRef.GetComputeShader());
+			PSOPrecacheData.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+			PSOPrecacheData.Priority = EPSOPrecachePriority::High;
+		#if PSO_PRECACHING_VALIDATE
+			PSOPrecacheData.PSOCollectorIndex = NiagaraEmitterPSOCollectorIndex;
+			PSOPrecacheData.VertexFactoryType = nullptr;
+		#endif // PSO_PRECACHING_VALIDATE
+			PSOInitializers.Add(MoveTemp(PSOPrecacheData));
+		}
+
+		FPSOPrecacheRequestResultArray ResultArray = RequestPrecachePSOs(EPSOPrecacheType::Global, PSOInitializers);
+
+		EPSOPrecacheProxyCreationStrategy ProxyCreationStrategy = GetPSOPrecacheProxyCreationStrategy();
+		bool bAddToPSOReadyGraphTasks = GNiagaraEmitterComputePSOPrecacheMode == 1 && ProxyCreationStrategy != EPSOPrecacheProxyCreationStrategy::AlwaysCreate;
+		if (bAddToPSOReadyGraphTasks)
+		{			
+			for (FPSOPrecacheRequestResult PSOPrecacheRequestResult : ResultArray)
 			{
-				PSOReadyGraphTasks.Add(PSOPrecacheRequestResult.AsyncCompileEvent);
+				if (PSOPrecacheRequestResult.AsyncCompileEvent != nullptr && bAddToPSOReadyGraphTasks)
+				{
+					PSOReadyGraphTasks.Add(PSOPrecacheRequestResult.AsyncCompileEvent);
+				}
 			}
 		}
 	}

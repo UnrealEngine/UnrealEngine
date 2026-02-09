@@ -410,6 +410,13 @@ static FAutoConsoleVariableRef CVarPrecompileThreadPoolThreadPriority(
 	TEXT("Thread priority for the PSO precompile pool"),
 	ECVF_RenderThreadSafe);
 
+int32 GPSOPrecacheBoostThreadPriorityForHighestPriorityRequests = 0;
+static FAutoConsoleVariableRef CVarPSOPrecacheBoostThreadPriorityForHighestPriorityRequests(
+	TEXT("r.PSOPrecache.BoostThreadPriorityForHighestPriorityRequests"),
+	GPSOPrecacheBoostThreadPriorityForHighestPriorityRequests,
+	TEXT("Boost compilation thread priority when compiling Highest priority PSO precaching requests to reduce fallback rendering time (can have influence on foreground tasks then)"),
+	ECVF_RenderThreadSafe);
+
 int32 GPSOPrecacheKeepInMemoryUntilUsed = 0;
 static FAutoConsoleVariableRef CVarPSOPrecacheKeepInMemoryUntilUsed(
 	TEXT("r.PSOPrecache.KeepInMemoryUntilUsed"),
@@ -3644,6 +3651,20 @@ public:
 			);
 		}
 #endif // WITH_RHI_BREADCRUMBS
+				
+		bool bRestoreThreadPriority = false;
+		if (Initializer.bPSOPrecache)
+		{
+			// Might be not set if running without async compile tasks
+			PSOPrecachePriority = PSOPrecachePriority != EPSOPrecachePriority::NotSet ? PSOPrecachePriority : EPSOPrecachePriority::Medium;
+			Pipeline->CSVStat.SetInFlightPriority(PSOPrecachePriority);
+
+			if (GPSOPrecacheBoostThreadPriorityForHighestPriorityRequests > 0 && PSOPrecachePriority == EPSOPrecachePriority::Highest)
+			{
+				FPlatformProcess::SetThreadPriority(TPri_AboveNormal);
+				bRestoreThreadPriority = true;
+			}
+		}
 
 		const TCHAR* PSOPrecacheResultScopeString = nullptr;
 		switch (PSOPrecacheResult)
@@ -3679,6 +3700,11 @@ public:
 			Pipeline->GetCompletionEvent()->DispatchSubsequents();
 			// At this point, it's not safe to use Pipeline anymore, as it might get picked up by ProcessDelayedCleanup and deleted
 			Pipeline = nullptr;
+		}
+
+		if (bRestoreThreadPriority)
+		{
+			FPlatformProcess::SetThreadPriority((EThreadPriority)GPSOPrecompileThreadPoolThreadPriority);
 		}
 	}
 
@@ -3813,9 +3839,7 @@ public:
 
 		if (Initializer.bPSOPrecache)
 		{
-			check(PSOPrecachePriority != EPSOPrecachePriority::NotSet);
 			Initializer.PrecacheCompileType = (uint32)GetPSOCompileTypeFromPrecachePriority(PSOPrecachePriority);			
-			Pipeline->CSVStat.SetInFlightPriority(PSOPrecachePriority);
 		}
 
 		FGraphicsPipelineState* GfxPipeline = static_cast<FGraphicsPipelineState*>(Pipeline);
@@ -3937,13 +3961,6 @@ public:
 		FComputePipelineState* ComputePipeline = static_cast<FComputePipelineState*>(Pipeline);
 
 		uint64 StartTime = FPlatformTime::Cycles64();
-
-		if (Initializer.bPSOPrecache)
-		{
-			check(PSOPrecachePriority != EPSOPrecachePriority::NotSet);
-			//Initializer.PrecacheCompileType = (uint32)GetPSOCompileTypeFromPrecachePriority(PSOPrecachePriority);			
-			Pipeline->CSVStat.SetInFlightPriority(PSOPrecachePriority);
-		}
 
 		// TODO: Send the priority to the RHI.
 		ComputePipeline->RHIPipeline = RHICreateComputePipelineState(Initializer);

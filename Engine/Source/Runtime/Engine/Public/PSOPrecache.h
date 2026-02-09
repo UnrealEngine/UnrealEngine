@@ -235,31 +235,25 @@ extern ENGINE_API EPSOPrecacheMode GetPSOPrecacheMode();
  */
 struct FPSOPrecacheData
 {
-	FPSOPrecacheData() : Type(EType::Graphics), bRequired(true), InMemoryMode(EPSOPrecacheInMemoryMode::Cached)
-#if PSO_PRECACHING_VALIDATE
-		, PSOCollectorIndex(INDEX_NONE)
-		, bDefaultMaterial(0)
-		, VertexFactoryType(nullptr)
-#endif // PSO_PRECACHING_VALIDATE
-	{
-	}
-
 	enum class EType : uint8
 	{
 		Graphics,
 		Compute,
 	};
-	EType Type;
+	EType Type = EType::Graphics;
+
+	// Name of the material/type/shader to show in breadcrumb stack in Insight while PSO is compiling
+	FString Name;
 
 	// Is the PSO required to be able render the object or can it provide a fallback path
 	// (proxy creation won't wait for these PSOs if enabled)
-	bool bRequired;
+	bool bRequired = true;
 
 	// Precache priority mode
 	EPSOPrecachePriority Priority = EPSOPrecachePriority::Medium;
 
 	// Keep the PSO in memory until the owning material is request deleted
-	EPSOPrecacheInMemoryMode InMemoryMode;
+	EPSOPrecacheInMemoryMode InMemoryMode = EPSOPrecacheInMemoryMode::Cached;
 
 	FGraphicsPipelineStateInitializer GraphicsPSOInitializer;
 	FComputePipelineStateInitializer ComputeInitializer;
@@ -279,9 +273,9 @@ struct FPSOPrecacheData
 	}
 
 #if PSO_PRECACHING_VALIDATE
-	int32 PSOCollectorIndex : 31;
-	int32 bDefaultMaterial : 1;
-	const FVertexFactoryType* VertexFactoryType;
+	int32 PSOCollectorIndex : 31 = INDEX_NONE;
+	int32 bDefaultMaterial : 1 = 0;
+	const FVertexFactoryType* VertexFactoryType = nullptr;
 #endif // PSO_PRECACHING_VALIDATE
 };
 
@@ -326,7 +320,7 @@ typedef void (*GlobalPSOCollectorFunction)(const FSceneTexturesConfig& SceneText
 class FGlobalPSOCollectorManager
 {
 public:
-	constexpr static uint32 MaxPSOCollectorCount = 4;
+	constexpr static uint32 MaxPSOCollectorCount = 8;
 
 	static int32 GetPSOCollectorCount() { return PSOCollectorCount; }
 	static GlobalPSOCollectorFunction GetCollectFunction(int32 Index)
