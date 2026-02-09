@@ -113,6 +113,7 @@
 #include "UObject/SavePackage.h"
 #include "Misc/MapErrors.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
+#include "MaterialEditorUtilities.h"
 #endif
 #include "ShaderCodeLibrary.h"
 #include "String/ParseTokens.h"
@@ -4557,6 +4558,11 @@ void UMaterial::PostLoad()
 	// cooked materials will not have any expressions in them, so this will obliterate the saved cached expression data
 	if (!GetOutermost()->bIsCookedForEditor)
 	{
+		// Fix up if we are missing expressions
+		if (GetExpressions().Num() == 0)
+		{
+			FMaterialEditorUtilities::InitExpressions(this);
+		}
 		UpdateCachedExpressionData();
 	}
 	else
