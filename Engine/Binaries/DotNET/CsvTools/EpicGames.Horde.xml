@@ -882,7 +882,7 @@
             Telemetry data sample
             </summary>
         </member>
-        <member name="M:EpicGames.Horde.Agents.GetAgentTelemetrySampleResponse.#ctor(System.DateTime,System.Single,System.Single,System.Single,System.Int32,System.Int32,System.Int32,System.Int64,System.Int64)">
+        <member name="M:EpicGames.Horde.Agents.GetAgentTelemetrySampleResponse.#ctor(System.DateTime,System.Single,System.Single,System.Single,System.Int32,System.Int32,System.Int32,System.Int64,System.Int64,System.Int64,System.Int64)">
             <summary>
             Telemetry data sample
             </summary>
@@ -1184,6 +1184,9 @@
         <member name="F:EpicGames.Horde.Agents.Leases.LeaseOutcomeReason.NoLongerNeeded">
             <summary>Lease no longer needed despite scheduled/started</summary>
         </member>
+        <member name="F:EpicGames.Horde.Agents.Leases.LeaseOutcomeReason.NoReasonReported">
+            <summary>Lease was cancelled but no reason was reported by the agent</summary>
+        </member>
         <member name="T:EpicGames.Horde.Agents.Leases.LeaseState">
             <summary>
             State of a lease. Values must match lease_state.proto.
@@ -1344,11 +1347,32 @@
             </summary>
             <returns>An object with memory usage metrics</returns>
         </member>
-        <member name="M:EpicGames.Horde.Agents.Metrics.ISystemMetrics.GetDisk">
+        <member name="M:EpicGames.Horde.Agents.Metrics.ISystemMetrics.GetWorkingDisk">
             <summary>
-            Gets HDD metrics
+            Gets Working HDD metrics
             </summary>
             <returns>An object with disk usage metrics</returns>
+        </member>
+        <member name="M:EpicGames.Horde.Agents.Metrics.ISystemMetrics.GetSystemDisk">
+            <summary>
+            Gets System HDD metrics
+            </summary>
+            <returns>An object with disk usage metrics</returns>
+        </member>
+        <member name="T:EpicGames.Horde.Agents.Metrics.DriveType">
+            <summary>
+            Enum to handle separate drive types tracked by Horde telemetry
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Agents.Metrics.DriveType.System">
+            <summary>
+            System-level drive
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Agents.Metrics.DriveType.Working">
+            <summary>
+            Horde Working drive
+            </summary>
         </member>
         <member name="T:EpicGames.Horde.Agents.Pools.PoolId">
             <summary>
@@ -11160,6 +11184,21 @@
             <param name="cancellationToken">Cancellation token for the operation</param>
             <returns>List of files modified by this commit</returns>
         </member>
+        <member name="T:EpicGames.Horde.Commits.CommitSortOrder">
+            <summary>
+            Sort order for commit queries
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Commits.CommitSortOrder.Descending">
+            <summary>
+            Newest commits first (default)
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Commits.CommitSortOrder.Ascending">
+            <summary>
+            Oldest commits first
+            </summary>
+        </member>
         <member name="T:EpicGames.Horde.Commits.CommitCollectionException">
              <summary>
              Represents errors that occur during commit collection operations.
@@ -11206,9 +11245,9 @@
             <param name="cancellationToken">Cancellation token for the operation</param>
             <returns>Numbered commit id</returns>
         </member>
-        <member name="M:EpicGames.Horde.Commits.ICommitCollection.FindAsync(EpicGames.Horde.Commits.CommitId,System.Boolean,EpicGames.Horde.Commits.CommitId,System.Boolean,System.Nullable{System.Int32},System.Collections.Generic.IReadOnlyList{EpicGames.Horde.Commits.CommitTag},System.Threading.CancellationToken)">
+        <member name="M:EpicGames.Horde.Commits.ICommitCollection.FindAsync(EpicGames.Horde.Commits.CommitId,System.Boolean,EpicGames.Horde.Commits.CommitId,System.Boolean,System.Nullable{System.Int32},System.Collections.Generic.IReadOnlyList{EpicGames.Horde.Commits.CommitTag},EpicGames.Horde.Commits.CommitSortOrder,System.Threading.CancellationToken)">
             <summary>
-            Finds changes submitted to a stream, in reverse order.
+            Finds changes submitted to a stream.
             </summary>
             <param name="minCommitId">The minimum changelist number</param>
             <param name="includeMinCommit">Whether to include the minimum changelist in the range of enumerated responses</param>
@@ -11216,6 +11255,7 @@
             <param name="includeMaxCommit">Whether to include the maximum changelist in the range of enumerated responses</param>
             <param name="maxResults">Maximum number of results to return</param>
             <param name="tags">Tags for the commits to return</param>
+            <param name="sortOrder">Sort order for results (Descending = newest first, Ascending = oldest first)</param>
             <param name="cancellationToken">Cancellation token for the operation</param>
             <returns>Changelist information</returns>
         </member>
@@ -18513,7 +18553,12 @@
         </member>
         <member name="P:EpicGames.Horde.Issues.IWorkflow.EscalateRootCauseAnalysisTimes">
             <summary>
-            Times after a root cause analysis has been opened to escalate to the owner, in minutes. Continues to notify on the last interval once reaching the end of the list.
+            Times after a manual root cause analysis has been opened to escalate to the owner, in minutes. Continues to notify on the last interval once reaching the end of the list.
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Issues.IWorkflow.AutoRcaEnabled">
+            <summary>
+            Whether to automatically run RCA processing for issues in this workflow
             </summary>
         </member>
         <member name="P:EpicGames.Horde.Issues.IWorkflow.MaxMentions">
@@ -18673,6 +18718,9 @@
         </member>
         <member name="P:EpicGames.Horde.Issues.GetWorkflowResponse.EscalateRootCauseAnalysisTimes">
             <inheritdoc cref="P:EpicGames.Horde.Issues.IWorkflow.EscalateRootCauseAnalysisTimes"/>
+        </member>
+        <member name="P:EpicGames.Horde.Issues.GetWorkflowResponse.AutoRcaEnabled">
+            <inheritdoc/>
         </member>
         <member name="P:EpicGames.Horde.Issues.GetWorkflowResponse.MaxMentions">
             <inheritdoc/>
@@ -21960,6 +22008,11 @@
         <member name="P:EpicGames.Horde.Jobs.GetJobBatchResponse.ReadyTime">
             <summary>
             Time at which the group became ready (UTC).
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Jobs.GetJobBatchResponse.LeaseOutcomeReasons">
+            <summary>
+            Human-readable names of lease outcome reasons (only populated when batch has an error)
             </summary>
         </member>
         <member name="P:EpicGames.Horde.Jobs.GetJobBatchResponse.Steps">
@@ -27597,6 +27650,12 @@
             Workflows configured for this stream
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Streams.IStream.Aliases">
+            <summary>
+            Stream aliases configured for this stream.
+            Each alias provides a named subset of the stream's templates.
+            </summary>
+        </member>
         <member name="P:EpicGames.Horde.Streams.IStream.DefaultPreflight">
             <summary>
             Default settings for preflights against this stream
@@ -27863,6 +27922,22 @@
         <member name="P:EpicGames.Horde.Streams.IDefaultPreflight.Change">
             <summary>
             Query for the change to use
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Streams.IStreamAlias">
+            <summary>
+            Represents a named alias for a stream with a subset of its templates
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Streams.IStreamAlias.Name">
+            <summary>
+            The unique name/identifier for this alias
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Streams.IStreamAlias.Templates">
+            <summary>
+            The subset of template IDs available through this alias.
+            These must be a subset of the enclosing IStream's Templates.
             </summary>
         </member>
         <member name="T:EpicGames.Horde.Streams.ITemplateRef">
@@ -28149,12 +28224,39 @@
             Workflows for this stream
             </summary>
         </member>
+        <member name="P:EpicGames.Horde.Streams.GetStreamResponse.Aliases">
+            <summary>
+            Stream aliases for this stream
+            </summary>
+        </member>
         <member name="M:EpicGames.Horde.Streams.GetStreamResponse.#ctor(EpicGames.Horde.Streams.IStream,System.Collections.Generic.List{EpicGames.Horde.Streams.GetTemplateRefResponse})">
             <summary>
             Constructor
             </summary>
             <param name="stream">The stream to construct from</param>
             <param name="templates">Templates for this stream</param>
+        </member>
+        <member name="T:EpicGames.Horde.Streams.GetStreamAliasResponse">
+            <summary>
+            Response describing a stream alias
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Streams.GetStreamAliasResponse.Name">
+            <inheritdoc/>
+        </member>
+        <member name="P:EpicGames.Horde.Streams.GetStreamAliasResponse.Templates">
+            <inheritdoc cref="P:EpicGames.Horde.Streams.IStreamAlias.Templates"/>
+        </member>
+        <member name="M:EpicGames.Horde.Streams.GetStreamAliasResponse.#ctor">
+            <summary>
+            Default constructor for serialization
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Streams.GetStreamAliasResponse.#ctor(EpicGames.Horde.Streams.IStreamAlias)">
+            <summary>
+            Constructor
+            </summary>
+            <param name="alias">The stream alias to construct from</param>
         </member>
         <member name="T:EpicGames.Horde.Streams.DefaultPreflightMessage">
             <summary>
