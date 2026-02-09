@@ -1436,6 +1436,18 @@ private:
     int64_t _MaxRanking;
 };
 
+template <typename T, typename U>
+struct TPair
+{
+    T First;
+    U Second;
+
+    friend bool operator==(const TPair& Left, const TPair& Right)
+    {
+        return Left.First == Right.First && Left.Second == Right.Second;
+    }
+};
+
 struct STypeVariablePolarity
 {
     const CTypeVariable* TypeVariable;
@@ -1528,6 +1540,11 @@ namespace SemanticTypeUtils
     VERSECOMPILER_API bool IsAttributeType(const CTypeBase* Type);
 
     VERSECOMPILER_API void ForEachType(
+        const CTypeBase*, ETypePolarity,
+        const TFunction<void(const CTypeBase*, ETypePolarity)>&);
+
+    VERSECOMPILER_API void ForEachTypeRecursive(
+        TArray<TPair<const CTypeBase*, ETypePolarity>>& Visited,
         const CTypeBase*, ETypePolarity,
         const TFunction<void(const CTypeBase*, ETypePolarity)>&);
 

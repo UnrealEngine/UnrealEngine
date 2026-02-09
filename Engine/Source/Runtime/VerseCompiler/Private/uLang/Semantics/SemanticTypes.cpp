@@ -2672,18 +2672,6 @@ namespace {
         return Type;
     }
 
-    template <typename T, typename U>
-    struct TPair
-    {
-        T First;
-        U Second;
-
-        friend bool operator==(const TPair& Left, const TPair& Right)
-        {
-            return Left.First == Right.First && Left.Second == Right.Second;
-        }
-    };
-
     TPair<ETypeConstraintFlags, const CNormalType*> FlattenType(const CNormalType& Type)
     {
         ETypeConstraintFlags Constraints = ETypeConstraintFlags::None;
@@ -4925,17 +4913,17 @@ void SemanticTypeUtils::ForEachType(
 static void ForEachTypeRecursiveImpl(
     const CTypeBase* Type, ETypePolarity TypePolarity,
     const TFunction<void(const CTypeBase*, ETypePolarity)>& F,
-    TArray<const CTypeBase*>& Visited)
+    TArray<TPair<const CTypeBase*, ETypePolarity>>& Visited)
 {
     if (!Type)
     {
         return;
     }
-    if (Visited.Contains(Type))
+    if (Visited.Contains(TPair{Type, TypePolarity}))
     {
         return;
     }
-    Visited.Add(Type);
+    Visited.Add({Type, TypePolarity});
     F(Type, TypePolarity);
     SemanticTypeUtils::ForEachType(
         Type, TypePolarity,
@@ -4945,11 +4933,19 @@ static void ForEachTypeRecursiveImpl(
 }
 
 void SemanticTypeUtils::ForEachTypeRecursive(
+    TArray<TPair<const CTypeBase*, ETypePolarity>>& Visited,
     const CTypeBase* Type, ETypePolarity TypePolarity,
     const TFunction<void(const CTypeBase*, ETypePolarity)>& F)
 {
-    TArray<const CTypeBase*> Visited;
     ForEachTypeRecursiveImpl(Type, TypePolarity, F, Visited);
+}
+
+void SemanticTypeUtils::ForEachTypeRecursive(
+    const CTypeBase* Type, ETypePolarity TypePolarity,
+    const TFunction<void(const CTypeBase*, ETypePolarity)>& F)
+{
+    TArray<TPair<const CTypeBase*, ETypePolarity>> Visited;
+    SemanticTypeUtils::ForEachTypeRecursive(Visited, Type, TypePolarity, F);
 }
 
 void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const CAstPackage* VisitorPackage, const TFunction<void(const CDefinition&, const CSymbol&)>& Functor)
