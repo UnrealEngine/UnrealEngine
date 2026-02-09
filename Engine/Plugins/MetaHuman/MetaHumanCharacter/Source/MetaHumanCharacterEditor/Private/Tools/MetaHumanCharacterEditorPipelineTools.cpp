@@ -400,25 +400,45 @@ void UMetaHumanCharacterEditorPipelineTool::OnPropertyModified(UObject* InProper
 
 bool UMetaHumanCharacterEditorPipelineTool::CanBuild(FText& OutErrorMsg) const
 {
-	if (UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target))
+	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+
+	// This shouldn't happen, so we don't need an error message
+	check(Character);
+
+	if (!UMetaHumanCharacterEditorSubsystem::Get()->CanBuildMetaHuman(Character, OutErrorMsg))
 	{
-		const bool bCanBuildCharacter = UMetaHumanCharacterEditorSubsystem::Get()->CanBuildMetaHuman(Character, OutErrorMsg);
-		bool bCanBuildPipeline = true;
-
-		if (UMetaHumanCollectionEditorPipeline* SelectedPipeline = PropertyObject->GetSelectedEditorPipeline())
-		{
-			bCanBuildPipeline = SelectedPipeline->CanBuild();
-
-			if (!bCanBuildPipeline)
-			{
-				OutErrorMsg = LOCTEXT("CantBuildPipeline", "Selected pipeline can't be built. Please check that all values are correct and valid");
-			}
-		}
-
-		return bCanBuildCharacter && bCanBuildPipeline;
+		return false;
 	}
 
-	return false;
+	UMetaHumanCollectionEditorPipeline* SelectedPipeline = PropertyObject->GetSelectedEditorPipeline();
+
+	if (!SelectedPipeline)
+	{
+		OutErrorMsg = LOCTEXT("NoSelectedPipeline", "Select a pipeline to assemble MetaHuman");
+
+		return false;
+	}
+
+	if (!SelectedPipeline->CanBuild())
+	{
+		OutErrorMsg = LOCTEXT("CantBuildPipeline", "Selected pipeline can't be built. Please check that all values are correct and valid");
+
+		return false;
+	}
+	
+	// Check if character override name is valid.
+	{
+		FName CharacterName = FName(*PropertyObject->NameOverride);
+		FText CharacterNameErrors;
+
+		if (!CharacterName.IsValidXName(CharacterNameErrors, INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS))
+		{
+			OutErrorMsg = FText::Format(LOCTEXT("CantUseCharacterNameOverride", "Invalid character name. {0}"), { CharacterNameErrors });
+			return false;
+		}
+	}
+
+	return true;
 }
 
 void UMetaHumanCharacterEditorPipelineTool::Build() const
