@@ -858,7 +858,9 @@ void UUAFRigVMAssetEditorData::BuildFunctionWrapperEventVariables(FAnimNextRigVM
 					}
 				
 					FRigVMGraphFunctionArgument InternallyNamedArgument = Argument;
-					InternallyNamedArgument.Name = FName(FUtils::MakeFunctionWrapperVariableName(FunctionHeader.Name, Argument.Name));
+					FName InternalArgName = FName(FUtils::MakeFunctionWrapperVariableName(FunctionHeader.Name, Argument.Name));
+					FName SanitizedInternalArgName = FRigVMPropertyDescription::SanitizeName(InternalArgName);
+					InternallyNamedArgument.Name = SanitizedInternalArgName;
 					InContext.ProgrammaticVariables.Add(FAnimNextProgrammaticVariable::FromRigVMGraphFunctionArgument(InternallyNamedArgument));
 				}
 			}
