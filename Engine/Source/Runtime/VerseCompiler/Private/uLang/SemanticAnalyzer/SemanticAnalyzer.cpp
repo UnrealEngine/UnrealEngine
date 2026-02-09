@@ -20272,9 +20272,9 @@ private:
         do
         {
             Result = _Program->GetSymbols()->AddChecked(CUTF8String(
-                "__dupe_%s_%zu",
+                "__dupe_%s_%" PRIu64 ,
                 CUTF8String(BaseName.SubViewBegin(CSymbolTable::MaxSymbolLength-32)).AsCString(),
-                _NextUniqueSymbolId++),
+                EnclosingScope._NextUniqueSymbolId++),
                 true);
         } while (EnclosingScope.ResolveDefinition(Result).Num());
 
@@ -21118,8 +21118,6 @@ private:
     int32_t _NextFunctionNumber{0};
 
     int32_t _FunctionStackTop{-1};
-
-    size_t _NextUniqueSymbolId{0};
 };
 
 
