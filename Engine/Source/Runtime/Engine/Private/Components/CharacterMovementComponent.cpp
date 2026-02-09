@@ -10272,6 +10272,10 @@ void UCharacterMovementComponent::ServerMoveHandleClientError(float ClientTimeSt
 		}
 	}
 
+	//Need to re-acquire ServerData, as there's a non-zero chance that MoveComponent triggers a delegate which could call ResetPredictionData_Server
+	ServerData = GetPredictionData_Server_Character();
+	check(ServerData);
+
 	// Compute the client error from the server's position
 	// If client has accumulated a noticeable positional error, correct them.
 	bNetworkLargeClientCorrection = ServerData->bForceClientUpdate;
