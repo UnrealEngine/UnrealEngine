@@ -2311,7 +2311,8 @@ void FLLMGlobals::PublishDataPerFrame(const TCHAR* LogName)
 void FLLMGlobals::InitializeProgramSize()
 {
 	// On Android we report ProgramSize via AndroidMemoryProbeTick
-#if !PLATFORM_ANDROID
+	// and on iOS we report ProgramSize via FAppleMemoryProbe::ScanMemory
+#if !PLATFORM_ANDROID && !PLATFORM_IOS
 	if (!ProgramSize)
 	{
 		FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
