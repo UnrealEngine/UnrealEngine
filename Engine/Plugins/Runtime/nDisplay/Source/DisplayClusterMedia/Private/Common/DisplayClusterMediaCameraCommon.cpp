@@ -20,7 +20,7 @@ UDisplayClusterICVFXCameraComponent* FDisplayClusterMediaCameraCommon::GetCamera
 	{
 		if (UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent = DCRA->GetComponentByName<UDisplayClusterICVFXCameraComponent>(CameraId))
 		{
-			return ICVFXCameraComponent;
+			return IsValid(ICVFXCameraComponent) ? ICVFXCameraComponent : nullptr;
 		}
 	}
 
@@ -35,11 +35,35 @@ void FDisplayClusterMediaCameraCommon::GetLateOCIOParameters(bool& bOutLateOCIOE
 		const bool bEnabledOCIO = ICVFXCameraComponent->CameraSettings.CameraOCIO.AllNodesOCIOConfiguration.bIsEnabled;
 		// Check if media is enabled on this camera
 		const bool bEnabledMedia = ICVFXCameraComponent->CameraSettings.RenderSettings.Media.bEnable;
-		// Check if the late OCIO flag is on
-		const bool bEnabledLateOCIO = ICVFXCameraComponent->CameraSettings.RenderSettings.Media.bLateOCIOPass;
+		// Check if late OCIO is required by current per-node OCIO configuration
+		const bool bValidPerNodeOCIO = HasAnyValidPerNodeOCIOConfiguration();
 
-		// Return OCIO configuration parameters
-		bOutLateOCIOEnabled = bEnabledOCIO && bEnabledMedia && bEnabledLateOCIO;
-		bOutTransferPQ = ICVFXCameraComponent->CameraSettings.RenderSettings.Media.bTransferPQ;
+		// Late OCIO
+		bOutLateOCIOEnabled = bEnabledOCIO && bEnabledMedia && bValidPerNodeOCIO;
+		// Always PQ
+		bOutTransferPQ = true;
 	}
+	else
+	{
+		// Reset if we get here
+		bOutLateOCIOEnabled = false;
+		bOutTransferPQ = true;
+	}
+}
+
+bool FDisplayClusterMediaCameraCommon::HasAnyValidPerNodeOCIOConfiguration() const
+{
+	if (const UDisplayClusterICVFXCameraComponent* const ICVFXCamera = GetCameraComponent())
+	{
+		// See if there is at least one valid configuration
+		const bool bHasValidPerNodeOCIO = ICVFXCamera->GetCameraSettingsICVFX().CameraOCIO.PerNodeOCIOProfiles.ContainsByPredicate(
+			[](const FDisplayClusterConfigurationOCIOProfile& Item)
+			{
+				return Item.bIsEnabled && Item.ColorConfiguration.IsValid() && !Item.ApplyOCIOToObjects.IsEmpty();
+			});
+
+		return bHasValidPerNodeOCIO;
+	}
+
+	return false;
 }

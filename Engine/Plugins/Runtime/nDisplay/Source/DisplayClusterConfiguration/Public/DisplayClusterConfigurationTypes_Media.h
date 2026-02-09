@@ -283,6 +283,17 @@ struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationMediaICVFX
 	GENERATED_BODY()
 
 public:
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FDisplayClusterConfigurationMediaICVFX() = default;
+	~FDisplayClusterConfigurationMediaICVFX() = default;
+	FDisplayClusterConfigurationMediaICVFX(const FDisplayClusterConfigurationMediaICVFX&) = default;
+	FDisplayClusterConfigurationMediaICVFX(FDisplayClusterConfigurationMediaICVFX&&) = default;
+	FDisplayClusterConfigurationMediaICVFX& operator=(const FDisplayClusterConfigurationMediaICVFX&) = default;
+	FDisplayClusterConfigurationMediaICVFX& operator=(FDisplayClusterConfigurationMediaICVFX&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+public:
 	/** Enable/disable media */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (DisplayName = "Enable Media"))
 	bool bEnable = false;
@@ -323,13 +334,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (DisplayName = "Media Output Groups"))
 	TArray<FDisplayClusterConfigurationMediaTiledOutputGroup> TiledMediaOutputGroups;
 
-	/** Allows the receviers to apply their own OCIO transformations (per node OCIO override). Requires the media to support PF_FloatRGBA pixel format if PQ transfer is not used. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (DisplayName = "Receivers Apply OCIO"))
-	bool bLateOCIOPass = false;
+	UE_DEPRECATED(5.8, "This property has been depreacted. Late OCIO is automatically detected in runtime.")
+	UPROPERTY(meta = (DeprecatedProperty))
+	bool bLateOCIOPass_DEPRECATED = false;
 
-	/** Use perceptual quantizer (PQ) transfer function to reduce bandwith. Requires PF_A2B10G10R10 pixel format configured on media side. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (DisplayName = "Use PQ-Encoding for Transfer", EditCondition = "bLateOCIOPass"))
-	bool bTransferPQ = false;
+	UE_DEPRECATED(5.8, "This property has been depreacted. PQ is allways used now.")
+	UPROPERTY(meta = (DeprecatedProperty))
+	bool bTransferPQ_DEPRECATED = true;
 
 public:
 	/** Returns true if these media settings can be used for tiling. */
