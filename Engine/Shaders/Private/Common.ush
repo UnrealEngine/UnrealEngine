@@ -2392,7 +2392,7 @@ uint DivideAndRoundUp(uint Dividend, uint Divisor, uint DivisorAsBitShift)
 #define DivideAndRoundUp32(Dividend) DivideAndRoundUp((Dividend),  32u,  5u)
 #define DivideAndRoundUp64(Dividend) DivideAndRoundUp((Dividend),  64u,  6u)
 #define DivideAndRoundUp128(Dividend) DivideAndRoundUp((Dividend), 128u, 7u)
-#define DivideAndRoundUp128(Dividend) DivideAndRoundUp((Dividend), 256u, 8u)
+#define DivideAndRoundUp256(Dividend) DivideAndRoundUp((Dividend), 256u, 8u)
 
 float UNorm16ToF32(uint UNorm)
 {
