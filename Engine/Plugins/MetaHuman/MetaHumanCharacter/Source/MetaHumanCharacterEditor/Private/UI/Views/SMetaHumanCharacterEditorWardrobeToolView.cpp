@@ -1230,7 +1230,8 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 						}
 						case EWearRequest::Unwear:
 						{
-							const FMetaHumanPipelineSlotSelection SlotSelectionItem(SlotName, Item->PaletteItemKey);
+							FMetaHumanPipelineSlotSelection SlotSelectionItem(SlotName, Item->PaletteItemKey);
+							GetSlotSelectionItemForGivenItemPath(Item->AssetData.GetSoftObjectPath(), Instance->GetSlotSelectionData(), SlotSelectionItem);
 							if (Instance->TryRemoveSlotSelection(SlotSelectionItem))
 							{
 								bCollectionUpdated = true;
@@ -1240,7 +1241,8 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 						case EWearRequest::Toggle:
 						{
 							TryPrepareItem(Item);
-							const FMetaHumanPipelineSlotSelection SlotSelectionItem(SlotName, Item->PaletteItemKey);
+							FMetaHumanPipelineSlotSelection SlotSelectionItem(SlotName, Item->PaletteItemKey);
+							GetSlotSelectionItemForGivenItemPath(Item->AssetData.GetSoftObjectPath(), Instance->GetSlotSelectionData(), SlotSelectionItem);
 
 							if (!Instance->TryRemoveSlotSelection(SlotSelectionItem))
 							{
@@ -1304,7 +1306,8 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 					{
 						// Single slot selection, so just pick the last item and skip the rest
 						TSharedRef<FMetaHumanCharacterAssetViewItem> Item = Kvp.Value.Last();
-						const FMetaHumanPipelineSlotSelection SlotSelectionItem(SlotName, Item->PaletteItemKey);
+						FMetaHumanPipelineSlotSelection SlotSelectionItem(SlotName, Item->PaletteItemKey);
+						GetSlotSelectionItemForGivenItemPath(Item->AssetData.GetSoftObjectPath(), Instance->GetSlotSelectionData(), SlotSelectionItem);
 
 						if (!Instance->TryRemoveSlotSelection(SlotSelectionItem))
 						{
@@ -1437,10 +1440,9 @@ void SMetaHumanCharacterEditorWardrobeToolView::UnprepareAsset(TSharedPtr<FMetaH
 
 	ensure(Collection->TryRemoveItem(Item->PaletteItemKey));
 
-	Instance->TryRemoveSlotSelection(
-		FMetaHumanPipelineSlotSelection(
-			Item->SlotName,
-			Item->PaletteItemKey));
+	FMetaHumanPipelineSlotSelection SlotSelectionItem(Item->SlotName, Item->PaletteItemKey);
+	GetSlotSelectionItemForGivenItemPath(Item->AssetData.GetSoftObjectPath(), Instance->GetSlotSelectionData(), SlotSelectionItem);
+	Instance->TryRemoveSlotSelection(SlotSelectionItem);
 
 	Item->PaletteItemKey.Reset();
 }
@@ -1545,6 +1547,19 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnOpenAccessoryProperties()
 		});
 
 	GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAssets(Assets);
+}
+
+void SMetaHumanCharacterEditorWardrobeToolView::GetSlotSelectionItemForGivenItemPath(const FSoftObjectPath& ItemPath, const TArray<FMetaHumanPipelineSlotSelectionData>& InSlotSelectionData, FMetaHumanPipelineSlotSelection& InOutSlotSelectionItem) const
+{
+	for (const FMetaHumanPipelineSlotSelectionData& SlotSelectionData : InSlotSelectionData)
+	{
+		TSoftObjectPtr<UMetaHumanWardrobeItem> OutWardrobeItem;
+		if (SlotSelectionData.Selection.SelectedItem.TryGetExternalWardrobeItem(OutWardrobeItem) && OutWardrobeItem.IsValid() && OutWardrobeItem.ToSoftObjectPath() == ItemPath)
+		{
+			InOutSlotSelectionItem = SlotSelectionData.Selection;
+			break;
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

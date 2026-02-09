@@ -13,6 +13,8 @@ struct FMetaHumanCharacterAssetViewItem;
 struct FMetaHumanCharacterAssetViewStatus;
 struct FMetaHumanCharacterAssetViewsPanelStatus;
 struct FMetaHumanObserverChanges;
+struct FMetaHumanPipelineSlotSelection;
+struct FMetaHumanPipelineSlotSelectionData;
 class FReply;
 class FUICommandList;
 class IDetailsView;
@@ -173,6 +175,9 @@ private:
 
 	/** Called to open accessory properties. */
 	void OnOpenAccessoryProperties();
+
+	/** Extracts the SlotSelectionItem for a give ItemPath regardless of SlotName */
+	void GetSlotSelectionItemForGivenItemPath(const FSoftObjectPath& ItemPath, const TArray<FMetaHumanPipelineSlotSelectionData>& InSlotSelectionData, FMetaHumanPipelineSlotSelection& InOutSlotSelectionItem) const;
 
 	/** Reference to this view command list. */
 	TSharedPtr<FUICommandList> CommandList;
