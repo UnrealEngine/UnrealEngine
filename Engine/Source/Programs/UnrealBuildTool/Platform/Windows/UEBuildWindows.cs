@@ -662,12 +662,7 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "WindowsPlatform")]
 		[CommandLine("-StrictEnumTypes")]
 		[CommandLine("-NoStrictEnumTypes", Value = "false")]
-		public bool bStrictEnumTypesConformance
-		{
-			get => bStrictEnumTypesConformancePrivate ?? Target.DefaultBuildSettings >= BuildSettingsVersion.V7;
-			set => bStrictEnumTypesConformancePrivate = value;
-		}
-		private bool? bStrictEnumTypesConformancePrivate;
+		public bool bStrictEnumTypesConformance { get; set; } = false;
 
 		/// <summary>
 		/// Enables enforcing standard C++ ODR violations (/Zc:checkGwOdr).
