@@ -968,6 +968,11 @@ TArray<FIoChunkId> FOnDemandIoStore::DebugFindStreamingChunkIds(int32 NumToFind)
 		{
 			for(const FIoChunkId& Id : Container->ChunkIds)
 			{
+				if (EnumHasAllFlags(StreamingOptions, EOnDemandStreamingOptions::OptionalBulkDataDisabled) && Id.GetChunkType() == EIoChunkType::OptionalBulkData)
+				{
+					continue;
+				}
+
 				IdsContainer.Add(Id);
 
 				if (IdsContainer.Num() == NumToFind)
