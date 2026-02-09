@@ -122,7 +122,7 @@ void FConsoleSlateDebuggerPaint::AddUpdatedWidget(const SWidget& Widget, const F
 
 	if (bLogWarningIfWidgetIsPaintedMoreThanOnce && WidgetInfo.UpdateCount != 0)
 	{
-		UE_LOG(LogSlateDebugger, Warning, TEXT("'%s' got painted more than once."), *(WidgetInfo.WidgetName));
+		UE_LOG(LogSlateDebugger, Warning, TEXT("'%s' got painted more than once on frame %u."), *(WidgetInfo.WidgetName), GFrameNumber);
 	}
 
 	if (bIncrementUpdateCount)

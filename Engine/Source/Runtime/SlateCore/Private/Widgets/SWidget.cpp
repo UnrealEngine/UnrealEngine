@@ -2110,13 +2110,18 @@ void SWidget::InvalidateCachedSupportsInvalidation()
 			return;
 		}
 
-		Widget->CachedSupportsInvalidationRecursive = ECachedInvalidationResult::NeedsRefresh;
 		if (GSlateIsOnFastUpdatePath && Widget->Advanced_IsInvalidationRoot())
 		{
-			// If we are currently in fast path, we want to stop and do a slow path as we might have invalid widgets that have been added
-			const_cast<FSlateInvalidationRoot*>(Widget->Advanced_AsInvalidationRoot())->InvalidateRootLayout(this);
+			if (!Widget->SupportsInvalidationRecursive(EInvalidationStrategy::RecomputeSelf))
+			{
+				// If we are currently in fast path, we want to stop and do a slow path as we might have invalid widgets that have been added
+				const_cast<FSlateInvalidationRoot*>(Widget->Advanced_AsInvalidationRoot())->InvalidateRootLayout(this);
+			}
+			// We do not need to refresh the parents of this widget as `SupportsInvalidationRecursive` would have taken care of it if necessary.
+			return;
 		}
 
+		Widget->CachedSupportsInvalidationRecursive = ECachedInvalidationResult::NeedsRefresh;
 		Widget = Widget->GetParentWidget();
 	}
 }
