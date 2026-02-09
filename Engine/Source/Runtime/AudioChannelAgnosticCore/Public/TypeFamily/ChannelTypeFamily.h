@@ -4,6 +4,7 @@
 
 #include "AudioMixer.h"
 #include "TypeFamily.h"
+#include "Algo/Transform.h"
 #include "DSP/ChannelMap.h"
 #include "Templates/Function.h"
 #include "Misc/Optional.h"
@@ -11,6 +12,7 @@
 
 namespace Audio
 {
+	class FCompositeChannelTypeFamily;
 	struct IDiscretePanner;
 }
 
@@ -37,6 +39,7 @@ enum class ESpeakerShortNames : uint32
 
 	NumChannels = EAudioMixerChannel::ChannelTypeCount,
 	DefaultChannel = EAudioMixerChannel::DefaultChannel,
+	Unknown = EAudioMixerChannel::Unknown
 };
 
 // Pasted from UHT generated.h, but we can't use because of AudioUnitTests.
@@ -57,16 +60,13 @@ enum class ESpeakerShortNames : uint32
 	op(ESpeakerShortNames::TBL) \
 	op(ESpeakerShortNames::TBR)
 
-AUDIOEXPERIMENTALRUNTIME_API const TCHAR* LexToString(const ESpeakerShortNames InSpeaker);
+AUDIOCHANNELAGNOSTICCORE_API const TCHAR* LexToString(const ESpeakerShortNames InSpeaker);
+AUDIOCHANNELAGNOSTICCORE_API FName LexToName(const ESpeakerShortNames InSpeaker);
+AUDIOCHANNELAGNOSTICCORE_API TOptional<ESpeakerShortNames> NameToShortSpeakerName(const FName InName);
+AUDIOCHANNELAGNOSTICCORE_API uint32 ShortNamesToChannelMask(const TArray<ESpeakerShortNames>& InChannels);
 
 namespace Audio
 {
-	enum class EChannelTranscodeMethod : uint8
-	{
-		ChannelDrop,
-		MixUpOrDown,
-	};
-
 	// Forward declare these for visitor.
 	class FDiscreteChannelTypeFamily;
 	class FSoundfieldChannelTypeFamily;
@@ -76,8 +76,12 @@ namespace Audio
 	{
 	public:
 		virtual ~IChannelTypeVisitor() = default;
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		virtual void Visit(const FDiscreteChannelTypeFamily&) = 0;
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		virtual void Visit(const FSoundfieldChannelTypeFamily&) = 0;
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		virtual void Visit(const FCompositeChannelTypeFamily&) = 0;
 	};
 	
 	// Base type for all "channel" based types.
@@ -96,7 +100,8 @@ namespace Audio
 		 * @param InFriendlyName Friendly name to display to the user e.g. "Dolby Stereo (2.0)"
 		 * @param InbIsParentsDefault Marks if this entry is the default child of its parent. 
 		 */
-		AUDIOEXPERIMENTALRUNTIME_API explicit FChannelTypeFamily(
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		AUDIOCHANNELAGNOSTICCORE_API explicit FChannelTypeFamily(
 			const FName& InUniqueName,
 			const FName& InFamilyTypeName,
 			const int32 InNumChannels,
@@ -105,12 +110,14 @@ namespace Audio
 			const bool InbIsParentsDefault,
 			const bool InbIsAbstract);
 
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		virtual ~FChannelTypeFamily() = default;
 
 		/**
 		 * If this type can be instantiated or is just organisational.
 		 * @return true if abstract, false otherwise
 		 */
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		bool IsAbstract() const
 		{
 			return bIsAbstract;
@@ -120,6 +127,7 @@ namespace Audio
 		 * If this is marked as being the default on its parent
 		 * @return true if true, false otherwise.
 		 */
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		bool IsParentsDefault() const
 		{
 			return bIsParentsDefault;
@@ -129,35 +137,15 @@ namespace Audio
 		 * Returns the default child if one exists. Example. "Stereo" would return "Stereo_2_0"
 		 * @return Pointer to type, null otherwise.
 		 */
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		const FChannelTypeFamily* GetDefaultChild() const { return DefaultChild; }
 
 		/**
 		 * Num of channels  
 		 * @return >= 0
 		 */
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		int32 NumChannels() const { return NumChannelsPrivate; }
-
-		/**
-		 * Transcoder function object.
-		 * Arrays of pointers necessary to make more flexible than just multi-mono and compat with our exisiting libs.
-		 */
-		using FTranscoder = TFunction<void(TArrayView<const float*>, TArrayView<float*>, const int32 NumFrames)>;
-		
-		/**
-		* Parameters to pass to GetTranscoder 
-		* To be expanded.
-		*/
-		struct FGetTranscoderParams
-		{
-			const FChannelTypeFamily& ToType;
-			EChannelTranscodeMethod TranscodeMethod = EChannelTranscodeMethod::ChannelDrop;
-			EChannelMapMonoUpmixMethod MixMethod = EChannelMapMonoUpmixMethod::EqualPower;
-		};
-		/**
-		 * Get the function used for translating/transcoding between this and the "To" type.
-		 * @return The Function Object. (this will be not be set if a function wasn't returned)
-		 */
-		AUDIOEXPERIMENTALRUNTIME_API FTranscoder GetTranscoder(const FGetTranscoderParams& InParam) const;
 
 		using IPanner = IDiscretePanner;
 		
@@ -167,12 +155,14 @@ namespace Audio
 			// Not currently used.
 			// FName PannerType = TEXT("VBAP 2D");
 		};
-		AUDIOEXPERIMENTALRUNTIME_API virtual const IPanner* GetPanner(const FGetPannerParams& InParams = {}) const { return nullptr; }
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		virtual const IPanner* GetPanner(const FGetPannerParams& InParams = {}) const { return nullptr; }
 		
 		/**
 		 * Returns the family name (C++ type) of this ChannelType. This allows us to safely downcast (if necessary).
 		 * @return The name of this type Family. (i.e. Discrete/Ambisoncs). 
 		 */
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		FName GetFamilyName() const { return FamilyType; }
 
 		/**
@@ -185,21 +175,28 @@ namespace Audio
 			FName Name;
 			FString FriendlyName;
 		};
-		AUDIOEXPERIMENTALRUNTIME_API virtual TOptional<FChannelName> GetChannelName(const int32 InChannelIndex) const { return {}; }
+
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		virtual TOptional<FChannelName> GetChannelName(const int32 InChannelIndex) const { return {}; }
 
 		template<typename T>
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		T* Cast()
 		{
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 			if (T::GetFamilyTypeName() == GetFamilyName())
 			{
 				return static_cast<T*>(this);
 			}
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 			return nullptr;
 		}
 
 		template<typename T>
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		const T* Cast() const { return const_cast<FChannelTypeFamily*>(this)->Cast<T>(); }
 
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		virtual void Accept(IChannelTypeVisitor& InVisitor) const
 		{
 			checkNoEntry();
@@ -210,6 +207,7 @@ namespace Audio
 		friend class FDiscreteChannelTypeFamily;
 		friend class FSoundfieldChannelTypeFamily;
 
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		void SetNumChannels(const int32 InNumChannels)
 		{
 			NumChannelsPrivate = InNumChannels;
@@ -231,7 +229,7 @@ namespace Audio
 
 		struct FSpeaker
 		{
-			ESpeakerShortNames Speaker;				// Enum of speaker types.
+			FName ID;								// ID of speaker.
 			float AzimuthDegrees = 0.f;				// -180 (left), 0 (front), 180 (right).
 			float ElevationDegrees = 0.f;			// -180 (down), 0 (ground), 180 (up). 
 			bool bIsSpatialized = true;				// If false, azimuth+elevation are ignored.
@@ -242,16 +240,19 @@ namespace Audio
 			static const FName Name = TEXT("Discrete");
 			return Name;
 		}
-			
-		AUDIOEXPERIMENTALRUNTIME_API FDiscreteChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName,
+
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		AUDIOCHANNELAGNOSTICCORE_API FDiscreteChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName,
 			const TArray<FSpeaker>& InOrder, const bool bIsParentsDefault, const bool bIsAbstract);
 
-		AUDIOEXPERIMENTALRUNTIME_API virtual ~FDiscreteChannelTypeFamily() override;
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		AUDIOCHANNELAGNOSTICCORE_API virtual ~FDiscreteChannelTypeFamily() override;
 		
 		/**
 		 * Returns true if this format defines any height data. 
 		 * @return true if heights are found.
 		 */
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		bool HasHeightChannels() const
 		{
 			return Order.FindByPredicate([](const FSpeaker& i) -> bool { return !FMath::IsNearlyZero(i.ElevationDegrees); }) != nullptr;
@@ -262,19 +263,31 @@ namespace Audio
 		 * @param InSpeaker 
 		 * @return >= 0 (index) INDEX_NONE (failed to find).
 		 */
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		int32 FindSpeakerIndex(const ESpeakerShortNames InSpeaker) const
 		{
-			return Order.IndexOfByPredicate([InSpeaker](const FSpeaker& i) { return InSpeaker == i.Speaker; });
+			const FName SpeakerName = LexToString(InSpeaker);
+			return Order.IndexOfByPredicate([SpeakerName](const FSpeaker& i) -> bool { return SpeakerName == i.ID; });
 		}
+
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		int32 FindSpeakerIndex(const FName InSpeaker) const
+		{
+			return Order.IndexOfByPredicate([InSpeaker](const FSpeaker& i) -> bool { return InSpeaker == i.ID; });
+		}
+		
 
 		/**
 		 * Checks if a paticular speaker is present in the Channels for this Format.
 		 * @param InSpeaker 
 		 * @return true (exists), false otherwise.
 		 */
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		bool HasSpeaker(const ESpeakerShortNames InSpeaker) const
 		{
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 			return FindSpeakerIndex(InSpeaker) != INDEX_NONE;
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		}
 
 		/**
@@ -282,23 +295,38 @@ namespace Audio
 		 * @param InToType The Type we are transcoding into.
 		 * @return The Function Object. (this will be not be set if a function wasn't returned)
 		 */	
-
-		AUDIOEXPERIMENTALRUNTIME_API virtual TOptional<FChannelName> GetChannelName(const int32 InChannelIndex) const override;
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		AUDIOCHANNELAGNOSTICCORE_API virtual TOptional<FChannelName> GetChannelName(const int32 InChannelIndex) const override;
 
 		/**
 		 * Get the order of the speakers defined on this discrete format.
 		 * @return Array of speakers in order.
 		 */
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		const TArray<FSpeaker>& GetSpeakerOrder() const { return Order; }
-
-		virtual void Accept(IChannelTypeVisitor& InVisitor) const override
+	
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		TArray<FName> GetSpeakerIds() const
 		{
-			InVisitor.Visit(*this);
+			TArray<FName> Ids;
+			Algo::Transform(Order, Ids, [](const FSpeaker& i) -> FName { return i.ID; });
+			return Ids;
 		}
 
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		virtual void Accept(IChannelTypeVisitor& InVisitor) const override
+		{
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			InVisitor.Visit(*this);
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		}
+
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		virtual const IPanner* GetPanner(const FGetPannerParams& InParams ={}) const override
 		{
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 			return Panner.Get();	
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		}
 
 	protected:
@@ -314,27 +342,37 @@ namespace Audio
 		UE_NONCOPYABLE(FSoundfieldChannelTypeFamily);
 		using Super = FChannelTypeFamily;
 		
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		static FName GetFamilyTypeName()
 		{
 			static const FName Name = TEXT("Soundfield");
 			return Name;
 		}
 
-		AUDIOEXPERIMENTALRUNTIME_API static int32 OrderToNumChannels(const int32 InOrder);
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		AUDIOCHANNELAGNOSTICCORE_API static int32 OrderToNumChannels(const int32 InOrder);
 
-		AUDIOEXPERIMENTALRUNTIME_API explicit FSoundfieldChannelTypeFamily(const FName& InUniqueName, const int32 InOrder, FChannelTypeFamily* InParentType, const FString& InFriendlyName, const bool bIsParentsDefault, const bool InbIsAbstract)
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		explicit FSoundfieldChannelTypeFamily(const FName& InUniqueName, const int32 InOrder, FChannelTypeFamily* InParentType, const FString& InFriendlyName, const bool bIsParentsDefault, const bool InbIsAbstract)
 			: Super(InUniqueName, GetFamilyTypeName(), OrderToNumChannels(InOrder), InParentType, InFriendlyName, bIsParentsDefault, InbIsAbstract)
 			, Order(InOrder)
 		{}
 
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		int32 GetAmbisonicsOrder() const { return Order; }
 		
-		AUDIOEXPERIMENTALRUNTIME_API virtual TOptional<FChannelName> GetChannelName(const int32 InChannelIndex) const override;
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		AUDIOCHANNELAGNOSTICCORE_API virtual TOptional<FChannelName> GetChannelName(const int32 InChannelIndex) const override;
 
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		virtual void Accept(IChannelTypeVisitor& InVisitor) const override
 		{
 			InVisitor.Visit(*this);
 		}
+		
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS		
 	private:
 		int32 Order = 0;
 	};
@@ -346,15 +384,53 @@ namespace Audio
 		UE_NONCOPYABLE(FCompositeChannelTypeFamily);
 
 		using Super = FChannelTypeFamily;
+		
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS		
 
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		static FName GetFamilyTypeName()
 		{
 			static const FName Name = TEXT("Composite");
 			return Name;
 		}
-		AUDIOEXPERIMENTALRUNTIME_API explicit FCompositeChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName, const bool bIsParentsDefault)
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		explicit FCompositeChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName, const bool bIsParentsDefault)
 			: Super(InUniqueName, GetFamilyTypeName(), 0, InParentType, InFriendlyName, bIsParentsDefault, false)
 		{}
+	
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		int32 NumTypes() const
+		{
+			return Types.Num();
+		}
+
+		struct FContainedType
+		{
+			FName Type;					// Type name of embedded format.
+			uint32 Offset = 0;			// Index in channels.	
+			uint32 Count = 0;			// Count in channels.
+		};		
+		
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")		
+		const FContainedType* GetType(const int32 InTypeIndex) const
+		{
+			if (Types.IsValidIndex(InTypeIndex))
+			{
+				return &Types[InTypeIndex];
+			}
+			return nullptr;
+		}
+		
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+		virtual void Accept(IChannelTypeVisitor& InVisitor) const override
+		{
+			InVisitor.Visit(*this);
+		}
+		
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		
+	protected:
+		TArray<FContainedType> Types;
 	};
 	
 	
@@ -362,14 +438,21 @@ namespace Audio
 	class IChannelTypeRegistry : public ITypeFamilyRegistry
 	{
 	public:
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS				
+		
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")			
 		const FChannelTypeFamily* FindChannel(const FName InName) const
 		{
 			return Find<FChannelTypeFamily>(InName);
 		}
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")			
 		FChannelTypeFamily* FindChannel(const FName InName)
 		{
 			return const_cast<FChannelTypeFamily*>(const_cast<const IChannelTypeRegistry*>(this)->FindChannel(InName));
 		}
+	
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")			
+		virtual const TSharedPtr<const FDiscreteChannelTypeFamily> FindDiscreteChannelFromBitMask(const uint32 InChannelMask) const = 0;
 
 		/**
 		 * Find the first concrete (non-abstract, > 0 channels) channel. (e.g. Stereo -> 'Stereo_2_0')
@@ -378,6 +461,7 @@ namespace Audio
 		 * @param InName Name of format.
 		 * @return Pointer to type (on success), nullptr on failure
 		 */
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")			
 		const FChannelTypeFamily* FindConcreteChannel(const FName InName) const
 		{
 			check(!InName.IsNone());
@@ -390,6 +474,7 @@ namespace Audio
 			}
 			return Channel;
 		}
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")			
 		const FChannelTypeFamily& FindConcreteChannelChecked(const FName InName) const
 		{
 			const FChannelTypeFamily* Concrete = FindConcreteChannel(InName);
@@ -401,11 +486,22 @@ namespace Audio
 		 * Returns every registered format as an array.
 		 * @return Array of format types.
 		 */
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")			
 		virtual TArray<TSharedRef<const FChannelTypeFamily>> GetAllChannelFormats() const = 0;
+		
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")	
+		virtual TArray<TSharedRef<const FChannelTypeFamily>> FindAllFamily(const FName InFamilyName) const = 0;		
+
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	};
 
-	// Loose functions for now.
-	AUDIOEXPERIMENTALRUNTIME_API IChannelTypeRegistry& GetChannelRegistry();
-	void RegisterChannelLayouts(IChannelTypeRegistry& Registry = GetChannelRegistry());
+	UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")		
+	AUDIOCHANNELAGNOSTICCORE_API IChannelTypeRegistry& GetChannelRegistry();
+	
+	UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")	
+	AUDIOCHANNELAGNOSTICCORE_API void RegisterCatBaseClassesWithChannelRegistry(IChannelTypeRegistry& Registry = GetChannelRegistry());
+	
+	UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")		
+	AUDIOCHANNELAGNOSTICCORE_API void UnregisterCatBaseClassesWithChannelRegistry(IChannelTypeRegistry& Registry = GetChannelRegistry());
 
 }//namespace Audio

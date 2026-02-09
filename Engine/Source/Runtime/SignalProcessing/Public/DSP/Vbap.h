@@ -16,7 +16,7 @@ namespace Audio
 												// Listener relative in degrees
 			float AzimuthDegrees = 0.0f;		// -180 - 180.  (0 forward).
 			float ElevationDegrees = 0.0f;		// -180 - 180.  (0 ground).
-			int32 ChannelID = INDEX_NONE;		// Unique id of speaker.
+			FName ChannelID = {};				// Unique id of speaker.
 			int32 ChannelIndex = INDEX_NONE;	// Index in the format. 
 		};
 		struct FInputParams
@@ -29,7 +29,7 @@ namespace Audio
 		};
 		struct FPanResult
 		{
-			int32 ChannelID=INDEX_NONE;			// Unique ID (enum) or Hash of the Speaker Name.
+			FName ChannelID={};					// Unique ID of the Speaker Name.
 			int32 ChannelIndex=INDEX_NONE;		// Index in the speaker in format. 
 			float Gain=0.0f;
 		};

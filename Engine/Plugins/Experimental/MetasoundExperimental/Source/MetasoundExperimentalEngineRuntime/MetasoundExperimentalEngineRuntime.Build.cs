@@ -6,6 +6,7 @@ public class MetasoundExperimentalEngineRuntime : ModuleRules
 {
 	public MetasoundExperimentalEngineRuntime(ReadOnlyTargetRules Target) : base(Target)
 	{
+		bValidateExperimentalApi = false;
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(
 			new string[]
@@ -35,7 +36,8 @@ public class MetasoundExperimentalEngineRuntime : ModuleRules
 				"MetasoundEngine",
 				"MetasoundStandardNodes",
 				"SignalProcessing",
-				"MetasoundExperimentalRuntime"
+				"MetasoundExperimentalRuntime",
+				"AudioChannelAgnosticCore",
 			}
 		);
 

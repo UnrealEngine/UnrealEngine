@@ -10,18 +10,24 @@ namespace Audio
 	class FSimpleLinearAllocator : public FSimpleAllocBase
 	{
 	public:
+		UE_NONCOPYABLE(FSimpleLinearAllocator)	
+		
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		explicit FSimpleLinearAllocator(const TArrayView<uint8> InPage)
 			: Page(InPage)
 		{
+			check(InPage.Num() > 0);
 			check(IsAligned(InPage.GetData(), SimpleAllocBasePrivate::GetDefaultSizeToAlignment(InPage.Num())));
 		}
 	
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		virtual void* Malloc(const SIZE_T InSizeBytes, const uint32 InAlignment = DEFAULT_ALIGNMENT) override
 		{
+			check(InSizeBytes > 0);
 			const uint32 Alignment = InAlignment == DEFAULT_ALIGNMENT ? SimpleAllocBasePrivate::GetDefaultSizeToAlignment(InSizeBytes) : InAlignment;
 			const uint32 AlignedNewTop = Align(Top, Alignment);
 		
-			if (AlignedNewTop + InSizeBytes < Page.Num())
+			if (AlignedNewTop + InSizeBytes <= Page.Num())
 			{
 				Top = AlignedNewTop;
 				void* Ret = Page.GetData() + Top;
@@ -31,12 +37,15 @@ namespace Audio
 			return nullptr;
 		}
 
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		virtual void Free(void*) override {}
 
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		virtual uint32 GetCurrentLifetime() const override
 		{
 			return CurrentLifetime;
 		}
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		virtual void Reset() override
 		{
 			Top = 0;
@@ -49,13 +58,14 @@ namespace Audio
 		TArrayView<uint8> Page;			// One page for now.
 	};
 
-
 	class FSimpleLinearAllocatorFromHeap final : public FSimpleLinearAllocator
 	{
 	public:
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		explicit FSimpleLinearAllocatorFromHeap(const SIZE_T InPageSize, const uint32 InPageAlignment = DEFAULT_ALIGNMENT)
 			: FSimpleLinearAllocator(MakeArrayView(static_cast<uint8*>(FMemory::Malloc(InPageSize,InPageAlignment)), IntCastChecked<int32>(InPageSize)))
 		{}
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		virtual ~FSimpleLinearAllocatorFromHeap() override
 		{
 			FMemory::Free(Page.GetData());

@@ -2,11 +2,9 @@
 
 #include "TypeFamily/ChannelTypeFamily.h"
 
-#include "Algo/Transform.h"
-#include "CoreGlobals.h"
-
+#include "Algo/Copy.h"
 #include "HAL/FileManager.h"
-#include "ChannelAgnostic/ChannelAgnosticTranscoding.h"
+#include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
 #include "Containers/Map.h"
 #include "DSP/SphericalHarmonicCalculator.h"
 #include "DSP/Vbap.h"
@@ -19,23 +17,37 @@ namespace Audio
 		{
 			return FString::JoinBy(InSpeakers,TEXT(", "), [](FDiscreteChannelTypeFamily::FSpeaker InSpeaker) -> FString
 			{
-				return FString::Printf(TEXT("[Name=%s,Az=%2.2f, El=%2.2f]"), LexToString(InSpeaker.Speaker), InSpeaker.AzimuthDegrees, InSpeaker.ElevationDegrees);
+				return FString::Printf(TEXT("[Name=%s,Az=%2.2f, El=%2.2f]"), 
+					*InSpeaker.ID.ToString(), InSpeaker.AzimuthDegrees, InSpeaker.ElevationDegrees);
 			});
 		}
 	}
 	
+	
+		
 	class FChannelRegistryImpl final : public IChannelTypeRegistry 
 	{
 		TMap<FName, TSharedRef<const FChannelTypeFamily>> Types;
+		TMap<uint32, TSharedRef<const FDiscreteChannelTypeFamily>> ChannelBitMaskToDiscreteLookupMap;		// Look up for discrete types from BitMask.
 	public:
 		UE_NONCOPYABLE(FChannelRegistryImpl);
 		FChannelRegistryImpl() = default;
 		virtual ~FChannelRegistryImpl() override = default;
 	protected:
-		virtual bool RegisterType(const FName& InUniqueName, TUniquePtr<FTypeFamily> InType) override
+		virtual bool RegisterType(const FName& InUniqueName, TUniquePtr<FTypeFamily>&& InType) override
 		{
 			static const FName ChannelTypeName = TEXT("Cat");
 			const FTypeFamily* Type = FindTypeInternal(ChannelTypeName);
+			if (InUniqueName != ChannelTypeName)  // Protect the initial base type registration.
+			{
+				if (!Type)
+				{
+					// CAT not a registered type. Shouldn't happen.
+					checkNoEntry();
+					return false;
+				}
+			}
+			
 			if (Type && !InType->IsA(Type))
 			{
 				// Not a cat. (maybe a dog?)
@@ -51,15 +63,45 @@ namespace Audio
 			// Safe to cast it and add.
 			TSharedRef<FChannelTypeFamily> Ref(static_cast<FChannelTypeFamily*>(InType.Release()));
 			
-			// Add to master list of registered types.
+			// Add to list of registered types.
 			check(Types.Find(InUniqueName) == nullptr);
 			Types.Emplace(InUniqueName,MoveTemp(Ref));
 			
+			// Rebuild lookups.
+			BuildDiscreteBitmaskLookupMap();
+			
 			return true;
 		}	
+		virtual bool UnregisterType(const FName& InUniqueName) override
+		{
+			if (TSharedRef<const FChannelTypeFamily>* Found = Types.Find(InUniqueName))
+			{
+				const TSharedPtr<const FChannelTypeFamily> Removed(*Found);
+				Types.Remove(InUniqueName);
+				TSet<FName> Dependencies;
+				for (auto i : Types)
+				{
+					if (i.Value->GetParent() && i.Value->GetParent() == Removed.Get())
+					{
+						Dependencies.Add(i.Key);
+					}
+				}
+				
+				// Clear deps.
+				for (const FName i : Dependencies)
+				{
+					UnregisterType(i);
+				}
+				
+				// Rebuild lookups.
+				BuildDiscreteBitmaskLookupMap();
+			}
+			return false;
+		}
+		
 		virtual const FTypeFamily* FindTypeInternal(const FName InUniqueName) const override
 		{
-			if (const auto Found = Types.Find(InUniqueName))
+			if (const TSharedRef<const FChannelTypeFamily>* Found = Types.Find(InUniqueName))
 			{
 				return &(Found->Get());
 			}
@@ -72,6 +114,52 @@ namespace Audio
 			Types.GenerateValueArray(AllFormats);
 			return AllFormats;
 		};
+		
+		virtual TArray<TSharedRef<const FChannelTypeFamily>> FindAllFamily(const FName InFamilyName) const override
+		{
+			TArray<TSharedRef<const FChannelTypeFamily>> Matches;
+			const TArray<TSharedRef<const FChannelTypeFamily>> AllFormats = GetAllChannelFormats();
+			Algo::CopyIf(AllFormats, Matches, [&InFamilyName](const TSharedRef<const FChannelTypeFamily>& i) -> bool
+				{
+					return i->GetFamilyName() == InFamilyName;
+				});
+			return Matches;
+		}
+		
+		void BuildDiscreteBitmaskLookupMap()
+		{
+			ChannelBitMaskToDiscreteLookupMap.Reset();
+			const TArray<TSharedRef<const FChannelTypeFamily>> AllDiscrete = FindAllFamily(FDiscreteChannelTypeFamily::GetFamilyTypeName());
+			for (const TSharedRef<const FChannelTypeFamily>& i : AllDiscrete)
+			{
+				TSharedRef<const FDiscreteChannelTypeFamily> Discrete = StaticCastSharedRef<const FDiscreteChannelTypeFamily>(i);
+				if (Discrete->IsAbstract())
+				{
+					continue;
+				}
+
+				// Assuming we can cleanly Convert FNames to Enum 
+				if (TArray<ESpeakerShortNames> Channels; FChannelAgnosticUtils::ChannelIdToShortMixerChannels(Discrete->GetSpeakerIds(), Channels))
+				{
+					if (const uint32 BitMask = ShortNamesToChannelMask(Channels); BitMask != 0)
+					{
+						ensure(!ChannelBitMaskToDiscreteLookupMap.Contains(BitMask));
+						ChannelBitMaskToDiscreteLookupMap.Emplace(BitMask, Discrete);
+					}
+				}
+			}
+		}
+		virtual const TSharedPtr<const FDiscreteChannelTypeFamily> FindDiscreteChannelFromBitMask(const uint32 InChannelMask) const override
+		{
+			// Look up bitmask.
+			if (const TSharedRef<const FDiscreteChannelTypeFamily>* Found = ChannelBitMaskToDiscreteLookupMap.Find(InChannelMask))
+			{
+				return Found->ToSharedPtr();
+			}
+	
+			// Not found.
+			return {};				
+		}
 	};
 
 	int32 FSoundfieldChannelTypeFamily::OrderToNumChannels(const int32 InOrder)
@@ -128,13 +216,6 @@ namespace Audio
 		}
 	}
 
-   FChannelTypeFamily::FTranscoder FChannelTypeFamily::GetTranscoder(const FGetTranscoderParams& InParam) const
-   {
-		FTranscoderResolver Resolver(InParam);
-		Accept(Resolver);
-		return Resolver.MoveResult();
-   }
-
    FDiscreteChannelTypeFamily::FDiscreteChannelTypeFamily(const FName& InUniqueName, FChannelTypeFamily* InParentType, const FString& InFriendlyName, const TArray<FSpeaker>& InOrder, const bool bIsParentsDefault, const bool bIsAbstract)
 		: Super(InUniqueName, GetFamilyTypeName(), InOrder.Num(), InParentType, InFriendlyName, bIsParentsDefault, bIsAbstract)
 		, Order(InOrder)
@@ -153,13 +234,12 @@ namespace Audio
 		check(InChannelIndex >= 0 && InChannelIndex < NumChannels());
 		if (Order.IsValidIndex(InChannelIndex))
 		{
-			const ESpeakerShortNames Speaker = Order[InChannelIndex].Speaker;
-			const FName SpeakerName = LexToString(Speaker);
+			const FName SpeakerId = Order[InChannelIndex].ID;
 			return
 			{ // Optional.
 					{ 
-						.Name = SpeakerName,
-						.FriendlyName = SpeakerName.ToString() 
+						.Name = SpeakerId,
+						.FriendlyName = SpeakerId.ToString() 
 					}
 			};
 		}
@@ -182,7 +262,7 @@ namespace Audio
 				{
 					.AzimuthDegrees = Speaker.AzimuthDegrees,
 					.ElevationDegrees = Speaker.ElevationDegrees,
-					.ChannelID = static_cast<int32>(Speaker.Speaker),
+					.ChannelID = Speaker.ID,
 					.ChannelIndex = Channel
 				};
 				Speakers.Add(PannerSpeaker);
@@ -195,8 +275,9 @@ namespace Audio
 		}
 		return {};
 	}
-
-	void RegisterChannelLayouts(IChannelTypeRegistry& Registry)
+	
+	
+	void RegisterCatBaseClassesWithChannelRegistry(IChannelTypeRegistry& Registry)
 	{
 		// Register root type.
 		Registry.RegisterType(TEXT("Cat"), MakeUnique<FChannelTypeFamily>(TEXT("Cat"), TEXT("Cat"),  0, nullptr, TEXT("Base Cat"), false, true));
@@ -204,13 +285,13 @@ namespace Audio
 		check(BaseCat);
 
 		Registry.RegisterType(
-			TEXT("Cat:Discrete"),
+			 TEXT("Cat:Discrete"),
 			MakeUnique<FDiscreteChannelTypeFamily>(
 						TEXT("Cat:Discrete"),
 						BaseCat,
 						TEXT("Discrete Channel Format"),
 						TArray<FDiscreteChannelTypeFamily::FSpeaker>(),
-						false,
+						true,
 						true)
 			);
 		Registry.RegisterType(
@@ -221,6 +302,15 @@ namespace Audio
 				false,
 				true));
 	}
+	
+	void UnregisterCatBaseClassesWithChannelRegistry(IChannelTypeRegistry& Registry)
+	{
+		// Unregister C++ types and defaults. 
+		Registry.UnregisterType(TEXT("Cat"));
+		Registry.UnregisterType(TEXT("Cat:Discrete"));
+		Registry.UnregisterType(TEXT("Cat:Soundfield"));
+	}
+	
 }
 
 
@@ -250,5 +340,46 @@ const TCHAR* LexToString(const ESpeakerShortNames InSpeaker)
 	default:
 		break;
 	}
-	return nullptr;
+	return TEXT("Unknown");
+}
+FName LexToName(const ESpeakerShortNames InSpeaker)
+{
+#define CASE_TO_CONST_FNAME(X)\
+	case X:\
+	{\
+		static const FName Name = LexToString(InSpeaker);\
+		return Name;\
+	}
+	switch (InSpeaker)
+	{
+		FOREACH_ENUM_ESPEAKERSHORTNAMES(CASE_TO_CONST_FNAME)
+	default:
+		checkNoEntry();
+	}
+	return {};
+#undef CASE_TO_CONST_FNAME
+}
+
+TOptional<ESpeakerShortNames> NameToShortSpeakerName(const FName InName)
+{
+	#define IF_FNAME_RETURN(X)\
+	{\
+		static const FName Name = LexToString(X);\
+		if (Name == InName) return X;\
+	}
+	FOREACH_ENUM_ESPEAKERSHORTNAMES(IF_FNAME_RETURN)
+	#undef IF_FNAME_RETURN
+
+	// failed.
+	return {};
+}
+
+uint32 ShortNamesToChannelMask(const TArray<ESpeakerShortNames>& InChannels)
+{
+	uint32 ChannelMask = 0;
+	for (const ESpeakerShortNames i : InChannels)
+	{
+		ChannelMask |= 1 << static_cast<uint32>(i);
+	}
+	return ChannelMask;
 }

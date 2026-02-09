@@ -12,12 +12,18 @@ namespace Audio
 	{
 	public:
 		UE_NONCOPYABLE(FSimpleAllocBase);
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		FSimpleAllocBase() = default;
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		virtual ~FSimpleAllocBase() = default;
 	
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		[[nodiscard]] virtual void* Malloc(const SIZE_T, const uint32 InAlignment = DEFAULT_ALIGNMENT) = 0;
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		virtual void Free(void*) = 0;
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		virtual uint32 GetCurrentLifetime() const { return 0; };
+		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
 		virtual void Reset() {};
 	};
 

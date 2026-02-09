@@ -156,7 +156,7 @@ namespace Audio
 		// Stabilize results by always sorting on Channel ID
 		OutResults.Results.Sort([](const FPanResult& A, const FPanResult& B)
 		{
-			return A.ChannelID < B.ChannelID;
+			return A.ChannelID.FastLess(B.ChannelID);
 		});
 		
 		return true;

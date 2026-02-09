@@ -135,7 +135,7 @@ namespace Metasound
 	class FCatBreakOperator final : public TExecutableOperator<FCatBreakOperator>
 	{
 	public:
-		using FTranscoder = Audio::FChannelTypeFamily::FTranscoder;
+		using FTranscoder = Audio::ChannelAgnosticTranscoder::FTranscoder; 
 		FCatBreakOperator(const FBuildOperatorParams& InParams, FChannelAgnosticTypeReadRef&& InInputCat, TArray<TDataWriteReference<FAudioBuffer>>&& InOutputVerticies,
 			FTranscoder&& InTranscoder, const FName InFormat)
 			: InputCat(MoveTemp(InInputCat))
@@ -178,12 +178,13 @@ namespace Metasound
 
 			// Always ask for the transcoder 
 			// In the trivial case where we are the same format, this will be just a memcpy.
-			FTranscoder Transcoder = InputPin->GetType().GetTranscoder(
+			FTranscoder Transcoder = Audio::FTranscoderResolver::Resolve(
+				InputPin->GetType(),
 				{
 					.ToType = *ConcreteToType,
 					.TranscodeMethod = CatBreakData->GetTranscodeMethod(),
 					.MixMethod = CatBreakData->GetMixMethod(),
-			});
+				});
 			
 			return MakeUnique<FCatBreakOperator>(
 				InParams,

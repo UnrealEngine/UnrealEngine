@@ -198,6 +198,8 @@ class FMetasoundFrontendModule : public IModuleInterface
 #if WITH_EDITORONLY_DATA
 		FVersioningManager::Initialize();
 #endif // WITH_EDITORONLY_DATA
+
+	    FModuleManager::LoadModuleChecked<IModuleInterface>("AudioChannelAgnosticCore");
 	}
 
 	virtual void ShutdownModule() override

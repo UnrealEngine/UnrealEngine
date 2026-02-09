@@ -474,14 +474,14 @@ namespace Metasound
 			float PanningFraction = 0.0f;
 			GetOutputSpeakerChannelData(InGrain, PanningFraction, PrevData, NextData);
 
-			if (PrevData.ChannelID == INDEX_NONE || NextData.ChannelID == INDEX_NONE)
+			if (PrevData.ChannelID.IsNone() || NextData.ChannelID.IsNone())
 			{
 				return;
 			}
-			int32 PrevSpeakerIndex = DiscreteFamily.FindSpeakerIndex(static_cast<ESpeakerShortNames>(PrevData.ChannelID));
+			const int32 PrevSpeakerIndex = DiscreteFamily.FindSpeakerIndex(PrevData.ChannelID);
 			check(PrevSpeakerIndex != INDEX_NONE);
 
-			int32 NextSpeakerIndex = DiscreteFamily.FindSpeakerIndex(static_cast<ESpeakerShortNames>(NextData.ChannelID));
+			const int32 NextSpeakerIndex = DiscreteFamily.FindSpeakerIndex(NextData.ChannelID);
 			check(NextSpeakerIndex != INDEX_NONE);
 
 			TArrayView<float> PrevChannelOutAudioBufferView = OutputAudio->GetChannel(PrevSpeakerIndex);

@@ -7,9 +7,12 @@
 namespace Audio
 {
 	template <typename T>
-	class AUDIOEXPERIMENTALRUNTIME_API TScratchBuffer
+	UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")
+	class TScratchBuffer
 	{
 	public:
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		
 		using ValueType = T;
 
 		explicit TScratchBuffer(const int32 InNum, FSimpleAllocBase* InAllocator)
@@ -54,7 +57,12 @@ namespace Audio
 		// Move operator.
 		TScratchBuffer& operator=(TScratchBuffer&& Other)
 		{
-			if (this == &Other) return *this;
+			if (this == &Other)
+			{
+				return *this;
+			}
+			// Free our state.
+			FreeAllocation();
 			Allocator = Other.Allocator;
 			Allocation = MoveTemp(Other.Allocation);
 			LifetimeToken = Other.LifetimeToken;
@@ -124,5 +132,7 @@ namespace Audio
 		FSimpleAllocBase* Allocator = nullptr;
 		TArrayView<ValueType> Allocation;
 		int32 LifetimeToken = -1;
+		
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	};
 }

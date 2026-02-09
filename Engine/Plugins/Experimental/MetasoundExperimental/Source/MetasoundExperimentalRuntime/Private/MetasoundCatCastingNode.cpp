@@ -2,7 +2,7 @@
 
 #include "MetasoundCatCastingNode.h"
 
-#include "MetasoundCatDataSchemas.h"
+#include "MetasoundChannelAgnosticDataSchemas.h"
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
@@ -140,7 +140,8 @@ namespace Metasound
 		InOutVertexData.BindWriteVertex(METASOUND_GET_PARAM_NAME(OutputToCat), OutputCastResult);
 
 		// Create transcoder 
-		Transcoder = InputFrom->GetType().GetTranscoder(
+		Transcoder = Audio::FTranscoderResolver::Resolve(
+			InputFrom->GetType(),
 			{
 				.ToType = OutputCastResult->GetType(),
 				.TranscodeMethod = TranscodeMethod,

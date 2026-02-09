@@ -5,6 +5,7 @@
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFrontendDocument.h"
+#include "ChannelAgnostic/ChannelAgnosticTranscoding.h"
 #include "Templates/SharedPointer.h"
 #include "TypeFamily/ChannelTypeFamily.h"
 #include "UObject/PropertyText.h"
@@ -91,7 +92,7 @@ namespace Metasound
 		static FNodeClassMetadata GetNodeInfo();
 	
 	private:
-		using FTranscoder = Audio::FChannelTypeFamily::FTranscoder;
+		using FTranscoder = Audio::ChannelAgnosticTranscoder::FTranscoder;
 		FChannelAgnosticTypeReadRef InputFrom;
 		FName ToFormatName;
 		TDataWriteReference<FChannelAgnosticType> OutputCastResult;

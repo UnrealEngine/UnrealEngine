@@ -15,7 +15,8 @@ namespace Audio
 
 	FChannelAgnosticType::FChannelAgnosticType(const TRetainedRef<const FChannelTypeFamily> InType, const int32 InNumFrames, FSimpleAllocBase* InAllocator)
 		: FChannelAgnosticType(InType, InNumFrames, InType.Get().NumChannels(), InAllocator)
-	{}
+	{
+	}
 	
 	FChannelAgnosticType::FChannelAgnosticType(const TRetainedRef<const FChannelTypeFamily> InType, const int32 InNumFrames, const int32 InNumChannels, FSimpleAllocBase* InAllocator)
 		: Buffer(InNumFrames * InNumChannels, InAllocator)

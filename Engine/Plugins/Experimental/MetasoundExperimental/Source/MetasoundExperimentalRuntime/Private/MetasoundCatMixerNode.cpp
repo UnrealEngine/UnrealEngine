@@ -13,6 +13,7 @@
 #include "MetasoundPrimitives.h"
 #include "MetasoundStandardNodesCategories.h"
 #include "MetasoundVertex.h"
+#include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
 #include "TypeFamily/ChannelTypeFamily.h"
 
 #define LOCTEXT_NAMESPACE "MetasoundStandardNodes_CatMixerNode"
@@ -113,12 +114,29 @@ namespace Metasound
 			return nullptr;
 		}
 		static const Audio::FChannelTypeFamily* ChooseOutputFormat(
-			const TArray<FChannelAgnosticTypeReadRef>& InOutputs, const Audio::IChannelTypeRegistry& InRegistry, const FCatMixerOperatorData& InOperatorData)
+			const TArray<FChannelAgnosticTypeReadRef>& InOutputs, const Audio::IChannelTypeRegistry& InRegistry, const FCatMixerOperatorData& InOperatorData, const FMetasoundEnvironment& InEnvironment)
 		{
 			using enum EMetasoundMixerFormatChoosingMethod;
 			switch (InOperatorData.FormatChoosingMethod)
 			{
-			case MetasoundOutput:	// TODO. 
+			case MetasoundOutput:
+			{
+#if 0 // This is in another followup CL 
+				// Ask for number of channels AudioMixer is configured to use.
+				const int32 NumChannels = FMath::Clamp(InEnvironment.GetValue<int32>(Frontend::SourceInterface::Environment::AudioMixerNumChannels)
+					, 1, AUDIO_MIXER_MAX_OUTPUT_CHANNELS);
+
+				// Convert that using standard mapping to ChannelMask.
+				TOptional<uint32> Mask = Audio::FChannelAgnosticUtils::FindChannelMaskFromAudioMixerNumChannels(NumChannels); 
+				if (!ensure(Mask.IsSet()))
+				{
+					return nullptr;
+				}
+					
+				// Lookup mask in discrete registry. 
+				return InRegistry.FindDiscreteChannelFromBitMask(*Mask).Get();
+#endif
+			}
 			case HighestInput:		return FindHighestInputType(InOutputs);
 			case LowestInput:		return FindLowestInputType(InOutputs);
 			case Custom:			return InRegistry.FindChannel(InOperatorData.ToMixType);
@@ -127,9 +145,9 @@ namespace Metasound
 			return nullptr;
 		}
 		static const Audio::FChannelTypeFamily* ResolveOutputFormat(
-		const TArray<FChannelAgnosticTypeReadRef>& InOutputs, const Audio::IChannelTypeRegistry& InRegistry, const FCatMixerOperatorData& InOperatorData)
+		const TArray<FChannelAgnosticTypeReadRef>& InOutputs, const Audio::IChannelTypeRegistry& InRegistry, const FCatMixerOperatorData& InOperatorData, const FMetasoundEnvironment& InEnvironment)
 		{
-			if (const Audio::FChannelTypeFamily* Found = ChooseOutputFormat(InOutputs, InRegistry, InOperatorData))
+			if (const Audio::FChannelTypeFamily* Found = ChooseOutputFormat(InOutputs, InRegistry, InOperatorData, InEnvironment ))
 			{
 				return InRegistry.FindConcreteChannel(Found->GetName());
 			}
@@ -155,12 +173,14 @@ namespace Metasound
 			}
 			for  (FChannelAgnosticTypeReadRef& Input : Inputs)
 			{
-				Transcoders.Emplace(Input->GetType().GetTranscoder(
-					{
-						.ToType = Outputs->GetType(),
-						.TranscodeMethod = static_cast<Audio::EChannelTranscodeMethod>(InOpData.CatCastingMethod),
-						.MixMethod = static_cast<Audio::EChannelMapMonoUpmixMethod>(InOpData.CatCastingMethod)
-					}));
+				Transcoders.Emplace(
+					Audio::FTranscoderResolver::Resolve(
+						Input->GetType(),
+				{
+							.ToType = Outputs->GetType(),
+							.TranscodeMethod = static_cast<Audio::EChannelTranscodeMethod>(InOpData.CatCastingMethod),
+							.MixMethod = static_cast<Audio::EChannelMapMonoUpmixMethod>(InOpData.ChannelMapMonoUpmixMethod)
+						}));
 			}
 		}
 		virtual ~FCatMixerOperator() override = default;
@@ -177,7 +197,7 @@ namespace Metasound
 			);
 			return Metadata;
 		}
-		
+				
 		static TUniquePtr<IOperator> CreateOperator(const FBuildOperatorParams& InParams, FBuildResults& OutResults)
 		{
 			using namespace CatMixerPrivate;
@@ -187,13 +207,7 @@ namespace Metasound
 			{
 				return MakeUnique<FNoOpOperator>();
 			}
-				
-			const Audio::FChannelTypeFamily* ConcreteToType = Audio::GetChannelRegistry().FindConcreteChannel(OperatorData->ToMixType);
-			if (!ConcreteToType)
-			{
-				return MakeUnique<FNoOpOperator>();
-			}
-
+			
 			// inputs.
 			TArray<FChannelAgnosticTypeReadRef> Inputs;
 			TArray<FFloatReadRef> Gains;
@@ -203,7 +217,8 @@ namespace Metasound
 				Gains.Emplace(InParams.InputData.GetOrCreateDefaultDataReadReference<float>(MakeGainInputVertexName(i), InParams.OperatorSettings));
 			}
 
-			const Audio::FChannelTypeFamily* Resolved = ResolveOutputFormat(Inputs,Audio::GetChannelRegistry(), *OperatorData);
+			// output.
+			const Audio::FChannelTypeFamily* Resolved = ResolveOutputFormat(Inputs,Audio::GetChannelRegistry(), *OperatorData, InParams.Environment);
 			if (!Resolved)
 			{
 				return MakeUnique<FNoOpOperator>();
@@ -293,7 +308,7 @@ namespace Metasound
 		TArray<FChannelAgnosticTypeReadRef> Inputs;
 		FChannelAgnosticTypeWriteRef Outputs;
 		FOperatorSettings Settings;
-		TArray<Audio::FChannelTypeFamily::FTranscoder> Transcoders;
+		TArray<Audio::ChannelAgnosticTranscoder::FTranscoder> Transcoders;
 		FChannelAgnosticType TranscodeScratch;
 
 		static FNodeClassMetadata CreateNodeClassMetadata(const FName& InOperatorName, const FText& InDisplayName, const FText& InDescription, const FVertexInterface& InDefaultInterface)

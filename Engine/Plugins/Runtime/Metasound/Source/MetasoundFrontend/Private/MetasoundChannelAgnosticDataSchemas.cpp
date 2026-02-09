@@ -1,15 +1,15 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetasoundCatDataSchemas.h"
+#include "MetasoundChannelAgnosticDataSchemas.h"
 
-//#include "Backends/JsonStructDeserializerBackend.h"
+#include "Containers/UnrealString.h"
+#include "MetasoundChannelAgnosticType.h"
+#include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontend/Private/MetasoundJsonBackend.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPluginManager.h"
-#include "MetasoundCatMixerNode.h"
 #include "Misc/Paths.h"
-#include "Modules/ModuleManager.h"
 #include "Modules/ModuleManager.h"
 #include "StructDeserializer.h"
 #include "TypeFamily/ChannelTypeFamily.h"
@@ -23,12 +23,12 @@ namespace Metasound
 		using namespace Metasound::Frontend;
 		TArray<FName> Names;
 		IDataTypeRegistry::Get().GetRegisteredDataTypeNames(Names);
-		for (auto i : Names)
+		for (FName i : Names)
 		{
 			FDataTypeRegistryInfo Info;
 			IDataTypeRegistry::Get().GetDataTypeInfo(i, Info);
-			UE_LOG(LogMetaSound, Display, TEXT("GetDataTypeInfo: %s, bIsPolymorphic=%s, bIsAbstract=%s, Base=%s"),
-				*i.ToString(), ToCStr(LexToString(Info.bIsPolymorphic)),ToCStr(LexToString(Info.bIsAbstract)), *Info.ParentDataTypeName.ToString()  );
+			UE_LOG(LogMetaSound, Display, TEXT("GetDataTypeInfo: %s, bIsPolymorphic=%d, bIsAbstract=%d, Base=%s"),
+				*i.ToString(), (int32)Info.bIsPolymorphic,(int32)Info.bIsAbstract, *Info.ParentDataTypeName.ToString()  );
 		}
 	}));
 
@@ -39,17 +39,17 @@ namespace Metasound
 		TArray<FPolyTypeInfo> All;
 		FPolyRegistry::Get().GetAllRegisteredTypes(All);
 
-		for (FPolyTypeInfo& i : All)
+		for (const FPolyTypeInfo& i : All)
 		{
-			UE_LOG(LogMetaSound, Display, TEXT("PolyType: %s, bIsPolymorphic=%s, Base=%s"),
-				*i.TypeName.ToString(), ToCStr(LexToString(i.bIsPolymorphic)), *i.BaseTypeName.ToString());
+			UE_LOG(LogMetaSound, Display, TEXT("PolyType: %s, bIsPolymorphic=%d, Base=%s"),
+				*i.TypeName.ToString(), (int32)i.bIsPolymorphic, *i.BaseTypeName.ToString());
 		}
 	}));
 
 	// Brute this for now.
 	TOptional<ESpeakerShortNames> LexFromString(const FString& InName)
 	{
-		for (int32 i = static_cast<int32>(ESpeakerShortNames::DefaultChannel); i <= static_cast<int32>(ESpeakerShortNames::NumChannels); i++ )
+		for (int32 i = static_cast<int32>(ESpeakerShortNames::DefaultChannel); i < static_cast<int32>(ESpeakerShortNames::NumChannels); i++ )
 		{
 			const FString SpeakerName = LexToString(static_cast<ESpeakerShortNames>(i));
 			if (InName.Equals(SpeakerName, ESearchCase::IgnoreCase))
@@ -65,11 +65,10 @@ namespace Metasound
 	{
 		return FString::JoinBy(InSpeakers,TEXT(", "), [](const Audio::FDiscreteChannelTypeFamily::FSpeaker InSpeaker) -> FString
 		{
-			return FString::Printf(TEXT("[Name=%s,Az=%2.2f, El=%2.2f]"), LexToString(InSpeaker.Speaker), InSpeaker.AzimuthDegrees,
+			return FString::Printf(TEXT("[Name=%s,Az=%2.2f, El=%2.2f]"), *InSpeaker.ID.ToString(), InSpeaker.AzimuthDegrees,
 				InSpeaker.ElevationDegrees);
 		});
 	}
-	
 
 	// Metasound Discrete, ingests the Schema.
 	class FMetasoundDiscreteChannelTypeFamily final : public Audio::FDiscreteChannelTypeFamily
@@ -78,27 +77,51 @@ namespace Metasound
 		using Super = FDiscreteChannelTypeFamily;
 		static TArray<FSpeaker> MakeOrderFromSchema(const FCatDiscreteDataSchema& InSchema)
 		{
-			TArray<FSpeaker> Order;
-			for (auto i : InSchema.Order)
+			TArray<FSpeaker> Speakers;
+			for (const FCatDiscreteChannel& i : InSchema.Speakers)
 			{
-				TOptional<ESpeakerShortNames> SpeakerId = LexFromString(i.ID.ToString());
-				ensure(SpeakerId.IsSet());
-				if (SpeakerId.IsSet())
-				{
-					Order.Emplace(
-						FSpeaker
-						{
-							.Speaker = *SpeakerId,
-							.AzimuthDegrees = i.AzimuthDegrees,
-							.ElevationDegrees = i.ElevationDegrees,
-							.bIsSpatialized = i.bIsSpatialized,
-						});
-				}
+				Speakers.Emplace(
+					FSpeaker
+					{
+						.ID = i.ID,
+						.AzimuthDegrees = i.AzimuthDegrees,
+						.ElevationDegrees = i.ElevationDegrees,
+						.bIsSpatialized = i.bIsSpatialized,
+					});
 			}
-			return Order;
+			
+			// Make sure if we're using the "ChannelEnum" as the order, everything can resolve to an enum entry.
+			auto NotConvertableToShortSpeakerName = [](const FSpeaker& i) -> bool { return !NameToShortSpeakerName(i.ID).IsSet(); };
+			if (InSchema.OrderPolicy == ECatDiscreteOrderPolicy::ChannelEnum && 
+				Speakers.FindByPredicate(NotConvertableToShortSpeakerName) == nullptr)
+			{
+				auto WavSortOrder = [](const FSpeaker& A,const FSpeaker& B) -> bool 
+				{
+					TOptional<ESpeakerShortNames> SpeakerA = NameToShortSpeakerName(A.ID);
+					TOptional<ESpeakerShortNames> SpeakerB = NameToShortSpeakerName(B.ID);
+					ensure(SpeakerA.IsSet());
+					ensure(SpeakerB.IsSet());
+					return static_cast<uint32>(*SpeakerA) < static_cast<uint32>(*SpeakerB);
+				};
+				Speakers.Sort(WavSortOrder);
+			}
+			else if (InSchema.OrderPolicy == ECatDiscreteOrderPolicy::Explicit)
+			{	
+				auto IndexOf = [&InSchema](const FName InName) -> int32 { return InSchema.Order.IndexOfByKey(InName); };
+				auto ExplicitSortOrder = [&IndexOf](const FSpeaker& A,const FSpeaker& B) -> bool
+					{
+						return IndexOf(A.ID) < IndexOf(B.ID);
+					};
+				Speakers.Sort(ExplicitSortOrder);
+			}
+			else
+			{
+				checkNoEntry();
+			}
+			return Speakers;
 		}
 		
-		METASOUNDEXPERIMENTALRUNTIME_API FMetasoundDiscreteChannelTypeFamily(const FCatDiscreteDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry)
+		FMetasoundDiscreteChannelTypeFamily(const FCatDiscreteDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry)
 			: Super(InSchema.Name, InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName, MakeOrderFromSchema(InSchema), InSchema.bIsParentsDefault, InSchema.bIsAbstract)
 		{
 			UE_LOG(LogMetaSound, Verbose, TEXT("Discrete: Unique=%s\tNumChannels=%d\tParent=%s\tFriendlyName=%s\tDefault=%s\tOrder=[%s]\tAbstract=%s"),
@@ -117,7 +140,7 @@ namespace Metasound
 	public:
 		using Super = FSoundfieldChannelTypeFamily;
 		
-		METASOUNDEXPERIMENTALRUNTIME_API FMetasoundSoundfieldChannelTypeFamily(const FCatSoundfieldDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry)
+		FMetasoundSoundfieldChannelTypeFamily(const FCatSoundfieldDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry)
 			: Super(InSchema.Name,  InSchema.NumOrders, InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName, InSchema.bIsParentsDefault, InSchema.bIsAbstract)
 		{
 			UE_LOG(LogMetaSound, Verbose, TEXT("Soundfield: Unique=%s\tParent=%s\tFriendlyName=%s\tOrder=%d\tDefault=%s\tAbstract=%s"),
@@ -135,7 +158,7 @@ namespace Metasound
 	public:
 		using Super = FCompositeChannelTypeFamily;
 
-		METASOUNDEXPERIMENTALRUNTIME_API FMetasoundCompositeChannelTypeFamily(const FCatCompositeDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry)
+		FMetasoundCompositeChannelTypeFamily(const FCatCompositeDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry)
 			: Super(InSchema.Name,InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName, InSchema.bIsParentsDefault)
 		{
 			UE_LOG(LogMetaSound, Verbose, TEXT("Composite: Unique=%s\tParent=%s\tFriendlyName=%s\tDefault=%s\tAbstract=%s"),
@@ -254,7 +277,7 @@ namespace Metasound
 			{
 				FDataTypeRegistryInfo Info;
 
-				Info.DataTypeName =  InSchema.Name; // NamespaceThis(InSchema.Name);
+				Info.DataTypeName =  InSchema.Name; 
 
 				// The preferred constructor argument type for creating instances of the data type.
 				Info.PreferredLiteralType = ELiteralType::String;
@@ -305,7 +328,7 @@ namespace Metasound
 				Info.bIsAbstract = InSchema.bIsAbstract;
 
 				// If this type is polymorphic, what is its parent.
-				Info.ParentDataTypeName = InSchema.BaseType; // NamespaceThis(InSchema.BaseType);		
+				Info.ParentDataTypeName = InSchema.BaseType;
 			
 				return Info;
 			}
@@ -384,13 +407,11 @@ namespace Metasound
 				InitPolymorphicInterface(InSchema);
 			}
 
-			//FDataDrivenEntry(const FDataDrivenEntry&) = default;
-		
 			virtual ~FDataDrivenEntry() override = default;
 		
 			virtual TUniquePtr<IDataTypeRegistryEntry> Clone() const override
 			{
-				return {};//MakeUnique<FDataDrivenEntry>(*this);;
+				return {};
 			}
 		
 			virtual const FDataTypeRegistryInfo& GetDataTypeInfo() const override
@@ -760,17 +781,105 @@ namespace Metasound
 			FLiteralAssignmentFunction LiteralAssignmentFunction = nullptr;
 		};
 
-		UE_LOG(LogTemp, Display, TEXT("Registering: %s"), *InSchema.Name.ToString())
-		ensure(Audio::GetChannelRegistry().RegisterType(InSchema.Name, MakeUnique<CppChannelType>(InSchema, Audio::GetChannelRegistry())));
+		ensure(Audio::GetChannelRegistry().RegisterType(InSchema.Name, MakeUnique<CppChannelType>(InSchema, Audio::GetChannelRegistry())));		
 		ensure(IDataTypeRegistry::Get().RegisterDataType(MakeUnique<FDataDrivenEntry>(InSchema)));
 	}
 
+	template<typename SchemaType>
+	bool BuildSchemaLoadOrder(const TMap<FName, SchemaType>& InSchemas, 
+		TArray<FName>& OutLoadOrder, FName& OutProblemNode, FName& OutProblemParent, TArray<FName>& OutCyclicNodes)
+	{
+		OutLoadOrder.Reset();
+		OutCyclicNodes.Reset();
+		OutProblemNode = {};
+		OutProblemParent = {};
+		
+		TMap<FName, TArray<FName>> ChildrenMap;
+		TMap<FName, int32> Degree;
+		ChildrenMap.Reserve(InSchemas.Num());
+		Degree.Reserve(InSchemas.Num());
+		
+		for (auto i : InSchemas)
+		{
+			Degree.Add(i.Key, 0);
+			ChildrenMap.FindOrAdd(i.Key);
+		}
+		for (auto i : InSchemas)
+		{
+			const FName Child = i.Key;
+			const FName Parent = i.Value.BaseType;
+
+			// No parent?
+			if (Parent.IsNone())
+			{
+				continue;
+			}
+			// In Loading Q?
+			else if (InSchemas.Contains(Parent))
+			{
+				ChildrenMap.FindOrAdd(Parent).Add(Child);
+				++Degree.FindChecked(Child);
+			}
+			// Already registered as a type?
+			else if (!Audio::GetChannelRegistry().FindChannel(Parent))
+			{
+				OutProblemNode = Child;
+				OutProblemParent = Parent;
+				return false;  // fail.
+			}
+		}
+		
+		TArray<FName> Ready;
+		Ready.Reserve(InSchemas.Num());
+		for (auto i : Degree)
+		{
+			// Add everything with 
+			if (i.Value == 0)
+			{
+				Ready.Add(i.Key);
+			}
+		}
+		
+		while (Ready.Num() > 0)
+		{
+			const FName Current = Ready.Pop();
+			OutLoadOrder.Add(Current);
+			if (const TArray<FName>* Children  = ChildrenMap.Find(Current))
+			{
+				for (const FName Child : *Children)
+				{
+					if (int32& Deg = Degree.FindChecked(Child); !--Deg)
+					{
+						Ready.Add(Child);
+					}
+				}
+			}
+		}
+				
+		if (OutLoadOrder.Num() != InSchemas.Num())
+		{
+			for (auto i : Degree)
+			{
+				if (i.Value > 0)
+				{
+					OutCyclicNodes.Add(i.Key);
+				}
+			}
+			
+			// Cyclic, fail.
+			return false;
+		}
+		
+		// Success.
+		return true;
+	}
+	
 	template<typename SchemaType, typename CppChannelType, typename CppDataType>
-	void LoadSchemas(const FString& Path)
+	TArray<FName> LoadSchemas(const FString& Path)
 	{
 		TArray<FString> SchemasFiles;
 		IFileManager::Get().FindFiles(SchemasFiles, *Path, TEXT(".json"));
-
+		
 		TMap<FName, SchemaType> Schemas;
 		for (int32 i = 0; i < SchemasFiles.Num(); i++)
 		{
@@ -780,57 +889,93 @@ namespace Metasound
 				TJsonStructDeserializerBackend<DefaultCharType> Backend(*Reader);
 				SchemaType Schema;
 				FStructDeserializer::Deserialize(Schema, Backend);
-				ensureMsgf(Schema.FamilyType == CppChannelType::GetFamilyTypeName(),
-					TEXT("Failed load schema. File=%s, LastError=%s"), *File, *Backend.GetLastErrorMessage());
-				
-				Schema.Name = AddCatNamespaceToName(Schema.Name);
-				Schema.BaseType = AddCatNamespaceToName(Schema.BaseType);
-				ensure(Schemas.Find(Schema.Name) == nullptr);
-				Schemas.Add(Schema.Name, Schema);
-			}
-		}
-		
-		int32 Attempts = 0;
-		while (Schemas.Num() > 0)
-		{
-			if (Attempts++ > 100)
-			{
-				checkNoEntry();
-				break;
-			}
-			for (auto i : Schemas)
-			{
-				// Check base is registered.
-				if (Audio::GetChannelRegistry().FindChannel(i.Value.BaseType))
+				if (ensureMsgf(Schema.FamilyType == CppChannelType::GetFamilyTypeName(),
+					TEXT("Failed load schema. File=%s, LastError=%s"), *File, *Backend.GetLastErrorMessage()))
 				{
-					AddCatDataFormat<SchemaType,CppChannelType, CppDataType>(i.Value);
-					Schemas.Remove(i.Key);
-					break;
+					Schema.Name = AddCatNamespaceToName(Schema.Name);
+					Schema.BaseType = AddCatNamespaceToName(Schema.BaseType);
+					ensure(Schemas.Find(Schema.Name) == nullptr);
+					Schemas.Add(Schema.Name, Schema);
 				}
 			}
 		}
-	}
-
-	static FString GetPluginContentPath()
-	{
-		if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("MetasoundExperimental")); Plugin.IsValid())
+		
+		TArray<FName> Order;
+		TArray<FName> CyclicNodes;
+		if (FName ProblemNode, ProblemParent; !BuildSchemaLoadOrder(Schemas, Order, ProblemNode, ProblemParent, CyclicNodes))
 		{
-			return Plugin->GetContentDir();
+			UE_CLOG(!ProblemNode.IsNone(), LogMetaSound, Error, TEXT("LoadChannelAgosticDataSchemas: Error failed to find parent '%s' in schema '%s'"), 
+				*ProblemParent.ToString(), *ProblemNode.ToString());	
+			
+			// Log each cyclic.
+			if (CyclicNodes.Num() > 0)
+			{
+				auto WalkCycle = [&Schemas](FName Node) -> TArray<FName>
+				{
+					TArray<FName> Cycles;
+					TSet<FName> Seen;
+					while (!Seen.Contains(Node))
+					{
+						Cycles.Add(Node); 
+						Seen.Add(Node);
+						Node = Schemas[Node].BaseType;
+					}
+					return Cycles;
+				};
+				for (FName i : CyclicNodes)
+				{
+					TArray<FName> Cyclic = WalkCycle(i);
+					UE_LOG(LogMetaSound, Error, TEXT("LoadChannelAgosticDataSchemas: Found cyclic loop in data schema '%s'"), 
+						*FString::JoinBy(Cyclic, TEXT(" -> "), [](const FName Name){ return Name.ToString(); }));
+				}
+			}
+				
+			return {};
 		}
-
-		// Some targets don't appear to return the plugin, so fall-back to this.
-		const FString ContentPath = FPaths::Combine(FPaths::EnginePluginsDir(), TEXT("Experimental/MetasoundExperimental/Content"));;
-		return ContentPath;
+		for (const FName i : Order)
+		{
+			AddCatDataFormat<SchemaType,CppChannelType, CppDataType>(*Schemas.Find(i));
+		}
+		
+		return Order;			
 	}
 	
-	void LoadPolymorphicDataSchemas()
+	TArray<FName> LoadChannelAgnosticDataSchemas(const FString& InContentPath)
 	{
-		const FString PluginContentDir = GetPluginContentPath();
-		const FString SchemaPath = PluginContentDir / TEXT("CatSchemas");
-		LoadSchemas<FCatDiscreteDataSchema,		FMetasoundDiscreteChannelTypeFamily,	FDiscreteChannelAgnosticType>(		SchemaPath / TEXT("Discrete"));
-		LoadSchemas<FCatSoundfieldDataSchema,	FMetasoundSoundfieldChannelTypeFamily,	FSoundfieldChannelAgnosticType>(	SchemaPath / TEXT("Soundfield"));
-		LoadSchemas<FCatCompositeDataSchema,	FMetasoundCompositeChannelTypeFamily,	FCompositeChannelAgnosticType>(		SchemaPath / TEXT("Composite"));
+		TArray<FName> LoadedSchemas;
+		const FString SchemaPath = InContentPath / TEXT("Schemas") / TEXT("ChannelAgnostic");
+		LoadedSchemas.Append(LoadSchemas<FCatDiscreteDataSchema,		FMetasoundDiscreteChannelTypeFamily,	FDiscreteChannelAgnosticType>(		SchemaPath / TEXT("Discrete")));
+		LoadedSchemas.Append(LoadSchemas<FCatSoundfieldDataSchema,	FMetasoundSoundfieldChannelTypeFamily,	FSoundfieldChannelAgnosticType>(	SchemaPath / TEXT("Soundfield")));
+		LoadedSchemas.Append(LoadSchemas<FCatCompositeDataSchema,	FMetasoundCompositeChannelTypeFamily,	FCompositeChannelAgnosticType>(		SchemaPath / TEXT("Composite")));
+		UE_LOG(LogMetaSound, Display, TEXT("LoadChannelAgosticDataSchemas: Loaded %d schemas from [%s]"),LoadedSchemas.Num(), *SchemaPath);	
+		
+		return LoadedSchemas;
 	}
+
+	void UnloadChannelAgnosticDataSchemas(const TArray<FName>& InSchemas)
+	{
+		for (const FName i : InSchemas)
+		{
+			Frontend::IDataTypeRegistry::Get().UnregisterDataType(i);
+			Audio::GetChannelRegistry().UnregisterType(i);
+		}
+	}
+	
+	// Put these here for now.
+	FName AddNamespaceToName(const FName InDatatype, const FName InNamespace)
+	{
+		if (InNamespace != InDatatype && !InDatatype.ToString().StartsWith(InNamespace.ToString()))
+		{
+			return *FString::Printf(TEXT("%s%s"), *InNamespace.ToString(), *InDatatype.ToString());
+		}
+		return InDatatype;
+	}
+
+	FName AddCatNamespaceToName(const FName InDatatype)
+	{
+		static const FName Cat(TEXT("Cat:"));
+		return AddNamespaceToName(InDatatype, Cat);
+	}		
 
 
 } 
