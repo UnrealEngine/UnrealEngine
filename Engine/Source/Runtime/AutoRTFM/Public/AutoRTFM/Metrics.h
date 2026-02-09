@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "AutoRTFM/CAPI.h"
+
 #include <cstdint>
 
 namespace AutoRTFM
@@ -33,9 +35,9 @@ struct FAutoRTFMMetrics
 };
 
 /** Reset the internal metrics tracking back to zero. */
-void ResetAutoRTFMMetrics();
+UE_AUTORTFM_API void ResetAutoRTFMMetrics();
 
 /** Get a snapshot of the current internal metrics. */
-FAutoRTFMMetrics GetAutoRTFMMetrics();
+UE_AUTORTFM_API FAutoRTFMMetrics GetAutoRTFMMetrics();
 
 }
