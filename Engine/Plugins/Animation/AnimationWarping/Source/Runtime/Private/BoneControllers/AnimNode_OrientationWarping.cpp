@@ -166,7 +166,7 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 	bFoundRootMotionAttribute = false;
 #endif
 
-#if ENABLE_ANIM_DEBUG
+#if ENABLE_ANIM_DEBUG || ANIM_TRACE_ENABLED
 	FTransform RootMotionTransformDelta = FTransform::Identity;
 	float RootMotionDeltaAngleRad = 0.0;
 	const float PreviousOrientationAngleRad = ActualOrientationAngleRad;
@@ -200,7 +200,7 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 
 	if (bGraphDrivenWarping)
 	{
-#if !ENABLE_ANIM_DEBUG
+#if !ENABLE_ANIM_DEBUG && !ANIM_TRACE_ENABLED
 		FTransform RootMotionTransformDelta = FTransform::Identity;
 #endif
 
@@ -318,7 +318,7 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 				// Don't compensate interpolation by the root motion angle delta if the previous direction isn't valid.
 				if (bCounterCompenstateInterpolationByRootMotion && !PreviousRootMotionDeltaDirection.IsNearlyZero(UE_SMALL_NUMBER))
 				{
-#if !ENABLE_ANIM_DEBUG
+#if !ENABLE_ANIM_DEBUG && !ANIM_TRACE_ENABLED
 					float RootMotionDeltaAngleRad;
 #endif
 					// Counter the interpolated orientation angle by the root motion direction angle delta.
