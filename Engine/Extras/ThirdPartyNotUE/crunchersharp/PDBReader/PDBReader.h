@@ -18,6 +18,7 @@ struct PDBHandle;
 struct FStructFieldCounts;
 struct FDataMemberInfo;
 struct FRecordBasicInfo;
+struct FFunctionMemberInfo;
 
 extern "C" PDBREADER_API PDBHandle* LoadPDB(const wchar_t* path);
 extern "C" PDBREADER_API void ClosePDB(PDBHandle* handle);
@@ -46,4 +47,10 @@ extern "C" PDBREADER_API void ReadDataMembers(
 	PDBHandle* handle,
 	const void* fieldListRecord,
 	FDataMemberInfo* outMembers
+	);
+
+extern "C" PDBREADER_API void ReadFunctionMembers(
+	PDBHandle* handle,
+	const void* fieldListRecord,
+	FFunctionMemberInfo* outFunctions
 	);

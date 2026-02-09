@@ -116,7 +116,7 @@ namespace PDBReader
 		}
 	}
 
-	public unsafe class TypeFullInfo 
+	public unsafe class TypeFullInfo
 	{
 		private TypeBasicInfo _basic;
 
@@ -128,6 +128,7 @@ namespace PDBReader
 		public ulong PointedToTypeId { get { return _basic.PointedToTypeId; } }
 
 		private TypeMember[] _members;
+		private TypeFunction[] _functions;
 
 		private TypeFullInfo(TypeBasicInfo basic)
 		{
@@ -136,10 +137,10 @@ namespace PDBReader
 
 		internal static TypeFullInfo MakePrimitive(TypeBasicInfo basic)
 		{
-			return new TypeFullInfo(basic) { _members = new TypeMember[0] };
+			return new TypeFullInfo(basic) { _members = new TypeMember[0], _functions = new TypeFunction[0] };
 		}
 
-		internal static TypeFullInfo MakeStructure(TypeBasicInfo basic, DataMemberInfo[] dataMembers)
+		internal static TypeFullInfo MakeStructure(TypeBasicInfo basic, DataMemberInfo[] dataMembers, FunctionMemberInfo[] functionMembers)
 		{
 			var members = dataMembers.Select(x =>
 			{
@@ -156,7 +157,24 @@ namespace PDBReader
 
 				};
 			}).ToArray();
-			return new TypeFullInfo(basic) { _members = members };
+
+			var functions = functionMembers.Select(x =>
+			{
+				return new TypeFunction
+				{
+					Name = Marshal.PtrToStringAnsi(x.Name) ?? "",
+					TypeIndex = x.TypeIndex,
+					IsVirtual = x.IsVirtual,
+					IsStatic = x.IsStatic,
+					IsConst = x.IsConst,
+					IsPure = x.IsPure,
+					IsIntro = x.IsIntro,
+					ReturnType = Marshal.PtrToStringAnsi(x.ReturnType) ?? "",
+					Parameters = Marshal.PtrToStringAnsi(x.Parameters) ?? "",
+				};
+			}).ToArray();
+
+			return new TypeFullInfo(basic) { _members = members, _functions = functions };
 		}
 
 		public IEnumerable<TypeMember> Members
@@ -164,6 +182,14 @@ namespace PDBReader
 			get
 			{
 				return _members;
+			}
+		}
+
+		public IEnumerable<TypeFunction> Functions
+		{
+			get
+			{
+				return _functions;
 			}
 		}
 	}
@@ -182,6 +208,21 @@ namespace PDBReader
 		public uint BitSize { get; internal set; }
 
 		public uint TypeIndex { get; internal set; }
+	}
+
+	public struct  TypeFunction
+	{
+		public string Name { get; internal set; }
+		public uint TypeIndex { get; internal set; }
+
+		public bool IsVirtual { get; internal set; }
+		public bool IsStatic { get; internal set; }
+		public bool IsConst { get; internal set; }
+		public bool IsPure { get; internal set; }
+		public bool IsIntro { get; internal set; }
+
+		public string ReturnType { get; internal set; }
+		public string Parameters { get; internal set; }
 	}
 
 	public unsafe class PDB : IDisposable
@@ -409,6 +450,11 @@ namespace PDBReader
 
 		public TypeFullInfo GetFullTypeInfo(TypeBasicInfo info)
 		{
+			return GetFullTypeInfo(info, loadFunctions: true);
+		}
+
+		public TypeFullInfo GetFullTypeInfo(TypeBasicInfo info, bool loadFunctions)
+		{
 			if (info.IsPrimitive)
 			{
 				return TypeFullInfo.MakePrimitive(info);
@@ -416,11 +462,42 @@ namespace PDBReader
 			unsafe
 			{
 				TPIRecord* fieldListRecord = info._fieldListRecord;
-				PDBReader.CountNumFields(_handle, fieldListRecord, out StructFieldCounts counts);
-				var memberInfos = new DataMemberInfo[counts.NumDataMembers];
-				PDBReader.ReadDataMembers(_handle, fieldListRecord, memberInfos);
-				return TypeFullInfo.MakeStructure(info, memberInfos);
+
+				if (!loadFunctions)
+				{
+					// Fast path: only load data members, skip function counting and reading
+					PDBReader.CountNumFields(_handle, fieldListRecord, out StructFieldCounts counts);
+					var memberInfos = new DataMemberInfo[counts.NumDataMembers];
+					PDBReader.ReadDataMembers(_handle, fieldListRecord, memberInfos);
+					return TypeFullInfo.MakeStructure(info, memberInfos, new FunctionMemberInfo[0]);
+				}
+				else
+				{
+					// Full path: load both data members and functions
+					PDBReader.CountNumFields(_handle, fieldListRecord, out StructFieldCounts counts);
+					var memberInfos = new DataMemberInfo[counts.NumDataMembers];
+					var functionInfos = new FunctionMemberInfo[counts.NumFunctionMembers];
+					PDBReader.ReadDataMembers(_handle, fieldListRecord, memberInfos);
+					PDBReader.ReadFunctionMembers(_handle, fieldListRecord, functionInfos);
+					return TypeFullInfo.MakeStructure(info, memberInfos, functionInfos);
+				}
 			}
 		}
+
+		public FunctionSignature GetFunctionSignature(uint typeIndex)
+		{
+			var returnTypeInfo = GetBasicTypeInfo(typeIndex);
+			return new FunctionSignature
+			{
+				ReturnType = returnTypeInfo.Name,
+				Parameters = "()" // Simplified for now
+			};
+		}
+	}
+
+	public struct FunctionSignature
+	{
+		public string ReturnType { get; set; }
+		public string Parameters { get; set; }
 	}
 }

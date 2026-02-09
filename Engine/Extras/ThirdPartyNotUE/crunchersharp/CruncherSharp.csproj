@@ -53,7 +53,7 @@
     <DebugType>pdbonly</DebugType>
     <Optimize>true</Optimize>
     <OutputPath>bin\Release\</OutputPath>
-    <DefineConstants>TRACE;RAWPDB</DefineConstants>
+    <DefineConstants>TRACE</DefineConstants>
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
     <Prefer32Bit>false</Prefer32Bit>
@@ -76,6 +76,7 @@
     <Reference Include="System.Core">
       <RequiredTargetFramework>3.5</RequiredTargetFramework>
     </Reference>
+    <Reference Include="System.Web.Extensions" />
     <Reference Include="System.Xml.Linq">
       <RequiredTargetFramework>3.5</RequiredTargetFramework>
     </Reference>
@@ -89,9 +90,7 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="CruncherSharpForm.cs">
-      <SubType>Form</SubType>
-    </Compile>
+    <Compile Include="CruncherSharpForm.cs" />
     <Compile Include="CruncherSharpForm.Designer.cs">
       <DependentUpon>CruncherSharpForm.cs</DependentUpon>
     </Compile>
@@ -112,7 +111,6 @@
       <DependentUpon>SelectNamespaceForm.cs</DependentUpon>
     </Compile>
     <Compile Include="SymbolAnalyzer.cs" />
-    <Compile Include="SymbolAnalyzerDIA.cs" />
     <Compile Include="SymbolAnalyzerRawPDB.cs" />
     <Compile Include="SymbolFunctionInfo.cs" />
     <Compile Include="SymbolMemberInfo.cs" />
@@ -152,17 +150,11 @@
     <WCFMetadata Include="Service References\" />
   </ItemGroup>
   <ItemGroup>
-    <COMReference Include="Dia2Lib">
-      <Guid>{106173A0-0173-4E5C-84E7-E915422BE997}</Guid>
-      <VersionMajor>2</VersionMajor>
-      <VersionMinor>0</VersionMinor>
-      <Lcid>0</Lcid>
-      <WrapperTool>tlbimp</WrapperTool>
-      <Isolated>False</Isolated>
-    </COMReference>
   </ItemGroup>
   <ItemGroup>
-    <Content Include="crunchersharp.ico" />
+    <Content Include="crunchersharp.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
   <ItemGroup>
     <BootstrapperPackage Include=".NETFramework,Version=v4.6.2">
@@ -170,18 +162,14 @@
       <ProductName>Microsoft .NET Framework 4.6.2 %28x86 and x64%29</ProductName>
       <Install>true</Install>
     </BootstrapperPackage>
-    <BootstrapperPackage Include="Microsoft.Net.Framework.3.5.SP1">
-      <Visible>False</Visible>
-      <ProductName>.NET Framework 3.5 SP1</ProductName>
-      <Install>false</Install>
-    </BootstrapperPackage>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <PropertyGroup>
-    <PreBuildEvent>IF DEFINED GEARSTUDIO_CI regsvr32 /s \\ubisoft.org\projects\TechGroup\Public\Prism\GearStudio\GitLabBuild\extern\msdia\msdia140.dll</PreBuildEvent>
+    <PreBuildEvent>
+    </PreBuildEvent>
   </PropertyGroup>
   <PropertyGroup>
-    <PostBuildEvent>xcopy $(SolutionDir)x64\$(ConfigurationName)\PDBReader.dll $(TargetDir) /Y</PostBuildEvent>
+    <PostBuildEvent>if exist "$(SolutionDir)x64\$(ConfigurationName)\PDBReader.dll" xcopy "$(SolutionDir)x64\$(ConfigurationName)\PDBReader.dll" "$(TargetDir)" /Y /Q</PostBuildEvent>
   </PropertyGroup>
   <!-- To modify your build process, add your task inside one of the targets below and uncomment it. 
        Other similar extension points exist, see Microsoft.Common.targets.

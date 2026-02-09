@@ -5,20 +5,20 @@ using System.ComponentModel;
 using System.Text.RegularExpressions;
 using System.Net.Mime;
 using System.Collections.Concurrent;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Runtime.InteropServices;
 
-#if RAWPDB
+
 using PDBReader;
-#endif
 
 namespace CruncherSharp
 {
-#if RAWPDB
 	internal class SymbolAnalyzerRawPDB : SymbolAnalyzer
 	{
 		PDB pdbFile = null;
 
-		public override void OpenAsync(string filename) 
+		public override void OpenAsync(string filename)
 		{
 			pdbFile = new PDB(filename);
 		}
@@ -79,9 +79,8 @@ namespace CruncherSharp
 				return false;
 			}
 
-			worker?.ReportProgress(0, "Adding symbols");
-			var allSymbolsCount = pdbFile.NumElements;
-			uint addedSymbolsCount = 0;
+			worker?.ReportProgress(0, "Processing symbols");
+			int addedSymbolsCount = 0;
 			if (task.SecondPDB)
 			{
 				allSymbols.Reverse().AsParallel().ForAll(symBasicInfo =>
@@ -94,14 +93,17 @@ namespace CruncherSharp
 						{
 							info.SetNewMemPools(MemPools);
 						}
-						++addedSymbolsCount;
+						// Thread-safe increment
+						Interlocked.Increment(ref addedSymbolsCount);
 					}
 				});
 			}
 			else
 			{
 				ConcurrentDictionary<string, SymbolInfo> results = new ConcurrentDictionary<string, SymbolInfo>();
-				allSymbols.AsParallel().ForAll(symBasicInfo => 
+				int loadedSymbolsCount = 0;
+
+				allSymbols.AsParallel().ForAll(symBasicInfo =>
 				{
 					if (symBasicInfo.Size == 0 || HasSymbolInfo(symBasicInfo.Name))
 					{
@@ -118,33 +120,51 @@ namespace CruncherSharp
 						var symbolInfo = new SymbolInfo(symBasicInfo.Name, symBasicInfo.GetType().Name, symBasicInfo.Size, MemPools);
 						if (results.TryAdd(symbolInfo.Name, symbolInfo))
 						{
-							var symFullInfo = pdbFile.GetFullTypeInfo(symBasicInfo);
+							var symFullInfo = pdbFile.GetFullTypeInfo(symBasicInfo, loadFunctions: false);
 							ProcessDataMembers(symbolInfo, pdbFile, symFullInfo);
-							ProcessFunctions(symbolInfo, pdbFile, symFullInfo);
 							symbolInfo.SortAndCalculate();
 						}
 					}
+
+					// Report progress during parallel loading phase - show count without known total
+					int currentLoaded = Interlocked.Increment(ref loadedSymbolsCount);
+					// Report every 500 symbols to reduce overhead (multiple threads may report simultaneously, which is fine)
+					if (currentLoaded % 500 == 0)
+					{
+						worker?.ReportProgress(0, String.Format("Loading symbols: {0}", currentLoaded));
+					}
 				});
+
+				var allSymbolsCount = results.Count;
+				worker?.ReportProgress(50, String.Format("Organizing {0} symbols", allSymbolsCount));
+
 				int progress = 0;
 				foreach (KeyValuePair<string, SymbolInfo> pair in results)
 				{
-					if (!HasSymbolInfo(pair.Key))
+					Symbols.Add(pair.Key, pair.Value);
+					Interlocked.Increment(ref addedSymbolsCount);
+
+					// Batch progress updates every 1% to reduce overhead (50-99%)
+					var percentProgress = allSymbolsCount > 0 ? (int)Math.Round((double)(addedSymbolsCount) / allSymbolsCount) : 0;
+					if (percentProgress > progress)
 					{
-						Symbols.Add(pair.Key, pair.Value);
-						++addedSymbolsCount;
+						progress = Math.Min(percentProgress, 99);
+						worker?.ReportProgress(progress, String.Format("Adding symbol {0} of {1}", addedSymbolsCount, allSymbolsCount));
+					}
 
-						var percentProgress = (int)Math.Round((double)(100 * addedSymbolsCount) / allSymbolsCount);
-						if (percentProgress > progress)
+					// Optimized namespace extraction - find :: positions once
+					var symbolName = pair.Key;
+					var firstColonPos = symbolName.IndexOf("::", StringComparison.Ordinal);
+					if (firstColonPos > 0 && symbolName.IndexOf('<') == -1)
+					{
+						// Extract root namespace (before first ::)
+						RootNamespaces.Add(symbolName.Substring(0, firstColonPos));
+
+						// Extract full namespace path (before last ::)
+						var lastColonPos = symbolName.LastIndexOf("::", StringComparison.Ordinal);
+						if (lastColonPos > 0)
 						{
-							progress = Math.Max(Math.Min(percentProgress, 99), 1);
-							worker?.ReportProgress(progress, String.Format("Adding symbol {0} on {1}", addedSymbolsCount, allSymbolsCount));
-						}
-
-
-						if (pair.Key.Contains("::") && !pair.Key.Contains("<"))
-						{
-							RootNamespaces.Add(pair.Key.Substring(0, pair.Key.IndexOf("::")));
-							Namespaces.Add(pair.Key.Substring(0, pair.Key.LastIndexOf("::")));
+							Namespaces.Add(symbolName.Substring(0, lastColonPos));
 						}
 					}
 				}
@@ -152,12 +172,13 @@ namespace CruncherSharp
 
 			worker?.ReportProgress(100, String.Format("{0} symbols added", addedSymbolsCount));
 
-			if (task.Filter.Length == 0)
-			{
-				// Everything was loaded, close PDB
-				pdbFile.Dispose();
-				pdbFile = null;
-			}
+			// Keep PDB file open for lazy function loading
+			// if (task.Filter.Length == 0)
+			// {
+			// 	// Everything was loaded, close PDB
+			// 	pdbFile.Dispose();
+			// 	pdbFile = null;
+			// }
 
 			return true;
 		}
@@ -176,9 +197,9 @@ namespace CruncherSharp
 			var symbolInfo = new SymbolInfo(newType.Name, newType.Name, newType.Size, MemPools);
 			if (results.TryAdd(symbolInfo.Name, symbolInfo))
 			{
-				var symFullInfo = pdbFile.GetFullTypeInfo(newType);
+				// Skip function loading for performance - load only data members
+				var symFullInfo = pdbFile.GetFullTypeInfo(newType, loadFunctions: false);
 				ProcessDataMembers(symbolInfo, pdbFile, symFullInfo);
-				ProcessFunctions(symbolInfo, pdbFile, symFullInfo);
 				symbolInfo.SortAndCalculate();
 				foreach (var member in symbolInfo.Members)
 				{
@@ -283,10 +304,10 @@ namespace CruncherSharp
 					category,
 					memberName,
 					typeName,
-					typeSymbol.Size, 
-					dataMember.BitSize, 
+					typeSymbol.Size,
+					dataMember.BitSize,
 					dataMember.Offset,
-					dataMember.BitPosition 
+					dataMember.BitPosition
 				);
 				info.BitField = dataMember.IsBitfield;
 
@@ -297,60 +318,143 @@ namespace CruncherSharp
 
 		public void ProcessFunctions(SymbolInfo outSymbolInfo, PDB pdbFile, PDBReader.TypeFullInfo typeFullInfo)
 		{
-			// TODO:
-			//foreach (var functionInfo in typeFullInfo.Functions)
-			//{
-				//if (symbol.compilerGenerated > 0)
-				//	return null;
+			// Track added functions to filter duplicates (compiler can emit multiple variants of same function)
+			var addedFunctions = new HashSet<string>();
 
-				//var info = new SymbolFunctionInfo();
-				//if (symbol.isStatic > 0)
-				//{
-				//	info.Category = SymbolFunctionInfo.FunctionCategory.StaticFunction;
-				//}
-				//else if (symbol.classParent.name.EndsWith(symbol.name))
-				//{
-				//	info.Category = SymbolFunctionInfo.FunctionCategory.Constructor;
-				//}
-				//else if (symbol.name.StartsWith("~"))
-				//{
-				//	info.Category = SymbolFunctionInfo.FunctionCategory.Destructor;
-				//}
-				//else
-				//{
-				//	info.Category = SymbolFunctionInfo.FunctionCategory.Function;
-				//}
+			foreach (var functionMember in typeFullInfo.Functions)
+			{
+				var info = new SymbolFunctionInfo();
 
-				//info.Virtual = (symbol.@virtual == 1);
-				//info.IsOverride = info.Virtual && (symbol.intro == 0);
-				//info.IsPure = info.Virtual && (symbol.pure != 0);
-				//info.IsConst = symbol.constType != 0;
-				//if (symbol.wasInlined == 0 && symbol.inlSpec != 0)
-				//	info.WasInlineRemoved = true;
+				// Determine function category
+				if (functionMember.IsStatic)
+				{
+					info.Category = SymbolFunctionInfo.FunctionCategory.StaticFunction;
+				}
+				else if (functionMember.Name.StartsWith("~"))
+				{
+					info.Category = SymbolFunctionInfo.FunctionCategory.Destructor;
+				}
+				else
+				{
+					bool nameMatches = functionMember.Name == typeFullInfo.Name;
 
-				//info.Name = GetType(symbol.type.type) + " " + symbol.name;
+					if (nameMatches)
+					{
+						info.Category = SymbolFunctionInfo.FunctionCategory.Constructor;
+					}
+					else
+					{
+						info.Category = SymbolFunctionInfo.FunctionCategory.Function;
+					}
 
-				//symbol.type.findChildren(SymTagEnum.SymTagFunctionArgType, null, 0, out var syms);
-				//if (syms.count == 0)
-				//{
-				//	info.Name += "(void)";
-				//}
-				//else
-				//{
-				//	var parameters = new List<string>();
-				//	foreach (IDiaSymbol argSym in syms)
-				//	{
-				//		parameters.Add(GetType(argSym.type));
-				//	}
-				//	info.Name += "(" + string.Join(",", parameters) + ")";
-				//}
-				//outSymbol.AddFunction(functionInfo);
-				//if (functionInfo.IsPure)
-				//{
-				//	outSymbol.IsAbstract = true;
-				//}
-			//}
+				}
+
+				// Set function properties
+				info.Virtual = functionMember.IsVirtual;
+				info.IsOverride = functionMember.IsVirtual && !functionMember.IsIntro;
+				info.IsPure = functionMember.IsPure;
+				info.IsConst = functionMember.IsConst;
+
+				// Build function signature
+				info.Name = functionMember.Name;
+				if (info.IsPure)
+				{
+					outSymbolInfo.IsAbstract = true;
+				}
+
+				// Extract function signature (return type and parameters) directly from functionMember
+				if (info.Category == SymbolFunctionInfo.FunctionCategory.Constructor)
+				{
+					info.ReturnType = string.Empty;
+				}
+				else if (!string.IsNullOrEmpty(functionMember.ReturnType))
+				{
+					info.ReturnType = functionMember.ReturnType;
+				}
+
+				if (!string.IsNullOrEmpty(functionMember.Parameters))
+				{
+					info.Parameters = functionMember.Parameters;
+				}
+				else
+				{
+					info.Parameters = string.Empty;
+				}
+
+				// Create unique signature for deduplication
+				// Include name, parameters, const qualifier, and virtual/static to distinguish overloads
+				string signature = $"{info.Name}({info.Parameters}){(info.IsConst ? " const" : "")}{(info.Virtual ? " virtual" : "")}{(info.Category == SymbolFunctionInfo.FunctionCategory.StaticFunction ? " static" : "")}";
+
+				// Skip duplicates (compiler generates multiple destructor variants with same visible signature)
+				if (addedFunctions.Add(signature))
+				{
+					outSymbolInfo.AddFunction(info);
+				}
+
+			}
+		}
+
+		/// <summary>
+		/// Override to implement lazy loading of functions
+		/// </summary>
+		protected override void EnsureFunctionsLoadedForSymbol(SymbolInfo symbolInfo)
+		{
+			if (pdbFile == null)
+			{
+				// PDB was closed, reopen it
+				pdbFile = new PDB(FileName);
+			}
+
+			EnsureFunctionsLoaded(symbolInfo);
+			symbolInfo.CheckOverride();
+			symbolInfo.CheckMasking();
+		}
+
+		/// <summary>
+		/// Ensures functions are loaded for the given symbol and all related symbols (base and derived classes)
+		/// </summary>
+		private void EnsureFunctionsLoaded(SymbolInfo symbolInfo, bool loadDerivedClass = true)
+		{
+			if (symbolInfo == null)
+				return; // Already loaded
+
+
+			// Load functions for this symbol
+			LoadFunctionsForSymbol(symbolInfo);
+
+			// Load functions for all base classes recursively
+			foreach (var member in symbolInfo.Members)
+			{
+				if (member.Category == SymbolMemberInfo.MemberCategory.Base && member.TypeInfo != null)
+				{
+					EnsureFunctionsLoaded(member.TypeInfo, false);
+				}
+			}
+
+			// Load functions for all derived classes
+			if (symbolInfo.DerivedClasses != null && loadDerivedClass)
+			{
+				foreach (var derivedClass in symbolInfo.DerivedClasses)
+				{
+					EnsureFunctionsLoaded(derivedClass);
+				}
+			}
+		}
+
+		private void LoadFunctionsForSymbol(SymbolInfo symbolInfo)
+		{
+			if (symbolInfo.Functions != null)
+				return; // Already loaded
+
+			symbolInfo.Functions = new List<SymbolFunctionInfo>();
+
+			var typeInfo = pdbFile.FindType(symbolInfo.Name, true);
+			if (typeInfo.HasValue)
+			{
+				var symFullInfo = pdbFile.GetFullTypeInfo(typeInfo.Value);
+				ProcessFunctions(symbolInfo, pdbFile, symFullInfo);
+				symbolInfo.SortFunctions();
+			}
 		}
 	}
-#endif
 }

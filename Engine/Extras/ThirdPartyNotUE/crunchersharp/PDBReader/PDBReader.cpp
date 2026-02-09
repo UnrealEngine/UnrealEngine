@@ -1,8 +1,14 @@
 #include "PDBReader.h"
 #include "MemoryMappedFile.h"
+#include "TypeTable.h"
 
 #include <new>
 #include <cstring>
+#include <cstdio>
+#include <string>
+#include <vector>
+#include <deque>
+#include <mutex>
 
 #include "raw_pdb/PDB.h"
 #include "raw_pdb/PDB_RawFile.h"
@@ -122,13 +128,13 @@ namespace PrimitiveTypes
 		{"uint64*", 8, 0},
 	};
 	const FRecordBasicInfo Bool8[] = {
-		{"bool8", 1, 0},
-		{"bool8*", 2, 0},
-		{"bool8*", 4, 0},
-		{"bool8*", 4, 0},
-		{"bool8*", 4, 0},
-		{"bool8*", 4, 0},
-		{"bool8*", 8, 0},
+		{"bool", 1, 0},
+		{"bool*", 2, 0},
+		{"bool*", 4, 0},
+		{"bool*", 4, 0},
+		{"bool*", 4, 0},
+		{"bool*", 4, 0},
+		{"bool*", 8, 0},
 	};
 	const FRecordBasicInfo Bool16[] = {
 		{"bool16", 2, 0},
@@ -327,24 +333,238 @@ namespace TPIHelpers
 	}
 }
 
+// Forward declarations
+static const char* GetLeafName(const char* data, PDB::CodeView::TPI::TypeRecordKind kind);
+
+// Helper functions for extracting function signatures
+namespace SignatureHelpers
+{
+	// Get the size of a leaf value
+	static uint8_t GetLeafSize(PDB::CodeView::TPI::TypeRecordKind kind)
+	{
+		if (kind < PDB::CodeView::TPI::TypeRecordKind::LF_NUMERIC)
+		{
+			return sizeof(PDB::CodeView::TPI::TypeRecordKind);
+		}
+
+		switch (kind)
+		{
+		case PDB::CodeView::TPI::TypeRecordKind::LF_CHAR:
+			return sizeof(PDB::CodeView::TPI::TypeRecordKind) + sizeof(uint8_t);
+		case PDB::CodeView::TPI::TypeRecordKind::LF_USHORT:
+		case PDB::CodeView::TPI::TypeRecordKind::LF_SHORT:
+			return sizeof(PDB::CodeView::TPI::TypeRecordKind) + sizeof(uint16_t);
+		case PDB::CodeView::TPI::TypeRecordKind::LF_LONG:
+		case PDB::CodeView::TPI::TypeRecordKind::LF_ULONG:
+			return sizeof(PDB::CodeView::TPI::TypeRecordKind) + sizeof(uint32_t);
+		case PDB::CodeView::TPI::TypeRecordKind::LF_QUADWORD:
+		case PDB::CodeView::TPI::TypeRecordKind::LF_UQUADWORD:
+			return sizeof(PDB::CodeView::TPI::TypeRecordKind) + sizeof(uint64_t);
+		default:
+			return 0;
+		}
+	}
+
+	// Get type name string from a type index
+	static std::string GetTypeName(const TypeTable& typeTable, uint32_t typeIndex)
+	{
+		uint8_t pointerLevel = 0;
+		const PDB::CodeView::TPI::Record* referencedType = nullptr;
+
+		auto typeIndexBegin = typeTable.GetFirstTypeIndex();
+		if (typeIndex < typeIndexBegin)
+		{
+			// Handle primitive types
+			auto basicInfo = TPIHelpers::GetPrimitiveTypeBasicInfo(typeIndex);
+			if (basicInfo.Name)
+				return std::string(basicInfo.Name);
+			return "unknown_primitive";
+		}
+
+		auto typeRecord = typeTable.GetTypeRecord(typeIndex);
+		if (!typeRecord)
+			return "unknown_type";
+
+		using PDB::CodeView::TPI::TypeRecordKind;
+
+		switch (typeRecord->header.kind)
+		{
+		case TypeRecordKind::LF_POINTER:
+			{
+				std::string underlyingType = GetTypeName(typeTable, typeRecord->data.LF_POINTER.utype);
+				return underlyingType + "*";
+			}
+		case TypeRecordKind::LF_MODIFIER:
+			{
+				std::string modifiedType = GetTypeName(typeTable, typeRecord->data.LF_MODIFIER.type);
+				if (typeRecord->data.LF_MODIFIER.attr.MOD_const)
+					return "const " + modifiedType;
+				else if (typeRecord->data.LF_MODIFIER.attr.MOD_volatile)
+					return "volatile " + modifiedType;
+				return modifiedType;
+			}
+		case TypeRecordKind::LF_CLASS:
+		case TypeRecordKind::LF_STRUCTURE:
+			{
+				const char* leafName = GetLeafName(typeRecord->data.LF_CLASS.data, typeRecord->data.LF_CLASS.lfEasy.kind);
+				return std::string(leafName);
+			}
+		case TypeRecordKind::LF_UNION:
+			{
+				const char* leafName = GetLeafName(typeRecord->data.LF_UNION.data, static_cast<TypeRecordKind>(0));
+				return std::string(leafName);
+			}
+		case TypeRecordKind::LF_ENUM:
+			return std::string(typeRecord->data.LF_ENUM.name);
+		case TypeRecordKind::LF_ARRAY:
+			{
+				std::string elementType = GetTypeName(typeTable, typeRecord->data.LF_ARRAY.elemtype);
+				return elementType + "[]";
+			}
+		default:
+			return "unknown_type";
+		}
+	}
+
+	// Build parameter list string from LF_ARGLIST
+	static std::string GetParameterList(const TypeTable& typeTable, const PDB::CodeView::TPI::Record* argListRecord)
+	{
+		if (!argListRecord)
+			return "";
+
+		// Verify this is actually an arglist record
+		if (argListRecord->header.kind != PDB::CodeView::TPI::TypeRecordKind::LF_ARGLIST)
+			return "";
+
+		if (argListRecord->data.LF_ARGLIST.count == 0)
+			return "";
+
+		std::string result;
+		for (size_t i = 0; i < argListRecord->data.LF_ARGLIST.count; i++)
+		{
+			if (i > 0)
+				result += ", ";
+
+			std::string typeName = GetTypeName(typeTable, argListRecord->data.LF_ARGLIST.arg[i]);
+			// Ensure we never have empty type names in parameter list
+			if (typeName.empty())
+				typeName = "unknown";
+			result += typeName;
+		}
+		return result;
+	}
+
+	// Extract function signature from LF_MFUNCTION record
+	static bool GetMethodSignature(const TypeTable& typeTable, const PDB::CodeView::TPI::Record* methodRecord, std::string& outReturnType, std::string& outParameters)
+	{
+		if (!methodRecord || methodRecord->header.kind != PDB::CodeView::TPI::TypeRecordKind::LF_MFUNCTION)
+			return false;
+
+		// Get return type - handle potential failures
+		outReturnType = GetTypeName(typeTable, methodRecord->data.LF_MFUNCTION.rvtype);
+		if (outReturnType.empty())
+			outReturnType = "void";  // Default to void if we can't resolve the type
+
+		// Get parameters - initialize to empty string
+		outParameters = "";
+		if (methodRecord->data.LF_MFUNCTION.parmcount > 0)
+		{
+			auto argListRecord = typeTable.GetTypeRecord(methodRecord->data.LF_MFUNCTION.arglist);
+			if (argListRecord)
+			{
+				outParameters = GetParameterList(typeTable, argListRecord);
+				// Validate the parameter string - if it's empty but we have params, something went wrong
+				if (outParameters.empty())
+					outParameters = "...";  // Indicate parameters exist but couldn't be resolved
+			}
+			else
+			{
+				// Failed to get arglist - indicate we have parameters but can't show them
+				outParameters = "...";
+			}
+		}
+
+		// Check if this is a const method by looking at the thistype modifier
+		auto thisTypeRecord = typeTable.GetTypeRecord(methodRecord->data.LF_MFUNCTION.thistype);
+		if (thisTypeRecord && thisTypeRecord->header.kind == PDB::CodeView::TPI::TypeRecordKind::LF_MODIFIER)
+		{
+			if (thisTypeRecord->data.LF_MODIFIER.attr.MOD_const)
+			{
+				if (!outParameters.empty())
+					outParameters += " const";
+				else
+					outParameters = "const";
+			}
+		}
+
+		return true;
+	}
+}
+
+// String buffer management for returning C strings
+// IMPORTANT: Use std::deque instead of std::vector because deque never invalidates
+// pointers/references to existing elements when adding new elements, whereas vector
+// reallocates and invalidates all pointers when it grows beyond capacity.
+namespace StringBuffers
+{
+	std::deque<std::string> g_StringBuffer;
+	std::mutex g_StringBufferMutex;
+
+	const char* AllocateString(const std::string& str)
+	{
+		std::lock_guard<std::mutex> lock(g_StringBufferMutex);
+		g_StringBuffer.push_back(str);
+		return g_StringBuffer.back().c_str();
+	}
+
+	void ClearStrings()
+	{
+		std::lock_guard<std::mutex> lock(g_StringBufferMutex);
+		g_StringBuffer.clear();
+	}
+}
+
 struct PDBHandle
 {
-	PDBHandle(MemoryMappedFile::Handle handle, PDB::TPIStream tpiStream);
+	PDBHandle(MemoryMappedFile::Handle handle, PDB::RawFile rawFile);
 	~PDBHandle();
 
-	MemoryMappedFile::Handle FileHandle;
+	// Order matters! Members are destroyed in REVERSE order of declaration
+	// Dependencies: TPIStream needs RawFile, RawFile needs FileHandle
+	// So destruction order should be: TypeTablePtr -> TPIStream -> RawFile -> FileHandle
+	TypeTable* TypeTablePtr;
 	PDB::TPIStream TPIStream;
+	PDB::RawFile RawFile;
+	MemoryMappedFile::Handle FileHandle;
 };
 
-PDBHandle::PDBHandle(MemoryMappedFile::Handle handle, PDB::TPIStream tpiStream)
-: FileHandle(handle)
-, TPIStream(std::move(tpiStream))
+PDBHandle::PDBHandle(MemoryMappedFile::Handle handle, PDB::RawFile rawFile)
+: TypeTablePtr(nullptr)
+, TPIStream() // Default construct
+, RawFile(std::move(rawFile))
+, FileHandle(handle)
 {
+	// CRITICAL: Create TPIStream AFTER RawFile is moved into member
+	// This ensures TPIStream's internal pointers reference the member RawFile, not the parameter
+	TPIStream = PDB::CreateTPIStream(RawFile);
+
+	// Create TypeTable AFTER TPIStream is created
+	TypeTablePtr = new TypeTable(TPIStream);
 }
 
 PDBHandle::~PDBHandle()
 {
+	// Destruction order is critical:
+	// 1. Delete TypeTable first (it references TPIStream's data)
+	delete TypeTablePtr;
+	TypeTablePtr = nullptr;
+
+	// 2. Close FileHandle before TPIStream destructor runs
+	//    TPIStream member destructor will run automatically after this,
+	//    but it should only clean up internal state, not access file memory
 	MemoryMappedFile::Close(FileHandle);
+
+	// 3. TPIStream destructor runs automatically (member destructor)
 }
 
 extern "C" PDBREADER_API PDBHandle* LoadPDB(const wchar_t* path)
@@ -355,13 +575,13 @@ extern "C" PDBREADER_API PDBHandle* LoadPDB(const wchar_t* path)
 		return nullptr;
 	}
 
-	if (PDB::ValidateFile(pdbFile.baseAddress) != PDB::ErrorCode::Success)
+	if (PDB::ValidateFile(pdbFile.baseAddress, pdbFile.len) != PDB::ErrorCode::Success)
 	{
 		MemoryMappedFile::Close(pdbFile);
 		return nullptr;
 	}
 
-	const PDB::RawFile rawPdbFile = PDB::CreateRawFile(pdbFile.baseAddress);
+	PDB::RawFile rawPdbFile = PDB::CreateRawFile(pdbFile.baseAddress);
 	if (PDB::HasValidDBIStream(rawPdbFile) != PDB::ErrorCode::Success)
 	{
 		MemoryMappedFile::Close(pdbFile);
@@ -375,33 +595,35 @@ extern "C" PDBREADER_API PDBHandle* LoadPDB(const wchar_t* path)
 		return nullptr;
 	}
 
-	PDB::TPIStream tpiStream = PDB::CreateTPIStream(rawPdbFile);
 	if (PDB::HasValidTPIStream(rawPdbFile) != PDB::ErrorCode::Success)
 	{
 		MemoryMappedFile::Close(pdbFile);
-
 		return nullptr;
 	}
 
-	return new PDBHandle(pdbFile, std::move(tpiStream));
+	// Don't create TPIStream here! PDBHandle constructor will create it from the member RawFile
+	PDBHandle* handle = new PDBHandle(pdbFile, std::move(rawPdbFile));
+	return handle;
 }
 
 extern "C" PDBREADER_API void ClosePDB(PDBHandle* handle)
 {
+	// Clear string buffer to free all accumulated strings
+	StringBuffers::ClearStrings();
 	delete handle;
 }
 
 extern "C" PDBREADER_API int64_t CountStructures(PDBHandle* handle)
 {
 	int64_t count = 0;
-	for (const PDB::CodeView::TPI::Record* record : handle->TPIStream.GetTypeRecords())
+	for (const PDB::CodeView::TPI::Record* record : handle->TypeTablePtr->GetTypeRecords())
 	{
 		if (record->header.kind == PDB::CodeView::TPI::TypeRecordKind::LF_STRUCTURE)
 		{
 			if (record->data.LF_CLASS.property.fwdref)
 				continue;
 
-			const PDB::CodeView::TPI::Record* typeRecord = handle->TPIStream.GetTypeRecord(record->data.LF_CLASS.field);
+			const PDB::CodeView::TPI::Record* typeRecord = handle->TypeTablePtr->GetTypeRecord(record->data.LF_CLASS.field);
 			if (!typeRecord)
 				continue;
 
@@ -611,21 +833,21 @@ extern "C" void GetTypeRecordsInfo(
 	uint32_t* OutTypeIndexEnd
 )
 {
-	PDB::TPIStream& stream = handle->TPIStream;
-	*OutRecords = (const void**)stream.GetTypeRecords().begin();
-	*OutRecordCount = stream.GetTypeRecords().GetLength();
-	*OutTypeIndexBegin = stream.GetFirstTypeIndex();
-	*OutTypeIndexEnd = stream.GetLastTypeIndex();
+	TypeTable* typeTable = handle->TypeTablePtr;
+	*OutRecords = (const void**)typeTable->GetTypeRecords().begin();
+	*OutRecordCount = typeTable->GetTypeRecords().GetLength();
+	*OutTypeIndexBegin = typeTable->GetFirstTypeIndex();
+	*OutTypeIndexEnd = typeTable->GetLastTypeIndex();
 }
 
 // Recursion to other referenced types can be problematic here as they may be forward declarations
-// e.g. an LF_MODIFIER may point to the forward decl version of an LF_CLASS 
+// e.g. an LF_MODIFIER may point to the forward decl version of an LF_CLASS
 extern "C" void GetBasicTypeInfo(PDBHandle* handle, uint32_t index, FRecordBasicInfo* outInfo)
 {
 	using PDB::CodeView::TPI::TypeRecordKind;
 	using namespace TPIHelpers;
 
-	const PDB::CodeView::TPI::Record* record = handle->TPIStream.GetTypeRecord(index);
+	const PDB::CodeView::TPI::Record* record = handle->TypeTablePtr->GetTypeRecord(index);
 	if (!record)
 	{
 		*outInfo = GetPrimitiveTypeBasicInfo(index);
@@ -674,9 +896,9 @@ extern "C" void GetBasicTypeInfo(PDBHandle* handle, uint32_t index, FRecordBasic
 		outInfo->Name = reinterpret_cast<const char*>(data);
 		return;
 	case TypeRecordKind::LF_UNION:
-		outInfo->Name = GetLeafName(record->data.LF_CLASS.data, record->data.LF_CLASS.lfEasy.kind);
-		outInfo->Size = GetStructureSize(record->data.LF_CLASS.data, record->data.LF_CLASS.lfEasy.kind);
-		outInfo->RelatedRecord = record->data.LF_CLASS.field;
+		outInfo->Name = GetLeafName(record->data.LF_UNION.data, static_cast<PDB::CodeView::TPI::TypeRecordKind>(0));
+		outInfo->Size = GetStructureSize(record->data.LF_UNION.data, static_cast<PDB::CodeView::TPI::TypeRecordKind>(0));
+		outInfo->RelatedRecord = record->data.LF_UNION.field;
 		return;
 	}
 }
@@ -735,7 +957,7 @@ const uint8_t* SkipFieldListEntry(const PDB::CodeView::TPI::FieldList& entry)
 		return AlignUp<uint32_t>(Addr);
 	case TypeRecordKind::LF_IVBCLASS:
 	case TypeRecordKind::LF_VBCLASS:
-		Addr = reinterpret_cast<const uint8_t*>(&entry.data.LF_VBCLASS.lfEasy);
+		Addr = reinterpret_cast<const uint8_t*>(&entry.data.LF_VBCLASS.vbpOffset);
 		ReadNumericLeaf(Addr);
 		ReadNumericLeaf(Addr);
 		return AlignUp<uint32_t>(Addr);
@@ -752,7 +974,7 @@ struct FWalkFieldListOperations
 template<typename Operations = FWalkFieldListOperations>
 void WalkFieldList(PDBHandle* handle, const PDB::CodeView::TPI::Record* record, Operations& op)
 {
-	const PDB::TPIStream& tpiStream = handle->TPIStream;
+	TypeTable* typeTable = handle->TypeTablePtr;
 
 	using PDB::CodeView::TPI::TypeRecordKind;
 	const uint8_t* fieldData = reinterpret_cast<const uint8_t*>(&record->data.LF_FIELD.list);
@@ -762,7 +984,7 @@ void WalkFieldList(PDBHandle* handle, const PDB::CodeView::TPI::Record* record, 
 		const auto* fieldRecord = reinterpret_cast<const PDB::CodeView::TPI::FieldList*>(fieldData);
 		if (fieldRecord->kind == TypeRecordKind::LF_INDEX)
 		{
-			const PDB::CodeView::TPI::Record* newRecord = handle->TPIStream.GetTypeRecord(fieldRecord->data.LF_INDEX.index);
+			const PDB::CodeView::TPI::Record* newRecord = typeTable->GetTypeRecord(fieldRecord->data.LF_INDEX.type);
 			WalkFieldList(handle, newRecord, op);
 			return;
 		}
@@ -783,9 +1005,11 @@ void WalkFieldList(PDBHandle* handle, const PDB::CodeView::TPI::Record* record, 
 			op.Visit(fieldRecord, fieldRecord->data.LF_STMEMBER);
 			break;
 		case TypeRecordKind::LF_METHOD:
+		case TypeRecordKind::LF_METHOD_ST:
 			op.Visit(fieldRecord, fieldRecord->data.LF_METHOD);
 			break;
 		case TypeRecordKind::LF_ONEMETHOD:
+		case TypeRecordKind::LF_ONEMETHOD_ST:
 			op.Visit(fieldRecord, fieldRecord->data.LF_ONEMETHOD);
 			break;
 		case TypeRecordKind::LF_BCLASS:
@@ -805,6 +1029,7 @@ void WalkFieldList(PDBHandle* handle, const PDB::CodeView::TPI::Record* record, 
 struct FStructFieldCounts
 {
 	uint32_t NumDataMembers = 0;
+	uint32_t NumFunctionMembers = 0;
 };
 
 struct FFieldCountingOperations
@@ -821,8 +1046,8 @@ struct FFieldCountingOperations
 	void Visit(const PDB::CodeView::TPI::FieldList*, const LF_MEMBER&) { ++Count.NumDataMembers; }
 	void Visit(const PDB::CodeView::TPI::FieldList*, const LF_NESTTYPE&) {}
 	void Visit(const PDB::CodeView::TPI::FieldList*, const LF_STMEMBER&) {}
-	void Visit(const PDB::CodeView::TPI::FieldList*, const LF_METHOD&) {}
-	void Visit(const PDB::CodeView::TPI::FieldList*, const LF_ONEMETHOD&) {}
+	void Visit(const PDB::CodeView::TPI::FieldList*, const LF_METHOD& data)	{ Count.NumFunctionMembers += data.count; }
+	void Visit(const PDB::CodeView::TPI::FieldList*, const LF_ONEMETHOD&) { ++Count.NumFunctionMembers; }
 	void Visit(const PDB::CodeView::TPI::FieldList*, const LF_BCLASS&) { ++Count.NumDataMembers; }
 	void Visit(const PDB::CodeView::TPI::FieldList*, const LF_VBCLASS&) { }
 	void Visit(const PDB::CodeView::TPI::FieldList*, const LF_VFUNCTAB&) { ++Count.NumDataMembers; }
@@ -933,10 +1158,10 @@ struct FReadDataMemberOperations
 		outInfo.TypeIndex = data.index;
 		outInfo.Flags = DataMemberFlags::None;
 
-		if (data.index >= PDB->TPIStream.GetFirstTypeIndex())
+		if (data.index >= PDB->TypeTablePtr->GetFirstTypeIndex())
 		{
 			using PDB::CodeView::TPI::TypeRecordKind;
-			const PDB::CodeView::TPI::Record* typeRecord = PDB->TPIStream.GetTypeRecord(data.index);
+			const PDB::CodeView::TPI::Record* typeRecord = PDB->TypeTablePtr->GetTypeRecord(data.index);
 			switch (typeRecord->header.kind)
 			{
 			// TODO: other type sizes 
@@ -990,5 +1215,277 @@ extern "C" PDBREADER_API void ReadDataMembers(
 {
 	const PDB::CodeView::TPI::Record* record = reinterpret_cast<const PDB::CodeView::TPI::Record*>(fieldListRecord);
 	FReadDataMemberOperations op(handle, outMembers);
+	WalkFieldList(handle, record, op);
+}
+
+enum class FunctionMemberFlags
+{
+	None = 0x0,
+	Virtual = 0x1,
+	Static = 0x2,
+	Const = 0x4,
+	Pure = 0x8,
+	Intro = 0x10,
+};
+
+static FunctionMemberFlags operator|(FunctionMemberFlags a, FunctionMemberFlags b)
+{
+	return (FunctionMemberFlags)((int32_t)a | (int32_t)b);
+}
+
+struct FFunctionMemberInfo
+{
+	const char* Name;
+	uint32_t TypeIndex;
+	FunctionMemberFlags Flags;
+	const char* ReturnType;
+	const char* Parameters;
+};
+
+struct FReadFunctionMemberOperations
+{
+	using LF_MEMBER = decltype(std::declval<PDB::CodeView::TPI::FieldList>().data.LF_MEMBER);
+	using LF_NESTTYPE = decltype(std::declval<PDB::CodeView::TPI::FieldList>().data.LF_NESTTYPE);
+	using LF_STMEMBER = decltype(std::declval<PDB::CodeView::TPI::FieldList>().data.LF_STMEMBER);
+	using LF_METHOD = decltype(std::declval<PDB::CodeView::TPI::FieldList>().data.LF_METHOD);
+	using LF_ONEMETHOD = decltype(std::declval<PDB::CodeView::TPI::FieldList>().data.LF_ONEMETHOD);
+	using LF_BCLASS = decltype(std::declval<PDB::CodeView::TPI::FieldList>().data.LF_BCLASS);
+	using LF_VBCLASS = decltype(std::declval<PDB::CodeView::TPI::FieldList>().data.LF_VBCLASS);
+	using LF_VFUNCTAB = decltype(std::declval<PDB::CodeView::TPI::FieldList>().data.LF_VFUNCTAB);
+
+	void Visit(const PDB::CodeView::TPI::FieldList* Entry, const LF_MEMBER&) { }
+	void Visit(const PDB::CodeView::TPI::FieldList* Entry, const LF_NESTTYPE&) { }
+	void Visit(const PDB::CodeView::TPI::FieldList* Entry, const LF_STMEMBER&) { }
+	void Visit(const PDB::CodeView::TPI::FieldList* Entry, const LF_BCLASS&) { }
+	void Visit(const PDB::CodeView::TPI::FieldList* Entry, const LF_VBCLASS&) { }
+	void Visit(const PDB::CodeView::TPI::FieldList* Entry, const LF_VFUNCTAB&) { }
+
+	void Visit(const PDB::CodeView::TPI::FieldList* Entry, const LF_METHOD& data)
+	{
+		// LF_METHOD references an LF_METHODLIST which contains multiple overloads
+		// Process ALL overloads - important for constructors which often have multiple overloads!
+		const PDB::CodeView::TPI::Record* methodListRecord = PDB->TypeTablePtr->GetTypeRecord(data.mList);
+		if (!methodListRecord)
+			return;
+
+		// Parse method list - it's a series of LF_METHODLIST entries
+		const uint8_t* methodData = reinterpret_cast<const uint8_t*>(&methodListRecord->data.LF_METHODLIST.mList);
+		size_t offsetInMethodList = 0;
+
+		using PDB::CodeView::TPI::MethodProperty;
+		using PDB::CodeView::TPI::MethodListEntry;
+
+		// Process ALL overloads
+		for (size_t i = 0; i < data.count; ++i)
+		{
+			// Use the proper MethodListEntry structure instead of manual parsing
+			const MethodListEntry* entry = reinterpret_cast<const MethodListEntry*>(methodData + offsetInMethodList);
+			size_t entrySize = 2 * sizeof(uint32_t); // attributes (2 bytes) + pad (2 bytes) + index (4 bytes)
+
+			uint32_t typeIndex = entry->index;
+			MethodProperty methodProp = static_cast<MethodProperty>(entry->attributes.mprop);
+
+			FFunctionMemberInfo& outInfo = *(FunctionInfos++);
+			outInfo.Name = data.name;
+			outInfo.TypeIndex = typeIndex;
+			outInfo.Flags = FunctionMemberFlags::None;
+			// Initialize with default values to prevent nullptr marshaling
+			outInfo.ReturnType = StringBuffers::AllocateString("");
+			outInfo.Parameters = StringBuffers::AllocateString("");
+
+			// Extract function signature
+			auto methodRecord = PDB->TypeTablePtr->GetTypeRecord(typeIndex);
+			if (methodRecord)
+			{
+				std::string returnType, parameters;
+				if (SignatureHelpers::GetMethodSignature(*PDB->TypeTablePtr, methodRecord, returnType, parameters))
+				{
+					outInfo.ReturnType = StringBuffers::AllocateString(returnType);
+					outInfo.Parameters = StringBuffers::AllocateString(parameters);
+				}
+
+				// Check if method is const by looking at the thistype modifier
+				if (methodRecord->header.kind == PDB::CodeView::TPI::TypeRecordKind::LF_MFUNCTION)
+				{
+					uint32_t thisTypeIndex = methodRecord->data.LF_MFUNCTION.thistype;
+					auto thisTypeRecord = PDB->TypeTablePtr->GetTypeRecord(thisTypeIndex);
+
+					if (thisTypeRecord)
+					{
+						// For member functions, thistype is a pointer to the class
+						// For const member functions, it's a pointer to a const-modified class
+						if (thisTypeRecord->header.kind == PDB::CodeView::TPI::TypeRecordKind::LF_POINTER)
+						{
+							uint32_t pointedToIndex = thisTypeRecord->data.LF_POINTER.utype;
+							auto pointedToRecord = PDB->TypeTablePtr->GetTypeRecord(pointedToIndex);
+
+							if (pointedToRecord && pointedToRecord->header.kind == PDB::CodeView::TPI::TypeRecordKind::LF_MODIFIER)
+							{
+								if (pointedToRecord->data.LF_MODIFIER.attr.MOD_const)
+								{
+									outInfo.Flags = outInfo.Flags | FunctionMemberFlags::Const;
+								}
+							}
+						}
+						// Fallback: direct modifier (rare)
+						else if (thisTypeRecord->header.kind == PDB::CodeView::TPI::TypeRecordKind::LF_MODIFIER)
+						{
+							if (thisTypeRecord->data.LF_MODIFIER.attr.MOD_const)
+							{
+								outInfo.Flags = outInfo.Flags | FunctionMemberFlags::Const;
+							}
+						}
+					}
+				}
+
+			}
+
+			// Set function flags based on method property
+			if (methodProp == MethodProperty::Static)
+			{
+				outInfo.Flags = outInfo.Flags | FunctionMemberFlags::Static;
+			}
+			else
+			{
+				// Check if method is virtual (Virtual, Intro, PureVirt, or PureIntro)
+				if (methodProp == MethodProperty::Virtual ||
+				    methodProp == MethodProperty::Intro ||
+				    methodProp == MethodProperty::PureVirt ||
+				    methodProp == MethodProperty::PureIntro)
+				{
+					outInfo.Flags = outInfo.Flags | FunctionMemberFlags::Virtual;
+				}
+
+				if (methodProp == MethodProperty::PureVirt || methodProp == MethodProperty::PureIntro)
+					outInfo.Flags = outInfo.Flags | FunctionMemberFlags::Pure;
+
+				if (methodProp == MethodProperty::Intro || methodProp == MethodProperty::PureIntro)
+					outInfo.Flags = outInfo.Flags | FunctionMemberFlags::Intro;
+			}
+
+			// Check if we need to include vbaseoff field
+			if (methodProp == MethodProperty::Intro || methodProp == MethodProperty::PureIntro)
+				entrySize += sizeof(uint32_t);
+
+			offsetInMethodList += entrySize;
+		}
+	}
+
+	void Visit(const PDB::CodeView::TPI::FieldList* Entry, const LF_ONEMETHOD& data)
+	{
+		using PDB::CodeView::TPI::MethodProperty;
+
+		FFunctionMemberInfo& outInfo = *(FunctionInfos++);
+
+		const uint8_t* addr = reinterpret_cast<const uint8_t*>(&data.vbaseoff);
+
+		// Skip vbaseoff if intro or pureintro
+		MethodProperty mprop = static_cast<MethodProperty>(data.attributes.mprop);
+		if (mprop == MethodProperty::Intro || mprop == MethodProperty::PureIntro)
+		{
+			addr += sizeof(uint32_t);
+		}
+
+		outInfo.Name = reinterpret_cast<const char*>(addr);
+		outInfo.TypeIndex = data.index;
+		outInfo.Flags = FunctionMemberFlags::None;
+		// Initialize with default values to prevent nullptr marshaling
+		outInfo.ReturnType = StringBuffers::AllocateString("");
+		outInfo.Parameters = StringBuffers::AllocateString("");
+
+		// Extract function signature
+		auto methodRecord = PDB->TypeTablePtr->GetTypeRecord(data.index);
+		if (methodRecord)
+		{
+			std::string returnType, parameters;
+			if (SignatureHelpers::GetMethodSignature(*PDB->TypeTablePtr, methodRecord, returnType, parameters))
+			{
+				outInfo.ReturnType = StringBuffers::AllocateString(returnType);
+				outInfo.Parameters = StringBuffers::AllocateString(parameters);
+			}
+
+			// Check if method is const by looking at the thistype modifier
+			if (methodRecord->header.kind == PDB::CodeView::TPI::TypeRecordKind::LF_MFUNCTION)
+			{
+				uint32_t thisTypeIndex = methodRecord->data.LF_MFUNCTION.thistype;
+				auto thisTypeRecord = PDB->TypeTablePtr->GetTypeRecord(thisTypeIndex);
+				
+				if (thisTypeRecord)
+				{
+					// For member functions, thistype is a pointer to the class
+					// For const member functions, it's a pointer to a const-modified class
+					if (thisTypeRecord->header.kind == PDB::CodeView::TPI::TypeRecordKind::LF_POINTER)
+					{
+						uint32_t pointedToIndex = thisTypeRecord->data.LF_POINTER.utype;
+						auto pointedToRecord = PDB->TypeTablePtr->GetTypeRecord(pointedToIndex);
+						
+						if (pointedToRecord && pointedToRecord->header.kind == PDB::CodeView::TPI::TypeRecordKind::LF_MODIFIER)
+						{
+							if (pointedToRecord->data.LF_MODIFIER.attr.MOD_const)
+							{
+								outInfo.Flags = outInfo.Flags | FunctionMemberFlags::Const;
+							}
+						}
+					}
+					// Fallback: direct modifier (rare)
+					else if (thisTypeRecord->header.kind == PDB::CodeView::TPI::TypeRecordKind::LF_MODIFIER)
+					{
+						if (thisTypeRecord->data.LF_MODIFIER.attr.MOD_const)
+						{
+							outInfo.Flags = outInfo.Flags | FunctionMemberFlags::Const;
+						}
+					}
+				}
+			}
+		}
+
+		if (data.attributes.pseudo == 0)
+		{
+			if (mprop == MethodProperty::Static)
+			{
+				outInfo.Flags = outInfo.Flags | FunctionMemberFlags::Static;
+			}
+			else
+			{
+				// Check if method is virtual (Virtual, Intro, PureVirt, or PureIntro)
+				if (mprop == MethodProperty::Virtual ||
+				    mprop == MethodProperty::Intro ||
+				    mprop == MethodProperty::PureVirt ||
+				    mprop == MethodProperty::PureIntro)
+				{
+					outInfo.Flags = outInfo.Flags | FunctionMemberFlags::Virtual;
+				}
+
+				if (mprop == MethodProperty::PureVirt || mprop == MethodProperty::PureIntro)
+					outInfo.Flags = outInfo.Flags | FunctionMemberFlags::Pure;
+
+				if (mprop == MethodProperty::Intro || mprop == MethodProperty::PureIntro)
+					outInfo.Flags = outInfo.Flags | FunctionMemberFlags::Intro;
+			}
+		}
+	}
+
+	PDBHandle* PDB;
+	FFunctionMemberInfo* FunctionInfos;
+
+	FReadFunctionMemberOperations(PDBHandle* pdbHandle, FFunctionMemberInfo* inOutFunctionInfos)
+	: PDB(pdbHandle)
+	, FunctionInfos(inOutFunctionInfos)
+	{
+	}
+};
+
+extern "C" PDBREADER_API void ReadFunctionMembers(
+	PDBHandle* handle,
+	const void* fieldListRecord,
+	FFunctionMemberInfo* outFunctions
+	)
+{
+	// Clear string buffer from previous batch
+	// Safe because C# has already marshaled previous strings to managed copies
+	StringBuffers::ClearStrings();
+
+	const PDB::CodeView::TPI::Record* record = reinterpret_cast<const PDB::CodeView::TPI::Record*>(fieldListRecord);
+	FReadFunctionMemberOperations op(handle, outFunctions);
 	WalkFieldList(handle, record, op);
 }
