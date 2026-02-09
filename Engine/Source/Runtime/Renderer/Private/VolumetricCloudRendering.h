@@ -116,7 +116,8 @@ bool ShouldVolumetricCloudTraceWithMinMaxDepth(const FViewInfo& ViewInfo);
 bool ShouldVolumetricCloudTraceWithMinMaxDepth(const TArray<FViewInfo>& Views);
 bool VolumetricCloudWantsSeparatedAtmosphereMieRayLeigh(const FScene* Scene);
 
-bool ShouldVolumetricCloudsApplyFogDuringReconstruction(const FViewInfo& ViewInfo);
+bool ShouldVolumetricCloudsApplyFogDuringUpsampling(const FViewInfo& ViewInfo);
+bool ShouldVolumetricCloudsApplyFogDuringUpsamplingForCloudOnTranslucent(const FViewInfo& ViewInfo);
 
 // Structure with data necessary to specify a cloud render.
 struct FCloudRenderContext

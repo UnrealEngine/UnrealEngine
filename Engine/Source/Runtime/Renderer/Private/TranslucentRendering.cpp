@@ -1118,7 +1118,18 @@ TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBas
 			}
 			else
 			{
-				TRefCountPtr<IPooledRenderTarget> VolumetricReconstructRT = View.ViewState->VolumetricCloudRenderTarget.GetDstVolumetricReconstructRT();
+				const bool bShouldVolumetricCloudsApplyFogDuringUpsamplingForCloudOnTranslucent = ShouldVolumetricCloudsApplyFogDuringUpsamplingForCloudOnTranslucent(View);
+
+				TRefCountPtr<IPooledRenderTarget> VolumetricReconstructRT = nullptr;
+				if (bShouldVolumetricCloudsApplyFogDuringUpsamplingForCloudOnTranslucent)
+				{
+					VolumetricReconstructRT = View.ViewState->VolumetricCloudRenderTarget.GetVolumetricReconstructRTForCloudOnTranslucent();
+				}
+				else
+				{
+					VolumetricReconstructRT = View.ViewState->VolumetricCloudRenderTarget.GetDstVolumetricReconstructRT();
+				}
+
 				if (VolumetricReconstructRT.IsValid())
 				{
 					TRefCountPtr<IPooledRenderTarget> VolumetricReconstructRTDepth = View.ViewState->VolumetricCloudRenderTarget.GetDstVolumetricReconstructRTDepth();
