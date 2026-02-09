@@ -564,7 +564,6 @@ enum class EShaderCodeResourceBindingType : uint8
 	RasterizerOrderedTexture2D,
 
 	ResourceCollection,
-	DescriptorRange,
 
 	MAX
 };
@@ -596,7 +595,6 @@ inline bool IsResourceBindingTypeSRV(EShaderCodeResourceBindingType Type)
 	case EShaderCodeResourceBindingType::SamplerState:
 	case EShaderCodeResourceBindingType::TextureMetadata:
 	case EShaderCodeResourceBindingType::RWTextureMetadata:
-	case EShaderCodeResourceBindingType::DescriptorRange:
 		return false;
 	case EShaderCodeResourceBindingType::MAX:
 	case EShaderCodeResourceBindingType::Invalid:
@@ -653,7 +651,6 @@ enum EUniformBufferBaseType : uint8
 	UBMT_RENDER_TARGET_BINDING_SLOTS,
 
 	UBMT_RESOURCE_COLLECTION,
-	UBMT_DESCRIPTOR_RANGE,
 
 	EUniformBufferBaseType_Num,
 	EUniformBufferBaseType_NumBits = 5,
@@ -1056,7 +1053,6 @@ enum ERHIResourceType : uint8
 	RRT_WorkGraphPipelineState,
 	RRT_StreamSourceSlot,
 	RRT_ResourceCollection,
-	RRT_DescriptorRange,
 
 	RRT_Num
 };
@@ -1402,11 +1398,6 @@ struct FRHIDescriptorHandle
 		return Type;
 	}
 
-	ERHIDescriptorTypeMask GetTypeMask() const
-	{
-		return RHIDescriptorTypeMaskFromType(GetType());
-	}
-
 	bool IsValid() const
 	{
 		return Index != MAX_uint32 && Type != ERHIDescriptorType::Invalid;
@@ -1456,14 +1447,6 @@ inline bool IsBindlessFullyEnabled(ERHIBindlessConfiguration Configuration)
 {
 	return Configuration == ERHIBindlessConfiguration::All;
 }
-
-struct FRHIBindlessDescriptorAllocationInfo
-{
-	ERHIDescriptorTypeMask Types{};
-	uint64 Count = 0;
-	uint64 Capacity = 0;
-	uint64 MaxCapacity = 0;
-};
 
 enum class EColorSpaceAndEOTF
 {
@@ -1590,8 +1573,7 @@ inline bool IsShaderParameterTypeReadOnlyRHIResource(EUniformBufferBaseType Base
 		BaseType == UBMT_TEXTURE ||
 		BaseType == UBMT_SRV ||
 		BaseType == UBMT_SAMPLER ||
-		BaseType == UBMT_RESOURCE_COLLECTION ||
-		BaseType == UBMT_DESCRIPTOR_RANGE;
+		BaseType == UBMT_RESOURCE_COLLECTION;
 }
 
 inline bool IsShaderParameterTypeRHIResource(EUniformBufferBaseType BaseType)

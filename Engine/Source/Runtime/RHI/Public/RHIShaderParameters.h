@@ -5,7 +5,6 @@
 #include "Containers/Array.h"
 #include "RHIResources.h"
 #include "RHIResourceCollection.h"
-#include "RHIDescriptorRange.h"
 
 #define RHI_VALIDATE_BATCHED_SHADER_PARAMETERS DO_CHECK
 
@@ -39,7 +38,6 @@ struct FRHIShaderParameterResource
 		Sampler,
 		UniformBuffer,
 		ResourceCollection,
-		DescriptorRange,
 	};
 
 	FRHIShaderParameterResource() = default;
@@ -71,10 +69,6 @@ struct FRHIShaderParameterResource
 	}
 	FRHIShaderParameterResource(FRHIResourceCollection* InResourceCollection, uint16 InIndex)
 		: FRHIShaderParameterResource(FRHIShaderParameterResource::EType::ResourceCollection, InResourceCollection, InIndex)
-	{
-	}
-	FRHIShaderParameterResource(FRHIDescriptorRange* InDescriptorRange, uint16 InIndex)
-		: FRHIShaderParameterResource(FRHIShaderParameterResource::EType::DescriptorRange, InDescriptorRange, InIndex)
 	{
 	}
 
@@ -331,11 +325,6 @@ struct FRHIBatchedShaderParameters
 	inline void SetResourceCollection(uint32 Index, FRHIResourceCollection* ResourceCollection)
 	{
 		AddResourceParameter(ResourceCollection, (uint16)Index);
-	}
-
-	inline void SetDescriptorRange(uint32 Index, FRHIDescriptorRange* DescriptorRange)
-	{
-		AddResourceParameter(DescriptorRange, (uint16)Index);
 	}
 
 	inline void SetBindlessTexture(uint32 Index, FRHITexture* Texture)

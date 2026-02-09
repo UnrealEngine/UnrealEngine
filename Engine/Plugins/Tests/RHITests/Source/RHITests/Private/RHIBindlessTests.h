@@ -7,5 +7,4 @@ class FRHICommandListImmediate;
 namespace RHIBindlessTests
 {
 	bool Test_ResourceCollection(FRHICommandListImmediate& RHICmdList);
-	bool Test_DescriptorRange(FRHICommandListImmediate& RHICmdList);
 }

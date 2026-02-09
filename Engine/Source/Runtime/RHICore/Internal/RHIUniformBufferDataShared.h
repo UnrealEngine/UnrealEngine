@@ -97,7 +97,6 @@ namespace UE::RHICore
 		// First copy wholesale
 		FMemory::Memcpy(DestinationData, SourceData, Layout.ConstantBufferSize);
 
-#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 		if (bAllowBindless)
 		{
 			FUniformDataReader Reader(SourceData);
@@ -105,25 +104,13 @@ namespace UE::RHICore
 			// Then copy indices over
 			for (const FRHIUniformBufferResource& Resource : Layout.Resources)
 			{
-				if (Resource.MemberType == UBMT_DESCRIPTOR_RANGE)
+				const FRHIDescriptorHandle Handle = GetBindlessResourceHandle(Reader, Resource);
+				if (Handle.IsValid())
 				{
-					if (FRHIDescriptorRange* DescriptorRange = Reader.Read<FRHIDescriptorRange*>(Resource))
-					{
-						FRHIDescriptorRangeShaderData ShaderData = DescriptorRange->GetShaderData();
-						FMemory::Memcpy(reinterpret_cast<uint8*>(DestinationData) + Resource.MemberOffset, &ShaderData, sizeof(ShaderData));
-					}
-				}
-				else
-				{
-					const FRHIDescriptorHandle Handle = GetBindlessResourceHandle(Reader, Resource);
-					if (Handle.IsValid())
-					{
-						const uint32 BindlessIndex = Handle.GetIndex();
-						FMemory::Memcpy(reinterpret_cast<uint8*>(DestinationData) + Resource.MemberOffset, &BindlessIndex, sizeof(BindlessIndex));
-					}
+					const uint32 BindlessIndex = Handle.GetIndex();
+					FMemory::Memcpy(reinterpret_cast<uint8*>(DestinationData) + Resource.MemberOffset, &BindlessIndex, sizeof(BindlessIndex));
 				}
 			}
 		}
-#endif
 	}
 }

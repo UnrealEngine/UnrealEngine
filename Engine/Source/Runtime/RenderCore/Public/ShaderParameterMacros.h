@@ -1672,14 +1672,6 @@ private:
 #define SHADER_PARAMETER_SAMPLER_ARRAY(ShaderType,MemberName, ArrayDecl) \
 	INTERNAL_SHADER_PARAMETER_EXPLICIT(UBMT_SAMPLER, TShaderResourceParameterTypeInfo<FRHISamplerState* ArrayDecl>, FRHISamplerState*,MemberName,ArrayDecl,,EShaderPrecisionModifier::Float,TEXT(#ShaderType),false)
 
-/** Adds a descriptor range.
- *
- * Example:
- *	SHADER_PARAMETER_DESCRIPTOR_RANGE(FDescriptorRange, MyDescriptorRange)
- */
-#define SHADER_PARAMETER_DESCRIPTOR_RANGE(ShaderType,MemberName) \
-	INTERNAL_SHADER_PARAMETER_EXPLICIT(UBMT_DESCRIPTOR_RANGE,TShaderResourceParameterTypeInfo<FRHIDescriptorRange*>,FRHIDescriptorRange*,MemberName,,=nullptr,EShaderPrecisionModifier::Float,TEXT(#ShaderType),false)
-
 /** Adds a render graph tracked texture.
  *
  * Example:

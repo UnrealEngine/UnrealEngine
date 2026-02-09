@@ -299,18 +299,7 @@ bool FShaderParameterParser::ParseParameters(
 				ParsedParameter.PrecisionModifier = Member.GetPrecision();
 				ParsedParameter.NumRows = Member.GetNumRows();
 				ParsedParameter.NumColumns = Member.GetNumColumns();
-				if (Member.IsVariableNativeType())
-				{
-					ParsedParameter.MemberSize = Member.GetMemberSize();
-				}
-				else if (Member.GetBaseType() == UBMT_DESCRIPTOR_RANGE)
-				{
-					ParsedParameter.MemberSize = sizeof(uint32) * 2;
-				}
-				else
-				{
-					ParsedParameter.MemberSize = 0;
-				}
+				ParsedParameter.MemberSize = Member.IsVariableNativeType() ? Member.GetMemberSize() : 0u;
 				ParsedParameters.Add(ShaderBindingName, ParsedParameter);
 			});
 	}
@@ -473,7 +462,6 @@ bool FShaderParameterParser::ParseParameters(
 								ParsedParameter.BaseType == UBMT_INT32 ||
 								ParsedParameter.BaseType == UBMT_UINT32 ||
 								ParsedParameter.BaseType == UBMT_FLOAT32 ||
-								ParsedParameter.BaseType == UBMT_DESCRIPTOR_RANGE ||
 								ParsedBindlessType != EShaderParameterType::LooseData ||
 								BindlessConversionType != EBindlessConversionType::None;
 
@@ -1152,7 +1140,6 @@ bool FShaderParameterParser::MoveShaderParametersToRootConstantBuffer(
 	if (RootParametersStructure && bMoveGlobalsToRootCB)
 	{
 		FStringBuilderBase ConstantBufferMembers;
-		bool bNeedDescriptorRangeType = false;
 
 		IterateShaderParameterMembers(
 			*RootParametersStructure,
@@ -1166,12 +1153,6 @@ bool FShaderParameterParser::MoveShaderParametersToRootConstantBuffer(
 			{
 				const uint32 ConstantRegister = ByteOffset / 16;
 				const TCHAR* ConstantSwizzle = GetConstantSwizzle(ByteOffset);
-
-				// Detect if we need to add the typedef before the constant buffer.
-				if (ParsedParameter->BaseType == UBMT_DESCRIPTOR_RANGE)
-				{
-					bNeedDescriptorRangeType = true;
-				}
 
 #define SVARG(N) N.Len(), N.GetData()
 				if (IsParameterBindless(ParsedParameter->RootCBParameterType))
@@ -1217,12 +1198,6 @@ bool FShaderParameterParser::MoveShaderParametersToRootConstantBuffer(
 		if (ConstantBufferMembers.Len() > 0)
 		{
 			FStringBuilderBase ConstantBufferCode;
-
-			// Hack-ish approach to make sure the descriptor range type is defined before the constant buffer.
-			if (bNeedDescriptorRangeType)
-			{
-				ConstantBufferCode.Append(TEXT("typedef uint2 FDescriptorRange;\n"));
-			}
 
 			ConstantBufferCode << PlatformConfiguration.StableConstantBufferType << TEXT(" ") << FShaderParametersMetadata::kRootUniformBufferBindingName << PlatformConfiguration.GetStableConstantBufferRegisterString(ShaderFrequency) << TEXT("\n{\n");
 			ConstantBufferCode << ConstantBufferMembers;

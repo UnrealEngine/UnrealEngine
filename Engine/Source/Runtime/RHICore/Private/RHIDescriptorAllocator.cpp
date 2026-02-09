@@ -361,20 +361,3 @@ void FRHIOffsetHeapDescriptorAllocator::Free(const FRHIDescriptorHandle InHandle
 		FRHIHeapDescriptorAllocator::Free(AdjustedHandle);
 	}
 }
-
-TOptional<FRHIDescriptorAllocation> FRHIOffsetHeapDescriptorAllocator::Allocate(uint32 NumDescriptors)
-{
-	TOptional<FRHIDescriptorAllocation> Allocation = FRHIHeapDescriptorAllocator::Allocate(NumDescriptors);
-	if (Allocation)
-	{
-		Allocation->StartIndex += HeapOffset;
-	}
-	return Allocation;
-}
-
-void FRHIOffsetHeapDescriptorAllocator::Free(FRHIDescriptorAllocation Allocation)
-{
-	Allocation.StartIndex -= HeapOffset;
-	FRHIHeapDescriptorAllocator::Free(Allocation);
-}
-

@@ -199,21 +199,24 @@ FRHIDescriptorHandle FD3D12BindlessDescriptorAllocator::AllocateDescriptor(ERHID
 	return Result;
 }
 
-TOptional<FRHIDescriptorAllocation> FD3D12BindlessDescriptorAllocator::AllocateDescriptors(ERHIDescriptorTypeMask DescriptorTypeMask, uint32 DescriptorCount)
+TOptional<FRHIDescriptorAllocation> FD3D12BindlessDescriptorAllocator::AllocateDescriptors(ERHIDescriptorType DescriptorType, uint32 DescriptorCount)
 {
-	if (SamplerAllocator && SamplerAllocator->HandlesAllocations(DescriptorTypeMask))
+	if (DescriptorType == ERHIDescriptorType::Sampler)
 	{
-		check(!EnumHasAnyFlags(DescriptorTypeMask, ERHIDescriptorTypeMask::Standard));
+		if (!AreSamplersBindless())
+		{
+			return TOptional<FRHIDescriptorAllocation>();
+		}
+
 		return SamplerAllocator->Allocate(DescriptorCount);
 	}
 
-	if (ResourceAllocator && ResourceAllocator->HandlesAllocations(DescriptorTypeMask))
+	if (!AreResourcesBindless())
 	{
-		check(!EnumHasAnyFlags(DescriptorTypeMask, ERHIDescriptorTypeMask::Sampler));
-		return ResourceAllocator->Allocate(DescriptorCount);
+		return TOptional<FRHIDescriptorAllocation>();
 	}
 
-	return TOptional<FRHIDescriptorAllocation>();
+	return ResourceAllocator->Allocate(DescriptorCount);
 }
 
 #if D3D12RHI_BINDLESS_RESOURCE_MANAGER_SUPPORTS_RESIZING
@@ -268,23 +271,6 @@ void FD3D12BindlessDescriptorAllocator::FreeDescriptor(FRHIDescriptorHandle Hand
 			// bad configuration?
 			checkNoEntry();
 		}
-	}
-}
-
-void FD3D12BindlessDescriptorAllocator::FreeDescriptors(FRHIDescriptorAllocation Allocation, ERHIDescriptorTypeMask TypeMask)
-{
-	if (SamplerAllocator && SamplerAllocator->HandlesAllocations(TypeMask))
-	{
-		SamplerAllocator->Free(Allocation);
-	}
-	else if (ResourceAllocator && ResourceAllocator->HandlesAllocations(TypeMask))
-	{
-		ResourceAllocator->Free(Allocation);
-	}
-	else
-	{
-		// bad configuration?
-		checkNoEntry();
 	}
 }
 

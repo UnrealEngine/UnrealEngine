@@ -1,5 +1,4 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
 #pragma once
 
 #include "Containers/Array.h"
@@ -131,13 +130,9 @@ public:
 	RHICORE_API FRHIDescriptorHandle Allocate(ERHIDescriptorType InType);
 	RHICORE_API void Free(FRHIDescriptorHandle InHandle);
 
-	RHICORE_API TOptional<FRHIDescriptorAllocation> Allocate(uint32 NumDescriptors);
-	RHICORE_API void Free(FRHIDescriptorAllocation Allocation);
-
 	using FRHIHeapDescriptorAllocator::GetCapacity;
 	using FRHIHeapDescriptorAllocator::GetTypeMask;
 	using FRHIHeapDescriptorAllocator::HandlesAllocation;
-	using FRHIHeapDescriptorAllocator::HandlesAllocations;
 
 private:
 	// Offset from start of heap we belong to

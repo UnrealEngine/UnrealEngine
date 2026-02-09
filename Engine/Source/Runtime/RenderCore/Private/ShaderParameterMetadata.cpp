@@ -109,9 +109,6 @@ void FShaderParametersMetadata::FMember::GenerateShaderParameterType(
 			Result = TEXT("fixed");
 		}
 		break;
-	case UBMT_DESCRIPTOR_RANGE:
-		Result = TEXT("FDescriptorRange");
-		break;
 	default:
 		UE_LOG(LogShaders, Fatal, TEXT("Unrecognized uniform buffer struct member base type."));
 	};
@@ -300,7 +297,6 @@ const TCHAR* const kShaderParameterMacroNames[] = {
 	TEXT("RENDER_TARGET_BINDING_SLOTS"), // UBMT_RENDER_TARGET_BINDING_SLOTS,
 
 	TEXT("RESOURCE_COLLECTION"), // UBMT_RESOURCE_COLLECTION,
-	TEXT("DESCRIPTOR_RANGE"), // UBMT_DESCRIPTOR_RANGE,
 };
 
 static_assert(UE_ARRAY_COUNT(kShaderParameterMacroNames) == int32(EUniformBufferBaseType_Num), "Shader parameter enum does not match name macro name array.");
@@ -390,10 +386,6 @@ EShaderCodeResourceBindingType ParseShaderResourceBindingType(const TCHAR* Shade
 	else if (!bIsRWResource && ShaderTypeLength == 23 && FCString::Strncmp(ComparedShaderType, TEXT("FIndirectVirtualTexture"), ShaderTypeLength) == 0)
 	{
 		BindingType = EShaderCodeResourceBindingType::Buffer;
-	}
-	else if (!bIsRWResource && ShaderTypeLength == 16 && FCString::Strncmp(ComparedShaderType, TEXT("FDescriptorRange"), ShaderTypeLength) == 0)
-	{
-		BindingType = EShaderCodeResourceBindingType::DescriptorRange;
 	}
 	else if (bIsRasterizerOrderedResource)
 	{
@@ -795,10 +787,6 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 				else if (BindingType == EShaderCodeResourceBindingType::ResourceCollection)
 				{
 					bIsValidBindingType = BaseType == UBMT_RESOURCE_COLLECTION;
-				}
-				else if (BindingType == EShaderCodeResourceBindingType::DescriptorRange)
-				{
-					bIsValidBindingType = BaseType == UBMT_DESCRIPTOR_RANGE;
 				}
 				else
 				{

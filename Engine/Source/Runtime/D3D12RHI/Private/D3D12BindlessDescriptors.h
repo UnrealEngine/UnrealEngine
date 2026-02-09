@@ -46,10 +46,10 @@ public:
 
 	// Bindless descriptor allocators are stored in the adapter, so descriptor handles can be allocated once and shared for multi-GPU objects
 	FRHIDescriptorHandle AllocateDescriptor(ERHIDescriptorType DescriptorType);
-	TOptional<FRHIDescriptorAllocation> AllocateDescriptors(ERHIDescriptorTypeMask DescriptorTypeMask, uint32 DescriptorCount);
+	TOptional<FRHIDescriptorAllocation> AllocateDescriptors(ERHIDescriptorType DescriptorType, uint32 DescriptorCount);
 
 	void FreeDescriptor(FRHIDescriptorHandle Handle);
-	void FreeDescriptors(FRHIDescriptorAllocation Allocation, ERHIDescriptorTypeMask TypeMask);
+	void FreeDescriptors(ERHIDescriptorType DescriptorType, uint32 Offset);
 
 	FCriticalSection& GetResourceHeapsCS() { return ResourceHeapsCS; }
 

@@ -948,16 +948,6 @@ public:
 		return GDynamicRHI->RHIUpdateResourceCollection(*this, InResourceCollection, InStartIndex, InMemberUpdates);
 	}
 
-	FDescriptorRangeRHIRef CreateDescriptorRange(const FRHIDescriptorRangeDesc& Desc, TConstArrayView<FRHIDescriptorResource> InitialResources)
-	{
-		return GDynamicRHI->RHICreateDescriptorRange(*this, Desc, InitialResources);
-	}
-
-	void UpdateDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint32 FirstResourceIndex, TConstArrayView<FRHIDescriptorResource> NewResources)
-	{
-		GDynamicRHI->RHIUpdateDescriptorRange(*this, DescriptorRange, FirstResourceIndex, NewResources);
-	}
-
 	inline FRayTracingGeometryRHIRef CreateRayTracingGeometry(const FRayTracingGeometryInitializer& Initializer)
 	{
 		return GDynamicRHI->RHICreateRayTracingGeometry(*this, Initializer);

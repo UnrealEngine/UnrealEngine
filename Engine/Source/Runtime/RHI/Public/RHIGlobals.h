@@ -682,11 +682,8 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ERHIBindlessSupport BindlessSupport = ERHIBindlessSupport::Unsupported;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	/** Whether dynamic (bindless) resources are supported. Can be set even if bindless is not enabled. */
+	/** Whether dynamic (bindless) resources are supported */
 	bool bSupportsBindless = false;
-
-	/** Whether bindless descriptor ranges are supported. Can be set even if bindless is not enabled. */
-	bool bSupportsDescriptorRange = false;
 
 	/** Array of descriptor type masks showing which descriptor types can be allocated together. */
 	TArray<ERHIDescriptorTypeMask> DescriptorTypeGroups;
