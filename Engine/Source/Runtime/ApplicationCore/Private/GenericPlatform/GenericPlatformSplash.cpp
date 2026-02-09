@@ -60,18 +60,29 @@ void FGenericPlatformSplash::SetSplashText(const SplashTextType::Type InType, co
 *
 * @return true if a splash screen was found
 */
-bool FGenericPlatformSplash::GetSplashPath(const TCHAR* SplashFilename, FString& OutPath, bool& OutIsCustom)
+bool FGenericPlatformSplash::GetSplashPath(const TCHAR* SplashFilename, FString& OutPath, bool& OutIsCustom,
+	const bool bAllowCustom)
 {
 	FString Filename = FString("Splash/") + SplashFilename;
 
-	if(GCustomSplashScreenFileName.IsEmpty())
+	if(GCustomSplashScreenFileName.IsEmpty() || !bAllowCustom)
 	{
+		// let's check if maybe the incoming path is already a fully qualified file name
+		if (FPaths::FileExists(SplashFilename))
+		{
+			OutPath = SplashFilename;
+			OutIsCustom = false;
+
+			// if this was found, then we're done
+			return true;
+		}
+
 		// first look in game's splash directory
 		OutPath = FPaths::ConvertRelativePathToFull(GetSplashFilename(FPaths::ProjectContentDir(), Filename));
 		OutIsCustom = true;
 
 		// if this was found, then we're done
-		if (IFileManager::Get().FileSize(*OutPath) != -1)
+		if (FPaths::FileExists(*OutPath))
 		{
 			return true;
 		}
@@ -81,7 +92,7 @@ bool FGenericPlatformSplash::GetSplashPath(const TCHAR* SplashFilename, FString&
 		OutIsCustom = false;
 
 		// if this was found, then we're done
-		if (IFileManager::Get().FileSize(*OutPath) != -1)
+		if (FPaths::FileExists(*OutPath))
 		{
 			return true;
 		}
@@ -92,7 +103,7 @@ bool FGenericPlatformSplash::GetSplashPath(const TCHAR* SplashFilename, FString&
 		OutPath = GCustomSplashScreenFileName;
 		OutIsCustom = true;
 		// if this was found, then we're done
-		if (IFileManager::Get().FileSize(*OutPath) != -1)
+		if (FPaths::FileExists(*OutPath))
 		{
 			return true;
 		}
