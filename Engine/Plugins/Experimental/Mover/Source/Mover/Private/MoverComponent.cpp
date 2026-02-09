@@ -149,13 +149,21 @@ void UMoverComponent::InitializeComponent()
 		// Instantiate our sister backend component that will actually talk to the system driving the simulation
 		if (BackendClass)
 		{
-			UActorComponent* NewLiaisonComp = NewObject<UActorComponent>(this, BackendClass, TEXT("BackendLiaisonComponent"));
+			UActorComponent* NewLiaisonComp = Cast<UActorComponent>(GetOwner()->FindComponentByInterface<IMoverBackendLiaisonInterface>());
+			if (!NewLiaisonComp)
+			{
+				NewLiaisonComp = NewObject<UActorComponent>(this, BackendClass, TEXT("BackendLiaisonComponent"));
+			}
+
 			BackendLiaisonComp.SetObject(NewLiaisonComp);
 			BackendLiaisonComp.SetInterface(CastChecked<IMoverBackendLiaisonInterface>(NewLiaisonComp));
 			if (BackendLiaisonComp)
 			{
 				NewLiaisonComp->RegisterComponent();
-				NewLiaisonComp->InitializeComponent();
+				if (!NewLiaisonComp->HasBeenInitialized())
+				{
+					NewLiaisonComp->InitializeComponent();
+				}
 				NewLiaisonComp->SetNetAddressable();
 			}
 		}
