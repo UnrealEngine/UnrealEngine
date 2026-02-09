@@ -520,4 +520,7 @@ struct FEditorCommandletValidatorDefinition : public FValidatorRunExecutableDefi
 
 	UPROPERTY()
 	TArray<FString> EnablePlugins;
+
+	UPROPERTY()
+	bool bIgnoreUserEditorPrefs = false;
 };

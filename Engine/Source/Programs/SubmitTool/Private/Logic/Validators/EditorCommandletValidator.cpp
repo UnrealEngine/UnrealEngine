@@ -52,14 +52,15 @@ bool FEditorCommandletValidator::Validate(const FString& InCLDescription, const 
 	TMap<FString, FEditorParameters> EditorParameters;
 	GetEditorsForPaths(InFilteredFilesInCL, EditorParameters);
 
-	FString TempUserDir = MakeTemporaryUserDirectory();
+	// Only create a temporary user directory if the validator is set up that way
+	const FString TempUserDir = GetTypedDefinition<FEditorCommandletValidatorDefinition>()->bIgnoreUserEditorPrefs ? MakeTemporaryUserDirectory() : FString();
 
 	bool bProcessesStarted = false;
 	for (const TPair<FString, FEditorParameters>& EditorParametersSet : EditorParameters)
 	{
 		FString EditorArguments = EditorParametersSet.Value.EditorArguments;
 
-		// Use a temporary folder for -UserDir to avoid getting an saved editor preferences from the user when running commandlet
+		// If we have a temporary folder for -UserDir, use it to avoid getting an saved editor preferences from the user when running commandlet
 		const bool bUseTempUserDir = !TempUserDir.IsEmpty() && !EditorParametersSet.Value.EditorArguments.Contains(TEXT("-UserDir"));
 		if (bUseTempUserDir)
 		{
