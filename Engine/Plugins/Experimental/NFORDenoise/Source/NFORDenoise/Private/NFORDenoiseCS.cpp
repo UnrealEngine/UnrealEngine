@@ -279,7 +279,8 @@ namespace NFORDenoise
 
 		return ShouldCompileRayTracingShadersForProject(ShaderPlatform) &&
 			FDataDrivenShaderPlatformInfo::GetSupportsPathTracing(ShaderPlatform) &&
-			bSupportsPathTracing;
+			bSupportsPathTracing &&
+			!IsMetalPlatform(ShaderPlatform);
 	}
 
 	bool ShouldFeatureAddConstant()
