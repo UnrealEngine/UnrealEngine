@@ -158,6 +158,11 @@ extern ENGINE_API void BoostPSOPriorityOnDraw(const TArray<FMaterialPSOPrecacheR
 extern ENGINE_API void ClearMaterialPSORequests();
 
 /**
+ * Check if all precached PSOs for active materials need to be kept in memory
+ */
+extern ENGINE_API bool KeepPrecachedPSOsInMemoryForActiveMaterials();
+
+/**
  * Get original FMaterialPSOPrecacheParams from precache request
  */
 extern ENGINE_API FMaterialPSOPrecacheParams GetMaterialPSOPrecacheParams(FMaterialPSOPrecacheRequestID RequestID);

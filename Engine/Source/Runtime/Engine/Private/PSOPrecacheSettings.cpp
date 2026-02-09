@@ -21,6 +21,22 @@ static FAutoConsoleVariableRef CVarPSOPrecacheGlobalShaders(
 	ECVF_ReadOnly
 );
 
+static int32 GPSOPrecacheKeepGlobalGraphicPSOsInMemory = -1;
+static FAutoConsoleVariableRef CVarPSOPrecacheKeepGlobalGraphicPSOsInMemory(
+	TEXT("r.PSOPrecache.KeepGlobalGraphicPSOsInMemory"),
+	GPSOPrecacheKeepGlobalGraphicPSOsInMemory,
+	TEXT("Keep global graphic PSOs in memory when r.PSOPrecache.KeepInMemoryForActiveMaterials is enabled"),
+	ECVF_ReadOnly
+);
+
+static int32 GPSOPrecacheKeepGlobalComputePSOsInMemory = -1;
+static FAutoConsoleVariableRef CVarPSOPrecacheKeepGlobalComputePSOsInMemory(
+	TEXT("r.PSOPrecache.KeepGlobalComputePSOsInMemory"),
+	GPSOPrecacheKeepGlobalComputePSOsInMemory,
+	TEXT("Keep global compute PSOs in memory when r.PSOPrecache.KeepInMemoryForActiveMaterials is enabled"),
+	ECVF_ReadOnly
+);
+
 static int32 GPSOPrecacheLightMapPolicyMode = -1;
 static FAutoConsoleVariableRef CVarPSOPrecacheLightMapPolicyMode(
 	TEXT("r.PSOPrecache.LightMapPolicyMode"),
@@ -153,6 +169,20 @@ static FAutoConsoleVariableRef CVarPSOPrecacheSlateMaterials(
 	TEXT("Precache all possible required PSOs for loaded Slate Materials (-1 use engine default)"),
 	ECVF_ReadOnly);
 
+static int32 GPSOPrecacheSkipSlateMaterialDrawOnPSOTooLate = -1;
+static FAutoConsoleVariableRef CVarPSOPrecacheSkipSlateMaterialDrawOnPSOTooLate(
+	TEXT("r.PSOPrecache.SkipSlateMaterialDrawOnPSOTooLate"), 
+	GPSOPrecacheSkipSlateMaterialDrawOnPSOTooLate, 
+	TEXT("Skip draw of slate material batches when material based PSOs are still compiling and r.PSOPrecache.ProxyCreationStrategy != 0 (-1 use engine default)"),
+	ECVF_ReadOnly);
+
+static int32 GPSOPrecacheKeepSlatePSOsInMemoryForActiveMaterials = -1;
+static FAutoConsoleVariableRef CVarPSOPrecacheKeepSlatePSOsInMemoryForActiveMaterials(
+	TEXT("r.PSOPrecache.KeepSlatePSOsInMemoryForActiveMaterials"), 
+	GPSOPrecacheKeepSlatePSOsInMemoryForActiveMaterials, 
+	TEXT("Keep slate PSOs in memory when r.PSOPrecache.KeepInMemoryForActiveMaterials is enabled (-1 use engine default)"),
+	ECVF_ReadOnly);
+
 static int32 GPSOPrecacheNaniteProgrammableRasterRequired = -1;
 static FAutoConsoleVariableRef CVarPSOPrecacheNaniteProgrammableRasterRequired(
 	TEXT("r.PSOPrecache.NaniteProgrammableRasterRequired"), 
@@ -180,6 +210,8 @@ static void ApplyPSOPrecacheSettingsCVarOverrides(FPSOPrecacheSettings& PSOPreca
 	}
 
 	SET_CVAR_VALUE(GPSOPrecacheGlobalShaders, GlobalShaderMode);
+	SET_CVAR_VALUE_BOOL(GPSOPrecacheKeepGlobalGraphicPSOsInMemory, bKeepGlobalGraphicPSOsInMemory);
+	SET_CVAR_VALUE_BOOL(GPSOPrecacheKeepGlobalComputePSOsInMemory, bKeepGlobalComputePSOsInMemory);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheTranslucencyAllPass, bTranslucencyAll);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheTranslucencyStandardBeforeDOF, bTranslucencyStandardBeforeDOF);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheAlphaColorChannel, bBasePassColorWithAlphaChannel);
@@ -193,6 +225,8 @@ static void ApplyPSOPrecacheSettingsCVarOverrides(FPSOPrecacheSettings& PSOPreca
 	SET_CVAR_VALUE(GPSOPrecacheParticlePrecachingTime, ParticlePrecachingTime);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheWaterInfoDepthPass, bWaterInfoDepth);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheSlateMaterials, bSlateMaterials);
+	SET_CVAR_VALUE_BOOL(GPSOPrecacheSkipSlateMaterialDrawOnPSOTooLate, bSkipSlateMaterialDrawOnPSOTooLate);
+	SET_CVAR_VALUE_BOOL(GPSOPrecacheKeepSlatePSOsInMemoryForActiveMaterials, bKeepSlatePSOsInMemoryForActiveMaterials);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheNaniteProgrammableRasterRequired, bNaniteProgrammableRasterRequired);
 
 #undef SET_CVAR_VALUE

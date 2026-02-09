@@ -5046,8 +5046,8 @@ FRegisterGlobalPSOCollectorFunction RegisterGlobalComputePSOCollector(nullptr, G
 
 void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type FeatureLevel, const ITargetPlatform* TargetPlatform)
 {
-	int32 PrecacheGlobalShaders = UPSOPrecacheSettingsManager::GetSettings().GlobalShaderMode;
-	if (PrecacheGlobalShaders == 0)
+	const FPSOPrecacheSettings& PSOPrecacheSettings = UPSOPrecacheSettingsManager::GetSettings();
+	if (PSOPrecacheSettings.GlobalShaderMode == 0)
 	{
 		return;
 	}
@@ -5071,7 +5071,7 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 	for (TLinkedList<FShaderType*>::TIterator ShaderTypeIt(FShaderType::GetTypeList()); ShaderTypeIt; ShaderTypeIt.Next())
 	{
 		FGlobalShaderType* GlobalShaderType = ShaderTypeIt->GetGlobalShaderType();
-		if (!GlobalShaderType || (GlobalShaderType->GetFrequency() != SF_Compute && PrecacheGlobalShaders == 1))
+		if (!GlobalShaderType || (GlobalShaderType->GetFrequency() != SF_Compute && PSOPrecacheSettings.GlobalShaderMode == 1))
 		{
 			continue;
 		}
@@ -5118,7 +5118,7 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 			};
 			FGlobalComputePSOPrecacheData* GlobalComputePSOPrecacheData = new FGlobalComputePSOPrecacheData(ComputeShadersToPrecache.Num());			
 
-			auto PrecacheComputePipelineState = [GlobalComputePSOPrecacheData](TShaderRef<FShader>& GlobalShader)
+			auto PrecacheComputePipelineState = [GlobalComputePSOPrecacheData, PSOPrecacheSettings](TShaderRef<FShader>& GlobalShader)
 			{
 				// PSO precache shaders are not required to all load correctly
 				constexpr bool bRequired = false;
@@ -5134,7 +5134,7 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 					PSOPrecacheData.Name = GlobalShader.GetType()->GetName();
 					PSOPrecacheData.Type = FPSOPrecacheData::EType::Compute;
 					PSOPrecacheData.ComputeInitializer = ComputeInitializer;
-					PSOPrecacheData.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+					PSOPrecacheData.InMemoryMode = PSOPrecacheSettings.bKeepGlobalComputePSOsInMemory && KeepPrecachedPSOsInMemoryForActiveMaterials() ? EPSOPrecacheInMemoryMode::Cached : EPSOPrecacheInMemoryMode::Uncached;
 				#if PSO_PRECACHING_VALIDATE
 					PSOPrecacheData.PSOCollectorIndex = GlobalComputePSOCollectorIndex;
 					PSOPrecacheData.VertexFactoryType = nullptr;
@@ -5211,10 +5211,10 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 		}
 	}
 
-	// Don't keep global PSOs in memory
+	// Set if the global graphics PSOs need to be kept in memory or not
 	for (FPSOPrecacheData& PrecacheData : GlobalPSOInitializers)
 	{
-		PrecacheData.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached;
+		PrecacheData.InMemoryMode = PSOPrecacheSettings.bKeepGlobalGraphicPSOsInMemory && KeepPrecachedPSOsInMemoryForActiveMaterials() ? EPSOPrecacheInMemoryMode::Cached : EPSOPrecacheInMemoryMode::Uncached;
 	}
 
 	RequestPrecachePSOs(EPSOPrecacheType::Global, GlobalPSOInitializers);

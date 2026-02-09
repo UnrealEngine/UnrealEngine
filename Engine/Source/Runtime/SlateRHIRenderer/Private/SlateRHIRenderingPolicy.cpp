@@ -37,6 +37,7 @@
 #include "MeshPassProcessor.h"
 #include "PSOPrecacheValidation.h"
 #include "PSOPrecacheSettings.h"
+#include "PSOPrecacheComponent.h"
 #include "VT/VirtualTextureFeedbackResource.h"
 
 extern void UpdateNoiseTextureParameters(FViewUniformShaderParameters& ViewUniformShaderParameters);
@@ -1378,6 +1379,7 @@ void DrawSlateRenderBatch(
 	check(RenderBatch.NumIndices > 0);
 	const uint32 PrimitiveCount = RenderBatch.DrawPrimitiveType == ESlateDrawPrimitive::LineList ? RenderBatch.NumIndices / 2 : RenderBatch.NumIndices / 3;
 
+	State.GraphicsPSOInit.StatePrecachePSOHash = 0;
 	if (RenderBatchOp.ShaderResourceType == ESlateShaderResource::Material)
 	{
 		SLATE_DRAW_EVENTF(RHICmdList, MaterialBatch, TEXT("Slate Material: %s"), *RenderBatchOp.MaterialName);
@@ -1387,6 +1389,20 @@ void DrawSlateRenderBatch(
 		State.GraphicsPSOInit.BoundShaderState.PixelShaderRHI  = RenderBatchOp.PixelBindings->Shader.GetPixelShader();
 		State.GraphicsPSOInit.PrimitiveType = GetRHIPrimitiveType(RenderBatch.DrawPrimitiveType);
 		
+		if (UPSOPrecacheSettingsManager::GetSettings().bSkipSlateMaterialDrawOnPSOTooLate && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+		{
+			// Early out draw when slate material PSO is still compiling for Precache
+			State.GraphicsPSOInit.StatePrecachePSOHash = RHIComputeStatePrecachePSOHash(State.GraphicsPSOInit);
+			FGraphEventRef CompletionEvent;
+			FPSOPrecacheRequestID PSOPrecacheRequestID;
+			EPSOPrecacheResult PSOPrecacheResult = PipelineStateCache::CheckPipelineStateInCache(State.GraphicsPSOInit, CompletionEvent, PSOPrecacheRequestID);
+			if (PSOPrecacheResult == EPSOPrecacheResult::Active)
+			{
+				PipelineStateCache::BoostPrecachePriority(EPSOPrecachePriority::Highest, PSOPrecacheRequestID);
+				return;
+			}
+		}
+
 #if PSO_PRECACHING_VALIDATE
 		if (PSOCollectorStats::IsFullPrecachingValidationEnabled() && UPSOPrecacheSettingsManager::GetSettings().bSlateMaterials)
 		{
@@ -1854,7 +1870,7 @@ void AddSlatePSOInitializer(
 		PSOPrecacheData.Priority = EPSOPrecachePriority::High;
 		PSOPrecacheData.Type = FPSOPrecacheData::EType::Graphics;
 		PSOPrecacheData.GraphicsPSOInitializer = GraphicsPSOInit;
-		PSOPrecacheData.InMemoryMode = EPSOPrecacheInMemoryMode::Uncached; //< Don't cache Slate PSOs in memory - we have way too many unused ones which would eat up memory (should be make this an option?)
+		PSOPrecacheData.InMemoryMode = UPSOPrecacheSettingsManager::GetSettings().bKeepSlatePSOsInMemoryForActiveMaterials && KeepPrecachedPSOsInMemoryForActiveMaterials() ? EPSOPrecacheInMemoryMode::Cached : EPSOPrecacheInMemoryMode::Uncached;
 		#if PSO_PRECACHING_VALIDATE
 		PSOPrecacheData.PSOCollectorIndex = PSOCollectorIndex;
 		PSOPrecacheData.VertexFactoryType = nullptr;

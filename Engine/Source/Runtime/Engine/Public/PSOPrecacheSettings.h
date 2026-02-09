@@ -41,9 +41,25 @@ struct FPSOPrecacheSettings
 	UPROPERTY()
 	int GlobalShaderMode = 1;
 
+	/** Keep global graphic PSOs in memory when r.PSOPrecache.KeepInMemoryForActiveMaterials is enabled */
+	UPROPERTY()
+	bool bKeepGlobalGraphicPSOsInMemory = true;
+	
+	/** Keep global compute PSOs in memory when r.PSOPrecache.KeepInMemoryForActiveMaterials is enabled */
+	UPROPERTY()
+	bool bKeepGlobalComputePSOsInMemory = false;
+
 	/** Precache slate materials (default true) */
 	UPROPERTY()
 	bool bSlateMaterials = true;
+	
+	/** Skip draw of slate material batches when material based PSOs are still compiling and r.PSOPrecache.ProxyCreationStrategy != 0 */
+	UPROPERTY()
+	bool bSkipSlateMaterialDrawOnPSOTooLate = false;
+
+	/** Keep slate PSOs in memory when r.PSOPrecache.KeepInMemoryForActiveMaterials is enabled */
+	UPROPERTY()
+	bool bKeepSlatePSOsInMemoryForActiveMaterials = true;
 			
 	/** Precache all possible light map policies for base pass shaders, otherwise only LMP_NO_LIGHTMAP (default false) */
 	UPROPERTY()

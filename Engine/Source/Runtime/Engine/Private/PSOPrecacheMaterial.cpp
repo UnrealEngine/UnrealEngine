@@ -1127,6 +1127,11 @@ void ClearMaterialPSORequests()
 	return GMaterialPSORequestManager.ClearMaterialPSORequests();
 }
 
+bool KeepPrecachedPSOsInMemoryForActiveMaterials()
+{
+	return GPSOPrecacheKeepInMemoryForActiveMaterials > 0;
+}
+
 #if PSO_PRECACHING_TRACKING
 
 FMaterialPSOPrecacheParams GetMaterialPSOPrecacheParams(FMaterialPSOPrecacheRequestID RequestID)
