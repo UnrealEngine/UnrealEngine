@@ -48,6 +48,7 @@ private:
 	void MakeToggleDebugDrawMenu(UToolMenu* InMenu);
 	
 	// Debug Draw
+	
 	void EnsureDebugDrawDelegateExists();
 	void DebugDraw(UCanvas* InCanvas, APlayerController* InController);
 
@@ -99,6 +100,7 @@ private:
 	static void BuildTrajectories(const IGameplayProvider* InGameplayProvider, const IAnimationProvider* InAnimationProvider, double InTraceStartTime, double InTraceEndTime, const TArray<FObjectInfo>& InObjectInfos, TArray<FGameplayTrajectory>& OutTrajectories);
 	static void UpdateDebugInfos(const IGameplayProvider* InGameplayProvider, const TArray<FObjectInfo>& InObjectInfos, TArray<FExtensionState::FDebugInfo>& InOutDebugInfos);
 	static FName GetFullNameForDebugInfoOwner(const IGameplayProvider* InGameplayProvider, uint64 InOwnerObjectId);
-
+	static FText GetDebugInfoOwnerWorldPostFix(const FWorldInfo& InWorldInfo);
+	
 	friend class SExportTrajectoriesWindow;
 };

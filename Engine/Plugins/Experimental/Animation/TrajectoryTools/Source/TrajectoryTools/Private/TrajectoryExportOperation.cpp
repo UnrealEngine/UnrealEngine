@@ -95,7 +95,7 @@ bool FTrajectoryExportAssetInfo::CanCreateAsset() const
 void FTrajectoryExportAssetInfo::Reset()
 {
 	AssetName = "";
-	FolderPath.Path = TEXT("/Game");
+	FolderPath.Path = TEXT("");
 	Skeleton.Reset();
 	SkeletalMesh.Reset();
 }

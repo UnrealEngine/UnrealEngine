@@ -24,6 +24,7 @@
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
 #include "SceneView.h"
+#include "SWarningOrErrorBox.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Animation/Skeleton.h"
 #include "TrajectoryExportOperation.h"
@@ -855,10 +856,11 @@ void SExportTrajectoriesWindow::Construct(const FArguments& InArgs)
 							.AutoWidth()
 							[
 								SNew(SRichTextBlock)
-								.Text(LOCTEXT("TrajectyPickerLabel", "Trajectory to export"))
+								.Text(LOCTEXT("TrajectoryPickerLabel", "Source"))
 								.TransformPolicy(ETextTransformPolicy::ToUpper)
 								.DecoratorStyleSet(&FAppStyle::Get())
 								.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
+								.ToolTipText(LOCTEXT("TrajectoryPickerTooltip", "Traced Skeletal Mesh Component to use as the export source for a sequence or trajectory."))
 							]
 
 							// Trajectory picker widget
@@ -894,6 +896,17 @@ void SExportTrajectoriesWindow::Construct(const FArguments& InArgs)
 					]
 				]
 
+				// Warning
+				+SVerticalBox::Slot()
+				.Padding(2)
+				.AutoHeight()
+				[
+					SNew(SWarningOrErrorBox)
+					.Visibility_Lambda([this]{ return GetExportValidation() != EExportValidation::Valid ? EVisibility::Visible : EVisibility::Collapsed; })
+					.MessageStyle(EMessageStyle::Warning)
+					.Message_Lambda([this] { return GetWarningMessage(); })
+				]
+				
 				// Export
 				+ SVerticalBox::Slot()
 				.VAlign(VAlign_Bottom)
@@ -920,18 +933,79 @@ void SExportTrajectoriesWindow::Construct(const FArguments& InArgs)
 							
 							return FReply::Handled();
 						})
-						.Text_Raw(this, &SExportTrajectoriesWindow::GetButtonLabel)
+						.Text(LOCTEXT("ExportLabel", "Export"))
 					]
 				]
 			]
 			
 		]
 	];
+	
+	// Now that everything is constructed properly, default to first trajectory as selected, if we have any.
+	if (!Trajectories.IsEmpty())
+	{
+		// Select first valid trajectory
+		for (int i = 0; i < Trajectories.Num(); ++i)
+		{
+			const bool bHasAnyData = !Trajectories[i].Samples.IsEmpty() && !Trajectories[i].Poses.IsEmpty();
+			
+			if (bHasAnyData)
+			{
+				SelectedTrajectoryIndex = i;
+				break;
+			}
+		}
+		
+		if (SelectedTrajectoryIndex != INDEX_NONE)
+		{
+			UpdateViewportAfterTrajectorySelection();
+		}
+	}
 }
 
 void SExportTrajectoriesWindow::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObject(ExportDetails);
+}
+
+void SExportTrajectoriesWindow::UpdateViewportAfterTrajectorySelection()
+{
+	// Reset export settings
+	ExportDetails->Reset();
+	PreviewData->Details = ExportDetails;
+
+	// Update which trajectory we are selecting based on the index
+	PreviewData->SourceIndex = SelectedTrajectoryIndex;
+	PreviewData->Viewport.SourceSkeletalMeshInfo = ImmutableState.SkeletalMeshInfos[SelectedTrajectoryIndex];
+	PreviewData->Viewport.SourceSkeletalMeshComponentId = ImmutableState.DebugInfos[SelectedTrajectoryIndex].OwnerId;
+
+	// Allow to view raw data.
+	PreviewData->SourceTrajectories = MakeConstArrayView(Trajectories);
+				
+	// Match export frame rate
+	PreviewData->OutputTrajectory.Samples.Reset();
+	PreviewData->OutputTrajectory.Poses.Reset();
+	PreviewData->OutputTrajectory.TraceInfo.Reset();
+	FTrajectoryToolsLibrary::TransformTrajectoryToMatchFrameRate(Trajectories[SelectedTrajectoryIndex], ExportDetails->ExportSettings.FrameRate, PreviewData->OutputTrajectory);
+
+	// Always start with entire trajectory range marked for available for export
+	if (!PreviewData->OutputTrajectory.Samples.IsEmpty())
+	{
+		ExportDetails->ExportSettings.Range.Min = PreviewData->OutputTrajectory.Samples[0].Time;
+		ExportDetails->ExportSettings.Range.Max = PreviewData->OutputTrajectory.Samples.Last().Time;
+
+		ExportDetails->NumberOfKeyFrames = PreviewData->OutputTrajectory.Samples.Num();
+		ExportDetails->PlayLength = ExportDetails->ExportSettings.Range.Size();
+	}
+
+	// Update asset info
+	UpdateAssetInfo(ExportDetails->ExportAssetInfo.Skeleton, ExportDetails->ExportAssetInfo.SkeletalMesh);
+				
+	// Focus on preview trajectory
+	PreviewViewportFocusOnTrajectory(PreviewData, Viewport->GetViewportClient());
+
+	// Reset viewport.
+	Viewport->ResetPreviewSkeletalMesh();
 }
 
 TSharedRef<SWidget> SExportTrajectoriesWindow::OnGetTrajectoryPickerMenuContent()
@@ -944,7 +1018,7 @@ TSharedRef<SWidget> SExportTrajectoriesWindow::OnGetTrajectoryPickerMenuContent(
 	for (int i = 0; i < TrajectoryOwnerNames.Num(); ++i)
 	{
 		const bool bIsValidTrajectory = Trajectories[i].IsValid();
-		const FText ToolTip = bIsValidTrajectory ? FText::FromName(TrajectoryOwnerNames[i]) : LOCTEXT("InvalidTrajectoryTooltip", "Invalid. Trajectory data is empty or there is a mistmatch between poses and samples.");
+		const FText ToolTip = bIsValidTrajectory ? FText::FromName(TrajectoryOwnerNames[i]) : LOCTEXT("InvalidTrajectoryTooltip", "Invalid. Trajectory data is empty or there is a mismatch between poses and samples.");
 
 		FUIAction UIAction;
 
@@ -961,42 +1035,7 @@ TSharedRef<SWidget> SExportTrajectoriesWindow::OnGetTrajectoryPickerMenuContent(
 
 			if (PrevSelectedTrajectoryIndex != SelectedTrajectoryIndex && SelectedTrajectoryIndex != INDEX_NONE)
 			{
-				// Reset export settings
-				ExportDetails->Reset();
-				PreviewData->Details = ExportDetails;
-
-				// Update which trajectory we are selecting based on the index
-				PreviewData->SourceIndex = SelectedTrajectoryIndex;
-				PreviewData->Viewport.SourceSkeletalMeshInfo = ImmutableState.SkeletalMeshInfos[SelectedTrajectoryIndex];
-				PreviewData->Viewport.SourceSkeletalMeshComponentId = ImmutableState.DebugInfos[SelectedTrajectoryIndex].OwnerId;
-
-				// Allow to view raw data.
-				PreviewData->SourceTrajectories = MakeConstArrayView(Trajectories);
-				
-				// Match export frame rate
-				PreviewData->OutputTrajectory.Samples.Reset();
-				PreviewData->OutputTrajectory.Poses.Reset();
-				PreviewData->OutputTrajectory.TraceInfo.Reset();
-				FTrajectoryToolsLibrary::TransformTrajectoryToMatchFrameRate(Trajectories[SelectedTrajectoryIndex], ExportDetails->ExportSettings.FrameRate, PreviewData->OutputTrajectory);
-
-				// Always start with entire trajectory range marked for available for export
-				if (!PreviewData->OutputTrajectory.Samples.IsEmpty())
-				{
-					ExportDetails->ExportSettings.Range.Min = PreviewData->OutputTrajectory.Samples[0].Time;
-					ExportDetails->ExportSettings.Range.Max = PreviewData->OutputTrajectory.Samples.Last().Time;
-
-					ExportDetails->NumberOfKeyFrames = PreviewData->OutputTrajectory.Samples.Num();
-					ExportDetails->PlayLength = ExportDetails->ExportSettings.Range.Size();
-				}
-
-				// Update asset info
-				UpdateAssetInfo(ExportDetails->ExportAssetInfo.Skeleton, ExportDetails->ExportAssetInfo.SkeletalMesh);
-				
-				// Focus on preview trajectory
-				PreviewViewportFocusOnTrajectory(PreviewData, Viewport->GetViewportClient());
-
-				// Reset viewport.
-				Viewport->ResetPreviewSkeletalMesh();
+				UpdateViewportAfterTrajectorySelection();
 			}
 		});
 		
@@ -1049,33 +1088,21 @@ void SExportTrajectoriesWindow::OnFinishedChangingExportSettingsSelectionPropert
     }
 }
 
-FText SExportTrajectoriesWindow::GetButtonLabel() const
+FText SExportTrajectoriesWindow::GetWarningMessage() const
 {
 	const EExportValidation ExportValidationState = GetExportValidation();
-
-	FText ExportValidationResult = FText::GetEmpty();
 	
 	switch (ExportValidationState)
 	{
-	case EExportValidation::MultipleTraceRanges:
-		ExportValidationResult = LOCTEXT("MultipleTraceRangeLabel", "(Multiple trace ranges)");
-		break;
-	case EExportValidation::NoTrajectorySelected:
-		ExportValidationResult = LOCTEXT("NoTrajectorySelectedLabel", "(No trajectory selected)");
-		break;
-	case EExportValidation::MissingAssetInfo:
-		ExportValidationResult = LOCTEXT("MissingAssetInfoLabel", "(Missing asset information)");
-		break;
-	case EExportValidation::ExportPathIsInvalid:
-		ExportValidationResult = LOCTEXT("ExportPathIsInvalidLabel", "(Invalid directory)");
-		break;
-	case EExportValidation::AssetAlreadyExists:
-		ExportValidationResult = LOCTEXT("AssetAlreadyExistsLabel", "(Asset already exists)");
-		break;
-	case EExportValidation::Valid: break;
+	case EExportValidation::MultipleTraceRanges: return LOCTEXT("MultipleTraceRangeLabel", "Multiple trace ranges");
+	case EExportValidation::NoTrajectorySelected: return  LOCTEXT("NoTrajectorySelectedLabel", "No trajectory selected");
+	case EExportValidation::MissingAssetInfo: return LOCTEXT("MissingAssetInfoLabel", "Missing asset information");
+	case EExportValidation::ExportPathIsInvalid: return LOCTEXT("ExportPathIsInvalidLabel", "Invalid directory");
+	case EExportValidation::AssetAlreadyExists: return LOCTEXT("AssetAlreadyExistsLabel", "Asset already exists");
+	case EExportValidation::Valid:
+	default:
+		return FText::GetEmpty();
 	}
-
-	return FText::Format(LOCTEXT("BakeOutLabel", "Bake Out {0}"), ExportValidationResult);
 }
 
 SExportTrajectoriesWindow::EExportValidation SExportTrajectoriesWindow::GetExportValidation() const

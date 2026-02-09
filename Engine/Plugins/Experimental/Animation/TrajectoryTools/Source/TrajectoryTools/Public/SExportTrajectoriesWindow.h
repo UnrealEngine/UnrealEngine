@@ -177,11 +177,6 @@ public:
 	virtual FString GetReferencerName() const override	{ return TEXT("SExportTrajectoriesWindow"); }
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	/** End FGCObject */
-
-	void ResetPreviewSelection()
-	{
-		SelectedTrajectoryIndex = INDEX_NONE;
-	}
 	
 private:
 
@@ -203,9 +198,10 @@ private:
 
 	// HELPER
 
-	FText GetButtonLabel() const;
+	FText GetWarningMessage() const;
 	EExportValidation GetExportValidation() const;
 	void UpdateAssetInfo(FSoftObjectPath&  OutSkeletonPath, FSoftObjectPath & OutSkeletalMeshPath) const;
+	void UpdateViewportAfterTrajectorySelection();
 	
 	/** Window owning this widget */
 	TWeakPtr<SWindow> WidgetWindow;
