@@ -72,7 +72,8 @@ namespace IOSDisplayConstants
 			NextEvent->Trigger();
 		}
 		
-		ListeningEvents.Empty();
+		// Allow ListeningEvents to keep firing indefinitely during Engine Exit so that the
+		// RHIThread never hangs waiting due to frame limiting in FMetalDevice::EndDrawingViewport
 
 		return;
 	};
