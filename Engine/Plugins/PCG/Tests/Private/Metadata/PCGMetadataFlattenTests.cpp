@@ -19,6 +19,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Flatten
 
 	constexpr int32 NumPoints = 10;
 	UPCGPointArrayData* RootPointData = CreateData<UPCGPointArrayData>();
+	RootPointData->AllocateProperties(EPCGPointNativeProperties::MetadataEntry);
 	RootPointData->SetNumPoints(NumPoints);
 	
 	FPCGMetadataAttribute<float>* Attribute1 = RootPointData->Metadata->CreateAttribute<float>(Attribute1Name, -0.1f, true, true);
@@ -185,6 +186,181 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Flatten
 	}
 }
 
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::FlattenGeneric", "[PCG][Metadata][Flatten]")
+{
+	static const FName Attribute1Name = TEXT("FloatAttr");
+	static const FName Attribute2Name = TEXT("StringAttr");
+	static const FName Attribute3Name = TEXT("IntAttr");
+
+	constexpr int32 NumPoints = 10;
+	UPCGPointArrayData* RootPointData = CreateData<UPCGPointArrayData>();
+	RootPointData->AllocateProperties(EPCGPointNativeProperties::MetadataEntry);
+	RootPointData->SetNumPoints(NumPoints);
+	
+	FPCGMetadataAttributeGeneric* Attribute1 = RootPointData->MutableMetadata()->GetDefaultMetadataDomain()->CreateGenericAttribute<float>(Attribute1Name, -0.1f);
+	FPCGMetadataAttributeGeneric* Attribute2 = RootPointData->MutableMetadata()->GetDefaultMetadataDomain()->CreateGenericAttribute<FString>(Attribute2Name, TEXT("Default"));
+
+	check(Attribute1 && Attribute2);
+
+	TPCGValueRange<int64> MetadataEntryRange = RootPointData->GetMetadataEntryValueRange();
+	for (int32 i = 0; i < RootPointData->GetNumPoints(); ++i)
+	{
+		RootPointData->MutableMetadata()->InitializeOnSet(MetadataEntryRange[i]);
+		Attribute1->SetValue<float>(MetadataEntryRange[i], static_cast<float>(i) * 0.1f);
+
+		if (i % 2 == 0)
+		{
+			Attribute2->SetValue<FString>(MetadataEntryRange[i], FString::Printf(TEXT("%d"), i % 4));
+		}
+	}
+
+	// At the end of the first set, metadata has 10 entries, and values for each points are
+	// for Attribute 1: [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+	// for Attribute 2: ["0", "Default", "2", "Default", "0", ...]
+	SECTION("RootMetadata has the right number of entries")
+	{
+		REQUIRE_EQUAL(RootPointData->Metadata->GetItemCountForChild(), NumPoints);
+	}
+
+	UPCGBasePointData* FirstChildPointData = Cast<UPCGBasePointData>(RootPointData->DuplicateData(nullptr));
+	Attribute1 = FirstChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableGenericAttribute(Attribute1Name);
+	Attribute2 = FirstChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableGenericAttribute(Attribute2Name);
+
+	SECTION("Attributes exists in first child")
+	{
+		REQUIRE_NOT_EQUAL(Attribute1, nullptr);
+		REQUIRE_NOT_EQUAL(Attribute2, nullptr);
+	}
+	
+	check(Attribute1 && Attribute2);
+
+	// Override all the values for Attribute 1, and replace all "1" by "0" in attribute 2
+	// Also add a third attribute
+	FPCGMetadataAttributeGeneric* Attribute3 = FirstChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->CreateGenericAttribute<int>(Attribute3Name, -1);
+	check(Attribute3);
+
+	SECTION("First child has right number of points")
+	{
+		REQUIRE_EQUAL(FirstChildPointData->GetNumPoints(), NumPoints);
+	}
+
+	TPCGValueRange<int64> FirstChildMetadataEntryRange = FirstChildPointData->GetMetadataEntryValueRange();
+	for (int32 i = 0; i < FirstChildPointData->GetNumPoints(); ++i)
+	{
+		FirstChildPointData->Metadata->InitializeOnSet(FirstChildMetadataEntryRange[i]);
+		Attribute1->SetValue<float>(FirstChildMetadataEntryRange[i], static_cast<float>(i) * 1.1f);
+
+		if (i % 2 == 0)
+		{
+			Attribute2->SetValue<FString>(FirstChildMetadataEntryRange[i], TEXT("0"));
+		}
+
+		Attribute3->SetValue<int>(FirstChildMetadataEntryRange[i], i);
+	}
+
+	// At the end of the second set, metadata has 20 entries, and values for each points are
+	// for Attribute 1: [0.0, 1.1, 2.2, 3.3, 4.4, 5.5, 6.6, 7.7, 8.8, 9.9]
+	// for Attribute 2: ["0", "Default", "0", "Default", "0", ...]
+	// for Attribute 3: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+	SECTION("First child metadata has right number of entries")
+	{
+		REQUIRE_EQUAL(FirstChildPointData->Metadata->GetItemCountForChild(), 2 * NumPoints);
+	}
+	
+
+	// Second child is keeping the metadata entry for even numbers and reset metadata entry for the rest (point back to default). Also override Attribute 3 values for even numbers
+	UPCGBasePointData* SecondChildPointData = CreateData<UPCGPointArrayData>();
+
+	FPCGInitializeFromDataParams InitializeFromDataParams(FirstChildPointData);
+	InitializeFromDataParams.bInheritSpatialData = false;
+	SecondChildPointData->InitializeFromDataWithParams(InitializeFromDataParams);
+	
+	Attribute3 = SecondChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableGenericAttribute(Attribute3Name);
+	SECTION("Attributes exists in second child")
+	{
+		REQUIRE_NOT_EQUAL(Attribute3, nullptr);
+	}
+
+	check(Attribute3);
+
+	SecondChildPointData->SetNumPoints(FirstChildPointData->GetNumPoints());
+	UPCGBasePointData::SetPoints(FirstChildPointData, SecondChildPointData, {}, /*bCopyAll=*/true);
+
+	TPCGValueRange<int64> SecondChildMetadataEntryRange = SecondChildPointData->GetMetadataEntryValueRange();
+	for (int32 i = 0; i < SecondChildPointData->GetNumPoints(); ++i)
+	{
+		if (i % 2 == 0)
+		{
+			SecondChildPointData->Metadata->InitializeOnSet(SecondChildMetadataEntryRange[i]);
+			Attribute3->SetValue<int>(SecondChildMetadataEntryRange[i], 10 * i);
+		}
+		else
+		{
+			SecondChildMetadataEntryRange[i] = PCGInvalidEntryKey;
+		}
+	}
+
+	// At the end of the third set, metadata has 25 entries, and values for each points are:
+	// for Attribute 1: [0.0, -0.1, 2.2, -0.1, 4.4, -0.1, 6.6, -0.1, 8.8, -0.1]
+	// for Attribute 2: ["0", "Default", "0", "Default", "0", ...]
+	// for Attribute 3: [0, -1, 20, -1, 40, -1, 60, -1, 80, -1]
+	SECTION("Second Child Metadata has the right number of entries")
+	{
+		REQUIRE_EQUAL(SecondChildPointData->Metadata->GetItemCountForChild(), 2 * NumPoints + NumPoints / 2);
+	}
+	
+
+	// For final set, duplicate the data and flatten it
+	UPCGBasePointData* FinalPointData = Cast<UPCGBasePointData>(SecondChildPointData->DuplicateData(nullptr));
+	FinalPointData->Flatten();
+
+	Attribute1 = FinalPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableGenericAttribute(Attribute1Name);
+	Attribute2 = FinalPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableGenericAttribute(Attribute2Name);
+	Attribute3 = FinalPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableGenericAttribute(Attribute3Name);
+
+	SECTION("Attributes exists in final child")
+	{
+		REQUIRE_NOT_EQUAL(Attribute1, nullptr);
+		REQUIRE_NOT_EQUAL(Attribute2, nullptr);
+		REQUIRE_NOT_EQUAL(Attribute3, nullptr);
+	}
+	
+	check(Attribute1 && Attribute2 && Attribute3);
+
+	SECTION("Flatten metadata has the right number of entries/values")
+	{
+		// + 1 for the default value
+		REQUIRE_EQUAL(FinalPointData->Metadata->GetItemCountForChild(), 5);
+		REQUIRE_EQUAL(Attribute1->GetValueKeyOffsetForChild(), 5 + 1);
+		REQUIRE_EQUAL(Attribute2->GetValueKeyOffsetForChild(), 1 + 1);
+		REQUIRE_EQUAL(Attribute3->GetValueKeyOffsetForChild(), 5 + 1);
+		REQUIRE_EQUAL(FinalPointData->GetNumPoints(), NumPoints);
+	}
+
+	// Validate the values
+	const TConstPCGValueRange<int64> FinalMetadataEntryRange = FinalPointData->GetConstMetadataEntryValueRange();
+	auto i = GENERATE_COPY(range(0, NumPoints));
+	
+	SECTION("Validate values")
+	{
+		const int64 MetadataEntry = FinalMetadataEntryRange[i];
+		if (i % 2 == 0)
+		{
+			REQUIRE_EQUAL(MetadataEntry, static_cast<PCGMetadataEntryKey>(i / 2));
+			REQUIRE_EQUAL(Attribute1->GetValueFromItemKey<float>(MetadataEntry), i * 1.1f);
+			REQUIRE_EQUAL(Attribute2->GetValueFromItemKey<FString>(MetadataEntry), TEXT("0"));
+			REQUIRE_EQUAL(Attribute3->GetValueFromItemKey<int>(MetadataEntry), i * 10);
+		}
+		else
+		{
+			REQUIRE_EQUAL(MetadataEntry, PCGInvalidEntryKey);
+			REQUIRE_EQUAL(Attribute1->GetValueFromItemKey<float>(MetadataEntry), -0.1f);
+			REQUIRE_EQUAL(Attribute2->GetValueFromItemKey<FString>(MetadataEntry), TEXT("Default"));
+			REQUIRE_EQUAL(Attribute3->GetValueFromItemKey<int>(MetadataEntry), -1);
+		}
+	}
+}
+
 /**
  * Flattening metadata that has no attribute still must be flattened. Same for Data domain.
  */
@@ -196,6 +372,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Flatten
 	// Preparing the data
 	constexpr int32 NumPoints = 1;
 	UPCGPointArrayData* PointArrayData = CreateData<UPCGPointArrayData>();
+	PointArrayData->AllocateProperties(EPCGPointNativeProperties::MetadataEntry);
 	PointArrayData->SetNumPoints(NumPoints);
 	
 	FPCGMetadataDomain* DataDomain = PointArrayData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data);
@@ -238,4 +415,77 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Flatten
 	
 	REQUIRE_EQUAL(ChildElementDomain->GetAttributeCount(), 0);
 	REQUIRE_EQUAL(ChildElementDomain->GetParent(), nullptr);
+}
+
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::FlattenWithoutCompression", "[PCG][Metadata][Flatten]")
+{
+	static const FName Attribute1Name = TEXT("FloatAttr");
+	static const FName Attribute2Name = TEXT("StringAttr");
+
+	constexpr int32 NumPoints = 5;
+	UPCGPointArrayData* RootPointData = CreateData<UPCGPointArrayData>();
+	RootPointData->AllocateProperties(EPCGPointNativeProperties::MetadataEntry);
+	RootPointData->SetNumPoints(NumPoints);
+	
+	FPCGMetadataAttributeGeneric* Attribute1 = RootPointData->MutableMetadata()->GetDefaultMetadataDomain()->CreateGenericAttribute<float>(Attribute1Name, -0.1f);
+	FPCGMetadataAttributeGeneric* Attribute2 = RootPointData->MutableMetadata()->GetDefaultMetadataDomain()->CreateGenericAttribute<FString>(Attribute2Name, TEXT("Default"));
+	
+	REQUIRE_NOT_EQUAL(Attribute1, nullptr);
+	REQUIRE_NOT_EQUAL(Attribute2, nullptr);
+	
+	TArray<float> FloatValues;
+	TArray<FString> StringValues;
+	
+	for (int32 i = 0; i < NumPoints * 2; ++i)
+	{
+		FloatValues.Emplace(i);
+		StringValues.Emplace(FString::Printf(TEXT("%d"), i % 3));
+	}
+	
+	TPCGValueRange<int64> MetadataEntryRange = RootPointData->GetMetadataEntryValueRange();
+	for (int32 i = 0; i < NumPoints; ++i)
+	{
+		RootPointData->MutableMetadata()->InitializeOnSet(MetadataEntryRange[i]);
+		Attribute1->SetValue(MetadataEntryRange[i], FloatValues[i]);
+		Attribute2->SetValue(MetadataEntryRange[i], StringValues[i]);
+	}
+	
+	UPCGPointArrayData* ChildPointData = CreateData<UPCGPointArrayData>();
+	ChildPointData->InitializeFromDataWithParams(FPCGInitializeFromDataParams{RootPointData});
+	ChildPointData->SetNumPoints(NumPoints * 2);
+	
+	Attribute1 = ChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableGenericAttribute(Attribute1Name);
+	Attribute2 = ChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableGenericAttribute(Attribute2Name);
+	
+	REQUIRE_NOT_EQUAL(Attribute1, nullptr);
+	REQUIRE_NOT_EQUAL(Attribute2, nullptr);
+	
+	TPCGValueRange<int64> ChildMetadataEntryRange = ChildPointData->GetMetadataEntryValueRange();
+	for (int32 i = NumPoints; i < 2 * NumPoints; ++i)
+	{
+		ChildPointData->MutableMetadata()->InitializeOnSet(ChildMetadataEntryRange[i]);
+		Attribute1->SetValue(ChildMetadataEntryRange[i], FloatValues[i]);
+		Attribute2->SetValue(ChildMetadataEntryRange[i], StringValues[i]);
+	}
+	
+	REQUIRE_EQUAL(Attribute1->GetNumberOfEntries(), NumPoints);
+	REQUIRE_EQUAL(Attribute2->GetNumberOfEntries(), NumPoints);
+	
+	ChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->FlattenImpl();
+	
+	REQUIRE_EQUAL(Attribute1->GetParent(), nullptr);
+	REQUIRE_EQUAL(Attribute2->GetParent(), nullptr);
+	
+	REQUIRE_EQUAL(Attribute1->GetNumberOfEntries(), 2 * NumPoints);
+	REQUIRE_EQUAL(Attribute2->GetNumberOfEntries(), 2 * NumPoints);
+	
+	REQUIRE_EQUAL(Attribute1->GetValueFromItemKey<float>(PCGInvalidEntryKey), -0.1f);
+	REQUIRE_EQUAL(Attribute2->GetValueFromItemKey<FString>(PCGInvalidEntryKey), TEXT("Default"));
+	
+	for (int32 i = 0; i < 2 * NumPoints; ++i)
+	{
+		CAPTURE(i);
+		REQUIRE_EQUAL(Attribute1->GetValueFromItemKey<float>(ChildMetadataEntryRange[i]), FloatValues[i]);
+		REQUIRE_EQUAL(Attribute2->GetValueFromItemKey<FString>(ChildMetadataEntryRange[i]), StringValues[i]);
+	}
 }

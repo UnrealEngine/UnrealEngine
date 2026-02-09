@@ -227,6 +227,14 @@ public:
 		GetValues(ValueKeys, OutValues);
 	}
 
+	template <typename T>
+	T GetValueFromItemKey(const PCGMetadataEntryKey InEntryKey) const
+	{
+		T OutValue{};
+		GetValuesFromItemKeys(MakeArrayView(&InEntryKey, 1), MakeArrayView(&OutValue, 1));
+		return OutValue;
+	}
+
 	// Override the default value for this attribute.
 	// Will fail if the type mismatch.
 	template <typename T>
@@ -237,6 +245,12 @@ public:
 			check(Helper->Num() > 0);
 			AddValues(MakeArrayView(&Value, 1), /*ExistingIndex=*/0);
 		}
+	}
+
+	template <typename T>
+	void SetValue(const PCGMetadataEntryKey InEntryKey, const T& InValue)
+	{
+		SetValuesFromValueKeys(MakeArrayView(&InEntryKey, 1), AddValues<T>({InValue}));
 	}
 
 	template <typename T>
@@ -286,34 +300,31 @@ public:
 	}
 
 	// Copy values from SrcPtr to the attribute. Property must match the attribute property, and the SrcPtr is expected to be
-	// reinterpreted as the property type.
+	// reinterpreted as the property type. The ItemKey can be the invalid entry key to set the default value.
 	PCG_API void SetValueFromProperty(PCGMetadataEntryKey ItemKey, const void* SrcPtr, const FProperty* Property);
 	
-	int32 PreallocateValues(TArrayView<PCGMetadataEntryKey*> EntryKeys, bool bLockless);
-
-	// Allocate the values (without initialization if it can) and return the first index of that new memory space.
-	// Return INDEX_NONE if it didn't work.
-	int32 AllocateValues_Unsafe(int32 Count);
+	PCG_API int32 PreallocateValues(TArrayView<PCGMetadataEntryKey*> EntryKeys, bool bLockless);
 	
-	void Prepare(int32 Count)
-	{
-		// @todo_pcg To be implemented
-	}
+	PCG_API void Prepare(int32 Count);
 
 	// @todo_pcg: Temporary for debug. Build a struct that will contain the value at the entry key.
 	PCG_API FInstancedPropertyBag BuildStructForDebug(PCGMetadataEntryKey EntryKey) const;
 
+	// Utility function to get the pointer to a value using a value key. Return nullptr if invalid. Advanced function, use at your own risk.
+	PCG_API const void* GetReadAddressForValueKey_Unsafe(const PCGMetadataValueKey InValueKey) const;
+
+	// Utility function to get the pointer to a value using an entry key. Return nullptr if invalid. Advanced function, use at your own risk.
+	PCG_API const void* GetReadAddressFromEntryKey_Unsafe(const PCGMetadataEntryKey InEntryKey) const;
+
 protected:
+	// Allocate the values (without initialization if it can) and return the first index of that new memory space.
+	// Return INDEX_NONE if it didn't work.
+	int32 AllocateValues_Unsafe(int32 Count);
+
 	// Used to make an array helper of the local FScriptArray.
 	// Optional, since the attribute can be ill-formed, so the user should always check if it is set before
 	// using it.
 	TOptional<FScriptArrayHelper> MakeArrayHelper() const;
-	
-	// Utility function to get the pointer to a value using a value key. Return nullptr if invalid.
-	const void* GetReadAddressForValueKey_Unsafe(const PCGMetadataValueKey InValueKey) const;
-
-	// Utility function to get the pointer to a value using an entry key. Return nullptr if invalid.
-	const void* GetReadAddressFromEntryKey_Unsafe(const PCGMetadataEntryKey InEntryKey) const;
 	
 	/**
 	 * GetValues implementation section

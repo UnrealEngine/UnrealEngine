@@ -200,13 +200,13 @@ namespace PCG::Private
 			ScriptStruct = Cast<UScriptStruct>(Desc.ValueTypeObject);
 			break;
 			
-			// @todo_pcg: Support class and objects
+		// @todo_pcg: Support class and objects
 // 		case EPCGMetadataTypes::Class:
 // 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
 // 			{
 // 				FClassProperty* Prop = new FClassProperty(PropertyScope, Desc.Name, RF_Public);
 // #if WITH_EDITORONLY_DATA
-// 				Prop->SetMetaClass(Desc.MetaClass ? Desc.MetaClass.Get() : const_cast<UClass*>(Class));
+// 				Prop->SetMetaClass(const_cast<UClass*>(Desc.ValueTypeObject ? Cast<UClass>(Desc.ValueTypeObject) : Class));
 // #else
 // 				Prop->SetMetaClass(const_cast<UClass*>(Class));
 // #endif
@@ -220,7 +220,7 @@ namespace PCG::Private
 // 			{
 // 				FSoftClassProperty* Prop = new FSoftClassProperty(PropertyScope, Desc.Name, RF_Public);
 // #if WITH_EDITORONLY_DATA
-// 				Prop->SetMetaClass(Desc.MetaClass ? Desc.MetaClass.Get() : const_cast<UClass*>(Class));
+// 				Prop->SetMetaClass(const_cast<UClass*>(Desc.ValueTypeObject ? Cast<UClass>(Desc.ValueTypeObject) : Class));
 // #else
 // 				Prop->SetMetaClass(const_cast<UClass*>(Class));
 // #endif
@@ -733,12 +733,178 @@ void FPCGMetadataAttributeGeneric::Init()
 
 void FPCGMetadataAttributeGeneric::Flatten()
 {
-	// @todo_pcg: TODO
+	// Implementation notes:
+	// We don't need to flatten the EntryToValueKeyMap - this will have been taken care of in the metadata flatten
+
+	// Flatten values, from root to current attribute
+	if (Parent && UnderlyingProperty)
+	{
+		PCG::TUniqueScopeLock WriteLock(ValueLock);
+		
+		TArray<const FScriptArray*> OriginalValues;
+		
+		int32 ValueCount = 0;
+
+		const FPCGMetadataAttributeGeneric* Current = this;
+		while (Current)
+		{
+			if (ensure(Current->Values.Num() > 0))
+			{
+				ValueCount += Current->Values.Num();
+				OriginalValues.Add(&Current->Values);
+			}
+			
+			if (Current->Parent && Current->Parent->IsGeneric())
+			{
+				Current = static_cast<const FPCGMetadataAttributeGeneric*>(Current->Parent);
+			}
+			else
+			{
+				Current = nullptr;
+			}
+		}
+		
+		// Swap the current values to an empty one
+		FScriptArray NewValues{};
+		FScriptArrayHelper NewValuesHelper{UnderlyingProperty->Property.Get(), &NewValues};
+		
+		// Since each attribute in the hierarchy chain has a default value on index 0, all the values are offset by one
+		// To keep the mapping intact, we have to also copy the default value of each parent. But we'll make sure the default
+		// value (the one at index 0 at the end) is the one from `this`
+		if (UnderlyingProperty->bIsPlainOldData)
+		{
+			NewValuesHelper.AddUninitializedValues(ValueCount);
+		}
+		else
+		{
+			NewValuesHelper.AddValues(ValueCount);
+		}
+		
+		// Then copy all the values in reverse order (oldest first)
+		int32 Count = 0;
+		for (int32 ValuesIndex = OriginalValues.Num() - 1; ValuesIndex >= 0; --ValuesIndex)
+		{
+			FScriptArrayHelper OtherHelper{UnderlyingProperty->Property.Get(), OriginalValues[ValuesIndex]};
+			const int32 OtherCount = OtherHelper.Num();
+			UnderlyingProperty->Copy(NewValuesHelper.GetRawPtr(Count), OtherHelper.GetRawPtr(0), /*Count=*/OtherCount);
+			Count += OtherCount;
+		}
+		
+		// Then override the default value (index 0) by this default value
+		UnderlyingProperty->Copy(NewValues.GetData(), Values.GetData(), /*Count=*/1);
+		
+		// Finally move the new values in place of the old values.
+		if (TOptional<FScriptArrayHelper> Helper = MakeArrayHelper(); ensure(Helper.IsSet()))
+		{
+			Helper->MoveAssign(&NewValues);
+		}
+	}
+		
+	// Reset value offset, and lose parent
+	ValueKeyOffset = 0;
+	Parent = nullptr;
 }
 
 void FPCGMetadataAttributeGeneric::FlattenAndCompress(const TArrayView<const PCGMetadataEntryKey>& InEntryKeysToKeep)
 {
-	// @todo_pcg: TODO
+	// No entries, we can just delete everything in the attribute.
+	if (InEntryKeysToKeep.IsEmpty() || !UnderlyingProperty)
+	{
+		Reset();
+		return;
+	}
+
+	TArray<PCGMetadataValueKey> AllValueKeys;
+	TArray<PCGMetadataValueKey> AllUniqueValueKeys;
+	AllValueKeys.Reserve(InEntryKeysToKeep.Num());
+	bool bUseValueKeys = UsesValueKeys();
+	if (bUseValueKeys)
+	{
+		AllUniqueValueKeys.Reserve(InEntryKeysToKeep.Num());
+	}
+
+	// First gather all value keys associated with the entry keys to keep.
+	// If we compress data, we also store the unique value keys used (that is not default).
+	for (const PCGMetadataEntryKey& EntryKey : InEntryKeysToKeep)
+	{
+		AllValueKeys.Add(GetValueKey(EntryKey));
+		if (bUseValueKeys)
+		{
+			if (AllValueKeys.Last() != PCGDefaultValueKey)
+			{
+				AllUniqueValueKeys.AddUnique(AllValueKeys.Last());
+			}
+		}
+	}
+
+	// Then for each value key (or unique values keys), gather the value in a NewValues array
+	// and also keep a mapping between old value key and new value key.
+	// Only done if the old value key is not the default one.
+	
+	TMap<PCGMetadataValueKey, PCGMetadataValueKey> ValueKeyMapping;
+	FScriptArray NewValues{};
+	FScriptArrayHelper NewValuesHelper{UnderlyingProperty->Property.Get(), &NewValues};
+	
+	const TArray<PCGMetadataValueKey>& AllValueKeysRef = !bUseValueKeys ? AllValueKeys : AllUniqueValueKeys;
+	// Take into account the default value in the size.
+	if (UnderlyingProperty->bIsPlainOldData)
+	{
+		NewValuesHelper.AddUninitializedValues(AllValueKeysRef.Num() + 1);
+	}
+	else
+	{
+		NewValuesHelper.AddValues(AllValueKeysRef.Num() + 1);
+	}
+	
+	ValueKeyMapping.Reserve(AllValueKeysRef.Num());
+	
+	// Copy the default value
+	UnderlyingProperty->Copy(NewValues.GetData(), Values.GetData(), /*Count=*/1);
+	
+	int32 Count = 1;
+	for (PCGMetadataValueKey ValueKey : AllValueKeysRef)
+	{
+		if (ValueKey != PCGDefaultValueKey)
+		{
+			ValueKeyMapping.Add(ValueKey, Count);
+			
+			// @todo_pcg: Improve to find all contiguous values before copying.
+			const void* SrcPtr = GetReadAddressForValueKey_Unsafe(ValueKey);
+			UnderlyingProperty->Copy(NewValuesHelper.GetRawPtr(Count++), SrcPtr, /*Count=*/1);
+		}
+	}
+
+	// Move the new values in place of the old values.
+	if (TOptional<FScriptArrayHelper> Helper = MakeArrayHelper(); ensure(Helper.IsSet()))
+	{
+		PCG::TUniqueScopeLock WriteLock(ValueLock);
+		Helper->MoveAssign(&NewValues);
+	}
+
+	// And finally, create a new entry to value mapping.
+	// Logic is that each entry to keep will have their "index" as new entry key
+	// (like if the entries to keep are [25, 47, 54], the new entries would be [0, 1, 2]).
+	// So the operation is:
+	// All pairs Old EK -> Old VK transform to New EK -> New VK.
+	TMap<PCGMetadataEntryKey, PCGMetadataValueKey> NewMap;
+	for (int32 i = 0; i < InEntryKeysToKeep.Num(); ++i)
+	{
+		PCGMetadataValueKey ValueKey = AllValueKeys[i];
+		if (ValueKey != PCGDefaultValueKey && ensure(InEntryKeysToKeep[i] != PCGInvalidEntryKey))
+		{
+			NewMap.Add(i, ValueKeyMapping[ValueKey]);
+		}
+	}
+
+	// And move the map.
+	{
+		PCG::TUniqueScopeLock WriteLock(EntryMapLock);
+		EntryToValueKeyMap = MoveTemp(NewMap);
+	}
+
+	// At the end, reset value offset, and lose parent.
+	ValueKeyOffset = 0;
+	Parent = nullptr;
 }
 
 void FPCGMetadataAttributeGeneric::Reset()
@@ -1305,7 +1471,7 @@ const void* FPCGMetadataAttributeGeneric::GetReadAddressFromEntryKey_Unsafe(cons
 
 void FPCGMetadataAttributeGeneric::SetValueFromProperty(PCGMetadataEntryKey ItemKey, const void* SrcPtr, const FProperty* Property)
 {
-	if (!SrcPtr || !Property || ItemKey == PCGInvalidEntryKey)
+	if (!SrcPtr || !Property)
 	{
 		return;
 	}
@@ -1317,7 +1483,9 @@ void FPCGMetadataAttributeGeneric::SetValueFromProperty(PCGMetadataEntryKey Item
 			return;
 		}
 		
-		SetValuesFromValueKeys({ItemKey}, AddValues_Internal(FInValues{TInPlaceType<FInValuesByValue>{}, SrcPtr, 1}, 1));
+		const int32 ExistingIndex = ItemKey == PCGInvalidEntryKey && ensure(Values.Num() > 0) ? 0 : INDEX_NONE;
+
+		SetValuesFromValueKeys({ItemKey}, AddValues_Internal(FInValues{TInPlaceType<FInValuesByValue>{}, SrcPtr, 1}, 1, ExistingIndex), /*bResetDefaultValueOnDefaultValueKey=*/ItemKey==PCGInvalidEntryKey);
 	}
 }
 
@@ -1351,6 +1519,15 @@ int32 FPCGMetadataAttributeGeneric::PreallocateValues(TArrayView<PCGMetadataEntr
 	}
 
 	return StartIndex;
+}
+
+void FPCGMetadataAttributeGeneric::Prepare(int32 Count)
+{
+	EntryToValueKeyMap.Reserve(EntryToValueKeyMap.Num() + Count);
+	if (UnderlyingProperty && !UnderlyingProperty->bCompressData)
+	{
+		AllocateValues_Unsafe(Count);
+	}
 }
 
 int32 FPCGMetadataAttributeGeneric::AllocateValues_Unsafe(int32 Count)
