@@ -15,6 +15,7 @@ public class NNERuntimeCoreML : ModuleRules
 			"Core",
 			"CoreUObject",
 			"NNE",
+			"NNERuntimeCoreMLUtils",
 			"Projects"
 		});
 

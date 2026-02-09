@@ -12,6 +12,8 @@
 #include "NNEModelData.h"
 #include "NNERuntimeCoreML.h"
 #include "NNERuntimeCoreMLLog.h"
+#include "NNERuntimeCoreMLModelData.h"
+#include "NNERuntimeCoreMLUtils.h"
 
 #if PLATFORM_MAC
 #include "Mac/MacSystemIncludes.h"
@@ -67,15 +69,15 @@ namespace Detail
 		static MLComputeUnits GetComputeUnits() { return MLComputeUnitsCPUAndNeuralEngine; }
 	};
 
-	FString CreateTempDirPath(const FString& BasePath)
+	FString GenerateUniqueTempDirPath(const FString& BasePath)
 	{
-		FString UniqueDirName;
+		FString UniqueDirPath;
 		do
 		{
-			UniqueDirName = FPaths::Combine(BasePath, *FString::Printf(TEXT("CoreMLModel_%s"), *FGuid::NewGuid().ToString()));
-		} while (IFileManager::Get().DirectoryExists(*UniqueDirName));
-		
-		return UniqueDirName;
+			UniqueDirPath = FPaths::Combine(BasePath, *FString::Printf(TEXT("CoreMLModel_%s"), *FGuid::NewGuid().ToString()));
+		} while (IFileManager::Get().DirectoryExists(*UniqueDirPath));
+
+		return UniqueDirPath;
 	}
 
 	void FillNSArrayShapeAndStrideFromNNEShape(const NNE::FTensorShape& TensorShape, NSMutableArray<NSNumber*>* Shape, NSMutableArray<NSNumber*>* Strides)
@@ -405,22 +407,58 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 template <class InstanceType>
 bool FModelInstanceCoreMLBase<InstanceType>::Init(TConstArrayView64<uint8> ModelData)
 {
-#if defined(__APPLE__)
-	SCOPED_AUTORELEASE_POOL;
-	
-	// Find model memory blob and save it to disk.
-	int32 GuidSize = sizeof(UNNERuntimeCoreML::GUID);
-	int32 VersionSize = sizeof(UNNERuntimeCoreML::Version);
-	int32 GuidAndVersionSize = GuidSize+VersionSize;
-	TConstArrayView<uint8> ModelBuffer = { &(ModelData.GetData()[GuidAndVersionSize]), ModelData.Num() - GuidAndVersionSize };
-	FString ProjIntermediateDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir());
-	FString TempDirForModel = Detail::CreateTempDirPath(ProjIntermediateDir);
-	FString Filepath = FPaths::Combine(TempDirForModel, TEXT("CoreMLModel.mlmodel"));
+	SCOPED_NAMED_EVENT_TEXT("FModelInstanceCoreMLBase::Init", FColor::Magenta);
 
-	if (!FFileHelper::SaveArrayToFile(ModelBuffer, *Filepath))
+#if defined(__APPLE__)
+
+	SCOPED_AUTORELEASE_POOL;
+
+	using namespace UE::NNERuntimeCoreML;
+
+	FModelData CoreMLModelData;
+	if (!CoreMLModelData.Load(ModelData))
 	{
-		IFileManager::Get().DeleteDirectory(*TempDirForModel, false, true);
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Could not write model to disk at path %s."), *Filepath);
+		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Failed to read model data."));
+		return false;
+	}
+
+	// Save file data to disk
+	FString ProjIntermediateDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir());
+	FString TempDirForModel = Detail::GenerateUniqueTempDirPath(ProjIntermediateDir);
+	FString Filepath;
+	if (CoreMLModelData.ModelType == EModelType::MLModel)
+	{
+		Filepath = FPaths::Combine(TempDirForModel, TEXT("CoreMLModel.mlmodel"));
+		if (!FFileHelper::SaveArrayToFile(CoreMLModelData.FileDataView, *Filepath))
+		{
+			IFileManager::Get().DeleteDirectory(*TempDirForModel, false, true);
+			UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Could not write model to disk at path %s."), *Filepath);
+			return false;
+		}
+	}
+	else if (CoreMLModelData.ModelType == EModelType::MLPackage)
+	{
+		Filepath = FPaths::Combine(TempDirForModel, TEXT("CoreMLModel.mlpackage"));
+		if (FPaths::DirectoryExists(Filepath))
+		{
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			if (!PlatformFile.DeleteDirectoryRecursively(*Filepath))
+			{
+				UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Failed to delete directory %s"), *Filepath);
+				return false;
+			}
+		}
+
+		if (!SaveArrayToDirectory(CoreMLModelData.FileDataView, *Filepath))
+		{
+			IFileManager::Get().DeleteDirectory(*TempDirForModel, false, true);
+			UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Could not write model to disk at path %s."), *Filepath);
+			return false;
+		}
+	}
+	else
+	{
+		checkf(false, TEXT("Unexpected ModelType %i."), static_cast<int32>(CoreMLModelData.ModelType));
 		return false;
 	}
 	
@@ -437,7 +475,7 @@ bool FModelInstanceCoreMLBase<InstanceType>::Init(TConstArrayView64<uint8> Model
 	}
 	if (!IFileManager::Get().DeleteDirectory(*TempDirForModel, false, true))
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Could not cleanup model temp directy %s."), *TempDirForModel);
+		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Could not cleanup model temp directory %s."), *TempDirForModel);
 	}
 
 	// Create the model instance from the compiled model.

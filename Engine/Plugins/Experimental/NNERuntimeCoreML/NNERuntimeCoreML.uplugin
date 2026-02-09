@@ -25,6 +25,11 @@
 			"Name": "NNERuntimeCoreML",
 			"Type": "RuntimeAndProgram",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "NNERuntimeCoreMLUtils",
+			"Type": "RuntimeAndProgram",
+			"LoadingPhase": "Default"
 		}
 	]
 }
