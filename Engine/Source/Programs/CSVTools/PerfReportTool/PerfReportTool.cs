@@ -24,7 +24,7 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.267.0";
+		private static string VersionString = "4.268.0";
 
 		public static string Get() { return VersionString; }
 	};
@@ -218,7 +218,7 @@ namespace PerfReportTool
 			"     Will also emit summary table data.\n" +
 			"  -telemetrySessionLabel <label>: \n" +
 			"     Optional label to include on all telemetry emissions.\n" +
-			"  -telemetryDataSource <dataSource>: \n" +
+			"  -telemetryTestIdentity <testIdentity>: \n" +
 			"     Optional data source to include on all telemetry emissions.\n" +
 			"\n" +
 			"Performance args for bulk mode:\n" +
@@ -460,7 +460,7 @@ namespace PerfReportTool
 			bool summaryTableDataToTelemetryVerbose = GetBoolArg("summaryTableDataToTelemetryVerbose");
 			bool summaryTableDataToTelemetry = GetBoolArg("summaryTableDataToTelemetry") || summaryTableDataToTelemetryVerbose;
 			string telemetrySessionLabel = GetArg("telemetrySessionLabel", null);
-			string telemetryDataSource = GetArg("telemetryDataSource", null);
+			string telemetryTestIdentity = GetArg("telemetryTestIdentity", null);
 
 			if (summaryJsonOutPath != null)
 			{
@@ -741,7 +741,7 @@ namespace PerfReportTool
 							// Emit telemetry if enabled
 							if (summaryTableDataToTelemetryVerbose)
 							{
-								Telemetry.EnqueuePostSummaryTableMetricEvent(rowData, telemetrySessionLabel, telemetryDataSource);
+								Telemetry.EnqueuePostSummaryTableMetricEvent(rowData, telemetrySessionLabel, telemetryTestIdentity);
 							}
 
 							perfLog.LogTiming("  AddRowData");
@@ -814,11 +814,11 @@ namespace PerfReportTool
 				SummaryTableInfo tableInfo = GetTableInfo(summaryTableName, customSummaryTableFilter, customSummaryTableRowSort);
 				if (!bCollateTableOnly)
 				{
-					WriteSummaryTableReport(outputDir, summaryTableFilename, summaryTable, tableInfo, false, bCsvTable, bSpreadsheetFriendlyStrings, null, telemetrySessionLabel, telemetryDataSource);
+					WriteSummaryTableReport(outputDir, summaryTableFilename, summaryTable, tableInfo, false, bCsvTable, bSpreadsheetFriendlyStrings, null, telemetrySessionLabel, telemetryTestIdentity);
 				}
 				if (bCollateTable)
 				{
-					WriteSummaryTableReport(outputDir, collatedTableFilename, summaryTable, tableInfo, true, bCsvTable, bSpreadsheetFriendlyStrings, weightByColumnName, telemetrySessionLabel, telemetryDataSource);
+					WriteSummaryTableReport(outputDir, collatedTableFilename, summaryTable, tableInfo, true, bCsvTable, bSpreadsheetFriendlyStrings, weightByColumnName, telemetrySessionLabel, telemetryTestIdentity);
 				}
 
 				// EmailTable is hardcoded to use the condensed type
@@ -892,7 +892,7 @@ namespace PerfReportTool
 			WriteSummaryTableReport(outputDir, filenameWithoutExtension, table, tableInfo, bCollated, bToCSV, bSpreadsheetFriendlyStrings, weightByColumnName);
 		}
 
-		void WriteSummaryTableReport(string outputDir, string filenameWithoutExtension, SummaryTable table, SummaryTableInfo tableInfo, bool bCollated, bool bToCSV, bool bSpreadsheetFriendlyStrings, string weightByColumnNameOverride, string telemetrySessionLabel = null, string telemetryDataSource = null)
+		void WriteSummaryTableReport(string outputDir, string filenameWithoutExtension, SummaryTable table, SummaryTableInfo tableInfo, bool bCollated, bool bToCSV, bool bSpreadsheetFriendlyStrings, string weightByColumnNameOverride, string telemetrySessionLabel = null, string telemetryTestIdentity = null)
 		{
 			string weightByColumnName = weightByColumnNameOverride != null ? weightByColumnNameOverride : tableInfo.weightByColumn;
 			if (GetBoolArg("noWeightedAvg"))
@@ -1003,7 +1003,7 @@ namespace PerfReportTool
 				}
 
 				string summaryTableName = GetArg("summaryTable", null);
-				Telemetry.EnqueuePostSummaryTableMetricEvent(summaryTableName, reconstitutedTable, bCollated, telemetrySessionLabel, telemetryDataSource);
+				Telemetry.EnqueuePostSummaryTableMetricEvent(summaryTableName, reconstitutedTable, bCollated, telemetrySessionLabel, telemetryTestIdentity);
 			}
 		}
 
@@ -1224,7 +1224,7 @@ namespace PerfReportTool
 					graphGenerator = new GraphGenerator(csvFile.GetFinalCsv(), csvFile.filename);
 				}
 
-				// Generate all the graphs asyncronously
+				// Generate all the graphs asynchronously
 				foreach (ReportGraph graph in reportTypeInfo.graphs)
 				{
 					if (graph.settings.statString.isSet == false)

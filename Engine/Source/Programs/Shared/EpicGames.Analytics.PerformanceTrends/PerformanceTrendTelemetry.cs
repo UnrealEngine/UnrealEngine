@@ -30,6 +30,11 @@ namespace EpicGames.Analytics.PerformanceTrends
 		internal const string EndTimestamp = "endtimestamp";
 		internal const string BuildSuffix = "buildsuffix";
 		internal const string TestBuildIsPreflight = "testbuildispreflight";
+		internal const string Cpu = "cpu";
+		internal const string Gpu = "gpu";
+		internal const string VerbatimRhiName = "verbatimrhiname";
+		internal const string DeviceProfile = "deviceprofile";
+
 
 		#endregion -- Internal Constants --
 
@@ -102,7 +107,11 @@ namespace EpicGames.Analytics.PerformanceTrends
 				StartTimestamp,
 				EndTimestamp,
 				BuildSuffix,
-				TestBuildIsPreflight
+				TestBuildIsPreflight,
+				Gpu,
+				Cpu,
+				VerbatimRhiName,
+				DeviceProfile
 		};
 
 		/// <summary>
@@ -194,19 +203,19 @@ namespace EpicGames.Analytics.PerformanceTrends
 		public string? GauntletSubTest { get; init; }
 
 		/// <summary>
-		/// Thether this represents collated data, or not.
+		/// Whether this represents collated data, or not.
 		/// </summary>
 		[Column("collated")]
 		public bool Collated { get; init; }
 
 		/// <summary>
-		/// The branch the underyling test build was produced from.
+		/// The branch the underlying test build was produced from.
 		/// </summary>
 		[Column("branch")]
 		public string? Branch { get; init; }
 
 		/// <summary>
-		/// The changelist the underyling test build was produced from.
+		/// The changelist the underlying test build was produced from.
 		/// </summary>
 		[Column("changelist")]
 		public int? Changelist { get; init; }
@@ -239,10 +248,34 @@ namespace EpicGames.Analytics.PerformanceTrends
 		public int TestBuildIsPreflight { get; init; }
 
 		/// <summary>
+		/// The CPU of the hardware the performance telemetry was generated from.
+		/// </summary>
+		[Column("cpu")]
+		public string? Cpu { get; init; }
+
+		/// <summary>
+		/// The GPU of the hardware the performance telemetry was generated from.
+		/// </summary>
+		[Column("gpu")]
+		public string? Gpu { get; init; }
+
+		/// <summary>
+		/// The RHI name of the hardware the performance telemetry was generated from.
+		/// </summary>
+		[Column("verbatimrhiname")]
+		public string? VerbatimRhiName { get; init; }
+
+		/// <summary>
+		/// The device profile the performance telemetry was generated from.
+		/// </summary>
+		[Column("deviceprofile")]
+		public string? DeviceProfile { get; init; }
+
+		/// <summary>
 		/// The data source of the performance trend telemetry.
 		/// </summary>
-		[Column("data_source")]
-		public string? DataSource { get; init; }
+		[Column("test_identity")]
+		public string? TestIdentity { get; init; }
 
 		/// <summary>
 		/// Summary table name.
@@ -279,15 +312,15 @@ namespace EpicGames.Analytics.PerformanceTrends
 		/// <param name="commitId">The commitId.</param>
 		/// <param name="summaryName">The summary name.</param>
 		/// <param name="collated">Whether this record represents pre-aggregation.</param>
-		/// <param name="dataSource">The context in which the performance trend was generated.</param>
+		/// <param name="testIdentity">The context in which the performance trend was generated.</param>
 #pragma warning disable CA1054 // URI-like parameters should not be strings
-		protected PerformanceTrendTelemetry(Hashtable source, string eventName, int schemaVersion, string? sessionId, string? sessionLabel, bool isBuildMachine, string? hordeUrlStr, string? streamId, string? templateId, string? jobId, string? stepId, int? commitIdOrdered, string? commitId, string summaryName, bool collated, string? dataSource)
+		protected PerformanceTrendTelemetry(Hashtable source, string eventName, int schemaVersion, string? sessionId, string? sessionLabel, bool isBuildMachine, string? hordeUrlStr, string? streamId, string? templateId, string? jobId, string? stepId, int? commitIdOrdered, string? commitId, string summaryName, bool collated, string? testIdentity)
 			: base(eventName, schemaVersion, sessionId, sessionLabel, isBuildMachine, hordeUrlStr, streamId, templateId, jobId, stepId, commitIdOrdered, commitId)
 #pragma warning restore CA1054 // URI-like parameters should not be strings
 		{
 			SummaryName = summaryName;
 			Collated = collated;
-			DataSource = dataSource;
+			TestIdentity = testIdentity;
 
 			EngineVersion = GetString(source, StandardTelemetryMetadata.EngineVersion);
 			EngineReleaseVersion = GetString(source, StandardTelemetryMetadata.EngineReleaseVersion);
@@ -304,6 +337,10 @@ namespace EpicGames.Analytics.PerformanceTrends
 			EndTimestamp = GetLong(source, StandardTelemetryMetadata.EndTimestamp);
 			BuildSuffix = GetString(source, StandardTelemetryMetadata.BuildSuffix);
 			TestBuildIsPreflight = GetInt(source, StandardTelemetryMetadata.TestBuildIsPreflight) ?? 0;
+			Cpu = GetString(source, StandardTelemetryMetadata.Cpu);
+			Gpu = GetString(source, StandardTelemetryMetadata.Gpu);
+			VerbatimRhiName = GetString(source, StandardTelemetryMetadata.VerbatimRhiName);
+			DeviceProfile = GetString(source, StandardTelemetryMetadata.DeviceProfile);
 		}
 
 		#region -- Private API --
