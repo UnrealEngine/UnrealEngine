@@ -83,6 +83,7 @@
     <File Name="Engine/Binaries/DotNET/IOS/openssl.exe" Hash="f4d2d872d8efc2662ff4785fb164f968ec8349c4" IsExecutable="true" />
     <File Name="Engine/Binaries/DotNET/IOS/runtimes/win/lib/net8.0/System.Security.Cryptography.Pkcs.dll" Hash="85768e32ec6f9e0963e0e2e12f5ae02fd3c1d2cf" />
     <File Name="Engine/Binaries/DotNET/Ionic.Zip.Reduced.dll" Hash="a991703deda7721e68adfaded64291bbdda85a12" />
+    <File Name="Engine/Binaries/DotNET/Microsoft/GDK/PartnerCenterTool/PartnerCenterTool.exe" Hash="30dbe9b713174b728ef570d4d06c6106793a24df" IsExecutable="true" />
     <File Name="Engine/Binaries/DotNET/NetworkProfiler.exe" Hash="61141679aaf0234dfe08339cc6cb9f1c48091d01" IsExecutable="true" />
     <File Name="Engine/Binaries/DotNET/OidcToken/linux-x64/OidcToken" Hash="22f51d4b6c4a5835978ec1590e251f93287f27a7" IsExecutable="true" />
     <File Name="Engine/Binaries/DotNET/OidcToken/osx-x64/OidcToken" Hash="70f3fa06c9e434ed28baeaef3409f582c9da61e2" IsExecutable="true" />
@@ -164861,6 +164862,7 @@
     <Blob Hash="30d9d97d9e5573c6ff4db398203b882587a33fe1" Size="2624" PackHash="29e0a958748f2a01122536a18b32cb0bb04678c1" PackOffset="1006205" />
     <Blob Hash="30db2cec2b5e2383c7642bd6291cfe7c861db4bd" Size="156" PackHash="16e421c9204b08586edd8de93b93b19fb10644ea" PackOffset="2012712" />
     <Blob Hash="30db8330fad921df44437a621193ec397cffae3f" Size="5988" PackHash="183725cae128afb174bdad9dc13476898c8dda51" PackOffset="198013" />
+    <Blob Hash="30dbe9b713174b728ef570d4d06c6106793a24df" Size="9728" PackHash="bc364fb00d5321de185edfa79fb39856ed44fad7" PackOffset="8" />
     <Blob Hash="30dd46dd56fd447266bbf15d474c9e915414abe3" Size="234" PackHash="221a36de373fff01ad946287bb1a17ba3f8513b7" PackOffset="2096699" />
     <Blob Hash="30e121fbcc0bb66a15dd5088335cbe9766985eb3" Size="6144" PackHash="89a7fec085eb24730b95a3eedaa7edeca36d3758" PackOffset="2000904" />
     <Blob Hash="30e21b9e8b36d521f4cf33854612722e91fbe299" Size="2300" PackHash="17d175a8af56ea0e3cd2c94bbc88a7ce0d21efe2" PackOffset="113242" />
@@ -248631,6 +248633,7 @@
     <Pack Hash="bc2447c474c2897110f6fb766509689299b8ccc6" Size="2097158" CompressedSize="192746" RemotePath="UnrealEngine-48322403" />
     <Pack Hash="bc29b2eae0cf366a0c5b74ed3611e2ac29636878" Size="2097156" CompressedSize="460579" RemotePath="UnrealEngine-31090618" />
     <Pack Hash="bc2b7f0d4a1c1d6dd290e592ef5b1eafdc33de44" Size="2112935" CompressedSize="2101677" RemotePath="UnrealEngine-41787542" />
+    <Pack Hash="bc364fb00d5321de185edfa79fb39856ed44fad7" Size="9736" CompressedSize="4687" RemotePath="UnrealEngine-50648674" />
     <Pack Hash="bc4215adbb80e0e3ca2c77b5f44aebb3faa31aec" Size="2097135" CompressedSize="504050" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="bc447ec1fbc08f4c8f4b5dbe26f299c6632d2fff" Size="179909832" CompressedSize="82520802" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="bc480d1b158b505973f365de03736ddaa4cfbb7b" Size="160159" CompressedSize="159616" RemotePath="UnrealEngine-25357016" />
