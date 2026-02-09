@@ -4,6 +4,7 @@
 
 #include "Math/Box.h"
 #include "Text3DTypes.h"
+#include "UObject/Object.h"
 #include "Text3DRendererBase.generated.h"
 
 class UText3DComponent;

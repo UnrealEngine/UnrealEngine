@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Text3DTypes.h"
+#include "UObject/Object.h"
 #include "Text3DExtensionBase.generated.h"
 
 class UText3DComponent;
