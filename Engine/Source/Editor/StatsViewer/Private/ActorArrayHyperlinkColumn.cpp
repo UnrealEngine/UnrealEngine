@@ -12,6 +12,7 @@
 #include "IPropertyTableCell.h"
 #include "PropertyPath.h"
 #include "ScopedTransaction.h"
+#include "Selection.h"
 #include "Widgets/Input/SHyperlink.h"
 
 #define LOCTEXT_NAMESPACE "Editor.StatsViewer"
@@ -78,7 +79,8 @@ public:
 			TArray<UObject*> ObjectsToSync;
 
 			const FScopedTransaction Transaction( LOCTEXT("SelectActors", "Statistics Select Actors") );
-			GEditor->SelectNone(false, false);
+			GEditor->GetSelectedActors()->BeginBatchSelectOperation();
+			GEditor->SelectNone(/*bNotify*/false, /*bDeselectBSPSurfs*/true);
 			for(uint32 ElementIndex = 0; ElementIndex < NumElements; ElementIndex++)
 			{
 				TSharedRef<IPropertyHandle> Element = Actors->GetElement(ElementIndex);
@@ -90,7 +92,7 @@ public:
 
 					if (Actor != nullptr)
 					{
-						GEditor->SelectActor(Actor, true, true, true);
+						GEditor->SelectActor(Actor, /*bInSelected*/true, /*bNotify*/false, /*bSelectEvenIfHidden*/true);
 						ActorsToFocus.Add(Actor);
 					}
 					else
@@ -99,6 +101,8 @@ public:
 					}
 				}
 			}
+
+			GEditor->GetSelectedActors()->EndBatchSelectOperation(/*bNotify*/true);
 
 			if(ActorsToFocus.Num() > 0)
 			{
