@@ -704,7 +704,9 @@ struct FMutableStateData
 enum class EMutableFileFlags : uint8
 {
 	None	= 0,
-	HighRes = 1 << 0
+	HighRes = 1 << 0,
+	DoesExist = 1 << 1,
+	DoesExistCached = 1 << 2
 };
 
 
@@ -939,6 +941,7 @@ struct FModelStreamableBulkData
 	/** Map of Hash to Streaming blocks, used to stream a block of data representing a resource from the BulkData */
 	TMap<uint32, FMutableStreamableBlock> ModelStreamables;
 
+	TArray<EMutableFileFlags> BulkDataFlags;
 	TArray<FByteBulkData> StreamableBulkData;
 
 #if WITH_EDITORONLY_DATA

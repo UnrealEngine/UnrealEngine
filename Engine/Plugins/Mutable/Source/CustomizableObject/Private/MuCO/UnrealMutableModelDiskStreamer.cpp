@@ -91,6 +91,8 @@ bool FUnrealMutableModelBulkReader::PrepareStreamingForObject(UCustomizableObjec
 		return true;
 	}
 
+	ModelStreamableBulkData->BulkDataFlags.SetNumZeroed(ModelStreamableBulkData->StreamableBulkData.Num());
+
 	const TSharedPtr<const UE::Mutable::Private::FModel>& Model = CustomizableObject->GetPrivate()->GetModel();
 
 	// Is the object already prepared for streaming?
@@ -248,12 +250,23 @@ bool FUnrealMutableModelBulkReader::DoesBlockExist(const UE::Mutable::Private::F
 	}
 
 #if !WITH_EDITOR
-	if (ensure(PinnedModelStreamableBulkData->StreamableBulkData.IsValidIndex(Block->FileId)))
+	if (ensure(PinnedModelStreamableBulkData->BulkDataFlags.IsValidIndex(Block->FileId)))
 	{	
-		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_Bulk)
+		MUTABLE_CPUPROFILER_SCOPE(FUnrealMutableModelBulkReader::DoesBlockExist_Bulk);
 
-		FByteBulkData& BulkData = PinnedModelStreamableBulkData->StreamableBulkData[Block->FileId];
-		return BulkData.DoesExist();
+		EMutableFileFlags BulkDataFlags = PinnedModelStreamableBulkData->BulkDataFlags[Block->FileId];
+		if (EnumHasAnyFlags(BulkDataFlags, EMutableFileFlags::DoesExistCached))
+		{
+			return EnumHasAnyFlags(BulkDataFlags, EMutableFileFlags::DoesExist);
+		}
+		else
+		{
+			const bool bDoesExist = PinnedModelStreamableBulkData->StreamableBulkData[Block->FileId].DoesExist();
+			EnumAddFlags(BulkDataFlags, bDoesExist ? EMutableFileFlags::DoesExist : EMutableFileFlags::None);
+			EnumAddFlags(BulkDataFlags, EMutableFileFlags::DoesExistCached);
+			PinnedModelStreamableBulkData->BulkDataFlags[Block->FileId] = BulkDataFlags;
+			return bDoesExist;
+		}
 	}
 	else
 	{
