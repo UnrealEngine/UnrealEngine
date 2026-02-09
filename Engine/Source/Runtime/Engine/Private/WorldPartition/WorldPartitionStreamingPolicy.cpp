@@ -255,7 +255,7 @@ const TSet<FName>& UWorldPartitionStreamingPolicy::GetServerDisallowedStreamingO
 				{
 					if (const UDataLayerInstance* DataLayerInstance = DataLayerManager->GetDataLayerInstanceFromAssetName(FName(DataLayerAssetName)))
 					{
-						ServerDisallowStreamingOutDataLayers.Add(DataLayerInstance->GetDataLayerFName());
+						ServerDisallowStreamingOutDataLayers.Add(DataLayerInstance->GetFName());
 					}
 				}
 			}

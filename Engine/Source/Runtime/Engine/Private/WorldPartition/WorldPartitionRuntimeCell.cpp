@@ -99,12 +99,12 @@ void UWorldPartitionRuntimeCell::SetDataLayers(const TArray<const UDataLayerInst
 			return false;
 		}
 
-		return A->GetDataLayerFName().ToString() < B->GetDataLayerFName().ToString();
+		return A->GetFName().ToString() < B->GetFName().ToString();
 	});
 
 	TArray<FName> SortedDataLayerInstanceNames;
 	bool bIsFirstDataLayerExternal = false;
-	Algo::Transform(SortedDataLayerInstances, SortedDataLayerInstanceNames, [](const UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->GetDataLayerFName(); });
+	Algo::Transform(SortedDataLayerInstances, SortedDataLayerInstanceNames, [](const UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->GetFName(); });
 	if (SortedDataLayerInstances.Num() > 0)
 	{
 		if (const UExternalDataLayerInstance* ExternalDataLayerInstance = Cast<UExternalDataLayerInstance>(SortedDataLayerInstances[0]))
@@ -189,7 +189,7 @@ bool UWorldPartitionRuntimeCell::HasContentBundle() const
 
 bool UWorldPartitionRuntimeCell::ContainsDataLayer(const UDataLayerInstance* DataLayerInstance) const
 {
-	return GetDataLayersInline().Contains(DataLayerInstance->GetDataLayerFName());
+	return GetDataLayersInline().Contains(DataLayerInstance->GetFName());
 }
 
 FName UWorldPartitionRuntimeCell::GetLevelPackageName() const

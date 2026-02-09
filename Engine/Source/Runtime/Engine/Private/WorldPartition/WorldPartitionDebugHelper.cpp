@@ -70,7 +70,7 @@ FAutoConsoleCommand FWorldPartitionDebugHelper::DebugFilterByDataLayerCommand(
 							TArray<UDataLayerInstance*> DataLayerInstances = DataLayerManager->ConvertArgsToDataLayers(InArgs);
 							for (UDataLayerInstance* DataLayerInstance : DataLayerInstances)
 							{
-								DebugDataLayerFilter.Add(DataLayerInstance->GetDataLayerFName());
+								DebugDataLayerFilter.Add(DataLayerInstance->GetFName());
 							}
 						}
 						return true;

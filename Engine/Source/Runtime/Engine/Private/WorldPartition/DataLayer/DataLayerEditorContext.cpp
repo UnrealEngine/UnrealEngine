@@ -23,7 +23,7 @@ FDataLayerEditorContext::FDataLayerEditorContext(UWorld* InWorld, const TArray<F
 	{
 		if (const UDataLayerInstance* DataLayerInstance = DataLayerManager->GetDataLayerInstance(DataLayerInstanceName))
 		{
-			DataLayerInstances.AddUnique(DataLayerInstance->GetDataLayerFName());
+			DataLayerInstances.AddUnique(DataLayerInstance->GetFName());
 		}
 	}
 

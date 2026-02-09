@@ -88,7 +88,7 @@ FDataLayerInstanceNames FDataLayerUtils::ResolveDataLayerInstanceNames(const UDa
 
 		if (Instance)
 		{
-			ResolvedDLINames.Add(Instance->GetDataLayerFName());
+			ResolvedDLINames.Add(Instance->GetFName());
 		}
 		else
 		{

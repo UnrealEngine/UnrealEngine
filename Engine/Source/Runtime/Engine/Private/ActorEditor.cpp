@@ -1819,7 +1819,7 @@ TArray<FName> AActor::GetDataLayerInstanceNames() const
 	DataLayerInstanceNames.Reserve(DataLayerInstances.Num());
 	for (const UDataLayerInstance* DataLayerInstance : DataLayerInstances)
 	{
-		DataLayerInstanceNames.Add(DataLayerInstance->GetDataLayerFName());
+		DataLayerInstanceNames.Add(DataLayerInstance->GetFName());
 	}
 	return DataLayerInstanceNames;
 }

@@ -8,6 +8,7 @@
 #include "UObject/Object.h"
 #include "Math/Color.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
+#include "WorldPartition/DataLayer/DataLayerUtils.h"
 
 #include "DeprecatedDataLayer.generated.h"
 
@@ -53,7 +54,6 @@ struct FActorDataLayer
 	}
 };
 
-static_assert(DATALAYER_TO_INSTANCE_RUNTIME_CONVERSION_ENABLED, "UDEPRECATED_DataLayer class is deprecated and needs to be deleted.");
 class UE_DEPRECATED(all, "Use UDataLayerInstance & UDataLayerAsset to create DataLayers") UDEPRECATED_DataLayer;
 
 UCLASS(Config = Engine, PerObjectConfig, Within = WorldDataLayers, BlueprintType, Deprecated, MinimalAPI)
@@ -141,4 +141,98 @@ private:
 
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use UDataLayerInstance & UDataLayerAsset to create DataLayers"))
 	TArray<TObjectPtr<UDEPRECATED_DataLayer>> Children_DEPRECATED;
+};
+
+class UE_DEPRECATED(all, "Only for use by the conversion commandlet") UDeprecatedDataLayerInstance;
+
+UCLASS(Config = Engine, PerObjectConfig, Within = WorldDataLayers, AutoCollapseCategories = ("Data Layer|Advanced"), AutoExpandCategories = ("Data Layer|Editor", "Data Layer|Advanced|Runtime"), MinimalAPI)
+class UDeprecatedDataLayerInstance final : public UDataLayerInstance
+{
+	GENERATED_BODY()
+
+
+#if WITH_EDITOR
+	//~ Begin UObject Interface
+	virtual void PostLoad() override
+	{
+		if (DebugColor == FColor::Black)
+		{
+			DebugColor = FColor::MakeRandomSeededColor(GetTypeHash(GetFName().ToString()));
+		}
+
+		Super::PostLoad();
+	}
+	//~ End UObject Interface
+#endif
+
+public:
+	UDeprecatedDataLayerInstance()
+	: DataLayerType(EDataLayerType::Editor)
+	{}
+
+#if WITH_EDITOR
+	static FName MakeName()
+	{
+		return FName(FString::Format(TEXT("DataLayer_{0}"), { FGuid::NewGuid().ToString() }));
+	}
+	void OnCreated()
+	{
+		Modify(/*bAlwaysMarkDirty*/false);
+
+		FDataLayerUtils::SetDataLayerShortName(this, TEXT("DataLayer"));
+
+		DeprecatedDataLayerFName = TEXT("");
+
+		DebugColor = FColor::MakeRandomSeededColor(GetTypeHash(GetFName().ToString()));
+	}
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FActorDataLayer GetActorDataLayer() const
+	{
+		return FActorDataLayer(GetFName());
+	}
+
+	static FName MakeName(const class UDEPRECATED_DataLayer* DeprecatedDataLayer) { return FName{}; }
+
+	void OnCreated(const class UDEPRECATED_DataLayer* DeprecatedDataLayer) {}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+	
+	FName GetDataLayerLabel() const { return Label; }
+
+private:
+#if WITH_EDITOR
+	//~ Begin UDataLayerInstance Interface
+	virtual bool PerformAddActor(AActor* InActor) const override { return false; }
+	virtual bool PerformRemoveActor(AActor* InActor) const override { return false; }
+	virtual bool CanEditDataLayerShortName() const override { return true; }
+	virtual void PerformSetDataLayerShortName(const FString& InNewShortName) { Label = *InNewShortName; }
+	//~ Endif UDataLayerInstance Interface
+#endif
+
+	//~ Begin UDataLayerInstance Interface
+	FName GetDataLayerFName() const { return !DeprecatedDataLayerFName.IsNone() ? DeprecatedDataLayerFName : GetFName(); }
+	virtual EDataLayerType GetType() const override { return DataLayerType; }
+	virtual bool IsRuntime() const override { return DataLayerType == EDataLayerType::Runtime; }
+	virtual FColor GetDebugColor() const override { return DebugColor; }
+	virtual FString GetDataLayerShortName() const override { return Label.ToString(); }
+	virtual FString GetDataLayerFullName() const override { return TEXT("Deprecated_") + Label.ToString(); }
+	//~ End UDataLayerInstance Interface
+
+private:
+	UPROPERTY()
+	FName Label;
+
+	UPROPERTY()
+	FName DeprecatedDataLayerFName;
+
+	UPROPERTY(Category = "Data Layer", EditAnywhere)
+	EDataLayerType DataLayerType;
+
+	UPROPERTY(Category = "Data Layer|Runtime", EditAnywhere, meta = (EditConditionHides, EditCondition = "DataLayerType == EDataLayerType::Runtime"))
+	FColor DebugColor;
+
+	friend class AWorldDataLayers;
+	friend class UDataLayerConversionInfo;
+	friend class UDataLayerToAssetCommandletContext;
+	friend class UDataLayerToAssetCommandlet;
 };

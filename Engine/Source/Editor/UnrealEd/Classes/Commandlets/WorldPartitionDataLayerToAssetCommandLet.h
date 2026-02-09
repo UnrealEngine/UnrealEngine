@@ -12,7 +12,6 @@
 #include "PackageSourceControlHelper.h"
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
-#include "WorldPartition/DataLayer/DeprecatedDataLayerInstance.h"
 #include "WorldPartition/DataLayer/Deprecated/DeprecatedDataLayer.h"
 
 #include "WorldPartitionDataLayerToAssetCommandLet.generated.h"
@@ -72,11 +71,15 @@ public:
 	TArray<TWeakObjectPtr<UDataLayerConversionInfo>> const& GetPreviousConversions() const { return PreviousConversionsInfo; }
 	const TWeakObjectPtr<UDataLayerConversionInfo>& GetCurrentConversion() const { return CurrentConvertingInfo; }
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	void SetDataLayerToConvert(const UDeprecatedDataLayerInstance* InDataLayerToConvert);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void SetDataLayerInstance(UDataLayerInstanceWithAsset* InDataLayerInstance);
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	TObjectPtr<const UDeprecatedDataLayerInstance> DataLayerToConvert;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY()
 	TObjectPtr<UDataLayerAsset> DataLayerAsset;
@@ -101,7 +104,9 @@ public:
 	const TArray<TObjectPtr<UDataLayerConversionInfo>>& GetDataLayerConversionInfos() const { return DataLayerConversionInfo; }
 	const TArray<TWeakObjectPtr<UDataLayerConversionInfo>>& GetConvertingDataLayerConversionInfo() const { return ConvertingDataLayerInfo; }
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UDataLayerConversionInfo* GetDataLayerConversionInfo(const UDeprecatedDataLayerInstance* DataLayer) const;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UDataLayerConversionInfo* GetDataLayerConversionInfo(const UDataLayerAsset* DataLayerAsset) const;
 	UDataLayerConversionInfo* GetDataLayerConversionInfo(const UDataLayerInstanceWithAsset* DataLayerInstance) const;
 
@@ -110,7 +115,9 @@ public:
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UDataLayerConversionInfo* StoreExistingDataLayer(FAssetData& AssetData);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UDataLayerConversionInfo* StoreDataLayerAssetConversion(const UDeprecatedDataLayerInstance* DataLayerToConvert, UDataLayerAsset* NewDataLayerAsset);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UDataLayerConversionInfo* StoreDataLayerInstanceConversion(const UDataLayerAsset* DataLayerAsset, UDataLayerInstanceWithAsset* NewDataLayerInstance);
 	
 	bool SetPreviousConversions(UDataLayerConversionInfo* CurrentConversion, TArray<TWeakObjectPtr<UDataLayerConversionInfo>>&& PreviousConversions);
@@ -154,7 +161,9 @@ private:
 	UNREALED_API bool InitializeFromCommandLine(TArray<FString>& Tokens, TArray<FString> const& Switches, TMap<FString, FString> const& Params);
 
 	UNREALED_API bool BuildConversionInfos(TStrongObjectPtr<UDataLayerToAssetCommandletContext>& CommandletContext, FPackageSourceControlHelper& PackageHelper);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UNREALED_API bool CreateConversionFromDataLayer(TStrongObjectPtr<UDataLayerToAssetCommandletContext>& CommandletContext, const UDeprecatedDataLayerInstance* DataLayer, FPackageSourceControlHelper& PackageHelper);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UNREALED_API TObjectPtr<UDataLayerAsset> GetOrCreateDataLayerAssetForConversion(TStrongObjectPtr<UDataLayerToAssetCommandletContext>& CommandletContext, FName DataLayerName);
 
 	UNREALED_API bool ResolvePreviousConversionsToCurrent(TStrongObjectPtr<UDataLayerToAssetCommandletContext>& CommandletContext);

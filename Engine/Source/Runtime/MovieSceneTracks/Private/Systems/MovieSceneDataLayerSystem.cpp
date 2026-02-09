@@ -306,7 +306,7 @@ EDataLayerUpdateFlags FDesiredLayerStates::Apply(FPreAnimatedDataLayerStorage* P
 		FWorldPartitionStreamingQuerySource QuerySource;
 		QuerySource.bDataLayersOnly = true;
 		QuerySource.bSpatialQuery = false; // @todo_ow: how would we support spatial query from sequencer?
-		QuerySource.DataLayers.Add(DataLayer->GetDataLayerFName());
+		QuerySource.DataLayers.Add(DataLayer->GetFName());
 
 		UWorldPartition* WorldPartition = DataLayer->GetOuterWorld()->GetWorldPartition();
 		return WorldPartition->IsStreamingCompleted(QueryState, { QuerySource }, bExactState);

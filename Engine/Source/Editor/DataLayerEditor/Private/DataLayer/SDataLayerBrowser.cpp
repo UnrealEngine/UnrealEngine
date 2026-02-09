@@ -88,7 +88,7 @@ void SDataLayerBrowser::Construct(const FArguments& InArgs)
 		{
 			if (const UDataLayerInstance* DataLayerInstance = DataLayerItem->GetDataLayer())
 			{
-				return DataLayerInstance->GetDataLayerFName().ToString();
+				return DataLayerInstance->GetFName().ToString();
 			}
 		}
 		else if (const FDataLayerActorTreeItem* DataLayerActorTreeItem = Item.CastTo<FDataLayerActorTreeItem>())

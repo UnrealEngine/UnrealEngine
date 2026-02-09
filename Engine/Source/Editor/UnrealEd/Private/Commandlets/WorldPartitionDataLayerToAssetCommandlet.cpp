@@ -22,6 +22,7 @@
 
 DEFINE_LOG_CATEGORY(LogDataLayerToAssetCommandlet);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UDataLayerConversionInfo::SetDataLayerToConvert(const UDeprecatedDataLayerInstance* InDataLayerToConvert)
 {
 	DataLayerToConvert = InDataLayerToConvert;
@@ -29,6 +30,7 @@ void UDataLayerConversionInfo::SetDataLayerToConvert(const UDeprecatedDataLayerI
 	DataLayerAsset->DataLayerType = DataLayerToConvert->GetType();
 	DataLayerAsset->DebugColor = DataLayerToConvert->GetDebugColor();
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UDataLayerConversionInfo::SetDataLayerInstance(UDataLayerInstanceWithAsset* InDataLayerInstance)
 {
@@ -56,11 +58,13 @@ UDataLayerToAssetCommandletContext::UDataLayerToAssetCommandletContext(const FOb
 
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UDataLayerConversionInfo* UDataLayerToAssetCommandletContext::GetDataLayerConversionInfo(const UDeprecatedDataLayerInstance* DataLayer) const
 {
 	const TObjectPtr<UDataLayerConversionInfo>* Entry = DataLayerConversionInfo.FindByPredicate([&DataLayer](const TObjectPtr<UDataLayerConversionInfo>& Other) { return DataLayer == Other->DataLayerToConvert; });
 	return Entry != nullptr ? Entry->Get() : nullptr;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 UDataLayerConversionInfo* UDataLayerToAssetCommandletContext::GetDataLayerConversionInfo(const UDataLayerAsset* DataLayerAsset) const
 {
@@ -96,6 +100,7 @@ UDataLayerConversionInfo* UDataLayerToAssetCommandletContext::StoreExistingDataL
 	return DataLayerConversionInfo.Add_GetRef(ConversionInfo).Get();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UDataLayerConversionInfo* UDataLayerToAssetCommandletContext::StoreDataLayerAssetConversion(const UDeprecatedDataLayerInstance* DataLayerToConvert, UDataLayerAsset* NewDataLayerAsset)
 {
 	if (UDataLayerConversionInfo* ConversionInfo = GetDataLayerConversionInfo(DataLayerToConvert))
@@ -128,13 +133,14 @@ UDataLayerConversionInfo* UDataLayerToAssetCommandletContext::StoreDataLayerAsse
 		*ConversionInfo->DataLayerAsset->GetFullName(), *ConversionInfo->DataLayerToConvert->GetDataLayerShortName());
 	return ConvertingDataLayerInfo.Add_GetRef(ConversionInfo).Get();
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 UDataLayerConversionInfo* UDataLayerToAssetCommandletContext::StoreDataLayerInstanceConversion(const UDataLayerAsset* DataLayerAsset, UDataLayerInstanceWithAsset* NewDataLayerInstance)
 {
 	if (UDataLayerConversionInfo* ConversionInfo = GetDataLayerConversionInfo(NewDataLayerInstance))
 	{
 		UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Failed to assign asset %s to data layer instance %s. The instance is already associated to asset %s."),
-			*DataLayerAsset->GetFullName(), *NewDataLayerInstance->GetDataLayerFName().ToString(), *ConversionInfo->DataLayerAsset->GetFullName());
+			*DataLayerAsset->GetFullName(), *NewDataLayerInstance->GetFName().ToString(), *ConversionInfo->DataLayerAsset->GetFullName());
 		return nullptr;
 	}
 
@@ -144,12 +150,12 @@ UDataLayerConversionInfo* UDataLayerToAssetCommandletContext::StoreDataLayerInst
 		ConversionInfo->SetDataLayerInstance(NewDataLayerInstance);
 
 		UE_LOG(LogDataLayerToAssetCommandlet, Log, TEXT("Data Layer Instance %s is associated to Data Layer Asset %s for conversion"),
-			*ConversionInfo->DataLayerInstance->GetDataLayerFName().ToString(), *ConversionInfo->DataLayerAsset->GetFullName());
+			*ConversionInfo->DataLayerInstance->GetFName().ToString(), *ConversionInfo->DataLayerAsset->GetFullName());
 		return ConversionInfo;
 	}
 
 	UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Failed to assign asset %s to data layer instance %s. The asset was not retrieved in conversion data."),
-		*DataLayerAsset->GetFullName(), *NewDataLayerInstance->GetDataLayerFName().ToString());
+		*DataLayerAsset->GetFullName(), *NewDataLayerInstance->GetFName().ToString());
 	return nullptr;
 }
 
@@ -220,14 +226,14 @@ void UDataLayerToAssetCommandletContext::LogConversionInfos() const
 				});
 			}
 			
-
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			UE_LOG(LogDataLayerToAssetCommandlet, Verbose, TEXT("[Conversion Info] Data Layer %s\t\tData Layer Asset: %s\t\t\t\t\t\tData Layer Instance: %s\t\tConverting By: %s\t\t\t\t\t\tConflicting Previous Conversion: %s"),
 				info->DataLayerToConvert != nullptr ? *info->DataLayerToConvert->GetDataLayerShortName() : TEXT("None"),
 				info->DataLayerAsset != nullptr ? *info->DataLayerAsset->GetFullName() : TEXT("None"),
-				info->DataLayerInstance != nullptr ? *info->DataLayerInstance->GetDataLayerFName().ToString() : TEXT("None"),
+				info->DataLayerInstance != nullptr ? *info->DataLayerInstance->GetFName().ToString() : TEXT("None"),
 				info->CurrentConvertingInfo != nullptr ? *info->CurrentConvertingInfo->DataLayerAsset->GetFullName() : TEXT("None"),
 				*ConflictingConversionString);
-
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 }
@@ -373,6 +379,7 @@ bool UDataLayerToAssetCommandlet::BuildConversionInfos(TStrongObjectPtr<UDataLay
 	uint32 ErrorCount = 0;
 	for (const UDataLayerInstance* DataLayerInstance : WorldDataLayers->DataLayerInstances)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (const UDeprecatedDataLayerInstance* DataLayerToConvert = Cast<UDeprecatedDataLayerInstance>(DataLayerInstance))
 		{
 			if (!CreateConversionFromDataLayer(CommandletContext, DataLayerToConvert, PackageHelper))
@@ -380,11 +387,13 @@ bool UDataLayerToAssetCommandlet::BuildConversionInfos(TStrongObjectPtr<UDataLay
 				ErrorCount++;
 			}
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	return ErrorCount == 0;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UDataLayerToAssetCommandlet::CreateConversionFromDataLayer(TStrongObjectPtr<UDataLayerToAssetCommandletContext>& CommandletContext, const UDeprecatedDataLayerInstance* DataLayer, FPackageSourceControlHelper &PackageHelper)
 {
 	if(TObjectPtr<UDataLayerAsset> DataLayerAsset = GetOrCreateDataLayerAssetForConversion(CommandletContext, FName(DataLayer->GetDataLayerShortName())))
@@ -402,6 +411,7 @@ bool UDataLayerToAssetCommandlet::CreateConversionFromDataLayer(TStrongObjectPtr
 	
 	return false;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TObjectPtr<UDataLayerAsset> UDataLayerToAssetCommandlet::GetOrCreateDataLayerAssetForConversion(TStrongObjectPtr<UDataLayerToAssetCommandletContext>& CommandletContext, FName DataLayerAssetName)
 {
@@ -609,7 +619,7 @@ bool UDataLayerToAssetCommandlet::CreateDataLayerInstances(TStrongObjectPtr<UDat
 		{
 			UDataLayerInstanceWithAsset* DataLayerInstance = WorldDataLayers->CreateDataLayer<UDataLayerInstanceWithAsset>(ConvertingInfo->DataLayerAsset);
 			UE_LOG(LogDataLayerToAssetCommandlet, Log, TEXT("Created new Data Layer Instance %s"),
-				*DataLayerInstance->GetDataLayerFName().ToString());
+				*DataLayerInstance->GetFName().ToString());
 
 			CommandletContext->StoreDataLayerInstanceConversion(ConvertingInfo->DataLayerAsset, DataLayerInstance);
 		}
@@ -652,7 +662,7 @@ bool UDataLayerToAssetCommandlet::RebuildDataLayerHierarchies(TStrongObjectPtr<U
 			continue;
 		}
 
-		
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const UDeprecatedDataLayerInstance* DeprecatedParent = Cast<UDeprecatedDataLayerInstance>(OldParent);
 		if (DeprecatedParent == nullptr)
 		{
@@ -687,7 +697,7 @@ bool UDataLayerToAssetCommandlet::RebuildDataLayerHierarchies(TStrongObjectPtr<U
 				*DeprecatedParent->GetDataLayerFullName(), *Child->GetDataLayerShortName());
 			ErrorCount++;
 		}
-
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	return ErrorCount == 0;
@@ -727,13 +737,14 @@ bool UDataLayerToAssetCommandlet::CommitConversion(TStrongObjectPtr<UDataLayerTo
 	AWorldDataLayers* WorldDataLayers = MainWorld->GetWorldDataLayers();
 	for (const TWeakObjectPtr<UDataLayerConversionInfo>& ConversionInfo : CommandletContext->GetConvertingDataLayerConversionInfo())
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (ConversionInfo->DataLayerToConvert != nullptr)
 		{
 			// Remove directly from DataLayerInstances as RemoveDataLayer method also cleans DeprecatedDataLayerNameToDataLayerInstance which is used for runtime conversion
 			if (WorldDataLayers->DataLayerInstances.Remove(ConversionInfo->DataLayerToConvert))
 			{
 				UE_LOG(LogDataLayerToAssetCommandlet, Log, TEXT("Deleted old data layer %s, it is now converted to Data Layer Asset %s and Data Layer Instance %s"),
-					*ConversionInfo->DataLayerToConvert->GetDataLayerShortName(), *ConversionInfo->DataLayerAsset->GetFullName(), *ConversionInfo->DataLayerInstance->GetDataLayerFName().ToString());
+					*ConversionInfo->DataLayerToConvert->GetDataLayerShortName(), *ConversionInfo->DataLayerAsset->GetFullName(), *ConversionInfo->DataLayerInstance->GetFName().ToString());
 			}
 			else
 			{
@@ -742,6 +753,7 @@ bool UDataLayerToAssetCommandlet::CommitConversion(TStrongObjectPtr<UDataLayerTo
 				ErrorCount++;
 			}
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	if (ErrorCount == 0 && bPerformSavePackages)

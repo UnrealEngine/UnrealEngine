@@ -424,7 +424,7 @@ void UWorldPartitionChangelistValidator::OnInvalidReferenceDataLayerAsset(const 
 	if (bSubmittingWorldDataLayers)
 	{
 		FText CurrentError = FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.InvalidDataLayerAsset", "Data layer {0} has no data layer asset."),
-			FText::FromName(DataLayerInstance->GetDataLayerFName()));
+			FText::FromName(DataLayerInstance->GetFName()));
 
 		AssetFails(CurrentAsset, CurrentError);
 	}
@@ -435,7 +435,7 @@ void UWorldPartitionChangelistValidator::OnInvalidDataLayerAssetType(const UData
 	if (bSubmittingWorldDataLayers)
 	{
 		FText CurrentError = FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.InvalidDataLayerAssetAsset", "Data layer {0} is not compatible with Data Layer Asset {1} type {2}."),
-			FText::FromName(DataLayerInstance->GetDataLayerFName()), FText::FromName(DataLayerAsset->GetFName()), FText::FromName(DataLayerAsset->GetClass()->GetFName()));
+			FText::FromName(DataLayerInstance->GetFName()), FText::FromName(DataLayerAsset->GetFName()), FText::FromName(DataLayerAsset->GetClass()->GetFName()));
 
 		AssetFails(CurrentAsset, CurrentError);
 	}
@@ -493,8 +493,8 @@ void UWorldPartitionChangelistValidator::OnDataLayerAssetConflict(const UDataLay
 		|| bSubmittingWorldDataLayers)
 	{
 		FText CurrentError = FText::Format(LOCTEXT("DataValidation.Changelist.WorldPartition.DataLayerAssetConflict", "Data layer instance {0} and data layer instance {1} are both referencing data layer asset {2}."),
-			FText::FromName(DataLayerInstance->GetDataLayerFName()),
-			FText::FromName(ConflictingDataLayerInstance->GetDataLayerFName()),
+			FText::FromName(DataLayerInstance->GetFName()),
+			FText::FromName(ConflictingDataLayerInstance->GetFName()),
 			FText::FromString(DataLayerInstance->GetAsset()->GetFullName()));
 
 		AssetFails(CurrentAsset, CurrentError);

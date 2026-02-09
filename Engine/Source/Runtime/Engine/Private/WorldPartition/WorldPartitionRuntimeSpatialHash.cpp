@@ -834,7 +834,7 @@ static TMap<FName, FColor> GetDataLayerDebugColors2(const UWorldPartition* InWor
 	{
 		DataLayerManager->ForEachDataLayerInstance([&DebugColors](UDataLayerInstance* DataLayerInstance)
 		{
-			DebugColors.Add(DataLayerInstance->GetDataLayerFName(), DataLayerInstance->GetDebugColor());
+			DebugColors.Add(DataLayerInstance->GetFName(), DataLayerInstance->GetDebugColor());
 			return true;
 		});
 	}

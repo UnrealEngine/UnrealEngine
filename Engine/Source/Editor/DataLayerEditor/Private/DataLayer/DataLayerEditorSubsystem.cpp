@@ -1287,7 +1287,7 @@ void UDataLayerEditorSubsystem::SetActorsPinStateInDataLayers(const TArray<UData
 	if (UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr)
 	{
 		TSet<FName> DataLayerInstanceNames;
-		Algo::TransformIf(DataLayerInstances, DataLayerInstanceNames, [](UDataLayerInstance* DataLayerInstance) { return !!DataLayerInstance; }, [](UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->GetDataLayerFName(); });
+		Algo::TransformIf(DataLayerInstances, DataLayerInstanceNames, [](UDataLayerInstance* DataLayerInstance) { return !!DataLayerInstance; }, [](UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->GetFName(); });
 
 		if (DataLayerInstanceNames.Num())
 		{

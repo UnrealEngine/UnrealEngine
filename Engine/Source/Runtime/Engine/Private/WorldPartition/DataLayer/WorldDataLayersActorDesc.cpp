@@ -202,8 +202,8 @@ FDataLayerInstanceDesc::FDataLayerInstanceDesc()
 
 void FDataLayerInstanceDesc::Init(UDataLayerInstance* InDataLayerInstance)
 {
-	Name = InDataLayerInstance->GetDataLayerFName();
-	ParentName = InDataLayerInstance->GetParent() ? InDataLayerInstance->GetParent()->GetDataLayerFName() : NAME_None;
+	Name = InDataLayerInstance->GetFName();
+	ParentName = InDataLayerInstance->GetParent() ? InDataLayerInstance->GetParent()->GetFName() : NAME_None;
 	const UDataLayerInstanceWithAsset* DataLayerWithAsset = Cast<UDataLayerInstanceWithAsset>(InDataLayerInstance);
 	const UDataLayerAsset* DataLayerAsset = InDataLayerInstance->GetAsset();
 	bIsUsingAsset = InDataLayerInstance->Implements<UDataLayerInstanceWithAsset>() || (DataLayerAsset != nullptr);

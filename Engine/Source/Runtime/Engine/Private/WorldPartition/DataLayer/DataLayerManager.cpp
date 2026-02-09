@@ -511,7 +511,7 @@ void UDataLayerManager::DrawDataLayersStatus(UCanvas* Canvas, FVector2D& Offset)
 	{
 		if (DataLayerInstance->IsRuntime())
 		{
-			const FName DataLayerName = DataLayerInstance->GetDataLayerFName();
+			const FName DataLayerName = DataLayerInstance->GetFName();
 			if (!LoadedDataLayers.Contains(DataLayerName) && !ActiveDataLayers.Contains(DataLayerName))
 			{
 				UnloadedDataLayers.Add(DataLayerName);
@@ -558,11 +558,11 @@ void UDataLayerManager::DrawDataLayersStatus(UCanvas* Canvas, FVector2D& Offset)
 				FWorldPartitionStreamingQuerySource QuerySource;
 				QuerySource.bDataLayersOnly = true;
 				QuerySource.bSpatialQuery = false;
-				QuerySource.DataLayers.Add(InDataLayerInstance->GetDataLayerFName());
+				QuerySource.DataLayers.Add(InDataLayerInstance->GetFName());
 				return WorldPartitionSubsystem->IsStreamingCompleted(InTargetState, { QuerySource }, true);
 			};
 
-			const EWorldPartitionRuntimeCellState TargetState = ActiveDataLayers.Contains(DataLayerInstance->GetDataLayerFName()) ? EWorldPartitionRuntimeCellState::Activated : EWorldPartitionRuntimeCellState::Loaded;
+			const EWorldPartitionRuntimeCellState TargetState = ActiveDataLayers.Contains(DataLayerInstance->GetFName()) ? EWorldPartitionRuntimeCellState::Activated : EWorldPartitionRuntimeCellState::Loaded;
 
 			if (!DataLayerLoadTime)
 			{
@@ -820,7 +820,7 @@ uint32 UDataLayerManager::GetDataLayerEditorContextHash() const
 	TArray<FName> DataLayerInstanceNames;
 	for (UDataLayerInstance* DataLayerInstance : GetActorEditorContextDataLayers())
 	{
-		DataLayerInstanceNames.Add(DataLayerInstance->GetDataLayerFName());
+		DataLayerInstanceNames.Add(DataLayerInstance->GetFName());
 	}
 	return FDataLayerEditorContext(GetWorld(), DataLayerInstanceNames).GetHash();
 }
