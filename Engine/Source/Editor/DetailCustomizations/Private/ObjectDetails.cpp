@@ -95,6 +95,12 @@ void FObjectDetails::AddCallInEditorMethods(IDetailLayoutBuilder& DetailBuilder)
 	DetailBuilder.GetObjectsBeingCustomized(/*out*/ SelectedObjectsList);
 	SelectedObjectsList.RemoveAllSwap([](TWeakObjectPtr<UObject> ObjPtr) { UObject* Obj = ObjPtr.Get(); return (Obj == nullptr) || Obj->HasAnyFlags(RF_ArchetypeObject); });
 
+	// Don't show CallInEditor buttons if there are no valid execution contexts (e.g. in Blueprint Editor)
+	if (SelectedObjectsList.IsEmpty())
+	{
+		return;
+	}
+
 	TArray<UFunction*> CallInEditorFunctions;
 	PropertyCustomizationHelpers::GetCallInEditorFunctionsForClass(
 		DetailBuilder.GetBaseClass(),
