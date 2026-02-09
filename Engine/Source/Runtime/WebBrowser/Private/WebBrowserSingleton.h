@@ -164,12 +164,6 @@ public:
 	virtual bool Tick(float DeltaTime) override;
 
 #if WITH_CEF3
-	/** Returns the time in seconds that an external caller should wait after previous tick, before externally calling Tick(). */
-	WEBBROWSER_API float GetExternalTickCallWaitSeconds() const;
-
-	/** Returns the time of the most recent call to Tick(). */
-	WEBBROWSER_API double GetPreviousTickTimeSeconds() const;
-
 	/** Return true if this URL will support adding an Authorization header to it */
 	bool URLRequestAllowsCredentials(const FString& URL);
 #endif
@@ -227,12 +221,6 @@ private:
 	/** Reference to UWebBrowser's translucent material*/
 	TSoftObjectPtr<UMaterialInterface> DefaultTranslucentMaterial;
 #endif
-
-	/* Time when our Tick() was last called. */
-	double PreviousTickTimeSeconds = 0.0;
-	
-	/** How long an external caller of our Tick() function should wait, after the previous tick time, before calling our Tick(). */ 
-	float ExternalTickCallWaitSeconds = 0.0;
 };
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

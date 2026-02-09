@@ -244,6 +244,10 @@ enum KeyboardCode {
 #endif
 
 #define UE_CEF_HAS_RESIZE_BUG (CEF_VERSION_MAJOR >= 128)
+// CEF is usually 1-2 frames behind our current viewport size when drag-resizing,
+// this value gives it just enough time to send a correctly-sized frame without us forcing a resize
+// (which invalidates a bunch of things on the CEF side)
+#define MIN_FRAMES_FOR_CEF_RESIZE 3
 
 namespace {
 	// Private helper class to post a callback to GetSource.
@@ -398,7 +402,6 @@ FCEFWebBrowserWindow::FCEFWebBrowserWindow(CefRefPtr<CefBrowser> InBrowser, CefR
 	, bIsDisabled(false)
 	, bIsHidden(false)
 	, bTickedLastFrame(true)
-	, bNeedsResize(false)
 	, bDraggingWindow(false)
 	, PreviousKeyDownEvent()
 	, PreviousKeyUpEvent()
@@ -423,6 +426,9 @@ FCEFWebBrowserWindow::FCEFWebBrowserWindow(CefRefPtr<CefBrowser> InBrowser, CefR
 #if PLATFORM_WINDOWS || PLATFORM_MAC
 	, bInDirectHwndMode(false)
 #endif
+	, bHasCorrectNativeCefBuffer(true)
+	, bViewportResizePending(false)
+	, NumFramesSinceViewportResize(0)
 {
 	check(InBrowser.get() != nullptr);
 	check(!bUsingAcceleratedPaint || CanSupportAcceleratedPaint()); // make sure if accelerated paint is selected we can support it
@@ -634,9 +640,9 @@ void FCEFWebBrowserWindow::SetViewportSize(FIntPoint WindowSize, FIntPoint Windo
 	// Ignore sizes that can't be seen as it forces CEF to re-render whole image
 	if ((WindowSize.X > 0 && WindowSize.Y > 0 && ViewportSize != WindowSize) || WindowDPIScaleFactor != ViewportDPIScaleFactor)
 	{
-		bool bFirstSize = ViewportSize == FIntPoint::ZeroValue;
 		ViewportSize = WindowSize;
 		ViewportDPIScaleFactor = WindowDPIScaleFactor;
+		FIntPoint WindowSizeScaled = (FVector2D(WindowSize) * WindowDPIScaleFactor).IntPoint();
 
 		if (IsValid())
 		{
@@ -651,8 +657,6 @@ void FCEFWebBrowserWindow::SetViewportSize(FIntPoint WindowSize, FIntPoint Windo
 				{
 					::GetWindowRect(Parent, &ParentRect);
 				}
-
-				FIntPoint WindowSizeScaled = (FVector2D(WindowSize) * WindowDPIScaleFactor).IntPoint();
 
 				::SetWindowPos(NativeHandle, 0, WindowPos.X - ParentRect.left, WindowPos.Y - ParentRect.top, WindowSizeScaled.X, WindowSizeScaled.Y, 0);
 			}
@@ -674,14 +678,13 @@ void FCEFWebBrowserWindow::SetViewportSize(FIntPoint WindowSize, FIntPoint Windo
 				}
 			}
 #endif
+			bHasCorrectNativeCefBuffer = false;
+			NumFramesSinceViewportResize = 0;
+			RequestCefResize();
 
-			if (bFirstSize)
+			if (RHIRenderHelper)
 			{
-				InternalCefBrowser->GetHost()->WasResized();
-			}
-			else
-			{
-				bNeedsResize = true;
+				UpdatableTextures[PET_VIEW] = RHIRenderHelper->ResizeSlateUpdatableTexture(UpdatableTextures[PET_VIEW], WindowSizeScaled);
 			}
 		}
 	}
@@ -2087,6 +2090,13 @@ void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType
 		}
 	}
 
+	FIntRect DirtyRect = (DirtyRects.size() == 1) ? FIntRect(DirtyRects[0].x, DirtyRects[0].y, DirtyRects[0].x + DirtyRects[0].width, DirtyRects[0].y + DirtyRects[0].height) : FIntRect();
+	FIntRect ViewportRect = FIntRect(0, 0, ViewportSize.X, ViewportSize.Y).Scale(ViewportDPIScaleFactor);
+	if (DirtyRect.IsEmpty() || ViewportRect.IsEmpty())
+	{
+		return;
+	}
+
 #if CEF_VERSION_MAJOR >= 128
 #  if PLATFORM_WINDOWS
 	void* SharedHandle = Info.shared_texture_handle;
@@ -2105,14 +2115,25 @@ void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType
 	LastPaintedSharedHandle = SharedHandle;
 #endif
 
-	FIntRect DirtyRect = (DirtyRects.size() == 1) ? FIntRect(DirtyRects[0].x, DirtyRects[0].y, DirtyRects[0].x + DirtyRects[0].width, DirtyRects[0].y + DirtyRects[0].height) : FIntRect();
-	FIntRect ViewportRect = FIntRect(0, 0, ViewportSize.X, ViewportSize.Y).Scale(ViewportDPIScaleFactor);
+	bool bWasCorrectNativeCefBuffer = bHasCorrectNativeCefBuffer;
 	bHasCorrectNativeCefBuffer = (DirtyRect == ViewportRect);
+	bViewportResizePending = false;
+	++NumFramesSinceViewportResize;
+	if (!bHasCorrectNativeCefBuffer)
+	{
+		UE_LOG(LogWebBrowser, Verbose, TEXT("FCEFWebBrowserWindow::OnAcceleratedPaint: Frame size still wrong after %zu frames: %dx%d -> %dx%d (%d, %d)"), NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), DirtyRect.Width(), DirtyRect.Height(), DirtyRect.Min.X, DirtyRect.Min.Y);
+	}
+	else if (!bWasCorrectNativeCefBuffer)
+	{
+		UE_LOG(LogWebBrowser, Verbose, TEXT("FCEFWebBrowserWindow::OnAcceleratedPaint: Frame size OK again after %zu frames: %dx%d -> %dx%d (%d, %d)"), NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), DirtyRect.Width(), DirtyRect.Height(), DirtyRect.Min.X, DirtyRect.Min.Y);
+	}
 
 	// During resizing, CEF occasionally sends textures with black bars either above/below or left/right and distorted content in between, we want to ignore these textures.
 	// Fortunately, the DirtyRect for these textures (and only these) has a non-zero X/Y depending on the black bars orientation, so we can detect them without inspecting the content.
 	if (DirtyRect.Min.X > 0 || DirtyRect.Min.Y > 0)
 	{
+		// force a CEF resize even if we were below the threshold, as CEF considers those "good" frames and will stop sending more until requested
+		NumFramesSinceViewportResize = MIN_FRAMES_FOR_CEF_RESIZE;
 		return;
 	}
 
@@ -2667,22 +2688,6 @@ void FCEFWebBrowserWindow::CheckTickActivity()
 	{
 		SetIsHidden(true);
 	}
-	else if(bNeedsResize)
-	{
-		bNeedsResize = false;
-		InternalCefBrowser->GetHost()->WasResized();
-
-		// Recent CEF versions fail to trigger a repaint after WasResized() is called
-		// so we must force one on the view (and the popup if visible):
-		// (upstream issue: https://github.com/chromiumembedded/cef/issues/3826)
-#if UE_CEF_HAS_RESIZE_BUG
-		InternalCefBrowser->GetHost()->Invalidate(PET_VIEW);
-		if (bPopupHasFocus)
-		{
-			InternalCefBrowser->GetHost()->Invalidate(PET_POPUP);
-		}
-#endif
-	}
 
 	bTickedLastFrame = false;
 }
@@ -2906,9 +2911,36 @@ TSharedPtr<FCapturedCefBuffer> FCEFWebBrowserWindow::GetCapturedCefBuffer()
 	return CapturedCefBuffer; // ..may not be set
 }
 
-void FCEFWebBrowserWindow::SetNeedsResize(const bool bInValue)
+bool FCEFWebBrowserWindow::IsCefResizeNeeded() const
 {
-	bNeedsResize = bInValue;
+	if (!bHasCorrectNativeCefBuffer && !bViewportResizePending && NumFramesSinceViewportResize >= MIN_FRAMES_FOR_CEF_RESIZE)
+	{
+		UE_LOG(LogWebBrowser, Verbose, TEXT("FCEFWebBrowserWindow::IsCefResizeNeeded: Forcing CEF resize"));
+		return true;
+	}
+	return false;
+}
+
+void FCEFWebBrowserWindow::RequestCefResize()
+{
+	if (!IsValid())
+	{
+		return;
+	}
+
+	InternalCefBrowser->GetHost()->WasResized();
+	// Recent CEF versions fail to trigger a repaint after WasResized() is called
+	// so we must force one on the view (and the popup if visible):
+	// (upstream issue: https://github.com/chromiumembedded/cef/issues/3826)
+#if UE_CEF_HAS_RESIZE_BUG
+	InternalCefBrowser->GetHost()->Invalidate(PET_VIEW);
+	if (bPopupHasFocus)
+	{
+		InternalCefBrowser->GetHost()->Invalidate(PET_POPUP);
+	}
+#endif
+
+	bViewportResizePending = true;
 }
 
 bool FCEFWebBrowserWindow::OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> frame, CefProcessId SourceProcess, CefRefPtr<CefProcessMessage> Message)

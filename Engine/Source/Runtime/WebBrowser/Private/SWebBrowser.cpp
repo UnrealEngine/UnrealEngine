@@ -7,7 +7,6 @@
 #include "Widgets/Images/SThrobber.h"
 #include "Framework/Application/SlateApplication.h"
 #if WITH_CEF3
-#include "Framework/Docking/TabManager.h"
 #include "Async/Async.h"
 #include "CEF/CEFWebBrowserWindow.h"
 #endif // WITH_CEF3
@@ -56,46 +55,9 @@ static FWebBrowserSingleton& GetWebBrowserSingletonChecked()
 	if (WebBrowserWindow.IsValid()) 
 	{
 		if (const TSharedRef<FCEFWebBrowserWindow> CefWebBrowserWindow = GetCefWebBrowserWindowChecked(WebBrowserWindow);
-			CefWebBrowserWindow->HasResizeBug())
+			CefWebBrowserWindow->HasResizeBug() && CefWebBrowserWindow->IsCefResizeNeeded())
 		{
-			// NOTE - We won't end up here if the CEF version doesn't require it.
-			
-			const bool bIsFloatingWindow = (FSlateApplication::Get().FindWidgetWindow(AsShared()) != FGlobalTabmanager::Get()->GetRootWindow());
-			
-
-			// * This is necessary during active widget resizes, whether or not the widget is in a floating window. *
-			// If web browser doesn't have the correct CEF buffer, tell it to resize.
-			// NOTE - Call this before the 'forced tick' code below.
-			
-			if (!CefWebBrowserWindow->HasCorrectNativeCefBuffer())
-			{
-				if (bIsFloatingWindow)
-				{
-					// Seems necessary to make web browser content appear, if it's already in a floating window when the Editor starts up.
-					// But this is not good to call if docked in editor!
-					CefWebBrowserWindow->SetViewportSize(BrowserView->GetCachedGeometry().Size.IntPoint(), BrowserView->GetCachedGeometry().AbsolutePosition.IntPoint());
-				}
-
-				// Always seems necessary (even if viewport size was just changed above.)
-				CefWebBrowserWindow->SetNeedsResize(true);
-			}
-	
-#if PLATFORM_WINDOWS
-			// * This is necessary during active widget resizes, only if the widget is in a floating window, and only when on Windows. *
-			// When we are (1) running on Windows (2) not docked in the Editor (floating), and (3) our window is actively being resized - then the FTS
-			// Ticker interface on the Web Browser Singleton will be suspended. But our Tick() function here will not be suspended. So under these and
-			// certain other conditions (see below), we want to force Web Browser Singleton to tick, and we can do that from here. But, we also can't tick
-			// it too fast or too often, or we'll overwhelm the CEF message pump, and it will start ignoring what we want it to do. We also can't tick it
-			// too slow, or it can ignore the tick.
-			// TODO - In this floating window case only, the web browser can still end up stuck with the wrong texture, when mouse stops moving during
-			//		  an active resize, until mouse is released. Why?
-			
-			if (FWebBrowserSingleton& WebBrowserSingleton = GetWebBrowserSingletonChecked();
-				bIsFloatingWindow && FPlatformTime::Seconds() - WebBrowserSingleton.GetPreviousTickTimeSeconds() >= WebBrowserSingleton.GetExternalTickCallWaitSeconds())
-			{
-				WebBrowserSingleton.Tick(InDeltaTime);
-			}
-#endif // PLATFORM_WINDOWS
+			CefWebBrowserWindow->RequestCefResize();
 		}
 	}
 #endif // WITH_CEF3

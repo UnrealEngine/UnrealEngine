@@ -565,7 +565,6 @@ public:
 	 */
 	void UpdateCachedGeometry(const FGeometry& AllottedGeometry);
 
-
 	/**
 	 * Called from the WebBrowserSingleton tick event. Should test wether the widget got a tick from Slate last frame and set the state to hidden if not.
 	 */
@@ -590,28 +589,33 @@ public:
 	/**
 	 * Tells us whether this has the correct CEF image buffer.
 	 */
-	WEBBROWSER_API bool HasCorrectNativeCefBuffer() const;
+	bool HasCorrectNativeCefBuffer() const;
 	
 	/**
 	 * Whether we should use a workaround for this bug -
 	 * https://github.com/chromiumembedded/cef/issues/3826
 	 */
-	WEBBROWSER_API void SetUseCapturedCefBuffer(const bool bValue);
+	void SetUseCapturedCefBuffer(const bool bValue);
 	
 	/**
 	 * Whether the CEF version we're using has a resize bug that sometimes requires requesting new frames after a resize.
 	 */
-	WEBBROWSER_API bool HasResizeBug() const;
+	bool HasResizeBug() const;
 	
 	/**
 	 * Gets an undistorted buffer captured from CEF. Format is PF_B8G8R8A8.
 	 */
-	WEBBROWSER_API TSharedPtr<FCapturedCefBuffer> GetCapturedCefBuffer();
+	TSharedPtr<FCapturedCefBuffer> GetCapturedCefBuffer();
 
 	/**
-	 * Set if a resize is needed.
+	 * Indicates a CEF resize is needed, using heuristics to avoid too many resize requests during an active drag-resize.
 	 */
-	WEBBROWSER_API void SetNeedsResize(const bool bInValue);
+	bool IsCefResizeNeeded() const;
+
+	/**
+	 * Requests a resize of the CEF webview to ViewportSize
+	 */
+	void RequestCefResize();
 	
 private:
 
@@ -782,9 +786,6 @@ private:
 	/** Used to detect when the widget is hidden*/
 	bool bTickedLastFrame;
 	
-	/** Tracks whether the widget has been resized and needs to be refreshed */
-	bool bNeedsResize;
-
 	/** Tracks whether or not the user initiated a window drag by clicking on a page's drag region. */
 	bool bDraggingWindow;
 
@@ -842,8 +843,11 @@ private:
 	bool bInDirectHwndMode;
 #endif
 
-	bool bHasCorrectNativeCefBuffer = true;
+	bool bHasCorrectNativeCefBuffer;
 	TSharedPtr<FCapturedCefBuffer> CapturedCefBuffer;
+
+	bool bViewportResizePending;
+	size_t NumFramesSinceViewportResize;
 };
 
 typedef FCEFWebBrowserWindow FWebBrowserWindow;

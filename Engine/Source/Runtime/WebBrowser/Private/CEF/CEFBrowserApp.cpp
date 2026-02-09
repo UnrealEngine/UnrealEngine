@@ -136,13 +136,20 @@ bool FCEFBrowserApp::TickMessagePump(float DeltaTime, bool bForce)
 		++NumFrames;
 		if (NumFrames % 100 == 0 || SecondsFrameRate > 5.0f)
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("CefDoMessageLoopWork call Frame Rate %0.2f"), NumFrames / SecondsFrameRate);
+			UE_LOG(LogCEFBrowser, Log, TEXT("CefDoMessageLoopWork call Frame Rate %0.2f"), NumFrames / std::max(SecondsFrameRate, 0.01f));
 			SecondsFrameRate = 0;
 			NumFrames = 0;
 		}
-#endif
 
+		static double LastTickTime = FPlatformTime::Seconds();
+		double BeforeSec = FPlatformTime::Seconds();
+#endif
 		CefDoMessageLoopWork();
+#ifdef DEBUG_CEFMESSAGELOOP_FRAMERATE
+		double AfterSec = FPlatformTime::Seconds();
+		UE_LOG(LogCEFBrowser, Verbose, TEXT("FCEFBrowserApp::TickMessagePump %u ms %u ms %s"), static_cast<uint32_t>((BeforeSec - LastTickTime) * 1000), static_cast<uint32_t>((AfterSec - BeforeSec) * 1000), bForce ? TEXT("FORCED") : TEXT(""));
+		LastTickTime = BeforeSec;
+#endif
 		return true;
 	}
 	return false;

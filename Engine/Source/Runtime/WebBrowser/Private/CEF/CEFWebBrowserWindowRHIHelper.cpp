@@ -136,7 +136,7 @@ uint64_t FCEFWebBrowserWindowRHIHelper::GetRHIAdapterLuid()
 	return AdapterLuid;
 }
 
-FSlateUpdatableTexture* FCEFWebBrowserWindowRHIHelper::CreateSlateUpdatableTexture(const FUintPoint& TextureSize)
+FSlateUpdatableTexture* FCEFWebBrowserWindowRHIHelper::CreateSlateUpdatableTexture(const FIntPoint& TextureSize)
 {
 #if WITH_ENGINE
 #if PLATFORM_WINDOWS
@@ -162,12 +162,63 @@ void FCEFWebBrowserWindowRHIHelper::ReleaseSlateUpdatableTexture(FSlateUpdatable
 	}
 
 	SlateTextureHandles.Remove(SlateTexture);
+	SlateTexture->Cleanup(); // calls BeginReleaseResource and handles deletion at the end
+#endif // PLATFORM_WINDOWS
+#endif // WITH_ENGINE
+}
 
-	BeginReleaseResource(static_cast<FSlateTexture2DRHIRef*>(SlateTexture));
+FSlateUpdatableTexture* FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture(FSlateUpdatableTexture* SlateTexture, const FIntPoint& TextureSize)
+{
+#if WITH_ENGINE
+#if PLATFORM_WINDOWS
+	if (!SlateTexture)
+	{
+		UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture() - invalid SlateTexture!"));
+		return nullptr;
+	}
+
+	if (TextureSize.X <= 0 || TextureSize.Y <= 0)
+	{
+		UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture() - invalid SlateTexture!"));
+		return nullptr;
+	}
+
+	if (!EnsureShareable(SlateTexture))
+	{
+		UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture() - SlateTexture not shareable!"));
+		ReleaseSlateUpdatableTexture(SlateTexture);
+		return nullptr;
+	}
+
+	if (SlateTexture->GetSlateResource()->GetWidth() == TextureSize.X && SlateTexture->GetSlateResource()->GetHeight() == TextureSize.Y)
+	{
+		return SlateTexture;
+	}
+
+	FSlateUpdatableTexture* NewSlateTexture = CreateSlateUpdatableTexture(TextureSize);
+	// Needed so we can copy the existing contents in the new texture now
 	FlushRenderingCommands();
 
-	delete SlateTexture;
+	FIntRect DirtyRect = {
+		0,
+		0,
+		std::min(static_cast<int>(SlateTexture->GetSlateResource()->GetWidth()), TextureSize.X),
+		std::min(static_cast<int>(SlateTexture->GetSlateResource()->GetHeight()), TextureSize.Y)
+	};
+	
+	if (!CopySharedTextureSync(NewSlateTexture, (HANDLE)SlateTextureHandles.FindRef(SlateTexture).Get(), DirtyRect))
+	{
+		UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture() - Failed to copy SlateTexture into NewSlateTexture!"));
+	}
+
+	ReleaseSlateUpdatableTexture(SlateTexture);
+
+	return NewSlateTexture;
+#else
+	return nullptr;
 #endif // PLATFORM_WINDOWS
+#else
+	return nullptr;
 #endif // WITH_ENGINE
 }
 
@@ -244,8 +295,6 @@ bool FCEFWebBrowserWindowRHIHelper::EnsureShareable(FSlateUpdatableTexture* Slat
 bool FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync(FSlateUpdatableTexture* SlateTexture, void* SharedHandle, const FIntRect& DirtyIn)
 {
 #if WITH_ENGINE
-	FIntRect Dirty = DirtyIn;
-
 	if (!EnsureShareable(SlateTexture))
 	{
 		return false;
@@ -267,22 +316,12 @@ bool FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync(FSlateUpdatableTexture
 	TComPtr<ID3D11Texture2D> SourceTexture;
 	if (HRESULT Hr = D3D11Device1->OpenSharedResource1((HANDLE)SharedHandle, IID_PPV_ARGS(&SourceTexture)); FAILED(Hr))
 	{
-		UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - - ID3D11Device1::OpenSharedResource1 0x%x"), Hr);
-		return false;
-	}
-
-	D3D11_TEXTURE2D_DESC SourceTextureDesc = {};
-	SourceTexture->GetDesc(&SourceTextureDesc);
-	if (SlateTexture->GetSlateResource()->GetWidth() != SourceTextureDesc.Width || SlateTexture->GetSlateResource()->GetHeight() != SourceTextureDesc.Height)
-	{
-		SlateTexture->ResizeTexture(SourceTextureDesc.Width, SourceTextureDesc.Height);
-		FlushRenderingCommands();
-
-		// The native resource has changed, we need to update the shared handle
-		SlateTextureHandles.Remove(SlateTexture);
-		EnsureShareable(SlateTexture);
-
-		Dirty = FIntRect();
+		// Try to open as a D3D11 shared handle instead
+		if (HRESULT Hr2 = D3D11Device1->OpenSharedResource((HANDLE)SharedHandle, IID_PPV_ARGS(&SourceTexture)); FAILED(Hr2))
+		{
+			UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - - ID3D11Device1::OpenSharedResource[1] 0x%x [0x%x]"), Hr2, Hr);
+			return false;
+		}
 	}
 
 	TComPtr<ID3D11Texture2D> DestTexture;
@@ -304,12 +343,33 @@ bool FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync(FSlateUpdatableTexture
 		}
 	}
 
-	// Copy the textures on the GPU
-	// Note that as of CEF v128 the Dirty rect sent by CEF always matches the whole SourceTexture no matter what part has actually changed,
-	// so we can just do full copies. If that were to change in the future we can start using CopySubresourceRegion instead
-	D3D11DeviceContext->CopyResource(DestTexture.Get(), SourceTexture.Get());
+	// Copy the texture's dirty subregion on the GPU, limited to DestTexture's size
+	D3D11_TEXTURE2D_DESC SourceTextureDesc = {};
+	SourceTexture->GetDesc(&SourceTextureDesc);
+	D3D11_TEXTURE2D_DESC DestTextureDesc = {};
+	DestTexture->GetDesc(&DestTextureDesc);
 
-	// The CopyResource call is asynchronous by default, so we need to force a sync flush to ensure it completes before we exit this method
+	D3D11_BOX SourceDirtyBox = {};
+	SourceDirtyBox.left = std::max(0, DirtyIn.Min.X);
+	SourceDirtyBox.right = std::min({ static_cast<int>(SourceTextureDesc.Width), static_cast<int>(DestTextureDesc.Width), std::max(0, DirtyIn.Max.X) });
+	SourceDirtyBox.top = std::max(0, DirtyIn.Min.Y);
+	SourceDirtyBox.bottom = std::min({ static_cast<int>(SourceTextureDesc.Height), static_cast<int>(DestTextureDesc.Height), std::max(0, DirtyIn.Max.Y) });
+	SourceDirtyBox.front = 0;
+	SourceDirtyBox.back = 1;
+
+	if (SourceDirtyBox.right <= SourceDirtyBox.left || SourceDirtyBox.bottom <= SourceDirtyBox.top)
+	{
+		return false;
+	}
+
+	D3D11DeviceContext->CopySubresourceRegion(
+		DestTexture.Get(), 0,				// pDstResource, DstSubresource
+		SourceDirtyBox.left, SourceDirtyBox.top, 0,	// DstX, DstY, DstZ
+		SourceTexture.Get(), 0,				// pSrcResource, SrcSubresource
+		&SourceDirtyBox						// pSrcBox
+	);
+
+	// The CopySubresourceRegion call is asynchronous by default, so we need to force a sync flush to ensure it completes before we exit this method
 	D3D11DeviceContext->Flush();
 
 	// Now wait on the GPU to complete the copy and flush
@@ -342,7 +402,7 @@ bool FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync(FSlateUpdatableTexture
 		// Idle wait before retrying
 		if (!SwitchToThread())
 		{
-			Sleep(1); // 1ms
+			Sleep(0);
 		}
 	}
 

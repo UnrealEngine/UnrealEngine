@@ -836,8 +836,6 @@ bool FWebBrowserSingleton::Tick(float DeltaTime)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FWebBrowserSingleton_Tick);
 
-	PreviousTickTimeSeconds = FPlatformTime::Seconds();
-	
 #if WITH_CEF3
 	if (bAllowCEF)
 	{
@@ -887,12 +885,6 @@ bool FWebBrowserSingleton::Tick(float DeltaTime)
 		float MinMessageLoopSeconds = 1.0f / MinMessageLoopHz;
 		float MaxForcedMessageLoopSeconds = 1.0f / MaxForcedMessageLoopHz;
 
-		// Set the external tick-call wait time to be in the acceptable range, but leaning heavily toward the longer time. That way, the ticker in
-		// this class is likely to tick itself first, whenever possible. If the ticker is suspended (see where this is used outside of this class),
-		// then this should be an acceptable wait time.
-		static constexpr float ExternalTickCallWaitSecondsScale = 0.95f; 
-		ExternalTickCallWaitSeconds = ExternalTickCallWaitSecondsScale * MaxForcedMessageLoopSeconds;
-		
 		static float SecondsSinceLastPump = 0;
 		static float SecondsSinceLastAppFocusCheck = MaxForcedMessageLoopSeconds;
 		static float SecondsToNextForcedPump = MaxForcedMessageLoopSeconds;
@@ -981,21 +973,6 @@ bool FWebBrowserSingleton::Tick(float DeltaTime)
 #endif
 	return true;
 }
-
-#if WITH_CEF3
-double FWebBrowserSingleton::GetPreviousTickTimeSeconds() const
-{
-	return PreviousTickTimeSeconds;
-}
-#endif
-
-#if WITH_CEF3
-float FWebBrowserSingleton::GetExternalTickCallWaitSeconds() const
-{
-	static constexpr float DefaultExternalTickCallWaitSeconds = 0.064f;
-	return (ExternalTickCallWaitSeconds <= 0.0f ? DefaultExternalTickCallWaitSeconds : ExternalTickCallWaitSeconds);
-}
-#endif
 
 FString FWebBrowserSingleton::GetCurrentLocaleCode()
 {
