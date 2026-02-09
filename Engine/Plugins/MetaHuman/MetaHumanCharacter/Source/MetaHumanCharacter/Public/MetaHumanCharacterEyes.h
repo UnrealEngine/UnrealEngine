@@ -128,7 +128,7 @@ struct FMetaHumanCharacterEyePupilProperties
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Dilation", Category = "Pupil", meta = (UIMin = "0", UIMax = "1", ClampMin = "0.85", ClampMax = "1.2"))
 	float Dilation = 0.95f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Feather", Category = "Pupil")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Feather", Category = "Pupil", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Feather = 0.45f;
 
 	bool operator==(const FMetaHumanCharacterEyePupilProperties& InOther) const

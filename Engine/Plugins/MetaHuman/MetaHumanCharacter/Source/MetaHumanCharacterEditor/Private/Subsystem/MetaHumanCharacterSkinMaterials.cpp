@@ -733,18 +733,9 @@ void FMetaHumanCharacterSkinMaterials::ApplyEyeSettingsToMaterial(const FMetaHum
 	ApplyEyeScleraPropertiesToMaterial(RightEyeMID, InEyeSettings.EyeRight.Sclera);
 }
 
-void FMetaHumanCharacterSkinMaterials::ApplyEyeScleraTintBasedOnSkinTone(const FMetaHumanCharacterSkinSettings& InSkinSettings, FMetaHumanCharacterEyesSettings& InOutEyeSettings)
+FLinearColor FMetaHumanCharacterSkinMaterials::GetScleraTintBasedOnSkinTone(const FMetaHumanCharacterSkinSettings& InSkinSettings)
 {
-	auto MapSkinToneToScleraTint = [&InSkinSettings](FMetaHumanCharacterEyeScleraProperties& Sclera)
-	{
-		if (!Sclera.bUseCustomTint)
-		{
-			Sclera.Tint = FMath::Lerp(FLinearColor::White, FLinearColor{ 0.77f, 0.71f, 0.68f }, InSkinSettings.Skin.U);
-		}
-	};
-
-	MapSkinToneToScleraTint(InOutEyeSettings.EyeLeft.Sclera);
-	MapSkinToneToScleraTint(InOutEyeSettings.EyeRight.Sclera);
+	return FMath::Lerp(FLinearColor::White, FLinearColor{ 0.77f, 0.71f, 0.68f }, InSkinSettings.Skin.U);
 }
 
 void FMetaHumanCharacterSkinMaterials::GetDefaultEyeSettings(FMetaHumanCharacterEyesSettings& OutEyeSettings)

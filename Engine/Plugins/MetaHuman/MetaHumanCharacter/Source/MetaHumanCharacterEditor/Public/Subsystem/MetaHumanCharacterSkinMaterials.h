@@ -186,10 +186,9 @@ struct FMetaHumanCharacterSkinMaterials
 	UE_API static void ApplyEyeSettingsToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyesSettings& InEyeSettings);
 
 	/**
-	 * Set the Sclera tint based on skin tone U value if not using a custom sclera tint.
-	 * InOutEyeSettings will have its sclera tint values based on the skin tone
+	 * Compute the Sclera tint based on the current Skin Tone
 	 */
-	UE_API static void ApplyEyeScleraTintBasedOnSkinTone(const FMetaHumanCharacterSkinSettings& InSkinSettings, FMetaHumanCharacterEyesSettings& InOutEyeSettings);
+	static FLinearColor GetScleraTintBasedOnSkinTone(const FMetaHumanCharacterSkinSettings& InSkinSettings);
 
 	/**
 	 * Read the eye settings from the default eye material
