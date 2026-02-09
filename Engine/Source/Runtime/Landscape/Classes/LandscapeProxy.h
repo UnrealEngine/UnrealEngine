@@ -86,6 +86,35 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnLandscapeProxyFixupSharedDataDelegate, A
 
 // ----------------------------------------------------------------------------------
 
+// This struct is a FName wrapper.It's just a little trick to be able to customize the display of the grass name in such a way that it can work as a TMap's key.
+USTRUCT()
+struct FLandscapeGrassName
+{
+	GENERATED_USTRUCT_BODY()
+
+	FLandscapeGrassName() = default;
+	FLandscapeGrassName(const FName& InName)
+		: Name(InName)
+	{}
+
+	UPROPERTY(EditAnywhere, Category=Grass)
+	FName Name;
+
+	/** Used so we can have a TMap of this struct */
+	inline bool operator==(FLandscapeGrassName const& Other) const
+	{
+		return Name == Other.Name;
+	}
+
+	/** Used so we can have a TMap of this struct */
+	inline friend uint32 GetTypeHash(const FLandscapeGrassName& InGrassName)
+	{
+		return GetTypeHash(InGrassName.Name);
+	}
+};
+
+// ----------------------------------------------------------------------------------
+
 USTRUCT()
 struct FLandscapeTargetLayerSettings
 {
@@ -808,9 +837,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, Category=Lightmass, meta = (LandscapeInherited))
 	FLightmassPrimitiveSettings LightmassSettings;
 
-	// TODO [jonathan.bard] Hidden for now because we want a UX solution to help the user choose appropriate grass names from the assigned materials. Add this when ready : EditAnywhere, Category=Grass
-	UPROPERTY(meta = (LandscapeOverridable))
-	TMap<FName, TObjectPtr<ULandscapeGrassType>> GrassTypesOverrides;
+	UPROPERTY(EditAnywhere, Category=Grass, meta = (LandscapeOverridable, ForceInlineRow))
+	TMap<FLandscapeGrassName, TObjectPtr<ULandscapeGrassType>> GrassTypesOverrides;
 
 	// Landscape LOD to use for collision tests. Higher numbers use less memory and process faster, but are much less accurate
 	UPROPERTY(EditAnywhere, Category=Collision, meta = (LandscapeOverridable))
@@ -1287,7 +1315,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 */
 	LANDSCAPE_API void RetrieveAllLandscapeMaterials(TSet<UMaterialInterface*>& OutMaterials) const;
 
-	LANDSCAPE_API TMap<FName, TObjectPtr<ULandscapeGrassType>> GetGrassTypeOverrides() const
+	inline TMap<FLandscapeGrassName, TObjectPtr<ULandscapeGrassType>> GetGrassTypesOverrides() const
 	{
 		return GrassTypesOverrides;
 	}

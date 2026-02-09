@@ -1051,12 +1051,12 @@ bool ULandscapeComponent::UpdateGrassTypes(bool bForceUpdate)
 		{
 			// Build the final list of grass types for this component : start by using the material's list (we won't ever be able to support anything that is not declared in that list anyway) : 
 			TMap<FName, TObjectPtr<ULandscapeGrassType>> LocalNamedGrassTypes = InMaterial->GetMaterial()->GetCachedExpressionData().NamedGrassTypes;
-			const TMap<FName, TObjectPtr<ULandscapeGrassType>>& GrassTypeOverrides = InProxy->GetGrassTypeOverrides();
+			const TMap<FLandscapeGrassName, TObjectPtr<ULandscapeGrassType>>& GrassTypesOverrides = InProxy->GetGrassTypesOverrides();
 
 			// And apply eventual overrides onto it : 
 			for (TPair<FName, TObjectPtr<ULandscapeGrassType>>& ItPair : LocalNamedGrassTypes)
 			{
-				if (const TObjectPtr<ULandscapeGrassType>* GrassTypeOverride = GrassTypeOverrides.Find(ItPair.Key))
+				if (const TObjectPtr<ULandscapeGrassType>* GrassTypeOverride = GrassTypesOverrides.Find(FLandscapeGrassName(ItPair.Key)))
 				{
 					ItPair.Value = *GrassTypeOverride;
 				}

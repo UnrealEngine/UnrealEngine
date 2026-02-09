@@ -718,7 +718,7 @@ void ALandscapeProxy::ValidateGrassTypeOverrides()
 	TArray<FString> MissingGrassOverrides;
 	for (const auto& ItPair : GrassTypesOverrides)
 	{
-		FName GrassName = ItPair.Key;
+		FName GrassName = ItPair.Key.Name;
 		if (!GrassName.IsNone())
 		{
 			// If that grass name is unknown to all of our landscape materials, report : 
