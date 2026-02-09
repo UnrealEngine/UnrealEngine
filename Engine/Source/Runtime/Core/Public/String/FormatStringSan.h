@@ -131,17 +131,18 @@ namespace UE::Core::Private
 			{
 				using ArgPointeeType = std::remove_pointer_t<Arg>;
 
-				if (Fmt[0] == (CharType)'\0' && !bInsideFormatSpec)
-				{
-					return {EFormatStringSanStatus::NotEnoughSpecifiers, CurArgPos};
-				}
-
 				if (!bInsideFormatSpec)
 				{
 					while (*Fmt != (CharType)'\0' && *Fmt != (CharType)'%')
 					{
 						++Fmt;
 					}
+
+					if (Fmt[0] == (CharType)'\0')
+					{
+						return { EFormatStringSanStatus::NotEnoughSpecifiers, CurArgPos };
+					}
+
 					if (*Fmt == (CharType)'%')
 					{
 						++Fmt;
