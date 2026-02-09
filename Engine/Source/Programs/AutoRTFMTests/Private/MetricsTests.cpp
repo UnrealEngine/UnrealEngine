@@ -5,10 +5,12 @@
 #include "AutoRTFM/Metrics.h"
 #include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
+#include "MetricsPriv.h"
 #include "Utils.h"
 
 #include <algorithm>
 #include <stdio.h>
+#include <string.h>
 
 TEST_CASE("Metrics.TransactionCounts")
 {
@@ -23,7 +25,7 @@ TEST_CASE("Metrics.TransactionCounts")
 		AutoRTFM::Transact([] { AutoRTFM::AbortTransaction(); });
 
 		AutoRTFM::FAutoRTFMMetrics Metrics = AutoRTFM::GetAutoRTFMMetrics();
-		REQUIRE(Metrics.NumTopLevelTransactionsStarted == 2);
+		REQUIRE(Metrics.NumTopLevelTransactionsCompleted == 2);
 		REQUIRE(Metrics.NumTransactionsStarted == 2);
 		REQUIRE(Metrics.NumTransactionsCommitted == 1);
 		REQUIRE(Metrics.NumTransactionsAborted == 1);
@@ -46,7 +48,7 @@ TEST_CASE("Metrics.TransactionCounts")
 		});
 
 		AutoRTFM::FAutoRTFMMetrics Metrics = AutoRTFM::GetAutoRTFMMetrics();
-		REQUIRE(Metrics.NumTopLevelTransactionsStarted == 1);
+		REQUIRE(Metrics.NumTopLevelTransactionsCompleted == 1);
 		REQUIRE(Metrics.NumTransactionsStarted == 5);
 		REQUIRE(Metrics.NumTransactionsCommitted == 5);
 		REQUIRE(Metrics.NumTransactionsAborted == 0);
@@ -64,7 +66,7 @@ TEST_CASE("Metrics.TransactionCounts")
 			AutoRTFM::AbortTransaction();
 		});
 		AutoRTFM::FAutoRTFMMetrics Metrics = AutoRTFM::GetAutoRTFMMetrics();
-		REQUIRE(Metrics.NumTopLevelTransactionsStarted == 1);
+		REQUIRE(Metrics.NumTopLevelTransactionsCompleted == 1);
 		REQUIRE(Metrics.NumTransactionsStarted == 2);
 		REQUIRE(Metrics.NumTransactionsCommitted == 1);
 		REQUIRE(Metrics.NumTransactionsAborted == 1);
@@ -82,7 +84,7 @@ TEST_CASE("Metrics.TransactionCounts")
 			AutoRTFM::CommitTransaction();
 		});
 		AutoRTFM::FAutoRTFMMetrics Metrics = AutoRTFM::GetAutoRTFMMetrics();
-		REQUIRE(Metrics.NumTopLevelTransactionsStarted == 1);
+		REQUIRE(Metrics.NumTopLevelTransactionsCompleted == 1);
 		REQUIRE(Metrics.NumTransactionsStarted == 2);
 		REQUIRE(Metrics.NumTransactionsCommitted == 2);
 		REQUIRE(Metrics.NumTransactionsAborted == 0);
@@ -102,7 +104,7 @@ TEST_CASE("Metrics.TransactionCounts")
 			});
 		});
 		AutoRTFM::FAutoRTFMMetrics Metrics = AutoRTFM::GetAutoRTFMMetrics();
-		REQUIRE(Metrics.NumTopLevelTransactionsStarted == 1);
+		REQUIRE(Metrics.NumTopLevelTransactionsCompleted == 1);
 		REQUIRE(Metrics.NumTransactionsStarted == 2);
 		REQUIRE(Metrics.NumTransactionsCommitted == 0);
 		REQUIRE(Metrics.NumTransactionsAborted == 2);
@@ -132,7 +134,7 @@ TEST_CASE("Metrics.TransactionCounts")
 			});
 		});
 		AutoRTFM::FAutoRTFMMetrics Metrics = AutoRTFM::GetAutoRTFMMetrics();
-		REQUIRE(Metrics.NumTopLevelTransactionsStarted == 2);
+		REQUIRE(Metrics.NumTopLevelTransactionsCompleted == 2);
 		REQUIRE(Metrics.NumTransactionsStarted == 4);
 		REQUIRE(Metrics.NumTransactionsCommitted == 2);
 		REQUIRE(Metrics.NumTransactionsAborted == 2);
@@ -153,7 +155,7 @@ TEST_CASE("Metrics.TransactionCounts")
 		});
 
 		AutoRTFM::FAutoRTFMMetrics Metrics = AutoRTFM::GetAutoRTFMMetrics();
-		REQUIRE(Metrics.NumTopLevelTransactionsStarted == 1);
+		REQUIRE(Metrics.NumTopLevelTransactionsCompleted == 1);
 		REQUIRE(Metrics.NumTransactionsStarted == 1);
 		REQUIRE(Metrics.NumTransactionsCommitted == 0);
 		REQUIRE(Metrics.NumTransactionsAborted == 1);
@@ -174,7 +176,7 @@ TEST_CASE("Metrics.TransactionCounts")
 		});
 
 		AutoRTFM::FAutoRTFMMetrics Metrics = AutoRTFM::GetAutoRTFMMetrics();
-		REQUIRE(Metrics.NumTopLevelTransactionsStarted == 1);
+		REQUIRE(Metrics.NumTopLevelTransactionsCompleted == 1);
 		REQUIRE(Metrics.NumTransactionsStarted == 1);
 		REQUIRE(Metrics.NumTransactionsCommitted == 0);
 		REQUIRE(Metrics.NumTransactionsAborted == 1);
@@ -306,4 +308,57 @@ TEST_CASE("Metrics.Histogram")
 		PostCommitHistogram[AutoRTFM::Log2(PostCommitMetrics.OverallPeakMemoryUsage)] += 4;
 		REQUIRE(std::equal(std::begin(PostCommitMetrics.MemoryUsageHistogram), std::end(PostCommitMetrics.MemoryUsageHistogram), std::begin(PostCommitHistogram), std::end(PostCommitHistogram)));
 	}
+}
+
+TEST_CASE("Metrics.ConvertToCSV")
+{
+	AutoRTFM::FAutoRTFMMetrics Metrics;
+
+	Metrics.NumTopLevelTransactionsCompleted  = 1001;
+	Metrics.NumTransactionsStarted            = 1002;
+	Metrics.NumTransactionsCommitted          = 1003;
+	Metrics.NumTransactionsAborted            = 1004;
+	Metrics.NumRequestedAborts                = 1005;
+	Metrics.NumRequestedCascadingAborts       = 1006;
+	Metrics.NumRequestedCascadingRetries      = 1007;
+	Metrics.NumTransactionalViolations        = 1008;
+	Metrics.OverallPeakMemoryUsage            = 1009;
+	Metrics.ActiveTransactionPeakMemoryUsage  = 1010;
+
+	uint32 Filler = 2001;
+	for (uint32_t& Entry : Metrics.MemoryUsageHistogram)
+	{
+		Entry = Filler++;
+	}
+
+	char Text[2048];
+	REQUIRE(AutoRTFM::ConvertMetricsToCSV(Metrics, Text, std::size(Text)));
+	REQUIRE(0 == strcmp(Text,
+		"1001,1002,1003,1004,1005,1006,1007,1008,1009,1010,"
+		"2001,2002,2003,2004,2005,2006,2007,2008,2009,2010,"
+		"2011,2012,2013,2014,2015,2016,2017,2018,2019,2020,"
+		"2021,2022,2023,2024,2025,2026,2027,2028,2029,2030,"
+		"2031,2032,2033,2034,2035,2036,2037,2038,2039,2040,"
+		"2041,2042,2043,2044,2045,2046,2047,2048,2049,2050,"
+		"2051,2052,2053,2054,2055,2056,2057,2058,2059,2060,"
+		"2061,2062,2063,2064"));
+}
+
+TEST_CASE("Metrics.AutoRetryCountsTopLevelCorrectly")
+{
+	AutoRTFM::ResetAutoRTFMMetrics();
+	AutoRTFM::Transact([&] {});
+	AutoRTFM::FAutoRTFMMetrics Metrics = AutoRTFM::GetAutoRTFMMetrics();
+
+	// If retries are enabled, this will evaluate as `2 == 1+1` due to the automatic abort-and-retry mechanism inside Transact.
+	REQUIRE(Metrics.NumTopLevelTransactionsCompleted == Metrics.NumTransactionsCommitted + Metrics.NumTransactionsAborted);
+
+	// Confirm that the number of histogram entries matches the number of top-level transactions.
+	size_t HistogramEntries = 0;
+	for (uint32_t Entry : Metrics.MemoryUsageHistogram)
+	{
+		HistogramEntries += Entry;
+	}
+
+	REQUIRE(Metrics.NumTopLevelTransactionsCompleted == HistogramEntries);
 }
