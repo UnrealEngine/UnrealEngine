@@ -393,8 +393,8 @@ namespace UE::Editor::DataStorage
 						for (FRemovedColumns* const RemovedColumns : RemovedColumnsQueue)
 						{
 							FRowOperations& Operations = RowOperations.FindOrAdd(RemovedColumns->Entity);
-							Operations.ColumnsChange.RemovedTags += RemovedColumns->RemoveDescriptor.Get<FMassTagBitSet>();
-							Operations.ColumnsChange.RemovedFragments += RemovedColumns->RemoveDescriptor.Get<FMassFragmentBitSet>();
+							Operations.ColumnsChange.RemovedTags += RemovedColumns->RemovedColumns.Get<FMassTagBitSet>();
+							Operations.ColumnsChange.RemovedFragments += RemovedColumns->RemovedColumns.Get<FMassFragmentBitSet>();
 						}
 						RemovedColumnsQueue.Empty();
 
@@ -403,8 +403,8 @@ namespace UE::Editor::DataStorage
 							for (const FMassEntityHandle& Row : RemovedColumns->Entities)
 							{
 								FRowOperations& Operations = RowOperations.FindOrAdd(Row);
-								Operations.ColumnsChange.RemovedTags += RemovedColumns->RemoveDescriptor.Get<FMassTagBitSet>();
-								Operations.ColumnsChange.RemovedFragments += RemovedColumns->RemoveDescriptor.Get<FMassFragmentBitSet>();
+								Operations.ColumnsChange.RemovedTags += RemovedColumns->RemovedColumns.Get<FMassTagBitSet>();
+								Operations.ColumnsChange.RemovedFragments += RemovedColumns->RemovedColumns.Get<FMassFragmentBitSet>();
 							}
 						}
 						RemovedColumnsBatchQueue.Empty();
@@ -803,114 +803,86 @@ namespace UE::Editor::DataStorage
 			void RemoveColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnTypes) 
 			{
 				FRemovedColumns* RemovedColumns = Environment.GetScratchBuffer().template Emplace<FRemovedColumns>();
-				TedsColumnsToMassDescriptorIfActiveTable(RemovedColumns->RemoveDescriptor, ColumnTypes);
-				if (!RemovedColumns->RemoveDescriptor.IsEmpty())
-				{
-					RemovedColumns->Entity = FMassEntityHandle::FromNumber(Row);
-
-
-					if (bBatchDeferredCommands)
-					{
-						RemovedColumnsQueue.AddElement(RemovedColumns);
-					}
-					else
-					{ 
-						this->Context.Defer().template PushCommand<FMassDeferredRemoveCommand>(
-							[RemovedColumns](FMassEntityManager& System)
-							{
-								if (System.IsEntityValid(RemovedColumns->Entity) && System.IsEntityBuilt(RemovedColumns->Entity))
-								{
-									System.RemoveCompositionFromEntity(RemovedColumns->Entity, RemovedColumns->RemoveDescriptor);
-								}
-							});
-					}
-				}
-			}
-
-			void RemoveColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes) 
-			{
-				FScratchBuffer& ScratchBuffer = Environment.GetScratchBuffer();
-				FRemovedColumnsBatch* RemovedColumns = ScratchBuffer.Emplace<FRemovedColumnsBatch>();
-				TedsColumnsToMassDescriptorIfActiveTable(RemovedColumns->RemoveDescriptor, ColumnTypes);
-
-				RemovedColumns->Entities = ScratchBuffer.EmplaceArray<FMassEntityHandle>(Rows.Num());
-				FMassEntityHandle* Entities = RemovedColumns->Entities.GetData();
-				for (RowHandle Row : Rows)
-				{
-					*Entities = FMassEntityHandle::FromNumber(Row);
-					Entities++;
-				}
+				RemovedColumns->RemovedColumns = FMassElementBitSet(ColumnTypes);
+				RemovedColumns->Entity = FMassEntityHandle::FromNumber(Row);
 
 				if (bBatchDeferredCommands)
 				{
-					RemovedColumnsBatchQueue.AddElement(RemovedColumns);
+					RemovedColumnsQueue.AddElement(RemovedColumns);
 				}
 				else
 				{
 					this->Context.Defer().template PushCommand<FMassDeferredRemoveCommand>(
 						[RemovedColumns](FMassEntityManager& System)
 						{
-							TArrayView<FMassEntityHandle> Entities = RemovedColumns->Entities;
-							
-							using EntityHandleArray = TArray<FMassEntityHandle, TInlineAllocator<32>>;
-							using EntityArchetypeLookup = TMap<FMassArchetypeHandle, EntityHandleArray, TInlineSetAllocator<32>>;
-							using ArchetypeEntityArray = TArray<FMassArchetypeEntityCollection, TInlineAllocator<32>>;
-
-							// Sort rows (entities) into to matching table (archetype) bucket.
-							EntityArchetypeLookup LookupTable;
-							ArchetypeEntityArray EntityCollections;
-
-
-							// This could be improved by adding an operation that would both combine the Fragments and Tags change in one bath operation.
-							if (!RemovedColumns->RemoveDescriptor.Get<FMassFragmentBitSet>().IsEmpty())
+							if (FMassArchetypeHandle Archetype = System.GetArchetypeForEntity(RemovedColumns->Entity); Archetype.IsValid())
 							{
-								for (FMassEntityHandle Entity : Entities)
-								{
-									if (System.IsEntityValid(Entity))
-									{
-										FMassArchetypeHandle Archetype = System.GetArchetypeForEntity(Entity);
-										EntityHandleArray& EntityCollection = LookupTable.FindOrAdd(Archetype);
-										EntityCollection.Add(Entity);
-									}
-								}
-
-								// Construct table (archetype) specific row (entity) collections.
-								EntityCollections.Reserve(LookupTable.Num());
-								for (auto It = LookupTable.CreateConstIterator(); It; ++It)
-								{
-									// Could be more effective but the previous implementation was robust when called with duplicate rows.
-									EntityCollections.Emplace(It.Key(), It.Value(), FMassArchetypeEntityCollection::EDuplicatesHandling::FoldDuplicates);
-								}
-
-								System.BatchChangeFragmentCompositionForEntities(EntityCollections, FMassFragmentBitSet(), RemovedColumns->RemoveDescriptor.Get<FMassFragmentBitSet>());
-							}
-							if (!RemovedColumns->RemoveDescriptor.Get<FMassTagBitSet>().IsEmpty())
-							{
-								LookupTable.Reset();
-								EntityCollections.Reset();
-
-								for (FMassEntityHandle Entity : Entities)
-								{
-									if (System.IsEntityValid(Entity))
-									{
-										FMassArchetypeHandle Archetype = System.GetArchetypeForEntity(Entity);
-										EntityHandleArray& EntityCollection = LookupTable.FindOrAdd(Archetype);
-										EntityCollection.Add(Entity);
-									}
-								}
-
-								// Construct table (archetype) specific row (entity) collections.
-								EntityCollections.Reserve(LookupTable.Num());
-								for (auto It = LookupTable.CreateConstIterator(); It; ++It)
-								{
-									// Could be more effective but the previous implementation was robust when called with duplicate rows.
-									EntityCollections.Emplace(It.Key(), It.Value(), FMassArchetypeEntityCollection::EDuplicatesHandling::FoldDuplicates);
-								}
-
-								System.BatchChangeTagsForEntities(EntityCollections, FMassTagBitSet(), RemovedColumns->RemoveDescriptor.Get<FMassTagBitSet>());
+								FMassArchetypeEntityCollection Collection(Archetype, RemovedColumns->Entity);
+								System.BatchChangeCompositionForEntities({ Collection }, {}, RemovedColumns->RemovedColumns);
 							}
 						});
+				}
+			}
+
+			void RemoveColumns(TConstArrayView<RowHandle> Rows, TConstArrayView<const UScriptStruct*> ColumnTypes) 
+			{
+				switch (Rows.Num())
+				{
+				case 0:
+					return;
+				case 1:
+					RemoveColumns(*Rows.GetData(), ColumnTypes);
+					return;
+				default:
+				{
+					FScratchBuffer& ScratchBuffer = Environment.GetScratchBuffer();
+					FRemovedColumnsBatch* RemovedColumns = ScratchBuffer.Emplace<FRemovedColumnsBatch>();
+
+					RemovedColumns->RemovedColumns = FMassElementBitSet(ColumnTypes);
+					RemovedColumns->Entities = ScratchBuffer.EmplaceArray<FMassEntityHandle>(Rows.Num());
+					FMassEntityHandle* Entities = RemovedColumns->Entities.GetData();
+					for (RowHandle Row : Rows)
+					{
+						*Entities = FMassEntityHandle::FromNumber(Row);
+						Entities++;
 					}
+
+					if (bBatchDeferredCommands)
+					{
+						RemovedColumnsBatchQueue.AddElement(RemovedColumns);
+					}
+					else
+					{
+						this->Context.Defer().template PushCommand<FMassDeferredRemoveCommand>(
+							[RemovedColumns](FMassEntityManager& System)
+							{
+								using EntityHandleArray = TArray<FMassEntityHandle, TInlineAllocator<32>>;
+								using EntityArchetypeLookup = TMap<FMassArchetypeHandle, EntityHandleArray, TInlineSetAllocator<32>>;
+								using EntityCollectionArray = TArray<FMassArchetypeEntityCollection, TInlineAllocator<32>>;
+
+								TArrayView<FMassEntityHandle> Entities = RemovedColumns->Entities;
+								EntityArchetypeLookup LookupTable;
+
+								for (FMassEntityHandle Entity : Entities)
+								{
+									if (FMassArchetypeHandle Archetype = System.GetArchetypeForEntity(Entity); Archetype.IsValid())
+									{
+										LookupTable.FindOrAdd(Archetype).Add(Entity);
+									}
+								}
+
+								EntityCollectionArray EntityCollections;
+								EntityCollections.Reserve(LookupTable.Num());
+								for (EntityArchetypeLookup::TIterator It = LookupTable.CreateIterator(); It; ++It)
+								{
+									EntityCollections.Emplace(It.Key(), TConstArrayView<FMassEntityHandle>(It.Value()),
+										FMassArchetypeEntityCollection::EDuplicatesHandling::FoldDuplicates);
+								}
+
+								System.BatchChangeCompositionForEntities(EntityCollections, {}, RemovedColumns->RemovedColumns);
+							});
+					}
+				}}
 			}
 	
 			RowHandle AddRow(TableHandle Table) 
@@ -1075,13 +1047,13 @@ namespace UE::Editor::DataStorage
 
 			struct FRemovedColumns
 			{
-				FMassArchetypeCompositionDescriptor RemoveDescriptor;
+				FMassElementBitSet RemovedColumns;
 				FMassEntityHandle Entity;
 			};
 
 			struct FRemovedColumnsBatch
 			{
-				FMassArchetypeCompositionDescriptor RemoveDescriptor;
+				FMassElementBitSet RemovedColumns;
 				TArrayView<FMassEntityHandle> Entities;
 			};
 
