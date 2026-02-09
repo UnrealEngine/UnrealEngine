@@ -398,9 +398,9 @@ TEMPLATE_TEST_CASE("Stack", "", TrivialStack, NonTrivialStack)
 	{
 		StackType Stack;
 		std::vector<ElementType> Expected;
-		for (int I = 0; I < 10000; I++)
+		for (unsigned I = 0; I < 10000; I++)
 		{
-			int Mod100 = (I * 15485863) % 100;
+			unsigned Mod100 = (I * 15485863) % 100;
 			switch (Mod100)
 			{
 				case 0:

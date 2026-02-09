@@ -360,9 +360,9 @@ TEMPLATE_TEST_CASE("HashMap", "", HashMapIntToInt, HashMapIntToObj, HashMapObjTo
 	{
 		MapType Map;
 		std::unordered_map<KeyType, ValueType> Expected;
-		for (int I = 0; I < 10000; I++)
+		for (unsigned I = 0; I < 10000; I++)
 		{
-			int Mod100 = (I * 15485863) % 100;
+			unsigned Mod100 = (I * 15485863) % 100;
 			KeyType Key = KeyType{(I * 804889) % 1000};
 			switch (Mod100)
 			{

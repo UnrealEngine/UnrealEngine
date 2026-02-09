@@ -65,7 +65,7 @@ AutoRTFM::ETransactionResult FakeVM(const FOpcode* Opcodes, const int Length, in
 
 	return AutoRTFM::Transact([Opcodes, Length, &Value]
 	{
-		AutoRTFM::Open([Opcodes, Length, &Value]
+		AutoRTFM::Open([Opcodes, Length, &Value] AUTORTFM_DISABLE
 		{
 			std::vector<int> RecoveryOpcodeStack;
 
