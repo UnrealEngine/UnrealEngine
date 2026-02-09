@@ -901,6 +901,12 @@ void FWindowsPlatformSplash::SetSplashImage(const SplashImageType::Type InType, 
 
 		// Take a critical section since the splash thread may already be repainting using this image
 		FScopeLock ScopeLock(&GSplashScreenSynchronizationObject);
+
+        if (GSplashScreenBitmaps[InType])
+        {
+            ensure(DeleteObject(GSplashScreenBitmaps[InType]));
+        }
+
 		GSplashScreenBitmaps[InType] = ImageHandle;
 
 		SIZE Size;
