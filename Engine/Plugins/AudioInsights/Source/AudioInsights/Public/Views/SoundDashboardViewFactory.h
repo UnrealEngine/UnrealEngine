@@ -129,6 +129,8 @@ namespace UE::Audio::Insights
 		UE_API virtual TSharedPtr<SWidget> GetFilterBarWidget() override;
 		UE_API virtual TSharedPtr<SWidget> GetFilterBarButtonWidget() override;
 
+		UE_API virtual void SetSearchBoxFilterText(const FText& NewText) override;
+
 		UE_API bool IsRootItem(const TSharedRef<IDashboardDataTreeViewEntry>& InEntry) const;
 
 		UE_API TSharedRef<SWidget> GenerateWidgetForRootColumn(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget, const TSharedRef<IDashboardDataTreeViewEntry>& InRowData, const FName& InColumn, const FText& InValueText);

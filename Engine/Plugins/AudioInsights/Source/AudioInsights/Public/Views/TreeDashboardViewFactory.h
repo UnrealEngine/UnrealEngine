@@ -90,6 +90,7 @@ namespace UE::Audio::Insights
 		UE_API virtual FReply OnDataRowKeyInput(const FGeometry& Geometry, const FKeyEvent& KeyEvent) const;
 
 		UE_API const FText& GetSearchFilterText() const;
+		UE_API virtual void SetSearchBoxFilterText(const FText& NewText);
 
 		UE_API virtual void RefreshFilteredEntriesListView() override;
 
@@ -185,7 +186,6 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		UE_API TSharedRef<SHeaderRow> MakeHeaderRowWidget();
-		UE_API void SetSearchBoxFilterText(const FText& NewText);
 
 		UE_API EColumnSortMode::Type GetColumnSortMode(const FName InColumnId) const;
 		UE_API void RequestSort();
