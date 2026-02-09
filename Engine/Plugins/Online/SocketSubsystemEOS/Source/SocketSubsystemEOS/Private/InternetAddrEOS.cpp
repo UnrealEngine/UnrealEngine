@@ -25,12 +25,12 @@ FInternetAddrEOS::FInternetAddrEOS(const FString& InProductUserId, const FString
 FInternetAddrEOS::FInternetAddrEOS(const FString& InProductUserId)
 	: ProductUserId(nullptr)
 {
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	ProductUserId = EOS_ProductUserId_FromString(TCHAR_TO_UTF8(*InProductUserId));
 #endif
 }
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 FInternetAddrEOS::FInternetAddrEOS(const EOS_ProductUserId InProductUserId, const FString& InSocketName, const int32 InChannel)
 	: FInternetAddrEOS(InProductUserId)
 {
@@ -40,7 +40,11 @@ FInternetAddrEOS::FInternetAddrEOS(const EOS_ProductUserId InProductUserId, cons
 FInternetAddrEOS::FInternetAddrEOS(const EOS_ProductUserId InProductUserId)
 	: ProductUserId(InProductUserId)
 {
-
+}
+#else
+FInternetAddrEOS::FInternetAddrEOS(void* const InProductUserId)
+	: ProductUserId(InProductUserId)
+{
 }
 #endif
 
@@ -70,7 +74,7 @@ void FInternetAddrEOS::SetIp(const TCHAR* InAddr, bool& bIsValid)
 	{
 		return;
 	}
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	ProductUserId = EOS_ProductUserId_FromString(TCHAR_TO_UTF8(*UrlParts[1]));
 	if (EOS_ProductUserId_IsValid(ProductUserId) == EOS_FALSE)
 #endif
@@ -149,7 +153,7 @@ FString FInternetAddrEOS::ToString(bool bAppendPort) const
 {
 	char PuidBuffer[64];
 	int32 BufferLen = 64;
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	if (EOS_ProductUserId_ToString(ProductUserId, PuidBuffer, &BufferLen) != EOS_EResult::EOS_Success)
 #endif
 	{
@@ -166,7 +170,7 @@ uint32 FInternetAddrEOS::GetTypeHash() const
 
 bool FInternetAddrEOS::IsValid() const
 {
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	return (EOS_ProductUserId_IsValid(ProductUserId) == EOS_TRUE);
 #else
 	return false;

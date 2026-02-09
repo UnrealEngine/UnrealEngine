@@ -5,7 +5,7 @@
 #include "EOSShared.h"
 #include "Misc/ConfigCacheIni.h"
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	#include "eos_p2p.h"
 #endif
 
@@ -13,7 +13,7 @@ FSocketEOS::FSocketEOS(FSocketSubsystemEOS& InSocketSubsystem, const FString& In
 	: FSocket(ESocketType::SOCKTYPE_Datagram, InSocketDescription, NAME_None)
 	, SocketSubsystem(InSocketSubsystem)
 	, bIsListening(false)
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	, ConnectNotifyCallback(nullptr)
 	, ConnectNotifyId(EOS_INVALID_NOTIFICATIONID)
 	, ClosedNotifyCallback(nullptr)
@@ -22,7 +22,7 @@ FSocketEOS::FSocketEOS(FSocketSubsystemEOS& InSocketSubsystem, const FString& In
 {
 	CallbackAliveTracker = MakeShared<FCallbackBase>();
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	FString PacketReliabilityTypeStr;
 	if (GConfig->GetString(TEXT("SocketSubsystemEOS"), TEXT("PacketReliabilityType"), PacketReliabilityTypeStr, GEngineIni))
 	{
@@ -48,7 +48,7 @@ FSocketEOS::~FSocketEOS()
 	LocalAddress = FInternetAddrEOS();
 	CallbackAliveTracker = nullptr;
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	if (IEOSSDKManager* EOSSDKManager = IEOSSDKManager::Get())
 	{
 		EOSSDKManager->OnNetworkStatusChanged.Remove(NetworkStatusChangedDelegateHandle);
@@ -62,7 +62,7 @@ bool FSocketEOS::Shutdown(ESocketShutdownMode Mode)
 	return false;
 }
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 void FSocketEOS::OnNetworkStatusChanged(EOS_ENetworkStatus OldNetworkStatus, EOS_ENetworkStatus NewNetworkStatus)
 {
 	// Only needed if we are listening on a socket, otherwise nothing needs to be done
@@ -90,7 +90,7 @@ bool FSocketEOS::Close()
 {
 	check(IsInGameThread() && "p2p does not support multithreading");
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	if (ConnectNotifyId != EOS_INVALID_NOTIFICATIONID)
 	{
 		EOS_P2P_RemoveNotifyPeerConnectionRequest(SocketSubsystem.GetP2PHandle(), ConnectNotifyId);
@@ -157,7 +157,7 @@ bool FSocketEOS::Listen(int32)
 {
 	check(IsInGameThread() && "p2p does not support multithreading");
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	// Add listener for inbound connections
 	EOS_P2P_SocketId SocketId = { };
 	SocketId.ApiVersion = 1;
@@ -232,7 +232,7 @@ bool FSocketEOS::HasPendingData(uint32& PendingDataSize)
 
 	PendingDataSize = 0;
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	EOS_P2P_GetNextReceivedPacketSizeOptions Options = { };
 	Options.ApiVersion = 2;
 	UE_EOS_CHECK_API_MISMATCH(EOS_P2P_GETNEXTRECEIVEDPACKETSIZE_API_LATEST, 2);
@@ -295,7 +295,7 @@ bool FSocketEOS::SendTo(const uint8* Data, int32 Count, int32& OutBytesSent, con
 		return false;
 	}
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	if (Count > EOS_P2P_MAX_PACKET_SIZE)
 	{
 		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Unable to send data, data over maximum size. Amount=[%d/%d] DestinationAddress=[%s]"), Count, EOS_P2P_MAX_PACKET_SIZE, *Destination.ToString(true));
@@ -332,7 +332,7 @@ bool FSocketEOS::SendTo(const uint8* Data, int32 Count, int32& OutBytesSent, con
 		return false;
 	}
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	// Need to handle closures if we are a client and the server closes down on us
 	RegisterClosedNotification();
 
@@ -408,7 +408,7 @@ bool FSocketEOS::RecvFrom(uint8* Data, int32 BufferSize, int32& BytesRead, FInte
 		return false;
 	}
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	EOS_P2P_ReceivePacketOptions Options = { };
 	Options.ApiVersion = 2;
 	UE_EOS_CHECK_API_MISMATCH(EOS_P2P_RECEIVEPACKET_API_LATEST, 2);
@@ -583,7 +583,7 @@ bool FSocketEOS::Close(const FInternetAddrEOS& RemoteAddress)
 		return false;
 	}
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	// So we don't reopen a connection by sending to it
 	ClosedRemotes.Add(RemoteAddress);
 
@@ -619,7 +619,7 @@ bool FSocketEOS::Close(const FInternetAddrEOS& RemoteAddress)
 
 void FSocketEOS::RegisterClosedNotification()
 {
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	if (ClosedNotifyId != EOS_INVALID_NOTIFICATIONID)
 	{
 		// Already listening for these events so ignore

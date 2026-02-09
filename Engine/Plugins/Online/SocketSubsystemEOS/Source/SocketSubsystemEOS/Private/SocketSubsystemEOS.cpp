@@ -1,16 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SocketSubsystemEOS.h"
+
+#include "EOSShared.h"
+#include "Misc/ConfigCacheIni.h"
+#include "OnlineSubsystemUtils.h"
 #include "SocketEOS.h"
 #include "SocketSubsystemModule.h"
-#include "OnlineSubsystemUtils.h"
-#include "EOSShared.h"
 
-#if WITH_EOS_SDK
-	#include "eos_sdk.h"
-	#include "eos_p2p.h"
-	#include "Misc/ConfigCacheIni.h"
-#endif
+#if WITH_EOS_P2P
+#include "eos_sdk.h"
+#include "eos_p2p.h"
 
 namespace
 {
@@ -35,22 +35,28 @@ namespace
 	}
 
 }
+#endif // WITH_EOS_P2P
 
 TArray<FSocketSubsystemEOS*> FSocketSubsystemEOS::SocketSubsystemEOSInstances;
 TMap<UWorld*, FSocketSubsystemEOS*> FSocketSubsystemEOS::SocketSubsystemEOSPerWorldMap;
 
 FSocketSubsystemEOS::FSocketSubsystemEOS(IEOSPlatformHandlePtr InPlatformHandle, ISocketSubsystemEOSUtilsPtr InUtils)
-	: P2PHandle(nullptr)
-	, Utils(InUtils)
+	: Utils(InUtils)
 	, LastSocketError(ESocketErrors::SE_NO_ERROR)
 {
-#if WITH_EOS_SDK
-	P2PHandle = EOS_Platform_GetP2PInterface(*InPlatformHandle);
-	if (P2PHandle == nullptr)
+#if WITH_EOS_P2P
+	bool bEnable = true;
+	GConfig->GetBool(TEXT("SocketSubsystemEOS"), TEXT("bEnable"), bEnable, GEngineIni);
+
+	if (bEnable)
 	{
-		UE_LOG(LogSocketSubsystemEOS, Error, TEXT("FOnlineSubsystemEOS: failed to init EOS platform, couldn't get p2p handle"));
+		P2PHandle = EOS_Platform_GetP2PInterface(*InPlatformHandle);
+		if (P2PHandle == nullptr)
+		{
+			UE_LOG(LogSocketSubsystemEOS, Error, TEXT("FOnlineSubsystemEOS: failed to init EOS platform, couldn't get p2p handle"));
+		}
 	}
-#endif
+#endif // WITH_EOS_P2P
 }
 
 FSocketSubsystemEOS::~FSocketSubsystemEOS()
@@ -86,24 +92,27 @@ bool FSocketSubsystemEOS::Init(FString& Error)
 	FSocketSubsystemModule& SocketSubsystem = FModuleManager::LoadModuleChecked<FSocketSubsystemModule>("Sockets");
 	SocketSubsystem.RegisterSocketSubsystem(EOS_SOCKETSUBSYSTEM, this, false);
 
-#if WITH_EOS_SDK
-	FString RelayControlStr;
-	GConfig->GetString(TEXT("SocketSubsystemEOS"), TEXT("RelayControl"), RelayControlStr, GEngineIni);
-	if (!RelayControlStr.IsEmpty())
+	#if WITH_EOS_P2P
+	if (P2PHandle)
 	{
-		EOS_P2P_SetRelayControlOptions Options = {};
-		Options.ApiVersion = 1;
-		UE_EOS_CHECK_API_MISMATCH(EOS_P2P_SETRELAYCONTROL_API_LATEST, 1);
-
-		Options.RelayControl = LexFromString(RelayControlStr);
-
-		EOS_EResult Result = EOS_P2P_SetRelayControl(P2PHandle, &Options);
-		if (Result != EOS_EResult::EOS_Success && Result != EOS_EResult::EOS_NoChange)
+		FString RelayControlStr;
+		GConfig->GetString(TEXT("SocketSubsystemEOS"), TEXT("RelayControl"), RelayControlStr, GEngineIni);
+		if (!RelayControlStr.IsEmpty())
 		{
-			UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("[FSocketSubsystemEOS::Init] EOS_P2P_SetRelayControl failed with result [%s]"), *LexToString(Result));
+			EOS_P2P_SetRelayControlOptions Options = {};
+			Options.ApiVersion = 1;
+			UE_EOS_CHECK_API_MISMATCH(EOS_P2P_SETRELAYCONTROL_API_LATEST, 1);
+
+			Options.RelayControl = LexFromString(RelayControlStr);
+
+			EOS_EResult Result = EOS_P2P_SetRelayControl(P2PHandle, &Options);
+			if (Result != EOS_EResult::EOS_Success && Result != EOS_EResult::EOS_NoChange)
+			{
+				UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("[FSocketSubsystemEOS::Init] EOS_P2P_SetRelayControl failed with result [%s]"), *LexToString(Result));
+			}
 		}
 	}
-#endif
+#endif // WITH_EOS_P2P
 
 	return true;
 }
@@ -228,7 +237,7 @@ TSharedRef<FInternetAddr> FSocketSubsystemEOS::GetLocalBindAddr(FOutputDevice& O
 	return GetLocalBindAddr(nullptr, Out);
 }
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 EOS_HP2P FSocketSubsystemEOS::GetP2PHandle()
 {
 	check(P2PHandle != nullptr);
@@ -239,13 +248,13 @@ EOS_ProductUserId FSocketSubsystemEOS::GetLocalUserId()
 {
 	return Utils->GetLocalUserId();
 }
-#endif
+#endif // WITH_EOS_P2P
 
 TSharedRef<FInternetAddr> FSocketSubsystemEOS::GetLocalBindAddr(const UWorld* const OwningWorld, FOutputDevice& Out)
 {
 	TSharedRef<FInternetAddrEOS> BoundAddr = MakeShared<FInternetAddrEOS>();
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	EOS_ProductUserId LocalUserId = GetLocalUserId();
 	if (LocalUserId != nullptr)
 	{
@@ -255,7 +264,7 @@ TSharedRef<FInternetAddr> FSocketSubsystemEOS::GetLocalBindAddr(const UWorld* co
 	{
 		UE_LOG(LogSocketSubsystemEOS, Error, TEXT("No local user set in LocalBindAddr"));
 	}
-#endif
+#endif // WITH_EOS_P2P
 
 	return BoundAddr;
 }

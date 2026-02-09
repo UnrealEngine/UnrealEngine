@@ -22,6 +22,7 @@ FSocketSubsystemEOSUtils_OnlineServicesEOS::~FSocketSubsystemEOSUtils_OnlineServ
 {
 }
 
+#if WITH_EOS_P2P
 EOS_ProductUserId FSocketSubsystemEOSUtils_OnlineServicesEOS::GetLocalUserId()
 {
 	EOS_ProductUserId Result = nullptr;
@@ -45,6 +46,7 @@ EOS_ProductUserId FSocketSubsystemEOSUtils_OnlineServicesEOS::GetLocalUserId()
 
 	return Result;
 }
+#endif // WITH_EOS_P2P
 
 bool FSocketSubsystemEOSUtils_OnlineServicesEOS::IsLoggedIn()
 {

@@ -3,9 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EOSShared.h"
 #include "IPAddress.h"
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 #if defined(EOS_PLATFORM_BASE_FILE_NAME)
 #include EOS_PLATFORM_BASE_FILE_NAME
 #endif
@@ -25,10 +26,12 @@ public:
 	UE_DEPRECATED(5.6, "InSocketName and InChannel have been removed from FInternetAddrEOS, please use the new constructor.")
 	SOCKETSUBSYSTEMEOS_API FInternetAddrEOS(const FString& InRemoteUserId, const FString& InSocketName, const int32 InChannel);
 	SOCKETSUBSYSTEMEOS_API FInternetAddrEOS(const FString& InRemoteUserId);
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	UE_DEPRECATED(5.6, "InSocketName and InChannel have been removed from FInternetAddrEOS, please use the new constructor.")
 	SOCKETSUBSYSTEMEOS_API FInternetAddrEOS(const EOS_ProductUserId InRemoteUserId, const FString& InSocketName, const int32 InChannel);
 	SOCKETSUBSYSTEMEOS_API FInternetAddrEOS(const EOS_ProductUserId InRemoteUserId);
+#else
+	SOCKETSUBSYSTEMEOS_API FInternetAddrEOS(void* const InRemoteUserId);
 #endif
 	virtual ~FInternetAddrEOS() = default;
 
@@ -87,7 +90,7 @@ public:
 		return Left.ProductUserId < Right.ProductUserId;
 	}
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	void SetProductUserId(EOS_ProductUserId InProductUserId)
 	{
 		ProductUserId = InProductUserId;
@@ -110,7 +113,7 @@ public:
 #endif
 
 private:
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	EOS_ProductUserId ProductUserId;
 #else
 	void* ProductUserId;

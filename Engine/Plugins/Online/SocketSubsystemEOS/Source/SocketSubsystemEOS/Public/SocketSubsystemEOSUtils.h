@@ -3,8 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EOSShared.h"
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 #if defined(EOS_PLATFORM_BASE_FILE_NAME)
 #include EOS_PLATFORM_BASE_FILE_NAME
 #endif
@@ -17,7 +18,7 @@ class ISocketSubsystemEOSUtils
 public:
 	virtual ~ISocketSubsystemEOSUtils() = default;
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	virtual EOS_ProductUserId GetLocalUserId() = 0;
 #endif
 	virtual FString GetSessionId() = 0;

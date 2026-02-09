@@ -3,16 +3,17 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "SocketSubsystem.h"
+#include "EOSShared.h"
 #include "IEOSSDKManager.h"
+#include "SocketSubsystem.h"
 #include "SocketSubsystemEOSUtils.h"
 
-#if WITH_EOS_SDK
-	#if defined(EOS_PLATFORM_BASE_FILE_NAME)
-	#include EOS_PLATFORM_BASE_FILE_NAME
-	#endif
+#if WITH_EOS_P2P
+#if defined(EOS_PLATFORM_BASE_FILE_NAME)
+#include EOS_PLATFORM_BASE_FILE_NAME
+#endif
 
-	#include "eos_p2p_types.h"
+#include "eos_p2p_types.h"
 #endif
 
 #ifndef EOS_SOCKETSUBSYSTEM
@@ -61,7 +62,7 @@ public:
 
 	void SetLastSocketError(const ESocketErrors NewSocketError);
 
-#if WITH_EOS_SDK
+#if WITH_EOS_P2P
 	EOS_HP2P GetP2PHandle();
 	EOS_ProductUserId GetLocalUserId();
 #endif
@@ -101,8 +102,8 @@ private:
 	void RemoveFromStaticContainers();
 
 private:
-#if WITH_EOS_SDK
-	EOS_HP2P P2PHandle;
+#if WITH_EOS_P2P
+	EOS_HP2P P2PHandle = nullptr;
 #endif
 	ISocketSubsystemEOSUtilsPtr Utils;
 

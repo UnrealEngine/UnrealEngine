@@ -44,6 +44,10 @@
 #define WITH_EOS_RTC WITH_EOS_SDK && (EOS_MAJOR_VERSION >= 1 && EOS_MINOR_VERSION >= 13)
 #endif
 
+#ifndef WITH_EOS_P2P
+#define WITH_EOS_P2P WITH_EOS_SDK
+#endif
+
 #define EOS_ENUM_FORWARD_DECL(name) enum class name : int32_t;
 EOS_ENUM_FORWARD_DECL(EOS_EApplicationStatus);
 EOS_ENUM_FORWARD_DECL(EOS_EAuthScopeFlags);
