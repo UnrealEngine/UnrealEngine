@@ -43,11 +43,11 @@ namespace UE::UAF
 
 		// Get current state from the stack, advance time, then get the delta state
 		FTimelineState PreAdvanceState;
-		ensure(TimelineTrait.GetState(Context, PreAdvanceState));
+		const bool bHasState = TimelineTrait.GetState(Context, PreAdvanceState);
 
 		TimelinePlayerTrait.AdvanceBy(Context, DeltaTime, bDispatchEvents);
 
-		if (!bDispatchEvents)
+		if (!bDispatchEvents || !bHasState)
 		{
 			return;
 		}
