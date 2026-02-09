@@ -5,9 +5,12 @@
 =============================================================================*/
 
 #include "TimerManager.h"
+#include "AutoRTFM.h"
 #include "Containers/StringConv.h"
 #include "Engine/GameInstance.h"
+#include "Engine/TimerHandle.h"
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
+#include "Misc/AssertionMacros.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/StringOutputDevice.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -327,6 +330,7 @@ FTimerManager::FTimerManager(UGameInstance* GameInstance)
 
 FTimerManager::~FTimerManager()
 {
+	checkf(!AutoRTFM::IsTransactional(), TEXT("FTimerManager must not be destructed while inside a transaction"));
 	if (IsRunningDedicatedServer())
 	{
 		FCoreDelegates::OnHandleSystemError.RemoveAll(this);
@@ -676,7 +680,7 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 			NewTimerData.ExpireTime = InternalTime + FirstDelay;
 			NewTimerData.Status = ETimerStatus::Active;
 			NewTimerHandle = AddTimer(MoveTemp(NewTimerData));
-			ActiveTimerHeap.HeapPush(NewTimerHandle, FTimerHeapOrder(Timers));
+			PushToActiveTimerHeap(NewTimerHandle);
 		}
 		else
 		{
@@ -684,7 +688,7 @@ void FTimerManager::InternalSetTimer(FTimerHandle& InOutHandle, FTimerUnifiedDel
 			NewTimerData.ExpireTime = FirstDelay;
 			NewTimerData.Status = ETimerStatus::Pending;
 			NewTimerHandle = AddTimer(MoveTemp(NewTimerData));
-			PendingTimerSet.Add(NewTimerHandle);
+			AddToPendingTimerSet(NewTimerHandle);
 		}
 
 		InOutHandle = NewTimerHandle;
@@ -724,14 +728,14 @@ FTimerHandle FTimerManager::InternalSetTimerForNextTick(FTimerUnifiedDelegate&& 
 	{
 		NewTimerData.Status = ETimerStatus::Active;
 		NewTimerHandle = AddTimer(MoveTemp(NewTimerData));
-		ActiveTimerHeap.HeapPush(NewTimerHandle, FTimerHeapOrder(Timers));
+		PushToActiveTimerHeap(NewTimerHandle);
 	}
 	else
 	{
 		NewTimerData.Status = ETimerStatus::Pending;
 		NewTimerData.ExpireTime = 0.0;	// Pending timers' ExpireTime means time remaining. It will be converted upon activation.
 		NewTimerHandle = AddTimer(MoveTemp(NewTimerData));
-		PendingTimerSet.Add(NewTimerHandle);
+		AddToPendingTimerSet(NewTimerHandle);
 	}
 
 	return NewTimerHandle;
@@ -748,15 +752,12 @@ void FTimerManager::InternalClearTimer(FTimerHandle InHandle)
 	switch (Data.Status)
 	{
 		case ETimerStatus::Pending:
-			{
-				int32 NumRemoved = PendingTimerSet.Remove(InHandle);
-				check(NumRemoved == 1);
-				RemoveTimer(InHandle);
-			}
+			RemoveFromPendingTimerSet(InHandle);
+			RemoveTimer(InHandle);
 			break;
 
 		case ETimerStatus::Active:
-			Data.Status = ETimerStatus::ActivePendingRemoval;
+			SetTimerStatus(Data, ETimerStatus::ActivePendingRemoval);
 			break;
 
 		case ETimerStatus::ActivePendingRemoval:
@@ -764,11 +765,8 @@ void FTimerManager::InternalClearTimer(FTimerHandle InHandle)
 			break;
 
 		case ETimerStatus::Paused:
-			{
-				int32 NumRemoved = PausedTimerSet.Remove(InHandle);
-				check(NumRemoved == 1);
-				RemoveTimer(InHandle);
-			}
+			RemoveFromPausedTimerSet(InHandle);
+			RemoveTimer(InHandle);
 			break;
 
 		case ETimerStatus::Executing:
@@ -776,7 +774,7 @@ void FTimerManager::InternalClearTimer(FTimerHandle InHandle)
 
 			// Edge case. We're currently handling this timer when it got cleared.  Clear it to prevent it firing again
 			// in case it was scheduled to fire multiple times.
-			CurrentlyExecutingTimer.Invalidate();
+			InvalidateCurrentlyExecutingTimer();
 			RemoveTimer(InHandle);
 			break;
 
@@ -876,24 +874,17 @@ void FTimerManager::PauseTimer(FTimerHandle InHandle)
 			break;
 
 		case ETimerStatus::Active:
-			{
-				int32 IndexIndex = ActiveTimerHeap.Find(InHandle);
-				check(IndexIndex != INDEX_NONE);
-				ActiveTimerHeap.HeapRemoveAt(IndexIndex, FTimerHeapOrder(Timers), EAllowShrinking::No);
-			}
+			RemoveFromActiveTimerHeap(InHandle);
 			break;
 
 		case ETimerStatus::Pending:
-			{
-				int32 NumRemoved = PendingTimerSet.Remove(InHandle);
-				check(NumRemoved == 1);
-			}
+			RemoveFromPendingTimerSet(InHandle);
 			break;
 
 		case ETimerStatus::Executing:
 			check(CurrentlyExecutingTimer == InHandle);
 
-			CurrentlyExecutingTimer.Invalidate();
+			InvalidateCurrentlyExecutingTimer();
 			break;
 
 		default:
@@ -908,15 +899,20 @@ void FTimerManager::PauseTimer(FTimerHandle InHandle)
 	else
 	{
 		// Add to Paused list
-		PausedTimerSet.Add(InHandle);
+		AddToPausedTimerSet(InHandle);
 
-		// Set new status
-		TimerToPause->Status = ETimerStatus::Paused;
-
-		// Store time remaining in ExpireTime while paused. Don't do this if the timer is in the pending list.
-		if (PreviousStatus != ETimerStatus::Pending)
+		if (PreviousStatus == ETimerStatus::Pending)
 		{
-			TimerToPause->ExpireTime -= InternalTime;
+			// Set new status
+			SetTimerStatus(*TimerToPause, ETimerStatus::Paused);
+		}
+		else
+		{
+			// Store time remaining in ExpireTime while paused.
+			// Don't do this if the timer is in the pending list.
+			const double NewExpireTime = TimerToPause->ExpireTime - InternalTime;
+			// Set new status and expire time
+			SetTimerStatusAndExpireTime(*TimerToPause, ETimerStatus::Paused, NewExpireTime);
 		}
 	}
 }
@@ -936,18 +932,18 @@ void FTimerManager::UnPauseTimer(FTimerHandle InHandle)
 	if( HasBeenTickedThisFrame() )
 	{
 		// Convert from time remaining back to a valid ExpireTime
-		TimerToUnPause->ExpireTime += InternalTime;
-		TimerToUnPause->Status = ETimerStatus::Active;
-		ActiveTimerHeap.HeapPush(InHandle, FTimerHeapOrder(Timers));
+		const double NewExpireTime = TimerToUnPause->ExpireTime + InternalTime;
+		SetTimerStatusAndExpireTime(*TimerToUnPause, ETimerStatus::Active, NewExpireTime);
+		PushToActiveTimerHeap(InHandle);
 	}
 	else
 	{
-		TimerToUnPause->Status = ETimerStatus::Pending;
-		PendingTimerSet.Add(InHandle);
+		SetTimerStatus(*TimerToUnPause, ETimerStatus::Pending);
+		AddToPendingTimerSet(InHandle);
 	}
 
 	// remove from paused list
-	PausedTimerSet.Remove(InHandle);
+	RemoveFromPausedTimerSet(InHandle);
 }
 
 FTimerData::FTimerData()
@@ -968,6 +964,8 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("TimerManager Heap Size"),STAT_NumHeapEntries,ST
 
 void FTimerManager::Tick(float DeltaTime)
 {
+	AutoRTFM::UnreachableIfClosed("FTimerManager::Tick() cannot be called from the closed");
+
 	SCOPED_NAMED_EVENT(FTimerManager_Tick, FColor::Orange);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(TimerManager);
 
@@ -1265,46 +1263,86 @@ void FTimerManager::ListTimers() const
 
 FTimerHandle FTimerManager::AddTimer(FTimerData&& TimerData)
 {
-	const void* TimerIndicesByObjectKey = TimerData.TimerDelegate.GetBoundObject();
-	TimerData.TimerIndicesByObjectKey = TimerIndicesByObjectKey;
+	const ETimerStatus Status = TimerData.Status;
 
-	int32 NewIndex = Timers.Add(MoveTemp(TimerData));
+	FTimerHandle Handle = TimerData.Handle;
 
-	FTimerHandle Result = GenerateHandle(NewIndex);
-	Timers[NewIndex].Handle = Result;
-
-	if (TimerIndicesByObjectKey)
+	UE_AUTORTFM_OPEN
 	{
-		TSet<FTimerHandle>& HandleSet = ObjectToTimers.FindOrAdd(TimerIndicesByObjectKey);
+		const void* TimerIndicesByObjectKey = TimerData.TimerDelegate.GetBoundObject();
+		TimerData.TimerIndicesByObjectKey = TimerIndicesByObjectKey;
 
-		bool bAlreadyExists = false;
-		HandleSet.Add(Result, &bAlreadyExists);
-		checkf(!bAlreadyExists, TEXT("A timer with this handle and object has already been added! (%s)"), *GetFTimerDataSafely(TimerData));
-	}
+		if (Handle.IsValid())
+		{
+			check(Timers[Handle.GetIndex()].Handle == Handle);
+			Timers.EmplaceAt(Handle.GetIndex(), MoveTemp(TimerData));
+		}
+		else
+		{
+			int32 Index = Timers.Add(MoveTemp(TimerData));
+			Handle = GenerateHandle(Index);
+			Timers[Handle.GetIndex()].Handle = Handle;
+		}
 
-	return Result;
+		if (TimerIndicesByObjectKey)
+		{
+			TSet<FTimerHandle>& HandleSet = ObjectToTimers.FindOrAdd(TimerIndicesByObjectKey);
+
+			bool bAlreadyExists = false;
+			HandleSet.Add(Handle, &bAlreadyExists);
+			checkf(!bAlreadyExists, TEXT("A timer with this handle and object has already been added! (%s)"), *GetFTimerDataSafely(TimerData));
+		}
+	};
+
+	UE_AUTORTFM_ONABORT(this, Handle, Status)
+	{
+		RemoveTimer(Handle);
+	};
+
+	return Handle;
 }
 
 void FTimerManager::RemoveTimer(FTimerHandle Handle)
 {
-	const FTimerData& Data = GetTimer(Handle);
+	FTimerData Data = MoveTemp(GetTimer(Handle));
+	check(Data.Handle == Handle);
 
-	// Remove TimerIndicesByObject entry if necessary
-	if (const void* TimerIndicesByObjectKey = Data.TimerIndicesByObjectKey)
+	UE_AUTORTFM_OPEN
 	{
-		TSet<FTimerHandle>* TimersForObject = ObjectToTimers.Find(TimerIndicesByObjectKey);
-		checkf(TimersForObject, TEXT("Removed timer was bound to an object which is not tracked by ObjectToTimers! (%s)"), *GetFTimerDataSafely(Data));
-
-		int32 NumRemoved = TimersForObject->Remove(Handle);
-		checkf(NumRemoved == 1, TEXT("Removed timer was bound to an object which is not tracked by ObjectToTimers! (%s)"), *GetFTimerDataSafely(Data));
-
-		if (TimersForObject->Num() == 0)
+		// Remove TimerIndicesByObject entry if necessary
+		if (const void* TimerIndicesByObjectKey = Data.TimerIndicesByObjectKey)
 		{
-			ObjectToTimers.Remove(TimerIndicesByObjectKey);
-		}
-	}
+			TSet<FTimerHandle>* TimersForObject = ObjectToTimers.Find(TimerIndicesByObjectKey);
+			checkf(TimersForObject, TEXT("Removed timer was bound to an object which is not tracked by ObjectToTimers! (%s)"), *GetFTimerDataSafely(Data));
 
-	Timers.RemoveAt(Handle.GetIndex());
+			int32 NumRemoved = TimersForObject->Remove(Handle);
+			checkf(NumRemoved == 1, TEXT("Removed timer was bound to an object which is not tracked by ObjectToTimers! (%s)"), *GetFTimerDataSafely(Data));
+
+			if (TimersForObject->Num() == 0)
+			{
+				ObjectToTimers.Remove(TimerIndicesByObjectKey);
+			}
+		}
+	};
+
+	// When in the closed, postpone removal of the timer until the transaction
+	// commits. We do this to ensure that the array index is not reused within
+	// the transaction.
+	// This is done immediately when not transactional.
+	UE_AUTORTFM_ONCOMMIT(this, Handle)
+	{
+		Timers.RemoveAt(Handle.GetIndex());
+	};
+
+	// We cannot move the FTimerData into the on-abort handler as
+	// AutoRTFM::TTask requires copy-construction due to complexities around
+	// closed -> open interop, so as a workaround we need to wrap it with a
+	// shared pointer. Not ideal, but only affects the code when used under
+	// transactions.
+	UE_AUTORTFM_ONABORT(this, Data = MakeShared<FTimerData>(MoveTemp(Data)))
+	{
+		AddTimer(MoveTemp(Data.Get()));
+	};
 }
 
 bool FTimerManager::WillRemoveTimerAssert(FTimerHandle Handle) const
@@ -1343,6 +1381,120 @@ FTimerHandle FTimerManager::GenerateHandle(int32 Index)
 	return Result;
 }
 
+void FTimerManager::PushToActiveTimerHeap(FTimerHandle Handle)
+{
+	UE_AUTORTFM_ONABORT(this, Handle)
+	{
+		RemoveFromActiveTimerHeap(Handle);
+	};
+	UE_AUTORTFM_OPEN
+	{
+		ActiveTimerHeap.HeapPush(Handle, FTimerHeapOrder(Timers));
+	};
+}
+
+void FTimerManager::RemoveFromActiveTimerHeap(FTimerHandle Handle)
+{
+	UE_AUTORTFM_ONABORT(this, Handle)
+	{
+		PushToActiveTimerHeap(Handle);
+	};
+	UE_AUTORTFM_OPEN
+	{
+		int32 IndexIndex = ActiveTimerHeap.Find(Handle);
+		check(IndexIndex != INDEX_NONE);
+		ActiveTimerHeap.HeapRemoveAt(IndexIndex, FTimerHeapOrder(Timers), EAllowShrinking::No);
+	};
+}
+
+void FTimerManager::AddToPendingTimerSet(FTimerHandle Handle)
+{
+	UE_AUTORTFM_ONABORT(this, Handle)
+	{
+		RemoveFromPendingTimerSet(Handle);
+	};
+	UE_AUTORTFM_OPEN
+	{
+		PendingTimerSet.Add(Handle);
+	};
+}
+
+void FTimerManager::RemoveFromPendingTimerSet(FTimerHandle Handle)
+{
+	UE_AUTORTFM_ONABORT(this, Handle)
+	{
+		AddToPendingTimerSet(Handle);
+	};
+	UE_AUTORTFM_OPEN
+	{
+		int32 NumRemoved = PendingTimerSet.Remove(Handle);
+		check(NumRemoved == 1);
+	};
+}
+
+void FTimerManager::AddToPausedTimerSet(FTimerHandle Handle)
+{
+	UE_AUTORTFM_ONABORT(this, Handle)
+	{
+		RemoveFromPausedTimerSet(Handle);
+	};
+	UE_AUTORTFM_OPEN
+	{
+		PausedTimerSet.Add(Handle);
+	};
+}
+
+void FTimerManager::RemoveFromPausedTimerSet(FTimerHandle Handle)
+{
+	UE_AUTORTFM_ONABORT(this, Handle)
+	{
+		AddToPausedTimerSet(Handle);
+	};
+	UE_AUTORTFM_OPEN
+	{
+		int32 NumRemoved = PausedTimerSet.Remove(Handle);
+		check(NumRemoved == 1);
+	};
+}
+
+void FTimerManager::SetTimerStatus(FTimerData& Timer, ETimerStatus NewStatus)
+{
+	UE_AUTORTFM_ONABORT(this, Handle = Timer.Handle, OldStatus = Timer.Status)
+	{
+		GetTimer(Handle).Status = OldStatus;
+	};
+	UE_AUTORTFM_OPEN
+	{
+		Timer.Status = NewStatus;
+	};
+}
+
+void FTimerManager::SetTimerStatusAndExpireTime(FTimerData& Timer, ETimerStatus NewStatus, double NewExpireTime)
+{
+	UE_AUTORTFM_ONABORT(this, Handle = Timer.Handle, OldStatus = Timer.Status, OldExpireTime = Timer.ExpireTime)
+	{
+		FTimerData& Timer = GetTimer(Handle);
+		Timer.Status = OldStatus;
+		Timer.ExpireTime = OldExpireTime;
+	};
+	UE_AUTORTFM_OPEN
+	{
+		Timer.Status = NewStatus;
+		Timer.ExpireTime = NewExpireTime;
+	};
+}
+
+void FTimerManager::InvalidateCurrentlyExecutingTimer()
+{
+	UE_AUTORTFM_ONABORT(this, Handle = CurrentlyExecutingTimer)
+	{
+		CurrentlyExecutingTimer = Handle;
+	};
+	UE_AUTORTFM_OPEN
+	{
+		CurrentlyExecutingTimer.Invalidate();
+	};
+}
 
 // Handler for ListTimers console command
 static void OnListTimers(UWorld* World)
