@@ -133,8 +133,6 @@ void UNiagaraStackStatelessEmitterObjectItem::Initialize(FRequiredEntryData InRe
 
 void UNiagaraStackStatelessEmitterObjectItem::RefreshChildrenInternal(const TArray<UNiagaraStackEntry*>& CurrentChildren, TArray<UNiagaraStackEntry*>& NewChildren, TArray<FStackIssue>& NewIssues)
 {
-	Super::RefreshChildrenInternal(CurrentChildren, NewChildren, NewIssues);
-
 	UNiagaraStatelessEmitter* StatelessEmitter = StatelessEmitterWeak.Get();
 	if (StatelessEmitter != nullptr)
 	{
@@ -166,6 +164,8 @@ void UNiagaraStackStatelessEmitterObjectItem::RefreshChildrenInternal(const TArr
 	{
 		StatelessEmitterStackObjectWeak.Reset();
 	}
+
+	Super::RefreshChildrenInternal(CurrentChildren, NewChildren, NewIssues);
 }
 
 #undef LOCTEXT_NAMESPACE
