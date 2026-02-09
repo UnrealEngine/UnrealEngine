@@ -943,10 +943,14 @@ class FInstanceCull_CS : public FNaniteGlobalShader
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		/*
+		// Debug permutation is also used at runtime without debug rendering enabled, so needs to be precached because otherwise
+		// severe runtime hitches are triggered
 		if (PermutationVector.Get<FDebugFlagsDim>())
 		{
 			return EShaderPermutationPrecacheRequest::NotPrecached;
 		}
+		*/
 
 		return EShaderPermutationPrecacheRequest::Precached;
 	}

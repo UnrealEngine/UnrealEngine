@@ -254,21 +254,37 @@ void FRayTracingDynamicGeometryPSOCollector::CollectPSOInitializers(
 		return;
 	}
 
-	const bool bAlphaMasked = Material.IsMasked() && !PreCacheParams.bIgnoreMaskMaterial;
-	FRayTracingDynamicGeometryConverterCS::FPermutationDomain PermutationVectorCS;
-	PermutationVectorCS.Set<FRayTracingDynamicGeometryConverterCS::FVertexMask>(bAlphaMasked);
-
-	FMaterialShaderTypes ShaderTypes;
-	ShaderTypes.AddShaderType<FRayTracingDynamicGeometryConverterCS>(PermutationVectorCS.ToDimensionValueId());
-
-	FMaterialShaders MaterialShaders;
-	if (!Material.TryGetShaders(ShaderTypes, VertexFactoryData.VertexFactoryType, MaterialShaders))
+	TShaderRef<FRayTracingDynamicGeometryConverterCS> Shader;
+	auto GetShader = [&](bool bMasked)
 	{
-		return;
+		FRayTracingDynamicGeometryConverterCS::FPermutationDomain PermutationVectorCS;
+		PermutationVectorCS.Set<FRayTracingDynamicGeometryConverterCS::FVertexMask>(bMasked);
+
+		FMaterialShaderTypes ShaderTypes;
+		ShaderTypes.AddShaderType<FRayTracingDynamicGeometryConverterCS>(PermutationVectorCS.ToDimensionValueId());
+
+		FMaterialShaders MaterialShaders;
+		if (!Material.TryGetShaders(ShaderTypes, VertexFactoryData.VertexFactoryType, MaterialShaders))
+		{
+			return false;
+		}
+
+		if (!MaterialShaders.TryGetShader(SF_Compute, Shader))
+		{
+			return false;
+		}
+
+		return true;
+	};
+
+	// Try with masked setup and otherwise fallback to reverse
+	const bool bAlphaMasked = Material.IsMasked() && !PreCacheParams.bIgnoreMaskMaterial;
+	if (!GetShader(bAlphaMasked))
+	{
+		GetShader(!bAlphaMasked);
 	}
 
-	TShaderRef<FRayTracingDynamicGeometryConverterCS> Shader;
-	if (!MaterialShaders.TryGetShader(SF_Compute, Shader))
+	if (!Shader.IsValid())
 	{
 		return;
 	}
