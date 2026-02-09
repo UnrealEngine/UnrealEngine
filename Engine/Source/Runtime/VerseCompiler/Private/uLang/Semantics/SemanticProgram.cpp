@@ -1111,6 +1111,12 @@ void CSemanticProgram::PopulateCoreAPI()
         _persistableClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
     }
 
+    _uhtComparableClass = CreateAttributeClass(VerseModuleBuiltInPart, "uht_comparable", _attributeClass, SAccessLevel::EKind::EpicInternal);
+    {
+        _uhtComparableClass->_Definition->AddAttributeClass(_attributeScopeStruct);
+        _uhtComparableClass->_Definition->AddAttributeClass(_attributeScopeStructMacro);
+    }
+
     _moduleScopedVarWeakMapKeyClass = CreateAttributeClass(VerseModuleBuiltInPart, "module_scoped_var_weak_map_key", _attributeClass, SAccessLevel::EKind::EpicInternal);
     {
         _moduleScopedVarWeakMapKeyClass->_Definition->AddAttributeClass(_attributeScopeClass);

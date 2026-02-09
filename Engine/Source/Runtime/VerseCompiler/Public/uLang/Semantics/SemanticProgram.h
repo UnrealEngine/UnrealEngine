@@ -386,6 +386,7 @@ public:
     CClass* _getterClass{nullptr};
     CClass* _setterClass{nullptr};
     CClass* _predictsClass{nullptr};     // <predicts> - data definition that should be accessible from <predicts> contexts
+    CClass* _uhtComparableClass{nullptr}; // <uht_comparable> - native UHT structure that supports equality
 
     CClass* _attributeScopeAttribute{ nullptr };    // @attribscope_attribute - attribute which can be used with prefix @attr syntax
     CClass* _attributeScopeSpecifier{ nullptr };    // @attribscope_specifier - attribute which can be used with suffix <spec> syntax
