@@ -31,6 +31,26 @@ enum class ERHIPoolResourceTypes
 	All				= Buffers | RTDSTextures | NonRTDSTextures,
 };
 
+/**
+@brief Type of allocation strategy
+**/
+enum class ERHIPoolAllocationStrategy
+{
+	Immediate,
+	Async,
+	Count
+};
+
+/**
+@brief Status of the Async pool allocation
+**/
+enum class ERHIPoolAllocationStatus
+{
+	Idle,
+	Allocating,
+	ShutDown,
+	Count
+};
 
 /**
 @brief Pool allocator internal data
@@ -135,6 +155,8 @@ class FRHIMemoryPool
 {
 public:
 
+	static constexpr int16 InvalidPoolIndex = -1;
+
 	enum class EFreeListOrder
 	{
 		SortBySize,
@@ -148,6 +170,7 @@ public:
 	// Setup/Shutdown
 	RHICORE_API virtual void Init();
 	RHICORE_API virtual void Destroy();
+	RHICORE_API void InitFreeBlocks();
 
 	// AllocationData functions: allocate, free, move, ...
 	RHICORE_API bool TryAllocate(uint32 InSizeInBytes, uint32 InAllocationAlignment, ERHIPoolResourceTypes InAllocationResourceType, FRHIPoolAllocationData& AllocationData);
@@ -161,12 +184,16 @@ public:
 	uint64 GetPoolSize() const { return PoolSize; }
 	uint64 GetFreeSize() const { return FreeSize; }
 	uint64 GetUsedSize() const { return (PoolSize - FreeSize); }
+	uint32 GetPoolAlignment() const { return PoolAlignment; }
 	uint32 GetAlignmentWaste() const { return AligmnentWaste; }
 	uint32 GetAllocatedBlocks() const { return AllocatedBlocks; }
 	ERHIPoolResourceTypes GetSupportedResourceTypes() const { return SupportedResourceTypes; }
 	bool IsResourceTypeSupported(ERHIPoolResourceTypes InType) const { return EnumHasAnyFlags(SupportedResourceTypes, InType); }
 	bool IsEmpty() const { return GetUsedSize() == 0; }
 	bool IsFull() const { return FreeSize == 0; }
+
+	// Index setter for async allocation
+	void SetPoolIndex(int16 InPoolIndex) { PoolIndex = InPoolIndex; }
 
 	// Static public helper functions
 	static RHICORE_API uint32 GetAlignedSize(uint32 InSizeInBytes, uint32 InPoolAlignment, uint32 InAllocationAlignment);
@@ -221,11 +248,11 @@ class FRHIPoolAllocator
 public:
 
 	// Constructor
-	RHICORE_API FRHIPoolAllocator(uint64 InDefaultPoolSize, uint32 InPoolAlignment, uint32 InMaxAllocationSize, FRHIMemoryPool::EFreeListOrder InFreeListOrder, bool InDefragEnabled);
+	RHICORE_API FRHIPoolAllocator(uint64 InDefaultPoolSize, uint32 InPoolAlignment, uint32 InMaxAllocationSize, FRHIMemoryPool::EFreeListOrder InFreeListOrder, bool InDefragEnabled, ERHIPoolAllocationStrategy InPoolAllocationStrategy, uint16 InOverFlowPoolsCount);
 	RHICORE_API virtual ~FRHIPoolAllocator();
 
 	// Setup/Shutdown
-	RHICORE_API void Initialize();
+	RHICORE_API void Initialize(ERHIPoolResourceTypes InAllocationResourceType);
 	RHICORE_API void Destroy();
 
 	// Defrag & cleanup operation
@@ -241,6 +268,8 @@ protected:
 	RHICORE_API void DeallocateInternal(FRHIPoolAllocationData& AllocationData);
 
 	RHICORE_API void SortPools();
+
+	RHICORE_API void PoolAsyncAllocate(uint32 InSizeInBytes, uint32 InAllocationAlignment, ERHIPoolResourceTypes InAllocationResourceType);
 	
 	// Helper function to create a new platform specific pool
 	virtual FRHIMemoryPool* CreateNewPool(int16 InPoolIndex, uint32 InMinimumAllocationSize, ERHIPoolResourceTypes InAllocationResourceType) = 0;
@@ -271,6 +300,18 @@ protected:
 
 	// Stats
 	uint32 TotalAllocatedBlocks;
+
+	// Array of pre-allocated pools
+	TArray<FRHIMemoryPool*> OverFlowPools;
+
+	// Pool allocation strategy
+	ERHIPoolAllocationStrategy	PoolAllocationStrategy = ERHIPoolAllocationStrategy::Immediate;
+
+	// Pool allocation status
+	ERHIPoolAllocationStatus	PoolAllocationStatus = ERHIPoolAllocationStatus::Idle;
+
+	// Max pre-allocated pool
+	int16 OverFlowPoolsCount	= 1;
 };
 
 

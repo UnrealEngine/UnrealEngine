@@ -13,6 +13,7 @@
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/LowLevelMemStats.h"
 #include "ProfilingDebugging/MemoryTrace.h"
+#include "Async/Async.h"
 
 // Fix for random GPU crashes on draw indirects on multiple IHVs. Force all indirect arg buffers as committed resources (see UE-115982)
 static int32 GD3D12AllowPoolAllocateIndirectArgBuffers = 1;
@@ -124,12 +125,55 @@ static FAutoConsoleVariableRef CVarD3D12UploadHeapBigBlockMaxAllocationSize(
 	TEXT("Maximum allocation size on the big block allocator for upload memory"),
 	ECVF_ReadOnly);
 
-static int32 GD3D12UploadHeapBigBlockPoolSize = 8 * 1024 * 1024;
+static int32 GD3D12UploadHeapBigBlockPoolSize = 32 * 1024 * 1024; //On a game with Nanite disabled this value could be lowered
 static FAutoConsoleVariableRef CVarD3D12UploadHeapBigBlockPoolSize(
 	TEXT("d3d12.UploadHeap.BigBlock.PoolSize"),
 	GD3D12UploadHeapBigBlockPoolSize,
 	TEXT("Pool size for the upload memory big block allocator"),
 	ECVF_ReadOnly);
+
+#if D3D12RHI_PLATFORM_HAS_UNIFIED_MEMORY
+static int32 GD3D12UploadHeapPoolAllocationStrategy = 0;
+#else
+static int32 GD3D12UploadHeapPoolAllocationStrategy = 1;
+#endif
+
+static FAutoConsoleVariableRef CVarD3D12UploadHeapPoolAllocationStrategy(
+	TEXT("d3d12.UploadHeap.PoolAllocationStrategy"),
+	GD3D12UploadHeapPoolAllocationStrategy,
+	TEXT("Pool allocation strategy")
+	TEXT("0 - Immediate: a new pool will be allocated on the spot when needed")
+	TEXT("1 - Async: the system will try to pre allocate overflow pools in advance"),
+	ECVF_ReadOnly);
+
+static int32 GD3D12UploadHeapOverFlowPoolsCount = 1;
+static FAutoConsoleVariableRef CVarD3D12UploadHeapOverFlowPoolsCount(
+	TEXT("d3d12.UploadHeap.OverFlowPoolsCount"),
+	GD3D12UploadHeapOverFlowPoolsCount,
+	TEXT("Max OverFlow Pools count to pre-allocate"),
+	ECVF_ReadOnly);
+
+#if D3D12RHI_PLATFORM_HAS_UNIFIED_MEMORY
+static int32 GD3D12DefaultBufferPoolAllocationStrategy = 0;
+#else
+static int32 GD3D12DefaultBufferPoolAllocationStrategy = 1;
+#endif
+
+static FAutoConsoleVariableRef CVarD3D12DefaultBufferPoolAllocationStrategy(
+	TEXT("d3d12.DefaultBuffer.PoolAllocationStrategy"),
+	GD3D12DefaultBufferPoolAllocationStrategy,
+	TEXT("Pool allocation strategy")
+	TEXT("0 - Immediate: a new pool will be allocated on the spot when needed")
+	TEXT("1 - Async: the system will try to pre allocate overflow pools in advance"),
+	ECVF_ReadOnly);
+
+static int32 GD3D12DefaultBufferOverFlowPoolsCount = 1;
+static FAutoConsoleVariableRef CVarD3D12DefaultBufferPoolOverFlowPoolsCount(
+	TEXT("d3d12.DefaultBuffer.OverFlowPoolsCount"),
+	GD3D12DefaultBufferOverFlowPoolsCount,
+	TEXT("Max OverFlow Pools count to pre-allocate"),
+	ECVF_ReadOnly);
+
 
 static int32 GD3D12FastConstantAllocatorPageSize = 64 * 1024;
 static FAutoConsoleVariableRef CVarD3D12FastConstantAllocatorPageSize(
@@ -160,6 +204,13 @@ namespace ED3D12AllocatorID
 		DefaultBufferAllocatorFullResources
 	};
 };
+
+static ERHIPoolAllocationStrategy GetPoolAllocationStrategy(uint32 AllocationStrategyIndex)
+{
+	// 0 = ERHIPoolAllocationStrategy::Immediate
+	// 1 = ERHIPoolAllocationStrategy::Async
+	return (AllocationStrategyIndex == 0) ? ERHIPoolAllocationStrategy::Immediate : ERHIPoolAllocationStrategy::Async;
+}
 
 //-----------------------------------------------------------------------------
 //	Allocator Base
@@ -722,11 +773,15 @@ FD3D12MultiBuddyAllocator::FD3D12MultiBuddyAllocator(FD3D12Device* ParentDevice,
 	uint32 InMaxAllocationSize,
 	uint32 InDefaultPoolSize,
 	uint32 InMinBlockSize,
-	HeapId InTraceParentHeapId)
+	HeapId InTraceParentHeapId,
+	ERHIPoolAllocationStrategy InPoolAllocationStrategy,
+	uint16 InOverFlowPoolsCount)
 	: FD3D12ResourceAllocator(ParentDevice, VisibleNodes, InInitConfig, Name, InMaxAllocationSize)
 	, AllocationStrategy(InAllocationStrategy)
 	, MinBlockSize(InMinBlockSize)
 	, DefaultPoolSize(InDefaultPoolSize)
+	, PoolAllocationStrategy(InPoolAllocationStrategy)
+	, OverFlowPoolsCount(InOverFlowPoolsCount)
 {
 #if UE_MEMORY_TRACE_ENABLED
 	TraceHeapId = MemoryTrace_HeapSpec(InTraceParentHeapId, *Name);
@@ -740,18 +795,82 @@ FD3D12MultiBuddyAllocator::~FD3D12MultiBuddyAllocator()
 
 bool FD3D12MultiBuddyAllocator::TryAllocate(uint32 SizeInBytes, uint32 Alignment, FD3D12ResourceLocation& ResourceLocation)
 {
-	FScopeLock Lock(&CS);
-
-	for (int32 i = 0; i < Allocators.Num(); i++)
+	if (PoolAllocationStrategy == ERHIPoolAllocationStrategy::Async)
 	{
-		if (Allocators[i]->TryAllocate(SizeInBytes, Alignment, ResourceLocation))
-		{
-			return true;
-		}
-	}
+		CS.Lock();
 
-	Allocators.Add(CreateNewAllocator(SizeInBytes));
-	return Allocators.Last()->TryAllocate(SizeInBytes, Alignment, ResourceLocation);
+		// No Pools, needs initialization
+		if (Allocators.IsEmpty())
+		{
+			Initialize();
+		}
+
+		// Iterate over Pool and find one where we can allocate from 
+		bool AllocationSuccess = false;
+
+		for (int32 i = 0; i < Allocators.Num(); i++)
+		{
+			if (Allocators[i]->TryAllocate(SizeInBytes, Alignment, ResourceLocation))
+			{
+				AllocationSuccess = true;
+				break;
+			}
+		}
+		
+		// Handle a failed allocation
+		if (!AllocationSuccess)
+		{
+			// Allocation failed, grab a ready OverFlow pool and try allocating from it
+			if (OverFlowAllocators.Num())
+			{
+				Allocators.Add(OverFlowAllocators.Pop());
+				AllocationSuccess = Allocators.Last()->TryAllocate(SizeInBytes, Alignment, ResourceLocation);
+			}
+
+			// Allocation failed and either no OverFlow pool is ready or allocation failed from it as well, we need to allocate a new Pool immediately
+			// we want to avoid this case as much as possible, consider increasing OverFlowPoolsCount if this happens
+			if (!AllocationSuccess)
+			{
+				Allocators.Add(CreateNewAllocator(SizeInBytes));
+				AllocationSuccess = Allocators.Last()->TryAllocate(SizeInBytes, Alignment, ResourceLocation);
+			}
+		}
+			
+		// Check if we needs to start a new async Pool Allocation if not in progress
+		if ((OverFlowAllocators.Num() < OverFlowPoolsCount) && (PoolAllocationStatus == ERHIPoolAllocationStatus::Idle))
+		{
+			PoolAllocationStatus = ERHIPoolAllocationStatus::Allocating;
+
+			CS.Unlock();
+
+			AsyncTask(ENamedThreads::AnyBackgroundHiPriTask, [this]()
+			{
+				NewAllocatorAsyncAllocate();
+			});
+		}
+		else
+		{
+			CS.Unlock();
+		}
+
+		return AllocationSuccess;
+	}
+	else
+	{
+		FScopeLock Lock(&CS);
+
+		for (int32 i = 0; i < Allocators.Num(); i++)
+		{
+			if (Allocators[i]->TryAllocate(SizeInBytes, Alignment, ResourceLocation))
+			{
+				return true;
+			}
+		}
+
+		Allocators.Add(CreateNewAllocator(SizeInBytes));
+		return Allocators.Last()->TryAllocate(SizeInBytes, Alignment, ResourceLocation);
+
+	}
 }
 
 void FD3D12MultiBuddyAllocator::Deallocate(FD3D12ResourceLocation& ResourceLocation)
@@ -762,6 +881,8 @@ void FD3D12MultiBuddyAllocator::Deallocate(FD3D12ResourceLocation& ResourceLocat
 
 FD3D12BuddyAllocator* FD3D12MultiBuddyAllocator::CreateNewAllocator(uint32 InMinSizeInBytes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D12MultiBuddyAllocator::CreateNewAllocator);
+
 	check(InMinSizeInBytes <= MaximumAllocationSizeForPooling);
 	uint32 AllocationSize = (InMinSizeInBytes > DefaultPoolSize) ? FMath::RoundUpToPowerOfTwo(InMinSizeInBytes) : DefaultPoolSize;
 
@@ -776,9 +897,49 @@ FD3D12BuddyAllocator* FD3D12MultiBuddyAllocator::CreateNewAllocator(uint32 InMin
 		TraceHeapId);
 }
 
+void FD3D12MultiBuddyAllocator::NewAllocatorAsyncAllocate()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D12MultiBuddyAllocator::NewAllocatorAsyncAllocate);
+
+	FD3D12BuddyAllocator* NewBuddyAllocator = CreateNewAllocator(MaximumAllocationSizeForPooling);
+
+	{
+		FScopeLock Lock(&CS);
+
+		check(PoolAllocationStrategy == ERHIPoolAllocationStrategy::Async);
+		
+		if (PoolAllocationStatus == ERHIPoolAllocationStatus::Allocating)
+		{
+			OverFlowAllocators.Add(NewBuddyAllocator);
+		}
+		else
+		{
+			delete NewBuddyAllocator;
+		}
+
+		PoolAllocationStatus = ERHIPoolAllocationStatus::Idle;
+	}
+}
+
 void FD3D12MultiBuddyAllocator::Initialize()
 {
-	Allocators.Add(CreateNewAllocator(DefaultPoolSize));
+	if (PoolAllocationStrategy == ERHIPoolAllocationStrategy::Async)
+	{
+		Allocators.Add(CreateNewAllocator(MaximumAllocationSizeForPooling));
+
+		check(OverFlowPoolsCount > 0);
+
+		PoolAllocationStatus = ERHIPoolAllocationStatus::Allocating;
+
+		AsyncTask(ENamedThreads::AnyBackgroundHiPriTask, [this]()
+			{
+				NewAllocatorAsyncAllocate();
+			});
+	}
+	else
+	{
+		Allocators.Add(CreateNewAllocator(MaximumAllocationSizeForPooling));
+	}
 }
 
 void FD3D12MultiBuddyAllocator::Destroy()
@@ -831,6 +992,21 @@ void FD3D12MultiBuddyAllocator::UpdateMemoryStats(uint32& IOMemoryAllocated, uin
 
 void FD3D12MultiBuddyAllocator::ReleaseAllResources()
 {
+	if (PoolAllocationStrategy == ERHIPoolAllocationStrategy::Async)
+	{
+		FScopeLock Lock(&CS);
+		PoolAllocationStatus = ERHIPoolAllocationStatus::ShutDown;
+	}
+
+	for (int32 c = 0; c < OverFlowAllocators.Num(); c++)
+	{
+		if (OverFlowAllocators[c] != nullptr)
+		{
+			OverFlowAllocators[c]->Destroy();
+			delete(OverFlowAllocators[c]);
+		}
+	}
+
 	for (int32 i = (Allocators.Num() - 1); i >= 0; i--)
 	{
 		if (Allocators[i])
@@ -840,6 +1016,7 @@ void FD3D12MultiBuddyAllocator::ReleaseAllResources()
 		}
 	}
 
+	OverFlowAllocators.Empty();
 	Allocators.Empty();
 }
 
@@ -866,7 +1043,9 @@ FD3D12UploadHeapAllocator::FD3D12UploadHeapAllocator(FD3D12Adapter* InParent, FD
 		, GD3D12UploadHeapSmallBlockMaxAllocationSize
 		, GD3D12UploadHeapSmallBlockPoolSize
 		, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT
-		, TraceHeapId)
+		, TraceHeapId
+		, GetPoolAllocationStrategy(GD3D12UploadHeapPoolAllocationStrategy)
+		, GD3D12UploadHeapOverFlowPoolsCount)
 
 	, BigBlockAllocator(
 		InParentDevice
@@ -879,7 +1058,9 @@ FD3D12UploadHeapAllocator::FD3D12UploadHeapAllocator(FD3D12Adapter* InParent, FD
 		, GD3D12UploadHeapBigBlockMaxAllocationSize
 		, FRHIMemoryPool::EFreeListOrder::SortByOffset
 		, false /*defrag*/
-		, TraceHeapId)
+		, TraceHeapId
+		, GetPoolAllocationStrategy(GD3D12UploadHeapPoolAllocationStrategy)
+		, GD3D12UploadHeapOverFlowPoolsCount)
 
 	, FastConstantPageAllocator(
 		InParentDevice
@@ -890,10 +1071,17 @@ FD3D12UploadHeapAllocator::FD3D12UploadHeapAllocator(FD3D12Adapter* InParent, FD
 		, GD3D12FastConstantAllocatorPageSize * 64
 		, GD3D12UploadHeapSmallBlockPoolSize
 		, GD3D12FastConstantAllocatorPageSize
-		, TraceHeapId)
+		, TraceHeapId
+		, GetPoolAllocationStrategy(GD3D12UploadHeapPoolAllocationStrategy)
+		, GD3D12UploadHeapOverFlowPoolsCount)
 {
 }
 
+void FD3D12UploadHeapAllocator::Init()
+{
+	SmallBlockAllocator.Initialize();
+	BigBlockAllocator.Initialize(ERHIPoolResourceTypes::Buffers);
+}
 
 void FD3D12UploadHeapAllocator::Destroy()
 {
@@ -1239,6 +1427,9 @@ FD3D12BufferPool* FD3D12DefaultBufferAllocator::CreateBufferPool(D3D12_HEAP_TYPE
 	// Disable defrag if not Default memory
 	bool bDefragEnabled = (InitConfig.HeapType == D3D12_HEAP_TYPE_DEFAULT);
 
+	ERHIPoolAllocationStrategy PoolAllocationStrategy = GetPoolAllocationStrategy(GD3D12DefaultBufferPoolAllocationStrategy);
+	uint16 OverFlowPoolCount = GD3D12DefaultBufferOverFlowPoolsCount;
+
 #if D3D12_RHI_RAYTRACING
 	// Disable defrag on the RT Acceleration pool - #kenzo_todo
 	// Acceleration structure buffers may be created, but not built immediately.
@@ -1250,10 +1441,13 @@ FD3D12BufferPool* FD3D12DefaultBufferAllocator::CreateBufferPool(D3D12_HEAP_TYPE
 		// Use custom pool and allocation size for RT structures because they don't defrag and will thus 'waste' more memory
 		PoolSize = BUFFER_POOL_RT_ACCELERATION_STRUCTURE_POOL_SIZE;
 		MaxAllocationSize = BUFFER_POOL_RT_ACCELERATION_STRUCTURE_MAX_ALLOC_SIZE;
+
+		PoolAllocationStrategy = ERHIPoolAllocationStrategy::Immediate;
+		OverFlowPoolCount = 0;
 	}
 #endif // D3D12_RHI_RAYTRACING
 
-	FD3D12BufferPool* NewPool = new FD3D12PoolAllocator(Device, VisibleNodes, InitConfig, Name, AllocationStrategy, PoolSize, PoolAlignment, MaxAllocationSize, FreeListOrder, bDefragEnabled, TraceHeapId);
+	FD3D12BufferPool* NewPool = new FD3D12PoolAllocator(Device, VisibleNodes, InitConfig, Name, AllocationStrategy, PoolSize, PoolAlignment, MaxAllocationSize, FreeListOrder, bDefragEnabled, TraceHeapId, PoolAllocationStrategy, OverFlowPoolCount);
 
 #else // USE_BUFFER_POOL_ALLOCATOR
 
@@ -1271,7 +1465,9 @@ FD3D12BufferPool* FD3D12DefaultBufferAllocator::CreateBufferPool(D3D12_HEAP_TYPE
 		InHeapType == D3D12_HEAP_TYPE_READBACK ? READBACK_BUFFER_POOL_MAX_ALLOC_SIZE : DEFAULT_BUFFER_POOL_MAX_ALLOC_SIZE,
 		InHeapType == D3D12_HEAP_TYPE_READBACK ? READBACK_BUFFER_POOL_DEFAULT_POOL_SIZE : DEFAULT_BUFFER_POOL_DEFAULT_POOL_SIZE,
 		MinBlockSize,
-		TraceHeapId
+		TraceHeapId,
+		ERHIPoolAllocationStrategy::Immediate,
+		0
 		);
 
 	FD3D12DefaultBufferPool* NewPool = new FD3D12DefaultBufferPool(Device, Allocator);
@@ -1571,8 +1767,8 @@ FD3D12TextureAllocatorPool::FD3D12TextureAllocatorPool(FD3D12Device* Device, FRH
 		uint64 PoolSize = 4 * 1024 * 1024;
 		uint64 MaxAllocationSize = PoolSize;
 		bool bDefragEnabled = false; // Disable defrag on 4K pool because it shouldn't really fragment - all allocations are 4K or multiple of 4K and pretty small
-		FD3D12PoolAllocator* ReadOnly4KPool = new FD3D12PoolAllocator(Device, GetVisibilityMask(), InitConfig, Name, AllocationStrategy, PoolSize, D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT, MaxAllocationSize, FreeListOrder, bDefragEnabled, TraceHeapId);
-		ReadOnly4KPool->Initialize();
+		FD3D12PoolAllocator* ReadOnly4KPool = new FD3D12PoolAllocator(Device, GetVisibilityMask(), InitConfig, Name, AllocationStrategy, PoolSize, D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT, MaxAllocationSize, FreeListOrder, bDefragEnabled, TraceHeapId, ERHIPoolAllocationStrategy::Immediate, 0);
+		ReadOnly4KPool->Initialize(ERHIPoolResourceTypes::NonRTDSTextures);
 
 		PoolAllocators[(int)EPoolType::ReadOnly4K] = ReadOnly4KPool;
 	}
@@ -1585,8 +1781,8 @@ FD3D12TextureAllocatorPool::FD3D12TextureAllocatorPool(FD3D12Device* Device, FRH
 		uint64 PoolSize = GD3D12PoolAllocatorReadOnlyTextureVRAMPoolSize;
 		uint64 MaxAllocationSize = GD3D12PoolAllocatorReadOnlyTextureVRAMMaxAllocationSize;
 		bool bDefragEnabled = true;
-		FD3D12PoolAllocator* ReadOnlyPool = new FD3D12PoolAllocator(Device, GetVisibilityMask(), InitConfig, Name, AllocationStrategy, PoolSize, D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT, MaxAllocationSize, FreeListOrder, bDefragEnabled, TraceHeapId);
-		ReadOnlyPool->Initialize();
+		FD3D12PoolAllocator* ReadOnlyPool = new FD3D12PoolAllocator(Device, GetVisibilityMask(), InitConfig, Name, AllocationStrategy, PoolSize, D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT, MaxAllocationSize, FreeListOrder, bDefragEnabled, TraceHeapId, ERHIPoolAllocationStrategy::Immediate, 0);
+		ReadOnlyPool->Initialize(ERHIPoolResourceTypes::NonRTDSTextures);
 
 		PoolAllocators[(int)EPoolType::ReadOnly] = ReadOnlyPool;
 	}
@@ -1600,8 +1796,8 @@ FD3D12TextureAllocatorPool::FD3D12TextureAllocatorPool(FD3D12Device* Device, FRH
 		uint64 MaxAllocationSize = GD3D12PoolAllocatorRTUAVTextureVRAMMaxAllocationSize;
 		// FD3D12ResourceLocation::OnAllocationMoved doesn't correctly retrieve the clear value when recreating moved resources, so we need to disable defrag for this pool for the time being.
 		bool bDefragEnabled = false;
-		FD3D12PoolAllocator* RTPool = new FD3D12PoolAllocator(Device, GetVisibilityMask(), InitConfig, Name, AllocationStrategy, PoolSize, D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT, MaxAllocationSize, FreeListOrder, bDefragEnabled, TraceHeapId);
-		RTPool->Initialize();
+		FD3D12PoolAllocator* RTPool = new FD3D12PoolAllocator(Device, GetVisibilityMask(), InitConfig, Name, AllocationStrategy, PoolSize, D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT, MaxAllocationSize, FreeListOrder, bDefragEnabled, TraceHeapId, ERHIPoolAllocationStrategy::Immediate, 0);
+		RTPool->Initialize(ERHIPoolResourceTypes::NonRTDSTextures);
 
 		PoolAllocators[(int)EPoolType::RenderTarget] = RTPool;
 	}
@@ -1615,8 +1811,8 @@ FD3D12TextureAllocatorPool::FD3D12TextureAllocatorPool(FD3D12Device* Device, FRH
 		uint64 MaxAllocationSize = GD3D12PoolAllocatorRTUAVTextureVRAMMaxAllocationSize;
 		// Defrag doesn't correctly handle resources which need the BCn/UINT UAV aliasing workaround, so we'll turn off defrag for this heap for now.
 		bool bDefragEnabled = false;
-		FD3D12PoolAllocator* UAVPool = new FD3D12PoolAllocator(Device, GetVisibilityMask(), InitConfig, Name, AllocationStrategy, PoolSize, D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT, MaxAllocationSize, FreeListOrder, bDefragEnabled, TraceHeapId);
-		UAVPool->Initialize();
+		FD3D12PoolAllocator* UAVPool = new FD3D12PoolAllocator(Device, GetVisibilityMask(), InitConfig, Name, AllocationStrategy, PoolSize, D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT, MaxAllocationSize, FreeListOrder, bDefragEnabled, TraceHeapId, ERHIPoolAllocationStrategy::Immediate, 0);
+		UAVPool->Initialize(ERHIPoolResourceTypes::NonRTDSTextures);
 
 		PoolAllocators[(int)EPoolType::UAV] = UAVPool;
 	}
@@ -1750,7 +1946,9 @@ FD3D12TextureAllocator::FD3D12TextureAllocator(FD3D12Device* Device,
 		D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
 		HeapSize,
 		D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT,
-		InTraceParentHeapId)
+		InTraceParentHeapId,
+		ERHIPoolAllocationStrategy::Immediate, 
+		0)
 {
 }
 

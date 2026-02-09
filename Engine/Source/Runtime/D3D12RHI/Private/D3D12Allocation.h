@@ -206,7 +206,9 @@ public:
 		uint32 InMaxAllocationSize,
 		uint32 InDefaultPoolSize,
 		uint32 InMinBlockSize,
-		HeapId InTraceParentHeapId);
+		HeapId InTraceParentHeapId,
+		ERHIPoolAllocationStrategy InPoolAllocationStrategy,
+		uint16 InOverFlowPoolsCount);
 	~FD3D12MultiBuddyAllocator();
 
 	const EResourceAllocationStrategy GetAllocationStrategy() const { return AllocationStrategy; }
@@ -229,8 +231,9 @@ public:
 	void Reset();
 	
 protected:
-
 	FD3D12BuddyAllocator* CreateNewAllocator(uint32 InMinSizeInBytes);
+	void NewAllocatorAsyncAllocate();
+
 
 	const EResourceAllocationStrategy AllocationStrategy;
 	const uint32 MinBlockSize;
@@ -240,6 +243,11 @@ protected:
 
 private:
 	HeapId TraceHeapId;
+
+	TArray<FD3D12BuddyAllocator*> OverFlowAllocators;
+	ERHIPoolAllocationStrategy PoolAllocationStrategy = ERHIPoolAllocationStrategy::Immediate;
+	ERHIPoolAllocationStatus PoolAllocationStatus = ERHIPoolAllocationStatus::Idle;
+	int16 OverFlowPoolsCount = 1;
 };
 
 //-----------------------------------------------------------------------------
@@ -253,7 +261,7 @@ public:
 
 	FD3D12UploadHeapAllocator(FD3D12Adapter* InParent, FD3D12Device* InParentDevice, const FString& InName);
 
-	void Init() {}
+	void Init();
 	void Destroy();
 
 	// Allocates <size> bytes from the end of an available resource heap.
@@ -270,7 +278,7 @@ private:
 	// Pool allocator for all bigger allocations - less fast but less alignment waste
 	FCriticalSection			BigBlockCS;
 	FD3D12PoolAllocator			BigBlockAllocator;
-	// Seperate buddy allocator used for the fast constant allocator pages which get always freed within the same frame by default
+	// Separate buddy allocator used for the fast constant allocator pages which get always freed within the same frame by default
 	// (different allocator to avoid fragmentation with the other pools - always the same size allocations)
 	FD3D12MultiBuddyAllocator	FastConstantPageAllocator;
 };
