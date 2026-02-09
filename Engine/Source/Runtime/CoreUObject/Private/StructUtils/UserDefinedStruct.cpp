@@ -156,11 +156,15 @@ void UUserDefinedStruct::Serialize(FStructuredArchive::FRecord Record)
 				}
 			}
 
-			const FUserDefinedStructEditorUtils::EStructureError Result = FUserDefinedStructEditorUtils::IsStructureValid(this, NULL, &ErrorMessage);
-			if (FUserDefinedStructEditorUtils::EStructureError::Ok != Result)
+			// While duplicating, the struct is not linked and is therefore invalid.
+			if (!(UnderlyingArchive.GetPortFlags() & PPF_Duplicate))
 			{
-				Status = EUserDefinedStructureStatus::UDSS_Error;
-				UE_LOG(LogClass, Log, TEXT("UUserDefinedStruct.Serialize '%s' validation: %s"), *GetName(), *ErrorMessage);
+				const FUserDefinedStructEditorUtils::EStructureError Result = FUserDefinedStructEditorUtils::IsStructureValid(this, NULL, &ErrorMessage);
+				if (FUserDefinedStructEditorUtils::EStructureError::Ok != Result)
+				{
+					Status = EUserDefinedStructureStatus::UDSS_Error;
+					UE_LOG(LogClass, Log, TEXT("UUserDefinedStruct.Serialize '%s' validation: %s"), *GetName(), *ErrorMessage);
+				}
 			}
 		}
 	}
