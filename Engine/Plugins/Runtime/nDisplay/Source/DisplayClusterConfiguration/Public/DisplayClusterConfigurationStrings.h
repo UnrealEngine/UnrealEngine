@@ -53,12 +53,6 @@ namespace DisplayClusterConfigurationStrings
 		static constexpr const TCHAR* ViewPointInFrustumProjectionCategory = TEXT("Frustum Fit");
 	}
 
-	// Command line arguments
-	namespace args
-	{
-		static constexpr const TCHAR* Gpu    = TEXT("dc_gpu");
-	}
-
 	// Config file extensions
 	namespace file
 	{
