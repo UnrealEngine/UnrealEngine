@@ -101,7 +101,7 @@ FReply SSelectSourceControlUserWidget::OpenDialog()
 			]
 		];
 
-	DialogWindow->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride::CreateLambda([](const TSharedRef<SWindow>& Window) { Window->HideWindow(); }));
+	DialogWindow->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride::CreateLambda([this](const TSharedRef<SWindow>& Window) { if(ModelInterface != nullptr) { ModelInterface->ValidateCLDescription(); } Window->HideWindow(); }));
 
 	TSharedRef<SHorizontalBox> SearchBox = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()

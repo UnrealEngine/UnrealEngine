@@ -312,6 +312,12 @@ void STagWidget::Construct(const FArguments& InArgs)
 				[
 					SNew(SComboButton)
 					.IsEnabled_Lambda([this](){ return FModelInterface::GetInputEnabled() && SelectValues.Num() > 0;})
+					.OnMenuOpenChanged_Lambda([this](bool bIsOpen) {
+						if (!bIsOpen)
+						{
+							ModelInterface->ValidateCLDescription();
+						}
+					})
 					.ButtonContent()
 					[
 						SNew(STextBlock)
@@ -674,8 +680,6 @@ void STagWidget::OnSelectedChangedFromMultiselect(TSharedPtr<FString> Value)
 	{
 		ModelInterface->RemoveTag(*Tag);
 	}
-
-	ModelInterface->ValidateCLDescription();
 }
 FSlateColor STagWidget::GetPreflightGlobalColor() const
 {
@@ -754,7 +758,10 @@ void STagWidget::OnCheckboxChangedEvent(ECheckBoxState newState)
 
 void STagWidget::OnTextChanged(const FText& InText)
 {
-	ModelInterface->SetTagValues(*Tag, InText.ToString());
+	if (!Tag->GetValuesText().Equals(InText.ToString(), ESearchCase::IgnoreCase))
+	{
+		ModelInterface->SetTagValues(*Tag, InText.ToString());
+	}
 }
 
 FReply STagWidget::OnLabelClick()
