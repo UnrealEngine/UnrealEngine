@@ -180,6 +180,18 @@ public:
 	int32 NumNonStreamingMips = 0;
 	FVector LandscapeGridScale = FVector(ForceInit);
 
+	// Tracks the offset of the texture boundaries (defined by number of subsection/multi-components in texture). Each texture has (NumSubsections * NumComponents) - 1 boundaries for each axis 
+	UPROPERTY()
+	int32 BoundaryOffset = 0;
+
+	// Tracks the number of duplicated column boundaries (based on subsection/multi-component texture count)
+	UPROPERTY()
+	int32 BoundaryCountX = 0;
+
+	// Tracks the number of duplicated row boundaries (based on subsection/multi-component texture count) 
+	UPROPERTY()
+	int32 BoundaryCountY = 0;
+
 	TArray<FLandscapeTexture2DMipMap> Mips;
 	TObjectPtr<UTexture2D> Texture;
 
@@ -188,14 +200,14 @@ public:
 	TObjectPtr<ULandscapeHeightmapTextureEdgeFixup> EdgeFixup;
 
 	#if WITH_EDITORONLY_DATA
-	static ULandscapeTextureStorageProviderFactory* ApplyTo(UTexture2D* InTargetTexture, const FVector& InLandsapeGridScale, int32 InHeightmapCompressionMipThreshold);
-	void UpdateCompressedDataFromSource(UTexture2D* InTargetTexture, const FVector& InLandsapeGridScale, int32 InHeightmapCompressionMipThreshold);
+	static ULandscapeTextureStorageProviderFactory* ApplyTo(UTexture2D* InTargetTexture, const FVector& InLandsapeGridScale, int32 InHeightmapCompressionMipThreshold, int32 InNumSubsections, int32 InSubsectionSizeQuads);
+	void UpdateCompressedDataFromSource(UTexture2D* InTargetTexture, const FVector& InLandsapeGridScale, int32 InHeightmapCompressionMipThreshold, int32 InNumSubsections, int32 InSubsectionSizeQuads);
 	#endif // WITH_EDITORONLY_DATA
 
 	void SetupEdgeFixup(ULandscapeHeightmapTextureEdgeFixup* EdgeFixup);
 
 	// compress the mip data.
-	static void CompressMipToBulkData(int32 MipIndex, int32 MipSizeX, int32 MipSizeY, uint8* SourceData, int32 SourceDataBytes, FByteBulkData& DestBulkData);
+	static void CompressMipToBulkData(int32 MipIndex, int32 MipSizeX, int32 MipSizeY, uint8* SourceData, int32 SourceDataBytes, FByteBulkData& DestBulkData, int32 InMipBoundaryOffset, int32 InBoundaryCountX, int32 InBoundaryCountY);
 	static void CopyMipToBulkData(int32 MipIndex, int32 MipSizeX, int32 MipSizeY, uint8* SourceData, int32 SourceDataBytes, FByteBulkData& DestBulkData);
 
 	// decompress the mip data. Currently operates in-place (though this could be changed in the future)

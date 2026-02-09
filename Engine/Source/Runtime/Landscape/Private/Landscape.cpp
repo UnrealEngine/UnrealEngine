@@ -2382,12 +2382,12 @@ ULandscapeHeightmapTextureEdgeFixup* ULandscapeComponent::InstallOrUpdateTexture
 		// Install or Update the Storage Factory [editor only]
 		if (StorageFactory == nullptr)
 		{
-			StorageFactory = ULandscapeTextureStorageProviderFactory::ApplyTo(HeightmapTexture, LandscapeGridScale, HeightmapCompressionMipThreshold);
+			StorageFactory = ULandscapeTextureStorageProviderFactory::ApplyTo(HeightmapTexture, LandscapeGridScale, HeightmapCompressionMipThreshold, NumSubsections, SubsectionSizeQuads);
 		}
 		else
 		{
 			// since different platforms may change compression settings / thresholds, we should update the compression each time
-			StorageFactory->UpdateCompressedDataFromSource(HeightmapTexture, LandscapeGridScale, HeightmapCompressionMipThreshold);
+			StorageFactory->UpdateCompressedDataFromSource(HeightmapTexture, LandscapeGridScale, HeightmapCompressionMipThreshold, NumSubsections, SubsectionSizeQuads);
 		}
 #endif // WITH_EDITOR
 		StorageFactory->SetupEdgeFixup(EdgeFixup);
