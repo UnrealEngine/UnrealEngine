@@ -812,6 +812,13 @@ void PrintYamlBatch(FUtf8Builder& Out, const FBatchIds& Ids, TConstArrayView<FSt
 	PrintBatch(YamlBuilder, Printer, Objects);
 }
 
+void PrintJsonBatch(FUtf8Builder& Out, const FBatchIds& Ids, TConstArrayView<FStructView> Objects)
+{
+	FJsonBuilder JsonBuilder(Out);
+	FBatchPrinter Printer(JsonBuilder, Ids);
+	PrintBatch(JsonBuilder, Printer, Objects);
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 
 FStructSchemaReader::FStructSchemaReader(const FStructSchema& Schema, FSchemaBatchId InBatch)

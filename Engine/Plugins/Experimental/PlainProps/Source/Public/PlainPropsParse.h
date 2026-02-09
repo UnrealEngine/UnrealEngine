@@ -46,5 +46,6 @@ template<> PLAINPROPS_API TOptional<uint64>				ParseHex(FUtf8StringView String);
 ///////////////////////////////////////////////////////////////////////////////
 
 void PLAINPROPS_API ParseYamlBatch(TArray64<uint8>& OutBinary, FUtf8StringView Yaml);
+void PLAINPROPS_API ParseJsonBatch(TArray64<uint8>& OutBinary, FUtf8StringView Json);
 
 } // namespace PlainProps

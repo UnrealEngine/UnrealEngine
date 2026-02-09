@@ -2566,6 +2566,14 @@ void FBatchParser::Write(TArray64<uint8>& Out)
 
 ///////////////////////////////////////////////////////////////////////////////
 
+void ParseJsonBatch(TArray64<uint8>& OutBinary, FUtf8StringView Json)
+{
+	FScratchAllocator Scratch;
+	FJsonTokenizer JsonScanner(Json);
+	FBatchParser BatchParser(JsonScanner, Scratch);
+	BatchParser.Parse(OutBinary);
+}
+
 void ParseYamlBatch(TArray64<uint8>& OutBinary, FUtf8StringView Yaml)
 {
 	FScratchAllocator Scratch;

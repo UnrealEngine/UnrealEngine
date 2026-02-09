@@ -322,11 +322,8 @@ public:
 	virtual void AppendString(FUtf8StringBuilderBase& Out, FNameId Name) const override { Out.Append(Names[Name]); }
 };
 
-[[nodiscard]] FSchemaBatchId ParseBatch(TArray64<uint8>& OutData, TArray<FStructView>& OutObjects, FUtf8StringView YamlView)
+static FSchemaBatchId ParseBatch(TArray64<uint8>& OutData, TArray<FStructView>& OutObjects)
 {
-	// Parse yaml
-	ParseYamlBatch(OutData, YamlView);
-
 	// Grab and mount parsed schemas
 	FByteReader It(MakeMemoryView(OutData));
 	const uint32 SchemasSize = It.Grab<uint32>();
@@ -343,23 +340,49 @@ public:
 	}
 	
 	return Batch;
+};
+
+[[nodiscard]] FSchemaBatchId ParseYamlBatch(TArray64<uint8>& OutData, TArray<FStructView>& OutObjects, FUtf8StringView YamlView)
+{
+	ParseYamlBatch(OutData, YamlView);
+	return ParseBatch(OutData, OutObjects);
+};
+
+[[nodiscard]] FSchemaBatchId ParseJsonBatch(TArray64<uint8>& OutData, TArray<FStructView>& OutObjects, FUtf8StringView JsonView)
+{
+	ParseJsonBatch(OutData, JsonView);
+	return ParseBatch(OutData, OutObjects);
 }
 
-static void RoundtripText(const FBatchIds& BatchIds, TConstArrayView<FStructView> Objects)
-{
-	// Print yaml
-	TUtf8StringBuilder<4096> Yaml;
-	PrintYamlBatch(Yaml, BatchIds, Objects);
-	FUtf8StringView YamlView = Yaml.ToView();
+enum class ERoundtripFormat { Yaml, Json };
 
-	// Log yaml
-	auto Wide = StringCast<TCHAR>(YamlView.GetData(), YamlView.Len());
+static void RoundtripText(
+	const FBatchIds& BatchIds,
+	TConstArrayView<FStructView> Objects,
+	ERoundtripFormat Format=ERoundtripFormat::Yaml)
+{
+	// Print text
+	TUtf8StringBuilder<4096> Text;
+	switch (Format)
+	{
+	case ERoundtripFormat::Yaml: PrintYamlBatch(Text, BatchIds, Objects); break;
+	case ERoundtripFormat::Json: PrintJsonBatch(Text, BatchIds, Objects); break;
+	}
+	FUtf8StringView TextView = Text.ToView();
+
+	// Log text
+	auto Wide = StringCast<TCHAR>(TextView.GetData(), TextView.Len());
 	UE_LOG(LogPlainPropsTests, Log, TEXT("Schemas with StableNames:\n%.*s"), Wide.Length(), Wide.Get());
 
-	// Parse yaml
+	// Parse text
 	TArray64<uint8> Data;
 	TArray<FStructView> ParsedObjects;
-	FSchemaBatchId ParsedBatch = ParseBatch(Data, ParsedObjects, YamlView);
+	FSchemaBatchId ParsedBatch;
+	switch (Format)
+	{
+	case ERoundtripFormat::Yaml: ParsedBatch = ParseYamlBatch(Data, ParsedObjects, TextView); break;
+	case ERoundtripFormat::Json: ParsedBatch = ParseJsonBatch(Data, ParsedObjects, TextView); break;
+	}
 
 	// Diff schemas
 	CHECK_FALSE(DiffSchemas(BatchIds.GetBatchId(), ParsedBatch));
@@ -419,9 +442,9 @@ public:
 		BatchIds.Emplace(Names, Batch);
 	}
 
-	void RoundtripText()
+	void RoundtripText(PlainProps::ERoundtripFormat Format)
 	{
-		PlainProps::RoundtripText(BatchIds.GetValue(), Objects);
+		PlainProps::RoundtripText(BatchIds.GetValue(), Objects, Format);
 	}
 
 	~FTestBatchReader()
@@ -450,9 +473,17 @@ static void TestSerialize(void (*BuildObjects)(FTestBatchBuilder&, FScratchAlloc
 		Data = Batch.Write();
 	}
 
-	FTestBatchReader Batch(MakeMemoryView(Data));
-	Batch.RoundtripText();
-	CheckObjects(Batch.GetObjects(), Batch.GetNames());
+	{
+		FTestBatchReader Batch(MakeMemoryView(Data));
+		Batch.RoundtripText(PlainProps::ERoundtripFormat::Yaml);
+		CheckObjects(Batch.GetObjects(), Batch.GetNames());
+	}
+
+	{
+		FTestBatchReader Batch(MakeMemoryView(Data));
+		Batch.RoundtripText(PlainProps::ERoundtripFormat::Json);
+		CheckObjects(Batch.GetObjects(), Batch.GetNames());
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

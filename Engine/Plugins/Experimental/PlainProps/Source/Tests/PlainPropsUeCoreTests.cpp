@@ -295,7 +295,7 @@ static void RoundtripText(const FBatchIds& BatchIds, TConstArrayView<FStructView
 	// Parse yaml
 	TArray64<uint8> Data;
 	TArray<FStructView> ParsedObjects;
-	FSchemaBatchId ParsedBatch = ParseBatch(Data, ParsedObjects, YamlView);
+	FSchemaBatchId ParsedBatch = ParseYamlBatch(Data, ParsedObjects, YamlView);
 
 	if (Format == ESchemaFormat::StableNames)
 	{
