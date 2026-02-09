@@ -1398,7 +1398,7 @@ public:
 			AddToPNext(DeviceCreateInfo, DeviceDiagnosticsConfigCreateInfoNV);
 
 #if NV_AFTERMATH
-			UE::RHICore::Nvidia::Aftermath::InitializeBeforeDeviceCreation(true);
+			UE::RHICore::Nvidia::Aftermath::InitializeBeforeDeviceCreation();
 
 			extern void AftermathLateAssociate(float TimeLimitSeconds, uint32 FrameLimit);
 			UE::RHICore::Nvidia::Aftermath::SetLateShaderAssociateCallback(AftermathLateAssociate);

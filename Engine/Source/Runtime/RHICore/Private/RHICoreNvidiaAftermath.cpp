@@ -26,6 +26,7 @@ THIRD_PARTY_INCLUDES_START
 	#include "GFSDK_Aftermath.h"
 	#include "GFSDK_Aftermath_GpuCrashdump.h"
 	#include "GFSDK_Aftermath_GpuCrashDumpDecoding.h"
+	#include "GFSDK_Aftermath_GpuCrashDumpEditing.h"
 THIRD_PARTY_INCLUDES_END
 
 #if PLATFORM_WINDOWS
@@ -155,15 +156,19 @@ namespace UE::RHICore::Nvidia::Aftermath
 
 	struct FCrashIntermediates
 	{
-		FRWLock                     Lock;
-		TArray<FCrashResult>        Results;
+		FCriticalSection Lock;
+
+		struct FCrashDump
+		{
+			TArray<uint8> Data;
+		};
+		TArray<FCrashDump> CrashDumps;
+
 		TMap<uint64, TArray<uint8>> ShaderDebugLookup;
 		std::atomic_uint32_t        Counter{0};
 	} static CrashIntermediates;
 
-#if WITH_RHI_BREADCRUMBS
-	static TIndirectArray<FRHIBreadcrumb::FBuffer> NameStorage;
-#else
+#if WITH_RHI_BREADCRUMBS == 0
 	static constexpr TCHAR const BreadcrumbsDisabledStr[] = TEXT("<RHI breadcrumbs disabled>");
 #endif
 
@@ -174,7 +179,6 @@ namespace UE::RHICore::Nvidia::Aftermath
 
 	static void GFSDK_AFTERMATH_CALL Callback_GpuCrashDump    (const void* GPUCrashDumpData, const uint32_t GPUCrashDumpSize, void* UserData);
 	static void GFSDK_AFTERMATH_CALL Callback_GpuCrashDumpDesc(PFN_GFSDK_Aftermath_AddGpuCrashDumpDescription AddValue, void* UserData);
-	static void GFSDK_AFTERMATH_CALL Callback_ResolveMarker   (const void* MarkerData, const uint32_t MarkerDataSize, void* UserData, void** ResolvedMarkerData, uint32_t* ResolvedMarkerDataSize);
 	static void GFSDK_AFTERMATH_CALL Callback_ShaderDebugInfo (const void* ShaderDebugInfo, const uint32 ShaderDebugInfoSize, void* UserData);
 
 	// Loads the Aftermath DLL unless Aftermath initialization is disabled.
@@ -219,7 +223,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 		GLateShaderAssociateFunc = MoveTemp(ShaderAssociateFunc);
 	}
 
-	RHICORE_API void InitializeBeforeDeviceCreation(bool bResolveMarkers)
+	RHICORE_API void InitializeBeforeDeviceCreation()
 	{
 		LoadAftermathDLL();
 
@@ -253,7 +257,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 			&Callback_GpuCrashDump,
 			(Flags & GFSDK_Aftermath_FeatureFlags_GenerateShaderDebugInfo) ? &Callback_ShaderDebugInfo : nullptr,
 			&Callback_GpuCrashDumpDesc,
-			bResolveMarkers ? &Callback_ResolveMarker : nullptr,
+			nullptr, // ResolveMarkerCb - Markers are resolved after dump creation
 			nullptr // user data
 		);
 
@@ -315,6 +319,56 @@ namespace UE::RHICore::Nvidia::Aftermath
 		}
 
 		return true;
+	}
+
+	// Called on NVIDIA driver thread
+	static void GFSDK_AFTERMATH_CALL Callback_GpuCrashDump(const void* GPUCrashDumpData, const uint32_t GPUCrashDumpSize, void* UserData)
+	{
+		FScopeLock Lock(&CrashIntermediates.Lock);
+
+		// Take a copy of the data provided by Aftermath. We process this on the interrupt thread after dumping is complete.
+		TArray<uint8>& Data = CrashIntermediates.CrashDumps.Emplace_GetRef().Data;
+		Data.SetNumUninitialized(GPUCrashDumpSize);
+		FMemory::Memcpy(Data.GetData(), GPUCrashDumpData, GPUCrashDumpSize);
+	}
+
+	// Called on NVIDIA driver thread
+	static void GFSDK_AFTERMATH_CALL Callback_GpuCrashDumpDesc(PFN_GFSDK_Aftermath_AddGpuCrashDumpDescription AddValue, void* UserData)
+	{
+		AddValue(GFSDK_Aftermath_GpuCrashDumpDescriptionKey_ApplicationName, TCHAR_TO_UTF8(*FPlatformCrashContext::GetCrashGameName()));
+		AddValue(GFSDK_Aftermath_GpuCrashDumpDescriptionKey_ApplicationVersion, TCHAR_TO_UTF8(FApp::GetBuildVersion()));
+
+		FPlatformCrashContext CrashContext(ECrashContextType::GPUCrash, TEXT("Aftermath crash dump"));
+		CrashContext.SerializeContentToBuffer();
+		const FString& Buffer = CrashContext.GetBuffer();
+		AddValue(GFSDK_Aftermath_GpuCrashDumpDescriptionKey_UserDefined + 0, TCHAR_TO_UTF8(*Buffer));
+	}
+
+	// Called on NVIDIA driver thread
+	void Callback_ShaderDebugInfo(const void* ShaderDebugInfo, const uint32 ShaderDebugInfoSize, void* UserData)
+	{
+		// Get shader debug information identifier.
+		GFSDK_Aftermath_ShaderDebugInfoIdentifier Identifier = {};
+		GFSDK_Aftermath_Result Result = GFSDK_Aftermath_GetShaderDebugInfoIdentifier(GFSDK_Aftermath_Version_API, ShaderDebugInfo, ShaderDebugInfoSize, &Identifier);
+
+		if (Result == GFSDK_Aftermath_Result_Success)
+		{
+			// Write to file for later in-depth analysis of crash dumps with Nsight Graphics.
+			const FString Filename = FPaths::ProjectLogDir() / *FString::Printf(TEXT("%016llX-%016llX.nvdbg"), Identifier.id[0], Identifier.id[1]);
+			TUniquePtr<FArchive> Writer = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*Filename));
+			if (Writer)
+			{
+				Writer->Serialize((void*)ShaderDebugInfo, ShaderDebugInfoSize);
+				Writer->Close();
+			}
+
+			// Make sure the crash handler picks up the file
+			FGenericCrashContext::AddFile(Filename);
+
+			// Keep around for json dumping
+			FScopeLock Lock(&CrashIntermediates.Lock);
+			CrashIntermediates.ShaderDebugLookup.Add(Identifier.id[0], TArray(static_cast<const uint8*>(ShaderDebugInfo), ShaderDebugInfoSize));
+		}
 	}
 
 	static void AppendGpuCrashShaderBinaryInfo(GFSDK_Aftermath_GpuCrashDump_Decoder Decoder, const GFSDK_Aftermath_GpuCrashDump_ShaderInfo& Shader, FCrashResult& CrashResult)
@@ -465,31 +519,9 @@ namespace UE::RHICore::Nvidia::Aftermath
 		}
 	}
 
-	static void GFSDK_AFTERMATH_CALL Callback_ShaderDebugInfoLookup(const GFSDK_Aftermath_ShaderDebugInfoIdentifier* Identifier, PFN_GFSDK_Aftermath_SetData SetShaderDebugInfo, void* UserData)
+	static void ProcessCrashDump(TArray<FCrashResult>& OutResults, const void* GPUCrashDumpData, const uint32_t GPUCrashDumpSize)
 	{
-		FRWScopeLock Lock(CrashIntermediates.Lock, SLT_ReadOnly);
-
-		TArray<uint8>* DebugData = CrashIntermediates.ShaderDebugLookup.Find(Identifier->id[0]);
-		if (!DebugData)
-		{
-			UE_LOG(LogRHICore, Error, TEXT("Shader debug data not found (%llu)"), Identifier->id[0]);
-			return;
-		}
-		
-		SetShaderDebugInfo(DebugData->GetData(), DebugData->Num());
-	}
-	
-	static void GFSDK_AFTERMATH_CALL Callback_GpuCrashDump(const void* GPUCrashDumpData, const uint32_t GPUCrashDumpSize, void* UserData)
-	{
-		ON_SCOPE_EXIT
-		{
-		#if WITH_RHI_BREADCRUMBS
-			// Clear out resolved names. Aftermath has finished using the raw pointers now.
-			NameStorage.Reset();
-		#endif
-		};
-		
-		FCrashResult CrashResult;
+		FCrashResult& CrashResult = OutResults.Emplace_GetRef();
 
 		// Write out crash dump to project log dir
 		CrashResult.DumpPath = FPaths::Combine(FPaths::ProjectLogDir(), FString::Printf(
@@ -501,7 +533,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 		FGenericCrashContext::AddFile(*CrashResult.DumpPath);
 		
 		CrashResult.OutputLog += FString::Printf(TEXT("\n\nWriting Aftermath dump to: %s"), *CrashResult.DumpPath.GetValue());
-		if (FArchive* Writer = IFileManager::Get().CreateFileWriter(*CrashResult.DumpPath.GetValue()))
+		if (TUniquePtr<FArchive> Writer = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*CrashResult.DumpPath.GetValue())))
 		{
 			Writer->Serialize(const_cast<void*>(GPUCrashDumpData), GPUCrashDumpSize);
 			Writer->Close();
@@ -804,12 +836,24 @@ namespace UE::RHICore::Nvidia::Aftermath
 		// Append JSON dump generated by the decoder.
 		CrashResult.OutputLog += TEXT("\n\n\tJSON Data:");
 		{
+			auto ShaderDebugInfoLookup = [](const GFSDK_Aftermath_ShaderDebugInfoIdentifier* Identifier, PFN_GFSDK_Aftermath_SetData SetShaderDebugInfo, void* UserData)
+			{
+				TArray<uint8>* DebugData = CrashIntermediates.ShaderDebugLookup.Find(Identifier->id[0]);
+				if (!DebugData)
+				{
+					UE_LOG(LogRHICore, Error, TEXT("Shader debug data not found (%llu)"), Identifier->id[0]);
+					return;
+				}
+
+				SetShaderDebugInfo(DebugData->GetData(), DebugData->Num());
+			};
+
 			uint32 JsonSize = 0;
 			Result = GFSDK_Aftermath_GpuCrashDump_GenerateJSON(
 				Decoder,
 				GFSDK_Aftermath_GpuCrashDumpDecoderFlags_ALL_INFO,
 				GFSDK_Aftermath_GpuCrashDumpFormatterFlags_UTF8_OUTPUT,
-				Callback_ShaderDebugInfoLookup,
+				ShaderDebugInfoLookup,
 				nullptr,
 				nullptr,
 				nullptr,
@@ -838,76 +882,8 @@ namespace UE::RHICore::Nvidia::Aftermath
 			}
 		}
 
-		// Report the decoded results, this is to avoid cases where Aftermath fails to collect data
-		// post crash handling.
+		// Report the decoded results, this is to avoid cases where Aftermath fails to collect data post crash handling.
 		UE_LOG(LogNvidiaAftermath, Error, TEXT("%s"), *CrashResult.OutputLog);
-
-		FRWScopeLock Guard(CrashIntermediates.Lock, SLT_Write);
-		CrashIntermediates.Results.Emplace(MoveTemp(CrashResult));
-	}
-
-	static void GFSDK_AFTERMATH_CALL Callback_GpuCrashDumpDesc(PFN_GFSDK_Aftermath_AddGpuCrashDumpDescription AddValue, void* UserData)
-	{
-		AddValue(GFSDK_Aftermath_GpuCrashDumpDescriptionKey_ApplicationName   , TCHAR_TO_UTF8(*FPlatformCrashContext::GetCrashGameName()));
-		AddValue(GFSDK_Aftermath_GpuCrashDumpDescriptionKey_ApplicationVersion, TCHAR_TO_UTF8(FApp::GetBuildVersion()));
-		
-		FPlatformCrashContext CrashContext(ECrashContextType::GPUCrash, TEXT("Aftermath crash dump"));
-		CrashContext.SerializeContentToBuffer();
-		const FString& Buffer = CrashContext.GetBuffer();
-		AddValue(GFSDK_Aftermath_GpuCrashDumpDescriptionKey_UserDefined + 0, TCHAR_TO_UTF8(*Buffer));
-	}
-
-	static void GFSDK_AFTERMATH_CALL Callback_ResolveMarker(const void* MarkerData, const uint32_t MarkerDataSize, void* UserData, void** ResolvedMarkerData, uint32_t* ResolvedMarkerDataSize)
-	{
-	#if WITH_RHI_BREADCRUMBS
-		FRHIBreadcrumbNode const* Breadcrumb = static_cast<FRHIBreadcrumbNode const*>(MarkerData);
-		if (Breadcrumb == FRHIBreadcrumbNode::Sentinel)
-		{
-			*ResolvedMarkerData = const_cast<TCHAR*>(RootNodeName);
-			*ResolvedMarkerDataSize = sizeof(RootNodeName);
-		}
-		else
-		{
-			// Allocate space to hold the name of this breadcrumb.
-			// The memory must remain valid until Aftermath calls the GpuCrashDump callback.
-			FRHIBreadcrumb::FBuffer* Buffer = new FRHIBreadcrumb::FBuffer;
-			NameStorage.Add(Buffer);
-
-			TCHAR const* NameStr = Breadcrumb->GetTCHAR(*Buffer);
-
-			*ResolvedMarkerData = const_cast<TCHAR*>(NameStr);
-			*ResolvedMarkerDataSize = (FCString::Strlen(NameStr) + 1) * sizeof(TCHAR); // Include null terminator
-		}
-	#else
-		*ResolvedMarkerData = const_cast<TCHAR*>(BreadcrumbsDisabledStr);
-		*ResolvedMarkerDataSize = (FCString::Strlen(BreadcrumbsDisabledStr) + 1) * sizeof(TCHAR); // Include null terminator
-	#endif
-	}
-
-	void Callback_ShaderDebugInfo(const void* ShaderDebugInfo, const uint32 ShaderDebugInfoSize, void* UserData)
-	{
-		// Get shader debug information identifier.
-		GFSDK_Aftermath_ShaderDebugInfoIdentifier Identifier = {};
-		GFSDK_Aftermath_Result Result = GFSDK_Aftermath_GetShaderDebugInfoIdentifier(GFSDK_Aftermath_Version_API, ShaderDebugInfo, ShaderDebugInfoSize, &Identifier);
-
-		if (Result == GFSDK_Aftermath_Result_Success)
-		{
-			// Write to file for later in-depth analysis of crash dumps with Nsight Graphics.
-			const FString Filename = FPaths::ProjectLogDir() / *FString::Printf(TEXT("%016llX-%016llX.nvdbg"), Identifier.id[0], Identifier.id[1]);
-			FArchive* Writer = IFileManager::Get().CreateFileWriter(*Filename);
-			if (Writer)
-			{
-				Writer->Serialize((void*)ShaderDebugInfo, ShaderDebugInfoSize);
-				Writer->Close();
-			}
-
-			// Make sure the crash handler picks up the file
-			FGenericCrashContext::AddFile(Filename);
-
-			// Keep around for json dumping
-			FRWScopeLock Lock(CrashIntermediates.Lock, SLT_Write);
-			CrashIntermediates.ShaderDebugLookup.Add(Identifier.id[0], TArray(static_cast<const uint8*>(ShaderDebugInfo), ShaderDebugInfoSize));
-		}
 	}
 
 	FShaderHash RegisterShaderBinary(const void* ShaderBinary, uint32 ByteSize, const FStringView& DebugName)
@@ -1000,13 +976,13 @@ namespace UE::RHICore::Nvidia::Aftermath
 		const double ProcessingEndTime = StartTime + CVarAftermath_DumpProcessWaitTime->GetFloat();
 		const double NotStartedEndTime = StartTime + CVarAftermath_DumpStartWaitTime->GetFloat();
 
+		GFSDK_Aftermath_Result Result;
+
 		// Wait for GPU crash dump processing to complete.
 		while (true)
 		{
 			GFSDK_Aftermath_CrashDump_Status Status;
-			GFSDK_Aftermath_Result Result = GFSDK_Aftermath_GetCrashDumpStatus(&Status);
-
-			if (Result != GFSDK_Aftermath_Result_Success)
+			if (Result = GFSDK_Aftermath_GetCrashDumpStatus(&Status); Result != GFSDK_Aftermath_Result_Success)
 			{
 				UE_LOG(LogNvidiaAftermath, Warning, TEXT("GFSDK_Aftermath_GetCrashDumpStatus failed: 0x%08x. Skipping crash dump processing."), Result);
 				return false;
@@ -1020,6 +996,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 					UE_LOG(LogNvidiaAftermath, Warning, TEXT("Unknown aftermath crash dump state. Skipping crash dump processing."));
 					return false;
 				}
+
 				case GFSDK_Aftermath_CrashDump_Status_NotStarted:
 				{
 					// Driver may take time before starting the dump
@@ -1034,6 +1011,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 					}
 					break;
 				}
+
 				case GFSDK_Aftermath_CrashDump_Status_CollectingData:
 				case GFSDK_Aftermath_CrashDump_Status_InvokingCallback:
 				{
@@ -1057,21 +1035,89 @@ namespace UE::RHICore::Nvidia::Aftermath
 				}
 
 				case GFSDK_Aftermath_CrashDump_Status_Finished:
-				{
-					FRWScopeLock Guard(CrashIntermediates.Lock, SLT_ReadOnly);
-					OutResults = MoveTemp(CrashIntermediates.Results);
-
-					// Any valid dump?
-					const bool bHasDump = OutResults.ContainsByPredicate([](const FCrashResult& Result)
-					{
-						return Result.DumpPath.IsSet();
-					});
-
-					FGenericCrashContext::SetEngineData(TEXT("RHI.HasAftermathCrashDump"), bHasDump ? TEXT("true") : TEXT("false"));
-					return true;
-				}
+					goto DumpReady;
 			}
 		}
+
+	DumpReady:
+		FScopeLock Lock(&CrashIntermediates.Lock);
+
+		for (auto& CrashDump : CrashIntermediates.CrashDumps)
+		{
+			// Use a crash dump editor to insert the resolved marker names
+			GFSDK_Aftermath_GpuCrashDump_Editor Editor {};
+			Result = GFSDK_Aftermath_GpuCrashDump_CreateEditor(
+				GFSDK_Aftermath_Version_API,
+				CrashDump.Data.GetData(),
+				CrashDump.Data.Num(),
+				&Editor);
+
+			if (Result != GFSDK_Aftermath_Result_Success)
+			{
+				UE_LOG(LogNvidiaAftermath, Warning, TEXT("GFSDK_Aftermath_GpuCrashDump_CreateEditor failed: 0x%08x. Skipping crash dump processing."), Result);
+				return false;
+			}
+
+			ON_SCOPE_EXIT
+			{
+				GFSDK_Aftermath_GpuCrashDump_DestroyEditor(Editor);
+			};
+
+			auto ResolveMarker = [](const void* MarkerData, const uint32_t MarkerDataSize, void* UserData, PFN_GFSDK_Aftermath_ResolveMarker ResolveMarker)
+			{
+			#if WITH_RHI_BREADCRUMBS
+				FRHIBreadcrumbNode const* Breadcrumb = static_cast<FRHIBreadcrumbNode const*>(MarkerData);
+				if (Breadcrumb == FRHIBreadcrumbNode::Sentinel)
+				{
+					ResolveMarker(RootNodeName, sizeof(RootNodeName));
+				}
+				else
+				{
+					// Retrieve the breadcrumb formatted string
+					FRHIBreadcrumb::FBuffer Buffer;
+					TCHAR const* NameStr = Breadcrumb->GetTCHAR(Buffer);
+					uint32 NameLen = FCString::Strlen(NameStr) + 1; // Include null terminator
+
+					ResolveMarker(NameStr, NameLen * sizeof(TCHAR));
+				}
+			#else
+				ResolveMarker(BreadcrumbsDisabledStr, sizeof(BreadcrumbsDisabledStr));
+			#endif
+			};
+
+			if (Result = GFSDK_Aftermath_GpuCrashDumpEditor_ResolveEventMarkers(Editor, ResolveMarker, nullptr); Result != GFSDK_Aftermath_Result_Success)
+			{
+				UE_LOG(LogNvidiaAftermath, Warning, TEXT("GFSDK_Aftermath_GpuCrashDumpEditor_ResolveEventMarkers failed: 0x%08x. Skipping crash dump processing."), Result);
+				return false;
+			}
+
+			// Retrieve the edited crash dump data
+			uint32 CrashDumpSize = 0;
+			if (Result = GFSDK_Aftermath_GpuCrashDumpEditor_GetCrashDumpData(Editor, nullptr, 0, &CrashDumpSize); Result != GFSDK_Aftermath_Result_Success)
+			{
+				UE_LOG(LogNvidiaAftermath, Warning, TEXT("GFSDK_Aftermath_GpuCrashDumpEditor_GetCrashDumpData failed: 0x%08x. Skipping crash dump processing."), Result);
+				return false;
+			}
+
+			TArray<uint8> FinalDumpData;
+			FinalDumpData.SetNumUninitialized(CrashDumpSize);
+			if (Result = GFSDK_Aftermath_GpuCrashDumpEditor_GetCrashDumpData(Editor, FinalDumpData.GetData(), FinalDumpData.Num(), &CrashDumpSize); Result != GFSDK_Aftermath_Result_Success)
+			{
+				UE_LOG(LogNvidiaAftermath, Warning, TEXT("GFSDK_Aftermath_GpuCrashDumpEditor_GetCrashDumpData failed: 0x%08x. Skipping crash dump processing."), Result);
+				return false;
+			}
+
+			ProcessCrashDump(OutResults, FinalDumpData.GetData(), FinalDumpData.Num());
+		}
+
+		// Any valid dump?
+		const bool bHasDump = OutResults.ContainsByPredicate([](const FCrashResult& Result)
+		{
+			return Result.DumpPath.IsSet();
+		});
+
+		FGenericCrashContext::SetEngineData(TEXT("RHI.HasAftermathCrashDump"), bHasDump ? TEXT("true") : TEXT("false"));
+		return true;
 	}
 }
 
