@@ -32,6 +32,11 @@ FOpResult VObject::LoadField(FAllocationContext Context, VEmergentType& Emergent
 			V_RETURN(Value->Get(Context));
 		}
 		case EFieldType::FProperty:
+			if (IsMeltedNativeStruct())
+			{
+				// Wrap our return in a VNativeRef as we are a melted struct
+				V_RETURN(VNativeRef::New(Context, this->DynamicCast<VNativeStruct>(), Field->UProperty));
+			}
 			return VNativeRef::Get(Context, GetData(CppClassInfo), Field->UProperty);
 		case EFieldType::FPropertyVar:
 			V_RETURN(VNativeRef::New(Context, this->DynamicCast<VNativeStruct>(), Field->UProperty));

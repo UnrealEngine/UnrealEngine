@@ -149,6 +149,7 @@ VValue VNativeStruct::MeltImpl(FAllocationContext Context)
 {
 	// First make a native copy, then run the melt process on top of that
 	VNativeStruct& NewObject = Duplicate(Context);
+	NewObject.SetIsMeltedNativeStruct();
 
 	// Now, do a second pass where we individually melt each VValue
 	// Imported native structs may not have a shape, in which case Duplicate is sufficient.

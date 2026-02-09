@@ -69,6 +69,11 @@ struct VCell
 	// The second bit of Misc2 being set indicates this cell is a subobject of a CDO.
 	// TODO(SOL-7928): Remove this bit. It is a hack for BPVM compatibility.
 	static constexpr uint8 ArchetypeTag = 2;
+	// The third bit of Misc2 being set indicates a melted VNativeStruct.
+	// Note: This is being used by VNativeStructs to avoid creating Ref's for
+	// all of their fields when melting which is what Verse semantics prescribe. Instead,
+	// we check this when loading fields from a VNativeStruct and create Refs as needed.
+	static constexpr uint8 MeltedNativeStructTag = 4;
 	union
 	{
 		struct
@@ -116,6 +121,9 @@ struct VCell
 
 	bool IsDeeplyMutable() const { return Misc2 & DeeplyMutableTag; }
 	bool SetIsDeeplyMutable() { return Misc2 |= DeeplyMutableTag; }
+
+	bool IsMeltedNativeStruct() const { return Misc2 & MeltedNativeStructTag; }
+	bool SetIsMeltedNativeStruct() { return Misc2 |= MeltedNativeStructTag; }
 
 	COREUOBJECT_API static void InitializeGlobals(FAllocationContext Context);
 
