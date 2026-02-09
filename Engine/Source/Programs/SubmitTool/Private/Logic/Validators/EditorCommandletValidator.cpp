@@ -317,7 +317,7 @@ void FEditorCommandletValidator::ExtractArgumentValues(FString& InArguments, con
 			else if (InArguments[LoopIdx] == TEXT(' ') || LoopIdx == InArguments.Len() - 1)
 			{
 				++LoopIdx;
-				InOutValues.Add(InArguments.Mid(StartIdx, LoopIdx - StartIdx));
+				InOutValues.Add(InArguments.Mid(StartIdx, LoopIdx - StartIdx).TrimEnd());
 				break;
 			}
 
