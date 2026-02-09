@@ -341,6 +341,70 @@ bool ULevelEditorSubsystem::GetAllowsCinematicControl(FName ViewportConfigKey)
 	return false;
 }
 
+bool ULevelEditorSubsystem::GetLevelViewportCameraInfo(FVector& CameraLocation, FRotator& CameraRotation, FName ViewportConfigKey)
+{
+	CameraLocation = FVector::ZeroVector;
+	CameraRotation = FRotator::ZeroRotator;
+	
+	TSharedPtr<SLevelViewport> LevelViewport = InternalEditorLevelLibrary::GetLevelViewport(ViewportConfigKey);
+	if (LevelViewport.IsValid())
+	{
+		FLevelEditorViewportClient* LevelVC = &LevelViewport->GetLevelViewportClient();
+		if (LevelVC)
+		{
+			CameraLocation = LevelVC->GetViewLocation();
+			CameraRotation = LevelVC->GetViewRotation();
+			return true;
+		}
+	}
+	return false;
+}
+
+void ULevelEditorSubsystem::SetLevelViewportCameraInfo(FVector CameraLocation, FRotator CameraRotation, FName ViewportConfigKey)
+{
+	TSharedPtr<SLevelViewport> LevelViewport = InternalEditorLevelLibrary::GetLevelViewport(ViewportConfigKey);
+	if (LevelViewport.IsValid())
+	{
+		FLevelEditorViewportClient* LevelVC = &LevelViewport->GetLevelViewportClient();
+		if (LevelVC)
+		{
+			LevelVC->SetViewLocationForOrbiting(CameraLocation);
+			LevelVC->SetViewLocation(CameraLocation);
+			LevelVC->SetViewRotation(CameraRotation);
+		}
+	}
+}
+
+bool ULevelEditorSubsystem::GetLevelViewportFOV(float& FOV, FName ViewportConfigKey)
+{
+	FOV = 0.f;
+	TSharedPtr<SLevelViewport> LevelViewport = InternalEditorLevelLibrary::GetLevelViewport(ViewportConfigKey);
+	if (LevelViewport.IsValid())
+	{
+		FLevelEditorViewportClient* LevelVC = &LevelViewport->GetLevelViewportClient();
+		if (LevelVC)
+		{
+			FOV = LevelVC->ViewFOV;
+			return true;
+		}
+	}
+	
+	return false;
+}
+
+void ULevelEditorSubsystem::SetLevelViewportFOV(float FOV, FName ViewportConfigKey)
+{
+	TSharedPtr<SLevelViewport> LevelViewport = InternalEditorLevelLibrary::GetLevelViewport(ViewportConfigKey);
+	if (LevelViewport.IsValid())
+	{
+		FLevelEditorViewportClient* LevelVC = &LevelViewport->GetLevelViewportClient();
+		if (LevelVC)
+		{
+			LevelVC->ViewFOV = FMath::Clamp(FOV, 5.f, 170.f);
+		}
+	}
+}
+
 /**
  *
  * Editor Scripting | Level
