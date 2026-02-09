@@ -9,6 +9,7 @@
 #include "Misc/EventPool.h"
 #include "Misc/LazySingleton.h"
 #include "Misc/Fork.h"
+#include "Misc/Optional.h"
 #include "Templates/Atomic.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformStackWalk.h"
@@ -520,25 +521,48 @@ void FThreadManager::AddThread(uint32 ThreadId, FRunnableThread* Thread)
 		checkf((ThreadId & FFakeThread::FakeIdReservedBit) == 0, TEXT("The thread ID  assigned by the kernel clashes with the bit reserved for identifying fake threads. Need to revisit the fake ID assignment algo."));
 	}
 
-	FScopeLock ThreadsLock(&ThreadsCritical);	
-
-	// Some platforms do not support TLS
-	if (!Threads.Contains(ThreadId))
+	bool bAlreadyInThreadPool = false;
 	{
-		Threads.Add(ThreadId, Thread);
-		OnThreadListModified();
+		const FScopeLock ThreadsLock(&ThreadsCritical);
+		// Some platforms do not support TLS
+		bAlreadyInThreadPool = Threads.Contains(ThreadId);
+		if (!bAlreadyInThreadPool)
+		{
+			Threads.Add(ThreadId, Thread);
+			OnThreadListModified();
+		}
+	}
+	// notify observers only about new threads
+	if (!bAlreadyInThreadPool)
+	{
+		ThreadEvent.Broadcast(ThreadId, Thread, EThreadEventType::Added);
 	}
 }
 
 void FThreadManager::RemoveThread(FRunnableThread* Thread)
 {
-	FScopeLock ThreadsLock(&ThreadsCritical);
-	const uint32* ThreadId = Threads.FindKey(Thread);
-	if (ThreadId)
+	TOptional<uint32> RemovedThreadId;
 	{
-		Threads.Remove(*ThreadId);
-		OnThreadListModified();
+		FScopeLock ThreadsLock(&ThreadsCritical);
+		const uint32* ThreadId = Threads.FindKey(Thread);
+		if (ThreadId)
+		{
+			RemovedThreadId.Emplace(*ThreadId);
+			// `ThreadId` can be invalidated after it
+			Threads.Remove(*ThreadId);
+			OnThreadListModified();
+		}
 	}
+	// notify observers only about existing threads
+	if (RemovedThreadId)
+	{
+		ThreadEvent.Broadcast(RemovedThreadId.GetValue(), Thread, EThreadEventType::Removed);
+	}
+}
+
+FThreadManager::FThreadEvent& FThreadManager::OnThreadEvent()
+{
+	return ThreadEvent;
 }
 
 void FThreadManager::Tick()

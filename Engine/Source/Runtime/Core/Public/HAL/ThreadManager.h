@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "CoreGlobals.h"
 #include "Containers/Map.h"
+#include "Delegates/Delegate.h"
 #include "HAL/CriticalSection.h"
 
 #ifndef PLATFORM_SUPPORTS_ALL_THREAD_BACKTRACES
@@ -51,6 +52,25 @@ public:
 	* @see AddThread
 	*/
 	CORE_API void RemoveThread(FRunnableThread* Thread);
+
+
+	/** Specifies the type of thread event. */
+	enum class EThreadEventType
+	{
+		Added,
+		Removed
+	};
+
+	/**
+	  * Used internally to broadcast about a real thread object events.
+	  * A thread-safe version, broadcast might be done from any thread.
+	  * 
+	  * @see EThreadEventType
+	  * @see AddThread
+	  * @see RemoveThread
+	  */
+	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FThreadEvent, const uint32 /*ThreadId*/, class FRunnableThread* /*Thread*/, EThreadEventType /*EventType*/);
+	FThreadEvent& OnThreadEvent();
 
 	/** Get the number of registered threads */
 	int32 NumThreads() const { return Threads.Num(); }
@@ -129,4 +149,7 @@ private:
 
 	/** Notification that the parent is about to fork */
 	void HandleOnParentPreFork();
+
+	/** Broadcasts whenever a thread has been added or removed. See EThreadEventType for details */
+	FThreadEvent ThreadEvent;
 };
