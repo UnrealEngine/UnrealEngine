@@ -3463,6 +3463,7 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 		UObject* OldSubObjectOuter = OldSubObject->GetOuter();
 		FName SubObjectName = OldSubObject->GetFName();
 		EObjectFlags SubObjectFlags = OldSubObject->GetFlags() & RF_Reinst;
+		UPackage* OldExternalPackage = OldSubObject->GetExternalPackage();
 
 		// Only re-create objects that are created from a default object,
 		// skip any default subobjects are they will be created by their parent object CDO.
@@ -3538,6 +3539,14 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 
 						NewSubObject = NewObject<UObject>(NewUObject, SubObjectClass, SubObjectName, SubObjectFlags, Template);
 					}
+
+					// Transfer external package state if necessary 
+					if (OldExternalPackage)
+					{
+						NewSubObject->SetExternalPackage(OldExternalPackage); // place new subobject in the pre-existing external package 
+						OldSubObject->SetExternalPackage(nullptr); // move old subobject outside of external package (it'll be in the transient package) so that it's doesn't cause the package to stick around
+					}
+
 					CreatedInstanceMap.Add(OldSubObject, NewSubObject);
 					PreCreateSubObjectsForReinstantiation_Inner(OldInstancedSubObjects, OldToNewClassMap, OldSubObject, NewSubObject, CreatedInstanceMap, OldToNewInstanceMap, OrderedListOfObjectToCopy);
 					if (OrderedListOfObjectToCopy)
@@ -3551,6 +3560,13 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 		// There might be new subobjects attached to the sub object that are particular to this instance, let's traverse it to find them out.
 		else if (UObject** NewSubObject = ContainedNewSubObjects.FindByPredicate([SubObjectName](UObject* SubObject) { return SubObject && SubObject->GetFName() == SubObjectName; }))
 		{
+			// Transfer external package state if necessary 
+			if (OldExternalPackage)
+			{
+				(*NewSubObject)->SetExternalPackage(OldExternalPackage); // place new suboject in the pre-existing external package 
+				OldSubObject->SetExternalPackage(nullptr); // move old subobject outside of external package (it'll be in the transient package) so that it's doesn't cause the package to stick around
+			}
+
 			PreCreateSubObjectsForReinstantiation_Inner(OldInstancedSubObjects, OldToNewClassMap, OldSubObject, *NewSubObject, CreatedInstanceMap, OldToNewInstanceMap, OrderedListOfObjectToCopy);
 		}
 	}

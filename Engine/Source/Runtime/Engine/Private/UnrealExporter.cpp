@@ -853,6 +853,7 @@ void ExportProperties_Overrides
 
 						TArray<int32> RemovedIndices;
 						TArray<int32> AddedIndices;
+						bool bExternalized = false;
 
 						for (const FOverriddenPropertyNode& SubNode: ArrayOverriddenPropertyNode->GetSubPropertyNodes())
 						{
@@ -876,10 +877,19 @@ void ExportProperties_Overrides
 									}
 									break;
 								}
+							case EOverriddenPropertyOperation::Externalized:
+								// nothing to do 
+								bExternalized = true;
+								break;
 							default:
 								checkf(false, TEXT("Unsupported operation type"));
 								break;
 							}
+						}
+
+						if(bExternalized)
+						{
+							Out.Logf(TEXT("%s%s<%s>=%s\r\n"), FCString::Spc(Indent), *SanitizedPropertyName, *GetOverriddenOperationString(EOverriddenPropertyOperation::Externalized), TEXT("\"\""));
 						}
 
 						for (int32 i : RemovedIndices)
