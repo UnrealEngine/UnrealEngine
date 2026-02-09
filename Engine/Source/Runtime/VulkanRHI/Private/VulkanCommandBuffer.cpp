@@ -98,10 +98,9 @@ void FVulkanCommandBuffer::EndRenderPass()
 		ZeroVulkanStruct(SubpassEndInfo, VK_STRUCTURE_TYPE_SUBPASS_END_INFO);
 
 		VkRenderPassFragmentDensityMapOffsetEndInfoEXT FDMOffsetInfo;
+		VkOffset2D Offsets[2];
 		if (Device.GetOptionalExtensions().HasEXTFragmentDensityMapOffset && GRHISupportsVariableRateShadingImageOffsets)
 		{
-			VkOffset2D Offsets[2];
-
 			Offsets[0].x = GRHIVariableRateShadingImageOffsets[0].X;
 			Offsets[0].y = GRHIVariableRateShadingImageOffsets[0].Y;
 			Offsets[1].x = GRHIVariableRateShadingImageOffsets[1].X;
