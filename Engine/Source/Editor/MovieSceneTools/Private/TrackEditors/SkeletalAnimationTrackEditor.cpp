@@ -149,24 +149,23 @@ void FSkeletalAnimationTrackEditor::OnPostPropertyChanged(UObject* InObject, FPr
 
 		// If the object changed has any animation track, notify sequencer to update because animations tick on their own and sequencer needs to evaluate again
 		const bool bCreateIfMissing = false;
-		FFindOrCreateHandleResult HandleResult;
-		if (InObject->IsA(AActor::StaticClass()))
-		{
-			HandleResult = FindOrCreateHandleToObject(InObject, bCreateIfMissing);
-		}
-		else
-		{
-			HandleResult = FindOrCreateHandleToObject(InObject->GetTypedOuter<AActor>(), bCreateIfMissing);
-		}
+		FFindOrCreateHandleResult ObjectHandleResult = FindOrCreateHandleToObject(InObject, bCreateIfMissing);
+		FGuid ObjectHandle = ObjectHandleResult.Handle;
 		
-		FGuid ObjectHandle = HandleResult.Handle;
-		if (ObjectHandle.IsValid())
+		bool bTrackFound = ObjectHandle.IsValid() ? FindOrCreateTrackForObject(ObjectHandle, UMovieSceneSkeletalAnimationTrack::StaticClass(), NAME_None, bCreateIfMissing).Track != nullptr : false;
+
+		// A mesh component, or its owning actor can have the animation track, so both need to be searched for.
+		if (!bTrackFound && !InObject->IsA<AActor>())
 		{
-			FFindOrCreateTrackResult TrackResult = FindOrCreateTrackForObject(ObjectHandle, UMovieSceneSkeletalAnimationTrack::StaticClass(), NAME_None, bCreateIfMissing);
-			if (TrackResult.Track)
-			{
-				SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
-			}
+			ObjectHandleResult = FindOrCreateHandleToObject(InObject->GetTypedOuter<AActor>(), bCreateIfMissing);
+			ObjectHandle = ObjectHandleResult.Handle;
+
+			bTrackFound = ObjectHandle.IsValid() ? FindOrCreateTrackForObject(ObjectHandle, UMovieSceneSkeletalAnimationTrack::StaticClass(), NAME_None, bCreateIfMissing).Track != nullptr : false;
+		}
+
+		if (bTrackFound)
+		{
+			SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 		}
 	}
 }
