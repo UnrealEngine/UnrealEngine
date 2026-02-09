@@ -360,10 +360,11 @@ LANDSCAPE_API bool DeleteActors(const TArray<AActor*>& InActorsToDelete, UWorld*
 /**
  * Analyzes the material's material expressions and return the landscape target layer names declared in them
  * @param InMaterial the material to analyze
+ * @param bIncludeVisibilityLayer when false, removes the landscape visibility layer from the list of names returned by the material
  * 
  * @return the list of unique target layer names declared in that material
  */
-LANDSCAPE_API TArray<FName> RetrieveTargetLayerNamesFromMaterial(UMaterialInterface* InMaterial);
+LANDSCAPE_API TArray<FName> RetrieveTargetLayerNamesFromMaterial(UMaterialInterface* InMaterial, bool bIncludeVisibilityLayer = true);
 
 #endif // WITH_EDITOR
 

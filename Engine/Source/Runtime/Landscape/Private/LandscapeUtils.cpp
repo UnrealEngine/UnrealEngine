@@ -571,7 +571,7 @@ bool DeleteActors(const TArray<AActor*>& InActorsToDelete, UWorld* InWorld, bool
 	return bSuccess;
 }
 
-TArray<FName> RetrieveTargetLayerNamesFromMaterial(UMaterialInterface* InMaterial)
+TArray<FName> RetrieveTargetLayerNamesFromMaterial(UMaterialInterface* InMaterial, bool bIncludeVisibilityLayer)
 {
 	TArray<FName> LayerNames;
 	if (InMaterial)
@@ -580,9 +580,11 @@ TArray<FName> RetrieveTargetLayerNamesFromMaterial(UMaterialInterface* InMateria
 		if (CachedExpressionData.EditorOnlyData)
 		{
 			LayerNames = CachedExpressionData.EditorOnlyData->LandscapeLayerNames;
-			LayerNames.RemoveAll([](const FName& Name)
+
+			const FName VisibilityLayerName = (ALandscapeProxy::VisibilityLayer != nullptr) ? ALandscapeProxy::VisibilityLayer->GetLayerName() : FName();
+			LayerNames.RemoveAll([bIncludeVisibilityLayer, &VisibilityLayerName](const FName& Name)
 				{
-					return Name.IsNone();
+					return Name.IsNone() || (!bIncludeVisibilityLayer && Name == VisibilityLayerName);
 				});
 		}
 	}

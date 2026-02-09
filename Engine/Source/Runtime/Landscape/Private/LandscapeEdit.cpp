@@ -3084,7 +3084,7 @@ const TArray<FName> ALandscapeProxy::GetLayersFromMaterial() const
 	return RetrieveTargetLayerNamesFromMaterials();
 }
 
-TArray<FName> ALandscapeProxy::RetrieveTargetLayerNamesFromMaterials() const
+TArray<FName> ALandscapeProxy::RetrieveTargetLayerNamesFromMaterials(bool bIncludeVisibilityLayer) const
 {
 	TSet<UMaterialInterface*> LandscapeMaterials;
 	RetrieveAllLandscapeMaterials(LandscapeMaterials);
@@ -3092,7 +3092,7 @@ TArray<FName> ALandscapeProxy::RetrieveTargetLayerNamesFromMaterials() const
 	TSet<FName> LayerNames;
 	for (UMaterialInterface* Material : LandscapeMaterials)
 	{
-		LayerNames.Append(UE::Landscape::RetrieveTargetLayerNamesFromMaterial(Material));
+		LayerNames.Append(UE::Landscape::RetrieveTargetLayerNamesFromMaterial(Material, bIncludeVisibilityLayer));
 	}
 	return LayerNames.Array();
 }

@@ -442,6 +442,8 @@ void FEdModeLandscape::Enter()
 				}
 			}
 		}
+
+		OnLevelsChangedDelegateHandle = GetWorld()->OnLevelsChanged().AddRaw(this, &FEdModeLandscape::HandleLevelsChanged);
 	}
 
 	OnLevelActorDeletedDelegateHandle = GEngine->OnLevelActorDeleted().AddSP(this, &FEdModeLandscape::OnLevelActorRemoved);
@@ -492,8 +494,6 @@ void FEdModeLandscape::Enter()
 	UpdateBrushList();
 
 	OnWorldChangeDelegateHandle                 = FEditorSupportDelegates::WorldChange.AddRaw(this, &FEdModeLandscape::HandleLevelsChanged);
-	OnLevelsChangedDelegateHandle				= GetWorld()->OnLevelsChanged().AddRaw(this, &FEdModeLandscape::HandleLevelsChanged);
-	OnMaterialCompilationFinishedDelegateHandle = UMaterial::OnMaterialCompilationFinished().AddRaw(this, &FEdModeLandscape::OnMaterialCompilationFinished);
 
 	if (CurrentToolTarget.LandscapeInfo.IsValid() && World != nullptr)
 	{
@@ -687,6 +687,8 @@ void FEdModeLandscape::Exit()
 				}
 			}
 		}
+
+		World->OnLevelsChanged().Remove(OnLevelsChangedDelegateHandle);
 	}
 
 	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
@@ -699,8 +701,6 @@ void FEdModeLandscape::Exit()
 	GEngine->OnLevelActorAdded().Remove(OnLevelActorAddedDelegateHandle);
 	
 	FEditorSupportDelegates::WorldChange.Remove(OnWorldChangeDelegateHandle);
-	GetWorld()->OnLevelsChanged().Remove(OnLevelsChangedDelegateHandle);
-	UMaterial::OnMaterialCompilationFinished().Remove(OnMaterialCompilationFinishedDelegateHandle);
 
 	if (CurrentToolTarget.LandscapeInfo.IsValid() && World != nullptr)
 	{
@@ -2657,7 +2657,7 @@ void FEdModeLandscape::UpdateTargetList(bool bRegenerateThumbnails)
 			TSet<FName> LayerNames;
 			CurrentToolTarget.LandscapeInfo->ForEachLandscapeProxy([&](ALandscapeProxy* Proxy)
 				{
-					LayerNames.Append(Proxy->RetrieveTargetLayerNamesFromMaterials());
+					LayerNames.Append(Proxy->RetrieveTargetLayerNamesFromMaterials(/*bIncludeVisibilityLayer =*/false));
 					return true;
 				});
 
@@ -3072,19 +3072,6 @@ void FEdModeLandscape::HandleLevelsChanged()
 	{
 		SetCurrentTool("Select");
 		SetCurrentTool("Sculpt");
-	}
-}
-
-void FEdModeLandscape::OnMaterialCompilationFinished(UMaterialInterface* MaterialInterface)
-{
-	// TODO [jonathan.bard] : we should remove this now that the target layer list is not automatically filled anymore
-	if (CurrentToolTarget.LandscapeInfo.IsValid() &&
-		CurrentToolTarget.LandscapeInfo->GetLandscapeProxy() != nullptr &&
-		CurrentToolTarget.LandscapeInfo->GetLandscapeProxy()->GetLandscapeMaterial() != nullptr &&
-		CurrentToolTarget.LandscapeInfo->GetLandscapeProxy()->GetLandscapeMaterial()->IsDependent(MaterialInterface))
-	{
-		CurrentToolTarget.LandscapeInfo->UpdateLayerInfoMap();
-		UpdateTargetList();
 	}
 }
 

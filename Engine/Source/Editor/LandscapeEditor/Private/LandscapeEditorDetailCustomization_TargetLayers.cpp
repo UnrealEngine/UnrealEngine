@@ -560,7 +560,7 @@ const TArray<const TSharedRef<FLandscapeTargetListInfo>> FLandscapeEditorCustomN
 		TSet<FName> LayerNames;
 		LandscapeActor->GetLandscapeInfo()->ForEachLandscapeProxy([&LayerNames](ALandscapeProxy* Proxy)
 			{
-				LayerNames.Append(Proxy->RetrieveTargetLayerNamesFromMaterials());
+				LayerNames.Append(Proxy->RetrieveTargetLayerNamesFromMaterials(/*bIncludeVisibilityLayer =*/false));
 				return true;
 			});
 
