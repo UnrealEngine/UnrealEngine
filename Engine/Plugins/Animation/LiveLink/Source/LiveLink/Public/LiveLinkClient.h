@@ -293,6 +293,9 @@ private:
 	/** Pending frame info to add to a subject. */
 	TArray<FPendingSubjectFrame> SubjectFrameToPush;
 
+	/** Cached subject settings from presets, used to restore preprocessors when subjects are recreated (e.g. after source reconnection). */
+	TMap<FLiveLinkSubjectName, TStrongObjectPtr<ULiveLinkSubjectSettings>> CachedPresetSubjectSettings;
+
 	/** Key funcs for looking up a set of cached keys by its layout element */
 	TMap<FLiveLinkSubjectName, FLiveLinkSubjectKey> EnabledSubjects;
 
