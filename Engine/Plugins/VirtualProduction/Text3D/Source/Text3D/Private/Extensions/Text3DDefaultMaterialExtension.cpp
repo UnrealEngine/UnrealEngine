@@ -722,7 +722,11 @@ void UText3DDefaultMaterialExtension::PostInitProperties()
 	Super::PostInitProperties();
 
 	GroupDynamicMaterials.Empty();
-	PreCacheMaterials();
+	if (!IsInAsyncLoadingThread())
+	{
+		// This needs to be called on the game thread. In the case of loading it will get called in PostLoad()
+		PreCacheMaterials();
+	}
 }
 
 #if WITH_EDITOR
