@@ -623,9 +623,7 @@ void ACompositeActor::SetActive(bool bInActive)
 {
 	bIsActive = bInActive;
 
-	PropagateStateChange(IsRendering());
-
-	// Deactivate all other composite actors
+	// Deactivate all other composite actors first
 	const UWorld* World = GetWorld();
 
 	if (bIsActive && IsValid(World))
@@ -639,6 +637,8 @@ void ACompositeActor::SetActive(bool bInActive)
 			}
 		}
 	}
+
+	PropagateStateChange(IsRendering());
 
 	// Update the view projection matrix sent to the material parameter collection when changing which actor is active.
 	if (bIsActive && IsValid(ViewProjectionComponent))

@@ -168,10 +168,10 @@ private:
 
 private:
 	/** Condtionally register composite mesh primitives: active holdout and add to the scene view extension custom render pass. */
-	void TryRegisterCompositePrimitives(const UWorld* SourceWorld = nullptr) const;
+	void TryRegisterCompositePrimitives(const TArray<UPrimitiveComponent*>& InPrimitives, const UWorld* SourceWorld = nullptr) const;
 
 	/** Unregister composite mesh primitives: deactive holdout and remove from the scene view extension custom render pass. */
-	void UnregisterCompositePrimitives(const UWorld* SourceWorld = nullptr) const;
+	void UnregisterCompositePrimitives(const TArray<UPrimitiveComponent*>& InPrimitives, const UWorld* SourceWorld = nullptr) const;
 
 	/** Update the (media) texture on all composite meshes. We also add a user asset data to track changes. */
 	void UpdateCompositeMeshes(bool bRegisterOnly = false) const;
@@ -189,6 +189,9 @@ private:
 
 	/** Convenience function verify if the composite mesh actor is already in use by another layer. */
 	bool IsCompositeMeshActorAlreadyInUse(TSoftObjectPtr<AActor> InCompositeMeshActor) const;
+
+	/** Get set of primitives already in use by other actors. */
+	TSet<UPrimitiveComponent*> GetPrimitivesUsedByOtherActors() const;
 
 	/** Convenience function to get or create the specified render target at composite actor resolution. */
 	TObjectPtr<UTextureRenderTarget2D> GetOrCreateRenderTarget(TObjectPtr<UTextureRenderTarget2D>& InRenderTarget) const;
