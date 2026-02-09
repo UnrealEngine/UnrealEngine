@@ -88,7 +88,7 @@ FName UWorldPartitionRuntimeLevelStreamingCell::GetLevelPackageName() const
 {
 #if WITH_EDITOR
 	UWorld* World = GetOwningWorld();
-	if (World->IsPlayInEditor())
+	if (World && World->IsPlayInEditor())
 	{
 		return FName(UWorldPartitionLevelStreamingPolicy::GetCellPackagePath(GetFName(), World));
 	}
