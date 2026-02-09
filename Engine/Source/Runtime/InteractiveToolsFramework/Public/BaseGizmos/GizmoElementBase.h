@@ -112,8 +112,12 @@ public:
 			return LineRenderState.GetLineColor(InteractionState);
 		}
 		
-		// Returns the flatten scale if the LocalToWorldTransform is safe to flatten. Otherwise, returns an unscaled matrixs
+		// Returns the flatten scale if the LocalToWorldTransform is safe to flatten. Otherwise, returns an unscaled matrix.
 		INTERACTIVETOOLSFRAMEWORK_API FScaleMatrix SafeFlattenMatrix() const;
+		
+		// Returns the flatten scale if the provided LocalToWorldTransform is safe to flatten. Otherwise, returns an unscaled matrix.
+		// Useful if the transform matrix is altered elsewhere, and you need to ensure proper scaling for rendering.
+		INTERACTIVETOOLSFRAMEWORK_API FScaleMatrix SafeFlattenMatrix(const FTransform& InLocalToWorldTransform) const;
 	};
 
 	struct FLineTraceTraversalState

@@ -56,7 +56,7 @@ namespace GizmoRenderingUtilLocals
 		double PosX = (double)UnscaledViewRect.Min.X + (0.5 + (double)ScreenPoint.X * 0.5 * InvW) * (double)UnscaledViewRect.Width();
 		double PosY = (double)UnscaledViewRect.Min.Y + (0.5 - Y * 0.5 * InvW) * (double)UnscaledViewRect.Height();
 
-		return FVector2D((float)PosX, (float)PosY);
+		return FVector2D(PosX, PosY);
 	}
 
 	// This matches "CurrentColor" in FWidget::Widget()
@@ -126,7 +126,8 @@ float UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(
 	return CalculateLocalPixelToWorldScale(&Wrapper, Location, true, InDPIScale);
 }
 
-float UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(
+template <typename RealType>
+RealType UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(
 	const UE::GizmoRenderingUtil::ISceneViewInterface* View, 
 	const FVector& Location,
 	const bool bInWithDPIScale,
@@ -137,30 +138,58 @@ float UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(
 	// To calculate this scale at Location, we project Location to screen and also project a second
 	// point at a small distance from Location in a camera-perpendicular plane, then measure 2D/3D distance ratio. 
 	// However, because some of the computations are done in float, there will be enormous numerical error 
-	// when the camera is very far from the location if the distance is relatively small. The "W" value
-	// below gives us a sense of this distance, so we make the offset relative to that
-	// (this does do one redundant WorldToScreen)
-	FVector4 LocationScreenPoint = View->WorldToScreen(Location);
-	double OffsetDelta = LocationScreenPoint.W * 0.01;
+	// when the camera is very far from the location if the distance is relatively small.
+	//
+	// For perspective projection, the "W" value from WorldToScreen gives us a sense of distance, so we 
+	// make the offset relative to that.
+	//
+	// For orthographic projection, W is constant (~1.0) regardless of zoom level, so instead we derive
+	// the offset from the inverse of the projection matrix scale (M[0][0]), which encodes the ortho width.
+	// This provides a zoom-proportional offset that maintains numerical stability at extreme zoom levels.
+	
+	constexpr double Offset = 0.01;
+	
+	double OffsetDelta;
+	if (View->IsPerspectiveProjection())
+	{
+		// Perspective: offset proportional to distance (W component)
+		FVector4 LocationScreenPoint = View->WorldToScreen(Location);
+		OffsetDelta = LocationScreenPoint.W * Offset;
+	}
+	else
+	{
+		// Orthographic: offset proportional to ortho scale (inverse of M[0][0])
+		// M[0][0] = 2 / OrthoWidth, so 1/M[0][0] = OrthoWidth/2 gives us a world-space measure
+		const FMatrix& ProjMatrix = View->GetProjectionMatrix();
+		OffsetDelta = FMath::Abs(1.0 / ProjMatrix.M[0][0]) * Offset;
+	}
+
 
 	FVector2D PixelA = WorldToPixelDouble(View, Location);
 	FVector OffsetPointWorld = Location + OffsetDelta * View->GetViewRight() + OffsetDelta * View->GetViewUp();
 	FVector2D PixelB = WorldToPixelDouble(View, OffsetPointWorld);
 
-	constexpr double MinPixelToWorldScale = UE_DOUBLE_SMALL_NUMBER;
-	constexpr double MaxPixelToWorldScale = UE_LARGE_HALF_WORLD_MAX; // Arbitrary large value to prevent division by zero or very small scale
+	constexpr double MinPixelToWorldScale = (1.e-32); // Tiny, but non-zero. Built-in "SMALL_NUMBER" variants aren't small enough for micro-zoom levels.
+	constexpr double MaxPixelToWorldScale = UE_DOUBLE_BIG_NUMBER; // Arbitrary large value to prevent division by zero or very small scale
 
-	double PixelDeltaSqr = VectorDifferenceSqr(PixelA, PixelB);
+	double PixelDeltaSqr = FMath::Max(MinPixelToWorldScale, VectorDifferenceSqr(PixelA, PixelB));
 	double WorldDeltaSqr = VectorDifferenceSqr(Location, OffsetPointWorld);
 
-	double Result = FMath::Clamp(FMath::Sqrt(WorldDeltaSqr / PixelDeltaSqr), MinPixelToWorldScale, MaxPixelToWorldScale);
+	double Result = FMath::Sqrt(WorldDeltaSqr / PixelDeltaSqr);
+	Result = FMath::Clamp(Result, MinPixelToWorldScale, MaxPixelToWorldScale);
 	if (bInWithDPIScale)
 	{
 		Result *= InDPIScale.Get(View->GetDPIScale());
 	}
 
-	return static_cast<float>(Result);
+	return static_cast<RealType>(Result);
 }
+
+template INTERACTIVETOOLSFRAMEWORK_API float UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale<float>(
+	const UE::GizmoRenderingUtil::ISceneViewInterface*, const FVector&, bool, const TOptional<double>&);
+
+template INTERACTIVETOOLSFRAMEWORK_API double UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale<double>(
+	const UE::GizmoRenderingUtil::ISceneViewInterface*, const FVector&, bool, const TOptional<double>&);
 
 float UE::GizmoRenderingUtil::CalculateViewDependentScaleAndFlatten(
 	const FSceneView* View,
@@ -173,33 +202,34 @@ float UE::GizmoRenderingUtil::CalculateViewDependentScaleAndFlatten(
 		return 1.0f;
 	}
 	UE::GizmoRenderingUtil::FSceneViewWrapper Wrapper(*View);
-	return CalculateViewDependentScaleAndFlatten(View, Location, InScale, OutFlattenScale);
+	return CalculateViewDependentScaleAndFlatten(&Wrapper, Location, InScale, OutFlattenScale);
 }
 
-float UE::GizmoRenderingUtil::CalculateViewDependentScaleAndFlatten(
+template <typename RealType>
+RealType UE::GizmoRenderingUtil::CalculateViewDependentScaleAndFlatten(
 	const UE::GizmoRenderingUtil::ISceneViewInterface* View, 
 	const FVector& Location, 
-	const float InScale, 
+	const RealType InScale, 
 	FVector& OutFlattenScale)
 {
 	const FMatrix& ViewMatrix = View->GetViewMatrix();
-	bool bIsPerspective = View->GetProjectionMatrix().M[3][3] < 1.0f;
-	bool bIsOrthoXY = !bIsPerspective && FMath::Abs(ViewMatrix.M[2][2]) > 0.0f;
-	bool bIsOrthoXZ = !bIsPerspective && FMath::Abs(ViewMatrix.M[1][2]) > 0.0f;
-	bool bIsOrthoYZ = !bIsPerspective && FMath::Abs(ViewMatrix.M[0][2]) > 0.0f;
-	float UniformScale = static_cast<float> (InScale * View->WorldToScreen(Location).W * (4.0 / View->GetUnscaledViewRect().Width() / View->GetProjectionMatrix().M[0][0]));
+	bool bIsPerspective = View->GetProjectionMatrix().M[3][3] < 1.0;
+	bool bIsOrthoXY = !bIsPerspective && FMath::Abs(ViewMatrix.M[2][2]) > 0.0;
+	bool bIsOrthoXZ = !bIsPerspective && FMath::Abs(ViewMatrix.M[1][2]) > 0.0;
+	bool bIsOrthoYZ = !bIsPerspective && FMath::Abs(ViewMatrix.M[0][2]) > 0.0;
+	RealType UniformScale = static_cast<RealType> (InScale * View->WorldToScreen(Location).W * (4.0 / View->GetUnscaledViewRect().Width() / View->GetProjectionMatrix().M[0][0]));
 
 	// Clamp to tolerance to prevent division by zero.
 	// @todo change to use MathUtil<RealType>::ZeroTolerance and TMathUtil<RealType>::SignNonZero(Value)
-	float MinimumScale = TNumericLimits<float>::Lowest();
+	RealType MinimumScale = UE_DOUBLE_SMALL_NUMBER;
 	if (FMath::Abs(UniformScale) < MinimumScale)
 	{
-		UniformScale = MinimumScale * (UniformScale < 0.0f ? -1.0f : 1.0f);
+		UniformScale = MinimumScale * (UniformScale < 0.0 ? -1.0 : 1.0);
 	}
 
 	if (bIsPerspective)
 	{
-		OutFlattenScale = FVector(1.0f, 1.0f, 1.0f);
+		OutFlattenScale = FVector::OneVector;
 	}
 	else
 	{
@@ -207,19 +237,25 @@ float UE::GizmoRenderingUtil::CalculateViewDependentScaleAndFlatten(
 		// Based on legacy FWidget render code but is flatten actually necessary?? that axis wasn't scaled anyways!
 		if (bIsOrthoXY)
 		{
-			OutFlattenScale = FVector(1.0f, 1.0f, 1.0f / UniformScale);
+			OutFlattenScale = FVector(1.0, 1.0, 1.0 / UniformScale);
 		}
 		else if (bIsOrthoXZ)
 		{
-			OutFlattenScale = FVector(1.0f, 1.0f / UniformScale, 1.0f);
+			OutFlattenScale = FVector(1.0, 1.0 / UniformScale, 1.0);
 		}
 		else if (bIsOrthoYZ)
 		{
-			OutFlattenScale = FVector(1.0f / UniformScale, 1.0f, 1.0f);
+			OutFlattenScale = FVector(1.0 / UniformScale, 1.0, 1.0);
 		}
 	}
 	return UniformScale;
 }
+
+template INTERACTIVETOOLSFRAMEWORK_API float UE::GizmoRenderingUtil::CalculateViewDependentScaleAndFlatten<float>(
+	const UE::GizmoRenderingUtil::ISceneViewInterface*, const FVector&, float, FVector&);
+
+template INTERACTIVETOOLSFRAMEWORK_API double UE::GizmoRenderingUtil::CalculateViewDependentScaleAndFlatten<double>(
+	const UE::GizmoRenderingUtil::ISceneViewInterface*, const FVector&, double, FVector&);
 
 UMaterialInterface* UE::GizmoRenderingUtil::GetDefaultGizmoComponentMaterial(const FLinearColor& Color, UObject* Outer)
 {

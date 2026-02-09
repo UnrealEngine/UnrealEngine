@@ -13,7 +13,7 @@
 namespace GizmoConeComponentLocals
 {
 	// Custom DrawDisc with flat/constant normal
-	void DrawDisc(FPrimitiveDrawInterface* InPDI, const FVector& InBase, const FVector& InAxisX, const FVector& InAxisY, double InRadius, int32 InNumSides, const UMaterialInterface* InMaterial)
+	void DrawDisc(FPrimitiveDrawInterface* InPDI, const FMatrix& InLocalToWorld, double InRadius, int32 InNumSides, const UMaterialInterface* InMaterial)
 	{
 		check(InNumSides >= 3);
 
@@ -22,14 +22,16 @@ namespace GizmoConeComponentLocals
 		const FVector2f TextureCoordinate = FVector2f(0.0f, 0.0f);
 		const FVector2f::FReal TextureCoordinateStep = 1.0f / InNumSides;
 
-		const FVector AxisZ = (InAxisX) ^ InAxisY;
-
 		FDynamicMeshBuilder MeshBuilder(InPDI->View->GetFeatureLevel());
+		
+		const FVector AxisX = FVector::RightVector;
+		const FVector AxisY = FVector::UpVector;
+		const FVector AxisZ = AxisX ^ AxisY;
 
 		// Compute vertices for base circle.
 		for (int32 SideIndex = 0; SideIndex < InNumSides; ++SideIndex)
 		{
-			const FVector Vertex = InBase + (InAxisX * FMath::Cos(AngleDelta * (SideIndex)) + InAxisY * FMath::Sin(AngleDelta * (SideIndex))) * InRadius;
+			const FVector Vertex = (AxisX * FMath::Cos(AngleDelta * (SideIndex)) + AxisY * FMath::Sin(AngleDelta * (SideIndex))) * InRadius;
 
 			FDynamicMeshVertex MeshVertex;
 			MeshVertex.Position = static_cast<FVector3f>(Vertex);
@@ -38,8 +40,8 @@ namespace GizmoConeComponentLocals
 			MeshVertex.TextureCoordinate[0].X += TextureCoordinateStep * SideIndex;
 
 			MeshVertex.SetTangents(
-			FVector3f(InAxisY),
-			FVector3f(-InAxisX),
+			FVector3f(AxisY),
+			FVector3f(-AxisX),
 			FVector3f(AxisZ)
 			);
 
@@ -57,7 +59,7 @@ namespace GizmoConeComponentLocals
 			MeshBuilder.AddTriangle(V0, V2, V1);
 		}
 
-		MeshBuilder.Draw(InPDI, FMatrix::Identity, InMaterial->GetRenderProxy(), SDPG_Foreground,0.0f);
+		MeshBuilder.Draw(InPDI, InLocalToWorld, InMaterial->GetRenderProxy(), SDPG_Foreground,0.0f);
 	}
 }
 
@@ -74,22 +76,28 @@ void UGizmoElementCone::Render(IToolsContextRenderAPI* RenderAPI, const FRenderT
 		{
 			FQuat Rotation = FRotationMatrix::MakeFromX(Direction).ToQuat();
 			const FVector Scale(Height);
-
+	
 			FTransform RenderLocalToWorldTransform = FTransform(Rotation, FVector::ZeroVector, Scale) * CurrentRenderState.LocalToWorldTransform;
 			const float ConeSide = FMath::Sqrt(Height * Height + Radius * Radius);
 			const float HeightOverConeSide = Height / ConeSide;
 			const float Angle = FMath::Acos(HeightOverConeSide);
 			FPrimitiveDrawInterface* PDI = RenderAPI->GetPrimitiveDrawInterface();
-			DrawCone(PDI, RenderLocalToWorldTransform.ToMatrixWithScale() * CurrentRenderState.SafeFlattenMatrix(), Angle, Angle, NumSides, false, FColor::White, UseMaterial->GetRenderProxy(), SDPG_Foreground);
 
+			// Applies flatten scale in local space (so it doesn't affect translation)
+			FMatrix RenderLocalToWorldMatrix = RenderLocalToWorldTransform.ToMatrixWithScale();
+			RenderLocalToWorldMatrix = RenderLocalToWorldMatrix * CurrentRenderState.SafeFlattenMatrix();
+			RenderLocalToWorldMatrix.SetOrigin(RenderLocalToWorldTransform.GetTranslation()); // Restore origin
+
+			DrawCone(PDI, RenderLocalToWorldMatrix, Angle, Angle, NumSides, false, FColor::White, UseMaterial->GetRenderProxy(), SDPG_Foreground);
+	
 			if (bEndCaps)
 			{
 				// The resulting length of the arrow/cone is altered according to the angle, so we need to account for it here to get an accurate bottom location
 				const float Offset = Height * HeightOverConeSide;
 				const FVector Location = CurrentRenderState.LocalToWorldTransform.TransformPosition(Direction * Offset);
-				const FVector XAxis = RenderLocalToWorldTransform.TransformVectorNoScale(FVector::RightVector);
-				const FVector YAxis = RenderLocalToWorldTransform.TransformVectorNoScale(FVector::UpVector);
-				GizmoConeComponentLocals::DrawDisc(PDI, Location, XAxis, YAxis, Radius * HeightOverConeSide * CurrentRenderState.LocalToWorldTransform.GetScale3D().X, NumSides, UseMaterial);
+				RenderLocalToWorldMatrix.RemoveScaling();
+				RenderLocalToWorldMatrix.SetOrigin(Location);
+				GizmoConeComponentLocals::DrawDisc(PDI, RenderLocalToWorldMatrix, Radius * HeightOverConeSide * CurrentRenderState.LocalToWorldTransform.GetScale3D().X, NumSides, UseMaterial);
 			}
 		}
 	}

@@ -16,7 +16,7 @@ namespace UE::InteractiveToolsFramework::Private
 	namespace GizmoElementCircleLocals
 	{
 		// copy/paste of DrawDisc from PrimitiveDrawingUtils.h, with corrected (flat) normals
-		void DrawDisc(FPrimitiveDrawInterface* PDI, const FVector& Base, const FVector& XAxis, const FVector& YAxis, FColor Color, double Radius, int32 NumSides, const FMaterialRenderProxy* MaterialRenderProxy, uint8 DepthPriority)
+		void DrawDisc(FPrimitiveDrawInterface* PDI, const FMatrix& InLocalToWorld, FColor Color, double Radius, int32 NumSides, const FMaterialRenderProxy* MaterialRenderProxy, uint8 DepthPriority)
 		{
 			check(NumSides >= 3);
 
@@ -25,18 +25,33 @@ namespace UE::InteractiveToolsFramework::Private
 			const FVector2D TC = FVector2D(0.0f, 0.0f);
 			const float TCStep = 1.0f / NumSides;
 
-			const FVector ZAxis = (XAxis) ^ YAxis;
+			const FVector AxisX = FVector::RightVector;
+			const FVector AxisY = FVector::UpVector;
+			const FVector AxisZ = (AxisX) ^ AxisY;
 
-			const FVector3f TangentX = static_cast<FVector3f>(XAxis);
-			const FVector3f TangentY = static_cast<FVector3f>(-YAxis);
-			const FVector3f TangentZ = static_cast<FVector3f>(ZAxis);
+			const FVector3f TangentX = static_cast<FVector3f>(AxisX);
+			const FVector3f TangentY = static_cast<FVector3f>(-AxisY);
+			const FVector3f TangentZ = static_cast<FVector3f>(AxisZ);
 
 			FDynamicMeshBuilder MeshBuilder(PDI->View->GetFeatureLevel());
+
+			// Add center vertex for a proper triangle fan.
+			FDynamicMeshVertex CenterVertex;
+			CenterVertex.Position = FVector3f::ZeroVector;
+			CenterVertex.Color = Color;
+			CenterVertex.TextureCoordinate[0] = FVector2f(TC);
+			CenterVertex.SetTangents(
+				TangentX,
+				TangentY,
+				TangentZ
+			);
+			const int32 CenterIndex = MeshBuilder.AddVertex(CenterVertex);
+			const int32 PerimeterStartIndex = CenterIndex + 1;
 
 			//Compute vertices for base circle.
 			for (int32 SideIndex = 0; SideIndex < NumSides; SideIndex++)
 			{
-				const FVector Vertex = Base + (XAxis * FMath::Cos(AngleDelta * (SideIndex)) + YAxis * FMath::Sin(AngleDelta * (SideIndex))) * Radius;
+				const FVector Vertex = (AxisX * FMath::Cos(AngleDelta * (SideIndex)) + AxisY * FMath::Sin(AngleDelta * (SideIndex))) * Radius;
 
 				FDynamicMeshVertex MeshVertex;
 				MeshVertex.Position = static_cast<FVector3f>(Vertex);
@@ -54,17 +69,17 @@ namespace UE::InteractiveToolsFramework::Private
 			}
 
 			//Add top/bottom triangles, in the style of a fan.
-			for (int32 SideIndex = 0; SideIndex < NumSides - 1; SideIndex++)
+			for (int32 SideIndex = 0; SideIndex < NumSides; SideIndex++)
 			{
-				int32 V0 = 0;
-				int32 V1 = SideIndex;
-				int32 V2 = (SideIndex + 1);
+				const int32 V0 = CenterIndex;
+				const int32 V1 = PerimeterStartIndex + SideIndex;
+				const int32 V2 = PerimeterStartIndex + ((SideIndex + 1) % NumSides);
 
 				MeshBuilder.AddTriangle(V0, V1, V2);
 				MeshBuilder.AddTriangle(V0, V2, V1);
 			}
 
-			MeshBuilder.Draw(PDI, FMatrix::Identity, MaterialRenderProxy, DepthPriority,0.f);
+			MeshBuilder.Draw(PDI, InLocalToWorld, MaterialRenderProxy, DepthPriority,0.f);
 		}
 	}
 }
@@ -108,8 +123,13 @@ void UGizmoElementCircle::Render(IToolsContextRenderAPI* RenderAPI, const FRende
 					ApplyViewDepthOffset(View, MeshViewDepthOffset, CurrentRenderState.LocalToWorldTransform);
 				}
 
+				// Rotate to match Axis0, Axis1
+				const FMatrix AxisRotation = FRotationMatrix::MakeFromYZ(Axis0, Axis1);
+				const FMatrix RenderLocalToWorldMatrix = AxisRotation * CurrentRenderState.LocalToWorldTransform.ToMatrixNoScale();
+
 				const FColor VertexColor = CurrentRenderState.GetCurrentVertexColor().ToFColor(true);
-				GizmoElementCircleLocals::DrawDisc(PDI, WorldCenter, WorldAxis0, WorldAxis1, VertexColor, WorldRadius, NumSegments, UseMaterial->GetRenderProxy(), SDPG_Foreground);
+
+				GizmoElementCircleLocals::DrawDisc(PDI, RenderLocalToWorldMatrix, VertexColor, WorldRadius, NumSegments, UseMaterial->GetRenderProxy(), SDPG_Foreground);
 			}
 		}
 

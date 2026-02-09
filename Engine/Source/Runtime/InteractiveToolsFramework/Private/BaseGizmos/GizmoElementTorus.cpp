@@ -40,8 +40,13 @@ void UGizmoElementTorus::Render(IToolsContextRenderAPI* RenderAPI, const FRender
 
 			const FColor Color = CurrentRenderState.GetCurrentVertexColor().ToFColor(true);
 
-			DrawTorus(PDI, CurrentRenderState.LocalToWorldTransform.ToMatrixWithScale() * CurrentRenderState.SafeFlattenMatrix(),
-				BeginAxis, TorusSideAxis, Color, GetCurrentRadius(), GetCurrentInnerRadius(), NumSegments, NumInnerSlices,  
+			// Applies flatten scale in local space (so it doesn't affect translation)
+			FMatrix RenderLocalToWorldMatrix = CurrentRenderState.LocalToWorldTransform.ToMatrixWithScale();
+			RenderLocalToWorldMatrix = RenderLocalToWorldMatrix * CurrentRenderState.SafeFlattenMatrix();
+			RenderLocalToWorldMatrix.SetOrigin(CurrentRenderState.LocalToWorldTransform.GetTranslation()); // Restore origin
+
+			DrawTorus(PDI, RenderLocalToWorldMatrix,
+				BeginAxis, TorusSideAxis, Color, GetCurrentRadius(), GetCurrentInnerRadius(), NumSegments, NumInnerSlices,
 				UseMaterial->GetRenderProxy(), SDPG_Foreground, bPartial, PartialAngle, bEndCaps);
 		}
 	}

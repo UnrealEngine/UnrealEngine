@@ -22,7 +22,13 @@ void UGizmoElementBox::Render(IToolsContextRenderAPI* RenderAPI, const FRenderTr
 			FTransform RenderLocalToWorldTransform = FTransform(LocalRotation) * CurrentRenderState.LocalToWorldTransform;
 			const FVector HalfDimensions = Dimensions * 0.5;
 			FPrimitiveDrawInterface* PDI = RenderAPI->GetPrimitiveDrawInterface();
-			DrawBox(PDI, RenderLocalToWorldTransform.ToMatrixWithScale() * CurrentRenderState.SafeFlattenMatrix(), HalfDimensions, UseMaterial->GetRenderProxy(), SDPG_Foreground);
+
+			// Applies flatten scale in local space (so it doesn't affect translation)
+			FMatrix RenderLocalToWorldMatrix = RenderLocalToWorldTransform.ToMatrixWithScale();
+			RenderLocalToWorldMatrix = RenderLocalToWorldMatrix * CurrentRenderState.SafeFlattenMatrix();
+			RenderLocalToWorldMatrix.SetOrigin(RenderLocalToWorldTransform.GetTranslation()); // Restore origin
+
+			DrawBox(PDI, RenderLocalToWorldMatrix, HalfDimensions, UseMaterial->GetRenderProxy(), SDPG_Foreground);
 		}
 	}
 }

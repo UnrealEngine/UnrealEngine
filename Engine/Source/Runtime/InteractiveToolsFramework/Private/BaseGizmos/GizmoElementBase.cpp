@@ -134,7 +134,7 @@ bool UGizmoElementBase::GetViewAlignRot(const FVector& InViewLocation, const FVe
 		Right.Normalize();
 		FVector Up = ViewAlignNormal ^ Right;
 
-		FVector LocalViewUp = WorldToLocalTransform.TransformVector(InViewUp);
+		FVector LocalViewUp = WorldToLocalTransform.TransformVectorNoScale(InViewUp);
 		FVector TargetFwd = -LocalViewDir;
 		FVector TargetRight = LocalViewUp ^ TargetFwd;
 		TargetRight.Normalize();
@@ -500,7 +500,7 @@ bool UGizmoElementBase::GetVisibleState() const
 void UGizmoElementBase::FRenderTraversalState::Initialize(const UE::GizmoRenderingUtil::ISceneViewInterface& InView, const FTransform& InTransform, const double InDPIScale)
 {
 	LocalToWorldTransform = InTransform;
-	PixelToWorldScale = UE::GizmoRenderingUtil::CalculateViewDependentScaleAndFlatten(&InView, InTransform.GetLocation(), 0.5f, FlattenScale) * InDPIScale;
+	PixelToWorldScale = UE::GizmoRenderingUtil::CalculateViewDependentScaleAndFlatten(&InView, InTransform.GetLocation(), 0.5, FlattenScale) * InDPIScale;
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -513,7 +513,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FScaleMatrix UGizmoElementBase::FRenderTraversalState::SafeFlattenMatrix() const
 {
-	if (GizmoElementBaseLocals::CVarAllowFlattenedRendering.GetValueOnAnyThread() && LocalToWorldTransform.GetRotation().IsIdentity())
+	return SafeFlattenMatrix(LocalToWorldTransform);
+}
+
+FScaleMatrix UGizmoElementBase::FRenderTraversalState::SafeFlattenMatrix(const FTransform& InLocalToWorldTransform) const
+{
+	if (GizmoElementBaseLocals::CVarAllowFlattenedRendering.GetValueOnAnyThread() && InLocalToWorldTransform.GetRotation().IsIdentity())
 	{
 		return FScaleMatrix(FlattenScale);
 	}
@@ -528,7 +533,7 @@ void UGizmoElementBase::FLineTraceTraversalState::Initialize(const UGizmoViewCon
 	bIsPerspectiveProjection = InGizmoViewContext->IsPerspectiveProjection();
 
 	constexpr bool bUseDPIScaleFromViewContext = true;
-	PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(InGizmoViewContext, InTransform.GetLocation(), bUseDPIScaleFromViewContext);
+	PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale<double>(InGizmoViewContext, InTransform.GetLocation(), bUseDPIScaleFromViewContext);
 }
 
 void UGizmoElementBase::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI, const FRenderTraversalState& RenderState)

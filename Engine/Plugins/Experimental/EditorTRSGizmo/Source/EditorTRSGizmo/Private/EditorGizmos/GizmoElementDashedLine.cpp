@@ -37,8 +37,11 @@ void UGizmoElementDashedLine::Render(IToolsContextRenderAPI* RenderAPI, const FR
 
 			const FTransform RenderLocalToWorldTransform = FTransform(Rotation, OriginOffset)
 														 * CurrentRenderState.LocalToWorldTransform;
-			const FMatrix RenderLocalToWorldMatrix = RenderLocalToWorldTransform.ToMatrixWithScale()
-												   * CurrentRenderState.SafeFlattenMatrix();
+
+			// Applies flatten scale in local space (so it doesn't affect translation)
+			FMatrix RenderLocalToWorldMatrix = RenderLocalToWorldTransform.ToMatrixWithScale();
+			RenderLocalToWorldMatrix = RenderLocalToWorldMatrix * CurrentRenderState.SafeFlattenMatrix();
+			RenderLocalToWorldMatrix.SetOrigin(RenderLocalToWorldTransform.GetTranslation()); // Restore origin
 
 			const FVector WorldOrigin = CurrentRenderState.LocalToWorldTransform.GetLocation();
 			const FVector WorldDirection = CurrentRenderState.LocalToWorldTransform.TransformVectorNoScale(Direction);

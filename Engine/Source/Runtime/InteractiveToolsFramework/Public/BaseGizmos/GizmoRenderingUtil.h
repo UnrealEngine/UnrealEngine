@@ -114,23 +114,34 @@ namespace UE::GizmoRenderingUtil
 		const FVector& Location,
 		const double InDPIScale = 1.0);
 
-	/** @note: if bInWithDPIScale is true, we use ISceneViewInterface::DPIScale or the provided InDPIScale when set.  */
-	INTERACTIVETOOLSFRAMEWORK_API float CalculateLocalPixelToWorldScale(
+	/** @note: if bInWithDPIScale is true, we use ISceneViewInterface::DPIScale or the provided InDPIScale when set. */
+	template <typename RealType = float>
+	INTERACTIVETOOLSFRAMEWORK_API RealType CalculateLocalPixelToWorldScale(
 		const UE::GizmoRenderingUtil::ISceneViewInterface* View,
 		const FVector& Location,
 		const bool bInWithDPIScale = false,
 		const TOptional<double>& InDPIScale = TOptional<double>());
+
+	extern template float CalculateLocalPixelToWorldScale<float>(const UE::GizmoRenderingUtil::ISceneViewInterface*, const FVector&, bool, const TOptional<double>&);
+
+	extern template double CalculateLocalPixelToWorldScale<double>(const UE::GizmoRenderingUtil::ISceneViewInterface*, const FVector&, bool, const TOptional<double>&);
 
 	/**
 	 * @return Legacy view dependent conversion factor.
 	 * @return OutWorldFlattenScale vector to be applied in world space, can be used to flatten excluded 
 	 *         dimension in orthographic views as it reverses the scale in that dimension.
 	 */
-	INTERACTIVETOOLSFRAMEWORK_API float CalculateViewDependentScaleAndFlatten(
+	template <typename RealType = float>
+	INTERACTIVETOOLSFRAMEWORK_API RealType CalculateViewDependentScaleAndFlatten(
 		const UE::GizmoRenderingUtil::ISceneViewInterface* View,
 		const FVector& Location,
-		const float Scale,
+		const RealType Scale,
 		FVector& OutWorldFlattenScale);
+
+	extern template float CalculateViewDependentScaleAndFlatten<float>(const UE::GizmoRenderingUtil::ISceneViewInterface*, const FVector&, float, FVector&);
+
+	extern template double CalculateViewDependentScaleAndFlatten<double>(const UE::GizmoRenderingUtil::ISceneViewInterface*, const FVector&, double, FVector&);
+
 	INTERACTIVETOOLSFRAMEWORK_API float CalculateViewDependentScaleAndFlatten(
 		const FSceneView* View,
 		const FVector& Location,

@@ -927,7 +927,7 @@ void UGizmoElementTranslateGroup::ForEachAxisElementByList(
 
 bool UGizmoElementTranslateGroup::UpdateDeltaRenderState(IToolsContextRenderAPI* RenderAPI, const FVector& InLocalOrigin, FRenderTraversalState& InOutRenderState)
 {
-	InOutRenderState.PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale(GizmoViewContext, StartState.Translation);
+	InOutRenderState.PixelToWorldScale = UE::GizmoRenderingUtil::CalculateLocalPixelToWorldScale<double>(GizmoViewContext, StartState.Translation);
 	InOutRenderState.LocalToWorldTransform.SetRotation(FQuat::Identity);
 	InOutRenderState.LocalToWorldTransform.SetTranslation(StartState.Translation);
 	InOutRenderState.LocalToWorldTransform.SetScale3D(FVector::OneVector);
