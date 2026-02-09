@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Math/Box.h"
 #include "Misc/EnumClassFlags.h"
 #include "UObject/ObjectPtr.h"
 #include "Text3DTypes.generated.h"
