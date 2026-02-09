@@ -52,6 +52,11 @@ bool IsTexturedLightTileType(uint TileType)
 	#define USE_SOURCE_TEXTURE 0
 #endif
 
+#ifdef OVERRIDE_USE_SOURCE_TEXTURE
+	#undef USE_SOURCE_TEXTURE
+	#define USE_SOURCE_TEXTURE OVERRIDE_USE_SOURCE_TEXTURE
+#endif
+
 #ifndef DEBUG_MODE
 	#define SHADER_PRINT_ALLOW 0
 #endif

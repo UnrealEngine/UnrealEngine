@@ -12,6 +12,7 @@
 #define USE_HAIR_COMPLEX_TRANSMITTANCE 1
 #define USE_LIGHT_SOFT_FADING 1
 #define DEBUG_MODE 1
+#define OVERRIDE_USE_SOURCE_TEXTURE 1
 
 #include "MegaLightsLightTargetPDF.ush"
 #include "MegaLightsVolume.ush"
