@@ -6,6 +6,7 @@
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTextureBlurNode.h"
 #include "Materials/MaterialExpressionTransform.h"
+#include "Materials/MaterialExpressionTextureProperty.h"
 #include "Materials/MaterialExpressionVectorNoise.h"
 #include "MaterialX/MaterialXUtils/MaterialXManager.h"
 #include "MaterialX/MaterialExpressions/MaterialExpressionTextureSampleParameterBlur.h"
@@ -1032,14 +1033,17 @@ void FMaterialXSurfaceShaderAbstract::ConnectWorleyNoise3DInputToOutput(const FC
 
 void FMaterialXSurfaceShaderAbstract::ConnectHeightToNormalInputToOutput(const FConnectNode& Connect)
 {
+	// We could always use the material function MX_HeightToNormalMap, 
+	// though it has been proven that sampling textures to compute a normal map is cheaper and gives better results
+
+	using namespace UE::Interchange::Materials::Standard::Nodes;
+
 	if(mx::InputPtr Input = Connect.UpstreamNode->getInput("in"))
 	{
 		// Image node will become this node
 		if(mx::NodePtr ConnectedNode = Input->getConnectedNode();
 		   ConnectedNode && ConnectedNode->getCategory() == mx::Category::Image)
 		{
-			using namespace UE::Interchange::Materials::Standard::Nodes;
-
 			if(UInterchangeTextureNode* TextureNode = CreateTextureNode<UInterchangeTexture2DNode>(ConnectedNode))
 			{
 				UInterchangeShaderNode* HeightMapNode = CreateShaderNode(Connect.UpstreamNode, Connect.UpstreamNode->getName().c_str(), NormalFromHeightMap::Name.ToString());
@@ -1050,6 +1054,15 @@ void FMaterialXSurfaceShaderAbstract::ConnectHeightToNormalInputToOutput(const F
 				const FString TextureObjectInputKey = UInterchangeShaderPortsAPI::MakeInputParameterKey(TextureObject::Inputs::Texture.ToString());
 				TextureShaderNode->AddStringAttribute(TextureObjectInputKey, TextureNode->GetUniqueID());
 				UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(HeightMapNode, NormalFromHeightMap::Inputs::HeightMap.ToString(), TextureShaderNode->GetUniqueID());
+
+				// Create a Texture Property with texel size to have a better quality when sampling the textures for the normalmap
+				const FString TexturePropertyNodeName = Connect.UpstreamNode->getName().c_str() + FString{ "_textureproperty" };
+				UInterchangeShaderNode* TexturePropertyNode = CreateShaderNode(Connect.UpstreamNode, TexturePropertyNodeName, TextureProperty::Name.ToString());
+				TexturePropertyNode->AddInt32Attribute(TextureProperty::Attributes::Property.ToString(), EMaterialExposedTextureProperty::TMTM_TexelSize);
+				UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(TexturePropertyNode, TextureProperty::Inputs::Texture.ToString(), TextureShaderNode->GetUniqueID());
+				UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(HeightMapNode, NormalFromHeightMap::Inputs::Offset.ToString(), TexturePropertyNode->GetUniqueID());
+				
+				AddAttributeFromValueOrInterface(Connect.UpstreamNode->getInput("texcoord"), NormalFromHeightMap::Inputs::Coordinates.ToString(), HeightMapNode);
 
 				// The default value in the material function is 8, but the default value for the node is 1
 				if (!AddAttributeFromValueOrInterface(Connect.UpstreamNode->getInput("scale"), NormalFromHeightMap::Inputs::Intensity.ToString(), HeightMapNode))
@@ -1065,50 +1078,14 @@ void FMaterialXSurfaceShaderAbstract::ConnectHeightToNormalInputToOutput(const F
 		}
 		else
 		{
-			using namespace UE::Interchange::Materials::Standard::Nodes;
-
-			// if we have a scale the multiply node input A will be the Parent Shader Node otherwise it's just the MF
-			UInterchangeShaderNode* ScaleNode = nullptr;
-			FString HeightToNormalNodeName = Connect.UpstreamNode->getName().c_str();
-			if (mx::InputPtr InputScale = Connect.UpstreamNode->getInput("scale"))
-			{
-				ScaleNode = CreateShaderNode(Connect.UpstreamNode, HeightToNormalNodeName, Multiply::Name.ToString());
-				HeightToNormalNodeName += TEXT("_Smooth"); // the MF won't be the main node to connect to
-				SetAttributeNewName(Connect.UpstreamNode->getInput("in"), "A");
-				AddAttributeFromValueOrInterface(InputScale, Multiply::Inputs::B.ToString(), ScaleNode);
-			}
-			else
-			{
-				SetAttributeNewName(Connect.UpstreamNode->getInput("in"), "Height");
-			}
-
-			// This MF outputs a normal vector in World Space, we need to transform the output in Tangent Space
-			UInterchangeFunctionCallShaderNode* HeightToNormalSmoothShaderNode =
-				CreateFunctionCallShaderNode(Connect.UpstreamNode,
-											 HeightToNormalNodeName,
-											 UE::MaterialFunctions::Path::HeightToNormalSmooth);
+			UInterchangeFunctionCallShaderNode* HeightToNormalMapNode = CreateFunctionCallShaderNode(Connect.UpstreamNode, Connect.UpstreamNode->getName().c_str(), UE::MaterialFunctions::Path::MxHeightToNormalMap);
 			
-			if (ScaleNode)
+			for(mx::InputPtr InputHeightmap : Connect.UpstreamNode->getInputs())
 			{
-				UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(HeightToNormalSmoothShaderNode, UE::Expressions::Inputs::Height, ScaleNode->GetUniqueID());
+				AddAttributeFromValueOrInterface(InputHeightmap, GetInputName(InputHeightmap), HeightToNormalMapNode);
 			}
 
-			UInterchangeShaderNode* TransformNode = CreateShaderNode(Connect.UpstreamNode, (Connect.UpstreamNode->getName() + "_TS").c_str(), TransformVector::Name.ToString());
-			TransformNode->AddInt32Attribute(TransformVector::Attributes::TransformSourceType.ToString(), EMaterialVectorCoordTransformSource::TRANSFORMSOURCE_World);
-			TransformNode->AddInt32Attribute(TransformVector::Attributes::TransformType.ToString(), EMaterialVectorCoordTransform::TRANSFORM_Tangent);
-
-			// By default positions in MaterialX are in object space so we need to create a local position expression here.
-			// TODO: Handling it as a geompropdef so all nodes refer to the same LocalPosition expression
-			UInterchangeShaderNode* PositionNode = CreateShaderNode(Connect.UpstreamNode, (Connect.UpstreamNode->getName() + "_Position").c_str(), UE::Expressions::Names::LocalPosition);
-			UInterchangeShaderNode* UnitNode = CreateShaderNode(Connect.UpstreamNode, (Connect.UpstreamNode->getName() + "_Unit").c_str(), Multiply::Name.ToString());
-
-			UnitNode->AddFloatAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(Multiply::Inputs::B.ToString()), 0.01f);
-			UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(UnitNode, Multiply::Inputs::A.ToString(), PositionNode->GetUniqueID());
-
-			UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(HeightToNormalSmoothShaderNode, UE::Expressions::Inputs::AbsoluteWorldPosition, UnitNode->GetUniqueID());
-
-			UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(TransformNode, TransformVector::Inputs::Input.ToString(), HeightToNormalSmoothShaderNode->GetUniqueID());
-			UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(Connect.ParentShaderNode, Connect.InputChannelName, TransformNode->GetUniqueID());
+			UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(Connect.ParentShaderNode, Connect.InputChannelName, HeightToNormalMapNode->GetUniqueID());
 		}
 	}
 }
@@ -1717,14 +1694,19 @@ const FString& FMaterialXSurfaceShaderAbstract::GetMatchedInputName(MaterialX::N
 
 FString FMaterialXSurfaceShaderAbstract::GetInputName(MaterialX::InputPtr Input) const
 {
-	if (Input->hasAttribute(mx::Attributes::NewName))
+	if(Input)
 	{
-		return Input->getAttribute(mx::Attributes::NewName).c_str();
+		if (Input->hasAttribute(mx::Attributes::NewName))
+		{
+			return Input->getAttribute(mx::Attributes::NewName).c_str();
+		}
+		else
+		{
+			return Input->getName().c_str();
+		}
 	}
-	else
-	{
-		return Input->getName().c_str();
-	}
+
+	return {};
 }
 
 FString FMaterialXSurfaceShaderAbstract::GetFilePrefix(MaterialX::ElementPtr Element) const

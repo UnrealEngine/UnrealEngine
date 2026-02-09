@@ -50,6 +50,7 @@
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
+#include "Materials/MaterialExpressionTextureProperty.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2DArray.h"
@@ -3083,6 +3084,34 @@ void UInterchangeGenericMaterialPipeline::HandleLuminanceNode(const UInterchange
 	}
 }
 
+void UInterchangeGenericMaterialPipeline::HandleTexturePropertyNode(const UInterchangeShaderNode* ShaderNode, UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode, UInterchangeMaterialExpressionFactoryNode* TexturePropertyFactoryNode)
+{
+	using namespace UE::Interchange::Materials::Standard::Nodes;
+	TexturePropertyFactoryNode->SetCustomExpressionClassName(UMaterialExpressionTextureProperty::StaticClass()->GetName());
+
+	// TextureObject
+	{
+		TTuple<UInterchangeMaterialExpressionFactoryNode*, FString> TextureObjectExpression =
+			CreateMaterialExpressionForInput(MaterialFactoryNode, ShaderNode, TextureProperty::Inputs::Texture.ToString(), TexturePropertyFactoryNode->GetUniqueID());
+
+		if (TextureObjectExpression.Get<0>())
+		{
+			UInterchangeShaderPortsAPI::ConnectOuputToInputByName(TexturePropertyFactoryNode, GET_MEMBER_NAME_CHECKED(UMaterialExpressionTextureProperty, TextureObject).ToString(),
+				TextureObjectExpression.Get<0>()->GetUniqueID(), TextureObjectExpression.Get<1>());
+		}
+	}
+
+	// Property
+	{
+		if (int32 Property; ShaderNode->GetInt32Attribute(TextureProperty::Attributes::Property.ToString(), Property))
+		{
+			const FName PropertyMemberName = GET_MEMBER_NAME_CHECKED(UMaterialExpressionTextureProperty, Property);
+			TexturePropertyFactoryNode->AddInt32Attribute(PropertyMemberName.ToString(), Property);
+			TexturePropertyFactoryNode->AddApplyAndFillDelegates<int32>(PropertyMemberName.ToString(), UMaterialExpressionTextureProperty::StaticClass(), PropertyMemberName);
+		}
+	}
+}
+
 /** Trigonometry expressions are unitless and sets the period to 1 by default to let the user sets their period*/
 void UInterchangeGenericMaterialPipeline::HandleTrigonometryNode(const UInterchangeShaderNode* ShaderNode, UClass* StaticClass, UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode, UInterchangeMaterialExpressionFactoryNode* TrigonometryFactoryNode)
 {
@@ -3254,6 +3283,10 @@ UInterchangeMaterialExpressionFactoryNode* UInterchangeGenericMaterialPipeline::
 	else if(*ShaderType == Nodes::TextureObject::Name)
 	{
 		HandleTextureObjectNode(ShaderNode, MaterialFactoryNode, MaterialExpression);
+	}
+	else if(*ShaderType == Nodes::TextureProperty::Name)
+	{
+		HandleTexturePropertyNode(ShaderNode, MaterialFactoryNode, MaterialExpression);
 	}
 	else if (*ShaderType == Nodes::TextureSample::Name)
 	{

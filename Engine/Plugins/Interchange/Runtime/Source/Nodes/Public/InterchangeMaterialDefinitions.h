@@ -231,6 +231,21 @@ namespace Interchange
 					}
 				}
 
+				namespace TextureProperty
+				{
+					const FName Name = TEXT("TextureProperty");
+
+					namespace Inputs
+					{
+						const FName Texture = TEXT("TextureUid"); // Type: FString (unique id of a texture node)
+					}
+
+					namespace Attributes
+					{
+						const FName Property = TEXT("Property"); // Type: enum
+					}
+				}
+
 				namespace TextureSample
 				{
 					const FName Name = TEXT("TextureSample");
