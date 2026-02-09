@@ -113,7 +113,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 			EMutableMeshConversionFlags::IgnoreSkinning |
 			EMutableMeshConversionFlags::IgnorePhysics |
 			EMutableMeshConversionFlags::IgnoreMorphs |
-			EMutableMeshConversionFlags::IgnoreTexCoords |
 			EMutableMeshConversionFlags::IgnoreAUD |
 			EMutableMeshConversionFlags::DoNotCreateMeshMetadata;
 		GenerationContext.MeshGenerationFlags.Push(ModifiersMeshFlags);
