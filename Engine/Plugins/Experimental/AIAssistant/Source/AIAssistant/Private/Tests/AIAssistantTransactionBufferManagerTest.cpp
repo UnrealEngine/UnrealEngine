@@ -7,6 +7,7 @@
 #include "Editor/TransBuffer.h"
 
 #include "AIAssistantTestFlags.h"
+#include "AIAssistantTestObject.h"
 #include "AIAssistantTransactionBufferManager.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -16,8 +17,8 @@ using namespace UE::AIAssistant;
 BEGIN_DEFINE_SPEC(FAIAssistantTransactionBufferManagerTest,
 	"AI.Assistant.TransactionBufferManager",
 	AIAssistantTest::Flags)
-	FName TestBufferName;
-	FName TestBufferName2;
+	FString TestBufferName;
+	FString TestBufferName2;
 END_DEFINE_SPEC(FAIAssistantTransactionBufferManagerTest)
 
 void FAIAssistantTransactionBufferManagerTest::Define()
@@ -30,8 +31,8 @@ void FAIAssistantTransactionBufferManagerTest::Define()
 
 	BeforeEach([this]
 		{
-			TestBufferName = FName(TEXT("TestBuffer"));
-			TestBufferName2 = FName(TEXT("TestBuffer2"));
+			TestBufferName = TEXT("TestBuffer");
+			TestBufferName2 = TEXT("TestBuffer2");
 		});
 
 	AfterEach([this]
@@ -106,7 +107,7 @@ void FAIAssistantTransactionBufferManagerTest::Define()
 			It("returns false when buffer doesn't exist", [this]
 				{
 					const bool bResult = FTransactionBufferManager::DestroyTransactionBuffer(
-						FName(TEXT("NonExistentBuffer")));
+						TEXT("NonExistentBuffer"));
 					TestFalse(TEXT("Should return false for non-existent buffer"), bResult);
 				});
 
@@ -281,6 +282,82 @@ void FAIAssistantTransactionBufferManagerTest::Define()
 					TestFalse(
 						TEXT("Override should not be active after shutdown"),
 						FTransactionBufferManager::IsOverrideActive());
+				});
+		});
+
+	Describe("GetFilenamesFromUndoStack", [this]
+		{
+			It("returns empty set when UndoStack is nullptr", [this]
+				{
+					TSet<FString> Filenames =
+						FTransactionBufferManager::GetFilenamesFromUndoStack(nullptr);
+					TestEqual(
+						TEXT("Should return empty set for nullptr"),
+						Filenames.Num(), 0);
+				});
+
+			It("returns empty set when UndoStack has no transactions", [this]
+				{
+					TObjectPtr<UTransBuffer> Buffer =
+						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
+					TSet<FString> Filenames =
+						FTransactionBufferManager::GetFilenamesFromUndoStack(Buffer);
+					TestEqual(
+						TEXT("Should return empty set for empty buffer"),
+						Filenames.Num(), 0);
+				});
+
+			It("returns filenames from active transactions", [this]
+				{
+					TObjectPtr<UTransBuffer> Buffer =
+						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
+
+					// Create a test object and record a transaction
+					UPackage* TestPackage = NewObject<UPackage>(
+						nullptr, TEXT("/Temp/AIAssistantTestPackage"), RF_Transient);
+					UAIAssistantTestObject* TestObject = NewObject<UAIAssistantTestObject>(
+						TestPackage, TEXT("TestObject"), RF_Transactional);
+
+					// Begin a transaction on the buffer
+					Buffer->Begin(TEXT("Test Transaction"), FText::GetEmpty());
+					TestObject->Modify();
+					TestObject->TestValue = 1;
+					Buffer->End();
+
+					TSet<FString> Filenames =
+						FTransactionBufferManager::GetFilenamesFromUndoStack(Buffer);
+
+					TestTrue(
+						TEXT("Should contain the test package path"),
+						Filenames.Contains(TEXT("/Temp/AIAssistantTestPackage")));
+				});
+
+			It("does not return filenames from undone transactions", [this]
+				{
+					TObjectPtr<UTransBuffer> Buffer =
+						FTransactionBufferManager::GetOrCreateTransactionBuffer(TestBufferName);
+
+					// Create a test object and record a transaction
+					UPackage* TestPackage = NewObject<UPackage>(
+						nullptr, TEXT("/Temp/AIAssistantUndoTestPackage"), RF_Transient);
+					UAIAssistantTestObject* TestObject = NewObject<UAIAssistantTestObject>(
+						TestPackage, TEXT("TestObject"), RF_Transactional);
+
+					// Record a transaction
+					Buffer->Begin(TEXT("Test Transaction"), FText::GetEmpty());
+					TestObject->Modify();
+					TestObject->TestValue = 1;
+					Buffer->End();
+
+					// Undo the transaction
+					Buffer->Undo();
+
+					TSet<FString> Filenames =
+						FTransactionBufferManager::GetFilenamesFromUndoStack(Buffer);
+
+					TestFalse(
+						TEXT("Should not contain the undone package path"),
+						Filenames.Contains(TEXT("/Temp/AIAssistantUndoTestPackage")));
 				});
 		});
 }

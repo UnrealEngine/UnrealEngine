@@ -17,14 +17,14 @@ public:
 	//
 	// @param BufferName Name of the transaction buffer to retrieve
 	// @return The transaction buffer if found, nullptr otherwise
-	static TObjectPtr<UTransBuffer> GetTransactionBuffer(const FName& BufferName);
+	static TObjectPtr<UTransBuffer> GetTransactionBuffer(const FString& BufferName);
 
 	// Create a new transaction buffer with the given name.
 	// If a buffer with this name already exists, returns the existing buffer.
 	//
 	// @param BufferName Unique name for the transaction buffer
 	// @return The created or existing transaction buffer
-	static TObjectPtr<UTransBuffer> GetOrCreateTransactionBuffer(const FName& BufferName);
+	static TObjectPtr<UTransBuffer> GetOrCreateTransactionBuffer(const FString& BufferName);
 	
 	// Destroy a transaction buffer by name.
 	// Removes it from the registry and releases the root reference.
@@ -32,7 +32,7 @@ public:
 	//
 	// @param BufferName Name of the transaction buffer to destroy
 	// @return True if the buffer was destroyed, false if not found or currently active
-	static bool DestroyTransactionBuffer(const FName& BufferName);
+	static bool DestroyTransactionBuffer(const FString& BufferName);
 
 	// Shutdown and cleanup all transaction buffers.
 	// Should be called during module shutdown.
@@ -54,6 +54,14 @@ public:
 	//
 	// @return True if an override buffer is active, false otherwise
 	static bool IsOverrideActive();
+
+	// Extract all package path names from an undo stack.
+	// Iterates through active transactions (those that haven't been undone) and collects
+	// the package paths of all objects that were modified.
+	//
+	// @param UndoStack The transaction buffer to extract filenames from
+	// @return Set of package path names for all modified objects
+	static TSet<FString> GetFilenamesFromUndoStack(const UTransBuffer* UndoStack);
 };
 
 }  // namespace UE::AIAssistant

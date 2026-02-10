@@ -23,7 +23,7 @@ namespace
 		bool bIsOverrideActive = false;
 
 		// Registry of plugin-created transaction buffers.
-		TMap<FName, TObjectPtr<UTransBuffer>> BufferRegistry;
+		TMap<FString, TObjectPtr<UTransBuffer>> BufferRegistry;
 
 		// Reset all state to initial values.
 		void Reset()
@@ -42,7 +42,7 @@ namespace UE::AIAssistant
 
 static constexpr int32 DefaultUndoBufferSize = 256;
 
-TObjectPtr<UTransBuffer> FTransactionBufferManager::GetTransactionBuffer(const FName& BufferName)
+TObjectPtr<UTransBuffer> FTransactionBufferManager::GetTransactionBuffer(const FString& BufferName)
 {
 	check(IsInGameThread());
 
@@ -55,7 +55,7 @@ TObjectPtr<UTransBuffer> FTransactionBufferManager::GetTransactionBuffer(const F
 }
 
 TObjectPtr<UTransBuffer> FTransactionBufferManager::GetOrCreateTransactionBuffer(
-	const FName& BufferName)
+	const FString& BufferName)
 {
 	check(IsInGameThread());
 	check(GConfig);
@@ -82,7 +82,7 @@ TObjectPtr<UTransBuffer> FTransactionBufferManager::GetOrCreateTransactionBuffer
 	return NewBuffer;
 }
 
-bool FTransactionBufferManager::DestroyTransactionBuffer(const FName& BufferName)
+bool FTransactionBufferManager::DestroyTransactionBuffer(const FString& BufferName)
 {
 	check(IsInGameThread());
 	check(GEditor);
@@ -102,7 +102,7 @@ bool FTransactionBufferManager::DestroyTransactionBuffer(const FName& BufferName
 		UE_LOG(
 			LogAIAssistant, Warning,
 			TEXT("Cannot destroy transaction buffer '%s' while it is active as override"),
-			*BufferName.ToString());
+			*BufferName);
 		return false;
 	}
 
@@ -112,7 +112,7 @@ bool FTransactionBufferManager::DestroyTransactionBuffer(const FName& BufferName
 		UE_LOG(
 			LogAIAssistant, Warning,
 			TEXT("Cannot destroy transaction buffer '%s' while it is saved as the global buffer"),
-			*BufferName.ToString());
+			*BufferName);
 		return false;
 	}
 
@@ -210,6 +210,41 @@ bool FTransactionBufferManager::IsOverrideActive()
 	return TransactionBufferManagerState.bIsOverrideActive;
 }
 
+TSet<FString> FTransactionBufferManager::GetFilenamesFromUndoStack(const UTransBuffer* UndoStack)
+{
+	TSet<FString> Filenames;
+	if (!UndoStack)
+	{
+		return Filenames;
+	}
+
+	// Only look at transactions that haven't been undone (active transactions).
+	const int32 ActiveTransactionCount = UndoStack->GetQueueLength() - UndoStack->GetUndoCount();
+	for (int32 Index = 0; Index < ActiveTransactionCount; ++Index)
+	{
+		const FTransaction* Transaction = UndoStack->GetTransaction(Index);
+		if (Transaction)
+		{
+			// Get all objects that were part of this transaction.
+			TArray<UObject*> TransactionObjects;
+			Transaction->GetTransactionObjects(TransactionObjects);
+
+			for (UObject* Object : TransactionObjects)
+			{
+				// Get the package that contains this object.
+				UPackage* Package = Object ? Object->GetOutermost() : nullptr;
+				if (Package)
+				{
+					FString PackagePath = Package->GetPathName();
+					Filenames.Add(MoveTemp(PackagePath));
+				}
+			}
+		}
+	}
+
+	return Filenames;
+}
+
 }  // namespace UE::AIAssistant
 
 // Console commands for testing and debugging
@@ -225,18 +260,18 @@ void SetTransactionBufferOverrideCommand(const TArray<FString>& Args)
 		UE_LOG(LogAIAssistant, Warning, TEXT("Usage: TransactionBuffer.SetOverride <BufferName>"));
 		return;
 	}
-	FName BufferName = *Args[0];
+	const FString& BufferName = Args[0];
 	UTransBuffer* Buffer = FTransactionBufferManager::GetOrCreateTransactionBuffer(BufferName);
 	if (Buffer && FTransactionBufferManager::SetOverrideBuffer(Buffer))
 	{
 		UE_LOG(
 			LogAIAssistant, Log,
-			TEXT("Set transaction buffer override to '%s'"), *BufferName.ToString());
+			TEXT("Set transaction buffer override to '%s'"), *BufferName);
 	}
 	else
 	{
 		UE_LOG(LogAIAssistant, Error,
-			TEXT("Failed to set transaction buffer override to '%s'"), *BufferName.ToString());
+			TEXT("Failed to set transaction buffer override to '%s'"), *BufferName);
 	}
 }
 
@@ -256,18 +291,18 @@ void DestroyTransactionBufferCommand(const TArray<FString>& Args)
 		return;
 	}
 
-	FName BufferName(*Args[0]);
+	FString BufferName(Args[0]);
 	if (FTransactionBufferManager::DestroyTransactionBuffer(BufferName))
 	{
 		UE_LOG(
 			LogAIAssistant, Log,
-			TEXT("Destroyed transaction buffer '%s'"), *BufferName.ToString());
+			TEXT("Destroyed transaction buffer '%s'"), *BufferName);
 	}
 	else
 	{
 		UE_LOG(
 			LogAIAssistant, Error,
-			TEXT("Failed to destroy transaction buffer '%s'"), *BufferName.ToString());
+			TEXT("Failed to destroy transaction buffer '%s'"), *BufferName);
 	}
 }
 
