@@ -92,7 +92,7 @@ bool FSocketSubsystemEOS::Init(FString& Error)
 	FSocketSubsystemModule& SocketSubsystem = FModuleManager::LoadModuleChecked<FSocketSubsystemModule>("Sockets");
 	SocketSubsystem.RegisterSocketSubsystem(EOS_SOCKETSUBSYSTEM, this, false);
 
-	#if WITH_EOS_P2P
+#if WITH_EOS_P2P
 	if (P2PHandle)
 	{
 		FString RelayControlStr;
