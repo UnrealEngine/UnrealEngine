@@ -241,6 +241,11 @@ public:
 			}
 		}
 	}
+	[[nodiscard]] UE_FORCEINLINE_HINT bool AtomicGet() const
+	{
+		const uint32 Current = static_cast<uint32>(FPlatformAtomics::AtomicRead_Relaxed((const volatile int32*)&Data));
+		return (Current & Mask) != 0;
+	}
 	UE_FORCEINLINE_HINT FBitReference& operator=(const FBitReference& Copy)
 	{
 		// As this is emulating a reference, assignment should not rebind,
@@ -268,6 +273,12 @@ public:
 	[[nodiscard]] UE_FORCEINLINE_HINT operator bool() const
 	{
 		 return (Data & Mask) != 0;
+	}
+
+	[[nodiscard]] UE_FORCEINLINE_HINT bool AtomicGet() const
+	{
+		const uint32 Current = static_cast<uint32>(FPlatformAtomics::AtomicRead_Relaxed((const volatile int32*)&Data));
+		return (Current & Mask) != 0;
 	}
 
 private:

@@ -2160,7 +2160,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 		PrimitiveSceneInfo->LastRenderTime = CurrentWorldTime;
 
 		// Update the last component render time only if we know for certain the primitive is un-occluded.
-		if ((View.PrimitiveDefinitelyUnoccludedMap[BitIndex] || View.Family->EngineShowFlags.Wireframe) && !PrimitiveSceneProxy->IsAlwaysVisible())
+		if ((View.PrimitiveDefinitelyUnoccludedMap[BitIndex].AtomicGet() || View.Family->EngineShowFlags.Wireframe) && !PrimitiveSceneProxy->IsAlwaysVisible())
 		{
 			const bool bUpdateLastRenderTimeOnScreen = true;
 			PrimitiveSceneInfo->UpdateComponentLastRenderTime(CurrentWorldTime, bUpdateLastRenderTimeOnScreen);
