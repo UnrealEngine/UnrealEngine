@@ -309,12 +309,12 @@ void SPanelDrawerArea::OnPanelDrawerSlotResized(float InPanelDrawerCoefficient)
 
 float SPanelDrawerArea::GetMainContentCoefficient() const
 {
-	return PanelDrawerData->Size.MainContentCoefficient;
+	return PanelDrawerData ? PanelDrawerData->Size.MainContentCoefficient : 1.f;
 }
 
 float SPanelDrawerArea::GetPanelDrawerCoefficient() const
 {
-	return PanelDrawerData->Size.PanelDrawerCoefficient;
+	return PanelDrawerData ? PanelDrawerData->Size.PanelDrawerCoefficient : 0.f;
 }
 
 void SPanelDrawerArea::PlayAnimation(bool bIsOpening)
