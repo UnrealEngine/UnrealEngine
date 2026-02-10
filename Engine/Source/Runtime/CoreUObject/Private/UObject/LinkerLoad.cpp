@@ -5751,11 +5751,9 @@ void FLinkerLoad::Preload( UObject* Object )
 					{
 						UE_ASSET_LOG(LogLinker, Warning, PackagePath, TEXT("%s: Serial size mismatch: Got %d, Expected %" INT64_FMT), *Object->GetFullName(), (int32)SizeSerialized, ExpectedSerialSize);
 					}
-					else
+					else if (!UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object))
 					{
-#if !UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 						UE_ASSET_LOG(LogLinker, Fatal, PackagePath, TEXT("%s: Serial size mismatch: Got %d, Expected %" INT64_FMT), *Object->GetFullName(), (int32)SizeSerialized, ExpectedSerialSize);
-#endif //!UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 					}
 				}
 

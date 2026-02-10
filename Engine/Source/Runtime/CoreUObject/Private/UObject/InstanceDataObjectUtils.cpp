@@ -529,7 +529,7 @@ namespace UE
 			return Metric;
 		};
 
-		FPropertyBagRepositoryStats Stats;
+		FPropertyBagRepository::FPropertyBagRepositoryStats Stats;
 		FPropertyBagRepository::Get().GatherStats(Stats);
 
 		int32 NumIDOClasses = 0;
