@@ -35,9 +35,13 @@ public:
 	virtual bool IsExportToLibraryEnabled() const override { return false; }
 	virtual bool ShowGraphCustomization() const override { return false; }
 	virtual bool IsTemplatePropertyEnabled() const override { return false; }
-#endif
 
-	virtual bool SupportsEmbeddedSubgraphs() const override { return false; }
+	virtual TSubclassOf<UPCGGraph> GetEmbeddedSubgraphClass() const override { return UProceduralVegetationGraph::StaticClass(); }
+#endif
+	
+	virtual bool SupportsEmbeddedSubgraphs() const override { return !IsEmbeddedSubgraph(); }
+	UProceduralVegetationGraph* GetEmbeddedParentGraph() const { return GetTypedOuter<UProceduralVegetationGraph>(); }
+	bool IsEmbeddedSubgraph() const { return !!GetEmbeddedParentGraph(); }
 };
 
 UCLASS(Abstract)

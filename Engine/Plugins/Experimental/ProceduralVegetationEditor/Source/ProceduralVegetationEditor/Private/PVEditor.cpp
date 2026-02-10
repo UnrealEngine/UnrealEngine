@@ -259,7 +259,8 @@ bool FPVEditor::IsPanelAvailable(const FName PanelID) const
 		PCGEditorTabs::LogID,
 		PCGEditorTabs::PropertyDetailsID[0],
 		PCGEditorTabs::UserParamsID,
-		PCGEditorTabs::ViewportID[0]
+		PCGEditorTabs::ViewportID[0],
+		PCGEditorTabs::EmbeddedSubgraphsID
 	};
 	return SupportedIDs.Contains(PanelID);
 }
@@ -368,6 +369,18 @@ void FPVEditor::OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection)
 				ChangeNodeInspection(EdNode);
 			}
 		}	
+	}
+
+	// TODO: Hacky way to execute embedded subgraphs
+	// change execution source when focused graph is changed.
+	if (ExecutionSource && GetFocusedGraph())
+	{
+		ExecutionSource->SetGraphInterface(GetFocusedGraph());
+
+		FPCGStack Stack;
+		Stack.PushFrame(ExecutionSource.Get());
+		Stack.PushFrame(GetFocusedGraph());
+		SetStackBeingInspected(Stack);
 	}
 }
 
