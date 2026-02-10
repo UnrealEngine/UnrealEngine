@@ -11,7 +11,6 @@
 #include "Curves/RealCurve.h"
 #include "AnimSeqExportOption.generated.h"
 
-
 UCLASS(MinimalAPI, BlueprintType)
 class UAnimSeqExportOption : public UObject
 {
@@ -109,30 +108,8 @@ public:
 	/** Custom frame rate that the anim sequence will be recorded at*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (EditCondition = bUseCustomFrameRate), AdvancedDisplay, Category = Export)
 	FFrameRate CustomFrameRate = FFrameRate(30, 1);
-
-
-	void ResetToDefault()
-	{
-		bExportTransforms = true;
-		bExportMorphTargets = true;
-		bExportAttributeCurves = true;
-		bExportMaterialCurves = true;
-		bRecordInWorldSpace = false;
-		bSetRetargetSourceAsset = false;
-		Interpolation = EAnimInterpolationType::Linear;
-		CurveInterpolation = ERichCurveInterpMode::RCIM_Linear;
-		bEvaluateAllSkeletalMeshComponents = true;
-		WarmUpFrames = 0;
-		DelayBeforeStart = 0;
-		bTransactRecording = true;
-		bBakeTimecode = false;
-		bTimecodeRateOverride = false;
-		OverrideTimecodeRate = FFrameRate(30, 1);
-		bUseCustomTimeRange = false;
-		CustomStartFrame = 0;
-		CustomEndFrame = 120;
-		CustomDisplayRate = FFrameRate(30, 1);
-		bUseCustomFrameRate = false;
-		CustomFrameRate = FFrameRate(30, 1);
-	}
+	
+	UNREALED_API void ResetToDefault();
 };
+
+#undef UE_API
