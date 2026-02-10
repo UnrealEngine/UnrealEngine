@@ -904,5 +904,64 @@ namespace HordeServer.Notifications
 				}
 			}
 		}
+
+		/// <inheritdoc/>
+		/// <remarks>It will return the first non null output from the sinks ignoring the rest</remarks>
+		public async Task<string?> GetDirectMessageLinkAsync(IReadOnlyList<UserId> userIds, CancellationToken cancellationToken)
+		{
+			int sinksLeft = _sinks.Count;
+			foreach (INotificationSink sink in _sinks)
+			{
+				sinksLeft--;
+				try
+				{
+					string? url = await sink.GetDirectMessageLinkAsync(userIds, cancellationToken);
+					if (url is not null)
+					{
+						if (sinksLeft > 0)
+						{
+							_logger.LogInformation("A DM link was generated from {Sink} ignoring the remaining {Count} sink(s)", sink.GetType().Name, sinksLeft);
+						}
+						return url;
+					}
+				}
+				catch (Exception e)
+				{
+					string users = String.Join(", ", userIds.Select(x => x.ToString()));
+					_logger.LogError(e, "Failed getting direct message link for users {Users}", users);
+				}
+			}
+
+			return null;
+		}
+
+		/// <inheritdoc/>
+		/// <remarks>It will return the first non null output from the sinks ignoring the rest</remarks>
+		public async Task<string?> GetChannelLinkAsync(string channel, CancellationToken cancellationToken)
+		{
+			int sinksLeft = _sinks.Count;
+			foreach (INotificationSink sink in _sinks)
+			{
+				sinksLeft--;
+				try
+				{
+					string? url = await sink.GetChannelLinkAsync(channel, cancellationToken);
+					if (url is not null)
+					{
+						if (sinksLeft > 0)
+						{
+							_logger.LogInformation("A Channel link was generated from {Sink} ignoring the remaining {Count} sink(s)", sink.GetType().Name, sinksLeft);
+						}
+						return url;
+					}
+				}
+				catch (Exception e)
+				{
+					_logger.LogError(e, "Failed getting channel link for channel {Channel}", channel);
+				}
+			}
+
+			return null;
+		}
 	}
 }

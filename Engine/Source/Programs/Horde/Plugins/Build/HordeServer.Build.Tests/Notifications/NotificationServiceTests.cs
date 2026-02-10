@@ -96,6 +96,8 @@ namespace HordeServer.Tests.Notifications
 		public Task SendIssueReportAsync(IssueReportGroup report, CancellationToken cancellationToken) => throw new NotImplementedException();
 		public Task SendDeviceIssueReportAsync(DeviceIssueReport report, CancellationToken cancellationToken) => throw new NotImplementedException();
 		public Task NotifyTestHealthReportAsync(ITestHealthReport report, string recipient, string[]? carbonCopies, CancellationToken cancellationToken) => throw new NotImplementedException();
+		public Task<string?> GetDirectMessageLinkAsync(IReadOnlyList<UserId> userIds, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+		public Task<string?> GetChannelLinkAsync(string channel, CancellationToken cancellationToken = default) => throw new NotImplementedException();
 	}
 
 	[TestClass]

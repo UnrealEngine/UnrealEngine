@@ -5,6 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net.WebSockets;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -247,6 +248,11 @@ namespace HordeServer.Notifications.Sinks
 		private readonly MemoryCache _userCache = new MemoryCache(new MemoryCacheOptions());
 
 		/// <summary>
+		/// Map of Slack user IDs to DM channel.
+		/// </summary>
+		private readonly MemoryCache _dmChannelCache = new MemoryCache(new MemoryCacheOptions() { SizeLimit = 1024, ExpirationScanFrequency = TimeSpan.FromMinutes(10) });
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		public SlackNotificationSink(IMongoService mongoService, IRedisService redisService, IssueService issueService, ICommitService commitService, IUserCollection userCollection, ILogCollection logCollection, IExternalIssueService externalIssueService, IWebHostEnvironment environment, IOptions<BuildServerConfig> settings, IClock clock, IServerInfo serverInfo, IOptionsMonitor<BuildConfig> buildConfig, ILogger<SlackNotificationSink> logger)
@@ -292,6 +298,7 @@ namespace HordeServer.Notifications.Sinks
 		{
 			await _backgroundTask.DisposeAsync();
 			_userCache.Dispose();
+			_dmChannelCache.Dispose();
 			_slackClient.Dispose();
 			_adminSlackClient?.Dispose();
 			await _issueQueueTicker.DisposeAsync();
@@ -3953,6 +3960,71 @@ namespace HordeServer.Notifications.Sinks
 					await _slackClient.PostMessageAsync(_settings.AgentNotificationChannel, upgradeMessage.ToString(), cancellationToken);
 				}
 			}
+		}
+
+		const string DeepLinkUrl = "https://slack.com/app_redirect";
+		const int MaxDirectMessageUsers = 8;
+
+		/// <inheritdoc/>
+		public async Task<string?> GetDirectMessageLinkAsync(IReadOnlyList<UserId> userIds, CancellationToken cancellationToken)
+		{
+			if (userIds.Count == 0 || userIds.Count > MaxDirectMessageUsers)
+			{
+				_logger.LogWarning("Number of users is out of bound: {Count}. Slack supports 1 to 8 users for DM conversation.", userIds.Count);
+				return null;
+			}
+
+			string?[] taskResults = await Task.WhenAll(userIds.Distinct().Select(u => GetSlackUserIdAsync(u, cancellationToken)));
+			List<string> slackUserIds = taskResults.OfType<string>().ToList();
+			if (slackUserIds.Count == 0)
+			{
+				_logger.LogWarning("Could not retrieve enough valid Slack user ids for DM conversation.");
+				return null;
+			}
+			slackUserIds.Sort();
+			string slackUserIdsString = String.Join(",", slackUserIds);
+
+			string? channelId;
+			if (!_dmChannelCache.TryGetValue(slackUserIdsString, out channelId))
+			{
+				channelId = await _slackClient.OpenDirectMessageAsync(slackUserIds, cancellationToken);
+				if (channelId is null)
+				{
+					_logger.LogWarning("Could not open DM conversation for users {Users}.", slackUserIdsString);
+					return null;
+				}
+				using (ICacheEntry entry = _dmChannelCache.CreateEntry(slackUserIdsString))
+				{
+					entry.SlidingExpiration = TimeSpan.FromMinutes(10.0);
+					entry.Value = channelId;
+					entry.Size = 1;
+				}
+			}
+
+			return $"{DeepLinkUrl}?channel={channelId}";
+		}
+
+		async Task<string?> GetSlackUserIdAsync(UserId userId, CancellationToken cancellationToken)
+		{
+			IUser? user = await _userCollection.GetUserAsync(userId, cancellationToken);
+			if (user == null)
+			{
+				return null;
+			}
+
+			string? slackUserId = await GetSlackUserIdAsync(user, cancellationToken);
+			if (slackUserId == null)
+			{
+				return null;
+			}
+
+			return slackUserId;
+		}
+
+		/// <inheritdoc/>
+		public Task<string?> GetChannelLinkAsync(string channelId, CancellationToken cancellationToken)
+		{
+			return Task.FromResult<string?>($"{DeepLinkUrl}?channel={UrlEncoder.Default.Encode(channelId)}");
 		}
 	}
 }

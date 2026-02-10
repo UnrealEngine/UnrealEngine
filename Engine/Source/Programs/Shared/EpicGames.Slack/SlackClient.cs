@@ -471,6 +471,7 @@ namespace EpicGames.Slack
 		#region Conversations
 
 		const string ConversationsInviteUrl = "https://slack.com/api/conversations.invite";
+		const string ConversationsOpenUrl = "https://slack.com/api/conversations.open";
 
 		class InviteMessage
 		{
@@ -479,6 +480,24 @@ namespace EpicGames.Slack
 
 			[JsonPropertyName("users")]
 			public string? Users { get; set; } // Comma separated list of ids
+		}
+
+		class OpenDirectMessage
+		{
+			[JsonPropertyName("users")]
+			public string? Users { get; set; } // Comma separated list of ids
+		}
+
+		class GetChannelResponse : SlackResponse
+		{
+			[JsonPropertyName("channel")]
+			public SlackChannelObject? Channel { get; set; }
+		}
+
+		class SlackChannelObject
+		{
+			[JsonPropertyName("id")]
+			public string Id { get; set; } = String.Empty;
 		}
 
 		/// <summary>
@@ -534,6 +553,26 @@ namespace EpicGames.Slack
 			object message = new { channel_id = channel, user_ids = String.Join(",", userIds) };
 
 			await SendRequestAsync<SlackResponse>(AdminConversationsInviteUrl, message, cancellationToken);
+		}
+
+		/// <summary>
+		/// Open a direct message with multiple users
+		/// </summary>
+		/// <param name="userIds">The list of user ids</param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		public async Task <string?> OpenDirectMessageAsync(IEnumerable<string> userIds, CancellationToken cancellationToken = default)
+		{
+			OpenDirectMessage message = new OpenDirectMessage();
+			message.Users = String.Join(",", userIds);
+
+			GetChannelResponse response = await SendRequestAsync<GetChannelResponse>(ConversationsOpenUrl, message, cancellationToken);
+			if (response.Channel is null)
+			{
+				return null;
+			}
+
+			return response.Channel.Id;
 		}
 
 		#endregion

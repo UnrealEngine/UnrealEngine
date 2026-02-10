@@ -5,6 +5,7 @@ using System.Security.Claims;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Notifications;
+using EpicGames.Horde.Users;
 using HordeServer.Agents;
 using HordeServer.Configuration;
 using HordeServer.Devices;
@@ -198,11 +199,27 @@ namespace HordeServer.Notifications
 		/// <summary>
 		/// Post a notification for test health report
 		/// </summary>
-		/// <param name="report"></param>
-		/// <param name="recipient"></param>
-		/// <param name="carbonCopies"></param>
-		/// <param name="cancellationToken"></param>
+		/// <param name="report">The report data to send</param>
+		/// <param name="recipient">The recipient of the report</param>
+		/// <param name="carbonCopies">The users to send a carbon copy</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
 		Task NotifyTestHealthReportAsync(ITestHealthReport report, string recipient, string[]? carbonCopies, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// Get Direct Message link
+		/// </summary>
+		/// <param name="userIds">The user ids to start conversation with</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		Task<string?> GetDirectMessageLinkAsync(IReadOnlyList<UserId> userIds, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Get Channel link
+		/// </summary>
+		/// <param name="channel">The channel to get the link for</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		Task<string?> GetChannelLinkAsync(string channel, CancellationToken cancellationToken = default);
 	}
 }
