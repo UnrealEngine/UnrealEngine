@@ -53,7 +53,8 @@ public class PerformanceCaptureWorkflow : ModuleRules
 				"SubobjectDataInterface",
 				"NamingTokens",
 				"PerformanceCaptureWorkflowRuntime", 
-				"WorkspaceMenuStructure"
+				"WorkspaceMenuStructure",
+				"MovieScene"
 			}
 			);
 	}
