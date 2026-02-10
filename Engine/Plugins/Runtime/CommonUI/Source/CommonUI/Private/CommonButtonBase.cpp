@@ -1360,6 +1360,19 @@ void UCommonButtonBase::SetMaxDimensions(int32 InMaxWidth, int32 InMaxHeight)
 	}
 }
 
+void UCommonButtonBase::SetActionDisplayName(const FText& InDisplayName)
+{
+	if (!TriggeringBindingHandle.IsValid())
+	{
+		return;
+	}
+
+	if (!TriggeringBindingHandle.GetDisplayName().EqualTo(InDisplayName))
+	{
+		TriggeringBindingHandle.SetDisplayName(InDisplayName);
+	}
+}
+
 void UCommonButtonBase::SetTriggeredInputAction(const FDataTableRowHandle &InputActionRow)
 {
 	UnbindTriggeringInputActionToClick();

@@ -459,6 +459,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
 	COMMONUI_API void SetMaxDimensions(int32 InMaxWidth, int32 InMaxHeight);
 
+	/** Updates the display name via its bound UIAction **/
+	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
+	COMMONUI_API void SetActionDisplayName(const FText& InDisplayName);
+
 	/** Updates the current triggered action */
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
 	COMMONUI_API void SetTriggeredInputAction(const FDataTableRowHandle &InputActionRow);
