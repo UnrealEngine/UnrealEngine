@@ -37,7 +37,7 @@ public:
 	* FBackgroundHttpManagerImpl overrides
 	*/
 public:
-	virtual void Initialize() override;
+	virtual void Initialize(bool bClearPreExistingRequestsAtStartup) override;
 	virtual void Shutdown() override;
 	virtual void SetCellularPreference(int32 Value) override;
 	virtual void SetLimitedDataPreference(int32 Value) override;

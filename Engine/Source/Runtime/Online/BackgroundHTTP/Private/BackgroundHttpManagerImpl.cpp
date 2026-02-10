@@ -38,7 +38,7 @@ FBackgroundHttpManagerImpl::~FBackgroundHttpManagerImpl()
 {
 }
 
-void FBackgroundHttpManagerImpl::Initialize()
+void FBackgroundHttpManagerImpl::Initialize(bool bClearPreExistingRequestsAtStartup)
 {
 	//Make sure we have attempted to load data at initialize
 	GetFileHashHelper()->LoadData();
@@ -228,6 +228,29 @@ void FBackgroundHttpManagerImpl::GatherTempFilesWithoutURLMappings(TArray<FStrin
 	}
 }
 
+int FBackgroundHttpManagerImpl::DeleteAllTemporaryFiles(bool Recursively, const TCHAR* FileExtension)
+{
+	TArray<FString> FilesToDelete;
+
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	if (Recursively)
+		PlatformFile.FindFilesRecursively(FilesToDelete, *FBackgroundHttpFileHashHelper::GetTemporaryDownloadPath(), FileExtension);
+	else
+		PlatformFile.FindFiles(FilesToDelete, *FBackgroundHttpFileHashHelper::GetTemporaryRootPath(), FileExtension);
+
+	for (const FString& File : FilesToDelete)
+	{
+		UE_LOG(LogBackgroundHttpManager, Log, TEXT("Deleting File:%s"), *File);
+		const bool bDidDelete = PlatformFile.DeleteFile(*File);
+
+		if (!bDidDelete)
+		{
+			UE_LOG(LogBackgroundHttpManager, Warning, TEXT("Failure to Delete Temp File:%s"), *File);
+		}
+	}
+	return FilesToDelete.Num();
+}
+
 void FBackgroundHttpManagerImpl::GatherAllTempFilenames(TArray<FString>& OutAllTempFilenames, bool bOutputAsFullPaths /* = false */) const
 {
 	OutAllTempFilenames.Empty();
@@ -268,22 +291,8 @@ void FBackgroundHttpManagerImpl::DeleteAllTemporaryFiles()
 {
 	UE_LOG(LogBackgroundHttpManager, Log, TEXT("Cleaning Up Temporary Files"));
 
-	TArray<FString> FilesToDelete;
-
 	//Default implementation is to just delete everything in the Root Folder non-recursively.
-	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-	PlatformFile.FindFiles(FilesToDelete, *FBackgroundHttpFileHashHelper::GetTemporaryDownloadPath(), *FBackgroundHttpFileHashHelper::GetTempFileExtension());
-
-	for (const FString& File : FilesToDelete)
-	{
-		UE_LOG(LogBackgroundHttpManager, Log, TEXT("Deleting File:%s"), *File);
-		const bool bDidDelete = PlatformFile.DeleteFile(*File);
-
-		if (!bDidDelete)
-		{
-			UE_LOG(LogBackgroundHttpManager, Warning, TEXT("Failure to Delete Temp File:%s"), *File);
-		}
-	}
+	DeleteAllTemporaryFiles(false, *FBackgroundHttpFileHashHelper::GetTempFileExtension());
 }
 
 int FBackgroundHttpManagerImpl::GetMaxActiveDownloads() const

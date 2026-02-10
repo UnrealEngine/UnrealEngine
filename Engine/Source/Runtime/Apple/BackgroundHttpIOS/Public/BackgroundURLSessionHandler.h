@@ -102,4 +102,8 @@ public:
 	
 	// Cleans up temp downloads placed in any subdirectory other than the current build one's
 	static void CleanupOldTempDownloads();
+	
+	// Should be called before any other methods to enable clearing any pre-existing downloads
+	// when the system starts
+	static void ClearPreExistingRequestsAtStartup(bool bEnable);
 };

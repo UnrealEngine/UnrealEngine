@@ -27,6 +27,8 @@
 
 #include "BuildSettings.h"
 
+#include "HAL/PlatformProcess.h"
+
 #if USE_ANDROID_JNI
 extern void AndroidThunkCpp_SetSharedPreferenceString(const FString& Group, const FString& Key, const FString& Value);
 #endif
@@ -181,11 +183,30 @@ bool FAndroidPlatformBackgroundHttpManager::HandleConfigRulesSettings()
 	return true;
 }
 
-void FAndroidPlatformBackgroundHttpManager::Initialize()
+void FAndroidPlatformBackgroundHttpManager::Initialize(bool bClearPreExistingRequestsAtStartup)
 {	
 	//Cancel any initial BackgroundHttpWork that is still running as this was kicked off by a previous run of the game
 	//and now that we are foregrounded we should wait to do that work until requested again.
 	FUEWorkManagerNativeWrapper::CancelBackgroundWork(BackgroundHTTPWorkID);
+
+	// If the boolean is true, wipe the temp files. It may take a while for the Java side to quit, so keep trying until no
+	// files are removed. The Java side, if still active, will see the file deletion as a failed attempt, and will keep
+	// on trying to download the file, until it's cleaned up.
+	if (bClearPreExistingRequestsAtStartup)
+	{
+		int AttemptsLeft = 4;
+		while (AttemptsLeft > 0)
+		{
+			const int NumDeleted = DeleteAllTemporaryFiles(true, nullptr);
+			if (NumDeleted == 0)
+				break;
+			else
+			{
+				FPlatformProcess::Sleep(0.25f);
+				--AttemptsLeft;
+			}
+		} 
+	}
 
 	//Update cellular preference in case if download was allowed to go over cellular from notification.
 	CellularPreference = FPlatformMisc::GetCellularPreference();
@@ -201,7 +222,7 @@ void FAndroidPlatformBackgroundHttpManager::Initialize()
 	AndroidThunkCpp_SetSharedPreferenceString(TEXT("BackgroundPreferences"), TEXT("TempDownloadRootPath"), FBackgroundHttpFileHashHelper().GetTemporaryRootPath());
 
 	AndroidBackgroundHTTPManagerDefaultLocalizedText.InitFromIniSettings("AndroidFetchBackgroundDownload");
-	FBackgroundHttpManagerImpl::Initialize();
+	FBackgroundHttpManagerImpl::Initialize(bClearPreExistingRequestsAtStartup);
 
 	// we download to our temporary root path, and then in a subdirectory named after our branch name;
 	// this way, the fetch managers can cleanup stuff they don't know (e.g. downloaded temp files from older versions)

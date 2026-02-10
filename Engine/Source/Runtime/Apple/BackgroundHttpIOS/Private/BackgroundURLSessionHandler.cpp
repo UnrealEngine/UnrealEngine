@@ -42,9 +42,8 @@ static FAutoConsoleVariableRef CVarBackgroundHttpUseCancelByProducingResumeData(
 
 #include <future>
 
-// Force cancel all pending downloads.
-// Useful when testing background downloads as they persist between application sessions.
-static constexpr bool bCancelExistingDownloads = false;
+// Force cancel all pending downloads. See ClearPreExistingRequestsAtStartup()
+static bool bCancelExistingDownloads = false;
 
 // Always report via NSLog, useful for debugging.
 static constexpr bool bReportToNSLog = false;
@@ -2080,4 +2079,9 @@ void FBackgroundURLSessionHandler::CleanupOldTempDownloads()
 			return true;
 		});
 	}
+}
+
+void FBackgroundURLSessionHandler::ClearPreExistingRequestsAtStartup(bool bEnable)
+{
+	bCancelExistingDownloads = bEnable;	
 }

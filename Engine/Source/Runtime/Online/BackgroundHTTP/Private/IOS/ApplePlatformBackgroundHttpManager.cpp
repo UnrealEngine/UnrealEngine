@@ -35,6 +35,12 @@ FApplePlatformBackgroundHttpManager::~FApplePlatformBackgroundHttpManager()
 	FBackgroundURLSessionHandler::OnDownloadMetricsExtended.Remove(OnDownloadMetricsExtendedHandle);
 }
 
+void FApplePlatformBackgroundHttpManager::Initialize(bool bClearPreExistingRequestsAtStartup)
+{
+	FBackgroundURLSessionHandler::ClearPreExistingRequestsAtStartup(bClearPreExistingRequestsAtStartup);
+	FBackgroundHttpManagerImpl::Initialize(bClearPreExistingRequestsAtStartup);
+}
+
 void FApplePlatformBackgroundHttpManager::AddRequest(const FBackgroundHttpRequestPtr GenericRequest)
 {
 	FAppleBackgroundHttpRequestPtr Request = StaticCastSharedPtr<FApplePlatformBackgroundHttpRequest>(GenericRequest);

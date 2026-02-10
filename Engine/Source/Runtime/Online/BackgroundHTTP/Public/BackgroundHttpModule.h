@@ -38,6 +38,13 @@ public:
 	*/
 	BACKGROUNDHTTP_API FBackgroundHttpManagerPtr GetBackgroundHttpManager();
 
+	/**
+	* Sets whether or not the background downloader's temporary files are to be
+	* wiped clean at startup. Can only be set before the first call to
+	* GetBackgroundHttpManager().
+	*/
+	BACKGROUNDHTTP_API static void ClearPreExistingRequestsAtStartup(bool bEnable);
+
 public:
 	// IModuleInterface
 	/**
@@ -51,9 +58,14 @@ public:
 	virtual void ShutdownModule() override;
 
 private:
-	/** Keeps track of Background Http requests while they are being processed */
+	/** Keeps track of Background Http requests while they are being processed. */
 	FBackgroundHttpManagerPtr BackgroundHttpManager;
 
-	/** singleton for the module while loaded and available */
+	/** Singleton for the module while loaded and available. */
 	static FBackgroundHttpModule* Singleton;
+
+	/** Setting representing whether or not all pre-existing requests are to be removed
+	* at startup. False by default. Use ClearPreExistingRequestsAtStartup(bool) to change.
+	*/
+	static bool bClearPreExistingRequestsAtStartup;
 };

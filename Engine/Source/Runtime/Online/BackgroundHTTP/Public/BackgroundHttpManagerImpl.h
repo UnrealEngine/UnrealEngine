@@ -32,7 +32,7 @@ public:
 	BACKGROUNDHTTP_API virtual void AddRequest(const FBackgroundHttpRequestPtr Request) override;
 	BACKGROUNDHTTP_API virtual void RemoveRequest(const FBackgroundHttpRequestPtr Request) override;
 
-	BACKGROUNDHTTP_API virtual void Initialize() override;
+	BACKGROUNDHTTP_API virtual void Initialize(bool bClearPreExistingRequestsAtStartup) override;
 	BACKGROUNDHTTP_API virtual void Shutdown() override;
 
 	BACKGROUNDHTTP_API virtual void DeleteAllTemporaryFiles() override;
@@ -77,7 +77,10 @@ protected:
 	//Gets our FileHashHelper to compute temp file mappings
 	virtual BackgroundHttpFileHashHelperRef GetFileHashHelper(){ return FileHashHelper; }
 	virtual const BackgroundHttpFileHashHelperRef GetFileHashHelper() const { return FileHashHelper; }
-	
+
+	// Returns number of deleted files
+	BACKGROUNDHTTP_API virtual int DeleteAllTemporaryFiles(bool Recursively, const TCHAR* FileExtension);
+
 protected:
 	/** List of Background Http requests that we have called AddRequest on, but have not yet started due to platform active download limits **/
 	TArray<FBackgroundHttpRequestPtr> PendingStartRequests;

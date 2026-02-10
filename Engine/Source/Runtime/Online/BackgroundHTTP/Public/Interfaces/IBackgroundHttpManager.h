@@ -15,7 +15,7 @@ public:
 	/**
 	 * Initialize
 	 */
-	virtual void Initialize() = 0;
+	virtual void Initialize(bool bClearPreExistingRequestsAtStartup) = 0;
 
 	/**
 	 * Shutdown

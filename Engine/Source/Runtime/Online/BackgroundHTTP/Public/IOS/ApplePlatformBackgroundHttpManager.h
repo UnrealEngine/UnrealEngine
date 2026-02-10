@@ -22,6 +22,7 @@ public:
 	FApplePlatformBackgroundHttpManager();
 	virtual ~FApplePlatformBackgroundHttpManager();
 
+	virtual void Initialize(bool bClearPreExistingRequestsAtStartup) override;
 	virtual void AddRequest(const FBackgroundHttpRequestPtr Request) override;
 	virtual void RemoveRequest(const FBackgroundHttpRequestPtr Request) override;
 	virtual void SetCellularPreference(int32 Value) override;
