@@ -53,6 +53,11 @@ static FAutoConsoleCommand CmdMegaLightsVisualizeLightComplexityDump(
 		})
 );
 
+bool FMegaLightsViewContext::HasValidLightSamplingCostEstimate() const
+{
+	return LightSamplingCostEstimate != nullptr;
+}
+
 namespace MegaLights
 {
 	int32 GetDebugTileClassificationMode()
@@ -129,7 +134,9 @@ namespace MegaLights
 	{
 		return View.Family
 			&& IsEnabled(*View.Family)
-			&& ShouldShowLightSamplingCostHeatmap(View, EMegaLightsInput::Count);
+			&& ShouldShowLightSamplingCostHeatmap(View, EMegaLightsInput::Count)
+			&& MegaLightsFrameTemporaries
+			&& MegaLightsFrameTemporaries->ViewContexts[ViewIndex].HasValidLightSamplingCostEstimate();
 	}
 }
 

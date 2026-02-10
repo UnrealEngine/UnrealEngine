@@ -392,6 +392,7 @@ public:
 
 	void DenoiseLighting(FRDGTextureRef OutputColorTarget);
 
+	bool HasValidLightSamplingCostEstimate() const;
 	void Visualize(FScreenPassTexture Output, int32 VisualizeMode, int32 VisualizeTileIndex);
 	void VisualizeLightComplexity(const FScreenPassRenderTarget& OutputSceneColor, const FScreenPassTexture& InputSceneColor);
 
