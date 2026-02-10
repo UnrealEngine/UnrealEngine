@@ -45,7 +45,6 @@ FRDGViewableResource::FRDGViewableResource(const TCHAR* InName, const ERDGViewab
 	, Type(InType)
 	, bExternal(0)
 	, bExtracted(0)
-	, bProduced(0)
 	, bTransient(0)
 	, bForceNonTransient(0)
 	, bSkipLastTransition(0)

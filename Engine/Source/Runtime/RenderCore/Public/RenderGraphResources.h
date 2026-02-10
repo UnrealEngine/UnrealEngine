@@ -375,9 +375,6 @@ protected:
 	/** Whether this is an extracted resource. */
 	uint8 bExtracted : 1;
 
-	/** Whether any sub-resource has been used for write by a pass. */
-	uint8 bProduced : 1;
-
 	/** Whether this resource is allocated through the transient resource allocator. */
 	uint8 bTransient : 1;
 
@@ -404,6 +401,9 @@ protected:
 #if RDG_ENABLE_DEBUG
 	uint8 bClobbered : 1;
 #endif
+
+	/** Whether any sub-resource has been used for write by a pass. Separate from the bitfield because it is assigned by the async setup queue. */
+	bool bProduced = false;
 
 	/** Whether this resource is allowed to be both transient and extracted. */
 	ETransientExtractionHint TransientExtractionHint;
