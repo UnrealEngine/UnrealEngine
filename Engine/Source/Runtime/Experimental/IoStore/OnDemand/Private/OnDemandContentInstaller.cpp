@@ -20,6 +20,7 @@
 #include "OnDemandInstallCache.h"
 #include "OnDemandIoStore.h"
 #include "OnDemandPackageStoreBackend.h"
+#include "Serialization/PackageStoreInternal.h"
 #include "Statistics.h"
 #include <atomic>
 
@@ -109,7 +110,33 @@ int32 SecondsToMillicseconds(double Seconds)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+static EPackageStoreEntryStatus GetPackageStoreEntry(
+	FPackageStore& PackageStore,
+	IOnDemandPackageStoreBackend& OnDemandPackageStore,
+	const FPackageId& PackageId,
+	FPackageStoreEntry& OutPackageStoreEntry,
+	bool& bOnDemand)
+{
+	EPackageStoreEntryStatus EntryStatus = EPackageStoreEntryStatus::Missing;
+	bOnDemand = false;
+
+	FPackageStoreInternal::IterateBackends(
+		PackageStore,
+		[&EntryStatus, &OutPackageStoreEntry, &bOnDemand, &OnDemandPackageStore, &PackageId](IPackageStoreBackend& Backend)
+		{
+			bOnDemand				= &OnDemandPackageStore == &Backend;
+			EntryStatus				= Backend.GetPackageStoreEntry(PackageId, NAME_None, OutPackageStoreEntry);
+			const bool bContinue	= EntryStatus == EPackageStoreEntryStatus::None || EntryStatus == EPackageStoreEntryStatus::Missing;
+
+			return bContinue;
+		});
+
+	return EntryStatus;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 void VisitPackageDependencies(
+	const TSharedPtr<IOnDemandPackageStoreBackend>& OnDemandPackageStore,
 	const TSet<FPackageId>& PackageIds, 
 	bool bIncludeSoftReferences, 
 	FPackageDependencyVisitor Visitor, 
@@ -154,10 +181,15 @@ void VisitPackageDependencies(
 		}
 
 		FPackageStoreEntry PackageStoreEntry;
-		TSharedPtr<IPackageStoreBackend> Backend;
-		const EPackageStoreEntryStatus EntryStatus = PackageStore.GetPackageStoreEntry(PackageId, NAME_None, PackageStoreEntry, &Backend);
+		bool bOnDemand = false;
+		const EPackageStoreEntryStatus EntryStatus = GetPackageStoreEntry(
+			PackageStore,
+			*OnDemandPackageStore,
+			PackageId,
+			PackageStoreEntry,
+			bOnDemand);
 
-		const bool bContinue = Visitor(PackageId, EntryStatus, PackageStoreEntry, Backend);
+		const bool bContinue = Visitor(PackageId, EntryStatus, PackageStoreEntry, bOnDemand);
 		if (bContinue == false)
 		{
 			break;
@@ -223,19 +255,20 @@ void ResolveChunksToInstall(
 	TSet<FPackageId> ResolvedPackageIds;
 	TSet<FIoChunkId> ShaderMapChunkIds;
 	VisitPackageDependencies(
+		OnDemandPackageStore,
 		PackageIds,
 		bIncludeSoftReferences,
 		[&ResolvedPackageIds, &ShaderMapChunkIds, &OutMissing, &OnDemandPackageStore](
 			FPackageId PackageId,
 			EPackageStoreEntryStatus EntryStatus,
 			const FPackageStoreEntry& PackageStoreEntry,
-			const TSharedPtr<IPackageStoreBackend>& Backend)
+			bool bOnDemand)
 			{
 				if (IsPackageStoreEntryMissing(EntryStatus))
 				{
 					OutMissing.Add(CreatePackageDataChunkId(PackageId));
 				}
-				else if (Backend.Get() == OnDemandPackageStore.Get())
+				else if (bOnDemand)
 				{
 					ResolvedPackageIds.Add(PackageId);
 					if (PackageStoreEntry.ShaderMapHashes.IsEmpty() == false)

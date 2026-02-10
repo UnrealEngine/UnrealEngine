@@ -48,10 +48,11 @@ using FPackageDependencyVisitor = TFunctionRef<
 	bool(FPackageId /*PackageId*/,
 		EPackageStoreEntryStatus /*EntryStatus*/,
 		const FPackageStoreEntry& /*PackageStoreEntry*/,
-		const TSharedPtr<IPackageStoreBackend>& /*Backend*/
+		bool /*bOnDemand*/
 	)>;
 
 void VisitPackageDependencies(
+	const TSharedPtr<IOnDemandPackageStoreBackend>& OnDemandPackageStore,
 	const TSet<FPackageId>& PackageIds, 
 	bool bIncludeSoftReferences, 
 	FPackageDependencyVisitor Visitor, 

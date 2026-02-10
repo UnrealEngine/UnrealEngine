@@ -856,44 +856,34 @@ FIoStatus FOnDemandIoStore::GetIsOnDemand(TConstArrayView<FOnDemandIsOnDemandArg
 		return Status;
 	}
 
-	auto PackageVisitor = [this, OutResults](
-		int32 ResultIndex,
-		FPackageId PackageId,
-		EPackageStoreEntryStatus EntryStatus,
-		const FPackageStoreEntry& PackageStoreEntry,
-		const TSharedPtr<IPackageStoreBackend>& Backend) -> bool
-	{
-		if (Backend == PackageStoreBackend)
-		{
-			OutResults[ResultIndex].bIsOnDemand = true;
-			return false; // Don't continue
-		}
-
-		return true; // continue
-	};
-
 	FPackageStoreReadScope ReadScope(FPackageStore::Get());
 
 	// TODO: Parallel for here? Is that safe?
 	for (int Index = 0; const FOnDemandIsOnDemandArgs& Args : InArgs)
 	{
-		OutResults[Index].bIsOnDemand = false;
+		FOnDemandIsOnDemandResult& Result = OutResults[Index++];
+		Result.bIsOnDemand = false;
 
 		const bool bIncludeSoftReferences = EnumHasAnyFlags(Args.Options, EOnDemandIsOnDemandOptions::IncludeSoftReferences);
-
-		VisitPackageDependencies(TSet<FPackageId>(Args.PackageIds), bIncludeSoftReferences,
-			[PackageVisitor, Index](
+		VisitPackageDependencies(
+			PackageStoreBackend,
+			TSet<FPackageId>(Args.PackageIds),
+			bIncludeSoftReferences,
+			[&Result](
 				FPackageId PackageId,
 				EPackageStoreEntryStatus EntryStatus,
 				const FPackageStoreEntry& PackageStoreEntry,
-				const TSharedPtr<IPackageStoreBackend>& Backend) 
+				bool bIsOnDemand) 
 			{
-				return PackageVisitor(Index, PackageId, EntryStatus, PackageStoreEntry, Backend);
+				if (bIsOnDemand)
+				{
+					Result.bIsOnDemand = true;
+					return false;
+				}
+				return true;
 			},
 			&ReadScope
 		);
-
-		++Index;
 	}
 
 	return EIoErrorCode::Ok;

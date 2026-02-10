@@ -222,6 +222,8 @@ public:
 	}
 };
 
+using FVisitPackageStoreBackend = TFunction<bool(IPackageStoreBackend&)>;
+
 /**
  * Stores information about available packages that can be loaded.
  */
@@ -234,8 +236,7 @@ public:
 	COREUOBJECT_API void Mount(TSharedRef<IPackageStoreBackend> Backend, int32 Priority = 0);
 
 	/* Returns the package store entry data with export info and imported packages for the specified package ID. */
-	COREUOBJECT_API EPackageStoreEntryStatus GetPackageStoreEntry(FPackageId PackageId, FName PackageName, 
-		FPackageStoreEntry& OutPackageStoreEntry, TSharedPtr<IPackageStoreBackend>* FoundBackend = nullptr);
+	COREUOBJECT_API EPackageStoreEntryStatus GetPackageStoreEntry(FPackageId PackageId, FName PackageName, FPackageStoreEntry& OutPackageStoreEntry);
 
 	/* Returns the redirected package ID and source package name for the specified package ID if it's being redirected. */
 	COREUOBJECT_API bool GetPackageRedirectInfo(FPackageId PackageId, FName& OutSourcePackageName, FPackageId& OutRedirectedToPackageId);
@@ -248,9 +249,12 @@ public:
 	COREUOBJECT_API bool HasAnyBackendsMounted() const;
 
 private:
+	friend class FPackageStoreInternal;
+	friend class FPackageStoreReadScope;
+
 	FPackageStore();
 
-	friend class FPackageStoreReadScope;
+	COREUOBJECT_API void IterateBackends(FVisitPackageStoreBackend&& Visit);
 
 	TSharedRef<FPackageStoreBackendContext> BackendContext;
 	

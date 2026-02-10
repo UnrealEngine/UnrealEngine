@@ -562,24 +562,16 @@ void FPackageStore::Mount(TSharedRef<IPackageStoreBackend> Backend, int32 Priori
 	Backend->OnMounted(BackendContext);
 }
 
-EPackageStoreEntryStatus FPackageStore::GetPackageStoreEntry(FPackageId PackageId, FName PackageName,
-	FPackageStoreEntry& OutPackageStoreEntry, TSharedPtr<IPackageStoreBackend>* FoundBackend /*= nullptr*/)
+EPackageStoreEntryStatus FPackageStore::GetPackageStoreEntry(FPackageId PackageId, FName PackageName, FPackageStoreEntry& OutPackageStoreEntry)
 {
 	check(ThreadReadCount);
 	for (const FBackendAndPriority& Backend : Backends)
 	{
 		EPackageStoreEntryStatus Status = Backend.Value->GetPackageStoreEntry(PackageId, PackageName, OutPackageStoreEntry);
-		const bool bContinueSearch = 
-			Status == EPackageStoreEntryStatus::None || 
-			Status == EPackageStoreEntryStatus::Missing;
+		const bool bContinueSearch = Status == EPackageStoreEntryStatus::None || Status == EPackageStoreEntryStatus::Missing;
 
 		if (!bContinueSearch)
 		{
-			if (FoundBackend)
-			{
-				*FoundBackend = Backend.Value;
-			}
-
 			checkSlow((Backend.Value->GetSupportedLoaders() & OutPackageStoreEntry.LoaderType));
 			return Status;
 		}
@@ -622,4 +614,18 @@ FPackageStoreBackendContext::FPendingEntriesAddedEvent& FPackageStore::OnPending
 bool FPackageStore::HasAnyBackendsMounted() const
 {
 	return !Backends.IsEmpty();
+}
+
+void FPackageStore::IterateBackends(FVisitPackageStoreBackend&& Visit)
+{
+	check(ThreadReadCount);
+	check(Visit != nullptr);
+
+	for (const FBackendAndPriority& Backend : Backends)
+	{
+		if (Visit(*Backend.Value) == false)
+		{
+			break;
+		}
+	}
 }
