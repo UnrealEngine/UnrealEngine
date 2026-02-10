@@ -3,8 +3,10 @@
 #include "PVGrowerAgeSenescenceSettings.h"
 #include "DataTypes/PVGrowthData.h"
 #include "Data/PCGBasePointData.h"
+#include "DataAssets/ProceduralVegetationGrowerPreset.h"
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "Implementations/PVGrower.h"
 
 #define LOCTEXT_NAMESPACE "PVGrowerAgeSenescenceSettings"
 
@@ -14,6 +16,14 @@ FText UPVGrowerAgeSenescenceSettings::GetDefaultNodeTitle() const
 	return LOCTEXT("NodeTitle", "Grower Age Senescence Settings"); 
 }
 #endif
+
+void UPVGrowerAgeSenescenceSettings::OnPresetChanged()
+{
+	if (Preset)
+	{
+		Params = Preset->GrowthParams.AgeSenescence;
+	}
+}
 
 FPCGDataTypeIdentifier UPVGrowerAgeSenescenceSettings::GetOutputPinTypeIdentifier() const
 {

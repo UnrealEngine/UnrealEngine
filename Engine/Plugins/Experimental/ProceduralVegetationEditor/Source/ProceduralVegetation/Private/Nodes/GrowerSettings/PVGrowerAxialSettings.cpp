@@ -1,10 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVGrowerAxialSettings.h"
-#include "DataTypes/PVGrowthData.h"
 #include "Data/PCGBasePointData.h"
+#include "DataAssets/ProceduralVegetationGrowerPreset.h"
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "Implementations/PVGrower.h"
 
 #define LOCTEXT_NAMESPACE "PVGrowerAxialSettings"
 
@@ -14,6 +15,14 @@ FText UPVGrowerAxialSettings::GetDefaultNodeTitle() const
 	return LOCTEXT("NodeTitle", "Grower Axial Settings"); 
 }
 #endif
+
+void UPVGrowerAxialSettings::OnPresetChanged()
+{
+	if (Preset)
+	{
+		Params = Preset->GrowthParams.AxialParams;
+	}
+}
 
 FPCGDataTypeIdentifier UPVGrowerAxialSettings::GetOutputPinTypeIdentifier() const
 {

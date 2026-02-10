@@ -6,6 +6,8 @@
 #include "PVFloatRamp.h"
 #include "PVGrowerParams.generated.h"
 
+struct FPVColliderParams;
+
 USTRUCT()
 struct FPVBranchingParams
 {
@@ -505,4 +507,100 @@ struct FPVGrowerPhyllotaxyWithTargets
 
 	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta = (ShowOnlyInnerProperties))
 	FPVGrowerPhyllotaxyParams Params;
+};
+
+UENUM()
+enum class EPVPresetTarget : uint8
+{
+	Trunk,
+	Branch
+};
+
+USTRUCT()
+struct FPVGrowerParams
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere , Category = "Basic" , meta=(UIMin=1.0f, UIMax=45.0f, PCG_Overridable))
+	uint32 GrowthCycles = 1;
+	
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVGrowerPhyllotaxyParams Phyllotaxy;
+
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta =(PCG_NotOverridable))
+	bool bBranchPhyllotaxySameAsTrunk = true;
+
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy" , meta = (EditCondition = "bBranchPhyllotaxySameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
+	FPVGrowerPhyllotaxyParams BranchPhyllotaxy;
+	
+	UPROPERTY(EditAnywhere , Category = "Phyllotaxy", meta =(PCG_NotOverridable))
+	bool bLeafPhyllotaxySameAsBranch = true;
+
+	UPROPERTY(EditAnywhere , Category = "Axial", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVAxialParams AxialParams;
+
+	UPROPERTY(EditAnywhere , Category = "Lateral", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVLateralParams LateralParams;
+	
+	UPROPERTY(EditAnywhere , Category = "Trunk Growth", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVTrunkGrowthParams TrunkGrowth;
+
+	UPROPERTY(EditAnywhere , Category = "Branching", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVBranchingParams Branching;
+
+	UPROPERTY(EditAnywhere , Category = "Branching", meta =(PCG_NotOverridable))
+	bool bBranchBranchingConditionSameAsTrunk = true;
+
+	UPROPERTY(EditAnywhere , Category = "Branching" , meta = (EditCondition = "bBranchBranchingConditionSameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
+	FPVBranchingParams BranchBranching;
+
+	UPROPERTY(EditAnywhere , Category = "Phototropism", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVPhototropismParams Phototropism;
+
+	UPROPERTY(EditAnywhere , Category = "Phototropism", meta =(PCG_NotOverridable))
+	bool bBranchPhototropismSameAsTrunk = true;
+
+	UPROPERTY(EditAnywhere , Category = "Phototropism" , meta = (EditCondition = "bBranchPhototropismSameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
+	FPVPhototropismParams BranchPhototropism;
+
+	UPROPERTY(EditAnywhere , Category = "Gravity", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVGrowerGravityParams GravityParams;
+
+	UPROPERTY(EditAnywhere, Category = "Leaf Growth", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVLeafGrowthParams LeafGrowth;
+
+	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVRandomAngleParams RandomAngle;
+
+	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta =(PCG_NotOverridable))
+	bool bBranchRandomAngleSameAsTrunk = true;
+
+	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta = (EditCondition = "bBranchRandomAngleSameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
+	FPVRandomAngleParams BranchRandomAngle;
+
+	UPROPERTY(EditAnywhere , Category = "Age Senescence", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVAgeSenescenceParams AgeSenescence;
+
+	UPROPERTY(EditAnywhere , Category = "Light Senescence", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	FPVLightSenescenceParams LightSenescence;
+
+	UPROPERTY()
+	FPVGuideParams GuideSettings;
+
+	UPROPERTY(EditAnywhere , Category = "Collider", meta =(PCG_NotOverridable))
+	TArray<FPVColliderParams> ColliderSettings; 
+
+	UPROPERTY(EditAnywhere , Category = "Basic", meta =(PCG_NotOverridable))
+	uint32 RandomSeed = 0;
+
+	void GetPhyllotaxy(FPVGrowerPhyllotaxyParams& OutPhyllotaxy, int Generation) const;
+
+	float GetPhyllotaxyAngle(const FPVGrowerPhyllotaxyParams& InPhyllotaxy) const;
+
+	void GetBranching(FPVBranchingParams& OutBranching, int Generation) const;
+
+	void GetPhototropism(FPVPhototropismParams& OutPhototropism, int Generation) const;
+
+	void GetRandomAngle(FPVRandomAngleParams& OutRandomAngle, int Generation) const;
 };

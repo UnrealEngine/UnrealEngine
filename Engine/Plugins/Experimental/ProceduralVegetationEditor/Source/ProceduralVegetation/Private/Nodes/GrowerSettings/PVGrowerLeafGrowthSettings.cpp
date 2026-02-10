@@ -4,9 +4,11 @@
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVGrowthData.h"
 #include "Data/PCGBasePointData.h"
+#include "DataAssets/ProceduralVegetationGrowerPreset.h"
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "Implementations/PVGrower.h"
 
 #define LOCTEXT_NAMESPACE "PVGrowerLeafGrowthSettings"
 
@@ -38,6 +40,16 @@ FPCGElementPtr UPVGrowerLeafGrowthSettings::CreateElement() const
 {
 	return MakeShared<FPVGrowerLeafGrowthElement>();
 }
+
+void UPVGrowerLeafGrowthSettings::OnPresetChanged()
+{
+	if (Preset)
+	{
+		Params = Preset->GrowthParams.LeafGrowth;
+	}
+}
+
+
 
 bool FPVGrowerLeafGrowthElement::ExecuteInternal(FPCGContext* InContext) const
 {

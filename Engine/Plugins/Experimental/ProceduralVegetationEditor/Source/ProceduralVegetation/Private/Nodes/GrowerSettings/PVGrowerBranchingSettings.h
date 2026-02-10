@@ -22,6 +22,11 @@ public:
 protected:
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
 	virtual FPCGElementPtr CreateElement() const override;
+	virtual void OnPresetChanged() override;
+#if WITH_EDITOR
+	virtual bool ShowPresetPickFrom() override { return HasValidPreset(); }
+#endif
+
 public:
 	UPROPERTY(EditAnywhere, Category="BranchingSettings", meta=(ShowOnlyInnerProperties, PCG_Overridable))
 	FPVGrowerBranchingWithTargets ParamsWithTargets;

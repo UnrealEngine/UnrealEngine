@@ -8,6 +8,8 @@
 #include "Implementations/PVGrower.h"
 #include "PVGrowerSettings.generated.h"
 
+class UProceduralVegetationGrowerPreset;
+
 UCLASS(BlueprintType, ClassGroup = (Procedural))
 class UPVGrowerSettings : public UPVBaseSettings
 {
@@ -31,7 +33,21 @@ protected:
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
 public:
+
+	UPROPERTY(EditAnywhere, Category = Preset)
+	TObjectPtr<UProceduralVegetationGrowerPreset> Preset;
+
+	UFUNCTION(CallInEditor, Category = Preset, meta = (DisplayName = "Save to preset"))
+	void SaveToPreset() const;
+
+	UFUNCTION(CallInEditor, Category = Preset, meta = (DisplayName = "Apply to selected preset"))
+	void ApplyToSelectedPreset() const;
+	
 	UPROPERTY(EditAnywhere, Category = Settings, meta=( ShowOnlyInnerProperties, PCG_Overridable))
 	FPVGrowerParams GrowerParams;
 };

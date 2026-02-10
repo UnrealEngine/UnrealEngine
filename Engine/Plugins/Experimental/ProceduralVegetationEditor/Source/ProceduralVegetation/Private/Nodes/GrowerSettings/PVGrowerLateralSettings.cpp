@@ -3,8 +3,10 @@
 #include "PVGrowerLateralSettings.h"
 #include "DataTypes/PVGrowthData.h"
 #include "Data/PCGBasePointData.h"
+#include "DataAssets/ProceduralVegetationGrowerPreset.h"
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "Implementations/PVGrower.h"
 
 #define LOCTEXT_NAMESPACE "PVGrowerLateralSettings"
 
@@ -15,6 +17,13 @@ FText UPVGrowerLateralSettings::GetDefaultNodeTitle() const
 }
 #endif
 
+void UPVGrowerLateralSettings::OnPresetChanged()
+{
+	if (Preset)
+	{
+		Params = Preset->GrowthParams.LateralParams;
+	}
+}
 FPCGDataTypeIdentifier UPVGrowerLateralSettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerLateral::AsId() };

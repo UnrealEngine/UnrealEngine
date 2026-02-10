@@ -2,14 +2,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PVGrowerBaseSettings.h"
 #include "DataTypes/PVGrowerParams.h"
-#include "Nodes/PVBaseSettings.h"
 #include "Implementations/PVGravity.h"
 #include "PVGrowerLeafGrowthSettings.generated.h"
 
 
 UCLASS(BlueprintType, ClassGroup = (Procedural))
-class UPVGrowerLeafGrowthSettings : public UPVBaseSettings
+class UPVGrowerLeafGrowthSettings : public UPVGrowerBaseSettings
 {
 	GENERATED_BODY()
 
@@ -26,8 +26,8 @@ public:
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
-
 	virtual FPCGElementPtr CreateElement() const override;
+	virtual void OnPresetChanged() override;
 
 public:
 

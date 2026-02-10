@@ -22,7 +22,11 @@ public:
 protected:
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
 	virtual FPCGElementPtr CreateElement() const override;
-
+	virtual void OnPresetChanged() override;
+#if WITH_EDITOR
+	virtual bool ShowPresetPickFrom() override { return Preset != nullptr; }
+#endif
+	
 public:
 
 	UPROPERTY(EditAnywhere, Category="PhototropismSettings", meta=(ShowOnlyInnerProperties, PCG_Overridable))

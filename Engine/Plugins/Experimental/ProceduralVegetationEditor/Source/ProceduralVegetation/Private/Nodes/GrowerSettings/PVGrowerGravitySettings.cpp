@@ -3,8 +3,10 @@
 #include "PVGrowerGravitySettings.h"
 #include "DataTypes/PVGrowthData.h"
 #include "Data/PCGBasePointData.h"
+#include "DataAssets/ProceduralVegetationGrowerPreset.h"
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "Implementations/PVGrower.h"
 
 #define LOCTEXT_NAMESPACE "PVGrowerGravitySettings"
 
@@ -14,6 +16,14 @@ FText UPVGrowerGravitySettings::GetDefaultNodeTitle() const
 	return LOCTEXT("NodeTitle", "Grower Gravity Settings"); 
 }
 #endif
+
+void UPVGrowerGravitySettings::OnPresetChanged()
+{
+	if (Preset)
+	{
+		Params = Preset->GrowthParams.GravityParams;
+	}
+}
 
 FPCGDataTypeIdentifier UPVGrowerGravitySettings::GetOutputPinTypeIdentifier() const
 {

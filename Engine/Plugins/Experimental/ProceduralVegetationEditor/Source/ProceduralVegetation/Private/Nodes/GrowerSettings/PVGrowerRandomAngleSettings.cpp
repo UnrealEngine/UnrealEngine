@@ -3,8 +3,10 @@
 #include "PVGrowerRandomAngleSettings.h"
 #include "DataTypes/PVGrowthData.h"
 #include "Data/PCGBasePointData.h"
+#include "DataAssets/ProceduralVegetationGrowerPreset.h"
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "Implementations/PVGrower.h"
 
 #define LOCTEXT_NAMESPACE "PVGrowerRandomAngleSettings"
 
@@ -28,6 +30,21 @@ FPCGDataTypeIdentifier UPVGrowerRandomAngleSettings::GetOutputPinTypeIdentifier(
 FPCGElementPtr UPVGrowerRandomAngleSettings::CreateElement() const
 {
 	return MakeShared<FPVGrowerAngleElement>();
+}
+
+void UPVGrowerRandomAngleSettings::OnPresetChanged()
+{
+	if (Preset)
+	{
+		if (PickFrom == EPVPresetTarget::Trunk)
+		{
+			Preset->GrowthParams.GetRandomAngle(ParamsWithTargets.Params, 1);
+		}
+		else if (PickFrom == EPVPresetTarget::Branch)
+		{
+			Preset->GrowthParams.GetRandomAngle(ParamsWithTargets.Params, 2);
+		}
+	}
 }
 
 bool FPVGrowerAngleElement::ExecuteInternal(FPCGContext* InContext) const

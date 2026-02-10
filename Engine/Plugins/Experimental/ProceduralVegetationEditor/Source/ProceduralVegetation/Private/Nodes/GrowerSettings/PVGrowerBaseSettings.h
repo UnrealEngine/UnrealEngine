@@ -5,6 +5,10 @@
 #include "Nodes/PVBaseSettings.h"
 #include "PVGrowerBaseSettings.generated.h"
 
+class UProceduralVegetationGrowerPreset;
+
+enum class EPVPresetTarget : uint8;
+
 UCLASS(BlueprintType, Abstract, ClassGroup = (Procedural))
 class UPVGrowerBaseSettings : public UPVBaseSettings
 {
@@ -20,4 +24,22 @@ public:
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
+
+#if WITH_EDITOR
+	
+	UFUNCTION()
+	virtual bool ShowPresetPickFrom() { return false; }
+
+	virtual bool HasValidPreset() const { return Preset != nullptr; }
+	
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
+	virtual void OnPresetChanged() PURE_VIRTUAL(UPVGrowerBaseSettings::OnPresetChanged, );
+	
+	UPROPERTY(EditAnywhere, Category = Preset)
+	TObjectPtr<UProceduralVegetationGrowerPreset> Preset;
+
+	UPROPERTY(EditAnywhere, Category = Preset, meta=(EditCondition = "ShowPresetPickFrom()", EditConditionHides))
+	EPVPresetTarget PickFrom;
 };

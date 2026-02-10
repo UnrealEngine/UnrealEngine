@@ -6,7 +6,6 @@
 #include "DataTypes/PVGrowerParams.h"
 #include "PVGrowerPhyllotaxySettings.generated.h"
 
-
 UCLASS(BlueprintType, ClassGroup = (Procedural))
 class UPVGrowerPhyllotaxySettings : public UPVGrowerBaseSettings
 {
@@ -23,6 +22,11 @@ public:
 protected:
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
 	virtual FPCGElementPtr CreateElement() const override;
+	virtual void OnPresetChanged() override;
+#if WITH_EDITOR
+	virtual bool ShowPresetPickFrom() override { return HasValidPreset(); }
+#endif
+
 public:
 	UPROPERTY(EditAnywhere, Category="PhyllotaxySettings", meta=(ShowOnlyInnerProperties, PCG_Overridable))
 	FPVGrowerPhyllotaxyWithTargets ParamsWithTargets;

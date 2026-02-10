@@ -20,6 +20,7 @@ public:
 protected:
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
 	virtual FPCGElementPtr CreateElement() const override;
+	virtual void OnPresetChanged() override;
 
 public:
 

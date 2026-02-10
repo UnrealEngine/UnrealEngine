@@ -1,10 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVGrowerTrunkGrowthSettings.h"
-#include "DataTypes/PVGrowthData.h"
 #include "Data/PCGBasePointData.h"
+#include "DataAssets/ProceduralVegetationGrowerPreset.h"
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "Implementations/PVGrower.h"
 
 #define LOCTEXT_NAMESPACE "PVGrowerTrunkGrowthSettings"
 
@@ -15,6 +16,14 @@ FText UPVGrowerTrunkGrowthSettings::GetDefaultNodeTitle() const
 }
 #endif
 
+void UPVGrowerTrunkGrowthSettings::OnPresetChanged()
+{
+	if (Preset)
+	{
+		Params = Preset->GrowthParams.TrunkGrowth;
+	}
+}
+
 FPCGDataTypeIdentifier UPVGrowerTrunkGrowthSettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoGrowerTrunkGrowth::AsId() };
@@ -24,6 +33,8 @@ FPCGElementPtr UPVGrowerTrunkGrowthSettings::CreateElement() const
 {
 	return MakeShared<FPVGrowerTrunkGrowthElement>();
 }
+
+
 
 bool FPVGrowerTrunkGrowthElement::ExecuteInternal(FPCGContext* InContext) const
 {

@@ -2,11 +2,13 @@
 
 #include "PVGrowerSettings.h"
 
+#include "PCGAssetExporterUtils.h"
 #include "ProceduralVegetationModule.h"
 #include "GrowerSettings/PVGrowerPhyllotaxySettings.h"
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVGrowthData.h"
 #include "Data/PCGBasePointData.h"
+#include "DataAssets/ProceduralVegetationGrowerPreset.h"
 #include "DataTypes/PVGrowerSettingsData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Implementations/PVSeedGenerator.h"
@@ -55,6 +57,21 @@ TMap<UObject*, FTransform> UPVGrowerSettings::GetViewportObjects() const
 
 	return ViewportObjects;
 }
+
+void UPVGrowerSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PropertyChangedEvent.Property
+		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPVGrowerSettings, Preset))
+	{
+		if (Preset)
+		{
+			GrowerParams = Preset->GrowthParams;
+		}
+	}
+	
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
 #endif
 
 TArray<FPCGPinProperties> UPVGrowerSettings::InputPinProperties() const
@@ -123,6 +140,31 @@ FPCGDataTypeIdentifier UPVGrowerSettings::GetOutputPinTypeIdentifier() const
 FPCGElementPtr UPVGrowerSettings::CreateElement() const
 {
 	return MakeShared<FPVGrowerElement>();
+}
+
+void UPVGrowerSettings::SaveToPreset() const
+{
+	FPCGAssetExporterParameters ExportParams;
+	ExportParams.bOpenSaveDialog = true;
+	
+	UPCGAssetExporterUtils::CreateAsset<UProceduralVegetationGrowerPreset>(ExportParams, [this](const FString&, UObject* Asset)
+	{
+		if (UProceduralVegetationGrowerPreset* GrowerPreset = Cast<UProceduralVegetationGrowerPreset>(Asset))
+		{
+			GrowerPreset->GrowthParams = GrowerParams;	
+		}
+
+		return true;
+		
+	}, nullptr);
+}
+
+void UPVGrowerSettings::ApplyToSelectedPreset() const
+{
+	if (Preset)
+	{
+		Preset->GrowthParams = GrowerParams;
+	}
 }
 
 bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
