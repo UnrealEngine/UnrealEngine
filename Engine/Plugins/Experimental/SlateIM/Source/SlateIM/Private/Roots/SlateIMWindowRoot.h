@@ -4,6 +4,7 @@
 
 #include "ISlateIMRoot.h"
 
+class SDockTab;
 class SImWrapper;
 class SWindow;
 
@@ -22,9 +23,11 @@ public:
 	void UpdateWindow(const FStringView& Title);
 
 	TSharedPtr<SWindow> GetWindow() const;
+
+	TSharedRef<SDockTab> GetRootTab() const;
 	
 private:
 	TWeakPtr<SWindow> RootWindow;
 	TSharedPtr<SImWrapper> WindowRootWidget;
-
+	TSharedRef<SDockTab> RootTab;
 };

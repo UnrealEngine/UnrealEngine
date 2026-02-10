@@ -3,6 +3,7 @@
 
 #include "SImTabGroup.h"
 
+#include "Framework/Docking/TabManager.h"
 #include "Misc/SlateIMManager.h"
 #include "Roots/SlateIMWindowRoot.h"
 #include "SImTab.h"
@@ -137,9 +138,25 @@ void SImTabGroup::PrivateRegisterAttributes(FSlateAttributeInitializer&)
 void SImTabGroup::Construct(const FArguments& InArgs)
 {
 	TabGroupId = InArgs._TabGroupId;
-	const TSharedPtr<SDockTab> ParentTab = SlateIM::FSlateIMManager::Get().FindMostRecentContainer<SImTab>();
-	TabManager = FGlobalTabmanager::Get()->NewTabManager(ParentTab.IsValid() ? ParentTab.ToSharedRef() : SNew(SDockTab));
-	const TSharedRef<FTabManager::FArea> PrimaryArea = FTabManager::NewPrimaryArea();
+	
+	if (TSharedPtr<SDockTab> ParentTab = SlateIM::FSlateIMManager::Get().FindMostRecentContainer<SImTab>())
+	{
+		TabManager = FGlobalTabmanager::Get()->NewTabManager(ParentTab.ToSharedRef());
+	}
+	else if (SlateIM::FSlateIMManager::Get().HasCurrentRoot()
+		&& SlateIM::FSlateIMManager::Get().GetCurrentRoot().RootWidget.IsValid()
+		&& SlateIM::FSlateIMManager::Get().GetCurrentRoot().RootWidget->IsA<FSlateIMWindowRoot>())
+	{
+		TSharedRef<FSlateIMWindowRoot> WindowRoot = StaticCastSharedPtr<FSlateIMWindowRoot>(SlateIM::FSlateIMManager::Get().GetCurrentRoot().RootWidget).ToSharedRef();
+		TabManager = FGlobalTabmanager::Get()->NewTabManager(WindowRoot->GetRootTab());
+	}
+	else
+	{
+		ensureAlwaysMsgf(false, TEXT("Missing root widget when creating a tab. Are you missing a Begin Root?"));
+		return;
+	}
+
+	const TSharedRef<FTabManager::FArea> PrimaryArea = TabManager->NewPrimaryArea();
 	WorkingLayoutNodeStack.Emplace(FImTabLayoutNode{ PrimaryArea });
 	TabLayout = FTabManager::NewLayout(TabGroupId)->AddArea(PrimaryArea);
 }
