@@ -147,7 +147,7 @@ CORE_API int32 GWorkStealingQueueRetryLimit = -1;
 static FAutoConsoleVariableRef WorkStealingQueueRetryLimitCVar(
 	TEXT("TaskGraph.WorkStealingQueue.RetryLimit"),
 	GWorkStealingQueueRetryLimit,
-	TEXT("The maximum number of times a work-stealing attempt can see a free/taken slot before yielding"),
+	TEXT("The maximum number of times (-1 = practically infinite) that a work-stealing attempt can fail due to a taken slot before it is forced to yield"),
 	ECVF_Default);
 #endif
 
