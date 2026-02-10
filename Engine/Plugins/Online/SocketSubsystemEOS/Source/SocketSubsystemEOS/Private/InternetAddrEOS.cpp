@@ -77,10 +77,10 @@ void FInternetAddrEOS::SetIp(const TCHAR* InAddr, bool& bIsValid)
 #if WITH_EOS_P2P
 	ProductUserId = EOS_ProductUserId_FromString(TCHAR_TO_UTF8(*UrlParts[1]));
 	if (EOS_ProductUserId_IsValid(ProductUserId) == EOS_FALSE)
-#endif
 	{
 		return;
 	}
+#endif
 
 	bIsValid = true;
 }
