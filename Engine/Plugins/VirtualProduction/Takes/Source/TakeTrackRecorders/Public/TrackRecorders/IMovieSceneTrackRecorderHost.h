@@ -195,5 +195,5 @@ public:
 	/** 
 	 * If the given actor is possessable.
 	 */
-	virtual bool IsOtherActorPossessable(AActor* InActor) const = 0;
+	virtual bool IsOtherActorPossessable(AActor* InActor) const { return false; }
 };
