@@ -85,7 +85,7 @@ namespace uba
 		{
 			if (fileName.Contains(TCV("\\vctip_")))
 				return true;
-			if (fileName.Contains(systemTemp))
+			if (fileName.Contains(systemTemp) && !fileName.EndsWith(TCV(".pgd"))) // pgd is copied into temp folder and detoured CopyFileExW is missing implementation to copy to memory
 				return true;
 			return Super::KeepInMemory(fileName, systemTemp, isRunningRemote, isWrite);
 		}
@@ -843,6 +843,7 @@ namespace uba
 			{ ApplicationHash(TC("include-what-you-use.exe")),	new ApplicationRulesIWYU() },
 			{ ApplicationHash(TC("ubatestapp.exe")),			new ApplicationRulesUbaTestApp() },
 			{ ApplicationHash(TC("pgocvt.exe")),				new ApplicationRulesLinkExe() },
+			{ ApplicationHash(TC("pgomgr.exe")),				new ApplicationRulesVcLink() },
 			{ ApplicationHash(TC("icx.exe")),					new ApplicationRulesIcxExe() },
 			//{ L"MSBuild.dll"),				new ApplicationRules() },
 			//{ L"BreakpadSymbolEncoder.exe"),	new ApplicationRulesClang() },
