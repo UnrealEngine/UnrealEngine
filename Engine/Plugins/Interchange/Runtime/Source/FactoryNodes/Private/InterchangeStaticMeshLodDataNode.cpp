@@ -8,6 +8,40 @@ namespace UE
 {
 	namespace Interchange
 	{
+		const FAttributeKey& FStaticMeshNodeLodDataStaticData::GetLODMeshDataArrayBaseKey()
+		{
+			static FAttributeKey MeshUids_BaseKey(TEXT("__LODMeshDataArray__Key"));
+			return MeshUids_BaseKey;
+		}
+
+		const FAttributeKey& FStaticMeshNodeLodDataStaticData::GetBoxCollisionMeshDataArrayBaseKey()
+		{
+			static FAttributeKey MeshUids_BaseKey(TEXT("__BoxCollisionMeshDataArray__Key"));
+			return MeshUids_BaseKey;
+		}
+
+		const FAttributeKey& FStaticMeshNodeLodDataStaticData::GetCapsuleCollisionMeshDataArrayBaseKey()
+		{
+			static FAttributeKey MeshUids_BaseKey(TEXT("__CapsuleCollisionMeshDataArray__Key"));
+			return MeshUids_BaseKey;
+		}
+
+		const FAttributeKey& FStaticMeshNodeLodDataStaticData::GetSphereCollisionMeshDataArrayBaseKey()
+		{
+			static FAttributeKey MeshUids_BaseKey(TEXT("__SphereCollisionMeshDataArray__Key"));
+			return MeshUids_BaseKey;
+		}
+
+		const FAttributeKey& FStaticMeshNodeLodDataStaticData::GetConvexCollisionMeshDataArrayBaseKey()
+		{
+			static FAttributeKey MeshUids_BaseKey(TEXT("__ConvexCollisionMeshDataArray__Key"));
+			return MeshUids_BaseKey;
+		}
+
+
+		/*
+		* Deprecated functions:
+		*/
 		const FAttributeKey& FStaticMeshNodeLodDataStaticData::GetMeshUidsBaseKey()
 		{
 			static FAttributeKey MeshUids_BaseKey(TEXT("__MeshUids__Key"));
@@ -46,11 +80,19 @@ UInterchangeStaticMeshLodDataNode::UInterchangeStaticMeshLodDataNode()
 {
 	using namespace UE::Interchange;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MeshUids.Initialize(Attributes, FStaticMeshNodeLodDataStaticData::GetMeshUidsBaseKey().ToString());
 	BoxCollisionMeshUids.Initialize(Attributes.ToSharedRef(), FStaticMeshNodeLodDataStaticData::GetBoxCollisionMeshUidsBaseKey().ToString());
 	CapsuleCollisionMeshUids.Initialize(Attributes.ToSharedRef(), FStaticMeshNodeLodDataStaticData::GetCapsuleCollisionMeshUidsBaseKey().ToString());
 	SphereCollisionMeshUids.Initialize(Attributes.ToSharedRef(), FStaticMeshNodeLodDataStaticData::GetSphereCollisionMeshUidsBaseKey().ToString());
 	ConvexCollisionMeshUids.Initialize(Attributes.ToSharedRef(), FStaticMeshNodeLodDataStaticData::GetConvexCollisionMeshUidsBaseKey().ToString());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	LODMeshDataArray.Initialize(Attributes, FStaticMeshNodeLodDataStaticData::GetLODMeshDataArrayBaseKey().ToString());
+	BoxCollisionMeshDataArray.Initialize(Attributes, FStaticMeshNodeLodDataStaticData::GetBoxCollisionMeshDataArrayBaseKey().ToString());
+	CapsuleCollisionMeshDataArray.Initialize(Attributes, FStaticMeshNodeLodDataStaticData::GetCapsuleCollisionMeshDataArrayBaseKey().ToString());
+	SphereCollisionMeshDataArray.Initialize(Attributes, FStaticMeshNodeLodDataStaticData::GetSphereCollisionMeshDataArrayBaseKey().ToString());
+	ConvexCollisionMeshDataArray.Initialize(Attributes, FStaticMeshNodeLodDataStaticData::GetConvexCollisionMeshDataArrayBaseKey().ToString());
 }
 
 /**
@@ -68,12 +110,12 @@ FString UInterchangeStaticMeshLodDataNode::GetKeyDisplayName(const UE::Interchan
 {
 	FString KeyDisplayName = NodeAttributeKey.ToString();
 	const FString NodeAttributeKeyString = KeyDisplayName;
-	if (NodeAttributeKey == UE::Interchange::FStaticMeshNodeLodDataStaticData::GetMeshUidsBaseKey())
+	if (NodeAttributeKey == UE::Interchange::FStaticMeshNodeLodDataStaticData::GetLODMeshDataArrayBaseKey())
 	{
 		KeyDisplayName = TEXT("Mesh count");
 		return KeyDisplayName;
 	}
-	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetMeshUidsBaseKey().ToString()))
+	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetLODMeshDataArrayBaseKey().ToString()))
 	{
 		KeyDisplayName = TEXT("Mesh index ");
 		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
@@ -84,12 +126,12 @@ FString UInterchangeStaticMeshLodDataNode::GetKeyDisplayName(const UE::Interchan
 		}
 		return KeyDisplayName;
 	}
-	else if (NodeAttributeKey == UE::Interchange::FStaticMeshNodeLodDataStaticData::GetBoxCollisionMeshUidsBaseKey())
+	else if (NodeAttributeKey == UE::Interchange::FStaticMeshNodeLodDataStaticData::GetBoxCollisionMeshDataArrayBaseKey())
 	{
 		KeyDisplayName = TEXT("Box collision count");
 		return KeyDisplayName;
 	}
-	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetBoxCollisionMeshUidsBaseKey().ToString()))
+	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetBoxCollisionMeshDataArrayBaseKey().ToString()))
 	{
 		KeyDisplayName = TEXT("Box collision index ");
 		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
@@ -100,12 +142,12 @@ FString UInterchangeStaticMeshLodDataNode::GetKeyDisplayName(const UE::Interchan
 		}
 		return KeyDisplayName;
 	}
-	else if (NodeAttributeKey == UE::Interchange::FStaticMeshNodeLodDataStaticData::GetCapsuleCollisionMeshUidsBaseKey())
+	else if (NodeAttributeKey == UE::Interchange::FStaticMeshNodeLodDataStaticData::GetCapsuleCollisionMeshDataArrayBaseKey())
 	{
 		KeyDisplayName = TEXT("Capsule collision count");
 		return KeyDisplayName;
 	}
-	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetCapsuleCollisionMeshUidsBaseKey().ToString()))
+	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetCapsuleCollisionMeshDataArrayBaseKey().ToString()))
 	{
 		KeyDisplayName = TEXT("Capsule collision index ");
 		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
@@ -116,12 +158,12 @@ FString UInterchangeStaticMeshLodDataNode::GetKeyDisplayName(const UE::Interchan
 		}
 		return KeyDisplayName;
 	}
-	else if (NodeAttributeKey == UE::Interchange::FStaticMeshNodeLodDataStaticData::GetSphereCollisionMeshUidsBaseKey())
+	else if (NodeAttributeKey == UE::Interchange::FStaticMeshNodeLodDataStaticData::GetSphereCollisionMeshDataArrayBaseKey())
 	{
 		KeyDisplayName = TEXT("Sphere collision count");
 		return KeyDisplayName;
 	}
-	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetSphereCollisionMeshUidsBaseKey().ToString()))
+	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetSphereCollisionMeshDataArrayBaseKey().ToString()))
 	{
 		KeyDisplayName = TEXT("Sphere collision index ");
 		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
@@ -132,12 +174,12 @@ FString UInterchangeStaticMeshLodDataNode::GetKeyDisplayName(const UE::Interchan
 		}
 		return KeyDisplayName;
 	}
-	else if (NodeAttributeKey == UE::Interchange::FStaticMeshNodeLodDataStaticData::GetConvexCollisionMeshUidsBaseKey())
+	else if (NodeAttributeKey == UE::Interchange::FStaticMeshNodeLodDataStaticData::GetConvexCollisionMeshDataArrayBaseKey())
 	{
 		KeyDisplayName = TEXT("Convex collision count");
 		return KeyDisplayName;
 	}
-	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetConvexCollisionMeshUidsBaseKey().ToString()))
+	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetConvexCollisionMeshDataArrayBaseKey().ToString()))
 	{
 		KeyDisplayName = TEXT("Convex collision index ");
 		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
@@ -164,23 +206,23 @@ FString UInterchangeStaticMeshLodDataNode::GetKeyDisplayName(const UE::Interchan
 
 FString UInterchangeStaticMeshLodDataNode::GetAttributeCategory(const UE::Interchange::FAttributeKey& NodeAttributeKey) const
 {
-	if (NodeAttributeKey.ToString().StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetMeshUidsBaseKey().ToString()))
+	if (NodeAttributeKey.ToString().StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetLODMeshDataArrayBaseKey().ToString()))
 	{
 		return FString(TEXT("Meshes"));
 	}
-	else if (NodeAttributeKey.ToString().StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetBoxCollisionMeshUidsBaseKey().ToString()))
+	else if (NodeAttributeKey.ToString().StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetBoxCollisionMeshDataArrayBaseKey().ToString()))
 	{
 		return FString(TEXT("Box Collisions"));
 	}
-	else if (NodeAttributeKey.ToString().StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetCapsuleCollisionMeshUidsBaseKey().ToString()))
+	else if (NodeAttributeKey.ToString().StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetCapsuleCollisionMeshDataArrayBaseKey().ToString()))
 	{
 		return FString(TEXT("Capsule Collisions"));
 	}
-	else if (NodeAttributeKey.ToString().StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetSphereCollisionMeshUidsBaseKey().ToString()))
+	else if (NodeAttributeKey.ToString().StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetSphereCollisionMeshDataArrayBaseKey().ToString()))
 	{
 		return FString(TEXT("Sphere Collisions"));
 	}
-	else if (NodeAttributeKey.ToString().StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetConvexCollisionMeshUidsBaseKey().ToString()))
+	else if (NodeAttributeKey.ToString().StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetConvexCollisionMeshDataArrayBaseKey().ToString()))
 	{
 		return FString(TEXT("Convex Collisions"));
 	}
@@ -189,29 +231,69 @@ FString UInterchangeStaticMeshLodDataNode::GetAttributeCategory(const UE::Interc
 
 #endif //WITH_EDITOR
 
+int32 UInterchangeStaticMeshLodDataNode::GetLODMeshDataArrayCount() const
+{
+	return LODMeshDataArray.GetCount();
+}
+
+void UInterchangeStaticMeshLodDataNode::GetLODMeshDataArray(TArray<FInterchangeLODMeshData>& OutLODMeshDataArray) const
+{
+	LODMeshDataArray.GetItems(OutLODMeshDataArray);
+}
+
+bool UInterchangeStaticMeshLodDataNode::AddLODMeshData(const FInterchangeLODMeshData& LODMeshData)
+{
+	return LODMeshDataArray.AddItem(LODMeshData);
+}
+
+void UInterchangeStaticMeshLodDataNode::RemoveMeshUid(const FString& MeshUid)
+{
+	TArray<FInterchangeLODMeshData> LODMeshDataArrayArray;
+	LODMeshDataArray.GetItems(LODMeshDataArrayArray);
+	LODMeshDataArray.RemoveAllItems();
+
+	for (const FInterchangeLODMeshData& LODMeshData : LODMeshDataArrayArray)
+	{
+		if (LODMeshData.MeshUid != MeshUid)
+		{
+			LODMeshDataArray.AddItem(LODMeshData);
+		}
+	}
+}
+
+bool UInterchangeStaticMeshLodDataNode::RemoveAllLODMeshData()
+{
+	return LODMeshDataArray.RemoveAllItems();
+}
+
+
+/*
+* Deprecated functions:
+*/
+
 int32 UInterchangeStaticMeshLodDataNode::GetMeshUidsCount() const
 {
-	return MeshUids.GetCount();
+	return LODMeshDataArray.GetCount();
 }
-
-void UInterchangeStaticMeshLodDataNode::GetMeshUids(TArray<FString>& OutMeshNames) const
+void UInterchangeStaticMeshLodDataNode::GetMeshUids(TArray<FString>& OutMeshUids) const
 {
-	MeshUids.GetItems(OutMeshNames);
-}
+	TArray<FInterchangeLODMeshData> LODMeshDataArrayArray;
+	LODMeshDataArray.GetItems(LODMeshDataArrayArray);
 
-bool UInterchangeStaticMeshLodDataNode::AddMeshUid(const FString& MeshName)
+	OutMeshUids.Empty();
+	OutMeshUids.Reserve(LODMeshDataArrayArray.Num());
+	for (const FInterchangeLODMeshData& Pair : LODMeshDataArrayArray)
+	{
+		OutMeshUids.Add(Pair.MeshUid);
+	}
+}
+bool UInterchangeStaticMeshLodDataNode::AddMeshUid(const FString& MeshUid)
 {
-	return MeshUids.AddItem(MeshName);
+	return AddLODMeshData(FInterchangeLODMeshData(MeshUid, FTransform::Identity));
 }
-
-bool UInterchangeStaticMeshLodDataNode::RemoveMeshUid(const FString& MeshName)
-{
-	return MeshUids.RemoveItem(MeshName);
-}
-
 bool UInterchangeStaticMeshLodDataNode::RemoveAllMeshes()
 {
-	return MeshUids.RemoveAllItems();
+	return LODMeshDataArray.RemoveAllItems();
 }
 
 int32 UInterchangeStaticMeshLodDataNode::GetBoxCollisionMeshUidsCount() const
@@ -227,7 +309,9 @@ TMap<FString, FString> UInterchangeStaticMeshLodDataNode::GetBoxCollisionMeshMap
 // Deprecated
 void UInterchangeStaticMeshLodDataNode::GetBoxCollisionMeshUids(TArray<FString>& OutColliderUids) const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TMap<FString, FString> Map = GetBoxCollisionMeshMap();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	Map.GetKeys(OutColliderUids);
 }
 
@@ -253,7 +337,9 @@ bool UInterchangeStaticMeshLodDataNode::RemoveBoxCollisionMeshUid(const FString&
 
 bool UInterchangeStaticMeshLodDataNode::RemoveAllBoxCollisionMeshes()
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bool bHadItems = GetBoxCollisionMeshUidsCount() > 0;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	BoxCollisionMeshUids.Empty();
 	return bHadItems;
 }
@@ -271,7 +357,9 @@ TMap<FString, FString> UInterchangeStaticMeshLodDataNode::GetCapsuleCollisionMes
 // Deprecated
 void UInterchangeStaticMeshLodDataNode::GetCapsuleCollisionMeshUids(TArray<FString>& OutColliderUids) const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TMap<FString, FString> Map = GetCapsuleCollisionMeshMap();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	Map.GetKeys(OutColliderUids);
 }
 
@@ -297,7 +385,9 @@ bool UInterchangeStaticMeshLodDataNode::RemoveCapsuleCollisionMeshUid(const FStr
 
 bool UInterchangeStaticMeshLodDataNode::RemoveAllCapsuleCollisionMeshes()
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bool bHadItems = GetCapsuleCollisionMeshUidsCount() > 0;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	CapsuleCollisionMeshUids.Empty();
 	return bHadItems;
 }
@@ -315,7 +405,9 @@ TMap<FString, FString> UInterchangeStaticMeshLodDataNode::GetSphereCollisionMesh
 // Deprecated
 void UInterchangeStaticMeshLodDataNode::GetSphereCollisionMeshUids(TArray<FString>& OutColliderUids) const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TMap<FString, FString> Map = GetSphereCollisionMeshMap();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	Map.GetKeys(OutColliderUids);
 }
 
@@ -341,7 +433,9 @@ bool UInterchangeStaticMeshLodDataNode::RemoveSphereCollisionMeshUid(const FStri
 
 bool UInterchangeStaticMeshLodDataNode::RemoveAllSphereCollisionMeshes()
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bool bHadItems = GetSphereCollisionMeshUidsCount() > 0;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	SphereCollisionMeshUids.Empty();
 	return bHadItems;
 }
@@ -359,7 +453,9 @@ TMap<FString, FString> UInterchangeStaticMeshLodDataNode::GetConvexCollisionMesh
 // Deprecated
 void UInterchangeStaticMeshLodDataNode::GetConvexCollisionMeshUids(TArray<FString>& OutColliderUids) const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TMap<FString, FString> Map = GetConvexCollisionMeshMap();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	Map.GetKeys(OutColliderUids);
 }
 
@@ -385,10 +481,16 @@ bool UInterchangeStaticMeshLodDataNode::RemoveConvexCollisionMeshUid(const FStri
 
 bool UInterchangeStaticMeshLodDataNode::RemoveAllConvexCollisionMeshes()
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bool bHadItems = GetConvexCollisionMeshUidsCount() > 0;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ConvexCollisionMeshUids.Empty();
 	return bHadItems;
 }
+
+/*
+* Deprecated functions until here.
+*/
 
 bool UInterchangeStaticMeshLodDataNode::GetOneConvexHullPerUCX(bool& AttributeValue) const
 {
@@ -439,3 +541,104 @@ bool UInterchangeStaticMeshLodDataNode::IsEditorOnlyDataDefined()
 #endif
 }
 
+
+bool UInterchangeStaticMeshLodDataNode::AddBoxCollisionMeshData(const FInterchangeLODMeshData& MeshData)
+{
+	return BoxCollisionMeshDataArray.AddItem(MeshData);
+}
+
+bool UInterchangeStaticMeshLodDataNode::AddSphereCollisionMeshData(const FInterchangeLODMeshData& MeshData)
+{
+	return SphereCollisionMeshDataArray.AddItem(MeshData);
+}
+
+bool UInterchangeStaticMeshLodDataNode::AddCapsuleCollisionMeshData(const FInterchangeLODMeshData& MeshData)
+{
+	return CapsuleCollisionMeshDataArray.AddItem(MeshData);
+}
+
+bool UInterchangeStaticMeshLodDataNode::AddConvexCollisionMeshData(const FInterchangeLODMeshData& MeshData)
+{
+	return ConvexCollisionMeshDataArray.AddItem(MeshData);
+}
+
+void UInterchangeStaticMeshLodDataNode::GetBoxCollisionsMeshDataArray(TArray<FInterchangeLODMeshData>& OutMeshDataArray) const
+{
+	BoxCollisionMeshDataArray.GetItems(OutMeshDataArray);
+}
+
+void UInterchangeStaticMeshLodDataNode::GetSphereCollisionsMeshDataArray(TArray<FInterchangeLODMeshData>& OutMeshDataArray) const
+{
+	SphereCollisionMeshDataArray.GetItems(OutMeshDataArray);
+}
+
+void UInterchangeStaticMeshLodDataNode::GetCapsuleCollisionsMeshDataArray(TArray<FInterchangeLODMeshData>& OutMeshDataArray) const
+{
+	CapsuleCollisionMeshDataArray.GetItems(OutMeshDataArray);
+}
+
+void UInterchangeStaticMeshLodDataNode::GetConvexCollisionsMeshDataArray(TArray<FInterchangeLODMeshData>& OutMeshDataArray) const
+{
+	ConvexCollisionMeshDataArray.GetItems(OutMeshDataArray);
+}
+
+bool RemoveCollisionMeshData(UE::Interchange::TArrayAttributeHelper<FInterchangeLODMeshData>& CollisionDataArray, const FString& MeshUid)
+{
+	TArray<FInterchangeLODMeshData> ContentArray;
+	CollisionDataArray.GetItems(ContentArray);
+
+	CollisionDataArray.RemoveAllItems();
+
+	bool bSuccess = true;
+
+	for (const FInterchangeLODMeshData& Entry : ContentArray)
+	{
+		if (Entry.MeshUid != MeshUid)
+		{
+			bSuccess = CollisionDataArray.AddItem(Entry) && bSuccess;
+		}
+	}
+
+	return bSuccess;
+}
+
+bool UInterchangeStaticMeshLodDataNode::RemoveBoxCollisionMeshData(const FString& MeshUid)
+{
+	return RemoveCollisionMeshData(BoxCollisionMeshDataArray, MeshUid);
+}
+
+bool UInterchangeStaticMeshLodDataNode::RemoveSphereCollisionMeshData(const FString& MeshUid)
+{
+	return RemoveCollisionMeshData(SphereCollisionMeshDataArray, MeshUid);
+}
+
+bool UInterchangeStaticMeshLodDataNode::RemoveCapsuleCollisionMeshData(const FString& MeshUid)
+{
+	return RemoveCollisionMeshData(CapsuleCollisionMeshDataArray, MeshUid);
+}
+
+bool UInterchangeStaticMeshLodDataNode::RemoveConvexCollisionMeshData(const FString& MeshUid)
+{
+	return RemoveCollisionMeshData(ConvexCollisionMeshDataArray, MeshUid);
+}
+
+
+bool UInterchangeStaticMeshLodDataNode::RemoveAllBoxCollisionMeshData()
+{
+	return BoxCollisionMeshDataArray.RemoveAllItems();
+}
+
+bool UInterchangeStaticMeshLodDataNode::RemoveAllSphereCollisionMeshData()
+{
+	return SphereCollisionMeshDataArray.RemoveAllItems();
+}
+
+bool UInterchangeStaticMeshLodDataNode::RemoveAllCapsuleCollisionMeshData()
+{
+	return CapsuleCollisionMeshDataArray.RemoveAllItems();
+}
+
+bool UInterchangeStaticMeshLodDataNode::RemoveAllConvexCollisionMeshData()
+{
+	return ConvexCollisionMeshDataArray.RemoveAllItems();
+}

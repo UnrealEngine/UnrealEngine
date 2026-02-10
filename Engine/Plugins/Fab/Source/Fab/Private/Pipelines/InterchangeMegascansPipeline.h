@@ -26,6 +26,7 @@ class UInterchangeBaseNodeContainer;
 class UInterchangeTextureFactoryNode;
 class UInterchangeStaticMeshFactoryNode;
 class UInterchangeMaterialInstanceFactoryNode;
+class UInterchangeGenericCommonMeshesProperties;
 
 UENUM()
 enum class EMegascanImportType
@@ -109,6 +110,8 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Megascans", meta = (DisplayName = "Megascan Import Settings"))
 	TObjectPtr<UMegascansMaterialParentSettings> MegascansMaterialParentSettings;
 
+	void SetCommonMeshesProperties(TWeakObjectPtr<UInterchangeGenericCommonMeshesProperties> InCommonMeshesProperties) { CommonMeshesProperties = InCommonMeshesProperties; }
+
 protected:
 	virtual void ExecutePipeline(
 		UInterchangeBaseNodeContainer* NodeContainer,
@@ -185,6 +188,9 @@ private:
 private:
 	UPROPERTY()
 	TObjectPtr<UInterchangeBaseNodeContainer> BaseNodeContainer = nullptr;
+
+	UPROPERTY(Transient)
+	TWeakObjectPtr<UInterchangeGenericCommonMeshesProperties> CommonMeshesProperties;
 
 	EMegascanImportTier MegascanAssetTier = EMegascanImportTier::Invalid;
 	bool bVirtualTexturesImported         = false;

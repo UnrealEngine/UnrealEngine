@@ -13,7 +13,7 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 
-UInterchangeSkeletonFactoryNode* UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties::CreateSkeletonFactoryNode(UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& RootJointUid)
+UInterchangeSkeletonFactoryNode* UInterchangeGenericCommonSkeletalMeshesAndAnimationsProperties::CreateSkeletonFactoryNode(UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& RootJointUid, const FString& SourceFileName/*Used for Warning generation*/)
 {
 	const UInterchangeBaseNode* RootJointNode = BaseNodeContainer->GetNode(RootJointUid);
 	if (!RootJointNode)
@@ -51,7 +51,30 @@ UInterchangeSkeletonFactoryNode* UInterchangeGenericCommonSkeletalMeshesAndAnima
 		}
 		SkeletonFactoryNode->InitializeSkeletonNode(SkeletonUid, DisplayLabel, USkeleton::StaticClass()->GetName(), BaseNodeContainer);
 		SkeletonFactoryNode->SetCustomRootJointUid(RootJointNode->GetUniqueID());
-		SkeletonFactoryNode->SetCustomUseTimeZeroForBindPose(bUseT0AsRefPose);
+		
+		bool bUseTimeZeroAsBindPose = bUseT0AsRefPose;
+
+#if WITH_EDITOR
+		if (!bUseTimeZeroAsBindPose)
+		{
+			bool bHasBoneWithoutBindPose = false;
+			UE::Interchange::Private::FSkeletonHelper::RecursiveBoneHasBindPose(BaseNodeContainer, RootJointUid, bHasBoneWithoutBindPose);
+			if (bHasBoneWithoutBindPose)
+			{
+				if (!GIsAutomationTesting)
+				{
+					UInterchangeResultWarning_Generic* Message = AddMessage<UInterchangeResultWarning_Generic>();
+					Message->Text = NSLOCTEXT("InterchangeSkeletalMeshFactory", "CreatePayloadTasks_ForceRebindOfSkinWithTimeZeroPose", "Imported skeleton has some invalid bind poses. Skeletal mesh skinning has been rebind using the time zero pose.");
+					Message->SourceAssetName = SourceFileName;
+					Message->AssetFriendlyName = DisplayLabel;
+					Message->AssetType = USkeleton::StaticClass();
+				}
+				bUseTimeZeroAsBindPose = true;
+			}
+		}
+#endif
+
+		SkeletonFactoryNode->SetCustomUseTimeZeroForBindPose(bUseTimeZeroAsBindPose);
 	}
 
 	//If we have a specified skeleton

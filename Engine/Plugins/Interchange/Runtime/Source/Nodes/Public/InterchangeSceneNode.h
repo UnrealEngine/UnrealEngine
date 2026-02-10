@@ -21,7 +21,6 @@ namespace UE
 		{
 			static UE_API const FAttributeKey& GetNodeSpecializeTypeBaseKey();
 			static UE_API const FAttributeKey& GetMaterialDependencyUidsBaseKey();
-			static UE_API const FString& GetLodGroupSpecializeTypeString();
 			static UE_API const FString& GetMeshToGlobalBindPoseReferencesString();
 			static UE_API const FString& GetSlotMaterialDependenciesString();
 			static UE_API const FString& GetMorphTargetCurveWeightsKey();
@@ -32,6 +31,9 @@ namespace UE
 
 			UE_DEPRECATED(5.8, "Use typed class UInterchangeJointNode instead")
 			static UE_API const FString& GetJointSpecializeTypeString();
+
+			UE_DEPRECATED(5.8, "Use UInterchangeMeshLODContainerNode class instead")
+			static UE_API const FString& GetLodGroupSpecializeTypeString();
 		};
 
 	}//ns Interchange
@@ -248,6 +250,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component")
 	UE_API bool GetCustomIsSceneRoot(bool& IsSceneRoot) const;
 
+	/** Gets whether the scene node was part of a Named LOD Group, indicating if it should show up in the scene or not. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
+	UE_API bool GetCustomDotNotInstanciateInLevel(bool& bOutDotNotInstanciateInLevel) const;
+
+	/** Sets whether the scene node was part of a Named LOD Group, indicating if it should show up in the scene or not. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
+	UE_API bool SetCustomDotNotInstanciateInLevel(bool bInDotNotInstanciateInLevel);
+
 	/***********************************************************************************************
 	* UInterchangeJointNode Deprecation Begin
 	*/
@@ -359,6 +369,9 @@ private:
 
 	//For storing flag in case SceneNode is a Scene Root Node.
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(IsSceneRoot);
+
+	//For storing flag in case SceneNode is part of a Named LOD Group.
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(DotNotInstanciateInLevel);
 
 protected:
 

@@ -47,6 +47,11 @@ namespace UsdUtils
 namespace UE::Interchange::USD
 {
 	/**
+	* Generates a case sensitive hash for NodeUid
+	*/
+	UE_API FString GenerateHash(const FString& NodeUid);
+
+	/**
 	 * Append a case sensistive hash of NodeUid to the NodeUid itself, making it so that any TMap<FString, T> that stores
 	 * these IDs behaves in a case sensitive manner.
 	 *
@@ -55,6 +60,13 @@ namespace UE::Interchange::USD
 	 * still constantly get issues as any other TMap<FString, T> in the codebase that stores NodeUids would show collisions
 	 */
 	UE_API FString MakeNodeUid(const FString& NodeUid);
+
+	/**
+	* Removes the Hash postfix and '\\Mesh\\' prefix if present.
+	* (Hash Postfix from MakeNodeUid).
+	*/
+	UE_API FString GetMeshPrimPathFromNodeUid(const FString& NodeUid);
+
 
 	/**
 	 * Produces a node UID intended to be used by interchange scene nodes that represent USD bones. This also internally uses calls MakeNodeUid().
@@ -252,7 +264,7 @@ namespace UE::Interchange::USD
 
 	/**
 	 * Checks whether the provided prim name corresponds to a LOD mesh prim name, in case of our convention of variant-set-based LODs.
-	 * In other words, returns true when the prim name is of the form "LODN" where N is a number
+	 * In other words, returns true when the prim name is of the form "LODN" or "LOD_N" where N is a number
 	 */
 	UE_API bool IsValidLODName(const FString& PrimName);
 
@@ -263,6 +275,11 @@ namespace UE::Interchange::USD
 	 * Given a prim that contains an LOD variant set, will return the Mesh prim that corresponds to the provided LOD prim name (e.g. LOD2)
 	 */
 	UE_API UE::FUsdPrim GetLODMesh(const UE::FUsdPrim& LODContainerPrim, const FString& LODName);
+	
+	/**
+	* Contrary to GetLODMesh, this allows non mesh types.
+	*/
+	UE_API UE::FUsdPrim GetLODPrim(const UE::FUsdPrim& LODContainerPrim, const FString& LODName);
 
 	/**
 	 * When given a full path to a LOD mesh prim (e.g. /World/LODContainer/LOD2), this will return the LOD2 mesh prim. It will do this
@@ -330,6 +347,26 @@ namespace UE::Interchange::USD
 		FMeshDescription& OutMeshDescription,
 		TOptional<UE::Interchange::FNaniteAssemblyDescription>& OutNaniteAssemblyDescription
 	);
+
+	/**
+	* Combines all LocalTransforms from Descendant up to the Ancestor.
+	*/
+	UE_API FTransform GetCombinedTransform(const UE::FUsdPrim& Ancestor, const UE::FUsdPrim& Descendant);
+
+	/**
+	* Sets/Stores the PrimPath on the BaseNode
+	*/
+	UE_API void SetPrimPath(UInterchangeBaseNode& BaseNode, const FString& PrimPath);
+
+	/**
+	* Queries the PrimPath from the BaseNode
+	*/
+	UE_API FString GetPrimPath(UInterchangeBaseNode& BaseNode);
+
+	/**
+	* Queries the Mesh PrimPath from the BaseNode, if it does not exist it will try to deduce form the UniqueID.
+	*/
+	UE_API FString GetMeshPrimPath(UInterchangeBaseNode& BaseNode);
 }
 
 #undef UE_API

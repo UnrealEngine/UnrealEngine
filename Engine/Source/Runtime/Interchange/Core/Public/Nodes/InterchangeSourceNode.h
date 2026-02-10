@@ -143,15 +143,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
 	INTERCHANGECORE_API bool SetCustomAxisConversionInverseTransform(const FTransform& AxisConversionInverseTransform);
 
-
-	/** Does skeletalMesh factory should uses legacy bake transform behavior to create the skeletal mesh. */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
-	INTERCHANGECORE_API bool GetCustomUseLegacySkeletalMeshBakeTransform(bool& AttributeValue) const;
-
-	/** Set the SkeletalMesh factory to uses legacy bake transform behavior to create the skeletalmesh. */
-	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
-	INTERCHANGECORE_API bool SetCustomUseLegacySkeletalMeshBakeTransform(const bool& AttributeValue);
-
 	/**
 	 * Gets a prefix that should be added to factory node SubPath custom attributes.
 	 * For example this can contain the imported scene's name, so that we create an additional content folder named
@@ -224,7 +215,6 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(AnimatedTimeEnd);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ImportUnusedMaterial);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(AxisConversionInverseTransform);
-	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseLegacySkeletalMeshBakeTransform);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SubPathPrefix);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(UseAssetTypeSubPathSuffix);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ReimportStrategyFlags);

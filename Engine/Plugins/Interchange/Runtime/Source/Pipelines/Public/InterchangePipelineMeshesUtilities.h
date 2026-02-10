@@ -14,28 +14,14 @@
 
 #define UE_API INTERCHANGEPIPELINES_API
 
+DECLARE_LOG_CATEGORY_EXTERN(LogInterchangePipelineMeshesUtilities, Log, All);
+
 class UInterchangeBaseNodeContainer;
 class UInterchangeMeshNode;
 class UInterchangeSceneNode;
 
 /*
-* This container exists only because UPROPERTY cannot support nested container. See FInterchangeMeshInstance.
-*/
-USTRUCT(BlueprintType)
-struct FInterchangeLodSceneNodeContainer
-{
-	GENERATED_BODY()
-
-	/**
-	 * Each scene node here represents a mesh scene/component node. If it represents a LOD group, there may be more then one mesh scene node for a specific LOD index.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
-	TArray<TObjectPtr<const UInterchangeBaseNode>> BaseNodes;
-};
-
-/*
 * A mesh instance is a description of a translated scene node that points to a translated mesh asset.
-* A mesh instance that points to an LOD group can have many LODs and many scene mesh nodes per LOD index.
 * A mesh instance that points to a mesh node will have only LOD 0 and will point to one scene mesh node.
 */
 USTRUCT(BlueprintType)
@@ -44,24 +30,14 @@ struct FInterchangeMeshInstance
 	GENERATED_BODY()
 
 	FInterchangeMeshInstance()
+		: bReferenceSkinnedMesh(false)
+		, bReferenceMorphTarget(false)
+		, bHasMorphTargets(false)
+		, bIsAnimated(false)
+		, bIsVisible(false)
+		, InstancingNode(nullptr)
 	{
-		LodGroupNode = nullptr;
-		bReferenceSkinnedMesh = false;
-		bReferenceMorphTarget = false;
-		bHasMorphTargets = false;
-		bIsAnimated = false;
 	}
-	/**
-	 * This ID represents either a LOD group scene node UID or a mesh scene node UID.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
-	FString MeshInstanceUid;
-
-	/**
-	 * This member is null unless the mesh instance represents a LOD group.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
-	TObjectPtr<const UInterchangeBaseNode> LodGroupNode;
 
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
 	bool bReferenceSkinnedMesh;
@@ -75,16 +51,21 @@ struct FInterchangeMeshInstance
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
 	bool bIsAnimated;
 
-	/**
-	 * Each scene node here represents a mesh scene node. If it represents a LOD group, there may be more then one mesh scene node for a specific LOD index.
-	 */
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
-	TMap<int32, FInterchangeLodSceneNodeContainer> SceneNodePerLodIndex;
+	bool bIsVisible;
+
+	//It is the node that is instantiating a Mesh, for which the FInterchangeMeshInstance 'instance' is created.
+	//Instancing node can be:
+	//	- UInterchangeSceneNode
+	//	- UInterchangeGeometryCacheNode
+	//	- UInterchangeInstancedStaticMeshComponentNode
+	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
+	TObjectPtr<const UInterchangeBaseNode> InstancingNode; 
 
 	/**
 	 * All mesh geometry referenced by this MeshInstance.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
+	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
 	TArray<FString> ReferencingMeshGeometryUids;
 };
 
@@ -97,33 +78,80 @@ struct FInterchangeMeshGeometry
 	GENERATED_BODY()
 
 	FInterchangeMeshGeometry()
+		: BaseNode(nullptr)
+		, bIsMorphTarget(false)
+		, bIsSkinnedMesh(false)
+		, bHasMorphTargetDependencies(false)
+		, bHasSkeletonDependencies(false)
+		, bHasAssemblyPartDependencies(false)
+		, AssemblyPartDependenciesArray()
+		, AllUnderlyingMeshNodeUidsArray()
 	{
-		MeshNode = nullptr;
 	}
 
 	/**
-	 * The unique ID of the UInterchangeMeshNode represented by this structure.
+	 * The UInterchangeMeshNode or UInterchangeMeshLODContainerNode pointer represented by this structure.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
-	FString MeshUid;
+	TObjectPtr<const UInterchangeBaseNode> BaseNode = nullptr;
 
 	/**
-	 * The UInterchangeMeshNode pointer represented by this structure.
+	 * All instancing Node Uids.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
-	TObjectPtr<const UInterchangeMeshNode> MeshNode = nullptr;
-
-	/**
-	 * All mesh instances that refer to this UInterchangeMeshNode pointer.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
-	TArray<FString> ReferencingMeshInstanceUids;
+	TArray<FString> UidsOfInstancingNodes; //That also identified the FInterchangeMeshInstance.
 
 	/**
 	 * A list of all scene nodes that represent sockets attached to this mesh.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesGeometry")
 	TArray<FString> AttachedSocketUids;
+
+
+	void SetupMeshGeometry(const UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeBaseNode* InBaseNode);
+
+	bool IsMorphTarget() const { return bIsMorphTarget; };
+	bool IsSkinnedMesh() const { return bIsSkinnedMesh; };
+	bool HasMorphTargetDependencies() const { return bHasMorphTargetDependencies; };
+	bool HasSkeletonDependecies() const { return bHasSkeletonDependencies; };
+	bool HasAssemblyPartDependencies() const { return bHasAssemblyPartDependencies; };
+	void GetAssemblyPartDependencies(TArray<FString>& AssemblyPartDependencies) const { AssemblyPartDependencies = AssemblyPartDependenciesArray; };
+	
+	FString GetSkeletonRootUid(const UInterchangeBaseNodeContainer& BaseNodeContainer, const TArray<FString>& SkeletonRootNodeUids) const;
+
+private:
+
+	/**
+	* Helper function to parse/process the above public functions on a UInterchangeMeshnode or UInterchangeMeshLODContainerNode.
+	*/
+	template <class T>
+	T ParseMeshOrLODContainerNode(const UInterchangeBaseNodeContainer& BaseNodeContainer, T DefaultValue, TFunctionRef<T(T, T)> HandleConflictFunction, TFunctionRef<T(const UInterchangeMeshNode* MeshNode)> MeshFunction) const;
+
+	static bool BoolConflictHandler(bool bLeft, bool bRight);
+	/*
+	* Used for handling SkeletonRootUid conclicts, which shouldn't happen.
+	*/
+	static FString StringConflictHandler(const FString& Left, const FString& Right);
+
+
+	/**
+	* Helper functions to set values
+	*/
+	void SetIsMorphTarget(const UInterchangeBaseNodeContainer& BaseNodeContainer);
+	void SetIsSkinnedMesh(const UInterchangeBaseNodeContainer& BaseNodeContainer);
+	void SetHasMorphTargetDependencies(const UInterchangeBaseNodeContainer& BaseNodeContainer);
+	void SetHasSkeletonDependecies(const UInterchangeBaseNodeContainer& BaseNodeContainer);
+	void SetHasAssemblyPartDependencies(const UInterchangeBaseNodeContainer& BaseNodeContainer);
+	void SetAssemblyPartDependencies(const UInterchangeBaseNodeContainer& BaseNodeContainer);
+
+	//Values:
+	bool bIsMorphTarget;
+	bool bIsSkinnedMesh;
+	bool bHasMorphTargetDependencies;
+	bool bHasSkeletonDependencies;
+	bool bHasAssemblyPartDependencies;
+	TArray<FString> AssemblyPartDependenciesArray;
+	TArray<FString> AllUnderlyingMeshNodeUidsArray;
 };
 
 /*
@@ -224,7 +252,7 @@ public:
 	* Get the unique IDs of all static mesh instances.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline | Meshes")
-	UE_API void GetAllStaticMeshInstance(TArray<FString>& MeshInstanceUids) const;
+	UE_API void GetAllStaticMeshInstance(TArray<FString>& MeshInstanceUids, const bool bAllowNotVisibles = true) const;
 
 	/**
 	* Iterate over all static mesh instances.

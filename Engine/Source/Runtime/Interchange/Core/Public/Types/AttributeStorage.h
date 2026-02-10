@@ -25,7 +25,6 @@
 #include "Math/RandomStream.h"
 #include "Math/Rotator.h"
 #include "Math/Sphere.h"
-#include "Math/Sphere.h"
 #include "Math/Transform.h"
 #include "Math/TwoVectors.h"
 #include "Math/Vector.h"
@@ -43,6 +42,8 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 #include "UObject/SoftObjectPath.h"
+
+#include "InterchangeLODMeshData.h"
 
 #include "InterchangeCustomVersion.h"
 
@@ -309,8 +310,11 @@ namespace UE
 			Sphere3fArray			= 110,
 			Sphere3dArray 			= 111,
 
+			InterchangeLODMeshData			= 112,
+			InterchangeLODMeshDataArray		= 113,
+
 			//Max should always be updated if we add a new supported type
-			Max                 	= 112
+			Max                 	= 114
 		};
 
 		/**
@@ -1013,7 +1017,7 @@ namespace UE
 			const FStringView GetFStringViewAttributeFromStorage(const uint8* StorageData, const FAttributeAllocationInfo* AttributeAllocationInfo, int32 ElementIndex = 0) const;
 
 			template<typename MultiSizeType>
-			EAttributeStorageResult MultiSizeSetAttribute(FAttributeAllocationInfo* AttributeAllocationInfo, int32 TargetAllocationIndex, const MultiSizeType& Value, const uint8* SourceDataPtr, bool& bOutNeedsDefrag);
+			EAttributeStorageResult MultiSizeSetAttribute(FAttributeAllocationInfo* AttributeAllocationInfo, int32 TargetAllocationIndex, const MultiSizeType& Value, const void* SourceDataPtr, bool& bOutNeedsDefrag);
 
 			template<typename ArrayType>
 			EAttributeStorageResult GenericArrayGetAttribute(const FAttributeKey& ElementAttributeKey, ArrayType& OutValue) const;

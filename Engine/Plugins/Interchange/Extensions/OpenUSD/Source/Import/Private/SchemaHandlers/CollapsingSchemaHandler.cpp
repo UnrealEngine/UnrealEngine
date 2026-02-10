@@ -213,6 +213,13 @@ namespace UE::Interchange::USD
 			return false;
 		}
 
+		// We early out for LOD variants (for all Prims part of a LOD variant/LOD Group), 
+		// otherwise we would query the info cache for inactive LOD Variant prims, which would trigger an ensure in DoesPathCollapseChildren.
+		if (TraversalInfo.bIsLODVariantContainer || TraversalInfo.bInsideLODVariant)
+		{
+			return false;
+		}
+
 		// We can early out if our prim doesn't collapse anyway
 		if (FInterchangeUsdInfoCache* InfoCache = UsdContext.GetInterchangeInfoCache())
 		{

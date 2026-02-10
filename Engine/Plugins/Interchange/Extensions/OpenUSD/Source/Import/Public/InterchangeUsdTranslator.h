@@ -207,7 +207,7 @@ public:
 	 * process the prims you wish, and then yield back control of the rest of the subtree traversal to the UInterchangeUSDTranslator by 
 	 * calling this function for that subtree.
 	 */
-	UE_API virtual void TranslatePrimSubtree(const UE::FUsdPrim& Prim, const UE::Interchange::USD::FTraversalInfo& TraversalInfo) const;
+	UE_API virtual void TranslatePrimSubtree(const UE::FUsdPrim& Prim, const UE::Interchange::USD::FTraversalInfo& TraversalInfo, bool bAllowSceneNodeGeneration = true, UE::Interchange::USD::FHandlerAccumulatedInfo* SubTreeAccumulatedInfo = nullptr) const;
 
 	/**
 	 * Returns the schema handlers that are currently being used by the translator.

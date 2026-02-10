@@ -111,6 +111,12 @@ void FQuixelGltfImporter::GeneratePipelines(const TArray<FSoftObjectPath>& Origi
 	UInterchangeMegascansPipeline* MegascansPipeline = NewObject<UInterchangeMegascansPipeline>();
 	MegascansPipeline->AddToRoot();
 	GeneratedPipelines.Add(MegascansPipeline);
+
+	UInterchangeGenericAssetsPipeline* AssetPipeline = GetGenericAssetPipeline(GeneratedPipelines);
+	if (AssetPipeline)
+	{
+		MegascansPipeline->SetCommonMeshesProperties(AssetPipeline->MeshPipeline->CommonMeshesProperties);
+	}
 }
 
 UInterchangeGenericAssetsPipeline* FQuixelGltfImporter::GetGenericAssetPipeline(const TArray<UInterchangePipelineBase*>& GeneratedPipelines)

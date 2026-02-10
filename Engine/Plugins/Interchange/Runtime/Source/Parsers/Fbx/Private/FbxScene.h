@@ -12,6 +12,7 @@ namespace UE::Interchange::Private
 	struct FFbxJointMeshBindPoseGenerator;
 }
 class UInterchangeBaseNodeContainer;
+class UInterchangeMeshLODContainerNode;
 class UInterchangeSceneNode;
 class UInterchangeSkeletalAnimationTrackNode;
 
@@ -86,6 +87,17 @@ namespace UE
 					, TMap<FString, TSharedPtr<FPayloadContextBase, ESPMode::ThreadSafe>>& PayloadContexts) const;
 				
 				void FillCommonJointRootNode(FbxScene* SDKScene, const TArray<FbxNode*>& ForceJointNodes);
+
+				void ParseMesh(UInterchangeBaseNodeContainer& NodeContainer
+					, UInterchangeSceneNode* UnrealNode
+					, FbxNode* Node
+					, FbxNodeAttribute* NodeAttribute);
+
+				void ParseMeshLODs(UInterchangeMeshLODContainerNode& LODContainerNode
+					, int32 LODIndex
+					, FbxNode* Node
+					, FbxScene* SDKScene
+					, const FbxAMatrix& InvTransformMatrix /*Global Inverse Transform Matrix Of LODContainer*/);
 
 				static FbxNode* Internal_GetRootSkeleton(FbxScene* SDKScene, FbxNode* Link, bool IsBlenderArmatureBone);
 				static TArray<FbxNode*> FindForceJointNode(FbxScene* SDKScene);

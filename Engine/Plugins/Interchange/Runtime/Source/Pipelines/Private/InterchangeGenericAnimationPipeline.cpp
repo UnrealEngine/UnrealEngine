@@ -281,7 +281,7 @@ void UInterchangeGenericAnimationPipeline::ImplementUseSourceNameForAssetOptionA
 	// Prefix anim sequences with the asset name (mostly used by FBX)
 	if (bShouldChangeAssetName && !SourceDatas.IsEmpty())
 	{
-		FString DisplayLabelName = AssetName.IsEmpty() ? FPaths::GetBaseFilename(SourceDatas[0]->GetFilename()) : AssetName;
+		FString DisplayLabelName = AssetName.IsEmpty() ? (SourceDatas.Num() ? FPaths::GetBaseFilename(SourceDatas[0]->GetFilename()) : TEXT("No Source File Specified")) : AssetName;
 		BaseNodeContainer->IterateNodesOfType<UInterchangeAnimSequenceFactoryNode>(
 			[&DisplayLabelName](const FString&, UInterchangeAnimSequenceFactoryNode* AnimSequenceFactoryNode)
 			{
@@ -677,7 +677,7 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 		if(!SkeletonRootUid.IsEmpty())
 		{
 			//Create a skeleton node from all the joint in the translated nodes
-			SkeletonFactoryNode = CommonSkeletalMeshesAndAnimationsProperties->CreateSkeletonFactoryNode(BaseNodeContainer, SkeletonRootUid);
+			SkeletonFactoryNode = CommonSkeletalMeshesAndAnimationsProperties->CreateSkeletonFactoryNode(BaseNodeContainer, SkeletonRootUid, SourceDatas.Num() ? SourceDatas[0]->GetFilename() : TEXT("No Source File Specified"));
 		}
 		
 		bSkeletonCompatible = UE::Interchange::Private::DoesSkeletalAnimationTargetSkeleton(BaseNodeContainer, TrackNode, Skeleton.Get());
@@ -782,7 +782,7 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 				}
 			
 				UInterchangeResultWarning_Generic* Message = AddMessage<UInterchangeResultWarning_Generic>();
-				Message->SourceAssetName = SourceDatas[0]->GetFilename();
+				Message->SourceAssetName = SourceDatas.Num() ? SourceDatas[0]->GetFilename() : TEXT("No Source File Specified");
 				Message->DestinationAssetName = TrackNode.GetDisplayLabel();
 				Message->AssetType = UAnimSequence::StaticClass();
 				Message->Text = FText::Format(NSLOCTEXT("UInterchangeGenericAnimationPipeline", "Info_ImportLengthSnap", "Animation length has been adjusted to align with frame borders using import frame-rate {0}.\n\nOriginal timings:\n\t\tStart: {1} ({2})\n\t\tStop: {3} ({4})\nAligned timings:\n\t\tStart: {5} ({6})\n\t\tStop: {7} ({8})"),
@@ -802,7 +802,7 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 			else
 			{
 				UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
-				Message->SourceAssetName = SourceDatas[0]->GetFilename();
+				Message->SourceAssetName = SourceDatas.Num() ? SourceDatas[0]->GetFilename() : TEXT("No Source File Specified");
 				Message->DestinationAssetName = TrackNode.GetDisplayLabel();
 				Message->AssetType = UAnimSequence::StaticClass();
 				Message->Text = FText::Format(NSLOCTEXT("UInterchangeGenericAnimationPipeline", "WrongSequenceLength", "Animation length {0} is not compatible with import frame-rate {1} (sub frame {2}). The animation has to be frame-border aligned if the 'Snap to Closest Frame Boundary' pipeline option is disabled."),

@@ -105,6 +105,14 @@ namespace UE::Interchange::Private::MeshHelper
 	/* return the result of the global transform with the geometric and pivot transform of the scene node. */
 	INTERCHANGEIMPORT_API void AddSceneNodeGeometricAndPivotToGlobalTransform(FTransform& GlobalTransform, const UInterchangeSceneNode* SceneNode, const bool bBakeMeshes, const bool bBakePivotMeshes);
 
+	/* In case the input SceneNode is a JointNode we are going to calculate the SkeletonTransform of the given Node (for bBakeMeshes=false)*/
+	INTERCHANGEIMPORT_API FTransform CalculateCompleteSceneNodeTransform(
+		UInterchangeBaseNodeContainer* BaseNodeContainer, const UInterchangeSceneNode* SceneNode,
+		const bool bBakeMeshes, const bool bBakePivotMeshes,
+		const FTransform& GlobalOffsetTransform,
+		const bool bUseTimeZeroAsBindPose = false,
+		const FMatrix& RootJointParentGlobalInverseMatrix = FMatrix::Identity);
+
 	INTERCHANGEIMPORT_API void SkeletalMeshFactorySetupAssetMaterialArray(TArray<FSkeletalMaterial>& ExistMaterials
 		, TMap<FString, FString> ImportedSlotMaterialDependencies
 		, const UInterchangeBaseNodeContainer* NodeContainer

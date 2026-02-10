@@ -7,16 +7,16 @@
 //Interchange namespace
 namespace UE::Interchange
 {
-	const FAttributeKey& FSkeletalMeshNodeLodDataStaticData::GetMeshUidsBaseKey()
+	const FAttributeKey& FSkeletalMeshNodeLodDataStaticData::GetLODMeshDataArrayBaseKey()
 	{
-		static FAttributeKey MeshUids_BaseKey(TEXT("__MeshUids__Key"));
-		return MeshUids_BaseKey;
+		static FAttributeKey LODMeshDataArray_BaseKey(TEXT("__LODMeshDataArray__Key"));
+		return LODMeshDataArray_BaseKey;
 	}
 }//ns UE::Interchange
 
 UInterchangeSkeletalMeshLodDataNode::UInterchangeSkeletalMeshLodDataNode()
 {
-	MeshUids.Initialize(Attributes, UE::Interchange::FSkeletalMeshNodeLodDataStaticData::GetMeshUidsBaseKey().ToString());
+	LODMeshDataArray.Initialize(Attributes, UE::Interchange::FSkeletalMeshNodeLodDataStaticData::GetLODMeshDataArrayBaseKey().ToString());
 }
 
 /**
@@ -34,12 +34,12 @@ FString UInterchangeSkeletalMeshLodDataNode::GetKeyDisplayName(const UE::Interch
 {
 	FString KeyDisplayName = NodeAttributeKey.ToString();
 	const FString NodeAttributeKeyString = KeyDisplayName;
-	if (NodeAttributeKey == UE::Interchange::FSkeletalMeshNodeLodDataStaticData::GetMeshUidsBaseKey())
+	if (NodeAttributeKey == UE::Interchange::FSkeletalMeshNodeLodDataStaticData::GetLODMeshDataArrayBaseKey())
 	{
 		KeyDisplayName = TEXT("Mesh count");
 		return KeyDisplayName;
 	}
-	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FSkeletalMeshNodeLodDataStaticData::GetMeshUidsBaseKey().ToString()))
+	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FSkeletalMeshNodeLodDataStaticData::GetLODMeshDataArrayBaseKey().ToString()))
 	{
 		KeyDisplayName = TEXT("Mesh index ");
 		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
@@ -60,7 +60,7 @@ FString UInterchangeSkeletalMeshLodDataNode::GetKeyDisplayName(const UE::Interch
 
 FString UInterchangeSkeletalMeshLodDataNode::GetAttributeCategory(const UE::Interchange::FAttributeKey& NodeAttributeKey) const
 {
-	if (NodeAttributeKey.ToString().StartsWith(UE::Interchange::FSkeletalMeshNodeLodDataStaticData::GetMeshUidsBaseKey().ToString()))
+	if (NodeAttributeKey.ToString().StartsWith(UE::Interchange::FSkeletalMeshNodeLodDataStaticData::GetLODMeshDataArrayBaseKey().ToString()))
 	{
 		return FString(TEXT("Meshes"));
 	}
@@ -81,27 +81,55 @@ bool UInterchangeSkeletalMeshLodDataNode::SetCustomSkeletonUid(const FString& At
 
 int32 UInterchangeSkeletalMeshLodDataNode::GetMeshUidsCount() const
 {
-	return MeshUids.GetCount();
+	return LODMeshDataArray.GetCount();
 }
 
-void UInterchangeSkeletalMeshLodDataNode::GetMeshUids(TArray<FString>& OutMeshNames) const
+void UInterchangeSkeletalMeshLodDataNode::GetMeshUids(TArray<FString>& OutMeshUids) const
 {
-	MeshUids.GetItems(OutMeshNames);
+	TArray<FInterchangeLODMeshData> LODMeshDataArrayArray;
+	LODMeshDataArray.GetItems(LODMeshDataArrayArray);
+
+	OutMeshUids.Empty();
+	OutMeshUids.Reserve(LODMeshDataArrayArray.Num());
+	for (const FInterchangeLODMeshData& Pair : LODMeshDataArrayArray)
+	{
+		OutMeshUids.Add(Pair.MeshUid);
+	}
 }
 
-bool UInterchangeSkeletalMeshLodDataNode::AddMeshUid(const FString& MeshName)
+bool UInterchangeSkeletalMeshLodDataNode::AddMeshUid(const FString& MeshUid)
 {
-	return MeshUids.AddItem(MeshName);
+	return AddLODMeshData(FInterchangeLODMeshData(MeshUid, FTransform::Identity));
 }
 
-bool UInterchangeSkeletalMeshLodDataNode::RemoveMeshUid(const FString& MeshName)
+void UInterchangeSkeletalMeshLodDataNode::GetLODMeshDataArray(TArray<FInterchangeLODMeshData>& OutLODMeshDataArray) const
 {
-	return MeshUids.RemoveItem(MeshName);
+	LODMeshDataArray.GetItems(OutLODMeshDataArray);
+}
+
+bool UInterchangeSkeletalMeshLodDataNode::AddLODMeshData(const FInterchangeLODMeshData& LODMeshData)
+{
+	return LODMeshDataArray.AddItem(LODMeshData);
 }
 
 bool UInterchangeSkeletalMeshLodDataNode::RemoveAllMeshes()
 {
-	return MeshUids.RemoveAllItems();
+	return LODMeshDataArray.RemoveAllItems();
+}
+
+void UInterchangeSkeletalMeshLodDataNode::RemoveMeshUid(const FString& MeshUid)
+{
+	TArray<FInterchangeLODMeshData> LODMeshDataArrayArray;
+	LODMeshDataArray.GetItems(LODMeshDataArrayArray);
+	LODMeshDataArray.RemoveAllItems();
+
+	for (const FInterchangeLODMeshData& LODMeshData : LODMeshDataArrayArray)
+	{
+		if (LODMeshData.MeshUid != MeshUid)
+		{
+			LODMeshDataArray.AddItem(LODMeshData);
+		}
+	}
 }
 
 bool UInterchangeSkeletalMeshLodDataNode::IsEditorOnlyDataDefined()

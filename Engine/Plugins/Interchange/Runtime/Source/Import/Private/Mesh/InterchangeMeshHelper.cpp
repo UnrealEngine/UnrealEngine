@@ -36,6 +36,7 @@
 #include "InterchangeCommonPipelineDataFactoryNode.h"
 #include "InterchangeHelper.h"
 #include "InterchangeImportLog.h"
+#include "InterchangeJointNode.h"
 #include "InterchangeMaterialFactoryNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneNode.h"
@@ -891,7 +892,62 @@ namespace UE::Interchange::Private::MeshHelper
 				SceneNodeGeometricTransform.SetIdentity();
 			}
 		}
-		GlobalTransform = bBakeMeshes ? SceneNodeGeometricTransform * GlobalTransform : SceneNodeGeometricTransform;
+		GlobalTransform = SceneNodeGeometricTransform * GlobalTransform;
+	}
+
+	/**
+	* When we are trying to acquire the wanted/needed transform for a MeshNode we have to combine/calculate with the following transforms:
+	*		- GlobalTransform: only if bBakeMeshes is true. (Global transform of the instantiating SceneNode)
+	*		- GeometricTransform
+	*		- PivotTransform: only if !bBakeMeshes && bBakePivotMeshes.
+	* To do this we use the following function: UE::Interchange::Private::MeshHelper::AddSceneNodeGeometricAndPivotToGlobalTransform
+	* The complete setup should be as follows:
+	*		Transform:= MeshTransform * PivotNodeTransform * GeometricTransform * GlobalSceneNodeTransform
+	*			MeshTransform is specific to LODMeshes (UInterchangeMeshLODContainerNode->FInterchangeLODMeshData.Transform)
+	*				and it is not handled directly within this function.
+	* In case the input SceneNode is a JointNode we are going to calculate the SkeletonTransform of the given Node (for bBakeMeshes=false)
+	*/
+	FTransform CalculateCompleteSceneNodeTransform(
+		UInterchangeBaseNodeContainer* BaseNodeContainer, const UInterchangeSceneNode* SceneNode, 
+		const bool bBakeMeshes, const bool bBakePivotMeshes, 
+		const FTransform& GlobalOffsetTransform,
+		const bool bUseTimeZeroAsBindPose,
+		const FMatrix& RootJointParentGlobalInverseMatrix)
+	{
+		if (!BaseNodeContainer)
+		{
+			return FTransform();
+		}
+
+		FTransform OutGlobalTransform;
+		if (bBakeMeshes)
+		{
+			FTransform SceneNodeGlobalTransform;
+			if (SceneNode->GetCustomGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, SceneNodeGlobalTransform))
+			{
+				OutGlobalTransform = SceneNodeGlobalTransform;
+			}
+		}
+		else if (const UInterchangeJointNode* JointNode = Cast<UInterchangeJointNode>(SceneNode))
+		{
+			//We calculate the 'Skeleton Transform' here:
+			// In other words the Global/Relative transform to the RootJointNode's Parent.
+
+			FTransform JointNodeSkeletonTransform;
+
+			if (!bUseTimeZeroAsBindPose || !JointNode->GetTimeZeroGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, JointNodeSkeletonTransform))
+			{
+				JointNode->GetBindPoseGlobalTransform(BaseNodeContainer, GlobalOffsetTransform, JointNodeSkeletonTransform);
+			}
+
+			FMatrix JointNodeGlobalMatrix = JointNodeSkeletonTransform.ToMatrixWithScale();
+			FTransform SkeletonTransform(JointNodeGlobalMatrix * RootJointParentGlobalInverseMatrix);
+
+			OutGlobalTransform = SkeletonTransform;
+		}
+
+		UE::Interchange::Private::MeshHelper::AddSceneNodeGeometricAndPivotToGlobalTransform(OutGlobalTransform, SceneNode, bBakeMeshes, bBakePivotMeshes);
+		return OutGlobalTransform;
 	}
 
 	template<typename MaterialType>

@@ -29,11 +29,6 @@ namespace UE::Interchange::USD
 
 		bVisible = bVisible && UsdUtils::HasInheritedVisibility(CurrentPrim);
 
-		// Check this first so that we go bInsideLODVariant if our parent was a LODContainer.
-		// bInsideLODVariant is only set for the immediate children of the prim that sets bIsLODVariantContainer,
-		// as we only handle LOD variant meshes that are direct children of the LOD container prim anyway
-		bInsideLODVariant = bIsLODVariantContainer;
-
 		// We only want this to be true when we're traversing the exact prim that owns
 		// the LOD: Once we step into any of its children it should go back to false
 		bIsLODVariantContainer = CurrentPrim.GetVariantSets().HasVariantSet(LODString);

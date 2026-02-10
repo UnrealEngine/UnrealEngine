@@ -366,6 +366,11 @@ namespace UE::USDSchemaHandlerUtils::Private
 
 namespace UE::Interchange::USD
 {
+	FString GenerateHash(const FString& NodeUid)
+	{
+		return LexToString(FCrc::StrCrc32(*NodeUid));
+	}
+
 	// Append a case sensistive hash of NodeUid to the NodeUid itself, making it so that any TMap<FString, T> that stores
 	// these IDs behaves in a case sensitive manner.
 	//
@@ -374,7 +379,31 @@ namespace UE::Interchange::USD
 	// still constantly get issues as any other TMap<FString, T> in the codebase that stores NodeUids would show collisions
 	FString MakeNodeUid(const FString& NodeUid)
 	{
-		return NodeUid + TEXT("_") + LexToString(FCrc::StrCrc32(*NodeUid));
+		return NodeUid + TEXT("_") + GenerateHash(NodeUid);
+	}
+
+	//In the MakeNodeUid function we add a hash to the NodeUid.
+	// In this function we remove this postfix to acquire the original MeshPrimPath.
+	//	Also removes the \\Mesh\\ prefix.
+	FString GetMeshPrimPathFromNodeUid(const FString& NodeUid)
+	{
+		FString PrimPath = NodeUid;
+		
+		int32 LastCharIndex = 0;
+		if (PrimPath.FindLastChar('_', LastCharIndex))
+		{
+			FString HashPart = PrimPath.RightChop(LastCharIndex + 1);
+			FString PrimPathCandidate = PrimPath.Left(LastCharIndex);
+			FString PrimPathCandidateHash = GenerateHash(PrimPathCandidate);
+			if (HashPart == PrimPathCandidateHash)
+			{
+				PrimPath = PrimPathCandidate;
+			}
+		}
+
+		PrimPath.RemoveFromStart(MeshPrefix, ESearchCase::CaseSensitive);
+		
+		return PrimPath;
 	}
 
 	FString MakeBoneNodeUid(const FString& SkeletonPrimPath, const FString& ConcatBonePath)
@@ -1222,12 +1251,14 @@ namespace UE::Interchange::USD
 
 	bool IsValidLODName(const FString& PrimName)
 	{
-		return PrimName.Len() > LODString.Len() && PrimName.StartsWith(LODString) && PrimName.RightChop(LODString.Len()).IsNumeric();
+		return GetLODIndexFromName(PrimName) != INDEX_NONE;
 	}
 
 	int32 GetLODIndexFromName(FString Name)
 	{
-		if (!Name.RemoveFromStart(LODString))
+		//Tries to remove LOD_ first, if that does not work, removes LOD only (LODN pattern handling)
+		const static FString LOD_String = LODString + TEXT("_");
+		if (!Name.RemoveFromStart(LOD_String) && !Name.RemoveFromStart(LODString))
 		{
 			return INDEX_NONE;
 		}
@@ -1244,10 +1275,21 @@ namespace UE::Interchange::USD
 
 	UE::FUsdPrim GetLODMesh(const UE::FUsdPrim& LODContainerPrim, const FString& LODName)
 	{
-		const UE::FSdfPath IdealMeshPrimPath = LODContainerPrim.GetPrimPath().AppendChild(*LODName);
+		UE::FUsdPrim LODPrim = GetLODPrim(LODContainerPrim, LODName);
+		if (LODPrim && LODPrim.IsA(TEXT("Mesh")))
+		{
+			return LODPrim;
+		}
+		
+		return {};
+	};
 
-		UE::FUsdPrim Prim = LODContainerPrim.GetStage().GetPrimAtPath(IdealMeshPrimPath);
-		if (Prim && Prim.IsActive() && Prim.IsA(TEXT("Mesh")))
+	UE::FUsdPrim GetLODPrim(const UE::FUsdPrim& LODContainerPrim, const FString& LODName)
+	{
+		const UE::FSdfPath IdealPrimPath = LODContainerPrim.GetPrimPath().AppendChild(*LODName);
+
+		UE::FUsdPrim Prim = LODContainerPrim.GetStage().GetPrimAtPath(IdealPrimPath);
+		if (Prim && Prim.IsActive())
 		{
 			return Prim;
 		}
@@ -1262,17 +1304,40 @@ namespace UE::Interchange::USD
 			return {};
 		}
 
-		UE::FSdfPath PrimPath{*PrimPathString};
+		UE::FSdfPath PrimPath{ *PrimPathString };
 
-		const FString PrimName = PrimPath.GetName();
-		if (!IsValidLODName(PrimName))
+		//Check if any of the prims in the hierarchy matches a prim name:
+		//Note: this is needed so we can handle nested hierarchies inside LOD variants.
+		FString LODContainerPathString;
+		bool bFoundValidLODName = false;
+		FString VariantName;
+		UE::FSdfPath CurrentPrimPath = PrimPath;
+		while (!CurrentPrimPath.IsEmpty())
+		{
+			FString CurrentPrimName = CurrentPrimPath.GetName();
+			UE::FSdfPath ParentPath = CurrentPrimPath.GetParentPath();
+
+			if (IsValidLODName(CurrentPrimName))
+			{
+				VariantName = CurrentPrimName;
+				bFoundValidLODName = true;
+				LODContainerPathString = ParentPath.GetString();
+				break;
+			}
+			CurrentPrimPath = ParentPath;
+		}
+
+		if (!bFoundValidLODName)
 		{
 			return {};
 		}
 
-		const UE::FSdfPath LODContainerPath = PrimPath.GetParentPath();
-		const FString LODContainerPathString = LODContainerPath.GetString();
-		const FString& VariantName = PrimName;	  // Our convention for LODs is that the prim name matches the variant (e.g. "LOD2")
+		const UE::FSdfPath LODContainerPath{*LODContainerPathString};
+
+		if (LODContainerPath.IsEmpty())
+		{
+			return {};
+		}
 
 		UE::FUsdStage TempStage;
 
@@ -1784,6 +1849,54 @@ namespace UE::Interchange::USD
 
 		return true;
 	}
+
+	FTransform GetCombinedTransform(const UE::FUsdPrim& Ancestor, const UE::FUsdPrim& Descendant)
+	{
+		FTransform Transform = FTransform::Identity;
+
+		if (!Ancestor || !Descendant)
+		{
+			return Transform;
+		}
+
+		bool bResetTransformStack = false;
+		UsdToUnreal::ConvertXformable(Descendant.GetStage(), UE::FUsdTyped(Descendant), Transform, UsdUtils::GetEarliestTimeCode(), &bResetTransformStack);
+
+		if (Ancestor == Descendant)
+		{
+			return Transform;
+		}
+		else
+		{
+			return Transform * GetCombinedTransform(Ancestor, Descendant.GetParent());
+		}
+	}
+
+	void SetPrimPath(UInterchangeBaseNode& BaseNode, const FString& PrimPath)
+	{
+		BaseNode.AddStringAttribute(PrimPathAttributeKeyString, PrimPath);
+	}
+
+	FString GetPrimPath(UInterchangeBaseNode& BaseNode)
+	{
+		FString PrimPath;
+		if (BaseNode.HasAttribute(UE::Interchange::FAttributeKey(PrimPathAttributeKeyString)))
+		{
+			BaseNode.GetStringAttribute(PrimPathAttributeKeyString, PrimPath);
+		}
+		return PrimPath;
+	}
+
+	FString GetMeshPrimPath(UInterchangeBaseNode& BaseNode)
+	{
+		FString MeshPrimPath = GetPrimPath(BaseNode);
+		if (MeshPrimPath.IsEmpty())
+		{
+			MeshPrimPath = GetMeshPrimPathFromNodeUid(BaseNode.GetUniqueID());
+		}
+		return MeshPrimPath;
+	}
+
 }	 // namespace UE::Interchange::USD
 
 #undef LOCTEXT_NAMESPACE

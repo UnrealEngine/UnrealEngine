@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 class UInterchangeBaseNodeContainer;
+class UInterchangeMeshLODContainerNode;
 class UInterchangeSceneNode;
 
 struct ufbx_node;typedef ufbx_node ufbx_node;
@@ -29,6 +30,11 @@ namespace UE::Interchange::Private
 		void ProcessNode(UInterchangeBaseNodeContainer& NodeContainer, const ufbx_node& Node);
 		bool IsInSkeleton(const ufbx_node& Node);
 		FMatrix GetBindPoseMatrix(const ufbx_node& InNode);
+
+		void ParseMeshLODs(UInterchangeMeshLODContainerNode& LODContainerNode,
+			const ufbx_node& InNode,
+			int32 LODIndex,
+			const FMatrix& InvTransformMatrix /*Global Inverse Transform Matrix Of LODContainer*/);
 
 		struct UnrealNodeInfo
 		{

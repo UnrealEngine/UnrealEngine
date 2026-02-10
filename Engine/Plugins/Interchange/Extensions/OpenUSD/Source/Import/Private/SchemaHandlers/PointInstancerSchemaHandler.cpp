@@ -96,7 +96,6 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 			FString DisplayLabel = MeshNodeOrLODContainer->GetDisplayLabel();
 
 			NodeContainer->SetupNode(ISMComponentNode, UniqueId, DisplayLabel, EInterchangeNodeContainerType::TranslatedScene, ParentSceneNode->GetUniqueID());
-
 			ParentSceneNode->AddComponentUid(ISMComponentNode->GetUniqueID());
 
 			UidToComponentNode.Add(UniqueId, ISMComponentNode);
@@ -110,13 +109,19 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ConvertLodContainerPrim)
 
+			UInterchangeUSDTranslator* CurrentTranslator = UsdContext.GetTranslator();
+			if (!CurrentTranslator)
+			{
+				return {};
+			}
+
 			UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
 			if (!NodeContainer)
 			{
 				return {};
 			}
 
-			FString LODContainerUid = LODContainerSuffix + TEXT("\\") + Prim.GetPrimPath().GetString();
+			FString LODContainerUid = UInterchangeMeshLODContainerNode::MakeMeshLODContainerUid(Prim.GetPrimPath().GetString());
 			FString ComponentDisplayLabel(Prim.GetName().ToString());
 
 			UE::FUsdVariantSets VariantSets = Prim.GetVariantSets();
@@ -132,25 +137,30 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 				return {};
 			}
 
+			if (UE::FUsdPrim ActiveLODMeshPrim = GetLODMesh(Prim, ActiveVariant))
+			{
+				ActiveVariantUSDPrimPath = ActiveLODMeshPrim.GetPrimPath().GetString();
+			}
+
 			if (const UInterchangeBaseNode* Node = NodeContainer->GetNode(LODContainerUid))
 			{
-				if (UE::FUsdPrim ActiveLODMeshPrim = GetLODMesh(Prim, ActiveVariant))
-				{
-					ActiveVariantUSDPrimPath = ActiveLODMeshPrim.GetPrimPath().GetString();
-				}
-
 				return LODContainerUid;
 			}
 
 			UE::FUsdStage UsdStage = UsdContext.GetUsdStage();
 
 			UInterchangeMeshLODContainerNode* LODContainerComponentNode = NewObject<UInterchangeMeshLODContainerNode>(NodeContainer);
-			NodeContainer->SetupNode(LODContainerComponentNode, LODContainerUid, ComponentDisplayLabel, EInterchangeNodeContainerType::TranslatedScene);
+			NodeContainer->SetupNode(LODContainerComponentNode, LODContainerUid, ComponentDisplayLabel, EInterchangeNodeContainerType::TranslatedAsset);
 
 			AccumulatedInfo.PrimSceneNodes.Add(LODContainerComponentNode);
 
+			FTraversalInfo InfoCopy = Info;
+			InfoCopy.ParentNode = ParentSceneNode;
+			InfoCopy.bInsideLODVariant = true;
+
 			bool bSwitchedFromInitialVariant = false;
 			TArray<FString> VariantNames = LODVariantSet.GetVariantNames();
+			TSet<int32> ProcessedLODIndices;
 			for (const FString& VariantName : VariantNames)
 			{
 				if (!IsValidLODName(VariantName))
@@ -173,16 +183,35 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 					bSwitchedFromInitialVariant = true;
 				}
 
-				if (UE::FUsdPrim LODMeshPrim = GetLODMesh(Prim, VariantName))
+				if (UE::FUsdPrim LODPrim = GetLODMesh(Prim, VariantName))
 				{
-					if (const UInterchangeMeshNode* MeshNode = TranslateMeshNode(LODMeshPrim, Info))
+					int32 LODIndex = GetLODIndexFromName(VariantName);
+					if (ProcessedLODIndices.Contains(LODIndex))
 					{
-						LODContainerComponentNode->AddMeshLODNodeUid(MeshNode->GetUniqueID());
+						USD_LOG_USERWARNING(FText::Format(
+							LOCTEXT("LodSubtreeDuplicateLOD", "Ignoring duplicate LOD Index {0} found in Prim '{1}'."),
+							LODIndex,
+							FText::FromString(Prim.GetPrimPath().GetString())
+						));
+						continue;
 					}
 
-					if (VariantName == ActiveVariant)
+					FHandlerAccumulatedInfo MeshPrimAccumulatedInfo;
+					const bool bAllowSceneNodeGeneration = false;
+					CurrentTranslator->TranslatePrimSubtree(LODPrim, InfoCopy, bAllowSceneNodeGeneration, &MeshPrimAccumulatedInfo);
+
+					ProcessedLODIndices.Add(LODIndex);
+
+					for (UInterchangeBaseNode* BaseNode : MeshPrimAccumulatedInfo.PrimAssetNodes)
 					{
-						ActiveVariantUSDPrimPath = LODMeshPrim.GetPrimPath().GetString();
+						if (UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(BaseNode); MeshNode && !MeshNode->IsMorphTarget())
+						{
+							FString OriginalMeshPrimPath = UE::Interchange::USD::GetMeshPrimPath(*MeshNode);
+								
+							FTransform MeshTransform = UE::Interchange::USD::GetCombinedTransform(LODPrim, LODPrim.GetStage().GetPrimAtPath(UE::FSdfPath{ *OriginalMeshPrimPath }));
+
+							LODContainerComponentNode->AddMeshForLODIndex(LODIndex, MeshNode->GetUniqueID(), MeshTransform);
+						}
 					}
 				}
 				else
@@ -433,6 +462,13 @@ namespace UE::Interchange::USD
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPointInstancerSchemaHandler::OnTranslate)
 
 		using namespace UE::GeomPointInstancerSchemaHandler::Private;
+
+		//We early out for LOD variants (for all Prims part of a LOD variant/LOD Group), 
+		// otherwise we would query the info cache for inactive LOD Variant prims, which would trigger an ensure in DoesPathCollapseChildren.
+		if (TraversalInfo.bIsLODVariantContainer || TraversalInfo.bInsideLODVariant)
+		{
+			return false;
+		}
 
 		// Don't spawn anything if this point instancer is collapsed
 		if (FInterchangeUsdInfoCache* InfoCache = UsdContext.GetInterchangeInfoCache())

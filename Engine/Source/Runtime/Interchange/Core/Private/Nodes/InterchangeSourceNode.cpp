@@ -178,15 +178,6 @@ bool UInterchangeSourceNode::SetCustomAxisConversionInverseTransform(const FTran
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(AxisConversionInverseTransform, FTransform);
 }
 
-bool UInterchangeSourceNode::GetCustomUseLegacySkeletalMeshBakeTransform(bool& AttributeValue) const
-{
-	IMPLEMENT_NODE_ATTRIBUTE_GETTER(UseLegacySkeletalMeshBakeTransform, bool);
-}
-bool UInterchangeSourceNode::SetCustomUseLegacySkeletalMeshBakeTransform(const bool& AttributeValue)
-{
-	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(UseLegacySkeletalMeshBakeTransform, bool);
-}
-
 bool UInterchangeSourceNode::GetCustomSubPathPrefix(FString& AttributeValue) const
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(SubPathPrefix, FString);

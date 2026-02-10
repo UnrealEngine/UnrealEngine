@@ -113,35 +113,26 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineGeometryCache()
 	{
 		const FInterchangeMeshInstance& MeshInstance = PipelineMeshesUtilities->GetMeshInstanceByUid(MeshUid);
 
-		// Only look at lod 0 since GeometryCache don't support LODs
-		const int32 LodIndex = 0;
-		FInterchangeLodSceneNodeContainer EmptySceneNodeContainer;
-		const FInterchangeLodSceneNodeContainer& SceneNodeContainer = MeshInstance.SceneNodePerLodIndex.Contains(LodIndex) ?
-			MeshInstance.SceneNodePerLodIndex.FindChecked(LodIndex) : EmptySceneNodeContainer;
-
-		for (const UInterchangeBaseNode* BaseNode : SceneNodeContainer.BaseNodes)
+		//UInterchangeInstancedStaticMeshComponentNode is not supported and hence will be skipped.
+		if (const UInterchangeSceneNode* SceneNode = Cast<const UInterchangeSceneNode>(MeshInstance.InstancingNode))
 		{
-			if (const UInterchangeSceneNode* SceneNode = Cast<const UInterchangeSceneNode>(BaseNode))
+			if (CommonMeshesProperties->bBakeMeshes)
 			{
-				if (CommonMeshesProperties->bBakeMeshes)
+				// If we're baking, always add all scene nodes: We may be trying to bake multiple instances of the same mesh node
+				// into a single big geometry cache asset
+				MeshUids.Add(SceneNode->GetUniqueID());
+			}
+			else
+			{
+				// If not baking, only add a single scene node per each mesh asset: This prevents us from ending up with multiple copies
+				// of the same mesh on top of itself (as we won't bake transforms), and it also allows us to instance geometry caches
+				// by just making several scene nodes that reference the same animated mesh node: Only one of the "instances" will end
+				// up on the geometry cache asset, and we'll reuse the asset for all the scene nodes
+				FString AssetUid;
+				if (SceneNode->GetCustomAssetInstanceUid(AssetUid) && !VisitedMeshAssetUids.Contains(AssetUid))
 				{
-					// If we're baking, always add all scene nodes: We may be trying to bake multiple instances of the same mesh node
-					// into a single big geometry cache asset
+					VisitedMeshAssetUids.Add(AssetUid);
 					MeshUids.Add(SceneNode->GetUniqueID());
-				}
-				else
-				{
-					// If not baking, only add a single scene node per each mesh asset: This prevents us from ending up with multiple copies
-					// of the same mesh on top of itself (as we won't bake transforms), and it also allows us to instance geometry caches
-					// by just making several scene nodes that reference the same animated mesh node: Only one of the "instances" will end
-					// up on the geometry cache asset, and we'll reuse the asset for all the scene nodes
-					FString AssetUid;
-					SceneNode->GetCustomAssetInstanceUid(AssetUid);
-					if (!VisitedMeshAssetUids.Contains(AssetUid))
-					{
-						VisitedMeshAssetUids.Add(AssetUid);
-						MeshUids.Add(SceneNode->GetUniqueID());
-					}
 				}
 			}
 		}

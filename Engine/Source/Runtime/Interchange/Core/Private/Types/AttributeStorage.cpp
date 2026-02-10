@@ -856,6 +856,21 @@ namespace UE
 			static FString ToString(const TArray<FSphere3d>& Value) { return StringifyArrayAttribute(Value); };
 		};
 
+
+		template<>
+		struct TAttributeTypeTraitsInternal<FInterchangeLODMeshData>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::InterchangeLODMeshData; }
+			static FString ToString(const FInterchangeLODMeshData& Value) { return Value.ToString(); };
+		};
+
+		template<>
+		struct TAttributeTypeTraitsInternal<TArray<FInterchangeLODMeshData>>
+		{
+			static constexpr EAttributeTypes GetType() { return EAttributeTypes::InterchangeLODMeshDataArray; }
+			static FString ToString(const TArray<FInterchangeLODMeshData>& Value) { return StringifyArrayAttribute(Value); };
+		};
+
 		FString AttributeTypeToString(EAttributeTypes AttributeType)
 		{
 			FString AttributeTypeString;
@@ -975,6 +990,9 @@ namespace UE
 				case EAttributeTypes::BoxSphereBounds3dArray: { AttributeTypeString = TEXT("BoxSphereBounds3dArray"); } break;
 				case EAttributeTypes::Sphere3fArray: { AttributeTypeString = TEXT("Sphere3fArray"); } break;
 				case EAttributeTypes::Sphere3dArray: { AttributeTypeString = TEXT("Sphere3dArray"); } break;
+
+				case EAttributeTypes::InterchangeLODMeshData: { AttributeTypeString = TEXT("InterchangeLODMeshData"); } break;
+				case EAttributeTypes::InterchangeLODMeshDataArray: { AttributeTypeString = TEXT("InterchangeLODMeshDataArray"); } break;
 
 				default:
 					ensureMsgf(false, TEXT("Unsupported EAttributeTypes value!"));
@@ -1227,6 +1245,88 @@ namespace UE
 						AttributeAllocationInfo->Offsets[Index] = (uint64)AttributeStorage.AddZeroed(ElementValueSize);
 					}
 				}
+				else if constexpr (std::is_same_v<T, FInterchangeLODMeshData>)
+				{
+					constexpr int32 NumberOfAttributes = FInterchangeLODMeshData::NumberOfAttributes();
+					static_assert(NumberOfAttributes == 4, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
+					
+					AttributeAllocationInfo = &AttributeAllocationTable.Add(ElementAttributeKey);
+					AttributeAllocationInfo->Type = ValueType;
+					AttributeAllocationInfo->Sizes.SetNumZeroed(NumberOfAttributes);
+					AttributeAllocationInfo->Offsets.SetNumZeroed(NumberOfAttributes);
+					AllocationCount += NumberOfAttributes;
+
+					{
+						const uint64 ElementValueSize = GetValueSizeInternal(DefaultValue.MeshUid);
+
+						AttributeAllocationInfo->Sizes[0] = ElementValueSize;
+						AttributeAllocationInfo->Offsets[0] = (uint64)AttributeStorage.AddZeroed(ElementValueSize);
+					}
+					{
+						const uint64 ElementValueSize = GetValueSizeInternal(DefaultValue.SceneNodeName);
+
+						AttributeAllocationInfo->Sizes[1] = ElementValueSize;
+						AttributeAllocationInfo->Offsets[1] = (uint64)AttributeStorage.AddZeroed(ElementValueSize);
+					}
+					{
+						const uint64 ElementValueSize = GetValueSizeInternal(DefaultValue.Transform);
+
+						AttributeAllocationInfo->Sizes[2] = ElementValueSize;
+						AttributeAllocationInfo->Offsets[2] = (uint64)AttributeStorage.AddZeroed(ElementValueSize);
+					}
+					{
+						const uint64 ElementValueSize = GetValueSizeInternal(DefaultValue.GeometricTransform);
+
+						AttributeAllocationInfo->Sizes[3] = ElementValueSize;
+						AttributeAllocationInfo->Offsets[3] = (uint64)AttributeStorage.AddZeroed(ElementValueSize);
+					}
+				}
+				else if constexpr (std::is_same_v<T, TArray<FInterchangeLODMeshData>>)
+				{
+					constexpr int32 NumberOfAttributes = FInterchangeLODMeshData::NumberOfAttributes();
+					static_assert(NumberOfAttributes == 4, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
+
+					const TArray<FInterchangeLODMeshData>& InterchangeLODMeshArray = DefaultValue;
+					const int32 NumOfAllocations = InterchangeLODMeshArray.Num() * NumberOfAttributes;
+					AttributeAllocationInfo = &AttributeAllocationTable.Add(ElementAttributeKey);
+					AttributeAllocationInfo->Type = ValueType;
+					AttributeAllocationInfo->Sizes.SetNumZeroed(NumOfAllocations);
+					AttributeAllocationInfo->Offsets.SetNumZeroed(NumOfAllocations);
+					AllocationCount += NumOfAllocations;
+
+					for (int32 Index = 0; Index < InterchangeLODMeshArray.Num(); ++Index)
+					{
+						const FInterchangeLODMeshData& InterchangeLODMesh = InterchangeLODMeshArray[Index];
+						int32 MeshUidIndex = Index * NumberOfAttributes;
+						int32 SceneNodeNameIndex = MeshUidIndex + 1;
+						int32 TransformIndex = SceneNodeNameIndex + 1;
+						int32 GeometricTransformIndex = TransformIndex + 1;
+						{
+							const uint64 ElementValueSize = GetValueSizeInternal(InterchangeLODMesh.MeshUid);
+
+							AttributeAllocationInfo->Sizes[MeshUidIndex] = ElementValueSize;
+							AttributeAllocationInfo->Offsets[MeshUidIndex] = (uint64)AttributeStorage.AddZeroed(ElementValueSize);
+						}
+						{
+							const uint64 ElementValueSize = GetValueSizeInternal(InterchangeLODMesh.SceneNodeName);
+
+							AttributeAllocationInfo->Sizes[SceneNodeNameIndex] = ElementValueSize;
+							AttributeAllocationInfo->Offsets[SceneNodeNameIndex] = (uint64)AttributeStorage.AddZeroed(ElementValueSize);
+						}
+						{
+							const uint64 ElementValueSize = GetValueSizeInternal(InterchangeLODMesh.Transform);
+
+							AttributeAllocationInfo->Sizes[TransformIndex] = ElementValueSize;
+							AttributeAllocationInfo->Offsets[TransformIndex] = (uint64)AttributeStorage.AddZeroed(ElementValueSize);
+						}
+						{
+							const uint64 ElementValueSize = GetValueSizeInternal(InterchangeLODMesh.GeometricTransform);
+
+							AttributeAllocationInfo->Sizes[GeometricTransformIndex] = ElementValueSize;
+							AttributeAllocationInfo->Offsets[GeometricTransformIndex] = (uint64)AttributeStorage.AddZeroed(ElementValueSize);
+						}
+					}
+				}
 				// Create single allocation for all other types
 				else
 				{
@@ -1304,21 +1404,24 @@ namespace UE
 					{
 						return EAttributeStorageResult::Operation_Error_WrongType;
 					}
-					if (!ensure(AttributeAllocationInfo->Sizes.Num() == 1))
+					if constexpr (!std::is_same_v<T, FInterchangeLODMeshData>)
 					{
-						return EAttributeStorageResult::Operation_Error_WrongSize;
-					}
-					if constexpr (!TIsStringType<T>)
-					{
-						// For non-array/non-string types we should have the exact same size as the type we're retrieving
-						if (AttributeAllocationInfo->Sizes[0] != GetValueSizeInternal(OutValue))
+						if (!ensure(AttributeAllocationInfo->Sizes.Num() == 1))
 						{
 							return EAttributeStorageResult::Operation_Error_WrongSize;
 						}
-					}
-					if (!ensure(AttributeAllocationInfo->Offsets.Num() == 1) || !AttributeStorage.IsValidIndex(AttributeAllocationInfo->Offsets[0]))
-					{
-						return EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
+						if constexpr (!TIsStringType<T>)
+						{
+							// For non-array/non-string types we should have the exact same size as the type we're retrieving
+							if (AttributeAllocationInfo->Sizes[0] != GetValueSizeInternal(OutValue))
+							{
+								return EAttributeStorageResult::Operation_Error_WrongSize;
+							}
+						}
+						if (!ensure(AttributeAllocationInfo->Offsets.Num() == 1) || !AttributeStorage.IsValidIndex(AttributeAllocationInfo->Offsets[0]))
+						{
+							return EAttributeStorageResult::Operation_Error_AttributeAllocationCorrupted;
+						}
 					}
 				}
 				else
@@ -1337,6 +1440,49 @@ namespace UE
 
 					const FStringView ValueView = GetFStringViewAttributeFromStorage(AttributeStorage.GetData(), AttributeAllocationInfo);
 					OutValue = T{ValueView};
+				}
+				else if constexpr (std::is_same_v<T, FInterchangeLODMeshData>)
+				{
+					const uint64 NumAllocations = AttributeAllocationInfo->Sizes.Num();
+
+					constexpr int32 NumberOfAttributes = FInterchangeLODMeshData::NumberOfAttributes();
+					static_assert(NumberOfAttributes == 4, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
+
+					if (!ensure(NumAllocations == NumberOfAttributes))
+					{
+						return EAttributeStorageResult::Operation_Error_WrongSize;
+					}
+
+					const uint64 NumElements = NumAllocations;
+					const uint8* StorageData = AttributeStorage.GetData();
+
+					FInterchangeLODMeshData& InterchangeLODMesh = OutValue;
+
+					//FString
+					{
+						const FStringView ValueView = GetFStringViewAttributeFromStorage(StorageData, AttributeAllocationInfo, 0);
+						InterchangeLODMesh.MeshUid = ValueView;
+					}
+
+					//FString
+					{
+						const FStringView ValueView = GetFStringViewAttributeFromStorage(StorageData, AttributeAllocationInfo, 1);
+						InterchangeLODMesh.SceneNodeName = ValueView;
+					}
+
+					//FTransform
+					{
+						const uint8* SourceBytes = &StorageData[AttributeAllocationInfo->Offsets[2]];
+						const uint64 AllocationSize = AttributeAllocationInfo->Sizes[2];
+						FMemory::Memcpy(&InterchangeLODMesh.Transform, SourceBytes, AllocationSize);
+					}
+
+					//FTransform
+					{
+						const uint8* SourceBytes = &StorageData[AttributeAllocationInfo->Offsets[3]];
+						const uint64 AllocationSize = AttributeAllocationInfo->Sizes[3];
+						FMemory::Memcpy(&InterchangeLODMesh.GeometricTransform, SourceBytes, AllocationSize);
+					}
 				}
 				else
 				{
@@ -2026,7 +2172,7 @@ namespace UE
 			FAttributeAllocationInfo* AttributeAllocationInfo,
 			int32 TargetAllocationIndex,
 			const MultiSizeType& Value,
-			const uint8* SourceDataPtr,
+			const void* SourceDataPtr,
 			bool& bOutNeedsDefrag
 		)
 		{
@@ -2051,14 +2197,17 @@ namespace UE
 					EAttributeTypes::Name,
 					EAttributeTypes::NameArray,
 					EAttributeTypes::SoftObjectPath,
-					EAttributeTypes::SoftObjectPathArray
+					EAttributeTypes::SoftObjectPathArray,
+					EAttributeTypes::InterchangeLODMeshData,
+					EAttributeTypes::InterchangeLODMeshDataArray
 				};
-				if (!AllowedTypes.Contains(AttributeAllocationInfo->Type))
+				if (!AllowedTypes.Contains(ValueType))
 				{
 					return EAttributeStorageResult::Operation_Error_WrongType;
 				}
 			}
-			else if (AttributeAllocationInfo->Type != ValueType)
+			//InterchangeLODMeshData and InterchangeLODMeshDataArray will call this method on its properties in which case the ValueType (of the property) won't match the AttributeAllocationInfo->Type which is expected
+			else if (AttributeAllocationInfo->Type != ValueType && !(AttributeAllocationInfo->Type == EAttributeTypes::InterchangeLODMeshData || AttributeAllocationInfo->Type == EAttributeTypes::InterchangeLODMeshDataArray))
 			{
 				return EAttributeStorageResult::Operation_Error_WrongType;
 			}
@@ -2162,6 +2311,50 @@ namespace UE
 					{
 						// This should never happen for now as we only have "nested arrays" of string types
 						ensureMsgf(false, TEXT("Actual nested TArrays are not supported!"));
+					}
+				}
+			}
+			else if constexpr (std::is_same_v<ArrayType, TArray<FInterchangeLODMeshData>>)
+			{
+				const uint64 NumAllocations = AttributeAllocationInfo->Sizes.Num();
+
+				const constexpr int32 NumberOfAttributes = FInterchangeLODMeshData::NumberOfAttributes();
+				static_assert(NumberOfAttributes == 4, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
+				ensure(NumAllocations % NumberOfAttributes == 0);
+
+				const uint64 NumElements = NumAllocations / NumberOfAttributes;
+				OutValue.SetNum(NumElements);
+
+				const uint8* StorageData = AttributeStorage.GetData();
+
+				for (int32 ElementIndex = 0; ElementIndex < NumElements; ++ElementIndex)
+				{
+					//FString
+					{
+						const FStringView ValueView = GetFStringViewAttributeFromStorage(StorageData, AttributeAllocationInfo, ElementIndex * NumberOfAttributes);
+						OutValue[ElementIndex].MeshUid = ValueView;
+					}
+
+					//FString
+					{
+						const FStringView ValueView = GetFStringViewAttributeFromStorage(StorageData, AttributeAllocationInfo, ElementIndex * NumberOfAttributes + 1);
+						OutValue[ElementIndex].SceneNodeName = ValueView;
+					}
+
+					//FTransform
+					{
+						const int32 AllocationIndex = (ElementIndex * NumberOfAttributes) + 2;
+						const uint8* SourceBytes = &StorageData[AttributeAllocationInfo->Offsets[AllocationIndex]];
+						const uint64 AllocationSize = AttributeAllocationInfo->Sizes[AllocationIndex];
+						FMemory::Memcpy(&OutValue[ElementIndex].Transform, SourceBytes, AllocationSize);
+					}
+
+					//FTransform
+					{
+						const int32 AllocationIndex = (ElementIndex * NumberOfAttributes) + 3;
+						const uint8* SourceBytes = &StorageData[AttributeAllocationInfo->Offsets[AllocationIndex]];
+						const uint64 AllocationSize = AttributeAllocationInfo->Sizes[AllocationIndex];
+						FMemory::Memcpy(&OutValue[ElementIndex].GeometricTransform, SourceBytes, AllocationSize);
 					}
 				}
 			}
@@ -2380,8 +2573,63 @@ namespace UE
 			}
 			else if constexpr (TIsTArray<T>::Value)
 			{
-				const int32 TargetAllocationIndex = 0;
-				Result = MultiSizeSetAttribute(AttributeAllocationInfo, TargetAllocationIndex, Value, (uint8*)(Value.GetData()), bNeedsDefrag);
+				if constexpr (std::is_same_v<T, TArray<FInterchangeLODMeshData>>)
+				{
+					const EAttributeTypes ValueType = TAttributeTypeTraitsInternal<T>::GetType();
+
+					if (AttributeAllocationInfo->Type != ValueType)
+					{
+						Result = EAttributeStorageResult::Operation_Error_WrongType;
+					}
+					if (Result == EAttributeStorageResult::Operation_Success)
+					{
+						constexpr int32 NumberOfAttributes = FInterchangeLODMeshData::NumberOfAttributes();
+						static_assert(NumberOfAttributes == 4, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
+
+						const int32 NumOfAllocations = Value.Num() * NumberOfAttributes;
+						AllocationCount -= AttributeAllocationInfo->Sizes.Num();
+						AllocationCount += NumOfAllocations;
+
+						// We only need as many allocations as Value has elements: Discard the extra ones
+						for (int32 Index = AttributeAllocationInfo->Sizes.Num() - 1; Index >= NumOfAllocations; --Index)
+						{
+							FragmentedMemoryCost += AttributeAllocationInfo->Sizes[Index];
+							bNeedsDefrag = true;
+						}
+						AttributeAllocationInfo->Sizes.SetNum(NumOfAllocations);
+						AttributeAllocationInfo->Offsets.SetNum(NumOfAllocations);
+
+						int32 Index = 0;
+						for (const FInterchangeLODMeshData& InterchangeLODMesh : Value)
+						{
+							//FString
+							Result = MultiSizeSetAttribute(AttributeAllocationInfo, Index++, InterchangeLODMesh.MeshUid, (uint8*)(*InterchangeLODMesh.MeshUid), bNeedsDefrag);
+
+							//FString
+							if (Result == EAttributeStorageResult::Operation_Success)
+							{
+								Result = MultiSizeSetAttribute(AttributeAllocationInfo, Index++, InterchangeLODMesh.SceneNodeName, (uint8*)(*InterchangeLODMesh.SceneNodeName), bNeedsDefrag);
+							}
+
+							//FTransform:
+							if (Result == EAttributeStorageResult::Operation_Success)
+							{
+								Result = MultiSizeSetAttribute(AttributeAllocationInfo, Index++, InterchangeLODMesh.Transform, &InterchangeLODMesh.Transform, bNeedsDefrag);
+							}
+
+							//FTransform:
+							if (Result == EAttributeStorageResult::Operation_Success)
+							{
+								Result = MultiSizeSetAttribute(AttributeAllocationInfo, Index++, InterchangeLODMesh.GeometricTransform, &InterchangeLODMesh.GeometricTransform, bNeedsDefrag);
+							}
+						}
+					}
+				}
+				else
+				{
+					const int32 TargetAllocationIndex = 0;
+					Result = MultiSizeSetAttribute(AttributeAllocationInfo, TargetAllocationIndex, Value, (uint8*)(Value.GetData()), bNeedsDefrag);
+				}
 			}
 			else if constexpr (std::is_same_v<T, FString>)
 			{
@@ -2394,6 +2642,51 @@ namespace UE
 				const int32 TargetAllocationIndex = 0;
 				FString ValueStr = Value.ToString();
 				Result = MultiSizeSetAttribute(AttributeAllocationInfo, TargetAllocationIndex, ValueStr, (uint8*)(*ValueStr), bNeedsDefrag);
+			}
+			else if constexpr (std::is_same_v<T, FInterchangeLODMeshData>)
+			{
+				const EAttributeTypes ValueType = TAttributeTypeTraitsInternal<T>::GetType();
+
+				if (AttributeAllocationInfo->Type != ValueType)
+				{
+					Result = EAttributeStorageResult::Operation_Error_WrongType;
+				}
+				if (Result == EAttributeStorageResult::Operation_Success)
+				{
+					const constexpr int32 NumberOfAttributes = FInterchangeLODMeshData::NumberOfAttributes();
+					static_assert(NumberOfAttributes == 4, "Unexpected number of attributes on FInterchangeLODMeshData. Please update attribute parsing in scope.");
+					
+					AllocationCount -= AttributeAllocationInfo->Sizes.Num();
+					AllocationCount += NumberOfAttributes;
+
+					// We only need as many allocations as Value has elements: Discard the extra ones
+					for (int32 Index = AttributeAllocationInfo->Sizes.Num() - 1; Index >= NumberOfAttributes; --Index)
+					{
+						FragmentedMemoryCost += AttributeAllocationInfo->Sizes[Index];
+						bNeedsDefrag = true;
+					}
+					AttributeAllocationInfo->Sizes.SetNum(NumberOfAttributes);
+					AttributeAllocationInfo->Offsets.SetNum(NumberOfAttributes);
+
+					//FString
+					Result = MultiSizeSetAttribute(AttributeAllocationInfo, 0, Value.MeshUid, (uint8*)(*Value.MeshUid), bNeedsDefrag);
+					if (Result == EAttributeStorageResult::Operation_Success)
+					{
+						Result = MultiSizeSetAttribute(AttributeAllocationInfo, 1, Value.SceneNodeName, (uint8*)(*Value.SceneNodeName), bNeedsDefrag);
+					}
+
+					//FTransform:
+					if (Result == EAttributeStorageResult::Operation_Success)
+					{
+						Result = MultiSizeSetAttribute(AttributeAllocationInfo, 2, Value.Transform, &Value.Transform, bNeedsDefrag);
+					}
+
+					//FTransform:
+					if (Result == EAttributeStorageResult::Operation_Success)
+					{
+						Result = MultiSizeSetAttribute(AttributeAllocationInfo, 3, Value.GeometricTransform, &Value.GeometricTransform, bNeedsDefrag);
+					}
+				}
 			}
 			else //Other non-string elements (float, FGuid, FTransform3f, etc.)
 			{
@@ -2585,6 +2878,9 @@ namespace UE
 		SPECIALIZE(TArray<FBoxSphereBounds3d>);
 		SPECIALIZE(TArray<FSphere3f>);
 		SPECIALIZE(TArray<FSphere3d>);
+
+		SPECIALIZE(FInterchangeLODMeshData);
+		SPECIALIZE(TArray<FInterchangeLODMeshData>);
 
 		#undef SPECIALIZE
 	} //ns Interchange

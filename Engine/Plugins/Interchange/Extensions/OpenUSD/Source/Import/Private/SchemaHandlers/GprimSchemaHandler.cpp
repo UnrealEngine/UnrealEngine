@@ -166,8 +166,15 @@ namespace UE::GeomGprimSchemaHandler::Private
 			return;
 		}
 
+		if (!MeshNode)
+		{
+			return;
+		}
+
 		const FString PrimPath = MeshPrim.GetPrimPath().GetString();
 		const FString NodeName{MeshPrim.GetName().ToString()};
+
+		UE::Interchange::USD::SetPrimPath(*MeshNode, PrimPath);
 
 		FString PayloadKey = PrimPath;
 		if (Info.bInsideLODVariant)

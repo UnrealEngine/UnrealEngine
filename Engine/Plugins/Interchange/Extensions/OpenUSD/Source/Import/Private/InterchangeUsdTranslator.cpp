@@ -320,7 +320,7 @@ TOptional<UE::Interchange::USD::FHandlerAccumulatedInfo> UInterchangeUSDTranslat
 	return AccumulatedInfo;
 }
 
-void UInterchangeUSDTranslator::TranslatePrimSubtree(const UE::FUsdPrim& Prim, const UE::Interchange::USD::FTraversalInfo& TraversalInfo) const
+void UInterchangeUSDTranslator::TranslatePrimSubtree(const UE::FUsdPrim& Prim, const UE::Interchange::USD::FTraversalInfo& TraversalInfo, bool bAllowSceneNodeGeneration, UE::Interchange::USD::FHandlerAccumulatedInfo* SubTreeAccumulatedInfo) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeUSDTranslator::TranslatePrimSubtree)
 
@@ -336,6 +336,11 @@ void UInterchangeUSDTranslator::TranslatePrimSubtree(const UE::FUsdPrim& Prim, c
 	if (UsdContext->HandledPrimInfo.Contains(PrimPath))
 	{
 		// If we already handled Prim, let's assume we already handled its entire subtree as well
+
+		if (SubTreeAccumulatedInfo)
+		{
+			SubTreeAccumulatedInfo->AppendInfo(UsdContext->HandledPrimInfo[PrimPath]);
+		}
 		return;
 	}
 
@@ -343,16 +348,21 @@ void UInterchangeUSDTranslator::TranslatePrimSubtree(const UE::FUsdPrim& Prim, c
 	FTraversalInfo TraversalInfoCopy = TraversalInfo;
 	TraversalInfoCopy.UpdateWithCurrentPrim(Prim);
 
-	TOptional<FHandlerAccumulatedInfo> AccumulatedHandlerInfo = TranslatePrim(Prim, TraversalInfoCopy);
+	TOptional<FHandlerAccumulatedInfo> AccumulatedHandlerInfo = TranslatePrim(Prim, TraversalInfoCopy, bAllowSceneNodeGeneration);
 	if (AccumulatedHandlerInfo.IsSet())
 	{
 		TraversalInfoCopy.ParentNode = AccumulatedHandlerInfo.GetValue().GetMainSceneNode();
+
+		if (SubTreeAccumulatedInfo)
+		{
+			SubTreeAccumulatedInfo->AppendInfo(AccumulatedHandlerInfo.GetValue());
+		}
 	}
 
 	constexpr bool bTraverseInstanceProxies = true;
 	for (const UE::FUsdPrim& ChildPrim : Prim.GetFilteredChildren(bTraverseInstanceProxies))
 	{
-		TranslatePrimSubtree(ChildPrim, TraversalInfoCopy);
+		TranslatePrimSubtree(ChildPrim, TraversalInfoCopy, bAllowSceneNodeGeneration, SubTreeAccumulatedInfo);
 	}
 }
 

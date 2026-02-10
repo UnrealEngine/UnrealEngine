@@ -12,6 +12,7 @@
 #include "InterchangeCameraNode.h"
 #include "InterchangeJointNode.h"
 #include "InterchangeLightNode.h"
+#include "InterchangeMeshLODContainerNode.h"
 #include "Math/UnitConversion.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
@@ -152,7 +153,7 @@ namespace UE::Interchange::Private
 			return false;
 		}
 
-		for (const ufbx_node* Parent = &Node;Parent;Parent = Parent->parent)
+		for (const ufbx_node* Parent = &Node; Parent; Parent = Parent->parent)
 		{
 			if (CommonJointRootNodes.Contains(Parent))
 			{
@@ -160,9 +161,9 @@ namespace UE::Interchange::Private
 			}
 		}
 		return false;
-		
+
 	};
-	
+
 	void FUfbxScene::InitHierarchyRecursively(TArray<UnrealNodeInfo>& OutNodeInfos, const ufbx_node& Node, const FString& ParentUid)
 	{
 		FString Label(Parser.GetNodeLabel(Node));
@@ -170,18 +171,54 @@ namespace UE::Interchange::Private
 
 		OutNodeInfos.Emplace(&Node, Label, UniqueID, ParentUid);
 
+		if (Node.attrib_type == UFBX_ELEMENT_LOD_GROUP)
+		{
+			//In case LOD Group, do not parse children into sceneNodes.
+			//As they should be parsed into MeshLODContainerNodes.
+			return;
+		}
+
 		for (ufbx_node* Child : Node.children)
 		{
 			InitHierarchyRecursively(OutNodeInfos, *Child, UniqueID);
 		}
 	};
 
+	void FUfbxScene::ParseMeshLODs(UInterchangeMeshLODContainerNode& LODContainerNode,
+		const ufbx_node& Node,
+		int32 LODIndex,
+		const FMatrix& InvTransformMatrix /*Global Inverse Transform Matrix Of LODContainer*/)
+	{
+		//#interchange_LODRefactor_Note: Seems the expectation is that the LODIndex is driven by the Child placement (index) on the eLODGroup.
+		//									(Not the node names.)
+
+		if (Node.mesh)
+		{
+			FString MeshUniqueID = Parser.GetMeshUid(Node.mesh->element);
+
+			FTransform RelativeTransform = FTransform(Convert::ConvertMatrix(Node.node_to_world) * InvTransformMatrix);
+
+			const FTransform GeometryTransform = Convert::ConvertTransform(Node.geometry_transform);
+
+			FTransform CombinedTransform = GeometryTransform * RelativeTransform;
+			LODContainerNode.AddMeshForLODIndex(LODIndex, MeshUniqueID, CombinedTransform);
+		}
+
+		for (ufbx_node* Child : Node.children)
+		{
+			if (Child)
+			{
+				ParseMeshLODs(LODContainerNode, *Child, LODIndex, InvTransformMatrix);
+			}
+		}
+	}
+
 	void FUfbxScene::ProcessNode(UInterchangeBaseNodeContainer& NodeContainer, const ufbx_node& InNode)
 	{
 		UInterchangeSceneNode* SceneNode;
 		{
 			UInterchangeSceneNode** SceneNodeFound = Parser.ElementIdToSceneNode.Find(InNode.element_id);
-			if (!ensureMsgf(SceneNodeFound, TEXT("Expected to have node already created when processing")))
+			if (!SceneNodeFound)
 			{
 				return;
 			}
@@ -453,8 +490,37 @@ namespace UE::Interchange::Private
 		}
 
 		if (InNode.attrib_type == UFBX_ELEMENT_LOD_GROUP)
-		{
-			SceneNode->AddSpecializedType(FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
+		{	
+			FString LODContainerUid = UInterchangeMeshLODContainerNode::MakeMeshLODContainerUid(SceneNode->GetUniqueID());
+
+			UInterchangeMeshLODContainerNode* LODContainerNode = NewObject<UInterchangeMeshLODContainerNode>(&NodeContainer);
+			if (!ensure(LODContainerNode))
+			{
+				return;
+			}
+
+			NodeContainer.SetupNode(
+				LODContainerNode,
+				LODContainerUid,
+				SceneNode->GetDisplayLabel(),
+				EInterchangeNodeContainerType::TranslatedAsset
+			);
+
+			SceneNode->SetCustomAssetInstanceUid(LODContainerUid);
+
+			FMatrix GlobalMatrixInverse = Convert::ConvertMatrix(InNode.node_to_world).Inverse();
+
+			int32 LODIndex = 0;
+			for (ufbx_node* Child : InNode.children)
+			{
+				if (Child)
+				{
+					ParseMeshLODs(*LODContainerNode, *Child, LODIndex, GlobalMatrixInverse);
+				}
+				
+				LODIndex++;
+			}
+
 		}
 
 		for (const ufbx_prop& Prop : InNode.props.props)

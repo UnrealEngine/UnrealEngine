@@ -359,8 +359,6 @@ bool UInterchangeSceneNode::GetGlobalTransformInternal(const UE::Interchange::FA
 	}
 	else
 	{
-		bool bAllowsNoTransforms = IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
-
 		UE::Interchange::FAttributeKey TransformKey = LocalTransformKey;
 		if (!Attributes->ContainAttribute(TransformKey))
 		{
@@ -369,9 +367,8 @@ bool UInterchangeSceneNode::GetGlobalTransformInternal(const UE::Interchange::FA
 			{
 				TransformKey = Macro_CustomLocalTransformKey;
 			}
-			else if (!bAllowsNoTransforms)
+			else
 			{
-				//LOD Group nodes do not necessarily have Transforms.
 				return false;
 			}
 		}
@@ -384,13 +381,13 @@ bool UInterchangeSceneNode::GetGlobalTransformInternal(const UE::Interchange::FA
 			AttributeHandle = GetAttributeHandle<FTransform>(TransformKey);
 		}
 
-		if ((AttributeHandle.IsValid() && IsAttributeStorageResultSuccess(AttributeHandle.Get(OutAttributeValue))) || bAllowsNoTransforms)
+		if ((AttributeHandle.IsValid() && IsAttributeStorageResultSuccess(AttributeHandle.Get(OutAttributeValue))))
 		{
 			//Compute the Global
 			FString ParentUid = GetParentUid();
 			if (!ParentUid.IsEmpty())
 			{
-				FTransform GlobalParent;
+				FTransform GlobalParent = FTransform::Identity;
 				if (const UInterchangeSceneNode* ParentSceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ParentUid)))
 				{
 					ParentSceneNode->GetGlobalTransformInternal(LocalTransformKey, BaseNodeContainer, GlobalParent);
@@ -503,6 +500,17 @@ bool UInterchangeSceneNode::SetCustomIsSceneRoot(const bool& AttributeValue)
 bool UInterchangeSceneNode::GetCustomIsSceneRoot(bool& AttributeValue) const
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(IsSceneRoot, bool);
+}
+
+bool UInterchangeSceneNode::GetCustomDotNotInstanciateInLevel(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(DotNotInstanciateInLevel, bool);
+}
+
+/** Sets whether the scene node was part of a Named LOD Group, indicating if it should show up in the scene or not. */
+bool UInterchangeSceneNode::SetCustomDotNotInstanciateInLevel(bool AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(DotNotInstanciateInLevel, bool);
 }
 
 // Deprecated

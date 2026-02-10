@@ -46,9 +46,18 @@ namespace UE::Interchange
 	struct FMeshNodeContext
 	{
 		const UInterchangeMeshNode* MeshNode = nullptr;
-		const UInterchangeSceneNode* SceneNode = nullptr;
-		const UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = nullptr;
-		TOptional<FTransform> SceneGlobalTransform;
+		
+		FTransform SceneGlobalTransform;
+		//If MeshNodes was resolved from a UInterchangeSceneNode it can have a non-identity GeometricTransform, which is needed for T0 re-skin calculations.
+		FTransform GeometricTransform;
+		
+		/*
+		* SceneNodeName is needed to identify the bone targeting given Mesh for Rigid to Rigged conversions.
+		* It's also used for the GeometryParts.
+		*	This is the instancing UInterchangeSceneNode's name.
+		*/
+		FString SceneNodeName;
+
 		FInterchangeMeshPayLoadKey TranslatorPayloadKey;
 
 		//Return a new key with the translator key merge with the transform

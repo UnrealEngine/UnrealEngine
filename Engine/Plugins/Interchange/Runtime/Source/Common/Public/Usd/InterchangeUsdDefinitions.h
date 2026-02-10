@@ -86,8 +86,10 @@ namespace UE::Interchange::USD
 	inline const FString TexturePrefix = TEXT("\\Texture\\");
 	inline const FString VolumePrefix = TEXT("\\Volume\\");
 
-	inline const FString LODContainerSuffix = TEXT("LODContainer");
+	inline const FString LODContainerInstanceSuffix = TEXT("LODContainerInstance");
 	inline const FString TwoSidedSuffix = TEXT("_TwoSided");
+
+	inline const FString PrimPathAttributeKeyString = TEXT("_USDPrimPathAttributeKey_");
 
 	// Custom attribute keys used to describe SVT info extracted from the USD custom schemas.
 	// We add these to the Volume nodes that the USD translator emits.

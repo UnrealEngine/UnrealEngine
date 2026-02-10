@@ -88,21 +88,10 @@ protected:
 	}
 	/** END UInterchangePipelineBase overrides */
 
-	struct FSceneNodePreImportData
-	{
-		FSceneNodePreImportData(const UInterchangeSceneNode* InSceneNode, const UInterchangeStaticMeshFactoryNode* InLodGroupFactoryNode, bool bInIsSkinnedMesh)
-			: SceneNode(InSceneNode), LodGroupFactoryNode(InLodGroupFactoryNode), bIsSkinnedMesh(bInIsSkinnedMesh) {
-		}
-
-		const UInterchangeSceneNode* SceneNode;
-		const UInterchangeStaticMeshFactoryNode* LodGroupFactoryNode;
-		bool bIsSkinnedMesh;
-	};
-
 	/**
 	 * PreImport step called for each translated SceneNode.
 	 */
-	UE_API virtual void ExecuteSceneNodePreImport(const FTransform& GlobalOffsetTransform, const FSceneNodePreImportData& SceneNodeData);
+	UE_API virtual void ExecuteSceneNodePreImport(const FTransform& GlobalOffsetTransform, const UInterchangeSceneNode* SceneNode);
 
 	/**
 	 * PreImport step called for each translated SceneVariantSetNode.
@@ -125,9 +114,7 @@ protected:
 	UE_API virtual void SetUpFactoryNode(UInterchangeActorFactoryNode* ActorFactoryNode, const UInterchangeSceneNode* SceneNode, const UInterchangeBaseNode* TranslatedAssetNode) const;
 
 	UE_API virtual void PopulateSceneNodesPreImport(TArray<UInterchangeSceneNode*>& SceneNodes,
-		TArray<UInterchangeSceneComponentNode*>& SceneComponentNodes,
-		TMap<FString, const UInterchangeStaticMeshFactoryNode*>& StaticMeshFactoryNodesBySceneNodeUid,
-		TSet<FString>& SkinnedMeshNodes) const;
+		TArray<UInterchangeSceneComponentNode*>& SceneComponentNodes) const;
 
 	/**
 	 * Use to set up the given factory node's component's attributes after its initialization.

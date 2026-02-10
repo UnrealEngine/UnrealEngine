@@ -20,6 +20,7 @@
 #include "InterchangeManager.h"
 #include "InterchangeMeshActorFactoryNode.h"
 #include "InterchangeMeshBundleNode.h"
+#include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangePipelineHelper.h"
 #include "InterchangePipelineLog.h"
@@ -232,11 +233,9 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 
 	TArray<UInterchangeSceneNode*> SceneNodes;
 	TArray<UInterchangeSceneComponentNode*> SceneComponentNodes;
-	TMap<FString, const UInterchangeStaticMeshFactoryNode*> LodGroupFactoryNodeLookUp;
-	TSet<FString> SkinnedMeshNodes;
 
 	// Find all translated node we need for this pipeline
-	PopulateSceneNodesPreImport(SceneNodes, SceneComponentNodes, LodGroupFactoryNodeLookUp, SkinnedMeshNodes);
+	PopulateSceneNodesPreImport(SceneNodes, SceneComponentNodes);
 
 	for (UInterchangeSceneComponentNode* SceneComponentNode : SceneComponentNodes)
 	{
@@ -244,7 +243,7 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 	}
 
 #if WITH_EDITORONLY_DATA
-	const FString FilePath = FPaths::ConvertRelativePathToFull(InSourceDatas[0]->GetFilename());
+	const FString FilePath = FPaths::ConvertRelativePathToFull(InSourceDatas.Num() ? InSourceDatas[0]->GetFilename() : TEXT("Empty"));
 
 	UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(InBaseNodeContainer);
 
@@ -316,49 +315,6 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 	/* Find all scene node that are active joint. Non active joint should be convert to actor if they are in a static mesh hierarchy */
 	CacheActiveJointUids();
 
-	//Cache any lod group data, this way we can add actor only for the lod group
-	TMap<const UInterchangeSceneNode*, TArray<const UInterchangeSceneNode*>> SceneNodesPerLodGroupNode;
-	for (const UInterchangeSceneNode* SceneNode : SceneNodes)
-	{
-		if (!SceneNode)
-		{
-			continue;
-		}
-		TArray<FString> SpecializeTypes;
-		SceneNode->GetSpecializedTypes(SpecializeTypes);
-
-		if (SpecializeTypes.Num() > 0)
-		{
-			if (SpecializeTypes.Contains(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString()))
-			{
-				TArray<const UInterchangeSceneNode*>& LodGroupChildren = SceneNodesPerLodGroupNode.FindOrAdd(SceneNode);
-				BaseNodeContainer->IterateNodeChildren(SceneNode->GetUniqueID(), [&LodGroupChildren, &SceneNode](const UInterchangeBaseNode* ChildNode)
-					{
-						if (const UInterchangeSceneNode* ChildSceneNode = Cast<UInterchangeSceneNode>(ChildNode))
-						{
-							//Avoid adding self (first iterative call is self)
-							if (SceneNode != ChildSceneNode)
-							{
-								LodGroupChildren.Add(ChildSceneNode);
-							}
-						}
-					});
-			}
-		}
-	}
-
-	auto GetParentLodGroup = [&SceneNodesPerLodGroupNode](const UInterchangeSceneNode* Node)->const UInterchangeSceneNode*
-		{
-			for (TPair< const UInterchangeSceneNode*, TArray<const UInterchangeSceneNode*>> LodSceneNodes : SceneNodesPerLodGroupNode)
-			{
-				if (LodSceneNodes.Value.Contains(Node))
-				{
-					return LodSceneNodes.Key;
-				}
-			}
-			return nullptr;
-		};
-
 	for (const UInterchangeSceneNode* SceneNode : SceneNodes)
 	{
 		if (SceneNode)
@@ -389,11 +345,6 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 						}
 					}
 				}
-				else if (SpecializeTypes.Contains(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString()))
-				{
-					//Do not skip lod group, we always treat it has a mesh (import LODs option control if we import all lod or only the first)
-					bSkipNode = false;
-				}
 
 				if (bSkipNode)
 				{
@@ -402,14 +353,7 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 				}
 			}
 
-			if (GetParentLodGroup(SceneNode))
-			{
-				//Ignore all lod hierarchy after the lod group
-				continue;
-			}
-
-			const FSceneNodePreImportData SceneNodeData(SceneNode, LodGroupFactoryNodeLookUp.FindRef(SceneNode->GetUniqueID()), SkinnedMeshNodes.Contains(SceneNode->GetUniqueID()));
-			ExecuteSceneNodePreImport(GlobalOffsetTransform, SceneNodeData);
+			ExecuteSceneNodePreImport(GlobalOffsetTransform, SceneNode);
 		}
 	}
 
@@ -431,87 +375,24 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 }
 
 void UInterchangeGenericLevelPipeline::PopulateSceneNodesPreImport(TArray<UInterchangeSceneNode*>& SceneNodes,
-	TArray<UInterchangeSceneComponentNode*>& SceneComponentNodes,
-	TMap<FString, const UInterchangeStaticMeshFactoryNode*>& LodGroupFactoryNodeLookUp,
-	TSet<FString>& SkinnedMeshNodes) const
+	TArray<UInterchangeSceneComponentNode*>& SceneComponentNodes) const
 {
-	BaseNodeContainer->IterateNodes([this, &SceneNodes, &SceneComponentNodes, &LodGroupFactoryNodeLookUp, &SkinnedMeshNodes](const FString& NodeUid, UInterchangeBaseNode* Node)
+	BaseNodeContainer->IterateNodes([this, &SceneNodes, &SceneComponentNodes](const FString& NodeUid, UInterchangeBaseNode* Node)
 	{
 		switch (Node->GetNodeContainerType())
 		{
-		case EInterchangeNodeContainerType::TranslatedScene:
-		{
-			if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(Node))
+			case EInterchangeNodeContainerType::TranslatedScene:
 			{
-				SceneNodes.Add(SceneNode);
-			}
-			else if (UInterchangeSceneComponentNode* SceneComponentNode = Cast<UInterchangeSceneComponentNode>(Node))
-			{
-				SceneComponentNodes.Add(SceneComponentNode);
-			}
-		}
-		case EInterchangeNodeContainerType::FactoryData:
-		{
-			if (UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode = Cast<UInterchangeStaticMeshFactoryNode>(Node))
-			{
-				TArray<FString> LodDataUids;
-				StaticMeshFactoryNode->GetLodDataUniqueIds(LodDataUids);
-				if (!LodDataUids.IsEmpty())
+				if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(Node))
 				{
-					if (UInterchangeStaticMeshLodDataNode* LodDataNode = Cast<UInterchangeStaticMeshLodDataNode>(BaseNodeContainer->GetFactoryNode(LodDataUids[0])))
-					{
-						TArray<FString> LodDataMeshUids;
-						LodDataNode->GetMeshUids(LodDataMeshUids);
-						if (!LodDataMeshUids.IsEmpty())
-						{
-							FString CurrentNodeUID = LodDataMeshUids[0];
-
-							// Every ancestor of LodDataMeshUids[0] uses the same FactoryNode
-							while (CurrentNodeUID != UInterchangeBaseNode::InvalidNodeUid())
-							{
-								const UInterchangeBaseNode* CurrentNode = BaseNodeContainer->GetNode(CurrentNodeUID);
-								if (!CurrentNode)
-								{
-									break;
-								}
-								
-								const FString& ParentUID = CurrentNode->GetParentUid();
-								if (ParentUID.IsEmpty())
-								{
-									break;
-								}
-
-								LodGroupFactoryNodeLookUp.Add(ParentUID, StaticMeshFactoryNode);
-
-								CurrentNodeUID = ParentUID;
-							}
-						}
-					}
+					SceneNodes.Add(SceneNode);
+				}
+				else if (UInterchangeSceneComponentNode* SceneComponentNode = Cast<UInterchangeSceneComponentNode>(Node))
+				{
+					SceneComponentNodes.Add(SceneComponentNode);
 				}
 			}
-			else if (UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode = Cast<UInterchangeSkeletalMeshFactoryNode>(Node))
-			{
-				int32 LodCount = SkeletalMeshFactoryNode->GetLodDataCount();
-				TArray<FString> LodDataUniqueIds;
-				SkeletalMeshFactoryNode->GetLodDataUniqueIds(LodDataUniqueIds);
-				for (int32 LodIndex = 0; LodIndex < LodCount; ++LodIndex)
-				{
-					FString LodUniqueId = LodDataUniqueIds[LodIndex];
-					const UInterchangeSkeletalMeshLodDataNode* LodDataNode = Cast<UInterchangeSkeletalMeshLodDataNode>(BaseNodeContainer->GetNode(LodUniqueId));
-					if (LodDataNode)
-					{
-						TArray<FString> MeshUids;
-						LodDataNode->GetMeshUids(MeshUids);
-
-						for (FString Uid : MeshUids)
-						{
-							SkinnedMeshNodes.Add(Uid);
-						}
-					}
-				}
-			}
-		}
-		break;
+			break;
 		}
 	});
 }
@@ -549,14 +430,19 @@ void UInterchangeGenericLevelPipeline::SetUpComponentDependencies(UInterchangeAc
 	}
 }
 
-void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransform& GlobalOffsetTransform, const FSceneNodePreImportData& SceneNodeData)
+void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransform& GlobalOffsetTransform, const UInterchangeSceneNode* SceneNode)
 {
 	using namespace UE::Interchange;
 
-	const UInterchangeSceneNode* SceneNode = SceneNodeData.SceneNode;
-
 	if (!BaseNodeContainer || !SceneNode)
 	{
+		return;
+	}
+
+	bool IsPartOfNamedLODGroup = false;
+	if (SceneNode->GetCustomDotNotInstanciateInLevel(IsPartOfNamedLODGroup) && IsPartOfNamedLODGroup)
+	{
+		//Note: this scenarios impose a possible issue where children of these skipped Actors we would still want to create.
 		return;
 	}
 
@@ -594,7 +480,7 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 
 		if (const UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(TranslatedAssetNode))
 		{
-			bool bIsSkinnedMesh = SceneNodeData.bIsSkinnedMesh || MeshNode->IsSkinnedMesh();
+			bool bIsSkinnedMesh = MeshNode->IsSkinnedMesh();
 			
 			// Skinned mesh are added when the bRootJointNode is true.
 			// In this case we dont want to add an empty staticmesh actor.
@@ -630,66 +516,18 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 		// you'd get the render mesh assigned to the collision mesh spawned actor (really wrong), or if it gets finalized before the static mesh you'd
 		// get the actor without anything assigned (slightly wrong / useless)
 		if (TranslatedAssetNode &&
-			(TranslatedAssetNode->IsA<const UInterchangeMeshNode>() || TranslatedAssetNode->IsA<const UInterchangeMeshBundleNode>()))
+			(TranslatedAssetNode->IsA<const UInterchangeMeshNode>() 
+				|| TranslatedAssetNode->IsA<const UInterchangeMeshBundleNode>()
+				|| TranslatedAssetNode->IsA<const UInterchangeMeshLODContainerNode>()))
 		{
+			//Note: these scenarios impose a possible issue where children of these skipped Actors we would still want to create.
+
 			FString AssetFactoryNodeUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TranslatedAssetNode->GetUniqueID());
 			UInterchangeFactoryBaseNode* AssetFactoryNode = BaseNodeContainer->GetFactoryNode(AssetFactoryNodeUid);
 			if (!AssetFactoryNode)
 			{
 				return;
 			}
-		}
-	}
-
-	const bool bIsLodGroup = [&SceneNode]()
-		{
-			TArray<FString> SpecializeTypes;
-			SceneNode->GetSpecializedTypes(SpecializeTypes);
-			return SpecializeTypes.Contains(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
-		}();
-
-	const UInterchangeStaticMeshFactoryNode* LodGroupStaticMeshFactoryNode = nullptr;
-	if (bIsLodGroup)
-	{	
-		LodGroupStaticMeshFactoryNode = SceneNodeData.LodGroupFactoryNode;
-		if (LodGroupStaticMeshFactoryNode)
-		{
-			TArray<FString> LodDataUids;
-			LodGroupStaticMeshFactoryNode->GetLodDataUniqueIds(LodDataUids);
-			if (!LodDataUids.IsEmpty())
-			{
-				if (UInterchangeStaticMeshLodDataNode* LodDataNode = Cast<UInterchangeStaticMeshLodDataNode>(BaseNodeContainer->GetFactoryNode(LodDataUids[0])))
-				{
-					TArray<FString> LodDataMeshUids;
-					LodDataNode->GetMeshUids(LodDataMeshUids);
-					if (!LodDataMeshUids.IsEmpty())
-					{
-						if (BaseNodeContainer->GetIsAncestor(LodDataMeshUids[0], SceneNode->GetUniqueID()))
-						{
-							//Set the first lod meshuid has the TranslatedAssetNode so it create the mesh actor factory node,
-							//and setup it properly
-							if (const UInterchangeSceneNode* LodDataMeshNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(LodDataMeshUids[0])))
-							{
-								FString AssetUid;
-								if (LodDataMeshNode->GetCustomAssetInstanceUid(AssetUid))
-								{
-									TranslatedAssetNode = BaseNodeContainer->GetNode(AssetUid);
-								}
-							}
-							else
-							{
-								TranslatedAssetNode = BaseNodeContainer->GetNode(LodDataMeshUids[0]);
-							}
-						}
-					}
-				}
-			}
-		}
-
-		if (!LodGroupStaticMeshFactoryNode || !TranslatedAssetNode)
-		{
-			//Skip this lod group if there is no associated mesh
-			return;
 		}
 	}
 
@@ -748,10 +586,6 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 	if (bRootJointNode)
 	{
 		ActorFactoryNode->AddTargetNodeUid(SkeletalMeshFactoryNodeUid);
-	}
-	else if (LodGroupStaticMeshFactoryNode)
-	{
-		ActorFactoryNode->AddTargetNodeUid(LodGroupStaticMeshFactoryNode->GetUniqueID());
 	}
 	else
 	{
@@ -875,7 +709,7 @@ UInterchangeActorFactoryNode* UInterchangeGenericLevelPipeline::CreateActorFacto
 
 			return NewObject<UInterchangeStandardCameraFactoryNode>(BaseNodeContainer, NAME_None);
 		}
-		else if(TranslatedAssetNode->IsA<UInterchangeMeshNode>() || TranslatedAssetNode->IsA<UInterchangeMeshBundleNode>())
+		else if(TranslatedAssetNode->IsA<UInterchangeMeshNode>() || TranslatedAssetNode->IsA<UInterchangeMeshBundleNode>() || TranslatedAssetNode->IsA<UInterchangeMeshLODContainerNode>())
 		{
 			return NewObject<UInterchangeMeshActorFactoryNode>(BaseNodeContainer, NAME_None);
 		}
@@ -973,7 +807,7 @@ void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactory
 		return;
 	}
 
-	if (TranslatedAssetNode->IsA<UInterchangeMeshNode>() || TranslatedAssetNode->IsA<UInterchangeMeshBundleNode>())
+	if (TranslatedAssetNode->IsA<UInterchangeMeshNode>() || TranslatedAssetNode->IsA<UInterchangeMeshBundleNode>() || TranslatedAssetNode->IsA<UInterchangeMeshLODContainerNode>())
 	{
 		TArray<FString> TargetNodeUids;
 		ActorFactoryNode->GetTargetNodeUids(TargetNodeUids);

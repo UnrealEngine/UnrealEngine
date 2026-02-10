@@ -500,8 +500,6 @@ void UInterchangeGenericMeshPipeline::ExecutePipeline(UInterchangeBaseNodeContai
 
 	//Create geometry cache factory nodes
 	ExecutePreImportPipelineGeometryCache();
-
-	FindAndProcessIdenticalStaticMeshLODGroups(InBaseNodeContainer);
 }
 
 void UInterchangeGenericMeshPipeline::ExecutePostFactoryPipeline(const UInterchangeBaseNodeContainer* InBaseNodeContainer, const FString& NodeKey, UObject* CreatedAsset, bool bIsAReimport)
@@ -660,8 +658,7 @@ void UInterchangeGenericMeshPipeline::UpdateAssemblyPartDependencyTable(UInterch
 
 	for (const TPair<int32, TArray<FString>>& LodIndexAndNodeUids : NodeUidsPerLodIndex)
 	{
-		const TArray<FString>& NodeUids = LodIndexAndNodeUids.Value;
-		for (const FString& NodeUid : NodeUids)
+		for (const FString& NodeUid : LodIndexAndNodeUids.Value)
 		{
 			const UInterchangeBaseNode* BaseNode = BaseNodeContainer->GetNode(NodeUid);
 			if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(BaseNode))
@@ -720,13 +717,13 @@ void UInterchangeGenericMeshPipeline::CreateAssemblyPartDependencies()
 		}
 
 		const FInterchangeMeshGeometry& MeshGeometry = PipelineMeshesUtilities->GetMeshGeometryByUid(CurrentMeshUid);
-		if (!MeshGeometry.MeshNode || MeshGeometry.MeshNode->GetAssemblyPartDependenciesCount() <= 0)
+		if (!MeshGeometry.BaseNode || !MeshGeometry.HasAssemblyPartDependencies())
 		{
 			continue;
 		}
 		
 		TArray<FString> AssemblyPartDependencies;
-		MeshGeometry.MeshNode->GetAssemblyPartDependencies(AssemblyPartDependencies);
+		MeshGeometry.GetAssemblyPartDependencies(AssemblyPartDependencies);
 
 		// Check that the current mesh hasn't already been used as a part itself
 		if (const FString* BaseUid = GlobalPartUidToBaseUidTable.Find(CurrentMeshUid))
@@ -785,4 +782,9 @@ void UInterchangeGenericMeshPipeline::CreateAssemblyPartDependencies()
 			}
 		}
 	}
+}
+
+void UInterchangeGenericMeshPipeline::AddToAssemblyPartMeshUidToFactoryNodeTable(const FString& MeshNodeUid, UInterchangeMeshFactoryNode* MeshFactoryNode)
+{
+	AssemblyPartMeshUidToFactoryNodeTable.Add(MeshNodeUid, MeshFactoryNode);
 }

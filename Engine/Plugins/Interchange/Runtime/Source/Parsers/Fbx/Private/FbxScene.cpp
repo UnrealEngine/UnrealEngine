@@ -12,6 +12,7 @@
 #include "FbxMesh.h"
 #include "InterchangeCameraNode.h"
 #include "InterchangeLightNode.h"
+#include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeResultsContainer.h"
 #include "InterchangeJointNode.h"
@@ -155,6 +156,117 @@ namespace UE
 				return Transform;
 			};
 
+			void FFbxScene::ParseMesh(UInterchangeBaseNodeContainer& NodeContainer
+				, UInterchangeSceneNode* UnrealNode
+				, FbxNode* Node
+				, FbxNodeAttribute* NodeAttribute)
+			{
+				if (!UnrealNode)
+				{
+					return;
+				}
+
+				//For Mesh attribute we add the fbx nodes materials
+				FFbxMaterial FbxMaterial(Parser);
+				FbxMaterial.AddAllNodeMaterials(UnrealNode, Node, NodeContainer);
+
+				//Get the Geometric offset transform and set it in the mesh node
+				//The geometric offset is not part of the hierarchy transform, it is not inherited
+				FbxAMatrix Geometry;
+				FbxVector4 Translation, Rotation, Scaling;
+				Translation = Node->GetGeometricTranslation(FbxNode::eSourcePivot);
+				Rotation = Node->GetGeometricRotation(FbxNode::eSourcePivot);
+				Scaling = Node->GetGeometricScaling(FbxNode::eSourcePivot);
+				Geometry.SetT(Translation);
+				Geometry.SetR(Rotation);
+				Geometry.SetS(Scaling);
+
+				FTransform GeometricTransform = GetConvertedTransform(Node, Geometry);
+
+				//Get the pivot geometry offset 
+				FbxAMatrix PivotGeometry;
+				FbxVector4 RotationPivot = Node->GetRotationPivot(FbxNode::eSourcePivot);
+				FbxVector4 FullPivot;
+				FullPivot[0] = -RotationPivot[0];
+				FullPivot[1] = -RotationPivot[1];
+				FullPivot[2] = -RotationPivot[2];
+				PivotGeometry.SetT(FullPivot);
+				FTransform PivotNodeTransform = GetConvertedTransform(Node, PivotGeometry);
+
+				CreateMeshNodeReference(UnrealNode, NodeAttribute, NodeContainer, GeometricTransform, PivotNodeTransform);
+			}
+
+			void FFbxScene::ParseMeshLODs(UInterchangeMeshLODContainerNode& LODContainerNode
+				, int32 LODIndex
+				, FbxNode* Node
+				, FbxScene* SDKScene
+				, const FbxAMatrix& InvTransformMatrix /*Global Inverse Transform Matrix Of LODContainer*/)
+			{
+				//#interchange_LODRefactor_Note: we could report warnings, if unexpected NodeAttribute is found (for ep eSkeleton etc)
+
+				//#interchange_LODRefactor_Note: Seems the expectation is that the LODIndex is driven by the Child placement (index) on the eLODGroup.
+				//									(Not the node names.)
+
+				//Check for Mesh attributes:
+				const int32 AttributeCount = Node->GetNodeAttributeCount();
+				for (int32 AttributeIndex = 0; AttributeIndex < AttributeCount; ++AttributeIndex)
+				{
+					FbxNodeAttribute* NodeAttribute = Node->GetNodeAttributeByIndex(AttributeIndex);
+					switch (NodeAttribute->GetAttributeType())
+					{
+						case FbxNodeAttribute::eMesh:
+						{
+							FbxMesh* Mesh = static_cast<FbxMesh*>(NodeAttribute);
+							if (ensure(Mesh))
+							{
+								FString MeshRefString = Parser.GetFbxHelper()->GetMeshUniqueID(Mesh);
+
+								//Get relative transform to LODContainerNode:
+								FbxAMatrix RelativeMatrix = InvTransformMatrix * SDKScene->GetAnimationEvaluator()->GetNodeGlobalTransform(Node, 0);
+								FTransform RelativeTransform = GetConvertedTransform(Node, RelativeMatrix);
+
+								//Get the Geometric offset transform and set it in the mesh node
+								//The geometric offset is not part of the hierarchy transform, it is not inherited
+								FbxAMatrix Geometry;
+								FbxVector4 Translation, Rotation, Scaling;
+								Translation = Node->GetGeometricTranslation(FbxNode::eSourcePivot);
+								Rotation = Node->GetGeometricRotation(FbxNode::eSourcePivot);
+								Scaling = Node->GetGeometricScaling(FbxNode::eSourcePivot);
+								Geometry.SetT(Translation);
+								Geometry.SetR(Rotation);
+								Geometry.SetS(Scaling);
+								FTransform GeometryTransform = GetConvertedTransform(Node, Geometry);
+
+								//Get the pivot geometry offset 
+								FbxAMatrix PivotGeometry;
+								FbxVector4 RotationPivot = Node->GetRotationPivot(FbxNode::eSourcePivot);
+								FbxVector4 FullPivot;
+								FullPivot[0] = -RotationPivot[0];
+								FullPivot[1] = -RotationPivot[1];
+								FullPivot[2] = -RotationPivot[2];
+								PivotGeometry.SetT(FullPivot);
+								FTransform PivotTransform = GetConvertedTransform(Node, PivotGeometry);
+								
+								//Combine relative geometirc and pivot transform matrices.
+								FTransform CombinedTransform = PivotTransform * GeometryTransform * RelativeTransform;
+
+								LODContainerNode.AddMeshForLODIndex(LODIndex, MeshRefString, CombinedTransform);
+							}
+							break;
+						}
+						default:
+							break;
+					}
+				}
+
+				const int32 ChildCount = Node->GetChildCount();
+				for (int32 ChildIndex = 0; ChildIndex < ChildCount; ++ChildIndex)
+				{
+					FbxNode* ChildNode = Node->GetChild(ChildIndex);
+					ParseMeshLODs(LODContainerNode, LODIndex, ChildNode, SDKScene, InvTransformMatrix);
+				}
+			}
+
 			void FFbxScene::AddHierarchyRecursively(UInterchangeSceneNode* UnrealParentNode
 				, FbxNode* Node
 				, FbxScene* SDKScene
@@ -166,6 +278,8 @@ namespace UE
 			{	
 				UInterchangeSceneNode* UnrealNode = CreateUnrealSceneNode(UnrealParentNode, Node, SDKScene, NodeContainer,
 					ForceJointNodes, bBadBindPoseMessageDisplay, FbxJointMeshBindPoseGenerator);
+
+				bool bAllowChildrenParsing = true;
 
 				const int32 AttributeCount = Node->GetNodeAttributeCount();
 				for (int32 AttributeIndex = 0; AttributeIndex < AttributeCount; ++AttributeIndex)
@@ -205,39 +319,40 @@ namespace UE
 
 						case FbxNodeAttribute::eMesh:
 						{
-							//For Mesh attribute we add the fbx nodes materials
-							FFbxMaterial FbxMaterial(Parser);
-							FbxMaterial.AddAllNodeMaterials(UnrealNode, Node, NodeContainer);
-							
-							//Get the Geometric offset transform and set it in the mesh node
-							//The geometric offset is not part of the hierarchy transform, it is not inherited
-							FbxAMatrix Geometry;
-							FbxVector4 Translation, Rotation, Scaling;
-							Translation = Node->GetGeometricTranslation(FbxNode::eSourcePivot);
-							Rotation = Node->GetGeometricRotation(FbxNode::eSourcePivot);
-							Scaling = Node->GetGeometricScaling(FbxNode::eSourcePivot);
-							Geometry.SetT(Translation);
-							Geometry.SetR(Rotation);
-							Geometry.SetS(Scaling);
-
-							FTransform GeometricTransform = GetConvertedTransform(Node, Geometry);
-
-							//Get the pivot geometry offset 
-							FbxAMatrix PivotGeometry;
-							FbxVector4 RotationPivot = Node->GetRotationPivot(FbxNode::eSourcePivot);
-							FbxVector4 FullPivot;
-							FullPivot[0] = -RotationPivot[0];
-							FullPivot[1] = -RotationPivot[1];
-							FullPivot[2] = -RotationPivot[2];
-							PivotGeometry.SetT(FullPivot);
-							FTransform PivotNodeTransform = GetConvertedTransform(Node, PivotGeometry);
-
-							CreateMeshNodeReference(UnrealNode, NodeAttribute, NodeContainer, GeometricTransform, PivotNodeTransform);
+							ParseMesh(NodeContainer, UnrealNode, Node, NodeAttribute);
 							break;
 						}
 						case FbxNodeAttribute::eLODGroup:
 						{
-							UnrealNode->AddSpecializedType(FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
+							//From here on out everything should be procesed into a MeshLODContainer.
+							FString LODContainerUid = UInterchangeMeshLODContainerNode::MakeMeshLODContainerUid(UnrealNode->GetUniqueID());
+
+							UInterchangeMeshLODContainerNode* LODContainerNode = NewObject<UInterchangeMeshLODContainerNode>(&NodeContainer);
+							if (!ensure(LODContainerNode))
+							{
+								return;
+							}
+
+							NodeContainer.SetupNode(
+								LODContainerNode,
+								LODContainerUid,
+								UnrealNode->GetDisplayLabel(),
+								EInterchangeNodeContainerType::TranslatedAsset
+							);
+
+							UnrealNode->SetCustomAssetInstanceUid(LODContainerUid);
+							
+							FbxAMatrix InverseGlobalTransformMatrixOfLODContainer = SDKScene->GetAnimationEvaluator()->GetNodeGlobalTransform(Node, 0).Inverse();
+
+							const int32 ChildCount = Node->GetChildCount();
+							for (int32 ChildIndex = 0; ChildIndex < ChildCount; ++ChildIndex)
+							{
+								FbxNode* ChildNode = Node->GetChild(ChildIndex);
+								ParseMeshLODs(*LODContainerNode, ChildIndex, ChildNode, SDKScene, InverseGlobalTransformMatrixOfLODContainer);
+							}
+
+							bAllowChildrenParsing = false;
+
 							break;
 						}
 						case FbxNodeAttribute::eCamera:
@@ -362,11 +477,14 @@ namespace UE
 					Property = Node->GetNextProperty(Property);
 				}
 
-				const int32 ChildCount = Node->GetChildCount();
-				for (int32 ChildIndex = 0; ChildIndex < ChildCount; ++ChildIndex)
+				if (bAllowChildrenParsing)
 				{
-					FbxNode* ChildNode = Node->GetChild(ChildIndex);
-					AddHierarchyRecursively(UnrealNode, ChildNode, SDKScene, NodeContainer, PayloadContexts, ForceJointNodes, bBadBindPoseMessageDisplay, FbxJointMeshBindPoseGenerator);
+					const int32 ChildCount = Node->GetChildCount();
+					for (int32 ChildIndex = 0; ChildIndex < ChildCount; ++ChildIndex)
+					{
+						FbxNode* ChildNode = Node->GetChild(ChildIndex);
+						AddHierarchyRecursively(UnrealNode, ChildNode, SDKScene, NodeContainer, PayloadContexts, ForceJointNodes, bBadBindPoseMessageDisplay, FbxJointMeshBindPoseGenerator);
+					}
 				}
 			}
 

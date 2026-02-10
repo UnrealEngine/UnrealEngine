@@ -15,6 +15,7 @@
 
 #include "InterchangeManager.h"
 #include "InterchangeMeshDefinitions.h"
+#include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeJointNode.h"
 #include "Logging/StructuredLog.h"
@@ -351,54 +352,43 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 	const FString MeshNodeUid = RootNodeUid + "." + MeshNodeName;
 	NodeContainer.SetupNode(CurrentMeshNode, MeshNodeUid, MeshNodeName, EInterchangeNodeContainerType::TranslatedScene, RootNode->GetUniqueID());
 
-	UInterchangeSceneNode* LODGroupNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);
+	UInterchangeMeshLODContainerNode* LODContainerNode = NewObject<UInterchangeMeshLODContainerNode>(&NodeContainer, NAME_None);
 	const FString LODGroupUid = MeshNodeUid + TEXT("_LODGroup");
 	const FString LODGroupName = MeshNodeName + TEXT("_LODGroup");
-	NodeContainer.SetupNode(LODGroupNode, LODGroupUid, LODGroupName, EInterchangeNodeContainerType::TranslatedScene, CurrentMeshNode->GetUniqueID());
-	// Set LOD group attribute;
-	LODGroupNode->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
+	NodeContainer.SetupNode(LODContainerNode, LODGroupUid, LODGroupName, EInterchangeNodeContainerType::TranslatedAsset);
+	CurrentMeshNode->SetCustomAssetInstanceUid(LODGroupUid);
 
-	// Inside of LODGroup node we have to specify one child SceneNode per LOD.
-	// Each LOD node should contain one SceneNode per Mesh in that LOD group in hierarchical order.
+	TSet<FString> UniqueLODMeshEntryTracker;
 	for (int32 LODIndex = 0; LODIndex < LODCount; LODIndex++)
 	{
-		UInterchangeSceneNode* LODNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);
-		const FString LODNodeName = TEXT("LOD") + FString::FromInt(LODIndex);
-		const FString LODNodeUid = LODGroupUid + "." + LODNodeName;
-		NodeContainer.SetupNode(LODNode, LODNodeUid, LODNodeName, EInterchangeNodeContainerType::TranslatedScene, LODGroupNode->GetUniqueID());
-
 		// Add a SceneNode for each mesh in the LOD level.		
 		TArrayView<const uint16> LODMeshIndices = DNAReader->GetMeshIndicesForLOD(LODIndex);
 		for (int16 LODMeshIndex = 0; LODMeshIndex < LODMeshIndices.Num(); LODMeshIndex++)
 		{
 			int32 MeshIndex = LODMeshIndices[LODMeshIndex];
 			const FString NodeName = DNAReader->GetMeshName(MeshIndex);
-			const FString NodeUniqueId = LODGroupUid + "." + NodeName;
+			const FString UniqueEntryTrackerUid = LODGroupUid + "." + NodeName;
 
-			const UInterchangeSceneNode* ExistingSceneNode = Cast<UInterchangeSceneNode>(NodeContainer.GetNode(NodeUniqueId));
-			if (ExistingSceneNode)
+			if (UniqueLODMeshEntryTracker.Contains(UniqueEntryTrackerUid))
 			{
 				//This scene node was already created.
 				continue;
 			}
-			UInterchangeSceneNode* SceneNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);
-			NodeContainer.SetupNode(SceneNode, NodeUniqueId, NodeName, EInterchangeNodeContainerType::TranslatedScene, LODNode->GetUniqueID());
 
-			FTransform LocalTransform = FTransform::Identity;
-			SceneNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
+			UniqueLODMeshEntryTracker.Add(UniqueEntryTrackerUid);
 
 			// Assign mesh node dependency.
 			const FString MeshUniqueID = TEXT("\\Mesh\\") + NodeName;
 			const UInterchangeBaseNode* MeshNode = NodeContainer.GetNode(MeshUniqueID);
 			if (MeshNode)
 			{
-				SceneNode->SetCustomAssetInstanceUid(MeshNode->GetUniqueID());
+				LODContainerNode->AddMeshForLODIndex(LODIndex, MeshUniqueID, FTransform::Identity);
 			}
 
 			// Assign material dependency.
 			if (MaterialSlots.IsValidIndex(MeshIndex)) // Material slot names are corresponding to mesh indices in the same order.
 			{
-				SceneNode->SetSlotMaterialDependencyUid(MaterialSlots[MeshIndex].Key, MaterialSlots[MeshIndex].Value);
+				CurrentMeshNode->SetSlotMaterialDependencyUid(MaterialSlots[MeshIndex].Key, MaterialSlots[MeshIndex].Value);
 			}
 		}
 	}

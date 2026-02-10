@@ -241,8 +241,8 @@ public:
 		return Super::IsSettingsAreValid(OutInvalidReason);
 	}
 
-	/** Create a UInterchangeSkeletonFactorynode */
-	UE_API UInterchangeSkeletonFactoryNode* CreateSkeletonFactoryNode(UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& RootJointUid);
+	/** Create a UInterchangeSkeletonFactoryNode */
+	UE_API UInterchangeSkeletonFactoryNode* CreateSkeletonFactoryNode(UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& RootJointUid, const FString& SourceFileName/*Used for Warning generation*/);
 
 	UE_API bool IsSkeletonValid() const;
 };

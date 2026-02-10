@@ -16,8 +16,10 @@
 #include "UsdWrappers/UsdEditContext.h"
 #include "UsdWrappers/UsdPrim.h"
 #include "UsdWrappers/UsdRelationship.h"
+#include "UsdWrappers/UsdTyped.h"
 #include "UsdWrappers/UsdVariantSets.h"
 
+#include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeSceneComponentNodes.h"
 #include "InterchangeSceneNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
@@ -49,6 +51,12 @@ namespace UE::GeomImageableSchemaHandler::Private
 			return;
 		}
 
+		UInterchangeUSDTranslator* CurrentTranslator = UsdContext.GetTranslator();
+		if (!CurrentTranslator)
+		{
+			return;
+		}
+
 		UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
 		if (!NodeContainer)
 		{
@@ -74,9 +82,23 @@ namespace UE::GeomImageableSchemaHandler::Private
 		InfoCopy.ParentNode = ParentSceneNode;
 		InfoCopy.bInsideLODVariant = true;
 
+		const FString LODContainerUid = UInterchangeMeshLODContainerNode::MakeMeshLODContainerUid(ParentSceneNode->GetUniqueID());
+		UInterchangeMeshLODContainerNode* LODContainerNode = GetExistingNode<UInterchangeMeshLODContainerNode>(*NodeContainer, LODContainerUid);
+		if (!LODContainerNode)
+		{
+			LODContainerNode = NewObject<UInterchangeMeshLODContainerNode>(NodeContainer);
+			NodeContainer->SetupNode(
+				LODContainerNode,
+				LODContainerUid,
+				ParentSceneNode->GetDisplayLabel(),
+				EInterchangeNodeContainerType::TranslatedAsset
+			);
+		}
+
 		TArray<UInterchangeSceneNode*> LODMeshSceneNodes;
 
 		bool bSwitchedFromInitialVariant = false;
+		TSet<int32> ProcessedLODIndices;
 		for (const FString& VariantName : LODVariantSet.GetVariantNames())
 		{
 			if (!IsValidLODName(VariantName))
@@ -99,18 +121,36 @@ namespace UE::GeomImageableSchemaHandler::Private
 				bSwitchedFromInitialVariant = true;
 			}
 
-			if (UE::FUsdPrim LODMeshPrim = GetLODMesh(Prim, VariantName))
+			if (UE::FUsdPrim LODPrim = GetLODPrim(Prim, VariantName))
 			{
-				if (UInterchangeUSDTranslator* CurrentTranslator = UsdContext.GetTranslator())
+				int32 LODIndex = GetLODIndexFromName(VariantName);
+				if (ProcessedLODIndices.Contains(LODIndex))
 				{
-					TOptional<FHandlerAccumulatedInfo> MeshPrimAccumulatedInfo = CurrentTranslator->TranslatePrim(LODMeshPrim, InfoCopy);
-					if (MeshPrimAccumulatedInfo)
+					USD_LOG_USERWARNING(FText::Format(
+						LOCTEXT("LodSubtreeDuplicateLOD", "Ignoring duplicate LOD Index {0} found in Prim '{1}'."),
+						LODIndex,
+						FText::FromString(Prim.GetPrimPath().GetString())
+					));
+					continue;
+				}
+
+				FHandlerAccumulatedInfo MeshPrimAccumulatedInfo;
+
+				FString PrimPath = LODPrim.GetPrimPath().GetString();
+				const bool bAllowSceneNodeGeneration = false;
+				CurrentTranslator->TranslatePrimSubtree(LODPrim, InfoCopy, bAllowSceneNodeGeneration, &MeshPrimAccumulatedInfo);
+					
+				ProcessedLODIndices.Add(LODIndex);
+
+				for (UInterchangeBaseNode* BaseNode : MeshPrimAccumulatedInfo.PrimAssetNodes)
+				{
+					if (UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(BaseNode); MeshNode && !MeshNode->IsMorphTarget())
 					{
-						// We expect a single LOD scene node per variant here, if things worked
-						if (UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(MeshPrimAccumulatedInfo.GetValue().GetMainSceneNode()))
-						{
-							LODMeshSceneNodes.Add(SceneNode);
-						}
+						FString OriginalMeshPrimPath = UE::Interchange::USD::GetMeshPrimPath(*MeshNode);
+
+						FTransform MeshTransform = UE::Interchange::USD::GetCombinedTransform(LODPrim, LODPrim.GetStage().GetPrimAtPath(UE::FSdfPath{ *OriginalMeshPrimPath }));
+
+						LODContainerNode->AddMeshForLODIndex(LODIndex, MeshNode->GetUniqueID(), MeshTransform);
 					}
 				}
 			}
@@ -119,7 +159,7 @@ namespace UE::GeomImageableSchemaHandler::Private
 				USD_LOG_USERWARNING(FText::Format(
 					LOCTEXT(
 						"InvalidLodMeshName",
-						"Failed to parse a LOD Mesh from variant '{0}' of prim '{1}'. For automatic parsing of LODs, make sure there is a single Mesh prim within the variant, named exactly as the variant itself (e.g. 'LOD0', 'LOD1', etc.)"
+						"Failed to parse a LOD Mesh from variant '{0}' of prim '{1}'. For automatic parsing of LODs, make sure there is a single prim within the variant, named exactly as the variant itself (e.g. 'LOD0', 'LOD1', etc.)"
 					),
 					FText::FromString(VariantName),
 					FText::FromString(Prim.GetPrimPath().GetString())
@@ -143,111 +183,23 @@ namespace UE::GeomImageableSchemaHandler::Private
 			TraversalInfo.RepopulateSkelCache(UsdStage);
 		}
 
-		// Add a dedicated LODContainer node. We need this because every child of a LodGroup node
-		// will be interpreted as a LOD mesh, and we could have ended up with any additional children so far
-		// since any regular prim can contain the LOD variant (it could have any number of other children like
-		// other transforms, lights, skeleton prims, etc.)
-		const FString LODContainerUid = ParentSceneNode->GetUniqueID() + LODContainerSuffix;
-		UInterchangeSceneNode* LODContainer = GetExistingNode<UInterchangeSceneNode>(*NodeContainer, LODContainerUid);
-		if (!LODContainer)
+		const FString LODContainerInstanceUid = ParentSceneNode->GetUniqueID() + LODContainerInstanceSuffix;
+		UInterchangeSceneNode* LODContainerInstanceNode = GetExistingNode<UInterchangeSceneNode>(*NodeContainer, LODContainerInstanceUid);
+		if (!LODContainerInstanceNode)
 		{
-			LODContainer = NewObject<UInterchangeSceneNode>(NodeContainer);
+			LODContainerInstanceNode = NewObject<UInterchangeSceneNode>(NodeContainer);
+
 			NodeContainer->SetupNode(
-				LODContainer,
-				LODContainerUid,
+				LODContainerInstanceNode,
+				LODContainerInstanceUid,
 				ParentSceneNode->GetDisplayLabel(),
 				EInterchangeNodeContainerType::TranslatedScene,
 				ParentSceneNode->GetUniqueID()
 			);
 		}
-		LODContainer->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
-		AccumulatedInfo.PrimSceneNodes.Add(LODContainer);
 
-		struct FLODSortHelper
-		{
-			UInterchangeSceneNode* SceneNode = nullptr;
-			int32 LODIndex;	   // Using actual ints in here instead of sorting on the node DisplayLabel directly so we correctly sort LOD10 > LOD2
-		};
-
-		TArray<FLODSortHelper> SortedLODs;
-		SortedLODs.Reserve(LODMeshSceneNodes.Num());
-		for (UInterchangeSceneNode* Node : LODMeshSceneNodes)
-		{
-			SortedLODs.Add({Node, GetLODIndexFromName(Node->GetDisplayLabel())});
-		}
-		SortedLODs.Sort(
-			[](const FLODSortHelper& LHS, const FLODSortHelper& RHS)
-			{
-				return LHS.LODIndex < RHS.LODIndex;
-			}
-		);
-
-		// Parent our LOD nodes to the LODContainer in the right order, because Interchange will try assigning
-		// those meshes to LOD numbers in the order it traverses the children, and there's no guarantee about the order we run
-		// into the variants when traversing the stage (or the order with which they were authored)
-		for (int32 Index = 0; Index < LODMeshSceneNodes.Num(); ++Index)
-		{
-			const FLODSortHelper& PackedNode = SortedLODs[Index];
-			const FString& NodeUID = PackedNode.SceneNode->GetUniqueID();
-
-			NodeContainer->SetNodeParentUid(NodeUID, LODContainerUid);
-			NodeContainer->SetNodeDesiredChildIndex(NodeUID, Index);
-		}
-
-		// Detect invalid setup of LOD morph targets: Morph targets used by LOD2 must be present in LOD1, and all of those must be present in LOD0.
-		// On legacy USD support we used a hack to work around that, but it's not so trivial to do in Interchange and it's probably the wrong approach
-		// anyway: we should just let the user know how to correct their data for Unreal instead
-		bool bIsFirstLOD = true;
-		TSet<const UInterchangeMeshNode*> AllowedMorphTargets;
-		for (const FLODSortHelper& SortedLODNode : SortedLODs)
-		{
-			FString AssetInstanceUid;
-			if (!SortedLODNode.SceneNode->GetCustomAssetInstanceUid(AssetInstanceUid))
-			{
-				continue;
-			}
-
-			const UInterchangeMeshNode* MeshNode = Cast<const UInterchangeMeshNode>(NodeContainer->GetNode(AssetInstanceUid));
-			if (!MeshNode)
-			{
-				continue;
-			}
-
-			// Only skinned meshes have blend shapes / morph targets in USD
-			if (!MeshNode->IsSkinnedMesh())
-			{
-				continue;
-			}
-
-			TArray<FString> LODMorphTargetUids;
-			MeshNode->GetMorphTargetDependencies(LODMorphTargetUids);
-
-			TSet<const UInterchangeMeshNode*> LODMorphTargets;
-			LODMorphTargets.Reserve(LODMorphTargetUids.Num());
-
-			for (const FString& MorphTargetUid : LODMorphTargetUids)
-			{
-				if (const UInterchangeMeshNode* MorphTargetNode = Cast<const UInterchangeMeshNode>(NodeContainer->GetNode(MorphTargetUid)))
-				{
-					LODMorphTargets.Add(MorphTargetNode);
-				}
-			}
-
-			if (!bIsFirstLOD && !AllowedMorphTargets.Includes(LODMorphTargets))
-			{
-				USD_LOG_USERWARNING(FText::Format(
-					LOCTEXT(
-						"InvalidBlendShapeConfiguration",
-						"Invalid blend shape configuration for skeletal mesh LOD '{0}': The set of blend shapes names used by lower LODs should include all blend shape names used by higher LODs"
-					),
-					FText::FromString(MeshNode->GetUniqueID())
-				));
-				break;
-			}
-
-			Swap(AllowedMorphTargets, LODMorphTargets);
-			bIsFirstLOD = false;
-		}
+		LODContainerInstanceNode->SetCustomAssetInstanceUid(LODContainerNode->GetUniqueID());
+		AccumulatedInfo.PrimSceneNodes.Add(LODContainerInstanceNode);
 	}
 
 	void HandleLodSubtreeSchemaLODs(
@@ -259,6 +211,18 @@ namespace UE::GeomImageableSchemaHandler::Private
 	)
 	{
 		if (!ParentSceneNode || !Prim)
+		{
+			return;
+		}
+
+		UInterchangeUSDTranslator* CurrentTranslator = UsdContext.GetTranslator();
+		if (!CurrentTranslator)
+		{
+			return;
+		}
+
+		UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
+		if (!NodeContainer)
 		{
 			return;
 		}
@@ -291,9 +255,12 @@ namespace UE::GeomImageableSchemaHandler::Private
 		FTraversalInfo InfoCopy = TraversalInfo;
 		InfoCopy.ParentNode = ParentSceneNode;
 
-		bool bParsedLODMeshes = false;
-		for (const UE::FSdfPath& TargetPath : Targets)
+		TMap<int32, TPair<FUsdPrim, FHandlerAccumulatedInfo>> AccumulatedInfoPerLODIndex;
+		AccumulatedInfoPerLODIndex.Reserve(Targets.Num());
+		for (int32 LODIndex = 0; LODIndex < Targets.Num(); LODIndex++)
 		{
+			const UE::FSdfPath& TargetPath = Targets[LODIndex];
+
 			// Members must be direct children
 			if (TargetPath.GetParentPath() != Prim.GetPrimPath())
 			{
@@ -313,21 +280,83 @@ namespace UE::GeomImageableSchemaHandler::Private
 					FText::FromString(TargetPath.GetString()),
 					FText::FromString(Prim.GetPrimPath().GetString())
 				));
+				continue;
 			}
 
-			// We don't know what handlers the user will have, so let's consider we parsed LODs if we
-			// just found the LOD prims we were supposed to parse
-			bParsedLODMeshes = true;
+			FHandlerAccumulatedInfo SubtreeAccumulatedInfo;
+			const bool bAllowSceneNodeGeneration = false;
+			CurrentTranslator->TranslatePrimSubtree(SubtreePrim, InfoCopy, bAllowSceneNodeGeneration, &SubtreeAccumulatedInfo);
 
-			if (UInterchangeUSDTranslator* CurrentTranslator = UsdContext.GetTranslator())
+			AccumulatedInfoPerLODIndex.Add(LODIndex, TPair<FUsdPrim, FHandlerAccumulatedInfo>(SubtreePrim, SubtreeAccumulatedInfo));
+		}
+
+		//Check if at least 1 of the LODIndices contain a mesh.
+		bool bParsedLODMeshes = false;
+		for (const TPair<int32, TPair<FUsdPrim, FHandlerAccumulatedInfo>>& Entry : AccumulatedInfoPerLODIndex)
+		{
+			for (UInterchangeBaseNode* BaseNode : Entry.Value.Value.PrimAssetNodes)
 			{
-				CurrentTranslator->TranslatePrimSubtree(SubtreePrim, InfoCopy);
+				if (UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(BaseNode))
+				{
+					bParsedLODMeshes = true;
+					break;
+				}
+			}
+			if (bParsedLODMeshes)
+			{
+				break;
 			}
 		}
 
 		if (bParsedLODMeshes)
 		{
-			ParentSceneNode->AddSpecializedType(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
+			//Also add the LodContainerNode that should be referenced by LODContainerInstanceNode.
+			const FString LODContainerUid = UInterchangeMeshLODContainerNode::MakeMeshLODContainerUid(ParentSceneNode->GetUniqueID());
+			UInterchangeMeshLODContainerNode* LODContainerNode = GetExistingNode<UInterchangeMeshLODContainerNode>(*NodeContainer, LODContainerUid);
+			if (!LODContainerNode)
+			{
+				LODContainerNode = NewObject<UInterchangeMeshLODContainerNode>(NodeContainer);
+				NodeContainer->SetupNode(
+					LODContainerNode,
+					LODContainerUid,
+					ParentSceneNode->GetDisplayLabel(),
+					EInterchangeNodeContainerType::TranslatedAsset
+				);
+			}
+
+			for (const TPair<int32, TPair<FUsdPrim, FHandlerAccumulatedInfo>>& MeshPrimAccumulatedInfoPerLODIndex : AccumulatedInfoPerLODIndex)
+			{
+				for (UInterchangeBaseNode* BaseNode : MeshPrimAccumulatedInfoPerLODIndex.Value.Value.PrimAssetNodes)
+				{
+					if (UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(BaseNode); MeshNode && !MeshNode->IsMorphTarget())
+					{
+						FString OriginalMeshPrimPath = UE::Interchange::USD::GetMeshPrimPath(*MeshNode);
+
+						FTransform MeshTransform = UE::Interchange::USD::GetCombinedTransform(
+							MeshPrimAccumulatedInfoPerLODIndex.Value.Key, 
+							MeshPrimAccumulatedInfoPerLODIndex.Value.Key.GetStage().GetPrimAtPath(UE::FSdfPath{ *OriginalMeshPrimPath }));
+
+						LODContainerNode->AddMeshForLODIndex(MeshPrimAccumulatedInfoPerLODIndex.Key, MeshNode->GetUniqueID(), MeshTransform);
+					}
+				}
+			}
+
+			const FString LODContainerInstanceUid = ParentSceneNode->GetUniqueID() + LODContainerInstanceSuffix;
+			UInterchangeSceneNode* LODContainerInstanceNode = GetExistingNode<UInterchangeSceneNode>(*NodeContainer, LODContainerInstanceUid);
+			if (!LODContainerInstanceNode)
+			{
+				LODContainerInstanceNode = NewObject<UInterchangeSceneNode>(NodeContainer);
+				NodeContainer->SetupNode(
+					LODContainerInstanceNode,
+					LODContainerInstanceUid,
+					ParentSceneNode->GetDisplayLabel(),
+					EInterchangeNodeContainerType::TranslatedScene,
+					ParentSceneNode->GetUniqueID()
+				);
+			}
+
+			LODContainerInstanceNode->SetCustomAssetInstanceUid(LODContainerNode->GetUniqueID());
+			AccumulatedInfo.PrimSceneNodes.Add(LODContainerInstanceNode);
 		}
 	}
 
@@ -392,7 +421,7 @@ namespace UE::GeomImageableSchemaHandler::Private
 
 		return false;
 	}
-}	 // namespace UE::GeomMeshSchemaHandler::Private
+}	 // namespace UE::GeomImageableSchemaHandler::Private
 
 namespace UE::Interchange::USD
 {
