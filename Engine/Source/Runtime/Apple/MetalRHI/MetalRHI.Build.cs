@@ -19,6 +19,8 @@ public class MetalRHI : ModuleRules
 				"RenderCore",
 				"Projects",
 				"TraceLog",
+				"Slate",
+				"SlateCore"
 			}
 			);
 

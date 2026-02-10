@@ -178,7 +178,15 @@ FHittestGrid::FHittestGrid()
 {
 }
 
-TArray<FWidgetAndPointer> FHittestGrid::GetBubblePath(UE::Slate::FDeprecateVector2DParameter DesktopSpaceCoordinate, float CursorRadius, bool bIgnoreEnabledStatus, int32 UserIndex)
+bool FHittestGrid::IsWidgetDataInLayerRange(const FWidgetData& WidgetData, const TInterval<int32>& LayerRange)
+{
+	// top 32 bits are InBatchPriorityGroup, which we don't worry about
+	int32 WidgetLayer = static_cast<int32>(WidgetData.PrimarySort);
+	
+	return LayerRange.Min <= WidgetLayer && LayerRange.Max > WidgetLayer;
+}
+
+TArray<FWidgetAndPointer> FHittestGrid::GetBubblePath(UE::Slate::FDeprecateVector2DParameter DesktopSpaceCoordinate, float CursorRadius, bool bIgnoreEnabledStatus, int32 UserIndex, TInterval<int32> LayerRange)
 {
 	checkSlow(IsInGameThread());
 
@@ -209,11 +217,15 @@ TArray<FWidgetAndPointer> FHittestGrid::GetBubblePath(UE::Slate::FDeprecateVecto
 					FGeometry DesktopSpaceGeometry = CurWidget->GetPaintSpaceGeometry();
 					DesktopSpaceGeometry.AppendTransform(FSlateLayoutTransform(GridOrigin - GridWindowOrigin));
 
-					Path.Emplace(FArrangedWidget(CurWidget.ToSharedRef(), DesktopSpaceGeometry));
+					if(IsWidgetDataInLayerRange(BestHitWidgetData, LayerRange))
+					{
+						Path.Emplace(FArrangedWidget(CurWidget.ToSharedRef(), DesktopSpaceGeometry));
+					}
+					
 					CurWidget = CurWidget->Advanced_GetPaintParentWidget();
 				}
 
-				if (!Path.Last().Widget->Advanced_IsWindow())
+				if (Path.IsEmpty() || !Path.Last().Widget->Advanced_IsWindow())
 				{
 					return TArray<FWidgetAndPointer>();
 				}

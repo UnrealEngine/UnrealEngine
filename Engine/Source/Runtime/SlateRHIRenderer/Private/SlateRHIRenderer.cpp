@@ -1293,7 +1293,8 @@ void FSlateRHIRenderer::CreateNativeLayer(int32 NewNativeLayer, SWindow& InWindo
 		for(int32_t NativeLayer : WindowLayerInfos[&InWindow].NativeLayers)
 		{
 			// create the native layer within metal if it doesn't exist yet (see MetalViewport)
-			ViewportInfo->ViewportRHI->CreateNativeLayer(NativeLayer, NativeViewHandle);
+			ViewportInfo->ViewportRHI->CreateNativeLayer(NativeLayer, NativeViewHandle,
+														 WindowLayerInfos[&InWindow].LayerRanges);
 		}
 	}		
 	

@@ -2542,7 +2542,7 @@ public:
 	 * everything on the bottom of the specified layer.
 	 * Right now this is only implemented in MetalRHI for macOS NSView interop with Slate.
 	 */
-	virtual void CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHandle) {}
+	virtual void CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHandle, const TArray<TInterval<int32>>& LayerRanges) {}
 	
 	/**
 	 * Deletes a platform-level native layer created by CreateNativeLayer.

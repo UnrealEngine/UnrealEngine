@@ -12,6 +12,8 @@
 #include "RHIResources.h"
 #include "MetalResources.h"
 
+#include "Widgets/SWindow.h"
+
 #if PLATFORM_MAC
 #include "Mac/MacSystemIncludes.h"
 #elif PLATFORM_IOS
@@ -22,8 +24,13 @@
 #include "Mac/CocoaTextView.h"
 @interface FMetalView : FCocoaTextView
 {
-	bool bAllowMouseActions;
+	bool bAllowMouseActionsPastLayerRange;
+	bool bSlateWidgetHit;
+	
+	FMetalViewport* MetalViewport;
 }
+
+@property TInterval<int32> LayerRange;
 @end
 #endif
 #include "HAL/PlatformFramePacer.h"
@@ -76,7 +83,7 @@ public:
 	void ReleaseDrawable(int32 DrawLayerKey);
 	
 #if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
-	virtual void CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHandle) override;
+	virtual void CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHandle, const TArray<TInterval<int32>>& LayerRanges) override;
 	virtual void DeleteNativeLayer(int32 OldNativeLayer) override;
 	virtual void SetDefaultNativeLayer(int32 NativeLayer) override;
 #endif
@@ -105,9 +112,14 @@ public:
     void PresentImmersive(const MetalRHIVisionOS::PresentImmersiveParams& Params);
 #endif
 	
+#if PLATFORM_MAC
+	TSharedPtr<SWindow> GetBackingSlateWindow();
+#endif
+	
 private:
 #if PLATFORM_MAC
-	FMetalView* CreateNewMetalView(bool bIsContentView, NSWindowOrderingMode ViewOrder, NSView* ViewRelativeTo);
+	FMetalView* CreateNewMetalView(bool bIsContentView, NSWindowOrderingMode ViewOrder, NSView* ViewRelativeTo,
+								   TInterval<int32> LayerRange);
 #endif
 	uint32 GetViewportIndex(EMetalViewportAccessFlag Accessor) const;
 	void PresentDrawLayers(FMetalCommandBuffer* CommandBuffer);
@@ -192,6 +204,8 @@ private:
 #if PLATFORM_MAC || PLATFORM_VISIONOS
     FCustomPresentRHIRef CustomPresent;
 #endif
+	
+	TWeakPtr<SWindow> BackingSlateWindow;
 };
 
 template<>

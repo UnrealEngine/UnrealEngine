@@ -38,9 +38,10 @@ public:
 
 	/**
 	 * Given a Slate Units coordinate in virtual desktop space, perform a hittest
-	 * and return the path along which the corresponding event would be bubbled.
+	 * and return the path along which the corresponding event would be bubbled, optionally filtering
+	 * the hittest to widgets in a range of layers.
 	 */
-	SLATECORE_API TArray<FWidgetAndPointer> GetBubblePath(UE::Slate::FDeprecateVector2DParameter DesktopSpaceCoordinate, float CursorRadius, bool bIgnoreEnabledStatus, int32 UserIndex = INDEX_NONE);
+	SLATECORE_API TArray<FWidgetAndPointer> GetBubblePath(UE::Slate::FDeprecateVector2DParameter DesktopSpaceCoordinate, float CursorRadius, bool bIgnoreEnabledStatus, int32 UserIndex = INDEX_NONE, TInterval<int32> LayerRange = TInterval<int32>(std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max()));
 
 	/**
 	 * Set the position and size of the hittest area in desktop coordinates
@@ -311,6 +312,8 @@ private:
 	TInstancedStruct<FNavigationMethod> GetNavigationMethod(const FArrangedWidget& StartingWidget);
 	TSharedPtr<SWidget> FindNextFocusableWidgetDefault(const FArrangedWidget& StartingWidget, const EUINavigation Direction, const FNavigationReply& NavigationReply, const FArrangedWidget& RuleWidget, int32 UserIndex);
 	TSharedPtr<SWidget> FindNextFocusableWidgetExperimental(const FArrangedWidget& StartingWidget, const EUINavigation Direction, const FNavigationReply& NavigationReply, const FArrangedWidget& RuleWidget, int32 UserIndex);
+	
+	bool IsWidgetDataInLayerRange(const FWidgetData& WidgetData, const TInterval<int32>& LayerRange);
 
 private:
 	/** Map of all the widgets currently in the hit test grid to their stable index. */

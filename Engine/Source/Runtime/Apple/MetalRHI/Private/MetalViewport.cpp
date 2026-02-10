@@ -19,6 +19,7 @@
 #include "Mac/MacSystemIncludes.h"
 #include "Mac/CocoaWindow.h"
 #include "Mac/CocoaThread.h"
+#include "Mac/MacApplication.h"
 #else
 #include "IOS/IOSSystemIncludes.h"
 #include "IOS/IOSApplication.h"
@@ -28,6 +29,9 @@
 #include "Containers/Set.h"
 #include "RenderUtils.h"
 #include "Engine/RendererSettings.h"
+
+#include "Input/HittestGrid.h"
+#include "Framework/Application/SlateApplication.h"
 
 extern int32 GMetalSupportsIntermediateBackBuffer;
 extern float GMetalPresentFramePacing;
@@ -59,28 +63,69 @@ static FAutoConsoleVariableRef CVarMetalNonBlockingPresent(
 
 @implementation FMetalView
 
-- (id)initWithFrame:(NSRect)frameRect
+@synthesize LayerRange;
+
+- (id)initWithFrame:(NSRect)frameRect LayerRange:(TInterval<int32>)layerRange MetalViewport:(FMetalViewport*)metalViewport
 {
 	self = [super initWithFrame:frameRect];
 	if (self)
 	{
+		LayerRange = layerRange;
+		MetalViewport = metalViewport;
+		bSlateWidgetHit = false;
 	}
 	return self;
 }
 
 - (void)setAllowMouseActions: (BOOL)allowMouseActions
 {
-	bAllowMouseActions = allowMouseActions;
+	bAllowMouseActionsPastLayerRange = allowMouseActions;
 }
 
 - (NSView *) hitTest:(NSPoint) point
 {
-	return bAllowMouseActions ? [super hitTest: point] : nil;
+	// we unconditionally allow the bottommost layer to go through:
+	// there's no way that a WKWebView/native view could incorrectly
+	// preempt its input, and we need to have it go through due to the
+	// parent child relationship with the lowest layer being the parent
+	// of all the subsequent higher layers/native views
+	
+	if(LayerRange.Min != std::numeric_limits<int32>::min())
+	{
+		// want to convert to screen coords as that's what 
+		// FMacApplication::ConvertCocoaPositionToSlate bases its calculations on
+		NSPoint ConvertedPoint = [[self superview] convertPoint: point toView: nil];
+		ConvertedPoint = [[self window] convertPointToScreen: ConvertedPoint];
+		
+		GameThreadCall(^
+	    {
+			TSharedPtr<SWindow> Window = MetalViewport->GetBackingSlateWindow();
+			
+			if(Window.IsValid())
+			{
+				FHittestGrid& HittestGrid = Window->GetHittestGrid();
+				FVector2D SlatePoint = FMacApplication::ConvertCocoaPositionToSlate(ConvertedPoint.x, ConvertedPoint.y);
+				
+				// we want to test [LayerRange.Min + 1, LayerRange.Max) so as to NOT include the widgets that represent the 
+				// native layer (e.g. SAppleWebBrowser)
+				TArray<FWidgetAndPointer> BubblePath = HittestGrid.GetBubblePath(SlatePoint, 1.0f, true, INDEX_NONE, 
+																				 TInterval<int32>(LayerRange.Min + 1, LayerRange.Max));
+				
+				bSlateWidgetHit = BubblePath.Num() > 1;
+			}
+		}, false);
+		
+		return bSlateWidgetHit ? [super hitTest: point] : nil;
+	}
+	else
+	{
+		return [super hitTest: point];
+	}
 }
 
 - (BOOL)isOpaque
 {
-	return !bAllowMouseActions;
+	return !bAllowMouseActionsPastLayerRange;
 }
 
 - (BOOL)mouseDownCanMoveWindow
@@ -135,7 +180,7 @@ FMetalViewport::FMetalViewport(FMetalDevice& InDevice, void* WindowHandle, uint3
 	// instead of a view variable
 #if PLATFORM_MAC
 	MainThreadCall(^{
-		View = CreateNewMetalView(true, NSWindowAbove, nil);
+		View = CreateNewMetalView(true, NSWindowAbove, nil, TInterval<int32>(std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max()));
 	});
 #endif
 	
@@ -185,11 +230,12 @@ FMetalViewport::~FMetalViewport()
 }
 
 #if PLATFORM_MAC
-FMetalView* FMetalViewport::CreateNewMetalView(bool bIsContentView, NSWindowOrderingMode ViewOrder, NSView* ViewRelativeTo)
+FMetalView* FMetalViewport::CreateNewMetalView(bool bIsContentView, NSWindowOrderingMode ViewOrder, NSView* ViewRelativeTo,
+											   TInterval<int32> LayerRange)
 {	
-	const NSRect ContentRect = NSMakeRect(0, 0, SizeX, SizeY);
+	const NSRect ContentRect = NSMakeRect(0, 0, WindowHandle.openGLFrame.size.width, WindowHandle.openGLFrame.size.height);
 	
-	FMetalView* MetalView = [[FMetalView alloc] initWithFrame:ContentRect];
+	FMetalView* MetalView = [[FMetalView alloc] initWithFrame:ContentRect LayerRange:LayerRange MetalViewport:this];
 	[MetalView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
 	[MetalView setWantsLayer:YES];
 	[MetalView setAllowMouseActions: bIsContentView];
@@ -259,7 +305,7 @@ void FMetalViewport::DeleteNativeLayer(int32 OldNativeLayer)
 		});
 }
 
-void FMetalViewport::CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHandle)
+void FMetalViewport::CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHandle, const TArray<TInterval<int32>>& LayerRanges)
 {
 	if(DrawLayers.Contains(NewNativeLayer))
 	{
@@ -275,6 +321,7 @@ void FMetalViewport::CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHan
 		UE_LOG(LogMetal, Display, TEXT("Creating NativeLayer %d in Metal Viewport %p"), NewNativeLayer, this);
 		
 		TOptional<int32> LayerRightBeforeNewLayer;
+		TInterval<int32> LayerRange(NewNativeLayer, std::numeric_limits<int32>::max());
 		FScopeLock Lock(&Mutex);
 		
 		if(NewNativeLayer != std::numeric_limits<int32>::min())
@@ -289,6 +336,7 @@ void FMetalViewport::CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHan
 					LayerRightBeforeNewLayer = DrawLayer.Key;
 					break;
 				}
+				LayerRange.Max = DrawLayer.Key;
 			}
 		}
 		
@@ -315,11 +363,11 @@ void FMetalViewport::CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHan
 			
 			[ContentView addSubview: NativeView positioned: bPlaceBelowNativeView ? NSWindowBelow : NSWindowAbove 
 						 relativeTo: bPlaceRelToSpecificView ? DrawLayers[LayerRightBeforeNewLayer.GetValue()].View : nil];
-			View = CreateNewMetalView(false, NSWindowAbove, NativeView);
+			View = CreateNewMetalView(false, NSWindowAbove, NativeView, LayerRange);
 		}
 		else
 		{
-			View = CreateNewMetalView(NewNativeLayer == std::numeric_limits<int32>::min(), NSWindowAbove, LayerRightBeforeNewLayer.IsSet() ? 					  DrawLayers[LayerRightBeforeNewLayer.GetValue()].View : nil);
+			View = CreateNewMetalView(NewNativeLayer == std::numeric_limits<int32>::min(), NSWindowAbove, LayerRightBeforeNewLayer.IsSet() ? 					  DrawLayers[LayerRightBeforeNewLayer.GetValue()].View : nil, LayerRange);
 		}
 		
 		DrawLayers.Add(NewNativeLayer, DrawLayer
@@ -333,6 +381,14 @@ void FMetalViewport::CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHan
 		{
 			return A > B;
 		});
+		
+		for(size_t i = 0; LayerRanges.Num() > i; ++i)
+		{
+			if(DrawLayers.Contains(LayerRanges[i].Min))
+			{
+				DrawLayers[LayerRanges[i].Min].View.LayerRange = LayerRanges[i];
+			}
+		}
 	});
 #endif
 	
@@ -367,6 +423,32 @@ uint32 FMetalViewport::GetViewportIndex(EMetalViewportAccessFlag Accessor) const
 			return EMetalViewportAccessRenderer;
 	}
 }
+
+#if PLATFORM_MAC
+TSharedPtr<SWindow> FMetalViewport::GetBackingSlateWindow()
+{
+	TSharedPtr<SWindow> BackingSlateWindowStrong = BackingSlateWindow.Pin();
+	
+	if (!BackingSlateWindowStrong.IsValid() && MacApplication)
+	{
+		TSharedPtr<FMacWindow> Window = MacApplication->FindWindowByNSWindow(WindowHandle);
+		
+		if (Window.IsValid())
+		{
+			for(TSharedRef<SWindow>& SlateWindow : FSlateApplication::Get().GetInteractiveTopLevelWindows())
+			{
+				if(Window == SlateWindow->GetNativeWindow())
+				{
+					BackingSlateWindow = SlateWindow;
+					return SlateWindow;
+				}
+			}
+		}
+	}
+	
+	return BackingSlateWindowStrong;
+}
+#endif
 
 void FMetalViewport::ResizeBackBuffer(int32 DrawLayerKey, uint32 Index, uint32 InSizeX, uint32 InSizeY,
 									  EPixelFormat InFormat)
@@ -539,7 +621,7 @@ TRefCountPtr<FMetalSurface> FMetalViewport::GetBackBuffer(EMetalViewportAccessFl
 	uint32 Index = GetViewportIndex(Accessor);
 	
 #if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
-	uint32 DrawLayerIndexValue = DrawLayerIndex.IsSet() ? DrawLayerIndex.GetValue() : DefaultNativeLayer;
+	int32 DrawLayerIndexValue = DrawLayerIndex.IsSet() ? DrawLayerIndex.GetValue() : DefaultNativeLayer;
 	
 	check(DrawLayers.Contains(DrawLayerIndexValue));
 	check(IsValidRef(DrawLayers[DrawLayerIndexValue].BackBuffer[Index]));
