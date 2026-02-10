@@ -789,7 +789,8 @@ public:
 	float GetAverageInputLatencyInMs()  { return AverageInputLatencyMs; }
 
 private:
-	void ComputeAndTrimHistory(uint64 FrameIndex);
+	void ComputeHistory(uint64 FrameIndex);
+	void Trim();
 
 	TMap<uint64,FRHIFrameInfoMarker> Frames;
 	UE::FMutex FramesMutex;
