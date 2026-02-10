@@ -1281,7 +1281,9 @@ void UModeManagerInteractiveToolsContext::OnApplicationFocusChanged(bool bInIsFo
 	if (!bInIsFocused)
 	{
 		// Any pressed mouse or modifier keys need to be reset as they are no longer reliable.	
-		CurrentMouseState = FInputDeviceState();
+		FInputDeviceState ResetState = FInputDeviceState();
+		ResetState.OnGetButtonStateFallback = CurrentMouseState.OnGetButtonStateFallback;
+		CurrentMouseState = ResetState;
 	}
 }
 
