@@ -575,11 +575,11 @@ void FChangelistService::UpdateShelvedFiles(TArray<FString> InFiles, TFunction<v
 			}
 			else if (Cmd.bDroppedConnection)
 			{
-				UE_LOG(LogSubmitToolP4, Log, TEXT("Update shelf operation was cancelled"), *GetCLID());
+				UE_LOG(LogSubmitToolP4, Log, TEXT("Update shelf operation was cancelled"));
 			}
 			else
 			{
-				UE_LOG(LogSubmitToolP4, Error, TEXT("Update shelf operation failed"), *GetCLID());
+				UE_LOG(LogSubmitToolP4, Error, TEXT("Update shelf operation failed"));
 			}
 
 			if (OnComplete != nullptr)

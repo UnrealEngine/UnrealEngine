@@ -369,7 +369,7 @@ bool FUpdateService::DownloadLatestVersion(const FString& InDeployId, const FStr
 				}
 				else
 				{
-					DownloadErrorMessage = FString::Printf(TEXT("Unable to download latest Submit Tool deployment. Unknown Error."), HttpResponse->GetResponseCode());
+					DownloadErrorMessage = FString::Printf(TEXT("Unable to download latest Submit Tool deployment. Unknown Error."));
 					UE_LOG(LogSubmitTool, Warning, TEXT("Unable to connect to horde. Connection error, no response."));
 				}
 				return;
@@ -398,7 +398,7 @@ bool FUpdateService::DownloadLatestVersion(const FString& InDeployId, const FStr
 			}
 			else
 			{
-				DownloadErrorMessage = FString::Printf(TEXT("Unable to download latest Submit Tool deployment. Unknown Error."), HttpResponse->GetResponseCode());
+				DownloadErrorMessage = FString::Printf(TEXT("Unable to download latest Submit Tool deployment. Unknown Error."));
 				UE_LOG(LogSubmitTool, Warning, TEXT("Unable to connect to horde. Connection error, no response."));
 			}
 		});
