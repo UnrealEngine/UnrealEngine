@@ -178,6 +178,9 @@ private:
 	void AddShaderMapsToPakChunkDebugInfo(const FContainerTargetFile& TargetFile, const FSerializedShaderArchiveBuffer& SerializedShaders,
 		FName FormatAndPlatformName, int32 ChunkAssignmentType);
 
+	// Logs statistics about how many shadermaps have been duplicated and deduplicated.
+	void LogChunkOverrideStats(FName FormatAndPlatformName);
+
 	// Writes out a debug file with information about all the shaders that have been re-assigned
 	// to a difference chunk (if r.ShaderCodeLibrary.PakChunkOverride is enabled).
 	bool DumpChunkOverrideDebugInfo(FName FormatAndPlatformName, FArchive& Ar);

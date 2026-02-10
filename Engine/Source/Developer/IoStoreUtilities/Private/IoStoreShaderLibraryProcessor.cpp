@@ -897,6 +897,8 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 	{
 		for (const FString& FormatAndPlatformName : FormatAndPlatformNames)
 		{
+			LogChunkOverrideStats(FName(FormatAndPlatformName));
+
 			const FString DebugLibFolder = FSerializedShaderArchive::MakeDebugDirectory() / FormatAndPlatformName;
 			IFileManager::Get().MakeDirectory(*DebugLibFolder, true);
 			const FString DebugFilename = DebugLibFolder / FString::Printf(TEXT("ShaderChunkOverride-%s.txt"), *FormatAndPlatformName);
@@ -1020,6 +1022,36 @@ void FIoStoreShaderLibraryProcessor::AddShaderMapsToPakChunkDebugInfo(
 		{
 			ShaderMapInfo.OldPakChunks.Add(TargetFile.ContainerTarget->Name);
 		}
+	}
+}
+
+void FIoStoreShaderLibraryProcessor::LogChunkOverrideStats(FName FormatAndPlatformName)
+{
+	if (const FMonolithicArchiveDebugInfo* DebugInfo = ChunkAssignmentDebugInfo.Find(FormatAndPlatformName))
+	{
+		const int32 NumUniqueShaderMaps = DebugInfo->ShaderMaps.Num();
+
+		int32 NumShaderMapCopiesInOldChunks = 0;
+		int32 NumShaderMapCopiesInNewChunks = 0;
+
+		for (const TPair<FSHAHash, FChunkAssignmentInfo>& Pair : DebugInfo->ShaderMaps)
+		{
+			NumShaderMapCopiesInOldChunks += Pair.Value.OldPakChunks.Num();
+			NumShaderMapCopiesInNewChunks += Pair.Value.NewPakChunks.Num();
+		}
+
+		UE_LOG(LogIoStore, Display,
+			TEXT("Shader library collection %s shadermap stats:\n")
+			TEXT("  Unique shader maps:              %d\n")
+			TEXT("  Shader map copies in old chunks: %d (%.3f : 1 ratio)\n")
+			TEXT("  Shader map copies in new chunks: %d (%.3f : 1 ratio)"),
+			*FormatAndPlatformName.ToString(),
+			NumUniqueShaderMaps,
+			NumShaderMapCopiesInOldChunks,
+			NumUniqueShaderMaps > 0 ? static_cast<double>(NumShaderMapCopiesInOldChunks) / static_cast<double>(NumUniqueShaderMaps) : 0.0,
+			NumShaderMapCopiesInNewChunks,
+			NumUniqueShaderMaps > 0 ? static_cast<double>(NumShaderMapCopiesInNewChunks) / static_cast<double>(NumUniqueShaderMaps) : 0.0
+		);
 	}
 }
 
