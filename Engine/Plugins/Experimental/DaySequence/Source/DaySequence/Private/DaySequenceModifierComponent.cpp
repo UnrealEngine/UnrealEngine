@@ -1073,6 +1073,16 @@ void UDaySequenceModifierComponent::SetBlendTarget(APlayerController* InActor)
 	WeakBlendTarget = InActor;
 }
 
+void UDaySequenceModifierComponent::SetBlendTime(float TimeInSeconds)
+{
+	BlendTime = TimeInSeconds;
+}
+
+float UDaySequenceModifierComponent::GetBlendTime() const
+{
+	return BlendTime;
+}
+
 void UDaySequenceModifierComponent::SetUserBlendWeight(float Weight)
 {
 	UserBlendWeight = FMath::Clamp(Weight, 0.f, 1.f);

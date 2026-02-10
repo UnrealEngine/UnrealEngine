@@ -200,6 +200,10 @@ public:
 	DAYSEQUENCE_API void SetBlendPolicy(EDaySequenceModifierUserBlendPolicy NewPolicy);
 	DAYSEQUENCE_API EDaySequenceModifierUserBlendPolicy GetBlendPolicy() const;
 
+	/** Sets the time to blend towards the target weight. */
+	DAYSEQUENCE_API void SetBlendTime(float TimeInSeconds);
+	DAYSEQUENCE_API float GetBlendTime() const;
+
 	/** Sets a custom blend weight for volume based blends. Final weight depends on BlendPolicy. */
 	DAYSEQUENCE_API void SetUserBlendWeight(float Weight);
 	DAYSEQUENCE_API float GetUserBlendWeight() const;
