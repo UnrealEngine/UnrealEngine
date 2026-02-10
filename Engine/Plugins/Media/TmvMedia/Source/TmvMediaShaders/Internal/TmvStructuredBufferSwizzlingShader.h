@@ -6,6 +6,7 @@
 #include "ShaderParameterUtils.h"
 #include "ShaderParameterStruct.h"
 #include "TmvMediaShaderDefines.h"
+#include "TmvMediaShaderParameters.h"
 
 // The vertex shader used by DrawScreenPass to draw a rectangle.
 class FTmvSwizzleVS : public FGlobalShader
@@ -64,12 +65,6 @@ class FTmvStructuredBufferSwizzlePS : public FGlobalShader
 		SHADER_PARAMETER(FIntVector4, PlaneBufferStrides)
 		SHADER_PARAMETER(FIntVector4, PlaneWidthRatios)
 		SHADER_PARAMETER(FIntVector4, PlaneHeightRatios)
-		SHADER_PARAMETER(uint32, bApplyColorTransform)
-		SHADER_PARAMETER(uint32, EOTF)
-		SHADER_PARAMETER(FMatrix44f, ColorSpaceMatrix)
-		SHADER_PARAMETER(uint32, bConvertYUV)
-		SHADER_PARAMETER(FMatrix44f, YUVMatrix)
-		SHADER_PARAMETER(float, AlphaScale)
-		SHADER_PARAMETER(FVector4f, MipTint)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FTmvMediaShaderColorParameters, ColorParams)
 	END_SHADER_PARAMETER_STRUCT()
 };

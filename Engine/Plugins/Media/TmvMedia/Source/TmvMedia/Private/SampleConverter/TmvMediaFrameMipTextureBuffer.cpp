@@ -5,6 +5,7 @@
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RHICommandList.h"
 #include "TmvMediaLog.h"
+#include "Utils/TmvMediaFrameUtils.h"
 
 DECLARE_GPU_STAT_NAMED(TmvConverter_AllocateTexture, TEXT("TmvConverter.AllocateTexture"));
 DECLARE_GPU_STAT_NAMED(TmvConverter_UploadTextureRegions, TEXT("TmvConverter.UploadTextureRegions"));
@@ -17,130 +18,8 @@ FTmvMediaFrameMipTextureBuffer::~FTmvMediaFrameMipTextureBuffer()
 {
 }
 
-namespace UE::TmvConverterTextureBuffer::Private
+namespace UE::TmvMedia
 {
-	/**
-	 * Pre-defined pixel format correspondence matrices matching memory layouts for packed components.
-	 */
-	namespace PixelFormatMatrices
-	{
-		constexpr EPixelFormat Skip = PF_Unknown;		// no DXGI/Hardware format exists (for any 3 bytes per component or 8 bits float).
-		constexpr EPixelFormat Missing = PF_Unknown;	// No PF defined in UE, but exists in DXGI.
-	
-		/**
-		 * Matrix of float pixel formats.
-		 * Row: Number of Components, Column: Number of Bytes Per Components
-		 */
-		static const EPixelFormat FloatPixelFormats[4][4] =
-		{
-			/* 1 component(s) */ {Skip, PF_R16F, Skip, PF_R32_FLOAT},
-			/* 2 component(s) */ {Skip, PF_G16R16F, Skip, PF_G32R32F},	// Remark: GR instead of RG. @todo Will need shader swizzle.
-			/* 3 component(s) */ {Skip, Skip, Skip, PF_R32G32B32F},		// No packed 24 or 48 bits format exits.
-			/* 4 component(s) */ {Skip, PF_FloatRGBA, Skip, Missing}
-		};
-
-		/**
-		 * Matrix of normalized integer pixel formats.
-		 * Row: Number of Components, Column: Number of Bytes Per Components
-		 */
-		static const EPixelFormat NormPixelFormats[4][4] =
-		{
-			// Note: all 32 bits formats are missing. Not commonly used for video formats (yet).
-			/* 1 component(s) */ {PF_G8, PF_G16, Skip, Missing},
-			/* 2 component(s) */ {PF_R8G8, PF_G16R16, Skip, Missing},
-			/* 3 component(s) */ {Skip, Skip, Skip, Missing},			// No packed 24 or 48 bits format exits.
-			/* 4 component(s) */ {PF_R8G8B8A8, PF_R16G16B16A16_UNORM, Skip, Missing}
-		};
-
-		/**
-		 * Matrix of integer pixel formats.
-		 * Row: Number of Components, Column: Number of Bytes Per Components
-		 * @remark Can only be used in UAV for compute shaders. (todo)
-		 */
-		static const EPixelFormat IntPixelFormats[4][4] =
-		{
-			/* 1 component(s) */ {PF_R8_UINT, PF_R16_UINT, Skip, PF_R32_UINT},
-			/* 2 component(s) */ {PF_R8G8_UINT, PF_R16G16_UINT, Skip, PF_R32G32_UINT},
-			/* 3 component(s) */ {Skip, Skip, Skip, PF_R32G32B32_UINT},	// No packed 24 or 48 bits format exits.
-			/* 4 component(s) */ {PF_R8G8B8A8_UINT, PF_R16G16B16A16_UINT, Skip, PF_R32G32B32A32_UINT}
-		};
-		
-		EPixelFormat LookupPixelFormat(ETmvMediaFrameComponentType Type, bool bInNormalized, int32 ComponentIndex, int32 ComponentSizeIndex)
-		{
-			if (Type == ETmvMediaFrameComponentType::Float)
-			{
-				return FloatPixelFormats[ComponentIndex][ComponentSizeIndex];
-			}
-
-			if (bInNormalized)
-			{
-				// For Pixel shaders, we can only use UNORM formats. Note that all 32 bits formats are missing.
-				return NormPixelFormats[ComponentIndex][ComponentSizeIndex];
-			}
-
-			// For Compute shaders, we can use _UINT. This is the most complete set of formats.
-			return IntPixelFormats[ComponentIndex][ComponentSizeIndex];
-		}
-	}
-
-	EPixelFormat GetPackedPlanePixelFormat(const FTmvMediaFramePlaneInfo& InPlaneInfo, bool bInNormalized)
-	{
-		check(InPlaneInfo.ComponentLayout == ETmvMediaFrameComponentLayout::Packed);
-
-		if (InPlaneInfo.NumComponents < 1 || InPlaneInfo.NumComponents > 4)
-		{
-			UE_LOG(LogTmvMedia, Verbose, TEXT("GetPackedPlanePixelFormat: Invalid Number of Components: %d, should be in [1,4]."), InPlaneInfo.NumComponents);
-			return PF_Unknown;
-		}
-
-		const int32 BytesPerComponent = InPlaneInfo.GetBytesPerComponent();
-		
-		if (BytesPerComponent < 1 || BytesPerComponent > 4)
-		{
-			UE_LOG(LogTmvMedia, Verbose, TEXT("GetPackedPlanePixelFormat: Invalid Number of bytes per components: %d, should be in [1,4]."), BytesPerComponent);
-			return PF_Unknown;
-		}
-
-		return PixelFormatMatrices::LookupPixelFormat(InPlaneInfo.Type, bInNormalized, InPlaneInfo.NumComponents - 1, BytesPerComponent - 1);
-	}
-
-	EPixelFormat GetInterleavedPlanePixelFormat(const FTmvMediaFramePlaneInfo& InPlaneInfo, bool bInNormalized)
-	{
-		check(InPlaneInfo.ComponentLayout == ETmvMediaFrameComponentLayout::Interleaved);
-
-		const int32 BytesPerComponent = InPlaneInfo.GetBytesPerComponent();
-		
-		if (BytesPerComponent < 1 || BytesPerComponent > 4)
-		{
-			UE_LOG(LogTmvMedia, Verbose, TEXT("GetInterleavedPlanePixelFormat: Invalid Number of bytes per components: %d, should be in [1,4]."), BytesPerComponent);
-			return PF_Unknown;
-		}
-
-		// If the plane is interleaved, the format is going to be that of a single component, but we will allocate more pixels.
-		constexpr int32 ComponentIndex = 0;		
-		return PixelFormatMatrices::LookupPixelFormat(InPlaneInfo.Type, bInNormalized, ComponentIndex, BytesPerComponent - 1);
-	}
-
-	/**
-	 * Get the packed pixel format exactly matching the plane's memory layout.
-	 * Mostly support 1, 2 and 4 component(s) packed formats. Mainly validated against DXGI formats.
-	 * @param InPlaneInfo Plane configuration
-	 * @param bInNormalized In case of an integer format indicate if the format should be normalized or not.
-	 * @return Request pixel format if supported, PF_Unknown if not.
-	 */
-	EPixelFormat GetPlanePixelFormat(const FTmvMediaFramePlaneInfo& InPlaneInfo, bool bInNormalized)
-	{
-		switch (InPlaneInfo.ComponentLayout)
-		{
-		case ETmvMediaFrameComponentLayout::Packed:
-			return GetPackedPlanePixelFormat(InPlaneInfo, bInNormalized);
-		case ETmvMediaFrameComponentLayout::Interleaved:
-			return GetInterleavedPlanePixelFormat(InPlaneInfo, bInNormalized);
-		default:
-			return PF_Unknown;
-		}
-	}
-
 	/**
 	 * Calculate the extent of a texture for the given plane.
 	 * @remark supports interleaved layouts through emulation with a single component texture.
@@ -157,9 +36,21 @@ namespace UE::TmvConverterTextureBuffer::Private
 
 		// For interleaved component layouts, we need to do a bit of math to
 		// figure out what should be the extent of the texture. (WIP)
+		if (InPlaneInfo.NumComponents == 0) 
+		{ 
+			UE_LOG(LogTmvMedia, Verbose, TEXT("GetPlaneTextureExtent: Invalid NumComponents=%d for interleaved plane."), InPlaneInfo.NumComponents); 
+			return FIntPoint::ZeroValue; 
+		} 
+
 		const int32 BytesPerComponent = InPlaneInfo.GetBytesPerComponent();
+		if (BytesPerComponent <= 0) 
+		{ 
+			UE_LOG(LogTmvMedia, Verbose, TEXT("GetPlaneTextureExtent: Invalid BytesPerComponent=%d for interleaved plane (BitDepth=%d)."), BytesPerComponent, InPlaneInfo.BitDepth); 
+			return FIntPoint::ZeroValue; 
+		} 
+		
 		int32 ComponentStride = InPlaneInfo.Width * BytesPerComponent;	// no padding
-		int32 ComponentStrideWithPadding = InPlaneInfo.Stride / InPlaneInfo.NumComponents;
+		int32 ComponentStrideWithPadding = InPlaneInfo.NumComponents ? InPlaneInfo.Stride / InPlaneInfo.NumComponents : InPlaneInfo.Stride;
 		int32 ComponentPadding = ComponentStrideWithPadding - ComponentStride;
 		
 		// To match the memory layout, we have to include the horizontal padding between all the components but the last.
@@ -177,7 +68,7 @@ namespace UE::TmvConverterTextureBuffer::Private
 		{
 			return false;
 		}
-		if (GetPlanePixelFormat(InPlaneInfo0, /*Normalized*/ true) != GetPlanePixelFormat(InPlaneInfo1, /*Normalized*/ true))
+		if (FrameUtils::GetPlanePixelFormat(InPlaneInfo0, /*Normalized*/ true) != FrameUtils::GetPlanePixelFormat(InPlaneInfo1, /*Normalized*/ true))
 		{
 			return false;
 		}
@@ -261,7 +152,7 @@ namespace UE::TmvConverterTextureBuffer::Private
 
 bool FTmvMediaFrameMipTextureBuffer::RequestAllocation(const FTmvMediaFrameMipInfo& InMipInfo)
 {
-	using namespace UE::TmvConverterTextureBuffer::Private;
+	using namespace UE::TmvMedia;
 
 	MipInfo = InMipInfo;
 	AllocatedBufferSize = InMipInfo.GetMemorySizeInBytes();
@@ -269,8 +160,8 @@ bool FTmvMediaFrameMipTextureBuffer::RequestAllocation(const FTmvMediaFrameMipIn
 	PlaneBuffers.Reset();
 	PlaneBuffers.Reserve(InMipInfo.Planes.Num());
 
-	TArray<TSharedPtr<FPlaneTextureResource>> NewPlaneTextures;
-	NewPlaneTextures.Reserve(InMipInfo.Planes.Num());
+	TSharedPtr<FPlaneTextureResources> NewPlaneTextureResources = MakeShared<FPlaneTextureResources>();
+	NewPlaneTextureResources->PlaneTextures.Reserve(InMipInfo.Planes.Num());
 
 	for (const FTmvMediaFramePlaneInfo& PlaneInfo : InMipInfo.Planes)
 	{
@@ -292,7 +183,7 @@ bool FTmvMediaFrameMipTextureBuffer::RequestAllocation(const FTmvMediaFrameMipIn
 		TSharedPtr<FPlaneTextureResource> NewPlaneTexture = MakeShared<FPlaneTextureResource>();
 		NewPlaneTexture->Info = PlaneInfo;
 		// While we may have pixel format, it may not be supported, we will only know on the render thread when trying to allocate the texture.
-		NewPlaneTexture->PixelFormat = GetPlanePixelFormat(PlaneInfo, /*Normalized*/ true);
+		NewPlaneTexture->PixelFormat = FrameUtils::GetPlanePixelFormat(PlaneInfo, /*Normalized*/ true);
 
 		if (NewPlaneTexture->PixelFormat == PF_Unknown)
 		{
@@ -320,14 +211,23 @@ bool FTmvMediaFrameMipTextureBuffer::RequestAllocation(const FTmvMediaFrameMipIn
 		}
 
 		NewPlaneTexture->CpuBuffer = NewPlaneBuffer;
-		NewPlaneTextures.Add(NewPlaneTexture);
+		NewPlaneTextureResources->PlaneTextures.Add(NewPlaneTexture);
 	}
 
+	PlaneTextureResources = NewPlaneTextureResources;
+	TWeakPtr<FPlaneTextureResources> PlaneTextureResourcesWeak = NewPlaneTextureResources;
+	
 	// Allocate gpu texture
-	ENQUEUE_RENDER_COMMAND(CreateTmvPooledTextureBuffer)([this, NewPlaneTextures](FRHICommandListImmediate& RHICmdList)
+	ENQUEUE_RENDER_COMMAND(CreateTmvPooledTextureBuffer)([PlaneTextureResourcesWeak](FRHICommandListImmediate& RHICmdList)
 		{
+			TSharedPtr<FPlaneTextureResources> PlaneTextureResources = PlaneTextureResourcesWeak.Pin();
+			if (!PlaneTextureResources)
+			{
+				return;
+			}
+			
 			const static FLazyName ClassName(TEXT("FPlaneTextureResource"));
-			for (const TSharedPtr<FPlaneTextureResource>& PlaneTexture : NewPlaneTextures)
+			for (const TSharedPtr<FPlaneTextureResource>& PlaneTexture : PlaneTextureResources->PlaneTextures)
 			{
 				const FRHITextureCreateDesc TextureDesc =
 					FRHITextureCreateDesc::Create2D(TEXT("TmvPlaneTextureResource"))
@@ -357,7 +257,6 @@ bool FTmvMediaFrameMipTextureBuffer::RequestAllocation(const FTmvMediaFrameMipIn
 					UE_LOG(LogTmvMedia, Verbose, TEXT("Failed to allocate a texture for plane. The format is probably not supported on the platform."));
 				}
 			}
-			PlaneTexturesRT = NewPlaneTextures;
 	});
 	return true;
 }
@@ -369,7 +268,7 @@ void FTmvMediaFrameMipTextureBuffer::WaitAllocation()
 
 bool FTmvMediaFrameMipTextureBuffer::TryUpdateMipInfo(const FTmvMediaFrameMipInfo& InMipInfo)
 {
-	using namespace UE::TmvConverterTextureBuffer::Private;
+	using namespace UE::TmvMedia;
 
 	if (MipInfo.Layout != InMipInfo.Layout || MipInfo.Planes.Num() != InMipInfo.Planes.Num())
 	{
@@ -409,29 +308,36 @@ void* FTmvMediaFrameMipTextureBuffer::GetPlaneBufferForComponent(int32 InCompone
 
 FShaderResourceViewRHIRef FTmvMediaFrameMipTextureBuffer::GetShaderResourceView(int32 InComponentIndex) const
 {
-	// Use the mip info to find the plane index for this component
-	const int32 PlaneIndex = MipInfo.GetPlaneIndexForComponent(InComponentIndex);
-	if (PlaneTexturesRT.IsValidIndex(PlaneIndex) && PlaneTexturesRT[PlaneIndex])
+	if (PlaneTextureResources)
 	{
-		return PlaneTexturesRT[PlaneIndex]->ShaderResourceView;
+		// Use the mip info to find the plane index for this component
+		const int32 PlaneIndex = MipInfo.GetPlaneIndexForComponent(InComponentIndex);
+		if (PlaneTextureResources->PlaneTextures.IsValidIndex(PlaneIndex) && PlaneTextureResources->PlaneTextures[PlaneIndex])
+		{
+			return PlaneTextureResources->PlaneTextures[PlaneIndex]->ShaderResourceView;
+		}
 	}
 	return nullptr;
 }
 
 void FTmvMediaFrameMipTextureBuffer::CopyTileRegions(int32 InFrameId, const FTmvMediaFrameMipInfo& InTmvMipInfo, TConstArrayView<FIntRect> InTileRegions, TConstArrayView<FTmvMediaShaderTileDesc> InTileInfos)
 {
-	using namespace UE::TmvConverterTextureBuffer::Private;
+	using namespace UE::TmvMedia;
 	
 	TArray<FBufferRegion> TmpBufferRegionsToCopy = CalculateBufferRegionsToCopy(InTmvMipInfo, InTileRegions);
-	TSharedPtr<FTmvMediaFrameMipBuffer> BufferData = AsShared();
+	TWeakPtr<FPlaneTextureResources> PlaneTextureResourcesWeak = PlaneTextureResources;
 
-	ENQUEUE_RENDER_COMMAND(CopyFromUploadBuffer)([BufferData, BufferRegionsToCopy = MoveTemp(TmpBufferRegionsToCopy), FrameId = InFrameId](FRHICommandListImmediate& InRHICmdList)
+	ENQUEUE_RENDER_COMMAND(CopyFromUploadBuffer)([PlaneTextureResourcesWeak, BufferRegionsToCopy = MoveTemp(TmpBufferRegionsToCopy), FrameId = InFrameId](FRHICommandListImmediate& InRHICmdList)
 	{
 		RHI_BREADCRUMB_EVENT_STAT_F(InRHICmdList, TmvConverter_UploadTextureRegions, "TmvMediaConverter.StartCopy", "TmvMediaConverter.StartCopy %d", FrameId);
 
-		FTmvMediaFrameMipTextureBuffer* TextureBuffer = static_cast<FTmvMediaFrameMipTextureBuffer*>(BufferData.Get());
-
-		for (const TSharedPtr<FPlaneTextureResource>& PlaneTexture : TextureBuffer->PlaneTexturesRT)
+		TSharedPtr<FPlaneTextureResources> PlaneTextureResources = PlaneTextureResourcesWeak.Pin();
+		if (!PlaneTextureResources)
+		{
+			return;
+		}
+			
+		for (const TSharedPtr<FPlaneTextureResource>& PlaneTexture : PlaneTextureResources->PlaneTextures)
 		{
 			if (PlaneTexture && PlaneTexture->Texture && PlaneTexture->CpuBuffer)
 			{
@@ -458,14 +364,14 @@ void FTmvMediaFrameMipTextureBuffer::CopyTileRegions(int32 InFrameId, const FTmv
 	});
 }
 
-bool FTmvMediaFrameMipTextureBuffer::IsValid() const
+bool FTmvMediaFrameMipTextureBuffer::IsValidForRendering() const
 {
-	if (PlaneTexturesRT.IsEmpty())
+	if (!PlaneTextureResources || PlaneTextureResources->PlaneTextures.IsEmpty())
 	{
 		return false;
 	}
 
-	for (const TSharedPtr<FPlaneTextureResource>& PlaneTexture : PlaneTexturesRT)
+	for (const TSharedPtr<FPlaneTextureResource>& PlaneTexture : PlaneTextureResources->PlaneTextures)
 	{
 		if (!PlaneTexture.IsValid() || !PlaneTexture->ShaderResourceView)
 		{

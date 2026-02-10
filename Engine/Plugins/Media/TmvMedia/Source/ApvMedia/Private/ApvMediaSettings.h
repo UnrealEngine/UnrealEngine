@@ -23,4 +23,14 @@ public:
 	 */
 	UPROPERTY(config, EditAnywhere, Category = Decoder)
 	uint32 DecoderThreads = 0;
+
+	/**
+	 * Maximum size for the encoder bit stream buffer.
+	 * 
+	 * OpenApv requires specification of a maximum bit stream buffer size since the encoder
+	 * doesn't reallocate its bit stream buffer. We must specify enough space to store the
+	 * whole encoded access unit including all mips.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = Encoder)
+	uint32 MaxEncoderBitStreamBufferSize = 128*1024*1024;
 };

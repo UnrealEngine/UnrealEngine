@@ -3,8 +3,7 @@
 #pragma once
 
 #include "ApvCommon.h"
-#include "Async/Mutex.h"
-#include "Templates/SharedPointer.h"
+#include "HAL/UnrealMemory.h"
 
 namespace UE::ApvMedia
 {

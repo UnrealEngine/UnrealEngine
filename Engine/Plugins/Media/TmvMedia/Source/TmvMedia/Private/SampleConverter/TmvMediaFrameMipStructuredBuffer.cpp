@@ -212,7 +212,7 @@ void FTmvMediaFrameMipStructuredBuffer::CopyTileRegions(int32 InFrameId, const F
 	});
 }
 
-bool FTmvMediaFrameMipStructuredBuffer::IsValid() const
+bool FTmvMediaFrameMipStructuredBuffer::IsValidForRendering() const
 {
 	if (!UploadBufferRef.IsValid())
 	{

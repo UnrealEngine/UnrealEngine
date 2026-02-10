@@ -74,8 +74,9 @@ public:
 
 	/**
 	 * Returns the start address of the memory plane buffer that contains the given component.
-	 * @remark In the case of interleaved components in a memory plane, an additional offset must be applied to the
-	 * returned value to get the start of the component within the plane buffer.
+	 * @remark In the case of interleaved components in a memory plane, an additional offset
+	 * provided by GetStartComponentOffsetInBytes(), must be applied to the returned value to
+	 * get the start of the component within the plane buffer.
 	 */
 	virtual void* GetPlaneBufferForComponent(int32 InComponentIndex) = 0;
 
@@ -99,7 +100,13 @@ public:
 	virtual void CopyTileRegions(int32 InFrameId, const FTmvMediaFrameMipInfo& InTmvMipInfo, TConstArrayView<FIntRect> InTileRegions, TConstArrayView<FTmvMediaShaderTileDesc> InTileInfos) = 0;
 
 	/** Returns true if the buffer can be used for rendering. */
-	virtual bool IsValid() const = 0;
+	virtual bool IsValidForRendering() const = 0;
+
+	/** Returns true if the buffer is implemented as a structured buffer. */
+	virtual bool IsStructuredBuffer() const
+	{
+		return false;
+	}
 
 protected:
 	/** Allocated buffer size, used for debugging. */

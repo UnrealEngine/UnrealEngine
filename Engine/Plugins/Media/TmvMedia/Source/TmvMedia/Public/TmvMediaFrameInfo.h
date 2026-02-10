@@ -4,6 +4,8 @@
 
 #include "Containers/Array.h"
 #include "Math/IntPoint.h"
+#include "Math/UnrealMathUtility.h"
+#include "TmvMediaFrameColorInfo.h"
 
 #define UE_API TMVMEDIA_API
 
@@ -144,6 +146,31 @@ struct FTmvMediaFramePlaneInfo
 	{
 		return static_cast<SIZE_T>(Stride) * static_cast<SIZE_T>(NumLines);
 	}
+
+	/**
+	 * Computes the offset, in bytes, to the start of the given component in the plane buffer.
+	 * @param InComponentIndexInPlane Index of the given component in the current plane. Ex: in a UV plane, U would have index 0 and V, index 1.
+	 * @return Offset to apply to the start of the plane buffer to get the first pixel of the given component.
+	 */
+	uint32 GetStartComponentOffsetInBytes(int32 InComponentIndexInPlane) const
+	{
+		if (InComponentIndexInPlane <= 0 || NumComponents == 0) 
+		{ 
+			return 0; 
+		}
+
+		// Clamp to last valid component to avoid out-of-range offsets. 
+		const uint32 ClampedIndex = static_cast<uint32>(FMath::Min<int32>(InComponentIndexInPlane, static_cast<int32>(NumComponents) - 1)); 
+
+		if (ComponentLayout == ETmvMediaFrameComponentLayout::Interleaved)
+		{
+			// For interleaved components, add the interleaving offset.
+			return ClampedIndex * (Stride / NumComponents);
+		}
+		
+		// For packed components, add the offset of the component.
+		return ClampedIndex * GetBytesPerComponent();
+	}
 };
 
 /**
@@ -194,6 +221,9 @@ struct FTmvMediaFrameMipInfo
 
 	/** Indicate the color model that allow to determine how the component should be interpreted. */
 	ETmvMediaFrameColorModel ColorModel = ETmvMediaFrameColorModel::RGB;
+
+	/** Specifies the color information (color space, encoding, yuv matrix and range) for the given frame. */
+	FTmvMediaFrameColorInfo ColorInfo;
 
 	/** Number of horizontal samples in a tile. */
 	int32 TileWidth = 0;

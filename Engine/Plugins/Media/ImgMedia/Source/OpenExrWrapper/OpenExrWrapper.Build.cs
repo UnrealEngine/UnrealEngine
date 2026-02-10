@@ -13,7 +13,9 @@ namespace UnrealBuildTool.Rules
             PublicDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
+					"CoreUObject",
 					"TimeManagement",
+					"TmvMedia",
 				});
 
 			bool bLinuxEnabled = Target.Platform == UnrealTargetPlatform.Linux && Target.Architecture == UnrealArch.X64;

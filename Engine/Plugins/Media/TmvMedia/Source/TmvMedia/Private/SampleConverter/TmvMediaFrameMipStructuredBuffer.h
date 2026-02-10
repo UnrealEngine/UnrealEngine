@@ -25,7 +25,11 @@ public:
 	virtual void* GetPlaneBufferForComponent(int32 InComponentIndex) override;
 	virtual FShaderResourceViewRHIRef GetShaderResourceView(int32 InComponentIndex) const override;
 	virtual void CopyTileRegions(int32 InFrameId, const FTmvMediaFrameMipInfo& InTmvMipInfo, TConstArrayView<FIntRect> InTileRegions, TConstArrayView<FTmvMediaShaderTileDesc> InTileInfos) override;
-	virtual bool IsValid() const override;
+	virtual bool IsValidForRendering() const override;
+	virtual bool IsStructuredBuffer() const override
+	{
+		return true;
+	}
 	//~ End FTmvMediaFrameMipBuffer
 
 private:

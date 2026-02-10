@@ -5,6 +5,7 @@
 #include "GlobalShader.h"
 #include "ShaderParameterUtils.h"
 #include "ShaderParameterStruct.h"
+#include "TmvMediaShaderParameters.h"
 
 /**
  * Pixel shader swizzle multi-component planar texture buffer into a packed RGBA texture.
@@ -24,12 +25,6 @@ class FTmvTextureBufferSwizzlePS : public FGlobalShader
 		SHADER_PARAMETER_SRV(Texture2D, InPlaneTexture2)
 		SHADER_PARAMETER_SRV(Texture2D, InPlaneTexture3)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InPlaneTextureSampler)
-		SHADER_PARAMETER(uint32, bApplyColorTransform)
-		SHADER_PARAMETER(uint32, EOTF)
-		SHADER_PARAMETER(FMatrix44f, ColorSpaceMatrix)
-		SHADER_PARAMETER(uint32, bConvertYUV)
-		SHADER_PARAMETER(FMatrix44f, YUVMatrix)
-		SHADER_PARAMETER(float, AlphaScale)
-		SHADER_PARAMETER(FVector4f, MipTint)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FTmvMediaShaderColorParameters, ColorParams)
 	END_SHADER_PARAMETER_STRUCT()
 };

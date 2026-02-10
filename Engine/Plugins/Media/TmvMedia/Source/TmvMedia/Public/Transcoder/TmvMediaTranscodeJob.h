@@ -1,0 +1,401 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Misc/FrameRate.h"
+#include "Misc/Timecode.h"
+#include "Transcoder/TmvMediaTranscodeStage.h"
+#include "UObject/SoftObjectPtr.h"
+
+#include "TmvMediaTranscodeJob.generated.h"
+
+#define UE_API TMVMEDIA_API
+
+class UMediaSource;
+
+/**
+ * Interface for the notifications.
+ * This can be implemented by a slate notification or logs.
+ * @remark Important: the implementations must be thread safe. Notifications may be called from worker threads.
+ */
+class ITmvMediaTranscodeNotification
+{
+public:
+	virtual ~ITmvMediaTranscodeNotification() = default;
+
+	/** Sets the text to be displayed in the notification. */
+	virtual void SetText(const FText& InText) = 0;
+
+	/** Close the notification. */
+	virtual void Close(bool bInSuccess) = 0;
+};
+
+/**
+ * Selection of the input source/
+ */
+UENUM(BlueprintType)
+enum class ETmvMediaTranscodeInputSource : uint8
+{
+	/** External media file in any of the supported format. */
+	File,
+	/** Existing media source asset in the project. */
+	MediaSource
+};
+
+/**
+ * Common Transcode Job Settings
+ */
+USTRUCT(BlueprintType)
+struct FTmvMediaTranscodeJobSettings
+{
+	GENERATED_BODY()
+
+	/** Returns the input url (either media source or file). */
+	UE_API FString GetInputPath() const;
+
+	/** Returns the absolute file path of the media. */
+	UE_API FString GetAbsoluteInputPath() const;
+
+	/** Returns true if the input path is set. */
+	UE_API bool IsInputPathSet() const;
+
+	/** Returns true if the output path is set. */
+	UE_API bool IsOutputPathSet() const;
+
+	/** Select the input source. */
+	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (SegmentedDisplay))
+	ETmvMediaTranscodeInputSource InputSource = ETmvMediaTranscodeInputSource::File;
+	
+	/**
+	 * The directory that contains the source media (image sequence files or container).
+	 */
+	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (EditCondition = "InputSource ==  ETmvMediaTranscodeInputSource::File", EditConditionHides))
+	FFilePath InputPath;
+
+	/**
+	 * Allow to specify a frame rate if the media sources don't provide it.
+	 * Remark: Overriding the source frame rate is not possible with the current implementation.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (EditCondition = "InputSource ==  ETmvMediaTranscodeInputSource::File", EditConditionHides))
+	FFrameRate FrameRate = FFrameRate(24, 1);
+	
+	/**
+	 * Specify an existing media source as the input.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (EditCondition = "InputSource ==  ETmvMediaTranscodeInputSource::MediaSource", EditConditionHides))
+	TSoftObjectPtr<UMediaSource> InputMediaSource;
+
+	/** The directory to output the processed image sequence files to. */
+	UPROPERTY(EditAnywhere, Category = "Output Sequence")
+	FDirectoryPath OutputPath;
+
+	/** Specify the output base name. */
+	UPROPERTY(EditAnywhere, Category = "Output Sequence")
+	FString OutputBaseName;
+
+	/** todo - A media source will be made for the sequence. */
+	//UPROPERTY(EditAnywhere, Category = "Output Sequence")
+	//bool bMakeMediaSource = false;
+
+	/** todo - Enable specification of the transcoding range. */
+	//UPROPERTY(EditAnywhere, Category = "Output Sequence")
+	//bool bSpecifyTimeRange = false;
+	
+	/** todo - Specify the start time (at the source frame rate) for the encoding job. */
+	//UPROPERTY(EditAnywhere, Category = "Output Sequence", meta = (EditCondition = "bSpecifyTimeRange", EditConditionHides))
+	//FTimecode StartTime;
+
+	/** todo - Specify the end time (at the source frame rate) for the encoding job. */
+	//UPROPERTY(EditAnywhere, Category = "Output Sequence", meta = (EditCondition = "bSpecifyTimeRange", EditConditionHides))
+	//FTimecode EndFrame;
+
+	/**
+	 * If checked, mip maps will be generated and encoded in the final destination.
+	 * The encoder may restrict the generated mip chain depending on the format requirements.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Frame Producer")
+	bool bEnableMipMapping = true;
+
+	/** Use a media player to read the source media. */
+	UPROPERTY(EditAnywhere, Category = "Frame Producer")
+	bool bUseMediaPlayer = true;
+
+	/** Number of threads for the frame producer pipeline. */
+	UPROPERTY(EditAnywhere, Category = "Frame Producer")
+	int32 NumProducerThreads = 0;
+};
+
+/** Job event enumeration used in delegates (for UI refresh mostly) */
+enum class ETmvMediaTranscodeJobEvent : uint8
+{
+	JobStarted,
+	JobStopped,
+	StageStarted,
+	StageStopped,
+};
+
+/** Transcode Job Status. */
+enum class ETmvMediaTranscodeJobStatus : int8
+{
+	None,
+	Running,
+	Stopping,
+	Stopped
+};
+
+/**
+ * Information about the reason for job to be stopped.
+ * This is used for monitoring the job's state.
+ */
+UENUM(BlueprintType)
+enum class ETmvMediaTranscodeJobStopReason : uint8
+{
+	None,
+	Completed,
+	Cancelled,
+	Discarded
+};
+
+USTRUCT()
+struct FTmvMediaTranscodingJobStats
+{
+	GENERATED_BODY()	
+	
+	/** Absolute start time. Allows to measure how long it has been running. */
+	UPROPERTY()
+	double StartTime = 0.0;
+	
+	/** Absolute stop time. Allows to measure how long it has been running. Only valid once the job is stopped. */
+	UPROPERTY()
+	double StopTime = 0.0;
+
+	/** Current processed frame. */
+	UPROPERTY()
+	int32 ProcessedFrame = 0;
+
+	/** Total number of frames to process. */
+	UPROPERTY()
+	int32 TotalFramesToProcess = 0;
+};
+
+/**
+ * The transcode job implements a staged transcoding pipeline.
+ * 
+ * The stages are pre-determined and described as follows (in that order):
+ * - FrameProducer: media source, produces the frames that are pushed to the frame converter.
+ * - FrameConverter: Bridges the producer and encoder. It will inspect the needed format for encoder and produce the appropriate conversion.
+ * - FrameEncoder: Receives frames ready (in the right format) to be encoded by a tmv encoder. It will query the muxer stage to get an access unit.
+ * - FrameMuxer: Final stage of the pipeline that will typically write to file or media container.
+ *
+ * There can only be one stage of each class per pipeline and the order is fixed as listed above.
+ *
+ * Todo - Audio and other streams:
+ * The current implementation only deals a single video stream.
+ * For audio streams, we will need to make the pipeline more complex and deal with different streams into a common muxer stage.
+ */
+UCLASS(MinimalAPI)
+class UTmvMediaTranscodeJob : public UObject
+{
+	GENERATED_BODY()
+public:
+	UE_API UTmvMediaTranscodeJob();
+	
+	/** Update the id of a job. */
+	UE_API void SetId(const FGuid& InId);
+
+	/** Returns Job Id. */
+	const FGuid& GetId() const
+	{
+		return Id;
+	}
+	
+	/**
+	 * Start the job.
+	 * @param InCurrentTime Absolute application time
+	 */
+	UE_API bool Start(double InCurrentTime);
+
+	/**
+	 * Request Stop (cancel) the job.
+	 * This will request a stop for all stages and return immediately.
+	 * The async tasks will not stop immediately. The job should keep ticking until then.
+	 * 
+	 * @param InCurrentTime Absolute application time
+	 * @param InReason Indicate the reason for stopping (completed, cancelled, etc)
+	 */ 
+	UE_API void RequestStop(double InCurrentTime, ETmvMediaTranscodeJobStopReason InReason);
+
+	/**
+	 * When the job is done and will not be used anymore, explicitly discarding it
+	 * to remove it from the job manager.
+	 * 
+ 	 * @param InCurrentTime Absolute application time
+	 */
+	UE_API void Discard(double InCurrentTime);
+
+	/** Tick called in the main thread. Performs sync tasks. */
+	UE_API void Tick(const FTmvMediaTranscodeJobTime& InTime);
+
+	/** Determine the global status of the jobs to see if it is completed or not. */
+	UE_API bool IsCompleted() const;
+
+	/** Returns true if all the stages are stopped. */
+	UE_API bool AreStagesStopped() const;
+
+	/** Returns true if overall job status is running. */
+	bool IsRunning() const
+	{
+		return JobStatus == ETmvMediaTranscodeJobStatus::Running;
+	}
+	
+	/**
+	 * Get the specified stage from the stage class.
+	 * There is only one stage of each type in the pipeline.
+	 */
+	template <typename TStageClass>
+	TStageClass* GetStage() const
+	{
+		static_assert(TIsDerivedFrom<TStageClass, UTmvMediaTranscodeStage>::IsDerived, "TSubsystemClass must be derived from TBaseType");
+		for (UTmvMediaTranscodeStage* Stage : Stages)
+		{
+			if (Stage->GetClass()->IsChildOf(TStageClass::StaticClass()))
+			{
+				return static_cast<TStageClass*>(Stage);
+			}
+		}
+		return nullptr;
+	}
+
+	/** Add the specified stage to the pipeline. */
+	bool AddStage(UTmvMediaTranscodeStage* InStage)
+	{
+		if (InStage)
+		{
+			// TODO: make sure we are only adding 1 stage of each primary class.
+			Stages.Add(InStage);
+			return true;
+		}
+		return false;
+	}
+
+	/** (Optional) Set a notification handler that will be used for progress update display. */
+	void SetNotificationHandler(const TSharedPtr<ITmvMediaTranscodeNotification>& InNotification)
+	{
+		Notification = InNotification;
+	}
+
+	/**
+	 * Called by the processing stages in case a fatal error requires the job to stop.
+	 * Checks if the job is valid before reporting the error.
+	 */
+	static void SafeReportError(UTmvMediaTranscodeJob* InJob)
+	{
+		// TODO: improve error reporting (add a message).
+		// For now stages causing the error should log something at least.
+		// Could use the Notification for error reporting message
+		if (IsValid(InJob))
+		{
+			InJob->bIsError = true;
+		}
+	}
+
+	/** Job Event Delegate. */
+	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FOnTranscodeJobEvent, UTmvMediaTranscodeJob* /*InJob*/, ETmvMediaTranscodeJobEvent /*InEvent*/, UTmvMediaTranscodeStage* /*InStage*/)
+	FOnTranscodeJobEvent& GetOnTranscodeJobEvent()
+	{
+		return TranscodeJobEventDelegate;
+	}
+
+	/** Job Finished Delegate. */
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnTranscodeJobFinished, UTmvMediaTranscodeJob* /*InJob*/)
+	FOnTranscodeJobFinished& GetOnTranscodeJobFinished()
+	{
+		return TranscodeJobFinishedDelegate;
+	}
+
+	/** Helper function to broadcast a job event. */
+	static void SafeBroadcastJobEvent(UTmvMediaTranscodeJob* InJob, ETmvMediaTranscodeJobEvent InEvent, UTmvMediaTranscodeStage* InStage)
+	{
+		if (IsValid(InJob))
+		{
+			InJob->TranscodeJobEventDelegate.Broadcast(InJob, InEvent, InStage);
+		}
+	}
+
+	/** Helper function to broadcast job finished event. */
+	static void SafeBroadcastJobFinished(UTmvMediaTranscodeJob* InJob)
+	{
+		if (IsValid(InJob))
+		{
+			InJob->TranscodeJobFinishedDelegate.Broadcast(InJob);
+		}
+	}
+
+	/** Helper function to update the job progress stats. */
+	static void SafeUpdateProgress(UTmvMediaTranscodeJob* InJob, int32 InCurrentFrame, int32 InTotalFrames)
+	{
+		if (IsValid(InJob))
+		{
+			InJob->UpdateProgress(InCurrentFrame, InTotalFrames);
+		}
+	}
+
+	/** Update job progress stats. */
+	UE_API void UpdateProgress(int32 InCurrentFrame, int32 InTotalFrames);
+
+	/** Returns a copy of job stats (thread safe). */
+	UE_API FTmvMediaTranscodingJobStats GetJobStats() const;
+
+	//~ Begin UObject
+	UE_API virtual void BeginDestroy() override;
+	//~ End UObject
+	
+private:
+	/** Called when the job stopped (all stages have stopped). */
+	void OnStopped(double InCurrentTime);
+	
+public:
+	/** Common job settings. */
+	UPROPERTY()
+	FTmvMediaTranscodeJobSettings Settings;
+
+	/** Stages in this pipeline. */
+	UPROPERTY()
+	TArray<TObjectPtr<UTmvMediaTranscodeStage>> Stages;	// Might use a map lookup with class
+
+	/**
+	 * Overall job state.
+	 * It is driven by control functions like Start, Stop and then synchronized with the
+	 * stage's state in the Tick function.
+	 */
+	TAtomic<ETmvMediaTranscodeJobStatus> JobStatus = ETmvMediaTranscodeJobStatus::None;
+
+	/** Indicate a stage had an error somewhere that requires the job to stop. */
+	std::atomic<bool> bIsError = false;
+
+	/** Keep track of the stopping reason. This is mostly used for UI and logging. */
+	ETmvMediaTranscodeJobStopReason StopReason = ETmvMediaTranscodeJobStopReason::None;
+
+protected:
+	/** Notification object that lets the job propagate notifications to UI. */
+	TSharedPtr<ITmvMediaTranscodeNotification> Notification;
+
+	FOnTranscodeJobFinished TranscodeJobFinishedDelegate;
+	FOnTranscodeJobEvent TranscodeJobEventDelegate;
+
+	/** Job Stats critical section. */
+	mutable FCriticalSection JobStatsLock;
+
+	/** Job statistics. */
+	FTmvMediaTranscodingJobStats JobStats;
+	
+private:
+	/** 
+	 * Unique Id of this job item (from a corresponding job list). 
+	 * Used to find the executing job in the job manager (local thread, remote process).  
+	 */
+	UPROPERTY()
+	FGuid Id;
+};
+
+#undef UE_API

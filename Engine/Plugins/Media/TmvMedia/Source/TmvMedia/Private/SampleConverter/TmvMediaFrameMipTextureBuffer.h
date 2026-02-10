@@ -27,7 +27,7 @@ public:
 	virtual void* GetPlaneBufferForComponent(int32 InComponentIndex) override;
 	virtual FShaderResourceViewRHIRef GetShaderResourceView(int32 InComponentIndex) const override;
 	virtual void CopyTileRegions(int32 InFrameId, const FTmvMediaFrameMipInfo& InTmvMipInfo, TConstArrayView<FIntRect> InTileRegions, TConstArrayView<FTmvMediaShaderTileDesc> InTileInfos) override;
-	virtual bool IsValid() const override;
+	virtual bool IsValidForRendering() const override;
 	//~ End FTmvMediaFrameMipBuffer
 
 private:
@@ -38,8 +38,8 @@ private:
 		TArray64<uint8> Buffer;
 	};
 	TArray<TSharedPtr<FPlaneTextureBuffer>> PlaneBuffers;
-
-	/** Texture for the memory plane. */
+	
+	/** Render thread resource: Texture for the memory plane. */
 	struct FPlaneTextureResource
 	{
 		FTmvMediaFramePlaneInfo Info;
@@ -48,5 +48,13 @@ private:
 		FShaderResourceViewRHIRef ShaderResourceView;
 		TSharedPtr<FPlaneTextureBuffer> CpuBuffer;
 	};
-	TArray<TSharedPtr<FPlaneTextureResource>> PlaneTexturesRT;
+
+	/** Container for all the render thread resources. */
+	struct FPlaneTextureResources
+	{
+		TArray<TSharedPtr<FPlaneTextureResource>> PlaneTextures;
+	};
+
+	/** Reference to the render thread resources. */
+	TSharedPtr<FPlaneTextureResources> PlaneTextureResources;
 };

@@ -22,6 +22,11 @@
 			"LoadingPhase" : "PostEngineInit"
 		},
 		{
+			"Name" : "TmvMediaEditor",
+			"Type" : "Editor",
+			"LoadingPhase" : "PostEngineInit"
+		},
+		{
 			"Name" : "TmvMediaShaders",
 			"Type" : "Runtime",
 			"LoadingPhase" : "PostConfigInit"

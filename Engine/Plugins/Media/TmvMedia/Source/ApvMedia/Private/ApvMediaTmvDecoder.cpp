@@ -3,6 +3,7 @@
 #include "ApvMediaTmvDecoder.h"
 
 #include "Apv/ApvDecoder.h"
+#include "Apv/ApvMipBufferUtils.h"
 #include "Apv/ApvParser.h"
 #include "ApvMediaLog.h"
 #include "Math/IntRect.h"
@@ -54,70 +55,13 @@ namespace UE::ApvMedia
 			if (InSize != 0 && InCount != 0)
 			{
 				int64 ReadBytes = reinterpret_cast<ITmvMediaDecoderAccessUnit*>(InInputStream->data)->Read(OutBuffer, InSize * InCount);
-				return ReadBytes/InSize;	// Return the number of elements (match fread return value).
+				return ReadBytes >= 0 ? static_cast<size_t>(ReadBytes)/InSize : 0;	// Return the number of elements (match fread return value).
 			}
 			return 0;
 		}
 	};
 #endif
-
-	// Determines the original color format from the setup of the mip color planes.
-	int32 GetApvColorFormat(const FTmvMediaFrameMipInfo& InMipInfo)
-	{
-		switch (InMipInfo.Planes.Num())
-		{
-		case 1:
-			return OAPV_CF_YCBCR400;
-		case 2:
-			return OAPV_CF_PLANAR2;
-		case 3:
-			// Deduce subsampling: 420, 422 0r 444
-			if (InMipInfo.Planes[1].Height == InMipInfo.Height) // 422, 444
-			{
-				if (InMipInfo.Planes[1].Width == InMipInfo.Width)
-				{
-					return OAPV_CF_YCBCR444;
-				}
-				return OAPV_CF_YCBCR422;	
-			}
-			return OAPV_CF_YCBCR420;
-		case 4:
-			return OAPV_CF_YCBCR4444;
-		default:
-			UE_LOG(LogApvMedia, Error, TEXT("FApvImageBitmap: unsupported color format"));
-			return OAPV_CF_UNKNOWN;
-		}
-	}
-
-	uint8 GetBitDepth(const FTmvMediaFrameMipInfo& InMipInfo)
-	{
-		return !InMipInfo.Planes.IsEmpty() ? InMipInfo.Planes[0].BitDepth : 0;
-	}
-
-	// Determines the original color space from the setup of the mip color planes.
-	int32 GetApvColorSpace(const FTmvMediaFrameMipInfo& InMipInfo)
-	{
-		return OAPV_CS_SET(GetApvColorFormat(InMipInfo), GetBitDepth(InMipInfo), 0);
-	}
 	
-	oapv_imgb_t* ApvSetupOutputBuffer(const FTmvMediaFrameMipInfo& InMipInfo, FTmvMediaFrameMipBuffer& InResourceBuffer)
-	{
-		TUniquePtr<FApvImageBitmap> OutFrame = MakeUnique<FApvImageBitmap>();		
-		if (OutFrame->Init(InMipInfo.Width, InMipInfo.Height, GetApvColorSpace(InMipInfo), /*bAllocate*/ false))
-		{
-			for (int i = 0; i < OutFrame->np; ++i)
-			{
-				OutFrame->a[i] = InResourceBuffer.GetPlaneBufferForComponent(i);
-				if (!ensure(OutFrame->a[i]))
-				{
-					return nullptr;	// don't let an invalid memory frame be used.
-				}
-			}
-			return OutFrame.Release();
-		}
-		return nullptr;
-	}
-
 	void SetupTileRequest(const TArray<FIntRect>& InTileRegions, const FIntPoint& InNumTiles, oapv_mip_request& OutMipRequest)
 	{
 		OutMipRequest.num_tiles = 0;
@@ -178,6 +122,10 @@ ETmvMediaDecoderResult FApvMediaParser::ParseMipInfos(ITmvMediaDecoderAccessUnit
 		MipInfo.Width = FrameInfo.Width;
 		MipInfo.NumComponents = FrameInfo.GetNumComponents();
 		MipInfo.ColorModel = ETmvMediaFrameColorModel::YUV;
+		MipInfo.ColorInfo.Encoding = GetColorEncoding(static_cast<EApvMediaColorTransfer>(FrameHeader.FrameHeader.ColorDescription.TransferCharacteristic));
+		MipInfo.ColorInfo.ColorSpace = GetColorSpace(static_cast<EApvMediaColorSpace>(FrameHeader.FrameHeader.ColorDescription.ColorPrimaries));
+		MipInfo.ColorInfo.YuvMatrix = GetColorMatrix(static_cast<EApvMediaColorMatrix>(FrameHeader.FrameHeader.ColorDescription.MatrixCoefficients));
+		MipInfo.ColorInfo.YuvMatrixRange = GetColorMatrixRange(static_cast<EApvMediaColorMatrixRange>(FrameHeader.FrameHeader.ColorDescription.FullRangeFlag));
 		MipInfo.TileWidth = FrameHeader.FrameHeader.TileInfo.GetTileWidthInSamples();
 		MipInfo.TileHeight = FrameHeader.FrameHeader.TileInfo.GetTileHeightInSamples();
 		MipInfo.NumTiles = FrameHeader.FrameHeader.GetNumTiles();
@@ -233,10 +181,10 @@ ETmvMediaDecoderResult FApvMediaTmvDecoder::Decode(ITmvMediaDecoderAccessUnit& I
 	TArray<oapv_mip_request> ApvMipRequests;
 	ApvMipRequests.Reserve(InMipRequests.Num());
 
-	// Prepare the mip requests for OpenAPV.
+	// Prepare the mip requests for OpenApv.
 	for (const FTmvMediaDecoderMipRequest& MipRequest : InMipRequests)
 	{
-		if (oapv_imgb_t* OutputBuffer = ApvSetupOutputBuffer(MipRequest.MipInfo, *MipRequest.MipBuffer))
+		if (oapv_imgb_t* OutputBuffer = ApvSetupImageBuffer(MipRequest.MipInfo, *MipRequest.MipBuffer))
 		{
 			oapv_mip_request& ApvMipRequest = ApvMipRequests.Emplace_GetRef();
 			FMemory::Memzero(&ApvMipRequest, sizeof(oapv_mip_request));

@@ -8,8 +8,9 @@
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "ScreenPass.h"
 #include "TmvMediaLog.h"
-#include "TmvTextureBufferSwizzlingShader.h"
 #include "TmvStructuredBufferSwizzlingShader.h"
+#include "TmvTextureBufferSwizzlingShader.h"
+#include "Utils/TmvMediaFrameUtils.h"
 
 DECLARE_GPU_STAT_NAMED(TmvMediaConverter, TEXT("TmvMediaConverter"));
 DECLARE_GPU_STAT_NAMED(TmvMediaConverter_MipRender, TEXT("TmvMediaConverter.MipRender"));
@@ -22,7 +23,7 @@ static FAutoConsoleVariableRef CVarTmvConverterTintMipmaps(
 	TEXT("The TMV sample converter will tint the mipmaps for visualizing (0-Red, 1-Green, 2-blue, 3-Yellow, 4+Pink).\n"),
 	ECVF_RenderThreadSafe);
 
-namespace UE::TmvMediaConverter::Private
+namespace UE::TmvMedia::Converter
 {
 	/** This function is similar to DrawScreenPass in OpenColorIODisplayExtension.cpp except it is catered for Viewless texture rendering. */
 	template<typename TSetupFunction>
@@ -56,7 +57,15 @@ namespace UE::TmvMediaConverter::Private
 
 	uint32 GetMaxValue(uint8 InBitDepth)
 	{
-		return (1u << static_cast<uint32>(InBitDepth)) - 1;
+		if (InBitDepth == 0)
+		{
+			return 0;
+		}
+		if (InBitDepth >= 32u)
+		{
+			return 0xFFFFFFFFu;
+		}
+		return (1u << static_cast<uint32>(InBitDepth)) - 1u;
 	}
 
 	/** Normalization factor for _UINT (not normalized) buffer lookup. */
@@ -64,7 +73,7 @@ namespace UE::TmvMediaConverter::Private
 	{
 		if (InType == ETmvMediaFrameComponentType::Int)
 		{
-			return 1.0f/static_cast<float>(GetMaxValue(InBitDepth));
+			return InBitDepth > 0 ? 1.0f/static_cast<float>(GetMaxValue(InBitDepth)) : 1.0f;
 		}
 		return 1.0f;
 	}
@@ -82,30 +91,26 @@ namespace UE::TmvMediaConverter::Private
 		}
 		return 1.0f;
 	}
-
-	// @todo: move to MediaShaders.
-	const FVector YUVOffset12bits = FVector(256.0f/4095.0f, 2048.0f/4095.0f, 2048.0f/4095.0f);
 	
-	FVector GetYUVOffset(ETmvMediaFrameComponentType InType, uint8 InBitDepth)
+	enum class EDataRangeType : uint8
+    {
+    	/** raw, non-negative whole number. These need to be normalized (or adjusted) to the bit depth. */
+    	UInt,
+    	/** sampled as floating point normalized between 0-1. These need to be scaled back (or denormalized) to map to bit depth. */
+    	UNorm
+    };
+	
+	float GetDataFactor(EDataRangeType InDataRangeType, ETmvMediaFrameComponentType InType, uint8 InBitDepth)
 	{
-		if (InType == ETmvMediaFrameComponentType::Int)
+		switch (InDataRangeType)
 		{
-			switch (InBitDepth)
-			{
-			case 8:
-				return MediaShaders::YUVOffset8bits;
-			case 10:
-				return MediaShaders::YUVOffset10bits;
-			case 12:
-				return YUVOffset12bits;
-			case 16:
-				return MediaShaders::YUVOffset16bits;
-			default:
-				return MediaShaders::YUVOffset16bits;
-			}
-		}
+		case EDataRangeType::UInt:
+			return GetDataNorm(InType, InBitDepth);
 
-		return MediaShaders::YUVOffsetFloat;
+		case EDataRangeType::UNorm:
+		default:
+			return GetDataScale(InType, InBitDepth);
+		}
 	}
 
 	FMatrix CombineColorTransformAndOffset(const FMatrix& InMatrix, const FVector& InYUVOffset, float InDataNorm)
@@ -146,15 +151,97 @@ namespace UE::TmvMediaConverter::Private
 		{1.0f, 1.0f, 0.0f, 0.5f}, // yellow
 		{1.0f, 0.0f, 1.0f, 0.5f}  // purple
 		};
+	
+	void SetupTintColor(int32 InMipLevel, FTmvMediaShaderColorParameters& OutColorParams)
+	{
+		if (bTmvConverterTintMipmaps)
+		{
+			int TintIdx = FMath::Min(NumMipColors-1, InMipLevel);
+			OutColorParams.MipTint = MipmapColorizing[TintIdx];
+		}
+		else
+		{
+			OutColorParams.MipTint = FLinearColor(1.0f, 1.0f, 1.0f, 0.0f);
+		}
+	}
+	
+
+	void SetupYuvColorParams( 
+		const FTmvMediaFrameMipInfo& InMipInfo,
+		EDataRangeType InDataRange,
+		FTmvMediaShaderColorParameters& OutColorParams)
+	{
+		OutColorParams.bConvertYUV = (InMipInfo.ColorModel == ETmvMediaFrameColorModel::YUV && InMipInfo.Planes.IsValidIndex(0)) ? 1u : 0u;
+		if (OutColorParams.bConvertYUV)
+		{
+			const ETmvMediaFrameComponentType ComponentType = InMipInfo.Planes[0].Type;
+			const uint8 BitDepth = InMipInfo.Planes[0].BitDepth;
+			const FVector YUVOffset = FrameUtils::GetYuvOffset(ComponentType, InMipInfo.ColorInfo.YuvMatrixRange, BitDepth);
+			const float DataFactor = GetDataFactor(InDataRange, ComponentType, BitDepth);
+			const FMatrix YuvToRgbMatrix = FrameUtils::GetYuvToRgbMatrix(InMipInfo.ColorInfo.YuvMatrix, InMipInfo.ColorInfo.YuvMatrixRange);
+			OutColorParams.YUVMatrix = static_cast<FMatrix44f>(CombineColorTransformAndOffset(YuvToRgbMatrix, YUVOffset, DataFactor));
+		}
+		else
+		{
+			OutColorParams.YUVMatrix = FMatrix44f::Identity;
+		}
+	}
+	
+	/** Configure the color related shader parameters. */
+	void SetupColorParams( 
+		const FTmvMediaTextureSampleConverterParameters& InConverterParams, 
+		const FTmvMediaFrameMipInfo& InMipInfo,
+		FTmvMediaShaderColorParameters& OutColorParams)
+	{
+		// Color settings from the decoded media (if available).
+		Color::EEncoding SourceEncoding = InMipInfo.ColorInfo.Encoding;
+		Color::FColorSpace SourceColorSpace = Color::FColorSpace(InMipInfo.ColorInfo.ColorSpace);
+		Color::EChromaticAdaptationMethod Method = Color::DEFAULT_CHROMATIC_ADAPTATION_METHOD;
+
+		// Apply potential media source color settings overrides.
+		if (InConverterParams.SourceColorSettings.IsValid())
+		{
+			if (InConverterParams.SourceColorSettings->HasEncodingOverride())
+			{
+				SourceEncoding = InConverterParams.SourceColorSettings->GetEncodingOverride();
+			}
+			SourceColorSpace = InConverterParams.SourceColorSettings->GetColorSpaceOverride(SourceColorSpace);
+			Method = InConverterParams.SourceColorSettings->GetChromaticAdaptationMethod();
+		}
+		
+		OutColorParams.bApplyColorTransform = 0u;
+		
+		// Note: we always decode to linear, if the destination RT is sRGB, it will encode to that automatically.
+		if (SourceEncoding != Color::EEncoding::Linear && SourceEncoding != Color::EEncoding::None)
+		{
+			OutColorParams.bApplyColorTransform = 1u;
+			OutColorParams.EOTF = static_cast<uint32>(SourceEncoding);
+		}
+		else
+		{
+			OutColorParams.EOTF = static_cast<uint32>(Color::EEncoding::None);
+		}
+		
+		// Destination color space is the "working" color space (should be sRGB primaries).
+		const UE::Color::FColorSpace& DestinationCS = UE::Color::FColorSpace::GetWorking();
+			
+		if (SourceColorSpace.Equals(DestinationCS))
+		{
+			OutColorParams.ColorSpaceMatrix = FMatrix44f::Identity;
+		}
+		else
+		{
+			OutColorParams.bApplyColorTransform = 1u;
+			OutColorParams.ColorSpaceMatrix = UE::Color::Transpose<float>(UE::Color::FColorSpaceTransform(SourceColorSpace, DestinationCS, Method));
+		}
+	}
 
 	void RenderMip_PlaneTextures
 		( FRHICommandListImmediate& RHICmdList
 		, const FTextureRHIRef& RenderTargetTextureRHI
 		, const FTmvMediaTextureSampleConverterParameters& ConverterParams
-		, int32 SampleMipLevel
 		, int32 TextureMipLevel
 		, const FTmvMediaFrameMipBufferHandle& BufferData
-		, const FIntPoint& SampleSize
 		, const FIntPoint& TextureSize
 		, const TArray<FIntRect>& MipViewports)
 	{
@@ -170,54 +257,10 @@ namespace UE::TmvMediaConverter::Private
 
 		FTmvTextureBufferSwizzlePS::FParameters Parameters = FTmvTextureBufferSwizzlePS::FParameters();
 
-		Parameters.AlphaScale = MipInfo.Planes.Num() == 4 ? GetDataScale(MipInfo.Planes[3].Type, MipInfo.Planes[3].BitDepth) : 1.0f;
-
-		Parameters.bConvertYUV = MipInfo.ColorModel == ETmvMediaFrameColorModel::YUV ? 1u : 0u;
-		if (Parameters.bConvertYUV)
-		{
-			const FVector YUVOffset = GetYUVOffset(MipInfo.Planes[0].Type, MipInfo.Planes[0].BitDepth); 
-			const float DataScale = GetDataScale(MipInfo.Planes[0].Type, MipInfo.Planes[0].BitDepth);
-			Parameters.YUVMatrix = static_cast<FMatrix44f>(CombineColorTransformAndOffset(MediaShaders::YuvToRgbRec709Scaled, YUVOffset, DataScale));
-		}
-		else
-		{
-			Parameters.YUVMatrix = FMatrix44f::Identity;
-		}
-
-		if (ConverterParams.SourceColorSettings.IsValid())
-		{
-			Parameters.bApplyColorTransform = 1u;
-			Parameters.EOTF = static_cast<uint32>(ConverterParams.SourceColorSettings->GetEncodingOverride());
-
-			const UE::Color::FColorSpace& DestinationCS = UE::Color::FColorSpace::GetWorking();
-			const UE::Color::FColorSpace& SourceCS = ConverterParams.SourceColorSettings->GetColorSpaceOverride(DestinationCS);
-			
-			if (SourceCS.Equals(DestinationCS))
-			{
-				Parameters.ColorSpaceMatrix = FMatrix44f::Identity;
-			}
-			else
-			{
-				const UE::Color::EChromaticAdaptationMethod Method = ConverterParams.SourceColorSettings->GetChromaticAdaptationMethod();
-				Parameters.ColorSpaceMatrix = UE::Color::Transpose<float>(UE::Color::FColorSpaceTransform(SourceCS, DestinationCS, Method));
-			}
-		}
-		else
-		{
-			Parameters.bApplyColorTransform = 0u;
-			Parameters.EOTF = 0u;
-			Parameters.ColorSpaceMatrix = FMatrix44f::Identity;
-		}
-
-		if (bTmvConverterTintMipmaps)
-		{
-			int TintIdx = FMath::Min(NumMipColors-1, TextureMipLevel);
-			Parameters.MipTint = MipmapColorizing[TintIdx];
-		}
-		else
-		{
-			Parameters.MipTint = FLinearColor(1.0f, 1.0f, 1.0f, 0.0f);
-		}
+		Parameters.ColorParams.AlphaScale = MipInfo.Planes.Num() == 4 ? GetDataScale(MipInfo.Planes[3].Type, MipInfo.Planes[3].BitDepth) : 1.0f;
+		SetupYuvColorParams(MipInfo, EDataRangeType::UNorm, Parameters.ColorParams);
+		SetupColorParams(ConverterParams, MipInfo, Parameters.ColorParams);
+		SetupTintColor(TextureMipLevel, Parameters.ColorParams);
 		
 		Parameters.InPlaneTexture0 = BufferData->GetShaderResourceView(0);
 		Parameters.InPlaneTexture1 = BufferData->GetShaderResourceView(1);
@@ -263,10 +306,11 @@ namespace UE::TmvMediaConverter::Private
 		RHICmdList.BeginRenderPass(RPInfo, TEXT("TmvTextureSwizzle"));
 
 		const FTmvMediaFrameMipInfo& MipInfo = BufferData->GetMipInfoRef();
+		ETmvMediaFrameComponentType ComponentType = MipInfo.Planes.IsValidIndex(0) ? MipInfo.Planes[0].Type : ETmvMediaFrameComponentType::Int;
 		
 		FTmvStructuredBufferSwizzlePS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FTmvStructuredBufferSwizzlePS::FNumComponents>(MipInfo.NumComponents - 1);
-		PermutationVector.Set<FTmvStructuredBufferSwizzlePS::FElementFormat>(MipInfo.Planes[0].Type == ETmvMediaFrameComponentType::Float ? 0 : 1);
+		PermutationVector.Set<FTmvStructuredBufferSwizzlePS::FElementFormat>(ComponentType == ETmvMediaFrameComponentType::Float ? 0 : 1);
 
 		// Can have tiles but be planar. Need another parameter for planar vs tiled layout.
 		ETmvSwizzleBufferLayouts BufferLayout = ETmvSwizzleBufferLayouts::PlanarFull;
@@ -308,17 +352,7 @@ namespace UE::TmvMediaConverter::Private
 				// Calculating the offset of the component from the start of the mip buffer.
 				SIZE_T ComponentOffsetInBytes = 0;
 				MipInfo.GetPlaneBufferOffset(PlaneIndex, ComponentOffsetInBytes);
-
-				if (PlaneInfo.ComponentLayout == ETmvMediaFrameComponentLayout::Interleaved)
-				{
-					// For interleaved components, add the interleaving offset.
-					ComponentOffsetInBytes += ComponentIndexInPlane * (PlaneInfo.Stride / PlaneInfo.NumComponents);
-				}
-				else
-				{
-					// For packed components, add the offset of the component.
-					ComponentOffsetInBytes += ComponentIndexInPlane * PlaneInfo.GetBytesPerComponent();
-				}
+				ComponentOffsetInBytes += PlaneInfo.GetStartComponentOffsetInBytes(ComponentIndexInPlane);
 				
 				// Note: Shader expects strides and offsets in shorts.
 				Parameters.TileBufferOffsets[ComponentIndex] = ComponentOffsetInBytes / 2;	// tiled mode, plane info is per tile.
@@ -330,57 +364,15 @@ namespace UE::TmvMediaConverter::Private
 			}
 		}
 
-		Parameters.AlphaScale = MipInfo.Planes.Num() == 4 ? GetDataNorm(MipInfo.Planes[3].Type, MipInfo.Planes[3].BitDepth) : 1.0f;
-
-		Parameters.bConvertYUV = MipInfo.ColorModel == ETmvMediaFrameColorModel::YUV ? 1u : 0u;
-		if (Parameters.bConvertYUV)
-		{
-			const FVector YUVOffset = GetYUVOffset(MipInfo.Planes[0].Type, MipInfo.Planes[0].BitDepth); 
-			const float DataNorm = GetDataNorm(MipInfo.Planes[0].Type, MipInfo.Planes[0].BitDepth);
-			Parameters.YUVMatrix = static_cast<FMatrix44f>(CombineColorTransformAndOffset(MediaShaders::YuvToRgbRec709Scaled, YUVOffset, DataNorm));
-		}
-		else
-		{
-			Parameters.YUVMatrix = FMatrix44f::Identity;
-		}
+		Parameters.ColorParams.AlphaScale = MipInfo.Planes.Num() == 4 ? GetDataNorm(MipInfo.Planes[3].Type, MipInfo.Planes[3].BitDepth) : 1.0f;
 		
+		SetupYuvColorParams(MipInfo, EDataRangeType::UInt, Parameters.ColorParams);
+		SetupColorParams(ConverterParams, MipInfo, Parameters.ColorParams);
+		SetupTintColor(TextureMipLevel, Parameters.ColorParams);
+	
 		if (ConverterParams.bHasTiles)
 		{
 			Parameters.NumTiles = FIntPoint(FMath::CeilToInt(float(SampleSize.X) / ConverterParams.TileDimWithBorders.X), FMath::CeilToInt(float(SampleSize.Y) / ConverterParams.TileDimWithBorders.Y));
-		}
-		if (ConverterParams.SourceColorSettings)
-		{
-			Parameters.bApplyColorTransform = 1u;
-			Parameters.EOTF = static_cast<uint32>(ConverterParams.SourceColorSettings->GetEncodingOverride());
-
-			const UE::Color::FColorSpace& DestinationCS = UE::Color::FColorSpace::GetWorking();
-			const UE::Color::FColorSpace& SourceCS = ConverterParams.SourceColorSettings->GetColorSpaceOverride(DestinationCS);
-			
-			if (SourceCS.Equals(DestinationCS))
-			{
-				Parameters.ColorSpaceMatrix = FMatrix44f::Identity;
-			}
-			else
-			{
-				const UE::Color::EChromaticAdaptationMethod Method = ConverterParams.SourceColorSettings->GetChromaticAdaptationMethod();
-				Parameters.ColorSpaceMatrix = UE::Color::Transpose<float>(UE::Color::FColorSpaceTransform(SourceCS, DestinationCS, Method));
-			}
-		}
-		else
-		{
-			Parameters.bApplyColorTransform = 0u;
-			Parameters.EOTF = 0u;
-			Parameters.ColorSpaceMatrix = FMatrix44f::Identity;
-		}
-
-		if (bTmvConverterTintMipmaps)
-		{
-			int TintIdx = FMath::Min(NumMipColors-1, TextureMipLevel);
-			Parameters.MipTint = MipmapColorizing[TintIdx];
-		}
-		else
-		{
-			Parameters.MipTint = FLinearColor(1.0f, 1.0f, 1.0f, 0.0f);
 		}
 		
 		if (ConverterParams.bHasTiles &&
@@ -444,14 +436,13 @@ namespace UE::TmvMediaConverter::Private
 		// Using the same transition pattern as ConvertTextureToOutput.
 		RHICmdList.Transition(FRHITransitionInfo(RenderTargetTextureRHI, ERHIAccess::Unknown, ERHIAccess::RTV));
 		
-		// TMP: select the shader to use depending on having a unified mapped buffer or not. Need a better api for that.
-		if (BufferData->GetMappedBuffer())
+		if (BufferData->IsStructuredBuffer())
 		{
 			RenderMip_StructuredBuffer(RHICmdList, RenderTargetTextureRHI, ConverterParams, SampleMipLevel, TextureMipLevel, BufferData, SampleSize, TextureSize, MipViewports);
 		}
 		else
 		{
-			RenderMip_PlaneTextures(RHICmdList, RenderTargetTextureRHI, ConverterParams, SampleMipLevel, TextureMipLevel, BufferData, SampleSize, TextureSize, MipViewports);
+			RenderMip_PlaneTextures(RHICmdList, RenderTargetTextureRHI, ConverterParams, TextureMipLevel, BufferData, TextureSize, MipViewports);
 		}
 
 		RHICmdList.Transition(FRHITransitionInfo(RenderTargetTextureRHI, ERHIAccess::RTV, ERHIAccess::SRVGraphics));
@@ -461,7 +452,6 @@ namespace UE::TmvMediaConverter::Private
 	bool RenderThreadSwizzler(FRHICommandListImmediate& RHICmdList, FTextureRHIRef RenderTargetTextureRHI, TMap<int32, FTmvMediaFrameMipBufferHandle>& MipBuffers, const FTmvMediaTextureSampleConverterParameters ConverterParams)
 	{
 		RHI_BREADCRUMB_EVENT_STAT_F(RHICmdList, TmvMediaConverter, "TmvMediaConverter.Convert", "TmvMediaConverter.Convert %d", ConverterParams.FrameId);
-
 		int32 MipToUpscale = ConverterParams.UpscaleMip;
 
 		// Upscale to all mips below the mip to upscale.
@@ -501,7 +491,7 @@ namespace UE::TmvMediaConverter::Private
 			int MipLevelDiv = 1 << MipLevel;
 			FIntPoint Dim = ConverterParams.FullResolution / MipLevelDiv;
 
-			if (BufferData.IsValid() && BufferData->IsValid())
+			if (BufferData.IsValid() && BufferData->IsValidForRendering())
 			{
 				// Skip the mip to upscale because it is read and rendered already.
 				if (MipLevelViewports.Key == MipToUpscale)
@@ -522,7 +512,7 @@ FTmvMediaTextureSampleConverter::~FTmvMediaTextureSampleConverter() = default;
 bool FTmvMediaTextureSampleConverter::Convert(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, const FConversionHints& Hints)
 {
 	//smell: lock MipBufferCriticalSection to protect MipBuffers or make a copy?
-	return UE::TmvMediaConverter::Private::RenderThreadSwizzler(RHICmdList, InDstTexture, MipBuffers, GetParams_ThreadSafe());
+	return UE::TmvMedia::Converter::RenderThreadSwizzler(RHICmdList, InDstTexture, MipBuffers, GetParams_ThreadSafe());
 }
 
 bool FTmvMediaTextureSampleConverter::HasMipLevelBuffer(int32 RequestedMipLevel) const

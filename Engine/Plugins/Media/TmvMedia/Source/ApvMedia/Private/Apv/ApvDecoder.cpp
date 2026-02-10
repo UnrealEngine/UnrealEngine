@@ -2,6 +2,7 @@
 
 #include "ApvDecoder.h"
 #include "ApvMediaLog.h"
+#include "Templates/UniquePtr.h"
 
 namespace UE::ApvMedia
 {
@@ -157,16 +158,16 @@ namespace UE::ApvMedia
 		switch (verbosity)
 		{
 		case OAPV_LOG_ERROR:
-			UE_LOG(LogApvMedia, Error, TEXT("OAPV: %s"), StringCast<TCHAR>(message).Get());
+			UE_LOG(LogApvMedia, Error, TEXT("OpenApv: %s"), StringCast<TCHAR>(message).Get());
 			break;
 		case OAPV_LOG_WARNING:
-			UE_LOG(LogApvMedia, Warning, TEXT("OAPV: %s"), StringCast<TCHAR>(message).Get());
+			UE_LOG(LogApvMedia, Warning, TEXT("OpenApv: %s"), StringCast<TCHAR>(message).Get());
 			break;
 		case OAPV_LOG_INFO:
-			UE_LOG(LogApvMedia, Log, TEXT("OAPV: %s"), StringCast<TCHAR>(message).Get());
+			UE_LOG(LogApvMedia, Log, TEXT("OpenApv: %s"), StringCast<TCHAR>(message).Get());
 			break;
 		case OAPV_LOG_DEBUG:
-			UE_LOG(LogApvMedia, Verbose, TEXT("OAPV: %s"), StringCast<TCHAR>(message).Get());
+			UE_LOG(LogApvMedia, Verbose, TEXT("OpenApv: %s"), StringCast<TCHAR>(message).Get());
 			break;
 		}
 	}
@@ -234,17 +235,19 @@ namespace UE::ApvMedia
 		did = oapvd_create(&DecoderDescriptor, &Err);
 		if (did == nullptr)
 		{
-			UE_LOG(LogApvMedia, Error, TEXT("ApvDecoderContext: cannot create OAPV decoder (err=%d)"), Err);
+			UE_LOG(LogApvMedia, Error, TEXT("ApvDecoderContext: cannot create OpenApv decoder (err=%d)"), Err);
 		}
 		else
 		{
-			UE_LOG(LogApvMedia, Log, TEXT("ApvDecoderContext: created OAPV decoder with %d worker threads"), DecoderDescriptor.threads);
+			UE_LOG(LogApvMedia, Log,
+				TEXT("ApvDecoderContext: created OpenApv decoder (v%s) with %d worker threads"),
+				StringCast<TCHAR>(oapv_version(nullptr)).Get(), DecoderDescriptor.threads);
 		}
 		
 		mid = oapvm_create(&Err);
 		if(OAPV_FAILED(Err))
 		{
-			UE_LOG(LogApvMedia, Error, TEXT("ApvDecoderContext: cannot create OAPV metadata container (err=%d)"), Err);
+			UE_LOG(LogApvMedia, Error, TEXT("ApvDecoderContext: cannot create OpenApv metadata container (err=%d)"), Err);
 		}
 	}
 		

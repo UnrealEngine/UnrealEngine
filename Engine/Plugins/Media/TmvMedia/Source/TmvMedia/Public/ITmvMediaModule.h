@@ -10,6 +10,8 @@
 #define UE_API TMVMEDIA_API
 
 class ITmvMediaDecoderFactory;
+class ITmvMediaEncoderFactory;
+class ITmvMediaTranscodeJobManager;
 
 /**
  * Interface for the Tiled-Mipmap Video (TMV) module.
@@ -49,6 +51,33 @@ public:
 	 * @return Highest priority decoder factory if found, null otherwise.
 	 */
 	virtual TSharedPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe> GetBestDecoderFactoryForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) = 0;
+
+	/**
+	 * Register an encoder factory in the module.
+	 */
+	virtual void RegisterEncoderFactory(TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> InEncoderFactory) = 0;
+
+	/**
+	 * Unregister an encoder factory from the module.
+	 */
+	virtual void UnregisterEncoderFactory(TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> InEncoderFactory) = 0;
+
+	/**
+	 * Get a list of all currently registered encoder factories. 
+	 */
+	virtual void GetEncoderFactories(TArray<TWeakPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe>>& OutEncoderFactories) const = 0;
+
+	/**
+	 * Find the encoder factory by name.
+	 * @param InEncoderFactoryName Name of the factory.
+	 * @return The requested factory if found.
+	 */
+	virtual TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> FindEncoderFactory(FName InEncoderFactoryName) const = 0;
+
+	/**
+	 * Access the global transcode job manager.
+	 */
+	virtual ITmvMediaTranscodeJobManager* GetTranscodeJobManager() const = 0;
 };
 
 #undef UE_API

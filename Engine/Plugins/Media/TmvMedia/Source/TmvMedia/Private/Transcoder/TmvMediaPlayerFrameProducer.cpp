@@ -1,0 +1,557 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Transcoder/TmvMediaPlayerFrameProducer.h"
+
+#include "Async/Async.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "MediaDelegates.h"
+#include "MediaPlayer.h"
+#include "MediaSource.h"
+#include "MediaTexture.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "ScreenPass.h"
+#include "TextureResource.h"
+#include "TmvMediaLog.h"
+#include "TmvMediaPlayerFrameProducerResource.h"
+#include "Transcoder/TmvMediaFrameConverter.h"
+#include "Transcoder/TmvMediaFrameMips.h"
+#include "Transcoder/TmvMediaTranscodeJob.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TmvMediaPlayerFrameProducer)
+
+#define LOCTEXT_NAMESPACE "TmvMediaPlayerFrameProducer"
+
+UTmvMediaPlayerFrameProducer::UTmvMediaPlayerFrameProducer()
+{
+	bHasAsyncQueue = true;
+}
+
+bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
+{
+	if (!InParentJob)
+	{
+		UE_LOG(LogTmvMedia, Error, TEXT("UTmvMediaPlayerFrameProducer::Start: InParentJob is null."));
+		return false;
+	}
+	
+	MaxProcessingFrames = InParentJob->Settings.NumProducerThreads;
+	if (MaxProcessingFrames <= 0)
+	{
+		MaxProcessingFrames = 8;	// Default producer threads. Todo: Make this configurable?
+	}
+
+	// Upper bound for this to avoid overloading the system. Todo: Make this configurable?
+	MaxProcessingFrames = FMath::Min(MaxProcessingFrames, FPlatformMisc::NumberOfCores());
+
+	// Create media source.
+	if (InParentJob->Settings.InputSource == ETmvMediaTranscodeInputSource::File)
+	{
+		MediaSource = UMediaSource::SpawnMediaSourceForString(InParentJob->Settings.GetAbsoluteInputPath(), this);
+		if (MediaSource == nullptr)
+		{
+			UE_LOG(LogTmvMedia, Error, TEXT("Failed to create a media source from path \"%s\""), *InParentJob->Settings.GetInputPath());
+			return false;
+		}
+	}
+	else
+	{
+		MediaSource = InParentJob->Settings.InputMediaSource.LoadSynchronous();
+		if (MediaSource == nullptr)
+		{
+			UE_LOG(LogTmvMedia, Error, TEXT("Invalid Media Source Asset: \"%s\""), *InParentJob->Settings.InputMediaSource.ToString());
+			return false;
+		}
+	}
+
+	// Create player.
+	MediaPlayer = NewObject<UMediaPlayer>(this, "MediaPlayer", RF_Transient);
+	MediaPlayer->PlayOnOpen = false;
+	MediaPlayer->SetLooping(false);
+
+	// UMediaPlayer::HandlePlayerMediaEvent
+	MediaPlayer->OnMediaClosed.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaClosed);
+	MediaPlayer->OnMediaOpened.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaOpened);
+	MediaPlayer->OnMediaOpenFailed.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaOpenFailed);
+	MediaPlayer->OnEndReached.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaEndReached);
+	MediaPlayer->OnPlaybackResumed.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaResumed);
+	MediaPlayer->OnPlaybackSuspended.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaSuspended);
+	MediaPlayer->OnSeekCompleted.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaSeekCompleted);
+	MediaPlayer->OnTracksChanged.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaTrackChanged);
+	MediaPlayer->OnBufferingStart.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaBuffering);
+	MediaPlayer->OnBufferingCompleted.AddDynamic(this, &UTmvMediaPlayerFrameProducer::OnMediaBufferingCompleted);
+
+	// Create texture.
+	MediaTexture = NewObject<UMediaTexture>(this, "MediaTexture", RF_Transient);
+	MediaTexture->SetMediaPlayer(MediaPlayer);
+	// Have the media texture generate the mipmaps (if possible).
+	MediaTexture->EnableGenMips = InParentJob->Settings.bEnableMipMapping;
+	MediaTexture->UpdateResource();
+
+	ProducerResource = MakeShared<FTmvMediaPlayerFrameProducerResource>(InParentJob, MediaTexture);
+
+	// Note: using a weak ptr to the resource in case it gets cancelled before the render command runs.
+	ENQUEUE_RENDER_COMMAND(InitProducerResource)([ProducerResourceWeak = ProducerResource.ToWeakPtr()](FRHICommandListImmediate& InRHICmdList)
+	{
+		if (TSharedPtr<FTmvMediaPlayerFrameProducerResource> ProducerResource = ProducerResourceWeak.Pin())
+		{
+			ProducerResource->InitRHI(InRHICmdList);
+		}
+	});
+
+	// Start playing.
+	MediaStartTime = CurrentTime = MediaFrameDuration = FTimespan::Zero();
+
+	FMediaPlayerOptions Options;
+	Options.SetAllAsOptional();
+
+	// Experimenting...
+	Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::Environment(), MediaPlayerOptionValues::Environment_Sequencer());
+	
+	Options.PlayOnOpen = EMediaPlayerOptionBooleanOverride::Disabled;
+	Options.Loop = EMediaPlayerOptionBooleanOverride::Disabled;
+	// Let the media start at whichever time it defaults to.
+	Options.SeekTimeType = EMediaPlayerOptionSeekTimeType::Ignored;
+	// We don't need audio.
+	Options.Tracks.Audio = -1;
+	// For image media, we avoid filling the global cache which will needlessly hold onto frame data.
+	Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ImgMediaSmartCacheEnabled(), FVariant(true));
+	Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ImgMediaSmartCacheTimeToLookAhead(), FVariant(0.2f));
+	Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ViewMediaTexture(), FVariant(FSoftObjectPath(MediaTexture).ToString()));
+
+	CurrentState = EState::Opening;
+	WatchdogTimeRemaining = 10.0f;	// We will wait for 10 seconds for the video to open.
+	
+	if (!MediaPlayer->OpenSourceWithOptions(MediaSource, Options))
+	{
+		Close(InParentJob);
+		return false;
+	}
+
+	return Super::Start(InParentJob);
+}
+
+void UTmvMediaPlayerFrameProducer::RequestStop(UTmvMediaTranscodeJob* InParentJob)
+{
+	Super::RequestStop(InParentJob);
+	Close(InParentJob);
+}
+
+void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaTranscodeJobTime& InTime)
+{
+	if (!InParentJob)
+	{
+		UE_LOG(LogTmvMedia, Error, TEXT("UTmvMediaPlayerFrameProducer::Tick: InParentJob is null. Stopping Stage."));
+		RequestStop(InParentJob);
+		return;
+	}
+	
+	if (!MediaPlayer || !MediaTexture || !MediaSource)
+	{
+		// Should technically be closed or errored.
+		ensure(CurrentState == EState::Closed || CurrentState == EState::Errored);
+		ensure(GetStageStatus() == ETmvMediaTranscodeStageStatus::Stopped);
+		return;
+	}
+
+	// Keep the delta time in check. We typically create a thumbnail after having selected a new source
+	// and if that brought up the system file selector box the time spent in the file selector is included
+	// in the delta time.
+	float DeltaTime = FMath::Min(InTime.DeltaTime, 0.1f);
+	
+	// Note: using a weak ptr to the resource in case it gets cancelled before the render command runs.
+	ENQUEUE_RENDER_COMMAND(ProcessPendingReadbackRequests)([ProducerResourceWeak = ProducerResource.ToWeakPtr(), InTime](FRHICommandListImmediate& InRHICmdList)
+	{
+		if (TSharedPtr<FTmvMediaPlayerFrameProducerResource> ProducerResource = ProducerResourceWeak.Pin())
+		{
+			ProducerResource->ProcessPendingReadbackRequests(InRHICmdList, InTime);
+		}
+	});
+	
+	switch(CurrentState)
+	{
+	case EState::Closed:
+	case EState::Errored:
+		{
+			break;
+		}
+	case EState::Opening:
+		{
+			// Make sure this doesn't drag on forever.
+			if ((WatchdogTimeRemaining -= DeltaTime) < 0.0f)
+			{
+				UE_LOG(LogTmvMedia, Error, TEXT("Transcode Frame Producer: Timed out waiting for media to open."));
+				CurrentState = EState::TimedOut;
+			}
+			break;
+		}
+	case EState::Open:
+		{
+			// Make sure this doesn't drag on forever.
+			if ((WatchdogTimeRemaining -= DeltaTime) < 0.0f)
+			{
+				UE_LOG(LogTmvMedia, Error, TEXT("Transcode Frame Producer: Timed out waiting for media to start rendering."));
+				CurrentState = EState::TimedOut;
+				return;
+			}
+
+			if (MediaPlaybackRange.IsEmpty())
+			{
+				TryUpdatePlaybackRange();
+			}
+
+			if (MediaFrameDuration == FTimespan::Zero())
+			{
+				TryUpdateFrameDuration();
+			}
+
+			// Wait for the first frame to be rendered (while player is paused).
+			// WARNING: This may not happen for all players. Some players don't produce frames until SetRate(1).
+			// This method has been tested with Electra and ImgMedia players.
+			if (ProducerResource)
+			{
+				const FTimespan RenderedFrameTime = ProducerResource->GetLastRenderedSampleTime();
+
+				if (RenderedFrameTime != FTimespan::MinValue())
+				{
+					// Consider the first rendered frame to be the start of the video.
+					MediaStartTime = CurrentTime = RenderedFrameTime;
+					UE_LOG(LogTmvMedia, Verbose,
+						TEXT("Transcode Frame Producer: Received First Frame %s"),
+						*MediaStartTime.ToString());
+
+					const FTimespan RenderedFrameDuration = ProducerResource->GetLastRenderedSampleDuration();
+
+					// Validation logging. Doesn't mean things won't work, but might need investigating.
+					if (MediaFrameDuration != FTimespan::Zero() && MediaFrameDuration != RenderedFrameDuration)
+					{
+						UE_LOG(LogTmvMedia, Warning,
+							TEXT("Transcode Frame Producer: Frame duration mismatch: %s (player) vs %s (sample)."),
+							*MediaFrameDuration.ToString(), *RenderedFrameDuration.ToString());
+					}
+					
+					// We need to guard in case the provided frame duration is zero, getting the job stuck.
+					const FTimespan FrameDuration = (RenderedFrameDuration > FTimespan::Zero()) ? RenderedFrameDuration : MediaFrameDuration;
+
+					if (FrameDuration <= FTimespan::Zero())
+					{
+						UE_LOG(LogTmvMedia, Error,
+							TEXT("Transcode Frame Producer: Can't safely block/advance player without a frame duration: %s (player) vs %s (sample)."),
+							*MediaFrameDuration.ToString(), *RenderedFrameDuration.ToString());
+						CurrentState = EState::Failed;
+						return;
+					}
+					
+					// Since we already rendered the first frame, we want to block on the next one.
+					CurrentTime += FrameDuration;
+					MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>(CurrentTime, CurrentTime + FrameDuration));
+				
+					MediaPlayer->Play();
+					CurrentState = EState::Playing;
+					WatchdogTimeRemaining = 5.0f;
+				}
+			}
+			else
+			{
+				UE_LOG(LogTmvMedia, Error, TEXT("Transcode Frame Producer: Render resource not available."));
+				CurrentState = EState::Failed;
+			}
+			break;
+		}
+	case EState::Playing:
+		{
+			if (MediaPlayer->IsPreparing())
+			{
+				if ((WatchdogTimeRemaining -= DeltaTime) < 0.0f)
+				{
+					UE_LOG(LogTmvMedia, Error, TEXT("Transcode Frame Producer: Timed out waiting for media to prepare."));
+					CurrentState = EState::TimedOut;
+					return;
+				}
+			}
+			else
+			{
+				HandlePlaying(InParentJob);
+				WatchdogTimeRemaining = 5.0f;	// Reset watchdog.
+			}
+			break;
+		}
+	case EState::MediaCompleted:
+		
+		if ((WatchdogTimeRemaining -= DeltaTime) < 0.0f)
+		{
+			UE_LOG(LogTmvMedia, Error, TEXT("Transcode Frame Producer: Timed out waiting for media to finish encoding."));
+			CurrentState = EState::TimedOut;
+		}
+		
+		if (ProducerResource)
+		{
+			// Wait for final captures to process.
+			ensure(ProducerResource->GetSubmittedCount() >= 0);
+			if (ProducerResource->GetSubmittedCount() == 0)
+			{
+				RequestStop(InParentJob);
+			}
+		}
+		else
+		{
+			UE_LOG(LogTmvMedia, Error, TEXT("Transcode Frame Producer: Render resource not available."));
+			CurrentState = EState::Failed;
+		}
+		break;
+	case EState::TimedOut:
+	case EState::NotSupported:
+	case EState::Failed:
+		{
+			// Opening failed. No point in doing anything, so close everything.
+			CurrentState = EState::Errored;
+			RequestStop(InParentJob);
+			return;
+		}
+	}
+}
+
+void UTmvMediaPlayerFrameProducer::HandlePlaying(UTmvMediaTranscodeJob* InParentJob)
+{
+	if (!ProducerResource)
+	{
+		UE_LOG(LogTmvMedia, Error, TEXT("Transcode Frame Producer: Render resource not available."));
+		CurrentState = EState::Failed;
+		return; // error, not started.
+	}
+
+	// Get which frame the player is on.
+	const FTimespan RenderedSampleTime = ProducerResource->GetLastRenderedSampleTime();
+
+	if (RenderedSampleTime == FTimespan::MinValue())
+	{
+		return;	// not rendered yet.
+	}
+
+	if (MediaFrameDuration == FTimespan::Zero())
+	{
+		// Try to update one last time.
+		TryUpdateFrameDuration();
+
+		// We need a valid frame duration for transcoding to work properly.
+		if (MediaFrameDuration == FTimespan::Zero())
+		{
+			UE_LOG(LogTmvMedia, Error, TEXT("Unable to get a valid frame duration for \"%s\". Transcoding will fail."), *MediaSource->GetUrl());
+			UE_LOG(LogTmvMedia, Error, TEXT("This is likely a variable frame rate media and is not supported."));
+			CurrentState = EState::NotSupported;
+			return;
+		}
+	}
+
+	// We need to guard in case the provided frame duration is zero, getting the job stuck.
+	const FTimespan RenderedSampleDuration = ProducerResource->GetLastRenderedSampleDuration();
+	const FTimespan FrameDuration = (RenderedSampleDuration > FTimespan::Zero()) ? RenderedSampleDuration : MediaFrameDuration;
+
+	if (FrameDuration <= FTimespan::Zero())
+	{
+		UE_LOG(LogTmvMedia, Error,
+			TEXT("Transcode Frame Producer: Can't safely block/advance player without a frame duration: %s (player) vs %s (sample)."),
+			*MediaFrameDuration.ToString(), *RenderedSampleDuration.ToString());
+		CurrentState = EState::Failed;
+		return;
+	}
+	
+	const FTimespan EndRenderedSampleTime = RenderedSampleTime + FrameDuration;
+
+	// Render time caught up with play time?
+	if ( EndRenderedSampleTime >= CurrentTime)
+	{
+		int32 RenderedFrameIndex = 0;
+		int32 TotalFrames = 0;
+		
+		if (FrameDuration.GetTotalSeconds() > 0.0f)
+		{
+			const FTimespan RelativeTime = RenderedSampleTime - MediaStartTime;
+			RenderedFrameIndex = static_cast<int32>(FMath::RoundHalfToEven(RelativeTime.GetTotalSeconds() / FrameDuration.GetTotalSeconds()));
+
+			if (!MediaPlaybackRange.IsEmpty())
+			{
+				const FTimespan SequenceDuration = MediaPlaybackRange.Size<FTimespan>();
+				TotalFrames = static_cast<int32>(FMath::RoundHalfToEven(SequenceDuration.GetTotalSeconds() / FrameDuration.GetTotalSeconds()));
+			}
+		}
+		
+		// Throttle the number of frames we send to avoid flooding encoding.
+		if (ProducerResource->GetSubmittedCount() < MaxProcessingFrames)
+		{
+			// Update notification.
+			UTmvMediaTranscodeJob::SafeUpdateProgress(InParentJob, RenderedFrameIndex, TotalFrames);
+
+			// Move to the next frame in the sequence.
+			CurrentTime = RenderedSampleTime + FrameDuration;
+
+			UE_LOG(LogTmvMedia, Verbose, TEXT("Transcode Frame Producer: Moving to next frame: Rendered Time:%s Rendered Duration:%s"),
+				*RenderedSampleTime.ToString(TEXT("%h:%m:%s.%t")), *FrameDuration.ToString(TEXT("%h:%m:%s.%t")));
+
+			if (!MediaPlaybackRange.IsEmpty())
+			{
+				if (CurrentTime < MediaPlaybackRange.GetUpperBoundValue())
+				{
+					TRange<FTimespan> NextBlockOnRange = TRange<FTimespan>(CurrentTime, CurrentTime + FrameDuration);
+					MediaPlayer->SetBlockOnTimeRange(NextBlockOnRange);
+				}
+				else
+				{
+					// Frame production is completed on the player side, need to wait for the rest of the stages to finish.
+					CurrentState = EState::MediaCompleted;
+					WatchdogTimeRemaining = 10.0f;
+					// removing the block on range ensures the player can complete without blocking.
+					MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>::Empty());
+				}
+			}
+		}
+		else
+		{
+			UE_LOG(LogTmvMedia, Verbose, TEXT("Transcode Frame Producer: WAITING  Player Time:%s Rendered Time:%s Playback Range:[%s, %s] Frame:%d"),
+				*CurrentTime.ToString(TEXT("%h:%m:%s.%t")),
+				*RenderedSampleTime.ToString(TEXT("%h:%m:%s.%t")),
+				!MediaPlaybackRange.IsEmpty() ? *MediaPlaybackRange.GetLowerBoundValue().ToString(TEXT("%h:%m:%s.%t")) : TEXT("<unknown>"),
+				!MediaPlaybackRange.IsEmpty() ? *MediaPlaybackRange.GetUpperBoundValue().ToString(TEXT("%h:%m:%s.%t")) : TEXT("<unknown>"),
+				RenderedFrameIndex);
+
+		}
+	}
+}
+
+void UTmvMediaPlayerFrameProducer::Close(const UTmvMediaTranscodeJob* InParentJob)
+{
+	if (ProducerResource)
+	{
+		// Note: using a shared ptr to keep it alive until the command is executed.
+		ENQUEUE_RENDER_COMMAND(ReleaseProducerResource)([ProducerResource = MoveTemp(ProducerResource)](FRHICommandListImmediate& InRHICmdList)
+		{
+			ProducerResource->ReleaseRHI();
+		});
+	}
+
+	if (MediaTexture)
+	{
+		MediaTexture->SetMediaPlayer(nullptr);
+		MediaTexture = nullptr;
+	}
+	
+	if (MediaPlayer)
+	{
+		MediaPlayer->OnMediaClosed.RemoveAll(this);
+		MediaPlayer->OnMediaOpened.RemoveAll(this);
+		MediaPlayer->OnMediaOpenFailed.RemoveAll(this);
+		MediaPlayer->OnEndReached.RemoveAll(this);
+		MediaPlayer->OnPlaybackResumed.RemoveAll(this);
+		MediaPlayer->OnPlaybackSuspended.RemoveAll(this);
+		MediaPlayer->OnSeekCompleted.RemoveAll(this);
+		MediaPlayer->OnTracksChanged.RemoveAll(this);
+		MediaPlayer->OnBufferingStart.RemoveAll(this);
+		MediaPlayer->OnBufferingCompleted.RemoveAll(this);
+
+		MediaPlayer->Close();
+		MediaPlayer = nullptr;
+	}
+
+	CurrentState = EState::Closed;
+	WatchdogTimeRemaining = 0.0f;
+}
+
+void UTmvMediaPlayerFrameProducer::TryUpdatePlaybackRange()
+{
+	// Check that we have a media duration. When we have that we can assume
+	// that we also know which tracks are present.
+	const FTimespan MediaDuration = MediaPlayer->GetDuration();
+	if (MediaDuration > FTimespan::Zero() && MediaDuration < FTimespan::MaxValue())
+	{
+		MediaPlaybackRange = MediaPlayer->GetPlaybackTimeRange(EMediaTimeRangeType::Absolute);
+
+		UE_LOG(LogTmvMedia, Verbose, TEXT("Transcode Frame Producer: Media Playback Range [%s, %s]."),
+			*MediaPlaybackRange.GetLowerBoundValue().ToString(), *MediaPlaybackRange.GetUpperBoundValue().ToString());
+					
+		if (MediaPlayer->GetNumTracks(EMediaPlayerTrack::Video) <= 0 || MediaPlayer->GetTrackFormat(EMediaPlayerTrack::Video, 0) < 0)
+		{
+			UE_LOG(LogTmvMedia, Error, TEXT("Transcode Frame Producer: Media has no video track."));
+			CurrentState = EState::NotSupported;
+		}
+	}
+}
+
+void UTmvMediaPlayerFrameProducer::TryUpdateFrameDuration()
+{
+	// We need to wait after the first "tick input" to query frame duration because that is where
+	// the default track selection logic is done.
+	const float FrameRate = MediaPlayer->GetVideoTrackFrameRate(INDEX_NONE, INDEX_NONE);
+	if (FrameRate > 0.0f)
+	{
+		UE_LOG(LogTmvMedia, Verbose, TEXT("Transcode Frame Producer: Media Frame Rate is %f."), FrameRate);
+		MediaFrameDuration = FTimespan::FromSeconds(1.0f / FrameRate);
+	}
+}
+
+void UTmvMediaPlayerFrameProducer::OnMediaClosed()
+{
+	UE_LOG(LogTmvMedia, Verbose, TEXT("MediaPlayerFrameProducer Media Closed"));
+}
+
+void UTmvMediaPlayerFrameProducer::OnMediaOpened(FString InUrl)
+{
+	UE_LOG(LogTmvMedia, Verbose, TEXT("MediaPlayerFrameProducer Media \"%s\" Opened"), *InUrl);
+	
+	// Give it a moment in case the metadata is not immediately available.
+	WatchdogTimeRemaining = 5.0f;	// Todo: tune/expose this for slower computers.
+	CurrentState = EState::Open;
+	MediaPlayer->SetRate(0.0f);
+
+	TryUpdateFrameDuration();
+	TryUpdatePlaybackRange();
+}
+
+void UTmvMediaPlayerFrameProducer::OnMediaOpenFailed(FString InUrl)
+{
+	UE_LOG(LogTmvMedia, Verbose, TEXT("MediaPlayerFrameProducer Media \"%s\" Opened Failed"), *InUrl);
+	CurrentState = EState::Failed;
+}
+
+void UTmvMediaPlayerFrameProducer::OnMediaEndReached()
+{
+	UE_LOG(LogTmvMedia, Verbose, TEXT("MediaPlayerFrameProducer Media End Reached"));
+	CurrentState = EState::MediaCompleted;
+	WatchdogTimeRemaining = 10.0f;
+	
+	// Unblock the player.
+	MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>::Empty());
+}
+
+void UTmvMediaPlayerFrameProducer::OnMediaResumed()
+{
+	UE_LOG(LogTmvMedia, Verbose, TEXT("MediaPlayerFrameProducer Media Resumed"));
+}
+
+void UTmvMediaPlayerFrameProducer::OnMediaSuspended()
+{
+	UE_LOG(LogTmvMedia, Verbose, TEXT("MediaPlayerFrameProducer Media Suspended"));
+}
+
+void UTmvMediaPlayerFrameProducer::OnMediaSeekCompleted()
+{
+	UE_LOG(LogTmvMedia, Verbose, TEXT("MediaPlayerFrameProducer Media Seek Completed"));
+}
+
+void UTmvMediaPlayerFrameProducer::OnMediaTrackChanged()
+{
+	UE_LOG(LogTmvMedia, Verbose, TEXT("MediaPlayerFrameProducer Media Track Changed"));
+	TryUpdateFrameDuration();
+	TryUpdatePlaybackRange();
+}
+
+void UTmvMediaPlayerFrameProducer::OnMediaBuffering()
+{
+	UE_LOG(LogTmvMedia, Verbose, TEXT("MediaPlayerFrameProducer Media Buffering"));
+}
+
+void UTmvMediaPlayerFrameProducer::OnMediaBufferingCompleted()
+{
+	UE_LOG(LogTmvMedia, Verbose, TEXT("MediaPlayerFrameProducer Media Buffering Completed"));
+}
+
+#undef LOCTEXT_NAMESPACE

@@ -1,0 +1,43 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Transcoder/TmvMediaFrameEncoder.h"
+#include "TmvMediaTmvFrameEncoder.generated.h"
+
+class FTmvMediaTmvEncoderPool;
+class ITmvMediaEncoder;
+
+/**
+ * Implementation of an encoder stage of the transcode pipeline that wraps a TMV encoder.
+ * @see UTmvMediaTranscodeJob
+ */
+UCLASS(MinimalAPI)
+class UTmvMediaTmvFrameEncoder : public UTmvMediaFrameEncoder
+{
+	GENERATED_BODY()
+public:
+	//~ Begin UTmvMediaTranscodeStage
+	virtual bool Start(UTmvMediaTranscodeJob* InParentJob) override;
+	virtual void RequestStop(UTmvMediaTranscodeJob* InParentJob) override;
+	//~ End UTmvMediaTranscodeStage
+
+	//~ Begin UTmvMediaFrameEncoder
+	virtual void SetEncoderOptions(const TInstancedStruct<FTmvMediaEncoderOptions>& InOptions) override;
+	virtual void RequestMipInfos(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaFrameTimeInfo& InSourceTimeInfo, const FTmvMediaFrameMipInfo& InSourceMipInfo, TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo) override;
+	virtual void ReceiveMips(UTmvMediaTranscodeJob* InParentJob, TUniquePtr<FTmvMediaFrameMips>&& InMips) override;
+	//~ End UTmvMediaFrameEncoder
+
+private:
+	/** Encoder options, must be set before the job is started and can't be modified. */
+	TInstancedStruct<FTmvMediaEncoderOptions> EncoderOptions;
+
+	/** Encoder pool to keep encoder objects around between the worker threads. */
+	TSharedPtr<FTmvMediaTmvEncoderPool> EncoderPool;
+
+	/** StreamId when opening a stream with the muxer. */
+	int32 StreamId = INDEX_NONE;
+
+	/** Name of the currently opened stream. */
+	FString StreamName;
+};

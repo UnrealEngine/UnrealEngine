@@ -1,18 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ITmvMediaModule.h"
 #include "Decoder/ITmvMediaDecoderFactory.h"
+#include "Encoder/ITmvMediaEncoderFactory.h"
+#include "ITmvMediaModule.h"
 #include "Modules/ModuleManager.h"
 #include "TmvMediaLog.h"
+#include "Transcoder/TmvMediaTranscodeJobManager.h"
 
 DEFINE_LOG_CATEGORY(LogTmvMedia);
 
 class FTmvMediaModule : public ITmvMediaModule
 {
 	//~ Begin IModuleInterface
-	virtual bool SupportsDynamicReloading() override
+	virtual void StartupModule() override
 	{
-		return false;
+		TranscodeJobManager = MakeShared<FTmvMediaTranscodeJobManager>();
+	}
+
+	virtual void ShutdownModule() override
+	{
+		TranscodeJobManager.Reset();
 	}
 	//~ End IModuleInterface
 
@@ -22,6 +29,13 @@ class FTmvMediaModule : public ITmvMediaModule
 		if (InDecoderFactory.IsValid())
 		{
 			FScopeLock lock(&Lock);
+			if (DecoderFactoryNames.Contains(InDecoderFactory->GetName()))
+			{
+				UE_LOG(LogTmvMedia, Error, TEXT("Failed to add decoder factory \"%s\", it is already registered."), *InDecoderFactory->GetName());
+				return;
+			}
+
+			DecoderFactoryNames.Add(InDecoderFactory->GetName());
 			DecoderFactories.Emplace(MoveTemp(InDecoderFactory));
 		}
 	}
@@ -31,6 +45,7 @@ class FTmvMediaModule : public ITmvMediaModule
 		if (InDecoderFactory.IsValid())
 		{
 			FScopeLock lock(&Lock);
+			DecoderFactoryNames.Remove(InDecoderFactory->GetName());
 			DecoderFactories.RemoveSingleSwap(InDecoderFactory);
 		}
 	}
@@ -61,11 +76,68 @@ class FTmvMediaModule : public ITmvMediaModule
 		}
 		return BestFactory;
 	}
+
+	virtual void RegisterEncoderFactory(TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> InEncoderFactory) override
+	{
+		if (InEncoderFactory.IsValid())
+		{
+			FScopeLock lock(&Lock);
+			if (EncoderFactoryNames.Contains(InEncoderFactory->GetName()))
+			{
+				UE_LOG(LogTmvMedia, Error, TEXT("Failed to add encoder factory \"%s\", it is already registered."), *InEncoderFactory->GetName().ToString());
+				return;
+			}
+			EncoderFactoryNames.Add(InEncoderFactory->GetName());
+			EncoderFactories.Emplace(MoveTemp(InEncoderFactory));
+		}
+	}
+
+	virtual void UnregisterEncoderFactory(TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> InEncoderFactory) override
+	{
+		if (InEncoderFactory.IsValid())
+		{
+			FScopeLock lock(&Lock);
+			EncoderFactoryNames.Remove(InEncoderFactory->GetName());
+			EncoderFactories.RemoveSingleSwap(InEncoderFactory);
+		}
+	}
+
+	virtual void GetEncoderFactories(TArray<TWeakPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe>>& OutEncoderFactories) const override
+	{
+		FScopeLock lock(&Lock);
+		OutEncoderFactories.Append(EncoderFactories);
+	}
+
+	virtual TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> FindEncoderFactory(FName InEncoderFactoryName) const override
+	{
+		FScopeLock lock(&Lock);
+		for (TWeakPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> EncoderFactoryWeak : EncoderFactories)
+		{
+			if (TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> EncoderFactory = EncoderFactoryWeak.Pin())
+			{
+				if (EncoderFactory->GetName() == InEncoderFactoryName)
+				{
+					return EncoderFactory;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	virtual ITmvMediaTranscodeJobManager* GetTranscodeJobManager() const override
+	{
+		return TranscodeJobManager.Get();
+	}
 	//~ End ITmvMediaModule
 
 private:
 	mutable FCriticalSection Lock;
 	TArray<TWeakPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe>> DecoderFactories;
+	TSet<FString> DecoderFactoryNames;
+	TArray<TWeakPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe>> EncoderFactories;
+	TSet<FName> EncoderFactoryNames;
+
+	TSharedPtr<FTmvMediaTranscodeJobManager> TranscodeJobManager;
 };
 
 ITmvMediaModule* ITmvMediaModule::Get()
@@ -77,6 +149,5 @@ ITmvMediaModule& ITmvMediaModule::GetOrLoad()
 {
 	return FModuleManager::LoadModuleChecked<FTmvMediaModule>("TmvMedia");
 }
-
 
 IMPLEMENT_MODULE(FTmvMediaModule, TmvMedia);

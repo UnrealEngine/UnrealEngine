@@ -1,0 +1,126 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Transcoder/TmvMediaTranscodeList.h"
+
+#include "Algo/Sort.h"
+#include "Algo/Unique.h"
+#include "UObject/UObjectIterator.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TmvMediaTranscodeList)
+
+FTmvMediaTranscodeListItem UTmvMediaTranscodeList::InvalidItem;
+
+namespace UE::TmvMedia::Transcode
+{
+	const UScriptStruct* GetDefaultEncoderOptionsStruct()
+	{
+		// For now, "default" is whatever the first one is. Should probably be a setting.
+		const UScriptStruct* BaseStruct = FTmvMediaEncoderOptions::StaticStruct();
+		for (TObjectIterator<UScriptStruct> It; It; ++It)
+		{
+			const UScriptStruct* CurrentStruct = *It;
+			if (CurrentStruct->IsChildOf(BaseStruct) && CurrentStruct != BaseStruct)
+			{
+				return CurrentStruct;
+			}
+		}
+		return nullptr;
+	}
+}
+
+void UTmvMediaTranscodeList::InsertItemAt(int32 InItemIndex, const FTmvMediaTranscodeListItem* InItem)
+{
+	// Invalid index.
+	if (InItemIndex < 0)
+	{
+		return;
+	}
+	
+	FTmvMediaTranscodeListItem NewItem;
+	if (InItem)
+	{
+		NewItem.Name = InItem->Name + TEXT("_Dup");
+		NewItem.Settings = InItem->Settings;
+		NewItem.EncoderOptions = InItem->EncoderOptions; // is this duplicating?
+	}
+	else
+	{
+		NewItem.Name = FString::Printf(TEXT("JobItem_%d"), InItemIndex);
+		if (const UScriptStruct* SelectedStruct = UE::TmvMedia::Transcode::GetDefaultEncoderOptionsStruct())
+		{
+			NewItem.EncoderOptions.InitializeAsScriptStruct(SelectedStruct);
+		}
+	}
+	
+	NewItem.Id = FGuid::NewGuid();
+
+	if (InItemIndex >= Items.Num())
+	{
+		Items.Add(MoveTemp(NewItem));
+		OnItemEvent.Broadcast(this, FTmvMediaTranscodeListItemEventArgs{ETmvMediaTranscodeListItemEventType::ItemsAdded, {Items.Num()-1}});
+	}
+	else
+	{
+		Items.Insert(MoveTemp(NewItem), InItemIndex);
+		OnItemEvent.Broadcast(this, FTmvMediaTranscodeListItemEventArgs{ETmvMediaTranscodeListItemEventType::ItemsAdded, {InItemIndex}});
+	}
+}
+	
+bool UTmvMediaTranscodeList::RemoveItemAt(int32 InItemIndex)
+{
+	if (Items.IsValidIndex(InItemIndex))
+	{
+		Items.RemoveAt(InItemIndex);
+		OnItemEvent.Broadcast(this, FTmvMediaTranscodeListItemEventArgs{ETmvMediaTranscodeListItemEventType::ItemsRemoved, {InItemIndex}});
+		return true;
+	}
+	return false;
+}
+
+void UTmvMediaTranscodeList::RemoveItems(TConstArrayView<int32> InItemIndices)
+{
+	// We need to remove the items starting from the highest index for the
+	// removal to not change indices that are not yet removed.
+
+	TArray<int32> SortedIndices;
+	SortedIndices.Append(InItemIndices);
+	Algo::Sort(SortedIndices);
+
+	// Extra safety: Remove duplicate indices to prevent accidental extra deletions.
+	SortedIndices.SetNum(Algo::Unique(SortedIndices));
+
+	TArray<int32> RemovedIndices;
+	RemovedIndices.Reserve(SortedIndices.Num());
+
+	for (int32 Index : ReverseIterate(SortedIndices))
+	{
+		if (Items.IsValidIndex(Index))
+		{
+			Items.RemoveAt(Index);
+			RemovedIndices.Add(Index);
+		}
+	}
+	
+	if (!RemovedIndices.IsEmpty())
+	{
+		FTmvMediaTranscodeListItemEventArgs ItemEventArgs;
+		ItemEventArgs.Type = ETmvMediaTranscodeListItemEventType::ItemsRemoved;
+		ItemEventArgs.ItemIndices = MoveTemp(RemovedIndices);
+		OnItemEvent.Broadcast(this, ItemEventArgs);
+	}
+}
+
+void UTmvMediaTranscodeList::PostLoad()
+{
+	Super::PostLoad();
+	
+	for (FTmvMediaTranscodeListItem& Item : Items)
+	{
+		if (!Item.Id.IsValid())
+		{
+			Item.Id = FGuid::NewGuid();
+		}
+	}
+}
+
+

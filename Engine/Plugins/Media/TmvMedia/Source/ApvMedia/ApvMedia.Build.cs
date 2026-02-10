@@ -16,6 +16,7 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"DeveloperSettings",
+					"Engine",
 					"Media",
 					"Projects", 
 					"RHI",

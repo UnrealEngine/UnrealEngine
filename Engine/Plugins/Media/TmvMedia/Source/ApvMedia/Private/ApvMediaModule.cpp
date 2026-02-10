@@ -2,12 +2,14 @@
 
 #include "ApvMediaLog.h"
 #include "ApvMediaTmvDecoderFactory.h"
+#include "ApvMediaTmvEncoderFactory.h"
 #include "ITmvMediaModule.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 
 DEFINE_LOG_CATEGORY(LogApvMedia);
 
+/** Implementation of ApvMedia (OpenApv codec) Module. */
 class FApvMediaModule : public IModuleInterface
 {
 public:
@@ -16,6 +18,8 @@ public:
 	{
 		DecoderFactory = MakeShared<FApvMediaTmvDecoderFactory>();
 		ITmvMediaModule::GetOrLoad().RegisterDecoderFactory(DecoderFactory);
+		EncoderFactory = MakeShared<FApvMediaTmvEncoderFactory>();
+		ITmvMediaModule::GetOrLoad().RegisterEncoderFactory(EncoderFactory);
 	}
 
 	virtual void ShutdownModule() override
@@ -23,12 +27,19 @@ public:
 		if (ITmvMediaModule* TmvMediaModule = ITmvMediaModule::Get())
 		{
 			TmvMediaModule->UnregisterDecoderFactory(DecoderFactory);
+			TmvMediaModule->UnregisterEncoderFactory(EncoderFactory);
 		}
 		DecoderFactory.Reset();
+		EncoderFactory.Reset();
 	}
 	//~ End IModuleInterface
+
 private:
+	// Tmv Decoder factory for OpenApv codec.
 	TSharedPtr<FApvMediaTmvDecoderFactory, ESPMode::ThreadSafe> DecoderFactory;
+
+	// Tmv Encoder factory for OpenApv codec.
+	TSharedPtr<FApvMediaTmvEncoderFactory, ESPMode::ThreadSafe> EncoderFactory;
 };
 
 IMPLEMENT_MODULE(FApvMediaModule, ApvMedia);

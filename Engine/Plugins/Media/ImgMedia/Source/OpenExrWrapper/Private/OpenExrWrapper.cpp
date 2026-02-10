@@ -4,9 +4,8 @@
 
 #include <exception>
 #include "Containers/UnrealString.h"
-#include "Logging/LogMacros.h"
 #include "Math/IntRect.h"
-#include "Modules/ModuleManager.h"
+#include "OpenExrWrapperLog.h"
 
 PRAGMA_DEFAULT_VISIBILITY_START
 THIRD_PARTY_INCLUDES_START
@@ -24,10 +23,6 @@ THIRD_PARTY_INCLUDES_START
 	#include "OpenEXR/ImfTiledRgbaFile.h"
 THIRD_PARTY_INCLUDES_END
 PRAGMA_DEFAULT_VISIBILITY_END
-
-DECLARE_LOG_CATEGORY_EXTERN(LogOpenEXRWrapper, Log, All);
-DEFINE_LOG_CATEGORY(LogOpenEXRWrapper);
-
 
 /* FOpenExr
  *****************************************************************************/
@@ -699,5 +694,3 @@ int32 FTiledOutputFile::GetNumYTiles(int32 MipLevel)
 		return 0;
 	}
 }
-
-IMPLEMENT_MODULE(FDefaultModuleImpl, OpenExrWrapper);
