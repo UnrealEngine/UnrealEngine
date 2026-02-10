@@ -6,7 +6,6 @@
 
 #include "DatasmithC4DTranslator.h"
 #include "DatasmithC4DImporterMaterialSelector.h"
-#include "DatasmithC4DImportOptions.h"
 
 #include "ReferenceMaterials/DatasmithReferenceMaterialManager.h"
 
@@ -41,18 +40,8 @@ public:
 
 		FDatasmithReferenceMaterialManager::Get().RegisterSelector(TEXT("C4DTranslator"), MakeShared< FDatasmithC4DImporterMaterialSelector >());
 
-		const FString EnvVariable = FPlatformMisc::GetEnvironmentVariable(TEXT("DATASMITHC4D_DEBUG"));
-		if (!EnvVariable.IsEmpty())
-		{
-			for (TFieldIterator<FProperty> It(UDatasmithC4DImportOptions::StaticClass()); It; ++It)
-			{
-				FProperty* Property = *It;
-				if (Property && Property->HasMetaData(TEXT("Category")) && Property->GetMetaData(TEXT("Category")) == TEXT("DebugProperty"))
-				{
-					Property->SetMetaData(TEXT("Category"), TEXT("PrivateSettings"));
-				}
-			}
-		}
+		FString EnvVariable = FPlatformMisc::GetEnvironmentVariable(TEXT("DATASMITHC4D_DEBUG"));
+		bDebugMode = !EnvVariable.IsEmpty();
 
 		// TODO: Load C4DDynamicImporter if available else Import Static
 
@@ -61,12 +50,18 @@ public:
 
 	virtual void ShutdownModule() override
 	{
-		if (FModuleManager::Get().IsModuleLoaded(TEXT("DatasmithTranslator")))
-		{
-			Datasmith::UnregisterTranslator<FDatasmithC4DTranslator>();
-			FDatasmithReferenceMaterialManager::Get().UnregisterSelector(TEXT("C4DTranslator"));
-		}
+		Datasmith::UnregisterTranslator<FDatasmithC4DTranslator>();
 	}
+
+	bool InDebugMode() const override
+	{
+		return bDebugMode;
+	}
+
+private:
+
+	/** Indicates if DATASMITHC4D_DEBUG environment variable is set */
+	bool bDebugMode;
 };
 
 #else //_MELANGE_SDK_
@@ -82,6 +77,11 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+	}
+
+	bool InDebugMode() const override
+	{
+		return false;
 	}
 };
 #endif //_MELANGE_SDK_
