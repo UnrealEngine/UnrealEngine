@@ -5694,12 +5694,6 @@ void FBlueprintEditorUtils::RenameLocalVariable(UBlueprint* InBlueprint, const U
 	}
 }
 
-FBPVariableDescription* FBlueprintEditorUtils::FindLocalVariable(UBlueprint* InBlueprint, const UStruct* InScope, const FName InVariableName)
-{
-	UK2Node_FunctionEntry* DummyFunctionEntry = nullptr;
-	return FindLocalVariable(InBlueprint, InScope, InVariableName, &DummyFunctionEntry);
-}
-
 FBPVariableDescription* FBlueprintEditorUtils::FindLocalVariable(const UBlueprint* InBlueprint, const UEdGraph* InScopeGraph, const FName InVariableName, class UK2Node_FunctionEntry** OutFunctionEntry)
 {
 	FBPVariableDescription* ReturnVariable = nullptr;
@@ -5741,7 +5735,7 @@ FBPVariableDescription* FBlueprintEditorUtils::FindLocalVariable(const UBlueprin
 	return FindLocalVariable(InBlueprint, ScopeGraph, InVariableName, OutFunctionEntry);
 }
 
-FName FBlueprintEditorUtils::FindLocalVariableNameByGuid(UBlueprint* InBlueprint, const FGuid& InVariableGuid)
+FName FBlueprintEditorUtils::FindLocalVariableNameByGuid(const UBlueprint* InBlueprint, const FGuid& InVariableGuid)
 {
 	// Search through all function entry nodes for a local variable with the passed Guid
 	TArray<UK2Node_FunctionEntry*> FunctionEntryNodes;
@@ -5768,7 +5762,7 @@ FName FBlueprintEditorUtils::FindLocalVariableNameByGuid(UBlueprint* InBlueprint
 	return ReturnVariableName;
 }
 
-FGuid FBlueprintEditorUtils::FindLocalVariableGuidByName(UBlueprint* InBlueprint, const UStruct* InScope, const FName InVariableName)
+FGuid FBlueprintEditorUtils::FindLocalVariableGuidByName(const UBlueprint* InBlueprint, const UStruct* InScope, const FName InVariableName)
 {
 	FGuid ReturnGuid;
 	if(FBPVariableDescription* LocalVariable = FindLocalVariable(InBlueprint, InScope, InVariableName))
@@ -5779,7 +5773,7 @@ FGuid FBlueprintEditorUtils::FindLocalVariableGuidByName(UBlueprint* InBlueprint
 	return ReturnGuid;
 }
 
-FGuid FBlueprintEditorUtils::FindLocalVariableGuidByName(UBlueprint* InBlueprint, const UEdGraph* InScopeGraph, const FName InVariableName)
+FGuid FBlueprintEditorUtils::FindLocalVariableGuidByName(const UBlueprint* InBlueprint, const UEdGraph* InScopeGraph, const FName InVariableName)
 {
 	FGuid ReturnGuid;
 	if(FBPVariableDescription* LocalVariable = FindLocalVariable(InBlueprint, InScopeGraph, InVariableName))
@@ -6017,7 +6011,15 @@ bool FBlueprintEditorUtils::IsVariableUsed(const UBlueprint* Blueprint, const FN
 
 	// Retrieve the corresponding variable guid from the blueprint
 	FGuid VariableGuid;
-	UBlueprint::GetGuidFromClassByFieldName<FProperty>(Blueprint->SkeletonGeneratedClass, VariableName, VariableGuid);
+
+	if (LocalGraphScope)
+	{
+		VariableGuid = FindLocalVariableGuidByName(Blueprint, LocalGraphScope, VariableName);
+	}
+	else
+	{
+		UBlueprint::GetGuidFromClassByFieldName<FProperty>(Blueprint->SkeletonGeneratedClass, VariableName, VariableGuid);
+	}
 	
 	if (!VariableGuid.IsValid())
 	{

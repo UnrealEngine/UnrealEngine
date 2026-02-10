@@ -973,7 +973,7 @@ public:
 	static UNREALED_API bool AddLocalVariable(UBlueprint* Blueprint, UEdGraph* InTargetGraph, const FName InNewVarName, const FEdGraphPinType& InNewVarType, const FString& DefaultValue = FString());
 
 	/**
-	 * Removes a member variable if it was declared in this blueprint and not in a base class.
+	 * Removes a local variable if it was declared in this blueprint and not in a base class.
 	 *
 	 * @param	InBlueprint			The Blueprint the local variable can be found in
 	 * @param	InScope				Local variable's scope
@@ -982,15 +982,6 @@ public:
 	static UNREALED_API void RemoveLocalVariable(UBlueprint* InBlueprint, const UStruct* InScope, const FName InVarName);
 
 	/**
-	 * Returns a local variable with the function entry it was found in
-	 *
-	 * @param InBlueprint		Blueprint to search for the local variable
-	 * @param InVariableName	Name of the variable to search for
-	 * @return					The local variable description
-	 */
-	static UNREALED_API FBPVariableDescription* FindLocalVariable(UBlueprint* InBlueprint, const UStruct* InScope, const FName InVariableName);
-
-	/**
 	 * Returns a local variable
 	 *
 	 * @param InBlueprint		Blueprint to search for the local variable
@@ -999,7 +990,7 @@ public:
 	 * @param OutFunctionEntry	Optional output parameter. If not null, the found function entry is returned.
 	 * @return					The local variable description
 	 */
-	static UNREALED_API FBPVariableDescription* FindLocalVariable(const UBlueprint* InBlueprint, const UEdGraph* InScopeGraph, const FName InVariableName, class UK2Node_FunctionEntry** OutFunctionEntry = NULL);
+	static UNREALED_API FBPVariableDescription* FindLocalVariable(const UBlueprint* InBlueprint, const UEdGraph* InScopeGraph, const FName InVariableName, class UK2Node_FunctionEntry** OutFunctionEntry = nullptr);
 
 	/**
 	 * Returns a local variable
@@ -1010,7 +1001,7 @@ public:
 	 * @param OutFunctionEntry	Optional output parameter. If not null, the found function entry is returned.
 	 * @return					The local variable description
 	 */
-	static UNREALED_API FBPVariableDescription* FindLocalVariable(const UBlueprint* InBlueprint, const UStruct* InScope, const FName InVariableName, class UK2Node_FunctionEntry** OutFunctionEntry = NULL);
+	static UNREALED_API FBPVariableDescription* FindLocalVariable(const UBlueprint* InBlueprint, const UStruct* InScope, const FName InVariableName, class UK2Node_FunctionEntry** OutFunctionEntry = nullptr);
 
 	/**
 	 * Finds a local variable name using the variable's Guid
@@ -1019,7 +1010,7 @@ public:
 	 * @param InVariableGuid	Guid to identify the local variable with
 	 * @return					Local variable's name
 	 */
-	static UNREALED_API FName FindLocalVariableNameByGuid(UBlueprint* InBlueprint, const FGuid& InVariableGuid);
+	static UNREALED_API FName FindLocalVariableNameByGuid(const UBlueprint* InBlueprint, const FGuid& InVariableGuid);
 
 	/**
 	 * Finds a local variable Guid using the variable's name
@@ -1029,7 +1020,7 @@ public:
 	 * @param InVariableGuid	Local variable's name to search for
 	 * @return					The Guid associated with the local variable
 	 */
-	static UNREALED_API FGuid FindLocalVariableGuidByName(UBlueprint* InBlueprint, const UStruct* InScope, const FName InVariableName);
+	static UNREALED_API FGuid FindLocalVariableGuidByName(const UBlueprint* InBlueprint, const UStruct* InScope, const FName InVariableName);
 
 	/**
 	 * Finds a local variable Guid using the variable's name
@@ -1039,7 +1030,7 @@ public:
 	 * @param InVariableGuid	Local variable's name to search for
 	 * @return					The Guid associated with the local variable
 	 */
-	static UNREALED_API FGuid FindLocalVariableGuidByName(UBlueprint* InBlueprint, const UEdGraph* InScopeGraph, const FName InVariableName);
+	static UNREALED_API FGuid FindLocalVariableGuidByName(const UBlueprint* InBlueprint, const UEdGraph* InScopeGraph, const FName InVariableName);
 
 	/**
 	 * Rename a local variable
