@@ -104,9 +104,6 @@ UCompositeDepthMeshComponent::UCompositeDepthMeshComponent(const FObjectInitiali
 	SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SetCastShadow(false);
 	SetEvaluateWorldPositionOffset(true);
-	
-	// Increase bounds to prevent flickering with WPO material
-	BoundsScale = 1000.0f;
 }
 
 void UCompositeDepthMeshComponent::PostLoad()
@@ -117,6 +114,12 @@ void UCompositeDepthMeshComponent::PostLoad()
 	{
 		UpdateMaterial();
 	}
+}
+
+FBoxSphereBounds UCompositeDepthMeshComponent::CalcBounds(const FTransform& LocalToWorld) const
+{
+	const FVector Origin = LocalToWorld.TransformPosition(FVector::ZeroVector);
+	return FBoxSphereBounds(FBox::BuildAABB(Origin, FVector::One() * UE_LARGE_HALF_WORLD_MAX));
 }
 
 void UCompositeDepthMeshComponent::UpdateMaterial()

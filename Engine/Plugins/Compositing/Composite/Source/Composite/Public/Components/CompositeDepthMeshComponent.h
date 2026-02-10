@@ -33,6 +33,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Composite")
 	TObjectPtr<UTexture> DepthTexture;
 
+protected:
+	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
+
 private:
 	/* Convert material to MID and update its depth texture parameter. */
 	void UpdateMaterial();
