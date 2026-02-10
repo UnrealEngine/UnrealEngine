@@ -345,19 +345,14 @@ void FRemoteSessionsManager::StartSessionDiscovery(const FGuid& InDebuggerGuid)
 		TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FRemoteSessionsManager::Tick), TickInterval);
 	}
 
-	const int32 PreviousCount = ActiveDebuggersUsingSessionDiscovery.Num();
-	ActiveDebuggersUsingSessionDiscovery.AddUnique(InDebuggerGuid);
-	if (PreviousCount == ActiveDebuggersUsingSessionDiscovery.Num())
-	{
-		UE_LOG(LogTraceBasedDebuggers, Warning, TEXT("[%hs] Session discovery already started by debugger %s"), __func__, *InDebuggerGuid.ToString());
-	}
+	ActiveDebuggersUsingSessionDiscovery.Add(InDebuggerGuid);
 }
 
 void FRemoteSessionsManager::StopSessionDiscovery(const FGuid& InDebuggerGuid)
 {
-	const int32 NumRemoved = ActiveDebuggersUsingSessionDiscovery.Remove(InDebuggerGuid);
+	const int32 NumRemoved = ActiveDebuggersUsingSessionDiscovery.RemoveSingle(InDebuggerGuid);
 
-	UE_CLOG(NumRemoved == 0, LogTraceBasedDebuggers, Warning, TEXT("[%hs] Session discovery was not started by debugger %s"), __func__, *InDebuggerGuid.ToString());
+	UE_CLOG(NumRemoved == 0, LogTraceBasedDebuggers, Warning, TEXT("[%hs] Session discovery was not started by debugger %s (or stopped more often than it was started"), __func__, *InDebuggerGuid.ToString());
 
 	if (ActiveDebuggersUsingSessionDiscovery.IsEmpty())
 	{
