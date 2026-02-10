@@ -9,4 +9,19 @@
 		<Property Name="TestConfigList" Value="$(TestConfigList)^$(TestConfigName)|$(TestPlatform)|$(ArtifactPostfix)|$(AdditionalTestArguments)|$(AppArguments)|$(AgentType)"/>
 	</Macro>
 
+	<!-- 
+	Disables the default tests added when TestConfigList is empty.
+	
+	The presence of a single AddPerfTestConfig macro implicitly disables the default perf test for all platforms. 
+	Projects using AddPerfTestConfig may guard them with Options which default to off. If all tests are off - if 
+	TestConfigList is empty - the default tests run as a fallback.
+	
+	This macro prevents that fallback by adding a no-op item to the list. This no-op adds a test with an invalid 
+	platform name to TestConfigList. BuildAndTestProject filters by platform name this entry is skipped when processing
+	platforms.
+	-->
+	<Macro Name ="DisableDefaultTests">
+		<Property Name="TestConfigList" Value="$(TestConfigList)^DisableDefaultTests|InvalidPlatformIdentifier||||"/>
+	</Macro>
+
 </BuildGraph>
