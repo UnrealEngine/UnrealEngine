@@ -289,6 +289,8 @@ void FMovieSceneDirectorBlueprintEndpointCustomization::CustomizeChildren(TShare
 
 			TSharedPtr<FStructOnScope> StructData = MakeShared<FStructOnScope>(CommonFunction);
 
+			StructData->SetPackage(Blueprint->GetPackage());
+
 			for (FProperty* Field : TFieldRange<FProperty>(CommonFunction))
 			{
 				// Ignore parameters we can't use as inputs.

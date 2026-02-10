@@ -627,12 +627,7 @@ void FRHICommandListExecutor::FTaskPipe::Enqueue(ENamedThreads::Type NamedThread
 	if (LastThread != NamedThread)
 	{
 		// The target thread is changing. End the previous task chain and start a new one.
-		FGraphEventRef PrevEvent = Close();
-		if (PrevEvent)
-		{
-			Prereqs.Add(PrevEvent);
-		}
-
+		Close();
 		LastThread = NamedThread;
 	}
 
@@ -656,6 +651,11 @@ void FRHICommandListExecutor::FTaskPipe::Enqueue(ENamedThreads::Type NamedThread
 			check(Expected == Existing);
 			Existing->Release();
 		}
+	}
+
+	if (LastEvent)
+	{
+		Current->Prereqs.Add(LastEvent);
 	}
 
 	// Failed to append, or no running task. Start a new one...
@@ -1480,14 +1480,14 @@ RHI_API FGraphEventRef FRHICommandListExecutor::Submit(TConstArrayView<FRHIComma
 			#endif
 
 				// Submission thread
-				EnqueueSubmitTask(MoveTemp(State->TranslateEvents),
+				FTaskPipe* Pipe = EnqueueSubmitTask(MoveTemp(State->TranslateEvents),
 					[State, Args]() mutable
 					{
 						SCOPED_NAMED_EVENT(RHI_SubmitToGPU, FColor::White);
 						State->Submit(Args);
 					}
 				);
-				LastSubmit = RHIThreadPipe.Close();
+				LastSubmit = Pipe->Close();
 			}
 		);
 

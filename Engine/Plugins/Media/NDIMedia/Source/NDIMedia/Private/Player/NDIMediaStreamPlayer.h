@@ -31,12 +31,21 @@ public:
 	virtual FString GetStats() const override;
 	virtual void TickInput(FTimespan InDeltaTime, FTimespan InTime) override;
 	virtual void TickFetch(FTimespan InDeltaTime, FTimespan InTime) override;
+	//~ End IMediaPlayer
+
+	/**
+	 * Inspects the pending NDI video samples to determine if they have a custom converter.
+	 */
+	bool HasVideoSamplesWithCustomConverter() const;
 
 protected:
+	//~ Begin FMediaIOCorePlayerBase
 	virtual bool IsHardwareReady() const override;
 	virtual void SetupSampleChannels() override;
+	virtual uint32 GetNumVideoFrameBuffers() const override;
 	virtual TSharedPtr<FMediaIOCoreTextureSampleBase> AcquireTextureSample_AnyThread() const override;
-	//~ End IMediaPlayer
+	virtual TSharedPtr<FMediaIOCoreTextureSampleConverter> CreateTextureSampleConverter() const override;
+	//~ End FMediaIOCorePlayerBase
 
 public:
 	//~ Begin ITimedDataInput

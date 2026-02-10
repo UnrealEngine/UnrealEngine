@@ -544,7 +544,7 @@ void UChaosClothAsset::Build(
 		ClothFacade.DefineSchema();
 
 		const FCollectionClothConstFacade InClothFacade(InClothCollections[LodIndex]);
-		if (!InClothFacade.HasValidRenderData())  // The cloth collection must at least have a render mesh
+		if (!InClothFacade.HasValidRenderData() && !InClothFacade.HasValidSimulationData())  // The cloth collection must at least have a mesh
 		{
 			if (ErrorText && ErrorText->IsEmpty())
 			{

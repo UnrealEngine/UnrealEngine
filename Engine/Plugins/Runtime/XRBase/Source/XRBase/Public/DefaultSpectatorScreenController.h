@@ -105,7 +105,7 @@ protected:
 
 	ESpectatorScreenMode SpectatorScreenMode_RenderThread = DefaultSpectatorMode;
 	FSpectatorScreenModeTexturePlusEyeLayout SpectatorScreenModeTexturePlusEyeLayout_RenderThread;
-	FTextureResource* SpectatorScreenTexture_RenderThread;
+	FTextureResource* SpectatorScreenTexture_RenderThread = nullptr; 
 	ERHIFeatureLevel::Type FeatureLevel_RenderThread;
 	EShaderPlatform ShaderPlatform_RenderThread;
 

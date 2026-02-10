@@ -1141,6 +1141,25 @@ void SetupMegaLightsVolumeData(const FViewInfo& View, bool bShouldRenderVolumetr
 	Parameters.MaxDistance = MaxDistance;
 }
 
+FMegaLightsViewContext::FMegaLightsViewContext(
+	FRDGBuilder& InGraphBuilder,
+	const int32 InViewIndex,
+	const FViewInfo& InView,
+	const FSceneViewFamily& InViewFamily,
+	const FScene* InScene,
+	const FSceneTextures& InSceneTextures,
+	bool bInUseVSM)
+	: GraphBuilder(InGraphBuilder)
+	, ViewIndex(InViewIndex)
+	, View(InView)
+	, ViewFamily(InViewFamily)
+	, Scene(InScene)
+	, SceneTextures(InSceneTextures)
+	, bUseVSM(bInUseVSM)
+{
+	StochasticLighting::InitDefaultHistoryScreenParameters(HistoryScreenParameters);
+}
+
 FRDGTextureRef FMegaLightsViewContext::TileClassificationMark(uint32 ShadingPassIndex)
 {
 	const FIntPoint BufferSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(SceneTextures.Config.Extent, MegaLights::TileSize);
@@ -1213,8 +1232,9 @@ FRDGTextureRef FMegaLightsViewContext::TileClassificationMark(uint32 ShadingPass
 	StochasticLightingContext.DownsampledSceneDepth2x2UAV = DownsampledSceneDepth2x2UAV;
 	StochasticLightingContext.DownsampledWorldNormal2x2UAV = DownsampledWorldNormal2x2UAV;
 	StochasticLightingContext.MegaLightsTileBitmaskUAV = GraphBuilder.CreateUAV(MegaLightsTileBitmask);
-	StochasticLightingContext.EncodedReprojectionVectorUAV = GraphBuilder.CreateUAV(EncodedReprojectionVector);
-	StochasticLightingContext.MegaLightsPackedPixelDataUAV = GraphBuilder.CreateUAV(PackedPixelData);
+	StochasticLightingContext.EncodedHistoryScreenCoordUAV = GraphBuilder.CreateUAV(HistoryScreenParameters.EncodedHistoryScreenCoordTexture);
+	StochasticLightingContext.MegaLightsPackedPixelDataUAV = GraphBuilder.CreateUAV(HistoryScreenParameters.PackedPixelDataTexture);
+	StochasticLightingContext.OutHistoryScreenParameters = &HistoryScreenParameters;
 
 	StochasticLightingContext.Run(View, EReflectionsMethod::Disabled, RunConfig);
 
@@ -1364,10 +1384,6 @@ void FMegaLightsViewContext::Setup(
 			&& !View.bPrevTransformsReset
 			&& !bResetHistory)
 		{
-			HistoryScreenPositionScaleBias = MegaLightsViewState.HistoryScreenPositionScaleBias;
-			HistoryUVMinMax = MegaLightsViewState.HistoryUVMinMax;
-			HistoryGatherUVMinMax = MegaLightsViewState.HistoryGatherUVMinMax;
-			HistoryBufferSizeAndInvSize = MegaLightsViewState.HistoryBufferSizeAndInvSize;
 			HistoryVisibleLightHashViewMinInTiles = MegaLightsViewState.HistoryVisibleLightHashViewMinInTiles;
 			HistoryVisibleLightHashViewSizeInTiles = MegaLightsViewState.HistoryVisibleLightHashViewSizeInTiles;
 
@@ -1625,10 +1641,10 @@ void FMegaLightsViewContext::Setup(
 			SceneDepth = GraphBuilder.CreateTexture(HairDepthDesc, TEXT("MegaLights.SceneDepth(HairStrands)"));
 			SceneWorldNormal = GraphBuilder.CreateTexture(HairNormalDesc, TEXT("MegaLights.SceneNormal(HairStrands)"));
 
-			EncodedReprojectionVector = GraphBuilder.CreateTexture(
+			HistoryScreenParameters.EncodedHistoryScreenCoordTexture = GraphBuilder.CreateTexture(
 				FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-				TEXT("MegaLights.EncodedReprojectionVector(HairStrands)"));
-			PackedPixelData = GraphBuilder.CreateTexture(
+				TEXT("MegaLights.EncodedHistoryScreenCoord(HairStrands)"));
+			HistoryScreenParameters.PackedPixelDataTexture = GraphBuilder.CreateTexture(
 				FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 				TEXT("MegaLights.PackedPixelData(HairStrands)"));
 
@@ -1651,8 +1667,10 @@ void FMegaLightsViewContext::Setup(
 		{
 			// Opaque was already tile classified
 			MegaLightsTileBitmask = LumenFrameTemporaries.MegaLightsTileBitmask.GetRenderTarget();
-			EncodedReprojectionVector = LumenFrameTemporaries.EncodedReprojectionVector.GetRenderTarget();
-			PackedPixelData = LumenFrameTemporaries.MegaLightsPackedPixelData.GetRenderTarget();
+			check(LumenFrameTemporaries.HistoryScreenParameters[ViewIndex]);
+			HistoryScreenParameters = *LumenFrameTemporaries.HistoryScreenParameters[ViewIndex];
+			HistoryScreenParameters.EncodedHistoryScreenCoordTexture = LumenFrameTemporaries.EncodedHistoryScreenCoord.GetRenderTarget();
+			HistoryScreenParameters.PackedPixelDataTexture = LumenFrameTemporaries.MegaLightsPackedPixelData.GetRenderTarget();
 		}
 
 		{

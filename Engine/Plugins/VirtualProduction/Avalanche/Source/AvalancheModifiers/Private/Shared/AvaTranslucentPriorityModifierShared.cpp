@@ -283,7 +283,8 @@ TArray<FAvaTranslucentPriorityModifierComponentState> UAvaTranslucentPriorityMod
 						const FAvaSceneTreeNode* TreeNode = nullptr;
 						while (InActor && !TreeNode)
 						{
-							TreeNode = SceneTree.FindTreeNode(FAvaSceneItem(InActor, World));
+							UObject* const StopOuter = World && InActor->IsIn(World) ? World : nullptr;
+							TreeNode = SceneTree.FindTreeNode(FAvaSceneItem(InActor, StopOuter));
 							InActor = InActor->GetAttachParentActor();
 						}
 						return TreeNode;

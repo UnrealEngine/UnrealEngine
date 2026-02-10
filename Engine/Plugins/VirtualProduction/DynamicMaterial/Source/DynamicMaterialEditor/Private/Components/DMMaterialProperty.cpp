@@ -231,37 +231,6 @@ void UDMMaterialProperty::AddDefaultMaskStage(UDMMaterialLayerObject* InLayer)
 	check(MaskStage);
 
 	InLayer->SetStage(EDMMaterialLayerStage::Mask, MaskStage);
-
-	if (UTexture* MaskTexture = UDynamicMaterialEditorSettings::Get()->DefaultMask.LoadSynchronous())
-	{
-		const TArray<UDMMaterialStageInput*> MaskStageInputs = MaskStage->GetInputs();
-
-		for (UDMMaterialStageInput* MaskStageInput : MaskStageInputs)
-		{
-			if (UDMMaterialStageInputExpression* MaskInputExpression = Cast<UDMMaterialStageInputExpression>(MaskStageInput))
-			{
-				if (UDMMaterialStageExpressionTextureSample* MaskInputTextureSample = Cast<UDMMaterialStageExpressionTextureSample>(MaskInputExpression->GetMaterialStageExpression()))
-				{
-					if (UDMMaterialStage* MaskTextureInputStage = MaskInputExpression->GetSubStage())
-					{
-						const TArray<UDMMaterialStageInput*> MaskTextureStageInputs = MaskTextureInputStage->GetInputs();
-
-						for (UDMMaterialStageInput* MaskTextureStageInput : MaskTextureStageInputs)
-						{
-							if (UDMMaterialStageInputValue* MaskTextureInputValue = Cast<UDMMaterialStageInputValue>(MaskTextureStageInput))
-							{
-								if (UDMMaterialValueTexture* MaskTextureValue = Cast<UDMMaterialValueTexture>(MaskTextureInputValue->GetValue()))
-								{
-									MaskTextureValue->SetDefaultValue(MaskTexture);
-									MaskTextureValue->ApplyDefaultValue();
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-	}
 }
 
 UDMMaterialComponent* UDMMaterialProperty::AddComponent(FName InName, UDMMaterialComponent* InComponent)

@@ -30,9 +30,22 @@ namespace StochasticLighting
 		MAX
 	};
 
+	BEGIN_SHADER_PARAMETER_STRUCT(FHistoryScreenParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, EncodedHistoryScreenCoordTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PackedPixelDataTexture)
+		SHADER_PARAMETER(FVector4f, HistoryScreenPositionScaleBias)
+		SHADER_PARAMETER(FVector4f, HistoryUVMinMax)
+		SHADER_PARAMETER(FVector4f, HistoryGatherUVMinMax)
+		SHADER_PARAMETER(FVector4f, HistoryBufferSizeAndInvSize)
+		SHADER_PARAMETER(FVector4f, HistorySubPixelGridSizeAndInvSize)
+		SHADER_PARAMETER(FIntPoint, HistoryScreenCoordDecodeShift)
+	END_SHADER_PARAMETER_STRUCT()
+
 	int32 GetStateFrameIndex(const FSceneViewState* ViewState);
 
 	bool IsStateFrameIndexOverridden();
+
+	void InitDefaultHistoryScreenParameters(FHistoryScreenParameters& OutHistoryScreenParameters);
 
 	struct FRunConfig
 	{
@@ -63,9 +76,11 @@ namespace StochasticLighting
 		FRDGTextureUAVRef DownsampledWorldNormal2x2UAV = nullptr;
 		FRDGTextureUAVRef LumenTileBitmaskUAV = nullptr;
 		FRDGTextureUAVRef MegaLightsTileBitmaskUAV = nullptr;
-		FRDGTextureUAVRef EncodedReprojectionVectorUAV = nullptr;
+		FRDGTextureUAVRef EncodedHistoryScreenCoordUAV = nullptr;
 		FRDGTextureUAVRef LumenPackedPixelDataUAV = nullptr;
 		FRDGTextureUAVRef MegaLightsPackedPixelDataUAV = nullptr;
+		// Only non-resource parameters will be populated
+		FHistoryScreenParameters* OutHistoryScreenParameters = nullptr;
 
 		FContext(
 			FRDGBuilder& InGraphBuilder,

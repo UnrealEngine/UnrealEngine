@@ -13,14 +13,16 @@ REGISTER_TYPEID(FNVDEC);
 	Name = (Name##Ptr)FPlatformProcess::GetDllExport(DllHandle, TEXT(#Name)); \
 	if (Name == nullptr) \
 	{ \
-		FAVResult::Log(EAVResult::Fatal, TEXT("Failed to get dll export function: " #Name), TEXT("NVDEC")); \
+		bAllFunctionsLoaded = false; \
+		FAVResult::Log(EAVResult::Warning, TEXT("Failed to get dll export function: " #Name), TEXT("NVDEC")); \
 	}
 
 #define LOAD_FROM_DLL64(Name) \
 	Name = (Name##Ptr)FPlatformProcess::GetDllExport(DllHandle, TEXT(#Name) "64"); \
 	if (Name == nullptr) \
 	{ \
-		FAVResult::Log(EAVResult::Fatal, TEXT("Failed to get dll export function: " #Name), TEXT("NVDEC")); \
+		bAllFunctionsLoaded = false; \
+		FAVResult::Log(EAVResult::Warning, TEXT("Failed to get dll export function: " #Name), TEXT("NVDEC")); \
 	}
 
 FNVDEC::FNVDEC()
@@ -50,6 +52,7 @@ FNVDEC::FNVDEC()
 		DllHandle = FPlatformProcess::GetDllHandle(DllName);
 		if (DllHandle != nullptr)
 		{
+			bool bAllFunctionsLoaded = true;
 			LOAD_FROM_DLL(cuvidCreateDecoder);
 			LOAD_FROM_DLL(cuvidParseVideoData);
 			LOAD_FROM_DLL(cuvidCreateVideoParser);
@@ -61,14 +64,16 @@ FNVDEC::FNVDEC()
 			LOAD_FROM_DLL(cuvidGetDecodeStatus);
 			LOAD_FROM_DLL(cuvidReconfigureDecoder);
 			LOAD_FROM_DLL(cuvidDestroyDecoder);
-
-#if PLATFORM_64BITS
 			LOAD_FROM_DLL64(cuvidMapVideoFrame);
 			LOAD_FROM_DLL64(cuvidUnmapVideoFrame);
-#else
-			LOAD_FROM_DLL(cuvidMapVideoFrame);
-			LOAD_FROM_DLL(cuvidUnmapVideoFrame);
-#endif
+
+			if (bAllFunctionsLoaded)
+			{
+				return;
+			}
+
+			FPlatformProcess::FreeDllHandle(DllHandle);
+			DllHandle = nullptr;
 		}
 		else
 		{

@@ -724,7 +724,7 @@ void FMegaLightsViewContext::Resolve(
 				PassParameters->LightSamples = LightSamples;
 				PassParameters->UseShadingConfidence = CVarMegaLightsShadingConfidence.GetValueOnRenderThread();
 				PassParameters->HairTransmittanceMaskTexture = HairTransmittanceMaskTexture;
-				PassParameters->PackedPixelDataTexture = PackedPixelData;
+				PassParameters->PackedPixelDataTexture = HistoryScreenParameters.PackedPixelDataTexture;
 				PassParameters->ShadingSampleIndex = SampleIt;
 				PassParameters->bSubPixelShading = bSubPixelShading ? 1u : 0u;
 				PassParameters->ShadingPassIndex = ShadingPassIndex;

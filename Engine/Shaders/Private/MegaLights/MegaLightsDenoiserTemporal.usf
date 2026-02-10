@@ -40,21 +40,20 @@ Texture2D<half3> DiffuseLightingHistoryTexture;
 Texture2D<half3> SpecularLightingHistoryTexture;
 Texture2D<half4> LightingMomentsHistoryTexture;
 Texture2D<half> NumFramesAccumulatedHistoryTexture;
-Texture2D<uint> EncodedReprojectionVectorTexture;
+Texture2D<uint> EncodedHistoryScreenCoordTexture;
 Texture2D<uint> PackedPixelDataTexture;
 
 // 2^(-NumMantissaBits)
 float3 TargetFormatQuantizationError;
 
-float4 HistoryScreenPositionScaleBias;
-float4 HistoryUVMinMax;
-float4 HistoryGatherUVMinMax;
 float4 HistoryBufferSizeAndInvSize;
+float4 HistorySubPixelGridSizeAndInvSize;
 float PrevSceneColorPreExposureCorrection;
 float MinFramesAccumulatedForHistoryMiss;
 float MinFramesAccumulatedForHighConfidence;
 float TemporalMaxFramesAccumulated;
 float TemporalNeighborhoodClampScale;
+uint2 HistoryScreenCoordDecodeShift;
 
 RWTexture2D<float3> RWDiffuseLighting;
 RWTexture2D<float3> RWSpecularLighting;
@@ -256,7 +255,7 @@ void DenoiserTemporalCS(
 		}
 
 		FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
-		uint EncodedReprojectionVector = EncodedReprojectionVectorTexture[ScreenCoord];
+		uint EncodedHistoryScreenCoord = EncodedHistoryScreenCoordTexture[ScreenCoord];
 		
 		half3 DiffuseLighting = INVALID_LIGHTING;
 		half3 SpecularLighting = INVALID_LIGHTING;
@@ -273,21 +272,18 @@ void DenoiserTemporalCS(
 			bool bAnyHistoryValid = PackedPixelData.AnyHistoryValid();
 			if (bAnyHistoryValid)
 			{
-				float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
-				float2 ScreenPosition = (ScreenUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
-				float2 ScreenVelocity = DecodeReprojectionVector(EncodedReprojectionVector);
-				float2 HistoryScreenPosition = ScreenPosition - ScreenVelocity;
-				float2 HistoryScreenUV = HistoryScreenPosition * HistoryScreenPositionScaleBias.xy + HistoryScreenPositionScaleBias.wz;
-
 				// HistoryScreenUV must be inside history view or this pixel will have INVALID_PACKED_PIXEL_DATA
 				bool bHistoryWasOnScreen = true;
 				if (bHistoryWasOnScreen)
 				{
-					HistoryScreenUV = clamp(HistoryScreenUV, HistoryGatherUVMinMax.xy, HistoryGatherUVMinMax.zw);
-					HistoryScreenUV = INVARIANT(HistoryScreenUV);
+					float2 HistoryScreenCoord;
+					half2 HistoryBilinearWeights;
+					{
+						float4 Decoded = DecodeHistoryScreenCoord(EncodedHistoryScreenCoord, HistoryScreenCoordDecodeShift, HistorySubPixelGridSizeAndInvSize.zw);
+						HistoryScreenCoord = Decoded.xy;
+						HistoryBilinearWeights = half2(Decoded.zw);
+					}
 
-					uint2 HistoryScreenCoord = floor(HistoryScreenUV * HistoryBufferSizeAndInvSize.xy - 0.5f);
-					half2 HistoryBilinearWeights = half2(frac(HistoryScreenUV * HistoryBufferSizeAndInvSize.xy - 0.5f));
 					float2 HistoryGatherUV = (HistoryScreenCoord + 1.0f) * HistoryBufferSizeAndInvSize.zw;
 
 					half4 HistoryWeights = half4(

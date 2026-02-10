@@ -128,12 +128,10 @@ RWTexture2D<uint> RWLightSamples;
 RWTexture2D<uint> RWLightSampleRays;
 
 Texture2D<uint> PackedPixelDataTexture;
-Texture2D<uint> EncodedReprojectionVectorTexture;
+Texture2D<uint> EncodedHistoryScreenCoordTexture;
 Texture2D MegaLightsDepthHistory;
-float4 HistoryScreenPositionScaleBias;
-float4 HistoryUVMinMax;
-float4 HistoryGatherUVMinMax;
-float4 HistoryBufferSizeAndInvSize;
+float4 HistorySubPixelGridSizeAndInvSize;
+uint2 HistoryScreenCoordDecodeShift;
 
 StructuredBuffer<uint> DownsampledTileAllocator;
 StructuredBuffer<uint> DownsampledTileData;
@@ -354,20 +352,12 @@ void GenerateLightSamplesCS(
 				#if GUIDE_BY_HISTORY && REPROJECT_HISTORY_FOR_GUIDING
 				{
 					FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
-					uint EncodedReprojectionVector = EncodedReprojectionVectorTexture[ScreenCoord];
+					uint EncodedHistoryScreenCoord = EncodedHistoryScreenCoordTexture[ScreenCoord];
 
 					bHasValidHistory = PackedPixelData.AnyHistoryDepthValid();
 
-					float2 ScreenPosition = (ScreenUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
-					float2 ScreenVelocity = DecodeReprojectionVector(EncodedReprojectionVector);
-					float2 HistoryScreenPosition = ScreenPosition - ScreenVelocity;
-					float2 HistoryScreenUV = HistoryScreenPosition * HistoryScreenPositionScaleBias.xy + HistoryScreenPositionScaleBias.wz;
-
-					HistoryScreenUV = clamp(HistoryScreenUV, HistoryGatherUVMinMax.xy, HistoryGatherUVMinMax.zw);
-					HistoryScreenUV = INVARIANT(HistoryScreenUV);
-
-					uint2 HistoryScreenCoord = floor(HistoryScreenUV * HistoryBufferSizeAndInvSize.xy - 0.5f);
-					PrevScreenCoord = HistoryScreenCoord;
+					float4 Decoded = DecodeHistoryScreenCoord(EncodedHistoryScreenCoord, HistoryScreenCoordDecodeShift, HistorySubPixelGridSizeAndInvSize.zw);
+					PrevScreenCoord = uint2(Decoded.xy);
 				}
 				#endif
 

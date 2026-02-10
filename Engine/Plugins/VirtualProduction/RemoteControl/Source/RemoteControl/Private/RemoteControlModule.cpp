@@ -2564,8 +2564,11 @@ bool FRemoteControlModule::CanBeAccessedRemotely(UObject* Object) const
 		
 	if (!GetDefault<URemoteControlSettings>()->bEnableRemotePythonExecution)
 	{
-		static const FName PythonScriptName = "PythonScriptLibrary"; 
-		if (Object->GetClass()->GetFName() == PythonScriptName)
+		static const FName PythonScriptName = "PythonScriptLibrary";
+		static const FName PythonScriptSettingsName = "PythonScriptPluginSettings";
+
+		const FName ObjectClassName = Object->GetClass()->GetFName();
+		if (ObjectClassName == PythonScriptName || ObjectClassName == PythonScriptSettingsName)
 		{
 			return false;
 		}
