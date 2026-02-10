@@ -35,7 +35,7 @@ namespace UE::Physics
 	{
 	public:
 		FRigidGeometryCollectionHandle() = default;
-		UE_INTERNAL FRigidGeometryCollectionHandle(const FRigidSceneHandle& InSceneHandle, const FRigidObjectId& InBodyContainerId);
+		UE_INTERNAL RIGIDPHYSICS_API FRigidGeometryCollectionHandle(const FRigidSceneHandle& InSceneHandle, const FRigidObjectId& InBodyContainerId);
 
 		friend bool operator==(const FRigidBodyContainerHandle&, const FRigidBodyContainerHandle&) = default;
 		friend bool operator!=(const FRigidBodyContainerHandle&, const FRigidBodyContainerHandle&) = default;
@@ -52,15 +52,15 @@ namespace UE::Physics
 			return nullptr;
 		}
 
-		UE_INTERNAL void Reset();
-		UE_INTERNAL const FRigidObjectId& GetId() const;
-		UE_INTERNAL const FRigidSceneHandle GetSceneHandle() const;
+		UE_INTERNAL RIGIDPHYSICS_API void Reset();
+		UE_INTERNAL RIGIDPHYSICS_API const FRigidObjectId& GetId() const;
+		UE_INTERNAL RIGIDPHYSICS_API const FRigidSceneHandle GetSceneHandle() const;
 
-		UE_INTERNAL FRigidBodyContainerHandle AsBodyContainerHandle() const;
-		UE_INTERNAL operator FRigidBodyContainerHandle() const;
+		UE_INTERNAL RIGIDPHYSICS_API FRigidBodyContainerHandle AsBodyContainerHandle() const;
+		UE_INTERNAL RIGIDPHYSICS_API operator FRigidBodyContainerHandle() const;
 
 	private:
-		IRigidGeometryCollection* PinInternal(IRigidBodyContainer* Container) const;
+		RIGIDPHYSICS_API IRigidGeometryCollection* PinInternal(IRigidBodyContainer* Container) const;
 
 		FRigidBodyContainerHandle BodyContainerHandle;
 	};

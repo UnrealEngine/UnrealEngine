@@ -30,7 +30,7 @@ namespace UE::Physics
 		FRigidBodyHandle() = default;
 		FRigidBodyHandle(const FRigidBodyHandle&) = default;
 
-		UE_INTERNAL FRigidBodyHandle(const FRigidBodyContainerHandle& InBodyContainerHandle, const FRigidObjectId& InBodyId);
+		UE_INTERNAL RIGIDPHYSICS_API FRigidBodyHandle(const FRigidBodyContainerHandle& InBodyContainerHandle, const FRigidObjectId& InBodyId);
 
 		friend bool operator==(const FRigidBodyHandle&, const FRigidBodyHandle&) = default;
 		friend bool operator!=(const FRigidBodyHandle&, const FRigidBodyHandle&) = default;
@@ -49,12 +49,12 @@ namespace UE::Physics
 			return TRigidBodyPtr<ContextType>();
 		}
 
-		UE_INTERNAL const FRigidObjectId& GetId() const;
-		UE_INTERNAL const FRigidBodyContainerHandle& GetContainerHandle() const;
-		UE_INTERNAL void Reset();
+		UE_INTERNAL RIGIDPHYSICS_API const FRigidObjectId& GetId() const;
+		UE_INTERNAL RIGIDPHYSICS_API const FRigidBodyContainerHandle& GetContainerHandle() const;
+		UE_INTERNAL RIGIDPHYSICS_API void Reset();
 
 	private:
-		IRigidBody* PinInternal(const IRigidBodyContainer* Container) const;
+		RIGIDPHYSICS_API IRigidBody* PinInternal(const IRigidBodyContainer* Container) const;
 
 		FRigidObjectId BodyId;
 		FRigidBodyContainerHandle BodyContainerHandle;
