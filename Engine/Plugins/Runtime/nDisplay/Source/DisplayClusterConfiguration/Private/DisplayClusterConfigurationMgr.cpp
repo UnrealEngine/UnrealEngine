@@ -11,6 +11,7 @@
 
 #include "DisplayClusterConfigurationLog.h"
 #include "DisplayClusterConfigurationTypes.h"
+#include "DisplayClusterConfigurationUtils.h"
 #include "DisplayClusterConfigurationVersion.h"
 
 #include "Misc/DisplayClusterHelpers.h"
@@ -80,7 +81,16 @@ UDisplayClusterConfigurationData* FDisplayClusterConfigurationMgr::LoadConfig(co
 		return nullptr;
 	}
 
-	return Parser->LoadData(ConfigFile);
+	// Load configuration data
+	UDisplayClusterConfigurationData* Config = Parser->LoadData(ConfigFile);
+
+	// Apply any upgrades if necessary
+	if (IsValid(Config))
+	{
+		FDisplayClusterConfigurationUtils::UpdateToLatest(Config);
+	}
+
+	return Config;
 }
 
 bool FDisplayClusterConfigurationMgr::SaveConfig(const UDisplayClusterConfigurationData* Config, const FString& FilePath)

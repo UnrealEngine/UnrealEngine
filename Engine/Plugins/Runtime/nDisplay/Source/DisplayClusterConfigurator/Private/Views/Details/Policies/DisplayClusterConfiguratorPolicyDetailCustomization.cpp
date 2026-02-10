@@ -350,16 +350,9 @@ void FDisplayClusterConfiguratorProjectionCustomization::BuildParametersForPolic
 
 	const FString PolicyLower = Policy.ToLower();
 	/*
-	 * Simple
-	 */
-	if (PolicyLower == DisplayClusterProjectionStrings::projection::Simple)
-	{
-		CreateSimplePolicy(Blueprint);
-	}
-	/*
 	 * Camera
 	 */
-	else if (PolicyLower == DisplayClusterProjectionStrings::projection::Camera)
+	if (PolicyLower == DisplayClusterProjectionStrings::projection::Camera)
 	{
 		CreateCameraPolicy(Blueprint);
 	}
@@ -418,20 +411,6 @@ void FDisplayClusterConfiguratorProjectionCustomization::BuildParametersForPolic
 	{
 		Param->CreateCustomRowWidget(InChildBuilder);
 	}
-}
-
-void FDisplayClusterConfiguratorProjectionCustomization::CreateSimplePolicy(UDisplayClusterBlueprint* Blueprint)
-{
-	TSharedPtr<FPolicyParameterInfoComponentCombo> ScreenCombo = MakeShared<FPolicyParameterInfoComponentCombo>(
-		"Screen",
-		DisplayClusterProjectionStrings::cfg::simple::Screen,
-		Blueprint,
-		ConfigurationViewports,
-		TArray<TSubclassOf<UActorComponent>>{ UDisplayClusterScreenComponent::StaticClass() });
-
-	ScreenCombo->SetParameterTooltip(LOCTEXT("SimplePolicyScreenTooltip", "Target Screen or Display"));
-
-	CustomPolicyParameters.Add(ScreenCombo);
 }
 
 void FDisplayClusterConfiguratorProjectionCustomization::CreateCameraPolicy(UDisplayClusterBlueprint* Blueprint)

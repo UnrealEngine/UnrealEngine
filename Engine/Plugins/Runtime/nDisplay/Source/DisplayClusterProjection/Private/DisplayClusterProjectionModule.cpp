@@ -12,7 +12,6 @@
 #include "Policy/Manual/DisplayClusterProjectionManualPolicyFactory.h"
 #include "Policy/MPCDI/DisplayClusterProjectionMPCDIPolicyFactory.h"
 #include "Policy/Reference/DisplayClusterProjectionReferencePolicyFactory.h"
-#include "Policy/Simple/DisplayClusterProjectionSimplePolicyFactory.h"
 #include "Policy/VIOSO/DisplayClusterProjectionVIOSOPolicyFactory.h"
 
 #include "Policy/Mesh/DisplayClusterProjectionMeshPolicy.h"
@@ -63,10 +62,6 @@ FDisplayClusterProjectionModule::FDisplayClusterProjectionModule()
 	Factory = MakeShared<FDisplayClusterProjectionMPCDIPolicyFactory>();
 	ProjectionPolicyFactories.Emplace(DisplayClusterProjectionStrings::projection::MPCDI, Factory);
 	ProjectionPolicyFactories.Emplace(DisplayClusterProjectionStrings::projection::Mesh, Factory);
-
-	// Simple projection
-	Factory = MakeShared<FDisplayClusterProjectionSimplePolicyFactory>();
-	ProjectionPolicyFactories.Emplace(DisplayClusterProjectionStrings::projection::Simple, Factory);
 
 	// VIOSO projection
 	Factory = MakeShared<FDisplayClusterProjectionVIOSOPolicyFactory>();

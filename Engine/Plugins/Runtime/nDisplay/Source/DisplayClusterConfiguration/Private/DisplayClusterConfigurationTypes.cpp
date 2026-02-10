@@ -8,6 +8,7 @@
 #include "DisplayClusterConfigurationTypes_Viewport.h"
 #include "DisplayClusterConfigurationTypes_ICVFX.h"
 #include "DisplayClusterConfigurationTypes_PostRender.h"
+#include "DisplayClusterConfigurationUtils.h"
 #include "DisplayClusterProjectionStrings.h"
 
 #include "Engine/StaticMesh.h"
@@ -184,7 +185,6 @@ const TSet<FString> UDisplayClusterConfigurationData::InputSyncPolicies =
 
 const TSet<FString> UDisplayClusterConfigurationData::ProjectionPolicies =
 {
-	TEXT("Simple"),
 	TEXT("Camera"),
 	TEXT("Mesh"),
 	TEXT("MPCDI"),
@@ -199,7 +199,7 @@ const TSet<FString> UDisplayClusterConfigurationData::ProjectionPolicies =
 
 FDisplayClusterConfigurationProjection::FDisplayClusterConfigurationProjection()
 {
-	Type = TEXT("simple");
+	Type = TEXT("Mesh");
 }
 
 bool FDisplayClusterConfigurationProjection::ShouldDisplayICVFXCategory() const
@@ -240,6 +240,9 @@ void UDisplayClusterConfigurationViewport::PostLoad()
 		}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
+
+	// 5.8+ backward compatibility path for 'Simple' projection policy
+	FDisplayClusterConfigurationUtils::RedirectSimpleToMeshPolicy(this);
 }
 
 #if WITH_EDITOR

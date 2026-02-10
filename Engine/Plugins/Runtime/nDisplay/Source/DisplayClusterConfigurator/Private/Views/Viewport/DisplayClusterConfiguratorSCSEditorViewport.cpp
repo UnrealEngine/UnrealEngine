@@ -738,29 +738,20 @@ FReply SDisplayClusterConfiguratorSCSEditorViewport::OnDrop(const FGeometry& MyG
 					FString ParameterKey;
 					FString ComponentName;
 
-					if (const UDisplayClusterScreenComponent* ScreenComponent = Cast<UDisplayClusterScreenComponent>(MeshComponent))
+					USceneComponent* AttachParent = MeshComponent->GetAttachParent();
+					const bool bIsCamera = AttachParent && (AttachParent->IsA<UCameraComponent>());
+
+					if (bIsCamera)
 					{
-						PolicyType = DisplayClusterProjectionStrings::projection::Simple;
-						ParameterKey = DisplayClusterProjectionStrings::cfg::simple::Screen;
-						ComponentName = ScreenComponent->GetName();
+						PolicyType = DisplayClusterProjectionStrings::projection::Camera;
+						ParameterKey = DisplayClusterProjectionStrings::cfg::camera::Component;
+						ComponentName = AttachParent->GetName();
 					}
-					else
+					else if (!MeshComponent->IsVisualizationComponent())
 					{
-						USceneComponent* AttachParent = MeshComponent->GetAttachParent();
-						const bool bIsCamera = AttachParent && (AttachParent->IsA<UCameraComponent>());
-						
-						if (bIsCamera)
-						{
-							PolicyType = DisplayClusterProjectionStrings::projection::Camera;
-							ParameterKey = DisplayClusterProjectionStrings::cfg::camera::Component;
-							ComponentName = AttachParent->GetName();
-						}
-						else if (!MeshComponent->IsVisualizationComponent())
-						{
-							PolicyType = DisplayClusterProjectionStrings::projection::Mesh;
-							ParameterKey = DisplayClusterProjectionStrings::cfg::mesh::Component;
-							ComponentName = MeshComponent->GetName();
-						}
+						PolicyType = DisplayClusterProjectionStrings::projection::Mesh;
+						ParameterKey = DisplayClusterProjectionStrings::cfg::mesh::Component;
+						ComponentName = MeshComponent->GetName();
 					}
 
 					if (!PolicyType.IsEmpty() && !ParameterKey.IsEmpty() && !ComponentName.IsEmpty())

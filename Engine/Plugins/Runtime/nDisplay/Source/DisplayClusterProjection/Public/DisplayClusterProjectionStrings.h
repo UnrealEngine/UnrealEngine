@@ -11,11 +11,6 @@ namespace DisplayClusterProjectionStrings
 {
 	namespace cfg
 	{
-		namespace simple
-		{
-			static constexpr const TCHAR* Screen = TEXT("screen");
-		}
-
 		namespace easyblend
 		{
 			static constexpr const TCHAR* File   = TEXT("file");
@@ -180,7 +175,6 @@ namespace DisplayClusterProjectionStrings
 		static constexpr const TCHAR* Mesh           = TEXT("mesh");
 		static constexpr const TCHAR* MPCDI          = TEXT("mpcdi");
 		static constexpr const TCHAR* Reference      = TEXT("reference");
-		static constexpr const TCHAR* Simple         = TEXT("simple");
 		static constexpr const TCHAR* VIOSO          = TEXT("vioso");
 	}
 };
