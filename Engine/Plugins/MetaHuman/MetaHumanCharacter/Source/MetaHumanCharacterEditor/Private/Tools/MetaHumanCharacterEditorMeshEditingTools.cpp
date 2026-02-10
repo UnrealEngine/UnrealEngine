@@ -683,14 +683,16 @@ void UMetaHumanCharacterEditorMeshBlendTool::OnTick(float InDeltaTime)
 			}
 		}
 		UpdateManipulatorPositions(ManipulatorPositions);
-
-		FVector MoveLocationBeforeClamping = PresetItemPositions[0] + FVector(BeginDragMoveDelta);
  
 		// Clamping move location to ancestry circle borders
 		FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
-		FEditorViewportClient* ViewportClient = static_cast<FEditorViewportClient*>(Viewport->GetClient());
+		FEditorViewportClient* ViewportClient = Viewport ? static_cast<FEditorViewportClient*>(Viewport->GetClient()) : nullptr;
  
-		check(ViewportClient);
+		if (!ViewportClient)
+		{
+			PendingMoveDelta = FVector3f::ZeroVector;
+			return;
+		}
  
 		const FMatrix CameraRot = ViewportClient->GetViewTransform().ComputeOrbitMatrix();
 		const FVector CameraRight = CameraRot.GetTransposed().GetUnitAxis(EAxis::Y);
