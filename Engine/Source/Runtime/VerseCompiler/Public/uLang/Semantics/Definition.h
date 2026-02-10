@@ -159,13 +159,13 @@ public:
     // return true.
     bool TryMarkOverriddenAndConstrainedDefinitionsVisited(CVisitSet& VisitSet) const
     {
-        if (!VisitSet.TryVisit(GetPrototypeDefinition()->_LastOverridingVisitKey))
+        if (!VisitSet.TryVisit(_PrototypeDefinition->_LastOverridingVisitKey))
         {
             return false;
         }
 
         // Mark this definition and the definitions overridden by it as visited.
-        for (const CDefinition* OverriddenDefinition = GetPrototypeDefinition();
+        for (const CDefinition* OverriddenDefinition = _PrototypeDefinition;
             OverriddenDefinition;
             OverriddenDefinition = OverriddenDefinition->GetOverriddenDefinition())
         {
@@ -240,39 +240,28 @@ public:
     // As above but will stop before interface.
     UE_API const CDefinition& GetBaseClassOverriddenDefinition() const;
 
-    const CDefinition* GetPrototypeDefinition() const
-    {
-        const CDefinition* I = this;
-        for (; I != I->_ImmediatePrototypeDefinition; I = I->_ImmediatePrototypeDefinition);
-        return I;
-    }
-
-    const CDefinition* GetImmediatePrototypeDefinition() const
-    {
-        return _ImmediatePrototypeDefinition;
-    }
+    const CDefinition* GetPrototypeDefinition() const { return _PrototypeDefinition; }
 
     void SetConstrainedDefinition(const CDefinition& ConstrainedDefinition)
     {
-        ULANG_ASSERTF(_ImmediatePrototypeDefinition == this, "Setting constrained definition on instantiated definition");
+        ULANG_ASSERTF(_PrototypeDefinition == this, "Setting constrained definition on instantiated definition");
         _ConstrainedDefinition = &ConstrainedDefinition;
     }
-
     const CDefinition* GetConstrainedDefinition() const
     {
-        return GetPrototypeDefinition()->_ConstrainedDefinition;
+        return _PrototypeDefinition->_ConstrainedDefinition;
     }
 
-    CExpressionBase* GetAstNode() const { return GetPrototypeDefinition()->CAstNodeRef::GetAstNode(); }
-    CExpressionBase* GetIrNode(bool bForce = false) const { return GetPrototypeDefinition()->CAstNodeRef::GetIrNode(bForce); }
+    CExpressionBase* GetAstNode() const { return _PrototypeDefinition->CAstNodeRef::GetAstNode(); }
+    CExpressionBase* GetIrNode(bool bForce = false) const { return _PrototypeDefinition->CAstNodeRef::GetIrNode(bForce); }
 
     void SetAccessLevel(const TOptional<SAccessLevel>& AccessLevel)
     {
-        ULANG_ASSERTF(GetPrototypeDefinition() == this, "Setting access level on instantiated definition");
+        ULANG_ASSERTF(_PrototypeDefinition == this, "Setting access level on instantiated definition");
         _AccessLevel = AccessLevel;
     }
     // AccessLevel declared on this specific definition.
-    const TOptional<SAccessLevel>& SelfAccessLevel() const { return GetPrototypeDefinition()->_AccessLevel; }
+    const TOptional<SAccessLevel>& SelfAccessLevel() const { return _PrototypeDefinition->_AccessLevel; }
     // This is the true AccessLevel of this definition. This is what you want to use most of the time when checking if
     // it's accessible.
     UE_API SAccessLevel DerivedAccessLevel() const;
@@ -332,7 +321,6 @@ public:
     {
         SetOverriddenDefinition(&OverriddenDefinition);
     }
-
     void SetOverriddenDefinition(const CDefinition* OverriddenDefinition)
     {
         _OverriddenDefinition = OverriddenDefinition;
@@ -366,21 +354,21 @@ public:
     }
 
 protected:
-    // Setters that should be wrapped by a subclass to restrict the parameter type.
-    void SetImmediatePrototypeDefinition(const CDefinition& ImmediatePrototypeDefinition)
-    {
-        _ImmediatePrototypeDefinition = &ImmediatePrototypeDefinition;
-    }
 
+    // Setters that should be wrapped by a subclass to restrict the parameter type.
+    void SetPrototypeDefinition(const CDefinition& PrototypeDefinition)
+    {
+        ULANG_ASSERTF(PrototypeDefinition.GetPrototypeDefinition() == &PrototypeDefinition, "Setting instantiated definition as prototype");
+        _PrototypeDefinition = &PrototypeDefinition;
+    }
     void SetAstNode(CExpressionBase* AstNode)
     {
-        ULANG_ASSERTF(GetPrototypeDefinition() == this, "Setting IR node on instantiated definition");
+        ULANG_ASSERTF(_PrototypeDefinition == this, "Setting IR node on instantiated definition");
         CAstNodeRef::SetAstNode(AstNode);
     }
-
     void SetIrNode(CExpressionBase* IrNode)
     {
-        ULANG_ASSERTF(GetPrototypeDefinition() == this, "Setting IR node on instantiated definition");
+        ULANG_ASSERTF(_PrototypeDefinition == this, "Setting IR node on instantiated definition");
         CAstNodeRef::SetIrNode(IrNode);
     }
 
@@ -392,7 +380,7 @@ private:
 
     // If the definition was instantiated from a polymorphic prototype, this will reference the
     // prototype definition. Otherwise, it will reference this definition.
-    const CDefinition* _ImmediatePrototypeDefinition{ this };
+    const CDefinition* _PrototypeDefinition{ this };
 
     // If the definition overrides an inherited definition, this will reference the inherited definition.
     const CDefinition* _OverriddenDefinition{ nullptr };

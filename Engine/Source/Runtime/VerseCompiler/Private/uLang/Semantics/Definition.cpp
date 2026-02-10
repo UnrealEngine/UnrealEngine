@@ -222,18 +222,18 @@ void CDefinition::SetName(const CSymbol& NewName)
     _Name = NewName;
 }
 
-void CDefinition::SetInstantiatedOverriddenDefinition(const CNormalType& InstantiatedType, const CDefinition& GeneralizedDefinition)
+void CDefinition::SetInstantiatedOverriddenDefinition(const CNormalType& InstType, const CDefinition& GeneralizedDefinition)
 {
-    const CDefinition* GeneralizedOverriddenDefinition = GeneralizedDefinition.GetOverriddenDefinition();
-    if (!GeneralizedOverriddenDefinition)
+    const CDefinition* OverriddenDefinition = GeneralizedDefinition.GetOverriddenDefinition();
+    if (!OverriddenDefinition)
     {
         return;
     }
-    for (const CDefinition* InstantiatedOverriddenDefinition : InstantiatedType.FindInstanceMember(GeneralizedDefinition.GetName(), EMemberOrigin::Inherited, GeneralizedDefinition.GetImplicitQualifier()))
+    for (const CDefinition* SuperDefinition : InstType.FindInstanceMember(GeneralizedDefinition.GetName(), EMemberOrigin::Inherited, GeneralizedDefinition.GetImplicitQualifier()))
     {
-        if (GeneralizedOverriddenDefinition->GetPrototypeDefinition() == InstantiatedOverriddenDefinition->GetPrototypeDefinition())
+        if (OverriddenDefinition->GetPrototypeDefinition() == SuperDefinition->GetPrototypeDefinition())
         {
-            SetOverriddenDefinition(InstantiatedOverriddenDefinition);
+            SetOverriddenDefinition(SuperDefinition);
             break;
         }
     }

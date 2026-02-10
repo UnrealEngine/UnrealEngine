@@ -1680,20 +1680,18 @@ private:
 
     TSRef<CExpressionBase> GenInvocation(CExprInvocation& AstNode, const CExprIdentifierFunction& AstIdentifierFunction, TSPtr<CExpressionBase>&& IrContext)
     {
-        const CFunction* PrototypeCalleeFunction = AstIdentifierFunction._Function.GetPrototypeDefinition();
+        const CFunction& PrototypeCalleeFunction = *AstIdentifierFunction._Function.GetPrototypeDefinition();
         // Native methods are required to implement the prototype of the base
         // overridden definition - i.e., the type erased form of the root-most
         // method signature.
-        const CFunction& CoercedDefinition = AstIdentifierFunction._Function.IsNative() ?
-            AstIdentifierFunction._Function.GetBaseOverriddenDefinition() :
-            AstIdentifierFunction._Function;
-        const CFunction* UncoercedDefinition = CoercedDefinition.GetPrototypeDefinition();
-        const CFunctionType* UncoercedCalleeType = UncoercedDefinition->_Signature.GetFunctionType();
+        const CFunctionType* PrototypeCalleeType = AstIdentifierFunction._Function.IsNative() ?
+            AstIdentifierFunction._Function.GetBaseOverriddenDefinition().GetPrototypeDefinition()->_Signature.GetFunctionType() :
+            AstIdentifierFunction._Function.GetPrototypeDefinition()->_Signature.GetFunctionType();
         TSPtr<CExpressionBase> IrQualifier = GenNode(AstIdentifierFunction.Qualifier());
         TSRef<CExpressionBase> IrCallee = NewIrNode<CExprIdentifierFunction>(
-            *PrototypeCalleeFunction,
+            PrototypeCalleeFunction,
             TArray<SInstantiatedTypeVariable>{},
-            UncoercedCalleeType,
+            PrototypeCalleeType,
             AstIdentifierFunction._ConstructorNegativeReturnType,
             AstIdentifierFunction._ConstructorCaptureScope,
             Move(IrContext),
@@ -1713,27 +1711,16 @@ private:
             // only be coerced if the value is the function identifier (to avoid
             // generating a closure), so either options may fail - try both to
             // ensure more programs compile.
-            TSPtr<CExpressionBase> CoercedIrArgument = IrArgument;
-            for (const CFunction* I = &CoercedDefinition, * J = I->GetImmediatePrototypeDefinition();; I = J, J = J->GetImmediatePrototypeDefinition())
-            {
-                CoercedIrArgument = MaybeCoerceToType(CoercedIrArgument.AsRef(), &I->_Signature.GetFunctionType()->GetParamsType());
-                if (!CoercedIrArgument)
-                {
-                    break;
-                }
-                if (I == J)
-                {
-                    break;
-                }
-            }
-            if (CoercedIrArgument)
+            if (TSPtr<CExpressionBase> CoercedIrArgument = MaybeCoerceToType(
+                IrArgument,
+                &PrototypeCalleeType->GetParamsType()))
             {
                 TSRef<CExprInvocation> IrNode = NewIrNode<CExprInvocation>(
                     AstNode._CallsiteBracketStyle,
                     IrCallee, // Don't move IrCallee since if the ResultType coercion fails, we'll use it below.
                     Move(CoercedIrArgument.AsRef()));
                 IrNode->SetResolvedCalleeType(AstNode.GetResolvedCalleeType());
-                IrNode->SetResultType(&UncoercedCalleeType->GetReturnType());
+                IrNode->SetResultType(&PrototypeCalleeType->GetReturnType());
                 const CTypeBase* ResultType = AstNode.GetResultType(_Program);
                 if (TSPtr<CExpressionBase> CoercedIrNode = MaybeCoerceToType(
                     IrNode,

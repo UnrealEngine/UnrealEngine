@@ -153,7 +153,7 @@ bool CDataDefinition::CanBeAccessedFromPredicts() const
 void CDataDefinition::InstantiateDefinition(CScope& InstPositiveScope, CScope& InstNegativeScope, const CNormalType& InstType, const TArray<STypeVariableSubstitution>& Substitutions) const
 {
     TSRef<CDataDefinition> InstDataMember = InstPositiveScope.CreateDataDefinition(GetName());
-    InstDataMember->SetImmediatePrototypeDefinition(*this);
+    InstDataMember->SetPrototypeDefinition(*GetPrototypeDefinition());
     InstDataMember->SetInstantiatedOverriddenDefinition(InstType, *this);
     const CTypeBase* NegativeDataMemberType = _NegativeType;
     const CTypeBase* PositiveDataMemberType = GetType();
@@ -167,6 +167,6 @@ void CDataDefinition::InstantiateDefinition(CScope& InstPositiveScope, CScope& I
 void CDataDefinition::CreateNegativeDefinition(CScope& NegativeScope) const
 {
     TSRef<CDataDefinition> NegativeDataDefinition = NegativeScope.CreateDataDefinition(GetName());
-    NegativeDataDefinition->SetImmediatePrototypeDefinition(*GetImmediatePrototypeDefinition());
+    NegativeDataDefinition->SetPrototypeDefinition(*GetPrototypeDefinition());
 }
 }    // namespace uLang
