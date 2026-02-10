@@ -5503,3 +5503,9 @@ export type GetBuildHealthFilterResponse = {
 }
 
 // #endregion -- Build Health Filters --
+
+/** Deep Link Response */
+export type DeepLinkResponse = {
+	/// The deep link url
+	url?: string;
+}
