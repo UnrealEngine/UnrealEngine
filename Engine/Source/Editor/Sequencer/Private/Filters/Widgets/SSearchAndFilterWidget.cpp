@@ -11,6 +11,7 @@
 #include "SPositiveActionButton.h"
 #include "SSequencerFilterBar.h"
 #include "Sequencer.h"
+#include "Filters/Utils/FilterViewUtils.h"
 
 #define LOCTEXT_NAMESPACE "SSearchAndFilterRow"
 
@@ -18,7 +19,7 @@ namespace UE::Sequencer
 {
 void SSearchAndFilterWidget::Construct(
 	const FArguments& InArgs, 
-	const TSharedRef<FSequencerFilterBar>& InFilterBar,
+	const TSharedRef<ISequencerTrackFilters>& InFilterBar,
 	const TSharedRef<FHideIsolateShowViewModel>& InIsolateHideViewModel
 	)
 {
@@ -35,7 +36,7 @@ void SSearchAndFilterWidget::Construct(
 		.VAlign(VAlign_Center)
 		.Padding(2.f, 0.f, 0.f, 0.f)
 		[
-			InFilterBar->MakeAddFilterButton()
+			MakeAddFilterButton(InFilterBar, InArgs._OnMakeAddFilterMenuContent)
 		]
 
 		// Advanced Search Box

@@ -4,6 +4,7 @@
 
 #include "ISequencerFilterBar.h"
 
+class FSequencerTrackFilter_HideIsolate;
 class FSequencerTrackFilter;
 class FSequencerTrackFilter_CustomText;
 struct FSequencerFilterData;
@@ -21,7 +22,8 @@ public:
 
 	virtual bool AddCustomTextFilter(const TSharedRef<FSequencerTrackFilter_CustomText>& InFilter, const bool bInAddToConfig) = 0;
 	virtual bool RemoveCustomTextFilter(const TSharedRef<FSequencerTrackFilter_CustomText>& InFilter, const bool bInAddToConfig) = 0;
-
+	
+	virtual TSharedRef<FSequencerTrackFilter_HideIsolate> GetHideIsolateFilter() const = 0;
 	virtual void HideSelectedTracks() = 0;
 	virtual void IsolateSelectedTracks() = 0;
 

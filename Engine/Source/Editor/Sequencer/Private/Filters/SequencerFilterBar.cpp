@@ -26,7 +26,6 @@
 #include "Filters/Widgets/SSequencerSearchBox.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/SToolBarButtonBlock.h"
-#include "Menus/SequencerTrackFilterMenu.h"
 #include "MovieScene.h"
 #include "MVVM/CurveEditorExtension.h"
 #include "MVVM/Selection/Selection.h"
@@ -61,7 +60,6 @@ FSequencerFilterBar::FSequencerFilterBar(FSequencer& InSequencer, FString InSubI
 	, GroupFilter(MakeShared<FSequencerTrackFilter_Group>(*this, TransientCategory))
 	, SelectedFilter(MakeShared<FSequencerTrackFilter_Selected>(*this, MiscCategory))
 	, ModifiedFilter(MakeShared<FSequencerTrackFilter_Modified>(*this, MiscCategory))
-	, FilterMenu(MakeShared<FSequencerTrackFilterMenu>())
 	, FilterData(FString())
 	, SubIdentifier(MoveTemp(InSubIdentifier))
 {
@@ -1656,70 +1654,6 @@ bool FSequencerFilterBar::ShouldUpdateOnTrackValueChanged() const
 	}
 
 	return false;
-}
-
-TSharedRef<SComboButton> FSequencerFilterBar::MakeAddFilterButton()
-{
-	const TSharedPtr<SLayeredImage> FilterImage = SNew(SLayeredImage)
-		.Image(FAppStyle::Get().GetBrush(TEXT("Icons.Filter")))
-		.ColorAndOpacity_Lambda([this]()
-			{
-				return AreFiltersMuted() ? FLinearColor(1.f, 1.f, 1.f, 0.2f) : FSlateColor::UseForeground();
-			});
-
-	// Badge the filter icon if there are filters enabled or active
-	FilterImage->AddLayer(TAttribute<const FSlateBrush*>::CreateLambda([this]() -> const FSlateBrush*
-		{
-			if (AreFiltersMuted() || !HasAnyFilterEnabled())
-			{
-				return nullptr;
-			}
-
-			if (HasAnyFilterActive(false, false))
-			{
-				return FAppStyle::Get().GetBrush(TEXT("Icons.BadgeModified"));
-			}
-
-			return FAppStyle::Get().GetBrush(TEXT("Icons.Badge"));
-		}));
-
-	const TSharedRef<SComboButton> ComboButton = SNew(SComboButton)
-		.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>(TEXT("SimpleComboButtonWithIcon")))
-		.ForegroundColor(FSlateColor::UseStyle())
-		.ToolTipText_Lambda([this]()
-			{
-				return FText::Format(
-					LOCTEXT("AddFilterToolTip", "Open the Add Filter Menu to add or manage filters\n\n"
-					"Shift + Click to temporarily mute all active filters\n\n{0}"), 
-					MakeHiddenAndIsolatedCountText_WithTotal(FilterData, *HideIsolateFilter)
-					);
-			})
-		.OnComboBoxOpened_Lambda([this]()
-			{
-				// Don't allow opening the menu if filters are muted or we are toggling the filter mute state
-				if (AreFiltersMuted() || FSlateApplication::Get().GetModifierKeys().IsShiftDown())
-				{
-					FSlateApplication::Get().DismissAllMenus();
-				}
-			})
-		.OnGetMenuContent_Lambda([this]() -> TSharedRef<SWidget>
-			{
-				if (FSlateApplication::Get().GetModifierKeys().IsShiftDown())
-				{
-					MuteFilters(!AreFiltersMuted());
-					FSlateApplication::Get().DismissAllMenus();
-					return SNullWidget::NullWidget;
-				}
-				return FilterMenu->CreateMenu(SharedThis(this));
-			})
-		.ContentPadding(FMargin(1, 0))
-		.ButtonContent()
-		[
-			FilterImage.ToSharedRef()
-		];
-	ComboButton->AddMetadata(MakeShared<FTagMetaData>(TEXT("SequencerTrackFiltersCombo")));
-
-	return ComboButton;
 }
 
 bool FSequencerFilterBar::ShouldShowFilterBarWidget() const

@@ -74,7 +74,7 @@ public:
 	FSequencerFiltersChanged& OnFiltersChanged() { return FiltersChangedEvent; }
 
 	TSharedRef<FSequencerTrackFilter_Text> GetTextFilter() const;
-	TSharedRef<FSequencerTrackFilter_HideIsolate> GetHideIsolateFilter() const;
+	virtual TSharedRef<FSequencerTrackFilter_HideIsolate> GetHideIsolateFilter() const override;
 	FText GetFilterErrorText() const;
 
 	/** Hide/Isolate/Show Filter Functions */
@@ -229,8 +229,6 @@ public:
 
 	bool ShouldUpdateOnTrackValueChanged() const;
 
-	TSharedRef<SComboButton> MakeAddFilterButton();
-
 	virtual bool ShouldShowFilterBarWidget() const override;
 
 	virtual bool IsFilterBarVisible() const override;
@@ -300,8 +298,6 @@ protected:
 	TSharedRef<FSequencerTrackFilter_Modified> ModifiedFilter;
 	
 	TArray<TSharedRef<FSequencerTrackFilter_CustomText>> CustomTextFilters;
-
-	TSharedPtr<FSequencerTrackFilterMenu> FilterMenu;
 
 	FSequencerFilterData FilterData;
 

@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "Framework/SlateDelegates.h"
 #include "Templates/SharedPointerFwd.h"
 
+class SComboButton;
 class ISequencerTrackFilters;
 
 namespace UE::Sequencer
@@ -13,5 +15,11 @@ void OpenDialog_SaveCurrentFilterSetAsCustomTextFilter(const TSharedRef<ISequenc
 
 /** Opens a dialog that helps the user for creating custom text expressions. */
 void OpenDialog_TextExpressionHelp(const TSharedRef<ISequencerTrackFilters>& InFilterBar);
+
+/** @return Combo button for adding filters to ISequencerTrackFilters. */
+TSharedRef<SComboButton> MakeAddFilterButton(
+	const TSharedRef<ISequencerTrackFilters>& InTrackFilters,
+	FOnGetContent InGetMenuContent
+	);
 }
 

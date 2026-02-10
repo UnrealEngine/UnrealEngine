@@ -16,6 +16,7 @@
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/Views/SOutlinerView.h"
 #include "SSequencer.h"
+#include "Filters/Menus/SequencerTrackFilterMenu.h"
 #include "Widgets/Sequencer/SAddToSequencerButton.h"
 #include "Widgets/Sequencer/SSequencerViewOptionsButton.h"
 
@@ -53,6 +54,15 @@ static FOutlinerExtensionsAttr MakeAllTracksAttr(const TSharedRef<FSequencer>& I
 	{
 		const TSharedPtr<FSequencer> SequencerPin = WeakSequencer.Pin();
 		return SequencerPin ? GetAllTracks(*SequencerPin->GetViewModel()) : TSet<TWeakViewModelPtr<IOutlinerExtension>>();
+	});
+}
+
+static FOnGetContent MakeDelegate_AddFilterMenuContent(const TSharedRef<FSequencerFilterBar>& InFilterBar)
+{
+	return FOnGetContent::CreateLambda([Menu = MakeShared<FSequencerTrackFilterMenu>(), WeakFilterBar = InFilterBar.ToWeakPtr()]
+	{
+		const TSharedPtr<FSequencerFilterBar> FilterBar = WeakFilterBar.Pin();
+		return ensure(FilterBar) ? Menu->CreateMenu(FilterBar.ToSharedRef()) : SNullWidget::NullWidget;
 	});
 }
 }
@@ -128,9 +138,10 @@ TSharedRef<SWidget> SSequencerSearchAndFilterRow::MakeFilterContent(const FArgum
 			FilterRowDetail::MakeSelectedTracksAttr(SequencerPin), FilterRowDetail::MakeAllTracksAttr(SequencerPin)
 			);
 		IsolateViewModel->OnRequestScrollToView().AddSP(this, &SSequencerSearchAndFilterRow::ScrollIntoView);
-	
+
 		const TSharedPtr<ISequencerTrackFilters> TrackFilters = StaticCastSharedPtr<ISequencerTrackFilters>(InFilterBar.ToSharedPtr());
 		return SNew(SSearchAndFilterWidget, InFilterBar, IsolateViewModel)
+			.OnMakeAddFilterMenuContent(FilterRowDetail::MakeDelegate_AddFilterMenuContent(InFilterBar))
 			.OnSearchTextChanged_Lambda([InFilterBar](const FText& InSearchText)
 			{
 				InFilterBar->SetTextFilterString(InSearchText.ToString());

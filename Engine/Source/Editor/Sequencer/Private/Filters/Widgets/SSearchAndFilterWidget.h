@@ -7,7 +7,6 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
-class FSequencerFilterBar;
 class ISequencerTrackFilters;
 class SSequencerSearchBox;
 
@@ -27,11 +26,14 @@ public:
 	SLATE_BEGIN_ARGS(SSearchAndFilterWidget){}
 		/** Invoked when the search text changes. */
 		SLATE_EVENT(FOnTextChanged, OnSearchTextChanged)
+
+		/** Makes the content for the add filter combo button. */
+		SLATE_EVENT(FOnGetContent, OnMakeAddFilterMenuContent)
 	SLATE_END_ARGS()
 
 	void Construct(
 		const FArguments& InArgs, 
-		const TSharedRef<FSequencerFilterBar>& InFilterBar,
+		const TSharedRef<ISequencerTrackFilters>& InFilterBar,
 		const TSharedRef<FHideIsolateShowViewModel>& InIsolateHideViewModel
 		);
 	
