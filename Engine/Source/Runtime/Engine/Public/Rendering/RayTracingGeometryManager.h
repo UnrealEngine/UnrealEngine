@@ -71,8 +71,6 @@ private:
 		float BuildPriority = 0.0f;
 		EAccelerationStructureBuildMode BuildMode;
 		bool bReleaseBuffersAfterBuild = false;
-
-		// TODO: Implement use-after-free checks in FBuildRequestIndex using some bits to identify generation
 	};
 
 	void SetupBuildParams(const FBuildRequest& InBuildRequest, TArray<FRayTracingGeometryBuildParams>& InBuildParams, TArray<FRayTracingGeometry*>& InReleaseBuffers, bool bRemoveFromRequestArray = true);
@@ -87,6 +85,7 @@ private:
 	FCriticalSection RequestCS;
 
 	TSparseArray<FBuildRequest> GeometryBuildRequests;
+	TArray<uint16> GeometryBuildRequestsVersions;
 
 	// Working array with all active build build params in the RHI
 	TArray<FBuildRequest> SortedRequests;
@@ -108,8 +107,6 @@ private:
 		// ReleaseRayTracingGeometryGroup(...) can end up being called before all FRayTracingGeometry and SceneProxies are actually released.
 		// To deal with this, we keep track of whether the group is still referenced and only release the group handle once all references are released.
 		uint32 NumReferences = 0;
-
-		// TODO: Implement use-after-free checks in RayTracing::FGeometryGroupHandle using some bits to identify generation
 	};
 
 	struct FRegisteredGeometry
@@ -202,9 +199,11 @@ private:
 	static bool IsAlwaysResidentGeometry(const FRayTracingGeometry* InGeometry, const FRayTracingGeometryGroup& Group);
 
 	TSparseArray<FRayTracingGeometryGroup> RegisteredGroups;
+	TArray<uint16> RegisteredGroupsVersions;
 
 	// Used for keeping track of geometries when ray tracing is dynamic
 	TSparseArray<FRegisteredGeometry> RegisteredGeometries;
+	TArray<uint16> RegisteredGeometriesVersions;
 
 	TSet<RayTracing::FGeometryHandle> ResidentGeometries;
 	int64 TotalResidentSize = 0;

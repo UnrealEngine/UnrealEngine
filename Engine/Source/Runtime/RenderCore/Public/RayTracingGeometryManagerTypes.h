@@ -7,6 +7,7 @@
 #if RHI_RAYTRACING
 
 class IRayTracingGeometryManager;
+class FRayTracingScene;
 
 namespace RayTracing
 {
@@ -18,7 +19,7 @@ namespace RayTracing
 
 		bool IsNull() const
 		{
-			return Internal == INDEX_NONE;
+			return Internal == UINT32_MAX;
 		}
 
 		inline friend uint32 GetTypeHash(const FGeometryManagerHandle& Handle)
@@ -27,15 +28,14 @@ namespace RayTracing
 		}
 
 	protected:
-
-		FGeometryManagerHandle(int32 InInternal)
+		FGeometryManagerHandle(uint32 InInternal)
 			: Internal(InInternal)
 		{
 		}
 
 		friend bool operator==(const FGeometryManagerHandle&, const FGeometryManagerHandle&) = default;
 
-		int32 Internal = INDEX_NONE;
+		uint32 Internal = UINT32_MAX;
 
 		friend class ::IRayTracingGeometryManager;
 	};
@@ -61,6 +61,15 @@ namespace RayTracing
 
 		friend bool operator==(const FGeometryHandle&, const FGeometryHandle&) = default;
 		bool operator==(const FGeometryManagerHandle&) const = delete;
+
+	private:
+		FGeometryHandle(uint32 InInternal)
+			: FGeometryManagerHandle(InInternal)
+		{
+		}
+
+		friend class ::IRayTracingGeometryManager;
+		friend class ::FRayTracingScene;
 	};
 
 	struct FGeometryGroupHandle : public FGeometryManagerHandle
@@ -84,6 +93,14 @@ namespace RayTracing
 
 		friend bool operator==(const FGeometryGroupHandle&, const FGeometryGroupHandle&) = default;
 		bool operator==(const FGeometryManagerHandle&) const = delete;
+
+	private:
+		FGeometryGroupHandle(uint32 InInternal)
+			: FGeometryManagerHandle(InInternal)
+		{
+		}
+
+		friend class ::IRayTracingGeometryManager;
 	};
 
 	struct FBuildRequestHandle : public FGeometryManagerHandle
@@ -107,6 +124,14 @@ namespace RayTracing
 
 		friend bool operator==(const FBuildRequestHandle&, const FBuildRequestHandle&) = default;
 		bool operator==(const FGeometryManagerHandle&) const = delete;
+
+	private:
+		FBuildRequestHandle(uint32 InInternal)
+			: FGeometryManagerHandle(InInternal)
+		{
+		}
+
+		friend class ::IRayTracingGeometryManager;
 	};
 }
 

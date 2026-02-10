@@ -805,13 +805,11 @@ void FRayTracingScene::FinishTracingFeedback(FRDGBuilder& GraphBuilder, ERDGPass
 			const uint32 GeometryCount = GeometryCountPtr[0];
 			GeometryCountReadbackBuffer->Unlock();
 
-			const int32* GeometryHandlesPtr = (const int32*)GeometryHandleReadbackBuffer->Lock(sizeof(int32) * GeometryCount);
+			const uint32* GeometryHandlesPtr = (const uint32*)GeometryHandleReadbackBuffer->Lock(sizeof(uint32) * GeometryCount);
 
 			for (uint32 Index = 0; Index < GeometryCount; Index++)
 			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				const RayTracing::FGeometryHandle GeometryHandle = RayTracing::FGeometryHandle(GeometryHandlesPtr[Index]);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				if (ensure(!GeometryHandle.IsNull()))
 				{
 					GRayTracingGeometryManager->AddVisibleGeometry(GeometryHandle);

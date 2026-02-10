@@ -55,31 +55,36 @@ public:
 	virtual void AddVisibleGeometry(RayTracing::FGeometryHandle GeometryHandle) = 0;
 
 protected:
+	static const uint32 HandleIndexNumBits = 22;
+	static const uint32 HandleIndexMask = (1 << HandleIndexNumBits) - 1;
+	static const uint32 HandleVersionMask = (1 << (32 - HandleIndexNumBits)) - 1;
 
-	static int32 GetHandleIndex(const RayTracing::FGeometryManagerHandle& Handle)
+	static uint32 GetHandleVersion(const RayTracing::FGeometryManagerHandle& Handle)
 	{
-		return Handle.Internal;
+		return Handle.Internal >> HandleIndexNumBits;
 	}
 
-	static RayTracing::FGeometryHandle MakeGeometryHandle(int32 Index)
+	static uint32 GetHandleIndex(const RayTracing::FGeometryManagerHandle& Handle)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return RayTracing::FGeometryHandle(Index);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return Handle.Internal & HandleIndexMask;
 	}
 
-	static RayTracing::FGeometryGroupHandle MakeGeometryGroupHandle(int32 Index)
+	static RayTracing::FGeometryHandle MakeGeometryHandle(uint32 Version, uint32 Index)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return RayTracing::FGeometryGroupHandle(Index);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		check(Version <= HandleVersionMask && Index < HandleIndexMask);
+		return RayTracing::FGeometryHandle((Version << HandleIndexNumBits) | (Index & HandleIndexMask));
 	}
 
-	static RayTracing::FBuildRequestHandle MakeBuildRequestHandle(int32 Index)
+	static RayTracing::FGeometryGroupHandle MakeGeometryGroupHandle(uint32 Version, uint32 Index)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return RayTracing::FBuildRequestHandle(Index);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		check(Version <= HandleVersionMask && Index < HandleIndexMask);
+		return RayTracing::FGeometryGroupHandle((Version << HandleIndexNumBits) | (Index & HandleIndexMask));
+	}
+
+	static RayTracing::FBuildRequestHandle MakeBuildRequestHandle(uint32 Version, uint32 Index)
+	{
+		check(Version <= HandleVersionMask && Index < HandleIndexMask);
+		return RayTracing::FBuildRequestHandle((Version << HandleIndexNumBits) | (Index & HandleIndexMask));
 	}
 };
 

@@ -191,8 +191,10 @@ FRayTracingGeometryManager::FBuildRequest& FRayTracingGeometryManager::GetBuildR
 	checkf(!Handle.IsNull(), TEXT("Must provide valid RayTracing::FBuildRequestHandle."));
 
 	const uint32 RequestIndex = GetHandleIndex(Handle);
+	const uint32 RequestVersion = GetHandleVersion(Handle);
 
-	checkf(GeometryBuildRequests.IsValidIndex(RequestIndex), TEXT("Stale RayTracing::FBuildRequestHandle detected."));
+	checkf(GeometryBuildRequests.IsValidIndex(RequestIndex), TEXT("Stale RayTracing::FBuildRequestHandle detected - invalid index %u."), RequestIndex);
+	checkf(RequestVersion == GeometryBuildRequestsVersions[RequestIndex], TEXT("Stale RayTracing::FBuildRequestHandle detected - invalid version %u (expected %u)."), RequestVersion, GeometryBuildRequestsVersions[RequestIndex]);
 
 	return GeometryBuildRequests[RequestIndex];
 }
@@ -202,8 +204,10 @@ FRayTracingGeometryManager::FRegisteredGeometry& FRayTracingGeometryManager::Get
 	checkf(!Handle.IsNull(), TEXT("Must provide valid RayTracing::FGeometryHandle."));
 
 	const uint32 GeometryIndex = GetHandleIndex(Handle);
+	const uint32 GeometryVersion = GetHandleVersion(Handle);
 
-	checkf(RegisteredGeometries.IsValidIndex(GeometryIndex), TEXT("Stale RayTracing::FGeometryHandle detected."));
+	checkf(RegisteredGeometries.IsValidIndex(GeometryIndex), TEXT("Stale RayTracing::FGeometryHandle detected - invalid index %u."), GeometryIndex);
+	checkf(GeometryVersion == RegisteredGeometriesVersions[GeometryIndex], TEXT("Stale RayTracing::FGeometryHandle detected - invalid version %u (expected %u)."), GeometryVersion, RegisteredGeometriesVersions[GeometryIndex]);
 
 	return RegisteredGeometries[GeometryIndex];
 }
@@ -213,8 +217,10 @@ FRayTracingGeometryManager::FRayTracingGeometryGroup& FRayTracingGeometryManager
 	checkf(!Handle.IsNull(), TEXT("Must provide valid RayTracing::FGeometryGroupHandle."));
 
 	const uint32 GroupIndex = GetHandleIndex(Handle);
+	const uint32 GroupVersion = GetHandleVersion(Handle);
 
-	checkf(RegisteredGroups.IsValidIndex(GroupIndex), TEXT("Stale RayTracing::FGeometryGroupHandle detected."));
+	checkf(RegisteredGroups.IsValidIndex(GroupIndex), TEXT("Stale RayTracing::FGeometryGroupHandle detected - invalid index %u."), GroupIndex);
+	checkf(GroupVersion == RegisteredGroupsVersions[GroupIndex], TEXT("Stale RayTracing::FGeometryGroupHandle detected - invalid version %u (expected %u)."), GroupVersion, RegisteredGroupsVersions[GroupIndex]);
 
 	return RegisteredGroups[GroupIndex];
 }
@@ -247,10 +253,14 @@ RayTracing::FBuildRequestHandle FRayTracingGeometryManager::RequestBuildAccelera
 
 	FScopeLock ScopeLock(&RequestCS);
 
-	const int32 RequestIndex = GeometryBuildRequests.Add(Request);
+	const uint32 RequestIndex = GeometryBuildRequests.Add(Request);
 
-	const RayTracing::FBuildRequestHandle RequestHandle = MakeBuildRequestHandle(RequestIndex);
+	GeometryBuildRequestsVersions.PadToNum(GeometryBuildRequests.GetMaxIndex(), 0);
 
+	const uint32 RequestVersion = GeometryBuildRequestsVersions[RequestIndex];
+
+	const RayTracing::FBuildRequestHandle RequestHandle = MakeBuildRequestHandle(RequestVersion, RequestIndex);
+	
 	GeometryBuildRequests[RequestIndex].RequestHandle = RequestHandle;
 
 	InGeometry->RayTracingBuildRequestIndex = RequestHandle;
@@ -261,19 +271,20 @@ RayTracing::FBuildRequestHandle FRayTracingGeometryManager::RequestBuildAccelera
 	return RequestHandle;
 }
 
-void FRayTracingGeometryManager::RemoveBuildRequest(RayTracing::FBuildRequestHandle RequestHandle)
+void FRayTracingGeometryManager::RemoveBuildRequest(RayTracing::FBuildRequestHandle InRequestHandle)
 {
 	FScopeLock ScopeLock(&RequestCS);
 
-	FBuildRequest& BuildRequest = GetBuildRequest(RequestHandle);
+	FBuildRequest& BuildRequest = GetBuildRequest(InRequestHandle);
 
 	DEC_DWORD_STAT(STAT_RayTracingPendingBuilds);
 	DEC_DWORD_STAT_BY(STAT_RayTracingPendingBuildPrimitives, BuildRequest.Owner->GetInitializer().TotalPrimitiveCount);
 
 	BuildRequest.Owner->RayTracingBuildRequestIndex = {};
 
-	const uint32 RequestIndex = GetHandleIndex(RequestHandle);
+	const uint32 RequestIndex = GetHandleIndex(InRequestHandle);
 	GeometryBuildRequests.RemoveAt(RequestIndex);
+	GeometryBuildRequestsVersions[RequestIndex] = (GeometryBuildRequestsVersions[RequestIndex] + 1) & HandleVersionMask;
 }
 
 bool FRayTracingGeometryManager::IsAlwaysResidentGeometry(const FRayTracingGeometry* InGeometry, const FRayTracingGeometryGroup& Group)
@@ -290,9 +301,13 @@ RayTracing::FGeometryGroupHandle FRayTracingGeometryManager::RegisterRayTracingG
 	Group.NumReferences = 1;
 	Group.CurrentFirstLODIdx = CurrentFirstLODIdx;
 
-	const int32 GroupIndex = RegisteredGroups.Add(MoveTemp(Group));
+	const uint32 GroupIndex = RegisteredGroups.Add(MoveTemp(Group));
 
-	const RayTracing::FGeometryGroupHandle Handle = MakeGeometryGroupHandle(GroupIndex);
+	RegisteredGroupsVersions.PadToNum(RegisteredGroups.GetMaxIndex(), 0);
+
+	const uint32 GroupVersion = RegisteredGroupsVersions[GroupIndex];
+
+	const RayTracing::FGeometryGroupHandle Handle = MakeGeometryGroupHandle(GroupVersion, GroupIndex);
 
 	INC_DWORD_STAT(STAT_RayTracingGeometryGroupCount);
 
@@ -323,6 +338,7 @@ void FRayTracingGeometryManager::ReleaseRayTracingGeometryGroupReference(RayTrac
 
 		const uint32 GroupIndex = GetHandleIndex(Handle);
 		RegisteredGroups.RemoveAt(GroupIndex);
+		RegisteredGroupsVersions[GroupIndex] = (RegisteredGroupsVersions[GroupIndex] + 1) & HandleVersionMask;
 
 		ReferencedGeometryGroups.Remove(Handle);
 		ReferencedGeometryGroupsForDynamicUpdate.Remove(Handle);
@@ -337,9 +353,13 @@ RayTracing::FGeometryHandle FRayTracingGeometryManager::RegisterRayTracingGeomet
 
 	FScopeLock ScopeLock(&MainCS);
 
-	const int32 GeometryIndex = RegisteredGeometries.Add({});
+	const uint32 GeometryIndex = RegisteredGeometries.Add({});
 
-	const RayTracing::FGeometryHandle Handle = MakeGeometryHandle(GeometryIndex);
+	RegisteredGeometriesVersions.PadToNum(RegisteredGeometries.GetMaxIndex(), 0);
+
+	const uint32 GeometryVersion = RegisteredGeometriesVersions[GeometryIndex];
+
+	const RayTracing::FGeometryHandle Handle = MakeGeometryHandle(GeometryVersion, GeometryIndex);
 
 	FRegisteredGeometry& RegisteredGeometry = RegisteredGeometries[GeometryIndex];
 	RegisteredGeometry.Geometry = InGeometry;
@@ -424,6 +444,7 @@ void FRayTracingGeometryManager::ReleaseRayTracingGeometryHandle(RayTracing::FGe
 
 	const uint32 GeometryIndex = GetHandleIndex(Handle);
 	RegisteredGeometries.RemoveAt(GeometryIndex);
+	RegisteredGeometriesVersions[GeometryIndex] = (RegisteredGeometriesVersions[GeometryIndex] + 1) & HandleVersionMask;
 
 	EvictableGeometries.Remove(Handle);
 	ReferencedGeometries.Remove(Handle);
@@ -1257,7 +1278,11 @@ void FRayTracingGeometryManager::CancelStreamingRequest(FRegisteredGeometry& Reg
 	{
 		FStreamingRequest& StreamingRequest = StreamingRequests[RegisteredGeometry.StreamingRequestIndex];
 		checkf(StreamingRequest.GeometryHandle == RegisteredGeometry.Geometry->RayTracingGeometryHandle,
-			TEXT("Ray tracing geometry streaming request owner mismatch (expected %d, got %d)."), GetHandleIndex(RegisteredGeometry.Geometry->RayTracingGeometryHandle), GetHandleIndex(StreamingRequest.GeometryHandle));
+			TEXT("Ray tracing geometry streaming request owner mismatch (expected (%u, %u), got (%u, %u))."),
+			GetHandleIndex(RegisteredGeometry.Geometry->RayTracingGeometryHandle), 
+			GetHandleVersion(RegisteredGeometry.Geometry->RayTracingGeometryHandle), 
+			GetHandleIndex(StreamingRequest.GeometryHandle),
+			GetHandleVersion(StreamingRequest.GeometryHandle));
 
 		StreamingRequest.Cancel();
 
