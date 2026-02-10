@@ -7,25 +7,16 @@
 #include "Misc/CoreDefines.h"
 #include "Templates/TypeHash.h"
 #include "UObject/NameTypes.h"
-#include "UObject/WeakObjectPtrTemplates.h"
-
-#include "SubsonicHandles.generated.h"
 
 #define UE_API SUBSONIC_API
 
 
-UENUM(BlueprintType)
-enum class ESubsonicExecutionScope : uint8
-{
-	Global,
-	Collection,
-	Event,
-	Action
-};
-
-
 namespace UE::Subsonic
 {
+	// Forward Declarations
+	struct FSubsonicEvent;
+	struct FSubsonicEventCollectionDefinition;
+
 	struct FCollectionHandle
 	{
 #if WITH_EDITORONLY_DATA
@@ -33,64 +24,28 @@ namespace UE::Subsonic
 		FName CollectionName;
 #endif // WITH_EDITORONLY_DATA
 
+		// Returns invalid Id of a handle
+		UE_API static uint32 GetInvalidId();
+
 		// Owning Collection's instance id
-		uint32 CollectionId = static_cast<uint32>(INDEX_NONE);
-
-		// DeviceId corresponding to which audio device to execute event on.
-		Audio::FDeviceId DeviceId = static_cast<Audio::FDeviceId>(INDEX_NONE);
-
-		// Id of calling context executor. May be unset if handle context does not require it.
-		uint32 ExecutorId = static_cast<uint32>(INDEX_NONE);
-
-		template <typename SubsystemType>
-		SubsystemType* FindDeviceSubsystem() const
-		{
-			if (FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
-			{
-				FAudioDevice* AudioDevice = nullptr;
-				if (DeviceId == INDEX_NONE)
-				{
-					AudioDevice = DeviceManager->GetMainAudioDeviceRaw();
-				}
-				else
-				{
-					AudioDevice = DeviceManager->GetAudioDeviceRaw(DeviceId);
-				}
-
-				if (AudioDevice)
-				{
-					return AudioDevice->GetSubsystem<SubsystemType>();
-				}
-			}
-
-			return nullptr;
-		}
+		uint32 CollectionId = GetInvalidId();
 
 		friend uint32 GetTypeHash(const FCollectionHandle& Handle)
 		{
-			const uint32 Hash1 = HashCombineFast(GetTypeHash(Handle.CollectionId), GetTypeHash(Handle.ExecutorId));
-			return HashCombineFast(Hash1, GetTypeHash(Handle.DeviceId));
+			return Handle.CollectionId;
 		}
 
 		friend bool operator==(const FCollectionHandle& A, const FCollectionHandle& B)
 		{
-			return A.ExecutorId == B.ExecutorId
-				&& A.CollectionId == B.CollectionId
-				&& A.DeviceId == B.DeviceId;
+			return A.CollectionId == B.CollectionId;
 		}
 
-		FString ToString() const
-		{
-#if WITH_EDITORONLY_DATA
-			return FString::Printf(TEXT("%s(%u, Exec: %u)"), *CollectionName.ToString(), CollectionId, ExecutorId);
-#else // !WITH_EDITORONLY_DATA
-			return FString::Printf(TEXT("%u, Exec: %u"), CollectionId, ExecutorId);
-#endif // !WITH_EDITORONLY_DATA
-		}
+		FString ToString() const;
 	};
 
 	struct FEventHandle
 	{
+		// Parent collection handle
 		FCollectionHandle Collection;
 
 		// Owning event name
@@ -106,14 +61,12 @@ namespace UE::Subsonic
 			return A.Collection == B.Collection && A.EventName == B.EventName;
 		}
 
-		FString ToString() const
-		{
-			return FString::Printf(TEXT("%s/%s"), *Collection.ToString(), *EventName.ToString());
-		}
+		FString ToString() const;
 	};
 
 	struct FActionHandle
 	{
+		// Parent event handle
 		FEventHandle Event;
 
 		// Owning action's index within a given event
@@ -129,10 +82,7 @@ namespace UE::Subsonic
 			return A.Event == B.Event && A.Index == B.Index;
 		}
 
-		FString ToString() const
-		{
-			return FString::Printf(TEXT("%s[%i]"), *Event.ToString(), Index);
-		}
+		FString ToString() const;
 	};
 } // namespace UE::Subsonic
 

@@ -6,22 +6,29 @@
 
 #include "SubsonicTypes.generated.h"
 
-/**
-* Handle to a playing instance of a Subsonic event.
-*/
-USTRUCT(BlueprintType)
-struct FSubsonicEventInstance final
+
+namespace UE::Subsonic
 {
-	GENERATED_USTRUCT_BODY();
-
-	bool operator==(const FSubsonicEventInstance& Other) const
+	/**
+	* Handle to a playing instance of a Subsonic event.
+	*/
+	USTRUCT(BlueprintType)
+	struct FSubsonicEventInstance final
 	{
-		return RawHandle == Other.RawHandle;
-	}
+		GENERATED_USTRUCT_BODY();
 
-private:
-	uint32 RawHandle = 0;
+		bool operator==(const FSubsonicEventInstance& Other) const
+		{
+			return RawHandle == Other.RawHandle;
+		}
 
-	friend class FSubsonicSubsystemImpl;
-	friend uint32 GetTypeHash(FSubsonicEventInstance Instance);
-};
+	private:
+		uint32 RawHandle = 0;
+
+		friend class FSubsonicSubsystemImpl;
+		friend uint32 GetTypeHash(FSubsonicEventInstance Instance)
+		{
+			return GetTypeHash(Instance.RawHandle);
+		}
+	};
+} // namespace UE::Subsonic

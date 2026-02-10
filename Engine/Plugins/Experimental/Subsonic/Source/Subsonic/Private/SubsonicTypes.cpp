@@ -2,7 +2,10 @@
 
 #include "SubsonicTypes.h"
 
-uint32 GetTypeHash(FSubsonicEventInstance Instance)
+
+namespace UE::Subsonic
 {
-	return GetTypeHash(Instance.RawHandle);
-}
+// 	uint32 FSubsonicEventInstance::GetTypeHash(FSubsonicEventInstance Instance)
+// 	{
+// 	}
+} // namespace UE::Subsonic

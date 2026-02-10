@@ -12,44 +12,46 @@
 #include "Toolkits/IToolkitHost.h"
 
 
-// Forward Declarations
-class USubsonicEventCollection;
-
-
-namespace UE::Subsonic::Editor
+namespace UE::Subsonic
 {
-	class FEventCollectionEditor : public FAssetEditorToolkit, public FNotifyHook, public FEditorUndoClient
+	// Forward Declarations
+	class USubsonicEventCollection;
+
+	namespace Editor
 	{
-	public:
-		static const FName EditorName;
+		class FEventCollectionEditor : public FAssetEditorToolkit, public FNotifyHook, public FEditorUndoClient
+		{
+		public:
+			static const FName EditorName;
 
-		FEventCollectionEditor() = default;
-		virtual ~FEventCollectionEditor();
+			FEventCollectionEditor() = default;
+			virtual ~FEventCollectionEditor();
 
-		virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
-		virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
+			virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
+			virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
 
-		void Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, USubsonicEventCollection& EventCollection);
+			void Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, USubsonicEventCollection& EventCollection);
 
-		USubsonicEventCollection* GetEventCollection() const;
+			USubsonicEventCollection* GetEventCollection() const;
 
-		/** IToolkit interface */
-		virtual FName GetToolkitFName() const override;
-		virtual FText GetBaseToolkitName() const override;
-		virtual FString GetWorldCentricTabPrefix() const override;
-		virtual FLinearColor GetWorldCentricTabColorScale() const override;
-		virtual const FSlateBrush* GetDefaultTabIcon() const override;
-		virtual FLinearColor GetDefaultTabColor() const override;
+			/** IToolkit interface */
+			virtual FName GetToolkitFName() const override;
+			virtual FText GetBaseToolkitName() const override;
+			virtual FString GetWorldCentricTabPrefix() const override;
+			virtual FLinearColor GetWorldCentricTabColorScale() const override;
+			virtual const FSlateBrush* GetDefaultTabIcon() const override;
+			virtual FLinearColor GetDefaultTabColor() const override;
 
-		/** IAssetEditorInstance interface */
-		virtual FName GetEditorName() const override;
+			/** IAssetEditorInstance interface */
+			virtual FName GetEditorName() const override;
 
-		/** FEditorUndoClient Interface */
-		virtual void PostUndo(bool bSuccess) override;
-		virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
+			/** FEditorUndoClient Interface */
+			virtual void PostUndo(bool bSuccess) override;
+			virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 
-	private:
-		TSharedPtr<IDetailsView> DetailsView;
-		TSharedPtr<FTabManager::FStack> DetailsStack;
-	};
-} // namespace UE::Subsonic::Editor
+		private:
+			TSharedPtr<IDetailsView> DetailsView;
+			TSharedPtr<FTabManager::FStack> DetailsStack;
+		};
+	} // namespace Editor
+} // namespace UE::Subsonic

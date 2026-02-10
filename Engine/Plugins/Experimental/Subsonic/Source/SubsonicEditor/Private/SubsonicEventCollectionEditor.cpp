@@ -61,7 +61,7 @@ namespace UE::Subsonic::Editor
 		}
 	}
 
-	void FEventCollectionEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, USubsonicEventCollection& InEventCollection)
+	void FEventCollectionEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UE::Subsonic::USubsonicEventCollection& InEventCollection)
 	{
 		// Support undo/redo
 		InEventCollection.SetFlags(RF_Transactional);
@@ -125,7 +125,7 @@ namespace UE::Subsonic::Editor
 		RegenerateMenusAndToolbars();
 	}
 
-	USubsonicEventCollection* FEventCollectionEditor::GetEventCollection() const
+	UE::Subsonic::USubsonicEventCollection* FEventCollectionEditor::GetEventCollection() const
 	{
 		return Cast<USubsonicEventCollection>(GetEditingObject());
 	}
@@ -194,5 +194,5 @@ namespace UE::Subsonic::Editor
 		FSlateApplication::Get().DismissAllMenus();
 		FEditorUndoClient::PostUndo(bSuccess);
 	}
-}
+} // namespace UE::Subsonic::Editor
 #undef LOCTEXT_NAMESPACE // SubsonicEditor

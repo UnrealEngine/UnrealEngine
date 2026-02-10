@@ -8,12 +8,15 @@
 #include "SubsonicEventCollectionFactory.generated.h"
 
 
-UCLASS()
-class USubsonicEventCollectionFactory : public UFactory
+namespace UE::Subsonic::Editor
 {
-	GENERATED_UCLASS_BODY()
+	UCLASS()
+		class USubsonicEventCollectionFactory : public UFactory
+	{
+		GENERATED_UCLASS_BODY()
 
-	//~ Begin UFactory Interface
-	virtual UObject* FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* InContext, FFeedbackContext* InFeedbackContext) override;
-	//~ Begin UFactory Interface
-};
+		//~ Begin UFactory Interface
+		virtual UObject* FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* InContext, FFeedbackContext* InFeedbackContext) override;
+		//~ Begin UFactory Interface
+	};
+} // namespace UE::Subsonic::Editor

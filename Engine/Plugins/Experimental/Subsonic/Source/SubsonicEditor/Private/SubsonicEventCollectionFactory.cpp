@@ -6,17 +6,20 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubsonicEventCollectionFactory)
 
 
-USubsonicEventCollectionFactory::USubsonicEventCollectionFactory(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
+namespace UE::Subsonic::Editor
 {
-	bCreateNew = true;
-	bEditorImport = false;
-	bEditAfterNew = true;
+	USubsonicEventCollectionFactory::USubsonicEventCollectionFactory(const FObjectInitializer& ObjectInitializer)
+		: Super(ObjectInitializer)
+	{
+		bCreateNew = true;
+		bEditorImport = false;
+		bEditAfterNew = true;
 
-	SupportedClass = USubsonicEventCollection::StaticClass();
-}
+		SupportedClass = USubsonicEventCollection::StaticClass();
+	}
 
-UObject* USubsonicEventCollectionFactory::FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* InContext, FFeedbackContext* InFeedbackContext)
-{
-	return NewObject<USubsonicEventCollection>(InParent, InClass, InName, InFlags);
-}
+	UObject* USubsonicEventCollectionFactory::FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* InContext, FFeedbackContext* InFeedbackContext)
+	{
+		return NewObject<USubsonicEventCollection>(InParent, InClass, InName, InFlags);
+	}
+} // namespace UE::Subsonic::Editor

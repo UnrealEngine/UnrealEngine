@@ -25,5 +25,7 @@ public class Subsonic : ModuleRules
 				"Engine"
 			}
 		);
+
+		bAllowUETypesInNamespaces = true;
 	}
 }

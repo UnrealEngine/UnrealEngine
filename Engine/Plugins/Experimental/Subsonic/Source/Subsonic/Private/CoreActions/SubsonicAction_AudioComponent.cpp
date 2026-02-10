@@ -9,10 +9,10 @@ namespace UE::Subsonic
 {
 	namespace AudioComponentPrivate
 	{
-		UAudioComponent* AddScopedComponent(const UE::Subsonic::FActionHandle& InHandle, ESubsonicExecutionScope Scope, FName Name)
+		UAudioComponent* AddScopedComponent(const UE::Subsonic::FActionScopeKey& InKey, ESubsonicExecutionScope Scope, FName Name)
 		{
 			UAudioComponent* Component = nullptr;
-			if (USubsonicAudioComponentSubsystem* AudioComponentSubsystem = InHandle.Event.Collection.FindDeviceSubsystem<USubsonicAudioComponentSubsystem>())
+			if (USubsonicAudioComponentSubscriber* AudioComponentSubsystem = InKey.FindDeviceSubsystem<USubsonicAudioComponentSubscriber>())
 			{
 				switch (Scope)
 				{
@@ -24,19 +24,19 @@ namespace UE::Subsonic
 
 					case ESubsonicExecutionScope::Collection:
 					{
-						Component = AudioComponentSubsystem->AddComponent(InHandle.Event.Collection, Name);
+						Component = AudioComponentSubsystem->AddComponent(InKey.ScopeHandle.Event.Collection, Name);
 					}
 					break;
 
 					case ESubsonicExecutionScope::Event:
 					{
-						Component = AudioComponentSubsystem->AddComponent(InHandle.Event, Name);
+						Component = AudioComponentSubsystem->AddComponent(InKey.ScopeHandle.Event, Name);
 					}
 					break;
 
 					case ESubsonicExecutionScope::Action:
 					{
-						Component = AudioComponentSubsystem->AddComponent(InHandle, Name);
+						Component = AudioComponentSubsystem->AddComponent(InKey.ScopeHandle, Name);
 					}
 					break;
 				}
@@ -45,12 +45,10 @@ namespace UE::Subsonic
 			return Component;
 		}
 
-		UAudioComponent* FindScopedComponent(const UE::Subsonic::FActionHandle& InHandle, ESubsonicExecutionScope Scope, FName Name)
+		UAudioComponent* FindScopedComponent(const UE::Subsonic::FActionScopeKey& InKey, ESubsonicExecutionScope Scope, FName Name)
 		{
-			using namespace UE::Subsonic;
-
 			UAudioComponent* Component = nullptr;
-			if (USubsonicAudioComponentSubsystem* AudioComponentSubsystem = InHandle.Event.Collection.FindDeviceSubsystem<USubsonicAudioComponentSubsystem>())
+			if (USubsonicAudioComponentSubscriber* AudioComponentSubsystem = InKey.FindDeviceSubsystem<USubsonicAudioComponentSubscriber>())
 			{
 				switch (Scope)
 					{
@@ -62,19 +60,19 @@ namespace UE::Subsonic
 
 					case ESubsonicExecutionScope::Collection:
 					{
-						Component = AudioComponentSubsystem->FindComponent(InHandle.Event.Collection, Name);
+						Component = AudioComponentSubsystem->FindComponent(InKey.ScopeHandle.Event.Collection, Name);
 					}
 					break;
 
 					case ESubsonicExecutionScope::Event:
 					{
-						Component = AudioComponentSubsystem->FindComponent(InHandle.Event, Name);
+						Component = AudioComponentSubsystem->FindComponent(InKey.ScopeHandle.Event, Name);
 					}
 					break;
 
 					case ESubsonicExecutionScope::Action:
 					{
-						Component = AudioComponentSubsystem->FindComponent(InHandle, Name);
+						Component = AudioComponentSubsystem->FindComponent(InKey.ScopeHandle, Name);
 					}
 					break;
 				}
@@ -83,12 +81,12 @@ namespace UE::Subsonic
 			return Component;
 		}
 
-		UAudioComponent* AccessComponent(const UE::Subsonic::FActionHandle& InHandle, ESubsonicAudioComponentAccess Access, ESubsonicExecutionScope Scope, FName Name)
+		UAudioComponent* AccessComponent(const UE::Subsonic::FActionScopeKey& InKey, ESubsonicAudioComponentAccess Access, ESubsonicExecutionScope Scope, FName Name)
 		{
 			UAudioComponent* Component = nullptr;
 			if (Access == ESubsonicAudioComponentAccess::Find || Access == ESubsonicAudioComponentAccess::FindOrAdd)
 			{
-				Component = FindScopedComponent(InHandle, Scope, Name);
+				Component = FindScopedComponent(InKey, Scope, Name);
 			}
 
 			bool bAddNewComponent = Access == ESubsonicAudioComponentAccess::Add;
@@ -104,80 +102,76 @@ namespace UE::Subsonic
 
 			if (bAddNewComponent)
 			{
-				Component = AddScopedComponent(InHandle, Scope, Name);
+				Component = AddScopedComponent(InKey, Scope, Name);
 			}
 
 			return Component;
 		}
 	} // namespace AudioComponentPrivate
-}
 
-void FSubsonicEventAction_AudioComponentModify::Execute(const UE::Subsonic::FActionHandle& InHandle) const
-{
-	using namespace UE::Subsonic;
-
-	if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(InHandle, Access, Scope, Name))
+	void FSubsonicEventAction_AudioComponentModify::Execute(const FSubsonicExecutor& InExecutor, const UE::Subsonic::FActionHandle& InHandle) const
 	{
-		for (const TInstancedStruct<FSubsonicEventAction_AudioComponentModifierBase>& Modifier : Modifiers)
+		const FActionScopeKey ScopeKey(InExecutor, InHandle);
+		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(ScopeKey, Access, Scope, Name))
 		{
-			if (const FSubsonicEventAction_AudioComponentModifierBase* ModPtr = Modifier.GetPtr())
+			for (const TInstancedStruct<FSubsonicEventAction_AudioComponentModifierBase>& Modifier : Modifiers)
 			{
-				ModPtr->Execute(InHandle, *AudioComponent);
+				if (const FSubsonicEventAction_AudioComponentModifierBase* ModPtr = Modifier.GetPtr())
+				{
+					ModPtr->Execute(*AudioComponent);
+				}
 			}
 		}
 	}
-}
 
-void FSubsonicEventAction_AudioComponentPlay::Execute(const UE::Subsonic::FActionHandle& InHandle) const
-{
-	using namespace UE::Subsonic;
-
-	if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(InHandle, Access, Scope, Name))
+	void FSubsonicEventAction_AudioComponentPlay::Execute(const FSubsonicExecutor& InExecutor, const UE::Subsonic::FActionHandle& InHandle) const
 	{
-		AudioComponent->SetSound(Sound);
-		AudioComponent->Play();
+		const FActionScopeKey ScopeKey(InExecutor, InHandle);
+		if (UAudioComponent* AudioComponent = AudioComponentPrivate::AccessComponent(ScopeKey, Access, Scope, Name))
+		{
+			AudioComponent->SetSound(Sound);
+			AudioComponent->Play();
+		}
 	}
-}
 
-void FSubsonicEventAction_AudioComponentStop::Execute(const UE::Subsonic::FActionHandle& InHandle) const
-{
-	using namespace UE::Subsonic;
-
-	if (UAudioComponent* AudioComponent = AudioComponentPrivate::FindScopedComponent(InHandle, Scope, Name))
+	void FSubsonicEventAction_AudioComponentStop::Execute(const FSubsonicExecutor& InExecutor, const UE::Subsonic::FActionHandle& InHandle) const
 	{
-		AudioComponent->Stop();
+		const FActionScopeKey ScopeKey(InExecutor, InHandle);
+		if (UAudioComponent* AudioComponent = AudioComponentPrivate::FindScopedComponent(ScopeKey, Scope, Name))
+		{
+			AudioComponent->Stop();
+		}
 	}
-}
 
-void FSubsonicEventAction_AudioComponentModifier_Play::Execute(const UE::Subsonic::FActionHandle& InHandle, UAudioComponent& AudioComponent) const
-{
-	AudioComponent.Play(StartTime);
-}
+	void FSubsonicEventAction_AudioComponentModifier_Play::Execute(UAudioComponent& AudioComponent) const
+	{
+		AudioComponent.Play(StartTime);
+	}
 
+	void FSubsonicEventAction_AudioComponentModifier_SetAttenuation::Execute(UAudioComponent& AudioComponent) const
+	{
+		AudioComponent.SetAttenuationSettings(Attenuation);
+	}
 
-void FSubsonicEventAction_AudioComponentModifier_SetAttenuation::Execute(const UE::Subsonic::FActionHandle& InHandle, UAudioComponent& AudioComponent) const
-{
-	AudioComponent.SetAttenuationSettings(Attenuation);
-}
+	void FSubsonicEventAction_AudioComponentModifier_SetConcurrency::Execute(UAudioComponent& AudioComponent) const
+	{
+		AudioComponent.ConcurrencySet = Concurrency;
+	}
 
-void FSubsonicEventAction_AudioComponentModifier_SetConcurrency::Execute(const UE::Subsonic::FActionHandle& InHandle, UAudioComponent& AudioComponent) const
-{
-	AudioComponent.ConcurrencySet = Concurrency;
-}
+	void FSubsonicEventAction_AudioComponentModifier_SetModulationRouting::Execute(UAudioComponent& AudioComponent) const
+	{
+		TSet<USoundModulatorBase*> ModulatorSet;
+		Algo::Transform(Modulators, ModulatorSet, [](const TObjectPtr<USoundModulatorBase>& Modulator) { return Modulator.Get(); });
+		AudioComponent.SetModulationRouting(ModulatorSet, Destination, RoutingMethod);
+	}
 
-void FSubsonicEventAction_AudioComponentModifier_SetModulationRouting::Execute(const UE::Subsonic::FActionHandle& InHandle, UAudioComponent& AudioComponent) const
-{
-	TSet<USoundModulatorBase*> ModulatorSet;
-	Algo::Transform(Modulators, ModulatorSet, [](const TObjectPtr<USoundModulatorBase>& Modulator) { return Modulator.Get(); });
-	AudioComponent.SetModulationRouting(ModulatorSet, Destination, RoutingMethod);
-}
+	void FSubsonicEventAction_AudioComponentModifier_SetSound::Execute(UAudioComponent& AudioComponent) const
+	{
+		AudioComponent.SetSound(Sound);
+	}
 
-void FSubsonicEventAction_AudioComponentModifier_SetSound::Execute(const UE::Subsonic::FActionHandle& InHandle, UAudioComponent& AudioComponent) const
-{
-	AudioComponent.SetSound(Sound);
-}
-
-void FSubsonicEventAction_AudioComponentModifier_Stop::Execute(const UE::Subsonic::FActionHandle& InHandle, UAudioComponent& AudioComponent) const
-{
-	AudioComponent.Stop();
-}
+	void FSubsonicEventAction_AudioComponentModifier_Stop::Execute(UAudioComponent& AudioComponent) const
+	{
+		AudioComponent.Stop();
+	}
+} // namespace UE::Subsonic

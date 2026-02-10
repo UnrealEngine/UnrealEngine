@@ -7,15 +7,19 @@
 class UAudioComponent;
 class USoundBase;
 
-class FSubsonicEventInstanceImpl
+
+namespace UE::Subsonic
 {
-public:
-	FSubsonicEventInstanceImpl();
+	class FSubsonicEventInstanceImpl
+	{
+	public:
+		FSubsonicEventInstanceImpl();
 
-	void PlaySound(const UObject* WorldContextObject, USoundBase* Sound);
+		void PlaySound(const UObject* WorldContextObject, USoundBase* Sound);
 
-	void Stop();
+		void Stop();
 
-private:
-	TArray<TWeakObjectPtr<UAudioComponent>> AudioComponents;
-};
+	private:
+		TArray<TWeakObjectPtr<UAudioComponent>> AudioComponents;
+	};
+} // namespace UE::Subsonic

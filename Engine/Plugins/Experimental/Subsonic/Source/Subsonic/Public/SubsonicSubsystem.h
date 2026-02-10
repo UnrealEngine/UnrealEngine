@@ -3,7 +3,9 @@
 #pragma once
 
 #include "GameplayTagContainer.h"
+#include "SubsonicEventCollection.h"
 #include "SubsonicEventSystemInterface.h"
+#include "SubsonicExecutor.h"
 #include "SubsonicTypes.h"
 #include "Subsystems/EngineSubsystem.h"
 
@@ -11,51 +13,56 @@
 
 #define UE_API SUBSONIC_API
 
-class FSubsonicEventInstanceImpl;
-class FSubsonicSubsystemImpl;
-class USubsonicTempDataAsset;
-class USubsonicEventCollection;
 
-/**
- * Interface to the Subsonic plugin.
- */
-UCLASS(MinimalAPI, BlueprintType)
-class USubsonicSubsystem final : public UEngineSubsystem
+namespace UE::Subsonic
 {
-	GENERATED_BODY()
+	// Forward Declarations
+	class FSubsonicEventInstanceImpl;
+	class USubsonicEventCollection;
 
-public:
-	//~ Begin USubsystem interface
-	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	UE_API virtual void Deinitialize() override;
-	//~ End USubsystem interface
+	namespace SubsystemPrivate
+	{
+		class FSubsonicSubsystemImpl;
+	} // namespace SubsystemPrivate
 
-	UFUNCTION(BlueprintCallable, Category = "Subsonic")
-	UE_API void RegisterHandlers(USubsonicTempDataAsset* Handlers);
+	/**
+	 * Interface to the Subsonic plugin.
+	 */
+	UCLASS(MinimalAPI, BlueprintType)
+	class USubsonicSubsystem final : public UEngineSubsystem
+	{
+		GENERATED_BODY()
 
-	UFUNCTION(BlueprintCallable, Category = "Subsonic", meta=(WorldContext="WorldContextObject"))
-	UE_API FSubsonicEventInstance PlayEvent(const UObject* WorldContextObject, const FName EventName);
+	public:
+		//~ Begin USubsystem interface
+		UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+		UE_API virtual void Deinitialize() override;
+		//~ End USubsystem interface
 
-	UFUNCTION(BlueprintCallable, Category = "Subsonic")
-	UE_API void StopEvent(FSubsonicEventInstance EventInstance);
+		UFUNCTION(BlueprintCallable, Category = "Subsonic", meta = (DisplayName = "Create Executor", WorldContext = "WorldContextObject"))
+		UE_API UPARAM(DisplayName = "Executor") USubsonicEventCollectionExecutor* CreateExecutorBP(UObject* WorldContextObject, const USubsonicEventCollection* Collection);
 
-	UE_API void RegisterEventSystem(TScriptInterface<ISubsonicEventSystemInterface> Client);
-	UE_API void RegisterCollection(const UE::Subsonic::FCollectionHandle& InHandle);
+		UFUNCTION(BlueprintCallable, Category = "Subsonic", meta = (DisplayName = "Execute Event"))
+		UE_API void ExecuteEventBP(const USubsonicEventCollectionExecutor* Executor, FGameplayTag Event);
 
-	UE_API void UnregisterEventSystem(TScriptInterface<ISubsonicEventSystemInterface> Client);
-	UE_API void UnregisterCollection(const UE::Subsonic::FCollectionHandle& InHandle);
+	private:
+		friend struct FSubsonicExecutor;
+		friend struct FSubsonicEventCollectionDefinition;
+		friend class USubsonicEventSubscriberBase;
 
-	UFUNCTION(BlueprintCallable, Category = "Subsonic", meta = (WorldContext = "WorldContextObject"))
-	UE_API UPARAM(DisplayName = "Executor") FSubsonicEventCollectionExecutor CreateExecutor(const UObject* WorldContextObject, const USubsonicEventCollection* Collection);
+		UE_INTERNAL void OnCollectionRegistered(const FCollectionHandle& InHandle);
+		UE_INTERNAL void OnCollectionUnregistered(const FCollectionHandle& InHandle);
 
-	UFUNCTION(BlueprintCallable, Category = "Subsonic")
-	UE_API void ExecuteEvent(const FSubsonicEventCollectionExecutor& Executor, FGameplayTag Event);
+		UE_INTERNAL void OnEventPreExecute(const FSubsonicExecutor& Executor, const FEventHandle& InEventHandle);
+		UE_INTERNAL void OnEventPostExecute(const FSubsonicExecutor& Executor, const FEventHandle& InEventHandle);
 
-private:
-	TPimplPtr<FSubsonicSubsystemImpl> Impl;
+		UE_INTERNAL void OnEventSubscriberRegistered(TScriptInterface<ISubsonicEventSubscriberInterface> Subscriber);
+		UE_INTERNAL void OnEventSubscriberUnregistered(TScriptInterface<ISubsonicEventSubscriberInterface> Subscriber);
 
-	UPROPERTY()
-	TArray<TScriptInterface<ISubsonicEventSystemInterface>> EventSystems;
-};
+		UE_INTERNAL void OnExecutorRegistered(const FSubsonicExecutor& InExecutor);
+		UE_INTERNAL void OnExecutorUnregistered(const FSubsonicExecutor& InExecutor);
 
+		TPimplPtr<SubsystemPrivate::FSubsonicSubsystemImpl> Impl;
+	};
+} // namespace UE::Subsonic
 #undef UE_API

@@ -5,7 +5,7 @@
 #include "GameplayTagContainer.h"
 #include "NativeGameplayTags.h"
 #include "StructUtils/InstancedStruct.h"
-#include "SubsonicHandles.h"
+#include "SubsonicExecutor.h"
 #include "UObject/NameTypes.h"
 
 #include "SubsonicEventCollection.generated.h"
@@ -19,81 +19,168 @@ namespace UE::Subsonic
 
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicEventCorePlay)
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicEventCoreStop)
+
+	USTRUCT(MinimalAPI, BlueprintType, meta = (Abstract, Hidden))
+	struct FSubsonicEventActionBase
+	{
+		GENERATED_BODY()
+
+		virtual ~FSubsonicEventActionBase() = default;
+
+	protected:
+		virtual void Execute(const FSubsonicExecutor& InExecutor, const FActionHandle& InHandle) const { }
+
+		friend struct FSubsonicEvent;
+	};
+
+	USTRUCT(MinimalAPI, BlueprintType)
+	struct FSubsonicEvent
+	{
+		GENERATED_BODY()
+
+		virtual ~FSubsonicEvent() = default;
+
+	private:
+		friend struct FSubsonicExecutor;
+
+		// Called by executor, iterates through all actions on the given event definition.
+		// Asserts if the provided executor and handle have mismatched collection contexts.
+		UE_INTERNAL void Execute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle) const;
+
+	public:
+		UPROPERTY(EditAnywhere, Category = "Subsonic")
+		TArray<TInstancedStruct<FSubsonicEventActionBase>> Actions;
+	};
+
+
+	USTRUCT(MinimalAPI, BlueprintType)
+	struct FSubsonicEventCollectionDefinition final
+	{
+		GENERATED_BODY()
+
+		// Generates empty, invalid event collection. Required to be public
+		// to support UObject reflection. To produce a valid definition natively
+		// without UObject support, call static Create function below.
+		FSubsonicEventCollectionDefinition() = default;
+
+		FSubsonicEventCollectionDefinition(FSubsonicEventCollectionDefinition&& Definition);
+		FSubsonicEventCollectionDefinition(const FSubsonicEventCollectionDefinition& Definition) = delete;
+
+		FSubsonicEventCollectionDefinition& operator =(FSubsonicEventCollectionDefinition&& Definition);
+		FSubsonicEventCollectionDefinition& operator =(const FSubsonicEventCollectionDefinition& Definition) = delete;
+
+		~FSubsonicEventCollectionDefinition();
+
+		// Create a collection definition with a valid transient Id for tracking
+		// within the Subsonic System. Used to create and register definitions
+		// outside of UObject reflection.
+		static FSubsonicEventCollectionDefinition Create(FName Name, TMap<FGameplayTag, FSubsonicEvent> InEvents);
+
+		UE_API bool IsValid() const;
+		UE_API uint32 GetCollectionId() const;
+		UE_API const TMap<FGameplayTag, FSubsonicEvent>& GetEvents() const;
+
+		// Returns Id of invalid (default constructed or unregistered/reset collection).
+		UE_API static uint32 GetInvalidId();
+
+	private:
+		// Register's the given collection with the Subsonic Subsystem.
+		UE_INTERNAL void Register(const FCollectionHandle& InHandle);
+
+		// Unregisters collection, leaving it in clear, invalid state.
+		UE_INTERNAL void Unregister();
+
+		// Unique Collection Id assigned post
+		// initialization of struct properties
+		// or via static initializer
+		// Independent from UObject identifier to
+		// allow for transient construction without
+		// having to utilize UObject wrapper.
+		uint32 CollectionId = INDEX_NONE;
+
+		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Subsonic", meta = (AllowPrivateAccess))
+		TMap<FGameplayTag, FSubsonicEvent> Events;
+
+		friend class USubsonicEventCollection;
+
+		void AssignId();
+	};
+
+	UCLASS(MinimalAPI, BlueprintType)
+	class USubsonicEventCollection final : public UObject
+	{
+		GENERATED_BODY()
+
+	public:
+		const FSubsonicEventCollectionDefinition& GetDefinition() const
+		{
+			return CollectionDefinition;
+		}
+
+		FCollectionHandle GetHandle() const
+		{
+	#if WITH_EDITORONLY_DATA
+			FName CollectionName;
+			if (const UPackage* CollectionPackage = GetPackage())
+			{
+				const FTopLevelAssetPath AssetPath(CollectionPackage);
+				CollectionName = AssetPath.GetPackageName();
+			}
+	#endif // WITH_EDITORONLY_DATA
+
+			return FCollectionHandle
+			{
+	#if WITH_EDITORONLY_DATA
+				.CollectionName = CollectionName,
+	#endif // WITH_EDITORONLY_DATA
+				.CollectionId = CollectionDefinition.GetCollectionId(),
+			};
+		}
+
+		void SetDefinition(FSubsonicEventCollectionDefinition Definition)
+		{
+			Definition.AssignId();
+			CollectionDefinition = MoveTemp(Definition);
+		}
+
+	private:
+		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (ShowOnlyInnerProperties))
+		FSubsonicEventCollectionDefinition CollectionDefinition;
+
+		virtual void PostInitProperties() override;
+		virtual void PostLoad() override;
+		virtual void BeginDestroy() override;
+	};
+
+	// Executor handle for a Subsonic Event Collection.
+	UCLASS(MinimalAPI, BlueprintType)
+	class USubsonicEventCollectionExecutor final : public UObject
+	{
+		GENERATED_BODY()
+
+	public:
+		const USubsonicEventCollection* GetCollection() const;
+		const USubsonicEventCollection& GetCollectionChecked() const;
+		const FSubsonicExecutor& GetExecutor() const;
+		bool IsValid() const;
+
+		virtual void BeginDestroy() override;
+
+	private:
+		UPROPERTY(Transient, BlueprintReadOnly, Category = "Subsonic", meta = (AllowPrivateAccess))
+		TObjectPtr<const USubsonicEventCollection> Collection;
+
+		FSubsonicExecutor Executor = FSubsonicExecutor::GetInvalid();
+
+		friend class USubsonicSubsystem;
+	};
 } // namespace UE::Subsonic
 
-
-USTRUCT(MinimalAPI, BlueprintType, meta = (Abstract, Hidden))
-struct FSubsonicEventActionBase
+// Required to be in global namespace still for UHT compatibility with namespaced Unreal reflected types
+template <>
+struct TStructOpsTypeTraits<UE::Subsonic::FSubsonicEventCollectionDefinition>
+	: public TStructOpsTypeTraitsBase2<UE::Subsonic::FSubsonicEventCollectionDefinition>
 {
-	GENERATED_BODY()
-
-	virtual ~FSubsonicEventActionBase() = default;
-
-	virtual void Execute(const UE::Subsonic::FActionHandle& InHandle) const { }
-};
-
-USTRUCT(MinimalAPI, BlueprintType)
-struct FSubsonicEvent
-{
-	GENERATED_BODY()
-
-	virtual ~FSubsonicEvent() = default;
-
-	void Execute(const UE::Subsonic::FEventHandle& InHandle) const;
-
-	UPROPERTY(EditAnywhere, Category = "Subsonic")
-	TArray<TInstancedStruct<FSubsonicEventActionBase>> Actions;
-};
-
-USTRUCT(MinimalAPI, BlueprintType)
-struct FSubsonicEventCollectionDefinition
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(EditAnywhere, Category = "Subsonic")
-	TMap<FGameplayTag, FSubsonicEvent> Events;
-};
-
-
-UCLASS(MinimalAPI, BlueprintType)
-class USubsonicEventCollection final : public UObject
-{
-	GENERATED_BODY()
-
-public:
-	UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (ShowOnlyInnerProperties))
-	FSubsonicEventCollectionDefinition CollectionData;
-
-	UE::Subsonic::FCollectionHandle GetHandle(const FSubsonicEventCollectionExecutor& Executor) const;
-
-	virtual void PostLoad() override;
-	virtual void BeginDestroy() override;
-};
-
-USTRUCT(MinimalAPI, BlueprintType)
-struct FSubsonicEventCollectionExecutor final
-{
-	GENERATED_BODY()
-
-private:
-	static uint32 MaxExecutorId;
-
-public:
-	FSubsonicEventCollectionExecutor() = default;
-	FSubsonicEventCollectionExecutor(const USubsonicEventCollection* InCollection, Audio::FDeviceId InDeviceId);
-
-	Audio::FDeviceId GetDeviceId() const;
-	const USubsonicEventCollection* GetCollection() const;
-	const USubsonicEventCollection& GetCollectionChecked() const;
-	uint32 GetExecutorId() const;
-	bool IsValid() const;
-
-private:
-	UPROPERTY(BlueprintReadOnly, Category = "Subsonic", meta = (AllowPrivateAccess))
-	TObjectPtr<const USubsonicEventCollection> Collection;
-
-	Audio::FDeviceId DeviceId = INDEX_NONE;
-	uint32 ExecutorId = INDEX_NONE;
+	enum { WithCopy = false };
 };
 #undef UE_API // SUBSONIC_API

@@ -2,25 +2,31 @@
 #pragma once
 
 #include "UObject/Interface.h"
-#include "SubsonicHandles.h"
+#include "SubsonicExecutor.h"
 
 #include "SubsonicEventSystemInterface.generated.h"
 
-// Interface for all subscribers that respond to Subsonic events.
-UINTERFACE(MinimalAPI, BlueprintType, meta = (DisplayName = "Subsonic Event System Interface", CannotImplementInterfaceInBlueprint))
-class USubsonicEventSystemInterface : public UInterface
+namespace UE::Subsonic
 {
-	GENERATED_BODY()
-};
+	// Interface for all subscribers that respond to Subsonic events.
+	UINTERFACE(MinimalAPI, BlueprintType, meta = (DisplayName = "Subsonic Event Subscriber Interface", CannotImplementInterfaceInBlueprint))
+	class USubsonicEventSubscriberInterface : public UInterface
+	{
+		GENERATED_BODY()
+	};
 
-class ISubsonicEventSystemInterface : public IInterface
-{
-	GENERATED_BODY()
+	class ISubsonicEventSubscriberInterface : public IInterface
+	{
+		GENERATED_BODY()
 
-public:
-	virtual void OnEventPreExecute(const UE::Subsonic::FEventHandle& InHandle) = 0;
-	virtual void OnEventPostExecute(const UE::Subsonic::FEventHandle& InHandle) = 0;
+	public:
+		virtual void OnCollectionRegistered(const FCollectionHandle& InCollection) { }
+		virtual void OnCollectionUnregistered(const FCollectionHandle& InCollection) { }
 
-	virtual void OnCollectionRegistered(const UE::Subsonic::FCollectionHandle& InEvent) = 0;
-	virtual void OnCollectionUnregistered(const UE::Subsonic::FCollectionHandle& InEvent) = 0;
-};
+		virtual void OnEventPreExecute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle) { }
+		virtual void OnEventPostExecute(const FSubsonicExecutor& InExecutor, const FEventHandle& InHandle) { }
+
+		virtual void OnExecutorRegistered(const FSubsonicExecutor& InExecutor) { }
+		virtual void OnExecutorUnregistered(const FSubsonicExecutor& InExecutor) { }
+	};
+} // namespace UE::Subsonic
