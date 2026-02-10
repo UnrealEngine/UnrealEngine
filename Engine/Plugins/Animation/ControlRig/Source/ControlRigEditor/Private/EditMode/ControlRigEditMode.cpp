@@ -615,6 +615,8 @@ void FControlRigEditMode::Exit()
 			{
 				InteractiveToolsContext->OnBuildViewportInteractions().Remove(BuildViewportInteractionsDelegate);
 				InteractiveToolsContext->OnGetUnsupportedInteractions().Remove(UnsupportedInteractionsDelegate);
+				BuildViewportInteractionsDelegate.Reset();
+				UnsupportedInteractionsDelegate.Reset();
 			}
 		}
 	}
