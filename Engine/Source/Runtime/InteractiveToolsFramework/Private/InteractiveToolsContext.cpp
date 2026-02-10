@@ -4,6 +4,7 @@
 #include "InteractiveToolsContext.h"
 #include "ToolTargetManager.h"
 #include "ContextObjectStore.h"
+#include "ToolGroupManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InteractiveToolsContext)
 
@@ -13,6 +14,7 @@ UInteractiveToolsContext::UInteractiveToolsContext()
 	ToolManager = nullptr;
 	GizmoManager = nullptr;
 	TargetManager = nullptr;
+	ToolGroupManager = nullptr;
 	ContextObjectStore = nullptr;
 	ToolManagerClass = UInteractiveToolManager::StaticClass();
 
@@ -70,6 +72,17 @@ UInteractiveToolsContext::UInteractiveToolsContext()
 	{
 		ContextStoreIn->Shutdown();
 	});
+
+	SetCreateToolGroupManagerFunc(  [](const FContextInitInfo& ContextInfo)
+	{
+		UToolGroupManager* NewToolGroupManager = NewObject<UToolGroupManager>(ContextInfo.ToolsContext);
+		return NewToolGroupManager;
+	});
+
+	SetShutdownToolGroupManagerFunc( [] (UToolGroupManager* ToolGroupManagerIn)
+	{
+		ToolGroupManagerIn->Shutdown();	
+	});
 }
 
 
@@ -94,6 +107,11 @@ void UInteractiveToolsContext::SetCreateContextStoreFunc(TUniqueFunction<UContex
 	CreateContextStoreFunc = MoveTemp(Func);
 }
 
+void UInteractiveToolsContext::SetCreateToolGroupManagerFunc(TUniqueFunction<UToolGroupManager*(const FContextInitInfo&)> Func)
+{
+	CreateToolGroupManagerFunc = MoveTemp(Func);
+}
+
 
 void UInteractiveToolsContext::SetShutdownInputRouterFunc(TUniqueFunction<void(UInputRouter*)> Func)
 {
@@ -116,6 +134,11 @@ void UInteractiveToolsContext::SetShutdownContextStoreFunc(TUniqueFunction<void(
 	ShutdownContextStoreFunc = MoveTemp(Func);
 }
 
+void UInteractiveToolsContext::SetShutdownToolGroupManagerFunc(TUniqueFunction<void(UToolGroupManager*)> Func)
+{
+	ShutdownToolGroupManagerFunc = MoveTemp(Func);
+}
+
 
 void UInteractiveToolsContext::Initialize(IToolsContextQueriesAPI* QueriesAPI, IToolsContextTransactionsAPI* TransactionsAPI)
 {
@@ -132,11 +155,15 @@ void UInteractiveToolsContext::Initialize(IToolsContextQueriesAPI* QueriesAPI, I
 	ToolManager = CreateToolManagerFunc(InitInfo);
 	TargetManager = CreateToolTargetManagerFunc(InitInfo);
 	GizmoManager = CreateGizmoManagerFunc(InitInfo);
+	ToolGroupManager = CreateToolGroupManagerFunc(InitInfo);
 }
 
 
 void UInteractiveToolsContext::Shutdown()
 {
+	ShutdownToolGroupManagerFunc(ToolGroupManager);
+	ToolGroupManager = nullptr;
+	
 	ShutdownInputRouterFunc(InputRouter);
 	InputRouter = nullptr;
 
