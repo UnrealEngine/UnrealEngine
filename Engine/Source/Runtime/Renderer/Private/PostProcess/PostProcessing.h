@@ -14,6 +14,7 @@ enum class EDiffuseIndirectMethod;
 class FScreenPassVS;
 class FViewInfo;
 class FVirtualShadowMapArray;
+struct FLumenSceneFrameTemporaries;
 
 namespace Nanite
 {
@@ -41,7 +42,8 @@ void AddPostProcessingPasses(
 	const Nanite::FRasterResults* NaniteRasterResults,
 	FInstanceCullingManager& InstanceCullingManager,
 	FVirtualShadowMapArray* VirtualShadowMapArray,
-	struct FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+	const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
 	const FSceneWithoutWaterTextures& SceneWithoutWaterTextures,
 	FScreenPassTexture TSRFlickeringInput,
 	FRDGTextureRef& InstancedEditorDepthTexture);

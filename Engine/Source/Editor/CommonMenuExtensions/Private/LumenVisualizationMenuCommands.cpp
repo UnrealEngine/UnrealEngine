@@ -59,8 +59,12 @@ void FLumenVisualizationMenuCommands::BuildCommandMap()
 			Record.Type = FLumenVisualizationType::Overview;
 			break;
 
-		case FLumenVisualizationData::FModeType::Standard:
-			Record.Type = FLumenVisualizationType::Standard;
+		case FLumenVisualizationData::FModeType::General:
+			Record.Type = FLumenVisualizationType::General;
+			break;
+
+		case FLumenVisualizationData::FModeType::Performance:
+			Record.Type = FLumenVisualizationType::Performance;
 			break;
 		}
 	}
@@ -71,16 +75,26 @@ void FLumenVisualizationMenuCommands::BuildVisualisationSubMenu(FMenuBuilder& Me
 	const FLumenVisualizationMenuCommands& Commands = FLumenVisualizationMenuCommands::Get();
 	if (Commands.IsPopulated())
 	{
-		Menu.BeginSection("LevelViewportLumenVisualizationMode", LOCTEXT("LumenVisualizationHeader", "Lumen Visualization Mode"));
-
-		if (Commands.AddCommandTypeToMenu(Menu, FLumenVisualizationType::Overview))
+		// Overview
 		{
-			Menu.AddMenuSeparator();
+			Menu.BeginSection("LevelViewportLumenVisualizationOverview", LOCTEXT("LumenVisualizationOverviewHeader", "Overview"));
+			Commands.AddCommandTypeToMenu(Menu, FLumenVisualizationType::Overview);
+			Menu.EndSection();
 		}
 
-		Commands.AddCommandTypeToMenu(Menu, FLumenVisualizationType::Standard);
+		// General
+		{
+			Menu.BeginSection("LevelViewportLumenVisualizationGeneral", LOCTEXT("LumenVisualizationGeneralHeader", "General"));
+			Commands.AddCommandTypeToMenu(Menu, FLumenVisualizationType::General);
+			Menu.EndSection();
+		}
 
-		Menu.EndSection();
+		// Performance
+		{
+			Menu.BeginSection("LevelViewportLumenVisualizationPerformance", LOCTEXT("LumenVisualizationPerformanceHeader", "Performance"));
+			Commands.AddCommandTypeToMenu(Menu, FLumenVisualizationType::Performance);
+			Menu.EndSection();
+		}
 	}
 }
 

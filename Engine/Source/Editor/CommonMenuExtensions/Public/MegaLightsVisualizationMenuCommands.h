@@ -26,6 +26,7 @@ public:
 	enum class EMegaLightsVisualizationType : uint8
 	{
 		Overview,
+		General,
 		LightComplexity,
 		Count
 	};

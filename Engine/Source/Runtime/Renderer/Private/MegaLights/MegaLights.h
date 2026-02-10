@@ -61,6 +61,7 @@ namespace MegaLights
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform);
 	bool ShouldCompileShadersForReferenceMode(EShaderPlatform ShaderPlatform, bool HasEditorOnlyData);
 
+	bool UseHairVoxelTraces(const FViewInfo& View);
 	bool UseFarField(const FSceneViewFamily& ViewFamily);
 
 	bool UseVolume();
@@ -75,13 +76,15 @@ namespace MegaLights
 	bool VolumeUseAsyncCompute(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
 	bool GenerateSamplesUseAsyncCompute(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
 
+	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
 	bool IsUsingLightNames(const FViewInfo& View);
 	bool IsVisualizeLightComplexityFrozen();
-	bool ShouldAddVisualizeLightComplexityPostProcessingPass(const FViewInfo& View, const FLumenSceneFrameTemporaries& LumenFrameTemporaries);
+	bool ShouldAddVisualizeLightComplexityPostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
 	FScreenPassTexture AddVisualizeLightComplexityPostProcessingPass(
 		FRDGBuilder& GraphBuilder,
 		const FViewInfo& View,
-		const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+		int32 ViewIndex,
+		const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
 		FScreenPassTexture InputSceneColor,
 		FScreenPassRenderTarget OverrideOutput);
 	bool IsVisualizeRaysEnabled();

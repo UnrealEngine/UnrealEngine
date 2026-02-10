@@ -10,17 +10,24 @@ public:
 	enum class EModeType : uint8
 	{
 		Overview,
+		General,
 		LightComplexity
 	};
 
 	enum class EModeID : int32
 	{
-		Invalid = -1,
+		Invalid = 0,
 		Overview,
+		ShadowCasters,
+		ShadowCasterQuality,
 		LightComplexity_Opaque,
 		LightComplexity_HairStrands,
 		LightComplexity_Volume,
-		LightComplexity_TranslucencyLightingVolume
+		LightComplexity_TranslucencyLightingVolume,
+
+		// Which modes should map to r.MegaLights.Visualize
+		MinVisualizeMode = Overview,
+		MaxVisualizeMode = ShadowCasterQuality,
 	};
 
 	/** Describes a single available visualization mode. */

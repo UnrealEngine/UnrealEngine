@@ -9,13 +9,13 @@
 #include "Math/IntPoint.h"
 #include "LumenReflections.h"
 #include "ShaderPrintParameters.h"
+#include "StochasticLighting/StochasticLightingVisualize.h"
 
 class FScene;
 class FSceneTextureParameters;
 class FViewInfo;
 class FLumenCardTracingParameters;
 class FLumenIndirectTracingParameters;
-
 struct FLumenSceneFrameTemporaries;
 
 // r.Lumen.Visualize.Mode
@@ -35,15 +35,8 @@ struct FLumenSceneFrameTemporaries;
 
 namespace LumenVisualize
 {
-	BEGIN_SHADER_PARAMETER_STRUCT(FTonemappingParameters, )
-		SHADER_PARAMETER(int32, Tonemap)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, ColorGradingLUT)
-		SHADER_PARAMETER_SAMPLER(SamplerState, ColorGradingLUTSampler)
-	END_SHADER_PARAMETER_STRUCT()
-
 	BEGIN_SHADER_PARAMETER_STRUCT(FSceneParameters, )
-		SHADER_PARAMETER_STRUCT_INCLUDE(LumenVisualize::FTonemappingParameters, TonemappingParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(StochasticLightingVisualize::FTonemappingParameters, TonemappingParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
 		SHADER_PARAMETER(FIntPoint, InputViewSize)
 		SHADER_PARAMETER(FIntPoint, InputViewOffset)
@@ -59,9 +52,6 @@ namespace LumenVisualize
 		SHADER_PARAMETER(uint32, MaxRefractionBounces)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, MeshCardsIndexToCardSharingIdBuffer)
 	END_SHADER_PARAMETER_STRUCT()
-
-	constexpr int32 NumOverviewTilesPerRow = 3;
-	constexpr int32 OverviewTileMargin = 4;
 
 	void VisualizeHardwareRayTracing(
 		FRDGBuilder& GraphBuilder,
@@ -92,13 +82,10 @@ struct FVisualizeLumenSceneInputs
 	// [Required] The scene depth
 	FScreenPassTexture SceneDepth;
 
-	FRDGTextureRef ColorGradingTexture = nullptr;
-	FRDGBufferRef EyeAdaptationBuffer = nullptr;
-
 	// [Required] Used when scene textures are required by the material.
 	FSceneTextureShaderParameters SceneTextures;
 };
 
-extern FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod, EReflectionsMethod ReflectionsMethod, const FVisualizeLumenSceneInputs& Inputs, FLumenSceneFrameTemporaries& FrameTemporaries);
+extern FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod, EReflectionsMethod ReflectionsMethod, const FVisualizeLumenSceneInputs& Inputs, const FLumenSceneFrameTemporaries& FrameTemporaries);
 
 extern int32 GetLumenVisualizeMode(const FViewInfo& View);

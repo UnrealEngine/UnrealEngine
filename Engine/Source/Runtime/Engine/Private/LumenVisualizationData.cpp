@@ -41,7 +41,7 @@ void FLumenVisualizationData::Initialize()
 			TEXT("LumenScene"),
 			LOCTEXT("LumenScene", "Lumen Scene"),
 			LOCTEXT("LumenSceneDesc", "Visualizes Lumen scene representation in a highest possible quality and view distance"),
-			FModeType::Standard,
+			FModeType::General,
 			LUMEN_VISUALIZE_LUMEN_SCENE,
 			true);
 
@@ -49,7 +49,7 @@ void FLumenVisualizationData::Initialize()
 			TEXT("GeometryNormals"),
 			LOCTEXT("GeometryNormals", "Geometry Normals"),
 			LOCTEXT("GeometryNormalsDesc", "Visualizes Geometry Normals with current Lumen settings."),
-			FModeType::Standard,
+			FModeType::General,
 			LUMEN_VISUALIZE_MODE_GEOMETRY_NORMALS,
 			true);
 
@@ -57,7 +57,7 @@ void FLumenVisualizationData::Initialize()
 			TEXT("ReflectionView"),
 			LOCTEXT("ReflectionView", "Reflection View"),
 			LOCTEXT("ReflectionViewDesc", "Visualizes Lumen scene representation with current reflection settings"),
-			FModeType::Standard,
+			FModeType::General,
 			LUMEN_VISUALIZE_REFLECTION_VIEW, 
 			true);
 
@@ -65,7 +65,7 @@ void FLumenVisualizationData::Initialize()
 			TEXT("SurfaceCache"),
 			LOCTEXT("SurfaceCache", "Surface Cache"),
 			LOCTEXT("SurfaceCacheDesc", "Visualizes Lumen Surface Cache. Pink - missing surface cache coverage. Yellow - culled meshes."),
-			FModeType::Standard,
+			FModeType::General,
 			LUMEN_VISUALIZE_SURFACE_CACHE,
 			true);
 
@@ -73,7 +73,7 @@ void FLumenVisualizationData::Initialize()
 			TEXT("DedicatedReflectionRays"),
 			LOCTEXT("DedicatedReflectionRays", "Dedicated Reflection Rays"),
 			LOCTEXT("DedicatedReflectionRaysDesc", "Visualizes pixels which require dedicated Lumen reflection rays (pass MaxRoughnessToTrace or MaxRoughnessToTraceForFoliage treshold). Green - foliage. Red - other."),
-			FModeType::Standard,
+			FModeType::Performance,
 			LUMEN_VISUALIZE_DEDICATED_REFLECTION_RAYS,
 			true);
 

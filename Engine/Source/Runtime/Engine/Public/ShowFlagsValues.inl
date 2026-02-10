@@ -464,6 +464,8 @@ SHOWFLAG_ALWAYS_ACCESSIBLE(MegaLightsScreenTraces, SFG_MegaLights, NSLOCTEXT("Un
 SHOWFLAG_ALWAYS_ACCESSIBLE(MegaLightsWorldSpaceTraces, SFG_MegaLights, NSLOCTEXT("UnrealEd", "MegaLightsWorldSpaceTracesSF", "World Space Traces"))
 /** Use far field traces in MegaLights */
 SHOWFLAG_ALWAYS_ACCESSIBLE(MegaLightsFarFieldTraces, SFG_MegaLights, NSLOCTEXT("UnrealEd", "MegaLightsFarFieldTracesSF", "Far Field Traces"))
+/** Use strand hair voxel traces in MegaLights */
+SHOWFLAG_ALWAYS_ACCESSIBLE(MegaLightsHairVoxelTraces, SFG_MegaLights, NSLOCTEXT("UnrealEd", "MegaLightsHairVoxelTracesSF", "Hair Voxel Traces"))
 
 /** Draw Nanite meshes */
 SHOWFLAG_ALWAYS_ACCESSIBLE(NaniteMeshes, SFG_Nanite, NSLOCTEXT("UnrealEd", "NaniteMeshesSF", "Meshes"))

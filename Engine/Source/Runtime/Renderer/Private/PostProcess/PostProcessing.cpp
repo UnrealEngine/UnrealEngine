@@ -68,6 +68,7 @@
 #include "TemporalUpscaler.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "Lumen/LumenVisualize.h"
+#include "MegaLights/MegaLightsVisualize.h"
 #include "MegaLights/MegaLights.h"
 #include "RectLightTextureManager.h"
 #include "IESTextureManager.h"
@@ -358,7 +359,8 @@ void AddPostProcessingPasses(
 	const Nanite::FRasterResults* NaniteRasterResults,
 	FInstanceCullingManager& InstanceCullingManager,
 	FVirtualShadowMapArray* VirtualShadowMapArray, 
-	FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+	const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
 	const FSceneWithoutWaterTextures& SceneWithoutWaterTextures,
 	FScreenPassTexture TSRFlickeringInput,
 	FRDGTextureRef& InstancedEditorDepthTexture)
@@ -450,13 +452,14 @@ void AddPostProcessingPasses(
 		SMAA,
 		PostProcessMaterialAfterTonemapping,
 		VisualizeLumenScene,
+		VisualizeMegaLights,
+		VisualizeMegaLightsComplexity,
 		VisualizeDepthOfField,
 		VisualizeStationaryLightOverlap,
 		VisualizeLightCulling,
 		VisualizePostProcessStack,
 		VisualizeSubstrate,
 		VisualizeLightGrid,
-		VisualizeMegaLightsLightComplexity,
 		VisualizeSkyAtmosphere,
 		VisualizeSkyLightIlluminanceMeter,
 		VisualizeLightFunctionAtlas,
@@ -513,13 +516,14 @@ void AddPostProcessingPasses(
 		TEXT("SMAA"),
 		TEXT("PostProcessMaterial (SceneColorAfterTonemapping)"),
 		TEXT("VisualizeLumenScene"),
+		TEXT("VisualizeMegaLights"),
+		TEXT("VisualizeMegaLightsComplexity"),
 		TEXT("VisualizeDepthOfField"),
 		TEXT("VisualizeStationaryLightOverlap"),
 		TEXT("VisualizeLightCulling"),
 		TEXT("VisualizePostProcessStack"),
 		TEXT("VisualizeSubstrate"),
 		TEXT("VisualizeLightGrid"),
-		TEXT("VisualizeMegaLightsLightComplexity"),
 		TEXT("VisualizeSkyAtmosphere"),
 		TEXT("VisualizeSkyLightIlluminanceMeter"),
 		TEXT("VisualizeLightFunctionAtlas"),
@@ -562,9 +566,10 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizePostProcessStack, false);
 #endif
 	PassSequence.SetEnabled(EPass::VisualizeLumenScene, LumenVisualizeMode >= 0 && LumenVisualizeMode != VISUALIZE_MODE_OVERVIEW && LumenVisualizeMode != VISUALIZE_MODE_PERFORMANCE_OVERVIEW && bPostProcessingEnabled && !EngineShowFlags.PathTracing);
+	PassSequence.SetEnabled(EPass::VisualizeMegaLights, MegaLights::ShouldAddVisualizePostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries));
+	PassSequence.SetEnabled(EPass::VisualizeMegaLightsComplexity, MegaLights::ShouldAddVisualizeLightComplexityPostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries));
 	PassSequence.SetEnabled(EPass::VisualizeSubstrate, Substrate::ShouldRenderSubstrateDebugPasses(View));
 	PassSequence.SetEnabled(EPass::VisualizeLightGrid, View.Family && ShouldVisualizeLightGrid(View.Family->GetShaderPlatform()));
-	PassSequence.SetEnabled(EPass::VisualizeMegaLightsLightComplexity, MegaLights::ShouldAddVisualizeLightComplexityPostProcessingPass(View, LumenFrameTemporaries));
 
 #if WITH_EDITOR
 	PassSequence.SetEnabled(EPass::VisualizeSkyAtmosphere, GIsEditor && Scene && View.Family && View.Family->EngineShowFlags.VisualizeSkyAtmosphere && ShouldRenderSkyAtmosphereDebugPasses(Scene, View.Family->EngineShowFlags));
@@ -1612,8 +1617,6 @@ void AddPostProcessingPasses(
 			PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLumenScene, PassInputs.OverrideOutput);
 			PassInputs.SceneColor = SceneColor;
 			PassInputs.SceneDepth = SceneDepth;
-			PassInputs.ColorGradingTexture = TryRegisterExternalTexture(GraphBuilder, View.GetTonemappingLUT());
-			PassInputs.EyeAdaptationBuffer = GetEyeAdaptationBuffer(GraphBuilder, View);
 			PassInputs.SceneTextures.SceneTextures = Inputs.SceneTextures;
 
 			SceneColor = AddVisualizeLumenScenePass(GraphBuilder, View, DiffuseIndirectMethod, ReflectionsMethod, PassInputs, LumenFrameTemporaries);
@@ -1769,11 +1772,18 @@ void AddPostProcessingPasses(
 		SceneColor = AddVisualizeLightGridPass(GraphBuilder, View, OverrideOutput.IsValid() ? OverrideOutput : SceneColor, SceneDepth);
 	}
 
-	if (PassSequence.IsEnabled(EPass::VisualizeMegaLightsLightComplexity))
+	if (PassSequence.IsEnabled(EPass::VisualizeMegaLights))
 	{
 		FScreenPassRenderTarget OverrideOutput;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeMegaLightsLightComplexity, OverrideOutput);
-		SceneColor = MegaLights::AddVisualizeLightComplexityPostProcessingPass(GraphBuilder, View, LumenFrameTemporaries, SceneColor, OverrideOutput);
+		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeMegaLights, OverrideOutput);
+		SceneColor = MegaLights::AddVisualizePass(GraphBuilder, View, ViewIndex, SceneColor, SceneDepth, OverrideOutput, MegaLightsFrameTemporaries);
+	}
+
+	if (PassSequence.IsEnabled(EPass::VisualizeMegaLightsComplexity))
+	{
+		FScreenPassRenderTarget OverrideOutput;
+		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeMegaLightsComplexity, OverrideOutput);
+		SceneColor = MegaLights::AddVisualizeLightComplexityPostProcessingPass(GraphBuilder, View, ViewIndex, MegaLightsFrameTemporaries, SceneColor, OverrideOutput);
 	}
 
 #if WITH_EDITOR
@@ -1965,8 +1975,6 @@ void AddPostProcessingPasses(
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLumenSceneOverview, PassInputs.OverrideOutput);
 		PassInputs.SceneColor = SceneColor;
 		PassInputs.SceneDepth = SceneDepth;
-		PassInputs.ColorGradingTexture = TryRegisterExternalTexture(GraphBuilder, View.GetTonemappingLUT());
-		PassInputs.EyeAdaptationBuffer = GetEyeAdaptationBuffer(GraphBuilder, View);
 		PassInputs.SceneTextures.SceneTextures = Inputs.SceneTextures;
 
 		SceneColor = AddVisualizeLumenScenePass(GraphBuilder, View, DiffuseIndirectMethod, ReflectionsMethod, PassInputs, LumenFrameTemporaries);

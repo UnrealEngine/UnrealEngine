@@ -6,6 +6,8 @@
 #define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
 #endif
 
+#include "../BRDF.ush"
+#include "/Engine/Private/HairShadingCommon.ush"
 #include "../DeferredShadingCommon.ush"
 #include "../Lumen/LumenPosition.ush"
 
@@ -17,7 +19,6 @@
 
 #include "../Substrate/Substrate.ush"
 #include "../Substrate/SubstrateEvaluation.ush"
-#include "../Substrate/SubstrateDeferredLighting.ush"
 #include "../Substrate/SubstrateMaterialSampling.ush"
 #include "../Substrate/SubstrateTile.ush"
 #include "../Substrate/SubstrateRead.ush"

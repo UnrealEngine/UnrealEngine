@@ -507,7 +507,7 @@ static TAutoConsoleVariable<int32> CVarMegaLightsAsyncComputeGenerateSamples(
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 extern int32 GUseTranslucencyLightingVolumes;
-extern int32 GMegaLightsDebugVisualizeLightComplexityDump;
+extern int32 GMegaLightsVisualizeLightComplexityDump;
 
 namespace MegaLights
 {
@@ -1339,7 +1339,7 @@ void FMegaLightsViewContext::SetupStageOne(
 	VisualizeLightLoopIterationsMode = MegaLights::GetVisualizeLightLoopIterationsMode();
 	VisualizeLightComplexityTarget = MegaLights::GetVisualizeLightComplexityTarget(View);
 	bVisualizeLightComplexityFrozen = MegaLights::IsVisualizeLightComplexityFrozen();
-	bVisualizeLightComplexityDump = GMegaLightsDebugVisualizeLightComplexityDump != 0;
+	bVisualizeLightComplexityDump = GMegaLightsVisualizeLightComplexityDump != 0;
 
 	if (VisualizeLightComplexityTarget == EMegaLightsDebugTarget::HairStrands)
 	{
@@ -1733,19 +1733,15 @@ void FMegaLightsViewContext::SetupStageTwo(
 {
 	if (MegaLights::ShouldShowLightSamplingCostHeatmap(View, InputType))
 	{
-		LightSamplingCostEstimate = LumenFrameTemporaries.MegaLightsLightSamplingCostEstimate.CreateSharedRT(
-			GraphBuilder, 
+		LightSamplingCostEstimate = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R16F, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			LumenFrameTemporaries.ViewExtent,
 			TEXT("MegaLights.LightComplexity.LightSamplingCostEstimate"));
 	}
 
-	{
-		MegaLightsParameters.SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
-		MegaLightsParameters.SceneTexturesStruct = SceneTextures.UniformBuffer;
-		MegaLightsParameters.HairStrands = HairStrands::BindHairStrandsViewUniformParameters(View);
-		MegaLightsParameters.LightingChannelParameters = GetSceneLightingChannelParameters(GraphBuilder, View, LightingChannelsTexture);
-	}
+	MegaLightsParameters.SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
+	MegaLightsParameters.SceneTexturesStruct = SceneTextures.UniformBuffer;
+	MegaLightsParameters.HairStrands = HairStrands::BindHairStrandsViewUniformParameters(View);
+	MegaLightsParameters.LightingChannelParameters = GetSceneLightingChannelParameters(GraphBuilder, View, LightingChannelsTexture);
 
 	const int32 TileTypeCount = Substrate::IsSubstrateEnabled() ? (int32)MegaLights::ETileType::MAX_SUBSTRATE : (int32)MegaLights::ETileType::MAX_LEGACY;
 	const int32 TileDataStride = MegaLightsParameters.TileDataStride;
@@ -2013,13 +2009,6 @@ void FMegaLightsViewState::FResources::SafeRelease()
 	}
 }
 
-struct FMegaLightsFrameTemporaries
-{
-	TArray<FMegaLightsViewContext, SceneRenderingAllocator> ViewContexts;
-	TArray<FMegaLightsViewContext, SceneRenderingAllocator> ViewContextsHairStrands;
-	TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer;
-};
-
 bool MegaLights::UseTranslucencyVolumeMarkTexture(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries)
 {
 	if (!MegaLightsFrameTemporaries)
@@ -2203,7 +2192,7 @@ void FDeferredShadingSceneRenderer::GenerateMegaLightsSamples(
 		}
 	}
 
-	GMegaLightsDebugVisualizeLightComplexityDump = 0;
+	GMegaLightsVisualizeLightComplexityDump = 0;
 }
 
 static void RenderMegaLightsViewContext(
@@ -2254,7 +2243,7 @@ static void RenderMegaLightsViewContext(
 
 void FDeferredShadingSceneRenderer::RenderMegaLights(
 	FRDGBuilder& GraphBuilder,
-	TSharedPtr<FMegaLightsFrameTemporaries> MegaLightsFrameTemporaries,
+	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
 	const FSceneTextures& SceneTextures,
 	const TArrayView<FRDGTextureRef> NaniteShadingMasks,
 	FRDGTextureRef LightingChannelsTexture)

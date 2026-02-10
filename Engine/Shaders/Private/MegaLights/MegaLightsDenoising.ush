@@ -1,0 +1,54 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+float SpatialFilterMaxDisocclusionFrames;
+float TemporalMaxFramesAccumulated;
+
+struct FSpatialFilterConfig
+{
+	float DisocclusionFactor;
+	float NormalizedDiffuseStdDev;
+	float NormalizedSpecularStdDev;
+	bool bFilterDiffuse;
+	bool bFilterSpecular;
+};
+
+FSpatialFilterConfig GetSpatialFilterConfig(
+	float NumFramesAccumulated,
+	float ShadingConfidence,
+	float CenterDiffuseStdDev,
+	float CenterSpecularStdDev,
+	float3 CenterDiffuseLighting,
+	float3 CenterSpecularLighting)
+{
+	FSpatialFilterConfig Config;
+	Config.DisocclusionFactor = 0.0;
+	Config.NormalizedDiffuseStdDev = 0.0;
+	Config.NormalizedSpecularStdDev = 0.0;
+	Config.bFilterDiffuse = false;
+	Config.bFilterSpecular = false;
+
+	// Boost spatial filter until we accumulate enough frames to be able to rely on temporal variance
+	if (TemporalMaxFramesAccumulated > 1 && SpatialFilterMaxDisocclusionFrames > 0.0 && ShadingConfidence <= 0.0)
+	{
+		Config.DisocclusionFactor = 1.0 - saturate((NumFramesAccumulated - 1.0) / SpatialFilterMaxDisocclusionFrames);
+	}
+
+	if (Config.DisocclusionFactor > 0.01)
+	{
+		Config.bFilterDiffuse = true;
+		Config.bFilterSpecular = true;
+	}
+	else if (ShadingConfidence <= 0.0)
+	{
+		Config.NormalizedDiffuseStdDev = CenterDiffuseStdDev / max(Luminance(CenterDiffuseLighting), 0.1);
+		Config.NormalizedSpecularStdDev = CenterSpecularStdDev / max(Luminance(CenterSpecularLighting), 0.1);
+
+		// Don't run any filtering if relative error isn't big enough. TSR can clean it up without adding extra blur
+		Config.bFilterDiffuse = Config.NormalizedDiffuseStdDev > 0.5;
+		Config.bFilterSpecular = Config.NormalizedSpecularStdDev > 0.5;
+	}
+
+	return Config;
+}

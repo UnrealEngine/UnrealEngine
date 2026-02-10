@@ -10,7 +10,8 @@ public:
 	enum class FModeType : uint8
 	{
 		Overview,
-		Standard
+		General,
+		Performance
 	};
 
 	/** Describes a single available visualization mode. */

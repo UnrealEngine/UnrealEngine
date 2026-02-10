@@ -954,8 +954,6 @@ struct FLumenSceneFrameTemporaries
 	FLumenSharedRT ReservoirTraceHitNormal;
 	FLumenSharedRT ReservoirWeights;
 
-	FLumenSharedRT MegaLightsLightSamplingCostEstimate;
-
 	// Optional debug data enabled with stats visualization
 	// Contains cursor point cards information
 	FRDGBufferSRVRef DebugData = nullptr;

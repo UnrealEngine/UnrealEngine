@@ -483,11 +483,15 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenVisualizeHardwareRayTracing)
 		FRayData RayData = UnpackRayData(RayDataPacked[RayIndex]);
 		uint2 TraceCoord = RayData.TraceCoord;
 		uint2 OutputScreenCoord = TraceCoord + OutputViewOffset;
-		float2 ViewportUV = (TraceCoord + 0.5f) / OutputViewSize;
+
+		// Remove sub-pixel jitter as we are rendering after TSR
+		float2 ViewportUV = (TraceCoord + 0.5f) / OutputViewSize + float2(0.5, -0.5) * View.TemporalAAJitter.xy;
 		float2 BufferUV = (ViewportUV * View.ViewRectMinAndSize.zw + View.ViewRectMinAndSize.xy) * View.BufferSizeAndInvSize.zw;
 
-		// We are rendering after TAAU, remove jitter
-		BufferUV += View.TemporalAAJitter.xy * View.ScreenPositionScaleBias.xy;
+		if (!IsInsideVisualizeRect(TraceCoord, OutputViewSize, OutputViewOffset))
+		{
+			return;
+		}
 
 		FRayDesc Ray = CreatePrimaryRay(BufferUV);
 

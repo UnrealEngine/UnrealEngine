@@ -7,6 +7,7 @@
 #include "BlueNoise.h"
 #include "MegaLightsDefinitions.h"
 #include "StochasticLighting/StochasticLighting.h"
+#include "Lumen/LumenHardwareRayTracingCommon.h"
 
 BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
@@ -103,6 +104,68 @@ ENUM_CLASS_FLAGS(EMegaLightsDebugTarget)
 // Internal functions, don't use outside of the MegaLights
 namespace MegaLights
 {
+	// Various parameters passed to MegaLights visualizations done at the end of the frame after TSR
+	BEGIN_SHADER_PARAMETER_STRUCT(FVisualizeParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, DiffuseLightingTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, SpecularLightingTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, ShadingConfidenceTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float>, LightingMomentsTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float>, NumFramesAccumulatedTexture)
+		SHADER_PARAMETER(float, TemporalMaxFramesAccumulated)
+		SHADER_PARAMETER(float, SpatialFilterMaxDisocclusionFrames)
+	END_SHADER_PARAMETER_STRUCT()
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FHairVoxelTraceParameters, )
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FHairStrandsViewUniformParameters, HairStrands)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualVoxelParameters, VirtualVoxel)
+	END_SHADER_PARAMETER_STRUCT()
+
+	void SetHairVoxelTraceParameters(const FViewInfo& View, FHairVoxelTraceParameters& PassParameters);
+
+	// Common HWRT parameters
+	BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingParameters, )
+		// Bias
+		SHADER_PARAMETER(float, RayTracingBias)
+		SHADER_PARAMETER(float, RayTracingNormalBias)
+		SHADER_PARAMETER(float, RayTracingPullbackBias)
+		SHADER_PARAMETER(float, HairNonShadowedLightMaxTraceDistance)
+
+		// Distant Screen Traces
+		SHADER_PARAMETER(float, DistantScreenTraceSlopeCompareTolerance)
+		SHADER_PARAMETER(float, DistantScreenTraceStartDistance)
+		SHADER_PARAMETER(float, DistantScreenTraceLength)
+
+		// Visualize rays
+		SHADER_PARAMETER(uint32, VisualizeRays)
+		SHADER_PARAMETER(uint32, VisualizeRaysMinIterations)
+		SHADER_PARAMETER(uint32, VisualizeRaysHeatmapMin)
+		SHADER_PARAMETER(uint32, VisualizeRaysHeatmapMax)
+
+		// FarField
+		SHADER_PARAMETER(float, NearFieldSceneRadius)
+		SHADER_PARAMETER(float, NearFieldMaxTraceDistance)
+		SHADER_PARAMETER(float, NearFieldMaxTraceDistanceDitherScale)
+		SHADER_PARAMETER(float, FarFieldBias)
+		SHADER_PARAMETER(float, FarFieldMaxTraceDistance)
+
+		// Config
+		SHADER_PARAMETER(uint32, UseFarField)
+		SHADER_PARAMETER(uint32, ForceTwoSided)
+		SHADER_PARAMETER(uint32, MaxTraversalIterations)
+		SHADER_PARAMETER(uint32, MeshSectionVisibilityTest)
+		SHADER_PARAMETER(uint32, RayTracingSceneLightingChannelAndMask)
+
+		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, FarFieldTLAS)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, RayTracingSceneMetadata)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWInstanceHitCountBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<Lumen::FHitGroupRootConstants>, HitGroupData)
+		SHADER_PARAMETER_STRUCT_REF(FLumenHardwareRayTracingUniformBufferParameters, LumenHardwareRayTracingUniformBuffer)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRayTracingUniformParameters, NaniteRayTracing)
+	END_SHADER_PARAMETER_STRUCT()
+
+	void SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRayTracingParameters& PassParameters);
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FCompactedTraceParameters, )
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelData)
@@ -235,6 +298,17 @@ namespace MegaLights
 	bool IsComplexTileType(ETileType TileType);
 	TArray<int32> GetShadingTileTypes(EMegaLightsInput InputType);
 	const TCHAR* GetTileTypeString(ETileType TileType);
+
+	enum class EMaterialMode : uint8
+	{
+		Disabled,
+		AHS,
+		RetraceAHS,
+
+		MAX
+	};
+
+	EMaterialMode GetMaterialMode();
 };
 
 namespace MegaLightsVolume
@@ -317,6 +391,9 @@ public:
 	FMegaLightsVolume VolumeResolve(ERDGPassFlags ComputePassFlags);
 
 	void DenoiseLighting(FRDGTextureRef OutputColorTarget);
+
+	void Visualize(FScreenPassTexture Output, int32 VisualizeMode, int32 VisualizeTileIndex);
+	void VisualizeLightComplexity(const FScreenPassRenderTarget& OutputSceneColor, const FScreenPassTexture& InputSceneColor);
 
 	void DispatchDebugTileClassificationPasses();
 	void DispatchVisualizeLightsPasses();
@@ -466,13 +543,15 @@ private:
 	FRDGBufferRef VisibleLightHashHistory = nullptr;
 	FRDGBufferRef VisibleLightMaskHashHistory = nullptr;
 
-	FRDGTextureRef LightSamplingCostEstimate = nullptr;
-
 	FIntVector HistoryVolumeVisibleLightHashViewSizeInTiles = FIntVector::ZeroValue;
 	FRDGBufferRef VolumeVisibleLightHashHistory = nullptr;
 
 	FIntVector HistoryTranslucencyVolumeVisibleLightHashSizeInTiles = FIntVector::ZeroValue;
 	FRDGBufferRef TranslucencyVolumeVisibleLightHashHistory[TVC_MAX] = {};
+
+	// Visualization parameters
+	FRDGTextureRef LightSamplingCostEstimate = nullptr;
+	MegaLights::FVisualizeParameters MegaLightsVisualizeParameters;
 
 	// State for the shading loop; much of this gets lazily created in the loop
 	// This should perhaps be moved to a separate context structure in the future
@@ -518,4 +597,12 @@ private:
 	uint32 ReadbackSizeArray[NumReadbacks];
 	FRHIGPUBufferReadback* Readbacks[NumReadbacks];
 	FRHIGPUBufferReadback* LockedReadback;
+};
+
+// Temporaries valid only in a single frame
+struct FMegaLightsFrameTemporaries
+{
+	TArray<FMegaLightsViewContext, SceneRenderingAllocator> ViewContexts;
+	TArray<FMegaLightsViewContext, SceneRenderingAllocator> ViewContextsHairStrands;
+	TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer;
 };

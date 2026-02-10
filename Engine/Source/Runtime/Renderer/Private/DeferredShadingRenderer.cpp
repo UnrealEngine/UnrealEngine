@@ -731,6 +731,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 					}
 
 					PrepareMegaLightsHardwareRayTracing(View, *Scene, RayGenShaders);
+					PrepareMegaLightsHardwareRayTracingVisualize(View, *Scene, RayGenShaders);
 				}
 			}
 		}
@@ -807,7 +808,8 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 			for (const FViewInfo& View : Views)
 			{
-				PrepareMegaLightsHardwareRayTracingLumenMaterial(View, *Scene, LumenHardwareRayTracingRayGenShaders);
+				PrepareMegaLightsHardwareRayTracingMaterial(View, *Scene, LumenHardwareRayTracingRayGenShaders);
+				PrepareMegaLightsHardwareRayTracingVisualizeMaterial(View, *Scene, LumenHardwareRayTracingRayGenShaders);
 			}
 		}
 
@@ -3984,6 +3986,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 							InstanceCullingManager,
 							&VirtualShadowMapArray,
 							LumenFrameTemporaries,
+							MegaLightsContext,
 							SceneWithoutWaterTextures,
 							TSRFlickeringInput,
 							InstancedEditorDepthTexture);

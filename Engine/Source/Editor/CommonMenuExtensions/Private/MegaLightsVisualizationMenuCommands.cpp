@@ -69,6 +69,10 @@ void FMegaLightsVisualizationMenuCommands::BuildCommandMap()
 			Record.Type = EMegaLightsVisualizationType::Overview;
 			break;
 
+		case FMegaLightsVisualizationData::EModeType::General:
+			Record.Type = EMegaLightsVisualizationType::General;
+			break;
+
 		case FMegaLightsVisualizationData::EModeType::LightComplexity:
 			Record.Type = EMegaLightsVisualizationType::LightComplexity;
 			break;
@@ -83,16 +87,26 @@ void FMegaLightsVisualizationMenuCommands::BuildVisualisationSubMenu(FMenuBuilde
 	const FMegaLightsVisualizationMenuCommands& Commands = FMegaLightsVisualizationMenuCommands::Get();
 	if (Commands.IsPopulated())
 	{
-		Menu.BeginSection("LevelViewportMegaLightsVisualizationMode", LOCTEXT("MegaLightsVisualizationHeader", "MegaLights Visualization Mode"));
-
-		if (Commands.AddCommandTypeToMenu(Menu, EMegaLightsVisualizationType::Overview, WeakViewport))
+		// Overview
 		{
-			Menu.AddMenuSeparator();
+			Menu.BeginSection("LevelViewportMegaLightsVisualizationOverview", LOCTEXT("MegaLightsVisualizationOverviewHeader", "Overview"));
+			Commands.AddCommandTypeToMenu(Menu, EMegaLightsVisualizationType::Overview, WeakViewport);
+			Menu.EndSection();
+		}
+		
+		// General
+		{
+			Menu.BeginSection("LevelViewportMegaLightsVisualizationGeneral", LOCTEXT("MegaLightsVisualizationGeneralHeader", "General"));
+			Commands.AddCommandTypeToMenu(Menu, EMegaLightsVisualizationType::General, WeakViewport);
+			Menu.EndSection();
 		}
 
-		Commands.AddCommandTypeToMenu(Menu, EMegaLightsVisualizationType::LightComplexity, WeakViewport);
-
-		Menu.EndSection();
+		// Performance
+		{
+			Menu.BeginSection("LevelViewportMegaLightsVisualizationPerformance", LOCTEXT("MegaLightsVisualizationPerformanceHeader", "Performance"));
+			Commands.AddCommandTypeToMenu(Menu, EMegaLightsVisualizationType::LightComplexity, WeakViewport);
+			Menu.EndSection();
+		}
 	}
 }
 
@@ -102,58 +116,58 @@ bool FMegaLightsVisualizationMenuCommands::AddCommandTypeToMenu(FMenuBuilder& Me
 
 	if (TypeCommandCounts[int32(Type)] > 0)
 	{
-		FName SubMenuName;
-		FText SubMenuLabel;
-		FText SubMenuTooltip;
-		switch (Type)
+		if (Type == EMegaLightsVisualizationType::LightComplexity)
 		{
-		default:
-		case EMegaLightsVisualizationType::Overview:
-			SubMenuName = "Overview";
-			SubMenuLabel = LOCTEXT("MegaLightsOverviewSubMenuLabel", "Overview");
-			SubMenuTooltip = LOCTEXT("MegaLightsOverviewSubMenuToolTip", "Overview visualization modes.");
-			break;
-		case EMegaLightsVisualizationType::LightComplexity:
-			SubMenuName = "LightComplexity";
-			SubMenuLabel = LOCTEXT("MegaLightsLightComplexitySubMenuLabel", "LightComplexity");
-			SubMenuTooltip = LOCTEXT("MegaLightsLightComplexitySubMenuToolTip", "Light complexity visualization.");
-			break;
+			FName SubMenuName = "LightComplexity";
+			FText SubMenuLabel = LOCTEXT("MegaLightsLightComplexitySubMenuLabel", "Light Complexity");
+			FText SubMenuTooltip = LOCTEXT("MegaLightsLightComplexitySubMenuToolTip", "Light complexity visualization.");
+
+			Menu.AddSubMenu(
+				SubMenuLabel,
+				SubMenuTooltip,
+				FNewMenuDelegate::CreateLambda([this, Type, SubMenuLabel](FMenuBuilder& SubMenu)
+				{
+					SubMenu.BeginSection(NAME_None, SubMenuLabel);
+
+					for (TCommandConstIterator It = CreateCommandConstIterator(); It; ++It)
+					{
+						const FMegaLightsVisualizationRecord& Record = It.Value();
+						if (Record.Type == Type)
+						{
+							SubMenu.AddMenuEntry(Record.Command, NAME_None, Record.Command->GetLabel());
+						}
+					}
+
+					SubMenu.EndSection();
+				}),
+				FUIAction(
+					FExecuteAction(),
+					FCanExecuteAction(),
+					FIsActionChecked::CreateLambda([WeakViewport, SubMenuName]()
+					{
+						const TSharedPtr<SLevelViewport> Viewport = WeakViewport.Pin();
+						if (!Viewport.IsValid())
+						{
+							return false;
+						}
+						const FLevelEditorViewportClient& ViewportClient = Viewport->GetLevelViewportClient();
+						return ViewportClient.IsViewModeEnabled(VMI_VisualizeMegaLights)
+							&& ViewportClient.CurrentMegaLightsVisualizationMode.ToString().StartsWith(SubMenuName.ToString());
+					})),
+				NAME_None,
+				EUserInterfaceActionType::RadioButton);
 		}
-
-		Menu.AddSubMenu(
-			SubMenuLabel,
-			SubMenuTooltip,
-			FNewMenuDelegate::CreateLambda([this, Type, SubMenuLabel](FMenuBuilder& SubMenu)
+		else
+		{
+			for (TCommandConstIterator It = CreateCommandConstIterator(); It; ++It)
 			{
-				SubMenu.BeginSection(NAME_None, SubMenuLabel);
-
-				for (TCommandConstIterator It = CreateCommandConstIterator(); It; ++It)
+				const FMegaLightsVisualizationRecord& Record = It.Value();
+				if (Record.Type == Type)
 				{
-					const FMegaLightsVisualizationRecord& Record = It.Value();
-					if (Record.Type == Type)
-					{
-						SubMenu.AddMenuEntry(Record.Command, NAME_None, Record.Command->GetLabel());
-					}
+					Menu.AddMenuEntry(Record.Command, NAME_None, Record.Command->GetLabel());
 				}
-
-				SubMenu.EndSection();
-			}),
-			FUIAction(
-				FExecuteAction(),
-				FCanExecuteAction(),
-				FIsActionChecked::CreateLambda([WeakViewport, SubMenuName]()
-				{
-					const TSharedPtr<SLevelViewport> Viewport = WeakViewport.Pin();
-					if (!Viewport.IsValid())
-					{
-						return false;
-					}
-					const FLevelEditorViewportClient& ViewportClient = Viewport->GetLevelViewportClient();
-					return ViewportClient.IsViewModeEnabled(VMI_VisualizeMegaLights)
-						&& ViewportClient.CurrentMegaLightsVisualizationMode.ToString().StartsWith(SubMenuName.ToString());
-				})),
-			NAME_None,
-			EUserInterfaceActionType::RadioButton);
+			}
+		}
 
 		bAddedCommands = true;
 	}

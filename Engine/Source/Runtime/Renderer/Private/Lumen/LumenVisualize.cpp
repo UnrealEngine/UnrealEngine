@@ -523,7 +523,7 @@ class FVisualizeTracesCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
-		SHADER_PARAMETER_STRUCT_INCLUDE(LumenVisualize::FTonemappingParameters, TonemappingParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(StochasticLightingVisualize::FTonemappingParameters, TonemappingParameters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float3>, VisualizeTracesData)
 		SHADER_PARAMETER(uint32, NumTracesToVisualize)
 	END_SHADER_PARAMETER_STRUCT()
@@ -569,46 +569,10 @@ public:
 
 TGlobalResource<FVisualizeTracesVertexDeclaration> GVisualizeTracesVertexDeclaration;
 
-namespace LumenVisualize
-{
-	FTonemappingParameters GetTonemappingParameters(
-		FRDGBuilder& GraphBuilder,
-		const FEngineShowFlags& ShowFlags,
-		FRDGTextureRef ColorGradingTexture,
-		FRDGBufferRef EyeAdaptationBuffer)
-	{
-		FTonemappingParameters TonemappingParameters;
-
-		TonemappingParameters.Tonemap = 0;
-		if (EyeAdaptationBuffer != nullptr 
-			&& ColorGradingTexture != nullptr 
-			&& ShowFlags.Tonemapper != 0
-			&& CVarLumenVisualizeToneMap.GetValueOnRenderThread())
-		{
-			TonemappingParameters.Tonemap = 1;
-		}
-
-		TonemappingParameters.ColorGradingLUT = ColorGradingTexture;
-		TonemappingParameters.ColorGradingLUTSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-		TonemappingParameters.EyeAdaptationBuffer = GraphBuilder.CreateSRV(EyeAdaptationBuffer);
-
-		if (!TonemappingParameters.ColorGradingLUT)
-		{
-			TonemappingParameters.ColorGradingLUT = FRDGSystemTextures::Get(GraphBuilder).VolumetricBlack;
-		}
-
-		return TonemappingParameters;
-	}
-};
-
 /**
  * Render gathered traces using ShaderPrint line rendering.
  */
-void RenderVisualizeTraces(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	FRDGTextureRef ColorGradingTexture,
-	FRDGBufferRef EyeAdaptationBuffer)
+void RenderVisualizeTraces(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 {
 	if (CVarVisualizeUseShaderPrintForTraces.GetValueOnRenderThread() == 0)
 	{
@@ -632,7 +596,7 @@ void RenderVisualizeTraces(
 
 		FVisualizeTracesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVisualizeTracesCS::FParameters>();
 		PassParameters->View = View.ViewUniformBuffer;
-		PassParameters->TonemappingParameters = LumenVisualize::GetTonemappingParameters(GraphBuilder, View.Family->EngineShowFlags, ColorGradingTexture, EyeAdaptationBuffer);
+		PassParameters->TonemappingParameters = StochasticLightingVisualize::GetTonemappingParameters(GraphBuilder, View, /*bAllowTonemapping*/ CVarLumenVisualizeToneMap.GetValueOnRenderThread());
 		PassParameters->VisualizeTracesData = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(VisualizeTracesData, PF_A32B32G32R32F));
 		PassParameters->NumTracesToVisualize = NumTraces;
 		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
@@ -714,30 +678,11 @@ void RenderVisualizeTraces(
 	}
 }
 
-void GetVisualizeTileOutputView(const FIntRect& ViewRect, int32 TileIndex, FIntPoint& OutputViewOffset, FIntPoint& OutputViewSize)
-{
-	if (TileIndex >= 0)
-	{
-		const FIntPoint TileSize = FMath::DivideAndRoundDown<FIntPoint>(ViewRect.Size() - LumenVisualize::OverviewTileMargin * (LumenVisualize::NumOverviewTilesPerRow + 1), LumenVisualize::NumOverviewTilesPerRow);
-
-		OutputViewSize = TileSize;
-		OutputViewOffset.X = ViewRect.Min.X + TileSize.X * TileIndex + LumenVisualize::OverviewTileMargin * (TileIndex + 1);
-		OutputViewOffset.Y = ViewRect.Min.Y + LumenVisualize::OverviewTileMargin;
-	}
-	else
-	{
-		OutputViewOffset = ViewRect.Min;
-		OutputViewSize = ViewRect.Size();
-	}
-}
-
 void SetupVisualizeParameters(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View, 
 	const FIntRect& ViewRect, 
 	EReflectionsMethod ReflectionsMethod,
-	FRDGTextureRef ColorGradingTexture,
-	FRDGBufferRef EyeAdaptationBuffer,
 	int32 VisualizeMode,
 	int32 VisualizeTileIndex, 
 	FLumenVisualizeSceneSoftwareRayTracingParameters& VisualizeParameters)
@@ -808,7 +753,7 @@ void SetupVisualizeParameters(
 		ShaderPrint::SetEnabled(true);
 		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, CommonParameters.ShaderPrintUniformBuffer);
 
-		CommonParameters.TonemappingParameters = LumenVisualize::GetTonemappingParameters(GraphBuilder, View.Family->EngineShowFlags, ColorGradingTexture, EyeAdaptationBuffer);
+		CommonParameters.TonemappingParameters = StochasticLightingVisualize::GetTonemappingParameters(GraphBuilder, View, /*bAllowTonemapping*/ CVarLumenVisualizeToneMap.GetValueOnRenderThread());
 		CommonParameters.VisualizeHiResSurface = GVisualizeLumenSceneHiResSurface ? 1 : 0;
 		CommonParameters.VisualizeMode = VisualizeMode;
 		CommonParameters.VisualizeCullingMode = CVarLumenVisualizeCullingMode.GetValueOnRenderThread();
@@ -825,7 +770,7 @@ void SetupVisualizeParameters(
 		CommonParameters.InputViewSize = ViewRect.Size();
 		CommonParameters.OutputViewSize = ViewRect.Size();
 
-		GetVisualizeTileOutputView(ViewRect, VisualizeTileIndex, CommonParameters.OutputViewOffset, CommonParameters.OutputViewSize);
+		StochasticLightingVisualize::GetTileOutputView(ViewRect, VisualizeTileIndex, CommonParameters.OutputViewOffset, CommonParameters.OutputViewSize);
 	}
 
 	// FLumenVisualizeSceneSoftwareRayTracingParameters
@@ -896,8 +841,6 @@ void VisualizeLumenScene(
 	const FViewInfo& View,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	FScreenPassTexture Output,
-	FRDGTextureRef ColorGradingTexture,
-	FRDGBufferRef EyeAdaptationBuffer,
 	FSceneTextureShaderParameters SceneTextures,
 	int32 VisualizeMode,
 	int32 VisualizeTileIndex,
@@ -907,7 +850,7 @@ void VisualizeLumenScene(
 	FRDGTextureUAVRef SceneColorUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(Output.Texture));
 
 	FLumenVisualizeSceneSoftwareRayTracingParameters VisualizeParameters;
-	SetupVisualizeParameters(GraphBuilder, View, Output.ViewRect, ReflectionsMethod, ColorGradingTexture, EyeAdaptationBuffer, VisualizeMode, VisualizeTileIndex, VisualizeParameters);
+	SetupVisualizeParameters(GraphBuilder, View, Output.ViewRect, ReflectionsMethod, VisualizeMode, VisualizeTileIndex, VisualizeParameters);
 
 	FLumenCardTracingParameters TracingParameters;
 	GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, LumenVisualize::UseSurfaceCacheFeedback(ShowFlags), TracingParameters);
@@ -998,7 +941,6 @@ void VisualizeLumenScene(
 				PassParameters,
 				FIntVector(GroupSize.X, GroupSize.Y, 1));
 		}
-
 	}
 
 	if (FrameTemporaries.DebugData != nullptr)
@@ -1021,6 +963,79 @@ void VisualizeLumenScene(
 			PassParameters,
 			FIntVector(GroupSize.X, GroupSize.Y, 1));
 	}
+
+	FString LabelText;
+	int32 LabelOffsetY = 20;
+	{
+		switch (VisualizeMode)
+		{
+			case VISUALIZE_MODE_GEOMETRY_NORMALS:
+				LabelText = TEXT("Geometry Normals");
+				break;
+
+			case VISUALIZE_MODE_REFLECTION_VIEW:
+				if (Lumen::UseHardwareRayTracing(*View.Family))
+				{
+					LumenHardwareRayTracing::EHitLightingMode HitLightingMode = LumenHardwareRayTracing::GetHitLightingMode(View, DiffuseIndirectMethod);
+					switch (HitLightingMode)
+					{
+						case LumenHardwareRayTracing::EHitLightingMode::HitLighting:
+							LabelText = TEXT("Reflection View, HWRT, Hit Lighting");
+							break;
+
+						case LumenHardwareRayTracing::EHitLightingMode::HitLightingForReflections:
+							LabelText = TEXT("Reflection View, HWRT, Hit Lighting for Reflections");
+							break;
+
+						default:
+							LabelText = TEXT("Reflection View, HWRT");
+							break;
+					}
+				}
+				else
+				{
+					LabelText = Lumen::UseMeshSDFTracing(View.Family->EngineShowFlags) ? TEXT("Reflection View, SWRT with detail tracing") : TEXT("Reflection View, SWRT");
+				}
+				break;
+
+			case VISUALIZE_MODE_SURFACE_CACHE:
+				LabelText = TEXT("Shadow Caster Quality, Red - missing shadow caster, Blue - mismatching shadow caster");
+				break;
+
+			case VISUALIZE_MODE_DEDICATED_REFLECTION_RAYS:
+				LumenReflections::FCompositeParameters ReflectionCompositeParameters;
+				LumenReflections::SetupCompositeParameters(View, ReflectionsMethod, ReflectionCompositeParameters);
+
+				LabelText = FString::Printf(
+					TEXT("Pixels tracing dedicated reflection rays.")
+					TEXT("\nGreen - foliage(Subsurface or Two Sided Foliage shading model). Red - other.")
+					TEXT("\nMaxRoughness: %.2f MaxFoliageRoughness: %.2f"),
+					ReflectionCompositeParameters.MaxRoughnessToTrace,
+					ReflectionCompositeParameters.MaxRoughnessToTraceForFoliage);
+
+				LabelOffsetY = 50;
+				break;
+		}
+	}
+
+	if (!LabelText.IsEmpty())
+	{
+		AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("MegaLightsVisualizeLabel"), View, FScreenPassRenderTarget(Output, ERenderTargetLoadAction::ELoad),
+			[&ViewRect = Output.ViewRect, VisualizeTileIndex, LabelText, LabelOffsetY](FCanvas& Canvas)
+			{
+				const float DPIScale = Canvas.GetDPIScale();
+				Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
+
+				const FLinearColor LabelColor(1, 1, 0);
+
+				FIntPoint OutputViewSize;
+				FIntPoint OutputViewOffset;
+				StochasticLightingVisualize::GetTileOutputView(ViewRect, VisualizeTileIndex, OutputViewOffset, OutputViewSize);
+
+				FIntPoint LabelLocation(OutputViewOffset.X + 2 * StochasticLightingVisualize::OverviewTileMargin, OutputViewOffset.Y + OutputViewSize.Y - LabelOffsetY);
+				Canvas.DrawShadowedString(LabelLocation.X / DPIScale, LabelLocation.Y / DPIScale, LabelText, GetStatsFont(), LabelColor);
+			});
+	}
 }
 
 int32 GetLumenVisualizeMode(const FViewInfo& View)
@@ -1030,7 +1045,7 @@ int32 GetLumenVisualizeMode(const FViewInfo& View)
 	return VisualizeMode;
 }
 
-FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod, EReflectionsMethod ReflectionsMethod, const FVisualizeLumenSceneInputs& Inputs, FLumenSceneFrameTemporaries& FrameTemporaries)
+FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod, EReflectionsMethod ReflectionsMethod, const FVisualizeLumenSceneInputs& Inputs, const FLumenSceneFrameTemporaries& FrameTemporaries)
 {
 	check(Inputs.SceneColor.IsValid());
 
@@ -1042,7 +1057,7 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 	if (Lumen::IsLumenFeatureAllowedForView(Scene, View) 
 		&& (DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ReflectionsMethod == EReflectionsMethod::Lumen))
 	{
-		RenderVisualizeTraces(GraphBuilder, View, Inputs.ColorGradingTexture, Inputs.EyeAdaptationBuffer);
+		RenderVisualizeTraces(GraphBuilder, View);
 
 		const bool bVisualizeScene = Lumen::ShouldVisualizeScene(ViewFamily.EngineShowFlags);
 
@@ -1071,97 +1086,7 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 
 			if (VisualizeMode == VISUALIZE_MODE_OVERVIEW)
 			{
-				struct FVisualizeTile
-				{
-					int32 Mode;
-					const TCHAR* Name;
-				};
-
-				FVisualizeTile VisualizeTiles[LumenVisualize::NumOverviewTilesPerRow];
-				VisualizeTiles[0].Mode = VISUALIZE_MODE_GEOMETRY_NORMALS;
-				VisualizeTiles[0].Name = TEXT("Geometry Normals");
-				VisualizeTiles[1].Mode = VISUALIZE_MODE_REFLECTION_VIEW;
-				if (Lumen::UseHardwareRayTracing(ViewFamily))
-				{
-					LumenHardwareRayTracing::EHitLightingMode HitLightingMode = LumenHardwareRayTracing::GetHitLightingMode(View, DiffuseIndirectMethod);
-					switch (HitLightingMode)
-					{
-					 case LumenHardwareRayTracing::EHitLightingMode::HitLighting:
-						VisualizeTiles[1].Name = TEXT("Reflection View, HWRT, Hit Lighting");
-						break;
-
-					 case LumenHardwareRayTracing::EHitLightingMode::HitLightingForReflections:
-						VisualizeTiles[1].Name = TEXT("Reflection View, HWRT, Hit Lighting for Reflections");
-						break;
-
-					 default:
-						VisualizeTiles[1].Name = TEXT("Reflection View, HWRT");
-						break;
-					}
-				}
-				else
-				{
-					VisualizeTiles[1].Name = Lumen::UseMeshSDFTracing(ViewFamily.EngineShowFlags) ? TEXT("Reflection View, SWRT with detail tracing") : TEXT("Reflection View, SWRT");
-				}
-				VisualizeTiles[2].Mode = VISUALIZE_MODE_SURFACE_CACHE;
-				VisualizeTiles[2].Name = TEXT("Lumen Scene, Pink - missing Surface Cache coverage, Yellow - culled Surface Cache");
-
-				for (int32 TileIndex = 0; TileIndex < LumenVisualize::NumOverviewTilesPerRow; ++TileIndex)
-				{
-					VisualizeLumenScene(
-						Scene,
-						GraphBuilder,
-						ViewFamily.EngineShowFlags,
-						View,
-						FrameTemporaries,
-						Output,
-						Inputs.ColorGradingTexture,
-						Inputs.EyeAdaptationBuffer,
-						Inputs.SceneTextures,
-						VisualizeTiles[TileIndex].Mode,
-						TileIndex,
-						DiffuseIndirectMethod,
-						ReflectionsMethod);
-				}
-
-				AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("LumenVisualizeLabels"), View, FScreenPassRenderTarget(Output, ERenderTargetLoadAction::ELoad),
-					[&ViewRect = Inputs.SceneColor.ViewRect, &VisualizeTiles](FCanvas& Canvas)
-				{
-					const float DPIScale = Canvas.GetDPIScale();
-					Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale)* Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
-
-					const FLinearColor LabelColor(1, 1, 0);
-
-					for (int32 TileIndex = 0; TileIndex < LumenVisualize::NumOverviewTilesPerRow; ++TileIndex)
-					{
-						FIntPoint OutputViewSize;
-						FIntPoint OutputViewOffset;
-						GetVisualizeTileOutputView(ViewRect, TileIndex, OutputViewOffset, OutputViewSize);
-
-						FIntPoint LabelLocation(OutputViewOffset.X + 2 * LumenVisualize::OverviewTileMargin, OutputViewOffset.Y + OutputViewSize.Y - 20);
-						Canvas.DrawShadowedString(LabelLocation.X / DPIScale, LabelLocation.Y / DPIScale, VisualizeTiles[TileIndex].Name, GetStatsFont(), LabelColor);
-					}
-				});
-			}
-			else if (VisualizeMode == VISUALIZE_MODE_PERFORMANCE_OVERVIEW)
-			{
-				struct FVisualizeTile
-				{
-					int32 Mode;
-					FString Name;
-				};
-
-				LumenReflections::FCompositeParameters ReflectionCompositeParameters;
-				LumenReflections::SetupCompositeParameters(View, ReflectionsMethod, ReflectionCompositeParameters);
-
-				FVisualizeTile VisualizeTiles[1];
-				VisualizeTiles[0].Mode = VISUALIZE_MODE_DEDICATED_REFLECTION_RAYS;
-				VisualizeTiles[0].Name = FString::Printf(
-					TEXT("Pixels tracing dedicated reflection rays.")
-					TEXT("\nGreen - foliage(Subsurface or Two Sided Foliage shading model). Red - other.")
-					TEXT("\nMaxRoughness: %.2f MaxFoliageRoughness: %.2f"),
-					ReflectionCompositeParameters.MaxRoughnessToTrace,
-					ReflectionCompositeParameters.MaxRoughnessToTraceForFoliage);
+				const int32 VisualizeTiles[] = { VISUALIZE_MODE_GEOMETRY_NORMALS, VISUALIZE_MODE_REFLECTION_VIEW, VISUALIZE_MODE_SURFACE_CACHE };
 
 				for (int32 TileIndex = 0; TileIndex < UE_ARRAY_COUNT(VisualizeTiles); ++TileIndex)
 				{
@@ -1172,33 +1097,35 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 						View,
 						FrameTemporaries,
 						Output,
-						Inputs.ColorGradingTexture,
-						Inputs.EyeAdaptationBuffer,
 						Inputs.SceneTextures,
-						VisualizeTiles[TileIndex].Mode,
+						VisualizeTiles[TileIndex],
 						TileIndex,
 						DiffuseIndirectMethod,
 						ReflectionsMethod);
 				}
+			}
+			else if (VisualizeMode == VISUALIZE_MODE_PERFORMANCE_OVERVIEW)
+			{
+				LumenReflections::FCompositeParameters ReflectionCompositeParameters;
+				LumenReflections::SetupCompositeParameters(View, ReflectionsMethod, ReflectionCompositeParameters);
 
-				AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("LumenVisualizeLabels"), View, FScreenPassRenderTarget(Output, ERenderTargetLoadAction::ELoad),
-					[&ViewRect = Inputs.SceneColor.ViewRect, &VisualizeTiles](FCanvas& Canvas)
-					{
-						const float DPIScale = Canvas.GetDPIScale();
-						Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
+				const int32 VisualizeTiles[] = {VISUALIZE_MODE_DEDICATED_REFLECTION_RAYS};
 
-						const FLinearColor LabelColor(1, 1, 0);
-
-						for (int32 TileIndex = 0; TileIndex < UE_ARRAY_COUNT(VisualizeTiles); ++TileIndex)
-						{
-							FIntPoint OutputViewSize;
-							FIntPoint OutputViewOffset;
-							GetVisualizeTileOutputView(ViewRect, TileIndex, OutputViewOffset, OutputViewSize);
-
-							FIntPoint LabelLocation(OutputViewOffset.X + 2 * LumenVisualize::OverviewTileMargin, OutputViewOffset.Y + OutputViewSize.Y - 46);
-							Canvas.DrawShadowedString(LabelLocation.X / DPIScale, LabelLocation.Y / DPIScale, *VisualizeTiles[TileIndex].Name, GetStatsFont(), LabelColor);
-						}
-					});
+				for (int32 TileIndex = 0; TileIndex < UE_ARRAY_COUNT(VisualizeTiles); ++TileIndex)
+				{
+					VisualizeLumenScene(
+						Scene,
+						GraphBuilder,
+						ViewFamily.EngineShowFlags,
+						View,
+						FrameTemporaries,
+						Output,
+						Inputs.SceneTextures,
+						VisualizeTiles[TileIndex],
+						TileIndex,
+						DiffuseIndirectMethod,
+						ReflectionsMethod);
+				}
 			}
 			else if (VisualizeMode == VISUALIZE_MODE_SCREENPROBEGATHER_FAST_UPDATE_MODE_AMOUNT || VisualizeMode == VISUALIZE_MODE_SCREENPROBEGATHER_NUM_FRAMES_ACCUMULATED)
 			{
@@ -1240,8 +1167,6 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 					View,
 					FrameTemporaries,
 					Output,
-					Inputs.ColorGradingTexture,
-					Inputs.EyeAdaptationBuffer,
 					Inputs.SceneTextures,
 					VisualizeMode,
 					/*VisualizeTileIndex*/ -1,
@@ -1274,7 +1199,7 @@ FScreenPassTexture AddVisualizeLumenScenePass(FRDGBuilder& GraphBuilder, const F
 		FRDGTextureUAVRef SceneColorUAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(Output.Texture));
 
 		FLumenVisualizeSceneSoftwareRayTracingParameters VisualizeParameters;
-		SetupVisualizeParameters(GraphBuilder, View, Output.ViewRect, ReflectionsMethod, Inputs.ColorGradingTexture, Inputs.EyeAdaptationBuffer, 0, 0, VisualizeParameters);
+		SetupVisualizeParameters(GraphBuilder, View, Output.ViewRect, ReflectionsMethod, 0, 0, VisualizeParameters);
 
 		FLumenCardTracingParameters TracingParameters;
 		GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, LumenVisualize::UseSurfaceCacheFeedback(ViewFamily.EngineShowFlags), TracingParameters);

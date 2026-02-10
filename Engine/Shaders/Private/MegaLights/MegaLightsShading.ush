@@ -8,6 +8,7 @@
 
 #include "MegaLights.ush"
 #include "MegaLightsMaterial.ush"
+#include "../Substrate/SubstrateDeferredLighting.ush"
 
 FDeferredLightingSplit GetMegaLightsSplitLighting(
 	float3 TranslatedWorldPosition,

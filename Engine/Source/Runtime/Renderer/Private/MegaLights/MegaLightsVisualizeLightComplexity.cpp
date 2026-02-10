@@ -5,8 +5,8 @@
 #include "MegaLightsVisualizationData.h"
 #include "PixelShaderUtils.h"
 
-static TAutoConsoleVariable<int32> CVarMegaLightsDebugTileClassification(
-	TEXT("r.MegaLights.Debug.TileClassification"),
+static TAutoConsoleVariable<int32> CVarMegaLightsVisualizeTileClassification(
+	TEXT("r.MegaLights.Visualize.TileClassification"),
 	0,
 	TEXT("Whether to visualize tile classification.")
 	TEXT("0 - Disable\n")
@@ -15,41 +15,41 @@ static TAutoConsoleVariable<int32> CVarMegaLightsDebugTileClassification(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsDebugVisualizeLightComplexity(
-	TEXT("r.MegaLights.Debug.VisualizeLightComplexity"),
+static TAutoConsoleVariable<int32> CVarMegaLightsVisualizeLightComplexity(
+	TEXT("r.MegaLights.Visualize.LightComplexity"),
 	0,
 	TEXT("Whether to visualize light complexity. 1 - opaque, 2 - hair strands, 3 - volume, 4 - translucency lighting volume."),
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsDebugVisualizeLightComplexityMaxLightsToDisplay(
-	TEXT("r.MegaLights.Debug.VisualizeLightComplexity.MaxLightsToDisplay"),
+static TAutoConsoleVariable<int32> CVarMegaLightsVisualizeLightComplexityMaxLightsToDisplay(
+	TEXT("r.MegaLights.Visualize.LightComplexity.MaxLightsToDisplay"),
 	32,
 	TEXT("Maximum number of lights to display on screen."),
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarMegaLightsDebugVisualizeLightComplexityMaxLightSamplingCost(
-	TEXT("r.MegaLights.Debug.VisualizeLightComplexity.MaxLightSamplingCost"),
+static TAutoConsoleVariable<float> CVarMegaLightsVisualizeLightComplexityMaxLightSamplingCost(
+	TEXT("r.MegaLights.Visualize.LightComplexity.MaxLightSamplingCost"),
 	32.0f,
 	TEXT("Light sampling cost normalization factor. The normalized cost is used to colorize pixels in the heatmap view."),
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsDebugVisualizeLightComplexityFreeze(
-	TEXT("r.MegaLights.Debug.VisualizeLightComplexity.Freeze"),
+static TAutoConsoleVariable<int32> CVarMegaLightsVisualizeLightComplexityFreeze(
+	TEXT("r.MegaLights.Visualize.LightComplexity.Freeze"),
 	0,
 	TEXT("Whether to freeze the visualization."),
 	ECVF_RenderThreadSafe
 );
 
-int32 GMegaLightsDebugVisualizeLightComplexityDump = 0;
-static FAutoConsoleCommand CmdMegaLightsDebugVisualizeLightComplexityDump(
-	TEXT("r.MegaLights.Debug.VisualizeLightComplexity.Dump"),
+int32 GMegaLightsVisualizeLightComplexityDump = 0;
+static FAutoConsoleCommand CmdMegaLightsVisualizeLightComplexityDump(
+	TEXT("r.MegaLights.Visualize.LightComplexity.Dump"),
 	TEXT("Dump the list of visualized lights to log."),
 	FConsoleCommandDelegate::CreateLambda([]()
 		{
-			GMegaLightsDebugVisualizeLightComplexityDump = 1;
+			GMegaLightsVisualizeLightComplexityDump = 1;
 		})
 );
 
@@ -57,7 +57,7 @@ namespace MegaLights
 {
 	int32 GetDebugTileClassificationMode()
 	{
-		return CVarMegaLightsDebugTileClassification.GetValueOnRenderThread();
+		return CVarMegaLightsVisualizeTileClassification.GetValueOnRenderThread();
 	}
 
 	EMegaLightsDebugTarget GetVisualizeLightComplexityTarget(const FViewInfo& View)
@@ -83,7 +83,7 @@ namespace MegaLights
 			Target = 3;
 			break;
 		default:
-			Target = FMath::Clamp(CVarMegaLightsDebugVisualizeLightComplexity.GetValueOnRenderThread(), 0, 4) - 1;
+			Target = FMath::Clamp(CVarMegaLightsVisualizeLightComplexity.GetValueOnRenderThread(), 0, 4) - 1;
 			break;
 		}
 
@@ -97,7 +97,7 @@ namespace MegaLights
 
 	bool IsVisualizeLightComplexityFrozen()
 	{
-		return CVarMegaLightsDebugVisualizeLightComplexityFreeze.GetValueOnRenderThread() != 0;
+		return CVarMegaLightsVisualizeLightComplexityFreeze.GetValueOnRenderThread() != 0;
 	}
 
 	bool ShouldShowLightSamplingCostHeatmap(const FViewInfo& View, EMegaLightsInput InputType)
@@ -122,15 +122,14 @@ namespace MegaLights
 
 		return (GetVisualizeLightComplexityTarget(View) & TargetMask) != EMegaLightsDebugTarget::None
 			&& !IsVisualizeLightComplexityFrozen()
-			&& CVarMegaLightsDebugVisualizeLightComplexityMaxLightSamplingCost.GetValueOnRenderThread() > 0.0f;
+			&& CVarMegaLightsVisualizeLightComplexityMaxLightSamplingCost.GetValueOnRenderThread() > 0.0f;
 	}
 
-	bool ShouldAddVisualizeLightComplexityPostProcessingPass(const FViewInfo& View, const FLumenSceneFrameTemporaries& LumenFrameTemporaries)
+	bool ShouldAddVisualizeLightComplexityPostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries)
 	{
 		return View.Family
 			&& IsEnabled(*View.Family)
-			&& ShouldShowLightSamplingCostHeatmap(View, EMegaLightsInput::Count)
-			&& LumenFrameTemporaries.MegaLightsLightSamplingCostEstimate.GetRenderTarget() != nullptr;
+			&& ShouldShowLightSamplingCostHeatmap(View, EMegaLightsInput::Count);
 	}
 }
 
@@ -753,7 +752,7 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 				FIntVector(1, 1, 1));
 		}
 
-		const uint32 MaxNumLightsToDisplay = FMath::Max(CVarMegaLightsDebugVisualizeLightComplexityMaxLightsToDisplay.GetValueOnRenderThread(), 0);
+		const uint32 MaxNumLightsToDisplay = FMath::Max(CVarMegaLightsVisualizeLightComplexityMaxLightsToDisplay.GetValueOnRenderThread(), 0);
 		FRDGBufferRef SelectedLightIndexBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("MegaLights.LightComplexity.SelectedLightIndexBuffer"), TArray<uint32>({ 0 }));
 
 		if (bUseFrozenLightData || bAnyLightInView)
@@ -902,20 +901,9 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 	}
 }
 
-FScreenPassTexture MegaLights::AddVisualizeLightComplexityPostProcessingPass(
-	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
-	const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
-	FScreenPassTexture InputSceneColor,
-	FScreenPassRenderTarget OverrideOutput)
+void FMegaLightsViewContext::VisualizeLightComplexity(const FScreenPassRenderTarget& OutputSceneColor, const FScreenPassTexture& InputSceneColor)
 {
-	FScreenPassRenderTarget OutputSceneColor = OverrideOutput;
-	if (!OutputSceneColor.IsValid())
-	{
-		OutputSceneColor = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, InputSceneColor, View.GetOverwriteLoadAction(), TEXT("SceneColorWithMegaLightsSamplingCost"));
-	}
-
-	FScreenPassTexture ScreenPassCostEstimate(LumenFrameTemporaries.MegaLightsLightSamplingCostEstimate.GetRenderTarget(), View.ViewRect);
+	FScreenPassTexture ScreenPassCostEstimate(LightSamplingCostEstimate, View.ViewRect);
 
 	FMegaLightsPostProcessVisualizePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMegaLightsPostProcessVisualizePS::FParameters>();
 	PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
@@ -925,7 +913,7 @@ FScreenPassTexture MegaLights::AddVisualizeLightComplexityPostProcessingPass(
 	PassParameters->OutputToInputPixelPos =
 		FScreenTransform::ChangeTextureBasisFromTo(InputSceneColor, FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
 		FScreenTransform::ChangeTextureBasisFromTo(ScreenPassCostEstimate, FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TexelPosition);
-	PassParameters->MaxLightSamplingCost = CVarMegaLightsDebugVisualizeLightComplexityMaxLightSamplingCost.GetValueOnRenderThread();
+	PassParameters->MaxLightSamplingCost = CVarMegaLightsVisualizeLightComplexityMaxLightSamplingCost.GetValueOnRenderThread();
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputSceneColor.Texture, ERenderTargetLoadAction::ELoad);
 
 	FMegaLightsPostProcessVisualizePS::FPermutationDomain PermutationVector;
@@ -941,6 +929,23 @@ FScreenPassTexture MegaLights::AddVisualizeLightComplexityPostProcessingPass(
 		PassParameters,
 		OutputSceneColor.ViewRect,
 		BlendState);
+}
+
+FScreenPassTexture MegaLights::AddVisualizeLightComplexityPostProcessingPass(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	int32 ViewIndex,
+	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
+	FScreenPassTexture InputSceneColor,
+	FScreenPassRenderTarget OverrideOutput)
+{
+	FScreenPassRenderTarget OutputSceneColor = OverrideOutput;
+	if (!OutputSceneColor.IsValid())
+	{
+		OutputSceneColor = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, InputSceneColor, View.GetOverwriteLoadAction(), TEXT("SceneColorWithMegaLightsSamplingCost"));
+	}
+
+	MegaLightsFrameTemporaries->ViewContexts[ViewIndex].VisualizeLightComplexity(OutputSceneColor, InputSceneColor);
 
 	return OutputSceneColor;
 }

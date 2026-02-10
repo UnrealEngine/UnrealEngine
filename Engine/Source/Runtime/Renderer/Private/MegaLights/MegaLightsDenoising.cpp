@@ -456,6 +456,17 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 			GroupCount);
 	}
 
+	// Fill parameters for MegaLights visualization
+	{
+		MegaLightsVisualizeParameters.DiffuseLightingTexture = DiffuseLighting;
+		MegaLightsVisualizeParameters.SpecularLightingTexture = SpecularLighting;
+		MegaLightsVisualizeParameters.ShadingConfidenceTexture = ShadingConfidence;
+		MegaLightsVisualizeParameters.LightingMomentsTexture = LightingMoments;
+		MegaLightsVisualizeParameters.NumFramesAccumulatedTexture = NumFramesAccumulated;
+		MegaLightsVisualizeParameters.TemporalMaxFramesAccumulated = MegaLights::GetTemporalMaxFramesAccumulated();
+		MegaLightsVisualizeParameters.SpatialFilterMaxDisocclusionFrames = MegaLights::GetSpatialFilterMaxDisocclusionFrames();
+	}
+
 	{
 		using UE::Renderer::Private::IMegaFilters;
 

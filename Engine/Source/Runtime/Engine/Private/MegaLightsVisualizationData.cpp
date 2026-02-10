@@ -12,13 +12,29 @@ void FMegaLightsVisualizationData::Initialize()
 {
 	if (!bIsInitialized)
 	{
-		//AddVisualizationMode(
-		//	TEXT("Overview"),
-		//	LOCTEXT("Overview", "Overview"),
-		//	LOCTEXT("OverviewDesc", "All MegaLights view mode tiles overlayed on top"),
-		//	EModeType::Overview,
-		//	EModeID::Overview,
-		//	true);
+		AddVisualizationMode(
+			TEXT("Overview"),
+			LOCTEXT("Overview", "Overview"),
+			LOCTEXT("OverviewDesc", "All MegaLights view mode tiles overlayed on top"),
+			EModeType::Overview,
+			EModeID::Overview,
+			true);
+
+		AddVisualizationMode(
+			TEXT("ShadowCasters"),
+			LOCTEXT("ShadowCasters", "Shadow Casters"),
+			LOCTEXT("ShadowCastersDesc", "Visualize shadow casters"),
+			EModeType::General,
+			EModeID::ShadowCasters,
+			true);
+
+		AddVisualizationMode(
+			TEXT("ShadowCasterQuality"),
+			LOCTEXT("ShadowCasterQuality", "Shadow Caster Quality"),
+			LOCTEXT("ShadowCasterQualityDesc", "Visualize shadow caster mismatches with scene geometry"),
+			EModeType::General,
+			EModeID::ShadowCasterQuality,
+			true);
 
 		AddVisualizationMode(
 			TEXT("LightComplexity_Opaque"),
@@ -30,7 +46,7 @@ void FMegaLightsVisualizationData::Initialize()
 
 		AddVisualizationMode(
 			TEXT("LightComplexity_HairStrands"),
-			LOCTEXT("LumenComplexityHairStrands", "HairStrands"),
+			LOCTEXT("LumenComplexityHairStrands", "Hair Strands"),
 			LOCTEXT("LumenComplexityHairStrandsDesc", "Visualizes MegaLights light complexity for hair strands pixels"),
 			EModeType::LightComplexity,
 			EModeID::LightComplexity_HairStrands,
@@ -46,7 +62,7 @@ void FMegaLightsVisualizationData::Initialize()
 
 		AddVisualizationMode(
 			TEXT("LightComplexity_TranslucencyLightingVolume"),
-			LOCTEXT("LumenComplexityTranslucencyLightingVolume", "TranslucencyLightingVolume"),
+			LOCTEXT("LumenComplexityTranslucencyLightingVolume", "Translucency Lighting Volume"),
 			LOCTEXT("LumenComplexityTranslucencyLightingVolumeDesc", "Visualizes MegaLights light complexity for the translucency lighting volume"),
 			EModeType::LightComplexity,
 			EModeID::LightComplexity_TranslucencyLightingVolume,
