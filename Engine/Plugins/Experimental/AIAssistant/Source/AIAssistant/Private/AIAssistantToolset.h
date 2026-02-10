@@ -2,12 +2,38 @@
 
 #pragma once
 
+#include "Engine/DeveloperSettings.h"
 #include "ToolsetRegistry/Public/BPToolsetRegistry.h"
+
 
 #include "AIAssistantToolset.generated.h"
 
 class UEdGraph;
 class UEdGraphNode;
+
+UCLASS(config=EditorPerProjectUserSettings, meta=(DisplayName="Epic Developer Assistant"))
+class UAIAssistantContextUser : public UDeveloperSettings
+{
+	GENERATED_BODY()
+public:
+	/// This field is used to help the Epic Developer Assistant understand important info about you,
+	/// and can include things like your role, preferences, current goals, etc. The EDA
+	/// will automatically consider this information whenever you ask it to do anything.
+	UPROPERTY(Config, EditAnywhere, Category="Epic Developer Assistant", Meta=(Multiline=true))
+	FString Prompt;
+};
+
+UCLASS(config=Editor, defaultconfig, meta=(DisplayName="Epic Developer Assistant"))
+class UAIAssistantContextProject : public UDeveloperSettings
+{
+	GENERATED_BODY()
+public:
+	/// This field is used to help the Epic Developer Assistant understand important info about your
+	/// project, and can include things like game genre, naming conventions, art style, etc. The EDA
+	/// will automatically consider this information whenever you ask it to do anything.
+	UPROPERTY(Config, EditAnywhere, Category = "Epic Developer Assistant", Meta=(Multiline=true))
+	FString Prompt;
+};
 
 /// Contains information about the state of the editor that the assistant is currently docked with.
 USTRUCT(BlueprintType)
@@ -35,6 +61,10 @@ class UAIAssistantToolset : public UToolsetDefinition
 {
 	GENERATED_BODY()
 public:
+	/// Returns important information about the current project and/or current user.
+	UFUNCTION(BlueprintCallable, Category = "AI Assistant")
+	static FString GetProjectContext();
+
 	/// Returns information about the part of the unreal UI that the assistant is docked into.	
 	/// For example, if the assistant is docked with a Blueprint asset editor, this return
 	/// the Blueprint asset that is being edited, which graph is in focus, etc.

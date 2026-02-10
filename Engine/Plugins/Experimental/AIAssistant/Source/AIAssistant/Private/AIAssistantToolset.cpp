@@ -22,6 +22,26 @@ using namespace UE::AIAssistant::SlateQuerier;
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AIAssistantToolset)
 
 
+FString UAIAssistantToolset::GetProjectContext()
+{
+	FString CombinedContext;
+	const UAIAssistantContextProject* ProjectSettings = GetDefault<UAIAssistantContextProject>();
+	if (ProjectSettings && !ProjectSettings->Prompt.IsEmpty())
+	{
+		CombinedContext += ProjectSettings->Prompt;		
+	}
+	const UAIAssistantContextUser* UserSettings = GetDefault<UAIAssistantContextUser>();
+	if (UserSettings && !UserSettings->Prompt.IsEmpty())
+	{
+		if (!CombinedContext.IsEmpty())
+		{			
+			CombinedContext += FString(TEXT("\n"));
+		}
+		CombinedContext += UserSettings->Prompt;		
+	}
+	return CombinedContext;
+}
+
 FAIAssistantDockContext UAIAssistantToolset::GetDockedContext()
 {	
 	TSharedPtr<SAIAssistantWebBrowser> BrowserWidget = UAIAssistantSubsystem::GetAIAssistantWebBrowserWidget();
