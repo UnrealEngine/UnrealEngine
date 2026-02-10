@@ -60,6 +60,9 @@ struct FFetchAndUpdateStats
  *		data for each frame (good for Take Recording).
  *		- Increasing DeltaTime will increase the game time faster, thus allowing the engine to catch up, but to also skip recorded frame data. It can
  *		result in visual jumps (good for real-time applications where the engine should not fall behind too much).
+ *
+ *	Note: the estimator currently assumes, and this is enforced by the current usage in take recorder setup, that the TC rate is equal
+ *	to the sampling rate.  Otherwise, addressing staircasing issues may be wrong. JIRA: UE-364878
  */
 class FTimecodeEstimator
 {
@@ -83,11 +86,31 @@ public:
 	 */
 	UE_API TOptional<FFetchAndUpdateStats> FetchAndUpdate();
 	
-	/** Estimates what the current frame time should be given FApp::CurrentTime's value. */
+	/**
+	 * Gets the current (cached) estimated frame time. If this is called before FetchAndUpdate() call then no cached timecode will
+	 * be available and thus it will use the base timecode implementation to query the estimated frame time.
+	 */
 	UE_API FQualifiedFrameTime EstimateFrameTime() const;
-	
-private:
 
+private:
+	/**
+	 * Calculate the next qualified frame time based on the samples store in our regression estimator.  This is called on FetchAndUpdate()
+	 * and updates the internal cached frametime value.
+	 */
+	void CalculateEstimatedFrameTime();
+
+	/**
+	 * Uses the previous frame time to determine the correct way to round the computed regression value to the correct TC value. This
+	 * function may reset the regressor if a negative step was detected.  This could happen in TC rollover or bad data from the
+	 * underlying provider. 
+	 */
+	FFrameTime RoundFrameOrResetEstimator(const FFrameTime& UnroundedEstimatedTime);
+
+	/**
+	 * Reset the estimator back to the startup state.  This is necessary when rollover or negative regression estimate is detected. 
+	 */
+	void Reset();
+	
 	/**
 	 * The clock time when we were initialized.
 	 * This is subtracted from IClockedTimeStep::GetUnderlyingClockTime_AnyThread when used.
@@ -104,12 +127,22 @@ private:
 
 	/** Provides the actual time code. */
 	UTimecodeProvider& TimecodeProvider;
+
 	/** Provides the current clock time. */
 	IClockedTimeStep& EngineCustomTimeStep;
 	
 	/** Linear function that is used for predicting timecode (Y, dependent variable) based on clock time (X, independent variable) */
 	FLinearFunction LinearRegressionFunction;
-	
+
+	/** Currently cached estimated frame time. */
+	TOptional<FQualifiedFrameTime> CachedEstimatedFrameTime;
+
+    /**
+	 * Previously calculated estimated frame time used to analyze which boundary we are on for the "next" timecode.  It helps
+	 * resolve the staircase problem when sampling from a linear regression to a discrete timecode value.
+	 */
+	TOptional<FQualifiedFrameTime> PreviousEstimatedFrameTime;
+
 	using FClockTimecodeSample = FVector2d; // X = clock time, Y = timecode converted using FFrameRate::AsSeconds.
 	/**
 	 * Used for computing the TimecodeLinearRegression based on frame time (Y, dependent variable) based on clock time (X, independent variable).
