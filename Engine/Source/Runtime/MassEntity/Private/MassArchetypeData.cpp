@@ -32,15 +32,23 @@ namespace UE::Mass
 	//-----------------------------------------------------------------------------
 	// FChunkSparseElements
 	//-----------------------------------------------------------------------------
-	void FChunkSparseElements::Add(const FMassRawEntityInChunkData& EntityInChunkHandle, TNotNull<const UScriptStruct*> ElementType)
+	bool FChunkSparseElements::Add(const FMassRawEntityInChunkData& EntityInChunkHandle, TNotNull<const UScriptStruct*> ElementType)
 	{
 		check(IsEmpty() == false);
 
 		const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(*ElementType);
-		SparseElementsPresent.AddAtIndex(TypeIndex);
 
 		FMassElementBitSet& EntitySparseElements = PerEntityElements[EntityInChunkHandle.IndexWithinChunk];
-		EntitySparseElements.AddAtIndex(TypeIndex);
+		if (EntitySparseElements.IsBitSet(TypeIndex) == false)
+		{
+			EntitySparseElements.AddAtIndex(TypeIndex);
+			if (SparseElementTypesCount.Get(TypeIndex)++ == 0)
+			{
+				SparseElementsPresent.AddAtIndex(TypeIndex);
+				return true;
+			}
+		}
+		return false;
 	}
 
 	bool FChunkSparseElements::Remove(const FMassRawEntityInChunkData& EntityInChunkHandle, TNotNull<const UScriptStruct*> ElementType)
@@ -50,34 +58,87 @@ namespace UE::Mass
 		FMassElementBitSet& EntitySparseElements = PerEntityElements[EntityInChunkHandle.IndexWithinChunk];
 
 		const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(*ElementType);
-		const bool bHasElement = EntitySparseElements.IsBitSet(TypeIndex);
-		EntitySparseElements.RemoveAtIndex(TypeIndex);
-		return bHasElement;
+		if (EntitySparseElements.IsBitSet(TypeIndex))
+		{
+			EntitySparseElements.RemoveAtIndex(TypeIndex);
+			if (--SparseElementTypesCount.Get(TypeIndex) == 0)
+			{
+				SparseElementsPresent.RemoveAtIndex(TypeIndex);
+				return true;
+			}
+		}
+
+		return false;
 	}
 
-	void FChunkSparseElements::BatchAdd(TNotNull<const UScriptStruct*> ElementType, const int32 SubchunkStart, const int32 RangeLength)
+	bool FChunkSparseElements::UpdateElementsPresenceOnEntityRemoval(const int32 IndexWithinChunk)
+	{
+		bool bSparseElementsPresentDirty = false;
+		for (FMassElementBitSet::FIndexIterator It = PerEntityElements[IndexWithinChunk].GetIndexIterator(); It; ++It)
+		{
+			if (--SparseElementTypesCount.Get(*It) == 0)
+			{
+				SparseElementsPresent.RemoveAtIndex(*It);
+				bSparseElementsPresentDirty = true;
+			}
+		}
+		PerEntityElements[IndexWithinChunk].Reset();
+		return bSparseElementsPresentDirty;
+	}
+
+	bool FChunkSparseElements::BatchAdd(TNotNull<const UScriptStruct*> ElementType, const int32 SubchunkStart, const int32 RangeLength)
 	{
 		check(IsEmpty() == false);
 		check(SubchunkStart >= 0 && SubchunkStart + RangeLength <= PerEntityElements.Num());
 
+		uint16 NumAdded = 0;
 		const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(*ElementType);
 		for (int32 EntityIndex = SubchunkStart; EntityIndex < SubchunkStart + RangeLength; ++EntityIndex)
 		{
+			NumAdded += static_cast<int>(PerEntityElements[EntityIndex].IsBitSet(TypeIndex) == false);
 			PerEntityElements[EntityIndex].AddAtIndex(TypeIndex);
 		}
-		SparseElementsPresent.AddAtIndex(TypeIndex);
+
+		bool bSparseElementsPresentDirty = false;
+		if (NumAdded)
+		{
+			uint16& TotalElementsCount = SparseElementTypesCount.Get(TypeIndex);
+			if (TotalElementsCount == 0)
+			{
+				SparseElementsPresent.AddAtIndex(TypeIndex);
+				bSparseElementsPresentDirty = true;
+			}
+			TotalElementsCount += NumAdded;
+		}
+		return bSparseElementsPresentDirty;
 	}
 
-	void FChunkSparseElements::BatchRemove(TNotNull<const UScriptStruct*> ElementType, const int32 SubchunkStart, const int32 RangeLength)
+	bool FChunkSparseElements::BatchRemove(TNotNull<const UScriptStruct*> ElementType, const int32 SubchunkStart, const int32 RangeLength)
 	{
 		check(IsEmpty() == false);
 		check(SubchunkStart >= 0 && SubchunkStart + RangeLength <= PerEntityElements.Num());
 
+		uint16 NumRemoved = 0;
 		const int32 TypeIndex = FMassElementBitSet::GetTypeIndex(*ElementType);
 		for (int32 EntityIndex = SubchunkStart; EntityIndex < SubchunkStart + RangeLength; ++EntityIndex)
 		{
+			NumRemoved += static_cast<int>(PerEntityElements[EntityIndex].IsBitSet(TypeIndex));
 			PerEntityElements[EntityIndex].RemoveAtIndex(TypeIndex);
 		}
+
+		bool bSparseElementsPresentDirty = false;
+		if (NumRemoved)
+		{
+			uint16& TotalElementsCount = SparseElementTypesCount.Get(TypeIndex);
+			check(TotalElementsCount >= NumRemoved);
+			TotalElementsCount -= NumRemoved;
+			if (TotalElementsCount == 0)
+			{
+				SparseElementsPresent.RemoveAtIndex(TypeIndex);
+				bSparseElementsPresentDirty = true;
+			}
+		}
+		return bSparseElementsPresentDirty;
 	}
 
 	bool FChunkSparseElements::Contains(const FMassRawEntityInChunkData& EntityInChunkHandle, TNotNull<const UScriptStruct*> ElementType) const
@@ -86,22 +147,52 @@ namespace UE::Mass
 			&& PerEntityElements[EntityInChunkHandle.IndexWithinChunk].Contains(*ElementType);
 	}
 
-	void FChunkSparseElements::MoveElementsFrom(FChunkSparseElements& OriginalSparseElements, const int32 OriginalIndexWithinChunk, const int32 NewIndexWithinChunk, const int32 Num)
+	bool FChunkSparseElements::MoveElementsFrom(FChunkSparseElements& OriginalSparseElements, const int32 OriginalIndexWithinChunk, const int32 NewIndexWithinChunk, const int32 Num)
 	{
 		check(OriginalSparseElements.PerEntityElements.IsValidIndex(OriginalIndexWithinChunk)
 			&& OriginalIndexWithinChunk + Num <= OriginalSparseElements.PerEntityElements.Num()
 			&& PerEntityElements.IsValidIndex(NewIndexWithinChunk)
 			&& NewIndexWithinChunk + Num <= PerEntityElements.Num());
 
+		bool bSparseElementsPresentDirty = false;
+		if (&OriginalSparseElements == this)
+		{
+			// we're moving inside a single chunk, so we need to check the bitsets we're overriding, since they belong to entities
+			// that are being moved out of the chunk
+			// using NewIndexWithinChunk as the index reference because that's the data that will get overridden 
+			for (int32 Index = NewIndexWithinChunk; Index < NewIndexWithinChunk + Num; ++Index)
+			{
+				bSparseElementsPresentDirty |= UpdateElementsPresenceOnEntityRemoval(Index);
+			}
+		}
+
 		int32 OriginalIndex = OriginalIndexWithinChunk;
 		int32 NewIndex = NewIndexWithinChunk;
-		for (int32 Iterations = 0; Iterations < Num; ++Iterations, ++OriginalIndex, ++NewIndex)
+		for (int32 ItemCount = 0; ItemCount < Num; ++ItemCount, ++OriginalIndex, ++NewIndex)
 		{
-			FMassElementBitSet&& Elements = MoveTemp(OriginalSparseElements.PerEntityElements[OriginalIndex]);
-
-			SparseElementsPresent += Elements;
-			PerEntityElements[NewIndex] = MoveTemp(Elements);
+			PerEntityElements[NewIndex] = MoveTemp(OriginalSparseElements.PerEntityElements[OriginalIndex]);
 		}
+
+		if (&OriginalSparseElements != this)
+		{
+			for (int32 Index = NewIndexWithinChunk; Index < NewIndexWithinChunk + Num; ++Index)
+			{
+				for (FMassElementBitSet::FIndexIterator It = PerEntityElements[Index].GetIndexIterator(); It; ++It)
+				{
+					if (SparseElementTypesCount.Get(*It)++ == 0)
+					{
+						SparseElementsPresent.AddAtIndex(*It);
+						bSparseElementsPresentDirty = true;
+					}
+					if (--OriginalSparseElements.SparseElementTypesCount.Get(*It) == 0)
+					{
+						OriginalSparseElements.SparseElementsPresent.RemoveAtIndex(*It);
+						bSparseElementsPresentDirty = true;
+					}
+				}
+			}
+		}
+		return bSparseElementsPresentDirty;
 	}
 } // namespace UE::Mass
 
@@ -293,8 +384,7 @@ FStructView FMassArchetypeData::AddSparseElementToEntity(FMassEntityHandle Entit
 	FMassEntityInChunkDataHandle EntityInChunkHandle = MakeEntityHandle(EntityHandle.Index);
 	UE::Mass::FChunkSparseElements& SparseElements = Chunks[EntityInChunkHandle.ChunkIndex].GetSparseElements(NumEntitiesPerChunk);
 
-	SparseElementsBitSet.Add(*ElementType);
-	SparseElements.Add(EntityInChunkHandle, ElementType);
+	bSparseElementsBitSetDirty |= SparseElements.Add(EntityInChunkHandle, ElementType);
 
 	// Sparse elements storage stores only fragments
 	if (UE::Mass::IsA<FMassTag>(ElementType))
@@ -306,17 +396,20 @@ FStructView FMassArchetypeData::AddSparseElementToEntity(FMassEntityHandle Entit
 	return SparseElementsStorage->AddElementToEntity(EntityHandle, ElementType);
 }
 
-bool FMassArchetypeData::RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType)
+void FMassArchetypeData::RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType)
 {
 	FMassEntityInChunkDataHandle EntityInChunkHandle = MakeEntityHandle(EntityHandle.Index);
-	UE::Mass::FChunkSparseElements& SparseElements = Chunks[EntityInChunkHandle.ChunkIndex].GetSparseElements(NumEntitiesPerChunk);
+	UE::Mass::FChunkSparseElements& SparseElements = Chunks[EntityInChunkHandle.ChunkIndex].GetSparseElementsUnsafe();
 
-	if (UE::Mass::IsA<FMassTag>(ElementType) == false)
+	if (SparseElements.IsEmpty() == false)
 	{
-		CA_ASSUME(SparseElementsStorage);
-		SparseElementsStorage->RemoveElementFromEntity(EntityHandle, ElementType);
+		if (UE::Mass::IsA<FMassTag>(ElementType) == false)
+		{
+			CA_ASSUME(SparseElementsStorage);
+			SparseElementsStorage->RemoveElementFromEntity(EntityHandle, ElementType);
+		}
+		bSparseElementsBitSetDirty |= SparseElements.Remove(EntityInChunkHandle, ElementType);
 	}
-	return SparseElements.Remove(EntityInChunkHandle, ElementType);
 }
 
 FStructView FMassArchetypeData::GetMutableSparseElementDataForEntity(TNotNull<const UScriptStruct*> ElementType, const FMassEntityHandle EntityHandle) const
@@ -344,6 +437,8 @@ FMassElementBitSet FMassArchetypeData::GetSparseElementsBitSetForEntity(const FM
 
 FMassArchetypeChunk& FMassArchetypeData::GetOrAddChunk(const FMassArchetypeSharedFragmentValues& SharedFragmentValues, int32& OutAbsoluteIndex, int32& OutIndexWithinChunk)
 {
+	UE_MT_SCOPED_WRITE_ACCESS(ChunkIterationDetector);
+
 	OutAbsoluteIndex = 0;
 	OutIndexWithinChunk = 0;
 
@@ -414,8 +509,10 @@ void FMassArchetypeData::RemoveEntity(FMassEntityHandle Entity)
 
 	if (Chunk.HasSparseElements())
 	{
-		FMassElementBitSet& ElementsBitSet = Chunk.GetSparseElementsUnsafe().GetElementsForEntityUnsafe(IndexWithinChunk);
+		UE::Mass::FChunkSparseElements& SparseElements = Chunk.GetSparseElementsUnsafe();
+		const FMassElementBitSet& ElementsBitSet = SparseElements.GetElementsForEntityUnsafe(IndexWithinChunk);
 		SparseElementsStorage->RemoveEntity(Entity, ElementsBitSet);
+		bSparseElementsBitSetDirty |= SparseElements.UpdateElementsPresenceOnEntityRemoval(IndexWithinChunk);
 	}
 
 	RemoveEntityInternal(AbsoluteIndex);
@@ -491,8 +588,10 @@ void FMassArchetypeData::BatchDestroyEntityChunks(FMassArchetypeEntityCollection
 		{
 			for (int32 RelativeIndex = 0; RelativeIndex < RangeLength; ++RelativeIndex)
 			{
-				FMassElementBitSet& ElementsBitSet = Chunk.GetSparseElementsUnsafe().GetElementsForEntityUnsafe(EntityRange.SubchunkStart + RelativeIndex);
+				UE::Mass::FChunkSparseElements& SparseElements = Chunk.GetSparseElementsUnsafe();
+				FMassElementBitSet& ElementsBitSet = SparseElements.GetElementsForEntityUnsafe(EntityRange.SubchunkStart + RelativeIndex);
 				SparseElementsStorage->RemoveEntity(DyingEntityPtr[RelativeIndex], ElementsBitSet);
+				bSparseElementsBitSetDirty |= SparseElements.UpdateElementsPresenceOnEntityRemoval(EntityRange.SubchunkStart + RelativeIndex);
 				ElementsBitSet.Reset();
 			}
 		}
@@ -531,8 +630,7 @@ bool FMassArchetypeData::HasSparseElementForEntity(TNotNull<const UScriptStruct*
 	checkf(Chunks.IsValidIndex(EntityInChunkHandle.ChunkIndex), TEXT("%hs: Invalid chunk index (%d out of %d)")
 		, __FUNCTION__, EntityInChunkHandle.ChunkIndex, Chunks.Num());
 
-	return SparseElementsBitSet.Contains(*ElementType)
-		&& Chunks[EntityInChunkHandle.ChunkIndex].HasSparseElements()
+	return Chunks[EntityInChunkHandle.ChunkIndex].HasSparseElements()
 		&& Chunks[EntityInChunkHandle.ChunkIndex].GetSparseElementsUnsafe().Contains(EntityInChunkHandle, ElementType);
 }
 
@@ -610,7 +708,8 @@ void FMassArchetypeData::SetSharedFragmentsData(const FMassEntityHandle Entity, 
 		{
 			UE::Mass::FChunkSparseElements& OldSparseElements = OldChunk.GetSparseElementsUnsafe();
 			UE::Mass::FChunkSparseElements& NewSparseElements = NewChunk.GetSparseElements(NumEntitiesPerChunk);
-			NewSparseElements.MoveElementsFrom(OldSparseElements, OldIndexWithinChunk, NewIndexWithinChunk, 1);
+			const bool bElementsPresentDirty = NewSparseElements.MoveElementsFrom(OldSparseElements, OldIndexWithinChunk, NewIndexWithinChunk, 1);
+			bSparseElementsBitSetDirty |= bElementsPresentDirty;
 		}
 
 		// Clean up the old chunk
@@ -836,7 +935,8 @@ int32 FMassArchetypeData::CompactEntities(const double TimeAllowed)
 			{
 				UE::Mass::FChunkSparseElements& OldSparseElements = ChunkToEmpty->GetSparseElementsUnsafe();
 				UE::Mass::FChunkSparseElements& NewSparseElements = ChunkToFill->GetSparseElements(NumEntitiesPerChunk);
-				NewSparseElements.MoveElementsFrom(OldSparseElements, FromIndex, ToIndex, NumberOfEntitiesToMove);
+				const bool bElementsPresentDirty = NewSparseElements.MoveElementsFrom(OldSparseElements, FromIndex, ToIndex, NumberOfEntitiesToMove);
+				bSparseElementsBitSetDirty |= bElementsPresentDirty;
 			}
 
 			FMassEntityHandle* FromEntity = &ChunkToEmpty->GetEntityArrayElementRef(EntityListOffsetWithinChunk, FromIndex);
@@ -1259,6 +1359,11 @@ void FMassArchetypeData::DebugPrintEntity(FMassEntityHandle Entity, FOutputDevic
 	}
 }
 
+const FMassArchetypeChunk& FMassArchetypeData::DebugGetChunk(const int32 Index) const
+{
+	static FMassArchetypeChunk DummyChunk(0, {}, {});
+	return Chunks.IsValidIndex(Index) ? Chunks[Index] : DummyChunk;
+}
 #endif // WITH_MASSENTITY_DEBUG
 
 void FMassArchetypeData::SetDebugColor(const FColor InDebugColor)
@@ -1529,7 +1634,8 @@ void FMassArchetypeData::BatchRemoveEntitiesInternal(const int32 ChunkIndex, con
 		if (Chunk.HasSparseElements())
 		{
 			UE::Mass::FChunkSparseElements& SparseElements = Chunk.GetSparseElementsUnsafe();
-			SparseElements.MoveElementsFrom(SparseElements, SwapStartIndex, StartIndexWithinChunk, NumberToMove);
+			const bool bElementsPresentDirty = SparseElements.MoveElementsFrom(SparseElements, SwapStartIndex, StartIndexWithinChunk, NumberToMove);
+			bSparseElementsBitSetDirty |= bElementsPresentDirty;
 		}
 
 		// Update the entity table and map
@@ -1599,9 +1705,9 @@ void FMassArchetypeData::MoveFragmentsToAnotherArchetypeInternal(FMassArchetypeD
 		UE::Mass::FChunkSparseElements& SourceSparseElements = SourceChunk.GetSparseElements(NumEntitiesPerChunk);
 		// calling GetSparseElements to make sure FChunkSparseElements gets created with the right size (FChunkSparseElements)
 		UE::Mass::FChunkSparseElements& TargetElements = TargetChunk.GetSparseElements(TargetArchetype.NumEntitiesPerChunk);
-		TargetElements.MoveElementsFrom(SourceSparseElements, OriginalIndexWithinChunk, NewIndexWithinChunk, ElementsNum);
-
-		TargetArchetype.SparseElementsBitSet += TargetElements.GetSparseElementsPresent();
+		const bool bElementsPresentDirty = TargetElements.MoveElementsFrom(SourceSparseElements, OriginalIndexWithinChunk, NewIndexWithinChunk, ElementsNum);
+		bSparseElementsBitSetDirty |= bElementsPresentDirty;
+		TargetArchetype.bSparseElementsBitSetDirty |= bElementsPresentDirty;
 	}
 }
 
@@ -1644,9 +1750,8 @@ void FMassArchetypeData::BatchSetFragmentValues(TConstArrayView<FMassArchetypeEn
 			}
 			else
 			{
-				SparseElementsBitSet.Add(*FragmentType);
 				UE::Mass::FChunkSparseElements& SparseElements = Chunk.GetSparseElements(NumEntitiesPerChunk);
-				SparseElements.BatchAdd(FragmentType, EntityRange.SubchunkStart, RangeLength);
+				bSparseElementsBitSetDirty |= SparseElements.BatchAdd(FragmentType, EntityRange.SubchunkStart, RangeLength);
 
 				const FMassEntityHandle* EntitiesArray = Chunk.GetEntityArray(EntityListOffsetWithinChunk);
 				TArrayView<const FMassEntityHandle> EntityHandlesView(&EntitiesArray[EntityRange.SubchunkStart], RangeLength);
@@ -1664,7 +1769,6 @@ void FMassArchetypeData::BatchAddSparseElementToEntities(const FMassArchetypeEnt
 	checkf(UE::Mass::IsSparse(ElementType), TEXT("%s is not a sparse element type"), *ElementType->GetName());
 
 	const bool bIsTag = UE::Mass::IsA<FMassTag>(ElementType);
-	SparseElementsBitSet.Add(*ElementType);
 
 	TArray<FMassArchetypeEntityCollection::FArchetypeEntityRange> Subchunks(EntityCollection.GetRanges());
 	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange : Subchunks)
@@ -1673,7 +1777,7 @@ void FMassArchetypeData::BatchAddSparseElementToEntities(const FMassArchetypeEnt
 		const int32 RangeLength = CalculateRangeLength(EntityRange, Chunk);
 
 		UE::Mass::FChunkSparseElements& SparseElements = Chunk.GetSparseElements(NumEntitiesPerChunk);
-		SparseElements.BatchAdd(ElementType, EntityRange.SubchunkStart, RangeLength);
+		bSparseElementsBitSetDirty |= SparseElements.BatchAdd(ElementType, EntityRange.SubchunkStart, RangeLength);
 
 		if (!bIsTag)
 		{
@@ -1688,11 +1792,6 @@ void FMassArchetypeData::BatchRemoveSparseElementFromEntities(const FMassArchety
 {
 	checkf(UE::Mass::IsSparse(ElementType), TEXT("%s is not a sparse element type"), *ElementType->GetName());
 
-	if (SparseElementsBitSet.Contains(*ElementType) == false)
-	{
-		return;
-	}
-
 	const bool bIsTag = UE::Mass::IsA<FMassTag>(ElementType);
 
 	TArray<FMassArchetypeEntityCollection::FArchetypeEntityRange> Subchunks(EntityCollection.GetRanges());
@@ -1701,14 +1800,18 @@ void FMassArchetypeData::BatchRemoveSparseElementFromEntities(const FMassArchety
 		FMassArchetypeChunk& Chunk = Chunks[EntityRange.ChunkIndex];
 		const int32 RangeLength = CalculateRangeLength(EntityRange, Chunk);
 
-		UE::Mass::FChunkSparseElements& SparseElements = Chunk.GetSparseElements(NumEntitiesPerChunk);
-		SparseElements.BatchRemove(ElementType, EntityRange.SubchunkStart, RangeLength);
-
-		if (!bIsTag)
+		UE::Mass::FChunkSparseElements& SparseElements = Chunk.GetSparseElementsUnsafe();
+		if (SparseElements.IsEmpty() == false)
 		{
-			const FMassEntityHandle* EntitiesArray = Chunk.GetEntityArray(EntityListOffsetWithinChunk);
-			TArrayView<const FMassEntityHandle> EntityHandlesView(&EntitiesArray[EntityRange.SubchunkStart], RangeLength);
-			SparseElementsStorage->BatchRemoveElementFromEntities(EntityHandlesView, ElementType);
+			const bool bElementsPresentDirty = SparseElements.BatchRemove(ElementType, EntityRange.SubchunkStart, RangeLength);
+			bSparseElementsBitSetDirty |= bElementsPresentDirty;
+
+			if (!bIsTag)
+			{
+				const FMassEntityHandle* EntitiesArray = Chunk.GetEntityArray(EntityListOffsetWithinChunk);
+				TArrayView<const FMassEntityHandle> EntityHandlesView(&EntitiesArray[EntityRange.SubchunkStart], RangeLength);
+				SparseElementsStorage->BatchRemoveElementFromEntities(EntityHandlesView, ElementType);
+			}
 		}
 	}
 }

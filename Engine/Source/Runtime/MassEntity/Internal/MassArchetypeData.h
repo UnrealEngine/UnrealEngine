@@ -39,11 +39,17 @@ namespace UE::Mass
 			PerEntityElements.AddDefaulted(NumEntitiesPerChunk);
 		}
 
-		void Add(const FMassRawEntityInChunkData& EntityInChunkHandle, TNotNull<const UScriptStruct*> ElementType);
+		/** @return whether it is the first instance of ElementType added to this chunk, i.e. SparseElementsPresent has been modified */
+		bool Add(const FMassRawEntityInChunkData& EntityInChunkHandle, TNotNull<const UScriptStruct*> ElementType);
+		/** @return whether it is the last instance of ElementType removes from this chunk, i.e. SparseElementsPresent has been modified */
 		bool Remove(const FMassRawEntityInChunkData& EntityInChunkHandle, TNotNull<const UScriptStruct*> ElementType);
+		/** @return whether SparseElementsPresent has been modified */
+		bool UpdateElementsPresenceOnEntityRemoval(const int32 IndexWithinChunk);
 
-		void BatchAdd(TNotNull<const UScriptStruct*> ElementType, int32 SubchunkStart, int32 RangeLength);
-		void BatchRemove(TNotNull<const UScriptStruct*> ElementType, int32 SubchunkStart, int32 RangeLength);
+		/** @return whether these are the first instances of ElementType added to this chunk, i.e. SparseElementsPresent has been modified */
+		bool BatchAdd(TNotNull<const UScriptStruct*> ElementType, int32 SubchunkStart, int32 RangeLength);
+		/** @return whether these are the last instances of ElementType removed this chunk, i.e. SparseElementsPresent has been modified */
+		bool BatchRemove(TNotNull<const UScriptStruct*> ElementType, int32 SubchunkStart, int32 RangeLength);
 
 		bool IsEmpty() const
 		{
@@ -70,7 +76,12 @@ namespace UE::Mass
 			return false;
 		}
 
-		void MoveElementsFrom(FChunkSparseElements& OriginalSparseElements, int32 OriginalIndexWithinChunk, int32 NewIndexWithinChunk, int32 Num);
+		/**
+		 * Moves Num sparse elements bitsets from OriginalSparseElements, starting at index OriginalIndexWithinChunk
+		 * to `this` FChunkSparseElements instances, starting at index NewIndexWithinChunk
+		 * @return true if any bits have been added to or remove from SparseElementsPresent, both from `this` and OriginalSparseElements (if it's not the same).
+		 */
+		bool MoveElementsFrom(FChunkSparseElements& OriginalSparseElements, int32 OriginalIndexWithinChunk, int32 NewIndexWithinChunk, int32 Num);
 
 		const FMassElementBitSet& GetSparseElementsPresent() const
 		{
@@ -99,6 +110,42 @@ namespace UE::Mass
 	private:
 		FMassElementBitSet SparseElementsPresent;
 		TArray<FMassElementBitSet> PerEntityElements;
+
+		struct FElementCounter
+		{
+			uint16& Get(const int32 TypeIndex)
+			{
+				if (LIKELY(DenseIndexToElementIndex.IsValidIndex(LastAccessedDenseIndex)
+					&& DenseIndexToElementIndex[LastAccessedDenseIndex] == TypeIndex))
+				{
+					return DenseCounters[LastAccessedDenseIndex];
+				}
+				if (UNLIKELY(DenseIndexToElementIndex.IsEmpty()))
+				{
+					// add a new one at the end
+					LastAccessedDenseIndex = DenseIndexToElementIndex.Add(static_cast<uint16>(TypeIndex));
+					return DenseCounters.Add_GetRef(0);
+				}
+
+				const int32 DenseIndex = Algo::LowerBound(DenseIndexToElementIndex, TypeIndex);
+				LastAccessedDenseIndex = DenseIndex;
+
+				if (DenseIndex == DenseIndexToElementIndex.Num()
+					|| DenseIndexToElementIndex[DenseIndex] != TypeIndex)
+				{
+					// in this case DenseIndex indicates the new element insertion index
+					DenseIndexToElementIndex.Insert(static_cast<uint16>(TypeIndex), DenseIndex);
+					return DenseCounters.Insert_GetRef(0, DenseIndex);
+				}
+
+				return DenseCounters[DenseIndex];
+			}
+		private:
+			int32 LastAccessedDenseIndex = INDEX_NONE;
+			TArray<uint16, TInlineAllocator<16>> DenseCounters;
+			TArray<uint16, TInlineAllocator<16>> DenseIndexToElementIndex;
+		};
+		FElementCounter SparseElementTypesCount;
 	};
 }
 
@@ -112,6 +159,7 @@ private:
 	int32 SerialModificationNumber = 0;
 	TArray<FInstancedStruct> ChunkFragmentData;
 	FMassArchetypeSharedFragmentValues SharedFragmentValues;
+	TArray<uint16, TInlineAllocator<256>> ElementTypeCounts;
 	UE::Mass::FChunkSparseElements SparseElements;
 	
 public:
@@ -176,15 +224,19 @@ public:
 		return SparseElements;
 	}
 
+	/**
+	 * Note that the returned FChunkSparseElements instance might not be initialized.
+	 * It's caller's responsibility to call FChunkSparseElements.IsEmpty to verify the instance's state.
+	 * Call GetSparseElements(uint32) if you need a guaranteed initialized instance.
+	 */
 	UE::Mass::FChunkSparseElements& GetSparseElementsUnsafe()
 	{
-		check(SparseElements.IsEmpty() == false);
 		return SparseElements;
 	}
 
+	/** The caller is responsible for checking whether SparseElements.IsEmpty */
 	const UE::Mass::FChunkSparseElements& GetSparseElementsUnsafe() const
 	{
-		check(SparseElements.IsEmpty() == false);
 		return SparseElements;
 	}
 
@@ -290,8 +342,8 @@ struct FMassArchetypeData
 private:
 	// One-stop-shop variable describing composition of entities hosted by the archetype
 	FMassElementBitSet CompositionBitSet;
-	FMassElementBitSet SparseElementsBitSet;
-
+	mutable FMassElementBitSet CachedSparseElementsBitSet;
+	
 	// Pre-created default chunk fragment templates
 	TArray<FInstancedStruct> ChunkFragmentsTemplate;
 
@@ -332,6 +384,10 @@ private:
 	 * because that's the manager that the sole owner and creator of FMassArchetypeData instances
 	 */
 	UE::Mass::FSparseElementsStorage* SparseElementsStorage = nullptr;
+
+	UE_MT_DECLARE_RW_ACCESS_DETECTOR(ChunkIterationDetector);
+
+	mutable bool bSparseElementsBitSetDirty = false;
 
 #if WITH_MASSENTITY_DEBUG
 	/** Arrays of names the archetype is referred as. */
@@ -398,11 +454,14 @@ public:
 	 * @param IncludeSparseElements whether the function should check if the archetype hosts any entities
 	 *	owning such a fragment, provided FragmentType represents a sparse element type
 	 */
-	bool HasElement(const UScriptStruct* ElementType, const UE::Mass::EIncludeSparseElements IncludeSparseElements/* = UE::Mass::EIncludeSparseElements::No*/) const
+	bool HasElement(TNotNull<const UScriptStruct*> ElementType) const
 	{
-		return (CompositionBitSet.Contains(*ElementType)
-				|| (IncludeSparseElements == UE::Mass::EIncludeSparseElements::Yes
-					&& UE::Mass::IsSparse(ElementType) && SparseElementsBitSet.Contains(*ElementType)));
+		return CompositionBitSet.Contains(*ElementType);
+	}
+
+	bool DoesContainEntitiesWithSparseElement(const UScriptStruct* ElementType) const
+	{
+		return UE::Mass::IsSparse(ElementType) && GetSparseElementsBitSet().Contains(*ElementType);
 	}
 
 	bool IsEquivalent(const FMassElementBitSet& OtherCompositionBitSet, const UE::Mass::FArchetypeGroups& OtherGroups) const;
@@ -427,7 +486,7 @@ public:
 	 */
 	FStructView AddSparseElementToEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType);
 	/** Works with all sparse element types (fragments and tags). */
-	bool RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType);
+	void RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType);
 	/** Expects non-tag sparse element type. Will assert if the assumption is broken. */
 	FStructView GetMutableSparseElementDataForEntity(TNotNull<const UScriptStruct*> ElementType, const FMassEntityHandle EntityHandle) const;
 	/** Expects non-tag sparse element type. Will assert if the assumption is broken. */
@@ -446,6 +505,7 @@ public:
 		, const FMassElementBitSet& RequiredNoneSparseElements) const;
 	bool ContainsAnySparseData() const;
 	bool ContainsSparseElement(TNotNull<const UScriptStruct*> ElementType) const;
+	const FMassElementBitSet& GetSparseElementsBitSet() const;
 
 	FORCEINLINE const int32* GetInternalIndexForEntity(const int32 EntityIndex) const { return EntityMap.Find(EntityIndex); }
 	FORCEINLINE int32 GetInternalIndexForEntityChecked(const int32 EntityIndex) const { return EntityMap.FindChecked(EntityIndex); }
@@ -567,6 +627,8 @@ public:
 	 * @param InPrefix Optional prefix to remove from fragment names
 	 */
 	void DebugPrintEntity(FMassEntityHandle Entity, FOutputDevice& Ar, const TCHAR* InPrefix = TEXT("")) const;
+
+	MASSENTITY_API const FMassArchetypeChunk& DebugGetChunk(const int32 Index) const;
 #endif // WITH_MASSENTITY_DEBUG
 
 	void SetDebugColor(const FColor InDebugColor);
@@ -777,7 +839,7 @@ void FMassArchetypeData::SetFragmentsData(const FMassEntityHandle Entity, TConst
 		}
 		else
 		{
-			SparseElementsBitSet.Add(*FragmentType);
+			bSparseElementsBitSetDirty = true;
 			UE::Mass::FChunkSparseElements& SparseElements = Chunks[EntityInChunkHandle.ChunkIndex].GetSparseElements(NumEntitiesPerChunk);
 			SparseElements.Add(EntityInChunkHandle, FragmentType);
 			FStructView _ = SparseElementsStorage->AddElementInstanceToEntity(Entity, Instance);
@@ -821,7 +883,7 @@ void FMassArchetypeData::SetFragmentData(FMassArchetypeEntityCollection::FConstE
 	}
 	else
 	{
-		SparseElementsBitSet.Add(*FragmentType);
+		bSparseElementsBitSetDirty = true;
 		for (FMassArchetypeChunkIterator ChunkIterator(EntityRangeContainer); ChunkIterator; ++ChunkIterator)
 		{
 			FMassArchetypeChunk& Chunk = Chunks[ChunkIterator->ChunkIndex];
@@ -836,12 +898,32 @@ void FMassArchetypeData::SetFragmentData(FMassArchetypeEntityCollection::FConstE
 		}
 	}
 }
+
 inline bool FMassArchetypeData::ContainsAnySparseData() const
 {
-	return !SparseElementsBitSet.IsEmpty();
+	return !GetSparseElementsBitSet().IsEmpty();
 }
 
 inline bool FMassArchetypeData::ContainsSparseElement(TNotNull<const UScriptStruct*> ElementType) const
 {
-	return SparseElementsBitSet.Contains(*ElementType);
+	return GetSparseElementsBitSet().Contains(*ElementType);
+}
+
+inline const FMassElementBitSet& FMassArchetypeData::GetSparseElementsBitSet() const
+{
+	UE_MT_SCOPED_READ_ACCESS(ChunkIterationDetector);
+
+	if (bSparseElementsBitSetDirty)
+	{
+		CachedSparseElementsBitSet.Reset();
+		for (const FMassArchetypeChunk& Chunk : Chunks)
+		{
+			if (Chunk.HasSparseElements())
+			{
+				CachedSparseElementsBitSet += Chunk.GetSparseElementsUnsafe().GetSparseElementsPresent();
+			}
+		}
+		bSparseElementsBitSetDirty = false;
+	}
+	return CachedSparseElementsBitSet;
 }

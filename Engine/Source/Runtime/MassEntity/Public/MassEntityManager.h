@@ -430,11 +430,11 @@ public:
 		FStructView _ = AddSparseElementToEntity(EntityHandle, T::StaticStruct());
 	}
 
-	UE_API bool RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType);
+	UE_API void RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType);
 	template<UE::Mass::CSparse T>
-	bool RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle)
+	void RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle)
 	{
-		return RemoveSparseElementFromEntity(EntityHandle, T::StaticStruct());
+		RemoveSparseElementFromEntity(EntityHandle, T::StaticStruct());
 	}
 
 	/**

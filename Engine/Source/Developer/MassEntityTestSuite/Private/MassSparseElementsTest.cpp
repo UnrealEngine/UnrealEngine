@@ -15,9 +15,6 @@
 
 UE_DISABLE_OPTIMIZATION_SHIP
 
-// to be enabled once this functionality gets implemented
-#define WITH_ARCHETYPE_UPDATING_BITSETS_ON_REMOVE 0
-
 namespace UE::Mass::Test::SparseElements
 {
 #if WITH_MASSENTITY_DEBUG
@@ -47,12 +44,12 @@ namespace UE::Mass::Test::SparseElements
 
 	struct FTagTestOperations : FAutoCleanupOperations
 	{
-		static bool HasElement(const FMassArchetypeHandle& ArchetypeHandle, TNotNull<UScriptStruct*> SparseElementType, bool bIncludeTransient)
+		static bool HasSparseElement(const FMassArchetypeHandle& ArchetypeHandle, TNotNull<UScriptStruct*> SparseElementType)
 		{
-			return FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle).HasElement(SparseElementType, bIncludeTransient ? EIncludeSparseElements::Yes : EIncludeSparseElements::No);
+			return FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle).DoesContainEntitiesWithSparseElement(SparseElementType);
 		}
 
-		static bool HasElement(FMassEntityView EntityView, TNotNull<UScriptStruct*> SparseElementType)
+		static bool HasSparseElement(FMassEntityView EntityView, TNotNull<UScriptStruct*> SparseElementType)
 		{
 			return EntityView.HasElement(SparseElementType);
 		}
@@ -72,12 +69,12 @@ namespace UE::Mass::Test::SparseElements
 
 	struct FFragmentTestOperations : FAutoCleanupOperations
 	{
-		static bool HasElement(const FMassArchetypeHandle& ArchetypeHandle, TNotNull<UScriptStruct*> SparseElementType, bool bIncludeTransient)
+		static bool HasSparseElement(const FMassArchetypeHandle& ArchetypeHandle, TNotNull<UScriptStruct*> SparseElementType)
 		{
-			return FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle).HasElement(SparseElementType, bIncludeTransient ? EIncludeSparseElements::Yes : EIncludeSparseElements::No);
+			return FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle).DoesContainEntitiesWithSparseElement(SparseElementType);
 		}
 
-		static bool HasElement(FMassEntityView EntityView, TNotNull<UScriptStruct*> SparseElementType)
+		static bool HasSparseElement(FMassEntityView EntityView, TNotNull<UScriptStruct*> SparseElementType)
 		{
 			return EntityView.HasElement(SparseElementType);
 		}
@@ -141,13 +138,13 @@ namespace UE::Mass::Test::SparseElements
 			const FMassArchetypeHandle NewArchetypeHandle = EntityManager->GetArchetypeForEntity(ModifiedEntityHandle);
 			AITEST_TRUE(TEXT("The affected entity is still in the original archetype"), NewArchetypeHandle == OriginalArchetypeHandle);
 			AITEST_TRUE(TEXT("The archetype has the element")
-				, TTestOperations::HasElement(NewArchetypeHandle, SparseElementType, /*bIncludeTransient=*/true));
+				, TTestOperations::HasSparseElement(NewArchetypeHandle, SparseElementType));
 
 			FMassEntityView ModifiedEntityView(*EntityManager, ModifiedEntityHandle);
-			AITEST_TRUE(TEXT("The affected entity has the sparse element"), TTestOperations::HasElement(ModifiedEntityView, SparseElementType));
+			AITEST_TRUE(TEXT("The affected entity has the sparse element"), TTestOperations::HasSparseElement(ModifiedEntityView, SparseElementType));
 
 			FMassEntityView OriginalEntityView(*EntityManager, EntitiesCreated[(ModifiedEntityHandleIndex + 1) % NumEntities]);
-			AITEST_FALSE(TEXT("(NOT) The original entity has the sparse element"), TTestOperations::HasElement(OriginalEntityView, SparseElementType));
+			AITEST_FALSE(TEXT("(NOT) The original entity has the sparse element"), TTestOperations::HasSparseElement(OriginalEntityView, SparseElementType));
 
 			return true;
 		}
@@ -173,27 +170,24 @@ namespace UE::Mass::Test::SparseElements
 				FStructView _ = EntityManager->AddSparseElementToEntity(EntityHandle, SparseElementType);;
 			}
 
-			AITEST_TRUE(TEXT("First removal is expected to succeed"), EntityManager->RemoveSparseElementFromEntity(EntitiesCreated[0], SparseElementType));
+			EntityManager->RemoveSparseElementFromEntity(EntitiesCreated[0], SparseElementType);
 
 			const FMassArchetypeHandle NewArchetypeHandle = EntityManager->GetArchetypeForEntity(EntitiesCreated[0]);
 			AITEST_TRUE(TEXT("The affected entity is still in the original archetype"), NewArchetypeHandle == OriginalArchetypeHandle);
 			AITEST_TRUE(TEXT("The archetype knows some of its entities have the sparse element"), FMassArchetypeHelper::ArchetypeDataFromHandleChecked(NewArchetypeHandle).ContainsAnySparseData());
 
 			FMassEntityView ModifiedEntityView(*EntityManager, EntitiesCreated[0]);
-			AITEST_FALSE(TEXT("(NOT) The affected entity has the sparse element"), TTestOperations::HasElement(ModifiedEntityView, SparseElementType));
+			AITEST_FALSE(TEXT("(NOT) The affected entity has the sparse element"), TTestOperations::HasSparseElement(ModifiedEntityView, SparseElementType));
 
 			FMassEntityView OtherEntityView(*EntityManager, EntitiesCreated[1]);
-			AITEST_TRUE(TEXT("The other entity has the sparse element"), TTestOperations::HasElement(OtherEntityView, SparseElementType));
+			AITEST_TRUE(TEXT("The other entity has the sparse element"), TTestOperations::HasSparseElement(OtherEntityView, SparseElementType));
 
-			AITEST_TRUE(TEXT("Second removal is expected to succeed"),EntityManager->RemoveSparseElementFromEntity(EntitiesCreated[1], SparseElementType));
-			AITEST_FALSE(TEXT("(NOT) The other entity has the sparse element"), TTestOperations::HasElement(OtherEntityView, SparseElementType));
+			EntityManager->RemoveSparseElementFromEntity(EntitiesCreated[1], SparseElementType);
+			AITEST_FALSE(TEXT("(NOT) The other entity has the sparse element"), TTestOperations::HasSparseElement(OtherEntityView, SparseElementType));
 
-			AITEST_TRUE(TEXT("Removing missing elements fails"),EntityManager->RemoveSparseElementFromEntity(EntitiesCreated[1], SparseElementType) == false);
-
-#if WITH_ARCHETYPE_UPDATING_BITSETS_ON_REMOVE
 			AITEST_TRUE(TEXT("The original archetype no longer has the element")
-				, TTestOperations::HasElement(OriginalArchetypeHandle, SparseElementType, /*bIncludeTransient=*/true) == false);
-#endif
+				, TTestOperations::HasSparseElement(OriginalArchetypeHandle, SparseElementType) == false);
+
 			return true;
 		}
 	};
@@ -214,15 +208,15 @@ namespace UE::Mass::Test::SparseElements
 			FStructView _ = EntityManager->AddSparseElementToEntity(ModifiedEntityHandle, SparseElementType);;
 
 			EntityManager->AddFragmentToEntity(ModifiedEntityHandle, FTestFragment_Float::StaticStruct());
-#if WITH_ARCHETYPE_UPDATING_BITSETS_ON_REMOVE
+
 			AITEST_TRUE(TEXT("The original archetype no longer has the element")
-				, TTestOperations::HasElement(OriginalArchetypeHandle, SparseElementType, /*bIncludeTransient=*/true) == false);
-#endif
+				, TTestOperations::HasSparseElement(OriginalArchetypeHandle, SparseElementType) == false);
+
 			const FMassArchetypeHandle NewArchetypeHandle = EntityManager->GetArchetypeForEntity(ModifiedEntityHandle);
 			AITEST_TRUE(TEXT("The entity is expected to end up in the expected archetype"), NewArchetypeHandle == FEntityTestBase::FloatsIntsArchetype);
 
 			FMassEntityView ModifiedEntityView(*EntityManager, ModifiedEntityHandle);
-			AITEST_TRUE(TEXT("The affected entity has the sparse element"), TTestOperations::HasElement(ModifiedEntityView, SparseElementType));
+			AITEST_TRUE(TEXT("The affected entity has the sparse element"), TTestOperations::HasSparseElement(ModifiedEntityView, SparseElementType));
 			
 			return true;
 		}
@@ -252,16 +246,15 @@ namespace UE::Mass::Test::SparseElements
 			InitialCollection = FMassArchetypeEntityCollection(FEntityTestBase::IntsArchetype, EntitiesCreated, FMassArchetypeEntityCollection::NoDuplicates);
 			EntityManager->BatchChangeFragmentCompositionForEntities({InitialCollection}, FMassFragmentBitSet(*FTestFragment_Float::StaticStruct()), {});
 
-#if WITH_ARCHETYPE_UPDATING_BITSETS_ON_REMOVE
 			AITEST_TRUE(TEXT("The original archetype no longer has the element")
-				, TTestOperations::HasElement(OriginalArchetypeHandle, SparseElementType, /*bIncludeTransient=*/true) == false);
-#endif
+				, TTestOperations::HasSparseElement(OriginalArchetypeHandle, SparseElementType) == false);
+
 			FMassEntityHandle ModifiedEntityHandle = EntitiesCreated[0];
 			const FMassArchetypeHandle NewArchetypeHandle = EntityManager->GetArchetypeForEntity(ModifiedEntityHandle);
 			AITEST_TRUE(TEXT("The entity is expected to end up in the expected archetype"), NewArchetypeHandle == FEntityTestBase::FloatsIntsArchetype);
 
 			FMassEntityView ModifiedEntityView(*EntityManager, ModifiedEntityHandle);
-			AITEST_TRUE(TEXT("The affected entity has the sparse element"), TTestOperations::HasElement(ModifiedEntityView, SparseElementType));
+			AITEST_TRUE(TEXT("The affected entity has the sparse element"), TTestOperations::HasSparseElement(ModifiedEntityView, SparseElementType));
 			
 			return true;
 		}
@@ -285,10 +278,8 @@ namespace UE::Mass::Test::SparseElements
 			InitialCollection = FMassArchetypeEntityCollection(FEntityTestBase::IntsArchetype, EntitiesCreated, FMassArchetypeEntityCollection::NoDuplicates);
 			EntityManager->BatchAddSparseElementToEntities({InitialCollection}, SparseElementType);
 
-#if WITH_ARCHETYPE_UPDATING_BITSETS_ON_REMOVE
-			AITEST_TRUE(TEXT("The original archetype no longer has the element")
-				, TTestOperations::HasElement(OriginalArchetypeHandle, SparseElementType, /*bIncludeTransient=*/true) == false);
-#endif
+			AITEST_TRUE(TEXT("The original archetype has the sparse element")
+				, TTestOperations::HasSparseElement(OriginalArchetypeHandle, SparseElementType));
 
 			for (FMassEntityHandle ModifiedEntityHandle : EntitiesCreated)
 			{
@@ -296,7 +287,7 @@ namespace UE::Mass::Test::SparseElements
 				AITEST_TRUE(TEXT("The entity is expected to end up in the expected archetype"), NewArchetypeHandle == OriginalArchetypeHandle);
 
 				FMassEntityView ModifiedEntityView(*EntityManager, ModifiedEntityHandle);
-				AITEST_TRUE(TEXT("The affected entities have the sparse element"), TTestOperations::HasElement(ModifiedEntityView, SparseElementType));
+				AITEST_TRUE(TEXT("The affected entities have the sparse element"), TTestOperations::HasSparseElement(ModifiedEntityView, SparseElementType));
 			}
 			
 			return true;
@@ -321,10 +312,8 @@ namespace UE::Mass::Test::SparseElements
 
 			EntityManager->BatchRemoveSparseElementFromEntities({InitialCollection}, SparseElementType);
 
-#if WITH_ARCHETYPE_UPDATING_BITSETS_ON_REMOVE
 			AITEST_TRUE(TEXT("The original archetype no longer has the element")
-				, TTestOperations::HasElement(OriginalArchetypeHandle, SparseElementType, /*bIncludeTransient=*/true) == false);
-#endif
+				, TTestOperations::HasSparseElement(OriginalArchetypeHandle, SparseElementType) == false);
 
 			for (FMassEntityHandle ModifiedEntityHandle : EntitiesCreated)
 			{
@@ -332,7 +321,7 @@ namespace UE::Mass::Test::SparseElements
 				AITEST_TRUE(TEXT("The entity is expected to end up in the expected archetype"), NewArchetypeHandle == OriginalArchetypeHandle);
 
 				FMassEntityView ModifiedEntityView(*EntityManager, ModifiedEntityHandle);
-				AITEST_FALSE(TEXT("(NOT) The affected entities have the sparse element"), TTestOperations::HasElement(ModifiedEntityView, SparseElementType));
+				AITEST_FALSE(TEXT("(NOT) The affected entities have the sparse element"), TTestOperations::HasSparseElement(ModifiedEntityView, SparseElementType));
 			}
 			
 			return true;
@@ -648,8 +637,6 @@ namespace UE::Mass::Test::SparseElements
 #undef USING_SUPER
 #endif // WITH_MASSENTITY_DEBUG
 } // namespace
-
-#undef WITH_ARCHETYPE_UPDATING_BITSETS_ON_REMOVE
 
 UE_ENABLE_OPTIMIZATION_SHIP
 

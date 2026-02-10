@@ -1438,17 +1438,17 @@ void FMassEntityManager::AddSparseElementsToEntity(FMassEntityHandle EntityHandl
 	}
 }
 
-bool FMassEntityManager::RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType)
+void FMassEntityManager::RemoveSparseElementFromEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType)
 {
 	CHECK_SPARSE_ELEMENT(ElementType);
 
-	CHECK_SYNC_API_RETURN(return false);
+	CHECK_SYNC_API();
 	CheckIfEntityIsActive(EntityHandle);
 
 	TSharedPtr<FMassArchetypeData>& CurrentArchetype = GetEntityStorageInterface().GetArchetypeAsShared(EntityHandle.Index);
 	check(CurrentArchetype);
 
-	return CurrentArchetype->RemoveSparseElementFromEntity(EntityHandle, ElementType);
+	CurrentArchetype->RemoveSparseElementFromEntity(EntityHandle, ElementType);
 }
 
 bool FMassEntityManager::DoesEntityHaveElement(FMassEntityHandle Entity, TNotNull<const UScriptStruct*> ElementType) const
