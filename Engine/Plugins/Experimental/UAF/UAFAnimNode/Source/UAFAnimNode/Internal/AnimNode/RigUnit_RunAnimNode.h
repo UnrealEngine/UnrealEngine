@@ -1,0 +1,69 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "AnimationRuntime.h"
+#include "AnimNextExecuteContext.h"
+#include "Animation/AnimSequence.h"
+#include "EvaluationVM/EvaluationProgram.h"
+#include "Factory/AnimAssetParams.h"
+#include "Graph/AnimNext_LODPose.h"
+#include "Graph/RigUnit_AnimNextBase.h"
+#include "AnimNode/UAFAnimNode.h"
+
+#include "RigUnit_RunAnimNode.generated.h"
+
+#define UE_API UAFANIMNODE_API
+
+	
+USTRUCT()
+struct FUAFAnimNodeReference
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input, ExcludeBaseStruct))
+	TInstancedStruct<UE::UAF::FUAFAnimNodeData> NodeData;
+};
+
+USTRUCT()
+struct FRunAnimNodeWorkData
+{
+	GENERATED_BODY()
+
+	TSharedPtr<UE::UAF::FUAFAnimNodeInstance> AnimNodeInstance;
+};
+
+/** Runs an AnimNode */
+USTRUCT(meta=(DisplayName="Run Anim Node", Category="Anim Node", NodeColor="0, 1, 1", Keywords="Animation, Node, Graph, AnimNode"))
+struct FRigUnit_RunAnimNode : public FRigUnit_AnimNextBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API void Execute();
+
+	// The AnimNode to run
+	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))
+	FUAFAnimNodeReference AnimNode;
+
+	// LOD to run at. If this is -1 then the reference pose's source LOD will be used
+	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))
+	int32 LOD = -1;
+
+	// Reference pose
+	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))
+	FAnimNextGraphReferencePose ReferencePose;
+
+	// Pose result
+	UPROPERTY(EditAnywhere, Category = "Run", meta = (Output))
+	FAnimNextGraphLODPose Result;
+
+	// Internal work data
+	UPROPERTY(transient)
+	FRunAnimNodeWorkData WorkData;
+
+	// The execution result
+	UPROPERTY(EditAnywhere, DisplayName = "Execute", Category = "BeginExecution", meta = (Input, Output))
+	FAnimNextExecuteContext ExecuteContext;
+};
+
+#undef UE_API
