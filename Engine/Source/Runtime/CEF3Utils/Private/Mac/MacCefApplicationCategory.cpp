@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 
 #if WITH_CEF3
+#include "Mac/MacSystemIncludes.h"
+
 #import <objc/runtime.h>
 
 #pragma push_macro("OVERRIDE")
