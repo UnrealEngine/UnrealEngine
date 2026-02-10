@@ -485,6 +485,11 @@ bool FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, cons
 void FLiveLinkClient::OnSubjectRemovedCallback(FLiveLinkSubjectKey InSubjectKey)
 {
 	RemoveRebroadcastedSubject(InSubjectKey);
+
+	{
+		FScopeLock Lock(&SubjectFrameCountersLock);
+		SubjectFrameCounters.Remove(InSubjectKey);
+	}
 }
 
 void FLiveLinkClient::RemoveRebroadcastedSubject(FLiveLinkSubjectKey InSubjectKey)
@@ -1109,6 +1114,18 @@ void FLiveLinkClient::PushSubjectFrameData_AnyThread(const FLiveLinkSubjectKey& 
 	bool bCanPushFrame = true;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("FLiveLinkClient::PushSubjectFrameData_AnyThread %s"), *InSubjectKey.SubjectName.Name.ToString()));
+
+	// Assign FrameId using uint32 wraparound arithmetic.
+	if (FLiveLinkBaseFrameData* BaseData = SubjectFrame.FrameData.GetBaseData())
+	{
+		if (BaseData->FrameId == INDEX_NONE)
+		{
+			FScopeLock Lock(&SubjectFrameCountersLock);
+			FLiveLinkFrameIdentifier& Counter = SubjectFrameCounters.FindOrAdd(InSubjectKey, 0);
+			BaseData->FrameId = Counter;
+			Counter = int32(uint32(Counter) + 1u);
+		}
+	}
 
 	{
 		FScopeLock Lock(&PendingFramesCriticalSection);

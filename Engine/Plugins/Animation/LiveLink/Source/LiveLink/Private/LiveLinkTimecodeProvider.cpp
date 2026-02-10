@@ -2,14 +2,32 @@
 
 #include "LiveLinkTimecodeProvider.h"
 
+#include "Engine/Engine.h"
 #include "Features/IModularFeatures.h"
 #include "ILiveLinkClient.h"
+#include "LiveLinkClient.h"
+#include "LiveLinkCustomTimeStep.h"
+#include "LiveLinkTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkTimecodeProvider)
 
 
+namespace UE::LiveLink::Private
+{
+static const ULiveLinkCustomTimeStep* GetLiveLinkGenlock()
+{
+	if (!GEngine)
+	{
+		return nullptr;
+	}
+
+	return Cast<ULiveLinkCustomTimeStep>(GEngine->GetCustomTimeStep());
+}
+}
+
+
 ULiveLinkTimecodeProvider::ULiveLinkTimecodeProvider()
-	: Evaluation(ELiveLinkTimecodeProviderEvaluationType::Lerp)
+	: Evaluation(ELiveLinkTimecodeProviderEvaluationType::Latest)
 	, bOverrideFrameRate(false)
 	, OverrideFrameRate(24, 1)
 	, BufferSize(4)
@@ -25,6 +43,19 @@ FQualifiedFrameTime ULiveLinkTimecodeProvider::GetQualifiedFrameTime() const
 	{
 		if (Evaluation == ELiveLinkTimecodeProviderEvaluationType::Latest || SubjectFrameTimes.Num() == 1)
 		{
+			// When using Latest mode, prefer genlocked timecode unless sourcing from sequencer
+			const bool bIsSequencer = bIsSequencerSourceAnyThread.load(std::memory_order_relaxed);
+
+			if (Evaluation == ELiveLinkTimecodeProviderEvaluationType::Latest && !bIsSequencer)
+			{
+				if (const ULiveLinkCustomTimeStep* LiveLinkCTS = UE::LiveLink::Private::GetLiveLinkGenlock())
+				{
+					const FQualifiedFrameTime GenlockTime = LiveLinkCTS->GetGenlockTriggerSceneTime();
+					return ConvertTo(GenlockTime);
+				}
+			}
+
+			// Fall back to buffered latest frame
 			return ConvertTo(SubjectFrameTimes.Last().SceneTime);
 		}
 		else
@@ -196,12 +227,23 @@ void ULiveLinkTimecodeProvider::UninitClient()
 
 void ULiveLinkTimecodeProvider::RegisterSubject()
 {
+	if (!LiveLinkClient)
+	{
+		return;
+	}
+
 	{
 		FScopeLock ScopeLock(&SubjectFrameLock);
 		SubjectFrameTimes.Reset();
 	}
 
 	RegisteredSubjectKey = SubjectKey;
+
+	// Check if this is a sequencer source and cache the result
+	FText SourceType = LiveLinkClient->GetSourceType(SubjectKey.Source);
+	FString SourceTypeStr = SourceType.ToString();
+	bool bIsSequencer = SourceTypeStr.Contains(UE::LiveLink::SourceTypes::SequencerSourcePrefix, ESearchCase::IgnoreCase);
+	bIsSequencerSourceAnyThread.store(bIsSequencer, std::memory_order_relaxed);
 
 	FDelegateHandle Tmp;
 	LiveLinkClient->RegisterForFrameDataReceived(
@@ -215,11 +257,25 @@ void ULiveLinkTimecodeProvider::RegisterSubject()
 
 void ULiveLinkTimecodeProvider::UnregisterSubject()
 {
+	if (!LiveLinkClient)
+	{
+		return;
+	}
+
 	if (RegisterForFrameDataReceivedHandle.IsValid())
 	{
 		LiveLinkClient->UnregisterForFrameDataReceived(RegisteredSubjectKey, FDelegateHandle(), RegisterForFrameDataReceivedHandle);
 		RegisterForFrameDataReceivedHandle.Reset();
 	}
+
+	// Also unregister from external subject if we registered to it
+	if (ExternalSubjectFrameDataReceivedHandle.IsValid() && OriginalExternalSubjectKey.Source.IsValid())
+	{
+		LiveLinkClient->UnregisterForFrameDataReceived(OriginalExternalSubjectKey, FDelegateHandle(), ExternalSubjectFrameDataReceivedHandle);
+		ExternalSubjectFrameDataReceivedHandle.Reset();
+	}
+
+	bIsSequencerSourceAnyThread.store(false, std::memory_order_relaxed);
 	RegisteredSubjectKey = FLiveLinkSubjectKey();
 
 	{
@@ -250,10 +306,65 @@ void ULiveLinkTimecodeProvider::OnLiveLinkClientUnregistered(const FName& Type, 
 
 void ULiveLinkTimecodeProvider::OnLiveLinkSubjectAdded(FLiveLinkSubjectKey InSubjectKey)
 {
-	if (InSubjectKey.SubjectName == SubjectKey.SubjectName)
+	if (!LiveLinkClient || InSubjectKey.SubjectName != SubjectKey.SubjectName)
 	{
-		// This provider might have been initialized with an invalid key because the subject wasn't live at the time of creation. 
-		// So we update the SubjectKey to match the new subject since it's now been added.
+		return;
+	}
+
+	// Check if already registered to a subject with same name - unregister first
+	if (RegisteredSubjectKey.SubjectName == InSubjectKey.SubjectName && RegisteredSubjectKey.Source.IsValid())
+	{
+		UnregisterSubject();
+	}
+
+	// Check if this is a sequencer source before registering
+	FText SourceType = LiveLinkClient->GetSourceType(InSubjectKey.Source);
+	FString SourceTypeStr = SourceType.ToString();
+	bool bIsSequencer = SourceTypeStr.Contains(UE::LiveLink::SourceTypes::SequencerSourcePrefix, ESearchCase::IgnoreCase);
+
+	if (bIsSequencer)
+	{
+		// Store the original external key if this is the first sequencer takeover
+		if (!OriginalExternalSubjectKey.Source.IsValid())
+		{
+			OriginalExternalSubjectKey = SubjectKey;
+		}
+
+		// Register to the sequencer source without updating SubjectKey (keeps UI showing external source)
+		{
+			FScopeLock ScopeLock(&SubjectFrameLock);
+			SubjectFrameTimes.Reset();
+		}
+
+		RegisteredSubjectKey = InSubjectKey;
+		bIsSequencerSourceAnyThread.store(true, std::memory_order_relaxed);
+
+		FDelegateHandle Tmp;
+		LiveLinkClient->RegisterForFrameDataReceived(
+			RegisteredSubjectKey,
+			FOnLiveLinkSubjectStaticDataReceived::FDelegate(),
+			FOnLiveLinkSubjectFrameDataReceived::FDelegate::CreateUObject(this, &ULiveLinkTimecodeProvider::OnLiveLinkFrameDataReceived_AnyThread),
+			Tmp,
+			RegisterForFrameDataReceivedHandle);
+
+		// Also register to the disabled external subject to read its live timecode
+		if (OriginalExternalSubjectKey.Source.IsValid() && LiveLinkClient->GetSubjectSettings(OriginalExternalSubjectKey))
+		{
+			FDelegateHandle TmpExternal;
+			LiveLinkClient->RegisterForFrameDataReceived(
+				OriginalExternalSubjectKey,
+				FOnLiveLinkSubjectStaticDataReceived::FDelegate(),
+				FOnLiveLinkSubjectFrameDataReceived::FDelegate::CreateUObject(this, &ULiveLinkTimecodeProvider::OnLiveLinkFrameDataReceived_AnyThread),
+				TmpExternal,
+				ExternalSubjectFrameDataReceivedHandle);
+
+			UE_LOG(LogLiveLink, Log, TEXT("LiveLinkTimecodeProvider: Registered to both sequencer and external subject for timecode"));
+		}
+	}
+	else
+	{
+		// External source - update SubjectKey and register normally
+		OriginalExternalSubjectKey = InSubjectKey;
 		SubjectKey = InSubjectKey;
 		RegisterSubject();
 	}
@@ -264,8 +375,25 @@ void ULiveLinkTimecodeProvider::OnLiveLinkSubjectRemoved(FLiveLinkSubjectKey InS
 {
 	if (InSubjectKey.SubjectName == RegisteredSubjectKey.SubjectName)
 	{
-		State = ETimecodeProviderSynchronizationState::Error;
+		const bool bWasSequencerSource = bIsSequencerSourceAnyThread.load(std::memory_order_relaxed);
 		UnregisterSubject();
+
+		// If sequencer source was removed, try to re-register to the original external subject
+		if (bWasSequencerSource && LiveLinkClient && OriginalExternalSubjectKey.Source.IsValid()
+			&& LiveLinkClient->GetSubjectSettings(OriginalExternalSubjectKey))
+		{
+			SubjectKey = OriginalExternalSubjectKey;
+			RegisterSubject();
+
+			if (State == ETimecodeProviderSynchronizationState::Error)
+			{
+				State = ETimecodeProviderSynchronizationState::Synchronizing;
+			}
+		}
+		else
+		{
+			State = ETimecodeProviderSynchronizationState::Error;
+		}
 	}
 }
 

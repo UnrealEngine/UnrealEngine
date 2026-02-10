@@ -253,16 +253,22 @@ void FLiveLinkProvider::SetLastSubjectFrameData(FName SubjectName, FLiveLinkFram
 void FLiveLinkProvider::ClearTrackedSubject(const FName& SubjectName)
 {
 	Subjects.Remove(SubjectName);
+
 	const int32 FrameIndex = FrameDatas.IndexOfByKey(SubjectName);
+	
 	if (FrameIndex != INDEX_NONE)
 	{
 		FrameDatas.RemoveAtSwap(FrameIndex);
 	}
+
 	const int32 StaticIndex = StaticDatas.IndexOfByKey(SubjectName);
+
 	if (StaticIndex != INDEX_NONE)
 	{
 		StaticDatas.RemoveAtSwap(StaticIndex);
 	}
+
+	SubjectFrameIds.Remove(SubjectName);
 }
 
 FLiveLinkProvider::FLiveLinkProvider(const FString& InProviderName)
@@ -432,6 +438,24 @@ bool FLiveLinkProvider::UpdateSubjectFrameData(const FName SubjectName, FLiveLin
 	if (RoleClass->GetDefaultObject<ULiveLinkRole>()->GetFrameDataStruct() != FrameData.GetStruct())
 	{
 		return false;
+	}
+
+	// Assign a FrameId to this subject
+
+	if (FLiveLinkBaseFrameData* BaseData = FrameData.GetBaseData())
+	{
+		int32& NextFrameId = SubjectFrameIds.FindOrAdd(SubjectName, 0);
+
+		if (BaseData->FrameId < 0)
+		{
+			BaseData->FrameId = NextFrameId;
+			NextFrameId = int32(uint32(NextFrameId) + 1u);
+		}
+		else
+		{
+			// Provider manually set FrameId, so honor it and update our internal one with it.
+			NextFrameId = FMath::Max(NextFrameId, int32(uint32(BaseData->FrameId) + 1u));
+		}
 	}
 
 	ValidateConnections();

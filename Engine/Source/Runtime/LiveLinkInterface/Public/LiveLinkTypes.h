@@ -232,8 +232,9 @@ struct FLiveLinkBaseFrameData
 	/** Time at which this frame was received - populated once inside pipeline */
 	FLiveLinkTime ArrivalTime;
 
-	/** This frame identifier - populated once inside pipeline*/
-	FLiveLinkFrameIdentifier FrameId = INDEX_NONE;
+	/** Frame identifier for tracking sent frames and detecting dropped frames when set */
+	UPROPERTY()
+	int32 FrameId = INDEX_NONE;
 
 	/** Return the LiveLinkTime struct constructed from this frame data. */
 	FLiveLinkTime GetLiveLinkTime() const { return FLiveLinkTime(WorldTime.GetOffsettedTime(), MetaData.SceneTime); }
@@ -791,3 +792,12 @@ struct
 	}
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+/**
+ * Namespace containing well-known Live Link source type identifiers.
+ */
+namespace UE::LiveLink::SourceTypes
+{
+	/** Identifier prefix for sequencer-driven Live Link sources */
+	inline constexpr const TCHAR* SequencerSourcePrefix = TEXT("Sequencer Live Link");
+}

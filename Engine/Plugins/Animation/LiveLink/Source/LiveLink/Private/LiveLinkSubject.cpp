@@ -463,23 +463,38 @@ void FLiveLinkSubject::AddFrameData(FLiveLinkFrameDataStruct&& InFrameData)
 			PreProcessor->PreProcessFrame(GetStaticData(), InFrameData);
 		}
 
-		// Assign identifier to incoming frame and insert it where it belongs
-		const FLiveLinkFrameIdentifier ThisFrameIdentifier = NextIdentifier++;
-		ReceivedOrderedFrames.Enqueue(ThisFrameIdentifier);
-		InFrameData.GetBaseData()->FrameId = ThisFrameIdentifier;
-		
-		// Extra verbose logging about new frame being added
-		const FTimecode FrameTC = FTimecode::FromFrameNumber(InFrameData.GetBaseData()->MetaData.SceneTime.Time.GetFrame(), InFrameData.GetBaseData()->MetaData.SceneTime.Rate);
-		UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' adding frame ID %d at index %d - Timecode:[%s.%0.3f] - SourceTime: %0.4f, Offset: %0.6f, CorrectedTime: %0.4f"), *SubjectKey.SubjectName.ToString(), ThisFrameIdentifier, FrameIndex, *FrameTC.ToString(), InFrameData.GetBaseData()->MetaData.SceneTime.Time.GetSubFrame(), InFrameData.GetBaseData()->WorldTime.GetSourceTime(), InFrameData.GetBaseData()->WorldTime.GetOffset(), InFrameData.GetBaseData()->WorldTime.GetOffsettedTime());
-		
-		FrameData.Insert(MoveTemp(InFrameData), FrameIndex);
-
-		if (CachedSettings.BufferSettings.bGenerateSubFrame && CachedSettings.SourceMode == ELiveLinkSourceMode::Timecode)
+		// FrameId should be populated by LiveLinkClient framework before reaching here
+		if (FLiveLinkBaseFrameData* BaseData = InFrameData.GetBaseData())
 		{
-			AdjustSubFrame_SceneTime(FrameIndex);
+			if (BaseData->FrameId == INDEX_NONE)
+			{
+				UE_LOG(LogLiveLink, 
+					Error, 
+					TEXT("FLiveLinkSubject::AddFrameData: Subject '%s': FrameId was unexpectedly not set at this point in the pipeline, skipping it."), 
+					*SubjectKey.SubjectName.ToString()
+				);
+
+				IncreaseFrameDroppedStat();
+
+				FrameIndex = -1; // Prevents insertion into FrameData.
+			}
+			else
+			{
+				ReceivedOrderedFrames.Enqueue(BaseData->FrameId);
+			}
+		}
+
+		if (FrameIndex >= 0)
+		{
+			FrameData.Insert(MoveTemp(InFrameData), FrameIndex);
+
+			if (CachedSettings.BufferSettings.bGenerateSubFrame && CachedSettings.SourceMode == ELiveLinkSourceMode::Timecode)
+			{
+				AdjustSubFrame_SceneTime(FrameIndex);
+			}
 		}
 	}
-	else 
+	else
 	{
 		// For some reason, the frame can't be added and is just discarded. Logs will have more info about the why
 		IncreaseFrameDroppedStat();

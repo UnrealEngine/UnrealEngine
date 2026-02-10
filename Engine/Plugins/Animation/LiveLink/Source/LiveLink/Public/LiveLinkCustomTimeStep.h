@@ -7,6 +7,7 @@
 #include "HAL/Event.h"
 #include "LiveLinkTypes.h"
 #include "Misc/FrameRate.h"
+#include "Misc/QualifiedFrameTime.h"
 
 #include <atomic>
 
@@ -52,6 +53,9 @@ public:
 	LIVELINK_API virtual bool IsLastSyncDataValid() const override;
 	LIVELINK_API virtual bool WaitForSync() override;
 	LIVELINK_API virtual uint32 GetExpectedSyncCountDelta() const override;
+
+	/** Returns the SceneTime captured at the most recent genlock trigger point. */
+	LIVELINK_API FQualifiedFrameTime GetGenlockTriggerSceneTime() const;
 
 	//~ Begin UObject Interface
 	LIVELINK_API virtual void BeginDestroy() override;
@@ -153,4 +157,27 @@ private:
 
 	/** Shadow of TimeoutInSeconds property */
 	std::atomic<double> TimeoutInSecondsAnyThread = 1.0;
+
+	/** SceneTime captured at the most recent genlock trigger point. */
+	FQualifiedFrameTime GenlockTriggerSceneTime;
+
+	/** Protects GenlockTriggerSceneTime across threads. */
+	mutable FCriticalSection GenlockSceneTimeLock;
+
+	/** Frame number of the last captured genlock trigger time, used to ensure deterministic subframe behavior */
+	std::atomic<int32> LastCapturedTimecodeFrameNumber = INDEX_NONE;
+
+	/** FrameId of the reference frame, used for phase alignment */
+	std::atomic<int32> ReferenceFrameId = INDEX_NONE;
+
+	/** Cached frames per timecode period (SourceRate / TimecodeRate), calculated at initialization */
+	std::atomic<int32> FramesPerTimecodeAnyThread = 0;
+
+	/** Cached flag indicating whether the monitored subject is from a sequencer source */
+	std::atomic<bool> bIsSequencerSourceAnyThread = false;
+
+	/** When true, OnLiveLinkFrameDataReceived_AnyThread skips the lockstep wait.
+	 *  This is set before unregistering to avoid blocking the game thread on the
+	 *  critical section held during BroadcastFrameDataUpdate's lockstep wait. */
+	std::atomic<bool> bSkipLockStepWait = false;
 };

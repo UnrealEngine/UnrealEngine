@@ -5,6 +5,8 @@
 #include "Features/IModularFeatures.h"
 #include "GenlockedCustomTimeStep.h"
 #include "ILiveLinkClient.h"
+#include "LiveLinkClient.h"
+#include "LiveLinkTypes.h"
 #include "Misc/App.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkCustomTimeStep)
@@ -35,7 +37,11 @@ void ULiveLinkCustomTimeStep::Shutdown(UEngine* InEngine)
 
 bool ULiveLinkCustomTimeStep::UpdateTimeStep(UEngine* InEngine)
 {
-	if (State != ECustomTimeStepSynchronizationState::Synchronized)
+	const bool bIsSequencer = bIsSequencerSourceAnyThread.load(std::memory_order_relaxed);
+	const bool bSynchronized = (State == ECustomTimeStepSynchronizationState::Synchronized);
+
+	// Skip genlock if not synchronized OR if subject is from sequencer
+	if (!bSynchronized || bIsSequencer)
 	{
 		EventWaitForSync->Trigger(); // Prevents start/restart quasi-deadlock.
 
@@ -141,6 +147,12 @@ bool ULiveLinkCustomTimeStep::WaitForSync()
 	return EventLiveLink->Wait(FTimespan(TimeoutInSeconds * ETimespan::TicksPerSecond));
 }
 
+FQualifiedFrameTime ULiveLinkCustomTimeStep::GetGenlockTriggerSceneTime() const
+{
+	FScopeLock Lock(&GenlockSceneTimeLock);
+	return GenlockTriggerSceneTime;
+}
+
 
 void ULiveLinkCustomTimeStep::BeginDestroy()
 {
@@ -208,12 +220,31 @@ void ULiveLinkCustomTimeStep::RegisterLiveLinkSubject()
 {
 	RegisteredSubjectKey = SubjectKey;
 
-	FDelegateHandle Tmp;
+	if (!LiveLinkClient)
+	{
+		return;
+	}
+
+	// Check if this is a sequencer source and cache the result
+
+	FText SourceType = LiveLinkClient->GetSourceType(SubjectKey.Source);
+	FString SourceTypeStr = SourceType.ToString();
+	bool bIsSequencer = SourceTypeStr.Contains(UE::LiveLink::SourceTypes::SequencerSourcePrefix, ESearchCase::IgnoreCase);
+	bIsSequencerSourceAnyThread.store(bIsSequencer, std::memory_order_relaxed);
+
+	if (bIsSequencer)
+	{
+		UE_LOG(LogLiveLink, Log, TEXT("Sequencer source registered for '%s', so genlock will be bypassed to avoid deadlocks"),
+			*SubjectKey.SubjectName.ToString());
+	}
+
+	FDelegateHandle DummyStaticDelegateHandle;
+
 	LiveLinkClient->RegisterForFrameDataReceived(
 		RegisteredSubjectKey
 		, FOnLiveLinkSubjectStaticDataReceived::FDelegate()
 		, FOnLiveLinkSubjectFrameDataReceived::FDelegate::CreateUObject(this, &ULiveLinkCustomTimeStep::OnLiveLinkFrameDataReceived_AnyThread)
-		, Tmp
+		, DummyStaticDelegateHandle
 		, RegisterForFrameDataReceivedHandle);
 }
 
@@ -222,9 +253,21 @@ void ULiveLinkCustomTimeStep::UnregisterLiveLinkSubject()
 {
 	if (RegisterForFrameDataReceivedHandle.IsValid())
 	{
+		// Signal the frame data callback to skip the lockstep wait. Without this, the game
+		// thread can stall on the broadcast critical section for up to LockStepTimeout because
+		// OnLiveLinkFrameDataReceived_AnyThread holds that lock during its lockstep wait loop.
+		bSkipLockStepWait.store(true, std::memory_order_release);
+		SyncCount.store(0, std::memory_order_release);
+		EventWaitForSync->Trigger();
+
 		LiveLinkClient->UnregisterForFrameDataReceived(RegisteredSubjectKey, FDelegateHandle(), RegisterForFrameDataReceivedHandle);
 		RegisterForFrameDataReceivedHandle.Reset();
+
+		bSkipLockStepWait.store(false, std::memory_order_release);
 	}
+
+	// Reset sequencer flag when subject is unregistered
+	bIsSequencerSourceAnyThread.store(false, std::memory_order_relaxed);
 
 	RegisteredSubjectKey = FLiveLinkSubjectKey();
 }
@@ -253,9 +296,30 @@ void ULiveLinkCustomTimeStep::OnLiveLinkSubjectAdded(FLiveLinkSubjectKey InSubje
 {
 	if (InSubjectKey.SubjectName == SubjectKey.SubjectName)
 	{
-		// Update the subject key, it's possible we didn't save with the same source ID.
+		// Check if already registered to a subject with same name.
+		if (RegisteredSubjectKey.SubjectName == InSubjectKey.SubjectName && RegisteredSubjectKey.Source.IsValid())
+		{
+			UnregisterLiveLinkSubject();
+		}
+
+		// Preserve original configured key before updating
+		FLiveLinkSubjectKey OriginalConfiguredKey = SubjectKey;
+
+		// Update the subject key
 		SubjectKey = InSubjectKey;
 		RegisterLiveLinkSubject();
+
+		// If successfully registered, clear error state
+		if (State == ECustomTimeStepSynchronizationState::Error)
+		{
+			State = ECustomTimeStepSynchronizationState::Synchronizing;
+		}
+
+		// Restore configured key if registered to sequencer
+		if (bIsSequencerSourceAnyThread.load(std::memory_order_relaxed))
+		{
+			SubjectKey = OriginalConfiguredKey;
+		}
 	}
 }
 
@@ -264,8 +328,42 @@ void ULiveLinkCustomTimeStep::OnLiveLinkSubjectRemoved(FLiveLinkSubjectKey InSub
 {
 	if (InSubjectKey.SubjectName == RegisteredSubjectKey.SubjectName)
 	{
-		State = ECustomTimeStepSynchronizationState::Error;
+		// Check if this is a sequencer source being removed
+		const bool bWasSequencerSource = bIsSequencerSourceAnyThread.load(std::memory_order_relaxed);
+
+		// Unregister from the removed source
 		UnregisterLiveLinkSubject();
+
+		// If the removed source was sequencer's, try to re-register to the original external subject
+		if (bWasSequencerSource && LiveLinkClient)
+		{
+			// Check if the original configured subject still exists
+			if (LiveLinkClient->GetSubjectSettings(SubjectKey))
+			{
+				UE_LOG(LogLiveLink, Warning, TEXT("OnLiveLinkSubjectRemoved: Original external subject '%s' found, re-registering"),
+					*SubjectKey.SubjectName.ToString());
+
+				// Re-register to the original external subject
+				RegisterLiveLinkSubject();
+
+				// Clear error state
+				if (State == ECustomTimeStepSynchronizationState::Error)
+				{
+					State = ECustomTimeStepSynchronizationState::Synchronizing;
+				}
+			}
+			else
+			{
+				UE_LOG(LogLiveLink, Log, TEXT("OnLiveLinkSubjectRemoved: Original subject not found, entering Error state"));
+				State = ECustomTimeStepSynchronizationState::Error;
+			}
+		}
+		else
+		{
+			// External subject was removed, enter error state
+			UE_LOG(LogLiveLink, Log, TEXT("OnLiveLinkSubjectRemoved: External subject removed, entering Error state"));
+			State = ECustomTimeStepSynchronizationState::Error;
+		}
 	}
 }
 
@@ -279,6 +377,7 @@ void ULiveLinkCustomTimeStep::OnLiveLinkFrameDataReceived_AnyThread(const FLiveL
 	// reflect source delta times in the engine delta times.
 
 	const FLiveLinkFrameIdentifier FrameId = InFrameData.GetBaseData()->FrameId;
+	const FQualifiedFrameTime CurrentSceneTime = InFrameData.GetBaseData()->MetaData.SceneTime;
 
 	// Receiving data from the desired live link source automatically means that we are in synchronized state.
 	if (State != ECustomTimeStepSynchronizationState::Synchronized)
@@ -287,6 +386,25 @@ void ULiveLinkCustomTimeStep::OnLiveLinkFrameDataReceived_AnyThread(const FLiveL
 
 		// Ensure our initial delta frame id is 1.
 		LastFrameId = FrameId - 1;
+
+		// Reset tracking for phase alignment
+		LastCapturedTimecodeFrameNumber.store(INDEX_NONE, std::memory_order_release);
+		ReferenceFrameId.store(INDEX_NONE, std::memory_order_release);
+
+		// Calculate frames per timecode from LiveLink data rate and subject timecode rate
+
+		const double SourceFPS = LiveLinkDataRate.AsDecimal();
+		const double TimecodeFPS = CurrentSceneTime.Rate.AsDecimal();
+
+		if (SourceFPS > 0.0 && TimecodeFPS > 0.0)
+		{
+			const int32 FramesPerTC = FMath::Max(1, FMath::RoundToInt(SourceFPS / TimecodeFPS));
+			FramesPerTimecodeAnyThread.store(FramesPerTC, std::memory_order_release);
+		}
+		else
+		{
+			UE_LOG(LogLiveLink, Error, TEXT("LiveLinkCustomTimeStep: Invalid frame rates - SourceFPS=%.2f, TimecodeFPS=%.2f"), SourceFPS, TimecodeFPS);
+		}
 	}
 
 	// Loop around cannot be correctly handled unless we know the lower and upper bounds of the frame id.
@@ -302,9 +420,64 @@ void ULiveLinkCustomTimeStep::OnLiveLinkFrameDataReceived_AnyThread(const FLiveL
 		SyncCount += FrameId - LastFrameId;
 	}
 
-	// Note: We don't expect OnLiveLinkFrameDataReceived_AnyThread to be called for the same live link source concurrently, 
+	// Note: We don't expect OnLiveLinkFrameDataReceived_AnyThread to be called for the same live link source concurrently,
 	// otherwise we would need to avoid race conditions here when updating and comparing with FrameId.
+	const FLiveLinkFrameIdentifier PrevFrameId = LastFrameId.load(std::memory_order_acquire);
 	LastFrameId = FrameId;
+
+	// Extract timecode frame for deterministic subframe capture
+
+	const int32 CurrentTimecodeFrame = CurrentSceneTime.Time.FloorToFrame().Value;
+	const int32 PreviousTimecodeFrame = LastCapturedTimecodeFrameNumber.load(std::memory_order_acquire);
+
+	int32 RefFrameId = ReferenceFrameId.load(std::memory_order_acquire);
+
+	const int32 FramesPerTC = FramesPerTimecodeAnyThread.load(std::memory_order_acquire);
+	const int32 Divider = static_cast<int32>(FrameRateDividerAnyThread.load(std::memory_order_relaxed));
+
+	// Establish reference frame on first new timecode with consecutive FrameId
+	// This ensures we capture from the actual first frame (subframe 0.0) and not a potentially skipped subframe
+	if (RefFrameId == INDEX_NONE || CurrentTimecodeFrame != PreviousTimecodeFrame)
+	{
+		// Check if timecode changed and frame is consecutive
+
+		const bool bIsFirstFrame = (PrevFrameId == FrameId - 1) || (PrevFrameId == 0);
+
+		// Note: FrameId should be filled in by our framework before this point, so bIsFirstFrame should be valid
+		if (CurrentTimecodeFrame != PreviousTimecodeFrame && bIsFirstFrame)
+		{
+			ReferenceFrameId.store(FrameId, std::memory_order_release);
+			LastCapturedTimecodeFrameNumber.store(CurrentTimecodeFrame, std::memory_order_release);
+			RefFrameId = FrameId; // Update local copy
+
+			// Capture this reference frame's time for genlock
+			{
+				FScopeLock Lock(&GenlockSceneTimeLock);
+				GenlockTriggerSceneTime = CurrentSceneTime;
+			}
+
+			UE_LOG(LogLiveLink, Verbose, TEXT("LiveLinkCustomTimeStep::OnLiveLinkFrameDataReceived_AnyThread FrameId=%d, TimecodeFrame=%d, SceneTimeFrame=%d"),
+				FrameId, CurrentTimecodeFrame, CurrentSceneTime.Time.FloorToFrame().Value);
+		}
+	}
+
+	// Update genlock trigger time on frames aligned with the divider pattern
+
+	if (RefFrameId != INDEX_NONE && FramesPerTC > 0 && Divider > 0)
+	{
+		const int32 FrameOffset = static_cast<int32>(FrameId - RefFrameId);
+
+		// Calculate capture stride using GCD for proper phase alignment
+		const int32 CaptureStride = FMath::GreatestCommonDivisor(Divider, FramesPerTC);
+
+		if (FrameOffset % CaptureStride == 0 && FrameOffset > 0)
+		{
+			// This frame is aligned with the divider pattern, so we update genlock trigger time
+
+			FScopeLock Lock(&GenlockSceneTimeLock);
+			GenlockTriggerSceneTime = CurrentSceneTime;
+		}
+	}
 
 	// Trigger the event to release WaitForSync.
 	// If the engine cannot keep up, it means that SyncCount will be greater than FrameRateDividerAnyThread and delta time will be multiplied accordingly
@@ -314,10 +487,21 @@ void ULiveLinkCustomTimeStep::OnLiveLinkFrameDataReceived_AnyThread(const FLiveL
 
 		// In lockstep mode, the engine can stall the live link producer until it has had a chance to process its current data.
 		// We can't block if this function is being called in the game thread because it would deadlock.
-		if (bLockStepModeAnyThread && !IsInGameThread())
+		if (bLockStepModeAnyThread && !IsInGameThread() && !bSkipLockStepWait.load(std::memory_order_acquire))
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ULiveLinkCustomTimeStep::EventWaitForSync->Wait);
-			EventWaitForSync->Wait(FTimespan((TimeoutInSecondsAnyThread / 2) * ETimespan::TicksPerSecond));
+
+			// Wait until the engine has consumed SyncCount.
+
+			const FTimespan LockStepTimeout((TimeoutInSecondsAnyThread / 2) * ETimespan::TicksPerSecond);
+
+			while (SyncCount.load(std::memory_order_acquire) >= FrameRateDividerAnyThread.load(std::memory_order_relaxed))
+			{
+				if (!EventWaitForSync->Wait(LockStepTimeout) || bSkipLockStepWait.load(std::memory_order_acquire))
+				{
+					break;
+				}
+			}
 		}
 	}
 }

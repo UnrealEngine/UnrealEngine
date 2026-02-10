@@ -50,11 +50,16 @@ private:
 	TArray<struct FTrackedFrameData> FrameDatas;
 	TMap<FName, FTrackedSubject> Subjects;
 
+	// Per-subject FrameIds
+	TMap<FName, int32> SubjectFrameIds;
+
 	// Delegate to notify interested parties when the client sources have changed
 	FLiveLinkProviderConnectionStatusChanged OnConnectionStatusChanged;
 
 private:
-	//Message bus message handlers
+
+	// Begin message bus message handlers
+
 	// Handles ping message and sends back a pong
 	void HandlePingMessage(const FLiveLinkPingMessage& Message, const TSharedRef<class IMessageContext, ESPMode::ThreadSafe>& Context);
 

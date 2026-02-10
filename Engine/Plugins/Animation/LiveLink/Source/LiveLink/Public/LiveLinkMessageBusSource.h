@@ -5,6 +5,7 @@
 #include "ILiveLinkSource.h"
 
 #include "HAL/ThreadSafeBool.h"
+#include "LiveLinkTypes.h"
 #include "MessageEndpoint.h"
 
 #define UE_API LIVELINK_API
@@ -119,6 +120,11 @@ protected:
 	// Our identifier in LiveLink
 	FGuid SourceGuid;
 
+	// Cached settings values (atomics for thread-safe access from _AnyThread methods)
+	std::atomic<bool> bCachedEnableFrameResequencing = true;
+	std::atomic<int32> CachedResequencerMaxBufferSize = 32;
+	std::atomic<float> CachedResequencerMaxWaitTimeSeconds = 0.1f;
+
 private:
 	void CreateAndInitializeMessageEndpoint();
 
@@ -140,7 +146,69 @@ private:
 	// Initialize (can be used after a shutdown request)
 	void Initialize();
 
+	// Resequencer for maintaining frame order per subject
+	void ResequenceAndPushFrame(const FLiveLinkSubjectKey& SubjectKey, FLiveLinkFrameDataStruct&& FrameData);
+
 private:
+
+	/** Per-subject frame resequencer to deliver live link frames in FrameId order */
+	struct FFrameResequencer
+	{
+	public:
+		struct FBufferedFrame
+		{
+			FLiveLinkFrameDataStruct Frame;
+			double BufferedAtSeconds = 0.0;
+		};
+
+		/** Buffered frames waiting for delivery (only used when frames arrive out of order) */
+		TArray<FBufferedFrame> BufferedFrames;
+
+		/** Last delivered FrameId - used to detect and deliver the next expected frame immediately */
+		TOptional<FLiveLinkFrameIdentifier> LastDeliveredFrameId;
+
+		/** Timestamp when oldest frame was buffered (for timeout detection) */
+		double OldestFrameBufferTime = 0.0;
+
+		/** Maximum number of frames to buffer */
+		int32 MaxBufferSize = 32;
+
+		/** Maximum time in seconds to wait for missing frames */
+		double MaxWaitTimeSeconds = 0.1;
+
+		/** Stats: Number of frames that arrived out of order and were resequenced */
+		int32 ReorderedFrameCount = 0;
+
+		/** Stats: Number of frames dropped because they arrived too late to be delivered in order */
+		int32 DroppedLateFrameCount = 0;
+
+		/** Stats: Maximum number of frames held in the buffer simultaneously */
+		int32 PeakBufferDepth = 0;
+
+	public:
+
+		/** Add a frame to the buffer */
+		void AddFrame(FLiveLinkFrameDataStruct&& Frame, double CurrentTime);
+
+		/** Try to pop the next ordered frame from buffer */
+		bool TryPopNextFrame(FLiveLinkFrameDataStruct& OutFrame, double CurrentTime);
+
+		/** Flush all buffered frames */
+		void Flush(TArray<FLiveLinkFrameDataStruct>& OutFrames);
+
+		/** Check if a frame should be dropped as too late */
+		bool IsFrameTooLate(const FLiveLinkFrameDataStruct& Frame) const;
+
+		/** Update last delivered tracking after delivering a frame */
+		void UpdateLastDelivered(const FLiveLinkFrameDataStruct& Frame);
+	};
+
+	// Per-subject map of frame resequencers for maintaining ordered frame delivery
+	TMap<FName, FFrameResequencer> SubjectResequencers;
+
+	// Critical section for thread-safe access to SubjectResequencers
+	FCriticalSection ResequencerCriticalSection;
+
 	// List of the roles available when the bus was opened
 	TArray<TWeakObjectPtr<ULiveLinkRole>> RoleInstances;
 

@@ -286,6 +286,12 @@ protected:
 	/** Lock to protect access on SubjectFrameToPush and SubjectStaticToPush. */
 	mutable FCriticalSection PendingFramesCriticalSection;
 
+	/** FrameId counters used when sources don't set it themselves. */
+	TMap<FLiveLinkSubjectKey, FLiveLinkFrameIdentifier> SubjectFrameCounters;
+
+	/** Lock to protect access to SubjectFrameCounters. */
+	mutable FCriticalSection SubjectFrameCountersLock;
+
 private:
 	/** Pending static info to add to a subject. */
 	TArray<FPendingSubjectStatic> SubjectStaticToPush;

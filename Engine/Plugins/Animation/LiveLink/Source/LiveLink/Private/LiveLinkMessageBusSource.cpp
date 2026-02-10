@@ -6,12 +6,18 @@
 #include "ILiveLinkClient.h"
 #include "ILiveLinkModule.h"
 #include "INetworkMessagingExtension.h"
+#include "LiveLinkClient.h"
 #include "LiveLinkCompression.h"
 #include "LiveLinkHeartbeatEmitter.h"
 #include "LiveLinkLog.h"
+#include "Misc/ScopeLock.h"
+
+#include <atomic>
+
 #if WITH_LIVELINK_DISCOVERY_MANAGER_THREAD
 #include "LiveLinkMessageBusDiscoveryManager.h"
 #endif
+
 #include "LiveLinkMessageBusSourceSettings.h"
 #include "LiveLinkMessages.h"
 #include "LiveLinkRole.h"
@@ -35,6 +41,73 @@ static TAutoConsoleVariable<int32> CVarLiveLinkSupportCompressPayloads(
 	TEXT("Whether to add the annotation indicating that we support compressed animation data. Can be set to 0 to simulate that compressed payloads are not supported."),
 	ECVF_RenderThreadSafe);
 
+int32 GLiveLinkMessageBusEnableResequencing = 1;
+static FAutoConsoleVariableRef CVarLiveLinkMessageBusEnableResequencing(
+	TEXT("LiveLink.MessageBus.EnableResequencing"),
+	GLiveLinkMessageBusEnableResequencing,
+	TEXT("Enable frame resequencing to handle async delivery from UDP Message Bus."),
+	ECVF_Default);
+
+namespace UE::LiveLink::Private
+{
+	/**
+	 * Returns true if FrameA comes before FrameB, handling int32 wraparound.
+	 */
+	FORCEINLINE bool IsFrameIdEarlier(int32 FrameA, int32 FrameB)
+	{
+		return int32(uint32(FrameA) - uint32(FrameB)) < 0;
+	}
+
+	/**
+	 * Returns true if TestFrameId is the next sequential frame after BaseFrameId, handling wraparound.
+	 */
+	FORCEINLINE bool IsNextFrameId(int32 TestFrameId, int32 BaseFrameId)
+	{
+		return TestFrameId == int32(uint32(BaseFrameId) + 1u);
+	}
+
+	/**
+	 * Returns true if the difference between two FrameIds is suspiciously large, indicating wraparound, restart, or extended pause.
+	 */
+	FORCEINLINE bool ShouldResyncFrameId(int32 IncomingFrameId, int32 LastDeliveredFrameId, int32 MaxBufferSize)
+	{
+		const int32 Diff = int32(uint32(IncomingFrameId) - uint32(LastDeliveredFrameId));
+		const uint32 AbsDiff = (Diff >= 0) ? uint32(Diff) : (0u - uint32(Diff));
+
+		// 2x buffer size as headroom, and a minimum in case the buffer is small
+
+		const int32 Threshold = FMath::Max(MaxBufferSize * 2, 10);
+
+		return AbsDiff > uint32(Threshold);
+	}
+
+	/**
+	 * Returns true if frame A should be delivered before frame B based on FrameId.
+	 */
+	bool IsFrameEarlierThan(const FLiveLinkFrameDataStruct& A, const FLiveLinkFrameDataStruct& B)
+	{
+		const FLiveLinkBaseFrameData* DataA = A.GetBaseData();
+		const FLiveLinkBaseFrameData* DataB = B.GetBaseData();
+
+		if (!DataA || !DataB)
+		{
+			return false;
+		}
+
+		// Sort by FrameId when available
+
+		const bool bHasFrameIdA = DataA->FrameId != INDEX_NONE;
+		const bool bHasFrameIdB = DataB->FrameId != INDEX_NONE;
+
+		if (bHasFrameIdA && bHasFrameIdB)
+		{
+			return UE::LiveLink::Private::IsFrameIdEarlier(DataA->FrameId, DataB->FrameId);
+		}
+
+		// If FrameIds are not available, keep reception order
+		return false;
+	}
+}
 
 FText FLiveLinkMessageBusSource::ValidSourceStatus()
 {
@@ -65,6 +138,12 @@ FLiveLinkMessageBusSource::FLiveLinkMessageBusSource(const FText& InSourceType, 
 
 void FLiveLinkMessageBusSource::InitializeSettings(ULiveLinkSourceSettings* Settings)
 {
+	if (const ULiveLinkMessageBusSourceSettings* MessageBusSettings = Cast<ULiveLinkMessageBusSourceSettings>(Settings))
+	{
+		bCachedEnableFrameResequencing.store(MessageBusSettings->bEnableFrameResequencing, std::memory_order_relaxed);
+		CachedResequencerMaxBufferSize.store(MessageBusSettings->ResequencerMaxBufferSize, std::memory_order_relaxed);
+		CachedResequencerMaxWaitTimeSeconds.store(MessageBusSettings->ResequencerMaxWaitTimeSeconds, std::memory_order_relaxed);
+	}
 }
 
 void FLiveLinkMessageBusSource::ReceiveClient(ILiveLinkClient* InClient, FGuid InSourceGuid)
@@ -376,9 +455,105 @@ void FLiveLinkMessageBusSource::InitializeAndPushFrameData_AnyThread(FName Subje
 	{
 		static const FName NAME_InvalidFrameData = "LiveLinkMessageBusSource_InvalidFrameData";
 		FLiveLinkLog::ErrorOnce(NAME_InvalidFrameData, SubjectKey, TEXT("Invalid frame data was provided for '%s' with connection '%s'"), *SubjectName.ToString(), *GetSourceMachineName().ToString());
+		return;
 	}
 
-	PushClientSubjectFrameData_AnyThread(SubjectKey, MoveTemp(DataStruct));
+	// Push frame (sorted or not depending on the user setting)
+
+	if (bCachedEnableFrameResequencing.load(std::memory_order_relaxed) && GLiveLinkMessageBusEnableResequencing)
+	{
+		ResequenceAndPushFrame(SubjectKey, MoveTemp(DataStruct));
+	}
+	else
+	{
+		PushClientSubjectFrameData_AnyThread(SubjectKey, MoveTemp(DataStruct));
+	}
+}
+
+void FLiveLinkMessageBusSource::ResequenceAndPushFrame(const FLiveLinkSubjectKey& SubjectKey, FLiveLinkFrameDataStruct&& FrameData)
+{
+	FScopeLock Lock(&ResequencerCriticalSection);
+
+	FFrameResequencer& Resequencer = SubjectResequencers.FindOrAdd(SubjectKey.SubjectName);
+	const double CurrentTime = FPlatformTime::Seconds();
+
+	// Update resequencer configuration from cached settings
+	Resequencer.MaxBufferSize = CachedResequencerMaxBufferSize.load(std::memory_order_relaxed);
+	Resequencer.MaxWaitTimeSeconds = CachedResequencerMaxWaitTimeSeconds.load(std::memory_order_relaxed);
+
+	// Check if this is the next expected frame, and in that case deliver it immediately
+
+	const FLiveLinkBaseFrameData* IncomingData = FrameData.GetBaseData();
+
+	if (IncomingData && IncomingData->FrameId != INDEX_NONE)
+	{
+		const bool bIsFirstFrame = !Resequencer.LastDeliveredFrameId.IsSet();
+		const bool bIsNextExpectedFrame = Resequencer.LastDeliveredFrameId.IsSet() &&
+			UE::LiveLink::Private::IsNextFrameId(IncomingData->FrameId, Resequencer.LastDeliveredFrameId.GetValue());
+
+		// Check if we need to resync the FrameId expectation
+		const bool bShouldResync = Resequencer.LastDeliveredFrameId.IsSet() &&
+			UE::LiveLink::Private::ShouldResyncFrameId(IncomingData->FrameId, Resequencer.LastDeliveredFrameId.GetValue(), Resequencer.MaxBufferSize);
+
+		if (bIsFirstFrame || bIsNextExpectedFrame || bShouldResync)
+		{
+			const FQualifiedFrameTime& SceneTime = IncomingData->MetaData.SceneTime;
+
+			if (bShouldResync)
+			{
+				UE_LOG(LogLiveLink, Warning, TEXT("Resequencer [%s] RESYNC: FrameId=%d (was %d), SceneTime=%d+%.4f - Flushing %d buffered frames"),
+					*SubjectKey.SubjectName.ToString(),
+					IncomingData->FrameId,
+					Resequencer.LastDeliveredFrameId.GetValue(),
+					SceneTime.Time.GetFrame().Value,
+					SceneTime.Time.GetSubFrame(),
+					Resequencer.BufferedFrames.Num());
+
+				// Flush old buffered frames on resync
+				Resequencer.BufferedFrames.Empty();
+				Resequencer.OldestFrameBufferTime = 0.0;
+			}
+
+			// Update tracking before delivering
+			Resequencer.UpdateLastDelivered(FrameData);
+
+			// Deliver immediately
+			PushClientSubjectFrameData_AnyThread(SubjectKey, MoveTemp(FrameData));
+
+			// Try to deliver any buffered frames that are now ready
+
+			FLiveLinkFrameDataStruct ReadyFrame;
+
+			while (Resequencer.TryPopNextFrame(ReadyFrame, CurrentTime))
+			{
+				const FLiveLinkBaseFrameData* BufferedData = ReadyFrame.GetBaseData();
+				PushClientSubjectFrameData_AnyThread(SubjectKey, MoveTemp(ReadyFrame));
+			}
+			return;
+		}
+	}
+
+	// Frame is out of order, so we buffer it while we wait for the right one.
+
+	if (IncomingData)
+	{
+		const FQualifiedFrameTime& SceneTime = IncomingData->MetaData.SceneTime;
+	}
+
+	Resequencer.AddFrame(MoveTemp(FrameData), CurrentTime);
+
+	// Track peak buffer depth
+	Resequencer.PeakBufferDepth = FMath::Max(Resequencer.PeakBufferDepth, Resequencer.BufferedFrames.Num());
+
+	// Try to deliver frames from buffer in order
+
+	FLiveLinkFrameDataStruct ReadyFrame;
+
+	while (Resequencer.TryPopNextFrame(ReadyFrame, CurrentTime))
+	{
+		const FLiveLinkBaseFrameData* BufferedData = ReadyFrame.GetBaseData();
+		PushClientSubjectFrameData_AnyThread(SubjectKey, MoveTemp(ReadyFrame));
+	}
 }
 
 double FLiveLinkMessageBusSource::GetDeadSourceTimeout() const
@@ -411,6 +586,25 @@ void FLiveLinkMessageBusSource::HandleClearSubject(const FLiveLinkClearSubject& 
 	if (!Message.SubjectName.IsNone())
 	{
 		const FLiveLinkSubjectKey SubjectKey(SourceGuid, Message.SubjectName);
+
+		// Flush any buffered frames for this subject before removing
+		{
+			FScopeLock Lock(&ResequencerCriticalSection);
+
+			if (FFrameResequencer* Resequencer = SubjectResequencers.Find(Message.SubjectName))
+			{
+				TArray<FLiveLinkFrameDataStruct> RemainingFrames;
+				Resequencer->Flush(RemainingFrames);
+
+				for (FLiveLinkFrameDataStruct& Frame : RemainingFrames)
+				{
+					PushClientSubjectFrameData_AnyThread(SubjectKey, MoveTemp(Frame));
+				}
+
+				SubjectResequencers.Remove(Message.SubjectName);
+			}
+		}
+
 		Client->RemoveSubject_AnyThread(SubjectKey);
 	}
 }
@@ -483,6 +677,12 @@ bool FLiveLinkMessageBusSource::RequestSourceShutdown()
 
 	RoleInstances.Empty();
 
+	// Clean up resequencer
+	{
+		FScopeLock Lock(&ResequencerCriticalSection);
+		SubjectResequencers.Empty();
+	}
+
 	bInitialized = false;
 	bIsShuttingDown = true;
 
@@ -504,6 +704,179 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	.ReceivingOnAnyThread()
 	.WithCatchall(this, &FLiveLinkMessageBusSource::InternalHandleMessage);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void FLiveLinkMessageBusSource::FFrameResequencer::AddFrame(FLiveLinkFrameDataStruct&& Frame, double CurrentTime)
+{
+	// Check if frame is too late (already delivered a later frame)
+	if (IsFrameTooLate(Frame))
+	{
+		DroppedLateFrameCount++;
+		UE_LOG(LogLiveLink, Verbose, TEXT("Dropped late frame (already delivered later frame)"));
+		return;
+	}
+
+	// Add to buffer
+	FFrameResequencer::FBufferedFrame& NewEntry = BufferedFrames.AddDefaulted_GetRef();
+	NewEntry.Frame = MoveTemp(Frame);
+	NewEntry.BufferedAtSeconds = CurrentTime;
+
+	// Sort by ordering tier
+	BufferedFrames.StableSort([](const FFrameResequencer::FBufferedFrame& A, const FFrameResequencer::FBufferedFrame& B)
+	{
+		return UE::LiveLink::Private::IsFrameEarlierThan(A.Frame, B.Frame);
+	});
+
+	// Update oldest frame buffer time if this is the first frame
+	if (BufferedFrames.Num() == 1)
+	{
+		OldestFrameBufferTime = CurrentTime;
+	}
+}
+
+bool FLiveLinkMessageBusSource::FFrameResequencer::TryPopNextFrame(FLiveLinkFrameDataStruct& OutFrame, double CurrentTime)
+{
+	if (BufferedFrames.Num() == 0)
+	{
+		return false;
+	}
+
+	auto PopOldestByBufferedTime = [&]()
+	{
+		int32 OldestIndex = 0;
+		double OldestTime = BufferedFrames[0].BufferedAtSeconds;
+		for (int32 Index = 1; Index < BufferedFrames.Num(); ++Index)
+		{
+			if (BufferedFrames[Index].BufferedAtSeconds < OldestTime)
+			{
+				OldestTime = BufferedFrames[Index].BufferedAtSeconds;
+				OldestIndex = Index;
+			}
+		}
+		OutFrame = MoveTemp(BufferedFrames[OldestIndex].Frame);
+		BufferedFrames.RemoveAt(OldestIndex);
+	};
+
+	auto UpdateOldestBufferTime = [&]()
+	{
+		if (BufferedFrames.Num() > 0)
+		{
+			double NewOldest = BufferedFrames[0].BufferedAtSeconds;
+			for (int32 Index = 1; Index < BufferedFrames.Num(); ++Index)
+			{
+				NewOldest = FMath::Min(NewOldest, BufferedFrames[Index].BufferedAtSeconds);
+			}
+			OldestFrameBufferTime = NewOldest;
+		}
+		else
+		{
+			OldestFrameBufferTime = 0.0;
+		}
+	};
+
+	// Check for buffer overflow
+	if (BufferedFrames.Num() >= MaxBufferSize)
+	{
+		UE_LOG(LogLiveLink, Verbose, TEXT("Resequencer buffer overflow (%d frames), flushing oldest"), BufferedFrames.Num());
+
+		PopOldestByBufferedTime();
+
+		UpdateLastDelivered(OutFrame);
+
+		UpdateOldestBufferTime();
+
+		ReorderedFrameCount++;
+
+		return true;
+	}
+
+	// Check for timeout
+	if (CurrentTime - OldestFrameBufferTime > MaxWaitTimeSeconds)
+	{
+		UE_LOG(LogLiveLink, Verbose, TEXT("Resequencer timeout (%.3fs), flushing %d frames"), CurrentTime - OldestFrameBufferTime, BufferedFrames.Num());
+
+		PopOldestByBufferedTime();
+
+		UpdateLastDelivered(OutFrame);
+
+		UpdateOldestBufferTime();
+
+		return true;
+	}
+
+	// Deliver buffered frame only if it's the next expected frame
+	// Rely on timeout/overflow handling above for frames that are truly lost
+	if (BufferedFrames.Num() > 0)
+	{
+		const FLiveLinkBaseFrameData* OldestData = BufferedFrames[0].Frame.GetBaseData();
+		if (OldestData && OldestData->FrameId != INDEX_NONE)
+		{
+			const bool bIsNextExpected = LastDeliveredFrameId.IsSet() &&
+				UE::LiveLink::Private::IsNextFrameId(OldestData->FrameId, LastDeliveredFrameId.GetValue());
+
+			if (bIsNextExpected)
+			{
+				OutFrame = MoveTemp(BufferedFrames[0].Frame);
+				BufferedFrames.RemoveAt(0);
+				UpdateLastDelivered(OutFrame);
+				UpdateOldestBufferTime();
+				ReorderedFrameCount++;
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+void FLiveLinkMessageBusSource::FFrameResequencer::Flush(TArray<FLiveLinkFrameDataStruct>& OutFrames)
+{
+	OutFrames.Empty(BufferedFrames.Num());
+	for (FFrameResequencer::FBufferedFrame& BufferedFrame : BufferedFrames)
+	{
+		OutFrames.Add(MoveTemp(BufferedFrame.Frame));
+	}
+	BufferedFrames.Empty();
+	OldestFrameBufferTime = 0.0;
+}
+
+bool FLiveLinkMessageBusSource::FFrameResequencer::IsFrameTooLate(const FLiveLinkFrameDataStruct& Frame) const
+{
+	const FLiveLinkBaseFrameData* Data = Frame.GetBaseData();
+	if (!Data)
+	{
+		return false;
+	}
+
+	// Check if frame arrived too late based on FrameId (with wraparound support)
+	if (LastDeliveredFrameId.IsSet() && Data->FrameId != INDEX_NONE)
+	{
+		// If gap is suspiciously large (>2x buffer), allow resync instead of dropping
+		// This handles wraparound recovery (e.g., LastId=INT_MAX-5, IncomingId=1)
+		if (UE::LiveLink::Private::ShouldResyncFrameId(Data->FrameId, LastDeliveredFrameId.GetValue(), MaxBufferSize))
+		{
+			return false; // Don't drop - allow this frame to trigger resync
+		}
+
+		return UE::LiveLink::Private::IsFrameIdEarlier(Data->FrameId, LastDeliveredFrameId.GetValue());
+	}
+
+	return false;
+}
+
+void FLiveLinkMessageBusSource::FFrameResequencer::UpdateLastDelivered(const FLiveLinkFrameDataStruct& Frame)
+{
+	const FLiveLinkBaseFrameData* Data = Frame.GetBaseData();
+	if (!Data)
+	{
+		return;
+	}
+
+	// Update last delivered FrameId
+	if (Data->FrameId != INDEX_NONE)
+	{
+		LastDeliveredFrameId = Data->FrameId;
+	}
 }
 
 void FLiveLinkMessageBusSource::AddAnnotations(TMap<FName, FString>& InOutAnnotations) const
