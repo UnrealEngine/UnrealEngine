@@ -137,7 +137,7 @@ public:
 
 protected:
 
-	UE_API TUniquePtr<FRemesher> CreateRemesher(ERemeshType Type, FDynamicMesh3* TargetMesh);
+	UE_API virtual TUniquePtr<FRemesher> CreateRemesher(ERemeshType Type, FDynamicMesh3* TargetMesh);
 
 private:
 
