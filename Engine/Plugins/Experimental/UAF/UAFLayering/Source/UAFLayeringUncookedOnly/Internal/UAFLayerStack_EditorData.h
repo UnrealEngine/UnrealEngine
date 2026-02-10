@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "EditorUndoClient.h"
 #include "LayeringUncookedOnlyTypes.h"
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
 #include "UAFLayerStack_EditorData.generated.h"
@@ -15,25 +16,35 @@ class UUAFLayerStack;
 DECLARE_MULTICAST_DELEGATE(FLayerLayoutChangedDelegate);
 
 UCLASS()
-class UUAFLayerStack_EditorData : public UUAFAnimGraph_EditorData
+class UUAFLayerStack_EditorData : public UUAFAnimGraph_EditorData, public FEditorUndoClient
 {
 	GENERATED_BODY()
 
 public:
+	UE_API UUAFLayerStack_EditorData();
+	UE_API virtual ~UUAFLayerStack_EditorData() override;
+	
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
+	
 	int32 GetNumLayers() const;
 	TArray<TObjectPtr<UUAFLayer>> GetAllLayers() const;
 	int32 GetIndexForLayer(UUAFLayer* Layer) const;
+	int32 GetIndexForMoveableLayer(UUAFLayer* Layer) const;
 	bool IsBaseLayer(UUAFLayer* Layer) const;
 	bool IsLastLayer(UUAFLayer* Layer) const;
 	bool IsLayerNameValid(const FName NewLayerName) const;
 	
+	void MoveLayerToIndex(UUAFLayer* LayerToMove, int32 NewLayerIndex);
 	void MoveLayerUp(UUAFLayer* LayerToMove);
 	void MoveLayerDown(UUAFLayer* LayerToMove);
 	void DeleteLayer(UUAFLayer* LayerToDelete);
 	void SetLayerState(UUAFLayer* Layer, EUAFLayerState LayerState);
 	
 	UUAFLayer* CreateDefaultAssetBasedLayer(const FAssetData& InAsset);
-	void NotifyLayerLayoutChanged();
+	
+	void BroadcastLayerStackChanged(EAnimNextEditorDataNotifType InType, bool bRefreshUI = false);
+	void NotifyLayerLayoutChanged() const;
 	
 protected:
 	// Begin UUAFAnimGraph_EditorData interface

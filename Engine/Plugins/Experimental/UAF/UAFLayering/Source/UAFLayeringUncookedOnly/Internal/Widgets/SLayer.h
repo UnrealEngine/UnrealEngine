@@ -25,7 +25,6 @@ private:
 	const FSlateBrush* GetBackgroundOverlayBrush() const;
 	
 	FSlateColor GetIndicatorColor() const;
-	FText GetLayerNameTooltip() const;
 	FText GetLayerName() const;
 	bool IsSelected() const;
 	bool VerifyLayerName(const FText& Text, FText& OutErrorMessage) const;

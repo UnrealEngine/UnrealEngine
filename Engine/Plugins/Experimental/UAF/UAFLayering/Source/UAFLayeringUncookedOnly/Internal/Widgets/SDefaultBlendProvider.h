@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "ISinglePropertyView.h"
+#include "Misc/NotifyHook.h"
 #include "Widgets/SCompoundWidget.h"
 
 namespace UE::UAF::Layering
@@ -16,7 +17,7 @@ class UUAFLayer;
 
 namespace UE::UAF::Layering
 {
-class SDefaultBlendProvider : public SCompoundWidget
+class SDefaultBlendProvider : public SCompoundWidget, public FNotifyHook
 {
 public:
 	SLATE_BEGIN_ARGS(SDefaultBlendProvider) {}
@@ -26,9 +27,9 @@ public:
 	/** Constructs this widget with InArgs */
 	void Construct(const FArguments& InArgs);
 	
-private:
-	TSharedPtr<ISinglePropertyView> GenerateSinglePropertyView(const FName PropertyName, const TSharedRef<FDefaultLayerBlendStructureDataProvider> StructDataProvider, const FSinglePropertyParams& Params) const;
-	
+	virtual void NotifyPreChange( class FEditPropertyChain* PropertyAboutToChange ) override;
+	virtual void NotifyPostChange( const FPropertyChangedEvent& PropertyChangedEvent, class FEditPropertyChain* PropertyThatChanged ) override;
+
 private:
 	TWeakObjectPtr<UUAFLayer> WeakLayer = nullptr;
 };

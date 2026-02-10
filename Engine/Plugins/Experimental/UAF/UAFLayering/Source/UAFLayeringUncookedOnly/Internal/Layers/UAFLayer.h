@@ -55,7 +55,7 @@ public:
 	TInstancedStruct<FUAFLayerContentProviderBase>& GetLayerContentProvider();
 	void SetLayerContentProvider(const TInstancedStruct<FUAFLayerContentProviderBase>& InLayerContentProvider);
 	
-	void BroadcastModified(EAnimNextEditorDataNotifType InType, bool bNotifyLayerLayoutChanges = false);
+	void BroadcastModified(EAnimNextEditorDataNotifType InType, bool bNotifyLayerLayoutChanges = false) const;
 
 #if WITH_EDITOR
 	virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
@@ -63,8 +63,8 @@ public:
 #endif
 	
 protected:
-	UPROPERTY(EditAnywhere, Category = "Layer")
 	// The current state of the layer. 
+	UPROPERTY(EditAnywhere, Category = "Layer")
 	EUAFLayerState LayerState = EUAFLayerState::Enabled;
 
 	// The name of this layer. It has to be unique within one layer stack asset. 
@@ -76,6 +76,8 @@ protected:
 	
 	UPROPERTY(EditAnywhere, Category = "Layer", meta = (ExcludeBaseStruct))
 	TInstancedStruct<FUAFLayerBlendProviderBase> LayerBlendProvider;
+	
+	FName CachedLayerOutputPoseName = NAME_None;
 	
 	FName PreRenameLayerName = NAME_None;
 };

@@ -3,6 +3,7 @@
 #include "UAFLayeringStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateTypes.h"
@@ -31,6 +32,7 @@ FUAFLayeringStyle::FUAFLayeringStyle()
 	Set("Layer.WhiteBackground", new FSlateRoundedBoxBrush(FLinearColor::White, 5.0f));
 	Set("Layer.AdvancedSettingsBackground", new FSlateRoundedBoxBrush(FStyleColors::Recessed.GetSpecifiedColor(), FVector4(0.0f, 0.0f, 10.0f, 10.0f))); //. X = Top Left, Y = Top Right, Z = Bottom Right, W = Bottom Left
 	Set("Layer.SelectedLayer", new FSlateRoundedBoxBrush(FLinearColor(0.5f, 0.3f, 0.8f), 5.0f));
+	Set("Layer.DraggedLayerBackground", new FSlateBoxBrush(NAME_None,FMargin(10.0f, 10.0f), FStyleColors::Recessed.GetSpecifiedColor()));
 	
 	Set("LayerStack.MiddleBackground", new FSlateRoundedBoxBrush(FStyleColors::AccentGray.GetSpecifiedColor(), 10.0f));
 	
@@ -44,6 +46,9 @@ FUAFLayeringStyle::FUAFLayeringStyle()
 	.SetNormalPadding(FMargin(0, 0, 0, 1))
 	.SetPressedPadding(FMargin(0, 1, 0, 0)));
 	
+	const FVector2D Icon16x16(16.0f, 16.0f);
+	const FVector2D Icon64x64(64.0f, 64.0f);
+	const FVector2D Icon32x32(32.0f, 32.0f);
 	
 	Set("LayerStack.ListViewRow", FTableRowStyle()
 		.SetEvenRowBackgroundBrush(FSlateNoResource())
@@ -51,17 +56,16 @@ FUAFLayeringStyle::FUAFLayeringStyle()
 		.SetOddRowBackgroundBrush(FSlateNoResource())
 		.SetOddRowBackgroundHoveredBrush(FSlateNoResource())
 		.SetActiveHighlightedBrush(FSlateNoResource())
-		.SetActiveBrush(FSlateNoResource())
-		.SetActiveHoveredBrush(FSlateNoResource())
-		.SetSelectorFocusedBrush(FSlateRoundedBoxBrush(FStyleColors::AccentBlue.GetSpecifiedColor(), 10.0f))
+		.SetActiveBrush(FSlateRoundedBoxBrush(FStyleColors::AccentBlue.GetSpecifiedColor(), 10.0f))
+		.SetActiveHoveredBrush(FSlateRoundedBoxBrush(FStyleColors::AccentBlue.GetSpecifiedColor(), 10.0f))
+		.SetSelectorFocusedBrush(FSlateNoResource())
 		.SetInactiveHighlightedBrush(FSlateNoResource())
 		.SetInactiveBrush(FSlateRoundedBoxBrush(FStyleColors::AccentBlue.GetSpecifiedColor(), 10.0f))
 		.SetInactiveHoveredBrush(FSlateRoundedBoxBrush(FStyleColors::AccentBlue.GetSpecifiedColor(), 10.0f))
-	);
-	
-	const FVector2D Icon16x16(16.0f, 16.0f);
-	const FVector2D Icon64x64(64.0f, 64.0f);
-	const FVector2D Icon32x32(32.0f, 32.0f);
+		.SetDropIndicator_Above(CORE_BOX_BRUSH("Common/DropZoneIndicator_Above", FMargin(10.0f / 16.0f, 10.0f / 16.0f, 0, 0), FStyleColors::AccentOrange.GetSpecifiedColor()))
+		.SetDropIndicator_Onto(CORE_BOX_BRUSH("Common/DropZoneIndicator_Onto", FMargin(4.0f / 16.0f), FStyleColors::AccentOrange.GetSpecifiedColor()))
+		.SetDropIndicator_Below(CORE_BOX_BRUSH("Common/DropZoneIndicator_Below", FMargin(10.0f / 16.0f, 0, 0, 10.0f / 16.0f), FStyleColors::AccentOrange.GetSpecifiedColor()))
+		);
 	
 	Set("ClassIcon.UAFLayerStack", new IMAGE_BRUSH("Icons/layers_16x", Icon16x16));
 	

@@ -51,21 +51,24 @@ void SLayer::Construct(const FArguments& InArgs)
 							SNew(SBorder)
 							.BorderImage(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.WhiteBackground")))
 							.BorderBackgroundColor(this, &SLayer::GetIndicatorColor)
+							.ToolTipText(LOCTEXT("ColorIndicatorTooltip", "The color indicator for this layer, signifying what operations this layer performs"))
 						]
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
+						.HAlign(HAlign_Fill)
+						.VAlign(VAlign_Fill)
 						[
 							// Grabber Button for drag and drop
-							SNew(SButton)
-							.ContentPadding(FMargin(5.0f, 5.0f, 5.0f, 5.0f))
-							.ButtonStyle(FAppStyle::Get(), "NoBorder")
-							.ForegroundColor(FSlateColor::UseForeground())
+							SNew(SBorder)
+							.BorderImage( FAppStyle::GetBrush("NoBorder") )
+							.Cursor(EMouseCursor::GrabHand)
 							.HAlign(HAlign_Center)
 							.VAlign(VAlign_Center)
-							.Content()
+							.Padding(8.0f)
 							[
 								SNew(SImage)
 								.Image(FAppStyle::GetBrush("VerticalBoxDragIndicatorShort"))
+								
 							]
 						]
 						+ SHorizontalBox::Slot()
@@ -130,7 +133,7 @@ void SLayer::Construct(const FArguments& InArgs)
 								[
 									SNew(SInlineEditableTextBlock)
 									.OnTextCommitted(this, &SLayer::OnLayerNameCommitted)
-									.ToolTipText(this, &SLayer::GetLayerNameTooltip)
+									.ToolTipText(LOCTEXT("LayerNameTooltip", "The name of this layer. The name has to be unique within the layer stack"))
 									.Text(this, &SLayer::GetLayerName)
 									.IsSelected(this, &SLayer::IsSelected)
 									.OnVerifyTextChanged(this, &SLayer::VerifyLayerName)
@@ -155,9 +158,7 @@ void SLayer::Construct(const FArguments& InArgs)
 										.Image(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.PoseIconSmall")))
 										.ColorAndOpacity(FLinearColor::Yellow)
 									]
-
 								]
-
 							]
 							+ SSplitter::Slot()
 							.Value(0.8)
@@ -179,6 +180,7 @@ void SLayer::Construct(const FArguments& InArgs)
 							.ForegroundColor(FSlateColor::UseForeground())
 							.HAlign(HAlign_Center)
 							.VAlign(VAlign_Center)
+							.ToolTipText(LOCTEXT("AdvancedLayerSettingsToolTip", "Advanced settings for this layer"))
 							.OnClicked_Lambda([this]() -> FReply
 								{
 									bAdvancedSettingsExpanded = !bAdvancedSettingsExpanded;
@@ -219,6 +221,7 @@ void SLayer::Construct(const FArguments& InArgs)
 								[
 									SNew(STextBlock)
 									.Text(LOCTEXT("OutputPoseLabel", "Output Pose"))
+									.ToolTipText(LOCTEXT("OutputPoseLabelToolTip", "The optionally cached pose output of this layer"))
 								]
 								+ SVerticalBox::Slot()
 								.Padding(20.0f, 0.0f)
@@ -240,6 +243,7 @@ void SLayer::Construct(const FArguments& InArgs)
 										SNew(SEditableTextBox)
 										.Text(FText::FromString(TEXT("Output Pose Binding")))
 										.IsEnabled(false)
+										.ToolTipText(LOCTEXT("OutputPoseBindingToolTip", "The property binding the cached output pose of this layer is written to"))
 									]
 								]
 							]
@@ -264,6 +268,7 @@ void SLayer::Construct(const FArguments& InArgs)
 										[
 											SNew(STextBlock)
 											.Text(LOCTEXT("AdditiveOutputPoseBindingLabel", "Output Additive Pose"))
+											.ToolTipText(LOCTEXT("AdditiveOutputPoseLabelToolTip", "The optionally cached additive pose output of this layer and a base"))
 										]
 										+ SHorizontalBox::Slot()
 										.AutoWidth()
@@ -280,6 +285,7 @@ void SLayer::Construct(const FArguments& InArgs)
 									[
 										SNew(STextBlock)
 										.Text(LOCTEXT("AdditiveBaseLabel", "Base"))
+										.ToolTipText(LOCTEXT("AdditiveBaseLabelToolTip", "The base pose for the additive calculation of this layers optional additive output pose"))
 									]
 								]
 								+ SHorizontalBox::Slot()
@@ -295,6 +301,7 @@ void SLayer::Construct(const FArguments& InArgs)
 										SNew(SEditableTextBox)
 										.Text(FText::FromString(TEXT("Additive Pose Binding")))
 										.IsEnabled(false)
+										.ToolTipText(LOCTEXT("AdditivePoseBindingToolTip", "The property binding the cached additive output pose of this layer is written to"))
 									]
 									+ SVerticalBox::Slot()
 									.Padding(5.0f)
@@ -437,12 +444,7 @@ FSlateColor SLayer::GetIndicatorColor() const
 
 	return FSlateColor(FLinearColor::White);
 }
-
-FText SLayer::GetLayerNameTooltip() const
-{
-	return LOCTEXT("LayerNameTooltip", "The name of this layer. The name has to be unique within the layer stack");
-}
-
+	
 FText SLayer::GetLayerName() const
 {
 	if (Layer.IsValid())

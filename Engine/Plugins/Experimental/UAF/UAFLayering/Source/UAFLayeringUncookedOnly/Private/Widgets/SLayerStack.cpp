@@ -5,6 +5,7 @@
 #include "AnimNextAnimGraphSettings.h"
 #include "UAFLayerStack.h"
 #include "IWorkspaceEditor.h"
+#include "LayerDragDropOp.h"
 #include "UncookedOnlyUtils.h"
 #include "UAFLayerStack_EditorData.h"
 #include "Layers/UAFLayer.h"
@@ -14,6 +15,7 @@
 #include "UAFLayeringStyle.h"
 #include "SAssetDropTarget.h"
 #include "LayeringUncookedOnlyTypes.h"
+#include "ScopedTransaction.h"
 #include "Layers/UAFBaseLayer.h"
 
 #define LOCTEXT_NAMESPACE "FUAFLayerStackWidget"
@@ -107,6 +109,7 @@ void SLayerStack::Construct(const FArguments& InArgs)
 							.VAlign(VAlign_Fill)
 							.HAlign(HAlign_Fill)
 							.BorderImage(FUAFLayeringStyle::Get().GetBrush(TEXT("Layer.AddLayerBackground")))
+							.ToolTipText(LOCTEXT("AddLayerTooltip", "Adds a new layer"))
 							[
 								SNew(SButton)
 								.ContentPadding(FMargin(10.0F))
@@ -229,6 +232,58 @@ TSharedRef<ITableRow> SLayerStack::GenerateLayerRow(TWeakObjectPtr<UUAFLayer> It
 	return SNew(STableRow<TWeakObjectPtr<UUAFLayer>>, OwnerTable)
 		.Padding(3.0f)
 		.Style(FUAFLayeringStyle::Get(), "LayerStack.ListViewRow")
+		.ShowWires(true)
+		.ShowSelection(true)
+		.OnDragDetected_Lambda([Item](const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+			{
+				if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+				{
+					// Check if this is a base layer, we won't allow drag and drop operations on these 
+					if (Item.IsValid() && !Item->IsA<UUAFBaseLayer>())
+					{
+						const TSharedRef<FLayerDragDropOp> DragDropOp = FLayerDragDropOp::New(Item);
+						return FReply::Handled().BeginDragDrop(DragDropOp);
+					}
+				}
+
+				return FReply::Unhandled();
+			})
+		.OnCanAcceptDrop_Lambda([](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TWeakObjectPtr<UUAFLayer> TargetItem) -> TOptional<EItemDropZone>
+			{
+				TOptional<EItemDropZone> ReturnedDropZone = DropZone;
+				const TSharedPtr<FLayerDragDropOp> LayerDragDropOp = DragDropEvent.GetOperationAs<FLayerDragDropOp>();
+				if (LayerDragDropOp.IsValid())
+				{
+					// If the target is a base layer, we can only drop below it 
+					if (TargetItem.IsValid() && TargetItem->IsA<UUAFBaseLayer>())
+					{
+						ReturnedDropZone = EItemDropZone::BelowItem;
+					}
+				}
+
+				return ReturnedDropZone;
+			})
+		.OnAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TWeakObjectPtr<UUAFLayer> TargetItem) -> FReply
+			{
+				const TSharedPtr<FLayerDragDropOp> LayerDragDropOp = DragDropEvent.GetOperationAs<FLayerDragDropOp>();
+				if (LayerDragDropOp.IsValid() && LayerStack.IsValid() && LayerDragDropOp->DraggedLayer.IsValid())
+				{
+					UUAFLayerStack_EditorData* EditorData = UAF::UncookedOnly::FUtils::GetEditorData<UUAFLayerStack_EditorData>(LayerStack.Get());
+					if (EditorData)
+					{
+						int32 TargetIndex = EditorData->GetIndexForMoveableLayer(TargetItem.Get());
+						if (DropZone == EItemDropZone::BelowItem)
+						{
+							TargetIndex += 1;
+						}
+					
+						EditorData->MoveLayerToIndex(LayerDragDropOp->DraggedLayer.Get(), TargetIndex);
+						
+						return FReply::Handled();
+					}
+				}
+				return FReply::Unhandled();
+			})
 		[
 			Item.IsValid() ? Item->CreateLayerWidget() : SNullWidget::NullWidget
 		];

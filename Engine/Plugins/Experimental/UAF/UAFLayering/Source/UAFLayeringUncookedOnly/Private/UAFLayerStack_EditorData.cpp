@@ -2,6 +2,8 @@
 
 #include "UAFLayerStack_EditorData.h"
 #include "AnimGraphUncookedOnlyUtils.h"
+#include "Editor.h"
+#include "ScopedTransaction.h"
 #include "UAFLayerStack.h"
 #include "Compilation/AnimNextGetGraphCompileContext.h"
 #include "Entries/AnimNextAnimationGraphEntry.h"
@@ -14,6 +16,37 @@
 #include "Layers/UAFLayerAssetProvider.h"
 #include "Layers/UAFLayerDefaultBlendProvider.h"
 #include "Workspace/UAFLayerStackWorkspaceAssetUserData.h"
+
+#define LOCTEXT_NAMESPACE "UUAFLayerStack_EditorData"
+
+UUAFLayerStack_EditorData::UUAFLayerStack_EditorData()
+{
+	if (GEditor)
+	{
+		GEditor->RegisterForUndo(this);
+	}
+}
+
+UUAFLayerStack_EditorData::~UUAFLayerStack_EditorData()
+{
+	if (GEditor)
+	{
+		GEditor->UnregisterForUndo(this);
+	}
+}
+
+void UUAFLayerStack_EditorData::PostUndo(bool bSuccess)
+{
+	if (bSuccess)
+	{
+		BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::UndoRedo, true);
+	}
+}
+
+void UUAFLayerStack_EditorData::PostRedo(bool bSuccess)
+{
+	PostUndo(bSuccess);
+}
 
 void UUAFLayerStack_EditorData::OnPreCompileGetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, FAnimNextGetGraphCompileContext& OutCompileContext)
 {
@@ -91,7 +124,7 @@ void UUAFLayerStack_EditorData::PostEditChangeProperty(FPropertyChangedEvent& Pr
 	}
 }
 
-void UUAFLayerStack_EditorData::NotifyLayerLayoutChanged()
+void UUAFLayerStack_EditorData::NotifyLayerLayoutChanged() const
 {
 	OnLayerLayoutChanged.Broadcast();
 }
@@ -126,11 +159,13 @@ void UUAFLayerStack_EditorData::MoveLayerUp(UUAFLayer* LayerToMove)
 		return;
 	}
 
+	const FScopedTransaction Transaction(LOCTEXT("MoveLayerUpAction", "Move Layer Up"));
+	Modify();
+	
 	const int32 TargetIndex = SourceLayerIndex - 1;
 	Layers.Swap(SourceLayerIndex, TargetIndex);
 
-	NotifyLayerLayoutChanged();
-	BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged, this);
+	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, true);
 }
 
 void UUAFLayerStack_EditorData::MoveLayerDown(UUAFLayer* LayerToMove)
@@ -154,11 +189,13 @@ void UUAFLayerStack_EditorData::MoveLayerDown(UUAFLayer* LayerToMove)
 		return;
 	}
 
+	const FScopedTransaction Transaction(LOCTEXT("MoveLayerDownAction", "Move Layer Down"));
+	Modify();
+	
 	const int32 TargetIndex = SourceLayerIndex + 1;
 	Layers.Swap(SourceLayerIndex, TargetIndex);
 
-	NotifyLayerLayoutChanged();
-	BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged, this);
+	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, true);
 }
 
 void UUAFLayerStack_EditorData::DeleteLayer(UUAFLayer* LayerToDelete)
@@ -170,15 +207,21 @@ void UUAFLayerStack_EditorData::DeleteLayer(UUAFLayer* LayerToDelete)
 			// not allowed to remove the base layer
 			return;
 		}
+		
+		const FScopedTransaction Transaction(LOCTEXT("DeleteLayerAction", "Delete Layer"));
+		Modify();
+		
 		Layers.Remove(LayerToDelete);
 		
-		NotifyLayerLayoutChanged();
-		BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged, this);
+		BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, true);
 	}
 }
 
 void UUAFLayerStack_EditorData::SetLayerState(UUAFLayer* Layer, EUAFLayerState LayerState)
 {
+	const FScopedTransaction Transaction(LOCTEXT("SetLayerStateAction", "Set Layer State"));
+	Modify();
+	
 	Layer->SetLayerState(LayerState);
 	BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged, this);
 }
@@ -186,6 +229,11 @@ void UUAFLayerStack_EditorData::SetLayerState(UUAFLayer* Layer, EUAFLayerState L
 int32 UUAFLayerStack_EditorData::GetIndexForLayer(UUAFLayer* Layer) const 
 {
 	return GetAllLayers().Find(Layer);
+}
+
+int32 UUAFLayerStack_EditorData::GetIndexForMoveableLayer(UUAFLayer* Layer) const 
+{
+	return Layers.Find(Layer);
 }
 
 int32 UUAFLayerStack_EditorData::GetNumLayers() const
@@ -229,8 +277,50 @@ bool UUAFLayerStack_EditorData::IsLayerNameValid(const FName NewLayerName) const
 	return true;
 }
 
+void UUAFLayerStack_EditorData::MoveLayerToIndex(UUAFLayer* LayerToMove, int32 NewLayerIndex)
+{
+	if (LayerToMove && !Layers.IsEmpty())
+	{
+		NewLayerIndex = FMath::Clamp(NewLayerIndex, 0, Layers.Num() - 1);
+		int32 OriginalLayerIndex = GetIndexForMoveableLayer(LayerToMove);
+		if (OriginalLayerIndex == NewLayerIndex || OriginalLayerIndex == INDEX_NONE)
+		{
+			return;
+		}
+		
+		const FScopedTransaction Transaction(LOCTEXT("MoveLayerToIndexAction", "Move Layer to Index"));
+		Modify();
+
+		if (NewLayerIndex > OriginalLayerIndex)
+		{
+			NewLayerIndex += 1;
+		}
+		else
+		{
+			OriginalLayerIndex += 1;
+		}
+		
+		if (NewLayerIndex > Layers.Num())
+		{
+			Layers.AddZeroed();
+		}
+		else
+		{
+			Layers.InsertZeroed(NewLayerIndex);
+		}
+		
+		Layers.Swap(NewLayerIndex, OriginalLayerIndex);
+		Layers.RemoveAt(OriginalLayerIndex);
+		
+		BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, true);
+	}
+}
+
 UUAFLayer* UUAFLayerStack_EditorData::CreateDefaultAssetBasedLayer(const FAssetData& InAsset)
 {
+	const FScopedTransaction Transaction(LOCTEXT("AddLayerAction", "Add Layer"));
+	Modify();
+	
 	UUAFLayer* NewLayer = NewObject<UUAFLayer>(this);
 	if (!NewLayer)
 	{
@@ -251,10 +341,18 @@ UUAFLayer* UUAFLayerStack_EditorData::CreateDefaultAssetBasedLayer(const FAssetD
 	NewLayer->SetLayerContentProvider(TInstancedStruct<FUAFLayerAssetProvider>::Make(NewContentProvider));
 	NewLayer->SetLayerBlendProvider(TInstancedStruct<FUAFDefaultBlendProvider>::Make());
 	
-	NotifyLayerLayoutChanged();
-	BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged, this);
+	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged, true);
 	
 	return NewLayer;
+}
+
+void UUAFLayerStack_EditorData::BroadcastLayerStackChanged(EAnimNextEditorDataNotifType InType, bool bRefreshUI)
+{
+	BroadcastModified(InType, this);
+	if (bRefreshUI)
+	{
+		NotifyLayerLayoutChanged();
+	}
 }
 
 void UUAFLayerStack_EditorData::Initialize(bool bRecompileVM)
@@ -283,3 +381,5 @@ TConstArrayView<TSubclassOf<UUAFRigVMAssetEntry>> UUAFLayerStack_EditorData::Get
 
 	return Classes;
 }
+
+#undef LOCTEXT_NAMESPACE

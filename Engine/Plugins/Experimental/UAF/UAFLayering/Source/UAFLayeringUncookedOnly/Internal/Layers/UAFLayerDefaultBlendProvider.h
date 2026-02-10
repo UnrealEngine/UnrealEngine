@@ -48,21 +48,21 @@ public:
 	
 	// TODO: This should be a binding
 	// The weight to use when blending this layer in. 0 == this layer won't get blended in at all, 1 == 100% of the layer gets blended in 
-	UPROPERTY(EditAnywhere, Category = "Layer", meta=(ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	UPROPERTY(EditAnywhere, Category = "Layer", meta=(ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0", Delta=0.1))
 	float LayerWeight = 1.0f;
 	
 	// TODO: This should be a binding
 	// How long it should take to blend this layer in if it has been disabled previously 
-	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings")
+	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings", meta=(Delta=0.1))
 	float LayerBlendInTime = 0.5f;
 
 	// TODO: This should be a binding
 	// How long it should take to blend this layer out 
-	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings")
+	UPROPERTY(EditAnywhere, Category = "Layer|BlendSettings", meta=(Delta=0.1))
 	float LayerBlendOutTime = 0.5f;
 	
 	// TODO: This should be a binding
-	// A optional blend mask to apply when blending this layers pose result with the previous layer result 
+	// An optional blend mask to apply when blending this layers pose result with the previous layer result 
 	UPROPERTY(EditAnywhere, Category = "Layer")
 	TObjectPtr<UHierarchyTable> BlendMask = nullptr;
 	

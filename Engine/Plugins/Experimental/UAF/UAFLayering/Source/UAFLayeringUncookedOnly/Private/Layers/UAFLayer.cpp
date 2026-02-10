@@ -63,15 +63,11 @@ void UUAFLayer::TogglePreviewVisibility()
 	}
 }
 
-void UUAFLayer::BroadcastModified(EAnimNextEditorDataNotifType InType, bool bNotifyLayerLayoutChanges)
+void UUAFLayer::BroadcastModified(EAnimNextEditorDataNotifType InType, bool bNotifyLayerLayoutChanges) const
 {
 	if (UUAFLayerStack_EditorData* OuterEditorData = Cast<UUAFLayerStack_EditorData>(GetOuter()))
 	{
-		OuterEditorData->BroadcastModified(InType, this);
-		if (bNotifyLayerLayoutChanges)
-		{
-			OuterEditorData->NotifyLayerLayoutChanged();
-		}
+		OuterEditorData->BroadcastLayerStackChanged(InType, bNotifyLayerLayoutChanges);
 	}
 }
 

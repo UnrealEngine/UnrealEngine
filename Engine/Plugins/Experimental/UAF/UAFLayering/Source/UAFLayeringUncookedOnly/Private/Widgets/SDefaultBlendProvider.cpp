@@ -2,7 +2,9 @@
 
 #include "Widgets/SDefaultBlendProvider.h"
 
+#include "Editor.h"
 #include "ISinglePropertyView.h"
+#include "ScopedTransaction.h"
 #include "SlateOptMacros.h"
 #include "Layers/UAFLayer.h"
 #include "Layers/UAFLayerDefaultBlendProvider.h"
@@ -28,21 +30,36 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 	DefaultPropertyArgs.NamePlacement = EPropertyNamePlacement::Hidden;
 	DefaultPropertyArgs.bHideResetToDefault = true;
 	DefaultPropertyArgs.bHideAssetThumbnail = true;
+	DefaultPropertyArgs.NotifyHook = this;
 	
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	TSharedRef<FDefaultLayerBlendStructureDataProvider> LayerBlendDataProvider = MakeShared<FDefaultLayerBlendStructureDataProvider>(&WeakLayer->GetLayerBlendProvider());
 	
 	// Generate single property views to display blend properties within the layer widget 
-	TSharedPtr<ISinglePropertyView> LayerBlendModePropertyView = GenerateSinglePropertyView(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendMode), LayerBlendDataProvider, DefaultPropertyArgs);
-	TSharedPtr<ISinglePropertyView> LayerWeightPropertyView = GenerateSinglePropertyView(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, LayerWeight), LayerBlendDataProvider, DefaultPropertyArgs);
-
-	TSharedPtr<ISinglePropertyView> LayerMaskPropertyView = GenerateSinglePropertyView(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendMask), LayerBlendDataProvider, DefaultPropertyArgs);
-	TSharedPtr<ISinglePropertyView> BlendCurvePropertyView = GenerateSinglePropertyView(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendCurve), LayerBlendDataProvider, DefaultPropertyArgs);
-
+	TSharedPtr<ISinglePropertyView> LayerBlendModePropertyView = PropertyEditorModule.CreateSingleProperty(LayerBlendDataProvider, GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendMode), DefaultPropertyArgs);
+	TSharedPtr<ISinglePropertyView> LayerWeightPropertyView =  PropertyEditorModule.CreateSingleProperty(LayerBlendDataProvider, GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, LayerWeight), DefaultPropertyArgs);
+	if (LayerWeightPropertyView)
+	{
+		LayerWeightPropertyView->SetToolTipText(LOCTEXT("LayerWeightTooltip", "The weight to use to apply this layer. 0 == this layer won't get applied at all, 1 == 100% of the layer gets applied"));
+	}
+	
+	TSharedPtr<ISinglePropertyView> LayerMaskPropertyView =  PropertyEditorModule.CreateSingleProperty(LayerBlendDataProvider, GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendMask), DefaultPropertyArgs);
+	if (LayerMaskPropertyView)
+	{
+		LayerMaskPropertyView->SetToolTipText(LOCTEXT("BlendMaskToolTip", "An optional blend mask to apply when blending this layers pose result with the previous layers pose"));
+	}
+	
+	TSharedPtr<ISinglePropertyView> BlendCurvePropertyView =  PropertyEditorModule.CreateSingleProperty(LayerBlendDataProvider, GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, BlendCurve), DefaultPropertyArgs);
+	if (BlendCurvePropertyView)
+	{
+		BlendCurvePropertyView->SetToolTipText(LOCTEXT("BlendCurveToolTip", "The custom blend curve to use when blending this layer in or out"));
+	}
+	
 	// Display the name for the following property views
 	DefaultPropertyArgs.NamePlacement = EPropertyNamePlacement::Left;
-	TSharedPtr<ISinglePropertyView> LayerEnabledPropertyView = GenerateSinglePropertyView(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, bLayerEnabled), LayerBlendDataProvider, DefaultPropertyArgs);
-	TSharedPtr<ISinglePropertyView> LayerBlendInTimePropertyView = GenerateSinglePropertyView(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, LayerBlendInTime), LayerBlendDataProvider, DefaultPropertyArgs);
-	TSharedPtr<ISinglePropertyView> LayerBlendOutTimePropertyView = GenerateSinglePropertyView(GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, LayerBlendOutTime), LayerBlendDataProvider, DefaultPropertyArgs);
+	TSharedPtr<ISinglePropertyView> LayerEnabledPropertyView =  PropertyEditorModule.CreateSingleProperty(LayerBlendDataProvider, GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, bLayerEnabled), DefaultPropertyArgs);
+	TSharedPtr<ISinglePropertyView> LayerBlendInTimePropertyView =  PropertyEditorModule.CreateSingleProperty(LayerBlendDataProvider, GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, LayerBlendInTime), DefaultPropertyArgs);
+	TSharedPtr<ISinglePropertyView> LayerBlendOutTimePropertyView =  PropertyEditorModule.CreateSingleProperty(LayerBlendDataProvider, GET_MEMBER_NAME_CHECKED(FUAFDefaultBlendProvider, LayerBlendOutTime), DefaultPropertyArgs);
 
 	ChildSlot
 	[
@@ -62,16 +79,17 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("BlendModeLabel", "Blend Mode"))
+					.ToolTipText(LOCTEXT("BlendModeLabelToolTip", "The blend mode this layer uses to blend its result with the pose result of the previous layer"))
 				]
 				+ SVerticalBox::Slot()
 				.Padding(0.0f, 2.0f)
 				[
-					LayerBlendModePropertyView.ToSharedRef()
+					LayerBlendModePropertyView ? LayerBlendModePropertyView.ToSharedRef() : SNullWidget::NullWidget
 				]
 				+ SVerticalBox::Slot()
 				.Padding(0.0f, 2.0f)
 				[
-					LayerMaskPropertyView.ToSharedRef()
+					LayerMaskPropertyView ? LayerMaskPropertyView.ToSharedRef() : SNullWidget::NullWidget
 				]
 			]
 
@@ -88,11 +106,12 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("WeightLabel", "Weight"))
+					.ToolTipText(LOCTEXT("LayerWeightLabelTooltip", "The weight to use to apply this layer. 0 == this layer won't get applied at all, 1 == 100% of the layer gets applied"))
 				]
 				+ SVerticalBox::Slot()
 				.Padding(0.0f, 2.0f)
 				[
-					LayerWeightPropertyView.ToSharedRef()
+					LayerWeightPropertyView ? LayerWeightPropertyView.ToSharedRef() : SNullWidget::NullWidget
 				]
 				+ SVerticalBox::Slot()
 				.Padding(5.0f, 2.0f)
@@ -116,6 +135,7 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 				[
 					SNew(STextBlock)
 					.Text(LOCTEXT("BlendSettingLabel", "Blend Settings"))
+					.ToolTipText(LOCTEXT("BlendSettingLabelTooltip", "These settings drive the discrete blend when a layer gets dynamically enabled or disabled during runtime"))
 				]
 				+ SVerticalBox::Slot()
 				.Padding(0.0f, 2.0f)
@@ -123,11 +143,11 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
 					[
-						LayerEnabledPropertyView.ToSharedRef()
+						LayerEnabledPropertyView ? LayerEnabledPropertyView.ToSharedRef() : SNullWidget::NullWidget
 					]
 					+ SHorizontalBox::Slot()
 					[
-						BlendCurvePropertyView.ToSharedRef()
+						BlendCurvePropertyView ? BlendCurvePropertyView.ToSharedRef() : SNullWidget::NullWidget
 					]
 
 				]
@@ -137,11 +157,11 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
 					[
-						LayerBlendInTimePropertyView.ToSharedRef()
+						LayerBlendInTimePropertyView ? LayerBlendInTimePropertyView.ToSharedRef() : SNullWidget::NullWidget
 					]
 					+ SHorizontalBox::Slot()
 					[
-						LayerBlendOutTimePropertyView.ToSharedRef()
+						LayerBlendOutTimePropertyView ? LayerBlendOutTimePropertyView.ToSharedRef() : SNullWidget::NullWidget
 					]
 
 				]
@@ -151,21 +171,20 @@ void SDefaultBlendProvider::Construct(const FArguments& InArgs)
 	];
 }
 
-TSharedPtr<ISinglePropertyView> SDefaultBlendProvider::GenerateSinglePropertyView(const FName PropertyName, const TSharedRef<FDefaultLayerBlendStructureDataProvider> StructDataProvider, const FSinglePropertyParams& Params) const
+void SDefaultBlendProvider::NotifyPreChange(class FEditPropertyChain* PropertyAboutToChange)
 {
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-
-	TSharedPtr<ISinglePropertyView> GeneratedPropertyView = PropertyEditorModule.CreateSingleProperty(StructDataProvider.ToSharedPtr(), PropertyName, Params);
-	GeneratedPropertyView->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([this]
-		{
-			if (WeakLayer.IsValid())
-			{
-				WeakLayer->BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged);
-			}
-		}));
-
-	return GeneratedPropertyView;
-}
+	if (WeakLayer.IsValid())
+	{
+		WeakLayer->Modify();
+	}
 }
 
+void SDefaultBlendProvider::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, class FEditPropertyChain* PropertyThatChanged)
+{
+	if (WeakLayer.IsValid())
+	{
+		WeakLayer->BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged);
+	}
+}
+}
 #undef LOCTEXT_NAMESPACE //UAFDefaultBlendProvider
