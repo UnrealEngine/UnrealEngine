@@ -688,9 +688,9 @@ void UBodyStateChangeTransactor::CommitEndDragState(UInteractiveToolManager* InT
 
 		RefitClothingSlowTask.EnterProgressFrame();
 
-		if(SavedClothingVisibilityState.IsSet())
+		if (SavedClothingVisibilityState.IsSet())
 		{
-			MetaHumanCharacterSubsystem->SetClothingVisibilityState(InMetaHumanCharacter, SavedClothingVisibilityState.GetValue(), false);
+			UpdateClothVisibility(InMetaHumanCharacter, false);
 		}
 
 		MetaHumanCharacterSubsystem->RunCharacterEditorPipelineForPreview(InMetaHumanCharacter);
