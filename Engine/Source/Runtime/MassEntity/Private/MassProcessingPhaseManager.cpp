@@ -13,6 +13,7 @@
 #include "MassEntityTrace.h"
 #include "MassProcessingContext.h"
 #include "Misc/StringOutputDevice.h"
+#include "MassProcessingQueue.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassProcessingPhaseManager)
 
@@ -25,10 +26,12 @@ namespace UE::Mass::Tweakables
 {
 	bool bFullyParallel = MASS_DO_PARALLEL;
 	bool bMakePrePhysicsTickFunctionHighPriority = true;
+	bool bUseProcessingQueue = false;
 
 	FAutoConsoleVariableRef CVars[] = {
 		{TEXT("mass.FullyParallel"), bFullyParallel, TEXT("Enables mass processing distribution to all available thread (via the task graph)")},
 		{TEXT("mass.MakePrePhysicsTickFunctionHighPriority"), bMakePrePhysicsTickFunctionHighPriority, TEXT("Whether to make the PrePhysics tick function high priority - can minimise GameThread waits by starting parallel work as soon as possible")},
+		{TEXT("mass.UseProcessingQueue"), bUseProcessingQueue, TEXT("Enable MassProcessingQueue for executing processing phases.")},
 	};
 }
 
@@ -81,7 +84,23 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 
 	bIsDuringMassProcessing = true;	
 
-	if (bRunInParallelMode && PhaseManager->IsPaused() == false)
+	if (UE::Mass::Tweakables::bUseProcessingQueue&& PhaseManager->IsPaused() == false)
+	{
+		ObserversLockPtr = EntityManager.GetOrMakeObserversLock().ToSharedPtr();
+		FMassProcessingContext Context(EntityManager, DeltaTime);
+		auto OnProcessingDone = [this, DeltaTime]()
+			{
+				OnParallelExecutionDone(DeltaTime);
+			};
+		auto OnPreCommandFlush = [this]()
+			{
+				bIsDuringMassProcessing = false;
+				ObserversLockPtr = nullptr;
+			};
+		ProcessingQueue.Execute(MoveTemp(Context), OnProcessingDone, CurrentThread, OnPreCommandFlush);
+		ObserversLockPtr = nullptr;
+	}
+	else if (bRunInParallelMode && PhaseManager->IsPaused() == false)
 	{
 		bool bWorkRequested = false;
 		if (PhaseProcessor->IsEmpty() == false)
@@ -101,7 +120,6 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 
 			const FGraphEventRef PipelineCompletionEvent = UE::Mass::Executor::TriggerParallelTasks(*PhaseProcessor, MoveTemp(Context), 
 				OnProcessingDone, CurrentThread, OnPreCommandFlush);
-
 			if (PipelineCompletionEvent.IsValid())
 			{
 				MyCompletionGraphEvent->DontCompleteUntil(PipelineCompletionEvent);
@@ -127,6 +145,7 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 			
 			// release the observer lock before the FMassProcessingContext is destroyed and commands are flushed
 			ObserversLockPtr = nullptr;
+
 		}
 
 		bIsDuringMassProcessing = false;
@@ -571,6 +590,12 @@ void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 			Configurator.Configure(DynamicProcessors, RemovedDynamicProcessors, ProcessorExecutionFlags, EntityManager.ToSharedRef(), GraphBuildState.LastResult);
 
 			GraphBuildState.bInitialized = true;
+
+			if (UE::Mass::Tweakables::bUseProcessingQueue)
+			{
+				UE::Mass::FProcessingQueue& PhaseQueue = ProcessingPhases[PhaseAsInt].ProcessingQueue;
+				PhaseQueue.SetProcessors(PhaseProcessor->GetChildProcessorsView());
+			}
 
 #if WITH_MASSENTITY_DEBUG
 			UObject* OwnerPtr = Owner.Get();

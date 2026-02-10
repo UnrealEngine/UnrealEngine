@@ -765,7 +765,7 @@ struct FComplex_DestroyEntitiesDuringQuery : FProcessingPhasesTestBase
 
 							// Direct access to EntityManager (Main Buffer).
 							// This is safe because mass.FullyParallel=false ensures this runs on the GameThread.
-							EntityManager->Defer().DestroyEntity(Entity);
+							Context.Defer().DestroyEntity(Entity);
 						}
 					});
 

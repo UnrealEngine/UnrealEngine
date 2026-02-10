@@ -699,6 +699,8 @@ struct FMassFragmentRequirements
 	const FMassFragmentBitSet& GetRequiredAnyFragments() const;
 	const FMassFragmentBitSet& GetRequiredOptionalFragments() const;
 	const FMassFragmentBitSet& GetRequiredNoneFragments() const;
+	const FMassFragmentBitSet& GetIndirectReadOnlyFragments() const;
+	const FMassFragmentBitSet& GetIndirectReadWriteFragments() const;
 	const FMassTagBitSet& GetRequiredAllTags() const;
 	const FMassTagBitSet& GetRequiredAnyTags() const;
 	const FMassTagBitSet& GetRequiredNoneTags() const;
@@ -898,6 +900,27 @@ public:
 	{
 		return Compositions.Num() == 0;
 	}
+
+	const TArray<FMassElementBitSet>& GetCompositions() const
+	{
+		return Compositions;
+	}
+
+	bool HasAny(const FMassEntityCreationRequirements& Other) const
+	{
+		if (!Compositions.IsEmpty())
+		{
+			for (const FMassElementBitSet& Composition : Compositions)
+			{
+				if (Other.Contains(Composition))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 
 private:
 	TArray<FMassArchetypeHandle> ArchetypeHandles;
@@ -1119,6 +1142,16 @@ inline const FMassElementBitSet& FMassFragmentRequirements::GetRequiredOptionalS
 inline const FMassElementBitSet& FMassFragmentRequirements::GetRequiredNoneSparseElements() const 
 { 
 	return RequiredNoneSparseElements; 
+}
+
+inline const FMassFragmentBitSet& FMassFragmentRequirements::GetIndirectReadOnlyFragments() const
+{
+	return IndirectReadOnlyFragments;
+}
+
+inline const FMassFragmentBitSet& FMassFragmentRequirements::GetIndirectReadWriteFragments() const
+{
+	return IndirectReadWriteFragments;
 }
 
 inline bool FMassFragmentRequirements::IsInitialized() const 

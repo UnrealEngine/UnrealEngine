@@ -13,6 +13,7 @@
 #include "MassProcessingTypes.h"
 #include "MassProcessor.h"
 #include "MassProcessorDependencySolver.h"
+#include "MassProcessingQueue.h"
 #include "MassProcessingPhaseManager.generated.h"
 
 
@@ -87,6 +88,8 @@ protected:
 
 	// composite processor representing work to be performed. GC-referenced via AddReferencedObjects
 	TObjectPtr<UMassCompositeProcessor> PhaseProcessor = nullptr;
+
+	UE::Mass::FProcessingQueue ProcessingQueue;
 
 	EMassProcessingPhase Phase = EMassProcessingPhase::MAX;
 	FOnPhaseEvent OnPhaseStart;

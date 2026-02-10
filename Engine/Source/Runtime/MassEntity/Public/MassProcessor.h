@@ -26,6 +26,8 @@ struct FMassSubsystemRequirements;
 namespace UE::Mass
 {
 	struct FQueryExecutor;
+	struct FProcessingQueue;
+	struct FQueuedProcessor;
 }
 
 enum class EProcessorCompletionStatus : uint8
@@ -130,6 +132,7 @@ public:
 	UE_API virtual void ExportRequirements(FMassExecutionRequirements& OutRequirements) const;
 
 	const FMassSubsystemRequirements& GetProcessorRequirements() const;
+	const FMassEntityCreationRequirements& GetProcessorEntityCreationRequirements() const;
 
 	/**
 	 * @return the current value of ExecutionPriority
@@ -255,6 +258,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = Processor, config)
 	uint8 bRequiresGameThreadExecution : 1 = false;
 
+	/** Combine all query and processor requirements when resolving contention in FProcessingQueue
+	 *  A value of true is legacy mode, any multi-query processor forces aggregate requirements */
+	UPROPERTY(EditDefaultsOnly, Category = Processor, config)
+	uint8 bAggregateRequirements : 1 = true;
+
 #if WITH_EDITORONLY_DATA
 	/** Used to permanently remove a given processor class from PipeSetting's listing. Used primarily for test-time 
 	 *  processor classes, but can also be used by project-specific code to prune the processor list. */
@@ -315,6 +323,7 @@ protected:
 
 	friend UMassCompositeProcessor;
 	friend FMassDebugger;
+	friend UE::Mass::FQueuedProcessor; // needs access to OwnedQueries
 
 	/** A query representing elements this processor is accessing in Execute function outside of query execution */
 	FMassSubsystemRequirements ProcessorRequirements;
@@ -506,6 +515,11 @@ inline const FMassProcessorExecutionOrder& UMassProcessor::GetExecutionOrder() c
 inline const FMassSubsystemRequirements& UMassProcessor::GetProcessorRequirements() const
 {
 	return ProcessorRequirements;
+}
+
+inline const FMassEntityCreationRequirements& UMassProcessor::GetProcessorEntityCreationRequirements() const
+{
+	return ProcessorEntityCreationRequirements;
 }
 
 inline int16 UMassProcessor::GetExecutionPriority() const

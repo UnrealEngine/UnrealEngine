@@ -867,6 +867,56 @@ protected:
 
 	MASSENTITY_API bool ExecuteSparseElementsFilterImpl(const FSparseEntityIterator& EntityIt) const;
 	bool ExecuteSparseChunkFilterImpl(const FMassArchetypeChunk& Chunk) const;
+
+protected:
+	TFunction<void(const FMassEntityQuery*)> PreQueryCallbackFunc;
+	TFunction<void(const FMassEntityQuery*)> PostQueryCallbackFunc;
+
+	FMassQueueChunkFunction ChunkQueueFunc;
+
+public:
+	void SetPreQueryCallback(TFunction<void(const FMassEntityQuery*)> Function)
+	{
+		PreQueryCallbackFunc = Function;
+	}
+
+	void PreQueryCallback(const FMassEntityQuery* SourceQuery)
+	{
+		if (PreQueryCallbackFunc)
+		{
+			PreQueryCallbackFunc(SourceQuery);
+		}
+	}
+
+	void SetPostQueryCallback(TFunction<void(const FMassEntityQuery*)> Function)
+	{
+		PostQueryCallbackFunc = Function;
+	}
+
+	bool HasChunkQueueFunc() const
+	{
+		return ChunkQueueFunc.IsSet();
+	}
+
+	void QueueChunkChecked(FMassChunkProcessingQueueParams&& Params)
+	{
+		check(ChunkQueueFunc.IsSet());
+		Params.SourceContext = this;
+		ChunkQueueFunc(MoveTemp(Params));
+	}
+
+	void SetChunkQueueFunc(FMassQueueChunkFunction&& InChunkQueueFunc)
+	{
+		ChunkQueueFunc = MoveTemp(InChunkQueueFunc);
+	}
+
+	void PostQueryCallback(const FMassEntityQuery* SourceQuery)
+	{
+		if (PostQueryCallbackFunc)
+		{
+			PostQueryCallbackFunc(SourceQuery);
+		}
+	}
 };
 
 //-----------------------------------------------------------------------------

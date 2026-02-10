@@ -26,10 +26,12 @@ struct FMassEntityView;
 struct FMassDebugger;
 struct FMassArchetypeHelper;
 struct FMassArchetypeVersionedHandle;
+struct FMassChunkProcessingQueueParams;
 
 using FMassEntityExecuteFunction = TFunction< void(FMassExecutionContext& /*ExecutionContext*/, int32 /*EntityIndex*/) >;
 using FMassExecuteFunction = TFunction< void(FMassExecutionContext& /*ExecutionContext*/) >;
 using FMassChunkConditionFunction = TFunction< bool(const FMassExecutionContext& /*ExecutionContext*/) >;
+using FMassQueueChunkFunction = TFunction< void(FMassChunkProcessingQueueParams&&) >;
 
 //-----------------------------------------------------------------------------
 // FMassArchetypeHandle
@@ -342,6 +344,17 @@ struct FMassQueryRequirementIndicesMapping
 	}
 };
 
+struct FMassChunkProcessingQueueParams
+{
+	FMassExecutionContext* SourceContext = nullptr;
+	FMassEntityQuery* SourceQuery = nullptr;
+	FMassArchetypeData* Archetype = nullptr;
+	const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange;
+	const FMassExecuteFunction* ExecuteFunction = nullptr;
+	const FMassChunkConditionFunction* ChunkCondition = nullptr;
+	const FMassQueryRequirementIndicesMapping* RequirementMapping = nullptr;
+	bool bParallelExecution = false;
+};
 
 //-----------------------------------------------------------------------------
 // INLINES
