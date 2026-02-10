@@ -1197,6 +1197,11 @@ public:
 	CORE_API void SafeUnload();
 	CORE_API void SafeReload();
 
+	/**
+	 * Updates the inactive timer to the current time
+	 */
+	CORE_API void UpdateInactiveTimer();
+
 	/** Recalculate the usable values from all static and dynamic layers. Useful if you update a layer and need to see results in 
 	 * the InMemoryFile (ie what GConfig->GetXXX returns) 
 	 */
