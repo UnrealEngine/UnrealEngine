@@ -25,12 +25,12 @@ bool PV::FPVEditorInterfaceImpl::ImportGrowthDataFromTexture2D(const FPVImportTe
 	return ImportResult == PV::Texture2DImport::EImportResult::Success;
 }
 
-TSharedRef<FManagedArrayCollection> PV::FPVEditorInterfaceImpl::CreateMockTreeGrowthDataCollection() const
+TSharedRef<FManagedArrayCollection> PV::FPVEditorInterfaceImpl::CreateMockTreeGrowthDataCollection(bool bSplitPoints) const
 {
 	const FPVBranchHierarchyDescription BranchHierarchy = PV::ImportHelper::CreateBranchHierarchyFromPoints(PVMockTree::Points, PVMockTree::PointsRadii, PVMockTree::BranchPointIndices);
 
 	TSharedRef<FManagedArrayCollection> OutCollection = MakeShared<FManagedArrayCollection>();
-	const bool bResult = PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(*OutCollection, BranchHierarchy);
+	const bool bResult = PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(*OutCollection, BranchHierarchy, bSplitPoints);
 	check(bResult != false); // Mock tree is staticly defined to always be valid, so it should always return valid growth data
 
 	return OutCollection;

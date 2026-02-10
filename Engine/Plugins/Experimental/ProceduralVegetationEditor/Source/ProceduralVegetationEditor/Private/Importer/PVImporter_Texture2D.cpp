@@ -7,7 +7,7 @@
 #include "IntVectorTypes.h"
 #include "PCGSettings.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
-#include "Helpers/PVFacadeHelper.h"
+#include "Helpers/PVAttributesHelper.h"
 
 #include "Engine/Texture2D.h"
 #include "Polygon2.h"
@@ -259,9 +259,7 @@ namespace Internal
 		const FVector& InOffset = FVector::ZeroVector
 	)
 	{
-		const PV::Facades::FPlantFacade PlantFacade(InCollection);
-		const PV::Facades::FBranchFacade BranchFacade(InCollection);
-		PV::Facades::FPointFacade PointFacade(InCollection);
+		using namespace PV::AttributesHelper;
 
 		TArray<TTuple<FVector3f, FString, float>> Labels;
 		Labels.Reserve(PlantNumberToPlantIndices.Num());
@@ -273,17 +271,23 @@ namespace Internal
 		};
 		TArray<FPlantOffsetInfo> PlantsOffsetInfo;
 
-		PV::FacadeHelper::ForEachPlant(PlantFacade, [&](int32 PlantNumber)
+		PV::FPointPositionAttributeView PointPositionAttribute = PV::FPointPositionAttribute::FindAttribute(InCollection);
+		if (!ensure(PointPositionAttribute.IsValid()))
+		{
+			return;
+		}
+
+		ForEachPlant(InCollection, [&](int32 PlantNumber)
 		{
 			FPlantOffsetInfo& PlantOffsetInfo = PlantsOffsetInfo.AddDefaulted_GetRef();
 			PlantOffsetInfo.PlantNumber = PlantNumber;
 
-			PV::FacadeHelper::ForEachPlantPoint(PlantNumber, PlantFacade, BranchFacade, [&](int32 BranchIndex, int32 PointIndex)
+			ForEachPlantPoint(InCollection, PlantNumber, [&](int32 BranchIndex, int32 PointIndex)
 			{
-				PlantOffsetInfo.Bounds += PointFacade.GetPosition(PointIndex);
-				return PV::FacadeHelper::EForEachResult::Continue;
+				PlantOffsetInfo.Bounds += PointPositionAttribute[PointIndex];
+				return EForEachResult::Continue;
 			});
-			return PV::FacadeHelper::EForEachResult::Continue;
+			return EForEachResult::Continue;
 		});
 
 		FVector3f Offset = FVector3f(InOffset);
@@ -291,11 +295,11 @@ namespace Internal
 		{
 			Offset.Y -= PlantsOffsetInfo[i].Bounds.Max.Y + 10.f;
 
-			PV::FacadeHelper::ForEachPlantPoint(PlantsOffsetInfo[i].PlantNumber, PlantFacade, BranchFacade, [&](int32 BranchIndex, int32 PointIndex)
+			ForEachPlantPoint(InCollection, PlantsOffsetInfo[i].PlantNumber, [&](int32 BranchIndex, int32 PointIndex)
 			{
-				FVector3f& PointPosition = PointFacade.ModifyPositions()[PointIndex];
+				FVector3f& PointPosition = PointPositionAttribute[PointIndex];
 				PointPosition += Offset;
-				return PV::FacadeHelper::EForEachResult::Continue;
+				return EForEachResult::Continue;
 			});
 
 			const int32 PlantIndex = PlantNumberToPlantIndices.IsValidIndex(PlantsOffsetInfo[i].PlantNumber)

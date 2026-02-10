@@ -71,12 +71,12 @@ PVMockTreeCollection::CompareResult PVMockTreeCollection::Compare(const FManaged
 	return CompareResult::Success;
 }
 
-TSharedRef<FManagedArrayCollection> PVMockTreeCollection::CreateCollection()
+TSharedRef<FManagedArrayCollection> PVMockTreeCollection::CreateCollection(bool bSplitPoints)
 {
 #if WITH_EDITOR
 	if (PV::GPVEditorInterface)
 	{
-		return PV::GPVEditorInterface->CreateMockTreeGrowthDataCollection();
+		return PV::GPVEditorInterface->CreateMockTreeGrowthDataCollection(bSplitPoints);
 	}
 #endif // WITH_EDITOR
 

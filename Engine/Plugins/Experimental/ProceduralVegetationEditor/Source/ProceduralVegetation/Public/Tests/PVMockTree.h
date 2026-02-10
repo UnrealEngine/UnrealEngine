@@ -23,22 +23,22 @@ namespace PVMockTree
 	* 
 	* 
 	* Point Indices:
-	*      5*  11*
-	* 		|   /     *9
-	* *6    |  /     /
-	* \     | *10   /
-	*  \   4*  \   /
-	*   \   |   \ /
-	*    \  |    *8
-	*     \ |   /
-	*      3*  *7
-	*       | /
-	*       |/
-	*       *2
-	*       |
-	*       *1
-	*       |
-	*       *0
+	*       5*  11*
+	*        |   /     *9
+	* *6     |  /     /
+	*  \     | *10   /
+	*   \   4*  \   /
+	*    \   |   \ /
+	*     \  |    *8
+	*      \ |   /
+	*       3*  *7
+	*        | /
+	*        |/
+	*        *2
+	*        |
+	*        *1
+	*        |
+	*        *0
 	*/
 
 	const FVector3f Point0  = {  00.0000,  00.0000, 000.0000 };
@@ -80,17 +80,17 @@ namespace PVMockTree
 	const float Point10To11_Dist = 26.1638;
 
 	const float Point0_LengthFromRoot = 0;
-	const float Point1_LengthFromRoot = Point0To1_Dist;
-	const float Point2_LengthFromRoot = Point1_LengthFromRoot + Point1To2_Dist;
-	const float Point3_LengthFromRoot = Point2_LengthFromRoot + Point2To3_Dist;
-	const float Point4_LengthFromRoot = Point3_LengthFromRoot + Point3To4_Dist;
-	const float Point5_LengthFromRoot = Point4_LengthFromRoot + Point4To5_Dist;
-	const float Point6_LengthFromRoot = Point3_LengthFromRoot + Point3To6_Dist;
-	const float Point7_LengthFromRoot = Point2_LengthFromRoot + Point2To7_Dist;
-	const float Point8_LengthFromRoot = Point7_LengthFromRoot + Point7To8_Dist;
-	const float Point9_LengthFromRoot = Point8_LengthFromRoot + Point8To9_Dist;
-	const float Point10_LengthFromRoot = Point8_LengthFromRoot + Point8To10_Dist;
-	const float Point11_LengthFromRoot = Point10_LengthFromRoot + Point10To11_Dist;
+	const float Point1_LengthFromRoot = Point0To1_Dist * 0.01f/*cm->m*/;
+	const float Point2_LengthFromRoot = Point1_LengthFromRoot + Point1To2_Dist * 0.01f/*cm->m*/;
+	const float Point3_LengthFromRoot = Point2_LengthFromRoot + Point2To3_Dist * 0.01f/*cm->m*/;
+	const float Point4_LengthFromRoot = Point3_LengthFromRoot + Point3To4_Dist * 0.01f/*cm->m*/;
+	const float Point5_LengthFromRoot = Point4_LengthFromRoot + Point4To5_Dist * 0.01f/*cm->m*/;
+	const float Point6_LengthFromRoot = Point3_LengthFromRoot + Point3To6_Dist * 0.01f/*cm->m*/;
+	const float Point7_LengthFromRoot = Point2_LengthFromRoot + Point2To7_Dist * 0.01f/*cm->m*/;
+	const float Point8_LengthFromRoot = Point7_LengthFromRoot + Point7To8_Dist * 0.01f/*cm->m*/;
+	const float Point9_LengthFromRoot = Point8_LengthFromRoot + Point8To9_Dist * 0.01f/*cm->m*/;
+	const float Point10_LengthFromRoot = Point8_LengthFromRoot + Point8To10_Dist * 0.01f/*cm->m*/;
+	const float Point11_LengthFromRoot = Point10_LengthFromRoot + Point10To11_Dist * 0.01f/*cm->m*/;
 
 	const TArray<int32> Branch0_PointIndices = { 0, 1, 2, 3, 4, 5 };
 	const TArray<int32> Branch1_PointIndices = { 2, 7, 8, 9 };
@@ -122,7 +122,7 @@ namespace PVMockTreeCollection
 
 	PROCEDURALVEGETATION_API extern CompareResult Compare(const FManagedArrayCollection& Collection, bool bCheckPointPositions);
 
-	PROCEDURALVEGETATION_API extern TSharedRef<FManagedArrayCollection> CreateCollection();
+	PROCEDURALVEGETATION_API extern TSharedRef<FManagedArrayCollection> CreateCollection(bool bSplitPoints = true);
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

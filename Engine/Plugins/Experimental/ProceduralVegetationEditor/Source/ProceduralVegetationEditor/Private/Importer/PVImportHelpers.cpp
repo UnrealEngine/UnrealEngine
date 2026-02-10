@@ -8,12 +8,7 @@
 #include "GeometryCollectionToDynamicMesh.h"
 #include "GeometryCollection/GeometryCollection.h"
 
-#include "Helpers/PVFacadeHelper.h"
-#include "Facades/PVAttributesNames.h"
-#include "Facades/PVFoliageFacade.h"
-#include "Facades/PVPointFacade.h"
-#include "Facades/PVBranchFacade.h"
-#include "Facades/PVPlantFacade.h"
+#include "Helpers/PVAttributesHelper.h"
 
 #include "Engine/StaticMesh.h"
 
@@ -703,197 +698,155 @@ void PV::ImportHelper::CreateEmptyGrowthData(FManagedArrayCollection& OutCollect
 	// PointGroup
 	OutCollection.AddGroup(PV::GroupNames::PointGroup);
 	OutCollection.AddElements(NumBranchPoints, PV::GroupNames::PointGroup);
-	auto& PointPositionAttribute = OutCollection.AddAttribute<FVector3f>(PV::AttributeNames::PointPosition, PV::GroupNames::PointGroup);
-	auto& LengthFromRootAttribute = OutCollection.AddAttribute<float>(PV::AttributeNames::LengthFromRoot, PV::GroupNames::PointGroup);
-	auto& LengthFromSeedAttribute = OutCollection.AddAttribute<float>(PV::AttributeNames::LengthFromSeed, PV::GroupNames::PointGroup);
-	auto& PointScaleGradientAttribute = OutCollection.AddAttribute<float>(PV::AttributeNames::PointScaleGradient, PV::GroupNames::PointGroup);
-	auto& HullGradientAttribute = OutCollection.AddAttribute<float>(PV::AttributeNames::HullGradient, PV::GroupNames::PointGroup);
-	auto& MainTrunkGradientAttribute = OutCollection.AddAttribute<float>(PV::AttributeNames::MainTrunkGradient, PV::GroupNames::PointGroup);
-	auto& GroundGradientAttribute = OutCollection.AddAttribute<float>(PV::AttributeNames::GroundGradient, PV::GroupNames::PointGroup);
-	auto& PointScaleAttribute = OutCollection.AddAttribute<float>(PV::AttributeNames::PointScale, PV::GroupNames::PointGroup);
-	auto& BudDirectionAttribute = OutCollection.AddAttribute<TArray<FVector3f>>(PV::AttributeNames::BudDirection, PV::GroupNames::PointGroup);
-	auto& BranchGradientAttribute = OutCollection.AddAttribute<float>(PV::AttributeNames::BranchGradient, PV::GroupNames::PointGroup);
-	auto& BudHormoneLevelsAttribute = OutCollection.AddAttribute<TArray<float>>(PV::AttributeNames::BudHormoneLevels, PV::GroupNames::PointGroup);
-	auto& PlantGradientAttribute = OutCollection.AddAttribute<float>(PV::AttributeNames::PlantGradient, PV::GroupNames::PointGroup);
-	auto& BudNumberAttribute = OutCollection.AddAttribute<int32>(PV::AttributeNames::BudNumber, PV::GroupNames::PointGroup);
-	auto& NjordPixelIndexAttribute = OutCollection.AddAttribute<float>(PV::AttributeNames::NjordPixelIndex, PV::GroupNames::PointGroup);
-	auto& BudLightDetectedAttribute = OutCollection.AddAttribute<TArray<float>>(PV::AttributeNames::BudLightDetected, PV::GroupNames::PointGroup);
-	auto& BudDevelopmentAttribute = OutCollection.AddAttribute<TArray<int32>>(PV::AttributeNames::BudDevelopment, PV::GroupNames::PointGroup);
-
-	// Zero initialize vector attributes
-	for (int32 i = 0; i < NumBranchPoints; ++i)
-	{
-		PointPositionAttribute[i] = FVector3f::ZeroVector;
-		LengthFromRootAttribute[i] = 0;
-		LengthFromSeedAttribute[i] = 0;
-		PointScaleGradientAttribute[i] = 0;
-		HullGradientAttribute[i] = 0;
-		MainTrunkGradientAttribute[i] = 0;
-		GroundGradientAttribute[i] = 0;
-		PointScaleAttribute[i] = 0.f;
-		BudDirectionAttribute[i] = { FVector3f::UpVector, FVector3f::UpVector, FVector3f::UpVector, FVector3f::UpVector, FVector3f::UpVector, FVector3f::UpVector };
-		BranchGradientAttribute[i] = 0;
-		BudHormoneLevelsAttribute[i] = { 0.f, 0.f, 0.f, 0.f, 0.f };
-		PlantGradientAttribute[i] = 0;
-		BudNumberAttribute[i] = 0;
-		NjordPixelIndexAttribute[i] = 0;
-		BudLightDetectedAttribute[i] = { 1 };
-		BudDevelopmentAttribute[i] = { 0, 0, 0, 0, 0, 0 };
-	}
+	FPointPositionAttribute::AddAttribute(OutCollection, FVector3f::ZeroVector);
+	FPointLengthFromRootAttribute::AddAttribute(OutCollection, 0);
+	FPointLengthFromSeedAttribute::AddAttribute(OutCollection, 0);
+	FPointScaleGradientAttribute::AddAttribute(OutCollection, 0);
+	FPointHullGradientAttribute::AddAttribute(OutCollection, 0);
+	FPointMainTrunkGradientAttribute::AddAttribute(OutCollection, 0);
+	FPointGroundGradientAttribute::AddAttribute(OutCollection, 0);
+	FPointScaleAttribute::AddAttribute(OutCollection, 0.f);
+	FBudDirectionAttribute::AddAttribute(OutCollection);
+	FBudStatusAttribute::AddAttribute(OutCollection);
+	FBudLateralMeristemAttribute::AddAttribute(OutCollection);
+	FPointBranchGradientAttribute::AddAttribute(OutCollection, 0);
+	FBudHormoneLevelsAttribute::AddAttribute(OutCollection);
+	FPointPlantGradientAttribute::AddAttribute(OutCollection, 0);
+	FPointBudNumberAttribute::AddAttribute(OutCollection, 0);
+	FPointNjordPixelIndexAttribute::AddAttribute(OutCollection, 0);
+	FBudLightDetectedAttribute::AddAttribute(OutCollection);
+	FBudDevelopmentAttribute::AddAttribute(OutCollection);
 
 	// BranchGroup
 	OutCollection.AddGroup(PV::GroupNames::BranchGroup);
 	OutCollection.AddElements(NumBranches, PV::GroupNames::BranchGroup);
-	auto& BranchParentsAttribute = OutCollection.AddAttribute<TArray<int32>>(PV::AttributeNames::BranchParents, PV::GroupNames::BranchGroup);
-	auto& BranchChildrenAttribute = OutCollection.AddAttribute<TArray<int32>>(PV::AttributeNames::BranchChildren, PV::GroupNames::BranchGroup);
-	auto& BranchPointsAttribute = OutCollection.AddAttribute<TArray<int32>>(PV::AttributeNames::BranchPoints, PV::GroupNames::BranchGroup);
-	auto& BranchNumberAttribute = OutCollection.AddAttribute<int32>(PV::AttributeNames::BranchNumber, PV::GroupNames::BranchGroup);
-	auto& BranchSourceBudNumberAttribute = OutCollection.AddAttribute<int32>(PV::AttributeNames::BranchSourceBudNumber, PV::GroupNames::BranchGroup);
-	auto& BranchHierarchyNumberAttribute = OutCollection.AddAttribute<int32>(PV::AttributeNames::BranchHierarchyNumber, PV::GroupNames::BranchGroup);
-	auto& BranchParentNumberAttribute = OutCollection.AddAttribute<int32>(PV::AttributeNames::BranchParentNumber, PV::GroupNames::BranchGroup);
-	auto& PlantNumberAttribute = OutCollection.AddAttribute<int32>(PV::AttributeNames::PlantNumber, PV::GroupNames::BranchGroup);
-	auto& BranchFoliageIDsAttribute = OutCollection.AddAttribute<TArray<int32>>(PV::AttributeNames::BranchFoliageIDs, PV::GroupNames::BranchGroup);
-
-	for (int32 i = 0; i < NumBranches; ++i)
-	{
-		BranchParentsAttribute[i] = {};
-		BranchChildrenAttribute[i] = {};
-		BranchPointsAttribute[i] = {};
-		BranchNumberAttribute[i] = 0;
-		BranchSourceBudNumberAttribute[i] = 0;
-		BranchHierarchyNumberAttribute[i] = 0;
-		BranchParentNumberAttribute[i] = 0;
-		PlantNumberAttribute[i] = 0;
-		BranchFoliageIDsAttribute[i] = {};
-	}
+	FBranchParentsAttribute::AddAttribute(OutCollection);
+	FBranchChildrenAttribute::AddAttribute(OutCollection);
+	FBranchPointsAttribute::AddAttribute(OutCollection);
+	FBranchNumberAttribute::AddAttribute(OutCollection, 0);
+	FBranchSourceBudNumberAttribute::AddAttribute(OutCollection, 0);
+	FBranchHierarchyNumberAttribute::AddAttribute(OutCollection, 0);
+	FBranchParentNumberAttribute::AddAttribute(OutCollection, 0);
+	FBranchPlantNumberAttribute::AddAttribute(OutCollection, 0);
+	FBranchFoliageIDsAttribute::AddAttribute(OutCollection);
 
 	// FoliageNamesGroup
 	OutCollection.AddGroup(PV::GroupNames::FoliageNamesGroup);
 	OutCollection.AddElements(NumFoliageMeshes, PV::GroupNames::FoliageNamesGroup);
-	auto& FoliageNamesAttribute = OutCollection.AddAttribute<FString>(PV::AttributeNames::FoliageName, PV::GroupNames::FoliageNamesGroup);
-
-	for (int32 i = 0; i < NumFoliageMeshes; ++i)
-	{
-		FoliageNamesAttribute[i] = TEXT("");
-	}
+	FFoliageNameAttribute::AddAttribute(OutCollection, TEXT(""));
 	
 	// FoliageGroup
 	OutCollection.AddGroup(PV::GroupNames::FoliageGroup);
 	OutCollection.AddElements(NumFoliagePoints, PV::GroupNames::FoliageGroup);
-	auto& FoliageNameIDAttribute = OutCollection.AddAttribute<int32>(PV::AttributeNames::FoliageNameID, PV::GroupNames::FoliageGroup);
-	auto& FoliageBranchIDAttribute = OutCollection.AddAttribute<int32>(PV::AttributeNames::FoliageBranchID, PV::GroupNames::FoliageGroup);
-	auto& FoliagePivotPointAttribute = OutCollection.AddAttribute<FVector3f>(PV::AttributeNames::FoliagePivotPoint, PV::GroupNames::FoliageGroup);
-	auto& FoliageUPVectorAttribute = OutCollection.AddAttribute<FVector3f>(PV::AttributeNames::FoliageUPVector, PV::GroupNames::FoliageGroup);
-	auto& FoliageNormalVectorAttribute = OutCollection.AddAttribute<FVector3f>(PV::AttributeNames::FoliageNormalVector, PV::GroupNames::FoliageGroup);
-	auto& FoliageScaleAttribute = OutCollection.AddAttribute<float>(PV::AttributeNames::FoliageScale, PV::GroupNames::FoliageGroup);
-	auto& FoliageLengthFromRootAttribute = OutCollection.AddAttribute<float>(PV::AttributeNames::FoliageLengthFromRoot, PV::GroupNames::FoliageGroup);
-	auto& FoliageParentBoneIDAttribute = OutCollection.AddAttribute<int32>(PV::AttributeNames::FoliageParentBoneID, PV::GroupNames::FoliageGroup);
-
-	for (int32 i = 0; i < NumFoliagePoints; ++i)
-	{
-		FoliageNameIDAttribute[i] = 0;
-		FoliageBranchIDAttribute[i] = 0;
-		FoliagePivotPointAttribute[i] = FVector3f::ZeroVector;
-		FoliageUPVectorAttribute[i] = FVector3f::ZeroVector;
-		FoliageNormalVectorAttribute[i] = FVector3f::ZeroVector;
-		FoliageScaleAttribute[i] = 0;
-		FoliageLengthFromRootAttribute[i] = 0;
-		FoliageParentBoneIDAttribute[i] = 0;
-	}
+	FFoliageNameIDAttribute::AddAttribute(OutCollection, 0);
+	FFoliageBranchIDAttribute::AddAttribute(OutCollection, 0);
+	FFoliagePivotPointAttribute::AddAttribute(OutCollection, FVector3f::ZeroVector);
+	FFoliageUpVectorAttribute::AddAttribute(OutCollection, FVector3f::ZeroVector);
+	FFoliageNormalVectorAttribute::AddAttribute(OutCollection, FVector3f::ZeroVector);
+	FFoliageScaleAttribute::AddAttribute(OutCollection, 0);
+	FFoliageLengthFromRootAttribute::AddAttribute(OutCollection, 0);
+	FFoliageParentBoneIDAttribute::AddAttribute(OutCollection, 0);
 
 	// DetailsGroup
 	OutCollection.AddGroup(PV::GroupNames::DetailsGroup);
 	OutCollection.AddElements(1, PV::GroupNames::DetailsGroup);
-	auto& FoliagePathAttribute = OutCollection.AddAttribute<FString>(PV::AttributeNames::FoliagePath, PV::GroupNames::DetailsGroup);
-	auto& TrunkMaterialPathAttribute = OutCollection.AddAttribute<FString>(PV::AttributeNames::TrunkMaterialPath, PV::GroupNames::DetailsGroup);
-	auto& TrunkURangeAttribute = OutCollection.AddAttribute<TArray<FVector2f>>(PV::AttributeNames::TrunkURange, PV::GroupNames::DetailsGroup);
-	auto& LeafPhyllotaxyAttribute = OutCollection.AddAttribute<TArray<float>>(PV::AttributeNames::LeafPhyllotaxy, PV::GroupNames::DetailsGroup);
-
-	FoliagePathAttribute[0] = TEXT("");
-	TrunkMaterialPathAttribute[0] = 0;
-	TrunkURangeAttribute[0] = { };
-	LeafPhyllotaxyAttribute[0] = { 0, 200, 50, 1, 1, 0, 0, 0 };
+	FDetailFoliagePathAttribute::AddAttribute(OutCollection, TEXT(""));
+	FDetailTrunkMaterialPathAttribute::AddAttribute(OutCollection, TEXT(""));
+	FDetailTrunkURangeAttribute::AddAttribute(OutCollection, { });
+	FDetailLeafPhyllotaxyAttribute::AddAttribute(OutCollection, { 0, 200, 50, 1, 1, 0, 0, 0 });
 }
 
-void PV::ImportHelper::FillGrowthDataFromBranchHierarchyDescription(
-	FManagedArrayCollection& InOutCollection, 
+void PV::ImportHelper::FillAttributesFromBranchHierarchy(
+	FManagedArrayCollection& OutCollection,
 	TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies
 )
 {
-	PV::Facades::FPointFacade PointFacade(InOutCollection);
-	PV::Facades::FBranchFacade BranchFacade(InOutCollection);
+	FillAttributesFromBranchHierarchy(
+		FPointPositionAttribute::GetAttribute(OutCollection),
+		FPointScaleAttribute::GetAttribute(OutCollection),
+		FBranchPointsAttribute::GetAttribute(OutCollection),
+		FBranchParentsAttribute::GetAttribute(OutCollection),
+		FBranchChildrenAttribute::GetAttribute(OutCollection),
+		FBranchParentNumberAttribute::GetAttribute(OutCollection),
+		FBranchNumberAttribute::GetAttribute(OutCollection),
+		FBranchHierarchyNumberAttribute::GetAttribute(OutCollection),
+		FBranchPlantNumberAttribute::GetAttribute(OutCollection),
+		InBranchHierarchies
+	);
+}
 
+void PV::ImportHelper::FillAttributesFromBranchHierarchy(
+	PV::FPointPositionAttributeView PointPositionAttribute,
+	PV::FPointScaleAttributeView PointScaleAttribute,
+	PV::FBranchPointsAttributeView BranchPointsAttribute,
+	PV::FBranchParentsAttributeView BranchParentsAttribute,
+	PV::FBranchChildrenAttributeView BranchChildrenAttribute,
+	PV::FBranchParentNumberAttributeView BranchParentNumberAttribute,
+	PV::FBranchNumberAttributeView BranchNumberAttribute,
+	PV::FBranchHierarchyNumberAttributeView BranchHierarchyNumberAttribute,
+	PV::FBranchPlantNumberAttributeView BranchPlantNumberAttribute,
+	TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies
+)
+{
 	const static auto BranchIndexToBranchNumber = [](int32 BranchIndex) 
 	{ 
 		// Branch Number is BranchIndex + 1 since branch with parent number 0 is a root in PVE and our root has parent index -1.
 		return BranchIndex + 1; 
 	}; 
 
-	using FFillBranchesRecursive = TFunction<void(const FPVBranchHierarchyDescription&, int32, int32, int32, int32, int32, int32&)>;
+	using FFillBranchesRecursive = TFunction<void(const FPVBranchHierarchyDescription&, int32, int32, int32, int32, int32)>;
 
-	const FFillBranchesRecursive FillBranchesRecursive = [&PointFacade, &BranchFacade, &FillBranchesRecursive](
+	const FFillBranchesRecursive FillBranchesRecursive = [&](
 		const FPVBranchHierarchyDescription& BranchHierarchy, 
 		int32 PlantNumber,
 		int32 BranchIndex,
-		int32 FacadeBranchIndexOffset,
-		int32 FacadePointIndexOffset,
-		int32 Depth,
-		int32& BudNumber
+		int32 AttributeBranchIndexOffset,
+		int32 AttributePointIndexOffset,
+		int32 Depth
 	)
 	{
 		const FPVBranchDescription& Branch = BranchHierarchy.Branches[BranchIndex];
 
-		const int32 FacadeRootBranchIndex = BranchHierarchy.RootBranchIndex + FacadeBranchIndexOffset;
-		const int32 FacadeBranchIndex = BranchIndex + FacadeBranchIndexOffset;
-		const int32 FacadeParentBranchIndex = Branch.ParentBranchIndex != INDEX_NONE 
-			? Branch.ParentBranchIndex + FacadeBranchIndexOffset 
+		const int32 AttributeRootBranchIndex = BranchHierarchy.RootBranchIndex + AttributeBranchIndexOffset;
+		const int32 AttributeBranchIndex = BranchIndex + AttributeBranchIndexOffset;
+		const int32 AttributeParentBranchIndex = Branch.ParentBranchIndex != INDEX_NONE
+			? Branch.ParentBranchIndex + AttributeBranchIndexOffset
 			: INDEX_NONE;
 
-		TArray<int32> FacadeBranchPoints;
-		FacadeBranchPoints.Reserve(Branch.PointIndices.Num());
+		TArray<int32> AttributeBranchPoints;
+		AttributeBranchPoints.Reserve(Branch.PointIndices.Num());
 
 		for (int32 i = 0; i < Branch.PointIndices.Num(); ++i)
 		{
-			const int32 FacadePointIndex = Branch.PointIndices[i] + FacadePointIndexOffset;
-			FacadeBranchPoints.Add(FacadePointIndex);
-
-			PointFacade.SetBudNumber(FacadePointIndex, BudNumber);
-
-			// Setting the njord pixel index to the same as the bud number only works since we're traversing the branches recursivly
-			// This shold be set by the mesher but we set it here since it's easy to do so.
-			PointFacade.SetNjordPixelIndex(FacadePointIndex, BudNumber);
-			
-			BudNumber++;
-			
-			// TODO: Set these based on this doc https://docs.google.com/document/d/1fWNcORvDreHBOakcFfiKPhSXhE5yVTCabn4eWZU1jWg/edit?tab=t.0
-			//BudHormoneLevels[i] = { 0.f, 0.f, 0.f, 0.f, 0.f };
+			const int32 AttributePointIndex = Branch.PointIndices[i] + AttributePointIndexOffset;
+			AttributeBranchPoints.Add(AttributePointIndex);
 		}
-		BranchFacade.SetPoints(FacadeBranchIndex, MoveTemp(FacadeBranchPoints));
+		BranchPointsAttribute[AttributeBranchIndex] = MoveTemp(AttributeBranchPoints);
 
-		if (FacadeParentBranchIndex != INDEX_NONE)
+		if (AttributeParentBranchIndex != INDEX_NONE)
 		{
-			TArray<int32> Parents = BranchFacade.GetParents(FacadeParentBranchIndex);
-			Parents.Add(BranchIndexToBranchNumber(FacadeParentBranchIndex));
-			BranchFacade.SetParents(FacadeBranchIndex, MoveTemp(Parents));
+			TArray<int32> Parents = BranchParentsAttribute[AttributeParentBranchIndex];
+			Parents.Add(BranchIndexToBranchNumber(AttributeParentBranchIndex));
+			BranchParentsAttribute[AttributeBranchIndex] = MoveTemp(Parents);
 		}
 
-		TArray<int32> FacadeBranchChildren;
-		FacadeBranchChildren.SetNumUninitialized(Branch.ChildBranchIndices.Num());
+		TArray<int32> AttributeBranchChildren;
+		AttributeBranchChildren.SetNumUninitialized(Branch.ChildBranchIndices.Num());
 		for (int32 i = 0; i < Branch.ChildBranchIndices.Num(); ++i)
 		{
-			const int32 FacadeChildBranchIndex = Branch.ChildBranchIndices[i] + FacadeBranchIndexOffset;
+			const int32 AttributeChildBranchIndex = Branch.ChildBranchIndices[i] + AttributeBranchIndexOffset;
 
-			check(FacadeChildBranchIndex != FacadeRootBranchIndex);
-			FacadeBranchChildren[i] = BranchIndexToBranchNumber(FacadeChildBranchIndex);
+			check(AttributeChildBranchIndex != AttributeRootBranchIndex);
+			AttributeBranchChildren[i] = BranchIndexToBranchNumber(AttributeChildBranchIndex);
 		}
-		BranchFacade.SetChildren(FacadeBranchIndex, MoveTemp(FacadeBranchChildren));
 
-		BranchFacade.SetParentBranchNumber(FacadeBranchIndex, BranchIndexToBranchNumber(FacadeParentBranchIndex));
-		BranchFacade.SetBranchNumber(FacadeBranchIndex, BranchIndexToBranchNumber(FacadeBranchIndex));
+		BranchChildrenAttribute[AttributeBranchIndex] = MoveTemp(AttributeBranchChildren);
 
-		BranchFacade.SetBranchSourceBudNumber(FacadeBranchIndex, -1);
-		BranchFacade.SetBranchHierarchyNumber(FacadeBranchIndex, Depth);
-		BranchFacade.SetBranchPlantNumber(FacadeBranchIndex, PlantNumber);
+		BranchParentNumberAttribute[AttributeBranchIndex] = BranchIndexToBranchNumber(AttributeParentBranchIndex);
+		BranchNumberAttribute[AttributeBranchIndex] = BranchIndexToBranchNumber(AttributeBranchIndex);
+
+		BranchHierarchyNumberAttribute[AttributeBranchIndex] = Depth;
+		BranchPlantNumberAttribute[AttributeBranchIndex] = PlantNumber;
 
 		for (int32 ChildIndex : Branch.ChildBranchIndices)
 		{
@@ -901,77 +854,130 @@ void PV::ImportHelper::FillGrowthDataFromBranchHierarchyDescription(
 				BranchHierarchy, 
 				PlantNumber,
 				ChildIndex, 
-				FacadeBranchIndexOffset,
-				FacadePointIndexOffset,
-				Depth + 1, 
-				BudNumber
+				AttributeBranchIndexOffset,
+				AttributePointIndexOffset,
+				Depth + 1
 			);
 		}
 	};
 
-	int32 FacadeBranchIndexOffset = 0;
-	int32 FacadePointIndexOffset = 0;
+	int32 AttributeBranchIndexOffset = 0;
+	int32 AttributePointIndexOffset = 0;
 	int32 PlantNumber = 0;
 	for (const FPVBranchHierarchyDescription& BranchHierarchy : InBranchHierarchies)
 	{
-		int32 BudNumber = 1;
-
 		FillBranchesRecursive(
 			BranchHierarchy, 
 			PlantNumber,
 			BranchHierarchy.RootBranchIndex, 
-			FacadeBranchIndexOffset,
-			FacadePointIndexOffset,
-			0, 
-			BudNumber
+			AttributeBranchIndexOffset,
+			AttributePointIndexOffset,
+			0
 		);
 
-		TManagedArray<FVector3f>& Positions = PointFacade.ModifyPositions();
-		TManagedArray<float>& Scales = PointFacade.ModifyPointScales();
 		for (int32 i = 0; i < BranchHierarchy.Points.Num(); ++i)
 		{
-			Positions[i + FacadePointIndexOffset] = BranchHierarchy.Points[i];
-			Scales[i + FacadePointIndexOffset] = BranchHierarchy.PointsRadii[i] > 0 ? BranchHierarchy.PointsRadii[i] : 0;
+			PointPositionAttribute[i + AttributePointIndexOffset] = BranchHierarchy.Points[i];
+			PointScaleAttribute[i + AttributePointIndexOffset] = BranchHierarchy.PointsRadii[i] > 0 ? BranchHierarchy.PointsRadii[i] : 0;
 		}
 
-		FacadeBranchIndexOffset += BranchHierarchy.Branches.Num();
-		FacadePointIndexOffset += BranchHierarchy.Points.Num();
+		AttributeBranchIndexOffset += BranchHierarchy.Branches.Num();
+		AttributePointIndexOffset += BranchHierarchy.Points.Num();
 		PlantNumber += 1;
 	}
 }
 
-void PV::ImportHelper::ComputeLengthFromRoot(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade)
+void PV::ImportHelper::ComputeBudNumbers(
+	FPointBudNumberAttributeView PointBudNumberAttribute,
+	FBranchSourceBudNumberAttributeView BranchSourceBudNumberAttribute,
+	FBranchPointsAttributeConstView BranchPointsAttribute
+)
 {
-	PV::FacadeHelper::WalkBranches(PlantFacade, BranchFacade, [&](int32 BranchIndex)->PV::FacadeHelper::EForEachResult
+	for (int32 PointIndex = 0; PointIndex < PointBudNumberAttribute.Num(); ++PointIndex)
 	{
-		TManagedArray<float>& LengthFromRoots = PointFacade.ModifyLengthFromRoots();
-		TManagedArray<float>& LengthFromSeeds = PointFacade.ModifyLengthFromSeeds();
+		PointBudNumberAttribute[PointIndex] = PointIndex + 1;
+	}
 
-		const TArray<int32>& CurrentBranchPoints = BranchFacade.GetPoints(BranchIndex);
+	for (int32 BranchIndex = 0; BranchIndex < BranchSourceBudNumberAttribute.Num(); ++BranchIndex)
+	{
+		check(BranchPointsAttribute[BranchIndex].Num() > 1);
+		const int32 BranchRootPointIndex = BranchPointsAttribute[BranchIndex][0];
+		BranchSourceBudNumberAttribute[BranchIndex] = PointBudNumberAttribute[BranchRootPointIndex];
+	}
+}
+
+void PV::ImportHelper::ComputeNjordPixelIndex(
+	PV::FPointNjordPixelIndexAttributeView PointNjordPixelIndexAttribute,
+	PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+	PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+	PV::FBranchChildrenAttributeConstView BranchChildrenAttribute
+)
+{
+	using namespace PV::AttributesHelper;
+
+	RecursiveWalkBranches<int32>(
+		BranchParentNumberAttribute,
+		BranchChildrenAttribute,
+		BranchNumberAttribute,
+		1, 
+		[&](int32 BranchIndex, int32& NjordPixelIndex)->EForEachResult
+		{
+			const bool bIsTrunk = GetBranchParentIndex(BranchParentNumberAttribute, BranchNumberAttribute, BranchIndex) == INDEX_NONE;
+			const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+			for (int32 i = 0; i < BranchPoints.Num(); ++i)
+			{
+				if (bIsTrunk || i != 0)
+				{
+					PointNjordPixelIndexAttribute[BranchPoints[i]] = NjordPixelIndex;
+					NjordPixelIndex += 1;
+				}
+			}
+
+			return EForEachResult::Continue;
+		}
+	);
+}
+
+void PV::ImportHelper::ComputeLengthFromRoot(
+	PV::FPointLengthFromRootAttributeView PointLengthFromRootAttribute,
+	PV::FPointLengthFromSeedAttributeView PointLengthFromSeedAttribute,
+	PV::FPointPositionAttributeConstView PointPositionAttribute,
+	PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+	PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+	PV::FBranchChildrenAttributeConstView BranchChildrenAttribute
+)
+{
+	using namespace PV::AttributesHelper;
+
+	RecursiveWalkBranches(BranchParentNumberAttribute, BranchChildrenAttribute, BranchNumberAttribute, [&](int32 BranchIndex)->EForEachResult
+	{
+		const TArray<int32>& CurrentBranchPoints = BranchPointsAttribute[BranchIndex];
 		check(CurrentBranchPoints.Num() > 0);
 
 		const int32 FirstPointIndex = CurrentBranchPoints[0];
-		const int32 ParentBranchIndex = BranchFacade.GetParentBranchIndex(BranchIndex);
+		const int32 ParentBranchIndex = GetBranchParentIndex(BranchParentNumberAttribute, BranchNumberAttribute, BranchIndex);
 
 		if (ParentBranchIndex == INDEX_NONE)
 		{
-			LengthFromRoots[FirstPointIndex] = 0.f; // No parent, length to root is 0
-			LengthFromSeeds[FirstPointIndex] = 0.f;
+			PointLengthFromRootAttribute[FirstPointIndex] = 0.f; // No parent, length to root is 0
+			PointLengthFromSeedAttribute[FirstPointIndex] = 0.f;
 		}
 		else
 		{
-			const TArray<int32>& ParentBranchPoints = BranchFacade.GetPoints(ParentBranchIndex);
+			const TArray<int32>& ParentBranchPoints = BranchPointsAttribute[ParentBranchIndex];
 			check(ParentBranchPoints.Num() > 0);
 
-			const FVector3f& FirstPoint = PointFacade.GetPosition(FirstPointIndex);
+			const FVector3f& FirstPoint = PointPositionAttribute[FirstPointIndex];
 
 			int32 ClosestParentPointIndex = ParentBranchPoints[0];
-			float ClosestParentPointDistSquared = (PointFacade.GetPosition(ClosestParentPointIndex) - FirstPoint).SizeSquared();
+			float ClosestParentPointDistSquared = (PointPositionAttribute[ClosestParentPointIndex] - FirstPoint).SizeSquared();
 
 			for (int32 i = 1; i < ParentBranchPoints.Num(); ++i)
 			{
 				const int32 PointIndex = ParentBranchPoints[i];
-				const FVector3f ParentPoint = PointFacade.GetPosition(PointIndex);
+				const FVector3f ParentPoint = PointPositionAttribute[PointIndex];
 
 				const float DistSquared = (ParentPoint - FirstPoint).SizeSquared();
 				if (DistSquared > ClosestParentPointDistSquared)
@@ -984,13 +990,13 @@ void PV::ImportHelper::ComputeLengthFromRoot(PV::Facades::FPointFacade& PointFac
 					if (i < ParentBranchPoints.Num() - 1)
 					{
 						const int32 NextPointIndex = ParentBranchPoints[i + 1];
-						return (PointFacade.GetPosition(NextPointIndex) - PointFacade.GetPosition(PointIndex)).GetSafeNormal();
+						return (PointPositionAttribute[NextPointIndex] - PointPositionAttribute[PointIndex]).GetSafeNormal();
 					}
 
 					if (i > 0)
 					{
 						const int32 PrevPointIndex = ParentBranchPoints[i - 1];
-						return (PointFacade.GetPosition(PointIndex) - PointFacade.GetPosition(PrevPointIndex)).GetSafeNormal();
+						return (PointPositionAttribute[PointIndex] - PointPositionAttribute[PrevPointIndex]).GetSafeNormal();
 					}
 
 					return FVector3f::UpVector;
@@ -1004,8 +1010,8 @@ void PV::ImportHelper::ComputeLengthFromRoot(PV::Facades::FPointFacade& PointFac
 				}
 			}
 
-			LengthFromRoots[FirstPointIndex] = LengthFromRoots[ClosestParentPointIndex] + (ClosestParentPointDistSquared > 0 ? FMath::Sqrt(ClosestParentPointDistSquared) : 0);
-			LengthFromSeeds[FirstPointIndex] = LengthFromRoots[FirstPointIndex];
+			PointLengthFromRootAttribute[FirstPointIndex] = PointLengthFromRootAttribute[ClosestParentPointIndex] + (ClosestParentPointDistSquared > 0 ? FMath::Sqrt(ClosestParentPointDistSquared) : 0) * 0.01 /*cm->m*/;
+			PointLengthFromSeedAttribute[FirstPointIndex] = PointLengthFromRootAttribute[FirstPointIndex];
 		}
 
 		for (int32 i = 1; i < CurrentBranchPoints.Num(); ++i)
@@ -1013,96 +1019,99 @@ void PV::ImportHelper::ComputeLengthFromRoot(PV::Facades::FPointFacade& PointFac
 			const int32 PointIndex = CurrentBranchPoints[i];
 			const int32 PrevPointIndex = CurrentBranchPoints[i - 1];
 
-			const FVector3f& Position = PointFacade.GetPosition(PointIndex);
-			const FVector3f& PrevPosition = PointFacade.GetPosition(PrevPointIndex);
+			const FVector3f& Position = PointPositionAttribute[PointIndex];
+			const FVector3f& PrevPosition = PointPositionAttribute[PrevPointIndex];
 
-			LengthFromRoots[PointIndex] = LengthFromRoots[PrevPointIndex] + (Position - PrevPosition).Size();
-			LengthFromSeeds[PointIndex] = LengthFromRoots[PointIndex];
+			PointLengthFromRootAttribute[PointIndex] = PointLengthFromRootAttribute[PrevPointIndex] + (Position - PrevPosition).Size() * 0.01 /*cm->m*/;
+			PointLengthFromSeedAttribute[PointIndex] = PointLengthFromRootAttribute[PointIndex];
 		}
 
-		return PV::FacadeHelper::EForEachResult::Continue;
+		return EForEachResult::Continue;
 	});
 }
 
-void PV::ImportHelper::ComputeBudDevelopment(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade)
+void PV::ImportHelper::ComputeBudDevelopment(
+	PV::FBudDevelopmentAttributeView BudDevelopmentAttribute,
+	PV::FPointPlantGradientAttributeConstView PointPlantGradientAttribute,
+	PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+	PV::FBranchParentsAttributeConstView BranchParentsAttribute,
+	PV::FBranchNumberAttributeConstView BranchNumberAttribute
+)
 {
-	/*
-		0_Generatation: Generation is assumed to be the number of parents in the parents array and does not account for codominant structures. 
-		1_Age: Assuming the hierarchy is already extracted, starting a loop at the seed point and adding a value of 1 to all the connected points will result in an attribute resembling the age. 
-		       In the case of PVE there is no connection between a child and its parents so other metrics need to be implemented E.g utilizing branchSourceBudNumber or getting all points within a given distance.
-		2_Branch_Age: Branch age is simply the age of the first point on each branch.
-		3_Age_Senescence: Is defaulted to zero due to a lack of data and zero being the safest assumption.
-		4_Light_Senescence: Same as Age senescence.
-		5_Relative_Age: Same as age.
-	*/
+	using namespace PV::AttributesHelper;
 
-	PV::FacadeHelper::WalkPlantPoints<int32, PV::FacadeHelper::EWalkBranchMode::FusedPoints>(
-		PlantFacade, 
-		BranchFacade, 
-		PointFacade,
-		0, 
-		[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices, int32& NumWalkedPoints)->PV::FacadeHelper::EForEachResult
+	int32 MaxBudAge = 0;
+	for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
+	{
+		MaxBudAge = FMath::Max(MaxBudAge, BranchPointsAttribute[BranchIndex].Num());
+	}
+
+	ForEachUniquePointOnBranches_FusedPoints(
+		BranchPointsAttribute,
+		BranchParentNumberAttribute,
+		BranchNumberAttribute,
+		[&](int32 BranchIndex, int32 PointIndex)
 		{
-			NumWalkedPoints += 1;
+			const float Gradient = PointPlantGradientAttribute[PointIndex];
+			const int32 BudAge = FMath::RoundToInt(FMath::GetMappedRangeValueClamped(FVector2f(0, 1), FVector2f(1, float(MaxBudAge)), Gradient));
 
-			const TArray<int32>& CurrentBranchPoints = BranchFacade.GetPoints(BranchIndex);
-			check(CurrentBranchPoints.Num() > 0);
+			BudDevelopmentAttribute[PointIndex].BudAge = BudAge;
+			BudDevelopmentAttribute[PointIndex].RelativeBudAge = BudAge;
+			BudDevelopmentAttribute[PointIndex].Generation = BranchParentsAttribute[BranchIndex].Num() + 1;
 
-			const int32 FirstPointIndex = CurrentBranchPoints[0];
-			const int32 BranchAge = PointIndex == FirstPointIndex ? NumWalkedPoints : PointFacade.GetBudAge(FirstPointIndex);
+			return EForEachResult::Continue;
+		}
+	);
 
-			TArray<int32> BudDevelopment = {
-				/*0_Generatation*/ BranchFacade.GetParents(BranchIndex).Num() + 1,
-				/*1_Age*/ NumWalkedPoints,
-				/*2_Branch_Age*/ BranchAge,
-				/*3_Age_Senescence*/ 0,
-				/*4_Light_Senescence*/ 0,
-				/*5_Relative_Age*/ NumWalkedPoints
-			};
+	ForEachUniquePointOnBranches_FusedPoints(
+		BranchPointsAttribute,
+		BranchParentNumberAttribute,
+		BranchNumberAttribute,
+		[&](int32 BranchIndex, int32 PointIndex)
+		{
+			const bool bIsRootBranch = GetBranchParentIndex(BranchParentNumberAttribute, BranchNumberAttribute, BranchIndex) == INDEX_NONE;
+			const int32 RootPointIndex = bIsRootBranch ? BranchPointsAttribute[BranchIndex][0] : BranchPointsAttribute[BranchIndex][1];
+			const int32 BranchAge = BudDevelopmentAttribute[RootPointIndex].BudAge;
+			BudDevelopmentAttribute[PointIndex].BranchAge = BranchAge;
 
-			PointFacade.SetBudDevelopment(PointIndex, MoveTemp(BudDevelopment));
-
-			return PV::FacadeHelper::EForEachResult::Continue;
+			return EForEachResult::Continue;
 		}
 	);
 }
 
-void PV::ImportHelper::ComputeBudDirections(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade)
+void PV::ImportHelper::ComputeBudDirections(
+	PV::FBudDirectionAttributeView BudDirectionAttribute,
+	PV::FPointPositionAttributeConstView PointPositionAttribute,
+	PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
+	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+	PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+	PV::FBranchPointsAttributeConstView BranchPointsAttribute
+)
 {
-	/*
-		0_Apical: Apical is generated by getting the direction from the previous point to the current point, unless its the last.
-		          The last point is the direction of the current point to the next.
-		1_Axillary: This is set by using a phyllotaxy looping over the points. If the current point in an iteration has a child, 
-		            the axillary direction will be set to the orthogonalized apical direction of the child and the phyllotaxy will reset at that point.
-		2_Light_Optimal: Is set to Apical
-		3_Light_Sub_Optimal: Is set to Apical.
-		4_Guide_Curve: Is set to Apical.
-		5 Up_Vector: This is created by operating over the prims in hierarchical order. For the root point of each plant we compute an orthogonal vector 
-		             between the ground plane and the Apical direction. From here we run a parallel transport of the vector throughout the branch. 
-					 For the direct children we compute the dihedral matrix between the parent apical and the child apical direction, transform the parent 
-					 up vector by this matrix and continue the parallel transport. This is repeated until the hierarchy is exhausted.
-	*/
+	using namespace PV::AttributesHelper;
 
-	PV::FacadeHelper::WalkPlantPoints<int32, PV::FacadeHelper::EWalkBranchMode::FusedPoints>(
-		PlantFacade,
-		BranchFacade,
-		PointFacade,
+	RecursiveWalkPlantPoints_FusedPoints<int32>(
+		BranchChildrenAttribute,
+		BranchParentNumberAttribute,
+		BranchNumberAttribute,
+		BranchPointsAttribute,
 		INDEX_NONE,
-		[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices, int32& PrevPointIndex)->PV::FacadeHelper::EForEachResult
+		[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices, int32& PrevPointIndex)->EForEachResult
 		{
-			const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
+			const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
 
 			const FVector3f Apical = [&]()->FVector3f
 			{
 				if (BranchPointIndex < BranchPoints.Num() - 1)
 				{
 					const int32 NextPointIndex = BranchPoints[BranchPointIndex + 1];
-					return (PointFacade.GetPosition(NextPointIndex) - PointFacade.GetPosition(PointIndex)).GetSafeNormal();
+					return (PointPositionAttribute[NextPointIndex] - PointPositionAttribute[PointIndex]).GetSafeNormal();
 				}
 				else if (BranchPointIndex > 0)
 				{
 					const int32 PrevPointIndex = BranchPoints[BranchPointIndex - 1];
-					return (PointFacade.GetPosition(PointIndex) - PointFacade.GetPosition(PrevPointIndex)).GetSafeNormal();
+					return (PointPositionAttribute[PointIndex] - PointPositionAttribute[PrevPointIndex]).GetSafeNormal();
 				}
 
 				ensure(false); // We should never be able to get here unless we have a branch with only 1 point
@@ -1110,99 +1119,343 @@ void PV::ImportHelper::ComputeBudDirections(PV::Facades::FPointFacade& PointFaca
 			}();
 
 			const FVector3f UpVector = FRotationMatrix44f::MakeFromZX(Apical, FVector3f::ForwardVector).ToQuat().GetRightVector() * -1;
-			const FVector3f PrevAxillary = PrevPointIndex == INDEX_NONE ? FVector3f::ForwardVector : PointFacade.GetBudDirection(PrevPointIndex)[1];
+			const FVector3f PrevAxillary = PrevPointIndex == INDEX_NONE ? FVector3f::ForwardVector : BudDirectionAttribute[PrevPointIndex].Axillary;
 			const FVector3f Axillary = FQuat4f(Apical, FMath::DegreesToRadians(135.f)).RotateVector(PrevAxillary);
 
-			TArray<FVector3f> BudDirections = {
-				/*0_Apical*/Apical,
-				/*1_Axillary*/Axillary,
-				/*2_Light_Optimal*/Apical,
-				/*3_Light_Sub_Optimal*/Apical,
-				/*4_Guide_Curve*/Apical,
-				/*Up_Vector*/UpVector
-			};
-
-			PointFacade.SetBudDirections(PointIndex, MoveTemp(BudDirections));
-
+			BudDirectionAttribute[PointIndex].Apical = Apical;
+			BudDirectionAttribute[PointIndex].Axillary = Axillary;
+			BudDirectionAttribute[PointIndex].LightOptimal = Apical;
+			BudDirectionAttribute[PointIndex].LightSubOptimal = Apical;
+			BudDirectionAttribute[PointIndex].GuideCurve = Apical;
+			BudDirectionAttribute[PointIndex].UpVector = UpVector;
+			
 			PrevPointIndex = PointIndex;
 
-			return PV::FacadeHelper::EForEachResult::Continue;
+			return EForEachResult::Continue;
 		}
 	);
 }
 
-void PV::ImportHelper::InterpolatePointsScales(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade)
+void PV::ImportHelper::ComputeBudHormoneLevels(
+	PV::FBudHormoneLevelsAttributeView BudHormoneLevelsAttribute,
+	PV::FPointPlantGradientAttributeConstView PointPlantGradientAttribute
+)
 {
-	PV::FacadeHelper::WalkBranches(PlantFacade, BranchFacade, [&](int32 BranchIndex)->PV::FacadeHelper::EForEachResult
+	using namespace PV::AttributesHelper;
+		
+	for (int32 PointIndex = 0; PointIndex < BudHormoneLevelsAttribute.Num(); PointIndex++)
 	{
-		const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
+		const float Gradient = PointPlantGradientAttribute[PointIndex];
+		const float InverseGradient = 1.f - Gradient;
 
-		float CurrentPointScale = PointFacade.GetPointScale(BranchPoints.Last());
-		float CurrentLengthFromRoot = PointFacade.GetLengthFromRoot(BranchPoints.Last());
+		BudHormoneLevelsAttribute[PointIndex].Apical = FMath::GetMappedRangeValueClamped(FVector2f(0.75, 1.0), FVector2f(0, 1), InverseGradient);
+		BudHormoneLevelsAttribute[PointIndex].Axillary = 0;
+		BudHormoneLevelsAttribute[PointIndex].AxillaryInhibition = 0;
+		BudHormoneLevelsAttribute[PointIndex].Radical = 0;
+		BudHormoneLevelsAttribute[PointIndex].Ethylene = Gradient;
+		BudHormoneLevelsAttribute[PointIndex].Cykininin = 0;
+	}
+}
 
-		for (int32 i = BranchPoints.Num() - 1; i >= 0; --i)
+void PV::ImportHelper::ComputeGradients(
+	PV::FPointGroundGradientAttributeView PointGroundGradientAttribute,
+	PV::FPointScaleGradientAttributeView PointScaleGradientAttribute,
+	PV::FPointPlantGradientAttributeView PointPlantGradientAttribute,
+	PV::FPointBranchGradientAttributeView PointBranchGradientAttribute,
+	PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+	PV::FPointScaleAttributeConstView PointScaleAttribute,
+	PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+	PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+	PV::FBranchChildrenAttributeConstView BranchChildrenAttribute
+)
+{
+	using namespace PV::AttributesHelper;
+
+	const float* MaxLengthFromRoot = Algo::MaxElement(PointLengthFromRootAttribute);
+	const float* MaxPointScale = Algo::MaxElement(PointScaleAttribute);
+	if (MaxLengthFromRoot == nullptr || MaxPointScale == nullptr || *MaxLengthFromRoot == 0 || *MaxPointScale == 0)
+	{
+		return;
+	}
+
+	for (int32 PointIndex = 0; PointIndex < PointGroundGradientAttribute.Num(); PointIndex++)
+	{
+		const float LengthFromRoot = PointLengthFromRootAttribute[PointIndex];
+		const float LengthFromRootAlpha = LengthFromRoot / *MaxLengthFromRoot;
+		PointGroundGradientAttribute[PointIndex] = 1.0 - LengthFromRootAlpha;
+
+		const float PointScale = PointScaleAttribute[PointIndex];
+		const float PointScaleAlpha = PointScale / *MaxPointScale;
+		PointScaleGradientAttribute[PointIndex] = PointScaleAlpha;
+	}
+
+	// PlantGradient - A gradient from 1-0 where the tip of each branch is 0, and the base of each branch is whatever the gradient of the parent branch is at that point.
+	// BranchGradient - A gradient from 1-0 where 1 = base of the branch and 0 = tip of the branch
+	RecursiveWalkBranches(
+		BranchParentNumberAttribute,
+		BranchChildrenAttribute,
+		BranchNumberAttribute,
+		[&](int32 BranchIndex)->EForEachResult
 		{
-			float NextValidScale = -1;
-			float NextValidScale_LengthFromRoot = -1;
-			int32 NextValidScale_Index = INDEX_NONE;
+			const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+			check(BranchPoints.Num() > 1);
 
-			for (int32 j = i - 1; j >= 0; --j)
+			const float BasePointPlantGradient = GetBranchParentIndex(BranchParentNumberAttribute, BranchNumberAttribute, BranchIndex) == INDEX_NONE
+				? 1.0
+				: PointPlantGradientAttribute[BranchPoints[0]];
+
+			for (int32 i = 0; i < BranchPoints.Num(); ++i)
 			{
-				const int32 PointIndex = BranchPoints[j];
-				const float PointScale = PointFacade.GetPointScale(PointIndex);
-				if (PointScale > 0)
+				const float BranchAlpha = i / float(BranchPoints.Num() - 1);
+				const float PointPlantGradient = FMath::Lerp(BasePointPlantGradient, 0, BranchAlpha);
+				PointPlantGradientAttribute[BranchPoints[i]] = PointPlantGradient;
+				PointBranchGradientAttribute[BranchPoints[i]] = 1.0 - BranchAlpha;
+			}
+
+			return EForEachResult::Continue;
+		}
+	);
+}
+
+void PV::ImportHelper::ComputeBudStatus(
+	PV::FBudStatusAttributeView BudStatusAttribute,
+	PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+	PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+	PV::FBranchChildrenAttributeConstView BranchChildrenAttribute
+)
+{
+	using namespace PV::AttributesHelper;
+
+	ForEachUniquePointOnBranches_FusedPoints(
+		BranchPointsAttribute,
+		BranchParentNumberAttribute,
+		BranchNumberAttribute,
+		[&](int32 BranchIndex, int32 PointIndex)->EForEachResult
+		{
+			PV::FBudStatusView BudStatusView = BudStatusAttribute[PointIndex];
+			BudStatusView.ApicalMeristem = 0;
+			BudStatusView.Codominant = 0;
+			BudStatusView.Axillary = 0;
+			BudStatusView.Seed = 0;
+			BudStatusView.Dormant = 0;
+			BudStatusView.Triggered = 1;
+			BudStatusView.NumTriggered = 1;
+			BudStatusView.Inactive = 1;
+			BudStatusView.BrokenTip = 0;
+			BudStatusView.Broken = 0;
+
+			if (BranchPointsAttribute[BranchIndex].Last() == PointIndex) // IsTip
+			{
+				BudStatusView.ApicalMeristem = 1;
+				BudStatusView.Dormant = 1;
+				BudStatusView.Triggered = 0;
+				BudStatusView.NumTriggered = 0;
+				BudStatusView.Inactive = 0;
+			}
+			else if (BranchPointsAttribute[BranchIndex][0] == PointIndex) // Is branch root point.
+				// Due to ForEachUniquePointOnBranches_FusedPoints only iterating shared points on the parent branch, we don't have to check whether this is the root branch
+				// (as the root branch is the only branch which will have the root point iterated on by ForEachUniquePointOnBranches_FusedPoints).
+			{
+				BudStatusView.Seed = 1;
+			}
+			else
+			{
+				const int32 NumChildren = GetBranchPointChildBranchIndices_FusedPoints(
+					BranchChildrenAttribute,
+					BranchParentNumberAttribute,
+					BranchNumberAttribute,
+					BranchPointsAttribute,
+					BranchIndex, 
+					PointIndex
+				).Num();
+
+				if (NumChildren > 0) 
 				{
-					NextValidScale = PointScale;
-					NextValidScale_LengthFromRoot = PointFacade.GetLengthFromRoot(PointIndex);
-					NextValidScale_Index = j;
-					break;
+					BudStatusView.NumTriggered = NumChildren;
+					BudStatusView.Axillary = 1;
 				}
 			}
 
-			if (NextValidScale_Index == INDEX_NONE)
+			return EForEachResult::Continue;
+		}
+	);
+}
+
+void PV::ImportHelper::ComputeBudLateralMeristem(
+	PV::FBudLateralMeristemAttributeView BudLateralMeristemAttribute,
+	PV::FPointPositionAttributeConstView PointPositionAttribute,
+	PV::FPointScaleAttributeConstView PointScaleAttribute,
+	PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+	PV::FBudDirectionAttributeConstView BudDirectionAttribute,
+	PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+	PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
+	PV::FBranchNumberAttributeConstView BranchNumberAttribute
+)
+{
+	using namespace PV::AttributesHelper;
+
+	RecursiveWalkBranches_Reversed(
+		BranchParentNumberAttribute,
+		BranchChildrenAttribute,
+		BranchNumberAttribute,
+		[&](int32 BranchIndex)->EForEachResult
+		{
+			const TArray<int32>& BranchPointIndices = BranchPointsAttribute[BranchIndex];
+			check(BranchPointIndices.Num() > 1);
+
+			const FVector3f& FirstBranchPointPos = PointPositionAttribute[BranchPointIndices[0]];
+			const FVector3f& SecondBranchPointPos = PointPositionAttribute[BranchPointIndices[1]];
+
+			const FVector3f BranchDir = (FirstBranchPointPos - SecondBranchPointPos).GetSafeNormal();
+			const FVector3f FirstPointNormal = BudDirectionAttribute[BranchPointIndices[0]].Apical;;
+			
+			const float ParentDot = FVector3f::DotProduct(BranchDir, FirstPointNormal);
+
+			float PreviousPointDavinciValue = 0;
+			for (int32 i = BranchPointIndices.Num() - 1; i>= 0; --i)
 			{
+				const int32 PointIndex = BranchPointIndices[i];
+				const float ExisitingDavinciValue = BudLateralMeristemAttribute[PointIndex].Davinci;
+				const float PointScale = PointScaleAttribute[PointIndex];
+				const float AccumulatedDavinciValue = PreviousPointDavinciValue + ExisitingDavinciValue + PointScale;
+				PreviousPointDavinciValue = AccumulatedDavinciValue;
+
+				BudLateralMeristemAttribute[PointIndex].LateralMeristem = 0.0;
+				BudLateralMeristemAttribute[PointIndex].Multiplier = 1;
+				BudLateralMeristemAttribute[PointIndex].Inactive = 0.0;
+				BudLateralMeristemAttribute[PointIndex].Davinci = AccumulatedDavinciValue;
+				BudLateralMeristemAttribute[PointIndex].ParentDot = ParentDot;
+				BudLateralMeristemAttribute[PointIndex].RootDistance = PointLengthFromRootAttribute[PointIndex];
+				BudLateralMeristemAttribute[PointIndex].Degredation = 0.0;
+			}
+
+			return EForEachResult::Continue;
+		}
+	);
+}
+
+void PV::ImportHelper::ComputeBudLightDetected(PV::FBudLightDetectedAttributeView BudLightDetectedAttribute)
+{
+	for (int32 i = 0; i < BudLightDetectedAttribute.Num(); ++i)
+	{
+		BudLightDetectedAttribute[i].Availible = 1.0;
+		BudLightDetectedAttribute[i].Resource = 1.0;
+		BudLightDetectedAttribute[i].Branch = 1.0;
+		BudLightDetectedAttribute[i].Collision = 0.0;
+	}
+}
+
+void PV::ImportHelper::InterpolatePointsScales(
+	PV::FPointScaleAttributeView PointScaleAttribute,
+	PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+	PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+	PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
+	PV::FBranchNumberAttributeConstView BranchNumberAttribute
+)
+{
+	using namespace PV::AttributesHelper;
+
+	RecursiveWalkBranches(
+		BranchParentNumberAttribute,
+		BranchChildrenAttribute,
+		BranchNumberAttribute,
+		[&](int32 BranchIndex)->EForEachResult
+		{
+			const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+
+			float CurrentPointScale = PointScaleAttribute[BranchPoints.Last()];
+			float CurrentLengthFromRoot = PointLengthFromRootAttribute[BranchPoints.Last()];
+
+			for (int32 i = BranchPoints.Num() - 1; i >= 0; --i)
+			{
+				float NextValidScale = -1;
+				float NextValidScale_LengthFromRoot = -1;
+				int32 NextValidScale_Index = INDEX_NONE;
+
 				for (int32 j = i - 1; j >= 0; --j)
 				{
-					PointFacade.SetPointScale(BranchPoints[j], CurrentPointScale);
+					const int32 PointIndex = BranchPoints[j];
+					const float PointScale = PointScaleAttribute[PointIndex];
+					if (PointScale > 0)
+					{
+						NextValidScale = PointScale;
+						NextValidScale_LengthFromRoot = PointLengthFromRootAttribute[PointIndex];
+						NextValidScale_Index = j;
+						break;
+					}
 				}
-				break;
+
+				if (NextValidScale_Index == INDEX_NONE)
+				{
+					for (int32 j = i - 1; j >= 0; --j)
+					{
+						PointScaleAttribute[BranchPoints[j]] = CurrentPointScale;
+					}
+					break;
+				}
+
+				if (NextValidScale_Index == i - 1)
+				{
+					CurrentPointScale = PointScaleAttribute[BranchPoints[NextValidScale_Index]];
+					continue;
+				}
+
+				for (int32 j = i - 1; j >= NextValidScale_Index; --j)
+				{
+					const int32 PointIndex = BranchPoints[j];
+					const float PointLengthFromRoot = PointLengthFromRootAttribute[PointIndex];
+					const float Alpha = FMath::GetMappedRangeValueClamped(FVector2D(CurrentLengthFromRoot, NextValidScale_LengthFromRoot), FVector2D(0, 1), PointLengthFromRoot);
+					const float PointScale = FMath::Lerp(CurrentPointScale, NextValidScale, Alpha);
+					PointScaleAttribute[PointIndex] = PointScale;
+				}
+
+				CurrentPointScale = NextValidScale;
+				CurrentLengthFromRoot = NextValidScale_LengthFromRoot;
+				i = NextValidScale_Index + 1;
 			}
 
-			if (NextValidScale_Index == i - 1)
-			{
-				CurrentPointScale = PointFacade.GetPointScale(BranchPoints[NextValidScale_Index]);
-				continue;
-			}
-
-			for (int32 j = i - 1; j >= NextValidScale_Index; --j)
-			{
-				const int32 PointIndex = BranchPoints[j];
-				const float PointLengthFromRoot = PointFacade.GetLengthFromRoot(PointIndex);
-				const float Alpha = FMath::GetMappedRangeValueClamped(FVector2D(CurrentLengthFromRoot, NextValidScale_LengthFromRoot), FVector2D(0, 1), PointLengthFromRoot);
-				const float PointScale = FMath::Lerp(CurrentPointScale, NextValidScale, Alpha);
-				PointFacade.SetPointScale(PointIndex, PointScale);
-			}
-
-			CurrentPointScale = NextValidScale;
-			CurrentLengthFromRoot = NextValidScale_LengthFromRoot;
-			i = NextValidScale_Index + 1;
+			return EForEachResult::Continue;
 		}
-
-		return PV::FacadeHelper::EForEachResult::Continue;
-	});
+	);
 }
 
 bool PV::ImportHelper::SplitFusedPoints(FManagedArrayCollection& Collection)
 {
-	PV::Facades::FBranchFacade BranchFacade(Collection);
-
 	if (!Collection.HasGroup(PV::GroupNames::PointGroup) || !Collection.HasGroup(PV::GroupNames::BranchGroup))
 	{
 		return false;
 	}
 
-	auto& BranchPointsAttribute = Collection.ModifyAttribute<TArray<int32>>(PV::AttributeNames::BranchPoints, PV::GroupNames::BranchGroup);
-	auto& BranchParentNumberAttribute = Collection.ModifyAttribute<int32>(PV::AttributeNames::BranchParentNumber, PV::GroupNames::BranchGroup);
+	auto BranchPointsAttribute = FBranchPointsAttribute::GetAttribute(Collection);
+	auto BranchParentNumberAttribute = FBranchParentNumberAttribute::GetAttribute(Collection);
+
+	auto PointPositionAttribute = FPointPositionAttribute::GetAttribute(Collection);
+	auto LengthFromRootAttribute = FPointLengthFromRootAttribute::GetAttribute(Collection);
+	auto LengthFromSeedAttribute = FPointLengthFromSeedAttribute::GetAttribute(Collection);
+	auto PointScaleGradientAttribute = FPointScaleGradientAttribute::GetAttribute(Collection);
+	auto PointHullGradientAttribute = FPointHullGradientAttribute::GetAttribute(Collection);
+	auto PointMainTrunkGradientAttribute = FPointMainTrunkGradientAttribute::GetAttribute(Collection);
+	auto GroundGradientAttribute = FPointGroundGradientAttribute::GetAttribute(Collection);
+	auto PointScaleAttribute = FPointScaleAttribute::GetAttribute(Collection);
+	auto BudDirectionAttribute = FBudDirectionAttribute::GetAttribute(Collection);
+	auto BudStatusAttribute = FBudStatusAttribute::GetAttribute(Collection);
+	auto BudLateralMeristemAttribute = FBudLateralMeristemAttribute::GetAttribute(Collection);
+	auto PointBranchGradientAttribute = FPointBranchGradientAttribute::GetAttribute(Collection);
+	auto BudHormoneLevelsAttribute = FBudHormoneLevelsAttribute::GetAttribute(Collection);
+	auto PlantGradientAttribute = FPointPlantGradientAttribute::GetAttribute(Collection);
+	auto BudNumberAttribute = FPointBudNumberAttribute::GetAttribute(Collection);
+	auto NjordPixelIndexAttribute = FPointNjordPixelIndexAttribute::GetAttribute(Collection);
+	auto BudLightDetectedAttribute = FBudLightDetectedAttribute::GetAttribute(Collection);
+	auto BudDevelopmentAttribute = FBudDevelopmentAttribute::GetAttribute(Collection);
+
+	const int32* MaxBudNumber = Algo::MaxElement(BudNumberAttribute);
+	check(MaxBudNumber != nullptr);
+
+	int32 NewBudNumber = *MaxBudNumber + 1;
 
 	for (int32 i = 0; i < BranchPointsAttribute.Num(); ++i)
 	{
@@ -1211,23 +1464,6 @@ bool PV::ImportHelper::SplitFusedPoints(FManagedArrayCollection& Collection)
 		{
 			continue;
 		}
-
-		auto& PointPositionAttribute = Collection.ModifyAttribute<FVector3f>(PV::AttributeNames::PointPosition, PV::GroupNames::PointGroup);
-		auto& LengthFromRootAttribute = Collection.ModifyAttribute<float>(PV::AttributeNames::LengthFromRoot, PV::GroupNames::PointGroup);
-		auto& LengthFromSeedAttribute = Collection.ModifyAttribute<float>(PV::AttributeNames::LengthFromSeed, PV::GroupNames::PointGroup);
-		auto& PointScaleGradientAttribute = Collection.ModifyAttribute<float>(PV::AttributeNames::PointScaleGradient, PV::GroupNames::PointGroup);
-		auto& HullGradientAttribute = Collection.ModifyAttribute<float>(PV::AttributeNames::HullGradient, PV::GroupNames::PointGroup);
-		auto& MainTrunkGradientAttribute = Collection.ModifyAttribute<float>(PV::AttributeNames::MainTrunkGradient, PV::GroupNames::PointGroup);
-		auto& GroundGradientAttribute = Collection.ModifyAttribute<float>(PV::AttributeNames::GroundGradient, PV::GroupNames::PointGroup);
-		auto& PointScaleAttribute = Collection.ModifyAttribute<float>(PV::AttributeNames::PointScale, PV::GroupNames::PointGroup);
-		auto& BudDirectionAttribute = Collection.ModifyAttribute<TArray<FVector3f>>(PV::AttributeNames::BudDirection, PV::GroupNames::PointGroup);
-		auto& BranchGradientAttribute = Collection.ModifyAttribute<float>(PV::AttributeNames::BranchGradient, PV::GroupNames::PointGroup);
-		auto& BudHormoneLevelsAttribute = Collection.ModifyAttribute<TArray<float>>(PV::AttributeNames::BudHormoneLevels, PV::GroupNames::PointGroup);
-		auto& PlantGradientAttribute = Collection.ModifyAttribute<float>(PV::AttributeNames::PlantGradient, PV::GroupNames::PointGroup);
-		auto& BudNumberAttribute = Collection.ModifyAttribute<int32>(PV::AttributeNames::BudNumber, PV::GroupNames::PointGroup);
-		auto& NjordPixelIndexAttribute = Collection.ModifyAttribute<float>(PV::AttributeNames::NjordPixelIndex, PV::GroupNames::PointGroup);
-		auto& BudLightDetectedAttribute = Collection.ModifyAttribute<TArray<float>>(PV::AttributeNames::BudLightDetected, PV::GroupNames::PointGroup);
-		auto& BudDevelopmentAttribute = Collection.ModifyAttribute<TArray<int32>>(PV::AttributeNames::BudDevelopment, PV::GroupNames::PointGroup);
 
 		const int32 NumPoints = PointPositionAttribute.Num();
 		Collection.Resize(NumPoints + 1, PV::GroupNames::PointGroup);
@@ -1242,18 +1478,22 @@ bool PV::ImportHelper::SplitFusedPoints(FManagedArrayCollection& Collection)
 		LengthFromRootAttribute[NewPointIndex] = LengthFromRootAttribute[PrevPointIndex];
 		LengthFromSeedAttribute[NewPointIndex] = LengthFromSeedAttribute[PrevPointIndex];
 		PointScaleGradientAttribute[NewPointIndex] = PointScaleGradientAttribute[PrevPointIndex];
-		HullGradientAttribute[NewPointIndex] = HullGradientAttribute[PrevPointIndex];
-		MainTrunkGradientAttribute[NewPointIndex] = MainTrunkGradientAttribute[PrevPointIndex];
+		PointHullGradientAttribute[NewPointIndex] = PointHullGradientAttribute[PrevPointIndex];
+		PointMainTrunkGradientAttribute[NewPointIndex] = PointMainTrunkGradientAttribute[PrevPointIndex];
 		GroundGradientAttribute[NewPointIndex] = GroundGradientAttribute[PrevPointIndex];
 		PointScaleAttribute[NewPointIndex] = PointScaleAttribute[PrevPointIndex];
-		BudDirectionAttribute[NewPointIndex] = BudDirectionAttribute[PrevPointIndex];
-		BranchGradientAttribute[NewPointIndex] = BranchGradientAttribute[PrevPointIndex];
-		BudHormoneLevelsAttribute[NewPointIndex] = BudHormoneLevelsAttribute[PrevPointIndex];
+		BudDirectionAttribute[NewPointIndex].Array = BudDirectionAttribute[PrevPointIndex].Array;
+		BudStatusAttribute[NewPointIndex].Array = BudStatusAttribute[PrevPointIndex].Array;
+		BudLateralMeristemAttribute[NewPointIndex].Array = BudLateralMeristemAttribute[PrevPointIndex].Array;
+		PointBranchGradientAttribute[NewPointIndex] = PointBranchGradientAttribute[PrevPointIndex];
+		BudHormoneLevelsAttribute[NewPointIndex].Array = BudHormoneLevelsAttribute[PrevPointIndex].Array;
 		PlantGradientAttribute[NewPointIndex] = PlantGradientAttribute[PrevPointIndex];
-		BudNumberAttribute[NewPointIndex] = BudNumberAttribute[PrevPointIndex];
+		BudNumberAttribute[NewPointIndex] = NewBudNumber;
 		NjordPixelIndexAttribute[NewPointIndex] = NjordPixelIndexAttribute[PrevPointIndex];
-		BudLightDetectedAttribute[NewPointIndex] = BudLightDetectedAttribute[PrevPointIndex];
-		BudDevelopmentAttribute[NewPointIndex] = BudDevelopmentAttribute[PrevPointIndex];
+		BudLightDetectedAttribute[NewPointIndex].Array = BudLightDetectedAttribute[PrevPointIndex].Array;
+		BudDevelopmentAttribute[NewPointIndex].Array = BudDevelopmentAttribute[PrevPointIndex].Array;
+
+		NewBudNumber++;
 	}
 
 	return true;
@@ -1283,9 +1523,9 @@ void PV::ImportHelper::ConnectDisconnectedBranches(FPVBranchHierarchyDescription
 		}
 
 		check(Branch.PointIndices.Num() > 1);
-			
+		
 		const FPVBranchDescription& ParentBranch = InOutBranchHierarchy.Branches[Branch.ParentBranchIndex];
-			
+		
 		const int32 FirstPointIndex = Branch.PointIndices[0];
 		const FVector3f& FirstPointLocation = InOutBranchHierarchy.Points[FirstPointIndex];
 
@@ -1354,7 +1594,9 @@ void PV::ImportHelper::ConnectDisconnectedBranches(FPVBranchHierarchyDescription
 		int32 ClosestApicalIndex = ClosestPointIndex;
 		for (int32 i = 0; i < ParentBranch.PointIndices.Num(); ++i)
 		{
-			const float PercentageDiff = FMath::Abs(PointDistances[ClosestPointIndex] - PointDistances[i]) / (PointDistances[i] > 0 ? PointDistances[i] : 1.f);
+			const float PercentageDiff = FMath::IsNearlyZero(PointDistances[i])
+				? PointDistances[ClosestPointIndex]
+				: FMath::Abs(PointDistances[ClosestPointIndex] - PointDistances[i]) / PointDistances[i];
 
 			if (PercentageDiff < 0.5)
 			{
@@ -1559,7 +1801,7 @@ void PV::ImportHelper::FuseCollinearBranches(FPVBranchHierarchyDescription& InOu
 	}
 }
 
-bool PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(FManagedArrayCollection& OutCollection, TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies)
+bool PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(FManagedArrayCollection& OutCollection, TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies, bool bSplitPoints)
 {
 	if (InBranchHierarchies.Num() < 1)
 	{
@@ -1580,28 +1822,148 @@ bool PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(FManagedArrayColl
 		}
 	}
 
-
 	CreateEmptyGrowthData(OutCollection, NumBranchPoints, 0, NumBranches, 0);
-	FillGrowthDataFromBranchHierarchyDescription(OutCollection, InBranchHierarchies);
+	
+	auto PointPositionAttribute = FPointPositionAttribute::GetAttribute(OutCollection);
+	auto PointScaleAttribute = FPointScaleAttribute::GetAttribute(OutCollection);
+	auto BranchPointsAttribute = FBranchPointsAttribute::GetAttribute(OutCollection);
+	auto BranchParentNumberAttribute = FBranchParentNumberAttribute::GetAttribute(OutCollection);
+	auto BranchParentsAttribute = FBranchParentsAttribute::GetAttribute(OutCollection);
+	auto BranchNumberAttribute = FBranchNumberAttribute::GetAttribute(OutCollection);
+	auto BranchChildrenAttribute = FBranchChildrenAttribute::GetAttribute(OutCollection);
+	auto BranchHierarchyNumberAttribute = FBranchHierarchyNumberAttribute::GetAttribute(OutCollection);
+	auto BranchPlantNumberAttribute = FBranchPlantNumberAttribute::GetAttribute(OutCollection);
+	FillAttributesFromBranchHierarchy(
+		PointPositionAttribute,
+		PointScaleAttribute,
+		BranchPointsAttribute,
+		BranchParentsAttribute,
+		BranchChildrenAttribute,
+		BranchParentNumberAttribute,
+		BranchNumberAttribute,
+		BranchHierarchyNumberAttribute,
+		BranchPlantNumberAttribute,
+		InBranchHierarchies
+	);
 
-	PV::Facades::FPointFacade PointFacade(OutCollection);
-	const PV::Facades::FBranchFacade BranchFacade(OutCollection);
-	const PV::Facades::FPlantFacade PlantFacade(OutCollection);
+	auto PointBudNumberAttribute = FPointBudNumberAttribute::GetAttribute(OutCollection);
+	auto BranchSourceBudNumberAttribute = FBranchSourceBudNumberAttribute::GetAttribute(OutCollection);
+	ComputeBudNumbers(
+		PointBudNumberAttribute,
+		BranchSourceBudNumberAttribute, 
+		BranchPointsAttribute
+	);
 
-	ComputeLengthFromRoot(PointFacade, BranchFacade, PlantFacade);
-	ComputeBudDevelopment(PointFacade, BranchFacade, PlantFacade);
-	ComputeBudDirections(PointFacade, BranchFacade, PlantFacade);
-	InterpolatePointsScales(PointFacade, BranchFacade, PlantFacade);
+	auto PointNjordPixelIndexAttribute = FPointNjordPixelIndexAttribute::GetAttribute(OutCollection);
+	ComputeNjordPixelIndex(
+		PointNjordPixelIndexAttribute,
+		BranchPointsAttribute,
+		BranchParentNumberAttribute, 
+		BranchNumberAttribute,
+		BranchChildrenAttribute
+	);
 
-	SplitFusedPoints(OutCollection); // NOTE: Important that this is done last as ComputeBudDevelopment and ComputeBudDirections relies on fused points to traverse the tree
+	auto PointLengthFromRootAttribute = FPointLengthFromRootAttribute::GetAttribute(OutCollection);
+	auto PointLengthFromSeedAttribute = FPointLengthFromSeedAttribute::GetAttribute(OutCollection);
+	ComputeLengthFromRoot(
+		PointLengthFromRootAttribute,
+		PointLengthFromSeedAttribute,
+		PointPositionAttribute,
+		BranchPointsAttribute,
+		BranchParentNumberAttribute,
+		BranchNumberAttribute,
+		BranchChildrenAttribute
+	);
+
+	auto BudDirectionAttribute = FBudDirectionAttribute::GetAttribute(OutCollection);
+	ComputeBudDirections(
+		BudDirectionAttribute,
+		PointPositionAttribute,
+		BranchChildrenAttribute,
+		BranchParentNumberAttribute,
+		BranchNumberAttribute,
+		BranchPointsAttribute
+	);
+
+	auto BudLightDetectedAttribute = FBudLightDetectedAttribute::GetAttribute(OutCollection);
+	ComputeBudLightDetected(BudLightDetectedAttribute);
+
+	InterpolatePointsScales(
+		PointScaleAttribute,
+		PointLengthFromRootAttribute,
+		BranchPointsAttribute,
+		BranchParentNumberAttribute,
+		BranchChildrenAttribute,
+		BranchNumberAttribute
+	);
+
+	auto BudLateralMeristemAttribute = FBudLateralMeristemAttribute::GetAttribute(OutCollection);
+	ComputeBudLateralMeristem(
+		BudLateralMeristemAttribute,
+		PointPositionAttribute,
+		PointScaleAttribute,
+		PointLengthFromRootAttribute,
+		BudDirectionAttribute,
+		BranchPointsAttribute,
+		BranchParentNumberAttribute,
+		BranchChildrenAttribute,
+		BranchNumberAttribute
+	);
+
+	auto GroundGradientAttribute = PV::FPointGroundGradientAttribute::GetAttribute(OutCollection);
+	auto PointScaleGradientAttribute = PV::FPointScaleGradientAttribute::GetAttribute(OutCollection);
+	auto PointPlantGradientAttribute = PV::FPointPlantGradientAttribute::GetAttribute(OutCollection);
+	auto PointBranchGradientAttribute = PV::FPointBranchGradientAttribute::GetAttribute(OutCollection);
+	ComputeGradients(
+		GroundGradientAttribute,
+		PointScaleGradientAttribute,
+		PointPlantGradientAttribute,
+		PointBranchGradientAttribute,
+		PointLengthFromRootAttribute,
+		PointScaleAttribute,
+		BranchPointsAttribute,
+		BranchParentNumberAttribute,
+		BranchNumberAttribute,
+		BranchChildrenAttribute
+	);
+
+	auto BudDevelopmentAttribute = FBudDevelopmentAttribute::GetAttribute(OutCollection);
+	ComputeBudDevelopment(
+		BudDevelopmentAttribute,
+		PointPlantGradientAttribute,
+		BranchPointsAttribute,
+		BranchParentNumberAttribute,
+		BranchParentsAttribute,
+		BranchNumberAttribute
+	);
+
+	auto BudHormoneLevelsAttribute = FBudHormoneLevelsAttribute::GetAttribute(OutCollection);
+	ComputeBudHormoneLevels(
+		BudHormoneLevelsAttribute,
+		PointPlantGradientAttribute
+	);
+
+	auto BudStatusAttribute = FBudStatusAttribute::GetAttribute(OutCollection);
+	ComputeBudStatus(
+		BudStatusAttribute,
+		BranchPointsAttribute,
+		BranchParentNumberAttribute,
+		BranchNumberAttribute,
+		BranchChildrenAttribute
+	);
+
+	if (bSplitPoints)
+	{
+		SplitFusedPoints(OutCollection); // NOTE: Important that this is done last as the compute steps assumes fused points
+	}
 
 	return true;
 }
 
-bool PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(FManagedArrayCollection& OutCollection, const FPVBranchHierarchyDescription& InBranchHierarchy)
+bool PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(FManagedArrayCollection& OutCollection, const FPVBranchHierarchyDescription& InBranchHierarchy, bool bSplitPoints)
 {
 	TArrayView<const FPVBranchHierarchyDescription> BranchHierarchyArrayView(&InBranchHierarchy, 1);
-	return GenerateGrowthDataFromBranchHierarchies(OutCollection, BranchHierarchyArrayView);
+	return GenerateGrowthDataFromBranchHierarchies(OutCollection, BranchHierarchyArrayView, bSplitPoints);
 }
 
 void PV::ImportHelper::DistToBranch(const FVector3f& Point, const TArray<FVector3f>& Points, const TArray<int32>& BranchPointIndices, FVector3f& OutClosestPoint, float& OutDistSquared, int32& OutPointIndex)

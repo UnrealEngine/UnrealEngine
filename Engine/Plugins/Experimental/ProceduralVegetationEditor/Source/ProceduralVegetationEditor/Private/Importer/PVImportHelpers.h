@@ -3,6 +3,8 @@
 
 #include "CoreMinimal.h"
 
+#include "Facades/PVAttributes.h"
+
 namespace PV::Facades
 {
 	class FPointFacade;
@@ -117,30 +119,149 @@ namespace PV::DynamicMeshHelper
 
 namespace PV::ImportHelper
 {
+	// Creates a collection containing all attributes (of the supplied size) required for creating PV growth data.
 	void CreateEmptyGrowthData(FManagedArrayCollection& OutCollection, int32 NumBranchPoints, int32 NumFoliagePoints, int32 NumBranches, int32 NumFoliageMeshes);
 
-	void FillGrowthDataFromBranchHierarchyDescription(
-		FManagedArrayCollection& Collection, 
+	void FillAttributesFromBranchHierarchy(
+		FManagedArrayCollection& OutCollection,
 		TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies
 	);
 
-	void ComputeLengthFromRoot(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade);
+	// Copies the branch hierarchies from the input BranchHierarchies to the attributes.
+	// Assumes the attributes are large enough to receive the hierarchies.
+	void FillAttributesFromBranchHierarchy(
+		PV::FPointPositionAttributeView PointPositionAttribute,
+		PV::FPointScaleAttributeView PointScaleAttribute,
+		PV::FBranchPointsAttributeView BranchPointsAttribute,
+		PV::FBranchParentsAttributeView BranchParentsAttribute,
+		PV::FBranchChildrenAttributeView BranchChildrenAttribute,
+		PV::FBranchParentNumberAttributeView BranchParentNumberAttribute,
+		PV::FBranchNumberAttributeView BranchNumberAttribute,
+		PV::FBranchHierarchyNumberAttributeView BranchHierarchyNumberAttribute,
+		PV::FBranchPlantNumberAttributeView BranchPlantNumberAttribute,
+		TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies
+	);
 
-	void ComputeBudDevelopment(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade);
+	// Re-computes the point bud numbers and writes them to the BudNumber and BranchSourceBudNumber attributes.
+	void ComputeBudNumbers(
+		FPointBudNumberAttributeView PointBudNumberAttribute,
+		FBranchSourceBudNumberAttributeView BranchSourceBudNumberAttribute,
+		FBranchPointsAttributeConstView BranchPointsAttribute
+	);
 
-	void ComputeBudDirections(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade);
+	// Re-computes all njord pixel indices and writes them to the NjordPixelIndexAttribute.
+	void ComputeNjordPixelIndex(
+		PV::FPointNjordPixelIndexAttributeView PointNjordPixelIndexAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute
+	);
 
-	void InterpolatePointsScales(PV::Facades::FPointFacade& PointFacade, const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPlantFacade& PlantFacade);
+	// Re-computes the length from root and length from seed for all points.
+	// NOTE: Assumes fused points
+	void ComputeLengthFromRoot(
+		PV::FPointLengthFromRootAttributeView PointLengthFromRootAttribute,
+		PV::FPointLengthFromSeedAttributeView PointLengthFromSeedAttribute,
+		PV::FPointPositionAttributeConstView PointPositionAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute
+	);
 
+	// Re-computes bud development for all points using the existing branch hierarchy and plant gradient. 
+	// NOTE: Assumes fused points
+	void ComputeBudDevelopment(
+		PV::FBudDevelopmentAttributeView BudDevelopmentAttribute,
+		PV::FPointPlantGradientAttributeConstView PointPlantGradientAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchParentsAttributeConstView BranchParentsAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute
+	);
+
+	// Re-computes the bud directions for all points.
+	// NOTE: Assumes fused points
+	void ComputeBudDirections(
+		PV::FBudDirectionAttributeView BudDirectionAttribute,
+		PV::FPointPositionAttributeConstView PointPositionAttribute,
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute
+	);
+
+	// Re-computes the bud hormone levels using the plant gradient for all points.
+	void ComputeBudHormoneLevels(
+		PV::FBudHormoneLevelsAttributeView BudHormoneLevelsAttribute,
+		PV::FPointPlantGradientAttributeConstView PointPlantGradientAttribute
+	);
+
+	// Re-computes the point- ground gradient, scale gradient, plant gradient, and branch gradient.
+	void ComputeGradients(
+		PV::FPointGroundGradientAttributeView PointGroundGradientAttribute,
+		PV::FPointScaleGradientAttributeView PointScaleGradientAttribute,
+		PV::FPointPlantGradientAttributeView PointPlantGradientAttribute,
+		PV::FPointBranchGradientAttributeView PointBranchGradientAttribute,
+		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+		PV::FPointScaleAttributeConstView PointScaleAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute
+	);
+
+	// Re-computes the bud status for all points.
+	// NOTE: Assumes fused points
+	void ComputeBudStatus(
+		PV::FBudStatusAttributeView BudStatusAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute
+	);
+
+	// Re-computes the bud lateral meristem for all points.
+	void ComputeBudLateralMeristem(
+		PV::FBudLateralMeristemAttributeView BudLateralMeristemAttribute,
+		PV::FPointPositionAttributeConstView PointPositionAttribute,
+		PV::FPointScaleAttributeConstView PointScaleAttribute,
+		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+		PV::FBudDirectionAttributeConstView BudDirectionAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute
+	);
+
+	// Re-computes the bud light detected for all points.
+	void ComputeBudLightDetected(PV::FBudLightDetectedAttributeView BudLightDetectedAttribute);
+
+	// This function ensures all points have a valid point scale by walking the point hierarchy
+	// and finding points with missing point scales. It then interpolates the missing point scales
+	// using the point scale of the parent/child points.
+	void InterpolatePointsScales(
+		PV::FPointScaleAttributeView PointScaleAttribute,
+		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute
+	);
+
+	// Converts a growth data collection with fused points to a split points collection.
+	// Will not validate that the input collection has split points.
+	// NOTE: Assumes input collection is valid growth data.
 	bool SplitFusedPoints(FManagedArrayCollection& Collection);
 
 	void ConnectDisconnectedBranches(FPVBranchHierarchyDescription& InOutBranchHierarchy);
 
 	void FuseCollinearBranches(FPVBranchHierarchyDescription& InOutBranchHierarchy);
 
-	bool GenerateGrowthDataFromBranchHierarchies(FManagedArrayCollection& OutCollection, TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies);
+	bool GenerateGrowthDataFromBranchHierarchies(FManagedArrayCollection& OutCollection, TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies, bool bSplitPoints = true);
 
-	bool GenerateGrowthDataFromBranchHierarchy(FManagedArrayCollection& OutCollection, const FPVBranchHierarchyDescription& InBranchHierarchy);
+	bool GenerateGrowthDataFromBranchHierarchy(FManagedArrayCollection& OutCollection, const FPVBranchHierarchyDescription& InBranchHierarchy, bool bSplitPoints = true);
 
 	void DistToBranch(const FVector3f& Point, const TArray<FVector3f>& Points, const TArray<int32>& BranchPointIndices, FVector3f& OutClosestPoint, float& OutDistSquared, int32& OutPointIndex);
 

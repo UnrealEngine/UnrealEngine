@@ -1,12 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVSlope.h"
-#include "Helpers/PVFacadeHelper.h"
-#include "Facades/PVBranchFacade.h"
-#include "Facades/PVBudVectorsFacade.h"
-#include "Facades/PVFoliageFacade.h"
-#include "Facades/PVPlantFacade.h"
-#include "Facades/PVPointFacade.h"
+#include "Helpers/PVAttributesHelper.h"
+#include "Facades/PVAttributes.h"
 
 namespace PVSlope
 {
@@ -21,44 +17,61 @@ namespace PVSlope
 	}
 
 	float CalcBranchLength(
-		const PV::Facades::FBranchFacade& BranchFacade, 
-		const PV::Facades::FPointFacade& PointFacade, 
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FPointPositionAttributeConstView PointPositionAttribute,
 		int32 BranchIndex)
 	{
-		const TArray<int32>& CurrentBranchPoints = BranchFacade.GetPoints(BranchIndex);
+		const TArray<int32>& CurrentBranchPoints = BranchPointsAttribute[BranchIndex];
 		if (CurrentBranchPoints.Num() == 0)
 		{
 			return 0;
 		}
 
-		const TManagedArray<FVector3f>& PointPositions = PointFacade.GetPositions();
-		const FVector3f& RootPosition = PointPositions[CurrentBranchPoints[0]];
+		const FVector3f& RootPosition = PointPositionAttribute[CurrentBranchPoints[0]];
 
 		float BranchLengthSquared = 0;
-		PV::FacadeHelper::WalkBranchPoints(
-			BranchFacade,
-			PointFacade,
+		PV::AttributesHelper::RecursiveWalkBranchPoints_FusedPoints(
+			BranchChildrenAttribute,
+			BranchParentNumberAttribute,
+			BranchNumberAttribute,
+			BranchPointsAttribute,
 			BranchIndex,
-			[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices)->PV::FacadeHelper::EForEachResult
+			[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices)->PV::AttributesHelper::EForEachResult
 			{
-				const FVector3f& PointPosition = PointPositions[PointIndex];
+				const FVector3f& PointPosition = PointPositionAttribute[PointIndex];
 				const float PointDistSquared = (PointPosition - RootPosition).SizeSquared();
 				if (PointDistSquared > BranchLengthSquared)
 				{
 					BranchLengthSquared = PointDistSquared;
 				}
-				return PV::FacadeHelper::EForEachResult::Continue;
+				return PV::AttributesHelper::EForEachResult::Continue;
 			}
 		);
 
 		return BranchLengthSquared > 0 ? FMath::Sqrt(BranchLengthSquared) : 0.f;
 	}
 
+	struct FApplySlopeAttributes
+	{
+		PV::FPointPositionAttributeView PointPosition;
+		PV::FBudDirectionAttributeView BudDirection;
+		PV::FPointLengthFromRootAttributeView PointLengthFromRoot;
+		PV::FFoliagePivotPointAttributeView FoliagePivotPoint;
+		PV::FFoliageUpVectorAttributeView FoliageUpVector;
+		PV::FFoliageNormalVectorAttributeView FoliageNormalVector;
+		PV::FFoliageLengthFromRootAttributeConstView FoliageLengthFromRoot;
+		PV::FBranchChildrenAttributeConstView BranchChildren;
+		PV::FBranchParentNumberAttributeConstView BranchParentNumber;
+		PV::FBranchNumberAttributeConstView BranchNumber;
+		PV::FBranchPointsAttributeConstView BranchPoints;
+		PV::FBranchFoliageIDsAttributeConstView BranchFoliageIDs;
+	};
+
 	void ApplySlope_Recursive(
-		PV::Facades::FBranchFacade& BranchFacade,
-		PV::Facades::FPointFacade& PointFacade,
-		PV::Facades::FBudVectorsFacade& BudVectorFacade,
-		PV::Facades::FFoliageFacade& FoliageFacade,
+		const FApplySlopeAttributes& Attributes,
 		const int32 BranchIndex,
 		const FPVSlopeParams& SlopeParams,
 		float TreeHeight,
@@ -67,47 +80,47 @@ namespace PVSlope
 		FVector3f ParentIdentityPosition
 	)
 	{
-		TManagedArray<FVector3f>& PointPositions = PointFacade.ModifyPositions();
-		TManagedArray<TArray<FVector3f>>& PointBudDirections = BudVectorFacade.ModifyBudDirections();
-
-		const TArray<int32>& CurrentBranchPoints = BranchFacade.GetPoints(BranchIndex);
+		const TArray<int32>& CurrentBranchPoints = Attributes.BranchPoints[BranchIndex];
 
 		for (int32 Index = 0; Index < CurrentBranchPoints.Num(); ++Index)
 		{
 			const int32 PointIndex = CurrentBranchPoints[Index];
 			const int32 PrevPointIndex = Index > 0 ? CurrentBranchPoints[Index - 1] : INDEX_NONE;
-			FVector3f& Position = PointPositions[PointIndex];
+			FVector3f& Position = Attributes.PointPosition[PointIndex];
 
 			const float TreeAngleAlpha = 1.0 - (TreeHeight > 0 ? ((Position - TrunkPosition).Size() / TreeHeight) : 0);
 			const float AngleStrength = FMath::Clamp(FMath::Pow(TreeAngleAlpha, SlopeParams.BendStrength), 0.0, 1.0);
 
 			const FQuat4f SlopeRotation = CalculateBranchRotation(SlopeParams.SlopeDirection, SlopeParams.SlopeAngle * AngleStrength);
 
-			TArray<FVector3f>& CurrentBudDirections = PointBudDirections[PointIndex];
-			for (int32 i = 0; i < CurrentBudDirections.Num(); ++i)
-			{
-				if (i == PV::Facades::BudDirectionsLightOptimalIndex || i == PV::Facades::BudDirectionsLightSubOptimal)
-				{
-					continue;
-				}
+			PV::FBudDirectionView BudDirections = Attributes.BudDirection[PointIndex];
+			BudDirections.Apical = SlopeRotation.RotateVector(BudDirections.Apical);
+			BudDirections.Axillary = SlopeRotation.RotateVector(BudDirections.Axillary);
+			BudDirections.GuideCurve = SlopeRotation.RotateVector(BudDirections.GuideCurve);
+			BudDirections.UpVector = SlopeRotation.RotateVector(BudDirections.UpVector);
 
-				CurrentBudDirections[i] = SlopeRotation.RotateVector(CurrentBudDirections[i]);
-			}
+			const TArray<int32> BranchSegmentFoliageEntryIds = PV::AttributesHelper::GetBranchPointFoliageEntryIds(
+				Attributes.BranchPoints, 
+				Attributes.PointLengthFromRoot,
+				Attributes.BranchFoliageIDs, 
+				Attributes.FoliageLengthFromRoot,
+				BranchIndex, 
+				PointIndex
+			);
 
-			const TArray<int32> BranchSegmentFoliageEntryIds = PV::FacadeHelper::GetBranchPointFoliageEntryIds(FoliageFacade, BranchFacade, PointFacade, BranchIndex, PointIndex);
 			for (int32 FoliageEntryId : BranchSegmentFoliageEntryIds)
 			{
-				const FVector3f FoliageEntryPivotPoint = FoliageFacade.GetPivotPoint(FoliageEntryId);
+				const FVector3f& FoliageEntryPivotPoint = Attributes.FoliagePivotPoint[FoliageEntryId];
 				const FVector3f NewFoliageEntryPivotPoint = SlopeRotation.RotateVector(FoliageEntryPivotPoint - ParentIdentityPosition) + ParentPosition;
-				FoliageFacade.SetPivotPoint(FoliageEntryId, NewFoliageEntryPivotPoint);
+				Attributes.FoliagePivotPoint[FoliageEntryId] = NewFoliageEntryPivotPoint;
 
-				const FVector3f FoliageEntryUpVector = FoliageFacade.GetUpVector(FoliageEntryId);
+				const FVector3f FoliageEntryUpVector = Attributes.FoliageUpVector[FoliageEntryId];
 				const FVector3f NewFoliageEntryUpVector = SlopeRotation.RotateVector(FoliageEntryUpVector);
-				FoliageFacade.SetUpVector(FoliageEntryId, NewFoliageEntryUpVector);
+				Attributes.FoliageUpVector[FoliageEntryId] = NewFoliageEntryUpVector;
 
-				const FVector3f FoliageEntryNormalVector = FoliageFacade.GetNormalVector(FoliageEntryId);
+				const FVector3f FoliageEntryNormalVector = Attributes.FoliageNormalVector[FoliageEntryId];
 				const FVector3f NewFoliageEntryNormalVector = SlopeRotation.RotateVector(FoliageEntryNormalVector);
-				FoliageFacade.SetNormalVector(FoliageEntryId, NewFoliageEntryNormalVector);
+				Attributes.FoliageNormalVector[FoliageEntryId] = NewFoliageEntryNormalVector;
 			}
 
 			const FVector3f NewPosition = SlopeRotation.RotateVector(Position - ParentIdentityPosition) + ParentPosition;
@@ -116,14 +129,20 @@ namespace PVSlope
 			Position = NewPosition;
 			ParentPosition = Position;
 
-			const TArray<int32> BranchSegmentChildren = PV::FacadeHelper::GetBranchPointChildPoints(BranchFacade, PointFacade, BranchIndex, PointIndex);
+			const TArray<int32> BranchSegmentChildren = PV::AttributesHelper::GetBranchPointChildBranchIndices_SplitPoints(
+				Attributes.BranchChildren,
+				Attributes.BranchParentNumber,
+				Attributes.BranchNumber,
+				Attributes.BranchPoints,
+				Attributes.PointLengthFromRoot,
+				BranchIndex, 
+				PointIndex
+			);
+
 			for (const int32 ChildIndex : BranchSegmentChildren)
 			{
 				ApplySlope_Recursive(
-					BranchFacade,
-					PointFacade,
-					BudVectorFacade,
-					FoliageFacade,
+					Attributes,
 					ChildIndex,
 					SlopeParams,
 					TreeHeight,
@@ -138,34 +157,72 @@ namespace PVSlope
 
 void FPVSlope::ApplySlope(const FPVSlopeParams& InSlopeParams, FManagedArrayCollection& OutCollection)
 {
-	PV::Facades::FBranchFacade BranchFacade = PV::Facades::FBranchFacade(OutCollection);
-	PV::Facades::FPointFacade PointFacade = PV::Facades::FPointFacade(OutCollection);
-	PV::Facades::FBudVectorsFacade BudVectorFacade = PV::Facades::FBudVectorsFacade(OutCollection);
-	PV::Facades::FFoliageFacade FoliageFacade = PV::Facades::FFoliageFacade(OutCollection);
-	const PV::Facades::FPlantFacade PlantFacade(OutCollection);
+	const PV::FBranchChildrenAttributeConstView BranchChildrenAttribute = PV::FBranchChildrenAttribute::FindAttribute(OutCollection);
+	const PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::FindAttribute(OutCollection);
+	const PV::FBranchNumberAttributeConstView BranchNumberAttribute = PV::FBranchNumberAttribute::FindAttribute(OutCollection);
+	const PV::FBranchPointsAttributeConstView BranchPointsAttribute = PV::FBranchPointsAttribute::FindAttribute(OutCollection);
+	const PV::FBranchFoliageIDsAttributeConstView BranchFoliageIDsAttribute = PV::FBranchFoliageIDsAttribute::FindAttribute(OutCollection);
+	const PV::FFoliageLengthFromRootAttributeConstView FoliageLengthFromRootAttribute = PV::FFoliageLengthFromRootAttribute::FindAttribute(OutCollection);
 
-	if (!PointFacade.IsValid() || !BranchFacade.IsValid())
+	PV::FPointPositionAttributeView PointPositionAttribute = PV::FPointPositionAttribute::FindAttribute(OutCollection);
+	PV::FBudDirectionAttributeView BudDirectionAttribute = PV::FBudDirectionAttribute::FindAttribute(OutCollection);
+	PV::FPointLengthFromRootAttributeView PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::FindAttribute(OutCollection);
+	PV::FFoliagePivotPointAttributeView FoliagePivotPointAttribute = PV::FFoliagePivotPointAttribute::FindAttribute(OutCollection);
+	PV::FFoliageUpVectorAttributeView FoliageUpVectorAttribute = PV::FFoliageUpVectorAttribute::FindAttribute(OutCollection);
+	PV::FFoliageNormalVectorAttributeView FoliageNormalVectorAttribute = PV::FFoliageNormalVectorAttribute::FindAttribute(OutCollection);
+
+	if (!BranchChildrenAttribute
+	 || !BranchParentNumberAttribute
+	 || !BranchNumberAttribute
+	 || !BranchPointsAttribute
+	 || !BranchFoliageIDsAttribute
+	 || !PointPositionAttribute
+	 || !BudDirectionAttribute
+	 || !PointLengthFromRootAttribute
+	 || !FoliagePivotPointAttribute
+	 || !FoliageUpVectorAttribute
+	 || !FoliageNormalVectorAttribute
+	 || !FoliageLengthFromRootAttribute)
 	{
 		return;
 	}
 
-	for (const int32 TrunkIndex : PlantFacade.GetTrunkIndices())
+	const PVSlope::FApplySlopeAttributes Attributes = {
+		PointPositionAttribute,
+		BudDirectionAttribute,
+		PointLengthFromRootAttribute,
+		FoliagePivotPointAttribute,
+		FoliageUpVectorAttribute,
+		FoliageNormalVectorAttribute,
+		FoliageLengthFromRootAttribute,
+		BranchChildrenAttribute,
+		BranchParentNumberAttribute,
+		BranchNumberAttribute,
+		BranchPointsAttribute,
+		BranchFoliageIDsAttribute
+	};
+
+	for (const int32 TrunkIndex : PV::AttributesHelper::GetTrunkIndices(BranchParentNumberAttribute))
 	{
-		const TArray<int32>& CurrentBranchPoints = BranchFacade.GetPoints(TrunkIndex);
+		const TArray<int32>& CurrentBranchPoints = BranchPointsAttribute[TrunkIndex];
 		if (CurrentBranchPoints.Num() == 0)
 		{
 			continue;
 		}
 
-		const float BranchLength = PVSlope::CalcBranchLength(BranchFacade, PointFacade, TrunkIndex);
-		const FVector3f TrunkPosition = PointFacade.GetPosition(CurrentBranchPoints[0]);
+		const float BranchLength = PVSlope::CalcBranchLength(
+			BranchChildrenAttribute,
+			BranchParentNumberAttribute,
+			BranchNumberAttribute,
+			BranchPointsAttribute,
+			PointPositionAttribute,
+			TrunkIndex
+		);
+		const FVector3f TrunkPosition = PointPositionAttribute[CurrentBranchPoints[0]];
 		const FVector3f PivotPoint = InSlopeParams.TrunkPivotPoint == EPVSlopeTrunkPivotPoint::Origin ? FVector3f::ZeroVector : TrunkPosition;
 
 		PVSlope::ApplySlope_Recursive(
-			BranchFacade,
-			PointFacade,
-			BudVectorFacade,
-			FoliageFacade,
+			Attributes,
 			TrunkIndex,
 			InSlopeParams,
 			BranchLength,
