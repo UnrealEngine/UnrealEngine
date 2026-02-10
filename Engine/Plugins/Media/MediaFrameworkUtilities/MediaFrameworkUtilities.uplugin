@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0",
 	"FriendlyName": "Media Framework Utilities",
-	"Description": "Utility assets and actors to ease the use of the Media Framework.",
+	"Description": "This plugin provides utility assets and actors designed to simplify the Media Framework setup. It includes access to the the Media Profile editor.",
 	"Category": "Media Players",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
