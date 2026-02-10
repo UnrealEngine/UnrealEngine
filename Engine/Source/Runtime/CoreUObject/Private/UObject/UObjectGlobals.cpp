@@ -6573,6 +6573,9 @@ namespace UECodeGen_Private
 		ConstructUClassHelper<UClass>(OutClass, Params, [](UClass*, const FClassParams&) {});
 	}
 
+	// It is UB to call `SingletonFunc` below because it can return a `UClass*` not `UObject*` (even though
+	// there is a parent-child relation there). So we suppress UBSan for this function.
+	UE_DISABLE_UBSAN
 	void ConstructUPackage(UPackage*& OutPackage, const FPackageParams& Params)
 	{
 		if (OutPackage)

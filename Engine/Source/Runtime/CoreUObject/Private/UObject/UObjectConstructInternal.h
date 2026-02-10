@@ -5,6 +5,7 @@
 #if !defined(UE_WITH_CONSTINIT_UOBJECT) || !UE_WITH_CONSTINIT_UOBJECT
 
 #include "CoreMinimal.h"
+#include "HAL/Platform.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectAllocator.h"
 #include "UObject/UObjectGlobals.h"
@@ -130,6 +131,9 @@ void ConstructUClassNoInitHelper(
 }
 
 template<typename UEnumClass, typename EnumParams, typename PostNewFn>
+// It is UB to call `OuterFunc` below because it can return a `UClass*` not `UObject*` (even though
+// there is a parent-child relation there). So we suppress UBSan for this function.
+UE_DISABLE_UBSAN
 void ConstructUEnumHelper(UEnum*& OutEnum, const EnumParams& Params, PostNewFn&& InPostNewFn)
 {
 	UObject* (*OuterFunc)() = Params.OuterFunc;
@@ -167,6 +171,9 @@ void ConstructUEnumHelper(UEnum*& OutEnum, const EnumParams& Params, PostNewFn&&
 }
 
 template<typename UScriptStructClass, typename StructParams, typename PostNewFn>
+// It is UB to call `OuterFunc` below because it can return a `UClass*` not `UObject*` (even though
+// there is a parent-child relation there). So we suppress UBSan for this function.
+UE_DISABLE_UBSAN
 void ConstructUScriptStructHelper(UScriptStruct*& OutStruct, const StructParams& Params, PostNewFn&& InPostNewFn)
 {
 	UObject* (*OuterFunc)() = Params.OuterFunc;
@@ -194,6 +201,9 @@ void ConstructUScriptStructHelper(UScriptStruct*& OutStruct, const StructParams&
 }
 
 template<typename UClassClass, typename ClassParams, typename PostNewFn>
+// It is UB to call `SingletonFunc` below because it can return a `UClass*` not `UObject*` (even though
+// there is a parent-child relation there). So we suppress UBSan for this function.
+UE_DISABLE_UBSAN
 void ConstructUClassHelper(UClass*& OutClass, const ClassParams& Params, PostNewFn&& InPostNewFn)
 {
 	if (OutClass && (OutClass->ClassFlags & CLASS_Constructed))
@@ -265,6 +275,9 @@ void ConstructUClassHelper(UClass*& OutClass, const ClassParams& Params, PostNew
 }
 
 template<typename UFunctionClass, typename FunctionParams, typename NewFn>
+// It is UB to call `OuterFunc` below because it can return a `UClass*` not `UObject*` (even though
+// there is a parent-child relation there). So we suppress UBSan for this function.
+UE_DISABLE_UBSAN
 void ConstructUFunctionHelper(UFunction*& InOutFunction, const FunctionParams& Params, UFunction** InSingletonPtr, NewFn&& InNewFn)
 {
 	UObject* (*OuterFunc)() = Params.OuterFunc;

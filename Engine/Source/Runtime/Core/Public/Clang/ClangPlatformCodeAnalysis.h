@@ -119,6 +119,10 @@
 	#define USING_UNDEFINED_BEHAVIOR_SANITISER 0
 #endif
 
+#if USING_UNDEFINED_BEHAVIOR_SANITISER
+	#define UE_DISABLE_UBSAN [[clang::no_sanitize("undefined")]]
+#endif
+
 #ifndef USING_INSTRUMENTATION
 	#define USING_INSTRUMENTATION 0
 #endif

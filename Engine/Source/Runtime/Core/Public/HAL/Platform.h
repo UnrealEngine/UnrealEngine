@@ -955,6 +955,11 @@
 	#define PLATFORM_CACHE_LINE_SIZE	64
 #endif
 
+// Disable UBSan on a given function
+#ifndef UE_DISABLE_UBSAN
+	#define UE_DISABLE_UBSAN
+#endif
+
 // Compile-time warnings and errors. Use these as "#pragma COMPILE_WARNING("XYZ")". GCC does not expand macro parameters to _Pragma, so we can't wrap the #pragma part.
 #ifdef _MSC_VER
 	#define MSC_FORMAT_DIAGNOSTIC_HELPER_2(x) #x
