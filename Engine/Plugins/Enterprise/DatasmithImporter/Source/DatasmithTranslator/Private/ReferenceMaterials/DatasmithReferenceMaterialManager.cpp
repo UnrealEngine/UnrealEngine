@@ -6,6 +6,11 @@
 
 TUniquePtr< FDatasmithReferenceMaterialManager > FDatasmithReferenceMaterialManager::Instance;
 
+FDatasmithReferenceMaterialManager::~FDatasmithReferenceMaterialManager()
+{
+	Selectors.Empty();
+}
+
 void FDatasmithReferenceMaterialManager::Create()
 {
 	Instance = MakeUnique< FDatasmithReferenceMaterialManager >();
