@@ -616,6 +616,26 @@ void SHeaderRow::AddColumn( const FColumn::FArguments& NewColumnArgs )
 	AddColumn( *NewColumn );
 }
 
+void SHeaderRow::AddColumns( TConstArrayView<FColumn::FArguments> NewColumnArgsArray )
+{
+	Columns.Reserve(Columns.Num() + NewColumnArgsArray.Num());
+
+	const bool bHasFillerColumn = (Columns.Num() > 0 && Columns[Columns.Num() - 1].ColumnId == NAME_None);
+
+	for (FColumn::FArguments const& NewColumnArgs : NewColumnArgsArray)
+	{
+		SHeaderRow::FColumn* NewColumn = new SHeaderRow::FColumn(NewColumnArgs);
+		check(NewColumn->ColumnId != NAME_None);
+
+		const int32 InsertIndex = bHasFillerColumn ? Columns.Num() - 1 : Columns.Num();
+		Columns.Insert(NewColumn, InsertIndex);
+	}
+
+	ColumnsChanged.Broadcast(SharedThis(this));
+
+	RegenerateWidgets();
+}
+
 void SHeaderRow::AddColumn( SHeaderRow::FColumn& NewColumn )
 {
 	int32 InsertIdx = Columns.Num();

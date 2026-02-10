@@ -352,6 +352,7 @@ public:
 
 	/** Adds a column to the header */
 	SLATE_API void AddColumn( const FColumn::FArguments& NewColumnArgs );
+	SLATE_API void AddColumns( TConstArrayView<FColumn::FArguments> NewColumns );
 	SLATE_API void AddColumn( FColumn& NewColumn );
 
 	/** Inserts a column at the specified index in the header */
