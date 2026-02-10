@@ -4866,7 +4866,22 @@ ERigVMAssetStatus URigVMEditorAsset::GetAssetStatus() const
 {
 	if (URigVMRuntimeAsset* RuntimeAsset = GetRuntimeAsset())
 	{
-		return RuntimeAsset->GetAssetStatus();
+		ERigVMAssetStatus AssetStatus = RuntimeAsset->GetAssetStatus();
+
+		// When the status is unknown, check if the asset is up to date.
+		// This handles the case where the transient Status property defaults to unknown after reopening.
+		if (AssetStatus == ERigVMAssetStatus::RVMA_Unknown)
+		{
+			if (GetRigVMClient())
+			{
+				if (GetRigVMClient()->GetStructureHash() == GetRigVMClient()->GetSerializedStructureHash())
+				{
+					// Asset is up to date when the hashes match.
+					return ERigVMAssetStatus::RVMA_UpToDate;
+				}
+			}
+		}
+		return AssetStatus;
 	}
 	return ERigVMAssetStatus::RVMA_Unknown;
 }

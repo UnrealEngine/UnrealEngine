@@ -273,7 +273,23 @@ ERigVMAssetStatus URigVMBlueprint::GetAssetStatus() const
 {
 	switch (Status)
 	{
-		case BS_Dirty: return RVMA_Dirty; break;
+		case BS_Dirty:
+		case BS_Unknown:
+		{
+			// Check if the asset is actually up to date by comparing the hashes.
+			// This handles cases where status is incorrectly set to dirty or defaults to unknown.
+			if (GetRigVMClient())
+			{
+				if (GetRigVMClient()->GetStructureHash() == GetRigVMClient()->GetSerializedStructureHash())
+				{
+					// Hashes match, asset is up to date.
+					// Set the Status property so UI sees the correct state.
+					const_cast<URigVMBlueprint*>(this)->Status = BS_UpToDate;
+					return RVMA_UpToDate;
+				}
+			}
+			return Status == BS_Dirty ? RVMA_Dirty : RVMA_Unknown;
+		}
 		case BS_Error: return RVMA_Error; break;
 		case BS_UpToDate: return RVMA_UpToDate; break;
 		case BS_BeingCreated: return RVMA_BeingCreated; break;
@@ -281,6 +297,7 @@ ERigVMAssetStatus URigVMBlueprint::GetAssetStatus() const
 		default: return RVMA_Unknown; break;
 	}
 }
+
 
 TArray<UObject*> URigVMBlueprint::GetArchetypeInstances(bool bIncludeCDO, bool bIncludeDerivedClasses) const
 {
