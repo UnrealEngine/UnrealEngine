@@ -65,7 +65,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	FName InputParameterName;
 
-	/** 
+	/**
 	 * If the source material slot is part of a group of slots with one for each LOD, set this to
 	 * the best LOD index that the source material is used on.
 	 * 
@@ -172,8 +172,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Texture Baking", meta = (EditCondition = "bOutputsMaterialWithVirtualTextures", EditConditionHides))
 	FName OutputMaterialNameVT;
 
-	/** List of parameters to copy from the input material defined in PrimaryMaterialSlotName */
-	UPROPERTY(EditAnywhere, Category = "Texture Baking")
+	/** Copy all numerical parameters from the input material defined in PrimaryMaterialSlotName */
+	UPROPERTY(EditAnywhere, Category = "Material Parameters")
+	bool bCopyAllNumericalParameters = false;
+
+	/** List of individual parameters to copy from the input material defined in PrimaryMaterialSlotName */
+	UPROPERTY(EditAnywhere, Category = "Material Parameters")
 	TArray<FName> ParametersToCopy;
 };
 

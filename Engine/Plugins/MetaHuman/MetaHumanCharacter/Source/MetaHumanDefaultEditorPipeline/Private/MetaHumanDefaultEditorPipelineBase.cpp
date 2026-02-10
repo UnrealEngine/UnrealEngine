@@ -2377,22 +2377,31 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 
 		if (const FSkeletalMaterial* FoundMaterial = Algo::FindBy(InOutSkelMeshMaterials, BakedMaterial.PrimaryMaterialSlotName, &FSkeletalMaterial::MaterialSlotName))
 		{
-			for (FName ParameterToCopy : BakedMaterial.ParametersToCopy)
+			if (BakedMaterial.bCopyAllNumericalParameters)
 			{
-				float ScalarParam;
-				FLinearColor VectorParam;
-				UTexture* TextureParam;
-				if (FoundMaterial->MaterialInterface->GetScalarParameterValue(ParameterToCopy, ScalarParam))
+				// Copy all scalar and vectors
+				UE::MetaHuman::PaletteUnpackHelpers::CopyMaterialParametersIfNeeded(EMaterialParameterType::Scalar, FoundMaterial->MaterialInterface, NewEntry.MaterialInstance.Get());
+				UE::MetaHuman::PaletteUnpackHelpers::CopyMaterialParametersIfNeeded(EMaterialParameterType::Vector, FoundMaterial->MaterialInterface, NewEntry.MaterialInstance.Get());
+			}
+			else
+			{
+				for (FName ParameterToCopy : BakedMaterial.ParametersToCopy)
 				{
-					NewEntry.MaterialInstance->SetScalarParameterValueEditorOnly(ParameterToCopy, ScalarParam);
-				}
-				else if (FoundMaterial->MaterialInterface->GetVectorParameterValue(ParameterToCopy, VectorParam))
-				{
-					NewEntry.MaterialInstance->SetVectorParameterValueEditorOnly(ParameterToCopy, VectorParam);
-				}
-				else if (FoundMaterial->MaterialInterface->GetTextureParameterValue(ParameterToCopy, TextureParam))
-				{
-					NewEntry.MaterialInstance->SetTextureParameterValueEditorOnly(ParameterToCopy, TextureParam);
+					float ScalarParam;
+					FLinearColor VectorParam;
+					UTexture* TextureParam;
+					if (FoundMaterial->MaterialInterface->GetScalarParameterValue(ParameterToCopy, ScalarParam))
+					{
+						NewEntry.MaterialInstance->SetScalarParameterValueEditorOnly(ParameterToCopy, ScalarParam);
+					}
+					else if (FoundMaterial->MaterialInterface->GetVectorParameterValue(ParameterToCopy, VectorParam))
+					{
+						NewEntry.MaterialInstance->SetVectorParameterValueEditorOnly(ParameterToCopy, VectorParam);
+					}
+					else if (FoundMaterial->MaterialInterface->GetTextureParameterValue(ParameterToCopy, TextureParam))
+					{
+						NewEntry.MaterialInstance->SetTextureParameterValueEditorOnly(ParameterToCopy, TextureParam);
+					}
 				}
 			}
 
