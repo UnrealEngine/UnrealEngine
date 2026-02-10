@@ -236,6 +236,9 @@ struct FP4LockdownParameters
 	
 	UPROPERTY()
 	TArray<FString> AdditionalHardlockedPaths;
+	
+	UPROPERTY()
+	TMap<FString, FString> DynamicConfigPaths;	
 };
 
 USTRUCT()

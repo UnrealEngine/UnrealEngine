@@ -135,6 +135,11 @@ bool FValidatorRunExecutable::Activate()
 	ModifiableDefinition->BuiltRegexError = MakeShared<FRegexPattern>(ModifiableDefinition->RegexErrorParsing, ERegexPatternFlags::CaseInsensitive);
 	ModifiableDefinition->BuiltRegexWarning = MakeShared<FRegexPattern>(ModifiableDefinition->RegexWarningParsing, ERegexPatternFlags::CaseInsensitive);
 
+	for (FRegexLockdownTrigger& LockdownTrigger : ModifiableDefinition->LogLockdownTriggers)
+	{
+		LockdownTrigger.BuiltRegex = MakeShared<FRegexPattern>(LockdownTrigger.RegexPath, ERegexPatternFlags::CaseInsensitive);
+	}
+
 	static TArray<FString> ValidExtensions =
 	{
 #if PLATFORM_WINDOWS
@@ -232,6 +237,17 @@ bool FValidatorRunExecutable::QueueProcess(const FString& InId, const FString& L
 void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, const FString& Line, const EProcessOutputType& OutputType)
 {
 	const FString& FormattedMessage = FString::Printf(TEXT("[%s] [%s] %s"), *GetValidatorName(), *ProcessId, *Line);
+
+	for (const FRegexLockdownTrigger& LockdownTrigger : GetTypedDefinition<FValidatorRunExecutableDefinition>()->LogLockdownTriggers)
+	{
+		FRegexMatcher Regex = FRegexMatcher(*LockdownTrigger.BuiltRegex, Line);
+		if (Regex.FindNext() && !LockdownIds.Contains(LockdownTrigger.LockdownId))
+		{
+			LockdownIds.Add(LockdownTrigger.LockdownId);
+			OnLockdownIdsChanged.Broadcast(*this);
+		}
+	}
+
 	bool bIsWarning = false;
 	if(OutputType == EProcessOutputType::ProcessError || IsLineAnError(Line, bIsWarning, ProcessesData[ProcessId].bIgnoringOutputError, ProcessesData[ProcessId].bIgnoringWarningsAsErrors))
 	{

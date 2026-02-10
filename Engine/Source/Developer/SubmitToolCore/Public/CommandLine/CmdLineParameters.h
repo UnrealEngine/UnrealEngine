@@ -14,6 +14,7 @@ namespace FSubmitToolCmdLine
 	const FString P4ChangeList = TEXT("cl");
 	const FString RootDir = TEXT("root-dir");
 	const FString EditorFlag = TEXT("from-editor");
+	const FString EnableLocks = TEXT("enablelocks");
 
 	const TArray<TSharedPtr<FCmdLineParameter>> SubmitToolCmdLineArgs =
 	{
@@ -58,6 +59,7 @@ namespace FSubmitToolCmdLine
 			FPaths::NormalizeDirectoryName(OutValue);
 		}),
 		MakeShared<FCmdLineParameter>(EditorFlag, false, TEXT("Flag indicating if submit tool is being invoked from unreal editor."), true),
+		MakeShared<FCmdLineParameter>(EnableLocks, false, TEXT("Enables lockdown files previously defined by the config by their id")),
 	};
 }
 
@@ -73,6 +75,7 @@ public:
 
 	bool Contains(const FString& InKey) const;
 	bool GetValue(const FString& InKey, FString& OutValue) const;
+	bool GetValueArray(const FString& InKey, TArray<FString>& OutValue, FString&& Delimiter = TEXT(",")) const;
 private:
 	const static FCmdLineParameters Instance;
 	void ConfigureCoreLimit() const;

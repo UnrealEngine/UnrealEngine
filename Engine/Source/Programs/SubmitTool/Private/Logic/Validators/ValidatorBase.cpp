@@ -66,9 +66,16 @@ void FValidatorBase::StartValidation()
 	RunTime = 0;
 	Start = FDateTime::UtcNow();
 	State = EValidationStates::Running;
+
+	if (LockdownIds.Num() != 0)
+	{
+		LockdownIds.Reset();
+		OnLockdownIdsChanged.Broadcast(*this);
+	}
+
 	FailureReason.Reset();
-	ErrorListCache.Empty();
-	WarningListCache.Empty();
+	ErrorListCache.Reset();
+	WarningListCache.Reset();
 
 	const TSharedPtr<FChangelistService>& ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
 	const TSharedPtr<FTagService>& TagService = ServiceProvider.Pin()->GetService<FTagService>();

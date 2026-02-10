@@ -54,6 +54,7 @@ concept DerivedFromDefinition = std::is_base_of<FValidatorDefinition, T>::value;
 
 class FValidatorBase;
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnValidatorFinished, const FValidatorBase& /*Validator*/)
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnLockdownIdsChanged, const FValidatorBase& /*Validator*/)
 
 /**
  * @brief Base class for validator.
@@ -174,6 +175,16 @@ public:
 		return Definition->PopupMessageWhenFailed;
 	}
 
+	virtual bool IsEnabled() const
+	{
+		return !Definition->bIsDisabled;
+	}
+
+	virtual const TSet<FString>& GetLockdownIds() const
+	{
+		return LockdownIds;
+	}
+
 	const FString GetStatusText() const;
 	const EValidationStates GetValidatorState() const
 	{
@@ -214,6 +225,7 @@ public:
 	TUniquePtr<const FValidatorDefinition> Definition;
 	TMap<FString, TArray<FString>> PathsPerExtension; // Digested from Definition->IncludeFilesInDirectoryPerExtension
 	FOnValidatorFinished OnValidationFinished;
+	FOnLockdownIdsChanged OnLockdownIdsChanged;
 
 protected:
 	FName ValidatorNameID;
@@ -226,6 +238,7 @@ protected:
 	mutable TArray<FString> ErrorListCache;
 	mutable TArray<FString> WarningListCache;
 	bool bIsValidSetup = false;
+	TSet<FString> LockdownIds;
 	bool bForceRun = false;
 	const FSubmitToolParameters& SubmitToolParameters;
 

@@ -15,6 +15,7 @@ public:
 
 	void ParseCLDescription();
 
+	void RegisterTransientTag(FTagDefinition Definition);
 	void ApplyTag(const FString& tagID);
 	void ApplyTag(FTag& tag);
 	void UpdateTagsInCL();

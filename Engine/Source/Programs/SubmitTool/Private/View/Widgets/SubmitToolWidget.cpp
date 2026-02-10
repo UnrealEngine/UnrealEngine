@@ -520,7 +520,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 		[
 			SNew(SButton)
 			.Text(FText::FromString(TEXT("Open Integration Window")))
-			.Visibility_Lambda([this] { return ModelInterface->IsIntegrationRequired() && ModelInterface->bIsUserInAllowlist ? EVisibility::Visible : EVisibility::Collapsed; })
+			.Visibility_Lambda([this] { return ModelInterface->IsIntegrationRequired() && ModelInterface->LockdownStatus.bIsAllowlisted ? EVisibility::Visible : EVisibility::Collapsed; })
 			.OnClicked_Lambda([this] { IntegrationWidget->Open(); return FReply::Handled(); })
 			.IsEnabled_Lambda([&ModelInterface = ModelInterface]
 				{
@@ -552,7 +552,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 					SNew(SButton)
 					.IsEnabled_Lambda([&ModelInterface = ModelInterface] 
 					{
-						if (ModelInterface->IsPreflightRequestInProgress())
+						if (ModelInterface->IsPreflightRequestInProgress() || ModelInterface->IsSubmissionBlocked())
 						{
 							return false;
 						}
@@ -562,7 +562,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 							return true;
 						}
 					
-						if (ModelInterface->GetState() == ESubmitToolAppState::WaitingUserInput || (ModelInterface->IsIntegrationRequired() && ModelInterface->bIsUserInAllowlist))
+						if (ModelInterface->GetState() == ESubmitToolAppState::WaitingUserInput || (ModelInterface->IsIntegrationRequired() && ModelInterface->LockdownStatus.bIsAllowlisted))
 						{
 							return ModelInterface->IsCLValid();
 						}
@@ -836,7 +836,7 @@ FReply SubmitToolWidget::SubmitClicked()
 	}
 	else
 	{
-		if (ModelInterface->IsIntegrationRequired() && !ModelInterface->bIsUserInAllowlist)
+		if (ModelInterface->IsIntegrationRequired() && !ModelInterface->LockdownStatus.bIsAllowlisted)
 		{
 			IntegrationWidget->Open();
 			return FReply::Handled();
@@ -884,7 +884,7 @@ FText SubmitToolWidget::GetMainButtonText() const
 	}
 	else
 	{
-		FinalText = ModelInterface->IsIntegrationRequired() && !ModelInterface->bIsUserInAllowlist ? NSLOCTEXT("SourceControl.SubmitPanel", "IntegrationButton", "Open Integration Window") : NSLOCTEXT("SourceControl.SubmitPanel", "SubmitButton", "Submit");
+		FinalText = ModelInterface->IsIntegrationRequired() && !ModelInterface->LockdownStatus.bIsAllowlisted ? NSLOCTEXT("SourceControl.SubmitPanel", "IntegrationButton", "Open Integration Window") : NSLOCTEXT("SourceControl.SubmitPanel", "SubmitButton", "Submit");
 	}
 
 	return FinalText;

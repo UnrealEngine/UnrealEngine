@@ -268,7 +268,18 @@ bool FCmdLineParameters::GetValue(const FString& InKey, FString& OutValue) const
 		}
 	}
 
+	return false;
+}
 
+
+bool FCmdLineParameters::GetValueArray(const FString& InKey, TArray<FString>& OutValue, FString&& Delimiter) const
+{
+	FString StringValue;
+	if (GetValue(InKey, StringValue))
+	{
+		StringValue.ParseIntoArray(OutValue, *Delimiter);
+		return true;
+	}
 
 	return false;
 }

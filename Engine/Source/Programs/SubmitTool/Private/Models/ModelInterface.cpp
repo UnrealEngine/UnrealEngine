@@ -19,6 +19,7 @@
 #include "Telemetry/TelemetryService.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
+#include "CommandLine/CmdLineParameters.h"
 #include "Logic/Validators/CoreRedirectsValidator.h"
 #include "Logic/Validators/PreflightValidator.h"
 #include "Logic/Validators/TagValidator.h"
@@ -57,6 +58,10 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 	{
 		ServiceProvider->RegisterService<ICacheDataService>(MakeShared<FCacheDataService>(Parameters.GeneralParameters));
 	}
+
+	TArray<FString> DynamicLockdown;
+	FCmdLineParameters::Get().GetValueArray(FSubmitToolCmdLine::EnableLocks, DynamicLockdown);
+	FixedLockdownIds.Append(MoveTemp(DynamicLockdown));
 
 	SourceControlService->InitializeParameters(Parameters);
 	ServiceProvider->RegisterService<ISTSourceControlService>(SourceControlService.ToSharedRef());
@@ -170,6 +175,15 @@ FModelInterface::~FModelInterface()
 	ValidationService->OnSingleTaskFinished.Remove(OnSingleValidationFinishedHandle);
 	PresubmitOperationsService->OnTasksQueueFinished.Remove(OnPresubmitFinishedHandle);
 
+
+	for (const TWeakPtr<const FValidatorBase>& Task : ValidationService->GetTasks())
+	{
+		if (Task.IsValid())
+		{
+			const_cast<FValidatorBase*>(Task.Pin().Get())->OnLockdownIdsChanged.RemoveAll(this);
+		}
+	}
+
 	ServiceProvider.Reset();
 }
 
@@ -195,7 +209,7 @@ void FModelInterface::Dispose() const
 	ValidationService->StopTasks();
 }
 
-void FModelInterface::ParseValidators() const
+void FModelInterface::ParseValidators()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::ParseValidators);
 	TArray<TSharedRef<FValidatorBase>> Tasks;
@@ -271,6 +285,10 @@ void FModelInterface::ParseValidators() const
 		}
 	}
 
+	for (const TSharedRef<FValidatorBase>& Task : Tasks)
+	{
+		Task->OnLockdownIdsChanged.AddRaw(this, &FModelInterface::DynamicValidatorLockdownRefreshed);
+	}
 
 	ValidationService->InitializeTasks(Tasks);
 }
@@ -318,11 +336,12 @@ void FModelInterface::ParsePreSubmitOperations() const
 
 
 
-void FModelInterface::SetCLDescription(const FText& newDescription, bool DoNotInvalidate) const
+void FModelInterface::SetCLDescription(const FText& newDescription, bool DoNotInvalidate)
 {
 	if (ChangelistService->SetCLDescription(newDescription.ToString()))
 	{
 		TagService->ParseCLDescription();
+		CheckControlledLockdownRequirements();
 
 		if (!DoNotInvalidate)
 		{
@@ -575,6 +594,10 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 			PrepareSubmitCallBack.Broadcast();
 		}
 
+		if (!CheckControlledLockdownRequirements())
+		{
+			return;
+		}
 
 		TStringBuilder<1024> SubmitOverFailedValidatorsMessages;
 
@@ -772,7 +795,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 				}
 			}
 
-			ChangeState(ESubmitToolAppState::Submitting, bIsStreamLocked && bIsUserInAllowlist);
+			ChangeState(ESubmitToolAppState::Submitting, LockdownStatus.LockdownType != ELockdownType::None && LockdownStatus.bIsAllowlisted);
 			ChangelistService->DeleteShelvedFiles(
 				[this](const FSCCommand& InCmd) {
 					check(SubmitToolState == ESubmitToolAppState::Submitting);
@@ -789,7 +812,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 		}
 		else
 		{
-			ChangeState(ESubmitToolAppState::Submitting, bIsStreamLocked && bIsUserInAllowlist);
+			ChangeState(ESubmitToolAppState::Submitting, LockdownStatus.LockdownType != ELockdownType::None && LockdownStatus.bIsAllowlisted);
 			Submit();
 		}
 	}
@@ -838,13 +861,12 @@ void FModelInterface::RefreshStateBasedOnFiles()
 			{
 				// Copy the shelved file depot paths on the main thread since they are not safe to reference from other threads
 				UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, ShelvedFilesDepotPaths = ChangelistService->GetShelvedFilesInCL()] {
-					FPathLockdownResult LockdownStatus = P4LockdownService->ArePathsInLockdown(ShelvedFilesDepotPaths);
-					UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, LockdownStatus = MoveTemp(LockdownStatus)]
+					FSubmitToolLockdownData LockdownData = P4LockdownService->ArePathsInLockdown(ShelvedFilesDepotPaths, FixedLockdownIds);
+					UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, LockdownData = MoveTemp(LockdownData)]() mutable
 					{
-						bIsStreamLocked = LockdownStatus.bIsLocked;
-						bIsUserInAllowlist = LockdownStatus.bAllowlisted;
-						TitleMessage = FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.Messages, TEXT("\n"));
-						if (LockdownStatus.bIsLocked)
+						LockdownStatus = MoveTemp(LockdownData);
+						TitleMessage = FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.GroupMessages, TEXT("\n"));
+						if (LockdownStatus.LockdownType == ELockdownType::Hardcore)
 						{
 							UE_LOG(LogSubmitTool, Log, TEXT("There are no local files in CL %s, Submit is disabled but you can still request an Integration with your shelved files"), *ChangelistService->GetCLID());
 							ChangeState(ESubmitToolAppState::WaitingUserInput);
@@ -895,13 +917,12 @@ void FModelInterface::RefreshStateBasedOnFiles()
 		}
 
 		// Copy the file depot paths on the main thread since they are not safe to reference from other threads
-		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FilesInCL = ChangelistService->GetFilesInCL()] {
-			FPathLockdownResult LockdownStatus = P4LockdownService->ArePathsInLockdown(FilesInCL);
-			UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, LockdownStatus = MoveTemp(LockdownStatus)]
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FilesDepotPaths = ChangelistService->GetFilesInCL()] {
+			FSubmitToolLockdownData LockdownData = P4LockdownService->ArePathsInLockdown(FilesDepotPaths, FixedLockdownIds);
+			UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, LockdownData = MoveTemp(LockdownData)]() mutable
 			{
-				bIsStreamLocked = LockdownStatus.bIsLocked;
-				bIsUserInAllowlist = LockdownStatus.bAllowlisted;
-				TitleMessage = FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.Messages, TEXT("\n"));
+				LockdownStatus = MoveTemp(LockdownData);
+				TitleMessage = FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.GroupMessages, TEXT("\n"));
 				ChangeState(ESubmitToolAppState::WaitingUserInput);
 			}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
 		});
@@ -1337,13 +1358,124 @@ bool FModelInterface::RemoveTagFromDescription(const FString& InTag, FString& In
 
 const FString& FModelInterface::GetTitleMessage() const
 {
-	if(TitleMessage.IsEmpty())
+	if (TitleMessage.IsEmpty())
 	{
-		if(FDateTime::Now().GetHour() < Parameters.GeneralParameters.EarlySubmitHour24 || FDateTime::Now().GetHour() >= Parameters.GeneralParameters.LateSubmitHour24)
+		if (FDateTime::Now().GetHour() < Parameters.GeneralParameters.EarlySubmitHour24 || FDateTime::Now().GetHour() >= Parameters.GeneralParameters.LateSubmitHour24)
 		{
 			TitleMessage = Parameters.GeneralParameters.OutOfHoursSubmitMessage.Replace(TEXT("$(DateTime)"), *FDateTime::Now().ToFormattedString(TEXT("%H:%M")));
 		}
 	}
 
 	return TitleMessage;
+}
+
+void FModelInterface::DynamicValidatorLockdownRefreshed(const FValidatorBase& InValidator)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::DynamicValidatorLockdownRefreshed);
+	bool bNeedsUpdate = false;
+	const TSet<FString>& NewSet = InValidator.GetLockdownIds();
+
+	if (DynamicValidatorLockdownIds.Contains(InValidator.GetValidatorNameId()))
+	{
+		const TSet<FString>& CurrentSet = DynamicValidatorLockdownIds[InValidator.GetValidatorNameId()];
+		bNeedsUpdate = NewSet.Num() != CurrentSet.Num() || !CurrentSet.Includes(NewSet);
+	}
+	else
+	{
+		bNeedsUpdate = !NewSet.IsEmpty();
+	}
+
+	if (bNeedsUpdate)
+	{
+		if (NewSet.IsEmpty())
+		{
+			DynamicValidatorLockdownIds.Remove(InValidator.GetValidatorNameId());
+		}
+		else
+		{
+			DynamicValidatorLockdownIds.FindOrAdd(InValidator.GetValidatorNameId()) = NewSet;
+		}
+
+		ReevaluateControlledLockdown();
+	}
+}
+
+void FModelInterface::ReevaluateControlledLockdown()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::ReevaluateControlledLockdown);
+	TSet<FString> NewLockdownIds = FixedLockdownIds;
+	for (const TPair<FName, TSet<FString>>& ValidatorLockdownIds : DynamicValidatorLockdownIds)
+	{
+		NewLockdownIds.Append(ValidatorLockdownIds.Value);
+	}
+
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FilesDepotPaths = ChangelistService->GetFilesInCL(), NewLockdownIds = MoveTemp(NewLockdownIds)]() mutable {
+		FSubmitToolLockdownData LockdownData = P4LockdownService->ArePathsInLockdown(FilesDepotPaths, MoveTemp(NewLockdownIds));
+		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, LockdownData = MoveTemp(LockdownData)]() mutable
+			{
+				LockdownStatus = MoveTemp(LockdownData);
+				TitleMessage = FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.GroupMessages, TEXT("\n"));
+				CheckControlledLockdownRequirements();
+			}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+		});
+}
+
+bool FModelInterface::CheckControlledLockdownRequirements()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::CheckControlledLockdownRequirements);
+	if (LockdownStatus.LockdownType == ELockdownType::Controlled && !LockdownStatus.bIsAllowlisted)
+	{
+		bool bFillsRequirements = true;
+		for (const TPair<FString, TSet<FString, FCaseInsensitiveStringKeyFuncs>>& RequiredTag : LockdownStatus.RequiredTags)
+		{
+
+			FTagDefinition Definition;
+			Definition.TagId = RequiredTag.Key;
+			FTag TransientTag(Definition);
+			TransientTag.ParseTag(ChangelistService->GetCLDescription());
+
+			bool bFillsTagRequirements = TransientTag.IsEnabled() && RequiredTag.Value.Num() == 0;
+			for (const FString& Value : TransientTag.GetValues())
+			{
+				if (RequiredTag.Value.Contains(Value))
+				{
+					bFillsTagRequirements = true;
+					break;
+				}
+			}
+
+			if (!bSubmitControlledLock && !bFillsTagRequirements)
+			{
+				if (RequiredTag.Value.Num() == 0)
+				{
+					UE_LOG(LogSubmitTool, Error, TEXT("Your CL contains changes under controlled lockdown %s requiring the tag %s"), *FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.GroupNames, TEXT(", ")), *RequiredTag.Key);
+				}
+				else
+				{
+					UE_LOG(LogSubmitTool, Error, TEXT("Your CL contains changes under controlled lockdown %s requiring the tag %s followed by one of approved allowlisters:\n%s"), *FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.GroupNames, TEXT(", ")), *RequiredTag.Key, *FSubmitToolCoreUtils::StringBuilderJoin(RequiredTag.Value, TEXT(", ")));
+				}
+			}
+
+			bFillsRequirements &= bFillsTagRequirements;
+		}
+
+		if (bFillsRequirements || LockdownStatus.RequiredTags.Num() == 0)
+		{
+			bSubmitControlledLock = false;
+			return !bSubmitControlledLock;
+		}
+		else
+		{
+			if (!bSubmitControlledLock)
+			{
+				UE_LOG(LogSubmitTool, Error, TEXT("Additional info:\n%s"), *FSubmitToolCoreUtils::StringBuilderJoin(LockdownStatus.GroupMessages, TEXT("\n")));
+			}
+
+			bSubmitControlledLock = true;
+			return !bSubmitControlledLock;
+		}
+	}
+
+	bSubmitControlledLock = false;
+	return !bSubmitControlledLock;
 }

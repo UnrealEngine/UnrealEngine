@@ -80,7 +80,7 @@ public:
 	FModelInterface(FSubmitToolParameters&& InParameters, const TSharedPtr<ISTSourceControlService>& InSourceControlService);
 	~FModelInterface();
 	void Dispose() const;
-	void ParseValidators() const;
+	void ParseValidators();
 	void ParsePreSubmitOperations() const;
 
 	void SetMainTab(TSharedPtr<SDockTab> InMainTab)									{ MainTab = InMainTab; }
@@ -98,7 +98,7 @@ public:
 	const TArray<const FTag*>& GetTagsArray() const									{ return TagService->GetTagsArray(); }
 	void RegisterTagUpdatedCallback(const FTagUpdated::FDelegate Callback)			{ TagService->OnTagUpdated.Add(Callback); }
 
-	void SetCLDescription(const FText& newDescription, bool DoNotInvalidate = false) const;
+	void SetCLDescription(const FText& newDescription, bool DoNotInvalidate = false);
 	void SendDescriptionToP4() const;
 	void UpdateCLFromP4Async() const;
 	const FString& GetCLDescription() const											{ return ChangelistService->GetCLDescription(); }
@@ -188,13 +188,18 @@ public:
 	TWeakPtr<FSwarmService> GetSwarmService() { return this->SwarmService; }
 	TWeakPtr<FPreflightService> GetPreflightService() { return this->PreflightService; }
 
-	bool bIsUserInAllowlist = false;
-	bool bIsStreamLocked = false;
+	FSubmitToolLockdownData LockdownStatus;
+	TSet<FString> FixedLockdownIds;
+	TMap<FName, TSet<FString>> DynamicValidatorLockdownIds;
+	void DynamicValidatorLockdownRefreshed(const FValidatorBase& InValidator);
+	void ReevaluateControlledLockdown();
+	bool CheckControlledLockdownRequirements();
 
 	const FSubmitToolParameters& GetParameters() const { return Parameters; }
 
 	const FString& GetTitleMessage() const;
-	bool IsIntegrationRequired() const { return bIsStreamLocked; };
+	bool IsIntegrationRequired() const { return LockdownStatus.LockdownType == ELockdownType::Hardcore; };
+	bool IsSubmissionBlocked() const { return bSubmitControlledLock; }
 	void RequestIntegration();
 	const TMap<FString, TSharedPtr<FIntegrationOptionBase>>& GetIntegrationOptions() { return IntegrationService->GetIntegrationOptions(); }
 	bool ValidateIntegrationOptions(bool bSilent) const	{ return IntegrationService->ValidateIntegrationOptions(bSilent); }
@@ -269,6 +274,7 @@ private:
 	TSharedPtr<FUpdateService> UpdateService;
 	TSharedPtr<FSubmitToolServiceProvider> ServiceProvider;
 	bool bPreflightQueued = false;
+	bool bSubmitControlledLock = false;
 	mutable FString TitleMessage;
 	bool Tick(float InDeltaTime);
 

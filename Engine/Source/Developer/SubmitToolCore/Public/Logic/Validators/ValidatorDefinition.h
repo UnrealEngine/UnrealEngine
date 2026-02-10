@@ -275,6 +275,21 @@ struct FValidatorDefinition
 };
 
 USTRUCT()
+struct FRegexLockdownTrigger
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString RegexPath;
+
+	TSharedPtr<FRegexPattern> BuiltRegex;
+
+	UPROPERTY()
+	FString LockdownId;
+};
+
+
+USTRUCT()
 struct FValidatorRunExecutableDefinition : public FValidatorDefinition
 {
 	GENERATED_BODY()
@@ -406,6 +421,9 @@ struct FValidatorRunExecutableDefinition : public FValidatorDefinition
 	/// 
 	UPROPERTY()
 	TArray<FString> NonZeroExitCodeErrorMessages;
+
+	UPROPERTY()
+	TArray<FRegexLockdownTrigger> LogLockdownTriggers;
 };
 
 
