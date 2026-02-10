@@ -366,6 +366,7 @@ FString FSequencerFilterBar::GetTextFilterString() const
 void FSequencerFilterBar::SetTextFilterString(const FString& InText)
 {
 	TextFilter->SetRawFilterText(FText::FromString(InText));
+	RequestFilterUpdate();
 }
 
 bool FSequencerFilterBar::DoesTextFilterStringContainExpressionPair(const ISequencerTextFilterExpressionContext& InExpression) const

@@ -120,7 +120,7 @@ TSharedPtr<SSequencerSearchBox> SSequencerSearchAndFilterRow::GetActiveSearchBox
 
 TSharedRef<SWidget> SSequencerSearchAndFilterRow::MakeFilterContent(const FArguments& InArgs)
 {
-	const auto MakeHideIsolateViewModel = [this](const TSharedRef<FSequencerFilterBar>& InFilterBar)
+	const auto MakeWidget = [this](const TSharedRef<FSequencerFilterBar>& InFilterBar)
 	{
 		const TSharedRef<FSequencer> SequencerPin = WeakSequencer.Pin().ToSharedRef();
 		const TSharedRef<FHideIsolateShowViewModel> IsolateViewModel = MakeShared<FHideIsolateShowViewModel>(
@@ -128,32 +128,26 @@ TSharedRef<SWidget> SSequencerSearchAndFilterRow::MakeFilterContent(const FArgum
 			FilterRowDetail::MakeSelectedTracksAttr(SequencerPin), FilterRowDetail::MakeAllTracksAttr(SequencerPin)
 			);
 		IsolateViewModel->OnRequestScrollToView().AddSP(this, &SSequencerSearchAndFilterRow::ScrollIntoView);
-		return IsolateViewModel;
+	
+		const TSharedPtr<ISequencerTrackFilters> TrackFilters = StaticCastSharedPtr<ISequencerTrackFilters>(InFilterBar.ToSharedPtr());
+		return SNew(SSearchAndFilterWidget, InFilterBar, IsolateViewModel)
+			.OnSearchTextChanged_Lambda([InFilterBar](const FText& InSearchText)
+			{
+				InFilterBar->SetTextFilterString(InSearchText.ToString());
+			});
 	};
 	
 	const TSharedPtr<FLinkedFilterViewModel> LinkedFilterViewModel = InArgs._FilterViewModel;
-	TSharedRef<FSequencerFilterBar> LinkedFilterBar = LinkedFilterViewModel->GetLinkedFilterBarImpl();
-	TSharedRef<FSequencerFilterBar> InstancedFilterBar = LinkedFilterViewModel->GetInstancedFilterBarImpl();
 	return SNew(SFilterLinkStateSwitcher)
 		.LinkedFilterViewModel(InArgs._FilterViewModel)
-		.LinkedContent()
+		.LinkedContent() 
 		[
-			SAssignNew(LinkedFilterWidgets, SSearchAndFilterWidget, LinkedFilterBar, MakeHideIsolateViewModel(LinkedFilterBar))
-			.OnSearchTextChanged(this, &SSequencerSearchAndFilterRow::OnSearchTextChanged)
+			MakeWidget(LinkedFilterViewModel->GetLinkedFilterBarImpl())
 		]
-		.InstancedContent()
+		.InstancedContent() 
 		[
-			SAssignNew(InstancedFilterWidgets, SSearchAndFilterWidget, InstancedFilterBar, MakeHideIsolateViewModel(InstancedFilterBar))
-			.OnSearchTextChanged(this, &SSequencerSearchAndFilterRow::OnSearchTextChanged)
+			MakeWidget(LinkedFilterViewModel->GetInstancedFilterBarImpl())
 		];
-}
-
-void SSequencerSearchAndFilterRow::OnSearchTextChanged(const FText& InSearchText)
-{
-	if (const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin())
-	{
-		Sequencer->GetNodeTree()->SetTextFilterString(InSearchText.ToString());
-	}
 }
 
 void SSequencerSearchAndFilterRow::ScrollIntoView(const TWeakViewModelPtr<IOutlinerExtension>& InItem)

@@ -355,17 +355,6 @@ int32 FSequencerNodeTree::GetFilteredDisplayNodeCount() const
 	return Sequencer.GetFilterBar()->GetFilterData().GetDisplayNodeCount();
 }
 
-void FSequencerNodeTree::SetTextFilterString(const FString& InFilter)
-{
-	const TSharedRef<FSequencerFilterBar> FilterBar = Sequencer.GetFilterBar();
-	const FString FilterString = FilterBar->GetTextFilterString();
-	if (InFilter != FilterString)
-	{
-		bFilterUpdateRequested = true;
-		FilterBar->SetTextFilterString(InFilter);
-	}
-}
-
 void FSequencerNodeTree::NodeGroupsCollectionChanged()
 {
 	if (Sequencer.GetFocusedMovieSceneSequence()->GetMovieScene()->GetNodeGroups().HasAnyActiveFilter() || bFilteringOnNodeGroups)

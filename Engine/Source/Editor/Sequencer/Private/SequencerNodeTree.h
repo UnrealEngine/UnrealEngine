@@ -88,12 +88,6 @@ public:
 	 */
 	bool NeedsFilterUpdate() const { return bFilterUpdateRequested; }
 
-	/**
-	 * Filters the nodes based on the passed in filter terms
-	 *
-	 * @param InFilter	The filter terms
-	 */
-	void SetTextFilterString( const FString& InFilter );
 
 	/** Called when the active MovieScene's node group colletion has been modifed */
 	void NodeGroupsCollectionChanged();

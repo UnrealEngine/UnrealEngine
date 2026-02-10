@@ -6,10 +6,11 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
-class SSequencerSearchBox;
 class FExtender;
 class FSequencer;
 class FSequencerFilterBar;
+class ISequencerTrackFilters;
+class SSequencerSearchBox;
 
 namespace UE::Sequencer
 {
@@ -60,9 +61,6 @@ private:
 	
 	/** @return The filtering widget. */
 	TSharedRef<SWidget> MakeFilterContent(const FArguments& InArgs);
-	
-	/** Propagates changes in the search widget to the filter system */
-	void OnSearchTextChanged(const FText& InSearchText);
 	
 	/** Handles request to scroll the item into view. */
 	void ScrollIntoView(const TWeakViewModelPtr<IOutlinerExtension>& InItem);
