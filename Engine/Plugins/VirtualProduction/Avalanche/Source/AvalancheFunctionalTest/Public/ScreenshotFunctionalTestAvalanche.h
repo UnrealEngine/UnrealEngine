@@ -43,13 +43,56 @@ class AScreenshotFunctionalTestAvalanche : public AScreenshotFunctionalTest
 public:
 	AVALANCHEFUNCTIONALTEST_API AScreenshotFunctionalTestAvalanche(const FObjectInitializer& ObjectInitializer);
 
+	/**
+	 * If enabled, the test will wait for the specified actor to be fully initialized
+	 * before taking the screenshot, instead of relying on fixed time/frame delays.
+	 * This ensures actors with Niagara systems, async loading, or complex initialization
+	 * are fully ready before screenshot capture.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Screenshot|Actor Readiness", meta = (DisplayName = "Wait For Actor Ready"))
+	bool bWaitForActorReady = false;
+
+	/**
+	 * The actor to wait for before taking the screenshot.
+	 * The test will check if this actor and all its components (especially Niagara systems)
+	 * are fully initialized before proceeding.
+	 * Only used when bWaitForActorReady is enabled.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Screenshot|Actor Readiness", meta = (EditCondition = "bWaitForActorReady", DisplayName = "Actor To Wait For"))
+	TSoftObjectPtr<AActor> ActorToWaitFor;
+
+	/**
+	 * Maximum time to wait for the actor to be ready (in seconds).
+	 * If the actor is not ready within this time, the test will proceed anyway
+	 * to avoid hanging indefinitely.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Screenshot|Actor Readiness", meta = (EditCondition = "bWaitForActorReady", ClampMin = "0.1", ClampMax = "30.0", UIMin = "0.5", UIMax = "10.0"))
+	float MaxActorWaitTime = 5.0f;
+
 protected:
 	// Override to set up CVars with explicit priority before base class setup
 	AVALANCHEFUNCTIONALTEST_API virtual void PrepareTest() override;
 
+	// Override to check if actor is ready before proceeding
+	AVALANCHEFUNCTIONALTEST_API virtual bool IsReady_Implementation() override;
+
 	// Override to register to both instance and static screenshot delegates for PIE support
 	AVALANCHEFUNCTIONALTEST_API virtual void RequestScreenshot() override;
 	AVALANCHEFUNCTIONALTEST_API virtual void OnScreenShotCaptured(int32 InSizeX, int32 InSizeY, const TArray<FColor>& InImageData) override;
+
+private:
+	/**
+	 * Checks if the specified actor is fully initialized and ready for screenshot.
+	 * Returns true if:
+	 * - Actor has completed BeginPlay
+	 * - All Niagara components are active and have valid system instances
+	 * - All primitive components are registered
+	 * - Niagara systems have had time to spawn particles (at least 0.1s age)
+	 */
+	bool IsActorFullyInitialized(AActor* Actor) const;
+
+	// Time when PrepareTest() was called, used to enforce MaxActorWaitTime
+	float ActorWaitStartTime = 0.0f;
 
 private:
 	/**

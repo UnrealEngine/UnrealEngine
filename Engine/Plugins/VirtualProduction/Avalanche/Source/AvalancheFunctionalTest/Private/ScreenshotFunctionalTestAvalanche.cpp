@@ -6,6 +6,9 @@
 #include "Engine/GameViewportClient.h"
 #include "Tests/AutomationCommon.h"
 #include "UnrealClient.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystemInstanceController.h"
+#include "Components/PrimitiveComponent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogScreenshotAvalanche, Log, All);
 
@@ -31,6 +34,9 @@ void AScreenshotFunctionalTestAvalanche::PrepareTest()
 	// Apply Avalanche-compatible CVar overrides BEFORE base class setup
 	// This prevents priority conflicts with Avalanche's custom viewport
 	ApplyAvalancheRenderingOverrides();
+
+	// Record start time for actor readiness timeout
+	ActorWaitStartTime = GetWorld()->GetTimeSeconds();
 
 	// Now call base class PrepareTest which sets up the entire screenshot test
 	Super::PrepareTest();
@@ -114,4 +120,137 @@ void AScreenshotFunctionalTestAvalanche::ApplyAvalancheRenderingOverrides()
 
 	// Ignore High-DPI settings
 	SecondaryScreenPercentageOverride.SetOverride(100.0f);
+}
+
+bool AScreenshotFunctionalTestAvalanche::IsReady_Implementation()
+{
+	// If actor readiness check is disabled, use base class behavior (fixed delay)
+	if (!bWaitForActorReady)
+	{
+		return Super::IsReady_Implementation();
+	}
+
+	// First check if base class timing requirements are met
+	if (!Super::IsReady_Implementation())
+	{
+		return false;
+	}
+
+	// Check if we've exceeded max wait time
+	const float CurrentTime = GetWorld()->GetTimeSeconds();
+	const float ElapsedWaitTime = CurrentTime - ActorWaitStartTime;
+
+	if (ElapsedWaitTime > MaxActorWaitTime)
+	{
+		UE_LOG(LogScreenshotAvalanche, Warning,
+			TEXT("Screenshot test '%s' timed out waiting for actor to be ready after %.2f seconds. Proceeding with screenshot anyway."),
+			*GetName(), ElapsedWaitTime);
+		return true; // Proceed anyway to avoid hanging
+	}
+
+	// Resolve the actor reference
+	AActor* Actor = ActorToWaitFor.Get();
+	if (!Actor)
+	{
+		// Try to load the actor if it's a soft reference that hasn't been resolved yet
+		Actor = ActorToWaitFor.LoadSynchronous();
+	}
+
+	if (!Actor)
+	{
+		UE_LOG(LogScreenshotAvalanche, Warning,
+			TEXT("Screenshot test '%s' has bWaitForActorReady enabled but ActorToWaitFor is not set or couldn't be resolved. Proceeding with screenshot."),
+			*GetName());
+		return true; // Proceed if actor is not set
+	}
+
+	// Check if the actor is fully initialized
+	if (!IsActorFullyInitialized(Actor))
+	{
+		UE_LOG(LogScreenshotAvalanche, Verbose,
+			TEXT("Screenshot test '%s' waiting for actor '%s' to be fully initialized (elapsed: %.2f / %.2f seconds)"),
+			*GetName(), *Actor->GetName(), ElapsedWaitTime, MaxActorWaitTime);
+		return false;
+	}
+
+	UE_LOG(LogScreenshotAvalanche, Log,
+		TEXT("Screenshot test '%s' confirmed actor '%s' is ready after %.2f seconds"),
+		*GetName(), *Actor->GetName(), ElapsedWaitTime);
+
+	return true;
+}
+
+bool AScreenshotFunctionalTestAvalanche::IsActorFullyInitialized(AActor* Actor) const
+{
+	if (!IsValid(Actor))
+	{
+		return true; // Skip invalid actors
+	}
+
+	// Check if actor has completed BeginPlay
+	if (!Actor->HasActorBegunPlay())
+	{
+		UE_LOG(LogScreenshotAvalanche, VeryVerbose,
+			TEXT("Actor '%s' has not completed BeginPlay yet"), *Actor->GetName());
+		return false;
+	}
+
+	// Check all Niagara components are initialized and active
+	TArray<UNiagaraComponent*> NiagaraComponents;
+	Actor->GetComponents<UNiagaraComponent>(NiagaraComponents);
+
+	for (UNiagaraComponent* NiagaraComp : NiagaraComponents)
+	{
+		if (!IsValid(NiagaraComp))
+		{
+			continue;
+		}
+
+		// Check if Niagara system is active
+		if (!NiagaraComp->IsActive())
+		{
+			UE_LOG(LogScreenshotAvalanche, VeryVerbose,
+				TEXT("Actor '%s': Niagara component '%s' is not active yet"),
+				*Actor->GetName(), *NiagaraComp->GetName());
+			return false;
+		}
+
+		// Check if system instance controller is valid
+		FNiagaraSystemInstanceControllerConstPtr SystemInstanceController = NiagaraComp->GetSystemInstanceController();
+		if (!SystemInstanceController.IsValid())
+		{
+			UE_LOG(LogScreenshotAvalanche, VeryVerbose,
+				TEXT("Actor '%s': Niagara component '%s' does not have a valid system instance controller yet"),
+				*Actor->GetName(), *NiagaraComp->GetName());
+			return false;
+		}
+
+		// Wait for system to have at least one tick to spawn particles
+		// Some systems might need a frame or two to initialize properly
+		const float SystemAge = SystemInstanceController->GetAge();
+		if (SystemAge < 0.1f)
+		{
+			UE_LOG(LogScreenshotAvalanche, VeryVerbose,
+				TEXT("Actor '%s': Niagara component '%s' system is too young (age: %.3f, waiting for at least 0.1s)"),
+				*Actor->GetName(), *NiagaraComp->GetName(), SystemAge);
+			return false;
+		}
+	}
+
+	// Check all primitive components are registered
+	TArray<UPrimitiveComponent*> PrimitiveComponents;
+	Actor->GetComponents<UPrimitiveComponent>(PrimitiveComponents);
+
+	for (UPrimitiveComponent* PrimComp : PrimitiveComponents)
+	{
+		if (IsValid(PrimComp) && !PrimComp->IsRegistered())
+		{
+			UE_LOG(LogScreenshotAvalanche, VeryVerbose,
+				TEXT("Actor '%s': Primitive component '%s' is not registered yet"),
+				*Actor->GetName(), *PrimComp->GetName());
+			return false;
+		}
+	}
+
+	return true;
 }

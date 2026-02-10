@@ -11,11 +11,33 @@ public class AvalancheFunctionalTest : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"Avalanche",
 				"Core",
 				"CoreUObject",
 				"Engine",
 				"FunctionalTesting",
+				"Niagara",
+				"RenderCore",
 			}
 		);
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Slate",
+				"SlateCore",
+			}
+		);
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"UnrealEd",
+					"LevelEditor",
+				}
+			);
+		}
 	}
 }
