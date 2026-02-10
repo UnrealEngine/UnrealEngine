@@ -163,7 +163,7 @@ namespace Nanite
 		uint32 CLASPoolAllocationSize = 0;
 		uint32 CLASPoolSize = 0;
 		uint32 CLASBufferAllocatedSize = 0;
-		uint32 MaxGPUPageIndex = 0;
+		bool bCLASBufferFull = false;
 
 		TRefCountPtr<FRDGPooledBuffer> BLASBuffer;
 		TRefCountPtr<FRDGPooledBuffer> BLASAllocatorBuffer;
@@ -171,6 +171,9 @@ namespace Nanite
 		TRefCountPtr<FRDGPooledBuffer> BLASDataBuffer;
 
 		uint32 BLASBufferAllocatedSize = 0;
+		bool bBLASBufferFull = false;
+
+		uint32 MaxGPUPageIndex = 0;
 		uint32 MaxRuntimeResourceId = 0;
 
 		struct FInstalledPage
@@ -185,13 +188,21 @@ namespace Nanite
 		struct FCLASReadbackData
 		{
 			FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
+			uint32 AllocationSize = 0;
+			uint32 PoolSize = 0;
 		};
 
 		TArray<FCLASReadbackData> CLASReadbackDatas;
 		uint32 CLASReadbackBuffersWriteIndex = 0;
 		uint32 CLASReadbackBuffersNumPending = 0;
 
-		TArray<FCLASReadbackData> BLASReadbackDatas;
+		struct FBLASReadbackData
+		{
+			FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
+			uint32 BufferSize = 0;
+		};
+
+		TArray<FBLASReadbackData> BLASReadbackDatas;
 		uint32 BLASReadbackBuffersWriteIndex = 0;
 		uint32 BLASReadbackBuffersNumPending = 0;
 
