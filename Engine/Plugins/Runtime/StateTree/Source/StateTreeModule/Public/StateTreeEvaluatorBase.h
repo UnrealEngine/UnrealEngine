@@ -41,8 +41,10 @@ struct FStateTreeEvaluatorBase : public FStateTreeNodeBase
 #if WITH_GAMEPLAY_DEBUGGER
 	UE_API virtual FString GetDebugInfo(const FStateTreeReadOnlyExecutionContext& Context) const;
 
-	UE_DEPRECATED(5.6, "Use the version with the FStateTreeReadOnlyExecutionContext.")
-	UE_API virtual void AppendDebugInfoString(FString& DebugString, const FStateTreeExecutionContext& Context) const;
+	UE_DEPRECATED(5.8, "Use the version with the FStateTreeReadOnlyExecutionContext.")
+	virtual void AppendDebugInfoString(FString& DebugString, const FStateTreeExecutionContext& Context) const final
+	{
+	}
 #endif // WITH_GAMEPLAY_DEBUGGER
 };
 

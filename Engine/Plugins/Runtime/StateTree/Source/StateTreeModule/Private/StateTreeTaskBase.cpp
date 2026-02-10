@@ -15,11 +15,5 @@ FString FStateTreeTaskBase::GetDebugInfo(const FStateTreeReadOnlyExecutionContex
 	Builder << TEXT("]\n");
 	return Builder.ToString();
 }
-
-//Deprecated
-void FStateTreeTaskBase::AppendDebugInfoString(FString& DebugString, const FStateTreeExecutionContext& Context) const
-{
-	DebugString += FString::Printf(TEXT("[%s]\n"), *Name.ToString());
-}
-#endif
+#endif // WITH_GAMEPLAY_DEBUGGER
 
