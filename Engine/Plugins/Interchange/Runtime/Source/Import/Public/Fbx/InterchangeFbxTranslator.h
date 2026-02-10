@@ -19,7 +19,7 @@
 
 #include "InterchangeFbxTranslator.generated.h"
 
-/* Fbx translator class support import of texture, material, static mesh, skeletal mesh, */
+/* FBX Translator class support import of texture, material, static mesh, skeletal mesh, */
 
 UENUM(BlueprintType)
 enum class EInterchangeCoordinateSystemPolicy : uint8
@@ -36,31 +36,31 @@ class UInterchangeFbxTranslatorSettings : public UInterchangeTranslatorSettings
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Transient, Category = "Fbx Translator", meta = (EditCondition = "bUsingLUFCoordinateSystem", EditConditionHides, ToolTip = "Select strategy to map FBX coordinates system to UE coordinates system"))
+	UPROPERTY(EditAnywhere, Transient, Category = "FBX Translator", meta = (EditCondition = "bUsingLUFCoordinateSystem", EditConditionHides, ToolTip = "Select strategy to map FBX coordinates system to UE coordinates system"))
 	EInterchangeCoordinateSystemPolicy CoordinateSystemPolicy = EInterchangeCoordinateSystemPolicy::MatchUpForwardAxes;
 
 	/** Whether to convert FBX scene axis system to Unreal axis system. */
-	UPROPERTY(EditAnywhere, Category = "Fbx Translator", meta = (EditCondition = "!bUsingLUFCoordinateSystem", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "FBX Translator", meta = (EditCondition = "!bUsingLUFCoordinateSystem", EditConditionHides))
 	bool bConvertScene = true;
 
 	/** Whether to force the front axis to be align with X instead of -Y default. */
-	UPROPERTY(EditAnywhere, Category = "Fbx Translator", meta = (EditCondition = "bConvertScene && !bUsingLUFCoordinateSystem", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "FBX Translator", meta = (EditCondition = "bConvertScene && !bUsingLUFCoordinateSystem", EditConditionHides))
 	bool bForceFrontXAxis = false;
 
 	/** Whether to convert the scene from FBX unit to UE unit (centimeter). */
-	UPROPERTY(EditAnywhere, Category = "Fbx Translator")
+	UPROPERTY(EditAnywhere, Category = "FBX Translator")
 	bool bConvertSceneUnit = true;
 
 	/** Whether to keep the name space from FBX name. */
-	UPROPERTY(EditAnywhere, Category = "Fbx Translator")
+	UPROPERTY(EditAnywhere, Category = "FBX Translator")
 	bool bKeepFbxNamespace = false;
 
 	/** Whether to first consider Fbx Clusters instead of FbxPoses for Bind Pose Calculations. */
-	UPROPERTY(EditAnywhere, Category = "Fbx Translator")
+	UPROPERTY(EditAnywhere, Category = "FBX Translator")
 	bool bConsiderClusterBeforePoseForMeshBindPose = false;
 
 	/** Whether to use the uFBX parser. */
-	UPROPERTY(EditAnywhere, Category = "Fbx Translator", meta = (EditCondition = "bDisplayUfbxParser", EditConditionHides, DisplayName="Use ufbx translator (Experimental)", Tooltip = "If enabled, the ufbx SDK is used instead of the FBX SDK. This feature is experimental"))
+	UPROPERTY(EditAnywhere, Category = "FBX Translator", meta = (EditCondition = "bDisplayUfbxParser", EditConditionHides, DisplayName="Use uFBX Translator (Experimental)", Tooltip = "If enabled, the ufbx SDK is used instead of the FBX SDK. This feature is experimental"))
 	bool bUseUfbxParser = false;
 
 	/* Use to enable or not the UEFN UI */
