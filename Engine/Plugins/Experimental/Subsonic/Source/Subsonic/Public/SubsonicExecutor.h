@@ -44,7 +44,7 @@ namespace UE::Subsonic
 	public:
 		FSubsonicExecutor(FSubsonicExecutor&&);
 		FSubsonicExecutor& operator=(const FSubsonicExecutor& InOther) = delete;
-		virtual ~FSubsonicExecutor();
+		~FSubsonicExecutor();
 
 		UE_API FSubsonicExecutor& operator=(FSubsonicExecutor&& InOther);
 
