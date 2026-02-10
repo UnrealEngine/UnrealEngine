@@ -926,14 +926,32 @@ void FHierarchicalLODBuilder::BuildMeshesForLODActors(bool bForceAll)
 
 							FMeshDescription* SMDesc = StaticMesh->GetMeshDescription(0);
 
-							if (LODLevelSettings.SimplificationMethod != EHierarchicalSimplificationMethod::Merge || LODLevelSettings.MergeSetting.bPivotPointAtZero)
+							if (LODLevelSettings.SimplificationMethod != EHierarchicalSimplificationMethod::Merge)
 							{
 								LODActor->SetActorTransform(FTransform::Identity);
 								FStaticMeshOperations::ApplyTransform(*SMDesc, TransformInv);
 							}
 							else
 							{
-								FStaticMeshOperations::ApplyTransform(*SMDesc, FTransform(TransformInv.GetRotation()));
+								switch (LODLevelSettings.MergeSetting.PivotType)
+								{
+								case EMeshMergePivotType::WorldOrigin:
+									LODActor->SetActorTransform(FTransform::Identity);
+									FStaticMeshOperations::ApplyTransform(*SMDesc, TransformInv);
+									break;
+
+								case EMeshMergePivotType::Custom:
+									LODActor->SetActorTransform(FTransform(LODLevelSettings.MergeSetting.CustomPivotLocation));
+									FStaticMeshOperations::ApplyTransform(*SMDesc, TransformInv);
+									break;
+
+								case EMeshMergePivotType::Automatic:
+									FStaticMeshOperations::ApplyTransform(*SMDesc, FTransform(TransformInv.GetRotation()));
+									break;
+
+								default:
+									checkNoEntry();
+								}
 							}
 
 							StaticMesh->CommitMeshDescription(0);

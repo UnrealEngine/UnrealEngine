@@ -2183,7 +2183,23 @@ void FMeshMergeUtilities::MergeComponentsToStaticMesh(const TArray<UPrimitiveCom
 			if (bFirstMesh)
 			{
 				// Mesh component pivot point
-				MergedAssetPivot = InSettings.bPivotPointAtZero ? FVector::ZeroVector : MeshComponent->GetComponentTransform().GetLocation();
+				switch (InSettings.PivotType)
+				{
+				case EMeshMergePivotType::WorldOrigin:
+					MergedAssetPivot = FVector::ZeroVector;
+					break;
+
+				case EMeshMergePivotType::Automatic:
+					MergedAssetPivot = MeshComponent->GetComponentTransform().GetLocation();
+					break;
+
+				case EMeshMergePivotType::Custom:
+					MergedAssetPivot = InSettings.CustomPivotLocation;
+					break;
+
+				default:
+					checkNoEntry();
+				}
 
 				// Source mesh asset package name
 				MergedAssetPackageName = MeshComponent->GetStaticMesh()->GetOutermost()->GetName();

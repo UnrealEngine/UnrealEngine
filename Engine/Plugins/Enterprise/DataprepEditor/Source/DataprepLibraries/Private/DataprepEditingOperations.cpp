@@ -244,7 +244,7 @@ bool UDataprepMergeActorsOperation::MergeStaticMeshActors(UWorld* World, const T
 	const IMeshMergeUtilities& MeshUtilities = FModuleManager::Get().LoadModuleChecked<IMeshMergeModule>("MeshMergeUtilities").GetUtilities();
 
 	FMeshMergingSettings MergeSettings;
-	MergeSettings.bPivotPointAtZero = bPivotPointAtZero;
+	MergeSettings.PivotType = bPivotPointAtZero ? EMeshMergePivotType::WorldOrigin : EMeshMergePivotType::Automatic;
 
 	TArray<UObject*> CreatedAssets;
 	const float ScreenAreaSize = TNumericLimits<float>::Max();
