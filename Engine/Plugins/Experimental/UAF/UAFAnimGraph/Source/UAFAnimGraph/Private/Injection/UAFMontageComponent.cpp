@@ -246,23 +246,19 @@ void FUAFMontageComponent::OnBindToInstance()
 
 FRigUnit_IsSlotActive_Execute()
 {
+	Result = false;
 	if (SlotNodeName == NAME_None)
 	{
-		Result = false;
 		UAF_RIGUNIT_LOG(Warning, TEXT("[%s] is not a valid slot name."), *SlotNodeName.ToString());
 		return;
 	}
 	
 	FUAFAssetInstance& Instance = ExecuteContext.GetContextData<FUAFAssetContextData>().GetInstance();
-	const FUAFMontageComponent* MontageComponent = Instance.TryGetComponent<FUAFMontageComponent>();
+	FAnimNextModuleInstance* RootInstance = Instance.GetRootInstance();
+	const FUAFMontageComponent* MontageComponent = RootInstance ? RootInstance->TryGetComponent<FUAFMontageComponent>() : nullptr;
 	if (MontageComponent)
 	{
 		Result = MontageComponent->IsSlotActive(SlotNodeName);
-	}
-	else
-	{
-		Result = false;
-		UAF_RIGUNIT_LOG(Warning, TEXT("Could not check if slot [%s] is active, montages are not setup in this system."), *SlotNodeName.ToString());
 	}
 }
 
