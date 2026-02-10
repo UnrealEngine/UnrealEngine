@@ -36,6 +36,12 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
+		// Only compile for desktop-class "PC" shader platforms (filters out mobile and console).
+		if (!IsPCPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return Parameters.VertexFactoryType == FindVertexFactoryType(TEXT("FLocalVertexFactory"));
 	}
 };
@@ -56,6 +62,12 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
+		// Only compile for desktop-class "PC" shader platforms (filters out mobile and console).
+		if (!IsPCPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return Parameters.VertexFactoryType == FindVertexFactoryType(TEXT("FLocalVertexFactory"));
 	}
 };

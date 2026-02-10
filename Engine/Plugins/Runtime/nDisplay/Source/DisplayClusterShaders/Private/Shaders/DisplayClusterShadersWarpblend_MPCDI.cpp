@@ -124,6 +124,12 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// Only compile for desktop-class "PC" shader platforms (filters out mobile and console).
+		if (!IsPCPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return MpcdiShaderPermutation::ShouldCompileCommonVSPermutation(Parameters, FPermutationDomain(Parameters.PermutationId));
 	}
 };
@@ -141,6 +147,12 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// Only compile for desktop-class "PC" shader platforms (filters out mobile and console).
+		if (!IsPCPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return MpcdiShaderPermutation::ShouldCompileCommonPSPermutation(Parameters, FPermutationDomain(Parameters.PermutationId));
 	}
 };
@@ -156,6 +168,12 @@ public:
 	using FParameters = FMpcdiPixelShaderParameters;
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		// Only compile for desktop-class "PC" shader platforms (filters out mobile and console).
+		if (!IsPCPlatform(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return true;
 	}
 };

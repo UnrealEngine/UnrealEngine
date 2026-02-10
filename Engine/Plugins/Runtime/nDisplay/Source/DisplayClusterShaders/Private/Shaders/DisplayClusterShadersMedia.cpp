@@ -36,6 +36,12 @@ namespace UE::DisplayClusterShaders::Private
 
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters)
 		{
+			// Only compile for desktop-class "PC" shader platforms (filters out mobile and console).
+			if (!IsPCPlatform(InParameters.Platform))
+			{
+				return false;
+			}
+
 			return true;
 		}
 
@@ -69,6 +75,13 @@ namespace UE::DisplayClusterShaders::Private
 
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters)
 		{
+			// Only compile for desktop-class "PC" shader platforms (filters out mobile and console).
+			if (!IsPCPlatform(InParameters.Platform))
+			{
+				return false;
+			}
+
+
 			return true;
 		}
 
