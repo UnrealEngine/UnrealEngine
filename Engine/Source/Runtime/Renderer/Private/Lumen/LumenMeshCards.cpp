@@ -1419,7 +1419,7 @@ FVector3f FLumenCard::RotateLocalToCard(const FVector3f& LocalPosition) const
 	InvAxes[LocalOBBAxisY / 2u] = 2u + (LocalOBBAxisY & 0x1);
 	InvAxes[LocalOBBAxisZ / 2u] = 4u + (LocalOBBAxisZ & 0x1);
 
-	const FVector3f CardPosition = ShuffleAxes(InvAxes[0], InvAxes[1], InvAxes[2], LocalPosition);
+	const FVector3f CardPosition = ShuffleAxes(InvAxes[0], InvAxes[1], InvAxes[2], LocalPosition); //-V614
 	check(GetLocalOBB().RotateLocalToCard(LocalPosition) == CardPosition);
 	return CardPosition;
 }
@@ -1431,7 +1431,7 @@ FVector3f FLumenCard::RotateLocalToCardNoFlip(const FVector3f& LocalPosition) co
 	InvAxes[LocalOBBAxisY / 2u] = 2u;
 	InvAxes[LocalOBBAxisZ / 2u] = 4u;
 
-	const FVector3f CardPosition = ShuffleAxesNoFlip(InvAxes[0], InvAxes[1], InvAxes[2], LocalPosition);
+	const FVector3f CardPosition = ShuffleAxesNoFlip(InvAxes[0], InvAxes[1], InvAxes[2], LocalPosition); //-V614
 	check(GetLocalOBB().RotateLocalToCard(LocalPosition).GetAbs() == CardPosition.GetAbs());
 	return CardPosition;
 }
