@@ -48,6 +48,8 @@ int _Result;
 
 - (void)runTestsThread:(id)Arg
 {
+	FTaskTagScope Scope(ETaskTag::EGameThread);
+	
 	_Result = RunTests(Argc, Argv);
 	
 	CFRunLoopStop(CFRunLoopGetMain());
