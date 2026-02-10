@@ -541,6 +541,7 @@ bool FContrastAdaptiveImageGenerator::IsEnabled() const
 bool FContrastAdaptiveImageGenerator::IsSupportedByView(const FSceneView& View) const
 {
 	// See also the requirments under FVariableRateShadingImageManager::IsVRSCompatibleWithView
+	// :todo-cf: Revise this to account for fractional vs. palette format if CAS support is extended to mobile
 	return !IsMobilePlatform(View.GetShaderPlatform());
 }
 
