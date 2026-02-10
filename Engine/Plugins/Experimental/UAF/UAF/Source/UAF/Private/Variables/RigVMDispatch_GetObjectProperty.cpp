@@ -97,7 +97,14 @@ void FRigVMDispatch_GetObjectProperty::Execute(FRigVMExtendedExecuteContext& InC
 
 	const FProperty* TargetProperty = Handles[2].GetResolvedProperty();
 	checkSlow(TargetProperty);
-	checkSlow(TargetProperty->GetClass() == SourceProperty->GetClass());
+
+	if (!ensureMsgf(TargetProperty->GetClass() == SourceProperty->GetClass(), TEXT("FRigVMDispatch_GetObjectProperty::Execute - Type mismatch: %s, %s")
+		, *TargetProperty->GetClass()->GetFName().ToString()
+		, *SourceProperty->GetClass()->GetFName().ToString()))
+	{
+		return;
+	}
+
 	uint8* TargetAddress = Handles[2].GetOutputData();
 	checkSlow(TargetAddress);
 

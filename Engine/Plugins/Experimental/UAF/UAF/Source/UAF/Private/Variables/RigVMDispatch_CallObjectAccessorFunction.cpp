@@ -105,7 +105,14 @@ void FRigVMDispatch_CallObjectAccessorFunctionNative::Execute(FRigVMExtendedExec
 
 	const FProperty* TargetProperty = Handles[2].GetResolvedProperty();
 	checkSlow(TargetProperty);
-	check(TargetProperty->GetClass() == ReturnValueProperty->GetClass());
+
+	if (!ensureMsgf(TargetProperty->GetClass() == ReturnValueProperty->GetClass(), TEXT("FRigVMDispatch_CallObjectAccessorFunctionNative::Execute - Type mismatch: %s, %s")
+		, *TargetProperty->GetClass()->GetFName().ToString()
+		, *ReturnValueProperty->GetClass()->GetFName().ToString()))
+	{
+		return;
+	}
+
 	uint8* TargetAddress = Handles[2].GetOutputData();
 	checkSlow(TargetAddress);
 
@@ -142,7 +149,14 @@ void FRigVMDispatch_CallObjectAccessorFunctionScript::Execute(FRigVMExtendedExec
 
 	const FProperty* TargetProperty = Handles[2].GetResolvedProperty();
 	checkSlow(TargetProperty);
-	check(TargetProperty->GetClass() == ReturnValueProperty->GetClass());
+
+	if (!ensureMsgf(TargetProperty->GetClass() == ReturnValueProperty->GetClass(), TEXT("FRigVMDispatch_CallObjectAccessorFunctionScript::Execute - Type mismatch: %s, %s")
+		, *TargetProperty->GetClass()->GetFName().ToString()
+		, *ReturnValueProperty->GetClass()->GetFName().ToString()))
+	{
+		return;
+	}
+
 	uint8* TargetAddress = Handles[2].GetOutputData();
 	checkSlow(TargetAddress);
 
