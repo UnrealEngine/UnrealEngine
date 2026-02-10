@@ -149,6 +149,9 @@ private:
 	/** Tries to apply wear state to the given items. Returns true if collection was updated, false otherwise */
 	bool ApplyWearRequest(const TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>>& Items, EWearRequest WearRequest);
 
+	/** Updates character model settings */
+	void UpdateAdditionalCharacterSettings(const FName& SlotName, TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, bool bUnwear = false);
+
 	/** Builds and assembles the collection */
 	void BuildCollection();
 

@@ -35,6 +35,7 @@
 #include "MetaHumanCharacterEditorModule.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
 #include "MetaHumanCharacterInstance.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "MetaHumanCollectionPipeline.h"
@@ -1278,6 +1279,8 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 						TryPrepareItem(Item);
 						Instance->SetSingleSlotSelection(SlotName, Item->PaletteItemKey);
 						bCollectionUpdated = true;
+						// Update aditional settings
+						UpdateAdditionalCharacterSettings(SlotName, Item);
 						RECORD_WARDROBE_ITEM_WORN_EVENT();
 						break;
 					}
@@ -1297,6 +1300,7 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 							{
 								Instance->SetSingleSlotSelection(SlotName, FMetaHumanPaletteItemKey());
 								bCollectionUpdated = true;
+								UpdateAdditionalCharacterSettings(SlotName, nullptr, /*bUnwear=*/true);
 								break;
 							}
 						}
@@ -1313,7 +1317,12 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 						{
 							TryPrepareItem(Item);
 							Instance->SetSingleSlotSelection(SlotName, Item->PaletteItemKey);
+							UpdateAdditionalCharacterSettings(SlotName, Item);
 							RECORD_WARDROBE_ITEM_WORN_EVENT();
+						}
+						else
+						{
+							UpdateAdditionalCharacterSettings(SlotName, nullptr, /*bUnwear=*/true);
 						}
 
 						bCollectionUpdated = true;
@@ -1333,6 +1342,47 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 	BuildCollection();
 
 	return true;
+}
+
+void SMetaHumanCharacterEditorWardrobeToolView::UpdateAdditionalCharacterSettings(const FName& SlotName, TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, bool bUnwear)
+{
+	if (SlotName == "Eyelashes")
+	{
+		UMetaHumanCharacterEditorWardrobeTool* WardrobeTool = Cast<UMetaHumanCharacterEditorWardrobeTool>(Tool);
+		UMetaHumanCharacter* Character = WardrobeTool ? UE::ToolTarget::GetTargetMetaHumanCharacter(WardrobeTool->GetTarget()) : nullptr;
+		if (!Character)
+		{
+			return;
+		}
+
+		if (!bUnwear)
+		{
+			if (!Item.IsValid())
+			{
+				return;
+			}
+
+			const UMetaHumanCharacterEditorWardrobeSettings* WardrobeSettings = GetDefault<UMetaHumanCharacterEditorWardrobeSettings>();
+			for (const TPair<EMetaHumanCharacterEyelashesType, FSoftObjectPath>& EyelashesItem : WardrobeSettings->EyelashesTypeToAssetPath)
+			{
+				if (Item->AssetData.GetSoftObjectPath() == EyelashesItem.Value)
+				{
+					UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+					Character->HeadModelSettings.Eyelashes.bEnableGrooms = true;
+					Character->HeadModelSettings.Eyelashes.Type = EyelashesItem.Key;
+					Subsystem->ApplyHeadModelSettings(Character, Character->HeadModelSettings);
+					break;
+				}
+			}
+		}
+		else
+		{
+			UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+			Character->HeadModelSettings.Eyelashes.bEnableGrooms = false;
+			Character->HeadModelSettings.Eyelashes.Type = EMetaHumanCharacterEyelashesType::None;
+			Subsystem->ApplyHeadModelSettings(Character, Character->HeadModelSettings);
+		}
+	}
 }
 
 void SMetaHumanCharacterEditorWardrobeToolView::BuildCollection()
