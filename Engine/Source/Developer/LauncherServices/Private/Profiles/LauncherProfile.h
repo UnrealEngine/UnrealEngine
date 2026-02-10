@@ -1676,8 +1676,6 @@ public:
 		UATCommandValidation.Reset();
 		FirstBuildCookRun = CreateBuildCookRunInternal(TEXT("FirstBuildCookRun"), TEXT(""));
 		AddUATCommandInternal(FirstBuildCookRun.ToSharedRef());
-		FirstBuildCookRun->SetDeployedDeviceGroup(LauncherProfileManager->AddNewDeviceGroup());
-
 
 		RefreshValidBuildTargets();
 		Validate();

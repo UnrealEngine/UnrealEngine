@@ -114,6 +114,7 @@ namespace ProjectLauncher
 		DeviceProxyManager->OnProxyRemoved().RemoveAll(this);
 
 		SaveConfig();
+		ProfileManager->SaveSettings();
 
 		ShutdownLaunchExtensions();
 	}

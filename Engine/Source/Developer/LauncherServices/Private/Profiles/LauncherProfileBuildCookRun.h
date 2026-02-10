@@ -114,7 +114,7 @@ public:
 	 *
 	 * @return The device group identifier, or an invalid GUID if no group was set or deployment is disabled.
 	 */
-	const FGuid& GetDeployedDeviceGroupId( ) const
+	virtual const FGuid& GetDeployedDeviceGroupId( ) const override
 	{
 		return DeployedDeviceGroupId;
 	}

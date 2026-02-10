@@ -4,6 +4,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/ConfigContext.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Launcher/LauncherProjectPath.h"
@@ -56,6 +57,8 @@ LAUNCHERSERVICES_API bool HasPromotedTarget(const TCHAR* BaseDir, const TCHAR* T
 
 FLauncherProfileManager::FLauncherProfileManager()
 {
+	ConfigFileName = FPaths::EngineSavedDir() / TEXT("Config") / TEXT("ProjectLauncher") / TEXT("UserSettings.ini");
+	FConfigContext::ReadSingleIntoGConfig().Load(*ConfigFileName);
 }
 
 /* ILauncherProfileManager interface
@@ -304,6 +307,16 @@ ILauncherProfilePtr FLauncherProfileManager::LoadJSONProfile(FString ProfileFile
 
 	if (Profile->Load(*(Object.Get())))
 	{
+		for (const ILauncherProfileBuildCookRunRef& BuildCookRun : Profile->GetBuildCookRunCommands())
+		{
+			ILauncherDeviceGroupPtr DeviceGroup = GetDeviceGroup(BuildCookRun->GetDeployedDeviceGroupId());
+			if (!DeviceGroup.IsValid())
+			{
+				DeviceGroup = AddNewDeviceGroup();
+			}
+			BuildCookRun->SetDeployedDeviceGroup(DeviceGroup);
+		}
+
 		return MakeShareable(Profile);
 	}
 
@@ -435,7 +448,7 @@ const TArray<ILauncherProfileWizardPtr>& FLauncherProfileManager::GetProfileWiza
 
 void FLauncherProfileManager::SaveSettings( )
 {
-	SaveDeviceGroups();
+	SaveDeviceGroups(true);
 	SaveSimpleProfiles();
 	SaveProfiles();
 }
@@ -509,16 +522,26 @@ void FLauncherProfileManager::LoadDeviceGroups( )
 {
 	if (GConfig != nullptr)
 	{
-		const FConfigSection* LoadedDeviceGroups = GConfig->GetSection(TEXT("Launcher.DeviceGroups"), false, GEngineIni);
-
-		if (LoadedDeviceGroups != nullptr)
+		for (int Pass = 0; Pass < 2; Pass++)
 		{
-			// parse the configuration file entries into device groups
-			for (FConfigSection::TConstIterator It(*LoadedDeviceGroups); It; ++It)
+			const FConfigSection* LoadedDeviceGroups = (Pass == 0)
+				? GConfig->GetSection(TEXT("Launcher.DeviceGroups"), false, GEngineIni)     // legacy location (differs per-project & per-program)
+				: GConfig->GetSection(TEXT("Launcher.DeviceGroups"), false, ConfigFileName) // new location (common)
+			;
+
+			if (LoadedDeviceGroups != nullptr)
 			{
-				if (It.Key() == TEXT("DeviceGroup"))
+				// parse the configuration file entries into device groups
+				for (FConfigSection::TConstIterator It(*LoadedDeviceGroups); It; ++It)
 				{
-					DeviceGroups.Add(ParseDeviceGroup(It.Value().GetValue()));
+					if (It.Key() == TEXT("DeviceGroup"))
+					{
+						ILauncherDeviceGroupPtr DeviceGroup = ParseDeviceGroup(It.Value().GetValue());
+						if (DeviceGroup.IsValid())
+						{
+							DeviceGroups.Add(DeviceGroup);
+						}
+					}
 				}
 			}
 		}
@@ -642,7 +665,7 @@ ILauncherDeviceGroupPtr FLauncherProfileManager::ParseDeviceGroup( const FString
 		Result = MakeShareable(new FLauncherDeviceGroup(GroupId, GroupName));
 
 		TArray<FString> DeviceList;
-		DevicesString.ParseIntoArray(DeviceList, TEXT(", "), false);
+		DevicesString.ParseIntoArray(DeviceList, TEXT(", "), true);
 
 		for (int32 Index = 0; Index < DeviceList.Num(); ++Index)
 		{
@@ -654,18 +677,38 @@ ILauncherDeviceGroupPtr FLauncherProfileManager::ParseDeviceGroup( const FString
 }
 
 
-void FLauncherProfileManager::SaveDeviceGroups( )
+void FLauncherProfileManager::SaveDeviceGroups( bool bTrimUnused )
 {
 	if (GConfig != nullptr)
 	{
-		GConfig->EmptySection(TEXT("Launcher.DeviceGroups"), GEngineIni);
+		TSet<FGuid> ActiveDeviceGroupIds;
+		for ( const ILauncherProfilePtr& LauncherProfile : SavedProfiles )
+		{
+			for (const ILauncherProfileBuildCookRunRef& BuildCookRun : LauncherProfile->GetBuildCookRunCommands())
+			{
+				const ILauncherDeviceGroupPtr& Group = BuildCookRun->GetDeployedDeviceGroup(false);
+				if (Group.IsValid())
+				{
+					ActiveDeviceGroupIds.Add( Group->GetId() );
+				}
+			}
+		}
+
+
+		GConfig->EmptySection(TEXT("Launcher.DeviceGroups"), ConfigFileName);
 
 		TArray<FString> DeviceGroupStrings;
+
 
 		// create a string representation of all groups and their devices
 		for (int32 GroupIndex = 0; GroupIndex < DeviceGroups.Num(); ++GroupIndex)
 		{
 			const ILauncherDeviceGroupPtr& Group = DeviceGroups[GroupIndex];
+			if (bTrimUnused && !ActiveDeviceGroupIds.Contains(Group->GetId()))
+			{
+				continue; // trim out unused groups when saving
+			}
+
 			const TArray<FString>& Devices = Group->GetDeviceIDs();
 
 			FString DeviceListString;
@@ -686,8 +729,8 @@ void FLauncherProfileManager::SaveDeviceGroups( )
 		}
 
 		// save configuration
-		GConfig->SetArray(TEXT("Launcher.DeviceGroups"), TEXT("DeviceGroup"), DeviceGroupStrings, GEngineIni);
-		GConfig->Flush(false, GEngineIni);
+		GConfig->SetArray(TEXT("Launcher.DeviceGroups"), TEXT("DeviceGroup"), DeviceGroupStrings, ConfigFileName);
+		GConfig->Flush(false, ConfigFileName);
 	}
 }
 

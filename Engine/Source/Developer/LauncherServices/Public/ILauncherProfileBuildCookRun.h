@@ -318,6 +318,17 @@ public:
 	/** Sets all profile settings to their defaults. */
 	virtual void SetDefaults( ) = 0;
 
+	/**
+	 * Gets the identifier of the device group to deploy to.
+	 *
+	 * This method is used internally by the profile manager to read the device group identifier after
+	 * loading this profile from a file. The profile manager will use this identifier to locate the
+	 * actual device group to deploy to.
+	 *
+	 * @return The device group identifier, or an invalid GUID if no group was set or deployment is disabled.
+	 */
+	virtual const FGuid& GetDeployedDeviceGroupId() const = 0;
+
 public:
 
 	/**

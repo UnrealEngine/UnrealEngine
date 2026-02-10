@@ -104,7 +104,7 @@ public:
 
 	virtual void RemoveDeviceGroup( const ILauncherDeviceGroupRef& DeviceGroup ) override;
 
-	virtual void SaveDeviceGroups() override;
+	virtual void SaveDeviceGroups( bool bTrimUnused = false ) override;
 
 	virtual void RemoveSimpleProfile(const ILauncherSimpleProfileRef& SimpleProfile) override;
 
@@ -211,6 +211,9 @@ private:
 	
 	// Holds all registered profile wizards
 	TArray<ILauncherProfileWizardPtr> ProfileWizards;
+
+	// Holds the config file name to save to
+	FString ConfigFileName;
 
 private:
 
