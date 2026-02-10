@@ -424,6 +424,9 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 		TSharedPtr<SWindow> RootWindowPtr = GetParentWindow();
 		if (!RootWindowPtr.IsValid())
 		{
+			constexpr float MinWidthToAvoidOverlap = 900.f;
+			constexpr float MinHeightToAvoidOverlap = 640.f;
+
 			TSharedRef<SWindow> RootWindow = SNew(SWindow)
 				.AutoCenter(WindowConfig.CenterRules)
 				.Title(WindowConfig.WindowTitle)
@@ -437,7 +440,9 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 				// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
 				.SupportsTransparency(EWindowTransparency::PerPixel)
 #endif
-				.SupportsMinimize(WindowConfig.bSupportsMinimize);
+				.SupportsMinimize(WindowConfig.bSupportsMinimize)
+				.MinWidth(MinWidthToAvoidOverlap)
+				.MinHeight(MinHeightToAvoidOverlap);
 
 			// Avoid using the is initially maximized argument when creating the window so that the code below can change the window without this initial value taking over taking the changes when the window is first shown.
 			if (DefaultWindowLocation.InitiallyMaximized)

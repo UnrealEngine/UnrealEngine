@@ -848,12 +848,17 @@ TSharedRef<SWindow> FMainFrameActionCallbacks::CreateProjectBrowserWindow(bool b
 		Title = LOCTEXT("NewProjectWindowHeader", "New Project");
 	}
 
+	constexpr float MinWidthToAvoidOverlap = 900.f;
+	constexpr float MinHeightToAvoidOverlap = 640.f;
+
 	return SNew(SWindow)
 		.Title(Title)
 		.ClientSize(FMainFrameModule::GetProjectBrowserWindowSize())
 		.SizingRule(ESizingRule::UserSized)
 		.SupportsMinimize(false)
-		.SupportsMaximize(false);
+		.SupportsMaximize(false)
+		.MinWidth(MinWidthToAvoidOverlap)
+		.MinHeight(MinHeightToAvoidOverlap);
 }
 
 
