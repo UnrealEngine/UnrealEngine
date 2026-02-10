@@ -12,6 +12,7 @@ struct FAssetData;
 struct ITakeRecorderSourceTreeItem;
 
 class SScrollBox;
+class SSearchBox;
 class ULevelSequence;
 class IDetailsView;
 class UTakeRecorderSource;
@@ -89,6 +90,12 @@ private:
 	
 	void OnSourcesSelectionChanged(TSharedPtr<ITakeRecorderSourceTreeItem>, ESelectInfo::Type);
 	/**
+	 * When the search text changes, propagate to all details views.
+	 */
+	void OnSearchTextChanged(const FText& InFilterText);
+	void OnSearchTextCommitted(const FText& InFilterText, ETextCommit::Type CommitType);
+
+	/**
 	 * When a details box has a property changed.
 	 */
 	void OnDetailsPropertiesChanged(const FPropertyChangedEvent& InEvent);
@@ -103,7 +110,9 @@ private:
 	TWeakObjectPtr<ULevelSequence> CachedLevelSequence;
 
 	TSharedPtr<STakeRecorderSources> SourcesWidget;
+	TSharedPtr<SSearchBox> SearchBox;
 	TSharedPtr<SScrollBox> DetailsBox;
+	FText CurrentSearchText;
 	TMap<FObjectKey, TSharedPtr<IDetailsView>> ClassToDetailsView;
 
 	TArray<TWeakObjectPtr<>> ExternalSettingsObjects;
