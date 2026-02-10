@@ -1268,6 +1268,10 @@ void FVulkanDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLi
 		RHICmdList.EnqueueLambda(TEXT("RHIEndDrawingViewport"), [ViewportRHI, PresentArgs](FRHICommandListImmediate& ExecutingCmdList)
 		{
 			LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanMisc);
+
+			// Not all platforms have control on the Present Counter, correlate the information FrameCounter -> PresentCounter before Presenting the frame
+			RHIFrameInfoSetPresentCounter(PresentArgs.FrameCounter, GRHIPresentCounter);
+
 			FVulkanViewport* Viewport = ResourceCast(ViewportRHI);
 
 			FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(ExecutingCmdList);

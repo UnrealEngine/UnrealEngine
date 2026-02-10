@@ -714,6 +714,8 @@ bool FD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, const F
 		<< End_Rendering.FrameCounter(InPresentArgs.FrameCounter);
 #endif // CPUPROFILERTRACE_ENABLED
 
+	TRACE_BOOKMARK(TEXT("Present P:%" UINT64_FMT " F:%" UINT64_FMT), GRHIPresentCounter, InPresentArgs.FrameCounter)
+
 	check(ContextBase.GetParentAdapter() == GetParentAdapter());
 
 	const bool bCustomPresent = IsValidRef(CustomPresent);
@@ -905,6 +907,9 @@ void FD3D12DynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLis
 		RHICmdList.EnqueueLambda(TEXT("RHIEndDrawingViewport"), [this, ViewportRHI, PresentArgs](FRHICommandListImmediate& ExecutingCmdList)
 		{
 			FD3D12CommandContextBase& Context = FD3D12CommandContextBase::Get(ExecutingCmdList);
+
+			// Not all platforms have control on the Present Counter, correlate the information FrameCounter -> PresentCounter before Presenting the frame
+			RHIFrameInfoSetPresentCounter(PresentArgs.FrameCounter, GRHIPresentCounter);
 
 			FD3D12Viewport* Viewport = FD3D12DynamicRHI::ResourceCast(ViewportRHI);
 			SCOPE_CYCLE_COUNTER(STAT_D3D12PresentTime);

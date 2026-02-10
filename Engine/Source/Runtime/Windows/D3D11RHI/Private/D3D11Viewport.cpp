@@ -791,6 +791,9 @@ void FD3D11DynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLis
 		FD3D11Viewport* Viewport = ResourceCast(ViewportRHI);
 
 		SCOPE_CYCLE_COUNTER(STAT_D3D11PresentTime);
+		
+		// Not all platforms have control on the Present Counter, correlate the information FrameCounter -> PresentCounter before Presenting the frame
+		RHIFrameInfoSetPresentCounter(PresentArgs.FrameCounter, GRHIPresentCounter);
 
 		// Clear references the device might have to resources.
 		CurrentDepthTexture = nullptr;

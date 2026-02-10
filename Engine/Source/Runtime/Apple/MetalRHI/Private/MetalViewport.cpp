@@ -1353,6 +1353,9 @@ void FMetalDynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLis
 		FRHICommandListScopedPipeline PipelineScope(RHICmdList, ERHIPipeline::Graphics);
 	    RHICmdList.EnqueueLambda(TEXT("RHIEndDrawingViewport"), [ViewportRHI, PresentArgs](FRHICommandListImmediate& ExecutingCmdList)
 	    {
+			// Not all platforms have control on the Present Counter, correlate the information FrameCounter -> PresentCounter before Presenting the frame
+			RHIFrameInfoSetPresentCounter(PresentArgs.FrameCounter, GRHIPresentCounter);
+
 			FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(ExecutingCmdList);
 			Context.EndDrawingViewport(ResourceCast(ViewportRHI), PresentArgs);
 	    });

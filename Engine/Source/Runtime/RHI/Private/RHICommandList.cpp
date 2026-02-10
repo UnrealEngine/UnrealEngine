@@ -1864,9 +1864,6 @@ void FRHICommandListImmediate::EndDrawingViewport(FRHIViewport* Viewport, const 
 {
 	RHI_BREADCRUMB_EVENT(*this, "EndDrawingViewport");
 	
-	// Not all platforms have control on the Present Counter, correlate the information FrameCounter -> PresentCounter before Presenting the frame
-	RHIFrameInfoSetPresentCounter(InPresentArgs.FrameCounter, GRHIPresentCounter);
-	
 	GDynamicRHI->RHIEndDrawingViewport(*this, Viewport, InPresentArgs);
 
 	// Dispatch to ensure any swapchain present commands enqueued by the platform RHI above are executed in a timely manner.
