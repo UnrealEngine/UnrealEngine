@@ -71,6 +71,17 @@ void UText3DDefaultGeometryExtension::SetPivotVAlignment(EText3DVerticalTextAlig
 	OnGeometryOptionsChanged();
 }
 
+void UText3DDefaultGeometryExtension::SetCollisionEnabled(ECollisionEnabled::Type InCollisionEnabled)
+{
+	if (CollisionEnabled == InCollisionEnabled)
+	{
+		return;
+	}
+
+	CollisionEnabled = InCollisionEnabled;
+	OnCollisionEnabledChanged();
+}
+
 void UText3DDefaultGeometryExtension::SetExtrude(const float Value)
 {
 	const float NewValue = FMath::Max(0.0f, Value);
@@ -152,6 +163,10 @@ void UText3DDefaultGeometryExtension::PostEditChangeProperty(FPropertyChangedEve
 	{
 		OnGeometryOptionsChanged();
 	}
+	else if (InEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UText3DDefaultGeometryExtension, CollisionEnabled))
+	{
+		OnCollisionEnabledChanged();
+	}
 }
 #endif
 
@@ -163,6 +178,11 @@ EText3DHorizontalTextAlignment UText3DDefaultGeometryExtension::GetGlyphHAlignme
 EText3DVerticalTextAlignment UText3DDefaultGeometryExtension::GetGlyphVAlignment() const
 {
 	return PivotVAlignment;
+}
+
+ECollisionEnabled::Type UText3DDefaultGeometryExtension::GetGlyphCollisionEnabled() const
+{
+	return CollisionEnabled;
 }
 
 const FGlyphMeshParameters* UText3DDefaultGeometryExtension::GetGlyphMeshParameters() const
@@ -248,6 +268,11 @@ void UText3DDefaultGeometryExtension::OnGeometryOptionsChanged()
 
 	BevelSegments = FMath::Clamp(BevelSegments, MinBevelSegments, MaxBevelSegments);
 	RequestUpdate(EText3DRendererFlags::All);
+}
+
+void UText3DDefaultGeometryExtension::OnCollisionEnabledChanged()
+{
+	RequestUpdate(EText3DRendererFlags::Geometry);
 }
 
 float UText3DDefaultGeometryExtension::GetMaxBevel() const

@@ -1,16 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Renderers/StaticMeshes/Text3DStaticMeshesRenderer.h"
-
 #include "Characters/Text3DCharacterBase.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "Extensions/Text3DGeometryExtensionBase.h"
 #include "Extensions/Text3DLayoutExtensionBase.h"
 #include "Extensions/Text3DMaterialExtensionBase.h"
 #include "Extensions/Text3DRenderingExtensionBase.h"
 #include "Logs/Text3DLogs.h"
+#include "SceneInterface.h"
 #include "Text3DComponent.h"
 #include "Text3DInternalTypes.h"
 #include "Utilities/Text3DUtilities.h"
@@ -58,17 +59,45 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 	{
 		AllocateComponents(TextComponent->GetCharacterCount());
 
-		TextComponent->ForEachCharacter([this](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
+		UWorld* const World = TextComponent->GetWorld();
+
+		const TArrayView<UPrimitiveComponent*> StaticMeshComponents = MakeArrayView(reinterpret_cast<UPrimitiveComponent**>(CharacterMeshes.GetData()), CharacterMeshes.Num());
+		auto SetBulkReregister = [&StaticMeshComponents](bool bInNewValue)
+			{
+				for (UPrimitiveComponent* Component : StaticMeshComponents)
+				{
+					if (Component)
+					{
+						Component->bBulkReregister = bInNewValue;
+					}
+				}
+			};
+
+		if (World && !StaticMeshComponents.IsEmpty())
+		{
+			World->Scene->BatchRemovePrimitives(StaticMeshComponents);
+			World->Scene->BatchReleasePrimitives(StaticMeshComponents);
+			SetBulkReregister(true);
+		}
+
+		UText3DGeometryExtensionBase* const GeometryExtension = TextComponent->GetGeometryExtension();
+		const ECollisionEnabled::Type CollisionEnabled = GeometryExtension ? GeometryExtension->GetGlyphCollisionEnabled() : ECollisionEnabled::QueryAndPhysics;
+
+		TextComponent->ForEachCharacter([this, CollisionEnabled](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
 		{
 			if (CharacterMeshes.IsValidIndex(InIndex))
 			{
+				UStaticMeshComponent* const StaticMeshComponent = CharacterMeshes[InIndex];
+				StaticMeshComponent->bAlwaysCreatePhysicsState = false;
+				StaticMeshComponent->SetCollisionEnabled(CollisionEnabled);
+
 				if (const FText3DCachedMesh* CachedMesh = InCharacter->GetGlyphMesh())
 				{
-					CharacterMeshes[InIndex]->SetStaticMesh(CachedMesh->StaticMesh);
+					StaticMeshComponent->SetStaticMesh(CachedMesh->StaticMesh);
 				}
 				else
 				{
-					CharacterMeshes[InIndex]->SetStaticMesh(nullptr);
+					StaticMeshComponent->SetStaticMesh(nullptr);
 				}
 			}
 			else
@@ -77,10 +106,18 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 			}
 		});
 
+		if (World && !StaticMeshComponents.IsEmpty())
+		{
+			World->Scene->BatchAddPrimitives(StaticMeshComponents);
+			SetBulkReregister(false);
+		}
+
 		RefreshBounds();
 	}
 	else if (InParameters.CurrentFlag == EText3DRendererFlags::Layout)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UText3DStaticMeshesRenderer::OnUpdate_Layout);
+
 		const UText3DLayoutExtensionBase* LayoutExtension = TextComponent->GetLayoutExtension();
 
 		TextRoot->SetRelativeScale3D(LayoutExtension->GetTextScale());
@@ -104,6 +141,8 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 	}
 	else if (InParameters.CurrentFlag == EText3DRendererFlags::Material)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UText3DStaticMeshesRenderer::OnUpdate_Material);
+
 		using namespace UE::Text3D::Material;
 
 		const UText3DMaterialExtensionBase* MaterialExtension = TextComponent->GetMaterialExtension();
@@ -145,6 +184,8 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 	}
 	else if (InParameters.CurrentFlag == EText3DRendererFlags::Visibility)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UText3DStaticMeshesRenderer::OnUpdate_Visibility);
+
 		const UText3DRenderingExtensionBase* RenderingExtension = TextComponent->GetRenderingExtension();
 
 		TextComponent->ForEachCharacter([this, TextComponent, RenderingExtension](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
@@ -219,6 +260,8 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 		return;
 	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DStaticMeshesRenderer::AllocateComponents);
+
 	CharacterMeshes.Reserve(InCount);
 
 	const int32 RemainingCharacterCount = CharacterMeshes.Num() - InCount;
@@ -252,7 +295,8 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 	}
 	else if (RemainingCharacterCount < 0)
 	{
-		for (int32 CharacterIndex = 0; CharacterIndex < FMath::Abs(RemainingCharacterCount); ++CharacterIndex)
+		const int32 RemainingCharacterCountPositive = FMath::Abs(RemainingCharacterCount);
+		for (int32 CharacterIndex = 0; CharacterIndex < RemainingCharacterCountPositive; ++CharacterIndex)
 		{
 			UStaticMeshComponent* MeshComponent = nullptr;
 			if (!CharacterMeshesPool.IsEmpty())
@@ -262,8 +306,7 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 
 			if (!MeshComponent)
 			{
-				const FName StaticMeshComponentName = MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), FName(TEXT("CharacterMesh")));
-				MeshComponent = NewObject<UStaticMeshComponent>(this, StaticMeshComponentName);
+				MeshComponent = NewObject<UStaticMeshComponent>(this);
 			}
 
 			if (MeshComponent)
@@ -307,11 +350,6 @@ const TArray<UStaticMeshComponent*>& UText3DStaticMeshesRenderer::GetGlyphMeshCo
 #if WITH_EDITOR
 void UText3DStaticMeshesRenderer::ConvertToStaticMesh()
 {
-	if (!IsValid(this))
-	{
-		return;
-	}
-
 	const UText3DComponent* Text3DComponent = GetText3DComponent();
 	if (!IsValid(Text3DComponent) || !IsValid(Text3DComponent->GetOwner()))
 	{

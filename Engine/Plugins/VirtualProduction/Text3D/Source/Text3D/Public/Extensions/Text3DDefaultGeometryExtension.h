@@ -103,6 +103,13 @@ public:
 		return PivotVAlignment;
 	}
 	
+	UFUNCTION()
+	TEXT3D_API void SetCollisionEnabled(ECollisionEnabled::Type InCollisionEnabled);
+	ECollisionEnabled::Type GetCollisionEnabled() const
+	{
+		return CollisionEnabled;
+	}
+
 protected:
 	//~ Begin UObject
 #if WITH_EDITOR
@@ -114,6 +121,7 @@ protected:
 	//~ Begin UText3DGeometryExtensionBase
 	virtual EText3DHorizontalTextAlignment GetGlyphHAlignment() const override;
 	virtual EText3DVerticalTextAlignment GetGlyphVAlignment() const override;
+	virtual ECollisionEnabled::Type GetGlyphCollisionEnabled() const override;
 	virtual const FGlyphMeshParameters* GetGlyphMeshParameters() const override;
 	//~ End UText3DGeometryExtensionBase
 
@@ -123,6 +131,7 @@ protected:
 	//~ End UText3DExtensionBase
 
 	void OnGeometryOptionsChanged();
+	void OnCollisionEnabledChanged();
 
 	float GetMaxBevel() const;
 	FVector GetPivotOffset() const;
@@ -162,6 +171,9 @@ protected:
 	/** Pivot alignment of each character */
 	UPROPERTY(Getter, Setter, meta=(ValidEnumValues="Bottom"))
 	EText3DVerticalTextAlignment PivotVAlignment = EText3DVerticalTextAlignment::Bottom;
+
+	UPROPERTY(EditAnywhere, Setter, Getter, Category="Geometry", meta=(AllowPrivateAccess = "true"))
+	TEnumAsByte<ECollisionEnabled::Type> CollisionEnabled = ECollisionEnabled::QueryAndPhysics;
 
 private:
 	FGlyphMeshParameters GlyphMeshParameters;

@@ -96,6 +96,10 @@ void UText3DDynamicMeshRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePar
 
 	if (InParameters.CurrentFlag == EText3DRendererFlags::Geometry)
 	{
+		UText3DGeometryExtensionBase* const GeometryExtension = TextComponent->GetGeometryExtension();
+		DynamicMeshComponent->bAlwaysCreatePhysicsState = false;
+		DynamicMeshComponent->SetCollisionEnabled(GeometryExtension ? GeometryExtension->GetGlyphCollisionEnabled() : ECollisionEnabled::QueryAndPhysics);
+
 		AllocateGlyphMeshData(MeshEditor, TextComponent->GetCharacterCount());
 		
 		TextComponent->ForEachCharacter([this, &MeshEditor](UText3DCharacterBase* InCharacter, uint16 InIndex, uint16 InCount)
