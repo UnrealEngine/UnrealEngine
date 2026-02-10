@@ -7160,16 +7160,12 @@ int32 UMaterialExpressionBlendMaterialAttributes::Compile(class FMaterialCompile
 	{
 	case EMaterialAttributeBlend::UseA:
 	{
-		Compiler->SubstrateTreeStackPush(this, 0);
 		int32 CodeChunk = A.CompileWithDefault(Compiler, AttributeID);
-		Compiler->SubstrateTreeStackPop();
 		return CodeChunk;
 	}
 	case EMaterialAttributeBlend::UseB:
 	{
-		Compiler->SubstrateTreeStackPush(this, 1);
 		int32 CodeChunk = B.CompileWithDefault(Compiler, AttributeID);
-		Compiler->SubstrateTreeStackPop();
 		return CodeChunk;
 	}
 	default:
@@ -7177,12 +7173,8 @@ int32 UMaterialExpressionBlendMaterialAttributes::Compile(class FMaterialCompile
 	}
 
 	// Allow custom blends or fallback to standard interpolation
-	Compiler->SubstrateTreeStackPush(this, 0);
 	int32 ResultA = A.CompileWithDefault(Compiler, AttributeID);
-	Compiler->SubstrateTreeStackPop();
-	Compiler->SubstrateTreeStackPush(this, 1);
 	int32 ResultB = B.CompileWithDefault(Compiler, AttributeID);
-	Compiler->SubstrateTreeStackPop();
 	if (AllowSkipAlphaComputationForMaterialBlend() && (ResultA == ResultB))
 	{
 		return ResultA;
@@ -7218,60 +7210,6 @@ FName UMaterialExpressionBlendMaterialAttributes::GetInputName(int32 InputIndex)
 	};
 
 	return Name;
-}
-
-bool UMaterialExpressionBlendMaterialAttributes::IsResultSubstrateMaterial(int32 OutputIndex)
-{
-	if (A.GetTracedInput().Expression)
-	{
-		return A.GetTracedInput().Expression->IsResultSubstrateMaterial(0); // can only blend Starta type together so one or the othjer input is enough
-	}
-	if (B.GetTracedInput().Expression)
-	{
-		return B.GetTracedInput().Expression->IsResultSubstrateMaterial(0);
-	}
-	return false;
-}
-
-void UMaterialExpressionBlendMaterialAttributes::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
-{
-	if (A.GetTracedInput().Expression)
-	{
-		A.GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, A.OutputIndex);
-	}
-	if (B.GetTracedInput().Expression)
-	{
-		B.GetTracedInput().Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, B.OutputIndex);
-	}
-}
-
-FSubstrateOperator* UMaterialExpressionBlendMaterialAttributes::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
-{
-	// SUBSTRATE_TODO: this likely no longer work (or only works with the new layering system). We would need to stop parsing and always do parameter blending at this stage.
-	const bool bUseParameterBlending = false;
-	FSubstrateOperator& SubstrateOperator = SubstrateTranslatorData.SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_HORIZONTAL, SubstrateTranslatorData.SubstrateTreeStackGetPathUniqueId(), this->MaterialExpressionGuid, Parent, SubstrateTranslatorData.SubstrateTreeStackGetParentPathUniqueId(), bUseParameterBlending);
-
-	UMaterialExpression* ChildAExpression = A.GetTracedInput().Expression;
-	UMaterialExpression* ChildBExpression = B.GetTracedInput().Expression;
-	FSubstrateOperator* OpA = nullptr;
-	FSubstrateOperator* OpB = nullptr;
-	if (ChildAExpression)
-	{
-		SubstrateTranslatorData.SubstrateTreeStackPush(this, 0);
-		OpA = ChildAExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, this, A.OutputIndex);
-		SubstrateTranslatorData.SubstrateTreeStackPop();
-		AssignOperatorIndexIfNotNull(SubstrateOperator.LeftIndex, OpA);
-	}
-	if (ChildBExpression)
-	{
-		SubstrateTranslatorData.SubstrateTreeStackPush(this, 1);
-		OpB = ChildBExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, this, B.OutputIndex);
-		SubstrateTranslatorData.SubstrateTreeStackPop();
-		AssignOperatorIndexIfNotNull(SubstrateOperator.RightIndex, OpB);
-	}
-	CombineFlagForParameterBlending(SubstrateOperator, OpA, OpB);
-
-	return &SubstrateOperator;
 }
 #endif // WITH_EDITOR
 

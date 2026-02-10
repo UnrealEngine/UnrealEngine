@@ -44,15 +44,7 @@ void CombineFlagForParameterBlending(FSubstrateOperator& DstOp, FSubstrateOperat
 
 #endif
 
-/**
- * Compile a special blend function for Substrate when blending material attribute
- *
- * @param Compiler				The compiler to add code to
- * @param Foreground			Entry A, has a bigger impact when Alpha is close to 0
- * @param Background			Entry B, has a bigger impact when Alpha is close to 1
- * @param Alpha					Blend factor [0..1], when 0
- * @return						Index to a new code chunk
- */
+UE_DEPRECATED(5.8, "CompileSubstrateBlendFunction is deprecated and will be removed. Material attributes are no longer allowed to flow SubstrateData.")
 extern int32 CompileSubstrateBlendFunction(FMaterialCompiler* Compiler, const int32 A, const int32 B, const int32 Alpha);
 
 
