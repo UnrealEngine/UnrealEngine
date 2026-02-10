@@ -109,7 +109,7 @@ namespace EpicGames.Horde.Issues.Handlers
 			int lastSlash = materialPath.LastIndexOf('/');
 			string name = lastSlash >= 0 ? materialPath.Substring(lastSlash + 1) : materialPath;
 
-			int dotIndex = name.IndexOf('.');
+			int dotIndex = name.IndexOf('.', System.StringComparison.Ordinal);
 			if (dotIndex > 0)
 			{
 				name = name.Substring(0, dotIndex);

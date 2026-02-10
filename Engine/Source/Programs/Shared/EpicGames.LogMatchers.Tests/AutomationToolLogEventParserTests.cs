@@ -783,8 +783,7 @@ namespace EpicGames.LogMatchers.Tests
 
 				// Verify NO material property is set for non-material errors
 				LogEvent shaderEvent = logEvents[0];
-				object? materialValue;
-				bool hasMaterial = shaderEvent.TryGetProperty("material", out materialValue);
+				bool hasMaterial = shaderEvent.TryGetProperty("material", out _);
 				Assert.IsFalse(hasMaterial);
 			}
 		}
