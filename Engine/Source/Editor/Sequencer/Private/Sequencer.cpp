@@ -810,6 +810,8 @@ void FSequencer::SetSequencerSettings(USequencerSettings* InSettings)
 void FSequencer::OnPlaybackContextChanged()
 {
 	RootTemplateInstance.PlaybackContextChanged(*this);
+	// Update runner to match the newly created shared payback state of the root template instance.
+	Runner = RootTemplateInstance.GetRunner();
 	InitRootSequenceInstance();
 }
 
