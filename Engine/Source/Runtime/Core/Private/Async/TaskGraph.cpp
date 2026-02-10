@@ -142,6 +142,14 @@ static FAutoConsoleVariableRef CVarTaskThreadStackSize(
 	TEXT("Thread Stack Size, 0 means platform default")
 );
 
+#if UE_ASYNC_WORK_STEALING_QUEUE_USES_RETRY_LIMIT
+CORE_API int32 GWorkStealingQueueRetryLimit = -1;
+static FAutoConsoleVariableRef WorkStealingQueueRetryLimitCVar(
+	TEXT("TaskGraph.WorkStealingQueue.RetryLimit"),
+	GWorkStealingQueueRetryLimit,
+	TEXT("The maximum number of times a work-stealing attempt can see a free/taken slot before yielding"),
+	ECVF_Default);
+#endif
 
 #if CREATE_HIPRI_TASK_THREADS || CREATE_BACKGROUND_TASK_THREADS
 	static void ThreadSwitchForABTest(const TArray<FString>& Args)
