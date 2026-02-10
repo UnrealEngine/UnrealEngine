@@ -191,11 +191,6 @@ void UMovieSceneComponentMobilitySystem::SavePreAnimatedState(const FPreAnimatio
 		const FEntityAllocation* Allocation = Item.GetAllocation();
 		const bool bWantsRestore = Item.GetAllocationType().Contains(FBuiltInComponentTypes::Get()->Tags.RestoreState);
 
-		if (!Extension->IsCapturingGlobalState() && !bWantsRestore)
-		{
-			return;
-		}
-
 		FCachePreAnimatedValueParams CacheValueParams;
 		CacheValueParams.bForcePersist = Item.GetAllocationType().Contains(FMovieSceneTracksComponentTypes::Get()->AttachParent);
 

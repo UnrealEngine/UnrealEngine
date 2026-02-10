@@ -118,11 +118,6 @@ public:
 		const int32 Num = Params.Num;
 		const bool  bWantsRestore = Params.bWantsRestoreState;
 
-		if (!this->ParentExtension->IsCapturingGlobalState() && !bWantsRestore)
-		{
-			return;
-		}
-
 		FPreAnimatedEntityCaptureSource* EntityMetaData = this->ParentExtension->GetOrCreateEntityMetaData();
 		for (int32 Index = 0; Index < Num; ++Index)
 		{
@@ -148,11 +143,6 @@ public:
 
 	void BeginTrackingEntity(FMovieSceneEntityID EntityID, bool bWantsRestoreState, FRootInstanceHandle RootInstanceHandle, UObject* BoundObject) override
 	{
-		if (!this->ParentExtension->IsCapturingGlobalState() && !bWantsRestoreState)
-		{
-			return;
-		}
-
 		FPreAnimatedEntityCaptureSource* EntityMetaData = this->ParentExtension->GetOrCreateEntityMetaData();
 
 		FPreAnimatedStateEntry Entry = MakeEntry(BoundObject);

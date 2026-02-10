@@ -279,6 +279,10 @@ public:
 
 		if (TargetRequirement == EPreAnimatedStorageRequirement::Persistent)
 		{
+			ensureMsgf(
+					this->ParentExtension->IsCapturingGlobalState(),
+					TEXT("We shouldn't move cached values to the persistent storage if we are not capturing global state!"));
+
 			// Restore the value but keep the value cached
 			FCachedData& PersistentData = PreAnimatedStorage[StorageIndex];
 

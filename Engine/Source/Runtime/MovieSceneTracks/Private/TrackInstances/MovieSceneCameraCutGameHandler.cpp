@@ -104,9 +104,9 @@ void FPreAnimatedCameraCutTraits::RestorePreAnimatedValue(
 
 
 	APlayerController* PC = nullptr;
-	if (ULocalPlayer* PreviousViewTarget = Cast<ULocalPlayer>(CachedValue.LastLocalPlayer.ResolveObjectPtr()))
+	if (ULocalPlayer* PreviousLocalPlayer = Cast<ULocalPlayer>(CachedValue.LastLocalPlayer.ResolveObjectPtr()))
 	{
-		if (APlayerController* OwnerController = Cast<APlayerController>(PreviousViewTarget->GetPlayerController(World)))
+		if (APlayerController* OwnerController = Cast<APlayerController>(PreviousLocalPlayer->GetPlayerController(World)))
 		{
 			PC = OwnerController;
 		}
@@ -311,7 +311,7 @@ void FCameraCutGameHandler::SetCameraCut(
 	if (CameraObject == nullptr)
 	{
 		TSharedPtr<FPreAnimatedCameraCutStorage> PreAnimatedStorage = Linker->PreAnimatedState.FindStorage(FPreAnimatedCameraCutStorage::StorageID);
-		FPreAnimatedStorageIndex StorageIndex = PreAnimatedStorage->FindStorageIndex(0);
+		FPreAnimatedStorageIndex StorageIndex = PreAnimatedStorage ? PreAnimatedStorage->FindStorageIndex(0) : FPreAnimatedStorageIndex();
 		if (ensureMsgf(StorageIndex.IsValid(), TEXT("Blending camera back to gameplay but can't find pre-animated camera info!")))
 		{
 			FPreAnimatedCameraCutState CachedValue = PreAnimatedStorage->GetCachedValue(StorageIndex);
