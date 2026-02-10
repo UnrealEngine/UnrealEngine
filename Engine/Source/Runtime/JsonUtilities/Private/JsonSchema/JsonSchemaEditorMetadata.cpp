@@ -19,8 +19,7 @@ FJsonSchemaEditorMetadata& FJsonSchemaEditorMetadata::operator=(const FJsonSchem
 
 		PropertyMemberPathToPropertyMetadataMap = Other.PropertyMemberPathToPropertyMetadataMap;
 
-		CurrentPropertyMemberPath.Reset();
-		CurrentPropertyMemberPath.Append(*const_cast<FJsonSchemaMemberPath&>(Other.CurrentPropertyMemberPath));
+		CurrentPropertyMemberPath = Other.CurrentPropertyMemberPath;
 	}
 	
 	return *this;

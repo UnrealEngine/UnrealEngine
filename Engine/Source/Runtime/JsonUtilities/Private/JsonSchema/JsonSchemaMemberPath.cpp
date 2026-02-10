@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "JsonSchema/JsonSchemaMemberPath.h"
 
@@ -13,23 +13,22 @@ FJsonSchemaMemberPath::FJsonSchemaMemberPath()
 }
 
 FJsonSchemaMemberPath::FJsonSchemaMemberPath(const FJsonSchemaMemberPath& InMemberPath)
+	: PathString(InMemberPath.PathString)
 {
-	*this = InMemberPath;
 }
 
 FJsonSchemaMemberPath::FJsonSchemaMemberPath(FStringView InitialString)
+	: PathString(InitialString)
 {
-	Append(InitialString);
 }
 
 FJsonSchemaMemberPath& FJsonSchemaMemberPath::operator=(const FJsonSchemaMemberPath& Other)
 {
 	if (this != &Other)
 	{
-		Reset();
-		Append(Other.ToView());
+		PathString = Other.PathString;
 	}
-	
+
 	return *this;
 }
 
@@ -39,8 +38,8 @@ bool FJsonSchemaMemberPath::Push(FStringView String)
 	{
 		return false;
 	}
-	
-	Append(String);
+
+	PathString.Append(String);
 
 	return true;
 }
@@ -51,7 +50,7 @@ bool FJsonSchemaMemberPath::Pop(FStringView String)
 	{
 		return false;
 	}
-	
+
 	// Safety check. Make sure current property path indeed ends with the text the caller wants to trim from the end.
 	{
 		const int32 Offset = Len() - String.Len();
@@ -59,15 +58,15 @@ bool FJsonSchemaMemberPath::Pop(FStringView String)
 		{
 			return false;
 		}
-		
-		if (!ensureAlways(String.Equals(ToString() + Offset, ESearchCase::CaseSensitive)))
+
+		if (!ensureAlways(String.Equals(GetData() + Offset, ESearchCase::CaseSensitive)))
 		{
 			return false;
 		}
 	}
-	
-	RemoveSuffix(String.Len());
-	
+
+	PathString.LeftInline(Len() - String.Len());
+
 	return true;
 }
 
@@ -77,7 +76,7 @@ bool FJsonSchemaMemberPath::PushSubmember(FStringView SubmemberString)
 	{
 		return false;
 	}
-	
+
 	return (Push(Delimiter) && Push(SubmemberString));
 }
 
@@ -87,11 +86,11 @@ bool FJsonSchemaMemberPath::PopSubmember(FStringView SubmemberString)
 	{
 		return false;
 	}
-	
+
 	return (Pop(SubmemberString) && Pop(Delimiter));
 }
 
 FText FJsonSchemaMemberPath::ToText() const
 {
-	return FText::FromString(FString(ToView()));
+	return FText::FromString(PathString);
 }

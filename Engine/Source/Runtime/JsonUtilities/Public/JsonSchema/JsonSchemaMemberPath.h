@@ -7,7 +7,7 @@
 /**
  * JSON member path builder.
  */
-class FJsonSchemaMemberPath : public TStringBuilder<512>
+class FJsonSchemaMemberPath
 {
 public:
 
@@ -18,17 +18,33 @@ public:
 
 	JSONUTILITIES_API FJsonSchemaMemberPath();
 	JSONUTILITIES_API FJsonSchemaMemberPath(const FJsonSchemaMemberPath& InMemberPath);
+	FJsonSchemaMemberPath(FJsonSchemaMemberPath&& Other) = default;
 	JSONUTILITIES_API explicit FJsonSchemaMemberPath(FStringView InitialString);
-	
+
 	JSONUTILITIES_API FJsonSchemaMemberPath& operator=(const FJsonSchemaMemberPath& Other);
-	
+	FJsonSchemaMemberPath& operator=(FJsonSchemaMemberPath&& Other) = default;
+
+	/** Read-only subset of TStringBuilderBase's interface, for compatibility with existing callers. */
+
+	/** Returns the length of the path string. */
+	int32 Len() const { return PathString.Len(); }
+
+	/** Returns a pointer to the path string data. */
+	const TCHAR* GetData() const { return *PathString; }
+
+	/** Returns a null-terminated TCHAR pointer to the path string. */
+	const TCHAR* operator*() const { return *PathString; }
+
+	/** Returns a string view of the path. */
+	FStringView ToView() const { return FStringView(PathString); }
+
 	/**
 	 * Add a string to the end.
 	 * @param String String add to end.
 	 * @return Success.
 	 */
 	JSONUTILITIES_API bool Push(FStringView String);
-	
+
 	/**
 	 * Remove a string from the end.
 	 * @param String String to remove from end.
@@ -42,19 +58,23 @@ public:
 	 * @return Success.
 	 */
 	JSONUTILITIES_API bool PushSubmember(FStringView SubmemberString);
-	
+
 	/**
 	 * Remove a string from the end, as a submember: Delimiter + SubmemberText
 	 * @param SubmemberString String to remove from end.
 	 * @return Success.
 	 */
 	JSONUTILITIES_API bool PopSubmember(FStringView SubmemberString);
-	
+
 	/**
 	 * Converts path to FText.
 	 * @return FText representation of path.
 	 */
-	 FText ToText() const;
+	FText ToText() const;
+
+private:
+
+	FString PathString;
 };
 
 /**
