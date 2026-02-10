@@ -3,8 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "hlslcc.h"
-#include "LanguageSpec.h"
 #include "VulkanCommon.h"
 
 // Generates Vulkan compliant code from IR tokens

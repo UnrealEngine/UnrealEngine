@@ -26,8 +26,7 @@ public class ShaderFormatOpenGL : ModuleRules
 			);
 
 		AddEngineThirdPartyPrivateStaticDependencies(Target, 
-			"OpenGL",
-			"HLSLCC"
+			"OpenGL"
 			);
 
         if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))

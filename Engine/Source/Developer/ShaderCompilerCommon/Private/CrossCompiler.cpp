@@ -2,8 +2,6 @@
 
 #include "CrossCompiler.h"
 
-#include "hlslcc.h"
-
 namespace CrossCompiler
 {
 	FCriticalSection* GetCrossCompilerLock()

@@ -52,10 +52,7 @@ public:
 			GLSLVersion = UE_SHADER_GLSL_VER;
 		}
 
-		const uint32 BaseHash = GetTypeHash(GLSLVersion);
-
-		uint32 Version = GetTypeHash(HLSLCC_VersionMinor);
-		Version = HashCombine(Version, BaseHash);
+		uint32 Version = GetTypeHash(GLSLVersion);
 		Version = HashCombine(Version, GetTypeHash(ShaderConductorVersionHash));
 
 		return Version;

@@ -5,7 +5,6 @@
 #include "ShaderCompilerCommon.h"
 #include "MetalShaderCompiler.h"
 #include "HlslccHeaderWriter.h"
-#include "HlslccDefinitions.h"
 
 class FMetalCompileShaderSPIRV
 {

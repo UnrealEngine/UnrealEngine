@@ -1,5 +1,4 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// ..
 
 #include "CoreMinimal.h"
 #include "CrossCompiler.h"
@@ -933,7 +932,7 @@ static void ConvertOpenGLVersionFromGLSLVersionInternal(GLSLVersion InVersion, i
  * @param Version - The GLSL language version to target.
  * @param Frequency - The shader stage
  */
-static void PrecompileShaderInternal(FShaderCompilerOutput& ShaderOutput, const FShaderCompilerInput& ShaderInput, const FShaderParameterParser& ShaderParameterParser, const ANSICHAR* ShaderSource, GLSLVersion Version, EHlslShaderFrequency Frequency)
+static void PrecompileShaderInternal(FShaderCompilerOutput& ShaderOutput, const FShaderCompilerInput& ShaderInput, const FShaderParameterParser& ShaderParameterParser, const ANSICHAR* ShaderSource, GLSLVersion Version)
 {
 	check(ShaderInput.Target.Frequency < SF_NumFrequencies);
 
@@ -1022,45 +1021,6 @@ static void PrecompileShaderInternal(FShaderCompilerOutput& ShaderOutput, const 
 	}
 	glDeleteShader(Shader);
 	PlatformReleaseOpenGL(ContextPtr, PrevContextPtr);
-}
-
-static EHlslCompileTarget GetCompileTarget(GLSLVersion Version)
-{
-	switch (Version)
-	{
-		case GLSL_ES3_1_ANDROID:
-		case GLSL_150_ES3_1:
-			return HCT_FeatureLevelES3_1;
-
-		default:
-			checkNoEntry();
-	}
-	return HCT_InvalidTarget;
-}
-
-static uint32 CalculateCrossCompilerFlagsInternal(GLSLVersion Version, const bool bFullPrecisionInPS, const FShaderCompilerFlags& CompilerFlags)
-{
-	uint32  CCFlags = HLSLCC_NoPreprocess | HLSLCC_PackUniforms | HLSLCC_DX11ClipSpace | HLSLCC_RetainSizes;
-
-	if (bFullPrecisionInPS)
-	{
-		CCFlags |= HLSLCC_UseFullPrecisionInPS;
-	}
-
-	if (CompilerFlags.Contains(CFLAG_UseEmulatedUB))
-	{
-		CCFlags |= HLSLCC_FlattenUniformBuffers | HLSLCC_FlattenUniformBufferStructures;
-		// Enabling HLSLCC_GroupFlattenedUniformBuffers, see FORT-159483.
-		CCFlags |= HLSLCC_GroupFlattenedUniformBuffers;
-		CCFlags |= HLSLCC_ExpandUBMemberArrays;
-	}
-
-	if (CompilerFlags.Contains(CFLAG_UsesExternalTexture))
-	{
-		CCFlags |= HLSLCC_UsesExternalTexture;
-	}
-
-	return CCFlags;
 }
 
 static const ANSICHAR* GetFrequencyPrefix(EShaderFrequency Frequency)
@@ -3034,6 +2994,14 @@ static bool CompileToGlslWithShaderConductor(
 	return !bCompilationFailed;
 }
 
+inline bool OpenGLSupportsShaderFrequency(EShaderFrequency InFrequency)
+{
+	return InFrequency == SF_Vertex
+		|| InFrequency == SF_Pixel
+		|| InFrequency == SF_Geometry
+		|| InFrequency == SF_Compute;
+}
+
 /**
  * Compile a shader for OpenGL on Windows.
  * @param Input - The input shader code and environment.
@@ -3059,27 +3027,13 @@ void CompileOpenGLShader(const FShaderCompilerInput& Input, const FShaderPreproc
 		Output.ModifiedShaderSource = PreprocessedSource;
 	}
 
-	const EHlslCompileTarget HlslCompilerTarget = GetCompileTarget(Version);
-
 	const bool bDumpDebugInfo = Input.DumpDebugInfoEnabled();
 	
 	char* GlslShaderSource = nullptr;
 	char* ErrorLog = nullptr;
 
-	constexpr EHlslShaderFrequency FrequencyTable[] =
-	{
-		HSF_VertexShader,
-		HSF_InvalidFrequency,
-		HSF_InvalidFrequency,
-		HSF_PixelShader,
-		HSF_GeometryShader,
-		HSF_ComputeShader
-	};
-	static_assert(SF_NumStandardFrequencies == UE_ARRAY_COUNT(FrequencyTable), "NumFrequencies changed. Please update tables.");
-
 	const EShaderFrequency Frequency = static_cast<EShaderFrequency>(Input.Target.Frequency);
-	const EHlslShaderFrequency HlslFrequency = FrequencyTable[Frequency];
-	if (HlslFrequency == HSF_InvalidFrequency)
+	if (!OpenGLSupportsShaderFrequency(Frequency))
 	{
 		Output.bSucceeded = false;
 		FShaderCompilerError& NewError = Output.Errors.AddDefaulted_GetRef();
@@ -3089,11 +3043,6 @@ void CompileOpenGLShader(const FShaderCompilerInput& Input, const FShaderPreproc
 			);
 		return;
 	}
-
-	uint32 CCFlags = CalculateCrossCompilerFlagsInternal(Version, Input.Environment.FullPrecisionInPS, Input.Environment.CompilerFlags);
-
-	// Required as we added the RemoveUniformBuffersFromSource() function (the cross-compiler won't be able to interpret comments w/o a preprocessor)
-	CCFlags &= ~HLSLCC_NoPreprocess;
 
 	const bool bCompilationSucceeded = CompileToGlslWithShaderConductor(Input, Output, Version, Frequency, PreprocessedSource, GlslShaderSource);
 
@@ -3106,7 +3055,7 @@ void CompileOpenGLShader(const FShaderCompilerInput& Input, const FShaderPreproc
 		}
 
 #if VALIDATE_GLSL_WITH_DRIVER
-		PrecompileShaderInternal(Output, Input, ShaderParameterParser, GlslShaderSource, Version, HlslFrequency);
+		PrecompileShaderInternal(Output, Input, ShaderParameterParser, GlslShaderSource, Version);
 #else // VALIDATE_GLSL_WITH_DRIVER
 		int32 SourceLen = FCStringAnsi::Strlen(GlslShaderSource); //-V595
 		Output.Target = Input.Target;

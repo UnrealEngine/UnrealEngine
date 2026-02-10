@@ -6,7 +6,6 @@
 
 #include "Misc/SecureHash.h"
 #include "ShaderCompilerCommon.h"
-#include "HlslccDefinitions.h"
 #include "MetalBackend.h"
 
 #include <string>

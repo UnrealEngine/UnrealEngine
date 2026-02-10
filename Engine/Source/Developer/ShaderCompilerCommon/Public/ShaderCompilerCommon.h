@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 #include "ShaderCore.h"
 #include "ShaderCompilerCore.h"
-#include "CrossCompilerDefinitions.h"
 #include "ShaderConductorContext.h"
 #include "Templates/Function.h"
 #include "Interfaces/IShaderFormat.h"
@@ -734,3 +733,7 @@ namespace CrossCompiler
 }
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "CrossCompilerDefinitions.h"
+#endif

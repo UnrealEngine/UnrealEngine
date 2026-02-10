@@ -5,7 +5,6 @@
 #include "Modules/ModuleManager.h"
 #include "Interfaces/IShaderFormat.h"
 #include "Interfaces/IShaderFormatModule.h"
-#include "hlslcc.h"
 #include "ShaderCore.h"
 #include "ShaderCompilerCommon.h"
 #include "ShaderCompilerCore.h"
@@ -62,8 +61,7 @@ public:
 
 	virtual uint32 GetVersion(FName Format) const override
 	{
-		uint32 Version = HashCombine(GetTypeHash(HLSLCC_VersionMajor), GetTypeHash(HLSLCC_VersionMinor));
-		Version = HashCombine(Version, GetTypeHash(InternalGetVersion(Format)));
+		uint32 Version = GetTypeHash(InternalGetVersion(Format));
 		Version = HashCombine(Version, GetTypeHash(ShaderConductorVersionHash));
 
 	#if VULKAN_ENABLE_BINDING_DEBUG_NAMES

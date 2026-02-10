@@ -6,7 +6,6 @@
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
-#include "CrossCompilerDefinitions.h"
 #include "HAL/Platform.h"
 #include "RHIDefinitions.h"
 #include "ShaderCompilerCore.h"
@@ -290,3 +289,7 @@ namespace CrossCompiler
 }
 
 #undef UE_API
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "CrossCompilerDefinitions.h"
+#endif

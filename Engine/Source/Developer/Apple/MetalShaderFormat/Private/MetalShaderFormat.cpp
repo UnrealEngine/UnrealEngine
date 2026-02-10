@@ -9,7 +9,6 @@
 #include "ShaderCore.h"
 #include "ShaderCodeArchive.h"
 #include "ShaderPreprocessTypes.h"
-#include "hlslcc.h"
 #include "MetalShaderResources.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -110,7 +109,6 @@ public:
 
 		uint32 Result = GetTypeHash(HashValue);
 
-		Result = HashCombine(Result, GetTypeHash(HLSLCC_VersionMinor));
 		Result = HashCombine(Result, GetTypeHash(UE_SHADER_METAL_VER));
 		Result = HashCombine(Result, GetTypeHash(ShaderConductorVersionHash));
 

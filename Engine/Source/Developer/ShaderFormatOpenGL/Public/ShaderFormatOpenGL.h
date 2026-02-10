@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Misc/CoreMiscDefines.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
@@ -9,17 +12,17 @@
 #include "HAL/Platform.h"
 #include "RHIDefinitions.h"
 #include "Templates/SharedPointer.h"
-#include "hlslcc.h"
-
-class FArchive;
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
 #endif
 
+class FArchive;
 class FShaderCompilerFlags;
 struct FShaderCompilerInput;
 struct FShaderCompilerOutput;
+
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 enum GLSLVersion 
 {
