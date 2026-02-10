@@ -317,6 +317,8 @@ public:
 	static CORE_API TTSMulticastDelegate<void(const TCHAR* IniFilename, const TCHAR* SectionName)>& TSOnConfigSectionRead();
 	static CORE_API TTSMulticastDelegate<void(const TCHAR* IniFilename, const TCHAR* SectionName)>& TSOnConfigSectionNameRead();
 	static CORE_API TTSMulticastDelegate<void(const FString& IniFilename, const TSet<FString>& SectionNames)>& TSOnConfigSectionsChanged();
+	static CORE_API TTSMulticastDelegate<void(const TCHAR* IniFilename)>& TSOnConfigBranchUnloaded();
+	static CORE_API TTSMulticastDelegate<void(const TCHAR* IniFilename, float ReloadTimeMs)>& TSOnConfigBranchReloaded();
 
 	static CORE_API TMulticastDelegate<void(const TCHAR* SectionName, const TCHAR* IniFilename, uint32 SetBy, bool bAllowCheating)> OnApplyCVarFromIni;
 

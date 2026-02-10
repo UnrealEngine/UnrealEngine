@@ -244,6 +244,18 @@ TTSMulticastDelegate<void(const FString&, const TSet<FString>&)>& FCoreDelegates
 	return Singleton;
 }
 
+TTSMulticastDelegate<void(const TCHAR*)>& FCoreDelegates::TSOnConfigBranchUnloaded()
+{
+	static TTSMulticastDelegate<void(const TCHAR*)> Singleton;
+	return Singleton;
+}
+
+TTSMulticastDelegate<void(const TCHAR*, float)>& FCoreDelegates::TSOnConfigBranchReloaded()
+{
+	static TTSMulticastDelegate<void(const TCHAR*, float)> Singleton;
+	return Singleton;
+}
+
 TMulticastDelegate<void(const TCHAR*, const TCHAR*, uint32, bool)> FCoreDelegates::OnApplyCVarFromIni;
 TMulticastDelegate<void(uint32, uint32)> FCoreDelegates::OnSystemResolutionChanged;
 

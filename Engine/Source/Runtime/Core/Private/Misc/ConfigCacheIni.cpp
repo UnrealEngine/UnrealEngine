@@ -3856,6 +3856,8 @@ void FConfigBranch::SafeUnload()
 			Node->Empty();
 		}
 	}
+
+	FCoreDelegates::TSOnConfigBranchUnloaded().Broadcast(*IniName.ToString());
 }
 
 void FConfigBranch::SafeReload()
@@ -3909,7 +3911,11 @@ void FConfigBranch::SafeReload()
 		AddDynamicLayersToHierarchy(ReloadInfos, nullptr, nullptr, nullptr, bForceFullDynamicLayerUpdate);
 	}
 
-	UE_LOG(LogConfig, Log, TEXT("Branch '%s' had been unloaded. Reloading on-demand took %.2fms"), *IniName.ToString(), (FPlatformTime::Seconds() - StartTime) * 1000.0f);
+	const FString IniNameStr = IniName.ToString();
+	const float ReloadTimeMs = (float)(FPlatformTime::Seconds() - StartTime) * 1000.0f;
+	UE_LOG(LogConfig, Log, TEXT("Branch '%s' had been unloaded. Reloading on-demand took %.2fms"), *IniNameStr, ReloadTimeMs);
+
+	FCoreDelegates::TSOnConfigBranchReloaded().Broadcast(*IniNameStr, ReloadTimeMs);
 }
 
 void FConfigBranch::ReapplyLayers()
@@ -4172,7 +4178,7 @@ void FConfigCacheIni::Tick(float DeltaSeconds)
 		{
 			if (Now - Branch->InactiveTimer > GTimeToUnloadConfig)
 			{
-				UE_LOG(LogConfig, Verbose, TEXT("Unloading %s due to inactivity"), *Branch->IniPath);
+				UE_LOG(LogConfig, Log, TEXT("Unloading %s due to inactivity"), *Branch->IniPath);
 				
 				Branch->SafeUnload();
 				Branch->InactiveTimer = 0;
@@ -4771,6 +4777,7 @@ bool FConfigCacheIni::GetString( const TCHAR* Section, const TCHAR* Key, FString
 	
 	if (Branch->bIsSafeUnloaded)
 	{
+		UE_LOG(LogConfig, Log, TEXT("About to reload due to getting %s: %s"), Section, Key);
 		Branch->SafeReload();
 	}
 #else
@@ -4822,6 +4829,7 @@ bool FConfigCacheIni::GetText( const TCHAR* Section, const TCHAR* Key, FText& Va
 	
 	if (Branch->bIsSafeUnloaded)
 	{
+		UE_LOG(LogConfig, Log, TEXT("About to reload due to getting %s: %s"), Section, Key);
 		Branch->SafeReload();
 	}
 #else
