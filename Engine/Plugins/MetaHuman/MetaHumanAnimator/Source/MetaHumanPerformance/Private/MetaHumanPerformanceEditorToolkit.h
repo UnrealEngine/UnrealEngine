@@ -90,7 +90,7 @@ private:
 	void HandleDataInputTypeChanged(EDataInputType InDataInputType);
 	void HandleSourceDataChanged(class UFootageCaptureData* InFootageCaptureData, class USoundWave* InAudio, bool bInResetRanges);
 	void HandleIdentityChanged(class UMetaHumanIdentity* InIdentity);
-	void HandleVisualizeObjectChanged(class USkeletalMesh* InVisualizeObject);
+	void HandleVisualizeObjectChanged(class UObject* InVisualizeObject);
 	void HandleControlRigClassChanged(TSubclassOf<class UControlRig> InControlRigClass);
 	void HandleHeadMovementModeChanged(EPerformanceHeadMovementMode InHeadMovementMode);
 	void HandleHeadMovementReferenceFrameChanged(bool bInAutoChooseHeadMovementReferenceFrame, uint32 InHeadMovementReferenceFrame);
@@ -109,7 +109,7 @@ private:
 	FString GetPossessableNameFace() const;
 	FString GetPossessableNameActor() const;
 
-	void UpdateVisualizationObject(USkeletalMesh* InVisualizeObject);
+	void UpdateVisualizationObject(UObject* InVisualizeObject);
 	bool HasPropertyChanged(const class FTransaction* InTransaction, const FName& InPropertyName) const;
 	void RebindSequencerPossessableObjects();
 

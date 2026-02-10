@@ -267,9 +267,9 @@ FString FMetaHumanPerformanceEditorToolkit::GetPossessableNameActor() const
 	return Performance->GetName() + TEXT(" Actor");
 }
 
-void FMetaHumanPerformanceEditorToolkit::UpdateVisualizationObject(USkeletalMesh* InVisualizeObject)
+void FMetaHumanPerformanceEditorToolkit::UpdateVisualizationObject(UObject* InVisualizeObject)
 {
-	USkeletalMesh* Mesh = InVisualizeObject;
+	USkeletalMesh* Mesh = (InVisualizeObject && InVisualizeObject->IsA(USkeletalMesh::StaticClass())) ? Cast<USkeletalMesh>(InVisualizeObject) : nullptr;
 
 	if (!Mesh && Performance->Identity)
 	{
@@ -340,7 +340,7 @@ void FMetaHumanPerformanceEditorToolkit::UpdateVisualizationObject(USkeletalMesh
 
 void FMetaHumanPerformanceEditorToolkit::HandleUndoOrRedoTransaction(const FTransaction* InTransaction)
 {
-	UpdateVisualizationObject(Performance->VisualizationMesh);
+	UpdateVisualizationObject(Performance->VisualizationObject);
 
 	// Possessable will lose its binding after undo, so we want to reassign it
 	RebindSequencerPossessableObjects();
@@ -523,7 +523,7 @@ void FMetaHumanPerformanceEditorToolkit::PostInitAssetEditor()
 	Performance->OnDataInputTypeChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleDataInputTypeChanged);
 	Performance->OnSourceDataChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleSourceDataChanged);
 	Performance->OnIdentityChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleIdentityChanged);
-	Performance->OnVisualizeMeshChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleVisualizeObjectChanged);
+	Performance->OnVisualizeObjectChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleVisualizeObjectChanged);
 	Performance->OnControlRigClassChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleControlRigClassChanged);
 	Performance->OnHeadMovementModeChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleHeadMovementModeChanged);
 	Performance->OnHeadMovementReferenceFrameChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleHeadMovementReferenceFrameChanged);
@@ -560,7 +560,7 @@ void FMetaHumanPerformanceEditorToolkit::PostInitAssetEditor()
 
 	HandleSourceDataChanged(Performance->FootageCaptureData, Performance->GetAudioForProcessing(), true);
 	HandleFrameRangeChanged(Performance->StartFrameToProcess, Performance->EndFrameToProcess);
-	HandleVisualizeObjectChanged(Performance->VisualizationMesh);
+	HandleVisualizeObjectChanged(Performance->VisualizationObject);
 	HandleSequencerGlobalTimeChanged();
 
 	ExtendToolBar();
@@ -999,19 +999,19 @@ void FMetaHumanPerformanceEditorToolkit::HandleSourceDataChanged(UFootageCapture
 
 void FMetaHumanPerformanceEditorToolkit::HandleIdentityChanged(UMetaHumanIdentity* InIdentity)
 {
-	HandleVisualizeObjectChanged(Performance->VisualizationMesh);
+	HandleVisualizeObjectChanged(Performance->VisualizationObject);
 
 	HandleSequencerGlobalTimeChanged();
 
 	GetMetaHumanPerformerViewportClient()->ResetABWipePostion();
 }
 
-void FMetaHumanPerformanceEditorToolkit::HandleVisualizeObjectChanged(USkeletalMesh* InVisualizeObject)
+void FMetaHumanPerformanceEditorToolkit::HandleVisualizeObjectChanged(UObject* InVisualizeObject)
 {
 	check(TimelineSequencer.IsValid());
 	check(Sequence);
 
-	UpdateVisualizationObject(Performance->VisualizationMesh);
+	UpdateVisualizationObject(Performance->VisualizationObject);
 
 	VisualizationObjectOffset = FVector::ZeroVector;
 

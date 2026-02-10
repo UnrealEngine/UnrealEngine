@@ -250,7 +250,7 @@ void UMetaHumanBatchOperation::SetupPerformance(const FMetaHumanBatchOperationCo
 
 		InPerformance->InputType = EDataInputType::Audio;
 		InPerformance->Audio = InSoundWave;
-		InPerformance->VisualizationMesh = VisualizationMesh;
+		InPerformance->VisualizationObject = VisualizationMesh;
 		InPerformance->bGenerateBlinks = InContext.bGenerateBlinks;
 		InPerformance->bDownmixChannels = InContext.bMixAudioChannels;
 		InPerformance->AudioChannelIndex = InContext.AudioChannelIndex;

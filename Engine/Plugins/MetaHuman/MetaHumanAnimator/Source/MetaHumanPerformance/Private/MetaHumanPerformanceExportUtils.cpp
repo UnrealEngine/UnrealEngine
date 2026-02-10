@@ -1883,7 +1883,7 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(UMetaHumanPer
 		}
 		else
 		{
-			USkeletalMesh* PreviewSkelMesh = InPerformance->GetVisualizationMesh();
+			USkeletalMesh* PreviewSkelMesh = InPerformance->GetHeadMesh();
 			FTransform HeadBoneInitialTransform;
 
 			if (!PreviewSkelMesh)

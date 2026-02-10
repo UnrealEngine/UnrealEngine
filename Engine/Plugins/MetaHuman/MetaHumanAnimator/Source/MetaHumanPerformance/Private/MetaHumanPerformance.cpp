@@ -200,7 +200,7 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 		const bool bCameraChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Camera);
 		bool bTimecodeAlignmentChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, TimecodeAlignment);
 		const bool bIdentityChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Identity);
-		const bool bVisualizeMeshChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, VisualizationMesh);
+		const bool bVisualizeObjectChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, VisualizationObject);
 		const bool bStartFrameChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, StartFrameToProcess);
 		const bool bEndFrameChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, EndFrameToProcess);
 		const bool bRealtimeAudioChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bRealtimeAudio);
@@ -293,7 +293,10 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 			const bool bResetRanges = false;
 			OnSourceDataChangedDelegate.Broadcast(FootageCaptureData, GetAudioForProcessing(), bResetRanges);
 			OnFrameRangeChangedDelegate.Broadcast(StartFrameToProcess, EndFrameToProcess);
-			OnVisualizeMeshChangedDelegate.Broadcast(VisualizationMesh); // to regenerate sequencer keys
+			OnVisualizeObjectChangedDelegate.Broadcast(VisualizationObject); // to regenerate sequencer keys
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			OnVisualizeMeshChangedDelegate.Broadcast(VisualizationMesh); // back compatability
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (bTimecodeAlignmentChanged)
 		{
@@ -330,7 +333,10 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 			const bool bResetRanges = true;
 			OnSourceDataChangedDelegate.Broadcast(FootageCaptureData, GetAudioForProcessing(), bResetRanges);
 			OnFrameRangeChangedDelegate.Broadcast(StartFrameToProcess, EndFrameToProcess);
-			OnVisualizeMeshChangedDelegate.Broadcast(VisualizationMesh); // to regenerate sequencer keys
+			OnVisualizeObjectChangedDelegate.Broadcast(VisualizationObject); // to regenerate sequencer keys
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			OnVisualizeMeshChangedDelegate.Broadcast(VisualizationMesh); // back compatability
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (bIdentityChanged)
 		{
@@ -338,9 +344,22 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 
 			OnIdentityChangedDelegate.Broadcast(Identity);
 		}
-		else if (bVisualizeMeshChanged)
+		else if (bVisualizeObjectChanged)
 		{
+			OnVisualizeObjectChangedDelegate.Broadcast(VisualizationObject);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			if (VisualizationObject && VisualizationObject->IsA(USkeletalMesh::StaticClass()))
+			{
+				VisualizationMesh = Cast<USkeletalMesh>(VisualizationObject);
+			}
+			else
+			{
+				VisualizationMesh = nullptr;
+			}
+
 			OnVisualizeMeshChangedDelegate.Broadcast(VisualizationMesh);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (bStartFrameChanged || bEndFrameChanged)
 		{
@@ -451,9 +470,20 @@ void UMetaHumanPerformance::PostLoad()
 
 	if (OverrideVisualizationMesh_DEPRECATED)
 	{
-		VisualizationMesh = OverrideVisualizationMesh_DEPRECATED;
+		VisualizationObject = OverrideVisualizationMesh_DEPRECATED;
 		OverrideVisualizationMesh_DEPRECATED = nullptr;
 	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (VisualizationMesh)
+	{
+		VisualizationObject = VisualizationMesh;
+	}
+	else if (VisualizationObject && VisualizationObject->IsA(USkeletalMesh::StaticClass()))
+	{
+		VisualizationMesh = Cast<USkeletalMesh>(VisualizationObject);
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	LoadDefaultTracker();
 	LoadDefaultSolver();
@@ -2308,6 +2338,7 @@ TRange<FFrameNumber> UMetaHumanPerformance::GetExportFrameRange(EPerformanceExpo
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 USkeletalMesh* UMetaHumanPerformance::GetVisualizationMesh() const
 {
 	if (VisualizationMesh != nullptr)
@@ -2327,6 +2358,14 @@ USkeletalMesh* UMetaHumanPerformance::GetVisualizationMesh() const
 	}
 
 	return nullptr;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+USkeletalMesh* UMetaHumanPerformance::GetHeadMesh() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return GetVisualizationMesh(); // JGC: update this to support visualization object being a MH
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UMetaHumanPerformance::HasValidAnimationPose() const

@@ -121,6 +121,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnSourceDataChanged, class UFootageCaptureData* InFootageCaptureData, class USoundWave* InAudio, bool InResetRanges);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnIdentityChanged, class UMetaHumanIdentity* InIdentity);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnVisualizeMeshChanged, class USkeletalMesh* InVisualizeMesh);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnVisualizeObjectChanged, class UObject* InVisualizeObject);
 	DECLARE_MULTICAST_DELEGATE_FourParams(FOnDepthChanged, float InDepthDataNear, float InDepthDataFar, float InDepthMeshNear, float InDepthMeshFar);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnFrameRangeChanged, int32 InStartFrame, int32 InEndFrame);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRealtimeAudioChanged, bool bInRealtimeAudio);
@@ -136,7 +137,9 @@ public:
 	FOnDataInputTypeChanged& OnDataInputTypeChanged() { return OnDataInputTypeChangedDelegate; }
 	FOnSourceDataChanged& OnSourceDataChanged() { return OnSourceDataChangedDelegate; }
 	FOnIdentityChanged& OnIdentityChanged() { return OnIdentityChangedDelegate; }
+	UE_DEPRECATED(5.8, "This function is deprecated. Please use OnVisualizeObjectChanged instead.")
 	FOnVisualizeMeshChanged& OnVisualizeMeshChanged() { return OnVisualizeMeshChangedDelegate; }
+	FOnVisualizeObjectChanged& OnVisualizeObjectChanged() { return OnVisualizeObjectChangedDelegate; }
 	FOnFrameRangeChanged& OnFrameRangeChanged() { return OnFrameRangeChangedDelegate; }
 	FOnRealtimeAudioChanged& OnRealtimeAudioChanged() { return OnRealtimeAudioChangedDelegate; }
 	FOnFrameProcessed& OnFrameProcessed() { return OnFrameProcessedDelegate; }
@@ -199,9 +202,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Visualization", DisplayName = "Control Rig")
 	TSubclassOf<class UControlRig> ControlRigClass;
 
-	/** Set a different Skeletal Mesh (e.g. MetaHuman head) for visualizing the final animation */
-	UPROPERTY(EditAnywhere, Category = "Visualization")
+	/** Set a different object (e.g. head skel mesh or full MetaHuman) for visualizing the final animation */
+	UE_DEPRECATED(5.8, "This variable is deprecated. Please use VisualizationObject instead.")
+	UPROPERTY()
 	TObjectPtr<class USkeletalMesh> VisualizationMesh;
+
+	UPROPERTY(EditAnywhere, Category = "Visualization", meta = (AllowedClasses = "/Script/Engine.SkeletalMesh, /Script/Engine.Blueprint"))
+	TObjectPtr<class UObject> VisualizationObject;
 
 	/** Head movement type */
 	UPROPERTY(EditAnywhere, Category = "Visualization")
@@ -407,10 +414,21 @@ public:
 	int32 GetPipelineStage() const { return PipelineStage; }
 
 	/**
+	 * Returns the effective Head Skeletal Mesh used for visualization.
+	 * If a VisualizationObject if set then this will be that object if its a Skel Mesh, but
+	 * if the object is a MetaHuman BP object then the head component of that is returned.
+	 * If no VisualizationObject if set the MetaHuman Identity skeletal mesh is returned;
+	 * Returns nullptr if no valid Skeletal Mesh was found
+	 */
+	METAHUMANPERFORMANCE_API USkeletalMesh* GetHeadMesh() const;
+
+	/**
 	 * Returns the effective Skeletal Mesh used for visualization.
 	 * This will return the VisualizationMesh if valid or the MetaHuman Identity skeletal mesh.
 	 * Returns nullptr if no valid Skeletal Mesh was found
 	 */
+
+	UE_DEPRECATED(5.8, "This function is deprecated. Please use GetHeadMesh instead.")
 	METAHUMANPERFORMANCE_API USkeletalMesh* GetVisualizationMesh() const;
 
 	/** Calculate the head pose from the AnimationData, either using specified reference frame, or auto-selecting the best one */
@@ -451,6 +469,7 @@ private:
 	FOnSourceDataChanged OnSourceDataChangedDelegate;
 	FOnIdentityChanged OnIdentityChangedDelegate;
 	FOnVisualizeMeshChanged OnVisualizeMeshChangedDelegate;
+	FOnVisualizeObjectChanged OnVisualizeObjectChangedDelegate;
 	FOnFrameRangeChanged OnFrameRangeChangedDelegate;
 	FOnRealtimeAudioChanged OnRealtimeAudioChangedDelegate;
 	FOnFrameProcessed OnFrameProcessedDelegate;
