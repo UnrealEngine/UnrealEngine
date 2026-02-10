@@ -40,6 +40,7 @@ struct FSoundModulationParameterSettings
 	UPROPERTY(Transient, EditAnywhere, Category = General)
 	float ValueUnit = 1.0f;
 
+	UPROPERTY()
 	bool bShowClampOption = false;
 #endif // WITH_EDITORONLY_DATA
 };
