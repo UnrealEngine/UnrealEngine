@@ -352,32 +352,13 @@ bool FGameFeatureStateHandleReferenceController::GetDowngradedTargetState(const 
 
 	if (RefCount->IsEmpty())
 	{
-		/* TODO remove this
-		 * a bit hacky to check if the plugin is a UEFN island from GetResolvedModuleFromPluginURL to check if the URL contains a VkResolvedModule
-		 * if its a UEFN island we need to terminate this GFP. A work around until we can terminate all non-builtin GFPs
-		 */
-		bool bPluginURLIsUEFNIsland = false;
-		UGameFeaturesSubsystem::ParsePluginURLOptions(PluginURL, { TEXTVIEW("VkResolvedModule") }, [&bPluginURLIsUEFNIsland](EGameFeatureURLOptions, FStringView, FStringView)
-		{
-			// we only get here if we have the option VkResolvedModule in our URL
-			bPluginURLIsUEFNIsland = true;
-		});
 
-		if (bPluginURLIsUEFNIsland)
-		{
-			OutTransitionState = EGameFeaturePluginState::Uninitialized;
-			return false;
-		}
-
-		/* TODO renable this
-		 * We only know currently it is safe to terminate a GFP if its a UEFN island, otherwise we need to move them back to their default state
-		 * this is only temp until we can fix all the GC leaks. Once we have a good handle on the GC fixes we can start termianting GFPs that are not builtin
+		// if its not a builtin plugin terminate
 		if (!GameFeatures.WasGameFeaturePluginLoadedAsBuiltIn(PluginURL))
 		{
 			OutTransitionState = EGameFeaturePluginState::Uninitialized;
 			return false;
 		}
-		*/
 
 		FGameFeaturePluginDetails PluginDetails;
 		if (GameFeatures.GetGameFeaturePluginDetails(PluginURL, PluginDetails))
