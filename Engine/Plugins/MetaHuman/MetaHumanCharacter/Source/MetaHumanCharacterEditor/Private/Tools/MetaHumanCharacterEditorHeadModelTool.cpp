@@ -394,6 +394,10 @@ void UMetaHumanCharacterEditorHeadModelTool::ProcessPending()
 		{
 			FMetaHumanCharacterHeadModelSettings NewHeadModelSettings;
 			TeethProperties->CopyTo(NewHeadModelSettings);
+			// When applying the first prop change after opening teeth tool, prev show teeth would be false and new show teeth would be true.
+			// To avoid show teeth becoming part of transaction & ending up closing mouth on undo, set prev show teeth to new show teeth.
+			// New show teeth will always be true for teeth tool.
+			PreviousHeadModelSettings.Teeth.EnableShowTeethExpression = NewHeadModelSettings.Teeth.EnableShowTeethExpression;
 			TUniquePtr<FMetaHumanCharacterEditorHeadModelToolCommandChange> CommandChange =
 				MakeUnique<FMetaHumanCharacterEditorHeadModelToolCommandChange>(PreviousHeadModelSettings, NewHeadModelSettings, GetToolManager());
 			GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("HeadModelToolCommandChange", "Edit Head Model"));
