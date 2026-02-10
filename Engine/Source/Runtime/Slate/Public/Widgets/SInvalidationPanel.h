@@ -81,9 +81,9 @@ public:
 	SLATE_API bool CanUseDynamicInvalidation() const;
 
 	SLATE_API virtual bool SupportsInvalidationRecursive(EInvalidationStrategy InInvalidationStrategy) const override;
+#endif
 
 	SLATE_API virtual bool CanCacheThisFrame() const override;
-#endif
 
 	//~ SWidget overrides
 	SLATE_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;

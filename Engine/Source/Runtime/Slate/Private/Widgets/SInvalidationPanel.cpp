@@ -292,6 +292,7 @@ bool SInvalidationPanel::SupportsInvalidationRecursive(EInvalidationStrategy InI
 	}
 	return SWidget::SupportsInvalidationRecursive(InInvalidationStrategy);
 }
+#endif
 
 bool SInvalidationPanel::CanCacheThisFrame() const
 {
@@ -308,7 +309,6 @@ bool SInvalidationPanel::CanCacheThisFrame() const
 	return bCanCacheThisFrame;
 }
 
-#endif
 
 UE_TRACE_EVENT_BEGIN(Cpu, SInvalidationPanel_SupportsInvalidationRecursive, NoSync)
 	UE_TRACE_EVENT_FIELD(bool, DuringOnPaint)
