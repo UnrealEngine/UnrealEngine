@@ -423,6 +423,10 @@ namespace UE::Learning
 		/** Applies a Majority Vote filter to the ranges of values in the frame attribute. */
 		UE_API void FilterMajorityVote(FFrameAttribute& Out, const FFrameAttribute& In, const int32 FilterWidthFrames);
 
+		/** Applies a SavGol filter to the ranges of values in the frame attribute. */
+		UE_API void FilterSavGol(FFrameAttribute& Out, const FFrameAttribute& In, const int32 FilterWidthFrames, const int32 PolynomialDegree, const bool bGaussianWindowed);
+
+
 		/** Computes the mean across all frames. OutMean should be size of the number of channels */
 		UE_API void Mean(TLearningArrayView<1, float> OutMean, const FFrameAttribute& In);
 

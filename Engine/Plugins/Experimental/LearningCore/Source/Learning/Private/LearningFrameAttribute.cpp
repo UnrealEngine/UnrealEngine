@@ -4,6 +4,8 @@
 
 #include "Math/Transform.h"
 
+#include "LearningEigen.h"
+
 #if UE_LEARNING_ISPC
 #include "Learning.ispc.generated.h"
 #endif
@@ -994,17 +996,17 @@ namespace UE::Learning
 			}
 		}
 
-		static inline void FilterGaussian(TLearningArrayView<1, float> Out, const TLearningArrayView<1, const float> In, const float StdInFrames)
+		static inline void FilterWithKernel(TLearningArrayView<1, float> Out, const TLearningArrayView<1, const float> In, const TLearningArrayView<1, const float> Kernel)
 		{
-			check(Out.Num() == In.Num());
-			check(StdInFrames >= 0.0f);
+			check(Kernel.Num() % 2 == 1); // Kernel must be odd in length
 
 #if UE_LEARNING_ISPC
 
-			ispc::LearningFilterGaussian(Out.GetData(), In.GetData(), In.Num(), StdInFrames);
+			ispc::LearningFilterWithKernel(Out.GetData(), In.GetData(), Kernel.GetData(), In.Num(), Kernel.Num());
 
 #else
-			const int32 StdRange = FMath::RoundToInt(StdInFrames * 3.0f);
+			const int32 KernelNum = Kernel.Num();
+			const int32 KernelHalfWidth = FMath::DivideAndRoundDown(KernelNum, 2);
 
 			const int32 ValueNum = Out.Num();
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
@@ -1012,14 +1014,11 @@ namespace UE::Learning
 				float Total = 0.0f;
 				Out[ValueIdx] = 0.0f;
 
-				const int32 RangeMin = FMath::Max(ValueIdx - StdRange, 0);
-				const int32 RangeMax = FMath::Min(ValueIdx + StdRange, ValueNum - 1);
-
-				for (int32 Offset = -StdRange; Offset <= +StdRange; Offset++)
+				for (int32 Offset = -KernelHalfWidth; Offset <= +KernelHalfWidth; Offset++)
 				{
 					if (ValueIdx + Offset >= 0 && ValueIdx + Offset < ValueNum)
 					{
-						const float Weight = FMath::InvExpApprox(FMath::Square(Offset / StdInFrames));
+						const float Weight = Kernel[Offset + KernelHalfWidth];
 						Out[ValueIdx] += Weight * In[ValueIdx + Offset];
 						Total += Weight;
 					}
@@ -1030,10 +1029,22 @@ namespace UE::Learning
 #endif
 		}
 
+		static inline void GaussianKernel(TLearningArrayView<1, float> Kernel, const float StdInFrames)
+		{
+			check(Kernel.Num() % 2 == 1);
+
+			const int32 KernelSize = Kernel.Num();
+
+			for (int32 KernelIdx = 0; KernelIdx < KernelSize; KernelIdx++)
+			{
+				Kernel[KernelIdx] = FMath::Exp(-FMath::Square(((float)KernelIdx + 0.5f - ((float)KernelSize / 2.0f)) / FMath::Max(StdInFrames, UE_SMALL_NUMBER)));
+			}
+		}
+
 		static inline void FilterMajorityVote(TLearningArrayView<1, float> Out, const TLearningArrayView<1, const float> In, const int32 FilterWidthInFrames)
 		{
 			check(Out.Num() == In.Num());
-			check(FilterWidthInFrames >= 0.0f);
+			check(FilterWidthInFrames >= 0);
 
 #if UE_LEARNING_ISPC
 
@@ -1044,9 +1055,6 @@ namespace UE::Learning
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
 				int32 Total = 0;
-
-				const int32 RangeMin = FMath::Max(ValueIdx - FilterWidthInFrames, 0);
-				const int32 RangeMax = FMath::Min(ValueIdx + FilterWidthInFrames, ValueNum - 1);
 
 				for (int32 Offset = -FilterWidthInFrames; Offset <= +FilterWidthInFrames; Offset++)
 				{
@@ -1059,6 +1067,56 @@ namespace UE::Learning
 				Out[ValueIdx] = Total > 0;
 			}
 #endif
+		}
+
+		static inline void SavGolKernel(TLearningArrayView<1, float> Kernel, const int32 PolynomialDegree, bool bGaussianWindowed)
+		{
+			check(Kernel.Num() % 2 == 1);
+
+			const int32 KernelSize = Kernel.Num();
+			const int32 Order = PolynomialDegree + 1;
+
+			TLearningArray<2, float> Lhs;
+			Lhs.SetNumUninitialized({ KernelSize, Order });
+			for (int32 KernelIdx = 0; KernelIdx < KernelSize; KernelIdx++)
+			{
+				for (int32 OrderIdx = 0; OrderIdx < Order; OrderIdx++)
+				{
+					Lhs[KernelIdx][OrderIdx] = FMath::Pow((float)KernelIdx, (float)OrderIdx);
+				}
+			}
+
+			if (bGaussianWindowed)
+			{
+				for (int32 KernelIdx = 0; KernelIdx < KernelSize; KernelIdx++)
+				{
+					const float Weight = FMath::Exp(-FMath::Square(((float)KernelIdx + 0.5f - ((float)KernelSize / 2.0f)) / (1.5f * KernelSize)));
+
+					for (int32 OrderIdx = 0; OrderIdx < Order; OrderIdx++)
+					{
+						Lhs[KernelIdx][OrderIdx] *= Weight;
+					}
+				}
+			}
+
+			TLearningArray<2, float> Rhs;
+			Rhs.SetNumZeroed({ KernelSize, 1 });
+			Rhs[KernelSize / 2][0] = 1.0f;
+
+			TLearningArray<2, float> Coeff;
+			Coeff.SetNumZeroed({ Order, 1 });
+
+			OutEigenMatrix(Coeff).noalias() = InEigenMatrix(Lhs).bdcSvd(Eigen::ComputeThinU | Eigen::ComputeThinV).solve(InEigenMatrix(Rhs));
+
+			Array::Zero(Kernel);
+
+			for (int32 KernelIdx = 0; KernelIdx < KernelSize; KernelIdx++)
+			{
+				for (int32 OrderIdx = 0; OrderIdx < Order; OrderIdx++)
+				{
+					Kernel[KernelIdx] += Coeff[OrderIdx][0] * FMath::Pow((float)KernelIdx, (float)OrderIdx);
+				}
+			}
 		}
 
 		static inline void Mean(float& OutMean, const TLearningArrayView<1, const float> In)
@@ -3925,7 +3983,14 @@ namespace UE::Learning
 
 		void FilterGaussian(FFrameAttribute& Out, const FFrameAttribute& In, const float StdInFrames)
 		{
-			UnaryOp(Out, In.GetChannelNum(), In, [StdInFrames](
+			check(StdInFrames >= 0.0f);
+
+			// Create odd sized kernel that is 3x the std
+			TArray<float, TInlineAllocator<128>> Kernel;
+			Kernel.SetNumUninitialized(FMath::RoundToInt(StdInFrames * 3.0f) * 2 + 1);
+			Private::GaussianKernel(Kernel, StdInFrames);
+
+			UnaryOp(Out, In.GetChannelNum(), In, [&Kernel](
 				FFrameAttribute& Out,
 				const FFrameAttribute& In,
 				const TLearningArrayView<1, const int32> RangeOffsets,
@@ -3937,10 +4002,10 @@ namespace UE::Learning
 					{
 						for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
 						{
-							Private::FilterGaussian(
+							Private::FilterWithKernel(
 								Out.GetChannelRangeAttributeData(ChannelIdx, RangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
 								In.GetChannelRangeAttributeData(ChannelIdx, RangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
-								StdInFrames);
+								Kernel);
 						}
 					}
 				});
@@ -3948,6 +4013,8 @@ namespace UE::Learning
 
 		void FilterMajorityVote(FFrameAttribute& Out, const FFrameAttribute& In, const int32 FilterWidthFrames)
 		{
+			check(FilterWidthFrames >= 0);
+
 			UnaryOp(Out, In.GetChannelNum(), In, [FilterWidthFrames](
 				FFrameAttribute& Out,
 				const FFrameAttribute& In,
@@ -3964,6 +4031,37 @@ namespace UE::Learning
 								Out.GetChannelRangeAttributeData(ChannelIdx, RangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
 								In.GetChannelRangeAttributeData(ChannelIdx, RangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
 								FilterWidthFrames);
+						}
+					}
+				});
+		}
+
+		void FilterSavGol(FFrameAttribute& Out, const FFrameAttribute& In, const int32 FilterWidthFrames, const int32 PolynomialDegree, const bool bGaussianWindowed)
+		{
+			check(FilterWidthFrames >= 0);
+			check(PolynomialDegree >= 0);
+
+			// Create odd sized kernel
+			TArray<float, TInlineAllocator<128>> Kernel;
+			Kernel.SetNumUninitialized((FilterWidthFrames / 2) * 2 + 1);
+			Private::SavGolKernel(Kernel, PolynomialDegree, bGaussianWindowed);
+
+			UnaryOp(Out, In.GetChannelNum(), In, [&Kernel](
+				FFrameAttribute& Out,
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					const int32 ChannelNum = Out.GetChannelNum();
+					const int32 RangeNum = RangeLengths.Num();
+					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+					{
+						for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+						{
+							Private::FilterWithKernel(
+								Out.GetChannelRangeAttributeData(ChannelIdx, RangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
+								In.GetChannelRangeAttributeData(ChannelIdx, RangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
+								Kernel);
 						}
 					}
 				});

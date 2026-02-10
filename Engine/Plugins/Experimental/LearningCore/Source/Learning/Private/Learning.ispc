@@ -2052,27 +2052,25 @@ export uniform int32 LearningRangesDifference(
 	return OutIndex;
 }
 
-export void LearningFilterGaussian(
+export void LearningFilterWithKernel(
 	uniform float Out[], 
 	uniform const float In[], 
+	uniform const float Kernel[],
 	uniform const int ValueNum,
-	uniform const float StdInFrames)
+	uniform const int KernelNum)
 {
-	uniform const int StdRange = (uniform int)round(StdInFrames * 3.0f);
+	uniform const int KernelHalfWidth = KernelNum / 2;
 
 	foreach (ValueIdx = 0 ... ValueNum)
 	{
 		float Total = 0.0f;
 		Out[ValueIdx] = 0.0f;
 
-		const int RangeMin = max(ValueIdx - StdRange, 0);
-		const int RangeMax = min(ValueIdx + StdRange, ValueNum - 1);
-
-		for (int Offset = -StdRange; Offset <= +StdRange; Offset++)
+		for (int Offset = -KernelHalfWidth; Offset <= +KernelHalfWidth; Offset++)
 		{
 			if (ValueIdx + Offset >= 0 && ValueIdx + Offset < ValueNum)
 			{
-				const float Weight = LearningInvExpApprox(LearningSquare(Offset / StdInFrames));
+				const float Weight = Kernel[Offset + KernelHalfWidth];
 				Out[ValueIdx] += Weight * In[ValueIdx + Offset];
 				Total += Weight;
 			}

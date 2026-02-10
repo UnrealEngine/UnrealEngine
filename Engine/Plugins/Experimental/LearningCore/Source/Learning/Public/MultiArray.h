@@ -702,7 +702,7 @@ public:
 		if (NewTotal > CurrTotal)
 		{
 			AllocatorResizeAllocation(CurrTotal, NewTotal);
-			FMemory::Memzero((void*)(GetData() + CurrTotal), (CurrTotal - NewTotal) * sizeof(ElementType));
+			FMemory::Memzero((void*)(GetData() + CurrTotal), (NewTotal - CurrTotal) * sizeof(ElementType));
 		}
 		else if (NewTotal < CurrTotal)
 		{
