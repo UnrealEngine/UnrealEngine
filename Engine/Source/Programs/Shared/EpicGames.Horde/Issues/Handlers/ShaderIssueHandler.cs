@@ -1,13 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Collections.Generic;
+using System.Text.Json;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
 namespace EpicGames.Horde.Issues.Handlers
 {
 	/// <summary>
-	/// Instance of a particular shader compile error
+	/// Handles shader compile errors and warnings, creating issue groups for tracking.
+	///
+	/// Grouping behavior:
+	/// - For "Failed to compile Material" warnings: Groups by material path, so all compilation
+	///   failures for the same material (across different platforms/shaders) are tracked as one issue.
+	/// - For other shader errors: Groups by source file, creating separate issues per file.
+	///
+	/// The material path is extracted by ShaderEventMatcher and passed as a "material" property.
 	/// </summary>
 	[IssueHandler]
 	public class ShaderIssueHandler : IssueHandler
@@ -28,11 +36,30 @@ namespace EpicGames.Horde.Issues.Handlers
 				EventId eventId = logEvent.EventId.Value;
 				if (IsMatchingEventId(eventId))
 				{
-					IssueEventGroup issue = new IssueEventGroup("Shader", "Shader compile {Severity} in {Files}", IssueChangeFilter.Code);
+					// Check if this event has a material property (set by ShaderEventMatcher for
+					// "Failed to compile Material" warnings). If so, group by material path instead
+					// of source files, so all failures for the same material are tracked together.
+					string? materialPath = TryGetMaterialPath(logEvent);
+
+					IssueEventGroup issue;
+					if (materialPath != null)
+					{
+						// Group by material path - use a different summary template that references the material
+						issue = new IssueEventGroup("Shader", "Shader compile {Severity} in {Meta:Material}", IssueChangeFilter.Code);
+						issue.Keys.Add(new IssueKey(materialPath, IssueKeyType.File));
+						issue.Metadata.Add("Material", GetMaterialDisplayName(materialPath));
+						logEvent.AuditLogger?.LogDebug("{IssueType} issue added for material '{Material}': '{Event}'", issue.Type, materialPath, logEvent.Render());
+					}
+					else
+					{
+						// Default behavior: group by source files
+						issue = new IssueEventGroup("Shader", "Shader compile {Severity} in {Files}", IssueChangeFilter.Code);
+						issue.Keys.AddSourceFiles(logEvent);
+						logEvent.AuditLogger?.LogDebug("{IssueType} issue added for event: '{Event}'", issue.Type, logEvent.Render());
+					}
+
 					issue.Events.Add(logEvent);
-					issue.Keys.AddSourceFiles(logEvent);
 					_issues.Add(issue);
-					logEvent.AuditLogger?.LogDebug("{IssueType} issue added for event: '{Event}'", issue.Type, logEvent.Render());
 
 					return true;
 				}
@@ -42,6 +69,53 @@ namespace EpicGames.Horde.Issues.Handlers
 				}
 			}
 			return false;
+		}
+
+		/// <summary>
+		/// Extracts the material path from the event's "material" property, if present.
+		/// This property is set by ShaderEventMatcher when it detects "Failed to compile Material" warnings.
+		/// </summary>
+		private static string? TryGetMaterialPath(IssueEvent logEvent)
+		{
+			foreach (JsonLogEvent line in logEvent.Lines)
+			{
+				try
+				{
+					using JsonDocument document = JsonDocument.Parse(line.Data);
+					if (document.RootElement.TryGetProperty("properties", out JsonElement properties) &&
+						properties.ValueKind == JsonValueKind.Object &&
+						properties.TryGetProperty("material", out JsonElement materialElement) &&
+						materialElement.ValueKind == JsonValueKind.String)
+					{
+						return materialElement.GetString();
+					}
+				}
+				catch (JsonException)
+				{
+					// Ignore parsing errors and continue checking other lines
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Extracts a display-friendly material name from the full material path.
+		/// For example: "/Game/Materials/MyMaterial.MyMaterial" -> "MyMaterial"
+		/// </summary>
+		private static string GetMaterialDisplayName(string materialPath)
+		{
+			// Material paths are typically "/Package/Path/MaterialName.MaterialName"
+			// Extract just the material name (last component after the final slash, before the dot)
+			int lastSlash = materialPath.LastIndexOf('/');
+			string name = lastSlash >= 0 ? materialPath.Substring(lastSlash + 1) : materialPath;
+
+			int dotIndex = name.IndexOf('.');
+			if (dotIndex > 0)
+			{
+				name = name.Substring(0, dotIndex);
+			}
+
+			return name;
 		}
 
 		/// <inheritdoc/>

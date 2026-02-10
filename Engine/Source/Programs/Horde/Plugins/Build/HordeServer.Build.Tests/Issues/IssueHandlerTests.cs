@@ -187,5 +187,75 @@ namespace HordeServer.Tests.Issues
 			Assert.IsTrue(groupedIssues[8].SummaryTemplate == "{Meta:Node}: Localization {Severity} in {Meta:Stream}");
 			Assert.IsTrue(groupedIssues[8].Type == "Localization");
 		}
+
+		[TestMethod]
+		public void ShaderIssueHandler_GroupsByMaterialWhenPropertyPresent()
+		{
+			// These are shader warnings for the same material failing to compile on different platforms/shaders.
+			// When the "material" property is present (set by ShaderEventMatcher), all warnings for the same
+			// material should be keyed by the material path, enabling them to be grouped together.
+			string[] jsonStructuredLogs =
+			{
+				// Shader warning with material property - will be keyed by material path
+				"{ \"time\":\"2025-01-01T01:20:30.990Z\",\"level\":\"Warning\",\"message\":\"LogShaderCompilers: Warning: Failed to compile Material /MeshModelingToolsetExp/Materials/PointSetOverlaidComponentMaterial.PointSetOverlaidComponentMaterial for platform SF_PS5\",\"format\":\"{_channel}: {_severity}: {message}\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogShaderCompilers\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Warning\"},\"id\":310,\"file\":\"D:/build/Engine/Shaders/Private/LocalVertexFactory.ush\",\"material\":\"/MeshModelingToolsetExp/Materials/PointSetOverlaidComponentMaterial.PointSetOverlaidComponentMaterial\"} }",
+				// Same material, different platform - should have same key
+				"{ \"time\":\"2025-01-01T01:20:30.991Z\",\"level\":\"Warning\",\"message\":\"LogShaderCompilers: Warning: Failed to compile Material /MeshModelingToolsetExp/Materials/PointSetOverlaidComponentMaterial.PointSetOverlaidComponentMaterial for platform SF_VULKAN_SM6\",\"format\":\"{_channel}: {_severity}: {message}\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogShaderCompilers\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Warning\"},\"id\":310,\"file\":\"D:/build/Engine/Shaders/Private/MaterialTemplate.ush\",\"material\":\"/MeshModelingToolsetExp/Materials/PointSetOverlaidComponentMaterial.PointSetOverlaidComponentMaterial\"} }",
+				// Different material - should have different key
+				"{ \"time\":\"2025-01-01T01:20:30.992Z\",\"level\":\"Warning\",\"message\":\"LogShaderCompilers: Warning: Failed to compile Material /Engine/EngineMaterials/LineSetComponentMaterial.LineSetComponentMaterial for platform PCD3D_SM6\",\"format\":\"{_channel}: {_severity}: {message}\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogShaderCompilers\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Warning\"},\"id\":310,\"file\":\"D:/build/Engine/Shaders/Private/LocalVertexFactory.ush\",\"material\":\"/Engine/EngineMaterials/LineSetComponentMaterial.LineSetComponentMaterial\"} }",
+			};
+
+			ShaderIssueHandler shaderIssueHandler = new ShaderIssueHandler();
+			List<IssueEventGroup> groupedIssues = TestSingleIssueHandler(shaderIssueHandler, jsonStructuredLogs);
+
+			// ShaderIssueHandler creates separate issues but keys them by material path when property is present
+			Assert.AreEqual(3, groupedIssues.Count);
+
+			// First two issues have the same material key (PointSetOverlaidComponentMaterial)
+			Assert.AreEqual(1, groupedIssues[0].Keys.Count);
+			Assert.IsTrue(groupedIssues[0].Keys.Contains(new IssueKey("/MeshModelingToolsetExp/Materials/PointSetOverlaidComponentMaterial.PointSetOverlaidComponentMaterial", IssueKeyType.File)));
+			Assert.AreEqual("Shader", groupedIssues[0].Type);
+			Assert.IsTrue(groupedIssues[0].Metadata.FindValues("Material").Any());
+			Assert.AreEqual("PointSetOverlaidComponentMaterial", groupedIssues[0].Metadata.FindValues("Material").First());
+
+			Assert.AreEqual(1, groupedIssues[1].Keys.Count);
+			Assert.IsTrue(groupedIssues[1].Keys.Contains(new IssueKey("/MeshModelingToolsetExp/Materials/PointSetOverlaidComponentMaterial.PointSetOverlaidComponentMaterial", IssueKeyType.File)));
+
+			// Third issue has different material key (LineSetComponentMaterial)
+			Assert.AreEqual(1, groupedIssues[2].Keys.Count);
+			Assert.IsTrue(groupedIssues[2].Keys.Contains(new IssueKey("/Engine/EngineMaterials/LineSetComponentMaterial.LineSetComponentMaterial", IssueKeyType.File)));
+			Assert.AreEqual("LineSetComponentMaterial", groupedIssues[2].Metadata.FindValues("Material").First());
+		}
+
+		[TestMethod]
+		public void ShaderIssueHandler_GroupsBySourceFileWhenNoMaterialProperty()
+		{
+			// These are shader errors WITHOUT the material property (e.g., shader syntax errors).
+			// They should continue to use the existing behavior: grouped by source file.
+			string[] jsonStructuredLogs =
+			{
+				// Shader error with source file only (no material property)
+				"{ \"time\":\"2025-01-01T01:20:30.990Z\",\"level\":\"Error\",\"message\":\"LogShaderCompilers: Error: Shader compilation failed in LocalVertexFactory.ush\",\"format\":\"{_channel}: {_severity}: {message}\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogShaderCompilers\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"},\"id\":310,\"file\":\"D:/build/Engine/Shaders/Private/LocalVertexFactory.ush\"} }",
+				// Different source file
+				"{ \"time\":\"2025-01-01T01:20:30.991Z\",\"level\":\"Error\",\"message\":\"LogShaderCompilers: Error: Shader compilation failed in MaterialTemplate.ush\",\"format\":\"{_channel}: {_severity}: {message}\",\"properties\":{ \"_channel\":{ \"$type\":\"Channel\",\"$text\":\"LogShaderCompilers\"},\"_severity\":{ \"$type\":\"Severity\",\"$text\":\"Error\"},\"id\":310,\"file\":\"D:/build/Engine/Shaders/Private/MaterialTemplate.ush\"} }",
+			};
+
+			ShaderIssueHandler shaderIssueHandler = new ShaderIssueHandler();
+			List<IssueEventGroup> groupedIssues = TestSingleIssueHandler(shaderIssueHandler, jsonStructuredLogs);
+
+			// Without material property, issues are keyed by source file
+			Assert.AreEqual(2, groupedIssues.Count);
+
+			// First issue keyed by LocalVertexFactory.ush
+			Assert.AreEqual(1, groupedIssues[0].Keys.Count);
+			Assert.IsTrue(groupedIssues[0].Keys.Contains(new IssueKey("LocalVertexFactory.ush", IssueKeyType.File)));
+			Assert.AreEqual("Shader", groupedIssues[0].Type);
+			Assert.IsFalse(groupedIssues[0].Metadata.FindValues("Material").Any());
+
+			// Second issue keyed by MaterialTemplate.ush
+			Assert.AreEqual(1, groupedIssues[1].Keys.Count);
+			Assert.IsTrue(groupedIssues[1].Keys.Contains(new IssueKey("MaterialTemplate.ush", IssueKeyType.File)));
+			Assert.IsFalse(groupedIssues[1].Metadata.FindValues("Material").Any());
+		}
+
 	}
 }

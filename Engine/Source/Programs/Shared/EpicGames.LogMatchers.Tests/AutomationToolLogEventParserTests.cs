@@ -735,6 +735,61 @@ namespace EpicGames.LogMatchers.Tests
 		}
 
 		[TestMethod]
+		public void ShaderEventMatcherWithFilePaths()
+		{
+			string[] lines =
+			{
+				@"LogCook: Display: Cook Diagnostics: OpenFileHandles=10353, VirtualMemory=20078MiB",
+				@"LogShaderCompilers: Warning: Failed to compile Material /MeshModelingToolsetExp/Materials/PointSetOverlaidComponentMaterial.PointSetOverlaidComponentMaterial for platform SF_PS5, Default Material will be used in game.",
+				@"D:\build\U5M+Inc\Sync\Engine\Shaders\Private\LocalVertexFactory.ush(731:11): Shader FLumenCardVS, Permutation 0, VF FLocalVertexFactory:",
+				@"    /Engine/Private/LocalVertexFactory.ush(731:11): (error, code:5430) - 'FMaterialVertexParameters' does not contain a member named 'TexCoords'",
+				@"D:\build\U5M+Inc\Sync\Engine\Shaders\Private\MaterialTemplate.ush(4282:31): Shader TBasePassVSFNoLightMapPolicy, Permutation 0, VF FLocalVertexFactory:",
+				@"    /Engine/Generated/Material.ush(4282:31): (error, code:5430) - 'FMaterialVertexParameters' does not contain a member named 'TexCoords'",
+				@"Internal Error!",
+				@"    PointSetOverlaidComponentMaterial_6dd3f421e64e95eb/Default/StandardVelocityPipeline/FLocalVertexFactory/TVelocityPS<EVelocityPassMode::Velocity_Standard>/0:/Engine/Private/VelocityShader.usf|MainPixelShader VF 'FLocalVertexFactory' Type 'TVelocityPS<EVelocityPassMode::Velocity_Standard>' '/Engine/Private/VelocityShader.usf' Entry 'MainPixelShader' Permutation 0",
+				@"D:\build\U5M+Inc\Sync\Engine\Shaders\Private\MaterialTemplate.ush(4353:31): Shader TVelocityVS<EVelocityPassMode::Velocity_Standard>, Permutation 0, VF FLocalVertexFactory:",
+				@"    /Engine/Generated/Material.ush(4353:31): (error, code:5430) - 'FMaterialVertexParameters' does not contain a member named 'TexCoords'",
+				@"LogCook: Display: Excluding /Interchange/gltf/MaterialInstances/MI_ClearCoat_Mask_DS"
+			};
+
+			{
+				List<LogEvent> logEvents = Parse(lines);
+				Assert.AreEqual(11, logEvents.Count);
+				CheckEventGroup(logEvents.Slice(1, 9), 1, 9, LogLevel.Warning, KnownLogEvents.Engine_ShaderCompiler);
+
+				// Verify the material property is extracted from "Failed to compile Material" warnings
+				LogEvent shaderEvent = logEvents[1];
+				Assert.IsNotNull(shaderEvent.Properties);
+				object? materialValue;
+				Assert.IsTrue(shaderEvent.TryGetProperty("material", out materialValue));
+				Assert.AreEqual("/MeshModelingToolsetExp/Materials/PointSetOverlaidComponentMaterial.PointSetOverlaidComponentMaterial", materialValue);
+			}
+		}
+
+		[TestMethod]
+		public void ShaderEventMatcherWithoutMaterialProperty()
+		{
+			// Shader errors that don't match "Failed to compile Material" pattern should NOT have material property
+			string[] lines =
+			{
+				@"LogShaderCompilers: Error: Shader compilation failed due to syntax error",
+				@"  error: expected ';' at end of declaration",
+			};
+
+			{
+				List<LogEvent> logEvents = Parse(lines);
+				Assert.AreEqual(2, logEvents.Count);
+				CheckEventGroup(logEvents.Slice(0, 2), 0, 2, LogLevel.Error, KnownLogEvents.Engine_ShaderCompiler);
+
+				// Verify NO material property is set for non-material errors
+				LogEvent shaderEvent = logEvents[0];
+				object? materialValue;
+				bool hasMaterial = shaderEvent.TryGetProperty("material", out materialValue);
+				Assert.IsFalse(hasMaterial);
+			}
+		}
+
+		[TestMethod]
 		public void WorldLeakErrorMatcher()
 		{
 			string[] lines =
