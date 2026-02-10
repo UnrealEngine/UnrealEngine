@@ -65,8 +65,11 @@ FSplineMeshSceneProxy::FSplineMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	bVisibleInLumenScene = false;
 
 #if RHI_RAYTRACING
-	bHasRayTracingRepresentation = true;
-	bDynamicRayTracingGeometry = true;
+	if (bSupportRayTracing)
+	{
+		bHasRayTracingRepresentation = true;
+		bDynamicRayTracingGeometry = true;
+	}
 #endif
 
 	// make sure all the materials are okay to be rendered as a spline mesh
