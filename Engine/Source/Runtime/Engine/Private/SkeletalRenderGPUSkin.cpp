@@ -2898,7 +2898,7 @@ void FDynamicSkelMeshObjectDataGPUSkin::InitDynamicSkelMeshObjectDataGPUSkin(
 #if RHI_RAYTRACING
 		if (bVisibleInRayTracing && RayTracingLODIndex != LODIndex)
 		{
-			UpdateRefToLocalMatrices(ReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, InSkeletalMeshRenderData, RayTracingLODIndex, ExtraRequiredBoneIndices);
+			ReferenceToLocalForRayTracing = ReferenceToLocal;
 		}
 #endif
 
