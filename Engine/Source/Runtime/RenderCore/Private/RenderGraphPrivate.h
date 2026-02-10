@@ -138,7 +138,7 @@ extern int32 GRDGStatTransientTextureCount;
 extern int32 GRDGStatTransientBufferCount;
 extern int32 GRDGStatTransitionCount;
 extern int32 GRDGStatAliasingCount;
-extern int32 GRDGStatTransitionBatchCount;
+extern std::atomic_int32_t GRDGStatTransitionBatchCount;
 extern int32 GRDGStatMemoryWatermark;
 #endif
 

@@ -446,7 +446,7 @@ int32 GRDGStatTransientTextureCount = 0;
 int32 GRDGStatTransientBufferCount = 0;
 int32 GRDGStatTransitionCount = 0;
 int32 GRDGStatAliasingCount = 0;
-int32 GRDGStatTransitionBatchCount = 0;
+std::atomic_int32_t GRDGStatTransitionBatchCount{ 0 };
 int32 GRDGStatMemoryWatermark = 0;
 #endif
 

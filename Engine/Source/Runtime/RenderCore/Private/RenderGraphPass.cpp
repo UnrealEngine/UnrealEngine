@@ -274,7 +274,7 @@ void FRDGBarrierBatchBegin::Submit(FRHIComputeCommandList& RHICmdList, ERHIPipel
 	}
 
 #if RDG_STATS
-	GRDGStatTransitionBatchCount++;
+	GRDGStatTransitionBatchCount.fetch_add(1, std::memory_order_relaxed);
 #endif
 }
 
