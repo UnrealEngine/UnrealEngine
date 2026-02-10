@@ -90,6 +90,14 @@ FText UMovieScenePrimitiveMaterialTrack::GetDisplayNameToolTipText(const FMovieS
 					return LOCTEXT("DecalMaterialSwitcherTrackTooltip", "Material switcher for decal material");
 				}
 				break;
+			case EComponentMaterialType::SlotOverlayMaterial:
+				if (UMeshComponent* Component = Cast<UMeshComponent>(WeakObject.Get()))
+				{
+					return !MaterialInfo.MaterialSlotName.IsNone() ?
+						FText::Format(LOCTEXT("SlotOverlayMaterialSwitcherTooltip", "Material switcher for overlay slot {0} at index {1}"), FText::FromName(MaterialInfo.MaterialSlotName), FText::AsNumber(MaterialInfo.MaterialSlotIndex)) :
+						FText::Format(LOCTEXT("IndexedSlotOverlayMaterialSwitcherTooltip", "Material switcher for overlay element at index {0}"), FText::AsNumber(MaterialInfo.MaterialSlotIndex));
+				}
+				break;
 			default:
 				break;
 			}
@@ -172,6 +180,15 @@ FSlateColor UMovieScenePrimitiveMaterialTrack::GetLabelColor(const FMovieSceneLa
 			{
 				UDecalComponent* DecalComponent = Cast<UDecalComponent>(WeakObject.Get());
 				if (!DecalComponent)
+				{
+					return GetDimmedColor(FLinearColor::Red);
+				}
+			}
+				break;
+			case EComponentMaterialType::SlotOverlayMaterial:
+			{
+				UMeshComponent* MeshComponent = Cast<UMeshComponent>(WeakObject.Get());
+				if (!MeshComponent)
 				{
 					return GetDimmedColor(FLinearColor::Red);
 				}

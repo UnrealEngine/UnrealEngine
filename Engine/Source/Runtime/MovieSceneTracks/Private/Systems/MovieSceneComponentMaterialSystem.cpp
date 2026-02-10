@@ -83,6 +83,12 @@ UMaterialInterface* FComponentMaterialAccessor::GetMaterial() const
 			return CloudComponent->GetMaterial();
 		}
 		break;
+	case EComponentMaterialType::SlotOverlayMaterial:
+		if (UMeshComponent* Component = Cast<UMeshComponent>(Object))
+		{
+			return Component->GetOverlayMaterial(true, MaterialInfo.MaterialSlotIndex);
+		}
+		break;
 	default:
 		break;
 	}
@@ -125,6 +131,12 @@ void FComponentMaterialAccessor::SetMaterial(UMaterialInterface* InMaterial) con
 		if (UVolumetricCloudComponent* CloudComponent = Cast<UVolumetricCloudComponent>(Object))
 		{
 			CloudComponent->SetMaterial(InMaterial);
+		}
+		break;
+	case EComponentMaterialType::SlotOverlayMaterial:
+		if (UMeshComponent* Component = Cast<UMeshComponent>(Object))
+		{
+			Component->SetOverlayMaterial(InMaterial, true, MaterialInfo.MaterialSlotIndex);
 		}
 		break;
 	default:
@@ -182,6 +194,14 @@ UMaterialInstanceDynamic* FComponentMaterialAccessor::CreateDynamicMaterial(UMat
 		{
 			UMaterialInstanceDynamic* Result = MakeDynamicMaterial();
 			CloudComponent->SetMaterial(Result);
+			return Result;
+		}
+		break;
+	case EComponentMaterialType::SlotOverlayMaterial:
+		if (UMeshComponent* Component = Cast<UMeshComponent>(Object))
+		{
+			UMaterialInstanceDynamic* Result = MakeDynamicMaterial();
+			Component->SetOverlayMaterial(Result, true, MaterialInfo.MaterialSlotIndex);
 			return Result;
 		}
 		break;

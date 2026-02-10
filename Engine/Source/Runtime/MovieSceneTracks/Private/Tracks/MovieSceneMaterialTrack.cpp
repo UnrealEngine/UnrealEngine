@@ -391,6 +391,24 @@ FText UMovieSceneComponentMaterialTrack::GetDisplayNameToolTipText(const FMovieS
 						}
 					}
 					break;
+			case EComponentMaterialType::SlotOverlayMaterial:
+				if (UMeshComponent* Component = Cast<UMeshComponent>(WeakObject.Get()))
+				{
+					Material = Component->GetOverlayMaterial(true, MaterialInfo.MaterialSlotIndex);
+					if (Material)
+					{
+						return !MaterialInfo.MaterialSlotName.IsNone() ?
+							FText::Format(LOCTEXT("SlotOverlayMaterialTrackTooltip", "Material parameter track for overlay slot {0} at index {1}, asset {2}"), FText::FromName(MaterialInfo.MaterialSlotName), FText::AsNumber(MaterialInfo.MaterialSlotIndex), FText::FromString(Material->GetName())) :
+							FText::Format(LOCTEXT("IndexedSlotOverlayMaterialTrackTooltip", "Material parameter track for overlay element at index {0}, asset {1}"), FText::AsNumber(MaterialInfo.MaterialSlotIndex), FText::FromString(Material->GetName()));
+					}
+					else
+					{
+						return !MaterialInfo.MaterialSlotName.IsNone() ?
+							FText::Format(LOCTEXT("SlotOverlayMaterialTrackTooltip_Missing", "No overlay material found for slot {0} at index {1}"), FText::FromName(MaterialInfo.MaterialSlotName), FText::AsNumber(MaterialInfo.MaterialSlotIndex)) :
+							FText::Format(LOCTEXT("IndexedSlotOverlayMaterialTrackTooltip_Missing", "No overlay material found at index {0}"), FText::AsNumber(MaterialInfo.MaterialSlotIndex));
+					}
+				}
+				break;
 			default:
 				break;
 			}
@@ -492,6 +510,20 @@ FSlateColor UMovieSceneComponentMaterialTrack::GetLabelColor(const FMovieSceneLa
 				if (UVolumetricCloudComponent* CloudComponent = Cast<UVolumetricCloudComponent>(WeakObject.Get()))
 				{
 					UMaterialInterface* Material = CloudComponent->GetMaterial();
+					if (!Material)
+					{
+						return GetDimmedColor(FLinearColor::Red);
+					}
+				}
+				else
+				{
+					return GetDimmedColor(FLinearColor::Red);
+				}
+				break;
+			case EComponentMaterialType::SlotOverlayMaterial:
+				if (UMeshComponent* Component = Cast<UMeshComponent>(WeakObject.Get()))
+				{
+					UMaterialInterface* Material = Component->GetOverlayMaterial(true, MaterialInfo.MaterialSlotIndex);
 					if (!Material)
 					{
 						return GetDimmedColor(FLinearColor::Red);

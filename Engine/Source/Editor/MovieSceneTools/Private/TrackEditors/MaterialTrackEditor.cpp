@@ -491,6 +491,12 @@ UMaterialInterface* FComponentMaterialTrackEditor::GetMaterialInterfaceForTrack(
 			return CloudComponent->GetMaterial();
 		}
 		break;
+	case EComponentMaterialType::SlotOverlayMaterial:
+		if (UMeshComponent* Component = Cast<UMeshComponent>(Object))
+		{
+			return Component->GetOverlayMaterial(true, MaterialInfo.MaterialSlotIndex);
+		}
+		break;
 	default:
 		break;
 	}
@@ -567,6 +573,31 @@ void FComponentMaterialTrackEditor::ConstructObjectBindingTrackMenu(FMenuBuilder
 							FText AddOverlayMaterialToolTip = FText::Format(LOCTEXT("AddOverlayMaterialToolTipFormat", "Add overlay material {0}"), FText::FromString(OverlayMaterial->GetName()));
 							MenuBuilder.AddMenuEntry(AddOverlayMaterialLabel, AddOverlayMaterialToolTip, FSlateIcon(), AddComponentMaterialAction);
 						}
+					}
+
+					const TArray<TObjectPtr<UMaterialInterface>>& SlotOverlayMaterials = MeshComponent->GetComponentMaterialSlotsOverlayMaterial();
+					for (int32 SlotIndex = 0; SlotIndex < SlotOverlayMaterials.Num(); ++SlotIndex)
+					{
+						UMaterialInterface* SlotOverlayMaterial = SlotOverlayMaterials[SlotIndex];
+						if (!SlotOverlayMaterial)
+						{
+							continue;
+						}
+						FName SlotName = MaterialSlotNames.IsValidIndex(SlotIndex) ? MaterialSlotNames[SlotIndex] : FName();
+						FComponentMaterialInfo MaterialInfo{ SlotName, SlotIndex, EComponentMaterialType::SlotOverlayMaterial };
+						const bool bAlreadyExists = Algo::FindBy(Binding->GetTracks(), MaterialInfo, GetMaterialInfoForTrack) != nullptr;
+						if (bAlreadyExists)
+						{
+							continue;
+						}
+						FUIAction AddComponentMaterialAction(FExecuteAction::CreateRaw(this, &FComponentMaterialTrackEditor::HandleAddComponentMaterialActionExecute, SceneComponent, MaterialInfo));
+						FText AddSlotOverlayLabel = !SlotName.IsNone() ?
+							FText::Format(LOCTEXT("AddSlotOverlayMaterialLabelFormat", "Overlay Slot: {0}"), FText::FromName(SlotName)) :
+							FText::Format(LOCTEXT("AddSlotOverlayMaterialIndexLabelFormat", "Overlay Element {0}"), FText::AsNumber(SlotIndex));
+						FText AddSlotOverlayToolTip = !SlotName.IsNone() ?
+							FText::Format(LOCTEXT("AddSlotOverlayMaterialToolTipFormat", "Add per-slot overlay material for slot {0}, index {1}"), FText::FromName(SlotName), FText::AsNumber(SlotIndex)) :
+							FText::Format(LOCTEXT("AddSlotOverlayMaterialIndexToolTipFormat", "Add per-slot overlay material for element {0}"), FText::AsNumber(SlotIndex));
+						MenuBuilder.AddMenuEntry(AddSlotOverlayLabel, AddSlotOverlayToolTip, FSlateIcon(), AddComponentMaterialAction);
 					}
 				}
 			}
@@ -686,6 +717,11 @@ void FComponentMaterialTrackEditor::HandleAddComponentMaterialActionExecute(USce
 			case EComponentMaterialType::VolumetricCloudMaterial:
 					TrackDisplayName = FText::Format(LOCTEXT("CloudMaterialTrackName", "Volumetric Cloud Material {0}"), MaterialInterface ? FText::FromString(MaterialInterface->GetName()) : FText());
 					break;
+			case EComponentMaterialType::SlotOverlayMaterial:
+				TrackDisplayName = !MaterialInfo.MaterialSlotName.IsNone() ?
+					FText::Format(LOCTEXT("SlotOverlayMaterialTrackName", "Overlay Slot: {0}"), FText::FromName(MaterialInfo.MaterialSlotName)) :
+					FText::Format(LOCTEXT("IndexedSlotOverlayMaterialTrackName", "Overlay Element {0}"), FText::AsNumber(MaterialInfo.MaterialSlotIndex));
+				break;
 			default:
 				break;
 
