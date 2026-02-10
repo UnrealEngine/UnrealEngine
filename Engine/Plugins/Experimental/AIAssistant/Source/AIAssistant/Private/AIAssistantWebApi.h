@@ -258,6 +258,71 @@ namespace UE::AIAssistant
 		END_JSON_SERIALIZER
 	};
 
+	// Status indicating how a file was changed.
+	enum class EPendingFileStatus
+	{
+		Added,
+		Removed,
+		Modified,
+		Moved,
+	};
+
+	#define UE_AI_ASSISTANT_PENDING_FILE_STATUS_ENUM(X) \
+		X(EPendingFileStatus::Added, "added"), \
+		X(EPendingFileStatus::Removed, "removed"), \
+		X(EPendingFileStatus::Modified, "modified"), \
+		X(EPendingFileStatus::Moved, "moved")
+
+	UE_ENUM_METADATA_DECLARE(EPendingFileStatus, UE_AI_ASSISTANT_PENDING_FILE_STATUS_ENUM);
+
+	// Metadata describing a file that has been modified by tool calls.
+	struct FPendingFileMetadata : public FJsonSerializable
+	{
+		// Display name shown to the user (e.g., filename without path).
+		FString DisplayName;
+		// Full path to the source file.
+		FString FullPath;
+		// Status indicating how the file was changed.
+		EPendingFileStatus Status = EPendingFileStatus::Modified;
+		// For moved files, the original path before the move.
+		TOptional<FString> OriginalPath;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("displayName", DisplayName);
+			JSON_SERIALIZE("fullPath", FullPath);
+			JSON_SERIALIZE_ENUM("status", Status);
+			JSON_SERIALIZE_OPTIONAL("originalPath", OriginalPath);
+		END_JSON_SERIALIZER
+	};
+
+	// Argument for UpdatePendingFileList.
+	struct FUpdatePendingFileListOptions : public FJsonSerializable
+	{
+		// ID of the conversation this file list belongs to.
+		// If unspecified, the currently active conversation is used.
+		TOptional<FConversationId> ConversationId;
+		// List of file metadata describing the pending file changes.
+		TArray<FPendingFileMetadata> Files;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE_OPTIONAL_OBJECT_SERIALIZABLE("conversationId", ConversationId);
+			JSON_SERIALIZE_ARRAY_SERIALIZABLE("files", Files, FPendingFileMetadata);
+		END_JSON_SERIALIZER
+	};
+	
+	// Argument for OnPendingFileDecision callback.
+	struct FOnPendingFileDecisionOptions : public FJsonSerializable
+	{
+		// Unique ID of the conversation.
+		FConversationId ConversationId;
+		bool bAccepted = false;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE_OBJECT_SERIALIZABLE("conversationId", ConversationId);
+			JSON_SERIALIZE("accepted", bAccepted);
+		END_JSON_SERIALIZER
+	};
+
 	// High level descriptor of the environment is interacting with.
 	struct FAgentEnvironmentDescriptor : public FJsonSerializable {
 		// Name of the current environment.
@@ -430,6 +495,24 @@ namespace UE::AIAssistant
 		// Unregister conversation update callback using the CallbackRegistration returned from
 		// RegisterOnConversationUpdate.
 		void UnregisterOnConversationUpdate(const FConversationUpdateHandle& Registration);
+
+		// Update the list of pending files modified by tool calls for a conversation.
+		// Called by the C++ backend after each tool call to report which files were modified.
+		void UpdatePendingFileList(const FUpdatePendingFileListOptions& Options);
+
+		// Opaque handle to data needed to unregister pending file decision callback.
+		using FPendingFileDecisionHandle = TTuple<FString, FString>;
+
+		// Register for pending file decision events.
+		using FOnPendingFileDecisionCallback = TFunction<void(FOnPendingFileDecisionOptions)>;
+
+		// Register a callback for when the user approves or rejects pending file changes.
+		TFuture<TValueOrError<FPendingFileDecisionHandle, FString>> RegisterOnPendingFileDecision(
+			FOnPendingFileDecisionCallback OnPendingFileDecision);
+
+		// Unregister pending file decision callback using the handle returned from
+		// RegisterOnPendingFileDecision.
+		void UnregisterOnPendingFileDecision(const FPendingFileDecisionHandle& Registration);
 
 	protected:
 		// Format a function call of a member with result handling.

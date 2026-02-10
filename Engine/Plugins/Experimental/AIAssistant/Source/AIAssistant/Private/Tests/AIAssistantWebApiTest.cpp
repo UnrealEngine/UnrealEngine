@@ -586,6 +586,169 @@ void FAIAssistantWebApiTest::Define()
 				});
 		}
 	);
+
+	Describe("UpdatePendingFileList", [this]
+	{
+		It("calls updatePendingFileList with options", [this]
+		{
+			FFakeWebApiContainer WebApi;
+			FUpdatePendingFileListOptions Options;
+			Options.ConversationId.Emplace();
+			Options.ConversationId->Id = TEXT("conv-1");
+			Options.ConversationId->Type = TEXT("ConversationId");
+
+			FPendingFileMetadata& File = Options.Files.AddDefaulted_GetRef();
+			File.DisplayName = TEXT("main.cpp");
+			File.FullPath = TEXT("/src/main.cpp");
+			File.Status = EPendingFileStatus::Modified;
+
+			WebApi->UpdatePendingFileList(Options);
+			TestTrue(TEXT("Expected updatePendingFileList call"),
+				WebApi->TestExpectAsyncFunctionCall(
+					*this, nullptr, TEXT("updatePendingFileList"), *Options.ToJson(false)).IsValid());
+		});
+	});
+
+	Describe("RegisterOnPendingFileDecision", [this]
+	{
+		It("registers callback without invoking", [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Future =
+				WebApi->RegisterOnPendingFileDecision(
+					[&CallCount](FOnPendingFileDecisionOptions Options)
+					{
+						CallCount += 1;
+					});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnPendingFileDecision"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false);
+			TestEqual(TEXT("RegisterOnPendingFileDecision_NoCalls"), CallCount, 0);
+		});
+
+		It("invokes callback with accepted decision", [this]
+		{
+			FFakeWebApiContainer WebApi;
+			FString ActualConversationId;
+			bool bActualAccepted = false;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnPendingFileDecision(
+				[&ActualConversationId, &bActualAccepted, &CallCount](FOnPendingFileDecisionOptions Options)
+				{
+					ActualConversationId = Options.ConversationId.Id;
+					bActualAccepted = Options.bAccepted;
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnPendingFileDecision"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			FString ExpectedConversationId = TEXT("conv-123");
+			WebApi->InvokeCallback(
+				HandlerId,
+				TEXT(R"js({ "conversationId": { "id": "conv-123", "type": "ConversationId" }, "accepted": true })js"),
+				false);
+			TestEqual(
+				TEXT("RegisterOnPendingFileDecision_ConversationId"),
+				ActualConversationId,
+				ExpectedConversationId);
+			TestTrue(TEXT("RegisterOnPendingFileDecision_Accepted"), bActualAccepted);
+			TestEqual(TEXT("RegisterOnPendingFileDecision_CallCount"), CallCount, 1);
+		});
+
+		It("invokes callback with rejected decision", [this]
+		{
+			FFakeWebApiContainer WebApi;
+			bool bActualAccepted = true;
+			auto Result = WebApi->RegisterOnPendingFileDecision(
+				[&bActualAccepted](FOnPendingFileDecisionOptions Options)
+				{
+					bActualAccepted = Options.bAccepted;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnPendingFileDecision"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(
+				HandlerId,
+				TEXT(R"js({ "conversationId": { "id": "conv-1", "type": "ConversationId" }, "accepted": false })js"),
+				false);
+			TestFalse(TEXT("RegisterOnPendingFileDecision_Rejected"), bActualAccepted);
+		});
+
+		It("unregisters via UnregisterOnPendingFileDecision", [this]
+		{
+			FFakeWebApiContainer WebApi;
+
+			// Register a callback.
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnPendingFileDecision(
+				[&CallCount](FOnPendingFileDecisionOptions Options)
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnPendingFileDecision"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			auto& Registration = Result.Get().GetValue();
+			auto& CallbackHandle = Registration.Get<1>();
+
+			// Invoke callback once.
+			WebApi->InvokeCallback(
+				HandlerId,
+				TEXT(R"js({ "conversationId": { "id": "conv-1", "type": "ConversationId" }, "accepted": true })js"),
+				false);
+
+			// Unregister the callback.
+			WebApi->UnregisterOnPendingFileDecision(Registration);
+			if (!WebApi->TestExpectAsyncFunctionCall(
+				*this, nullptr, TEXT("unregisterOnPendingFileDecision"),
+				*FString::Printf(TEXT("%s"), *CallbackHandle)).IsValid())
+			{
+				return;
+			}
+
+			// Try to invoke callback again.
+			WebApi->InvokeCallback(
+				HandlerId,
+				TEXT(R"js({ "conversationId": { "id": "conv-2", "type": "ConversationId" }, "accepted": false })js"),
+				false);
+
+			// Ensure callback was only called the first time.
+			TestEqual(TEXT("UnregisterOnPendingFileDecision_CallCount"), CallCount, 1);
+		});
+	});
 }
 
 
@@ -913,6 +1076,168 @@ bool FAIAssistantWebApiTestUnregisterOnConversationUpdate::RunTest(const FString
 			ActualConversationIds,
 			ExpectedConversationIds)
 		&& TestEqual(TEXT("UnregisterOnConversationUpdate_CallCount"), CallCount, 1);
+}
+
+BEGIN_DEFINE_SPEC(AIAssistantWebApiPendingFileMetadata, "AI.Assistant.WebApi.PendingFileMetadata",
+	AIAssistantTest::Flags)
+END_DEFINE_SPEC(AIAssistantWebApiPendingFileMetadata)
+
+void AIAssistantWebApiPendingFileMetadata::Define()
+{
+	Describe("JSON Serialization", [this]
+	{
+		It("serializes all fields correctly", [this]
+		{
+			FPendingFileMetadata Metadata;
+			Metadata.DisplayName = TEXT("main.cpp");
+			Metadata.FullPath = TEXT("/src/main.cpp");
+			Metadata.Status = EPendingFileStatus::Modified;
+
+			const FString Json = Metadata.ToJson(false);
+			TSharedPtr<FJsonObject> Object;
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Json);
+			if (!TestTrue(TEXT("Should parse as valid JSON"),
+				FJsonSerializer::Deserialize(Reader, Object) && Object.IsValid()))
+			{
+				return;
+			}
+
+			FString DisplayName, FullPath, Status;
+			if (!TestTrue(TEXT("displayName exists"), Object->TryGetStringField(TEXT("displayName"), DisplayName)) ||
+				!TestTrue(TEXT("fullPath exists"), Object->TryGetStringField(TEXT("fullPath"), FullPath)) ||
+				!TestTrue(TEXT("status exists"), Object->TryGetStringField(TEXT("status"), Status)))
+			{
+				return;
+			}
+			TestEqual(TEXT("displayName"), DisplayName, TEXT("main.cpp"));
+			TestEqual(TEXT("fullPath"), FullPath, TEXT("/src/main.cpp"));
+			TestEqual(TEXT("status"), Status, TEXT("modified"));
+		});
+
+		It("serializes optional originalPath when set", [this]
+		{
+			FPendingFileMetadata Metadata;
+			Metadata.DisplayName = TEXT("config.json");
+			Metadata.FullPath = TEXT("/new/config.json");
+			Metadata.Status = EPendingFileStatus::Moved;
+			Metadata.OriginalPath = TEXT("/old/config.json");
+
+			const FString Json = Metadata.ToJson(false);
+			TSharedPtr<FJsonObject> Object;
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Json);
+			if (!TestTrue(TEXT("Should parse as valid JSON"),
+				FJsonSerializer::Deserialize(Reader, Object) && Object.IsValid()))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("status"), Object->GetStringField(TEXT("status")), TEXT("moved"));
+			FString OriginalPath;
+			if (!TestTrue(TEXT("originalPath exists"), Object->TryGetStringField(TEXT("originalPath"), OriginalPath)))
+			{
+				return;
+			}
+			TestEqual(TEXT("originalPath"), OriginalPath, TEXT("/old/config.json"));
+		});
+
+		It("parses all status values correctly", [this]
+		{
+			auto TestStatus = [this](const TCHAR* StatusStr, EPendingFileStatus ExpectedStatus)
+			{
+				const FString Input = FString::Printf(
+					TEXT(R"json({"displayName":"test","fullPath":"/test","status":"%s"})json"),
+					StatusStr);
+				FPendingFileMetadata Metadata;
+				if (!TestTrue(FString::Printf(TEXT("FromJson should succeed for %s"), StatusStr),
+					Metadata.FromJson(Input)))
+				{
+					return;
+				}
+				TestEqual(FString::Printf(TEXT("Status should be %s"), StatusStr),
+					Metadata.Status, ExpectedStatus);
+			};
+
+			TestStatus(TEXT("added"), EPendingFileStatus::Added);
+			TestStatus(TEXT("removed"), EPendingFileStatus::Removed);
+			TestStatus(TEXT("modified"), EPendingFileStatus::Modified);
+			TestStatus(TEXT("moved"), EPendingFileStatus::Moved);
+		});
+	});
+}
+
+BEGIN_DEFINE_SPEC(AIAssistantWebApiUpdatePendingFileListOptions,
+	"AI.Assistant.WebApi.UpdatePendingFileListOptions", AIAssistantTest::Flags)
+END_DEFINE_SPEC(AIAssistantWebApiUpdatePendingFileListOptions)
+
+void AIAssistantWebApiUpdatePendingFileListOptions::Define()
+{
+	Describe("JSON Serialization", [this]
+	{
+		It("serializes with conversationId when set", [this]
+		{
+			FUpdatePendingFileListOptions Options;
+			Options.ConversationId.Emplace();
+			Options.ConversationId->Id = TEXT("conv-123");
+			Options.ConversationId->Type = TEXT("ConversationId");
+
+			FPendingFileMetadata& File = Options.Files.AddDefaulted_GetRef();
+			File.DisplayName = TEXT("test.cpp");
+			File.FullPath = TEXT("/src/test.cpp");
+			File.Status = EPendingFileStatus::Added;
+
+			const FString Json = Options.ToJson(false);
+			TSharedPtr<FJsonObject> Object;
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Json);
+			if (!TestTrue(TEXT("Should parse as valid JSON"),
+				FJsonSerializer::Deserialize(Reader, Object) && Object.IsValid()))
+			{
+				return;
+			}
+
+			const TSharedPtr<FJsonObject>* ConvIdObj;
+			if (!TestTrue(TEXT("conversationId exists"), Object->TryGetObjectField(TEXT("conversationId"), ConvIdObj)))
+			{
+				return;
+			}
+			TestEqual(TEXT("conversationId.id"), (*ConvIdObj)->GetStringField(TEXT("id")), TEXT("conv-123"));
+
+			const TArray<TSharedPtr<FJsonValue>>* FilesArray;
+			if (!TestTrue(TEXT("files array exists"), Object->TryGetArrayField(TEXT("files"), FilesArray)))
+			{
+				return;
+			}
+			TestEqual(TEXT("files count"), FilesArray->Num(), 1);
+		});
+
+		It("serializes without conversationId when not set", [this]
+		{
+			FUpdatePendingFileListOptions Options;
+			// ConversationId not set
+
+			FPendingFileMetadata& File = Options.Files.AddDefaulted_GetRef();
+			File.DisplayName = TEXT("test.cpp");
+			File.FullPath = TEXT("/src/test.cpp");
+			File.Status = EPendingFileStatus::Removed;
+
+			const FString Json = Options.ToJson(false);
+			TSharedPtr<FJsonObject> Object;
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Json);
+			if (!TestTrue(TEXT("Should parse as valid JSON"),
+				FJsonSerializer::Deserialize(Reader, Object) && Object.IsValid()))
+			{
+				return;
+			}
+
+			TestFalse(TEXT("conversationId should not exist"), Object->HasField(TEXT("conversationId")));
+
+			const TArray<TSharedPtr<FJsonValue>>* FilesArray;
+			if (!TestTrue(TEXT("files array exists"), Object->TryGetArrayField(TEXT("files"), FilesArray)))
+			{
+				return;
+			}
+			TestEqual(TEXT("files count"), FilesArray->Num(), 1);
+		});
+	});
 }
 
 #endif  // WITH_DEV_AUTOMATION_TESTS

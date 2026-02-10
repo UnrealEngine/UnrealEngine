@@ -16,6 +16,7 @@ namespace UE::AIAssistant
 {
 	UE_ENUM_METADATA_DEFINE(EMessageRole, UE_AI_ASSISTANT_MESSAGE_ROLE_ENUM);
 	UE_ENUM_METADATA_DEFINE(EMessageContentType, UE_AI_ASSISTANT_MESSAGE_CONTENT_TYPE_ENUM);
+	UE_ENUM_METADATA_DEFINE(EPendingFileStatus, UE_AI_ASSISTANT_PENDING_FILE_STATUS_ENUM);
 
 	const FString FWebApi::WebApiObjectName =
 		UE_AIASSISTANT_WEB_API_PARENT_OBJECT_NAME TEXT(".")
@@ -170,6 +171,63 @@ try {
 		}
 		(void)ExecuteFunction(
 			*WebApiObjectName, TEXT("unregisterOnConversationUpdate"),
+			*FString::Printf(TEXT("%s"), *CallbackHandle));
+		WebJavaScriptResultDelegate->UnregisterResultHandler(HandlerId);
+	}
+
+	void FWebApi::UpdatePendingFileList(const FUpdatePendingFileListOptions& Options)
+	{
+		(void)ExecuteFunctionWithJsonArgument(
+			*WebApiObjectName, TEXT("updatePendingFileList"), Options);
+	}
+
+	TFuture<TValueOrError<FWebApi::FPendingFileDecisionHandle, FString>>
+		FWebApi::RegisterOnPendingFileDecision(
+		FOnPendingFileDecisionCallback OnPendingFileDecision)
+	{
+		using FResult = UAIAssistantWebJavaScriptResultDelegate::FResult;
+		FString HandlerId = RegisterCallback(
+			[OnPendingFileDecision = MoveTemp(OnPendingFileDecision)](FResult Result) {
+				FOnPendingFileDecisionOptions Options;
+				if (Result.bJsonIsError || !Options.FromJson(Result.Json))
+				{
+					UE_LOG(
+						LogAIAssistant, Error, TEXT("Javascript Error running callback: %s"),
+						*Result.Json);
+					return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
+				}
+				OnPendingFileDecision(Options);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+
+		TFuture<FResult> Future = ExecuteFunction(
+			*WebApiObjectName, TEXT("registerOnPendingFileDecision"),
+			*FormatFunctionCallback(HandlerId));
+
+		return Future.Next(
+			[HandlerId](const FResult& Result) -> TValueOrError<FPendingFileDecisionHandle, FString>
+			{
+				if (Result.bJsonIsError)
+				{
+					return MakeError(Result.Json);
+				}
+				return MakeValue(FPendingFileDecisionHandle
+					{
+						HandlerId,
+						Result.Json
+					});
+			});
+	}
+
+	void FWebApi::UnregisterOnPendingFileDecision(const FPendingFileDecisionHandle& Handle)
+	{
+		auto& [HandlerId, CallbackHandle] = Handle;
+		if (!WebJavaScriptResultDelegate.IsValid())
+		{
+			return;
+		}
+		(void)ExecuteFunction(
+			*WebApiObjectName, TEXT("unregisterOnPendingFileDecision"),
 			*FString::Printf(TEXT("%s"), *CallbackHandle));
 		WebJavaScriptResultDelegate->UnregisterResultHandler(HandlerId);
 	}
