@@ -352,11 +352,12 @@ void FLumenSceneData::UpdateSurfaceCacheFeedback(FFeedbackData FeedbackData, con
 				}
 				else
 				{
+					const FLumenCardOBBd& CardWorldOBB = Card.GetWorldOBB();
 					float DistanceSquared = FLT_MAX; // LWC_TODO
 
 					for (FVector CameraOrigin : LumenSceneCameraOrigins)
 					{
-						DistanceSquared = FMath::Min(DistanceSquared, Card.WorldOBB.ComputeSquaredDistanceToPoint(CameraOrigin));
+						DistanceSquared = FMath::Min(DistanceSquared, CardWorldOBB.ComputeSquaredDistanceToPoint(CameraOrigin));
 					}
 					float Distance = FMath::Sqrt(DistanceSquared);
 

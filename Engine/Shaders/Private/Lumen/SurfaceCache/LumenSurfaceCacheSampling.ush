@@ -247,7 +247,7 @@ void SampleLumenCard(
 		FLumenCardData LumenCardData = GetLumenCardData(CardIndex);
 		if (LumenCardData.bVisible)
 		{
-			float3 CardSpacePosition = mul(MeshCardsSpacePosition - LumenCardData.MeshCardsOrigin, LumenCardData.MeshCardsToLocalRotation);
+			float3 CardSpacePosition = RotateMeshCardsToCard(MeshCardsSpacePosition - LumenCardData.MeshCardsOrigin, LumenCardData);
 			if (all(abs(CardSpacePosition) <= LumenCardData.LocalExtent + 0.5f * SurfaceCacheBias))
 			{
 				CardSpacePosition.xy = clamp(CardSpacePosition.xy, -LumenCardData.LocalExtent.xy, LumenCardData.LocalExtent.xy);

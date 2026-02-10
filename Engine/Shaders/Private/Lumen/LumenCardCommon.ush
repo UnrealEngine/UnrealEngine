@@ -7,7 +7,7 @@
 struct FLumenCardData
 {
 	// OBB in MeshCards space
-	float3x3 MeshCardsToLocalRotation;
+	uint PackedMeshCardsAxes;
 	float3 MeshCardsOrigin;
 	float3 MeshCardsExtent;
 
@@ -35,6 +35,34 @@ struct FLumenCardData
 	float TexelSize;
 };
 
+float3 ShuffleAxesNoFlip(float3 In, uint PackedAxes)
+{
+	uint OpCode = PackedAxes & ((3u << 7u) | (3u << 4u) | (3u << 1u));
+	switch (OpCode)
+	{
+	case ((2u << 7u) | (1u << 4u) | (0u << 1u)):
+		return In.xyz;
+	case ((1u << 7u) | (2u << 4u) | (0u << 1u)):
+		return In.xzy;
+	case ((2u << 7u) | (0u << 4u) | (1u << 1u)):
+		return In.yxz;
+	case ((0u << 7u) | (2u << 4u) | (1u << 1u)):
+		return In.zxy;
+	case ((1u << 7u) | (0u << 4u) | (2u << 1u)):
+		return In.yzx;
+	case ((0u << 7u) | (1u << 4u) | (2u << 1u)):
+		return In.zyx;
+	default:
+		return 0;
+	}
+}
+
+float3 ShuffleAxes(float3 In, uint PackedAxes)
+{
+	float3 Tmp = select(bool3(PackedAxes & (1u << 0u), PackedAxes & (1u << 3u), PackedAxes & (1u << 6u)), In, -In);
+	return ShuffleAxesNoFlip(Tmp, PackedAxes);
+}
+
 #if USE_LUMEN_CARD_DATA_BUFFER
 	StructuredBuffer<float4> LumenCardDataBuffer;	
 #else
@@ -42,7 +70,7 @@ struct FLumenCardData
 #endif
 
 // Stride of a single cards's data in float4's, must match C++
-#define LUMEN_CARD_DATA_STRIDE 10
+#define LUMEN_CARD_DATA_STRIDE 7
 #define LUMEN_CARD_PAGE_DATA_STRIDE 5
 
 // Heightfields are a special case and they always have only one card
@@ -62,9 +90,6 @@ FLumenCardData GetLumenCardData(uint CardId)
 	float4 Vector4 = LumenCardDataBuffer[BaseOffset + 4];
 	float4 Vector5 = LumenCardDataBuffer[BaseOffset + 5];
 	float4 Vector6 = LumenCardDataBuffer[BaseOffset + 6];
-	float4 Vector7 = LumenCardDataBuffer[BaseOffset + 7];
-	float4 Vector8 = LumenCardDataBuffer[BaseOffset + 8];
-	float4 Vector9 = LumenCardDataBuffer[BaseOffset + 9];
 
 	float3 PositionHigh = Vector0.xyz;
 	float3 PositionLow = float3(Vector1.w, Vector2.w, Vector3.w);
@@ -74,32 +99,37 @@ FLumenCardData GetLumenCardData(uint CardId)
 	CardData.WorldToLocalRotation[2] = Vector3.xyz;
 	CardData.Origin = DFHackToFloat(MakeDFVector3(PositionHigh, PositionLow)); // LUMEN_LWC_TODO
 
-	CardData.LocalExtent = abs(Vector4.xyz);
-
-	uint Packed4W = asuint(Vector4.w);
-	CardData.ResLevelToResLevelXYBias.x = (Packed4W >> 0) & 0xFF;
-	CardData.ResLevelToResLevelXYBias.y = (Packed4W >> 8) & 0xFF;
-	CardData.AxisAlignedDirection = (Packed4W >> 16) & 0xF;
-	CardData.LightingChannelMask = (Packed4W >> 20) & 0xF;
-	CardData.bVisible = (Packed4W >> 24) & 1;
-	CardData.bHeightfield = (Packed4W >> 25) & 1;
-	CardData.bFarField = (Packed4W >> 26) & 1;
+	uint Packed0W = asuint(Vector0.w);
+	CardData.ResLevelToResLevelXYBias.x = (Packed0W >> 0) & 0xFF;
+	CardData.ResLevelToResLevelXYBias.y = (Packed0W >> 8) & 0xFF;
+	CardData.AxisAlignedDirection = (Packed0W >> 16) & 0xF;
+	CardData.LightingChannelMask = (Packed0W >> 20) & 0xF;
+	CardData.bVisible = (Packed0W >> 24) & 1;
+	CardData.bHeightfield = (Packed0W >> 25) & 1;
+	CardData.bFarField = (Packed0W >> 26) & 1;
 	 
-	CardData.SizeInPages.x = (asuint(Vector5.x) >> 0) & 0xFFFF;
-	CardData.SizeInPages.y = (asuint(Vector5.x) >> 16) & 0xFFFF;
-	CardData.PageTableOffset = asuint(Vector5.y);
-	CardData.HiResSizeInPages.x = (asuint(Vector5.z) >> 0) & 0xFFFF;
-	CardData.HiResSizeInPages.y = (asuint(Vector5.z) >> 16) & 0xFFFF;
-	CardData.HiResPageTableOffset = asuint(Vector5.w);
+	CardData.SizeInPages.x = (asuint(Vector4.x) >> 0) & 0xFFFF;
+	CardData.SizeInPages.y = (asuint(Vector4.x) >> 16) & 0xFFFF;
+	CardData.PageTableOffset = asuint(Vector4.y);
+	CardData.HiResSizeInPages.x = (asuint(Vector4.z) >> 0) & 0xFFFF;
+	CardData.HiResSizeInPages.y = (asuint(Vector4.z) >> 16) & 0xFFFF;
+	CardData.HiResPageTableOffset = asuint(Vector4.w);
 
-	CardData.MeshCardsToLocalRotation[0] = Vector6.xyz;
-	CardData.MeshCardsToLocalRotation[1] = Vector7.xyz;
-	CardData.MeshCardsToLocalRotation[2] = Vector8.xyz;
-	CardData.MeshCardsOrigin = float3(Vector6.w, Vector7.w, Vector8.w);
-	CardData.MeshCardsExtent = Vector9.xyz;
-	CardData.TexelSize = Vector9.w;
+	CardData.PackedMeshCardsAxes = asuint(Vector5.w);
+	CardData.MeshCardsOrigin = Vector5.xyz;
+	CardData.MeshCardsExtent = Vector6.xyz;
+	CardData.TexelSize = Vector6.w;
+
+	// Extent along card space axes but at world space scale
+	CardData.LocalExtent = ShuffleAxesNoFlip(CardData.MeshCardsExtent, CardData.PackedMeshCardsAxes);
+	CardData.LocalExtent.z = max(CardData.LocalExtent.z, 1.0);
 
 	return CardData;
+}
+
+float3 RotateMeshCardsToCard(float3 MeshCardsVector, FLumenCardData CardData)
+{
+	return ShuffleAxes(MeshCardsVector, CardData.PackedMeshCardsAxes);
 }
 
 struct FLumenCardPageData

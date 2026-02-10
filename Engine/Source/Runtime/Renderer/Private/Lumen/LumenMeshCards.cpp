@@ -132,7 +132,7 @@ class FLumenCardGPUData
 {
 public:
 	// Must match usf
-	enum { DataStrideInFloat4s = 10 };
+	enum { DataStrideInFloat4s = 7 };
 	enum { DataStrideInBytes = DataStrideInFloat4s * sizeof(FVector4f) };
 
 	static void PackSurfaceMipMap(const FLumenCard& Card, int32 ResLevel, uint32& PackedSizeInPages, uint32& PackedPageTableOffset)
@@ -156,27 +156,25 @@ public:
 	{
 		// Note: layout must match GetLumenCardData in usf
 
-		const FDFVector3 WorldPosition(Card.WorldOBB.Origin);
-
-		OutData[0] = WorldPosition.High;
-		OutData[1] = FVector4f(Card.WorldOBB.AxisX[0], Card.WorldOBB.AxisY[0], Card.WorldOBB.AxisZ[0], WorldPosition.Low.X);
-		OutData[2] = FVector4f(Card.WorldOBB.AxisX[1], Card.WorldOBB.AxisY[1], Card.WorldOBB.AxisZ[1], WorldPosition.Low.Y);
-		OutData[3] = FVector4f(Card.WorldOBB.AxisX[2], Card.WorldOBB.AxisY[2], Card.WorldOBB.AxisZ[2], WorldPosition.Low.Z);
+		const FLumenCardOBBd& WorldOBB = Card.GetWorldOBB();
+		const FDFVector3 WorldPosition(WorldOBB.Origin);
 
 		const FIntPoint ResLevelBias = Card.ResLevelToResLevelXYBias();
 		const uint32 LightingChannelMask = InPrimitiveGroup ? InPrimitiveGroup->LightingChannelMask : MAX_uint8;
 
-		uint32 Packed3W = 0;
-		Packed3W = uint8(ResLevelBias.X) & 0xFF;
-		Packed3W |= (uint8(ResLevelBias.Y) & 0xFF) << 8;
-		Packed3W |= (uint8(Card.AxisAlignedDirectionIndex) & 0xF) << 16;
-		Packed3W |= (LightingChannelMask & 0xF) << 20;
-		Packed3W |= Card.bVisible && Card.IsAllocated() ? (1 << 24) : 0;
-		Packed3W |= Card.bHeightfield && Card.IsAllocated() ? (1 << 25) : 0;
-		Packed3W |= Card.bFarField && Card.IsAllocated() ? (1 << 26) : 0;
+		uint32 Packed0W = 0;
+		Packed0W = uint8(ResLevelBias.X) & 0xFF;
+		Packed0W |= (uint8(ResLevelBias.Y) & 0xFF) << 8;
+		Packed0W |= (uint8(Card.AxisAlignedDirectionIndex) & 0xF) << 16;
+		Packed0W |= (LightingChannelMask & 0xF) << 20;
+		Packed0W |= Card.bVisible && Card.IsAllocated() ? (1 << 24) : 0;
+		Packed0W |= Card.bHeightfield && Card.IsAllocated() ? (1 << 25) : 0;
+		Packed0W |= Card.bFarField && Card.IsAllocated() ? (1 << 26) : 0;
 
-		OutData[4] = FVector4f(Card.WorldOBB.Extent.X, Card.WorldOBB.Extent.Y, Card.WorldOBB.Extent.Z, 0.0f);
-		OutData[4].W = *((float*)&Packed3W);
+		OutData[0] = FVector4f(WorldPosition.High, *(float*)&Packed0W);
+		OutData[1] = FVector4f(WorldOBB.AxisX[0], WorldOBB.AxisY[0], WorldOBB.AxisZ[0], WorldPosition.Low.X);
+		OutData[2] = FVector4f(WorldOBB.AxisX[1], WorldOBB.AxisY[1], WorldOBB.AxisZ[1], WorldPosition.Low.Y);
+		OutData[3] = FVector4f(WorldOBB.AxisX[2], WorldOBB.AxisY[2], WorldOBB.AxisZ[2], WorldPosition.Low.Z);
 
 		// Map low-res level for diffuse
 		uint32 PackedSizeInPages = 0;
@@ -188,25 +186,32 @@ public:
 		uint32 PackedHiResPageTableOffset = 0;
 		PackSurfaceMipMap(Card, Card.MaxAllocatedResLevel, PackedHiResSizeInPages, PackedHiResPageTableOffset);
 
-		OutData[5].X = *((float*)&PackedSizeInPages);
-		OutData[5].Y = *((float*)&PackedPageTableOffset);
-		OutData[5].Z = *((float*)&PackedHiResSizeInPages);
-		OutData[5].W = *((float*)&PackedHiResPageTableOffset);
+		OutData[4].X = *((float*)&PackedSizeInPages);
+		OutData[4].Y = *((float*)&PackedPageTableOffset);
+		OutData[4].Z = *((float*)&PackedHiResSizeInPages);
+		OutData[4].W = *((float*)&PackedHiResPageTableOffset);
 
 		float AverageTexelSize = 100.0f;
 		if (Card.IsAllocated())
 		{
 			FLumenMipMapDesc MipMapDesc;
 			Card.GetMipMapDesc(Card.MinAllocatedResLevel, MipMapDesc);
-			AverageTexelSize = 0.5f * (Card.MeshCardsOBB.Extent.X / MipMapDesc.Resolution.X + Card.MeshCardsOBB.Extent.Y / MipMapDesc.Resolution.Y);
+			AverageTexelSize = 0.5f * (WorldOBB.Extent.X / MipMapDesc.Resolution.X + WorldOBB.Extent.Y / MipMapDesc.Resolution.Y);
 		}
 
-		OutData[6] = FVector4f(Card.MeshCardsOBB.AxisX[0], Card.MeshCardsOBB.AxisY[0], Card.MeshCardsOBB.AxisZ[0], Card.MeshCardsOBB.Origin.X);
-		OutData[7] = FVector4f(Card.MeshCardsOBB.AxisX[1], Card.MeshCardsOBB.AxisY[1], Card.MeshCardsOBB.AxisZ[1], Card.MeshCardsOBB.Origin.Y);
-		OutData[8] = FVector4f(Card.MeshCardsOBB.AxisX[2], Card.MeshCardsOBB.AxisY[2], Card.MeshCardsOBB.AxisZ[2], Card.MeshCardsOBB.Origin.Z);
-		OutData[9] = FVector4f(Card.MeshCardsOBB.Extent, AverageTexelSize);
+		const FLumenCardOBBf MeshCardsOBB = Card.GetMeshCardsOBB();
+		// Transpose the axes so they rotate a mesh cards space vector to card space
+		const int32 MeshCardsAxisX = MeshCardRepresentation::GetAxisAlignedDirectionIndex(FVector3f(MeshCardsOBB.AxisX[0], MeshCardsOBB.AxisY[0], MeshCardsOBB.AxisZ[0]));
+		const int32 MeshCardsAxisY = MeshCardRepresentation::GetAxisAlignedDirectionIndex(FVector3f(MeshCardsOBB.AxisX[1], MeshCardsOBB.AxisY[1], MeshCardsOBB.AxisZ[1]));
+		const int32 MeshCardsAxisZ = MeshCardRepresentation::GetAxisAlignedDirectionIndex(FVector3f(MeshCardsOBB.AxisX[2], MeshCardsOBB.AxisY[2], MeshCardsOBB.AxisZ[2]));
+		check(MeshCardsAxisX >= 0 && MeshCardsAxisX <= 5 && MeshCardsAxisY >= 0 && MeshCardsAxisY <= 5 && MeshCardsAxisZ >= 0 && MeshCardsAxisZ <= 5);
+		check(MeshCardsAxisX / 2 != MeshCardsAxisY / 2 && MeshCardsAxisY / 2 != MeshCardsAxisZ / 2 && MeshCardsAxisZ / 2 != MeshCardsAxisX / 2);
+		const uint32 PackedMeshCardsAxes = (MeshCardsAxisZ << 6u) | (MeshCardsAxisY << 3u) | MeshCardsAxisX;
 
-		static_assert(DataStrideInFloat4s == 10, "Data stride doesn't match");
+		OutData[5] = FVector4f(MeshCardsOBB.Origin, *(float*)&PackedMeshCardsAxes);
+		OutData[6] = FVector4f(MeshCardsOBB.Extent, AverageTexelSize);
+
+		static_assert(DataStrideInFloat4s == 7, "Data stride doesn't match");
 	}
 };
 
@@ -1146,7 +1151,7 @@ void FLumenSceneData::InvalidateSurfaceCache(FRHIGPUMask GPUMask, int32 MeshCard
 				const FLumenSurfaceMipMap& MipMap = LumenCard.GetMipMap(ResLevel);
 				if (MipMap.IsAllocated())
 				{
-					for (int32 LocalPageIndex = 0; LocalPageIndex < MipMap.SizeInPagesX * MipMap.SizeInPagesY; ++LocalPageIndex)
+					for (int32 LocalPageIndex = 0; LocalPageIndex < int32(MipMap.SizeInPagesX * MipMap.SizeInPagesY); ++LocalPageIndex)
 					{
 						const int32 PageIndex = MipMap.GetPageTableIndex(LocalPageIndex);
 						if (GetPageTableEntry(PageIndex).IsMapped())
@@ -1178,15 +1183,6 @@ void FLumenSceneData::RemoveCardFromAtlas(int32 CardIndex)
 	CardIndicesToUpdateInBuffer.Add(CardIndex);
 }
 
-FLumenCard::FLumenCard()
-{
-	bVisible = false;
-	LocalOBB.Reset();
-	WorldOBB.Reset();
-	MeshCardsOBB.Reset();
-	IndexInMeshCards = -1;
-}
-
 FLumenCard::~FLumenCard()
 {
 	for (int32 MipIndex = 0; MipIndex < UE_ARRAY_COUNT(SurfaceMipMaps); ++MipIndex)
@@ -1206,8 +1202,9 @@ void FLumenCard::Initialize(
 	uint8 InIndexInBuildData)
 {
 	check(CardBuildData.AxisAlignedDirectionIndex < Lumen::NumAxisAlignedDirections);
+	check(InIndexInMeshCards >= 0 && InIndexInMeshCards < 32);
 
-	LocalOBB = CardBuildData.OBB;
+	SetLocalOBB(CardBuildData.OBB);
 	IndexInMeshCards = InIndexInMeshCards;
 	MeshCardsIndex = InMeshCardsIndex;
 	IndexInBuildData = InIndexInBuildData;
@@ -1219,7 +1216,9 @@ void FLumenCard::Initialize(
 
 	SetTransform(LocalToWorld, InMeshCardsInstance);
 
-	CardAspect = WorldOBB.Extent.X / WorldOBB.Extent.Y;
+	const FVector3f WorldOBBExtent = GetWorldOBB().Extent;
+	const float CardAspect = WorldOBBExtent.X / WorldOBBExtent.Y;
+	ComputeAndSetResLevelXYBias(CardAspect);
 
 	if (CustomId != UINT32_MAX)
 	{
@@ -1230,13 +1229,23 @@ void FLumenCard::Initialize(
 
 void FLumenCard::SetTransform(const FMatrix& LocalToWorld, const FLumenMeshCards& MeshCards)
 {
-	WorldOBB = FLumenCardOBBd(LocalOBB).Transform(LocalToWorld, &bAxisXFlipped);
+	const FLumenCardOBBf LocalOBB = GetLocalOBB();
 
-	MeshCardsOBB.AxisX = FVector4f(MeshCards.WorldToLocalRotation.TransformVector(FVector(WorldOBB.AxisX)));
-	MeshCardsOBB.AxisY = FVector4f(MeshCards.WorldToLocalRotation.TransformVector(FVector(WorldOBB.AxisY)));
-	MeshCardsOBB.AxisZ = FVector4f(MeshCards.WorldToLocalRotation.TransformVector(FVector(WorldOBB.AxisZ)));
-	MeshCardsOBB.Origin = LocalOBB.Origin * MeshCards.LocalToWorldScale;
-	MeshCardsOBB.Extent = LocalOBB.RotateCardToLocal(LocalOBB.Extent).GetAbs() * MeshCards.LocalToWorldScale;
+	bool bLocalAxisXFlipped;
+	const auto WorldOBB = LocalOBB.Transform(LocalToWorld, &bLocalAxisXFlipped);
+
+	bAxisXFlipped = bLocalAxisXFlipped;
+	WorldOBBAxisX = WorldOBB.AxisX;
+	WorldOBBAxisY = WorldOBB.AxisY;
+	WorldOBBAxisZ = WorldOBB.AxisZ;
+	WorldOBBOrigin = WorldOBB.Origin;
+	LocalToWorldScale = MeshCards.LocalToWorldScale;
+
+	const float Epsilon = 0.001f;
+	check(FVector3f(FVector(MeshCards.WorldToLocalRotation.TransformVector(FVector(WorldOBB.AxisX)))).Equals(GetMeshCardsOBB().AxisX, Epsilon));
+	check(FVector3f(FVector(MeshCards.WorldToLocalRotation.TransformVector(FVector(WorldOBB.AxisY)))).Equals(GetMeshCardsOBB().AxisY, Epsilon));
+	check(FVector3f(FVector(MeshCards.WorldToLocalRotation.TransformVector(FVector(WorldOBB.AxisZ)))).Equals(GetMeshCardsOBB().AxisZ, Epsilon));
+	check(WorldOBB.Extent.Equals(GetWorldOBB().Extent, Epsilon));
 }
 
 void FLumenCard::UpdateMinMaxAllocatedLevel()
@@ -1256,21 +1265,29 @@ void FLumenCard::UpdateMinMaxAllocatedLevel()
 
 FIntPoint FLumenCard::ResLevelToResLevelXYBias() const
 {
-	FIntPoint Bias(0, 0);
+	return FIntPoint(PackedResLevelXYBias & 0xFu, PackedResLevelXYBias >> 4u);
+}
+
+void FLumenCard::ComputeAndSetResLevelXYBias(float CardAspect)
+{
+	uint32 BiasX = 0;
+	uint32 BiasY = 0;
 
 	// ResLevel bias to account for card's aspect
 	if (CardAspect >= 1.0f)
 	{
-		Bias.Y = FMath::FloorLog2(FMath::RoundToInt(CardAspect));
+		BiasY = FMath::FloorLog2(FMath::RoundToInt(CardAspect));
 	}
 	else
 	{
-		Bias.X = FMath::FloorLog2(FMath::RoundToInt(1.0f / CardAspect));
+		BiasX = FMath::FloorLog2(FMath::RoundToInt(1.0f / CardAspect));
 	}
 
-	Bias.X = FMath::Clamp<int32>(Bias.X, 0, Lumen::MaxResLevel - Lumen::MinResLevel);
-	Bias.Y = FMath::Clamp<int32>(Bias.Y, 0, Lumen::MaxResLevel - Lumen::MinResLevel);
-	return Bias;
+	static_assert(Lumen::MaxResLevel - Lumen::MinResLevel < 16u);
+	BiasX = FMath::Clamp(BiasX, 0u, Lumen::MaxResLevel - Lumen::MinResLevel);
+	BiasY = FMath::Clamp(BiasY, 0u, Lumen::MaxResLevel - Lumen::MinResLevel);
+	
+	PackedResLevelXYBias = (BiasY << 4u) | BiasX;
 }
 
 void FLumenCard::GetMipMapDesc(int32 ResLevel, FLumenMipMapDesc& Desc) const
@@ -1321,7 +1338,7 @@ void FLumenCard::GetSurfaceStats(const TSparseSpanArray<FLumenPageTableEntry>& P
 				uint32 NumVirtualTexels = 0;
 				uint32 NumPhysicalTexels = 0;
 
-				for (int32 LocalPageIndex = 0; LocalPageIndex < MipMap.SizeInPagesX * MipMap.SizeInPagesY; ++LocalPageIndex)
+				for (int32 LocalPageIndex = 0; LocalPageIndex < int32(MipMap.SizeInPagesX * MipMap.SizeInPagesY); ++LocalPageIndex)
 				{
 					const int32 PageTableIndex = MipMap.GetPageTableIndex(LocalPageIndex);
 					const FLumenPageTableEntry& PageTableEntry = PageTable[PageTableIndex];
@@ -1346,6 +1363,124 @@ void FLumenCard::GetSurfaceStats(const TSparseSpanArray<FLumenPageTableEntry>& P
 			Stats.DroppedResLevels += DesiredLockedResLevel - MinAllocatedResLevel;
 		}
 	}
+}
+
+static FVector3f ShuffleAxesNoFlip(uint32 AxisX, uint32 AxisY, uint32 AxisZ, const FVector3f& In)
+{
+	const uint32 OpCode = (AxisZ / 2u << 4u) | (AxisY / 2u << 2u) | (AxisX / 2u);
+	switch (OpCode)
+	{
+	case 0b100100:
+		return FVector3f(In.X, In.Y, In.Z);
+	case 0b011000:
+		return FVector3f(In.X, In.Z, In.Y);
+	case 0b100001:
+		return FVector3f(In.Y, In.X, In.Z);
+	case 0b001001:
+		return FVector3f(In.Z, In.X, In.Y);
+	case 0b010010:
+		return FVector3f(In.Y, In.Z, In.X);
+	case 0b000110:
+		return FVector3f(In.Z, In.Y, In.X);
+	default:
+		checkNoEntry();
+		return FVector3f::ZeroVector;
+	}
+}
+
+static FVector3f ShuffleAxes(uint32 AxisX, uint32 AxisY, uint32 AxisZ, const FVector3f& In)
+{
+	FVector3f Tmp;
+	Tmp.X = AxisX & 0x1 ? In.X : -In.X;
+	Tmp.Y = AxisY & 0x1 ? In.Y : -In.Y;
+	Tmp.Z = AxisZ & 0x1 ? In.Z : -In.Z;
+
+	return ShuffleAxesNoFlip(AxisX, AxisY, AxisZ, Tmp);
+}
+
+FVector3f FLumenCard::RotateCardToLocal(const FVector3f& CardPosition) const
+{
+	const FVector3f LocalPosition = ShuffleAxes(LocalOBBAxisX, LocalOBBAxisY, LocalOBBAxisZ, CardPosition);
+	check(GetLocalOBB().RotateCardToLocal(CardPosition) == LocalPosition);
+	return LocalPosition;
+}
+
+FVector3f FLumenCard::RotateCardToLocalNoFlip(const FVector3f& CardPosition) const
+{
+	const FVector3f LocalPosition = ShuffleAxesNoFlip(LocalOBBAxisX, LocalOBBAxisY, LocalOBBAxisZ, CardPosition);
+	check(GetLocalOBB().RotateCardToLocal(CardPosition).GetAbs() == LocalPosition.GetAbs());
+	return LocalPosition;
+}
+
+FVector3f FLumenCard::RotateLocalToCard(const FVector3f& LocalPosition) const
+{
+	uint32 InvAxes[3];
+	InvAxes[LocalOBBAxisX / 2u] = 0u + (LocalOBBAxisX & 0x1);
+	InvAxes[LocalOBBAxisY / 2u] = 2u + (LocalOBBAxisY & 0x1);
+	InvAxes[LocalOBBAxisZ / 2u] = 4u + (LocalOBBAxisZ & 0x1);
+
+	const FVector3f CardPosition = ShuffleAxes(InvAxes[0], InvAxes[1], InvAxes[2], LocalPosition);
+	check(GetLocalOBB().RotateLocalToCard(LocalPosition) == CardPosition);
+	return CardPosition;
+}
+
+FVector3f FLumenCard::RotateLocalToCardNoFlip(const FVector3f& LocalPosition) const
+{
+	uint32 InvAxes[3];
+	InvAxes[LocalOBBAxisX / 2u] = 0u;
+	InvAxes[LocalOBBAxisY / 2u] = 2u;
+	InvAxes[LocalOBBAxisZ / 2u] = 4u;
+
+	const FVector3f CardPosition = ShuffleAxesNoFlip(InvAxes[0], InvAxes[1], InvAxes[2], LocalPosition);
+	check(GetLocalOBB().RotateLocalToCard(LocalPosition).GetAbs() == CardPosition.GetAbs());
+	return CardPosition;
+}
+
+void FLumenCard::SetLocalOBB(const FLumenCardOBBf& In)
+{
+	const int32 AxisX = MeshCardRepresentation::GetAxisAlignedDirectionIndex(In.AxisX);
+	const int32 AxisY = MeshCardRepresentation::GetAxisAlignedDirectionIndex(In.AxisY);
+	const int32 AxisZ = MeshCardRepresentation::GetAxisAlignedDirectionIndex(In.AxisZ);
+	check(AxisX >= 0 && AxisX <= 5 && AxisY >= 0 && AxisY <= 5 && AxisZ >= 0 && AxisZ <= 5);
+	check(AxisX / 2 != AxisY / 2 && AxisY / 2 != AxisZ / 2 && AxisZ / 2 != AxisX / 2);
+
+	LocalOBBAxisX = AxisX;
+	LocalOBBAxisY = AxisY;
+	LocalOBBAxisZ = AxisZ;
+	LocalOBBOrigin = In.Origin;
+	LocalOBBExtent = In.Extent;
+}
+
+FLumenCardOBBf FLumenCard::GetLocalOBB() const
+{
+	FLumenCardOBBf LocalOBB;
+	LocalOBB.Origin = LocalOBBOrigin;
+	LocalOBB.AxisX = MeshCardRepresentation::GetAxisAlignedDirection(LocalOBBAxisX);
+	LocalOBB.AxisY = MeshCardRepresentation::GetAxisAlignedDirection(LocalOBBAxisY);
+	LocalOBB.AxisZ = MeshCardRepresentation::GetAxisAlignedDirection(LocalOBBAxisZ);
+	LocalOBB.Extent = LocalOBBExtent;
+	return LocalOBB;
+}
+
+FLumenCardOBBf FLumenCard::GetMeshCardsOBB() const
+{
+	FLumenCardOBBf MeshCardsOBB = GetLocalOBB();
+	MeshCardsOBB.AxisX = bAxisXFlipped ? -MeshCardsOBB.AxisX : MeshCardsOBB.AxisX;
+	MeshCardsOBB.Origin *= LocalToWorldScale;
+	MeshCardsOBB.Extent = RotateCardToLocalNoFlip(MeshCardsOBB.Extent) * LocalToWorldScale;
+	return MeshCardsOBB;
+}
+
+FLumenCardOBBd FLumenCard::GetWorldOBB() const
+{
+	FLumenCardOBBd WorldOBB;
+	WorldOBB.Origin = WorldOBBOrigin;
+	WorldOBB.AxisX = WorldOBBAxisX;
+	WorldOBB.AxisY = WorldOBBAxisY;
+	WorldOBB.AxisZ = WorldOBBAxisZ;
+	WorldOBB.Extent = LocalOBBExtent * RotateLocalToCardNoFlip(LocalToWorldScale);
+	WorldOBB.Extent.Z = FMath::Max(WorldOBB.Extent.Z, 1.0f);
+	return WorldOBB;
 }
 
 void FLumenMeshCards::Initialize(

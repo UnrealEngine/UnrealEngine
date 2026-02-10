@@ -647,7 +647,7 @@ FCardPageRenderData::FCardPageRenderData(
 	, CardUVRect(InCardUVRect)
 	, CardCaptureAtlasRect(InCardCaptureAtlasRect)
 	, SurfaceCacheAtlasRect(InSurfaceCacheAtlasRect)
-	, CardWorldOBB(InLumenCard.WorldOBB)
+	, CardWorldOBB(InLumenCard.GetWorldOBB())
 	, bHeightField(InLumenCard.bHeightfield)
 	, bResampleLastLighting(bInResampleLastLighting)
 	, DilationMode(InLumenCard.DilationMode)
@@ -667,7 +667,7 @@ FCardPageRenderData::~FCardPageRenderData() = default;
 
 void FCardPageRenderData::UpdateViewMatrices(const FViewInfo& MainView)
 {
-	ensureMsgf(FVector::DotProduct(CardWorldOBB.AxisX, FVector::CrossProduct(CardWorldOBB.AxisY, CardWorldOBB.AxisZ)) < 0.0f, TEXT("Card has wrong handedness"));
+	ensureMsgf(FVector3f::DotProduct(CardWorldOBB.AxisX, FVector3f::CrossProduct(CardWorldOBB.AxisY, CardWorldOBB.AxisZ)) < 0.0f, TEXT("Card has wrong handedness"));
 
 	// Moved lower as workaround for MSVC 14.44.35211 bug - portions of these calls are incorrectly optimized out on some platforms when done before the ProjectionMatrix setup
 	/*FMatrix ViewRotationMatrix = FMatrix::Identity;
@@ -706,9 +706,9 @@ void FCardPageRenderData::UpdateViewMatrices(const FViewInfo& MainView)
 
 	// Moved lower as workaround for MSVC 14.44.35211 bug - see above
 	FMatrix ViewRotationMatrix = FMatrix::Identity;
-	ViewRotationMatrix.SetColumn(0, CardWorldOBB.AxisX);
-	ViewRotationMatrix.SetColumn(1, CardWorldOBB.AxisY);
-	ViewRotationMatrix.SetColumn(2, -CardWorldOBB.AxisZ);
+	ViewRotationMatrix.SetColumn(0, FVector(CardWorldOBB.AxisX));
+	ViewRotationMatrix.SetColumn(1, FVector(CardWorldOBB.AxisY));
+	ViewRotationMatrix.SetColumn(2, -FVector(CardWorldOBB.AxisZ));
 
 	FViewMatrices::FMinimalInitializer Initializer;
 	Initializer.ViewRotationMatrix = ViewRotationMatrix;

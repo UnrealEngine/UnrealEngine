@@ -124,6 +124,28 @@ FVector3f MeshCardRepresentation::GetAxisAlignedDirection(uint32 AxisAlignedDire
 	return Direction;
 }
 
+int32 MeshCardRepresentation::GetAxisAlignedDirectionIndex(const FVector3f& Direction)
+{
+	const FVector3f DirectionAbs = Direction.GetAbs();
+
+	if (DirectionAbs == FVector3f::XAxisVector)
+	{
+		return Direction.X > 0.0f ? 1 : 0;
+	}
+	else if (DirectionAbs == FVector3f::YAxisVector)
+	{
+		return Direction.Y > 0.0f ? 3 : 2;
+	}
+	else if (DirectionAbs == FVector3f::ZAxisVector)
+	{
+		return Direction.Z > 0.0f ? 5 : 4;
+	}
+	else
+	{
+		return INDEX_NONE;
+	}
+}
+
 void MeshCardRepresentation::SetCardsFromBounds(FMeshCardsBuildData& CardData, ELumenCardDilationMode DilationMode, bool bCardCoversHalfBounds)
 {
 	CardData.CardBuildData.SetNum(6);

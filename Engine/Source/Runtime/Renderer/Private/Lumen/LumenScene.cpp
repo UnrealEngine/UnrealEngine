@@ -1556,7 +1556,7 @@ void FLumenSceneData::ReallocVirtualSurface(FLumenCard& Card, int32 CardIndex, i
 		if (MipMap.bLocked)
 		{
 			// Unlock all pages
-			for (int32 LocalPageIndex = 0; LocalPageIndex < MipMap.SizeInPagesX * MipMap.SizeInPagesY; ++LocalPageIndex)
+			for (int32 LocalPageIndex = 0; LocalPageIndex < int32(MipMap.SizeInPagesX * MipMap.SizeInPagesY); ++LocalPageIndex)
 			{
 				const int32 PageTableIndex = MipMap.GetPageTableIndex(LocalPageIndex);
 				FLumenPageTableEntry& PageTableEntry = PageTable[PageTableIndex];
@@ -1571,7 +1571,7 @@ void FLumenSceneData::ReallocVirtualSurface(FLumenCard& Card, int32 CardIndex, i
 		else
 		{
 			// Lock all pages
-			for (int32 LocalPageIndex = 0; LocalPageIndex < MipMap.SizeInPagesX * MipMap.SizeInPagesY; ++LocalPageIndex)
+			for (int32 LocalPageIndex = 0; LocalPageIndex < int32(MipMap.SizeInPagesX * MipMap.SizeInPagesY); ++LocalPageIndex)
 			{
 				const int32 PageTableIndex = MipMap.GetPageTableIndex(LocalPageIndex);
 				FLumenPageTableEntry& PageTableEntry = PageTable[PageTableIndex];
@@ -1681,7 +1681,7 @@ void FLumenSceneData::FreeVirtualSurface(FLumenCard& Card, uint8 FromResLevel, u
 				}
 
 				// Unmap pages
-				for (int32 LocalPageIndex = 0; LocalPageIndex < MipMap.SizeInPagesX * MipMap.SizeInPagesY; ++LocalPageIndex)
+				for (int32 LocalPageIndex = 0; LocalPageIndex < int32(MipMap.SizeInPagesX * MipMap.SizeInPagesY); ++LocalPageIndex)
 				{
 					const int32 PageTableIndex = MipMap.GetPageTableIndex(LocalPageIndex);
 
@@ -1694,7 +1694,7 @@ void FLumenSceneData::FreeVirtualSurface(FLumenCard& Card, uint8 FromResLevel, u
 				{
 					PageTable.RemoveSpan(MipMap.PageTableSpanOffset, MipMap.PageTableSpanSize);
 
-					for (int32 SpanOffset = 0; SpanOffset < MipMap.PageTableSpanSize; ++SpanOffset)
+					for (int32 SpanOffset = 0; SpanOffset < int32(MipMap.PageTableSpanSize); ++SpanOffset)
 					{
 						PageTableIndicesToUpdateInBuffer.Add(MipMap.PageTableSpanOffset + SpanOffset);
 					}
@@ -1725,7 +1725,7 @@ void FLumenSceneData::UpdateCardMipMapHierarchy(FLumenCard& Card)
 		{
 			bool IsAnyPageMapped = false;
 
-			for (int32 LocalPageIndex = 0; LocalPageIndex < MipMap.SizeInPagesX * MipMap.SizeInPagesY; ++LocalPageIndex)
+			for (int32 LocalPageIndex = 0; LocalPageIndex < int32(MipMap.SizeInPagesX * MipMap.SizeInPagesY); ++LocalPageIndex)
 			{
 				const int32 PageIndex = MipMap.GetPageTableIndex(LocalPageIndex);
 				if (GetPageTableEntry(PageIndex).IsMapped())
@@ -1752,7 +1752,7 @@ void FLumenSceneData::UpdateCardMipMapHierarchy(FLumenCard& Card)
 
 		if (MipMap.PageTableSpanSize > 0)
 		{
-			for (int32 LocalPageIndex = 0; LocalPageIndex < MipMap.SizeInPagesX * MipMap.SizeInPagesY; ++LocalPageIndex)
+			for (int32 LocalPageIndex = 0; LocalPageIndex < int32(MipMap.SizeInPagesX * MipMap.SizeInPagesY); ++LocalPageIndex)
 			{
 				const int32 PageIndex = MipMap.GetPageTableIndex(LocalPageIndex);
 				FLumenPageTableEntry& PageTableEntry = GetPageTableEntry(PageIndex);

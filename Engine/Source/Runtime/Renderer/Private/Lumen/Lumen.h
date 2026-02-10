@@ -49,6 +49,7 @@ namespace Lumen
 	constexpr uint32 MaxResLevel = 11; // 2^11 = 2048 texels
 	constexpr uint32 SubAllocationResLevel = 7; // log2(PHYSICAL_PAGE_SIZE)
 	constexpr uint32 NumResLevels = MaxResLevel - MinResLevel + 1;
+	constexpr uint32 MaxMipSizeInPages = 1u << (MaxResLevel - SubAllocationResLevel);
 	constexpr uint32 CardTileSize = 8;
 	constexpr uint32 CardTileShadowDownsampleFactorDwords = 8;
 	constexpr uint32 NumDistanceBuckets = 16;

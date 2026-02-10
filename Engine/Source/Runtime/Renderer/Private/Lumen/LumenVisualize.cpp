@@ -1432,15 +1432,16 @@ void VisualizeCardPlacement(FSceneRenderingBulkObjectAllocator& Allocator, const
 
 				bVisible = Card.bVisible;
 
-				if (GVisualizeLumenCardPlacementIndex >= 0 && Card.IndexInMeshCards != GVisualizeLumenCardPlacementIndex)
+				if (GVisualizeLumenCardPlacementIndex >= 0 && int32(Card.IndexInMeshCards) != GVisualizeLumenCardPlacementIndex)
 				{
 					bVisible = false;
 				}
 
 				if (bVisible)
 				{
-					uint32 CardHash = HashCombine(GetTypeHash(Card.LocalOBB.Origin), GetTypeHash(Card.LocalOBB.Extent));
-					CardHash = HashCombine(CardHash, GetTypeHash(Card.LocalOBB.AxisZ));
+					const FLumenCardOBBf& CardLocalOBB = Card.GetLocalOBB();
+					uint32 CardHash = HashCombine(GetTypeHash(CardLocalOBB.Origin), GetTypeHash(CardLocalOBB.Extent));
+					CardHash = HashCombine(CardHash, GetTypeHash(CardLocalOBB.AxisZ));
 					CardHash = HashCombine(CardHash, GetTypeHash(CardIndex));
 
 					const uint8 DepthPriority = SDPG_World;
@@ -1451,8 +1452,9 @@ void VisualizeCardPlacement(FSceneRenderingBulkObjectAllocator& Allocator, const
 					FLinearColor CardColor = FLinearColor::MakeFromHSV8(CardHue, CardSaturation, CardValue);
 					CardColor.A = 1.0f;
 
-					const FMatrix CardToWorld(Card.WorldOBB.GetCardToLocal());
-					const FBox LocalBounds(-Card.WorldOBB.Extent, Card.WorldOBB.Extent);
+					const FLumenCardOBBd& CardWorldOBB = Card.GetWorldOBB();
+					const FMatrix CardToWorld(CardWorldOBB.GetCardToLocal());
+					const FBox LocalBounds(-CardWorldOBB.Extent, CardWorldOBB.Extent);
 
 					DrawWireBox(&ViewPDI, CardToWorld, LocalBounds, CardColor, DepthPriority);
 
@@ -1547,13 +1549,14 @@ void VisualizeCardGeneration(FSceneRenderingBulkObjectAllocator& Allocator, cons
 								const FLumenCard& Card = LumenSceneData.Cards[CardIndex];
 
 								if (Card.bVisible
-									&& (Card.IndexInMeshCards == GVisualizeLumenCardPlacementIndex || GVisualizeLumenCardPlacementIndex < 0)
+									&& (int32(Card.IndexInMeshCards) == GVisualizeLumenCardPlacementIndex || GVisualizeLumenCardPlacementIndex < 0)
 									&& (Card.AxisAlignedDirectionIndex == GVisualizeLumenCardPlacementDirection || GVisualizeLumenCardPlacementDirection < 0)
 									&& Card.IndexInBuildData < DebugData.Clusters.Num())
 								{
 									const FLumenCardBuildDebugData::FSurfelCluster& Cluster = DebugData.Clusters[Card.IndexInBuildData];
+									const FLumenCardOBBf& CardLocalOBB = Card.GetLocalOBB();
 
-									uint32 CardHash = HashCombine(GetTypeHash(Card.LocalOBB.Origin), GetTypeHash(Card.LocalOBB.Extent));
+									uint32 CardHash = HashCombine(GetTypeHash(CardLocalOBB.Origin), GetTypeHash(CardLocalOBB.Extent));
 									CardHash = HashCombine(CardHash, GetTypeHash(Card.IndexInBuildData));
 
 									const uint8 CardHue = CardHash & 0xFF;

@@ -31,6 +31,7 @@ namespace MeshCardRepresentation
 
 	// Util
 	ENGINE_API FVector3f GetAxisAlignedDirection(uint32 AxisAlignedDirectionIndex);
+	ENGINE_API int32 GetAxisAlignedDirectionIndex(const FVector3f& Direction);
 	ENGINE_API void SetCardsFromBounds(FMeshCardsBuildData& CardData, ELumenCardDilationMode DilationMode = ELumenCardDilationMode::Disabled, bool bCardCoversHalfBounds = false);
 };
 
@@ -39,10 +40,10 @@ class TLumenCardOBB
 {
 public:
 	UE::Math::TVector<T> Origin;
-	UE::Math::TVector<T> AxisX;
-	UE::Math::TVector<T> AxisY;
-	UE::Math::TVector<T> AxisZ;
-	UE::Math::TVector<T> Extent;
+	UE::Math::TVector<float> AxisX;
+	UE::Math::TVector<float> AxisY;
+	UE::Math::TVector<float> AxisZ;
+	UE::Math::TVector<float> Extent;
 
 	/** Default constructor (no initialization). */
 	TLumenCardOBB() = default;
@@ -62,85 +63,87 @@ public:
 	explicit TLumenCardOBB(const TLumenCardOBB<FArg>& From)
 	{
 		Origin = UE::Math::TVector<T>(From.Origin);
-		AxisX = UE::Math::TVector<T>(From.AxisX);
-		AxisY = UE::Math::TVector<T>(From.AxisY);
-		AxisZ = UE::Math::TVector<T>(From.AxisZ);
-		Extent = UE::Math::TVector<T>(From.Extent);
+		AxisX = From.AxisX;
+		AxisY = From.AxisY;
+		AxisZ = From.AxisZ;
+		Extent = From.Extent;
 	}
 
 	void Reset()
 	{
 		Origin = UE::Math::TVector<T>::ZeroVector;
-		AxisX = UE::Math::TVector<T>::ZeroVector;
-		AxisY = UE::Math::TVector<T>::ZeroVector;
-		AxisZ = UE::Math::TVector<T>::ZeroVector;
-		Extent = UE::Math::TVector<T>::ZeroVector;
+		AxisX = UE::Math::TVector<float>::ZeroVector;
+		AxisY = UE::Math::TVector<float>::ZeroVector;
+		AxisZ = UE::Math::TVector<float>::ZeroVector;
+		Extent = UE::Math::TVector<float>::ZeroVector;
 	}
 
-	UE::Math::TVector<T> GetDirection() const
+	UE::Math::TVector<float> GetDirection() const
 	{
 		return AxisZ;
 	}
 
 	UE::Math::TMatrix<T> GetCardToLocal() const
 	{
-		UE::Math::TMatrix<T> CardToLocal;
-		CardToLocal.SetIdentity();
-		CardToLocal.SetAxes(&AxisX, &AxisY, &AxisZ, &Origin);
-		return CardToLocal;
+		return UE::Math::TMatrix<T>(
+			UE::Math::TVector<T>(AxisX),
+			UE::Math::TVector<T>(AxisY),
+			UE::Math::TVector<T>(AxisZ),
+			Origin);
 	}
 
-	inline UE::Math::TVector<T> RotateCardToLocal(UE::Math::TVector<T> Vector3) const
+	inline UE::Math::TVector<float> RotateCardToLocal(UE::Math::TVector<float> Vector3) const
 	{
 		return Vector3.X * AxisX + Vector3.Y * AxisY + Vector3.Z * AxisZ;
 	}
 
-	inline UE::Math::TVector<T> RotateLocalToCard(UE::Math::TVector<T> Vector3) const
+	inline UE::Math::TVector<float> RotateLocalToCard(UE::Math::TVector<float> Vector3) const
 	{
-		return UE::Math::TVector<T>(Vector3 | AxisX, Vector3 | AxisY, Vector3 | AxisZ);
+		return UE::Math::TVector<float>(Vector3 | AxisX, Vector3 | AxisY, Vector3 | AxisZ);
 	}
 
-	inline UE::Math::TVector<T> TransformLocalToCard(UE::Math::TVector<T> LocalPosition) const
+	inline UE::Math::TVector<float> TransformLocalToCard(UE::Math::TVector<T> LocalPosition) const
 	{
-		UE::Math::TVector<T> Offset = LocalPosition - Origin;
-		return UE::Math::TVector<T>(Offset | AxisX, Offset | AxisY, Offset | AxisZ);
+		const UE::Math::TVector<float> Offset(LocalPosition - Origin);
+		return UE::Math::TVector<float>(Offset | AxisX, Offset | AxisY, Offset | AxisZ);
 	}
 
-	inline UE::Math::TVector<T> TransformCardToLocal(UE::Math::TVector<T> CardPosition) const
+	inline UE::Math::TVector<T> TransformCardToLocal(UE::Math::TVector<float> CardPosition) const
 	{
-		return Origin + CardPosition.X * AxisX + CardPosition.Y * AxisY + CardPosition.Z * AxisZ;
+		return Origin + UE::Math::TVector<T>(CardPosition.X * AxisX + CardPosition.Y * AxisY + CardPosition.Z * AxisZ);
 	}
 
-	T ComputeSquaredDistanceToPoint(UE::Math::TVector<T> WorldPosition) const
+	float ComputeSquaredDistanceToPoint(UE::Math::TVector<T> WorldPosition) const
 	{
-		UE::Math::TVector<T> CardPositon = TransformLocalToCard(WorldPosition);
+		const UE::Math::TVector<float> CardPositon = TransformLocalToCard(WorldPosition);
 		return ::ComputeSquaredDistanceFromBoxToPoint(-Extent, Extent, CardPositon);
 	}
 
-	TLumenCardOBB<T> Transform(UE::Math::TMatrix<T> LocalToWorld, bool* bAxisXFlippedPtr = nullptr) const
+	template<typename TT UE_REQUIRES(sizeof(TT) >= sizeof(T))>
+	TLumenCardOBB<TT> Transform(UE::Math::TMatrix<TT> LocalToWorld, bool* bAxisXFlippedPtr = nullptr) const
 	{
-		TLumenCardOBB<T> WorldOBB;
-		WorldOBB.Origin = LocalToWorld.TransformPosition(Origin);
+		TLumenCardOBB<TT> WorldOBB;
+		WorldOBB.Origin = LocalToWorld.TransformPosition(UE::Math::TVector<TT>(Origin));
 
-		const UE::Math::TVector<T> ScaledXAxis = LocalToWorld.TransformVector(AxisX);
-		const UE::Math::TVector<T> ScaledYAxis = LocalToWorld.TransformVector(AxisY);
-		const UE::Math::TVector<T> ScaledZAxis = LocalToWorld.TransformVector(AxisZ);
-		const T XAxisLength = ScaledXAxis.Size();
-		const T YAxisLength = ScaledYAxis.Size();
-		const T ZAxisLength = ScaledZAxis.Size();
+		const UE::Math::TVector<float> ScaledXAxis(UE::Math::TVector<TT>(LocalToWorld.TransformVector(UE::Math::TVector<TT>(AxisX))));
+		const UE::Math::TVector<float> ScaledYAxis(UE::Math::TVector<TT>(LocalToWorld.TransformVector(UE::Math::TVector<TT>(AxisY))));
+		const UE::Math::TVector<float> ScaledZAxis(UE::Math::TVector<TT>(LocalToWorld.TransformVector(UE::Math::TVector<TT>(AxisZ))));
+		const float XAxisLength = ScaledXAxis.Size();
+		const float YAxisLength = ScaledYAxis.Size();
+		const float ZAxisLength = ScaledZAxis.Size();
 
 		// #lumen_todo: fix axisX flip cascading into entire card code
 		WorldOBB.AxisY = ScaledYAxis / FMath::Max(YAxisLength, UE_DELTA);
 		WorldOBB.AxisZ = ScaledZAxis / FMath::Max(ZAxisLength, UE_DELTA);
-		WorldOBB.AxisX = UE::Math::TVector<T>::CrossProduct(WorldOBB.AxisZ, WorldOBB.AxisY);
-		UE::Math::TVector<T>::CreateOrthonormalBasis(WorldOBB.AxisX, WorldOBB.AxisY, WorldOBB.AxisZ);
+		WorldOBB.AxisX = UE::Math::TVector<float>::CrossProduct(WorldOBB.AxisZ, WorldOBB.AxisY);
+		UE::Math::TVector<float>::CreateOrthonormalBasis(WorldOBB.AxisX, WorldOBB.AxisY, WorldOBB.AxisZ);
 
 		if (bAxisXFlippedPtr)
 		{
-			*bAxisXFlippedPtr = UE::Math::TVector<T>::DotProduct(ScaledXAxis, WorldOBB.AxisX) < T(0);
+			*bAxisXFlippedPtr = UE::Math::TVector<float>::DotProduct(ScaledXAxis, WorldOBB.AxisX) < 0.0f;
 		}
 
-		WorldOBB.Extent = Extent * UE::Math::TVector<T>(XAxisLength, YAxisLength, ZAxisLength);
+		WorldOBB.Extent = Extent * UE::Math::TVector<float>(XAxisLength, YAxisLength, ZAxisLength);
 		WorldOBB.Extent.Z = FMath::Max(WorldOBB.Extent.Z, 1.0f);
 
 		return WorldOBB;
@@ -148,9 +151,9 @@ public:
 
 	UE::Math::TBox<T> GetBox() const
 	{
-		UE::Math::TVector<T> BoxMin(AxisX.GetAbs() * -Extent.X + AxisY.GetAbs() * -Extent.Y + AxisZ.GetAbs() * -Extent.Z + Origin);
-		UE::Math::TVector<T> BoxMax(AxisX.GetAbs() * +Extent.X + AxisY.GetAbs() * +Extent.Y + AxisZ.GetAbs() * +Extent.Z + Origin);
-		return UE::Math::TBox<T>(BoxMin, BoxMax);
+		UE::Math::TVector<T> BoxMin(AxisX.GetAbs() * -Extent.X + AxisY.GetAbs() * -Extent.Y + AxisZ.GetAbs() * -Extent.Z);
+		UE::Math::TVector<T> BoxMax(AxisX.GetAbs() * +Extent.X + AxisY.GetAbs() * +Extent.Y + AxisZ.GetAbs() * +Extent.Z);
+		return UE::Math::TBox<T>(BoxMin + Origin, BoxMax + Origin);
 	}
 
 	bool ContainsNaN() const

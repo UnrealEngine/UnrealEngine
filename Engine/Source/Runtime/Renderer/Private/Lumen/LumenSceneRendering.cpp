@@ -733,16 +733,17 @@ public:
 				for (uint32 CardIndex = MeshCardsInstance.FirstCardIndex; CardIndex < MeshCardsInstance.FirstCardIndex + MeshCardsInstance.NumCards; ++CardIndex)
 				{
 					const FLumenCard& LumenCard = LumenCards[CardIndex];
+					const FLumenCardOBBd& LumenCardWorldOBB = LumenCard.GetWorldOBB();
 
 					float ViewerDistance = FLT_MAX; // LWC_TODO
 
 					for (const FVector& ViewOrigin : ViewOrigins)
 					{
-						ViewerDistance = FMath::Min(ViewerDistance, FMath::Max(FMath::Sqrt(LumenCard.WorldOBB.ComputeSquaredDistanceToPoint(ViewOrigin)), 100.0f));
+						ViewerDistance = FMath::Min(ViewerDistance, FMath::Max(FMath::Sqrt(LumenCardWorldOBB.ComputeSquaredDistanceToPoint(ViewOrigin)), 100.0f));
 					}
 
 					// Compute resolution based on its largest extent
-					float MaxExtent = FMath::Max(LumenCard.WorldOBB.Extent.X, LumenCard.WorldOBB.Extent.Y);
+					float MaxExtent = FMath::Max(LumenCardWorldOBB.Extent.X, LumenCardWorldOBB.Extent.Y);
 					float CardMaxDistance;
 					float MaxProjectedSize;
 
@@ -977,7 +978,7 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 
 					// Map and update all pages
 					FLumenSurfaceMipMap& MipMap = Card.GetMipMap(Card.MinAllocatedResLevel);
-					for (int32 LocalPageIndex = 0; LocalPageIndex < MipMap.SizeInPagesX * MipMap.SizeInPagesY; ++LocalPageIndex)
+					for (int32 LocalPageIndex = 0; LocalPageIndex < int32(MipMap.SizeInPagesX * MipMap.SizeInPagesY); ++LocalPageIndex)
 					{
 						const int32 PageIndex = MipMap.GetPageTableIndex(LocalPageIndex);
 						FLumenPageTableEntry& PageTableEntry = GetPageTableEntry(PageIndex);

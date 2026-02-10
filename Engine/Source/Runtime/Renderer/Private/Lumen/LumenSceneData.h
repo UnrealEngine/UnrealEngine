@@ -236,14 +236,22 @@ struct FLumenCardSharingInfoPendingAdd
 
 struct FLumenSurfaceMipMap
 {
-	uint8 SizeInPagesX = 0;
-	uint8 SizeInPagesY = 0;
-	uint8 ResLevelX = 0;
-	uint8 ResLevelY = 0;
+	static constexpr uint32 SizeInPagesNumBits = 5;
+	static constexpr uint32 ResLevelNumBits = 4;
+	static constexpr uint32 PageTableSpanSizeNumBits = 9;
 
+	uint32 bLocked : 1 = false;
+	uint32 SizeInPagesX : SizeInPagesNumBits = 0;
+	uint32 SizeInPagesY : SizeInPagesNumBits = 0;
+	uint32 ResLevelX : ResLevelNumBits = 0;
+	uint32 ResLevelY : ResLevelNumBits = 0;
+
+	uint32 PageTableSpanSize : PageTableSpanSizeNumBits = 0;
 	int32 PageTableSpanOffset = -1;
-	uint16 PageTableSpanSize = 0;
-	bool bLocked = false;
+	
+	static_assert(Lumen::MaxMipSizeInPages < (1u << SizeInPagesNumBits), "Not enough bits for max SizeInPagesX/Y");
+	static_assert(Lumen::MaxResLevel < (1u << ResLevelNumBits), "Not enough bits for max ResLevelX/Y");
+	static_assert(Lumen::MaxMipSizeInPages * Lumen::MaxMipSizeInPages < (1u << PageTableSpanSizeNumBits), "Not enough bits for max PageTableSpanSize");
 
 	bool IsAllocated() const
 	{
@@ -274,17 +282,26 @@ struct FLumenMipMapDesc
 class FLumenCard
 {
 public:
-	FLumenCard();
+	FLumenCard() = default;
 	~FLumenCard();
 
-	FLumenCardOBBf LocalOBB;
-	FLumenCardOBBd WorldOBB;
-	FLumenCardOBBf MeshCardsOBB;
+	uint32 bVisible : 1 = false;
+	uint32 bHeightfield : 1 = false;
+	uint32 bFarField : 1 = false;
+	uint32 bAxisXFlipped : 1 = false;
 
-	bool bVisible = false;
-	bool bHeightfield = false;
-	bool bFarField = false;
-	bool bAxisXFlipped = false;
+	uint32 LocalOBBAxisX : 3 = 1;
+	uint32 LocalOBBAxisY : 3 = 3;
+	uint32 LocalOBBAxisZ : 3 = 5;
+	FVector3f LocalOBBOrigin = FVector3f::ZeroVector;
+	FVector3f LocalOBBExtent = FVector3f::ZeroVector;
+
+	FVector3f WorldOBBAxisX = FVector3f::XAxisVector;
+	FVector3f WorldOBBAxisY = FVector3f::YAxisVector;
+	FVector3f WorldOBBAxisZ = FVector3f::ZAxisVector;
+	FVector WorldOBBOrigin = FVector::ZeroVector;
+
+	FVector3f LocalToWorldScale = FVector3f::ZeroVector;
 
 	ELumenCardDilationMode DilationMode = ELumenCardDilationMode::Disabled;
 
@@ -299,16 +316,15 @@ public:
 	FLumenSurfaceMipMap SurfaceMipMaps[Lumen::NumResLevels];
 
 	int32 MeshCardsIndex = -1;
-	int32 IndexInMeshCards = -1;
+	uint8 IndexInMeshCards = UINT8_MAX;
 	uint8 IndexInBuildData = UINT8_MAX;
 	uint8 AxisAlignedDirectionIndex = UINT8_MAX;
+	// Derived from CardAspect = WorldOBB.Extent.X / WorldOBB.Extent.Y, which can't change during reallocation
+	uint8 PackedResLevelXYBias = 0;
 	float ResolutionScale = 1.0f;
 
-	// Initial WorldOBB.Extent.X / WorldOBB.Extent.Y, which can't change during reallocation
-	float CardAspect = 1.0f;
-
-	FLumenCardId CardSharingId = FLumenCardId::GetInvalidId();
 	int32 CardSharingListIndex = INDEX_NONE;
+	FLumenCardId CardSharingId = FLumenCardId::GetInvalidId();
 
 	void Initialize(
 		float InResolutionScale,
@@ -356,6 +372,20 @@ public:
 		check(MipIndex >= 0 && MipIndex < UE_ARRAY_COUNT(SurfaceMipMaps));
 		return SurfaceMipMaps[MipIndex];
 	}
+
+	FLumenCardOBBf GetLocalOBB() const;
+	FLumenCardOBBd GetWorldOBB() const;
+	FLumenCardOBBf GetMeshCardsOBB() const;
+
+private:
+	void SetLocalOBB(const FLumenCardOBBf& In);
+
+	FVector3f RotateCardToLocal(const FVector3f& CardPosition) const;
+	FVector3f RotateCardToLocalNoFlip(const FVector3f& CardPosition) const;
+	FVector3f RotateLocalToCard(const FVector3f& LocalPosition) const;
+	FVector3f RotateLocalToCardNoFlip(const FVector3f& LocalPosition) const;
+
+	void ComputeAndSetResLevelXYBias(float CardAspect);
 };
 
 class FLumenPrimitiveGroupRemoveInfo
