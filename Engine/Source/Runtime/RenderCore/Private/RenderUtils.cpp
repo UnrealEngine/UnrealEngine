@@ -1802,7 +1802,7 @@ bool ForceSimpleSkyDiffuse(const FStaticShaderPlatform Platform)
 
 bool VelocityEncodeDepth(const FStaticShaderPlatform Platform)
 {
-	return (GVelocityEncodeDepthPlatformMask[(int)Platform]);
+	return !IsMobilePlatform(Platform) && (GVelocityEncodeDepthPlatformMask[(int)Platform]);
 }
 
 bool VelocityEncodeHasPixelAnimation(const FStaticShaderPlatform Platform)
