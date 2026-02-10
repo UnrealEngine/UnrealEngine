@@ -817,7 +817,7 @@ namespace UnrealBuildTool
 					_logger?.LogInformation("Finding provisions in {ProvisionCopySrcDirectory}", ProvisionCopySrcDirectory);
 					foreach (string Provision in Directory.EnumerateFiles(ProvisionCopySrcDirectory, "*.mobileprovision", SearchOption.AllDirectories))
 					{
-						string TargetFile = ProvisionDirectory + Path.GetFileName(Provision);
+						string TargetFile = Path.Combine(ProvisionDirectory, Path.GetFileName(Provision));
 						if (!File.Exists(TargetFile) || File.GetLastWriteTime(TargetFile) < File.GetLastWriteTime(Provision))
 						{
 							FileInfo DestFileInfo;
