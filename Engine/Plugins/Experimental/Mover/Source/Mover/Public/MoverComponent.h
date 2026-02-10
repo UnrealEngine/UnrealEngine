@@ -13,6 +13,7 @@
 #include "LayeredMoveBase.h"
 #include "MoveLibrary/BasedMovementUtils.h"
 #include "MoveLibrary/ConstrainedMoveUtils.h"
+#include "MoveLibrary/RollbackBlackboardWrappers.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
 #include "Engine/HitResult.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
@@ -29,7 +30,6 @@ struct FMoverSimulationEventData;
 class UMovementModeStateMachine;
 class UMovementMixer;
 class URollbackBlackboard;
-class URollbackBlackboard_InternalWrapper;
 
 namespace MoverComponentConstants
 {
@@ -541,9 +541,8 @@ public:	// Queries
 
 	MOVER_API UMoverBlackboard* GetSimBlackboard_Mutable() const;
 
-
-	URollbackBlackboard* GetRollbackBlackboard() const { return RollbackBlackboard.Get(); }
-	URollbackBlackboard_InternalWrapper* GetRollbackBlackboard_Internal() const { return RollbackBlackboard_InternalWrapper.Get(); }
+	// Access the version of the movement blackboard for users outside of the movement simulation
+	FRollbackBlackboardExternalWrapper GetRollbackBlackboardExternal() const { return RollbackBlackboardExternalWrapper; }
 
 	/** Find settings object by type. Returns null if there is none of that type */
 	const IMovementSettingsInterface* FindSharedSettings(const UClass* ByType) const { return FindSharedSettings_Mutable(ByType); }
@@ -695,6 +694,8 @@ protected:
 public:
 	MOVER_API virtual void CreateDefaultInputAndState(FMoverInputCmdContext& OutInputCmd, FMoverSyncState& OutSyncState, FMoverAuxStateContext& OutAuxState) const;
 
+	MOVER_API void SetSimulation(UMoverSimulation& Simulation);		// Temporary support function. Will be removed once simulations are used consistently.
+
 	/** Handle a blocking impact.*/
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	MOVER_API void HandleImpact(FMoverOnImpactParams& ImpactParams);
@@ -789,12 +790,17 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UMoverBlackboard> SimBlackboard = nullptr;
 
-	/** Used to store cached data & computations between decoupled systems, that can be referenced by name. Rollback-aware. */
+	/** This is what all movement mechanisms should be interacting with during simulation, rather than relying on actors/components. External parties should generally not see it. */
+	UPROPERTY(Transient)
+	TObjectPtr<UMoverSimulation> Simulation = nullptr;
+
+	// Accessors used to interface with the simulation's rollback blackboard
+	UPROPERTY(Transient)
+	FRollbackBlackboardExternalWrapper RollbackBlackboardExternalWrapper;
+
+	/** Ref to the actual blackboard. This is temporary and will be removed once simulations are used consistently. */
 	UPROPERTY(Transient)
 	TObjectPtr<URollbackBlackboard> RollbackBlackboard = nullptr;
-
-	UPROPERTY(Transient)
-	TObjectPtr<URollbackBlackboard_InternalWrapper> RollbackBlackboard_InternalWrapper = nullptr;	// This is a thin layer for use only by in-simulation users
 
 	/**
 	 * Layered moves registered on this component that can be activated regardless of the current mode

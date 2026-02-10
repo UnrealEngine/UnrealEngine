@@ -5,6 +5,7 @@
 #include "NetworkPredictionProxyInit.h"
 #include "NetworkPredictionProxyWrite.h"
 #include "GameFramework/Actor.h"
+#include "MoverSimulation.h"
 #include "MoverComponent.h"
 
 #if WITH_EDITOR
@@ -46,6 +47,8 @@ UMoverNetworkPredictionLiaisonComponent::UMoverNetworkPredictionLiaisonComponent
 	bWantsInitializeComponent = true;
 	bAutoActivate = true;
 	SetIsReplicatedByDefault(true);
+
+	SimulationClass = UMoverSimulation::StaticClass();
 }
 
 void UMoverNetworkPredictionLiaisonComponent::ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd)
@@ -283,12 +286,23 @@ void UMoverNetworkPredictionLiaisonComponent::BeginPlay()
 void UMoverNetworkPredictionLiaisonComponent::InitializeComponent()
 {
 	Super::InitializeComponent();
+
+	Simulation = NewObject<UMoverSimulation>(GetOwner(), SimulationClass, TEXT("MoverSimulation"), RF_Transient);
+	
+	MoverComp = GetOwner()->FindComponentByClass<UMoverComponent>();
+
+	if (MoverComp)
+	{
+		MoverComp->SetSimulation(*Simulation);
+	}
 }
 
 
 void UMoverNetworkPredictionLiaisonComponent::UninitializeComponent()
 {
 	NetworkPredictionProxy.EndPlay();
+
+	Simulation = nullptr;
 
 	Super::UninitializeComponent();
 }

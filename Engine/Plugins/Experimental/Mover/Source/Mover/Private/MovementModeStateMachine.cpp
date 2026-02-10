@@ -7,8 +7,8 @@
 #include "MoverLog.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "MoverComponent.h"
+#include "MoverSimulation.h"
 #include "MoveLibrary/MovementMixer.h"
-#include "MoveLibrary/RollbackBlackboard.h"
 #include "Templates/SubclassOf.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
@@ -121,6 +121,11 @@ void UMovementModeStateMachine::ClearAllGlobalTransitions()
 	}
 
 	GlobalTransitions.Empty();
+}
+
+void UMovementModeStateMachine::SetSimulation(UMoverSimulation& InSimulation)
+{
+	Simulation = &InSimulation;
 }
 
 void UMovementModeStateMachine::QueueNextMode(FName DesiredNextModeName, bool bShouldReenter)
@@ -762,16 +767,15 @@ void UMovementModeStateMachine::AdvanceToNextMode()
 		// signal movement mode change event
 		const UMoverComponent* MoverComp = CastChecked<UMoverComponent>(GetOuter());
 
-		if (URollbackBlackboard_InternalWrapper* RollbackBlackboard = MoverComp->GetRollbackBlackboard_Internal())
-		{
-			FMovementModeChangeRecord ModeChangeRecord;
-			ModeChangeRecord.ModeName = CurrentModeName;
-			ModeChangeRecord.PrevModeName = PreviousModeName;
-			ModeChangeRecord.Frame = CurrentBaseTimeStep.ServerFrame;
-			ModeChangeRecord.SimTimeMs = CurrentBaseTimeStep.BaseSimTimeMs;
+		FRollbackBlackboardSimWrapper RollbackBlackboard = Simulation->GetRollbackBlackboardSimWrapper();
 
-			RollbackBlackboard->TrySet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord);
-		}
+		FMovementModeChangeRecord ModeChangeRecord;
+		ModeChangeRecord.ModeName = CurrentModeName;
+		ModeChangeRecord.PrevModeName = PreviousModeName;
+		ModeChangeRecord.Frame = CurrentBaseTimeStep.ServerFrame;
+		ModeChangeRecord.SimTimeMs = CurrentBaseTimeStep.BaseSimTimeMs;
+
+		RollbackBlackboard.TrySet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord);
 
 		Modes[CurrentModeName]->Activate(MoverEventContext);
 

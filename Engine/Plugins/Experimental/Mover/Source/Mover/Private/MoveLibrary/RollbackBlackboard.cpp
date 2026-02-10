@@ -35,9 +35,9 @@ uint32 URollbackBlackboard::BlackboardEntryBase::ComputeBufferSize(EBlackboardSi
 	return BufferSize;
 }
 
-URollbackBlackboard::BlackboardEntryBase::BlackboardEntryBase(const EntrySettings& InSettings, uint32 BufferSize)
+URollbackBlackboard::BlackboardEntryBase::BlackboardEntryBase(const EntrySettings& InSettings, uint32 BufferSize, ERollbackBufferFlags BufferFlags)
 	: Settings(InSettings)
-	, Timestamps(BufferSize, EntryTimeStamp())
+	, Timestamps(BufferSize, BufferFlags, EntryTimeStamp())
 	, ExternalIdx(0)
 	, InternalIdx(0)
 {
@@ -71,13 +71,19 @@ void URollbackBlackboard::BlackboardEntryBase::RollBack(uint32 NewPendingFrame)
 
 }
 
-
-
-bool URollbackBlackboard::BlackboardEntryBase::CanReadEntryAt(const EntryTimeStamp& ReaderTimeStamp, EEntryIndexType IndexType) const
+void URollbackBlackboard::BlackboardEntryBase::InvalidatePredictiveState()
 {
-	const uint32 TimestampIdx = IndexType == EEntryIndexType::External ? ExternalIdx : InternalIdx;
+	Timestamps.GetPredictiveElement().Invalidate();
 
-	if (!Timestamps[TimestampIdx].IsValid())
+	ResetPredictiveElement();
+}
+
+
+
+bool URollbackBlackboard::BlackboardEntryBase::CanReadEntryAtTime(const EntryTimeStamp& ReaderTimeStamp, const EntryTimeStamp& EntryTimeStamp) const
+{
+
+	if (!EntryTimeStamp.IsValid() || !ReaderTimeStamp.IsValid())
 	{
 		return false;	// entry isn't initialized yet or never set
 	}
@@ -87,15 +93,20 @@ bool URollbackBlackboard::BlackboardEntryBase::CanReadEntryAt(const EntryTimeSta
 		case EBlackboardPersistencePolicy::NextFrameOnly:
 		{
 			// if value wasn't last set during the current or immediate prior sim frame, then it can't be read
-			if (!(ReaderTimeStamp.Frame == Timestamps[TimestampIdx].Frame ||
-				  ReaderTimeStamp.Frame == Timestamps[TimestampIdx].Frame+1))
+			if (!(ReaderTimeStamp.Frame == EntryTimeStamp.Frame ||
+				  ReaderTimeStamp.Frame == EntryTimeStamp.Frame+1))
 			{
 				return false;
 			}
 		}
 		break;
 
-		case EBlackboardPersistencePolicy::Forever:		// Always allow reading
+		case EBlackboardPersistencePolicy::Forever:
+			// If the reader is in the past compared to the time of the entry, then it can't be read
+			if (ReaderTimeStamp.Frame < EntryTimeStamp.Frame)
+			{
+				return false;
+			}
 			break;
 
 		default:		// Allow reading of any not-yet-implemented policies
@@ -105,6 +116,22 @@ bool URollbackBlackboard::BlackboardEntryBase::CanReadEntryAt(const EntryTimeSta
 	return true;
 }
 
+bool URollbackBlackboard::BlackboardEntryBase::CanReadEntryAtTime(const EntryTimeStamp& ReaderTimeStamp, EEntryIndexType IndexType) const
+{
+	const EntryTimeStamp* TargetEntryTimeStamp = nullptr;
+
+	if (IndexType == EEntryIndexType::Predictive)
+	{
+		TargetEntryTimeStamp = &Timestamps.GetPredictiveElement();
+	}
+	else
+	{
+		const uint32 TimestampIdx = ((IndexType == EEntryIndexType::External) ? ExternalIdx : InternalIdx);
+		TargetEntryTimeStamp = &Timestamps[TimestampIdx];
+	}
+	
+	return CanReadEntryAtTime(ReaderTimeStamp, *TargetEntryTimeStamp);
+}
 
 
 void URollbackBlackboard::BeginSimulationFrame(const FMoverTimeStep& PendingTimeStep)
@@ -122,6 +149,7 @@ void URollbackBlackboard::EndSimulationFrame()
 {
 	check(bIsSimulationInProgress && (InProgressSimFrameThreadId == FPlatformTLS::GetCurrentThreadId()));
 	bIsSimulationInProgress = bIsResimulating = false;
+	InProgressSimFrameThreadId = 0;
 
 	// TODO: need some kind of lock so we wait on any in-progress operations before advancing the CurrentSimTimeStamp
 	CurrentSimTimeStamp = InProgressSimTimeStamp;
@@ -162,25 +190,41 @@ void URollbackBlackboard::EndRollback()
 {
 	check (bIsRollbackInProgress && (InRollbackThreadId == FPlatformTLS::GetCurrentThreadId()));
 	bIsRollbackInProgress = false;
+	InRollbackThreadId = 0;
 }
 
-
-void URollbackBlackboard_InternalWrapper::BeginSimulationFrame(const FMoverTimeStep& PendingTimeStep)
+void URollbackBlackboard::BeginPredictionFrame(const FMoverTimeStep& PendingTimeStep)
 {
-	Blackboard->BeginSimulationFrame(PendingTimeStep);
+	check(BufferFlags & ERollbackBufferFlags::Prediction);
+	check(!bIsPredictionInProgress || InPredictionThreadId == FPlatformTLS::GetCurrentThreadId());
+	
+	if (!bIsPredictionInProgress)
+	{
+		bIsPredictionInProgress = true;
+		InPredictionThreadId = FPlatformTLS::GetCurrentThreadId();
+	}
 }
 
-void URollbackBlackboard_InternalWrapper::EndSimulationFrame()
+void URollbackBlackboard::EndPrediction()
 {
-	Blackboard->EndSimulationFrame();
+	check(((BufferFlags & ERollbackBufferFlags::Prediction) == ERollbackBufferFlags::Prediction) && bIsPredictionInProgress && IsInPredictionThread());
+
+	bIsPredictionInProgress = false;
+	InPredictionThreadId = 0;
+
+	for (const TPair<FName, TUniquePtr<BlackboardEntryBase>>& KVP : EntryMap)
+	{
+		KVP.Value->InvalidatePredictiveState();
+	}
 }
 
-void URollbackBlackboard_InternalWrapper::BeginRollback(const FMoverTimeStep& NewBaseTimeStep)
+bool URollbackBlackboard::IsInSimulationThread() const
 {
-	Blackboard->BeginRollback(NewBaseTimeStep);
+	return (InProgressSimFrameThreadId == FPlatformTLS::GetCurrentThreadId());
 }
 
-void URollbackBlackboard_InternalWrapper::EndRollback()
+bool URollbackBlackboard::IsInPredictionThread() const
 {
-	Blackboard->EndRollback();
+	return (InPredictionThreadId == FPlatformTLS::GetCurrentThreadId());
 }
+
