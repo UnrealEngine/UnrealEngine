@@ -3,9 +3,9 @@
 using System.IO;
 using UnrealBuildTool;
 
-public class UAFTests : ModuleRules
+public class UAFCQTestSuite : ModuleRules
 {
-	public UAFTests(ReadOnlyTargetRules Target) : base(Target)
+	public UAFCQTestSuite(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		bTreatAsEngineModule = true;

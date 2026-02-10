@@ -16,7 +16,7 @@
 	"Installed": false,
 	"Modules": [
 		{
-			"Name": "UAFTests",
+			"Name": "UAFCQTestSuite",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
 		},

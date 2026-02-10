@@ -4,7 +4,7 @@
 
 #include "Modules/ModuleManager.h"
 
-class FUAFTestsModule : public IModuleInterface
+class FUAFCQTestSuiteModule : public IModuleInterface
 {
 public:
 
