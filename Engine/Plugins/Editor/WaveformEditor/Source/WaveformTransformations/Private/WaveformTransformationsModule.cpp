@@ -5,7 +5,9 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "WaveformTransformationLog.h"
+#include "WaveformTransformationFadeCustomization.h"
 #include "WaveformTransformationMarkersObjectCustomization.h"
+#include "WaveformTransformationTrimFadeCustomization.h"
 
 DEFINE_LOG_CATEGORY(LogWaveformTransformation);
 
@@ -25,6 +27,16 @@ void FWaveformTransformationsModule::StartupModule()
 		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FWaveformTransformationMarkersObjectCustomization::MakeInstance)
 	);
 
+	PropertyEditorModule->RegisterCustomPropertyTypeLayout(
+		"WaveformTransformationTrimFade",
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FWaveformTransformationTrimFadeCustomization::MakeInstance)
+	);
+
+	PropertyEditorModule->RegisterCustomPropertyTypeLayout(
+		"WaveformTransformationFade",
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FWaveformTransformationFadeCustomization::MakeInstance)
+	);
+
 	PropertyEditorModule->NotifyCustomizationModuleChanged();
 }
 
@@ -37,6 +49,8 @@ void FWaveformTransformationsModule::ShutdownModule()
 		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
 		PropertyEditorModule.UnregisterCustomPropertyTypeLayout("WaveformTransformationMarkers");
+		PropertyEditorModule.UnregisterCustomPropertyTypeLayout("WaveformTransformationTrimFade");
+		PropertyEditorModule.UnregisterCustomPropertyTypeLayout("WaveformTransformationFade");
 		PropertyEditorModule.NotifyCustomizationModuleChanged();
 	}
 }

@@ -15,7 +15,7 @@ namespace WaveformTrasnformationTrimFadePrivate
 	const double XMultiplier = FMath::Sqrt(10.0) / 5.0;
 
 	constexpr float Linear = 1.f;
-
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	static void SetFadeCurve(TObjectPtr<UFadeFunction> FadeFunction, float FadeCurve, float Sharpness)
 	{
 		if (FadeFunction->IsA<UFadeCurveFunction>())
@@ -36,25 +36,68 @@ namespace WaveformTrasnformationTrimFadePrivate
 			
 		}
 	}
+
+	static void MigrateToTransformationFadeFunction(const TObjectPtr<UWaveformTransformationFade>& InFadeTransformation, const TObjectPtr<UFadeFunction>& InFadeFunction, TObjectPtr<UTransformationFadeFunction>& NewTransformationFadeFunction)
+	{
+		check(InFadeTransformation);
+		check(InFadeFunction);
+
+		bool bValidFunctionType = true;
+
+		if (InFadeFunction->IsA<UFadeCurveFunction>())
+		{
+			TObjectPtr<UFadeCurveFunction> CurveFunction = CastChecked<UFadeCurveFunction>(InFadeFunction);
+
+			if (CurveFunction)
+			{
+				if (CurveFunction->IsA<UFadeCurveFunctionExponential>())
+				{
+					NewTransformationFadeFunction = NewObject<UTransformationFadeCurveFunctionExponential>(InFadeTransformation, UTransformationFadeCurveFunctionExponential::StaticClass(), NAME_None, RF_Transactional);
+				}
+				else if (CurveFunction->IsA<UFadeCurveFunctionLogarithmic>())
+				{
+					NewTransformationFadeFunction = NewObject<UTransformationFadeCurveFunctionLogarithmic>(InFadeTransformation, UTransformationFadeCurveFunctionLogarithmic::StaticClass(), NAME_None, RF_Transactional);
+				}
+				else if (CurveFunction->IsA<UFadeCurveFunctionSigmoid>())
+				{
+					NewTransformationFadeFunction = NewObject<UTransformationFadeCurveFunctionSigmoid>(InFadeTransformation, UTransformationFadeCurveFunctionSigmoid::StaticClass(), NAME_None, RF_Transactional);
+				}
+				else
+				{
+					bValidFunctionType = false;
+				}
+
+				if (bValidFunctionType)
+				{
+					TObjectPtr<UTransformationFadeCurveFunction> TransformationCurve = CastChecked<UTransformationFadeCurveFunction>(NewTransformationFadeFunction);
+
+					if (TransformationCurve)
+					{
+						TransformationCurve->SetFadeCurve(CurveFunction->GetFadeCurve());
+					}
+				}
+			}
+		}
+		else if (InFadeFunction->IsA<UFadeFunctionLinear>())
+		{
+			NewTransformationFadeFunction = NewObject<UTransformationFadeFunctionLinear>(InFadeTransformation, UTransformationFadeFunctionLinear::StaticClass(), NAME_None, RF_Transactional);
+		}
+		else
+		{
+			bValidFunctionType = false;
+		}
+
+		if (!bValidFunctionType)
+		{
+			UE_LOG(LogWaveformTransformation, Warning, TEXT("Unknown Curve Function in TrimFade Transformation Migration. Initializing it as exponential"));
+
+			NewTransformationFadeFunction = NewObject<UTransformationFadeCurveFunctionExponential>(InFadeTransformation, UTransformationFadeCurveFunctionExponential::StaticClass(), NAME_None, RF_Transactional);
+		}
+
+		NewTransformationFadeFunction->Duration = InFadeFunction->Duration;
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-const TMap<EWaveEditorFadeMode, float> UWaveformTransformationTrimFade::FadeModeToCurveValueMap =
-{
-	{EWaveEditorFadeMode::Linear, 1.0f},
-	{EWaveEditorFadeMode::Exponential, 3.0f},
-	{EWaveEditorFadeMode::Logarithmic, 0.25f},
-	{EWaveEditorFadeMode::Sigmoid, UWaveformTransformationTrimFade::MinFadeCurve}
-};
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-const TMap<EWaveEditorFadeMode, TSubclassOf<UFadeFunction>> UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap =
-{
-	{EWaveEditorFadeMode::Linear, UFadeFunctionLinear::StaticClass()},
-	{EWaveEditorFadeMode::Exponential, UFadeCurveFunctionExponential::StaticClass()},
-	{EWaveEditorFadeMode::Logarithmic, UFadeCurveFunctionLogarithmic::StaticClass()},
-	{EWaveEditorFadeMode::Sigmoid, UFadeCurveFunctionSigmoid::StaticClass()}
-};
 
 const float UWaveformTransformationTrimFade::MinFadeCurve = -0.1f;
 const float UWaveformTransformationTrimFade::MaxFadeCurve = 10.f;
@@ -65,6 +108,7 @@ namespace WaveformTransformationTrimFadeNames
 	static FLazyName EndTimeName(GET_MEMBER_NAME_CHECKED(UWaveformTransformationTrimFade, EndTime));
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 static void ApplyFadeIn(Audio::FAlignedFloatBuffer& InputAudio, const FFadeFunctionData& FadeFunctions, const int32 NumChannels, const float SampleRate)
 {
 	if (FadeFunctions.FadeIn == nullptr)
@@ -139,9 +183,10 @@ static void ApplyFadeOut(Audio::FAlignedFloatBuffer& InputAudio, const FFadeFunc
 		InputPtr += NumChannels;
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-FWaveTransformationTrimFade::FWaveTransformationTrimFade(const FFadeFunctionData& InFadeFunctions, double InStartTime, double InEndTime)
-	: FadeFunctions(InFadeFunctions)
+FWaveTransformationTrimFade::FWaveTransformationTrimFade(TObjectPtr<UWaveformTransformationFade> InFadeTransformation, double InStartTime, double InEndTime)
+	: FadeTransformation(InFadeTransformation)
 	, StartTime(InStartTime)
 	, EndTime(InEndTime){}
 
@@ -151,7 +196,6 @@ void FWaveTransformationTrimFade::ProcessAudio(Audio::FWaveformTransformationWav
 
 	Audio::FAlignedFloatBuffer& InputAudio = *InOutWaveInfo.Audio;
 
-	// If InputAudio is smaller than the size of a frame, do not process the audio.
 	check(InOutWaveInfo.NumChannels > 0);
 
 	int32 InputAudioNum = InputAudio.Num();
@@ -163,6 +207,7 @@ void FWaveTransformationTrimFade::ProcessAudio(Audio::FWaveformTransformationWav
 		UE_LOG(LogWaveformTransformation, Log, TEXT("Invalid number of Samples, number of samples not divisible by the channel count."));
 	}
 
+	// If InputAudio is smaller than the size of a frame, do not process the audio.
 	if (InputAudioNum < InOutWaveInfo.NumChannels)
 	{
 		return;
@@ -199,106 +244,105 @@ void FWaveTransformationTrimFade::ProcessAudio(Audio::FWaveformTransformationWav
 	check(FinalSizeInSamples > 0);
 
 	const bool bApplyTrim = FinalSizeInSamples < InputAudio.Num();
-	const bool bProcessFadeIn = FadeFunctions.FadeIn && FadeFunctions.FadeIn->Duration > 0.f;
-	const bool bProcessFadeOut = FadeFunctions.FadeOut && FadeFunctions.FadeOut->Duration > 0.f;
 
 	if (bApplyTrim)
 	{
 		FMemory::Memmove(InputAudio.GetData(), &InputAudio[StartSample], FinalSizeInSamples * sizeof(float));
 		InputAudio.SetNum(FinalSizeInSamples, EAllowShrinking::Yes);
-		
-		InOutWaveInfo.StartSampleOffset = StartSample;
-	}
-	else
-	{
-		InOutWaveInfo.StartSampleOffset = 0;
 	}
 
 	InOutWaveInfo.NumEditedSamples = InputAudio.Num();
 
-	if (bProcessFadeIn)
+	if (FadeTransformation)
 	{
-		ApplyFadeIn(InputAudio, FadeFunctions, InOutWaveInfo.NumChannels, InOutWaveInfo.SampleRate);
+		FadeTransformation->CreateTransformation()->ProcessAudio(InOutWaveInfo);
 	}
 
-	if (bProcessFadeOut)
+	if (bApplyTrim)
 	{
-		ApplyFadeOut(InputAudio, FadeFunctions, InOutWaveInfo.NumChannels, InOutWaveInfo.SampleRate);
+		// Done after fade transformation to avoid breaking the start offset
+		InOutWaveInfo.StartSampleOffset = StartSample;
 	}
 }
 
 UWaveformTransformationTrimFade::UWaveformTransformationTrimFade(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
+	FadeTransformation = CreateDefaultSubobject<UWaveformTransformationFade>(TEXT("FadeTransformation"));
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (FadeFunctions.FadeIn == nullptr)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			if (StartFadeTime != 0.f)
-			{
-				if (StartFadeCurve > WaveformTrasnformationTrimFadePrivate::Linear)
-				{
-					FadeFunctions.FadeIn = CreateDefaultSubobject<UFadeCurveFunctionExponential>(TEXT("FadeInFunction"));
-				}
-				else if (StartFadeCurve < 0.f)
-				{
-					FadeFunctions.FadeIn = CreateDefaultSubobject<UFadeCurveFunctionSigmoid>(TEXT("FadeInFunction"));
-				}
-				else if (StartFadeCurve < WaveformTrasnformationTrimFadePrivate::Linear)
-				{
-					FadeFunctions.FadeIn = CreateDefaultSubobject<UFadeCurveFunctionLogarithmic>(TEXT("FadeInFunction"));
-				}
-				else if (StartFadeCurve == WaveformTrasnformationTrimFadePrivate::Linear)
-				{
-					FadeFunctions.FadeIn = CreateDefaultSubobject<UFadeFunctionLinear>(TEXT("FadeInFunction"));
-				}
-
-				FadeFunctions.FadeIn->Duration = StartFadeTime;
-				WaveformTrasnformationTrimFadePrivate::SetFadeCurve(FadeFunctions.FadeIn, StartFadeCurve, StartSCurveSharpness);
-
-				StartFadeTime = 0.f;
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			}
-			else
+		if (StartFadeTime != 0.f)
+		{
+			if (StartFadeCurve > WaveformTrasnformationTrimFadePrivate::Linear)
 			{
 				FadeFunctions.FadeIn = CreateDefaultSubobject<UFadeCurveFunctionExponential>(TEXT("FadeInFunction"));
-				FadeFunctions.FadeIn->Duration = 0.f;
 			}
-	}
+			else if (StartFadeCurve < 0.f)
+			{
+				FadeFunctions.FadeIn = CreateDefaultSubobject<UFadeCurveFunctionSigmoid>(TEXT("FadeInFunction"));
+			}
+			else if (StartFadeCurve < WaveformTrasnformationTrimFadePrivate::Linear)
+			{
+				FadeFunctions.FadeIn = CreateDefaultSubobject<UFadeCurveFunctionLogarithmic>(TEXT("FadeInFunction"));
+			}
+			else if (StartFadeCurve == WaveformTrasnformationTrimFadePrivate::Linear)
+			{
+				FadeFunctions.FadeIn = CreateDefaultSubobject<UFadeFunctionLinear>(TEXT("FadeInFunction"));
+			}
 
+			FadeFunctions.FadeIn->Duration = StartFadeTime;
+			WaveformTrasnformationTrimFadePrivate::SetFadeCurve(FadeFunctions.FadeIn, StartFadeCurve, StartSCurveSharpness);
+
+			StartFadeTime = 0.f;
+		}
+		else
+		{
+			FadeFunctions.FadeIn = CreateDefaultSubobject<UFadeCurveFunctionExponential>(TEXT("FadeInFunction"));
+			FadeFunctions.FadeIn->Duration = 0.f;
+		}
+	}
 
 	if (FadeFunctions.FadeOut == nullptr)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			if (EndFadeTime != 0.f)
-			{
-				if (EndFadeCurve > WaveformTrasnformationTrimFadePrivate::Linear)
-				{
-					FadeFunctions.FadeOut = CreateDefaultSubobject<UFadeCurveFunctionExponential>(TEXT("FadeOutFunction"));
-				}
-				else if (EndFadeCurve < 0.f)
-				{
-					FadeFunctions.FadeOut = CreateDefaultSubobject<UFadeCurveFunctionSigmoid>(TEXT("FadeOutFunction"));
-				}
-				else if (EndFadeCurve < WaveformTrasnformationTrimFadePrivate::Linear)
-				{
-					FadeFunctions.FadeOut = CreateDefaultSubobject<UFadeCurveFunctionLogarithmic>(TEXT("FadeOutFunction"));
-				}
-				else if (EndFadeCurve == WaveformTrasnformationTrimFadePrivate::Linear)
-				{
-					FadeFunctions.FadeOut = CreateDefaultSubobject<UFadeFunctionLinear>(TEXT("FadeOutFunction"));
-				}
-
-				FadeFunctions.FadeOut->Duration = EndFadeTime;
-				WaveformTrasnformationTrimFadePrivate::SetFadeCurve(FadeFunctions.FadeOut, EndFadeCurve, EndSCurveSharpness);
-
-				EndFadeTime = 0.f;
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			}
-			else
+		if (EndFadeTime != 0.f)
+		{
+			if (EndFadeCurve > WaveformTrasnformationTrimFadePrivate::Linear)
 			{
 				FadeFunctions.FadeOut = CreateDefaultSubobject<UFadeCurveFunctionExponential>(TEXT("FadeOutFunction"));
-				FadeFunctions.FadeOut->Duration = 0.f;
 			}
+			else if (EndFadeCurve < 0.f)
+			{
+				FadeFunctions.FadeOut = CreateDefaultSubobject<UFadeCurveFunctionSigmoid>(TEXT("FadeOutFunction"));
+			}
+			else if (EndFadeCurve < WaveformTrasnformationTrimFadePrivate::Linear)
+			{
+				FadeFunctions.FadeOut = CreateDefaultSubobject<UFadeCurveFunctionLogarithmic>(TEXT("FadeOutFunction"));
+			}
+			else if (EndFadeCurve == WaveformTrasnformationTrimFadePrivate::Linear)
+			{
+				FadeFunctions.FadeOut = CreateDefaultSubobject<UFadeFunctionLinear>(TEXT("FadeOutFunction"));
+			}
+
+			FadeFunctions.FadeOut->Duration = EndFadeTime;
+			WaveformTrasnformationTrimFadePrivate::SetFadeCurve(FadeFunctions.FadeOut, EndFadeCurve, EndSCurveSharpness);
+
+			EndFadeTime = 0.f;
+		}
+		else
+		{
+			FadeFunctions.FadeOut = CreateDefaultSubobject<UFadeCurveFunctionExponential>(TEXT("FadeOutFunction"));
+			FadeFunctions.FadeOut->Duration = 0.f;
+		}
 	}
+
+	if (FadeFunctions.FadeIn || FadeFunctions.FadeOut)
+	{
+		check(FadeTransformation);
+
+		FadeFunctions.MigrateToTransformationFadeFunction(FadeTransformation, GetMutableFadeRegion());
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #if WITH_EDITOR
@@ -311,14 +355,19 @@ void UWaveformTransformationTrimFade::PostEditChangeProperty(FPropertyChangedEve
 	ensure(EndTime > StartTime);
 	const float MaxDuration = EndTime - StartTime;
 
-	if (FadeFunctions.FadeIn)
+	if (FadeTransformation)
 	{
-		FadeFunctions.FadeIn->Duration = FMath::Min(FadeFunctions.FadeIn->Duration, MaxDuration);
-	}
+		FadeTransformation->LimitFadeRegionsToOne();
 
-	if (FadeFunctions.FadeOut)
-	{
-		FadeFunctions.FadeOut->Duration = FMath::Min(FadeFunctions.FadeOut->Duration, MaxDuration);
+		if (GetFadeRegion().FadeIn)
+		{
+			GetFadeRegion().FadeIn->Duration = FMath::Min(GetFadeRegion().FadeIn->Duration, MaxDuration);
+		}
+
+		if (GetFadeRegion().FadeOut)
+		{
+			GetFadeRegion().FadeOut->Duration = FMath::Min(GetFadeRegion().FadeOut->Duration, MaxDuration);
+		}
 	}
 }
 
@@ -333,6 +382,7 @@ FString UWaveformTransformationTrimFade::GetTransformationHash() const
 	float FadeOutDuration = 0.f;
 	float FadeOutCurve = WaveformTrasnformationTrimFadePrivate::Linear;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (FadeFunctions.FadeIn)
 	{
 		FadeInDuration = FadeFunctions.FadeIn->Duration;
@@ -357,6 +407,12 @@ FString UWaveformTransformationTrimFade::GetTransformationHash() const
 
 		FPCU::AppendHash(Hash, TEXT("TFOC"), FadeOutCurve);
 		FPCU::AppendHash(Hash, TEXT("TFOD"), FadeOutDuration);
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (FadeTransformation)
+	{
+		FPCU::AppendHash(Hash, TEXT("TFFT"), FadeTransformation->GetTransformationHash());
 	}
 
 	FPCU::AppendHash(Hash, TEXT("TFST"), StartTime);
@@ -396,14 +452,7 @@ void UWaveformTransformationTrimFade::PostLoad()
 
 		StartFadeTime = 0.f;
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	else if (FadeFunctions.FadeIn == nullptr)
-	{
-		FadeFunctions.FadeIn = NewObject<UFadeCurveFunctionExponential>(this, UFadeCurveFunctionExponential::StaticClass(), NAME_None, RF_Transactional);
-		FadeFunctions.FadeIn->Duration = 0.f;
-	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Overwrite exiting fade out function data with deprecated curve properties to migrate the data to the new properties
 	if (EndFadeTime != 0.f)
 	{
@@ -429,25 +478,52 @@ void UWaveformTransformationTrimFade::PostLoad()
 
 		EndFadeTime = 0.f;
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	else if (FadeFunctions.FadeOut == nullptr)
+
+	if (FadeFunctions.FadeIn || FadeFunctions.FadeOut)
 	{
-		FadeFunctions.FadeOut = NewObject<UFadeCurveFunctionExponential>(this, UFadeCurveFunctionExponential::StaticClass(), NAME_None, RF_Transactional);
-		FadeFunctions.FadeOut->Duration = 0.f;
+		check(FadeTransformation);
+
+		FadeFunctions.MigrateToTransformationFadeFunction(FadeTransformation, GetMutableFadeRegion());
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 }
 
 Audio::FTransformationPtr UWaveformTransformationTrimFade::CreateTransformation() const
 {
-	return MakeUnique<FWaveTransformationTrimFade>(FadeFunctions, StartTime, EndTime);
+	return MakeUnique<FWaveTransformationTrimFade>(FadeTransformation, StartTime, EndTime);
 }
 
 void UWaveformTransformationTrimFade::UpdateConfiguration(FWaveTransformUObjectConfiguration& InOutConfiguration)
 {
+	check(InOutConfiguration.SampleRate > 0.f);
 	UpdateDurationProperties(InOutConfiguration.EndTime - InOutConfiguration.StartTime);
 
 	InOutConfiguration.StartTime = StartTime;
 	InOutConfiguration.EndTime = EndTime;
+
+	// FadeTransformation needs StartTime = 0 and EndTime to be the original end time for proper offsets
+	FWaveTransformUObjectConfiguration InConfiguration = InOutConfiguration;
+	InConfiguration.StartTime = 0.f;
+	InConfiguration.EndTime = InOutConfiguration.GetOriginalNumFrames() / InOutConfiguration.SampleRate;
+
+	FadeTransformation->UpdateConfiguration(InConfiguration);
+}
+
+const FTransformationFadeFunctionData& UWaveformTransformationTrimFade::GetFadeRegion() const
+{
+	check(FadeTransformation);
+	check(FadeTransformation->GetFadeRegionsNum() == 1);
+
+	return FadeTransformation->GetFadeRegions()[0];
+}
+
+FTransformationFadeFunctionData& UWaveformTransformationTrimFade::GetMutableFadeRegion() const
+{
+	check(FadeTransformation);
+	check(FadeTransformation->GetFadeRegionsNum() == 1);
+
+	return FadeTransformation->GetMutableFadeRegions()[0];
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -622,4 +698,24 @@ const double UFadeCurveFunctionSigmoid::GetFadeOutCurveValue(const double FadeFr
 	}
 
 	return CurveValue;
+}
+
+void FFadeFunctionData::MigrateToTransformationFadeFunction(const TObjectPtr<UWaveformTransformationFade> InFadeTransformation, FTransformationFadeFunctionData& NewFadeRegion)
+{
+	check(InFadeTransformation);
+	check(InFadeTransformation->GetFadeRegionsNum() == 1);
+	
+	if(FadeIn)
+	{
+		WaveformTrasnformationTrimFadePrivate::MigrateToTransformationFadeFunction(InFadeTransformation, FadeIn, NewFadeRegion.FadeIn);
+
+		FadeIn = nullptr;
+	}
+
+	if (FadeOut)
+	{
+		WaveformTrasnformationTrimFadePrivate::MigrateToTransformationFadeFunction(InFadeTransformation, FadeOut, NewFadeRegion.FadeOut);
+
+		FadeOut = nullptr;
+	}
 }

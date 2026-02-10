@@ -4923,14 +4923,18 @@ const FWaveTransformUObjectConfiguration& USoundWave::UpdateTransformations()
 		return TransformationChainConfig;
 	}
 
+	// USoundWave::TotalSamples is named incorrectly and actually represents TotalNumFrames (Duration * SampleRate) 
+	// Can't use Duration * SampleRate here as Duration is updated as the waveform changes length
+	const int32 OriginalNumFrames = FMath::FloorToInt32(TotalSamples);
+
 	TransformationChainConfig.NumChannels = NumChannels;
 	TransformationChainConfig.SampleRate = ImportedSampleRate > 0 ? ImportedSampleRate : GetSampleRateForCurrentPlatform();
 	TransformationChainConfig.StartTime = 0.f;
-	TransformationChainConfig.EndTime = TotalSamples / TransformationChainConfig.SampleRate;
+	TransformationChainConfig.EndTime = OriginalNumFrames / TransformationChainConfig.SampleRate;
 	TransformationChainConfig.WaveCues = CuePoints;
 	TransformationChainConfig.bIsPreviewingLoopRegion = false;
 	TransformationChainConfig.bCachedSoundWaveLoopState = static_cast<bool>(bLooping);
-	TransformationChainConfig.SetOriginalNumFrames(Duration * TransformationChainConfig.SampleRate);
+	TransformationChainConfig.SetOriginalNumFrames(OriginalNumFrames);
 
 	TSet<UClass*> TransformationClassSet;
 	for (int32 i = 0; i < Transformations.Num(); ++i)

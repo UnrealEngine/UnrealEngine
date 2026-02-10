@@ -193,6 +193,7 @@ FWaveformEditor::~FWaveformEditor()
 	{
 		// If the user has not used the trimfade then remove the transformation to avoid unnecessary transformations in the chain
 		check(TrimFadeTransformation != nullptr);
+		check(TrimFadeTransformation->FadeTransformation != nullptr);
 		check(SoundWave != nullptr);
 
 		// Account for a user trimming a single frame by having a 1/2 frame error tolerance
@@ -203,11 +204,13 @@ FWaveformEditor::~FWaveformEditor()
 
 		if (FMath::IsNearlyEqual(TrimFadeTransformation->StartTime, 0, ErrorTolerance) && FMath::IsNearlyEqual(TrimFadeTransformation->EndTime, SoundWave->Duration, ErrorTolerance))
 		{
-			if ((TrimFadeTransformation->FadeFunctions.FadeIn && FMath::IsNearlyEqual(TrimFadeTransformation->FadeFunctions.FadeIn->Duration, 0, ErrorTolerance)
-				&& TrimFadeTransformation->FadeFunctions.FadeOut && FMath::IsNearlyEqual(TrimFadeTransformation->FadeFunctions.FadeOut->Duration, 0, ErrorTolerance))
-				|| (TrimFadeTransformation->FadeFunctions.FadeIn == nullptr && TrimFadeTransformation->FadeFunctions.FadeOut == nullptr))
+			if (TrimFadeTransformation->FadeTransformation->GetFadeRegionsNum() != 1
+				|| (TrimFadeTransformation->GetFadeRegion().FadeIn && FMath::IsNearlyEqual(TrimFadeTransformation->GetFadeRegion().FadeIn->Duration, 0, ErrorTolerance)
+					&& TrimFadeTransformation->GetFadeRegion().FadeOut && FMath::IsNearlyEqual(TrimFadeTransformation->GetFadeRegion().FadeOut->Duration, 0, ErrorTolerance))
+				|| (TrimFadeTransformation->GetFadeRegion().FadeIn == nullptr && TrimFadeTransformation->GetFadeRegion().FadeOut == nullptr))
 			{
-				// If FadeIn and FadeOut Functions are present and they both have a zero duration or if both fade functions are null, remove the transformation
+				// If the number of Fade Regions is invalid
+				// Or if a Fade Region is present and both fades have a zero duration or if both fades are null, remove the transformation
 				SoundWave->Transformations.Remove(TrimFadeTransformation);
 			}
 		}
@@ -318,14 +321,16 @@ TObjectPtr<UWaveformTransformationTrimFade> FWaveformEditor::GetOrAddTrimFadeTra
 			SoundWave->Transformations.Add(TrimFadeTransformation);
 		}
 
+		check(TrimFadeTransformation->FadeTransformation);
+		check(TrimFadeTransformation->FadeTransformation->GetFadeRegionsNum() == 1);
 		// Add default fade curves
-		TrimFadeTransformation->FadeFunctions.FadeIn = NewObject<UFadeFunction>(TrimFadeTransformation.Get(), FadeInType.Get(), NAME_None, RF_Transactional);
-		check(TrimFadeTransformation->FadeFunctions.FadeIn);
-		TrimFadeTransformation->FadeFunctions.FadeOut = NewObject<UFadeFunction>(TrimFadeTransformation.Get(), FadeOutType.Get(), NAME_None, RF_Transactional);
-		check(TrimFadeTransformation->FadeFunctions.FadeOut);
+		TrimFadeTransformation->GetMutableFadeRegion().FadeIn = NewObject<UTransformationFadeFunction>(TrimFadeTransformation->FadeTransformation.Get(), FadeInType.Get(), NAME_None, RF_Transactional);
+		check(TrimFadeTransformation->GetFadeRegion().FadeIn);
+		TrimFadeTransformation->GetMutableFadeRegion().FadeOut = NewObject<UTransformationFadeFunction>(TrimFadeTransformation->FadeTransformation.Get(), FadeOutType.Get(), NAME_None, RF_Transactional);
+		check(TrimFadeTransformation->GetFadeRegion().FadeOut);
 
-		TrimFadeTransformation->FadeFunctions.FadeIn->Duration = 0.f;
-		TrimFadeTransformation->FadeFunctions.FadeOut->Duration = 0.f;
+		TrimFadeTransformation->GetFadeRegion().FadeIn->Duration = 0.f;
+		TrimFadeTransformation->GetFadeRegion().FadeOut->Duration = 0.f;
 
 		TransformationChainConfig = SoundWave->UpdateTransformations();
 	}
@@ -470,15 +475,19 @@ void FWaveformEditor::ToggleFadeIn()
 
 	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetOrAddTrimFadeTransformation();
 	check(TrimFadeTransformation);
+	check(TrimFadeTransformation->FadeTransformation);
+	check(TrimFadeTransformation->FadeTransformation->GetFadeRegionsNum() == 1);
 
-	if (TrimFadeTransformation->FadeFunctions.FadeIn)
+	const FTransformationFadeFunctionData& ConstFadeRegion = TrimFadeTransformation->GetFadeRegion();
+
+	if (ConstFadeRegion.FadeIn)
 	{
 		GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SetNumericPropertyTransactionToggleFadeIn", "ToggleFadeIn"), nullptr);
 		SoundWave->Modify();
 		TrimFadeTransformation->Modify();
-		TrimFadeTransformation->FadeFunctions.FadeIn->Modify();
+		ConstFadeRegion.FadeIn->Modify();
 		
-		if (TrimFadeTransformation->FadeFunctions.FadeIn->Duration == 0.0f)
+		if (ConstFadeRegion.FadeIn->Duration == 0.0f)
 		{
 			check(DefaultFadeInAmount >= 0.0f);
 
@@ -488,20 +497,24 @@ void FWaveformEditor::ToggleFadeIn()
 			}
 
 			// Ensures the selected subtype (linear, exponential, logarithmic, or sigmoid)
-			if (!TrimFadeTransformation->FadeFunctions.FadeIn.IsA(FadeInType.Get()))
+			if (!ConstFadeRegion.FadeIn.IsA(FadeInType.Get()))
 			{
-				TrimFadeTransformation->FadeFunctions.FadeIn = NewObject<UFadeFunction>(TrimFadeTransformation.Get(), FadeInType.Get(), NAME_None, RF_Transactional);
+				FTransformationFadeFunctionData& MutableFadeRegion = TrimFadeTransformation->GetMutableFadeRegion();
+				MutableFadeRegion.FadeIn = NewObject<UTransformationFadeFunction>(TrimFadeTransformation->FadeTransformation.Get(), FadeInType.Get(), NAME_None, RF_Transactional);
+				MutableFadeRegion.FadeIn->Modify();
+
+				ensure(&ConstFadeRegion == &MutableFadeRegion);
 			}
 
-			TrimFadeTransformation->FadeFunctions.FadeIn->Duration = CachedFadeInAmount;
+			ConstFadeRegion.FadeIn->Duration = CachedFadeInAmount;
 		}
 		else //if fade duration is not 0, assume there is a fade applied and toggle fade "off" by setting fade time to 0
 		{
 			// No need to check for fade type since we are toggling it "off". Type check is done during toggle "on"
-			CachedFadeInAmount = TrimFadeTransformation->FadeFunctions.FadeIn->Duration;
+			CachedFadeInAmount = ConstFadeRegion.FadeIn->Duration;
 
 			//No need to set FadeCurve when toggling off. This will preserve user curve data if they later manually change the StartFadeTime.
-			TrimFadeTransformation->FadeFunctions.FadeIn->Duration = 0.0f;
+			ConstFadeRegion.FadeIn->Duration = 0.0f;
 		}
 		
 		NotifyPostTransformationChange(EPropertyChangeType::ValueSet);
@@ -521,15 +534,19 @@ void FWaveformEditor::ToggleFadeOut()
 
 	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetOrAddTrimFadeTransformation();
 	check(TrimFadeTransformation);
+	check(TrimFadeTransformation->FadeTransformation);
+	check(TrimFadeTransformation->FadeTransformation->GetFadeRegionsNum() == 1);
 
-	if (TrimFadeTransformation->FadeFunctions.FadeOut)
+	const FTransformationFadeFunctionData& ConstFadeRegion = TrimFadeTransformation->GetFadeRegion();
+
+	if (ConstFadeRegion.FadeOut)
 	{
 		GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SetNumericPropertyTransactionToggleFadeOut", "ToggleFadeOut"), nullptr);
 		SoundWave->Modify();
 		TrimFadeTransformation->Modify();
-		TrimFadeTransformation->FadeFunctions.FadeOut->Modify();
+		ConstFadeRegion.FadeOut->Modify();
 		
-		if (TrimFadeTransformation->FadeFunctions.FadeOut->Duration == 0.0f)
+		if (ConstFadeRegion.FadeOut->Duration == 0.0f)
 		{
 			check(DefaultFadeOutAmount >= 0.0f);
 
@@ -539,20 +556,24 @@ void FWaveformEditor::ToggleFadeOut()
 			}
 
 			// Ensures the selected subtype (linear, exponential, logarithmic, or sigmoid)
-			if (!TrimFadeTransformation->FadeFunctions.FadeOut.IsA(FadeOutType.Get()))
+			if (!ConstFadeRegion.FadeOut.IsA(FadeOutType.Get()))
 			{
-				TrimFadeTransformation->FadeFunctions.FadeOut = NewObject<UFadeFunction>(TrimFadeTransformation.Get(), FadeOutType.Get(), NAME_None, RF_Transactional);
+				FTransformationFadeFunctionData& MutableFadeRegion = TrimFadeTransformation->GetMutableFadeRegion();
+				MutableFadeRegion.FadeOut = NewObject<UTransformationFadeFunction>(TrimFadeTransformation->FadeTransformation.Get(), FadeOutType.Get(), NAME_None, RF_Transactional);
+				MutableFadeRegion.FadeOut->Modify();
+
+				ensure(&ConstFadeRegion == &MutableFadeRegion);
 			}
 
-			TrimFadeTransformation->FadeFunctions.FadeOut->Duration = CachedFadeOutAmount;
+			ConstFadeRegion.FadeOut->Duration = CachedFadeOutAmount;
 		}
 		else //if fade duration is not 0, assume there is a fade applied and toggle fade "off" by setting fade time to 0
 		{
 			// No need to check for fade type since we are toggling it "off". Type check is done during toggle "on"
-			CachedFadeOutAmount = TrimFadeTransformation->FadeFunctions.FadeOut->Duration;
+			CachedFadeOutAmount = ConstFadeRegion.FadeOut->Duration;
 
 			//No need to set FadeCurve when toggling off. This will preserve user curve data if they later manually change the StartFadeTime.
-			TrimFadeTransformation->FadeFunctions.FadeOut->Duration = 0.0f;
+			ConstFadeRegion.FadeOut->Duration = 0.0f;
 		}
 
 		NotifyPostTransformationChange(EPropertyChangeType::ValueSet);
@@ -1500,37 +1521,37 @@ bool FWaveformEditor::BindCommands()
 		Commands.FadeInLinear,
 		FExecuteAction::CreateLambda([this] 
 			{ 
-				FadeInType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Linear];
+				FadeInType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Linear];
 			}),
 		FCanExecuteAction::CreateLambda([this] { return true; }),
-		FIsActionChecked::CreateLambda([this] { return FadeInType == UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Linear]; }));
+		FIsActionChecked::CreateLambda([this] { return FadeInType == UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Linear]; }));
 
 	ToolkitCommands->MapAction(
 		Commands.FadeInExponential,
 		FExecuteAction::CreateLambda([this] 
 			{ 
-				FadeInType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Exponential];
+				FadeInType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Exponential];
 			}),
 		FCanExecuteAction::CreateLambda([this] { return true; }),
-		FIsActionChecked::CreateLambda([this] { return FadeInType == UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Exponential]; }));
+		FIsActionChecked::CreateLambda([this] { return FadeInType == UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Exponential]; }));
 
 	ToolkitCommands->MapAction(
 		Commands.FadeInLogarithmic,
 		FExecuteAction::CreateLambda([this] 
 			{ 
-				FadeInType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Logarithmic];
+				FadeInType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Logarithmic];
 			}),
 		FCanExecuteAction::CreateLambda([this] { return true; }),
-		FIsActionChecked::CreateLambda([this] { return FadeInType == UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Logarithmic]; }));
+		FIsActionChecked::CreateLambda([this] { return FadeInType == UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Logarithmic]; }));
 
 	ToolkitCommands->MapAction(
 		Commands.FadeInSigmoid,
 		FExecuteAction::CreateLambda([this] 
 			{ 
-				FadeInType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Sigmoid];
+				FadeInType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Sigmoid];
 			}),
 		FCanExecuteAction::CreateLambda([this] { return true; }),
-		FIsActionChecked::CreateLambda([this] { return FadeInType == UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Sigmoid]; }));
+		FIsActionChecked::CreateLambda([this] { return FadeInType == UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Sigmoid]; }));
 
 	ToolkitCommands->MapAction(
 		Commands.ToggleFadeOut,
@@ -1541,37 +1562,37 @@ bool FWaveformEditor::BindCommands()
 		Commands.FadeOutLinear,
 		FExecuteAction::CreateLambda([this] 
 			{ 
-				FadeOutType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Linear];
+				FadeOutType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Linear];
 			}),
 		FCanExecuteAction::CreateLambda([this] {return true; }),
-		FIsActionChecked::CreateLambda([this] {return FadeOutType == UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Linear]; }));
+		FIsActionChecked::CreateLambda([this] {return FadeOutType == UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Linear]; }));
 
 	ToolkitCommands->MapAction(
 		Commands.FadeOutExponential,
 		FExecuteAction::CreateLambda([this] 
 			{ 
-				FadeOutType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Exponential];
+				FadeOutType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Exponential];
 			}),
 		FCanExecuteAction::CreateLambda([this] {return true; }),
-		FIsActionChecked::CreateLambda([this] {return FadeOutType == UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Exponential]; }));
+		FIsActionChecked::CreateLambda([this] {return FadeOutType == UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Exponential]; }));
 
 	ToolkitCommands->MapAction(
 		Commands.FadeOutLogarithmic,
 		FExecuteAction::CreateLambda([this] 
 			{ 
-				FadeOutType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Logarithmic];
+				FadeOutType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Logarithmic];
 			}),
 		FCanExecuteAction::CreateLambda([this] {return true; }),
-		FIsActionChecked::CreateLambda([this] {return FadeOutType == UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Logarithmic]; }));
+		FIsActionChecked::CreateLambda([this] {return FadeOutType == UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Logarithmic]; }));
 
 	ToolkitCommands->MapAction(
 		Commands.FadeOutSigmoid,
 		FExecuteAction::CreateLambda([this] 
 			{ 
-				FadeOutType = UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Sigmoid];
+				FadeOutType = UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Sigmoid];
 			}),
 		FCanExecuteAction::CreateLambda([this] {return true; }),
-		FIsActionChecked::CreateLambda([this] {return FadeOutType == UWaveformTransformationTrimFade::FadeModeToFadeFunctionMap[EWaveEditorFadeMode::Sigmoid]; }));
+		FIsActionChecked::CreateLambda([this] {return FadeOutType == UWaveformTransformationFade::FadeModeToFadeFunctionMap[EWaveEditorTransformationFadeMode::Sigmoid]; }));
 
 	ToolkitCommands->MapAction(
 		Commands.LeftBoundsIncrease,
