@@ -43,8 +43,6 @@ private:
 class FVulkanViewport : public FRHIViewport
 {
 public:
-	enum { NUM_BUFFERS = 3 };
-
 	FVulkanViewport(FVulkanDevice& InDevice, void* InWindowHandle, uint32 InSizeX,uint32 InSizeY,bool bInIsFullscreen, EPixelFormat InPreferredPixelFormat);
 	~FVulkanViewport();
 
@@ -111,13 +109,15 @@ public:
 	void DestroySwapchain(struct FVulkanSwapChainRecreateInfo* RecreateInfo);
 	void RecreateSwapchain(FVulkanCommandListContext& Context, FVulkanPlatformWindowContext& WindowContext);
 
+	// This is the number of images we're aiming for, driver might return more
+	constexpr static uint32 NumRequestedSwapchainImages = 3;
+
 protected:
 	FVulkanDevice& Device;
 
-	// NUM_BUFFERS don't have to match exactly as the driver can require a minimum number larger than NUM_BUFFERS. Provide some slack
-	TArray<TRefCountPtr<FVulkanTexture>, TInlineAllocator<NUM_BUFFERS*2>> BackBufferImages;
-	TArray<FVulkanSemaphore*, TInlineAllocator<NUM_BUFFERS*2>> RenderingDoneSemaphores;
-	TIndirectArray<FVulkanView, TInlineAllocator<NUM_BUFFERS*2>> TextureViews;
+	TArray<TRefCountPtr<FVulkanTexture>, TInlineAllocator<NumRequestedSwapchainImages*2>> BackBufferImages;
+	TArray<TRefCountPtr<FVulkanSemaphore>, TInlineAllocator<NumRequestedSwapchainImages*2>> RenderingDoneSemaphores;
+	TIndirectArray<FVulkanView, TInlineAllocator<NumRequestedSwapchainImages*2>> TextureViews;
 	TRefCountPtr<FVulkanBackBuffer> RHIBackBuffer;
 
 	// 'Dummy' back buffer

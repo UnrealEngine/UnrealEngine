@@ -80,7 +80,7 @@ protected:
 	
 	double NextPresentTargetTime = 0;
 
-	TArray<FVulkanSemaphore*> ImageAcquiredSemaphore;
+	TArray<TRefCountPtr<FVulkanSemaphore>> ImageAcquiredSemaphore;
 #if VULKAN_USE_IMAGE_ACQUIRE_FENCES
 	TArray<FVulkanFence*> ImageAcquiredFences;
 #endif
