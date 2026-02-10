@@ -525,6 +525,23 @@ void MetaHumanCreatorBodyAPI::ResetPose(State& State) const
     m->ptr.ResetPoseGuiControls(*State.m->ptr);
     m->ptr.EvaluateState(*State.m->ptr);
 }
+	
+void MetaHumanCreatorBodyAPI::UpdateEvaluatePoseAndFloorOffset(State& State, bool bEvaluatePose) const
+{
+	const bool bApplyFloorOffset = !bEvaluatePose;
+	
+	if (State.GetEvaluatePose() != bEvaluatePose ||
+		State.GetApplyFloorOffset() != bApplyFloorOffset)
+	{
+		auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*State.m->ptr);
+		
+		newBodyShapeState->SetEvaluatePose(bEvaluatePose);
+		newBodyShapeState->SetApplyFloorOffset(bApplyFloorOffset);
+		m->ptr.EvaluateState(*newBodyShapeState);
+		
+		State.m->ptr = newBodyShapeState;
+	}
+}
 
 void MetaHumanCreatorBodyAPI::SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& inMesh) const
 {
@@ -943,6 +960,13 @@ av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetBindPose() const
         sizeof(Eigen::Transform<float, 3, Eigen::Affine>) / sizeof(float) * m->ptr->GetJointBindMatrices().size());
     return view;
 }
+	
+av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetWorldPose() const
+{
+    av::ConstArrayView<float> view((const float*)m->ptr->GetWorldMatrices().data(),
+        sizeof(Eigen::Transform<float, 3, Eigen::Affine>) / sizeof(float) * m->ptr->GetWorldMatrices().size());
+	return view;
+}
 
 av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetMeasurements() const
 {
@@ -1047,6 +1071,27 @@ bool MetaHumanCreatorBodyAPI::State::SetApplyFloorOffset(bool bFloorOffset)
 bool MetaHumanCreatorBodyAPI::State::GetApplyFloorOffset() const
 {
     return m->ptr->GetApplyFloorOffset();
+}
+
+bool MetaHumanCreatorBodyAPI::State::SetEvaluatePose(bool evaluatePose)
+{
+	try
+	{
+		TITAN_RESET_ERROR;
+		auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*m->ptr);
+		newBodyShapeState->SetEvaluatePose(evaluatePose);
+		m->ptr = newBodyShapeState;
+		return true;
+	}
+	catch (const std::exception& e)
+	{
+		TITAN_HANDLE_EXCEPTION("failure to set evaluate pose: {}", e.what());
+	}
+}
+
+bool MetaHumanCreatorBodyAPI::State::GetEvaluatePose() const
+{
+	return m->ptr->GetEvaluatePose();
 }
 
 float MetaHumanCreatorBodyAPI::State::VertexDeltaScale() const

@@ -532,6 +532,26 @@ TArray<FMatrix44f> FMetaHumanCharacterBodyIdentity::FState::CopyBindPose() const
 	return Out;
 }
 
+TArray<FMatrix44f> FMetaHumanCharacterBodyIdentity::FState::CopyComponentPose() const
+{
+	check(Impl->MHCBodyState);
+
+	TArray<FMatrix44f> Out;
+
+	av::ConstArrayView<float> BindPose = Impl->MHCBodyState->GetWorldPose();
+	Out.AddUninitialized(BindPose.size() / 16);
+	FMemory::Memcpy((float*)Out.GetData(), BindPose.data(), BindPose.size()*sizeof(float));
+
+	return Out;
+}
+
+void FMetaHumanCharacterBodyIdentity::FState::SetEvaluatePose(bool bEvaluatePose)
+{
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyState->Clone();
+	Impl->MHCBodyAPI->UpdateEvaluatePoseAndFloorOffset(*NewBodyShapeState, bEvaluatePose);
+	Impl->MHCBodyState = NewBodyShapeState;
+}
+
 int32 FMetaHumanCharacterBodyIdentity::FState::GetNumberOfJoints() const
 {
 	check(Impl->MHCBodyAPI);
@@ -776,7 +796,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& I
 	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::FitToTargetOptions options;
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
 	options.isAPose = bTargetIsInAPose;
-	NewBodyState->SetApplyFloorOffset(true);
+	NewBodyState->SetApplyFloorOffset(false);
 
 	auto IterationUpdate = [this] (const av::ConstArrayView<float> InVerticesArray, const av::ConstArrayView<float> InNormalsArray, const av::ConstArrayView<float> InBindPose, int InIterationCount)
 	{
@@ -846,7 +866,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 	
 	
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
-	NewBodyState->SetApplyFloorOffset(true);
+	NewBodyState->SetApplyFloorOffset(false);
 
 	auto IterationUpdate = [this] (const av::ConstArrayView<float> InVerticesArray, const av::ConstArrayView<float> InNormalsArray, const av::ConstArrayView<float> InBindPose, int InIterationCount)
 	{
@@ -912,7 +932,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::RefineVerticesToTarget(const FRefi
 	const Eigen::Map<const Eigen::Matrix<int, 3, -1>> VertexIndicesEigen((const int*)InRefinementTargetParams.BodyVertexIndices.GetData(), 3, InRefinementTargetParams.BodyVertexIndices.Num() / 3);
 	
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
-	
+
 	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::RefinementSettings ApiRefinementSettings;
 	const FRefinementSettings& RefinementSettings = InRefinementTargetParams.RefinementSettings;	
 	ApiRefinementSettings.bending = RefinementSettings.Bending;

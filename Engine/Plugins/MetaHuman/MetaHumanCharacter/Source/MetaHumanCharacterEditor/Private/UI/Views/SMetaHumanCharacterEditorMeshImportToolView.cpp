@@ -156,6 +156,29 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 					]
 				]
 			]
+
+			// Reset button
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SBox)
+				.HeightOverride(50.f)
+				.HAlign(HAlign_Fill)
+				.Padding(10.f)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
+					.ForegroundColor(FLinearColor::White)
+					.OnClicked(this, &SMetaHumanCharacterEditorMeshImportToolView::OnResetButtonClicked)					
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(this, &SMetaHumanCharacterEditorMeshImportToolView::GetResetButtonText)
+						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					]
+				]
+			]
 		];
 
 	return ImportSectionWidget;
@@ -241,5 +264,20 @@ FText SMetaHumanCharacterEditorMeshImportToolView::GetTrackFaceButtonText() cons
 	return TrackFaceButtonText;
 }
 
+FReply SMetaHumanCharacterEditorMeshImportToolView::OnResetButtonClicked()
+{
+	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
+	{
+		MeshImportProperties->ResetBody();
+	}
+
+	return FReply::Handled();
+}
+
+FText SMetaHumanCharacterEditorMeshImportToolView::GetResetButtonText() const
+{
+	FText TrackFaceButtonText = LOCTEXT("ResetButtonText", "Reset");
+	return TrackFaceButtonText;
+}
 
 #undef LOCTEXT_NAMESPACE

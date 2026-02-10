@@ -121,7 +121,8 @@ public:
 
     TITAN_API void SetNeutralJointRotations(State& State, av::ConstArrayView<float> inJointRotations) const;
 
-    TITAN_API void ResetPose(State& State) const;
+	TITAN_API void ResetPose(State& State) const;
+	TITAN_API void UpdateEvaluatePoseAndFloorOffset(State& State, bool bEvaluatePose) const;
 
     TITAN_API void SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& inMesh) const;
 
@@ -258,6 +259,7 @@ public:
     av::ConstArrayView<float> GetMesh(int lod) const;
     av::ConstArrayView<float> GetMeshNormals(int lod) const;
     av::ConstArrayView<float> GetBindPose() const;
+    av::ConstArrayView<float> GetWorldPose() const;
     av::ConstArrayView<float> GetMeasurements() const;
     av::ConstArrayView<float> GetGuiControls() const;
     av::ConstArrayView<float> GetRawControls() const;
@@ -275,6 +277,9 @@ public:
 
     bool SetApplyFloorOffset(bool floorOffset);
     bool GetApplyFloorOffset() const;
+	
+	bool SetEvaluatePose(bool evaluatePose);
+	bool GetEvaluatePose() const;
 
     float VertexDeltaScale() const;
 

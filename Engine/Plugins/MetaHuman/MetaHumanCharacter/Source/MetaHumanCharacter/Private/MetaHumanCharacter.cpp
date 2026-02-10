@@ -188,6 +188,54 @@ void UMetaHumanCharacter::Serialize(FArchive& InAr)
 			TextureBulkDataPair.Value.Serialize(InAr, this);
 		}
 	}
+	
+	int32 NumTargetMeshKeys = BodyTargetPoseStateBulkData.Num();
+	if (InAr.IsSaving())
+	{
+		TArray<FMetaHumanCharacterTargetMeshKey> TargetMeshKeys;
+		BodyTargetPoseStateBulkData.GetKeys(TargetMeshKeys);
+		TargetMeshKeys.Sort();
+		
+		InAr << NumTargetMeshKeys;
+		
+		for (FMetaHumanCharacterTargetMeshKey& TargetMeshKey : TargetMeshKeys)
+		{
+			InAr << TargetMeshKey;
+			
+			if (TUniquePtr<UE::Serialization::FEditorBulkData>& BulkDataPtr = BodyTargetPoseStateBulkData.FindChecked(TargetMeshKey))
+			{
+				BulkDataPtr->Serialize(InAr, this);
+			}
+		}
+	}
+	else if (InAr.IsLoading() && InAr.CustomVer(FMetaHumanCharacterCustomVersion::GUID) >= FMetaHumanCharacterCustomVersion::BodyTargetPoseStatesSerialized)
+	{
+		// Load posed target states
+		InAr << NumTargetMeshKeys;
+		
+		constexpr int32 MaxTargetMeshKeys = 1024;        
+        if (NumTargetMeshKeys < 0 || NumTargetMeshKeys > MaxTargetMeshKeys)
+        {
+        	UE_LOGFMT(LogMetaHumanCharacter, Error, "Invalid number of target states {} loaded from serialized character data: {}", NumTargetMeshKeys, *GetPathName());
+            InAr.SetError();
+            return;
+        }
+		
+		BodyTargetPoseStateBulkData.Empty(NumTargetMeshKeys);
+		
+		for (int32 i = 0; i < NumTargetMeshKeys; ++i)
+		{
+			FMetaHumanCharacterTargetMeshKey TargetMeshKey;
+			InAr << TargetMeshKey;
+		
+			TUniquePtr<UE::Serialization::FEditorBulkData>& BulkData = BodyTargetPoseStateBulkData.FindOrAdd(TargetMeshKey);
+			if (!BulkData)
+			{
+				BulkData = MakeUnique<UE::Serialization::FEditorBulkData>();
+			}			
+			BulkData->Serialize(InAr, this);
+		}
+	}
 }
 
 bool UMetaHumanCharacter::IsCharacterValid() const
@@ -245,9 +293,33 @@ void UMetaHumanCharacter::SetBodyStateData(const FSharedBuffer& InBodyStateData)
 	UE::MetaHuman::CompressAndUpdateBulkData(BodyStateBulkData, InBodyStateData, this);
 }
 
+void UMetaHumanCharacter::SetBodyTargetPoseStateData(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FSharedBuffer& InBodyStateData)
+{
+	TUniquePtr<UE::Serialization::FEditorBulkData>& BulkData = BodyTargetPoseStateBulkData.FindOrAdd(InTargetMeshKey);;
+	if (!BulkData)
+	{
+		BulkData = MakeUnique<UE::Serialization::FEditorBulkData>();
+	}
+	
+	UE::MetaHuman::CompressAndUpdateBulkData(*BulkData, InBodyStateData, this);
+}
+
 FSharedBuffer UMetaHumanCharacter::GetBodyStateData() const
 {
 	return UE::MetaHuman::GetBufferBulkData(BodyStateBulkData);
+}
+
+FSharedBuffer UMetaHumanCharacter::GetBodyTargetPoseStateData(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey) const
+{
+	FSharedBuffer OutBuffer;
+	if (BodyTargetPoseStateBulkData.Contains(InTargetMeshKey))
+	{
+		if (const TUniquePtr<UE::Serialization::FEditorBulkData>& BulkData = BodyTargetPoseStateBulkData[InTargetMeshKey])
+		{
+			OutBuffer = UE::MetaHuman::GetBufferBulkData(*BulkData);
+		}
+	}
+	return OutBuffer;
 }
 
 void UMetaHumanCharacter::SetBodyDNABuffer(TConstArrayView<uint8> InBodyDNABuffer)

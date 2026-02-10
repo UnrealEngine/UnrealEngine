@@ -317,18 +317,18 @@ bool UMetaHumanCharacterEditorMeshImportTargetScene::BuildTargetDynamicMeshes(UO
 
 void UMetaHumanCharacterEditorMeshImportTargetScene::SetTargetTranslucentMaterial()
 {
-	if (BodyDynamicMeshComponent && ImportMeshFaceMaterial)
+	if (BodyDynamicMeshComponent && ImportMeshBodyMaterial)
 	{
-		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ImportMeshFaceMaterial, BodyDynamicMeshComponent);
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ImportMeshBodyMaterial, BodyDynamicMeshComponent);
 		for (int32 Slot = 0; Slot < BodyDynamicMeshComponent->GetMaterials().Num(); ++Slot)
 		{
 			BodyDynamicMeshComponent->SetMaterial(Slot, MID);
 		}
 	}
 	
-	if (HeadDynamicMeshComponent && ImportMeshBodyMaterial)
+	if (HeadDynamicMeshComponent && ImportMeshFaceMaterial)
 	{
-		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ImportMeshBodyMaterial, HeadDynamicMeshComponent);
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ImportMeshFaceMaterial, HeadDynamicMeshComponent);
 		for (int32 Slot = 0; Slot < HeadDynamicMeshComponent->GetMaterials().Num(); ++Slot)
 		{
 			HeadDynamicMeshComponent->SetMaterial(Slot, MID);

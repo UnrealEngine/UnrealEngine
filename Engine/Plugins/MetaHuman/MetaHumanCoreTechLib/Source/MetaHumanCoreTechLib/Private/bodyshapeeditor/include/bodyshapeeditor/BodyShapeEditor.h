@@ -287,6 +287,9 @@ public:
 
     bool GetApplyFloorOffset() const;
     void SetApplyFloorOffset(bool floorOffset);
+	
+	bool GetEvaluatePose() const;
+	void SetEvaluatePose(bool evaluatePose);
 
     void SetGuiControls(const Eigen::VectorXf& guiControls);
     const Eigen::VectorXf& GetGuiControls() const;

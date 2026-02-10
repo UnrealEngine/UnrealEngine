@@ -21,6 +21,7 @@ FMeshImportTaskRunner::~FMeshImportTaskRunner()
 
 void FMeshImportTaskRunner::StartConform(const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState,
 		const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState,
+		const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey,
 		const FConformTargetParams& InConformTargetParams)
 {
 	TWeakPtr<FMeshImportTaskRunner> WeakTaskRunnerPtr = AsWeak();
@@ -34,8 +35,9 @@ void FMeshImportTaskRunner::StartConform(const TSharedRef<FMetaHumanCharacterBod
 	BodyState = MakeShared<FMetaHumanCharacterBodyIdentity::FState>(*InBodyState);
 	FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InFaceState);
 
+	TargetMeshKey = InTargetMeshKey;
 	BodyStateIterationHandle = BodyState->OnMeshConformIteration().AddSP(AsShared(), &FMeshImportTaskRunner::OnIterationUpdate);
-	
+
     // Start conform process in worker thread
 	Async(EAsyncExecution::ThreadPool, [WeakTaskRunnerPtr, InConformTargetParams]()
     {   
@@ -49,7 +51,7 @@ void FMeshImportTaskRunner::StartConform(const TSharedRef<FMetaHumanCharacterBod
 				{
 					// Update face state from body			
 					const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = ThisTaskRunner->BodyState->GetVerticesAndVertexNormals();			
-					ThisTaskRunner->FaceState->SetBodyJointsAndBodyFaceVertices(ThisTaskRunner->BodyState->CopyBindPose(), VerticesAndVertexNormals.Vertices);
+					ThisTaskRunner->FaceState->SetBodyJointsAndBodyFaceVertices(ThisTaskRunner->BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
 					ThisTaskRunner->FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, ThisTaskRunner->BodyState->GetNumVerticesPerLOD());
 					ThisTaskRunner->FaceState->Evaluate();
 				}
@@ -88,7 +90,7 @@ void FMeshImportTaskRunner::StartConform(const TSharedRef<FMetaHumanCharacterBod
     	// Cleanup on game thread
     	Async(EAsyncExecution::TaskGraphMainTick, [WeakTaskRunnerPtr]()
 		{
-    		OnProcessComplete(WeakTaskRunnerPtr);
+			OnProcessComplete(WeakTaskRunnerPtr);
 		});
     });
 
@@ -96,6 +98,7 @@ void FMeshImportTaskRunner::StartConform(const TSharedRef<FMetaHumanCharacterBod
 
 void FMeshImportTaskRunner::StartRefineVertices(const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState,
 	const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState, 
+	const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey,
 	const FRefinementTargetParams& InRefinementTargetParams)
 {
 	TWeakPtr<FMeshImportTaskRunner> WeakTaskRunnerPtr = AsWeak();
@@ -108,6 +111,8 @@ void FMeshImportTaskRunner::StartRefineVertices(const TSharedRef<FMetaHumanChara
 	// Take copy of body and face states
 	BodyState = MakeShared<FMetaHumanCharacterBodyIdentity::FState>(*InBodyState);
 	FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InFaceState);
+	
+	TargetMeshKey = InTargetMeshKey;
 	
 	// Start refine vertices process in worker thread
 	Async(EAsyncExecution::ThreadPool, [WeakTaskRunnerPtr, InRefinementTargetParams]()
@@ -122,7 +127,7 @@ void FMeshImportTaskRunner::StartRefineVertices(const TSharedRef<FMetaHumanChara
 				{
 					// Update face state from body			
 					const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = ThisTaskRunner->BodyState->GetVerticesAndVertexNormals();			
-					ThisTaskRunner->FaceState->SetBodyJointsAndBodyFaceVertices(ThisTaskRunner->BodyState->CopyBindPose(), VerticesAndVertexNormals.Vertices);
+					ThisTaskRunner->FaceState->SetBodyJointsAndBodyFaceVertices(ThisTaskRunner->BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
 					ThisTaskRunner->FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, ThisTaskRunner->BodyState->GetNumVerticesPerLOD());
 					ThisTaskRunner->FaceState->Evaluate();
 				}
@@ -193,7 +198,10 @@ void FMeshImportTaskRunner::OnProcessComplete(const TWeakPtr<FMeshImportTaskRunn
 			ThisTaskRunner->bSuccess = false;
 		}
 		
-		ThisTaskRunner->MeshImportFinishDelegate.ExecuteIfBound(ThisTaskRunner->bSuccess, ThisTaskRunner->BodyState.ToSharedRef(), ThisTaskRunner->FaceState.ToSharedRef());
+		ThisTaskRunner->MeshImportFinishDelegate.ExecuteIfBound(ThisTaskRunner->bSuccess, 
+			ThisTaskRunner->BodyState.ToSharedRef(), 
+			ThisTaskRunner->FaceState.ToSharedRef(), 
+			ThisTaskRunner->TargetMeshKey);
 		
 		if (ThisTaskRunner->BodyStateIterationHandle.IsValid())
 		{

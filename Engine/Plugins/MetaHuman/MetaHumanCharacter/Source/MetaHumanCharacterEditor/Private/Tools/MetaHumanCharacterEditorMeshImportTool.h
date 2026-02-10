@@ -110,6 +110,7 @@ public:
 	
 	void TrackFace();
 	bool CanTrackFace() const;
+	void ResetBody();
 	
 private:
 	bool GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const;
@@ -151,6 +152,7 @@ private:
 	void UpdateMeshLocationFromOffset() const;
 	void OnCharacterStateChanged();
 	void Initialize3DKeyPoints();
+	void UpdateCharacterKeyPointPositions(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices, bool bRebuildDynamicMeshes) const;
 
 private:
 	UPROPERTY()
@@ -176,6 +178,8 @@ private:
 	FMetaHumanTargetHitResult LastHitResult;
 
 	TOptional<EMetaHumanCharacterSkinPreviewMaterial> LastUsedPreviewMaterial;
+	
+	bool bNeedsFullUpdate = false;
 
 	friend class UMetaHumanCharacterEditorMeshImportToolProperties;
 };

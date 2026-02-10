@@ -9,12 +9,14 @@
 #include "InteractiveToolObjects.h"
 #include "MeshDescriptionToDynamicMesh.h"
 #include "MetaHumanConformTargetParams.h"
+#include "ScopedTransaction.h"
 #include "StaticMeshAttributes.h"
 #include "ToolTargetManager.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Misc/ITransaction.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorMeshImportTool"
 
@@ -157,7 +159,8 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform()
 		.BodyConformSolveSettings = BodySolveSettings
 	};
 
-	const bool bConformStarted = Subsystem->ConformTargetMeshesAsync(MetaHumanCharacter, ConformTargetParams);
+	FMetaHumanCharacterTargetMeshKey TargetMeshKey = GetTargetMeshKey();
+	const bool bConformStarted = Subsystem->ConformTargetMeshesAsync(MetaHumanCharacter, TargetMeshKey, ConformTargetParams);
 	if (bConformStarted)
 	{
 		UpdateClothVisibility(MetaHumanCharacter, true);
@@ -210,7 +213,7 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::RefineVertices()
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	check(MetaHumanCharacter);
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	
+
 	FRefinementTargetParams RefinementParams;
 	RefinementParams.RefinementSettings = RefinementSettings;
 	TObjectPtr<UObject> BodyStaticOrSkelMesh = bUseCharacterParts ? BodyMesh.LoadSynchronous() : CombinedMesh.LoadSynchronous();	
@@ -220,7 +223,8 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::RefineVertices()
 		RefinementParams.BodyVertexIndices = UE::MetaHuman::GetMeshVertexIndices(MeshDescription);
 	}
 	
-	const bool bRefinementStarted = Subsystem->RefineVerticesToTargeAsync(MetaHumanCharacter, RefinementParams);
+	FMetaHumanCharacterTargetMeshKey TargetMeshKey = GetTargetMeshKey();
+	const bool bRefinementStarted = Subsystem->RefineVerticesToTargeAsync(MetaHumanCharacter, TargetMeshKey, RefinementParams);
 	if (bRefinementStarted)
 	{
 		UpdateClothVisibility(MetaHumanCharacter, true);
@@ -238,6 +242,9 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::OnAsyncConformComplete(b
 	
 	// Restore cloth visibility once finished
 	UpdateClothVisibility(MetaHumanCharacter, false);
+	
+	// Update skel mesh fully on tool exit 
+	OwnerTool->bNeedsFullUpdate = true;
 
 	if (!bInSuccess)
 	{
@@ -322,6 +329,40 @@ bool UMetaHumanCharacterEditorMeshImportToolProperties::CanTrackFace() const
 	return false;
 }
 
+void UMetaHumanCharacterEditorMeshImportToolProperties::ResetBody()
+{
+	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+	check(MetaHumanCharacter);
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	
+	FScopedTransaction Transaction(TEXT("ResetMeshTransaction"), LOCTEXT("CharacterMeshImportResetBody", "Reset Body"), MetaHumanCharacter);
+	MetaHumanCharacter->Modify();
+	
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> OldBodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+	TSharedRef<FMetaHumanCharacterIdentity::FState> OldFaceState = MetaHumanCharacterSubsystem->CopyFaceState(MetaHumanCharacter);	
+	
+	MetaHumanCharacterSubsystem->ResetParametricBody(MetaHumanCharacter);
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+	
+	FSharedBuffer BodyStateData;
+	BodyState->Serialize(BodyStateData);	
+	MetaHumanCharacter->SetBodyTargetPoseStateData(GetTargetMeshKey(), BodyStateData);
+
+	MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, BodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+	
+	const FText CommandChangeDescription = LOCTEXT("MeshImportResetCommandChange", "Reset Body");
+	TUniquePtr<FApplyStateCommandChange> CommandChange = MakeUnique<FApplyStateCommandChange>(
+			OldBodyState,
+			OldFaceState,
+			MetaHumanCharacter);
+	
+	if (GUndo != nullptr)
+	{
+		GUndo->StoreUndo(MetaHumanCharacter, MoveTemp(CommandChange));
+	}
+}
+
 bool UMetaHumanCharacterEditorMeshImportToolProperties::GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const
 {
 	switch (InErrorCode)
@@ -367,6 +408,10 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 	
 	MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	UMetaHumanCharacterEditorSubsystem* MetaHumanSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	constexpr bool bEvaluatePose = true;
+	MetaHumanSubsystem->SetEvaluateBodyPose(MetaHumanCharacter, bEvaluatePose);
+	MeshImportProperties->GlobalDelta = MetaHumanSubsystem->GetBodyState(MetaHumanCharacter)->GetGlobalDeltaScale();
 	
 	KeyPointsMechanic3D = NewObject<UMeshTarget3DKeyPointMechanic>(this);
 	KeyPointsMechanic3D->Setup(this);
@@ -376,11 +421,8 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 		
 	OnAsyncConformIterationDelegateHandle = MetaHumanSubsystem->OnAsyncMeshConformIteration(MetaHumanCharacter).AddWeakLambda(this, [this] (const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals)
 	{
-		MeshTargetScene->BuildCharacterDynamicMeshes(InBodyVerticesAndNormals.Vertices, InFaceVerticesAndNormals.Vertices);
-
-		KeyPointsMechanic3D->UpdateCharacterManipulatorPositions(InBodyVerticesAndNormals.Vertices, 
-			InFaceVerticesAndNormals.Vertices, 
-			UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter));
+		constexpr bool bRebuildDynamicMeshes = true;
+		UpdateCharacterKeyPointPositions(InBodyVerticesAndNormals.Vertices, InFaceVerticesAndNormals.Vertices, bRebuildDynamicMeshes);
 	});
 
 	OnAsyncConformCompleteDelegateHandle = MetaHumanSubsystem->OnAsyncMeshConformCompleted(MetaHumanCharacter).AddWeakLambda(this, [this] (bool bSuccess)
@@ -415,30 +457,39 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 
 void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutdownType)
 {
-	UMetaHumanCharacterEditorSubsystem::Get()->CancelMeshAsyncProcess(MetaHumanCharacter);
+	UMetaHumanCharacterEditorSubsystem* MetaHumanSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	// Cancel async process if running
+	MetaHumanSubsystem->CancelMeshAsyncProcess(MetaHumanCharacter);
 	
+	constexpr bool bEvaluatePose = false;
+	MetaHumanSubsystem->SetEvaluateBodyPose(MetaHumanCharacter, bEvaluatePose);
+
+	UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode BodyUpdateMode = bNeedsFullUpdate ? UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full : UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal;
+	MetaHumanSubsystem->ApplyBodyState(MetaHumanCharacter, MetaHumanSubsystem->GetBodyState(MetaHumanCharacter), BodyUpdateMode);	
+
 	KeyPointsMechanic3D->Shutdown();
 	ContourMechanic->Shutdown();
 	MeshTargetScene->Shutdown();
 	
 	if (OnAsyncConformIterationDelegateHandle.IsValid())
 	{
-		UMetaHumanCharacterEditorSubsystem::Get()->OnAsyncMeshConformIteration(MetaHumanCharacter).Remove(OnAsyncConformIterationDelegateHandle);
+		MetaHumanSubsystem->OnAsyncMeshConformIteration(MetaHumanCharacter).Remove(OnAsyncConformIterationDelegateHandle);
 	}
 
 	if (OnAsyncConformCompleteDelegateHandle.IsValid())
 	{
-		UMetaHumanCharacterEditorSubsystem::Get()->OnAsyncMeshConformCompleted(MetaHumanCharacter).Remove(OnAsyncConformCompleteDelegateHandle);
+		MetaHumanSubsystem->OnAsyncMeshConformCompleted(MetaHumanCharacter).Remove(OnAsyncConformCompleteDelegateHandle);
 	}
 	
 	if (OnBodyStateChangedDelegateHandle.IsValid())
 	{
-		UMetaHumanCharacterEditorSubsystem::Get()->OnBodyStateChanged(MetaHumanCharacter).Remove(OnBodyStateChangedDelegateHandle);
+		MetaHumanSubsystem->OnBodyStateChanged(MetaHumanCharacter).Remove(OnBodyStateChangedDelegateHandle);
 	}
 
 	if (OnPreviewMaterialChangedFromGrayDelagateHandle.IsValid())
 	{
-		UMetaHumanCharacterEditorSubsystem::Get()->OnPreviewMaterialChangedFromGray(MetaHumanCharacter).Remove(OnPreviewMaterialChangedFromGrayDelagateHandle);
+		MetaHumanSubsystem->OnPreviewMaterialChangedFromGray(MetaHumanCharacter).Remove(OnPreviewMaterialChangedFromGrayDelagateHandle);
 	}
 
 	MeshImportProperties->SaveProperties(this);
@@ -473,6 +524,18 @@ void UMetaHumanCharacterEditorMeshImportTool::Initialize3DKeyPoints()
 		UMetaHumanCharacterEditorSubsystem::Get()->GetBodyState(MetaHumanCharacter),
 		UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter),
 		MeshTargetScene);
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::UpdateCharacterKeyPointPositions(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices, bool bRebuildDynamicMeshes) const
+{
+	if (bRebuildDynamicMeshes)
+	{
+		MeshTargetScene->BuildCharacterDynamicMeshes(InBodyVertices, InFaceVertices);	
+	}
+
+	KeyPointsMechanic3D->UpdateCharacterManipulatorPositions(InBodyVertices, 
+		InFaceVertices, 
+		UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter));
 }
 
 bool UMetaHumanCharacterEditorMeshImportTool::HitTest(const FRay& InRay, FHitResult& OutHit)
@@ -605,12 +668,14 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 			default:
 				break;
 		}
-
-		
 	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, GlobalDelta))
 	{
 		UMetaHumanCharacterEditorSubsystem::Get()->SetBodyGlobalDeltaScale(MetaHumanCharacter, MeshImportProperties->GlobalDelta);
+		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState = UMetaHumanCharacterEditorSubsystem::Get()->GetBodyState(MetaHumanCharacter);
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceState = UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter);
+		constexpr bool bRebuildDynamicMeshes = false; // To-do make true on end dragging slider
+		UpdateCharacterKeyPointPositions(BodyState->GetVerticesAndVertexNormals().Vertices, FaceState->Evaluate().Vertices, bRebuildDynamicMeshes);
 	}
 
 	UpdateMeshLocationFromOffset();
@@ -690,6 +755,9 @@ void UMetaHumanCharacterEditorMeshImportTool::OnTargetMeshChange()
 	if (bTargetMeshesBuilt)
 	{
 		Initialize3DKeyPoints();
+		
+		FMetaHumanCharacterTargetMeshKey TargetMeshKey = MeshImportProperties->GetTargetMeshKey();
+		UMetaHumanCharacterEditorSubsystem::Get()->SetToTargetPosedState(MetaHumanCharacter, TargetMeshKey);
 	}
 	else
 	{

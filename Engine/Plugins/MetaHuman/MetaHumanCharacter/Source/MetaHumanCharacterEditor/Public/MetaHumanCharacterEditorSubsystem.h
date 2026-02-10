@@ -335,6 +335,10 @@ struct FMetaHumanCharacterEditorData
 	// Reference to the character body identity creator
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState;
 	
+	/* Sets if a pose other than MetaHuman A pose should be evaluated from the body state. Used during the import process. */ 
+	UPROPERTY()
+	bool bEvaluateBodyPose = false;
+	
 	/* Override transforms for drawing debug bones */ 
 	UPROPERTY()
 	TArray<FTransform> OverrideDebugBodyBoneTransforms;
@@ -1531,6 +1535,13 @@ public:
 	 * Same as GetBodyState, but creates a copy owned by the caller for convenience.
 	 */
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> CopyBodyState(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+	
+	/**
+	 * Sets the character state to the character's posed state 
+	 * 
+	 * Used to restore a character's posed state if one has been stored during import for the target mesh key
+	 */
+	bool SetToTargetPosedState(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey);
 
 	/**
 	 * Sets the body vertex and joint global delta scale
@@ -1633,7 +1644,7 @@ public:
 	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
 
 	/* Conforms the body and head meshes to target meshes */
-	bool ConformTargetMeshesAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FConformTargetParams& InConformTargetParams);
+	bool ConformTargetMeshesAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FConformTargetParams& InConformTargetParams);
 	
 	/* Returns if Async Conform process is pending */
 	bool IsAsyncConformPending(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter) const;
@@ -1653,13 +1664,14 @@ public:
 	FOnAsyncMeshConformCompleted& OnAsyncMeshConformCompleted(TNotNull<const UMetaHumanCharacter*> InCharacter);
 	
 	/* Refines vertices to the target mesh */
-	bool RefineVerticesToTargeAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FRefinementTargetParams& InRefinementTargetParams);
+	bool RefineVerticesToTargeAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FRefinementTargetParams& InRefinementTargetParams);
 	
 	/* Cancels any async mesh import process */
 	void CancelMeshAsyncProcess(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter);
 
 	/* Commit the target mesh keypoints to the character */
 	void CommitTargetMeshKeypoints(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetKeyPoints& InTargetMeshKeyPoints);
+	
 	/**
 	 * @brief Blueprint exposed version of the ConformBody functions
 	 *
@@ -1743,6 +1755,9 @@ public:
 	* Blends Face region though preset states.
 	*/
 	TArray<FVector3f> BlendBodyRegion(TNotNull<const UMetaHumanCharacter*> InCharacter, int32 InRegionIndex, EBodyBlendOptions InBodyBlendOptions, const TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState>& InStartState, const TArray<TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState>>& InPresetStates, TConstArrayView<float> InPresetWeights);
+	
+	/* Sets to evaluate a pose other than MetaHuman A pose from the state */ 
+	void SetEvaluateBodyPose(UMetaHumanCharacter* InMetaHumanCharacter, bool bEvaluateBodyPose);
 
 	/** 
 	 * DEBUG ONLY
@@ -1845,10 +1860,17 @@ private:
 		TNotNull<UMetaHumanCharacter*> InCharacter);
 
 	/* Called on async conform completion to commit state */ 
-	void OnMeshImportComplete(bool bSuccess, const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InState, const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState, TNotNull<UMetaHumanCharacter*> InCharacter);
+	void OnMeshImportComplete(bool bSuccess, 
+		const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState, 
+		const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState, 
+		const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, 
+		TNotNull<UMetaHumanCharacter*> InCharacter);
 	
 	/* Called on async conform failure cases to set notifications */
 	void OnMeshImportCancelNotifications(TNotNull<UMetaHumanCharacter*> InCharacter);
+	
+	/* Updates override debug bone transforms used to display body bones during conform */
+	static void UpdateDebugBoneTransformsFromState(const TSharedRef<FMetaHumanCharacterEditorData>& InCharacterData);
 
 private:
 

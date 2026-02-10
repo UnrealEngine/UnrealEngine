@@ -52,13 +52,39 @@ struct FMetaHumanCharacterTargetMeshKey
 
 	bool operator==(const FMetaHumanCharacterTargetMeshKey& Other) const
 	{
-		return BodyMesh == Other.BodyMesh && HeadMesh == Other.HeadMesh && CombinedMesh == Other.CombinedMesh ;
+		return BodyMesh == Other.BodyMesh && HeadMesh == Other.HeadMesh && CombinedMesh == Other.CombinedMesh;
 	}
 };
+
+FORCEINLINE FArchive& operator<<(FArchive& Ar, FMetaHumanCharacterTargetMeshKey& K)
+{
+	Ar << K.BodyMesh;
+	Ar << K.HeadMesh;
+	Ar << K.CombinedMesh;
+	return Ar;
+}
 
 FORCEINLINE uint32 GetTypeHash(const FMetaHumanCharacterTargetMeshKey& Key)
 {
 	return HashCombine(GetTypeHash(Key.BodyMesh), GetTypeHash(Key.HeadMesh), GetTypeHash(Key.CombinedMesh));
+}
+
+FORCEINLINE bool operator<(const FMetaHumanCharacterTargetMeshKey& Left,
+						   const FMetaHumanCharacterTargetMeshKey& Right)
+{
+	auto ComparePaths = [](const TSoftObjectPtr<UObject>& Left,
+				  const TSoftObjectPtr<UObject>& Right)
+		{
+			return Left.ToSoftObjectPath().ToString() < Right.ToSoftObjectPath().ToString();
+		};
+
+	if (ComparePaths(Left.BodyMesh, Right.BodyMesh)) return true;
+	if (ComparePaths(Right.BodyMesh, Left.BodyMesh)) return false;
+
+	if (ComparePaths(Left.HeadMesh, Right.HeadMesh)) return true;
+	if (ComparePaths(Right.HeadMesh, Left.HeadMesh)) return false;
+
+	return ComparePaths(Left.CombinedMesh, Right.CombinedMesh);
 }
 
 USTRUCT()

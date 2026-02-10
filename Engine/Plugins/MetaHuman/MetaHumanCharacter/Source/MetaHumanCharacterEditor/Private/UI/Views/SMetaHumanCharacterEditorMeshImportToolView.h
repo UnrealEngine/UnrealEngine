@@ -58,6 +58,12 @@ private:
 	
 	/** Gets the displayed text of the track face button. */
 	FText GetTrackFaceButtonText() const;
+	
+	/** Called when the Reset button is clicked. */
+	FReply OnResetButtonClicked();
+	
+	/** Gets the displayed text of the reset button. */
+	FText GetResetButtonText() const;
 
 private:
 	/** Creates the section widget for showing the import section. */

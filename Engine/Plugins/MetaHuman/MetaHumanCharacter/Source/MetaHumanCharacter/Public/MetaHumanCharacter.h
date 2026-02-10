@@ -262,11 +262,21 @@ public:
 	 * Stores the Body State data in a compressed buffer
 	 */
 	void SetBodyStateData(const FSharedBuffer& InBodyStateData);
+	
+	/**
+	 * Stores the Body State data in a compressed buffer
+	 */
+	void SetBodyTargetPoseStateData(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FSharedBuffer& InBodyStateData);
 
 	/**
 	 * Retrieves the Body State data from the internal bulk data
 	 */
 	[[nodiscard]] FSharedBuffer GetBodyStateData() const;
+	
+	/**
+	 * Retrieves the Body State data from the internal bulk data
+	 */
+	[[nodiscard]] FSharedBuffer GetBodyTargetPoseStateData(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey) const;
 
 	/**
 	 * Stores Body DNA in a compressed buffer
@@ -502,6 +512,9 @@ private:
 
 	// Stores the Character Body State
 	UE::Serialization::FEditorBulkData BodyStateBulkData;
+
+	// Stores posed body states for target meshes
+	TMap<FMetaHumanCharacterTargetMeshKey, TUniquePtr<UE::Serialization::FEditorBulkData>> BodyTargetPoseStateBulkData;
 
 	// Stores the Character Body DNA (optional)
 	UE::Serialization::FEditorBulkData BodyDNABulkData;

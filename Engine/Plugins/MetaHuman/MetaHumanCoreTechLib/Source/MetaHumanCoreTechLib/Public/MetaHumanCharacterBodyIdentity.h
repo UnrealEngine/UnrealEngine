@@ -163,6 +163,12 @@ public:
 
 	/* Copy the bind pose transforms */
 	UE_API TArray<FMatrix44f> CopyBindPose() const;
+	
+	/* Copy the current component pose transforms */
+	UE_API TArray<FMatrix44f> CopyComponentPose() const;
+
+	/* Sets if a pose other than MetaHuman A pose should be evaluated */
+	UE_API void SetEvaluatePose(bool bEvaluatePose);
 
 	UE_API int32 GetNumberOfJoints() const;
 	UE_API void GetNeutralJointTransform(int32 JointIndex, FVector3f& OutJointTranslation, FRotator3f& OutJointRotation) const;

@@ -514,6 +514,7 @@ struct BodyShapeEditor::State::Private
     float SemanticWeight = 10.0f;
     bool FloorOffsetApplied = true;
     std::string ModelVersion;
+	bool EvaluatePose = false;
 
     // tmp
     //! gui controls prior (e.g. from blending or from template2MH)
@@ -547,6 +548,9 @@ float BodyShapeEditor::State::GetSemanticWeight() { return m->SemanticWeight; }
 void BodyShapeEditor::State::SetSemanticWeight(float weight) { m->SemanticWeight = weight; }
 bool BodyShapeEditor::State::GetApplyFloorOffset() const { return m->FloorOffsetApplied; }
 void BodyShapeEditor::State::SetApplyFloorOffset(bool floorOffset) { m->FloorOffsetApplied = floorOffset; }
+bool BodyShapeEditor::State::GetEvaluatePose() const { return m->EvaluatePose; }
+void BodyShapeEditor::State::SetEvaluatePose(bool evaluatePose) { m->EvaluatePose = evaluatePose; }
+
 void BodyShapeEditor::State::SetVertexInfluenceWeights(const SparseMatrix<float>& vertexInfluenceWeights) {m->CustomSkinning = vertexInfluenceWeights;}
 float BodyShapeEditor::State::VertexDeltaScale() const { return m->VertexDeltaScale; }
 void BodyShapeEditor::State::SetVertexDeltaScale(float VertexDeltaScale) { m->VertexDeltaScale = VertexDeltaScale; }
@@ -868,7 +872,18 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::CreateState() const
 void BodyShapeEditor::EvaluateState(State& State) const
 {
     State.m->CustomSkinning.resize(0, 0);
-    State.m->RawControls = m->poseLogic->EvaluateRawControls(State.m->GuiControls).Value();
+	Eigen::VectorXf GuiControls = State.m->GuiControls;
+    if (!State.m->EvaluatePose)
+    {
+    	for (int poseIndex : m->poseIndices)
+    	{
+		    if (poseIndex < GuiControls.size())
+		    {
+		    	GuiControls[poseIndex] = 0.0;    
+		    }
+    	}
+    }	
+    State.m->RawControls = m->poseLogic->EvaluateRawControls(GuiControls).Value();
     Eigen::Matrix3Xf vertices;
     bool isInPose = State.m->RawControls(m->rawPoseIndices).squaredNorm() > 0;
     if (isInPose)
