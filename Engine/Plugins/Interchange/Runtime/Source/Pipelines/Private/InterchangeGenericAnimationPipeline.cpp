@@ -301,6 +301,13 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 
 	BaseNodeContainer = InBaseNodeContainer;
 
+	if (!CommonSkeletalMeshesAndAnimationsProperties.IsValid())
+	{
+		return;
+	}
+
+	CommonSkeletalMeshesAndAnimationsProperties->SetResultsContainer(Results);
+
 	if (CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations)
 	{
 		bImportAnimations = true;
@@ -533,11 +540,6 @@ void UInterchangeGenericAnimationPipeline::ExecutePipeline(UInterchangeBaseNodeC
 				CreateLevelSequenceFactoryNode(*TrackSetNode);
 			}
 		}
-	}
-
-	if (!CommonSkeletalMeshesAndAnimationsProperties.IsValid())
-	{
-		return;
 	}
 
 	if (CommonSkeletalMeshesAndAnimationsProperties->bImportOnlyAnimations && !CommonSkeletalMeshesAndAnimationsProperties->IsSkeletonValid())
