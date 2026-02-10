@@ -165,6 +165,8 @@ void FTakeRecorderSourcesModule::StartupModule()
 
 	ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
 	OnSequencerCreatedHandle = SequencerModule.RegisterOnSequencerCreated(FOnSequencerCreated::FDelegate::CreateRaw(this, &FTakeRecorderSourcesModule::OnSequencerCreated));
+	
+	UTakeRecorderSources::GetOnActorBindingAddedDelegate().AddRaw(this, &FTakeRecorderSourcesModule::OnNewActorReferencingBindingAdded);
 }
 
 void FTakeRecorderSourcesModule::ShutdownModule()
@@ -187,6 +189,8 @@ void FTakeRecorderSourcesModule::ShutdownModule()
 	FTakeRecorderSourcesCommands::Unregister();
 
 	UnregisterMenuExtensions();
+	
+	UTakeRecorderSources::GetOnActorBindingAddedDelegate().RemoveAll(this);
 }
 
 void FTakeRecorderSourcesModule::RegisterCanRecordDelegate(FName HandleId, FCanRecordDelegate InDelegate)
@@ -772,7 +776,15 @@ void FTakeRecorderSourcesModule::OnSequencerCreated(TSharedRef<ISequencer> Seque
 		}
 	});
 }
-	
+
+void FTakeRecorderSourcesModule::OnNewActorReferencingBindingAdded(AActor* InActor, ULevelSequence* InLevelSequence)
+{	
+	if (UTakeRecorderActorSource* ActorSource = TakeRecorderSourcesUtils::StartRecordingActorDuringSession(InActor, InLevelSequence))
+	{
+		ActorSource->SetIsTemporarySource(true);
+	}
+}
+
 IMPLEMENT_MODULE(FTakeRecorderSourcesModule, TakeRecorderSources);
 }
 

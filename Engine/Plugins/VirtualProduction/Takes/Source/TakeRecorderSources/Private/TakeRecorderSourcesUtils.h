@@ -92,6 +92,38 @@ namespace TakeRecorderSourcesUtils
 
 		return false;
 	}
+	
+	/** If an actor is configured to be possessable. */
+	static bool IsActorPossessable(const UTakeRecorderActorSource* InSource, AActor* Actor)
+	{
+		check(InSource);
+		
+		if (InSource->Target == Actor && InSource->GetRecordToPossessable())
+		{
+			return true;
+		}
+
+		const UTakeRecorderSources* OwningSources = CastChecked<UTakeRecorderSources>(InSource->GetOuter());
+		for (UTakeRecorderSource* Source : OwningSources->GetSources())
+		{
+			if (const UTakeRecorderActorSource* ActorSource = Cast<UTakeRecorderActorSource>(Source))
+			{
+				if (ActorSource->bEnabled && ActorSource->Target.Get() == Actor && ActorSource->GetRecordToPossessable())
+				{
+					return true;
+				}
+			}
+		}
+
+		// Fallback to global settings in the event the actor doesn't have a source for it. This is what will be used
+		// to create the actor source in the future anyway, if needed.
+		if (const UTakeRecorderSources* Sources = InSource->GetTypedOuter<UTakeRecorderSources>())
+		{
+			return Sources->GetSettings().bRecordToPossessable;
+		}
+		
+		return false;
+	}
 
 	static bool IsActorRecordable(const AActor* Actor)
 	{
@@ -181,5 +213,29 @@ namespace TakeRecorderSourcesUtils
 		}
 
 		return MovieSceneSequenceID::Root;
+	}
+	
+	/** Create a new actor source for an actor which can be done during an active recording session. */
+	static UTakeRecorderActorSource* StartRecordingActorDuringSession(AActor* InActor, ULevelSequence* InLevelSequence)
+	{
+		if (!IsValid(InActor) || !IsValid(InLevelSequence))
+		{
+			return nullptr;
+		}
+		
+		UTakeRecorderSources* Sources = InLevelSequence->FindOrAddMetaData<UTakeRecorderSources>();
+
+		UTakeRecorderActorSource* ActorSource = Sources->AddSource<UTakeRecorderActorSource>();
+		ActorSource->Target = InActor;
+
+		// Send a PropertyChangedEvent so the class catches the callback and rebuilds the property map. We can't rely on the Actor rebuilding the map on PreRecording
+		// because that would wipe out any user adjustments from one added natively.
+		FPropertyChangedEvent PropertyChangedEvent(UTakeRecorderActorSource::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UTakeRecorderActorSource, Target)), EPropertyChangeType::ValueSet);
+		ActorSource->PostEditChangeProperty(PropertyChangedEvent);
+
+		// This has to be called after setting the Target and propegating the change event so that it has a chance to know what to record
+		// about the actor.
+		Sources->StartRecordingSource(TArray<UTakeRecorderSource*>({ ActorSource }), Sources->GetCachedFrameTime());
+		return ActorSource;
 	}
 }

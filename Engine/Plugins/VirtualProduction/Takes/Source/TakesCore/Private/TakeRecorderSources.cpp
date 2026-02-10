@@ -111,6 +111,26 @@ UTakeRecorderSources::FOnSourceRemoved& UTakeRecorderSources::OnSourceRemoved()
 	return OnSourceRemovedEvent;
 }
 
+UTakeRecorderSources::FOnActorBindingAdded& UTakeRecorderSources::GetOnActorBindingAddedDelegate()
+{
+	static FOnActorBindingAdded OnActorBindingAddedDelegate;
+	return OnActorBindingAddedDelegate;
+}
+
+const TMap<TObjectPtr<AActor>, FGuid>& UTakeRecorderSources::GetNewActorBindings()
+{
+	return NewActorBindings;
+}
+
+void UTakeRecorderSources::OnNewActorBindingAdded(AActor* InActor, const FGuid& InBindingGuid, ULevelSequence* InLevelSequence, bool bCreateNewSourceNow)
+{
+	NewActorBindings.Add(InActor, InBindingGuid);
+	if (bCreateNewSourceNow)
+	{
+		GetOnActorBindingAddedDelegate().Broadcast(InActor, InLevelSequence);
+	}
+}
+
 void UTakeRecorderSources::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -133,8 +153,18 @@ void UTakeRecorderSources::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	}
 }
 
+void UTakeRecorderSources::StartPreRecordingRecursive(const TArray<UTakeRecorderSource*>& InSources, ULevelSequence* InRootSequence,
+	TArray<UTakeRecorderSource*>& NewSourcesOut, FManifestSerializer* InManifestSerializer)
+{
+	TSet<FString> UsedTrackNames;
+	PreRecordingRecursive(InSources, InRootSequence, NewSourcesOut, InManifestSerializer, UsedTrackNames);
+	
+	// Make sure any recently added bindings are cleared out in case there wasn't a source to clear them.
+	NewActorBindings.Empty();
+}
+
 void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> InSources, ULevelSequence* InRootSequence,
-	TArray<UTakeRecorderSource*>& NewSourcesOut, FManifestSerializer* InManifestSerializer, TSet<FString>& UsedTrackNames)
+                                                 TArray<UTakeRecorderSource*>& NewSourcesOut, FManifestSerializer* InManifestSerializer, TSet<FString>& UsedTrackNames)
 {
 
 	TArray<UTakeRecorderSource*> NewSources;
@@ -313,8 +343,7 @@ void UTakeRecorderSources::StartRecordingPreRecordedSources(const FQualifiedFram
 void UTakeRecorderSources::PreRecordSources(TArray<UTakeRecorderSource *> InSources)
 {
 	PreRecordedSources.Reset(0);
-	TSet<FString> UsedTrackNames;
-	PreRecordingRecursive(InSources, CachedLevelSequence, PreRecordedSources, CachedManifestSerializer, UsedTrackNames);
+	StartPreRecordingRecursive(InSources, CachedLevelSequence, PreRecordedSources, CachedManifestSerializer);
 }
 
 
@@ -323,8 +352,7 @@ void UTakeRecorderSources::StartRecordingSource(TArray<UTakeRecorderSource *> In
 	// This calls PreRecording recursively on every source so that all sources that get added by another source
 	// have had PreRecording called.
 	TArray<UTakeRecorderSource *> NewSources;
-	TSet<FString> UsedTrackNames;
-	PreRecordingRecursive(InSources, CachedLevelSequence, NewSources, CachedManifestSerializer, UsedTrackNames);
+	StartPreRecordingRecursive(InSources, CachedLevelSequence, NewSources, CachedManifestSerializer);
 	if (NewSources.Num() > 0)
 	{
 		InSources.Append(NewSources);
@@ -596,6 +624,7 @@ void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const
 	SourceSubSequenceMap.Empty();
 	ActiveSubSections.Empty();
 	CreatedManifestSerializers.Empty();
+	NewActorBindings.Empty();
 	CachedManifestSerializer = nullptr;
 	CachedLevelSequence = nullptr;
 

@@ -31,6 +31,7 @@ struct FTakeRecorderSourcesSettings
 };
 
 class UWorld;
+class ULevelSequence;
 class FViewport;
 class FCanvas;
 
@@ -136,6 +137,28 @@ public:
 	/** Multicast delegate for when any source is removed. */
 	static UE_API FOnSourceRemoved& OnSourceRemoved();
 	
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnActorBindingAdded, AActor*, ULevelSequence*);
+	/** Multicast delegate for when an actor binding is added. */
+	static UE_API FOnActorBindingAdded& GetOnActorBindingAddedDelegate();
+
+	/** Actors that have had bindings created recently. */
+	UE_API const TMap<TObjectPtr<AActor>, FGuid>& GetNewActorBindings();
+	
+	/**
+	 * Notifies sources that a new actor binding has been added.
+	 * 
+	 * @param InActor The actor the binding was added for.
+	 * @param InBindingGuid The binding guid created.
+	 * @param InLevelSequence The level sequence of the binding.
+	 * @param bCreateNewSourceNow If a new source should be created for the actor this moment. This should be true
+	 * if a recording is already in progress.
+	 */
+	UE_API void OnNewActorBindingAdded(AActor* InActor, const FGuid& InBindingGuid, ULevelSequence* InLevelSequence, bool bCreateNewSourceNow);
+
+private:
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<AActor>, FGuid> NewActorBindings;
+	
 public:
 
 	/*
@@ -207,6 +230,10 @@ private:
 	DECLARE_MULTICAST_DELEGATE(FOnSourcesChanged);
 	FOnSourcesChanged OnSourcesChangedEvent;
 
+	/** Calls PreRecording on sources recursively allowing them to create other sources which properly get PreRecording called on them as well. */
+	void StartPreRecordingRecursive(const TArray<UTakeRecorderSource*>& InSources, ULevelSequence* InRootSequence, TArray<UTakeRecorderSource*>& NewSourcesOut,
+		FManifestSerializer* InManifestSerializer);
+	
 	/** Calls PreRecording on sources recursively allowing them to create other sources which properly get PreRecording called on them as well. */
 	UE_API void PreRecordingRecursive(TArray<UTakeRecorderSource*> InSources, ULevelSequence* InRootSequence, TArray<UTakeRecorderSource*>& NewSourcesOut,
 		FManifestSerializer* InManifestSerializer, TSet<FString>& UsedTrackNames);

@@ -79,7 +79,12 @@ public:
 	virtual bool IsSerializable() const { return false; }
 
 	/**
-	*  Unique Name that's stored in the serialized manifest when it's recoreded
+	*  Unique Name that's stored in the serialized manifest when it's recorded
 	*/
 	virtual FName GetSerializedType() const { return FName(); }
+	
+	/**
+	 * Allow a factory to handle individual properties on an object, regardless of the property name.
+	 */
+	virtual bool CanHandlePropertyInstance() const { return false; }
 };

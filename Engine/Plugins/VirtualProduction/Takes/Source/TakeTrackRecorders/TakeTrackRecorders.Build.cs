@@ -18,6 +18,7 @@ public class TakeTrackRecorders : ModuleRules
 				"SequenceRecorder", // For access to the individual UProperty type recorders
 				"SerializedRecorderInterface",
 				"UnrealEd",
+				"Sequencer"
             }
         );
 	}

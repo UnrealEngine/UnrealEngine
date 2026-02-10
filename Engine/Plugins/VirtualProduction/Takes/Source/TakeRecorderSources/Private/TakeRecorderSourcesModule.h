@@ -68,5 +68,7 @@ private:
 	void RecordSelectedActors();
 
 	void OnSequencerCreated(TSharedRef<ISequencer> Sequencer);
+	
+	void OnNewActorReferencingBindingAdded(AActor* InActor, ULevelSequence* InLevelSequence);
 };
 }

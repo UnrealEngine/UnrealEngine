@@ -326,6 +326,26 @@ FQualifiedFrameTime GetRecordTime(TSharedPtr<ISequencer> Sequencer, ULevelSequen
 
 	return RecordTime;
 }
+
+FGuid ResolveActorFromSequence(const AActor* InActor, const ULevelSequence* CurrentSequence)
+{
+	UMovieScene* MovieScene = CurrentSequence->GetMovieScene();
+
+	// Look through all Possessables in the sequence to see if there's one with the same name as the actor. We purposely do not look at 
+	// Spawnables so that recording as spawnable will always create a new spawnable.
+	for (int32 PossessableCount = 0; PossessableCount < MovieScene->GetPossessableCount(); ++PossessableCount)
+	{
+		const FMovieScenePossessable& Possessable = MovieScene->GetPossessable(PossessableCount);
+		if (Possessable.GetName() == InActor->GetActorLabel())
+		{
+			return Possessable.GetGuid();
+		}
+	}
+
+	// There's no Possessable with the same name as the actor, so this actor hasn't been added
+	// to the sequence yet.
+	return FGuid();
+}
 }
 
 #undef LOCTEXT_NAMESPACE

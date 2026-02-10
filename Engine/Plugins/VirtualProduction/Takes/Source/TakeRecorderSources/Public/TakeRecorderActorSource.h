@@ -173,6 +173,9 @@ public:
 	/** Get the record type. If set to project default, gets the type from the project settings */
 	UE_API bool GetRecordToPossessable() const;
 
+	/** If this source should be cleaned up later. */
+	void SetIsTemporarySource(bool bValue);
+	
 protected:
 
 	/**
@@ -274,6 +277,8 @@ protected:
 	UE_API FTransform GetRecordedActorAnimationInitialRootTransform(class AActor* OtherActor) const override;
 	/** Returns the root level sequence being recorded into */
 	ULevelSequence* GetRootLevelSequence() const override { return RootLevelSequence; };
+	/** Returns if an actor is possesable. */
+	UE_API virtual bool IsOtherActorPossessable(AActor* InActor) const override;
 	// ~IMovieSceneTrackRecorderHost Interface
 	
 	/** Initializes an instance of the specified class if we don't already have it in our Settings array. */
@@ -336,7 +341,9 @@ private:
 	*  Serializer
 	*/
 	FActorSerializer ActorSerializer;
-
+	
+	/** If this actor source should be considered temporary, and removed later. */
+	bool bIsTemporarySource = false;
 };
 
 #undef UE_API

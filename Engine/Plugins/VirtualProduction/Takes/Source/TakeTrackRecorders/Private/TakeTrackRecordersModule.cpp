@@ -6,6 +6,7 @@
 #include "Features/IModularFeatures.h"
 #include "TrackRecorders/MovieScene3DTransformTrackRecorder.h"
 #include "TrackRecorders/MovieScene3DAttachTrackRecorder.h"
+#include "TrackRecorders/MovieSceneActorReferenceTrackRecorder.h"
 #include "TrackRecorders/MovieSceneParticleTrackRecorder.h"
 #include "TrackRecorders/MovieSceneSpawnTrackRecorder.h"
 #include "TrackRecorders/MovieSceneVisibilityTrackRecorder.h"
@@ -25,6 +26,7 @@ class FTakeTrackRecordersModule : public IModuleInterface
 		IModularFeatures::Get().RegisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneParticleTrackRecorder);
 		IModularFeatures::Get().RegisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneSpawnTrackRecorder);
 		IModularFeatures::Get().RegisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneVisibilityTrackRecorder);
+		IModularFeatures::Get().RegisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneActorReferenceTrackRecorder);
 	}
 
 	virtual void ShutdownModule() override
@@ -36,6 +38,7 @@ class FTakeTrackRecordersModule : public IModuleInterface
 		IModularFeatures::Get().UnregisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneParticleTrackRecorder);
 		IModularFeatures::Get().UnregisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneSpawnTrackRecorder);
 		IModularFeatures::Get().UnregisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneVisibilityTrackRecorder);
+		IModularFeatures::Get().UnregisterModularFeature(MovieSceneTrackRecorderFactoryName, &MovieSceneActorReferenceTrackRecorder);
 	}
 
 	FMovieScene3DTransformTrackRecorderFactory MovieScene3DTransformTrackRecorder;
@@ -44,6 +47,7 @@ class FTakeTrackRecordersModule : public IModuleInterface
 	FMovieSceneParticleTrackRecorderFactory MovieSceneParticleTrackRecorder;
 	FMovieSceneSpawnTrackRecorderFactory MovieSceneSpawnTrackRecorder;
 	FMovieSceneVisibilityTrackRecorderFactory MovieSceneVisibilityTrackRecorder;
+	FMovieSceneActorReferenceTrackRecorderFactory MovieSceneActorReferenceTrackRecorder;
 };
 
 IMPLEMENT_MODULE(FTakeTrackRecordersModule, TakeTrackRecorders)

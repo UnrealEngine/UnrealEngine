@@ -249,8 +249,26 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 	// Look to see if the movie scene already has our object binding in it (which is common if we're recording a new take) so we can
 	// replace the data that was already there.
 	CachedObjectBindingGuid = ResolveActorFromSequence(ActorToRecord, TargetLevelSequence);
-	CleanExistingDataFromSequence(CachedObjectBindingGuid, *TargetLevelSequence);
 	
+	// Check if the binding was just created by an actor reference track that was processed by another actor source, prior to this one.
+	// In this case the existing binding is the one we want to use.
+	UTakeRecorderSources* SourcesList = GetTypedOuter<UTakeRecorderSources>();
+	check(SourcesList);
+	const FGuid* ExistingBindingGuid = SourcesList->GetNewActorBindings().Find(ActorToRecord);
+	const bool bIsExistingBindingValid = ExistingBindingGuid != nullptr;
+	if (bIsExistingBindingValid)
+	{
+		if (!CachedObjectBindingGuid.IsValid() )
+		{
+			CachedObjectBindingGuid = *ExistingBindingGuid;
+		}
+		ensure(CachedObjectBindingGuid == *ExistingBindingGuid);
+	}
+	else
+	{
+		CleanExistingDataFromSequence(CachedObjectBindingGuid, *TargetLevelSequence);
+	}
+		
 	// Initialize the header for this actor in the Manifest Serializer for streaming data capture.
 	FName SerializedType("Actor");
 	FActorFileHeader Header(ObjectBindingName, ActorToRecord->GetActorLabel(), SerializedType, ActorToRecord->GetClass()->GetPathName(), false);
@@ -266,9 +284,12 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 		}
 		else
 		{
-			// Create a Possessable object binding in the Sequence and then bind it to our actor
-			CachedObjectBindingGuid = MovieScene->AddPossessable(ActorToRecord->GetActorLabel(), ActorToRecord->GetClass());
-			TargetLevelSequence->BindPossessableObject(CachedObjectBindingGuid, *ActorToRecord, ActorToRecord->GetWorld());
+			if (!bIsExistingBindingValid)
+			{
+				// Create a Possessable object binding in the Sequence and then bind it to our actor
+				CachedObjectBindingGuid = MovieScene->AddPossessable(ActorToRecord->GetActorLabel(), ActorToRecord->GetClass());
+				TargetLevelSequence->BindPossessableObject(CachedObjectBindingGuid, *ActorToRecord, ActorToRecord->GetWorld());
+			}
 			Header.bRecordToPossessable = true;
 		}
 	}
@@ -281,8 +302,8 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 		CreateBindingParams.bSpawnable = true;
 		CreateBindingParams.bAllowCustomBinding = true;
 		CreateBindingParams.BindingNameOverride = ActorToRecord->GetActorLabel();
-		CachedObjectBindingGuid = FSequencerUtilities::CreateOrReplaceBinding(nullptr, InSequence, ActorToRecord, CreateBindingParams);
-		CachedObjectTemplate = CastChecked<AActor>(MovieSceneHelpers::GetObjectTemplate(InSequence, CachedObjectBindingGuid, MovieSceneHelpers::CreateTransientSharedPlaybackState(ActorToRecord, InSequence)));
+		CachedObjectBindingGuid = ExistingBindingGuid ? *ExistingBindingGuid : FSequencerUtilities::CreateOrReplaceBinding(nullptr, InSequence, ActorToRecord, CreateBindingParams);
+		CachedObjectTemplate = Cast<AActor>(MovieSceneHelpers::GetObjectTemplate(InSequence, CachedObjectBindingGuid, MovieSceneHelpers::CreateTransientSharedPlaybackState(ActorToRecord, InSequence)));
 		
 		if (CachedObjectTemplate.IsValid())
 		{
@@ -476,6 +497,7 @@ void UTakeRecorderActorSource::CreateSectionRecordersRecursive(UObject* ObjectTo
 		}
 
 		TArray<IMovieSceneTrackRecorderFactory*> ModularFactories = IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneTrackRecorderFactory>(MovieSceneSectionRecorderFactoryName);
+		TArray<IMovieSceneTrackRecorderFactory*> PropertyInstanceFactories;
 		bool bFoundRecorder = false;
 		for (IMovieSceneTrackRecorderFactory* Factory : ModularFactories)
 		{
@@ -499,6 +521,11 @@ void UTakeRecorderActorSource::CreateSectionRecordersRecursive(UObject* ObjectTo
 					bFoundRecorder = true;
 					break;
 				}
+			}
+			
+			if (Factory->CanHandlePropertyInstance())
+			{
+				PropertyInstanceFactories.Add(Factory);
 			}
 		}
 
@@ -526,11 +553,9 @@ void UTakeRecorderActorSource::CreateSectionRecordersRecursive(UObject* ObjectTo
 
 			if (PropertyInstance)
 			{
-				FMovieScenePropertyTrackRecorderFactory TrackRecorderFactory;
-				if (TrackRecorderFactory.CanRecordProperty(ObjectToRecord, PropertyInstance))
+				auto CreateTrackRecorderForProperty = [&](const IMovieSceneTrackRecorderFactory& TrackRecorderFactory)
 				{
-					UMovieSceneTrackRecorder* SectionRecorder = TrackRecorderFactory.CreateTrackRecorderForProperty(ObjectToRecord, Property.PropertyName);
-					if (SectionRecorder)
+					if (UMovieSceneTrackRecorder* SectionRecorder = TrackRecorderFactory.CreateTrackRecorderForProperty(ObjectToRecord, Property.PropertyName))
 					{
 						TrackRecorders.Add(SectionRecorder);
 						if (TrackRecorderFactory.IsSerializable())
@@ -544,6 +569,28 @@ void UTakeRecorderActorSource::CreateSectionRecordersRecursive(UObject* ObjectTo
 							SectionRecorder->SetSavedRecordingDirectory(ActorSerializer.GetLocalCaptureDir());
 						}
 						SectionRecorder->CreateTrack(this, ObjectToRecord, TargetLevelSequence->GetMovieScene(), GetSettingsObjectForFactory(TrackRecorderFactory.GetSettingsClass()), Guid);
+					}
+				};
+				
+				auto FindPropertyInstanceFactoryLambda = [ObjectToRecord, PropertyInstance](const IMovieSceneTrackRecorderFactory* Factory)
+				{
+					return Factory->CanRecordProperty(ObjectToRecord, PropertyInstance);
+				};
+				
+				// First check if there's a dedicated recorder to handle a property instance.
+				if (IMovieSceneTrackRecorderFactory** PropertyInstanceFactoryPtr = PropertyInstanceFactories.FindByPredicate(FindPropertyInstanceFactoryLambda))
+				{
+					IMovieSceneTrackRecorderFactory* PropertyInstanceFactory = *PropertyInstanceFactoryPtr;
+					check(PropertyInstanceFactory->CanHandlePropertyInstance());
+					CreateTrackRecorderForProperty(*PropertyInstanceFactory);
+				}
+				else
+				{
+					// Fall back to the generic property recorder factory.
+					FMovieScenePropertyTrackRecorderFactory TrackRecorderFactory;
+					if (TrackRecorderFactory.CanRecordProperty(ObjectToRecord, PropertyInstance))
+					{
+						CreateTrackRecorderForProperty(TrackRecorderFactory);
 					}
 				}
 			}
@@ -842,6 +889,12 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PostRecording(ULevelSeque
 	CachedObjectTemplate = nullptr;
 	CachedComponentList.Empty();
 
+	if (bIsTemporarySource)
+	{
+		// So this source can be cleaned up later.
+		AddedActorSources.Add(this);
+	}
+	
 	// We may have generated some temporary recording sources
 	return AddedActorSources;
 }
@@ -1214,7 +1267,10 @@ void UTakeRecorderActorSource::RebuildRecordedPropertyMapRecursive(const FFieldV
 			// shown there do actually have something trying to record them).
 			for (IMovieSceneTrackRecorderFactory* Factory : ModularFactories)
 			{
-				if (InObject.IsUObject() && Factory->CanRecordProperty(InObject.ToUObject(), *It))
+				if ((InObject.IsUObject() && Factory->CanRecordProperty(InObject.ToUObject(), *It))
+					||
+					// A factory may have special handling for any property of this type.
+					(Factory->CanHandlePropertyInstance() && Factory->CanRecordProperty(Target.Get(), *It)))
 				{
 			 		DebugDisplayName = Factory->GetDisplayName();
 
@@ -1390,22 +1446,7 @@ FText UTakeRecorderActorSource::GetDescriptionTextImpl() const
 
 FGuid UTakeRecorderActorSource::ResolveActorFromSequence(AActor* InActor, ULevelSequence* CurrentSequence) const
 {
-	UMovieScene* MovieScene = CurrentSequence->GetMovieScene();
-
-	// Look through all Possessables in the sequence to see if there's one with the same name as the actor. We purposely do not look at 
-	// Spawnables so that recording as spawnable will always create a new spawnable.
-	for (int32 PossessableCount = 0; PossessableCount < MovieScene->GetPossessableCount(); ++PossessableCount)
-	{
-		const FMovieScenePossessable& Possessable = MovieScene->GetPossessable(PossessableCount);
-		if (Possessable.GetName() == InActor->GetActorLabel())
-		{
-			return Possessable.GetGuid();
-		}
-	}
-
-	// There's no Possessable with the same name as the actor, so this actor hasn't been added
-	// to the sequence yet.
-	return FGuid();
+	return TakesUtils::ResolveActorFromSequence(InActor, CurrentSequence);
 }
 
 void UTakeRecorderActorSource::PostProcessCreatedObjectTemplateImpl(AActor* ObjectTemplate)
@@ -1674,6 +1715,10 @@ void UTakeRecorderActorSource::CreateNewActorSourceForReferencedActors()
 			}
 		}
 	}
+	
+	TArray<TObjectPtr<AActor>> NewActorBindingsArray;
+	SourcesList->GetNewActorBindings().GenerateKeyArray(NewActorBindingsArray);
+	NewReferencedActors.Append(MoveTemp(NewActorBindingsArray));
 
 	for (AActor* Actor : NewReferencedActors)
 	{
@@ -1802,6 +1847,16 @@ bool UTakeRecorderActorSource::GetRecordToPossessable() const
 	}
 
 	return RecordType == ETakeRecorderActorRecordType::Possessable;
+}
+
+void UTakeRecorderActorSource::SetIsTemporarySource(bool bValue)
+{
+	bIsTemporarySource = bValue;
+}
+
+bool UTakeRecorderActorSource::IsOtherActorPossessable(AActor* InActor) const
+{
+	return TakeRecorderSourcesUtils::IsActorPossessable(this, InActor);
 }
 
 void UTakeRecorderActorSource::InitializeFactorySettingsObject(TSubclassOf<UMovieSceneTrackRecorderSettings> InClass)
