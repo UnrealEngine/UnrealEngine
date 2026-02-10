@@ -8752,9 +8752,9 @@ private:
 
             if (!PositiveFunctionType->GetTypeVariables().IsEmpty())
             {
-                EnqueueDeferredTask(Deferred_ValidateType, [this, PositiveFunctionType, FunctionDefinitionAst] {
+                EnqueueDeferredTask(Deferred_ValidateType, [this, Function, PositiveFunctionType, FunctionDefinitionAst] {
                     ValidateFunctionTypeVariablePolarityUse(*PositiveFunctionType, *FunctionDefinitionAst);
-                    ValidateFunctionTypeVariableVarUse(*PositiveFunctionType, *FunctionDefinitionAst);
+                    ValidateFunctionTypeVariableVarUse(*Function, *PositiveFunctionType, *FunctionDefinitionAst);
                 });
             }
 
@@ -20826,7 +20826,7 @@ private:
         }
     }
 
-    void ValidateFunctionTypeVariableVarUse(const CFunctionType& FunctionType, const CAstNode& AstNode)
+    void ValidateFunctionTypeVariableVarUse(const CScope& TypeVariableScope, const CFunctionType& FunctionType, const CAstNode& AstNode)
     {
         SemanticTypeUtils::ForEachTypeRecursive(
             &FunctionType, ETypePolarity::Positive,
@@ -20870,6 +20870,10 @@ private:
                                 return;
                             }
                             if (TypeVariable->_ExplicitParam)
+                            {
+                                return;
+                            }
+                            if (&TypeVariable->_EnclosingScope != &TypeVariableScope)
                             {
                                 return;
                             }
