@@ -25,14 +25,14 @@ void PrepareCookedMetaDataForPurge(UObject* CookedMetaDataPtr)
 }
 
 template <typename CookedMetaDataOuterType, typename CookedMetaDataType>
-void PostLoadCookedMetaData(CookedMetaDataType* CookedMetaDataPtr)
+void PreloadCookedMetaData(CookedMetaDataType* CookedMetaDataPtr)
 {
 #if WITH_METADATA
 	checkf(CookedMetaDataPtr->GetPackage()->HasAnyPackageFlags(PKG_Cooked), TEXT("Cooked meta-data should only be loaded for a cooked package!"));
 
 	if (CookedMetaDataOuterType* Owner = CastChecked<CookedMetaDataOuterType>(CookedMetaDataPtr->GetOuter()))
 	{
-		Owner->ConditionalPostLoad();
+		Owner->ConditionalPreload();
 		CookedMetaDataPtr->ApplyMetaData(Owner);
 		PrepareCookedMetaDataForPurge(CookedMetaDataPtr);
 	}
@@ -208,11 +208,14 @@ void FStructCookedMetaDataStore::ApplyMetaData(UStruct* TargetStruct) const
 	}
 }
 
-
-void UEnumCookedMetaData::PostLoad()
+void UEnumCookedMetaData::Serialize(FArchive& Ar)
 {
-	Super::PostLoad();
-	CookedMetaDataUtil::Internal::PostLoadCookedMetaData<UEnum, UEnumCookedMetaData>(this);
+	Super::Serialize(Ar);
+
+	if (Ar.IsLoading())
+	{
+		CookedMetaDataUtil::Internal::PreloadCookedMetaData<UEnum, UEnumCookedMetaData>(this);
+	}
 }
 
 bool UEnumCookedMetaData::HasMetaData() const
@@ -230,12 +233,14 @@ void UEnumCookedMetaData::ApplyMetaData(UEnum* TargetEnum) const
 	EnumMetaData.ApplyMetaData(TargetEnum);
 }
 
-
-
-void UStructCookedMetaData::PostLoad()
+void UStructCookedMetaData::Serialize(FArchive& Ar)
 {
-	Super::PostLoad();
-	CookedMetaDataUtil::Internal::PostLoadCookedMetaData<UScriptStruct, UStructCookedMetaData>(this);
+	Super::Serialize(Ar);
+
+	if (Ar.IsLoading())
+	{
+		CookedMetaDataUtil::Internal::PreloadCookedMetaData<UScriptStruct, UStructCookedMetaData>(this);
+	}
 }
 
 bool UStructCookedMetaData::HasMetaData() const
@@ -254,10 +259,14 @@ void UStructCookedMetaData::ApplyMetaData(UScriptStruct* TargetStruct) const
 }
 
 
-void UClassCookedMetaData::PostLoad()
+void UClassCookedMetaData::Serialize(FArchive& Ar)
 {
-	Super::PostLoad();
-	CookedMetaDataUtil::Internal::PostLoadCookedMetaData<UClass, UClassCookedMetaData>(this);
+	Super::Serialize(Ar);
+
+	if (Ar.IsLoading())
+	{
+		CookedMetaDataUtil::Internal::PreloadCookedMetaData<UClass, UClassCookedMetaData>(this);
+	}
 }
 
 bool UClassCookedMetaData::HasMetaData() const

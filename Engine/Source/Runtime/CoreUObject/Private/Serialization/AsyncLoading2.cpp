@@ -70,6 +70,7 @@
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/MemoryReader.h"
 #include "UObject/UObjectClusters.h"
+#include "UObject/CookedMetaData.h"
 #include "UObject/LinkerInstancingContext.h"
 #include "UObject/LinkerLoadImportBehavior.h"
 #include "UObject/ObjectHandlePrivate.h"
@@ -8466,13 +8467,14 @@ void FAsyncPackage2::InitializeExportArchive(FExportArchive& Ar, bool bIsOptiona
 }
 
 // When possible, deferring serialization will enable some nodes to run in parallel
-// As some point, we will also need to defer them if we want to better mix cooked and uncooked loading.
+// At some point, we will also need to defer them if we want to better mix cooked and uncooked loading.
 inline bool CanDeferSerialization(FExportObject& Export)
 {
 	return GAllowMultithreadedLoading &&
 		// Classes, CDOs and Archetype are serialized during the create export phase since they are required to be loaded by dependencies
 		!Export.Object->GetClass()->IsChildOf(UField::StaticClass()) &&
-		!Export.Object->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject);
+		!Export.Object->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) &&
+		!Export.Object->GetClass()->IsChildOf(UCookedMetaDataBase::StaticClass());
 }
 
 bool FAsyncPackage2::CreateRuntimeExports(FAsyncLoadingThreadState2& ThreadState)
