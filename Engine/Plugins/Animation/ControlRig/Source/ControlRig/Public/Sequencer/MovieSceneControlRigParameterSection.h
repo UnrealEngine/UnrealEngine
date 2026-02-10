@@ -353,6 +353,9 @@ protected:
 	bool bSuspendOverrideAssetSync = false;
 #endif
 
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Animation|Playback")
+	FMovieSceneTimeWarpVariant PlayRate;
+
 public:
 
 	UE_API UMovieSceneControlRigParameterSection();
@@ -361,6 +364,9 @@ public:
 	UE_API virtual void SetBlendType(EMovieSceneBlendType InBlendType) override;
 	UE_API virtual UObject* GetImplicitObjectOwner() override;
 	UE_API virtual EMovieSceneChannelProxyType CacheChannelProxy() override;
+	UE_API virtual FMovieSceneTimeWarpVariant* GetTimeWarp() override;
+	UE_API bool HasTimeWarp() const;
+
 
 	// IMovieSceneConstrainedSection overrides
 	/*
@@ -518,6 +524,8 @@ public:
 		ReconstructChannelProxy();
 	}
 
+	UE_API void DeleteTimeWarp();
+
 public:
 
 	/** Recreate with this Control Rig*/
@@ -636,6 +644,9 @@ public:
 
 	/** Whether or not create a space channel for a particular control */
 	UE_API bool CanCreateSpaceChannel(FName InControlName) const;
+
+	/** Perform any time warping or anything else to remap current time*/
+	UE_API FFrameTime RemapTime(const FFrameTime& InFrameTime) const;
 
 public:
 	/**

@@ -105,6 +105,19 @@ struct  FFrameTimeByIndex
 		}
 		return IndexArray;
 	}
+	TArray<FFrameNumber> GetFullFrameArray() const
+	{
+		TArray<FFrameNumber> FrameArray;
+		if (NumFrames > 0)
+		{
+			FrameArray.SetNum(NumFrames);
+			for (int32 Index = 0; Index < NumFrames; ++Index)
+			{
+				FrameArray[Index] = CalculateFrame(Index);
+			}
+		}
+		return FrameArray;
+	}
 };
 
 //Array of transforms, that maybe be sparse with only some transforms set

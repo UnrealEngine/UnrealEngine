@@ -12,6 +12,7 @@
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "Evaluation/MovieSceneEvaluationTrack.h"
+#include "Variants/MovieSceneTimeWarpGetter.h"
 #include "Rigs/FKControlRig.h"
 #include "Animation/AnimSequence.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
@@ -988,6 +989,20 @@ void UMovieSceneControlRigParameterSection::GetReferencedBindings(TArray<FGuid>&
 void UMovieSceneControlRigParameterSection::PreSave(FObjectPreSaveContext SaveContext)
 {
 	Super::PreSave(SaveContext);
+}
+
+FMovieSceneTimeWarpVariant* UMovieSceneControlRigParameterSection::GetTimeWarp()
+{
+	return &PlayRate;
+}
+
+bool UMovieSceneControlRigParameterSection::HasTimeWarp() const
+{
+	UMovieSceneTimeWarpGetter* Getter = PlayRate.GetType() == EMovieSceneTimeWarpType::Custom
+		? PlayRate.AsCustom()
+		: nullptr;
+	return (Getter != nullptr);
+
 }
 
 //make sure to zero out Scale values if getting to Additive or use the current values if getting set to Override
@@ -2119,9 +2134,18 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 		StoreLastControlsUsedToReconstruct(SortedControls);
 		if (SortedControls.Num() > 0)
 		{
+			if (PlayRate.GetType() == EMovieSceneTimeWarpType::Custom)
+			{
+				UMovieSceneTimeWarpGetter* Custom = PlayRate.AsCustom();
+				if (Custom)
+				{
+					Custom->PopulateChannelProxy(Channels, UMovieSceneTimeWarpGetter::EAllowTopLevelChannels::Yes);
+				}
+			}
+
 			int32 ControlIndex = 0;
 			int32 MaskIndex = 0;
-			int32 SortOrder = 1; //start with one so Weight is first 
+			int32 SortOrder = 2; //start with 2 so Timewarp then Weight are first 
 			int32 FloatChannelIndex = 0;
 			int32 BoolChannelIndex = 0;
 			int32 EnumChannelIndex = 0;
@@ -2818,7 +2842,7 @@ EMovieSceneChannelProxyType UMovieSceneControlRigParameterSection::CacheChannelP
 			FMovieSceneChannelMetaData      MetaData;
 			MetaData.SetIdentifiers("Weight", NSLOCTEXT("MovieSceneTransformSection", "Weight", "Weight"));
 			MetaData.bEnabled = EnumHasAllFlags(TransformMask.GetChannels(), EMovieSceneTransformChannel::Weight);
-			MetaData.SortOrder = 0;
+			MetaData.SortOrder = 1;
 			MetaData.bSortEmptyGroupsLast = false;
 			MetaData.bCanCollapseToTrack = true;
 			TMovieSceneExternalValue<float> ExVal;
@@ -4571,6 +4595,7 @@ void UMovieSceneControlRigParameterSection::ClearAllParameters()
 	SpaceChannels.SetNum(0);
 	ConstraintsChannels.SetNum(0);
 }
+
 void UMovieSceneControlRigParameterSection::RemoveAllKeys(bool bIncludeSpaceKeys)
 {
 	TArray<FFrameNumber> KeyTimes;
@@ -4838,6 +4863,29 @@ TOptional<FMovieSceneControlRigSpaceBaseKey> UMovieSceneControlRigParameterSecti
 	return OptValue;
 }
 
+FFrameTime UMovieSceneControlRigParameterSection::RemapTime(const FFrameTime& InFrameTime) const
+{
+	UMovieSceneTimeWarpGetter* Custom = PlayRate.GetType() == EMovieSceneTimeWarpType::Custom
+		? PlayRate.AsCustom()
+		: nullptr;
+
+	if (Custom && Custom->IsMuted() == false)
+	{
+		return PlayRate.RemapTime(InFrameTime);
+	}
+	return InFrameTime;
+}
+
+void UMovieSceneControlRigParameterSection::DeleteTimeWarp()
+{
+	if (HasTimeWarp())
+	{
+		Modify();
+		PlayRate.Set(nullptr);
+		ReconstructChannelProxy();
+	}
+}
+
 UObject* UMovieSceneControlRigParameterSection::GetImplicitObjectOwner()
 {
 	if (UControlRig* CR = GetControlRig())
@@ -4879,6 +4927,9 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 	}
 
 	EMovieSceneTransformChannel ChannelMask = TransformMask.GetChannels();
+	UMovieSceneTimeWarpGetter* Custom = PlayRate.GetType() == EMovieSceneTimeWarpType::Custom
+		? PlayRate.AsCustom()
+		: nullptr;
 
 	switch (EntityType)
 	{
@@ -4924,6 +4975,8 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 				.Add(ControlRigComponents->ControlRigSource, ControlRigSource)
 				.Add(TracksComponentTypes->GenericParameterName, Bool.ParameterName)
 				.Add(BuiltInComponentTypes->BoolChannel, &Bool.ParameterCurve)
+				.AddDefaulted(BuiltInComponentTypes->EvalTime)
+				.AddConditional(BuiltInComponentTypes->TimeWarp, Custom, Custom && Custom->IsMuted() == false)
 				.AddTag(ControlRigComponents->Tags.ControlRigParameter)
 				.AddTag(TracksComponentTypes->Parameters.Bool.PropertyTag)
 				.AddMutualComponents()
@@ -4939,6 +4992,8 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 				.Add(ControlRigComponents->ControlRigSource, ControlRigSource)
 				.Add(TracksComponentTypes->GenericParameterName, Enum.ParameterName)
 				.Add(ControlRigComponents->ControlRigSource, ControlRigSource)
+				.AddDefaulted(BuiltInComponentTypes->EvalTime)
+				.AddConditional(BuiltInComponentTypes->TimeWarp, Custom, Custom && Custom->IsMuted() == false)
 				.AddTag(ControlRigComponents->Tags.ControlRigParameter)
 				.AddTag(TracksComponentTypes->Parameters.Byte.PropertyTag)
 				.Add(BuiltInComponentTypes->ByteChannel, &Enum.ParameterCurve)
@@ -4954,6 +5009,8 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 				FEntityBuilder()
 				.Add(ControlRigComponents->ControlRigSource, ControlRigSource)
 				.Add(TracksComponentTypes->GenericParameterName, Integer.ParameterName)
+				.AddDefaulted(BuiltInComponentTypes->EvalTime)
+				.AddConditional(BuiltInComponentTypes->TimeWarp, Custom, Custom&& Custom->IsMuted() == false)
 				.AddTag(ControlRigComponents->Tags.ControlRigParameter)
 				.AddTag(TracksComponentTypes->Parameters.Integer.PropertyTag)
 				.Add(BuiltInComponentTypes->IntegerChannel, &Integer.ParameterCurve)
@@ -4973,6 +5030,8 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 				.AddTag(TracksComponentTypes->Parameters.Scalar.PropertyTag)
 				.Add(BuiltInComponentTypes->FloatChannel[0], &Scalar.ParameterCurve)
 				.AddTagConditional(BuiltInComponentTypes->Tags.ExternalBlending, bExternalBlending)
+				.AddDefaulted(BuiltInComponentTypes->EvalTime)
+				.AddConditional(BuiltInComponentTypes->TimeWarp, Custom, Custom&& Custom->IsMuted() == false)
 				.AddConditional(BuiltInComponentTypes->WeightChannel, &Weight, EnumHasAnyFlags(ChannelMask, EMovieSceneTransformChannel::Weight) && Weight.HasAnyData())
 				.AddMutualComponents()
 			);
@@ -4989,6 +5048,8 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 					.Add(TracksComponentTypes->GenericParameterName, Vector2D.ParameterName)
 					.AddTag(ControlRigComponents->Tags.ControlRigParameter)
 					.AddTag(TracksComponentTypes->Parameters.Vector3.PropertyTag)
+					.AddDefaulted(BuiltInComponentTypes->EvalTime)
+					.AddConditional(BuiltInComponentTypes->TimeWarp, Custom, Custom&& Custom->IsMuted() == false)
 					.AddConditional(BuiltInComponentTypes->FloatChannel[0], &Vector2D.XCurve, Vector2D.XCurve.HasAnyData())
 					.AddConditional(BuiltInComponentTypes->FloatChannel[1], &Vector2D.YCurve, Vector2D.YCurve.HasAnyData())
 					.AddConditional(BuiltInComponentTypes->WeightChannel, &Weight, EnumHasAnyFlags(ChannelMask, EMovieSceneTransformChannel::Weight) && Weight.HasAnyData())
@@ -5005,6 +5066,8 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 					.Add(TracksComponentTypes->GenericParameterName, Vector.ParameterName)
 					.AddTag(ControlRigComponents->Tags.ControlRigParameter)
 					.AddTag(TracksComponentTypes->Parameters.Vector3.PropertyTag)
+					.AddDefaulted(BuiltInComponentTypes->EvalTime)
+					.AddConditional(BuiltInComponentTypes->TimeWarp, Custom, Custom&& Custom->IsMuted() == false)
 					.AddConditional(BuiltInComponentTypes->FloatChannel[0], &Vector.XCurve, Vector.XCurve.HasAnyData())
 					.AddConditional(BuiltInComponentTypes->FloatChannel[1], &Vector.YCurve, Vector.YCurve.HasAnyData())
 					.AddConditional(BuiltInComponentTypes->FloatChannel[2], &Vector.ZCurve, Vector.ZCurve.HasAnyData())
@@ -5025,6 +5088,8 @@ void UMovieSceneControlRigParameterSection::ImportEntityImpl(UMovieSceneEntitySy
 				.Add(TracksComponentTypes->GenericParameterName, Transform.ParameterName)
 				.AddTag(ControlRigComponents->Tags.ControlRigParameter)
 				.AddTag(TracksComponentTypes->Parameters.Transform.PropertyTag)
+				.AddDefaulted(BuiltInComponentTypes->EvalTime)
+				.AddConditional(BuiltInComponentTypes->TimeWarp, Custom, Custom && Custom->IsMuted() == false)
 				.AddConditional(BuiltInComponentTypes->FloatChannel[0], &Transform.Translation[0], EnumHasAllFlags(ChannelMask, EMovieSceneTransformChannel::TranslationX) && Transform.Translation[0].HasAnyData())
 				.AddConditional(BuiltInComponentTypes->FloatChannel[1], &Transform.Translation[1], EnumHasAllFlags(ChannelMask, EMovieSceneTransformChannel::TranslationY) && Transform.Translation[1].HasAnyData())
 				.AddConditional(BuiltInComponentTypes->FloatChannel[2], &Transform.Translation[2], EnumHasAllFlags(ChannelMask, EMovieSceneTransformChannel::TranslationZ) && Transform.Translation[2].HasAnyData())

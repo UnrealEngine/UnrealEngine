@@ -1254,11 +1254,17 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 	{
 		MOVIESCENE_DETAILED_SCOPE_CYCLE_COUNTER(MovieSceneEval_ControlRigParameterTrack_TokenExecute)
 		
+		if (!Section)
+		{
+			return;
+		}
 		FMovieSceneSequenceID SequenceID = Operand.SequenceID;
 		TArrayView<TWeakObjectPtr<>> BoundObjects = Player.FindBoundObjects(Operand);
 		const UMovieSceneSequence* Sequence = Player.GetEvaluationState()->FindSequence(Operand.SequenceID);
 		UControlRig* ControlRig = nullptr;
 		UObject* BoundObject = BoundObjects.Num() > 0 ? BoundObjects[0].Get() : nullptr;
+		const FFrameTime Time = Section->RemapTime(Context.GetTime());
+
 		if (Sequence && BoundObject)
 		{
 			UWorld* GameWorld = (BoundObject->GetWorld() && BoundObject->GetWorld()->IsGameWorld()) ? BoundObject->GetWorld() : nullptr;
@@ -1352,12 +1358,11 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 						}
 						
 #endif
-
-						float Weight = Section->EvaluateEasing(Context.GetTime());
+						float Weight = Section->EvaluateEasing(Time);
 						if (EnumHasAllFlags(Section->TransformMask.GetChannels(), EMovieSceneTransformChannel::Weight))
 						{
 							float ManualWeight = 1.f;
-							Section->Weight.Evaluate(Context.GetTime(), ManualWeight);
+							Section->Weight.Evaluate(Time, ManualWeight);
 							Weight *= ManualWeight;
 						}
 						FControlRigIOSettings InputSettings;
@@ -1388,7 +1393,7 @@ struct FControlRigParameterExecutionToken : IMovieSceneExecutionToken
 			if (ControlRig)
 			{
 				const bool bSetupUndo = false;
-				ControlRig->SetAbsoluteTime((float)Context.GetFrameRate().AsSeconds(Context.GetTime()));
+				ControlRig->SetAbsoluteTime((float)Context.GetFrameRate().AsSeconds(Time));
 				for (const FControlSpaceAndValue& SpaceNameAndValue : SpaceValues)
 				{
 					if (Section->ControlsToSet.Num() == 0 || Section->ControlsToSet.Contains(SpaceNameAndValue.ControlName))
@@ -1986,11 +1991,11 @@ void FMovieSceneControlRigParameterTemplate::Evaluate(const FMovieSceneEvaluatio
 		return;
 	}
 
-	const FFrameTime Time = Context.GetTime();
-
 	const UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(GetSourceSection());
 	if (Section && Section->GetControlRig())
 	{
+		const FFrameTime Time = Section->RemapTime(Context.GetTime());
+
 		UControlRig* ControlRig = Section->GetControlRig(); //this will be default(editor) control rig
 		if (Operand.ObjectBindingID.IsValid())
 		{
@@ -2030,11 +2035,11 @@ void FMovieSceneControlRigParameterTemplate::Evaluate(const FMovieSceneEvaluatio
 
 		EvaluateCurvesWithMasks(Context, *ChannelMasks, Values);
 
-		float Weight = EvaluateEasing(Context.GetTime());
+		float Weight = EvaluateEasing(Time);
 		if (EnumHasAllFlags(Section->TransformMask.GetChannels(), EMovieSceneTransformChannel::Weight))
 		{
 			float ManualWeight = 1.f;
-			Section->Weight.Evaluate(Context.GetTime(), ManualWeight);
+			Section->Weight.Evaluate(Time, ManualWeight);
 			Weight *= ManualWeight;
 		}
 
@@ -2140,11 +2145,11 @@ void FMovieSceneControlRigParameterTemplate::Evaluate(const FMovieSceneEvaluatio
 
 void FMovieSceneControlRigParameterTemplate::EvaluateCurvesWithMasks(const FMovieSceneContext& Context, FEvaluatedControlRigParameterSectionChannelMasks& InMasks, FEvaluatedControlRigParameterSectionValues& Values) const
 {
-	const FFrameTime Time = Context.GetTime();
-
 	const UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(GetSourceSection());
 	if (Section)
 	{
+		const FFrameTime Time = Section->RemapTime(Context.GetTime());
+
 		// Reserve the value arrays to avoid re-allocation
 		Values.ScalarValues.Reserve(Scalars.Num());
 		Values.BoolValues.Reserve(Bools.Num());
@@ -2548,11 +2553,11 @@ void FMovieSceneControlRigParameterTemplate::Interrogate(const FMovieSceneContex
 		return;
 	}
 
-	const FFrameTime Time = Context.GetTime();
-
 	const UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(GetSourceSection());
 	if (Section && Section->GetControlRig() && MovieSceneHelpers::IsSectionKeyable(Section))
 	{
+		const FFrameTime Time = Section->RemapTime(Context.GetTime());
+
 		FEvaluatedControlRigParameterSectionChannelMasks ChannelMasks;
 		UMovieSceneControlRigParameterSection* NonConstSection = const_cast<UMovieSceneControlRigParameterSection*>(Section);
 		ChannelMasks.Initialize(NonConstSection, Scalars, Bools, Integers, Enums, Vector2Ds, Vectors, Colors, Transforms);
@@ -2565,11 +2570,11 @@ void FMovieSceneControlRigParameterTemplate::Interrogate(const FMovieSceneContex
 		EMovieSceneBlendType BlendType = Section->GetBlendType().IsValid() ? Section->GetBlendType().Get() : EMovieSceneBlendType::Absolute;
 		int32 BlendingOrder = Section->GetBlendingOrder();
 
-		float Weight = EvaluateEasing(Context.GetTime());
+		float Weight = EvaluateEasing(Time);
 		if (EnumHasAllFlags(Section->TransformMask.GetChannels(), EMovieSceneTransformChannel::Weight))
 		{
 			float ManualWeight = 1.f;
-			Section->Weight.Evaluate(Context.GetTime(), ManualWeight);
+			Section->Weight.Evaluate(Time, ManualWeight);
 			Weight *= ManualWeight;
 		}
 

@@ -4,6 +4,7 @@
 #include "Sequencer/MovieSceneControlRigSystem.h"
 #include "MVVM/Extensions/ITrackExtension.h"
 #include "MVVM/Extensions/ISectionOwnerExtension.h"
+#include "MVVM/SectionModelStorageExtension.h"
 #include "MVVM/ViewModels/OutlinerViewModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/ViewModels/SectionModel.h"
@@ -44,6 +45,7 @@
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
 #include "SequencerUtilities.h"
+#include "MVVM/Views/ViewUtilities.h"
 #include "ISectionLayoutBuilder.h"
 #include "Styling/AppStyle.h"
 #include "MovieSceneCommonHelpers.h"
@@ -118,6 +120,7 @@
 #include "InstancedPropertyBagStructureDataProvider.h"
 #include "Editor/RigVMEditorTools.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
+#include "Tools/EvaluateSequencerTools.h"
 #include "Decorations/MovieSceneMuteSoloDecoration.h"
 #include "Editor/Constraints/ConstraintCreationOptions.h"
 #include "RigVMCore/RigVMMemoryStorageStruct.h"
@@ -781,6 +784,30 @@ TSharedRef<ISequencerSection> FControlRigParameterTrackEditor::MakeSectionInterf
 	check(SupportsType(SectionObject.GetOuter()->GetClass()));
 
 	return MakeShareable(new FControlRigParameterSection(SectionObject, GetSequencer()));
+}
+
+TSharedPtr<SWidget> FControlRigParameterTrackEditor::BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params)
+{
+	TWeakPtr<ISequencer> WeakSequencer = GetSequencer();
+
+	const int32 RowIndex = Params.TrackInsertRowIndex;
+	UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::FViewModel> WeakViewModel = Params.ViewModel.AsWeak();
+	auto SubMenuCallback = [=]() -> TSharedRef<SWidget>
+	{
+		FMenuBuilder MenuBuilder(true, nullptr);
+
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("TimeWarp_Label", "Time Warp"));
+		{
+			FSequencerUtilities::MakeTimeWarpMenuEntry(MenuBuilder, WeakViewModel);
+		}
+		MenuBuilder.EndSection();
+		FSequencerUtilities::PopulateMenu_CreateNewSection(MenuBuilder, RowIndex, Track, WeakSequencer);
+
+		return MenuBuilder.MakeWidget();
+	};
+
+	return UE::Sequencer::MakeAddButton(LOCTEXT("AddSection", "Section"), FOnGetContent::CreateLambda(SubMenuCallback), Params.ViewModel);
+
 }
 
 void FControlRigParameterTrackEditor::BuildObjectBindingContextMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
@@ -4152,6 +4179,68 @@ bool FControlRigParameterTrackEditor::ShouldBeSelected(URigHierarchy* Hierarchy,
 	return false;
 }
 
+bool FControlRigParameterTrackEditor::BakeTimeWarp(TSharedPtr<ISequencer>& Sequencer, UMovieSceneControlRigParameterSection* Section)
+{
+	using namespace UE::AIE;
+	if (Sequencer && Section  && Section->GetControlRig() && Section->HasTimeWarp())
+	{
+		TRange<FFrameNumber> Range = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange();
+		TOptional<TRange<FFrameNumber>> OptionalRange = Sequencer->GetSubSequenceRange();
+		if (OptionalRange.IsSet())
+		{
+			Range = TRange<FFrameNumber>(OptionalRange.GetValue().GetLowerBoundValue(), OptionalRange.GetValue().GetUpperBoundValue());
+		}
+
+		FFrameNumber FramesPerTick = FFrameRate::TransformTime(FFrameNumber(1), Sequencer->GetFocusedDisplayRate(),
+			Sequencer->GetFocusedTickResolution()).RoundToFrame();
+
+		FFrameTimeByIndex CurrentFrameTimes;
+		CurrentFrameTimes = FFrameTimeByIndex(Range.GetLowerBoundValue(), Range.GetUpperBoundValue(), FramesPerTick);
+		TArray<FFrameNumber>  Frames = CurrentFrameTimes.GetFullFrameArray();
+
+		int32 NumOfTransforms = CurrentFrameTimes.NumFrames;
+		UControlRig* ControlRig = Section->GetControlRig();
+		TArray<FRigControlElement*> Controls;
+		ControlRig->GetControlsInOrder(Controls);
+		TArray<FName> ControlNames;
+		ControlNames.Reserve(Controls.Num());
+		for (FRigControlElement* ControlElement : Controls)
+		{
+			if (ControlElement == nullptr || !ControlRig->GetHierarchy()->IsAnimatable(ControlElement))
+			{
+				continue;
+			}
+			ControlNames.Add(ControlElement->GetFName());
+		}
+
+		if (ControlNames.Num() <= 0)
+		{
+			return false;
+		}
+
+		Section->Modify();
+
+
+		//get world transforms
+		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::TickResolution;
+		EControlRigTransformSpace Space = EControlRigTransformSpace::Global;
+		ULevelSequence* LevelSequence = Cast<ULevelSequence>(Sequencer->GetFocusedMovieSceneSequence());
+		TArray<FArrayOfRigControlTransforms> RigControlTransforms = UControlRigSequencerEditorLibrary::BatchGetControlTransforms(LevelSequence, ControlRig, ControlNames, Frames,
+			Space, TimeUnit);
+
+		//delete all keys, cept space and constraints
+		Section->RemoveAllKeys(false);
+
+		//delete timewarp
+		Section->DeleteTimeWarp();
+
+		//set world transforms back
+		UControlRigSequencerEditorLibrary::BatchSetControlTransforms(LevelSequence, ControlRig, RigControlTransforms, Frames,
+			Space, Section, TimeUnit);
+
+	}
+	return true;
+}
 
 void FControlRigParameterTrackEditor::HandleControlSelected(UControlRig* Subject, FRigControlElement* ControlElement, bool bSelected)
 {
@@ -4956,7 +5045,7 @@ void FControlRigParameterTrackEditor::AddControlKeys(
 				LocalTime = LocalFrameTime.RoundToFrame();
 				EvaluateTime = LocalTime;
 			}
-		
+			LocalTime = ParamSection->RemapTime(FFrameTime(LocalTime)).GetFrame();
 			return this->AddKeysToControlRig(InObject, InControlRig, LocalTime, EvaluateTime, *GeneratedKeys, KeyMode, UMovieSceneControlRigParameterTrack::StaticClass(), ControlRigName, RigControlName);
 		}
 		
@@ -5059,6 +5148,10 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(U
 	UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(SectionToKey);
 	FMovieSceneChannelProxy& Proxy = SectionToKey->GetChannelProxy();
 
+	//evaluate time will be in Sequencer unwarped time since we interrogated to get the 'final' value
+	//we know need to convert it to warped time so we can blend the delta with the modified value/weight
+	EvaluateTime = Section->RemapTime(FFrameTime(EvaluateTime)).GetFrame();
+
 	for (FRigControlElement* ControlElement : Controls)
 	{
 		if (!InControlRig->GetHierarchy()->IsAnimatable(ControlElement))
@@ -5156,7 +5249,6 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(U
 void FControlRigParameterTrackEditor::ProcessKeyOperation(FFrameNumber InKeyTime, const UE::Sequencer::FKeyOperation& Operation, ISequencer& InSequencer, TArray<UE::Sequencer::FAddKeyResult>* OutResults)
 {
 	using namespace UE::Sequencer;
-
 	if (UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate())
 	{
 		TMap<UMovieSceneControlRigParameterTrack*, TUniquePtr<FScopedLegacyEvaluationTrack>> CachedEvaluationTracks;
@@ -6695,6 +6787,60 @@ void FControlRigParameterSection::BuildSectionContextMenu(FMenuBuilder& MenuBuil
 			FSlateIcon(), MakeUIAction(EMovieSceneTransformChannel::Weight), NAME_None, EUserInterfaceActionType::ToggleButton);
 	}
 	MenuBuilder.EndSection();
+	MenuBuilder.BeginSection(NAME_None, LOCTEXT("TimeWarp", "TimeWarp"));
+	{
+		using namespace UE::Sequencer;
+
+		TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
+		FSectionModelStorageExtension* SectionModelStorage = SequencerPtr->GetViewModel()->GetRootModel()->CastDynamic<FSectionModelStorageExtension>();
+		check(SectionModelStorage);
+
+		TSharedPtr<FSectionModel> SectionHandle = SectionModelStorage->FindModelForSection(ParameterSection);
+		TWeakViewModelPtr<FViewModel> WeakViewModel = SectionHandle->AsWeak();
+		FSequencerUtilities::MakeTimeWarpMenuEntry(MenuBuilder, SectionHandle);
+
+		if (ParameterSection->HasTimeWarp())
+		{
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("DeleteTimeWarp", "Delete Time Warp"),
+				LOCTEXT("DeleteTimeWarp_ToolTip", "Delete Time Warp"),
+				FSlateIcon(),
+				FUIAction(FExecuteAction::CreateLambda([this]
+					{
+						if (UMovieSceneControlRigParameterSection* ParameterSection = CastChecked<UMovieSceneControlRigParameterSection>(WeakSection.Get()))
+						{
+							FScopedTransaction Transaction(LOCTEXT("DeleteTimeWarp", "Delete Time Warp"));
+							ParameterSection->DeleteTimeWarp();
+							if (TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin())
+							{
+								SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+							}
+
+						}
+					}))
+			);
+
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("Bake Time Warp", "Bake Time Warp"),
+				LOCTEXT("BakeTimeWarp_ToolTip", "Bake Time Warp and delete it"),
+				FSlateIcon(),
+				FUIAction(FExecuteAction::CreateLambda([this] 
+					{
+						if (TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin())
+						{
+							if (UMovieSceneControlRigParameterSection* ParameterSection = CastChecked<UMovieSceneControlRigParameterSection>(WeakSection.Get()))
+							{
+								FScopedTransaction Transaction(LOCTEXT("BakeTimeWarp", "Bake Time Warp"));
+								FControlRigParameterTrackEditor::BakeTimeWarp(SequencerPtr, ParameterSection);
+							}
+						}
+					}))
+			);
+		}
+
+	}
+	MenuBuilder.EndSection();
+
 }
 
 void FControlRigParameterSection::ShowSelectedControlsChannels()
@@ -6773,7 +6919,21 @@ bool FControlRigParameterSection::RequestDeleteKeyArea(const TArray<FName>& KeyA
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.IsValid() ? WeakSequencer.Pin() : nullptr;
 	UMovieSceneControlRigParameterSection* ControlRigSection = CastChecked<UMovieSceneControlRigParameterSection>(WeakSection.Get());
 	
-	if (!Sequencer || !ControlRigSection || KeyAreaNamePaths.Num() != 2)
+	if (!Sequencer || !ControlRigSection || KeyAreaNamePaths.Num() <= 0)
+	{
+		return false;
+	}
+
+	if (KeyAreaNamePaths.Num() == 1)
+	{
+		if (KeyAreaNamePaths[0] == FName(TEXT("TimeWarp")) || (KeyAreaNamePaths[0] == FName(TEXT("PlayRate"))))
+		{
+			ControlRigSection->DeleteTimeWarp();
+			return true;
+		}
+	}
+
+	if (KeyAreaNamePaths.Num() != 2)
 	{
 		return false;
 	}

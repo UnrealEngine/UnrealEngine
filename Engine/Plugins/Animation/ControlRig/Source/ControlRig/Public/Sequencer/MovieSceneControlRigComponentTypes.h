@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Misc/QualifiedFrameTime.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
 #include "UObject/WeakObjectPtr.h"
 
@@ -72,6 +73,7 @@ struct FBaseControlRigEvalData
 	UMovieSceneControlRigParameterSection* Section = nullptr;
 
 	TWeakObjectPtr<UControlRig> WeakControlRig;
+	FFrameTime WarpedTime;  //time after timewarp
 	uint8 bIsActive : 1 = true;
 	uint8 bHasWeight : 1 = false;
 	uint8 bWasDoNotKey : 1 = false;

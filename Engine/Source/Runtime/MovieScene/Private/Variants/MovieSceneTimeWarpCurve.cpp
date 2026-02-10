@@ -72,7 +72,8 @@ EMovieSceneChannelProxyType UMovieSceneTimeWarpCurve::PopulateChannelProxy(FMovi
 	ChannelMetaData.DisplayText = NSLOCTEXT("MovieSceneTimeWarpCurve", "TimeWarpCurve_Label", "Time Warp");
 	ChannelMetaData.WeakOwningObject = this;
 	ChannelMetaData.bRelativeToSection = true;
-
+	ChannelMetaData.bSortEmptyGroupsLast = false;
+	ChannelMetaData.SortOrder = 0;
 	OutProxyData.Add(Channel, ChannelMetaData);
 
 #else

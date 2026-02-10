@@ -83,7 +83,8 @@ EMovieSceneChannelProxyType UMovieScenePlayRateCurve::PopulateChannelProxy(FMovi
 	ChannelMetaData.DisplayText = NSLOCTEXT("MovieScenePlayRateCurve", "PlayRateCurve_Label", "Play Rate");
 	ChannelMetaData.WeakOwningObject = this;
 	ChannelMetaData.bRelativeToSection = true;
-
+	ChannelMetaData.bSortEmptyGroupsLast = false;
+	ChannelMetaData.SortOrder = 0;
 	OutProxyData.Add(PlayRate, ChannelMetaData);
 
 #else

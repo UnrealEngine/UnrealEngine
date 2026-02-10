@@ -126,6 +126,7 @@ public:
 	virtual FText GetDisplayName() const override;
 	virtual void OnInitialize() override;
 	virtual void OnRelease() override;
+	virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
 	virtual void BuildObjectBindingContextMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
 	virtual void BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
 	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
@@ -285,7 +286,6 @@ private:
 	/** Convert an absolute control rit to a layered control rig */
 	void ConvertIsLayered(UMovieSceneControlRigParameterTrack* Track);
 
-	
 	/** Change rig settings and recreates the rig using the new settings */
 	void RecreateControlRigWithNewSettings(UMovieSceneControlRigParameterTrack* Track);
 	
@@ -378,7 +378,10 @@ public:
 		const UConstraintCreationOptions* InSequencerOptions = nullptr);
 
 	/** Whether or not the Control Element should also be selected if the parent is selected, e.g. channel, hosted channel etc*/
-	static bool ShouldBeSelected(URigHierarchy* Hierarchy, FRigControlElement* ParentElement, FRigControlElement* ChildElement);
+	static bool ShouldBeSelected(URigHierarchy* Hierarchy, FRigControlElement* ParentElement, FRigControlElement* ChildElement); 
+
+	/** Bake the timewarp, per frame on the specified section*/
+	static bool BakeTimeWarp(TSharedPtr<ISequencer>& InSequencer, UMovieSceneControlRigParameterSection* InSection);
 
 private:
 	FDelegateHandle SelectionChangedHandle;

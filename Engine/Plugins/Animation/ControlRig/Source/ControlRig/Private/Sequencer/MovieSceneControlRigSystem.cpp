@@ -1080,8 +1080,6 @@ struct FOverlappingControlRigParameterHandler
 
 };
 
-
-
 struct FEvaluateBaseControlRigs
 {
 	FInstanceRegistry* InstanceRegistry;
@@ -1095,7 +1093,6 @@ struct FEvaluateBaseControlRigs
 		FRootInstanceHandle RootInstanceHandle,
 		const FMovieSceneSequenceID* OptSequenceID,
 		FFrameTime EvalTime,
-		float EvalTimeSeconds,
 		const double* OptWeightAndEasing,
 		const FControlRigSourceData& ControlRigSource,
 		FBaseControlRigEvalData& InOutBaseEvalData) const
@@ -1111,6 +1108,9 @@ struct FEvaluateBaseControlRigs
 		InOutBaseEvalData.bWasDoNotKey = InOutBaseEvalData.Section->GetDoNotKey();
 		InOutBaseEvalData.Section->SetDoNotKey(false);
 
+		InOutBaseEvalData.WarpedTime = InOutBaseEvalData.Section->RemapTime(EvalTime);
+		const FFrameRate TickResolution = InOutBaseEvalData.Section->GetTypedOuter<UMovieScene>()->GetTickResolution();
+		float EvalTimeSeconds = TickResolution.AsSeconds(InOutBaseEvalData.WarpedTime);
 		UObject* BoundObject = ControlRig->GetObjectBinding()->GetBoundObject();
 		if (!BoundObject)
 		{
@@ -1123,7 +1123,13 @@ struct FEvaluateBaseControlRigs
 			{
 				if (UControlRigLayerInstance* AnimInstance = Cast<UControlRigLayerInstance>(SkeletalMeshComponent->GetAnimInstance()))
 				{
-					const float Weight = static_cast<float>(OptWeightAndEasing ? *OptWeightAndEasing : 1.0);
+					float Weight = InOutBaseEvalData.Section->EvaluateEasing(InOutBaseEvalData.WarpedTime);
+					if (EnumHasAllFlags(InOutBaseEvalData.Section->TransformMask.GetChannels(), EMovieSceneTransformChannel::Weight))
+					{
+						float ManualWeight = 1.f;
+						InOutBaseEvalData.Section->Weight.Evaluate(InOutBaseEvalData.WarpedTime, ManualWeight);
+						Weight *= ManualWeight;
+					}
 
 					FControlRigIOSettings InputSettings;
 					InputSettings.bUpdateCurves = true;
@@ -1146,7 +1152,7 @@ struct FEvaluateBaseControlRigs
 		// (24399 instead of 24400) and leads to spaces and constraints switching parents/state after the control changes
 		// its transform. (float/double channels will interpolate to a value pretty close to the one at 24400 as its based
 		// on that 0.999928 subframe value.
-		const FFrameTime RoundTime = EvalTime.RoundToFrame();
+		const FFrameTime RoundTime = InOutBaseEvalData.WarpedTime.RoundToFrame();
 
 		TSharedRef<FSharedPlaybackState> SharedPlaybackState = InstanceRegistry->GetInstance(RootInstanceHandle).GetSharedPlaybackState();
 
@@ -1283,14 +1289,15 @@ struct FEvaluateBaseControlRigs
 , currently not called since we do space eval in the base*/
 struct FEvaluateControlRigSpaceChannels
 {
-	static void ForEachEntity(FFrameTime EvalTime, const FMovieSceneControlRigSpaceChannel* Channel, FMovieSceneControlRigSpaceBaseKey& OutValue)
+	static void ForEachEntity(const FMovieSceneControlRigSpaceChannel* Channel,
+		const FBaseControlRigEvalData& InBaseEvalData, FMovieSceneControlRigSpaceBaseKey& OutValue)
 	{
 		// when playing animation, instead of scrubbing/stepping thru frames, InTime might have a subframe of 0.999928
 		// leading to a decimal value of 24399.999928 (for example). This results in evaluating one frame less than expected
 		// (24399 instead of 24400) and leads to spaces and constraints switching parents/state after the control changes
 		// its transform. (float/double channels will interpolate to a value pretty close to the one at 24400 as its based
 		// on that 0.999928 subframe value.
-		Channel->Evaluate(EvalTime.RoundToFrame(), OutValue);
+		Channel->Evaluate(InBaseEvalData.WarpedTime.RoundToFrame(), OutValue);
 	}
 };
 
@@ -1302,8 +1309,7 @@ struct FGatherControlRigParameterValues
 	FControlRigComponentTypes* ControlRigComponents = FControlRigComponentTypes::Get();
 	FMovieSceneTracksComponentTypes* TracksComponents = FMovieSceneTracksComponentTypes::Get();
 
-	void ForEachAllocation(FEntityAllocationIteratorItem Item, const FAccumulatedControlEntryIndex* EntryIndices,
-		const FName* ParameterNames,
+	void ForEachAllocation(FEntityAllocationIteratorItem Item, const FAccumulatedControlEntryIndex* EntryIndices, const FName* ParameterNames, 
 		const FMovieSceneControlRigSpaceBaseKey* OptSpaceResults, const bool* OptBoolResults, const uint8* OptByteResults, const int64* OptIntegerResults,
 		const double* OptDoubleResults0, const double* OptDoubleResults1, const double* OptDoubleResults2,
 		const double* OptDoubleResults3, const double* OptDoubleResults4, const double* OptDoubleResults5,
@@ -2051,7 +2057,6 @@ void UMovieSceneControlRigParameterEvaluatorSystem::OnSchedulePersistentTasks(UE
 	.Read(BuiltInComponents->RootInstanceHandle)
 	.ReadOptional(BuiltInComponents->SequenceID)
 	.Read(BuiltInComponents->EvalTime)
-	.Read(BuiltInComponents->EvalSeconds)
 	.ReadOptional(BuiltInComponents->WeightAndEasingResult)
 	.Read(ControlRigComponents->ControlRigSource)
 	.Write(ControlRigComponents->BaseControlRigEvalData)
@@ -2060,8 +2065,8 @@ void UMovieSceneControlRigParameterEvaluatorSystem::OnSchedulePersistentTasks(UE
 
 	// Evaluate space channels
 	FTaskID EvalSpaces = FEntityTaskBuilder()
-	.Read(BuiltInComponents->EvalTime)
 	.Read(ControlRigComponents->SpaceChannel)
+	.Read(ControlRigComponents->BaseControlRigEvalData)
 	.Write(ControlRigComponents->SpaceResult)
 	.Fork_PerEntity<FEvaluateControlRigSpaceChannels>(&Linker->EntityManager, TaskScheduler);
 
@@ -2295,4 +2300,5 @@ UMovieSceneControlRigParameterEvaluatorSystem::~UMovieSceneControlRigParameterEv
 	}
 }
 #endif
+
 

@@ -91,6 +91,30 @@ struct FArrayOfRigControlValues
 	FRigControlElement* CachedElement = nullptr;
 };
 
+UENUM(BlueprintType)
+enum class EControlRigTransformSpace : uint8
+{
+	Local = 0,
+	Global
+};
+
+USTRUCT(BlueprintType)
+struct FArrayOfRigControlTransforms
+{
+	GENERATED_BODY()
+
+	//Name of the Control
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = ControlRig)
+	FName ControlName;
+
+	//Array of control rig transforms, will correspond usually to a frame value
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = ControlRig)
+	TArray<FTransform> Transforms;
+
+	//cached value, may be empty but will be set after UControlRigSequencerEditorLibrary::BatchGetControlTransforms or BatchSetControlTransforms
+	FRigControlElement* CachedElement = nullptr;
+};
+
 /**
 * This is a set of helper functions to access various parts of the Sequencer and Control Rig API via Python and Blueprints.
 */
@@ -419,7 +443,7 @@ public:
 	* FRigControlValue to Bool,Rotator,EulerTransform, etc..
 	* @param LevelSequence Active Sequence to get values for, if not set will use the level sequence open in Sequencer
 	* @param ControlRig The ControlRig
-	* @param ControlNames Names of the Control
+	* @param ControlNames Names of the Controls
 	* @param Frames Times to get the values
 	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
 	* @return Returns an array per control containing control values for each frame. Note that that lhe length of this array may not be equal to the length of the Control Names array
@@ -429,6 +453,37 @@ public:
 	static UE_API TArray<FArrayOfRigControlValues> GetControlValues(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& ControlNames, const TArray<FFrameNumber>& Frames, 
 		EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 	
+
+	/**
+	* Get an array per frame of specified control rig transforms for the specified control names. 
+	* @param LevelSequence Active Sequence to get values for, if not set will use the level sequence open in Sequencer
+	* @param ControlRig The ControlRig
+	* @param ControlNames Names of the Controls
+	* @param Frames Times to get the values
+	* @param Space The space (Local or Global) the transforms will be in
+	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
+	* @return Returns an array per control containing transforms for each frame. Note that that lhe length of this array may not be equal to the length of the ControlNames array
+	* if there are invalid Control names
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API TArray<FArrayOfRigControlTransforms> BatchGetControlTransforms(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FName>& ControlNames, const TArray<FFrameNumber>& Frames,
+		EControlRigTransformSpace Space, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/**
+	* Set from Control transforms for different controls in the specified space at different frames
+	* @param LevelSequence Active Sequence to get values for, if not set will use the level sequence open in Sequencer
+	* @param ControlRig The ControlRig
+	* @param Controls The set of Controls with their transforms, the CachedElements may get set on this if not set
+	* @param Frames Times to get the values
+	* @param Space The space (Local or Global) the transforms will be in
+	* @param OptionalSectionToSet The section that should get the keys, if not set, it will use the current section to key setup on the track.
+	* @param TimeUnit Unit for frame values, either in display rate or tick resolution
+	* @return Returns true if successful, false otherwise
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API bool BatchSetControlTransforms(ULevelSequence* LevelSequence, UControlRig* ControlRig, TArray<FArrayOfRigControlTransforms>& Controls, const TArray<FFrameNumber>& Frames,
+		EControlRigTransformSpace Space, UMovieSceneControlRigParameterSection* OptionalSectionToSet = nullptr, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
 	/**
 	* Get ControlRig Control's World Transform at a specific time
 	* @param LevelSequence Active Sequence to get transform for
@@ -1057,6 +1112,24 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
 	static UE_API bool CollapseControlRigAnimLayersWithSettings(ULevelSequence* InSequence, UMovieSceneControlRigParameterTrack* InTrack, const FBakingAnimationKeySettings& InSettings);
+
+	/*
+	 * Remove any timewarp from section
+	 *
+	 * @param InSection Section to remove time warp from
+	 * @return true if successful false otherwise
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API bool DeleteTimeWarp(UMovieSceneControlRigParameterSection* InSection);
+
+	/*
+	 * Bake any timewarp from section
+	 *
+	 * @param InSection Section to bake time warp from
+	 * @return true if successful false otherwise
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API bool BakeTimeWarp(UMovieSceneControlRigParameterSection* InSection);
 
 	/*
 	 * Get the space channel for the specified control rig and control name. Will create it if needed. Note spaces will always live on the first section.
