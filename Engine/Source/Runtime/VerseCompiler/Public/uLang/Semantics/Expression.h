@@ -9,6 +9,7 @@
 #include "uLang/Common/Text/Symbol.h"
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Semantics/DataDefinition.h"
+#include "uLang/Semantics/Effects.h"
 #include "uLang/Semantics/SemanticTypes.h"
 #include "uLang/Semantics/Signature.h"
 #include "uLang/SourceProject/PackageRole.h"
@@ -445,7 +446,18 @@ public:
             _Report.Reset();
         }
     }
+
+	// We begin by collecting each node's individual effects during SemanticAnalysis.
+	// During AST IR generation, we do a pass to sum up the aggregate effects representing
+	// each node and the code reachable within it.
+	// These effects are conservative. We may say a node has some effects that it doesn't actually
+	// have. For example, we'll propagate the <decides> effect outside of a failure context, even
+	// though the failure context will eat the <decides> effect. It will be easy to make this mor precise
+	// if we ever need it to be.
+	SEffectSet Effects; 
+
 protected:
+
 
     // Analysis Results
     struct SAnalysisResult
@@ -1486,6 +1498,7 @@ public:
         }
     }
 
+	bool bResultUsed { true }; // We conservatively say true. But some optimizations rely on us proving this is false.
 private:
     // Callee subexpression - The function to call.
     TSPtr<CExpressionBase> _Callee;

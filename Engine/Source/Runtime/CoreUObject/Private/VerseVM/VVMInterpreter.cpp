@@ -1547,7 +1547,10 @@ class AUTORTFM_DISABLE FInterpreter
 		FOpResult Ret = F(Lhs, Rhs);
 		if (Ret.Kind != FOpResult::Fail)
 		{
-			DEF(Op.Dest, Ret.Value);
+			if constexpr (HasDest<OpType>::value)
+			{
+				DEF(Op.Dest, Ret.Value);
+			}
 		}
 		else
 		{
@@ -1739,6 +1742,64 @@ class AUTORTFM_DISABLE FInterpreter
 			V_DIE("Unsupported operands were passed to a `MutableAdd` operation!");
 		}
 
+		return {FOpResult::Return};
+	}
+
+	FOpResult CanFastAppendToArrayFastFailImplHelper(VValue Ref, VValue MaybeMutableArray)
+	{
+		// We can do a fast += on a var array if it's a plain non-native Verse array.
+		// We don't support accessors or domain functions for vars.
+		if (VRef* RealRef = Ref.DynamicCast<VRef>())
+		{
+			if (RealRef->GetDomain())
+			{
+				return FOpResult{FOpResult::Fail};
+			}
+		}
+		else
+		{
+			// Right now, accessors and native refs don't have callable domains. This
+			// code will have to change if we grant them those capabilities.
+		}
+
+		if (MaybeMutableArray.IsCellOfType<VMutableArray>())
+		{
+			return FOpResult{FOpResult::Return};
+		}
+		return FOpResult{FOpResult::Fail};
+	}
+
+	template <typename OpType, typename GetFailureContextType>
+	FOpResult FastAppendToArrayImpl(
+		OpType& Op,
+		FOp*& NextPC,
+		VValue IncomingEffectToken,
+		GetFailureContextType GetFailureContext,
+		VTask* CurrentTask)
+	{
+		VValue LeftSource = GetOperand(Op.LeftSource);
+		VValue RightSource = GetOperand(Op.RightSource);
+		REQUIRE_CONCRETE(LeftSource);
+		REQUIRE_CONCRETE(RightSource);
+
+		VArrayBase* Right = RightSource.DynamicCast<VArrayBase>();
+		V_DIE_UNLESS(Right);
+		VMutableArray* MutableArray = LeftSource.DynamicCast<VMutableArray>();
+		V_DIE_UNLESS(MutableArray);
+		for (uint32 Num = Right->Num(), I = 0; I < Num; ++I)
+		{
+			VValue MeltedValue = VValue::Melt(Context, Right->GetValue(I));
+			if (MeltedValue.IsPlaceholder())
+			{
+				AUTORTFM_SANITIZER_DISABLE_SCOPE();
+				// This doesn't need to be transactional because the first AddValueTransactionally will
+				// already have already changed the length transactionally.
+				MutableArray->Truncate(I);
+				REQUIRE_CONCRETE(MeltedValue);
+				VERSE_UNREACHABLE();
+			}
+			MutableArray->AddValueTransactionally(Context, MeltedValue);
+		}
 		return {FOpResult::Return};
 	}
 
@@ -4906,6 +4967,20 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 
 	template <typename OpType>
+	FOpResult CanFastAppendToArrayFastFailImpl(OpType& Op, FOp*& NextPC)
+	{
+		return FastFailHelper(Op, NextPC, Op.Ref, Op.MaybeMutableArray, [&](VValue Ref, VValue MaybeMutableArray) {
+			return CanFastAppendToArrayFastFailImplHelper(Ref, MaybeMutableArray);
+		});
+	}
+
+	template <typename OpType>
+	FOpResult CanFastAppendToArrayFastFailSuspensionImpl(OpType& Op)
+	{
+		return FastFailSuspensionHelper(Op, [&](auto& Op, auto NextPC) { return CanFastAppendToArrayFastFailImpl(Op, NextPC); });
+	}
+
+	template <typename OpType>
 	FOpResult TypeCastFastFailImpl(OpType& Op, FOp*& NextPC)
 	{
 		return FastFailHelper(Op, NextPC, Op.Type, Op.Value, [&](VValue Type, VValue Value) {
@@ -5218,6 +5293,9 @@ class AUTORTFM_DISABLE FInterpreter
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallSet, CallSetImpl, AwaitPC, BatchedRefs, {})
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallSetLive, CallSetImpl, AwaitPC, BatchedRefs, GetOperand(Op.Task))
 	OP_IMPL_CAPTURES_EFFECT_TOKENS(RefCallDomain, AwaitPC, BatchedRefs)
+
+	OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(FastAppendToArray)
+	OP(CanFastAppendToArrayFastFail, NextPC)
 
 	OP(NewOption)
 	OP(Length)
@@ -6159,6 +6237,9 @@ class AUTORTFM_DISABLE FInterpreter
 						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallSet, CallSetImpl, Op.AwaitPC, Op.BatchedRefs.Get(), {})
 						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallSetLive, CallSetImpl, Op.AwaitPC, Op.BatchedRefs.Get(), GetOperand(Op.Task))
 						OP_IMPL_CAPTURES_EFFECT_TOKENS(RefCallDomain, Op.AwaitPC, Op.BatchedRefs.Get())
+
+						OP_WITH_IMPL(CanFastAppendToArrayFastFail, CanFastAppendToArrayFastFailSuspensionImpl)
+						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN(FastAppendToArray)
 
 						OP(Length)
 						OP(NewMutableArrayWithCapacity)

@@ -33,6 +33,7 @@ extern COREUOBJECT_API TAutoConsoleVariable<int32> CVarBytecodeRegisterAllocatio
 extern COREUOBJECT_API TAutoConsoleVariable<float> CVarUObjectProbability;
 extern COREUOBJECT_API FRandomStream RandomUObjectProbability;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarUObjectLeniency;
+extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableFastArrayAppend;
 #endif // WITH_VERSE_VM
 
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarUseDynamicSubobjectInstancing;

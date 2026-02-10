@@ -77,6 +77,9 @@ static TSet<uint32> ComputeJumpTargets(VProcedure& Procedure)
 			case EOpcode::QueryFastFail:
 				static_cast<FOpQueryFastFail&>(CurrentOp).ForEachJump(AddOffset);
 				break;
+			case EOpcode::CanFastAppendToArrayFastFail:
+				static_cast<FOpCanFastAppendToArrayFastFail&>(CurrentOp).ForEachJump(AddOffset);
+				break;
 			case EOpcode::CreateField:
 				static_cast<FOpCreateField&>(CurrentOp).ForEachJump(AddOffset);
 				break;
@@ -225,6 +228,10 @@ TUniquePtr<FCFG> MakeBytecodeCFG(VProcedure& Procedure)
 				break;
 			case EOpcode::QueryFastFail:
 				AppendSuccessor(FindBlock(static_cast<FOpQueryFastFail*>(LastOp)->OnFailure.GetLabeledPC()));
+				AppendSuccessor(*CFG->Blocks[I + 1]);
+				break;
+			case EOpcode::CanFastAppendToArrayFastFail:
+				AppendSuccessor(FindBlock(static_cast<FOpCanFastAppendToArrayFastFail*>(LastOp)->OnFailure.GetLabeledPC()));
 				AppendSuccessor(*CFG->Blocks[I + 1]);
 				break;
 			case EOpcode::CreateField:

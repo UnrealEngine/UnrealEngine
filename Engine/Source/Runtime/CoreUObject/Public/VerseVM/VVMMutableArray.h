@@ -83,6 +83,9 @@ public:
 
 	AUTORTFM_DISABLE COREUOBJECT_API FOpResult FreezeImpl(FAllocationContext Context, VTask*, FOp* AwaitPC);
 
+	/** Discards the last `ElementsToRemove` elements from the array's backing buffer; does not reclaim memory. */
+	void Truncate(uint32 ElementsToRemove);
+
 private:
 	AUTORTFM_DISABLE VMutableArray(FAllocationContext Context, uint32 NumValues, uint32 InitialCapacity, EArrayType ArrayType)
 		: VArrayBase(Context, NumValues, InitialCapacity, ArrayType, &GlobalTrivialEmergentType.Get(Context))
@@ -108,9 +111,6 @@ private:
 
 	/** Copies `Count` array elements from `SrcIndex` to `DstIndex`. */
 	void CopyRange(uint32 SrcIndex, uint32 DstIndex, uint32 Count);
-
-	/** Discards the last `ElementsToRemove` elements from the array's backing buffer; does not reclaim memory. */
-	void Truncate(uint32 ElementsToRemove);
 };
 
 } // namespace Verse

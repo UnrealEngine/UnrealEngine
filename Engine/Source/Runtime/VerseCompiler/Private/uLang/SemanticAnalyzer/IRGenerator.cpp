@@ -199,6 +199,30 @@ public:
     }
 
 private:
+
+	class EffectCollector
+	{
+	public:
+		EffectCollector(EffectCollector* Parent, CExpressionBase& IrNode)
+			: Parent(Parent)
+			, IrNode(IrNode)
+		{ }
+
+		~EffectCollector()
+		{
+			IrNode.Effects |= Effects;
+			if (Parent)
+			{
+				Parent->Effects |= IrNode.Effects;
+			}
+		}
+
+	private:
+		EffectCollector* Parent;
+		CExpressionBase& IrNode;
+		SEffectSet Effects;
+	};
+
     void InitIrMemberDefinitions(CMemberDefinitions& IrNode, CMemberDefinitions& AstNode)
     {
         // Iterate `AstNode.Members()` using explicit indices.
@@ -208,6 +232,7 @@ private:
         for (int32_t Ix = 0, NumMembers = AstNode.Members().Num(); Ix < NumMembers; ++Ix)
         {
             IrNode.AppendMember(GenNode(AstNode.Members()[Ix]));
+			CollectEffects(IrNode.Members()[Ix]);
         }
     }
 
@@ -269,6 +294,31 @@ private:
         TGuardValue<CScope*> ScopeGuard(_Scope, IrNode->_RootModule);
         InitIrMemberDefinitions(*IrNode, AstNode);
         return IrNode;
+    }
+
+	void CollectEffects(CAstNode* IrNode)
+	{
+		if (IrNode)
+		{
+			CollectEffects(*IrNode);
+		}
+	}
+
+	void CollectEffects(CAstNode& IrNode)
+    {
+		// This analysis is conservative. For example, it bubbles up <decides> beyond
+		// constructs that consume the <decides> effect. Right now, we don't need it to
+		// be precise. But it would be easy to do if we ever wanted to do it.
+		if (CExpressionBase* Expression = IrNode.AsExpression())
+		{
+			EffectCollector Collector(CurrentEffectCollector, *Expression);
+			TGuardValue<EffectCollector*> ScopeGuard(CurrentEffectCollector, &Collector);
+
+			Expression->VisitChildrenLambda([&] (const SAstVisitor&, CAstNode& Node)
+			{
+				CollectEffects(Node);
+			});
+		}
     }
 
     // Use GenNode instead. This code uses the tag to call the specific create method,
@@ -521,6 +571,7 @@ private:
             IrNode->IrSetResultType(AstNode.GetResultType(*_SemanticProgram));
         }
         IrNode->_Attributes = AstNode._Attributes;
+		IrNode->Effects = AstNode.Effects;
         return IrNode;
     }
 
@@ -1507,31 +1558,31 @@ private:
         return IrNode;
     }
 
-    TSRef<CExprIdentifierClass>GenIdentifierClass(CExprIdentifierClass& AstNode)
+    TSRef<CExprIdentifierClass> GenIdentifierClass(CExprIdentifierClass& AstNode)
     {
         TSRef<CExprIdentifierClass> IrNode = NewIrNode<CExprIdentifierClass>(AstNode.GetTypeType(_Program), GenNodeUnlessModule(AstNode.Context()), GenNode(AstNode.Qualifier()));
         return IrNode;
     }
 
-    TSRef<CExprIdentifierModule>GenIdentifierModule(CExprIdentifierModule& AstNode)
+    TSRef<CExprIdentifierModule> GenIdentifierModule(CExprIdentifierModule& AstNode)
     {
         TSRef<CExprIdentifierModule> IrNode = NewIrNode<CExprIdentifierModule>(AstNode.GetModule(_Program), GenNodeUnlessModule(AstNode.Context()), GenNode(AstNode.Qualifier()));
         return IrNode;
     }
 
-    TSRef<CExprIdentifierModuleAlias>GenIdentifierModuleAlias(CExprIdentifierModuleAlias& AstNode)
+    TSRef<CExprIdentifierModuleAlias> GenIdentifierModuleAlias(CExprIdentifierModuleAlias& AstNode)
     {
         TSRef<CExprIdentifierModuleAlias> IrNode = NewIrNode<CExprIdentifierModuleAlias>(AstNode._ModuleAlias, GenNodeUnlessModule(AstNode.Context()), GenNode(AstNode.Qualifier()));
         return IrNode;
     }
 
-    TSRef<CExprEnumerationType>GenIdentifierEnum(CExprEnumerationType& AstNode)
+    TSRef<CExprEnumerationType> GenIdentifierEnum(CExprEnumerationType& AstNode)
     {
         TSRef<CExprEnumerationType> IrNode = NewIrNode<CExprEnumerationType>(AstNode.GetTypeType(_Program), GenNodeUnlessModule(AstNode.Context()), GenNode(AstNode.Qualifier()));
         return IrNode;
     }
 
-    TSRef<CExprInterfaceType>GenIdentifierInterface(CExprInterfaceType& AstNode)
+    TSRef<CExprInterfaceType> GenIdentifierInterface(CExprInterfaceType& AstNode)
     {
         TSRef<CExprInterfaceType> IrNode = NewIrNode<CExprInterfaceType>(AstNode.GetTypeType(_Program), GenNodeUnlessModule(AstNode.Context()), GenNode(AstNode.Qualifier()));
         return IrNode;
@@ -1741,6 +1792,7 @@ private:
             AstNode._CallsiteBracketStyle,
             Move(IrCallee),
             Move(IrArgument));
+		IrNode->bResultUsed = AstNode.bResultUsed;
         IrNode->SetResolvedCalleeType(AstNode.GetResolvedCalleeType());
         IrNode->SetResultType(AstNode.GetResultType(_Program));
         return IrNode;
@@ -1784,7 +1836,7 @@ private:
         return IrNode;
     }
 
-    TSRef<CExpressionBase>GenUnaryArithmetic(CExprUnaryArithmetic& AstNode)
+    TSRef<CExpressionBase> GenUnaryArithmetic(CExprUnaryArithmetic& AstNode)
     {
         return GenInvocation(AstNode);
     }
@@ -2906,6 +2958,8 @@ private:
     CScope* _Scope{nullptr};
     SBuildParams::EWhichVM _TargetVM;
     const Vst::Node* _MappedVstNode{nullptr};
+
+	EffectCollector* CurrentEffectCollector{nullptr};
 };
 
 //====================================================================================

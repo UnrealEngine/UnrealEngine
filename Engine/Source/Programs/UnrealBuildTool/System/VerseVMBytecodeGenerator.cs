@@ -839,6 +839,19 @@ namespace UnrealBuildTool
 					.Suspends();
 			}
 
+			Inst("CanFastAppendToArrayFastFail")
+				.Arg("LeniencyIndicator", Role.UnifyDef)
+				.Arg("Ref", Role.Use)
+				.Arg("MaybeMutableArray", Role.Use)
+				.Jump("OnFailure")
+				.Suspends();
+
+			Inst("FastAppendToArray")
+				.Arg("LeftSource", Role.Use)
+				.Arg("RightSource", Role.Use)
+				.CapturesReturnEffectToken()
+				.Suspends();
+
 			Inst("MutableAdd")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("LeftSource", Role.Use)

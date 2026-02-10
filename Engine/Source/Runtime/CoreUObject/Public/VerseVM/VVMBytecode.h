@@ -52,6 +52,7 @@ inline bool IsBranch(EOpcode Opcode)
 		case EOpcode::ArrayIndexFastFail:
 		case EOpcode::TypeCastFastFail:
 		case EOpcode::QueryFastFail:
+		case EOpcode::CanFastAppendToArrayFastFail:
 		case EOpcode::CreateField:
 		case EOpcode::CreateFieldICValueObjectConstant:
 		case EOpcode::CreateFieldICValueObjectField:
@@ -108,6 +109,7 @@ inline bool MightFallThrough(EOpcode Opcode)
 		case EOpcode::ArrayIndexFastFail:
 		case EOpcode::TypeCastFastFail:
 		case EOpcode::QueryFastFail:
+		case EOpcode::CanFastAppendToArrayFastFail:
 		case EOpcode::CreateField:
 		case EOpcode::CreateFieldICValueObjectConstant:
 		case EOpcode::CreateFieldICValueObjectField:

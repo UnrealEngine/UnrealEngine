@@ -7438,9 +7438,14 @@ private:
         return Error.ResultSet;
     }
 
-    void RequireEffects(const CAstNode& ErrorNode, SEffectSet RequiredEffects, const SEffectSet AllowedEffects, const char* RequiredEffectSourceString, const char* AllowedEffectSourceString = "its context", EDiagnostic Diagnostic = EDiagnostic::ErrSemantic_EffectNotAllowed)
+    void RequireEffects(CAstNode& Node, SEffectSet RequiredEffects, const SEffectSet AllowedEffects, const char* RequiredEffectSourceString, const char* AllowedEffectSourceString = "its context", EDiagnostic Diagnostic = EDiagnostic::ErrSemantic_EffectNotAllowed)
     {
         TArray<const char*> MissingEffectNames;
+
+		if (CExpressionBase* Expression = Node.AsExpression())
+		{
+			Expression->Effects |= RequiredEffects;
+		}
 
         // Produce a more helpful error if the decides effect is missing, since the generic error message is confusing for new users.
         if (RequiredEffects[EEffect::decides]
@@ -7448,7 +7453,7 @@ private:
             && AllowedEffects.HasAll(RequiredEffects.With(EEffect::decides, false)))
         {
             AppendGlitch(
-                ErrorNode,
+                Node,
                 Diagnostic,
                 CUTF8String(
                     "This %s has the 'decides' effect, which is not allowed by %s. "
@@ -7484,7 +7489,7 @@ private:
         if (MissingEffectNames.Num() == 1)
         {
             AppendGlitch(
-                    ErrorNode,
+                    Node,
                     Diagnostic,
                     CUTF8String("This %s has the '%s' effect, which is not allowed by %s.", RequiredEffectSourceString, MissingEffectNames[0], AllowedEffectSourceString));
         }
@@ -7497,14 +7502,14 @@ private:
                 MissingEffectListBuilder.Append(MissingEffectName);
             }
             AppendGlitch(
-                ErrorNode,
+                Node,
                 Diagnostic,
                 CUTF8String("This %s has effects that are not allowed by %s:%s", RequiredEffectSourceString, AllowedEffectSourceString, MissingEffectListBuilder.AsCString()));
         }
     }
 
     enum class EClassOrInterface {Class, Interface};
-    SEffectSet GetAndValidateClassOrInterfaceEffectsFromAttributes(const CExpressionBase& AttributedNode, EClassOrInterface ClassOrInterface)
+    SEffectSet GetAndValidateClassOrInterfaceEffectsFromAttributes(CExpressionBase& AttributedNode, EClassOrInterface ClassOrInterface)
     {
         SEffectSet Effects = GetEffectsFromAttributes(AttributedNode, EffectSets::ClassAndInterfaceDefault);
 
@@ -12065,7 +12070,7 @@ private:
                     {
                         RequiredEffects &= ~EffectSets::Dictates;
                     }
-                    RequireEffects(*IdentifierData, RequiredEffects, ExprCtx.AllowedEffects, "mutable data read");
+                    RequireEffects(*Result, RequiredEffects, ExprCtx.AllowedEffects, "mutable data read");
                 }
 
                 const bool bIsPredictsAccess =
@@ -12077,13 +12082,13 @@ private:
                 if (ExprCtx.SetContext == InSetContext && bIsPredictsAccess)
                 {
                     SEffectSet RequiredEffects = EffectSets::Reads & ~EffectSets::Dictates;
-                    RequireEffects(*IdentifierData, RequiredEffects, ExprCtx.AllowedEffects, "mutable data read");
                     Result = ReplaceMapping(
                         *Result,
                         SynthesizePredictsVarAccess(
                             EPredictsVarAccess::Write,
                             Context,
                             DataDefinition));
+                    RequireEffects(*Result, RequiredEffects, ExprCtx.AllowedEffects, "mutable data read");
                 }
 
                 if (DataDefinition->_EnclosingScope.GetLogicalScope().GetKind() == CScope::EKind::Module
@@ -12097,9 +12102,9 @@ private:
             }
             else if (DataDefinition->IsLive())
             {
-                TSRef<CExpressionBase> IdentifierData = Result;
-                RequireEffects(*IdentifierData, EEffect::reads, ExprCtx.AllowedEffects, "live data read");
+				TSRef<CExpressionBase> IdentifierData = Result;
                 Result = ReplaceMapping(*IdentifierData, TSRef<CExprPointerToReference>::New(Move(Result), /*bWritable*/ false));
+                RequireEffects(*Result, EEffect::reads, ExprCtx.AllowedEffects, "live data read");
             }
             else
             {
@@ -16843,7 +16848,8 @@ private:
         {
             return ReplaceMapping(MacroCall, TSRef<CExprError>::New());
         }
-        RequireEffects(MacroCall, EffectSets::Transacts & ~EffectSets::Dictates, ExprCtx.AllowedEffects, EffectErrorMessage);
+		SEffectSet RequiredEffects = EffectSets::Transacts & ~EffectSets::Dictates;
+        RequireEffects(MacroCall, RequiredEffects, ExprCtx.AllowedEffects, EffectErrorMessage);
         const TArray<TSRef<CExpressionBase>>& DomainExprs = MacroCall.Clauses()[0].Exprs();
         const TArray<TSRef<CExpressionBase>>& RangeExprs = MacroCall.Clauses()[1].Exprs();
         TSRef<T> NewExpr = TSRef<T>::New(DomainExprs.Num(), RangeExprs.Num());
@@ -19986,6 +19992,12 @@ private:
                   CExprInvocation::EBracketingStyle::Undefined,
                   TSRef<CExprIdentifierUnresolved>::New(OpFunctionName, nullptr, nullptr, true),
                   Argument);
+
+				if (ExprCtx.ResultContext == ResultIsIgnored)
+				{
+					InvocationAst->bResultUsed = false;
+				}
+
                 if (Assignment.GetMappedVstNode())
                 {
                     Argument->SetNonReciprocalMappedVstNode(Assignment.GetMappedVstNode());
