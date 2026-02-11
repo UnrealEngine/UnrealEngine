@@ -174,7 +174,6 @@ private:
 	struct FGizmoDebugData
 	{
 		FTransform TransformStart;
-		FTransform TransformCurrent;
 
 		FTransform LastRenderTransform = FTransform::Identity;
 		FTransform LastDeltaTransform = FTransform::Identity;

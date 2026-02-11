@@ -187,23 +187,5 @@ private:
 		bool bIsEditing = false;
 
 		FTransform TransformStart;
-		FTransform TransformCurrent;
-
-		FTransform InteractionStart;
-		FTransform InteractionCurrent;
-		FVector InteractionPlaneNormal;
-
-		/** Can indicate a 2D drag direction, etc. */
-		FVector2D InteractionScreenDirection;
-
-		/** Debug attributes to display the pull direction */
-		bool bDebugTranslate = false;
-		FVector DebugDirection = FVector::ZeroVector;
-		FVector DebugClosest = FVector::ZeroVector;
-		FVector DebugNormalRemoved = FVector::ZeroVector;
-		FVector DebugNormalSkip = FVector::ZeroVector;
-		double InteractionAngleStart;
-		double InteractionAngleCurrent;
-		double InteractionRadius;
 	} DebugData;
 };

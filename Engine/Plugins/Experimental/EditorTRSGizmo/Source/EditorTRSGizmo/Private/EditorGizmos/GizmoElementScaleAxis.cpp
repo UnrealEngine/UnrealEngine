@@ -480,7 +480,6 @@ void UGizmoElementScaleAxis::BeginDelta(const FDeltaParameters& InParameters)
 	// Update Debug
 	{
 		DebugData.TransformStart = StartState.Transform;
-		DebugData.TransformCurrent = StartState.Transform;
 	}
 
 	// Update State

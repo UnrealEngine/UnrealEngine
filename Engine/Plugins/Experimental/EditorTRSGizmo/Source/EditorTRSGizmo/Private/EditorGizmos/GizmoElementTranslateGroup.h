@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "BaseBehaviors/BehaviorTargetInterfaces.h"
-#include "CoreTypes.h"
 #include "BaseGizmos/GizmoElementGroup.h"
 #include "EditorGizmoElementInterfaces.h"
 #include "EditorGizmos/GizmoElementTranslate.h"
@@ -153,7 +151,6 @@ public:
 	void EndDelta();
 
 	UGizmoElementTranslateAxis* GetAxisElement(const EAxis::Type InAxis) const;
-	UGizmoElementBox* GetPlanarElement(const EAxisList::Type InAxis) const;
 
 private:
 	void ApplyStyle();
@@ -190,18 +187,6 @@ private:
 	UPROPERTY()
 	FGizmoElementTranslateAxisStyleOverride StyleZ;
 
-	/** Optional overrides for the XY plane. */
-	UPROPERTY()
-	FGizmoElementTranslatePlanarStyleOverride PlanarXYStyle;
-
-	/** Optional overrides for the YZ plane. */
-	UPROPERTY()
-	FGizmoElementTranslatePlanarStyleOverride PlanarYZStyle;
-
-	/** Optional overrides for the XZ plane. */
-	UPROPERTY()
-	FGizmoElementTranslatePlanarStyleOverride PlanarXZStyle;
-
 	/** Axis X element. */
 	UPROPERTY()
 	TObjectPtr<UGizmoElementTranslateAxis> AxisXElement;
@@ -213,18 +198,6 @@ private:
 	/** Axis Z element. */
 	UPROPERTY()
 	TObjectPtr<UGizmoElementTranslateAxis> AxisZElement;
-
-	/** Planar XY element. */
-	UPROPERTY()
-	TObjectPtr<UGizmoElementBox> PlanarXYElement;
-
-	/** Planar YZ element. */
-	UPROPERTY()
-	TObjectPtr<UGizmoElementBox> PlanarYZElement;
-
-	/** Planar XZ element. */
-	UPROPERTY()
-	TObjectPtr<UGizmoElementBox> PlanarXZElement;
 
 	/** Uniform element. */
 	UPROPERTY()

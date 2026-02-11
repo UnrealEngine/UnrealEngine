@@ -386,7 +386,7 @@ UE::Geometry::FFrame3d UGizmoElementTranslateGroup::MakePlane(const FTransform& 
 		InAxisList,
 		[this](const EAxisList::Type InAxisList) -> const UGizmoElementBox*
 		{
-			return GetPlanarElement(InAxisList);
+			return nullptr;
 		},
 		[this](const EAxisList::Type InAxisList) -> const IPlaneProvider*
 		{
@@ -625,38 +625,6 @@ UGizmoElementTranslateAxis* UGizmoElementTranslateGroup::GetAxisElement(const EA
 		return AxisZElement;
 	}
 	break;
-
-	default:
-		return nullptr;
-	}
-
-	return nullptr;
-}
-
-UGizmoElementBox* UGizmoElementTranslateGroup::GetPlanarElement(const EAxisList::Type InAxis) const
-{
-	switch (InAxis)
-	{
-	case EAxisList::XY:
-		if (ensure(PlanarXYElement))
-		{
-			return PlanarXYElement;
-		}
-		break;
-
-	case EAxisList::YZ:
-		if (ensure(PlanarYZElement))
-		{
-			return PlanarYZElement;
-		}
-		break;
-
-	case EAxisList::XZ:
-		if (ensure(PlanarXZElement))
-		{
-			return PlanarXZElement;
-		}
-		break;
 
 	default:
 		return nullptr;
