@@ -12,11 +12,12 @@ UE::FDynamicallyTypedValueType& UE::FDynamicallyTypedValue::NullType()
 		virtual void MarkValueReachable(void* Data, FReferenceCollector& Collector) const override {}
 
 		virtual void InitializeValue(void* Data) const override {}
+		virtual void InitializeValueFrom(void* DestData, const void* SourceData, const UE::Verse::FRuntimeType& SourceType) const override {}
 		virtual void InitializeValueFromCopy(void* DestData, const void* SourceData) const override {}
 		virtual void DestroyValue(void* Data) const override {}
 
 #if WITH_VERSE_VM
-		virtual Verse::VValue ToVValue(Verse::FAllocationContext Context, const void* Data) const override { return {}; }
+		virtual ::Verse::VValue ToVValue(::Verse::FAllocationContext Context, const void* Data) const override { return {}; }
 #endif
 
 		virtual void SerializeValue(FStructuredArchive::FSlot Slot, void* Data, const void* DefaultData) const override {}

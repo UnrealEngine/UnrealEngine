@@ -1935,6 +1935,10 @@ TEST_CASE("FDynamicallyTypedValue")
 		{
 			*reinterpret_cast<uint64*>(Data) = InitializedValue;
 		}
+		void InitializeValueFrom(void* DestData, const void* SourceData, const UE::Verse::FRuntimeType& SourceType) const override
+		{
+			*reinterpret_cast<uint64*>(DestData) = *reinterpret_cast<const uint64*>(SourceData);
+		}
 		void InitializeValueFromCopy(void* DestData, const void* SourceData) const override
 		{
 			*reinterpret_cast<uint64*>(DestData) = *reinterpret_cast<const uint64*>(SourceData);

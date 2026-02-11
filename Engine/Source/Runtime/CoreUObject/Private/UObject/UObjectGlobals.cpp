@@ -2768,7 +2768,7 @@ namespace UE::ObjectDuplication
 
 	struct FSerializedCell
 	{
-		Verse::VCell* Cell;
+		::Verse::VCell* Cell;
 		int64 LayoutOffset;
 		int64 Offset;
 		int32 ReferencesBegin;
@@ -2803,9 +2803,9 @@ namespace UE::ObjectDuplication
 
 	struct FGatherCellDependencies
 	{
-		const TMap<Verse::VCell*, FDuplicatedCell>& DuplicatedCells;
+		const TMap<::Verse::VCell*, FDuplicatedCell>& DuplicatedCells;
 		const TArray<FSerializedCell>& SerializedCells;
-		const TArray<Verse::VCell*>& ReferencedCells;
+		const TArray<::Verse::VCell*>& ReferencedCells;
 
 		// Compute the order in which to read duplicated VCells back out of the buffer.
 		// Some VCells must be serialized before others- primarily VMap keys before their containing VMap.
@@ -2837,14 +2837,14 @@ namespace UE::ObjectDuplication
 				const FSerializedCell& Entry = SerializedCells[SerializedIndex];
 				for (int32 Index = Entry.ReferencesBegin; Index < Entry.ReferencesEnd; ++Index)
 				{
-					Verse::VCell* ReferencedCell = ReferencedCells[Index];
+					::Verse::VCell* ReferencedCell = ReferencedCells[Index];
 
 					bool bComparedByValue = true;
-					if (Verse::VObject* Object = ReferencedCell->DynamicCast<Verse::VObject>())
+					if (::Verse::VObject* Object = ReferencedCell->DynamicCast<::Verse::VObject>())
 					{
 						bComparedByValue = Object->IsStruct();
 					}
-					else if (Verse::VRef* Ref = ReferencedCell->DynamicCast<Verse::VRef>())
+					else if (::Verse::VRef* Ref = ReferencedCell->DynamicCast<::Verse::VRef>())
 					{
 						bComparedByValue = false;
 					}

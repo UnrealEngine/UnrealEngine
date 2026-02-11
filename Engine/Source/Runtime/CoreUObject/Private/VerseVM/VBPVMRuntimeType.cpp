@@ -49,7 +49,7 @@ void FRuntimeTypeDynamic::InitializeValue(void* Data) const
 	new (Data) FDynamicallyTypedValue();
 }
 
-void FRuntimeTypeDynamic::InitializeValueFromCopy(void* DestData, const void* SourceData) const
+void FRuntimeTypeDynamic::InitializeValueFrom(void* DestData, const void* SourceData, const FRuntimeType& SourceType) const
 {
 	const FDynamicallyTypedValue* SourceValue = static_cast<const FDynamicallyTypedValue*>(SourceData);
 	new (DestData) FDynamicallyTypedValue(*SourceValue);

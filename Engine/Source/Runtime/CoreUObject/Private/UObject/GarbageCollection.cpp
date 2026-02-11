@@ -3734,7 +3734,7 @@ private:
 		GetContextHistoryReferences(Context, FReferenceToken(Referencer), 0).Add(Ref);
 	}
 
-	FORCENOINLINE static void HandleHistoryReference(FWorkerContext& Context, const UObject* ReferencingObject, Verse::VCell* Cell, FMemberId MemberId)
+	FORCENOINLINE static void HandleHistoryReference(FWorkerContext& Context, const UObject* ReferencingObject, ::Verse::VCell* Cell, FMemberId MemberId)
 	{
 		const UObject* Referencer = ReferencingObject ? ReferencingObject : Context.GetReferencingObject();
 		FGCDirectReference Ref(Cell, GetReferencerName(Referencer, MemberId));

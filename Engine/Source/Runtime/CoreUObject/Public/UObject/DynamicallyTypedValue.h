@@ -21,6 +21,11 @@ class FReferenceCollector;
 
 namespace UE
 {
+	namespace Verse
+	{
+		struct FRuntimeType;
+	}
+
 	// Provides methods to interact with values of a specific type.
 	struct FDynamicallyTypedValueType
 	{
@@ -44,6 +49,7 @@ namespace UE
 		virtual void MarkValueReachable(void* Data, FReferenceCollector& Collector) const = 0;
 
 		virtual void InitializeValue(void* Data) const = 0;
+		virtual void InitializeValueFrom(void* DestData, const void* SourceData, const Verse::FRuntimeType& SourceType) const = 0;
 		virtual void InitializeValueFromCopy(void* DestData, const void* SourceData) const = 0;
 		virtual void DestroyValue(void* Data) const = 0;
 
