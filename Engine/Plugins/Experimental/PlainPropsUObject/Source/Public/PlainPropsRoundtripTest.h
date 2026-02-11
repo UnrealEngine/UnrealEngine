@@ -26,6 +26,7 @@ enum class ERoundtrip : uint8
 	UPS 		= 1 << 2,
 	TextMemory	= 1 << 3,
 	TextStable	= 1 << 4,
+	JSON		= 1 << 5,
 };
 ENUM_CLASS_FLAGS(ERoundtrip);
 

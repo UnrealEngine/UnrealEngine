@@ -335,6 +335,11 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 		Options = ERoundtrip::TextMemory | ERoundtrip::TextStable;
 	}
 
+	if (Params.Find("-json") != INDEX_NONE)
+	{
+		Options |= ERoundtrip::JSON;
+	}
+
 	UE_LOGFMT(LogPlainPropsEngine, Display, "Starting roundtrip test...");
 	
 	// Roundtrip
