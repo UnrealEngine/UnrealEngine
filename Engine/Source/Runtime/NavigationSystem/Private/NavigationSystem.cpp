@@ -1062,7 +1062,7 @@ void UNavigationSystemV1::DoInitialSetup()
 		UE_LOG(LogNavigation, Verbose, TEXT("%hs    Adding ENavigationBuildLock::AsyncLoadLock."), __FUNCTION__);
 		AddNavigationBuildLock(ENavigationBuildLock::AsyncLoadLock);
 
-		FAssetCompilingManager::Get().OnAssetPostCompileEvent().AddUObject(this, &UNavigationSystemV1::UpdateDelayedUnlockeRegistration);
+		OnAssetPostCompileEventHandle = FAssetCompilingManager::Get().OnAssetPostCompileEvent().AddUObject(this, &UNavigationSystemV1::UpdateDelayedUnlockeRegistration);
 
 		// Run it at least once to make sure we don't stay locked.
 		UpdateDelayedUnlockeRegistration({});
@@ -5144,7 +5144,8 @@ void UNavigationSystemV1::CleanUp(FNavigationSystem::ECleanupMode Mode)
 	}
 
 	UE_LOG(LogNavigation, Verbose, TEXT("%hs Removing functions from OnAssetPostCompileEvent delegate."), __FUNCTION__);
-	FAssetCompilingManager::Get().OnAssetPostCompileEvent().RemoveAll(this);
+	FAssetCompilingManager::Get().OnAssetPostCompileEvent().Remove(OnAssetPostCompileEventHandle);
+	OnAssetPostCompileEventHandle.Reset();
 	UnregisterDelayedUnlock();
 #endif // WITH_EDITOR
 

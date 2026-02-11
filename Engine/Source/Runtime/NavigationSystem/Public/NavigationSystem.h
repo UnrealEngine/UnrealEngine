@@ -495,6 +495,7 @@ private:
 	void RegisterDelayedUnlock(float DelayInSeconds);
 	void UnregisterDelayedUnlock();
 
+	FDelegateHandle OnAssetPostCompileEventHandle;
 	FTSTicker::FDelegateHandle DelayedUnlockHandle;
 #endif // WITH_EDITOR
 
