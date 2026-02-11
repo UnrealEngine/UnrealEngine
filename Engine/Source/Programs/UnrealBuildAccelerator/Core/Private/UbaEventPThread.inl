@@ -97,6 +97,7 @@ namespace uba
 			}
 			pthread_condattr_destroy(&attrcond);
 
+			m_triggered = TriggerType_None;
 			m_initialized = true;
 			return true;
 		}
