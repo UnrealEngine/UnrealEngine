@@ -7,6 +7,7 @@
 #include "AnimTransitionSectionInterface.h"
 #include "IAnimGraph_SequencerMixerTargetConnector.h"
 #include "IMovieSceneAnimMixerTargetMenuProvider.h"
+#include "ISequencerDecorationEditor.h"
 #include "ISequencerModule.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
@@ -14,6 +15,7 @@
 #include "MovieSceneAnimationMixerTrackEditor.h"
 #include "MovieSceneAnimCrossfadeTransitionSection.h"
 #include "MovieSceneAnimInertialDeadBlendTransitionSection.h"
+#include "RootMotionTargetDecorationEditor.h"
 #include "Channels/BuiltInChannelEditors.h"
 #include "MVVM/AnimationMixerTrackModel.h"
 
@@ -135,10 +137,20 @@ namespace UE::MovieScene
 		IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), AnimInstanceTargetMenuProvider.Get());
 		IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), AnimBlueprintTargetMenuProvider.Get());
 		IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), AnimNextInjectionTargetMenuProvider.Get());
+
+		// Register decoration editors
+		RootMotionTargetDecorationEditor = MakeUnique<UE::Sequencer::FRootMotionTargetDecorationEditor>();
+		IModularFeatures::Get().RegisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), RootMotionTargetDecorationEditor.Get());
 	}
 
 	void FMovieSceneAnimMixerEditorModule::ShutdownModule()
 	{
+		// Unregister decoration editors
+		if (RootMotionTargetDecorationEditor)
+		{
+			IModularFeatures::Get().UnregisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), RootMotionTargetDecorationEditor.Get());
+		}
+
 		// Unregister target menu providers
 		if (AutomaticTargetMenuProvider)
 		{

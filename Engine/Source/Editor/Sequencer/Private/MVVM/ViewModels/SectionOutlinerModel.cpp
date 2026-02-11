@@ -11,14 +11,18 @@
 #include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
 #include "MVVM/Views/SOutlinerItemViewBase.h"
 #include "MVVM/Views/SSequencerKeyNavigationButtons.h"
+#include "MVVM/Views/ViewUtilities.h"
+#include "SKeyAreaEditorSwitcher.h"
 #include "ISequencerModule.h"
 #include "ISequencer.h"
 #include "ISequencerSection.h"
 #include "ISequencerTrackEditor.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneTrack.h"
+#include "Decorations/IMovieSceneSectionProviderDecoration.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
 #include "Modules/ModuleManager.h"
-#include "SequencerCommonHelpers.h"
+#include "MVVM/DecorationModelStorageExtension.h"
 #include "Widgets/SNullWidget.h"
 #include "Decorations/MovieSceneMuteSoloDecoration.h"
 
@@ -62,6 +66,7 @@ FSectionOutlinerModel::FSectionOutlinerModel(UMovieSceneSection* InSection, TSha
 
 FSectionOutlinerModel::~FSectionOutlinerModel()
 {
+	SectionEventHandler.Unlink();
 }
 
 void FSectionOutlinerModel::OnConstruct()
@@ -78,7 +83,16 @@ void FSectionOutlinerModel::OnConstruct()
 				TrackEditor = Sequencer->GetTrackEditor(Section->GetTypedOuter<UMovieSceneTrack>());
 			}
 		}
+
+		// Subscribe to section decoration events (unlink first in case OnConstruct is called again)
+		SectionEventHandler.Unlink();
+		Section->EventHandlers.Link(SectionEventHandler, this);
 	}
+
+	// Mark decorations for refresh. Don't call RefreshDecorations() here because
+	// callers typically run layout builders after OnConstruct, which recycle the
+	// outliner child list. RefreshDecorations must be called after layout completes.
+	bDecorationsNeedRefresh = true;
 }
 
 FViewModelChildren FSectionOutlinerModel::GetTrackAreaChildren()
@@ -237,6 +251,41 @@ TSharedPtr<SWidget> FSectionOutlinerModel::CreateOutlinerViewForColumn(const FCr
 
 			return SNew(SSequencerKeyNavigationButtons, SharedThis(this), Editor->GetSequencer())
 				.Buttons(Buttons);
+		}
+	}
+
+	// Edit column - show key area editor for top-level channels
+	if (InColumnName == FCommonOutlinerNames::Edit)
+	{
+		TOptional<FViewModelChildren> TopLevelChannels = FindChildList(FTrackModel::GetTopLevelChannelGroupType());
+		TSharedPtr<FChannelGroupModel> TopLevelChannel = TopLevelChannels ? TopLevelChannels->FindFirstChildOfType<FChannelGroupModel>() : nullptr;
+		if (TopLevelChannel)
+		{
+			return SNew(SKeyAreaEditorSwitcher, TopLevelChannel, Editor);
+		}
+	}
+
+	// Add column - show '+' button for adding decorations/modifiers to the section
+	if (InColumnName == FCommonOutlinerNames::Add)
+	{
+		UMovieSceneSection* Section = GetSection();
+		if (Section && SequencerHelpers::HasCompatibleDecorations(Section))
+		{
+			TWeakObjectPtr<UMovieSceneSection> WeakSectionForMenu = Section;
+			auto GetMenuContent = [WeakSectionForMenu]() -> TSharedRef<SWidget>
+			{
+				FMenuBuilder MenuBuilder(true, nullptr);
+				if (UMovieSceneSection* PinnedSection = WeakSectionForMenu.Get())
+				{
+					SequencerHelpers::BuildDecorationMenu(MenuBuilder, PinnedSection);
+				}
+				return MenuBuilder.MakeWidget();
+			};
+
+			return MakeAddButton(
+				NSLOCTEXT("SectionOutlinerModel", "AddModifier", "Modifier"),
+				FOnGetContent::CreateLambda(GetMenuContent),
+				SharedThis(this));
 		}
 	}
 
@@ -494,6 +543,28 @@ void FSectionOutlinerModel::Delete()
 {
 	if (UMovieSceneSection* Section = WeakSection.Get())
 	{
+		// Check if this section is owned by a decoration that provides it
+		// (decoration-provided sections have the decoration as their outer, not the track)
+		UObject* Outer = Section->GetOuter();
+		if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Outer))
+		{
+			TArrayView<TObjectPtr<UMovieSceneSection>> ProviderSections = SectionProvider->GetSections();
+			if (ProviderSections.Num() <= 1)
+			{
+				// Last/only section - remove the entire decoration
+				if (UMovieSceneDecorationContainerObject* Container = Cast<UMovieSceneDecorationContainerObject>(Outer->GetOuter()))
+				{
+					Container->Modify();
+					Container->RemoveDecoration(Outer->GetClass());
+					return;
+				}
+			}
+			// Multi-section case: don't allow direct deletion from outliner.
+			// User must use the decoration editor UI to manage sections.
+			return;
+		}
+
+		// Standard case: section is owned directly by the track
 		if (UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>())
 		{
 			Track->Modify();
@@ -639,6 +710,58 @@ void FSectionOutlinerModel::SetIsSoloed(bool bIsSoloed)
 			MuteSoloDecoration->SetSoloed(bIsSoloed);
 		}
 	}
+}
+
+/*-----------------------------------------------------------------------------
+	ISectionEventHandler
+-----------------------------------------------------------------------------*/
+
+void FSectionOutlinerModel::OnDecorationAdded(UObject*)
+{
+	bDecorationsNeedRefresh = true;
+	RefreshDecorations();
+}
+
+void FSectionOutlinerModel::OnDecorationRemoved(UObject*)
+{
+	bDecorationsNeedRefresh = true;
+	RefreshDecorations();
+}
+
+void FSectionOutlinerModel::RefreshDecorations()
+{
+	if (!bDecorationsNeedRefresh)
+	{
+		return;
+	}
+	bDecorationsNeedRefresh = false;
+
+	UMovieSceneSection* Section = WeakSection.Get();
+	if (!Section)
+	{
+		return;
+	}
+
+	UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
+	if (!Track)
+	{
+		return;
+	}
+
+	TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
+	if (!SequenceModel)
+	{
+		return;
+	}
+
+	FDecorationModelStorageExtension* DecorationModelStorage = SequenceModel->CastDynamic<FDecorationModelStorageExtension>();
+	if (!DecorationModelStorage)
+	{
+		return;
+	}
+
+	FViewModelChildren OutlinerChildren = GetChildList(EViewModelListType::Outliner);
+	DecorationModelStorage->SyncDecorationModel(Section, Track, OutlinerChildren);
 }
 
 } // namespace Sequencer

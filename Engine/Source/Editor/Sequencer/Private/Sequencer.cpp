@@ -98,6 +98,8 @@
 #include "ScopedTransaction.h"
 #include "ISequencerTrackEditor.h"
 #include "MovieSceneToolHelpers.h"
+#include "Decorations/IMovieSceneSectionProviderDecoration.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
 #include "Evaluation/ViewportSettingsPlaybackCapability.h"
 #include "Sections/MovieSceneBoolSection.h"
 #include "Sections/MovieScene3DTransformSection.h"
@@ -1953,16 +1955,30 @@ void FSequencer::DeleteSections(const TSet<UMovieSceneSection*>& Sections)
 			continue;
 		}
 
-		// if this check fails then the section is outered to a type that doesnt know about the section
-		UMovieSceneTrack* Track = CastChecked<UMovieSceneTrack>(Section->GetOuter());
+		UObject* SectionOuter = Section->GetOuter();
+
+		// Check if section comes from a decoration that provides sections
+		if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(SectionOuter))
 		{
+			// Section is provided by a decoration - remove the decoration from its container
+			UMovieSceneDecorationContainerObject* Container = Cast<UMovieSceneDecorationContainerObject>(SectionOuter->GetOuter());
+			if (Container)
+			{
+				Container->SetFlags(RF_Transactional);
+				Container->Modify();
+				Container->RemoveDecoration(SectionOuter->GetClass());
+				bAnythingRemoved = true;
+			}
+		}
+		else if (UMovieSceneTrack* Track = Cast<UMovieSceneTrack>(SectionOuter))
+		{
+			// Standard case: section is owned by a track
 			Track->SetFlags(RF_Transactional);
 			Track->Modify();
 			Track->RemoveSection(*Section);
 			Track->UpdateEasing();
+			bAnythingRemoved = true;
 		}
-
-		bAnythingRemoved = true;
 	}
 
 	if (bAnythingRemoved)

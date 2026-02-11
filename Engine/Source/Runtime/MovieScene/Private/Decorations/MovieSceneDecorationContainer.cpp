@@ -88,13 +88,16 @@ void UMovieSceneDecorationContainerObject::AddDecoration(UObject* InDecoration)
 	Decorations.AddDecoration(InDecoration, this, [this](UObject* Decoration){
 		this->OnDecorationAdded(Decoration);
 	});
+	MarkAsChanged();
 }
 
 UObject* UMovieSceneDecorationContainerObject::GetOrCreateDecoration(const TSubclassOf<UObject>& InClass)
 {
-	return Decorations.GetOrCreateDecoration(InClass, this, [this](UObject* Decoration){
+	UObject* Result = Decorations.GetOrCreateDecoration(InClass, this, [this](UObject* Decoration){
 		this->OnDecorationAdded(Decoration);
 	});
+	MarkAsChanged();
+	return Result;
 }
 
 void UMovieSceneDecorationContainerObject::RemoveDecoration(const TSubclassOf<UObject>& InClass)
@@ -102,4 +105,5 @@ void UMovieSceneDecorationContainerObject::RemoveDecoration(const TSubclassOf<UO
 	Decorations.RemoveDecoration(InClass, [this](UObject* Decoration){
 		this->OnDecorationRemoved(Decoration);
 	});
+	MarkAsChanged();
 }

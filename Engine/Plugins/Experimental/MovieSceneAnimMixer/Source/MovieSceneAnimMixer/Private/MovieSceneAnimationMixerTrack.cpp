@@ -31,7 +31,7 @@ bool FMovieSceneByteChannelDefaultOnly::SerializeFromMismatchedTag(const FProper
 	return false;
 }
 
-UMovieSceneAnimationBaseTransformDecoration::UMovieSceneAnimationBaseTransformDecoration(const FObjectInitializer& ObjInit)
+UMovieSceneRootMotionSettingsDecoration::UMovieSceneRootMotionSettingsDecoration(const FObjectInitializer& ObjInit)
 	: Super(ObjInit)
 {
 	Location[0].SetDefault(0.0);
@@ -48,17 +48,17 @@ UMovieSceneAnimationBaseTransformDecoration::UMovieSceneAnimationBaseTransformDe
 	TransformMode.SetDefault((uint8)EMovieSceneRootMotionTransformMode::Offset);
 }
 
-EMovieSceneRootMotionTransformMode UMovieSceneAnimationBaseTransformDecoration::GetRootTransformMode() const
+EMovieSceneRootMotionTransformMode UMovieSceneRootMotionSettingsDecoration::GetRootTransformMode() const
 {
 	return (EMovieSceneRootMotionTransformMode)TransformMode.GetDefault().Get((uint8)EMovieSceneRootMotionTransformMode::Offset);
 }
 
-EMovieSceneChannelProxyType UMovieSceneAnimationBaseTransformDecoration::PopulateChannelProxy(FMovieSceneChannelProxyData& OutProxyData)
+EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateChannelProxy(FMovieSceneChannelProxyData& OutProxyData)
 {
 	EMovieSceneRootMotionTransformMode CurrentTransformMode = GetRootTransformMode();
 
 #if WITH_EDITOR
-	FText Group = LOCTEXT("RootMotion", "Root Motion");
+	FText Group = LOCTEXT("RootMotionSettings", "Root Motion Settings");
 	{
 		FMovieSceneChannelMetaData ChannelMetaData;
 		ChannelMetaData.SetIdentifiers("Space", LOCTEXT("Space", "Space"), Group);
@@ -155,7 +155,7 @@ EMovieSceneChannelProxyType UMovieSceneAnimationBaseTransformDecoration::Populat
 	return EMovieSceneChannelProxyType::Dynamic;
 }
 
-void UMovieSceneAnimationBaseTransformDecoration::ExtendEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity)
+void UMovieSceneRootMotionSettingsDecoration::ExtendEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity)
 {
 	using namespace UE::MovieScene;
 	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
@@ -262,10 +262,18 @@ void UMovieSceneAnimationMixerTrack::OnSectionAddedImpl(UMovieSceneSection* Sect
 		NewDecoration->MixerTrack = this;
 		Section->AddDecoration(NewDecoration);
 
+		// Auto-add Root Motion Settings decoration only for skeletal animation sections
+		// whose animations have root motion enabled
 		if (UMovieSceneSkeletalAnimationSection* AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(Section))
 		{
-			UMovieSceneAnimationBaseTransformDecoration* BaseTransform = NewObject<UMovieSceneAnimationBaseTransformDecoration>(AnimSection, UMovieSceneAnimationBaseTransformDecoration::StaticClass(), NAME_None, RF_Transactional);
-			AnimSection->AddDecoration(BaseTransform);
+			if (UAnimSequenceBase* Animation = AnimSection->Params.Animation)
+			{
+				if (Animation->HasRootMotion())
+				{
+					UMovieSceneRootMotionSettingsDecoration* RootMotionSettings = NewObject<UMovieSceneRootMotionSettingsDecoration>(AnimSection, UMovieSceneRootMotionSettingsDecoration::StaticClass(), NAME_None, RF_Transactional);
+					AnimSection->AddDecoration(RootMotionSettings);
+				}
+			}
 		}
 
 #if WITH_EDITOR
@@ -287,6 +295,9 @@ void UMovieSceneAnimationMixerTrack::OnSectionAddedImpl(UMovieSceneSection* Sect
 		{
 			UpdateTransitionsForRow(RowIndex);
 		}
+
+		// Mark root motions as dirty so accumulated offset cache will be rebuilt
+		SetRootMotionsDirty();
 	}
 }
 
@@ -307,6 +318,9 @@ void UMovieSceneAnimationMixerTrack::OnSectionRemovedImpl(UMovieSceneSection* Se
 		{
 			RemoveSection(*Transition);
 		}
+
+		// Mark root motions as dirty so accumulated offset cache will be rebuilt
+		SetRootMotionsDirty();
 	}
 }
 
@@ -722,6 +736,9 @@ EMovieSceneSectionMovedResult UMovieSceneAnimationMixerTrack::OnSectionMoved(UMo
 	}
 
 	const bool bSectionsChanged = UpdateTransitionsForRow(Section.GetRowIndex());
+
+	// Mark root motions as dirty so accumulated offset cache will be rebuilt
+	SetRootMotionsDirty();
 
 	return bSectionsChanged ? EMovieSceneSectionMovedResult::SectionsChanged : EMovieSceneSectionMovedResult::None;
 }

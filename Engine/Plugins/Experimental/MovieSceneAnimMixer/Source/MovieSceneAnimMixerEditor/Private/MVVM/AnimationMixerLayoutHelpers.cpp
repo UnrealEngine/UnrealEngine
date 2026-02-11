@@ -64,6 +64,7 @@ TArray<TSharedPtr<FSectionModel>> BuildSectionModels(
 TArray<TSharedPtr<FViewModel>> CreateSectionOutliners(
 	const TArray<TSharedPtr<FSectionModel>>& SectionModels,
 	FViewModelChildren& OutlinerChildren,
+	const FViewModelChildren& RecycledChildren,
 	TSharedPtr<FViewModel> Owner)
 {
 	TArray<TSharedPtr<FViewModel>> SectionRoots;
@@ -84,14 +85,29 @@ TArray<TSharedPtr<FViewModel>> CreateSectionOutliners(
 			continue;
 		}
 
-		// Find existing section outliner model or create new one
+		// Find existing section outliner model in recycled children first, then current children
 		TSharedPtr<FSectionOutlinerModel> SectionOutliner;
-		for (TSharedPtr<FSectionOutlinerModel> ExistingOutliner : OutlinerChildren.IterateSubList<FSectionOutlinerModel>())
+
+		// Search recycled children for existing section outliner
+		for (TSharedPtr<FSectionOutlinerModel> ExistingOutliner : RecycledChildren.IterateSubList<FSectionOutlinerModel>())
 		{
 			if (ExistingOutliner && ExistingOutliner->GetSection() == Section)
 			{
 				SectionOutliner = ExistingOutliner;
 				break;
+			}
+		}
+
+		// Also check current children (in case of partial rebuild)
+		if (!SectionOutliner)
+		{
+			for (TSharedPtr<FSectionOutlinerModel> ExistingOutliner : OutlinerChildren.IterateSubList<FSectionOutlinerModel>())
+			{
+				if (ExistingOutliner && ExistingOutliner->GetSection() == Section)
+				{
+					SectionOutliner = ExistingOutliner;
+					break;
+				}
 			}
 		}
 
@@ -210,7 +226,7 @@ void LayoutSections(
 		if (bCreateSectionOutliners && NumSections > 1)
 		{
 			// Multiple sections: Create section outliner models
-			SectionRoots = CreateSectionOutliners(SectionModels, OutlinerChildren, Owner);
+			SectionRoots = CreateSectionOutliners(SectionModels, OutlinerChildren, RecycledModels.GetChildren(), Owner);
 		}
 		else
 		{
@@ -220,6 +236,17 @@ void LayoutSections(
 
 		// Run layout builder on each section
 		RunLayoutBuilders(SectionModels, SectionRoots);
+
+		// Refresh decorations on section outliners after layout builders complete.
+		// Layout builders recycle the outliner child list, so decorations must be
+		// added after that process finishes.
+		for (TSharedPtr<FSectionOutlinerModel> SectionOutliner : OutlinerChildren.IterateSubList<FSectionOutlinerModel>())
+		{
+			if (SectionOutliner)
+			{
+				SectionOutliner->RefreshDecorations();
+			}
+		}
 	}
 }
 

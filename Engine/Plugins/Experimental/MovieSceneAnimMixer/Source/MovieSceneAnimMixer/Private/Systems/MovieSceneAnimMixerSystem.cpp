@@ -331,26 +331,33 @@ namespace UE::MovieScene
 						{
 							ThisRootSpace = MixerEntry->RootMotionSettings->RootMotionSpace;
 
-							// If we have a root location or rotation offset/override, set that up
+							// Handle root transform offset/override
 							const bool bHasLocation = !MixerEntry->RootMotionSettings->RootLocation.IsZero();
 							const bool bHasRotation = !MixerEntry->RootMotionSettings->RootRotation.IsIdentity();
-							if (bHasLocation || bHasRotation)
-							{
-								if (MixerEntry->RootMotionSettings->TransformMode == EMovieSceneRootMotionTransformMode::Offset)
-								{
-									Conversion |= ESpaceConversions::RootTransformOffset;
-									RootOffsetOrigin = MixerEntry->RootMotionSettings->RootOriginLocation;
-								}
-								else
-								{
-									Conversion |= ESpaceConversions::RootTransformOverride;
-								}
 
+							if (MixerEntry->RootMotionSettings->TransformMode == EMovieSceneRootMotionTransformMode::Override)
+							{
+								// Override mode: Always apply, even with identity values (to null out root motion)
+								Conversion |= ESpaceConversions::RootTransformOverride;
 								RootTransform = FTransform(
 									MixerEntry->RootMotionSettings->RootRotation,
 									MixerEntry->RootMotionSettings->RootLocation
 									);
 							}
+							else if (MixerEntry->RootMotionSettings->TransformMode == EMovieSceneRootMotionTransformMode::Offset)
+							{
+								// Offset mode: Only apply if we have non-zero values to offset by
+								if (bHasLocation || bHasRotation)
+								{
+									Conversion |= ESpaceConversions::RootTransformOffset;
+									RootOffsetOrigin = MixerEntry->RootMotionSettings->RootOriginLocation;
+									RootTransform = FTransform(
+										MixerEntry->RootMotionSettings->RootRotation,
+										MixerEntry->RootMotionSettings->RootLocation
+										);
+								}
+							}
+							// Asset mode: No override/offset applied, use the animation's root motion as-is
 						}
 
 						if (ThisRootSpace == EMovieSceneRootMotionSpace::AnimationSpace)

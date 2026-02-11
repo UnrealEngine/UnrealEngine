@@ -12,6 +12,7 @@
 #include "Sections/MovieSceneSubSection.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "Decorations/IMovieSceneDecoration.h"
+#include "Decorations/IMovieSceneSectionProviderDecoration.h"
 #include "Decorations/MovieSceneTimeWarpDecoration.h"
 #include "IMovieSceneModule.h"
 #include "MovieSceneTimeHelpers.h"
@@ -1534,6 +1535,48 @@ void UMovieSceneCompiledDataManager::GatherTrack(const FMovieSceneBinding* Objec
 				MetaData.Condition = Track->ConditionContainer.Condition;
 
 				Provider->PopulateEvaluationField(Params.LocalClampRange, MetaData, &FieldBuilder);
+			}
+
+			// Handle decorations that provide sections for evaluation
+			if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
+			{
+				for (UMovieSceneSection* Section : SectionProvider->GetSections())
+				{
+					if (!Section || !Section->IsActive())
+					{
+						continue;
+					}
+
+					TRange<FFrameNumber> SectionRange = Section->GetRange();
+					TRange<FFrameNumber> EffectiveRange = TRange<FFrameNumber>::Intersection(Params.LocalClampRange, SectionRange);
+					if (EffectiveRange.IsEmpty())
+					{
+						continue;
+					}
+
+					FMovieSceneEvaluationFieldEntityMetaData MetaData(PreCompileResult.DefaultMetaData);
+					MetaData.bEvaluateInSequencePreRoll  = Track->EvalOptions.bEvaluateInPreroll;
+					MetaData.bEvaluateInSequencePostRoll = Track->EvalOptions.bEvaluateInPostroll;
+					MetaData.Condition = Track->ConditionContainer.Condition;
+
+					// If the section is an entity provider, let it populate itself
+					IMovieSceneEntityProvider* SectionEntityProvider = Cast<IMovieSceneEntityProvider>(Section);
+					if (SectionEntityProvider)
+					{
+						if (!SectionEntityProvider->PopulateEvaluationField(EffectiveRange, MetaData, &FieldBuilder))
+						{
+							const int32 EntityIndex   = FieldBuilder.FindOrAddEntity(Section, 0);
+							const int32 MetaDataIndex = FieldBuilder.AddMetaData(MetaData);
+							FieldBuilder.AddPersistentEntity(EffectiveRange, EntityIndex, MetaDataIndex);
+						}
+					}
+					else
+					{
+						const int32 EntityIndex   = FieldBuilder.FindOrAddEntity(Section, 0);
+						const int32 MetaDataIndex = FieldBuilder.AddMetaData(MetaData);
+						FieldBuilder.AddPersistentEntity(EffectiveRange, EntityIndex, MetaDataIndex);
+					}
+				}
 			}
 		}
 

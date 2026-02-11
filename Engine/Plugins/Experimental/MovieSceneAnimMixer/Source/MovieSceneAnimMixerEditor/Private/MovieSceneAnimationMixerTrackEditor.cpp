@@ -13,6 +13,7 @@
 #include "IMovieSceneAnimMixerItemMenuProvider.h"
 #include "IMovieSceneAnimMixerTargetMenuProvider.h"
 #include "AnimatedRange.h"
+#include "IMovieSceneModule.h"
 #include "ISequencer.h"
 #include "MovieSceneAnimationMixerItemInterface.h"
 #include "MovieSceneAnimationMixerLayer.h"
@@ -30,6 +31,7 @@
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "MovieSceneAnimTransitionSectionBase.h"
 #include "MVVM/ViewModels/SectionOutlinerModel.h"
+#include "SequencerCommonHelpers.h"
 #include "SequencerSectionPainter.h"
 #include "SequencerUtilities.h"
 #include "TimeToPixel.h"
@@ -307,22 +309,22 @@ public:
 		}
 	}
 
-	UMovieSceneAnimationBaseTransformDecoration* FindRootDecoration() const
+	UMovieSceneRootMotionSettingsDecoration* FindRootDecoration() const
 	{
 		UMovieSceneSkeletalAnimationSection* AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(WeakSection.Get());
-		return AnimSection ? AnimSection->FindDecoration<UMovieSceneAnimationBaseTransformDecoration>() : nullptr;
+		return AnimSection ? AnimSection->FindDecoration<UMovieSceneRootMotionSettingsDecoration>() : nullptr;
 	}
 
-	UMovieSceneAnimationBaseTransformDecoration* FindOrCreateRootDecoration() const
+	UMovieSceneRootMotionSettingsDecoration* FindOrCreateRootDecoration() const
 	{
 		UMovieSceneSkeletalAnimationSection* AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(WeakSection.Get());
 		if (AnimSection)
 		{
-			UMovieSceneAnimationBaseTransformDecoration* Decoration = AnimSection->FindDecoration<UMovieSceneAnimationBaseTransformDecoration>();
+			UMovieSceneRootMotionSettingsDecoration* Decoration = AnimSection->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
 			if (!Decoration)
 			{
 				AnimSection->Modify();
-				Decoration = AnimSection->GetOrCreateDecoration<UMovieSceneAnimationBaseTransformDecoration>();
+				Decoration = AnimSection->GetOrCreateDecoration<UMovieSceneRootMotionSettingsDecoration>();
 			}
 			return Decoration;
 		}
@@ -376,7 +378,7 @@ public:
 		}
 		MenuBuilder.EndSection();
 
-		UMovieSceneAnimationBaseTransformDecoration* Decoration = FindRootDecoration();
+		UMovieSceneRootMotionSettingsDecoration* Decoration = FindRootDecoration();
 		if (Decoration && Decoration->GetRootTransformMode() == EMovieSceneRootMotionTransformMode::Offset)
 		{
 			MenuBuilder.BeginSection(NAME_None, LOCTEXT("RootTransformOffset_Label", "Offset"));
@@ -395,7 +397,7 @@ public:
 
 	bool IsTransformMode(EMovieSceneRootMotionTransformMode Mode) const
 	{
-		if (UMovieSceneAnimationBaseTransformDecoration* Decoration = FindRootDecoration())
+		if (UMovieSceneRootMotionSettingsDecoration* Decoration = FindRootDecoration())
 		{
 			return Decoration->GetRootTransformMode() == Mode;
 		}
@@ -407,7 +409,7 @@ public:
 		FScopedTransaction Transaction(LOCTEXT("SetRootTransformNone", "Use Root Transform from Asset"));
 
 		UMovieSceneSkeletalAnimationSection*         AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(WeakSection.Get());
-		UMovieSceneAnimationBaseTransformDecoration* Decoration  = FindOrCreateRootDecoration();
+		UMovieSceneRootMotionSettingsDecoration* Decoration  = FindOrCreateRootDecoration();
 		if (Decoration && AnimSection)
 		{
 			Decoration->Modify();
@@ -420,7 +422,7 @@ public:
 		FScopedTransaction Transaction(LOCTEXT("SetRootTransformOffset", "Offset Root Transform from Asset"));
 
 		UMovieSceneSkeletalAnimationSection*         AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(WeakSection.Get());
-		UMovieSceneAnimationBaseTransformDecoration* Decoration  = FindOrCreateRootDecoration();
+		UMovieSceneRootMotionSettingsDecoration* Decoration  = FindOrCreateRootDecoration();
 		if (Decoration && AnimSection)
 		{
 			Decoration->Modify();
@@ -433,7 +435,7 @@ public:
 		FScopedTransaction Transaction(LOCTEXT("SetRootTransformOverride", "Override Root Transform"));
 
 		UMovieSceneSkeletalAnimationSection*         AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(WeakSection.Get());
-		UMovieSceneAnimationBaseTransformDecoration* Decoration  = FindOrCreateRootDecoration();
+		UMovieSceneRootMotionSettingsDecoration* Decoration  = FindOrCreateRootDecoration();
 		if (Decoration && AnimSection)
 		{
 			Decoration->Modify();
@@ -448,7 +450,7 @@ public:
 		TSharedPtr<ISequencer> SequencerPtr = Sequencer.Pin();
 
 		UMovieSceneSkeletalAnimationSection*         AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(WeakSection.Get());
-		UMovieSceneAnimationBaseTransformDecoration* Decoration  = FindRootDecoration();
+		UMovieSceneRootMotionSettingsDecoration* Decoration  = FindRootDecoration();
 		UAnimSequenceBase*                           Animation   = AnimSection ? AnimSection->GetAnimation() : nullptr;
 
 		if (SequencerPtr && Decoration && Animation)
@@ -1241,6 +1243,31 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 		}
 
 		MenuBuilder.EndSection();
+	}
+
+	// Add decoration/modifier menu entries for compatible decorations
+	// For track-level: add decorations to the track itself
+	// For layer-level: add decorations to the layer and its sections
+	if (LayerExtension)
+	{
+		// Layer-level: get the layer and add its compatible decorations
+		UMovieSceneAnimationMixerLayer* Layer = MixerTrack->GetLayer(LayerExtension->GetRowIndex());
+		if (Layer)
+		{
+			SequencerHelpers::BuildDecorationMenu(MenuBuilder, Layer);
+
+			// For single-section layers, also show decorations compatible with the section
+			TArray<UMovieSceneSection*> LayerSections = Layer->GetSections();
+			if (LayerSections.Num() == 1 && LayerSections[0])
+			{
+				SequencerHelpers::BuildDecorationMenu(MenuBuilder, LayerSections[0]);
+			}
+		}
+	}
+	else
+	{
+		// Track-level: add decorations to the track
+		SequencerHelpers::BuildDecorationMenu(MenuBuilder, MixerTrack);
 	}
 
 	return MenuBuilder.MakeWidget();

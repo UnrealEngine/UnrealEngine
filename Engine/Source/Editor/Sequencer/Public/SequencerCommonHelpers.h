@@ -13,6 +13,8 @@
 
 class FSequencer;
 class IKeyArea;
+class ISequencer;
+class UMovieSceneDecorationContainerObject;
 class UMovieSceneSection;
 class UMovieSceneTrack;
 struct FKeyHandle;
@@ -101,7 +103,12 @@ public:
 		, FMenuBuilder& MenuBuilder
 		, const bool bInSubMenu);
 
-
+	/*
+	 * Build an inline menu for editing decoration(s)
+	 */
+	static void BuildEditDecorationMenu(const TWeakPtr<FSequencer>& InWeakSequencer
+		, const TArray<TWeakObjectPtr<>>& InWeakDecorations
+		, FMenuBuilder& MenuBuilder);
 
 	/*
 	 * Build a menu for selection the blend algorithm
@@ -135,6 +142,23 @@ public:
 		, const bool bInSortByItemOrder
 		, const bool bInDescending
 		, const bool bInTransact = true);
+
+	/**
+	 * Check if a decoration container has any compatible decorations that can be added.
+	 * Returns true if there are compatible decorations that are not already present.
+	 */
+	static bool HasCompatibleDecorations(const UMovieSceneDecorationContainerObject* DecorationContainer);
+
+	// Returns true if the container has any decorations that should be visible in the outliner
+	// (implements IMovieSceneChannelDecoration or IMovieSceneSectionProviderDecoration).
+	static bool HasOutlinerVisibleDecorations(const UMovieSceneDecorationContainerObject* Container);
+
+	/**
+	 * Populates a menu with "Add Decoration" entries for compatible decorations.
+	 */
+	static void BuildDecorationMenu(
+		FMenuBuilder& MenuBuilder,
+		UMovieSceneDecorationContainerObject* DecorationContainer);
 };
 
 #undef LOCTEXT_NAMESPACE

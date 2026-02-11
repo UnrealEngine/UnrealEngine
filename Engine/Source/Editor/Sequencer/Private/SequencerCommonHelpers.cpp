@@ -3,7 +3,12 @@
 #include "SequencerCommonHelpers.h"
 
 #include "Algo/Reverse.h"
+#include "Decorations/IMovieSceneChannelDecoration.h"
+#include "Decorations/IMovieSceneSectionProviderDecoration.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
 #include "Decorations/MovieSceneDecorationContainerCustomization.h"
+#include "IMovieSceneModule.h"
+#include "ISequencer.h"
 #include "EntitySystem/IMovieSceneBlenderSystemSupport.h"
 #include "EntitySystem/MovieSceneBlenderSystem.h"
 #include "FrameNumberDetailsCustomization.h"
@@ -652,6 +657,131 @@ void SequencerHelpers::BuildEditTrackMenu(const TWeakPtr<FSequencer>& InWeakSequ
 	}
 }
 
+void SequencerHelpers::BuildEditDecorationMenu(const TWeakPtr<FSequencer>& InWeakSequencer
+	, const TArray<TWeakObjectPtr<>>& InWeakDecorations
+	, FMenuBuilder& MenuBuilder)
+{
+	using namespace UE::Sequencer;
+
+	if (InWeakDecorations.Num() == 0)
+	{
+		return;
+	}
+
+	const TSharedPtr<FSequencer> Sequencer = InWeakSequencer.Pin();
+	if (!Sequencer)
+	{
+		return;
+	}
+
+	// Group decorations by class so each class gets its own details view
+	TMap<UClass*, TArray<TWeakObjectPtr<>>> DecorationsByClass;
+	for (const TWeakObjectPtr<>& WeakDecoration : InWeakDecorations)
+	{
+		if (UObject* Decoration = WeakDecoration.Get())
+		{
+			DecorationsByClass.FindOrAdd(Decoration->GetClass()).Add(WeakDecoration);
+		}
+	}
+
+	for (const auto& Pair : DecorationsByClass)
+	{
+		UClass* DecorationClass = Pair.Key;
+		const TArray<TWeakObjectPtr<>>& ClassDecorations = Pair.Value;
+
+		// Check if this decoration class provides sections
+		// If so, we display the section properties under the decoration's class header
+		TArray<TWeakObjectPtr<>> ObjectsToDisplay;
+		bool bIsSectionProvider = false;
+
+		for (const TWeakObjectPtr<>& WeakDecoration : ClassDecorations)
+		{
+			if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(WeakDecoration.Get()))
+			{
+				bIsSectionProvider = true;
+				for (UMovieSceneSection* Section : SectionProvider->GetSections())
+				{
+					if (Section)
+					{
+						ObjectsToDisplay.AddUnique(Section);
+					}
+				}
+			}
+		}
+
+		if (!bIsSectionProvider)
+		{
+			// Check if this class has any editable properties - skip if empty
+			bool bHasEditableProperties = false;
+			for (TFieldIterator<FProperty> PropIt(DecorationClass); PropIt; ++PropIt)
+			{
+				if (PropIt->HasAnyPropertyFlags(CPF_Edit))
+				{
+					bHasEditableProperties = true;
+					break;
+				}
+			}
+			if (!bHasEditableProperties)
+			{
+				continue;
+			}
+
+			// Use the decorations themselves for display
+			ObjectsToDisplay = ClassDecorations;
+		}
+
+		if (ObjectsToDisplay.IsEmpty())
+		{
+			continue;
+		}
+
+		TSharedRef<SSectionDetailsNotifyHookWrapper> DetailsNotifyWrapper = SNew(SSectionDetailsNotifyHookWrapper);
+		FDetailsViewArgs DetailsViewArgs;
+		{
+			DetailsViewArgs.bAllowSearch = false;
+			DetailsViewArgs.bCustomFilterAreaLocation = true;
+			DetailsViewArgs.bCustomNameAreaLocation = true;
+			DetailsViewArgs.bHideSelectionTip = true;
+			DetailsViewArgs.bLockable = false;
+			DetailsViewArgs.bSearchInitialKeyFocus = true;
+			DetailsViewArgs.bUpdatesFromSelection = false;
+			DetailsViewArgs.bShowOptions = false;
+			DetailsViewArgs.bShowModifiedPropertiesOption = false;
+			DetailsViewArgs.bShowScrollBar = false;
+			DetailsViewArgs.NotifyHook = &DetailsNotifyWrapper.Get();
+			DetailsViewArgs.ColumnWidth = 0.45f;
+		}
+
+		TSharedRef<IDetailsView> DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
+
+		DetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateLambda([bIsSectionProvider](const FPropertyAndParent& PropertyAndParent)
+			{
+				// Hide the Decorations property when showing sections from section-providing decorations
+				// to prevent the "Modifiers" category with decoration management UI from appearing
+				if (bIsSectionProvider && PropertyAndParent.Property.GetFName() == TEXT("Decorations"))
+				{
+					return false;
+				}
+				return FPropertyEditorPermissionList::Get().DoesPropertyPassFilter(PropertyAndParent.Property.GetOwnerStruct(), PropertyAndParent.Property.GetFName());
+			})
+		);
+
+		Sequencer->OnInitializeDetailsPanel().Broadcast(DetailsView, Sequencer.ToSharedRef());
+		DetailsView->SetObjects(ObjectsToDisplay);
+
+		DetailsNotifyWrapper->SetDetailsAndSequencer(DetailsView, InWeakSequencer);
+		DetailsNotifyWrapper->SetEnabled(!Sequencer->IsReadOnly());
+
+		// Use the decoration class display name as the section header
+		FText SectionLabel = DecorationClass->GetDisplayNameText();
+		MenuBuilder.BeginSection(*DecorationClass->GetName(), SectionLabel);
+		{
+			MenuBuilder.AddWidget(DetailsNotifyWrapper, FText::GetEmpty(), true);
+		}
+		MenuBuilder.EndSection();
+	}
+}
+
 void SequencerHelpers::BuildBlendingMenu(const TWeakPtr<FSequencer>& InWeakSequencer
 	, const TWeakObjectPtr<UMovieSceneTrack>& InTrackWeak
 	, FMenuBuilder& MenuBuilder)
@@ -1010,4 +1140,105 @@ void SequencerHelpers::SortOutlinerItems(FSequencer& Sequencer
 	}
 
 	Sequencer.RefreshTree();
+}
+
+bool SequencerHelpers::HasCompatibleDecorations(const UMovieSceneDecorationContainerObject* DecorationContainer)
+{
+	if (!DecorationContainer)
+	{
+		return false;
+	}
+
+	TSet<UClass*> CompatibleDecorations;
+	IMovieSceneModule::Get().GetCompatibleDecorationsForContainer(DecorationContainer, CompatibleDecorations);
+
+	// Check if any decoration is not already added
+	for (UClass* DecorationClass : CompatibleDecorations)
+	{
+		bool bAlreadyExists = DecorationContainer->GetDecorations().ContainsByPredicate(
+			[DecorationClass](const TObjectPtr<UObject>& Existing)
+			{
+				return Existing && Existing->GetClass() == DecorationClass;
+			});
+		if (!bAlreadyExists)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool SequencerHelpers::HasOutlinerVisibleDecorations(const UMovieSceneDecorationContainerObject* Container)
+{
+	if (!Container)
+	{
+		return false;
+	}
+
+	for (const TObjectPtr<UObject>& Decoration : Container->GetDecorations())
+	{
+		if (!Decoration)
+		{
+			continue;
+		}
+
+		if (Cast<IMovieSceneChannelDecoration>(Decoration.Get()) ||
+			Cast<IMovieSceneSectionProviderDecoration>(Decoration.Get()))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void SequencerHelpers::BuildDecorationMenu(
+	FMenuBuilder& MenuBuilder,
+	UMovieSceneDecorationContainerObject* DecorationContainer)
+{
+	if (!DecorationContainer)
+	{
+		return;
+	}
+
+	TSet<UClass*> CompatibleDecorations;
+	IMovieSceneModule::Get().GetCompatibleDecorationsForContainer(DecorationContainer, CompatibleDecorations);
+
+	if (CompatibleDecorations.Num() == 0)
+	{
+		return;
+	}
+
+	MenuBuilder.BeginSection(NAME_None, NSLOCTEXT("SequencerHelpers", "Modifiers_Label", "Modifiers"));
+	{
+		for (UClass* DecorationClass : CompatibleDecorations)
+		{
+			bool bAlreadyExists = DecorationContainer->GetDecorations().ContainsByPredicate(
+				[DecorationClass](const TObjectPtr<UObject>& Existing)
+				{
+					return Existing && Existing->GetClass() == DecorationClass;
+				});
+
+			if (!bAlreadyExists)
+			{
+				MenuBuilder.AddMenuEntry(
+					DecorationClass->GetDisplayNameText(),
+					DecorationClass->GetToolTipText(),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda([DecorationContainer, DecorationClass]()
+					{
+						FScopedTransaction Transaction(
+							FText::Format(NSLOCTEXT("SequencerHelpers", "AddDecoration", "Add {0}"),
+							DecorationClass->GetDisplayNameText()));
+
+						DecorationContainer->Modify();
+						UObject* NewDecoration = NewObject<UObject>(
+							DecorationContainer, DecorationClass, NAME_None, RF_Transactional);
+						DecorationContainer->AddDecoration(NewDecoration);
+					}))
+				);
+			}
+		}
+	}
+	MenuBuilder.EndSection();
 }

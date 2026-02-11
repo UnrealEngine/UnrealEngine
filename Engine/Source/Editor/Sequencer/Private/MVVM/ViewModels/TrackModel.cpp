@@ -14,6 +14,7 @@
 #include "MVVM/ViewModels/TrackModelLayoutBuilder.h"
 #include "MVVM/ViewModels/TrackRowModel.h"
 #include "MVVM/ViewModels/TrackRowReorderDragDropOp.h"
+#include "MVVM/DecorationModelStorageExtension.h"
 #include "MVVM/SectionModelStorageExtension.h"
 #include "MVVM/TrackRowModelStorageExtension.h"
 #include "MVVM/Views/SOutlinerTrackView.h"
@@ -26,7 +27,6 @@
 #include "MovieSceneSection.h"
 #include "MovieSceneNameableTrack.h"
 #include "Decorations/MovieSceneMuteSoloDecoration.h"
-#include "Tracks/MovieScene3DTransformTrack.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "Tracks/MovieScenePrimitiveMaterialTrack.h"
 #include "EntitySystem/IMovieSceneBlenderSystemSupport.h"
@@ -182,6 +182,8 @@ void FTrackModel::ForceUpdate()
 
 	const int32 NumRows = PopulatedRows.CountSetBits();
 
+	FDecorationModelStorageExtension* DecorationModelStorage = SequenceModel->CastDynamic<FDecorationModelStorageExtension>();
+
 	if (NumRows == 0)
 	{
 		// Reset expansion state if this track can no longer be expanded
@@ -306,6 +308,12 @@ void FTrackModel::ForceUpdate()
 				TrackRowModel->RefreshLayout(bNeedsLayout);
 			}
 		}
+	}
+
+	// Handle track-level decorations
+	if (DecorationModelStorage)
+	{
+		DecorationModelStorage->SyncDecorationModel(Track, Track, OutlinerChildren);
 	}
 
 	PreviousLayoutNumRows = NumRows;

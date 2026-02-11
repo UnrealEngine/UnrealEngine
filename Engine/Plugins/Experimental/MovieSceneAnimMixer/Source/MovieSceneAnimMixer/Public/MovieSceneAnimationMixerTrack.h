@@ -38,6 +38,9 @@ struct TStructOpsTypeTraits<FMovieSceneByteChannelDefaultOnly> : public TStructO
 template<>
 struct TMovieSceneChannelTraits<FMovieSceneByteChannelDefaultOnly> : TMovieSceneChannelTraitsBase<FMovieSceneByteChannelDefaultOnly>
 {
+	/** Default-only channels cannot be keyed - they only support default values */
+	enum { SupportsKeying = false };
+
 #if WITH_EDITOR
 
 	/** Byte channels can have external values (ie, they can get their values from external objects for UI purposes) */
@@ -73,8 +76,13 @@ private:
 	FColor MixerTintOverride = FColor();
 };
 
-UCLASS(MinimalAPI)
-class UMovieSceneAnimationBaseTransformDecoration
+/**
+ * Section-level decoration that provides root motion offset settings.
+ * Adds transform offset channels to an existing animation section.
+ * Channels appear under "Modifiers" in the Sequencer outliner.
+ */
+UCLASS(MinimalAPI, collapseCategories, meta=(DisplayName="Root Motion Settings"))
+class UMovieSceneRootMotionSettingsDecoration
 	: public UMovieSceneSignedObject
 	, public IMovieSceneChannelDecoration
 	, public IMovieSceneEntityDecorator
@@ -83,12 +91,14 @@ public:
 
 	GENERATED_BODY()
 
-	UMovieSceneAnimationBaseTransformDecoration(const FObjectInitializer& ObjInit);
+	UMovieSceneRootMotionSettingsDecoration(const FObjectInitializer& ObjInit);
 
 	MOVIESCENEANIMMIXER_API EMovieSceneRootMotionTransformMode GetRootTransformMode() const;
 
 	virtual EMovieSceneChannelProxyType PopulateChannelProxy(FMovieSceneChannelProxyData& OutProxyData) override;
 	virtual void ExtendEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
+
+	// Transform Offset Channels
 
 	UPROPERTY()
 	FMovieSceneDoubleChannel Location[3];
@@ -104,6 +114,50 @@ public:
 
 	UPROPERTY()
 	FMovieSceneByteChannelDefaultOnly TransformMode;
+
+	// Bone Matching Configuration
+
+	/** Name of the bone to match transforms to */
+	UPROPERTY(EditAnywhere, Category="Bone Matching")
+	FName MatchBoneName;
+
+	/** Whether to match with the previous section's end transform */
+	UPROPERTY(EditAnywhere, Category="Bone Matching")
+	bool bMatchWithPrevious = true;
+
+	/** Whether to match translation */
+	UPROPERTY(EditAnywhere, Category="Bone Matching")
+	bool bMatchTranslation = true;
+
+	/** Whether to include Z height when matching translation */
+	UPROPERTY(EditAnywhere, Category="Bone Matching", meta=(EditCondition="bMatchTranslation"))
+	bool bMatchIncludeZHeight = false;
+
+	/** Whether to match rotation yaw */
+	UPROPERTY(EditAnywhere, Category="Bone Matching")
+	bool bMatchRotationYaw = true;
+
+	/** Whether to match rotation pitch */
+	UPROPERTY(EditAnywhere, Category="Bone Matching")
+	bool bMatchRotationPitch = false;
+
+	/** Whether to match rotation roll */
+	UPROPERTY(EditAnywhere, Category="Bone Matching")
+	bool bMatchRotationRoll = false;
+
+	/** Computed location offset from bone matching (read-only) */
+	UPROPERTY(VisibleAnywhere, Category="Bone Matching")
+	FVector MatchedLocationOffset = FVector::ZeroVector;
+
+	/** Computed rotation offset from bone matching (read-only) */
+	UPROPERTY(VisibleAnywhere, Category="Bone Matching")
+	FRotator MatchedRotationOffset = FRotator::ZeroRotator;
+
+	// Keep State
+
+	/** If true, the transform offset persists after this section ends (for use with gap behavior) */
+	UPROPERTY(EditAnywhere, Category="Root Motion")
+	bool bKeepStateAfterSectionEnds = false;
 };
 
 

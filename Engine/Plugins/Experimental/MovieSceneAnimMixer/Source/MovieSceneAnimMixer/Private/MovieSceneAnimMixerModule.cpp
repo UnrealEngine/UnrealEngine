@@ -3,9 +3,14 @@
 #include "MovieSceneAnimMixerModule.h"
 
 #include "AnimNode_SequencerMixerTarget.h"
+#include "IMovieSceneModule.h"
 #include "MovieSceneAnimMixerSettings.h"
+#include "MovieSceneAnimationMixerLayer.h"
+#include "MovieSceneAnimationMixerTrack.h"
+#include "MovieSceneRootMotionTargetDecoration.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
+#include "Sections/MovieSceneSkeletalAnimationSection.h"
 
 #if WITH_UNREAL_DEVELOPER_TOOLS
 #include "ISettingsModule.h"
@@ -39,12 +44,21 @@ void FMovieSceneAnimMixerModule::StartupModule()
 #endif
 
 	CVarDefaultAnimNextInjectionSite->Set(*GetMutableDefault<UMovieSceneAnimMixerSettings>()->DefaultInjectionSite.ToString(), ECVF_SetByProjectSetting);
-	
+
+	// Register Root Motion Target decoration as compatible with the Animation Mixer Track
+	IMovieSceneModule::Get().RegisterCompatibleDecoration(UMovieSceneAnimationMixerTrack::StaticClass(), UMovieSceneRootMotionTargetDecoration::StaticClass());
+
+	// Register Root Motion Settings decoration as compatible with Skeletal Animation Sections
+	IMovieSceneModule::Get().RegisterCompatibleDecoration(UMovieSceneSkeletalAnimationSection::StaticClass(), UMovieSceneRootMotionSettingsDecoration::StaticClass());
+
 	IModularFeatures::Get().RegisterModularFeature(IAnimGraphRuntime_SequencerMixerTargetConnector::GetModularFeatureName(), this);
 }
 
 void FMovieSceneAnimMixerModule::ShutdownModule()
 {
+	IMovieSceneModule::Get().UnregisterCompatibleDecoration(UMovieSceneAnimationMixerTrack::StaticClass(), UMovieSceneRootMotionTargetDecoration::StaticClass());
+	IMovieSceneModule::Get().UnregisterCompatibleDecoration(UMovieSceneSkeletalAnimationSection::StaticClass(), UMovieSceneRootMotionSettingsDecoration::StaticClass());
+
 	IModularFeatures::Get().UnregisterModularFeature(IAnimGraphRuntime_SequencerMixerTargetConnector::GetModularFeatureName(), this);
 }
 

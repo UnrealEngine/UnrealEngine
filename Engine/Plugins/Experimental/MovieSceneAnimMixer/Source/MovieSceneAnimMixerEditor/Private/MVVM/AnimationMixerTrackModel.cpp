@@ -6,6 +6,7 @@
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneAnimationMixerLayer.h"
 #include "MovieSceneAnimTransitionSectionBase.h"
+#include "MVVM/DecorationModelStorageExtension.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/ViewModels/TrackRowModel.h"
 #include "MVVM/ViewModels/SequenceModel.h"
@@ -92,6 +93,7 @@ void FAnimationMixerTrackModel::ForceUpdate()
 			// This follows the same pattern as FTrackModel for single-row tracks
 
 			FSectionModelStorageExtension* SectionModelStorage = SequenceModel->CastDynamic<FSectionModelStorageExtension>();
+			FDecorationModelStorageExtension* DecorationModelStorage = SequenceModel->CastDynamic<FDecorationModelStorageExtension>();
 			TSharedPtr<ISequencerTrackEditor> TrackEditorPtr = GetTrackEditor();
 			if (SectionModelStorage && TrackEditorPtr)
 			{
@@ -118,6 +120,19 @@ void FAnimationMixerTrackModel::ForceUpdate()
 					ObjectBinding,
 					bCreateOutliners,
 					bChildrenNeedLayout);
+
+				// Handle layer and section decorations
+				if (DecorationModelStorage)
+				{
+					DecorationModelStorage->SyncDecorationModel(Layer, MixerTrack, OutlinerChildren);
+
+					// Section decorations for single-section case (when section outliners aren't created).
+					// Multi-section case: SyncDecorationModel's section outliner iteration handles stale cleanup.
+					if (!bCreateOutliners && LayerSections.Num() == 1)
+					{
+						DecorationModelStorage->SyncDecorationModel(LayerSections[0], MixerTrack, OutlinerChildren);
+					}
+				}
 			}
 		}
 	}
@@ -172,6 +187,13 @@ void FAnimationMixerTrackModel::ForceUpdate()
 			}
 			LayerModel->RefreshLayout(bNeedsLayout);
 		}
+	}
+
+	// Handle track-level decorations
+	FDecorationModelStorageExtension* DecorationModelStorage = SequenceModel->CastDynamic<FDecorationModelStorageExtension>();
+	if (DecorationModelStorage)
+	{
+		DecorationModelStorage->SyncDecorationModel(MixerTrack, MixerTrack, OutlinerChildren);
 	}
 }
 
@@ -237,7 +259,7 @@ bool FAnimationMixerTrackModel::OnSectionVerticalDrag(const FSectionVerticalDrag
 {
 	TOptional<FAnimMixerDropPreview> NewPreview = ComputeDropPreview(Context);
 
-	bool bChanged = (NewPreview != CachedPreview);
+	bool bChanged = (CachedPreview.IsSet() && NewPreview != CachedPreview);
 	CachedPreview = NewPreview;
 	return bChanged;
 }

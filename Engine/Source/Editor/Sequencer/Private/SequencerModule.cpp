@@ -30,6 +30,7 @@
 #include "MVVM/CurveEditorIntegrationExtension.h"
 #include "MVVM/FolderModelStorageExtension.h"
 #include "MVVM/ObjectBindingModelStorageExtension.h"
+#include "MVVM/DecorationModelStorageExtension.h"
 #include "MVVM/SectionModelStorageExtension.h"
 #include "MVVM/TrackModelStorageExtension.h"
 #include "MVVM/TrackRowModelStorageExtension.h"
@@ -529,6 +530,7 @@ public:
 				InModel->AddDynamicExtension(FTrackModelStorageExtension::ID, TrackModelDelegates);
 				InModel->AddDynamicExtension(FTrackRowModelStorageExtension::ID);
 				InModel->AddDynamicExtension(FSectionModelStorageExtension::ID);
+				InModel->AddDynamicExtension(FDecorationModelStorageExtension::ID);
 
 				// If the editor supports a curve editor, add an integration extension to
 				// sync view-model hierarchies between the outliner and curve editor.

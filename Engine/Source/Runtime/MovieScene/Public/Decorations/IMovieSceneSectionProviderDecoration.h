@@ -16,13 +16,15 @@ public:
 };
 
 /**
- *  Optional interface for movie scene decorations that contain their own sections.
+ * Optional interface for movie scene decorations that contain their own sections.
+ * During compilation, the compiled data manager automatically adds sections from
+ * decorations implementing this interface to the entity field for evaluation.
  */
 class IMovieSceneSectionProviderDecoration
 {
 public:
 	GENERATED_BODY()
 
-	virtual TArray<TObjectPtr<UMovieSceneSection>>& GetSections() = 0;
-	
+	/** Returns the sections provided by this decoration */
+	virtual TArrayView<TObjectPtr<UMovieSceneSection>> GetSections() = 0;
 };

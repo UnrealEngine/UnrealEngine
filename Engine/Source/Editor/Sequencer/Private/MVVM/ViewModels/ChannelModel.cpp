@@ -1017,8 +1017,33 @@ TSharedPtr<SWidget> FChannelGroupOutlinerModel::CreateOutlinerViewForColumn(cons
 			.Visibility(this, &FChannelGroupOutlinerModel::GetKeyEditorVisibility);
 	}
 
+	// Helper to check if any channel in this group can be keyed
+	auto CanAnyChannelBeKeyed = [this]()
+	{
+		for (const TWeakViewModelPtr<FChannelModel>& WeakChannel : GetChannels())
+		{
+			if (TSharedPtr<FChannelModel> Channel = WeakChannel.Pin())
+			{
+				if (TSharedPtr<IKeyArea> KeyArea = Channel->GetKeyArea())
+				{
+					const FMovieSceneChannelMetaData* MetaData = KeyArea->GetChannel().GetMetaData();
+					if (MetaData && MetaData->bCanBeKeyed)
+					{
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	};
+
 	if (InColumnName == FCommonOutlinerNames::KeyFrame)
 	{
+		if (!CanAnyChannelBeKeyed())
+		{
+			return nullptr;
+		}
+
 		EKeyNavigationButtons Buttons = EKeyNavigationButtons::AddKey;
 		return SNew(SSequencerKeyNavigationButtons, SharedThis(this), Editor->GetSequencer())
 			.Buttons(Buttons);
@@ -1026,6 +1051,11 @@ TSharedPtr<SWidget> FChannelGroupOutlinerModel::CreateOutlinerViewForColumn(cons
 
 	if (InColumnName == FCommonOutlinerNames::Nav)
 	{
+		if (!CanAnyChannelBeKeyed())
+		{
+			return nullptr;
+		}
+
 		EKeyNavigationButtons Buttons = InParams.TreeViewRow->IsColumnVisible(FCommonOutlinerNames::KeyFrame)
 			? EKeyNavigationButtons::NavOnly
 			: EKeyNavigationButtons::All;

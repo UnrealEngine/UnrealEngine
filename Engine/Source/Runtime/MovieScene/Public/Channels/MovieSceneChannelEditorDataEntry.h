@@ -59,7 +59,13 @@ protected:
 		static_assert(std::is_same_v<typename TMovieSceneChannelTraits<ChannelType>::ExtendedEditorDataType, void>, "Must supply extended editor data according to the channel's traits.");
 
 		// Add the editor meta-data
-		MetaDataArray.Add(MetaData);
+		FMovieSceneChannelMetaData& AddedMetaData = MetaDataArray.Add_GetRef(MetaData);
+
+		// Automatically disable keying for channel types that don't support it (e.g., default-only channels)
+		if constexpr (!TMovieSceneChannelTraits<ChannelType>::SupportsKeying)
+		{
+			AddedMetaData.bCanBeKeyed = false;
+		}
 	}
 
 	/**
@@ -69,7 +75,13 @@ protected:
 	void AddMetaData(const FMovieSceneChannelMetaData& MetaData, ExtendedEditorDataType&& InExtendedEditorData)
 	{
 		// Add the editor meta-data
-		MetaDataArray.Add(MetaData);
+		FMovieSceneChannelMetaData& AddedMetaData = MetaDataArray.Add_GetRef(MetaData);
+
+		// Automatically disable keying for channel types that don't support it (e.g., default-only channels)
+		if constexpr (!TMovieSceneChannelTraits<ChannelType>::SupportsKeying)
+		{
+			AddedMetaData.bCanBeKeyed = false;
+		}
 
 		// Add the extended channel-type specific editor data
 		auto& TypedImpl = static_cast<TMovieSceneExtendedEditorDataArray<ChannelType>&>(ExtendedEditorDataArray.GetValue());

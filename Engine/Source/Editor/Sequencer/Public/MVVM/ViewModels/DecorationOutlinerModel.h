@@ -3,19 +3,19 @@
 #pragma once
 #include "ISequencerTrackEditor.h"
 #include "OutlinerItemModel.h"
-#include "MVVM/Extensions/IConditionableExtension.h"
 #include "MVVM/Extensions/IDeletableExtension.h"
 #include "MVVM/Extensions/ILockableExtension.h"
 #include "MVVM/Extensions/ITopLevelChannelHolderExtension.h"
 #include "MVVM/Extensions/ITrackAreaExtension.h"
+#include "MVVM/ViewModels/CategoryModel.h"
 
 class UMovieSceneTrackRowDecoration;
+struct FMovieSceneChannelProxy;
 
 #define UE_API SEQUENCER_API
 
 namespace UE::Sequencer
 {
-DECLARE_DELEGATE(FOnOutlinerDeleted)
 
 class FDecorationOutlinerModel
 	: public FOutlinerItemModel
@@ -23,7 +23,6 @@ class FDecorationOutlinerModel
 	, public ILockableExtension
 	, public IDeletableExtension
 	, public ITopLevelChannelHolderExtension
-
 {
 public:
 	UE_SEQUENCER_DECLARE_CASTABLE_API(SEQUENCER_API, FDecorationOutlinerModel
@@ -66,26 +65,59 @@ public:
 
 	UE_API TWeakObjectPtr<UMovieSceneDecorationContainerObject> GetDecorationContainer() const { return WeakDecorationContainer; }
 
-	UE_API FOnOutlinerDeleted& OnOutlinerDeleted() { return OnOutlinerDeletedDelegate; };
+	// Get all decoration objects from this model's container. Used for sidebar property display.
+	UE_API TArray<UObject*> GetDecorations() const;
+
+	// Delete a specific decoration by class. Called by FDecorationCategoryModel when its row is deleted.
+	UE_API void DeleteDecoration(UClass* DecorationClass);
+
+	// Returns true if the container's decorations have changed since the last OnConstruct.
+	UE_API bool NeedsReconstruct() const;
 
 private:
 
-	TViewModelPtr<class ITrackRowExtension> GetParentTrackRow() const;
-	
 	FViewModelListHead DecoratorList{EViewModelListType::Outliner};
 
 	TWeakObjectPtr<UMovieSceneTrack> WeakParentTrack;
-	
+
 	TWeakObjectPtr<UMovieSceneDecorationContainerObject> WeakDecorationContainer;
 
-	/** Track editor for the parent track */
 	TSharedPtr<ISequencerTrackEditor> TrackEditor;
 
-	/** Called to let the owning model know this outliner has been deleted. */
-	FOnOutlinerDeleted OnOutlinerDeletedDelegate;
-	
+	// Channel proxies for IMovieSceneChannelDecoration decorations. Stored to keep channel handles valid.
+	TArray<TSharedPtr<FMovieSceneChannelProxy>> ChannelDecorationProxies;
+
+	// Tracks channel models added to section models so they can be removed during cleanup.
+	TArray<TWeakViewModelPtr<FChannelModel>> TrackedChannelModels;
+
+	// Decoration objects present when OnConstruct last ran. Used to detect when rebuild is needed.
+	TArray<TWeakObjectPtr<UObject>> LastConstructedDecorations;
+
 };
+
+/**
+ * Specialized category model for decoration channels that supports deletion of the specific decoration.
+ * Used instead of FCategoryGroupModel when displaying channels from IMovieSceneChannelDecoration.
+ */
+class FDecorationCategoryModel
+	: public FCategoryGroupModel
+{
+public:
+	UE_SEQUENCER_DECLARE_CASTABLE_API(UE_API, FDecorationCategoryModel, FCategoryGroupModel);
+
+	UE_API explicit FDecorationCategoryModel(FName InCategoryName, const FText& InDisplayText, UObject* InDecoration);
+
+	/* IDeletableExtension - override to delete just this decoration */
+	UE_API virtual bool CanDelete(FText* OutErrorMessage) const override;
+	UE_API virtual void Delete() override;
+
+	/** Get the decoration object this category represents */
+	UE_API UObject* GetDecoration() const { return WeakDecoration.Get(); }
+
+private:
+	/** The decoration object this category represents */
+	TWeakObjectPtr<UObject> WeakDecoration;
+};
+
 #undef UE_API
 }
-
-

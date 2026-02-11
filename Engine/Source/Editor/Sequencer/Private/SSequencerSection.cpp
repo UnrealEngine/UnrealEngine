@@ -264,9 +264,11 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 			FLinearColor FillTint = BlendedTint.LinearRGBToHSV();
 			FillTint.G *= .5f;
 			FillTint.B = FMath::Max(.03f, FillTint.B*.1f);
+			// Draw contents background at base LayerId (not incremented) so child track lanes
+			// that paint at the same layer can draw their content on top
 			FSlateDrawElement::MakeBox(
 				DrawElements,
-				++LayerId,
+				LayerId,
 				ContentsGeometry.ToPaintGeometry(),
 				SectionContentsBackgroundBrush,
 				DrawEffects,
@@ -725,30 +727,21 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 			return;
 		}
 
-		// Find all our children
-		TSet<FWeakViewModelPtr> AllDescendents;
-		for (const FViewModelPtr& Descendent : SectionModel->GetDescendants())
-		{
-			AllDescendents.Add(Descendent);
-		}
-
 		// Find all our child track lanes
 		TArray<TSharedPtr<STrackLane>> EmptyChildLanes;
 		Algo::Transform(OwningTrackLane->GetChildLanes(), EmptyChildLanes, [](const TWeakPtr<STrackLane>& In){ return In.Pin(); });
 
-		// Remove any invalid track lanes, or track lanes that we made a widget for
+		// Remove any invalid track lanes, or track lanes that already have widgets
+		// (widgets handle their own rendering, so we shouldn't draw backgrounds over them)
 		for (int32 Index = EmptyChildLanes.Num()-1; Index >= 0; --Index)
 		{
 			if (EmptyChildLanes[Index])
 			{
-				for (const TPair<FWeakViewModelPtr, TSharedPtr<ITrackLaneWidget>>& Pair : EmptyChildLanes[Index]->GetAllWidgets())
+				// If this track lane has any widgets at all, don't draw an empty background for it
+				// This includes decoration channel widgets which are not descendants of the section
+				if (EmptyChildLanes[Index]->GetAllWidgets().Num() > 0)
 				{
-					if (AllDescendents.Contains(Pair.Key))
-					{
-						EmptyChildLanes.RemoveAtSwap(Index, EAllowShrinking::No);
-						// Move onto the next child lane
-						break;
-					}
+					EmptyChildLanes.RemoveAtSwap(Index, EAllowShrinking::No);
 				}
 			}
 			else
@@ -757,9 +750,34 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 			}
 		}
 
-		// Paint empty space for remaining track lanes
+		if (EmptyChildLanes.IsEmpty())
+		{
+			return;
+		}
+
+		// Paint section contents background for remaining track lanes (e.g., decoration channels)
+		// Use the same brush and color computation as the section contents area
 		const ESlateDrawEffect DrawEffects = bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
-		static const FSlateBrush* EmptySpaceBrush = FAppStyle::GetBrush("Sequencer.Section.EmptySpace");
+		static const FSlateBrush* ContentsBrush = FAppStyle::GetBrush("Sequencer.Section.Background_Contents");
+		if (!ContentsBrush)
+		{
+			return;
+		}
+
+		// Compute the fill tint the same way PaintSectionBackground does for expanded section contents
+		const USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
+		if (!SequencerSettings)
+		{
+			return;
+		}
+		UMovieSceneSection* SectionObject = SectionModel->GetSection();
+		UMovieSceneTrack* OuterTrack = SectionObject ? SectionObject->GetTypedOuter<UMovieSceneTrack>() : nullptr;
+		const FLinearColor TrackColor = OuterTrack ? OuterTrack->GetColorTint() : FLinearColor::White;
+		const FLinearColor BlendedTint = BlendColor(TrackColor).CopyWithNewOpacity(SequencerSettings->GetSectionColorAlpha());
+		FLinearColor FillTint = BlendedTint.LinearRGBToHSV();
+		FillTint.G *= .5f;
+		FillTint.B = FMath::Max(.03f, FillTint.B * .1f);
+		const FLinearColor FinalFillColor = FillTint.HSVToLinearRGB();
 
 		for (TSharedPtr<STrackLane> EmptyTrackLane : EmptyChildLanes)
 		{
@@ -773,8 +791,9 @@ struct FSequencerSectionPainterImpl : FSequencerSectionPainter
 					LaneSize,
 					FSlateLayoutTransform(FVector2D(0.f, LaneTop))
 				).ToPaintGeometry(),
-				EmptySpaceBrush,
-				DrawEffects
+				ContentsBrush,
+				DrawEffects,
+				FinalFillColor
 			);
 		}
 

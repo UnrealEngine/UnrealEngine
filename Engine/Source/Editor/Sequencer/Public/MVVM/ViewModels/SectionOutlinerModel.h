@@ -10,6 +10,8 @@
 #include "MVVM/Extensions/IConditionableExtension.h"
 #include "MVVM/Extensions/ISectionOwnerExtension.h"
 #include "MVVM/Extensions/ITopLevelChannelHolderExtension.h"
+#include "EventHandlers/ISectionEventHandler.h"
+#include "EventHandlers/MovieSceneDataEventContainer.h"
 
 #include "UObject/WeakObjectPtr.h"
 
@@ -44,6 +46,7 @@ class FSectionOutlinerModel
 	, public IConditionableExtension
 	, public ISectionOwnerExtension
 	, public ITopLevelChannelHolderExtension
+	, public UE::MovieScene::ISectionEventHandler
 {
 public:
 
@@ -124,6 +127,14 @@ public:
 	UE_API bool IsSolo() const override;
 	UE_API void SetIsSoloed(bool bIsSoloed) override;
 
+	/*~ ISectionEventHandler */
+	UE_API void OnDecorationAdded(UObject* AddedDecoration) override;
+	UE_API void OnDecorationRemoved(UObject* RemovedDecoration) override;
+
+	// Refreshes decoration models under this section outliner.
+	// Called during layout when bDecorationsNeedRefresh is true.
+	UE_API void RefreshDecorations();
+
 private:
 
 	FViewModelListHead TopLevelChannelList;
@@ -132,6 +143,9 @@ private:
 	TWeakViewModelPtr<FSectionModel> WeakSectionModel;
 
 	TSharedPtr<ISequencerTrackEditor> TrackEditor;
+
+	UE::MovieScene::TNonIntrusiveEventHandler<UE::MovieScene::ISectionEventHandler> SectionEventHandler;
+	bool bDecorationsNeedRefresh = false;
 };
 
 } // namespace Sequencer

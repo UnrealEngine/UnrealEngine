@@ -8,10 +8,12 @@
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneFolder.h"
+#include "MVVM/Extensions/ISectionOwnerExtension.h"
 #include "MVVM/Extensions/ITrackExtension.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModels/CategoryModel.h"
+#include "MVVM/ViewModels/DecorationOutlinerModel.h"
 #include "MVVM/ViewModels/FolderModel.h"
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/SectionOutlinerModel.h"
@@ -373,6 +375,7 @@ void FSequencerSelectionDrawer::BuildOutlinerDetails(const TSharedRef<FSequencer
 	TArray<TWeakObjectPtr<>> WeakFolderObjects;
 	TArray<TWeakObjectPtr<>> WeakSectionObjects;
 	TArray<TWeakObjectPtr<>> WeakTrackObjects;
+	TArray<TWeakObjectPtr<>> WeakDecorationObjects;
 	TSet<TViewModelPtr<FObjectBindingModel>> ObjectBindings;
 	TSet<TViewModelPtr<FChannelGroupOutlinerModel>> ChannelGroups;
 	TArray<TPair<TWeakObjectPtr<UMovieSceneTrack>, int32>> SelectedTrackRows;
@@ -421,6 +424,25 @@ void FSequencerSelectionDrawer::BuildOutlinerDetails(const TSharedRef<FSequencer
         {
         	ChannelGroups.Add(ChannelGroupOutlinerModel);
         }
+		// Handle decoration container (the "Modifiers" row) - check before FSectionOutlinerModel
+		else if (const TViewModelPtr<FDecorationOutlinerModel> DecorationOutlinerModel = OutlinerItem.ImplicitCast())
+		{
+			// Get decorations directly from the model
+			// Section-providing decorations will have their sections displayed under the decoration header
+			// by BuildEditDecorationMenu, so we don't collect sections separately here
+			for (UObject* Decoration : DecorationOutlinerModel->GetDecorations())
+			{
+				WeakDecorationObjects.AddUnique(Decoration);
+			}
+		}
+		// Handle individual decoration category (e.g., "Root Motion Settings")
+		else if (const TViewModelPtr<FDecorationCategoryModel> DecorationCategoryModel = OutlinerItem.ImplicitCast())
+		{
+			if (UObject* Decoration = DecorationCategoryModel->GetDecoration())
+			{
+				WeakDecorationObjects.AddUnique(Decoration);
+			}
+		}
 		else if (const TViewModelPtr<FSectionOutlinerModel> SectionOutlinerModel = OutlinerItem.ImplicitCast())
 		{
 			bIsSectionOutliner = true;
@@ -464,6 +486,12 @@ void FSequencerSelectionDrawer::BuildOutlinerDetails(const TSharedRef<FSequencer
 	if (!WeakTrackObjects.IsEmpty())
 	{
 		SequencerHelpers::BuildEditTrackMenu(WeakSequencer, WeakTrackObjects, MenuBuilder, false);
+	}
+
+	// Show decoration properties before section properties so decoration class headers appear above their section content
+	if (!WeakDecorationObjects.IsEmpty())
+	{
+		SequencerHelpers::BuildEditDecorationMenu(WeakSequencer, WeakDecorationObjects, MenuBuilder);
 	}
 
 	// Only show section details for a selected track/trackrow if a single infinite section on the row or a section outliner

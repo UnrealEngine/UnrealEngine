@@ -14,6 +14,7 @@
 #include "Sequencer.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "SequencerUtilities.h"
+#include "SequencerCommonHelpers.h"
 #include "MVVM/Views/ViewUtilities.h"
 #include "Framework/Application/SlateApplication.h"
 #include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
@@ -342,16 +343,29 @@ TSharedPtr<SWidget> FMovieSceneTrackEditor::BuildOutlinerColumnWidget(const FBui
 
 TSharedPtr<SWidget> FMovieSceneTrackEditor::BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params)
 {
-	if (Track && Track->GetSupportedBlendTypes().Num() > 0)
+	const bool bHasSections = Track && Track->GetSupportedBlendTypes().Num() > 0;
+	const bool bHasDecorations = SequencerHelpers::HasCompatibleDecorations(Track);
+
+	if (bHasSections || bHasDecorations)
 	{
 		TWeakPtr<ISequencer> WeakSequencer = GetSequencer();
 
 		const int32 RowIndex = Params.TrackInsertRowIndex;
-		auto SubMenuCallback = [=]() -> TSharedRef<SWidget>
+		auto SubMenuCallback = [=, this]() -> TSharedRef<SWidget>
 		{
 			FMenuBuilder MenuBuilder(true, nullptr);
 
-			FSequencerUtilities::PopulateMenu_CreateNewSection(MenuBuilder, RowIndex, Track, WeakSequencer);
+			// Add section creation entries if track supports sections
+			if (bHasSections)
+			{
+				FSequencerUtilities::PopulateMenu_CreateNewSection(MenuBuilder, RowIndex, Track, WeakSequencer);
+			}
+
+			// Add decoration entries if track supports decorations
+			if (bHasDecorations)
+			{
+				SequencerHelpers::BuildDecorationMenu(MenuBuilder, Track);
+			}
 
 			return MenuBuilder.MakeWidget();
 		};
@@ -360,7 +374,7 @@ TSharedPtr<SWidget> FMovieSceneTrackEditor::BuildOutlinerEditWidget(const FGuid&
 	}
 	else
 	{
-		return TSharedPtr<SWidget>(); 
+		return TSharedPtr<SWidget>();
 	}
 }
 
