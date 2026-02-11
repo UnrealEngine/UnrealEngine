@@ -471,6 +471,7 @@ namespace UE::Audio::Insights
 			[
 				SNew(SImage)
 				.Image(FSlateStyle::Get().CreateIcon(InArgs._Entry->IconName).GetIcon())
+				.ToolTipText(InArgs._DisplayName)
 				.ColorAndOpacity(GetNodeAccentColor(NodeEntryKey.EntryType))
 			]
 
@@ -479,6 +480,7 @@ namespace UE::Audio::Insights
 			[
 				SNew(STextBlock)
 				.Text(InArgs._DisplayName)
+				.ToolTipText(InArgs._DisplayName)
 				.Justification(ETextJustify::Left)
 				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 				.Clipping(EWidgetClipping::ClipToBounds)
