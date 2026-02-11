@@ -493,7 +493,7 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_check_abi(void* ptr, size_t size) AUTO
 	// Called when execution unexpectedly reaches a code path that was considered unreachable.
 	// Either aborts execution of the program or aborts the current transaction, depending on the
 	// current 'InternalAbortAction' state.
-	[[noreturn]] UE_AUTORTFM_API void autortfm_unreachable(const char* Message) AUTORTFM_NOEXCEPT;
+	[[noreturn]] AUTORTFM_OPEN UE_AUTORTFM_API void autortfm_unreachable(const char* Message) AUTORTFM_NOEXCEPT;
 #else
 UE_AUTORTFM_CRITICAL_INLINE void autortfm_unreachable(const char* Message) AUTORTFM_NOEXCEPT
 {
