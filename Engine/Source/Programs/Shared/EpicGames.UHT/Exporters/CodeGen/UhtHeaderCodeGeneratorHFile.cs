@@ -510,6 +510,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					builder.Append("\tfriend struct ::Z_Construct_UScriptStruct_").Append(scriptStruct.SourceName).Append("_Statics; \\\r\n");
 					builder.Append('\t');
+					builder.Append("UE_NODEBUG ");
 					if (!scriptStruct.ScriptStructFlags.HasAnyFlags(EStructFlags.RequiredAPI) &&
 						(Module.Module.AlwaysExportStructs || scriptStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.MinimalAPI)))
 					{
@@ -790,11 +791,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// Forward declare the StaticEnum<> specialization for enum classes
 				if (Module.Module.AlwaysExportEnums || enumObj.EnumExportFlags.HasAnyFlags(UhtEnumExportFlags.MinimalAPI))
 				{
-					builder.Append("template<> ").Append(Module.NonAttributedApi).Append("UEnum* StaticEnum<").Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType).Append(">();\r\n");
+					builder.Append("template<> UE_NODEBUG ").Append(Module.NonAttributedApi).Append("UEnum* StaticEnum<").Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType).Append(">();\r\n");
 				}
 				else
 				{
-					builder.Append("template<> ").Append("UEnum* StaticEnum<").Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType).Append(">();\r\n");
+					builder.Append("template<> UE_NODEBUG ").Append("UEnum* StaticEnum<").Append(enumObj.Namespace.FullSourceName).Append(enumObj.CppType).Append(">();\r\n");
 				}
 			}
 

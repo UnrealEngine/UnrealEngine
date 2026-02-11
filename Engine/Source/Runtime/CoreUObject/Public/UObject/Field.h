@@ -310,14 +310,14 @@ public: \
 		: Super(EC_InternalUseOnlyConstructor, InClass) \
 	{ \
 	} \
-	static TRequiredAPI FFieldClass* StaticClass(); \
+	UE_NODEBUG static TRequiredAPI FFieldClass* StaticClass(); \
 	UE_DECLARE_FIELD_CLASS_STATIC_CONSTINIT(TClass, TRequiredAPI) \
 	static TRequiredAPI FField* Construct(const FFieldVariant& InOwner, const FName& InName, EObjectFlags InObjectFlags); \
-	inline static constexpr EClassCastFlags StaticClassCastFlagsPrivate() \
+	UE_REWRITE static constexpr EClassCastFlags StaticClassCastFlagsPrivate() \
 	{ \
 		return TStaticFlags; \
 	} \
-	inline static constexpr EClassCastFlags StaticClassCastFlags() \
+	UE_REWRITE static constexpr EClassCastFlags StaticClassCastFlags() \
 	{ \
 		return TStaticFlags | Super::StaticClassCastFlags(); \
 	} \

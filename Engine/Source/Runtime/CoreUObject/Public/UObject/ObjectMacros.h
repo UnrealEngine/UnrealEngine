@@ -1898,22 +1898,22 @@ public: \
 	/** Typedef for {{ typedef-type }}. */ \
 	typedef TClass ThisClass;\
 	/** Returns a UClass object representing this class at runtime */ \
-	inline static UClass* StaticClass() \
+	UE_REWRITE static UClass* StaticClass() \
 	{ \
 		return TPrivateAccessor(); \
 	} \
 	/** Returns the package this class belongs in */ \
-	inline static const TCHAR* StaticPackage() \
+	UE_REWRITE static const TCHAR* StaticPackage() \
 	{ \
 		return TPackage; \
 	} \
 	/** Returns the unique cast flag for this class if any */ \
-	inline constexpr static EClassCastFlags StaticClassCastFlags() \
+	UE_REWRITE constexpr static EClassCastFlags StaticClassCastFlags() \
 	{ \
 		return TStaticCastFlags; \
 	} \
 	/** Returns all cast flags for this class, including those inherited from parent classes */ \
-	inline consteval static EClassCastFlags StaticAllClassCastFlags() \
+	UE_REWRITE consteval static EClassCastFlags StaticAllClassCastFlags() \
 	{ \
 		if constexpr (std::is_same_v<ThisClass, Super>) { return StaticClassCastFlags(); } \
 		return StaticClassCastFlags() | Super::StaticAllClassCastFlags(); \
