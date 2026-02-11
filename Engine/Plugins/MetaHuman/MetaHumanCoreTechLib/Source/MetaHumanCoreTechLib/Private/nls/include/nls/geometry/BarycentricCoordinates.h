@@ -137,7 +137,7 @@ template <typename T, int C = 3>
 bool ToBinaryFile(FILE* pFile, const BarycentricCoordinates<T, C>& bcs)
 {
     bool success = true;
-    success &= success &= io::ToBinaryFile<int32_t>(pFile, bcs.m_version);
+    success &= io::ToBinaryFile<int32_t>(pFile, bcs.m_version);
     success &= io::ToBinaryFile(pFile, bcs.m_indices);
     success &= io::ToBinaryFile(pFile, bcs.m_weights);
     return success;
