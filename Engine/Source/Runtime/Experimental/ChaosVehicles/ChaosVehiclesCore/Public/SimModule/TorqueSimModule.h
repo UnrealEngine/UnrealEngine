@@ -145,6 +145,7 @@ namespace Chaos
 		}
 
 		Chaos::FPBDRigidParticleHandle* GetGroundBody() const { return GroundBody; }
+		void ClearGroundBody() { GroundBody = nullptr; }
 		FVector GetImpactPoint() const { return ImpactPoint; }
 		FVector GetImpactNormal() const { return ImpactNormal; }
 		virtual float GetWheelRadius() const = 0;

@@ -214,6 +214,23 @@ void FModularVehicleSimulation::PerformAdditionalSimWork(UWorld* InWorld, const 
 	check(Proxy);
 	Chaos::EnsureIsInPhysicsThreadContext();
 
+	// clear all ground interactions
+	if (SimModuleTree)
+	{
+		const TArray<FSimModuleTree::FSimModuleNode>& ModuleArray = SimModuleTree->GetSimulationModuleTree();
+
+		for (const FSimModuleTree::FSimModuleNode& Node : ModuleArray)
+		{
+			if (Node.IsValid() && Node.SimModule && Node.SimModule->IsEnabled())
+			{
+				if (FWheelBaseInterface* Wheel = Node.SimModule->Cast<FWheelBaseInterface>())
+				{
+					Wheel->ClearGroundBody();
+				}
+			}
+		}
+	}
+
 	if (SimModuleTree && RootParticle)
 	{
 		FRigidTransform3 ClusterWorldTM = FRigidTransform3(RootParticle->GetX(), RootParticle->GetR());
