@@ -555,7 +555,7 @@ bool FToolsetRegistryToolsetTestExecuteToolWithNoReturn::RunTest(const FString& 
 		FakeToolsetName, FString("SimpleNoReturnTool"), FakeToolsetInput, Result, Error);
 	TestTrue("Tool execution with no return value runs without error", Error.IsEmpty());
 
-	FString ExpectedOutput = FString(TEXT(R"({"returnValue":"null"})"));
+	FString ExpectedOutput = FString(TEXT(R"({"returnValue":null})"));
 	TestEqual("Tool execution returns expected output", Result, ExpectedOutput);
 
 	return true;

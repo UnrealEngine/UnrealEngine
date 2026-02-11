@@ -77,7 +77,10 @@ namespace UE::ToolsetRegistry
 		TValueOrError<const TSharedRef<FJsonObject>, const FString> 
 		BuildValidFunctionInputParamsJsonObject(
 			const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson) const;
-		
+
+		TSharedPtr<FJsonObject> MakeReturnObject(
+			const TSharedPtr<FJsonValue>& InReturnValue, FString& OutErrorMessage) const;
+
 		TNotNull<UObject*> InstanceObject;
 		TNotNull<UFunction*> Function;
 		TSharedPtr<FJsonObject> FunctionSchemaJsonObject;
