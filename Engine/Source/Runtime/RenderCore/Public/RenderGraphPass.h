@@ -409,9 +409,6 @@ protected:
 			uint16 bGraphicsFork : 1;
 			uint16 bGraphicsJoin : 1;
 
-			/** Whether the pass only writes to resources in its render pass. */
-			uint16 bRenderPassOnlyWrites : 1;
-
 			/** Whether this pass is a sentinel (prologue / epilogue) pass. */
 			uint16 bSentinel : 1;
 
@@ -440,6 +437,9 @@ protected:
 
 			/** Whether this pass is used for external access transitions. */
 			uint8 bExternalAccessPass : 1;
+
+			/** Whether the pass only writes to resources in its render pass. */
+			uint8 bRenderPassOnlyWrites : 1;
 		};
 		uint8 PacketBits_AsyncSetupQueue = 0;
 	};

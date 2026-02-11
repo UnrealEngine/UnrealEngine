@@ -33,22 +33,22 @@ extern int32 GRDGDebugDisableTransientResources;
 extern int32 GRDGTransitionLog;
 extern int32 GRDGImmediateMode;
 extern int32 GRDGOverlapUAVs;
-extern bool  GRDGAllowRHIAccess;
-extern bool  GRDGAllowRHIAccessAsync;
+extern std::atomic<bool> GRDGAllowRHIAccess;
+extern std::atomic<bool> GRDGAllowRHIAccessAsync;
 
 class FRDGAllowRHIAccessScope
 {
 public:
 	FRDGAllowRHIAccessScope()
 	{
-		check(!GRDGAllowRHIAccess);
-		GRDGAllowRHIAccess = true;
+		check(!GRDGAllowRHIAccess.load(std::memory_order_relaxed));
+		GRDGAllowRHIAccess.store(true, std::memory_order_relaxed);
 	}
 
 	~FRDGAllowRHIAccessScope()
 	{
-		check(GRDGAllowRHIAccess);
-		GRDGAllowRHIAccess = false;
+		check(GRDGAllowRHIAccess.load(std::memory_order_relaxed));
+		GRDGAllowRHIAccess.store(false, std::memory_order_relaxed);
 	}
 };
 

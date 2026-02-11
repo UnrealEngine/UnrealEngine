@@ -626,10 +626,10 @@ FRDGBuilder::FRDGBuilder(FRHICommandListImmediate& InRHICmdList, FRDGEventName I
 
 #if RDG_ENABLE_DEBUG
 	UserValidation.SetParallelExecuteEnabled(ParallelExecute.TaskMode != ERDGPassTaskMode::Inline);
-	if (GRDGAllowRHIAccessAsync != bParallelExecuteAllowedAsync)
+	if (GRDGAllowRHIAccessAsync.load(std::memory_order_relaxed) != bParallelExecuteAllowedAsync)
 	{
 		WaitForAsyncExecuteTask();
-		GRDGAllowRHIAccessAsync = bParallelExecuteAllowedAsync;
+		GRDGAllowRHIAccessAsync.store(bParallelExecuteAllowedAsync, std::memory_order_relaxed);
 	}
 #endif
 }
@@ -869,9 +869,9 @@ FRHIUniformBuffer* FRDGBuilder::ConvertToExternalUniformBuffer(FRDGUniformBuffer
 		if (!UniformBuffer->GetRHIUnchecked())
 		{
 			// It's safe to reset the access to false because validation won't allow this call during execution.
-			IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess = true);
+			IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess.store(true, std::memory_order_relaxed));
 			UniformBuffer->InitRHI();
-			IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess = false);
+			IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess.store(false, std::memory_order_relaxed));
 		}
 	}
 	return UniformBuffer->GetRHIUnchecked();
@@ -1788,7 +1788,7 @@ void FRDGBuilder::Execute()
 	UE::Tasks::FTask CreateViewsTask;
 
 	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateExecuteBegin());
-	IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess = true);
+	IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess.store(true, std::memory_order_relaxed));
 
 	FCollectResourceContext CollectResourceContext;
 
@@ -2025,7 +2025,7 @@ void FRDGBuilder::Execute()
 	EndFlushResourcesRHI();
 	WaitForParallelSetupTasks(ERDGSetupTaskWaitPoint::Execute);
 
-	IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess = ParallelExecute.IsEnabled());
+	IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess.store(ParallelExecute.IsEnabled(), std::memory_order_relaxed));
 	IF_RDG_ENABLE_TRACE(Trace.OutputGraphBegin());
 
 	bCompiling = false;
@@ -2210,7 +2210,7 @@ void FRDGBuilder::Execute()
 	IF_RDG_ENABLE_TRACE(Trace.OutputGraphEnd(*this));
 
 	IF_RDG_ENABLE_DEBUG(UserValidation.ValidateExecuteEnd());
-	IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess = false);
+	IF_RDG_ENABLE_DEBUG(GRDGAllowRHIAccess.store(false, std::memory_order_relaxed));
 
 #if RDG_STATS
 	GRDGStatBufferCount += Buffers.Num();

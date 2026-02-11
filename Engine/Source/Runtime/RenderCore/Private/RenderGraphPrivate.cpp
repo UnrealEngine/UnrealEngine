@@ -203,8 +203,8 @@ uint8 GetClobberStencil()
 	return 123;
 }
 
-bool GRDGAllowRHIAccess = false;
-bool GRDGAllowRHIAccessAsync = false;
+std::atomic<bool> GRDGAllowRHIAccess{false};
+std::atomic<bool> GRDGAllowRHIAccessAsync{false};
 
 #endif
 
