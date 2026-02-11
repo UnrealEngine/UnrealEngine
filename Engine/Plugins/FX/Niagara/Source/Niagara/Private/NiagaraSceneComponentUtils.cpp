@@ -56,16 +56,6 @@ FNiagaraActorSceneComponentUtils::FNiagaraActorSceneComponentUtils(UNiagaraCompo
 {
 }
 
-UObject* FNiagaraActorSceneComponentUtils::GetOwner() const
-{
-	return WeakOwnerComponent.Get();
-}
-
-UClass* FNiagaraActorSceneComponentUtils::FindPropertyInterface(UObject* SourceObject, FName InterfaceFullPath) const
-{
-	return nullptr;
-}
-
 void FNiagaraActorSceneComponentUtils::ResolveStaticMesh(bool bRecurseParents, UObject*& OutComponent, UStaticMesh*& OutStaticMesh) const
 {
 	USceneComponent* OwnerComponent = WeakOwnerComponent.Get();

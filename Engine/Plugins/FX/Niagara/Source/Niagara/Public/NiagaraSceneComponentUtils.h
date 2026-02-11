@@ -21,11 +21,6 @@ class INiagaraSceneComponentUtils
 public:
 	virtual ~INiagaraSceneComponentUtils() = default;
 
-	// Gets the underlying owner object
-	virtual UObject* GetOwner() const = 0;
-	// Finds a property interface for the provided source object
-	virtual UClass* FindPropertyInterface(UObject* SourceObject, FName InterfaceFullPath) const = 0;
-
 	// Resolve the static mesh from what the interface's owner object
 	virtual void ResolveStaticMesh(bool bRecurseParents, UObject*& OutComponent, UStaticMesh*& OutStaticMesh) const = 0;
 	// Resolve the static mesh from the provided object which could be a static mesh / component / actor / entity / etc
@@ -49,9 +44,6 @@ class FNiagaraActorSceneComponentUtils final : public INiagaraSceneComponentUtil
 {
 public:
 	explicit FNiagaraActorSceneComponentUtils(UNiagaraComponent* OwnerComponent);
-
-	virtual UObject* GetOwner() const override;
-	virtual UClass* FindPropertyInterface(UObject* SourceObject, FName InterfaceFullPath) const override;
 
 	virtual void ResolveStaticMesh(bool bRecurseParents, UObject*& OutComponent, UStaticMesh*& OutStaticMesh) const override;
 	virtual void ResolveStaticMesh(UObject* ObjectFrom, bool bRecurseParents, UObject*& OutComponent, UStaticMesh*& OutStaticMesh) const override;
