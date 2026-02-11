@@ -211,7 +211,7 @@ private:
 	FTimespan CurrentTime;
 	/** How long a frame is. */
 	FTimespan FrameDuration;
-	/** Current frame index we are processinig. */
+	/** Current frame index we are processing. */
 	int32 CurrentFrameIndex = 0;
 
 	/** True if we are currently processing. */
@@ -220,5 +220,10 @@ private:
 	bool bIsCancelling = false;
 	/** True if we are using a player to read in the images. */
 	bool bUsePlayer = false;
-	
+
+	/**
+	 * Counter for the number of "async tasks" that are currently running.
+	 * This used by the main thread to protect against the widget being deleted while in use by the async tasks.
+	 */
+	std::atomic<int32> NumAsyncTasks = 0;
 };
