@@ -2,6 +2,8 @@
 
 #include "Config/TaggedAssetBrowserConfig.h"
 
+#include "UObject/StrongObjectPtrTemplates.h"
+
 TStrongObjectPtr<UTaggedAssetBrowserConfig> UTaggedAssetBrowserConfig::Instance = nullptr;
 
 UTaggedAssetBrowserConfig* UTaggedAssetBrowserConfig::Get()
@@ -22,6 +24,11 @@ void UTaggedAssetBrowserConfig::Shutdown()
 		Instance->SaveEditorConfig();
 		Instance.Reset();
 	}
+}
+
+bool UTaggedAssetBrowserConfig::HasInstance()
+{
+	return Instance.IsValid();
 }
 
 void UTaggedAssetBrowserConfig::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

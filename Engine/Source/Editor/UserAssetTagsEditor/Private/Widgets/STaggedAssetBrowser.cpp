@@ -115,7 +115,10 @@ STaggedAssetBrowser::STaggedAssetBrowser()
 STaggedAssetBrowser::~STaggedAssetBrowser()
 {
 	SaveSettings();
-	UTaggedAssetBrowserConfig::Get()->OnPropertyChanged().RemoveAll(this);
+	if (UTaggedAssetBrowserConfig::HasInstance())
+	{
+		UTaggedAssetBrowserConfig::Get()->OnPropertyChanged().RemoveAll(this);
+	}
 }
 
 TArray<UClass*> STaggedAssetBrowser::GetDisplayedAssetTypes() const

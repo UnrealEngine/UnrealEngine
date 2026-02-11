@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "EditorConfigBase.h"
 #include "TaggedAssetBrowserConfig.generated.h"
 
@@ -26,6 +25,7 @@ public:
 		
 	static UE_API UTaggedAssetBrowserConfig* Get();
 	static UE_API void Shutdown();
+	static UE_API bool HasInstance();
 	
 	FOnPropertyChanged& OnPropertyChanged() { return OnPropertyChangedDelegate; }
 	
