@@ -13,7 +13,6 @@ using EpicGames.Core;
 using EpicGames.Horde.Server;
 using EpicGames.OIDC;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace EpicGames.Horde.Tests;
@@ -122,7 +121,7 @@ public class HordeHttpAuthHandlerTests
 	}
 
 	[SuppressMessage("Reliability", "CA2000:Dispose objects before losing scope")]
-	private static (HttpClient client, FakeServerWithAuth server) CreateClientServer(FakeOidcTokenManager oidcTokenManager, HordeOptions? hordeOptions = null)
+	private (HttpClient client, FakeServerWithAuth server) CreateClientServer(FakeOidcTokenManager oidcTokenManager)
 	{
 		FakeServerWithAuth server = new(oidcTokenManager);
 		using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
@@ -131,11 +130,10 @@ public class HordeHttpAuthHandlerTests
 			builder.AddSimpleConsole(options => { options.SingleLine = true; });
 		});
 
-		ILogger<HordeHttpAuthHandlerState> logger = loggerFactory.CreateLogger<HordeHttpAuthHandlerState>();
-		OptionsWrapper<HordeOptions> options = new(hordeOptions ?? new HordeOptions());
-		InMemoryTokenStore inMemoryTokenStore = new();
-		HordeHttpAuthHandlerState state = new HordeHttpAuthHandlerState(server, new Uri("http://fake-server"), options, logger, inMemoryTokenStore, oidcTokenManager);
-		HordeHttpAuthHandler authHandler = new HordeHttpAuthHandler(server, state, options);
+		ILogger<OidcAuthState> logger = loggerFactory.CreateLogger<OidcAuthState>();
+		IOidcAuthStateConfig oidcAuthStateConfig = new OidcAuthStateConfig("Horde");
+		OidcAuthState state = new OidcAuthState(oidcTokenManager, new NullStaticAccessTokenProvider(), _clock, oidcAuthStateConfig, logger);
+		HttpOidcAuthHandler authHandler = new HttpOidcAuthHandler(server, state, new HttpOidcAuthHandlerConfig("Horde-AllowInteractiveLogin"));
 
 		authHandler.InnerHandler = server;
 		HttpClient client = new(authHandler);

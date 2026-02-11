@@ -326,7 +326,7 @@ namespace UnrealGameSync
 				}
 			}
 
-			OidcTokenInfo tokenInfo;
+			IOidcTokenInfo tokenInfo;
 			try
 			{
 				tokenInfo = await _tokenManager!.GetAccessToken(_providerName!, CancellationToken.None);

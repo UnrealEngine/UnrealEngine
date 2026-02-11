@@ -127,7 +127,7 @@ namespace EpicGames.ProjectStore
 			bool allowInteractiveLogin = !unattended || _options.Value.AllowAuthPrompt;
 			try
 			{
-				OidcTokenInfo tokenInfo = await tokenManager.GetAccessToken(authConfig.DefaultProvider);
+				IOidcTokenInfo tokenInfo = await tokenManager.GetAccessToken(authConfig.DefaultProvider);
 
 				return tokenInfo.AccessToken;
 			}
@@ -138,7 +138,7 @@ namespace EpicGames.ProjectStore
 					throw;
 				}
 
-				OidcTokenInfo tokenInfo = await tokenManager.LoginAsync(authConfig.DefaultProvider);
+				IOidcTokenInfo tokenInfo = await tokenManager.LoginAsync(authConfig.DefaultProvider);
 
 				return tokenInfo.AccessToken;
 			}

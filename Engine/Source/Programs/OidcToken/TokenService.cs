@@ -119,15 +119,15 @@ namespace OidcToken
 			{
 				case TokenServiceOptions.TokenServiceMode.Query:
 				{
-					await OutputStatus(providerName, TokenManager.GetStatusForProvider(providerName));
+					await OutputStatus(providerName, await TokenManager.GetStatusForProvider(providerName));
 					break;
 				}
 				case TokenServiceOptions.TokenServiceMode.GetToken:
 				{
-					OidcStatus status = TokenManager.GetStatusForProvider(providerName);
+					OidcStatus status = await TokenManager.GetStatusForProvider(providerName);
 					Logger.LogInformation("Determined status of provider {ProviderName} was {Status}", providerName, status);
 
-					OidcTokenInfo? tokenInfo;
+					IOidcTokenInfo? tokenInfo;
 					if (status == OidcStatus.NotLoggedIn && !Settings.CurrentValue.Unattended)
 					{
 						Logger.LogInformation("Logging in to provider {ProviderName}", providerName);
@@ -240,7 +240,7 @@ namespace OidcToken
 			{
 				// verify that the refresh token is valid and actually able to generate a access token
 				await TokenManager.GetAccessToken(service);
-				OidcStatus refreshedStatus = TokenManager.GetStatusForProvider(service);
+				OidcStatus refreshedStatus = await TokenManager.GetStatusForProvider(service);
 				Logger.LogInformation("Determined status of provider {ProviderName} was {Status}", service, refreshedStatus);
 			}
 

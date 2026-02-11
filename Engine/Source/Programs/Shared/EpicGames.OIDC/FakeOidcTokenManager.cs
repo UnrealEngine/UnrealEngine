@@ -49,7 +49,7 @@ public class FakeOidcTokenManager : IOidcTokenManager
 	}
 
 	/// <inheritdoc/>
-	public Task<OidcTokenInfo> LoginAsync(string providerIdentifier, CancellationToken cancellationToken = default)
+	public Task<IOidcTokenInfo> LoginAsync(string providerIdentifier, CancellationToken cancellationToken = default)
 	{
 		RefreshToken = "fakeRefreshToken-" + _refreshCounter++;
 		RefreshAccessToken();
@@ -57,38 +57,38 @@ public class FakeOidcTokenManager : IOidcTokenManager
 	}
 
 	/// <inheritdoc/>
-	public Task<OidcTokenInfo> GetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default)
+	public Task<IOidcTokenInfo> GetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default)
 	{
 		throw new NotImplementedException("Method not in use");
 	}
 
 	/// <inheritdoc/>
-	public Task<OidcTokenInfo?> TryGetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default)
+	public Task<IOidcTokenInfo?> TryGetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default)
 	{
 		if (String.IsNullOrEmpty(RefreshToken))
 		{
 			throw new NotLoggedInException();
 		}
 
-		OidcTokenInfo tokenInfo = GetOidcTokenInfo();
+		IOidcTokenInfo tokenInfo = GetOidcTokenInfo();
 
 		// Ensure token is valid at least for another two minutes
 		if (tokenInfo.IsValid(_utcNow().AddMinutes(-2)))
 		{
-			return Task.FromResult<OidcTokenInfo?>(tokenInfo);
+			return Task.FromResult<IOidcTokenInfo?>(tokenInfo);
 		}
 
 		// Access token not valid, simulate a refresh with provider
 		RefreshAccessToken();
 
 		// Assume the updated access token is valid
-		return Task.FromResult<OidcTokenInfo?>(GetOidcTokenInfo());
+		return Task.FromResult<IOidcTokenInfo?>(GetOidcTokenInfo());
 	}
 
 	/// <inheritdoc/>
-	public OidcStatus GetStatusForProvider(string providerIdentifier)
+	public Task<OidcStatus> GetStatusForProvider(string providerIdentifier, CancellationToken cancellationToken)
 	{
-		return OidcTokenClient.GetStatus(RefreshToken, AccessToken, AccessTokenExpiry);
+		return Task.FromResult(OidcTokenClient.GetStatus(RefreshToken, AccessToken, AccessTokenExpiry));
 	}
 
 	/// <summary>
@@ -133,7 +133,7 @@ public class FakeOidcTokenManager : IOidcTokenManager
 		AccessToken = $"{AccessTokenPrefix}-{_accessCounter++}-{AccessTokenExpiry.ToUnixTimeMilliseconds()}-{AccessTokenExpiry.ToString()}";
 	}
 
-	private OidcTokenInfo GetOidcTokenInfo()
+	private IOidcTokenInfo GetOidcTokenInfo()
 	{
 		return new OidcTokenInfo { RefreshToken = RefreshToken, AccessToken = AccessToken, TokenExpiry = AccessTokenExpiry };
 	}

@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde.Artifacts;
+using EpicGames.Horde.Auth;
 using EpicGames.Horde.Compute;
 using EpicGames.Horde.Compute.Clients;
 using EpicGames.Horde.Logs;
@@ -19,6 +20,7 @@ using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Backends;
 using EpicGames.Horde.Storage.Bundles;
 using EpicGames.Horde.Tools;
+using EpicGames.OIDC;
 using Grpc.Core;
 using Grpc.Net.Client;
 using Grpc.Net.Client.Configuration;
@@ -324,8 +326,13 @@ namespace EpicGames.Horde
 	/// </summary>
 	class HordeClientWithDynamicCredentials : HordeClient
 	{
-		readonly HordeHttpAuthHandlerState _authHandlerState;
+		private const string AllowInteractiveLoginHeaderKey = "Horde-AllowInteractiveLogin";
+		private static readonly HttpRequestOptionsKey<bool> s_allowInteractiveLogin = new(AllowInteractiveLoginHeaderKey);
+
+		readonly OidcAuthState _authHandlerState;
 		readonly IHordeHttpMessageHandler _baseHttpMessageHandler;
+		private readonly ITokenStore _tokenStore;
+		private readonly HordeAuthConfigProvider _hordeAuthConfigProvider;
 
 		[SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Lifetime is managed by caller")]
 		readonly HttpMessageHandler _authHttpMessageHandler;
@@ -338,8 +345,15 @@ namespace EpicGames.Horde
 		{
 			_baseHttpMessageHandler = baseHttpMessageHandler;
 
-			_authHandlerState = new HordeHttpAuthHandlerState(_baseHttpMessageHandler.Instance, serverUrl, hordeOptions, loggerFactory.CreateLogger<HordeHttpAuthHandlerState>());
-			_authHttpMessageHandler = new HordeHttpAuthHandler(_baseHttpMessageHandler.Instance, _authHandlerState, hordeOptions);
+			_tokenStore = TokenStoreFactory.CreateTokenStore();
+			_hordeAuthConfigProvider =
+				new HordeAuthConfigProvider(_baseHttpMessageHandler.Instance, serverUrl, loggerFactory.CreateLogger<HordeAuthConfigProvider>());
+			IOidcTokenManager oidcTokenManager = new HordeOidcTokenManager(_hordeAuthConfigProvider, _tokenStore);
+			IStaticAccessTokenProvider staticAccessTokenProvider = new HordeStaticAccessTokenProvider(hordeOptions);
+			HttpOidcAuthHandlerConfig httpOidcAuthHandlerConfig = HordeOptionsToIHttpOidcAuthHandlerConfig(hordeOptions.Value);
+			IClock clock = new DefaultClock();
+			_authHandlerState = new OidcAuthState(oidcTokenManager, staticAccessTokenProvider, clock, _hordeAuthConfigProvider, loggerFactory.CreateLogger<OidcAuthState>());
+			_authHttpMessageHandler = new HttpOidcAuthHandler(_baseHttpMessageHandler.Instance, _authHandlerState, httpOidcAuthHandlerConfig);
 
 			_authHandlerState.OnStateChanged += NotifyAuthStateChanged;
 		}
@@ -350,6 +364,8 @@ namespace EpicGames.Horde
 			_authHandlerState.OnStateChanged -= NotifyAuthStateChanged;
 
 			await _authHandlerState.DisposeAsync();
+			_hordeAuthConfigProvider.Dispose();
+			_tokenStore.Dispose();
 			await base.DisposeAsync();
 		}
 
@@ -363,7 +379,7 @@ namespace EpicGames.Horde
 			using (HttpClient httpClient = CreateAuthenticatedHttpClient())
 			{
 				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, "api/v1/dashboard/challenge");
-				request.Options.Set(HordeHttpAuthHandler.AllowInteractiveLogin, allowLogin);
+				request.Options.Set(s_allowInteractiveLogin, allowLogin);
 
 				using HttpResponseMessage response = await httpClient.SendAsync(request, cancellationToken);
 				return response.IsSuccessStatusCode;
@@ -375,7 +391,7 @@ namespace EpicGames.Horde
 		{
 			try
 			{
-				return _authHandlerState.IsLoggedIn();
+				return _authHandlerState.IsLoggedIn;
 			}
 			catch
 			{
@@ -402,6 +418,9 @@ namespace EpicGames.Horde
 			httpClient.BaseAddress = ServerUrl;
 			return httpClient;
 		}
+
+		private static HttpOidcAuthHandlerConfig HordeOptionsToIHttpOidcAuthHandlerConfig(HordeOptions options) =>
+			new HttpOidcAuthHandlerConfig(AllowInteractiveLoginHeaderKey, options.AllowAuthPrompt);
 	}
 
 	/// <summary>

@@ -819,7 +819,7 @@ namespace EpicGames.ProjectStore
 		/// <param name="ns">The Unreal Cloud namespace to search.</param>
 		/// <param name="accessTokenInfo"></param>
 		/// <param name="runApp">A delegate used to run command-line apps.</param>
-		public UnrealCloudDDCBuildIndex(string host, string ns, OidcTokenInfo accessTokenInfo, RunAppDelegate runApp)
+		public UnrealCloudDDCBuildIndex(string host, string ns, IOidcTokenInfo accessTokenInfo, RunAppDelegate runApp)
 			: base(runApp)
 		{
 			_host = host;
@@ -852,7 +852,7 @@ namespace EpicGames.ProjectStore
 
 				try
 				{
-					OidcTokenInfo tokenInfo = await tokenManager.GetAccessToken(authConfig.DefaultProvider);
+					IOidcTokenInfo tokenInfo = await tokenManager.GetAccessToken(authConfig.DefaultProvider);
 					return new UnrealCloudDDCBuildIndex(host, ns, tokenInfo, runApp);
 				}
 				catch (NotLoggedInException)
@@ -862,7 +862,7 @@ namespace EpicGames.ProjectStore
 						throw;
 					}
 
-					OidcTokenInfo tokenInfo = await tokenManager.LoginAsync(authConfig.DefaultProvider);
+					IOidcTokenInfo tokenInfo = await tokenManager.LoginAsync(authConfig.DefaultProvider);
 					return new UnrealCloudDDCBuildIndex(host, ns, tokenInfo, runApp);
 				}
 			}

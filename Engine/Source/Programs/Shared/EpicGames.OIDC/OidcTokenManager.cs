@@ -27,13 +27,13 @@ namespace EpicGames.OIDC
 {
 	public interface IOidcTokenManager
 	{
-		public Task<OidcTokenInfo> LoginAsync(string providerIdentifier, CancellationToken cancellationToken = default);
+		public Task<IOidcTokenInfo> LoginAsync(string providerIdentifier, CancellationToken cancellationToken = default);
 
-		public Task<OidcTokenInfo> GetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default);
+		public Task<IOidcTokenInfo> GetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default);
 
-		public Task<OidcTokenInfo?> TryGetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default);
+		public Task<IOidcTokenInfo?> TryGetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default);
 
-		public OidcStatus GetStatusForProvider(string providerIdentifier);
+		public Task<OidcStatus> GetStatusForProvider(string providerIdentifier, CancellationToken cancellationToken = default);
 	}
 
 	public class OidcTokenManager : IOidcTokenManager
@@ -139,27 +139,27 @@ namespace EpicGames.OIDC
 		}
 
 		/// <inheritdoc/>
-		public Task<OidcTokenInfo> LoginAsync(string providerIdentifier, CancellationToken cancellationToken = default)
+		public Task<IOidcTokenInfo> LoginAsync(string providerIdentifier, CancellationToken cancellationToken = default)
 		{
 			return _tokenClients[providerIdentifier].LoginAsync(cancellationToken);
 		}
 
 		/// <inheritdoc/>
-		public Task<OidcTokenInfo> GetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default)
+		public Task<IOidcTokenInfo> GetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default)
 		{
 			return _tokenClients[providerIdentifier].GetAccessTokenAsync(cancellationToken);
 		}
 
 		/// <inheritdoc/>
-		public Task<OidcTokenInfo?> TryGetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default)
+		public Task<IOidcTokenInfo?> TryGetAccessToken(string providerIdentifier, CancellationToken cancellationToken = default)
 		{
 			return _tokenClients[providerIdentifier].TryGetAccessTokenAsync(cancellationToken);
 		}
 
 		/// <inheritdoc/>
-		public OidcStatus GetStatusForProvider(string providerIdentifier)
+		public Task<OidcStatus> GetStatusForProvider(string providerIdentifier, CancellationToken cancellationToken = default)
 		{
-			return _tokenClients[providerIdentifier].GetStatus();
+			return Task.FromResult(_tokenClients[providerIdentifier].GetStatus());
 		}
 	}
 
@@ -192,33 +192,6 @@ namespace EpicGames.OIDC
 		/// Access token has not been generated or has expired, and needs refreshing 
 		/// </summary>
 		TokenRefreshRequired
-	}
-
-	public class OidcTokenInfo
-	{
-		public string? RefreshToken { get; set; }
-		public string? AccessToken { get; set; }
-
-		/// <summary>
-		/// When access token expires
-		/// </summary>
-		public DateTimeOffset TokenExpiry { get; set; }
-
-		public bool IsValid(DateTimeOffset currentTime)
-		{
-			if (String.IsNullOrEmpty(RefreshToken) || String.IsNullOrEmpty(AccessToken))
-			{
-				return false;
-			}
-
-			// An expiry of MinValue means it has no expiration time
-			if (TokenExpiry == DateTimeOffset.MinValue)
-			{
-				return true;
-			}
-
-			return currentTime <= TokenExpiry;
-		}
 	}
 
 	/// <summary>
@@ -482,9 +455,9 @@ namespace EpicGames.OIDC
 			return options;
 		}
 
-		public async Task<OidcTokenInfo> LoginAsync(CancellationToken cancellationToken)
+		public async Task<IOidcTokenInfo> LoginAsync(CancellationToken cancellationToken)
 		{
-			OidcTokenInfo tokenInfo = await DoLoginAsync(cancellationToken);
+			IOidcTokenInfo tokenInfo = await DoLoginAsync(cancellationToken);
 
 			if (String.IsNullOrEmpty(tokenInfo.RefreshToken))
 			{
@@ -504,7 +477,7 @@ namespace EpicGames.OIDC
 			return tokenInfo;
 		}
 
-		public virtual async Task<OidcTokenInfo> DoLoginAsync(CancellationToken cancellationToken)
+		public virtual async Task<IOidcTokenInfo> DoLoginAsync(CancellationToken cancellationToken)
 		{
 			// setup a local http server to listen for the result of the login
 			LoginResult? loginResult = null;
@@ -831,12 +804,12 @@ namespace EpicGames.OIDC
 			return disco;
 		}
 
-		public async Task<OidcTokenInfo> GetAccessTokenAsync(CancellationToken cancellationToken)
+		public async Task<IOidcTokenInfo> GetAccessTokenAsync(CancellationToken cancellationToken)
 		{
 			return await TryGetAccessTokenAsync(cancellationToken) ?? throw new NotLoggedInException();
 		}
 
-		public async Task<OidcTokenInfo?> TryGetAccessTokenAsync(CancellationToken cancellationToken)
+		public async Task<IOidcTokenInfo?> TryGetAccessTokenAsync(CancellationToken cancellationToken)
 		{
 			if (String.IsNullOrEmpty(_refreshToken))
 			{
