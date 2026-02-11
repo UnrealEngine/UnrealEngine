@@ -1081,7 +1081,7 @@ namespace Nanite
 	{
 		for (auto& PageInfo : InUninstalledPages)
 		{
-			if (PendingInstalledPages.Contains(PageInfo))
+			if (PendingInstalledPages.Remove(PageInfo) > 0)
 			{
 				continue;
 			}
