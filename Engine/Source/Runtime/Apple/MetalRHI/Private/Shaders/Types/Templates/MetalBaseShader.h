@@ -398,7 +398,6 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(TArrayView<const uint8
 				UE_LOG(LogRHI, Warning, TEXT("Created shader with warnings: %s"), *NSStringToFString(Error->description()));
 			}
 
-			CompileOptions->release();
 			GlslCodeNSString = NewShaderString;
 			GlslCodeNSString->retain();
 		}
