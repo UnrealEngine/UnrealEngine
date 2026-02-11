@@ -265,17 +265,17 @@ UObject* UInterchangeSceneImportAsset::GetSceneObject(const FString& PackageName
 	return nullptr;
 }
 
-const UInterchangeFactoryBaseNode* UInterchangeSceneImportAsset::GetFactoryNode(const FString& PackageName, const FString& AssetName, const FString& SubPathString) const
+const UInterchangeFactoryBaseNode* UInterchangeSceneImportAsset::GetFactoryNodeFromPath(const FString& PackageName, const FString& AssetName, const FString& SubPathString) const
 {
 #if WITH_EDITORONLY_DATA
 	const FSoftObjectPath ObjectPath(FTopLevelAssetPath(FName(PackageName), FName(AssetName)), SubPathString);
-	return GetFactoryNode(ObjectPath);
+	return GetFactoryNodeFromPath(ObjectPath);
 #else
 	return nullptr;
 #endif
 }
 
-const UInterchangeFactoryBaseNode* UInterchangeSceneImportAsset::GetFactoryNode(const FSoftObjectPath& SoftObjectPath) const
+const UInterchangeFactoryBaseNode* UInterchangeSceneImportAsset::GetFactoryNodeFromPath(const FSoftObjectPath& SoftObjectPath) const
 {
 #if WITH_EDITORONLY_DATA
 	if (!ensure(AssetImportData))
@@ -298,7 +298,7 @@ const UInterchangeFactoryBaseNode* UInterchangeSceneImportAsset::GetFactoryNode(
 			if (SceneObjectSubPathString.Contains(SoftObjectPathSubPathString)
 				&& FActorSpawnUtils::GetBaseName(*SceneObjectSubPathString) == ObjectSubPathBaseName)
 			{
-				return Cast<UInterchangeFactoryBaseNode>(AssetImportData->GetStoredNode(SceneObjectPair.Value));
+				return AssetImportData->GetStoredFactoryNode(SceneObjectPair.Value);
 			}
 		}
 	}
@@ -306,6 +306,21 @@ const UInterchangeFactoryBaseNode* UInterchangeSceneImportAsset::GetFactoryNode(
 
 	return nullptr;
 }
+
+const UInterchangeFactoryBaseNode* UInterchangeSceneImportAsset::GetFactoryNodeFromUniqueID(const FString& InNodeUniqueId) const
+{
+#if WITH_EDITORONLY_DATA
+	if (!ensure(AssetImportData))
+	{
+		return nullptr;
+	}
+
+	return AssetImportData->GetStoredFactoryNode(InNodeUniqueId);
+#else
+	return nullptr;
+#endif
+}
+
 TArray<const UInterchangeFactoryBaseNode*> UInterchangeSceneImportAsset::GetFactoryNodesOfClass(const UClass* Class) const
 {
 #if WITH_EDITORONLY_DATA

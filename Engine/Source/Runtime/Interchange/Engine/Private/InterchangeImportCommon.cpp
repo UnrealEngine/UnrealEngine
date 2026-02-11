@@ -425,7 +425,7 @@ namespace UE::Interchange
 #if WITH_EDITORONLY_DATA
 		if (UInterchangeSceneImportAsset* SceneImportAsset = Cast<UInterchangeSceneImportAsset>(ObjectToReimport))
 		{
-			return SceneImportAsset->GetFactoryNode(PackageName, AssetName, SubPathString);
+			return SceneImportAsset->GetFactoryNodeFromPath(PackageName, AssetName, SubPathString);
 		}
 #endif
 

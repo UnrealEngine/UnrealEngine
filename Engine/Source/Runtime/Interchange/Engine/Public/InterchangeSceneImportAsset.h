@@ -66,6 +66,18 @@ public:
 	 */
 	UE_API UObject* GetSceneObject(const FString& PackageName, const FString& AssetName, const FString& SubPathString = FString()) const;
 
+	UE_DEPRECATED(5.8, "This function is deprecated. Use the GetFactoryNodeFromPath() instead.")
+	const UInterchangeFactoryBaseNode* GetFactoryNode(const FString& PackageName, const FString& AssetName, const FString& SubPathString = FString()) const
+	{
+		return GetFactoryNodeFromPath(PackageName, AssetName, SubPathString);
+	}
+
+	UE_DEPRECATED(5.8, "This function is deprecated. Use the GetFactoryNodeFromPath() instead.")
+	const UInterchangeFactoryBaseNode* GetFactoryNode(const FSoftObjectPath& ObjectPath) const
+	{
+		return GetFactoryNodeFromPath(ObjectPath);
+	}
+
 	/**
 	 * Returns the factory node associated with the asset which path is '//PackageName.AssetName[:SubPathString]'.
 	 * Returns nullptr if the asset which path is '//PackageName.AssetName[:SubPathString]' was not part of
@@ -74,15 +86,22 @@ public:
 	 * @param AssetName: Asset name of the actual object to reimport
 	 * @param SubPathString: Optional subobject name
 	 */
-	UE_API const UInterchangeFactoryBaseNode* GetFactoryNode(const FString& PackageName, const FString& AssetName, const FString& SubPathString = FString()) const;
+	UE_API const UInterchangeFactoryBaseNode* GetFactoryNodeFromPath(const FString& PackageName, const FString& AssetName, const FString& SubPathString = FString()) const;
+	
+	UE_API const UInterchangeFactoryBaseNode* GetFactoryNodeFromPath(const FSoftObjectPath& ObjectPath) const;
+
+	/**
+	 * Returns the factory node associated with a Node UID.
+	 * @param InNodeUniqueId: Unique ID of the Node
+	 * @return Factory Node if available or nullptr. 
+	 */
+	UE_API const UInterchangeFactoryBaseNode* GetFactoryNodeFromUniqueID(const FString& InNodeUniqueId) const;
 
 	/**
 	 * Returns the array of factory nodes corresponding to the given class.
 	 * @param Class: Class to be looked for
 	 */
 	UE_API TArray<const UInterchangeFactoryBaseNode*> GetFactoryNodesOfClass(const UClass* Class) const;
-
-	UE_API const UInterchangeFactoryBaseNode* GetFactoryNode(const FSoftObjectPath& ObjectPath) const;
 
 	UE_API void GetSceneSoftObjectPaths(TArray<FSoftObjectPath>& SoftObjectPaths) const;
 

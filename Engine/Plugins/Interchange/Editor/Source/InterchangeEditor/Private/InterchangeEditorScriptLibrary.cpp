@@ -178,7 +178,7 @@ namespace UE::InterchangeEditorScriptLibrary::Private
 				}
 			}
 
-			return SceneImportAsset->GetFactoryNode((UObject*)(ActorToReset));
+			return SceneImportAsset->GetFactoryNodeFromPath(FSoftObjectPath(ActorToReset));
 		}
 
 		void SetWorldAssetForLevelInstanceActor(ALevelInstance* LevelInstanceActor, UWorld* ReferencedWorld)
