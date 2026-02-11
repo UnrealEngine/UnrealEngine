@@ -117,10 +117,10 @@ private:
 	void RegisterDefaultShaderProfile();
 
 	/** Resolves all the registered shader profiles to its type pointers */
-	void ResolveShaderProfiles();
+	void ResolveShaderProfiles(bool bInLogWarnings);
 
 	/** Resolves a single shader profile to its type pointers */
-	void ResolveShaderProfile(const FAvaShaderProfile& InShaderProfile, TMap<FName, FHashedName>& InOutHashedNames);
+	void ResolveShaderProfile(const FAvaShaderProfile& InShaderProfile, TMap<FName, FHashedName>& InOutHashedNames, bool bInLogWarnings);
 
 	/** Profile to use in realtime (e.g. when playing levels) */
 	UPROPERTY(Config, EditAnywhere, Category="Material Cache")
