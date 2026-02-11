@@ -6,6 +6,7 @@
 
 #include "MetalViewport.h"
 #include "Apple/ScopeAutoreleasePool.h"
+#include "RHIUtilities.h"
 #include "MetalDynamicRHI.h"
 #include "MetalRHIPrivate.h"
 #include "MetalCommandBuffer.h"
