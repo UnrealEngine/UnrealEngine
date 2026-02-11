@@ -220,6 +220,7 @@ namespace HordeServer.Jobs.TestData
 							await _notificationService.NotifyTestHealthReportAsync(report, workflowConfig.ReportChannel, userIds, cancellationToken);
 							// Update notification date or remove it if healthy
 							await _testData.UpdateTestHealthReportNotificationDateAsync(report.Id, !report.IsHealthy, cancellationToken);
+							auditLog.LogInformation("Reported state {State} to Workflow notification [{Stream}: {Workflow}] channel", report.State, streamId, workflowConfig.Id);
 						}
 					}
 				}
