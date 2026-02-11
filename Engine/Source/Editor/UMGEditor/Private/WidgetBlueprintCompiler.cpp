@@ -857,6 +857,54 @@ void FWidgetBlueprintCompilerContext::FixAbandonedWidgetTree(UWidgetBlueprint* W
 	}
 }
 
+void FWidgetBlueprintCompilerContext::UpdateGeneratedClassWidgetTree(UWidgetBlueprint* WidgetBP, UWidgetBlueprintGeneratedClass* BPGClass, UWidgetTree* OldWidgetTree)
+{
+	FixAbandonedWidgetTree(WidgetBP);
+
+	{
+		TGuardValue<uint32> DisableInitializeFromWidgetTree(UUserWidget::GetInitializingFromWidgetTree(), 0);
+
+		// Need to clear archetype flag before duplication as we check during dup to see if we should postload
+		EObjectFlags PreviousFlags = WidgetBP->WidgetTree->GetFlags();
+		WidgetBP->WidgetTree->ClearFlags(RF_ArchetypeObject);
+
+		TMap<UObject*, UObject*> DupObjectsMap;
+		FObjectDuplicationParameters DupParams(WidgetBP->WidgetTree, BPGClass);
+		DupParams.DestName = DupParams.SourceObject->GetFName();
+		DupParams.FlagMask = RF_AllFlags & ~RF_DefaultSubObject;
+		DupParams.PortFlags |= PPF_DuplicateVerbatim; // Skip resetting text IDs
+
+		// if we are recompiling the BP on load, skip post load and defer it to the loading process
+		FUObjectSerializeContext* LinkerLoadingContext = nullptr;
+		if (WidgetBP->bIsRegeneratingOnLoad)
+		{
+			FLinkerLoad* Linker = WidgetBP->GetLinker();
+			LinkerLoadingContext = Linker ? FUObjectThreadContext::Get().GetSerializeContext() : nullptr;
+			DupParams.bSkipPostLoad = true;
+			DupParams.CreatedObjects = &DupObjectsMap;
+		}
+
+		UWidgetTree* NewWidgetTree = Cast<UWidgetTree>(StaticDuplicateObjectEx(DupParams));
+
+		// if we have anything in here after duplicate, then hook them in the loading process so they get post loaded
+		if (LinkerLoadingContext)
+		{
+			TArray<UObject*> DupObjects;
+			DupObjectsMap.GenerateValueArray(DupObjects);
+			LinkerLoadingContext->AddUniqueLoadedObjects(DupObjects);
+		}
+
+		BPGClass->SetWidgetTreeArchetype(NewWidgetTree);
+		if (OldWidgetTree)
+		{
+			FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(OldWidgetTree, NewWidgetTree);
+		}
+		OldWidgetTree = nullptr;
+
+		WidgetBP->WidgetTree->SetFlags(PreviousFlags);
+	}
+}
+
 void FWidgetBlueprintCompilerContext::FinishCompilingClass(UClass* Class)
 {
 	if (Class == nullptr)
@@ -887,52 +935,7 @@ void FWidgetBlueprintCompilerContext::FinishCompilingClass(UClass* Class)
 			UBlueprint::ForceLoadMembers(WidgetBP->WidgetTree, WidgetBP);
 		}
 
-		FixAbandonedWidgetTree(WidgetBP);
-
-		{
-			TGuardValue<uint32> DisableInitializeFromWidgetTree(UUserWidget::GetInitializingFromWidgetTree(), 0);
-
-			// Need to clear archetype flag before duplication as we check during dup to see if we should postload
-			EObjectFlags PreviousFlags = WidgetBP->WidgetTree->GetFlags();
-			WidgetBP->WidgetTree->ClearFlags(RF_ArchetypeObject);
-
-			TMap<UObject*, UObject*> DupObjectsMap;
-			FObjectDuplicationParameters DupParams(WidgetBP->WidgetTree, BPGClass);
-			DupParams.DestName = DupParams.SourceObject->GetFName();
-			DupParams.FlagMask = RF_AllFlags & ~RF_DefaultSubObject;
-			DupParams.PortFlags |= PPF_DuplicateVerbatim; // Skip resetting text IDs
-
-			// if we are recompiling the BP on load, skip post load and defer it to the loading process
-			FUObjectSerializeContext* LinkerLoadingContext = nullptr;
-			if (WidgetBP->bIsRegeneratingOnLoad)
-			{
-				FLinkerLoad* Linker = WidgetBP->GetLinker();
-				LinkerLoadingContext = Linker ? FUObjectThreadContext::Get().GetSerializeContext() : nullptr;
-				DupParams.bSkipPostLoad = true;
-				DupParams.CreatedObjects = &DupObjectsMap;
-			}
-
-			UWidgetTree* NewWidgetTree = Cast<UWidgetTree>(StaticDuplicateObjectEx(DupParams));
-
-			// if we have anything in here after duplicate, then hook them in the loading process so they get post loaded
-			if (LinkerLoadingContext)
-			{
-				TArray<UObject*> DupObjects;
-				DupObjectsMap.GenerateValueArray(DupObjects);
-				LinkerLoadingContext->AddUniqueLoadedObjects(DupObjects);
-			}
-
-			//WidgetBP->IsWidgetFreeFromCircularReferences();
-
-			BPGClass->SetWidgetTreeArchetype(NewWidgetTree);
-			if (OldWidgetTree)
-			{
-				FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(OldWidgetTree, NewWidgetTree);
-			}
-			OldWidgetTree = nullptr;
-
-			WidgetBP->WidgetTree->SetFlags(PreviousFlags);
-		}
+		UpdateGeneratedClassWidgetTree(WidgetBP,  BPGClass, OldWidgetTree);
 
 		{
 			TValueOrError<void, UWidget*> HasReference = WidgetBP->HasCircularReferences();

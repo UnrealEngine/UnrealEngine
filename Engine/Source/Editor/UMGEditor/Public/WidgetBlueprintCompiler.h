@@ -143,8 +143,11 @@ public:
 		FWidgetBlueprintCompilerContext& Context;
 	};
 
+	/** Duplicate the widget tree of the passed widget blueprint and assign it as the widget tree of the passed generated class. */
+	UE_API void static UpdateGeneratedClassWidgetTree(UWidgetBlueprint* WidgetBP, UWidgetBlueprintGeneratedClass* BPGClass, UWidgetTree* OldWidgetTree);
+
 protected:
-	UE_API void FixAbandonedWidgetTree(UWidgetBlueprint* WidgetBP);
+	UE_API void static FixAbandonedWidgetTree(UWidgetBlueprint* WidgetBP);
 
 	UWidgetBlueprintGeneratedClass* NewWidgetBlueprintClass;
 
