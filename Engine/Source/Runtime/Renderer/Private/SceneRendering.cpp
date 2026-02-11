@@ -1829,7 +1829,7 @@ void FViewInfo::SetupUniformBufferParameters(
 
 	// Subsurface
 	{
-		ViewUniformShaderParameters.bSubsurfacePostprocessEnabled = IsSubsurfaceEnabled() ? 1.0f : 0.0f;
+		ViewUniformShaderParameters.bSubsurfacePostprocessEnabled = IsSubsurfaceEnabled(Family->EngineShowFlags) ? 1.0f : 0.0f;
 
 		// Subsurface shading model
 		{

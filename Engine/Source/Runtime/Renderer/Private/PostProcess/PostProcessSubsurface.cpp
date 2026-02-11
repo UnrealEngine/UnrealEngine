@@ -300,9 +300,9 @@ FSubsurfaceSRVInput GetSubsurfaceSRVInput(FRDGTextureSRVRef Texture, const FScre
 	return Input;
 }
 
-bool IsSubsurfaceEnabled()
+bool IsSubsurfaceEnabled(const FEngineShowFlags& EngineShowFlags)
 {
-	const bool bEnabled = CVarSubsurfaceScattering.GetValueOnAnyThread() != 0;
+	const bool bEnabled = CVarSubsurfaceScattering.GetValueOnAnyThread() != 0 && EngineShowFlags.Lighting;
 	const bool bHasScale = CVarSSSScale.GetValueOnAnyThread() > 0.0f;
 	return (bEnabled && bHasScale);
 }
@@ -310,7 +310,7 @@ bool IsSubsurfaceEnabled()
 bool IsSubsurfaceRequiredForView(const FViewInfo& View)
 {
 	const bool bSimpleDynamicLighting = IsForwardShadingEnabled(View.GetShaderPlatform());
-	const bool bSubsurfaceEnabled = IsSubsurfaceEnabled();
+	const bool bSubsurfaceEnabled = IsSubsurfaceEnabled(View.Family->EngineShowFlags);
 	const bool bViewHasSubsurfaceMaterials = ((View.ShadingModelMaskInView & GetUseSubsurfaceProfileShadingModelMask()) != 0);
 	return (bSubsurfaceEnabled && bViewHasSubsurfaceMaterials && !bSimpleDynamicLighting);
 }

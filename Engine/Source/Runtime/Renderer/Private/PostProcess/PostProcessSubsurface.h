@@ -6,7 +6,7 @@
 #include "OverridePassSequence.h"
 
 // Returns whether subsurface scattering is globally enabled.
-bool IsSubsurfaceEnabled();
+bool IsSubsurfaceEnabled(const FEngineShowFlags& EngineShowFlags);
 
 // Returns whether subsurface scattering is required for the provided view.
 bool IsSubsurfaceRequiredForView(const FViewInfo& View);
