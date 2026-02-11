@@ -3,8 +3,10 @@
 #include "EditorValidatorHelpers.h"
 
 #include "Algo/AllOf.h"
+#include "AnalyticsEventAttribute.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetDataToken.h"
+#include "EditorValidatorSubsystem.h"
 #include "Logging/MessageLog.h"
 #include "Containers/ArrayView.h"
 #include "Misc/DataValidation.h"
@@ -90,6 +92,33 @@ FText MakeTimestampedMessageLogPageTitle(const FText& BaseTitle, const FDateTime
 	static const FTextFormat TimestampedPageTitleFmt = NSLOCTEXT("DataValidation", "TimestampedPageTitleFmt", "[{0}]\t{1}");
 	return FText::Format(TimestampedPageTitleFmt, FText::AsDateTime(UtcTimestamp, EDateTimeStyle::Short, EDateTimeStyle::Default), BaseTitle);
 }
+
+void ValidationStatsToAnalyticEventData(const TMap<FTopLevelAssetPath, FValidatorStatistics>& ValidationStats, TArray<FAnalyticsEventAttribute>& OutEventAttributes)
+{
+	for (const TTuple<FTopLevelAssetPath, FValidatorStatistics>& ValidationStatsPair : ValidationStats)
+	{
+		// This matches the format used by FEditorTelemetry::RecordEvent_Cooking, where StatName is combined with each AttrName to form "{StatName}_{AttrName}"
+		// (see the below variant of ValidationStatsToAnalyticEventData)
+		const FString StatName = FString::Printf(TEXT("Validation_%s"), FNameBuilder(ValidationStatsPair.Key.GetAssetName()).ToString());
+		OutEventAttributes.Emplace(FString::Printf(TEXT("%s_TotalDurationSecs"), *StatName), ValidationStatsPair.Value.TotalDurationSeconds);
+		OutEventAttributes.Emplace(FString::Printf(TEXT("%s_AssetsValidated"), *StatName), ValidationStatsPair.Value.AssetsValidated);
+	}
+}
+
+#if ENABLE_COOK_STATS
+void ValidationStatsToAnalyticEventData(const TMap<FTopLevelAssetPath, FValidatorStatistics>& ValidationStats, FCookStatsManager::AddStatFuncRef AddStat)
+{
+	for (const TTuple<FTopLevelAssetPath, FValidatorStatistics>& ValidationStatsPair : ValidationStats)
+	{
+		// StatName is combined with each AttrName in FEditorTelemetry::RecordEvent_Cooking, to form "{StatName}_{AttrName}"
+		// (see the above variant of ValidationStatsToAnalyticEventData)
+		AddStat(
+			FString::Printf(TEXT("Validation_%s"), FNameBuilder(ValidationStatsPair.Key.GetAssetName()).ToString()),
+			FCookStatsManager::CreateKeyValueArray(TEXT("TotalDurationSecs"), ValidationStatsPair.Value.TotalDurationSeconds, TEXT("AssetsValidated"), ValidationStatsPair.Value.AssetsValidated)
+			);
+	}
+}
+#endif
 
 struct FLogMessageGathererImpl : public FOutputDevice
 {

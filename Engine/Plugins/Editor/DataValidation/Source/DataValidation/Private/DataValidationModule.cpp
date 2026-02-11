@@ -66,6 +66,9 @@ private:
 
 	void OnCookStarted(UE::Cook::ICookInfo& CookInfo);
 	void OnCookFinished(UE::Cook::ICookInfo& CookInfo);
+#if ENABLE_COOK_STATS
+	void LogCookStats(FCookStatsManager::AddStatFuncRef AddStat);
+#endif
 	EDataValidationResult OnValidateSourcePackageDuringCook(UPackage* Package, FDataValidationContext& ValidationContext);
 
 	// Adds Asset and any assets it depends on to the set DependentAssets
@@ -84,6 +87,9 @@ void FDataValidationModule::StartupModule()
 {	
 	UE::Cook::FDelegates::CookStarted.AddRaw(this, &FDataValidationModule::OnCookStarted);
 	UE::Cook::FDelegates::CookFinished.AddRaw(this, &FDataValidationModule::OnCookFinished);
+#if ENABLE_COOK_STATS
+	FCookStatsManager::CookStatsCallbacks.AddRaw(this, &FDataValidationModule::LogCookStats);
+#endif
 	UE::Cook::FDelegates::ValidateSourcePackage.BindRaw(this, &FDataValidationModule::OnValidateSourcePackageDuringCook);
 
 	if (!IsRunningCommandlet() && !IsRunningGame() && FSlateApplication::IsInitialized())
@@ -109,6 +115,9 @@ void FDataValidationModule::ShutdownModule()
 {
 	UE::Cook::FDelegates::CookStarted.RemoveAll(this);
 	UE::Cook::FDelegates::CookFinished.RemoveAll(this);
+#if ENABLE_COOK_STATS
+	FCookStatsManager::CookStatsCallbacks.RemoveAll(this);
+#endif
 	UE::Cook::FDelegates::ValidateSourcePackage.Unbind();
 
 	if (!IsRunningCommandlet() && !IsRunningGame() && !IsRunningDedicatedServer())
@@ -410,6 +419,8 @@ void FDataValidationModule::OnCookStarted(UE::Cook::ICookInfo& CookInfo)
 {
 	using namespace UE::Cook;
 
+	CookValidationStats.Reset();
+
 	if (EnumHasAnyFlags(CookInfo.GetCookValidationOptions(), ECookValidationOptions::RunAssetValidation))
 	{
 		// Log the enabled validators
@@ -444,14 +455,19 @@ void FDataValidationModule::OnCookFinished(UE::Cook::ICookInfo& CookInfo)
 			});
 
 		UE_LOG(LogContentValidation, Display, TEXT("Validation stats:"));
-		for (const TTuple<FTopLevelAssetPath, FValidatorStatistics> CookValidationStatsPair : CookValidationStats)
+		for (const TTuple<FTopLevelAssetPath, FValidatorStatistics>& CookValidationStatsPair : CookValidationStats)
 		{
 			UE_LOG(LogContentValidation, Display, TEXT("\t%s validated %d assets in %f seconds"), *CookValidationStatsPair.Key.ToString(), CookValidationStatsPair.Value.AssetsValidated, CookValidationStatsPair.Value.TotalDurationSeconds);
 		}
 	}
-
-	CookValidationStats.Reset();
 }
+
+#if ENABLE_COOK_STATS
+void FDataValidationModule::LogCookStats(FCookStatsManager::AddStatFuncRef AddStat)
+{
+	UE::DataValidation::ValidationStatsToAnalyticEventData(CookValidationStats, AddStat);
+}
+#endif
 
 EDataValidationResult FDataValidationModule::OnValidateSourcePackageDuringCook(UPackage* Package, FDataValidationContext& ValidationContext)
 {

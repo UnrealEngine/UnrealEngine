@@ -4,6 +4,7 @@
 
 #include "Containers/ContainersFwd.h"
 #include "Delegates/Delegate.h"
+#include "ProfilingDebugging/CookStats.h"
 #include "Templates/Tuple.h"
 #include "UObject/NameTypes.h"
 
@@ -11,10 +12,14 @@
 
 class FMessageLog;
 class FText;
-struct FAssetData;
 class FDataValidationContext;
 class FWildcardString;
 class UObject;
+
+struct FAnalyticsEventAttribute;
+struct FAssetData;
+struct FTopLevelAssetPath;
+struct FValidatorStatistics;
 
 namespace EMessageSeverity
 {
@@ -118,6 +123,11 @@ namespace UE::DataValidation
 	/** Prepend the given UTC timestamp (or UtcNow if none provided) to the given base title to provide a pseudo-unique title, eg) "[Timestamp] BaseTitle" */
 	UE_API FText MakeTimestampedMessageLogPageTitle(const FText& BaseTitle);
 	UE_API FText MakeTimestampedMessageLogPageTitle(const FText& BaseTitle, const FDateTime& UtcTimestamp);
+
+	UE_API void ValidationStatsToAnalyticEventData(const TMap<FTopLevelAssetPath, FValidatorStatistics>& ValidationStats, TArray<FAnalyticsEventAttribute>& OutEventAttributes);
+#if ENABLE_COOK_STATS
+	UE_API void ValidationStatsToAnalyticEventData(const TMap<FTopLevelAssetPath, FValidatorStatistics>& ValidationStats, FCookStatsManager::AddStatFuncRef AddStat);
+#endif
 }
 
 #undef UE_API
