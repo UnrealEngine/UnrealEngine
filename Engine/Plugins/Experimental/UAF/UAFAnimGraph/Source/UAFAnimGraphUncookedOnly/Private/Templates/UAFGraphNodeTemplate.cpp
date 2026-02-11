@@ -75,6 +75,10 @@ void UUAFGraphNodeTemplate::HandleAssetDropped_Implementation(UAnimNextControlle
 	Controller->CloseUndoBracket();
 }
 
+void UUAFGraphNodeTemplate::HandleVariableDropped_Implementation(UAnimNextController* Controller, URigVMUnitNode* Node, FAnimNextVariableReference Variable) const
+{
+}
+
 FRigVMNodeLayout UUAFGraphNodeTemplate::GetDefaultCategoryLayout() const
 {
 	FRigVMNodeLayout Layout;

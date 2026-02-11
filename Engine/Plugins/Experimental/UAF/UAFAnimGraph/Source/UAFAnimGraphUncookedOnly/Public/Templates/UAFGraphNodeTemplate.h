@@ -10,6 +10,7 @@
 #include "Textures/SlateIcon.h"
 #include "UAFGraphNodeTemplate.generated.h"
 
+struct FAnimNextParamType;
 struct FAnimNextTraitSharedData;
 class UAnimNextTraitStackUnitNode;
 class URigVMController;
@@ -118,6 +119,11 @@ public:
 	UE_API void HandleAssetDropped(UAnimNextController* Controller, URigVMUnitNode* Node, UObject* Asset) const;
 	UE_API virtual void HandleAssetDropped_Implementation(UAnimNextController* Controller, URigVMUnitNode* Node, UObject* Asset) const;
 
+	// Called in editor when a variable is drag/dropped. Called after ConfigureNewNode.
+	UFUNCTION(BlueprintNativeEvent, Category = "UAF|Template")
+	UE_API void HandleVariableDropped(UAnimNextController* Controller, URigVMUnitNode* Node, FAnimNextVariableReference Variable) const;
+	UE_API virtual void HandleVariableDropped_Implementation(UAnimNextController* Controller, URigVMUnitNode* Node, FAnimNextVariableReference Variable) const;
+	
 	// Called in editor when a pin default value is changed, e.g. to be used to reconfigure the nodes appearance
 	UFUNCTION(BlueprintNativeEvent, Category = "UAF|Template")
 	UE_API void HandlePinDefaultValueChanged(UAnimNextController* Controller, URigVMPin* Pin) const;
@@ -149,7 +155,13 @@ public:
 	{
 		return DragDropAssetTypes;
 	}
-
+	
+	// Get all the types of variable this template handles for drag-drop
+	TConstArrayView<FAnimNextParamType> GetDragDropVariableTypes() const
+	{
+		return DragDropVariableTypes;
+	}
+	
 	// Utility function used to create and configure a new node according to a template
 	UE_API URigVMUnitNode* CreateNewNode(UAnimNextController* Controller, const FVector2D& InLocation) const;
 
@@ -205,6 +217,10 @@ protected:
 	// Asset types that we handle for drag-drop
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, AssetRegistrySearchable, Category="Template")
 	TArray<TSubclassOf<UObject>> DragDropAssetTypes;
+
+	// Variable types that we handle for drag-drop
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, AssetRegistrySearchable, Category="Template")
+	TArray<FAnimNextParamType> DragDropVariableTypes;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Template")
 	FRigVMNodeLayout NodeLayout;

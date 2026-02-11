@@ -334,6 +334,13 @@ namespace UE::UAF::UncookedOnly::Private
 		for (int32 TraitIndex = 0; TraitIndex < InMapping.TraitEntries.Num(); ++TraitIndex)
 		{
 			const FTraitEntryMapping& Entry = InMapping.TraitEntries[TraitIndex];
+
+			const UScriptStruct* TraitStruct = Entry.Trait->GetTraitSharedDataStruct();
+			if (InSettings.bWarnAboutDeprecatedNodes && TraitStruct->HasMetaData(TEXT("Deprecated")))
+			{
+				InSettings.ASTSettings.Report(EMessageSeverity::Warning, InVMUnitNode, FText::Format(LOCTEXT("DeprecatedTraitWarning", "@@: The trait '{0}' is deprecated. Please remove or upgrade the trait."), TraitStruct->GetDisplayNameText()).ToString());
+			}
+
 			switch (Entry.Trait->GetTraitMode())
 			{
 			case ETraitMode::Base:

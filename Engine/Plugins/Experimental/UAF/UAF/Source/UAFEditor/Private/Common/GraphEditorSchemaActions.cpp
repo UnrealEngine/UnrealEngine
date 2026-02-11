@@ -18,6 +18,8 @@
 #include "AnimNextRigVMAssetEditorData.h"
 #include "UAFCompilationScope.h"
 #include "ScopedTransaction.h"
+#include "ToolMenus.h"
+#include "Common/UAFVariableDragDropContext.h"
 #include "Variables/AnimNextSharedVariables.h"
 #include "UObject/Class.h"
 
@@ -335,43 +337,63 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 
 	if (VariableAccessorChoice == EVariableAccessorChoice::Deferred)
 	{
-		FMenuBuilder MenuBuilder(true, nullptr);
-		const FText SectionText = FText::FromString(FString::Printf(TEXT("Variable %s"), *Name.ToString()));
-
-		MenuBuilder.BeginSection("VariableDropped", SectionText);
-
-		MenuBuilder.AddMenuEntry(
-			FText::FromString(FString::Printf(TEXT("Get %s"), *Name.ToString())),
-			FText::FromString(FString::Printf(TEXT("Adds a getter node for variable %s"), *Name.ToString())),
-			FSlateIcon(),
-			FUIAction(
-				FExecuteAction::CreateLambda([AddNodeLambda, ParentGraph, Location, Name = Name, SourceObjectPath = SourceObjectPath, TypeName = TypeName, TypeObjectPath = TypeObjectPath]
+		static const FName MenuName = "UAFVariableDragDropMenu";
+		if(!UToolMenus::Get()->IsMenuRegistered(MenuName))
+		{
+			UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(MenuName);
+			Menu->AddDynamicSection("VariableGetterSetter", FNewToolMenuDelegate::CreateLambda([AddNodeLambda](UToolMenu* InMenu)
+			{
+				const UUAFVariableDragDropContext* Context = InMenu->FindContext<UUAFVariableDragDropContext>();
+				if (Context == nullptr)
 				{
-					AddNodeLambda(ParentGraph, Name, SourceObjectPath, TypeName, TypeObjectPath, Location, true);
-				}),
-				FCanExecuteAction()
-			)
-		);
+					return;
+				}
 
-		MenuBuilder.AddMenuEntry(
-			FText::FromString(FString::Printf(TEXT("Set %s"), *Name.ToString())),
-			FText::FromString(FString::Printf(TEXT("Adds a setter node for variable %s"), *Name.ToString())),
-			FSlateIcon(),
-			FUIAction(
-				FExecuteAction::CreateLambda([AddNodeLambda, ParentGraph, Location, Name = Name, SourceObjectPath = SourceObjectPath, TypeName = TypeName, ObjectPath = TypeObjectPath]
-				{
-					AddNodeLambda(ParentGraph, Name, SourceObjectPath, TypeName, ObjectPath, Location, false);
-				}),
-				FCanExecuteAction()
-			)
-		);
+				FToolMenuSection& Section = InMenu->AddSection("VariableGetterSetter", FText::Format(LOCTEXT("SectionFormat", "Variable {0}"), FText::FromName(Context->Name)));
 
-		MenuBuilder.EndSection();
+				Section.AddMenuEntry(
+					"GetVariable",
+					FText::Format(LOCTEXT("GetterFormat", "Get {0}"), FText::FromName(Context->Name)),
+					FText::Format(LOCTEXT("GetterTooltipFormat", "Adds a getter node for variable {0}"), FText::FromName(Context->Name)),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([AddNodeLambda, Context]
+						{
+							AddNodeLambda(Context->ParentGraph, Context->Name, Context->SourceObjectPath, Context->TypeName, Context->TypeObjectPath, Context->Location, true);
+						}),
+						FCanExecuteAction()
+					));
+
+				Section.AddMenuEntry(
+					"SetVariable",
+					FText::Format(LOCTEXT("SetterFormat", "Set {0}"), FText::FromName(Context->Name)),
+					FText::Format(LOCTEXT("SetterTooltipFormat", "Adds a setter node for variable {0}"), FText::FromName(Context->Name)),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([AddNodeLambda, Context]
+						{
+							AddNodeLambda(Context->ParentGraph, Context->Name, Context->SourceObjectPath, Context->TypeName, Context->TypeObjectPath, Context->Location, false);
+						}),
+						FCanExecuteAction()
+					));
+			}));
+		}
+
+		UUAFVariableDragDropContext* Context = NewObject<UUAFVariableDragDropContext>();
+		Context->ParentGraph = ParentGraph;
+		Context->Name = Name;
+		Context->Location = Location;
+		Context->SourceObjectPath = SourceObjectPath;
+		Context->TypeName = TypeName;
+		Context->TypeObjectPath = TypeObjectPath;
+
+		FToolMenuContext ToolMenuContext;
+		ToolMenuContext.AddObject(Context);
 
 		FSlateApplication::Get().PushMenu(
 			FSlateApplication::Get().GetInteractiveTopLevelWindows()[0],
 			FWidgetPath(),
-			MenuBuilder.MakeWidget(),
+			UToolMenus::Get()->GenerateWidget(MenuName, ToolMenuContext),
 			FSlateApplication::Get().GetCursorPos(),
 			FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
 		);

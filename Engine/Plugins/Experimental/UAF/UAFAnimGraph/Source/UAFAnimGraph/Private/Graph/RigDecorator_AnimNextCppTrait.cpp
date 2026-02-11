@@ -106,8 +106,16 @@ void FRigDecorator_AnimNextCppDecorator::GetProgrammaticPins(URigVMController* I
 	}
 }
 
+FRigVMStructUpgradeInfo FRigDecorator_AnimNextCppDecorator::GetUpgradeInfo() const
+{
+	const UE::UAF::FTrait* Trait = GetTrait();
+	check(Trait != nullptr);
+	return Trait->GetUpgradeInfo();
+}
+
 const UE::UAF::FTrait* FRigDecorator_AnimNextCppDecorator::GetTrait() const
 {
 	return UE::UAF::FTraitRegistry::Get().Find(DecoratorSharedDataStruct);
 }
+
 #endif

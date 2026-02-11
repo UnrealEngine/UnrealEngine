@@ -284,6 +284,11 @@ namespace UE::UAF
 		return NumHandlesAdded;
 	}
 
+	FRigVMStructUpgradeInfo FTrait::GetUpgradeInfo() const
+	{
+		return FRigVMStructUpgradeInfo();
+	}
+
 	FTraitStaticInitHook::FTraitStaticInitHook(TraitConstructorFunc InTraitConstructor)
 		: TraitConstructor(InTraitConstructor)
 	{

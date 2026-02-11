@@ -27,9 +27,11 @@
 #include "Editor.h"
 #include "ScopedTransaction.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Common/UAFVariableDragDropContext.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "RigVMModel/RigVMClient.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "Templates/GraphNodeTemplateRegistry.h"
 #include "Templates/UAFGraphNodeTemplate.h"
 #include "Variables/AnimNextSharedVariables.h"
 
@@ -46,13 +48,13 @@ namespace UE::UAF::Editor
 void FAnimationGraphMenuExtensions::RegisterMenus()
 {
 	FToolMenuOwnerScoped OwnerScoped(TEXT("FAnimNextAnimationGraphItemDetails"));
-	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("GraphEditor.GraphNodeContextMenu.AnimNextEdGraphNode");
-	if (Menu == nullptr)
+	UToolMenu* NodeMenu = UToolMenus::Get()->ExtendMenu("GraphEditor.GraphNodeContextMenu.AnimNextEdGraphNode");
+	if (NodeMenu == nullptr)
 	{
 		return;
 	}
 
-	Menu->AddDynamicSection(TEXT("AnimNextEdGraphNode"), FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+	NodeMenu->AddDynamicSection(TEXT("AnimNextEdGraphNode"), FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
 	{
 		UGraphNodeContextMenuContext* Context = InMenu->FindContext<UGraphNodeContextMenuContext>();
 		if(Context == nullptr)
@@ -438,6 +440,91 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 			}
 		}
 	}));
+
+	if (UToolMenu* DragDropMenu = UToolMenus::Get()->ExtendMenu("UAFVariableDragDropMenu"))
+	{
+		DragDropMenu->AddDynamicSection("AddTemplateNode", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+		{
+			const UUAFVariableDragDropContext* Context = InMenu->FindContext<UUAFVariableDragDropContext>();
+			if (Context == nullptr)
+			{
+				return;
+			}
+
+			FAnimNextParamType VariableType = FAnimNextParamType::FromString(Context->TypeName);
+			if (!VariableType.IsValid())
+			{
+				return;
+			}
+
+			TConstArrayView<FGraphNodeTemplateInfo> Handlers = FGraphNodeTemplateRegistry::GetDragDropHandlersForVariable(VariableType);
+			for (const FGraphNodeTemplateInfo& Handler : Handlers)
+			{
+				FSoftObjectPath SoftClassPath(Handler.ClassPath);
+				UClass* Class = Cast<UClass>(SoftClassPath.TryLoad());
+				if (Class == nullptr)
+				{
+					continue;
+				}
+
+				UUAFGraphNodeTemplate* Template = Class->GetDefaultObject<UUAFGraphNodeTemplate>();
+
+				FEditorScriptExecutionGuard AllowScripts;
+				FText MenuDesc = FText::Format(LOCTEXT("TemplateLabelFormat", "Add {0}"), Template->GetMenuDescription());
+				FText Tooltip = Template->GetTooltipText();
+
+				InMenu->AddMenuEntry("AddTemplateNode",
+					FToolMenuEntry::InitMenuEntry(
+					"",
+					MenuDesc,
+					Tooltip,
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([Template, Context, VariableType]()
+						{
+							URigVMEdGraph* EdGraph = Cast<URigVMEdGraph>(Context->ParentGraph);
+							if (EdGraph == nullptr)
+							{
+								return;
+							}
+
+							UAnimNextController* Controller = Cast<UAnimNextController>(EdGraph->GetController());
+							if (Controller == nullptr)
+							{
+								return;
+							}
+
+							UObject* SourceObject = nullptr;
+							if (!Context->SourceObjectPath.IsEmpty())
+							{
+								SourceObject = RigVMTypeUtils::FindObjectFromCPPTypeObjectPath<UObject>(Context->SourceObjectPath);
+							}
+
+							if (SourceObject == nullptr)
+							{
+								return;
+							}
+
+							Controller->OpenUndoBracket(TEXT("Drop variables on graph"));
+
+							URigVMUnitNode* NewNode = Template->CreateNewNode(Controller, FVector2D(Context->Location));
+							if (NewNode == nullptr)
+							{
+								Controller->CancelUndoBracket();
+								return;
+							}
+
+							{
+								FEditorScriptExecutionGuard AllowScripts;
+								Template->HandleVariableDropped(Controller, NewNode, FAnimNextVariableReference::FromName(Context->Name, SourceObject));
+							}
+
+							Controller->CloseUndoBracket();
+						}))
+					));
+				}
+		}));
+	}
 }
 
 void FAnimationGraphMenuExtensions::UnregisterMenus()

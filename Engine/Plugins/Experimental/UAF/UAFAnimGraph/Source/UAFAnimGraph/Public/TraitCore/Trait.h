@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RigVMCore/RigVMStructUpgradeInfo.h"
 
 #include "TraitCore/TraitEvent.h"
 #include "TraitCore/TraitHandle.h"			// Derived types are likely to refer to other traits as children
@@ -482,7 +483,10 @@ namespace UE::UAF
 		// WARNING: Latent property handles are in the order defined by the enumerator macro within the shared data,
 		// @see FAnimNextTraitSharedData::GetLatentPropertyIndex
 		virtual int32 GetLatentPropertyIndex(const FAnimNextTraitSharedData& InSharedData, FName PropertyName) const { return INDEX_NONE; }
-		
+
+		// Get any upgrade info needed (e.g. to resolve deprecation)
+		UE_API virtual FRigVMStructUpgradeInfo GetUpgradeInfo() const;
+
 	protected:
 		// Implements GetLatentPropertyMemoryLayout() by allowing a map to be provided for caching purposes to speed up repeated queries
 		UE_API FTraitLatentPropertyMemoryLayout GetLatentPropertyMemoryLayoutImpl(

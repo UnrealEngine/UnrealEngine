@@ -560,170 +560,107 @@ namespace Private
 				.AutoWidth()
 				.HAlign(HAlign_Right)
 				[
-					SNew(SSimpleComboButton)
-					.HasDownArrow(true)
-					.OnGetMenuContent_Lambda([this]()
-					{
-						constexpr bool bShouldCloseWindowAfterMenuSelection = true;
-						FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr);
-
-						MenuBuilder.AddSubMenu(
-							LOCTEXT("AddLabel", "Add..."),
-							LOCTEXT("AddTooltip", "Add a new trait after this one"),
-							FNewMenuDelegate::CreateLambda([this](FMenuBuilder& InMenuBuilder)
+					SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(3.0f, 0.0f)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.Warning"))
+						.ColorAndOpacity(FAppStyle::Get().GetSlateColor("Colors.AccentYellow"))
+						.ToolTipText(LOCTEXT("DeprecatedWarning", "This trait is deprecated. Please remove, replace or upgrade it to remove this warning."))
+						.Visibility_Lambda([this]()
+						{
+							TSharedPtr<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin();
+							if (!PropertyHandle.IsValid())
 							{
-								FStructViewerModule& StructViewerModule = FModuleManager::LoadModuleChecked<FStructViewerModule>("StructViewer");
+								return EVisibility::Collapsed;
+							}
 
-								FStructViewerInitializationOptions Options;
-								Options.Mode = EStructViewerMode::StructPicker;
-								Options.NameTypeToDisplay = EStructViewerNameTypeToDisplay::DisplayName;
-								Options.StructFilter = MakeShared<FStructFilter>(Nodes, ETraitMode::Additive);
+							TSharedPtr<IPropertyHandleStruct> StructHandle = PropertyHandle->AsStruct();
+							check(StructHandle.IsValid());
 
-								InMenuBuilder.AddWidget(
-									SNew(SBox)
-									.WidthOverride(300.0f)
-									.HeightOverride(300.0f)
-									[
-										StructViewerModule.CreateStructViewer(Options, FOnStructPicked::CreateLambda([this](const UScriptStruct* InStruct)
-										{
-											FSlateApplication::Get().DismissAllMenus();
+							TSharedPtr<FStructOnScope> StructData = StructHandle->GetStructData();
+							return StructData.IsValid() && StructData->GetStruct() && StructData->GetStruct()->HasMetaData(TEXT("Deprecated")) ? EVisibility::Visible : EVisibility::Collapsed;
+						})
+					]
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SSimpleComboButton)
+						.HasDownArrow(true)
+						.OnGetMenuContent_Lambda([this]()
+						{
+							constexpr bool bShouldCloseWindowAfterMenuSelection = true;
+							FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, nullptr);
 
-											UAnimNextController* Controller = Cast<UAnimNextController>(WeakController.Get());
-											if (Controller == nullptr)
+							MenuBuilder.AddSubMenu(
+								LOCTEXT("AddLabel", "Add..."),
+								LOCTEXT("AddTooltip", "Add a new trait after this one"),
+								FNewMenuDelegate::CreateLambda([this](FMenuBuilder& InMenuBuilder)
+								{
+									FStructViewerModule& StructViewerModule = FModuleManager::LoadModuleChecked<FStructViewerModule>("StructViewer");
+
+									FStructViewerInitializationOptions Options;
+									Options.Mode = EStructViewerMode::StructPicker;
+									Options.NameTypeToDisplay = EStructViewerNameTypeToDisplay::DisplayName;
+									Options.StructFilter = MakeShared<FStructFilter>(Nodes, ETraitMode::Additive);
+
+									InMenuBuilder.AddWidget(
+										SNew(SBox)
+										.WidthOverride(300.0f)
+										.HeightOverride(300.0f)
+										[
+											StructViewerModule.CreateStructViewer(Options, FOnStructPicked::CreateLambda([this](const UScriptStruct* InStruct)
 											{
-												return;
-											}
+												FSlateApplication::Get().DismissAllMenus();
 
-											TSharedPtr<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin();
-											if (!PropertyHandle.IsValid())
-											{
-												return;
-											}
-
-											TSharedPtr<IPropertyHandleStruct> StructHandle = PropertyHandle->AsStruct();
-											check(StructHandle.IsValid());
-
-											TSharedPtr<FStructOnScope> StructData = StructHandle->GetStructData();
-
-											TInstancedStruct<FAnimNextTraitSharedData> Defaults;
-											Defaults.InitializeAsScriptStruct(InStruct);
-											
-											FRigVMControllerCompileBracketScope CompileBracketScope(Controller);
-											Controller->OpenUndoBracket(LOCTEXT("AddTraitTransaction", "Add Trait").ToString());
-
-											for (TWeakObjectPtr<UAnimNextEdGraphNode> WeakNode : Nodes)
-											{
-												if (UAnimNextEdGraphNode* Node = WeakNode.Get())
+												UAnimNextController* Controller = Cast<UAnimNextController>(WeakController.Get());
+												if (Controller == nullptr)
 												{
-													TArray<URigVMPin*> TraitPins = Node->GetModelNode()->GetTraitPins();
-													int32 SourcePinIndex = INDEX_NONE;
-													for (URigVMPin* Pin : TraitPins)
-													{
-														TSharedPtr<FStructOnScope> TraitScope = Pin->GetTraitInstance();
-														if (TraitScope.IsValid()) 
-														{
-															const FRigVMTrait* VMTrait = (FRigVMTrait*)TraitScope->GetStructMemory();
-															if (VMTrait->GetTraitSharedDataStruct() == StructData->GetStruct())
-															{
-																SourcePinIndex = Pin->GetPinIndex();
-																break;
-															}
-														}
-													}
-
-													FName NewTrait = Controller->AddTraitStruct(CastChecked<URigVMUnitNode>(Node->GetModelNode()), Defaults, FMath::Min(SourcePinIndex + 1, Node->GetModelNode()->GetPins().Num()), true, true);
-													if (NewTrait != NAME_None)
-													{
-														FRigVMNodeLayout NodeLayout = Node->GetModelNode()->GetNodeLayout();
-														UUAFGraphNodeTemplate::AddDefaultTraitPinsToLayout(InStruct, NodeLayout);
-														Controller->SetNodeLayout(Node->GetModelNodeName(), NodeLayout, true, true);
-													}
+													return;
 												}
-											}
 
-											Controller->CloseUndoBracket();
-										}))
-									], FText::GetEmpty(), true);
-							}));
-
-						MenuBuilder.AddSubMenu(
-							LOCTEXT("ReplaceLabel", "Replace..."),
-							LOCTEXT("ReplaceTooltip", "Replace this trait with another"),
-							FNewMenuDelegate::CreateLambda([this](FMenuBuilder& InMenuBuilder)
-							{
-								const FTraitRegistry& TraitRegistry = FTraitRegistry::Get();
-								const FTrait* Trait = TraitRegistry.Find(SharedDataStruct);
-								check(Trait);
-
-								FStructViewerModule& StructViewerModule = FModuleManager::LoadModuleChecked<FStructViewerModule>("StructViewer");
-
-								FStructViewerInitializationOptions Options;
-								Options.Mode = EStructViewerMode::StructPicker;
-								Options.NameTypeToDisplay = EStructViewerNameTypeToDisplay::DisplayName;
-								Options.StructFilter = MakeShared<FStructFilter>(Nodes, Trait->GetTraitMode());
-
-								InMenuBuilder.AddWidget(
-									SNew(SBox)
-									.WidthOverride(300.0f)
-									.HeightOverride(300.0f)
-									[
-										StructViewerModule.CreateStructViewer(Options, FOnStructPicked::CreateLambda([this](const UScriptStruct* InStruct)
-										{
-											FSlateApplication::Get().DismissAllMenus();
-
-											UAnimNextController* Controller = Cast<UAnimNextController>(WeakController.Get());
-											if (Controller == nullptr)
-											{
-												return;
-											}
-
-											TSharedPtr<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin();
-											if (!PropertyHandle.IsValid())
-											{
-												return;
-											}
-
-											TSharedPtr<IPropertyHandleStruct> StructHandle = PropertyHandle->AsStruct();
-											check(StructHandle.IsValid());
-
-											TSharedPtr<FStructOnScope> StructData = StructHandle->GetStructData();
-
-											TInstancedStruct<FAnimNextTraitSharedData> Defaults;
-											Defaults.InitializeAsScriptStruct(InStruct);
-											
-											FRigVMControllerCompileBracketScope CompileBracketScope(Controller);
-											Controller->OpenUndoBracket(LOCTEXT("ReplaceTraitTransaction", "Replace Trait").ToString());
-
-											for (TWeakObjectPtr<UAnimNextEdGraphNode> WeakNode : Nodes)
-											{
-												if (UAnimNextEdGraphNode* Node = WeakNode.Get())
+												TSharedPtr<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin();
+												if (!PropertyHandle.IsValid())
 												{
-													TArray<URigVMPin*> TraitPins = Node->GetModelNode()->GetTraitPins();
-													int32 SourcePinIndex = INDEX_NONE;
-													FName SourcePinName = NAME_None;
-													for (URigVMPin* Pin : TraitPins)
+													return;
+												}
+
+												TSharedPtr<IPropertyHandleStruct> StructHandle = PropertyHandle->AsStruct();
+												check(StructHandle.IsValid());
+
+												TSharedPtr<FStructOnScope> StructData = StructHandle->GetStructData();
+
+												TInstancedStruct<FAnimNextTraitSharedData> Defaults;
+												Defaults.InitializeAsScriptStruct(InStruct);
+												
+												FRigVMControllerCompileBracketScope CompileBracketScope(Controller);
+												Controller->OpenUndoBracket(LOCTEXT("AddTraitTransaction", "Add Trait").ToString());
+
+												for (TWeakObjectPtr<UAnimNextEdGraphNode> WeakNode : Nodes)
+												{
+													if (UAnimNextEdGraphNode* Node = WeakNode.Get())
 													{
-														TSharedPtr<FStructOnScope> TraitScope = Pin->GetTraitInstance();
-														if (TraitScope.IsValid()) 
+														TArray<URigVMPin*> TraitPins = Node->GetModelNode()->GetTraitPins();
+														int32 SourcePinIndex = INDEX_NONE;
+														for (URigVMPin* Pin : TraitPins)
 														{
-															const FRigVMTrait* VMTrait = (FRigVMTrait*)TraitScope->GetStructMemory();
-															if (VMTrait->GetTraitSharedDataStruct() == StructData->GetStruct())
+															TSharedPtr<FStructOnScope> TraitScope = Pin->GetTraitInstance();
+															if (TraitScope.IsValid()) 
 															{
-																SourcePinIndex = Pin->GetPinIndex();
-																SourcePinName = Pin->GetFName();
-																break;
+																const FRigVMTrait* VMTrait = (FRigVMTrait*)TraitScope->GetStructMemory();
+																if (VMTrait->GetTraitSharedDataStruct() == StructData->GetStruct())
+																{
+																	SourcePinIndex = Pin->GetPinIndex();
+																	break;
+																}
 															}
 														}
-													}
 
-													if (SourcePinIndex == INDEX_NONE || SourcePinName == NAME_None)
-													{
-														continue;
-													}
-
-													if (Controller->RemoveTraitByName(Node->GetModelNodeName(),SourcePinName, true, true))
-													{
-														FName NewTrait = Controller->AddTraitStruct(CastChecked<URigVMUnitNode>(Node->GetModelNode()), Defaults, SourcePinIndex, true, true);
+														FName NewTrait = Controller->AddTraitStruct(CastChecked<URigVMUnitNode>(Node->GetModelNode()), Defaults, FMath::Min(SourcePinIndex + 1, Node->GetModelNode()->GetPins().Num()), true, true);
 														if (NewTrait != NAME_None)
 														{
 															FRigVMNodeLayout NodeLayout = Node->GetModelNode()->GetNodeLayout();
@@ -732,54 +669,204 @@ namespace Private
 														}
 													}
 												}
-											}
 
-											Controller->CloseUndoBracket();
-										}))
-									], FText::GetEmpty(), true);
-							}));
+												Controller->CloseUndoBracket();
+											}))
+										], FText::GetEmpty(), true);
+								}));
 
-						MenuBuilder.AddMenuEntry(
-							LOCTEXT("RemoveLabel", "Remove"),
-							LOCTEXT("RemoveTooltip", "Remove this trait"),
-							FSlateIcon(),
-							FExecuteAction::CreateLambda([this]()
+							MenuBuilder.AddSubMenu(
+								LOCTEXT("ReplaceLabel", "Replace..."),
+								LOCTEXT("ReplaceTooltip", "Replace this trait with another"),
+								FNewMenuDelegate::CreateLambda([this](FMenuBuilder& InMenuBuilder)
+								{
+									const FTraitRegistry& TraitRegistry = FTraitRegistry::Get();
+									const FTrait* Trait = TraitRegistry.Find(SharedDataStruct);
+									check(Trait);
+
+									FStructViewerModule& StructViewerModule = FModuleManager::LoadModuleChecked<FStructViewerModule>("StructViewer");
+
+									FStructViewerInitializationOptions Options;
+									Options.Mode = EStructViewerMode::StructPicker;
+									Options.NameTypeToDisplay = EStructViewerNameTypeToDisplay::DisplayName;
+									Options.StructFilter = MakeShared<FStructFilter>(Nodes, Trait->GetTraitMode());
+
+									InMenuBuilder.AddWidget(
+										SNew(SBox)
+										.WidthOverride(300.0f)
+										.HeightOverride(300.0f)
+										[
+											StructViewerModule.CreateStructViewer(Options, FOnStructPicked::CreateLambda([this](const UScriptStruct* InStruct)
+											{
+												FSlateApplication::Get().DismissAllMenus();
+
+												UAnimNextController* Controller = Cast<UAnimNextController>(WeakController.Get());
+												if (Controller == nullptr)
+												{
+													return;
+												}
+
+												TSharedPtr<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin();
+												if (!PropertyHandle.IsValid())
+												{
+													return;
+												}
+
+												TSharedPtr<IPropertyHandleStruct> StructHandle = PropertyHandle->AsStruct();
+												check(StructHandle.IsValid());
+
+												TSharedPtr<FStructOnScope> StructData = StructHandle->GetStructData();
+
+												TInstancedStruct<FAnimNextTraitSharedData> Defaults;
+												Defaults.InitializeAsScriptStruct(InStruct);
+												
+												FRigVMControllerCompileBracketScope CompileBracketScope(Controller);
+												Controller->OpenUndoBracket(LOCTEXT("ReplaceTraitTransaction", "Replace Trait").ToString());
+
+												for (TWeakObjectPtr<UAnimNextEdGraphNode> WeakNode : Nodes)
+												{
+													if (UAnimNextEdGraphNode* Node = WeakNode.Get())
+													{
+														TArray<URigVMPin*> TraitPins = Node->GetModelNode()->GetTraitPins();
+														int32 SourcePinIndex = INDEX_NONE;
+														FName SourcePinName = NAME_None;
+														for (URigVMPin* Pin : TraitPins)
+														{
+															TSharedPtr<FStructOnScope> TraitScope = Pin->GetTraitInstance();
+															if (TraitScope.IsValid()) 
+															{
+																const FRigVMTrait* VMTrait = (FRigVMTrait*)TraitScope->GetStructMemory();
+																if (VMTrait->GetTraitSharedDataStruct() == StructData->GetStruct())
+																{
+																	SourcePinIndex = Pin->GetPinIndex();
+																	SourcePinName = Pin->GetFName();
+																	break;
+																}
+															}
+														}
+
+														if (SourcePinIndex == INDEX_NONE || SourcePinName == NAME_None)
+														{
+															continue;
+														}
+
+														if (Controller->RemoveTraitByName(Node->GetModelNodeName(),SourcePinName, true, true))
+														{
+															FName NewTrait = Controller->AddTraitStruct(CastChecked<URigVMUnitNode>(Node->GetModelNode()), Defaults, SourcePinIndex, true, true);
+															if (NewTrait != NAME_None)
+															{
+																FRigVMNodeLayout NodeLayout = Node->GetModelNode()->GetNodeLayout();
+																UUAFGraphNodeTemplate::AddDefaultTraitPinsToLayout(InStruct, NodeLayout);
+																Controller->SetNodeLayout(Node->GetModelNodeName(), NodeLayout, true, true);
+															}
+														}
+													}
+												}
+
+												Controller->CloseUndoBracket();
+											}))
+										], FText::GetEmpty(), true);
+								}));
+
+							MenuBuilder.AddMenuEntry(
+								LOCTEXT("RemoveLabel", "Remove"),
+								LOCTEXT("RemoveTooltip", "Remove this trait"),
+								FSlateIcon(),
+								FExecuteAction::CreateLambda([this]()
+								{
+									FSlateApplication::Get().DismissAllMenus();
+
+									UAnimNextController* Controller = Cast<UAnimNextController>(WeakController.Get());
+									if (Controller == nullptr)
+									{
+										return;
+									}
+
+									TSharedPtr<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin();
+									if (!PropertyHandle.IsValid())
+									{
+										return;
+									}
+
+									TSharedPtr<IPropertyHandleStruct> StructHandle = PropertyHandle->AsStruct();
+									check(StructHandle.IsValid());
+
+									TSharedPtr<FStructOnScope> StructData = StructHandle->GetStructData();
+									
+									FRigVMControllerCompileBracketScope CompileBracketScope(Controller);
+									Controller->OpenUndoBracket(LOCTEXT("RemoveTraitTransaction", "Remove Trait").ToString());
+
+									for (TWeakObjectPtr<UAnimNextEdGraphNode> WeakNode : Nodes)
+									{
+										if (UAnimNextEdGraphNode* Node = WeakNode.Get())
+										{
+											Controller->RemoveTraitByName(Node->GetModelNodeName(),StructData->GetStruct()->GetFName(), true, true);
+										}
+									}
+
+									Controller->CloseUndoBracket();
+								}));
+
+							TSharedPtr<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin();
+							if (PropertyHandle.IsValid())
 							{
-								FSlateApplication::Get().DismissAllMenus();
-
-								UAnimNextController* Controller = Cast<UAnimNextController>(WeakController.Get());
-								if (Controller == nullptr)
-								{
-									return;
-								}
-
-								TSharedPtr<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin();
-								if (!PropertyHandle.IsValid())
-								{
-									return;
-								}
-
 								TSharedPtr<IPropertyHandleStruct> StructHandle = PropertyHandle->AsStruct();
 								check(StructHandle.IsValid());
 
 								TSharedPtr<FStructOnScope> StructData = StructHandle->GetStructData();
-								
-								FRigVMControllerCompileBracketScope CompileBracketScope(Controller);
-								Controller->OpenUndoBracket(LOCTEXT("RemoveTraitTransaction", "Remove Trait").ToString());
-
-								for (TWeakObjectPtr<UAnimNextEdGraphNode> WeakNode : Nodes)
+								if (StructData.IsValid() && StructData->GetStruct() && StructData->GetStruct()->HasMetaData(TEXT("Deprecated")))
 								{
-									if (UAnimNextEdGraphNode* Node = WeakNode.Get())
+									const FTrait* Trait = FTraitRegistry::Get().Find(CastChecked<UScriptStruct>(StructData->GetStruct()));
+									check(Trait);
+
+									FRigVMStructUpgradeInfo UpgradeInfo = Trait->GetUpgradeInfo();
+									if (UpgradeInfo.IsValid())
 									{
-										Controller->RemoveTraitByName(Node->GetModelNodeName(),StructData->GetStruct()->GetFName(), true, true);
+										MenuBuilder.AddMenuEntry(
+											LOCTEXT("UpgradeLabel", "Upgrade"),
+											LOCTEXT("UpgradeTooltip", "Upgrade this trait"),
+											FSlateIcon(),
+											FExecuteAction::CreateLambda([this, UpgradeInfo = MoveTemp(UpgradeInfo)]()
+											{
+												FSlateApplication::Get().DismissAllMenus();
+
+												UAnimNextController* Controller = Cast<UAnimNextController>(WeakController.Get());
+												if (Controller == nullptr)
+												{
+													return;
+												}
+
+												TSharedPtr<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin();
+												if (!PropertyHandle.IsValid())
+												{
+													return;
+												}
+
+												TSharedPtr<IPropertyHandleStruct> StructHandle = PropertyHandle->AsStruct();
+												check(StructHandle.IsValid());
+
+												TSharedPtr<FStructOnScope> StructData = StructHandle->GetStructData();
+
+												FRigVMControllerCompileBracketScope CompileBracketScope(Controller);
+												Controller->OpenUndoBracket(LOCTEXT("UpgradeTraitTransaction", "Upgrade Trait").ToString());
+
+												for (TWeakObjectPtr<UAnimNextEdGraphNode> WeakNode : Nodes)
+												{
+													if (UAnimNextEdGraphNode* Node = WeakNode.Get())
+													{
+														Controller->UpgradeTraitByName(Node->GetModelNodeName(), StructData->GetStruct()->GetFName(), true, true);
+													}
+												}
+
+												Controller->CloseUndoBracket();
+											}));
 									}
 								}
+							}
 
-								Controller->CloseUndoBracket();
-							}));
-
-						return MenuBuilder.MakeWidget();
-					})
+							return MenuBuilder.MakeWidget();
+						})
+					]
 				]
 			];
 
