@@ -402,7 +402,7 @@ FType FEmitter::TryGetCommonType(FType A, FType B)
 
 FType FEmitter::GetCommonType(FType A, FType B)
 {
-	if (FType CommonType = TryGetCommonType(A, B))
+	if (FType CommonType = TryGetCommonType(A, B); !CommonType.IsPoison())
 	{
 		return CommonType;
 	}
@@ -2594,7 +2594,7 @@ static FType ValidateOperatorAndGetResultType(FEmitter& Emitter, EOperator Op, F
 			FType::MakeVector(CPrimitiveType.ScalarKind, MaxNumComponents));
 		
 		// Getting the common type should always be possible.
-		check(CommonTypeBetweenSecondAndThirdArguments);
+		check(!CommonTypeBetweenSecondAndThirdArguments.IsPoison());
 
 		// Cast second and third arguments to their common type.
 		Arguments[1] = Emitter.Cast(Arguments[1], CommonTypeBetweenSecondAndThirdArguments);
@@ -2975,7 +2975,7 @@ FValueRef FEmitter::Operator(EOperator Op, FValueRef A, FValueRef B, FValueRef C
 
 	// Validate the operation and retrieve the result type.
 	FType ResultType = ValidateOperatorAndGetResultType(*this, Op, A, B, C);
-	if (!ResultType)
+	if (ResultType.IsPoison())
 	{
 		return Poison();
 	}
@@ -3022,7 +3022,7 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 	if (!Condition)
 	{
 		return Poison();
-	}	
+	}
 
 	// If the condition is a scalar constant, then simply evaluate the result now.
 	if (const FConstant* ConstCondition = As<FConstant>(Condition))
@@ -3033,8 +3033,15 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 	// If the condition is not static, make both true and false arguments have the same type,
 	// by casting false argument into the true's type.
 	FType CommonType = GetCommonType({ True, False });
-	if (!CommonType)
+	if (CommonType.IsPoison())
 	{
+		return Poison();
+	}
+
+	// Branching on material attributes isn't supported yet.
+	if (CommonType.AsAggregate() == MaterialAttributesAggregate::Get())
+	{
+		Error(TEXT("Dynamic branching on MaterialAttributes is not yet supported due to the Normal attribute being evaluated before all other attributes. Branching on any other user defined aggregate is supported."));
 		return Poison();
 	}
 
@@ -3056,52 +3063,71 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 
 FValueRef FEmitter::Subscript(FValueRef Value, int32 Index)
 {
+	check(Index >= 0);
+
 	if (!Value.IsValid())
 	{
 		return Value;
 	}
-	
+
 	// Subscripting a composite by index is always possible and simply yields the i-th component.
 	if (FComposite* Composite = As<FComposite>(Value))
 	{
 		check(Index < Composite->GetComponents().Num());
 		return Value.To(Composite->GetComponents()[Index]);
 	}
-	
-	// Other operations supported if value is primitive. Check it first.
-	TOptional<FPrimitive> PrimitiveType = Value->Type.AsPrimitive();
-	if (!PrimitiveType)
+
+	// The final value of the subscript instruction should it be emitted 
+	FType SubscriptType;
+
+	if (const UMaterialAggregate* Aggregate = Value->Type.AsAggregate())
+	{
+		// Make sure the attribute index is valid
+		if (!Aggregate->Attributes.IsValidIndex(Index))
+		{
+			Errorf(Value, TEXT("Attribute index %d is out of range for material aggregate '%s'."), Index, *Aggregate->GetName());
+			return Value.ToPoison();
+		}
+
+		// Get the type of the material 
+		SubscriptType = GetMaterialAggregateAttributeType(Aggregate, Index);
+	}
+	else if (TOptional<FPrimitive> PrimitiveType = Value->Type.AsPrimitive())
+	{
+		SubscriptType = PrimitiveType->ToScalar();
+
+		// Getting first component and Value is already a scalar, just return itself.
+		if (Index == 0 && PrimitiveType->IsScalar())
+		{
+			return Value;
+		}
+
+		if (Index >= PrimitiveType->NumComponents())
+		{
+			Errorf(Value, TEXT("Value of type '%s' has fewer dimensions than subscript index `%d`."), *Value->Type.GetSpelling(), Index);
+			return Value.ToPoison();
+		}
+
+		if (PrimitiveType->IsMatrix() && PrimitiveType->IsDouble())
+		{
+			Errorf(Value, TEXT("Cannot subscript a double-precision matrix."));
+			return Value.ToPoison();
+		}
+
+		// Avoid double subscripting a primitive value (e.g. no value.xy.x)
+		if (FSubscript* Subscript = As<FSubscript>(Value); Subscript && Subscript->Arg->Type.AsPrimitive())
+		{
+			Value = Value.To(Subscript->Arg);
+		}
+	}
+	else
 	{
 		Errorf(Value, TEXT("Value of type '%s' cannot be subscripted."), *Value->Type.GetSpelling());
 		return Value.ToPoison();
 	}
 
-	// Getting first component and Value is already a scalar, just return itself.
-	if (Index == 0 && PrimitiveType->IsScalar())
-	{
-		return Value;
-	}
-
-	if (Index >= PrimitiveType->NumComponents())
-	{
-		Errorf(Value, TEXT("Value of type '%s' has fewer dimensions than subscript index `%d`."), *Value->Type.GetSpelling(), Index);
-		return Value.ToPoison();
-	}
-
-	if (PrimitiveType->IsMatrix() && PrimitiveType->IsDouble())
-	{
-		Errorf(Value, TEXT("Cannot subscript a double-precision matrix."));
-		return Value.ToPoison();
-	}
-
-	// Avoid subscripting a subscript (e.g. no value.xy.x)
-	if (FSubscript* Subscript = As<FSubscript>(Value))
-	{
-		Value = Value.To(Subscript->Arg);
-	}
-
 	// We can't resolve it at compile time: emit subscript value.
-	FSubscript Prototype = MakePrototype<FSubscript>(PrimitiveType->ToScalar());
+	FSubscript Prototype = MakePrototype<FSubscript>(SubscriptType);
 	Prototype.Arg = Value;
 	Prototype.Index = Index;
 

@@ -45,9 +45,11 @@ struct FHLSLPrinter
 	FString Buffer;
 	bool bFirstListItem = false;
 	int32 Tabs = 0;
-
-	FHLSLPrinter(int32 Tabs = 0)
+	TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration;
+	
+	FHLSLPrinter(TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration, int32 Tabs = 0)
 		: Tabs{ Tabs }
+		, MaterialAggregatesRequiringDeclaration { MaterialAggregatesRequiringDeclaration }
 	{
 		*this << Indentation;
 	}
@@ -175,6 +177,18 @@ struct FHLSLPrinter
 	}
 };
 
+static void PrintUserIdentifier(FHLSLPrinter& Printer, FStringView Identifier)
+{
+	if (!Identifier.IsEmpty() && FChar::IsDigit(Identifier[0]))
+	{
+		Printer << TEXT('_');
+	}
+	for (TCHAR Char : Identifier)
+	{
+		Printer << (FChar::IsAlnum(Char) || Char == TEXT('_') ? Char : TEXT('_'));
+	}
+}
+
 // Prints the MIR type HLSL declaration to the specified printer.
 static FHLSLPrinter& operator<<(FHLSLPrinter& Printer, const MIR::FType& Type)
 {
@@ -218,6 +232,12 @@ static FHLSLPrinter& operator<<(FHLSLPrinter& Printer, const MIR::FType& Type)
 			}
 		}
 	}
+	else if (const UMaterialAggregate* Aggregate = Type.AsAggregate())
+	{
+		Printer << TEXT('F');
+		PrintUserIdentifier(Printer, Aggregate->GetName());
+		Printer.MaterialAggregatesRequiringDeclaration.AddUnique(Aggregate);
+	}
 	else
 	{
 		switch (Type.GetKind())
@@ -251,7 +271,7 @@ struct FEntryPointCodeGen
 	const FMaterialIRModule* Module{};
 
 	// Utility for emitting HLSL code
-	FHLSLPrinter Printer{};
+	FHLSLPrinter Printer;
 
 	// Used internally. See FResult::OutputNormalAttributeCode
 	FString OutputNormalAttributeCode;
@@ -276,15 +296,14 @@ struct FEntryPointCodeGen
 	// Used to increase generated HLSL readability, so that we add a newline before the first instruction that follows a SetMateiralOutput.
 	bool bLastInstructionWasSetMaterialOutput{};
 
-	FEntryPointCodeGen(const FMaterialIRModule* Module)
+	FEntryPointCodeGen(const FMaterialIRModule* Module, TArray<const UMaterialAggregate*>& MaterialAggregateRequiringDeclaration)
 	: Module { Module }
+	, Printer{ MaterialAggregateRequiringDeclaration, 1 }
 	{}
 
 	// Generates the full HLSL of the specified entry point.
 	FResult GenerateEntryPoint(int32 ModuleEntryPointIndex, bool bPreviousFrame = false)
 	{
-		Printer = { 1 };
-
 		const FMaterialIRModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(ModuleEntryPointIndex);
 
 		CurrentEntryPointIndex = ModuleEntryPointIndex;
@@ -350,7 +369,6 @@ struct FEntryPointCodeGen
 				// "Normal" is treated in a special way because the rest of the attributes may lead back to reading it.
 				// Therefore, in the way MaterialTemplate.ush is structured, it needs to be evaluated before other attributes.
 				OutputNormalAttributeCode = MoveTemp(Printer.Buffer);
-				Printer = { 1 };
 				bLastInstructionWasSetMaterialOutput = false;
 			}
 		}
@@ -1052,9 +1070,24 @@ struct FEntryPointCodeGen
 
 	void LowerComposite(const MIR::FComposite* Composite)
 	{
-		TConstArrayView<MIR::FValue*> Components = Composite->GetComponents();
-		MIR::FPrimitive PrimitiveType = Composite->Type.GetPrimitive();
+		if (TOptional<MIR::FPrimitive> PrimitiveType = Composite->Type.AsPrimitive())
+		{
+			LowerPrimitiveComposite(Composite, *PrimitiveType);
+		}
+		else if (const UMaterialAggregate* Aggregate = Composite->Type.AsAggregate())
+		{
+			LowerAggregateComposite(Composite, Aggregate);
+		}
+		else
+		{
+			UE_MIR_UNREACHABLE();
+		}
+	}
+
+	void LowerPrimitiveComposite(const MIR::FComposite* Composite, MIR::FPrimitive PrimitiveType)
+	{
 		check(!PrimitiveType.IsScalar());
+		TConstArrayView<MIR::FValue*> Components = Composite->GetComponents();
 		
 		// In order to generate smaller and tidier HLSL, first check whether all components
 		// of this dimensional are actually the same. If so, we can simply emit the 
@@ -1171,6 +1204,25 @@ struct FEntryPointCodeGen
 			}
 
 			Printer << EndArgs;
+		}
+	}
+
+	void LowerAggregateComposite(const MIR::FComposite* Composite, const UMaterialAggregate* Aggregate)
+	{
+		Printer << EndOfStatement; // end the declaration
+
+		int Local = InstrToLocalIndex[Composite];
+
+		auto Components = Composite->GetComponents();
+		for (int i = 0; i < Components.Num(); ++i)
+		{
+			Printer << TEXT('_') << Local << TEXT('.');
+			PrintUserIdentifier(Printer, Aggregate->Attributes[i].Name.ToString()); 
+			Printer << TEXT(" = ") << LowerValue(Components[i]);
+			if (i < Components.Num() - 1)
+			{
+				Printer << EndOfStatement;
+			}
 		}
 	}
 
@@ -1405,32 +1457,32 @@ struct FEntryPointCodeGen
 	{
 		if (IsFoldable(Branch, CurrentEntryPointIndex))
 		{
-			if (Branch->TrueArg->Type.IsDouble())
+			if (Branch->Type.IsDouble())
 			{
 				Printer << TEXTVIEW("WSSelect(") << LowerValue(Branch->ConditionArg)
 					<< TEXTVIEW(", ") << LowerValue(Branch->TrueArg)
 					<< TEXTVIEW(", ") << LowerValue(Branch->FalseArg)
 					<< TEXTVIEW(")");
+				return;
 			}
-			else
+			else if (Branch->Type.AsPrimitive())
 			{
-				Printer << LowerValue(Branch->ConditionArg)
+				Printer << TEXT('(') << LowerValue(Branch->ConditionArg)
 					<< TEXTVIEW(" ? ") << LowerValue(Branch->TrueArg)
-					<< TEXTVIEW(" : ") << LowerValue(Branch->FalseArg);
+					<< TEXTVIEW(" : ") << LowerValue(Branch->FalseArg) << TEXT(')');
+				return;
 			}
 		}
-		else
-		{
-			Printer << EndOfStatement;
-			Printer << TEXTVIEW("if (") << LowerValue(Branch->ConditionArg) << TEXTVIEW(")") << OpenBlock;
-			Printer << LowerBlock(Branch->TrueBlock[CurrentEntryPointIndex]);
-			Printer << TEXTVIEW("_") << InstrToLocalIndex[Branch] << TEXTVIEW(" = ") << LowerValue(Branch->TrueArg) << EndOfStatement;
-			Printer << CloseBlock << NewLine;
-			Printer << TEXTVIEW("else") << OpenBlock;
-			Printer << LowerBlock(Branch->FalseBlock[CurrentEntryPointIndex]);
-			Printer << TEXTVIEW("_") << InstrToLocalIndex[Branch] << TEXTVIEW(" = ") << LowerValue(Branch->FalseArg) << EndOfStatement;
-			Printer << CloseBlock;
-		}
+
+		Printer << EndOfStatement;
+		Printer << TEXTVIEW("if (") << LowerValue(Branch->ConditionArg) << TEXTVIEW(")") << OpenBlock;
+		Printer << LowerBlock(Branch->TrueBlock[CurrentEntryPointIndex]);
+		Printer << TEXTVIEW("_") << InstrToLocalIndex[Branch] << TEXTVIEW(" = ") << LowerValue(Branch->TrueArg) << EndOfStatement;
+		Printer << CloseBlock << NewLine;
+		Printer << TEXTVIEW("else") << OpenBlock;
+		Printer << LowerBlock(Branch->FalseBlock[CurrentEntryPointIndex]);
+		Printer << TEXTVIEW("_") << InstrToLocalIndex[Branch] << TEXTVIEW(" = ") << LowerValue(Branch->FalseArg) << EndOfStatement;
+		Printer << CloseBlock;
 	}
 			
 	void LowerSubscript(const MIR::FSubscript* Subscript)
@@ -1463,6 +1515,12 @@ struct FEntryPointCodeGen
 			// Print matrix component swizzle, e.g. `M._m00`
 			check(Subscript->Index < MatrixType->NumComponents());
 			Printer << TEXTVIEW("._m") << (Subscript->Index % MatrixType->NumRows) << (Subscript->Index / MatrixType->NumRows);
+		}
+		else if (const UMaterialAggregate* Aggregate = Subscript->Arg->Type.AsAggregate())
+		{
+			LowerValue(Subscript->Arg);
+			Printer << TEXT('.');
+			PrintUserIdentifier(Printer, Aggregate->Attributes[Subscript->Index].Name.ToString());
 		}
 		else
 		{
@@ -2227,7 +2285,11 @@ struct FEntryPointCodeGen
 	{
 		if (auto Branch = Instr->As<MIR::FBranch>())
 		{
-			return Branch->TrueBlock[EntryPointIndex].Instructions || Branch->FalseBlock[EntryPointIndex].Instructions;
+			return !Branch->Type.IsPrimitive() || Branch->TrueBlock[EntryPointIndex].Instructions || Branch->FalseBlock[EntryPointIndex].Instructions;
+		}
+		if (Instr->Type.AsAggregate() && Instr->As<MIR::FComposite>())
+		{
+			return true;
 		}
 		return false;
 	}
@@ -2263,9 +2325,9 @@ struct FEntryPointCodeGen
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-static void GenerateStageEntryPoints(const FMaterialIRModule* Module, TMap<FString, FString>& OutParameters)
+static void GenerateStageEntryPoints(const FMaterialIRModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
 {
-	FEntryPointCodeGen CodeGen { Module };
+	FEntryPointCodeGen CodeGen { Module, MaterialAggregatesRequiringDeclaration };
 	FEntryPointCodeGen::FResult Result;
 
 	// Generate current frame vertex stage HLSL
@@ -2290,12 +2352,12 @@ static void GenerateStageEntryPoints(const FMaterialIRModule* Module, TMap<FStri
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_other_inputs"), MoveTemp(Result.NonNormalHLSL));
 }
 
-static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FMaterialIRModule* Module, TMap<FString, FString>& OutParameters)
+static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FMaterialIRModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
 {
 	// Generate the custom output fields of the struct FMaterialPixelParameters. These fields will be computed and 
 	// set by the function that calculates all material outputs (e.g. BaseColor).
-	FHLSLPrinter VertexPrinter{ 1 };
-	FHLSLPrinter PixelPrinter{ 1 };
+	FHLSLPrinter VertexPrinter{ MaterialAggregatesRequiringDeclaration, 1 };
+	FHLSLPrinter PixelPrinter{ MaterialAggregatesRequiringDeclaration, 1 };
 
 	const int NumCustomizedUVs = Material->GetNumCustomizedUVs();
 	if (NumCustomizedUVs > 0)
@@ -2317,7 +2379,7 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FM
 	// Development Note: this is really just cruft necessary for backwards compatibility with the way the
 	// 	  old translator supported custom outputs and could be removed entirely with a little refactoring
 	//    of MaterialTemplate.ush.
-	FHLSLPrinter Printer = {};
+	FHLSLPrinter Printer = { MaterialAggregatesRequiringDeclaration };
 	for (const FMaterialIRModule::FCustomOutputGroup& Group : Module->GetCustomOutputGroups())
 	{
 		Printer << TEXTVIEW("#define NUM_MATERIAL_OUTPUTS_GET") << *FString(Group.Name).ToUpper() << TEXT(' ') << Group.NumOutputs << NewLine;
@@ -2361,9 +2423,9 @@ static void GenerateCustomOutputDeclarations(const FMaterial* Material, const FM
 
 // Generates the definitions of all the custom HLSL functions in the module and puts the resulting string
 // into the "custom_functions" source template parameter.
-static void GenerateCustomFunctionsHLSL(const FMaterialIRModule* Module, TMap<FString, FString>& OutParameters)
+static void GenerateCustomFunctionsHLSL(const FMaterialIRModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
 {
-	FHLSLPrinter Printer = { 0 };
+	FHLSLPrinter Printer = { MaterialAggregatesRequiringDeclaration };
 
 	for (const MIR::FFunctionHLSL* Function : Module->GetFunctionHLSLs())
 	{
@@ -2423,28 +2485,14 @@ static void GenerateCustomFunctionsHLSL(const FMaterialIRModule* Module, TMap<FS
 	OutParameters.Add(TEXT("custom_functions"), MoveTemp(Printer.Buffer));
 }
 	
-static void GenerateOtherTemplateStringParameters(const FMaterial* Material, const FMaterialIRModule* Module, TMap<FString, FString>& OutParameters)
+static void GenerateOtherTemplateStringParameters(const FMaterial* Material, const FMaterialIRModule* Module, TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
 {
 	const FMaterialIRModule::FStatistics ModuleStatistics = Module->GetStatistics();
 	const FMaterialIRModule::FSubstrateData& SubstrateData = Module->GetSubstrateData();
 
-	// material_declarations
-	{
-		FHLSLPrinter Printer = {};
-		Printer << TEXT("struct FMaterialAttributes") << OpenBlock;
-		for (const FGuid& AttributeID : FMaterialAttributeDefinitionMap::GetOrderedVisibleAttributeList())
-		{
-			const EMaterialValueType PropertyType = FMaterialAttributeDefinitionMap::GetValueType(AttributeID);
-			Printer << MIR::FType::FromMaterialValueType(PropertyType) << TEXT(' ') << *FMaterialAttributeDefinitionMap::GetAttributeName(AttributeID) << EndOfStatement;
-		}
-		Printer << CloseBlock << TEXT(";\n");
-
-		OutParameters.Add(TEXT("material_declarations"), MoveTemp(Printer.Buffer));
-	}
-
 	// pixel_material_inputs (field declarations of the FPixelMaterialInputs struct)
 	{
-		FHLSLPrinter Printer = { 1 };
+		FHLSLPrinter Printer { MaterialAggregatesRequiringDeclaration, 1 };
 		for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
 		{
 			if (Property == MP_WorldPositionOffset || (Property >= MP_CustomizedUVs0 && Property <= MP_CustomizedUVs7)) // todo: fixme
@@ -2468,7 +2516,7 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 
 	// get_material_customized_u_vs
 	{
-		FHLSLPrinter Printer = { 1 };
+		FHLSLPrinter Printer { MaterialAggregatesRequiringDeclaration, 1 };
 		for (int32 i = 0; i < ShaderTexCoordsArrayLength; i++)
 		{
 			const bool bIsCustomizedUV = i < MIR::MaxNumCustomizedUVs && Module->IsMaterialPropertyUsed((EMaterialProperty)(MP_CustomizedUVs0 + i));
@@ -2532,6 +2580,74 @@ static const TCHAR* GetShadingModelParameterName(EMaterialShadingModel InModel)
 		case MSM_ThinTranslucent: return TEXT("MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT");
 		default: UE_MIR_UNREACHABLE();
 	}
+}
+
+static void GenerateMaterialAggregatesDeclarations(TMap<FString, FString>& OutParameters, TArray<const UMaterialAggregate*>& MaterialAggregatesRequiringDeclaration)
+{
+	FHLSLPrinter Printer { MaterialAggregatesRequiringDeclaration };
+
+	// Recursively push material aggregates referenced by attributes of existing aggregates
+	for (int32 i = 0; i < MaterialAggregatesRequiringDeclaration.Num(); ++i)
+	{
+		for (const FMaterialAggregateAttribute& Attribute : MaterialAggregatesRequiringDeclaration[i]->Attributes)
+		{
+			if (Attribute.Type == EMaterialAggregateAttributeType::Aggregate)
+			{
+				MaterialAggregatesRequiringDeclaration.AddUnique(Attribute.Aggregate.Get());
+			}
+		}
+	}
+
+	// Generate the aggregates "struct XXX {};" declarations
+	for (int32 i = MaterialAggregatesRequiringDeclaration.Num() - 1; i >= 0; --i)
+	{
+		Printer << TEXTVIEW("\nstruct F");
+		PrintUserIdentifier(Printer, MaterialAggregatesRequiringDeclaration[i]->GetName());
+		Printer << OpenBlock;
+
+		for (const FMaterialAggregateAttribute& Attribute : MaterialAggregatesRequiringDeclaration[i]->Attributes)
+		{
+			switch (Attribute.Type)
+			{
+				case EMaterialAggregateAttributeType::Bool1: Printer << TEXTVIEW("bool"); break;
+				case EMaterialAggregateAttributeType::Bool2: Printer << TEXTVIEW("bool2"); break;
+				case EMaterialAggregateAttributeType::Bool3: Printer << TEXTVIEW("bool3"); break;
+				case EMaterialAggregateAttributeType::Bool4: Printer << TEXTVIEW("bool4"); break;
+
+				case EMaterialAggregateAttributeType::UInt1: Printer << TEXTVIEW("uint"); break;
+				case EMaterialAggregateAttributeType::UInt2: Printer << TEXTVIEW("uint2"); break;
+				case EMaterialAggregateAttributeType::UInt3: Printer << TEXTVIEW("uint3"); break;
+				case EMaterialAggregateAttributeType::UInt4: Printer << TEXTVIEW("uint4"); break;
+
+				case EMaterialAggregateAttributeType::Float1: Printer << TEXTVIEW("MaterialFloat"); break;
+				case EMaterialAggregateAttributeType::Float2: Printer << TEXTVIEW("MaterialFloat2"); break;
+				case EMaterialAggregateAttributeType::Float3: Printer << TEXTVIEW("MaterialFloat3"); break;
+				case EMaterialAggregateAttributeType::Float4: Printer << TEXTVIEW("MaterialFloat4"); break;
+
+				case EMaterialAggregateAttributeType::ShadingModel: Printer << TEXTVIEW("int"); break;
+				case EMaterialAggregateAttributeType::MaterialAttributes: Printer << TEXTVIEW("FMaterialAttributes"); break;
+				case EMaterialAggregateAttributeType::SubstrateData: Printer << TEXTVIEW("FSubstrateData"); break;
+				
+				case EMaterialAggregateAttributeType::Aggregate:
+					Printer << TEXT('F');
+					PrintUserIdentifier(Printer, Attribute.Aggregate->GetName());
+					break;
+
+				default:
+					UE_MIR_UNREACHABLE();
+			}
+
+			Printer << TEXT(' ');
+			
+			PrintUserIdentifier(Printer, Attribute.Name.ToString());
+
+			Printer << EndOfStatement;
+		}
+
+		Printer << CloseBlock << TEXT(";\n");
+	}
+
+	OutParameters.Add(TEXT("material_aggregates_declarations"), MoveTemp(Printer.Buffer));
 }
 
 static void GetShaderCompilerEnvironment(const FMaterial* Material, const FMaterialIRModule* Module, const ITargetPlatform* TargetPlatform, FShaderCompilerEnvironment& OutEnvironment)
@@ -2758,10 +2874,14 @@ void FMaterialIRToHLSLTranslation::Run(TMap<FString, FString>& OutShaderParamete
 {
 	OutShaderParameters.Empty();
 
-	GenerateStageEntryPoints(Module, OutShaderParameters);
-	GenerateCustomOutputDeclarations(Material, Module, OutShaderParameters);
-	GenerateCustomFunctionsHLSL(Module, OutShaderParameters);
-	GenerateOtherTemplateStringParameters(Material, Module, OutShaderParameters);
+	TArray<const UMaterialAggregate*> MaterialAggregatesRequiringDeclaration;
+	MaterialAggregatesRequiringDeclaration.Add(MaterialAttributesAggregate::Get());
+
+	GenerateStageEntryPoints(Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
+	GenerateCustomOutputDeclarations(Material, Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
+	GenerateCustomFunctionsHLSL(Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
+	GenerateOtherTemplateStringParameters(Material, Module, OutShaderParameters, MaterialAggregatesRequiringDeclaration);
+	GenerateMaterialAggregatesDeclarations(OutShaderParameters, MaterialAggregatesRequiringDeclaration);
 	GetShaderCompilerEnvironment(Material, Module, TargetPlatform, OutEnvironment);
 }
 

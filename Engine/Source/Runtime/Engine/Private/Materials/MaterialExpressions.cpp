@@ -21809,6 +21809,12 @@ EMaterialValueType UMaterialExpressionIfThenElse::GetInputValueType(int32 InputI
 		default: checkNoEntry(); return {};
 	}
 }
+	
+EMaterialValueType UMaterialExpressionIfThenElse::GetOutputValueType(int32 OutputIndex)
+{
+	return MCT_Unknown;
+}
+
 #endif
 
 ///////////////////////////////////////////////////////////////////////////////

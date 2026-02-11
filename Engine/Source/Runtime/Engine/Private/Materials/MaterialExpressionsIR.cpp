@@ -3160,7 +3160,7 @@ static FValueRef BlendAggregate(MIR::FEmitter& Em,
 static FValueRef Blend(MIR::FEmitter& Em, EMaterialExpressionBlendMode PixelAttributeBlendMode, EMaterialExpressionBlendMode VertexAttributeBlendMode, FValueRef A, FValueRef B, FValueRef Alpha)
 {
 	// Find the common type between arguments
-	if (MIR::FType CommonType = Em.GetCommonType(A->Type, B->Type))
+	if (MIR::FType CommonType = Em.GetCommonType(A->Type, B->Type); !CommonType.IsPoison())
 	{
 		// And cast both arguments to the common type
 		A = Em.Cast(A, CommonType);

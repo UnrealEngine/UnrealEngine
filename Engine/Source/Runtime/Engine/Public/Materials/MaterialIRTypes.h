@@ -288,9 +288,6 @@ struct FType
 	// Converts this type to a corresponding UE::Shader::EValueType.
 	UE::Shader::EValueType ToValueType() const;
 
-	// Conversion to bool, returns false if the type is Poison, true otherwise.
-	operator bool() const { return Kind != ETypeKind::Poison; }
-
 	bool operator==(FType Other) const;
 	bool operator!=(FType Other) const { return !operator==(Other); }
 
