@@ -113,6 +113,18 @@ void FGameFeatureStateHandleInternal::AddOrUpdateOwnershipIfHighestDestState(con
 	}
 }
 
+bool FGameFeatureStateHandleInternal::FindPluginRequiredState(const FString& PluginName, EGameFeaturePluginState& OutPluginState) const
+{
+	if (const EGameFeaturePluginState* FoundPluginState = StateHandleData.Find(PluginName))
+	{
+		OutPluginState = *FoundPluginState;
+		return true;
+	}
+
+	OutPluginState = EGameFeaturePluginState::UnknownStatus;
+	return false;
+}
+
 const TArray<FString> FGameFeatureStateHandleInternal::GetPlugins() const
 {
 	TArray<FString> OutPlugins;

@@ -26,6 +26,7 @@ public:
 	void TakeOwnership(FGameFeatureStateHandleInternal& StateHandle);
 
 	void AddOrUpdateOwnershipIfHighestDestState(const FString& PluginName, EGameFeaturePluginState DestPluginState);
+	bool FindPluginRequiredState(const FString& PluginName, EGameFeaturePluginState& OutPluginState) const;
 
 	const TArray<FString> GetPlugins() const;
 	int GetPluginCount() const;
