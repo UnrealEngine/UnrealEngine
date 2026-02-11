@@ -723,6 +723,19 @@ void FDataflowConstructionScene::UpdateComponentsFromNode(const UDataflowEdNode*
 					ProgressNotification.AddProgress(RenderableTypeProgress);
 				}
 				PrimitiveComponents.Append(NodeRenderableComponents.GetComponents());
+
+				int32 MeshIndex = 0;
+				const TArray<UPrimitiveComponent*>& NodeComponents = NodeRenderableComponents.GetComponents();
+				for (UPrimitiveComponent* PrimitiveComponent : NodeComponents)
+				{
+					if (UDynamicMeshComponent* DynamicMeshComponent = Cast<UDynamicMeshComponent>(PrimitiveComponent))
+					{
+						FDataflowRenderKey DynamicMeshKey{ EdNode, MeshIndex };
+						DynamicMeshComponents.Emplace(DynamicMeshKey, DynamicMeshComponent);
+						++MeshIndex;
+					}
+				}
+				
 			}
 		}
 	}
