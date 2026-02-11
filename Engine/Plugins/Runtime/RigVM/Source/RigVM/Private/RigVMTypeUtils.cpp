@@ -297,7 +297,13 @@ UObject* RigVMTypeUtils::UserDefinedTypeFromCPPType(FString& InOutCPPType, const
 						const FString GuidBasedName = GetUniqueStructTypeName(AssetData.GetTagValueRef<FGuid>(GuidTag));
 						if(GuidBasedName == InOutCPPType)
 						{
-							if(UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(AssetData.GetAsset()))
+							// Don't force a load during async loading
+							UObject* Obj = AssetData.FastGetAsset(!IsAsyncLoading());
+							if (Obj == nullptr)
+							{
+								Obj = AssetData.ToSoftObjectPath().ResolveObject();
+							}
+							if(UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Obj))
 							{
 								CPPTypeObject = UserDefinedStruct;
 								InOutCPPType = PostProcessCPPType(OriginalTypeName, CPPTypeObject);
@@ -308,7 +314,7 @@ UObject* RigVMTypeUtils::UserDefinedTypeFromCPPType(FString& InOutCPPType, const
 				}
 			}
 
-			// second pass - deal with the ones that don't have a tag and force load them
+			// second pass - deal with the ones that don't have a tag and resolve them
 			if(CPPTypeObject == nullptr)
 			{
 				for(const FAssetData& AssetData : AssetDataList)
@@ -318,7 +324,13 @@ UObject* RigVMTypeUtils::UserDefinedTypeFromCPPType(FString& InOutCPPType, const
 						continue;
 					}
 
-					if(UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(AssetData.GetAsset()))
+					// Don't force a load during async loading
+					UObject* Obj = AssetData.FastGetAsset(!IsAsyncLoading());
+					if (Obj == nullptr)
+					{
+						Obj = AssetData.ToSoftObjectPath().ResolveObject();
+					}
+					if(UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(Obj))
 					{
 						const FString GuidBasedName = GetUniqueStructTypeName(UserDefinedStruct);
 						if(GuidBasedName == InOutCPPType)
@@ -338,9 +350,15 @@ UObject* RigVMTypeUtils::UserDefinedTypeFromCPPType(FString& InOutCPPType, const
 
 			for(const FAssetData& AssetData : AssetDataList)
 			{
-				if(UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(AssetData.GetAsset()))
+				// Don't force a load during async loading
+				UObject* Obj = AssetData.FastGetAsset(!IsAsyncLoading());
+				if (Obj == nullptr)
 				{
-					const FString EnumCPPName = UserDefinedEnum->GetName();
+					Obj = AssetData.ToSoftObjectPath().ResolveObject();
+				}
+				if(UUserDefinedEnum* UserDefinedEnum = Cast<UUserDefinedEnum>(Obj))
+				{
+					const FString EnumCPPName = CPPTypeFromEnum(UserDefinedEnum);
 					if(EnumCPPName == InOutCPPType)
 					{
 						CPPTypeObject = UserDefinedEnum;
