@@ -7608,6 +7608,56 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeFi
 	}
 }
 
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeFilterSavGol(const FAnimDatabaseFrameAttribute& A, const int32 FilterWidthInFrames, const int32 PolynomialDegree, const bool bGaussianWindowed)
+{
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFilterSavGol: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (A.Type != EAnimDatabaseAttributeType::Float && A.Type != EAnimDatabaseAttributeType::Location && A.Type != EAnimDatabaseAttributeType::Direction)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFilterSavGol: FrameAttribute Types don't match. Got {Type}. Expected Float, Location, or Direction.", *UEnum::GetValueAsString(A.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (FilterWidthInFrames < 0 || PolynomialDegree < 1)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFilterSavGol: Invalid Settings.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (A.Type == EAnimDatabaseAttributeType::Float)
+	{
+		FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+		Out.Type = EAnimDatabaseAttributeType::Float;
+		UE::Learning::FrameAttribute::FilterSavGol(*Out.FrameAttribute, *A.FrameAttribute, FilterWidthInFrames, PolynomialDegree, bGaussianWindowed);
+		return Out;
+	}
+	else if (A.Type == EAnimDatabaseAttributeType::Location)
+	{
+		FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+		Out.Type = EAnimDatabaseAttributeType::Location;
+		UE::Learning::FrameAttribute::FilterSavGol(*Out.FrameAttribute, *A.FrameAttribute, FilterWidthInFrames, PolynomialDegree, bGaussianWindowed);
+		return Out;
+	}
+	else if (A.Type == EAnimDatabaseAttributeType::Direction)
+	{
+		FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+		Out.Type = EAnimDatabaseAttributeType::Direction;
+		UE::Learning::FFrameAttribute Tmp;
+		UE::Learning::FrameAttribute::FilterSavGol(Tmp, *A.FrameAttribute, FilterWidthInFrames, PolynomialDegree, bGaussianWindowed);
+		UE::Learning::FrameAttribute::Normalize(*Out.FrameAttribute, Tmp);
+		return Out;
+	}
+	else
+	{
+		checkNoEntry();
+		return FAnimDatabaseFrameAttribute();
+	}
+}
+
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeFilterMajorityVote(const FAnimDatabaseFrameAttribute& A, const int32 FilterWidthInFrames)
 {
 	if (!A.IsValid())
@@ -8221,7 +8271,36 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameAttributeLibrary::FrameAttributeOutli
 	return UAnimDatabaseFrameRangesLibrary::FrameRangesPad(UAnimDatabaseFrameRangesLibrary::FrameRangesUnionFromArrayView(BoneFrameRanges), Padding / 2, Padding / 2);
 }
 
-FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeSmoothedRootTransform(
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeSavGolSmoothedRootTransform(
+	const UAnimDatabase* Database,
+	const FAnimDatabaseFrameRanges& FrameRanges,
+	const FName RootLocationProjectionBoneName,
+	const FName RootRotationProjectionBoneName,
+	const FVector RootRotationBoneForwardDirection,
+	const FVector RootForwardDirection,
+	const int32 LocationSavGolFrameNum,
+	const int32 LocationSavGolPolynomialDegree,
+	const int32 DirectionSavGolFrameNum,
+	const int32 DirectionSavGolPolynomialDegree,
+	const bool bGaussianWindowed)
+{
+	UE::Tasks::TTask<FAnimDatabaseFrameAttribute> RootLocationTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Database, &FrameRanges, RootLocationProjectionBoneName, LocationSavGolFrameNum, LocationSavGolPolynomialDegree, bGaussianWindowed]()
+		{
+			const FAnimDatabaseFrameAttribute RootLocation = MakeBoneGlobalLocationFrameAttributeFromName(Database, FrameRanges, RootLocationProjectionBoneName);
+			return FrameAttributeFilterSavGol(FrameAttributeProject(RootLocation), LocationSavGolFrameNum, LocationSavGolPolynomialDegree, bGaussianWindowed);
+		});
+
+	UE::Tasks::TTask<FAnimDatabaseFrameAttribute> RootRotationTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Database, &FrameRanges, RootRotationProjectionBoneName, RootRotationBoneForwardDirection, RootForwardDirection, DirectionSavGolFrameNum, DirectionSavGolPolynomialDegree, bGaussianWindowed]()
+		{
+			const FAnimDatabaseFrameAttribute RootDirection = MakeBoneGlobalDirectionFrameAttributeFromName(Database, FrameRanges, RootRotationProjectionBoneName, RootRotationBoneForwardDirection);
+			const FAnimDatabaseFrameAttribute SmoothedRootDirection = FrameAttributeFilterSavGol(FrameAttributeProject(RootDirection), DirectionSavGolFrameNum, DirectionSavGolPolynomialDegree, bGaussianWindowed);
+			return FrameAttributeInvert(FrameAttributeRotationBetweenDirection(SmoothedRootDirection, RootForwardDirection));
+		});
+
+	return MakeTransformFrameAttributeNoScale(RootLocationTask.GetResult(), RootRotationTask.GetResult());
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeGaussianSmoothedRootTransform(
 	const UAnimDatabase* Database,
 	const FAnimDatabaseFrameRanges& FrameRanges,
 	const FName RootLocationProjectionBoneName,

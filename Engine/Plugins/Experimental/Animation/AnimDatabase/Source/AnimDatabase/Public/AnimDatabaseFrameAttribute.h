@@ -1450,6 +1450,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeFilterGaussian(const FAnimDatabaseFrameAttribute& FloatFrameAttribute, const float StandardDeviationInFrames = 3.0f);
 
+	/** Applies a SavGol filter to the values in each range of a frame attribute. Assumes type is compatible */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeFilterSavGol(const FAnimDatabaseFrameAttribute& FloatFrameAttribute, const int32 FilterWidthInFrames = 7, const int32 PolynomialDegree = 3, const bool bGaussianWindowed = true);
+
 	/** Applies a majority vote filter to the values in each range of a frame attribute. Assumes type is compatible */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeFilterMajorityVote(const FAnimDatabaseFrameAttribute& BoolFrameAttribute, const int32 FilterWidthInFrames = 5);
@@ -1528,6 +1532,35 @@ public:
 		const float ScalarVelocityMinimumDifference = 0.2f);
 
 	/**
+	 * Computes a root transform by projecting bones onto the ground plane and smoothing the resulting location and direction with a SavGol filter.
+	 *
+	 * @param Database							Database to use
+	 * @param FrameRanges						Ranges in the database to use
+	 * @param RootLocationProjectionBoneName	Name of the bone to project onto the ground plane and use as the root location
+	 * @param RootRotationProjectionBoneName	Name of the bone to project onto the ground plane and use as the root rotation
+	 * @param RootRotationBoneForwardDirection	Local forward direction of the bone to use as the root rotation
+	 * @param RootForwardDirection				Local forward direction of the desired root transform
+	 * @param LocationSavGolFrameNum			Number of frames over which to apply the location savgol filter
+	 * @param LocationSavGolPolynomialDegree	Degree of polynomial to use for the location savgol filter
+	 * @param DirectionSavGolFrameNum			Number of frames over which to apply the location direction filter
+	 * @param DirectionSavGolPolynomialDegree	Degree of polynomial to use for the direction savgol filter
+	 * @param bGaussianWindowed					If to apply a gaussian weighted window to the savgol polynomial fitting
+	 */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeSavGolSmoothedRootTransform(
+		const UAnimDatabase* Database,
+		const FAnimDatabaseFrameRanges& FrameRanges,
+		const FName RootLocationProjectionBoneName = TEXT("spine_02"),
+		const FName RootRotationProjectionBoneName = TEXT("pelvis"),
+		const FVector RootRotationBoneForwardDirection = FVector(0, 1, 0),
+		const FVector RootForwardDirection = FVector(0, 1, 0),
+		const int32 LocationSavGolFrameNum = 61,
+		const int32 LocationSavGolPolynomialDegree = 3,
+		const int32 DirectionSavGolFrameNum = 91,
+		const int32 DirectionSavGolPolynomialDegree = 3,
+		const bool bGaussianWindowed = true);
+		
+	/**
 	 * Computes a root transform by projecting bones onto the ground plane and smoothing the resulting location and direction with a Gaussian filter.
 	 *
 	 * @param Database							Database to use
@@ -1540,7 +1573,7 @@ public:
 	 * @param RotationSmoothingAmount			Amount of smoothing to apply to the root rotation projection (in frames)
 	 */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
-	static UE_API FAnimDatabaseFrameAttribute FrameAttributeSmoothedRootTransform(
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeGaussianSmoothedRootTransform(
 		const UAnimDatabase* Database,
 		const FAnimDatabaseFrameRanges& FrameRanges,
 		const FName RootLocationProjectionBoneName = TEXT("spine_02"),

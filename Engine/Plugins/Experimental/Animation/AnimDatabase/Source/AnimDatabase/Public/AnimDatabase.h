@@ -1117,7 +1117,7 @@ public:
 
 	/** Bone to project onto the floor to use as the root location */
 	UPROPERTY(EditAnywhere, Category = "Bones")
-	FName RootLocationBone = TEXT("spine_02");
+	FName RootLocationBone = TEXT("pelvis");
 
 	/** Bone to use for the root facing direction */
 	UPROPERTY(EditAnywhere, Category = "Bones")
@@ -1133,13 +1133,37 @@ public:
 
 public:
 
+	/** If to use a SavGol filter for smoothing. A SavGol filter can work better when applying large amounts of smoothing */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bUseSavGolFilter = true;
+
+	/** Filter width for the location savgol filter. Larger values create smoother trajectories. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", ClampMin = "1", UIMin = "1", EditCondition = "bUseSavGolFilter", HideEditConditionToggle))
+	float LocationSavGolFilterWidth = 1.5;
+
+	/** Degree of polynomial to use for the location savgol filter. Larger degrees allow for more bendy trajectories. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "1", ClampMax = "9", UIMin = "1", UIMax = "9", EditCondition = "bUseSavGolFilter", HideEditConditionToggle))
+	int32 LocationSavGolPolynomialDegree = 3;
+
+	/** Filter width for the direction savgol filter. Larger values create smoother trajectories. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", ClampMin = "1", UIMin = "1", EditCondition = "bUseSavGolFilter", HideEditConditionToggle))
+	float DirectionSavGolFilterWidth = 1.5f;
+
+	/** Degree of polynomial to use for the direction savgol filter. Larger degrees allow for more bendy trajectories. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "1", ClampMax = "9", UIMin = "1", UIMax = "9", EditCondition = "bUseSavGolFilter", HideEditConditionToggle))
+	int32 DirectionSavGolPolynomialDegree = 3;
+
+	/** If to use a gaussian window on the SavGol filter weights */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "bUseSavGolFilter", HideEditConditionToggle))
+	bool bUseGaussianWindowedSavGolFilter = true;
+
 	/** Amount of smoothing to apply to the projected bone location */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s"))
-	float LocationSmoothingTime = 9.0f;
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", EditCondition = "!bUseSavGolFilter", HideEditConditionToggle))
+	float LocationSmoothingTime = 0.15f;
 
 	/** Amount of smoothing to apply to the facing direction */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s"))
-	float DirectionSmoothingTime = 15.0f;
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s", EditCondition = "!bUseSavGolFilter", HideEditConditionToggle))
+	float DirectionSmoothingTime = 0.25f;
 
 public:
 

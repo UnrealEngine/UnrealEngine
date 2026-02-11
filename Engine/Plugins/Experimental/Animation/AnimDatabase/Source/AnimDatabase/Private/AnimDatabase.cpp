@@ -6045,15 +6045,32 @@ void UAnimDatabaseFunction_UpdateIKBones::Run_Implementation(UAnimDatabase* InDa
 
 void UAnimDatabaseFunction_SetRootFromLookAt::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
 {
-	const FAnimDatabaseFrameAttribute SmoothedRootTransform = UAnimDatabaseFrameAttributeLibrary::FrameAttributeSmoothedRootTransform(
-		InDatabase,
-		InFrameRanges,
-		RootLocationBone,
-		RootDirectionBone,
-		RootDirectionBoneDirection,
-		RootDirection,
-		LocationSmoothingTime,
-		DirectionSmoothingTime);
+
+
+	const FAnimDatabaseFrameAttribute SmoothedRootTransform = bUseSavGolFilter ?
+		
+		UAnimDatabaseFrameAttributeLibrary::FrameAttributeSavGolSmoothedRootTransform(
+			InDatabase,
+			InFrameRanges,
+			RootLocationBone,
+			RootDirectionBone,
+			RootDirectionBoneDirection,
+			RootDirection,
+			FMath::RoundToInt(LocationSavGolFilterWidth * InDatabase->GetFrameRate().AsDecimal()),
+			LocationSavGolPolynomialDegree,
+			FMath::RoundToInt(DirectionSavGolFilterWidth * InDatabase->GetFrameRate().AsDecimal()),
+			DirectionSavGolPolynomialDegree,
+			bUseGaussianWindowedSavGolFilter) :
+		
+		UAnimDatabaseFrameAttributeLibrary::FrameAttributeGaussianSmoothedRootTransform(
+			InDatabase,
+			InFrameRanges,
+			RootLocationBone,
+			RootDirectionBone,
+			RootDirectionBoneDirection,
+			RootDirection,
+			LocationSmoothingTime * InDatabase->GetFrameRate().AsDecimal(),
+			DirectionSmoothingTime * InDatabase->GetFrameRate().AsDecimal());
 
 	const FAnimDatabaseFrameAttribute PelvisTransform = UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttributeFromName(InDatabase, InFrameRanges, PelvisBone);
 

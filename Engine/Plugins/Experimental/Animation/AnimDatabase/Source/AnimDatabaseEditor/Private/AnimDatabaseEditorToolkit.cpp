@@ -239,6 +239,14 @@ namespace UE::AnimDatabase::Editor
 								})
 								:
 							SNew(SHyperlink).Text(LOCTEXT("NullSequenceName", "null"))
+						]
+						+SHorizontalBox::Slot()
+						.AutoWidth()
+						.HAlign(EHorizontalAlignment::HAlign_Left)
+						.VAlign(EVerticalAlignment::VAlign_Center)
+						.Padding(0.0f, 1.0f, 0.0f, 1.0f)
+						[
+							SNew(STextBlock).Text(Item->bIsMirrored ? LOCTEXT("MirroredAddition", " (mirrored)") : FText::GetEmpty())
 						];
 				}
 				else if (ColumnName == "Start")
@@ -274,7 +282,7 @@ namespace UE::AnimDatabase::Editor
 						.VAlign(EVerticalAlignment::VAlign_Center)
 						.Padding(0.0f, 1.0f, 0.0f, 1.0f)
 						[
-							SNew(SCheckBox).IsChecked(Item->bIsMirrored).IsEnabled(false)
+							SNew(SImage).Image(FCoreStyle::Get().GetBrush("GraphEditor.AlignNodesCenter")).RenderOpacity(Item->bIsMirrored ? 1.0f : 0.0f)
 						];
 				}
 
