@@ -633,9 +633,6 @@ private:
 	bool bPendingFlushRuntimeVirtualTexture : 1;
 
 public:
-	/** Whether the primitive is newly registered or moved and CachedReflectionCaptureProxy needs to be updated on the next render. */
-	bool bNeedsCachedReflectionCaptureUpdate : 1;
-
 	/** Set to true for the primitive to be rendered in the main pass to be visible in a view. */
 	bool bShouldRenderInMainPass : 1;
 
@@ -644,6 +641,9 @@ public:
 
 	/** True if the primitive can write to runtime virtual texture. */
 	bool bWritesRuntimeVirtualTexture : 1;
+
+	/** Whether the primitive is newly registered or moved and CachedReflectionCaptureProxy needs to be updated on the next render. Not a bitfield to avoid parallel access with other bits. */
+	bool bNeedsCachedReflectionCaptureUpdate = true;
 
 #if RHI_RAYTRACING
 	bool bIsRelevantToPathTracing : 1;
