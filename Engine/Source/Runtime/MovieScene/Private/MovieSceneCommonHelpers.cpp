@@ -551,6 +551,22 @@ void MovieSceneHelpers::GetDescendantMovieScenes(UMovieSceneSequence* InSequence
 	}
 }
 
+void MovieSceneHelpers::DisableTrack(UMovieSceneTrack* Track)
+{
+	// Disable the entire track or each of the rows
+	if (Track->GetMaxRowIndex() == 0)
+	{
+		Track->SetEvalDisabled(true);
+	}
+	else
+	{
+		for (int32 RowIndex = 0; RowIndex <= Track->GetMaxRowIndex(); ++RowIndex)
+		{
+			Track->SetRowEvalDisabled(true, RowIndex);
+		}
+	}
+}
+
 void MovieSceneHelpers::GetDescendantSubSections(const UMovieScene* InMovieScene, TArray<UMovieSceneSubSection*>& InSubSections)
 {
 	if (!IsValid(InMovieScene))

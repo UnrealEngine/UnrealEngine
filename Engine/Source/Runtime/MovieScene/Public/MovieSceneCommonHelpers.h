@@ -130,6 +130,11 @@ public:
 	 */
 	static MOVIESCENE_API void GetDescendantSubSections(const UMovieScene* InMovieScene, TArray<UMovieSceneSubSection*>& InSubSections);
 	
+	/*
+	 * 	Disable the entire track or each of the rows
+ 	 */
+	static MOVIESCENE_API void DisableTrack(UMovieSceneTrack* InTrack);
+
 	/**
 	 * Get the scene component from the runtime object
 	 *

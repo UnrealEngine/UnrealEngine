@@ -28,6 +28,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/AppStyle.h"
+#include "MovieSceneCommonHelpers.h"
 #include "MovieSceneCopyableBinding.h"
 #include "MovieSceneCopyableTrack.h"
 #include "EntitySystem/MovieSceneBlenderSystem.h"
@@ -4682,11 +4683,7 @@ bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const 
 
 				if (bDisableSectionsAfterBaking)
 				{
-					for (UMovieSceneSection* ConstraintSection : ConstraintTrack->GetAllSections())
-					{
-						ConstraintSection->Modify();
-						ConstraintSection->SetIsActive(false);
-					}
+					MovieSceneHelpers::DisableTrack(ConstraintTrack);
 				}
 				else
 				{
@@ -4702,11 +4699,7 @@ bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const 
 			{
 				if (bDisableSectionsAfterBaking)
 				{
-					for (UMovieSceneSection* TransformSection : TransformTrack->GetAllSections())
-					{
-						TransformSection->Modify();
-						TransformSection->SetIsActive(false);
-					}
+					MovieSceneHelpers::DisableTrack(TransformTrack);
 				}
 				else
 				{
@@ -4722,11 +4715,7 @@ bool FSequencerUtilities::BakeTransform(TSharedRef<ISequencer> Sequencer, const 
 			{
 				if (bDisableSectionsAfterBaking)
 				{
-					for (UMovieSceneSection* CameraShakeSection : CameraShakeTrack->GetAllSections())
-					{
-						CameraShakeSection->Modify();
-						CameraShakeSection->SetIsActive(false);
-					}
+					MovieSceneHelpers::DisableTrack(CameraShakeTrack);
 				}
 				else
 				{

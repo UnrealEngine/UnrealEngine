@@ -32,6 +32,7 @@
 #include "Units/Execution/RigUnit_InverseExecution.h"
 #include "Tracks/MovieSceneSkeletalAnimationTrack.h"
 #include "Exporters/AnimSeqExportOption.h"
+#include "MovieSceneCommonHelpers.h"
 #include "MovieSceneTimeHelpers.h"
 #include "ScopedTransaction.h"
 #include "Sequencer/ControlRigParameterTrackEditor.h"
@@ -1422,18 +1423,7 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRig(UWorld* World, ULevelSe
 					{
 						SkelTrack->Modify();
 
-						// Disable the entire track or each of the rows
-						if (SkelTrack->GetMaxRowIndex() == 0)
-						{
-							SkelTrack->SetEvalDisabled(true);
-						}
-						else
-						{
-							for (int32 RowIndex = 0; RowIndex <= SkelTrack->GetMaxRowIndex(); ++RowIndex)
-							{
-								SkelTrack->SetRowEvalDisabled(true, RowIndex);
-							}
-						}
+						MovieSceneHelpers::DisableTrack(SkelTrack);
 					}
 					//Finish Setup
 					if (ControlRigEditMode)

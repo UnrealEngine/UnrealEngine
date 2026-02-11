@@ -1363,18 +1363,7 @@ void FControlRigParameterTrackEditor::BakeToControlRig(const FControlRigAssetStr
 					{
 						SkelTrack->Modify();
 
-						// Disable the entire track or each of the rows
-						if (SkelTrack->GetMaxRowIndex() == 0)
-						{
-							SkelTrack->SetEvalDisabled(true);
-						}
-						else
-						{
-							for (int32 RowIndex = 0; RowIndex <= SkelTrack->GetMaxRowIndex(); ++RowIndex)
-							{
-								SkelTrack->SetRowEvalDisabled(true, RowIndex);
-							}
-						}
+						MovieSceneHelpers::DisableTrack(SkelTrack);
 					}
 
 					//Finish Setup
