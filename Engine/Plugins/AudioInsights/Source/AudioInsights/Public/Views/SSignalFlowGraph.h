@@ -6,6 +6,10 @@
 #include "Widgets/SCanvas.h"
 #include "Widgets/SCompoundWidget.h"
 
+#if WITH_EDITOR
+#include "Views/AssetEditorContextMenuHelper.h"
+#endif // WITH_EDITOR
+
 #define UE_API AUDIOINSIGHTS_API
 
 struct FSignalFlowNodeDetailFilterSettings;
@@ -15,12 +19,20 @@ class SHorizontalBox;
 class SScrollBox;
 class SVerticalBox;
 
+#if WITH_EDITOR
+class IMenu;
+#endif // WITH_EDITOR
+
 namespace UE::Audio::Insights
 {
 	struct FSignalFlowDashboardEntry;
 	class ISignalFlowNode;
 
 	DECLARE_DELEGATE_OneParam(FOnSignalFlowNodeSelected, TSharedPtr<FSignalFlowDashboardEntry>);
+
+#if WITH_EDITOR
+	DECLARE_DELEGATE_TwoParams(FOnSignalFlowNodeContextMenuOpened, const FPointerEvent&, const TSharedPtr<FSignalFlowDashboardEntry>);
+#endif // WITH_EDITOR
 
 	namespace SSignalFlowGraphStyle
 	{
@@ -41,6 +53,9 @@ namespace UE::Audio::Insights
 			_IsSelected(false),
 			_ShowNodeDetails(false),
 			_DisplayAmpPeakInDb(true),
+#if WITH_EDITOR
+			_GraphIsDraggingToMove(false),
+#endif // WITH_EDITOR
 			_GraphOrientation(EOrientation::Orient_Vertical)
 		{
 		}
@@ -55,14 +70,28 @@ namespace UE::Audio::Insights
 		SLATE_ATTRIBUTE(bool, IsSelected)
 		SLATE_ATTRIBUTE(bool, ShowNodeDetails)
 		SLATE_ATTRIBUTE(bool, DisplayAmpPeakInDb)
+
+#if WITH_EDITOR
+		SLATE_ATTRIBUTE(bool, GraphIsDraggingToMove)
+#endif // WITH_EDITOR
+
 		SLATE_ATTRIBUTE(EOrientation, GraphOrientation)
 		SLATE_EVENT(FOnSignalFlowNodeSelected, OnNodeSelected)
+
+#if WITH_EDITOR
+		SLATE_EVENT(FOnSignalFlowNodeContextMenuOpened, OnOpenContextMenu)
+#endif // WITH_EDITOR
 
 		SLATE_END_ARGS()
 
 		UE_API void Construct(const FArguments& InArgs);
 
 		UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
+#if WITH_EDITOR
+		UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+#endif // WITH_EDITOR
+
 		UE_API virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
 
 		UE_API FVector2D GetLocalInputPos() const;
@@ -98,6 +127,12 @@ namespace UE::Audio::Insights
 		TAttribute<EOrientation> GraphOrientation;
 
 		FOnSignalFlowNodeSelected OnNodeSelected;
+
+#if WITH_EDITOR
+		FOnSignalFlowNodeContextMenuOpened OnOpenContextMenu;
+		TAttribute<bool> GraphIsDraggingToMove;
+#endif // WITH_EDITOR
+
 		FVector2d CachedPositionInGraph = FVector2d::Zero();
 		FSignalFlowEntryKey NodeEntryKey;
 
@@ -254,6 +289,10 @@ namespace UE::Audio::Insights
 
 		EAnimationResult AnimateScrollTo(const TSharedRef<SScrollBox>& ScrollBox, const FVector2D& ScrollToPos, const float DeltaTime);
 
+#if WITH_EDITOR
+		void OnRequestedContextMenu(const FPointerEvent& MouseEvent, const TSharedPtr<FSignalFlowDashboardEntry> Entry);
+#endif // WITH_EDITOR
+
 		TSharedPtr<SCanvas> Canvas;
 
 		TMap<FSignalFlowEntryKey, TSharedPtr<SSignalFlowGraphNode>> NodeWidgets;
@@ -280,6 +319,12 @@ namespace UE::Audio::Insights
 		TAttribute<TWeakPtr<SScrollBox>> VerticalScrollBox;
 
 		FOnSignalFlowNodeSelected OnNodeSelected;
+
+#if WITH_EDITOR
+		TSharedPtr<IMenu> GraphContextMenu;
+		FAssetEditorContextMenuHelper AssetContextMenuHelper;
+#endif // WITH_EDITOR
+
 		EOrientation Orientation = EOrientation::Orient_Vertical;
 
 		float ZoomScaleFactor = 1.0f;

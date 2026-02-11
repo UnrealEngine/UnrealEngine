@@ -9,6 +9,10 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Views/SListView.h"
 
+#if WITH_EDITOR
+#include "Views/AssetEditorContextMenuHelper.h"
+#endif // WITH_EDITOR
+
 #define UE_API AUDIOINSIGHTS_API
 
 namespace UE::Audio::Insights
@@ -126,6 +130,7 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		void OnReadEditorSettings(const FSignalFlowSettings& InSettings);
 		void OnWriteEditorSettings(FSignalFlowSettings& OutSettings);
+		TSharedPtr<SWidget> OnConstructContextMenu();
 #endif // WITH_EDITOR
 
 		TSharedPtr<FSignalFlowTraceProvider> SignalFlowProvider;
@@ -159,6 +164,10 @@ namespace UE::Audio::Insights
 		bool bShowNodeDetails = false;
 		bool bDisplayAmpPeakInDb = true;
 		bool bAnimateWires = true;
+
+#if WITH_EDITOR
+		FAssetEditorContextMenuHelper AssetContextMenuHelper;
+#endif // WITH_EDITOR
 	};
 } // namespace UE::Audio::Insights
 

@@ -18,6 +18,13 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
+#if WITH_EDITOR
+#include "Framework/Application/IMenu.h"
+#include "Framework/Application/MenuStack.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Layout/WidgetPath.h"
+#endif // WITH_EDITOR
+
 #define LOCTEXT_NAMESPACE "AudioInsights"
 
 namespace UE::Audio::Insights
@@ -294,6 +301,11 @@ namespace UE::Audio::Insights
 		GraphOrientation = InArgs._GraphOrientation;
 		OnNodeSelected = InArgs._OnNodeSelected;
 
+#if WITH_EDITOR
+		OnOpenContextMenu = InArgs._OnOpenContextMenu;
+		GraphIsDraggingToMove = InArgs._GraphIsDraggingToMove;
+#endif // WITH_EDITOR
+
 		if (!Entry.IsValid())
 		{
 			return;
@@ -375,6 +387,26 @@ namespace UE::Audio::Insights
 			return SCompoundWidget::OnMouseButtonDown(MyGeometry, MouseEvent);
 		}
 	}
+
+#if WITH_EDITOR
+	FReply SSignalFlowGraphNode::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	{
+		if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+		{
+			if (Entry.IsValid() && !GraphIsDraggingToMove.Get())
+			{
+				const TObjectPtr<UObject> ObjectPtr = Entry->GetObject();
+				if (ObjectPtr && ObjectPtr->IsAsset())
+				{
+					OnOpenContextMenu.ExecuteIfBound(MouseEvent, Entry);
+					return FReply::Handled();
+				}
+			}
+		}
+
+		return SCompoundWidget::OnMouseButtonUp(MyGeometry, MouseEvent);
+	}
+#endif // WITH_EDITOR
 
 	FVector2D SSignalFlowGraphNode::ComputeDesiredSize(float InLayoutScaleMultiplier) const
 	{
@@ -1524,6 +1556,13 @@ namespace UE::Audio::Insights
 			{
 				OnNodeSelected.ExecuteIfBound(SelectedEntry);
 			})
+#if WITH_EDITOR
+			.OnOpenContextMenu(this, &SSignalFlowGraph::OnRequestedContextMenu)
+			.GraphIsDraggingToMove_Lambda([this]()
+			{
+				return bIsDraggingToMove;
+			})
+#endif // WITH_EDITOR
 			.ZoomScaleFactor_Lambda([this]()
 			{
 				return ZoomScaleFactor;
@@ -1730,6 +1769,42 @@ namespace UE::Audio::Insights
 
 		return FMath::IsNearlyEqual(TargetAlongOrientation, ScrollOffset, ScrollAnimInRangeThreshold) ? EAnimationResult::Complete : EAnimationResult::InProgress;
 	}
+
+#if WITH_EDITOR
+	void SSignalFlowGraph::OnRequestedContextMenu(const FPointerEvent& MouseEvent, const TSharedPtr<FSignalFlowDashboardEntry> Entry)
+	{
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		AssetContextMenuHelper.SetAssetEntry(Entry);
+
+		const TSharedPtr<SWidget> MenuContent = AssetContextMenuHelper.ContructContextMenuOptions();
+		if (MenuContent.IsValid())
+		{
+			const FVector2D SummonLocation = MouseEvent.GetScreenSpacePosition();
+			const FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
+			GraphContextMenu = FSlateApplication::Get().PushMenu(AsShared(), WidgetPath, MenuContent.ToSharedRef(), SummonLocation, FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+
+			if (GraphContextMenu.IsValid())
+			{
+				GraphContextMenu->GetOnMenuDismissed().AddSPLambda(this, [this](TSharedRef<IMenu> InMenu)
+				{
+					GraphContextMenu.Reset();
+				});
+			}
+			else
+			{
+				AssetContextMenuHelper.ResetAssetEntry();
+			}
+		}
+		else
+		{
+			AssetContextMenuHelper.ResetAssetEntry();
+		}
+	}
+#endif // WITH_EDITOR
 } // namespace UE::Audio::Insights
 
 #undef LOCTEXT_NAMESPACE

@@ -13,6 +13,10 @@
 #include "TraceServices/ModuleService.h"
 #include "UObject/NameTypes.h"
 
+#if WITH_EDITOR
+#include "AssetEditorCommands.h"
+#endif // WITH_EDITOR
+
 #if !WITH_EDITOR
 #include "AudioInsightsComponent.h"
 #include "Views/AudioBusDashboardViewFactory.h"
@@ -52,6 +56,10 @@ namespace UE::Audio::Insights
 
 			DashboardFactory = MakeShared<FDashboardFactory>();
 			FDashboardAssetCommands::Register();
+
+#if WITH_EDITOR
+			FAssetEditorCommands::Register();
+#endif // WITH_EDITOR
 
 			CacheManager = MakeUnique<FAudioInsightsCacheManager>();
 
@@ -103,6 +111,10 @@ namespace UE::Audio::Insights
 #endif // !WITH_EDITOR
 
 			FDashboardAssetCommands::Unregister();
+
+#if WITH_EDITOR
+			FAssetEditorCommands::Unregister();
+#endif // WITH_EDITOR
 
 			DashboardFactory.Reset();
 

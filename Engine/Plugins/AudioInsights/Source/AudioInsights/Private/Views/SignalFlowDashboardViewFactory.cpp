@@ -205,6 +205,12 @@ namespace UE::Audio::Insights
 			{
 				return FReply::Handled();
 			}
+#if WITH_EDITOR
+			else if (AssetContextMenuHelper.ProcessCommandBindings(InKeyEvent))
+			{
+				return FReply::Handled();
+			}
+#endif // WITH_EDITOR
 			else if (InKeyEvent.GetKey() == EKeys::F)
 			{
 				return ScrollGraphViewToSelectedNode(true /*bResetZoom*/);
@@ -880,6 +886,9 @@ namespace UE::Audio::Insights
 					   .Style(GetRowStyle());
 			})
 			.OnSelectionChanged(this, &FSignalFlowDashboardViewFactory::OnSelectionChanged)
+#if WITH_EDITOR
+			.OnContextMenuOpening(this, &FSignalFlowDashboardViewFactory::OnConstructContextMenu)
+#endif // WITH_EDITOR
 			.HeaderRow
 			(
 				HeaderRowWidget
@@ -906,6 +915,9 @@ namespace UE::Audio::Insights
 	{
 		if (!ActiveSourcesListView.IsValid() || !ActiveBusesListView.IsValid() || !ActiveSubmixesListView.IsValid())
 		{
+#if WITH_EDITOR
+			AssetContextMenuHelper.ResetAssetEntry();
+#endif // WITH_EDITOR
 			SelectedItem.Reset();
 			return;
 		}
@@ -939,6 +951,10 @@ namespace UE::Audio::Insights
 			SelectedItem = InSelectedItem;
 			if (SelectedItem.IsValid())
 			{
+#if WITH_EDITOR
+				AssetContextMenuHelper.SetAssetEntry(SelectedItem);
+#endif // WITH_EDITOR
+
 				if (TSharedPtr<ISignalFlowNode>* SelectedNode = FilteredEntries.Find(SelectedItem->GetSignalFlowEntryKey()))
 				{
 					if (SelectedNode->IsValid())
@@ -950,6 +966,10 @@ namespace UE::Audio::Insights
 		}
 		else
 		{
+#if WITH_EDITOR
+			AssetContextMenuHelper.ResetAssetEntry();
+#endif // WITH_EDITOR
+
 			SelectedItem.Reset();
 			ActiveSourcesListView->ClearSelection();
 			ActiveBusesListView->ClearSelection();
@@ -1815,6 +1835,11 @@ namespace UE::Audio::Insights
 		{
 			Provider->SetConnectionWiresAreAnimated(bAnimateWires);
 		}
+	}
+
+	TSharedPtr<SWidget> FSignalFlowDashboardViewFactory::OnConstructContextMenu()
+	{
+		return AssetContextMenuHelper.ContructContextMenuOptions();
 	}
 #endif // WITH_EDITOR
 } // namespace UE::Audio::Insights
