@@ -365,7 +365,7 @@ public:
 	UE_API virtual TSharedPtr<INameValidatorInterface> GetNameValidator(const FRigVMEditorAssetInterfacePtr Asset, const FName& OriginalName, const UStruct* ValidationScope) const;
 	UE_API bool CanPromotePinToVariable(const UEdGraphPin& Pin, bool bCond) const;
 	UE_API virtual bool SupportsPreviewFromHereOnNode(const UEdGraphNode* InNode) const;
-	virtual bool AllowsFuzzyActionFiltering(const FEdGraphSchemaAction& InCurrentAction) const override { return true; }
+	UE_API virtual bool AllowsFuzzyActionFiltering(const FEdGraphSchemaAction& InCurrentAction) const override;
 	UE_API virtual float GetActionFilteredWeight(const FEdGraphSchemaAction& InCurrentAction, const TArray<FString>& InFilterTerms, const TArray<FString>& InSanitizedFilterTerms, const TArray<UEdGraphPin*>& DraggedFromPins) const override;
 
 	/** Returns true if the schema supports the script type */
@@ -399,6 +399,11 @@ public:
 
 	// Allows to hide an input variable pin from node node
 	UE_API virtual bool ShouldHidePinOnNode(const URigVMPin* InModelPin) const;
+
+protected:
+#if WITH_EDITOR
+	mutable UClass* EditorSettingsClass;
+#endif
 
 private:
 

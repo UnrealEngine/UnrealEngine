@@ -49,6 +49,20 @@ public:
 	/** When the Blueprint graph context menu is invoked (e.g. by right-clicking in the graph or dragging off a pin), do not block the UI while populating the available actions list. */
 	UPROPERTY(EditAnywhere, config, Category = Workflow, meta = (DisplayName = "Enable Non-Blocking Context Menu"))
 	bool bEnableContextMenuTimeSlicing;
+
+	/**
+	 * When right-clicking in a RigVM based graph (for example Control Rig)
+	 * enabling this option will apply a fuzzy string search to find items
+	 */
+	UPROPERTY(EditAnywhere, config, Category = Workflow, meta = (DisplayName = "Enable fuzzy search in action menu"))
+	bool bEnableFuzzySearchInActionMenu;
+
+	/**
+	 * Fuzzy searches will return a weight between 0.0 and 100.0. 
+	 * By specifying the minimum weight you can remove unlikely matches.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = Workflow, meta = (DisplayName = "Minimum Fuzzy Score", UIMin = "0.0", UIMax = "100.0"))
+	float MinimumFuzzyScore;
 #endif
 };
 

@@ -2,6 +2,7 @@
 
 #include "Graph/ControlRigGraphSchema.h"
 #include "Graph/ControlRigGraph.h"
+#include "Settings/ControlRigSettings.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
@@ -17,6 +18,7 @@
 
 UControlRigGraphSchema::UControlRigGraphSchema()
 {
+	EditorSettingsClass = UControlRigEditorSettings::StaticClass();
 }
 
 FLinearColor UControlRigGraphSchema::GetPinTypeColor(const FEdGraphPinType& PinType) const

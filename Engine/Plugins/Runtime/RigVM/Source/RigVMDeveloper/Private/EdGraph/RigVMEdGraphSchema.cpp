@@ -713,6 +713,9 @@ TSharedRef<FRigVMFunctionDragDropAction> FRigVMFunctionDragDropAction::New(TShar
 }
 
 URigVMEdGraphSchema::URigVMEdGraphSchema()
+	: UEdGraphSchema()
+	, EditorSettingsClass(URigVMEditorSettings::StaticClass())
+	, bLastPinWasInput(false)
 {
 }
 
@@ -1067,9 +1070,21 @@ bool URigVMEdGraphSchema::SupportsPreviewFromHereOnNode(const UEdGraphNode* InNo
 	return false;
 }
 
-float URigVMEdGraphSchema::GetActionFilteredWeight(const FEdGraphSchemaAction& InCurrentAction, const TArray<FString>& InFilterTerms,
-	const TArray<FString>& InSanitizedFilterTerms, const TArray<UEdGraphPin*>& DraggedFromPins) const
+bool URigVMEdGraphSchema::AllowsFuzzyActionFiltering(const FEdGraphSchemaAction& InCurrentAction) const
 {
+	const URigVMEditorSettings* Settings = GetDefault<URigVMEditorSettings>(EditorSettingsClass);
+	return Settings->bEnableFuzzySearchInActionMenu;
+}
+
+float URigVMEdGraphSchema::GetActionFilteredWeight(const FEdGraphSchemaAction& InCurrentAction, const TArray<FString>& InFilterTerms,
+                                                   const TArray<FString>& InSanitizedFilterTerms, const TArray<UEdGraphPin*>& DraggedFromPins) const
+{
+	const URigVMEditorSettings* Settings = GetDefault<URigVMEditorSettings>(EditorSettingsClass);
+	if (!Settings->bEnableFuzzySearchInActionMenu)
+	{
+		return UEdGraphSchema::GetActionFilteredWeight(InCurrentAction, InFilterTerms, InSanitizedFilterTerms, DraggedFromPins);
+	}
+	
 	TArray<FString> SanitizedFilterTerms = InSanitizedFilterTerms;
 	for (FString& SanitizedFilterTerm : SanitizedFilterTerms)
 	{
@@ -1271,16 +1286,25 @@ float URigVMEdGraphSchema::GetActionFilteredWeight(const FEdGraphSchemaAction& I
 	}
 
 	uint64 OverallScore = 0;
+	uint64 MaximumPossibleScore = 0;
 	uint64 Multiplier = 1;
 	for (int32 ScoreIndex = Scores.Num() - 1; ScoreIndex >= 0; --ScoreIndex)
 	{
 		const int32 ScoreInt32 = FMath::Min(static_cast<int32>(Divisor) - 1, FMath::FloorToInt32(Scores[ScoreIndex] * (static_cast<float>(Divisor) - 0.1f)));
 		OverallScore += static_cast<uint64>(ScoreInt32) * Multiplier;
+		MaximumPossibleScore += Divisor * Multiplier;
 		Multiplier *= Divisor;
 	}
 
 	const double OverallScoreDouble = static_cast<double>(OverallScore);
-	return static_cast<float>(OverallScoreDouble);
+	const double MaximumScoreDouble = static_cast<double>(MaximumPossibleScore);
+	const double MinimumScoreDouble = static_cast<double>(Settings->MinimumFuzzyScore);
+	const double WeightAsPercent = 100.0 * OverallScoreDouble / MaximumScoreDouble;
+	if (WeightAsPercent < MinimumScoreDouble)
+	{
+		return -1.f;
+	}
+	return static_cast<float>(WeightAsPercent);
 }
 
 bool URigVMEdGraphSchema::SupportsPinType(const UScriptStruct* ScriptStruct) const
