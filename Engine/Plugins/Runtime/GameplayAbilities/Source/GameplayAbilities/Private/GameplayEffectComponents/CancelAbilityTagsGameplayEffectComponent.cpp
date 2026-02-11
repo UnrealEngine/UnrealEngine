@@ -86,7 +86,10 @@ void UCancelAbilityTagsGameplayEffectComponent::CancelOwnerAbilities(const FActi
 		return;
 	}
 
-	ASC->CancelAbilities(&InheritableCancelAbilitiesWithTagsContainer.CombinedTags, &InheritableCancelAbilitiesWithoutTagsContainer.CombinedTags);
+	// Empty container will fail the HasAny check, so pass nullptr instead
+	const FGameplayTagContainer* WithTags = !InheritableCancelAbilitiesWithTagsContainer.CombinedTags.IsEmpty() ? &InheritableCancelAbilitiesWithTagsContainer.CombinedTags : nullptr;
+	const FGameplayTagContainer* WithoutTags = !InheritableCancelAbilitiesWithoutTagsContainer.CombinedTags.IsEmpty() ? &InheritableCancelAbilitiesWithoutTagsContainer.CombinedTags : nullptr;
+	ASC->CancelAbilities(WithTags, WithoutTags);
 }
 
 #if WITH_EDITOR
