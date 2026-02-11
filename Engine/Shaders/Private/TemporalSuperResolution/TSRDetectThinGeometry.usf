@@ -22,6 +22,7 @@
 
 #define CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION (DIM_THIN_GEOMETRY_EDGE_REPROJECTION)
 #define CONFIG_SKY_RELAXATION (DIM_SKY_RELAXATION)
+#define CONFIG_VARYING_RANGE_DETECTION (DIM_VARYING_RANGE_DETECTION)
 //------------------------------------------------------- CONSTANTS
 
 #if CONFIG_LDS_DESPILL
@@ -96,6 +97,9 @@ void FetchCommonInput(
 	tsr_tensor_short2 PixelPos
 	,out tsr_tensor_half CurrentCoverage
 	,out tsr_tensor_bool bHasPixelAnimation
+#if CONFIG_VARYING_RANGE_DETECTION
+	,out tsr_tensor_ushort MaterialMask
+#endif
 	)
 {
 	tsr_tensor_bool bHasReprojectionOffset;
@@ -130,8 +134,13 @@ void FetchCommonInput(
 #else
 	CurrentCoverage = select(bHasReprojectionOffset, CurrentCoverage, tsr_tensor_half::Const(0));
 #endif
-	
+
+#if CONFIG_VARYING_RANGE_DETECTION
+	MaterialMask = tsr_tensor_ushort::CastFrom<tsr_half>(CurrentCoverage * tsr_half(2.01f));
+	CurrentCoverage = ceil(CurrentCoverage);
+#else
 	CurrentCoverage = ToBinaryCoverage(CurrentCoverage);
+#endif
 }// FetchCommonInput
 
 void FetchRegularPassInput(
@@ -155,9 +164,14 @@ void FetchRegularPassInput(
 	{
 		float Depth = DepthCache.GetElement(ElementIndex);
 		float DeviceZError = ComputePixelDeviceZError(Depth);
-
+#if		CONFIG_VARYING_RANGE_DETECTION
+		DeviceZError *= max(ErrorMultiplier * 0.05f, 1.0f);
+		
+#else
+		DeviceZError *= ErrorMultiplier;
+#endif
 		SceneDepth.SetElement(ElementIndex, tsr_half(Depth));
-		DeviceZThinGeometryDetectionError.SetElement(ElementIndex, tsr_half(ErrorMultiplier * DeviceZError));
+		DeviceZThinGeometryDetectionError.SetElement(ElementIndex, tsr_half(DeviceZError));
 	}
 } // FetchRegularPassInput
 
@@ -301,10 +315,18 @@ void DetectThinGeometryCS(
 	tsr_tensor_half ReprojectedHistoryCoverage;
 	tsr_tensor_bool bHasPixelAnimation;
 	
+	#if CONFIG_VARYING_RANGE_DETECTION
+	tsr_tensor_ushort MaterialMask;
+	#endif
+	
 	// Fetch data for tiling optimization.
 	FetchCommonInput(PixelPos, 
-		CurrentCoverage,
-		bHasPixelAnimation);
+		CurrentCoverage
+		,bHasPixelAnimation
+	#if CONFIG_VARYING_RANGE_DETECTION
+		,MaterialMask
+	#endif
+	);
 		
 	bool bRegularPass = AnyThread(AnyComponent(and(CurrentCoverage > tsr_tensor_half::Const(0.0), not(bHasPixelAnimation))));
 	tsr_tensor_half ThinGeometryEdge = tsr_tensor_half::Const(0.0);
@@ -388,11 +410,29 @@ void DetectThinGeometryCS(
 			tsr_tensor_bool bValidHistoryRelaxation = and(bThinGeometryHistoryRegion,and(ValidCurrentThinGeometryRegion, bSameDistribution));
 			HistoryRelaxationWeight = select(bValidHistoryRelaxation, HistoryRelaxationWeight, tsr_tensor_half::Const(0));
 			
+			#if CONFIG_VARYING_RANGE_DETECTION
+				tsr_tensor_half NonFoliageThinGeometryEdge = ThinGeometryEdge;
+				tsr_tensor_half NonFoliageRelaxationWeight = HistoryRelaxationWeight;
+				bool bAnyFoliages = AnyThread(AnyComponent(and(MaterialMask == tsr_tensor_ushort::Const(2), not(bHasPixelAnimation))));
+			if (bAnyFoliages)
+			#endif
 			//1. Diffuse a little bit to suppress the history clamping around the valid pixel and apply max relaxation weight.
 			//2. Dilate the edge with (0.8,1,0.8), such that, dilated edges has 0.8 for direct neighbor, 0.64 for diagnal, 1 for consecutive neighbors.
-			Deconcatenate(WeightedAvg3x3(Concatenate(ThinGeometryEdge,HistoryRelaxationWeight),float3(0.8, 1.0, 0.8)),ThinGeometryEdge,HistoryRelaxationWeight);
-			HistoryRelaxationWeight = saturate(WeightedAvg3x3(saturate(HistoryRelaxationWeight * tsr_half(MaxRelaxationWeight)), float3(0.5, 1.0, 0.5)));
+			{
+				Deconcatenate(WeightedAvg3x3(Concatenate(ThinGeometryEdge, HistoryRelaxationWeight), float3(0.8, 1.0, 0.8)), ThinGeometryEdge, HistoryRelaxationWeight);
+				HistoryRelaxationWeight = saturate(WeightedAvg3x3(saturate(HistoryRelaxationWeight * tsr_half(MaxRelaxationWeight)), float3(0.5, 1.0, 0.5)));
+				
+				#if CONFIG_VARYING_RANGE_DETECTION
 
+				// Regular non-foliage materials does not require extensive relaxation when temporal flickering logic is active.
+				{
+					tsr_tensor_bool bNonFoliages = MaterialMask == tsr_tensor_ushort::Const(1);
+
+					ThinGeometryEdge = select(bNonFoliages, NonFoliageThinGeometryEdge, ThinGeometryEdge);
+					HistoryRelaxationWeight = select(bNonFoliages, NonFoliageRelaxationWeight, HistoryRelaxationWeight);
+				}
+				#endif
+			}
 			// Not similar patches or has pixel animation should reset relaxation weight to 0
 			// to use more strict history clamping.
 			HistoryRelaxationWeight = select(and(bSameDistribution, not(bHasPixelAnimation)), HistoryRelaxationWeight, tsr_tensor_half::Const(0));

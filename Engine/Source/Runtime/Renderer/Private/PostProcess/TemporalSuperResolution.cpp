@@ -345,11 +345,12 @@ TAutoConsoleVariable<bool> CVarTSRThinGeometryCoverageEdgeReprojection(
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<int32> CVarTSRThinGeometryCoverageShadingRange(
-	TEXT("r.TSR.ThinGeometryDetection.Coverage.ShadingRange"), 1,
+	TEXT("r.TSR.ThinGeometryDetection.Coverage.ShadingRange"), 3,
 	TEXT("The shading model range regarded as thin geometry and accumulate the coverage.\n")
 	TEXT("0: Two-sided foliage only.\n")
-	TEXT("1: Two-sided foliage and hair.(Default)\n")
-	TEXT("2: All shading model except unlit.\n"),
+	TEXT("1: Two-sided foliage and hair.\n")
+	TEXT("2: All shading model except unlit.\n")
+	TEXT("3: Regular non-foliage applies lightweight thin geo logic when `r.TSR.ShadingRejection.Flickering` is active. Otherwise fallback to 1 (Default).\n"),
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<float> CVarTSRThinGeometryCoverageMaxRelaxationWeight(
@@ -741,38 +742,43 @@ class FTSRMeasureFlickeringLumaCS : public FTSRShader
 	END_SHADER_PARAMETER_STRUCT()
 }; // class FTSRMeasureFlickeringLumaCS
 
+enum class EThinGeometryShadingRange: uint32
+{
+	Foliage,
+	FoliageAndHair,
+	All,
+	VaryingRange,
+	MAX,
+};
+
+static EThinGeometryShadingRange GetShadingRange()
+{
+	int32 ShadingRange = CVarTSRThinGeometryCoverageShadingRange.GetValueOnRenderThread();
+
+	return static_cast<EThinGeometryShadingRange>(FMath::Clamp(ShadingRange,
+		static_cast<int32>(EThinGeometryShadingRange::Foliage), 
+		static_cast<int32>(EThinGeometryShadingRange::MAX)-1));
+}
+
+static const TCHAR* GetShadingRangeName(EThinGeometryShadingRange ShadingRange)
+{
+	static const TCHAR* const kShadingRangeNames[] = {
+		TEXT("Foliage"),
+		TEXT("Foliage&Hair"),
+		TEXT("All"),
+		TEXT("VaryingRange")
+	};
+	static_assert(UE_ARRAY_COUNT(kShadingRangeNames) == int32(EThinGeometryShadingRange::MAX), "Fix me");
+	return kShadingRangeNames[int32(ShadingRange)];
+}
+
 class FTSRMeasureThinGeometryCoverageCS : public FTSRShader
 {
 	DECLARE_GLOBAL_SHADER(FTSRMeasureThinGeometryCoverageCS);
 	SHADER_USE_PARAMETER_STRUCT(FTSRMeasureThinGeometryCoverageCS, FTSRShader);
 
-	enum class EThinGeometryShadingRange: uint32
-	{
-		Foliage,
-		FoliageAndHair,
-		All,
-		MAX
-	};
 
-	static EThinGeometryShadingRange GetShadingRange()
-	{
-		int32 ShadingRange = CVarTSRThinGeometryCoverageShadingRange.GetValueOnRenderThread();
-		
-		return static_cast<EThinGeometryShadingRange>(FMath::Clamp(ShadingRange,
-			static_cast<int32>(EThinGeometryShadingRange::Foliage), 
-			static_cast<int32>(EThinGeometryShadingRange::MAX)-1));
-	}
 
-	static const TCHAR* GetShadingRangeName(EThinGeometryShadingRange ShadingRange)
-	{
-		static const TCHAR* const kShadingRangeNames[] = {
-			TEXT("Foliage"),
-			TEXT("Foliage&Hair"),
-			TEXT("All")
-		};
-		static_assert(UE_ARRAY_COUNT(kShadingRangeNames) == int32(EThinGeometryShadingRange::MAX), "Fix me");
-		return kShadingRangeNames[int32(ShadingRange)];
-	}
 
 	class FThinGeometryShadingRangeDim : SHADER_PERMUTATION_ENUM_CLASS("DIM_THIN_GEOMETRY_SHADING_RANGE",EThinGeometryShadingRange);
 	using FPermutationDomain = TShaderPermutationDomain<FThinGeometryShadingRangeDim>;
@@ -1066,7 +1072,8 @@ class FTSRDetectThinGeometryCS : public FTSRConvolutionNetworkShader
 
 	class FSkyRelaxationDim : SHADER_PERMUTATION_BOOL("DIM_SKY_RELAXATION");
 	class FThinGeometryEdgeReprojectionDim : SHADER_PERMUTATION_BOOL("DIM_THIN_GEOMETRY_EDGE_REPROJECTION");
-	using FPermutationDomain = TShaderPermutationDomain<FTSRConvolutionNetworkShader::FPermutationDomain,FThinGeometryEdgeReprojectionDim, FSkyRelaxationDim>;
+	class FVaryingRangeDetectionDim : SHADER_PERMUTATION_BOOL("DIM_VARYING_RANGE_DETECTION");
+	using FPermutationDomain = TShaderPermutationDomain<FTSRConvolutionNetworkShader::FPermutationDomain, FThinGeometryEdgeReprojectionDim, FSkyRelaxationDim, FVaryingRangeDetectionDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FTSRCommonParameters, CommonParameters)
@@ -1765,7 +1772,7 @@ void AddTSRMeasureThinGeometryCoverage(FRDGBuilder& GraphBuilder, FGlobalShaderM
 	
 	PassParameters->ThinGeometryCoverageOutput = GraphBuilder.CreateUAV(ThinGeometryCoverage.Texture);
 
-	FTSRMeasureThinGeometryCoverageCS::EThinGeometryShadingRange ShadingRange = FTSRMeasureThinGeometryCoverageCS::GetShadingRange();
+	EThinGeometryShadingRange ShadingRange = GetShadingRange();
 	FTSRMeasureThinGeometryCoverageCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FTSRMeasureThinGeometryCoverageCS::FThinGeometryShadingRangeDim>(ShadingRange);
 
@@ -1777,7 +1784,7 @@ void AddTSRMeasureThinGeometryCoverage(FRDGBuilder& GraphBuilder, FGlobalShaderM
 		GraphBuilder,
 		RDG_EVENT_NAME("TSR MeasureThinGeometryCoverage(#%d%s) %dx%d", 
 			PermutationVector.ToDimensionValueId(),
-			FTSRMeasureThinGeometryCoverageCS::GetShadingRangeName(ShadingRange),
+			GetShadingRangeName(ShadingRange),
 			ViewRect.Width(), 
 			ViewRect.Height()),
 		AsyncComputePasses >= 2 ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute,
@@ -2701,6 +2708,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 	//Create the thin geometry mask to avoid over rejection
 	if (PassConfig.ThinGeometryDetectionEnable)
 	{
+		const bool EnableVaryingRangeDetection = (GetShadingRange() == EThinGeometryShadingRange::VaryingRange) && (FlickeringFramePeriod > 0.0f);
 		{
 			FTSRConvolutionNetworkShader::FPermutationDomain ConvolutionNetworkPermutationVector;
 			ConvolutionNetworkPermutationVector.Set<FTSRConvolutionNetworkShader::FWaveSizeOps>(SelectWaveSize(View.GetShaderPlatform(), { 16, 32, 64 }));
@@ -2709,7 +2717,8 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 
 			FTSRDetectThinGeometryCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FTSRDetectThinGeometryCS::FSkyRelaxationDim>(ShouldApplySkyRelaxation());
-            PermutationVector.Set<FTSRDetectThinGeometryCS::FThinGeometryEdgeReprojectionDim>(CVarTSRThinGeometryCoverageEdgeReprojection.GetValueOnRenderThread());
+            	PermutationVector.Set<FTSRDetectThinGeometryCS::FThinGeometryEdgeReprojectionDim>(CVarTSRThinGeometryCoverageEdgeReprojection.GetValueOnRenderThread());
+			PermutationVector.Set<FTSRDetectThinGeometryCS::FVaryingRangeDetectionDim>(EnableVaryingRangeDetection);
 			PermutationVector.Set<FTSRConvolutionNetworkShader::FPermutationDomain>(ConvolutionNetworkPermutationVector);
 			PermutationVector = FTSRDetectThinGeometryCS::RemapPermutation(PermutationVector);
 
