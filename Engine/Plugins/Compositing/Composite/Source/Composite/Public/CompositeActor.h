@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "GameFramework/Actor.h"
+#include "GameplayTagContainer.h"
 
 #include "Passes/CompositePassBase.h"
 #include "Layers/CompositeLayerBase.h"
@@ -17,8 +18,6 @@ class UCompositeCoreSubsystem;
 class UCompositeShadowReflectionCatcherComponent;
 class UPrimitiveComponent;
 class UCompositeSceneCapture2DComponent;
-
-DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnCompositeActorPostJoinMultiUserSession);
 
 USTRUCT()
 struct FSceneCaptureComponentArray
@@ -120,6 +119,14 @@ public:
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetCompositeLayers(TArray<UCompositeLayerBase*> InLayers);
 
+	/** Get the vp role. */
+	UFUNCTION(BlueprintGetter)
+	UE_API FGameplayTag GetVPRole() const;
+	
+	/** Set the vp role. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetVPRole(FGameplayTag Value);
+
 #if WITH_EDITOR
 	/**
 	 * Displays the plate texture preview in the level editor's 'picture-in-picture'
@@ -127,7 +134,6 @@ public:
 	 * @return true if the preview was started
 	 */
 	UE_API bool ShowPlatePreview(TObjectPtr<class UCompositePassColorKeyer> InRequestingKeyer);
-
 	/** Hides the plate texture preview */
 	UE_API void HidePlatePreview();
 
@@ -167,8 +173,8 @@ private:
 	/** Array of composite layers for merging or processing images. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetCompositeLayers, BlueprintSetter = SetCompositeLayers, Instanced, Category = "Composite", meta = (DisplayName = "Layers"))
 	TArray<TObjectPtr<UCompositeLayerBase>> CompositeLayers;
-public:
 
+public:
 	/** Also provide the post-processing composite graph to SSR input. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
 	bool bEnableScreenSpaceReflections;
@@ -189,9 +195,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
 	ECompositeAllowedViewModes AllowedViewModes;
 
-	/** Delegate called after joining a multi-user session. Can be used to automatically re-active the actor locally. */
-	UPROPERTY(BlueprintAssignable, BlueprintCallable, BlueprintReadWrite, Category = "Composite")
-	FOnCompositeActorPostJoinMultiUserSession OnPostJoinMultiUserSession;
+private:
+	/**
+	 * Optional virtual production role to deactivate the actor when its role does not match the current device role.
+	 *
+	 * When unspecified, activation is unmodified (on load) or re-activated (on property change).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintGetter = "GetVPRole", BlueprintSetter = "SetVPRole", Category = "Composite", AdvancedDisplay, meta = (DisplayName = "VP Role"))
+	FGameplayTag VPRole;
 
 public:
 	/** Convenience function used by layers to request a scene capture component. */
@@ -204,8 +215,8 @@ public:
 	/** Returns true if the composite is actively rendering. */
 	UE_API bool IsRendering() const;
 
-	/** Called after we join a multi-user session. */
-	UE_API void PostJoinConcertSession();
+	/** Check if the actor's role matches the session role. */
+	UE_API bool IsInVPRole() const;
 
 private:
 	/**
@@ -222,6 +233,9 @@ private:
 #if WITH_EDITORONLY_DATA
 	/** Used to update components after we remove layers. */
 	TArray<UCompositeLayerBase*> PreEditCompositeLayers;
+
+	/** Used to track changes to the VP role. */
+	FGameplayTag PreEditVPRole;
 #endif
 
 	/** Flag used to determine in which cases we should ignore PostRegister / Unregister calls. */

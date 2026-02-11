@@ -7,8 +7,6 @@
 #include "Logging/LogMacros.h"
 #include "Modules/ModuleManager.h"
 
-class IConcertClientWorkspace;
-
 /** Log category for this module. */
 DECLARE_LOG_CATEGORY_EXTERN(LogCompositeEditor, Log, All);
 
@@ -39,22 +37,8 @@ private:
 	void RegisterCustomizations();
 	void UnregisterCustomizations();
 
-	/** Workspace startup callback. */
-	void HandleWorkspaceStartup(const TSharedPtr<IConcertClientWorkspace>& NewWorkspace);
-	
-	/** Workspace shutdown callback. */
-	void HandleWorkspaceShutdown(const TSharedPtr<IConcertClientWorkspace>& WorkspaceShuttingDown);
-
-	/** Workspace sync completed callback. */
-	void HandleFinalizeWorkspaceSyncCompleted();
-
 private:
-	/** Cached concert sync client. */
-	TSharedPtr<class IConcertSyncClient> ConcertSyncClient;
 
 	/** Tab manager change delegate. */
 	FDelegateHandle OnTabManagerChangedDelegateHandle;
-
-	/** Holds a weak pointer to the current workspace. */
-	TWeakPtr<IConcertClientWorkspace> Workspace;
 };

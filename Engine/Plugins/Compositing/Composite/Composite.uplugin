@@ -45,10 +45,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "ConcertSyncClient",
-			"Enabled": true
-		},
-		{
 			"Name": "ConcertSyncCore",
 			"Enabled": true
 		},
@@ -71,6 +67,10 @@
 			"Name": "EditorScriptingUtilities",
 			"Enabled": true,
 			"TargetAllowList": [ "Editor" ]
+		},
+		{
+			"Name": "VPRoles",
+			"Enabled": true
 		}
 	]
 }

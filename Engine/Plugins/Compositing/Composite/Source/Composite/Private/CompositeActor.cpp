@@ -12,6 +12,7 @@
 #include "Layers/CompositeLayerShadowReflection.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Layers/CompositeLayerMainRender.h"
+#include "VPRolesSubsystem.h"
 
 #include "Algo/Rotate.h"
 #include "Components/PrimitiveComponent.h"
@@ -325,6 +326,12 @@ void ACompositeActor::PostLoad()
 		}
 	}
 #endif // WITH_EDITORONLY_DATA
+
+	if (VPRole.IsValid())
+	{
+		// Note that if multiple actors have the same role, this could shift which actor is active on load.
+		SetActive(IsInVPRole());
+	}
 }
 
 void ACompositeActor::PostRegisterAllComponents()
@@ -534,6 +541,10 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 			ViewProjectionComponent->SetTargetComponent(Camera);
 		}
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, VPRole))
+	{
+		SetVPRole(VPRole);
+	}
 }
 
 void ACompositeActor::PreEditUndo()
@@ -541,6 +552,7 @@ void ACompositeActor::PreEditUndo()
 	Super::PreEditUndo();
 
 	PreEditCompositeLayers = CompositeLayers;
+	PreEditVPRole = VPRole;
 }
 
 void ACompositeActor::PostEditUndo()
@@ -574,6 +586,12 @@ void ACompositeActor::PostEditUndo()
 				break;
 			}
 		}
+	}
+
+	if (PreEditVPRole != VPRole)
+	{
+		// Manage activation if the vp role has changed
+		SetVPRole(VPRole);
 	}
 
 	Super::PostEditUndo();
@@ -716,6 +734,18 @@ bool ACompositeActor::IsPlatePreviewActive() const
 	return PlatePreviewComponent->IsPreviewActive();
 }
 #endif
+
+FGameplayTag ACompositeActor::GetVPRole() const
+{
+	return VPRole;
+}
+
+void ACompositeActor::SetVPRole(FGameplayTag Value)
+{
+	VPRole = Value;
+
+	SetActive(IsInVPRole());
+}
 
 template<>
 UCompositeSceneCapture2DComponent* ACompositeActor::FindOrCreateSceneCapture(const UCompositeLayerBase* InLayer, int32 InIndex, FName InBaseName)
@@ -865,11 +895,13 @@ bool ACompositeActor::IsRendering() const
 	return IsEnabled() && IsActive();
 }
 
-void ACompositeActor::PostJoinConcertSession()
+bool ACompositeActor::IsInVPRole() const
 {
-	SetActive(false);
+	// We are in a valid camera role if the user has not assigned a role or the current VPSettings role matches the
+	// assigned role.
+	UVirtualProductionRolesSubsystem* VPRolesSubsystem = GEngine->GetEngineSubsystem<UVirtualProductionRolesSubsystem>();
 
-	OnPostJoinMultiUserSession.Broadcast();
+	return !VPRole.IsValid() || (VPRolesSubsystem && VPRolesSubsystem->HasActiveRole(VPRole));
 }
 
 void ACompositeActor::PropagateStateChange(bool bApply)

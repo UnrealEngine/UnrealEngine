@@ -23,7 +23,6 @@ public class CompositeEditor : ModuleRules
 				"AppFramework",
 				"ColorGradingEditor",
 				"CompositeCore",
-				"ConcertSyncClient",
 				"ContentBrowserData",
 				"CoreUObject",
 				"DetailCustomizations",

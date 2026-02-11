@@ -20,6 +20,7 @@ public class Composite : ModuleRules
 				"CompositeCore",
 				"OpenColorIO",
 				"MediaAssets",
+				"GameplayTags",
 			}
 		);
 
@@ -33,6 +34,7 @@ public class Composite : ModuleRules
 				"CameraCalibrationCore",
 				"MediaFrameworkUtilities",
 				"ConcertSyncCore",
+				"VPRoles",
 			}
 		);
 

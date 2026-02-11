@@ -8,9 +8,6 @@
 #include "EngineUtils.h"
 #include "HoldoutCompositeComponent.h"
 #include "Framework/Notifications/NotificationManager.h"
-#include "IConcertClientWorkspace.h"
-#include "IConcertSyncClient.h"
-#include "IConcertSyncClientModule.h"
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -70,18 +67,6 @@ void FCompositeEditorModule::StartupModule()
 
 void FCompositeEditorModule::ShutdownModule()
 {
-	if (ConcertSyncClient.IsValid())
-	{
-		ConcertSyncClient->OnWorkspaceStartup().RemoveAll(this);
-		ConcertSyncClient->OnWorkspaceShutdown().RemoveAll(this);
-		
-		TSharedPtr<IConcertClientWorkspace> WorkspacePtr = Workspace.Pin();
-		if (WorkspacePtr.IsValid())
-		{
-			WorkspacePtr->OnFinalizeWorkspaceSyncCompleted().RemoveAll(this);
-		}
-	}
-
 	UnregisterCustomizations();
 	UnregisterTabSpawners();
 
@@ -103,13 +88,6 @@ void FCompositeEditorModule::OnPostEngineInit()
 	if (GEditor)
 	{
 		GEditor->OnLevelActorAdded().AddRaw(this, &FCompositeEditorModule::OnLevelActorAdded);
-	}
-
-	ConcertSyncClient = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser"));
-	if (ConcertSyncClient.IsValid())
-	{
-		ConcertSyncClient->OnWorkspaceStartup().AddRaw(this, &FCompositeEditorModule::HandleWorkspaceStartup);
-		ConcertSyncClient->OnWorkspaceShutdown().AddRaw(this, &FCompositeEditorModule::HandleWorkspaceShutdown);
 	}
 }
 
@@ -141,51 +119,6 @@ void FCompositeEditorModule::OnLevelActorAdded(AActor* InActor)
 				UE_LOG(LogCompositeEditor, Display, TEXT("No more than one composite actor should be active at the same time."));
 			}
 			break;
-		}
-	}
-}
-
-void FCompositeEditorModule::HandleWorkspaceStartup(const TSharedPtr<IConcertClientWorkspace>& NewWorkspace)
-{
-	Workspace = NewWorkspace;
-
-	if (NewWorkspace.IsValid())
-	{
-		NewWorkspace->OnFinalizeWorkspaceSyncCompleted().AddRaw(this, &FCompositeEditorModule::HandleFinalizeWorkspaceSyncCompleted);
-	}
-}
-
-void FCompositeEditorModule::HandleWorkspaceShutdown(const TSharedPtr<IConcertClientWorkspace>& WorkspaceShuttingDown)
-{
-	if (WorkspaceShuttingDown == Workspace)
-	{
-		TSharedPtr<IConcertClientWorkspace> WorkspacePtr = Workspace.Pin();
-		if (WorkspacePtr.IsValid())
-		{
-			WorkspacePtr->OnFinalizeWorkspaceSyncCompleted().RemoveAll(this);
-		}
-
-		Workspace.Reset();
-	}
-}
-
-void FCompositeEditorModule::HandleFinalizeWorkspaceSyncCompleted()
-{
-	UWorld* World = nullptr;
-	if (GEditor)
-	{
-		World = GEditor->GetEditorWorldContext().World();
-	}
-
-	if (IsValid(World))
-	{
-		for (TActorIterator<ACompositeActor> It(World); It; ++It)
-		{
-			ACompositeActor* CompositeActor = *It;
-			if (IsValid(CompositeActor))
-			{
-				CompositeActor->PostJoinConcertSession();
-			}
 		}
 	}
 }

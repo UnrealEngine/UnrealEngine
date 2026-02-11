@@ -399,6 +399,7 @@ private:
 						.Style(FAppStyle::Get(), "RadioButton")
 						.Visibility(this, &SCompositePanelLayerTreeItemRow::IsItemActiveVisible)
 						.IsChecked(this, &SCompositePanelLayerTreeItemRow::IsItemActive)
+						.IsEnabled(this, &SCompositePanelLayerTreeItemRow::IsItemActiveEnabled)
 						.OnCheckStateChanged(this, &SCompositePanelLayerTreeItemRow::OnIsItemActiveChanged)
 				];
 		}
@@ -503,6 +504,17 @@ private:
 		}
 
 		return ECheckBoxState::Unchecked;
+	}
+
+	/** Gets the checkbox enabled state for the row item's Active flag */
+	bool IsItemActiveEnabled() const
+	{
+		if (TStrongObjectPtr<ACompositeActor> CompositeActor = GetCompositeActor())
+		{
+			return CompositeActor->IsInVPRole();
+		}
+
+		return true;
 	}
 
 	/** Raised when the row item's Active radiobox has changed state */
@@ -1680,9 +1692,12 @@ void SCompositePanelLayerTree::OnGlobalActiveCheckStateChanged(ECheckBoxState Ch
 			TStrongObjectPtr<ACompositeActor> CompositeActor = TreeItem->CompositeActor.Pin();
 			if (CompositeActor.Get() == LastActiveActor.Get())
 			{
-				CompositeActor->SetActive(true);
-				OnCompositeActorActivated(CompositeActor);
-				bActivated = true;
+				if (CompositeActor->IsInVPRole())
+				{
+					CompositeActor->SetActive(true);
+					OnCompositeActorActivated(CompositeActor);
+					bActivated = true;
+				}
 			}
 		}
 
@@ -1697,9 +1712,12 @@ void SCompositePanelLayerTree::OnGlobalActiveCheckStateChanged(ECheckBoxState Ch
 				}
 
 				TStrongObjectPtr<ACompositeActor> CompositeActor = TreeItem->CompositeActor.Pin();
-				CompositeActor->SetActive(true);
-				OnCompositeActorActivated(CompositeActor);
-				break;
+				if (CompositeActor->IsInVPRole())
+				{
+					CompositeActor->SetActive(true);
+					OnCompositeActorActivated(CompositeActor);
+					break;
+				}
 			}
 		}
 	}
