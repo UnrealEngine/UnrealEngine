@@ -36,7 +36,8 @@ void FAnimNextAnimSequenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 	
 	const FEvaluationTaskContext& VMContext = VM.GetActiveEvaluationContext();
 
-	if(const UAnimSequence* AnimSequencePtr = AnimSequence.Get())
+	const UAnimSequence* AnimSequencePtr = AnimSequence.Get();
+	if (AnimSequencePtr && AnimSequencePtr->GetSkeleton()) // Skip in case the anim sequence has no valid skeleton assigned.
 	{
 		const bool bExtractRootMotion = bExtractTrajectory;
 		const FAnimExtractContext ExtractionContext(SampleTime, bExtractRootMotion, DeltaTimeRecord, bLooping);
