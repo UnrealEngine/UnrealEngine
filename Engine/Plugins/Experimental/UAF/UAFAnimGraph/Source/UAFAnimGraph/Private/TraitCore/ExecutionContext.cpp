@@ -329,8 +329,7 @@ namespace UE::UAF
 
 		if (NodeInstance->RemoveReference())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("FExecutionContext::ReleaseNodeInstance: Could not release node instance - Node Instance still has references"));
-			return;	// Node instance still has references, we can't release it
+			return;	// Node instance still has references, we can't release it yet
 		}
 
 		const FNodeDescription& NodeDesc = GetNodeDescription(*NodeInstance);

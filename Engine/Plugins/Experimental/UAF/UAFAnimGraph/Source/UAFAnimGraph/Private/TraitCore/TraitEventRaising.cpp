@@ -12,9 +12,14 @@ namespace UE::UAF
 {
 	void RaiseTraitEvent(FExecutionContext& Context, const FTraitStackBinding& StackBinding, FAnimNextTraitEvent& Event)
 	{
-		if (!StackBinding.IsValid() || !Event.IsValid())
+		if (!Event.IsValid())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("RaiseTraitEvent: Could not raise trait event - Either the stack binding or trait event are invalid."));
+			return;	// Consumed events are invalid and do not propagate further
+		}
+
+		if (!StackBinding.IsValid())
+		{
+			UE_LOG(LogAnimation, Warning, TEXT("RaiseTraitEvent: Could not raise trait event - The stack binding is invalid."));
 			return;
 		}
 
