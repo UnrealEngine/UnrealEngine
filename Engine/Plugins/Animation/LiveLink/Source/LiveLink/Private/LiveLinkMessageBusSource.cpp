@@ -427,6 +427,11 @@ void FLiveLinkMessageBusSource::InitializeAndPushFrameData_AnyThread(FName Subje
 		FStructOnScope Payload;
 		SerializedMessage->GetPayload(Payload);
 
+		if (!ensure(Payload.IsValid()))
+		{
+			return;
+		}
+
 		// Special case: We want to send anim data.
 		if (Payload.GetStruct() == FLiveLinkFloatAnimationFrameData::StaticStruct())
 		{
