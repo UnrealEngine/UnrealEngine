@@ -97,6 +97,10 @@ struct FMaterialValidationAssetData_Material
 	uint32 MaterialLayerHash = 0;
 	UPROPERTY()
 	uint32 PermutationHash = 0;
+	UPROPERTY()
+	uint16 StaticSwitchNum = 0;
+	UPROPERTY()
+	uint16 ComponentMaskNum = 0;
 };
 
 /**

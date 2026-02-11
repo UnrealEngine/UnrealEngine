@@ -185,6 +185,7 @@ static void GetAssetData(
 		const uint32 StaticSwitchNum = InPermutationData.StaticSwitchParameterInfo.Num();
 		const uint32 StaticSwitchBitArrayDwordNum = (StaticSwitchNum + 31) / 32;
 		OutAssetData.StaticSwitchValues.SetNumZeroed(StaticSwitchBitArrayDwordNum);
+		OutAssetData.StaticSwitchNum = StaticSwitchNum;
 
 		for (uint32 Index = 0; Index < StaticSwitchNum; ++Index)
 		{
@@ -205,6 +206,7 @@ static void GetAssetData(
 		const uint32 ComponentMaskNum = InPermutationData.ComponentMaskParameterInfo.Num();
 		const uint32 ComponentMaskBitArrayDwordNum = ((ComponentMaskNum * 4) + 31) / 32;
 		OutAssetData.ComponentMaskValues.SetNumZeroed(ComponentMaskBitArrayDwordNum);
+		OutAssetData.ComponentMaskNum = ComponentMaskNum;
 
 		for (uint32 Index = 0; Index < ComponentMaskNum; ++Index)
 		{
