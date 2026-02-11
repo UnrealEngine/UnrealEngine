@@ -1494,5 +1494,9 @@ uint WaveGetActiveLaneIndexLast()
 	#define UE_DECL(Name)
 #endif
 #ifndef UE_EVAL
-	#define UE_EVAL(Name) Name##_DEFAULT
+	#if ENABLE_SPECIALIZATION_CONSTANTS
+		#define UE_EVAL(Name) Name##_DEFAULT
+	#else
+		#define UE_EVAL(Name) Name
+	#endif
 #endif
