@@ -12,7 +12,7 @@ AFastGeoSurrogateActor::AFastGeoSurrogateActor()
 {
 	PrimaryActorTick.bCanEverTick = false;
 	bReplicates = false;
-	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("FastGeoCellProxyRootComponent"));
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("FastGeoSurrogateRootComponent"));
 	RootComponent->SetMobility(EComponentMobility::Static);
 	SetRootComponent(RootComponent);
 }
