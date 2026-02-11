@@ -214,7 +214,7 @@ static int32 GetSingleLayerWaterReflectionTechnique()
 
 static int32 GetSingleLayerWaterRefractionDownsampleFactor()
 {
-	const int32 RefractionDownsampleFactor = FMath::Clamp(CVarWaterSingleLayerRefractionDownsampleFactor.GetValueOnRenderThread(), 1, 8);
+	const int32 RefractionDownsampleFactor = FMath::Clamp(CVarWaterSingleLayerRefractionDownsampleFactor.GetValueOnRenderThread(), 1, 2);
 	return RefractionDownsampleFactor;
 }
 
