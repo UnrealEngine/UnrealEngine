@@ -1169,3 +1169,11 @@ $ RepositoryPath : Sets the path to use for the repository. Interpreted relative
 
 $ GitPath : Sets the path to use for the Git executable. Defaults to "git" (assuming it is in the PATH).
 
+### GDKPlatform
+
+$ ContentOnlyDebugProject : Path to the .uproject file to use when F5 debugging a content-only project via the UE5 engine project
+
+$ bVerifyLibGDKEditions : Whether to verify that any libs the application links to are using the same GDK edition
+
+$ bVerifyDLLGDKEditions : Whether to verify that any DLLs the application links to are using the same GDK edition
+
