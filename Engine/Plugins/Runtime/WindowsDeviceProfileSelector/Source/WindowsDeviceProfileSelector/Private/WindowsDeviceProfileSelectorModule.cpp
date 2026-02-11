@@ -56,6 +56,14 @@ const FString FWindowsDeviceProfileSelectorModule::GetRuntimeDeviceProfileName()
 			}
 		}
 	}
+	
+	// Use override from ConfigRules if set
+	const FString* ConfigProfile = FPlatformMisc::GetConfigRulesVariable(TEXT("Profile"));
+	if (ConfigProfile != nullptr)
+	{
+		ProfileName = *ConfigProfile;
+		UE_LOG(LogWindows, Log, TEXT("Using ConfigRules Profile: [%s]"), *ProfileName);
+	}
 
 	return ProfileName;
 }

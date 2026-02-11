@@ -6517,6 +6517,13 @@ bool FEngineLoop::AppInit( )
 		// Apply boot hotfixes
 		UE::ConfigUtilities::ApplyCVarsFromBootHotfix();
 	}
+	
+#if PLATFORM_WINDOWS
+	{
+		SCOPED_BOOT_TIMING("ApplyWindowsCompatConfigRules");
+		FWindowsPlatformMisc::ApplyWindowsCompatConfigRules();
+	}
+#endif // PLATFORM_WINDOWS
 
 	// Apply config driven presets
 	FTraceAuxiliary::InitializePresets(FCommandLine::Get());

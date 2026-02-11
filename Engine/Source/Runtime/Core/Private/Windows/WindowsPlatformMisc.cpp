@@ -36,6 +36,9 @@
 #include "Windows/WindowsPlatformCrashContext.h"
 #include "HAL/PlatformOutputDevices.h"
 #include "AutoRTFM.h"
+#if WITH_APPLICATION_CORE
+#include "Windows/WindowsConfigRules.h"
+#endif // WITH_APPLICATION_CORE
 
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
 #include "GenericPlatform/GenericPlatformDriver.h"
@@ -976,6 +979,17 @@ void FWindowsPlatformMisc::PlatformPreInit()
 	//SetProcessMemoryLimit( 92 );
 
 	FGenericPlatformMisc::PlatformPreInit();
+
+#if WITH_APPLICATION_CORE && WITH_WINDOWS_CONFIGRULES
+	{
+		SCOPED_BOOT_TIMING("FWindowsConfigRules::Init");
+		FWindowsConfigRules::Init();
+	}
+	{
+		SCOPED_BOOT_TIMING("FWindowsConfigRules::Parse");
+		FWindowsConfigRules::Parse(FWindowsConfigRules::GetPredefinedConfigRuleVars());
+	}
+#endif // WITH_APPLICATION_CORE && WITH_WINDOWS_CONFIGRULES
 
 	FThreadHeartBeat::Get().GetOnThreadStuck().BindStatic(&FGenericCrashContext::OnThreadStuck);
 	FThreadHeartBeat::Get().GetOnThreadUnstuck().BindStatic(&FGenericCrashContext::OnThreadUnstuck);
@@ -4473,6 +4487,54 @@ const FPlatformDriveStats* FWindowsPlatformMisc::GetDriveStats(WIDECHAR DriveLet
 		}
 	}
 	return nullptr;
+}
+
+void FWindowsPlatformMisc::ApplyWindowsCompatConfigRules(void)
+{
+#if WITH_APPLICATION_CORE && WITH_WINDOWS_CONFIGRULES
+
+	bool bSkipAllowList = false;
+#if !UE_BUILD_SHIPPING
+	bSkipAllowList = FParse::Param(FCommandLine::Get(), TEXT("SkipConfigRulesAllowList"));
+#endif
+
+	TArray<FString> WindowsCompatCVars;
+	if (bSkipAllowList || GConfig->GetArray(TEXT("WindowsCompatCVars"), TEXT("CVars"), WindowsCompatCVars, GEngineIni))
+	{
+		TSet<FString> AllowedCompatCVars(WindowsCompatCVars);
+		const TMap<FString, FString>& ConfigRuleVars = FPlatformMisc::GetConfigRuleVars();
+		for (const TTuple<FString, FString>& Pair : ConfigRuleVars)
+		{
+			const FString& Key = Pair.Key;
+			const FString& Value = Pair.Value;
+			static const TCHAR WindowsCompat[] = TEXT("WindowsCompat.");
+			if (Key.StartsWith(WindowsCompat))
+			{
+				FString CVarName = Key.Mid(UE_ARRAY_COUNT(WindowsCompat) - 1);
+				if (bSkipAllowList || AllowedCompatCVars.Contains(CVarName))
+				{
+					auto* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName);
+					if (CVar)
+					{
+						// set with HF priority
+						// configrules are therefore higher priority than deviceprofiles. (e.g. -dpcvars)
+						CVar->Set(*Value, ECVF_SetByHotfix);
+						UE_LOG(LogConfigRules, Log, TEXT("Compat Setting %s = %s"), *CVarName, *Value);
+					}
+				}
+			}
+		}
+	}
+#endif // WITH_APPLICATION_CORE && WITH_WINDOWS_CONFIGRULES
+}
+
+const class TMap<FString, FString>& FWindowsPlatformMisc::GetConfigRuleVars()
+{
+#if WITH_APPLICATION_CORE && WITH_WINDOWS_CONFIGRULES
+	return FWindowsConfigRules::GetConfigRulesMap();
+#else 
+	return FGenericPlatformMisc::GetConfigRuleVars();
+#endif // WITH_APPLICATION_CORE && WITH_WINDOWS_CONFIGRULES
 }
 
 #undef UE_CPUID

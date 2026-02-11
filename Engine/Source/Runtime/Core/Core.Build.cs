@@ -113,6 +113,11 @@ public class Core : ModuleRules
 			{
 				PublicDefinitions.Add("UE_MEMORY_TAGS_TRACE_ENABLED=1");
 			}
+			
+			if (Target.bCompileAgainstApplicationCore)
+			{
+				PrivateIncludePathModuleNames.Add("ApplicationCore");
+			}
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{

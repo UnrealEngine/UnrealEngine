@@ -244,7 +244,7 @@ struct FWindowsPlatformMisc
 	 * @return	Returns true if cpuid is supported
 	 */
 	static CORE_API bool HasCPUIDInstruction();
-	
+
 	static CORE_API bool HasTPM2Support();
 	static CORE_API bool HasSecureBootSupport();
 	/**
@@ -394,6 +394,9 @@ struct FWindowsPlatformMisc
 	 * NOTE: This call will block (if GCollectStorageInformationAsync is enabled) until stats are available
 	 */
 	static CORE_API const FPlatformDriveStats* GetDriveStats(WIDECHAR DriveLetter);
+
+	static CORE_API void ApplyWindowsCompatConfigRules(void);
+	static CORE_API const class TMap<FString, FString>& GetConfigRuleVars();
 };
 
 

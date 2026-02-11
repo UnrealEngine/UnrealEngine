@@ -10,6 +10,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 
 #include "Windows/WindowsPlatformApplicationMisc.h"
+#include "Windows/WindowsConfigRules.h"
 
 THIRD_PARTY_INCLUDES_START
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -1368,6 +1369,18 @@ FDynamicRHI* PlatformCreateDynamicRHI()
 
 	if (DynamicRHIModule)
 	{
+		// Run ConfigRules to allow hotfixing RHI. Things like GRHIDeviceId, GRHIVendorId are only available at this stage
+#if WITH_WINDOWS_CONFIGRULES
+		{
+			SCOPED_BOOT_TIMING("FWindowsConfigRules::Parse");
+			FWindowsConfigRules::Parse(FWindowsConfigRules::GetPredefinedConfigRuleVars());
+		}
+		{
+			SCOPED_BOOT_TIMING("ApplyWindowsCompatConfigRules");
+			FWindowsPlatformMisc::ApplyWindowsCompatConfigRules();
+		}
+#endif // WITH_WINDOWS_CONFIGRULES
+	
 		// Create the dynamic RHI.
 		DynamicRHI = DynamicRHIModule->CreateRHI(RequestedFeatureLevel);
 		GLoadedRHIModuleName = LoadedRHIModuleName;
