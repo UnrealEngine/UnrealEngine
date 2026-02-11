@@ -150,6 +150,9 @@ namespace Nanite
 		TRefCountPtr<FRDGPooledBuffer> VertexBuffer;
 		TRefCountPtr<FRDGPooledBuffer> IndexBuffer;
 
+		TRefCountPtr<FRDGPooledBuffer> CLASResourceAddressesBuffer;
+		TRefCountPtr<FRDGPooledBuffer> BLASResourceAddressesBuffer;
+
 		TRefCountPtr<FRDGPooledBuffer> CLASBuffer;
 		TRefCountPtr<FRDGPooledBuffer> CLASAllocatorBuffer;
 

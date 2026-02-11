@@ -917,6 +917,17 @@ namespace Nanite
 
 		if (GRHIGlobals.RayTracing.SupportsClusterOps)
 		{
+			{
+				FRDGBufferDesc ResourceAddressesBufferDesc = FRDGBufferDesc::CreateStructuredUploadDesc(sizeof(GPU_VIRTUAL_ADDRESS), 4);
+				ResourceAddressesBufferDesc.Usage |= EBufferUsageFlags::MultiGPUAllocate | EBufferUsageFlags::Volatile;
+				CLASResourceAddressesBuffer = AllocatePooledBuffer(ResourceAddressesBufferDesc, TEXT("NaniteRayTracing.CLASResourceAddressesBuffer"));
+			}
+			{
+				FRDGBufferDesc ResourceAddressesBufferDesc = FRDGBufferDesc::CreateStructuredUploadDesc(sizeof(GPU_VIRTUAL_ADDRESS), 2);
+				ResourceAddressesBufferDesc.Usage |= EBufferUsageFlags::MultiGPUAllocate | EBufferUsageFlags::Volatile;
+				BLASResourceAddressesBuffer = AllocatePooledBuffer(ResourceAddressesBufferDesc, TEXT("NaniteRayTracing.BLASResourceAddressesBuffer"));
+			}
+
 			CLASReadbackDatas.SetNum(MaxReadbackBuffers);
 
 			for (auto& ReadbackData : CLASReadbackDatas)
@@ -979,6 +990,9 @@ namespace Nanite
 		}
 
 		CLASReadbackDatas.Empty();
+
+		CLASResourceAddressesBuffer.SafeRelease();
+		BLASResourceAddressesBuffer.SafeRelease();
 
 		StagingAuxiliaryDataBuffer.SafeRelease();		
 	}
@@ -2092,13 +2106,11 @@ namespace Nanite
 		FRDGBufferDesc ClusterBuildBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(RAYTRACING_CLUSTER_OPS_BUILD_CLAS_DESC), NumInstalledClusters);
 		FRDGBufferRef ClusterBuildBuffer = GraphBuilder.CreateBuffer(ClusterBuildBufferDesc, TEXT("NaniteRayTracing.ClusterBuildBuffer"));
 
-		FRDGBufferDesc ResourceAddressesBufferDesc = FRDGBufferDesc::CreateStructuredUploadDesc(sizeof(GPU_VIRTUAL_ADDRESS), 4);
-		ResourceAddressesBufferDesc.Usage |= EBufferUsageFlags::MultiGPUAllocate;
-		FRDGBufferRef ResourceAddressesBuffer = GraphBuilder.CreateBuffer(ResourceAddressesBufferDesc, TEXT("NaniteRayTracing.ResourceAddressesBuffer"));
+		FRDGBufferRef ResourceAddressesBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASResourceAddressesBuffer);
 
 		{
 			FNaniteRayTracingResourceAddressesParams* PassParams = GraphBuilder.AllocParameters<FNaniteRayTracingResourceAddressesParams>();
-			PassParams->ResourceAddressesBuffer = ResourceAddressesBuffer;
+			PassParams->ResourceAddressesBuffer = ResourceAddressesBufferRDG;
 			PassParams->VertexBuffer = ClusterVertexBuffer;
 			PassParams->IndexBuffer = ClusterIndexBuffer;
 			PassParams->GeometryIndexAndFlagsBuffer = ClusterGeometryIndexAndFlagsBuffer;
@@ -2136,7 +2148,7 @@ namespace Nanite
 			ClusterGeometryIndexAndFlagsBuffer,
 			ClusterCountBuffer,
 			ClusterBuildBuffer,
-			ResourceAddressesBuffer,
+			ResourceAddressesBufferRDG,
 			SegmentMappingBuffer);
 
 		// Build CLASes
@@ -2232,7 +2244,7 @@ namespace Nanite
 			PassParameters->CLASSizes = GraphBuilder.CreateSRV(CLASSizesBuffer);
 			PassParameters->CLASAddresses = GraphBuilder.CreateSRV(CLASAddressesBuffer);
 			PassParameters->NumCLAS = NumInstalledClusters;
-			PassParameters->ResourceAddresses = GraphBuilder.CreateSRV(ResourceAddressesBuffer);
+			PassParameters->ResourceAddresses = GraphBuilder.CreateSRV(ResourceAddressesBufferRDG);
 			PassParameters->RWAllocator = CLASAllocatorBufferUAV;
 			PassParameters->AllocationSize = CLASPoolAllocationSize;
 			PassParameters->PoolSize = CLASPoolSize;
@@ -2497,13 +2509,11 @@ namespace Nanite
 		FRDGBufferRef PageToCLASBufferRDG = GraphBuilder.RegisterExternalBuffer(PageToCLASBuffer);
 		FRDGBufferRef CLASDataBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASDataBuffer);
 
-		FRDGBufferDesc ResourceAddressesBufferDesc = FRDGBufferDesc::CreateStructuredUploadDesc(sizeof(GPU_VIRTUAL_ADDRESS), 2);
-		ResourceAddressesBufferDesc.Usage |= EBufferUsageFlags::MultiGPUAllocate;
-		FRDGBufferRef ResourceAddressesBuffer = GraphBuilder.CreateBuffer(ResourceAddressesBufferDesc, TEXT("NaniteRayTracing.ResourceAddressesBuffer"));
+		FRDGBufferRef ResourceAddressesBufferRDG = GraphBuilder.RegisterExternalBuffer(BLASResourceAddressesBuffer);
 
 		{
 			FNaniteRayTracingResourceAddressesParams* PassParams = GraphBuilder.AllocParameters<FNaniteRayTracingResourceAddressesParams>();
-			PassParams->ResourceAddressesBuffer = ResourceAddressesBuffer;
+			PassParams->ResourceAddressesBuffer = ResourceAddressesBufferRDG;
 			PassParams->BLASBuffer = BLASBufferRDG;
 			PassParams->CLASAddressesBuffer = CLASAddressesBuffer;
 
@@ -2555,7 +2565,7 @@ namespace Nanite
 			PassParameters->CutRequests = GraphBuilder.CreateSRV(RequestBuffer);
 			PassParameters->NumCutRequests = NumRequests;
 
-			PassParameters->ResourceAddressesBuffer = GraphBuilder.CreateSRV(ResourceAddressesBuffer);
+			PassParameters->ResourceAddressesBuffer = GraphBuilder.CreateSRV(ResourceAddressesBufferRDG);
 			PassParameters->RWBLASBuildBuffer = GraphBuilder.CreateUAV(BLASBuildBuffer);
 
 			ShaderPrint::SetParameters(GraphBuilder, PassParameters->ShaderPrint);
@@ -2742,7 +2752,7 @@ namespace Nanite
 				PassParameters->BLASSizes = GraphBuilder.CreateSRV(BLASSizesBuffer);
 				PassParameters->BLASAddresses = GraphBuilder.CreateSRV(BLASAddressesBuffer);
 				PassParameters->NumBLAS = Geometries.Num();
-				PassParameters->ResourceAddresses = GraphBuilder.CreateSRV(ResourceAddressesBuffer);
+				PassParameters->ResourceAddresses = GraphBuilder.CreateSRV(ResourceAddressesBufferRDG);
 				PassParameters->RWAllocator = BLASAllocatorBufferUAV;
 				PassParameters->BLASBufferSize = BLASBufferRDG->GetSize();
 				PassParameters->RWMoveCount = GraphBuilder.CreateUAV(MoveCountBuffer);
