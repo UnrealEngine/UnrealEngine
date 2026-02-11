@@ -1670,7 +1670,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 						IntensityAttr.Get<float>(&DefaultUsdIntensity);
 						ExposureAttr.Get<float>(&DefaultUsdExposure);
 
-						float Default = UsdToUnreal::ConvertLightIntensityAttr(DefaultUsdIntensity, DefaultUsdExposure);
+						float Default = UsdToUnreal::ConvertLightIntensity(DefaultUsdIntensity, DefaultUsdExposure);
 
 						Reader.FloatReader = [IntensityAttr, ExposureAttr, Default, StageInfo](double UsdTimeCode)
 						{
@@ -1680,7 +1680,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 							float UsdExposure = 0.0f;
 							if (IntensityAttr.Get<float>(&UsdIntensity, UsdTimeCode) && ExposureAttr.Get<float>(&UsdExposure, UsdTimeCode))
 							{
-								Result = UsdToUnreal::ConvertLightIntensityAttr(UsdIntensity, UsdExposure);
+								Result = UsdToUnreal::ConvertLightIntensity(UsdIntensity, UsdExposure);
 							}
 
 							return Result;
@@ -1718,18 +1718,20 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 						ConeAngleAttr.Get<float>(&DefaultUsdConeAngle);
 						ConeSoftnessAttr.Get<float>(&DefaultUsdConeSoftness);
 
-						float Default = 0.0f;
-						UsdToUnreal::ConvertConeAngleSoftnessAttr(DefaultUsdConeAngle, DefaultUsdConeSoftness, Default);
+						float DefaultInnerConeAngle = 0.0f;
+						float DefaultOuterConeAngle = 0.0f;
+						UsdToUnreal::ConvertSpotLightConeAngles(DefaultUsdConeAngle, DefaultUsdConeSoftness, DefaultOuterConeAngle, DefaultInnerConeAngle);
 
-						Reader.FloatReader = [ConeAngleAttr, ConeSoftnessAttr, Default](double UsdTimeCode)
+						Reader.FloatReader = [ConeAngleAttr, ConeSoftnessAttr, DefaultInnerConeAngle](double UsdTimeCode)
 						{
-							float Result = Default;
+							float Result = DefaultInnerConeAngle;
 
 							float UsdConeAngle = 90.0f;
 							float UsdConeSoftness = 0.0f;
 							if (ConeAngleAttr.Get<float>(&UsdConeAngle, UsdTimeCode) && ConeSoftnessAttr.Get<float>(&UsdConeSoftness, UsdTimeCode))
 							{
-								UsdToUnreal::ConvertConeAngleSoftnessAttr(UsdConeAngle, UsdConeSoftness, Result);
+								float OuterConeAngle = 0.0f;
+								UsdToUnreal::ConvertSpotLightConeAngles(UsdConeAngle, UsdConeSoftness, OuterConeAngle, Result);
 							}
 
 							return Result;
@@ -1756,7 +1758,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 						IntensityAttr.Get<float>(&DefaultUsdIntensity);
 						ExposureAttr.Get<float>(&DefaultUsdExposure);
 
-						float Default = UsdToUnreal::ConvertLightIntensityAttr(DefaultUsdIntensity, DefaultUsdExposure);
+						float Default = UsdToUnreal::ConvertLightIntensity(DefaultUsdIntensity, DefaultUsdExposure);
 
 						Reader.FloatReader = [IntensityAttr, ExposureAttr, Default, StageInfo](double UsdTimeCode)
 						{
@@ -1766,7 +1768,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 							float UsdExposure = 0.0f;
 							if (IntensityAttr.Get<float>(&UsdIntensity, UsdTimeCode) && ExposureAttr.Get<float>(&UsdExposure, UsdTimeCode))
 							{
-								Result = UsdToUnreal::ConvertLightIntensityAttr(UsdIntensity, UsdExposure);
+								Result = UsdToUnreal::ConvertLightIntensity(UsdIntensity, UsdExposure);
 							}
 
 							return Result;
@@ -1834,7 +1836,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 					IntensityAttr.Get<float>(&DefaultUsdIntensity);
 					ExposureAttr.Get<float>(&DefaultUsdExposure);
 
-					float Default = UsdToUnreal::ConvertLightIntensityAttr(DefaultUsdIntensity, DefaultUsdExposure);
+					float Default = UsdToUnreal::ConvertLightIntensity(DefaultUsdIntensity, DefaultUsdExposure);
 
 					Reader.FloatReader = [IntensityAttr, ExposureAttr, Default, StageInfo](double UsdTimeCode)
 					{
@@ -1844,7 +1846,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 						float UsdExposure = 0.0f;
 						if (IntensityAttr.Get<float>(&UsdIntensity, UsdTimeCode) && ExposureAttr.Get<float>(&UsdExposure, UsdTimeCode))
 						{
-							Result = UsdToUnreal::ConvertLightIntensityAttr(UsdIntensity, UsdExposure);
+							Result = UsdToUnreal::ConvertLightIntensity(UsdIntensity, UsdExposure);
 						}
 
 						return Result;
@@ -1859,18 +1861,23 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 			{
 				if (pxr::UsdAttribute Attr = DiskLight.GetRadiusAttr())
 				{
-					// Our conversion is that Width == Height == 2 * Radius
-
+					// The convention is that we fake a disk light with a rect light. For area lights the most important thing
+					// is to preserve the area though, so here we compute the side of the rect light that would produce the same
+					// total area as the disk
 					float Default = 0.0;
 					Attr.Get<float>(&Default);
-					Default = 2.0f * UsdToUnreal::ConvertDistance(StageInfo, Default);
+					float UsdArea = PI * Default * Default;
+					float UsdSquareSide = FMath::Sqrt(UsdArea);
+					Default = UsdToUnreal::ConvertDistance(StageInfo, UsdSquareSide);
 
 					Reader.FloatReader = [Attr, Default, StageInfo](double UsdTimeCode)
 					{
 						float Result = Default;
 						if (Attr.Get<float>(&Result, UsdTimeCode))
 						{
-							Result = 2.0f * UsdToUnreal::ConvertDistance(StageInfo, Result);
+							float UsdArea = PI * Result * Result;
+							float UsdSquareSide = FMath::Sqrt(UsdArea);
+							Result = UsdToUnreal::ConvertDistance(StageInfo, UsdSquareSide);
 						}
 
 						return Result;
@@ -1892,7 +1899,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 					IntensityAttr.Get<float>(&DefaultUsdIntensity);
 					ExposureAttr.Get<float>(&DefaultUsdExposure);
 
-					float Default = UsdToUnreal::ConvertLightIntensityAttr(DefaultUsdIntensity, DefaultUsdExposure);
+					float Default = UsdToUnreal::ConvertLightIntensity(DefaultUsdIntensity, DefaultUsdExposure);
 
 					Reader.FloatReader = [IntensityAttr, ExposureAttr, Default, StageInfo](double UsdTimeCode)
 					{
@@ -1902,7 +1909,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 						float UsdExposure = 0.0f;
 						if (IntensityAttr.Get<float>(&UsdIntensity, UsdTimeCode) && ExposureAttr.Get<float>(&UsdExposure, UsdTimeCode))
 						{
-							Result = UsdToUnreal::ConvertLightIntensityAttr(UsdIntensity, UsdExposure);
+							Result = UsdToUnreal::ConvertLightIntensity(UsdIntensity, UsdExposure);
 						}
 
 						return Result;
@@ -1931,8 +1938,8 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 			}
 			else if (PropertyPath == UnrealIdentifiers::IntensityPropertyName)
 			{
-				pxr::UsdAttribute IntensityAttr = SphereLight.GetIntensityAttr();
-				pxr::UsdAttribute ExposureAttr = SphereLight.GetExposureAttr();
+				pxr::UsdAttribute IntensityAttr = DistantLight.GetIntensityAttr();
+				pxr::UsdAttribute ExposureAttr = DistantLight.GetExposureAttr();
 
 				if (IntensityAttr && ExposureAttr)
 				{
@@ -1943,7 +1950,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 					IntensityAttr.Get<float>(&DefaultUsdIntensity);
 					ExposureAttr.Get<float>(&DefaultUsdExposure);
 
-					float Default = UsdToUnreal::ConvertLightIntensityAttr(DefaultUsdIntensity, DefaultUsdExposure);
+					float Default = UsdToUnreal::ConvertLightIntensity(DefaultUsdIntensity, DefaultUsdExposure);
 
 					Reader.FloatReader = [IntensityAttr, ExposureAttr, Default, StageInfo](double UsdTimeCode)
 					{
@@ -1953,7 +1960,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 						float UsdExposure = 0.0f;
 						if (IntensityAttr.Get<float>(&UsdIntensity, UsdTimeCode) && ExposureAttr.Get<float>(&UsdExposure, UsdTimeCode))
 						{
-							Result = UsdToUnreal::ConvertLightIntensityAttr(UsdIntensity, UsdExposure);
+							Result = UsdToUnreal::ConvertLightIntensity(UsdIntensity, UsdExposure);
 						}
 
 						return Result;
@@ -1980,7 +1987,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 					IntensityAttr.Get<float>(&DefaultUsdIntensity);
 					ExposureAttr.Get<float>(&DefaultUsdExposure);
 
-					float Default = UsdToUnreal::ConvertLightIntensityAttr(DefaultUsdIntensity, DefaultUsdExposure);
+					float Default = UsdToUnreal::ConvertLightIntensity(DefaultUsdIntensity, DefaultUsdExposure);
 
 					Reader.FloatReader = [IntensityAttr, ExposureAttr, Default, StageInfo](double UsdTimeCode)
 					{
@@ -1990,7 +1997,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 						float UsdExposure = 0.0f;
 						if (IntensityAttr.Get<float>(&UsdIntensity, UsdTimeCode) && ExposureAttr.Get<float>(&UsdExposure, UsdTimeCode))
 						{
-							Result = UsdToUnreal::ConvertLightIntensityAttr(UsdIntensity, UsdExposure);
+							Result = UsdToUnreal::ConvertLightIntensity(UsdIntensity, UsdExposure);
 						}
 
 						return Result;
@@ -5929,27 +5936,22 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 						if (Attr && RadiusAttr && ConeAngleAttr && ConeSoftnessAttr)
 						{
 							Result.FloatWriter =
-								[Attr, RadiusAttr, ConeAngleAttr, ConeSoftnessAttr, StageInfo, Units](float UEValue, double UsdTimeCode)
+								[Attr, RadiusAttr, ConeAngleAttr, ConeSoftnessAttr, StageInfo, Units](float UEIntensity, double UsdTimeCode)
 							{
 								const float UsdConeAngle = UsdUtils::GetUsdValue<float>(ConeAngleAttr, UsdTimeCode);
 								const float UsdConeSoftness = UsdUtils::GetUsdValue<float>(ConeSoftnessAttr, UsdTimeCode);
 								const float UsdRadius = UsdUtils::GetUsdValue<float>(RadiusAttr, UsdTimeCode);
 
 								float InnerConeAngle = 0.0f;
-								const float OuterConeAngle = UsdToUnreal::ConvertConeAngleSoftnessAttr(UsdConeAngle, UsdConeSoftness, InnerConeAngle);
-								const float SourceRadius = UsdToUnreal::ConvertDistance(StageInfo, UsdRadius);
+								float OuterConeAngle = 1.0f;
+								UsdToUnreal::ConvertSpotLightConeAngles(UsdConeAngle, UsdConeSoftness, OuterConeAngle, InnerConeAngle);
 
-								Attr.Set(
-									UnrealToUsd::ConvertSpotLightIntensityProperty(
-										UEValue,
-										OuterConeAngle,
-										InnerConeAngle,
-										SourceRadius,
-										StageInfo,
-										Units
-									),
-									UsdTimeCode
-								);
+								const float RadiusMeters = UsdToUnreal::ConvertDistance(StageInfo, UsdRadius) / 100.0f;
+								const float AreaSqMeters = UsdUtils::GetSpotLightArea(RadiusMeters);
+								const float SolidAngle = UsdUtils::GetSpotLightSolidAngle(OuterConeAngle, InnerConeAngle);
+								const float UsdIntensity = UsdUtils::ConvertIntensityToNits(UEIntensity, SolidAngle, AreaSqMeters, Units);
+
+								Attr.Set(UsdIntensity, UsdTimeCode);
 							};
 						}
 					}
@@ -5974,13 +5976,18 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 
 						if (ConeAngleAttr && Attr)
 						{
-							Result.FloatWriter = [Attr, ConeAngleAttr](float UEValue, double UsdTimeCode)
+							Result.FloatWriter = [Attr, ConeAngleAttr](float UEInnerConeAngle, double UsdTimeCode)
 							{
-								const float UsdConeAngle = UsdUtils::GetUsdValue<float>(ConeAngleAttr, UsdTimeCode);
-								const float OuterConeAngle = UsdConeAngle;
+								// Awkwardly, to write the cone softness we need not only the inner cone angle, but
+								// the outer cone angle too. We know that the outer cone angle matches the USD cone angle,
+								// so here we just read the angle from USD
+								float UsdConeAngle = UsdUtils::GetUsdValue<float>(ConeAngleAttr, UsdTimeCode);
+								float OuterConeAngle = UsdConeAngle;
 
-								const float OutNewSoftness = UnrealToUsd::ConvertInnerConeAngleProperty(UEValue, OuterConeAngle);
-								Attr.Set(OutNewSoftness, UsdTimeCode);
+								float UsdConeSoftness = 0.0f;
+								UnrealToUsd::ConvertSpotLightConeAngles(OuterConeAngle, UEInnerConeAngle, UsdConeAngle, UsdConeSoftness);
+
+								Attr.Set(UsdConeSoftness, UsdTimeCode);
 							};
 						}
 					}
@@ -6009,13 +6016,16 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 
 						if (Attr && RadiusAttr)
 						{
-							Result.FloatWriter = [Attr, RadiusAttr, StageInfo, Units](float UEValue, double UsdTimeCode)
+							Result.FloatWriter = [Attr, RadiusAttr, StageInfo, Units](float UEIntensity, double UsdTimeCode)
 							{
-								const float SourceRadius = UsdToUnreal::ConvertDistance(
-									StageInfo,
-									UsdUtils::GetUsdValue<float>(RadiusAttr, UsdTimeCode)
-								);
-								Attr.Set(UnrealToUsd::ConvertPointLightIntensityProperty(UEValue, SourceRadius, StageInfo, Units), UsdTimeCode);
+								const float UsdRadius = UsdUtils::GetUsdValue<float>(RadiusAttr, UsdTimeCode);
+
+								const float RadiusMeters = UsdToUnreal::ConvertDistance(StageInfo, UsdRadius) / 100.0f;
+								const float SolidAngle = UsdUtils::GetPointLightSolidAngle();
+								const float AreaSqMeters = UsdUtils::GetPointLightArea(RadiusMeters);
+								const float UsdIntensity = UsdUtils::ConvertIntensityToNits(UEIntensity, SolidAngle, AreaSqMeters, Units);
+
+								Attr.Set(UsdIntensity, UsdTimeCode);
 							};
 						}
 					}
@@ -6071,12 +6081,18 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 
 					if (Attr && WidthAttr && HeightAttr)
 					{
-						Result.FloatWriter = [Attr, WidthAttr, HeightAttr, StageInfo, Units](float UEValue, double UsdTimeCode)
+						Result.FloatWriter = [Attr, WidthAttr, HeightAttr, StageInfo, Units](float UEIntensity, double UsdTimeCode)
 						{
-							const float Width = UsdToUnreal::ConvertDistance(StageInfo, UsdUtils::GetUsdValue<float>(WidthAttr, UsdTimeCode));
-							const float Height = UsdToUnreal::ConvertDistance(StageInfo, UsdUtils::GetUsdValue<float>(HeightAttr, UsdTimeCode));
+							const float UsdWidth = UsdUtils::GetUsdValue<float>(WidthAttr, UsdTimeCode);
+							const float UsdHeight = UsdUtils::GetUsdValue<float>(HeightAttr, UsdTimeCode);
 
-							Attr.Set(UnrealToUsd::ConvertRectLightIntensityProperty(UEValue, Width, Height, StageInfo, Units), UsdTimeCode);
+							const float WidthMeters = UsdToUnreal::ConvertDistance(StageInfo, UsdWidth) / 100.0f;
+							const float HeightMeters = UsdToUnreal::ConvertDistance(StageInfo, UsdHeight) / 100.0f;
+							const float SolidAngle = UsdUtils::GetRectLightSolidAngle();
+							const float AreaSqMeters = UsdUtils::GetRectLightArea(WidthMeters, HeightMeters);
+							const float UsdIntensity = UsdUtils::ConvertIntensityToNits(UEIntensity, SolidAngle, AreaSqMeters, Units);
+
+							Attr.Set(UsdIntensity, UsdTimeCode);
 						};
 					}
 				}
@@ -6098,18 +6114,20 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 
 						Result.FloatWriter = [Attr, StageInfo](float UEValue, double UsdTimeCode)
 						{
-							Attr.Set(UnrealToUsd::ConvertDistance(StageInfo, UEValue * 0.5f), UsdTimeCode);
+							float UEArea = UEValue * UEValue;
+							float UERadius = FMath::Sqrt(UEArea / PI);
+							Attr.Set(UnrealToUsd::ConvertDistance(StageInfo, UERadius), UsdTimeCode);
 						};
 					}
 				}
 				else if (PropertyPath == UnrealIdentifiers::IntensityPropertyName)
 				{
-					Attr = RectLight.GetIntensityAttr();
+					Attr = DiskLight.GetIntensityAttr();
 					pxr::UsdAttribute RadiusAttr = DiskLight.GetRadiusAttr();
 
 					// Always clear exposure because we'll put all of our "light intensity" on the intensity attr and assume exposure
 					// is zero, as we can't manipulate something like that exposure directly from UE anyway
-					if (pxr::UsdAttribute ExposureAttr = RectLight.GetExposureAttr())
+					if (pxr::UsdAttribute ExposureAttr = DiskLight.GetExposureAttr())
 					{
 						ExposureAttr.Clear();
 					}
@@ -6123,11 +6141,16 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 
 					if (Attr && RadiusAttr)
 					{
-						Result.FloatWriter = [Attr, RadiusAttr, StageInfo, Units](float UEValue, double UsdTimeCode)
+						Result.FloatWriter = [Attr, RadiusAttr, StageInfo, Units](float UEIntensity, double UsdTimeCode)
 						{
-							const float Radius = UsdToUnreal::ConvertDistance(StageInfo, UsdUtils::GetUsdValue<float>(RadiusAttr, UsdTimeCode));
+							const float UsdRadius = UsdUtils::GetUsdValue<float>(RadiusAttr, UsdTimeCode);
 
-							Attr.Set(UnrealToUsd::ConvertRectLightIntensityProperty(UEValue, Radius, StageInfo, Units), UsdTimeCode);
+							const float RadiusMeters = UsdToUnreal::ConvertDistance(StageInfo, UsdRadius) / 100.0f;
+							const float SolidAngle = UsdUtils::GetDiskLightSolidAngle();
+							const float AreaSqMeters = UsdUtils::GetDiskLightArea(RadiusMeters);
+							const float UsdIntensity = UsdUtils::ConvertIntensityToNits(UEIntensity, SolidAngle, AreaSqMeters, Units);
+
+							Attr.Set(UsdIntensity, UsdTimeCode);
 						};
 					}
 				}
@@ -6151,16 +6174,17 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 
 					// Always clear exposure because we'll put all of our "light intensity" on the intensity attr and assume exposure
 					// is zero, as we can't manipulate something like that exposure directly from UE anyway
-					if (pxr::UsdAttribute ExposureAttr = RectLight.GetExposureAttr())
+					if (pxr::UsdAttribute ExposureAttr = DistantLight.GetExposureAttr())
 					{
 						ExposureAttr.Clear();
 					}
 
 					if (Attr)
 					{
-						Result.FloatWriter = [Attr](float UEValue, double UsdTimeCode)
+						Result.FloatWriter = [Attr](float UEIntensity, double UsdTimeCode)
 						{
-							Attr.Set(UnrealToUsd::ConvertLightIntensityProperty(UEValue), UsdTimeCode);
+							// Both UE and USD exclusively use lux for directional light intensity
+							Attr.Set(UEIntensity, UsdTimeCode);
 						};
 					}
 				}
@@ -6180,9 +6204,10 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 
 					if (Attr)
 					{
-						Result.FloatWriter = [Attr](float UEValue, double UsdTimeCode)
+						Result.FloatWriter = [Attr](float UEIntensity, double UsdTimeCode)
 						{
-							Attr.Set(UnrealToUsd::ConvertLightIntensityProperty(UEValue), UsdTimeCode);
+							// Both UE and USD use a flat multiplier for dome/skylight intensity
+							Attr.Set(UEIntensity, UsdTimeCode);
 						};
 					}
 				}

@@ -23,6 +23,7 @@
 #include "InterchangeTexture2DNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
+#include "Engine/Scene.h"
 #include "Misc/Paths.h"
 
 #include "USDIncludesStart.h"
@@ -108,12 +109,17 @@ namespace UE::LuxLightSchemaHandler::Private
 
 		// Ref. UsdToUnreal::ConvertLight
 		static const FString IntensityToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsIntensity);
-		float Intensity = 1.0f;
-		bool bIntensityAuthored = UsdUtils::GetAuthoredAttributeValue<float>(Prim, IntensityToken, Intensity);
+		float IntensityUsd = 1.0f;
+		bool bIntensityAuthored = UsdUtils::GetAuthoredAttributeValue<float>(Prim, IntensityToken, IntensityUsd);
 
 		static const FString ExposureToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsExposure);
 		float Exposure = 0.0f;
 		UsdUtils::GetAuthoredAttributeValue<float>(Prim, ExposureToken, Exposure);
+
+		static const FString NormalizeToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsNormalize);
+		bool bNormalizedIntensityUsd = false;
+		bool bNormalizeAuthored = UsdUtils::GetAuthoredAttributeValue<bool>(Prim, NormalizeToken, bNormalizedIntensityUsd);
+		bNormalizedIntensityUsd = bNormalizeAuthored && bNormalizedIntensityUsd;
 
 		static const FString RadiusToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsRadius);
 
@@ -171,8 +177,9 @@ namespace UE::LuxLightSchemaHandler::Private
 			LightNode->SetCustomUseTemperature(UseTemperature);
 		}
 
-		// "Shadow enabled" currently not supported
-
+		float SolidAngle = 1.0f;
+		float AreaSqMeters = 1.0f;
+		bool bAllowNormalizingIntensity = true;
 		if (Prim.IsA(TEXT("DistantLight")))
 		{
 			UInterchangeDirectionalLightNode* CastLightNode = Cast<UInterchangeDirectionalLightNode>(LightNode);
@@ -181,29 +188,27 @@ namespace UE::LuxLightSchemaHandler::Private
 				return;
 			}
 
-			if (bIntensityAuthored)
-			{
-				Intensity = UsdToUnreal::ConvertLightIntensityAttr(Intensity, Exposure);
-				LightNode->SetCustomIntensity(Intensity);
-			}
+			// For distant lights we always use Lux, for which normalization by area doesn't make much sense (it's already
+			// a per-area sort of unit)
+			bAllowNormalizingIntensity = false;
 
 			static const FString SourceAngleToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsAngle);
-			if (float Angle; UsdUtils::GetAuthoredAttributeValue<float>(Prim, SourceAngleToken, Angle))
+			if (float UsdAngle; UsdUtils::GetAuthoredAttributeValue<float>(Prim, SourceAngleToken, UsdAngle))
 			{
-				CastLightNode->SetCustomLightSourceAngle(Angle);
+				CastLightNode->SetCustomLightSourceAngle(UsdAngle);
 			}
 		}
 		else if (Prim.IsA(TEXT("SphereLight")))
 		{
 			const FUsdStageInfo StageInfo(Prim.GetStage());
 
-			float Radius = 1.0f;
+			float RadiusUE = 1.0f;
 			if (UInterchangePointLightNode* CastLightNode = Cast<UInterchangePointLightNode>(LightNode))
 			{
-				if (UsdUtils::GetAuthoredAttributeValue<float>(Prim, RadiusToken, Radius))
+				if (float RadiusUsd = 1.0f; UsdUtils::GetAuthoredAttributeValue<float>(Prim, RadiusToken, RadiusUsd))
 				{
-					Radius = UsdToUnreal::ConvertDistance(StageInfo, Radius);
-					CastLightNode->SetCustomSourceRadius(Radius);
+					RadiusUE = UsdToUnreal::ConvertDistance(StageInfo, RadiusUsd);
+					CastLightNode->SetCustomSourceRadius(RadiusUE);
 				}
 			}
 
@@ -218,32 +223,31 @@ namespace UE::LuxLightSchemaHandler::Private
 				static const FString ConeAngleToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsShapingConeAngle);
 				static const FString ConeSoftnessToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsShapingConeSoftness);
 
-				float ConeAngle = 90.0f;
-				bool bConeAngleAuthored = UsdUtils::GetAuthoredAttributeValue<float>(Prim, ConeAngleToken, ConeAngle);
+				// Default from UsdLuxShapingAPI
+				float UsdConeAngle = 90.0f;
+				bool bConeAngleAuthored = UsdUtils::GetAuthoredAttributeValue<float>(Prim, ConeAngleToken, UsdConeAngle);
 
-				float ConeSoftness = 0.0f;
-				bool bConeSoftnessAuthored = UsdUtils::GetAuthoredAttributeValue<float>(Prim, ConeSoftnessToken, ConeSoftness);
+				// Default from UsdLuxShapingAPI
+				float UsdConeSoftness = 0.0f;
+				bool bConeSoftnessAuthored = UsdUtils::GetAuthoredAttributeValue<float>(Prim, ConeSoftnessToken, UsdConeSoftness);
+
+				float InnerConeAngle = 0.0f;
+				float OuterConeAngle = 44.0f; // Default from the USpotLightComponent constructor
+				UsdToUnreal::ConvertSpotLightConeAngles(UsdConeAngle, UsdConeSoftness, OuterConeAngle, InnerConeAngle);
+
+				SolidAngle = UsdUtils::GetSpotLightSolidAngle(OuterConeAngle, InnerConeAngle);
+				AreaSqMeters = UsdUtils::GetSpotLightArea(RadiusUE / 100.0f);
 
 				if (bConeAngleAuthored || bConeSoftnessAuthored)
 				{
-					float InnerConeAngle = 0.0f;
-					const float OuterConeAngle = UsdToUnreal::ConvertConeAngleSoftnessAttr(ConeAngle, ConeSoftness, InnerConeAngle);
 					CastLightNode->SetCustomInnerConeAngle(InnerConeAngle);
 					CastLightNode->SetCustomOuterConeAngle(OuterConeAngle);
 				}
 			}
-
-			UInterchangePointLightNode* CastLightNode = Cast<UInterchangePointLightNode>(LightNode);
-			if (!ensure(CastLightNode))
+			else
 			{
-				return;
-			}
-
-			if (bIntensityAuthored)
-			{
-				Intensity = UsdToUnreal::ConvertLightIntensityAttr(Intensity, Exposure);
-				CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Nits);
-				CastLightNode->SetCustomIntensity(Intensity);
+				SolidAngle = UsdUtils::GetPointLightSolidAngle();
+				AreaSqMeters = UsdUtils::GetSpotLightArea(RadiusUE / 100.0f);
 			}
 		}
 		else if (Prim.IsA(TEXT("RectLight")) || Prim.IsA(TEXT("DiskLight")))
@@ -261,44 +265,36 @@ namespace UE::LuxLightSchemaHandler::Private
 
 			if (Prim.IsA(TEXT("RectLight")))
 			{
-				float Width = 1.0f;
-				if (UsdUtils::GetAuthoredAttributeValue<float>(Prim, WidthToken, Width))
+				float WidthUE = 1.0f;
+				if (float WidthUsd = 1.0f; UsdUtils::GetAuthoredAttributeValue<float>(Prim, WidthToken, WidthUsd))
 				{
-					Width = UsdToUnreal::ConvertDistance(StageInfo, Width);
-					CastLightNode->SetCustomSourceWidth(Width);
+					WidthUE = UsdToUnreal::ConvertDistance(StageInfo, WidthUsd);
+					CastLightNode->SetCustomSourceWidth(WidthUE);
 				}
 
-				float Height = 1.0f;
-				if (UsdUtils::GetAuthoredAttributeValue<float>(Prim, HeightToken, Height))
+				float HeightUE = 1.0f;
+				if (float HeightUsd = 1.0f; UsdUtils::GetAuthoredAttributeValue<float>(Prim, HeightToken, HeightUsd))
 				{
-					Height = UsdToUnreal::ConvertDistance(StageInfo, Height);
-					CastLightNode->SetCustomSourceHeight(Height);
+					HeightUE = UsdToUnreal::ConvertDistance(StageInfo, HeightUsd);
+					CastLightNode->SetCustomSourceHeight(HeightUE);
 				}
 
-				if (bIntensityAuthored)
-				{
-					Intensity = UsdToUnreal::ConvertLightIntensityAttr(Intensity, Exposure);
-					CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Nits);
-					CastLightNode->SetCustomIntensity(Intensity);
-				}
+				SolidAngle = UsdUtils::GetRectLightSolidAngle();
+				AreaSqMeters = UsdUtils::GetRectLightArea(WidthUE / 100.0f, HeightUE / 100.0f);
 			}
 			else // DiskLight
 			{
-				float Radius = 0.5f;
-				if (UsdUtils::GetAuthoredAttributeValue<float>(Prim, RadiusToken, Radius))
+				float RadiusUE = 0.5f;
+				if (float RadiusUsd = 1.0f; UsdUtils::GetAuthoredAttributeValue<float>(Prim, RadiusToken, RadiusUsd))
 				{
-					float Width = UsdToUnreal::ConvertDistance(StageInfo, Radius) * 2.f;
-					float Height = Width;
-					CastLightNode->SetCustomSourceWidth(Width);
-					CastLightNode->SetCustomSourceHeight(Height);
+					RadiusUE = UsdToUnreal::ConvertDistance(StageInfo, RadiusUsd);
+					float SquareSideUE = UsdUtils::GetRectLightSideFromDiskLight(RadiusUE);
+					CastLightNode->SetCustomSourceWidth(SquareSideUE);
+					CastLightNode->SetCustomSourceHeight(SquareSideUE);
 				}
 
-				if (bIntensityAuthored)
-				{
-					Intensity = UsdToUnreal::ConvertLightIntensityAttr(Intensity, Exposure);
-					CastLightNode->SetCustomIntensityUnits(EInterchangeLightUnits::Nits);
-					CastLightNode->SetCustomIntensity(Intensity);
-				}
+				SolidAngle = UsdUtils::GetDiskLightSolidAngle();
+				AreaSqMeters = UsdUtils::GetDiskLightArea(RadiusUE / 100.0f);
 			}
 		}
 		else if (Prim.IsA(TEXT("DomeLight")) || Prim.IsA(TEXT("DomeLight_1")))
@@ -309,13 +305,9 @@ namespace UE::LuxLightSchemaHandler::Private
 				return;
 			}
 
-			// This doesn't translate very well as SkyLightComponents seem to have an "IntensityScale", and there's never any clear
-			// indication of what the dome light intensity actually is... But I don't think there's much we can do
-			if (bIntensityAuthored)
-			{
-				Intensity = UsdToUnreal::ConvertLightIntensityAttr(Intensity, Exposure);
-				LightNode->SetCustomIntensity(Intensity);
-			}
+			// For dome lights the intensity is just a simple multiplier with no physical meaning, so normalization
+			// doesn't make much sense
+			bAllowNormalizingIntensity = false;
 
 			// Show some warning in case the file specifies a different DomeLight format, as we only support latlong
 			static const FString FormatToken = UsdToUnreal::ConvertToken(pxr::UsdLuxTokens->inputsTextureFormat);
@@ -365,6 +357,40 @@ namespace UE::LuxLightSchemaHandler::Private
 					FText::FromString(RawFilePath),
 					FText::FromString(Prim.GetPrimPath().GetString())
 				));
+			}
+		}
+
+		if (bIntensityAuthored)
+		{
+			// This will end up being Nits for local lights (point, rect, disk, spot), lux for distant lights,
+			// and a simple multiplier without units for dome lights
+			float Intensity = UsdToUnreal::ConvertLightIntensity(IntensityUsd, Exposure);
+
+			// We only normalize the intensity for local lights here as we can flip them into Lumen to represent
+			// normalized units. For distant/dome lights we just ignore normalization
+			//
+			// It's a bit awkward because USD does define normalization for distant lights at least, but the normalization
+			// USD suggests involves mainly hard-coding a sizeFactor constant (which we won't do as there's no good place
+			// to put it)
+			float IntensityUE = 1.0;
+			EInterchangeLightUnits UnitsUE = EInterchangeLightUnits::Unitless;
+			if (bNormalizedIntensityUsd && bAllowNormalizingIntensity)
+			{
+				IntensityUE = UsdUtils::ConvertIntensityFromNits(Intensity, SolidAngle, AreaSqMeters, ELightUnits::Lumens);
+				UnitsUE = EInterchangeLightUnits::Lumens;
+			}
+			else
+			{
+				IntensityUE = Intensity;
+				UnitsUE = EInterchangeLightUnits::Nits;
+			}
+
+			LightNode->SetCustomIntensity(IntensityUE);
+			if (UInterchangeLightNode* DerivedLightNode = Cast<UInterchangeLightNode>(LightNode))
+			{
+				// Note that directional and sky lights are not LightNodes (they derive BaseLightNode directly), so this
+				// check prevents us from trying to set them with Nits
+				DerivedLightNode->SetCustomIntensityUnits(UnitsUE);
 			}
 		}
 	}
