@@ -1278,6 +1278,9 @@ void UMaterialValidationLibrary::GetMaterialInstanceAssetDatas(
 		Root.StaticProperties = MaterialAssetData.StaticProperties;
 		Root.MaterialLayerHash = MaterialAssetData.MaterialLayerHash;
 		Root.PermutationHash = MaterialAssetData.PermutationHash;
+
+		OutMaterialInstancePaths.Add(MaterialPath);
+		OutMaterialInstanceAssetDatas.Add(Root);
 	}
 
 	// Walk the material instance hierarchy.
