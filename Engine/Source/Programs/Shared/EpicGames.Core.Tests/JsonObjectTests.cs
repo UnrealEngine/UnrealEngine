@@ -212,7 +212,7 @@ namespace EpicGames.Core.Tests
 		public void GetObjectArrayValidField()
 		{
 			string fieldName = "Attacks";
-			JsonObject[] correctValue = _validJsonDataSource.Attacks.Select(x => x.ToJsonObject()).ToArray();
+			JsonObject[] correctValue = [.. _validJsonDataSource.Attacks.Select(x => x.ToJsonObject())];
 			JsonObject[] result = _validTestObject.GetObjectArrayField(fieldName);
 			CollectionAssert.AreEqual(correctValue, result);
 			JsonObject[]? outValue;
@@ -440,7 +440,7 @@ namespace EpicGames.Core.Tests
 				new EnemyAttack("Attack2", 100, StatusEffect.Burn)
 			];
 			Assert.IsTrue(_validTestObject.ContainsField(fieldName));
-			JsonObject[] setValue = attacks.Select(x => x.ToJsonObject()).ToArray();
+			JsonObject[] setValue = [.. attacks.Select(x => x.ToJsonObject())];
 			_validTestObject.AddOrSetFieldValue(fieldName, setValue);
 			CollectionAssert.AreEqual(setValue, _validTestObject.GetObjectArrayField(fieldName));
 
@@ -536,7 +536,7 @@ namespace EpicGames.Core.Tests
 		public void ToJsonString()
 		{
 			string stringToMatch = new string(_testJsonText.ToCharArray());
-			string[] lines = stringToMatch.Split(new[] { Environment.NewLine }, StringSplitOptions.None);
+			string[] lines = stringToMatch.Split([Environment.NewLine], StringSplitOptions.None);
 			StringBuilder jsonStringBuilder = new StringBuilder();
 			foreach (string line in lines)
 			{

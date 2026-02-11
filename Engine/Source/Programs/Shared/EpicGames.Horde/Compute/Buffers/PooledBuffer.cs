@@ -94,7 +94,7 @@ namespace EpicGames.Horde.Compute.Buffers
 				{
 					_chunkOwners[idx].Dispose();
 				}
-				_chunkOwners = Array.Empty<IMemoryOwner<byte>>();
+				_chunkOwners = [];
 
 				_headerHandle.Free();
 				_headerHandle = default;

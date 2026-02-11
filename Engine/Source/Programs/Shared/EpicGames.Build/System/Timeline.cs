@@ -126,7 +126,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// The recorded events
 		/// </summary>
-		static List<Event> Events = new List<Event>();
+		static List<Event> Events = [];
 
 		/// <summary>
 		/// Property for the total time elapsed
@@ -212,10 +212,10 @@ namespace UnrealBuildBase
 			// Create the root event
 			TimeSpan FinishTime = Stopwatch.Elapsed;
 
-			List<Event> OuterEvents = new List<Event>
-			{
+			List<Event> OuterEvents =
+			[
 				new Event("<Root>", TimeSpan.Zero, FinishTime)
-			};
+			];
 
 			// Print out all the child events
 			TimeSpan LastTime = TimeSpan.Zero;

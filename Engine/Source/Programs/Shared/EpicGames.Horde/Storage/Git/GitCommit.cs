@@ -42,7 +42,7 @@ namespace EpicGames.Horde.Storage.Git
 		/// <summary>
 		/// Properties for the commit
 		/// </summary>
-		public List<KeyValuePair<Utf8String, Utf8String>> Properties { get; } = new List<KeyValuePair<Utf8String, Utf8String>>();
+		public List<KeyValuePair<Utf8String, Utf8String>> Properties { get; } = [];
 
 		/// <summary>
 		/// Commit messages

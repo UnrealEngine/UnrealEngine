@@ -56,7 +56,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		{
 			public BlobLocator Locator { get; }
 			public TaskCompletionSource<BundleInfo> BundleInfo { get; } = new TaskCompletionSource<BundleInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
-			public List<QueuedPacket> QueuedPackets { get; } = new List<QueuedPacket>(); // Sorted by index
+			public List<QueuedPacket> QueuedPackets { get; } = []; // Sorted by index
 			public int InfoRefCount { get; set; } // Ref count for reading the header
 			public PendingRead? PendingRead { get; set; }
 			public Task? WorkerTask { get; set; }
@@ -130,7 +130,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		readonly ILogger _logger;
 
 		readonly object _queueLock = new object();
-		readonly List<QueuedBundle> _queuedBundles = new List<QueuedBundle>();
+		readonly List<QueuedBundle> _queuedBundles = [];
 		readonly Dictionary<string, Task<ReadOnlyMemory<byte>>> _decodeTasks = new Dictionary<string, Task<ReadOnlyMemory<byte>>>(StringComparer.Ordinal);
 
 		int _numHeaderReads;
@@ -327,11 +327,8 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 				lock (_queueLock)
 				{
 					// Dispose of the previous pending read
-					if (bundle.PendingRead != null)
-					{
-						bundle.PendingRead.Dispose();
-						bundle.PendingRead = null;
-					}
+					bundle.PendingRead?.Dispose();
+					bundle.PendingRead = null;
 
 					// If there's nothing left to read, dispose of it
 					if (bundle.QueuedPackets.Count == 0)
@@ -543,7 +540,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 			BundleHeader header = await ReadHeaderAsync(bundleLocator, cancellationToken);
 			BundleExport export = header.Exports[exportIdx];
 
-			Dictionary<BlobLocator, BundleHandle> locatorToBundleHandle = new Dictionary<BlobLocator, BundleHandle>();
+			Dictionary<BlobLocator, BundleHandle> locatorToBundleHandle = [];
 
 			List<IBlobRef> imports = new List<IBlobRef>(export.References.Count);
 			foreach (BundleExportRef reference in export.References)

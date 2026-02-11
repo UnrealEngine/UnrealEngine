@@ -37,7 +37,7 @@ namespace EpicGames.Horde.Issues.Handlers
 
 		readonly IssueHandlerContext _context;
 		readonly IssueEventGroup _issuesWithoutClearSuspects;
-		readonly List<IssueEventGroup> _issues = new List<IssueEventGroup>();
+		readonly List<IssueEventGroup> _issues = [];
 
 		/// <inheritdoc/>
 		public override int Priority => 10;

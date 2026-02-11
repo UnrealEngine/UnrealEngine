@@ -145,20 +145,20 @@ namespace EpicGames.ProjectStore
 		}
 
 		/// <inheritdoc />
-		public Task DownloadBuildAsync(StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, List<FilePattern>? includeFiles = null, List<FilePattern>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken))
+		public Task DownloadBuildAsync(StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, List<FilePattern>? includeFiles = null, List<FilePattern>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
 		{
 			NamespaceId? ns = _options.Value.NamespaceId != null ? new NamespaceId(_options.Value.NamespaceId) : null;
 			return DownloadBuildAsync(ns, bucketId, buildId, outputDir, includeFiles, excludeFiles, downloadOptions, progress, optionsOverride, cancellationToken);
 		}
 
 		/// <inheritdoc />
-		public void DownloadBuild(StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, List<FilePattern>? includeFiles = null, List<FilePattern>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken))
+		public void DownloadBuild(StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, List<FilePattern>? includeFiles = null, List<FilePattern>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
 		{
 			DownloadBuildAsync(bucketId, buildId, outputDir, includeFiles, excludeFiles, downloadOptions, progress, optionsOverride, cancellationToken).Wait(cancellationToken);
 		}
 
 		/// <inheritdoc />
-		public Task DownloadBuildFromUriAsync(Uri uri, DirectoryReference outputDir, List<FilePattern>? includeFiles = null, List<FilePattern>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken))
+		public Task DownloadBuildFromUriAsync(Uri uri, DirectoryReference outputDir, List<FilePattern>? includeFiles = null, List<FilePattern>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
 		{
 			string path = uri.AbsolutePath;
 			// remove api path if specified
@@ -179,7 +179,7 @@ namespace EpicGames.ProjectStore
 			return DownloadBuildAsync(new NamespaceId(namespaceId), new StringId(bucketId), CbObjectId.Parse(buildId), outputDir, includeFiles, excludeFiles, downloadOptions, progress, optionsOverride, cancellationToken);
 		}
 
-		private async Task DownloadBuildAsync(NamespaceId? namespaceId, StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, List<FilePattern>? includeFiles, List<FilePattern>? excludeFiles, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken))
+		private async Task DownloadBuildAsync(NamespaceId? namespaceId, StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, List<FilePattern>? includeFiles, List<FilePattern>? excludeFiles, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
 		{
 			NamespaceId? ns = optionsOverride?.NamespaceId ?? namespaceId;
 			if (ns == null)
@@ -207,7 +207,7 @@ namespace EpicGames.ProjectStore
 
 		private static string ToZenWildcard(DirectoryReference outputDirectory, FilePattern filePattern)
 		{
-			IEnumerable<string> GetTokens(FilePattern pattern)
+			static IEnumerable<string> GetTokens(FilePattern pattern)
 			{
 				foreach (string token in pattern.Tokens)
 				{
@@ -226,7 +226,7 @@ namespace EpicGames.ProjectStore
 		}
 
 		/// <inheritdoc />
-		public IEnumerable<FindBuildResponse> FindBuilds(Regex bucketRegex, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken))
+		public IEnumerable<FindBuildResponse> FindBuilds(Regex bucketRegex, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
 		{
 			string? ns = GetCurrentNamespace(optionsOverride);
 			if (ns == null)
@@ -341,7 +341,7 @@ namespace EpicGames.ProjectStore
 		}
 
 		/// <inheritdoc />
-		public async IAsyncEnumerable<FindBuildResponse> FindBuildsAsync(Regex bucketRegex, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, [EnumeratorCancellation] CancellationToken cancellationToken = default(CancellationToken))
+		public async IAsyncEnumerable<FindBuildResponse> FindBuildsAsync(Regex bucketRegex, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 		{
 			await Task.CompletedTask;
 
@@ -368,7 +368,7 @@ namespace EpicGames.ProjectStore
 		}
 
 		/// <inheritdoc />
-		public IAsyncEnumerable<FindBuildResponse> FindBuildsAsync(string project, string? type, string? branch, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken))
+		public IAsyncEnumerable<FindBuildResponse> FindBuildsAsync(string project, string? type, string? branch, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
 		{
 			Regex regex = BuildRegex(project, type, branch);
 
@@ -376,7 +376,7 @@ namespace EpicGames.ProjectStore
 		}
 
 		/// <inheritdoc />
-		public IEnumerable<FindBuildResponse> FindBuilds(string project, string? type, string? branch, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken))
+		public IEnumerable<FindBuildResponse> FindBuilds(string project, string? type, string? branch, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
 		{
 			Regex regex = BuildRegex(project, type, branch);
 
@@ -394,7 +394,7 @@ namespace EpicGames.ProjectStore
 		}
 
 		/// <inheritdoc />
-		public async Task<List<BuildContents>> ListBuildContentsAsync(StringId bucketId, CbObjectId buildId, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken))
+		public async Task<List<BuildContents>> ListBuildContentsAsync(StringId bucketId, CbObjectId buildId, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
 		{
 			Uri uri = new Uri($"{_options.Value.Host}/api/v2/builds/{GetCurrentNamespace(optionsOverride)}/{bucketId}/{buildId}");
 			string cmdline = $"builds ls --cloud-url={uri} --quiet";
@@ -405,7 +405,7 @@ namespace EpicGames.ProjectStore
 
 			// TODO: we need structured output from zen for this listing
 
-			Dictionary<string, FileDescription> files = new Dictionary<string, FileDescription>();
+			Dictionary<string, FileDescription> files = [];
 			/*foreach (string line in stdout)
 			{
 				string[] segments = line.Split('\t');
@@ -463,7 +463,7 @@ namespace EpicGames.ProjectStore
 		}
 
 		/// <inheritdoc />
-		public async Task ImportSnapshotAsync(string localFileName, string localRootPath, string engineDir, string cookedPlatformDir, bool forceImport = false, bool asyncImport = false, CancellationToken cancellationToken = default(CancellationToken))
+		public async Task ImportSnapshotAsync(string localFileName, string localRootPath, string engineDir, string cookedPlatformDir, bool forceImport = false, bool asyncImport = false, CancellationToken cancellationToken = default)
 		{
 			/*string projectId = GetProjectID(projectFile);
 			CreateProject(projectFile, rootDirectory, engineDirectory);
@@ -518,7 +518,7 @@ namespace EpicGames.ProjectStore
 			{
 				cmdline += " --access-token-env UE_CloudDataCacheAccessToken ";
 
-				env = new Dictionary<string, string>();
+				env = [];
 				// forward the current environment and then override the token
 				foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
 				{

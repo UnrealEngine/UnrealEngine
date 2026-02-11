@@ -73,7 +73,7 @@ namespace EpicGames.MongoDB
 		/// <summary>
 		/// List of field updates
 		/// </summary>
-		readonly List<FieldUpdate> _fieldUpdates = new List<FieldUpdate>();
+		readonly List<FieldUpdate> _fieldUpdates = [];
 
 		/// <summary>
 		/// Whether the transaction is currenty empty
@@ -114,7 +114,7 @@ namespace EpicGames.MongoDB
 			PropertyInfo indexerProperty = Reflection<Dictionary<TKey, TValue>>.Indexer;
 			foreach (KeyValuePair<TKey, TValue?> update in updates)
 			{
-				MethodCallExpression index = Expression.Call(expr.Body, indexerProperty.GetMethod!, new[] { Expression.Constant(update.Key) });
+				MethodCallExpression index = Expression.Call(expr.Body, indexerProperty.GetMethod!, [Expression.Constant(update.Key)]);
 				if (update.Value == null)
 				{
 					Expression<Func<TDocument, object>> indexExpression = Expression.Lambda<Func<TDocument, object>>(index, expr.Parameters[0]);
@@ -248,7 +248,7 @@ namespace EpicGames.MongoDB
 			{
 				MethodCallExpression callExpression = (MethodCallExpression)expression;
 				object? @object = Evaluate(callExpression.Object!, parameter);
-				object?[] arguments = callExpression.Arguments.Select(x => Evaluate(x, parameter)).ToArray();
+				object?[] arguments = [.. callExpression.Arguments.Select(x => Evaluate(x, parameter))];
 				return callExpression.Method.Invoke(@object, arguments);
 			}
 			else if (expression.NodeType == ExpressionType.Constant)

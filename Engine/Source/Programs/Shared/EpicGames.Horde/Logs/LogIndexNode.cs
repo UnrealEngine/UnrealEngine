@@ -49,7 +49,7 @@ namespace EpicGames.Horde.Logs
 		/// <summary>
 		/// Empty index data
 		/// </summary>
-		public static LogIndexNode Empty { get; } = new LogIndexNode(NgramSet.Empty, 0, Array.Empty<LogChunkRef>());
+		public static LogIndexNode Empty { get; } = new LogIndexNode(NgramSet.Empty, 0, []);
 
 		/// <summary>
 		/// Public accessor for the plain text chunks
@@ -227,18 +227,17 @@ namespace EpicGames.Horde.Logs
 				// search text, along with a set of partial matches (for substrings that are not guaranteed to start on token boundaries). The former
 				// is relatively cheap to compute, and done by stepping through all enumerators for each token in a wave, only returning chunks
 				// which all contain the token. At the very least, this must contain chunks in the index from chunkIdx onwards.
-				List<IEnumerator<int>> enumerators = new List<IEnumerator<int>>();
-				enumerators.Add(Enumerable.Range(chunkIdx, _plainTextChunkRefs.Length - chunkIdx).GetEnumerator());
+				List<IEnumerator<int>> enumerators = [Enumerable.Range(chunkIdx, _plainTextChunkRefs.Length - chunkIdx).GetEnumerator()];
 
 				// The second aspect of the search requires a more expensive search through the trie. This is done by running a set of arbitrary 
 				// delegates to filter the matches returned from the enumerators.
-				List<Predicate<int>> predicates = new List<Predicate<int>>();
+				List<Predicate<int>> predicates = [];
 
 				// If the index has a trie, tokenize the input and generate a list of enumerators and predicates.
 				if (NgramSet != null)
 				{
 					// Find a list of filters for matching chunks
-					HashSet<ulong> tokens = new HashSet<ulong>();
+					HashSet<ulong> tokens = [];
 					for (int tokenPos = 0; tokenPos < text.Length;)
 					{
 						ReadOnlySpan<byte> token = Ngram.GetText(text.Span, tokenPos);
@@ -338,10 +337,10 @@ namespace EpicGames.Horde.Logs
 
 			Lazy<HashSet<int>> lazyChunks = new Lazy<HashSet<int>>(() =>
 			{
-				HashSet<int> union = new HashSet<int>();
+				HashSet<int> union = [];
 				for (int shift = 0; shift < Ngram.MaxBytes; shift++)
 				{
-					HashSet<int> chunks = new HashSet<int>(ChunksContainingNgram(textCopy.AsSpan(), -shift, allowPartialMatch));
+					HashSet<int> chunks = [.. ChunksContainingNgram(textCopy.AsSpan(), -shift, allowPartialMatch)];
 					for (int offset = -shift + Ngram.MaxBytes; offset < textCopy.Length && chunks.Count > 0; offset += Ngram.MaxBytes)
 					{
 						chunks.IntersectWith(ChunksContainingNgram(textCopy.AsSpan(), offset, allowPartialMatch));

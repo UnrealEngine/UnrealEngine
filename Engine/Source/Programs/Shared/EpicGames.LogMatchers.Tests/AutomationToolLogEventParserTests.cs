@@ -25,7 +25,7 @@ namespace EpicGames.LogMatchers.Tests
 		{
 			int _logLineIndex;
 
-			public List<LogEvent> _events = new List<LogEvent>();
+			public List<LogEvent> _events = [];
 
 			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null!;
 
@@ -36,7 +36,7 @@ namespace EpicGames.LogMatchers.Tests
 				LogEvent logEvent = LogEvent.Read(JsonLogEvent.FromLoggerState(logLevel, eventId, state, exception, formatter).Data.Span);
 				if (logEvent.Level != LogLevel.Information || logEvent.Id != default || logEvent.Properties != null)
 				{
-					KeyValuePair<string, object?>[] items = new[] { new KeyValuePair<string, object?>(LogLine, _logLineIndex) };
+					KeyValuePair<string, object?>[] items = [new KeyValuePair<string, object?>(LogLine, _logLineIndex)];
 					logEvent.Properties = (logEvent.Properties == null) ? items : Enumerable.Concat(logEvent.Properties, items);
 					_events.Add(logEvent);
 				}
@@ -49,12 +49,12 @@ namespace EpicGames.LogMatchers.Tests
 		public void StructuredOutputMatcher()
 		{
 			string[] lines =
-			{
+			[
 				new LogEvent(DateTime.UtcNow, LogLevel.Information, new EventId(123), "Hello 123", null, null, null).ToJson(),
 				new LogEvent(DateTime.UtcNow, LogLevel.Information, default, "Building 43 projects (see Log \u0027Engine/Programs/AutomationTool/Saved/Logs/Log.txt\u0027 for more details)", null, null, null).ToJson(),
 				new LogEvent(DateTime.UtcNow, LogLevel.Warning, default, " Restore...", null, null, null).ToJson(),
 				new LogEvent(DateTime.UtcNow, LogLevel.Error, default, " Build...", null, null, null).ToJson(),
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(3, logEvents.Count);
@@ -81,14 +81,14 @@ namespace EpicGames.LogMatchers.Tests
 		public void ExitCodeEventMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"Took 620.820352s to run UE4Editor-Cmd.exe, ExitCode=777003",
 				@"Editor terminated with exit code 777003 while running GenerateSkinSwapDetections for D:\Build\++UE5\Sync\ShooterGame\ShooterGame.uproject; see log D:\Build\++UE5\Sync\Engine\Programs\AutomationTool\Saved\Logs\GenerateSkinSwapDetections-2020.08.18-21.47.07.txt",
 				@"Error executing D:\build\++ShooterGame\Sync\Engine\Build\Windows\link - filter\link - filter.exe(tool returned code: STATUS_ACCESS_VIOLATION)",
 				@"Error executing C:\Windows\system32\cmd.exe (tool returned code: 1)",
 				@"AutomationTool exiting with ExitCode=1 (Error_Unknown)",
 				@"BUILD FAILED"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			CheckEventGroup(logEvents, 1, 3, LogLevel.Error, KnownLogEvents.ExitCode);
@@ -98,11 +98,11 @@ namespace EpicGames.LogMatchers.Tests
 		public void ExitCodeEventMatcher2()
 		{
 			string[] lines =
-			{
+			[
 				@"1 error generated.",
 				@"",
 				@"Error executing d:\build\AutoSDK\Sync\HostWin64\Android\-24\ndk\21.4.7075529\toolchains\llvm\prebuilt\windows-x86_64\bin\clang++.exe (tool returned code: 1)",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			CheckEventGroup(logEvents, 2, 1, LogLevel.Error, KnownLogEvents.ExitCode);
@@ -112,13 +112,13 @@ namespace EpicGames.LogMatchers.Tests
 		public void ExitCodeEventMatcher3()
 		{
 			string[] lines =
-			{
+			[
 				@"Took 5406.5523184s to run UnrealEditor-Cmd.exe, ExitCode=-1073741819",
 				@"Editor terminated with exit code -1073741819 while running Cook for D:\build\++UE5\Sync\Samples\Games\AncientGame\AncientGame.uproject; see log d:\build\++UE5\Sync\Engine\Programs\AutomationTool\Saved\Logs\Cook-2022.11.11-08.02.19.txt",
 				@"AutomationTool executed for 1h 33m 5s",
 				@"AutomationTool exiting with ExitCode=1 (Error_Unknown)",
 				@"BUILD FAILED"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			CheckEventGroup(logEvents, 1, 1, LogLevel.Error, KnownLogEvents.ExitCode);
@@ -128,10 +128,10 @@ namespace EpicGames.LogMatchers.Tests
 		public void ExitCodeEventMatcher4()
 		{
 			string[] lines =
-			{
+			[
 				@"/app/Source/Programs/Horde/Plugins/Build/HordeServer.Build.Tests/Agents/AgentServiceTest.cs(221,126): error CS1503: Argument 4: cannot convert from 'EpicGames.Horde.Agents.AgentStatus?' to 'EpicGames.Horde.Agents.AgentStatus' [/app/Source/Programs/Horde/Plugins/Build/HordeServer.Build.Tests/HordeServer.Build.Tests.csproj]",
 				@"ERROR: process ""/bin/sh -c bash Source/Programs/Horde/Scripts/test.sh"" did not complete successfully: exit code: 1"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			CheckEventGroup(logEvents.Slice(0, 1), 0, 1, LogLevel.Error, KnownLogEvents.Compiler);
@@ -142,7 +142,7 @@ namespace EpicGames.LogMatchers.Tests
 		public void CrashEventMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"   LogOutputDevice: Error: begin: stack for UAT",
 				@"   LogOutputDevice: Error: === Handled ensure: ===",
 				@"   LogOutputDevice: Error:",
@@ -157,7 +157,7 @@ namespace EpicGames.LogMatchers.Tests
 				@"   LogOutputDevice: Error: [Callstack] 0x00007ff96d14a271 ntdll.dll!UnknownFunction []",
 				@"   LogOutputDevice: Error:",
 				@"   LogOutputDevice: Error: end: stack for UAT"
-			};
+			];
 
 			{
 				List<LogEvent> logEvents = Parse(String.Join("\n", lines));
@@ -174,10 +174,10 @@ namespace EpicGames.LogMatchers.Tests
 		public void CrashEventMatcher2()
 		{
 			string[] lines =
-			{
+			[
 				@"Took 620.820352s to run UE4Editor-Cmd.exe, ExitCode=3",
 				@"Took 620.820352s to run UE4Editor-Cmd.exe, ExitCode=30",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			CheckEventGroup(logEvents, 0, 1, LogLevel.Error, KnownLogEvents.AutomationTool_CrashExitCode);
@@ -187,9 +187,9 @@ namespace EpicGames.LogMatchers.Tests
 		public void AssertionFailedEventMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"Assertion failed: !NumUsed.GetValue() [File:Runtime/Core/Public/Containers/LockFreeFixedSizeAllocator.h] [Line: 201]"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			CheckEventGroup(logEvents, 0, 1, LogLevel.Error, KnownLogEvents.Engine_AssertionFailed);
@@ -201,12 +201,12 @@ namespace EpicGames.LogMatchers.Tests
 			// Symbol stripping error
 			{
 				string[] lines =
-				{
+				[
 					@"Stripping symbols: d:\build\++UE5\Sync\Engine\Plugins\Runtime\GoogleVR\GoogleVRController\Binaries\Win64\UnrealEditor-GoogleVRController.pdb -> d:\build\++UE5\Sync\ArchiveForUGS\Staging\Engine\Plugins\Runtime\GoogleVR\GoogleVRController\Binaries\Win64\UnrealEditor-GoogleVRController.pdb",
 					@"ERROR: Error: EC_OK -- ??",
 					@"ERROR:",
 					@"Stripping symbols: d:\build\++UE5\Sync\Engine\Plugins\Runtime\GoogleVR\GoogleVRHMD\Binaries\Win64\UnrealEditor-GoogleVRHMD.pdb -> d:\build\++UE5\Sync\ArchiveForUGS\Staging\Engine\Plugins\Runtime\GoogleVR\GoogleVRHMD\Binaries\Win64\UnrealEditor-GoogleVRHMD.pdb",
-				};
+				];
 
 				List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 				CheckEventGroup(logEvents, 1, 2, LogLevel.Information, KnownLogEvents.Systemic_PdbUtil);
@@ -219,10 +219,10 @@ namespace EpicGames.LogMatchers.Tests
 			// C# compile error
 			{
 				string[] lines =
-				{
+				[
 					@"  GenerateSigningRequestDialog.cs(22,7): error CS0246: The type or namespace name 'Org' could not be found (are you missing a using directive or an assembly reference?) [" + MakeAbsolutePath(@"Engine\Source\Programs\IOS\iPhonePackager\iPhonePackager.csproj") + @"]",
 					@"  Utilities.cs(16,7): error CS0246: The type or namespace name 'Org' could not be found (are you missing a using directive or an assembly reference?) [" + MakeAbsolutePath(@"Engine\Source\Programs\IOS\iPhonePackager\iPhonePackager.csproj") + @"]"
-				};
+				];
 
 				List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 				Assert.AreEqual(2, logEvents.Count);
@@ -255,9 +255,9 @@ namespace EpicGames.LogMatchers.Tests
 			// C# compile error
 			{
 				string[] lines =
-				{
+				[
 					@"  Configuration\TargetRules.cs(1497,58): warning CS8625: Cannot convert null literal to non-nullable reference type. [" + MakeAbsolutePath(@"Engine\Source\Programs\UnrealBuildTool\UnrealBuildTool.csproj") + @"]",
-				};
+				];
 
 				List<LogEvent> events = Parse(String.Join("\n", lines));
 				CheckEventGroup(events, 0, 1, LogLevel.Warning, KnownLogEvents.Compiler);
@@ -281,10 +281,10 @@ namespace EpicGames.LogMatchers.Tests
 				string absPath = MakeAbsolutePath(@"Engine\Source\Runtime\CoreOnline\CoreOnline.Build.cs");
 
 				string[] lines =
-				{
+				[
 					@"  ERROR: " + absPath + @"(4,7): error CS0246: The type or namespace name 'Tools' could not be found (are you missing a using directive or an assembly reference?)",
 					@"  WARNING: " + absPath + @"(4,7): warning CS0246: The type or namespace name 'Tools' could not be found (are you missing a using directive or an assembly reference?)"
-				};
+				];
 
 				List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 				Assert.AreEqual(2, logEvents.Count);
@@ -317,7 +317,7 @@ namespace EpicGames.LogMatchers.Tests
 			// C# compile error from UBT startup
 			{
 				string[] lines =
-				{
+				[
 					@"Building AutomationTool...",
 					@"Microsoft (R) Build Engine version 17.2.0+41abc5629 for .NET",
 					@"Copyright (C) Microsoft Corporation. All rights reserved.",
@@ -332,7 +332,7 @@ namespace EpicGames.LogMatchers.Tests
 					@"RunUBT ERROR: UnrealBuildTool failed to compile.",
 					@"RunUAT.bat ERROR: AutomationTool failed to compile.",
 					@"BUILD FAILED",
-				};
+				];
 
 				List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 				Assert.AreEqual(6, logEvents.Count);
@@ -350,14 +350,14 @@ namespace EpicGames.LogMatchers.Tests
 		public void CsCompileEventMatcher5()
 		{
 			string[] lines =
-			{
+			[
 				@"  EpicGames.BuildGraph.Tests -> /mnt/horde/DMH/Sync/Engine/Source/Programs/Shared/EpicGames.BuildGraph.Tests/bin/Analyze/net6.0/EpicGames.BuildGraph.Tests.dll",
 				@"Engine/Source/Programs/Shared/EpicGames.Horde/Storage/BlobData.cs(4,1): warning IDE0005: Using directive is unnecessary. [/mnt/horde/DMH/Sync/Engine/Source/Programs/Shared/EpicGames.Horde/EpicGames.Horde.csproj]",
 				@"Engine/Source/Programs/Shared/EpicGames.Horde/Storage/BlobData.cs(7,1): warning IDE0005: Using directive is unnecessary. [/mnt/horde/DMH/Sync/Engine/Source/Programs/Shared/EpicGames.Horde/EpicGames.Horde.csproj]",
 				@"  EpicGames.Horde -> /mnt/horde/DMH/Sync/Engine/Source/Programs/Shared/EpicGames.Horde/bin/Analyze/net6.0/EpicGames.Horde.dll",
 				@"  RemoteWorker -> /mnt/horde/DMH/Sync/Engine/Source/Programs/Horde/Samples/RemoteWorker/bin/Debug/net6.0/RemoteWorker.dll",
 				@"  EpicGames.Serialization.Tests -> /mnt/horde/DMH/Sync/Engine/Source/Programs/Shared/EpicGames.Serialization.Tests/bin/Analyze/net6.0/EpicGames.Serialization.Tests.dll",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			Assert.AreEqual(2, logEvents.Count);
@@ -370,9 +370,9 @@ namespace EpicGames.LogMatchers.Tests
 		public void HttpEventMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"WARNING: Failed to resolve binaries for artifact fe1b277b-7751-4a52-8059-ec3f943811de:xsx with error: fe1b277b-7751-4a52-8059-ec3f943811de:xsx Failed.Unexpected error retrieving response.BaseUrl = https://content-service-latest-gamedev.cdae.dev.use1a.on.epicgames.com/api. Status = Timeout. McpConfig = ValkyrieDevLatest."
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			CheckEventGroup(logEvents, 0, 1, LogLevel.Warning, KnownLogEvents.Generic);
@@ -384,11 +384,11 @@ namespace EpicGames.LogMatchers.Tests
 			// Generic Microsoft errors which can be parsed by visual studio
 			{
 				string[] lines =
-				{
+				[
 					@" " + MakeAbsolutePath(@"Foo\Bar.txt") + @"(20): warning TL2012: Some error message",
 					@" " + MakeAbsolutePath(@"Foo\Bar.txt") + @"(20, 30) : warning TL2034: Some error message",
 					@" CSC : error CS2012: Cannot open 'D:\Build\++UE4\Sync\Engine\Source\Programs\Enterprise\Datasmith\DatasmithRevitExporter\Resources\obj\Release\DatasmithRevitResources.dll' for writing -- 'The process cannot access the file 'D:\Build\++UE4\Sync\Engine\Source\Programs\Enterprise\Datasmith\DatasmithRevitExporter\Resources\obj\Release\DatasmithRevitResources.dll' because it is being used by another process.' [D:\Build\++UE4\Sync\Engine\Source\Programs\Enterprise\Datasmith\DatasmithRevitExporter\Resources\DatasmithRevitResources.csproj]"
-				};
+				];
 
 				List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 				Assert.AreEqual(3, logEvents.Count);
@@ -425,10 +425,10 @@ namespace EpicGames.LogMatchers.Tests
 			// Visual C++ error & warning emitted via COMPILE_WARNING & COMPILE_ERROR
 			{
 				string[] lines =
-				{
+				[
 					MakeAbsolutePath(@"Engine\Plugins\Experimental\VirtualCamera\Source\VirtualCamera\Private\VCamBlueprintFunctionLibrary.cpp") + @"(249): warning: Some developer's custom warning message.",
 					MakeAbsolutePath(@"Engine\Plugins\Experimental\VirtualCamera\Source\VirtualCamera\Private\VCamBlueprintFunctionLibrary.cpp") + @"(250): error: Some developer's custom error message.",
-				};
+				];
 
 				List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 				Assert.AreEqual(2, logEvents.Count);
@@ -446,13 +446,13 @@ namespace EpicGames.LogMatchers.Tests
 			// Visual C++ error
 			{
 				string[] lines =
-				{
+				[
 					MakeAbsolutePath(@"Engine\Plugins\Experimental\VirtualCamera\Source\VirtualCamera\Private\VCamBlueprintFunctionLibrary.cpp") + @"(249): error C2220: the following warning is treated as an error",
 					MakeAbsolutePath(@"Engine\Plugins\Experimental\VirtualCamera\Source\VirtualCamera\Private\VCamBlueprintFunctionLibrary.cpp") + @"(249): warning C4996: 'UEditorLevelLibrary::PilotLevelActor': The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.",
 					@"..\Plugins\Editor\EditorScriptingUtilities\Source\EditorScriptingUtilities\Public\EditorLevelLibrary.h(122): note: see declaration of 'UEditorLevelLibrary::PilotLevelActor'",
 					MakeAbsolutePath(@"Engine\Plugins\Experimental\VirtualCamera\Source\VirtualCamera\Private\VCamBlueprintFunctionLibrary.cpp") + @"(314): warning C4996: 'UEditorLevelLibrary::EditorSetGameView': The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.",
 					@"..\Plugins\Editor\EditorScriptingUtilities\Source\EditorScriptingUtilities\Public\EditorLevelLibrary.h(190): note: see declaration of 'UEditorLevelLibrary::EditorSetGameView'"
-				};
+				];
 
 				List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 				Assert.AreEqual(5, logEvents.Count);
@@ -479,9 +479,9 @@ namespace EpicGames.LogMatchers.Tests
 		public void AssetLogEventMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"LogBlueprint: Warning: [AssetLog] " + MakeAbsolutePath(@"QAGame\Plugins\NiagaraFluids\Content\Blueprints\Phsyarum_BP.uasset") + @": [Compiler] Fill Texture 2D : Usage of 'Fill Texture 2D' has been deprecated. This function has been replaced by object user variables on the emitter to specify render targets to fill with data.",
-			};
+			];
 
 			List<LogEvent> events = Parse(String.Join("\n", lines));
 			Assert.AreEqual(1, events.Count);
@@ -527,10 +527,10 @@ namespace EpicGames.LogMatchers.Tests
 		public void MonoEventMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"Running: sh -c 'xbuild ""/Users/build/Build/++UE4/Sync/Engine/Source/Programs/AutomationTool/Gauntlet/Gauntlet.Automation.csproj"" /verbosity:quiet /nologo /target:Build  /p:Platform=AnyCPU  /p:Configuration=Development  /p:EngineDir=/Users/build/Build/++UE4/Sync/Engine /p:TreatWarningsAsErrors=false /p:NoWarn=""612,618,672,1591"" /p:BuildProjectReferences=true /p:DefineConstants=MONO /p:DefineConstants=__MonoCS__ /verbosity:quiet /nologo |grep -i error; if [ $? -ne 1 ]; then exit 1; else exit 0; fi'",
 				@"  /Users/build/Build/++UE4/Sync/Engine/Source/Programs/AutomationTool/Gauntlet/Gauntlet.Automation.csproj: error : /Users/build/Build/++UE4/Sync/Engine/Source/Programs/AutomationTool/Gauntlet/Gauntlet.Automation.csproj: /Users/build/Build/++UE4/Sync/Engine/Source/Programs/AutomationTool/Gauntlet/Gauntlet.Automation.csproj could not import ""../../../../Platforms/*/Source/Programs/AutomationTool/Gauntlet/*.Gauntlet.targets""",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			CheckEventGroup(logEvents, 1, 1, LogLevel.Error, KnownLogEvents.Generic);
@@ -540,7 +540,7 @@ namespace EpicGames.LogMatchers.Tests
 		public void AndroidGradleErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"    AAPT2 aapt2-4.0.0-6051327-windows Daemon #0: shutdown",
 				@"    AAPT2 aapt2-4.0.0-6051327-windows Daemon #1: shutdown",
 				@"    AAPT2 aapt2-4.0.0-6051327-windows Daemon #2: shutdown",
@@ -585,7 +585,7 @@ namespace EpicGames.LogMatchers.Tests
 				@"    	at org.gradle.execution.plan.LocalTaskNodeExecutor.execute(LocalTaskNodeExecutor.java:41)",
 				@"",
 				@"    Something else"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(33, logEvents.Count);
@@ -601,11 +601,11 @@ namespace EpicGames.LogMatchers.Tests
 		public void SuspendLogParsing()
 		{
 			string[] lines =
-			{
+			[
 				@"  <-- Suspend Log Parsing -->",
 				@"  Error: File Copy failed with Could not find a part of the path 'P:\Builds\Automation\ShooterGame\Logs\++ShooterGame+Release-14.60\CL-14584315\ShooterGame.QuickSmokeAthena_(Win64_Development_Client)\Client\Saved\Settings\ShooterGame\Saved\Config\CrashReportClient\UE4CC-Win64-C4477473430A2DD50ABDD297FF7811CD\CrashReportClient.ini'..",
 				@"  <-- Resume Log Parsing -->"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(0, logEvents.Count);
@@ -615,7 +615,7 @@ namespace EpicGames.LogMatchers.Tests
 		public void DockerWarningMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"#14 8.477 cc -O2 -Wall -DLUA_ANSI -DENABLE_CJSON_GLOBAL -DREDIS_STATIC=''    -c -o lauxlib.o lauxlib.c",
 				@"#14 8.499 lauxlib.c: In function 'luaL_loadfile':",
 				@"#14 8.499 lauxlib.c:577:4: warning: this 'while' clause does not guard... [-Wmisleading-indentation]",
@@ -625,7 +625,7 @@ namespace EpicGames.LogMatchers.Tests
 				@"#14 8.499      lf.extraline = 0;",
 				@"#14 8.499      ^~",
 				@"#14 8.643 cc -O2 -Wall -DLUA_ANSI -DENABLE_CJSON_GLOBAL -DREDIS_STATIC=''    -c -o lbaselib.o lbaselib.c",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			CheckEventGroup(logEvents, 2, 1, LogLevel.Warning, KnownLogEvents.Compiler);
@@ -635,13 +635,13 @@ namespace EpicGames.LogMatchers.Tests
 		public void DockerErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"  #14 9.301 cc -O2 -Wall -DLUA_ANSI -DENABLE_CJSON_GLOBAL -DREDIS_STATIC=''    -c -o lua.o lua.c",
 				@"  #14 9.419 cc -o lua  lua.o liblua.a -lm",
 				@"  #14 9.447 /usr/bin/ld: liblua.a(loslib.o): in function `os_tmpname':",
 				@"  #14 9.447 loslib.c:(.text+0x280): warning: the use of `tmpnam' is dangerous, better use `mkstemp'",
 				@"  #14 9.448 cc -O2 -Wall -DLUA_ANSI -DENABLE_CJSON_GLOBAL -DREDIS_STATIC=''    -c -o luac.o luac.c"
-			};
+			];
 			List<LogEvent> logEvents = Parse(lines);
 			CheckEventGroup(logEvents, 2, 2, LogLevel.Warning, KnownLogEvents.Linker);
 		}
@@ -650,11 +650,11 @@ namespace EpicGames.LogMatchers.Tests
 		public void DockerDiskSpaceMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"  Horde.Server -> /app/out/",
 				@"Error processing tar file(exit status 1): write /app/Source/Programs/Horde/Horde.Server/obj/Release/net6.0/Horde.Server.dll: no space left on device",
 				@"Took 32.59s to run docker, ExitCode=1",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			CheckEventGroup(logEvents, 1, 1, LogLevel.Error, KnownLogEvents.Systemic_OutOfDiskSpace);
@@ -664,9 +664,9 @@ namespace EpicGames.LogMatchers.Tests
 		public void SystemicErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"    LogDerivedDataCache: Warning: Access to //epicgames.net/root/DDC-Global-UE4 appears to be slow. 'Touch' will be disabled and queries/writes will be limited."
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			CheckEventGroup(logEvents, 0, 1, LogLevel.Information, KnownLogEvents.Systemic_SlowDDC);
@@ -676,9 +676,9 @@ namespace EpicGames.LogMatchers.Tests
 		public void SystemicErrorMatcher2()
 		{
 			string[] lines =
-			{
+			[
 				@"LogDerivedDataCache: Warning: //amznfsxahfo0vod.epicgames.net/share/DDC: Loading //amznfsxahfo0vod.epicgames.net/share/DDC/Buckets/Test/d2/31/fca1bb2ff10d802e76beb932c2d43a2d539e.udd from 'CacheRecord' is very slow (0.00 MiB/s); consider disabling this cache store."
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			CheckEventGroup(logEvents, 0, 1, LogLevel.Information, KnownLogEvents.Systemic_SlowDDC);
@@ -688,14 +688,14 @@ namespace EpicGames.LogMatchers.Tests
 		public void LogChannelMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"Execution of commandlet took:  749.68 seconds",
 				@"LogShooterGAme: Error: Serialized Class /Script/Engine.AnimSequence for a property of Class /Script/Engine.BlendSpace. Reference will be nulled.",
 				@"    Property = ObjectProperty /Game/Animation/Game/Enemies/HuskHusky/HuskyHusk_AnimBlueprint.HuskyHusk_AnimBlueprint_C:AnimBlueprintGeneratedConstantData:ObjectProperty_358",
 				@"    Item = AnimSequence /Game/Animation/Game/Enemies/HuskyHusk_Riot/Locomotion/Idle/Idle_Shield.Idle_Shield",
 				@"LogDataAssetDirectoryExporter: Display: 'Platform' property is of type: string",
 				@"Took 0.17187880000000003s to run p4.exe, ExitCode=0"
-			};
+			];
 
 			{
 				List<LogEvent> logEvents = Parse(lines);
@@ -716,7 +716,7 @@ namespace EpicGames.LogMatchers.Tests
 		public void ShaderEventMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"LogCook: Display: Cook Diagnostics: OpenFileHandles=10353, VirtualMemory=20078MiB",
 				@"LogShaderCompilers: Warning: Failed to compile Material /Game/Crowd/Character/Shared/Materials/MetaHuman/M_Crowd_Head_v2.M_Crowd_Head_v2 for platform SF_XSX_SM6, Default Material will be used in game.",
 				@"  error:validation errors",
@@ -725,7 +725,7 @@ namespace EpicGames.LogMatchers.Tests
 				@"Validation failed.",
 				@"  Shader compile failed",
 				@"LogCook: Display: Excluding /Interchange/gltf/MaterialInstances/MI_ClearCoat_Mask_DS"
-			};
+			];
 
 			{
 				List<LogEvent> logEvents = Parse(lines);
@@ -738,7 +738,7 @@ namespace EpicGames.LogMatchers.Tests
 		public void ShaderEventMatcherWithFilePaths()
 		{
 			string[] lines =
-			{
+			[
 				@"LogCook: Display: Cook Diagnostics: OpenFileHandles=10353, VirtualMemory=20078MiB",
 				@"LogShaderCompilers: Warning: Failed to compile Material /MeshModelingToolsetExp/Materials/PointSetOverlaidComponentMaterial.PointSetOverlaidComponentMaterial for platform SF_PS5, Default Material will be used in game.",
 				@"D:\build\U5M+Inc\Sync\Engine\Shaders\Private\LocalVertexFactory.ush(731:11): Shader FLumenCardVS, Permutation 0, VF FLocalVertexFactory:",
@@ -750,7 +750,7 @@ namespace EpicGames.LogMatchers.Tests
 				@"D:\build\U5M+Inc\Sync\Engine\Shaders\Private\MaterialTemplate.ush(4353:31): Shader TVelocityVS<EVelocityPassMode::Velocity_Standard>, Permutation 0, VF FLocalVertexFactory:",
 				@"    /Engine/Generated/Material.ush(4353:31): (error, code:5430) - 'FMaterialVertexParameters' does not contain a member named 'TexCoords'",
 				@"LogCook: Display: Excluding /Interchange/gltf/MaterialInstances/MI_ClearCoat_Mask_DS"
-			};
+			];
 
 			{
 				List<LogEvent> logEvents = Parse(lines);
@@ -771,10 +771,10 @@ namespace EpicGames.LogMatchers.Tests
 		{
 			// Shader errors that don't match "Failed to compile Material" pattern should NOT have material property
 			string[] lines =
-			{
+			[
 				@"LogShaderCompilers: Error: Shader compilation failed due to syntax error",
 				@"  error: expected ';' at end of declaration",
-			};
+			];
 
 			{
 				List<LogEvent> logEvents = Parse(lines);
@@ -792,7 +792,7 @@ namespace EpicGames.LogMatchers.Tests
 		public void WorldLeakErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"====Fatal World Leaks====",
 				@"Logging first error, check logs for additional information",
 				@" (root)  ReplicationSystem /Engine/Transient.ReplicationSystem_2147482646",
@@ -818,7 +818,7 @@ namespace EpicGames.LogMatchers.Tests
 				@"           -> UObject* UVerseFunction::ScriptAndPropertyObjectReferences =  BlueprintGeneratedClass /227b7966-42b3-ed50-c624-9d838b2f4d78/Transform_Component/Prefab_TransformTests.Prefab_TransformTests_C",
 				@"            -> UObject* UObject::Outer =  Package /227b7966-42b3-ed50-c624-9d838b2f4d78/Transform_Component/Prefab_TransformTests",
 				@"====End Fatal World Leaks====",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(25, logEvents[0].LineCount);
@@ -839,7 +839,7 @@ namespace EpicGames.LogMatchers.Tests
 		public void ThreadSanitizerErrorMatcher_NoMatch()
 		{
 			string[] lines =
-			{
+			[
 				@"==================",
 				@"WARNING: ThreadSanitizer: data race (pid=21089)",
 				@"  Write of size 1 at 0x00004060ea38 by thread T25:",
@@ -847,7 +847,7 @@ namespace EpicGames.LogMatchers.Tests
 				@"",
 				@"  Previous write of size 1 at 0x00004060ea38 by thread T20:",
 				@"    #0 FPaths::IsStaged() /mnt/horde/++UE5/Sync/Engine/Source/./Runtime/Core/Private/Misc/Paths.cpp:172:33 (CitySampleEditor+0x2c0f2f44) (BuildId: 6622c84dbb6a946e)",
-			};
+			];
 
 			// We won't find a terminating string for the TSAN report so we only log a source file warning
 			List<LogEvent> logEvents = Parse(lines);
@@ -860,7 +860,7 @@ namespace EpicGames.LogMatchers.Tests
 		public void ThreadSanitizerErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"==================",
 				@"WARNING: ThreadSanitizer: data race (pid=21089)",
 				@"  Write of size 1 at 0x00004060ea38 by thread T25:",
@@ -881,7 +881,7 @@ namespace EpicGames.LogMatchers.Tests
 				@"",
 				@"SUMMARY: ThreadSanitizer: data race /mnt/horde/++UE5/Sync/Engine/Source/./Runtime/Core/Private/Misc/Paths.cpp:172:33 in FPaths::IsStaged()",
 				@"=================="
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(20, logEvents[0].LineCount);
@@ -904,12 +904,12 @@ namespace EpicGames.LogMatchers.Tests
 		public void ThreadSanitizerErrorMatcher_SummaryWithSourceFileFromLibrary()
 		{
 			string[] lines =
-			{
+			[
 				@"==================",
 				@"WARNING: ThreadSanitizer: data race (pid=66092)",
 				@"SUMMARY: ThreadSanitizer: data race (/mnt/horde/++Fortnite/Sync/Samples/Showcases/CitySample/Binaries/Linux/../../../../../Engine/Binaries/ThirdParty/FreeImage/Linux/libfreeimage-3.18.0.so+0x3e5ad5) (BuildId: c695478f660e26fac50341783e39865323ee3eea) in std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>::find(char, unsigned long) const",
 				@"=================="
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(4, logEvents[0].LineCount);
@@ -927,12 +927,12 @@ namespace EpicGames.LogMatchers.Tests
 		public void ThreadSanitizerErrorMatcher_SummaryWithSourceFileFromLibrary_NoSymbolInformation()
 		{
 			string[] lines =
-			{
+			[
 				@"==================",
 				@"WARNING: ThreadSanitizer: data race (pid=66092)",
 				@"SUMMARY: ThreadSanitizer: data race (/mnt/horde/++Fortnite/Sync/Samples/Showcases/CitySample/Binaries/Linux/libEOSSDK-Linux-Shipping.so+0x192eee5) (BuildId: 96384c78bbd771b5)",
 				@"=================="
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(4, logEvents[0].LineCount);
@@ -950,12 +950,12 @@ namespace EpicGames.LogMatchers.Tests
 		public void ThreadSanitizerErrorMatcher_SummaryWithElaboratedSummaryReason()
 		{
 			string[] lines =
-			{
+			[
 				@"==================",
 				@"WARNING: ThreadSanitizer: data race (pid=66092)",
 				@"SUMMARY: ThreadSanitizer: lock-order-inversion (potential deadlock) /mnt/horde/++UE5/Sync/Engine/Source/Runtime/Core/Public/HAL/PThreadsRecursiveMutex.h:49:3 in UE::FPThreadsRecursiveMutex::Lock()",
 				@"=================="
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(4, logEvents[0].LineCount);
@@ -975,7 +975,7 @@ namespace EpicGames.LogMatchers.Tests
 		public void RaceDetectorSanitizerErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"=========================================",
 				@"WARNING: RaceDetector: data race detected",
 				@"Read of size 8 at 00007506CACF3510 made at clock 103 by thread FAssetDataDiscovery (36672) which is now at clock 103:",
@@ -1016,7 +1016,7 @@ namespace EpicGames.LogMatchers.Tests
 				@"D:\a\_work\1\s\src\vctools\crt\vcstartup\src\startup\exe_common.inl (288):                             __scrt_common_main_seh() 0x00007FF6002ECC72",
 				@"C:\WINDOWS\System32\KERNEL32.DLL:                                                                      [Unknown Function] 0x00007FFDC87F4ED0",
 				@"========================================"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(40, logEvents[0].LineCount);
@@ -1035,7 +1035,7 @@ namespace EpicGames.LogMatchers.Tests
 		public void AddressSanitizerErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"=================================================================",
 				@"==30562==ERROR: AddressSanitizer: heap-use-after-free on address 0x617002aa8418 at pc 0x7f98a08bd090 bp 0x7ffc30203af0 sp 0x7ffc30203ae8",
 				@"READ of size 8 at 0x617002aa8418 thread T0",
@@ -1081,7 +1081,7 @@ namespace EpicGames.LogMatchers.Tests
 				@"  Left alloca redzone:     ca",
 				@"  Right alloca redzone:    cb",
 				@"==30562==ABORTING",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(45, logEvents[0].LineCount);
@@ -1106,7 +1106,7 @@ namespace EpicGames.LogMatchers.Tests
 		public void AddressSanitizerErrorMatcher_SummaryWithEboot()
 		{
 			string[] lines =
-			{
+			[
 				@"=================================================================",
 				@"==85[0x18ca8]==ERROR: AddressSanitizer: use-after-poison on address 0x00d0572d5090 at pc 0x0000268d15d3 bp 0x0007effc1b90 sp 0x0007effc1b88",
 				@"READ of size 2 at 0x00d0572d5090 thread T0",
@@ -1290,7 +1290,7 @@ namespace EpicGames.LogMatchers.Tests
 				@"  Right alloca redzone:    cb",
 				@"",
 				@"End of Address Sanitizer report",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(183, logEvents[0].LineCount);
@@ -1306,11 +1306,11 @@ namespace EpicGames.LogMatchers.Tests
 		public void LocalizationChannelMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"[2022.05.31-04.25.40:235][  0]LogGatherTextFromSourceCommandlet: Warning: Plugins/Enterprise/VariantManager/Source/VariantManager/Private/SVariantManager.cpp(3717): LOCTEXT macro has an empty identifier and cannot be gathered.",
 				@"[2022.06.01-04.29.09:630][  0]LogLocTextHelper: Warning: Plugins/Experimental/UVEditor/Source/UVEditor/Private/UVEditorCommands.cpp(39): Text conflict from UI_COMMAND macro for namespace ""UICommands.FUVEditorCommands"" and key ""SplitAction_ToolTip"". The conflicting sources are ""Given an edge selection, split those edges. Given a vertex selection, split any selected bowtie vertices. Given a triangle selection, split along selection boundaries."" and ""Given an edge selection, split those edges. Given a vertex selection, split any selected bowtie vertices."".",
 				@"[2022.06.01-04.29.09:630][  0]LogLocTextHelper: Warning: Content/Localization/Engine/Engine.manifest: See conflicting location.",
-			};
+			];
 
 			{
 				List<LogEvent> logEvents = Parse(lines);
@@ -1347,13 +1347,13 @@ namespace EpicGames.LogMatchers.Tests
 		public void HangingIndentMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"first line",
 				@"first line in multi-line message",
 				@"  this is a hanging indent",
 				@"   this is also hanging",
 				@"this is a separate item",
-			};
+			];
 
 			LogBuffer buffer = new LogBuffer(10);
 			buffer.AddLines(lines);
@@ -1384,7 +1384,7 @@ namespace EpicGames.LogMatchers.Tests
 		public void MsTestEventMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"Microsoft (R) Test Execution Command Line Tool Version 17.2.0 (x64)",
 				@"Copyright (c) Microsoft Corporation.  All rights reserved.",
 				@"Starting test execution, please wait...",
@@ -1406,7 +1406,7 @@ namespace EpicGames.LogMatchers.Tests
 				@"       Created issue 1",
 				@" info: Horde.Build.Auditing.AuditLog[0]",
 				@"       Changed severity to Error",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(6, logEvents.Count);
@@ -1417,7 +1417,7 @@ namespace EpicGames.LogMatchers.Tests
 		public void MsTestEventMatcher2()
 		{
 			string[] lines =
-			{
+			[
 				@"  Passed ConditionSimple [154 ms]",
 				@"  Passed GetPoolQueueSizes [1 s]",
 				@"  Failed DowntimeActive [6 s]",
@@ -1425,7 +1425,7 @@ namespace EpicGames.LogMatchers.Tests
 				@"   Assert.AreEqual failed. Expected:<1>. Actual:<0>.",
 				@"  Stack Trace:",
 				@"     at Horde.Server.Tests.Fleet.JobQueueStrategyTest.DowntimeActive() in /app/Source/Programs/Horde/Horde.Server.Tests/Fleet/JobQueueStrategyTest.cs:line 40",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(5, logEvents.Count);
@@ -1436,7 +1436,7 @@ namespace EpicGames.LogMatchers.Tests
 		public void MsTestEventMatcher3()
 		{
 			string[] lines =
-			{
+			[
 				@" info: Horde.Server.Auditing.AuditLog[0]",
 				@"       Session 662a561ef41fb04ceda48319 started",
 				@"",
@@ -1445,7 +1445,7 @@ namespace EpicGames.LogMatchers.Tests
 				@"   Assert.AreEqual failed. Expected:<True>. Actual:<False>.",
 				@"  Stack Trace:",
 				@"     at Horde.Server.Tests.Agents.Pools.PoolUpdateServiceTest.AutoConformAgentsAsync(Boolean conformRequested, Nullable`1[] autoConformThresholdsM) in /app/Source/Programs/Horde/Horde.Server.Tests/Agents/Pools/PoolUpdateServiceTest.cs:line 120",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(5, logEvents.Count);
@@ -1456,7 +1456,7 @@ namespace EpicGames.LogMatchers.Tests
 		public void ZenCliEventMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"[2025-03-14 09:17:37.209] [warning] HttpClient request failed (session: 07e58d18351114f0452d7a10): Url: http://use-corp.jupiter.devtools.epicgames.com:8080/api/v2/builds/fortnite.oplog/FortniteGame.staged-build.fortnite-main.Windows-Server/07e58d18f6299c5324851bb7/blobs/255310fd5b5048ba3e4a7a7e64d97b8756037419, Status: 504, Bytes: 1807567166/19 (Up/Down), Elapsed: 109.533087s, Reponse: '{""error_code"": 504}', Reason: 'Gateway Time-out'",
 				@"[2025-03-14 09:17:37.209] [info] Retry: HTTP error 504 Gateway Timeout ({""error_code"": 504}) Attempt 2/3",
 				@"Uploading blobs   47% (5m20s): Compressed 15/15 (45.4G/45.4G) chunks. Uploaded 250/254 (25.3G/52.9G) blobs (12.0G 0bits/s)",
@@ -1491,7 +1491,7 @@ namespace EpicGames.LogMatchers.Tests
 				@"    Failed putting build part: JupiterSession::PutBuildBlob: HTTP error 504 Gateway Timeout ({""error_code"": 504}) (504)",
 				@"    Failed putting build part: JupiterSession::PutBuildBlob: HTTP error 504 Gateway Timeout ({""error_code"": 504}) (504)",
 				@"Error: Operation failed due to a http error: Failed putting build part: JupiterSession::PutBuildBlob: HTTP error 504 Gateway Timeout ({""error_code"": 504}) (504)"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			// generic error level matching is currently disabled

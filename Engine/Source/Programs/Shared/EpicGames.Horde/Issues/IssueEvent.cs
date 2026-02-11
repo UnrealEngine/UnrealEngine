@@ -77,12 +77,12 @@ namespace EpicGames.Horde.Issues
 		/// <summary>
 		/// List of keys which identify this issue.
 		/// </summary>
-		public HashSet<IssueKey> Keys { get; } = new HashSet<IssueKey>();
+		public HashSet<IssueKey> Keys { get; } = [];
 
 		/// <summary>
 		/// Collection of additional metadata added by the handler
 		/// </summary>
-		public HashSet<IssueMetadata> Metadata { get; } = new HashSet<IssueMetadata>();
+		public HashSet<IssueMetadata> Metadata { get; } = [];
 
 		/// <summary>
 		/// Filter for changes that should be included in this issue
@@ -92,7 +92,7 @@ namespace EpicGames.Horde.Issues
 		/// <summary>
 		/// Individual log events
 		/// </summary>
-		public List<IssueEvent> Events { get; } = new List<IssueEvent>();
+		public List<IssueEvent> Events { get; } = [];
 
 		/// <summary>
 		/// Constructor
@@ -137,7 +137,7 @@ namespace EpicGames.Horde.Issues
 		/// </summary>
 		public IssueAuditLogger()
 		{
-			_entries = new List<IssueAuditLogEntry>();
+			_entries = [];
 		}
 
 		/// <summary>

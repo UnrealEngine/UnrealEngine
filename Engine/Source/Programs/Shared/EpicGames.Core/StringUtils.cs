@@ -263,7 +263,7 @@ namespace EpicGames.Core
 		/// <returns>Formatted list of strings</returns>
 		public static string FormatList(IEnumerable<string> arguments, string conjunction = "and")
 		{
-			return FormatList(arguments.ToArray(), conjunction);
+			return FormatList([.. arguments], conjunction);
 		}
 
 		/// <summary>

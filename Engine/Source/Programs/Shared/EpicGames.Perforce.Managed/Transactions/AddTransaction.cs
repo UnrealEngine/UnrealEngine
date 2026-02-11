@@ -56,7 +56,7 @@ namespace EpicGames.Perforce.Managed
 		public ConcurrentQueue<WorkspaceFileToCopy> _filesToCopy = new ConcurrentQueue<WorkspaceFileToCopy>();
 		public ConcurrentQueue<WorkspaceFileToSync> _filesToSync = new ConcurrentQueue<WorkspaceFileToSync>();
 		readonly Dictionary<FileContentId, CachedFileInfo> _contentIdToTrackedFile;
-		readonly Dictionary<FileContentId, WorkspaceFileInfo> _contentIdToWorkspaceFile = new Dictionary<FileContentId, WorkspaceFileInfo>();
+		readonly Dictionary<FileContentId, WorkspaceFileInfo> _contentIdToWorkspaceFile = [];
 
 		private AddTransaction(WorkspaceDirectoryInfo workspaceRootDir, StreamSnapshot streamSnapshot, Dictionary<FileContentId, CachedFileInfo> contentIdToTrackedFile)
 		{

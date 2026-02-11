@@ -17,7 +17,7 @@ namespace EpicGames.BuildGraph
 		/// <summary>
 		/// Set of nodes that must be run for this label to be shown.
 		/// </summary>
-		public HashSet<BgNodeDef> RequiredNodes { get; } = new HashSet<BgNodeDef>();
+		public HashSet<BgNodeDef> RequiredNodes { get; } = [];
 
 		/// <summary>
 		/// Constructor
@@ -48,7 +48,7 @@ namespace EpicGames.BuildGraph
 		public string Name { get; set; }
 
 		/// <inheritdoc cref="BgAggregateDef.RequiredNodes"/>
-		public List<BgNodeExpressionDef> RequiredNodes { get; } = new List<BgNodeExpressionDef>();
+		public List<BgNodeExpressionDef> RequiredNodes { get; } = [];
 
 		/// <summary>
 		/// Labels to add this aggregate to

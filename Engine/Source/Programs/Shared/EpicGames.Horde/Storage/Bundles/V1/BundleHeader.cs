@@ -213,7 +213,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		{
 			if (signature.Version > BundleVersion.LatestV1)
 			{
-				return new BundleHeader(Array.Empty<BlobType>(), Array.Empty<BlobLocator>(), Array.Empty<BundleExport>(), Array.Empty<BundlePacket>());
+				return new BundleHeader(new BundleTypeCollection(), new BundleImportCollection(), new BundleExportCollection(), new BundlePacketCollection());
 			}
 			else if (signature.Version >= BundleVersion.InPlace)
 			{
@@ -237,8 +237,8 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		static async Task<BundleHeader> ReadLatestAsync(BundleVersion version, Stream stream, int length, CancellationToken cancellationToken)
 		{
-			byte[] exportHeaders = Array.Empty<byte>();
-			byte[] exportReferences = Array.Empty<byte>();
+			byte[] exportHeaders = [];
+			byte[] exportReferences = [];
 
 			BundleTypeCollection types = new BundleTypeCollection();
 			BundleImportCollection imports = new BundleImportCollection();
@@ -316,7 +316,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 			// Read the imports
 			int numImports = (int)reader.ReadUnsignedVarInt();
 			List<BlobLocator> imports = new List<BlobLocator>(numImports);
-			List<BundleExportRef> allExportReferences = new List<BundleExportRef>();
+			List<BundleExportRef> allExportReferences = [];
 
 			for (int importIdx = 0; importIdx < numImports; importIdx++)
 			{
@@ -343,7 +343,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 				_ = reader.ReadIoHash();
 				int length = (int)reader.ReadUnsignedVarInt();
 
-				List<BundleExportRef> exportRefs = new List<BundleExportRef>();
+				List<BundleExportRef> exportRefs = [];
 
 				int numReferences = (int)reader.ReadUnsignedVarInt();
 				if (numReferences > 0)
@@ -392,7 +392,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 			}
 
 			// Create the final export list
-			List<BundleExport> exports = new List<BundleExport>();
+			List<BundleExport> exports = [];
 			{
 				int packetIdx = 0;
 				int packetOffset = 0;
@@ -410,7 +410,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 				}
 			}
 
-			return new BundleHeader(types.ToArray(), imports.ToArray(), exports.ToArray(), packets.ToArray());
+			return new BundleHeader([.. types], [.. imports], [.. exports], [.. packets]);
 		}
 	}
 
@@ -427,7 +427,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BundleTypeCollection() : this(Array.Empty<BlobType>()) { }
+		public BundleTypeCollection() : this([]) { }
 
 		/// <summary>
 		/// Constructor
@@ -501,7 +501,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BundleImportCollection() : this(Array.Empty<BlobLocator>()) { }
+		public BundleImportCollection() : this([]) { }
 
 		/// <summary>
 		/// Constructor
@@ -653,7 +653,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BundlePacketCollection() : this(Array.Empty<BundlePacket>()) { }
+		public BundlePacketCollection() : this([]) { }
 
 		/// <summary>
 		/// Constructor
@@ -816,7 +816,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BundleExportCollection() : this(Array.Empty<BundleExport>()) { }
+		public BundleExportCollection() : this([]) { }
 
 		/// <summary>
 		/// Constructor
@@ -880,7 +880,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		/// </summary>
 		public static async Task<BundleExportCollection> ReadAsync(Stream stream, int sectionLength, CancellationToken cancellationToken)
 		{
-			BundleExport[] exports = Array.Empty<BundleExport>();
+			BundleExport[] exports = [];
 			if (sectionLength > 0)
 			{
 				const int MaxPageLength = 16384;

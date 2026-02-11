@@ -874,7 +874,7 @@ namespace EpicGames.Core
 					IEnumerable<CommandLineAttribute> attributes = fieldInfo.GetCustomAttributes<CommandLineAttribute>();
 					if (attributes.Any())
 					{
-						targets.Add(new ArgumentTarget(fieldInfo, fieldInfo.FieldType, fieldInfo.SetValue, fieldInfo.GetValue, attributes.ToArray()));
+						targets.Add(new ArgumentTarget(fieldInfo, fieldInfo.FieldType, fieldInfo.SetValue, fieldInfo.GetValue, [.. attributes]));
 					}
 				}
 				foreach (PropertyInfo propertyInfo in targetType.GetProperties(BindingFlags.Instance | BindingFlags.GetProperty | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
@@ -882,7 +882,7 @@ namespace EpicGames.Core
 					IEnumerable<CommandLineAttribute> attributes = propertyInfo.GetCustomAttributes<CommandLineAttribute>();
 					if (attributes.Any())
 					{
-						targets.Add(new ArgumentTarget(propertyInfo, propertyInfo.PropertyType, propertyInfo.SetValue, propertyInfo.GetValue, attributes.ToArray()));
+						targets.Add(new ArgumentTarget(propertyInfo, propertyInfo.PropertyType, propertyInfo.SetValue, propertyInfo.GetValue, [.. attributes]));
 					}
 				}
 
@@ -1063,7 +1063,7 @@ namespace EpicGames.Core
 		/// <returns>New argument list</returns>
 		public CommandLineArguments Append(IEnumerable<string> appendArguments)
 		{
-			CommandLineArguments newArguments = new CommandLineArguments(Enumerable.Concat(_arguments, appendArguments).ToArray());
+			CommandLineArguments newArguments = new CommandLineArguments([.. Enumerable.Concat(_arguments, appendArguments)]);
 			for (int idx = 0; idx < _arguments.Length; idx++)
 			{
 				if (HasBeenUsed(idx))

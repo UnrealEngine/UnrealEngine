@@ -333,11 +333,11 @@ namespace EpicGames.Horde.Common
 		/// </summary>
 		public string? Error { get; private set; }
 
-		readonly List<Token> _tokens = new List<Token>();
-		readonly List<string> _strings = new List<string>();
+		readonly List<Token> _tokens = [];
+		readonly List<string> _strings = [];
 
-		static readonly IEnumerable<string> s_trueScalar = new[] { "true" };
-		static readonly IEnumerable<string> s_falseScalar = new[] { "false" };
+		static readonly IEnumerable<string> s_trueScalar = ["true"];
+		static readonly IEnumerable<string> s_falseScalar = ["false"];
 
 		private Condition(string text)
 		{
@@ -599,7 +599,7 @@ namespace EpicGames.Horde.Common
 				TokenType.True => s_trueScalar,
 				TokenType.False => s_falseScalar,
 				TokenType.Identifier => getPropertyValues(_strings[token.Index]),
-				TokenType.Scalar => new string[] { _strings[token.Index] },
+				TokenType.Scalar => [_strings[token.Index]],
 				_ => throw new InvalidOperationException("Invalid token type")
 			};
 		}
@@ -619,7 +619,7 @@ namespace EpicGames.Horde.Common
 		/// Implicit conversion from string to conditions
 		/// </summary>
 		/// <param name="text"></param>
-		[return: NotNullIfNotNull("Text")]
+		[return: NotNullIfNotNull(nameof(text))]
 		public static implicit operator Condition?(string? text)
 		{
 			if (text == null)

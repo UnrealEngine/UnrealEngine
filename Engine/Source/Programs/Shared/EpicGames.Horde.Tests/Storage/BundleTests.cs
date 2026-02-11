@@ -120,22 +120,23 @@ namespace EpicGames.Horde.Tests.Storage
 		{
 			BundleHeader oldHeader;
 			{
-				List<BlobType> types = new List<BlobType>();
-				types.Add(new BlobType(Guid.NewGuid(), 0));
+				List<BlobType> types = [new BlobType(Guid.NewGuid(), 0)];
 
-				List<BlobLocator> imports = new List<BlobLocator>();
-				imports.Add(new BlobLocator("import1"));
-				imports.Add(new BlobLocator("import2"));
+				List<BlobLocator> imports = [new BlobLocator("import1"), new BlobLocator("import2")];
 
-				List<BundleExport> exports = new List<BundleExport>();
-				exports.Add(new BundleExport(0, 0, 0, 2, new BundleExportRef[] { new BundleExportRef(0, 5), new BundleExportRef(0, 6) }));
-				exports.Add(new BundleExport(0, 1, 0, 3, new BundleExportRef[] { new BundleExportRef(-1, 0) }));
+				List<BundleExport> exports =
+				[
+					new BundleExport(0, 0, 0, 2, [new BundleExportRef(0, 5), new BundleExportRef(0, 6)]),
+					new BundleExport(0, 1, 0, 3, [new BundleExportRef(-1, 0)]),
+				];
 
-				List<BundlePacket> packets = new List<BundlePacket>();
-				packets.Add(new BundlePacket(BundleCompressionFormat.LZ4, 0, 20, 40));
-				packets.Add(new BundlePacket(BundleCompressionFormat.LZ4, 20, 10, 20));
+				List<BundlePacket> packets =
+				[
+					new BundlePacket(BundleCompressionFormat.LZ4, 0, 20, 40),
+					new BundlePacket(BundleCompressionFormat.LZ4, 20, 10, 20),
+				];
 
-				oldHeader = new BundleHeader(types.ToArray(), imports.ToArray(), exports.ToArray(), packets.ToArray());
+				oldHeader = new BundleHeader([.. types], [.. imports], [.. exports], [.. packets]);
 			}
 
 			byte[] serializedData = oldHeader.ToByteArray();

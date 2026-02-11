@@ -137,7 +137,7 @@ namespace EpicGames.Serialization.Tests
 			Assert.AreEqual(1, fields.Count);
 			CbField? needs = o["needs"];
 			List<CbField> blobList = [.. needs!.AsArray()];
-			IoHash[] blobs = blobList.Select(field => field.AsHash()).ToArray();
+			IoHash[] blobs = [.. blobList.Select(field => field.AsHash())];
 			CollectionAssert.AreEqual(new IoHash[] { hash1, hash2 }, blobs);
 		}
 

@@ -92,7 +92,7 @@ namespace EpicGames.Perforce
 		/// Specifies the mappings between files in the depot and files in the workspace.
 		/// </summary>
 		[PerforceTag("View")]
-		public List<string> View { get; } = new List<string>();
+		public List<string> View { get; } = [];
 
 		/// <summary>
 		/// Private constructor for serialization

@@ -89,7 +89,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// The data stored for this test
 		/// </summary>
 		[Required]
-		public Dictionary<string, object> Data { get; set; } = new Dictionary<string, object>();
+		public Dictionary<string, object> Data { get; set; } = [];
 	}
 
 	/// <summary>
@@ -202,7 +202,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The data stored for this test
 		/// </summary>
-		public Dictionary<string, object> Data { get; set; } = new Dictionary<string, object>();
+		public Dictionary<string, object> Data { get; set; } = [];
 	}
 
 	/// <summary>
@@ -218,17 +218,17 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The platforms in the environment
 		/// </summary>
-		public List<string> Platforms { get; set; } = new List<string>();
+		public List<string> Platforms { get; set; } = [];
 
 		/// <summary>
 		/// The build configurations being tested
 		/// </summary>
-		public List<string> Configurations { get; set; } = new List<string>();
+		public List<string> Configurations { get; set; } = [];
 
 		/// <summary>
 		/// The build targets being tested
 		/// </summary>
-		public List<string> BuildTargets { get; set; } = new List<string>();
+		public List<string> BuildTargets { get; set; } = [];
 
 		/// <summary>
 		/// The test project name
@@ -274,7 +274,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The meta data the test runs on
 		/// </summary>
-		public List<string> Metadata { get; set; } = new List<string>();
+		public List<string> Metadata { get; set; } = [];
 	}
 
 	/// <summary>
@@ -285,7 +285,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Test ids to get
 		/// </summary>
-		public List<string> TestIds { get; set; } = new List<string>();
+		public List<string> TestIds { get; set; } = [];
 	}
 
 	/// <summary>
@@ -296,7 +296,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Stream ids to get
 		/// </summary>
-		public List<string> StreamIds { get; set; } = new List<string>();
+		public List<string> StreamIds { get; set; } = [];
 	}
 
 	/// <summary>
@@ -376,7 +376,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Stream ids to get
 		/// </summary>
-		public List<string> StreamIds { get; set; } = new List<string>();
+		public List<string> StreamIds { get; set; } = [];
 
 		/// <summary>
 		/// Test ids to get
@@ -397,7 +397,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Stream ids to get
 		/// </summary>
-		public List<string> StreamIds { get; set; } = new List<string>();
+		public List<string> StreamIds { get; set; } = [];
 
 		/// <summary>
 		/// Test ids to get
@@ -413,12 +413,12 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Stream ids to get
 		/// </summary>
-		public List<string> StreamIds { get; set; } = new List<string>();
+		public List<string> StreamIds { get; set; } = [];
 
 		/// <summary>
 		/// Phase ids to get
 		/// </summary>
-		public List<string> PhaseIds { get; set; } = new List<string>();
+		public List<string> PhaseIds { get; set; } = [];
 	}
 
 	/// <summary>
@@ -495,7 +495,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The test ids
 		/// </summary>
-		public List<string> TestIds { get; set; } = new List<string>();
+		public List<string> TestIds { get; set; } = [];
 	}
 
 	/// <summary>
@@ -653,7 +653,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The meta data the test suite runs on
 		/// </summary>
-		public List<string> Metadata { get; set; } = new List<string>();
+		public List<string> Metadata { get; set; } = [];
 	}
 
 	/// <summary>
@@ -669,17 +669,17 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Individual tests which run in the stream
 		/// </summary>
-		public List<GetTestResponse> Tests { get; set; } = new List<GetTestResponse>();
+		public List<GetTestResponse> Tests { get; set; } = [];
 
 		/// <summary>
 		/// Test suites that run in the stream
 		/// </summary>
-		public List<GetTestSuiteResponse> TestSuites { get; set; } = new List<GetTestSuiteResponse>();
+		public List<GetTestSuiteResponse> TestSuites { get; set; } = [];
 
 		/// <summary>
 		/// Test suites that run in the stream
 		/// </summary>
-		public List<GetTestMetaResponse> TestMetadata { get; set; } = new List<GetTestMetaResponse>();
+		public List<GetTestMetaResponse> TestMetadata { get; set; } = [];
 	}
 
 	/// <summary>
@@ -731,7 +731,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The test documents for this ref
 		/// </summary>
-		public List<string> TestDataIds { get; set; } = new List<string>();
+		public List<string> TestDataIds { get; set; } = [];
 
 		/// <summary>
 		/// Suite test data
@@ -888,7 +888,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The set of key/value pairs this environment represent
 		/// </summary>
-		public Dictionary<string, string> Entries { get; set; } = new Dictionary<string, string>();
+		public Dictionary<string, string> Entries { get; set; } = [];
 	}
 
 	/// <summary>
@@ -1007,7 +1007,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The phases associated with the test
 		/// </summary>
-		public List<GetPhaseResponse> Phases { get; set; } = new List<GetPhaseResponse>();
+		public List<GetPhaseResponse> Phases { get; set; } = [];
 	}
 
 	/// <summary>
@@ -1023,17 +1023,17 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Individual tests which run in the stream
 		/// </summary>
-		public List<GetTestNameResponse> Tests { get; set; } = new List<GetTestNameResponse>();
+		public List<GetTestNameResponse> Tests { get; set; } = [];
 
 		/// <summary>
 		/// Known test metadata
 		/// </summary>
-		public List<GetTestMetadataResponse> TestMetadata { get; set; } = new List<GetTestMetadataResponse>();
+		public List<GetTestMetadataResponse> TestMetadata { get; set; } = [];
 
 		/// <summary>
 		/// Known test tags
 		/// </summary>
-		public List<GetTestTagResponse> TestTags { get; set; } = new List<GetTestTagResponse>();
+		public List<GetTestTagResponse> TestTags { get; set; } = [];
 	}
 
 	/// <summary>
@@ -1150,7 +1150,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// The phase keys associated with the error fingerprint
 		/// </summary>
-		public List<string> Phases { get; set; } = new List<string>();
+		public List<string> Phases { get; set; } = [];
 	}
 
 	/// <summary>

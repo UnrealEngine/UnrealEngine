@@ -79,11 +79,11 @@ namespace EpicGames.BuildGraph
 		{
 			if (OutputIndex == -1)
 			{
-				return ProducingNode.InputDependencies.SelectMany(x => x.Outputs).Concat(ProducingNode.Outputs).ToArray();
+				return [.. ProducingNode.InputDependencies.SelectMany(x => x.Outputs), .. ProducingNode.Outputs];
 			}
 			else
 			{
-				return new[] { ProducingNode.Outputs[OutputIndex] };
+				return [ProducingNode.Outputs[OutputIndex]];
 			}
 		}
 	}
@@ -115,7 +115,7 @@ namespace EpicGames.BuildGraph
 		/// <summary>
 		/// Array of inputs which this node requires to run
 		/// </summary>
-		public List<BgNodeOutput> Inputs { get; } = new List<BgNodeOutput>();
+		public List<BgNodeOutput> Inputs { get; } = [];
 
 		/// <summary>
 		/// Array of outputs produced by this node
@@ -125,17 +125,17 @@ namespace EpicGames.BuildGraph
 		/// <summary>
 		/// Nodes which this node has input dependencies on
 		/// </summary>
-		public List<BgNodeDef> InputDependencies { get; } = new List<BgNodeDef>();
+		public List<BgNodeDef> InputDependencies { get; } = [];
 
 		/// <summary>
 		/// Nodes which this node needs to run after
 		/// </summary>
-		public List<BgNodeDef> OrderDependencies { get; } = new List<BgNodeDef>();
+		public List<BgNodeDef> OrderDependencies { get; } = [];
 
 		/// <summary>
 		/// Tokens which must be acquired for this node to run
 		/// </summary>
-		public List<FileReference> RequiredTokens { get; } = new List<FileReference>();
+		public List<FileReference> RequiredTokens { get; } = [];
 
 		/// <summary>
 		/// List of email addresses to notify if this node fails.
@@ -170,12 +170,12 @@ namespace EpicGames.BuildGraph
 		/// <summary>
 		/// Ignore modified files matching the patterns provided
 		/// </summary>
-		public List<string> IgnoreModified { get; set; } = new List<string>();
+		public List<string> IgnoreModified { get; set; } = [];
 
 		/// <summary>
 		/// Diagnostics to output if executing this node
 		/// </summary>
-		public List<BgDiagnosticDef> Diagnostics { get; } = new List<BgDiagnosticDef>();
+		public List<BgDiagnosticDef> Diagnostics { get; } = [];
 
 		/// <summary>
 		/// Constructor
@@ -185,10 +185,12 @@ namespace EpicGames.BuildGraph
 			Name = name;
 			Thunk = thunk;
 
-			List<BgNodeOutput> allOutputs = new List<BgNodeOutput>();
-			allOutputs.Add(new BgNodeOutput(this, "#" + Name));
-			allOutputs.AddRange(outputNames.Where(x => !String.Equals(x, Name, StringComparison.OrdinalIgnoreCase)).Select(x => new BgNodeOutput(this, x)));
-			Outputs = allOutputs.ToArray();
+			List<BgNodeOutput> allOutputs =
+			[
+				new BgNodeOutput(this, "#" + Name),
+				.. outputNames.Where(x => !String.Equals(x, Name, StringComparison.OrdinalIgnoreCase)).Select(x => new BgNodeOutput(this, x)),
+			];
+			Outputs = [.. allOutputs];
 		}
 
 		/// <summary>
@@ -223,7 +225,7 @@ namespace EpicGames.BuildGraph
 		/// <returns>Sequence of nodes that are direct inputs to this node</returns>
 		public IEnumerable<BgNodeDef> GetDirectInputDependencies()
 		{
-			HashSet<BgNodeDef> directDependencies = new HashSet<BgNodeDef>(InputDependencies);
+			HashSet<BgNodeDef> directDependencies = [.. InputDependencies];
 			foreach (BgNodeDef inputDependency in InputDependencies)
 			{
 				directDependencies.ExceptWith(inputDependency.InputDependencies);
@@ -237,7 +239,7 @@ namespace EpicGames.BuildGraph
 		/// <returns>Sequence of nodes that are direct order dependencies of this node</returns>
 		public IEnumerable<BgNodeDef> GetDirectOrderDependencies()
 		{
-			HashSet<BgNodeDef> directDependencies = new HashSet<BgNodeDef>(OrderDependencies);
+			HashSet<BgNodeDef> directDependencies = [.. OrderDependencies];
 			foreach (BgNodeDef orderDependency in OrderDependencies)
 			{
 				directDependencies.ExceptWith(orderDependency.OrderDependencies);
@@ -269,12 +271,12 @@ namespace EpicGames.BuildGraph
 		/// <summary>
 		/// Labels to add this node to
 		/// </summary>
-		public List<BgLabelDef> Labels { get; } = new List<BgLabelDef>();
+		public List<BgLabelDef> Labels { get; } = [];
 
 		/// <summary>
 		/// Input expressions
 		/// </summary>
-		public List<BgNodeOutputExprDef> InputExprs { get; } = new List<BgNodeOutputExprDef>();
+		public List<BgNodeOutputExprDef> InputExprs { get; } = [];
 
 		/// <summary>
 		/// Number of outputs from this node
@@ -293,7 +295,7 @@ namespace EpicGames.BuildGraph
 
 		static string[] GetOutputNames(string name, int numOutputs)
 		{
-			return Enumerable.Range(0, numOutputs).Select(x => BgNode.GetDefaultTagName(name, x)).ToArray();
+			return [.. Enumerable.Range(0, numOutputs).Select(x => BgNode.GetDefaultTagName(name, x))];
 		}
 	}
 
@@ -307,7 +309,7 @@ namespace EpicGames.BuildGraph
 
 			node.Inputs.AddRange(node.InputExprs.SelectMany(x => x.Flatten()));
 
-			HashSet<BgNodeDef> inputDependencies = new HashSet<BgNodeDef>();
+			HashSet<BgNodeDef> inputDependencies = [];
 			foreach (BgNodeOutput input in node.Inputs)
 			{
 				inputDependencies.Add(input.ProducingNode);

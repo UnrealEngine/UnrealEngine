@@ -75,7 +75,7 @@ namespace EpicGames.UBA.Impl
 			{
 				if (_connectingTasks != null)
 				{
-					Task.WaitAll(_connectingTasks.ToArray());
+					Task.WaitAll([.. _connectingTasks]);
 				}
 				CacheClient_Destroy(_handle);
 				_handle = IntPtr.Zero;
@@ -98,7 +98,7 @@ namespace EpicGames.UBA.Impl
 
 			if (desiredConnectionCount > 1)
 			{
-				_connectingTasks = new();
+				_connectingTasks = [];
 				for (int i = 1; i < desiredConnectionCount; ++i)
 				{
 					_connectingTasks.Add(Task.Run(() =>
@@ -115,7 +115,7 @@ namespace EpicGames.UBA.Impl
 		{
 			if (_connectingTasks != null)
 			{
-				Task.WaitAll(_connectingTasks.ToArray());
+				Task.WaitAll([.. _connectingTasks]);
 			}
 
 			CacheClient_Disconnect(_handle);

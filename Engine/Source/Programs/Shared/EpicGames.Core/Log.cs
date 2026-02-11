@@ -1129,7 +1129,7 @@ namespace EpicGames.Core
 					Trace.Listeners.Add(logTraceListener);
 					WriteInitialTimestamp();
 
-					List<FileStream> newJsonStreams = new List<FileStream>(_jsonStreams);
+					List<FileStream> newJsonStreams = [.. _jsonStreams];
 					newJsonStreams.Add(FileReference.Open(outputFile.ChangeExtension(".json"), FileMode.Create, FileAccess.Write, FileShare.Read | FileShare.Delete));
 					_jsonStreams = newJsonStreams;
 				}

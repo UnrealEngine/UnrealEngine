@@ -94,7 +94,7 @@ namespace EpicGames.Core
 		public LogEventMatch(LogEventPriority priority, IEnumerable<LogEvent> events, bool isComplete)
 		{
 			Priority = priority;
-			Events = events.ToList();
+			Events = [.. events];
 			IsComplete = isComplete;
 		}
 	}

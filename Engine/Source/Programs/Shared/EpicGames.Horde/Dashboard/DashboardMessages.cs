@@ -63,22 +63,22 @@ namespace EpicGames.Horde.Dashboard
 		/// <summary>
 		/// Categories to display on the agents page
 		/// </summary>
-		public List<GetDashboardAgentCategoryResponse> AgentCategories { get; set; } = new List<GetDashboardAgentCategoryResponse>();
+		public List<GetDashboardAgentCategoryResponse> AgentCategories { get; set; } = [];
 
 		/// <summary>
 		/// Categories to display on the pools page
 		/// </summary>
-		public List<GetDashboardPoolCategoryResponse> PoolCategories { get; set; } = new List<GetDashboardPoolCategoryResponse>();
+		public List<GetDashboardPoolCategoryResponse> PoolCategories { get; set; } = [];
 
 		/// <summary>
 		/// Configured artifact types
 		/// </summary>
-		public List<string> ArtifactTypes { get; set; } = new List<string>();
+		public List<string> ArtifactTypes { get; set; } = [];
 
 		/// <summary>
 		/// Configured artifact type info
 		/// </summary>
-		public List<GetDashboardArtifactTypeResponse> ArtifactTypeInfo { get; set; } = new List<GetDashboardArtifactTypeResponse>();
+		public List<GetDashboardArtifactTypeResponse> ArtifactTypeInfo { get; set; } = [];
 
 	}
 

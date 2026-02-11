@@ -41,20 +41,20 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 		[TestMethod]
 		public void Serialize_Memory_MemoryScope()
 		{
-			SerializeAndAssertGenericEvent(_memoryMemoryScopeHex1, MemoryMemoryScopeEvent.EventType, false, 18, new[]
-			{
+			SerializeAndAssertGenericEvent(_memoryMemoryScopeHex1, MemoryMemoryScopeEvent.EventType, false, 18,
+			[
 				Field.FromInt(0x27),
-			}, 45);
+			], 45);
 
-			SerializeAndAssertGenericEvent(_memoryMemoryScopeHex2, MemoryMemoryScopeEvent.EventType, false, 18, new[]
-			{
+			SerializeAndAssertGenericEvent(_memoryMemoryScopeHex2, MemoryMemoryScopeEvent.EventType, false, 18,
+			[
 				Field.FromInt(0x27),
-			}, 46);
+			], 46);
 
-			SerializeAndAssertGenericEvent(_memoryMemoryScopeHex3, MemoryMemoryScopeEvent.EventType, false, 18, new[]
-			{
+			SerializeAndAssertGenericEvent(_memoryMemoryScopeHex3, MemoryMemoryScopeEvent.EventType, false, 18,
+			[
 				Field.FromInt(0x33),
-			}, 5832765);
+			], 5832765);
 		}
 
 		[TestMethod]
@@ -71,13 +71,13 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 		[TestMethod]
 		public void Serialize_Trace_NewTrace_Generic()
 		{
-			SerializeAndAssertGenericEvent(_traceNewTraceHex, TraceNewTraceEvent.EventType, true, 16, new[]
-			{
+			SerializeAndAssertGenericEvent(_traceNewTraceHex, TraceNewTraceEvent.EventType, true, 16,
+			[
 				Field.FromLong(25582215261913),
 				Field.FromLong(10000000),
 				Field.FromInt(21069),
 				Field.FromInt(8),
-			});
+			]);
 		}
 
 		[TestMethod]
@@ -155,8 +155,8 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 		[TestMethod]
 		public void Serialize_Diagnostics_Session2_Generic()
 		{
-			SerializeAndAssertGenericEvent(_diagnosticsSession2Hex, DiagnosticsSession2Event.EventType, true, 34, new[]
-			{
+			SerializeAndAssertGenericEvent(_diagnosticsSession2Hex, DiagnosticsSession2Event.EventType, true, 34,
+			[
 				Field.FromString("Win64"),
 				Field.FromString("UnrealEditor"),
 				Field.FromString(@" D:\depot\starship-main\QAGame\QAGame.uproject -trace=cpu -game"),
@@ -165,7 +165,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				Field.FromInt(17442524),
 				Field.FromInt(3),
 				Field.FromInt(4)
-			});
+			]);
 		}
 
 		[TestMethod]
@@ -186,11 +186,11 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 		[TestMethod]
 		public void CpuProfiler_EventSpec_Serialize_Generic()
 		{
-			SerializeAndAssertGenericEvent(_cpuProfilerEventSpecHex, CpuProfilerEventSpecEvent.EventType, true, 33, new Field[]
-			{
+			SerializeAndAssertGenericEvent(_cpuProfilerEventSpecHex, CpuProfilerEventSpecEvent.EventType, true, 33,
+			[
 				Field.FromInt(9524),
 				Field.FromString("K2Node_VariableGet /Engine/EngineSky/BP_Sky_Sphere.BP_Sky_Sphere:UserConstructionScript.K2Node_VariableGet_983")
-			});
+			]);
 		}
 
 		[TestMethod]
@@ -271,10 +271,10 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			using BinaryWriter writer = new BinaryWriter(ms);
 
 			Field[] fields =
-			{
+			[
 				Field.FromInt(9524),
 				Field.FromString("K2Node_VariableGet /Engine/EngineSky/BP_Sky_Sphere.BP_Sky_Sphere:UserConstructionScript.K2Node_VariableGet_983"),
-			};
+			];
 			GenericEvent @event = new GenericEvent(98989, fields, CpuProfilerEventSpecEvent.EventType);
 			Assert.AreEqual(0x77, @event.Size);
 
@@ -289,7 +289,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 		public void AuxHeaderDeserialize()
 		{
 			// Aux header from field "Name" in CpuProfiler.EventSpec
-			using MemoryStream ms = new MemoryStream(new byte[] { 0x01, 0xC1, 0x0D, 0x00 });
+			using MemoryStream ms = new MemoryStream([0x01, 0xC1, 0x0D, 0x00]);
 			using BinaryReader reader = new BinaryReader(ms);
 
 			(ushort uid, int fieldIndex, int size) = GenericEvent.DeserializeAuxHeader(reader.ReadUInt32());

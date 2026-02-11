@@ -21,7 +21,9 @@ namespace EpicGames.Core
 		{
 			readonly IList<T> _inner;
 
-			public ReadOnlyList(IList<T> inner) => _inner = inner;
+			private ReadOnlyList(IList<T> inner) => _inner = inner;
+
+			public static ReadOnlyList<T> Wrap(IList<T> inner) => new ReadOnlyList<T>(inner);
 
 			static NotSupportedException CreateNotSupportedException()
 				=> new NotSupportedException("Collection is read-only.");
@@ -54,7 +56,7 @@ namespace EpicGames.Core
 		/// <typeparam name="T"></typeparam>
 		/// <param name="list"></param>
 		/// <returns></returns>
-		public static IList<T> AsReadOnly<T>(this IList<T> list) => new ReadOnlyList<T>(list);
+		public static IList<T> AsReadOnly<T>(this IList<T> list) => ReadOnlyList<T>.Wrap(list);
 
 		/// <summary>
 		/// Create a read-only wrapper around a list
@@ -62,7 +64,7 @@ namespace EpicGames.Core
 		/// <typeparam name="T"></typeparam>
 		/// <param name="list"></param>
 		/// <returns></returns>
-		public static IReadOnlyList<T> AsReadOnlyList<T>(this IList<T> list) => new ReadOnlyList<T>(list);
+		public static IReadOnlyList<T> AsReadOnlyList<T>(this IList<T> list) => ReadOnlyList<T>.Wrap(list);
 
 		/// <summary>
 		/// Sorts a list by a particular field

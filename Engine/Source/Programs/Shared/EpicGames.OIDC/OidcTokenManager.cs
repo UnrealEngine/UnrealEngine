@@ -64,8 +64,8 @@ namespace EpicGames.OIDC
 		public OidcTokenManager(IOptionsMonitor<OidcTokenOptions> settings, ITokenStore tokenStore, IOidcTokenClientFactory tokenClientFactory, List<string>? allowedProviders = null)
 			: this(tokenStore)
 		{
-			Dictionary<string, string> refreshTokens = new Dictionary<string, string>();
-			List<string> providerKeys = settings.CurrentValue.Providers.Keys.Where(k => allowedProviders == null || allowedProviders.Contains(k)).ToList();
+			Dictionary<string, string> refreshTokens = [];
+			List<string> providerKeys = [.. settings.CurrentValue.Providers.Keys.Where(k => allowedProviders == null || allowedProviders.Contains(k))];
 			foreach (string oidcProvider in providerKeys)
 			{
 				if (tokenStore.TryGetRefreshToken(oidcProvider, out string? refreshToken))
@@ -100,12 +100,12 @@ namespace EpicGames.OIDC
 		private OidcTokenManager(IConfiguration providerConfiguration, ITokenStore tokenStore, List<string>? allowedProviders = null)
 			: this(tokenStore)
 		{
-			Dictionary<string, string> refreshTokens = new Dictionary<string, string>();
+			Dictionary<string, string> refreshTokens = [];
 
 			OidcTokenOptions options = new OidcTokenOptions();
 			providerConfiguration.Bind(options);
 
-			List<string> providerKeys = options.Providers.Keys.Where(k => allowedProviders == null || allowedProviders.Contains(k)).ToList();
+			List<string> providerKeys = [.. options.Providers.Keys.Where(k => allowedProviders == null || allowedProviders.Contains(k))];
 
 			foreach (string oidcProvider in providerKeys)
 			{
@@ -402,7 +402,7 @@ namespace EpicGames.OIDC
 			_authorityUri = providerInfo.ServerUri;
 			_clientId = providerInfo.ClientId;
 
-			List<Uri> possibleRedirectUris = new List<Uri>();
+			List<Uri> possibleRedirectUris = [];
 			if (providerInfo.RedirectUri != null)
 			{
 				possibleRedirectUris.Add(providerInfo.RedirectUri);
@@ -884,7 +884,7 @@ namespace EpicGames.OIDC
 
 	public class OidcTokenOptions
 	{
-		public Dictionary<string, ProviderInfo> Providers { get; set; } = new Dictionary<string, ProviderInfo>();
+		public Dictionary<string, ProviderInfo> Providers { get; set; } = [];
 
 		public TimeSpan LoginTimeout { get; set; } = TimeSpan.FromMinutes(20);
 

@@ -14,12 +14,12 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// Empty filespec list
 		/// </summary>
-		public static FileSpecList Empty { get; } = new FileSpecList(new List<string>());
+		public static FileSpecList Empty { get; } = new FileSpecList([]);
 
 		/// <summary>
 		/// Matches any files in the depot
 		/// </summary>
-		public static FileSpecList Any { get; } = new FileSpecList(new List<string> { "//..." });
+		public static FileSpecList Any { get; } = new FileSpecList(["//..."]);
 
 		/// <summary>
 		/// The list of filespecs
@@ -86,7 +86,7 @@ namespace EpicGames.Perforce
 		/// <param name="fileSpec">The single filespec to construct from</param>
 		public static implicit operator FileSpecList(string fileSpec)
 		{
-			return new FileSpecList(new string[] { fileSpec });
+			return new FileSpecList([fileSpec]);
 		}
 
 		/// <inheritdoc/>

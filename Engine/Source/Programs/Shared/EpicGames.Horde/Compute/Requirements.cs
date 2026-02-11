@@ -26,12 +26,12 @@ namespace EpicGames.Horde.Compute
 		/// <summary>
 		/// Properties required from the remote machine
 		/// </summary>
-		public HashSet<string> Properties { get; set; } = new HashSet<string>();
+		public HashSet<string> Properties { get; set; } = [];
 
 		/// <summary>
 		/// Resources used by the process
 		/// </summary>
-		public Dictionary<string, ResourceRequirements> Resources { get; } = new Dictionary<string, ResourceRequirements>();
+		public Dictionary<string, ResourceRequirements> Resources { get; } = [];
 
 		/// <summary>
 		/// Whether we require exclusive access to the device
@@ -57,7 +57,7 @@ namespace EpicGames.Horde.Compute
 		/// <inheritdoc/>
 		public override string ToString()
 		{
-			List<string> list = new List<string>();
+			List<string> list = [];
 			if (Pool != null)
 			{
 				list.Add($"Pool:{Pool}");

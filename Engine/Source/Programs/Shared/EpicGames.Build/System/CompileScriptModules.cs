@@ -58,7 +58,7 @@ namespace UnrealBuildBase
 			private ILogger Logger;
 			private ConcurrentDictionary<string, DateTime> WriteTimes = [];
 			private string BuildRecordDirectory;
-			private Dictionary<FileReference, CsProjBuildRecordEntry> ValidBuildRecords = new();
+			private Dictionary<FileReference, CsProjBuildRecordEntry> ValidBuildRecords = [];
 
 			public Hook(ILogger InLogger, Rules.RulesFileType InRulesFileType)
 			{
@@ -160,7 +160,7 @@ namespace UnrealBuildBase
 				.. GameDirectories,
 				.. AdditionalDirectories,
 			];
-			BaseDirectories = BaseDirectories.Distinct().ToList();
+			BaseDirectories = [.. BaseDirectories.Distinct()];
 			Logger.LogDebug("Find {Count} directories time: {TimeSeconds:0.00} s", BaseDirectories.Count, Timer.Elapsed.TotalSeconds);
 
 			Timer.Restart();
@@ -171,7 +171,7 @@ namespace UnrealBuildBase
 				ForeignPlugins: null, AdditionalSearchPaths: [.. AdditionalDirectories, .. GameBuildDirectories])];
 			if (AutomationProjectIncludeFilter != null && AutomationProjectIncludeFilter.Count > 0)
 			{
-				FoundProjects = FoundProjects.Where(x => (AutomationProjectIncludeFilter.Contains(x.GetFileNameWithoutAnyExtensions(), StringComparer.OrdinalIgnoreCase))).ToHashSet();
+				FoundProjects = [.. FoundProjects.Where(x => (AutomationProjectIncludeFilter.Contains(x.GetFileNameWithoutAnyExtensions(), StringComparer.OrdinalIgnoreCase)))];
 			}
 			Logger.LogDebug("Find {Count} projects time: {TimeSeconds:0.00} s", FoundProjects.Count, Timer.Elapsed.TotalSeconds);
 
@@ -206,8 +206,8 @@ namespace UnrealBuildBase
 				bool bEngineBuildSuccess = false;
 				Dictionary<FileReference, CsProjBuildRecordEntry> EngineBuildResults = Build(
 					RulesFileType,
-					FoundProjects.Where(x => x.IsUnderDirectory(Unreal.EngineDirectory)).ToHashSet(),
-					BaseDirectories.Where(x => x.IsUnderDirectory(Unreal.EngineDirectory)).ToList(),
+					[.. FoundProjects.Where(x => x.IsUnderDirectory(Unreal.EngineDirectory))],
+					[.. BaseDirectories.Where(x => x.IsUnderDirectory(Unreal.EngineDirectory))],
 					null,
 					EngineBuildFlags,
 					out bEngineBuildSuccess,
@@ -222,7 +222,7 @@ namespace UnrealBuildBase
 				}
 				Dictionary<FileReference, CsProjBuildRecordEntry> ProjectBuildResults = Build(
 					RulesFileType,
-					FoundProjects.Where(x => !x.IsUnderDirectory(Unreal.EngineDirectory)).ToHashSet(),
+					[.. FoundProjects.Where(x => !x.IsUnderDirectory(Unreal.EngineDirectory))],
 					BaseDirectories,
 					null,
 					ProjectBuildFlags,
@@ -674,7 +674,7 @@ namespace UnrealBuildBase
 
 			if (String.IsNullOrEmpty(ScriptsForProjectFileName))
 			{
-				GameDirectories = NativeProjectsBase.EnumerateProjectFiles(Logger).Select(x => x.Directory).ToList();
+				GameDirectories = [.. NativeProjectsBase.EnumerateProjectFiles(Logger).Select(x => x.Directory)];
 			}
 			else
 			{
@@ -687,10 +687,10 @@ namespace UnrealBuildBase
 
 		static List<DirectoryReference> GetAdditionalDirectories(List<string>? AdditionalScriptsFolders) =>
 			AdditionalScriptsFolders == null ? [] :
-				AdditionalScriptsFolders.Select(x => DirectoryReference.FindCorrectCase(new DirectoryReference(x))).ToList();
+				[.. AdditionalScriptsFolders.Select(x => DirectoryReference.FindCorrectCase(new DirectoryReference(x)))];
 
 		static List<DirectoryReference> GetAdditionalBuildDirectories(List<DirectoryReference> GameDirectories) =>
-			GameDirectories.Select(x => DirectoryReference.Combine(x, "Build")).Where(x => DirectoryReference.Exists(x)).ToList();
+			[.. GameDirectories.Select(x => DirectoryReference.Combine(x, "Build")).Where(x => DirectoryReference.Exists(x))];
 	}
 }
 

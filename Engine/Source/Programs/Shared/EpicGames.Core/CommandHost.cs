@@ -204,7 +204,7 @@ namespace EpicGames.Core
 		public static async Task<int> RunAsync(CommandLineArguments args, IServiceProvider serviceProvider, Type? defaultCommandType, string? toolDescription = null)
 		{
 			// Find all the command types
-			List<ICommandFactory> commandFactories = serviceProvider.GetServices<ICommandFactory>().ToList();
+			List<ICommandFactory> commandFactories = [.. serviceProvider.GetServices<ICommandFactory>()];
 
 			// Check if there's a matching command
 			ICommand? command = null;

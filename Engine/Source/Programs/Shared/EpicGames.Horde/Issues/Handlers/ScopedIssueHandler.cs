@@ -20,7 +20,7 @@ namespace EpicGames.Horde.Issues.Handlers
 		const string ScopeName = "Scope";
 
 		readonly IssueHandlerContext _context;
-		readonly List<IssueEventGroup> _issues = new List<IssueEventGroup>();
+		readonly List<IssueEventGroup> _issues = [];
 
 		/// <inheritdoc/>
 		public override int Priority => 2;

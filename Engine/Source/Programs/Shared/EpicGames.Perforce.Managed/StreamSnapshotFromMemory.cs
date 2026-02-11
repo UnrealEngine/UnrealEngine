@@ -18,7 +18,7 @@ namespace EpicGames.Perforce.Managed
 		/// <summary>
 		/// The current signature for saved directory objects
 		/// </summary>
-		static readonly byte[] s_currentSignature = { (byte)'W', (byte)'S', (byte)'D', 5 };
+		static readonly byte[] s_currentSignature = [(byte)'W', (byte)'S', (byte)'D', 5];
 
 		/// <summary>
 		/// The root digest
@@ -47,7 +47,7 @@ namespace EpicGames.Perforce.Managed
 		/// <param name="builder"></param>
 		public StreamSnapshotFromMemory(StreamTreeBuilder builder)
 		{
-			Dictionary<IoHash, CbObject> hashToTree = new Dictionary<IoHash, CbObject>();
+			Dictionary<IoHash, CbObject> hashToTree = [];
 			Root = builder.EncodeRef(tree => EncodeObject(tree, hashToTree));
 			HashToTree = hashToTree;
 		}

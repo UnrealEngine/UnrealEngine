@@ -50,10 +50,10 @@ namespace EpicGames.Perforce
 					PerforceError? error = this[0].Error;
 					if (error != null && error.Generic == PerforceGenericCode.Empty)
 					{
-						return new List<T>();
+						return [];
 					}
 				}
-				return this.Where(x => x.Info == null).Select(x => x.Data).Where(x => x != null).ToList();
+				return [.. this.Where(x => x.Info == null).Select(x => x.Data).Where(x => x != null)];
 			}
 		}
 

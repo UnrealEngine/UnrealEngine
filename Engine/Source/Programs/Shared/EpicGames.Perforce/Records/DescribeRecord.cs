@@ -62,7 +62,7 @@ namespace EpicGames.Perforce
 		/// The files affected by this change
 		/// </summary>
 		[PerforceRecordList]
-		public List<DescribeFileRecord> Files { get; } = new List<DescribeFileRecord>();
+		public List<DescribeFileRecord> Files { get; } = [];
 
 		/// <summary>
 		/// Private constructor for serialization

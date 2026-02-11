@@ -15,7 +15,7 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// <summary>
 		///  Known systemic errors
 		/// </summary>
-		static readonly HashSet<EventId> s_handledEvents = new HashSet<EventId> { KnownLogEvents.Horde_BuildHealth_Ignore };
+		static readonly HashSet<EventId> s_handledEvents = [KnownLogEvents.Horde_BuildHealth_Ignore];
 
 		/// <inheritdoc/>
 		public override int Priority => 100;
@@ -30,7 +30,7 @@ namespace EpicGames.Horde.Issues.Handlers
 			return s_handledEvents.Contains(eventId);
 		}
 
-		readonly List<IssueEventGroup> _issues = new List<IssueEventGroup>();
+		readonly List<IssueEventGroup> _issues = [];
 
 		/// <summary>
 		/// Constructor

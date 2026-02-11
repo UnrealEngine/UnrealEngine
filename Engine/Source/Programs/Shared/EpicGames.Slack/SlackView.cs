@@ -29,7 +29,7 @@ namespace EpicGames.Slack
 		/// An array of blocks that defines the content of the view. Max of 100 blocks.
 		/// </summary>
 		[JsonPropertyName("blocks")]
-		public List<Block> Blocks { get; } = new List<Block>();
+		public List<Block> Blocks { get; } = [];
 
 		/// <summary>
 		/// An optional plain_text element that defines the text displayed in the close button at the bottom-right of the view. Max length of 24 characters.
@@ -105,7 +105,7 @@ namespace EpicGames.Slack
 		/// </summary>
 		[JsonPropertyName("values")]
 #pragma warning disable CA2227 // Collection properties should be read only
-		public Dictionary<string, Dictionary<string, SlackViewValue>> Values { get; set; } = new Dictionary<string, Dictionary<string, SlackViewValue>>();
+		public Dictionary<string, Dictionary<string, SlackViewValue>> Values { get; set; } = [];
 #pragma warning restore CA2227 // Collection properties should be read only
 
 		/// <summary>

@@ -61,7 +61,7 @@ namespace EpicGames.Perforce.Managed
 			EncodeChildren(writeTree);
 
 			// Find the common base path for all items in this tree.
-			Dictionary<Utf8String, int> basePathToCount = new Dictionary<Utf8String, int>();
+			Dictionary<Utf8String, int> basePathToCount = [];
 			foreach ((Utf8String name, StreamFile file) in NameToFile)
 			{
 				AddBasePath(basePathToCount, file.Path, name);

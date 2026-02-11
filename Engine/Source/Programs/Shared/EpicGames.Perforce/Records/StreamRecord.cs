@@ -74,19 +74,19 @@ namespace EpicGames.Perforce
 		/// List of paths in the stream spec
 		/// </summary>
 		[PerforceTag("Paths")]
-		public List<string> Paths { get; } = new List<string>();
+		public List<string> Paths { get; } = [];
 
 		/// <summary>
 		/// Computed view for the stream
 		/// </summary>
 		[PerforceTag("View", Optional = true)]
-		public List<string> View { get; } = new List<string>();
+		public List<string> View { get; } = [];
 
 		/// <summary>
 		/// Specific changelists to import
 		/// </summary>
 		[PerforceTag("ChangeView", Optional = true)]
-		public List<string> ChangeView { get; } = new List<string>();
+		public List<string> ChangeView { get; } = [];
 
 		/// <summary>
 		/// Private constructor for serialization

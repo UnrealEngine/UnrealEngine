@@ -112,7 +112,7 @@ namespace EpicGames.BuildGraph
 			readonly Dictionary<BgExpr, int> _exprToFragmentIdx;
 			readonly List<string> _names;
 			readonly List<BgThunkDef> _thunks;
-			readonly Dictionary<string, int> _nameToIndex = new Dictionary<string, int>();
+			readonly Dictionary<string, int> _nameToIndex = [];
 
 			public ForwardWriter(ByteArrayBuilder builder, Dictionary<BgExpr, int> exprToFragmentIdx, List<string> names, List<BgThunkDef> thunks)
 			{
@@ -199,7 +199,7 @@ namespace EpicGames.BuildGraph
 		/// <returns>Compiled bytecode for the expression, suitable for passing to <see cref="BgInterpreter"/></returns>
 		public static (byte[], BgThunkDef[]) Compile(BgExpr expr)
 		{
-			List<BgExpr> fragments = new List<BgExpr>();
+			List<BgExpr> fragments = [];
 			Dictionary<BgExpr, int> exprToFragmentIndex = new Dictionary<BgExpr, int>(ReferenceEqualityComparer.Instance);
 
 			// Figure out which expressions need to be compiled into separate fragments
@@ -210,8 +210,8 @@ namespace EpicGames.BuildGraph
 			ByteArrayBuilder code = new ByteArrayBuilder();
 			List<int> fragmentLengths = new List<int>(fragments.Count);
 
-			List<BgThunkDef> thunks = new List<BgThunkDef>();
-			List<string> names = new List<string>();
+			List<BgThunkDef> thunks = [];
+			List<string> names = [];
 
 			ForwardWriter writer = new ForwardWriter(code, exprToFragmentIndex, names, thunks);
 			for (int idx = 0; idx < fragments.Count; idx++)

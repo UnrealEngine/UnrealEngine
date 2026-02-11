@@ -72,11 +72,11 @@ namespace EpicGames.LogMatchers
 		static readonly Regex s_tempXCodeDupLibrariesPattern = new Regex(@"ignoring duplicate libraries");
 
 		static readonly string[] s_invalidExtensions =
-		{
+		[
 			".obj",
 			".dll",
 			".exe"
-		};
+		];
 
 		const string DefaultSourceFileBaseDir = "Engine/Source";
 
@@ -350,7 +350,7 @@ namespace EpicGames.LogMatchers
 
 		static string? GetPlatformAgnosticDirectoryName(string fileName)
 		{
-			int index = fileName.LastIndexOfAny(new[] { '/', '\\' });
+			int index = fileName.LastIndexOfAny(['/', '\\']);
 			if (index == -1)
 			{
 				return null;

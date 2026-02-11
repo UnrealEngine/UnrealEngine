@@ -154,7 +154,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// Constructor
 		/// </summary>
 		public FileUpdate(string path, FileEntryFlags flags, long length, ChunkedData chunkedData, DateTime modTime = default, ReadOnlyMemory<byte> customData = default)
-			: this(path, flags, length, chunkedData.StreamHash, new List<ChunkedDataNodeRef> { chunkedData.Root }, modTime, customData)
+			: this(path, flags, length, chunkedData.StreamHash, [chunkedData.Root], modTime, customData)
 		{
 		}
 
@@ -219,7 +219,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="fileUpdate">Content for the file</param>
 		public void AddFile(string path, FileUpdate? fileUpdate)
 		{
-			string[] fragments = path.Split(new char[] { '/', '\\' });
+			string[] fragments = path.Split(['/', '\\']);
 
 			DirectoryUpdate lastDir = this;
 			for (int idx = 0; idx + 1 < fragments.Length; idx++)
@@ -472,7 +472,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			const long MaxBatchSize = 2 * 1024 * 1024 * 1024L;
 			using (IEnumerator<FileInfo> fileEnumerator = files.GetEnumerator())
 			{
-				List<FileInfo> batch = new List<FileInfo>();
+				List<FileInfo> batch = [];
 				for (bool moreData = fileEnumerator.MoveNext(); moreData;)
 				{
 					batch.Clear();
@@ -527,7 +527,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			int numPartitions = 1 + (int)Math.Min(totalSize / MinSizePerPartition, MaxPartitions);
 
 			// Create the partitions
-			List<(int Index, int Count)> partitions = new List<(int, int)>();
+			List<(int Index, int Count)> partitions = [];
 
 			long writtenSize = 0;
 			long remainingSizeForPartition = 0;
@@ -601,7 +601,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		public static async Task CopyFromZipStreamAsync(this DirectoryNode directoryNode, Stream stream, IBlobWriter writer, ChunkingOptions options, CancellationToken cancellationToken = default)
 		{
 			// Create all the leaf nodes
-			List<(ZipArchiveEntry, LeafChunkedData)> entries = new List<(ZipArchiveEntry, LeafChunkedData)>();
+			List<(ZipArchiveEntry, LeafChunkedData)> entries = [];
 			using (ZipArchive archive = new ZipArchive(stream, ZipArchiveMode.Read, true))
 			{
 				foreach (ZipArchiveEntry entry in archive.Entries)
@@ -618,7 +618,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			}
 
 			// Create all the interior nodes
-			List<FileUpdate> updates = new List<FileUpdate>();
+			List<FileUpdate> updates = [];
 			foreach ((ZipArchiveEntry entry, LeafChunkedData leafChunkedFile) in entries)
 			{
 				FileEntryFlags flags = FileEntryFlags.None;

@@ -147,7 +147,7 @@ namespace EpicGames.Redis
 		static Dictionary<Type, object> CreateNativeConverterLookup()
 		{
 			KeyValuePair<Type, object>[] converters =
-			{
+			[
 				CreateNativeConverter<RedisValue>(x => x, x => x),
 				CreateNativeConverter(x => (bool)x, x => x),
 				CreateNativeConverter(x => (int)x, x => x),
@@ -164,7 +164,7 @@ namespace EpicGames.Redis
 				CreateNativeConverter(x => (byte[])x!, x => x),
 				CreateNativeConverter(x => (string)x!, x => x),
 				CreateNativeConverter(x => new DateTime((long)x, DateTimeKind.Utc), x => x.ToUniversalTime().Ticks)
-			};
+			];
 			return new Dictionary<Type, object>(converters);
 		}
 
@@ -173,7 +173,7 @@ namespace EpicGames.Redis
 			return new KeyValuePair<Type, object>(typeof(T), new RedisNativeConverter<T>(fromRedisValueFunc, toRedisValueFunc));
 		}
 
-		static readonly Dictionary<Type, Type> s_typeToConverterType = new Dictionary<Type, Type>();
+		static readonly Dictionary<Type, Type> s_typeToConverterType = [];
 
 		class RedisObjectConverter<T> : IRedisConverter<object>
 		{

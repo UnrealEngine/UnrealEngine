@@ -241,10 +241,10 @@ namespace EpicGames.Horde.Tests.Storage
 			int leafRefIndex = MemoryBlobWriter.GetIndex((IHashedBlobRef)leafRef);
 			ChunkedDataNodeRef leafChunkedRef = new ChunkedDataNodeRef(3, 0, leafRef);
 
-			List<ChunkedDataNodeRef> leafNodeRefs = Enumerable.Repeat(leafChunkedRef, 10000).ToList();
+			List<ChunkedDataNodeRef> leafNodeRefs = [.. Enumerable.Repeat(leafChunkedRef, 10000)];
 			ChunkedDataNodeRef root = await InteriorChunkedDataNode.CreateTreeAsync(leafNodeRefs, interiorOptions, blobWriter, CancellationToken.None);
 
-			List<IBlobRef> list = new List<IBlobRef>();
+			List<IBlobRef> list = [];
 			await GetReadOrderAsync(root, list);
 
 			int prevIndex = Int32.MaxValue;
@@ -283,8 +283,8 @@ namespace EpicGames.Horde.Tests.Storage
 		{
 			ChunkOffsetsAndSizes chunks;
 
-			chunks._offsets = new List<int>();
-			chunks._sizes = new List<int>();
+			chunks._offsets = [];
+			chunks._sizes = [];
 
 			int currentOffset = 0;
 			while (currentOffset != data.Length)
@@ -320,12 +320,12 @@ namespace EpicGames.Horde.Tests.Storage
 			int dataSize = 1 << 20; // 1MB test buffer
 			byte[] data = GenerateChunkingTestBuffer(dataSize, 1234);
 
-			List<int> expectedChunkOffsets = new List<int>
-			{
+			List<int> expectedChunkOffsets =
+			[
 				0, 34577, 128471, 195115, 238047, 297334, 358754, 396031,
 				462359, 508658, 601550, 702021, 754650, 790285, 854987, 887998,
 				956848, 1042406
-			};
+			];
 
 			int targetSize = 65536;
 			ChunkOffsetsAndSizes chunks = FindChunks(data, targetSize);
@@ -344,8 +344,8 @@ namespace EpicGames.Horde.Tests.Storage
 			byte[] data = GenerateChunkingTestBuffer(dataSize, 1234);
 
 			// Chunk size in KB and expected number of generated chunks
-			List<(int, int)> configList = new List<(int, int)>
-			{
+			List<(int, int)> configList =
+			[
 				(8, 16442),
 				(16, 8146),
 				(32, 4089),
@@ -355,7 +355,7 @@ namespace EpicGames.Horde.Tests.Storage
 				(160, 811),
 				(192, 681),
 				(256, 503),
-			};
+			];
 
 			Parallel.ForEach(configList, config =>
 			{

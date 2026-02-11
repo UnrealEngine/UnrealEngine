@@ -42,7 +42,7 @@ public class OpenTelemetrySettings
 	/// <summary>
 	/// Extra attributes to set
 	/// </summary>
-	public Dictionary<string, string> Attributes { get; set; } = new();
+	public Dictionary<string, string> Attributes { get; set; } = [];
 
 	/// <summary>
 	/// Whether to enable the console exporter (for debugging purposes)
@@ -52,7 +52,7 @@ public class OpenTelemetrySettings
 	/// <summary>
 	/// Protocol exporters (key is a unique and arbitrary name) 
 	/// </summary>
-	public Dictionary<string, OpenTelemetryProtocolExporterSettings> ProtocolExporters { get; set; } = new();
+	public Dictionary<string, OpenTelemetryProtocolExporterSettings> ProtocolExporters { get; set; } = [];
 }
 
 /// <summary>

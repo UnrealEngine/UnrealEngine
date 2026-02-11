@@ -78,7 +78,7 @@ namespace EpicGames.Horde.Issues.Handlers
 		bool _wasErrorEventReported = false;
 
 		readonly IssueHandlerContext _context;
-		readonly List<IssueEventGroup> _issues = new List<IssueEventGroup>();
+		readonly List<IssueEventGroup> _issues = [];
 
 		/// <summary>
 		///  Known Gauntlet events
@@ -96,28 +96,28 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// <summary>
 		///  Known Gauntlet events associated with the highest severity
 		/// </summary>
-		static readonly HashSet<EventId> s_knownSevereGauntletEvents = new HashSet<EventId>
-		{
+		static readonly HashSet<EventId> s_knownSevereGauntletEvents =
+		[
 			KnownLogEvents.Gauntlet_BuildDropEvent,
 			KnownLogEvents.Gauntlet_FatalEvent
-		};
+		];
 
 		/// <summary>
 		///  Known Gauntlet events associated with test context
 		/// </summary>
-		static readonly HashSet<EventId> s_knownTestGauntletEvents = new HashSet<EventId>
-		{
+		static readonly HashSet<EventId> s_knownTestGauntletEvents =
+		[
 			KnownLogEvents.Gauntlet_TestEvent,
 			KnownLogEvents.Gauntlet_UnrealEngineTestEvent
-		};
+		];
 
 		/// <summary>
 		///   Gauntlet events to skip issue generation
 		/// </summary>
-		static readonly HashSet<EventId> s_skipGauntletEvents = new HashSet<EventId>
-		{
+		static readonly HashSet<EventId> s_skipGauntletEvents =
+		[
 			KnownLogEvents.Gauntlet_DeviceEvent
-		};
+		];
 
 		/// <summary>
 		///  Known summaries that are not specific enough
@@ -226,10 +226,7 @@ namespace EpicGames.Horde.Issues.Handlers
 				JsonProperty? property = FindNestedPropertyOfType(logEvent, SummaryLogType);
 				if (property != null)
 				{
-					if (summary == null)
-					{
-						summary = new StringBuilder();
-					}
+					summary ??= new();
 					JsonElement value = property.Value.Value;
 					if (value.ValueKind == JsonValueKind.String
 						// handle LogValue type

@@ -76,13 +76,13 @@ public record WorkspaceSnapshot(int Change, int ShelvedChange, HashSet<Workspace
 	{
 		if (!expected.SetEquals(actual))
 		{
-			List<WorkspaceFile> expectedList = new(expected);
-			List<WorkspaceFile> actualList = new(actual);
+			List<WorkspaceFile> expectedList = [.. expected];
+			List<WorkspaceFile> actualList = [.. actual];
 
 			expectedList.Sort((a, b) => String.Compare(a.Path, b.Path, StringComparison.Ordinal));
 			actualList.Sort((a, b) => String.Compare(a.Path, b.Path, StringComparison.Ordinal));
 
-			string ReplaceLineEndings(string s) => s.Replace("\n", "\\n").Replace("\r", "\\r");
+			static string ReplaceLineEndings(string s) => s.Replace("\n", "\\n").Replace("\r", "\\r");
 
 			Console.WriteLine("Expected " + new string('-', 90));
 			foreach (WorkspaceFile wf in expectedList)
@@ -148,7 +148,7 @@ public class PerforceSnapshot(PerforceConnection perforce)
 
 	public async Task TakeSnapshotsAsync(string snapshotJsonFile)
 	{
-		Dictionary<string, StreamSnapshot> streamSnapshots = new();
+		Dictionary<string, StreamSnapshot> streamSnapshots = [];
 		async Task AddStream(IReadOnlyList<WorkspaceState> states)
 		{
 			string streamName = states[0].Stream;
@@ -191,7 +191,7 @@ public class PerforceSnapshot(PerforceConnection perforce)
 				UnshelveOptions.ForceOverwrite, Array.Empty<string>(), CancellationToken.None);
 		}
 
-		List<string> localFiles = Directory.EnumerateFiles(clientRoot, "*", SearchOption.AllDirectories).ToList();
+		List<string> localFiles = [.. Directory.EnumerateFiles(clientRoot, "*", SearchOption.AllDirectories)];
 		foreach (string absPath in localFiles)
 		{
 			string localFile = Path.GetRelativePath(clientRoot, absPath).Replace('\\', '/');
@@ -206,7 +206,7 @@ public class PerforceSnapshot(PerforceConnection perforce)
 	{
 		EnumerationOptions options = new() { RecurseSubdirectories = true };
 
-		HashSet<WorkspaceFile> localFiles = new(Directory.EnumerateFiles(clientRoot, "*", options)
+		HashSet<WorkspaceFile> localFiles = [.. Directory.EnumerateFiles(clientRoot, "*", options)
 			.Select(x => Path.GetRelativePath(clientRoot, x))
 			.Select(x => x.Replace("\\", "/", StringComparison.Ordinal))
 			.Select(clientFile =>
@@ -220,7 +220,7 @@ public class PerforceSnapshot(PerforceConnection perforce)
 				long size = content.Length;
 				// return WorkspaceFile.C(clientFile, size, PerforceFixture.CalcMd5(content).ToUpperInvariant());
 				return WorkspaceFile.Create(clientFile, content);
-			}));
+			})];
 
 		return localFiles;
 	}

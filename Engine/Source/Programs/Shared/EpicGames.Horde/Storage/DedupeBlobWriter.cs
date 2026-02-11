@@ -21,7 +21,7 @@ namespace EpicGames.Horde.Storage
 		{
 			readonly int _maxKeys;
 			readonly Queue<BlobKey> _blobKeys = new Queue<BlobKey>();
-			readonly Dictionary<BlobKey, IHashedBlobRef> _blobKeyToHandle = new Dictionary<BlobKey, IHashedBlobRef>();
+			readonly Dictionary<BlobKey, IHashedBlobRef> _blobKeyToHandle = [];
 
 			public DedupeCache(int maxKeys)
 			{

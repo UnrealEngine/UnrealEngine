@@ -73,7 +73,7 @@ namespace EpicGames.Core.Tests
 				{
 					Assert.AreEqual(lastOffset + MaxSize, expected[idx].Offset);
 					idx++;
-					lastOffset = lastOffset + MaxSize;
+					lastOffset += MaxSize;
 				}
 				if (offset >= lastOffset + MinSize)
 				{

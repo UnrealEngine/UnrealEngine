@@ -148,8 +148,7 @@ namespace EpicGames.Horde.Logs
 		/// <returns></returns>
 		public static List<int> FindLineOffsets(ReadOnlySpan<byte> data)
 		{
-			List<int> lineOffsets = new List<int>();
-			lineOffsets.Add(0);
+			List<int> lineOffsets = [0];
 			UpdateLineOffsets(data, 0, lineOffsets);
 			return lineOffsets;
 		}
@@ -281,7 +280,7 @@ namespace EpicGames.Horde.Logs
 		/// <summary>
 		/// Offsets of the start of each line within the data
 		/// </summary>
-		readonly List<int> _lineOffsets = new List<int> { 0 };
+		readonly List<int> _lineOffsets = [0];
 
 		/// <summary>
 		/// Current length of the buffer
@@ -499,7 +498,7 @@ namespace EpicGames.Horde.Logs
 				// Check what the escape code is
 				if (source[1] == 'u')
 				{
-					char[] chars = { (char)((StringUtils.ParseHexByte(source, 2) << 8) | StringUtils.ParseHexByte(source, 4)) };
+					char[] chars = [(char)((StringUtils.ParseHexByte(source, 2) << 8) | StringUtils.ParseHexByte(source, 4))];
 					int encodedLength = Encoding.UTF8.GetBytes(chars.AsSpan(), target);
 					source = source.Slice(6);
 					target = target.Slice(encodedLength);
@@ -555,7 +554,7 @@ namespace EpicGames.Horde.Logs
 		/// Create a <see cref="LogChunkNode"/> object from the current state
 		/// </summary>
 		/// <returns></returns>
-		public LogChunkNode ToLogChunk() => new LogChunkNode(_data.AsMemory(0, _length).ToArray(), _lineOffsets.ToArray());
+		public LogChunkNode ToLogChunk() => new LogChunkNode(_data.AsMemory(0, _length).ToArray(), [.. _lineOffsets]);
 	}
 
 	/// <summary>
@@ -563,7 +562,7 @@ namespace EpicGames.Horde.Logs
 	/// </summary>
 	class LogChunkSequenceBuilder
 	{
-		readonly List<LogChunkNode> _chunks = new List<LogChunkNode>();
+		readonly List<LogChunkNode> _chunks = [];
 		readonly LogChunkBuilder _nextChunkBuilder;
 		int _flushedLength;
 		int _flushedLineCount;

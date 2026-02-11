@@ -29,7 +29,7 @@ namespace EpicGames.Horde.Issues
 		/// List of keys which identify this issue.
 		/// </summary>
 		[JsonIgnore]
-		public HashSet<IssueKey> Keys { get; set; } = new HashSet<IssueKey>();
+		public HashSet<IssueKey> Keys { get; set; } = [];
 		IReadOnlySet<IssueKey> IIssueFingerprint.Keys => Keys;
 
 		/// <summary>
@@ -43,7 +43,7 @@ namespace EpicGames.Horde.Issues
 		/// Collection of additional metadata added by the handler
 		/// </summary>
 		[JsonIgnore]
-		public HashSet<IssueMetadata> Metadata { get; set; } = new HashSet<IssueMetadata>();
+		public HashSet<IssueMetadata> Metadata { get; set; } = [];
 		IReadOnlySet<IssueMetadata> IIssueFingerprint.Metadata => Metadata;
 
 		/// <summary>
@@ -60,7 +60,7 @@ namespace EpicGames.Horde.Issues
 		public HashSet<IssueKey>? SerializedKeys
 		{
 			get => (Keys.Count == 0) ? null : Keys;
-			set => Keys = value ?? new HashSet<IssueKey>();
+			set => Keys = value ?? [];
 		}
 
 		/// <summary>
@@ -71,7 +71,7 @@ namespace EpicGames.Horde.Issues
 		public HashSet<IssueMetadata>? SerializedMetadata
 		{
 			get => (Metadata.Count == 0) ? null : Metadata;
-			set => Metadata = value ?? new HashSet<IssueMetadata>();
+			set => Metadata = value ?? [];
 		}
 
 		/// <summary>

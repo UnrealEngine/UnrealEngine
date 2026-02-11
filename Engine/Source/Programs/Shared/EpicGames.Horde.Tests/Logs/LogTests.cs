@@ -25,7 +25,7 @@ namespace EpicGames.Horde.Tests
 		{
 			NgramSetBuilder builder = new NgramSetBuilder();
 
-			ulong[] values = { 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987, 1597, 2584, 4181, 6765, 10946, 0xfedcba9876543210UL };
+			ulong[] values = [1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987, 1597, 2584, 4181, 6765, 10946, 0xfedcba9876543210UL];
 			foreach (ulong value in values)
 			{
 				builder.Add(value);
@@ -105,12 +105,12 @@ namespace EpicGames.Horde.Tests
 
 			// Generate the test data
 			string[] lines =
-			{
+			[
 				"abcdefghi\n",
 				"jklmno123\n",
 				"pqrst99uv\n",
 				"wx\n"
-			};
+			];
 
 			LogBuilder builder = new LogBuilder(LogFormat.Text, 1, 1, NullLogger.Instance);
 			for (int lineIdx = 0; lineIdx < lines.Length; lineIdx++)
@@ -195,11 +195,11 @@ namespace EpicGames.Horde.Tests
 */
 		static async Task SearchLogDataTestAsync(LogIndexNode index)
 		{
-			await SearchLogDataTestAsync(index, "HISPANIOLA", 0, 4, new[] { 1503, 1520, 1525, 1595 });
-			await SearchLogDataTestAsync(index, "Hispaniola", 0, 4, new[] { 1503, 1520, 1525, 1595 });
-			await SearchLogDataTestAsync(index, "HizpaniolZ", 0, 4, Array.Empty<int>());
-			await SearchLogDataTestAsync(index, "Pieces of eight!", 0, 100, new[] { 2227, 2228, 5840, 5841, 7520 });
-			await SearchLogDataTestAsync(index, "NEWSLETTER", 0, 100, new[] { 7886 });
+			await SearchLogDataTestAsync(index, "HISPANIOLA", 0, 4, [1503, 1520, 1525, 1595]);
+			await SearchLogDataTestAsync(index, "Hispaniola", 0, 4, [1503, 1520, 1525, 1595]);
+			await SearchLogDataTestAsync(index, "HizpaniolZ", 0, 4, []);
+			await SearchLogDataTestAsync(index, "Pieces of eight!", 0, 100, [2227, 2228, 5840, 5841, 7520]);
+			await SearchLogDataTestAsync(index, "NEWSLETTER", 0, 100, [7886]);
 		}
 
 		static async Task SearchLogDataTestAsync(LogIndexNode index, string text, int firstLine, int count, int[] expectedLines)

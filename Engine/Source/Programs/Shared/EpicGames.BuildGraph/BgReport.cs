@@ -18,7 +18,7 @@ namespace EpicGames.BuildGraph
 		/// <summary>
 		/// Set of nodes to include in the report
 		/// </summary>
-		public HashSet<BgNodeDef> Nodes { get; } = new HashSet<BgNodeDef>();
+		public HashSet<BgNodeDef> Nodes { get; } = [];
 
 		/// <summary>
 		/// List of users to notify with this report

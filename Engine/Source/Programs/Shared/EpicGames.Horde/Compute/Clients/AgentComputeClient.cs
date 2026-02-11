@@ -29,7 +29,7 @@ namespace EpicGames.Horde.Compute.Clients
 			public ClusterId Cluster { get; } = s_cluster;
 
 			/// <inheritdoc/>
-			public IReadOnlyList<string> Properties { get; } = new List<string>();
+			public IReadOnlyList<string> Properties { get; } = [];
 
 			/// <inheritdoc/>
 			public IReadOnlyDictionary<string, int> AssignedResources => new Dictionary<string, int>();
@@ -135,10 +135,7 @@ namespace EpicGames.Horde.Compute.Clients
 			using ManagedProcessGroup group = new ManagedProcessGroup();
 			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 			{
-				List<string> arguments = new List<string>();
-				arguments.Add(hordeAgentAssembly);
-				arguments.Add("computeworker");
-				arguments.Add($"-port={port}");
+				List<string> arguments = [hordeAgentAssembly, "computeworker", $"-port={port}"];
 
 				using ManagedProcess process = new ManagedProcess(group, "dotnet", CommandLineArguments.Join(arguments), null, null, ProcessPriorityClass.Normal);
 

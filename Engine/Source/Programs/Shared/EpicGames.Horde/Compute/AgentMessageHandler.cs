@@ -43,7 +43,7 @@ namespace EpicGames.Horde.Compute
 		public AgentMessageHandler(DirectoryReference sandboxDir, Dictionary<string, string?>? envVars, bool executeInProcess, string? wineExecutablePath, string? containerEngineExecutable, ILogger logger)
 		{
 			_sandboxDir = sandboxDir;
-			_envVars = envVars ?? new Dictionary<string, string?>();
+			_envVars = envVars ?? [];
 			_executeInProcess = executeInProcess;
 			_wineExecutablePath = wineExecutablePath;
 			_containerEngineExecutable = containerEngineExecutable;
@@ -83,7 +83,7 @@ namespace EpicGames.Horde.Compute
 
 		async Task RunAsync(ComputeSocket socket, int channelId, int bufferSize, Func<Exception, Task> postException, CancellationToken cancellationToken)
 		{
-			List<Task> childTasks = new List<Task>();
+			List<Task> childTasks = [];
 			using AgentMessageChannel channel = socket.CreateAgentMessageChannel(channelId, bufferSize);
 			try
 			{
@@ -321,10 +321,10 @@ namespace EpicGames.Horde.Compute
 			using CancellationTokenSource cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationTokens);
 			CancellationToken cancellationToken = cancellationTokenSource.Token;
 
-			List<SharedMemoryBuffer> buffers = new();
+			List<SharedMemoryBuffer> buffers = [];
 			try
 			{
-				List<(int, ComputeBufferWriter)> writers = new List<(int, ComputeBufferWriter)>();
+				List<(int, ComputeBufferWriter)> writers = [];
 				while (await ipcReader.WaitToReadAsync(1, cancellationToken))
 				{
 					ReadOnlyMemory<byte> memory = ipcReader.GetReadBuffer();
@@ -432,7 +432,7 @@ namespace EpicGames.Horde.Compute
 
 		async Task ExecuteProcessAssemblyAsync(AgentMessageChannel channel, IReadOnlyList<string> arguments, string? workingDir, IReadOnlyDictionary<string, string?>? envVars, CancellationToken cancellationToken)
 		{
-			List<(string, string?)> prevEnvVars = new List<(string, string?)>();
+			List<(string, string?)> prevEnvVars = [];
 			if (envVars != null)
 			{
 				foreach ((string key, string? value) in envVars)
@@ -448,7 +448,7 @@ namespace EpicGames.Horde.Compute
 			try
 			{
 				string assemblyPath = FileReference.Combine(_sandboxDir, arguments[0]).FullName;
-				string[] mainArgs = arguments.Skip(1).ToArray();
+				string[] mainArgs = [.. arguments.Skip(1)];
 
 				_logger.LogWarning("Note: Loading and running {Assembly} in process", assemblyPath);
 
@@ -497,15 +497,15 @@ namespace EpicGames.Horde.Compute
 			}
 			await File.WriteAllTextAsync(envFilePath, sb.ToString(), cancellationToken);
 
-			List<string> resolvedArguments = new()
-			{
+			List<string> resolvedArguments =
+			[
 				"run",
 				"--tty", // Allocate a pseudo-TTY
 				"--rm", // Ensure container is removed after run
 				$"--user={linuxUid}:{linuxGid}", // Run container as current user (important for mounted dirs)
 				$"--volume={_sandboxDir}:{_sandboxDir}:rw",
 				"--env-file=" + envFilePath,
-			};
+			];
 
 			if (flags.HasFlag(ExecuteProcessFlags.ReplaceContainerEntrypoint))
 			{
@@ -541,7 +541,7 @@ namespace EpicGames.Horde.Compute
 				if (flags.HasFlag(ExecuteProcessFlags.UseWine) && _wineExecutablePath != null)
 				{
 					// Path to the original Windows executable is prepended to the argument list so Wine can run it
-					resolvedCommandLine = CommandLineArguments.Join(new[] { resolvedExecutable }.Concat(arguments).ToList());
+					resolvedCommandLine = CommandLineArguments.Join([resolvedExecutable, .. arguments]);
 					resolvedExecutable = _wineExecutablePath;
 				}
 

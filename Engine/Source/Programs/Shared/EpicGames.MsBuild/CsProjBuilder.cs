@@ -109,7 +109,7 @@ namespace EpicGames.MsBuild
 
 			using ProjectCollection projectCollection = new ProjectCollection(globalProperties);
 			ConcurrentDictionary<FileReference, Project> projects = new();
-			ConcurrentBag<FileReference> platformSpecificProjects = new();
+			ConcurrentBag<FileReference> platformSpecificProjects = [];
 			logger.LogDebug("Setup {Count} projects time: {TimeSeconds:0.00} s", foundProjects.Count, stopwatch.Elapsed.TotalSeconds);
 
 			stopwatch.Restart();
@@ -117,7 +117,7 @@ namespace EpicGames.MsBuild
 			IEnumerable<FileReference> toProcess = outOfDateProjects;
 			while (toProcess.Any())
 			{
-				ConcurrentBag<FileReference> referencedProjects = new();
+				ConcurrentBag<FileReference> referencedProjects = [];
 				Parallel.ForEach(toProcess, (foundProject) =>
 				{
 					string projectPath = Path.GetFullPath(foundProject.FullName);
@@ -476,7 +476,7 @@ namespace EpicGames.MsBuild
 			}
 
 			// Acquire a mutex to prevent running builds from different processes concurrently
-			Task<IDisposable> mutexTask = SingleInstanceMutex.AcquireAsync($"Global\\CsProj_{Sha1Hash.Compute(Encoding.Default.GetBytes(hook.EngineDirectory.FullName)).ToString()}", cancellationToken);
+			Task<IDisposable> mutexTask = SingleInstanceMutex.AcquireAsync($"Global\\CsProj_{Sha1Hash.Compute(Encoding.Default.GetBytes(hook.EngineDirectory.FullName))}", cancellationToken);
 
 			Task delayTask = Task.Delay(TimeSpan.FromSeconds(1.0), cancellationToken);
 			if (Task.WhenAny(mutexTask, delayTask) == delayTask)

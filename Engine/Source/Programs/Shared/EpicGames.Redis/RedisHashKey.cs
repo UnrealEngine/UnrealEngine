@@ -379,7 +379,7 @@ namespace EpicGames.Redis
 
 			public HashRecordInfo()
 			{
-				List<HashPropertyInfo<T>> properties = new List<HashPropertyInfo<T>>();
+				List<HashPropertyInfo<T>> properties = [];
 				foreach (PropertyInfo propertyInfo in typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance))
 				{
 					properties.Add(new HashPropertyInfo<T>(propertyInfo));
@@ -446,7 +446,7 @@ namespace EpicGames.Redis
 		/// <inheritdoc cref="IDatabaseAsync.HashSetAsync(RedisKey, HashEntry[], CommandFlags)"/>
 		public static Task HashSetAsync<TName, TValue>(this IDatabaseAsync target, RedisHashKey<TName, TValue> key, IEnumerable<HashEntry<TName, TValue>> entries, CommandFlags flags = CommandFlags.None)
 		{
-			return target.HashSetAsync(key.Inner, entries.Select(x => (HashEntry)x).ToArray(), flags);
+			return target.HashSetAsync(key.Inner, [.. entries.Select(x => (HashEntry)x)], flags);
 		}
 
 		#endregion

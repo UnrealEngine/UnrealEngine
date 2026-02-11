@@ -213,7 +213,7 @@ namespace EpicGames.Core
 		/// <returns>List of chunk offsets and hashes</returns>
 		public static List<(int, uint)> FindSplitPoints(ReadOnlySpan<byte> span, int minSize, int maxSize, int targetSize)
 		{
-			List<(int, uint)> chunkPoints = new List<(int, uint)>();
+			List<(int, uint)> chunkPoints = [];
 
 			int offset = 0;
 			for (; ; )
@@ -242,7 +242,7 @@ namespace EpicGames.Core
 		/// <returns>List of chunk offsets and hashes</returns>
 		public static unsafe List<(int, uint)> FindCandidateSplitPoints(ReadOnlySpan<byte> span, int windowSize, uint threshold)
 		{
-			List<(int, uint)> offsets = new List<(int, uint)>();
+			List<(int, uint)> offsets = [];
 			if (span.Length < windowSize)
 			{
 				return offsets;

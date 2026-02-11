@@ -17,7 +17,7 @@ namespace EpicGames.Horde.Commits
 
 		public static bool PresenceOf(this Group group)
 		{
-			return group.Success ? true : false;
+			return group.Success;
 		}
 	}
 

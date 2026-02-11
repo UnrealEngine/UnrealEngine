@@ -86,7 +86,7 @@ namespace EpicGames.Horde.Storage.Backends
 
 				if (length.HasValue && length.Value == 0)
 				{
-					return new MemoryStream(Array.Empty<byte>());
+					return new MemoryStream([]);
 				}
 
 				using (HttpClient httpClient = _createClient())
@@ -200,7 +200,7 @@ namespace EpicGames.Horde.Storage.Backends
 					? new HttpRequestMessage(HttpMethod.Put, $"{_basePath}/blobs/{locator.Value}")
 					: new HttpRequestMessage(HttpMethod.Post, $"{_basePath}/blobs"))
 					{
-						using MultipartFormDataContent form = new MultipartFormDataContent();
+						using MultipartFormDataContent form = [];
 						if (streamContent != null)
 						{
 							form.Add(streamContent, "file", "filename");

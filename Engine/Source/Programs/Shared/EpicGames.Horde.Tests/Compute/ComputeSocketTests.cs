@@ -28,8 +28,8 @@ namespace EpicGames.Horde.Tests.Compute
 		public const int TestTimoutMs = 40000;
 		class TestComputeSocket : ComputeSocket, IDisposable
 		{
-			public Dictionary<int, ComputeBufferWriter> RecvBufferWriters { get; } = new Dictionary<int, ComputeBufferWriter>();
-			public Dictionary<int, ComputeBufferReader> SendBufferReaders { get; } = new Dictionary<int, ComputeBufferReader>();
+			public Dictionary<int, ComputeBufferWriter> RecvBufferWriters { get; } = [];
+			public Dictionary<int, ComputeBufferReader> SendBufferReaders { get; } = [];
 
 			public override ComputeProtocol Protocol => ComputeProtocol.Latest;
 			public override ILogger Logger => NullLogger.Instance;
@@ -167,7 +167,7 @@ namespace EpicGames.Horde.Tests.Compute
 					using (AgentMessage message = await channel.ReceiveAsync(cancellationToken))
 					{
 						Assert.AreEqual(AgentMessageType.Ping, message.Type);
-						Assert.IsTrue(message.Data.Span.SequenceEqual(ReadOnlySpan<byte>.Empty));
+						Assert.IsTrue(message.Data.Span.SequenceEqual([]));
 					}
 
 					await channel.SendXorRequestAsync(new byte[] { 1, 2, 3 }, 44, cancellationToken);
@@ -226,13 +226,13 @@ namespace EpicGames.Horde.Tests.Compute
 						byte[] readData = await FileReference.ReadAllBytesAsync(file, cancellationToken);
 						Assert.IsTrue(readData.SequenceEqual(data));
 
-						await channel.DeleteFilesAsync(new[] { "subdir/hello.txt" }, cancellationToken);
+						await channel.DeleteFilesAsync(["subdir/hello.txt"], cancellationToken);
 
 						await channel.PingAsync(cancellationToken);
 						using (AgentMessage message = await channel.ReceiveAsync(cancellationToken))
 						{
 							Assert.AreEqual(AgentMessageType.Ping, message.Type);
-							Assert.IsTrue(message.Data.Span.SequenceEqual(ReadOnlySpan<byte>.Empty));
+							Assert.IsTrue(message.Data.Span.SequenceEqual([]));
 						}
 
 						Assert.IsFalse(FileReference.Exists(file));

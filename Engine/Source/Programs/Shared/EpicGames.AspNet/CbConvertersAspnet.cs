@@ -101,18 +101,18 @@ namespace EpicGames.AspNet
 				throw new CbException($"Error converting field \"{field.Name}\" to ValidationProblemDetails. Expected CbObject.");
 			}
 
-			Dictionary<string, string[]> errors = new Dictionary<string, string[]>();
+			Dictionary<string, string[]> errors = [];
 
 			foreach (CbField error in field[new Utf8String("errors")].AsObject())
 			{
-				List<string> errorValuesList = new List<string>();
+				List<string> errorValuesList = [];
 				
 				foreach (CbField errorValue in error.AsArray())
 				{
 					errorValuesList.Add(errorValue.AsString());
 				}
 				
-				errors[error.Name.ToString()] = errorValuesList.ToArray();
+				errors[error.Name.ToString()] = [.. errorValuesList];
 			}
 
 			ValidationProblemDetails result = new ValidationProblemDetails

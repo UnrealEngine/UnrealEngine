@@ -30,7 +30,7 @@ namespace EpicGames.Perforce
 		}
 
 		readonly ILogger _inner;
-		readonly List<ClientView> _clients = new List<ClientView>();
+		readonly List<ClientView> _clients = [];
 
 		/// <summary>
 		/// Accessor for the inner logger
@@ -160,8 +160,8 @@ namespace EpicGames.Perforce
 			Utf8JsonReader reader = new Utf8JsonReader(data.Span);
 			for (bool valid = ReadFirstLogProperty(ref reader); valid; valid = ReadNextLogProperty(ref reader))
 			{
-				ReadOnlySpan<byte> type = ReadOnlySpan<byte>.Empty;
-				ReadOnlySpan<byte> text = ReadOnlySpan<byte>.Empty;
+				ReadOnlySpan<byte> type = [];
+				ReadOnlySpan<byte> text = [];
 				string? file = null;
 
 				// Get the $type and $text properties

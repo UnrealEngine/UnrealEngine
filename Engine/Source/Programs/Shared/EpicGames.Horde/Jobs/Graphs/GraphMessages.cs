@@ -19,22 +19,22 @@ namespace EpicGames.Horde.Jobs.Graphs
 		/// <summary>
 		/// Inputs for this node
 		/// </summary>
-		public List<string> Inputs { get; set; } = new List<string>();
+		public List<string> Inputs { get; set; } = [];
 
 		/// <summary>
 		/// Output from this node
 		/// </summary>
-		public List<string> Outputs { get; set; } = new List<string>();
+		public List<string> Outputs { get; set; } = [];
 
 		/// <summary>
 		/// Indices of nodes which must have succeeded for this node to run
 		/// </summary>
-		public List<string> InputDependencies { get; set; } = new List<string>();
+		public List<string> InputDependencies { get; set; } = [];
 
 		/// <summary>
 		/// Indices of nodes which must have completed for this node to run
 		/// </summary>
-		public List<string> OrderDependencies { get; set; } = new List<string>();
+		public List<string> OrderDependencies { get; set; } = [];
 
 		/// <summary>
 		/// The priority of this node
@@ -99,7 +99,7 @@ namespace EpicGames.Horde.Jobs.Graphs
 		/// <summary>
 		/// Nodes in the group
 		/// </summary>
-		public List<GetNodeResponse> Nodes { get; set; } = new List<GetNodeResponse>();
+		public List<GetNodeResponse> Nodes { get; set; } = [];
 
 		/// <summary>
 		/// Constructor
@@ -123,7 +123,7 @@ namespace EpicGames.Horde.Jobs.Graphs
 		/// <summary>
 		/// Nodes which must be part of the job for the aggregate to be shown
 		/// </summary>
-		public List<string> Nodes { get; set; } = new List<string>();
+		public List<string> Nodes { get; set; } = [];
 
 		/// <summary>
 		/// Constructor
@@ -172,12 +172,12 @@ namespace EpicGames.Horde.Jobs.Graphs
 		/// <summary>
 		/// Nodes which must be part of the job for the aggregate to be shown
 		/// </summary>
-		public List<string> RequiredNodes { get; set; } = new List<string>();
+		public List<string> RequiredNodes { get; set; } = [];
 
 		/// <summary>
 		/// Nodes to include in the status of this aggregate, if present in the job
 		/// </summary>
-		public List<string> IncludedNodes { get; set; } = new List<string>();
+		public List<string> IncludedNodes { get; set; } = [];
 	}
 
 	/// <summary>

@@ -140,7 +140,7 @@ namespace EpicGames.Horde.Streams
 			WorkspaceTypes = stream.WorkspaceTypes.ToDictionary(x => x.Key, x => new GetWorkspaceTypeResponse(x.Value));
 			Templates = templates;
 			Workflows = stream.Workflows.ConvertAll(x => new GetWorkflowResponse(x));
-			Aliases = stream.Aliases.Select(x => new GetStreamAliasResponse(x)).ToList();
+			Aliases = [.. stream.Aliases.Select(x => new GetStreamAliasResponse(x))];
 			PausedUntil = stream.PausedUntil;
 			PauseComment = stream.PauseComment;
 		}
@@ -164,7 +164,7 @@ namespace EpicGames.Horde.Streams
 		public GetStreamAliasResponse()
 		{
 			Name = String.Empty;
-			Templates = new List<TemplateId>();
+			Templates = [];
 		}
 
 		/// <summary>
@@ -174,7 +174,7 @@ namespace EpicGames.Horde.Streams
 		public GetStreamAliasResponse(IStreamAlias alias)
 		{
 			Name = alias.Name;
-			Templates = alias.Templates.ToList();
+			Templates = [.. alias.Templates];
 		}
 	}
 

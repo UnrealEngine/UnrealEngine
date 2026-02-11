@@ -192,16 +192,11 @@ namespace EpicGames.Core
 						_viewAccessor!.SafeMemoryMappedViewHandle.ReleasePointer();
 						_pointer = null;
 					}
-					if (_viewAccessor != null)
-					{
-						_viewAccessor.Dispose();
-						_viewAccessor = null;
-					}
-					if (_file != null)
-					{
-						_file.Dispose();
-						_file = null;
-					}
+
+					_viewAccessor?.Dispose();
+					_viewAccessor = null;
+					_file?.Dispose();
+					_file = null;
 				}
 			}
 		}

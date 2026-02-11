@@ -105,13 +105,13 @@ namespace EpicGames.Horde.Auth
 		/// <returns></returns>
 		async Task UpdateAccessTokenAsync(CancellationToken cancellationToken)
 		{
-			KeyValuePair<string, string>[] content = new KeyValuePair<string, string>[]
-			{
+			KeyValuePair<string, string>[] content =
+			[
 				new KeyValuePair<string, string>("grant_type", _options.GrantType),
 				new KeyValuePair<string, string>("client_id", _options.ClientId),
 				new KeyValuePair<string, string>("client_secret", _options.ClientSecret),
 				new KeyValuePair<string, string>("scope", _options.Scope)
-			};
+			];
 
 			try
 			{

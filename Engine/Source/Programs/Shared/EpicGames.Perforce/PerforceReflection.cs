@@ -141,12 +141,12 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// List of fields in the record. These should be ordered to match P4 output for maximum efficiency.
 		/// </summary>
-		public List<TaggedPropertyInfo> Properties { get; } = new List<TaggedPropertyInfo>();
+		public List<TaggedPropertyInfo> Properties { get; } = [];
 
 		/// <summary>
 		/// Map of name to tag info
 		/// </summary>
-		public Dictionary<TaggedPropertyNameAndRank, TaggedPropertyInfo> NameAndRankToInfo { get; set; } = new Dictionary<TaggedPropertyNameAndRank, TaggedPropertyInfo>();
+		public Dictionary<TaggedPropertyNameAndRank, TaggedPropertyInfo> NameAndRankToInfo { get; set; } = [];
 
 		/// <summary>
 		/// Bitmask of all the required tags. Formed by bitwise-or'ing the RequiredTagBitMask fields for each required CachedTagInfo.
@@ -183,17 +183,17 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// Map of name to value
 		/// </summary>
-		public Dictionary<Utf8String, int> _nameToValue = new Dictionary<Utf8String, int>();
+		public Dictionary<Utf8String, int> _nameToValue = [];
 
 		/// <summary>
 		/// Map of value to name
 		/// </summary>
-		public Dictionary<int, Utf8String> _valueToName = new Dictionary<int, Utf8String>();
+		public Dictionary<int, Utf8String> _valueToName = [];
 
 		/// <summary>
 		/// List of name/value pairs
 		/// </summary>
-		public List<KeyValuePair<string, int>> _nameValuePairs = new List<KeyValuePair<string, int>>();
+		public List<KeyValuePair<string, int>> _nameValuePairs = [];
 
 		/// <summary>
 		/// Constructor
@@ -306,7 +306,7 @@ namespace EpicGames.Perforce
 		{
 			if (_bHasFlagsAttribute)
 			{
-				List<string> names = new List<string>();
+				List<string> names = [];
 
 				int combinedIntegerValue = 0;
 				foreach (KeyValuePair<string, int> pair in _nameValuePairs)
@@ -472,7 +472,7 @@ namespace EpicGames.Perforce
 				record = new CachedRecordInfo(recordType, GetCreateRecordDelegate(recordType));
 
 				// Find all the properties in the record
-				AddRecordProperties(recordType, record, Array.Empty<NestedRecordInfo>());
+				AddRecordProperties(recordType, record, []);
 				record.NameAndRankToInfo = record.Properties.ToDictionary(x => new TaggedPropertyNameAndRank(x.Tag, x.ParentRecords.Length), x => x);
 
 				// Try to save the record info, or get the version that's already in the cache
@@ -580,7 +580,7 @@ namespace EpicGames.Perforce
 				{
 					Type newRecordType = property.PropertyType.GenericTypeArguments[0];
 					NestedRecordInfo newParentRecord = new NestedRecordInfo(property, GetCreateRecordDelegate(newRecordType));
-					AddRecordProperties(newRecordType, rootRecord, parentRecords.Append(newParentRecord).ToArray());
+					AddRecordProperties(newRecordType, rootRecord, [.. parentRecords, newParentRecord]);
 				}
 			}
 		}

@@ -65,7 +65,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <summary>
 		/// Metadata for this commit, keyed by arbitrary GUID
 		/// </summary>
-		public Dictionary<Guid, IHashedBlobRef> Metadata { get; } = new Dictionary<Guid, IHashedBlobRef>();
+		public Dictionary<Guid, IHashedBlobRef> Metadata { get; } = [];
 
 		/// <summary>
 		/// Constructor

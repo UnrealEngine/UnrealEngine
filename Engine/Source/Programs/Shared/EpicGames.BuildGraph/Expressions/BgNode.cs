@@ -204,7 +204,7 @@ namespace EpicGames.BuildGraph.Expressions
 		static BgString GetNodeNameFromTemplate(string template, ParameterInfo[] parameters, IReadOnlyList<object?> arguments)
 		{
 			// Create a list of lazily computed string fragments which comprise the evaluated name
-			List<BgString> fragments = new List<BgString>();
+			List<BgString> fragments = [];
 
 			int lastIdx = 0;
 			for (int nextIdx = 0; nextIdx < template.Length; nextIdx++)
@@ -375,7 +375,7 @@ namespace EpicGames.BuildGraph.Expressions
 			}
 			else
 			{
-				BgExpr[] outputs = CreateOutputExprs(new[] { type });
+				BgExpr[] outputs = CreateOutputExprs([type]);
 				OutputCount = outputs.Length;
 				return (T)(object)outputs[0];
 			}

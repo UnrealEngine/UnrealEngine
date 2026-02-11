@@ -23,7 +23,7 @@ namespace EpicGames.Perforce
 		/// </summary>
 		public PerforceViewMap()
 		{
-			Entries = new List<PerforceViewMapEntry>();
+			Entries = [];
 		}
 
 		/// <summary>
@@ -32,7 +32,7 @@ namespace EpicGames.Perforce
 		/// <param name="entries"></param>
 		public PerforceViewMap(IEnumerable<PerforceViewMapEntry> entries)
 		{
-			Entries = entries.ToList();
+			Entries = [.. entries];
 		}
 
 		/// <summary>
@@ -41,7 +41,7 @@ namespace EpicGames.Perforce
 		/// <param name="other"></param>
 		public PerforceViewMap(PerforceViewMap other)
 		{
-			Entries = new List<PerforceViewMapEntry>(other.Entries);
+			Entries = [.. other.Entries];
 		}
 
 		/// <summary>
@@ -59,7 +59,7 @@ namespace EpicGames.Perforce
 		/// <returns></returns>
 		public PerforceViewMap Invert()
 		{
-			List<PerforceViewMapEntry> entries = new List<PerforceViewMapEntry>();
+			List<PerforceViewMapEntry> entries = [];
 			foreach (PerforceViewMapEntry entry in Entries)
 			{
 				entries.Add(new PerforceViewMapEntry(entry.Include, entry.Target, entry.Source));
@@ -139,7 +139,7 @@ namespace EpicGames.Perforce
 		/// <returns></returns>
 		public List<string> GetRootPaths(StringComparison comparison)
 		{
-			List<string> rootPaths = new List<string>();
+			List<string> rootPaths = [];
 			foreach (PerforceViewMapEntry entry in Entries)
 			{
 				if (entry.Include)

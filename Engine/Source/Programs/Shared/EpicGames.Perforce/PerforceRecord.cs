@@ -234,7 +234,7 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// The rows in this record
 		/// </summary>
-		public List<KeyValuePair<Utf8String, PerforceValue>> Rows { get; } = new List<KeyValuePair<Utf8String, PerforceValue>>();
+		public List<KeyValuePair<Utf8String, PerforceValue>> Rows { get; } = [];
 
 		/// <summary>
 		/// Create a record from a set of fields

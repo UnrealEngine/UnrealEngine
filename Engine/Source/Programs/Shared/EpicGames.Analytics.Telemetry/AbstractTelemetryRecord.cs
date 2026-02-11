@@ -38,7 +38,7 @@ namespace EpicGames.Analytics
 		/// </remarks>
 		public Hashtable ToHashtable()
 		{
-			Hashtable result = new Hashtable();
+			Hashtable result = [];
 			WriteProperties(result);
 			return result;
 		}

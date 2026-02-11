@@ -127,7 +127,7 @@ namespace EpicGames.Horde.Commits
 		/// <returns>The last code change</returns>
 		public static async ValueTask<ICommit?> GetLastCodeChangeAsync(this ICommitCollection commitCollection, CommitId? maxCommitId, CancellationToken cancellationToken = default)
 		{
-			return await commitCollection.FindAsync(minCommitId: null, maxCommitId: maxCommitId, maxResults: 1, tags: new[] { CommitTag.Code }, cancellationToken: cancellationToken).FirstOrDefaultAsync(cancellationToken);
+			return await commitCollection.FindAsync(minCommitId: null, maxCommitId: maxCommitId, maxResults: 1, tags: [CommitTag.Code], cancellationToken: cancellationToken).FirstOrDefaultAsync(cancellationToken);
 		}
 
 		/// <summary>

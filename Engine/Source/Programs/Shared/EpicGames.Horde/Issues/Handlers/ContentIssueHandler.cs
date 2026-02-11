@@ -12,7 +12,7 @@ namespace EpicGames.Horde.Issues.Handlers
 	[IssueHandler]
 	public class ContentIssueHandler : IssueHandler
 	{
-		readonly List<IssueEventGroup> _issues = new List<IssueEventGroup>();
+		readonly List<IssueEventGroup> _issues = [];
 
 		static bool IsMatchingEventId(EventId eventId) => eventId == KnownLogEvents.Engine_AssetLog;
 		static bool IsMaskedEventId(EventId eventId) => eventId == KnownLogEvents.ExitCode;

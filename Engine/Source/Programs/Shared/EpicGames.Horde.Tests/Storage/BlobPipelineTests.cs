@@ -22,7 +22,7 @@ namespace EpicGames.Horde.Tests.Storage
 		{
 			BundleStorageNamespace client = BundleStorageNamespace.CreateInMemory(NullLogger.Instance);
 
-			List<IHashedBlobRef> handles = new List<IHashedBlobRef>();
+			List<IHashedBlobRef> handles = [];
 			await using (IBlobWriter writer = client.CreateBlobWriter())
 			{
 				for (int idx = 0; idx < 4000; idx++)

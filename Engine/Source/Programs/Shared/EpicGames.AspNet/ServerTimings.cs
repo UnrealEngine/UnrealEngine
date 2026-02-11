@@ -86,7 +86,7 @@ namespace EpicGames.AspNet
 
 	public class ServerTiming : IServerTiming
 	{
-		private readonly ConcurrentBag<ServerTimingMetric> _metrics = new ConcurrentBag<ServerTimingMetric>();
+		private readonly ConcurrentBag<ServerTimingMetric> _metrics = [];
 
 		public void AddServerTimingMetric(string metricName, double? duration, string? description)
 		{

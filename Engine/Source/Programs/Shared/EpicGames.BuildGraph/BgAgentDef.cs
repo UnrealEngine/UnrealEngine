@@ -21,17 +21,17 @@ namespace EpicGames.BuildGraph
 		/// Array of valid agent types that these nodes may run on. When running in the build system, this determines the class of machine that should
 		/// be selected to run these nodes. The first defined agent type for this branch will be used.
 		/// </summary>
-		public List<string> PossibleTypes { get; } = new List<string>();
+		public List<string> PossibleTypes { get; } = [];
 
 		/// <summary>
 		/// List of nodes in this agent group.
 		/// </summary>
-		public List<BgNodeDef> Nodes { get; set; } = new List<BgNodeDef>();
+		public List<BgNodeDef> Nodes { get; set; } = [];
 
 		/// <summary>
 		/// Diagnostics to output if executing this agent
 		/// </summary>
-		public List<BgDiagnosticDef> Diagnostics { get; } = new List<BgDiagnosticDef>();
+		public List<BgDiagnosticDef> Diagnostics { get; } = [];
 
 		/// <summary>
 		/// Constructor

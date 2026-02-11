@@ -582,7 +582,7 @@ namespace EpicGames.Horde.Jobs.Graphs
 		/// <param name="graph">Existing graph containing a node</param>
 		/// <param name="node">Node to copy</param>
 		public NewNode(IGraph graph, INode node)
-			: this(node.Name, node.Inputs.Select(x => graph.GetNode(x.NodeRef).Name).ToList(), node.OutputNames.ToList(), node.InputDependencies.Select(x => graph.GetNode(x).Name).ToList(), node.OrderDependencies.Select(x => graph.GetNode(x).Name).ToList(), node.Priority, node.AllowRetry, node.RunEarly, node.Warnings, node.Credentials?.ToDictionary(x => x.Key, x => x.Value), node.Properties?.ToDictionary(x => x.Key, x => x.Value), node.Annotations)
+			: this(node.Name, [.. node.Inputs.Select(x => graph.GetNode(x.NodeRef).Name)], [.. node.OutputNames], [.. node.InputDependencies.Select(x => graph.GetNode(x).Name)], [.. node.OrderDependencies.Select(x => graph.GetNode(x).Name)], node.Priority, node.AllowRetry, node.RunEarly, node.Warnings, node.Credentials?.ToDictionary(x => x.Key, x => x.Value), node.Properties?.ToDictionary(x => x.Key, x => x.Value), node.Annotations)
 		{
 		}
 	}
@@ -619,7 +619,7 @@ namespace EpicGames.Horde.Jobs.Graphs
 		/// <param name="graph">Graph containing the node group</param>
 		/// <param name="group">Node group to copy</param>
 		public NewGroup(IGraph graph, INodeGroup group)
-			: this(group.AgentType, group.Nodes.Select(x => new NewNode(graph, x)).ToList())
+			: this(group.AgentType, [.. group.Nodes.Select(x => new NewNode(graph, x))])
 		{
 		}
 	}
@@ -669,12 +669,12 @@ namespace EpicGames.Horde.Jobs.Graphs
 		/// <summary>
 		/// Nodes which must be part of the job for the aggregate to be valid
 		/// </summary>
-		public List<string> RequiredNodes { get; set; } = new List<string>();
+		public List<string> RequiredNodes { get; set; } = [];
 
 		/// <summary>
 		/// Nodes which must be part of the job for the aggregate to be valid
 		/// </summary>
-		public List<string> IncludedNodes { get; set; } = new List<string>();
+		public List<string> IncludedNodes { get; set; } = [];
 	}
 
 	/// <summary>

@@ -154,7 +154,7 @@ namespace EpicGames.Perforce
 		/// </summary>
 		public static IPerforceEnvironment Default { get; } = CreateDefaultEnvironment();
 
-		static readonly Dictionary<DirectoryReference, IPerforceEnvironment> s_directoryToEnvironment = new Dictionary<DirectoryReference, IPerforceEnvironment>();
+		static readonly Dictionary<DirectoryReference, IPerforceEnvironment> s_directoryToEnvironment = [];
 
 		static IPerforceEnvironment CreateDefaultEnvironment()
 		{

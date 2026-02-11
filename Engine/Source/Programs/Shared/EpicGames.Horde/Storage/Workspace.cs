@@ -345,11 +345,8 @@ namespace EpicGames.Horde.Storage
 
 			public void Unlink()
 			{
-				if (Parent != null)
-				{
-					Parent._directories.Remove(Name);
-					Parent = null;
-				}
+				Parent?._directories.Remove(Name);
+				Parent = null;
 			}
 
 			public string GetPath()
@@ -500,8 +497,8 @@ namespace EpicGames.Horde.Storage
 			public IoHash Hash { get; }
 			public long Length { get; }
 
-			public List<FileState> Files { get; } = new List<FileState>();
-			public List<ChunkInfo> Chunks { get; } = new List<ChunkInfo>();
+			public List<FileState> Files { get; } = [];
+			public List<ChunkInfo> Chunks { get; } = [];
 
 			public HashInfo(IoHash hash, long length)
 			{
@@ -543,8 +540,8 @@ namespace EpicGames.Horde.Storage
 		readonly DirectoryState _rootDirState;
 		readonly DirectoryState _hordeDirState;
 		readonly DirectoryState _cacheDirState;
-		readonly List<LayerState> _customLayers = new List<LayerState>();
-		readonly Dictionary<IoHash, HashInfo> _hashes = new Dictionary<IoHash, HashInfo>();
+		readonly List<LayerState> _customLayers = [];
+		readonly Dictionary<IoHash, HashInfo> _hashes = [];
 		readonly ILogger _logger;
 
 		/// <summary>
@@ -563,7 +560,7 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// Layers current in this workspace
 		/// </summary>
-		public IReadOnlyList<WorkspaceLayerId> CustomLayers => _customLayers.Select(x => x.Id).ToList();
+		public IReadOnlyList<WorkspaceLayerId> CustomLayers => [.. _customLayers.Select(x => x.Id)];
 
 		/// <summary>
 		/// Constructor
@@ -761,7 +758,7 @@ namespace EpicGames.Horde.Storage
 				return hashInfo.Index == ReferencedIndex;
 			}
 
-			List<HashInfo> hashes = new List<HashInfo>(_hashes.Values);
+			List<HashInfo> hashes = [.. _hashes.Values];
 			foreach (HashInfo hashInfo in hashes)
 			{
 				hashInfo.Index = (hashInfo.Files.Count > 0) ? ReferencedIndex : UnknownIndex;
@@ -823,7 +820,7 @@ namespace EpicGames.Horde.Storage
 		// Gets the names of layers
 		List<string> GetLayerNames(LayerFlags layers)
 		{
-			List<string> names = new List<string>();
+			List<string> names = [];
 			while (layers != 0)
 			{
 				LayerFlags layer = (layers & ~(layers - 1));
@@ -930,7 +927,7 @@ namespace EpicGames.Horde.Storage
 
 		void ForgetMatchingFiles(LayerFlags layer, DirectoryState dirState, string namePrefix, FileFilter filter)
 		{
-			List<FileState> removeFiles = new List<FileState>();
+			List<FileState> removeFiles = [];
 			foreach (FileState nextFile in dirState.Files)
 			{
 				if ((nextFile.Layers & layer) != 0)
@@ -947,7 +944,7 @@ namespace EpicGames.Horde.Storage
 				}
 			}
 
-			List<DirectoryState> removeDirectories = new List<DirectoryState>();
+			List<DirectoryState> removeDirectories = [];
 			foreach (DirectoryState nextDirectory in dirState.Directories)
 			{
 				if ((nextDirectory.Layers & layer) != 0)
@@ -989,8 +986,8 @@ namespace EpicGames.Horde.Storage
 
 		class CleanVisitor(ILogger logger) : Visitor
 		{
-			public ConcurrentBag<FileState> RemoveFiles { get; } = new ConcurrentBag<FileState>();
-			public ConcurrentBag<DirectoryState> RemoveDirs { get; } = new ConcurrentBag<DirectoryState>();
+			public ConcurrentBag<FileState> RemoveFiles { get; } = [];
+			public ConcurrentBag<DirectoryState> RemoveDirs { get; } = [];
 
 			public override void FileAdded(string path, DirectoryState parentDir, FileInfo fileInfo)
 			{
@@ -1515,7 +1512,7 @@ namespace EpicGames.Horde.Storage
 
 		void RemoveOldState(DirectoryState dirState, LayerFlags layer)
 		{
-			List<DirectoryState> removeDirs = new List<DirectoryState>();
+			List<DirectoryState> removeDirs = [];
 			foreach (DirectoryState subDirState in dirState.Directories)
 			{
 				RemoveOldState(subDirState, layer);
@@ -1530,8 +1527,8 @@ namespace EpicGames.Horde.Storage
 				}
 			}
 
-			List<FileState> cacheFiles = new List<FileState>();
-			List<FileState> removeFiles = new List<FileState>();
+			List<FileState> cacheFiles = [];
+			List<FileState> removeFiles = [];
 			foreach (FileState fileState in dirState.Files)
 			{
 				if ((fileState.Pending & PendingFlags.RemoveFromLayer) != 0)
@@ -2097,13 +2094,13 @@ namespace EpicGames.Horde.Storage
 				DirectoryInfo dirInfo = GetDirectoryReference(dirState).ToDirectoryInfo();
 				FileSystemInfo[] fileSystemInfos = dirInfo.GetFileSystemInfos();
 
-				List<DirectoryState> addedDirectories = new List<DirectoryState>();
-				List<FileInfo> addedFiles = new List<FileInfo>();
+				List<DirectoryState> addedDirectories = [];
+				List<FileInfo> addedFiles = [];
 				using (IDisposable stateLock = await semaphore.WaitDisposableAsync(cancellationToken))
 				{
 					// Duplicate the current files and subdirectories before we add anything new
-					FileState[] files = dirState.Files.ToArray();
-					DirectoryState[] subDirStates = dirState.Directories.ToArray();
+					FileState[] files = [.. dirState.Files];
+					DirectoryState[] subDirStates = [.. dirState.Directories];
 
 					// Enumerate everything in this directory
 					Dictionary<string, FileInfo> nameToFileInfo = new Dictionary<string, FileInfo>(StringComparer.Ordinal);
@@ -2219,7 +2216,7 @@ namespace EpicGames.Horde.Storage
 
 			using Blake3.Hasher hasher = Blake3.Hasher.New();
 
-			List<(IoHash, long)> chunks = new List<(IoHash, long)>();
+			List<(IoHash, long)> chunks = [];
 			while (await output.MoveNextAsync(cancellationToken))
 			{
 				IoHash chunkHash = IoHash.Compute(output.Data.Span);

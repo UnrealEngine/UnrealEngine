@@ -17,7 +17,7 @@ namespace EpicGames.BuildGraph.Tests
 		{
 			public NestedObject? Nested { get; set; }
 			public List<string>? StringList { get; set; }
-			public List<NestedObject> NestedList { get; } = new List<NestedObject>();
+			public List<NestedObject> NestedList { get; } = [];
 		}
 
 		[TestMethod]

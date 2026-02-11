@@ -66,9 +66,9 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 			public DebugProxy(Packet packet)
 			{
-				Types = Enumerable.Range(0, packet.GetTypeCount()).Select(packet.GetType).ToArray();
-				Imports = Enumerable.Range(0, packet.GetImportCount()).Select(packet.GetImport).ToArray();
-				Exports = Enumerable.Range(0, packet.GetExportCount()).Select(packet.GetExport).ToArray();
+				Types = [.. Enumerable.Range(0, packet.GetTypeCount()).Select(packet.GetType)];
+				Imports = [.. Enumerable.Range(0, packet.GetImportCount()).Select(packet.GetImport)];
+				Exports = [.. Enumerable.Range(0, packet.GetExportCount()).Select(packet.GetExport)];
 			}
 		}
 

@@ -32,8 +32,8 @@ namespace EpicGames.Tracing.UnrealInsights
 
 	public class UnrealInsightsReader
 	{
-		public Dictionary<ushort, EventType> EventTypes { get; } = new Dictionary<ushort, EventType>();
-		public Dictionary<ushort, List<ITraceEvent>> EventsPerThread { get; } = new Dictionary<ushort, List<ITraceEvent>>();
+		public Dictionary<ushort, EventType> EventTypes { get; } = [];
+		public Dictionary<ushort, List<ITraceEvent>> EventsPerThread { get; } = [];
 
 		internal int NumTransportPacketsRead { get; private set; } = 0;
 
@@ -83,7 +83,7 @@ namespace EpicGames.Tracing.UnrealInsights
 		/// <returns>A stream of data per thread</returns>
 		public Dictionary<ushort, MemoryStream> Demux(BinaryReader reader)
 		{
-			Dictionary<ushort, MemoryStream> threadStreams = new Dictionary<ushort, MemoryStream>();
+			Dictionary<ushort, MemoryStream> threadStreams = [];
 			while (reader.BaseStream.Position < reader.BaseStream.Length)
 			{
 				TransportPacket packet = TransportPacket.Deserialize(reader);
@@ -107,7 +107,7 @@ namespace EpicGames.Tracing.UnrealInsights
 
 		public List<ITraceEvent> ReadEvents(int threadId, BinaryReader reader)
 		{
-			List<ITraceEvent> eventsRead = new List<ITraceEvent>();
+			List<ITraceEvent> eventsRead = [];
 			while (reader.BaseStream.Position != reader.BaseStream.Length)
 			{
 				ushort uid;
@@ -172,7 +172,7 @@ namespace EpicGames.Tracing.UnrealInsights
 
 		public Dictionary<ushort, List<ITraceEvent>> GetEventsPerUid()
 		{
-			Dictionary<ushort, List<ITraceEvent>> eventsPerUid = new Dictionary<ushort, List<ITraceEvent>>();
+			Dictionary<ushort, List<ITraceEvent>> eventsPerUid = [];
 
 			foreach ((ushort _, List<ITraceEvent> threadEvents) in EventsPerThread)
 			{
@@ -181,7 +181,7 @@ namespace EpicGames.Tracing.UnrealInsights
 					ushort uid = EventTypes.First(x => @event.Type.Name == x.Value.Name).Key;
 					if (!eventsPerUid.TryGetValue(uid, out List<ITraceEvent>? events))
 					{
-						events = new List<ITraceEvent>();
+						events = [];
 						eventsPerUid[uid] = events;
 					}
 					events.Add(@event);

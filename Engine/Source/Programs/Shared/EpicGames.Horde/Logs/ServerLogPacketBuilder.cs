@@ -40,7 +40,7 @@ namespace EpicGames.Horde.Logs
 
 		static readonly Utf8String s_escapedNewline = new Utf8String("\\n");
 
-		readonly List<JsonLogEvent> _logEvents = new List<JsonLogEvent>();
+		readonly List<JsonLogEvent> _logEvents = [];
 		readonly ArrayBufferWriter<byte> _lineWriter;
 		readonly ArrayBufferWriter<byte> _packetWriter;
 		int _packetLength;
@@ -127,7 +127,7 @@ namespace EpicGames.Horde.Logs
 				}
 
 				string escapedLine = escapedLineBuilder.ToString();
-				KeyValuePair<string, object?>[] properties = new[] { new KeyValuePair<string, object?>("Text", escapedLine) };
+				KeyValuePair<string, object?>[] properties = [new KeyValuePair<string, object?>("Text", escapedLine)];
 				LogEvent newLogEvent = new LogEvent(DateTime.UtcNow, LogLevel.Error, default, $"Invalid json log event: {escapedLineBuilder}", "Invalid json log event: {Text}", properties, LogException.FromException(ex));
 				JsonLogEvent newJsonLogEvent = new JsonLogEvent(newLogEvent);
 
@@ -165,11 +165,11 @@ namespace EpicGames.Horde.Logs
 		int WriteEventWithFormat(JsonLogEvent jsonLogEvent, JsonObject obj, string format)
 		{
 			// There is an object containing "common" properties
-			IEnumerable<KeyValuePair<string, object?>> propertyValueList = Enumerable.Empty<KeyValuePair<string, object?>>();
+			IEnumerable<KeyValuePair<string, object?>> propertyValueList = [];
 
 			// Split the format string into lines
 			string[] formatLines = format.Split('\n');
-			List<FormattedLine> lines = new List<FormattedLine>();
+			List<FormattedLine> lines = [];
 
 			// Split all the multi-line properties into separate properties
 			JsonObject? properties = obj["properties"] as JsonObject;

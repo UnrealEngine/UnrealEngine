@@ -17,7 +17,7 @@ namespace EpicGames.Horde.Issues.Handlers
 		static readonly Utf8String s_summaryReasonAnnotation = new Utf8String("SummaryReason");
 		static readonly Utf8String s_summarySourceFileAnnotation = new Utf8String("SummarySourceFile");
 		static readonly Utf8String s_sanitizerNameAnnotation = new Utf8String("SanitizerName");
-		readonly List<IssueEventGroup> _issues = new List<IssueEventGroup>();
+		readonly List<IssueEventGroup> _issues = [];
 
 		/// <inheritdoc/>
 		public override int Priority => 10;

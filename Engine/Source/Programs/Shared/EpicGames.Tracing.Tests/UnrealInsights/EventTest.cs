@@ -13,14 +13,14 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 		public void EnterScopeEventTimestampDeserialize()
 		{
 			{
-				using MemoryStream ms = new MemoryStream(new byte[] { 0x10, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 });
+				using MemoryStream ms = new MemoryStream([0x10, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
 				using BinaryReader reader = new BinaryReader(ms);
 				EnterScopeEventTimestamp @event = EnterScopeEventTimestamp.Deserialize(reader);
 				Assert.AreEqual((ulong)0x05, @event.Timestamp);
 			}
 
 			{
-				using MemoryStream ms = new MemoryStream(new byte[] { 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF });
+				using MemoryStream ms = new MemoryStream([0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF]);
 				using BinaryReader reader = new BinaryReader(ms);
 				EnterScopeEventTimestamp @event = EnterScopeEventTimestamp.Deserialize(reader);
 				Assert.AreEqual((ulong)0x00_FF_00_00_00_00_00_00, @event.Timestamp);

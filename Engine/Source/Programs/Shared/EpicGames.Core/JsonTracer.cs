@@ -467,7 +467,7 @@ namespace EpicGames.Core
 		{
 			lock (_lock)
 			{
-				return new List<JsonTracerSpan>(_finishedSpans);
+				return [.. _finishedSpans];
 			}
 		}
 

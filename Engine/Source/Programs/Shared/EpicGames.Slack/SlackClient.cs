@@ -506,7 +506,7 @@ namespace EpicGames.Slack
 		/// <param name="channel">Channel identifier to invite the user to</param>
 		/// <param name="userId">The user id</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public Task InviteUserAsync(string channel, string userId, CancellationToken cancellationToken = default) => InviteUsersAsync(channel, new[] { userId }, cancellationToken);
+		public Task InviteUserAsync(string channel, string userId, CancellationToken cancellationToken = default) => InviteUsersAsync(channel, [userId], cancellationToken);
 
 		/// <summary>
 		/// Invite a set of users to a channel

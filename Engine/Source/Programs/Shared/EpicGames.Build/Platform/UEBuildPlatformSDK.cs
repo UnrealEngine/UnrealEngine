@@ -657,7 +657,7 @@ namespace EpicGames.Core
 		private static List<FileReference> ProjectsToCheckForSDKOverrides = [];
 		public static void InitializePerProjectSDKVersions(IEnumerable<FileReference> projectsToCheckForOverrides)
 		{
-			ProjectsToCheckForSDKOverrides = projectsToCheckForOverrides.ToList();
+			ProjectsToCheckForSDKOverrides = [.. projectsToCheckForOverrides];
 		}
 
 		#endregion

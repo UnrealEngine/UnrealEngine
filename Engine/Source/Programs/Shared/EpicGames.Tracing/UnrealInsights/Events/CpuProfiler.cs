@@ -9,10 +9,10 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 	public class CpuProfilerEventSpecEvent : ITraceEvent
 	{
 		public static readonly EventType EventType = new EventType(0, "CpuProfiler", "EventSpec", EventType.FlagImportant | EventType.FlagMaybeHasAux | EventType.FlagNoSync,
-			new List<EventTypeField>() {
+			[
 				new EventTypeField(0, 4, EventTypeField.TypeInt32, "Id"),
 				new EventTypeField(4, 0, EventTypeField.TypeAnsiString, "Name")
-			});
+			]);
 
 		public ushort Size => (ushort)(_genericEvent.Size + TraceImportantEventHeader.HeaderSize);
 		public EventType Type => EventType;
@@ -28,10 +28,10 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 			_name = name;
 
 			Field[] fields =
-			{
+			[
 				Field.FromInt((int) Id),
 				Field.FromString(_name),
-			};
+			];
 
 			_genericEvent = new GenericEvent(0, fields, EventType);
 		}
@@ -46,7 +46,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 	public class CpuProfilerEventBatchEvent : ITraceEvent
 	{
 		public static readonly EventType EventType = new EventType(0, "CpuProfiler", "EventBatch", EventType.FlagMaybeHasAux | EventType.FlagNoSync,
-			new List<EventTypeField>() { new EventTypeField(0, 0, EventTypeField.TypeArray, "Data") });
+			[new EventTypeField(0, 0, EventTypeField.TypeArray, "Data")]);
 
 		public ushort Size => (ushort)(_genericEvent.Size + sizeof(ushort));
 		public EventType Type => EventType;
@@ -55,7 +55,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 
 		public CpuProfilerEventBatchEvent(byte[] data)
 		{
-			Field[] fields = { Field.FromArray(data) };
+			Field[] fields = [Field.FromArray(data)];
 			_genericEvent = new GenericEvent(0, fields, EventType);
 		}
 
@@ -92,7 +92,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 	public class CpuProfilerSerializer
 	{
 		private readonly ulong _cycleFrequency;
-		public List<CpuProfilerScopeEvent> ScopeEvents { get; } = new List<CpuProfilerScopeEvent>();
+		public List<CpuProfilerScopeEvent> ScopeEvents { get; } = [];
 
 		public CpuProfilerSerializer(ulong cycleFrequency)
 		{
@@ -138,7 +138,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 
 		public List<byte[]> Write()
 		{
-			List<MemoryStream> streams = new List<MemoryStream>();
+			List<MemoryStream> streams = [];
 			MemoryStream stream = new MemoryStream();
 			BinaryWriter writer = new BinaryWriter(stream);
 			streams.Add(stream);
@@ -175,7 +175,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 
 			writer.Close();
 
-			return streams.Select(x => x.ToArray()).ToList();
+			return [.. streams.Select(x => x.ToArray())];
 		}
 
 		internal static ulong EncodeTimestamp(ulong timestamp, bool isScopeEnter)

@@ -222,7 +222,7 @@ namespace EpicGames.Core
 
 		static List<string> ParseTokens(string line)
 		{
-			List<string> tokens = new List<string>();
+			List<string> tokens = [];
 			for (int idx = 0; ;)
 			{
 				// Skip whitespace

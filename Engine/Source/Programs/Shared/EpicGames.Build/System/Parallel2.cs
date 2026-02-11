@@ -115,10 +115,7 @@ namespace UnrealBuildBase
 
 			context.Handle.Wait();
 
-			if (context.Exception != null)
-			{
-				context.Exception.Throw();
-			}
+			context.Exception?.Throw();
 		}
 
 		/// <summary>
@@ -202,10 +199,7 @@ namespace UnrealBuildBase
 
 			context.Handle.Wait();
 
-			if (context.Exception != null)
-			{
-				context.Exception.Throw();
-			}
+			context.Exception?.Throw();
 		}
 
 		private class ForEachContext<TSource>
@@ -322,10 +316,7 @@ namespace UnrealBuildBase
 
 			WorkerLoop();
 
-			if (_exception != null)
-			{
-				_exception.Throw();
-			}
+			_exception?.Throw();
 		}
 
 		public void Dispose()

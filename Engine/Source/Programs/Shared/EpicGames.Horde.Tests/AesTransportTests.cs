@@ -81,10 +81,9 @@ public sealed class AesTransportTests : IAsyncDisposable
 		foreach (int bufferSize in _bufferSizes)
 		{
 			List<int> evilChunkSizes = [1, 2, 3, bufferSize - 1, bufferSize, bufferSize + 1, bufferSize * 5];
-			evilChunkSizes = evilChunkSizes
+			evilChunkSizes = [.. evilChunkSizes
 				.Where(size => size > 0)
-				.Where(size => bufferSize < SmallBufferThreshold || size >= MinChunkSizeForLargeBuffers)
-				.ToList();
+				.Where(size => bufferSize < SmallBufferThreshold || size >= MinChunkSizeForLargeBuffers)];
 
 			foreach (int sendChunk in evilChunkSizes)
 			{

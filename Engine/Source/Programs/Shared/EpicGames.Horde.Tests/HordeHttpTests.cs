@@ -30,7 +30,7 @@ public class FakeServerWithAuth : HttpMessageHandler
 	public const string ServerUrl = "http://fake-server-test";
 	public const string SuccessResponse = "fakeServerSuccess";
 
-	public List<HttpRequestMessage> HttpRequests { get; } = new();
+	public List<HttpRequestMessage> HttpRequests { get; } = [];
 	private readonly GetAuthConfigResponse? _authConfigResponse;
 	private readonly FakeOidcTokenManager _oidcTokenManager;
 
@@ -40,7 +40,7 @@ public class FakeServerWithAuth : HttpMessageHandler
 		{
 			Method = AuthMethod.OpenIdConnect,
 			ServerUrl = ServerUrl,
-			LocalRedirectUrls = new[] { ServerUrl }
+			LocalRedirectUrls = [ServerUrl]
 		};
 		_oidcTokenManager = oidcTokenManager;
 	}

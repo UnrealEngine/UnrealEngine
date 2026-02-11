@@ -147,7 +147,7 @@ namespace EpicGames.Horde.Logs
 
 			// Buffer for events read in a single iteration
 			ServerLogPacketBuilder writer = new ServerLogPacketBuilder();
-			List<RpcCreateLogEventRequest> events = new List<RpcCreateLogEventRequest>();
+			List<RpcCreateLogEventRequest> events = [];
 
 			// Whether we've written the flush command
 			for (; ; )

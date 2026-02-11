@@ -40,7 +40,7 @@ namespace EpicGames.BuildGraph
 		/// <summary>
 		/// All outputs for the node
 		/// </summary>
-		public HashSet<FileReference> BuildProducts { get; } = new HashSet<FileReference>();
+		public HashSet<FileReference> BuildProducts { get; } = [];
 
 		readonly Dictionary<string, FileSet> _tagNameToFileSet;
 
@@ -87,7 +87,7 @@ namespace EpicGames.BuildGraph
 		/// <typeparam name="TEnum">The enum type</typeparam>
 		/// <param name="expr">Enum expression</param>
 		/// <returns>The enum value</returns>
-		public List<TEnum> Get<TEnum>(BgList<BgEnum<TEnum>> expr) where TEnum : struct => ((BgListConstantExpr<BgEnum<TEnum>>)expr).Value.Select(x => ((BgEnumConstantExpr<TEnum>)x).Value).ToList();
+		public List<TEnum> Get<TEnum>(BgList<BgEnum<TEnum>> expr) where TEnum : struct => [.. ((BgListConstantExpr<BgEnum<TEnum>>)expr).Value.Select(x => ((BgEnumConstantExpr<TEnum>)x).Value)];
 
 		/// <summary>
 		/// Resolve a list of strings

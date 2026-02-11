@@ -33,7 +33,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		public DdcRefNode(IoHash rootHash)
 		{
 			RootHash = rootHash;
-			References = new List<IHashedBlobRef>();
+			References = [];
 		}
 
 		/// <summary>
@@ -42,7 +42,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		public DdcRefNode(IoHash rootHash, IEnumerable<IHashedBlobRef> references)
 		{
 			RootHash = rootHash;
-			References = new List<IHashedBlobRef>(references);
+			References = [.. references];
 		}
 	}
 

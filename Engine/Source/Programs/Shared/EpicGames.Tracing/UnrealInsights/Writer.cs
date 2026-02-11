@@ -10,16 +10,16 @@ namespace EpicGames.Tracing.UnrealInsights
 {
 	public class UnrealInsightsWriter
 	{
-		readonly Dictionary<EventType, ushort> _eventTypeToUids = new Dictionary<EventType, ushort>();
-		readonly Dictionary<ushort, EventType> _uidToEventTypes = new Dictionary<ushort, EventType>();
-		readonly Dictionary<ushort, List<ITraceEvent>> _threadToEvents = new Dictionary<ushort, List<ITraceEvent>>();
+		readonly Dictionary<EventType, ushort> _eventTypeToUids = [];
+		readonly Dictionary<ushort, EventType> _uidToEventTypes = [];
+		readonly Dictionary<ushort, List<ITraceEvent>> _threadToEvents = [];
 
 		private ushort _uidCounter = PredefinedEventUid.WellKnownNum; // IDs below 16 are reserved for well-known events
 		private readonly object _lock = new object();
 
 		public UnrealInsightsWriter()
 		{
-			_threadToEvents[TransportPacket.ThreadIdEvents] = new List<ITraceEvent>();
+			_threadToEvents[TransportPacket.ThreadIdEvents] = [];
 
 			EnterScopeEvent enterScopeEvent = new EnterScopeEvent();
 			RegisterEventType(PredefinedEventUid.EnterScope, enterScopeEvent.Type);
@@ -45,7 +45,7 @@ namespace EpicGames.Tracing.UnrealInsights
 			{
 				if (!_threadToEvents.TryGetValue(threadId, out List<ITraceEvent>? events))
 				{
-					events = new List<ITraceEvent>();
+					events = [];
 					_threadToEvents[threadId] = events;
 				}
 
@@ -104,7 +104,7 @@ namespace EpicGames.Tracing.UnrealInsights
 			{
 				ushort uid = _eventTypeToUids[@event.Type];
 				TransportPacket transportPacket = TransportPacket.Create(0, threadId);
-				transportPacket.Serialize(writer, new[] { (uid, @event) });
+				transportPacket.Serialize(writer, [(uid, @event)]);
 			}
 		}
 	}

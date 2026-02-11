@@ -20,7 +20,7 @@ namespace EpicGames.Horde.Telemetry
 		/// <summary>
 		/// List of telemetry events
 		/// </summary>
-		public List<System.Text.Json.JsonElement> Events { get; set; } = new List<System.Text.Json.JsonElement>();
+		public List<System.Text.Json.JsonElement> Events { get; set; } = [];
 	}
 
 	/// <summary>
@@ -52,7 +52,7 @@ namespace EpicGames.Horde.Telemetry
 		/// <summary>
 		/// Metrics groups matching the search terms
 		/// </summary>
-		public List<string> Groups { get; set; } = new List<string>();
+		public List<string> Groups { get; set; } = [];
 
 		/// <summary>
 		/// TopN aggregation
@@ -83,7 +83,7 @@ namespace EpicGames.Horde.Telemetry
 		/// <summary>
 		/// Metrics matching the search terms
 		/// </summary>
-		public List<GetTelemetryMetricResponse> Metrics { get; set; } = new List<GetTelemetryMetricResponse>();
+		public List<GetTelemetryMetricResponse> Metrics { get; set; } = [];
 	}
 
 	/// <summary>
@@ -187,7 +187,7 @@ namespace EpicGames.Horde.Telemetry
 		/// <summary>
 		/// List of configured metrics
 		/// </summary>
-		public List<TelemetryChartMetricConfig> Metrics { get; set; } = new List<TelemetryChartMetricConfig>();
+		public List<TelemetryChartMetricConfig> Metrics { get; set; } = [];
 
 		/// <summary>
 		/// The min unit value for clamping chart
@@ -214,7 +214,7 @@ namespace EpicGames.Horde.Telemetry
 		/// <summary>
 		/// The charts contained within the category
 		/// </summary>
-		public List<TelemetryChartConfig> Charts { get; set; } = new List<TelemetryChartConfig> { };
+		public List<TelemetryChartConfig> Charts { get; set; } = [];
 	}
 
 	/// <summary>
@@ -237,7 +237,7 @@ namespace EpicGames.Horde.Telemetry
 		/// <summary>
 		/// The default values to select
 		/// </summary>
-		public List<string> Defaults { get; set; } = new List<string> { };
+		public List<string> Defaults { get; set; } = [];
 	}
 
 	/// <summary>
@@ -266,12 +266,12 @@ namespace EpicGames.Horde.Telemetry
 		/// <summary>
 		///  The variables used to filter the view data
 		/// </summary>
-		public List<TelemetryVariableConfig> Variables { get; set; } = new List<TelemetryVariableConfig> { };
+		public List<TelemetryVariableConfig> Variables { get; set; } = [];
 
 		/// <summary>
 		/// The categories contained within the view
 		/// </summary>
-		public List<TelemetryCategoryConfig> Categories { get; set; } = new List<TelemetryCategoryConfig> { };
+		public List<TelemetryCategoryConfig> Categories { get; set; } = [];
 	}
 
 	/// <summary>
@@ -355,7 +355,7 @@ namespace EpicGames.Horde.Telemetry
 		/// <summary>
 		/// List of configured metrics
 		/// </summary>
-		public List<GetTelemetryChartMetricResponse> Metrics { get; set; } = new List<GetTelemetryChartMetricResponse>();
+		public List<GetTelemetryChartMetricResponse> Metrics { get; set; } = [];
 
 		/// <summary>
 		/// The min unit value for clamping chart
@@ -381,7 +381,7 @@ namespace EpicGames.Horde.Telemetry
 		/// <summary>
 		/// The charts contained within the category
 		/// </summary>
-		public List<GetTelemetryChartResponse> Charts { get; set; } = new List<GetTelemetryChartResponse> { };
+		public List<GetTelemetryChartResponse> Charts { get; set; } = [];
 	}
 
 	/// <summary>
@@ -402,7 +402,7 @@ namespace EpicGames.Horde.Telemetry
 		/// <summary>
 		/// The default values to select
 		/// </summary>
-		public List<string> Defaults { get; set; } = new List<string> { };
+		public List<string> Defaults { get; set; } = [];
 	}
 
 	/// <summary>
@@ -428,11 +428,11 @@ namespace EpicGames.Horde.Telemetry
 		/// <summary>
 		///  The variables used to filter the view data
 		/// </summary>
-		public List<GetTelemetryVariableResponse> Variables { get; set; } = new List<GetTelemetryVariableResponse> { };
+		public List<GetTelemetryVariableResponse> Variables { get; set; } = [];
 
 		/// <summary>
 		/// The categories contained within the view
 		/// </summary>
-		public List<GetTelemetryCategoryResponse> Categories { get; set; } = new List<GetTelemetryCategoryResponse> { };
+		public List<GetTelemetryCategoryResponse> Categories { get; set; } = [];
 	}
 }

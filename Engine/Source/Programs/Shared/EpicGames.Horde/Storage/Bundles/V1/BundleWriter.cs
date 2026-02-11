@@ -125,8 +125,8 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 				Packet = packet;
 				Offset = offset;
 				Length = length;
-				Imports = imports.Select(x => x.Innermost).ToArray();
-				Aliases = aliases.ToArray();
+				Imports = [.. imports.Select(x => x.Innermost)];
+				Aliases = [.. aliases];
 
 				_pendingBundle = pendingBundle;
 			}
@@ -229,19 +229,19 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 			long _compressedLength;
 
 			// Queue of nodes for the current bundle
-			readonly List<PendingNode> _queue = new List<PendingNode>();
+			readonly List<PendingNode> _queue = [];
 
 			// Number of references in the queue
 			int _queuedRefs = 0;
 
 			// List of packets in the current bundle
-			readonly List<BundlePacket> _packets = new List<BundlePacket>();
+			readonly List<BundlePacket> _packets = [];
 
 			// List of compressed packets
 			readonly ChunkedMemoryWriter _encodedPacketWriter;
 
 			// Set of all direct dependencies from this bundle
-			readonly HashSet<Task> _dependencies = new HashSet<Task>();
+			readonly HashSet<Task> _dependencies = [];
 
 			// Total size of compressed data in the current bundle
 			public long CompressedLength => _compressedLength;
@@ -274,11 +274,9 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 				{
 					_completeEvent.TrySetException(new ObjectDisposedException($"Bundle {BundleId} has been disposed. Make sure to call FlushAsync() on forked writers that may have dependencies before disposing.", $"Bundle {BundleId}"));
 				}
-				if (_currentPacket != null)
-				{
-					_currentPacket.Dispose();
-					_currentPacket = null;
-				}
+
+				_currentPacket?.Dispose();
+				_currentPacket = null;
 				_encodedPacketWriter.Dispose();
 			}
 
@@ -436,7 +434,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 					(BundleHeader header, List<ReadOnlyMemory<byte>> packets) = CreateBundle();
 
 					// Write the bundle to storage
-					HashSet<BlobLocator> imports = new HashSet<BlobLocator>();
+					HashSet<BlobLocator> imports = [];
 					foreach (BlobLocator import in header.Imports)
 					{
 						imports.Add(import.BaseLocator);
@@ -497,15 +495,15 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 			(BundleHeader, List<ReadOnlyMemory<byte>>) CreateBundleInternal()
 			{
 				// List of imported blobs
-				List<BlobLocator> imports = new List<BlobLocator>();
-				Dictionary<BlobLocator, int> importToIndex = new Dictionary<BlobLocator, int>();
+				List<BlobLocator> imports = [];
+				Dictionary<BlobLocator, int> importToIndex = [];
 
 				// List of types in the bundle
-				List<BlobType> types = new List<BlobType>();
-				Dictionary<BlobType, int> typeToIndex = new Dictionary<BlobType, int>();
+				List<BlobType> types = [];
+				Dictionary<BlobType, int> typeToIndex = [];
 
 				// Map of node handle to reference
-				Dictionary<IBlobRef, BundleExportRef> nodeHandleToExportRef = new Dictionary<IBlobRef, BundleExportRef>();
+				Dictionary<IBlobRef, BundleExportRef> nodeHandleToExportRef = [];
 				for (int exportIdx = 0; exportIdx < _queue.Count; exportIdx++)
 				{
 					IBlobRef handle = _queue[exportIdx];
@@ -518,7 +516,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 				{
 					int typeIdx = FindOrAddItemIndex(nodeInfo.BlobType, types, typeToIndex);
 
-					List<BundleExportRef> exportRefs = new List<BundleExportRef>();
+					List<BundleExportRef> exportRefs = [];
 					foreach (IBlobRef import in nodeInfo.Imports)
 					{
 						BundleExportRef exportRef;
@@ -564,7 +562,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 				}
 
 				// Create the bundle
-				BundleHeader header = new BundleHeader(types.ToArray(), imports.ToArray(), exports.ToArray(), _packets.ToArray());
+				BundleHeader header = new BundleHeader([.. types], [.. imports], [.. exports], [.. _packets]);
 				return (header, packetData);
 			}
 
@@ -590,7 +588,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 			readonly ILogger? _traceLogger;
 			readonly AsyncEvent _completeEvent = new AsyncEvent();
 			int _refCount;
-			readonly List<Task> _writeTasks = new List<Task>();
+			readonly List<Task> _writeTasks = [];
 
 			public WriteQueue(BundleStorageNamespace store, string? basePath, long maxMemoryFootprint, ILogger? traceLogger)
 			{
@@ -651,7 +649,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 				Task[] writeTasks;
 				lock (_writeTasks)
 				{
-					writeTasks = _writeTasks.ToArray();
+					writeTasks = [.. _writeTasks];
 				}
 				await Task.WhenAll(writeTasks).WaitAsync(cancellationToken);
 			}
@@ -731,11 +729,8 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 				_disposed = true;
 			}
 
-			if (_currentBundle != null)
-			{
-				_currentBundle.Dispose();
-				_currentBundle = null;
-			}
+			_currentBundle?.Dispose();
+			_currentBundle = null;
 		}
 
 		/// <summary>

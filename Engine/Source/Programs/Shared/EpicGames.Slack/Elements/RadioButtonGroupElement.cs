@@ -21,7 +21,7 @@ namespace EpicGames.Slack.Elements
 		/// An array of option objects. A maximum of 10 options are allowed.
 		/// </summary>
 		[JsonPropertyName("options")]
-		public List<SlackOption> Options { get; } = new List<SlackOption>();
+		public List<SlackOption> Options { get; } = [];
 
 		/// <summary>
 		/// An array of option objects that exactly matches one or more of the options within options. These options will be selected when the checkbox group initially loads.

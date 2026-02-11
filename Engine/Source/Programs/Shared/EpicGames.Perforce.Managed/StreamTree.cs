@@ -175,7 +175,7 @@ namespace EpicGames.Perforce.Managed
 		/// <summary>
 		/// Map of name to file within the directory
 		/// </summary>
-		public Dictionary<Utf8String, StreamFile> NameToFile { get; } = new Dictionary<Utf8String, StreamFile>();
+		public Dictionary<Utf8String, StreamFile> NameToFile { get; } = [];
 
 		/// <summary>
 		/// Map of name to subdirectory

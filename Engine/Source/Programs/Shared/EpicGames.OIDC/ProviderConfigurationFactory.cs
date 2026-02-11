@@ -19,12 +19,12 @@ namespace EpicGames.OIDC
 	{
 		const string ConfigFileName = "oidc-configuration.json";
 
-		public static IReadOnlyList<string> ConfigPaths { get; } = new string[]
-		{
+		public static IReadOnlyList<string> ConfigPaths { get; } =
+		[
 			$"Programs/OidcToken/{ConfigFileName}",
 			$"Restricted/NoRedist/Programs/OidcToken/{ConfigFileName}",
 			$"Restricted/NotForLicensees/Programs/OidcToken/{ConfigFileName}"
-		};
+		];
 
 		public static IConfiguration ReadConfiguration(DirectoryInfo engineDir, DirectoryInfo? gameDir)
 		{

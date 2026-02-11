@@ -130,7 +130,7 @@ public class FakeOidcTokenManager : IOidcTokenManager
 	private void RefreshAccessToken()
 	{
 		AccessTokenExpiry = _utcNow() + AccessTokenTtl;
-		AccessToken = $"{AccessTokenPrefix}-{_accessCounter++}-{AccessTokenExpiry.ToUnixTimeMilliseconds()}-{AccessTokenExpiry.ToString()}";
+		AccessToken = $"{AccessTokenPrefix}-{_accessCounter++}-{AccessTokenExpiry.ToUnixTimeMilliseconds()}-{AccessTokenExpiry}";
 	}
 
 	private IOidcTokenInfo GetOidcTokenInfo()

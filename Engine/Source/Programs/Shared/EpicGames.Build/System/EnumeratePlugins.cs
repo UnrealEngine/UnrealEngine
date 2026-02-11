@@ -45,7 +45,7 @@ namespace UnrealBuildBase
 				BaseDirs.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Plugins"));
 				BaseDirs.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Mods"));
 			}
-			return BaseDirs.SelectMany(x => EnumeratePlugins(x)).ToList();
+			return [.. BaseDirs.SelectMany(x => EnumeratePlugins(x))];
 		}
 
 		/// <summary>
@@ -150,10 +150,10 @@ namespace UnrealBuildBase
 				Plugins = null;
 
 				// Collect the list of plugins already build
-				List<FileReference> Built = FoundPlugins.Where(P => UbtPluginFileCache.ContainsKey(P)).ToList();
+				List<FileReference> Built = [.. FoundPlugins.Where(P => UbtPluginFileCache.ContainsKey(P))];
 
 				// Collect the list of plugins not build
-				List<FileReference> NotBuilt = FoundPlugins.Where(P => !UbtPluginFileCache.ContainsKey(P)).ToList();
+				List<FileReference> NotBuilt = [.. FoundPlugins.Where(P => !UbtPluginFileCache.ContainsKey(P))];
 
 				// If we have anything left to build, then build it
 				if (NotBuilt.Count > 0)

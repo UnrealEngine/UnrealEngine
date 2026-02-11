@@ -54,7 +54,7 @@ namespace EpicGames.ProjectStore
 		/// <summary>
 		/// The list of remote host names for zenserver
 		/// </summary>
-		public List<string> RemoteHostNames { get; } = new List<string>();
+		public List<string> RemoteHostNames { get; } = [];
 		/// <summary>
 		/// The port for zenserver on the host
 		/// </summary>
@@ -175,7 +175,7 @@ namespace EpicGames.ProjectStore
 
 		private static string[] GetHostAddresses()
 		{
-			return Dns.GetHostAddresses("", System.Net.Sockets.AddressFamily.InterNetwork).Select(addr => addr.ToString()).ToArray();
+			return [.. Dns.GetHostAddresses("", System.Net.Sockets.AddressFamily.InterNetwork).Select(addr => addr.ToString())];
 		}
 
 		/// <summary>
@@ -380,7 +380,7 @@ namespace EpicGames.ProjectStore
 			/// <summary>
 			/// The list of snapshots contained within this collection.
 			/// </summary>
-			public List<SnapshotDescriptor> Snapshots { get; set; } = new List<SnapshotDescriptor>();
+			public List<SnapshotDescriptor> Snapshots { get; set; } = [];
 		}
 
 		private readonly SnapshotDescriptorCollection _snapshotDescriptors = new SnapshotDescriptorCollection();
@@ -692,8 +692,8 @@ namespace EpicGames.ProjectStore
 		public override List<int> GetAvailableChangelists(string branch, string project, string platform, string runtime)
 		{
 			DirectoryReference buildsDir = GetBuildsDir(branch, project, platform, runtime);
-			List<DirectoryReference> directories = DirectoryReference.EnumerateDirectories(buildsDir).ToList();
-			List<int> changelists = new List<int>();
+			List<DirectoryReference> directories = [.. DirectoryReference.EnumerateDirectories(buildsDir)];
+			List<int> changelists = [];
 
 			foreach (DirectoryReference d in directories)
 			{
@@ -907,13 +907,13 @@ namespace EpicGames.ProjectStore
 
 		class QueryBuildsResponse
 		{
-			public List<UnrealCloudDDCBuildData> Results { get; set; } = new List<UnrealCloudDDCBuildData>();
+			public List<UnrealCloudDDCBuildData> Results { get; set; } = [];
 			public bool PartialResult { get; set; }
 		}
 
 		class QueryBucketsResponse
 		{
-			public List<string> Buckets { get; set; } = new List<string>();
+			public List<string> Buckets { get; set; } = [];
 		}
 
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA1308", Justification = "We know the provided strings are safe to lowercase using ToLowerInvariant()")]
@@ -987,15 +987,14 @@ namespace EpicGames.ProjectStore
 			// Bucket format for snapshot buckets is <project>.oplog.<branch>.<platform>.
 			// Find buckets matching the format, with the specified project and branch,
 			// then return the associated platform.
-			return buckets.Buckets
+			return [.. buckets.Buckets
 				.Select(b => b.Split("."))
 				.Where(b =>
 					b.Length == 4
 					&& b[0].Equals(project, StringComparison.OrdinalIgnoreCase)
 					&& b[1].Equals("oplog", StringComparison.OrdinalIgnoreCase)
 					&& b[2].Equals(branch, StringComparison.OrdinalIgnoreCase))
-				.Select(b => b[3].ToLower())
-				.ToList();
+				.Select(b => b[3].ToLower())];
 		}
 
 		private List<UnrealCloudDDCBuildData> QueryBuilds(string branch, string project, string platform, string runtime, int changelist = 0)
@@ -1049,9 +1048,7 @@ namespace EpicGames.ProjectStore
 		/// <inheritdoc />
 		public override List<int> GetAvailableChangelists(string branch, string project, string platform, string runtime)
 		{
-			return QueryBuilds(branch, project, platform, runtime)
-				.Select(b => b.Metadata.Changelist)
-				.ToList();
+			return [.. QueryBuilds(branch, project, platform, runtime).Select(b => b.Metadata.Changelist)];
 		}
 
 		/// <inheritdoc />

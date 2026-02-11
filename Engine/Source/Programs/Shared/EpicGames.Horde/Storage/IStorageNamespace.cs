@@ -130,7 +130,7 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// Stat name to value
 		/// </summary>
-		public List<(string, long)> Values { get; } = new List<(string, long)>();
+		public List<(string, long)> Values { get; } = [];
 
 		/// <summary>
 		/// Add a new stat to the list

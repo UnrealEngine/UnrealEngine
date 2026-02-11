@@ -200,8 +200,8 @@ namespace EpicGames.Horde.Storage.Backends
 			writer.BeginObject();
 			writer.WriteBinaryArray(ObjectFieldNames.Data, payload);
 
-			List<CbBinaryAttachment> binaryAttachments = new List<CbBinaryAttachment>();
-			List<CbObjectAttachment> objectAttachments = new List<CbObjectAttachment>();
+			List<CbBinaryAttachment> binaryAttachments = [];
+			List<CbObjectAttachment> objectAttachments = [];
 			foreach (BlobLocator import in imports)
 			{
 				if (TryGetBinaryAttachment(import.Path, out CbBinaryAttachment binaryAttachment))

@@ -54,7 +54,7 @@ namespace EpicGames.Horde.Storage
 		/// </summary>
 		public FindNodeResponse()
 		{
-			Data = Array.Empty<byte>();
+			Data = [];
 		}
 
 		/// <summary>
@@ -76,7 +76,7 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// Hash of the target node
 		/// </summary>
-		public List<FindNodeResponse> Nodes { get; set; } = new List<FindNodeResponse>();
+		public List<FindNodeResponse> Nodes { get; set; } = [];
 	}
 
 	/// <summary>
@@ -87,22 +87,22 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// List of aliases to add
 		/// </summary>
-		public List<AddAliasRequest> AddAliases { get; set; } = new List<AddAliasRequest>();
+		public List<AddAliasRequest> AddAliases { get; set; } = [];
 
 		/// <summary>
 		/// List of aliases to remove
 		/// </summary>
-		public List<RemoveAliasRequest> RemoveAliases { get; set; } = new List<RemoveAliasRequest>();
+		public List<RemoveAliasRequest> RemoveAliases { get; set; } = [];
 
 		/// <summary>
 		/// List of refs to add
 		/// </summary>
-		public List<AddRefRequest> AddRefs { get; set; } = new List<AddRefRequest>();
+		public List<AddRefRequest> AddRefs { get; set; } = [];
 
 		/// <summary>
 		/// List of refs to remove
 		/// </summary>
-		public List<RemoveRefRequest> RemoveRefs { get; set; } = new List<RemoveRefRequest>();
+		public List<RemoveRefRequest> RemoveRefs { get; set; } = [];
 	}
 
 	/// <summary>
@@ -177,7 +177,7 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// Inline data associated with the ref
 		/// </summary>
-		public byte[] Data { get; set; } = Array.Empty<byte>();
+		public byte[] Data { get; set; } = [];
 
 		/// <summary>
 		/// Options for the ref

@@ -135,7 +135,7 @@ namespace EpicGames.Core.Tests
 
 		private static async Task ForEachAsyncSpanTestAsync(JsonTracer tracer, IScope parentScope)
 		{
-			int[] values = Enumerable.Range(0, 10000).ToArray();
+			int[] values = [.. Enumerable.Range(0, 10000)];
 			await Parallel.ForEachAsync(values, new ParallelOptions { MaxDegreeOfParallelism = 10000 }, async (i, token) =>
 			{
 				using (IScope childScope = tracer.BuildSpan("Child").StartActive())

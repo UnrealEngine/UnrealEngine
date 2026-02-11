@@ -533,9 +533,9 @@ namespace EpicGames.Horde.Devices
 		/// </summary>
 		public HashSet<string> GetDuplicateEntries()
 		{
-			List<List<string>?> tagSets = new List<List<string>?>() { RequiredTags, PreferredTags, UndesiredTags, BlockedTags };
-			HashSet<string> seenTags = new HashSet<string>();
-			HashSet<string> duplicateTags = new HashSet<string>();
+			List<List<string>?> tagSets = [RequiredTags, PreferredTags, UndesiredTags, BlockedTags];
+			HashSet<string> seenTags = [];
+			HashSet<string> duplicateTags = [];
 
 			foreach (List<string>? set in tagSets)
 			{

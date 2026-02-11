@@ -18,12 +18,12 @@ namespace EpicGames.Horde.Issues.Handlers
 	public class HashedIssueHandler : IssueHandler
 	{
 		readonly IssueHandlerContext _context;
-		readonly List<IssueEvent> _issueEvents = new List<IssueEvent>();
+		readonly List<IssueEvent> _issueEvents = [];
 
 		/// <summary>
 		/// Known general events
 		/// </summary>
-		static readonly HashSet<EventId> s_knownGeneralEvents = new HashSet<EventId> { KnownLogEvents.Generic, KnownLogEvents.ExitCode, KnownLogEvents.Horde, KnownLogEvents.Horde_InvalidPreflight };
+		static readonly HashSet<EventId> s_knownGeneralEvents = [KnownLogEvents.Generic, KnownLogEvents.ExitCode, KnownLogEvents.Horde, KnownLogEvents.Horde_InvalidPreflight];
 
 		/// <summary>
 		/// Constructor
@@ -95,13 +95,13 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// <inheritdoc/>
 		public override IEnumerable<IssueEventGroup> GetIssues()
 		{
-			List<IssueEventGroup> issues = new List<IssueEventGroup>();
+			List<IssueEventGroup> issues = [];
 
 			// keep hash consistent when only have general, non-unique events
 			bool allGeneral = _issueEvents.FirstOrDefault(stepEvent => stepEvent.EventId == null || !IsGeneralEventId(stepEvent.EventId.Value)) == null;
 
-			Dictionary<string, List<IssueEvent>> fingerEvents = new Dictionary<string, List<IssueEvent>>();
-			Dictionary<IssueEvent, string?> eventScopes = new Dictionary<IssueEvent, string?>();
+			Dictionary<string, List<IssueEvent>> fingerEvents = [];
+			Dictionary<IssueEvent, string?> eventScopes = [];
 
 			foreach (IssueEvent stepEvent in _issueEvents)
 			{
@@ -126,7 +126,7 @@ namespace EpicGames.Horde.Issues.Handlers
 				List<IssueEvent>? events = null;
 				if (!fingerEvents.TryGetValue(fingerprint, out events))
 				{
-					events = new List<IssueEvent>();
+					events = [];
 					fingerEvents.Add(fingerprint, events);
 				}
 
@@ -139,7 +139,7 @@ namespace EpicGames.Horde.Issues.Handlers
 
 				IssueEventGroup? genericFingerprint = null;
 				IssueEventGroup? genericErrorsFingerprint = null;
-				HashSet<Md5Hash> hashes = new HashSet<Md5Hash>();
+				HashSet<Md5Hash> hashes = [];
 
 				foreach (IssueEvent stepEvent in item.Value)
 				{
@@ -235,7 +235,7 @@ namespace EpicGames.Horde.Issues.Handlers
 							if (property.NameEquals("file") && property.Value.ValueKind == JsonValueKind.String)
 							{
 								string file = property.Value.GetString()!;
-								int endIdx = file.LastIndexOfAny(new char[] { '/', '\\' }) + 1;
+								int endIdx = file.LastIndexOfAny(['/', '\\']) + 1;
 								string fileName = file.Substring(endIdx);
 
 								issue.Metadata.Add("File", fileName);

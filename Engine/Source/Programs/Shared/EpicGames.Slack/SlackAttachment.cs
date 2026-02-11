@@ -27,7 +27,7 @@ namespace EpicGames.Slack
 		/// A collection of BlockKit blocks the attachment is composed from.
 		/// </summary>
 		[JsonPropertyName("blocks"), JsonPropertyOrder(3)]
-		public List<Block> Blocks { get; } = new List<Block>();
+		public List<Block> Blocks { get; } = [];
 
 		/// <summary>
 		/// Implicit conversion to a message of its own

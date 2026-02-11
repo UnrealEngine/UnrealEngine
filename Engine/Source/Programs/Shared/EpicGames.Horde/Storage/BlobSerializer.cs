@@ -57,7 +57,7 @@ namespace EpicGames.Horde.Storage
 			public FreezableList(BlobSerializerOptions owner)
 			{
 				_owner = owner;
-				_list = new List<T>();
+				_list = [];
 			}
 
 			public T this[int index]

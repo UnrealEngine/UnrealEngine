@@ -177,7 +177,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				using MemoryStream ms = new MemoryStream();
 				using BinaryWriter writer = new BinaryWriter(ms);
 				TransportPacket packet = TransportPacket.Create(0, 0);
-				packet.Serialize(writer, new[] { (uid1, event1 as ITraceEvent), (uid2, event2 as ITraceEvent) });
+				packet.Serialize(writer, [(uid1, event1 as ITraceEvent), (uid2, event2 as ITraceEvent)]);
 
 				ms.Position = 0;
 				using BinaryReader reader = new BinaryReader(ms);
@@ -191,7 +191,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				using MemoryStream ms = new MemoryStream();
 				using BinaryWriter writer = new BinaryWriter(ms);
 				TransportPacket packet = TransportPacket.Create(0, 1);
-				packet.Serialize(writer, Array.Empty<(ushort, ITraceEvent)>());
+				packet.Serialize(writer, []);
 
 				ms.Position = 0;
 				using BinaryReader reader = new BinaryReader(ms);
@@ -205,7 +205,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				using MemoryStream ms = new MemoryStream();
 				using BinaryWriter writer = new BinaryWriter(ms);
 				TransportPacket packet = TransportPacket.Create(0, 12345);
-				packet.Serialize(writer, Array.Empty<(ushort, ITraceEvent)>());
+				packet.Serialize(writer, []);
 
 				ms.Position = 0;
 				using BinaryReader reader = new BinaryReader(ms);
@@ -231,7 +231,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				using MemoryStream ms = new MemoryStream();
 				using BinaryWriter writer = new BinaryWriter(ms);
 				TransportPacket packet = TransportPacket.Create(0, 0);
-				packet.Serialize(writer, new[] { (uid1, event1 as ITraceEvent), (uid2, event2 as ITraceEvent) });
+				packet.Serialize(writer, [(uid1, event1 as ITraceEvent), (uid2, event2 as ITraceEvent)]);
 
 				ms.Position = 0;
 				using BinaryReader reader = new BinaryReader(ms);
@@ -246,12 +246,12 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				using MemoryStream ms = new MemoryStream();
 				using BinaryWriter writer = new BinaryWriter(ms);
 				TransportPacket packet = TransportPacket.Create(0, 0);
-				packet.Serialize(writer, new[]
-				{
+				packet.Serialize(writer,
+				[
 					(uid1, event1.Type as ITraceEvent),
 					(uid2, event2.Type as ITraceEvent),
 					(uid3, event3.Type as ITraceEvent)
-				});
+				]);
 
 				ms.Position = 0;
 				using BinaryReader reader = new BinaryReader(ms);

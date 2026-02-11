@@ -23,7 +23,7 @@ namespace EpicGames.OIDC
 
 	internal class WindowsTokenStoreState
 	{
-		public Dictionary<string, string> Providers { get; set; } = new Dictionary<string, string>();
+		public Dictionary<string, string> Providers { get; set; } = [];
 
 		[JsonConstructor]
 		public WindowsTokenStoreState(Dictionary<string, string> providers)
@@ -44,8 +44,8 @@ namespace EpicGames.OIDC
 	{
 		private readonly ILogger<WindowsTokenStore>? _logger = null;
 
-		private readonly Dictionary<string, byte[]> _providerToRefreshToken = new Dictionary<string, byte[]>();
-		private readonly List<string> _dirtyProviders = new List<string>();
+		private readonly Dictionary<string, byte[]> _providerToRefreshToken = [];
+		private readonly List<string> _dirtyProviders = [];
 
 		public WindowsTokenStore()
 		{
@@ -72,7 +72,7 @@ namespace EpicGames.OIDC
 			{
 				_logger?.LogDebug("No existing token store found at {Path}. Assuming empty store.", fi.FullName);
 				// if we have no store on disk then we just initialize it to empty
-				return new Dictionary<string, byte[]>();
+				return [];
 			}
 
 			using FileStream fs = fi.Open(FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -92,10 +92,10 @@ namespace EpicGames.OIDC
 			{
 				_logger?.LogDebug("Failed to deserialize state. Dropping the existing state.");
 				// if we fail to deserialize the state just drop it, will mean users will need to login again
-				return new Dictionary<string, byte[]>();
+				return [];
 			}
 
-			Dictionary<string, byte[]> providers = new Dictionary<string, byte[]>();
+			Dictionary<string, byte[]> providers = [];
 
 			foreach ((string key, string value) in state.Providers)
 			{

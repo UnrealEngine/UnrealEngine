@@ -74,7 +74,7 @@ namespace EpicGames.Perforce
 		/// Integration records for this revision
 		/// </summary>
 		[PerforceRecordList]
-		public List<IntegrationRecord> Integrations { get; } = new List<IntegrationRecord>();
+		public List<IntegrationRecord> Integrations { get; } = [];
 
 		/// <summary>
 		/// Private constructor for serialization

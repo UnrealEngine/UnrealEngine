@@ -17,7 +17,7 @@ namespace EpicGames.Horde.Issues.Handlers
 		static readonly Utf8String s_objectFlagsAnnotation = new Utf8String("ObjectFlags");
 		static readonly Utf8String s_objectTextAnnotation = new Utf8String("ObjectText");
 		static readonly Utf8String s_lingeringReferenceAnnotation = new Utf8String("LingeringReference");
-		readonly List<IssueEventGroup> _issues = new List<IssueEventGroup>();
+		readonly List<IssueEventGroup> _issues = [];
 
 		/// <inheritdoc/>
 		public override int Priority => 10;

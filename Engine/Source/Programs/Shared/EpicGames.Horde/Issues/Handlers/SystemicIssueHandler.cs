@@ -15,7 +15,7 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// <summary>
 		///  Known systemic errors
 		/// </summary>
-		static readonly HashSet<EventId> s_knownSystemic = new HashSet<EventId> { KnownLogEvents.Horde, KnownLogEvents.Horde_InvalidPreflight };
+		static readonly HashSet<EventId> s_knownSystemic = [KnownLogEvents.Horde, KnownLogEvents.Horde_InvalidPreflight];
 
 		/// <inheritdoc/>
 		public override int Priority => 10;
@@ -32,7 +32,7 @@ namespace EpicGames.Horde.Issues.Handlers
 
 		bool _nonSystemicError = false;
 		readonly IssueHandlerContext _context;
-		readonly List<IssueEventGroup> _issues = new List<IssueEventGroup>();
+		readonly List<IssueEventGroup> _issues = [];
 
 		/// <summary>
 		/// Constructor

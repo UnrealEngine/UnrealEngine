@@ -354,7 +354,7 @@ namespace EpicGames.Horde.Storage
 		/// </summary>
 		public async Task RemoveDirectoryContentsAsync(int directoryId)
 		{
-			await RemoveDirectoryContentsAsync(new[] { directoryId });
+			await RemoveDirectoryContentsAsync([directoryId]);
 		}
 
 		/// <summary>

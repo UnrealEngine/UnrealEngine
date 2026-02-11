@@ -103,7 +103,7 @@ namespace EpicGames.Perforce.Managed
 		/// <returns>List of files</returns>
 		public List<WorkspaceFileInfo> GetFiles()
 		{
-			List<WorkspaceFileInfo> files = new List<WorkspaceFileInfo>();
+			List<WorkspaceFileInfo> files = [];
 			GetFilesInternal(files);
 			return files;
 		}
@@ -217,7 +217,7 @@ namespace EpicGames.Perforce.Managed
 			using AsyncThreadPoolWorkQueue queue = new(numWorkers);
 			await queue.EnqueueAsync(_ => FindDifferencesAsync(new DirectoryInfo(GetFullName()), "/", paths, queue));
 			await queue.ExecuteAsync();
-			return paths.OrderBy(x => x).ToArray();
+			return [.. paths.OrderBy(x => x)];
 		}
 
 		/// <summary>
@@ -230,7 +230,7 @@ namespace EpicGames.Perforce.Managed
 		async Task FindDifferencesAsync(DirectoryInfo directory, string path, ConcurrentQueue<string> paths, AsyncThreadPoolWorkQueue queue)
 		{
 			// Recurse through subdirectories
-			HashSet<Utf8String> remainingSubDirectoryNames = new HashSet<Utf8String>(NameToSubDirectory.Keys);
+			HashSet<Utf8String> remainingSubDirectoryNames = [.. NameToSubDirectory.Keys];
 			foreach (DirectoryInfo subDirectory in directory.EnumerateDirectories())
 			{
 				WorkspaceDirectoryInfo? stagedSubDirectory;
@@ -248,7 +248,7 @@ namespace EpicGames.Perforce.Managed
 			}
 
 			// Search through files
-			HashSet<Utf8String> remainingFileNames = new HashSet<Utf8String>(NameToFile.Keys);
+			HashSet<Utf8String> remainingFileNames = [.. NameToFile.Keys];
 			foreach (FileInfo file in directory.EnumerateFiles())
 			{
 				WorkspaceFileInfo? stagedFile;

@@ -475,7 +475,7 @@ namespace EpicGames.Core
 			{
 				string filterName = _inner.Path + item.Key;
 
-				FileFilter[] possibleFilters = _filters.Where(x => x.PossiblyMatches(filterName)).ToArray();
+				FileFilter[] possibleFilters = [.. _filters.Where(x => x.PossiblyMatches(filterName))];
 				if (possibleFilters.Length > 0)
 				{
 					FileSetFromFilter subTreeFilter = new FileSetFromFilter(item.Value, possibleFilters);

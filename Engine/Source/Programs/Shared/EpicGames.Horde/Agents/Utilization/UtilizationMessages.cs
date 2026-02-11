@@ -27,7 +27,7 @@ namespace EpicGames.Horde.Agents.Telemetry
 		/// <summary>
 		/// List of pools
 		/// </summary>
-		public List<GetUtilizationPoolDataResponse> Pools { get; set; } = new List<GetUtilizationPoolDataResponse>();
+		public List<GetUtilizationPoolDataResponse> Pools { get; set; } = [];
 
 		/// <summary>
 		/// Total admin time
@@ -78,7 +78,7 @@ namespace EpicGames.Horde.Agents.Telemetry
 		/// <summary>
 		/// List of streams
 		/// </summary>
-		public List<GetUtilizationStreamDataResponse> Streams { get; set; } = new List<GetUtilizationStreamDataResponse>();
+		public List<GetUtilizationStreamDataResponse> Streams { get; set; } = [];
 	}
 
 	/// <summary>

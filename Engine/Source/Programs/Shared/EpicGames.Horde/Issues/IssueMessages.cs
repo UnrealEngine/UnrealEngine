@@ -129,7 +129,7 @@ namespace EpicGames.Horde.Issues
 		/// <summary>
 		/// The failing builds for a particular event
 		/// </summary>
-		public List<GetIssueStepResponse> Steps { get; set; } = new List<GetIssueStepResponse>();
+		public List<GetIssueStepResponse> Steps { get; set; } = [];
 
 		/// <summary>
 		/// The following successful build
@@ -192,7 +192,7 @@ namespace EpicGames.Horde.Issues
 		/// <summary>
 		/// Map of steps to (event signature id -> trace id)
 		/// </summary>
-		public List<GetIssueSpanResponse> Nodes { get; set; } = new List<GetIssueSpanResponse>();
+		public List<GetIssueSpanResponse> Nodes { get; set; } = [];
 	}
 
 	/// <summary>
@@ -270,22 +270,22 @@ namespace EpicGames.Horde.Issues
 		/// <summary>
 		/// The affected templates
 		/// </summary>
-		public List<GetIssueAffectedTemplateResponse> AffectedTemplates { get; set; } = new List<GetIssueAffectedTemplateResponse>();
+		public List<GetIssueAffectedTemplateResponse> AffectedTemplates { get; set; } = [];
 
 		/// <summary>
 		/// List of affected template ids
 		/// </summary>
-		public List<string> TemplateIds { get; set; } = new List<string>();
+		public List<string> TemplateIds { get; set; } = [];
 
 		/// <summary>
 		/// List of resolved template ids
 		/// </summary>
-		public List<string> ResolvedTemplateIds { get; set; } = new List<string>();
+		public List<string> ResolvedTemplateIds { get; set; } = [];
 
 		/// <summary>
 		/// List of unresolved template ids
 		/// </summary>
-		public List<string> UnresolvedTemplateIds { get; set; } = new List<string>();
+		public List<string> UnresolvedTemplateIds { get; set; } = [];
 	}
 
 	/// <summary>
@@ -461,22 +461,22 @@ namespace EpicGames.Horde.Issues
 		/// <summary>
 		/// List of stream paths affected by this issue
 		/// </summary>
-		public List<string> Streams { get; set; } = new List<string>();
+		public List<string> Streams { get; set; } = [];
 
 		/// <summary>
 		/// List of affected stream ids
 		/// </summary>
-		public List<string> ResolvedStreams { get; set; } = new List<string>();
+		public List<string> ResolvedStreams { get; set; } = [];
 
 		/// <summary>
 		/// List of unresolved streams
 		/// </summary>
-		public List<string> UnresolvedStreams { get; set; } = new List<string>();
+		public List<string> UnresolvedStreams { get; set; } = [];
 
 		/// <summary>
 		/// List of affected streams
 		/// </summary>
-		public List<GetIssueAffectedStreamResponse> AffectedStreams { get; set; } = new List<GetIssueAffectedStreamResponse>();
+		public List<GetIssueAffectedStreamResponse> AffectedStreams { get; set; } = [];
 
 		/// <summary>
 		/// Most likely suspects for causing this issue [DEPRECATED]
@@ -491,7 +491,7 @@ namespace EpicGames.Horde.Issues
 		/// <summary>
 		/// Most likely suspects for causing this issue
 		/// </summary>
-		public List<GetThinUserInfoResponse> PrimarySuspectsInfo { get; set; } = new List<GetThinUserInfoResponse>();
+		public List<GetThinUserInfoResponse> PrimarySuspectsInfo { get; set; } = [];
 
 		/// <summary>
 		/// Whether to show alerts for this issue
@@ -891,12 +891,12 @@ namespace EpicGames.Horde.Issues
 		/// <summary>
 		/// component id => name
 		/// </summary>
-		public Dictionary<string, string> Components { get; set; } = new Dictionary<string, string>();
+		public Dictionary<string, string> Components { get; set; } = [];
 
 		/// <summary>
 		/// IssueType id => name
 		/// </summary>
-		public Dictionary<string, string> IssueTypes { get; set; } = new Dictionary<string, string>();
+		public Dictionary<string, string> IssueTypes { get; set; } = [];
 	}
 
 	/// <summary>

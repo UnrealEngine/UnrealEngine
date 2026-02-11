@@ -197,17 +197,17 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 			LoggerName = loggerName;
 			EventName = eventName;
 			Flags = flags;
-			Fields = new List<EventTypeField>();
+			Fields = [];
 		}
 
 		public static EventType WellKnown(ushort uid, string name)
 		{
-			return new EventType(uid, "WellKnown", name, 0, new List<EventTypeField>());
+			return new EventType(uid, "WellKnown", name, 0, []);
 		}
 
 		private static EventType Self()
 		{
-			return new EventType(0, "EventType", "Self", 0, new List<EventTypeField>());
+			return new EventType(0, "EventType", "Self", 0, []);
 		}
 
 		public void AddEventType(ushort offset, ushort size, byte typeInfo, string name)
@@ -384,7 +384,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 				fields[i].SetName(Encoding.UTF8.GetString(reader.ReadBytesStrict(fields[i].NameSize)));
 			}
 
-			return (newEventUid, new EventType(newEventUid, loggerName, eventName, flags, fields.ToList()));
+			return (newEventUid, new EventType(newEventUid, loggerName, eventName, flags, [.. fields]));
 		}
 	}
 }

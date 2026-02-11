@@ -59,7 +59,7 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// Standard prefix for a returned record: record indicator, string, 4 bytes, 'code', string, [value]
 		/// </summary>
-		static readonly byte[] s_recordPrefix = { (byte)'{', (byte)'s', 4, 0, 0, 0, (byte)'c', (byte)'o', (byte)'d', (byte)'e', (byte)'s' };
+		static readonly byte[] s_recordPrefix = [(byte)'{', (byte)'s', 4, 0, 0, 0, (byte)'c', (byte)'o', (byte)'d', (byte)'e', (byte)'s'];
 
 		class BufferedPerforceOutput : IPerforceOutput
 		{
@@ -87,7 +87,7 @@ namespace EpicGames.Perforce
 		/// </summary>
 		/// <param name="response">Response to construct from</param>
 		/// <returns>Output object</returns>
-		public static IPerforceOutput FromResponse(PerforceResponse response) => FromResponses(new[] { response });
+		public static IPerforceOutput FromResponse(PerforceResponse response) => FromResponses([response]);
 
 		/// <summary>
 		/// Constructs an <see cref="IPerforceOutput"/> object from a sequence of responses
@@ -223,7 +223,7 @@ namespace EpicGames.Perforce
 		{
 			CachedRecordInfo? statRecordInfo = (statRecordType == null) ? null : PerforceReflection.GetCachedRecordInfo(statRecordType);
 
-			List<PerforceResponse> responses = new List<PerforceResponse>();
+			List<PerforceResponse> responses = [];
 
 			// Read all the records into a list
 			long parsedLen = 0;
@@ -286,7 +286,7 @@ namespace EpicGames.Perforce
 		{
 			CachedRecordInfo? statRecordInfo = (statRecordType == null) ? null : PerforceReflection.GetCachedRecordInfo(statRecordType);
 
-			List<PerforceResponse> responses = new List<PerforceResponse>();
+			List<PerforceResponse> responses = [];
 
 			// Read all the records into a list
 			long maxParsedLen;

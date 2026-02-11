@@ -31,7 +31,7 @@ namespace EpicGames.Horde.Server
 		/// <summary>
 		/// List of plugins
 		/// </summary>
-		public ServerPluginInfoResponse[] Plugins { get; set; } = Array.Empty<ServerPluginInfoResponse>();
+		public ServerPluginInfoResponse[] Plugins { get; set; } = [];
 
 	}
 
@@ -187,7 +187,7 @@ namespace EpicGames.Horde.Server
 		/// <summary>
 		/// List of updates
 		/// </summary>
-		public ServerStatusUpdate[] Updates { get; set; } = Array.Empty<ServerStatusUpdate>();
+		public ServerStatusUpdate[] Updates { get; set; } = [];
 	}
 
 	/// <summary>
@@ -240,7 +240,7 @@ namespace EpicGames.Horde.Server
 		/// <summary>
 		/// List of subsystem statuses
 		/// </summary>
-		public ServerStatusSubsystem[] Statuses { get; set; } = Array.Empty<ServerStatusSubsystem>();
+		public ServerStatusSubsystem[] Statuses { get; set; } = [];
 	}
 
 	/// <summary>

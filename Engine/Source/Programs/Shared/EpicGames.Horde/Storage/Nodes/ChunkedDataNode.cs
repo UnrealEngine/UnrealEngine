@@ -426,7 +426,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			using Blake3.Hasher hasher = Blake3.Hasher.New();
 			using IMemoryOwner<byte> readBuffer = MemoryPool<byte>.Shared.Rent(options.MaxSize);
 
-			List<ChunkedDataNodeRef> leafNodeRefs = new List<ChunkedDataNodeRef>();
+			List<ChunkedDataNodeRef> leafNodeRefs = [];
 
 			int size = 0;
 			int sizeSinceProgressUpdate = 0;
@@ -469,7 +469,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		{
 			using Blake3.Hasher hasher = Blake3.Hasher.New();
 
-			List<ChunkedDataNodeRef> leafNodeRefs = new List<ChunkedDataNodeRef>();
+			List<ChunkedDataNodeRef> leafNodeRefs = [];
 
 			int sizeSinceProgressUpdate = 0;
 			while (await output.MoveNextAsync(cancellationToken))
@@ -602,9 +602,9 @@ namespace EpicGames.Horde.Storage.Nodes
 		{
 			await using MemoryBlobWriter memoryWriter = new MemoryBlobWriter(writer.Options);
 
-			List<ChunkedDataNodeRef> handleBuffer = new List<ChunkedDataNodeRef>();
+			List<ChunkedDataNodeRef> handleBuffer = [];
 
-			List<(InteriorChunkedDataNode, long)> interiorNodes = new List<(InteriorChunkedDataNode, long)>();
+			List<(InteriorChunkedDataNode, long)> interiorNodes = [];
 			while (nodeRefs.Count > 1)
 			{
 				interiorNodes.Clear();
@@ -632,7 +632,7 @@ namespace EpicGames.Horde.Storage.Nodes
 
 			InteriorChunkedDataNode sourceNode = await source.ReadBlobAsync<InteriorChunkedDataNode>(cancellationToken: cancellationToken);
 
-			List<ChunkedDataNodeRef> children = new List<ChunkedDataNodeRef>(sourceNode.Children);
+			List<ChunkedDataNodeRef> children = [.. sourceNode.Children];
 			for (int idx = children.Count - 1; idx >= 0; idx--)
 			{
 				children[idx] = await OrderTreeAsync(children[idx], writer, cancellationToken);
@@ -748,7 +748,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		public override InteriorChunkedDataNode Read(IBlobReader reader, BlobSerializerOptions options)
 		{
 			// Keep this code in sync with CopyToStreamAsync
-			List<ChunkedDataNodeRef> children = new List<ChunkedDataNodeRef>();
+			List<ChunkedDataNodeRef> children = [];
 			while (reader.GetMemory().Length > 0)
 			{
 				IHashedBlobRef<ChunkedDataNode> handle = reader.ReadBlobRef<ChunkedDataNode>();

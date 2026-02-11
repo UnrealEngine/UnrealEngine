@@ -12,7 +12,7 @@ namespace EpicGames.Horde.Issues.Handlers
 	[IssueHandler]
 	public class UnacceptableWordsIssueHandler : IssueHandler
 	{
-		readonly List<IssueEventGroup> _issues = new List<IssueEventGroup>();
+		readonly List<IssueEventGroup> _issues = [];
 
 		/// <inheritdoc/>
 		public override int Priority => 8;

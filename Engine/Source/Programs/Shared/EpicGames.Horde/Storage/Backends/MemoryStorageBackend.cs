@@ -160,7 +160,7 @@ namespace EpicGames.Horde.Storage.Backends
 		/// <inheritdoc/>
 		public Task<BlobAliasLocator[]> FindAliasesAsync(string alias, int? maxResults = null, CancellationToken cancellationToken = default)
 		{
-			List<BlobAliasLocator> aliases = new List<BlobAliasLocator>();
+			List<BlobAliasLocator> aliases = [];
 			if (_aliases.TryGetValue(alias, out AliasListNode? entry))
 			{
 				for (; entry != null; entry = entry.Next)

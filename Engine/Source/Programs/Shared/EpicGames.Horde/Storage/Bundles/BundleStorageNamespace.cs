@@ -142,7 +142,7 @@ namespace EpicGames.Horde.Storage.Bundles
 
 		IEnumerable<BlobLocator> ReadImportsFromDataV2(ReadOnlyMemory<byte> data)
 		{
-			HashSet<BlobLocator> locators = new HashSet<BlobLocator>();
+			HashSet<BlobLocator> locators = [];
 			while (data.Length > 0)
 			{
 				BundleSignature signature = BundleSignature.Read(data.Span);

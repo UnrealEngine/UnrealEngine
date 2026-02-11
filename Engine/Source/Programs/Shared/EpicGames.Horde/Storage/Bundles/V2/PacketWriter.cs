@@ -27,12 +27,12 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 		int _length;
 
-		readonly List<BlobType> _types = new List<BlobType>();
-		readonly List<PacketImport> _imports = new List<PacketImport>();
-		readonly List<object> _importHandles = new List<object>();
-		readonly Dictionary<object, int> _importMap = new Dictionary<object, int>();
-		readonly List<int> _exportOffsets = new List<int>();
-		readonly HashSet<int> _bundleImportIndices = new HashSet<int>();
+		readonly List<BlobType> _types = [];
+		readonly List<PacketImport> _imports = [];
+		readonly List<object> _importHandles = [];
+		readonly Dictionary<object, int> _importMap = [];
+		readonly List<int> _exportOffsets = [];
+		readonly HashSet<int> _bundleImportIndices = [];
 
 		/// <summary>
 		/// Current length of the packet

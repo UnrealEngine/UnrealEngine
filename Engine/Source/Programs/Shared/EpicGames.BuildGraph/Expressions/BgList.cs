@@ -235,7 +235,7 @@ namespace EpicGames.BuildGraph.Expressions
 		{
 			IEnumerable<object> elements = (IEnumerable<object>)value;
 
-			List<T> items = new List<T>();
+			List<T> items = [];
 			foreach (object element in elements)
 			{
 				items.Add(BgType.Constant<T>(element));
@@ -271,7 +271,7 @@ namespace EpicGames.BuildGraph.Expressions
 		public BgListConstantExpr(IEnumerable<T> value)
 			: base(BgExprFlags.NotInterned)
 		{
-			Value = value.ToArray();
+			Value = [.. value];
 		}
 
 		public override void Write(BgBytecodeWriter writer)

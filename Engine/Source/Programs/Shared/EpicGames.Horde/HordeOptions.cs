@@ -100,7 +100,7 @@ namespace EpicGames.Horde
 					byte[] data = FileReference.ReadAllBytes(configFile);
 
 					JsonObject? root = JsonNode.Parse(data, new JsonNodeOptions { PropertyNameCaseInsensitive = true }, new JsonDocumentOptions { AllowTrailingCommas = true }) as JsonObject;
-					root ??= new JsonObject();
+					root ??= [];
 
 					JsonNode? value;
 					if (root.TryGetPropertyValue("server", out value))
@@ -160,7 +160,7 @@ namespace EpicGames.Horde
 						root = JsonNode.Parse(data, new JsonNodeOptions { PropertyNameCaseInsensitive = true }, new JsonDocumentOptions { AllowTrailingCommas = true }) as JsonObject;
 					}
 
-					root ??= new JsonObject();
+					root ??= [];
 					root["server"] = serverUrl.ToString();
 
 					using (FileStream stream = FileReference.Open(configFile, FileMode.Create, FileAccess.ReadWrite, FileShare.Read))

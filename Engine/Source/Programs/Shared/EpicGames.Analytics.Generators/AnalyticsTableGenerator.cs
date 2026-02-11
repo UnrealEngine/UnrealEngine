@@ -102,7 +102,7 @@ namespace EpicGames.Analytics.Generators
 
 		private class SyntaxReceiver : ISyntaxReceiver
 		{
-			public List<TypeDeclarationSyntax> CandidateTypes { get; } = new List<TypeDeclarationSyntax>();
+			public List<TypeDeclarationSyntax> CandidateTypes { get; } = [];
 
 			public void OnVisitSyntaxNode(SyntaxNode syntaxNode)
 			{
@@ -133,7 +133,7 @@ namespace EpicGames.Analytics.Generators
 			string telemetryName = !String.IsNullOrEmpty(fullNamepsace) ? $"{fullNamepsace}_{telemetrySymbol.Name}" : telemetrySymbol.Name;
 			string? tableName = null;
 
-			List<Tuple<string, string>> columns = new List<Tuple<string, string>>();
+			List<Tuple<string, string>> columns = [];
 
 			foreach (AttributeData attr in telemetrySymbol.GetAttributes())
 			{

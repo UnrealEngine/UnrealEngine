@@ -78,16 +78,13 @@ namespace EpicGames.Horde.Tests.Storage
 			payloadWriter.WriteString("Hello world");
 			byte[] payload = payloadWriter.WrittenMemory.ToArray();
 
-			List<BlobType> types = new List<BlobType>();
-			types.Add(new BlobType("{F63606D4-4061-5DBB-446F-55A69E22654F}", 1));
+			List<BlobType> types = [new BlobType("{F63606D4-4061-5DBB-446F-55A69E22654F}", 1)];
 
-			List<BundleExport> exports = new List<BundleExport>();
-			exports.Add(new BundleExport(0, 0, 0, payload.Length, Array.Empty<BundleExportRef>()));
+			List<BundleExport> exports = [new BundleExport(0, 0, 0, payload.Length, [])];
 
-			List<BundlePacket> packets = new List<BundlePacket>();
-			packets.Add(new BundlePacket(BundleCompressionFormat.None, 0, payload.Length, payload.Length));
+			List<BundlePacket> packets = [new BundlePacket(BundleCompressionFormat.None, 0, payload.Length, payload.Length)];
 
-			BundleHeader header = new BundleHeader(types.ToArray(), Array.Empty<BlobLocator>(), exports.ToArray(), packets.ToArray());
+			BundleHeader header = new BundleHeader([.. types], [], [.. exports], [.. packets]);
 
 			ReadOnlySequenceBuilder<byte> builder = new ReadOnlySequenceBuilder<byte>();
 			header.AppendTo(builder);
@@ -161,12 +158,12 @@ namespace EpicGames.Horde.Tests.Storage
 			{
 				await using IBlobWriter writer = store.CreateBlobWriter("test");
 
-				SimpleNode node1 = new SimpleNode(new ReadOnlySequence<byte>(new byte[] { 1 }), Array.Empty<IHashedBlobRef<SimpleNode>>());
-				SimpleNode node2 = new SimpleNode(new ReadOnlySequence<byte>(new byte[] { 2 }), new[] { await writer.WriteBlobAsync(node1) });
-				SimpleNode node3 = new SimpleNode(new ReadOnlySequence<byte>(new byte[] { 3 }), new[] { await writer.WriteBlobAsync(node2) });
-				SimpleNode node4 = new SimpleNode(new ReadOnlySequence<byte>(new byte[] { 4 }), Array.Empty<IHashedBlobRef<SimpleNode>>());
+				SimpleNode node1 = new SimpleNode(new ReadOnlySequence<byte>([1]), []);
+				SimpleNode node2 = new SimpleNode(new ReadOnlySequence<byte>([2]), [await writer.WriteBlobAsync(node1)]);
+				SimpleNode node3 = new SimpleNode(new ReadOnlySequence<byte>([3]), [await writer.WriteBlobAsync(node2)]);
+				SimpleNode node4 = new SimpleNode(new ReadOnlySequence<byte>([4]), []);
 
-				SimpleNode root = new SimpleNode(new ReadOnlySequence<byte>(new byte[] { 5 }), new[] { await writer.WriteBlobAsync(node4), await writer.WriteBlobAsync(node3) });
+				SimpleNode root = new SimpleNode(new ReadOnlySequence<byte>([5]), [await writer.WriteBlobAsync(node4), await writer.WriteBlobAsync(node3)]);
 				IHashedBlobRef<SimpleNode> rootRef = await writer.WriteBlobAsync(root);
 				await writer.FlushAsync();
 
@@ -226,7 +223,7 @@ namespace EpicGames.Horde.Tests.Storage
 			IHashedBlobRef<SimpleNode> inputRef;
 			await using (IBlobWriter writer = store.CreateBlobWriter(refName))
 			{
-				inputRef = await writer.WriteBlobAsync(new SimpleNode(new ReadOnlySequence<byte>(new byte[] { (byte)123 }), Array.Empty<IHashedBlobRef<SimpleNode>>()));
+				inputRef = await writer.WriteBlobAsync(new SimpleNode(new ReadOnlySequence<byte>([(byte)123]), []));
 			}
 			await store.AddRefAsync(refName, inputRef);
 
@@ -295,8 +292,7 @@ namespace EpicGames.Horde.Tests.Storage
 				using ChunkedDataWriter fileWriter = new ChunkedDataWriter(writer, new ChunkingOptions());
 				ChunkedData fileHandle = await fileWriter.CreateAsync(Encoding.UTF8.GetBytes("world"), CancellationToken.None);
 
-				List<FileUpdate> fileUpdates = new List<FileUpdate>();
-				fileUpdates.Add(new FileUpdate("hello/world", FileEntryFlags.None, fileWriter.Length, fileHandle));
+				List<FileUpdate> fileUpdates = [new FileUpdate("hello/world", FileEntryFlags.None, fileWriter.Length, fileHandle)];
 
 				DirectoryNode root = new DirectoryNode();
 				await root.UpdateAsync(fileUpdates, writer);
@@ -417,7 +413,7 @@ namespace EpicGames.Horde.Tests.Storage
 
 				FileEntry file = root.GetFileEntry("test");
 
-				Dictionary<BlobLocator, long> locatorToSize = new Dictionary<BlobLocator, long>();
+				Dictionary<BlobLocator, long> locatorToSize = [];
 				await GetUniqueBlobsAsync(file.Target, locatorToSize);
 
 				long uniqueSize = locatorToSize.Sum(x => x.Value);

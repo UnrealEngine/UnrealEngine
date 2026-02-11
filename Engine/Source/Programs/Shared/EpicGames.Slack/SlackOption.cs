@@ -76,7 +76,7 @@ namespace EpicGames.Slack
 		/// <summary>
 		/// An array of option objects that belong to this specific group. Maximum of 100 items.
 		/// </summary>
-		public List<SlackOption> Options { get; } = new List<SlackOption>();
+		public List<SlackOption> Options { get; } = [];
 
 		/// <summary>
 		/// Constructor

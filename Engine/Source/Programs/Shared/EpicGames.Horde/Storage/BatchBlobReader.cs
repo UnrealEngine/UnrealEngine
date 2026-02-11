@@ -150,7 +150,7 @@ namespace EpicGames.Horde.Storage
 			Task[] packetTasks = pipeline.AddTasks(numDecodeTasks, ReadPacketsAsync);
 
 			// Read all the output blobs and mark the blob response channel as complete
-			return packetTasks.Append(otherTask).ToArray();
+			return [.. packetTasks, otherTask];
 		}
 
 		// Read a blob using the naive read pipeline
@@ -189,7 +189,7 @@ namespace EpicGames.Horde.Storage
 		{
 			int queueLength = 0;
 			Queue<BundleHandle> bundleQueue = new Queue<BundleHandle>();
-			Dictionary<BundleHandle, List<PacketExport>> bundleHandleToExportBatch = new Dictionary<BundleHandle, List<PacketExport>>();
+			Dictionary<BundleHandle, List<PacketExport>> bundleHandleToExportBatch = [];
 
 			for (; ; )
 			{
@@ -222,7 +222,7 @@ namespace EpicGames.Horde.Storage
 							BundleHandle bundleHandle = outputExport.PacketHandle.Bundle;
 							if (!bundleHandleToExportBatch.TryGetValue(bundleHandle, out List<PacketExport>? existingExportBatch))
 							{
-								existingExportBatch = new List<PacketExport>();
+								existingExportBatch = [];
 								bundleHandleToExportBatch.Add(bundleHandle, existingExportBatch);
 								bundleQueue.Enqueue(bundleHandle);
 							}
@@ -258,10 +258,10 @@ namespace EpicGames.Horde.Storage
 			Interlocked.Increment(ref _numBundles);
 
 			// Group the reads by packet
-			List<PacketRequest> packetRequests = new List<PacketRequest>();
+			List<PacketRequest> packetRequests = [];
 			foreach (IGrouping<int, PacketExport> group in exports.GroupBy(x => x.PacketHandle.PacketOffset))
 			{
-				List<ExportRequest> exportRequests = group.Select(x => new ExportRequest(x.ExportHash, x.ExportHandle, x.OriginalRequest)).ToList();
+				List<ExportRequest> exportRequests = [.. group.Select(x => new ExportRequest(x.ExportHash, x.ExportHandle, x.OriginalRequest))];
 				PacketRequest packetRequest = new PacketRequest(group.First().PacketHandle, exportRequests);
 				packetRequests.Add(packetRequest);
 			}
@@ -346,7 +346,7 @@ namespace EpicGames.Horde.Storage
 				using IDisposable lifetime = bundleResponse;
 
 #pragma warning disable CA2000
-				List<BlobReadResponse<TRequest>> responses = new List<BlobReadResponse<TRequest>>();
+				List<BlobReadResponse<TRequest>> responses = [];
 				try
 				{
 					foreach (PacketRequest packetRequest in bundleResponse.Packets)

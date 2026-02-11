@@ -68,7 +68,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 			PendingPacketHandle? _packetHandle;
 			List<(ExportHandle, AliasInfo)>? _pendingExportAliases;
 			RefCountedMemoryWriter? _encodedPacketWriter;
-			readonly HashSet<BlobLocator> _bundleImports = new HashSet<BlobLocator>();
+			readonly HashSet<BlobLocator> _bundleImports = [];
 
 			public Task? _lockTask;
 			public Task? _writeTask;
@@ -97,16 +97,10 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 			void ReleaseResources()
 			{
-				if (_packetWriter != null)
-				{
-					_packetWriter.Dispose();
-					_packetWriter = null;
-				}
-				if (_encodedPacketWriter != null)
-				{
-					_encodedPacketWriter.Dispose();
-					_encodedPacketWriter = null;
-				}
+				_packetWriter?.Dispose();
+				_packetWriter = null;
+				_encodedPacketWriter?.Dispose();
+				_encodedPacketWriter = null;
 
 				// Also clear out any arrays that can be GC'd
 				_packetHandle = null;
@@ -137,7 +131,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 				if (aliases.Count > 0)
 				{
-					_pendingExportAliases ??= new List<(ExportHandle, AliasInfo)>();
+					_pendingExportAliases ??= [];
 					_pendingExportAliases.AddRange(aliases.Select(x => ((ExportHandle)exportHandle, x)));
 				}
 
@@ -428,7 +422,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		/// <summary>
 		/// Helper method to check a precondition is valid at runtime, regardless of build configuration.
 		/// </summary>
-		static void RuntimeAssert([DoesNotReturnIf(false)] bool condition, [CallerArgumentExpression("condition")] string? message = null)
+		static void RuntimeAssert([DoesNotReturnIf(false)] bool condition, [CallerArgumentExpression(nameof(condition))] string? message = null)
 		{
 			if (!condition)
 			{

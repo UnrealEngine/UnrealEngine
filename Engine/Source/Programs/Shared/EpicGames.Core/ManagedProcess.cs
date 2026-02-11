@@ -222,11 +222,8 @@ namespace EpicGames.Core
 		/// </summary>
 		public void Dispose()
 		{
-			if (JobHandle != null)
-			{
-				JobHandle.Dispose();
-				JobHandle = null;
-			}
+			JobHandle?.Dispose();
+			JobHandle = null;
 		}
 	}
 
@@ -760,21 +757,12 @@ namespace EpicGames.Core
 						finally
 						{
 							// Close the write ends of the handle. We don't want any other process to be able to inherit these.
-							if (stdInRead != null)
-							{
-								stdInRead.Dispose();
-								stdInRead = null;
-							}
-							if (stdOutWrite != null)
-							{
-								stdOutWrite.Dispose();
-								stdOutWrite = null;
-							}
-							if (stdErrWrite != null)
-							{
-								stdErrWrite.Dispose();
-								stdErrWrite = null;
-							}
+							stdInRead?.Dispose();
+							stdInRead = null;
+							stdOutWrite?.Dispose();
+							stdOutWrite = null;
+							stdErrWrite?.Dispose();
+							stdErrWrite = null;
 						}
 					}
 
@@ -981,16 +969,11 @@ namespace EpicGames.Core
 				_processHandle.Dispose();
 				_processHandle = null;
 			}
-			if (_stdInWrite != null)
-			{
-				_stdInWrite.Dispose();
-				_stdInWrite = null;
-			}
-			if (_stdOutRead != null)
-			{
-				_stdOutRead.Dispose();
-				_stdOutRead = null;
-			}
+
+			_stdInWrite?.Dispose();
+			_stdInWrite = null;
+			_stdOutRead?.Dispose();
+			_stdOutRead = null;
 
 			StdIn?.Dispose();
 			StdOut?.Dispose();

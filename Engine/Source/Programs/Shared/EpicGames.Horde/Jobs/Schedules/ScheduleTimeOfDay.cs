@@ -19,7 +19,7 @@ namespace EpicGames.Horde.Jobs.Schedules
 		/// <summary>
 		/// Parse a string as a time of day
 		/// </summary>
-		[return: NotNullIfNotNull("text")]
+		[return: NotNullIfNotNull(nameof(text))]
 		public static ScheduleTimeOfDay? Parse(string? text)
 			=> (text != null) ? new ScheduleTimeOfDay((int)TimeOfDayJsonConverter.Parse(text).TotalMinutes) : null;
 	}

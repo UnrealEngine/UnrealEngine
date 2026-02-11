@@ -66,6 +66,6 @@ namespace EpicGames.Horde.Logs
 		/// <summary>
 		/// The structured message data for this event
 		/// </summary>
-		public List<JsonElement> Lines { get; set; } = new List<JsonElement>();
+		public List<JsonElement> Lines { get; set; } = [];
 	}
 }

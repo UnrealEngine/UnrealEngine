@@ -123,7 +123,7 @@ namespace EpicGames.Horde.Compute
 		/// Value = actual port number
 		/// Relay connection mode uses this information to set up port forwarding.
 		/// </summary>
-		public Dictionary<string, int> Ports { get; set; } = new();
+		public Dictionary<string, int> Ports { get; set; } = [];
 
 		/// <summary>
 		/// Type of connection mode that is preferred by the client. Server can still override.
@@ -241,7 +241,7 @@ namespace EpicGames.Horde.Compute
 		/// <summary>
 		/// Resources assigned to this machine
 		/// </summary>
-		public Dictionary<string, int> AssignedResources { get; set; } = new Dictionary<string, int>();
+		public Dictionary<string, int> AssignedResources { get; set; } = [];
 
 		/// <summary>
 		/// Version number for the compute protocol
@@ -251,7 +251,7 @@ namespace EpicGames.Horde.Compute
 		/// <summary>
 		/// Properties of the agent assigned to do the work
 		/// </summary>
-		public IReadOnlyList<string> Properties { get; set; } = new List<string>();
+		public IReadOnlyList<string> Properties { get; set; } = [];
 	}
 
 	/// <summary>
@@ -324,7 +324,7 @@ namespace EpicGames.Horde.Compute
 		/// <summary>
 		/// Key/value of resources needed by session (such as CPU or memory, see KnownPropertyNames in Horde.Server)
 		/// </summary>
-		public Dictionary<string, int> ResourceNeeds { get; set; } = new();
+		public Dictionary<string, int> ResourceNeeds { get; set; } = [];
 	}
 
 	/// <summary>
@@ -335,6 +335,6 @@ namespace EpicGames.Horde.Compute
 		/// <summary>
 		/// List of resource needs
 		/// </summary>
-		public List<ResourceNeedsMessage> ResourceNeeds { get; set; } = new();
+		public List<ResourceNeedsMessage> ResourceNeeds { get; set; } = [];
 	}
 }

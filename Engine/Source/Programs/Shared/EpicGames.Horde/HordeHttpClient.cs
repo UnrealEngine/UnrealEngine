@@ -139,7 +139,7 @@ namespace EpicGames.Horde
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public Task<CreateArtifactResponse> CreateArtifactAsync(ArtifactName name, ArtifactType type, string? description, StreamId streamId, CommitId commitId, IEnumerable<string>? keys = null, IEnumerable<string>? metadata = null, CancellationToken cancellationToken = default)
 		{
-			return PostAsync<CreateArtifactResponse, CreateArtifactRequest>(_httpClient, $"api/v2/artifacts", new CreateArtifactRequest(name, type, description, streamId, keys?.ToList() ?? new List<string>(), metadata?.ToList() ?? new List<string>()) { CommitId = commitId }, cancellationToken);
+			return PostAsync<CreateArtifactResponse, CreateArtifactRequest>(_httpClient, $"api/v2/artifacts", new CreateArtifactRequest(name, type, description, streamId, keys?.ToList() ?? [], metadata?.ToList() ?? []) { CommitId = commitId }, cancellationToken);
 		}
 
 		/// <summary>
@@ -647,7 +647,7 @@ namespace EpicGames.Horde
 				queryBuilder.Append($"&maxCreateTime={Uri.EscapeDataString(maxCreateTime.Value.ToString("o"))}");
 			}
 
-			filters = filters ?? ["id", "name", "change", "preflightChange", "createTime"];
+			filters ??= ["id", "name", "change", "preflightChange", "createTime"];
 			if (filters.Count > 0)
 			{
 				queryBuilder.Append($"&filter={Uri.EscapeDataString(String.Join(",", filters))}");
@@ -722,7 +722,7 @@ namespace EpicGames.Horde
 			}
 			else
 			{
-				throw new ArgumentException($"StreamId '{streamId.ToString()} is invalid'");
+				throw new ArgumentException($"StreamId '{streamId} is invalid'");
 			}
 		}
 		#endregion

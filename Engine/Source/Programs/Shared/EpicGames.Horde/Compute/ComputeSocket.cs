@@ -5,7 +5,6 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
@@ -91,7 +90,7 @@ namespace EpicGames.Horde.Compute
 		public const string IpcEnvVar = "UE_HORDE_COMPUTE_IPC";
 
 		readonly ComputeBufferWriter _commandBufferWriter;
-		readonly List<ComputeBuffer> _buffers = new List<ComputeBuffer>();
+		readonly List<ComputeBuffer> _buffers = [];
 		readonly ILogger _logger;
 
 		/// <inheritdoc/>
@@ -244,10 +243,10 @@ namespace EpicGames.Horde.Compute
 
 		static async Task ProcessIpcMessagesAsync(ComputeSocket socket, ComputeBufferReader ipcReader, ILogger logger, CancellationToken cancellationToken)
 		{
-			List<SharedMemoryBuffer> buffers = new();
+			List<SharedMemoryBuffer> buffers = [];
 			try
 			{
-				List<(int, ComputeBufferWriter)> writers = new List<(int, ComputeBufferWriter)>();
+				List<(int, ComputeBufferWriter)> writers = [];
 				while (await ipcReader.WaitToReadAsync(1, cancellationToken))
 				{
 					ReadOnlyMemory<byte> memory = ipcReader.GetReadBuffer();
@@ -385,10 +384,10 @@ namespace EpicGames.Horde.Compute
 		readonly ILogger _logger;
 
 		BackgroundTask? _recvTask;
-		readonly Dictionary<int, RecvBuffer> _recvBuffers = new Dictionary<int, RecvBuffer>();
+		readonly Dictionary<int, RecvBuffer> _recvBuffers = [];
 
 		readonly SemaphoreSlim _sendSemaphore = new SemaphoreSlim(1, 1);
-		readonly Dictionary<int, SendBuffer> _sendBuffers = new Dictionary<int, SendBuffer>();
+		readonly Dictionary<int, SendBuffer> _sendBuffers = [];
 
 		/// <inheritdoc/>
 		public override ComputeProtocol Protocol => _protocol;
@@ -471,7 +470,7 @@ namespace EpicGames.Horde.Compute
 			{
 				_logger.LogDebug("Started socket reader");
 
-				List<Task> detachTasks = new List<Task>();
+				List<Task> detachTasks = [];
 
 				byte[] header = new byte[8];
 				try
@@ -741,11 +740,11 @@ namespace EpicGames.Horde.Compute
 			lock (_lockObject)
 			{
 				_complete = true;
-				recvChannelIds = _recvBuffers.Keys.ToArray();
-				sendChannelIds = _sendBuffers.Keys.ToArray();
+				recvChannelIds = [.. _recvBuffers.Keys];
+				sendChannelIds = [.. _sendBuffers.Keys];
 			}
 
-			List<Task> tasks = new List<Task>();
+			List<Task> tasks = [];
 			if (recvBuffers)
 			{
 				foreach (int recvChannelId in recvChannelIds)

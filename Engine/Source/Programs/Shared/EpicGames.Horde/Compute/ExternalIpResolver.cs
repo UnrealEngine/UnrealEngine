@@ -36,10 +36,10 @@ public class ExternalIpResolver
 	private IPAddress? _resolvedIp;
 
 	private readonly HttpClient _httpClient;
-	private readonly List<string> _ipLookupUrls = new()
-	{
+	private readonly List<string> _ipLookupUrls =
+	[
 		"http://whatismyip.akamai.com", "http://checkip.amazonaws.com", "http://ifconfig.me/ip"
-	};
+	];
 
 	/// <summary>
 	/// Constructor

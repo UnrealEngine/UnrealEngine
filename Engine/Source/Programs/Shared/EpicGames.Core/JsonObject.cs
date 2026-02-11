@@ -441,7 +441,7 @@ namespace EpicGames.Core
 			object? rawValue;
 			if (_rawOrderedObject.TryGetValue(fieldName, out rawValue) && (rawValue is IEnumerable<object> enumValue) && enumValue.All(x => x is string))
 			{
-				result = enumValue.Select(x => (string)x).ToArray();
+				result = [.. enumValue.Select(x => (string)x)];
 				return true;
 			}
 			else
@@ -722,7 +722,7 @@ namespace EpicGames.Core
 			object? rawValue;
 			if (_rawOrderedObject.TryGetValue(fieldName, out rawValue) && (rawValue is IEnumerable<object> enumValue) && enumValue.All(x => x is OrderedDictionary))
 			{
-				result = enumValue.Select(x => new JsonObject((OrderedDictionary)x, false)).ToArray();
+				result = [.. enumValue.Select(x => new JsonObject((OrderedDictionary)x, false))];
 				return true;
 			}
 			else
@@ -878,7 +878,7 @@ namespace EpicGames.Core
 				return;
 			}
 			// Contents of the strings array should never be null and should be "" instead to match behavior EpicGames.Core.JsonWriter
-			string[] stringArray = value.Select(x => x ?? "").ToArray();
+			string[] stringArray = [.. value.Select(x => x ?? "")];
 			_rawOrderedObject[fieldName] = stringArray;
 		}
 
@@ -923,7 +923,7 @@ namespace EpicGames.Core
 				return;
 			}
 
-			string[] stringArray = value.Select(x => x.ToString()!).ToArray();
+			string[] stringArray = [.. value.Select(x => x.ToString()!)];
 			_rawOrderedObject[fieldName] = stringArray;
 		}
 
@@ -950,7 +950,7 @@ namespace EpicGames.Core
 			}
 			// The Utf8JsonWriter doesn't format json the same as we want in UE, we massage the string to meet our standards 
 			string jsonString = Encoding.UTF8.GetString(jsonMemoryStream.ToArray());
-			string[] lines = jsonString.Split(new[] { Environment.NewLine }, StringSplitOptions.None);
+			string[] lines = jsonString.Split([Environment.NewLine], StringSplitOptions.None);
 			StringBuilder jsonStringBuilder = new StringBuilder();
 			foreach (string line in lines)
 			{

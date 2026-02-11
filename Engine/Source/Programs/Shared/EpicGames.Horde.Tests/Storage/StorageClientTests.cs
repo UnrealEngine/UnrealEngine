@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde.Storage;
@@ -21,7 +20,7 @@ namespace EpicGames.Horde.Tests.Storage
 			public static BlobType BlobType = new BlobType("{99601905-4F6E-A089-03D6-F187711BAFEE}", 1);
 
 			public int Value { get; }
-			public byte[] Padding { get; set; } = Array.Empty<byte>();
+			public byte[] Padding { get; set; } = [];
 			public IHashedBlobRef<TestNode>[] Refs { get; }
 
 			public TestNode(int value, params IHashedBlobRef<TestNode>[] refs)

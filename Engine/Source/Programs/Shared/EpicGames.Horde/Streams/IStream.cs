@@ -571,7 +571,7 @@ namespace EpicGames.Horde.Streams
 					newActiveJobs = newActiveJobs.Union(addJobs);
 				}
 
-				newStream = await newStream.TryUpdateScheduleTriggerAsync(templateRefId, lastTriggerTimeUtc, lastTriggerCommitId, newActiveJobs.ToList(), cancellationToken);
+				newStream = await newStream.TryUpdateScheduleTriggerAsync(templateRefId, lastTriggerTimeUtc, lastTriggerCommitId, [.. newActiveJobs], cancellationToken);
 
 				if (newStream != null)
 				{

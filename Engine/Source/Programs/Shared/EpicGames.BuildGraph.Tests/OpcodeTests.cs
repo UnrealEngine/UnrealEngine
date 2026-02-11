@@ -307,7 +307,7 @@ namespace EpicGames.BuildGraph.Tests
 		public void StrSplit()
 		{
 			object result = Evaluate(((BgString)"1+2+3").Split("+"));
-			Assert.IsTrue(Enumerable.SequenceEqual((IEnumerable<object>)result, new[] { "1", "2", "3" }));
+			Assert.IsTrue(Enumerable.SequenceEqual((IEnumerable<object>)result, ["1", "2", "3"]));
 		}
 
 		[TestMethod]
@@ -349,8 +349,8 @@ namespace EpicGames.BuildGraph.Tests
 			Assert.AreEqual("value", result.DefaultValue);
 			Assert.AreEqual("abc", result.Pattern);
 			Assert.AreEqual("def", result.PatternFailed);
-			Assert.IsTrue(result.Values!.SequenceEqual(new[] { "value1", "value2" }));
-			Assert.IsTrue(result.ValueDescriptions!.SequenceEqual(new[] { "desc1", "desc2" }));
+			Assert.IsTrue(result.Values!.SequenceEqual(["value1", "value2"]));
+			Assert.IsTrue(result.ValueDescriptions!.SequenceEqual(["desc1", "desc2"]));
 		}
 
 		#endregion
@@ -403,7 +403,7 @@ namespace EpicGames.BuildGraph.Tests
 		public void ListEmpty()
 		{
 			object result = Evaluate(BgList<BgInt>.Empty);
-			Assert.IsTrue(Enumerable.SequenceEqual(Enumerable.Empty<object>(), (IEnumerable<object>)result));
+			Assert.IsTrue(Enumerable.SequenceEqual([], (IEnumerable<object>)result));
 		}
 
 		[TestMethod]
@@ -424,58 +424,58 @@ namespace EpicGames.BuildGraph.Tests
 		public void ListPush()
 		{
 			object result1 = Evaluate(BgList<BgInt>.Empty.Add(1));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 1 }, (IEnumerable<object>)result1));
+			Assert.IsTrue(Enumerable.SequenceEqual([1], (IEnumerable<object>)result1));
 
 			object result2 = Evaluate(BgList<BgInt>.Empty.Add(1, 2).Add(3));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 1, 2, 3 }, (IEnumerable<object>)result2));
+			Assert.IsTrue(Enumerable.SequenceEqual([1, 2, 3], (IEnumerable<object>)result2));
 		}
 
 		[TestMethod]
 		public void ListConcat()
 		{
 			object result = Evaluate(BgList<BgInt>.Concat(BgList<BgInt>.Create(1, 2), BgList<BgInt>.Create(3)));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 1, 2, 3 }, (IEnumerable<object>)result));
+			Assert.IsTrue(Enumerable.SequenceEqual([1, 2, 3], (IEnumerable<object>)result));
 		}
 
 		[TestMethod]
 		public void ListUnion()
 		{
 			object result1 = Evaluate(BgList<BgInt>.Create(1, 2).Union(BgList<BgInt>.Create(3)));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 1, 2, 3 }, (IEnumerable<object>)result1));
+			Assert.IsTrue(Enumerable.SequenceEqual([1, 2, 3], (IEnumerable<object>)result1));
 
 			object result2 = Evaluate(BgList<BgInt>.Create(1, 2, 3).Union(BgList<BgInt>.Create(3)));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 1, 2, 3 }, (IEnumerable<object>)result2));
+			Assert.IsTrue(Enumerable.SequenceEqual([1, 2, 3], (IEnumerable<object>)result2));
 		}
 
 		[TestMethod]
 		public void ListExcept()
 		{
 			object result1 = Evaluate(BgList<BgInt>.Create(1, 2).Except(BgList<BgInt>.Create(3)));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 1, 2 }, (IEnumerable<object>)result1));
+			Assert.IsTrue(Enumerable.SequenceEqual([1, 2], (IEnumerable<object>)result1));
 
 			object result2 = Evaluate(BgList<BgInt>.Create(1, 2, 3).Except(BgList<BgInt>.Create(3)));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 1, 2 }, (IEnumerable<object>)result2));
+			Assert.IsTrue(Enumerable.SequenceEqual([1, 2], (IEnumerable<object>)result2));
 		}
 
 		[TestMethod]
 		public void ListSelect()
 		{
 			object result = Evaluate(BgList<BgInt>.Create(1, 1, 2, 2, 3).Select(x => x * 9));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 9, 9, 18, 18, 27 }, (IEnumerable<object>)result));
+			Assert.IsTrue(Enumerable.SequenceEqual([9, 9, 18, 18, 27], (IEnumerable<object>)result));
 		}
 
 		[TestMethod]
 		public void ListWhere()
 		{
 			object result = Evaluate(BgList<BgInt>.Create(1, 1, 2, 2, 3).Where(x => x >= 2));
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 2, 2, 3 }, (IEnumerable<object>)result));
+			Assert.IsTrue(Enumerable.SequenceEqual([2, 2, 3], (IEnumerable<object>)result));
 		}
 
 		[TestMethod]
 		public void ListDistinct()
 		{
 			object result = Evaluate(BgList<BgInt>.Concat(BgList<BgInt>.Empty.Add(1, 1, 2, 2, 3), BgList<BgInt>.Empty.Add(3)).Distinct());
-			Assert.IsTrue(Enumerable.SequenceEqual(new object[] { 1, 2, 3 }, (IEnumerable<object>)result));
+			Assert.IsTrue(Enumerable.SequenceEqual([1, 2, 3], (IEnumerable<object>)result));
 		}
 
 		[TestMethod]
@@ -485,8 +485,8 @@ namespace EpicGames.BuildGraph.Tests
 			Assert.AreEqual("stringOption", result.Name);
 			Assert.AreEqual("description", result.Description);
 			Assert.AreEqual("value", result.DefaultValue);
-			Assert.IsTrue(result.Values!.SequenceEqual(new[] { "value1", "value2" }));
-			Assert.IsTrue(result.ValueDescriptions!.SequenceEqual(new[] { "desc1", "desc2" }));
+			Assert.IsTrue(result.Values!.SequenceEqual(["value1", "value2"]));
+			Assert.IsTrue(result.ValueDescriptions!.SequenceEqual(["desc1", "desc2"]));
 		}
 
 		#endregion

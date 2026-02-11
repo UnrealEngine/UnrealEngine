@@ -108,7 +108,7 @@ namespace EpicGames.BuildGraph
 			{
 				Offset = offset;
 				Arguments = arguments;
-				Objects = new Dictionary<int, object>();
+				Objects = [];
 			}
 		}
 
@@ -118,7 +118,7 @@ namespace EpicGames.BuildGraph
 		readonly IReadOnlyDictionary<string, string> _options;
 		readonly BgBytecodeVersion _version;
 		readonly int[] _fragments;
-		readonly List<BgOptionDef> _optionDefs = new List<BgOptionDef>();
+		readonly List<BgOptionDef> _optionDefs = [];
 
 		/// <summary>
 		/// The option definitions that were parsed during execution
@@ -233,7 +233,7 @@ namespace EpicGames.BuildGraph
 			// Take the given parameters, evaluate the graph that was produced (creating a map of all named entites)
 			// Filter the map to the required target
 			// Evaluate it fully into a BgGraph
-			return Evaluate(new Frame(_fragments[0], Array.Empty<object>()));
+			return Evaluate(new Frame(_fragments[0], []));
 		}
 
 		object Evaluate(Frame frame)
@@ -518,7 +518,7 @@ namespace EpicGames.BuildGraph
 						IEnumerable<object> list = (IEnumerable<object>)arg0;
 						object item = arg1;
 
-						return list.Concat(new[] { item });
+						return list.Concat([item]);
 					}
 				case BgOpcode.ListPushLazy:
 					{
@@ -562,14 +562,14 @@ namespace EpicGames.BuildGraph
 						IEnumerable<object> source = (IEnumerable<object>)arg0;
 						int fragment = (int)arg1;
 
-						return source.Select(x => Call(fragment, new object[] { x }));
+						return source.Select(x => Call(fragment, [x]));
 					}
 				case BgOpcode.ListWhere:
 					{
 						IEnumerable<object> source = (IEnumerable<object>)arg0;
 						int fragment = (int)arg1;
 
-						return source.Where(x => (bool)Call(fragment, new object[] { x }));
+						return source.Where(x => (bool)Call(fragment, [x]));
 					}
 				case BgOpcode.ListDistinct:
 					{
@@ -600,7 +600,7 @@ namespace EpicGames.BuildGraph
 							value = result;
 						}
 
-						return value!.Split(new[] { '+', ';' }, StringSplitOptions.RemoveEmptyEntries).Select(x => (object)x).ToList();
+						return value!.Split(['+', ';'], StringSplitOptions.RemoveEmptyEntries).Select(x => (object)x).ToList();
 					}
 
 				#endregion
@@ -704,7 +704,7 @@ namespace EpicGames.BuildGraph
 
 		static List<T> GetListArg<T>(object value)
 		{
-			return ((IEnumerable<object>)value).Select(x => (T)x).ToList();
+			return [.. ((IEnumerable<object>)value).Select(x => (T)x)];
 		}
 
 		IEnumerable<object> LazyEvaluateItem(Frame frame, int fragment)
@@ -833,7 +833,7 @@ namespace EpicGames.BuildGraph
 			{
 				logger.LogInformation("");
 				logger.LogInformation("Fragment {Idx}:", idx);
-				Disassemble(new Frame(_fragments[idx], Array.Empty<object>()), logger);
+				Disassemble(new Frame(_fragments[idx], []), logger);
 			}
 		}
 

@@ -88,7 +88,7 @@ namespace EpicGames.OIDC
 
 		public static void AddKeychainItem(string dataToEncrypt, string itemIdentifier)
 		{
-			RunKeychainHandler("add-generic-password", new List<string> {
+			RunKeychainHandler("add-generic-password", [
 				"-a",
 				itemIdentifier,
 				"-s",
@@ -96,18 +96,18 @@ namespace EpicGames.OIDC
 				"-U",
 				"-w",
 				dataToEncrypt
-			});
+			]);
 		}
 
 		public static string? GetKeychainItem(string itemIdentifier)
 		{
-			string? output = RunKeychainHandler("find-generic-password", new List<string> {
+			string? output = RunKeychainHandler("find-generic-password", [
 				"-a",
 				itemIdentifier,
 				"-s",
 				OidcTokenIdentifier,
 				"-w"
-			});
+			]);
 
 			return output;
 		}

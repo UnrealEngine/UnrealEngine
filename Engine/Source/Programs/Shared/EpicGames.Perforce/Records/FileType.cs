@@ -133,7 +133,7 @@ namespace EpicGames.Perforce.Managed
 		/// Array of file type bases, with order matching <see cref="FileTypeBase"/>
 		/// </summary>
 		static readonly Utf8String[] s_baseNames =
-		{
+		[
 			new Utf8String("text"),
 			new Utf8String("binary"),
 			new Utf8String("symlink"),
@@ -142,7 +142,7 @@ namespace EpicGames.Perforce.Managed
 			new Utf8String("unicode"),
 			new Utf8String("utf16"),
 			new Utf8String("utf8")
-		};
+		];
 
 		/// <summary>
 		/// Encoded value of the filetype

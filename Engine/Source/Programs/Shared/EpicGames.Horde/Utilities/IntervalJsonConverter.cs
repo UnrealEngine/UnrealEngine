@@ -15,13 +15,13 @@ namespace EpicGames.Horde.Utilities
 		record struct TimeSuffix(string Text, long Ticks);
 
 		static readonly TimeSuffix[] s_timeSuffixes =
-		{
+		[
 			new TimeSuffix("w", TimeSpan.TicksPerDay * 7),
 			new TimeSuffix("d", TimeSpan.TicksPerDay),
 			new TimeSuffix("h", TimeSpan.TicksPerHour),
 			new TimeSuffix("m", TimeSpan.TicksPerMinute),
 			new TimeSuffix("s", TimeSpan.TicksPerSecond)
-		};
+		];
 
 		/// <inheritdoc/>
 		public override TimeSpan Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)

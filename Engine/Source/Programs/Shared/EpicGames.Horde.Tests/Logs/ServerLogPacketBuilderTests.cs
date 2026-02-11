@@ -30,7 +30,7 @@ namespace EpicGames.Horde.Tests
 	{
 		class JsonLoggerImpl : ILogger
 		{
-			public List<LogEvent> _lines = new List<LogEvent>();
+			public List<LogEvent> _lines = [];
 
 			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null!;
 
@@ -191,12 +191,12 @@ namespace EpicGames.Horde.Tests
 
 		class FakeLogRpcClient : LogRpc.LogRpcClient
 		{
-			public Dictionary<LogId, BlobLocator> Logs { get; } = new Dictionary<LogId, BlobLocator>();
+			public Dictionary<LogId, BlobLocator> Logs { get; } = [];
 
 			public override AsyncUnaryCall<RpcUpdateLogResponse> UpdateLogAsync(RpcUpdateLogRequest request, CallOptions options)
 			{
 				Logs[LogId.Parse(request.LogId)] = new BlobLocator(request.TargetLocator);
-				return new AsyncUnaryCall<RpcUpdateLogResponse>(Task.FromResult(new RpcUpdateLogResponse()), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => new Metadata(), () => { });
+				return new AsyncUnaryCall<RpcUpdateLogResponse>(Task.FromResult(new RpcUpdateLogResponse()), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => [], () => { });
 			}
 
 			public override AsyncDuplexStreamingCall<RpcUpdateLogTailRequest, RpcUpdateLogTailResponse> UpdateLogTail(CallOptions options)
@@ -214,7 +214,7 @@ namespace EpicGames.Horde.Tests
 		class FakeHordeClient : IHordeClient, IAsyncDisposable
 		{
 			public FakeLogRpcClient LogRpc { get; } = new FakeLogRpcClient();
-			public Dictionary<string, BundleStorageNamespace> StorageNamespaces { get; } = new Dictionary<string, BundleStorageNamespace>();
+			public Dictionary<string, BundleStorageNamespace> StorageNamespaces { get; } = [];
 
 			public Uri ServerUrl => throw new NotImplementedException();
 
@@ -297,7 +297,7 @@ namespace EpicGames.Horde.Tests
 			LogNode file = await storageNamespace.CreateBlobRef(hordeClient.LogRpc.Logs[logId]).ReadBlobAsync<LogNode>();
 
 			// Check the index text
-			List<Utf8String> extractedIndexText = new List<Utf8String>();
+			List<Utf8String> extractedIndexText = [];
 
 			LogIndexNode index = await file.IndexRef.ReadBlobAsync();
 			foreach (LogChunkRef block in index.PlainTextChunkRefs)
@@ -313,7 +313,7 @@ namespace EpicGames.Horde.Tests
 			}
 
 			// Check the body text
-			List<string> extractedBodyText = new List<string>();
+			List<string> extractedBodyText = [];
 
 			foreach (LogChunkRef blockRef in file.TextChunkRefs)
 			{
@@ -355,7 +355,7 @@ namespace EpicGames.Horde.Tests
 
 			string[] output = Encoding.UTF8.GetString(writer.CreatePacket().Item1.Span).Split('\n');
 			string[] expected =
-			{
+			[
 				@"{""time"":""2023-01-01T00:00:00"",""level"":""Information"",""message"":""start A0"",""format"":""start {LongLineA$0}"",""properties"":{""LongLineA$0"":""A0""},""line"":0,""lineCount"":14}",
 				@"{""time"":""2023-01-01T00:00:00"",""level"":""Information"",""message"":""A1"",""format"":""{LongLineA$1}"",""properties"":{""LongLineA$1"":""A1""},""line"":1,""lineCount"":14}",
 				@"{""time"":""2023-01-01T00:00:00"",""level"":""Information"",""message"":""A2"",""format"":""{LongLineA$2}"",""properties"":{""LongLineA$2"":""A2""},""line"":2,""lineCount"":14}",
@@ -371,7 +371,7 @@ namespace EpicGames.Horde.Tests
 				@"{""time"":""2023-01-01T00:00:00"",""level"":""Information"",""message"":""C3"",""format"":""{LongLineC$3}"",""properties"":{""LongLineC$3"":""C3""},""line"":12,""lineCount"":14}",
 				@"{""time"":""2023-01-01T00:00:00"",""level"":""Information"",""message"":""C4 end"",""format"":""{LongLineC$4} end"",""properties"":{""LongLineC$4"":""C4""},""line"":13,""lineCount"":14}",
 				""
-			};
+			];
 
 			for (int idx = 0; idx < output.Length; idx++)
 			{
@@ -410,10 +410,10 @@ namespace EpicGames.Horde.Tests
 
 			string[] output = Encoding.UTF8.GetString(writer.CreatePacket().Item1.Span).Split('\n');
 			string[] expected =
-			{
+			[
 				@"{""time"":""2023-01-01T00:00:00"",""level"":""Information"",""message"":""abcdefghijklmnopqrstuvwxyzABCDEFGHI [...]""}",
 				""
-			};
+			];
 
 			for (int idx = 0; idx < output.Length; idx++)
 			{

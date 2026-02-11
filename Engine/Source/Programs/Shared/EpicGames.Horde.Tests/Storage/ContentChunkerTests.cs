@@ -80,7 +80,7 @@ namespace EpicGames.Horde.Tests.Storage
 
 			pipeline.SourceWriter.Complete();
 
-			List<SplitPoint> splitPoints = new List<SplitPoint>();
+			List<SplitPoint> splitPoints = [];
 			for (int idx = 0; idx < lengths.Length; idx++)
 			{
 				int outputLength = 0;

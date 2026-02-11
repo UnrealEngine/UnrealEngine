@@ -36,7 +36,7 @@ namespace EpicGames.Core
 		{
 			if (state is IEnumerable<KeyValuePair<string, object>> enumerable)
 			{
-				List<KeyValuePair<string, object>> copy = new List<KeyValuePair<string, object>>(enumerable);
+				List<KeyValuePair<string, object>> copy = [.. enumerable];
 
 				int idx = copy.FindIndex(x => x.Key.Equals("{OriginalFormat}", StringComparison.OrdinalIgnoreCase));
 				if (idx != -1 && copy[idx].Value is string format)

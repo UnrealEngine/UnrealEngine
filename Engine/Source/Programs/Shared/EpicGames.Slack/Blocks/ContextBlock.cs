@@ -16,7 +16,7 @@ namespace EpicGames.Slack.Blocks
 		/// An array of image elements and text objects. Maximum number of items is 10.
 		/// </summary>
 		[JsonPropertyName("elements")]
-		public List<Element> Elements { get; } = new List<Element>();
+		public List<Element> Elements { get; } = [];
 
 		/// <summary>
 		/// Constructor

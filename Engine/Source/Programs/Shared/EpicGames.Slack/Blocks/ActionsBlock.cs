@@ -15,7 +15,7 @@ namespace EpicGames.Slack.Blocks
 		/// A collection of interactive elements.
 		/// </summary>
 		[JsonPropertyName("elements"), JsonPropertyOrder(1)]
-		public List<Element> Elements { get; } = new List<Element>();
+		public List<Element> Elements { get; } = [];
 
 		/// <summary>
 		/// Constructor

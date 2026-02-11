@@ -84,7 +84,7 @@ namespace EpicGames.Horde.Storage.Nodes
 
 		// Tree state
 		long _totalLength;
-		readonly List<ChunkedDataNodeRef> _leafHandles = new List<ChunkedDataNodeRef>();
+		readonly List<ChunkedDataNodeRef> _leafHandles = [];
 
 		// Leaf node state
 		uint _leafHash;
@@ -333,7 +333,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		{
 			IoHash hash = IoHash.FromBlake3(_hasher);
 			await FlushLeafNodeAsync(cancellationToken);
-			LeafChunkedData leafChunkedData = new LeafChunkedData(hash, new List<ChunkedDataNodeRef>(_leafHandles));
+			LeafChunkedData leafChunkedData = new LeafChunkedData(hash, [.. _leafHandles]);
 
 			_leafHandles.Clear();
 			_hasher.Reset();

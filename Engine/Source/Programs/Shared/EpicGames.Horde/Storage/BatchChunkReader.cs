@@ -56,7 +56,7 @@ namespace EpicGames.Horde.Storage
 			{
 				int firstIdx = idx;
 
-				List<OutputChunk> batch = new List<OutputChunk>();
+				List<OutputChunk> batch = [];
 				for (; idx < responses.Count && batch.Count < MaxBatchSize && responses[idx].Request.File == responses[firstIdx].Request.File; idx++)
 				{
 					BlobReadResponse<ChunkReadRequest> response = responses[idx];
@@ -64,7 +64,7 @@ namespace EpicGames.Horde.Storage
 					batch.Add(chunk);
 				}
 
-				await _writer.WriteAsync(batch.ToArray(), cancellationToken);
+				await _writer.WriteAsync([.. batch], cancellationToken);
 			}
 		}
 	}

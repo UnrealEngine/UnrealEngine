@@ -391,7 +391,7 @@ namespace EpicGames.Serialization.Tests
 			}
 
 			// Test CbField(Array, Empty)
-			TestField(CbFieldType.Array, new byte[] { 1, 0 });
+			TestField(CbFieldType.Array, [1, 0]);
 
 			// Test CbField(Array, Empty)
 			{
@@ -536,7 +536,7 @@ namespace EpicGames.Serialization.Tests
 		public void CbFieldBinaryTest()
 		{
 			// Test CbField(Binary, Empty)
-			TestField(CbFieldType.Binary, new byte[] { 0 });
+			TestField(CbFieldType.Binary, [0]);
 
 			// Test CbField(Binary, Value)
 			{
@@ -566,7 +566,7 @@ namespace EpicGames.Serialization.Tests
 		public void CbFieldStringTest()
 		{
 			// Test CbField(String, Empty)
-			TestField(CbFieldType.String, new byte[] { 0 });
+			TestField(CbFieldType.String, [0]);
 
 			// Test CbField(String, Value)
 			{
@@ -922,10 +922,10 @@ namespace EpicGames.Serialization.Tests
 		public void CbFieldDateTimeTest()
 		{
 			// Test CbField(DateTime, Zero)
-			TestField(CbFieldType.DateTime, new byte[] { 0, 0, 0, 0, 0, 0, 0, 0 });
+			TestField(CbFieldType.DateTime, [0, 0, 0, 0, 0, 0, 0, 0]);
 
 			// Test CbField(DateTime, 0x1020_3040_5060_7080)
-			TestField(CbFieldType.DateTime, new byte[] { 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80 }, new DateTime(0x1020_3040_5060_7080L, DateTimeKind.Utc));
+			TestField(CbFieldType.DateTime, [0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80], new DateTime(0x1020_3040_5060_7080L, DateTimeKind.Utc));
 
 			// Test CbField(DateTime, Zero) as FDateTime
 			{
@@ -947,10 +947,10 @@ namespace EpicGames.Serialization.Tests
 		public void CbFieldTimeSpanTest()
 		{
 			// Test CbField(TimeSpan, Zero)
-			TestField(CbFieldType.TimeSpan, new byte[] { 0, 0, 0, 0, 0, 0, 0, 0 });
+			TestField(CbFieldType.TimeSpan, [0, 0, 0, 0, 0, 0, 0, 0]);
 
 			// Test CbField(TimeSpan, 0x1020_3040_5060_7080)
-			TestField(CbFieldType.TimeSpan, new byte[] { 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80 }, new TimeSpan(0x1020_3040_5060_7080L));
+			TestField(CbFieldType.TimeSpan, [0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80], new TimeSpan(0x1020_3040_5060_7080L));
 
 			// Test CbField(TimeSpan, Zero) as FTimeSpan
 			{

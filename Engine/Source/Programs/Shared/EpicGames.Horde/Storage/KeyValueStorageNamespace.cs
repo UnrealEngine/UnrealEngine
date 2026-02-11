@@ -72,7 +72,7 @@ namespace EpicGames.Horde.Storage.Clients
 		{
 			readonly KeyValueStorageNamespace _outer;
 			readonly string _basePath;
-			byte[] _data = Array.Empty<byte>();
+			byte[] _data = [];
 			int _offset;
 
 			/// <summary>
@@ -167,13 +167,13 @@ namespace EpicGames.Horde.Storage.Clients
 			IReadOnlyMemoryOwner<byte> owner = await _backend.ReadBlobAsync(locator, cancellationToken);
 			EncodedBlobData encodedData = new EncodedBlobData(owner.Memory.ToArray());
 
-			return new BlobDataWithOwner(encodedData.Type, encodedData.Payload, encodedData.Imports.Select(x => CreateBlobRef(x)).ToArray(), owner);
+			return new BlobDataWithOwner(encodedData.Type, encodedData.Payload, [.. encodedData.Imports.Select(x => CreateBlobRef(x))], owner);
 		}
 
 		/// <inheritdoc/>
 		public async ValueTask<IHashedBlobRef> WriteBlobAsync(BlobType type, Stream stream, IReadOnlyList<IBlobRef> imports, string? basePath = null, CancellationToken cancellationToken = default)
 		{
-			BlobLocator[] locators = imports.ConvertAll(x => x.GetLocator()).ToArray();
+			BlobLocator[] locators = [.. imports.ConvertAll(x => x.GetLocator())];
 			byte[] payload = await stream.ReadAllBytesAsync(cancellationToken);
 			byte[] encodedData = EncodedBlobData.Create(type, locators, payload);
 
@@ -192,7 +192,7 @@ namespace EpicGames.Horde.Storage.Clients
 		public async Task<BlobAlias[]> FindAliasesAsync(string name, int? maxResults = null, CancellationToken cancellationToken = default)
 		{
 			BlobAliasLocator[] locators = await _backend.FindAliasesAsync(name, maxResults, cancellationToken);
-			return locators.Select(x => new BlobAlias(CreateBlobRef(x.Target), x.Rank, x.Data)).ToArray();
+			return [.. locators.Select(x => new BlobAlias(CreateBlobRef(x.Target), x.Rank, x.Data))];
 		}
 
 		#endregion

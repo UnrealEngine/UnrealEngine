@@ -16,7 +16,7 @@ namespace EpicGames.Core
 
 		public UEBuildPlatformSDK PlatformSDK { get; init; } = inPlatformSDK;
 		public List<SDKDescriptor> Sdks { get; init; } = [];
-		public List<SDKDescriptor> FullSdks => Sdks.Where(x => !String.Equals(x.Name, "AutoSdk", StringComparison.OrdinalIgnoreCase)).ToList();
+		public List<SDKDescriptor> FullSdks => [.. Sdks.Where(x => !String.Equals(x.Name, "AutoSdk", StringComparison.OrdinalIgnoreCase))];
 		public SDKDescriptor? AutoSdk => Sdks.FirstOrDefault(x => String.Equals(x.Name, "AutoSdk", StringComparison.OrdinalIgnoreCase));
 
 		public SDKCollection(SDKCollection other, UEBuildPlatformSDK platformSDK)

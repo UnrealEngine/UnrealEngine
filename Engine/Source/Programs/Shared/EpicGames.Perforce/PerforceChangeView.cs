@@ -15,7 +15,7 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// List of entries for this change view
 		/// </summary>
-		public List<PerforceChangeViewEntry> Entries { get; } = new List<PerforceChangeViewEntry>();
+		public List<PerforceChangeViewEntry> Entries { get; } = [];
 
 		/// <summary>
 		/// Determines if a file revision is visible 

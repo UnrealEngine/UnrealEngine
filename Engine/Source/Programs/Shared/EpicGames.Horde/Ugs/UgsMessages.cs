@@ -247,7 +247,7 @@ namespace EpicGames.Horde.Ugs
 		/// <summary>
 		/// List of changes matching the requested criteria
 		/// </summary>
-		public List<GetUgsMetadataResponse> Items { get; set; } = new List<GetUgsMetadataResponse>();
+		public List<GetUgsMetadataResponse> Items { get; set; } = [];
 	}
 
 	/// <summary>
@@ -452,7 +452,7 @@ namespace EpicGames.Horde.Ugs
 		/// <summary>
 		/// List of streams affected by this issue
 		/// </summary>
-		public List<string> Streams { get; set; } = new List<string>();
+		public List<string> Streams { get; set; } = [];
 	}
 
 	/// <summary>

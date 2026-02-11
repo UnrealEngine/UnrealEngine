@@ -86,7 +86,7 @@ namespace EpicGames.Perforce
 		/// </summary>
 		class PinnedBuffer : IDisposable
 		{
-			static readonly byte[] s_guardBytes = Enumerable.Repeat<byte>(0xfd, 16).ToArray();
+			static readonly byte[] s_guardBytes = [.. Enumerable.Repeat<byte>(0xfd, 16)];
 
 			public byte[] AllocatedData { get; private set; }
 			public Memory<byte> Data { get; private set; }
@@ -292,8 +292,8 @@ namespace EpicGames.Perforce
 		readonly OnBufferReadyFn _onBufferReadyInst;
 		readonly IntPtr _onBufferReadyFnPtr;
 		Thread? _backgroundThread;
-		readonly BlockingCollection<(Action, Response)?> _requests = new BlockingCollection<(Action, Response)?>();
-		readonly BlockingCollection<PinnedBuffer> _writeBuffers = new BlockingCollection<PinnedBuffer>();
+		readonly BlockingCollection<(Action, Response)?> _requests = [];
+		readonly BlockingCollection<PinnedBuffer> _writeBuffers = [];
 		Response? _currentResponse;
 		readonly ManualResetEvent _responseCompleteEvent;
 		readonly Stopwatch _stallTimer = new Stopwatch();
@@ -606,7 +606,7 @@ namespace EpicGames.Perforce
 				specData = Encoding.UTF8.GetBytes(FormatSpec(inputData));
 			}
 
-			List<string> allArguments = new List<string>(arguments);
+			List<string> allArguments = [.. arguments];
 			if (fileArguments != null)
 			{
 				allArguments.AddRange(fileArguments);
@@ -636,7 +636,7 @@ namespace EpicGames.Perforce
 			using IDisposable scope = _hangMonitor.Start($"{command} {argList}");
 			long initialAllocatedSize = GetAllocatedSize();
 
-			List<IntPtr> nativeArgs = new List<IntPtr>();
+			List<IntPtr> nativeArgs = [];
 			try
 			{
 				foreach (string arg in args)
@@ -657,7 +657,7 @@ namespace EpicGames.Perforce
 
 				try
 				{
-					Client_Command(_client, command, nativeArgs.Count, nativeArgs.ToArray(), inputData, inputData?.Length ?? 0, promptResponseBytes, interceptIo);
+					Client_Command(_client, command, nativeArgs.Count, [.. nativeArgs], inputData, inputData?.Length ?? 0, promptResponseBytes, interceptIo);
 				}
 				catch (Exception ex)
 				{
@@ -701,7 +701,7 @@ namespace EpicGames.Perforce
 		{
 			int pos = 0;
 
-			List<KeyValuePair<Utf8String, PerforceValue>> rows = new List<KeyValuePair<Utf8String, PerforceValue>>();
+			List<KeyValuePair<Utf8String, PerforceValue>> rows = [];
 			if (!PerforceOutput.ParseRecord(inputData, ref pos, rows))
 			{
 				throw new PerforceException("Unable to parse input data as record");

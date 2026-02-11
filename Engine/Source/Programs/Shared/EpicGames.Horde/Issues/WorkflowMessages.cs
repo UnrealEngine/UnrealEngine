@@ -89,7 +89,7 @@ namespace EpicGames.Horde.Issues
 		public bool ShowMergeWarnings { get; set; }
 
 		/// <inheritdoc cref="IWorkflow.Annotations"/>
-		public NodeAnnotations Annotations { get; set; } = new NodeAnnotations();
+		public NodeAnnotations Annotations { get; set; } = [];
 		IReadOnlyNodeAnnotations IWorkflow.Annotations => Annotations;
 
 		/// <inheritdoc cref="IWorkflow.ExternalIssues"/>
@@ -105,8 +105,8 @@ namespace EpicGames.Horde.Issues
 		/// </summary>
 		public GetWorkflowResponse()
 		{
-			ReportTimes = new List<TimeSpan>();
-			EscalateTimes = new List<int>();
+			ReportTimes = [];
+			EscalateTimes = [];
 			EscalateRootCauseAnalysisTimes = [];
 		}
 
@@ -116,7 +116,7 @@ namespace EpicGames.Horde.Issues
 		public GetWorkflowResponse(IWorkflow workflow)
 		{
 			Id = workflow.Id;
-			ReportTimes = workflow.ReportTimes.ToList();
+			ReportTimes = [.. workflow.ReportTimes];
 			SummaryTab = workflow.SummaryTab;
 			ReportChannel = workflow.ReportChannel;
 			ReportWarnings = workflow.ReportWarnings;
@@ -130,8 +130,8 @@ namespace EpicGames.Horde.Issues
 			TriageWarnings = workflow.TriageWarnings;
 			TriageErrors = workflow.TriageErrors;
 			EscalateAlias = workflow.EscalateAlias;
-			EscalateTimes = workflow.EscalateTimes.ToList();
-			EscalateRootCauseAnalysisTimes = workflow.EscalateRootCauseAnalysisTimes.ToList();
+			EscalateTimes = [.. workflow.EscalateTimes];
+			EscalateRootCauseAnalysisTimes = [.. workflow.EscalateRootCauseAnalysisTimes];
 			AutoRcaEnabled = workflow.AutoRcaEnabled;
 			MaxMentions = workflow.MaxMentions;
 			AllowMentions = workflow.AllowMentions;

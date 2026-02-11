@@ -56,6 +56,6 @@ namespace EpicGames.Perforce
 		/// Files that are open in this changelist
 		/// </summary>
 		[PerforceTag("Files", Optional = true)]
-		public List<string> Files { get; } = new List<string>();
+		public List<string> Files { get; } = [];
 	}
 }

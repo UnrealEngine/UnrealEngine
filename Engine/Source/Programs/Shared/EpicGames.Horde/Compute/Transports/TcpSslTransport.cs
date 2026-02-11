@@ -75,7 +75,7 @@ public sealed class TcpSslTransport : ComputeTransport
 		SslClientAuthenticationOptions options = new()
 		{
 			TargetHost = "horde", // Since cert is self-signed and not CA-based, this is ignored
-			ClientCertificates = new X509CertificateCollection { _cert },
+			ClientCertificates = [_cert],
 			CertificateRevocationCheckMode = X509RevocationMode.Offline,
 			EncryptionPolicy = EncryptionPolicy.RequireEncryption,
 			RemoteCertificateValidationCallback = ValidateCert

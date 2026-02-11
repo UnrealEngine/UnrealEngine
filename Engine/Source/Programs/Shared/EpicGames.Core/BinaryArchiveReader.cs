@@ -68,11 +68,8 @@ namespace EpicGames.Core
 		/// </summary>
 		public void Dispose()
 		{
-			if (_stream != null)
-			{
-				_stream.Dispose();
-				_stream = null;
-			}
+			_stream?.Dispose();
+			_stream = null;
 
 			_buffer = null;
 		}

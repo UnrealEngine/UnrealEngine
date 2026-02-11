@@ -177,8 +177,8 @@ namespace EpicGames.Horde.Storage
 		readonly ILogger _logger;
 
 		readonly LinkedList<Item> _items = new LinkedList<Item>();
-		readonly Dictionary<ObjectKey, Item> _keyToItem = new Dictionary<ObjectKey, Item>();
-		readonly Dictionary<ObjectKey, PendingItem> _keyToPendingItem = new Dictionary<ObjectKey, PendingItem>();
+		readonly Dictionary<ObjectKey, Item> _keyToItem = [];
+		readonly Dictionary<ObjectKey, PendingItem> _keyToPendingItem = [];
 
 		long _size;
 		long _cleanCount;

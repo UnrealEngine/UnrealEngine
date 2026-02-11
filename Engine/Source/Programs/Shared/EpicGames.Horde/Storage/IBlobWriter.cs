@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -91,8 +90,8 @@ namespace EpicGames.Horde.Storage
 	public abstract class BlobWriter : IBlobWriter
 	{
 		Memory<byte> _memory;
-		readonly List<AliasInfo> _aliases = new List<AliasInfo>();
-		readonly List<IBlobRef> _imports = new List<IBlobRef>();
+		readonly List<AliasInfo> _aliases = [];
+		readonly List<IBlobRef> _imports = [];
 		readonly BlobSerializerOptions _options;
 		int _length;
 
@@ -356,7 +355,7 @@ namespace EpicGames.Horde.Storage
 		public override ValueTask<IHashedBlobRef> WriteBlobAsync(BlobType type, int size, IReadOnlyList<IBlobRef> imports, IReadOnlyList<AliasInfo> aliases, CancellationToken cancellationToken)
 		{
 			Memory<byte> memory = _memoryWriter.GetMemoryAndAdvance(size);
-			BlobData data = new BlobData(type, memory.ToArray(), imports.ToArray());
+			BlobData data = new BlobData(type, memory.ToArray(), [.. imports]);
 			return new ValueTask<IHashedBlobRef>(new BlobRef(++_nextIndex, data));
 		}
 

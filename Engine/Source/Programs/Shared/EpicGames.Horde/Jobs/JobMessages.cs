@@ -280,7 +280,7 @@ namespace EpicGames.Horde.Jobs
 		public ChangeQueryMessage? ChangeQuery
 		{
 			get => (ChangeQueries != null && ChangeQueries.Count > 0) ? ChangeQueries[0] : null;
-			set => ChangeQueries = (value == null) ? null : new List<ChangeQueryMessage> { value };
+			set => ChangeQueries = (value == null) ? null : [value];
 		}
 
 		/// <summary>
@@ -703,17 +703,17 @@ namespace EpicGames.Horde.Jobs
 		/// <summary>
 		/// Parameters for the job
 		/// </summary>
-		public Dictionary<ParameterId, string> Parameters { get; set; } = new Dictionary<ParameterId, string>();
+		public Dictionary<ParameterId, string> Parameters { get; set; } = [];
 
 		/// <summary>
 		/// Command line arguments for the job
 		/// </summary>
-		public List<string> Arguments { get; set; } = new List<string>();
+		public List<string> Arguments { get; set; } = [];
 
 		/// <summary>
 		/// Additional command line arguments for the job for when using the parameters block
 		/// </summary>
-		public List<string> AdditionalArguments { get; set; } = new List<string>();
+		public List<string> AdditionalArguments { get; set; } = [];
 
 		/// <summary>
 		/// Custom list of targets for the job
@@ -1292,7 +1292,7 @@ namespace EpicGames.Horde.Jobs
 		/// <summary>
 		/// Steps within this run
 		/// </summary>
-		public List<GetJobStepResponse> Steps { get; set; } = new List<GetJobStepResponse>();
+		public List<GetJobStepResponse> Steps { get; set; } = [];
 	}
 
 	/// <summary>
@@ -1380,7 +1380,7 @@ namespace EpicGames.Horde.Jobs
 		/// <summary>
 		/// Steps to include in the status of this label
 		/// </summary>
-		public List<JobStepId> Steps { get; set; } = new List<JobStepId>();
+		public List<JobStepId> Steps { get; set; } = [];
 	}
 
 	/// <summary>
@@ -1391,7 +1391,7 @@ namespace EpicGames.Horde.Jobs
 		/// <summary>
 		/// List of nodes covered by default label
 		/// </summary>
-		public List<string> Nodes { get; set; } = new List<string>();
+		public List<string> Nodes { get; set; } = [];
 	}
 
 	/// <summary>

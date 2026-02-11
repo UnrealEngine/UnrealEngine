@@ -152,7 +152,7 @@ namespace EpicGames.Core
 				}
 
 				// Check there's a matching tag
-				string[] ruleTags = cleanRule.Substring(1, conditionEnd - 1).Split(',').Select(x => x.Trim()).ToArray();
+				string[] ruleTags = [.. cleanRule.Substring(1, conditionEnd - 1).Split(',').Select(x => x.Trim())];
 				if (!ruleTags.Any(x => allowTags.Contains(x)))
 				{
 					return;
@@ -416,7 +416,7 @@ namespace EpicGames.Core
 		{
 			string[] tokens = NormalizePath(folderName).Trim('/').Split('/');
 
-			FileFilterNode matchingNode = FindMatchingNode(_rootNode, tokens.Union([""]).ToArray(), 0, _defaultNode);
+			FileFilterNode matchingNode = FindMatchingNode(_rootNode, [.. tokens.Union([""])], 0, _defaultNode);
 
 			return matchingNode.Type == FileFilterType.Include || HighestPossibleIncludeMatch(_rootNode, tokens, 0, matchingNode.RuleNumber) > matchingNode.RuleNumber;
 		}

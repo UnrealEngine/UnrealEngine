@@ -16,8 +16,8 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// Set of extensions to treat as code
 		/// </summary>
-		public static readonly HashSet<string> CodeExtensions = new HashSet<string>
-		{
+		public static readonly HashSet<string> CodeExtensions =
+		[
 			".c",
 			".cc",
 			".cpp",
@@ -36,7 +36,7 @@ namespace EpicGames.Perforce
 			".uplugin",
 			".sln",
 			".native.verse"
-		};
+		];
 
 		/// <summary>
 		/// Tests if a path is a code file

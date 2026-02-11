@@ -24,7 +24,7 @@ namespace EpicGames.Horde.Tests.Storage
 			int d = await db.AddDirectoryAsync(b, "D");
 
 			{
-				List<DirectoryRow> rows = (await db.GetDirectoriesAsync(FileMetadataDb.RootDirectoryId)).OrderBy(x => x.Id).ToList();
+				List<DirectoryRow> rows = [.. (await db.GetDirectoriesAsync(FileMetadataDb.RootDirectoryId)).OrderBy(x => x.Id)];
 				Assert.AreEqual(2, rows.Count);
 				Assert.AreEqual(a, rows[0].Id);
 				Assert.AreEqual("A", rows[0].Name);
@@ -33,12 +33,12 @@ namespace EpicGames.Horde.Tests.Storage
 			}
 
 			{
-				List<DirectoryRow> rows = (await db.GetDirectoriesAsync(a)).OrderBy(x => x.Id).ToList();
+				List<DirectoryRow> rows = [.. (await db.GetDirectoriesAsync(a)).OrderBy(x => x.Id)];
 				Assert.AreEqual(0, rows.Count);
 			}
 
 			{
-				List<DirectoryRow> rows = (await db.GetDirectoriesAsync(b)).OrderBy(x => x.Id).ToList();
+				List<DirectoryRow> rows = [.. (await db.GetDirectoriesAsync(b)).OrderBy(x => x.Id)];
 				Assert.AreEqual(2, rows.Count);
 				Assert.AreEqual(c, rows[0].Id);
 				Assert.AreEqual("C", rows[0].Name);
@@ -67,7 +67,7 @@ namespace EpicGames.Horde.Tests.Storage
 			int f = await db.AddFileAsync(a, "F.txt", time, 4567);
 
 			{
-				List<FileRow> files = (await db.FindFilesInDirectoryAsync(FileMetadataDb.RootDirectoryId)).OrderBy(x => x.Id).ToList();
+				List<FileRow> files = [.. (await db.FindFilesInDirectoryAsync(FileMetadataDb.RootDirectoryId)).OrderBy(x => x.Id)];
 				Assert.AreEqual(2, files.Count);
 
 				Assert.AreEqual(c, files[0].Id);
@@ -80,7 +80,7 @@ namespace EpicGames.Horde.Tests.Storage
 			}
 
 			{
-				List<FileRow> files = (await db.FindFilesInDirectoryAsync(a)).OrderBy(x => x.Id).ToList();
+				List<FileRow> files = [.. (await db.FindFilesInDirectoryAsync(a)).OrderBy(x => x.Id)];
 				Assert.AreEqual(2, files.Count);
 
 				Assert.AreEqual(e, files[0].Id);
@@ -104,10 +104,12 @@ namespace EpicGames.Horde.Tests.Storage
 			using FileMetadataDb db = await FileMetadataDb.CreateInMemoryAsync();
 			int root = await db.AddDirectoryAsync(FileMetadataDb.RootDirectoryId, "");
 
-			List<FileRow> files = new List<FileRow>();
-			files.Add(new FileRow(root, "A", DateTime.MinValue, 1));
-			files.Add(new FileRow(root, "B", DateTime.MinValue, 1));
-			files.Add(new FileRow(root, "C", DateTime.MinValue, 1));
+			List<FileRow> files =
+			[
+				new FileRow(root, "A", DateTime.MinValue, 1),
+				new FileRow(root, "B", DateTime.MinValue, 1),
+				new FileRow(root, "C", DateTime.MinValue, 1),
+			];
 
 			await db.AddFilesAsync(files);
 			Assert.AreEqual(3, (await db.FindFilesInDirectoryAsync(root)).Count());
@@ -117,7 +119,7 @@ namespace EpicGames.Horde.Tests.Storage
 		public async Task BatchDirectoryTestsAsync()
 		{
 			using FileMetadataDb db = await FileMetadataDb.CreateInMemoryAsync();
-			await db.AddDirectoriesAsync(new[] { new DirectoryRow(FileMetadataDb.RootDirectoryId, "A"), new DirectoryRow(FileMetadataDb.RootDirectoryId, "B"), new DirectoryRow(FileMetadataDb.RootDirectoryId, "C") });
+			await db.AddDirectoriesAsync([new DirectoryRow(FileMetadataDb.RootDirectoryId, "A"), new DirectoryRow(FileMetadataDb.RootDirectoryId, "B"), new DirectoryRow(FileMetadataDb.RootDirectoryId, "C")]);
 			Assert.AreEqual(3, (await db.GetDirectoriesAsync(FileMetadataDb.RootDirectoryId)).Count());
 		}
 
@@ -144,7 +146,7 @@ namespace EpicGames.Horde.Tests.Storage
 			int c4 = await db.AddChunkAsync(f4, 0, 10, h2);
 
 			{
-				List<ChunkRow> chunks = (await db.FindChunksAsync(h1, 10)).OrderBy(x => x.Id).ToList();
+				List<ChunkRow> chunks = [.. (await db.FindChunksAsync(h1, 10)).OrderBy(x => x.Id)];
 				Assert.AreEqual(3, chunks.Count);
 				Assert.AreEqual(new ChunkRow(c1, f1, 0, 10, h1), chunks[0]);
 				Assert.AreEqual(new ChunkRow(c2, f2, 10, 10, h1), chunks[1]);
@@ -152,7 +154,7 @@ namespace EpicGames.Horde.Tests.Storage
 			}
 
 			{
-				List<ChunkRow> chunks = (await db.FindChunksAsync(h2, 10)).OrderBy(x => x.Id).ToList();
+				List<ChunkRow> chunks = [.. (await db.FindChunksAsync(h2, 10)).OrderBy(x => x.Id)];
 				Assert.AreEqual(1, chunks.Count);
 				Assert.AreEqual(new ChunkRow(c4, f4, 0, 10, h2), chunks[0]);
 			}
@@ -185,7 +187,7 @@ namespace EpicGames.Horde.Tests.Storage
 			int c5 = await db.AddChunkAsync(f5, 10, 10, h1);
 
 			{
-				List<ChunkRow> chunks = (await db.FindChunksAsync(h1, 10)).OrderBy(x => x.Id).ToList();
+				List<ChunkRow> chunks = [.. (await db.FindChunksAsync(h1, 10)).OrderBy(x => x.Id)];
 				Assert.AreEqual(5, chunks.Count);
 				Assert.AreEqual(new ChunkRow(c1, f1, 0, 10, h1), chunks[0]);
 				Assert.AreEqual(new ChunkRow(c2, f2, 10, 10, h1), chunks[1]);
@@ -197,7 +199,7 @@ namespace EpicGames.Horde.Tests.Storage
 			await db.RemoveDirectoryAsync(d4);
 
 			{
-				List<ChunkRow> chunks = (await db.FindChunksAsync(h1, 10)).OrderBy(x => x.Id).ToList();
+				List<ChunkRow> chunks = [.. (await db.FindChunksAsync(h1, 10)).OrderBy(x => x.Id)];
 				Assert.AreEqual(3, chunks.Count);
 
 				Assert.AreEqual(new ChunkRow(c1, f1, 0, 10, h1), chunks[0]);

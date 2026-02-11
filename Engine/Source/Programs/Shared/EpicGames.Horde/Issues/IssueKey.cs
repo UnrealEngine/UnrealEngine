@@ -161,7 +161,7 @@ namespace EpicGames.Horde.Issues
 				string? relativePath;
 				if (document.RootElement.TryGetNestedProperty("properties.asset.relativePath", out relativePath) || document.RootElement.TryGetNestedProperty("properties.asset.$text", out relativePath))
 				{
-					int endIdx = relativePath.LastIndexOfAny(new char[] { '/', '\\' }) + 1;
+					int endIdx = relativePath.LastIndexOfAny(['/', '\\']) + 1;
 					string fileName = relativePath.Substring(endIdx);
 					IssueKey issueKey = new IssueKey(fileName, IssueKeyType.File);
 					keys.Add(issueKey);
@@ -244,7 +244,7 @@ namespace EpicGames.Horde.Issues
 		/// <param name="scope">The scope of the key to add</param>
 		public static void AddSourceFile(this HashSet<IssueKey> keys, string relativePath, IssueKeyType type, string? scope = null)
 		{
-			int endIdx = relativePath.LastIndexOfAny(new char[] { '/', '\\' }) + 1;
+			int endIdx = relativePath.LastIndexOfAny(['/', '\\']) + 1;
 
 			string fileName = relativePath.Substring(endIdx);
 			IssueKey key = new IssueKey(fileName, type, scope);

@@ -512,7 +512,7 @@ namespace EpicGames.Horde.Compute
 		protected virtual void Dispose(bool disposing)
 		{
 			_headerPtr = default;
-			_chunks = Array.Empty<Memory<byte>>();
+			_chunks = [];
 		}
 
 		/// <summary>

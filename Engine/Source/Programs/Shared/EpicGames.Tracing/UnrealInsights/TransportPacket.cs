@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -21,7 +20,7 @@ namespace EpicGames.Tracing.UnrealInsights
 		public ushort PacketSize { get; private set; }
 		public ushort ThreadIdAndMarkers { get; private set; }
 		public ushort DecodedSize { get; private set; }
-		byte[] _data = Array.Empty<byte>();
+		byte[] _data = [];
 		public byte[] GetData()
 		{
 			return _data;

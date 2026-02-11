@@ -22,7 +22,7 @@ namespace EpicGames.Horde.Compute.Clients
 		class LeaseImpl : IComputeLease
 		{
 			public ClusterId Cluster { get; } = s_cluster;
-			public IReadOnlyList<string> Properties { get; } = new List<string>();
+			public IReadOnlyList<string> Properties { get; } = [];
 			public IReadOnlyDictionary<string, int> AssignedResources => new Dictionary<string, int>();
 			public RemoteComputeSocket Socket => _socket;
 			public string Ip => "127.0.0.1";

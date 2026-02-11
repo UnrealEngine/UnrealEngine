@@ -12,8 +12,8 @@ namespace EpicGames.Horde.Compute;
 public class RequestIdAllocator
 {
 	private readonly object _lock = new();
-	private readonly List<string> _pendingIds = new();
-	private readonly List<string> _batchIds = new();
+	private readonly List<string> _pendingIds = [];
+	private readonly List<string> _batchIds = [];
 	private readonly string _allocatorId;
 	private int _requestCounter;
 

@@ -110,7 +110,7 @@ namespace EpicGames.Horde.Storage
 			RefName = refName;
 			if (filter != null && filter.Count > 0)
 			{
-				Filter = new List<string>(filter);
+				Filter = [.. filter];
 			}
 		}
 

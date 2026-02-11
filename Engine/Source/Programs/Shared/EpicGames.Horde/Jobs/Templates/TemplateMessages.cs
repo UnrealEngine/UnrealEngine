@@ -66,8 +66,8 @@ namespace EpicGames.Horde.Jobs.Templates
 		{
 			Name = null!;
 			AllowPreflights = true;
-			Arguments = new List<string>();
-			Parameters = new List<GetTemplateParameterResponse>();
+			Arguments = [];
+			Parameters = [];
 		}
 
 		/// <summary>
@@ -83,7 +83,7 @@ namespace EpicGames.Horde.Jobs.Templates
 			UpdateIssues = template.UpdateIssues;
 			InitialAgentType = template.InitialAgentType;
 			SubmitNewChange = template.SubmitNewChange;
-			Arguments = new List<string>(template.Arguments);
+			Arguments = [.. template.Arguments];
 			Parameters = template.Parameters.ConvertAll(x => CreateParameterResponse(x));
 		}
 
@@ -295,7 +295,7 @@ namespace EpicGames.Horde.Jobs.Templates
 		public GetTemplateListParameterResponse()
 		{
 			Label = String.Empty;
-			Items = new List<GetTemplateListParameterItemResponse>();
+			Items = [];
 		}
 
 		/// <summary>
