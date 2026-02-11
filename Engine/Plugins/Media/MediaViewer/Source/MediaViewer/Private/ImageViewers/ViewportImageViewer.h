@@ -24,7 +24,7 @@ struct FViewportImageViewerSettings
 	UPROPERTY(VisibleAnywhere, Category = "Material")
 	TObjectPtr<UTextureRenderTarget2D> RenderTarget = nullptr;
 
-	/** Will render the material every frame. */
+	/** Will render the viewport every frame. */
 	UPROPERTY(EditAnywhere, Category = "Material")
 	bool bRealTime = true;
 };

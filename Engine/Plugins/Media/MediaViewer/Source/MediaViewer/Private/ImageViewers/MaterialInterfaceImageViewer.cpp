@@ -412,6 +412,8 @@ void FMaterialInterfaceImageViewer::RenderMaterial()
 {
 	if (::IsValid(MaterialSettings.MaterialInterface) && ::IsValid(MaterialSettings.RenderTarget))
 	{
+		bInvalidatedMipTexture = true;
+
 		FMediaViewerUtils::RenderMaterial(MaterialSettings.MaterialInterface, MaterialSettings.RenderTarget);
 
 		if (SampleCache.IsValid())

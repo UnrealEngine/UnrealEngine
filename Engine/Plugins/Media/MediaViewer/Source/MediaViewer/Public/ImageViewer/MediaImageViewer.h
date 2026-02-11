@@ -392,6 +392,7 @@ protected:
 	TStrongObjectPtr<UMaterialInstanceDynamic> MipAdjustedMaterial;
 	TStrongObjectPtr<UTextureRenderTarget2D> MipAdjustedRenderTarget;
 	TSharedPtr<FSlateBrush> MipAdjustedBrush;
+	bool bInvalidatedMipTexture = true;
 
 	bool UpdateMipBrush();
 

@@ -591,6 +591,9 @@ void FMediaSourceImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintPar
 		}
 	}
 
+	// Always invalidate the mip texture for video.
+	bInvalidatedMipTexture = true;
+
 	FMediaImageViewer::PaintImage(InPaintParams, InPaintGeometry);
 }
 

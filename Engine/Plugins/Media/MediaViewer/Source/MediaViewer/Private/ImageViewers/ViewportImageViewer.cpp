@@ -222,6 +222,7 @@ void FViewportImageViewer::RenderViewport(TNotNull<FViewport*> InViewport, TNotN
 
 void FViewportImageViewer::RequestRender(bool bInResizeTargetToViewport)
 {
+	bInvalidatedMipTexture = true;
 	RenderState = ERenderState::Invalidated;
 	bResizeTargetToViewport = bResizeTargetToViewport || bInResizeTargetToViewport;
 
