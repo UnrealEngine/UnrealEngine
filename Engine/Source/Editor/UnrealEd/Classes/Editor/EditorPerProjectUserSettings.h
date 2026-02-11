@@ -204,6 +204,10 @@ public:
 	UPROPERTY(config)
 	FName PreviewShaderPlatformName;
 	
+	/** The shader platforms friendly Name, or Empty Text if there is no preview platform or no Frienly Name */
+	UPROPERTY(config)
+	FText PreviewShaderPlatformFriendlyName;
+
 	/** Constrained Aspect Ratio of the preview platform */
 	UPROPERTY(config)
 	float PreviewConstrainedAspectRatio;

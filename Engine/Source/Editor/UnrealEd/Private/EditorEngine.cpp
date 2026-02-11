@@ -6481,6 +6481,7 @@ static void SaveShaderPlatformAsDisabled(FPreviewPlatformInfo& PreviewPlatform)
 	Settings->bPreviewFeatureLevelWasDefault = true;
 	Settings->PreviewDeviceProfileName = NAME_None;
 	Settings->PreviewShaderPlatformName = NAME_None;
+	Settings->PreviewShaderPlatformFriendlyName = FText();
 
 	Settings->SaveConfig();
 
@@ -6491,6 +6492,7 @@ static void SaveShaderPlatformAsDisabled(FPreviewPlatformInfo& PreviewPlatform)
 	Settings->bPreviewFeatureLevelWasDefault = (PreviewPlatform.PreviewFeatureLevel == GMaxRHIFeatureLevel);
 	Settings->PreviewDeviceProfileName = PreviewPlatform.DeviceProfileName;
 	Settings->PreviewShaderPlatformName = PreviewPlatform.PreviewShaderPlatformName;
+	Settings->PreviewShaderPlatformFriendlyName = PreviewPlatform.GetFriendlyName();
 }
 
 void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPlatform, bool bSaveSettings)
@@ -6763,7 +6765,7 @@ void UEditorEngine::LoadEditorShaderPlatformPreview()
 			Settings->PreviewDeviceProfileName, 
 			Settings->bPreviewFeatureLevelActive, 
 			PreviewShaderPlatformName, 
-			FText(),
+			Settings->PreviewShaderPlatformFriendlyName,
 			Settings->PreviewConstrainedAspectRatio,
 			Settings->PreviewSafeZones),
 			false);
@@ -6780,6 +6782,7 @@ void UEditorEngine::SaveEditorShaderPlatformPreview()
 	Settings->bPreviewFeatureLevelWasDefault = (PreviewPlatform.PreviewFeatureLevel == GMaxRHIFeatureLevel);
 	Settings->PreviewDeviceProfileName = PreviewPlatform.DeviceProfileName;
 	Settings->PreviewShaderPlatformName = PreviewPlatform.PreviewShaderPlatformName;
+	Settings->PreviewShaderPlatformFriendlyName = PreviewPlatform.GetFriendlyName();
 	Settings->PreviewConstrainedAspectRatio = PreviewPlatform.GetConstrainedAspectRatio();
 	Settings->PreviewSafeZones = PreviewPlatform.GetSafeZones();
 	Settings->PostEditChange();

@@ -552,7 +552,7 @@ void FLevelEditorActionCallbacks::ImportScene_Clicked()
 	FEditorFileUtils::Import();
 }
 
-void FLevelEditorActionCallbacks::PreviewJson_Clicked(FName PlatformName, FName PreviewShaderPlatformName, FString JsonFile)
+void FLevelEditorActionCallbacks::PreviewJson_Clicked(FName PlatformName, FString JsonFile)
 {
 	if (JsonFile.IsEmpty())
 	{
@@ -595,33 +595,44 @@ void FLevelEditorActionCallbacks::PreviewJson_Clicked(FName PlatformName, FName 
 				float ConstrainedAspectRatio = DPSelectorModule->GetConstrainedAspectRatio();
 
 				DevileProfileName = DPSelectorModule->GetDeviceProfileName();
-				
-				UDeviceProfile* DevileProfile = UDeviceProfileManager::Get().FindProfile(DevileProfileName, false);
-				if (DevileProfile)
+				EShaderPlatform PreviewShaderPlatform = DPSelectorModule->GetPreviewShaderPlatform();
+
+				// Apply the PreviewPlatform returned by the DPSelectorModule.
+				if (FDataDrivenShaderPlatformInfo::IsValid(PreviewShaderPlatform) && FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(PreviewShaderPlatform))
 				{
-					EShaderPlatform ShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(PreviewShaderPlatformName);
+					FName PreviewShaderPlatformName = FDataDrivenShaderPlatformInfo::GetName(PreviewShaderPlatform);
 
-					auto GetPreviewFeatureLevelInfo = [&]()
-						{
-							const ERHIFeatureLevel::Type FeatureLevel = GetMaxSupportedFeatureLevel(ShaderPlatform);
-							return FPreviewPlatformInfo(
-								FeatureLevel, 
-								ShaderPlatform, PlatformName, 
-								FDataDrivenShaderPlatformInfo::GetShaderFormat(ShaderPlatform), 
-								DevileProfile->GetFName(), 
-								true, 
-								PreviewShaderPlatformName, 
-								FText::FromName(DevileProfile->GetFName()),
-								ConstrainedAspectRatio,
-								DPSelectorModule->GetSafeZones());
-						};
+					FName FriendlyDeviceProfilePreviewName = FName(FDataDrivenShaderPlatformInfo::GetFriendlyName(PreviewShaderPlatform).ToString() + TEXT(" ") + DevileProfileName);
 
-					FPreviewPlatformInfo PreviewFeatureLevelInfo = GetPreviewFeatureLevelInfo();
-					GEditor->SetPreviewPlatform(PreviewFeatureLevelInfo, false);
+					UDeviceProfile* DevileProfile = UDeviceProfileManager::Get().FindProfile(DevileProfileName, false);
+					if (DevileProfile)
+					{
+						auto GetPreviewFeatureLevelInfo = [&]()
+							{
+								const ERHIFeatureLevel::Type FeatureLevel = GetMaxSupportedFeatureLevel(PreviewShaderPlatform);
+								return FPreviewPlatformInfo(
+									FeatureLevel,
+									PreviewShaderPlatform, PlatformName,
+									FDataDrivenShaderPlatformInfo::GetShaderFormat(PreviewShaderPlatform),
+									DevileProfile->GetFName(),
+									true,
+									PreviewShaderPlatformName,
+									FText::FromName(FriendlyDeviceProfilePreviewName),
+									ConstrainedAspectRatio,
+									DPSelectorModule->GetSafeZones());
+							};
+
+						FPreviewPlatformInfo PreviewFeatureLevelInfo = GetPreviewFeatureLevelInfo();
+						GEditor->SetPreviewPlatform(PreviewFeatureLevelInfo, false);
+					}
+					else
+					{
+						UE_LOG(LevelEditorActions, Warning, TEXT("JsonFile %s did not match any MatchProfile"), *JsonFile);
+					}
 				}
 				else
 				{
-					UE_LOG(LevelEditorActions, Warning, TEXT("JsonFile %s did not match any MatchProfile"), *JsonFile);
+					UE_LOG(LevelEditorActions, Warning, TEXT("JsonFile %s did not return a valid Preview Platform"), *JsonFile);
 				}
 			}
 		}
@@ -658,9 +669,7 @@ bool FLevelEditorActionCallbacks::IsGeneratePreviewJsonVisible(FName PlatformNam
 
 void FLevelEditorActionCallbacks::GeneratePreviewJson_Clicked(FString PlatformName)
 {
-
 	FString AbsoluteDebugInfoDirectory = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*(FPaths::ProjectSavedDir() / TEXT("PreviewJsonDevices") / PlatformName));
-
 	{
 		FScopedSlowTask SlowTask(100.f, NSLOCTEXT("Engine", "GeneratePlatformJson", "Generate Platform Json"), true);
 		SlowTask.Visibility = ESlowTaskVisibility::ForceVisible;
@@ -674,7 +683,18 @@ void FLevelEditorActionCallbacks::GeneratePreviewJson_Clicked(FString PlatformNa
 		{
 			if (IDeviceProfileSelectorModule* DPSelectorModule = FModuleManager::LoadModulePtr<IDeviceProfileSelectorModule>(*DeviceProfileSelectionModule))
 			{
-				DPSelectorModule->ExportDeviceParametersToJson(AbsoluteDebugInfoDirectory);
+				TArray<FString> OutExportedFiles;
+				DPSelectorModule->ExportDeviceParametersToJson(AbsoluteDebugInfoDirectory, OutExportedFiles);
+				
+				if (!OutExportedFiles.IsEmpty())
+				{
+					FString FormatedString = FString::Join(OutExportedFiles, TEXT("\n"));
+					FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("GeneratePreviewJsonDialog", "{0}"), FText::FromString(FormatedString)), LOCTEXT("GeneratePreviewJsonTitle", "Generated Preview Json Files"));
+				}
+				else
+				{
+					FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("GeneratePreviewJsonDialog_NoFiles", "No Files Generated"), LOCTEXT("GeneratePreviewJsonTitle", "Generated Preview Json Files"));
+				}
 			}
 		}
 	}
@@ -4647,7 +4667,7 @@ void FLevelEditorCommands::RegisterCommands()
 				GenerateJsonPlatform.CommandInfo = FUICommandInfoDecl(
 					this->AsShared(),
 					FName(*FString::Printf(TEXT("Generate Platform Json for %s"), *Item.PlatformName.ToString())),
-					NSLOCTEXT("GeneratePlatformJson", "Generate Platform Json", "Generate Platform Json..."),
+					NSLOCTEXT("GeneratePlatformJson", "Generate Platform Json", "Generate Platform Json"),
 					NSLOCTEXT("GeneratePlatformJsonDesc", "Generate Platform Json From Connected Devices", "Generate Platform Json From Connected Devices"))
 					.UserInterfaceType(EUserInterfaceActionType::Button)
 					.DefaultChord(FInputChord());
@@ -4655,15 +4675,11 @@ void FLevelEditorCommands::RegisterCommands()
 
 				PlatformToPreviewJsonPlatformOverridesValue = &PlatformToPreviewJsonPlatformOverrides.Add(Item.PlatformName);
 				PlatformToPreviewJsonPlatformOverridesValue->Add(GenerateJsonPlatform);
-			}
-
-			check(PlatformToPreviewJsonPlatformOverridesValue != nullptr);
-			if (!PreviewShaderPlatformNames.Find(Item.PreviewShaderPlatformName))
-			{
+			
 				FLevelEditorCommands::PreviewPlatformCommand PreviewJsonPlatform;
 				PreviewJsonPlatform.CommandInfo = FUICommandInfoDecl(
 					this->AsShared(),
-					FName(*FString::Printf(TEXT("Preview via Json with %s"), *Item.PreviewShaderPlatformName.ToString())),
+					FName(*FString::Printf(TEXT("Preview %s via Json"), *Item.PlatformName.ToString())),
 					NSLOCTEXT("PreviewviaJson", "Preview via Json", "Preview via Json..."),
 					NSLOCTEXT("PreviewviaJsonDesc", "Preview via Json", "Preview via Json"))
 					.UserInterfaceType(EUserInterfaceActionType::Button)
@@ -4689,7 +4705,7 @@ void FLevelEditorCommands::RegisterCommands()
 							FLevelEditorCommands::PreviewPlatformCommand PreviewJsonFilePlatform;
 							PreviewJsonFilePlatform.CommandInfo = FUICommandInfoDecl(
 								this->AsShared(),
-								FName(*FString::Printf(TEXT("Preview %s with Json %s"), *JsonFile, *Item.PreviewShaderPlatformName.ToString())),
+								FName(*FString::Printf(TEXT("Preview %s with Json"), *JsonFile)),
 								FText::Format(NSLOCTEXT("PreviewJson", "Preview Json", "Preview {0}"), FText::FromString(FPaths::GetBaseFilename(JsonFile))),
 								FText::Format(NSLOCTEXT("PreviewJsonDesc", "Preview using Platform Json", "Preview {0}"), FText::FromString(FPaths::GetBaseFilename(JsonFile))))
 								.UserInterfaceType(EUserInterfaceActionType::Check)
@@ -4701,8 +4717,7 @@ void FLevelEditorCommands::RegisterCommands()
 							UniqueJsons.Add(JsonFile);
 						}
 					}
-				}	
-				PreviewShaderPlatformNames.Add(Item.PreviewShaderPlatformName);
+				}
 			}
 		}
 	}

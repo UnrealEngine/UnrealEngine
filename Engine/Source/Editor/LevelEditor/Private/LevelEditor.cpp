@@ -2232,7 +2232,7 @@ void FLevelEditorModule::BindGlobalLevelEditorCommands()
 						else
 						{
 							FUIAction ActionJsonFile;
-							ActionJsonFile.ExecuteAction = FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::PreviewJson_Clicked, Item.PlatformName, Item.PreviewShaderPlatformName, PreviewJsonPlatform.FilePath);
+							ActionJsonFile.ExecuteAction = FExecuteAction::CreateStatic(&FLevelEditorActionCallbacks::PreviewJson_Clicked, Item.PlatformName, PreviewJsonPlatform.FilePath);
 							ActionJsonFile.IsActionVisibleDelegate = FIsActionButtonVisible::CreateStatic(&FLevelEditorActionCallbacks::IsPreviewJsonVisible, Item.PlatformName);
 							ActionList.MapAction(PreviewJsonPlatform.CommandInfo, ActionJsonFile);
 						}

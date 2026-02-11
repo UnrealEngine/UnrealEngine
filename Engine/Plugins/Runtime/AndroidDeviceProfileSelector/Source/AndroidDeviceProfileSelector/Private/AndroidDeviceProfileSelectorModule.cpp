@@ -12,6 +12,9 @@
 #include "PIEPreviewDeviceSpecification.h"
 #include "JsonObjectConverter.h"
 #include "Misc/FileHelper.h"
+#include "DeviceProfiles/DeviceProfile.h"
+#include "DeviceProfiles/DeviceProfileManager.h"
+#include "DataDrivenShaderPlatformInfo.h"
 
 #endif
 #include "Misc/ConfigCacheIni.h"
@@ -39,7 +42,7 @@ const FString FAndroidDeviceProfileSelectorModule::GetRuntimeDeviceProfileName()
 }
 
 #if WITH_EDITOR
-void FAndroidDeviceProfileSelectorModule::ExportDeviceParametersToJson(FString& FolderLocation)
+void FAndroidDeviceProfileSelectorModule::ExportDeviceParametersToJson(FString& FolderLocation, TArray<FString>& OutExportedFiles)
 {
 #if WITH_ANDROID_DEVICE_DETECTION
 	IAndroidDeviceDetection* DeviceDetection;
@@ -67,12 +70,16 @@ void FAndroidDeviceProfileSelectorModule::ExportDeviceParametersToJson(FString& 
 			for (auto DeviceTuple : Devices)
 			{
 				const FAndroidDeviceInfo& DeviceInfo = DeviceTuple.Value;
-				FString DeviceName = FString::Printf(TEXT("%s_%s(OS%s)"), *DeviceInfo.DeviceBrand, *DeviceInfo.Model, *DeviceInfo.HumanAndroidVersion);
-				if (!AlreadyExported.Find(DeviceName))
+				if (!DeviceInfo.DeviceBrand.IsEmpty() && !DeviceInfo.Model.IsEmpty())
 				{
-					FString ExportPath = FolderLocation / (DeviceName + TEXT(".json"));
-					DeviceDetection->ExportDeviceProfile(ExportPath, DeviceTuple.Key);
-					AlreadyExported.Add(DeviceName);
+					FString DeviceName = FString::Printf(TEXT("%s_%s(OS%s)"), *DeviceInfo.DeviceBrand, *DeviceInfo.Model, *DeviceInfo.HumanAndroidVersion);
+					if (!AlreadyExported.Find(DeviceName))
+					{
+						FString ExportPath = FolderLocation / (DeviceName + TEXT(".json"));
+						OutExportedFiles.Add(ExportPath);
+						DeviceDetection->ExportDeviceProfile(ExportPath, DeviceTuple.Key);
+						AlreadyExported.Add(DeviceName);
+					}
 				}
 			}
 		}
@@ -128,6 +135,39 @@ void FAndroidDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& J
 		OutDeviceParameters.Add(FAndroidProfileSelectorSourceProperties::SRC_InsetsBottom, FString::Printf(TEXT("%f"), DeviceSpecs.InsetsBottom));
 	}
 }
+
+const EShaderPlatform FAndroidDeviceProfileSelectorModule::GetPreviewShaderPlatform()
+{
+	// ensure SelectorProperties does actually contain our parameters
+	check(FAndroidDeviceProfileSelector::GetSelectorProperties().Num() > 0);
+	FString ProfileName = ANDROID_DEFAULT_DEVICE_PROFILE_NAME;
+	ProfileName = FAndroidDeviceProfileSelector::FindMatchingProfile(ProfileName);
+	EShaderPlatform ParentShaderPlatform = SP_OPENGL_ES3_1_ANDROID;
+	TMap<FName, FString> DeviceProfileCVars = UDeviceProfileManager::Get().GatherDeviceProfileCVars(ProfileName, UDeviceProfileManager::EDeviceProfileMode::DPM_CacheValues);
+	if (const FString* DisableVulkanSupport = DeviceProfileCVars.Find(TEXT("r.Android.DisableVulkanSupport")))
+	{
+		bool bIsDisableVulkanSupport = FCString::Atoi(**DisableVulkanSupport) == 1;
+		if (!bIsDisableVulkanSupport)
+		{
+			ParentShaderPlatform = SP_VULKAN_ES3_1_ANDROID;
+		}
+	}
+
+	EShaderPlatform PreviewPlatform = SP_NumPlatforms;
+	for (int32 PlatformIndex = SP_CUSTOM_PLATFORM_FIRST; PlatformIndex < SP_NumPlatforms; PlatformIndex++)
+	{
+		EShaderPlatform PreviewPlatformToCheck = EShaderPlatform(PlatformIndex);
+		if (FDataDrivenShaderPlatformInfo::IsValid(PreviewPlatformToCheck) &&
+			FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(PreviewPlatformToCheck) &&
+			FDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(PreviewPlatformToCheck) == ParentShaderPlatform)
+		{
+			PreviewPlatform = PreviewPlatformToCheck;
+			break;
+		}
+	}
+	return PreviewPlatform;
+}
+
 #endif
 
 const FString FAndroidDeviceProfileSelectorModule::GetDeviceProfileName()

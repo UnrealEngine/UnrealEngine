@@ -647,6 +647,7 @@ public:
 		FName SectionName;
 		TSharedPtr<FUICommandInfo> CommandInfo;
 		FString FilePath;
+		TSet<FName> PreviewShaderPlatformNames;
 	};
 	
 	TSharedPtr< FUICommandInfo > DisablePlatformPreview;
@@ -793,7 +794,7 @@ public:
 	/**
 	* Called When Preview Json is selected in the Platforms Preview Sub Menu
 	*/
-	static UE_API void PreviewJson_Clicked(FName PlatformName, FName PreviewShaderPlatformName, FString JsonFile);
+	static UE_API void PreviewJson_Clicked(FName PlatformName, FString JsonFile);
 
 	/**
 	* Is Preview Json visible in the Platforms Preview Sub Menu

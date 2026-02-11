@@ -2321,23 +2321,24 @@ FToolMenuEntry CreateFeatureLevelPreviewSubmenu()
 						FText::FromString(PlatformName.ToString()),
 						FText(),
 						FNewToolMenuDelegate::CreateLambda(
-							[CommandList, CommandListJson](UToolMenu* InSubMenu)
+							[CommandList, CommandListJson, PlatformName](UToolMenu* InSubMenu)
 							{
 								for (const FLevelEditorCommands::PreviewPlatformCommand& Command : CommandList)
 								{
 									FToolMenuSection& Section = InSubMenu->FindOrAddSection(
 										Command.SectionName,
-										FText::Format(LOCTEXT("PreviewJson", "{0}"), FText::FromName(Command.SectionName))
+										FText::Format(LOCTEXT("PreviewShaderPlatform", "{0}"), FText::FromName(Command.SectionName))
 									);
 									Section.AddMenuEntry(Command.CommandInfo);
 								}
 
-								if (CommandListJson != nullptr)
+								bool bJsonPreviewEnabled = FLevelEditorActionCallbacks::IsPreviewJsonVisible(PlatformName) || FLevelEditorActionCallbacks::IsGeneratePreviewJsonVisible(PlatformName);
+								if (bJsonPreviewEnabled && CommandListJson != nullptr)
 								{
 									FToolMenuSection& SectionJson = InSubMenu->FindOrAddSection(
 										"PreviewWithJson", LOCTEXT("PreviewWithJsonLabel", "Preview With Json")
 									);
-									TMap<FName, TArray<TSharedPtr<FUICommandInfo>>> SectionNameToCommandList;
+									TArray < TSharedPtr<FUICommandInfo>> CommandArray;
 									for (const FLevelEditorCommands::PreviewPlatformCommand& PreviewJsonPlatform :
 										 *CommandListJson)
 									{
@@ -2347,35 +2348,29 @@ FToolMenuEntry CreateFeatureLevelPreviewSubmenu()
 										}
 										else
 										{
-											SectionNameToCommandList.FindOrAdd(PreviewJsonPlatform.SectionName)
-												.Add(PreviewJsonPlatform.CommandInfo);
+											CommandArray.Add(PreviewJsonPlatform.CommandInfo);
 										}
 									}
 
-									for (auto Iter = SectionNameToCommandList.CreateConstIterator(); Iter; ++Iter)
-									{
-										FName SectionName = Iter.Key();
-										const TArray<TSharedPtr<FUICommandInfo>>& CommandListValue = Iter.Value();
-										SectionJson.AddSubMenu(
-											SectionName,
-											FText::Format(
-												LOCTEXT("PreviewJsonLabel", "Preview {0}"), FText::FromName(SectionName)
-											),
-											FText::Format(
-												LOCTEXT("PreviewJsonTooltip", "Preview {0}"), FText::FromName(SectionName)
-											),
-											FNewToolMenuDelegate::CreateLambda(
-												[CommandListValue](UToolMenu* InSubMenu)
+									SectionJson.AddSubMenu(
+										PlatformName,
+										FText::Format(
+											LOCTEXT("PreviewJsonLabel", "Preview {0} with Json"), FText::FromName(PlatformName)
+										),
+										FText::Format(
+											LOCTEXT("PreviewJsonTooltip", "Preview {0} with Json"), FText::FromName(PlatformName)
+										),
+										FNewToolMenuDelegate::CreateLambda(
+											[CommandArray](UToolMenu* InSubMenu)
+											{
+												FToolMenuSection& Section = InSubMenu->AddSection(NAME_None);
+												for (const TSharedPtr<FUICommandInfo>& Command : CommandArray)
 												{
-													FToolMenuSection& Section = InSubMenu->AddSection(NAME_None);
-													for (const TSharedPtr<FUICommandInfo>& Command : CommandListValue)
-													{
-														Section.AddMenuEntry(Command);
-													}
+													Section.AddMenuEntry(Command);
 												}
-											)
-										);
-									}
+											}
+										)
+									);
 								}
 							}
 						)

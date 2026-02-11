@@ -9,6 +9,9 @@
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
 #include "DeviceProfiles/DeviceProfileMatching.h"
+#if WITH_EDITOR
+#include "RHIShaderPlatform.h"
+#endif
 
 class UDeviceProfile;
 
@@ -36,7 +39,7 @@ public:
 	 * Save Device Jsons to the location provided
 	 * @param FolderLocation Folder where to store the Jsons
 	 */
-	virtual void ExportDeviceParametersToJson(FString& FolderLocation){}
+	virtual void ExportDeviceParametersToJson(FString& FolderLocation, TArray<FString>& OutExportedFiles){}
 	
 	/**
 	 * Can we export device parameters to Jsons
@@ -68,6 +71,11 @@ public:
 	 *  @return Wheter we can get device parameters from Json
 	 */
 	virtual bool CanGetDeviceParametersFromJson() { return false; }
+
+	/**
+	 * @return Return the PreviewShaderPlatform from DeviceProfile
+	 */
+	virtual const EShaderPlatform GetPreviewShaderPlatform() { return EShaderPlatform::SP_NumPlatforms; }
 #endif
 
 	/**
