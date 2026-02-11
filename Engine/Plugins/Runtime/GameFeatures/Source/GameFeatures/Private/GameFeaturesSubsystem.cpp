@@ -2429,7 +2429,8 @@ void UGameFeaturesSubsystem::TerminateGameFeaturePlugin(TConstArrayView<FString>
 bool UGameFeaturesSubsystem::CancellAmortizedLoads(const FString& PluginURL)
 {
 	bool bDidCancellAnything = false;
-	const FString CancellingPluginName = GetPluginNameFromPluginURL(PluginURL);
+	const FGameFeaturePluginIdentifier CancellingPluginNameId(PluginURL);
+	const FString CancellingPluginName = FString(CancellingPluginNameId.GetPluginName());
 	if (!CancellingPluginName.IsEmpty())
 	{
 		for (TPair<FGuid, TWeakPtr<FAmmortizedLoadContext>>& AmmortizedLoad : ActiveAmmoritzedLoads)
@@ -2447,6 +2448,10 @@ bool UGameFeaturesSubsystem::CancellAmortizedLoads(const FString& PluginURL)
 				}
 			}
 		}
+	}
+	else
+	{
+		UE_LOG(LogGameFeatures, Error, TEXT("Failed to find the PluginName from the PluginURL(%s) failing to cancel this plugin"), *PluginURL);
 	}
 
 	return bDidCancellAnything;
