@@ -739,12 +739,22 @@ namespace UE::ShaderMinifier::SDCE
 			return true;
 		}
 
-		void TryParseTypePostfix(FShallowTokenizer& Tk)
+		void TryParseTypePostfix(FShallowTokenizer& TkOuter)
 		{
+			FShallowTokenizer Tk = Branch(TkOuter);
+			
 			for (;;)
 			{
 				if (Tk.IsConsume(ETokenType::SquareOpen))
 				{
+					// Reject annotations
+					if (Tk.Is(ETokenType::SquareOpen))
+					{
+						// No longer a type postfix, any prior postfixes have been accepted at this point
+						Reject(Tk);
+						break;
+					}
+					
 					// May close immediately for automatic sizing
 					if (!Tk.Is(ETokenType::SquareClose))
 					{
@@ -755,10 +765,14 @@ namespace UE::ShaderMinifier::SDCE
 					
 					check(Tk.Is(ETokenType::SquareClose));
 					Tk.Next();
+					
+					Accept(TkOuter, Tk);
+					Tk = Branch(TkOuter);
 					continue;
 				}
-
+				
 				// Not a postfix
+				Reject(Tk);
 				break;
 			}
 		}
