@@ -1061,7 +1061,8 @@ namespace EpicGames.UHT.Types
 							{
 								string interfaceName = GetInterfaceName();
 								UhtClass? interfaceObj = (UhtClass?)Session.FindType(null, UhtFindOptions.SourceName | UhtFindOptions.Class, interfaceName);
-								if (interfaceObj == null)
+								// Only consider actual UINTERFACE classes, not regular UObject classes that happen to have a matching name
+								if (interfaceObj?.ClassType != UhtClassType.Interface)
 								{
 									if (HasGeneratedBody || Children.Count != 0)
 									{
