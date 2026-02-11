@@ -54,7 +54,7 @@ struct FVersePersistentVar
 	UPROPERTY()
 	FString RelativePath;
 	UPROPERTY()
-	Verse::EPersistenceExternalAccess ExternalAccess;
+	Verse::EPersistenceExternalAccess ExternalAccess{Verse::EPersistenceExternalAccess::Internal};
 	UPROPERTY()
 	TFieldPath<FMapProperty> Property;
 };
