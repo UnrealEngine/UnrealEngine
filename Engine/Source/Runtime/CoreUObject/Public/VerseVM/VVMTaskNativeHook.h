@@ -72,17 +72,23 @@ template <typename FunctorTypeDecayed>
 struct TTaskNativeHook : VTaskNativeHook
 {
 	template <typename FunctorType>
-	TTaskNativeHook(FAllocationContext Context, InvokerType InTransactionalInvoker, FunctorType&& InFunc)
-		: VTaskNativeHook(Context, Invoker, InTransactionalInvoker, Destructor)
+	TTaskNativeHook(FAllocationContext Context, FunctorType&& InFunc)
+		: VTaskNativeHook(Context, Invoker, TransactionalInvoker, Destructor)
 		, Func(EInPlace::InPlace, Forward<FunctorType>(InFunc))
 	{
 	}
 
-	AUTORTFM_INFER static void Invoker(FAllocationContext Context, VTaskNativeHook* InThis, VTask* Task)
+	static void Invoker(FAllocationContext Context, VTaskNativeHook* InThis, VTask* Task)
 	{
 		TTaskNativeHook* This = static_cast<TTaskNativeHook*>(InThis);
 		This->Func.GetValue()(Context, Task);
 		This->Func.Reset();
+	}
+
+	static void TransactionalInvoker(FAllocationContext Context, VTaskNativeHook* This, VTask* Task)
+	{
+		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] { Invoker(Context, This, Task); });
+		V_DIE_UNLESS(Status == AutoRTFM::ETransactionStatus::Executing);
 	}
 
 	static void Destructor(VTaskNativeHook* This)
@@ -92,13 +98,13 @@ struct TTaskNativeHook : VTaskNativeHook
 	}
 
 	template <typename FunctorType>
-	static TTaskNativeHook& New(FAllocationContext Context, InvokerType TransactionalInvoker, FunctorType&& InFunc)
+	static TTaskNativeHook& New(FAllocationContext Context, FunctorType&& InFunc)
 	{
 		std::byte* Allocation = std::is_trivially_destructible_v<FunctorTypeDecayed>
 								  ? Context.AllocateFastCell(sizeof(TTaskNativeHook))
 								  : Context.Allocate(FHeap::DestructorSpace, sizeof(TTaskNativeHook));
 
-		return *new (Allocation) TTaskNativeHook(Context, TransactionalInvoker, Forward<FunctorType>(InFunc));
+		return *new (Allocation) TTaskNativeHook(Context, Forward<FunctorType>(InFunc));
 	}
 
 	TOptional<FunctorTypeDecayed> Func;
@@ -113,20 +119,22 @@ VTaskNativeHook& VTaskNativeHook::New(FAllocationContext Context, FunctorType&& 
 	static_assert(!AutoRTFM::IsDisabled(FunctorTypeAutoRTFMMode), "FunctorType must not be AutoRTFM-disabled");
 #endif
 
-	using HookType = TTaskNativeHook<FunctorTypeDecayed>;
-	auto TransactionalInvoker = [](FAllocationContext Context, VTaskNativeHook* This, VTask* Task) {
-		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] { HookType::Invoker(Context, This, Task); });
-		V_DIE_UNLESS(Status == AutoRTFM::ETransactionStatus::Executing);
-	};
-	return HookType::New(Context, TransactionalInvoker, Forward<FunctorType>(Func));
+	return TTaskNativeHook<FunctorTypeDecayed>::New(Context, Forward<FunctorType>(Func));
 }
 
 template <typename FunctorType, typename FunctorTypeDecayed>
 	requires(!TIsTFunction<FunctorTypeDecayed>::Value && std::is_invocable_r_v<void, FunctorTypeDecayed, FAllocationContext, VTask*>)
 VTaskNativeHook& VTaskNativeHook::NewOpen(FAllocationContext Context, FunctorType&& Func)
 {
-	using HookType = TTaskNativeHook<FunctorTypeDecayed>;
-	return HookType::New(Context, HookType::Invoker, Forward<FunctorType>(Func));
+	struct FOpenFunctor
+	{
+		FunctorTypeDecayed Func;
+		AUTORTFM_OPEN void operator()(FAllocationContext Context, VTask* Task)
+		{
+			Func(Context, Task);
+		}
+	};
+	return TTaskNativeHook<FOpenFunctor>::New(Context, FOpenFunctor(Forward<FunctorType>(Func)));
 }
 
 } // namespace Verse
