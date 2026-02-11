@@ -26,7 +26,7 @@ namespace UE::UAF
 		
 		// Do additive delta calculation in mesh space
 		UPROPERTY(EditAnywhere, Category="Default")
-		bool bMeshSpaceAdditive;
+		bool bMeshSpaceAdditive = false;
 		
 		// Latent pin support boilerplate
 		#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
