@@ -12,6 +12,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Columns/TedsActorComponentCompatibilityColumns.h"
 #include "Columns/TedsActorMobilityColumns.h"
@@ -24,9 +25,6 @@
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
 #include "Columns/ActorFolderColumns.h"
 #include "Widgets/Docking/SDockTab.h"
-
-#include "Engine/DirectionalLight.h"
-#include "Engine/StaticMeshActor.h"
 
 #define LOCTEXT_NAMESPACE "TedsOutlinerModule"
 
@@ -155,7 +153,10 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 	// The Outliner is populated with Actors and Entities
 	const FQueryDescription OutlinerQueryDescription =
 		Select()
-		.Where((TColumn<FTypedElementUObjectColumn>() || TColumn<FFolderCompatibilityColumn>()) && TColumn<FTypedElementWorldColumn>())
+		.Where()
+			.All<FTypedElementUObjectColumn>()
+			.Any<FFolderCompatibilityColumn, FTypedElementWorldColumn>()
+			.None<FHideRowFromUITag>()
 		.Compile();
 
 	FSceneOutlinerInitializationOptions InitOptions;
@@ -169,32 +170,23 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 	Params.ColumnDescription = GetLevelEditorTedsOutlinerColumnDescription();
 	
 	Params.ClassFilters.Add(AActor::StaticClass());
-	Params.ClassFilters.Add(AStaticMeshActor::StaticClass());
-	Params.ClassFilters.Add(ADirectionalLight::StaticClass());
 	
-	// Example ways to create filters using query descriptions and functions
-	// Note QueryDescriptions should always be used over QueryFunctions when possible as they are more performant
-	Params.Filters.Emplace(
-		"ActorComponents", 
-		LOCTEXT("ActorFilterDisplayName", "Actor Components"), 
-		LOCTEXT("ActorFilterToolTip", "Filters for actor components"), 
-		"ClassIcon.Actor", 
-		nullptr,
-		Storage->RegisterQuery(
-			Select()
-			.Where(TColumn<FActorComponentTypeTag>())
-			.Compile()));
-	
-	Params.Filters.Emplace(
-		"Static",
-		LOCTEXT("StaticFilterDisplayName", "Static"), 
-		LOCTEXT("StaticFilterToolTip", "Filter for Static Actors"),
-		FName(), 
-		nullptr,
-		[](TQueryContext<SingleRowInfo> Context, const FTedsActorMobilityColumn& MobilityColumn)
-		{
-			return MobilityColumn.Mobility == EComponentMobility::Static;
-		});
+	/** Example ways to create filters using query descriptions and functions
+	 * Note QueryDescriptions should always be used over QueryFunctions when possible as they are more performant
+	 * Params.Filters.Emplace(
+	 * 	...
+	 *	Storage->RegisterQuery(
+	 *		Select()
+	 *		.Where(TColumn<FActorComponentTypeTag>())
+	 *		.Compile()));
+	 *
+	 * Params.Filters.Emplace(
+	 *	...
+	 *	[](TQueryContext<SingleRowInfo> Context, const FTedsActorMobilityColumn& MobilityColumn)
+	 *	{
+	 *		return MobilityColumn.Mobility == EComponentMobility::Static;
+	 *	});
+	 */
 		
 	// Empty selection set name is currently the level editor
 	Params.SelectionSetOverride = FName();
@@ -244,7 +236,7 @@ FName FTedsOutlinerModule::GetTedsOutlinerTabName()
 {
 	return TedsOutlinerTabName;
 }
-} // namsepace UE::Editor::Outliner
+} // namespace UE::Editor::Outliner
 
 IMPLEMENT_MODULE(UE::Editor::Outliner::FTedsOutlinerModule, TedsOutliner);
 
