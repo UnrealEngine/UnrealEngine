@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Math/NumericLimits.h"
 #include "MetasoundDataFactory.h"
 #include "MetasoundDataReference.h"
 #include "MetasoundEnvironment.h"
@@ -17,6 +18,23 @@ namespace Metasound
 	/** Name of a given vertex.  Only unique for a given node interface. */
 	using FVertexName = FName;
 
+	
+	/** Describes a variant on a ClassInterface */
+	struct UE_EXPERIMENTAL(5.8, "MetaSound Variants are experimental") FVariantDescription;
+	struct FVariantDescription
+	{
+		FName VariantName; 
+		TArray<FName> DataTypes; //< Array of supported data types.
+	};
+
+	/** Configures a variant to be a specific data type. */
+	struct UE_EXPERIMENTAL(5.8, "MetaSound Variants are experimental") FVariantConfiguration;
+	struct FVariantConfiguration
+	{
+		FName VariantName;
+		FName DataType; 
+	};
+
 	namespace VertexPrivate
 	{
 		// Forward declare for friendship
@@ -25,18 +43,63 @@ namespace Metasound
 
 		struct FPrivateAccessTag;
 
+		namespace SubInterface
+		{
+			// These are utilized to make sure we don't overflow uint16 capacity
+			// in case someone declares a ridiculously large interface.
+			static constexpr uint16 InvalidInstancePosition = TNumericLimits<uint16>::Max();
+			static constexpr uint16 MaxInstancePosition = TNumericLimits<uint16>::Max() - 1;
+			static constexpr uint16 MinInstancePosition = 0;
+		}
+
 		/** Contains a list of sub-interface spans where the span indices
 		 * refer to vertex indices of an array containing vertices. */
 		struct FSubInterfaceLayout
 		{
 			struct FInstance
 			{
-				int32 Begin = 0;
-				int32 End = 0; //< Inclusive. 
+				uint16 Begin = 0;
+				uint16 End = 0; //< Exclusive
 			};
 
 			FName SubInterfaceName;
 			TArray<FInstance> Instances;
+		};
+
+		/** Contains the location of an individual sub interface in a FClassInterface */
+		struct FSubInterfaceClassLayout
+		{
+			FName SubInterfaceName;
+			uint16 Begin = 0;
+			uint16 End = 0; //< Exclusive. 
+		};
+
+		/** Denotes whether a vertex belongs to the input or output interface */
+		enum class EVertexDirection : uint8
+		{
+			Input,
+			Output
+		};
+
+		/** A key for placing input and output vertices in a shared container. */
+		struct FVertexKey
+		{
+			FVertexName Name;
+			EVertexDirection Direction;
+
+			friend bool operator==(const FVertexKey& InLHS, const FVertexKey& InRHS)
+			{
+				return (InLHS.Name == InRHS.Name) && (InLHS.Direction == InRHS.Direction);
+			}
+
+			friend bool operator<(const FVertexKey& InLHS, const FVertexKey& InRHS)
+			{
+				if (InLHS.Name == InRHS.Name)
+				{
+					return InLHS.Direction < InRHS.Direction;
+				}
+				return InLHS.Name.FastLess(InRHS.Name);
+			}
 		};
 
 		/** Functor for finding vertices with equal names */
@@ -67,7 +130,24 @@ namespace Metasound
 				return Num;
 			}
 		};
-	}
+	} // namespace VertexPrivate
+
+	/** Convenience for using a TSortedMap with FVertexName Key type.
+	 *
+	 * This template makes it convenient to create a TSortedMap with an FVertexName 
+	 * while also avoiding compilation errors incurred from using the FName default
+	 * "less than" operator in the TSortedMap implementation. 
+	 *
+	 * - FVertexName is an alias to FName. 
+	 * - TSortedMap<FName, ValueType> fails to compile since the "less than" operator
+	 *   specific implementation needs to be chosen (FastLess vs LexicalLess)
+	 * - Due to the template argument order of TSortedMap this also forces you to
+	 *   choose the allocator. 
+	 * - This is all a bit of an annoyance to do every time we use a TSortedMap 
+	 *   with an FVertexName as the key.
+	 */
+	template<typename ValueType, typename AllocatorType=FDefaultAllocator>
+	using TSortedVertexNameMap = TSortedMap<FVertexName, ValueType, AllocatorType, FNameFastLess>;
 
 	// Vertex metadata
 	struct FDataVertexMetadata
@@ -358,7 +438,7 @@ namespace Metasound
 		{
 			static_assert(
 				(std::is_constructible_v<VertexType, VertexTypes&&> && ...),
-				"Vertex types must be move constructible from the group's base type");
+				"Vertex types must be move constructible from the base type");
 			
 			// Reserve array to hold exact number of vertices to avoid
 			// over allocation.
@@ -368,7 +448,7 @@ namespace Metasound
 			(AddOrUpdateVertex(Forward<VertexTypes>(InVertices)), ...);
 		}
 
-		/** Add a vertex to the group. */
+		/** Add a vertex. */
 		void Add(const VertexType& InVertex)
 		{
 			AddOrUpdateVertex(VertexType(InVertex));
@@ -394,7 +474,7 @@ namespace Metasound
 			return (NumRemoved > 0);
 		}
 
-		/** Returns true if the group contains a vertex with a matching key. */
+		/** Returns true if this contains a vertex with a matching key. */
 		bool Contains(const FVertexName& InKey) const
 		{
 			return Vertices.ContainsByPredicate(FEqualVertexName(InKey));
@@ -461,13 +541,13 @@ namespace Metasound
 			return Vertices[InIndex];
 		}
 
-		/** Compare whether two vertex groups are equal. */
+		/** Compare whether two vertex interfaces are equal. */
 		friend bool operator==(const TVertexInterfaceImpl<VertexType>& InLHS, const TVertexInterfaceImpl<VertexType>& InRHS)
 		{
 			return InLHS.Vertices == InRHS.Vertices;
 		}
 
-		/** Compare whether two vertex groups are unequal. */
+		/** Compare whether two vertex interfaces are unequal. */
 		friend bool operator!=(const TVertexInterfaceImpl<VertexType>& InLHS, const TVertexInterfaceImpl<VertexType>& InRHS)
 		{
 			return !(InLHS == InRHS);
@@ -481,19 +561,6 @@ namespace Metasound
 	template<typename VertexType>
 	using TVertexInterfaceGroup UE_DEPRECATED(5.6, "Use TVertexInterfaceImpl instead") = TVertexInterfaceImpl<VertexType>;
 
-	/** Declare the beginning of a sub interface in a vertex interface declaration. */
-	struct UE_EXPERIMENTAL(5.6, "Sub interfaces are experimental") FBeginSubInterface;
-	struct FBeginSubInterface
-	{
-		FName Name; //< Name of the sub interface. 
-	};
-
-	/** Declare the ending of a sub interface in a vertex interface declaration. */
-	struct UE_EXPERIMENTAL(5.6, "Sub interfaces are experimental") FEndSubInterface;
-	struct FEndSubInterface
-	{
-	};
-
 	namespace VertexPrivate
 	{
 		/** Interface Declaration Builders create vertex interfaces from a template
@@ -506,9 +573,7 @@ namespace Metasound
 		 *  FInputVertexInterface Interface
 		 *  {
 		 *  	TInputDataVertex<float>(...),
-		 *  	FBeginSubInterface(...),
-		 *  		TInputDataVertex<int32>(...),
-		 *  	FEndSubInterface(...),
+	 	 * 		TInputDataVertex<int32>(...),
 		 *  	TInputDataVertex<float>(...)
 		 *  };
 		 *
@@ -516,58 +581,20 @@ namespace Metasound
 		 *  FInputVertexInterface Interface;
 		 * 
 		 * 	Interface.Add(TInputDataVertex<float>(...));
-		 * 	Interface.Add(FBeginSubInterface(...));
 	     * 	Interface.Add(TInputDataVertex<int32>(...));
-		 * 	Interface.Add(FEndSubInterface(...));
 		 * 	Interface.Add(TInputDataVertex<float>(...);
 		 *
-		 * 
-		 * An essential element of the builders is that they use member function 
-		 * overloading of Add(...) to handle the variety of different objects which
-		 * might be used to describe an interface. 
-		 *
-		 * The builders also size memory allocations exactly to remove any addition
+		 * The builders size memory allocations exactly to remove any addition
 		 * slack. In general, there can be many interfaces in memory and minimizing
 		 * their memory footprint is important. 
 		 */
 
-		/** Base class for an interface builder which supports sub interfaces. */
-		class FSubInterfaceDeclarationBuilder
-		{
-		public:
-			UE_API FSubInterfaceDeclarationBuilder(TArray<FSubInterfaceLayout>& OutSubInterfaceLayouts);
-			UE_API virtual ~FSubInterfaceDeclarationBuilder();
-
-			// Handler for the beginning of a sub interface. 
-UE_API PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-			void Add(FBeginSubInterface&& InSubInterface);
-
-			// Handler for the ending of a sub interface. 
-			UE_API void Add(FEndSubInterface&& InSubInterface);
-UE_API PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-
-			// Allocate memory for a known number of sub interfaces.
-			void ReserveSubInterfaces(int32 Num);
-
-		protected:
-			// Called when a vertex is added to adjust internal counters. 
-			UE_API void OnVertexAdded(const FVertexName& InVertexName);
-
-		private:
-
-			void PushSubInterfaceDeclaration(const FName& InName);
-			void PopSubInterfaceDeclaration();
-
-			int32 CurrentNumVertices = 0;
-			TArray<FSubInterfaceLayout>* SubInterfaces;
-			int32 CurrentSubInterfaceIndex = INDEX_NONE;
-		};
-
 		/** Interface builder for FInputVertexInterface declarations. */
-		class FInputVertexInterfaceDeclarationBuilder : public FSubInterfaceDeclarationBuilder
+		class FInputVertexInterfaceDeclarationBuilder
 		{
 		public:
-			UE_API FInputVertexInterfaceDeclarationBuilder(TArray<FInputDataVertex>& OutVertices, TArray<FSubInterfaceLayout>& OutInstances);
+			UE_API FInputVertexInterfaceDeclarationBuilder(TArray<FInputDataVertex>& OutVertices);
+
 			template<typename... ArgTypes>
 			void Build(ArgTypes&&... InArgs)
 			{
@@ -578,15 +605,6 @@ UE_API PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 					Vertices.Reserve(NumVertices);
 				}
 
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-				// Size sub interfaces exactly to avoid wasted memory in array allocations
-				constexpr uint32 NumSubInterfaces = TNumOfTypeInPack<FBeginSubInterface>::Get<ArgTypes...>();
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-				if constexpr (NumSubInterfaces > 0)
-				{
-					ReserveSubInterfaces(NumSubInterfaces);
-				}
-
 				// Add all the elements of the vertex interface. This uses a fold expression
 				// to call Add(...) on each input. The various overloads of the Add(...) method
 				// then assemble the appropriate structures.
@@ -595,17 +613,16 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		private:
 
-			using FSubInterfaceDeclarationBuilder::Add; // Unhide Add(...) function overloads in FSubInterfaceDeclarationBuilder
 			UE_API void Add(FInputDataVertex&& InVertex);
 
 			TArray<FInputDataVertex>& Vertices;
 		};
 
 		/** Interface builder for FOutputVertexInterface declarations. */
-		class FOutputVertexInterfaceDeclarationBuilder : public FSubInterfaceDeclarationBuilder
+		class FOutputVertexInterfaceDeclarationBuilder 
 		{
 		public:
-			UE_API FOutputVertexInterfaceDeclarationBuilder(TArray<FOutputDataVertex>& OutVertices, TArray<FSubInterfaceLayout>& OutInstances);
+			UE_API FOutputVertexInterfaceDeclarationBuilder(TArray<FOutputDataVertex>& OutVertices);
 
 			template<typename... ArgTypes>
 			void Build(ArgTypes&&... InArgs)
@@ -617,15 +634,6 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 					Vertices.Reserve(NumVertices);
 				}
 
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-				// Size sub interfaces exactly to avoid wasted memory in array allocations
-				constexpr uint32 NumSubInterfaces = TNumOfTypeInPack<FBeginSubInterface>::Get<ArgTypes...>();
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-				if constexpr (NumSubInterfaces > 0)
-				{
-					ReserveSubInterfaces(NumSubInterfaces);
-				}
-
 				// Add all the elements of the vertex interface. This uses a fold expression
 				// to call Add(...) on each input. The various overloads of the Add(...) method
 				// then assemble the appropriate structures.
@@ -633,7 +641,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 			}
 
 		private:
-			using FSubInterfaceDeclarationBuilder::Add; // Unhide Add(...) function overloads in FSubInterfaceDeclarationBuilder
+
 			UE_API void Add(FOutputDataVertex&& InVertex);
 
 			TArray<FOutputDataVertex>& Vertices;
@@ -678,16 +686,14 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		 *  FInputVertexInterface Interface
 		 *  {
 		 *  	TInputDataVertex<float>(...),
-		 *  	FBeginSubInterface(...),
-		 *  		TInputDataVertex<int32>(...),
-		 *  	FEndSubInterface(...),
+	 	 * 		TInputDataVertex<int32>(...),
 		 *  	TInputDataVertex<float>(...)
 		 *  };
 		 */
 		template<typename... ArgTypes>
 		explicit FInputVertexInterface(ArgTypes && ... InArgs)
 		{
-			VertexPrivate::FInputVertexInterfaceDeclarationBuilder InterfaceBuilder(Vertices, SubInterfaces);
+			VertexPrivate::FInputVertexInterfaceDeclarationBuilder InterfaceBuilder(Vertices);
 			InterfaceBuilder.Build(Forward<ArgTypes>(InArgs)...);
 		}
 
@@ -720,9 +726,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		 *  FOutputVertexInterface Interface
 		 *  {
 		 *  	TOutputDataVertex<float>(...),
-		 *  	FBeginSubInterface(...),
-		 *  		TOutputDataVertex<int32>(...),
-		 *  	FEndSubInterface(...),
+		 *  	TOutputDataVertex<int32>(...),
 		 *  	TOutputDataVertex<float>(...)
 		 *  };
 		 */
@@ -730,7 +734,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		explicit FOutputVertexInterface(ArgTypes && ... InArgs)
 		: FOutputVertexInterface()
 		{
-			VertexPrivate::FOutputVertexInterfaceDeclarationBuilder InterfaceBuilder(Vertices, SubInterfaces);
+			VertexPrivate::FOutputVertexInterfaceDeclarationBuilder InterfaceBuilder(Vertices);
 			InterfaceBuilder.Build(Forward<ArgTypes>(InArgs)...);
 		}
 
@@ -836,7 +840,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 			FEnvironmentVertexInterface EnvironmentInterface;
 	};
 
-	/** A description of a sub interface which is used when declaring a FClassVertexInterface */
+	/** A description of a sub interface which is used when declaring a FClassInterface */
 	struct UE_EXPERIMENTAL(5.6, "Sub interfaces are experimental") FSubInterfaceDescription;
 	struct FSubInterfaceDescription
 	{
@@ -847,7 +851,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	};
 
 	/** A sub interface configuration is used to create a FVertexInterface from 
-	 * a FClassVertexInterface. */
+	 * a FClassInterface. */
 	struct UE_EXPERIMENTAL(5.6, "Sub interfaces are experimental") FSubInterfaceConfiguration;
 	struct FSubInterfaceConfiguration
 	{
@@ -855,33 +859,391 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		uint32 Num;
 	};
 
-	/** FClassVertexInterface describes the interface of a node class. It is an 
-	 * immutable factory for FVertexInterfaces. */
-	class UE_EXPERIMENTAL(5.6, "FClassVertexInterfaces are experimental") FClassVertexInterface;
 
-	class FClassVertexInterface
+	/** The data type name used for a variant vertex which has not been given
+	 * a concrete MetaSound data type. */
+	extern UE_API const FLazyName GVariantDataTypeName;
+
+	/** A variant vertex represents a vertex that has a variant data type. Vertices
+	 * are associated with a variant by using the VariantName. Multiple vertices
+	 * may share the same variant. */
+	class UE_EXPERIMENTAL(5.8, "MetaSound Variants are experimental") FVariantVertex;
+	class FVariantVertex
+	{
+	protected:
+		
+		// Derived classes using this constructor must remember to initialize the DataTypeNames array
+		UE_API FVariantVertex(const FVertexName& InVertexName, const FVertexName& InVariantName, const FDataVertexMetadata& InMetadata, EVertexAccessType InAccessType);
+
+	public:
+
+		UE_API FVariantVertex(const FVertexName& InVertexName, const FName& InVariantName, const TArray<FName>& InDataTypeNames, const FDataVertexMetadata& InMetadata, EVertexAccessType InAccessType);
+		 
+		/** Name of vertex. */
+		FVertexName VertexName;
+
+		/** Name of variant associated with the vertex. */
+		FName VariantName;
+
+		/** Possible data types supported by the variant. */
+		TArray<FName> DataTypeNames;
+
+#if WITH_EDITORONLY_DATA
+		/** Metadata associated with vertex. */
+		FDataVertexMetadata Metadata;
+#endif // WITH_EDITORONLY_DATA
+
+		/** Access type of the vertex. */
+		EVertexAccessType AccessType;
+	};
+
+	/** An input variant vertex represents an input vertex that has a variant data 
+	 * type. Vertices are associated with a variant by using the VariantName. 
+	 * Multiple vertices may share the same variant. */
+	class UE_EXPERIMENTAL(5.8, "MetaSound Variants are experimental") FInputVariantVertex;
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	class FInputVariantVertex : public FVariantVertex
+	{
+	protected:
+
+		// Derived classes using this constructor must remember to initialize the DataTypeNames array and Literals array.
+		UE_API FInputVariantVertex(const FVertexName& InVertexName, const FName& InVariantName, const FDataVertexMetadata& InMetadata, EVertexAccessType InAccessType);
+
+	public:
+		UE_API FInputVariantVertex(const FVertexName& InVertexName, const FName& InVariantName, const TArray<FName>& InDataTypeNames, const FDataVertexMetadata& InMetadata, EVertexAccessType InAccessType, const TArray<FLiteral>& InLiterals);
+
+		TArray<FLiteral> Literals;
+
+		friend bool METASOUNDGRAPHCORE_API operator==(const FInputVariantVertex& InLHS, const FInputVariantVertex& InRHS);
+		friend bool METASOUNDGRAPHCORE_API operator!=(const FInputVariantVertex& InLHS, const FInputVariantVertex& InRHS);
+		friend bool METASOUNDGRAPHCORE_API operator<(const FInputVariantVertex& InLHS, const FInputVariantVertex& InRHS);
+	};
+
+	/** An output variant vertex represents an output vertex that has a variant data 
+	 * type. Vertices are associated with a variant by using the VariantName. 
+	 * Multiple vertices may share the same variant. */
+	class UE_EXPERIMENTAL(5.8, "MetaSound Variants are experimental") FOutputVariantVertex;
+	class FOutputVariantVertex : public FVariantVertex
 	{
 	public:
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		FClassVertexInterface() = default;
-		~FClassVertexInterface() = default;
-		UE_API FClassVertexInterface(FVertexInterface InInterface);
-		UE_API FClassVertexInterface(FInputVertexInterface InInputs, FOutputVertexInterface InOutputs, FEnvironmentVertexInterface InEnvironment={});
-		UE_API FClassVertexInterface(TArray<FSubInterfaceDescription> InSubInterfactDescriptions, FInputVertexInterface InInputs, FOutputVertexInterface InOutputs, FEnvironmentVertexInterface InEnvironment={});
+		using FVariantVertex::FVariantVertex;
 
-		/** Create a FVertexInterface with the given configuration. */
-		UE_API FVertexInterface CreateVertexInterface(TConstArrayView<FSubInterfaceConfiguration> InSubInterfaceConfigurations) const;
+		friend bool METASOUNDGRAPHCORE_API operator==(const FOutputVariantVertex& InLHS, const FOutputVariantVertex& InRHS);
+		friend bool METASOUNDGRAPHCORE_API operator!=(const FOutputVariantVertex& InLHS, const FOutputVariantVertex& InRHS);
+		friend bool METASOUNDGRAPHCORE_API operator<(const FOutputVariantVertex& InLHS, const FOutputVariantVertex& InRHS);
+	};
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
+	namespace VertexPrivate
+	{
+		template<typename ... DataTypes>
+		void BuildArrayOfTypeNames(TArray<FName>& InOutArray)
+		{
+			checkf(InOutArray.Num() == 0, TEXT("Initial array must be empty"));
+
+			InOutArray.Reserve(sizeof...(DataTypes));
+			( InOutArray.Add(GetMetasoundDataTypeName<DataTypes>()), ... );
+		}
+
+		template<typename ... ArgTypes>
+		void BuildArrayOfLiterals(int32 InNumDataTypes, TArray<FLiteral>& InOutArray, ArgTypes&&...Args)
+		{
+			constexpr int32 NumArgs = sizeof...(ArgTypes);
+
+			checkf(InOutArray.Num() == 0, TEXT("Initial array must be empty"));
+			checkf(InNumDataTypes >= NumArgs, TEXT("The number of default arguments (%d) must be less than or equal to the number of data types (%d)"), NumArgs, InNumDataTypes);
+
+			// Create literals for each supplied arg. 
+			InOutArray.Reserve(InNumDataTypes);
+			( InOutArray.Add(FLiteral{Args}), ... );
+
+			// If there were fewer args than data types, use a default FLiteral for remaining data types. 
+			int32 NumRemaining = InNumDataTypes - NumArgs;
+			if (NumRemaining > 0)
+			{
+				InOutArray.AddDefaulted(NumRemaining);
+			}
+		}
+	}
+
+	template<typename ... DataTypes>
+	class UE_EXPERIMENTAL(5.8, "MetaSound Variants are experimental") TInputVariantVertex;
+
+	/** An input variant vertex represents an input vertex that has a variant data 
+	 * type. Vertices are associated with a variant by using the VariantName. 
+	 * Multiple vertices may share the same variant. The supported data types of
+	 * the variant are declared by the template arguments to the vertex. 
+	 *
+	 * TInputVariantVertex<float, int32>(...) will produce a variant which supports
+	 * float or int32.
+	 */
+	template<typename ... DataTypes>
+	class TInputVariantVertex : public FInputVariantVertex
+	{
+	public:
+		TInputVariantVertex() = default;
+
+		template<typename... ArgTypes>
+		FORCENOINLINE TInputVariantVertex(const FVertexName& InVertexName, const FVertexName& InVariantName, const FDataVertexMetadata& InMetadata, ArgTypes&&... Args)
+		: FInputVariantVertex(InVertexName, InVariantName, InMetadata, EVertexAccessType::Reference)
+		{
+			using namespace VertexPrivate;
+
+			constexpr int32 NumDataTypes = sizeof...(DataTypes);
+			BuildArrayOfTypeNames<DataTypes...>(DataTypeNames);
+			BuildArrayOfLiterals(NumDataTypes, Literals, Forward<ArgTypes>(Args)...);
+		}
+
+		/** Vertex w/ variant name matching vertex name. */
+		template<typename... ArgTypes>
+		FORCENOINLINE TInputVariantVertex(const FVertexName& InVertexName, const FDataVertexMetadata& InMetadata, ArgTypes&&... Args)
+		: TInputVariantVertex(InVertexName, InVertexName, InMetadata, Forward<ArgTypes>(Args)...)
+		{
+		}
+	};
+
+	template<typename ... DataTypes>
+	class UE_EXPERIMENTAL(5.8, "MetaSound Variants are experimental") TOutputVariantVertex;
+
+
+	/** An output variant vertex represents an output vertex that has a variant data 
+	 * type. Vertices are associated with a variant by using the VariantName. 
+	 * Multiple vertices may share the same variant. The supported data types of
+	 * the variant are declared by the template arguments to the vertex. 
+	 *
+	 * TOutputVariantVertex<float, int32>(...) will produce a variant which supports
+	 * float or int32.
+	 */
+	template<typename ... DataTypes>
+	class TOutputVariantVertex : public FOutputVariantVertex
+	{
+	public:
+		TOutputVariantVertex() = default;
+
+		FORCENOINLINE TOutputVariantVertex(const FVertexName& InVertexName, const FVertexName& InVariantName, const FDataVertexMetadata& InMetadata)
+		: FOutputVariantVertex(InVertexName, InVariantName, InMetadata, EVertexAccessType::Reference)
+		{
+			using namespace VertexPrivate;
+
+			constexpr int32 NumDataTypes = sizeof...(DataTypes);
+			BuildArrayOfTypeNames<DataTypes...>(DataTypeNames);
+		}
+
+		/** Vertex with variant name matching vertex name. */
+		FORCENOINLINE TOutputVariantVertex(const FVertexName& InVertexName, const FDataVertexMetadata& InMetadata)
+		: TOutputVariantVertex(InVertexName, InVertexName, InMetadata)
+		{
+		}
+	};
+
+	/** FClassInterface describes the interface of a node class. It is an 
+	 * immutable factory for FVertexInterfaces. */
+	class UE_EXPERIMENTAL(5.6, "FClassInterfaces are experimental") FClassInterface;
+
+	class FSubInterface;
+
+	namespace VertexPrivate
+	{
+		// Data structure used to efficiently store class declarations w/o introducing
+		// unneeded allocations. FClassInterfaceData generally only lives for the
+		// duration of a function call. 
+		struct FClassInterfaceData
+		{
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			TArray<FSubInterfaceDescription, TInlineAllocator<4>> SubInterfaces;
+			TArray<FSubInterfaceClassLayout, TInlineAllocator<2>> InputSubInterfaceLayouts;
+			TArray<FSubInterfaceClassLayout, TInlineAllocator<2>> OutputSubInterfaceLayouts;
+
+			TSortedMap<FVertexKey, uint8, TInlineAllocator<4>> VertexKeyToVariantIndex;
+			TArray<FVariantDescription, TInlineAllocator<4>> Variants;
+			TSortedVertexNameMap<TArray<FLiteral, TInlineAllocator<4>>, TInlineAllocator<4>> VariantLiterals;
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+			TArray<FInputDataVertex, TInlineAllocator<8>> Inputs;
+			TArray<FOutputDataVertex, TInlineAllocator<8>> Outputs;
+			TArray<FEnvironmentVertex, TInlineAllocator<4>> EnvironmentVariables;
+		};
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		// Stores information to describe variants on a class interface
+		struct FVariantSchema
+		{
+			TSortedMap<VertexPrivate::FVertexKey, uint8> VertexKeyToVariantIndex;
+			TArray<FVariantDescription> Variants;
+			TSortedVertexNameMap<TArray<FLiteral, TInlineAllocator<2>>> VariantLiterals;
+
+			UE_API static FVariantSchema FromClassInterfaceData(const VertexPrivate::FClassInterfaceData& InClassInterfaceData);
+		};
+
+		// Stores information to describe sub interfaces on a class interface. 
+		struct FSubInterfaceSchema
+		{
+			TArray<FSubInterfaceDescription> SubInterfaces;
+			TArray<VertexPrivate::FSubInterfaceClassLayout> InputSubInterfaceLayouts;
+			TArray<VertexPrivate::FSubInterfaceClassLayout> OutputSubInterfaceLayouts;
+
+			UE_API static FSubInterfaceSchema FromClassInterfaceData(const VertexPrivate::FClassInterfaceData& InClassInterfaceData);
+		};
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		/** The FClassInterfaceDataBuilder assembles declared inputs, outputs,
+		 * variants and subinterfaces into a FClassInterfaceData object. This is
+		 * largely to simply the task of node authors when they declare a nodes
+		 * interface. Instead of building an interface sequentially, they can
+		 * declare the interface and allow the builder to build the correct object.
+		 *
+		 * e.g:
+		 *
+		 * FClassInterface ClassInterface = CreateClassInterface(
+		 * 	TInputDataVertex<float>(...)
+		 * 	FSubInterface{
+		 * 		"MySub",
+		 * 		TInputVariantVertex<float, int32>(...)
+		 * 	}
+		 * 	TOutDataVertex<FAudioBuffer>(...)
+		 * );
+		 */
+		class FClassInterfaceDataBuilder
+		{
+		public:
+			template<typename ... Args>
+			FClassInterfaceDataBuilder& Build(Args&& ... InArgs)
+			{
+				(this->Add(&InArgs), ...);
+				return *this;
+			}
+
+			UE_API const FClassInterfaceData& GetClassInterfaceData() const;
+			
+		private:
+			UE_API void Add(const FInputDataVertex* InInputVertex);
+			UE_API void Add(const FOutputDataVertex* InOutputVertex);
+			UE_API void Add(const FEnvironmentVertex* InEnvironmentVertex);
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			UE_API void Add(const FSubInterfaceDescription* InSubInterfaceDescription);
+			UE_API void Add(const FSubInterface* InSubInterface);
+			UE_API void Add(const FInputVariantVertex* InInputVariantVertex);
+			UE_API void Add(const FOutputVariantVertex* InOutputVariantVertex);
+
+			bool ContainsAnySubInterfaces() const;
+			void AddSubInterfaceVertices(const FName& InSubInterfaceName, const FClassInterfaceData& InSubInterfaceData);
+			void MergeSubInterfaceVariantData(const FClassInterfaceData& InSubInterfaceData);
+
+			uint8 FindOrAddVariant(const FVariantVertex& InVariantVertex);
+			int32 IndexOfVariant(const FName& InName) const;
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+			FClassInterfaceData ClassInterfaceData;
+		};
+
+		/** FBuildableInterface supports composition when declaring FSubInterfaces */
+		class FBuildableInterface
+		{
+		public:
+			FBuildableInterface() = default;
+			FBuildableInterface(const FBuildableInterface&) = default;
+			FBuildableInterface(FBuildableInterface&&) = default;
+
+			template<class FirstArgType, class... AdditionalArgTypes>
+			FBuildableInterface(FirstArgType&& InFirstArg, AdditionalArgTypes&&... InAdditionalArgs)
+			{
+				Builder.Build(Forward<FirstArgType>(InFirstArg), Forward<AdditionalArgTypes>(InAdditionalArgs)...);
+			}
+
+			UE_INTERNAL
+			UE_API const FClassInterfaceDataBuilder& GetClassInterfaceDataBuilder() const;
+
+		private:
+			FClassInterfaceDataBuilder Builder;
+		};
+	} // namespace VertexPrivate;
+
+	
+	class UE_EXPERIMENTAL(5.8, "MetaSound SubInterfaces are experimental") FSubInterface;
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	class FSubInterface : public VertexPrivate::FBuildableInterface
+	{
+	public:
+		template<typename ... ArgTypes>
+		FSubInterface(FLazyName InName, ArgTypes&&... InArgs)
+		: FBuildableInterface(Forward<ArgTypes>(InArgs)...)
+		, SubInterfaceName(InName)
+		{
+		}
+
+		UE_API const FName GetName() const;
 	private:
 
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		TArray<FSubInterfaceDescription> SubInterfaces;
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-		FInputVertexInterface Inputs;
-		FOutputVertexInterface Outputs;
-		FEnvironmentVertexInterface Environment;
+		FName SubInterfaceName;
 	};
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	class UE_EXPERIMENTAL(5.8, "MetaSound ClassInterfaces are experimental") FClassInterface;
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	/** An FClassInterface defines the class interface of a MetaSound C++ node class. This
+	 * interface may contain basic vertices, but also subinterfaces and variants. 
+	 *
+	 * The FClassInterface is used to create the FVertexInterface for individual 
+	 * node instances. It does so by combining the FClassInterface definition with
+	 * subinterface and variant configurations. */
+	class FClassInterface
+	{
+	public:
+		FClassInterface() = default;
+		~FClassInterface() = default;
+
+		UE_INTERNAL
+		UE_API FClassInterface(const VertexPrivate::FClassInterfaceData& InClassInterfaceData);
+
+		/** Create a FVertexInterface with the given configuration. */
+		UE_API FVertexInterface CreateVertexInterface(TConstArrayView<FSubInterfaceConfiguration> InSubInterfaceConfigurations, TConstArrayView<FVariantConfiguration> InVariantConfigurations) const;
+
+		/** Return any sub interfaces on this class interface. */
+		UE_API TConstArrayView<FSubInterfaceDescription> GetSubInterfaceDescriptions() const;
+
+		/** Return any variants on this class interface. */
+		UE_API TConstArrayView<FVariantDescription> GetVariantDescriptions() const;
+
+		/** Return a variant description for a given input vertex if the vertex
+		 * is associated with a variant. */
+		UE_API const FVariantDescription* FindVariantDescriptionForInput(const FVertexName& InVertexName) const;
+
+		/** Return a variant description for a given output vertex if the vertex
+		 * is associated with a variant. */
+		UE_API const FVariantDescription* FindVariantDescriptionForOutput(const FVertexName& InVertexName) const;
+
+	private:
+		
+		// Many nodes do not need this extra configurable information. Save on memory
+		// storage by offloading this extra functionality behind a unique ptr. 
+		TUniquePtr<VertexPrivate::FVariantSchema> VariantSchema;
+		TUniquePtr<VertexPrivate::FSubInterfaceSchema> SubInterfaceSchema;
+
+		TArray<FInputDataVertex, TInlineAllocator<1>> Inputs;
+		TArray<FOutputDataVertex, TInlineAllocator<1>> Outputs;
+		TArray<FEnvironmentVertex> EnvironmentVariables;
+	};
+
+	/** Create a FClassInterface by declaring the vertices, subinterfaces and variants.
+	 * e.g:
+	 *
+	 * FClassInterface ClassInterface = CreateClassInterface(
+	 * 	TInputDataVertex<float>(...)
+	 * 	FSubInterface{
+	 * 		"MySub",
+	 * 		TInputVariantVertex<float, int32>(...)
+	 * 	}
+	 * 	TOutDataVertex<FAudioBuffer>(...)
+	 * );
+	 */
+	template<typename ... ArgTypes>
+	UE_EXPERIMENTAL(5.7, "FClassInterface is experimental")
+	FClassInterface CreateClassInterface(ArgTypes&& ... InArgs)
+	{
+		return FClassInterface{VertexPrivate::FClassInterfaceDataBuilder().Build(Forward<ArgTypes>(InArgs)...).GetClassInterfaceData()};
+	}
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	/**
 	 * This struct is used to pass in any arguments required for constructing a single node instance.

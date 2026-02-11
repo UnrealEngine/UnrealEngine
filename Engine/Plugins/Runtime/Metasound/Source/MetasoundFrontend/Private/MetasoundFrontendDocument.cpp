@@ -597,6 +597,45 @@ bool FMetasoundFrontendNodeInterface::Update(const FMetasoundFrontendClassInterf
 		}	
 		bInterfaceUpdated |= true;
 	}
+
+	// If the interface was updated, make sure the node's interface is sorted
+	// the same as the class's interface
+	if (bInterfaceUpdated)
+	{
+		// Sort the input interface
+		check(InClassInterface.Inputs.Num() == Inputs.Num());
+		for (int32 ClassInputIndex = 0; ClassInputIndex < InClassInterface.Inputs.Num(); ClassInputIndex++)
+		{
+			int32 NodeInputIndex = Inputs.IndexOfByPredicate(FFindMatchingVertex{InClassInterface.Inputs[ClassInputIndex]});
+			check(NodeInputIndex != INDEX_NONE); // The matching node inputs should exist by now.
+			if (NodeInputIndex > ClassInputIndex)
+			{
+				Inputs.Swap(NodeInputIndex, ClassInputIndex);
+			}
+			else
+			{
+				// This sort algorithm should never have NodeInputIndex < ClassInputIndex
+				check(NodeInputIndex == ClassInputIndex);
+			}
+		}
+
+		// Sort the output interface
+		check(InClassInterface.Outputs.Num() == Outputs.Num());
+		for (int32 ClassOutputIndex = 0; ClassOutputIndex < InClassInterface.Outputs.Num(); ClassOutputIndex++)
+		{
+			int32 NodeOutputIndex = Outputs.IndexOfByPredicate(FFindMatchingVertex{InClassInterface.Outputs[ClassOutputIndex]});
+			check(NodeOutputIndex != INDEX_NONE); // The matching node inputs should exist by now.
+			if (NodeOutputIndex > ClassOutputIndex)
+			{
+				Outputs.Swap(NodeOutputIndex, ClassOutputIndex);
+			}
+			else
+			{
+				// This sort algorithm should never have NodeOutputIndex < ClassOutputIndex
+				check(NodeOutputIndex == ClassOutputIndex);
+			}
+		}
+	}
 	
 	return bInterfaceUpdated;
 }

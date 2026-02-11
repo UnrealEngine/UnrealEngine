@@ -482,23 +482,6 @@ namespace Metasound
 		};
 	}
 
-	/** Convenience for using a TSortedMap with FVertexName Key type.
-	 *
-	 * This template makes it convenient to create a TSortedMap with an FVertexName 
-	 * while also avoiding compilation errors incurred from using the FName default
-	 * "less than" operator in the TSortedMap implementation. 
-	 *
-	 * - FVertexName is an alias to FName. 
-	 * - TSortedMap<FName, ValueType> fails to compile since the "less than" operator
-	 *   specific implementation needs to be chosen (FastLess vs LexicalLess)
-	 * - Due to the template argument order of TSortedMap this also forces you to
-	 *   choose the allocator. 
-	 * - This is all a bit of an annoyance to do every time we use a TSortedMap 
-	 *   with an FVertexName as the key.
-	 */
-	template<typename ValueType>
-	using TSortedVertexNameMap = TSortedMap<FVertexName, ValueType, FDefaultAllocator, FNameFastLess>;
-
 	/** MetaSound Binding 
 	 *
 	 * MetaSound IOperators read and write to shared data. For example: a TDataWriteReference<float> 
