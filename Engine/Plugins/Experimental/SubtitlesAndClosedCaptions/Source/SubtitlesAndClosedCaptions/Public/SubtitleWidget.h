@@ -45,6 +45,8 @@ public:
 	void StartDisplayingSubtitle(const FSubtitleAssetData& Subtitle);
 	void StopDisplayingSubtitle(const FSubtitleAssetData& Subtitle);
 	void StopDisplayingAllSubtitles();
+
+	UE_API USubtitleWidget(const FObjectInitializer& ObjectInitializer);
 };
 
 #undef UE_API

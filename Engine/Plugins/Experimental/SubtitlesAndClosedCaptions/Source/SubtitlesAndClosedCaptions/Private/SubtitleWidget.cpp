@@ -11,10 +11,6 @@ void USubtitleWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
-	CurrentlyDisplayedSubtitles.Add({ ESubtitleType::Subtitle,			TOptional<FSubtitleAssetData>() });
-	CurrentlyDisplayedSubtitles.Add({ ESubtitleType::AudioDescription,	TOptional<FSubtitleAssetData>() });
-	CurrentlyDisplayedSubtitles.Add({ ESubtitleType::ClosedCaption,		TOptional<FSubtitleAssetData>() });
-
 	StopDisplayingAllSubtitles();
 }
 
@@ -152,4 +148,13 @@ void USubtitleWidget::StopDisplayingAllSubtitles()
 	{
 		DescriptionBorder->SetVisibility(ESlateVisibility::Collapsed);
 	}
+}
+
+USubtitleWidget::USubtitleWidget(const FObjectInitializer& ObjectInitializer)
+	: UUserWidget(ObjectInitializer)
+{
+
+	CurrentlyDisplayedSubtitles.Add({ ESubtitleType::Subtitle,			TOptional<FSubtitleAssetData>() });
+	CurrentlyDisplayedSubtitles.Add({ ESubtitleType::AudioDescription,	TOptional<FSubtitleAssetData>() });
+	CurrentlyDisplayedSubtitles.Add({ ESubtitleType::ClosedCaption,		TOptional<FSubtitleAssetData>() });
 }
