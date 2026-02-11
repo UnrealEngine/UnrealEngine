@@ -141283,50 +141283,6 @@
     <File Name="Engine/Source/ThirdParty/nghttp2/1.64.0/lib/Win64/Release/nghttp2.lib" Hash="5597d3d9a0a5ceb54d2312ebe0324388c5cbced9" />
     <File Name="Engine/Source/ThirdParty/nghttp2/1.64.0/lib/Win64/arm64/Release/nghttp2.lib" Hash="2aa4cf420b75e2b25d0ef4afada649ebf1e2d36b" />
     <File Name="Engine/Source/ThirdParty/nghttp2/1.64.0/nghttp2-1.64.0.tar.gz" Hash="9cf404878fa1564cdb6bf2a04831bcf0b4ca9d3e" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/lib/Mac/libnvcore.dylib" Hash="866a7ca7a8d271a9994134c5ceae45f0325ee886" IsExecutable="true" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/lib/Mac/libnvimage.dylib" Hash="8e35df57dfc4043bba0f28e437661dd930e7738e" IsExecutable="true" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/lib/Mac/libnvmath.dylib" Hash="521f6246d0f36e8f975dc3651c281d95526b811e" IsExecutable="true" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/lib/Mac/libnvtt.dylib" Hash="1a4637266a074dcca4ac058e0dce518fe2c7f1ef" IsExecutable="true" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/lib/Mac/libsquish.a" Hash="3f2c3abb1d07cd4258ee3eea9907bb4a8a0c9e80" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/configure" Hash="9c00dc3a4f61f74e05eef3d661ab3b99084d9c29" IsExecutable="true" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/gnuwin32/bin/jpeg62.dll" Hash="1daf57aaea01d60bdb7c63faf18a419df955e321" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/gnuwin32/bin/libpng12.dll" Hash="897ebb4f465d40575ad8ceecee1477a82fb63d6b" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/gnuwin32/bin/libtiff3.dll" Hash="a27dd167551e19ac15adb035608a3ed6a94c15de" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/gnuwin32/bin/zlib1.dll" Hash="b784599c82bb90d5267fd70aaa42acc0c614b5d2" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/gnuwin32/lib/jpeg.lib" Hash="90137e40809c84111fb63de68b7c4da9d7055e2f" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/gnuwin32/lib/libjpeg.dll.a" Hash="355488931f176c9c9ca6508363439acd816a3d12" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/gnuwin32/lib/libpng.a" Hash="5c5fdfa95874933ac4676c1bf96088e13273e58f" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/gnuwin32/lib/libpng.dll.a" Hash="8ad5d6e3f0a95e2e5d5a4883711916361fac81cd" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/gnuwin32/lib/libpng.lib" Hash="992dd5895b6ef241e7ae068487dfbf50bcc6438e" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/gnuwin32/lib/libpng12.dll.a" Hash="4142f1b5c0287a0f68cb5ffb83a12325caacae28" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/gnuwin32/lib/libtiff.dll.a" Hash="df8e995a4d81ddf1dc904ee388bdb54301e31656" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/gnuwin32/lib/libz.a" Hash="1dfb0a4a5b4168411cdccc4463a87816fb0827ce" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/gnuwin32/lib/libz.dll.a" Hash="113598c7792f4bd15fdc9ccd28980ee4615b70c5" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/gnuwin32/lib/tiff.lib" Hash="1d0e7b97f8c8ac504a6b375fbf497918590a48e2" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/gnuwin32/lib/zlib.lib" Hash="d089800156368cca573ea8529302e1c187aca077" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/project/vc11/nvassemble/nvidia.ico" Hash="33c4e0c1d313691964385523e609c7e3e90977ea" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/project/vc11/nvcompress/nvidia.ico" Hash="33c4e0c1d313691964385523e609c7e3e90977ea" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/project/vc11/nvddsinfo/nvidia.ico" Hash="33c4e0c1d313691964385523e609c7e3e90977ea" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/project/vc11/nvdecompress/nvidia.ico" Hash="33c4e0c1d313691964385523e609c7e3e90977ea" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/project/vc11/nvimgdiff/nvidia.ico" Hash="33c4e0c1d313691964385523e609c7e3e90977ea" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/project/vc11/nvzoom/nvidia.ico" Hash="33c4e0c1d313691964385523e609c7e3e90977ea" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/project/vc12/nvddsinfo/nvidia.ico" Hash="33c4e0c1d313691964385523e609c7e3e90977ea" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/project/vc12/nvdecompress/nvidia.ico" Hash="33c4e0c1d313691964385523e609c7e3e90977ea" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/project/vc12/nvimgdiff/nvidia.ico" Hash="33c4e0c1d313691964385523e609c7e3e90977ea" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/project/vc12/nvzoom/nvidia.ico" Hash="33c4e0c1d313691964385523e609c7e3e90977ea" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/project/vc8/nvassemble/nvidia.ico" Hash="33c4e0c1d313691964385523e609c7e3e90977ea" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/project/vc8/nvcompress/nvidia.ico" Hash="33c4e0c1d313691964385523e609c7e3e90977ea" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/project/vc8/nvddsinfo/nvidia.ico" Hash="33c4e0c1d313691964385523e609c7e3e90977ea" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/project/vc8/nvdecompress/nvidia.ico" Hash="33c4e0c1d313691964385523e609c7e3e90977ea" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/project/vc8/nvimgdiff/nvidia.ico" Hash="33c4e0c1d313691964385523e609c7e3e90977ea" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/project/vc8/nvzoom/nvidia.ico" Hash="33c4e0c1d313691964385523e609c7e3e90977ea" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/src/nvconfig.h.in" Hash="4dc75bf6d2d36ab7a89eeb61ac8a421723f3f76a" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/src/nvtt/cuda/CompressKernel.cu" Hash="b5d5180b52a2730972e96dca0d52f2f3d1a89c63" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/src/nvtt/cuda/ConvolveKernel.cu" Hash="d7659ceed582d6759a3466fcef832f320f1fadd2" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/src/nvtt/squish/Doxyfile" Hash="801d7734ee09703450e8e0fd0e734651c2e4d7d8" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/src/nvtt/squish/config" Hash="b94b97eca5bfa0379d8c1625ed054650c56146c9" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/src/nvtt/squish/squish.xcodeproj/project.pbxproj" Hash="ded3d4445530fe48dadc73a862d7acaab2ecc0f6" />
-    <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.6/src/src/nvtt/tools/configdialog.ui" Hash="7dc8e8cacd848b53586495890661f64f9026b266" />
     <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.8/lib/Linux/x86_64-unknown-linux-gnu/libsquish.a" Hash="6912b30d7678b0895b92fe5c9052a8c91a39ac3b" />
     <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.8/lib/Mac/libsquish.a" Hash="d084a4136ec8cb4ca4073f3882ea80bf92bfe9fa" />
     <File Name="Engine/Source/ThirdParty/nvTextureTools/nvTextureTools-2.0.8/lib/Win64/VS2015/ARM64/nvtt_64.dll" Hash="5f8d56fbd3e3098886091dbd2adf3428f0d306d9" />
@@ -156790,7 +156746,6 @@
     <Blob Hash="1a427c8f8ae716bc810029a3bb0ba0198e524d02" Size="108472" PackHash="80e33ca5a1c890940ab8601e3c46158c0d0ec4dc" PackOffset="1833910" />
     <Blob Hash="1a44c9da5e9869ec2af7e17e8bb146f10b86999e" Size="5528" PackHash="79ad98cc7554513466db3bcf298ab0ee242eeb11" PackOffset="2089769" />
     <Blob Hash="1a4584fd27563c93a14cafc312c4d55610e95e72" Size="1116432" PackHash="b0ab28edb57e0e79daa98c2bc4e4cb97f9ea22f7" PackOffset="129328" />
-    <Blob Hash="1a4637266a074dcca4ac058e0dce518fe2c7f1ef" Size="117560" PackHash="51b6ad3c82fae49315c20eaed4c4194d7e360976" PackOffset="1978318" />
     <Blob Hash="1a48a485b66dcfb4c6d8ca8bdcf3c2b2fabd39d2" Size="7323" PackHash="eb9008b94edcf43877a73a16bcab3a1aa5b5f5dc" PackOffset="322587" />
     <Blob Hash="1a49c2b6217f390faecf7f99c55912913a2914d6" Size="22697" PackHash="2d55853db3cfdb820fe86ff99e90d323e535c4fc" PackOffset="1933361" />
     <Blob Hash="1a4b5278482a62327cddc168fbaeeec63082fffc" Size="630" PackHash="015adc64cfbaecfa357cacd8ba80b70de10c7ed9" PackOffset="1866332" />
@@ -169941,7 +169896,6 @@
     <Blob Hash="3f2a4343dde5d1d137d792292231b0100f9c04c7" Size="26" PackHash="4d949c48d23f1f7e7620e0179e1fd360f2efc6e9" PackOffset="2097106" />
     <Blob Hash="3f2a4394cee2460de139295f2f1589b14132ced5" Size="6950" PackHash="fac1bb7fd59f40bf15c28123d8d3bc17f63eb28a" PackOffset="374990" />
     <Blob Hash="3f2b1197cd7b4c3af84968cc09baa0d6bfa46218" Size="13000" PackHash="ec47a61c9e578fd55eb52d1035235a98b560b026" PackOffset="67876" />
-    <Blob Hash="3f2c3abb1d07cd4258ee3eea9907bb4a8a0c9e80" Size="44568" PackHash="41e565e4270846008a59b55bf1d00682ced8c9d9" PackOffset="1942071" />
     <Blob Hash="3f2d6063b711ce8f268edf22bea2b15cfe4ad210" Size="22528" PackHash="9e296d8f4fd3e55fd321e28d137476e7bcca50f9" PackOffset="1810508" />
     <Blob Hash="3f2d8cb88a15b2ba4f9504a198fd2d6d0595ba10" Size="14046" PackHash="4288d7958cb207e799cd0b420876ba43c4bb2a17" PackOffset="1034476" />
     <Blob Hash="3f2db0a1873c9afc5e653776a9baf6f0c494e6e8" Size="7245" PackHash="fe88a53ce1d03f5b6da72060785e7c4134ac6cd2" PackOffset="1145027" />
@@ -176939,7 +176893,6 @@
     <Blob Hash="521e788ba473db470c4c506d71c232d40b50a12d" Size="2365" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="1496231" />
     <Blob Hash="521e8e142028bd03346457994cef7df82e2ecbac" Size="19216" PackHash="1bb27889d65c0a986c3c97b1b557ce4d0fe81f08" PackOffset="971328" />
     <Blob Hash="521f262920ac78e35f0ea2ea277dbbc4fe2652bf" Size="21186" PackHash="10197ca0655893674a3b7225d8d23458ab4ba443" PackOffset="63684" />
-    <Blob Hash="521f6246d0f36e8f975dc3651c281d95526b811e" Size="32000" PackHash="41e565e4270846008a59b55bf1d00682ced8c9d9" PackOffset="1910071" />
     <Blob Hash="52206f74be0f70cc42ee281d173128854c8b76ae" Size="73205" PackHash="859237a46184cbf820a0da88f1e9979df4783002" PackOffset="1585645" />
     <Blob Hash="5221810ac486cc161899de2f84b9c5fc9cd896d1" Size="71440" PackHash="8f4ce6bce1bf09137e5951f8d1086f2fc0fa6638" PackOffset="48544" />
     <Blob Hash="52218e5b40ca7c3a002098a8f28c0d781dd94557" Size="47039" PackHash="9353113fbf11c15b63afb4856a6bf6c3934dba22" PackOffset="1738834" />
@@ -195701,7 +195654,6 @@
     <Blob Hash="8668b9ae71182c25898306c38e67376f7a7e7904" Size="3930" PackHash="626cd640ca6117aaf135adfa80b206651f478e35" PackOffset="8" />
     <Blob Hash="8668fdbbb79d38b083402a20fc0badca9d6553d1" Size="151552" PackHash="6fe73bfdec9025754ede2c192be243e4bc66c37b" PackOffset="328712" />
     <Blob Hash="8669b60d5010dfac7ca530d527b5068858b10609" Size="6955" PackHash="5c188a8b657a946744061122cbdff0a09a073a20" PackOffset="1454700" />
-    <Blob Hash="866a7ca7a8d271a9994134c5ceae45f0325ee886" Size="34084" PackHash="fa679499c1871c399c41ce9a3ef598dd9388e695" PackOffset="487413" />
     <Blob Hash="866ad03ce328a764af3087972fcba246ab1ccf2c" Size="751" PackHash="cc18833a5606cbf116a61a3b3714c96529d22179" PackOffset="2044065" />
     <Blob Hash="866ba65c03a6df0e563d08362ef6e6125d4579d8" Size="177785" PackHash="4060937658cd08ac0a4c7deb520f198cd4b3c4a0" PackOffset="293471" />
     <Blob Hash="866be7ecdc09bfce676a676bf7b2b6c25866a1ec" Size="28120" PackHash="ecfcf5c51faf444a87af26ca9208047e722ec84c" PackOffset="1710604" />
@@ -198473,7 +198425,6 @@
     <Blob Hash="8e3210eab4884cdf0bffef4d80fe35b0ba67532b" Size="26896" PackHash="0341bb0df43d11f291d662520ffb0a4968f44173" PackOffset="1845400" />
     <Blob Hash="8e3320389299efcb253b48baffc10234e5685778" Size="2866" PackHash="02e5cbee35a51c65406b9f4a4318818398a008d2" PackOffset="1088000" />
     <Blob Hash="8e34388741f0a10cefd38cb6c06c1e0aeaa5ec21" Size="49424" PackHash="e0d991c7ad2f9c9acb18007381ba3bd0d43d9958" PackOffset="1337928" />
-    <Blob Hash="8e35df57dfc4043bba0f28e437661dd930e7738e" Size="130956" PackHash="7b0cf4a10dc57b2cb8344c0bacc355ea792a269b" PackOffset="1965930" />
     <Blob Hash="8e361c38908c62b937e1b186c8bff195df587fab" Size="466736" PackHash="6bf21872f8a6cb4d81f76a95fb5ed89fb95cdedf" PackOffset="469864" />
     <Blob Hash="8e370374c1d0e97943f84b74a91b7ada5ef5bb9e" Size="16144" PackHash="66b655782127f12edf698af41a610ea29397b7eb" PackOffset="1714840" />
     <Blob Hash="8e3712618712cc9c4a2808bd89bcbdc4935efbce" Size="23417" PackHash="b7223ab3401a083c4af9bea4d023ee69efe3a055" PackOffset="1937615" />
@@ -214077,7 +214028,6 @@
     <Blob Hash="b94806295eb1e4acc8ef4b94f54a5a8d3a1d06b0" Size="22320" PackHash="8a7e38cb9b7216b151adb29886fad73e1bfc2ab1" PackOffset="1141896" />
     <Blob Hash="b948b1249064872a29a46551442ee7b13fdf38e0" Size="39340" PackHash="70549619516a231a458b9dbde2e6f5f560c7d75e" PackOffset="318484" />
     <Blob Hash="b94af67b468a5a89f10ca91b346b4c9b0e3e856a" Size="2347256" PackHash="a7db4360fdecdc84be057a8e8abeb47d5c4e8993" PackOffset="8" />
-    <Blob Hash="b94b97eca5bfa0379d8c1625ed054650c56146c9" Size="405" PackHash="55f077d134e80a761c6c9f92073b54e0941e2452" PackOffset="2095281" />
     <Blob Hash="b94b9a239ef58ef2adeb540619e76e8a764e7ac0" Size="264496" PackHash="b0f26d48869d432ae68fe139d9e370996bc87ca0" PackOffset="584009" />
     <Blob Hash="b94c1c5b27b6be7bf44940dc464f9b1fba906203" Size="17720" PackHash="dc99dac9f91e455567f288cf355c841a067d8de3" PackOffset="1867296" />
     <Blob Hash="b94d5e8df5925db6b86fe73341f9de743faf1bc0" Size="11038184" PackHash="86471fcc26b19b4336fe80e4c3b1222df80722ab" PackOffset="8" />
@@ -227842,7 +227792,6 @@
     <Blob Hash="ded07d9bca8523281bc23d76055ddf57b5cc5a4d" Size="298" PackHash="75a0908e1c6d1d53f3a9c1536bb1c1e83d740c8a" PackOffset="370462" />
     <Blob Hash="ded277689d5ce41bb3b581aa1a4d41249ce23fd3" Size="87982" PackHash="7385afdc82b210b791748f8ce5877bc8f44203ae" PackOffset="8" />
     <Blob Hash="ded29ff7f3f645ec91aec824a04ef990e3560482" Size="7762" PackHash="3b2acf18a573189ae22ca52f01fd59c3f1f95dbd" PackOffset="1061376" />
-    <Blob Hash="ded3d4445530fe48dadc73a862d7acaab2ecc0f6" Size="24486" PackHash="e7514c72d31ba8ec7315df29ad4261663567312c" PackOffset="292770" />
     <Blob Hash="ded3e2835ff1560ccaf6d5b864e2e8bb170a7c48" Size="1516" PackHash="7aca32b23ab401eea816ab1346dd0f04e3acce1c" PackOffset="1783465" />
     <Blob Hash="ded4199a8ed34a4f2093f194d32e8bb16d39f9b6" Size="214840" PackHash="0d31ee05c0324612e6ceea5ce067b4d8fccff3d4" PackOffset="1712448" />
     <Blob Hash="ded4688ad3fa0fa3ac97dc950245c1febd78b113" Size="805" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="249434" />
