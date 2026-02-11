@@ -875,7 +875,7 @@ FIoStatus FOnDemandIoStore::GetIsOnDemand(TConstArrayView<FOnDemandIsOnDemandArg
 				const FPackageStoreEntry& PackageStoreEntry,
 				bool bIsOnDemand) 
 			{
-				if (bIsOnDemand)
+				if (bIsOnDemand && (EntryStatus == EPackageStoreEntryStatus::Ok || EntryStatus == EPackageStoreEntryStatus::NotInstalled))
 				{
 					Result.bIsOnDemand = true;
 					return false;
