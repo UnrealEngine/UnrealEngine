@@ -5799,6 +5799,7 @@ FORCEINLINE bool NetworkRemapPath_local(const FWorldContext* Context, FString& S
 {
 	if (bReading)
 	{
+		CA_ASSUME(Context != nullptr);
 		const UWorld* World = Context->World();
 		if (World == nullptr)
 		{
