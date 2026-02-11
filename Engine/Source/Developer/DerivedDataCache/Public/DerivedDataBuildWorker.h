@@ -3,38 +3,59 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/StringFwd.h"
-#include "Containers/Utf8String.h"
 #include "DerivedDataBuildKey.h"
 #include "DerivedDataRequestTypes.h"
 #include "Features/IModularFeature.h"
 #include "IO/IoHash.h"
-#include "Misc/Guid.h"
 #include "Misc/NotNull.h"
 #include "Misc/OptionalFwd.h"
 #include "Serialization/CompactBinary.h"
-#include "Templates/Tuple.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
 #define UE_API DERIVEDDATACACHE_API
 
 class FCompressedBuffer;
+struct FGuid;
 
 template <typename FuncType> class TFunctionRef;
 template <typename FuncType> class TUniqueFunction;
 
 namespace UE::DerivedData { class FBuildAction; }
 namespace UE::DerivedData { class FBuildPolicy; }
-namespace UE::DerivedData { class FBuildWorkerBuilder; }
+namespace UE::DerivedData { class FBuildWorker; }
 namespace UE::DerivedData { class FOptionalBuildInputs; }
 namespace UE::DerivedData { class FOptionalBuildOutput; }
 namespace UE::DerivedData { class IBuild; }
+namespace UE::DerivedData { class IBuildWorkerRegistry; }
 namespace UE::DerivedData { class IBuildWorkerResolver; }
 namespace UE::DerivedData { class IRequestOwner; }
 namespace UE::DerivedData { struct FBuildWorkerActionCompleteParams; }
 namespace UE::DerivedData { struct FBuildWorkerResolvedParams; }
+namespace UE::DerivedData::Private { class FBuildWorkerBuilderInternal; }
+
+namespace UE::DerivedData::Private
+{
+
+class IBuildWorkerBuilderInternal
+{
+public:
+	virtual ~IBuildWorkerBuilderInternal() = default;
+	virtual void SetName(FUtf8StringView Name) = 0;
+	virtual void SetPath(FUtf8StringView Path) = 0;
+	virtual void SetHostPlatform(FUtf8StringView Name) = 0;
+	virtual void SetBuildSystemVersion(const FGuid& Version) = 0;
+	virtual void AddFunction(FUtf8StringView Name, const FGuid& Version) = 0;
+	virtual void AddDirectory(FUtf8StringView Path) = 0;
+	virtual void AddFile(FUtf8StringView Path, const FCompressedBuffer& Data) = 0;
+	virtual void AddExecutable(FUtf8StringView Path, const FCompressedBuffer& Data) = 0;
+	virtual void SetEnvironment(FUtf8StringView Name, FUtf8StringView Value) = 0;
+	virtual FBuildWorker Build(FStringView PackagePath) = 0;
+};
+
+} // UE::DerivedData::Private
 
 namespace UE::DerivedData
 {
@@ -46,10 +67,31 @@ using FOnBuildWorkerResolved = TUniqueFunction<void (FBuildWorkerResolvedParams&
 struct FBuildWorkerKey final
 {
 	FIoHash Hash;
+
+	friend inline bool operator==(const FBuildWorkerKey& A, const FBuildWorkerKey& B)
+	{
+		return A.Hash == B.Hash;
+	}
+
+	friend inline bool operator<(const FBuildWorkerKey& A, const FBuildWorkerKey& B)
+	{
+		return A.Hash < B.Hash;
+	}
+
+	friend inline uint32 GetTypeHash(const FBuildWorkerKey& Key)
+	{
+		return GetTypeHashHelper(Key.Hash);
+	}
+
+	template <typename CharType>
+	friend inline TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Builder, const FBuildWorkerKey& Key)
+	{
+		return Builder << ANSITEXTVIEW("BuildWorker/") << Key.Hash;
+	}
 };
 
 /**
- * A build worker is an immutable reference to a build worker program and its dependencies.
+ * A build worker is a reference to an immutable build worker program and its dependencies.
  *
  * The purpose of a build worker is to capture which build functions a program contains and refer
  * to everything required to execute the program, including files and environment.
@@ -62,131 +104,141 @@ struct FBuildWorkerKey final
 class FBuildWorker final
 {
 public:
-	UE_API FBuildWorkerKey GetKey() const;
-	UE_API FUtf8StringView GetName() const;
-	UE_API FUtf8StringView GetPath() const;
-	UE_API FUtf8StringView GetHostPlatform() const;
-	UE_API FGuid GetBuildSystemVersion() const;
+	[[nodiscard]] inline FBuildWorkerKey GetKey() const
+	{
+		return Key;
+	}
+
+	[[nodiscard]] UE_API FUtf8StringView GetName() const;
+	[[nodiscard]] UE_API FUtf8StringView GetPath() const;
+	[[nodiscard]] UE_API FUtf8StringView GetHostPlatform() const;
+	[[nodiscard]] UE_API FGuid GetBuildSystemVersion() const;
+
 	UE_API void IterateFunctions(TFunctionRef<void (FUtf8StringView Name, const FGuid& Version)> Visitor) const;
+	UE_API void IterateDirectories(TFunctionRef<void (FUtf8StringView Path)> Visitor) const;
 	UE_API void IterateFiles(TFunctionRef<void (FUtf8StringView Path, const FIoHash& RawHash, uint64 RawSize)> Visitor) const;
 	UE_API void IterateExecutables(TFunctionRef<void (FUtf8StringView Path, const FIoHash& RawHash, uint64 RawSize)> Visitor) const;
 	UE_API void IterateEnvironment(TFunctionRef<void (FUtf8StringView Name, FUtf8StringView Value)> Visitor) const;
 
-	/** Resolve files and executables referenced by this worker, by raw hash. */
+	/** Resolves files and executables referenced by this build worker, by raw hash. */
 	UE_API void Resolve(TConstArrayView<FIoHash> RawHashes, IRequestOwner& Owner, FOnBuildWorkerResolved&& OnResolved) const;
 
-	/** Saves the build worker to a compact binary object. */
-	inline const FCbObject& Save(FCbWriter& Writer) const
+	/** Extracts the build worker into a directory, which must be empty. */
+	UE_API bool Extract(FStringView OutputPath) const;
+
+	/** Saves the build worker to a compact binary object, excluding file data. */
+	[[nodiscard]] inline const FCbObject& Save() const
 	{
-		return Worker;
+		return Object;
 	}
+
+	/** Path to the package that this worker was loaded from. Empty when not loaded from a package. */
+	[[nodiscard]] UE_API FStringView GetPackagePath() const;
+
+	/** Loads a build worker from a package created by FBuildWorkerBuilder::Build. */
+	[[nodiscard]] UE_API static TOptional<FBuildWorker> Load(FStringView PackagePath);
 
 	/**
 	 * Loads a build worker from a compact binary object.
 	 *
-	 * @param Key        The key of the worker being loaded. The key is validated during load.
-	 * @param Worker     An object saved from a build worker. Holds a reference and is cloned if not owned.
+	 * @param Object     An object saved from a build worker. Holds a reference and is cloned if not owned.
 	 * @param Resolver   A resolver used to find file data referenced by the build worker.
-	 * @return A valid build worker, or unset on error.
 	 */
-	UE_API static TOptional<FBuildWorker> Load(const FBuildWorkerKey& Key, FCbObject&& Worker, TUniquePtr<IBuildWorkerResolver> Resolver);
+	[[nodiscard]] UE_API static FBuildWorker Load(FCbObject Object, TNotNull<TUniquePtr<IBuildWorkerResolver>> Resolver);
 
-	static constexpr bool bHasIntrusiveUnsetOptionalState = true;
-
-	inline explicit FBuildWorker(FIntrusiveUnsetOptionalState)
-	{
-	}
-
-	inline bool operator==(FIntrusiveUnsetOptionalState) const
-	{
-		return !Resolver;
-	}
+	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
+	using IntrusiveUnsetOptionalStateType = FBuildWorker;
+	[[nodiscard]] inline explicit FBuildWorker(FIntrusiveUnsetOptionalState) {}
+	[[nodiscard]] inline bool operator==(FIntrusiveUnsetOptionalState) const { return !Resolver; }
 
 private:
-	explicit FBuildWorker(const FBuildWorkerKey& Key, FCbObject&& Worker, TUniquePtr<IBuildWorkerResolver> Resolver);
+	FBuildWorker() = default;
 
-	FCbObject Worker;
-	FBuildWorkerKey Key;
+	FCbObject Object;
 	TUniquePtr<IBuildWorkerResolver> Resolver;
-
-	friend FBuildWorkerBuilder;
+	FBuildWorkerKey Key;
 };
 
 /** A builder to construct a build worker. */
-class FBuildWorkerBuilder
+class FBuildWorkerBuilder final
 {
 public:
-	// Destructor is virtual to allow an include-only dependency on this module.
-	virtual ~FBuildWorkerBuilder() = default;
+	[[nodiscard]] UE_API FBuildWorkerBuilder();
 
 	inline void SetName(FUtf8StringView Name)
 	{
-		WorkerName = Name;
+		Builder->SetName(Name);
 	}
 
 	inline void SetPath(FUtf8StringView Path)
 	{
-		WorkerPath = Path;
+		Builder->SetPath(Path);
 	}
 
 	inline void SetHostPlatform(FUtf8StringView Name)
 	{
-		HostPlatform = Name;
+		Builder->SetHostPlatform(Name);
 	}
 
 	inline void SetBuildSystemVersion(const FGuid& Version)
 	{
-		BuildSystemVersion = Version;
+		Builder->SetBuildSystemVersion(Version);
 	}
 
 	inline void AddFunction(FUtf8StringView Name, const FGuid& Version)
 	{
-		Functions.Emplace(Name, Version);
+		Builder->AddFunction(Name, Version);
 	}
 
-	inline void AddFile(FUtf8StringView Path, const FIoHash& RawHash, uint64 RawSize)
+	inline void AddDirectory(FUtf8StringView Path)
 	{
-		Files.Emplace(Path, RawHash, RawSize);
+		Builder->AddDirectory(Path);
 	}
 
-	inline void AddSymbolFile(FUtf8StringView Path, const FIoHash& RawHash, uint64 RawSize)
+	inline void AddFile(FUtf8StringView Path, const FCompressedBuffer& Data)
 	{
-		SymbolFiles.Emplace(Path, RawHash, RawSize);
+		Builder->AddFile(Path, Data);
 	}
 
-	inline void AddExecutable(FUtf8StringView Path, const FIoHash& RawHash, uint64 RawSize)
+	inline void AddExecutable(FUtf8StringView Path, const FCompressedBuffer& Data)
 	{
-		Executables.Emplace(Path, RawHash, RawSize);
+		Builder->AddExecutable(Path, Data);
 	}
 
 	inline void SetEnvironment(FUtf8StringView Name, FUtf8StringView Value)
 	{
-		Environment.Emplace(Name, Value);
+		Builder->SetEnvironment(Name, Value);
 	}
 
-	// Build is virtual to allow an include-only dependency on this module.
-	UE_API virtual FBuildWorker Build(TUniquePtr<IBuildWorkerResolver> Resolver);
+	[[nodiscard]] inline FBuildWorker Build(FStringView PackagePath)
+	{
+		return Builder->Build(PackagePath);
+	}
 
 private:
-	FUtf8String WorkerName;
-	FUtf8String WorkerPath;
-	FUtf8String HostPlatform;
-	FGuid BuildSystemVersion;
-	TArray<TTuple<FUtf8String, FGuid>> Functions;
-	TArray<TTuple<FUtf8String, FIoHash, uint64>> Files;
-	TArray<TTuple<FUtf8String, FIoHash, uint64>> SymbolFiles;
-	TArray<TTuple<FUtf8String, FIoHash, uint64>> Executables;
-	TArray<TTuple<FUtf8String, FUtf8String>> Environment;
+	TUniquePtr<Private::IBuildWorkerBuilderInternal> Builder;
 };
 
+/** Interface to resolve file data for a build worker. */
 class IBuildWorkerResolver
 {
 public:
 	virtual ~IBuildWorkerResolver() = default;
 
+	/**
+	 * Resolve the compressed data for the raw hashes.
+	 *
+	 * @param RawHashes   The raw hashes of the data to resolve.
+	 * @param Owner   Owner provides priority and manages requests when resolving is asynchronous.
+	 * @param OnResolved   Called exactly once when data is resolved. May return partial results if Status is Error.
+	 */
 	virtual void Resolve(TConstArrayView<FIoHash> RawHashes, IRequestOwner& Owner, FOnBuildWorkerResolved&& OnResolved) = 0;
+
+	/** Returns the path to the package that this is resolving from, or empty if not backed by a package. */
+	[[nodiscard]] virtual FStringView GetPackagePath() const = 0;
 };
 
+/** Interface to create and register build workers with the build worker registry. */
 class IBuildWorkerFactory : public IModularFeature
 {
 public:
@@ -194,10 +246,22 @@ public:
 
 	virtual ~IBuildWorkerFactory() = default;
 
-	// Builder is provided to allow an include-only dependency on this module.
-	virtual TOptional<FBuildWorker> Build(FBuildWorkerBuilder& Builder) = 0;
+	/**
+	 * Called by the build system when it is created, or when the factory is registered later.
+	 *
+	 * Async worker creation is allowed and must be finished before AbortCreateWorkers() returns.
+	 */
+	virtual void CreateWorkers(IBuildWorkerRegistry& WorkerRegistry) = 0;
+
+	/**
+	 * Called by the build system when it is about to be destroyed.
+	 *
+	 * Any async worker creation must be completed or aborted before returning from this function.
+	 */
+	virtual void AbortCreateWorkers() = 0;
 };
 
+/** Interface to execute a build action using a build worker. */
 class IBuildWorkerExecutor : public IModularFeature
 {
 public:

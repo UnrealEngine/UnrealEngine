@@ -17,15 +17,11 @@
 #include "DerivedDataBuildOutput.h"
 #include "DerivedDataBuildTypes.h"
 #include "DerivedDataBuildWorker.h"
-#include "DerivedDataRequestOwner.h"
 #include "DerivedDataRequestTypes.h"
 #include "DerivedDataValue.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
-#include "HAL/PlatformFile.h"
-#include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformProcess.h"
-#include "Hash/xxhash.h"
 #include "IO/IoHash.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
@@ -43,8 +39,6 @@
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
-#include "Templates/Function.h"
-#include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Detail/Channel.h"
@@ -295,29 +289,8 @@ public:
 
 	[[nodiscard]] bool ManifestWorker(const FBuildWorker& Worker, FStringBuilderBase& OutPath)
 	{
-		// Calculate the worker hash that uniquely identifies the files of the worker.
-		FXxHash128Builder WorkerHashBuilder;
-		TArray<FIoHash> WorkerFileHashes;
-		TArray<TTuple<FUtf8StringView, bool>> WorkerFileMeta;
-
-		Worker.IterateExecutables([&WorkerHashBuilder, &WorkerFileHashes, &WorkerFileMeta](FUtf8StringView Path, const FIoHash& RawHash, uint64 RawSize)
-		{
-			WorkerHashBuilder.Update(MakeMemoryView(&RawHash, 1));
-			WorkerFileHashes.Emplace(RawHash);
-			WorkerFileMeta.Emplace(Path, true);
-		});
-
-		Worker.IterateFiles([&WorkerHashBuilder, &WorkerFileHashes, &WorkerFileMeta](FUtf8StringView Path, const FIoHash& RawHash, uint64 RawSize)
-		{
-			WorkerHashBuilder.Update(MakeMemoryView(&RawHash, 1));
-			WorkerFileHashes.Emplace(RawHash);
-			WorkerFileMeta.Emplace(Path, false);
-		});
-
-		const FXxHash128 WorkerHash = WorkerHashBuilder.Finalize();
-
 		OutPath.Reset();
-		FPathViews::Append(OutPath, SandboxRoot, TEXTVIEW("Workers"), WorkerHash);
+		FPathViews::Append(OutPath, SandboxRoot, TEXTVIEW("Workers"), Worker.GetKey().Hash);
 
 		// Return if a worker exists with this worker hash.
 		IFileManager& FileManager = IFileManager::Get();
@@ -332,7 +305,7 @@ public:
 		FManifestWorkerState* State;
 		{
 			TUniqueLock Lock(ManifestingWorkersMutex);
-			TUniquePtr<FManifestWorkerState>& StatePtr = ManifestingWorkers.FindOrAdd(WorkerHash);
+			TUniquePtr<FManifestWorkerState>& StatePtr = ManifestingWorkers.FindOrAdd(Worker.GetKey());
 			if (StatePtr)
 			{
 				bWaitForManifest = true;
@@ -349,7 +322,7 @@ public:
 			TUniqueLock Lock(ManifestingWorkersMutex);
 			if (--State->RefCount == 0)
 			{
-				ManifestingWorkers.Remove(WorkerHash);
+				ManifestingWorkers.Remove(Worker.GetKey());
 			}
 		};
 		if (bWaitForManifest)
@@ -360,67 +333,9 @@ public:
 
 		UE_LOGFMT(LogDerivedDataBuildLocalExecutor, Display,
 			"Manifesting build worker {WorkerName} in '{WorkerPath}'...", Worker.GetName(), OutPath);
-
-		// Manifest the worker in a temporary directory.
-		TStringBuilder<256> ScratchPath(InPlace, OutPath, '.', FGuid::NewGuid());
-
-		std::atomic<bool> bOk = true;
-		FRequestOwner BlockingOwner(EPriority::Blocking);
-		Worker.Resolve(WorkerFileHashes, BlockingOwner, [&Worker, &FileManager, &ScratchPath, &WorkerFileMeta, &bOk](FBuildWorkerResolvedParams&& Params)
-		{
-			uint32 MetaIndex = 0;
-			for (const FCompressedBuffer& Buffer : Params.Files)
-			{
-				TStringBuilder<256> FilePath;
-				FPathViews::Append(FilePath, ScratchPath, WorkerFileMeta[MetaIndex].Key);
-				if (TUniquePtr<FArchive> Ar{FileManager.CreateFileWriter(*FilePath, FILEWRITE_Silent)})
-				{
-					for (auto& Segment : Buffer.DecompressToComposite().GetSegments())
-					{
-						Ar->Serialize((void*)Segment.GetData(), Segment.GetSize());
-					}
-				}
-				else
-				{
-					UE_LOGFMT(LogDerivedDataBuildLocalExecutor, Display,
-						"Failed to open '{Path}' for writing for build worker {WorkerName}.",
-						FilePath, Worker.GetName());
-					bOk = false;
-				}
-
-				++MetaIndex;
-			}
-		});
-		BlockingOwner.Wait();
-
-		// Ensure this directory exists because the build worker cannot run correctly without it.
-		{
-			TStringBuilder<256> BinariesPath;
-			FPathViews::Append(BinariesPath, ScratchPath, TEXTVIEW("Engine/Binaries/Win64"));
-			if (!FileManager.MakeDirectory(*BinariesPath, /*bTree*/ true))
-			{
-				UE_LOGFMT(LogDerivedDataBuildLocalExecutor, Display,
-					"Failed to create directory '{Path}' for build worker {WorkerName}.",
-					BinariesPath, Worker.GetName());
-				bOk = false;
-			}
-		}
-
-		// Move the temporary directory to its final location or delete it if there was a race.
-		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-		if (bOk && !PlatformFile.DirectoryExists(*OutPath))
-		{
-			PlatformFile.MoveFile(*OutPath, *ScratchPath);
-		}
-		PlatformFile.DeleteDirectoryRecursively(*ScratchPath);
-		const bool bExists = PlatformFile.DirectoryExists(*OutPath);
-		UE_CLOGFMT(!bExists, LogDerivedDataBuildLocalExecutor, Display,
-			"Failed to rename '{TempPath}' to '{Path}' for build worker {WorkerName}.",
-			ScratchPath, OutPath, Worker.GetName());
-
-		State->bOk = bOk;
+		State->bOk = Worker.Extract(OutPath);
 		State->ReadyEvent.Notify();
-		return bExists;
+		return State->bOk;
 	}
 
 	TConstArrayView<FUtf8StringView> GetHostPlatforms() const final
@@ -442,7 +357,7 @@ private:
 	};
 
 	FString SandboxRoot = FPaths::EngineSavedDir() / TEXT("LocalExec");
-	TMap<FXxHash128, TUniquePtr<FManifestWorkerState>> ManifestingWorkers;
+	TMap<FBuildWorkerKey, TUniquePtr<FManifestWorkerState>> ManifestingWorkers;
 	FMutex ManifestingWorkersMutex;
 };
 
