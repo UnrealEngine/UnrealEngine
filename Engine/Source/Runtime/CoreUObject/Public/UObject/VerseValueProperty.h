@@ -203,6 +203,7 @@ public:
 	COREUOBJECT_API virtual ~FVRestValueProperty();
 	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	COREUOBJECT_API FProperty* GetOrCreateLegacyProperty(Verse::FAllocationContext Context);
+	AUTORTFM_DISABLE void* AllocateAndInitializeLegacyValue(Verse::FAllocationContext Context);
 
 	// Like FProperty::Visit, but not an override because this can easily cause stack overflows on cycles in unsuspecting callers.
 	COREUOBJECT_API void VisitProperties(const FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext&)> InFunc) const;

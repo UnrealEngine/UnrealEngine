@@ -89,6 +89,36 @@ FProperty* FVRestValueProperty::GetOrCreateLegacyProperty(Verse::FAllocationCont
 	return LegacyProperty;
 }
 
+// Construct a default-initialized value of legacy property type, to be deserialized into.
+//
+// When a property has no Verse-level default initializer, it is instead delta serialized
+// against its legacy property type's default value. However, LegacyProperty is "shallow"
+// in the sense that its inner properties may be VRestValues, with the wrong default value
+// for delta serialization.
+// 
+// This function thus initializes these inner properties to *their* legacy properties'
+// default values, to be used if they were left out of an asset by delta serialization.
+void* FVRestValueProperty::AllocateAndInitializeLegacyValue(Verse::FAllocationContext Context)
+{
+	GetOrCreateLegacyProperty(Context);
+	V_DIE_UNLESS(LegacyProperty);
+
+	void* Data = LegacyProperty->AllocateAndInitializeValue();
+	if (FStructProperty* StructProperty = CastField<FStructProperty>(LegacyProperty))
+	{
+		for (TFieldIterator<FVRestValueProperty> It(StructProperty->Struct); It; ++It)
+		{
+			void* InnerData = It->AllocateAndInitializeLegacyValue(Context);
+			Verse::FOpResult Result = Verse::VNativeRef::Get(Context, InnerData, It->LegacyProperty);
+			V_DIE_UNLESS(Result.IsReturn());
+			It->LegacyProperty->DestroyAndFreeValue(InnerData);
+
+			It->GetPropertyValuePtr_InContainer(Data)->Set(Context, Result.Value);
+		}
+	}
+	return Data;
+}
+
 void FVRestValueProperty::PostDuplicate(const FField& InField)
 {
 	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
@@ -295,10 +325,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 	// Note that this type comparison is shallow and does not verify inner types for compatibility
 	if (LegacyProperty && LegacyProperty->CanSerializeFromTypeName(Tag.GetType()))
 	{
-		V_DIE_UNLESS(LegacyProperty->GetElementSize() > 0 && LegacyProperty->GetElementSize() <= 1024);
-
-		void* DeserializedData = FMemory_Alloca_Aligned(LegacyProperty->GetElementSize(), LegacyProperty->GetMinAlignment());
-		LegacyProperty->InitializeValue(DeserializedData);
+		void* DeserializedData = AllocateAndInitializeLegacyValue(Context);
 
 		// Convert the default value back to a legacy value in the destination buffer.
 		// This is required for things like structs that delta serialize against the default.
@@ -327,8 +354,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 			// Serialize the legacy data. If Defaults is provided, convert it in the same way as Data above.
 			if (Defaults)
 			{
-				void* DefaultsData = FMemory_Alloca_Aligned(LegacyProperty->GetElementSize(), LegacyProperty->GetMinAlignment());
-				LegacyProperty->InitializeValue(DefaultsData);
+				void* DefaultsData = AllocateAndInitializeLegacyValue(Context);
 
 				Verse::VRestValue& DefaultRestValue = *GetPropertyValuePtr_InContainer(const_cast<uint8*>(Defaults), Tag.ArrayIndex);
 				if (!DefaultRestValue.IsUninitialized())
@@ -343,12 +369,14 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 					V_DIE_UNLESS(Result.IsReturn());
 				}
 
+				// TODO: Should this call ConvertFromType?
 				LegacyProperty->SerializeItem(Slot, DeserializedData, DefaultsData);
 
-				LegacyProperty->DestroyValue(DefaultsData);
+				LegacyProperty->DestroyAndFreeValue(DefaultsData);
 			}
 			else
 			{
+				// TODO: Should this call ConvertFromType?
 				LegacyProperty->SerializeItem(Slot, DeserializedData, nullptr);
 			}
 		}
@@ -357,7 +385,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 		Verse::FOpResult Result = Verse::VNativeRef::Get(Context, DeserializedData, LegacyProperty);
 
 		// Clean up
-		LegacyProperty->DestroyValue(DeserializedData);
+		LegacyProperty->DestroyAndFreeValue(DeserializedData);
 
 		if (Result.IsError())
 		{
