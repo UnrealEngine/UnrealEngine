@@ -2,7 +2,9 @@
 
 #include "Debugger/StateTreeTraceTypes.h"
 
+
 #include "StateTree.h"
+#include "StateTreeModule.h"
 #include "StateTreeNodeBase.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeTraceTypes)
@@ -299,9 +301,7 @@ FString FStateTreeTraceTaskEvent::ToFullString(const UStateTree& StateTree) cons
 
 FString FStateTreeTraceTaskEvent::GetValueString(const UStateTree& StateTree) const
 {
-	const FConstStructView NodeView = Index.IsValid() ? StateTree.GetNode(Index.Get()) : FConstStructView();
-	const FStateTreeNodeBase* Node = NodeView.GetPtr<const FStateTreeNodeBase>();
-	return FString::Printf(TEXT("%s"), Node != nullptr ? *Node->Name.ToString() : *LexToString(Index.Get()));
+	return IStateTreeModule::Get().GetDebugInfoProvider()->GetNodeDescription(&StateTree, Index).ToString();
 }
 
 FString FStateTreeTraceTaskEvent::GetTypeString(const UStateTree& StateTree) const
@@ -320,9 +320,7 @@ FString FStateTreeTraceEvaluatorEvent::ToFullString(const UStateTree& StateTree)
 
 FString FStateTreeTraceEvaluatorEvent::GetValueString(const UStateTree& StateTree) const
 {
-	const FConstStructView NodeView = Index.IsValid() ? StateTree.GetNode(Index.Get()) : FConstStructView();
-	const FStateTreeNodeBase* Node = NodeView.GetPtr<const FStateTreeNodeBase>();
-	return FString::Printf(TEXT("%s"), Node != nullptr ? *Node->Name.ToString() : *LexToString(Index.Get()));
+	return IStateTreeModule::Get().GetDebugInfoProvider()->GetNodeDescription(&StateTree, Index).ToString();
 }
 
 FString FStateTreeTraceEvaluatorEvent::GetTypeString(const UStateTree& StateTree) const
@@ -341,10 +339,7 @@ FString FStateTreeTraceConditionEvent::ToFullString(const UStateTree& StateTree)
 
 FString FStateTreeTraceConditionEvent::GetValueString(const UStateTree& StateTree) const
 {
-	const FConstStructView NodeView = Index.IsValid() ? StateTree.GetNode(Index.Get()) : FConstStructView();
-	const FStateTreeNodeBase* Node = NodeView.GetPtr<const FStateTreeNodeBase>();
-
-	return FString::Printf(TEXT("%s"), Node != nullptr ? *Node->Name.ToString() : *LexToString(Index.Get()));
+	return IStateTreeModule::Get().GetDebugInfoProvider()->GetNodeDescription(&StateTree, Index).ToString();
 }
 
 FString FStateTreeTraceConditionEvent::GetTypeString(const UStateTree& StateTree) const

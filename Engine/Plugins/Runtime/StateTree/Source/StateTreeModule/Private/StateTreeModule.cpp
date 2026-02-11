@@ -48,6 +48,18 @@ namespace UE::StateTree::Debug::Private
 		bRuntimeValidationInstanceDataGC,
 		TEXT("Test after each GC if nodes were properly GCed.")
 	);
+
+#if WITH_STATETREE_TRACE_DEBUGGER
+	class FStateTreeDebugInfoProvider : public IStateTreeDebugInfoProvider
+	{
+		virtual FText GetNodeDescription(TNotNull<const UStateTree*> StateTree, FStateTreeIndex16 NodeIndex) const override
+		{
+			const FStateTreeNodeBase* Node = StateTree->GetNode(NodeIndex.Get()).GetPtr<FStateTreeNodeBase>();
+			return FText::FromString(FString::Printf(TEXT("%s"), Node ? *Node->Name.ToString() : *("Invalid Node Index: " + LexToString(NodeIndex.Get()))));
+		}
+	};
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+
 } // namespace UE::StateTree::Debug::Private
 #endif //WITH_STATETREE_DEBUG
 
@@ -60,6 +72,22 @@ UE::Trace::FStoreClient* FStateTreeModule::GetStoreClient()
 	}
 	return StoreClient.Get();
 }
+
+TNotNull<const IStateTreeDebugInfoProvider*> FStateTreeModule::GetDebugInfoProvider()
+{
+	if (!DebugInfoProvider)
+	{
+		DebugInfoProvider = MakeShared<UE::StateTree::Debug::Private::FStateTreeDebugInfoProvider>();
+	}
+
+	return DebugInfoProvider.Get();
+}
+
+void FStateTreeModule::SetDebugInfoProvider(TSharedPtr<IStateTreeDebugInfoProvider> InDebugInfoProvider)
+{
+	DebugInfoProvider = InDebugInfoProvider;
+}
+
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 
 FStateTreeModule::FStateTreeModule()
@@ -158,11 +186,14 @@ void FStateTreeModule::ShutdownModule()
 	}
 
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &StateTreeTraceModule);
+
+	DebugInfoProvider = nullptr;
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 
 #if UE_WITH_STATETREE_CRASHREPORTER
 	UE::StateTree::FCrashReporterHandler::Unregister();
 #endif
+
 
 }
 
