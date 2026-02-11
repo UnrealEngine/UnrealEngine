@@ -6169,7 +6169,11 @@ void UEditorTRSGizmo::ModifyScaleDeltaForScaleType(const EGizmoTransformScaleTyp
 
 	// Get the global setting so we don't double-up any calculations, otherwise we can use custom logic for user-overridden percentage based scaling
 	const bool bIsGlobalPercentageBasedScale = GEditor->UsePercentageBasedScaling();
-	const bool bIsPercentageBasedScale = InScaleType == EGizmoTransformScaleType::PercentageBased && bScaleInfoAvailable;
+
+	// When StartObjectScale has at least one axis close to zero, we will not perform percentage based scale
+	const bool bStartsFromZeroedAxis = FMath::IsNearlyZero(StartObjectScale.X) || FMath::IsNearlyZero(StartObjectScale.Y) ||FMath::IsNearlyZero(StartObjectScale.Z);
+
+	const bool bIsPercentageBasedScale = InScaleType == EGizmoTransformScaleType::PercentageBased && bScaleInfoAvailable && !bStartsFromZeroedAxis;
 
 	float AdjustedScaleMultiplier = 1.0f;
 	if (bIsPercentageBasedScale && bIsGlobalPercentageBasedScale)

@@ -108,6 +108,12 @@ void FComponentElementLevelEditorViewportInteractionCustomization::ModifyScale(U
 
 void FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale(const FVector& InOriginalPreDragScale, const EAxisList::Type InDragAxis, const FVector& InCurrentScale, const FVector& InBoxExtent, FVector& InOutScaleDelta, bool bInCheckSmallExtent)
 {
+	// If original scale has a zeroed axis, we apply the scale as-is
+	if (FMath::IsNearlyZero(InOriginalPreDragScale.X) || FMath::IsNearlyZero(InOriginalPreDragScale.Y) || FMath::IsNearlyZero(InOriginalPreDragScale.Z))
+	{
+		return;
+	}
+
 	static const float MIN_ACTOR_BOUNDS_EXTENT = 1.0f;
 
 	/** Convert the active Dragging Axis to per-axis flags */
