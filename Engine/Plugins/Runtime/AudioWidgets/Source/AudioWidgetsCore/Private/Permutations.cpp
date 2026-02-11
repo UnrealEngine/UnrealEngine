@@ -4,7 +4,7 @@
 
 #include "Algo/MaxElement.h"
 
-namespace AudioWidgets::Permutations
+namespace AudioWidgetsCore::Permutations
 {
 	uint64 AnalyzePermutation(TArrayView<uint8> PermutationArray)
 	{
@@ -48,4 +48,4 @@ namespace AudioWidgets::Permutations
 		return PermutationArray;
 	}
 
-} // namespace AudioWidgets::Permutations
+} // namespace AudioWidgetsCore::Permutations

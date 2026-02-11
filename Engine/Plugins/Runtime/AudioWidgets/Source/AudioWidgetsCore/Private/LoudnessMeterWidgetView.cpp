@@ -3,7 +3,7 @@
 #include "LoudnessMeterWidgetView.h"
 
 #include "AudioDefines.h"
-#include "AudioWidgetsStyle.h"
+#include "AudioWidgetsCoreStyle.h"
 #include "AudioMeterWidgetStyle.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -24,7 +24,7 @@
 
 #define LOCTEXT_NAMESPACE "FLoudnessMeterWidgetView"
 
-namespace AudioWidgets
+namespace AudioWidgetsCore
 {
 	namespace LoudnessMeterWidgetView_Private
 	{
@@ -773,7 +773,7 @@ namespace AudioWidgets
 										SubMenu.AddMenuEntry(
 											LOCTEXT("LayoutOptions_LoudnessMetric_ValueColor", "Value Color"),
 											FText(),
-											FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.ColorMixing"),
+											FSlateIcon(FAudioWidgetsCoreStyle::StyleName, "AudioWidgetsCoreStyle.ColorMixing"),
 											FExecuteAction::CreateLambda([
 												ParentWidget = FSlateApplication::Get().GetMenuHostWidget().ToWeakPtr(),
 												Color = LoudnessMetric.Color,
@@ -783,6 +783,7 @@ namespace AudioWidgets
 													FColorPickerArgs PickerArgs(Color.Get(), OnColorChanged);
 													PickerArgs.ParentWidget = ParentWidget.Pin();
 													PickerArgs.bUseAlpha = true;
+													PickerArgs.bIsModal = true;
 													PickerArgs.OnColorPickerWindowClosed = OnColorPickerWindowClosed;
 													OpenColorPicker(PickerArgs);
 												}),
@@ -795,7 +796,7 @@ namespace AudioWidgets
 										SubMenu.AddMenuEntry(
 											LOCTEXT("LayoutOptions_LoudnessMetric_ResetColor", "Reset Color"),
 											FText(),
-											FSlateIcon(FAudioWidgetsStyle::StyleName, "AudioWidgetsStyle.Reset"),
+											FSlateIcon(FAudioWidgetsCoreStyle::StyleName, "AudioWidgetsCoreStyle.Reset"),
 											LoudnessMetric.OnResetColorRequested,
 											NAME_None,
 											EUserInterfaceActionType::Button);
@@ -816,7 +817,7 @@ namespace AudioWidgets
 			FOnGetContent::CreateLambda(MakeOptionsMenu),
 			LOCTEXT("OptionsButtonDisplayName", "Options"),
 			FText(),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings"));
+			FSlateIcon(FAudioWidgetsCoreStyle::StyleName, "AudioWidgetsCoreStyle.Settings"));
 
 		// Ensure collection views have been synchronized at least once before displaying UI:
 		ValuesCollectionView->RefreshVisibleItems();
@@ -914,7 +915,7 @@ namespace AudioWidgets
 											.OnClicked(TimerPanelParams.OnResetButtonClicked)
 											[
 												SNew(SImage)
-													.Image(FAudioWidgetsStyle::Get().GetBrush("AudioWidgetsStyle.Reset"))
+													.Image(FAudioWidgetsCoreStyle::Get().GetBrush("AudioWidgetsCoreStyle.Reset"))
 													.ColorAndOpacity(FSlateColor::UseForeground())
 													.ToolTipText(LOCTEXT("ResetButtonToolTip", "Reset Long Term loudness analysis"))
 											]
@@ -1095,6 +1096,6 @@ namespace AudioWidgets
 		// We use a reversed index so that a given PermutationIndex of zero will result in the permutation (0,1,2,...):
 		return GeneratePermutation(MaxPermutationIndex - PermutationIndex, NumValues);
 	}
-} // namespace AudioWidgets
+} // namespace AudioWidgetsCore
 
 #undef LOCTEXT_NAMESPACE

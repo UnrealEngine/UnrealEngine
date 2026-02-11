@@ -4,7 +4,7 @@
 
 #include "Containers/ArrayView.h"
 
-namespace AudioWidgets::Permutations
+namespace AudioWidgetsCore::Permutations
 {
 	constexpr uint8 MaxFactorial = 20;
 
@@ -43,4 +43,4 @@ namespace AudioWidgets::Permutations
 	 */
 	TArray<uint8> GeneratePermutation(uint64 PermutationID, uint8 NumValues);
 
-} // namespace AudioWidgets::Permutations
+} // namespace AudioWidgetsCore::Permutations

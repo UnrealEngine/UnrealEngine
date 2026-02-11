@@ -7,7 +7,9 @@
 #include "Widgets/SWidget.h"
 #include "Widgets/SWindow.h"
 
-namespace AudioWidgets
+#define UE_API AUDIOWIDGETSCORE_API
+
+namespace AudioWidgetsCore
 {
 	enum class EAudioMeterMetric : uint8
 	{
@@ -17,12 +19,11 @@ namespace AudioWidgets
 
 	/**
 	 * A widget that displays various loudness metrics as numeric values and/or meters.
-	 * Could be moved to AudioWidgetsCore Public once API is stable.
 	 */
 	class FLoudnessMeterWidgetView
 	{
 	public:
-		static FLinearColor GetDefaultMeterColor();
+		UE_API static FLinearColor GetDefaultMeterColor();
 
 		struct FLoudnessMetric
 		{
@@ -81,18 +82,18 @@ namespace AudioWidgets
 			FOnPermutationChanged OnPermutationChanged;
 		};
 
-		FLoudnessMeterWidgetView();
-		~FLoudnessMeterWidgetView();
+		UE_API FLoudnessMeterWidgetView();
+		UE_API ~FLoudnessMeterWidgetView();
 
-		void InitTimerPanel(const FTimerPanelParams& InTimerPanelParams);
-		void InitLoudnessScale(const FLoudnessScaleParams& InLoudnessScaleParams);
-		void InitValuesDisplayOrder(const FDisplayOrderParams& InDisplayOrderParams);
-		void InitMetersDisplayOrder(const FDisplayOrderParams& InDisplayOrderParams);
+		UE_API void InitTimerPanel(const FTimerPanelParams& InTimerPanelParams);
+		UE_API void InitLoudnessScale(const FLoudnessScaleParams& InLoudnessScaleParams);
+		UE_API void InitValuesDisplayOrder(const FDisplayOrderParams& InDisplayOrderParams);
+		UE_API void InitMetersDisplayOrder(const FDisplayOrderParams& InDisplayOrderParams);
 
-		TSharedRef<SWidget> MakeWidget() const;
+		UE_API TSharedRef<SWidget> MakeWidget() const;
 
-		void AddLoudnessMetric(const FLoudnessMetric& LoudnessMetric);
-		void RefreshVisibleLoudnessMetrics();
+		UE_API void AddLoudnessMetric(const FLoudnessMetric& LoudnessMetric);
+		UE_API void RefreshVisibleLoudnessMetrics();
 
 	private:
 		using FLoudnessMetricRef = TSharedRef<const FLoudnessMetric>;
@@ -127,4 +128,6 @@ namespace AudioWidgets
 		FTimerPanelParams TimerPanelParams;
 		FLoudnessScaleParams LoudnessScaleParams;
 	};
-} // namespace AudioWidgets
+} // namespace AudioWidgetsCore
+
+#undef UE_API

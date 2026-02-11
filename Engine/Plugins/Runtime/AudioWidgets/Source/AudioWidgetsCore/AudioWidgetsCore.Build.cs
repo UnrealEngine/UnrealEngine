@@ -20,7 +20,10 @@ public class AudioWidgetsCore : ModuleRules
 		(
 			new string[]
 			{
+				"AppFramework",
+				"AudioMixerCore",
 				"CoreUObject",
+				"InputCore",
 				"Slate",
 				"SlateCore",
 			}

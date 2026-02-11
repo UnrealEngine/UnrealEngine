@@ -5,7 +5,7 @@
 #include "Framework/SlateDelegates.h"
 #include "Widgets/Views/STileView.h"
 
-namespace AudioWidgets
+namespace AudioWidgetsCore
 {
 	/**
 	 * Function to draw a dotted line representing where the current drag drop would place the dragged item.
@@ -301,4 +301,4 @@ namespace AudioWidgets
 
 		TWeakPtr<FDragDropOperation> WeakDragDropOperation; // Will be set when a drag is detected.
 	};
-}
+} // namespace AudioWidgetsCore

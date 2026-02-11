@@ -4,7 +4,7 @@
 
 #include "Styling/StyleColors.h"
 
-namespace AudioWidgets
+namespace AudioWidgetsCore
 {
 	int32 DrawDropIndicator(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, EHorizontalAlignment HorizontalAlignment)
 	{
@@ -42,4 +42,4 @@ namespace AudioWidgets
 
 		return LayerId;
 	}
-}
+} // namespace AudioWidgetsCore

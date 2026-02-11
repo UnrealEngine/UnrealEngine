@@ -59,7 +59,7 @@ namespace AudioWidgets
 		FReply HandleResetButtonClicked();
 
 		/** Creates the meters widget */
-		FLoudnessMeterWidgetView LoudnessMeterWidgetView;
+		AudioWidgetsCore::FLoudnessMeterWidgetView LoudnessMeterWidgetView;
 		
 		/** Loudness analyzer object. */
 		TStrongObjectPtr<ULKFSAnalyzer> LKFSAnalyzer;

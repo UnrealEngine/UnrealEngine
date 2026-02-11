@@ -238,6 +238,8 @@ namespace AudioWidgets
 
 	void FAudioLoudnessMeter::InitLoudnessMeterWidgetView(const FAudioAnalyzerRackUnitConstructParams& Params)
 	{
+		using namespace AudioWidgetsCore;
+
 		// Initializing these callbacks outside of the FAudioLoudnessMeter constructor allows us to use the CreateSP(...) smart pointer variants for attributes/delegates:
 
 		FLoudnessMeterWidgetView::FTimerPanelParams TimerPanelParams
