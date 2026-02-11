@@ -1194,6 +1194,12 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 			ErrorMessages.Append(Error);
 		}
 		V_DIE_UNLESS_MSG(Errors.IsEmpty(), "%s", ErrorMessages.ToString());
+
+		// If a property has attributes, it might have changed replication settings.
+		if (UClass* NativeClass = Cast<UClass>(NativeStruct))
+		{
+			NativeClass->SetUpRuntimeReplicationData();
+		}
 	}
 
 	// Collect all UObjects referenced by FProperties and assemble the GC token stream
