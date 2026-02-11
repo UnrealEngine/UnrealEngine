@@ -22,8 +22,12 @@ class FPresetsToolCommandChange : public FToolCommandChange
 {
 public:
 
-	FPresetsToolCommandChange(TNotNull<UInteractiveToolManager*> InToolManager)
-		: ToolManager{ InToolManager }
+	FPresetsToolCommandChange(TNotNull<UMetaHumanCharacter*> InOldPresetCharacter,
+		TNotNull<UMetaHumanCharacter*> InNewPresetCharacter,
+		TNotNull<UInteractiveToolManager*> InToolManager)
+		: OldPresetCharacter(InOldPresetCharacter)
+		, NewPresetCharacter(InNewPresetCharacter)
+		, ToolManager{ InToolManager }
 	{
 	}
 
@@ -35,22 +39,46 @@ public:
 
 	virtual bool HasExpired(UObject* InObject) const override
 	{
-		return !ToolManager.IsValid();
+		return !ToolManager.IsValid() || !OldPresetCharacter.IsValid() || !NewPresetCharacter.IsValid();
 	}
 
 	void Apply(UObject* InObject) override
 	{
-		// TODO
+		if (NewPresetCharacter.IsValid())
+		{
+			ApplyPresetCharacter(InObject, NewPresetCharacter.Get());
+		}
 	}
 
 	void Revert(UObject* InObject) override
 	{
-		// TODO
+		if (OldPresetCharacter.IsValid())
+		{
+			ApplyPresetCharacter(InObject, OldPresetCharacter.Get());
+		}
 	}
 	//~End FToolCommandChange interface
 
 protected:
+	void ApplyPresetCharacter(UObject* InObject, const TNotNull<UMetaHumanCharacter*> InPresetCharacter) const
+	{
+		UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
 
+		Character->Modify();
+
+		UMetaHumanCharacterEditorSubsystem::Get()->InitializeFromPreset(Character, InPresetCharacter);
+
+		FViewport* Viewport = ToolManager->GetContextQueriesAPI()->GetFocusedViewport();
+		FMetaHumanCharacterViewportClient* MetaHumanCharacterViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
+		if (MetaHumanCharacterViewportClient)
+		{
+			MetaHumanCharacterViewportClient->RescheduleFocus();
+		}
+	}
+
+	// OldPresetCharacter is strong because in our use-case of FPresetsToolCommandChange its passed as transient, and we don't want it to be GC'd
+	TStrongObjectPtr<UMetaHumanCharacter> OldPresetCharacter;
+	TWeakObjectPtr<UMetaHumanCharacter> NewPresetCharacter;
 	TWeakObjectPtr<UInteractiveToolManager> ToolManager;
 };
 
@@ -149,6 +177,11 @@ void UMetaHumanCharacterEditorPresetsTool::OnPropertyModified(UObject* InPropert
 void UMetaHumanCharacterEditorPresetsTool::ApplyPresetCharacter(TNotNull<UMetaHumanCharacter*> InPresetCharacter)
 {
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+
+	// Duplicating the character as it will be used as OldPresetCharacter for undo
+	UMetaHumanCharacter* OldPresetCharacter = DuplicateObject<UMetaHumanCharacter>(static_cast<UMetaHumanCharacter*>(Character), nullptr);
+	TUniquePtr<FPresetsToolCommandChange> CommandChange = MakeUnique<FPresetsToolCommandChange>(OldPresetCharacter, InPresetCharacter, GetToolManager());
+	GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("PresetsToolCommandChangeTransaction", "Apply Preset Character"));
 
 	UMetaHumanCharacterEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
 	Subsystem->InitializeFromPreset(Character, InPresetCharacter);
