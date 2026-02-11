@@ -1519,7 +1519,13 @@ protected:
 	NAVIGATIONSYSTEM_API void CheckToDiscardSubLevelNavData(const UNavigationSystemBase& NavSys);
 	
 	bool IsGeneratingLinks() const;
+	void RegisterGeneratedLinksProxy(FNavLinkGenerationJumpConfig& InOutNavLinkJumpConfig);
+	void UnregisterGeneratedLinksProxy(FNavLinkGenerationJumpConfig& InOutNavLinkJumpConfig);
+
+	UE_DEPRECATED(5.8, "Use the override using an FNavLinkGenerationJumpConfig instead.")
 	void RegisterGeneratedLinksProxy();
+
+	UE_DEPRECATED(5.8, "Use the override using an FNavLinkGenerationJumpConfig instead.")
 	void UnregisterGeneratedLinksProxy();
 
 	/* Create and register links proxy. It's expected to be called on load or when the navmesh is rebuilt. */
