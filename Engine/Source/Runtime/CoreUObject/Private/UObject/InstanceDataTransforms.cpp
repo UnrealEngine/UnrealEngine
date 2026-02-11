@@ -287,7 +287,7 @@ namespace UE::Private
 				FString PropertyName = Segment.Name.ToString();
 				if (!PropertyName.StartsWith(TEXT("__verse_0x")))
 				{
-					PropertyName = Verse::Names::Private::MangleCasedName(PropertyName, PropertyName);
+					PropertyName = ::Verse::Names::Private::MangleCasedName(PropertyName, PropertyName);
 					Segment.Name = FName(PropertyName);
 					bUpdateSegment = true;
 				}
