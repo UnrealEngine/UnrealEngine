@@ -37,6 +37,32 @@ void UDataflowBlueprintLibrary::EvaluateTerminalNodeByName(UDataflow* Dataflow, 
 	}
 }
 
+bool UDataflowBlueprintLibrary::EvaluateDataflow(UDataflow* Dataflow, UObject* AssetToUpdate)
+{
+	if (Dataflow && Dataflow->Dataflow)
+	{
+		using namespace UE::Dataflow;
+		FEngineContext Context(AssetToUpdate);
+		Context.GetOnContextLogMulticast().AddLambda(
+			[](const FContext::FLogMessage& Message)
+			{
+				if (Message.Severity == EMessageSeverity::Error)
+				{
+					FString NodeString(TEXT("None"));
+					if (TSharedPtr<const FDataflowNode> Node = Message.Node.Pin())
+					{
+						NodeString = Node->GetName().ToString();
+					}
+					UE_LOG(LogChaosDataflow, Error, TEXT("EvaluateDataflow : (%s) %s"), *NodeString, *Message.Text.ToString());
+				}
+			});
+		Context.EvaluateGraph<FDataflowDirectEvaluator>(Dataflow, {});
+		return (Context.GetNumErrors() == 0);
+	}
+	UE_LOG(LogChaosDataflow, Error, TEXT("EvaluateDataflow : Invalid Dataflow Asset : %s"), *(Dataflow? Dataflow->GetFName().ToString(): FString(TEXT("null"))));
+	return false;
+}
+
 bool UDataflowBlueprintLibrary::RegenerateAssetFromDataflow(UObject* AssetToRegenerate, bool bRegenerateDependentAssets)
 {
 	if (IDataflowInstanceInterface* DataflowInterface = Cast<IDataflowInstanceInterface>(AssetToRegenerate))

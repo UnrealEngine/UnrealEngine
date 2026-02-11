@@ -14,6 +14,7 @@ namespace UE::Dataflow
 	{
 		DATAFLOWENGINE_API void UpdateAssetFromTerminalNodes(FContext& Context, UObject* Asset, bool bUseAllTerminals);
 		DATAFLOWENGINE_API bool EvaluateGraphInternal(TSharedRef<IDataflowEvaluator> Evaluator, UObject* Owner, FOnPostEvaluationFunction OnPostEvaluation);
+		DATAFLOWENGINE_API bool EvaluateGraphInternal(TSharedRef<IDataflowEvaluator> Evaluator, UDataflow* DataflowObject, UObject* ObjectToUpdate, FOnPostEvaluationFunction OnPostEvaluation);
 	}
 
 	template<class Base = FContextSingle>
@@ -37,6 +38,11 @@ namespace UE::Dataflow
 
 		virtual void Serialize(FArchive& Ar) { Base::Serialize(Ar); }
 
+		/**
+		* Evaluate the dataflow graph attached to the owner of this context and update the owner accordingly
+		* Returns an evaluator that can be used to query the progress of the evaluation 
+		* Note that the evaluator is not kept by this context and needs to be kept by the caller
+		*/
 		template <typename T UE_REQUIRES(std::is_base_of_v<IDataflowEvaluator, T>)>
 		TSharedPtr<IDataflowEvaluator> EvaluateGraph(FOnPostEvaluationFunction OnPostEvaluation)
 		{
@@ -47,6 +53,22 @@ namespace UE::Dataflow
 			}
 			return {};
 			
+		}
+
+		/**
+		* Evaluate an external dataflow graph and update the owner of this context with it 
+		* Returns an evaluator that can be used to query the progress of the evaluation 
+		* Note that the evaluator is not kept by this context and needs to be kept by the caller
+		*/
+		template <typename T UE_REQUIRES(std::is_base_of_v<IDataflowEvaluator, T>)>
+		TSharedPtr<IDataflowEvaluator> EvaluateGraph(UDataflow* DataflowObject, FOnPostEvaluationFunction OnPostEvaluation)
+		{
+			TSharedRef<IDataflowEvaluator> Evaluator = MakeShared<T>(*this);
+			if (Private::EvaluateGraphInternal(Evaluator, DataflowObject, Owner, OnPostEvaluation))
+			{
+				return Evaluator.ToSharedPtr();
+			}
+			return {};
 		}
 	};
 

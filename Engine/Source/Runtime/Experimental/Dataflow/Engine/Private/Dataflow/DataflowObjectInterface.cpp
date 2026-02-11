@@ -26,29 +26,38 @@ namespace UE::Dataflow
 			}
 		}
 
-		bool EvaluateGraphInternal(TSharedRef<IDataflowEvaluator> Evaluator, UObject* Owner, FOnPostEvaluationFunction OnPostEvaluation)
+		bool EvaluateGraphInternal(TSharedRef<IDataflowEvaluator> Evaluator, UDataflow* DataflowObject, UObject* ObjectToUpdate, FOnPostEvaluationFunction OnPostEvaluation)
 		{
-			if (UDataflow* DataflowObject = InstanceUtils::GetDataflowAssetFromObject(Owner))
+			if (DataflowObject)
 			{
 				if (TSharedPtr<FGraph> Graph = DataflowObject->GetDataflow())
 				{
 					if (TSharedPtr<const UE::Dataflow::FCompiledGraph> CompiledGraph = DataflowObject->CompileGraphIfNeeded())
 					{
-						TWeakObjectPtr<UObject> WeakOwner = Owner;
+						TWeakObjectPtr<UObject> WeakObjectToUpdate = ObjectToUpdate;
 
 						FDataflowEvaluatorParameters Params(CompiledGraph.ToSharedRef());
 						Params.OnPostEvaluation = OnPostEvaluation;
-						Params.OnTerminalNodeEvaluated = [WeakOwner](FContext& Context, const FDataflowNode& Node)
+						Params.OnTerminalNodeEvaluated = [WeakObjectToUpdate](FContext& Context, const FDataflowNode& Node)
 							{
-								if (TStrongObjectPtr<UObject> Owner = WeakOwner.Pin())
+								if (TStrongObjectPtr<UObject> ObjectToUpdate = WeakObjectToUpdate.Pin())
 								{
-									UpdateAssetFromNode(Context, Node, Owner.Get());
+									UpdateAssetFromNode(Context, Node, ObjectToUpdate.Get());
 								}
 							};
 						Evaluator->Start(Params);
 						return true;
 					}
 				}
+			}
+			return false;
+		}
+
+		bool EvaluateGraphInternal(TSharedRef<IDataflowEvaluator> Evaluator, UObject* ObjectToUpdate, FOnPostEvaluationFunction OnPostEvaluation)
+		{
+			if (UDataflow* DataflowObject = InstanceUtils::GetDataflowAssetFromObject(ObjectToUpdate))
+			{
+				return EvaluateGraphInternal(Evaluator, DataflowObject, ObjectToUpdate, OnPostEvaluation);
 			}
 			return false;
 		}

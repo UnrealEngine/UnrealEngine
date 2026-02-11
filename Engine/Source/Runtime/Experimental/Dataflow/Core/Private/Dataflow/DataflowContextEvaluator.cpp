@@ -303,6 +303,8 @@ namespace UE::Dataflow
 		bIsCanceled = false;
 		bIsRunning = true;
 
+		UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FDataflowDirectEvaluator::Tick -- START"));
+
 		int32 LastNodeIndex = INDEX_NONE;
 		FGuid NodeId;
 		TSharedRef<const FGraph> DataflowGraph = InParams.CompiledGraph->GetSourceGraph();
@@ -315,16 +317,19 @@ namespace UE::Dataflow
 				{
 					ProgressTracker.SetProgress((float)LastNodeIndex, (float)InParams.CompiledGraph->GetNumNodes(), Node->GetName());
 
-					if (ensure(!Node->EvaluateOnGameThreadOnly()))
+					const double StartEvalTimeMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
+
+					if (Node->EvaluateNode(OwningContext))
 					{
-						if (Node->EvaluateNode(OwningContext))
+						if (Node->IsTerminal() && InParams.OnTerminalNodeEvaluated.IsSet())
 						{
-							if (Node->IsTerminal() && InParams.OnTerminalNodeEvaluated.IsSet())
-							{
-								InParams.OnTerminalNodeEvaluated(OwningContext, *Node);
-							}
+							InParams.OnTerminalNodeEvaluated(OwningContext, *Node);
 						}
 					}
+
+					const double EndEvalTimeMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
+
+					UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FDataflowDirectEvaluator::Tick --     Node [%s] : [%.3f ms]"), *Node->GetName().ToString(), (float)(EndEvalTimeMs - StartEvalTimeMs));
 				}
 			}
 		} while (NodeId.IsValid() && !bIsCanceled);
@@ -336,6 +341,8 @@ namespace UE::Dataflow
 		{
 			InParams.OnPostEvaluation(OwningContext);
 		}
+
+		UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FDataflowDirectEvaluator::Tick -- END"));
 	}
 
 	void FDataflowDirectEvaluator::Cancel()

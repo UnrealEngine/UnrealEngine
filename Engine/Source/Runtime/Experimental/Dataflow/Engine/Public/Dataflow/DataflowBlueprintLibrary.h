@@ -43,6 +43,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Dataflow", meta = (Keywords = "Dataflow graph"))
 	static DATAFLOWENGINE_API void EvaluateTerminalNodeByName(UDataflow* Dataflow, FName TerminalNodeName, UObject* ResultAsset);
 
+	/**s
+	* Evaluate a dataflow for a sepcific asset
+	* This will evaluate all the terminal nodes and generate any dependent asset if necessary 
+	* This is synchronous operation, so large dataflow may block the game thread for a while when calling it 
+	* @param Dataflow Dataflow asset to evaluate
+	* @param AssetToUpdate Asset to update from the Dataflow ( if a terminal exists for this type of asset ) 
+	* @return true if the evaluate executed with no errors
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Dataflow", meta = (Keywords = "Dataflow graph"))
+	static DATAFLOWENGINE_API bool EvaluateDataflow(UDataflow* Dataflow, UObject* AssetToUpdate);
+
 	/**
 	* Regenerate an asset using its corresponding dataflow
 	* @return true if the asset was regenerated
