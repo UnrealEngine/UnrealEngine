@@ -28,8 +28,8 @@
 #define ELECTRA_MEDIAGPUBUFFER_DX12 0
 #endif
 
-#include <vpx/vpx_decoder.h>
-#include <vpx/vp8dx.h>
+#include <vpx_decoder.h>
+#include <vp8dx.h>
 
 /*********************************************************************************************************************/
 
