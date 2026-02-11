@@ -714,8 +714,6 @@ bool FD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, const F
 		<< End_Rendering.FrameCounter(InPresentArgs.FrameCounter);
 #endif // CPUPROFILERTRACE_ENABLED
 
-	TRACE_BOOKMARK(TEXT("Present P:%" UINT64_FMT " F:%" UINT64_FMT), GRHIPresentCounter, InPresentArgs.FrameCounter)
-
 	check(ContextBase.GetParentAdapter() == GetParentAdapter());
 
 	const bool bCustomPresent = IsValidRef(CustomPresent);
