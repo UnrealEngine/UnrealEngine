@@ -41,6 +41,7 @@
 #include "SequencerLog.h"
 #include "SequencerCommonHelpers.h"
 #include "SSequencer.h"
+#include "Filters/ViewModels/FilterEvaluator.h"
 
 FSequencerNodeTree::~FSequencerNodeTree()
 {
@@ -48,7 +49,7 @@ FSequencerNodeTree::~FSequencerNodeTree()
 
 FSequencerNodeTree::FSequencerNodeTree(FSequencer& InSequencer)
 	: Sequencer(InSequencer)
-	, bFilterUpdateRequested(false)
+	, FilterEvaluator(MakeShared<UE::Sequencer::FFilterEvaluator>())
 {
 }
 
@@ -68,24 +69,7 @@ TSharedPtr<UE::Sequencer::FObjectBindingModel> FSequencerNodeTree::FindObjectBin
 
 bool FSequencerNodeTree::UpdateFiltersOnTrackValueChanged()
 {
-	// If filters are already scheduled for update, we can defer until the next update
-	if (bFilterUpdateRequested)
-	{
-		return false;
-	}
-
-	if (Sequencer.GetFilterBar()->ShouldUpdateOnTrackValueChanged())
-	{
-		// UpdateFilters will only run if bFilterUpdateRequested is true
-		bFilterUpdateRequested = true;
-		bool bFiltersUpdated = UpdateFilters();
-
-		// If the filter list was modified, set bFilterUpdateRequested to suppress excessive re-filters between tree update
-		bFilterUpdateRequested = bFiltersUpdated;
-		return bFiltersUpdated;
-	}
-
-	return false;
+	return FilterEvaluator->UpdateFiltersOnTrackValueChanged();
 }
 
 void FSequencerNodeTree::Update()
@@ -107,8 +91,8 @@ void FSequencerNodeTree::Update()
 
 	// Re-filter the tree after updating 
 	// @todo sequencer: Newly added sections may need to be visible even when there is a filter
-	bFilterUpdateRequested = true;
-	UpdateFilters();
+	constexpr bool bForce = true;
+	FilterEvaluator->UpdateFilters(bForce);
 
 	// Sort all nodes
 	const bool bIncludeRootNode = true;
@@ -308,6 +292,16 @@ bool FSequencerNodeTree::IsNodeFiltered(const TSharedPtr<UE::Sequencer::FViewMod
 	return OutlinerItem && !OutlinerItem->IsFilteredOut();
 }
 
+void FSequencerNodeTree::RequestFilterUpdate()
+{
+	FilterEvaluator->RequestFilterUpdate(Sequencer.GetFilterBar());
+}
+
+bool FSequencerNodeTree::NeedsFilterUpdate() const
+{
+	return FilterEvaluator->NeedsFilterUpdate();
+}
+
 TSharedPtr<UE::Sequencer::FSectionModel> FSequencerNodeTree::GetSectionModel(const UMovieSceneSection* Section) const
 {
 	using namespace UE::Sequencer;
@@ -318,31 +312,6 @@ TSharedPtr<UE::Sequencer::FSectionModel> FSequencerNodeTree::GetSectionModel(con
 		return SectionStorage->FindModelForSection(Section);
 	}
 	return nullptr;
-}
-
-bool FSequencerNodeTree::UpdateFilters()
-{
-	using namespace UE::Sequencer;
-
-	if (!bFilterUpdateRequested)
-	{
-		return false;
-	}
-
-	const TSharedPtr<FSequencerFilterBar> FilterBar = Sequencer.GetFilterBar();
-	if (!FilterBar.IsValid())
-	{
-		return false;
-	}
-
-	const FSequencerFilterData PreviousFilterData = FilterBar->GetFilterData();
-	const FSequencerFilterData& FilterData = FilterBar->FilterNodes();
-
-	bFilteringOnNodeGroups = Sequencer.GetFocusedMovieSceneSequence()->GetMovieScene()->GetNodeGroups().HasAnyActiveFilter();
-	bFilterUpdateRequested = false;
-
-	// Return whether the new list of FilteredNodes is different than the previous list
-	return PreviousFilterData != FilterData;
 }
 
 int32 FSequencerNodeTree::GetTotalDisplayNodeCount() const 

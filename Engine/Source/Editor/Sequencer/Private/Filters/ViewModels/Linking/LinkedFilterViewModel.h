@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Filters/ViewModels/ScopedFilterBarUsage.h"
 #include "Filters/ViewModels/Linking/ILinkedFilterViewModel.h"
 #include "Templates/SharedPointer.h"
 
@@ -10,13 +11,16 @@ class FSequencerFilterBar;
 
 namespace UE::Sequencer
 {
+class FFilterEvaluator;
+
 class FLinkedFilterViewModel : public ILinkedFilterViewModel
 {
 public:
 	
 	explicit FLinkedFilterViewModel(
 		const TSharedRef<FSequencerFilterBar>& InSharedFilterBar,
-		const TSharedRef<FSequencerFilterBar>& InInstancedFilterBar
+		const TSharedRef<FSequencerFilterBar>& InInstancedFilterBar,
+		const TSharedRef<FFilterEvaluator> InFilterEvaluator
 		);
 	
 	TSharedRef<FSequencerFilterBar> GetActiveFilterBarImpl() const;
@@ -41,6 +45,11 @@ private:
 	
 	/** The current filter mode. It determines which filter bar instance is used. */
 	ELinkedFilterMode FilterMode = ELinkedFilterMode::Linked;
+	
+	/** Ensures that the active filter is refiltered when a change is requested on it. The active filter is always registered with it. */
+	const TSharedRef<FFilterEvaluator> FilterEvaluator;
+	/** When the active filter bar changes, this is leveraged to orchestrate FFilterEvaluator::IncrementFilterBarUsage and DecrementFilterBarUsage. */
+	FScopedFilterBarUsage ActiveFilterBarUsage;
 	
 	/** Event when the filter mode changes, i.e. the instance returned by GetActiveFilterBar changes. */
 	FSimpleMulticastDelegate OnFilterModeChangedDelegate;

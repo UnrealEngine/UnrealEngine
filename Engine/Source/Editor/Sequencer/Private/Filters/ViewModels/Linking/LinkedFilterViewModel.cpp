@@ -3,15 +3,19 @@
 #include "LinkedFilterViewModel.h"
 
 #include "Filters/SequencerFilterBar.h"
+#include "Filters/ViewModels/FilterEvaluator.h"
 
 namespace UE::Sequencer
 {
 FLinkedFilterViewModel::FLinkedFilterViewModel(
 	const TSharedRef<FSequencerFilterBar>& InSharedFilterBar,
-	const TSharedRef<FSequencerFilterBar>& InInstancedFilterBar
+	const TSharedRef<FSequencerFilterBar>& InInstancedFilterBar,
+	const TSharedRef<FFilterEvaluator> InFilterEvaluator
 	)
 	: LinkedFilterBar(InSharedFilterBar)
 	, InstancedFilterBar(InInstancedFilterBar)
+	, FilterEvaluator(InFilterEvaluator)
+	, ActiveFilterBarUsage(GetActiveFilterBarImpl(), FilterEvaluator)
 {}
 
 TSharedRef<FSequencerFilterBar> FLinkedFilterViewModel::GetActiveFilterBarImpl() const
@@ -20,8 +24,8 @@ TSharedRef<FSequencerFilterBar> FLinkedFilterViewModel::GetActiveFilterBarImpl()
 	switch (FilterMode)
 	{
 	case ELinkedFilterMode::Linked: return LinkedFilterBar;
-	case ELinkedFilterMode::Instanced: [[fallthrough]];
-	default: return InstancedFilterBar;
+	case ELinkedFilterMode::Instanced: return InstancedFilterBar;
+	default: checkNoEntry(); return LinkedFilterBar;
 	}
 }
 
@@ -40,7 +44,9 @@ void FLinkedFilterViewModel::SetFilterMode(ELinkedFilterMode InNewMode)
 	if (InNewMode != FilterMode)
 	{
 		FilterMode = InNewMode;
-		GetActiveFilterBar()->RequestFilterUpdate();
+		
+		const TSharedRef<FSequencerFilterBar> NewActiveFilterBar = GetActiveFilterBarImpl();
+		ActiveFilterBarUsage = FScopedFilterBarUsage(NewActiveFilterBar, FilterEvaluator);
 		OnFilterModeChangedDelegate.Broadcast();
 	}
 }

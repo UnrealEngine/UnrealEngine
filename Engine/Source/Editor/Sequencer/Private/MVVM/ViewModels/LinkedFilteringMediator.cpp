@@ -11,22 +11,16 @@
 
 namespace UE::Sequencer
 {
-FLinkedFilteringMediator::FLinkedFilteringMediator(
-	const TSharedRef<FSequencerNodeTree>& InNodeTree,
-	const TSharedRef<FLinkedFilterViewModel>& InSequencerFilterViewModel
-	)
-	: WeakNodeTree(InNodeTree)
-	, SequencerFilterViewModel(InSequencerFilterViewModel)
+FLinkedFilteringMediator::FLinkedFilteringMediator(const TSharedRef<FLinkedFilterViewModel>& InSequencerFilterViewModel)
+	: SequencerFilterViewModel(InSequencerFilterViewModel)
 {
 	SequencerFilterViewModel->OnFilterModeChanged().AddRaw(this, &FLinkedFilteringMediator::OnFilterModeChanged);
 	
 	const TSharedRef<FSequencerFilterBar> SharedFilterBar = SequencerFilterViewModel->GetLinkedFilterBarImpl();
-	SharedFilterBar->OnRequestUpdate().AddRaw(this, &FLinkedFilteringMediator::OnRequestUpdate_LinkedFilterBar);
 	SharedFilterBar->OnChangeOutlinerExtensionFilterState().AddRaw(this, &FLinkedFilteringMediator::OnFilterStateChanged_LinkedFilterBar);
 	
 	const TSharedRef<FSequencerFilterBar> InstancedFilterBar = SequencerFilterViewModel->GetInstancedFilterBarImpl();
 	InstancedFilterBar->OnChangeOutlinerExtensionFilterState().AddRaw(this, &FLinkedFilteringMediator::OnFilterStateChanged_InstancedFilterBar);
-	InstancedFilterBar->OnRequestUpdate().AddRaw(this, &FLinkedFilteringMediator::OnRequestUpdate_InstancedFilterBar);
 }
 
 FLinkedFilteringMediator::~FLinkedFilteringMediator()
@@ -35,11 +29,9 @@ FLinkedFilteringMediator::~FLinkedFilteringMediator()
 	
 	const TSharedRef<FSequencerFilterBar> SharedFilterBar = SequencerFilterViewModel->GetLinkedFilterBarImpl();
 	SharedFilterBar->OnChangeOutlinerExtensionFilterState().RemoveAll(this);
-	SharedFilterBar->OnRequestUpdate().RemoveAll(this);
 	
 	const TSharedRef<FSequencerFilterBar> InstancedFilterBar = SequencerFilterViewModel->GetInstancedFilterBarImpl();
 	InstancedFilterBar->OnChangeOutlinerExtensionFilterState().RemoveAll(this);
-	InstancedFilterBar->OnRequestUpdate().RemoveAll(this);
 }
 
 void FLinkedFilteringMediator::BindCommands(const TSharedRef<FUICommandList>& InSequencerCommandList) const
@@ -86,15 +78,6 @@ void FLinkedFilteringMediator::OnFilterStateChanged_LinkedFilterBar(
 	}
 }
 
-void FLinkedFilteringMediator::OnRequestUpdate_LinkedFilterBar() const
-{
-	const TSharedPtr<FSequencerNodeTree> NodeTreePin = WeakNodeTree.Pin();
-	if (NodeTreePin && GetFilterMode() == ELinkedFilterMode::Linked)
-	{
-		NodeTreePin->RequestFilterUpdate();
-	}
-}
-
 void FLinkedFilteringMediator::OnFilterStateChanged_InstancedFilterBar(
 	const TViewModelPtr<IOutlinerExtension>& InItem, bool bInIsFilteredOut
 	) const
@@ -102,15 +85,6 @@ void FLinkedFilteringMediator::OnFilterStateChanged_InstancedFilterBar(
 	if (GetFilterMode() == ELinkedFilterMode::Instanced)
 	{
 		InItem->SetFilteredOut(bInIsFilteredOut);
-	}
-}
-
-void FLinkedFilteringMediator::OnRequestUpdate_InstancedFilterBar() const
-{
-	const TSharedPtr<FSequencerNodeTree> NodeTreePin = WeakNodeTree.Pin();
-	if (NodeTreePin && GetFilterMode() == ELinkedFilterMode::Instanced)
-	{
-		NodeTreePin->RequestFilterUpdate();
 	}
 }
 } // namespace UE::Sequencer

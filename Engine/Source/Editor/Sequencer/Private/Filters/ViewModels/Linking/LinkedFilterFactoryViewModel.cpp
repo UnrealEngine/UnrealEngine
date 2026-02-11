@@ -9,16 +9,18 @@ namespace UE::Sequencer
 {
 FLinkedFilterFactoryViewModel::FLinkedFilterFactoryViewModel(
 	FSequencer& InSequencer UE_LIFETIMEBOUND,
-	const TSharedRef<FSequencerFilterBar>& InSharedFilterBar
+	const TSharedRef<FSequencerFilterBar>& InSharedFilterBar,
+	const TSharedRef<FFilterEvaluator> InFilterEvaluator
 	)
 	: Sequencer(InSequencer)
 	, SharedFilterBar(InSharedFilterBar)
+	, FilterEvaluator(InFilterEvaluator)
 {}
 
 TSharedRef<FLinkedFilterViewModel> FLinkedFilterFactoryViewModel::MakeFilteringModelImpl(const FMakeLinkedFilterViewModelArgs& InArgs) const
 {
 	const TSharedRef<FSequencerFilterBar> InstancedFilterBar = MakeShared<FSequencerFilterBar>(Sequencer, InArgs.ConfigSubIdentifier);
-	return MakeShared<FLinkedFilterViewModel>(SharedFilterBar, InstancedFilterBar);
+	return MakeShared<FLinkedFilterViewModel>(SharedFilterBar, InstancedFilterBar, FilterEvaluator);
 }
 
 TSharedRef<ILinkedFilterViewModel> FLinkedFilterFactoryViewModel::MakeFilteringModel(const FMakeLinkedFilterViewModelArgs& InArgs)

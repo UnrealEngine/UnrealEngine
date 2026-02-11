@@ -16,6 +16,11 @@
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MovieSceneSequence.h"
 
+namespace UE::Sequencer
+{
+class FFilterEvaluator;
+}
+
 class FSequencer;
 class FSequencerFilterBar;
 class FSequencerTrackFilterCollection;
@@ -78,15 +83,11 @@ public:
 	 */
 	bool IsNodeFiltered(const TSharedPtr<FViewModel>& Node) const;
 
-	/**
-	 * Schedules an update of all filters
-	 */
-	void RequestFilterUpdate() { bFilterUpdateRequested = true; }
+	/** Schedules an update of the Sequencer outliner filter bar. */
+	void RequestFilterUpdate();
 
-	/**
-	 * @return Whether there is a filter update scheduled
-	 */
-	bool NeedsFilterUpdate() const { return bFilterUpdateRequested; }
+	/** @return Whether any filter bar needs to be filtered. */
+	bool NeedsFilterUpdate() const;
 
 
 	/** Called when the active MovieScene's node group colletion has been modifed */
@@ -160,6 +161,9 @@ public:
 	 * @return The node located at NodePath, or nullptr if not found
 	 */
 	UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension> GetNodeAtPath(const FString& NodePath) const;
+	
+	/** @return  */
+	const TSharedRef<UE::Sequencer::FFilterEvaluator>& GetFilterEvaluator() const { return FilterEvaluator; }
 
 public:
 
@@ -167,16 +171,6 @@ public:
 	 * Finds the section handle relating to the specified section object, or Null if one was not found (perhaps, if it's filtered away)
 	 */
 	TSharedPtr<FSectionModel> GetSectionModel(const UMovieSceneSection* Section) const;
-
-private:
-
-	/**
-	 * Update the list of filters nodes based on current filter settings, if an update is scheduled
-	 * This is called by Update();
-	 * 
-	 * @return Whether the list of filtered nodes changed
-	 */
-	bool UpdateFilters();
 
 public:
 
@@ -190,9 +184,12 @@ private:
 
 	/** Sequencer interface */
 	FSequencer& Sequencer;
+	
+	/** Knows about all filter bars that are dirty and handles evaluating them. */
+	const TSharedRef<UE::Sequencer::FFilterEvaluator> FilterEvaluator;
+	
 	/** A multicast delegate which is called whenever the node tree has been updated. */
 	FOnUpdated OnUpdatedDelegate;
 
-	bool bFilterUpdateRequested;
 	bool bFilteringOnNodeGroups;
 };

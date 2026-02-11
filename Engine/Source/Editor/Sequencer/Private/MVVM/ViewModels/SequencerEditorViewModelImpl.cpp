@@ -39,14 +39,13 @@ void FSequencerEditorViewModelImpl::InitLinkedFiltering()
 	const TCHAR* ConfigId = LinkedConfigSubId;
 	LinkedFilterFactory = MakeShared<FLinkedFilterFactoryViewModel>(
 		*Sequencer,
-		MakeShared<FSequencerFilterBar>(*Sequencer, ConfigId)
+		MakeShared<FSequencerFilterBar>(*Sequencer, ConfigId),
+		Sequencer->GetNodeTree()->GetFilterEvaluator()
 		);
 	
 	SequenceFilterInstanceViewModel = LinkedFilterFactory->MakeFilteringModelImpl(
 		FMakeLinkedFilterViewModelArgs(InstancedConfigSubId)
 		);
-	FilterMediator = MakeShared<FLinkedFilteringMediator>(
-		Sequencer->GetNodeTree(), SequenceFilterInstanceViewModel.ToSharedRef()
-		);
+	FilterMediator = MakeShared<FLinkedFilteringMediator>(SequenceFilterInstanceViewModel.ToSharedRef());
 }
 }
