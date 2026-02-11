@@ -545,7 +545,10 @@ void ReflectionEnvironmentSkyLighting(
 				CombinedScreenAndMaterialAO,
 				DiffuseLighting,
 				SpecularLighting);
-	
+
+			// Diffuse lighting needs pre exposition as GetEnvDiffuseLighting() is not preexposed.
+			DiffuseLighting *= View.PreExposure; 
+
 		#if REFLECTION_SOURCE_TYPE == REFLECTION_SOURCE_LUMEN_STANDALONE
 			{
 				// Pre exposure the sky light specular evaluated from within SubstrateEnvLightingCommon (CompositeReflectionCapturesAndSkylightTWS) when rendering lumen HWRT reflections while diffuse global illumination is "none".
