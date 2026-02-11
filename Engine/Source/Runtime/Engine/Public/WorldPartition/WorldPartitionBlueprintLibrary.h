@@ -22,10 +22,10 @@ struct FActorDesc
 {
 	GENERATED_USTRUCT_BODY()
 
-	FActorDesc();
+	ENGINE_API FActorDesc();
 
 #if WITH_EDITOR
-	FActorDesc(const FWorldPartitionActorDescInstance& InActorDesc);
+	ENGINE_API FActorDesc(const FWorldPartitionActorDescInstance& InActorDesc);
 #endif
 
 	/** The actor GUID of this descriptor. */
