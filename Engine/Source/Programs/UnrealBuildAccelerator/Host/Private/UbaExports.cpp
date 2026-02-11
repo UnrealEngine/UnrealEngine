@@ -1102,6 +1102,10 @@ extern "C"
 		localtime_s(&ti, &rawtime);
 		fullName.Appendf(TC("%02i%02i%02i"), ti.tm_hour, ti.tm_min, ti.tm_sec);
 
+		OwnerInfo ownerInfo = GetOwnerInfo();
+		if (ownerInfo.pid)
+			fullName.Appendf(L"_%s%u", ownerInfo.id, ownerInfo.pid);
+
 		trace->StartWriteAndThread(fullName.data, 256*1024*1024, false, channel);
 		return trace;
 	}

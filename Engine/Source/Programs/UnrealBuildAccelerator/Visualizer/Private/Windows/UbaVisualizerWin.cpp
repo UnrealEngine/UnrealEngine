@@ -528,6 +528,22 @@ namespace uba
 	{
 		if (!m_parentHwnd)
 			Visualizer::PaintEmptyScreen(context);
+		else
+		{
+			StringBuffer<> str[2];
+			if (m_listenChannel.count)
+			{
+				str[0].Appendf(TC("Listening for new sessions on channel '%s'"), m_listenChannel.data);
+				if (!m_config.ShowAllTraces)
+				{
+					OwnerInfo ownerInfo = GetOwnerInfo();
+					if (ownerInfo.pid)
+						str[1].Appendf(TC("Filtering by '_%s%u'"), ownerInfo.id, ownerInfo.pid);
+				}
+			}
+			context.SetFont(m_popupFont);
+			Visualizer::DrawCenteredText(context, str, 2, nullptr);
+		}
 	}
 
 	void VisualizerWin::FinishIncompatible()

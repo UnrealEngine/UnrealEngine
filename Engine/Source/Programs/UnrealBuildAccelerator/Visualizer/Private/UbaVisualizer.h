@@ -223,6 +223,7 @@ namespace uba
 		u32 m_workIndex = ~0u;
 
 		struct DrawTextLogger;
+		void DrawCenteredText(VisualizerBackend::PaintContext& context, const StringBuffer<>* rows, u32 rowCount, BrushHandle backgroundBrush);
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
