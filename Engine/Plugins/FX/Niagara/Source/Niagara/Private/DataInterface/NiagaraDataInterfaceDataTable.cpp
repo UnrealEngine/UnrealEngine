@@ -556,7 +556,6 @@ bool UNiagaraDataInterfaceDataTable::Equals(const UNiagaraDataInterface* Other) 
 		return false;
 	}
 
-	// Note: We intentionally do not include bReadsAnyRow for equality as that's part of PostCompile
 	const UNiagaraDataInterfaceDataTable* OtherTyped = CastChecked<const UNiagaraDataInterfaceDataTable>(Other);
 	return
 		OtherTyped->DataTable == DataTable &&
