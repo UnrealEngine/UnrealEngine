@@ -486,7 +486,9 @@ void FRHITransientHeap::Flush(uint64 AllocatorCycle, FRHITransientMemoryStats& O
 		OutAllocationStats->MemoryRanges.Add(MemoryRange);
 	}
 
-	CommitSizeMax = FMath::Max(CommitSize, CommitSizeMax);
+	// Atomically update the high watermark. CommitSizeMax is read/reset by GarbageCollect on the RHI thread.
+	uint64 CurrentMax = CommitSizeMax.load(std::memory_order_relaxed);
+	while (CommitSize > CurrentMax && !CommitSizeMax.compare_exchange_weak(CurrentMax, CommitSize, std::memory_order_relaxed)) {}
 
 	if (bHasDeallocations)
 	{
@@ -614,8 +616,7 @@ void FRHITransientHeapCache::GarbageCollect()
 	
 	for (FRHITransientHeap* Heap : LiveList)
 	{
-		TotalCommitSize += Initializer.bSupportsVirtualMapping ? Heap->CommitSizeMax : Heap->GetCapacity();
-		Heap->CommitSizeMax = 0;
+		TotalCommitSize += Initializer.bSupportsVirtualMapping ? Heap->CommitSizeMax.exchange(0, std::memory_order_relaxed) : Heap->GetCapacity();
 	}
 
 	TRACE_COUNTER_SET(TransientMemoryRangeCount, LiveList.Num());

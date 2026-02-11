@@ -577,7 +577,7 @@ private:
 
 	uint64 LastUsedGarbageCollectCycle = 0;
 	uint64 CommitSize = 0;
-	uint64 CommitSizeMax = 0;
+	std::atomic<uint64> CommitSizeMax{0};
 	uint32 AlignmentLog2;
 
 	TArray<FRHITransientHeapAllocator::FAliasingOverlap> AliasingOverlaps;
