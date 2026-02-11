@@ -1,4 +1,8 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="System.Text.Json" Version="8.0.6" />
   </ItemGroup>
@@ -6,4 +10,5 @@
   <ItemGroup>
     <ProjectReference Include="..\EpicGames.BuildGraph\EpicGames.BuildGraph.csproj" />
   </ItemGroup>
+
 </Project>
