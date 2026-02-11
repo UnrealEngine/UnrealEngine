@@ -362,9 +362,6 @@ SHADER_DISABLE_WARNINGS
 %{material_attributes_utilities}
 %{material_aggregates_declarations}
 
-/** Custom output declarations */
-%{custom_outputs}
-
 SHADER_POP_WARNINGS_STATE
 
 /** 
