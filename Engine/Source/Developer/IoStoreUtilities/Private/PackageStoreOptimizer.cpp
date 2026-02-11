@@ -1147,13 +1147,16 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	//       It should ultimately be removed, until then freeze the FPackageFileSummary baseline impact on serialized CookedHeaderSize at
 	//       EUnrealEngineObjectUE5Version::OS_SUB_OBJECT_SHADOW_SERIALIZATION.
 	// NOTE: EUnrealEngineObjectUE5Version::IMPORT_TYPE_HIERARCHIES adds two int32 fields to FPackageFileSummary. This increases the total header size by 8 bytes.
+	// NOTE: operator<<(FStructuredArchive::FSlot Slot, FObjectImport& I) added unversioned cooked serialization of I.PackageName, i.e. two int32 fields for every import entry.
 #if WITH_EDITORONLY_DATA
 	constexpr size_t ExpectedPackageFileSummarySize = 360;
 #else
 	constexpr size_t ExpectedPackageFileSummarySize = 344;
 #endif
-	static_assert(sizeof(FPackageFileSummary) == ExpectedPackageFileSummarySize, "Any change to FPackageFileSummary serialization requires adjusting the offset below, transient changes can just update the size in this ssert.");
-	constexpr uint32 CookedHeaderSizeOffsetToMinimizePatchSize = 8;
+	static_assert(sizeof(FPackageFileSummary) == ExpectedPackageFileSummarySize, "Any change to FPackageFileSummary serialization requires adjusting the offset below, transient changes can just update the size in this assert.");
+	constexpr uint32 CookedHeaderSizeForImportTypeHierarchies = 8; // sizeof(ImportTypeHierarchiesCount) + sizeof(ImportTypeHierarchiesOffset) = 8
+	const uint32 CookedHeaderSizeForImportPackageNames = 8 * Package->Imports.Num(); // sizeof(NameIndex) + sizeof(NameNumber) = 8
+	const uint32 CookedHeaderSizeOffsetToMinimizePatchSize = CookedHeaderSizeForImportTypeHierarchies + CookedHeaderSizeForImportPackageNames;
 
 	Package->HeaderBuffer = FIoBuffer(HeaderSize);
 	uint8* HeaderData = Package->HeaderBuffer.Data();

@@ -931,7 +931,7 @@ void FPackageHarvester::ProcessImport(TObjectPtr<UObject> InObjPtr,
 				EIllegalRefReason::ExternalPackage, Package->GetName());
 		}
 	}
-	else
+	else if (!IsFilterEditorOnly())
 	{
 		// operator<<(FStructuredArchive::FSlot Slot, FObjectImport& I) will need to write NAME_None for this empty ExternalPackage pointer
 		HarvestPackageHeaderName(NAME_None);
