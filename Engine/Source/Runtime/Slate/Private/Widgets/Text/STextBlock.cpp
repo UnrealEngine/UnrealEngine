@@ -374,7 +374,7 @@ void STextBlock::SetColorAndOpacity(TAttribute<FSlateColor> InColorAndOpacity)
 	ColorAndOpacity.Assign(*this, MoveTemp(InColorAndOpacity));
 }
 
-void STextBlock::SetTextStyle(const FTextBlockStyle* InTextStyle)
+void STextBlock::SetTextStyle(const FTextBlockStyle* InTextStyle, bool bUpdateTextLayout)
 {
 	if (InTextStyle)
 	{
@@ -384,6 +384,11 @@ void STextBlock::SetTextStyle(const FTextBlockStyle* InTextStyle)
 	{
 		FArguments Defaults;
 		TextStyle = *Defaults._TextStyle;
+	}
+
+	if (bUpdateTextLayout)
+	{
+		bTextLayoutUpdateTextStyle = true;
 	}
 
 	InvalidateText(EInvalidateWidgetReason::Layout);
