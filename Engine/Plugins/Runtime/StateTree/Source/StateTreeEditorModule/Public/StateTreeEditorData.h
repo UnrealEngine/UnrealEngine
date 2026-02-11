@@ -327,20 +327,6 @@ public:
 		EditorBindings.AddFunctionBinding(PropertyFunctionNodeStruct, SourcePathSegments, TargetPath);
 	}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPath instead")
-	void AddPropertyBinding(const FStateTreePropertyPath& SourcePath, const FStateTreePropertyPath& TargetPath)
-	{
-		EditorBindings.AddBinding(SourcePath, TargetPath);
-	}
-
-	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPath instead")
-	void AddPropertyBinding(const UScriptStruct* PropertyFunctionNodeStruct, TConstArrayView<FPropertyBindingPathSegment> SourcePathSegments, const FStateTreePropertyPath& TargetPath)
-	{
-		EditorBindings.AddFunctionBinding(PropertyFunctionNodeStruct, SourcePathSegments, TargetPath);
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	/**
 	 * Adds property binding between two structs.
 	 */
