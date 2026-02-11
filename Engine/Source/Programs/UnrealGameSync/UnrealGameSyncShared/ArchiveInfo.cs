@@ -73,7 +73,7 @@ namespace UnrealGameSync
 
 		public IArchive? TryGetArchiveForChangeNumber(int changeNumber, int maxChangeNumber)
 		{
-			int idx = ChangeNumberToArchive.Keys.AsReadOnlyList().BinarySearch(changeNumber);
+			int idx = ChangeNumberToArchive.Keys.AsReadOnly().BinarySearch(changeNumber);
 			if (idx >= 0)
 			{
 				return ChangeNumberToArchive.Values[idx];
