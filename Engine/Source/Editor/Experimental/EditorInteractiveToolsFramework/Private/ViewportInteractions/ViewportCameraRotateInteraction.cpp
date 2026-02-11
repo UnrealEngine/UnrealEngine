@@ -19,6 +19,12 @@ UViewportCameraRotateInteraction::UViewportCameraRotateInteraction()
 
 	KeyInputBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputDeviceState)
 	{
+		if (FInputDeviceState::IsAltKeyDown(InputDeviceState) || FInputDeviceState::IsCtrlKeyDown(InputDeviceState)
+			|| FInputDeviceState::IsShiftKeyDown(InputDeviceState) || FInputDeviceState::IsCmdKeyDown(InputDeviceState))
+		{
+			return false;
+		}
+
 		bool bResult = true;
 
 		if (InputDeviceState.InputDevice == EInputDevices::Keyboard)
