@@ -582,7 +582,7 @@ namespace HordeServer.VersionControl.Perforce
 							{
 								// We want to make sure a single perforce exception doesn't create batch abandonment for other streams, and records.
 								// We are currently keeping this narrow to PerforceException to prevent too wide a capture, in the event there is something more systemic.
-								_logger.LogWarning(ex, "Skipping CL {Change} for stream {StreamId}: {Message}", describeRecord.Number, streamInfo.StreamConfig.Id, ex.Message);
+								_logger.LogError(ex, "Skipping CL {Change} for stream {StreamId}: {Message}", describeRecord.Number, streamInfo.StreamConfig.Id, ex.Message);
 							}
 						}
 					}
