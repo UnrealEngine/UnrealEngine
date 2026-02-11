@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using UnrealBuildTool;
 
 using static AutomationTool.CommandUtils;
@@ -39,7 +40,7 @@ public static class RemoteWinSupport
 
 	public static bool IsRemoteDevice( string DeviceName, UnrealTargetPlatform Platform )
 	{
-		return GetAllRemoteDeviceNames(Platform).Contains(DeviceName);
+		return GetAllRemoteDeviceNames(Platform).Contains(DeviceName, StringComparer.OrdinalIgnoreCase);
 	}
 	
 	public static List<string> GetAllRemoteDeviceNames(UnrealTargetPlatform Platform)

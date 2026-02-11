@@ -57,7 +57,7 @@ public class Win64Platform : Platform
 		{
 			SteamDeckSupport.Deploy(UnrealTargetPlatform.Win64, Params, SC);
 		}
-		else if (Params.Devices.Count > 0 && GetDevices().FirstOrDefault(x => Params.DeviceNames.Contains(x.Id))?.Type == "RemoteWin")
+		else if (Params.Devices.Count > 0 && GetDevices().FirstOrDefault(x => Params.DeviceNames.Contains(x.Id, StringComparer.OrdinalIgnoreCase))?.Type == "RemoteWin")
 		{
 			RemoteWinSupport.Deploy(PlatformType, Params, SC);
 		}
@@ -69,7 +69,7 @@ public class Win64Platform : Platform
 		{
 			return SteamDeckSupport.RunClient(UnrealTargetPlatform.Win64, ClientRunFlags, ClientApp, ClientCmdLine, Params);
 		}
-		else if (Params.Devices.Count > 0 && GetDevices().FirstOrDefault(x => Params.DeviceNames.Contains(x.Id))?.Type == "RemoteWin")
+		else if (Params.Devices.Count > 0 && GetDevices().FirstOrDefault(x => Params.DeviceNames.Contains(x.Id, StringComparer.OrdinalIgnoreCase))?.Type == "RemoteWin")
 		{
 			return RemoteWinSupport.RunClient(PlatformType, ClientRunFlags, ClientApp, ClientCmdLine, Params);
 		}
