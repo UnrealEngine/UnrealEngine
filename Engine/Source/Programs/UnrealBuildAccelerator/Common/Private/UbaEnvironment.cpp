@@ -161,7 +161,6 @@ namespace uba
 				if (info.NextEntryOffset == 0)
 					break;
 				entryIt += info.NextEntryOffset;
-				return 0;
 			}
 			return totalSize;
 		}
