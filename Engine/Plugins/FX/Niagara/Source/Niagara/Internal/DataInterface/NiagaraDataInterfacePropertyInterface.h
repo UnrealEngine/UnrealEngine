@@ -61,9 +61,7 @@ public:
 		return !InterfaceName.IsNone() && !InterfacePath.IsNone() && !InterfacePackage.IsNone();
 	}
 
-#if WITH_EDITORONLY_DATA
 	NIAGARA_API TArray<FNiagaraVariableBase> FindUsedVariables(UNiagaraSystem* OwningSystem);
-#endif //WITH_EDITORONLY_DATA
 
 public:
 	/** The Class name for the interface */

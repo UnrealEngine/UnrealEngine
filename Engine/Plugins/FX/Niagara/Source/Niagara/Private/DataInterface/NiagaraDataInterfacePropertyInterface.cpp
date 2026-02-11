@@ -661,19 +661,19 @@ void UNiagaraDataInterfacePropertyInterface::DrawDebugHud(FNDIDrawDebugHudContex
 }
 #endif //WITH_NIAGARA_DEBUGGER
 
-#if WITH_EDITORONLY_DATA
 TArray<FNiagaraVariableBase> UNiagaraDataInterfacePropertyInterface::FindUsedVariables(UNiagaraSystem* OwningSystem)
 {
 	using namespace NDIPropertyInterfaceLocal;
 
+	TArray<FNiagaraVariableBase> Variables;
+
+#if WITH_EDITORONLY_DATA
 	INiagaraModule& NiagaraModule = FModuleManager::GetModuleChecked<INiagaraModule>("Niagara");
 	const INiagaraEditorOnlyDataUtilities& EditorOnlyDataUtilities = NiagaraModule.GetEditorOnlyDataUtilities();
 	UNiagaraDataInterface* RuntimeInstanceOfThis =
 		EditorOnlyDataUtilities.IsEditorDataInterfaceInstance(this)
 		? EditorOnlyDataUtilities.GetResolvedRuntimeInstanceForEditorDataInterfaceInstance(*OwningSystem, *this)
 		: this;
-
-	TArray<FNiagaraVariableBase> Variables;
 
 	FNiagaraDataInterfaceUtilities::ForEachVMFunction(
 		RuntimeInstanceOfThis,
@@ -706,9 +706,9 @@ TArray<FNiagaraVariableBase> UNiagaraDataInterfacePropertyInterface::FindUsedVar
 			return true;
 		}
 	);
+#endif
 
 	return Variables;
 }
-#endif //WITH_EDITORONLY_DATA
 
 #undef LOCTEXT_NAMESPACE
