@@ -907,6 +907,7 @@ void UOnlineHotfixManager::TriggerHotfixComplete(EHotfixResult HotfixResult)
 
 	FThreadHeartBeat::Get().InitSettings();
 	FGameThreadHitchHeartBeat::Get().InitSettings();
+	FGenericPlatformMisc::TickHotfixables();
 
 	TriggerOnHotfixCompleteDelegates(HotfixResult);
 	if (HotfixResult == EHotfixResult::Failed)

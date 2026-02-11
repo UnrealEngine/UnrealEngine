@@ -5581,11 +5581,6 @@ void FEngineLoop::Tick()
 		FGameThreadHitchHeartBeat::Get().FrameStart();
 	}
 
-	{
-		SCOPED_NAMED_EVENT(Tick_Hotfixables, SystemColor);
-		FPlatformMisc::TickHotfixables();
-	}
-
 	// Must be called on the game thread outside of any frame breadcrumbs.
 	LatchRenderThreadConfiguration();
 
