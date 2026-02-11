@@ -186,7 +186,6 @@ public:
 	virtual void UpdateCameraCut(UObject* CameraObject, const EMovieSceneCameraCutParams& CameraCutParams) override {}
 	
 	// UObject interface 
-	virtual bool IsDestructionThreadSafe() const override { return false; }
 	UE_API virtual void BeginDestroy() override;
 
 protected:

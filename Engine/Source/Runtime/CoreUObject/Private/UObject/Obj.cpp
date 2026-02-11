@@ -2136,23 +2136,6 @@ void UObject::BuildSubobjectMapping(UObject* OtherObject, TMap<UObject*, UObject
 	};
 }
 
-
-void UObject::CollectDefaultSubobjects( TArray<UObject*>& OutSubobjectArray, bool bIncludeNestedSubobjects/*=false*/ ) const
-{
-		OutSubobjectArray.Empty();
-		GetObjectsWithOuter(this, OutSubobjectArray, bIncludeNestedSubobjects);
-
-		// Remove contained objects that are not subobjects.
-		for (int32 ComponentIndex = 0; ComponentIndex < OutSubobjectArray.Num(); ComponentIndex++)
-		{
-			UObject* PotentialComponent = OutSubobjectArray[ComponentIndex];
-			if (!PotentialComponent->IsDefaultSubobject())
-			{
-				OutSubobjectArray.RemoveAtSwap(ComponentIndex--);
-			}
-		}
-	}
-
 /**
  * FSubobjectReferenceFinder.
  * Helper class used to collect default subobjects of other objects than the referencing object.
@@ -2794,11 +2777,13 @@ FPrimaryAssetId UObject::GetPrimaryAssetId() const
 	return FPrimaryAssetId();
 }
 
+#if !UE_STRIP_DEPRECATED_PROPERTIES 
 bool UObject::IsLocalizedResource() const
 {
 	const UPackage* ObjPackage = GetOutermost();
 	return ObjPackage && FPackageName::IsLocalizedPackage(ObjPackage->GetPathName());
 }
+#endif
 
 bool UObject::IsSafeForRootSet() const
 {

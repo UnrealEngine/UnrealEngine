@@ -448,7 +448,8 @@ void UExportDialogueScriptCommandlet::PopulateDialogueScriptEntry(const UDialogu
 			{
 				if (LocalizedContextMapping.Context == InContext)
 				{
-					return LocalizedContextMapping.SoundWave && LocalizedContextMapping.SoundWave->IsLocalizedResource();
+					const UPackage* ObjPackage = LocalizedContextMapping.SoundWave ? LocalizedContextMapping.SoundWave->GetOutermost() : nullptr;
+                	return ObjPackage && FPackageName::IsLocalizedPackage(ObjPackage->GetPathName());
 				}
 			}
 		}

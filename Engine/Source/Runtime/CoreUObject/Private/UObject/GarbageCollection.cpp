@@ -6522,11 +6522,6 @@ void UObject::AddReferencedObjects(UObject* This, FReferenceCollector& Collector
 #endif
 }
 
-bool UObject::IsDestructionThreadSafe() const
-{
-	return false;
-}
-
 bool UObjectBaseUtility::ThisThreadAtomicallyClearedRFUnreachable()
 {
 	return UE::GC::Private::FGCFlags::ThisThreadAtomicallyClearedRFUnreachable(GUObjectArray.IndexToObject(InternalIndex));

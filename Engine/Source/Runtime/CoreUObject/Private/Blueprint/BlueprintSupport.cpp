@@ -785,6 +785,7 @@ bool FLinkerLoad::RegenerateBlueprintClass(UClass* LoadClass, UObject* ClassDefa
 		FPreloadMembersHelper::PreloadExternalNativeDependencies(ClassDefaultObject);
 
 		{
+#if WITH_EDITOR
 			// RegenerateClass largely performs redundant work since we already preloaded the remaining exports.
 			// However, in some circumstances, a re-preload might occur on an export that doesn't have RF_LoadCompleted set due to a cycle.
 			// This is largely dependent on how the derived Blueprint (eg: Widget BPs, Animation BPs, etc.) decides to handle this.
@@ -794,6 +795,7 @@ bool FLinkerLoad::RegenerateBlueprintClass(UClass* LoadClass, UObject* ClassDefa
 
 			// A regenerated class won't be post-loaded, so we can clear these flags.
 			LoadClass->ClearFlags(RF_NeedPostLoad | RF_NeedPostLoadSubobjects);
+#endif
 		}
 
 		// After regeneration, we can now notify placeholders that it's safe to create instances of our class.
@@ -873,6 +875,7 @@ bool FLinkerLoad::RegenerateBlueprintClass(UClass* LoadClass, UObject* ClassDefa
 		}
 
 		{
+#if WITH_EDITOR
 			ClassSourceObject = GetClassSourceObjectLambda(LoadClass);
 
 			// Preload the blueprint to make sure it has all the data the class needs for regeneration
@@ -886,7 +889,6 @@ bool FLinkerLoad::RegenerateBlueprintClass(UClass* LoadClass, UObject* ClassDefa
 				LoadClass->ClearFlags(RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects);
 			}
 
-#if WITH_EDITOR
 			// Ensure that the class source object is marked standalone so it doesn't get GC'd in the editor.
 			// In particular, this is needed for a BPGC asset in a cooked package.
 			if (LoadClass->bCooked)

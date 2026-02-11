@@ -617,14 +617,6 @@ public:
 	}
 
 	/**
-	* Called during garbage collection to determine if an object can have its destructor called on a worker thread.
-	*
-	* @return	true if this object's destructor is thread safe
-	*/
-	UE_DEPRECATED(5.5, "Multithreaded destruction of UObjects is no longer supported.")
-	COREUOBJECT_API virtual bool IsDestructionThreadSafe() const;
-
-	/**
 	* Called during cooking. Must return all objects that will be Preload()ed when this is serialized at load time. Only used by the EDL.
 	*
 	* @param	OutDeps				all objects that will be preloaded when this is serialized at load time
@@ -928,11 +920,6 @@ public:
 
 #if WITH_EDITOR
 
-	UE_DEPRECATED(5.5, "This function is no longer called. If you require this functionality, please implement ThreadedPostLoadAssetRegistryTagsOverride. " \
-		"Note that this function MUST be safe to call on a background thread. If you have functionality that doesn't meet that requirement, " \
-		"consider using the AssetRegistry's AssetAddedEvent which fires on the game thread.")
-	virtual void PostLoadAssetRegistryTags(const FAssetData& InAssetData, TArray<FAssetRegistryTag>& OutTagsAndValuesToUpdate) const final {}
-
 	/** Contains an AssetData referencing the asset to be processed and an array of tags and values to be updated on that asset */
 	struct FPostLoadAssetRegistryTagsContext
 	{
@@ -1031,7 +1018,11 @@ public:
 	COREUOBJECT_API virtual FPrimaryAssetId GetPrimaryAssetId() const;
 
 	/** Returns true if this object is considered a localized resource. */
+
+#if !UE_STRIP_DEPRECATED_PROPERTIES 
+	UE_DEPRECATED(5.8, "Use FPackageName::IsLocalizedPackage instead")
 	COREUOBJECT_API virtual bool IsLocalizedResource() const;
+#endif
 
 	/** Returns true if this object is safe to add to the root set. */
 	COREUOBJECT_API virtual bool IsSafeForRootSet() const;
@@ -1073,8 +1064,10 @@ public:
 	COREUOBJECT_API virtual bool IsSupportedForNetworking() const;
 
 	/** Returns a list of sub-objects that have stable names for networking */
+#if !UE_STRIP_DEPRECATED_PROPERTIES 
 	UE_DEPRECATED(5.7, "This function is useless now and will be deleted")
 	virtual void GetSubobjectsWithStableNamesForNetworking(TArray<UObject*> &ObjList) {}
+#endif
 
 	/** Called right before receiving a bunch */
 	COREUOBJECT_API virtual void PreNetReceive();
@@ -1274,13 +1267,6 @@ public:
 	 * @param	ObjectMapping	The complete mapping between this object hierarchy and the other object hierarchy.
 	 */
 	COREUOBJECT_API virtual void BuildSubobjectMapping(UObject* OtherObject, TMap<UObject*, UObject*>& ObjectMapping) const;
-
-	/** 
-	 * Gets all subobjects inside this object that return true for IsDefaultSubobject.
-	 * The nested behavior is inconsistent because IsDefaultSubobject does not work reliably for nested subobjects and it is less efficient than GetDefaultSubobjects
-	 */
-	UE_DEPRECATED(5.4, "Call GetDefaultSubobjects for top level subobjects or use ForEachObjectWithOuter with a more precise check")
-	COREUOBJECT_API void CollectDefaultSubobjects( TArray<UObject*>& OutDefaultSubobjects, bool bIncludeNestedSubobjects=false ) const;
 
 	/**
 	 * Checks default sub-object assumptions.
@@ -1562,8 +1548,14 @@ public:
 	 * Called on the target when a class is loaded with ClassGeneratedBy is loaded.  Should regenerate the class if needed, and return the updated class
 	 * @return	Updated instance of the class, if needed, or NULL if no regeneration was necessary
 	 */
-	virtual UClass* RegenerateClass(UClass* ClassToRegenerate, UObject* PreviousCDO) { return NULL; };
-
+#if WITH_EDITOR
+	virtual UClass* RegenerateClass(UClass* ClassToRegenerate, UObject* PreviousCDO) { return nullptr; };
+#else
+#if !UE_STRIP_DEPRECATED_PROPERTIES 
+	UE_DEPRECATED(5.8, "This function is now editor only")
+	virtual UClass* RegenerateClass(UClass* ClassToRegenerate, UObject* PreviousCDO) { return nullptr; };
+#endif
+#endif
 	/** 
 	 * Returns whether this object is contained in or part of a blueprint object
 	 */
@@ -1575,7 +1567,14 @@ public:
 	COREUOBJECT_API void DestroyNonNativeProperties();
 
 	/** Called during subobject creation to mark this component as editor only, which causes it to get stripped in packaged builds */
+#if WITH_EDITORONLY_DATA
 	virtual void MarkAsEditorOnlySubobject() { }
+#else
+#if !UE_STRIP_DEPRECATED_PROPERTIES 
+	UE_DEPRECATED(5.8, "This function is now editor only")
+	virtual void MarkAsEditorOnlySubobject() { }
+#endif
+#endif
 
 	/**
 	 * Abort with a member function call at the top of the callstack, helping to ensure that most platforms will stuff this object's memory into the resulting minidump.
@@ -1809,7 +1808,12 @@ public:
 		NETFIELD_REP_END = -1
 	};
 
-	virtual void ValidateGeneratedRepEnums(const TArray<struct FRepRecord>& ClassReps) const {}	
+#if VALIDATE_CLASS_REPS
+	virtual void ValidateGeneratedRepEnums(const TArray<struct FRepRecord>& ClassReps) const {}
+#elif !UE_STRIP_DEPRECATED_PROPERTIES 
+	UE_DEPRECATED(5.8, "VALIDATE_CLASS_REPS is not defined")
+	virtual void ValidateGeneratedRepEnums(const TArray<struct FRepRecord>& ClassReps) const {}
+#endif
 
 private:
 	
