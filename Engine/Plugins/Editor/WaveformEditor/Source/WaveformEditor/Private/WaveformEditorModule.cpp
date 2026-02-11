@@ -73,20 +73,6 @@ void FWaveformEditorModule::StartupModule()
 				}
 			}
 
-			OnAssetLoadedHandle = FCoreUObjectDelegates::OnAssetLoaded.AddLambda([](TObjectPtr<UObject> Object)
-				{
-					if (Object && Object->IsA<USoundWave>())
-					{
-						TObjectPtr<USoundWave> SoundWave = CastChecked<USoundWave>(Object);
-
-						// if unanalyzed
-						if (SoundWave->LUFS == 0.f && SoundWave->SamplePeakDB == 0.f)
-						{
-							AnalyzeSoundWaveLoudness(Object);
-						}
-					}
-				});
-
 			OnPackageReloadedHandle = FCoreUObjectDelegates::OnPackageReloaded.AddLambda([](EPackageReloadPhase Phase, FPackageReloadedEvent* ReloadedEvent)
 				{
 					if (Phase == EPackageReloadPhase::PostPackageFixup)
@@ -127,7 +113,6 @@ void FWaveformEditorModule::ShutdownModule()
 		}
 	}
 
-	FCoreUObjectDelegates::OnAssetLoaded.Remove(OnAssetLoadedHandle);
 	FCoreUObjectDelegates::OnPackageReloaded.Remove(OnPackageReloadedHandle);
 }
 
