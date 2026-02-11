@@ -283,9 +283,13 @@ void UEditorInteractiveGizmoManager::UpdateActiveEditorGizmos()
 		{
 			DestroyGizmo(Gizmo);
 		}
-		DestroyAllEditorGizmos();
 		
-		bShowEditorGizmos = false;
+		if (bShowEditorGizmos)
+		{
+			DestroyAllEditorGizmos();
+			bShowEditorGizmos = false;
+		}
+		
 		return;
 	}
 	
