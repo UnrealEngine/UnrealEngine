@@ -12,9 +12,11 @@
 #include "Interfaces/ISKMBackedDynaMeshComponentProvider.h"
 #include "Changes/ValueWatcher.h"
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 #include "SkeletalMeshModelingToolsEditorMode.generated.h"
 
+class UViewportInteractionsBehaviorSource;
 class USkeletalMeshGeometrySelectionTransformTweaker;
 class FSkeletalMeshModelingToolsEditorModeToolkit;
 
@@ -282,11 +284,12 @@ private:
 	void PopulateViewportToolbar();
 	void RemoveViewportToolbarExtensions();
 
+	void OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source);
+	void PostBuildViewportInteractions(const UViewportInteractionsBehaviorSource* Source);
+
 	// Used to keep the command objects alive
 	UPROPERTY(NonTransactional)
 	TArray<TObjectPtr<UInteractiveCommand>> ModelingModeCommands;
-
-	FDelegateHandle BuildViewportInteractionsDelegateHandle;
 
 	TValueWatcher<bool> GeometrySelectionStateWatcher;
 

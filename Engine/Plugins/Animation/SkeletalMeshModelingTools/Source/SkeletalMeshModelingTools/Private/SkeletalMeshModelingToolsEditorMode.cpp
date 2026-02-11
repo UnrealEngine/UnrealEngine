@@ -25,7 +25,6 @@
 #include "ViewportInteractions/SKMModelingToolsGeometryHoverInteraction.h"
 #include "ViewportInteractions/SKMModelingToolsGeometrySoftSelectRadiusDrag.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
-#include "ViewportInteractions/ViewportInteractionsUtilities.h"
 #include "ViewportInteractions/ViewportMoveYawInteraction.h"
 #include "ViewportInteractions/ViewportOrbitInteraction.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -391,41 +390,8 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 
 	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext = GetModeManager()->GetInteractiveToolsContext())
 	{
-		ModeManagerInteractiveToolsContext->SetViewportInteractionsEnabled(true);
-
-		BuildViewportInteractionsDelegateHandle = ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().AddLambda([WeakThis = TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode>(this)](UViewportInteractionsBehaviorSource* Source)
-		{
-			UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(Source);
-			Source->AddInteraction<USkeletalMeshModelingToolsClickSelection>();
-
-			// Making sure viewport orbit is prioritized before regular tool drag tools	
-			for (const TObjectPtr<UInputBehavior>& InputBehavior : Source->FindInteraction(UViewportOrbitInteraction::StaticClass())->GetInputBehaviors())
-			{
-				InputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
-			}
-				
-			check(WeakThis.IsValid());
-			USkeletalMeshModelingToolsGeometryFrustumSelection* GeometryFrustumSelection =
-				Source->AddInteraction<USkeletalMeshModelingToolsGeometryFrustumSelection>();
-			GeometryFrustumSelection->BindSelectionManager(WeakThis->SelectionManager);
-
-			USkeletalMeshModelingToolsGeometryClickSelection* GeometryClickSelection =
-				Source->AddInteraction<USkeletalMeshModelingToolsGeometryClickSelection>();
-			GeometryClickSelection->BindSelectionManager(WeakThis->SelectionManager);
-
-			USkeletalMeshModelingToolsGeometryHoverInteraction* GeometryHoverInteraction =
-				Source->AddInteraction<USkeletalMeshModelingToolsGeometryHoverInteraction>();
-			GeometryHoverInteraction->BindSelectionManager(WeakThis->SelectionManager);
-
-			USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction* GeometrySoftSelectDrag =
-				Source->AddInteraction<USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction>();
-			GeometrySoftSelectDrag->BindSelectionManager(WeakThis->SelectionManager);
-				
-				
-			// Since viewport interactions are rebuilt whenever an editor mode is changed (including modes that can coexists like the persona skeleton selection edit mode)
-			// we have to check again to make sure the correct interactions are enabled when that happens
-			WeakThis->ToggleGeometrySelectionViewportInteractions(WeakThis->IsGeometrySelectionActive());
-		});
+		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().AddUObject(this, &USkeletalMeshModelingToolsEditorMode::OnBuildViewportInteractions);
+		ModeManagerInteractiveToolsContext->PostBuildViewportInteractions().AddUObject(this, &USkeletalMeshModelingToolsEditorMode::PostBuildViewportInteractions);
 	}
 
 	
@@ -730,7 +696,8 @@ void USkeletalMeshModelingToolsEditorMode::Exit()
 {
 	if (UModeManagerInteractiveToolsContext* const ModeManagerInteractiveToolsContext = GetModeManager()->GetInteractiveToolsContext())
 	{
-		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().Remove(BuildViewportInteractionsDelegateHandle);
+		ModeManagerInteractiveToolsContext->OnBuildViewportInteractions().RemoveAll(this);
+		ModeManagerInteractiveToolsContext->PostBuildViewportInteractions().RemoveAll(this);
 	}
 	
 	RemoveViewportToolbarExtensions();
@@ -1200,6 +1167,34 @@ void USkeletalMeshModelingToolsEditorMode::PopulateViewportToolbar()
 void USkeletalMeshModelingToolsEditorMode::RemoveViewportToolbarExtensions()
 {
 	UToolMenus::Get()->UnregisterOwnerByName(SkeletalMeshModelingToolsEditorModeLocals::ViewportToolbarExtensionOwnerName);
+}
+
+void USkeletalMeshModelingToolsEditorMode::OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source)
+{
+	Source->AddInteraction<USkeletalMeshModelingToolsClickSelection>();
+	
+	USkeletalMeshModelingToolsGeometryFrustumSelection* GeometryFrustumSelection =
+		Source->AddInteraction<USkeletalMeshModelingToolsGeometryFrustumSelection>();
+	GeometryFrustumSelection->BindSelectionManager(SelectionManager);
+
+	USkeletalMeshModelingToolsGeometryClickSelection* GeometryClickSelection =
+		Source->AddInteraction<USkeletalMeshModelingToolsGeometryClickSelection>();
+	GeometryClickSelection->BindSelectionManager(SelectionManager);
+
+	USkeletalMeshModelingToolsGeometryHoverInteraction* GeometryHoverInteraction =
+		Source->AddInteraction<USkeletalMeshModelingToolsGeometryHoverInteraction>();
+	GeometryHoverInteraction->BindSelectionManager(SelectionManager);
+
+	USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction* GeometrySoftSelectDrag =
+		Source->AddInteraction<USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction>();
+	GeometrySoftSelectDrag->BindSelectionManager(SelectionManager);
+}
+
+void USkeletalMeshModelingToolsEditorMode::PostBuildViewportInteractions(const UViewportInteractionsBehaviorSource* Source)
+{
+	// Since viewport interactions are rebuilt whenever an editor mode is changed (including modes that can coexists like the persona skeleton selection edit mode)
+	// we have to check again to make sure the correct interactions are enabled when that happens
+	ToggleGeometrySelectionViewportInteractions(IsGeometrySelectionActive());
 }
 
 bool USkeletalMeshModelingToolsEditorMode::IsGeometrySelectionActive() const

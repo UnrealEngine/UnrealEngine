@@ -39,6 +39,7 @@
 #include "Toolkits/GlobalEditorCommonCommands.h"
 #include "Toolkits/SStandaloneAssetEditorToolkitHost.h"
 #include "Toolkits/ToolkitManager.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "Widgets/SToolTip.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
@@ -319,6 +320,12 @@ void FAssetEditorToolkit::InitAssetEditor( const EToolkitMode::Type Mode, const 
 	if (EditorModeManager)
 	{
 		EditorModeManager->SetToolkitHost(ToolkitHost.Pin().ToSharedRef());
+		
+		if (UModeManagerInteractiveToolsContext* ToolsContext = EditorModeManager->GetInteractiveToolsContext())
+		{
+			ToolsContext->OnBuildViewportInteractions().AddRaw(this, &FAssetEditorToolkit::OnBuildViewportInteractions);
+			ToolsContext->PostBuildViewportInteractions().AddRaw(this, &FAssetEditorToolkit::PostBuildViewportInteractions);
+		}
 	}
 	
 	PostInitAssetEditor();
@@ -338,6 +345,15 @@ FAssetEditorToolkit::~FAssetEditorToolkit()
 		if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
 		{
 			AssetEditorSubsystem->NotifyEditorClosed(this);
+		}
+	}
+	
+	if (EditorModeManager)
+	{
+		if (UModeManagerInteractiveToolsContext* ToolsContext = EditorModeManager->GetInteractiveToolsContext())
+		{
+			ToolsContext->OnBuildViewportInteractions().RemoveAll(this);
+			ToolsContext->PostBuildViewportInteractions().RemoveAll(this);
 		}
 	}
 

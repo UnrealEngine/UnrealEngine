@@ -424,17 +424,27 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.8, "Use OnBuildViewportInteractions instead.")
 	FViewportInteractionsRegisterStateChanged OnRegisterViewportInteractionsDelegate;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS	
 	UE_EXPERIMENTAL(5.8, "Viewport interactions are experimental")
 	DECLARE_MULTICAST_DELEGATE_OneParam(FViewportInteractionsSourceMessage, UViewportInteractionsBehaviorSource*)
+	
+	UE_EXPERIMENTAL(5.8, "Viewport interactions are experimental")
+	DECLARE_MULTICAST_DELEGATE_OneParam(FViewportInteractionsSourceConstMessage, const UViewportInteractionsBehaviorSource*)
 	
 	UE_EXPERIMENTAL(5.8, "Viewport interactions are experimental")
 	/**
 	 * Called when viewport interactions are built. Add any custom interactions to the behavior source that is passed in via the event.
 	 * Interactions are automatically removed when editor modes change.
 	 */
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	FViewportInteractionsSourceMessage& OnBuildViewportInteractions() { return OnBuildViewportInteractionsEvent; }
+
+
+	UE_EXPERIMENTAL(5.8, "Viewport interactions are experimental")
+	/**
+	 * Called after viewport interactions are built. Can be used to apply any post-processing of behaviors after all behaviors are present.
+	 */
+	FViewportInteractionsSourceConstMessage& PostBuildViewportInteractions() { return PostBuildViewportInteractionsEvent; }
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 protected:
@@ -489,6 +499,9 @@ protected:
 	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UE_EXPERIMENTAL(5.8, "Viewport interactions are experimental")
 	FViewportInteractionsSourceMessage OnBuildViewportInteractionsEvent;
+	
+	UE_EXPERIMENTAL(5.8, "Viewport interactions are experimental")
+	FViewportInteractionsSourceConstMessage PostBuildViewportInteractionsEvent;
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	bool bUsesViewportInteractions = false;

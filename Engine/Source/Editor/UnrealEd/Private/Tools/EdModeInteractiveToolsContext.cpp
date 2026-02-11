@@ -1576,6 +1576,7 @@ void UModeManagerInteractiveToolsContext::RegisterViewportInteractions()
 	OnGetUnsupportedInteractions().Broadcast(UnsupportedInteractions);
 	ViewportInteractionsBehaviorSource->SetUnsupportedViewportInteractions(UnsupportedInteractions);
 	OnBuildViewportInteractions().Broadcast(ViewportInteractionsBehaviorSource);
+	PostBuildViewportInteractions().Broadcast(ViewportInteractionsBehaviorSource);
 
 	ViewportInteractionsBehaviorSource->RegisterBehaviorSources();
 }

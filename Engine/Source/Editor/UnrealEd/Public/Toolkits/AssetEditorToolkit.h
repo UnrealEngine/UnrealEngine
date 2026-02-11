@@ -26,6 +26,7 @@ class SBorder;
 class SStandaloneAssetEditorToolkitHost;
 class FWorkspaceItem;
 class UToolMenu;
+class UViewportInteractionsBehaviorSource;
 
 namespace UE::Editor::Toolbars
 {
@@ -483,6 +484,12 @@ protected:
 	 * If it's not overridden or NAME_None is returned, the default id will be used.
 	 */
 	virtual FName GetOverrideTabId() const { return NAME_None; }
+	
+	UE_EXPERIMENTAL(5.8, "Viewport Interactions are Experimental")
+	virtual void OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source) {};
+	
+	UE_EXPERIMENTAL(5.8, "Viewport Interactions are Experimental")
+	virtual void PostBuildViewportInteractions(const UViewportInteractionsBehaviorSource* Source) {};
 
 private:
 	// Callback for persisting the Asset Editor's layout.

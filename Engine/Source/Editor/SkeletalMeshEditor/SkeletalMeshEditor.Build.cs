@@ -22,6 +22,7 @@ public class SkeletalMeshEditor : ModuleRules
 				"Slate",
 				"SlateCore",
 				"EditorFramework",
+				"EditorInteractiveToolsFramework",
                 "UnrealEd",
                 "SkeletonEditor",
                 "Kismet",
