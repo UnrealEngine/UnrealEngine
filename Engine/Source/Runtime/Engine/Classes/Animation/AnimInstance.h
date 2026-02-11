@@ -406,7 +406,7 @@ class UAnimInstance : public UObject
 
 private:
 	// Should UpdateAnimation be called
-	uint8 bUpdateAnimationEnabled;
+	uint8 bUpdateAnimationEnabled : 1;
 
 	/** True when Montages are being ticked, and Montage Events should be queued. 
 	 * When Montage are being ticked, we queue AnimNotifies and Events. We trigger notifies first, then Montage events. */
