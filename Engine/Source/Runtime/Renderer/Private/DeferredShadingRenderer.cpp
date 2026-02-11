@@ -3357,7 +3357,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					GraphBuilder,
 					MegaLightsContext,
 					SceneTextures,
-					NaniteShadingMask,
 					LightingChannelsTexture);
 			}
 

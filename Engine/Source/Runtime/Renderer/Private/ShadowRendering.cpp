@@ -682,18 +682,6 @@ bool FProjectedShadowInfo::UseShadowStencilCulling(const FViewInfo& View) const
 
 	ensureMsgf(DependentView == nullptr || DependentView == &View, TEXT("Shadow projection rendered to unexpected view. Need to check assumptions in UseShadowStencilCulling(...)"));
 
-	if (MegaLights::IsEnabled(*View.Family))
-	{
-		FString LightNameWithLevel;
-		FSceneRenderer::GetLightNameForDrawEvent(GetLightSceneInfo().Proxy, LightNameWithLevel);
-
-		GEngine->AddOnScreenDebugMessage(uint64(GetLightSceneInfo().Proxy), 1.f, FColor::Yellow,
-			*FString::Printf(TEXT("r.Shadow.StencilCulling is not compatible with MegaLights. Modify '%s' to use MegaLights, enable VSM or disable r.Shadow.StencilCulling."),
-				*LightNameWithLevel));
-
-		return false;
-	}
-
 	return true;
 }
 

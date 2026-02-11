@@ -3756,10 +3756,11 @@ FRDGTextureRef FDeferredShadingSceneRenderer::CopyStencilToLightingChannelTextur
 {
 	bool bNeedToCopyStencilToTexture = false;
 
-	for (int32 ViewIndex = 0, ViewCount = Views.Num(); ViewIndex < ViewCount; ++ViewIndex)
+	for (const FViewInfo& View : Views)
 	{
-		if (Views[ViewIndex].bUsesLightingChannels
-			|| (GetViewPipelineState(Views[ViewIndex]).DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && Lumen::IsUsingDistanceFieldRepresentationBit(Views[ViewIndex])))
+		if (View.bUsesLightingChannels
+			|| (GetViewPipelineState(View).DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && Lumen::IsUsingDistanceFieldRepresentationBit(View))
+			|| (MegaLights::IsEnabled(*View.Family) && MegaLights::IsUsingRayTracingRepresentationBit()))
 		{
 			bNeedToCopyStencilToTexture = true;
 		}

@@ -702,7 +702,6 @@ private:
 		FRDGBuilder& GraphBuilder,
 		const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
 		const FSceneTextures& SceneTextures,
-		const TArrayView<FRDGTextureRef> NaniteShadingMasks,
 		FRDGTextureRef LightingChannelsTexture);
 
 	FSSDSignalTextures RenderLumenFinalGather(

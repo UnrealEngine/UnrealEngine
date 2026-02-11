@@ -1743,6 +1743,13 @@ void FMegaLightsViewContext::SetupStageTwo(
 	MegaLightsParameters.HairStrands = HairStrands::BindHairStrandsViewUniformParameters(View);
 	MegaLightsParameters.LightingChannelParameters = GetSceneLightingChannelParameters(GraphBuilder, View, LightingChannelsTexture);
 
+	if (LightingChannelsTexture)
+	{
+		// GetSceneLightingChannelParameters(...) only binds LightingChannelsTexture if lighting channels are enabled for the view
+		// but we also need it to check HasRaytracingRepresentation(...) so always bind it here
+		MegaLightsParameters.LightingChannelParameters.SceneLightingChannels = LightingChannelsTexture;
+	}
+
 	const int32 TileTypeCount = Substrate::IsSubstrateEnabled() ? (int32)MegaLights::ETileType::MAX_SUBSTRATE : (int32)MegaLights::ETileType::MAX_LEGACY;
 	const int32 TileDataStride = MegaLightsParameters.TileDataStride;
 	const int32 DownsampledTileDataStride = MegaLightsParameters.DownsampledTileDataStride;
@@ -1900,7 +1907,6 @@ void FMegaLightsViewContext::MarkVSMPages(
 
 void FMegaLightsViewContext::RayTrace(
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
-	const TArrayView<FRDGTextureRef> NaniteShadingMasks,
 	const FBoxSphereBounds& FirstPersonWorldSpaceRepresentationBounds,
 	uint32 ShadingPassIndex)
 {
@@ -1924,7 +1930,6 @@ void FMegaLightsViewContext::RayTrace(
 		GraphBuilder,
 		SceneTextures,
 		bUseVSM ? &VirtualShadowMapArray : nullptr,
-		NaniteShadingMasks,
 		FirstPersonWorldSpaceRepresentationBounds,
 		SampleBufferSize,
 		LightSamples,
@@ -2199,7 +2204,6 @@ static void RenderMegaLightsViewContext(
 	FRDGBuilder& GraphBuilder,
 	FMegaLightsViewContext& ViewContext,
 	const FVirtualShadowMapArray& VirtualShadowMapArray,
-	const TArrayView<FRDGTextureRef> NaniteShadingMasks,
 	const FBoxSphereBounds& FirstPersonWorldSpaceRepresentationBounds,
 	FRDGTextureRef LightingChannelsTexture,
 	FMegaLightsVolume* MegaLightsVolume,
@@ -2225,7 +2229,6 @@ static void RenderMegaLightsViewContext(
 						
 		ViewContext.RayTrace(
 			VirtualShadowMapArray,
-			NaniteShadingMasks,
 			FirstPersonWorldSpaceRepresentationBounds,
 			ShadingPassIndex);
 
@@ -2245,7 +2248,6 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(
 	FRDGBuilder& GraphBuilder,
 	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
 	const FSceneTextures& SceneTextures,
-	const TArrayView<FRDGTextureRef> NaniteShadingMasks,
 	FRDGTextureRef LightingChannelsTexture)
 {
 	if (!MegaLightsFrameTemporaries.IsValid())
@@ -2275,7 +2277,6 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(
 				GraphBuilder,
 				ViewContext,
 				VirtualShadowMapArray,
-				NaniteShadingMasks,
 				FirstPersonWorldSpaceRepresentationBounds,
 				LightingChannelsTexture,
 				&View.GetOwnMegaLightsVolume(),
@@ -2290,7 +2291,6 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(
 				GraphBuilder, 
 				ViewContextHairStrands,
 				VirtualShadowMapArray,
-				NaniteShadingMasks,
 				FirstPersonWorldSpaceRepresentationBounds,
 				LightingChannelsTexture, 
 				nullptr /*MegaLightsVolume*/, 

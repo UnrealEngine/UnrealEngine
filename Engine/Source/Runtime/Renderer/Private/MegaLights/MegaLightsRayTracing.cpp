@@ -59,7 +59,8 @@ static TAutoConsoleVariable<float> CVarMegaLightsScreenTraceRelativeDepthThresho
 static TAutoConsoleVariable<float> CVarMegaLightsScreenTracesRelativeDepthThicknessWhenNoFallback(
 	TEXT("r.MegaLights.ScreenTraces.RelativeDepthThicknessWhenNoFallback"),
 	0.01f,
-	TEXT("Determines depth thickness of objects hit by HZB tracing, as a relative depth threshold, when there is no world space representation to resume the occluded ray."),
+	TEXT("Determines depth thickness of objects hit by HZB tracing, as a relative depth threshold, when there is no world space representation to resume the occluded ray.\n")
+	TEXT("(Only used when this value is larger than the main RelativeDepthThickness value)."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -447,6 +448,11 @@ namespace MegaLights
 			&& (View.LightGridLightingChannelAndMask & RayTracingScene.LightingChannelAndMask) == 0;
 	}
 #endif
+
+	bool IsUsingRayTracingRepresentationBit()
+	{
+		return CVarMegaLightsScreenTraceRelativeDepthThreshold.GetValueOnRenderThread() < CVarMegaLightsScreenTracesRelativeDepthThicknessWhenNoFallback.GetValueOnRenderThread();
+	}
 
 	bool ShouldForceTwoSided()
 	{
@@ -1069,7 +1075,6 @@ class FScreenSpaceRayTraceLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightSamples)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightSampleRays)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, NaniteShadingMask)
 		SHADER_PARAMETER(float, HairScreenTraceBias)
 		SHADER_PARAMETER(float, MaxHierarchicalScreenTraceIterations)
 		SHADER_PARAMETER(float, MaxTraceDistance)
@@ -1078,6 +1083,7 @@ class FScreenSpaceRayTraceLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(float, RelativeDepthThicknessNoFallback)
 		SHADER_PARAMETER(float, RelativeDepthThicknessForFirstPerson)
 		SHADER_PARAMETER(uint32, MinimumTracingThreadOccupancy)
+		SHADER_PARAMETER(uint32, UseRayTracingRepresentationBit)
 		SHADER_PARAMETER(FVector4f, FirstPersonWorldSpaceRepresentationBounds)
 		SHADER_PARAMETER(float, FirstPersonMinimumHitDistanceOnScreenTraceMiss)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1088,10 +1094,8 @@ class FScreenSpaceRayTraceLightSamplesCS : public FGlobalShader
 	}
 
 	class FLightingChannels : SHADER_PERMUTATION_BOOL("MEGA_LIGHTS_LIGHTING_CHANNELS");
-	class FUseRayTracingRepresentationBit : SHADER_PERMUTATION_BOOL("USE_RAY_TRACING_REPRESENTATION_BIT");
-	class FNaniteCompositeDim : SHADER_PERMUTATION_BOOL("NANITE_COMPOSITE");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FLightingChannels, FUseRayTracingRepresentationBit, FNaniteCompositeDim, FDebugMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FLightingChannels, FDebugMode>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1104,7 +1108,6 @@ class FScreenSpaceRayTraceLightSamplesCS : public FGlobalShader
 		MegaLights::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
-		OutEnvironment.SetDefine(TEXT("STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID"), STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID);
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -1808,7 +1811,6 @@ void MegaLights::RayTraceLightSamples(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
 	const FVirtualShadowMapArray* VirtualShadowMapArray,
-	const TArrayView<FRDGTextureRef> NaniteShadingMasks,
 	const FBoxSphereBounds& FirstPersonWorldSpaceRepresentationBounds,
 	const FIntPoint SampleBufferSize,
 	FRDGTextureRef LightSamples,
@@ -1884,8 +1886,6 @@ void MegaLights::RayTraceLightSamples(
 		const float RelativeDepthThicknessNoFallback = CVarMegaLightsScreenTracesRelativeDepthThicknessWhenNoFallback.GetValueOnRenderThread() * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
 		const float RelativeDepthThicknessForFirstPerson = CVarMegaLightsScreenTracesFirstPersonRelativeDepthThickness.GetValueOnRenderThread() * View.ViewMatrices.GetPerProjectionDepthThicknessScale();
 
-		const bool bNaniteComposite = NaniteShadingMasks.IsValidIndex(ViewIndex);
-
 		FScreenSpaceRayTraceLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenSpaceRayTraceLightSamplesCS::FParameters>();
 		PassParameters->CompactedTraceParameters = CompactedTraceParameters;
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
@@ -1899,7 +1899,7 @@ void MegaLights::RayTraceLightSamples(
 		PassParameters->RelativeDepthThicknessNoFallback = RelativeDepthThicknessNoFallback;
 		PassParameters->RelativeDepthThicknessForFirstPerson = RelativeDepthThicknessForFirstPerson;
 		PassParameters->MinimumTracingThreadOccupancy = CVarMegaLightsScreenTracesMinimumOccupancy.GetValueOnRenderThread();
-		PassParameters->NaniteShadingMask = bNaniteComposite ? NaniteShadingMasks[ViewIndex] : nullptr;
+		PassParameters->UseRayTracingRepresentationBit = IsUsingRayTracingRepresentationBit() ? 1 : 0;
 
 		PassParameters->FirstPersonWorldSpaceRepresentationBounds = FVector4f::Zero();
 		PassParameters->FirstPersonMinimumHitDistanceOnScreenTraceMiss = FMath::Max(CVarMegaLightsScreenTracesFirstPersonMinimumHitDistance.GetValueOnRenderThread(), UE_SMALL_NUMBER);
@@ -1909,12 +1909,8 @@ void MegaLights::RayTraceLightSamples(
 			PassParameters->FirstPersonWorldSpaceRepresentationBounds = FVector4f(FVector3f(FirstPersonWorldSpaceRepresentationBounds.Origin + View.ViewMatrices.GetPreViewTranslation()), FirstPersonWorldSpaceRepresentationBounds.SphereRadius);
 		}
 
-		const bool bUseRayTracingRepresentationBit = MegaLights::UseHardwareRayTracing(ViewFamily) == IsRayTracingEnabled() && !FMath::IsNearlyEqual(RelativeDepthThickness, RelativeDepthThicknessNoFallback, 0.00001f);
-
 		FScreenSpaceRayTraceLightSamplesCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FScreenSpaceRayTraceLightSamplesCS::FLightingChannels>(MegaLights::IsUsingLightingChannels() && View.bUsesLightingChannels);
-		PermutationVector.Set<FScreenSpaceRayTraceLightSamplesCS::FUseRayTracingRepresentationBit>(bUseRayTracingRepresentationBit);
-		PermutationVector.Set<FScreenSpaceRayTraceLightSamplesCS::FNaniteCompositeDim>(PassParameters->NaniteShadingMask != nullptr);
 		PermutationVector.Set<FScreenSpaceRayTraceLightSamplesCS::FDebugMode>(bDebug);
 		auto ComputeShader = View.ShaderMap->GetShader<FScreenSpaceRayTraceLightSamplesCS>(PermutationVector);
 

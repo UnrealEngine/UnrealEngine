@@ -15,9 +15,6 @@
 #if HAIR_VOXEL_TRACES
 	#include "../HairStrands/HairStrandsRaytracing.ush"
 #endif
-#if NANITE_COMPOSITE
-#include "../Nanite/NaniteDataDecode.ush"
-#endif
 
 Buffer<uint> CompactedTraceTexelAllocator;
 
@@ -56,6 +53,7 @@ float RelativeDepthThickness;
 float RelativeDepthThicknessNoFallback;
 float RelativeDepthThicknessForFirstPerson;
 uint MinimumTracingThreadOccupancy;
+uint UseRayTracingRepresentationBit;
 
 Texture2D<uint> MegaLightsTileBitmask;
 Texture2D<uint> LightSamples;
@@ -212,30 +210,9 @@ Texture2D<UNORM float3> DownsampledSceneWorldNormal;
 
 float HairScreenTraceBias;
 
-#ifndef STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID
-#error "STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID must be defined"
-#endif
-
-#if NANITE_COMPOSITE
-Texture2D<uint> NaniteShadingMask;
-#endif // NANITE_COMPOSITE
-
 bool HasRaytracingRepresentation(uint2 PixelCoord)
 {
-#if NANITE_COMPOSITE
-	FShadingMask UnpackedMask = UnpackShadingMask(NaniteShadingMask.Load(uint3(PixelCoord, 0)));
-	BRANCH
-	if (UnpackedMask.bIsNanitePixel)
-	{
-		return UnpackedMask.bHasRayTracingRepresentation;
-	}
-	else
-#endif // NANITE_COMPOSITE
-	{
-		const uint Stencil = SceneStencilTexture.Load(uint3(PixelCoord, 0)) STENCIL_COMPONENT_SWIZZLE;
-
-		return ((Stencil >> STENCIL_RAY_TRACING_REPRESENTATION_BIT_ID) & 0x1) != 0;
-	}
+	return (SceneLightingChannels[PixelCoord] & (1 << LIGHTING_CHANNELS_TEXTURE_RAY_TRACING_REPRESENTATION_BIT)) != 0;
 }
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
@@ -308,15 +285,13 @@ void ScreenSpaceRayTraceLightSamplesCS(
 
 			const float2 HitScreenCoord = HitUVz.xy * View.BufferSizeAndInvSize.xy;
 
-#if USE_RAY_TRACING_REPRESENTATION_BIT
-			if (!bFirstPerson && HitUVz.z < HitTileZ && !HasRaytracingRepresentation(HitScreenCoord))
+			if (UseRayTracingRepresentationBit && !bFirstPerson && HitUVz.z < HitTileZ && !HasRaytracingRepresentation(HitScreenCoord))
 			{
 				const float HitSceneDepth = ConvertFromDeviceZ(HitTileZ);
 				const float RaySceneDepth = ConvertFromDeviceZ(HitUVz.z);
 
 				bHit = HitSceneDepth < RaySceneDepth && (RaySceneDepth - HitSceneDepth) < RelativeDepthThicknessNoFallback * max(HitSceneDepth, .00001f);
 			}
-#endif // USE_RAY_TRACING_REPRESENTATION_BIT
 
 #if MEGA_LIGHTS_LIGHTING_CHANNELS
 			const uint LightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
