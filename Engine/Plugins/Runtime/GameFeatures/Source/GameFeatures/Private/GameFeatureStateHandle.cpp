@@ -5,6 +5,11 @@
 #include "GameFeatureStateHandleReferenceController.h"
 #include "GameFeaturesSubsystem.h"
 
+FGameFeatureStateHandle::FGameFeatureStateHandle(const FString& Owner, EGameFeatureStateHandleOptions Options)
+{
+	InitAndRegister(Owner, Options);
+}
+
 FGameFeatureStateHandle::~FGameFeatureStateHandle()
 {
 	ReleaseAndUnregister();

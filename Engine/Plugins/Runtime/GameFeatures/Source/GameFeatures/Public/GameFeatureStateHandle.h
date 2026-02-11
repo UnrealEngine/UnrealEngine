@@ -27,6 +27,7 @@ class FGameFeatureStateHandle
 {
 public:
 	FGameFeatureStateHandle() = default;
+	explicit UE_API FGameFeatureStateHandle(const FString& Owner, EGameFeatureStateHandleOptions Options = EGameFeatureStateHandleOptions::TrackDependencies);
 
 	/** Releases all the ref counts, and if any GFPs need to be downgraded moves them. When done we call the Callback if setup. The Dtor call this */
 	UE_API void ReleaseAndUnregister(TFunction<void(bool)> ResetCompleteCallback = [](bool){});
