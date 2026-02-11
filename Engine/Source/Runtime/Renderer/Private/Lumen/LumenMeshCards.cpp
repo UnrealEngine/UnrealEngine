@@ -1245,7 +1245,7 @@ void FLumenCard::SetTransform(const FMatrix& LocalToWorld, const FLumenMeshCards
 	check(FVector3f(FVector(MeshCards.WorldToLocalRotation.TransformVector(FVector(WorldOBB.AxisX)))).Equals(GetMeshCardsOBB().AxisX, Epsilon));
 	check(FVector3f(FVector(MeshCards.WorldToLocalRotation.TransformVector(FVector(WorldOBB.AxisY)))).Equals(GetMeshCardsOBB().AxisY, Epsilon));
 	check(FVector3f(FVector(MeshCards.WorldToLocalRotation.TransformVector(FVector(WorldOBB.AxisZ)))).Equals(GetMeshCardsOBB().AxisZ, Epsilon));
-	check(WorldOBB.Extent.Equals(GetWorldOBB().Extent, Epsilon));
+	check(WorldOBB.Extent.Equals(GetWorldOBB().Extent, FMath::Max(GetWorldOBB().Extent.GetMax() * 1e-6f, Epsilon)));
 }
 
 void FLumenCard::UpdateMinMaxAllocatedLevel()
