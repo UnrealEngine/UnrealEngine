@@ -141,7 +141,7 @@ namespace UnrealBuildTool.Tests
 				tokens.Add(reader.Current);
 			}
 
-			string outputText = String.Join(", ", tokens.Select(x => FormatToken(x)));
+			string outputText = String.Join(", ", tokens.Select(FormatToken));
 			Assert.AreEqual(expectedOutputText, outputText);
 		}
 

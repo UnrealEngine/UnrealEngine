@@ -133,14 +133,9 @@ namespace UnrealBuildTool.Tests
 				tokens.Add(reader.Current);
 			}
 
-			if (parameters == null)
-			{
-				return new PreprocessorMacro(Identifier.FindOrAdd(name), null, tokens);
-			}
-			else
-			{
-				return new PreprocessorMacro(Identifier.FindOrAdd(name), parameters.Select(x => Identifier.FindOrAdd(x)).ToList(), tokens);
-			}
+			return parameters == null
+				? new PreprocessorMacro(Identifier.FindOrAdd(name), null, tokens)
+				: new PreprocessorMacro(Identifier.FindOrAdd(name), [.. parameters.Select(Identifier.FindOrAdd)], tokens);
 		}
 	}
 }

@@ -1,11 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Collections.Generic;
 using System.IO;
 using EpicGames.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using UnrealBuildTool.Tests.TestUtilities;
 using UnrealBuildBase;
+using UnrealBuildTool.Tests.TestUtilities;
 
 namespace UnrealBuildTool.Tests
 {
@@ -33,7 +32,7 @@ namespace UnrealBuildTool.Tests
 
 				// Do not mutate the object
 				{
-					bool result = testTargetRules.RequiresUniqueEnvironment(generatedTestRulesAssembly, null, new Dictionary<string, (string?, string?)>(), out baseTarget);
+					bool result = testTargetRules.RequiresUniqueEnvironment(generatedTestRulesAssembly, null, [], out baseTarget);
 
 					Assert.IsFalse(result);
 				}
@@ -42,7 +41,7 @@ namespace UnrealBuildTool.Tests
 				{
 					WarningLevel preWarningLevel = testTargetRules.CppCompileWarningSettings.ShadowVariableWarningLevel;
 					testTargetRules.CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Warning;
-					bool result = testTargetRules.RequiresUniqueEnvironment(generatedTestRulesAssembly, null, new Dictionary<string, (string?, string?)>(), out baseTarget);
+					bool result = testTargetRules.RequiresUniqueEnvironment(generatedTestRulesAssembly, null, [], out baseTarget);
 
 					Assert.IsTrue(result);
 
@@ -53,7 +52,7 @@ namespace UnrealBuildTool.Tests
 				{
 					WarningLevel preWarningLevel = testTargetRules.CppCompileWarningSettings.NonTrivialMemAccessWarningLevel;
 					testTargetRules.CppCompileWarningSettings.NonTrivialMemAccessWarningLevel = WarningLevel.Warning;
-					bool result = testTargetRules.RequiresUniqueEnvironment(generatedTestRulesAssembly, null, new Dictionary<string, (string?, string?)>(), out baseTarget);
+					bool result = testTargetRules.RequiresUniqueEnvironment(generatedTestRulesAssembly, null, [], out baseTarget);
 
 					Assert.IsTrue(result);
 
@@ -64,12 +63,12 @@ namespace UnrealBuildTool.Tests
 				{
 					WarningLevel preWarningLevel = testTargetRules.CppCompileWarningSettings.DeprecationWarningLevel;
 					testTargetRules.CppCompileWarningSettings.DeprecationWarningLevel = WarningLevel.Error;
-					bool result = testTargetRules.RequiresUniqueEnvironment(generatedTestRulesAssembly, null, new Dictionary<string, (string?, string?)>(), out baseTarget);
+					bool result = testTargetRules.RequiresUniqueEnvironment(generatedTestRulesAssembly, null, [], out baseTarget);
 
 					Assert.IsTrue(result);
 
 					testTargetRules.CppCompileWarningSettings.DeprecationWarningLevel = WarningLevel.Warning;
-					result = testTargetRules.RequiresUniqueEnvironment(generatedTestRulesAssembly, null, new Dictionary<string, (string?, string?)>(), out baseTarget);
+					result = testTargetRules.RequiresUniqueEnvironment(generatedTestRulesAssembly, null, [], out baseTarget);
 
 					Assert.IsFalse(result);
 
@@ -82,7 +81,7 @@ namespace UnrealBuildTool.Tests
 					testTargetRules.CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Warning;
 					testTargetRules.bOverrideBuildEnvironment = true;
 
-					bool result = testTargetRules.RequiresUniqueEnvironment(generatedTestRulesAssembly, null, new Dictionary<string, (string?, string?)>(), out baseTarget);
+					bool result = testTargetRules.RequiresUniqueEnvironment(generatedTestRulesAssembly, null, [], out baseTarget);
 
 					Assert.IsFalse(result);
 

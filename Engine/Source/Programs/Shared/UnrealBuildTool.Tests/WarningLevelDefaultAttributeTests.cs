@@ -22,12 +22,12 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestWindowsCompletelyDefined()
 		{
-			List<VersionWarningLevelDefaultAttribute> attributes = new List<VersionWarningLevelDefaultAttribute>
-			{
+			List<VersionWarningLevelDefaultAttribute> attributes =
+			[
 				new VersionWarningLevelDefaultAttribute( WarningLevel.Off, BuildSettingsVersion.V1, BuildSettingsVersion.V2),
 				new VersionWarningLevelDefaultAttribute(WarningLevel.Warning, BuildSettingsVersion.V3, BuildSettingsVersion.V4),
 				new VersionWarningLevelDefaultAttribute(WarningLevel.Error, BuildSettingsVersion.V5, BuildSettingsVersion.Latest)
-			};
+			];
 
 			List<VersionWarningLevelDefaultAttribute> merged = VersionWarningLevelDefaultAttribute.EnsureWarningLevelDefaultBounds(attributes);
 
@@ -48,11 +48,11 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestGapResolveToLowerBound()
 		{
-			List<VersionWarningLevelDefaultAttribute> attributes = new List<VersionWarningLevelDefaultAttribute>
-			{
+			List<VersionWarningLevelDefaultAttribute> attributes =
+			[
 				new VersionWarningLevelDefaultAttribute(WarningLevel.Warning, BuildSettingsVersion.V1, BuildSettingsVersion.V2),
 				new VersionWarningLevelDefaultAttribute(WarningLevel.Error, BuildSettingsVersion.V4, BuildSettingsVersion.V5),
-			};
+			];
 
 			List<VersionWarningLevelDefaultAttribute> merged = VersionWarningLevelDefaultAttribute.EnsureWarningLevelDefaultBounds(attributes);
 
@@ -69,11 +69,11 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestLowerUpperOverlapResizeBottomUpward()
 		{
-			List<VersionWarningLevelDefaultAttribute> attributes = new List<VersionWarningLevelDefaultAttribute>
-			{
+			List<VersionWarningLevelDefaultAttribute> attributes =
+			[
 				new VersionWarningLevelDefaultAttribute(WarningLevel.Warning, BuildSettingsVersion.V1, BuildSettingsVersion.V3),
 				new VersionWarningLevelDefaultAttribute(WarningLevel.Error, BuildSettingsVersion.V2, BuildSettingsVersion.V4)
-			};
+			];
 
 			List<VersionWarningLevelDefaultAttribute> merged = VersionWarningLevelDefaultAttribute.EnsureWarningLevelDefaultBounds(attributes);
 
@@ -90,11 +90,11 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestAllRangeWide()
 		{
-			List<VersionWarningLevelDefaultAttribute> attributes = new List<VersionWarningLevelDefaultAttribute>
-			{
+			List<VersionWarningLevelDefaultAttribute> attributes =
+			[
 				new VersionWarningLevelDefaultAttribute( WarningLevel.Warning, BuildSettingsVersion.V1, BuildSettingsVersion.V2),
 				new VersionWarningLevelDefaultAttribute(WarningLevel.Error, BuildSettingsVersion.V1, BuildSettingsVersion.V4)
-			};
+			];
 
 			List<VersionWarningLevelDefaultAttribute> merged = VersionWarningLevelDefaultAttribute.EnsureWarningLevelDefaultBounds(attributes);
 
@@ -112,11 +112,11 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestResolveLowerBound()
 		{
-			List<WarningLevelDefaultAttribute> attributes = new List<WarningLevelDefaultAttribute>
-			{
+			List<WarningLevelDefaultAttribute> attributes =
+			[
 				new VersionWarningLevelDefaultAttribute(WarningLevel.Warning, BuildSettingsVersion.V1, BuildSettingsVersion.V2),
 				new VersionWarningLevelDefaultAttribute(WarningLevel.Error, BuildSettingsVersion.V3, BuildSettingsVersion.V4)
-			};
+			];
 			TestBuildSettingsProvider testBuildSettingsProvider = new TestBuildSettingsProvider();
 			BuildSystemContext newBuildSystemContext = new BuildSystemContext(testBuildSettingsProvider);
 

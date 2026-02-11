@@ -141,11 +141,7 @@ namespace UnrealBuildTool.Tests
 
 		private static string GetAbsolutePathToTempFile(string fileName)
 		{
-			if (String.IsNullOrEmpty(fileName) || s_tempDirectory == null)
-			{
-				return "";
-			}
-			return Path.Join(s_tempDirectory.FullName, fileName);
+			return String.IsNullOrEmpty(fileName) || s_tempDirectory == null ? "" : Path.Join(s_tempDirectory.FullName, fileName);
 		}
 
 		private static FileReference CreateTempUPluginFile(string fileName, string fileContent)
@@ -332,7 +328,7 @@ namespace UnrealBuildTool.Tests
 			{
 				return verbatimString;
 			}
-			string[] lines = verbatimString.Split(new[] { Environment.NewLine }, StringSplitOptions.None);
+			string[] lines = verbatimString.Split([Environment.NewLine], StringSplitOptions.None);
 			StringBuilder jsonStringBuilder = new StringBuilder();
 			int numberOfTabs = 0;
 			bool bFoundTabLevel = false;
