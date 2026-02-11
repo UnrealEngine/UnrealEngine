@@ -87,11 +87,6 @@ void UDuplicateDragSelectionInteraction::DuplicateSelection(bool bInSelectNewEle
 
 void UDuplicateDragSelectionInteraction::OnModifierKeyChanged(bool bInIsDown)
 {
-	if (!ShouldDuplicate())
-	{
-		return;
-	}
-
 	// Nothing to do
 	if (bModifierKeyIsPressed == bInIsDown)
 	{
@@ -99,6 +94,12 @@ void UDuplicateDragSelectionInteraction::OnModifierKeyChanged(bool bInIsDown)
 	}
 
 	bModifierKeyIsPressed = bInIsDown;
+
+	if (!ShouldDuplicate())
+	{
+		return;
+	}
+
 
 	// If already dragging, let's duplicate without selecting new objects
 	// This will "drop" a copy of selection matching current drag transform
