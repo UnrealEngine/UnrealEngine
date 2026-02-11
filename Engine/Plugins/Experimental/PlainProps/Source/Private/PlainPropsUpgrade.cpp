@@ -18,6 +18,92 @@ namespace PlainProps
 static_assert(sizeof(FLooseType) == sizeof(uint64), "AsInt() requirement");
 static_assert(std::has_unique_object_representations_v<FLooseType>, "AsInt() requirement");
 
+inline bool IsDecomposed(FInnermostType T)
+{
+	return (T.Kind == EInnermostKind::Struct && T.Struct.IsDecomposed) || (T.Kind==EInnermostKind::Enum && T.Enum.IsDecomposed);
+}
+
+static FLooseType ClearDecomposed(FLooseType Type)
+{
+	if (Type.InnermostIsStruct())
+	{
+		check(Type.InnermostType.Struct.IsDecomposed);
+		Type.InnermostType.Struct.IsDecomposed = 0;
+	}
+	else
+	{
+		check(Type.InnermostIsEnum());
+		check(Type.InnermostType.Enum.IsDecomposed);
+		Type.InnermostType.Enum.IsDecomposed = 0;
+	}
+	return Type;
+}
+
+inline bool CompareDecomposedAndRecomposed(FLooseType Decomposed, FLooseType Recomposed)
+{
+	return ClearDecomposed(Decomposed).CompareAll(Recomposed);
+}
+
+void FLooseMember::RecordDynamicType(FLooseType In)
+{
+	check(Type.InnermostType == InnermostDynamicStruct);
+	check(!Type.InnermostId || Type.InnermostId == In.InnermostId && Type.InnermostVersion == In.InnermostVersion);
+	Type.InnermostId = In.InnermostId;
+	Type.InnermostVersion = In.InnermostVersion;
+}
+
+static void DebugPrintVersion(FString& Out, uint16 Version)
+{
+	if (Version)
+	{
+		Out.AppendChar('@');
+		Out.AppendInt(Version);
+	}
+}
+
+static FString PrintType(const FDebugIds& Debug, FLooseType Type)
+{
+	FString Out;
+	Out.Reserve(64);
+	for (uint32 N = Type.NumRanges; N; --N)
+	{
+		Out.AppendChar('[');
+	}
+
+	if (Type.InnermostIsStruct())
+	{
+		Out.Append(Type.InnermostId ? Debug.Print(Type.InnermostId.Get().AsStruct()) : "struct");
+		DebugPrintVersion(Out, Type.InnermostVersion);
+		Out.Append(Type.InnermostType.Struct.IsDynamic ? "(dynamic)" : "");
+		Out.Append(Type.InnermostType.Struct.IsSuper ? "(super)" : "");
+		Out.Append(Type.InnermostType.Struct.IsDecomposed ? "(decomposed)" : "");
+	}
+	else if (Type.InnermostIsEnum())
+	{
+		Out.Append(Type.InnermostId ? Debug.Print((Type.InnermostId.Get().AsEnum())) : "enum");
+		DebugPrintVersion(Out, Type.InnermostVersion);
+		Out.Append(Type.InnermostType.Enum.FlagMode ? "(flag)" : "(flat)");
+		Out.Append(Type.InnermostType.Enum.IsDecomposed ? "(decomposed)" : "");
+	}
+	else
+	{
+		FAnsiStringView Leaves[14] = { ("Bool"), ("S8"), ("S16"), ("S32"), ("S64"), ("U8"), ("U16"), ("U32"), ("U64"), ("F32"), ("F64"), ("UTF8"), ("UTF16"), ("UTF32") }; 
+		Out.Append(Leaves[uint8(Type.InnermostType.Kind) - 2]);
+	}
+
+	if (Type.OptionalParameter)
+	{
+		Out.AppendChar('?');
+	}
+
+	for (uint32 N = Type.NumRanges; N; --N)
+	{
+		Out.AppendChar(']');
+	}
+
+	return Out;
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct F64BitIndexIterator
@@ -56,13 +142,34 @@ struct FEnumeratorIdSetIterator : F64BitIndexIterator
 static FEnumeratorIdSetIterator begin(FEnumeratorIdSet Flags)		{ return {Flags.Bits}; }
 static FEnumeratorIdSetIterator end(FEnumeratorIdSet)				{ return {0}; }
 
-static F64BitIndexIterator		begin(FEnumeratorInputSet Flags)	{ return {Flags.Bits}; }
-static F64BitIndexIterator		end(FEnumeratorInputSet)			{ return {0}; }
+static F64BitIndexIterator		begin(FEnumeratorIndexSet Flags)	{ return {Flags.Bits}; }
+static F64BitIndexIterator		end(FEnumeratorIndexSet)			{ return {0}; }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 namespace Upgrade
 {
+
+FString FDebugPrinter::Print(FLooseType Type) const { return PrintType(*this, Type); }
+	
+// Experimental TLS debug printer
+thread_local FDebugPrinter* TlsDebug;
+
+static FString TlsPrint(FLooseType T) { return TlsDebug->Print(T); }
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FFriend
+{
+	static const FLooseMember&		Read(const FOut& O)					{ return O; }
+	static TArrayView<FLooseMember>	Edit(TArrayView<FOut> Os)			{ return MakeArrayView(static_cast<FLooseMember*>(Os.GetData()), Os.Num()); }
+
+	template<class T>
+	static T*						NewRange(FContext Ctx, uint64 Num)	{ return Ctx.Scratch.AllocateArray<T>(Num, T{}); }
+	static FScratchAllocator&		Scratch(FContext Ctx)				{ return Ctx.Scratch; }
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
 
 static TSet<FNameId> GetDeclaredOrder(const FEnumDeclaration& Decl)
 {
@@ -114,7 +221,53 @@ static FMemoryView ViewSkippableSlice(const void* Slice)
 	return FMemoryView((const uint8*)Slice + NumBytesRead, Size);
 }
 
+static FStructView AsSourceStruct(FLooseValue Value, FSchemaBatchId Batch)
+{
+	return {{FStructSchemaId(Value.Meta.InnermostSchema.Get()), Batch}, FByteReader(ViewSkippableSlice(Value.Data.Struct.Source))};
+}
+
+class FSourceStructRangeReader
+{
+public:
+	FSourceStructRangeReader(FStructRange Structs, uint64 Num) : SourceIt(Structs.Source), NumLeft(Num) {}
+
+	bool			HasMore() const							{ return NumLeft > 0; }
+	FStructView		GrabView(FStructSchemaHandle Schema)	{ return {Schema, FByteReader(GrabSlice())}; }	
+	FStructData		GrabData()
+	{
+		FStructData Out = { .Source = static_cast<const uint8*>(SourceIt) };
+		(void)GrabSlice(); // Advance
+		return Out;
+	}
+private:
+	const void*		SourceIt;
+	uint64			NumLeft;
+
+	FMemoryView		GrabSlice()
+	{
+		check(NumLeft);
+		NumLeft--;
+		FMemoryView Out = ViewSkippableSlice(SourceIt);
+		SourceIt = Out.GetDataEnd();
+		return Out;
+	}
+};
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
+
+//@pre Idx < 64
+inline void SetBit(uint64& Word, uint32 Idx, bool bValue)
+{
+	uint64 Mask = uint64(1) << Idx;
+	if (bValue)
+	{
+		Word |= Mask;
+	}
+	else
+	{
+		Word &= ~Mask;
+	}
+}
 
 static uint64 OutlinedHiBit = uint64(1) << 63;
 
@@ -138,25 +291,11 @@ FEnumeratorIdSet NewOutlined(FScratchAllocator& Scratch, uint16 NumEnumeratorIds
 // todo: this will be used by TranslateOutValue
 static void SetLooseFlag(FEnumeratorIdSet& Out, FEnumeratorId Name, bool bValue)
 {
-	uint64 Mask = uint64(1) << (Name.Idx % 64);
 	uint64& Word = IsOutlined(Out) ? AsOutlined(Out)[Name.Idx/64] : Out.Bits;
-
-	if (bValue)
-	{
-		Word |= Mask;
-	}
-	else
-	{
-		Word &= ~Mask;
-	}
+	SetBit(Word, Name.Idx % 64, bValue);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
-
-inline FParameterId GetName(const FLooseMember& Member)
-{
-	return Member.GetValue().Meta.Name;
-}
 
 inline ELooseState GetInnermostState(FLooseMetadata Meta)
 {
@@ -223,40 +362,78 @@ static FLooseMember AsMember(FStructMember In)
 	return FLooseMember(Type, {Meta, Data});
 }
 
+#if DO_CHECK
+
+// Opaque enums ignore flag mode and reuse FInEnum/FOutEnum[Item] for simplicity
+// ReflectItem lack type info and report flag enums as flat, this works around that
+inline bool OpaqueEnumEquals(FInnermostType Actual, FInnermostType Expected) 
+{
+	return Actual == InnermostFlagEnum && Expected == InnermostFlatEnum;
+}
+
+void CheckRangeType(FLooseType Actual, uint16 NumNamed, FInnermostType InnermostType, uint8 NumRanges)
+{
+	FLooseType Expected = {.NumRanges = NumRanges, .InnermostType = InnermostType};
+
+	checkf(Actual.NumRanges == NumRanges && (Actual.InnermostType == InnermostType || OpaqueEnumEquals(Actual.InnermostType, InnermostType)), 
+		TEXT("Parameter is a %s, not a %s"), *TlsPrint(Actual), *TlsPrint(Expected));
+	check(IsDecomposed(InnermostType) == !!NumNamed);
+	check(!IsDecomposed(InnermostType) || Actual.InnermostId);
+}
+#endif
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FInStruct FIn::Struct() const
 {
-	check(Value);
 	check(Type.IsStruct());
-	return static_cast<const FInStruct&>(*this);
+	check(Type.InnermostType == InnermostStaticStruct);
+	check(Value);
+	return FInStruct(Type, Value);
 }
 
 FInStruct FIn::OptStruct() const
 {
 	check(Type.OptionalParameter);
 	check(Type.IsStruct());
-	return static_cast<const FInStruct&>(*this);
+	check(Type.InnermostType == InnermostStaticStruct);
+	return FInStruct(Type, Value);
 }
 
-const FIn* FIn::AsStructMembers(uint32 N) const
+FInAny FIn::StructAny() const
 {
 	check(Type.IsStruct());
-	check(!Value.Meta.InnermostSchema);
-	check(Value.Meta.Num == N);
+	check(Type.InnermostType == InnermostDynamicStruct);
+	check(Value);
+	return FInAny(Type, Value);
+}
+
+FInMembers FIn::StructMembers() const
+{
+	check(Type.IsStruct());
+	check(Type.InnermostType == InnermostDecomposedStruct);
+	check(Value.Meta.Num > 0);
+	check(Value);
 	check(Value.Data.Struct.Loose);
-	return static_cast<const FIn*>(Value.Data.Struct.Loose);
+	return FInMembers(Type, Value);
+}
+
+FInEnum FIn::Enum() const
+{
+	check(Type.IsEnum());
+	check(!Type.InnermostType.Enum.IsDecomposed);
+	check(Value.Meta.Num == 0);
+	check(!Value.Meta.InnermostSchema); // All enum are loosened since out enum ranges cant mix loose/source enums
+	check(Value);
+	return FInEnum(Type, Value.Data.Enum.Loose.Enumerator);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-inline const FLooseMember& ReadOutput(const FOut& Out) { return Out; }
-inline TArrayView<FLooseMember> EditOutputs(TArrayView<FOut> Outs) { return MakeArrayView(static_cast<FLooseMember*>(Outs.GetData()), Outs.Num()); }
-
 FOut::FOut(FOutParameter Param)
 : FLooseMember(Param.Type, FLooseValue{{.Name = Param.Name, .Num = Param.NumInners}, {}})
 {
-	check(Param.NumInners == 0 || Param.Type.IsEnum());
+	check(Param.NumInners == 0 || Param.Type.InnermostType.Kind == EInnermostKind::Enum);
 }
 
 FOut::FOut(FOutParameter Param, FOut* Members)
@@ -265,65 +442,161 @@ FOut::FOut(FOutParameter Param, FOut* Members)
 	check(Param.NumInners > 0);
 }
 
-FOutEnumFlags& FOut::EnumFlags()
+FOutFlags FOut::EnumFlags()
 {
 	check(Type.IsEnum());
 	check(Type.InnermostType.Enum.FlagMode);
 	check(!Value.Meta.InnermostSchema);
 	check(Value.Meta.Num > 0 && Value.Meta.Num <= 64);
-	return *reinterpret_cast<FOutEnumFlags*>(this);
+	return FOutFlags(Type, Value);
 }
 
-FOutStruct& FOut::Struct()
+FOutStruct FOut::Struct()
 {
 	check(Type.IsStruct());
-	return *reinterpret_cast<FOutStruct*>(this);
+	check(Type.InnermostType == InnermostStaticStruct);
+	return FOutStruct(Type, Value);
 }
 
-FOut* FOut::AsStructMembers(uint32 N)
+FOutMembers FOut::StructMembers()
 {
 	check(Type.IsStruct());
+	check(Type.InnermostType == InnermostDecomposedStruct);
 	check(!Value.Meta.InnermostSchema);
-	check(Value.Meta.Num == N);
+	check(Value.Meta.Num > 0);
+	check(Value);
 	check(Value.Data.Struct.Loose);
-	return static_cast<FOut*>(Value.Data.Struct.Loose);
+	return FOutMembers(Type, Value);
 }
 
 void FOutStruct::operator=(FInStruct In)
 {
-	if (Type.InnermostType.Struct.IsDynamic)
-	{
-		Type.InnermostId = In.Type.InnermostId;
-	}
-	else
-	{
-		checkf(Type.InnermostId == In.Type.InnermostId, TEXT("Set wrong struct type"));
-	}
-
-	Value.SetNamed(In.Value);
+	checkf(Type.InnermostId == In.GetType().InnermostId, TEXT("Set wrong struct type"));
+	checkf(Type.InnermostVersion == In.GetType().InnermostVersion, TEXT("Set wrong struct version"));
+	Value.SetNamed(In.GetValue());
 }
 
-void FOutEnumFlag::operator=(bool bValue)
+void FOutAny::operator=(FInStruct In)
+{
+	Owner.RecordDynamicType(In.GetType());
+	Value.SetNamed(In.GetValue());
+}
+
+void FOutEnum::operator=(FInEnum In)
+{
+	check(Type.Compare(In.Type));
+	Value.Meta.IsSet = 1;
+	Value.Data.Enum.Loose.Enumerator = In.Value;
+}
+
+void FOutFlag::operator=(bool bValue)
 {
 	Out.Meta.IsSet = 1;
-
-	uint64& Flags = Out.Data.Enum.Loose.Indices.Flags.Bits;
-	if (bValue)
-	{
-		Flags |= Mask;
-	}
-	else
-	{
-		Flags &= ~Mask;
-	}
+	SetBit(Out.Data.Enum.Loose.Enumerator.Flags.Bits, Idx, bValue);
 }
 
-void FOutEnumFlag::operator=(TOptional<bool> bValue)
+void FOutFlag::operator=(TOptional<bool> bValue)
 {
 	if (bValue)
 	{
 		operator=(*bValue);
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FOutBoolItem::operator=(bool bValue)
+{
+	if (bValue)
+	{
+		Out |= Mask;
+	}
+	else
+	{
+		Out &= ~Mask;
+	}	
+}
+
+void FOutBoolIt::Increment()
+{
+	Mask <<= 1;
+	if (Mask == 0)
+	{
+		++Byte;
+		Mask = 1;
+	}
+}
+
+void FOutEnumItem::operator=(FInEnum In)
+{
+	check(Type.Compare(In.Type));
+	Out = In.Value;
+}
+
+void FOutFlagItem::operator=(bool bValue)
+{
+	SetBit(Out.Bits, Idx, bValue);
+}
+
+void FOutFlagsItem::operator=(uint64 Indices)
+{
+	check(FMath::FloorLog2_64(Indices) < Max);
+	Out.Bits = Indices;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FOutRange::Set(const FInRange& In)
+{
+	check(In.NumNamed == NumNamed);
+	checkSlow(Out.GetType().Compare(In.Type));
+	Out.EditTypechecked().SetNamed(In.Value);
+}
+
+void FOutRange::Set(FLooseNestedRange In)
+{
+	FLooseValue& Value = Out.EditTypechecked();
+	Value.Meta.IsSet = 1;
+	Value.Meta.Num = In.Num;
+	Value.Data.Range = In.Data;
+}
+
+FRangeData FOutRange::NewNested(uint64 Num, FContext Ctx) const
+{
+	return { .Ranges = FFriend::NewRange<FLooseNestedRange>(Ctx, Num) };
+}
+FRangeData FOutRange::NewStructs(uint64 Num, FContext Ctx) const
+{
+	return { .Structs = {.Loose = FFriend::NewRange<FLooseValue>(Ctx, Num)} };
+}
+FRangeData FOutRange::NewMembers(uint64 Num, FContext Ctx) const
+{
+	FLooseValue* Structs = FFriend::NewRange<FLooseValue>(Ctx, Num);
+	for (FLooseValue& Struct : MakeArrayView64(Structs, Num))
+	{
+		Struct.Meta.Num = NumNamed;
+	}
+	return { .Structs = {.Loose = Structs} };
+}
+FRangeData FOutRange::NewEnums(uint64 Num, FContext Ctx) const
+{
+	return { .Enums = {.Loose = FFriend::NewRange<FEnumLooseData>(Ctx, Num)} };
+}
+FRangeData FOutRange::NewEnumerators(uint64 Num, FContext Ctx) const
+{
+	return { .Enums = {.Loose = FFriend::NewRange<FEnumLooseData>(Ctx, Num)} };
+}
+FRangeData FOutRange::NewFlags(uint64 Num, FContext Ctx) const
+{
+	return { .Enums = {.Loose = FFriend::NewRange<FEnumLooseData>(Ctx, Num)} };
+}
+FRangeData FOutRange::NewBools(uint64 Num, FContext Ctx) const
+{
+	return { .Arithmetics = {.Loose = FFriend::NewRange<uint8>(Ctx, (Num + 7) / 8)} };
+}
+FRangeData FOutRange::NewArithmetics(uint64 Num, FContext Ctx, uint32 SizeOf) const
+{
+	return { .Arithmetics = {.Loose = FFriend::Scratch(Ctx).AllocateZeroed(Num * SizeOf, SizeOf)} };
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -340,9 +613,9 @@ const FEnumLoosener& FEnumLooseners::operator[](FEnumSchemaId Id) const
 	return Data[Id.Idx - NumStructs].Source;
 }
 
-FEnumLooseners ViewLooseners(FBatchContext& Ctx)
+static FEnumLooseners ViewLooseners(FBatchContext& Ctx)
 {
-	return FEnumLooseners(Ctx.Transformations.Enums, Ctx.Transformations.NumSourceStructs);
+	return FEnumLooseners(Ctx.Transformations.Enums, Ctx.Transformations.Schemas.NumStructs);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -362,6 +635,11 @@ static FEnumeratorData Loosen(const FFlagEnumLoosener& Loosener, uint64 Flags)
 		Out.Bits |= uint64(1) << Name.Idx;
 	}
 	return { .Flags = Out };
+}
+
+static FEnumeratorData Loosen(const FEnumLoosener& Loosener, uint64 Constant)
+{
+	return Loosener.IsFlag() ? Loosen(Loosener.AsFlag(), Constant) : Loosen(Loosener.AsFlat(), Constant);
 }
 
 static uint64 Fasten(TConstArrayView<FEnumerator> Enumerators, FEnumeratorId Flat, const FEnumeratorIndexer& Indexer)
@@ -447,12 +725,12 @@ FLooseValue FLooseMemberReader::Grab()
 			FEnumeratorData Data = Next.Type.InnermostType.Enum.FlagMode 
 								 ? Loosen(Loosener.AsFlag(), Value)
 								 : Loosen(Loosener.AsFlat(), Value);
-			return { Meta, FLooseData{ .Enum = { .Loose = { .Enumerators = Data} } } };		
+			return { Meta, {.Enum = {.Loose = {.Enumerator = Data }}} };		
 		}
 		else // source schema matches declaration
 		{
 			Meta.InnermostSchema = ToOptionalSchema(Leaf.Enum);
-			return { Meta, FLooseData{ .Enum = {.Source = Value} } };	
+			return { Meta, {.Enum = {.Source = Value}} };	
 		}
 	}
 	else
@@ -474,31 +752,49 @@ FRangeMember FLooseMemberReader::ToLooseRange(FParameterId Name, FLooseType Type
 	{
 		return { Type, Meta, {.Structs = {.Source = GetValues(Range).GetData()}} };
 	}
+	else if (Type.InnermostType.Kind == EInnermostKind::Enum)
+	{
+		return { Type, Meta, {.Enums = {.Source = GetValues(Range).GetData()}} };
+	}
 	else
 	{
-		return { Type, Meta, {.Leaves = GetValues(Range).GetData()} };
+		return { Type, Meta, {.Arithmetics = {.Source = GetValues(Range).GetData()}} };
 	}
 }
 
-const FLooseNestedRange* FLooseMemberReader::LoosenRanges(FNestedRangeView Ins)
+FLooseNestedRange* FLooseMemberReader::LoosenRanges(FNestedRangeView Ins)
 {
+	checkSlow(Ins.GetSchema().ItemType.IsRange());
 	FLooseNestedRange* Outs = Scratch.AllocateArray<FLooseNestedRange>(Ins.Num());
 	FLooseNestedRange* OutIt = Outs;
-	EMemberKind ItemKind = Ins.GetSchema().ItemType.GetKind();
-	if (ItemKind == EMemberKind::Range)
+	FMemberType ItemType = Ins.GetSchema().NestedItemTypes[0];
+	bool bEnum = IsEnum(ItemType);
+	if (ItemType.IsRange())
 	{
 		for (FRangeView In : Ins)
 		{
 			*OutIt++ = { In.Num(), {.Ranges = LoosenRanges(In.AsRanges())} };
 		}
 	}
-	else
+	else if (ItemType.IsStruct())
 	{
-		bool bStruct = ItemKind == EMemberKind::Struct;
 		for (FRangeView In : Ins)
 		{
-			*OutIt++ = { In.Num(), bStruct ? FRangeData{ .Structs = {.Source = GetValues(In).GetData()} }
-										   : FRangeData{ .Leaves  = GetValues(In).GetData()} };
+			*OutIt++ = { In.Num(), {.Structs = {.Source = GetValues(In).GetData()}} };
+		}
+	}
+	else if (bEnum)
+	{
+		for (FRangeView In : Ins)
+		{
+			*OutIt++ = { In.Num(), {.Enums = {.Source = GetValues(In).GetData()}} };
+		}
+	}
+	else
+	{
+		for (FRangeView In : Ins)
+		{
+			*OutIt++ = { In.Num(), {.Arithmetics = {.Source = GetValues(In).GetData()}} };
 		}
 	}
 
@@ -531,7 +827,6 @@ FOutputStack::FOutputStack(FScratchAllocator& InScratch)
 : Data(static_cast<FOut*>(InScratch.Allocate(sizeof(FOut) * 2048, alignof(FOut))))
 , Scratch(InScratch)
 {}
-
 
 static FOut AllocateStructMembers(FOutParameter Param, TConstArrayView<FOutParameter>& InOutParams, FScratchAllocator& Scratch)
 {
@@ -582,6 +877,20 @@ FOutputScope::FOutputScope(FOutputStack& InStack, TConstArrayView<FOutParameter>
 : Stack(InStack)
 , Outputs(Stack.Push(Params))
 {}
+
+//////////////////////////////////////////////////////////////////////////////////////////////////
+//
+//struct FOutsIt
+//{
+//	friend inline FOutsIt begin(FOuts Outs) { return {Outs.begin(), Outs.Num}; }
+//	friend inline FOutsIt end(FOuts Outs)	{ return {Outs.end(), Outs.Num}; }
+//
+//	FLooseType*		It;
+//	const uint32	Num;
+//
+//	FOutItem operator*() const { return {*It, *reinterpret_cast<FLooseValue*>(It+Num); }
+//};
+
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -756,6 +1065,100 @@ FORCENOINLINE static FLooseMember UpgradeUnmatchedMember(FLooseType Type, FLoose
 	return AsMember(Out);
 }
 
+// Source range of source structs -> loose range of source structs
+static FStructRange LoosenStructRangeOnly(FLooseNestedRange Range, FSchemaId Schema, FScratchAllocator& Scratch)
+{
+	FLooseValue* Out = Scratch.AllocateArray<FLooseValue>(Range.Num, FLooseValue{{.IsSet = 1, .InnermostSchema = Schema}});
+	FSourceStructRangeReader SourceIt(Range.Data.Structs, Range.Num);
+	for (uint64 Idx = 0; Idx < Range.Num; ++Idx)
+	{
+		Out[Idx].Data.Struct = SourceIt.GrabData();
+	}
+	return { .Loose = Out };
+}
+
+template<typename T, typename LoosenerType>
+static void LoosenEnums(FEnumLooseData* Dst, TConstArrayView64<T> Src, const LoosenerType& Loosener)
+{
+	for (T Constant : Src)
+	{
+		*Dst++ = { .Enumerator = Loosen(Loosener, Constant) };
+	}
+}
+
+template<typename T>
+static void LoosenEnums(FEnumLooseData* Dst, const T* Src, uint64 Num, const FEnumLoosener& Loosener)
+{
+	return Loosener.IsFlag()	? LoosenEnums<T>(Dst, MakeArrayView64(Src, Num), Loosener.AsFlag())
+								: LoosenEnums<T>(Dst, MakeArrayView64(Src, Num), Loosener.AsFlat());
+}
+
+static FEnumRange LoosenEnums(ELeafWidth SourceWidth, FLooseNestedRange Range, const FEnumLoosener& Loosener, FScratchAllocator& Scratch)
+{
+	check(Loosener.Exists());
+	const void* Src = Range.Data.Enums.Source;
+	FEnumLooseData* Dst = Scratch.AllocateArray<FEnumLooseData>(Range.Num);
+	switch (SourceWidth)
+	{
+		case ELeafWidth::B8:	LoosenEnums(Dst, static_cast<const uint8* >(Src), Range.Num, Loosener); break;
+		case ELeafWidth::B16:	LoosenEnums(Dst, static_cast<const uint16*>(Src), Range.Num, Loosener); break;
+		case ELeafWidth::B32:	LoosenEnums(Dst, static_cast<const uint32*>(Src), Range.Num, Loosener); break;
+		case ELeafWidth::B64:	LoosenEnums(Dst, static_cast<const uint64*>(Src), Range.Num, Loosener); break;
+		default:				check(false); break;
+	}
+
+	return { .Loose = Dst };
+}
+
+static FRangeData LoosenRangeForInput(FLooseType Type, FLooseNestedRange Value, FSchemaId SchemaId, FBatchContext& Ctx)
+{
+	check(Value.Num);
+
+	FLooseType ItemType = ItemOf(Type);
+	if (ItemType.IsRange())
+	{
+		for (FLooseNestedRange& Range : MakeArrayView64(Value.Data.Ranges, Value.Num))
+		{
+			Range.Data = Range.Num ? LoosenRangeForInput(ItemType, Range, SchemaId, Ctx) : Range.Data;
+		}
+		return Value.Data;
+	}
+	else if (ItemType.IsStruct())
+	{
+		check(!Type.InnermostType.Struct.IsDecomposed);
+		return { .Structs = LoosenStructRangeOnly(Value, SchemaId, Ctx.Scratch) };
+	}
+	else
+	{
+		check(ItemType.IsEnum());
+		check(!Type.InnermostType.Enum.IsDecomposed);
+		FEnumSchemaId Id(SchemaId);
+		const FEnumSchema& Schema = ResolveEnumSchema(Ctx.Batch, Id);
+		return { .Enums = LoosenEnums(Schema.Width, Value, ViewLooseners(Ctx)[Id], Ctx.Scratch) };
+	}
+}
+
+static FLooseValue LoosenForInput(FLooseType Type, FLooseValue Value, FSchemaId SchemaId, FBatchContext& Ctx)
+{
+	if (Type.IsRange())
+	{
+		check(Type.NumRanges > 1 || Value.Meta.IsSourceRange);
+		if (uint64 Num = Value.Meta.Num)
+		{
+			Value.Data.Range = LoosenRangeForInput(Type, {Value.Meta.Num, Value.Data.Range}, SchemaId, Ctx);
+		}
+	}
+	else
+	{
+		check(Type.IsEnum());
+		Value.Data.Enum.Loose.Enumerator = Loosen(ViewLooseners(Ctx)[FEnumSchemaId(SchemaId)], Value.Data.Enum.Source);
+	}
+
+	Value.Meta.InnermostSchema = NoId;
+	Value.Meta.IsSourceRange = 0;
+	return Value;
+}
+				
 void FInstanceUpgrader::Give(FLooseType Type, FLooseValue Value, FMatchHelper Helper)
 {
 	FParameterId Name = Value.Meta.Name;
@@ -783,8 +1186,12 @@ Rematch:
 					checkf(ScanIdx < NameMatches.Num, TEXT("Input decomposition match can't be last match for '%s' in '%s'"), *Print(Name), *Print(Struct.Id));
 					Match = Helper.AllMatches[NameMatches.Idx + ScanIdx];
 					++ScanIdx;
-					checkf(Match.Type.Compare(Type), TEXT("The match after an input decomposition match should be of same type"));
+					checkf(CompareDecomposedAndRecomposed(Match.Type, Type), TEXT("The match after an input decomposition match should be of same type, expected %s, actual %s"), *Print(Type), *Print(Match.Type));
 					checkf(!Match.Decomposes(), TEXT("Can't input decompose twice"));
+				}
+				else if (Value.Meta.InnermostSchema && (Type.InnermostIsEnum() || Type.IsRange()))
+				{
+					Value = LoosenForInput(Type, Value, Value.Meta.InnermostSchema.Get(), Ctx);
 				}
 
 				Input(Match, Value);
@@ -799,7 +1206,7 @@ Rematch:
 			// Todo: Only upgrade to next matching version, e.g. upgrading V1 -> V2 -> V3 would miss a V2 match.
 			//		 Determine next version by looking at matches
 			FLooseMember Upgraded = UpgradeUnmatchedMember(Type, Value, *Xform, Ctx);
-			checkSlow(Name.Idx == GetName(Upgraded).Idx);
+			checkSlow(Name.Idx == Upgraded.GetName().Idx);
 
 			bool bVersionUpdated = !Upgraded.GetType().Compare(Type);
 			Type = Upgraded.GetType();
@@ -897,14 +1304,112 @@ void FInstanceUpgrader::Input(FMemberMatch Match, FLooseValue Value)
 	}
 }
 
+static FLooseValue LoosenStruct(const FLooseSchema& LooseSchema, FStructView Source, FEnumLooseners Looseners, FScratchAllocator& Scratch)
+{
+	TArray<FLooseMember, TInlineAllocator<16>> Members;
+	FLooseMemberReader It(LooseSchema, Source, Looseners, Scratch);
+	while (It.HasMore())
+	{
+		FLooseParameter Param = It.Peek(); // Peek() before Grab()
+		Members.Emplace(Param.Type, It.Grab());
+	}
+	
+	uint64 Num(Members.Num());
+	return {{.IsSet = 1, .Num = Num }, {.Struct = {.Loose = Scratch.CloneArray(Num, Members.GetData())}}};
+}
+
+static const FLooseSchema& ObtainSourceSchema(FBatchContext& Ctx, FDeclId Id, FStructSchemaId SchemaId);
+
+static FRangeData LoosenItemsForDecomposition(FLooseType ItemType, FSchemaId SchemaId, FLooseNestedRange Range, FBatchContext& Ctx)
+{
+	if (ItemType.IsRange())
+	{
+		FLooseType InnerItemType = ItemOf(ItemType);
+		for (FLooseNestedRange Item : MakeArrayView64(Range.Data.Ranges, Range.Num))
+		{
+			LoosenItemsForDecomposition(InnerItemType, SchemaId, Item, Ctx);
+		}
+		return {.Ranges = Range.Data.Ranges};
+	}
+	else if (ItemType.IsStruct())
+	{
+		FDeclId Id = ItemType.InnermostId.Get().AsStructDeclId();
+		const FLooseSchema& LooseSchema = ObtainSourceSchema(Ctx, Id, FStructSchemaId(SchemaId));
+		FEnumLooseners Looseners = ViewLooseners(Ctx);
+
+		FLooseValue* Out = Ctx.Scratch.AllocateArray<FLooseValue>(Range.Num);
+		FStructSchemaHandle Schema = { FStructSchemaId(SchemaId), Ctx.Batch };
+		FSourceStructRangeReader SourceIt(Range.Data.Structs, Range.Num);
+		for (uint64 Idx = 0; Idx < Range.Num; ++Idx)
+		{
+			Out[Idx] = LoosenStruct(LooseSchema, SourceIt.GrabView(Schema), Looseners, Ctx.Scratch);
+		}
+
+		return {.Structs = {.Loose = Out}};
+	}
+	else
+	{
+		check(ItemType.IsEnum());
+		unimplemented();
+		FEnumLooseData* Out = nullptr;
+
+		return {.Enums = {.Loose = Out}};
+	}
+}
+
 FLooseValue FInstanceUpgrader::Decompose(FLooseType Type, FLooseValue Value, uint16 DecompIdx)
 {
 	check(DecompIdx < Current->NumDecompositions);
 	uint32 Offset = Current->GetDecompOffsets()[DecompIdx];
 	const void* Ptr = ((const uint8*)Current) + Offset;
+	if (Type.IsRange())
+	{
+		FLooseType ItemType = ItemOf(Type);
+		if (FOptionalSchemaId Schema = Value.Meta.InnermostSchema)
+		{
+			Value.Data.Range = LoosenItemsForDecomposition(ItemType, Schema.Get(), {Value.Meta.Num, Value.Data.Range}, Ctx);
+			Value.Meta.InnermostSchema = NoId;
+		}
+
+		Decompose(ItemType, {Value.Meta.Num, Value.Data.Range}, Ptr);
+		return Value;
+	}
+	
 	return Type.IsStruct()
 		? Decompose(AsStruct(Type, Value.Meta, Value.Data.Struct), *static_cast<const FStructDecomposition*>(Ptr))
 		: Decompose(AsEnum(Type, Value.Meta, Value.Data.Enum), *static_cast<const FEnumDecomposition*>(Ptr));
+}
+
+void FInstanceUpgrader::Decompose(FLooseType ItemType, FLooseNestedRange Range, const void* Decomp)
+{
+	if (Range.Num == 0)
+	{
+		return;
+	}
+	else if (ItemType.IsRange())
+	{
+		for (FLooseNestedRange Item : MakeArrayView64(Range.Data.Ranges, Range.Num))
+		{
+			Decompose(ItemOf(ItemType), Item, Decomp);
+		}
+	}
+	else if (ItemType.IsStruct())
+	{
+		const FStructDecomposition& StructDecomp = *static_cast<const FStructDecomposition*>(Decomp);
+		for (FLooseValue& Item : MakeArrayView64(Range.Data.Structs.Loose, Range.Num))
+		{
+			Item = Decompose(AsStruct(ItemType, Item.Meta, Item.Data.Struct), StructDecomp);
+		}
+	}
+	else
+	{
+		const FEnumDecomposition& EnumDecomp = *static_cast<const FEnumDecomposition*>(Decomp);
+		const FLooseMetadata Dummy = {};
+		for (FEnumLooseData& Item : MakeArrayView64(Range.Data.Enums.Loose, Range.Num))
+		{
+			Item = Decompose(AsEnum(ItemType, Dummy, {.Loose = Item}), EnumDecomp).Data.Enum.Loose;
+		}
+	}
 }
 
 FLooseValue FInstanceUpgrader::Decompose(FLooseType Type, FLooseValue Value, const FEnumDecomposition& Decomp)
@@ -915,23 +1420,22 @@ FLooseValue FInstanceUpgrader::Decompose(FLooseType Type, FLooseValue Value, con
 
 FLooseValue FInstanceUpgrader::Decompose(FEnumMember In, const FEnumDecomposition& Decomp)
 {
-	FEnumeratorData Enumerators = {};
+	FEnumeratorData Enumerator = {};
 	if (In.State == ELooseState::Source)
 	{
 		FEnumLoosener Loosener = Ctx.Transformations[In.Schema.Get()].Source;
-		Enumerators = In.FlagMode	? Loosen(Loosener.AsFlag(), In.Data.Source)
+		Enumerator = In.FlagMode	? Loosen(Loosener.AsFlag(), In.Data.Source)
 									: Loosen(Loosener.AsFlat(), In.Data.Source);
 	}
 	else
 	{
-		Enumerators = In.Data.Loose.Enumerators;
+		Enumerator = In.Data.Loose.Enumerator;
 	}
 
-	FEnumIndexData Indices = In.FlagMode	? Reorder(Enumerators.Flags, Decomp.InputOrder) 
-											: Reorder(Enumerators.Flat, Decomp.InputOrder);
-
+	FEnumIndexData Decomposed = In.FlagMode	? Reorder(Enumerator.Flags, Decomp.InputOrder) 
+											: Reorder(Enumerator.Flat, Decomp.InputOrder);
 	FLooseMetadata Meta = { .IsSet = 1, .Name = In.Name };
-	return { Meta, { .Enum = { .Loose = { .Indices = Indices } } } };
+	return { Meta, {.Enum = {.Loose = {.Decomposed = Decomposed}}} };
 }
 
 static int32 GetInputIndex(FEnumeratorId Name, const TSet<FEnumeratorId>& Order)
@@ -1043,7 +1547,7 @@ static TArrayView<FLooseMember> ReorderInputs(TConstArrayView<FLooseMember> Unso
 	{
 		if (Src)
 		{
-			FSetElementId Place = Order.FindId(GetName(Src));
+			FSetElementId Place = Order.FindId(Src.GetName());
 			AddInput(Place.IsValidId() ? &Expected[Place.AsInteger()] : nullptr, Src.GetType(), Src.GetValue(), /* out */ Unexpected);
 		}
 	}
@@ -1147,9 +1651,28 @@ FOuter FInstanceUpgrader::Resolve(uint8 Recipient)
 	return It->Outer;
 }
 
-// Opt: avoid creating "no-op" recompositions if IsDeclarationOrder(Order)
-FEnumeratorData FInstanceUpgrader::Recompose(FInnermostEnumType Type, FEnumIndexData In, TConstArrayView<FEnumeratorId> Order)
+void FInstanceUpgrader::Recompose(FRangeData Out, uint64 Num, uint8 Depth, TConstArrayView<FEnumeratorId> Order, FInnermostEnumType Type)
 {
+	if (Depth > 1)
+	{
+		for (FLooseNestedRange Inner : TConstArrayView64<FLooseNestedRange>(Out.Ranges, Num))
+		{
+			Recompose(Inner.Data, Inner.Num, Depth - 1, Order, Type);
+		}
+	}
+	else
+	{
+		for (FEnumLooseData& Enum : TArrayView64<FEnumLooseData>(Out.Enums.Loose, Num))
+		{
+			Enum.Enumerator = Recompose(Enum.Decomposed, Order, Type);
+		}
+	}
+}
+
+// Opt: avoid creating "no-op" recompositions if IsDeclarationOrder(Order)
+FEnumeratorData FInstanceUpgrader::Recompose(FEnumIndexData In, TConstArrayView<FEnumeratorId> Order, FInnermostEnumType Type)
+{
+	check(Type.IsDecomposed);
 	if (Type.FlagMode)
 	{
 		FEnumeratorIdSet Out = {};
@@ -1174,23 +1697,41 @@ static TConstArrayView<FEnumeratorId> GetRecompOrder(const FVersionUpgrades& Ver
 	return MakeArrayView(reinterpret_cast<const FEnumeratorId*>(&Jump + Jump), Output.NumInners);
 }
 
-void FInstanceUpgrader::Recompose(TArrayView<FOut> Outputs, TConstArrayView<FOutParameter> Params)
+void FInstanceUpgrader::Recompose(FOuts Outputs, TConstArrayView<FOutParameter> Params)
 {
 	checkSlow(Outputs.Num() <= Params.Num());
-	for (FLooseMember& Output : EditOutputs(Outputs))
+	for (FLooseMember& Output : FFriend::Edit(Outputs))
 	{
 		FOutParameter Param = PopFirst(Params);
 		
 		check(Output.GetType().CompareAll(Param.Type));
-		checkf(Output || Param.Type.OptionalParameter, TEXT("Out parameter '%s' is required but wasn't set while upgrading %s"), 
-			*Print(GetName(Output)), *Ctx.Debug.Print(Struct.Id));
+		checkf(Output || Param.Type.OptionalParameter, TEXT("Required output '%s' missing while upgrading %s"), 
+			*Print(Output.GetName()), *Ctx.Debug.Print(Struct.Id));
 		
-		if (Param.NumInners && Param.Type.InnermostType.Kind == EInnermostKind::Enum)
+		if (Param.NumInners)
 		{
-			check(Output.GetValue().Meta.Num == Param.NumInners);
-			Output.EditTypechecked().Meta.Num = 0; // Reset num enumerator indices
-			FEnumLooseData& Enum = Output.EditTypechecked().Data.Enum.Loose;
-			Enum.Enumerators = Recompose(Param.Type.InnermostType.Enum, Enum.Indices, GetRecompOrder(*Current, Param));
+			if (Param.Type.InnermostType.Kind == EInnermostKind::Enum)
+			{
+				TConstArrayView<FEnumeratorId> Order = GetRecompOrder(*Current, Param);
+				FLooseValue& OutValue = Output.EditTypechecked();
+				if (Param.Type.IsRange())
+				{
+					Recompose(OutValue.Data.Range, OutValue.Meta.Num, Param.Type.NumRanges, Order, Param.Type.InnermostType.Enum);						
+				}
+				else
+				{
+					check(OutValue.Meta.Num == Param.NumInners);
+					OutValue.Meta.Num = 0; // Reset num enumerator indices
+					FEnumLooseData& Enum = OutValue.Data.Enum.Loose;
+					Enum.Enumerator = Recompose(Enum.Decomposed, Order, Param.Type.InnermostType.Enum);			
+				}
+				Output.MarkEnumRecomposed();
+			}
+			else
+			{
+				check(Param.Type.InnermostType.Kind == EInnermostKind::Struct);
+				Output.MarkStructRecomposed();
+			}
 		}
 	}
 }
@@ -1210,7 +1751,7 @@ void FInstanceUpgrader::Run(FOp Op, const FIn* Inputs, uint8 Recipient)
 		FMatchHelper Helper(*To.Instance->Current);
 		for (const FOut& Output : Scope.Outputs)
 		{
-			if (const FLooseMember& Member = ReadOutput(Output))
+			if (const FLooseMember& Member = FFriend::Read(Output))
 			{
 				To.Instance->Give(Member.GetType(), Member.GetValue(), Helper);
 			}
@@ -1220,7 +1761,7 @@ void FInstanceUpgrader::Run(FOp Op, const FIn* Inputs, uint8 Recipient)
 	{
 		for (const FOut& Output : Scope.Outputs)
 		{
-			if (const FLooseMember& Member = ReadOutput(Output))
+			if (const FLooseMember& Member = FFriend::Read(Output))
 			{
 				Give(Member.GetType(), Member.GetValue());
 			}
@@ -1268,7 +1809,7 @@ static void RenameMembers(TArrayView<FLooseMember> Members, const FParameterInde
 	{
 		if (Member || Member.IsMismatch())
 		{
-			FOptionalMemberId Name = From.Resolve(GetName(Member));
+			FOptionalMemberId Name = From.Resolve(Member.GetName());
 			FParameterId Reindexed = To.Index(Name);
 			Member.Rename(Reindexed);
 		}
@@ -1291,7 +1832,7 @@ FLooseStruct FInstanceUpgrader::Finish(EMismatch& OutMismatch)
 	for (const FLooseMember& Member : Outcome)
 	{
 		if (!Member && !Member.IsOptional() &&
-			!Algo::FindByPredicate(Mismatches, [&Member](const FLooseMember& Mismatch) { return Member.GetValue().Meta.Name == Mismatch.GetValue().Meta.Name; }))
+			!Algo::FindByPredicate(Mismatches, [&Member](const FLooseMember& Mismatch) { return Member.GetName() == Mismatch.GetName(); }))
 		{
 			Mismatches.Add_GetRef(Member).EditTypechecked().Meta.Mismatch = EMismatch::Missing;
 		}
@@ -1309,6 +1850,11 @@ FLooseStruct FInstanceUpgrader::Finish(EMismatch& OutMismatch)
 FString FInstanceUpgrader::Print(FParameterId Parameter) const
 {
 	return Ctx.Debug.Print(Ctx.LooseIds.Get(Struct.Id).Resolve(Parameter));
+}
+
+FString FInstanceUpgrader::Print(FLooseType Type) const
+{
+	return Ctx.Debug.Print(Type);
 }
 
 FLooseStruct FInstanceUpgrader::Upgrade(FStructView In, const FLooseSchema& From, const FLooseSchema* To, EMismatch& OutMismatch)
@@ -1492,9 +2038,9 @@ static bool	MatchStruct(const FStructDeclaration& Decl, const FStructSchema& Sch
 
 struct FNestedMemberType
 {
-	const FMemberType*	InnerRangeTypes = nullptr;
-	uint32				NumInnerRanges = 0;
 	FMemberType			Type;
+	uint32				NumInnerRanges = 0;
+	const FMemberType*	InnerRangeTypes = nullptr;
 };
 
 // CreateSourceSchema/CreateTargetSchema/FastenStruct helper
@@ -1520,17 +2066,19 @@ struct FMemberTypeIterator
 
 	FNestedMemberType Grab()
 	{
-		FNestedMemberType Out;
 		check(TypeIt < TypeEnd);
-		Out.Type = *TypeIt++;
-		Out.InnerRangeTypes = Out.Type.IsRange() ? RangeIt : nullptr;
-		for (FMemberType Type = Out.Type; Type.IsRange(); Type = *RangeIt++)
+		FMemberType Type = *TypeIt++;
+		return Type.IsRange() ? GrabInnerRanges(Type) : FNestedMemberType{Type};
+	}
+
+	FNestedMemberType GrabInnerRanges(FMemberType Type)
+	{
+		const FMemberType* Out = RangeIt;
+		while ((RangeIt++)->IsRange())
 		{
-			++Out.NumInnerRanges;
-			check(RangeIt < RangeEnd);
+			check(RangeIt <= RangeEnd);
 		}
-		
-		return Out;
+		return {Type, static_cast<uint32>(RangeIt - Out), Out};
 	}
 };
 
@@ -1564,7 +2112,7 @@ struct FSchemaInnermostIdIterator
 
 	FInnerId GrabEnum(EEnumMode& OutMode)
 	{
-		OutMode = EnumFlagModes[It->Idx] ? EEnumMode::Flag : EEnumMode::Flat;
+		OutMode = EnumFlagModes[It->Idx - StructVersions.Num()] ? EEnumMode::Flag : EEnumMode::Flat;
 		FSchemaId Id = *It++;
 		return RuntimeIds[Id];
 	}
@@ -1643,6 +2191,10 @@ FInnermostType GrabInnermost(InnermostIterator& InnermostIt, FMemberType In, FOp
 // CreateSourceSchema helper
 struct FSourceLooseTypeIterator
 {
+	FSourceLooseTypeIterator(const FStructSchema& Struct, const FSourceSchemas& Schemas)
+	: FSourceLooseTypeIterator(Struct, Schemas.RuntimeIds, Schemas.StructVersions, Schemas.EnumFlagModes)
+	{}
+
 	FSourceLooseTypeIterator(const FStructSchema& Struct, FInnerIds RuntimeIds, TConstArrayView<uint16> Versions, const TBitArray<>& FlagModes)
 	: SkipSuper(SkipDeclaredSuperSchema(Struct.Inheritance))
 	, TypeIt(Struct.GetMemberTypes().LeftChop(SkipSuper), Struct.GetRangeTypes())
@@ -1686,7 +2238,8 @@ struct FTargetLooseTypeIterator
 	{
 		FNestedMemberType Mid = TypeIt.Grab();
 		FMemberType InnerRangeType = Mid.InnerRangeTypes ? Mid.InnerRangeTypes[0] : Mid.Type;
-		FOptionalInnerId InnermostId = IsStructOrEnum(Mid.Type) ? ToOptional(InnerIdIt.Grab()) : NoId;
+		FMemberType InnermostType = Mid.NumInnerRanges ? Mid.InnerRangeTypes[Mid.NumInnerRanges - 1] : Mid.Type;
+		FOptionalInnerId InnermostId = IsStructOrEnum(InnermostType) ? ToOptional(InnerIdIt.Grab()) : NoId;
 		return { Mid.Type, InnerRangeType, static_cast<uint16>(Mid.NumInnerRanges), InnermostId, Mid.InnerRangeTypes };
 	}
 };
@@ -1698,17 +2251,22 @@ struct FBatchRun
 	: RuntimeIds{{InnerIds}}
 	, History(Upgrades)
 	, Scratch(InScratch)
-	, Debug(Upgrades.Ids)
-	{}
+	, Debug(Upgrades.Ids, History.LooseIds)
+	{
+		TlsDebug = &Debug;
+	}
+	~FBatchRun()
+	{
+		TlsDebug = nullptr;
+	}
 
 	FInnerIds						RuntimeIds;
 	FTransformations				Transformations;
 	const FHistory&					History;
 	FScratchAllocator&				Scratch;
 	FSchemaBatchId					SourceBatch;
-	const FDebugIds					Debug;
+	FDebugPrinter					Debug;
 
-	FLooseSchema*					CreateSourceSchema(const FStructSchema& Struct, FParameterIndexer& ParamIds, TConstArrayView<uint16> StructVersions, const TBitArray<>& EnumFlagModes);
 	void							CreateTransformations(const TBitArray<>& MatchingSchemas, const FSchemaBatch& Batch);
 	FUpgradedInstance				UpgradeOrRebuild(FStructView Source);
 	FUpgradedInstance				UpgradeStruct(FStructView Source, FTransformation Xform) const;
@@ -1745,18 +2303,16 @@ static FLooseSchema* CreateSchema(FScratchAllocator& Scratch, uint16 Version, ui
 	return new (Scratch.Allocate(Size, alignof(FLooseSchema))) FLooseSchema(Header);
 }
 
-FLooseSchema* FBatchRun::CreateSourceSchema(const FStructSchema& Schema, FParameterIndexer& ParamIds, TConstArrayView<uint16> StructVersions, const TBitArray<>& EnumFlagModes)
+static FLooseSchema* CreateSourceSchema(const FStructSchema& Schema, const FSourceSchemas& Schemas, FParameterIndexer& ParamIds, FScratchAllocator& Scratch)
 {
 	FLooseSchema* Out = CreateSchema(Scratch, Schema.Version, Schema.NumMembers);
-
 	const FMemberId* NameIt = Schema.GetMemberNames().GetData();
-	FSourceLooseTypeIterator TypeIt(Schema, RuntimeIds, StructVersions, EnumFlagModes);
+	FSourceLooseTypeIterator TypeIt(Schema, Schemas);
 	for (FLooseParameter& Param : MakeArrayView(Out->Members, Schema.NumNames()))
 	{
 		Param.Name = ParamIds.Index(*NameIt++);
 		Param.Type = TypeIt.Grab();
 	}
-
 	return Out;
 }
 
@@ -1810,6 +2366,22 @@ static TBitArray<> ExtractFlagModes(TSchemaRange<const FEnumSchema> Schemas)
 	return Out;
 }
 
+static void AddEnumInputSchemas(TBitArray<>& OutEnumSchemaInputs, const TSet<FEnumId>& EnumLookup, const FVersionUpgrades& Version)
+{
+	for (FMemberMatch Match : MakeArrayView(Version.GetMatches(), Version.NumMatches))
+	{
+		if (Match.Type.InnermostIsEnum())
+		{
+			FEnumId Id = Match.Type.InnermostId.Get().AsEnum();
+			FSetElementId Idx = EnumLookup.FindId(Id);
+			if (Idx.IsValidId() && Idx.AsInteger() < OutEnumSchemaInputs.Num())
+			{
+				OutEnumSchemaInputs[Idx.AsInteger()] = true;
+			}
+		}
+	}
+}
+
 static void AddInnerIdOutputs(TSet<FDeclId>& OutStructs, TSet<FEnumId>& OutEnums, const FVersionUpgrades& Version)
 {
 	const FOutParameter* Outputs = Version.GetOutputs();
@@ -1820,12 +2392,13 @@ static void AddInnerIdOutputs(TSet<FDeclId>& OutStructs, TSet<FEnumId>& OutEnums
 			if (Output.Type.InnermostId)
 			{
 				FInnerId Inner = Output.Type.InnermostId.Get();
-				if (Output.Type.IsStruct())
+				if (Output.Type.InnermostIsStruct())
 				{
 					OutStructs.Emplace(Inner.AsStruct());
 				}
 				else
 				{
+					check(Output.Type.InnermostIsEnum());
 					OutEnums.Add(Inner.AsEnum());
 				}
 			}
@@ -1833,10 +2406,63 @@ static void AddInnerIdOutputs(TSet<FDeclId>& OutStructs, TSet<FEnumId>& OutEnums
 	}
 }
 
-static FEnumLoosener CreateEnumLoosener(const FEnumSchema& Schema, bool bNeeded, FEnumeratorIndexer& Ids, FScratchAllocator& Scratch)
+static bool LoosenerRequired(const FFlagEnumLoosener& Loosener, uint32 Num)
+{
+	for (uint32 Idx = 0; Idx < Num; ++Idx)
+	{
+		if (Loosener.FlagNames[Idx].Idx != Idx)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+template<typename T>
+static FEnumLoosener CreateFlagLoosener(const FEnumSchema& Schema, bool bNeeded, FEnumeratorIndexer& Ids, FScratchAllocator& Scratch)
+{
+	FFlagEnumLoosener Out = {};
+	if (const T* Constants = Schema.ExplicitConstants ? GetConstants<T>(Schema).GetData() : nullptr)
+	{
+		for (uint32 Idx = 0, Num = Schema.Num; Idx < Num; ++Idx)
+		{
+			check(FMath::CountBits64(Constants[Idx]) == 1);
+			uint64 BitIdx = FMath::FloorLog2NonZero_64(Constants[Idx]);
+			Out.FlagNames[BitIdx] = Ids.Index(Schema.Footer[Idx]);
+		}
+	}
+	else
+	{
+		for (uint32 Idx = 0, Num = Schema.Num; Idx < Num; ++Idx)
+		{
+			Out.FlagNames[Idx] = Ids.Index(Schema.Footer[Idx]);
+		}
+	}
+
+	return LoosenerRequired(Out, Schema.Num) ? FEnumLoosener(bNeeded, *new (Scratch) FFlagEnumLoosener(Out)) : FEnumLoosener();
+}
+
+template<typename T>
+static FEnumLoosener CreateFlatLoosener(const FEnumSchema& Schema, bool bNeeded, FEnumeratorIndexer& Ids, FScratchAllocator& Scratch)
 {
 	unimplemented();
-	return {};
+	return FEnumLoosener();
+}
+
+static FEnumLoosener CreateEnumLoosener(const FEnumSchema& Schema, bool bNeeded, FEnumeratorIndexer& Ids, FScratchAllocator& Scratch)
+{
+	switch (Schema.Width)
+	{
+		case ELeafWidth::B8:	return Schema.FlagMode	? CreateFlagLoosener<uint8 >(Schema, bNeeded, Ids, Scratch)
+														: CreateFlatLoosener<uint8 >(Schema, bNeeded, Ids, Scratch);
+		case ELeafWidth::B16:	return Schema.FlagMode	? CreateFlagLoosener<uint16>(Schema, bNeeded, Ids, Scratch)
+														: CreateFlatLoosener<uint16>(Schema, bNeeded, Ids, Scratch);
+		case ELeafWidth::B32:	return Schema.FlagMode	? CreateFlagLoosener<uint32>(Schema, bNeeded, Ids, Scratch)
+														: CreateFlatLoosener<uint32>(Schema, bNeeded, Ids, Scratch);
+		case ELeafWidth::B64:	return Schema.FlagMode	? CreateFlagLoosener<uint64>(Schema, bNeeded, Ids, Scratch)
+														: CreateFlatLoosener<uint64>(Schema, bNeeded, Ids, Scratch);
+		default:				check(false); return FEnumLoosener();
+	}
 }
 
 // Contiguous constants will match contiguous declaration order of FEnumeratorId indices
@@ -1871,6 +2497,21 @@ static FEnumFastener CreateEnumFastener(const FEnumDeclaration* Decl, FScratchAl
 	return { Decl && RequiresFastening(Decl->GetEnumerators(), Decl->Mode) ? Decl : nullptr };
 }
 
+static const FLooseSchema& ObtainSourceSchema(FBatchContext& Ctx, FDeclId Id, FStructSchemaId SchemaId)
+{
+	const FTransformation& Xform = Ctx.Transformations[Id];
+	check(!Xform.Upgrades);
+	const FLooseSchema*& Cache = Xform.SourceSchema;
+	if (!Cache)
+	{
+		const FSourceSchemas& Schemas = Ctx.Transformations.Schemas;
+		const FStructSchema& Schema = GetStructSchemas(*Schemas.Batch)[SchemaId.Idx];
+		Cache = CreateSourceSchema(Schema, Schemas, Ctx.LooseIds.Get(Id), Ctx.Scratch);
+	}
+
+	return *Cache;
+}
+
 void FBatchRun::CreateTransformations(const TBitArray<>& MatchingSchemas, const FSchemaBatch& Batch)
 {
 	FLooseIndexers& LooseIds = History.LooseIds;
@@ -1878,21 +2519,16 @@ void FBatchRun::CreateTransformations(const TBitArray<>& MatchingSchemas, const 
 	const TMap<FDeclId, FStructUpgradesPtr>& CompiledUpgrades = History.CompiledUpgrades;
 	const TSchemaRange<const FStructSchema> StructSchemas = GetStructSchemas(Batch);
 	const TSchemaRange<const FEnumSchema> EnumSchemas = GetEnumSchemas(Batch);
-	const TArray<uint16> StructVersions = ExtractVersions(StructSchemas);
-	const TBitArray<> EnumFlagModes = ExtractFlagModes(EnumSchemas);
-	const uint32 NumSourceStructs = StructVersions.Num();
+	Transformations.Schemas = { uint32(StructSchemas.Num()), &Batch, RuntimeIds, ExtractVersions(StructSchemas),  ExtractFlagModes(EnumSchemas) }; 
 
 	TArray<FTransformation>& StructXforms = Transformations.Structs;
 	TSet<FDeclId>& StructLookup = Transformations.StructLookup;
 	TArray<FEnumTransformation>& EnumXforms = Transformations.Enums;
 	TSet<FEnumId>& EnumLookup = Transformations.EnumLookup;
-	Transformations.NumSourceStructs = StructSchemas.Num();
 	StructXforms.SetNum(StructSchemas.Num());
 	StructLookup.Reserve(StructSchemas.Num());
 	EnumXforms.SetNum(EnumSchemas.Num());
 	EnumXforms.Reserve(EnumSchemas.Num());
-	
-	TSet<FEnumId> EnumDecompositions;
 
 	// Create initial struct transforms
 	for (uint32 Idx = 0; int32(Idx) < StructSchemas.Num(); ++Idx)
@@ -1902,7 +2538,7 @@ void FBatchRun::CreateTransformations(const TBitArray<>& MatchingSchemas, const 
 		{
 			FParameterIndexer& Ids = LooseIds.Get(Id);
 			FTransformation& Xform = StructXforms[Idx];
-			Xform.SourceSchema = CreateSourceSchema(StructSchemas[Idx], Ids, StructVersions, EnumFlagModes);
+			Xform.SourceSchema = CreateSourceSchema(StructSchemas[Idx], Transformations.Schemas, Ids, Scratch);
 			Xform.Upgrades = CompiledUpgrades.FindChecked(Id).Get();
 			Xform.TargetSchema = History.LatestSchemas.Obtain(Id, Declarations, Ids);
 		}
@@ -1930,6 +2566,7 @@ void FBatchRun::CreateTransformations(const TBitArray<>& MatchingSchemas, const 
 	
 	// Find renames and inner types outputted by upgrade ops,
 	// which aren't part of schema batch
+	TBitArray<> EnumInputSchemas(false, EnumSchemas.Num());
 	TArrayView<FTransformation> Unscanned = StructXforms;
 	while (Unscanned.Num() > 0)
 	{
@@ -1942,6 +2579,7 @@ void FBatchRun::CreateTransformations(const TBitArray<>& MatchingSchemas, const 
 				// for (const FVersionUpgrades* Version : ViewVersionsFrom(*Upgrades, FirstVersion))
 				for (const FVersionUpgrades* Version : ViewVersions(*Upgrades))
 				{
+					AddEnumInputSchemas(/* out */ EnumInputSchemas, EnumLookup, *Version);
 					AddInnerIdOutputs(/* out */ StructLookup, /* out */ EnumLookup, *Version);
 				}
 
@@ -1967,18 +2605,22 @@ void FBatchRun::CreateTransformations(const TBitArray<>& MatchingSchemas, const 
 		}
 	}
 
-	// Create source looseners for enum input decompositions (that might not be needed)
-	for (FEnumId Id : EnumDecompositions)
+	// Create source looseners for all input enums
+	TBitArray<> MissingLooseners;
+	MissingLooseners.AddRange(MatchingSchemas, EnumSchemas.Num(), StructSchemas.Num());
+	MissingLooseners.CombineWithBitwiseAND(EnumInputSchemas, EBitwiseOperatorFlags::MinSize);
+	for (TConstSetBitIterator<> It(MissingLooseners); It; ++It)
 	{
-		int32 Idx = EnumLookup.FindId(Id).AsInteger();
-		if (Idx > INDEX_NONE && Idx < EnumXforms.Num())
-		{
-			FEnumLoosener& Source = EnumXforms[Idx].Source;
-			Source = Source.Exists() ? Source : CreateEnumLoosener(EnumSchemas[Idx], /* bNeeded */ false, LooseIds.Get(Id), Scratch);
-		}
+		int32 Idx = It.GetIndex();
+		FEnumId Id = EnumLookup.Get(FSetElementId::FromInteger(Idx));
+		FEnumTransformation& Xform = EnumXforms[Idx];
+		check(!Xform.Source.Exists());
+		Xform.Source = CreateEnumLoosener(EnumSchemas[Idx], /* bNeeded */ false, LooseIds.Get(Id), Scratch);
+		// Create fastener too, only needed for output enums
+		Xform.Loose = CreateEnumFastener(Declarations.Find(Id), Scratch);
 	}
 
-	// Create fasteners for enum output recompositions
+	// Create fasteners for enum outputs that lack schema in the batch
 	EnumXforms.SetNum(EnumLookup.Num());
 	TArrayView<FEnumTransformation> OutputEnumXforms = MakeArrayView(EnumXforms).RightChop(EnumSchemas.Num());
 	for (int32 Idx = EnumSchemas.Num(); FEnumTransformation& Xform : OutputEnumXforms)
@@ -1998,7 +2640,7 @@ static FLooseType IndexObsolete(FLiteralIndexerBase& Ids)
 }
 
 // @param In isn't mismatched
-static FLooseStruct ReorderAsDeclaration(FLooseStruct In, const FLooseSchema& Declared, FScratchAllocator& Scratch)
+static FLooseStruct ReorderAsDeclaration(FLooseStruct In, const FLooseSchema& Declared, EMismatch& OutMismatch, FScratchAllocator& Scratch, FDebugPrinter Debug)
 {
 	// opt: check if In members have consecutive names, if so type-check and return In
 	//		could also compact and only return IsSet members and reuse the existing In allocation
@@ -2009,18 +2651,37 @@ static FLooseStruct ReorderAsDeclaration(FLooseStruct In, const FLooseSchema& De
 		new (OutIt++) FLooseMember(MakeMember(Param));
 	}
 
+	TArray<FLooseMember> Mismatches;
 	TArrayView<FLooseMember> Out(OutIt - Declared.NumMembers, Declared.NumMembers);
 	for (FLooseMember Src : MakeArrayView(In.Members, In.Num))
 	{
 		if (Src)
 		{
-			FParameterId Name = GetName(Src);
-			check(Name.Idx < Out.Num()); // Should've been a mismatch
-			FLooseMember& Dst = Out[Name.Idx];
-			check(!Dst);
-			check(Src.GetType().Compare(Dst.GetType()));
-			Dst.SetTypechecked(Src.GetValue());
+			FParameterId Name = Src.GetName();
+			FLooseMember* Dst = Name.Idx < Out.Num() ? &Out[Name.Idx] : nullptr;
+			if (Dst && Src.GetType().Compare(Dst->GetType()) && !*Dst)
+			{
+				Dst->SetTypechecked(Src.GetValue());
+			}
+			else
+			{
+				Src.EditTypechecked().SetFirstMismatch(Dst ? (*Dst ? EMismatch::Duplicate : EMismatch::Type): EMismatch::Surplus);
+				Mismatches.Add(Src);
+			}
 		}
+	}
+
+	if (Mismatches.Num())
+	{
+		// Report first mismatch type
+		OutMismatch = Mismatches[0].GetValue().Meta.Mismatch;
+		check(OutMismatch != EMismatch::No);
+
+		int32 NumAll = Declared.NumMembers + Mismatches.Num();
+		FLooseMember* All = static_cast<FLooseMember*>(Scratch.AllocateZeroed(NumAll * sizeof(FLooseMember), alignof(FLooseMember)));
+		FMemory::Memcpy(All, Out.GetData(), Out.NumBytes());
+		FMemory::Memcpy(All + Declared.NumMembers, Mismatches.GetData(), Mismatches.NumBytes());
+		Out = MakeArrayView(All, NumAll);
 	}
 
 	return { In.Id, In.Version, static_cast<uint16>(Out.Num()), Out.GetData() };
@@ -2028,7 +2689,7 @@ static FLooseStruct ReorderAsDeclaration(FLooseStruct In, const FLooseSchema& De
 
 FUpgradedInstance FBatchRun::UpgradeStruct(FStructView Source, FTransformation Xform) const
 {
-	FBatchContext Ctx = { Transformations, Scratch, History.Ids, History.LooseIds, IndexObsolete(History.Ids), Source.Schema.Batch, {Scratch}, {}, Debug };
+	FBatchContext Ctx = { Transformations, Scratch, History.Ids, History.LooseIds, IndexObsolete(History.Ids), Source.Schema.Batch, {Scratch}, FContext(Scratch), Debug };
 	FInstanceUpgrader SourceUpgrader(Ctx, *Xform.Upgrades, Xform.SourceSchema->Version);
 	EMismatch Mismatch = EMismatch::No;
 	FLooseStruct Upgraded = SourceUpgrader.Upgrade(Source, *Xform.SourceSchema, Xform.TargetSchema, /* out */ Mismatch);
@@ -2044,7 +2705,8 @@ FUpgradedInstance FBatchRun::UpgradeStruct(FStructView Source, FTransformation X
 		}
 		else
 		{
-			Upgraded = ReorderAsDeclaration(Upgraded, *Xform.TargetSchema, Ctx.Scratch);
+			Upgraded = ReorderAsDeclaration(Upgraded, *Xform.TargetSchema, /* out */ Mismatch, Scratch, Ctx.Debug);
+			break;
 		}
 	}
 
@@ -2136,7 +2798,7 @@ FBuiltStruct* FBatchRun::FastenStruct(FLooseStruct Struct) const
 void FBatchRun::FastenMembers(FMemberBuilder& Out, TConstArrayView<FLooseMember> Members, const FParameterIndexer& Names, const FStructDeclaration& Declaration) const
 {
 	// Fasten super
-	if (Names.Resolve(GetName(Members[0])) == NoId)
+	if (Names.Resolve(Members[0].GetName()) == NoId)
 	{
 		FStructMember Super = AsStruct(Members[0]);
 		Members.RightChopInline(1);
@@ -2154,7 +2816,7 @@ void FBatchRun::FastenMembers(FMemberBuilder& Out, TConstArrayView<FLooseMember>
 			// todo: decide pass down Declared.GetInnermostType() to get enum width or not
 			// maybe pass down innermost leaf size, 0 if not leaf
 			FBuiltValue Value = FastenMember(Member /*, Declared.GetInnermostType()*/);
-			FMemberId Name = Names.Resolve(GetName(Member)).Get();
+			FMemberId Name = Names.Resolve(Member.GetName()).Get();
 			Out.Add(Name, {Declared, Value});
 		}
 	}
@@ -2196,7 +2858,8 @@ FBuiltStruct* FBatchRun::FastenStruct(FStructMember Struct) const
 		FTransformation Xform = Transformations[Struct.Id];
 		checkf(!Xform.Upgrades, TEXT("Struct should've been upgraded already"));
 		check(Xform.TargetSchema);
-		Loose = ReorderAsDeclaration(Loose, *Xform.TargetSchema, Scratch);
+		Loose = ReorderAsDeclaration(Loose, *Xform.TargetSchema, /* out */ Struct.Mismatch, Scratch, Debug);
+		check(Struct.Mismatch == EMismatch::No);
 	}
 		
 	return FastenStruct(Loose);
@@ -2211,8 +2874,8 @@ uint64 FBatchRun::FastenEnum(FEnumMember Enum) const
 	//checkf(Enum.State == ELooseState::UpgradedLoose, TEXT("Enum not fully upgraded"));
 	FEnumFastener Fastener = Transformations[Enum.Id].Loose;
 	const FEnumeratorIndexer& Indexer = History.LooseIds.Get(Enum.Id); // opt: No need to lookup if no fastener...
-	return Enum.FlagMode ? Fasten(Fastener, Enum.Data.Loose.Enumerators.Flags, Indexer)
-						 : Fasten(Fastener, Enum.Data.Loose.Enumerators.Flat, Indexer);
+	return Enum.FlagMode ? Fasten(Fastener, Enum.Data.Loose.Enumerator.Flags, Indexer)
+						 : Fasten(Fastener, Enum.Data.Loose.Enumerator.Flat, Indexer);
 }
 
 FBuiltRange* FBatchRun::FastenRange(FRangeMember Range) const
@@ -2226,17 +2889,19 @@ FBuiltRange* FBatchRun::FastenRange(FLooseType Type, FLooseMetadata Meta, FRange
 	{
 		return FastenRanges(Type, Meta, MakeArrayView(Data.Ranges, Meta.Num));
 	}
-	else if (Type.IsStruct())
+	else if (Type.InnermostIsStruct())
 	{
+		check(!Meta.IsSourceRange); // todo: call RebuildRanges. Should only matter for enums/structs
 		return FastenStructs(Type.InnermostId.Get().AsStructDeclId(), Meta, Data.Structs);
 	}
-	else if (Type.IsEnum())
+	else if (Type.InnermostIsEnum())
 	{
+		check(!Meta.IsSourceRange); // todo: call RebuildRanges. Should only matter for enums/structs
 		return FastenEnums(Type.InnermostId.Get().AsEnum(), Type.InnermostType.Enum, Meta, Data);
 	}
 	else
 	{
-		return FastenArithmetics(Type.InnermostType.Kind, Meta.Num, Data.Leaves);
+		return FastenArithmetics(Type.InnermostType.Kind, Meta.Num, Data.Arithmetics.Source);
 	}
 }
 
@@ -2250,29 +2915,27 @@ FBuiltRange* FBatchRun::FastenRanges(FLooseType Type, FLooseMetadata Meta, TCons
 	FBuiltRange* Out = FBuiltRange::Create(Scratch, Ranges.Num(), sizeof(FBuiltRange*));
 	FBuiltRange** OutIt = reinterpret_cast<FBuiltRange**>(Out->Data);
 
-	FLooseType InnerType = Type;
-	InnerType.NumRanges--;
-
-	if (InnerType.IsRange())
+	FLooseType ItemType = ItemOf(Type);
+	if (ItemType.IsRange())
 	{
 		for (FLooseNestedRange Range : Ranges)
 		{
-			*OutIt++ = FastenRanges(InnerType, Meta, MakeArrayView(Range.Data.Ranges, Range.Num));
+			*OutIt++ = FastenRanges(ItemType, Meta, MakeArrayView(Range.Data.Ranges, Range.Num));
 		}
 	}
-	else if (InnerType.IsStruct())
+	else if (ItemType.IsStruct())
 	{
-		FDeclId Id = InnerType.InnermostId.Get().AsStructDeclId();
+		FDeclId Id = ItemType.InnermostId.Get().AsStructDeclId();
 		for (FLooseNestedRange Range : Ranges)
 		{
 			Meta.Num = Range.Num;
 			*OutIt++ = FastenStructs(Id, Meta, Range.Data.Structs);
 		}
 	}
-	else if (InnerType.IsEnum())
+	else if (ItemType.IsEnum())
 	{
-		FEnumId Id = InnerType.InnermostId.Get().AsEnum();
-		FInnermostEnumType InnermostType = InnerType.InnermostType.Enum;
+		FEnumId Id = ItemType.InnermostId.Get().AsEnum();
+		FInnermostEnumType InnermostType = ItemType.InnermostType.Enum;
 		for (FLooseNestedRange Range : Ranges)
 		{
 			Meta.Num = Range.Num;
@@ -2283,7 +2946,7 @@ FBuiltRange* FBatchRun::FastenRanges(FLooseType Type, FLooseMetadata Meta, TCons
 	{
 		for (FLooseNestedRange Range : Ranges)
 		{
-			*OutIt++ = FastenArithmetics(InnerType.InnermostType.Kind, Range.Num, Range.Data.Leaves);
+			*OutIt++ = FastenArithmetics(ItemType.InnermostType.Kind, Range.Num, Range.Data.Arithmetics.Source);
 		}
 	}
 
@@ -2296,23 +2959,69 @@ FBuiltRange* FBatchRun::FastenStructs(FDeclId Id, FLooseMetadata Meta, FStructRa
 	{
 		return nullptr;
 	}
-	else if (Meta.InnermostSchema)
-	{
-		FStructSchemaHandle Schema = { FStructSchemaId(Meta.InnermostSchema.Get()), SourceBatch };
-		return RebuildStructs(FStructRangeView(Meta.Num, ViewSkippableSlice(Structs.Source), Schema), Id);
-	}
-
+	
 	const FParameterIndexer& Names = History.LooseIds.Get(Id);
 	const FStructDeclaration& Declaration = History.Latest.Get(Id);
 
 	FBuiltRange* Out = FBuiltRange::Create(Scratch, Meta.Num, sizeof(FBuiltStruct*));
 	FBuiltStruct** OutIt = reinterpret_cast<FBuiltStruct**>(Out->Data);
-
 	FMemberBuilder Tmp;
-	for (FLooseValue Struct : TConstArrayView64<FLooseValue>(Structs.Loose, Meta.Num))
+	if (Meta.InnermostSchema)
 	{
-		FastenMembers(Tmp, MakeArrayView(Struct.Data.Struct.Loose, Struct.Meta.Num), Names, Declaration);
-		*OutIt++ = Tmp.BuildAndReset(Scratch, Declaration, Debug); 
+		FStructSchemaHandle Schema = { FStructSchemaId(Meta.InnermostSchema.Get()), SourceBatch };
+		for (FSourceStructRangeReader SourceIt(Structs, Meta.Num); SourceIt.HasMore();)
+		{
+			RebuildMembers(Tmp, SourceIt.GrabView(Schema), Id);
+			*OutIt++ = Tmp.BuildAndReset(Scratch, Declaration, Debug); 
+		}
+	}
+	else
+	{
+		for (FLooseValue Struct : TConstArrayView64<FLooseValue>(Structs.Loose, Meta.Num))
+		{
+			if (Struct.Meta.InnermostSchema)
+			{
+				RebuildMembers(Tmp, AsSourceStruct(Struct, SourceBatch), Id);
+			}
+			else
+			{
+				FastenMembers(Tmp, MakeArrayView(Struct.Data.Struct.Loose, Struct.Meta.Num), Names, Declaration);
+			}
+			*OutIt++ = Tmp.BuildAndReset(Scratch, Declaration, Debug); 
+		}
+		
+	}
+	check(OutIt == Out->AsStructs().GetData() + Meta.Num);
+	return Out;
+}
+
+template<typename T>
+FBuiltRange* FastenLooseEnums(TConstArrayView64<FEnumLooseData> Ins, FEnumFastener Fastener, const FEnumeratorIndexer& Indexer, FScratchAllocator& Scratch)
+{
+	const uint64 Num = Ins.Num();
+	FBuiltRange* Out = FBuiltRange::Create(Scratch, Num, sizeof(T)); 
+	T* OutIt = reinterpret_cast<T*>(Out->Data);
+	
+	if (Fastener.Decl == nullptr)
+	{
+		for (FEnumLooseData In : Ins)
+		{
+			*OutIt++ = IntCastChecked<T>(BitCast<uint64>(In.Enumerator));
+		}
+	}
+	else if (Fastener.Decl->Mode == EEnumMode::Flat)
+	{
+		for (FEnumLooseData In : Ins)
+		{
+			*OutIt++ = IntCastChecked<T>(Fasten(Fastener, In.Enumerator.Flat, Indexer));
+		}
+	}
+	else
+	{
+		for (FEnumLooseData In : Ins)
+		{
+			*OutIt++ = IntCastChecked<T>(Fasten(Fastener, In.Enumerator.Flags, Indexer));
+		}
 	}
 
 	return Out;
@@ -2326,13 +3035,23 @@ FBuiltRange* FBatchRun::FastenEnums(FEnumId Id, FInnermostEnumType Type, FLooseM
 	}
 	else if (Meta.InnermostSchema)
 	{
-		SIZE_T EnumSize = SizeOf(History.Latest.Get(Id).Width.Get());
-		return FBuiltRange::CreateIf(Scratch, Meta.Num, EnumSize, Data.Leaves); 
+		const FEnumSchema& Schema = ResolveEnumSchema(SourceBatch, FEnumSchemaId(Meta.InnermostSchema.Get()));
+		return FBuiltRange::Create(Scratch, Meta.Num, SizeOf(Schema.Width), Data.Enums.Source); 
 	}
 
-	// todo: enum range fastening
-	unimplemented();
+	TArrayView64<FEnumLooseData> Enums(Data.Enums.Loose, Meta.Num);
+	FEnumFastener Fastener = Transformations[Id].Loose;
+	const FEnumeratorIndexer& Indexer = History.LooseIds.Get(Id);
+	const FEnumDeclaration& Declaration = History.Latest.Get(Id);
+	switch (Declaration.Width.Get())
+	{
+		case ELeafWidth::B8:		return FastenLooseEnums<uint8 >(Enums, Fastener, Indexer, Scratch);
+		case ELeafWidth::B16:		return FastenLooseEnums<uint16>(Enums, Fastener, Indexer, Scratch);
+		case ELeafWidth::B32:		return FastenLooseEnums<uint32>(Enums, Fastener, Indexer, Scratch);
+		case ELeafWidth::B64:		return FastenLooseEnums<uint64>(Enums, Fastener, Indexer, Scratch);
+	}
 
+	check(false);
 	return nullptr;
 }
 
@@ -2713,7 +3432,7 @@ struct FOps final : IOps
 		return InnerMembers.AddSlice(Slice);
 	}
 
-	virtual FEnumId	NameEnum(FTypename Enum) override
+	virtual FEnumId NameEnum(FTypename Enum) override
 	{
 		return Ids.IndexEnum(IndexType(Ids, Enum));
 	}
@@ -2931,7 +3650,7 @@ static void CompileDecomposition(uint8*& InOutIt, FMidParam Input, TInnerSlices<
 {
 	FInnerId Id = Input.Type.InnermostId.Get();
 	uint16 Version = Input.Type.InnermostVersion;
-	if (Input.Type.IsStruct())
+	if (Input.Type.InnermostIsStruct())
 	{
 		TConstArrayView<FMidParam> Inners = Members.GetSlice(Input.InnerSlice);
 		new (InOutIt) FStructDecomposition{ Id.AsStructDeclId(), Version,  CreateInputOrder(Inners), /* set in Link */ nullptr, 
@@ -2940,7 +3659,7 @@ static void CompileDecomposition(uint8*& InOutIt, FMidParam Input, TInnerSlices<
 	}
 	else
 	{
-		check(Input.Type.IsEnum());
+		check(Input.Type.InnermostIsEnum());
 		TConstArrayView<FEnumeratorId> Inners = Enumerators.GetSlice(Input.InnerSlice);
 		new (InOutIt) FEnumDecomposition{ CreateInputOrder(Inners) };
 		InOutIt += sizeof(FEnumDecomposition);
@@ -2992,9 +3711,10 @@ static void CompileOps(FVersionUpgrades& Out, const FOps& In)
 			// Generate input decomposition match
 			if (Input.InnerSlice)
 			{
-				FMatchIdx Idx = { .Decomp = DecompIdx };	
-				AllMatches[Input.Name.Idx].Add({ .Type = Input.Type, .Idx = Idx, .InputIdx = InputIdx, .Recipient = FMemberMatch::DecomposeRecipient });
-				
+				FMatchIdx Idx = { .Decomp = DecompIdx };
+				FLooseType Type = ClearDecomposed(Input.Type);
+				AllMatches[Input.Name.Idx].Add({ .Type = Type, .Idx = Idx, .InputIdx = InputIdx, .Recipient = FMemberMatch::DecomposeRecipient });
+
 				// Write offset and generate decomposition
 				DecompOffsets[DecompIdx] = IntCastChecked<uint32>(DecompDataIt - reinterpret_cast<uint8*>(&Out));
 				CompileDecomposition(/* in-out */ DecompDataIt, Input, In.InnerMembers, In.InnerEnumerators);

@@ -22,8 +22,11 @@
 #include "PlainPropsWrite.h"
 #include "Containers/AnsiString.h"
 #include "Containers/Map.h"
+#include "Logging/StructuredLog.h"
 #include "Templates/UnrealTemplate.h"
 #include "Tests/TestHarnessAdapter.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogPlainPropsUpgradeTests, Log, All);
 
 namespace PlainProps::Upgrade::Test
 {
@@ -105,6 +108,60 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+FAnsiStringView	ToStr(EMismatch Mismatch)
+{
+	switch (Mismatch)
+	{
+	case EMismatch::Inners:		return "inners of";
+	case EMismatch::Type:		return "type of";
+	case EMismatch::Duplicate:	return "duplicated";
+	case EMismatch::Surplus:	return "surplus";
+	case EMismatch::Missing:	return "missing";
+	}
+	return "UNKNOWN MISMATCH";
+}
+
+static void CheckMismatches(TConstArrayView<FUpgradedInstance> Instances, FDebugPrinter Debug)
+{
+	for (FUpgradedInstance Instance : Instances)
+	{
+		if (Instance.Fixed)
+		{
+			continue;
+		}
+
+		TMap<FParameterId, FLooseType> Missing;
+		TUtf8StringBuilder<256> Msg;
+		for (FLooseMember Member : Instance.Loose)
+		{
+			EMismatch Mismatch = Member.GetValue().Meta.Mismatch;
+			FParameterId Name = Member.GetName();
+			if (Mismatch == EMismatch::No)
+			{
+				if (!Member)
+				{
+					Missing.Emplace(Name, Member.GetType()); 
+				}
+				continue;
+			}
+
+			if (Msg.Len())
+			{
+				Msg << ", ";
+			}
+			
+			Msg << ToStr(Mismatch) << " '" << Debug.Print(Instance.Type, Name) << "' " ;
+			if (const FLooseType* Expected = Missing.Find(Name))
+			{
+				Msg << "from " << Debug.Print(*Expected) << " to ";
+			}
+			Msg << Debug.Print(Member.GetType());
+		}
+
+		UE_LOGFMT(LogPlainPropsUpgradeTests, Fatal, "Missing upgrade(s) in '{Struct}' that transforms {Msg}", Debug.Print(Instance.Type), Msg);
+	}
+}
+
 // FBatchWriter/FBatchSaver helper
 struct FSavedStruct
 {
@@ -163,12 +220,15 @@ class FBatchSaver : public FBatchWriterBase
 public:
 	using FBatchWriterBase::FBatchWriterBase;
 
-	template<class T>
-	void						Save(T&& Object) 
+	template<class InT>
+	void						Save(InT&& Object, InT&& Default = {}) 
 	{
-		FDualStructId Id = IndexStructDualId<FRuntimeIds, TTypename<std::remove_reference_t<T>>>();
+		using T = std::remove_reference_t<InT>;
+		FDualStructId Id = IndexStructDualId<FRuntimeIds, TTypename<T>>();
 		BindObsolete<T>(Id);
 		Roots.Emplace(FDeclId(Id), SaveStruct(&Object, Id, {{GSchemas, GCustoms}, {Scratch}}));
+		// todo: Switch to this and fix FInputDependencies setting up type info for optional in parameters ([PlainProps] --section Basics)
+		//Roots.Emplace(FDeclId(Id), SaveStructDelta(&Object, FBaseline(&Default), Id, {{GSchemas, GCustoms}, {Scratch}}));
 	}
 
 	TArray64<uint8>				Write() const { return FBatchWriterBase::Write(GDeltaDeclarations); }
@@ -315,6 +375,7 @@ static void Run(FHistory& History, void (*SaveOld)(FBatchSaver&), void (*TestNew
 		CHECK(!Upgrader.MatchSchemas(Declarations));
 		FScratchAllocator Scratch;
 		TArray<FUpgradedInstance> NewRoots = Upgrader.Upgrade(OldBatch.GetRoots(), History, Scratch);
+		CheckMismatches(NewRoots, FDebugPrinter(History.Ids, History.LooseIds));
 
 		// Write new schemas and instances
 		FBatchSaver NewBatch(Scratch);
@@ -340,7 +401,7 @@ struct FUpgradedBatch
 	TConstArrayView<FUpgradedInstance>		Roots;
 	FLooseIndexers&							LooseIds;
 
-	FAnsiString ResolveName(FDeclId Id, FLooseMember Member) const { return GIds.ResolveName(LooseIds.Get(Id).Resolve(Member.GetValue().Meta.Name).Get().Id); }
+	FAnsiString ResolveName(FDeclId Id, FLooseMember Member) const { return GIds.ResolveName(LooseIds.Get(Id).Resolve(Member.GetName()).Get().Id); }
 };
 
 static void RunUntyped(void (*WriteUntyped)(FBatchWriter&), void (*ChronicleUntyped)(FTestUpgrades), void (*TestUntyped)(FUpgradedBatch))
@@ -451,7 +512,7 @@ PP_REFLECT_ENUM(PlainProps::Upgrade::Test, EFlatten, A, B, AB);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-enum class EFlag : uint8 {A = 8, B = 32};
+enum class EFlag : uint8 {None = 0, A = 8, B = 32, AB = 40};
 PP_REFLECT_ENUM(PlainProps::Upgrade::Test, EFlag, A, B);
 
 struct FPoint { float X, Y; };
@@ -515,7 +576,7 @@ void Record(TChroniclesOf<FBasic> Out)
 		// Executed last if only FlagA or FlagB was sparsely saved
 		Out.Add({~"FlagA"_B1, ~"FlagB"_B1}, {"Flags"_Enum(AB)}, [](FIns In, FOuts Out, FContext)
 			{
-				FOutEnumFlags& Flags = Out[0].EnumFlags();
+				FOutFlags Flags = Out[0].EnumFlags();
 				Flags[/* A */ 0] = In[/* FlagA */ 0].OptBool();
 				Flags[/* B */ 1] = In[/* FlagB */ 1].OptBool();
 			});
@@ -531,7 +592,7 @@ void Record(TChroniclesOf<FBasic> Out)
 		FStructMemberNames XY = Out.NameMembers({"PlainProps::Upgrade::Test", "FPoint"}, {"X"_F32, "Y"_F32});
 		Out.Add({ ~"PointX"_F32, ~"PointY"_F32 }, { "Point"_Struct(XY) }, [](FIns In, FOuts Out, FContext)
 			{
-				TOuts<2> Point = Out[0].StructMembers<2>();
+				FOutMembers Point = Out[0].StructMembers();
 				Point[/* X */ 0].F32() = In[/* PointX */ 0].OptF32().Get(0.f);
 				Point[/* Y */ 1].F32() = In[/* PointY */ 1].OptF32().Get(0.f);
 			});
@@ -545,7 +606,7 @@ void Record(TChroniclesOf<FBasic> Out)
 		FStructMemberNames ABCD = Out.NameMembers(GuidId, {"A"_U32, "B"_U32, "C"_U32, "D"_U32});
 		Out.Add({ "GuidRenamed"_Struct(ABCD) }, { "GuidAB"_U64, "GuidCD"_U64 }, [](FIns In, FOuts Out, FContext)
 			{
-				TIns<4> ABCD = In[0].StructMembers<4>();
+				FInMembers ABCD = In[0].StructMembers();
 
 				uint64 A = ABCD[0].U32();
 				uint64 B = ABCD[1].U32();
@@ -619,7 +680,7 @@ void Record(TChroniclesOf<FBasic> Out)
 //		Out.AddTypechecked({~"FlagA"_B1, ~"FlagB"_B1}, {"Flags"_Enum(AB)}, 
 //			[](TOptional<bool> FlagA, TOptional<bool> FlagB, FOuts Out, FContext)
 //			{
-//				FOutEnumFlags& Flags = Out[0].EnumFlags();
+//				FOutFlags& Flags = Out[0].EnumFlags();
 //				Flags[/* A */ 0] = FlagA;
 //				Flags[/* B */ 1] = FlagB;
 //			});
@@ -666,13 +727,18 @@ void Record(TChroniclesOf<FBasic> Out)
 struct FStr
 {
 	TArray<char8_t> Data;
+	bool operator==(const FStr&) const = default;
 };
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FStr, void, Data);
+
 
 struct FPoints
 {
 	TArray<float> Xs;
 	TArray<float> Ys;
+	bool operator==(const FPoints&) const = default;
 };
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FPoints, void, Xs, Ys); 
 
 // Test convert FRangesA into FRangesB and vice versa
 struct FRangesA
@@ -682,8 +748,9 @@ struct FRangesA
 	TArray<FPoint>			Points; // SoA <-> AoS
 	TArray<TArray<FPoint>>	Series; // Join <-> Split
 	TArray<char>			Unterminated; // Add <-> Remove null terminator
+	TArray<EFlag>			Sorted; // Reverse opaque enums
 };
-PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FRangesA, void, Leaves, String, Points, Series, Unterminated); 
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FRangesA, void, Leaves, String, Points, Series, Unterminated, Sorted); 
 
 struct FRangesB
 {
@@ -691,64 +758,146 @@ struct FRangesB
 	FStr					String;
 	FPoints					Points;
 	TArray<FPoint>			Series;
-	TArray<int32>			SeriesLengths;
+	TArray<int32>			SeriesStarts; // Series indices
 	TArray<char>			Terminated;
+	TArray<EFlag>			Reversed;
+	bool operator==(const FRangesB&) const = default;
 };
-PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FRangesB, void, Leaves, String, Points, Series, SeriesLengths, Terminated);
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FRangesB, void, Leaves, String, Points, Series, SeriesStarts, Terminated, Reversed);
 
-//
-//// Sugar
-//template<> PlainProps::Upgrade::Chronicle<FRangesA>(FHistory& Out)
-//{
-//	TEnum<2, R0> Flag(Out, "", "EFlag", {"A", "B"});
-//	TStruct<2, R0> Point(Out, "", "FPoint", {"X", "Y"});
-//	TStruct<2, R0> Points(Out, "", "FPoints", {"Xs", "Ys"});
-//	TStruct<2, R0> Str(Out, "", "FStr", {"Data"});
-//
-//	FChronicle RangesA(Out, "", "FRangesA"); // ~ registers chronicle once we've collected all member names
-//	RangesA.Transform("Leaves"_U8, "Leaves"_Enum(Flag)),
-//		[](uint8 In, FOutEnum Out)
-//		{
-//			Out.EmitIf(/* A */ 0, !!(In & 1));
-//			Out.EmitIf(/* B */ 1, !!(In & 2));
-//		});
-//	RangesA.Structify("String"_UTF8, "String"_Struct(Str));  // overload without lambda
-//	RangesA.Structify("Points"_Range.Of(Point), "Points"_Struct(Points),
-//		[](FInStructs Points, FOutFloats Xs, FOutFloats Ys)
-//		{
-//			FFloatWriter XIt = Xs.Emit(In.Num());
-//			FFloatWriter YIt = Ys.Emit(In.Num());
-//			for (FInStruct Point : Points)
-//			{
-//				XIt.Add(Point[/* X */ 0].AsRequired<float>());
-//				YIt.Add(Point[/* Y */ 1].AsRequired<float>());
-//			}
-//		});
-//
-//	RangesA.Upgrade("Series"_Range.Nest().Of(Point), "Series"_Range.Of(Point), "SeriesLengths"_Range.Of<int32>(),
-//		[](FInNestedStructs SeriesOfSeries, FOutStructs Series, FOutI32s SeriesLengths)
-//		{
-//			FStructWriter SeriesIt = Series.Emit(SumNums(SeriesOfSeries));
-//			FI32Writer LengthsIt = SeriesLengths.Emit(SeriesOfSeries.Num());
-//			for (FInStructRange Points : SeriesOfSeries)
-//			{
-//				LengthsIt.Add(IntCastChecked<int32>(Points.Num()));
-//				for (FInStruct Point : Points)
-//				{
-//					SeriesIt.Add(Point);
-//				}
-//			}
-//		});
-//
-//	RangesA.Upgrade<FInUtf8s>("Unterminated", "Terminated"),
-//		[](FInUtf8s Unterminated, FOutUtf8s Terminated)
-//		{
-//			FUtf8s OutData = Terminated.Emit(Unterminated.Num() + 1);
-//			OutData.EmitSlice(0, Unterminated);
-//			OutData.EmitItem(Unterminated.Num, '\0');
-//		});
-//}
-//
+void Record(TChroniclesOf<FRangesB> Out)
+{
+	FChronicler RangesA(Out, "PlainProps::Upgrade::Test", "FRangesA"); // ~ registers chronicle once we've collected all member names
+	
+	RangesA.In<R0>([](IOps& Out)
+	{
+		FEnumFlagNames AB = Out.NameFlags({"PlainProps::Upgrade::Test", "EFlag"}, {"A", "B"});
+		Out.Add({"Leaves"_U8s}, {"Leaves"_Enums(AB)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			TInItems<uint8> Ints = In[0].U8s().Items();
+			TFiller<FOutFlags> Enums = Out[0].EnumsFlags(2).New(Ints.Num(), Ctx);
+			for (uint8 Int : Ints)
+			{
+				Enums << uint64((/* A */ Int & 1) | (/* B */ Int & 2));
+			}
+		});
+		
+		FStructMemberNames Data = Out.NameMembers({"PlainProps::Upgrade::Test", "FStr"}, {"Data"_Str});
+		Out.Add({"String"_Str}, {"String"_Struct(Data)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			Out[/* String */ 0].StructMembers()[/* Data */ 0].Str() = In[/* String */ 0].Str();
+		});
+		
+		FStructMemberNames XY = Out.NameMembers({"PlainProps::Upgrade::Test", "FPoint"}, {"X"_F32, "Y"_F32});
+		FStructMemberNames XsYs = Out.NameMembers({"PlainProps::Upgrade::Test", "FPoints"}, {"Xs"_F32s, "Ys"_F32s});
+		Out.Add({"Points"_Structs(XY)}, {"Points"_Struct(XsYs)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			TInItems<FInMembers> InPoints = In[0].StructsMembers(2).Items();
+			FOutMembers OutPoints = Out[0].StructMembers();
+			TFiller<float> Xs = OutPoints[0].F32s().New(InPoints.Num(), Ctx);
+			TFiller<float> Ys = OutPoints[1].F32s().New(InPoints.Num(), Ctx);
+			for (FInMembers XY : InPoints)
+			{
+				Xs << XY[0].F32();
+				Ys << XY[1].F32();
+			}
+		});
+
+		FStructId Point = Out.NameStruct({"PlainProps::Upgrade::Test", "FPoint"});
+		Out.Add({"Series"_Structs(Point).Range()}, {"Series"_Structs(Point), "SeriesStarts"_S32s}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			TInItems<FInStruct, 2> InSeries = In[0].Range<FInStruct, 2>().Items();
+			TFiller<int32> OutStarts = Out[1].S32s().New(InSeries.Num(), Ctx);
+			int32 Start = 0;
+			for (TInItems<FInStruct> InSerie : InSeries)
+			{
+				OutStarts << Start;
+				Start += InSerie.Num();
+			}
+
+			TFiller<FOutStruct> OutSeries = Out[0].Structs().New(Start, Ctx);
+			for (TInItems<FInStruct> InSerie : InSeries)
+			{
+				OutSeries << InSerie;
+			}
+		});
+
+		Out.Add({"Unterminated"_Str}, {"Terminated"_Str}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			TInItems<char8_t> Unterminated = In[0].Str().Items();
+			TFiller<char8_t> Terminated = Out[0].Str().New(Unterminated.Num() + 1, Ctx);
+			Terminated << Unterminated << '\0';
+		});
+
+		FOpaqueEnum Flag = Out.NameFlagEnum({"PlainProps::Upgrade::Test", "EFlag"});
+		Out.Add({"Sorted"_Enums(Flag)}, {"Reversed"_Enums(Flag)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			TInItems<FInEnum> Sorted = In[0].Enums().Items();
+			TOutItems<FOutEnum> Reversed = Out[0].Enums().New(Sorted.Num(), Ctx);
+			for (uint64 Idx = Sorted.Num(); FInEnum Enum : Sorted)
+			{
+				Reversed[--Idx] = Enum;
+			}
+		});
+
+	});
+	RangesA.Rename<R0>({"PlainProps::Upgrade::Test", "FRangesB"});
+}
+		//Out.Transform("Leaves"_U8, "Leaves"_Enum(Flag)), [](uint8 In, FOutEnumFlag Out)
+		//{
+		//	Out[/* A */ 0] = In & 1;
+		//	Out[/* B */ 1] = In & 2;
+		//});
+
+		//TEnum<2, R0> Flag(Out, "PlainProps::Upgrade::Test", "EFlag", {"A", "B"});
+		//TStruct<2, R0> Point(Out, "PlainProps::Upgrade::Test", "FPoint", {"X", "Y"});
+		//TStruct<2, R0> Points(Out, "PlainProps::Upgrade::Test", "FPoints", {"Xs", "Ys"});
+		//TStruct<2, R0> Str(Out, "PlainProps::Upgrade::Test", "FStr", {"Data"});
+
+
+	//		RangesA.Transform("Leaves"_U8, "Leaves"_Enum(Flag)),
+	//	[](uint8 In, FOutEnum Out)
+	//	{
+	//		Out.EmitIf(/* A */ 0, !!(In & 1));
+	//		Out.EmitIf(/* B */ 1, !!(In & 2));
+	//	});
+	//RangesA.Structify("String"_UTF8, "String"_Struct(Str));  // overload without lambda
+	//RangesA.Structify("Points"_Range.Of(Point), "Points"_Struct(Points),
+	//	[](FInStructs Points, FOutFloats Xs, FOutFloats Ys)
+	//	{
+	//		FFloatWriter XIt = Xs.Emit(In.Num());
+	//		FFloatWriter YIt = Ys.Emit(In.Num());
+	//		for (FInStruct Point : Points)
+	//		{
+	//			XIt.Add(Point[/* X */ 0].AsRequired<float>());
+	//			YIt.Add(Point[/* Y */ 1].AsRequired<float>());
+	//		}
+	//	});
+
+	//RangesA.Upgrade("Series"_Range.Nest().Of(Point), "Series"_Range.Of(Point), "SeriesLengths"_Range.Of<int32>(),
+	//	[](FInNestedStructs SeriesOfSeries, FOutStructs Series, FOutI32s SeriesLengths)
+	//	{
+	//		FStructWriter SeriesIt = Series.Emit(SumNums(SeriesOfSeries));
+	//		FI32Writer LengthsIt = SeriesLengths.Emit(SeriesOfSeries.Num());
+	//		for (FInStructRange Points : SeriesOfSeries)
+	//		{
+	//			LengthsIt.Add(IntCastChecked<int32>(Points.Num()));
+	//			for (FInStruct Point : Points)
+	//			{
+	//				SeriesIt.Add(Point);
+	//			}
+	//		}
+	//	});
+
+	//RangesA.Upgrade<FInUtf8s>("Unterminated", "Terminated"),
+	//	[](FInUtf8s Unterminated, FOutUtf8s Terminated)
+	//	{
+	//		FUtf8s OutData = Terminated.Emit(Unterminated.Num() + 1);
+	//		OutData.EmitSlice(0, Unterminated);
+	//		OutData.EmitItem(Unterminated.Num, '\0');
+	//	});
+	//});
+
 //// Sugar (move down)
 //template<> PlainProps::Upgrade::Chronicle<FRangesB>(FUpgrades& Out)
 //{
@@ -857,6 +1006,27 @@ TEST_CASE_NAMED(FPlainPropsUpgradeTest, "System::PlainProps::Upgrade", "[PlainPr
 
 	SECTION("Ranges")
 	{
+		TScopedStructBinding<FPoint, FDefaultRuntime> Point;
+		TScopedStructBinding<FPoints, FDefaultRuntime> Points;
+		TScopedStructBinding<FStr, FDefaultRuntime> Str;
+		TScopedEnumDeclaration<EFlag, EEnumMode::Flag, FDefaultRuntime> Flag;
+
+		FHistoryPtr History = MakeHistory(GDeltaDeclarations, GIds);
+		TScopedStructUpgradeBinding<FRangesB> RangesB(*History);
+		Run(*History,
+			[](FBatchSaver& Batch)
+			{
+				Batch.Save(FRangesA{.Leaves = {0,1,2,3}, .String = {'h','i'}, .Points = {{1,5}, {2,6}, {3,7}}, 
+									.Series = {{}, {{1,2}, {3,4}, {5,6}}, {}, {{7,8}}, {}},
+									.Unterminated = {'l','o'}, .Sorted = {EFlag::A, EFlag::B, EFlag::AB} });
+			}, 
+			[](FBatchLoader& Batch)
+			{
+				FRangesB B = Batch.Load<FRangesB>(0);
+				CHECK(B == FRangesB{.Leaves = {EFlag::None, EFlag::A, EFlag::B, EFlag::AB}, .String = {{'h', 'i',}}, .Points = {{1,2,3},{5,6,7}},
+									.Series = {{1,2}, {3,4}, {5,6}, {7,8}}, .SeriesStarts = {0,0,3,3,4}, 
+									.Terminated = {'l','o','\0'}, .Reversed = {EFlag::AB, EFlag::B, EFlag::A}});
+			});
 	}
 	
 	SECTION("Versions")

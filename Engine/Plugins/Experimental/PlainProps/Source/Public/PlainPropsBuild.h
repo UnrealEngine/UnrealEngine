@@ -72,6 +72,17 @@ public:
 		}
 		return Out;
 	}
+	
+	template<typename T>
+	inline T* CloneArray(uint64 Num, const T* In)
+	{
+		T* Out = static_cast<T*>(Allocate(Num * sizeof(T), alignof(T)));
+		for (uint64 Idx = 0; Idx < Num; ++Idx)
+		{
+			new (Out + Idx) T(In[Idx]);
+		}
+		return Out;
+	}
 
 	PLAINPROPS_API void Reset();
 };

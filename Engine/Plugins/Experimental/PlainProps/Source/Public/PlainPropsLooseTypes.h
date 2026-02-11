@@ -18,24 +18,28 @@ enum class EInnermostKind : uint8 { Struct, Enum, Bool, S8, S16, S32, S64, U8, U
 
 struct FInnermostStructType
 {
-	EInnermostKind			_ : 6;
+	EInnermostKind			_ : 5;
 	uint8					IsDynamic : 1;
-	uint8					IsSuper : 1; // Needed given FOptionalMemberId-indexing?
+	uint8					IsSuper : 1;
+	uint8					IsDecomposed : 1;
 };
 
 struct FInnermostEnumType
 {
-	EInnermostKind			_ : 6;
+	EInnermostKind			_ : 5;
 	uint8					FlagMode : 1;
 	uint8					Unused : 1;
+	uint8					IsDecomposed : 1;
 };
 
 union FInnermostType
 {
-	EInnermostKind			Kind : 6;
+	EInnermostKind			Kind : 5;
 	FInnermostStructType	Struct;
 	FInnermostEnumType		Enum;
 };
+
+inline const bool operator==(FInnermostType A, FInnermostType B) { return BitCast<uint8>(A) == BitCast<uint8>(B); }
 
 inline static constexpr FInnermostType InnermostFlatEnum = { .Enum = { ._ = EInnermostKind::Enum, .FlagMode = 0 } };
 inline static constexpr FInnermostType InnermostFlagEnum = { .Enum = { ._ = EInnermostKind::Enum, .FlagMode = 1 } };
@@ -101,6 +105,8 @@ struct FLooseType
 	bool				IsStruct() const				{ return NumRanges == 0 && InnermostType.Kind == EInnermostKind::Struct; }
 	bool				IsLeaf() const					{ return NumRanges == 0 && InnermostType.Kind != EInnermostKind::Struct; }
 	bool				IsEnum() const					{ return NumRanges == 0 && InnermostType.Kind == EInnermostKind::Enum; }
+	bool				InnermostIsStruct() const		{ return InnermostType.Kind == EInnermostKind::Struct; } 
+	bool				InnermostIsEnum() const			{ return InnermostType.Kind == EInnermostKind::Enum; } 
 
 	bool				Compare(FLooseType O) const		{ return WithoutMetadata().AsInt() == O.WithoutMetadata().AsInt(); }
 	bool				CompareAll(FLooseType O) const	{ return AsInt() == O.AsInt(); }
@@ -140,63 +146,84 @@ struct FEnumeratorIdSet
 
 union FEnumeratorData
 {
-	FEnumeratorId		Flat;	// Loose enumerator name (without integer value)
-	FEnumeratorIdSet	Flags;	// Loose set of enumerator flag names without integer value
+	FEnumeratorId		Flat = {};		// Loose enumerator name (without integer value)
+	FEnumeratorIdSet	Flags;			// Loose set of enumerator flag names without integer value
 };
 
-struct FEnumeratorInput
+// Temporary format used to access individual named enumerators during Op execution
+struct FEnumeratorIndex
 {
-	uint16				Index;
+	uint16				Index = 0xFFFF;
 };
 
-struct FEnumeratorInputSet
+// Temporary format used to access individual named enum flags during Op execution
+struct FEnumeratorIndexSet
 {
-	uint64				Bits;
+	uint64				Bits = 0;
 };
 
 // Temporary format used to access individual enum members during Op execution
 union FEnumIndexData
 {
-	FEnumeratorInput	Flat;	// Enumerator index using NameEnumerators order
-	FEnumeratorInputSet	Flags;	// Bitset of flag indices using NameFlags order
+	FEnumeratorIndex	Flat = {};			// Enumerator index from NameEnumerators order
+	FEnumeratorIndexSet	Flags;				// Bitset of flag indices from NameFlags order
 };
 
 union FEnumLooseData
 {
-	FEnumeratorData		Enumerators;	// FEnumeratorId::Idx order from FEnumeratorIndexer
-	FEnumIndexData		Indices;		// Input order from NameEnumerators/NameFlags
+	FEnumeratorData		Enumerator = {};	// FEnumeratorId::Idx order from FEnumeratorIndexer
+	FEnumIndexData		Decomposed;			// Index order from NameEnumerators/NameFlags
 };
 
 union FEnumData
 {
-	uint64				Source = 0;	// Integer source value matching the innermost enum schema
+	uint64				Source = 0;			// Integer source value matching the innermost enum schema
 	FEnumLooseData		Loose;
+};
+
+//////////////////////////////////////////////////////////////////////////////////////////////////
+
+union FEnumRange
+{
+	const void*				Source = nullptr;		// Integers source values matching the innermost enum schema
+	FEnumLooseData*			Loose;				
 };
 
 union FStructRange
 {
-	const void*			Source = nullptr; // Skippable slice
-	const FLooseValue*	Loose;
+	const void*				Source = nullptr;		// Skippable slice of the FIRST source FStructView, not the range of structs
+	FLooseValue*			Loose;
+};
+
+union FArithmeticRange
+{
+	const void*				Source = nullptr;
+	void*					Loose;
 };
 
 union FRangeData
 {
-	const void*					Leaves = nullptr;
-	FStructRange				Structs;
-	const FLooseNestedRange*	Ranges; 
+	FArithmeticRange		Arithmetics = {};
+	FEnumRange				Enums;
+	FStructRange			Structs;
+	FLooseNestedRange*		Ranges; 
 };
 
 struct FLooseNestedRange
 {
-	uint64				Num = 0;
-	FRangeData			Data;
+	uint64					Num = 0;
+	FRangeData				Data;
 };
+
+//////////////////////////////////////////////////////////////////////////////////////////////////
 
 union FStructData
 {
 	const uint8*		Source = nullptr;	// Skippable slice from a source FStructView
 	FLooseMember*		Loose;
 };
+
+//////////////////////////////////////////////////////////////////////////////////////////////////
 
 union FLooseData
 {
@@ -206,9 +233,10 @@ union FLooseData
 	FStructData			Struct;
 };
 
+//////////////////////////////////////////////////////////////////////////////////////////////////
+
 enum class EMismatch : uint8 { No, Inners, Inputs, Type, Duplicate, Surplus, Missing };
 
-// FLooseData metadata
 struct FLooseMetadata
 {
 	uint8				IsSet = 0;
@@ -247,7 +275,7 @@ inline void FLooseValue::SetFirstMismatch(EMismatch Mismatch)
 
 //////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Type and named optional value
+// Typed and named optional value
 class FLooseMember
 {
 public:
@@ -258,9 +286,13 @@ public:
 	bool				IsOptional() const				{ return Type.OptionalParameter; }
 	FLooseType			GetType() const					{ return Type; }
 	FLooseValue			GetValue() const				{ return Value; }
+	FParameterId		GetName() const					{ return Value.Meta.Name; }
 	void				Rename(FParameterId Name)		{ Value.Meta.Name = Name; }
 	void				SetTypechecked(FLooseValue V)	{ Value = V; } 
-	FLooseValue&		EditTypechecked()				{ return Value; } 
+	FLooseValue&		EditTypechecked()				{ return Value; }
+	void				RecordDynamicType(FLooseType T);
+	void				MarkEnumRecomposed()			{ Type.InnermostType.Enum.IsDecomposed = 0; }
+	void				MarkStructRecomposed()			{ Type.InnermostType.Struct.IsDecomposed = 0; }
 
 protected:
 	FLooseType			Type;

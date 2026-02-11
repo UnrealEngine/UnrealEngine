@@ -4,9 +4,12 @@
 
 #include "PlainPropsUpgrade.h"
 #include "PlainPropsBuild.h"
+#include "PlainPropsInternalBind.h"
+#include "PlainPropsInternalRead.h"
 #include "PlainPropsRead.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Containers/StaticArray.h"
 
 namespace PlainProps::Upgrade
 {
@@ -45,7 +48,7 @@ struct FParameterIndexer : private FParameterIdSet
 	uint32				Num() const								{ return uint32(TSet<FOptionalMemberId>::Num()); }
 };
 
-class FLooseIndexers 
+class FLooseIndexers
 {
 public:
 	FLooseIndexers(const IDeclarations& Types) : Declarations(Types) {}
@@ -77,7 +80,7 @@ struct FLooseParameter
 struct FOutParameter
 {
 	FParameterId						Name;
-	uint8								NumInners = 0;	// Struct members or enum enumerators
+	uint8								NumInners = 0;	// Named struct members or enumerators/flags
 	uint8								RecompIdx = 0;	// Only for enums with NumInners > 0
 	FLooseType							Type;
 };
@@ -174,7 +177,7 @@ private:
 	FEnumLooseners					Looseners;
 
 	FRangeMember					ToLooseRange(FParameterId Name, FLooseType Type, FRangeView Range);
-	const FLooseNestedRange*		LoosenRanges(FNestedRangeView Range);
+	FLooseNestedRange*				LoosenRanges(FNestedRangeView Range);
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -221,7 +224,7 @@ union FMatchIdx
 
 struct FMemberMatch
 {
-	FLooseType	Type;
+	FLooseType	Type; // With Innermost.IsDecomposed == 0
 	FMatchIdx	Idx;
 	uint8		InputIdx;
 	uint8		Recipient;	// 0 = this, 1 = Outer, 2 = Outer->Outer, ...
@@ -273,13 +276,14 @@ struct FVersionUpgrades
 // Source constant -> loose value
 struct FFlatEnumLoosener
 {
+	// todo: either track and destroy loosener or change to hashtable w/o internal allocation (e.g. null/footer container allocator, some fixed hash map) or sorted array lookup
 	TMap<uint64, FEnumeratorId> ConstantNames;
 };
 
 // Source flag -> loose value
 struct FFlagEnumLoosener
 {
-	TArray<FEnumeratorId, TFixedAllocator<64>> FlagNames;
+	TStaticArray<FEnumeratorId, 64> FlagNames{FEnumeratorId{}};
 };
 
 // Helps convert source enums to loose or indicate that declaration matches source schema
@@ -320,9 +324,19 @@ struct FEnumTransformation
 // Cached info for upgrading a struct
 struct FTransformation
 {
-	const FLooseSchema*			SourceSchema = nullptr;
+	mutable const FLooseSchema*	SourceSchema = nullptr;
 	const FStructUpgrades*		Upgrades = nullptr;
 	const FLooseSchema*			TargetSchema = nullptr;
+};
+
+// Cached derived schema metadata from a source batch
+struct FSourceSchemas
+{
+	uint32								NumStructs = 0;
+	const FSchemaBatch*					Batch = nullptr;
+	FInnerIds							RuntimeIds;
+	TArray<uint16>						StructVersions;
+	TBitArray<>							EnumFlagModes;
 };
 
 // Cached info for upgrading all structs and enums in a source batch
@@ -332,11 +346,11 @@ struct FTransformations
 	TSet<FDeclId>				StructLookup;		// If we start removing, switch to TSparseSet for FSetElementId stability
 	TArray<FEnumTransformation>	Enums;
 	TSet<FEnumId>				EnumLookup;			// If we start removing, switch to TSparseSet for FSetElementId stability
-	int32						NumSourceStructs;
+	FSourceSchemas				Schemas;
 
 	const FTransformation&		operator[](FStructSchemaId Id) const	{ return Structs[Id.Idx]; }
 	const FTransformation&		operator[](FDeclId Id) const			{ return Structs[StructLookup.FindId(Id).AsInteger()]; }	// TArrayView::RangeCheck checks invalid FSetElementId
-	const FEnumTransformation&	operator[](FEnumSchemaId Id) const		{ return Enums[Id.Idx - NumSourceStructs]; }
+	const FEnumTransformation&	operator[](FEnumSchemaId Id) const		{ return Enums[Id.Idx - Schemas.NumStructs]; }
 	const FEnumTransformation&	operator[](FEnumId Id) const			{ return Enums[EnumLookup.FindId(Id).AsInteger()]; }		// TArrayView::RangeCheck checks invalid FSetElementId
 };
 
@@ -386,6 +400,19 @@ struct FOutputScope
 	const FOuts					Outputs;
 };
 
+// Helps print some loose types on top of the FDebugIds API
+class FDebugPrinter : public FDebugIds
+{
+	const FLooseIndexers&		LooseIds;
+public:
+	FDebugPrinter(const FIds& Ids, FLooseIndexers& Loose) : FDebugIds(Ids), LooseIds(Loose) {}
+
+	using FDebugIds::Print;
+	FString						Print(FLooseType Type) const;
+	FString						Print(FDeclId Id, FParameterId Name) const	{ return Print(LooseIds.Get(Id).Resolve(Name)); }
+	FString						Print(FEnumId Id, FEnumeratorId Name) const	{ return Print(LooseIds.Get(Id).Resolve(Name)); }
+};
+
 // Context for upgrading a source batch
 struct FBatchContext
 {
@@ -398,7 +425,7 @@ struct FBatchContext
 	const FSchemaBatchId		Batch; 
 	FOutputStack				OutputStack;
 	FContext					OpCtx;
-	FDebugIds					Debug;
+	FDebugPrinter				Debug;
 };
 
 // Home for FIn of "polyary" (>1 inputs) ops
@@ -439,6 +466,7 @@ class FInstanceUpgrader
 	void							Give(FLooseType Type, FLooseValue Value);
 	void							Give(FLooseType Type, FLooseValue Value, FMatchHelper Helper);
 	FLooseValue						Decompose(FLooseType Type, FLooseValue Value, uint16 DecompIdx);
+	void							Decompose(FLooseType Type, FLooseNestedRange Range, const void* Decomp);
 	FLooseValue						Decompose(FLooseType Type, FLooseValue Value, const FEnumDecomposition& Decomp);
 	FLooseValue						Decompose(FEnumMember Input, const FEnumDecomposition& Decomp);
 	FLooseValue						Decompose(FStructMember Input, const FStructDecomposition& Decomp);
@@ -450,11 +478,13 @@ class FInstanceUpgrader
 	void							Run(FOp Op, const FIn* Inputs, uint8 Recipient);
 	FOuter							Resolve(uint8 Recipient);
 	void							Recompose(TArrayView<FOut> Outputs, TConstArrayView<FOutParameter> Expected);
-	FEnumeratorData					Recompose(FInnermostEnumType Type, FEnumIndexData In, TConstArrayView<FEnumeratorId> Order);
+	FEnumeratorData					Recompose(FEnumIndexData In, TConstArrayView<FEnumeratorId> Order, FInnermostEnumType Type);
+	void							Recompose(FRangeData Out, uint64 Num, uint8 Depth, TConstArrayView<FEnumeratorId> Order, FInnermostEnumType Type);
 	void							Flush();
 	FLooseStruct					Finish(EMismatch& OutMismatch);
 
 	FString							Print(FParameterId Parameter) const;
+	FString							Print(FLooseType Type) const;
 	template<class T> FString		Print(T Item) const { return Ctx.Debug.Print(Item); }
 	
 public:
@@ -480,7 +510,13 @@ struct FSchemaCache
 template <typename T>
 struct TDestroyOnly
 {
-	void operator()(T* Ptr) const { Ptr->~T(); } 
+	void operator()(T* Ptr) const
+	{
+		if (Ptr)
+		{
+			Ptr->~T();
+		}
+	} 
 };
 
 template<class T>

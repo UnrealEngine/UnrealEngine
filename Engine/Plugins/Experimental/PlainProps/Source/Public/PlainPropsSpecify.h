@@ -13,7 +13,7 @@ enum ESpecBool { SpecBool };
 enum ESpecIntS { SpecS8, SpecS16, SpecS32, SpecS64 };			// Values match ELeafWidth
 enum ESpecIntU { SpecU8, SpecU16, SpecU32, SpecU64 };			// Values match ELeafWidth
 enum ESpecHex { SpecHex8, SpecHex16, SpecHex32, SpecHex64 };	// Values match ELeafWidth
-enum ESpecUtf { SpecUtf8, SpecUtf16, SpecUtf32 };				// Values match ELeafWidth
+enum ESpecChar { SpecUtf8, SpecUtf16, SpecUtf32 };				// Values match ELeafWidth
 enum ESpecFloat { SpecF32 = 2, SpecF64 = 3 };					// Values match ELeafWidth
 enum ESpecDynamicStruct { SpecDynamicStruct };
 
@@ -39,7 +39,7 @@ public:
 	FMemberSpec(ESpecIntS In)	: FMemberSpec(ELeafType::IntS,		static_cast<ELeafWidth>(In), NoId) {}
 	FMemberSpec(ESpecIntU In)	: FMemberSpec(ELeafType::IntU,		static_cast<ELeafWidth>(In), NoId) {}
 	FMemberSpec(ESpecHex In)	: FMemberSpec(ELeafType::Hex,		static_cast<ELeafWidth>(In), NoId) {}
-	FMemberSpec(ESpecUtf In)	: FMemberSpec(ELeafType::Unicode,	static_cast<ELeafWidth>(In), NoId) {}
+	FMemberSpec(ESpecChar In)	: FMemberSpec(ELeafType::Unicode,	static_cast<ELeafWidth>(In), NoId) {}
 	FMemberSpec(ESpecFloat In)	: FMemberSpec(ELeafType::Float,		static_cast<ELeafWidth>(In), NoId) {}
 	
 	FMemberSpec(FDeclId Id)			: FMemberSpec(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 0}, FInnerId(Id)) {}
