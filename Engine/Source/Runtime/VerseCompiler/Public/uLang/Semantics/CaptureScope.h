@@ -8,11 +8,14 @@
 namespace uLang
 {
 class CDefinition;
+class CScope;
 
 class CCaptureScope
 {
 public:
     virtual ~CCaptureScope() = default;
+
+    virtual CScope* AsScope() = 0;
 
     virtual CCaptureScope* GetParentCaptureScope() const = 0;
 

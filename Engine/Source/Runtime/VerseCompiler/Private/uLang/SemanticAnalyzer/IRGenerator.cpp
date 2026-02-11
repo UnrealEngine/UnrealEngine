@@ -1729,7 +1729,7 @@ private:
         return IrNode;
     }
 
-    TSRef<CExpressionBase> GenInvocation(CExprInvocation& AstNode, const CExprIdentifierFunction& AstIdentifierFunction, TSPtr<CExpressionBase>&& IrContext)
+    TSRef<CExpressionBase> GenInvocation(CExprInvocation& AstNode, const CExprIdentifierFunction& AstIdentifierFunction)
     {
         const CFunction& PrototypeCalleeFunction = *AstIdentifierFunction._Function.GetPrototypeDefinition();
         // Native methods are required to implement the prototype of the base
@@ -1738,17 +1738,23 @@ private:
         const CFunctionType* PrototypeCalleeType = AstIdentifierFunction._Function.IsNative() ?
             AstIdentifierFunction._Function.GetBaseOverriddenDefinition().GetPrototypeDefinition()->_Signature.GetFunctionType() :
             AstIdentifierFunction._Function.GetPrototypeDefinition()->_Signature.GetFunctionType();
-        TSPtr<CExpressionBase> IrQualifier = GenNode(AstIdentifierFunction.Qualifier());
         TSRef<CExpressionBase> IrCallee = NewIrNode<CExprIdentifierFunction>(
             PrototypeCalleeFunction,
             TArray<SInstantiatedTypeVariable>{},
             PrototypeCalleeType,
             AstIdentifierFunction._ConstructorNegativeReturnType,
             AstIdentifierFunction._ConstructorCaptureScope,
-            Move(IrContext),
-            Move(IrQualifier),
+            GenNodeUnlessModule(AstIdentifierFunction.Context()),
+            GenNode(AstIdentifierFunction.Qualifier()),
             AstIdentifierFunction._bSuperQualified);
-        TSRef<CExpressionBase> IrArgument = GenNode(*AstNode.GetArgument());
+        TSPtr<CExpressionBase> IrArgument;
+        {
+            CScope* Scope = AstIdentifierFunction._ConstructorCaptureScope ?
+                AstIdentifierFunction._ConstructorCaptureScope->AsScope() :
+                _Scope;
+            TGuardValue<CScope*> ScopeGuard(_Scope, Scope);
+            IrArgument = GenNode(*AstNode.GetArgument());
+        }
         const CFunctionType& InstCalleeType = AstIdentifierFunction.GetResultType(_Program)->GetNormalType().AsChecked<CFunctionType>();
         const CTypeBase& InstParamsType = SemanticTypeUtils::AsPositive(
             InstCalleeType.GetParamsType(),
@@ -1763,7 +1769,7 @@ private:
             // generating a closure), so either options may fail - try both to
             // ensure more programs compile.
             if (TSPtr<CExpressionBase> CoercedIrArgument = MaybeCoerceToType(
-                IrArgument,
+                IrArgument.AsRef(),
                 &PrototypeCalleeType->GetParamsType()))
             {
                 TSRef<CExprInvocation> IrNode = NewIrNode<CExprInvocation>(
@@ -1791,29 +1797,11 @@ private:
         TSRef<CExprInvocation> IrNode = NewIrNode<CExprInvocation>(
             AstNode._CallsiteBracketStyle,
             Move(IrCallee),
-            Move(IrArgument));
+            Move(IrArgument.AsRef()));
 		IrNode->bResultUsed = AstNode.bResultUsed;
         IrNode->SetResolvedCalleeType(AstNode.GetResolvedCalleeType());
         IrNode->SetResultType(AstNode.GetResultType(_Program));
         return IrNode;
-    }
-
-    TSRef<CExpressionBase> GenInvocation(CExprInvocation& AstNode, const CExprIdentifierFunction& AstIdentifierFunction)
-    {
-        ULANG_ASSERT(_Scope);
-
-        if (TSPtr<CExpressionBase> IrContext = GenNodeUnlessModule(AstIdentifierFunction.Context()))
-        {
-            // Hoist the context to avoid duplicating side effects.
-            STempBinding TempBinding = BindValueToTemporaryInNewCodeBlock(Move(IrContext.AsRef()));
-            TSRef<CExpressionBase> TempContext = NewIrNode<CExprIdentifierData>(
-                _Program,
-                *TempBinding.Definition);
-            TSRef<CExpressionBase> Result = GenInvocation(AstNode, AstIdentifierFunction, Move(TempContext));
-            TempBinding.CodeBlock->AppendSubExpr(Move(Result));
-            return Move(TempBinding.CodeBlock);
-        }
-        return GenInvocation(AstNode, AstIdentifierFunction, nullptr);
     }
 
     TSRef<CExpressionBase> GenInvocation(CExprInvocation& AstNode)

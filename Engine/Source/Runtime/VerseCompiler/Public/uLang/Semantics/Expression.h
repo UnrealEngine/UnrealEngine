@@ -1153,7 +1153,7 @@ public:
     // `CFlowType`s created as part of instantiating `_Function`.
     TArray<SInstantiatedTypeVariable> _InstantiatedTypeVariables;
     const CTypeBase* _ConstructorNegativeReturnType;
-    const CCaptureScope* _ConstructorCaptureScope = nullptr;
+    CCaptureScope* _ConstructorCaptureScope = nullptr;
     const bool _bSuperQualified;
 
     CExprIdentifierFunction(
@@ -1169,7 +1169,7 @@ public:
         TArray<SInstantiatedTypeVariable> InstTypeVariables,
         const CTypeBase* ResultType,
         const CTypeBase* ConstructorNegativeReturnType,
-        const CCaptureScope* ConstructorCaptureScope,
+        CCaptureScope* ConstructorCaptureScope,
         TSPtr<CExpressionBase>&& Context,
         TSPtr<CExpressionBase>&& Qualifier,
         bool bSuperQualified);

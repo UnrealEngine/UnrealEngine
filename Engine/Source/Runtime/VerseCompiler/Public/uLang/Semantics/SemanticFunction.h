@@ -203,6 +203,8 @@ public:
 
     virtual bool IsEntitlementCompatConstraint() const override { return false; }
 
+    virtual CScope* AsScope() override { return this; }
+
     virtual CCaptureScope* GetParentCaptureScope() const override
     {
         return _EnclosingScope.GetCaptureScope();

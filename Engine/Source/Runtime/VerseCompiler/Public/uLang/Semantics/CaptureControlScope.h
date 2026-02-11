@@ -16,6 +16,8 @@ public:
     {
     }
 
+    virtual CScope* AsScope() override { return this; }
+
     virtual const CCaptureScope* AsCaptureScopeNullable() const override { return this; }
 
     virtual CCaptureScope* GetParentCaptureScope() const override
