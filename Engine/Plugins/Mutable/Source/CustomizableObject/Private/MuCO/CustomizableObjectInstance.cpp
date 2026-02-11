@@ -53,6 +53,7 @@
 #include "MuCO/Plugins/IMutableClothingModule.h"
 #include "Rendering/SkeletalMeshModel.h"
 
+#include "MuR/MutableEditorLogger.h"
 #include "MuR/PassthroughObject.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectInstance)

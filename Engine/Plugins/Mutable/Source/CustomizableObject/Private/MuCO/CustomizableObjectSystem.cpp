@@ -39,6 +39,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "MuT/UnrealPixelFormatOverride.h"
 #include "MuR/Parameters.h"
+#include "IMessageLogListing.h"
 #else
 #include "Engine/Engine.h"
 #endif
@@ -741,9 +742,9 @@ UCustomizableObjectSystem* UCustomizableObjectSystem::GetInstance()
 
 		UCustomizableObjectSystemPrivate::SSystem = NewObject<UCustomizableObjectSystem>(UCustomizableObjectSystem::StaticClass());
 		check(UCustomizableObjectSystemPrivate::SSystem != nullptr);
-		checkf(!GUObjectArray.IsDisregardForGC(UCustomizableObjectSystemPrivate::SSystem), TEXT("Mutable was initialized too early in the UE4 init process, for instance, in the constructor of a default UObject."));
+		checkf(!GUObjectArray.IsDisregardForGC(UCustomizableObjectSystemPrivate::SSystem), TEXT("Mutable was initialized too early in the UE init process, for instance, in the constructor of a default UObject."));
 		UCustomizableObjectSystemPrivate::SSystem->AddToRoot();
-		checkf(!GUObjectArray.IsDisregardForGC(UCustomizableObjectSystemPrivate::SSystem), TEXT("Mutable was initialized too early in the UE4 init process, for instance, in the constructor of a default UObject."));
+		checkf(!GUObjectArray.IsDisregardForGC(UCustomizableObjectSystemPrivate::SSystem), TEXT("Mutable was initialized too early in the UE init process, for instance, in the constructor of a default UObject."));
 		UCustomizableObjectSystemPrivate::SSystem->InitSystem();
 	}
 
@@ -1128,13 +1129,18 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 	
 	if (Context->StartUpdateTime != 0.0) // Update started.
 	{
-		Context->UpdateTime = FPlatformTime::Seconds() - Context->StartUpdateTime;		
+		Context->UpdateTime = FPlatformTime::Seconds() - Context->StartUpdateTime;
 	}
 	
 	const FName ObjectName = GetFNameSafe(Object);
 	const FName InstanceName = GetFNameSafe(Instance);
-	UE_LOG(LogMutable, Verbose, TEXT("Finished Update Skeletal Mesh Async. CustomizableObject=%s Instance=%s, Frame=%d  QueueTime=%f, UpdateTime=%f"), *ObjectName.ToString(), *InstanceName.ToString(), GFrameNumber, Context->QueueTime, Context->UpdateTime);
-	
+
+	if (SystemPrivate)
+	{
+		FString Message = FString::Printf(TEXT("Finished Update Skeletal Mesh Async. CustomizableObject=%s Instance=%s, Frame=%d  QueueTime=%f, UpdateTime=%f"), *ObjectName.ToString(), *InstanceName.ToString(), GFrameNumber, Context->QueueTime, Context->UpdateTime);
+		SystemPrivate->LogUpdateMessage(Message, ELogVerbosity::Verbose, Instance);
+	}
+
 	if (SystemPrivate && FLogBenchmarkUtil::IsBenchmarkingReportingEnabled())	
 	{
 		FFunctionGraphTask::CreateAndDispatchWhenReady( // Calling Benchmark in a task so we make sure we exited all scopes.
@@ -3075,7 +3081,10 @@ namespace impl
 			Operation->bLiveUpdateMode = SystemPrivate->EnableMutableLiveUpdate && (StateData ? StateData->bLiveUpdateMode : false);
 		
 			Operation->bStreamMeshLODs = Operation->bLiveUpdateMode ? false : IsStreamingEnabled(*Object, State);
-			
+
+			TSharedPtr<UE::Mutable::Private::FLiveInstanceLogger> UpdateInstanceLogger = MakeShared<UE::Mutable::Private::FLiveInstanceLogger>();
+			UpdateInstanceLogger->SetLogger(InstancePrivate->UpdateLogger);
+
 			// Ensure that in the case of running with the live update enabled we have mesh and mip streaming disabled
 			check(!Operation->bLiveUpdateMode || Operation->bNeverStreamMips);
 			check(!Operation->bLiveUpdateMode || Operation->MipsToSkip == 0);
@@ -3088,7 +3097,8 @@ namespace impl
 				ObjectPrivate->MaterialIdRegistry,
 				ObjectPrivate->SkeletalMeshIdRegistry,
 				Operation->ExternalResourceProvider,
-				Operation->PassthroughObjectLoader);
+				Operation->PassthroughObjectLoader,
+				UpdateInstanceLogger);
 			
 			Operation->LiveInstance->Parameters = Operation->Parameters;
 			Operation->LiveInstance->State = Operation->GetCapturedDescriptor().GetState();
@@ -3224,6 +3234,7 @@ namespace impl
 			Task_Mutable_GetMeshes(Operation);
 		},
 		{ Prerequisites});
+
 		UE::Tasks::FTask Mutable_GetSurfacesTask = SystemPrivate->MutableTaskGraph.AddMutableThreadTask(
 		TEXT("Task_Mutable_GetSurfaces"),
 		[Operation]()
@@ -3951,7 +3962,8 @@ void UCustomizableObjectSystemPrivate::StartUpdateSkeletalMesh(const TSharedRef<
 	{
 		const FName ObjectName = Object ? Object->GetFName() : NAME_None;
 		const FName InstanceName = Context->Instance->GetFName();
-		UE_LOG(LogMutable, Log, TEXT("Started Update Skeletal Mesh Async. CustomizableObject=%s Instance=%s, Frame=%d"), *ObjectName.ToString(), *InstanceName.ToString(), GFrameNumber);
+		FString Message = FString::Printf(TEXT("Started Update Skeletal Mesh Async. CustomizableObject=%s Instance=%s, Frame=%d"), *ObjectName.ToString(), *InstanceName.ToString(), GFrameNumber);
+		LogUpdateMessage(Message, ELogVerbosity::Log, Context->Instance.Get());
 
 		const float CurrentTime = FPlatformTime::Seconds();
 
@@ -4045,6 +4057,61 @@ int32 UCustomizableObjectSystemPrivate::BlockTillAllRequestsFinished(float TimeL
 	}
 
 	return 0;
+}
+
+
+void UCustomizableObjectSystemPrivate::LogUpdateMessage(const FString& Message, ELogVerbosity::Type Verbosity, UCustomizableObjectInstance* Instance, bool bClearMessageList)
+{
+	switch (Verbosity)
+	{
+	case ELogVerbosity::Error:
+		UE_LOG(LogMutable, Error, TEXT("%s"), *Message);
+		break;
+	case ELogVerbosity::Warning:
+		UE_LOG(LogMutable, Warning, TEXT("%s"), *Message);
+		break;
+	case ELogVerbosity::Verbose:
+		UE_LOG(LogMutable, Verbose, TEXT("%s"), *Message);
+		break;
+	case ELogVerbosity::Display:
+		UE_LOG(LogMutable, Verbose, TEXT("%s"), *Message);
+		break;
+	case ELogVerbosity::Log:
+	default:
+		UE_LOG(LogMutable, Log, TEXT("%s"), *Message);
+		break;
+	}
+
+	if (Instance && Instance->GetPrivate()->UpdateLogger)
+	{
+		if (bClearMessageList)
+		{
+			Instance->GetPrivate()->UpdateLogger->ClearLogMessageList();
+		}
+
+		// Translation from ELogVerbosity to EMessageSeverity
+		EMessageSeverity::Type MessageSeverity;
+
+		switch(Verbosity)
+		{
+		case ELogVerbosity::Error:
+			MessageSeverity = EMessageSeverity::Error;
+			break;
+		case ELogVerbosity::Warning:
+			MessageSeverity = EMessageSeverity::Warning;
+			break;
+		case ELogVerbosity::Verbose:
+		case ELogVerbosity::Log:
+		case ELogVerbosity::Display:
+		default:
+			MessageSeverity = EMessageSeverity::Info;
+			break;
+		}
+
+		TSharedRef<FTokenizedMessage> LogMessage = FTokenizedMessage::Create(MessageSeverity, FText::FromString(Message));
+		LogMessage->SetIndentationLevel(MessageSeverity == EMessageSeverity::Info ? 0 : 1);
+		Instance->GetPrivate()->UpdateLogger->LogMessage(LogMessage);
+	}
 }
 
 

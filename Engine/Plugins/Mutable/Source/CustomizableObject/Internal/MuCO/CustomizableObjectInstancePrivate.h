@@ -8,6 +8,7 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
 #include "MuR/Instance.h"
+#include "MuR/MutableEditorLogger.h"
 #include "GameplayTagContainer.h"
 #include "MuCO/DescriptorHash.h"
 #include "UObject/Package.h"
@@ -370,6 +371,9 @@ public:
 
 	TMap<FTextureReuseCacheKey, TStrongObjectPtr<UTexture2D>> LastTextureReuseCache;
 	TMap<FTextureReuseCacheKey, TStrongObjectPtr<UTexture2D>> CurrentTextureReuseCache;
+
+	/** Pointer to a instance of class that logs update messages to an editor widget. */
+	TSharedPtr<IMutableEditorLogger> UpdateLogger;
 };
 
 

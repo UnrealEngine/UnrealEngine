@@ -6,6 +6,7 @@
 #include "MuCOE/CustomizableObjectEditor.h"
 
 class UCustomizableObjectNode;
+class UCustomizableObject;
 
 class FCustomizableObjectEditorLogger;
 class FName;
@@ -56,9 +57,11 @@ public:
 	FLogParameters& FixNotification(bool FixNotification = true);
 
 	FLogParameters& SpamBin(ELoggerSpamBin SpamBin);
+
+	FLogParameters& CustomizableObject(UCustomizableObject* Object = nullptr);
 	
 	/** Actually display the log. */
-	void Log(TSharedPtr<FCustomizableObjectCustomLogList> MessageLogListing = nullptr);
+	void Log();
 	
 private:
 	/** Constructor. Contains all required parameters. */
@@ -88,6 +91,8 @@ private:
 	bool bParamNotification = true;
 
 	bool bParamFixNotification = false;
+
+	TWeakObjectPtr<UCustomizableObject> ParamCustomizableObject;
 };
 
 
@@ -103,7 +108,7 @@ public:
 	static FLogParameters CreateLog(FText&& Text);
 
 	/** Display the log. Equivalent to FLogParameters::Log(). */
-	void Log(FLogParameters& LogParameters, TSharedPtr<FCustomizableObjectCustomLogList> MessageLogListing = nullptr);
+	void Log(FLogParameters& LogParameters);
 
 	/** Dismiss a fixed notification. */
 	static void DismissNotification(ELoggerCategory Category);

@@ -35,8 +35,7 @@
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataRequestOwner.h"
 #include "MuR/External/Operation.h"
-#include "IMessageLogListing.h"
-
+#include "MuR/MutableEditorLogger.h"
 
 class UTexture2D;
 
@@ -284,10 +283,11 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 	CurrentObject = Object;
 	CurrentOptions = InCompileRequest->Options;
 
-	// If it's compiling inside an editor, clear any previous message of the terminal
-	if (CurrentRequest->EditorCustomLogListPtr)
+	// Add visual separation in States tab between Compilation Messages and Update Messages
+	if(CurrentObject->GetPrivate()->CompilationLogger)
 	{
-		CurrentRequest->EditorCustomLogListPtr->MessageLogListing->ClearMessages();
+		TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Info, FText::FromString("=================== Object Compilation ==================="));
+		CurrentObject->GetPrivate()->CompilationLogger->LogMessage(Message);
 	}
 	
 	if (!UCustomizableObjectSystem::IsActive())
@@ -410,7 +410,6 @@ void FCustomizableObjectCompiler::Compile(const TSharedRef<FCompilationRequest>&
 		
 	}
 
-	
 	if (CurrentOptions.bForceLargeLODBias)
 	{
 		UE_LOG(LogMutable, Display, TEXT("Compiling Customizable Object with %d LODBias."), CurrentOptions.DebugBias);
@@ -919,6 +918,8 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 	CompilationLogsContainer.ClearMessageCounters();
 	CompilationLogsContainer.ClearMessagesArray();
 
+	AddCompileNotification(LOCTEXT("GraphCompilationMessage", "Compiling Graph"));
+
 	// Generate the mutable node expression
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> MutableRoot = GenerateMutableRoot(CurrentObject, GenerationContext);
 	if (!MutableRoot)
@@ -1088,7 +1089,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		}
 		else
 		{
-			AddCompileNotification(LOCTEXT("CustomizableObjectCompileInProgress", "Compiling"));
+			AddCompileNotification(LOCTEXT("CustomizableObjectCompileInProgress", "Compiling Object"));
 
 			// Even for async build, we spawn a thread, so that we can set a large stack. 
 			// Thread names need to be unique, apparently.
@@ -1165,6 +1166,12 @@ void FCustomizableObjectCompiler::CompleteRequest(ECompilationStatePrivate State
 	// Notifications
 	RemoveCompileNotification();
 	NotifyCompilationErrors();
+
+	if (CurrentObject && CurrentObject->GetPrivate()->CompilationLogger)
+	{
+		TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Info, FText::FromString("=========================================================="));
+		CurrentObject->GetPrivate()->CompilationLogger->LogMessage(Message);
+	}
 
 	// Update compilation progress notification
 	if (CompileNotificationHandle.IsValid())
@@ -1788,7 +1795,8 @@ void FCustomizableObjectCompiler::AddCompileNotification(const FText& Compilatio
 	.Notification(!CurrentRequest->bSilentCompilation)
 	.CustomNotification()
 	.FixNotification()
-	.Log(CurrentRequest->EditorCustomLogListPtr);
+	.CustomizableObject(CurrentObject)
+	.Log();
 }
 
 
@@ -1830,18 +1838,13 @@ void FCustomizableObjectCompiler::NotifyCompilationErrors() const
 		:
 		FText::Format(LOCTEXT("CompilationFinished_WithoutIgnoreds", "{0} finished compiling with {1} {1}|plural(one=warning,other=warnings) and {2} {2}|plural(one=error,other=errors)."), Prefix, NumWarnings, NumErrors);
 	
-	// Open the Stats tab if it was previously closed an there are errors/warnings
-	if (CurrentRequest->EditorCustomLogListPtr && !NoWarningsOrErrors)
-	{
-		CurrentRequest->EditorCustomLogListPtr->DisplayStatesTab();
-	}
-
 	FCustomizableObjectEditorLogger::CreateLog(Message)
 	.Category(ELoggerCategory::Compilation)
 	.Severity(Severity)
 	.Notification(!CurrentRequest->bSilentCompilation || !NoWarningsOrErrors)
 	.CustomNotification()
-	.Log(CurrentRequest->EditorCustomLogListPtr);
+	.CustomizableObject(CurrentObject)
+	.Log();
 }
 
 
@@ -1854,7 +1857,8 @@ void FCustomizableObjectCompiler::CompilerLog(const FText& Message, const TArray
 			.Context(Context)
 			.BaseObject(bAddBaseObjectInfo)
 			.SpamBin(SpamBin)
-			.Log(CurrentRequest ? CurrentRequest->EditorCustomLogListPtr : nullptr); // Compilations from a debugger do not have a compilation request
+			.CustomizableObject(CurrentRequest ? CurrentRequest->GetCustomizableObject() : nullptr)
+			.Log(); 
 	}
 }
 

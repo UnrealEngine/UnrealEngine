@@ -2562,7 +2562,7 @@ namespace UE::Mutable::Private
 				TManagedPtr<FMesh> ReshapedMeshResult = CreateMesh(BaseMesh->GetDataSize());
 
 				bool bOutSuccess = false;
-				MeshApplyShape(ReshapedMeshResult.Get(), BaseMesh.Get(), Shape.Get(), ReshapeFlags, bOutSuccess);
+				MeshApplyShape(ReshapedMeshResult.Get(), BaseMesh.Get(), Shape.Get(), ReshapeFlags, bOutSuccess, LiveInstance->UpdateLogger.ToSharedRef());
 
 				Shape = nullptr;
 
@@ -5742,7 +5742,8 @@ namespace UE::Mutable::Private
 				
 				if(!bParameterFound)
 				{
-					UE_LOG(LogMutableCore, Error, TEXT("Expected Texture parameter [%s] not found in Break Material node."), *ParameterName.ToString());
+					LiveInstance->UpdateLogger->LogUpdateMessage(FString::Printf(TEXT("Expected Texture parameter [%s] not found in Break Material node."), *ParameterName.ToString()));
+
 					AbortRun();
 				}
 
@@ -6257,7 +6258,7 @@ namespace UE::Mutable::Private
 
 				if(!bParameterFound)
 				{
-					UE_LOG(LogMutableCore, Error, TEXT("Expected Scalar parameter [%s] not found in Break Material node."), *ParameterName.ToString());
+					LiveInstance->UpdateLogger->LogUpdateMessage(FString::Printf(TEXT("Expected Scalar parameter [%s] not found in Break Material node."), *ParameterName.ToString()));
 					AbortRun();
 				}
 
@@ -6595,7 +6596,7 @@ namespace UE::Mutable::Private
 
 				if(!bParameterFound)
 				{
-					UE_LOG(LogMutableCore, Error, TEXT("Expected Color parameter [%s] not found in Break Material node."), *ParameterName.ToString());
+					LiveInstance->UpdateLogger->LogUpdateMessage(FString::Printf(TEXT("Expected Color parameter [%s] not found in Break Material node."), *ParameterName.ToString()));
 					AbortRun();
 				}
 
@@ -7232,7 +7233,7 @@ namespace UE::Mutable::Private
 				const FInstancedStruct& OperationInstancedStruct = Program.ExternalOperationProvider->Get(Item.At);
 				if (!OperationInstancedStruct.IsValid()) // Plugin not loaded
 				{
-                    UE_LOG(LogMutableCore, Error, TEXT("Trying to evaluate an External Operation which has not been loaded."));
+					LiveInstance->UpdateLogger->LogUpdateMessage(FString::Printf(TEXT("Trying to evaluate an External Operation which has not been loaded.")));
 					AbortRun();
 
 					break;
@@ -7243,7 +7244,7 @@ namespace UE::Mutable::Private
 				const TArray<TPair<FName, const UScriptStruct*>>& Inputs = Operation->GetInputs();
 				if (Inputs.Num() != Args.NumOperants)
 				{
-					UE_LOG(LogMutableCore, Error, TEXT("External Operation inputs do not match compiled data: %s"), *OperationInstancedStruct.GetScriptStruct()->GetName());
+					LiveInstance->UpdateLogger->LogUpdateMessage(FString::Printf(TEXT("External Operation inputs do not match compiled data: %s"), *OperationInstancedStruct.GetScriptStruct()->GetName()));
 					AbortRun();
 
 					return;
@@ -7368,7 +7369,7 @@ namespace UE::Mutable::Private
 
 						if (!Context.Output.Ptr)
 						{
-							UE_LOG(LogMutableCore, Error, TEXT("External Operation output not set: %s"), *OperationInstancedStruct.GetScriptStruct()->GetName());
+							LiveInstance->UpdateLogger->LogUpdateMessage(FString::Printf(TEXT("External Operation output not set: %s"), *OperationInstancedStruct.GetScriptStruct()->GetName()));
 							AbortRun();
 
 							return;

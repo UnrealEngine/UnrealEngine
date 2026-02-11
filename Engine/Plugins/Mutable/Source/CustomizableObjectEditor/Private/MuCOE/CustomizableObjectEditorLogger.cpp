@@ -12,11 +12,9 @@
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibraryEditor.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
+#include "MuR/MutableEditorLogger.h"
 #include "Toolkits/ToolkitManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
-
-#include "IMessageLogListing.h"
-
 
 #define LOCTEXT_NAMESPACE "CustomizableObject"
 
@@ -230,9 +228,16 @@ FLogParameters& FLogParameters::SpamBin(const ELoggerSpamBin SpamBin)
 }
 
 
-void FLogParameters::Log(TSharedPtr<FCustomizableObjectCustomLogList> MessageLogListing)
+FLogParameters& FLogParameters::CustomizableObject(UCustomizableObject* Object)
 {
-	Logger.Log(*this, MessageLogListing);
+	ParamCustomizableObject = Object;
+	return *this;
+}
+
+
+void FLogParameters::Log()
+{
+	Logger.Log(*this);
 }
 
 
@@ -249,7 +254,7 @@ FLogParameters FCustomizableObjectEditorLogger::CreateLog(FText&& Text)
 }
 
 
-void FCustomizableObjectEditorLogger::Log(FLogParameters& LogParameters, TSharedPtr<FCustomizableObjectCustomLogList> MessageLogListing)
+void FCustomizableObjectEditorLogger::Log(FLogParameters& LogParameters)
 {
 	FMessageLog MessageLog(LOG_NAME);
 	const TSharedRef<FTokenizedMessage> Message = MessageLog.Message(LogParameters.ParamSeverity);
@@ -282,12 +287,15 @@ void FCustomizableObjectEditorLogger::Log(FLogParameters& LogParameters, TShared
 		}
 	}
 
-	if (MessageLogListing)
-	{
-		MessageLogListing->MessageLogListing->AddMessage(Message);
+	Message->SetIndentationLevel(LogParameters.ParamSeverity == EMessageSeverity::Info ? 0 : 1);
 
-		// Since we are compiling from an editor, we do not need to send any popup notification 
-		return;
+	if (UCustomizableObject* CustomizableObject = LogParameters.ParamCustomizableObject.Get())
+	{
+		if (CustomizableObject->GetPrivate()->CompilationLogger && CustomizableObject->GetPrivate()->CompilationLogger->LogMessage(Message))
+		{
+			// Since we are compiling from an editor, we do not need to send any popup notification 
+			return;
+		}
 	}
 
 	if (LogParameters.bParamNotification)

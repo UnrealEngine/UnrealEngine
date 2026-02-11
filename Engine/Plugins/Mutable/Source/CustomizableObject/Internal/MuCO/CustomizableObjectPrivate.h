@@ -1685,7 +1685,7 @@ public:
 	CUSTOMIZABLEOBJECT_API int32 GetStateParameterIndex(int32 StateIndex, int32 ParameterIndex) const;
 
 	CUSTOMIZABLEOBJECT_API bool IsParameterMultidimensional(const int32& InParamIndex) const;
-	
+
 	/** Cache of generated Skeletal Meshes. Passthrough Skeletal Meshes are not contemplated. */
 	FMeshCache MeshCache;
 
@@ -1759,8 +1759,10 @@ public:
 	  * This Id is part of the DDC key of the cooked data distribution. */
 	UPROPERTY()
 	FGuid CookedDataDistributionId;
-
 #endif
+
+	/** Editor Log list to print all the messages related to this CO. */
+	TSharedPtr<class IMutableEditorLogger> CompilationLogger;
 	
 	static constexpr int32 DerivedDataVersion = 0x5854e531;
 };

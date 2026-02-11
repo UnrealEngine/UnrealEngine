@@ -7,10 +7,9 @@
 #include "GraphEditor.h"
 #include "Misc/NotifyHook.h"
 #include "MuCO/CustomizableObjectPrivate.h"
+#include "MuR/MutableEditorLogger.h"
 #include "MuT/Node.h"
 #include "Widgets/Input/SNumericDropDown.h"
-
-#include "IMessageLogListing.h"
 
 #include "CustomizableObjectEditor.generated.h"
 
@@ -24,6 +23,7 @@ class FCustomizableObjectEditorViewportClient;
 class FProperty;
 class FSpawnTabArgs;
 class FUICommandList;
+class IMessageLogListing;
 class IToolkitHost;
 class SCustomizableObjectEditorViewportTabBody;
 class SDockTab;
@@ -52,6 +52,22 @@ DECLARE_DELEGATE(FCreatePreviewInstanceFlagDelegate);
 extern void RemoveRestrictedChars(FString& String);
 
 
+class FEditorLogger : public IMutableEditorLogger
+{
+public:
+
+	/** Logs message into the Message Log Listing */
+	bool LogMessage(TSharedRef<FTokenizedMessage> Message) override;
+
+	/** Claer all the messages of the Message Log Listing */
+	void ClearLogMessageList() override;
+
+public:
+
+	TSharedPtr<IMessageLogListing> MessageLogListing;
+};
+
+
 enum class EGizmoType : uint8
 {
 	Hidden,
@@ -78,30 +94,6 @@ public:
 	void DelegatedCallback(UCustomizableObjectInstance* Instance);
 
 	FCreatePreviewInstanceFlagDelegate Delegate;
-};
-
-/** 
-* Class that adds a stats tab to the CustomizableObjectEditor
-* Also allows the managment of this tab
-*/
-class FCustomizableObjectCustomLogList
-{
-public:
-
-	FCustomizableObjectCustomLogList(TSharedPtr<FAssetEditorToolkit> InEditorPtr, TSharedPtr<SWidget>& StatsWidget);
-
-	/** Tries to reopen the States tab if it's been closed (and needs to be reopened) to show a compilation error or warning */
-	void DisplayStatesTab();
-
-public:
-
-	TSharedPtr<IMessageLogListing> MessageLogListing;
-
-private:
-
-	/** Pointer to the editor that contains this Stats */
-	TWeakPtr<FAssetEditorToolkit> EditorPtr;
-
 };
 
 
@@ -209,7 +201,9 @@ public:
 
 	/** Clear game asset references saved in the Customizable Object. */
 	void ClearGatheredReferences();
-	
+
+	void InitLogList();
+
 private:
 	TSharedRef<SDockTab> SpawnTab_Viewport(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Details(const FSpawnTabArgs& Args);
@@ -257,27 +251,11 @@ private:
 	/** Callback for the object modified event */
 	void OnObjectModified(UObject* Object);
 
-	/** Logs the search results of the search
-	 * @param Context The UObject we have found to be related with the searched string.
-	 * @param Type The type of relation with the searched word. It is a node, a value or maybe a variable?
-	 * @param bIsFirst Is this the first time we encountered something during our search?
-	 * @param Result The string containing the search word we are looking for in Node
-	 */
-	void LogSearchResult(const UObject& Context, const FString& Type, bool bIsFirst, const FString& Result) const;
-
 	/** Open the Texture Analyzer tab */
 	void OpenTextureAnalyzerTab();
 
 	/** Open the Performance Analyzer tab */
 	void OpenPerformanceAnalyzerTab();
-
-	/** Recursively find any property that its name or value contains the given string.
-	  * @param Property Root property.
-	  * @param Container Root property container (address of the property value).
-	  * @param FindString String to find for.
-	  * @param Context UObject Context where this string has been found.
-	  * @param bFound Mark as true if any property has been found. */
-	void FindProperty(const FProperty* Property, const void* Container, const FString& FindString, const UObject& Context, bool& bFound);
 
 	void OnPostCompile();
 
@@ -363,8 +341,6 @@ private:
 	TSharedPtr<FString> DebugTargetPlatformName;
 	
 	bool bDebugForceLargeLODBias = false;
-
-	TSharedPtr<FCustomizableObjectCustomLogList> COEditorLogList;
 	
 	TSharedPtr<SWidget> StatsWidget;
 

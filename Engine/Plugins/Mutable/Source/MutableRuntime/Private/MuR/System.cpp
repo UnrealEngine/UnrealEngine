@@ -128,12 +128,11 @@ namespace UE::Mutable::Private
 		const TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry>& InMaterialIdRegistry,
 		const TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
     	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
-    	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader)
+    	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader,
+		const TSharedPtr<FLiveInstanceLogger>& LiveInstanceLogger)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(NewInstance);
-
-    	UE_LOG(LogMutableCore, Verbose, TEXT("Creating Mutable instance"));
     	check(InModel)
 
 		TSharedRef<FLiveInstance> InstanceData = MakeShared<FLiveInstance>();
@@ -146,11 +145,14 @@ namespace UE::Mutable::Private
     	InstanceData->ImageIdRegistry = InImageIdRegistry;
     	InstanceData->MaterialIdRegistry = InMaterialIdRegistry;
     	InstanceData->SkeletalMeshIdRegistry = InSkeletalMeshIdRegistry;
+    	InstanceData->UpdateLogger = LiveInstanceLogger;
     	
     	check(InstanceData->MeshIdRegistry.IsValid())
 		check(InstanceData->ImageIdRegistry.IsValid())
 		check(InstanceData->MaterialIdRegistry.IsValid())
 		check(InstanceData->SkeletalMeshIdRegistry.IsValid())
+
+		InstanceData->UpdateLogger->LogUpdateMessage(TEXT("Creating Mutable instance"), ELogVerbosity::Verbose);
     	
     	WorkingMemoryManager.LiveInstances.Add(InstanceData.ToWeakPtr());
     	WorkingMemoryManager.LiveInstances.RemoveAllSwap([](const TWeakPtr<FLiveInstance>& Instance)
@@ -182,6 +184,7 @@ namespace UE::Mutable::Private
     	InstanceData->ImageIdRegistry = MakeShared<FImageIdRegistry>();
     	InstanceData->MaterialIdRegistry = MakeShared<FMaterialIdRegistry>();
     	InstanceData->SkeletalMeshIdRegistry = MakeShared<FSkeletalMeshIdRegistry>();
+    	InstanceData->UpdateLogger = MakeShared<FLiveInstanceLogger>();
 
     	InstanceData->Cache->Init(InModel->GetProgram().OpAddress.Num());
     	
@@ -221,7 +224,7 @@ namespace UE::Mutable::Private
 
 		if (!LiveInstance->Parameters)
 		{
-			UE_LOG(LogMutableCore, Error, TEXT("Invalid parameters in mutable update."));
+			LiveInstance->UpdateLogger->LogUpdateMessage(TEXT("Invalid parameters in mutable update."));
 			return nullptr;
 		}
 
@@ -232,7 +235,7 @@ namespace UE::Mutable::Private
 		const bool bValidState = LiveInstanceState >= 0 && LiveInstanceState < (int32)Program.States.Num();
 		if (!bValidState)
 		{
-			UE_LOG(LogMutableCore, Error, TEXT("Invalid state in mutable update."));
+			LiveInstance->UpdateLogger->LogUpdateMessage(TEXT("Invalid state in mutable update."));
 			return nullptr;
 		}
 
@@ -1782,4 +1785,68 @@ namespace UE::Mutable::Private
 
     	return Registry->Add(NewKey, {});
 	}
+
+
+	// FLiveInstanceLogger ---------------------------------------
+
+	void FLiveInstanceLogger::SetLogger(TSharedPtr<IMutableEditorLogger> InInstanceLogger)
+	{
+		InstanceLogger = InInstanceLogger;
+	}
+
+
+	void FLiveInstanceLogger::LogUpdateMessage(const FString& Message, ELogVerbosity::Type Verbosity)
+	{
+		switch (Verbosity)
+		{
+		case ELogVerbosity::Error:
+			UE_LOG(LogMutableCore, Error, TEXT("%s"), *Message);
+			break;
+		case ELogVerbosity::Warning:
+			UE_LOG(LogMutableCore, Warning, TEXT("%s"), *Message);
+			break;
+		case ELogVerbosity::Verbose:
+			UE_LOG(LogMutableCore, Verbose, TEXT("%s"), *Message);
+			break;
+		case ELogVerbosity::Display:
+			UE_LOG(LogMutableCore, Verbose, TEXT("%s"), *Message);
+			break;
+		case ELogVerbosity::Log:
+		default:
+			UE_LOG(LogMutableCore, Log, TEXT("%s"), *Message);
+			break;
+		}
+
+		if (InstanceLogger)
+		{
+			EMessageSeverity::Type MessageSeverity;
+
+			switch (Verbosity)
+			{
+			case ELogVerbosity::Error:
+				MessageSeverity = EMessageSeverity::Error;
+				break;
+			case ELogVerbosity::Warning:
+				MessageSeverity = EMessageSeverity::Warning;
+				break;
+			case ELogVerbosity::Verbose:
+			case ELogVerbosity::Log:
+			case ELogVerbosity::Display:
+			default:
+				MessageSeverity = EMessageSeverity::Info;
+				break;
+			}
+
+			TSharedRef<FTokenizedMessage> LogMessage = FTokenizedMessage::Create(MessageSeverity, FText::FromString(Message));
+			LogMessage->SetIndentationLevel(1);
+			TSharedPtr<IMutableEditorLogger> CopyMessageLogListing = InstanceLogger;
+
+			// Required since slate widgets need to run in the gamethread
+			ExecuteOnGameThread(UE_SOURCE_LOCATION, [CopyMessageLogListing, LogMessage]() mutable
+			{
+				CopyMessageLogListing->LogMessage(LogMessage);
+			});
+		}
+	}
+
 }

@@ -16,6 +16,7 @@
 #include "MuR/Parameters.h"
 #include "MuR/MutableTrace.h"
 #include "MuR/ManagedPointer.h"
+#include "MuR/MutableEditorLogger.h"
 
 #include "SkeletalMesh.h"
 #include "Tasks/Task.h"
@@ -1599,6 +1600,25 @@ namespace UE::Mutable::Private
 		return a.Type < b.Type;
 	}
 
+	/** Class to log update messages */
+	class FLiveInstanceLogger
+	{
+	public:
+		
+		/** Set the logger class to print the messages to an editor widget */
+		UE_API void SetLogger(TSharedPtr<IMutableEditorLogger> InInstanceLogger);
+
+		/** Prints the message into the Logs console/file and also prints it into an editor widget.
+			Use this function instead of UE_LOG to print important messages.
+		*/
+		void LogUpdateMessage(const FString& Message, ELogVerbosity::Type Verbosity = ELogVerbosity::Error);
+
+	private:
+
+		/** Pointer to the editor log list to print all the messages related to the instance update. */
+		TSharedPtr<IMutableEditorLogger> InstanceLogger;
+	};
+
 	/** Data for an instance that is currently being processed in the mutable system. This means it is
 	* between a BeginUpdate and EndUpdate, or during an "atomic" operation (like generate a single resource).
 	*/
@@ -1621,6 +1641,8 @@ namespace UE::Mutable::Private
 		
 		TSharedPtr<FExternalResourceProvider> ExternalResourceProvider;
 		TSharedPtr<FPassthroughObjectLoader> PassthroughObjectLoader;
+		
+		TSharedPtr<FLiveInstanceLogger> UpdateLogger;
 	};
 
 
@@ -1765,7 +1787,8 @@ namespace UE::Mutable::Private
 		const TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry>& InMaterialIdRegistry,
 		const TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
         	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
-        	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader);
+        	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader,
+			const TSharedPtr<FLiveInstanceLogger>& LiveInstanceLogger);
 
 		/** 
 		 * Create a ready to use new FLiveInstance to be used during the mutable build operations. It will not be taken into consideration for any update operation

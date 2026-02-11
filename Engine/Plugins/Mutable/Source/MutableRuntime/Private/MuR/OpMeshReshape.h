@@ -6,6 +6,7 @@
 #include "MuR/MeshPrivate.h"
 #include "MuR/Operations.h"
 #include "MuR/OpMeshBind.h"
+#include "MuR/System.h"
 
 #include "Math/Plane.h"
 #include "Math/Ray.h"
@@ -377,7 +378,7 @@ namespace UE::Mutable::Private
 		OutL = FMath::Max(0.0f, (Centroids[0] - Centroids[1]).Length() - (OutR0 + OutR1));
 	}
 
-	inline void ApplyToVertices(FMesh* Mesh, TArrayView<const FReshapeVertexBindingData> BindingData, const FShapeMeshDescriptorApply& Shape, bool bSkipNormalReshape)
+	inline void ApplyToVertices(FMesh* Mesh, TArrayView<const FReshapeVertexBindingData> BindingData, const FShapeMeshDescriptorApply& Shape, bool bSkipNormalReshape, const TSharedRef<FLiveInstanceLogger> MessageLogger)
 	{
 		check(Mesh);
 		check(Mesh->GetVertexCount() == BindingData.Num());
@@ -407,7 +408,7 @@ namespace UE::Mutable::Private
 
 		if (bTriangleOutOfScopeFound)
 		{
-			UE_LOG(LogMutableCore, Warning, TEXT("Performing a Mesh Reshape where base shape and target shape do not have the same number of triangles."));
+			MessageLogger->LogUpdateMessage("Performing a Mesh Reshape where base shape and target shape do not have the same number of triangles.", ELogVerbosity::Warning);
 		}	
 #endif
 
@@ -569,7 +570,8 @@ namespace UE::Mutable::Private
 			const FSkeleton& BaseSkeleton, 
 			TArrayView<const FReshapePointBindingData> BindingData, 
 			TArrayView<const int32> UsedIndices, 
-			const FShapeMeshDescriptorApply& Shape)
+			const FShapeMeshDescriptorApply& Shape,
+			const TSharedRef<FLiveInstanceLogger> MessageLogger)
 	{
 #if DO_CHECK
 		// checking if the Base shape has more triangles than the target shape
@@ -578,7 +580,7 @@ namespace UE::Mutable::Private
 
 		if (bTriangleOutOfScopeFound)
 		{
-			UE_LOG(LogMutableCore, Warning, TEXT("Performing a Mesh Reshape where base shape and target shape do not have the same number of triangles."));
+			MessageLogger->LogUpdateMessage("Performing a Mesh Reshape where base shape and target shape do not have the same number of triangles.", ELogVerbosity::Warning);
 		}
 #endif
 		
@@ -712,7 +714,8 @@ namespace UE::Mutable::Private
 		TArrayView<const FReshapePointBindingData> BindingData,
 		TArrayView<const int32> UsedIndices,
 		TArrayView<const int32> BodyOffsets,
-		const FShapeMeshDescriptorApply& Shape)
+		const FShapeMeshDescriptorApply& Shape,
+		const TSharedRef<FLiveInstanceLogger> MessageLogger)
 	{
 		if (!BodyOffsets.Num())
 		{
@@ -725,7 +728,7 @@ namespace UE::Mutable::Private
 		{
 			TArrayView<const int32> BodyUsedIndices(UsedIndices.GetData() + IndicesBegin, IndicesEnd - IndicesBegin);
 
-			ApplyToPhysicsBodies(OutBody, NumProcessedBindPoints, BaseMesh, BaseSkeleton, BindingData, BodyUsedIndices, Shape);
+			ApplyToPhysicsBodies(OutBody, NumProcessedBindPoints, BaseMesh, BaseSkeleton, BindingData, BodyUsedIndices, Shape, MessageLogger);
 		};
 
 
@@ -757,7 +760,7 @@ namespace UE::Mutable::Private
 	//! Rebuild the (previously bound) mesh data for a new shape.
 	//! Proof-of-concept implementation.
 	//---------------------------------------------------------------------------------------------
-	inline void MeshApplyShape(FMesh* Result, const FMesh* BaseMesh, const FMesh* ShapeMesh, EMeshBindShapeFlags BindFlags, bool& bOutSuccess)
+	inline void MeshApplyShape(FMesh* Result, const FMesh* BaseMesh, const FMesh* ShapeMesh, EMeshBindShapeFlags BindFlags, bool& bOutSuccess, const TSharedRef<FLiveInstanceLogger> MessageLogger)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(MeshApplyReshape);
 
@@ -918,7 +921,7 @@ namespace UE::Mutable::Private
 						(const FReshapeVertexBindingData*)VB.GetBufferData(BarycentricDataBuffer),
 						VB.GetElementCount());
 
-				ApplyToVertices(VerticesReshapeMesh, VerticesBindingData, ShapeDescriptor, bRecomputeNormals);
+				ApplyToVertices(VerticesReshapeMesh, VerticesBindingData, ShapeDescriptor, bRecomputeNormals, MessageLogger);
 			}
 
 			if (bApplyLaplacian)
@@ -1026,7 +1029,7 @@ namespace UE::Mutable::Private
 						(const int32*)PhyiscsBindOffsetsBuffer.GetBufferData(0), 
 					    PhyiscsBindOffsetsBuffer.GetElementCount());
 
-				ApplyToAllPhysicsBodies(*Result, *BaseMesh, *BaseMesh->GetSkeleton(), BindingData, UsedIndices, Offsets, ShapeDescriptor);
+				ApplyToAllPhysicsBodies(*Result, *BaseMesh, *BaseMesh->GetSkeleton(), BindingData, UsedIndices, Offsets, ShapeDescriptor, MessageLogger);
 			}
 		}
 	}

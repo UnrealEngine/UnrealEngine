@@ -394,8 +394,8 @@ void FCustomizableObjectGraphEditorToolkit::OnEnterText(const FText& NewText, ET
 	}
 
 	bool bFound = false;
-
 	const FString FindString = NewText.ToString();
+	UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(Graph->GetOutermostObject()); // Null if this is a Macro
 
 	for (TObjectPtr<UEdGraphNode> Node : Graph->Nodes)
 	{
@@ -408,8 +408,7 @@ void FCustomizableObjectGraphEditorToolkit::OnEnterText(const FText& NewText, ET
 		const FString NodeName = Node->GetNodeTitle(ENodeTitleType::FullTitle).ToString().Replace(TEXT("\n"), TEXT(" "));
 		if (NodeName.Contains(NewText.ToString(), ESearchCase::IgnoreCase))
 		{
-			LogSearchResult(*Node, "Node", bFound, NodeName);
-			bFound = true;
+			LogSearchResult(*Node, "Node", bFound, NodeName, CustomizableObject);
 		}
 
 		// Pins are not in the reflection system
@@ -418,15 +417,14 @@ void FCustomizableObjectGraphEditorToolkit::OnEnterText(const FText& NewText, ET
 			const FString PinFriendlyName = Pin->PinFriendlyName.ToString();
 			if (PinFriendlyName.Contains(FindString))
 			{
-				LogSearchResult(*Node, "Pin", bFound, PinFriendlyName);
-				bFound = true;
+				LogSearchResult(*Node, "Pin", bFound, PinFriendlyName, CustomizableObject);
 			}
 		}
 
 		// Find anything marked as a UPROPERTY
 		for (TFieldIterator<FProperty> It(Node->GetClass()); It; ++It)
 		{
-			FindProperty(*It, Node, FindString, *Node, bFound);
+			FindProperty(*It, Node, FindString, *Node, bFound, CustomizableObject);
 		}
 	}
 
@@ -437,11 +435,12 @@ void FCustomizableObjectGraphEditorToolkit::OnEnterText(const FText& NewText, ET
 	FCustomizableObjectEditorLogger::CreateLog(Text)
 		.Category(ELoggerCategory::GraphSearch)
 		.CustomNotification()
+		.CustomizableObject(CustomizableObject)
 		.Log();
 }
 
 
-void FCustomizableObjectGraphEditorToolkit::FindProperty(const FProperty* Property, const void* InContainer, const FString& FindString, const UObject& Context, bool& bFound)
+void FCustomizableObjectGraphEditorToolkit::FindProperty(const FProperty* Property, const void* InContainer, const FString& FindString, const UObject& Context, bool& bFound, UCustomizableObject* Object)
 {
 	if (!Property || !InContainer)
 	{
@@ -451,8 +450,7 @@ void FCustomizableObjectGraphEditorToolkit::FindProperty(const FProperty* Proper
 	const FString PropertyName = Property->GetDisplayNameText().ToString();
 	if (PropertyName.Contains(FindString))
 	{
-		LogSearchResult(Context, "Property Name", bFound, *PropertyName);
-		bFound = true;
+		LogSearchResult(Context, "Property Name", bFound, *PropertyName, Object);
 	}
 
 	for (int32 Index = 0; Index < Property->ArrayDim; ++Index)
@@ -464,8 +462,7 @@ void FCustomizableObjectGraphEditorToolkit::FindProperty(const FProperty* Proper
 			const FString* StringResult = StringProperty->GetPropertyValuePtr(ValuePtr);
 			if (StringResult->Contains(FindString))
 			{
-				LogSearchResult(Context, "Property Value", bFound, *StringResult);
-				bFound = true;
+				LogSearchResult(Context, "Property Value", bFound, *StringResult, Object);
 			}
 		}
 		else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
@@ -475,8 +472,7 @@ void FCustomizableObjectGraphEditorToolkit::FindProperty(const FProperty* Proper
 			const FString StringResult = EnumResult->GetDisplayNameTextByIndex(*ValuePtr).ToString();
 			if (StringResult.Contains(FindString))
 			{
-				LogSearchResult(Context, "Property Value", bFound, StringResult);
-				bFound = true;
+				LogSearchResult(Context, "Property Value", bFound, StringResult, Object);
 			}
 		}
 		else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
@@ -484,8 +480,7 @@ void FCustomizableObjectGraphEditorToolkit::FindProperty(const FProperty* Proper
 			const FString ObjectPath = SoftObjectProperty->GetPropertyValuePtr(ValuePtr)->ToString();
 			if (ObjectPath.Contains(FindString))
 			{
-				LogSearchResult(Context, "Property Value", bFound, ObjectPath);
-				bFound = true;
+				LogSearchResult(Context, "Property Value", bFound, ObjectPath, Object);
 			}
 		}
 		else if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
@@ -496,8 +491,7 @@ void FCustomizableObjectGraphEditorToolkit::FindProperty(const FProperty* Proper
 
 				if (ObjectValue->GetName().Contains(FindString))
 				{
-					LogSearchResult(Context, "Property Value", bFound, Name);
-					bFound = true;
+					LogSearchResult(Context, "Property Value", bFound, Name, Object);
 				}
 			}
 		}
@@ -505,7 +499,7 @@ void FCustomizableObjectGraphEditorToolkit::FindProperty(const FProperty* Proper
 		{
 			for (TFieldIterator<FProperty> It(StructProperty->Struct); It; ++It)
 			{
-				FindProperty(*It, ValuePtr, FindString, Context, bFound);
+				FindProperty(*It, ValuePtr, FindString, Context, bFound, Object);
 			}
 		}
 		else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
@@ -513,7 +507,7 @@ void FCustomizableObjectGraphEditorToolkit::FindProperty(const FProperty* Proper
 			FScriptArrayHelper ArrayHelper(ArrayProperty, ValuePtr);
 			for (int32 ValueIdx = 0; ValueIdx < ArrayHelper.Num(); ++ValueIdx)
 			{
-				FindProperty(ArrayProperty->Inner, ArrayHelper.GetRawPtr(ValueIdx), FindString, Context, bFound);
+				FindProperty(ArrayProperty->Inner, ArrayHelper.GetRawPtr(ValueIdx), FindString, Context, bFound, Object);
 			}
 		}
 		else if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
@@ -521,7 +515,7 @@ void FCustomizableObjectGraphEditorToolkit::FindProperty(const FProperty* Proper
 			FScriptSetHelper SetHelper(SetProperty, ValuePtr);
 			for (FScriptSetHelper::FIterator SetIt = SetHelper.CreateIterator(); SetIt; ++SetIt)
 			{
-				FindProperty(SetProperty->ElementProp, SetHelper.GetElementPtr(SetIt), FindString, Context, bFound);
+				FindProperty(SetProperty->ElementProp, SetHelper.GetElementPtr(SetIt), FindString, Context, bFound, Object);
 			}
 		}
 		else if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
@@ -530,20 +524,28 @@ void FCustomizableObjectGraphEditorToolkit::FindProperty(const FProperty* Proper
 			for (FScriptMapHelper::FIterator MapIt = MapHelper.CreateIterator(); MapIt; ++MapIt)
 			{
 				const uint8* MapValuePtr = MapHelper.GetPairPtr(MapIt);
-				FindProperty(MapProperty->KeyProp, MapValuePtr, FindString, Context, bFound);
-				FindProperty(MapProperty->ValueProp, MapValuePtr, FindString, Context, bFound);
+				FindProperty(MapProperty->KeyProp, MapValuePtr, FindString, Context, bFound, Object);
+				FindProperty(MapProperty->ValueProp, MapValuePtr, FindString, Context, bFound, Object);
 			}
 		}
 	}
 }
 
 
-void FCustomizableObjectGraphEditorToolkit::LogSearchResult(const UObject& Context, const FString& Type, bool bIsFirst, const FString& Result) const
+void FCustomizableObjectGraphEditorToolkit::LogSearchResult(const UObject& Context, const FString& Type, bool& bIsFirst, const FString& Result, UCustomizableObject* Object) const
 {
 	if (!bIsFirst)
 	{
+		bIsFirst = true;
+
+		if (Object && Object->GetPrivate()->CompilationLogger)
+		{
+			Object->GetPrivate()->CompilationLogger->ClearLogMessageList();
+		}
+
 		FCustomizableObjectEditorLogger::CreateLog(LOCTEXT("SearchResults", "Search Results:"))
 			.Notification(false)
+			.CustomizableObject(Object)
 			.Log();
 	}
 
@@ -551,6 +553,7 @@ void FCustomizableObjectGraphEditorToolkit::LogSearchResult(const UObject& Conte
 		.Context(Context)
 		.BaseObject()
 		.Notification(false)
+		.CustomizableObject(Object)
 		.Log();
 }
 

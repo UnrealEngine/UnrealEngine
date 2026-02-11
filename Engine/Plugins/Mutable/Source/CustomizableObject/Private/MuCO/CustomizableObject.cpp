@@ -27,6 +27,7 @@
 #include "MuCO/MutableProjectorTypeUtils.h"
 #include "MuCO/UnrealMutableModelDiskStreamer.h"
 #include "MuR/Model.h"
+#include "MuR/MutableEditorLogger.h"
 #include "MuR/Operations.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Serialization/MemoryReader.h"
@@ -3339,8 +3340,6 @@ void UCustomizableObjectPrivate::LogMemory()
 	}
 
 }
-
-
 #endif // WITH_EDITOR
 
 

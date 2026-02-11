@@ -50,8 +50,6 @@ public:
 	bool bSkipIfCompiled = false;
 	bool bSkipIfNotOutOfDate = false;
 	bool bSilentCompilation = true;
-
-	TSharedPtr<FCustomizableObjectCustomLogList> EditorCustomLogListPtr;
 };
 
 #undef UE_API

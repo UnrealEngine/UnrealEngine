@@ -314,6 +314,12 @@ void FCustomizableInstanceDetails::Refresh() const
 
 void FCustomizableInstanceDetails::UpdateInstance()
 {
+	if (CustomInstance->GetPrivate()->UpdateLogger)
+	{
+		// Clear the States tab before loging all the messages
+		CustomInstance->GetPrivate()->UpdateLogger->ClearLogMessageList();
+	}
+
 	CustomInstance->UpdateSkeletalMeshAsync(true, true);
 	CustomInstance->PostEditChange();
 }

@@ -19,6 +19,7 @@
 #include "GraphEditorActions.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IDetailsView.h"
+#include "IMessageLogListing.h"
 #include "MaterialGraph/MaterialGraphNode.h"
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
 #include "MuCO/CustomizableObjectInstance.h"
@@ -166,6 +167,12 @@ FCustomizableObjectEditor::~FCustomizableObjectEditor()
 		{
 			PreviewInstance->GetPrivate()->SaveParametersToProfile(PreviewInstance->GetPrivate()->SelectedProfileIndex);
 		}
+
+		// Remove the message log list when closing the editor
+		if (PreviewInstance->GetPrivate()->UpdateLogger)
+		{
+			PreviewInstance->GetPrivate()->UpdateLogger.Reset();
+		}
 	}
 	
 	ObjectDetailsView.Reset();
@@ -173,6 +180,12 @@ FCustomizableObjectEditor::~FCustomizableObjectEditor()
 	FCoreUObjectDelegates::OnObjectModified.RemoveAll(this);
 
 	CustomizableObject->GetPrivate()->Status.GetOnStateChangedDelegate().RemoveAll(this);
+
+	// Remove the message log list when closing the editor
+	if (CustomizableObject->GetPrivate()->CompilationLogger)
+	{
+		CustomizableObject->GetPrivate()->CompilationLogger.Reset();
+	}
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 	AssetRegistryModule.Get().OnFilesLoaded().RemoveAll(this);
@@ -243,7 +256,8 @@ void FCustomizableObjectEditor::InitCustomizableObjectEditor(const EToolkitMode:
 	CustomizableObjectEditorAdvancedPreviewSettings->LoadProfileEnvironment();
 	AdvancedPreviewSettingsWidget = CustomizableObjectEditorAdvancedPreviewSettings;
 
-	COEditorLogList = MakeShareable(new FCustomizableObjectCustomLogList(SharedThis(this), StatsWidget));
+	// Initialize the Log List for the current Customizable Object
+	InitLogList();
 
 	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout( "Standalone_CustomizableObjectEditor_Layout_v1.5" )
 	->AddArea
@@ -328,6 +342,8 @@ void FCustomizableObjectEditor::InitCustomizableObjectEditor(const EToolkitMode:
 	PreviewInstance = CustomizableObject->CreateInstance();	
 	PreviewInstance->UpdatedNativeDelegate.AddSP(SharedThis(this), &FCustomizableObjectEditor::OnUpdatePreviewInstance);
 	PreviewInstance->SetBuildParameterRelevancy(true);
+	// Set the message log listing to get update messages
+	PreviewInstance->GetPrivate()->UpdateLogger = CustomizableObjectPrivate->CompilationLogger;
 
 	CustomizableInstanceDetailsView->SetObject(PreviewInstance, true);
 	
@@ -1332,11 +1348,18 @@ void FCustomizableObjectEditor::CompileObject(bool bOnlySelectedParameters, bool
 	TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*CustomizableObject);
 	CompileRequest->bSilentCompilation = false;
 	CompileRequest->Options.bGatherReferences = bGatherReferences;
-	CompileRequest->EditorCustomLogListPtr = COEditorLogList;
 
 	if (bOnlySelectedParameters)
 	{
 		CompileRequest->Options.ParamNamesToSelectedOptions = GetCompileOnlySelectedParameters(*GetPreviewInstance());
+	}
+
+	//Ensure the Stats tab is open and empty
+	GetTabManager()->TryInvokeTab(FCustomizableObjectEditor::StatsTabId);
+
+	if (CustomizableObject->GetPrivate()->CompilationLogger)
+	{
+		CustomizableObject->GetPrivate()->CompilationLogger->ClearLogMessageList();
 	}
 	
 	ICustomizableObjectEditorModulePrivate::GetChecked().EnqueueCompileRequest(CompileRequest);
@@ -1682,124 +1705,10 @@ const UObject* FCustomizableObjectEditor::GetObjectBeingEdited()
 }
 
 
-void FCustomizableObjectEditor::FindProperty(const FProperty* Property, const void* InContainer, const FString& FindString, const UObject& Context, bool& bFound)
-{
-	if (!Property || !InContainer)
-	{
-		return;
-	}
-
-	const FString PropertyName = Property->GetDisplayNameText().ToString();
-	if (PropertyName.Contains(FindString))
-	{
-		LogSearchResult(Context, "Property Name", bFound, *PropertyName);
-		bFound = true;
-	}
-	
-	for (int32 Index = 0; Index < Property->ArrayDim; ++Index)
-	{
-		const uint8* ValuePtr = Property->ContainerPtrToValuePtr<uint8>(InContainer, Index);
-
-		if (const FStrProperty* StringProperty = CastField<FStrProperty>(Property))
-		{
-			const FString* StringResult = StringProperty->GetPropertyValuePtr(ValuePtr);
-			if (StringResult->Contains(FindString))
-			{
-				LogSearchResult(Context, "Property Value", bFound, *StringResult);
-				bFound = true;
-			}
-		}
-		else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
-		{
-			const UEnum* EnumResult = EnumProperty->GetEnum();
-
-			const FString StringResult = EnumResult->GetDisplayNameTextByIndex(*ValuePtr).ToString();
-			if (StringResult.Contains(FindString))
-			{
-				LogSearchResult(Context, "Property Value", bFound, StringResult);
-				bFound = true;
-			}
-		}
-		else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
-		{
-			const FString ObjectPath = SoftObjectProperty->GetPropertyValuePtr(ValuePtr)->ToString();
-			if (ObjectPath.Contains(FindString))
-			{
-				LogSearchResult(Context, "Property Value", bFound, ObjectPath);
-				bFound = true;
-			}
-		}
-		else if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
-		{
-			if (const UObject* ObjectValue = ObjectProperty->GetObjectPropertyValue(ValuePtr))
-			{
-				const FString Name = ObjectValue->GetName();
-			
-				if (ObjectValue->GetName().Contains(FindString))
-				{
-					LogSearchResult(Context, "Property Value", bFound, Name);
-					bFound = true;
-				}				
-			}
-		}
-		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
-		{
-			for (TFieldIterator<FProperty> It(StructProperty->Struct); It; ++It)
-			{
-				FindProperty(*It, ValuePtr, FindString, Context, bFound);
-			}
-		}
-		else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
-		{
-			FScriptArrayHelper ArrayHelper(ArrayProperty, ValuePtr);
-			for (int32 ValueIdx = 0; ValueIdx < ArrayHelper.Num(); ++ValueIdx)
-			{
-				FindProperty(ArrayProperty->Inner, ArrayHelper.GetRawPtr(ValueIdx), FindString, Context, bFound);
-			}
-		}
-		else if (const FSetProperty* SetProperty = CastField<FSetProperty>(Property))
-		{
-			FScriptSetHelper SetHelper(SetProperty, ValuePtr);
-			for (FScriptSetHelper::FIterator SetIt = SetHelper.CreateIterator(); SetIt; ++SetIt)
-			{
-				FindProperty(SetProperty->ElementProp, SetHelper.GetElementPtr(SetIt), FindString, Context, bFound);
-			}
-		}
-		else if (const FMapProperty* MapProperty = CastField<FMapProperty>(Property))
-		{
-			FScriptMapHelper MapHelper(MapProperty, ValuePtr);
-			for (FScriptMapHelper::FIterator MapIt = MapHelper.CreateIterator(); MapIt; ++MapIt)
-			{
-				const uint8* MapValuePtr = MapHelper.GetPairPtr(MapIt);
-				FindProperty(MapProperty->KeyProp, MapValuePtr, FindString, Context, bFound);
-				FindProperty(MapProperty->ValueProp, MapValuePtr, FindString, Context, bFound);
-			}
-		}
-	}
-}
-
-
 void FCustomizableObjectEditor::OnPostCompile()
 {
 	Viewport->CreatePreviewActor(PreviewInstance);
 	PreviewInstance->UpdateSkeletalMeshAsync(true, true);
-}
-
-
-void FCustomizableObjectEditor::LogSearchResult(const UObject& Context, const FString& Type, bool bIsFirst, const FString& Result) const
-{
-	if (!bIsFirst)
-	{
-		FCustomizableObjectEditorLogger::CreateLog(LOCTEXT("SearchResults", "Search Results:"))
-		.Notification(false)
-		.Log();
-	}
-	
-	FCustomizableObjectEditorLogger::CreateLog(FText::FromString(Type + ": " + Result))
-	.Context(Context)
-	.BaseObject()
-	.Notification(false)
-	.Log();
 }
 
 
@@ -1939,7 +1848,6 @@ void FCustomizableObjectEditor::OnCustomizableObjectStatusChanged(FCustomizableO
 			CompileRequest->bSkipIfNotOutOfDate = true;
 			CompileRequest->bSilentCompilation = false;
 			CompileRequest->SetDerivedDataCachePolicy(GetDerivedDataCachePolicyForEditor());
-			CompileRequest->EditorCustomLogListPtr = COEditorLogList;
 
 			ICustomizableObjectEditorModulePrivate::GetChecked().EnqueueCompileRequest(CompileRequest);
 		}
@@ -1953,38 +1861,60 @@ void FCustomizableObjectEditor::OnChangeDebugPlatform(TSharedPtr<FString> NewSel
 }
 
 
-//---------------------------------------------------------------
-
-FCustomizableObjectCustomLogList::FCustomizableObjectCustomLogList(TSharedPtr<FAssetEditorToolkit> InEditorPtr, TSharedPtr<SWidget>& StatsWidget)
+void FCustomizableObjectEditor::InitLogList()
 {
-	EditorPtr = InEditorPtr;
-
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
-	FMessageLogInitializationOptions LogOptions;
-	// Show Pages so that user is never allowed to clear log messages
-	LogOptions.bShowPages = false;
-	LogOptions.bShowFilters = false;
-	LogOptions.bAllowClear = false;
-	LogOptions.MaxPageCount = 1;
+	TSharedPtr<FEditorLogger> EditorLogger;
 
-	MessageLogListing = MessageLogModule.CreateLogListing("MutableEditorLog", LogOptions);
-	check(MessageLogListing);
-
-	StatsWidget = MessageLogModule.CreateLogListingWidget(MessageLogListing.ToSharedRef());
-}
-
-
-void FCustomizableObjectCustomLogList::DisplayStatesTab()
-{
-	TSharedPtr<FAssetEditorToolkit> Editor = EditorPtr.Pin();
-
-	if (!Editor || !Editor->GetTabManager())
+	if (!CustomizableObject)
 	{
 		return;
 	}
 
-	Editor->GetTabManager()->TryInvokeTab(FCustomizableObjectEditor::StatsTabId);
+	if (!CustomizableObject->GetPrivate()->CompilationLogger)
+	{
+		FMessageLogInitializationOptions LogOptions;
+		LogOptions.bShowPages = false;
+		LogOptions.bShowFilters = false;
+		LogOptions.bAllowClear = false;
+		LogOptions.MaxPageCount = 1;
+
+		EditorLogger = MakeShared<FEditorLogger>();
+		EditorLogger->MessageLogListing = MessageLogModule.CreateLogListing("MutableEditor", LogOptions);
+
+		CustomizableObject->GetPrivate()->CompilationLogger = EditorLogger;
+	}
+	else
+	{
+		EditorLogger = StaticCastSharedPtr<FEditorLogger>(CustomizableObject->GetPrivate()->CompilationLogger);
+	}
+
+	// Set the CO's LogListing as the point to get the messages of the States Tab
+	StatsWidget = MessageLogModule.CreateLogListingWidget(EditorLogger->MessageLogListing.ToSharedRef());
 }
 
+
+// ---- FEditorLogger class ---
+
+bool FEditorLogger::LogMessage(TSharedRef<FTokenizedMessage> Message)
+{
+	if (MessageLogListing)
+	{
+		MessageLogListing->AddMessage(Message);
+		
+		return true;
+	}
+
+	return false;
+}
+
+
+void FEditorLogger::ClearLogMessageList()
+{
+	if (MessageLogListing)
+	{
+		MessageLogListing->ClearMessages();
+	}
+}
 
 #undef LOCTEXT_NAMESPACE
