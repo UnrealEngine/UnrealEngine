@@ -12,6 +12,7 @@
 #include "SceneTextureParameters.ush"
 #include "LightGridCommon.ush"
 #include "/Engine/Shared/SingleLayerWaterDefinitions.h"
+#define SINGLE_LAYER_WATER_USE_REFRACTION_MASK 0
 #include "SingleLayerWaterCommon.ush"
 
 #define ENABLE_SKY_LIGHT 1
@@ -85,18 +86,14 @@ SingleLayerWaterCompositeOutput SingleLayerWaterComposite(float2 BufferUV, float
 	{
 		float DeviceZ = SampleDeviceZFromSceneTextures(BufferUV);
 		float SceneDepth = ConvertFromDeviceZ(DeviceZ);
-
+		float WaterDepth = SceneDepth;
 		const float2 SceneNoWaterUV = clamp(BufferUV, EffectiveSceneNoWaterMinMaxUV.xy, EffectiveSceneNoWaterMinMaxUV.zw);
 
-		float OpaqueDeviceZ = WaterSampleSceneDepthWithoutWater(
-			SceneNoWaterDepthTexture,
-			SceneNoWaterDepthSampler,
-			SceneNoWaterUV,
-			SceneNoWaterTextureSize,
-			SceneNoWaterInvTextureSize);
-		float OpaqueDepth = ConvertFromDeviceZ(OpaqueDeviceZ);
-
-		float WaterDepth = SceneDepth;
+		float OpaqueDeviceZ;
+		float OpaqueDepth;
+		float4 WeightsDummy;
+		float4 RefractionMaskDummy;
+		SampleSceneDepthWithoutWaterBilateral(SceneNoWaterDepthTexture, SceneNoWaterDepthSampler, SceneNoWaterUV, SceneNoWaterTextureSize, WaterDepth, OpaqueDeviceZ, OpaqueDepth, WeightsDummy, RefractionMaskDummy);
 
 		float DeltaDepth = CameraIsUnderWater ? WaterDepth : OpaqueDepth - WaterDepth;	// Inverted depth
 		if (DeltaDepth > 0.0)
@@ -176,17 +173,14 @@ SingleLayerWaterCompositeOutput SingleLayerWaterComposite(float2 BufferUV, float
 
 	if (ShadingModelID == SHADINGMODELID_SINGLELAYERWATER)
 	{
+		float WaterDepth = GBuffer.Depth;
 		const float2 SceneNoWaterUV = clamp(BufferUV, EffectiveSceneNoWaterMinMaxUV.xy, EffectiveSceneNoWaterMinMaxUV.zw);
 
-		float OpaqueDeviceZ = WaterSampleSceneDepthWithoutWater(
-			SceneNoWaterDepthTexture,
-			SceneNoWaterDepthSampler,
-			SceneNoWaterUV,
-			SceneNoWaterTextureSize,
-			SceneNoWaterInvTextureSize);
-		float OpaqueDepth = ConvertFromDeviceZ(OpaqueDeviceZ);
-
-		float WaterDepth = GBuffer.Depth;
+		float OpaqueDeviceZ;
+		float OpaqueDepth;
+		float4 WeightsDummy;
+		float4 RefractionMaskDummy;
+		SampleSceneDepthWithoutWaterBilateral(SceneNoWaterDepthTexture, SceneNoWaterDepthSampler, SceneNoWaterUV, SceneNoWaterTextureSize, WaterDepth, OpaqueDeviceZ, OpaqueDepth, WeightsDummy, RefractionMaskDummy);
 
 		float DeltaDepth = CameraIsUnderWater ? WaterDepth : OpaqueDepth - WaterDepth;	// Inverted depth
 		if (DeltaDepth > 0.0)
