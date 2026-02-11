@@ -54,7 +54,7 @@ namespace UE::Mass
 		TSharedPtr<FMassCommandBuffer> CommandBuffer;
 
 	protected:
-		uint8 ExecutionContextBuffer[sizeof(FMassExecutionContext)];
+		alignas(FMassExecutionContext) uint8 ExecutionContextBuffer[sizeof(FMassExecutionContext)];
 		FMassExecutionContext* ExecutionContextPtr = nullptr;
 	};
 
