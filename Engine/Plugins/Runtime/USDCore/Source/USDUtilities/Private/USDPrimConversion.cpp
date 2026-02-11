@@ -3726,7 +3726,8 @@ bool UnrealToUsd::ConvertMaterialOverrides(
 	const TArray<UMaterialInterface*> MaterialOverrides,
 	pxr::UsdPrim& UsdPrim,
 	int32 LowestLOD,
-	int32 HighestLOD
+	int32 HighestLOD,
+	bool bCheckAssetUserData
 )
 {
 #if WITH_EDITOR
@@ -3861,12 +3862,16 @@ bool UnrealToUsd::ConvertMaterialOverrides(
 				continue;
 			}
 
+			const UUsdMeshAssetUserData* UserData = bCheckAssetUserData
+				? const_cast<UGeometryCache*>(GeometryCache)->GetAssetUserData<UUsdMeshAssetUserData>()
+				: nullptr;
+
 			// If we have user data this is one of our meshes, so we know exactly the prim that corresponds to each
 			// material slot. Let's use that.
 			//
 			// const_cast as there's no const access to asset user data on IInterface_AssetUserData, but we won't
 			// modify anything
-			if (const UUsdMeshAssetUserData* UserData = const_cast<UGeometryCache*>(GeometryCache)->GetAssetUserData<UUsdMeshAssetUserData>())
+			if (UserData)
 			{
 				AuthorOverrideViaUserData(UserData, MatIndex, {MeshPrimPath}, Override->GetPathName());
 			}
@@ -3905,7 +3910,9 @@ bool UnrealToUsd::ConvertMaterialOverrides(
 		}
 		const bool bHasLODs = NumLODs > 1;
 
-		const UUsdMeshAssetUserData* UserData = const_cast<UStaticMesh*>(StaticMesh)->GetAssetUserData<UUsdMeshAssetUserData>();
+		const UUsdMeshAssetUserData* UserData = bCheckAssetUserData
+			? const_cast<UStaticMesh*>(StaticMesh)->GetAssetUserData<UUsdMeshAssetUserData>() 
+			: nullptr;
 
 		for (int32 MatIndex = 0; MatIndex < MaterialOverrides.Num(); ++MatIndex)
 		{
@@ -3978,7 +3985,9 @@ bool UnrealToUsd::ConvertMaterialOverrides(
 			return false;
 		}
 
-		const UUsdMeshAssetUserData* UserData = const_cast<USkeletalMesh*>(SkeletalMesh)->GetAssetUserData<UUsdMeshAssetUserData>();
+		const UUsdMeshAssetUserData* UserData = bCheckAssetUserData
+			? const_cast<USkeletalMesh*>(SkeletalMesh)->GetAssetUserData<UUsdMeshAssetUserData>()
+			: nullptr;
 
 		TIndirectArray<FSkeletalMeshLODRenderData>& LodRenderData = RenderData->LODRenderData;
 		if (LodRenderData.Num() == 0)

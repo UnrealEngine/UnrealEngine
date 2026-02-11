@@ -199,9 +199,14 @@ namespace UsdUtils
 {
 	// Writes UnrealMaterialPathName as a material binding for MeshOrGeomSubsetPrim, either by reusing an existing UsdShadeMaterial
 	// binding if it already has an 'unreal' render context output and the expected structure, or by creating a new Material prim
-	// that fulfills those requirements.
+	// that fulfills those requirements and binding to it (optionally with strongerThanDescendants strength in that case).
+	//
 	// Doesn't write to the 'unrealMaterial' attribute at all, as we intend on deprecating it in the future.
-	USDUTILITIES_API void AuthorUnrealMaterialBinding(pxr::UsdPrim& MeshOrGeomSubsetPrim, const FString& UnrealMaterialPathName);
+	USDUTILITIES_API void AuthorUnrealMaterialBinding(
+		pxr::UsdPrim& MeshOrGeomSubsetPrim,
+		const FString& UnrealMaterialPathName,
+		bool bStrongerThanDescendants = false
+	);
 
 	/**
 	 * Similar to AuthorUnrealMaterialBinding, but instead of authoring material bindings directly to TargetMeshOrGeomSubsetPrim,

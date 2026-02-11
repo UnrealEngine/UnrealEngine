@@ -3015,7 +3015,7 @@ TArray<FString> UsdUtils::GetMaterialXFilePaths(const pxr::UsdPrim& Prim)
 }
 #endif	  // WITH_EDITOR
 
-void UsdUtils::AuthorUnrealMaterialBinding(pxr::UsdPrim& MeshOrGeomSubsetPrim, const FString& UnrealMaterialPathName)
+void UsdUtils::AuthorUnrealMaterialBinding(pxr::UsdPrim& MeshOrGeomSubsetPrim, const FString& UnrealMaterialPathName, bool bStrongerThanDescendants)
 {
 	if (!MeshOrGeomSubsetPrim || UnrealMaterialPathName.IsEmpty())
 	{
@@ -3086,7 +3086,10 @@ void UsdUtils::AuthorUnrealMaterialBinding(pxr::UsdPrim& MeshOrGeomSubsetPrim, c
 	{
 		UsdUtils::SetUnrealSurfaceOutput(MaterialPrim, UnrealMaterialPathName);
 
-		BindingAPI.Bind(ChildMaterial);
+		BindingAPI.Bind(
+			ChildMaterial,
+			bStrongerThanDescendants ? pxr::UsdShadeTokens->strongerThanDescendants : pxr::UsdShadeTokens->fallbackStrength
+		);
 	}
 }
 

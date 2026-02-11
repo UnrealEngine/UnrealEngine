@@ -173,13 +173,23 @@ public:
 	);
 
 public:
+	/**
+	 * Sets the material overrides as opinions on MeshPrim, taking care to figure out whether it needs to create LOD or subsection prims, and
+	 * which ones given the chosen export LOD range.
+	 * MeshAsset should be an UStaticMesh, USkeletalMesh or UGeometryCache.
+	 *
+	 * If bCheckAssetUserData is enabled, this function which check the asset's USD Asset User Data in order to determine the mapping between
+	 * material slot and prim path, which is useful when exporting multiple slots to geom subsets or LOD prims. If this is false, The overrides
+	 * will be authored to standard paths used by the USDImporter plugin (i.e. LOD<N> prims when needed, UsdGeomSubsets named "Section<N>")
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Conversion utils")
 	UE_API bool ConvertMaterialOverrides(
 		const UObject* MeshAsset,
 		const TArray<UMaterialInterface*> MaterialOverrides,
 		const FString& PrimPath,
 		int32 LowestLOD,
-		int32 HighestLOD
+		int32 HighestLOD,
+		bool bCheckAssetUserData = true
 	);
 
 	/**
@@ -200,6 +210,18 @@ public:
 		bool bIsAssetLayer,
 		bool bUsePayload,
 		bool bRemoveUnrealMaterials = false
+	);
+
+	/**
+	 * Writes UnrealMaterialPathName as a material binding for MeshLikePrimPath, either by reusing an existing UsdShadeMaterial
+	 * binding if it already has an 'unreal' render context output and the expected structure, or by creating a new Material prim
+	 * that fulfills those requirements and binding to it (optionally with strongerThanDescendants strength in that case).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Conversion utils")
+	UE_API void AuthorUnrealMaterialBinding(
+		const FString& MeshLikePrimPath,
+		const FString& UnrealMaterialPathName,
+		bool bStrongerThanDescendants = false
 	);
 
 	UE_DEPRECATED(all, "No longer used as UE material assignments are only visible in the 'unreal' render context anyway")

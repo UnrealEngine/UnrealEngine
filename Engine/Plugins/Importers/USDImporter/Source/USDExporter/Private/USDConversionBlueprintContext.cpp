@@ -528,7 +528,8 @@ bool UUsdConversionBlueprintContext::ConvertMaterialOverrides(
 	const TArray<UMaterialInterface*> MaterialOverrides,
 	const FString& PrimPath,
 	int32 LowestLOD,
-	int32 HighestLOD
+	int32 HighestLOD,
+	bool bCheckAssetUserData
 )
 {
 #if USE_USD_SDK
@@ -538,7 +539,7 @@ bool UUsdConversionBlueprintContext::ConvertMaterialOverrides(
 		return false;
 	}
 
-	return UnrealToUsd::ConvertMaterialOverrides(MeshAsset, MaterialOverrides, Prim, LowestLOD, HighestLOD);
+	return UnrealToUsd::ConvertMaterialOverrides(MeshAsset, MaterialOverrides, Prim, LowestLOD, HighestLOD, bCheckAssetUserData);
 #else
 	return false;
 #endif	  // USE_USD_SDK
@@ -565,6 +566,28 @@ void UUsdConversionBlueprintContext::ReplaceUnrealMaterialsWithBaked(
 	}
 
 	UsdUtils::ReplaceUnrealMaterialsWithBaked(Stage, Layer, BakedMaterials, bIsAssetLayer, bUsePayload);
+#endif	  // USE_USD_SDK
+}
+
+void UUsdConversionBlueprintContext::AuthorUnrealMaterialBinding(
+	const FString& MeshLikePrimPath,
+	const FString& UnrealMaterialPathName,
+	bool bStrongerThanDescendants
+)
+{
+#if USE_USD_SDK
+	if (!Stage || UnrealMaterialPathName.IsEmpty())
+	{
+		return;
+	}
+
+	UE::FUsdPrim Prim = Stage.GetPrimAtPath(UE::FSdfPath{*MeshLikePrimPath});
+	if (!Prim)
+	{
+		return;
+	}
+
+	UsdUtils::AuthorUnrealMaterialBinding(Prim, UnrealMaterialPathName, bStrongerThanDescendants);
 #endif	  // USE_USD_SDK
 }
 
