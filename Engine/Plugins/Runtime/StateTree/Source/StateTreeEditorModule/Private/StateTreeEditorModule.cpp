@@ -37,6 +37,7 @@
 #include "StateTreeEditorDataExtension.h"
 #include "StateTreeEditorSchema.h"
 #include "StateTreeEditorStyle.h"
+#include "StateTreeModule.h"
 #include "StateTreeNodeClassCache.h"
 #include "StateTreePropertyFunctionBase.h"
 #include "Templates/GuardValueAccessors.h"
@@ -83,6 +84,78 @@ namespace UE::StateTree::Editor
 
 }; // UE::StateTree::Editor
 
+
+namespace UE::StateTree::Editor::Private
+{
+
+#if WITH_STATETREE_TRACE_DEBUGGER
+	class FStateTreeEditorDebugInfoProvider : public IStateTreeDebugInfoProvider
+	{
+		virtual FText GetNodeDescription(TNotNull<const UStateTree*> StateTree, FStateTreeIndex16 NodeIndex) const override
+		{
+			const FStateTreeNodeBase* Node = StateTree->GetNode(NodeIndex.Get()).GetPtr<FStateTreeNodeBase>();
+
+			if (Node)
+			{
+				if (UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(StateTree->EditorData))
+				{
+					FConstStructView StructView;
+
+					if (Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceData
+						|| Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::EvaluationScopeInstanceDataObject)
+					{
+						StructView = StateTree->GetDefaultEvaluationScopeInstanceData().GetStruct(Node->InstanceTemplateIndex.Get());
+					}
+					else if (Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceData
+						|| Node->InstanceDataHandle.GetSource() == EStateTreeDataSourceType::SharedInstanceDataObject)
+					{
+						StructView = StateTree->GetSharedInstanceData()->GetStruct(Node->InstanceTemplateIndex.Get());
+					}
+					else
+					{
+						StructView = StateTree->GetDefaultInstanceData().GetStruct(Node->InstanceTemplateIndex.Get());
+					}
+
+					if (StructView.IsValid())
+					{
+						const FStateTreeDataView StateTreeDataView = FStateTreeDataView(StructView.GetScriptStruct(), const_cast<uint8*>(StructView.GetMemory()));
+						const FGuid NodeID = StateTree->GetNodeIdFromIndex(NodeIndex);
+						const FStateTreeBindingLookup BindingLookup(EditorData);
+
+						return Node->GetDescription(NodeID, StateTreeDataView, BindingLookup, EStateTreeNodeFormatting::Text);
+					}
+				}
+			}
+
+			return FText::FromString(FString::Printf(TEXT("%s"), Node ? *Node->Name.ToString() : *("Invalid Node Index: " + LexToString(NodeIndex.Get()))));
+		}
+	};
+
+	bool bEnableEditorDebugInfoProvider = true;
+
+	static void HandleEnableEditorDebugInfoProvider(IConsoleVariable*)
+	{
+		if (bEnableEditorDebugInfoProvider)
+		{
+			IStateTreeModule::Get().SetDebugInfoProvider(MakeShared<UE::StateTree::Editor::Private::FStateTreeEditorDebugInfoProvider>());
+		}
+		else
+		{
+			IStateTreeModule::Get().SetDebugInfoProvider(nullptr);
+		}
+	};
+
+	FAutoConsoleVariableRef CVarEnableEditorDebugInfoProvider(
+		TEXT("StateTree.Debugger.EnableEditorDebugInfoProvider"),
+		bEnableEditorDebugInfoProvider,
+		TEXT("True means we will use editor info for runtime debugging views."),
+		FConsoleVariableDelegate::CreateStatic(HandleEnableEditorDebugInfoProvider)
+	);
+#endif // WITH_STATETREE_TRACE_DEBUGGER
+
+} // namespace UE::StateTree::Editor::Private
+
+
 FStateTreeEditorModule& FStateTreeEditorModule::GetModule()
 {
 	return FModuleManager::LoadModuleChecked<FStateTreeEditorModule>("StateTreeEditorModule");
@@ -120,6 +193,11 @@ void FStateTreeEditorModule::StartupModule()
 
 	RewindDebuggerTrackCreator = MakePimpl<UE::StateTreeDebugger::FRewindDebuggerTrackCreator>();
 	IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, RewindDebuggerTrackCreator.Get());
+
+	if (UE::StateTree::Editor::Private::bEnableEditorDebugInfoProvider)
+	{
+		IStateTreeModule::Get().SetDebugInfoProvider(MakeShared<UE::StateTree::Editor::Private::FStateTreeEditorDebugInfoProvider>());
+	}
 #endif // WITH_STATETREE_TRACE_DEBUGGER
 
 	MenuExtensibilityManager = MakeShareable(new FExtensibilityManager);
