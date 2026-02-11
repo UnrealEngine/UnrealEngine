@@ -10,7 +10,7 @@ DEFINE_LOG_CATEGORY(LogLiveLinkFaceSourceFactory);
 
 FText ULiveLinkFaceSourceFactory::GetSourceDisplayName() const
 {
-	return LOCTEXT("SourceDisplayName", "Live Link Face");
+	return LOCTEXT("SourceDisplayName", "Live Link Face Source");
 }
 
 FText ULiveLinkFaceSourceFactory::GetSourceTooltip() const
