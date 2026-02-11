@@ -148,16 +148,16 @@ URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FL
 		if (bUsesPerBoneData)
 		{
 			// Setup default trait values 
-			FAnimNextBlendLayerTraitSharedData DefaultTraitData; 
+			FUAFBlendLayerTraitSharedData DefaultTraitData; 
 			DefaultTraitData.BlendWeight = LayerWeight;
 			DefaultTraitData.BlendProfile = BlendMask;
 			
 			// Create trait 
-			BlendBaseTraitName = LayerCreationContext.GraphController->AddTraitStruct(BlendTraitStackNode, TInstancedStruct<FAnimNextBlendLayerTraitSharedData>::Make(DefaultTraitData), INDEX_NONE, false, false);
+			BlendBaseTraitName = LayerCreationContext.GraphController->AddTraitStruct(BlendTraitStackNode, TInstancedStruct<FUAFBlendLayerTraitSharedData>::Make(DefaultTraitData), INDEX_NONE, false, false);
 
 			// Set Input Pins so links to this trait stack can be generated 
-			ChildAInputPin = BlendTraitStackNode->FindTrait(BlendBaseTraitName, GET_MEMBER_NAME_STRING_CHECKED(FAnimNextBlendLayerTraitSharedData, ChildBase));
-			ChildBInputPin = BlendTraitStackNode->FindTrait(BlendBaseTraitName, GET_MEMBER_NAME_STRING_CHECKED(FAnimNextBlendLayerTraitSharedData, ChildBlend));
+			ChildAInputPin = BlendTraitStackNode->FindTrait(BlendBaseTraitName, GET_MEMBER_NAME_STRING_CHECKED(FUAFBlendLayerTraitSharedData, ChildBase));
+			ChildBInputPin = BlendTraitStackNode->FindTrait(BlendBaseTraitName, GET_MEMBER_NAME_STRING_CHECKED(FUAFBlendLayerTraitSharedData, ChildBlend));
 		}
 		else
 		{

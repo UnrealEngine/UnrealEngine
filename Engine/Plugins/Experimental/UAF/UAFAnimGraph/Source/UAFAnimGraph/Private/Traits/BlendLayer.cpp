@@ -180,8 +180,9 @@ namespace UE::UAF
 		{
 			InstanceData->bWasChildBaseRelevant = true;
 		}
-
-		if (FAnimWeight::IsRelevant(SharedData->BlendWeight) && SharedData->BlendProfile)
+		
+		const float ChildWeight = ContinuousBlendTrait.GetBlendWeight(Context, 1);
+		if ((FAnimWeight::IsRelevant(ChildWeight) || SharedData->GetbAlwaysUpdateChildBlend(Binding)) && SharedData->BlendProfile)
 		{
 			if (!InstanceData->ChildBlend.IsValid())
 			{

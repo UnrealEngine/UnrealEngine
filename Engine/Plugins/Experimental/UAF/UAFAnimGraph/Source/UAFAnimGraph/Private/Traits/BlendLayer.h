@@ -24,7 +24,7 @@ namespace UE::UAF
 		DECLARE_ANIM_TRAIT(FBlendLayerTrait, FBaseTrait)
 
 
-		using FSharedData = FAnimNextBlendLayerTraitSharedData;
+		using FSharedData = FUAFBlendLayerTraitSharedData;
 
 		struct FInstanceData : FTrait::FInstanceData
 		{
