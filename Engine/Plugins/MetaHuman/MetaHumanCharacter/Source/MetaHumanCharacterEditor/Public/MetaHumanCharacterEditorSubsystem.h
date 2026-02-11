@@ -969,7 +969,6 @@ private:
 		bool bInForceUseExistingTextures,
 		const FMetaHumanCharacterSkinTextureSet& InFinalSkinTextureSet,
 		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures,
-		TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& InOutBodyTextures,
 		bool& bOutTexturesHaveBeenRegenerated) const;
 
 	/**
@@ -981,13 +980,13 @@ private:
 	 * @param InCharacterData the character data struct to apply the settings to
 	 * @param InSkinProperties parameters for the texture synthesis model
 	 * @param InOutSynthesizedFaceTextures synthesized textures to be updated
-	 * @param InOutBodyTextures the set of body textures to be updated and update the materials with
+	 * @param InOutBodyTextures the set of body textures to update the body material with
 	 */
 	void ApplySkinProperties(
 		TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
 		const FMetaHumanCharacterSkinProperties& InSkinProperties,
 		TMap<EFaceTextureType, TObjectPtr<UTexture2D>>& InOutSynthesizedFaceTextures,
-		TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& InOutBodyTextures) const;
+		const TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& InBodyTextures) const;
 
 	/** Updates material parameters to set textures and skin tone. Needs to be called if new texture objects are being used. */
 	void UpdateSkinTextures(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
