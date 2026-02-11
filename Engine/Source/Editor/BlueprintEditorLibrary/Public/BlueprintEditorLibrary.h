@@ -448,7 +448,12 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
 	static FIntPoint GetNodePos(const UK2Node* Node);
-
+	
+	/**
+	 * Returns this node's title, as used when the node is displayed in a list
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static FString GetNodeTitle(const UK2Node* Node);
 	/// end UK2Node extension/script methods
 
 	/// begin UK2Node_IfThenElse textension/script methods:

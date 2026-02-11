@@ -27,6 +27,18 @@ UBlueprintGraphPin* UBlueprintGraphPin::FromNativePin(UEdGraphPin* Pin)
 	return ScriptPin;
 }
 
+bool UBlueprintGraphPin::IsSameNativePin(const UBlueprintGraphPin* Other) const
+{
+	const UEdGraphPin* OtherNativePin = GetNativePinSafe(Other);
+	const UEdGraphPin* NativePin = GetNativePin();
+	if(!OtherNativePin || !NativePin)
+	{
+		return false;
+	}
+
+	return OtherNativePin == NativePin;
+}
+
 bool UBlueprintGraphPin::SetPinValue(const FString& Value)
 {						 
 	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
@@ -136,6 +148,18 @@ FString UBlueprintGraphPin::GetPinTypeAsJsonSchema() const
 	return UBlueprintEditorLibrary::PinTypeToJsonSchema(Pin->PinType, OwningNode->GetBlueprintClassFromNode());
 }
 
+FText UBlueprintGraphPin::GetPinTypeDisplayString() const
+{
+	UEdGraphPin* Pin = GetNativePin();
+	if(!Pin)
+	{
+		return FText();
+	}
+
+	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
+	return Schema->TypeToText(Pin->PinType);
+}
+
 FEdGraphPinType UBlueprintGraphPin::GetPinType() const
 {
 	UEdGraphPin* Pin = GetNativePin();
@@ -166,6 +190,26 @@ FString UBlueprintGraphPin::GetPinValue() const
 UK2Node* UBlueprintGraphPin::GetOwningNode() const
 {
 	return Node;
+}
+
+TArray<UBlueprintGraphPin*> UBlueprintGraphPin::ListConnectedPins() const
+{
+	TArray<UBlueprintGraphPin*> Result;
+	UEdGraphPin* Pin = GetNativePin();
+	if(!Pin)
+	{
+		return Result;
+	}
+
+	for(UEdGraphPin* LinkedToPin : Pin->LinkedTo)
+	{
+		UBlueprintGraphPin* WrappedPin = UBlueprintGraphPin::FromNativePin(LinkedToPin);
+		if(WrappedPin)
+		{
+			Result.Add(WrappedPin);
+		}
+	}
+	return Result;
 }
 
 UEdGraphPin* UBlueprintGraphPin::GetNativePin() const

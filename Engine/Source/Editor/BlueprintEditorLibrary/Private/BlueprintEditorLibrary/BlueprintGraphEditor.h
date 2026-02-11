@@ -113,6 +113,15 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	UBlueprintGraphPin* FindGraphEntryPin() const;
+
+	/**
+	 * Returns the event node associated with EventName - aka Member Name
+	 * of the event. Names will not resolve against the display name, so e.g. 'Begin Play'
+	 * is not a valid member name - instead search for ReceiveBeginPlay, the underlying
+	 * BlueprintImplementableEvent
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	UK2Node_Event* FindEventNode(FName EventName) const;
 	
 	/**
 	 * Adds a graph output parameter, returning the UK2Node_FunctionResult that has the new output on it.
@@ -253,6 +262,12 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	UK2Node_VariableSet* AddSetLocalVariableNode(FName LocalName);
+
+	/**
+	 * Creates a UK2Node_CustomEvent node if the current graph is an event graph, using the provided EventName
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	UK2Node_CustomEvent* AddCustomEventNode(const FString& EventName);
 
 	/**
 	 * Removes (aka deletes) the provided nodes from the current graph

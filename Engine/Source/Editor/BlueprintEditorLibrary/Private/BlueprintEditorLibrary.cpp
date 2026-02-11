@@ -1686,6 +1686,16 @@ FIntPoint UBlueprintEditorLibrary::GetNodePos(const UK2Node* Node)
 	return {Node->NodePosX, Node->NodePosY};
 }
 
+FString UBlueprintEditorLibrary::GetNodeTitle(const UK2Node* Node)
+{
+	if(!::IsValid(Node))
+	{
+		return TEXT("");
+	}
+
+	return Node->GetNodeTitle(ENodeTitleType::ListView).ToString();
+}
+
 UBlueprintGraphPin* UBlueprintEditorLibrary::FindElsePin(const UK2Node_IfThenElse* Node)
 {
 	if(!::IsValid(Node))

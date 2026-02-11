@@ -16,7 +16,7 @@ class UK2Node;
  * Helper for interfacing with UEdGraphPin (not a UObject, relatively low level) as it's used in blueprints. This
  * is a transient class and as such is created on demand and does not have useful identity, so comparison of reference
  * equality to other UBlueprintGraphPins will not be meaningful. Wrapping UEdGraphPin makes this type less prone to
- * leaking and safer to use across graph edit operations.
+ * leaking and safer to use across graph edit operations. To establish pin equivalence use IsSameNativePin()
  */
 UCLASS(Transient, BlueprintType, HideDropDown)
 class UBlueprintGraphPin : public UObject
@@ -25,6 +25,16 @@ class UBlueprintGraphPin : public UObject
 public:
 	/** Creates a UBlueprintGraphPin wrappin the underlying native Pin */
 	static UBlueprintGraphPin* FromNativePin(UEdGraphPin* Pin);
+	
+	/** 
+ 	 * Because these pin objects are proxies for the underlying native pin, this function
+	 * should be used for establishing whether to UBlueprintGraphPin objects refer to the 
+	 * same pin on a node
+	 * 
+	 * @return true if the Other pin and this Pin are the same pin
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	bool IsSameNativePin(const UBlueprintGraphPin* Other) const;
 
 	/**
 	 * Sets the literal value associated with this pin, returning false if the value is not valid
@@ -75,6 +85,12 @@ public:
 	FString GetPinTypeAsJsonSchema() const;
 
 	/**
+	 * Returns the string used to describe the pin type in the blueprint UI
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	FText GetPinTypeDisplayString() const;
+
+	/**
 	 * Returns the pin's type, FEdGraphPinType is mostly opaque to script but can
 	 * be used e.g. to create variables of the same type
 	 */
@@ -93,6 +109,13 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	UK2Node* GetOwningNode() const;
+
+	/**
+	 * Returns a list of pins this pin is connected to, note that these pin objects are 
+	 * proxies and so comparison to other pin objects must be done via IsSameNativePin
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	TArray<UBlueprintGraphPin*> ListConnectedPins() const;
 
 	UEdGraphPin* GetNativePin() const;
 	static UEdGraphPin* GetNativePinSafe(const UBlueprintGraphPin* Pin);

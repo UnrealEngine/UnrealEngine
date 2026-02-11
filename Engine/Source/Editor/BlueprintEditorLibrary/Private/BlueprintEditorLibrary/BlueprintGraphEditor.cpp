@@ -10,6 +10,8 @@
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_CustomEvent.h"
+#include "K2Node_Event.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
 #include "K2Node_MacroInstance.h"
@@ -19,6 +21,7 @@
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/Kismet2NameValidators.h"
 #include "Logging/StructuredLog.h"
 #include "UObject/Class.h"
 #include "UObject/SoftObjectPtr.h"
@@ -219,6 +222,46 @@ UBlueprintGraphPin* UBlueprintGraphEditor::FindGraphEntryPin() const
 		return nullptr;
 	}
 	return UBlueprintEditorLibrary::FindThenPin(Entry);//Entry->FindThenPin();
+}
+
+UK2Node_Event* UBlueprintGraphEditor::FindEventNode(FName EventName) const
+{
+	if(!IsValid())
+	{
+		return nullptr;
+	}
+
+	if (!FBlueprintEditorUtils::IsEventGraph(Graph))
+	{
+		UE_LOGFMT(LogBlueprint, Warning, "Non event graph {Graph} does not allow event editing", Graph->GetPathName());
+		return nullptr;
+	}
+
+	TArray<UK2Node_Event*> EventNodes;
+	Graph->GetNodesOfClass(EventNodes);
+
+	UK2Node_Event* Result = nullptr;
+	for(UK2Node_Event* EventNode : EventNodes)
+	{
+		if(EventNode->GetFunctionName() == EventName)
+		{
+			if(!Result)
+			{
+				Result = EventNode;
+			}
+			else
+			{
+				UE_LOGFMT(LogBlueprint, Warning, "Found ambiguous event node {EventName} for editing in {Graph}", EventName, Graph->GetPathName());
+			}
+		}
+	}
+
+	if(Result == nullptr)
+	{
+		UE_LOGFMT(LogBlueprint, Warning, "No event node {EventName} for in {Graph}", EventName, Graph->GetPathName());
+	}
+
+	return Result;
 }
 
 UK2Node_FunctionResult* UBlueprintGraphEditor::AddGraphOutputParameter(FName OutputName, const FEdGraphPinType& PinType)
@@ -809,6 +852,58 @@ UK2Node_VariableSet* UBlueprintGraphEditor::AddSetLocalVariableNode(FName LocalN
 	return Result;
 }
 
+UK2Node_CustomEvent* UBlueprintGraphEditor::AddCustomEventNode(const FString& EventName)
+{
+	if(!IsValid())
+	{
+		return nullptr;
+	}
+
+	if (!FBlueprintEditorUtils::IsEventGraph(Graph))
+	{
+		UE_LOGFMT(LogBlueprint, Warning, "Cannot add custom event to {Graph} - it is not an event graph", Graph->GetPathName());
+		return nullptr;
+	}
+
+	UK2Node_CustomEvent* NewNode = NewObject<UK2Node_CustomEvent>(Graph);
+	check(NewNode != nullptr);
+	NewNode->CreateNewGuid();
+
+	// position the node before invoking PostSpawnDelegate (in case it 
+	// wishes to modify this positioning)
+	const FVector2D Location = GetNodeLocation();
+	NewNode->NodePosX = static_cast<int32>(Location.X);
+	NewNode->NodePosY = static_cast<int32>(Location.Y);
+
+	NewNode->CustomFunctionName =  FBlueprintEditorUtils::FindUniqueCustomEventName(Blueprint);
+	NewNode->bIsEditable = true;
+	NewNode->SetFlags(RF_Transactional);
+	NewNode->AllocateDefaultPins();
+	NewNode->PostPlacedNewNode();
+
+	Graph->Modify();
+	// the FBlueprintMenuActionItem should do the selecting
+	Graph->AddNode(NewNode, /*bFromUI =*/true, /*bSelectNewNode =*/false);
+
+	// Unfortunately we can't validate the name easilly without first spawning the node, but we can honor
+	// name validity nonetheless:
+	TSharedPtr<INameValidatorInterface> NameValidator = NewNode->MakeNameValidator();
+	EValidatorResult ValidatorResult = NameValidator->IsValid(EventName);
+	if(ValidatorResult != EValidatorResult::Ok)
+	{
+		UE_LOGFMT(LogBlueprint, Warning, "User provided name was invalid {ErrorMessage} - node named {FallbackName}", 
+			INameValidatorInterface::GetErrorText(EventName, ValidatorResult).ToString(), NewNode->CustomFunctionName);
+	}
+	else
+	{
+		NewNode->CustomFunctionName = FName(*EventName);
+	}
+
+	HandleNodeSpawned(NewNode);
+
+	return NewNode;
+}
+
 void UBlueprintGraphEditor::RemoveNodes(const TArray<UK2Node*>& Nodes)
 {
 	if(!IsValid())
@@ -911,6 +1006,21 @@ UK2Node_FunctionEntry* UBlueprintGraphEditor::GetFunctionEntryNode() const
 void UBlueprintGraphEditor::HandleNodeSpawned(UK2Node* Result)
 {
 	UE_LOGFMT(LogBlueprint, Display, "Node {node_path} spawn at ({pos_x},{pox_y})", Result->GetPathName(), Result->NodePosX, Result->NodePosY);
+
+	if (Result->GetSchema()->MarkBlueprintDirtyFromNewNode(Blueprint, Result))
+	{
+		return;
+	}
+
+	UK2Node* K2Node = Cast<UK2Node>(Result);
+	if (Result->NodeCausesStructuralBlueprintChange())
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+	}
+	else
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+	}
 }
 
 const FProperty* UBlueprintGraphEditor::FindParameterByName(FName Name) const
