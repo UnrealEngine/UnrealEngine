@@ -18725,11 +18725,27 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 		}
 		else
 		{
+			TMap<FWeakObjectPtr, FWeakObjectPtr> WeakReferenceReplacementMap;
+			Algo::Transform(ReferenceReplacementMap, WeakReferenceReplacementMap, [](const auto& InPair)
+				{ 
+					return TTuple<FWeakObjectPtr, FWeakObjectPtr>(InPair.Key, InPair.Value);
+				});
+
 			ExecuteOnGameThread(
 				TEXT("NotifyToolsOfObjectReplacement"),
-				[ReferenceReplacementMap]()
+				[WeakReferenceReplacementMap = MoveTemp(WeakReferenceReplacementMap)]()
 				{
-					GEngine->NotifyToolsOfObjectReplacement(ReferenceReplacementMap);
+					TMap<UObject*, UObject*> ValidReferenceReplacementMap;
+					Algo::TransformIf(WeakReferenceReplacementMap, ValidReferenceReplacementMap, 
+						[](const auto& InPair)
+						{
+							return InPair.Key.IsValid();
+						},
+						[](const auto& InPair)
+						{
+							return TTuple<UObject*, UObject*>( InPair.Key.Get(), InPair.Value.Get() );
+						});
+					GEngine->NotifyToolsOfObjectReplacement(ValidReferenceReplacementMap);
 				}
 			);
 		}
