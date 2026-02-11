@@ -304,6 +304,7 @@ protected:
 
 	RIGVM_API static float GetRatioFromIndex(int32 InIndex, int32 InCount);
 	RIGVM_API TMap<FName, FString> GetDefaultValues(UScriptStruct* InScriptStruct) const;
+	RIGVM_API static TMap<FName, FString> GetDefaultValues(const void* InValue, UScriptStruct* InScriptStruct);
 	RIGVM_API bool ApplyUpgradeInfo(const FRigVMStructUpgradeInfo& InUpgradeInfo);
 	virtual TArray<FRigVMUserWorkflow> GetSupportedWorkflows(const UObject* InSubject) const { return TArray<FRigVMUserWorkflow>(); }
 	

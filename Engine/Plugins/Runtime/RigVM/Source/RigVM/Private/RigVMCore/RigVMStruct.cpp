@@ -327,11 +327,11 @@ FString FRigVMStructUpgradeInfo::AddAggregatePin(FString InPinName)
 	return AggregatePins.Last();
 }
 
-void FRigVMStructUpgradeInfo::SetDefaultValues(const FRigVMStruct* InNewStructMemory)
+void FRigVMStructUpgradeInfo::SetDefaultValues(const void* InNewStructMemory)
 {
 	check(NewStruct);
 	check(InNewStructMemory);
-	DefaultValues = InNewStructMemory->GetDefaultValues(NewStruct);
+	DefaultValues = FRigVMStruct::GetDefaultValues(InNewStructMemory, NewStruct);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -782,6 +782,11 @@ FName FRigVMStruct::GetNextAggregateName(const FName& InLastAggregatePinName) co
 
 TMap<FName, FString> FRigVMStruct::GetDefaultValues(UScriptStruct* InScriptStruct) const
 {
+	return GetDefaultValues(this, InScriptStruct);
+}
+
+TMap<FName, FString> FRigVMStruct::GetDefaultValues(const void* InValue, UScriptStruct* InScriptStruct)
+{
 	check(InScriptStruct);
 
 	TMap<FName, FString> DefaultValues;
@@ -805,7 +810,7 @@ TMap<FName, FString> FRigVMStruct::GetDefaultValues(UScriptStruct* InScriptStruc
 #endif
 			
 			const FName PropertyName = It->GetFName();
-			const uint8* StructMemberMemoryPtr = It->ContainerPtrToValuePtr<uint8>(this);
+			const uint8* StructMemberMemoryPtr = It->ContainerPtrToValuePtr<uint8>(InValue);
 			const FString DefaultValue = ExportToFullyQualifiedText(*It, StructMemberMemoryPtr, false);
 			DefaultValues.Add(PropertyName, DefaultValue);
 		}
