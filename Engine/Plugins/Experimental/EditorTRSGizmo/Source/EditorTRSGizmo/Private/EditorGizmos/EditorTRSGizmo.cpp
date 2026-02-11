@@ -1401,6 +1401,25 @@ void UEditorTRSGizmo::SetupBehaviors()
 	ULocalSingleClickAndDragBehavior* AltMiddleMouseBehavior = NewObject<ULocalSingleClickAndDragBehavior>();
 	AltMiddleMouseBehavior->SetUseMiddleMouseButton();
 	AltMiddleMouseBehavior->bBeginDragIfClickTargetNotHit = false;
+	AltMiddleMouseBehavior->CanBeginSingleClickAndDragSequenceFunc = [this](const FInputDeviceRay& InDeviceRay)
+	{
+		// Only the translation controls are supported
+		FInputRayHit RayHit;
+		switch (GetHitPartInternal(InDeviceRay, RayHit))
+		{
+		case ETransformGizmoPartIdentifier::TranslateAll:
+		case ETransformGizmoPartIdentifier::TranslateXAxis:
+		case ETransformGizmoPartIdentifier::TranslateYAxis:
+		case ETransformGizmoPartIdentifier::TranslateZAxis:
+		case ETransformGizmoPartIdentifier::TranslateXYPlanar:
+		case ETransformGizmoPartIdentifier::TranslateXZPlanar:
+		case ETransformGizmoPartIdentifier::TranslateYZPlanar:
+		case ETransformGizmoPartIdentifier::TranslateScreenSpace:
+			return RayHit;
+		default:
+			return FInputRayHit();
+		}
+	};
 	AltMiddleMouseBehavior->ModifierCheckFunc = [](const FInputDeviceState& InInputDeviceState)
 	{
 		return InInputDeviceState.bAltKeyDown;
