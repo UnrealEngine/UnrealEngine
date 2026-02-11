@@ -321,6 +321,61 @@ namespace MedialAxis
 		}
 	};
 
+
+
+	struct FMedialSkeletonToTreeSkeletonOptions
+	{
+		// Method to select which edges of the medial skeleton are prioritized for inclusion in the hierarchical skeleton
+		enum class EEdgeWeightMethod
+		{
+			// Favor adding shorter edges first
+			EdgeLength,
+			// Favor edges between clusters that are earlier in the medial skeleton array. Because medial spheres are added incrementally in the highest error locations, their order can approximate importance.
+			ArrayOrder,
+			// Favor adding edges between larger medial spheres first
+			AvgRadius
+		};
+
+		// Method to merge disconnected components of the medial skeleton into a single hierarchy 
+		enum class EMergeDisconnectedMethod
+		{
+			// Connect closest bones across disconnected components until there is a single hierarchy
+			ConnectClosestBones,
+			// Add a top-level root node, and connect the selected root and all disconnected components to this node
+			AddTopLevelRoot
+		};
+
+		EEdgeWeightMethod EdgeWeightMethod = EEdgeWeightMethod::ArrayOrder;
+		EMergeDisconnectedMethod MergeDisconnectedMethod = EMergeDisconnectedMethod::ConnectClosestBones;
+
+		/**
+		 * Remap a medial skeleton to a hierarchical skeleton suitable for using in a URefSkeleton for animation
+		 * Note the indices of the hierarchical skeleton bones will be remapped from the medial skeleton, because URefSkeleton requires that parent bone indices be smaller than child bone indices
+		 * 
+		 * @param InMedialSkeleton Input medial skeleton
+		 * @param OutParent Output hierarchy, as parent indices
+		 * @param OutTransform Relative transforms for each bone. 1:1 with OutParent.
+		 * @param Options Additional options to control the skeleton conversion
+		 * @param RootIndex Specify the medial skeleton cluster to prefer as the root bone. If INDEX_NONE, a default root will be selected automatically.
+		 * @param OutBoneIndexToMedialIndex Optional mapping from hierarchical skeleton bone indices to source medial skeleton cluster indices
+		 * @param OutMedialIndexToBoneIndex Optional mapping from source medial skeleton cluster indices to hierarchical skeleton bone indices
+		 */
+		GEOMETRYALGORITHMS_API static void ToHierarchy(const FMedialSkeleton& InMedialSkeleton, TArray<int32>& OutParent, TArray<FTransform>& OutTransform, FMedialSkeletonToTreeSkeletonOptions Options, int32 RootIndex = INDEX_NONE, 
+			TArray<int32>* OutBoneIndexToMedialIndex = nullptr, TArray<int32>* OutMedialIndexToBoneIndex = nullptr);
+
+		/**
+		 * Transfer a medial skeleton to a dynamic mesh as a hierarchical skeleton, so it can be converted to a USkeletalMesh
+		 * 
+		 * @param InMedialSkeleton Input medial skeleton
+		 * @param TargetMesh Mesh to add skeleton a skin weights to
+		 * @param WeightProfile Name of skin weight profile to use. Note: Other profiles will be cleared, since they would likely not be compatible with the new skeleton.
+		 * @param Options Additional options to control the skeleton conversion
+		 * @param RootIndex Specify the medial skeleton cluster to prefer as the root bone. If INDEX_NONE, a default root will be selected automatically.
+		 */
+		GEOMETRYALGORITHMS_API static void ToDynamicMeshSkeleton(const FMedialSkeleton& InMedialSkeleton, FDynamicMesh3& TargetMesh, FName WeightProfile, FMedialSkeletonToTreeSkeletonOptions Options, int32 RootIndex = INDEX_NONE);
+	};
+
+
 	// Implementation/adaptation of "Dynamic Skeletonization via Variational Medial Skeletal Sampling" by Huang et al
 	// with some surface-focused additions -- optionally uses raycasts to guide refinement, and fast winding to guide medial-sphere projection
 	struct FSkeletonViaSampling
