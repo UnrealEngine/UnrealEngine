@@ -237,6 +237,12 @@ public:
 	virtual void RemoveThreadHandlerDelegate() = 0;
 
 	/**
+	 * Triggers a call to the registered handler delegate without waiting for the worker thread's
+	 * timeout period.
+	 */
+	virtual void TriggerWorkSignal() = 0;
+
+	/**
 	 * Closes this handler and all currently active or pending requests.
 	 * This should be called before resetting the TSharedPtr<> returned by Create().
 	 */

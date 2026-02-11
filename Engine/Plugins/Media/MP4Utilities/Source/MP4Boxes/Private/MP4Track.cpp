@@ -542,7 +542,7 @@ namespace MP4Boxes
 		}
 		TUniquePtr<FIterator> It(new FIterator);
 		It->Track = AsWeak();
-		It->FragmentVars.TrunIterator.SetFragmentInfo(FragmentInfo);
+		It->FragmentVars.TrafTrunIterator.SetFragmentInfo(FragmentInfo);
 		// Copy convenience values into the iterator
 		It->Convs = Convs;
 		// Set up the box iterators.
@@ -711,7 +711,7 @@ namespace MP4Boxes
 		}
 		else
 		{
-			FragmentVars.TrunIterator.StartAt(InFrameNumber);
+			FragmentVars.TrafTrunIterator.StartAt(InFrameNumber);
 			FragmentVars.bInFragments = true;
 		}
 	}
@@ -767,9 +767,9 @@ namespace MP4Boxes
 		{
 			// We are in the fragment samples.
 			const int64 BaseMediaDecodeTime = 0;
-			int64 DTS = FragmentVars.TrunIterator.GetDTS() + BaseMediaDecodeTime;
-			int64 PTS = FragmentVars.TrunIterator.GetPTS() + BaseMediaDecodeTime;
-			int64 Duration = FragmentVars.TrunIterator.GetDuration();
+			int64 DTS = FragmentVars.TrafTrunIterator.GetDTS() + BaseMediaDecodeTime;
+			int64 PTS = FragmentVars.TrafTrunIterator.GetPTS() + BaseMediaDecodeTime;
+			int64 Duration = FragmentVars.TrafTrunIterator.GetDuration();
 			const uint32 Timescale = Convs.DurationFromMdhdBox.GetDenominator();
 			CurrentDTS.SetFromND(DTS, Timescale);
 			CurrentPTS.SetFromND(PTS, Timescale);
@@ -781,13 +781,13 @@ namespace MP4Boxes
 			// in timespan units. This is to avoid transformation issues from media local
 			// time into the timescale used in engine.
 			CurrentDurationTS = MP4Utilities::FFractionalTime(DTS + Duration, Timescale).GetAsTimespan() - CurrentDTS.GetAsTimespan();
-			CurrentSampleSize = FragmentVars.TrunIterator.GetSampleSize();
-			bCurrentIsSyncOrRAP = FragmentVars.TrunIterator.IsSyncSample();
-			CurrentSampleFileOffset = FragmentVars.TrunIterator.GetAbsoluteOffset();
-			SampleNumber = FragmentVars.TrunIterator.GetAbsoluteSampleNumber();
+			CurrentSampleSize = FragmentVars.TrafTrunIterator.GetSampleSize();
+			bCurrentIsSyncOrRAP = FragmentVars.TrafTrunIterator.IsSyncSample();
+			CurrentSampleFileOffset = FragmentVars.TrafTrunIterator.GetAbsoluteOffset();
+			SampleNumber = FragmentVars.TrafTrunIterator.GetAbsoluteSampleNumber();
 			// Subsample list
-			CurrentSubsampleList = FragmentVars.TrunIterator.GetSubsampleList();
-			CurrentSubsampleBoxFlags = FragmentVars.TrunIterator.GetSubsampleBoxFlags();
+			CurrentSubsampleList = FragmentVars.TrafTrunIterator.GetSubsampleList();
+			CurrentSubsampleBoxFlags = FragmentVars.TrafTrunIterator.GetSubsampleBoxFlags();
 		}
 	}
 
@@ -815,7 +815,7 @@ namespace MP4Boxes
 			// Already in fragments?
 			if (FragmentVars.bInFragments)
 			{
-				if (!FragmentVars.TrunIterator.Next())
+				if (!FragmentVars.TrafTrunIterator.Next())
 				{
 					check(!"why did we get here?");
 					return false;
@@ -851,7 +851,7 @@ namespace MP4Boxes
 		else
 		{
 			// Going back from fragments into the moov?
-			if (!FragmentVars.TrunIterator.Prev())
+			if (!FragmentVars.TrafTrunIterator.Prev())
 			{
 				StartAt(NextSampleNumber);
 			}
@@ -880,9 +880,63 @@ namespace MP4Boxes
 		return false;
 	}
 
+	bool FMP4Track::FIterator::GetCurrentChunkRemainingSampleInfo(FChunkInfo& OutInfo) const
+	{
+		if (!IsValid())
+		{
+			return false;
+		}
+		if (!FragmentVars.bInFragments)
+		{
+			uint32 NumRem = stscIt.GetNumSamplesInCurrentChunk() - stscIt.GetSampleIndexInCurrentChunk();
+			if (NumRem)
+			{
+				OutInfo.NumSamples = NumRem;
+				auto STSZ = stszIt.GetBox();
+				if (uint32 cs = STSZ->GetConstantSampleSize())
+				{
+					OutInfo.SizeInBytes = NumRem * cs;
+				}
+				else
+				{
+					OutInfo.SizeInBytes = 0;
+					for(uint32 i=stszIt.GetCurrentSampleNum(),iMax=i+NumRem; i<iMax; ++i)
+					{
+						OutInfo.SizeInBytes += STSZ->GetSizeOfSample(i);
+					}
+				}
+				if (int64 cd = sttsIt.GetConstantSampleDuration())
+				{
+					OutInfo.Duration = NumRem * cd;
+				}
+				else
+				{
+					OutInfo.Duration = 0;
+					FSTTSBoxIterator durIt(sttsIt);
+					for(uint32 i=0; i<NumRem; ++i)
+					{
+						OutInfo.Duration += durIt.GetCurrentDuration();
+						durIt.Next();
+					}
+				}
+			}
+			else
+			{
+				OutInfo = {};
+			}
+			// This is the last chunk if there are no fragments following that we could move into.
+			OutInfo.bIsLastChunk = stscIt.IsFinalChunk() && Convs.NumMoovSamples == Convs.NumTotalSamples;
+			return true;
+		}
+		else
+		{
+			return FragmentVars.TrafTrunIterator.GetCurrentTrafRemainingSampleInfo(OutInfo);
+		}
+	}
 
 
-	void FMP4Track::FIterator::FTrunIterator::SetFragmentInfo(const TSharedPtr<FFragmentInfo, ESPMode::ThreadSafe>& InFragmentInfo)
+
+	void FMP4Track::FIterator::FTrafTrunIterator::SetFragmentInfo(const TSharedPtr<FFragmentInfo, ESPMode::ThreadSafe>& InFragmentInfo)
 	{
 		FragmentInfo = InFragmentInfo;
 		if (FragmentInfo && FragmentInfo->TrexBox)
@@ -901,7 +955,7 @@ namespace MP4Boxes
 		}
 	}
 
-	bool FMP4Track::FIterator::FTrunIterator::StartAt(uint32 InSampleNum)
+	bool FMP4Track::FIterator::FTrafTrunIterator::StartAt(uint32 InSampleNum)
 	{
 		check(IsSetup());
 
@@ -962,7 +1016,7 @@ namespace MP4Boxes
 		return true;
 	}
 
-	void FMP4Track::FIterator::FTrunIterator::Update(const TSharedPtr<FFragmentInfo::FTrackTrafs, ESPMode::ThreadSafe>& InTraf)
+	void FMP4Track::FIterator::FTrafTrunIterator::Update(const TSharedPtr<FFragmentInfo::FTrackTrafs, ESPMode::ThreadSafe>& InTraf)
 	{
 		DefaultSampleDescriptionIndex = InTraf->TfhdBox->HasSampleDescriptionIndex() ? InTraf->TfhdBox->GetSampleDescriptionIndex() : TrexDefaultSampleDescriptionIndex;
 		DefaultSampleDuration = InTraf->TfhdBox->HasDefaultSampleDuration() ? InTraf->TfhdBox->GetDefaultSampleDuration() : TrexDefaultSampleDuration;
@@ -983,9 +1037,21 @@ namespace MP4Boxes
 		{
 			BaseOffset = InTraf->MoofBox->GetBoxFileOffset();
 		}
+
+		// Calculate the byte range of the first sample in the first `trun` up to and including the last sample in the last `trun`.
+		// This does not necessarily mean that all samples are consecutive in the file as each `trun` has its own offset so `trun`'s
+		// could as well be interleaved across sibling `traf`'s.
+		// We only want to know the file byte range all the samples are to be found in.
+		if (InTraf->TrunBoxes.Num())
+		{
+			TrunFirstSampleAbsoluteByteOffset = BaseOffset + (InTraf->TrunBoxes[0]->HasSampleOffset() ? InTraf->TrunBoxes[0]->GetSampleOffset() : 0);
+			TrunLastSampleAbsoluteByteOffset = BaseOffset + (InTraf->TrunBoxes.Last()->HasSampleOffset() ? InTraf->TrunBoxes.Last()->GetSampleOffset() : 0);
+			int64 LastSize = InTraf->TrunBoxes.Last()->HasSampleSizes() ? InTraf->TrunBoxes.Last()->GetTotalSampleSize() : InTraf->TrunBoxes.Last()->GetNumberOfSamples() * DefaultSampleSize;
+			TrunLastSampleAbsoluteByteOffset += LastSize;
+		}
 	}
 
-	void FMP4Track::FIterator::FTrunIterator::Update(const TSharedPtr<FMP4BoxTRUN, ESPMode::ThreadSafe>& InTrun)
+	void FMP4Track::FIterator::FTrafTrunIterator::Update(const TSharedPtr<FMP4BoxTRUN, ESPMode::ThreadSafe>& InTrun)
 	{
 		// Determine the offset to the sample by either adding the preceding sample sizes
 		// or directly if fixed sample size.
@@ -1040,7 +1106,7 @@ namespace MP4Boxes
 		SubsampleList = subsIt.GetCurrentSubsamples();
 	}
 
-	bool FMP4Track::FIterator::FTrunIterator::Prev()
+	bool FMP4Track::FIterator::FTrafTrunIterator::Prev()
 	{
 		check(IsSetup());
 		// If we are at the start of the fragments there is no previous sample to go back to.
@@ -1123,7 +1189,7 @@ namespace MP4Boxes
 		return false;
 	}
 
-	bool FMP4Track::FIterator::FTrunIterator::Next()
+	bool FMP4Track::FIterator::FTrafTrunIterator::Next()
 	{
 		check(IsSetup());
 		check(TrafNumber >= 0 && TrunNumber >= 0 && SampleNumber >= 0);
@@ -1181,6 +1247,48 @@ namespace MP4Boxes
 			return true;
 		}
 		return false;
+	}
+
+	bool FMP4Track::FIterator::FTrafTrunIterator::GetCurrentTrafRemainingSampleInfo(FChunkInfo& OutInfo) const
+	{
+		TSharedPtr<FFragmentInfo::FTrackTrafs, ESPMode::ThreadSafe> Traf = FragmentInfo->TrackFragments[TrafNumber];
+		TSharedPtr<FMP4BoxTRUN, ESPMode::ThreadSafe> Trun = Traf->TrunBoxes[TrunNumber];
+		const int64 LastTrafSampleNumber = Traf->AbsoluteFirstSampleNumber + Traf->NumSamples;
+		const int64 ThisSampleNumber = FirstAbsoluteSampleNumber + SampleNumber;
+		OutInfo.NumSamples = LastTrafSampleNumber - ThisSampleNumber;
+		//OutInfo.SizeInBytes = SampleSize;
+		OutInfo.SizeInBytes = TrunLastSampleAbsoluteByteOffset - GetAbsoluteOffset();
+		OutInfo.Duration = Duration;
+		OutInfo.bIsLastChunk = TrafNumber + 1 >= FragmentInfo->TrackFragments.Num();
+
+		uint32 NextTrunSampleNumber = (uint32)SampleNumber + 1;
+		int32 NextTrunNumber = TrunNumber + 1;
+		bool bTrunHasSampleSizes = Trun->HasSampleSizes();
+		bool bTrunHasSampleDurations = Trun->HasSampleDurations();
+		while(1)
+		{
+			// Still samples in this trun?
+			if (NextTrunSampleNumber < (int32)Trun->GetNumberOfSamples())
+			{
+				OutInfo.Duration += bTrunHasSampleDurations ? Trun->GetSampleDurations()[NextTrunSampleNumber] : DefaultSampleDuration;
+				//OutInfo.SizeInBytes += bTrunHasSampleSizes ? Trun->GetSampleSizes()[NextTrunSampleNumber] : DefaultSampleSize;
+				++NextTrunSampleNumber;
+			}
+			// Is there another trun following we can move into?
+			else if (NextTrunNumber < Traf->TrunBoxes.Num())
+			{
+				Trun = Traf->TrunBoxes[NextTrunNumber];
+				bTrunHasSampleSizes = Trun->HasSampleSizes();
+				bTrunHasSampleDurations = Trun->HasSampleDurations();
+				NextTrunSampleNumber = 0;
+				++NextTrunNumber;
+			}
+			else
+			{
+				break;
+			}
+		}
+		return true;
 	}
 
 

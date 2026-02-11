@@ -1985,7 +1985,7 @@ private:
 		{
 			ActiveRequest.Reset();
 		}
-		
+
 		bool HasPendingSeek()
 		{
 			FScopeLock lock(&Lock);
@@ -2266,6 +2266,7 @@ private:
 	bool IsSeamlessBufferSwitchPossible(EStreamType InStreamType, const TSharedPtrTS<FStreamDataBuffers>& InFromStreamBuffers);
 
 	void GetStreamBufferUtilization(FAccessUnitBufferInfo& OutInfo, EStreamType BufferType);
+	void GetStreamBufferUtilization(FAccessUnitBufferInfo& OutInfo, const FAccessUnit* InForThis);
 
 	void FeedDecoder(EStreamType Type, IAccessUnitBufferInterface* Decoder, bool bHandleUnderrun);
 	void ClearAllDecoderEODs();

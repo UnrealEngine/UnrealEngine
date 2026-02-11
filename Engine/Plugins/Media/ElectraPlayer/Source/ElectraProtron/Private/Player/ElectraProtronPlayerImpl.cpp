@@ -15,6 +15,15 @@
 #include "Core/MediaThreads.h"
 #include "Features/IModularFeatures.h"
 
+/*********************************************************************************************************************/
+#include "HAL/IConsoleManager.h"
+static TAutoConsoleVariable<bool> CVarProtronForceShortestDuration(
+	TEXT("ElectraProtron.ForceShortestDuration"),
+	true,
+	TEXT("Set movie duration to the shortest track in the file.\n")
+	TEXT(" true: use the shortest duration\n false: keep individual track durations"),
+	ECVF_Default);
+/*********************************************************************************************************************/
 
 namespace ElectraProtronOptionNames
 {
@@ -510,12 +519,15 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 	}
 	MP4Utilities::FFractionalTime EntireMovieDuration(MovieDuration);
 
-	// Check that the movie duration is not larger than the shortest supported track.
-	if (ShortestSupportedTrackDuration < TNumericLimits<int64>::Max() && MvhdDur > ShortestSupportedTrackDuration)
+	if (CVarProtronForceShortestDuration.GetValueOnAnyThread())
 	{
-		UE_LOG(LogElectraProtron, Warning, TEXT("Movie duration in `mvhd` box (%lld) is larger than the shortest supported track (%lld) in the file, adjusting movie duration down."), (long long int)MvhdDur, (long long int)ShortestSupportedTrackDuration);
-		MovieDuration.SetFromND(ShortestSupportedTrackDuration, MovieDuration.GetDenominator());
-		Duration = MovieDuration.GetAsTimespan();
+		// Check that the movie duration is not larger than the shortest supported track.
+		if (ShortestSupportedTrackDuration < TNumericLimits<int64>::Max() && MvhdDur > ShortestSupportedTrackDuration)
+		{
+			UE_LOG(LogElectraProtron, Warning, TEXT("Movie duration in `mvhd` box (%lld) is larger than the shortest supported track (%lld) in the file, adjusting movie duration down."), (long long int)MvhdDur, (long long int)ShortestSupportedTrackDuration);
+			MovieDuration.SetFromND(ShortestSupportedTrackDuration, MovieDuration.GetDenominator());
+			Duration = MovieDuration.GetAsTimespan();
+		}
 	}
 
 	// If there are timecode tracks, find which tracks references them.
@@ -540,13 +552,13 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 					{
 						if (References.Num() > 1)
 						{
-							UE_LOG(LogElectraProtron, Warning, TEXT("Track %u contains more than one `tmcd` reference box. Using first reference only."), Tracks[TrkNum]->TrackID);
+							UE_LOG(LogElectraProtron, Warning, TEXT("Track #%u contains more than one `tmcd` reference box. Using first reference only."), Tracks[TrkNum]->TrackID);
 						}
 						if (References[0].TrackIDs.Num())
 						{
 							if (References[0].TrackIDs.Num() > 1)
 							{
-								UE_LOG(LogElectraProtron, Warning, TEXT("Track %u references more than one timecode track. Using first reference only."), Tracks[TrkNum]->TrackID);
+								UE_LOG(LogElectraProtron, Warning, TEXT("Track #%u references more than one timecode track. Using first reference only."), Tracks[TrkNum]->TrackID);
 							}
 							// Whether the reference is actually valid or not, a track makes an explicit reference
 							// and so we must not assign unreferenced timecode tracks later.
@@ -565,7 +577,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 								}
 								else
 								{
-									UE_LOG(LogElectraProtron, Warning, TEXT("Track %u references a non-existing timecode track #%u. Ignoring."), Tracks[TrkNum]->TrackID, RefTkId);
+									UE_LOG(LogElectraProtron, Warning, TEXT("Track #%u references a non-existing timecode track #%u. Ignoring."), Tracks[TrkNum]->TrackID, RefTkId);
 									Tracks[TrkNum]->ReferencedTimecodeTrack.Reset();
 								}
 							}
@@ -684,6 +696,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 			check(!LastErrorMessage.IsEmpty());
 			return;
 		}
+		Tracks[i]->Duration = Tracks[i]->MP4Track->GetMappedTrackDuration().GetAsTimespan();
 
 		// If this is a timecode track we may want to read in the first timecode.
 		if (Config.bReadFirstTimecode && Tracks[i]->CodecInfo.Type == Electra::FCodecTypeFormat::EType::Timecode &&

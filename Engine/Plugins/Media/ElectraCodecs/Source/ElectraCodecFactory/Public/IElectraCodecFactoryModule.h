@@ -8,7 +8,7 @@
 #include "Modules/ModuleManager.h"
 #include "Containers/Map.h"
 #include "Misc/Variant.h"
-
+#include "CodecTypeFormat.h"
 
 class IElectraCodecFactory;
 
@@ -27,5 +27,6 @@ public:
 		return FeatureName;
 	}
 
-	virtual TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> GetBestFactoryForFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) = 0;
+	virtual TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> GetBestFactoryForFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormatRFC6831, bool bInEncoder, const TMap<FString, FVariant>& InOptions) = 0;
+	virtual TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> GetBestDecoderFactoryForFormat(TMap<FString, FVariant>& OutFormatInfo, const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) = 0;
 };

@@ -180,14 +180,25 @@ namespace MP4Boxes
 			bool IsLastEffective() const
 			{ return SampleNumber >= Convs.LastSample.LastSampleNumber; }
 
+			struct FChunkInfo
+			{
+				uint32 NumSamples = 0;
+				int64 SizeInBytes = 0;
+				int64 Duration = 0;
+				bool bIsLastChunk = false;
+			};
+			// Returns information about the samples that are remaining in the current chunk.
+			// This is intended only for forward playback, not reverse.
+			UE_API bool GetCurrentChunkRemainingSampleInfo(FChunkInfo& OutInfo) const;
+
 			// Creates a copy of this iterator.
 			TSharedPtr<FIterator, ESPMode::ThreadSafe> Clone()
 			{ return MakeShareable(new FIterator(*this)); }
 		protected:
-			class FTrunIterator
+			class FTrafTrunIterator
 			{
 			public:
-				FTrunIterator() = default;
+				FTrafTrunIterator() = default;
 				void SetFragmentInfo(const TSharedPtr<FFragmentInfo, ESPMode::ThreadSafe>& InFragmentInfo);
 				bool IsSetup() const
 				{ return FragmentInfo.IsValid(); }
@@ -219,6 +230,8 @@ namespace MP4Boxes
 				{ return subsIt.GetSubsampleBoxFlags(); }
 				const FMP4BoxSUBS::FSubsampleList& GetSubsampleList() const
 				{ return SubsampleList; }
+
+				bool GetCurrentTrafRemainingSampleInfo(FChunkInfo& OutInfo) const;
 			private:
 				void Update(const TSharedPtr<FMP4BoxTRUN, ESPMode::ThreadSafe>& InTrun);
 				void Update(const TSharedPtr<FFragmentInfo::FTrackTrafs, ESPMode::ThreadSafe>& InTraf);
@@ -247,6 +260,9 @@ namespace MP4Boxes
 				int64 PTS = 0;
 				int64 Duration = 0;
 
+				int64 TrunFirstSampleAbsoluteByteOffset = -1;
+				int64 TrunLastSampleAbsoluteByteOffset = -1;
+
 				FSUBSBoxIterator subsIt;
 				FMP4BoxSUBS::FSubsampleList SubsampleList;
 			};
@@ -273,7 +289,7 @@ namespace MP4Boxes
 
 			struct FFragmentVars
 			{
-				FTrunIterator TrunIterator;
+				FTrafTrunIterator TrafTrunIterator;
 				bool bInFragments = false;
 			};
 			FFragmentVars FragmentVars;
@@ -314,6 +330,13 @@ namespace MP4Boxes
 		// Returns the duration of the movie as a whole, which is set from the longest track.
 		const MP4Utilities::FFractionalTime& GetFullMovieDuration() const
 		{ return Convs.FullMovieDuration; }
+
+		// Returns the duration of this track as mapped onto the media internal timeline (edit list).
+		const MP4Utilities::FFractionalTime& GetMappedTrackDuration() const
+		{ return Convs.MappedDurationFromElstBox; }
+		// Returns the duration of this track media.
+		const MP4Utilities::FFractionalTime& GetTrackDuration() const
+		{ return Convs.DurationFromMdhdBox; }
 
 	protected:
 		FMP4Track(const TSharedPtr<FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrakBox, const TSharedPtr<FMP4Track::FFragmentInfo, ESPMode::ThreadSafe>& InFragmentInfo)

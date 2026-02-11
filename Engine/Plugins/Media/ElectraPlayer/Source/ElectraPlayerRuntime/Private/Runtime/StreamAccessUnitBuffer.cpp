@@ -300,6 +300,19 @@ namespace Electra
 		}
 	}
 
+	TSharedPtrTS<FAccessUnitBuffer> FMultiTrackAccessUnitBuffer::FindBufferFor(const TSharedPtrTS<const FBufferSourceInfo>& InBufferInfo)
+	{
+		FScopeLock lock(&AccessLock);
+		for(int32 i=0,iMax=BufferList.Num(); i<iMax; ++i)
+		{
+			if (BufferList[i].Info->PeriodAdaptationSetID.Equals(InBufferInfo->PeriodAdaptationSetID))
+			{
+				return BufferList[i].Buffer;
+			}
+		}
+		return nullptr;
+	}
+
 	bool FMultiTrackAccessUnitBuffer::PeekAndAddRef(FAccessUnit*& OutAU)
 	{
 		FScopedLock lock(AsShared());

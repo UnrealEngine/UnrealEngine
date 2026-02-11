@@ -484,6 +484,7 @@ namespace Electra
 			//Request->bAutoRemoveWhenComplete = bAutoRemoveWhenComplete;
 			RequestsToAdd.Enqueue(Request);
 			RequestChangesEvent.Signal();
+			HTTPStreamHandler->TriggerWorkSignal();
 		}
 	}
 
@@ -503,6 +504,7 @@ namespace Electra
 			RequestsToRemove.Enqueue(MoveTemp(Remove));
 			RequestChangesEvent.Signal();
 			Lock.Unlock();
+			HTTPStreamHandler->TriggerWorkSignal();
 		}
 		else
 		{
@@ -514,6 +516,7 @@ namespace Electra
 			RequestsToRemove.Enqueue(MoveTemp(Remove));
 			RequestChangesEvent.Signal();
 			Lock.Unlock();
+			HTTPStreamHandler->TriggerWorkSignal();
 			WaitingEvent->Wait();
 		}
 	}
@@ -735,7 +738,7 @@ namespace Electra
 						}
 						else
 						{
-							Request->ConnectionInfo.StatusInfo.ErrorDetail.SetError(UEMEDIA_ERROR_INTERNAL).SetFacility(Facility::EFacility::HTTPReader).SetMessage("HTTP request failed on ProcessRequest()");
+							Request->ConnectionInfo.StatusInfo.ErrorDetail.SetError(UEMEDIA_ERROR_INTERNAL).SetFacility(Facility::EFacility::HTTPReader).SetMessage(TEXT("HTTP request failed on ProcessRequest()"));
 							RequestsCompleted.Enqueue(Request);
 						}
 					}
@@ -1467,7 +1470,7 @@ namespace Electra
 									}
 									else
 									{
-										ci.StatusInfo.ErrorDetail.SetError(UEMEDIA_ERROR_INTERNAL).SetFacility(Facility::EFacility::HTTPReader).SetMessage("HTTP sub request failed on AddRequest()");
+										ci.StatusInfo.ErrorDetail.SetError(UEMEDIA_ERROR_INTERNAL).SetFacility(Facility::EFacility::HTTPReader).SetMessage(TEXT("HTTP sub request failed on AddRequest()"));
 									}
 								}
 								else
@@ -1518,7 +1521,7 @@ namespace Electra
 			// Go through the notions of this being a network request.
 			Request->ConnectionInfo.bIsConnected = true;
 			Request->ConnectionInfo.bHaveResponseHeaders = true;
-			Request->ConnectionInfo.ContentType = "application/octet-stream";
+			Request->ConnectionInfo.ContentType = TEXT("application/octet-stream");
 			Request->ConnectionInfo.EffectiveURL = Request->Parameters.URL;
 			Request->ConnectionInfo.HTTPVersionReceived = 11;
 			Request->ConnectionInfo.bIsChunked = false;

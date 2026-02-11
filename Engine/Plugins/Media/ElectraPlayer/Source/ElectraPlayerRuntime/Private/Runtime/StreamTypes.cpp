@@ -9,7 +9,6 @@
 
 namespace Electra
 {
-
 	namespace
 	{
 		FString Printable4CC(const uint32 In4CC)
@@ -32,6 +31,128 @@ namespace Electra
 			return Out;
 		}
 	}
+
+
+
+	FStreamCodecInformation::FStreamCodecInformation(const FCodecTypeFormat& InFromCodecTypeFormat)
+	{
+		Clear();
+		auto SetCommon = [&]() -> void
+		{
+			SetMimeType(InFromCodecTypeFormat.MimeType);
+			SetCodec4CC(InFromCodecTypeFormat.FourCC);
+			SetCodecSpecifierRFC6381(InFromCodecTypeFormat.RFC6381);
+			SetBitrate(InFromCodecTypeFormat.Bitrate);
+			SetCodecSpecificData(InFromCodecTypeFormat.CSD);
+			SetDecoderConfigRecord(InFromCodecTypeFormat.DCR);
+			SetStreamLanguageTag(InFromCodecTypeFormat.LanguageTag);
+			for(auto &It : InFromCodecTypeFormat.ExtraBoxes)
+			{
+				FString BoxName = Printable4CC(It.Key);
+				BoxName.Append(TEXT("_box"));
+				GetExtras().Set(FName(BoxName), FVariantValue(It.Value));
+			}
+		};
+		switch(InFromCodecTypeFormat.Type)
+		{
+			case FCodecTypeFormat::EType::Video:
+			{
+				const FCodecTypeFormat::FVideo& cvid = InFromCodecTypeFormat.Properties.Get<FCodecTypeFormat::FVideo>();
+
+				SetStreamType(EStreamType::Video);
+				if (InFromCodecTypeFormat.FourCC == ElectraDecodersUtil::Make4CC('a','v','c','1') || InFromCodecTypeFormat.FourCC == ElectraDecodersUtil::Make4CC('a','v','c','3'))
+				{
+					SetCodec(ECodec::H264);
+				}
+				else if (InFromCodecTypeFormat.FourCC == ElectraDecodersUtil::Make4CC('h','v','c','1') || InFromCodecTypeFormat.FourCC == ElectraDecodersUtil::Make4CC('h','e','v','1'))
+				{
+					SetCodec(ECodec::H265);
+				}
+				else
+				{
+					SetCodec(ECodec::Video4CC);
+				}
+				SetCommon();
+
+				SetResolution(FResolution((int32)cvid.Width, (int32)cvid.Height));
+				SetFrameRate(FTimeFraction(cvid.FrameRate.Numerator, cvid.FrameRate.Denominator));
+				SetAspectRatio(FAspectRatio(1, 1));
+
+				SetProfileTier((int32) cvid.Profile.Tier);
+				SetProfileSpace((int32) cvid.Profile.ProfileSpace);
+				SetProfile((int32) cvid.Profile.Profile);
+				SetProfileLevel((int32) cvid.Profile.Level);
+				SetProfileConstraints(cvid.Profile.Constraints);
+				SetProfileCompatibilityFlags((uint32) cvid.Profile.CompatibilityFlags);
+
+				SetHumanReadableCodecName(InFromCodecTypeFormat.HumanReadableFormatInfo);
+				break;
+			}
+			case FCodecTypeFormat::EType::Audio:
+			{
+				const FCodecTypeFormat::FAudio& caud = InFromCodecTypeFormat.Properties.Get<FCodecTypeFormat::FAudio>();
+
+				SetStreamType(EStreamType::Audio);
+				if (InFromCodecTypeFormat.FourCC == ElectraDecodersUtil::Make4CC('m','p','4','a'))
+				{
+					SetCodec(ECodec::AAC);
+				}
+				else if (InFromCodecTypeFormat.FourCC == ElectraDecodersUtil::Make4CC('e','c','-','3'))
+				{
+					SetCodec(ECodec::EAC3);
+				}
+				else if (InFromCodecTypeFormat.FourCC == ElectraDecodersUtil::Make4CC('a','c','-','3'))
+				{
+					SetCodec(ECodec::AC3);
+				}
+				else
+				{
+					SetCodec(ECodec::Audio4CC);
+				}
+				SetCommon();
+
+				SetSamplingRate((int32) caud.SampleRate);
+				SetNumberOfChannels((int32) caud.NumChannels);
+				SetChannelConfiguration(caud.ChannelConfiguration);
+
+				SetHumanReadableCodecName(InFromCodecTypeFormat.HumanReadableFormatInfo);
+				break;
+			}
+			case FCodecTypeFormat::EType::Subtitle:
+			{
+				const FCodecTypeFormat::FSubtitle& csub = InFromCodecTypeFormat.Properties.Get<FCodecTypeFormat::FSubtitle>();
+
+				SetStreamType(EStreamType::Subtitle);
+				if (InFromCodecTypeFormat.FourCC == ElectraDecodersUtil::Make4CC('w','v','t','t'))
+				{
+					SetCodec(ECodec::WebVTT);
+				}
+				else if (InFromCodecTypeFormat.FourCC == ElectraDecodersUtil::Make4CC('s','t','p','p') || InFromCodecTypeFormat.FourCC == ElectraDecodersUtil::Make4CC('t','t','m','l'))
+				{
+					SetCodec(ECodec::TTML);
+				}
+				else if (InFromCodecTypeFormat.FourCC == ElectraDecodersUtil::Make4CC('t','x','3','g'))
+				{
+					SetCodec(ECodec::TX3G);
+				}
+				else
+				{
+					SetCodec(ECodec::OtherSubtitle);
+				}
+				SetCommon();
+
+				SetHumanReadableCodecName(InFromCodecTypeFormat.HumanReadableFormatInfo);
+				break;
+			}
+			default:
+			{
+				break;
+			}
+		}
+	}
+
+
+
 
 
 	FString FStreamCodecInformation::GetMimeType() const

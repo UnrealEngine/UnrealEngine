@@ -33,6 +33,12 @@ namespace Electra
 			Invalid,
 			MAX = Invalid
 		};
+		enum class EKeyframeMode
+		{
+			Unknown,
+			OnlyKeyframes,
+			DeltaFrames
+		};
 		struct FVideo
 		{
 			// Codec specific profile, level, etc.
@@ -125,9 +131,48 @@ namespace Electra
 		TArray<uint8> DCR;
 		TArray<uint8> CSD;
 		EType Type = EType::Invalid;
+		EKeyframeMode KeyframeMode = EKeyframeMode::Unknown;
 		uint32 FourCC = 0;
 		uint32 Bitrate = 0;
 		uint32 AverageBitrate = 0;
+	};
+
+
+	/**
+	 *
+	 */
+	struct FDRMTypeFormat
+	{
+		bool bIsEncrypted = false;
+
+		struct FEncryptionInfo
+		{
+			TArray<uint8> DefaultKID;
+			TArray<uint8> DefaultIV;
+			int32 DefaultIVSize = 0;
+			uint32 Scheme = 0;
+			struct FCDMInfo
+			{
+				TArray<uint8> SystemID;
+				TArray<TArray<uint8>> KIDs;
+				TArray<uint8> Data;
+			};
+			TArray<FCDMInfo> CDMInfos;
+		};
+
+	};
+
+	struct FDecoderInformation
+	{
+		bool bIsDecodable = true;
+		struct FProviderInfo
+		{
+			FString Name;
+			FString Version;
+			FString Implementation;
+			FString Vendor;
+		};
+		FProviderInfo ProviderInfo;
 	};
 
 } // namespace Electra

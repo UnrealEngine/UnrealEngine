@@ -22,12 +22,12 @@ namespace Electra
 			Deallocate();
 		}
 
-		void SetExternalBuffer(uint8* InExternalBuffer, uint64 InExternalBufferSize)
+		void SetExternalBuffer(uint8* InExternalBuffer, int64 InExternalBufferSize)
 		{
 			FScopeLock Lock(&AccessLock);
 			Deallocate();
 			ExternalBuffer = InExternalBuffer;
-			DataSize = InExternalBufferSize;
+			DataSize = (uint64) InExternalBufferSize;
 		}
 
 		// Allocates buffer of the specified capacity, destroying any previous buffer.

@@ -33,6 +33,7 @@ namespace UnrealBuildTool.Rules
 					"ElectraCDM",
 					"ElectraSubtitles",
                     "MP4Utilities",
+                    "MP4Boxes",
 					"XmlParser",
 					"SoundTouchZ",
                     "HTTP"

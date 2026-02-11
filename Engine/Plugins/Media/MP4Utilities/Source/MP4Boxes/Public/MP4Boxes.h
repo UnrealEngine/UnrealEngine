@@ -298,6 +298,7 @@ namespace MP4Boxes
 
 		UE_API uint32 GetHandlerType();
 		UE_API FString GetHandlerName();
+		UE_API uint32 GetReservedValue(int32 InIndex0to2);
 	protected:
 		FMP4BoxHDLR(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 			: FMP4BoxBase(InParent, InBoxInfo)
@@ -794,6 +795,8 @@ namespace MP4Boxes
 		UE_API const TArray<FEntry>& GetEntries();
 		UE_API uint32 GetNumTotalSamples();
 		UE_API int64 GetTotalDuration();
+		UE_API bool HasConstantSampleDuration();
+		UE_API int64 GetConstantSampleDuration();
 	protected:
 		FMP4BoxSTTS(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 			: FMP4BoxBase(InParent, InBoxInfo)
@@ -938,6 +941,8 @@ namespace MP4Boxes
 		}
 		UE_API uint32 GetNumberOfSamples();
 		UE_API uint32 GetSizeOfSample(uint32 InIndex);
+		UE_API bool HasConstantSampleSize();
+		UE_API uint32 GetConstantSampleSize();
 	protected:
 		FMP4BoxSTSZ(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 			: FMP4BoxBase(InParent, InBoxInfo)
@@ -1312,6 +1317,7 @@ namespace MP4Boxes
 		UE_API const TArray<uint32>& GetSampleDurations();
 		UE_API bool HasSampleSizes();
 		UE_API const TArray<uint32>& GetSampleSizes();
+		UE_API int64 GetTotalSampleSize();
 		UE_API bool HasSampleFlags();
 		UE_API const TArray<uint32>& GetSampleFlags();
 		UE_API bool HasSampleCompositionTimeOffsets();
@@ -1567,10 +1573,14 @@ namespace MP4Boxes
 		virtual ~FMP4BoxMETA() = default;
 		bool IsLeafBox() const override { return false; }
 		bool IsListOfEntries() const override { return true; }
+		UE_API TSharedPtr<FMP4BoxHDLR, ESPMode::ThreadSafe> GetHandler();
 	protected:
 		FMP4BoxMETA(const TWeakPtr<FMP4BoxBase, ESPMode::ThreadSafe>& InParent, const MP4Utilities::FMP4BoxInfo& InBoxInfo)
 			: FMP4BoxBase(InParent, InBoxInfo)
 		{ }
+		void ParseIfRequired();
+		struct FParsed;
+		TPimplPtr<FParsed> Parsed;
 	};
 
 

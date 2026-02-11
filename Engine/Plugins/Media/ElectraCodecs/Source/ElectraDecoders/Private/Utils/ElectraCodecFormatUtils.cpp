@@ -71,6 +71,10 @@ static const FString CodecPrefix_MP4A(TEXT("mp4a"));
 static const FString CodecPrefix_Opus(TEXT("opus"));
 static const FString CodecPrefix_Flac(TEXT("flac"));
 
+static const FString CodecPrefix_WebVTT(TEXT("wvtt"));
+static const FString CodecPrefix_TTML(TEXT("stpp"));
+static const FString CodecPrefix_TX3G(TEXT("tx3g"));
+
 
 static inline uint32 BitReverse32(uint32 InValue)
 {
@@ -177,6 +181,33 @@ static void SetDefaultMimeTypeAndRFC6381For4CC(Electra::FCodecTypeFormat& InOut)
 				if (InOut.RFC6381.IsEmpty())
 				{
 					InOut.RFC6381 = TEXT("flac");
+				}
+				break;
+			}
+			case Make4CC('s','t','p','p'):
+			{
+				InOut.MimeType = TEXT("application/ttml+xml");
+				if (InOut.RFC6381.IsEmpty())
+				{
+					InOut.RFC6381 = TEXT("stpp.ttml.im1t");
+				}
+				break;
+			}
+			case Make4CC('w','v','t','t'):
+			{
+				InOut.MimeType = TEXT("text/vtt");
+				if (InOut.RFC6381.IsEmpty())
+				{
+					InOut.RFC6381 = TEXT("wvtt");
+				}
+				break;
+			}
+			case Make4CC('t','x','3','g'):
+			{
+				InOut.MimeType = TEXT("application/mp4");
+				if (InOut.RFC6381.IsEmpty())
+				{
+					InOut.RFC6381 = TEXT("tx3g");
 				}
 				break;
 			}
@@ -947,6 +978,33 @@ static bool DetermineCodecTypeFromRFC(Electra::FCodecTypeFormat& InOut)
 			}
 			InOut.HumanReadableFormatInfo = TEXT("Free Lossless Audio Codec (FLAC)");
 		}
+		else if (InOut.RFC6381.StartsWith(CodecPrefix_WebVTT))
+		{
+			InOut.Type = Electra::FCodecTypeFormat::EType::Subtitle;
+			if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FSubtitle>())
+			{
+				InOut.Properties.Emplace<Electra::FCodecTypeFormat::FSubtitle>();
+			}
+			InOut.HumanReadableFormatInfo = TEXT("WebVTT");
+		}
+		else if (InOut.RFC6381.StartsWith(CodecPrefix_TTML))
+		{
+			InOut.Type = Electra::FCodecTypeFormat::EType::Subtitle;
+			if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FSubtitle>())
+			{
+				InOut.Properties.Emplace<Electra::FCodecTypeFormat::FSubtitle>();
+			}
+			InOut.HumanReadableFormatInfo = TEXT("Timed Text (TTML)");
+		}
+		else if (InOut.RFC6381.StartsWith(CodecPrefix_TX3G))
+		{
+			InOut.Type = Electra::FCodecTypeFormat::EType::Subtitle;
+			if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FSubtitle>())
+			{
+				InOut.Properties.Emplace<Electra::FCodecTypeFormat::FSubtitle>();
+			}
+			InOut.HumanReadableFormatInfo = TEXT("Timed Text (TX3G)");
+		}
 	}
 	return bOk;
 }
@@ -988,7 +1046,7 @@ static int32 DetermineCodecTypeFromDCR_avcc(Electra::FCodecTypeFormat& InOut)
 			vid.Profile.Constraints = dcr.GetProfileCompatibility();
 			InOut.CSD = dcr.GetCodecSpecificData();
 			int32 FourCC = InOut.CSD.IsEmpty() ? Make4CC('a','v','c','3') : Make4CC('a','v','c','1');
-			if (InOut.FourCC && InOut.FourCC != FourCC)
+			if (InOut.FourCC && InOut.FourCC != FourCC && FourCC == Make4CC('a','v','c','3'))
 			{
 				UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x from AVCDecoderConfigurationRecord"), InOut.FourCC, FourCC);
 			}
@@ -1075,8 +1133,8 @@ static int32 DetermineCodecTypeFromDCR_hvcc(Electra::FCodecTypeFormat& InOut)
 			vid.Profile.Constraints = dcr.GetGeneralConstraintIndicatorFlags();
 			vid.Profile.CompatibilityFlags = dcr.GetGeneralProfileCompatibilityFlags();
 			InOut.CSD = dcr.GetCodecSpecificData();
-			int32 FourCC = !InOut.CSD.IsEmpty() ? Make4CC('h','v','c','1') : Make4CC('h','e','v','1');
-			if (InOut.FourCC && InOut.FourCC != FourCC)
+			int32 FourCC = InOut.CSD.IsEmpty() ? Make4CC('h','e','v','1') : Make4CC('h','v','c','1');
+			if (InOut.FourCC && InOut.FourCC != FourCC && FourCC == Make4CC('h','e','v','1'))
 			{
 				UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x from HEVCDecoderConfigurationRecord"), InOut.FourCC, FourCC);
 			}
@@ -1516,6 +1574,79 @@ static int32 DetermineCodecTypeFromDCR_Flac(Electra::FCodecTypeFormat& InOut)
 	return 0;
 }
 
+static int32 DetermineCodecTypeFromDCR_tx3g(Electra::FCodecTypeFormat& InOut)
+{
+	const TArray<uint8>* tx3g_Box = InOut.ExtraBoxes.Find(Make4CC('t','x','3','g'));
+	if (tx3g_Box)
+	{
+		if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FSubtitle>())
+		{
+			InOut.Properties.Emplace<Electra::FCodecTypeFormat::FSubtitle>();
+		}
+		InOut.DCR = *tx3g_Box;
+		InOut.CSD = *tx3g_Box;
+		InOut.RFC6381 = TEXT("tx3g");
+		InOut.Type = Electra::FCodecTypeFormat::EType::Subtitle;
+		uint32 FourCC = Make4CC('t','x','3','g');
+		if (InOut.FourCC && InOut.FourCC != FourCC)
+		{
+			UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x"), InOut.FourCC, FourCC);
+		}
+		InOut.FourCC = FourCC;
+		return 1;
+	}
+	return 0;
+}
+
+static int32 DetermineCodecTypeFromDCR_wvtt(Electra::FCodecTypeFormat& InOut)
+{
+	const TArray<uint8>* wvtt_Box = InOut.ExtraBoxes.Find(Make4CC('w','v','t','t'));
+	if (wvtt_Box)
+	{
+		if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FSubtitle>())
+		{
+			InOut.Properties.Emplace<Electra::FCodecTypeFormat::FSubtitle>();
+		}
+		InOut.DCR = *wvtt_Box;
+		InOut.CSD = *wvtt_Box;
+		InOut.RFC6381 = TEXT("wvtt");
+		InOut.Type = Electra::FCodecTypeFormat::EType::Subtitle;
+		uint32 FourCC = Make4CC('w','v','t','t');
+		if (InOut.FourCC && InOut.FourCC != FourCC)
+		{
+			UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x"), InOut.FourCC, FourCC);
+		}
+		InOut.FourCC = FourCC;
+		return 1;
+	}
+	return 0;
+}
+
+static int32 DetermineCodecTypeFromDCR_stpp(Electra::FCodecTypeFormat& InOut)
+{
+	const TArray<uint8>* stpp_Box = InOut.ExtraBoxes.Find(Make4CC('s','t','p','p'));
+	if (stpp_Box)
+	{
+		if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FSubtitle>())
+		{
+			InOut.Properties.Emplace<Electra::FCodecTypeFormat::FSubtitle>();
+		}
+		// TTML does not have codec specific data
+		//InOut.DCR = *stpp_Box;
+		//InOut.CSD = *stpp_Box;
+		InOut.RFC6381 = TEXT("stpp.ttml.im1t");
+		InOut.Type = Electra::FCodecTypeFormat::EType::Subtitle;
+		uint32 FourCC = Make4CC('s','t','p','p');
+		if (InOut.FourCC && InOut.FourCC != FourCC)
+		{
+			UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x"), InOut.FourCC, FourCC);
+		}
+		InOut.FourCC = FourCC;
+		return 1;
+	}
+	return 0;
+}
+
 
 
 static bool DetermineCodecTypeFromDCR(Electra::FCodecTypeFormat& InOut)
@@ -1545,6 +1676,16 @@ static bool DetermineCodecTypeFromDCR(Electra::FCodecTypeFormat& InOut)
 	Result = DetermineCodecTypeFromDCR_Flac(InOut);
 	if (Result) return /*Result < 0 ? false :*/ true;
 
+	// TX3G
+	Result = DetermineCodecTypeFromDCR_tx3g(InOut);
+	if (Result) return /*Result < 0 ? false :*/ true;
+	// WebVTT
+	Result = DetermineCodecTypeFromDCR_wvtt(InOut);
+	if (Result) return /*Result < 0 ? false :*/ true;
+	// TTML
+	Result = DetermineCodecTypeFromDCR_stpp(InOut);
+	if (Result) return /*Result < 0 ? false :*/ true;
+
 	return true;
 }
 
@@ -1563,6 +1704,46 @@ static bool ProcessExtraBoxes(Electra::FCodecTypeFormat& InOut)
 	return true;
 }
 
+static bool DetermineKeyframeMode(Electra::FCodecTypeFormat& InOut)
+{
+	// Check if the keyframe mode was already set in the process.
+	// If it was then this is already the definitive answer.
+	// Otherwise we apply the most common defaults.
+	if (InOut.KeyframeMode == Electra::FCodecTypeFormat::EKeyframeMode::Unknown)
+	{
+		// All audio and subtitles we handle are keyframe only. Timecode is keyframe as well.
+		if (InOut.Type == Electra::FCodecTypeFormat::EType::Audio || InOut.Type == Electra::FCodecTypeFormat::EType::Subtitle || InOut.Type == Electra::FCodecTypeFormat::EType::Timecode)
+		{
+			InOut.KeyframeMode = Electra::FCodecTypeFormat::EKeyframeMode::OnlyKeyframes;
+		}
+		else if (InOut.Type == Electra::FCodecTypeFormat::EType::Video)
+		{
+			// For video we start out assuming everything is a keyframe. Of the codecs we know there are
+			// several where this is not true so these need to be checked for.
+			switch(InOut.FourCC)
+			{
+				case Make4CC('a','v','c','1'):
+				case Make4CC('a','v','c','3'):
+				case Make4CC('h','e','v','1'):
+				case Make4CC('h','v','c','1'):
+				case Make4CC('v','p','0','8'):
+				case Make4CC('v','p','0','9'):
+				case Make4CC('a','v','0','1'):
+				{
+					InOut.KeyframeMode = Electra::FCodecTypeFormat::EKeyframeMode::DeltaFrames;
+					break;
+				}
+				default:
+				{
+					InOut.KeyframeMode = Electra::FCodecTypeFormat::EKeyframeMode::OnlyKeyframes;
+					break;
+				}
+			}
+		}
+	}
+	return true;
+}
+
 }
 
 
@@ -1573,6 +1754,6 @@ bool FElectraCodecFormatUtilsModularFeature::PrepareCodecTypeFormat(Electra::FCo
 	RemapLegacyFourCC(InOutCodecTypeFormat);
 	SetDefaultMimeTypeAndRFC6381For4CC(InOutCodecTypeFormat);
 	DetermineCodecTypeFromMimeType(InOutCodecTypeFormat);
-	bool bOk = DetermineCodecTypeFromRFC(InOutCodecTypeFormat) && DetermineCodecTypeFromDCR(InOutCodecTypeFormat) && ProcessExtraBoxes(InOutCodecTypeFormat);
+	bool bOk = DetermineCodecTypeFromRFC(InOutCodecTypeFormat) && DetermineCodecTypeFromDCR(InOutCodecTypeFormat) && ProcessExtraBoxes(InOutCodecTypeFormat) && DetermineKeyframeMode(InOutCodecTypeFormat);
 	return bOk;
 }

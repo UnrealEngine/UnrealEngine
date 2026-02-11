@@ -171,6 +171,47 @@ FErrorDetail FAdaptiveStreamingPlayer::GetError() const
 
 
 
+void FAdaptiveStreamingPlayer::GetStreamBufferUtilization(FAccessUnitBufferInfo& OutInfo, const FAccessUnit* InForThis)
+{
+	FScopeLock lock(&DataBuffersCriticalSection);
+	bool bFirst = true;
+	if (ActiveDataOutputBuffers.IsValid())
+	{
+		TSharedPtrTS<FMultiTrackAccessUnitBuffer> MultiBuffer = ActiveDataOutputBuffers->GetBuffer(InForThis->ESType);
+		TSharedPtrTS<FAccessUnitBuffer> TrackBuffer = MultiBuffer ? MultiBuffer->FindBufferFor(InForThis->BufferSourceInfo) : nullptr;
+		if (TrackBuffer)
+		{
+			TrackBuffer->GetStats(OutInfo);
+			bFirst = false;
+		}
+	}
+	for(int32 i=0,iMax=NextDataBuffers.Num(); i<iMax; ++i)
+	{
+		TSharedPtrTS<FMultiTrackAccessUnitBuffer> MultiBuffer = NextDataBuffers[i]->GetBuffer(InForThis->ESType);
+		TSharedPtrTS<FAccessUnitBuffer> TrackBuffer = MultiBuffer ? MultiBuffer->FindBufferFor(InForThis->BufferSourceInfo) : nullptr;
+		if (TrackBuffer)
+		{
+			if (bFirst)
+			{
+				TrackBuffer->GetStats(OutInfo);
+				bFirst = false;
+			}
+			else
+			{
+				FAccessUnitBufferInfo info;
+				TrackBuffer->GetStats(info);
+				OutInfo.PlayableDuration += info.PlayableDuration;
+				OutInfo.CurrentMemInUse += info.CurrentMemInUse;
+				OutInfo.NumCurrentAccessUnits += info.NumCurrentAccessUnits;
+				OutInfo.bEndOfData |= info.bEndOfData;
+				if (i == iMax-1)
+				{
+					OutInfo.bLastPushWasBlocked = info.bLastPushWasBlocked;
+				}
+			}
+		}
+	}
+}
 
 void FAdaptiveStreamingPlayer::GetStreamBufferUtilization(FAccessUnitBufferInfo& OutInfo, EStreamType BufferType)
 {
@@ -1340,25 +1381,12 @@ bool FAdaptiveStreamingPlayer::OnFragmentAccessUnitReceived(FAccessUnit* InAcces
 	// Get the current buffer stats. Although they are updated regularly once per tick this would not reflect the current
 	// state until the the next tick, which would allow the limits to be ignored as new access units arrive quickly.
 	FAccessUnitBufferInfo bufferInfo;
-	const FAccessUnitBuffer::FConfiguration* BufferConfig = nullptr;
-	if (InAccessUnit->ESType == EStreamType::Video)
-	{
-		GetStreamBufferUtilization(bufferInfo, InAccessUnit->ESType);
-		BufferConfig = &PlayerConfig.StreamBufferConfigVideo;
-	}
-	else if (InAccessUnit->ESType == EStreamType::Audio)
-	{
-		GetStreamBufferUtilization(bufferInfo, InAccessUnit->ESType);
-		BufferConfig = &PlayerConfig.StreamBufferConfigAudio;
-	}
-	else if (InAccessUnit->ESType == EStreamType::Subtitle)
-	{
-		GetStreamBufferUtilization(bufferInfo, InAccessUnit->ESType);
-		BufferConfig = &PlayerConfig.StreamBufferConfigText;
-	}
+	GetStreamBufferUtilization(bufferInfo, InAccessUnit);
+	const FAccessUnitBuffer::FConfiguration* BufferConfig = InAccessUnit->ESType == EStreamType::Video ? &PlayerConfig.StreamBufferConfigVideo :
+															InAccessUnit->ESType == EStreamType::Audio ? &PlayerConfig.StreamBufferConfigAudio :
+															InAccessUnit->ESType == EStreamType::Subtitle ? &PlayerConfig.StreamBufferConfigText : nullptr;
 	FAccessUnitBuffer::FExternalBufferInfo TotalUtilization;
 	TotalUtilization.Duration = bufferInfo.PlayableDuration;
-
 	// Try to push the data into the receiving buffer
 	return Buffer->Push(InAccessUnit, BufferConfig, &TotalUtilization);
 }

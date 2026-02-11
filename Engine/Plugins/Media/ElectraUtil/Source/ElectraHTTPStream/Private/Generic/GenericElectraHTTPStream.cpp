@@ -79,7 +79,7 @@ public:
 
 	void AddRequest(IElectraHTTPStreamRequestPtr Request) override;
 
-	void TriggerWorkSignal()
+	void TriggerWorkSignal() override
 	{ HaveWorkSignal.Signal(); }
 
 private:

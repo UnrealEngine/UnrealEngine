@@ -341,6 +341,7 @@ namespace MP4Boxes
 	struct FMP4BoxHDLR::FParsed
 	{
 		FString HandlerName;
+		uint32 Reserved[3] {};
 		uint32 HandlerType = 0;
 		uint32 Flags = 0;
 		uint8 Version = 0;
@@ -356,7 +357,9 @@ namespace MP4Boxes
 		ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 		ar.SkipBytes(4);				// `pre_defined`
 		ar.Read(Parsed->HandlerType);
-		ar.SkipBytes(12);				// `reserved`
+		ar.Read(Parsed->Reserved[0]);
+		ar.Read(Parsed->Reserved[1]);
+		ar.Read(Parsed->Reserved[2]);
 		ar.ReadStringUTF8(Parsed->HandlerName, ar.GetNumBytesRemaining());
 	}
 
@@ -370,6 +373,12 @@ namespace MP4Boxes
 		ParseIfRequired();
 		return Parsed->HandlerName;
 	}
+	uint32 FMP4BoxHDLR::GetReservedValue(int32 InIndex0to2)
+	{
+		ParseIfRequired();
+		return InIndex0to2 >= 0 && InIndex0to2 <= 2 ? Parsed->Reserved[InIndex0to2] : 0;
+	}
+
 
 /****************************************************************************************************************************************************/
 
@@ -1489,6 +1498,16 @@ namespace MP4Boxes
 		ParseIfRequired();
 		return Parsed->Entries;
 	}
+	bool FMP4BoxSTTS::HasConstantSampleDuration()
+	{
+		ParseIfRequired();
+		return Parsed->Entries.Num() == 1;
+	}
+	int64 FMP4BoxSTTS::GetConstantSampleDuration()
+	{
+		ParseIfRequired();
+		return Parsed->Entries.Num() == 1 ? Parsed->Entries[0].sample_delta : 0;
+	}
 
 /****************************************************************************************************************************************************/
 
@@ -1662,13 +1681,13 @@ namespace MP4Boxes
 		{
 			return 0;
 		}
-		if (Parsed->SizeArray32)
-		{
-			return MP4Utilities::GetFromBigEndian(Parsed->SizeArray32[InIndex]);
-		}
-		else if (Parsed->ConstantSampleSize)
+		if (Parsed->ConstantSampleSize)
 		{
 			return Parsed->ConstantSampleSize;
+		}
+		else if (Parsed->SizeArray32)
+		{
+			return MP4Utilities::GetFromBigEndian(Parsed->SizeArray32[InIndex]);
 		}
 		else if (Parsed->SizeArray16)
 		{
@@ -1685,6 +1704,18 @@ namespace MP4Boxes
 		}
 		return 0;
 	}
+	bool FMP4BoxSTSZ::HasConstantSampleSize()
+	{
+		ParseIfRequired();
+		return Parsed->ConstantSampleSize != 0;
+	}
+	uint32 FMP4BoxSTSZ::GetConstantSampleSize()
+	{
+		ParseIfRequired();
+		return Parsed->ConstantSampleSize;
+	}
+
+
 
 /****************************************************************************************************************************************************/
 
@@ -2304,6 +2335,7 @@ namespace MP4Boxes
 		TArray<uint32> SampleFlags;
 		TArray<int32> SampleCompositionTimeOffsets;
 		int64 TotalDuration = 0;
+		int64 TotalSampleSize = 0;
 		uint32 SampleCount = 0;
 		uint32 FirstSampleFlags = 0;
 		uint32 Flags = 0;
@@ -2357,7 +2389,10 @@ namespace MP4Boxes
 				}
 				if ((Parsed->Flags & 0x200) != 0)
 				{
-					ar.Read(Parsed->SampleSizes[i]);
+					uint32 sz;
+					ar.Read(sz);
+					Parsed->SampleSizes[i] = sz;
+					Parsed->TotalSampleSize += sz;
 				}
 				if ((Parsed->Flags & 0x400) != 0)
 				{
@@ -2437,6 +2472,12 @@ namespace MP4Boxes
 		ParseIfRequired();
 		return Parsed->SampleSizes;
 	}
+	int64 FMP4BoxTRUN::GetTotalSampleSize()
+	{
+		ParseIfRequired();
+		return Parsed->TotalSampleSize;
+	}
+
 	bool FMP4BoxTRUN::HasSampleFlags()
 	{
 		ParseIfRequired();
@@ -2807,6 +2848,55 @@ namespace MP4Boxes
 		return Parsed->Entries;
 	}
 
+
+/****************************************************************************************************************************************************/
+	struct FMP4BoxMETA::FParsed
+	{
+		uint32 Flags = 0;
+		uint8 Version = 0;
+	};
+	void FMP4BoxMETA::ParseIfRequired()
+	{
+		if (Parsed.IsValid())
+		{
+			return;
+		}
+		Parsed = MakePimpl<FParsed>();
+		MP4Utilities::FMP4AtomReader ar(BoxInfo.Data);
+
+		// The `meta` box is a full box under ISO/IEC 14496-12 and a basic box in QuickTime.
+		// Some tools write a QT `meta` box even for ISO which is then missing the version number and flags!
+		// To work around this issue we try to locate the mandatory `hdlr` box that needs to be the first
+		// box and based on its position handle this as a basic or a full box.
+		bool bIsFullBox = false;
+		if (BoxInfo.Data.Num() >= 12)
+		{
+			bIsFullBox = BoxInfo.Data[8] == 'h' && BoxInfo.Data[9] == 'd' && BoxInfo.Data[10] == 'l' && BoxInfo.Data[11] == 'r';
+		}
+		if (bIsFullBox)
+		{
+			ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
+		}
+
+		while(ar.GetNumBytesRemaining() >= 8)
+		{
+			MP4Utilities::FMP4BoxInfo bi;
+			if (!ar.ParseIntoBoxInfo(bi, BoxInfo.Offset + BoxInfo.DataOffset + ar.GetCurrentOffset()))
+			{
+				UE_LOG(LogMP4Boxes, Error, TEXT("Failed to parse `meta` box!"));
+				return;
+			}
+			TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> ChildBox = FMP4BoxFactory::Get().Create(AsWeak(), bi);
+			AddChildBox(MoveTemp(ChildBox));
+			ar.SkipBytes(bi.Data.Num());
+		}
+	}
+
+	TSharedPtr<FMP4BoxHDLR, ESPMode::ThreadSafe> FMP4BoxMETA::GetHandler()
+	{
+		ParseIfRequired();
+		return FindBoxRecursive<FMP4BoxHDLR>(MP4Utilities::MakeBoxAtom('h','d','l','r'), 0);
+	}
 
 /****************************************************************************************************************************************************/
 #if 0 // TEMPLATE

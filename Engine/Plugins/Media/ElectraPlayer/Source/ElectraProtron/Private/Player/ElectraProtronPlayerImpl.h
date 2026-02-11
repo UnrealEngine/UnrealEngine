@@ -351,6 +351,7 @@ private:
 			FString Implementation;
 			FString Vendor;
 		};
+		FTimespan Duration;
 		FDecoderProviderInfo DecoderProviderInfo;
 		TSharedPtr<MP4Boxes::FMP4BoxTRAK, ESPMode::ThreadSafe> TrackBox;
 		TSharedPtr<MP4Boxes::FMP4Track::FFragmentInfo, ESPMode::ThreadSafe> FragmentInfo;

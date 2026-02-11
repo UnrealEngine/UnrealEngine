@@ -22,6 +22,7 @@ namespace MP4Boxes
 		{
 			SttsBox = InSttsBox;
 			NumTotalSamples = SttsBox->GetNumTotalSamples();
+			ConstantSampleDuration = SttsBox->GetConstantSampleDuration();
 			Time = 0;
 			CurrentSampleNum = 0;
 			LocalPosInCurrent = 0;
@@ -102,6 +103,8 @@ namespace MP4Boxes
 
 		int64 GetCurrentTime() const
 		{ return Time; }
+		int64 GetConstantSampleDuration() const
+		{ return ConstantSampleDuration; }
 		uint32 GetCurrentDuration() const
 		{ return CurrentDuration; }
 		uint32 GetCurrentSampleNum() const
@@ -116,6 +119,7 @@ namespace MP4Boxes
 	private:
 		TSharedPtr<FMP4BoxSTTS, ESPMode::ThreadSafe> SttsBox;
 		int64 Time = 0;
+		int64 ConstantSampleDuration = 0;
 		uint32 CurrentSampleNum = 0;
 		uint32 NumTotalSamples = 0;
 		uint32 LocalPosInCurrent = 0;
@@ -379,6 +383,16 @@ namespace MP4Boxes
 		bool IsLast() const
 		{ return CurrentSampleNum + 1 >= NumTotalSamples; }
 
+		bool IsFinalChunk() const
+		{
+			if (!StscBox.IsValid())
+			{
+				return true;
+			}
+			const uint32 NumSmpInLast = StscBox->GetEntries().Num() ? StscBox->GetEntries().Last().samples_per_chunk : 0;
+			const uint32 FirstSampleNumInLastChunk = NumTotalSamples - NumSmpInLast;
+			return CurrentSampleNum >= FirstSampleNumInLastChunk;
+		}
 	private:
 		TSharedPtr<FMP4BoxSTSC, ESPMode::ThreadSafe> StscBox;
 		uint32 Current_first_chunk = 0;
@@ -401,6 +415,11 @@ namespace MP4Boxes
 			StszBox = InStszBox;
 			NumTotalSamples = StszBox->GetNumberOfSamples();
 			CurrentSampleNum = 0;
+		}
+
+		TSharedPtr<FMP4BoxSTSZ, ESPMode::ThreadSafe> GetBox() const
+		{
+			return StszBox;
 		}
 
 		void SetToSampleNumber(uint32 InSampleNum)
