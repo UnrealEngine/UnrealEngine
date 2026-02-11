@@ -94,7 +94,7 @@ namespace MeshPaintVirtualTexture
 
 	static bool UseCompressedTextureFormat()
 	{
-		return CVarMeshPaintVirtualTextureUseCompression.GetValueOnGameThread();
+		return CVarMeshPaintVirtualTextureUseCompression.GetValueOnAnyThread();
 	}
 
 	static uint32 GetTileSize()
