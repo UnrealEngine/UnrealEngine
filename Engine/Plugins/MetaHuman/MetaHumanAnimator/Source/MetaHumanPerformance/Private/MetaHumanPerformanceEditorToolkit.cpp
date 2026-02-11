@@ -241,9 +241,9 @@ void FMetaHumanPerformanceEditorToolkit::AddReferencedObjects(FReferenceCollecto
 {
 	FMetaHumanToolkitBase::AddReferencedObjects(InCollector);
 
-	if (RecordControlRig != nullptr)
+	if (RecordControlRigFace != nullptr)
 	{
-		InCollector.AddReferencedObject(RecordControlRig);
+		InCollector.AddReferencedObject(RecordControlRigFace);
 	}
 
 	if (DisplayContourData != nullptr)
@@ -1134,7 +1134,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleVisualizeObjectChanged(UObject* I
 
 void FMetaHumanPerformanceEditorToolkit::HandleControlRigClassChanged(TSubclassOf<UControlRig> InControlRigClass)
 {
-	RecordControlRig = nullptr;
+	RecordControlRigFace = nullptr;
 
 	if (InControlRigClass != nullptr)
 	{
@@ -1150,11 +1150,11 @@ void FMetaHumanPerformanceEditorToolkit::HandleControlRigClassChanged(TSubclassO
 
 			// Create the ControlRig instance to generate sequencer keys
 			// Using this separate control rig instance prevents data races to evaluate the control rig stored in the sequencer section
-			RecordControlRig = NewObject<UControlRig>(Performance, InControlRigClass);
-			if (RecordControlRig != nullptr)
+			RecordControlRigFace = NewObject<UControlRig>(Performance, InControlRigClass);
+			if (RecordControlRigFace != nullptr)
 			{
-				RecordControlRig->Initialize();
-				RecordControlRig->Evaluate_AnyThread();
+				RecordControlRigFace->Initialize();
+				RecordControlRigFace->Evaluate_AnyThread();
 			}
 
 			if (UMovieSceneControlRigParameterTrack* ControlRigTrack = MovieScene->AddTrack<UMovieSceneControlRigParameterTrack>(PerformerFaceBindingId))
@@ -1190,7 +1190,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleControlRigClassChanged(TSubclassO
 				{
 					if (AnimationData[AnimationFrameIndex].ContainsData())
 					{
-						UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(Performance, Sequence, AnimationFrameIndex + ProcessingLimitStartFrame, ControlRigSection, ReferenceTransform, GetInterpolationMode(AnimationFrameIndex + ProcessingLimitStartFrame), RecordControlRig, VisualizationObjectOffset);
+						UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(Performance, Sequence, AnimationFrameIndex + ProcessingLimitStartFrame, ControlRigSection, ReferenceTransform, GetInterpolationMode(AnimationFrameIndex + ProcessingLimitStartFrame), RecordControlRigFace, VisualizationObjectOffset);
 					}
 				}
 
@@ -1476,7 +1476,7 @@ void FMetaHumanPerformanceEditorToolkit::UpdateControlRigHeadPose()
 				{
 					if (AnimationData[AnimationFrameIndex].ContainsData())
 					{
-						UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(Performance, Sequence, AnimationFrameIndex + ProcessingLimitStartFrame, ControlRigSection, ReferenceTransform, GetInterpolationMode(AnimationFrameIndex + ProcessingLimitStartFrame), RecordControlRig, VisualizationObjectOffset);
+						UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(Performance, Sequence, AnimationFrameIndex + ProcessingLimitStartFrame, ControlRigSection, ReferenceTransform, GetInterpolationMode(AnimationFrameIndex + ProcessingLimitStartFrame), RecordControlRigFace, VisualizationObjectOffset);
 					}
 				}
 
@@ -1745,7 +1745,7 @@ void FMetaHumanPerformanceEditorToolkit::UpdateSequencerAnimationData(int32 InFr
 			if (UMovieSceneControlRigParameterSection* ControlRigSection = Cast<UMovieSceneControlRigParameterSection>(ControlRigTrack->GetAllSections()[0]))
 			{
 				ControlRigSection->Modify();
-				UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(Performance, Sequence, InFrameNumber, ControlRigSection, ReferenceTransform, GetInterpolationMode(InFrameNumber), RecordControlRig, VisualizationObjectOffset);
+				UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(Performance, Sequence, InFrameNumber, ControlRigSection, ReferenceTransform, GetInterpolationMode(InFrameNumber), RecordControlRigFace, VisualizationObjectOffset);
 			}
 		}
 	}

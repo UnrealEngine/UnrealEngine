@@ -156,8 +156,8 @@ private:
 	 */
 	FMetaHumanPerformanceControlRigViewportManager ControlRigManager;
 
-	/** The ControlRig instance to be used when recording keys in Sequencer from animation data */
-	TObjectPtr<class UControlRig> RecordControlRig;
+	/** The ControlRig instance to be used when recording keys in Sequencer from animation data on the face */
+	TObjectPtr<class UControlRig> RecordControlRigFace;
 
 	/** A delegate for dynamic Start Processing Shot button tooltip */
 	FText GetStartProcessingShotButtonTooltipText() const;
