@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetDataMap.h"
+#include "AssetRegistry/AssetRegistryStateSerialization.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
@@ -125,9 +126,24 @@ struct FAssetRegistryLoadOptions
 	FAssetRegistryLoadOptions() = default;
 	explicit FAssetRegistryLoadOptions(const FAssetRegistrySerializationOptions& Options);
 
+	/**
+	 * Optional pointer to the FStore previously created by Load, in cases where the same AssetRegistry.bin
+	 * file is being reloaded. Caution: If this Store is not identical to the one that would be loaded from disk,
+	 * chaotic crashes can occur during loading or afterwards during reading of AsssetDatas.
+	 * If non-null, this FStore will be used for all TagData lookups and the serialization of the bytes for it
+	 * on disk will be skipped.
+	 */
+	FixedTagPrivate::FWeakStorePtr Store;
+	int32 ParallelWorkers = 0;
 	bool bLoadDependencies = true;
 	bool bLoadPackageData = true;
-	int32 ParallelWorkers = 0;
+};
+
+/** Extra data about the load of an AssetRegistryState from disk that is optionally returned from Load. */
+struct FAssetRegistryLoadResults
+{
+	FAssetRegistryVersion::Type Version;
+	FixedTagPrivate::FWeakStorePtr Store;
 };
 
 struct FAssetRegistryPruneOptions
@@ -516,7 +532,7 @@ public:
 	
 	/**
 	 * Initializes a cache from an existing using a set of filters.
-	 * This is more efficient than calling InitalizeFromExisting and then PruneAssetData.
+	 * This is more efficient than calling InitializeFromExisting and then PruneAssetData.
 	 *
 	 * @param ExistingState State to use initialize from
 	 * @param RequiredPackages If set, only these packages will be maintained.
@@ -542,6 +558,9 @@ public:
 	ASSETREGISTRY_API bool Load(FArchive& Ar,
 		const FAssetRegistryLoadOptions& Options = FAssetRegistryLoadOptions(),
 		FAssetRegistryVersion::Type* OutVersion = nullptr);
+	ASSETREGISTRY_API bool Load(FArchive& Ar,
+		const FAssetRegistryLoadOptions& Options,
+		FAssetRegistryLoadResults& OutResults);
 
 	/** 
 	* Example Usage:

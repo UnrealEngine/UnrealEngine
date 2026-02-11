@@ -2353,13 +2353,23 @@ bool FAssetRegistryState::Save(FArchive& OriginalAr, const FAssetRegistrySeriali
 bool FAssetRegistryState::Load(FArchive& OriginalAr, const FAssetRegistryLoadOptions& Options,
 	FAssetRegistryVersion::Type* OutVersion)
 {
+	FAssetRegistryLoadResults Results;
+	bool bResult = Load(OriginalAr, Options, Results);
+	if (OutVersion)
+	{
+		*OutVersion = Results.Version;
+	}
+	return bResult;
+}
+
+bool FAssetRegistryState::Load(FArchive& OriginalAr, const FAssetRegistryLoadOptions& Options,
+	FAssetRegistryLoadResults& OutResults)
+{
 	LLM_SCOPE(ELLMTag::AssetRegistry);
 	FAssetRegistryHeader Header;
 	Header.SerializeHeader(OriginalAr);
-	if (OutVersion != nullptr)
-	{
-		*OutVersion = Header.Version;
-	}
+	OutResults.Version = Header.Version;
+	OutResults.Store = FixedTagPrivate::FWeakStorePtr();
 
 	FSoftObjectPathSerializationScope SerializationScope(NAME_None, NAME_None,
 		ESoftObjectPathCollectType::NonPackage, ESoftObjectPathSerializeType::AlwaysSerialize);
@@ -2376,7 +2386,8 @@ bool FAssetRegistryState::Load(FArchive& OriginalAr, const FAssetRegistryLoadOpt
 	}
 	else
 	{
-		FAssetRegistryReader Reader(OriginalAr, nullptr, Options.ParallelWorkers, Header);
+		FAssetRegistryReader Reader(OriginalAr, nullptr /* BackingFile */,
+			Options.Store, Options.ParallelWorkers, Header);
 
 		if (Reader.IsError())
 		{
@@ -2388,6 +2399,7 @@ bool FAssetRegistryState::Load(FArchive& OriginalAr, const FAssetRegistryLoadOpt
 		Load(Reader, Header, Options);
 
 		Reader.WaitForTasks();
+		OutResults.Store = FixedTagPrivate::FWeakStorePtr(Reader.GetTags());
 	}
 
 	return !OriginalAr.IsError();

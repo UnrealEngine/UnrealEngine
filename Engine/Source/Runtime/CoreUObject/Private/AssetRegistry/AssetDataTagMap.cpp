@@ -5,6 +5,7 @@
 #include "Algo/Sort.h"
 #include "AssetRegistry/AssetDataTagMapSerializationDetails.h"
 #include "AssetRegistry/AssetRegistrySerializationDetails.h"
+#include "AssetRegistry/AssetRegistryStateSerialization.h"
 #include "AutoRTFM.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
@@ -454,11 +455,25 @@ namespace FixedTagPrivate
 			return nullptr;
 		}
 
+		/**
+		 * Create a placeholder FStore that is used to trigger SkipSerialize functions on TSerializer
+		 * but is otherwise unused and is deleted before serialization returns.
+		 */
+		FStore* CreateSkipBytesStore()
+		{
+			return new FStore(Capacity);
+		}
+
 		void Unregister(FStore& Store)
 		{
-			UE::TScopeLock Lock(Mutex);
-
+			if (Store.Index == Capacity)
+			{
+				// A placeholder store used in SkipBytes calls. These are never registered or unregistered.
+				return;
+			}
 			check(Store.Index < Capacity);
+
+			UE::TScopeLock Lock(Mutex);
 			check(Data[Store.Index] == &Store);
 
 			Data[Store.Index] = nullptr;
@@ -1024,16 +1039,6 @@ namespace FixedTagPrivate
 		}
 	}
 
-	void FStore::Release() const
-	{
-		UE_AUTORTFM_ONCOMMIT(this)
-		{
-			if (RefCount.Decrement() == 0)
-			{
-				delete this;
-			}
-		};
-	}
 
 	void* FStore::AllocateMemoryForView(SIZE_T NumBytes, SIZE_T AlignmentRequired)
 	{
@@ -1046,6 +1051,12 @@ namespace FixedTagPrivate
 		return Memory;
 	}
 
+	FStore::FStore(uint32 InIndex) 
+		: Index(InIndex)
+	{
+		checkf(!AutoRTFM::IsClosed() || !AutoRTFM::IsOnCurrentTransactionStack(this), TEXT("Not allowed to construct a stack local within a transaction."));
+		RefCountObject = new FStoreRefCount(this);
+	}
 
 	FStore::~FStore()
 	{
@@ -1065,6 +1076,187 @@ namespace FixedTagPrivate
 		for (void* Ptr : ViewPointers)
 		{
 			FMemory::Free(Ptr);
+		}
+	}
+
+	FStoreRefCount::FStoreRefCount(FStore* InOwner)
+		: Owner(InOwner)
+	{
+		WeakAddRef();
+	}
+
+	void FStoreRefCount::StrongRelease()
+	{
+		UE_AUTORTFM_ONCOMMIT(this)
+		{
+			if (StrongRefCount.fetch_add(-1, std::memory_order_acq_rel) == 1)
+			{
+				delete Owner;
+				Owner = nullptr;
+				// The call to WeakRelease might delete this; do not access this after this call to WeakRelease.
+				// Note that it will not delete this if external code still holds a weak pointer.
+				WeakRelease();
+			}
+		};
+	}
+
+	void FStoreRefCount::WeakAddRef()
+	{
+		UE_AUTORTFM_OPEN
+		{
+			WeakRefCount.fetch_add(1, std::memory_order_relaxed);
+		};
+
+		UE_AUTORTFM_ONABORT(this)
+		{
+			WeakRefCount.fetch_add(-1, std::memory_order_relaxed);
+		};
+	}
+
+	void FStoreRefCount::WeakRelease()
+	{
+		UE_AUTORTFM_ONCOMMIT(this)
+		{
+			if (WeakRefCount.fetch_add(-1, std::memory_order_acq_rel) == 1)
+			{
+				delete this;
+			}
+		};
+	}
+
+	TRefCountPtr<const FStore> FStoreRefCount::Pin()
+	{
+		bool bSucceeded = false;
+
+		// This call to UE_AUTORTFM_OPEN is matched by a second UE_AUTORTFM_OPEN before we leave the function
+		// that undoes the memory change, so we do not need a matching UE_AUTORTFM_ONABORT.
+		UE_AUTORTFM_OPEN 
+		{
+			// See SharedPointerInternals::TReferenceControllerBase<Mode>::ConditionallyAddSharedReference
+			// for commenting about the std::atomic implementation details of this loop.
+			int32 OriginalCount = StrongRefCount.load(std::memory_order_relaxed);
+			for (;;)
+			{
+				if (OriginalCount == 0)
+				{
+					// Never add a shared reference if the pointer has already expired
+					break;
+				}
+				if (StrongRefCount.compare_exchange_weak(OriginalCount, OriginalCount + 1, std::memory_order_relaxed))
+				{
+					bSucceeded = true;
+					break;
+				}
+			}
+		};
+
+		if (bSucceeded)
+		{
+			// Now that we have a ref count, we can safely access the object. Create a TRefCountPtr based on it,
+			// which increments the refcount again, and then drop the refcount we added; we only needed it to
+			// be able to thread-safely access our Owner pointer.
+			TRefCountPtr<const FStore> Result(Owner);
+
+			UE_AUTORTFM_OPEN
+			{
+				StrongRefCount.fetch_add(-1, std::memory_order_relaxed);
+			};
+			return Result;
+		}
+		else
+		{
+			return TRefCountPtr<const FStore>();
+		}
+	}
+
+	FWeakStorePtr::FWeakStorePtr(const TRefCountPtr<const FStore>& Store)
+	{
+		if (Store)
+		{
+			RefCountObject = Store->RefCountObject;
+			RefCountObject->WeakAddRef();
+		}
+	}
+
+	FWeakStorePtr::FWeakStorePtr(const FWeakStorePtr& Other)
+	{
+		if (Other.RefCountObject)
+		{
+			RefCountObject = Other.RefCountObject;
+			RefCountObject->WeakAddRef();
+		}
+	}
+
+	FWeakStorePtr::FWeakStorePtr(FWeakStorePtr&& Other)
+	{
+		if (Other.RefCountObject)
+		{
+			RefCountObject = Other.RefCountObject;
+			Other.RefCountObject = nullptr;
+		}
+	}
+
+	FWeakStorePtr& FWeakStorePtr::operator=(const FWeakStorePtr& Other)
+	{
+		if (&Other == this)
+		{
+			return *this;
+		}
+		FStoreRefCount* OldObject = RefCountObject;
+		RefCountObject = Other.RefCountObject;
+		if (RefCountObject)
+		{
+			RefCountObject->WeakAddRef();
+		}
+		if (OldObject)
+		{
+			OldObject->WeakRelease();
+		}
+		return *this;
+	}
+
+	FWeakStorePtr& FWeakStorePtr::operator=(FWeakStorePtr&& Other)
+	{
+		if (&Other == this)
+		{
+			return *this;
+		}
+		FStoreRefCount* OldObject = RefCountObject;
+		RefCountObject = Other.RefCountObject;
+		if (RefCountObject)
+		{
+			Other.RefCountObject = nullptr;
+		}
+		if (OldObject)
+		{
+			OldObject->WeakRelease();
+		}
+		return *this;
+	}
+
+	FWeakStorePtr::~FWeakStorePtr()
+	{
+		if (RefCountObject)
+		{
+			RefCountObject->WeakRelease();
+		}
+	}
+
+	TRefCountPtr<const FStore> FWeakStorePtr::Pin() const
+	{
+		if (RefCountObject)
+		{
+			TRefCountPtr<const FStore> StrongPtr = RefCountObject->Pin();
+			if (!StrongPtr)
+			{
+				RefCountObject->WeakRelease();
+				RefCountObject = nullptr;
+			}
+			return StrongPtr;
+		}
+		else
+		{
+			return TRefCountPtr<const FStore>();
 		}
 	}
 
@@ -1106,7 +1298,13 @@ namespace FixedTagPrivate
 			Ar << Item;
 			return Item;
 		}
-		
+
+		template<class T>
+		void SkipItem()
+		{
+			(void) LoadItem<T>();
+		}
+
 		void SaveItem(FDisplayNameEntryId NameId)
 		{
 			SaveItem(MakeNumberedName(NameId));
@@ -1116,7 +1314,12 @@ namespace FixedTagPrivate
 		{
 			return FDisplayNameEntryId(LoadItem<FName>());
 		}
-		
+
+		template<> void SkipItem<FDisplayNameEntryId>()
+		{
+			SkipItem<FName>();
+		}
+
 		void SaveItem(FNumberlessExportPath Path)
 		{
 			SaveItem(MakeNumberedPath(Path));
@@ -1140,7 +1343,12 @@ namespace FixedTagPrivate
 		{
 			return MakeNumberlessPath(LoadItem<FAssetRegistryExportPath>());
 		}
-		
+
+		template<> void SkipItem<FNumberlessExportPath>()
+		{
+			SkipItem<FAssetRegistryExportPath>();
+		}
+
 		void SaveItem(FValueId Value)
 		{
 			SaveItem(Value.ToInt());
@@ -1195,7 +1403,21 @@ namespace FixedTagPrivate
 				return FMarshalledText(ComplexString);
 			}
 		}
-		
+
+		template<> void SkipItem<FMarshalledText>()
+		{
+			if constexpr (Version >= FAssetRegistryVersion::MarshalledTextAsUTF8String)
+			{
+				FUtf8String ComplexString;
+				Ar << ComplexString;
+			}
+			else
+			{
+				FString ComplexString;
+				Ar << ComplexString;
+			}
+		}
+
 		template<typename T>
 		void SaveViewData(TArrayView<T> Items)
 		{
@@ -1227,6 +1449,20 @@ namespace FixedTagPrivate
 				}
 			}
 		}
+		template <typename T>
+		void SkipViewData(TArrayView<T> Items)
+		{
+			// If this function is too slow, we can change the FStore serialized format to include byte lengths for
+			// each view.
+			if (!Ar.IsError())
+			{
+				int32 NumItems = Items.Num();
+				for (int32 Index = 0; Index < NumItems; ++Index)
+				{
+					SkipItem<T>();
+				}
+			}
+		}
 
 		template<typename T>
 		void BulkSerialize(TArrayView<T> View)
@@ -1239,6 +1475,9 @@ namespace FixedTagPrivate
 		void LoadViewData(TArrayView<ANSICHAR> View) { BulkSerialize(View); }
 		void LoadViewData(TArrayView<WIDECHAR> View) { BulkSerialize(View); }
 		static_assert(PLATFORM_LITTLE_ENDIAN, "Byte-swapping WIDECHAR on load needed to load on big-endian platforms");
+		void SkipViewData(TArrayView<WIDECHAR> View) { Ar.Seek(Ar.Tell() + GetBytes(View)); }
+		void SkipViewData(TArrayView<ANSICHAR> View) { Ar.Seek(Ar.Tell() + GetBytes(View)); }
+		void SkipViewData(TArrayView<uint32> View) { Ar.Seek(Ar.Tell() + GetBytes(View)); };
 
 		template<class T>
 		inline void LoadViewFromMemoryWithoutAttemptingToMap(FStore& Store, TArrayView<T>& View)
@@ -1440,6 +1679,29 @@ namespace FixedTagPrivate
 			}
 		}
 
+		void SkipBytes()
+		{
+			TRefCountPtr<FStore> PlaceholderStore = GStores.CreateSkipBytesStore();
+			if (TOptional<ELoadOrder> Order = LoadHeader(/* Out */ *PlaceholderStore))
+			{
+				// Load view data
+				checkf(Order.GetValue() == ELoadOrder::TextFirst, TEXT("SkipBytes of old versions is not supported."));
+				uint32 TextDataBytes = LoadItem<uint32>();
+
+				VisitViews<EOrder::TextFirst>(*PlaceholderStore, [&](auto& View)
+					{
+						AlignPosInArchive();
+						SkipViewData(View);
+					});
+
+				if (LoadItem<uint32>() != EndMagic)
+				{
+					UE_LOG(LogAssetDataTags, Warning, TEXT("Bad end magic, archive '%s' is corrupt"), *Ar.GetArchiveName());
+					Ar.SetError();
+				}
+			}
+		}
+
 		TArray<uint8> ReadTextData()
 		{
 			uint32 TextDataBytes = LoadItem<uint32>();
@@ -1510,6 +1772,17 @@ namespace FixedTagPrivate
 		}
 
 		return TRefCountPtr<const FStore>(Store);
+	}
+
+	void SkipBytesStore(FArchive& Ar, FAssetRegistryVersion::Type Version /*= FAssetRegistryVersion::LatestVersion*/)
+	{
+		if (Ar.IsError())
+		{
+			return;
+		}
+
+		// We only support SkipBytes for the latest version.
+		TSerializer<FAssetRegistryVersion::LatestVersion>(Ar).SkipBytes();
 	}
 
 	FAsyncStoreLoader::FAsyncStoreLoader()

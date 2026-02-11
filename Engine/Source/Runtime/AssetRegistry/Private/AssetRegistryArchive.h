@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetDataTagMapSerializationDetails.h"
 #include "AssetRegistry/AssetRegistrySerializationDetails.h"
+#include "AssetRegistry/AssetRegistryStateSerialization.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "UObject/NameBatchSerialization.h"
 
@@ -25,8 +26,10 @@ class FAssetRegistryReader : public FArchiveProxy
 public:
 	/// @param InBackingFile shared pointer to a class that allows mapping the underlying file into memory
 	/// @param NumWorkers > 0 for parallel loading
-	FAssetRegistryReader(FArchive& Inner, TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile, int32 NumWorkers, FAssetRegistryHeader Header);
+	FAssetRegistryReader(FArchive& Inner, TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile,
+		const FixedTagPrivate::FWeakStorePtr& PreviousLoadedStore, int32 NumWorkers, FAssetRegistryHeader Header);
 	~FAssetRegistryReader();
+	const TRefCountPtr<const FixedTagPrivate::FStore>& GetTags() const;
 
 	virtual FArchive& operator<<(FName& Value) override;
 

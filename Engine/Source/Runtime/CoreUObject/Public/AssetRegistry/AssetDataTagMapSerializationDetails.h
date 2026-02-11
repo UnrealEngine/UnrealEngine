@@ -4,11 +4,15 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetDataTagMap.h"
-#include "AssetRegistrySerializationDetails.h"
+#include "AssetRegistry/AssetRegistrySerializationDetails.h"
 #include "Async/Async.h"
 #include "AutoRTFM.h"
 #include "HAL/ThreadSafeCounter.h"
+#include "Misc/CoreMiscDefines.h"
 
+namespace FixedTagPrivate { class FStoreManager; }
+namespace FixedTagPrivate { class FWeakStorePtr; }
+namespace FixedTagPrivate { struct FStore; }
 struct FAssetRegistrySerializationOptions;
 
 namespace FixedTagPrivate
@@ -44,6 +48,51 @@ namespace FixedTagPrivate
 		FUtf8String String;
 	};
 
+	/**
+	 * A separate allocation used by FStore that stores the normal (aka strong) refcount alongside the weak refcount,
+	 * similar to the object used in TSharedPtr. When the strong refcount goes to zero, the FStore is deleted, but
+	 * this FStoreRefCount lives on to provide notification to any weak pointers, until all weak pointers
+	 * are dropped as well and this FStoreRefCount is deleted.
+	 * 
+	 * We use this custom implementation of WeakPointers rather than the general TSharedPtr/TWeakPtr solution for two
+	 * reasons:
+	 *    1. Independent AddRef+Release: We have references to FStores that require refcounting that come from
+	 *       16-bit FAssetDataTagMapSharedView.StoreIndex that we convert to a pointer via lookup in GStores. We need
+	 *       to be able to call AddRef and Release during constructor/destructor without having to hold a 64-bit
+	 *       TSharedPtr, to save memory on the hundreds of thousands of FAssetDataTagMapSharedView.
+	 *    2. Implementation hiding: We want to make FWeakStorePtr a public type to an implementation-hidden forward
+	 *       declare of FStore, and TWeakPtr<FStore> would require a public define of FStore.
+	 */
+	struct FStoreRefCount
+	{
+	public:
+		UE_NONCOPYABLE(FStoreRefCount);
+		FStoreRefCount(FStore* InOwner);
+
+		void StrongAddRef()
+		{
+			UE_AUTORTFM_OPEN
+			{
+				StrongRefCount.fetch_add(1, std::memory_order_relaxed);
+			};
+
+			UE_AUTORTFM_ONABORT(this)
+			{
+				StrongRefCount.fetch_add(-1, std::memory_order_relaxed);
+			};
+		}
+
+		COREUOBJECT_API void StrongRelease();
+		void WeakAddRef();
+		void WeakRelease();
+		TRefCountPtr<const FStore> Pin();
+
+	private:
+		std::atomic<int> StrongRefCount{ 0 };
+		std::atomic<int> WeakRefCount{ 0 };
+		FStore* Owner = nullptr;
+	};
+
 	/// Stores a fixed set of values and all the key-values maps used for lookup
 	struct FStore
 	{
@@ -76,33 +125,26 @@ namespace FixedTagPrivate
 
 		void AddRef() const
 		{
-			UE_AUTORTFM_OPEN
-			{
-				RefCount.Increment();
-			};
-
-			UE_AUTORTFM_ONABORT(this)
-			{
-				RefCount.Decrement();
-			};
+			RefCountObject->StrongAddRef();
 		}
 
-		COREUOBJECT_API void Release() const;
+		void Release() const
+		{
+			RefCountObject->StrongRelease();
+		}
 		
 		const ANSICHAR* GetAnsiString(uint32 Idx) const { return &AnsiStrings[AnsiStringOffsets[Idx]]; }
 		const WIDECHAR* GetWideString(uint32 Idx) const { return &WideStrings[WideStringOffsets[Idx]]; }
 
 	private:
-		friend class FStoreManager;
+		friend FStoreManager;
+		friend FStoreRefCount;
+		friend FWeakStorePtr;
 
-		explicit FStore(uint32 InIndex) : Index(InIndex)
-		{
-			checkf(!AutoRTFM::IsClosed() || !AutoRTFM::IsOnCurrentTransactionStack(this), TEXT("Not allowed to construct a stack local within a transaction."));
-		}
-
+		COREUOBJECT_API explicit FStore(uint32 InIndex);
 		~FStore();
 
-		mutable FThreadSafeCounter RefCount;
+		FStoreRefCount* RefCountObject = nullptr;
 
 		/** Guards access to the View pointers. No need for an R/O as we're only accessing the set when we're about to modify it. */
 		FCriticalSection ViewPointersCS;
@@ -271,6 +313,8 @@ namespace FixedTagPrivate
 
 	COREUOBJECT_API void SaveStore(const FStoreData& Store, FArchive& Ar);
 	COREUOBJECT_API TRefCountPtr<const FStore> LoadStore(FArchive& Ar, FAssetRegistryVersion::Type Version = FAssetRegistryVersion::LatestVersion, TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile = nullptr);
+	/** Advance the offset of Ar to skip over the bytes for an FStore that starts at its current offset. */
+	COREUOBJECT_API void SkipBytesStore(FArchive& Ar, FAssetRegistryVersion::Type Version = FAssetRegistryVersion::LatestVersion);
 
 	/// Loads tag store with async creation of expensive tag values
 	///

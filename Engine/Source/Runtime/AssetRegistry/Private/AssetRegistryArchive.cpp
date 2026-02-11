@@ -268,7 +268,10 @@ void FAssetRegistryWriter::SerializeTagsAndBundles(const FAssetData& Out)
 
 #endif
 
-FAssetRegistryReader::FAssetRegistryReader(FArchive& Inner, TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile, int32 NumWorkers, FAssetRegistryHeader Header)
+FAssetRegistryReader::FAssetRegistryReader(FArchive& Inner,
+	TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> InBackingFile,
+	const FixedTagPrivate::FWeakStorePtr& PreviousLoadedStore,
+	int32 NumWorkers, FAssetRegistryHeader Header)
 	: FArchiveProxy(Inner)
 {
 	check(IsLoading());
@@ -284,7 +287,8 @@ FAssetRegistryReader::FAssetRegistryReader(FArchive& Inner, TSharedPtr<UE::Asset
 	}
 	else
 	{
-		if (NumWorkers > 0)
+		TRefCountPtr<const FixedTagPrivate::FStore> PreviousStore = PreviousLoadedStore.Pin();
+		if (NumWorkers > 0 && !PreviousStore) // Multithreaded loading does not yet support PreviousStore
 		{
 			ENameBatchLoadingFlags LoadingFlags = ENameBatchLoadingFlags::None;
 #if ASSET_REGISTRY_LOAD_NAMES_IN_ORDER
@@ -302,7 +306,15 @@ FAssetRegistryReader::FAssetRegistryReader(FArchive& Inner, TSharedPtr<UE::Asset
 		else
 		{
 			Names = LoadNameBatch(Inner, ENameBatchLoadingFlags::RespectOrder);
-			Tags = FixedTagPrivate::LoadStore(*this, Header.Version, InBackingFile);
+			if (PreviousStore)
+			{
+				Tags = MoveTemp(PreviousStore);
+				FixedTagPrivate::SkipBytesStore(*this, Header.Version);
+			}
+			else
+			{
+				Tags = FixedTagPrivate::LoadStore(*this, Header.Version, InBackingFile);
+			}
 		}
 	}
 }
@@ -310,6 +322,11 @@ FAssetRegistryReader::FAssetRegistryReader(FArchive& Inner, TSharedPtr<UE::Asset
 FAssetRegistryReader::~FAssetRegistryReader()
 {
 	WaitForTasks();
+}
+
+const TRefCountPtr<const FixedTagPrivate::FStore>& FAssetRegistryReader::GetTags() const
+{
+	return Tags;
 }
 
 void FAssetRegistryReader::WaitForTasks()
@@ -438,7 +455,7 @@ bool FAssetRegistryTagSerializationTest::RunTest(const FString& Parameters)
 	{
 		FMemoryReader DataReader(Data);
 		FAssetRegistryHeader Header;
-		FAssetRegistryReader RegistryReader(DataReader, nullptr, 0, Header);
+		FAssetRegistryReader RegistryReader(DataReader, nullptr, FixedTagPrivate::FWeakStorePtr(), 0, Header);
 		RegistryReader.WaitForTasks();
 
 		for (FAssetDataTagMapSharedView& FixedMap : FixedMaps)
@@ -453,7 +470,7 @@ bool FAssetRegistryTagSerializationTest::RunTest(const FString& Parameters)
 	{
 		FMemoryReader DataReader(Data);
 		FAssetRegistryHeader Header;
-		FAssetRegistryReader RegistryReader(DataReader, nullptr, 0, Header);
+		FAssetRegistryReader RegistryReader(DataReader, nullptr, FixedTagPrivate::FWeakStorePtr(), 0, Header);
 		RegistryReader.WaitForTasks();
 
 		for (const FAssetDataTagMapSharedView& FixedMap1 : FixedMaps)

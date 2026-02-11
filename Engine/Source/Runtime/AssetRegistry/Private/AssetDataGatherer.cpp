@@ -3,9 +3,9 @@
 #include "AssetDataGatherer.h"
 #include "AssetDataGathererPrivate.h"
 #include "AssetRegistry.h"
-#include "AssetRegistryImpl.h"
 #include "AssetRegistry/AssetDataTagMapSerializationDetails.h"
 #include "AssetRegistry/AssetRegistryTelemetry.h"
+#include "AssetRegistryImpl.h"
 
 #include "Algo/AnyOf.h"
 #include "Algo/Find.h"
@@ -5439,7 +5439,9 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames)
 			Header.Version = VersionToRead;
 			Header.bFilterEditorOnlyData = false;
 
-			FAssetRegistryReader RegistryReader(FilemappedReader, UE::AssetDataGather::Private::bMemoryMappedCacheFiles ? BackingFile : nullptr, NumAsyncWorkers, Header);
+			FAssetRegistryReader RegistryReader(FilemappedReader,
+				UE::AssetDataGather::Private::bMemoryMappedCacheFiles ? BackingFile : nullptr,
+				FixedTagPrivate::FWeakStorePtr(), NumAsyncWorkers, Header);
 			return RegistryReader.IsError() ? FCachePayload() : SerializeCacheLoad(RegistryReader);
 		};
 
