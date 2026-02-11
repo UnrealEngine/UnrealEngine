@@ -27,7 +27,7 @@ namespace uba
 			return  ((c & 0x000000FF) << 16) | (c & 0x0000FF00) | ((c & 0x00FF0000) >> 16);
 		}
 
-		struct PaintContextD2D : public PaintContext
+		struct PaintContextD2D final : public PaintContext
 		{
 			PaintContextD2D(VisualizerBackendD2D& o, ID2D1RenderTarget& rt, SIZE cs)
 			:	owner(o)

@@ -10,12 +10,12 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	class VisualizerBackendGDI : public VisualizerBackend
+	class VisualizerBackendGDI final : public VisualizerBackend
 	{
 	public:
 		static constexpr int BitmapCacheHeight = 1024*1024;
 
-		struct PaintContextGDI : public PaintContext
+		struct PaintContextGDI final : public PaintContext
 		{
 			virtual SIZE GetClientSize() override { return clientSize; }
 			virtual void SetTextColor(COLORREF color) override { ::SetTextColor(hdc, color); }
