@@ -68,9 +68,6 @@ private:
 	/** Callback for getting the text of the notification overlay. */
 	FText HandleNotificationText() const;
 
-	/** Callback for getting the text of the view settings overlay. */
-	FText HandleViewSettingsText() const;
-
 private:
 
 	/** Pointer to the media player that is being viewed. */

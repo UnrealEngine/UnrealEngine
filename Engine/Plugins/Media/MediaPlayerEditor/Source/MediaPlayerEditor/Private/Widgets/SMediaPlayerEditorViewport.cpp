@@ -135,19 +135,6 @@ void SMediaPlayerEditorViewport::Construct(const FArguments& InArgs, UMediaPlaye
 									.Text(this, &SMediaPlayerEditorViewport::HandleMediaPlayerStateText)
 									.ToolTipText(LOCTEXT("OverlayPlayerStateTooltip", "The media player's current state"))
 							]
-
-						+ SHorizontalBox::Slot()
-							.HAlign(HAlign_Right)
-							.VAlign(VAlign_Bottom)
-							[
-								// view settings
-								SNew(STextBlock)
-									.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-									.Font(OverlayFont)
-									.ShadowOffset(FVector2D(1.f, 1.f))
-									.Text(this, &SMediaPlayerEditorViewport::HandleViewSettingsText)
-									.ToolTipText(LOCTEXT("OverlayViewSettingsTooltip", "The current view settings"))
-							]
 					]
 			]
 
@@ -358,29 +345,6 @@ FText SMediaPlayerEditorViewport::HandleNotificationText() const
 	}
 
 	return FText::GetEmpty();
-}
-
-
-FText SMediaPlayerEditorViewport::HandleViewSettingsText() const
-{
-	FVector Euler = MediaPlayer->GetViewRotation().Euler();
-
-	FNumberFormattingOptions NumberFormat;
-	{
-		NumberFormat.MaximumFractionalDigits = 0;
-		NumberFormat.MinimumIntegralDigits = 3;
-	}
-
-	FFormatNamedArguments Args;
-	{
-		Args.Add(TEXT("P"), FText::AsNumber(Euler.Y, &NumberFormat));
-		Args.Add(TEXT("Y"), FText::AsNumber(Euler.Z, &NumberFormat));
-		Args.Add(TEXT("R"), FText::AsNumber(Euler.X, &NumberFormat));
-		Args.Add(TEXT("H"), FText::AsNumber(MediaPlayer->GetHorizontalFieldOfView(), &NumberFormat));
-		Args.Add(TEXT("V"), FText::AsNumber(MediaPlayer->GetVerticalFieldOfView(), &NumberFormat));
-	}
-
-	return FText::Format(LOCTEXT("ViewSettingsFormat", "R {P} {Y} {R} | FOV {H} {V}"), Args);
 }
 
 

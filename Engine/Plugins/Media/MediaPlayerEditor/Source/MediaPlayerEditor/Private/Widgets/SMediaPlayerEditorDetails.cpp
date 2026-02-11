@@ -30,6 +30,21 @@ void SMediaPlayerEditorDetails::Construct(const FArguments& InArgs, UMediaPlayer
 	}
 
 	TSharedPtr<IDetailsView> DetailsView = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor").CreateDetailView(DetailsViewArgs);
+
+	DetailsView->SetIsPropertyVisibleDelegate(
+		FIsPropertyVisible::CreateLambda(
+			[](const FPropertyAndParent& InPropertyAndParent) -> bool
+			{
+				static const FLazyName HorizontalFieldOfViewName = "HorizontalFieldOfView";
+				static const FLazyName VerticalFieldOfViewName = "VerticalFieldOfView";
+				static const FLazyName ViewRotationName = "ViewRotation";
+
+				return (InPropertyAndParent.Property.GetFName() != HorizontalFieldOfViewName
+					&& InPropertyAndParent.Property.GetFName() != VerticalFieldOfViewName
+					&& InPropertyAndParent.Property.GetFName() != ViewRotationName);
+			}
+		));
+
 	DetailsView->SetObject(MediaPlayer);
 
 	ChildSlot
