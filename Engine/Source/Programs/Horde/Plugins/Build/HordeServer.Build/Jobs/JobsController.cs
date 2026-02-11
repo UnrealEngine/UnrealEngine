@@ -142,31 +142,54 @@ namespace HordeServer.Jobs
 
 			// Check the preflight change is valid
 			ShelfInfo? shelfInfo = null;
+
 			if (create.PreflightCommitId != null)
 			{
-				int preflightChange = create.PreflightCommitId.GetPerforceChange();
-
-				(CheckShelfResult result, shelfInfo) = await _perforce.CheckShelfAsync(streamConfig, preflightChange, HttpContext.RequestAborted);
-				switch (result)
+				int? preflightChange = create.PreflightCommitId.TryGetPerforceChange();
+				if (preflightChange != null)
 				{
-					case CheckShelfResult.Ok:
-						break;
-					case CheckShelfResult.NoChange:
-						return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} does not exist", preflightChange);
-					case CheckShelfResult.NoShelvedFiles:
-						return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} does not contain any shelved files", preflightChange);
-					case CheckShelfResult.WrongStream:
-						return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} does not contain files in {Stream}", preflightChange, streamConfig.Name);
-					case CheckShelfResult.MixedStream:
-						return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} contains files from multiple streams", preflightChange);
-					default:
-						return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} cannot be preflighted ({Result})", preflightChange, result);
+					// P4 path: full shelf validation
+					(CheckShelfResult result, shelfInfo) = await _perforce.CheckShelfAsync(streamConfig, preflightChange.Value, HttpContext.RequestAborted);
+					switch (result)
+					{
+						case CheckShelfResult.Ok:
+							break;
+						case CheckShelfResult.NoChange:
+							return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} does not exist", preflightChange);
+						case CheckShelfResult.NoShelvedFiles:
+							return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} does not contain any shelved files", preflightChange);
+						case CheckShelfResult.WrongStream:
+							return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} does not contain files in {Stream}", preflightChange, streamConfig.Name);
+						case CheckShelfResult.MixedStream:
+							return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} contains files from multiple streams", preflightChange);
+						default:
+							return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "CL {Change} cannot be preflighted ({Result})", preflightChange, result);
+					}
+
+					if (shelfInfo!.Tags != null)
+					{
+						string tagList = String.Join(";", shelfInfo.Tags.Select(x => x.ToString()));
+						environment.Add("UE_HORDE_PREFLIGHT_TAGS", tagList);
+					}
 				}
-
-				if (shelfInfo!.Tags != null)
+				else
 				{
-					string tagList = String.Join(";", shelfInfo.Tags.Select(x => x.ToString()));
-					environment.Add("UE_HORDE_PREFLIGHT_TAGS", tagList);
+					// Hash-based VCS path: get commit info
+					ICommitCollection commitCollection = _commitService.GetCollection(streamConfig);
+					try
+					{
+						ICommit preflightCommit = await commitCollection.GetAsync(create.PreflightCommitId, cancellationToken);
+						shelfInfo = new ShelfInfo(preflightCommit.Description, new List<CommitTag>());
+					}
+					catch (CommitCollectionException)
+					{
+						return BadRequest(KnownLogEvents.Horde_InvalidPreflight, "Commit {CommitId} does not exist", create.PreflightCommitId);
+					}
+					catch (Exception ex)
+					{
+						_logger.LogError(ex, "Failed to look up preflight commit {CommitId}", create.PreflightCommitId);
+						return StatusCode(502, $"Failed to look up preflight commit: {ex.Message}");
+					}
 				}
 			}
 
@@ -208,12 +231,12 @@ namespace HordeServer.Jobs
 			else if (create.UpdateIssues.HasValue)
 			{
 				updateIssues = create.UpdateIssues.Value;
-			}			
+			}
 
 			// Create options for the new job
 			CreateJobOptions options = new CreateJobOptions(templateRefConfig);
 			options.PreflightCommitId = create.PreflightCommitId;
-			options.PreflightDescription = shelfInfo?.Description;			
+			options.PreflightDescription = shelfInfo?.Description;
 			options.Priority = priority;
 			options.AutoSubmit = create.AutoSubmit;
 			options.UpdateIssues = updateIssues;

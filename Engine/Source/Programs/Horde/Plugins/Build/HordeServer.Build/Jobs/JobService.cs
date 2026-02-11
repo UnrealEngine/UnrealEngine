@@ -179,7 +179,7 @@ namespace HordeServer.Jobs
 			span.SetAttribute("Name", name);
 			span.SetAttribute("Change", commitId.ToString());
 			span.SetAttribute("CodeChange", codeCommitId?.ToString());
-			span.SetAttribute("PreflightChange", options.PreflightCommitId?.GetPerforceChange());
+			span.SetAttribute("PreflightChange", options.PreflightCommitId?.ToString());
 			span.SetAttribute("StartedByUserId", options.StartedByUserId.ToString());
 			span.SetAttribute("Priority", options.Priority.ToString());
 			span.SetAttribute("ShowUgsBadges", options.ShowUgsBadges);
@@ -844,9 +844,12 @@ namespace HordeServer.Jobs
 		{
 			try
 			{
-				if (job.PreflightCommitId != null)
+				// Only check P4 shelves for numeric preflight commit IDs (P4 changelists)
+				// Hash-based preflights use commit IDs and don't have shelves to check
+				int? preflightChange = job.PreflightCommitId?.TryGetPerforceChange();
+				if (preflightChange != null)
 				{
-					(CheckShelfResult result, _) = await _perforceService.CheckShelfAsync(streamConfig, job.PreflightCommitId.GetPerforceChange(), cancellationToken);
+					(CheckShelfResult result, _) = await _perforceService.CheckShelfAsync(streamConfig, preflightChange.Value, cancellationToken);
 					if (result != CheckShelfResult.Ok)
 					{
 						_logger.LogWarning("Job {JobId} is no longer valid - check shelf returned {Result}", job.Id, result);
@@ -1028,12 +1031,17 @@ namespace HordeServer.Jobs
 							}
 							else if (job.StartedByUserId.HasValue && outcome == JobStepOutcome.Success && job.AbortedByUserId == null)
 							{
-								IUserSettings settings = await _userCollection.GetSettingsAsync(job.StartedByUserId.Value, cancellationToken);
-								if (settings.AlwaysTagPreflightCL)
+								// Only tag P4 changelists (numeric preflight commit IDs), not hash-based revisions
+								int? p4Change = job.PreflightCommitId?.TryGetPerforceChange();
+								if (p4Change != null)
 								{
-									_logger.LogInformation("Updating description for {PreflightChange} for {UserId} user settings", job.PreflightCommitId, job.StartedByUserId.Value);
-									_jobs.JobAudit(job.Id, "Updating description for {PreflightChange} for {UserId} user settings", job.PreflightCommitId, job.StartedByUserId.Value);
-									await _perforceService.UpdateChangelistDescriptionAsync(streamConfig.ClusterName, job.PreflightCommitId.GetPerforceChange(), x => x.TrimEnd() + $"\n#preflight {job.Id}", cancellationToken);
+									IUserSettings settings = await _userCollection.GetSettingsAsync(job.StartedByUserId.Value, cancellationToken);
+									if (settings.AlwaysTagPreflightCL)
+									{
+										_logger.LogInformation("Updating description for {PreflightChange} for {UserId} user settings", job.PreflightCommitId, job.StartedByUserId.Value);
+										_jobs.JobAudit(job.Id, "Updating description for {PreflightChange} for {UserId} user settings", job.PreflightCommitId, job.StartedByUserId.Value);
+										await _perforceService.UpdateChangelistDescriptionAsync(streamConfig.ClusterName, p4Change.Value, x => x.TrimEnd() + $"\n#preflight {job.Id}", cancellationToken);
+									}
 								}
 							}
 						}
@@ -1142,6 +1150,13 @@ namespace HordeServer.Jobs
 		{
 			if (job.PreflightCommitId == null)
 			{
+				return job;
+			}
+
+			// Auto-submit is only supported for P4 preflights (numeric commit IDs), not hash-based preflights
+			if (job.PreflightCommitId.TryGetPerforceChange() == null)
+			{
+				_logger.LogInformation("Skipping auto-submit for job {JobId} - preflight commit {CommitId} is not a P4 changelist", job.Id, job.PreflightCommitId);
 				return job;
 			}
 

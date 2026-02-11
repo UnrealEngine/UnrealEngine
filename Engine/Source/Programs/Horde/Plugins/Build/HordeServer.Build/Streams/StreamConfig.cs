@@ -119,6 +119,22 @@ namespace HordeServer.Streams
 		public StreamId Id { get; set; }
 
 		/// <summary>
+		/// Version control service for stream commits
+		/// </summary>
+		public string VCS { get; set; } = "Perforce";
+
+		/// <summary>
+		/// Repository name for version control systems that support multiple repositories
+		/// </summary>
+		public string? RepositoryName { get; set; }
+
+		/// <summary>
+		/// Default branch name for version control systems that use branches (e.g., "main").
+		/// If not set, defaults to "main".
+		/// </summary>
+		public string? DefaultBranchName { get; set; }
+
+		/// <summary>
 		/// Direct include path for the stream config. For backwards compatibility with old config files when including from a ProjectConfig object.
 		/// </summary>
 		[ConfigInclude, ConfigRelativePath]

@@ -76,21 +76,21 @@ namespace JobDriver.Execution
 			}
 
 			// Set any non-materializer specific environment variables for jobs
-			_envVars["IsBuildMachine"] = "1";
-			_envVars["uebp_LOCAL_ROOT"] = GetUnrealRootDirectoryFromWorkspace(_workspace.SyncDir).FullName;
-			_envVars["uebp_BuildRoot_P4"] = Batch.StreamName;
-			_envVars["uebp_BuildRoot_Escaped"] = Batch.StreamName.Replace('/', '+');
-			_envVars["uebp_CL"] = Batch.Change.ToString();
-			_envVars["uebp_CodeCL"] = Batch.CodeChange.ToString();
+			EnvVars["IsBuildMachine"] = "1";
+			EnvVars["uebp_LOCAL_ROOT"] = GetUnrealRootDirectoryFromWorkspace(_workspace.SyncDir).FullName;
+			EnvVars["uebp_BuildRoot_P4"] = Batch.StreamName;
+			EnvVars["uebp_BuildRoot_Escaped"] = Batch.StreamName.Replace('/', '+');
+			EnvVars["uebp_CL"] = Batch.Change.ToString();
+			EnvVars["uebp_CodeCL"] = Batch.CodeChange.ToString();
 
 			foreach ((string key, string value) in _workspace.EnvironmentVariables)
 			{
-				_envVars[key] = value;
+				EnvVars[key] = value;
 			}
 
 			if (_autoSdkWorkspace != null)
 			{
-				_envVars["UE_SDKS_ROOT"] = _autoSdkWorkspace.SyncDir.FullName;
+				EnvVars["UE_SDKS_ROOT"] = _autoSdkWorkspace.SyncDir.FullName;
 			}
 		}
 

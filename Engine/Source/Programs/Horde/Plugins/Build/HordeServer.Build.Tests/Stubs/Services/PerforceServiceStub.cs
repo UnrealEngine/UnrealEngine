@@ -13,8 +13,10 @@ using EpicGames.Perforce;
 
 namespace HordeServer.Tests.Stubs.Services
 {
-	class PerforceServiceStub : IPerforceService
+	public class PerforceServiceStub : IPerforceService
 	{
+		public string Name { get; } = "Perforce";
+		
 		class User : IUser
 		{
 			public UserId Id { get; }

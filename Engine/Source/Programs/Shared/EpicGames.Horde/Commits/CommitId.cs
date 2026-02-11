@@ -165,6 +165,13 @@ namespace EpicGames.Horde.Commits
 		public static new CommitIdWithOrder? FromPerforceChange(int? change)
 			=> (change == null) ? null : FromPerforceChange(change.Value);
 
+		/// <summary>
+		/// Gets the Perforce change number if the commit name is numeric, otherwise
+		/// falls back to using the Order property.
+		/// </summary>
+		public int GetPerforceChangeOrOrder()
+			=> TryGetPerforceChange() ?? Order;
+
 		/// <inheritdoc/>
 		public override bool Equals(object? obj)
 			=> Equals(obj as CommitIdWithOrder);

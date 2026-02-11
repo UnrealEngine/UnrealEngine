@@ -150,22 +150,22 @@ namespace JobDriver.Execution
 			DeleteEngineUserSettings(logger);
 
 			// Get all the environment variables for jobs
-			_envVars["IsBuildMachine"] = "1";
-			_envVars["uebp_LOCAL_ROOT"] = GetUnrealRootDirectoryFromWorkspace(_workspace.WorkspaceDir).FullName;
-			_envVars["uebp_PORT"] = _workspace.ServerAndPort;
-			_envVars["uebp_USER"] = _workspace.UserName;
-			_envVars["uebp_CLIENT"] = _workspace.ClientName;
-			_envVars["uebp_BuildRoot_P4"] = Batch.StreamName;
-			_envVars["uebp_BuildRoot_Escaped"] = Batch.StreamName.Replace('/', '+');
-			_envVars["uebp_CLIENT_ROOT"] = $"//{_workspace.ClientName}";
-			_envVars["uebp_CL"] = Batch.Change.ToString();
-			_envVars["uebp_CodeCL"] = Batch.CodeChange.ToString();
-			_envVars["P4USER"] = _workspace.UserName;
-			_envVars["P4CLIENT"] = _workspace.ClientName;
+			EnvVars["IsBuildMachine"] = "1";
+			EnvVars["uebp_LOCAL_ROOT"] = GetUnrealRootDirectoryFromWorkspace(_workspace.WorkspaceDir).FullName;
+			EnvVars["uebp_PORT"] = _workspace.ServerAndPort;
+			EnvVars["uebp_USER"] = _workspace.UserName;
+			EnvVars["uebp_CLIENT"] = _workspace.ClientName;
+			EnvVars["uebp_BuildRoot_P4"] = Batch.StreamName;
+			EnvVars["uebp_BuildRoot_Escaped"] = Batch.StreamName.Replace('/', '+');
+			EnvVars["uebp_CLIENT_ROOT"] = $"//{_workspace.ClientName}";
+			EnvVars["uebp_CL"] = Batch.Change.ToString();
+			EnvVars["uebp_CodeCL"] = Batch.CodeChange.ToString();
+			EnvVars["P4USER"] = _workspace.UserName;
+			EnvVars["P4CLIENT"] = _workspace.ClientName;
 
 			if (_autoSdkWorkspace != null)
 			{
-				_envVars["UE_SDKS_ROOT"] = _autoSdkWorkspace.WorkspaceDir.FullName;
+				EnvVars["UE_SDKS_ROOT"] = _autoSdkWorkspace.WorkspaceDir.FullName;
 			}
 		}
 

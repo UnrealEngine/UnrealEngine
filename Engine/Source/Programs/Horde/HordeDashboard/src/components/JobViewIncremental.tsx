@@ -516,6 +516,8 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?:
          let change = item.job?.change?.toString() ?? "Latest";
          if (item.job?.preflightChange) {
             change = `PF ${item.job.preflightChange}`;
+         } else if (item.job?.preflightCommitId) {
+            change = `PF ${item.job.preflightCommitId.substring(0, 8)}`;
          }
 
 

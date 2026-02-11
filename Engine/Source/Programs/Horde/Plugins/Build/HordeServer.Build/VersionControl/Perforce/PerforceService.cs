@@ -252,6 +252,8 @@ namespace HordeServer.VersionControl.Perforce
 			}
 		}
 
+		public string Name { get; } = "Perforce";
+
 		readonly PerforceLoadBalancer _loadBalancer;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
 		readonly Tracer _tracer;

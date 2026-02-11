@@ -207,6 +207,7 @@ namespace HordeServer.Jobs
 		readonly ILogger<JobTaskSource> _logger;
 		readonly Tracer _tracer;
 		readonly ITicker _ticker;
+		readonly IEnumerable<IWorkspaceMessageEnricher> _workspaceEnrichers;
 
 		// Object used for ensuring mutual exclusion to the queues
 		readonly object _lockObject = new object();
@@ -239,7 +240,7 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public JobTaskSource(IAclService aclService, Lazy<AgentService> agentService, IJobCollection jobs, IJobStepRefCollection jobStepRefs, IBisectTaskCollection bisectTasks, IGraphCollection graphs, IPoolCollection pools, PoolService poolService, IUgsMetadataCollection ugsMetadataCollection, IStreamCollection streamCollection, ILogCollection logCollection, PerforceLoadBalancer perforceLoadBalancer, IClock clock, IServerInfo serverInfo, IOptionsMonitor<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<JobTaskSource> logger)
+		public JobTaskSource(IAclService aclService, Lazy<AgentService> agentService, IJobCollection jobs, IJobStepRefCollection jobStepRefs, IBisectTaskCollection bisectTasks, IGraphCollection graphs, IPoolCollection pools, PoolService poolService, IUgsMetadataCollection ugsMetadataCollection, IStreamCollection streamCollection, ILogCollection logCollection, PerforceLoadBalancer perforceLoadBalancer, IClock clock, IServerInfo serverInfo, IOptionsMonitor<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<JobTaskSource> logger, IEnumerable<IWorkspaceMessageEnricher> workspaceEnrichers)
 		{
 			_aclService = aclService;
 			_agentService = agentService;
@@ -260,6 +261,7 @@ namespace HordeServer.Jobs
 			_settings = settings;
 			_tracer = tracer;
 			_logger = logger;
+			_workspaceEnrichers = workspaceEnrichers;
 
 			OnLeaseStartedProperties.Add(nameof(ExecuteJobTask.JobId), x => JobId.Parse(x.JobId)).Add(nameof(ExecuteJobTask.BatchId), x => JobStepBatchId.Parse(x.BatchId)).Add(nameof(ExecuteJobTask.LogId), x => LogId.Parse(x.LogId));
 		}
@@ -986,6 +988,29 @@ namespace HordeServer.Jobs
 			}
 
 			task.Workspace = workspaces.Last();
+
+			// For hash-based version control systems, set the revision hash on the workspace
+			if (job.CommitId.TryGetPerforceChange() == null)
+			{
+				task.Workspace.RevisionHash = job.CommitId.ToString();
+			}
+
+			// Allow plugins to enrich workspace messages (e.g., add VCS-specific credentials)
+			foreach (IWorkspaceMessageEnricher enricher in _workspaceEnrichers)
+			{
+				try
+				{
+					if (task.AutoSdkWorkspace != null && autoSdkWorkspace != null)
+					{
+						await enricher.EnrichAsync(task.AutoSdkWorkspace, autoSdkWorkspace, agent, job, cancellationToken);
+					}
+					await enricher.EnrichAsync(task.Workspace, workspace, agent, job, cancellationToken);
+				}
+				catch (Exception ex)
+				{
+					_logger.LogError(ex, "Workspace enricher {Enricher} threw an exception for job {JobId}", enricher.GetType().Name, job.Id);
+				}
+			}
 
 			return task;
 		}

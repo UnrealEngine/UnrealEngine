@@ -128,8 +128,15 @@ namespace HordeServer.VersionControl.Perforce
 	/// <summary>
 	/// Wrapper around Perforce functionality. Can use a local p4.exe client for development purposes, or a separate HordePerforceBridge instance over REST for deployments.
 	/// </summary>
-	public interface IPerforceService
+	public interface IPerforceService : IVersionControlService
 	{
+		/// <summary>
+		/// Refreshes any cached metadata for the given change
+		/// </summary>
+		/// <param name="clusterName">Name of the Perforce cluster</param>
+		/// <param name="change">Change to update</param>
+		public Task RefreshCachedCommitAsync(string clusterName, int change);
+
 		/// <summary>
 		/// Connect to the given Perforce cluster
 		/// </summary>
@@ -194,19 +201,5 @@ namespace HordeServer.VersionControl.Perforce
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Async task</returns>
 		public Task UpdateChangelistDescriptionAsync(string clusterName, int change, Func<string, string> updateFunc, CancellationToken cancellationToken = default);
-
-		/// <summary>
-		/// Refreshes any cached metadata for the given change
-		/// </summary>
-		/// <param name="clusterName">Name of the Perforce cluster</param>
-		/// <param name="change">Change to update</param>
-		public Task RefreshCachedCommitAsync(string clusterName, int change);
-
-		/// <summary>
-		/// Creates a commit source for the given stream
-		/// </summary>
-		/// <param name="streamConfig">Stream to create a commit source for</param>
-		/// <returns>Commit source instance</returns>
-		public ICommitCollection GetCommits(StreamConfig streamConfig);
 	}
 }

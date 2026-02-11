@@ -166,9 +166,14 @@ namespace HordeServer.Jobs
 
 			RpcGetJobResponse response = new RpcGetJobResponse();
 			response.StreamId = job.StreamId.ToString();
-			response.Change = job.CommitId.GetPerforceChange();
-			response.CodeChange = job.CodeCommitId?.GetPerforceChange() ?? 0;
-			response.PreflightChange = job.PreflightCommitId?.GetPerforceChange() ?? 0;
+			response.Change = job.CommitId.TryGetPerforceChange() ?? 0;
+			response.CodeChange = job.CodeCommitId?.TryGetPerforceChange() ?? 0;
+			response.PreflightChange = job.PreflightCommitId?.TryGetPerforceChange() ?? 0;
+			response.CommitId = job.CommitId.ToString();
+			if (job.PreflightCommitId != null)
+			{
+				response.PreflightCommitId = job.PreflightCommitId.ToString();
+			}
 			response.Arguments.Add(job.Arguments);
 			return response;
 		}
@@ -234,9 +239,14 @@ namespace HordeServer.Jobs
 			response.StreamId = streamConfig.Id.ToString();
 			response.StreamName = streamConfig.Name;
 			response.EnginePath = streamConfig.EnginePath;
-			response.Change = job.CommitId.GetPerforceChange();
-			response.CodeChange = job.CodeCommitId?.GetPerforceChange() ?? 0;
-			response.PreflightChange = job.PreflightCommitId?.GetPerforceChange() ?? 0;
+			response.Change = job.CommitId.TryGetPerforceChange() ?? 0;
+			response.CodeChange = job.CodeCommitId?.TryGetPerforceChange() ?? 0;
+			response.PreflightChange = job.PreflightCommitId?.TryGetPerforceChange() ?? 0;
+			response.CommitId = job.CommitId.ToString();
+			if (job.PreflightCommitId != null)
+			{
+				response.PreflightCommitId = job.PreflightCommitId.ToString();
+			}
 			response.Arguments.AddRange(job.Arguments);
 			if (agentConfig.TempStorageDir != null)
 			{

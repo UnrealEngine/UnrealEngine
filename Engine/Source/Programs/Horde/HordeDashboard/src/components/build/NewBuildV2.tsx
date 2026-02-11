@@ -103,8 +103,11 @@ class BuildOptions {
 
       this.change = undefined;
       this.changeOption = undefined;
+      this.changeCommitId = undefined;
       this.preflightChange = undefined;
+      this.preflightCommitId = undefined;
       this.queryShelvedChange = undefined;
+      this.queryShelvedCommitId = undefined;
       this.autoSubmit = undefined;
       this.advJobName = undefined;
       this.updateIssues = undefined;
@@ -127,15 +130,23 @@ class BuildOptions {
       this.isPreflightSubmit = !!query.get("shelvedchange");
       this.isFromP4V = !!query.get("p4v");
       this.queryTemplateId = !query.get("templateId") ? "" : query.get("templateId")!;
-      const queryChange = parseInt(query.get("shelvedchange") ? query.get("shelvedchange")! : "0");
-      if (!isNaN(queryChange) && queryChange) {
-         this.queryShelvedChange = queryChange;
+      const queryShelvedParam = query.get("shelvedchange") ?? "";
+      if (queryShelvedParam) {
+         const parsed = parseInt(queryShelvedParam);
+         if (!isNaN(parsed) && parsed) {
+            this.queryShelvedChange = parsed;
+         } else if (/^[a-f0-9]+$/i.test(queryShelvedParam)) {
+            this.queryShelvedCommitId = queryShelvedParam.trim().toLowerCase();
+         }
       }
 
       this.preflightChange = jobDetails?.jobData?.preflightChange;
+      this.preflightCommitId = jobDetails?.jobData?.preflightCommitId;
       this.change = jobDetails?.jobData?.change;
-      if (!this.preflightChange) {
+
+      if (!this.preflightChange && !this.preflightCommitId) {
          this.preflightChange = this.queryShelvedChange;
+         this.preflightCommitId = this.queryShelvedCommitId;
       }
 
       this.advJobPriority = jobDetails?.jobData?.priority;
@@ -249,8 +260,11 @@ class BuildOptions {
 
    change?: number;
    changeOption?: string;
+   changeCommitId?: string;
    preflightChange?: number;
+   preflightCommitId?: string;
    queryShelvedChange?: number;
+   queryShelvedCommitId?: string;
    autoSubmit?: boolean;
 
    static initialized() {
@@ -343,6 +357,21 @@ class BuildOptions {
       }
 
       this.preflightChange = preflightCL;
+      if (preflightCL) {
+         this.preflightCommitId = undefined;
+      }
+
+      this.setChanged();
+   }
+
+   onPreflightCommitIdChange(commitId?: string) {
+      if (this.preflightCommitId === commitId) {
+         return;
+      }
+      this.preflightCommitId = commitId;
+      if (commitId) {
+         this.preflightChange = undefined;
+      }
 
       this.setChanged();
    }
@@ -479,7 +508,7 @@ class BuildOptions {
       }
 
       if (this.preflightChange && !this.template.allowPreflights) {
-         errors.push({ error: `Template "${this.template.name}" does not allow preflights`, paramString: "Shelved Change", value: this.preflightChange.toString() })
+         errors.push({ error: `Template "${this.template.name}" does not allow preflights`, paramString: "Preflight Change", value: this.preflightChange.toString() })
       }
 
       if (this.change !== undefined && isNaN(this.change)) {
@@ -492,10 +521,14 @@ class BuildOptions {
 
       if (this.preflightChange !== undefined && isNaN(this.preflightChange)) {
          errors.push({
-            paramString: "Shelved Change",
+            paramString: "Preflight Change",
             value: this.preflightChange.toString(),
             error: "Invalid shelved changelist"
          });
+      }
+
+      if (this.preflightCommitId && !this.template.allowPreflights) {
+         errors.push({ error: `Template "${this.template.name}" does not allow preflights`, paramString: "Preflight Change", value: this.preflightCommitId })
       }
 
       this.template.parameters.forEach(p => {
@@ -917,7 +950,7 @@ class BuildOptions {
          t = this.allTemplates.find(t => t.name === jobDetails.template!.name);
       }
       // handle preflight redirect case
-      if (!t && this.queryShelvedChange && !jobDetails) {
+      if (!t && this.isPreflightSubmit && !jobDetails) {
 
          if (queryTemplateId) {
             let errorReason = "";
@@ -1992,6 +2025,9 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
    if (options.change) {
       changeText = options.change.toString();
    }
+   if (options.changeCommitId) {
+      changeText = options.changeCommitId;
+   }
    if (options.changeOption) {
       changeText = options.changeOption;
    }
@@ -2006,7 +2042,7 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
 
       let changeQueries: ChangeQueryConfig[] | undefined;
 
-      if (typeof options.change !== 'number') {
+      if (typeof options.change !== 'number' && !options.changeCommitId) {
          const changeOption = options.changeOption ?? "Latest Change";
          if (changeOption !== "Latest Change" && defaultPreflightQuery) {
             changeQueries = defaultPreflightQuery;
@@ -2056,6 +2092,10 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
          data.change = options.change;
       }
 
+      if (options.changeCommitId) {
+         data.commitId = options.changeCommitId;
+      }
+
       if (typeof (options.preflightChange) === 'number') {
 
          data.preflightChange = options.preflightChange;
@@ -2066,6 +2106,11 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
             data.autoSubmit = true;
          }
 
+      }
+
+      if (options.preflightCommitId) {
+         data.preflightCommitId = options.preflightCommitId;
+         data.updateIssues = false;
       }
 
       const submit = async () => {
@@ -2190,14 +2235,22 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
                            ev.preventDefault();
                            if (option) {
                               options.change = undefined;
+                              options.changeCommitId = undefined;
                               options.changeOption = option.text;
                            } else {
                               options.changeOption = undefined;
                               if (!value) {
                                  options.change = undefined;
+                                 options.changeCommitId = undefined;
                               } else {
                                  const nvalue = parseInt(value);
-                                 options.change = !isNaN(nvalue) ? nvalue : undefined;
+                                 if (!isNaN(nvalue)) {
+                                    options.change = nvalue;
+                                    options.changeCommitId = undefined;
+                                 } else {
+                                    options.change = undefined;
+                                    options.changeCommitId = value.trim().toLowerCase();
+                                 }
                               }
                            }
                            options.setChanged();
@@ -2208,24 +2261,29 @@ const BuildModal: React.FC<{ setUseLegacyDialog: (value: boolean) => void }> = o
 
                      <Stack>
                         <TextField
-                           key={`build_shelved_change_key_${options.currentRenderKey}`}
+                           key={`build_preflight_key_${options.currentRenderKey}`}
                            label="Shelved Change"
-                           style={{ width: 146 }}
-                           placeholder={!template!.allowPreflights ? "Disabled by template" : "None"}
-                           title={!template!.allowPreflights ? "Preflights are disabled for this template" : undefined}
-                           autoComplete="off" value={options.preflightChange?.toString() ?? ""} disabled={!template!.allowPreflights || options.readOnly || options.isPreflightSubmit} onChange={(ev, newValue) => {
+                           style={{ width: 120 }}
+                           placeholder={!template!.allowPreflights ? "Disabled" : ""}
+                           autoComplete="off"
+                           spellCheck={false}
+                           value={options.preflightChange?.toString() ?? options.preflightCommitId ?? ""}
+                           disabled={!template!.allowPreflights || options.readOnly || options.isPreflightSubmit}
+                           onChange={(ev, newValue) => {
                               ev.preventDefault();
-
-                              let change: number | undefined;
-                              if (newValue) {
-                                 change = parseInt(newValue);
-                                 if (isNaN(change)) {
-                                    change = undefined;
-                                 }
+                              const trimmed = newValue?.trim() ?? "";
+                              if (!trimmed) {
+                                 options.onPreflightChange(undefined);
+                                 options.onPreflightCommitIdChange(undefined);
+                                 return;
                               }
-                              options.onPreflightChange(change);
-                           }} />
-
+                              if (/^\d+$/.test(trimmed)) {
+                                 options.onPreflightChange(parseInt(trimmed));
+                              } else {
+                                 options.onPreflightCommitIdChange(trimmed.toLowerCase());
+                              }
+                           }}
+                        />
                      </Stack>
                   </Stack>
                </Stack>

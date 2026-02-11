@@ -1141,11 +1141,17 @@ export type CreateJobRequest = {
 	/** The changelist number to build. Can be null for latest. */
 	change?: number;
 
+	/** The commit id to build. Can be null for latest. */
+	commitId?: string;
+
 	/// List of change queries to evaluate
 	changeQueries?: ChangeQueryConfig[];
 
 	/** The preflight changelist number */
 	preflightChange?: number;
+
+	/** Commit hash for branch-based preflights */
+	preflightCommitId?: string;
 
 	/** Priority for the job */
 	priority?: Priority;
@@ -1276,6 +1282,9 @@ export type GetJobResponse = {
 
 	/** Description of the preflight */
 	preflightDescription?: string;
+
+	/** Commit hash for branch-based preflights */
+	preflightCommitId?: string;
 
 	/** The template type */
 	templateId?: string;

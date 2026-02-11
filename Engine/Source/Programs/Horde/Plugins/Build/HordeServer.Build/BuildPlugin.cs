@@ -41,6 +41,7 @@ using HordeServer.Users;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson.Serialization;
+using HordeServer.VersionControl;
 
 namespace HordeServer
 {
@@ -178,6 +179,9 @@ namespace HordeServer
 				services.AddSingleton<PerforceService>();
 				services.AddSingleton<IPerforceService>(sp => sp.GetRequiredService<PerforceService>());
 			}
+
+			services.AddSingleton<IVersionControlService>(sp => sp.GetRequiredService<IPerforceService>());
+
 			services.AddSingleton<PerforceReplicator>();
 
 			services.AddSingleton<PerforceLoadBalancer>();
