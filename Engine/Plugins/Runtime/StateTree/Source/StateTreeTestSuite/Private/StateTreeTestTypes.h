@@ -201,13 +201,13 @@ namespace UE::StateTree::Test
 		GENERATED_BODY()
 
 		UPROPERTY()
-		ECppClassEnumByte CppClassEnumByte;
+		ECppClassEnumByte CppClassEnumByte = ECppClassEnumByte::A;
 		UPROPERTY()
-		ECppClassEnumInt CppClassEnumInt;
+		ECppClassEnumInt CppClassEnumInt = ECppClassEnumInt::A;
 		UPROPERTY()
-		TEnumAsByte<ENamespaceEnumByte::Type> NamespaceEnumByte;
+		TEnumAsByte<ENamespaceEnumByte::Type> NamespaceEnumByte = ENamespaceEnumByte::A;
 		UPROPERTY()
-		TEnumAsByte<EEnumByte> EnumByte;
+		TEnumAsByte<EEnumByte> EnumByte = EEnumByte_A;
 	};
 
 	USTRUCT()
