@@ -20,6 +20,7 @@ struct FKAggregateGeom;
 struct FSkeletalMaterial;
 struct FStaticMaterial;
 struct FInterchangeMeshPayLoadKey;
+enum class EInterchangeMeshCollision : uint8;
 
 namespace UE::Interchange
 {
@@ -137,6 +138,12 @@ namespace UE::Interchange::Private::MeshHelper
 #if WITH_EDITOR
 	INTERCHANGEIMPORT_API void RemapSkeletalMeshVertexColorToMeshDescription(const USkeletalMesh* SkeletalMesh, const int32 LODIndex, FMeshDescription& MeshDescription);
 #endif
+
+	/* Checks name for UBX_, UCX_, MCDCX_, USP_, UCP_ prefixes.*/
+	INTERCHANGEIMPORT_API EInterchangeMeshCollision GetMeshCollisionFromName(const FString& Name);
+
+	/* Checks if Name has any of the prefixes mentioned in GetMeshCollisionFromName, without the '_', this primarily used for checking for typos. */
+	INTERCHANGEIMPORT_API bool HasPotentialMeshCollisionPrefix(const FString& Name);
 
 #if WITH_EDITOR
 	/** Nanite assembly builder helper for static and skeletal meshes. */

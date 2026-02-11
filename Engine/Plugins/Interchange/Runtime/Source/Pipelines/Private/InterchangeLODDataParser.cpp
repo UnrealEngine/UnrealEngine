@@ -116,24 +116,9 @@ namespace UE::Interchange
 				FString MeshName = UE::Interchange::Private::GetNodeName(PipelineMeshesUtilities, NodeContainer, NodeUid);
 
 				// Determine if the mesh name is a potential collision mesh
+				CollisionType = UE::Interchange::Private::MeshHelper::GetMeshCollisionFromName(MeshName);
 
-				if (MeshName.StartsWith(TEXT("UBX_")))
-				{
-					CollisionType = EInterchangeMeshCollision::Box;
-				}
-				else if (MeshName.StartsWith(TEXT("UCX_")) || MeshName.StartsWith(TEXT("MCDCX_")))
-				{
-					CollisionType = EInterchangeMeshCollision::Convex18DOP;
-				}
-				else if (MeshName.StartsWith(TEXT("USP_")))
-				{
-					CollisionType = EInterchangeMeshCollision::Sphere;
-				}
-				else if (MeshName.StartsWith(TEXT("UCP_")))
-				{
-					CollisionType = EInterchangeMeshCollision::Capsule;
-				}
-				else
+				if (CollisionType == EInterchangeMeshCollision::None)
 				{
 					return { EInterchangeMeshCollision::None, FString() };
 				}
@@ -398,8 +383,7 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessCollision(const FSt
 {
 	//#interchange_CollisionRefactor_TODO: Validate the need for the special use case for mesh name generation: if there is only 1 SceneNode instantiating the mesh, it should be named after/by the Instantiating node.
 	const FString MeshName = UE::Interchange::Private::GetNodeName(PipelineMeshesUtilities, BaseNodeContainer, NodeUid);
-	// Ignore the "_" so we can detect potential typos done by the user.
-	const bool bHasCollisionPrefix = MeshName.StartsWith(TEXT("UBX")) || MeshName.StartsWith(TEXT("UCX")) || MeshName.StartsWith(TEXT("USP")) || MeshName.StartsWith(TEXT("UCP")) || MeshName.StartsWith(TEXT("MCDCX"));
+	const bool HasPotentialMeshCollisionPrefix = UE::Interchange::Private::MeshHelper::HasPotentialMeshCollisionPrefix(MeshName);
 
     //#interchange_LODRefactor_Note: using NodeUidTransformsPair (previously NodeUids) is LOD Index based, we are not actually checking against all NodeUids for the CollisionMeshType.
     TTuple<EInterchangeMeshCollision, FString> MeshType = UE::Interchange::CollisionHelper::GetCollisionMeshType(PipelineMeshesUtilities, BaseNodeContainer, NodeUid, AllNodeUids, GenericMeshPipeline->bImportCollisionAccordingToMeshName);
@@ -433,7 +417,7 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessCollision(const FSt
     {
         case EInterchangeMeshCollision::None:
             // If the user is attempting to import a collision mesh using a naming convention but the mesh doesn't match, warn them that it won't be imported as collision.
-            if (bHasCollisionPrefix)
+            if (HasPotentialMeshCollisionPrefix)
             {
                 LogWarning(FText::Format(NSLOCTEXT("FInterchangeMeshLODDataParser", "NoMatchingRenderMeshForCustomCollision",
                     "No render mesh found for custom collision '{0}'. The name must follow the pattern 'UCX_[ExactRenderMeshName]', and a matching render mesh with that name must exist in the source file."),

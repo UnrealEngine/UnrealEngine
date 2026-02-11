@@ -38,6 +38,7 @@
 #include "InterchangeImportLog.h"
 #include "InterchangeJointNode.h"
 #include "InterchangeMaterialFactoryNode.h"
+#include "InterchangeMeshDefinitions.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneNode.h"
 #include "InterchangeStaticMeshFactoryNode.h"
@@ -1689,6 +1690,39 @@ namespace UE::Interchange::Private::MeshHelper
 		}
 	}
 #endif
+
+	EInterchangeMeshCollision GetMeshCollisionFromName(const FString& Name)
+	{
+		EInterchangeMeshCollision CollisionType = EInterchangeMeshCollision::None;
+
+		if (Name.StartsWith(TEXT("UBX_")))
+		{
+			CollisionType = EInterchangeMeshCollision::Box;
+		}
+		else if (Name.StartsWith(TEXT("UCX_")) || Name.StartsWith(TEXT("MCDCX_")))
+		{
+			CollisionType = EInterchangeMeshCollision::Convex18DOP;
+		}
+		else if (Name.StartsWith(TEXT("USP_")))
+		{
+			CollisionType = EInterchangeMeshCollision::Sphere;
+		}
+		else if (Name.StartsWith(TEXT("UCP_")))
+		{
+			CollisionType = EInterchangeMeshCollision::Capsule;
+		}
+
+		return CollisionType;
+	}
+
+	bool HasPotentialMeshCollisionPrefix(const FString& Name)
+	{
+		return Name.StartsWith(TEXT("UBX")) ||
+			Name.StartsWith(TEXT("UCX")) ||
+			Name.StartsWith(TEXT("USP")) ||
+			Name.StartsWith(TEXT("UCP")) ||
+			Name.StartsWith(TEXT("MCDCX"));
+	}
 
 #if WITH_EDITOR
 	/** Nanite assembly builder abstract base class (to hide underlying USkeletalMesh/UStaticMesh templated type) */

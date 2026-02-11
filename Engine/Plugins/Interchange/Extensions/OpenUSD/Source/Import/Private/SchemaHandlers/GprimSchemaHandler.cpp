@@ -28,6 +28,7 @@
 #include "InterchangeResult.h"
 #include "InterchangeResultsContainer.h"
 #include "InterchangeSceneNode.h"
+#include "Mesh/InterchangeMeshHelper.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
 #include "Rendering/SkeletalMeshLODImporterData.h"
@@ -227,19 +228,10 @@ namespace UE::GeomGprimSchemaHandler::Private
 				// USD Importer code
 				bool bSetCustomCollisionType = true;
 				{
-					const static TSet<FString> CollisionPrefixes = {TEXT("UBX"), TEXT("UCX"), TEXT("MCDCX"), TEXT("USP"), TEXT("UCP")};
-
 					// Check if this mesh is an FBX-style collider
+					if (UE::Interchange::Private::MeshHelper::GetMeshCollisionFromName(NodeName) != EInterchangeMeshCollision::None)
 					{
-						int32 FirstUnderscoreIndex = INDEX_NONE;
-						if (NodeName.FindChar(TEXT('_'), FirstUnderscoreIndex) && FirstUnderscoreIndex != INDEX_NONE)
-						{
-							FString Prefix = NodeName.Left(FirstUnderscoreIndex);
-							if (CollisionPrefixes.Contains(Prefix))
-							{
-								bSetCustomCollisionType = false;
-							}
-						}
+						bSetCustomCollisionType = false;
 					}
 
 					// Check if we have any siblings that are also FBX-style colliders pointing at this mesh prim.

@@ -8,6 +8,7 @@
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneComponentNodes.h"
 #include "InterchangeJointNode.h"
+#include "Mesh/InterchangeMeshHelper.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeSourceNode.h"
@@ -53,10 +54,12 @@ namespace UE::Private::InterchangeMeshPipeline
 						return;
 					}
 
+					FString SceneNodeName = SceneNode->GetDisplayLabel();
+
 					int32 LODIndex;
 					FString LODContainerName;
 					FString Error;
-					if (UInterchangeMeshLODContainerNode::CheckForLODPattern(SceneNode->GetDisplayLabel(), LODIndex, LODContainerName, Error))
+					if (UInterchangeMeshLODContainerNode::CheckForLODPattern(SceneNodeName, LODIndex, LODContainerName, Error))
 					{
 						FString ParentUid = SceneNode->GetParentUid();
 						const UInterchangeSceneNode* ConstParentSceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ParentUid));
@@ -65,7 +68,11 @@ namespace UE::Private::InterchangeMeshPipeline
 					}
 					else if (Error.Len())
 					{
-						UE_LOG(LogInterchangePipelineMeshesUtilities, Warning, TEXT("%s"), *Error);
+						if (UE::Interchange::Private::MeshHelper::GetMeshCollisionFromName(SceneNodeName) == EInterchangeMeshCollision::None)
+						{
+							//Do not warn for presumed Collision nodes: (for ep: UCX_SM_Test_LOD0)
+							UE_LOG(LogInterchangePipelineMeshesUtilities, Warning, TEXT("%s"), *Error);
+						}
 					}
 				}
 			}
