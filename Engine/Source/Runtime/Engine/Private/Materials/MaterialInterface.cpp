@@ -327,8 +327,16 @@ bool UMaterialInterface::ContainsDefaultTexture(UObject* InTexture) const
 const TArray<TObjectPtr<UObject>>& UMaterialInterface::GetDefaultTextures() const
 {
 	const FMaterialCachedExpressionData& UsedCachedData = GetCachedExpressionData();
+
+	// Can happen inside a Material with bLoadedCachedExpressionData and no EditorOnlyData
+	if (UsedCachedData.EditorOnlyData->EditorReferencedDefaultTextures.Num() == 0)
+	{
+		return ReferencedDefaultTextures;
+	}
+
 	return UsedCachedData.EditorOnlyData->EditorReferencedDefaultTextures;
 }
+
 #endif // WITH_EDITORONLY_DATA
 
 bool UMaterialInterface::IsUsingNewHLSLGenerator() const

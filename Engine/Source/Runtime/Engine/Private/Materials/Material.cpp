@@ -2249,8 +2249,12 @@ void UMaterial::UpdateCachedExpressionData()
 
 	if (bLoadedCachedExpressionData)
 	{
-		// Always use Cached Data textures in Editor
-		ReferencedDefaultTextures = CachedExpressionData->EditorOnlyData->EditorReferencedDefaultTextures;
+		const FMaterialCachedExpressionData& UsedCachedData = GetCachedExpressionData();
+		// Try to always use Editor Only Data textures in Editor, if it exists
+		if (UsedCachedData.EditorOnlyData->EditorReferencedDefaultTextures.Num() != 0)
+		{
+			ReferencedDefaultTextures = UsedCachedData.EditorOnlyData->EditorReferencedDefaultTextures;
+		}
 
 		// Don't need to rebuild cached data if it was serialized
 		return;
