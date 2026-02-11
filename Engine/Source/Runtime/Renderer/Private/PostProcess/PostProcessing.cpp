@@ -477,6 +477,7 @@ void AddPostProcessingPasses(
 		VisualizeSubsurface,
 		VisualizeGBuffer,
 		VisualizeLumenSceneOverview,
+		VisualizeMegaLightsOverview,
 		VisualizeHDR,
 		VisualizeLocalExposure,
 		VisualizeMotionVectors,
@@ -541,6 +542,7 @@ void AddPostProcessingPasses(
 		TEXT("VisualizeSubsurface"),
 		TEXT("VisualizeGBuffer"),
 		TEXT("VisualizeLumenSceneOverview"),
+		TEXT("VisualizeMegaLightsOverview"),
 		TEXT("VisualizeHDR"),
 		TEXT("VisualizeLocalExposure"),
 		TEXT("VisualizeMotionVectors"),
@@ -566,7 +568,7 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizePostProcessStack, false);
 #endif
 	PassSequence.SetEnabled(EPass::VisualizeLumenScene, LumenVisualizeMode >= 0 && LumenVisualizeMode != VISUALIZE_MODE_OVERVIEW && LumenVisualizeMode != VISUALIZE_MODE_PERFORMANCE_OVERVIEW && bPostProcessingEnabled && !EngineShowFlags.PathTracing);
-	PassSequence.SetEnabled(EPass::VisualizeMegaLights, MegaLights::ShouldAddVisualizePostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries));
+	PassSequence.SetEnabled(EPass::VisualizeMegaLights, MegaLights::ShouldAddVisualizePostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries, /*bOverview*/ false));
 	PassSequence.SetEnabled(EPass::VisualizeMegaLightsComplexity, MegaLights::ShouldAddVisualizeLightComplexityPostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries));
 	PassSequence.SetEnabled(EPass::VisualizeSubstrate, Substrate::ShouldRenderSubstrateDebugPasses(View));
 	PassSequence.SetEnabled(EPass::VisualizeLightGrid, View.Family && ShouldVisualizeLightGrid(View.Family->GetShaderPlatform()));
@@ -606,6 +608,7 @@ void AddPostProcessingPasses(
 	PassSequence.SetEnabled(EPass::VisualizeSubsurface, EngineShowFlags.VisualizeSSS);
 	PassSequence.SetEnabled(EPass::VisualizeGBuffer, bVisualizeGBuffer);
 	PassSequence.SetEnabled(EPass::VisualizeLumenSceneOverview, (LumenVisualizeMode == VISUALIZE_MODE_OVERVIEW || LumenVisualizeMode == VISUALIZE_MODE_PERFORMANCE_OVERVIEW) && bPostProcessingEnabled && !EngineShowFlags.PathTracing);
+	PassSequence.SetEnabled(EPass::VisualizeMegaLightsOverview, MegaLights::ShouldAddVisualizePostProcessingPass(View, ViewIndex, MegaLightsFrameTemporaries, /*bOverview*/ true));
 	PassSequence.SetEnabled(EPass::VisualizeHDR, bVisualizeHDR);
 	PassSequence.SetEnabled(EPass::VisualizeMotionVectors, EngineShowFlags.VisualizeMotionVectors || EngineShowFlags.VisualizeReprojection);
 	PassSequence.SetEnabled(EPass::VisualizeTemporalUpscaler, EngineShowFlags.VisualizeTemporalUpscaler);
@@ -1622,6 +1625,13 @@ void AddPostProcessingPasses(
 			SceneColor = AddVisualizeLumenScenePass(GraphBuilder, View, DiffuseIndirectMethod, ReflectionsMethod, PassInputs, LumenFrameTemporaries);
 		}
 
+		if (PassSequence.IsEnabled(EPass::VisualizeMegaLights))
+		{
+			FScreenPassRenderTarget OverrideOutput;
+			PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeMegaLights, OverrideOutput);
+			SceneColor = MegaLights::AddVisualizePass(GraphBuilder, View, ViewIndex, SceneColor, SceneDepth, OverrideOutput, MegaLightsFrameTemporaries);
+		}
+
 		if (PassSequence.IsEnabled(EPass::VisualizeDepthOfField))
 		{
 			FVisualizeDOFInputs PassInputs;
@@ -1770,13 +1780,6 @@ void AddPostProcessingPasses(
 		FScreenPassRenderTarget OverrideOutput;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLightGrid, OverrideOutput);
 		SceneColor = AddVisualizeLightGridPass(GraphBuilder, View, OverrideOutput.IsValid() ? OverrideOutput : SceneColor, SceneDepth);
-	}
-
-	if (PassSequence.IsEnabled(EPass::VisualizeMegaLights))
-	{
-		FScreenPassRenderTarget OverrideOutput;
-		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeMegaLights, OverrideOutput);
-		SceneColor = MegaLights::AddVisualizePass(GraphBuilder, View, ViewIndex, SceneColor, SceneDepth, OverrideOutput, MegaLightsFrameTemporaries);
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeMegaLightsComplexity))
@@ -1978,6 +1981,13 @@ void AddPostProcessingPasses(
 		PassInputs.SceneTextures.SceneTextures = Inputs.SceneTextures;
 
 		SceneColor = AddVisualizeLumenScenePass(GraphBuilder, View, DiffuseIndirectMethod, ReflectionsMethod, PassInputs, LumenFrameTemporaries);
+	}
+
+	if (PassSequence.IsEnabled(EPass::VisualizeMegaLightsOverview))
+	{
+		FScreenPassRenderTarget OverrideOutput;
+		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeMegaLightsOverview, OverrideOutput);
+		SceneColor = MegaLights::AddVisualizePass(GraphBuilder, View, ViewIndex, SceneColor, SceneDepth, OverrideOutput, MegaLightsFrameTemporaries);
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeHDR))

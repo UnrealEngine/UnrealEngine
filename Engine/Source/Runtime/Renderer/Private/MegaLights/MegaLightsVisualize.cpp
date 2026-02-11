@@ -63,12 +63,23 @@ namespace MegaLights
 		return VisualizeMode;
 	}
 
-	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries)
+	bool IsOverviewVisualizeMode(int32 VisualizeMode)
 	{
-		return View.Family
-			&& IsEnabled(*View.Family)
-			&& GetVisualizeMode(View) > 0
-			&& MegaLightsFrameTemporaries.IsValid();
+		return VisualizeMode == MEGA_LIGHTS_VISUALIZE_OVERVIEW || VisualizeMode == MEGA_LIGHTS_VISUALIZE_DENOISER_OVERVIEW;
+	}
+
+	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries, bool bOverview)
+	{
+		if (View.Family && IsEnabled(*View.Family) && MegaLightsFrameTemporaries.IsValid())
+		{
+			const int32 VisualizeMode = GetVisualizeMode(View);
+			if (VisualizeMode > 0)
+			{
+				return IsOverviewVisualizeMode(VisualizeMode) == bOverview;
+			}
+		}
+
+		return false;
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FVisualizeOutputParameters, )
@@ -412,7 +423,7 @@ FScreenPassTexture MegaLights::AddVisualizePass(
 		Output = FScreenPassTexture(GraphBuilder.CreateTexture(VisualizeOutputDesc, TEXT("VisualizeMegaLights")), SceneColor.ViewRect);
 
 		// In the overview mode we don't fully overwrite, copy the old Scene Color
-		if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_OVERVIEW || VisualizeMode == MEGA_LIGHTS_VISUALIZE_DENOISER_OVERVIEW)
+		if (IsOverviewVisualizeMode(VisualizeMode))
 		{
 			FRHICopyTextureInfo CopyInfo;
 
