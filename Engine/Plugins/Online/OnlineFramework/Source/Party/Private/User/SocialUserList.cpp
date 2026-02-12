@@ -444,7 +444,7 @@ bool FSocialUserList::EvaluateUserPresence(const USocialUser& User, ESocialSubsy
 				bInSameParty = CurrentParty->ContainsUser(User);
 			}
 
-#if !UE_BUILD_SHIPPING
+#if WITH_EDITOR
 			if (OwnerToolkit->Debug_IsRandomlyChangingPresence())
 			{
 				if (USocialManager::ShouldReadPresenceFromOnlineServices())

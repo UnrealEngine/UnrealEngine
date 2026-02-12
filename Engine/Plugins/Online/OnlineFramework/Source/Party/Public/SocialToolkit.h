@@ -163,7 +163,7 @@ public:
 	 */
 	virtual bool CanAutoRecreatePersistentParty() const { return IsOwnerLoggedIn(); }
 
-#if !UE_BUILD_SHIPPING
+#if WITH_EDITOR
 	bool Debug_IsRandomlyChangingPresence() const { return bDebug_IsRandomlyChangingUserPresence; }
 #endif
 
@@ -306,7 +306,7 @@ private:	// Handlers
 	UE_API void HandlePartyRequestToJoinReceived(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FUniqueNetId& RequesterId, const IOnlinePartyRequestToJoinInfo& Request);
 	UE_API void HandlePartyRequestToJoinRemoved(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FUniqueNetId& RequesterId, const IOnlinePartyRequestToJoinInfo& Request, EPartyRequestToJoinRemovedReason Reason);
 
-#if !UE_BUILD_SHIPPING
+#if WITH_EDITOR
 	UE_API void Debug_OnStartRandomizeUserPresence(uint8 NumRandomUser, float TickerTimer);
 	UE_API void Debug_OnStopRandomizeUserPresence(bool bClearGeneratedPresence);
 	UE_API bool Debug_HandleRandomizeUserPresenceTick(float DeltaTime, uint8 NumRandomUser);

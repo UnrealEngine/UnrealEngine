@@ -39,7 +39,7 @@ static FAutoConsoleVariableRef CVarQueryRecentPlayersAfterPartyUpdates(
 	TEXT("Query list of recent players when a player joins a party containing at least one non-friend, or a non-friend joins the player's existing party (unless all of the non-friended players are already in the list of recent players)"),
 	ECVF_Default);
 
-#if !UE_BUILD_SHIPPING
+#if WITH_EDITOR
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStartRandomizeUserPresence, uint8 /*NumRandomUser*/, float /*TickerTimer*/);
 static FOnStartRandomizeUserPresence Debug_OnStartRandomizeUserPresenceEvent;
 static FAutoConsoleCommandWithWorldAndArgs CMD_OnStartRandomUserPresence
@@ -199,7 +199,7 @@ USocialToolkit::USocialToolkit()
 
 void USocialToolkit::InitializeToolkit(ULocalPlayer& InOwningLocalPlayer)
 {
-#if !UE_BUILD_SHIPPING
+#if WITH_EDITOR
 	Debug_OnStartRandomizeUserPresenceEvent.AddUObject(this, &USocialToolkit::Debug_OnStartRandomizeUserPresence);
 	Debug_OnStopRandomizeUserPresenceEvent.AddUObject(this, &USocialToolkit::Debug_OnStopRandomizeUserPresence);
 #endif
@@ -1575,7 +1575,7 @@ void USocialToolkit::HandlePartyRequestToJoinRemoved(const FUniqueNetId& LocalUs
 	}
 }
 
-#if !UE_BUILD_SHIPPING
+#if WITH_EDITOR
 void USocialToolkit::Debug_OnStartRandomizeUserPresence(uint8 NumRandomUser, float TickerTimer)
 {
 	if (Debug_PresenceTickerHandle.IsValid())
@@ -1621,16 +1621,13 @@ bool USocialToolkit::Debug_HandleRandomizeUserPresenceTick(float DeltaTime, uint
 void USocialToolkit::Debug_ChangeRandomUserPresence(uint8 NumRandomUser)
 {
 	const TArray<USocialUser*> SocialUsers = GetAllUsers();
-	if (SocialUsers.Num() > 0)
+	for (int32 i = 0; i < NumRandomUser; i++)
 	{
-		for (int32 i = 0; i < NumRandomUser; i++)
+		int32 UserIndex = FMath::RandRange(0, SocialUsers.Num() - 1);
+		if (USocialUser* SocialUser = SocialUsers[UserIndex])
 		{
-			int32 UserIndex = FMath::RandRange(0, SocialUsers.Num() - 1);
-			if (USocialUser* SocialUser = SocialUsers[UserIndex])
-			{
-				SocialUser->Debug_RandomizePresence();
-				SocialUser->NotifyPresenceChanged(ESocialSubsystem::Primary);
-			}
+			SocialUser->Debug_RandomizePresence();
+			SocialUser->NotifyPresenceChanged(ESocialSubsystem::Primary);
 		}
 	}
 }
