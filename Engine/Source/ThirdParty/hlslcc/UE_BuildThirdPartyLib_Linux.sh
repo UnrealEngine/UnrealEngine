@@ -8,7 +8,7 @@ fi
 pushd hlslcc/projects/Linux
 
 export TARGET_ARCH=$(uname -m)-unknown-linux-gnu
-mkdir ../../lib/Linux/$TARGET_ARCH/
+mkdir -p ../../lib/Linux/$TARGET_ARCH/
 make -j 16
 
 popd
