@@ -103,6 +103,8 @@ struct FAnimNextGraphInstance : public FUAFAssetInstance
 	// Called each time the graph updates to mark the instance as updated
 	UE_API void MarkAsUpdated();
 
+	void AddStructReferencedObjects(FReferenceCollector& Collector);
+
 private:
 	// Executes a list of latent RigVM pins and writes the result into the destination pointer (latent handle offsets are using the destination as base)
 	// When frozen, latent handles that can freeze are skipped, all others will execute
@@ -120,6 +122,25 @@ private:
 	// During graph compilation, once compilation is done we thaw existing graph instances to reallocate their memory
 	UE_API void Thaw();
 #endif
+
+	// Registers the provided trait with the GC system
+	// Once registered, IGarbageCollection::AddReferencedObjects will be called on it during GC
+	void RegisterWithGC(const UE::UAF::FWeakTraitPtr& InTraitPtr);
+	
+	// Unregisters the provided trait from the GC system
+	void UnregisterWithGC(const UE::UAF::FWeakTraitPtr& InTraitPtr);
+
+private:
+	// GC handler. This is nested to avoid having to bubble the polymorphism it introduces up to super-structs
+	struct FGCHandler : public FGCObject
+	{
+		// FGCObject implementation
+		virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+		virtual FString GetReferencerName() const override;
+
+		// List of trait handles that contain UObject references and implement IGarbageCollection
+		TArray<UE::UAF::FWeakTraitPtr> TraitsWithReferences;
+	} GCHandler;
 
 	// The entry point in Graph that this instance corresponds to 
 	FName EntryPoint;
@@ -160,6 +181,7 @@ struct TStructOpsTypeTraits<FAnimNextGraphInstance> : public TStructOpsTypeTrait
 	enum
 	{
 		WithCopy = false,
+		WithAddStructReferencedObjects = true,
 	};
 };
 

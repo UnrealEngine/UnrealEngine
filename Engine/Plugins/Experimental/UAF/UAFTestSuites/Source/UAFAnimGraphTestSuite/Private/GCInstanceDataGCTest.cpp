@@ -166,7 +166,7 @@ bool FAnimationUAFRuntimeTest_InstanceDataGC::RunTest(const FString& InParameter
 		TSharedPtr<FAnimNextGraphInstance> GraphInstance = AnimationGraph->AllocateInstance();
 
 		// We place the graph instance in a UObject so that its contained within something the reference collector is aware of
-		// so that FGCGraphInstanceComponent.AddStructReferencedObjects is called. (This isn't strictly needed as it won't traverse
+		// so that FAnimNextGraphInstance.AddStructReferencedObjects is called. (This isn't strictly needed as it won't traverse
 		// our test trait anyway as it hasn't implemented IGarbageCollection) but its to match parity with the other GC test
 		TObjectPtr<UGraphInstanceHolder> GraphInstanceHolder = NewObject<UGraphInstanceHolder>();
 		GraphInstanceHolder->AddToRoot();

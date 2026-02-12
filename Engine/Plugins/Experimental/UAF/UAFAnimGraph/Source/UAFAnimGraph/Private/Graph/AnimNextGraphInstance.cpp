@@ -9,12 +9,12 @@
 #include "Graph/AnimNextGraphContextData.h"
 #include "Graph/AnimNextGraphLatentPropertiesContextData.h"
 #include "TraitCore/ExecutionContext.h"
-#include "Graph/GC_GraphInstanceComponent.h"
 #include "Graph/RigUnit_AnimNextShimRoot.h"
 #include "Graph/RigVMTrait_AnimNextPublicVariables.h"
 #include "Logging/StructuredLog.h"
 #include "Module/AnimNextModule.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "TraitInterfaces/IGarbageCollection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextGraphInstance)
 
@@ -49,6 +49,7 @@ void FAnimNextGraphInstance::Release()
 	GraphInstancePtr.Reset();
 	ModuleInstance = nullptr;
 	RootGraphInstance = nullptr;
+	GCHandler.TraitsWithReferences.Reset();
 	ReleaseComponents();
 	Asset = nullptr;
 }
@@ -195,6 +196,7 @@ void FAnimNextGraphInstance::Freeze()
 
 	GraphInstancePtr.Reset();
 	ReleaseComponents();
+	GCHandler.TraitsWithReferences.Reset();
 	bHasUpdatedOnce = false;
 }
 
@@ -228,3 +230,56 @@ void FAnimNextGraphInstance::Thaw()
 }
 
 #endif
+
+void FAnimNextGraphInstance::RegisterWithGC(const UE::UAF::FWeakTraitPtr& InTraitPtr)
+{
+	GCHandler.TraitsWithReferences.Add(InTraitPtr);
+}
+
+void FAnimNextGraphInstance::UnregisterWithGC(const UE::UAF::FWeakTraitPtr& InTraitPtr)
+{
+	using namespace UE::UAF;
+	
+	const int32 EntryIndex = GCHandler.TraitsWithReferences.IndexOfByPredicate(
+		[&InTraitPtr](const FWeakTraitPtr& TraitPtr)
+		{
+			return TraitPtr == InTraitPtr;
+		});
+
+	if (ensure(EntryIndex != INDEX_NONE))
+	{
+		GCHandler.TraitsWithReferences.RemoveAtSwap(EntryIndex);
+	}
+}
+
+void FAnimNextGraphInstance::AddStructReferencedObjects(FReferenceCollector& Collector)
+{
+	GCHandler.AddReferencedObjects(Collector);
+}
+
+void FAnimNextGraphInstance::FGCHandler::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	using namespace UE::UAF;
+
+	FExecutionContext Context;
+	FTraitStackBinding TraitStack;
+	TTraitBinding<IGarbageCollection> GCTrait;
+
+	// TODO: If we kept the entries sorted by graph instance, we could re-use the execution context
+	for (const FWeakTraitPtr& TraitPtr : TraitsWithReferences)
+	{
+		Context.BindTo(TraitPtr);
+
+		if (Context.GetStack(TraitPtr, TraitStack))
+		{
+			check(TraitStack.GetInterface(GCTrait));
+
+			GCTrait.AddReferencedObjects(Context, Collector);
+		}
+	}
+}
+
+FString FAnimNextGraphInstance::FGCHandler::GetReferencerName() const
+{
+	return TEXT("UAF Graph Instance");
+}

@@ -31,16 +31,6 @@ namespace UE::UAF
 		UE_API virtual const FText& GetDisplayName() const override;
 		UE_API virtual const FText& GetDisplayShortName() const override;
 #endif // WITH_EDITOR
-
-	private:
-		friend struct FExecutionContext;
-	
-		// Registers the provided binding for GC callback
-		// Once registered, AddReferencedObjects is called during GC to collect references
-		static UE_API void RegisterWithGC(const FExecutionContext& Context, const FTraitBinding& Binding);
-
-		// Unregisters the provided binding from GC callback
-		static UE_API void UnregisterWithGC(const FExecutionContext& Context, const FTraitBinding& Binding);
 	};
 
 	/**

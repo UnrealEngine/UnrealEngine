@@ -13,6 +13,7 @@
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "Components/SceneComponent.h"
+#include "Graph/UAFOutputPoseComponent.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Logging/StructuredLog.h"
 
@@ -196,10 +197,7 @@ namespace UE::UAF
 			
 			if (TraitDesc->IsGCAware())
 			{
-				const IGarbageCollection* GCImpl = static_cast<const IGarbageCollection*>(Trait->GetTraitInterface(IGarbageCollection::InterfaceUID));
-				ensure(GCImpl);
-				
-				GCImpl->RegisterWithGC(*this, Binding);
+				GraphInstance.RegisterWithGC(Binding.GetTraitPtr());
 			}
 
 			Trait->ConstructTraitInstance(*this, Binding);
@@ -296,13 +294,11 @@ namespace UE::UAF
 			// Auto-register this trait with garbage collection
 			if (TraitDesc->IsGCAware())
 			{
-				const IGarbageCollection* GCImpl = static_cast<const IGarbageCollection*>(Trait->GetTraitInterface(IGarbageCollection::InterfaceUID));
-				if (ensure(GCImpl))
-				{
-					GCImpl->RegisterWithGC(*this, Binding);
-				}
+				const FWeakTraitPtr TraitPtr = Binding.GetTraitPtr();
+				FAnimNextGraphInstance& Instance = TraitPtr.GetNodeInstance()->GetOwner();
+				Instance.RegisterWithGC(TraitPtr);
 			}
-            			
+
 			Trait->ConstructTraitInstance(*this, Binding);
 		}
 
@@ -370,11 +366,9 @@ namespace UE::UAF
 			// Auto-unregister this trait with garbage collection
 			if (TraitDesc->IsGCAware())
 			{
-				const IGarbageCollection* GCImpl = static_cast<const IGarbageCollection*>(Trait->GetTraitInterface(IGarbageCollection::InterfaceUID));
-				if (ensure(GCImpl))
-				{
-					GCImpl->UnregisterWithGC(*this, Binding);
-				}
+				const FWeakTraitPtr TraitPtr = Binding.GetTraitPtr();
+				FAnimNextGraphInstance& Instance = TraitPtr.GetNodeInstance()->GetOwner();
+				Instance.UnregisterWithGC(TraitPtr);
 			}
 			
 			Trait->DestructTraitInstance(*this, Binding);
