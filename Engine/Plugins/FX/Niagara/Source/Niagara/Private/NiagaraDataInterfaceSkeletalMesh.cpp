@@ -1773,7 +1773,19 @@ USkinnedAsset* UNiagaraDataInterfaceSkeletalMesh::GetSkinnedMesh(FNiagaraSystemI
 	else if (!SystemInstance || !SystemInstance->GetWorld()->IsGameWorld())
 	{
 		// NOTE: We don't fall back on the preview mesh if we have a valid skeletal mesh component referenced
-		Mesh = PreviewMesh.LoadSynchronous();
+		Mesh = PreviewMesh.Get();
+
+		if (!Mesh)
+		{
+			Mesh = PreviewMesh.LoadSynchronous();
+
+			// if the soft object needed to be loaded we need to make sure that all the necessary streaming
+			// meta data has been initialized
+			if (Mesh)
+			{
+				Mesh->GetResourceForRendering();
+			}
+		}
 	}
 #endif
 
