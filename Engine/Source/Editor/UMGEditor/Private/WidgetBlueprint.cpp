@@ -711,7 +711,8 @@ void UWidgetBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 
 	if (UWidgetBlueprintGeneratedClass* BPGC = Cast< UWidgetBlueprintGeneratedClass>(GeneratedClass))
 	{
-		FWidgetBlueprintCompilerContext::UpdateGeneratedClassWidgetTree(this, BPGC, BPGC->GetWidgetTreeArchetype());
+		FWidgetBlueprintCompilerContext::ClearGeneratedClassWidgetTree(BPGC, false);
+		FWidgetBlueprintCompilerContext::UpdateGeneratedClassWidgetTree(this, BPGC, BPGC->GetWidgetTreeArchetype(), nullptr);
 	}
 }
 
