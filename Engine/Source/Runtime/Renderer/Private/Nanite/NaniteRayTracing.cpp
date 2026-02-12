@@ -180,7 +180,8 @@ static TAutoConsoleVariable<bool> CVarNaniteRayTracingDebug(
 );
 
 DECLARE_GPU_STAT(NaniteRayTracingUpdateStreaming);
-DECLARE_GPU_STAT(RebuildNaniteBLAS);
+DECLARE_GPU_STAT(NaniteRayTracingRebuildBLAS);
+DECLARE_GPU_STAT(NaniteRayTracingProcessBuildRequests);
 
 DECLARE_STATS_GROUP(TEXT("Nanite RayTracing"), STATGROUP_NaniteRayTracing, STATCAT_Advanced);
 
@@ -2515,6 +2516,8 @@ namespace Nanite
 
 	void FRayTracingManager::ProcessPendingPages(FRDGBuilder& GraphBuilder)
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "NaniteRayTracing::ProcessPendingPages");
+
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetFeatureLevel());
 
 		ProcessPendingUninstalledPages(GraphBuilder);
@@ -2554,6 +2557,8 @@ namespace Nanite
 		{
 			return;
 		}
+
+		RDG_EVENT_SCOPE(GraphBuilder, "NaniteRayTracing::UpdateBLAS");
 
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetFeatureLevel());
 
@@ -2944,6 +2949,8 @@ namespace Nanite
 			return;
 		}
 
+		RDG_EVENT_SCOPE(GraphBuilder, "NaniteRayTracing::DebugModeCLAS");
+
 		ShaderPrint::SetEnabled(true);
 
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetFeatureLevel());
@@ -2970,7 +2977,7 @@ namespace Nanite
 
 			PassParameters->RWSizeSum = GraphBuilder.CreateUAV(CLASSizeSumBuffer);
 
-			FNaniteRayTracingAllocateBLASCS::FPermutationDomain PermutationVector;
+			FNaniteRayTracingDebugHistogramCS::FPermutationDomain PermutationVector;
 
 			auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingDebugHistogramCS>(PermutationVector);
 			FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(CLASDataAllocator.GetMaxSize(), FNaniteRayTracingDebugHistogramCS::ThreadGroupSize);
@@ -2998,7 +3005,7 @@ namespace Nanite
 
 			PassParameters->RWSizeSum = GraphBuilder.CreateUAV(BLASSizeSumBuffer);
 
-			FNaniteRayTracingAllocateBLASCS::FPermutationDomain PermutationVector;
+			FNaniteRayTracingDebugHistogramCS::FPermutationDomain PermutationVector;
 
 			auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingDebugHistogramCS>(PermutationVector);
 			FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(MaxRuntimeResourceId + 1, FNaniteRayTracingDebugHistogramCS::ThreadGroupSize);
@@ -3029,7 +3036,7 @@ namespace Nanite
 			PassParameters->BLASHistogram = GraphBuilder.CreateSRV(BLASHistogramBuffer);
 			PassParameters->BLASSizeSum = GraphBuilder.CreateSRV(BLASSizeSumBuffer);
 
-			FNaniteRayTracingAllocateBLASCS::FPermutationDomain PermutationVector;
+			FNaniteRayTracingDebugCS::FPermutationDomain PermutationVector;
 
 			auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingDebugCS>(PermutationVector);
 			FIntVector GroupCount = FIntVector(1, 1, 1);
@@ -3045,8 +3052,12 @@ namespace Nanite
 			return false;
 		}
 
+		RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteRayTracingProcessBuildRequests, "NaniteRayTracing::ProcessBuildRequests");
+
 		if (GetRayTracingMode() == ERayTracingMode::CLAS)
 		{
+			RDG_EVENT_SCOPE(GraphBuilder, "NaniteRayTracing::UpdateModeCLAS");
+
 			ResizeCLASBufferIfNeeded(GraphBuilder);
 			ProcessPendingPages(GraphBuilder);
 			ResizeBLASBufferIfNeeded(GraphBuilder);
@@ -3159,7 +3170,7 @@ namespace Nanite
 
 		if (BuildParams.Num() > 0)
 		{
-			RDG_EVENT_SCOPE_STAT(GraphBuilder, RebuildNaniteBLAS, "RebuildNaniteBLAS");
+			RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteRayTracingRebuildBLAS, "NaniteRayTracingRebuildBLAS");
 
 			FRDGBufferDesc ScratchBufferDesc;
 			ScratchBufferDesc.Usage = EBufferUsageFlags::RayTracingScratch | EBufferUsageFlags::StructuredBuffer;
