@@ -48,16 +48,16 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FInt8PropertyParams");
+			return AppendMemberDecl(builder, identifier, tabs, "FInt8PropertyParams");
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
+		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
 		{
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FInt8PropertyParams", "UECodeGen_Private::EPropertyGenFlags::Int8");
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
+			AppendMemberDefStart(builder, context, identifier, offset, tabs, "FInt8PropertyParams", "UECodeGen_Private::EPropertyGenFlags::Int8");
+			AppendMemberDefEnd(builder, context, identifier);
 			return builder;
 		}
 

@@ -2,6 +2,8 @@
 
 #pragma warning disable 1591 // Disable documentation warning for this file
 
+using EpicGames.UHT.Types;
+
 namespace EpicGames.UHT.Utils
 {
 	/// <summary>
@@ -80,5 +82,37 @@ namespace EpicGames.UHT.Utils
 		public const string WithVerseVM = "WITH_VERSE_VM";
 		public const string WithVerseBPVM = "WITH_VERSE_BPVM";
 		public const string WithTests = "WITH_TESTS";
+
+		// Other strings
+		public const string Statics = "UHT_STATICS";
+		public const string PropertyCppIdentifierPrefix = "NewProp_";
+
+		// Identifiers
+		public static readonly UhtCppIdentifier TypeId = new("Type");
+		public static readonly UhtCppIdentifier StaticsTypeId = TypeId.MakeStatics();
+		public static readonly UhtCppIdentifier PropPointersId = new("PropPointers");
+		public static readonly UhtCppIdentifier StaticsPropPointersId = PropPointersId.MakeStatics();
+		public static readonly UhtCppIdentifier SingletonFuncArrayId = new("SingletonFuncArray");
+		public static readonly UhtCppIdentifier StaticsSingletonFuncArrayId = SingletonFuncArrayId.MakeStatics();
+		public static readonly UhtCppIdentifier FuncInfoId = new("FuncInfo");
+		public static readonly UhtCppIdentifier StaticsFuncInfoId = FuncInfoId.MakeStatics();
+		public static readonly UhtCppIdentifier FuncsId = new("Funcs");
+		public static readonly UhtCppIdentifier StaticsFuncsId = FuncsId.MakeStatics();
+		public static readonly UhtCppIdentifier ClassInfoId = new("ClassInfo");
+		public static readonly UhtCppIdentifier StaticsClassInfoId = ClassInfoId.MakeStatics();
+		public static readonly UhtCppIdentifier ScriptStructInfoId = new("ScriptStructInfo");
+		public static readonly UhtCppIdentifier StaticsScriptStructInfoId = ScriptStructInfoId.MakeStatics();
+		public static readonly UhtCppIdentifier EnumInfoId = new("EnumInfo");
+		public static readonly UhtCppIdentifier StaticsEnumInfoId = EnumInfoId.MakeStatics();
+		public static readonly UhtCppIdentifier RigVMStructsId = new("RigVMStructs");
+		public static readonly UhtCppIdentifier StaticsRigVMStructsId = RigVMStructsId.MakeStatics();
+		public static readonly UhtCppIdentifier VerseFuncsId = new("VerseFuncs");
+		public static readonly UhtCppIdentifier StaticsVerseFuncsId = VerseFuncsId.MakeStatics();
+
+		// Helper methods to generate cpp identifiers
+		public static UhtCppIdentifier GetPropertyIdentifier(UhtProperty? property)
+		{
+			return property != null ? new(PropertyCppIdentifierPrefix, property.EngineName, null) : new();
+		}
 	}
 }

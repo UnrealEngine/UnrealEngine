@@ -128,51 +128,51 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMetaDataDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendMetaData(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			CharTypeProperty.AppendMetaDataDecl(builder, context, name, GetNameSuffix(nameSuffix, "_Inner"), tabs);
-			return base.AppendMetaDataDecl(builder, context, name, nameSuffix, tabs);
+			CharTypeProperty.AppendMetaData(builder, context, identifier.AppendSuffix("_Inner"), tabs);
+			return base.AppendMetaData(builder, context, identifier, tabs);
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			builder.AppendMemberDecl(CharTypeProperty, context, name, GetNameSuffix(nameSuffix, "_Inner"), tabs);
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FVerseStringPropertyParams");
+			builder.AppendMemberDecl(CharTypeProperty, context, identifier.AppendSuffix("_Inner"), tabs);
+			return AppendMemberDecl(builder, identifier, tabs, "FVerseStringPropertyParams");
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			builder.AppendConstInitMemberDecl(CharTypeProperty, context, name, GetNameSuffix(nameSuffix, "_Inner"), tabs);
-			return base.AppendConstInitMemberDecl(builder, context, name, nameSuffix, tabs);
+			builder.AppendConstInitMemberDecl(CharTypeProperty, context, identifier.AppendSuffix("_Inner"), tabs);
+			return base.AppendConstInitMemberDecl(builder, context, identifier, tabs);
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
+		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
 		{
-			builder.AppendMemberDef(CharTypeProperty, context, name, GetNameSuffix(nameSuffix, "_Inner"), "0", tabs);
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FVerseStringPropertyParams", "UECodeGen_Private::EPropertyGenFlags::VerseString");
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
+			builder.AppendMemberDef(CharTypeProperty, context, identifier.AppendSuffix("_Inner"), "0", tabs);
+			AppendMemberDefStart(builder, context, identifier, offset, tabs, "FVerseStringPropertyParams", "UECodeGen_Private::EPropertyGenFlags::VerseString");
+			AppendMemberDefEnd(builder, context, identifier);
 			return builder;
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
 		{
-			builder.AppendConstInitMemberDef(CharTypeProperty, context, name, GetNameSuffix(nameSuffix, "_Inner"),
-				(builder) => builder.AppendConstInitMemberPtr(this, context, name, nameSuffix, tabs, ""), "0", tabs);
-			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			AppendConstInitMemberPtr(builder, context, name, GetNameSuffix(nameSuffix, "_Inner"), tabs);
+			builder.AppendConstInitMemberDef(CharTypeProperty, context, identifier.AppendSuffix("_Inner"),
+				(builder) => builder.AppendConstInitMemberPtr(this, identifier, tabs, ""), "0", tabs);
+			AppendConstInitMemberDefStart(builder, context, identifier, outerFunc, offset, tabs);
+			AppendConstInitMemberPtr(builder, identifier.AppendSuffix("_Inner"), tabs);
 			AppendConstInitMemberDefEnd(builder, context);
 			return builder;
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberPtr(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendMemberPtr(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			builder.AppendMemberPtr(CharTypeProperty, context, name, GetNameSuffix(nameSuffix, "_Inner"), tabs);
-			base.AppendMemberPtr(builder, context, name, nameSuffix, tabs);
+			builder.AppendMemberPtr(CharTypeProperty, context, identifier.AppendSuffix("_Inner"), tabs);
+			base.AppendMemberPtr(builder, context, identifier, tabs);
 			return builder;
 		}
 

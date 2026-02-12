@@ -588,55 +588,36 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="instances">Collected instances</param>
-		/// <param name="staticsName">Name of the statics section</param>
-		/// <param name="arrayName">The name of the arrray</param>
+		/// <param name="identifier">Name of the array</param>
 		/// <param name="tabs">Number of tabs to start the line</param>
 		/// <param name="endl">Text to end the line</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendArrayView<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, string? staticsName, string arrayName, int tabs, string endl) where T : UhtType
+		public static StringBuilder AppendArrayView<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, UhtCppIdentifier identifier, int tabs, string endl) where T : UhtType
 		{
 			UhtDefineScope noneAwareScopes = instances.NoneAwareScopes;
 
 			// We have no instances in the collection, the list will always be empty
 			if (instances.IsEmpty)
 			{
-				builder
-					.AppendTabs(tabs)
-					.Append("{}")
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"{{}}{endl}");
 			}
 
 			// If we have any instances that have no scope, then we can always just reference the array
 			else if (noneAwareScopes == UhtDefineScope.None)
 			{
-				builder
-					.AppendTabs(tabs)
-					.Append("MakeConstArrayView(")
-					.AppendCppName(staticsName, arrayName)
-					.Append(')')
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"MakeConstArrayView({identifier}){endl}");
 			}
 
 			// If the only scope we have is WITH_EDITORONLY_DATA, then we can use the existing macros
 			else if (noneAwareScopes == UhtDefineScope.EditorOnlyData)
 			{
-				builder
-					.AppendTabs(tabs)
-					.Append("IF_WITH_EDITORONLY_DATA(MakeConstArrayView(")
-					.AppendCppName(staticsName, arrayName)
-					.Append("), {})")
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"IF_WITH_EDITORONLY_DATA(MakeConstArrayView({identifier}), {{}}){endl}");
 			}
 
 			// If the only scope we have is WITH_EDITOR, then we can use the existing macros
 			else if (noneAwareScopes == UhtDefineScope.Editor)
 			{
-				builder
-					.AppendTabs(tabs)
-					.Append("IF_WITH_EDITOR(MakeConstArrayView(")
-					.AppendCppName(staticsName, arrayName)
-					.Append("), {})")
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"IF_WITH_EDITOR(MakeConstArrayView({identifier}), {{}}){endl}");
 			}
 
 			// Otherwise we have many different scopes but no none scope, must generate #if block
@@ -644,17 +625,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder.Append("\r\n");
 				builder.AppendIfPreprocessor(instances.AllScopes);
-				builder
-					.AppendTabs(tabs)
-					.Append("MakeArrayView(")
-					.AppendCppName(staticsName, arrayName)
-					.Append(')')
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"MakeConstArrayView({identifier}){endl}");
 				builder.AppendElsePreprocessor(instances.AllScopes);
-				builder
-					.AppendTabs(tabs)
-					.Append("{}")
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"{{}}{endl}");
 				builder.AppendEndIfPreprocessor(instances.AllScopes);
 			}
 			return builder;
@@ -665,78 +638,45 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="instances">Collected instances</param>
-		/// <param name="staticsName">Name of the statics section</param>
-		/// <param name="arrayName">The name of the arrray</param>
+		/// <param name="identifier">Name of the array</param>
 		/// <param name="tabs">Number of tabs to start the line</param>
 		/// <param name="endl">Text to end the line</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendArrayPtrAndCountLine<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, string? staticsName, string arrayName, int tabs, string endl) where T : UhtType
+		public static StringBuilder AppendArrayPtrAndCountLine<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, UhtCppIdentifier identifier, int tabs, string endl) where T : UhtType
 		{
 			UhtDefineScope noneAwareScopes = instances.NoneAwareScopes;
 
 			// We have no instances in the collection, the list will always be empty
 			if (instances.IsEmpty)
 			{
-				builder
-					.AppendTabs(tabs)
-					.Append("nullptr, 0")
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"nullptr, 0{endl}");
 			}
 
 			// If we have any instances that have no scope, then we can always just reference the array
 			else if (noneAwareScopes == UhtDefineScope.None)
 			{
-				builder
-					.AppendTabs(tabs)
-					.AppendCppName(staticsName, arrayName)
-					.Append(", UE_ARRAY_COUNT(")
-					.AppendCppName(staticsName, arrayName)
-					.Append(')')
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"{identifier}, UE_ARRAY_COUNT({identifier}){endl}");
 			}
 
 			// If the only scope we have is WITH_EDITORONLY_DATA, then we can use the existing macros
 			else if (noneAwareScopes == UhtDefineScope.EditorOnlyData)
 			{
-				builder
-					.AppendTabs(tabs)
-					.Append("IF_WITH_EDITORONLY_DATA(")
-					.AppendCppName(staticsName, arrayName)
-					.Append(", nullptr), IF_WITH_EDITORONLY_DATA(UE_ARRAY_COUNT(")
-					.AppendCppName(staticsName, arrayName)
-					.Append("), 0)")
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"IF_WITH_EDITORONLY_DATA({identifier}, nullptr), IF_WITH_EDITORONLY_DATA(UE_ARRAY_COUNT({identifier}), 0){endl}");
 			}
 
 			// If the only scope we have is WITH_EDITOR, then we can use the existing macros
 			else if (noneAwareScopes == UhtDefineScope.Editor)
 			{
-				builder
-					.AppendTabs(tabs)
-					.Append("IF_WITH_EDITOR(")
-					.AppendCppName(staticsName, arrayName)
-					.Append(", nullptr), IF_WITH_EDITOR(UE_ARRAY_COUNT(")
-					.AppendCppName(staticsName, arrayName)
-					.Append("), 0)")
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"IF_WITH_EDITOR({identifier}, nullptr), IF_WITH_EDITOR(UE_ARRAY_COUNT({identifier}), 0){endl}");
 			}
 
 			// Otherwise we have many different scopes but no none scope, must generate #if block
 			else
 			{
 				builder.AppendIfPreprocessor(instances.AllScopes);
-				builder
-					.AppendTabs(tabs)
-					.AppendCppName(staticsName, arrayName)
-					.Append(", UE_ARRAY_COUNT(")
-					.AppendCppName(staticsName, arrayName)
-					.Append(')')
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"{identifier}, UE_ARRAY_COUNT({identifier}){endl}");
 				builder.AppendElsePreprocessor(instances.AllScopes);
-				builder
-					.AppendTabs(tabs)
-					.Append("nullptr, 0")
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"nullptr, 0{endl}");
 				builder.AppendEndIfPreprocessor(instances.AllScopes);
 			}
 			return builder;
@@ -747,68 +687,45 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="instances">Collected instances</param>
-		/// <param name="staticsName">Name of the statics section</param>
-		/// <param name="arrayName">The name of the arrray</param>
+		/// <param name="identifier">Name of the array</param>
 		/// <param name="tabs">Number of tabs to start the line</param>
 		/// <param name="endl">Text to end the line</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendArrayPtrLine<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, string? staticsName, string arrayName, int tabs, string endl) where T : UhtType
+		public static StringBuilder AppendArrayPtrLine<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, UhtCppIdentifier identifier, int tabs, string endl) where T : UhtType
 		{
 			UhtDefineScope noneAwareScopes = instances.NoneAwareScopes;
 
 			// We have no instances in the collection, the list will always be empty
 			if (instances.IsEmpty)
 			{
-				builder
-					.AppendTabs(tabs)
-					.Append("nullptr")
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"nullptr{endl}");
 			}
 
 			// If we have any instances that have no scope, then we can always just reference the array
 			else if (noneAwareScopes == UhtDefineScope.None)
 			{
-				builder
-					.AppendTabs(tabs)
-					.AppendCppName(staticsName, arrayName)
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"{identifier}{endl}");
 			}
 
 			// If the only scope we have is WITH_EDITORONLY_DATA, then we can use the existing macros
 			else if (noneAwareScopes == UhtDefineScope.EditorOnlyData)
 			{
-				builder
-					.AppendTabs(tabs)
-					.Append("IF_WITH_EDITORONLY_DATA(")
-					.AppendCppName(staticsName, arrayName)
-					.Append(", nullptr)")
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"IF_WITH_EDITORONLY_DATA({identifier}, nullptr){endl}");
 			}
 
 			// If the only scope we have is WITH_EDITOR, then we can use the existing macros
 			else if (noneAwareScopes == UhtDefineScope.Editor)
 			{
-				builder
-					.AppendTabs(tabs)
-					.Append("IF_WITH_EDITOR(")
-					.AppendCppName(staticsName, arrayName)
-					.Append(", nullptr)")
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"IF_WITH_EDITOR({identifier}, nullptr){endl}");
 			}
 
 			// Otherwise we have many different scopes but no none scope, must generate #if block
 			else
 			{
 				builder.AppendIfPreprocessor(instances.AllScopes);
-				builder
-					.AppendTabs(tabs)
-					.AppendCppName(staticsName, arrayName)
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"{identifier}{endl}");
 				builder.AppendElsePreprocessor(instances.AllScopes);
-				builder
-					.AppendTabs(tabs)
-					.Append("nullptr")
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"nullptr{endl}");
 				builder.AppendEndIfPreprocessor(instances.AllScopes);
 			}
 			return builder;
@@ -819,72 +736,45 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="instances">Collected instances</param>
-		/// <param name="staticsName">Name of the statics section</param>
-		/// <param name="arrayName">The name of the arrray</param>
+		/// <param name="identifier">Name of the array</param>
 		/// <param name="tabs">Number of tabs to start the line</param>
 		/// <param name="endl">Text to end the line</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendArrayCountLine<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, string? staticsName, string arrayName, int tabs, string endl) where T : UhtType
+		public static StringBuilder AppendArrayCountLine<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, UhtCppIdentifier identifier, int tabs, string endl) where T : UhtType
 		{
 			UhtDefineScope noneAwareScopes = instances.NoneAwareScopes;
 
 			// We have no instances in the collection, the list will always be empty
 			if (instances.IsEmpty)
 			{
-				builder
-					.AppendTabs(tabs)
-					.Append('0')
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"0{endl}");
 			}
 
 			// If we have any instances that have no scope, then we can always just reference the array
 			else if (noneAwareScopes == UhtDefineScope.None)
 			{
-				builder
-					.AppendTabs(tabs)
-					.Append("UE_ARRAY_COUNT(")
-					.AppendCppName(staticsName, arrayName)
-					.Append(')')
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"UE_ARRAY_COUNT({identifier}){endl}");
 			}
 
 			// If the only scope we have is WITH_EDITORONLY_DATA, then we can use the existing macros
 			else if (noneAwareScopes == UhtDefineScope.EditorOnlyData)
 			{
-				builder
-					.AppendTabs(tabs)
-					.Append("IF_WITH_EDITORONLY_DATA(UE_ARRAY_COUNT(")
-					.AppendCppName(staticsName, arrayName)
-					.Append("), 0)")
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"IF_WITH_EDITORONLY_DATA(UE_ARRAY_COUNT({identifier}), 0){endl}");
 			}
 
 			// If the only scope we have is WITH_EDITOR, then we can use the existing macros
 			else if (noneAwareScopes == UhtDefineScope.Editor)
 			{
-				builder
-					.AppendTabs(tabs)
-					.Append("IF_WITH_EDITOR(UE_ARRAY_COUNT(")
-					.AppendCppName(staticsName, arrayName)
-					.Append("), 0)")
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"IF_WITH_EDITOR(UE_ARRAY_COUNT({identifier}), 0){endl}");
 			}
 
 			// Otherwise we have many different scopes but no none scope, must generate #if block
 			else
 			{
 				builder.AppendIfPreprocessor(instances.AllScopes);
-				builder
-					.AppendTabs(tabs)
-					.Append("UE_ARRAY_COUNT(")
-					.AppendCppName(staticsName, arrayName)
-					.Append(')')
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"UE_ARRAY_COUNT({identifier}){endl}");
 				builder.AppendElsePreprocessor(instances.AllScopes);
-				builder
-					.AppendTabs(tabs)
-					.Append('0')
-					.Append(endl);
+				builder.AppendTabs(tabs).Append($"0{endl}");
 				builder.AppendEndIfPreprocessor(instances.AllScopes);
 			}
 			return builder;
@@ -895,12 +785,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// </summary>
 		/// <param name="builder"></param>
 		/// <param name="link"></param>
-		/// <param name="context"></param>
 		/// <param name="tabs"></param>
 		/// <param name="prefix"></param>
 		/// <param name="endl"></param>
 		/// <returns></returns>
-		public static StringBuilder AppendScopeLink(this StringBuilder builder, UhtDefineScopeLink<UhtProperty>? link, IUhtPropertyMemberContext context, int tabs, string? prefix, string? endl)
+		public static StringBuilder AppendScopeLink(this StringBuilder builder, UhtDefineScopeLink<UhtProperty>? link, int tabs, string? prefix, string? endl)
 		{
 			// No link or link contains nothing
 			if (link is null)
@@ -914,7 +803,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					blockEmitter.Set(next?.DefineScope ?? UhtDefineScope.None);
 					builder.AppendTabs(tabs).Append(prefix);
-					builder.AppendConstInitMemberPtr(next, context, next?.EngineName, "", 0, endl);
+					builder.AppendConstInitMemberPtr(next, UhtNames.GetPropertyIdentifier(next), 0, endl);
 				}
 			}
 			return builder;
@@ -1036,15 +925,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 			}
 			return builder;
-		}
-
-		private static StringBuilder AppendCppName(this StringBuilder builder, string? staticsName, string arrayName)
-		{
-			if (!String.IsNullOrEmpty(staticsName))
-			{
-				builder.Append(staticsName).Append("::");
-			}
-			return builder.Append(arrayName);
 		}
 	}
 }

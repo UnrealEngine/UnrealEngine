@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using EpicGames.Core;
-using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Utils
@@ -21,11 +20,6 @@ namespace EpicGames.UHT.Utils
 		/// String of spaces used to generate code with proper indentation
 		/// </summary>
 		public static StringView SpacesString = new(new string(' ', 128));
-
-		/// <summary>
-		/// Names of meta data entries that will not appear in shipping builds for game code
-		/// </summary>
-		private static readonly HashSet<string> s_hiddenMetaDataNames = new([UhtNames.Comment, UhtNames.ToolTip], StringComparer.OrdinalIgnoreCase);
 
 		/// <summary>
 		/// Append tabs to the builder
@@ -110,224 +104,16 @@ namespace EpicGames.UHT.Utils
 		}
 
 		/// <summary>
-		/// Append a name declaration to the builder
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="namePrefix">Name prefix</param>
-		/// <param name="name">Name</param>
-		/// <param name="nameSuffix">Optional name suffix</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendNameDecl(this StringBuilder builder, string? namePrefix, string name, string? nameSuffix)
-		{
-			return builder.Append(namePrefix).Append(name).Append(nameSuffix);
-		}
-
-		/// <summary>
-		/// Append a name declaration to the builder
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="context">Property context used to get the name prefix</param>
-		/// <param name="name">Name</param>
-		/// <param name="nameSuffix">Optional name suffix</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendNameDecl(this StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix)
-		{
-			return builder.AppendNameDecl(context.NamePrefix, name, nameSuffix);
-		}
-
-		/// <summary>
-		/// Append a name definition to the builder
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="staticsName">Optional name of the statics block which will be output in the form of "StaticsName::"</param>
-		/// <param name="namePrefix">Name prefix</param>
-		/// <param name="name">Name</param>
-		/// <param name="nameSuffix">Optional name suffix</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendNameDef(this StringBuilder builder, string? staticsName, string? namePrefix, string name, string? nameSuffix)
-		{
-			if (!String.IsNullOrEmpty(staticsName))
-			{
-				builder.Append(staticsName).Append("::");
-			}
-			return builder.AppendNameDecl(namePrefix, name, nameSuffix);
-		}
-
-		/// <summary>
-		/// Append a name definition to the builder
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="context">Property context used to get the statics name and name prefix</param>
-		/// <param name="name">Name</param>
-		/// <param name="nameSuffix">Optional name suffix</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendNameDef(this StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix)
-		{
-			return builder.AppendNameDef(context.StaticsName, context.NamePrefix, name, nameSuffix);
-		}
-
-		/// <summary>
 		/// Append an array view construction expression for the given variable
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
-		/// <param name="staticsName">Name of the statics section</param>
-		/// <param name="arrayName">The name of the arrray, pass null to insert an expression for an empty array view</param>
+		/// <param name="identifier">The name of the array</param>
 		/// <param name="tabs">Number of tabs to start the line</param>
 		/// <param name="endl">Text to end the line</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendArrayView(this StringBuilder builder, string? staticsName, string? arrayName, int tabs, string? endl)
+		public static StringBuilder AppendArrayView(this StringBuilder builder, UhtCppIdentifier identifier, int tabs, string? endl)
 		{
-			if (arrayName is null)
-			{
-				return builder.AppendTabs(tabs).Append("{}").Append(endl);
-			}
-			if (staticsName is not null)
-			{
-				return builder.AppendTabs(tabs).Append("MakeArrayView(").Append(staticsName).Append("::").Append(arrayName).Append(')').Append(endl);
-			}
-			return builder.AppendTabs(tabs).Append("MakeArrayView(").Append(arrayName).Append(')').Append(endl);
-		}
-
-		/// <summary>
-		/// Append an array view construction expression for metadata if the metadata collection is not empty.
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="metaData">MetaData object to check for emptiness</param>
-		/// <param name="staticsName">Name of the statics section</param>
-		/// <param name="arrayName">The name of the arrray</param>
-		/// <param name="tabs">Number of tabs to start the line</param>
-		/// <param name="endl">Text to end the line</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMetaDataArrayView(this StringBuilder builder, UhtMetaData metaData, string? staticsName, string arrayName, int tabs, string endl)
-		{
-			if (metaData.IsEmpty())
-			{
-				return builder.AppendTabs(tabs).Append("{}").Append(endl);
-			}
-			if (!String.IsNullOrEmpty(staticsName))
-			{
-				return builder.AppendTabs(tabs).Append("MakeArrayView(").Append(staticsName).Append("::").Append(arrayName).Append(')').Append(endl);
-			}
-			return builder.AppendTabs(tabs).Append("MakeArrayView(").Append(arrayName).Append(')').Append(endl);
-		}
-
-		/// <summary>
-		/// Append the meta data parameters.  This is intended to be used as arguments to a function call.
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="type">Source type containing the meta data</param>
-		/// <param name="staticsName">Optional name of the statics block which will be output in the form of "StaticsName::"</param>
-		/// <param name="namePrefix">Name prefix</param>
-		/// <param name="name">Name</param>
-		/// <param name="nameSuffix">Optional name suffix</param>
-		/// <param name="metaNameSuffix">Suffix to be added to the meta data name</param>
-		/// <returns>Destination builder</returns>
-		private static StringBuilder AppendMetaDataParams(this StringBuilder builder, UhtType type, string? staticsName, string? namePrefix, string name, string? nameSuffix, string? metaNameSuffix)
-		{
-			if (!type.MetaData.IsEmpty())
-			{
-				return builder
-					.Append("METADATA_PARAMS(")
-					.Append("UE_ARRAY_COUNT(")
-					.AppendNameDef(staticsName, namePrefix, name, nameSuffix).Append(metaNameSuffix)
-					.Append("), ")
-					.AppendNameDef(staticsName, namePrefix, name, nameSuffix).Append(metaNameSuffix)
-					.Append(')');
-			}
-			else
-			{
-				return builder.Append("METADATA_PARAMS(0, nullptr)");
-			}
-		}
-
-		/// <summary>
-		/// Append the meta data parameters.  This is intended to be used as arguments to a function call.
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="type">Source type containing the meta data</param>
-		/// <param name="staticsName">Optional name of the statics block which will be output in the form of "StaticsName::"</param>
-		/// <param name="name">Name</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMetaDataParams(this StringBuilder builder, UhtType type, string? staticsName, string name)
-		{
-			return builder.AppendMetaDataParams(type, staticsName, null, name, null, null);
-		}
-
-		/// <summary>
-		/// Append the meta data parameters.  This is intended to be used as arguments to a function call.
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="property">Source type containing the meta data</param>
-		/// <param name="context">Property context used to get the statics name and name prefix</param>
-		/// <param name="name">Name</param>
-		/// <param name="nameSuffix">Optional name suffix</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMetaDataParams(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, string name, string nameSuffix)
-		{
-			return builder.AppendMetaDataParams(property, null, context.NamePrefix, name, nameSuffix, context.MetaDataSuffix);
-		}
-
-		/// <summary>
-		/// Append the metadata definition, i.e. a definition for a array of structures containing name/value string pairs.
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="type">Source type containing the meta data</param>
-		/// <param name="settings">Access to necessary info for code generation such as code format</param>
-		/// <param name="namePrefix">Name prefix</param>
-		/// <param name="name">Name</param>
-		/// <param name="nameSuffix">Optional name suffix</param>
-		/// <param name="metaNameSuffix">Optional meta data name suffix</param>
-		/// <param name="tabs">Number of tabs to indent</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMetaDataDefinition(this StringBuilder builder, UhtType type, IUhtSessionSettingsProvider settings, string? namePrefix, string name, string? nameSuffix, string? metaNameSuffix, int tabs)
-		{
-			if (!type.MetaData.IsEmpty())
-			{
-				bool isPartOfEngine = type.Module.IsPartOfEngine;
-				List<KeyValuePair<string, string>> sortedMetaData = type.MetaData.GetSorted();
-				if (settings.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))
-				{
-					using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", settings.IsUsingMultipleCompiledInObjectFormats);
-					builder.AppendTabs(tabs).Append("static constexpr UE::CodeGen::ConstInit::FMetaData ").AppendNameDecl(namePrefix, name, nameSuffix).Append(metaNameSuffix).Append("[] = {\r\n");
-					foreach (KeyValuePair<string, string> kvp in sortedMetaData)
-					{
-						bool restricted = !isPartOfEngine && s_hiddenMetaDataNames.Contains(kvp.Key);
-						if (restricted)
-						{
-							builder.Append("#if !UE_BUILD_SHIPPING\r\n");
-						}
-						// TODO: Make UTF8TEXT and change code generation to emit \u and \U instad of \x 
-						builder.AppendTabs(tabs + 1).Append("{ ").AppendUTF8LiteralString(kvp.Key).Append(", ").AppendUTF8LiteralString(kvp.Value).Append(" },\r\n");
-						if (restricted)
-						{
-							builder.Append("#endif\r\n");
-						}
-					}
-
-					builder.AppendTabs(tabs).Append("};\r\n");
-				}
-				if (settings.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.Params))
-				{
-					using UhtConditionalMacroBlock block = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", settings.IsUsingMultipleCompiledInObjectFormats);
-					builder.AppendTabs(tabs).Append("static constexpr UECodeGen_Private::FMetaDataPairParam ").AppendNameDecl(namePrefix, name, nameSuffix).Append(metaNameSuffix).Append("[] = {\r\n");
-					foreach (KeyValuePair<string, string> kvp in sortedMetaData)
-					{
-						bool restricted = !isPartOfEngine && s_hiddenMetaDataNames.Contains(kvp.Key);
-						if (restricted)
-						{
-							builder.Append("#if !UE_BUILD_SHIPPING\r\n");
-						}
-						builder.AppendTabs(tabs + 1).Append("{ ").AppendUTF8LiteralString(kvp.Key).Append(", ").AppendUTF8LiteralString(kvp.Value).Append(" },\r\n");
-						if (restricted)
-						{
-							builder.Append("#endif\r\n");
-						}
-					}
-
-					builder.AppendTabs(tabs).Append("};\r\n");
-				}
-			}
-			return builder;
+			return builder.AppendTabs(tabs).Append($"MakeArrayView({identifier}){endl}");
 		}
 
 		/// <summary>

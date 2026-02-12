@@ -128,30 +128,30 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMetaDataDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendMetaData(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			ValueProperty.AppendMetaDataDecl(builder, context, name, GetNameSuffix(nameSuffix, "_ElementProp"), tabs);
-			return base.AppendMetaDataDecl(builder, context, name, nameSuffix, tabs);
+			ValueProperty.AppendMetaData(builder, context, identifier.AppendSuffix("_ElementProp"), tabs);
+			return base.AppendMetaData(builder, context, identifier, tabs);
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			builder.AppendMemberDecl(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ElementProp"), tabs);
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FSetPropertyParams");
+			builder.AppendMemberDecl(ValueProperty, context, identifier.AppendSuffix("_ElementProp"), tabs);
+			return AppendMemberDecl(builder, identifier, tabs, "FSetPropertyParams");
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			builder.AppendConstInitMemberDecl(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ElementProp"), tabs);
-			return base.AppendConstInitMemberDecl(builder, context, name, nameSuffix, tabs);
+			builder.AppendConstInitMemberDecl(ValueProperty, context, identifier.AppendSuffix("_ElementProp"), tabs);
+			return base.AppendConstInitMemberDecl(builder, context, identifier, tabs);
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
+		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
 		{
-			builder.AppendMemberDef(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ElementProp"), "0", tabs);
+			builder.AppendMemberDef(ValueProperty, context, identifier.AppendSuffix("_ElementProp"), "0", tabs);
 
 			if (ValueProperty is UhtStructProperty structProperty)
 			{
@@ -164,16 +164,16 @@ namespace EpicGames.UHT.Types
 					.Append("' is used in a TSet but does not have a GetValueTypeHash defined\");\r\n");
 			}
 
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FSetPropertyParams", "UECodeGen_Private::EPropertyGenFlags::Set");
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
+			AppendMemberDefStart(builder, context, identifier, offset, tabs, "FSetPropertyParams", "UECodeGen_Private::EPropertyGenFlags::Set");
+			AppendMemberDefEnd(builder, context, identifier);
 			return builder;
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
 		{
-			builder.AppendConstInitMemberDef(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ElementProp"),
-				(builder) => builder.AppendConstInitMemberPtr(this, context, name, nameSuffix, tabs, ""), "0", tabs);
+			builder.AppendConstInitMemberDef(ValueProperty, context, identifier.AppendSuffix("_ElementProp"),
+				(builder) => builder.AppendConstInitMemberPtr(this, identifier, tabs, ""), "0", tabs);
 			if (ValueProperty is UhtStructProperty structProperty)
 			{
 				builder
@@ -184,8 +184,8 @@ namespace EpicGames.UHT.Types
 					.Append(structProperty.ScriptStruct.FullyQualifiedSourceName)
 					.Append("' is used in a TSet but does not have a GetValueTypeHash defined\");\r\n");
 			}
-			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			ValueProperty.AppendConstInitMemberPtr(builder, context, name, GetNameSuffix(nameSuffix, "_ElementProp"), tabs).Append(", ");
+			AppendConstInitMemberDefStart(builder, context, identifier, outerFunc, offset, tabs);
+			ValueProperty.AppendConstInitMemberPtr(builder, identifier.AppendSuffix("_ElementProp"), tabs).Append(", ");
 			builder.Append("(int32)sizeof(").AppendPropertyText(ValueProperty, UhtPropertyTextType.Generic).Append("), ");
 			builder.Append("(int32)alignof(").AppendPropertyText(ValueProperty, UhtPropertyTextType.Generic).Append("), ");
 			AppendConstInitMemberDefEnd(builder, context);
@@ -193,10 +193,10 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberPtr(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendMemberPtr(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			builder.AppendMemberPtr(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ElementProp"), tabs);
-			base.AppendMemberPtr(builder, context, name, nameSuffix, tabs);
+			builder.AppendMemberPtr(ValueProperty, context, identifier.AppendSuffix("_ElementProp"), tabs);
+			base.AppendMemberPtr(builder, context, identifier, tabs);
 			return builder;
 		}
 

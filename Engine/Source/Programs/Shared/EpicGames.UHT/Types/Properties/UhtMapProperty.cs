@@ -176,50 +176,50 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMetaDataDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendMetaData(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			ValueProperty.AppendMetaDataDecl(builder, context, name, GetNameSuffix(nameSuffix, "_ValueProp"), tabs);
-			KeyProperty.AppendMetaDataDecl(builder, context, name, GetNameSuffix(nameSuffix, "_Key_KeyProp"), tabs);
-			return base.AppendMetaDataDecl(builder, context, name, nameSuffix, tabs);
+			ValueProperty.AppendMetaData(builder, context, identifier.AppendSuffix("_ValueProp"), tabs);
+			KeyProperty.AppendMetaData(builder, context, identifier.AppendSuffix("_Key_KeyProp"), tabs);
+			return base.AppendMetaData(builder, context, identifier, tabs);
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			builder.AppendMemberDecl(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ValueProp"), tabs);
-			builder.AppendMemberDecl(KeyProperty, context, name, GetNameSuffix(nameSuffix, "_Key_KeyProp"), tabs);
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, "FMapPropertyParams");
+			builder.AppendMemberDecl(ValueProperty, context, identifier.AppendSuffix("_ValueProp"), tabs);
+			builder.AppendMemberDecl(KeyProperty, context, identifier.AppendSuffix("_Key_KeyProp"), tabs);
+			return AppendMemberDecl(builder, identifier, tabs, "FMapPropertyParams");
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
 			builder
-				.AppendConstInitMemberDecl(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ValueProp"), tabs)
-				.AppendConstInitMemberDecl(KeyProperty, context, name, GetNameSuffix(nameSuffix, "_Key_KeyProp"), tabs);
-			return base.AppendConstInitMemberDecl(builder, context, name, nameSuffix, tabs);
+				.AppendConstInitMemberDecl(ValueProperty, context, identifier.AppendSuffix("_ValueProp"), tabs)
+				.AppendConstInitMemberDecl(KeyProperty, context, identifier.AppendSuffix("_Key_KeyProp"), tabs);
+			return base.AppendConstInitMemberDecl(builder, context, identifier, tabs);
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
+		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
 		{
-			builder.AppendMemberDef(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ValueProp"), "1", tabs);
-			builder.AppendMemberDef(KeyProperty, context, name, GetNameSuffix(nameSuffix, "_Key_KeyProp"), "0", tabs);
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FMapPropertyParams", "UECodeGen_Private::EPropertyGenFlags::Map");
+			builder.AppendMemberDef(ValueProperty, context, identifier.AppendSuffix("_ValueProp"), "1", tabs);
+			builder.AppendMemberDef(KeyProperty, context, identifier.AppendSuffix("_Key_KeyProp"), "0", tabs);
+			AppendMemberDefStart(builder, context, identifier, offset, tabs, "FMapPropertyParams", "UECodeGen_Private::EPropertyGenFlags::Map");
 			builder.Append(Allocator == UhtPropertyAllocator.MemoryImage ? "EMapPropertyFlags::UsesMemoryImageAllocator" : "EMapPropertyFlags::None").Append(", ");
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
+			AppendMemberDefEnd(builder, context, identifier);
 			return builder;
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
 		{
-			void ThisOuterFunc(StringBuilder builder) => builder.AppendConstInitMemberPtr(this, context, name, nameSuffix, tabs, "");
-			builder.AppendConstInitMemberDef(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ValueProp"), ThisOuterFunc, "1", tabs);
-			builder.AppendConstInitMemberDef(KeyProperty, context, name, GetNameSuffix(nameSuffix, "_Key_KeyProp"), ThisOuterFunc, "0", tabs);
-			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-			builder.AppendConstInitMemberPtr(KeyProperty, context, name, GetNameSuffix(nameSuffix, "_Key_KeyProp"), tabs, ", ");
-			builder.AppendConstInitMemberPtr(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ValueProp"), tabs, ", ");
+			void ThisOuterFunc(StringBuilder builder) => builder.AppendConstInitMemberPtr(this, identifier, tabs, "");
+			builder.AppendConstInitMemberDef(ValueProperty, context, identifier.AppendSuffix("_ValueProp"), ThisOuterFunc, "1", tabs);
+			builder.AppendConstInitMemberDef(KeyProperty, context, identifier.AppendSuffix("_Key_KeyProp"), ThisOuterFunc, "0", tabs);
+			AppendConstInitMemberDefStart(builder, context, identifier, outerFunc, offset, tabs);
+			builder.AppendConstInitMemberPtr(KeyProperty, identifier.AppendSuffix("_Key_KeyProp"), tabs, ", ");
+			builder.AppendConstInitMemberPtr(ValueProperty, identifier.AppendSuffix("_ValueProp"), tabs, ", ");
 			builder.Append(Allocator == UhtPropertyAllocator.MemoryImage ? "EMapPropertyFlags::UsesMemoryImageAllocator" : "EMapPropertyFlags::None").Append(", ");
 			builder.Append("(int32)sizeof(").AppendPropertyText(KeyProperty, UhtPropertyTextType.Generic).Append("), ");
 			builder.Append("(int16)alignof(").AppendPropertyText(KeyProperty, UhtPropertyTextType.Generic).Append("), ");
@@ -230,11 +230,11 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberPtr(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendMemberPtr(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			builder.AppendMemberPtr(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ValueProp"), tabs);
-			builder.AppendMemberPtr(KeyProperty, context, name, GetNameSuffix(nameSuffix, "_Key_KeyProp"), tabs);
-			base.AppendMemberPtr(builder, context, name, nameSuffix, tabs);
+			builder.AppendMemberPtr(ValueProperty, context, identifier.AppendSuffix("_ValueProp"), tabs);
+			builder.AppendMemberPtr(KeyProperty, context, identifier.AppendSuffix("_Key_KeyProp"), tabs);
+			base.AppendMemberPtr(builder, context, identifier, tabs);
 			return builder;
 		}
 

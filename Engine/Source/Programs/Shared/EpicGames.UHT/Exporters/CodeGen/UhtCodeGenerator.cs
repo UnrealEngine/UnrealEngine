@@ -108,27 +108,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public int GetObjectIndex(UhtObject obj);
 	}
 
-	/// <summary>
-	/// Interface to provide global settings during code generation. 
-	/// </summary>
-	public interface IUhtSessionSettingsProvider
-	{
-		/// <summary>
-		/// Returns whether UHT should generate a certain type of code for compiled-in object instances
-		/// </summary>
-		/// <param name="format">Format to test for</param>
-		/// <returns>Whether the given format is active - multiple formats may be active in certain development modes</returns>
-		public bool IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat format);
-
-		/// <summary>
-		/// Returns whether UHT is emitting code for multiple compiled-in object formats, and therefore such
-		/// code should be surrounded by preprocessor checks
-		/// </summary>
-		public bool IsUsingMultipleCompiledInObjectFormats { get; }
-	}
-
 	[UnrealHeaderTool]
-	sealed class UhtCodeGenerator : IUhtSingletonNameProvider, IUhtSessionSettingsProvider
+	sealed class UhtCodeGenerator : IUhtSingletonNameProvider
 	{
 		[UhtExporter(Name = "CodeGen", Description = "Standard UnrealEngine code generation", Options = UhtExporterOptions.Default,
 			CppFilters = new string[] { "*.generated.cpp", "*.generated.*.cpp", "*.gen.cpp", "*.gen.*.cpp" },
@@ -367,14 +348,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			throw new UhtIceException($"Invalid UhtSingletonType value {type}");
 		}
-
-		public bool IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat format) => Session.IsUsingCompiledInObjectFormat(format);
-
-		/// <summary>
-		/// Returns whether UHT is emitting code for multiple compiled-in object formats, and therefore such
-		/// code should be surrounded by preprocessor checks
-		/// </summary>
-		public bool IsUsingMultipleCompiledInObjectFormats => Session.IsUsingMultipleCompiledInObjectFormats;
 		#endregion
 
 		#region Information initialization

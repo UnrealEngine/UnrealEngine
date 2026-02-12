@@ -34,7 +34,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			{
 				using BorrowStringBuilder borrower = new(StringBuilderCache.Big);
-				const string MetaDataParamsName = "Package_MetaDataParams";
 				StringBuilder builder = borrower.StringBuilder;
 
 				// Collect information from all of the headers
@@ -212,7 +211,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					string strippedName = PackageInfos[package.PackageTypeIndex].StrippedName;
 					string singletonName = GetSingletonName(package, UhtSingletonType.Registered);
-					string staticsName = GetSingletonName(package, UhtSingletonType.Statics);
 					UhtUsedDefineScopes<UhtField> packageSingletons = new([.. singletons.Where(x => x.Package == package)]);
 					EPackageFlags flags = package.PackageFlags & (EPackageFlags.ClientOptional | EPackageFlags.ServerSideOnly | EPackageFlags.EditorOnly | EPackageFlags.Developer | EPackageFlags.UncookedOnly);
 
@@ -229,7 +227,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							.Append("\t\t\t.Outer = nullptr,\r\n")
 							.Append("\t\t},\r\n")
 							.Append($"\t\t.Flags = EPackageFlags(PKG_CompiledIn | 0x{(uint)flags:X8}),\r\n")
-							.Append($"\t\tIF_WITH_METADATA(.MetaData = ").AppendMetaDataArrayView(package.MetaData, null, MetaDataParamsName, 2, ",)\r\n")
+							.Append($"\t\tIF_WITH_METADATA(.MetaData = ").AppendMetaDataArrayView(package.MetaData, UhtNames.TypeId, 0, ",)\r\n")
 							.Append($"\t\t.BodiesHash = 0x{(uint)bodiesHash:X8},\r\n")
 							.Append($"\t\t.DeclarationsHash = 0x{(uint)declarationsHash:X8},\r\n")
 							.Append("});\r\n")
@@ -252,12 +250,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 						builder.Append("\t\tstatic const UECodeGen_Private::FPackageParams PackageParams = {\r\n");
 						builder.Append("\t\t\t").AppendUTF8LiteralString(package.SourceName).Append(",\r\n");
-						builder.AppendArrayPtrLine(packageSingletons, null, "SingletonFuncArray", 3, ",\r\n");
-						builder.AppendArrayCountLine(packageSingletons, null, "SingletonFuncArray", 3, ",\r\n");
+						builder.AppendArrayPtrLine(packageSingletons, UhtNames.SingletonFuncArrayId, 3, ",\r\n");
+						builder.AppendArrayCountLine(packageSingletons, UhtNames.SingletonFuncArrayId, 3, ",\r\n");
 						builder.Append("\t\t\tPKG_CompiledIn | ").Append($"0x{(uint)flags:X8}").Append(",\r\n");
 						builder.Append("\t\t\t").Append($"0x{(uint)bodiesHash:X8}").Append(",\r\n");
 						builder.Append("\t\t\t").Append($"0x{(uint)declarationsHash:X8}").Append(",\r\n");
-						builder.Append("\t\t\t").AppendMetaDataParams(package, null, MetaDataParamsName).Append("\r\n");
+						builder.Append("\t\t\t").AppendMetaDataParams(package, UhtNames.TypeId).Append("\r\n");
 						builder.Append("\t\t};\r\n");
 						builder.Append("\t\tUECodeGen_Private::ConstructUPackage(Z_Registration_Info_UPackage_").Append(strippedName).Append(".OuterSingleton, PackageParams);\r\n");
 						builder.Append("\t}\r\n");

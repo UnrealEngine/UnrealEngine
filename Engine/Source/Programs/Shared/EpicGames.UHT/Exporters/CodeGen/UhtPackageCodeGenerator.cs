@@ -133,55 +133,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	public static class UhtPackageCodeGeneratorExtensions
 	{
 		/// <summary>
-		/// Append a metadata definition for a type without properties (e.g. an enum)
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="type">Source type containing the meta data</param>
-		/// <param name="settings">Access to code generation settings</param>
-		/// <param name="name">Name</param>
-		/// <param name="tabs">Number of tabs to indent</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMetaDataDecl(this StringBuilder builder, UhtType type, IUhtSessionSettingsProvider settings, string name, int tabs)
-		{
-			if (!type.MetaData.IsEmpty())
-			{
-				builder.Append("#if WITH_METADATA\r\n");
-				builder.AppendMetaDataDefinition(type, settings, /*namePrefix*/null, name, /*nameSuffix*/ null, /*metaNameSuffix*/ null, tabs); // Appends an entire array definition
-				builder.Append("#endif // WITH_METADATA\r\n");
-			}
-			return builder;
-		}
-
-		/// <summary>
-		/// Append a metadata ddefinition for a type with properties (e.g. a class or struct)
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="type">Source type containing the meta data</param>
-		/// <param name="propertyContext">Context for formatting properties</param>
-		/// <param name="properties">Optional collection of properties to output</param>
-		/// <param name="name">Name</param>
-		/// <param name="tabs">Number of tabs to indent</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMetaDataDecl(this StringBuilder builder, UhtType type, IUhtPropertyMemberContext propertyContext, UhtUsedDefineScopes<UhtProperty>? properties, string name, int tabs)
-		{
-			if (!type.MetaData.IsEmpty() || (properties != null && properties.Instances.Any(x => !x.MetaData.IsEmpty())))
-			{
-				builder.Append("#if WITH_METADATA\r\n");
-				builder.AppendMetaDataDefinition(type, propertyContext, /*namePrefix*/null, name, /*nameSuffix*/ null, /*metaNameSuffix*/ null, tabs); // Appends an entire array definition
-				if (propertyContext != null && properties != null)
-				{
-					builder.AppendInstances(properties, 
-						(builder, property) =>
-						{
-							property.AppendMetaDataDecl(builder, propertyContext, property.EngineName, "", tabs);
-						});
-				}
-				builder.Append("#endif // WITH_METADATA\r\n");
-			}
-			return builder;
-		}
-
-		/// <summary>
 		/// Append an expression to reference a singleton. i.e. the name of a factory function, or an address-of expression for a constinit variable ref. 
 		/// </summary>
 		/// <param name="builder">String builder</param>

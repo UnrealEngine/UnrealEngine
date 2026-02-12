@@ -237,69 +237,69 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMetaDataDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendMetaData(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			UnderlyingProperty?.AppendMetaDataDecl(builder, context, name, GetNameSuffix(nameSuffix, "_Underlying"), tabs);
-			return base.AppendMetaDataDecl(builder, context, name, nameSuffix, tabs);
+			UnderlyingProperty?.AppendMetaData(builder, context, identifier.AppendSuffix("_Underlying"), tabs);
+			return base.AppendMetaData(builder, context, identifier, tabs);
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
-		{
-			if (UnderlyingProperty != null)
-			{
-				builder.AppendMemberDecl(UnderlyingProperty, context, name, GetNameSuffix(nameSuffix, "_Underlying"), tabs);
-			}
-			return AppendMemberDecl(builder, context, name, nameSuffix, tabs, Enum.CppForm != UhtEnumCppForm.EnumClass ? "FBytePropertyParams" : "FEnumPropertyParams");
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
 			if (UnderlyingProperty != null)
 			{
-				builder.AppendConstInitMemberDecl(UnderlyingProperty, context, name, GetNameSuffix(nameSuffix, "_Underlying"), tabs);
+				builder.AppendMemberDecl(UnderlyingProperty, context, identifier.AppendSuffix("_Underlying"), tabs);
 			}
-			return base.AppendConstInitMemberDecl(builder, context, name, nameSuffix, tabs);
+			return AppendMemberDecl(builder, identifier, tabs, Enum.CppForm != UhtEnumCppForm.EnumClass ? "FBytePropertyParams" : "FEnumPropertyParams");
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
+		public override StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
+		{
+			if (UnderlyingProperty != null)
+			{
+				builder.AppendConstInitMemberDecl(UnderlyingProperty, context, identifier.AppendSuffix("_Underlying"), tabs);
+			}
+			return base.AppendConstInitMemberDecl(builder, context, identifier, tabs);
+		}
+
+		/// <inheritdoc/>
+		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
 		{
 			if (Enum.CppForm == UhtEnumCppForm.EnumClass)
 			{
 				if (UnderlyingProperty != null)
 				{
-					builder.AppendMemberDef(UnderlyingProperty, context, name, GetNameSuffix(nameSuffix, "_Underlying"), "0", tabs);
+					builder.AppendMemberDef(UnderlyingProperty, context, identifier.AppendSuffix("_Underlying"), "0", tabs);
 				}
-				AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FEnumPropertyParams", "UECodeGen_Private::EPropertyGenFlags::Enum");
+				AppendMemberDefStart(builder, context, identifier, offset, tabs, "FEnumPropertyParams", "UECodeGen_Private::EPropertyGenFlags::Enum");
 				AppendMemberDefRef(builder, context, Enum, UhtSingletonType.Registered);
-				AppendMemberDefEnd(builder, context, name, nameSuffix);
+				AppendMemberDefEnd(builder, context, identifier);
 				return builder;
 			}
 			else
 			{
-				AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FBytePropertyParams", "UECodeGen_Private::EPropertyGenFlags::Byte");
+				AppendMemberDefStart(builder, context, identifier, offset, tabs, "FBytePropertyParams", "UECodeGen_Private::EPropertyGenFlags::Byte");
 				AppendMemberDefRef(builder, context, Enum, UhtSingletonType.Registered);
-				AppendMemberDefEnd(builder, context, name, nameSuffix);
+				AppendMemberDefEnd(builder, context, identifier);
 			}
 			return builder;
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
 		{
 			if (Enum.CppForm == UhtEnumCppForm.EnumClass)
 			{
 				if (UnderlyingProperty != null)
 				{
-					builder.AppendConstInitMemberDef(UnderlyingProperty, context, name, GetNameSuffix(nameSuffix, "_Underlying"), (builder) =>
+					builder.AppendConstInitMemberDef(UnderlyingProperty, context, identifier.AppendSuffix("_Underlying"), (builder) =>
 					{
-						builder.AppendConstInitMemberPtr(this, context, name, nameSuffix, tabs, "");
+						builder.AppendConstInitMemberPtr(this, identifier, tabs, "");
 					}, "0", tabs);
 				}
-				AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
-				builder.AppendConstInitMemberPtr(UnderlyingProperty, context, name, GetNameSuffix(nameSuffix, "_Underlying"), tabs, ", ");
+				AppendConstInitMemberDefStart(builder, context, identifier, outerFunc, offset, tabs);
+				builder.AppendConstInitMemberPtr(UnderlyingProperty, identifier.AppendSuffix("_Underlying"), tabs, ", ");
 				if (UnderlyingProperty == null)
 				{
 					builder.Append("0, ");
@@ -314,7 +314,7 @@ namespace EpicGames.UHT.Types
 			}
 			else
 			{
-				AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
+				AppendConstInitMemberDefStart(builder, context, identifier, outerFunc, offset, tabs);
 				builder.Append($"{ConstInitSingletonRef(context, Enum, true)}, ");
 				AppendConstInitMemberDefEnd(builder, context);
 			}
@@ -322,13 +322,13 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberPtr(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendMemberPtr(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
 			if (UnderlyingProperty != null)
 			{
-				builder.AppendMemberPtr(UnderlyingProperty, context, name, GetNameSuffix(nameSuffix, "_Underlying"), tabs);
+				builder.AppendMemberPtr(UnderlyingProperty, context, identifier.AppendSuffix("_Underlying"), tabs);
 			}
-			base.AppendMemberPtr(builder, context, name, nameSuffix, tabs);
+			base.AppendMemberPtr(builder, context, identifier, tabs);
 			return builder;
 		}
 

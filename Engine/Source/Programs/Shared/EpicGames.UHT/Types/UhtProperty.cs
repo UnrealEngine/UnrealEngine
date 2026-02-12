@@ -647,7 +647,7 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Property member context provides extra context when formatting the member declaration and definitions.
 	/// </summary>
-	public interface IUhtPropertyMemberContext : IUhtObjectLinker, IUhtSessionSettingsProvider
+	public interface IUhtPropertyMemberContext : IUhtObjectLinker
 	{
 		/// <summary>
 		/// The outer/owning structure
@@ -655,29 +655,9 @@ namespace EpicGames.UHT.Types
 		public UhtStruct OuterStruct { get; }
 
 		/// <summary>
-		/// The outer/owning structure namespace name.  In some cases, this can differ from the OuterStruct.Namespace.FullName
+		/// The OuterStruct's identifier
 		/// </summary>
-		public string OuterStructNamespaceName { get; }
-
-		/// <summary>
-		/// The outer/owning structure source name.  In some cases, this can differ from the OuterStruct.SourceName
-		/// </summary>
-		public string OuterStructSourceName { get; }
-
-		/// <summary>
-		/// Name of the statics block for static definitions for the outer object
-		/// </summary>
-		public string StaticsName { get; }
-
-		/// <summary>
-		/// Prefix to apply to declaration names
-		/// </summary>
-		public string NamePrefix { get; }
-
-		/// <summary>
-		/// Suffix to add to the declaration name
-		/// </summary>
-		public string MetaDataSuffix { get; }
+		public UhtCppIdentifier OuterIdentifier { get; }
 
 		/// <summary>
 		/// Return the hash code for a given object
@@ -685,7 +665,6 @@ namespace EpicGames.UHT.Types
 		/// <param name="obj">Object in question</param>
 		/// <returns>Hash code</returns>
 		public IoHash GetTypeHash(UhtObject obj);
-
 	}
 
 	/// <summary>
@@ -1411,62 +1390,43 @@ namespace EpicGames.UHT.Types
 			return builder;
 		}
 
+		#region Metadata support
 		/// <summary>
 		/// Append the required code to declare the properties meta data
 		/// </summary>
 		/// <param name="builder">Output builder</param>
 		/// <param name="context">Current context</param>
-		/// <param name="name">Name of the property.  This is needed in some cases where the name in the declarations doesn't match the property name.</param>
-		/// <param name="nameSuffix">Suffix to the property name</param>
+		/// <param name="identifier">Identifier of the property.</param>
 		/// <param name="tabs">Number of tabs prefix the line with</param>
 		/// <returns>Output builder</returns>
-		public virtual StringBuilder AppendMetaDataDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public virtual StringBuilder AppendMetaData(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			return builder.AppendMetaDataDefinition(this, context, context.NamePrefix, name, nameSuffix, context.MetaDataSuffix, tabs);
+			return builder.AppendMetaData(this, identifier, tabs);
 		}
+		#endregion
 
+		#region Params code gen support
 		/// <summary>
 		/// Append the required code to declare the property as a member
 		/// </summary>
 		/// <param name="builder">Output builder</param>
 		/// <param name="context">Current context</param>
-		/// <param name="name">Name of the property.  This is needed in some cases where the name in the declarations doesn't match the property name.</param>
-		/// <param name="nameSuffix">Suffix to the property name</param>
+		/// <param name="identifier">Identifier of the property.</param>
 		/// <param name="tabs">Number of tabs prefix the line with</param>
 		/// <returns>Output builder</returns>
-		public abstract StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs);
-
-		/// <summary>
-		/// Append a declaration of the given property as a constinit variable.
-		/// For non-compound properties this is simply a declaration of a single variable of the appropriate type.
-		/// For comound properties this must be overridden to declare the inner/key/value property.
-		/// </summary>
-		/// <param name="builder">Output builder</param>
-		/// <param name="context">Current context</param>
-		/// <param name="name">Name of the property.  This is needed in some cases where the name in the declarations doesn't match the property name.</param>
-		/// <param name="nameSuffix">Suffix to the property name</param>
-		/// <param name="tabs">Number of tabs prefix the line with</param>
-		/// <returns>Output builder</returns>
-		public virtual StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
-		{
-			string? typePrefix = HasGetterOrSetter ? "TPropertyWithSetterAndGetter<" : null;
-			string? typeSuffix = HasGetterOrSetter ? ">" : null;
-			return builder.AppendTabs(tabs).Append($"static UE_CONSTINIT_UOBJECT_DECL TNoDestroy<{typePrefix}F{EngineClassName}{typeSuffix}> ").AppendNameDecl(context, name, nameSuffix).Append(";\r\n");
-		}
+		public abstract StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs);
 
 		/// <summary>
 		/// Append the required code to declare the property as a member
 		/// </summary>
 		/// <param name="builder">Output builder</param>
-		/// <param name="context">Current context</param>
-		/// <param name="name">Name of the property.  This is needed in some cases where the name in the declarations doesn't match the property name.</param>
-		/// <param name="nameSuffix">Suffix to the property name</param>
+		/// <param name="identifier">Identifier of the property.</param>
 		/// <param name="tabs">Number of tabs prefix the line with</param>
 		/// <param name="paramsStructName">Structure name</param>
 		/// <returns>Output builder</returns>
-		public static StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs, string paramsStructName)
+		public static StringBuilder AppendMemberDecl(StringBuilder builder, UhtCppIdentifier identifier, int tabs, string paramsStructName)
 		{
-			builder.AppendTabs(tabs).Append("static const UECodeGen_Private::").Append(paramsStructName).Append(' ').AppendNameDecl(context, name, nameSuffix).Append(";\r\n");
+			builder.AppendTabs(tabs).Append($"static const UECodeGen_Private::{paramsStructName} {identifier};\r\n");
 			return builder;
 		}
 
@@ -1475,46 +1435,30 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="builder">Output builder</param>
 		/// <param name="context">Context of the call</param>
-		/// <param name="name">Name of the property.  This is needed in some cases where the name in the declarations doesn't match the property name.</param>
-		/// <param name="nameSuffix">Suffix to the property name</param>
+		/// <param name="identifier">Identifier of the property.</param>
 		/// <param name="offset">Offset of the property</param>
 		/// <param name="tabs">Number of tabs prefix the line with</param>
 		/// <returns>Output builder</returns>
-		public abstract StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs);
-
-		/// <summary>
-		/// Append a full definition of constinit variable(s) for this property
-		/// </summary>
-		/// <param name="builder">Output builder</param>
-		/// <param name="context">Context of the call</param>
-		/// <param name="name">Name of the property.  This is needed in some cases where the name in the declarations doesn't match the property name.</param>
-		/// <param name="nameSuffix">Suffix to the property name</param>
-		/// <param name="outerFunc">Optional function to append an expression for the address of the outer property of this property</param>
-		/// <param name="offset">Offset of the property</param>
-		/// <param name="tabs">Number of tabs prefix the line with</param>
-		/// <returns>Output builder</returns>
-		public abstract StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs);
+		public abstract StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs);
 
 		/// <summary>
 		/// Append the required start of code to define the property as a member
 		/// </summary>
 		/// <param name="builder">Output builder</param>
 		/// <param name="context">Context of the call</param>
-		/// <param name="name">Name of the property.  This is needed in some cases where the name in the declarations doesn't match the property name.</param>
-		/// <param name="nameSuffix">Suffix to the property name</param>
+		/// <param name="identifier">Identifier of the property.</param>
 		/// <param name="offset">Offset of the property</param>
 		/// <param name="tabs">Number of tabs prefix the line with</param>
 		/// <param name="paramsStructName">Structure name</param>
 		/// <param name="paramsGenFlags">Structure flags</param>
 		/// <param name="appendOffset">If true, add the offset parameter</param>
 		/// <returns>Output builder</returns>
-		public StringBuilder AppendMemberDefStart(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs,
+		public StringBuilder AppendMemberDefStart(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs,
 			string paramsStructName, string paramsGenFlags, bool appendOffset = true)
 		{
 			builder
 				.AppendTabs(tabs)
-				.Append("const UECodeGen_Private::").Append(paramsStructName).Append(' ')
-				.AppendNameDef(context, name, nameSuffix).Append(" = { ")
+				.Append($"const UECodeGen_Private::{paramsStructName} {identifier.MakeStatics()} = {{ ")
 				.AppendUTF8LiteralString(EngineName).Append(", ")
 				.AppendNotifyFunc(this).Append(", ")
 				.AppendFlags(PropertyFlags).Append(", ")
@@ -1549,30 +1493,116 @@ namespace EpicGames.UHT.Types
 				}
 				else
 				{
-					builder.Append("STRUCT_OFFSET(").Append(context.OuterStructNamespaceName).Append(context.OuterStructSourceName).Append(", ").Append(SourceName).Append("), ");
+					builder.Append($"STRUCT_OFFSET({context.OuterIdentifier}, {SourceName}), ");
 				}
 			}
 			return builder;
 		}
 
 		/// <summary>
+		/// Append the required end of code to define the property as a member
+		/// </summary>
+		/// <param name="builder">Output builder</param>
+		/// <param name="context">Context of the call</param>
+		/// <param name="identifier">Identifier of the property.</param>
+		/// <returns>Output builder</returns>
+		protected StringBuilder AppendMemberDefEnd(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
+		{
+			builder
+				.AppendMetaDataParams(this, identifier)
+				.Append(" };")
+				.AppendObjectHashes(this, context)
+				.Append("\r\n");
+			return builder;
+		}
+
+		/// <summary>
+		/// Append the a type reference to the member definition
+		/// </summary>
+		/// <param name="builder">Output builder</param>
+		/// <param name="context">Context of the call</param>
+		/// <param name="obj">Referenced object</param>
+		/// <param name="type">Type of declaration to get</param>
+		/// <param name="appendNull">True if a "nullptr" is to be appended if the object is null</param>
+		/// <returns>Output builder</returns>
+		protected static StringBuilder AppendMemberDefRef(StringBuilder builder, IUhtPropertyMemberContext context, UhtObject? obj, UhtSingletonType type, bool appendNull = false)
+		{
+			if (obj != null)
+			{
+				if (type == UhtSingletonType.ConstInit)
+				{
+					builder.Append('&');
+				}
+				builder.AppendSingletonName(context, obj, type).Append(", ");
+			}
+			else if (appendNull)
+			{
+				builder.Append("nullptr, ");
+			}
+			return builder;
+		}
+
+		/// <summary>
+		/// Append the required code to add the properties to a pointer array
+		/// </summary>
+		/// <param name="builder">Output builder</param>
+		/// <param name="context">Context of the call</param>
+		/// <param name="identifier">Identifier of the property.</param>
+		/// <param name="tabs">Number of tabs prefix the line with</param>
+		/// <returns>Output builder</returns>
+		public virtual StringBuilder AppendMemberPtr(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
+		{
+			builder.AppendTabs(tabs).Append($"(const UECodeGen_Private::FPropertyParamsBase*)&{identifier.MakeStatics()},\r\n");
+			return builder;
+		}
+		#endregion
+
+		#region Const init code gen support
+		/// <summary>
+		/// Append a declaration of the given property as a constinit variable.
+		/// For non-compound properties this is simply a declaration of a single variable of the appropriate type.
+		/// For comound properties this must be overridden to declare the inner/key/value property.
+		/// </summary>
+		/// <param name="builder">Output builder</param>
+		/// <param name="context">Current context</param>
+		/// <param name="identifier">Identifier of the property.</param>
+		/// <param name="tabs">Number of tabs prefix the line with</param>
+		/// <returns>Output builder</returns>
+		public virtual StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
+		{
+			string? typePrefix = HasGetterOrSetter ? "TPropertyWithSetterAndGetter<" : null;
+			string? typeSuffix = HasGetterOrSetter ? ">" : null;
+			return builder.AppendTabs(tabs).Append($"static UE_CONSTINIT_UOBJECT_DECL TNoDestroy<{typePrefix}F{EngineClassName}{typeSuffix}> {identifier};\r\n");
+		}
+
+		/// <summary>
+		/// Append a full definition of constinit variable(s) for this property
+		/// </summary>
+		/// <param name="builder">Output builder</param>
+		/// <param name="context">Context of the call</param>
+		/// <param name="identifier">Identifier of the property.</param>
+		/// <param name="outerFunc">Optional function to append an expression for the address of the outer property of this property</param>
+		/// <param name="offset">Offset of the property</param>
+		/// <param name="tabs">Number of tabs prefix the line with</param>
+		/// <returns>Output builder</returns>
+		public abstract StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs);
+
+		/// <summary>
 		/// Append the required start of code to define a constinit property variable for the member
 		/// </summary>
 		/// <param name="builder">Output builder</param>
 		/// <param name="context">Context of the call</param>
-		/// <param name="name">Name of the property.  This is needed in some cases where the name in the declarations doesn't match the property name.</param>
-		/// <param name="nameSuffix">Suffix to the property name</param>
+		/// <param name="identifier">Identifier of the property.</param>
 		/// <param name="outerFunc">Optional function to append an expression for the outer property of this property</param>
 		/// <param name="offset">Offset of the property</param>
 		/// <param name="tabs">Number of tabs prefix the line with</param>
 		/// <returns>Output builder</returns>
-		public StringBuilder AppendConstInitMemberDefStart(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		public StringBuilder AppendConstInitMemberDefStart(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
 		{
 			string? typePrefix = HasGetterOrSetter ? "TPropertyWithSetterAndGetter<" : null;
 			string? typeSuffix = HasGetterOrSetter ? ">" : null;
 			builder.AppendTabs(tabs)
-			 	.Append($"UE_CONSTINIT_UOBJECT_DECL TNoDestroy<{typePrefix}F{EngineClassName}{typeSuffix}> ")
-				.AppendNameDef(context, name, nameSuffix).Append("{NoDestroyConstEval, ");
+				.Append($"UE_CONSTINIT_UOBJECT_DECL TNoDestroy<{typePrefix}F{EngineClassName}{typeSuffix}> {identifier.MakeStatics()}{{NoDestroyConstEval, ");
 
 			if (HasGetterOrSetter)
 			{
@@ -1622,7 +1652,7 @@ namespace EpicGames.UHT.Types
 				{
 					// 0 or 1, so we should be appending null or a property defined in the same scopes as this. Otherwise the builder should have appended an explicit null
 					UhtProperty? next = NextProperty!.Next[0];
-					builder.AppendConstInitMemberPtr(next, context, next?.EngineName, "", 0, ", ");
+					builder.AppendConstInitMemberPtr(next, UhtNames.GetPropertyIdentifier(next), 0, ", ");
 				}
 			}
 			builder.Append(".NameUTF8 = UTF8TEXT(").AppendUTF8LiteralString(EngineName).Append("), ");
@@ -1641,16 +1671,17 @@ namespace EpicGames.UHT.Types
 			}
 			else
 			{
-				builder.Append($".Offset = STRUCT_OFFSET({context.OuterStructNamespaceName}{context.OuterStructSourceName}, {SourceName}), ");
+				builder.Append($".Offset = STRUCT_OFFSET({context.OuterIdentifier}, {SourceName}), ");
 			}
 			builder.Append(".ElementSize = 0, "); // At present this is overridden by properties with reference to cpp type info. In future this can be used to provide size for e.g. optional properties by referencing inner property type.
+
 			if (MetaData.IsEmpty())
 			{
 				builder.Append("IF_WITH_METADATA(.MetaData = {},)");
 			}
 			else
 			{
-				builder.Append("IF_WITH_METADATA(.MetaData = MakeConstArrayView(").AppendNameDef(context, name, nameSuffix).Append($"{context.MetaDataSuffix}),)");
+				builder.Append($"IF_WITH_METADATA(.MetaData = MakeConstArrayView({identifier.MakeStatics()}_MetaData),)");
 			}
 			builder.Append("}, ");
 			return builder;
@@ -1672,76 +1703,15 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
-		/// Append the required end of code to define the property as a member
-		/// </summary>
-		/// <param name="builder">Output builder</param>
-		/// <param name="context">Context of the call</param>
-		/// <param name="name">Name of the property.  This is needed in some cases where the name in the declarations doesn't match the property name.</param>
-		/// <param name="nameSuffix">Suffix to the property name</param>
-		/// <returns>Output builder</returns>
-		protected StringBuilder AppendMemberDefEnd(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix)
-		{
-			builder
-				.AppendMetaDataParams(this, context, name, nameSuffix)
-				.Append(" };")
-				.AppendObjectHashes(this, context)
-				.Append("\r\n");
-			return builder;
-		}
-
-		/// <summary>
-		/// Append the a type reference to the member definition
-		/// </summary>
-		/// <param name="builder">Output builder</param>
-		/// <param name="context">Context of the call</param>
-		/// <param name="obj">Referenced object</param>
-		/// <param name="type">Type of declaration to get</param>
-		/// <param name="appendNull">True if a "nullptr" is to be appended if the object is null</param>
-		/// <returns>Output builder</returns>
-		protected static StringBuilder AppendMemberDefRef(StringBuilder builder, IUhtPropertyMemberContext context, UhtObject? obj, UhtSingletonType type, bool appendNull = false)
-		{
-			if (obj != null)
-			{
-				if (type == UhtSingletonType.ConstInit)
-				{
-					builder.Append('&');
-				}
-				builder.AppendSingletonName(context, obj, type).Append(", ");
-			}
-			else if (appendNull)
-			{
-				builder.Append("nullptr, ");
-			}
-			return builder;
-		}
-
-		/// <summary>
-		/// Append the required code to add the properties to a pointer array
-		/// </summary>
-		/// <param name="builder">Output builder</param>
-		/// <param name="context">Context of the call</param>
-		/// <param name="name">Name of the property.  This is needed in some cases where the name in the declarations doesn't match the property name.</param>
-		/// <param name="nameSuffix">Suffix to the property name</param>
-		/// <param name="tabs">Number of tabs prefix the line with</param>
-		/// <returns>Output builder</returns>
-		public virtual StringBuilder AppendMemberPtr(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
-		{
-			builder.AppendTabs(tabs).Append("(const UECodeGen_Private::FPropertyParamsBase*)&").AppendNameDef(context, name, nameSuffix).Append(",\r\n");
-			return builder;
-		}
-
-		/// <summary>
 		/// Append an expression to get a pointer to the property object
 		/// </summary>
 		/// <param name="builder">Output builder</param>
-		/// <param name="context">Context of the call</param>
-		/// <param name="name">Name of the property.  This is needed in some cases where the name in the declarations doesn't match the property name.</param>
-		/// <param name="nameSuffix">Suffix to the property name</param>
+		/// <param name="identifier">Identifier of the property.</param>
 		/// <param name="tabs">Number of tabs prefix the line with</param>
 		/// <returns>Output builder</returns>
-		public virtual StringBuilder AppendConstInitMemberPtr(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public virtual StringBuilder AppendConstInitMemberPtr(StringBuilder builder, UhtCppIdentifier identifier, int tabs)
 		{
-			builder.AppendTabs(tabs).Append('&').AppendNameDef(context, name, nameSuffix);
+			builder.AppendTabs(tabs).Append($"&{identifier.MakeStatics()}");
 			return builder;
 		}
 
@@ -1750,19 +1720,19 @@ namespace EpicGames.UHT.Types
 		/// the correct property in each preprocessor state.
 		/// </summary>
 		/// <param name="builder"></param>
-		/// <param name="context"></param>
 		/// <param name="tabs"></param>
-		public StringBuilder AppendGetNextProperty(StringBuilder builder, IUhtPropertyMemberContext context, int tabs)
+		public StringBuilder AppendGetNextProperty(StringBuilder builder, int tabs)
 		{
 			if (NextProperty?.Next?.Count > 1)
 			{
 				// Note that the caller is responsible for ensuring this is scoped to when this property is defined
 				builder.AppendTabs(tabs).Append("static consteval FProperty* GetNextProperty_").Append(EngineName).Append("() {\r\n");
-				builder.AppendScopeLink(NextProperty, context, tabs + 1, "return ", ";\r\n");
+				builder.AppendScopeLink(NextProperty, tabs + 1, "return ", ";\r\n");
 				builder.AppendTabs(tabs).Append("}\r\n");
 			}
 			return builder;
 		}
+		#endregion
 
 		/// <summary>
 		/// Append a P_GET macro
@@ -2493,17 +2463,6 @@ namespace EpicGames.UHT.Types
 
 		#region Helper methods
 		/// <summary>
-		/// Generate a new name suffix based on the current suffix and the new suffix
-		/// </summary>
-		/// <param name="outerSuffix">Current suffix</param>
-		/// <param name="newSuffix">Suffix to be added</param>
-		/// <returns>Combination of the two suffixes</returns>
-		protected static string GetNameSuffix(string outerSuffix, string newSuffix)
-		{
-			return String.IsNullOrEmpty(outerSuffix) ? newSuffix : $"{outerSuffix}{newSuffix}";
-		}
-
-		/// <summary>
 		/// Test to see if the two properties are the same type
 		/// </summary>
 		/// <param name="other">Other property to test</param>
@@ -2568,28 +2527,12 @@ namespace EpicGames.UHT.Types
 		/// <param name="builder">Destination builder</param>
 		/// <param name="property">Property in question</param>
 		/// <param name="context">Context of the property</param>
-		/// <param name="name">Property name</param>
-		/// <param name="nameSuffix">Name suffix</param>
+		/// <param name="identifier">Property identifier</param>
 		/// <param name="tabs">Number of tabs in the formatting</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMemberDecl(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public static StringBuilder AppendMemberDecl(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			return property.AppendMemberDecl(builder, context, name, nameSuffix, tabs);
-		}
-
-		/// <summary>
-		/// Append a declaration of a constinit variable representing the given property.
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="property">Property in question</param>
-		/// <param name="context">Context of the property</param>
-		/// <param name="name">Property name</param>
-		/// <param name="nameSuffix">Name suffix</param>
-		/// <param name="tabs">Number of tabs in the formatting</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendConstInitMemberDecl(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
-		{
-			return property.AppendConstInitMemberDecl(builder, context, name, nameSuffix, tabs);
+			return property.AppendMemberDecl(builder, context, identifier, tabs);
 		}
 
 		/// <summary>
@@ -2598,31 +2541,13 @@ namespace EpicGames.UHT.Types
 		/// <param name="builder">Destination builder</param>
 		/// <param name="property">Property in question</param>
 		/// <param name="context">Context of the property</param>
-		/// <param name="name">Property name</param>
-		/// <param name="nameSuffix">Name suffix</param>
+		/// <param name="identifier">Property identifier</param>
 		/// <param name="offset">Offset of the property in the parent</param>
 		/// <param name="tabs">Number of tabs in the formatting</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMemberDef(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
+		public static StringBuilder AppendMemberDef(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
 		{
-			return property.AppendMemberDef(builder, context, name, nameSuffix, offset, tabs);
-		}
-
-		/// <summary>
-		/// Append a definition of the constinit variable representing the property
-		/// </summary>
-		/// <param name="builder">Destination builder</param>
-		/// <param name="property">Property in question</param>
-		/// <param name="context">Context of the property</param>
-		/// <param name="name">Property name</param>
-		/// <param name="nameSuffix">Name suffix</param>
-		/// <param name="outerFunc">Optional function to add expression for outer property</param>
-		/// <param name="offset">Offset of the property in the parent</param>
-		/// <param name="tabs">Number of tabs in the formatting</param>
-		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendConstInitMemberDef(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
-		{
-			return property.AppendConstInitMemberDef(builder, context, name, nameSuffix, outerFunc, offset, tabs);
+			return property.AppendMemberDef(builder, context, identifier, offset, tabs);
 		}
 
 		/// <summary>
@@ -2631,13 +2556,42 @@ namespace EpicGames.UHT.Types
 		/// <param name="builder">Destination builder</param>
 		/// <param name="property">Property in question</param>
 		/// <param name="context">Context of the property</param>
-		/// <param name="name">Property name</param>
-		/// <param name="nameSuffix">Name suffix</param>
+		/// <param name="identifier">Property identifier</param>
 		/// <param name="tabs">Number of tabs in the formatting</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMemberPtr(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public static StringBuilder AppendMemberPtr(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			return property.AppendMemberPtr(builder, context, name, nameSuffix, tabs);
+			return property.AppendMemberPtr(builder, context, identifier, tabs);
+		}
+
+		/// <summary>
+		/// Append a declaration of a constinit variable representing the given property.
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="property">Property in question</param>
+		/// <param name="context">Context of the property</param>
+		/// <param name="identifier">Property identifier</param>
+		/// <param name="tabs">Number of tabs in the formatting</param>
+		/// <returns>Destination builder</returns>
+		public static StringBuilder AppendConstInitMemberDecl(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
+		{
+			return property.AppendConstInitMemberDecl(builder, context, identifier, tabs);
+		}
+
+		/// <summary>
+		/// Append a definition of the constinit variable representing the property
+		/// </summary>
+		/// <param name="builder">Destination builder</param>
+		/// <param name="property">Property in question</param>
+		/// <param name="context">Context of the property</param>
+		/// <param name="identifier">Property identifier</param>
+		/// <param name="outerFunc">Optional function to add expression for outer property</param>
+		/// <param name="offset">Offset of the property in the parent</param>
+		/// <param name="tabs">Number of tabs in the formatting</param>
+		/// <returns>Destination builder</returns>
+		public static StringBuilder AppendConstInitMemberDef(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		{
+			return property.AppendConstInitMemberDef(builder, context, identifier, outerFunc, offset, tabs);
 		}
 
 		/// <summary>
@@ -2645,19 +2599,17 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="builder">Destination builder</param>
 		/// <param name="property">Property in question</param>
-		/// <param name="context">Context of the property</param>
-		/// <param name="name">Property name</param>
-		/// <param name="nameSuffix">Name suffix</param>
+		/// <param name="identifier">Property identifier</param>
 		/// <param name="tabs">Number of tabs in the formatting</param>
 		/// <param name="post">String to append afterwards</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendConstInitMemberPtr(this StringBuilder builder, UhtProperty? property, IUhtPropertyMemberContext context, string? name, string nameSuffix, int tabs, string? post)
+		public static StringBuilder AppendConstInitMemberPtr(this StringBuilder builder, UhtProperty? property, UhtCppIdentifier identifier, int tabs, string? post)
 		{
 			if (property is null)
 			{
 				return builder.Append("nullptr").Append(post);
 			}
-			return property.AppendConstInitMemberPtr(builder, context, name ?? property.EngineName, nameSuffix, tabs).Append(post);
+			return property.AppendConstInitMemberPtr(builder, identifier, tabs).Append(post);
 		}
 
 		/// <summary>
@@ -2807,7 +2759,7 @@ namespace EpicGames.UHT.Types
 		{
 			if (property.ArrayDimensions != null)
 			{
-				builder.Append("CPP_ARRAY_DIM(").Append(property.SourceName).Append(", ").Append(context.OuterStructNamespaceName).Append(context.OuterStruct.SourceName).Append(')');
+				builder.Append($"CPP_ARRAY_DIM({property.SourceName}, {context.OuterIdentifier})");
 			}
 			else
 			{

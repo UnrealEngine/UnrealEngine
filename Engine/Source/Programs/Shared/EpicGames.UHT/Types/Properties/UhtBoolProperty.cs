@@ -189,31 +189,31 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
 			if (Outer is not UhtProperty)
 			{
-				builder.AppendTabs(tabs).Append("static void ").AppendNameDecl(context, name, nameSuffix).Append("_SetBit(void* Obj);\r\n");
+				builder.AppendTabs(tabs).Append($"static void {identifier}_SetBit(void* Obj);\r\n");
 			}
-			builder.AppendTabs(tabs).Append("static const UECodeGen_Private::").Append("FBoolPropertyParams").Append(' ').AppendNameDecl(context, name, nameSuffix).Append(";\r\n");
+			builder.AppendTabs(tabs).Append($"static const UECodeGen_Private::FBoolPropertyParams {identifier};\r\n");
 			return builder;
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		public override StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
 			if (Outer is not UhtProperty)
 			{
-				builder.AppendTabs(tabs).Append("static void ").AppendNameDecl(context, name, nameSuffix).Append("_SetBit(void* Obj);\r\n");
+				builder.AppendTabs(tabs).Append($"static void {identifier}_SetBit(void* Obj);\r\n");
 			}
-			return base.AppendConstInitMemberDecl(builder, context, name, nameSuffix, tabs);
+			return base.AppendConstInitMemberDecl(builder, context, identifier, tabs);
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
+		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
 		{
-			AppendSetBit(builder, context, name, nameSuffix, tabs);
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FBoolPropertyParams",
+			AppendSetBit(builder, context, identifier, tabs);
+			AppendMemberDefStart(builder, context, identifier, offset, tabs, "FBoolPropertyParams",
 				IsNativeBool ?
 				"UECodeGen_Private::EPropertyGenFlags::Bool | UECodeGen_Private::EPropertyGenFlags::NativeBool" :
 				"UECodeGen_Private::EPropertyGenFlags::Bool ",
@@ -223,33 +223,31 @@ namespace EpicGames.UHT.Types
 
 			if (Outer == context.OuterStruct)
 			{
-				builder
-					.Append("sizeof(").Append(context.OuterStructNamespaceName).Append(context.OuterStructSourceName).Append("), ")
-					.Append('&').AppendNameDef(context, name, nameSuffix).Append("_SetBit, ");
+				builder.Append($"sizeof({context.OuterIdentifier}), &{identifier.MakeStatics()}_SetBit, ");
 			}
 			else
 			{
 				builder.Append("0, nullptr, ");
 			}
 
-			AppendMemberDefEnd(builder, context, name, nameSuffix);
+			AppendMemberDefEnd(builder, context, identifier);
 			return builder;
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
 		{
 			if (!String.IsNullOrEmpty(offset) && IsBitfield)
 			{
 				throw new ArgumentException("Cannot create bool property initialization for a bitfield at a specified offset");
 			}
-			AppendSetBit(builder, context, name, nameSuffix, tabs);
-			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, IsBitfield ? "0" : offset, tabs);
+			AppendSetBit(builder, context, identifier, tabs);
+			AppendConstInitMemberDefStart(builder, context, identifier, outerFunc, IsBitfield ? "0" : offset, tabs);
 			builder.Append("(int32)sizeof(").Append(CppTypeText).Append("), ");
 			builder.Append(IsNativeBool ? "true, " : "false, ");
 			if (Outer == context.OuterStruct)
 			{
-				builder.Append('&').AppendNameDef(context, name, nameSuffix).Append("_SetBit, ");
+				builder.Append($"&{identifier.MakeStatics()}_SetBit, ");
 			}
 			else
 			{
@@ -320,13 +318,13 @@ namespace EpicGames.UHT.Types
 			return other is UhtBoolProperty;
 		}
 
-		private StringBuilder AppendSetBit(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, int tabs)
+		private StringBuilder AppendSetBit(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
 			if (Outer == context.OuterStruct)
 			{
-				builder.AppendTabs(tabs).Append("void ").AppendNameDef(context, name, nameSuffix).Append("_SetBit(void* Obj)\r\n");
+				builder.AppendTabs(tabs).Append($"void {identifier.MakeStatics()}_SetBit(void* Obj)\r\n");
 				builder.AppendTabs(tabs).Append("{\r\n");
-				builder.AppendTabs(tabs + 1).Append("((").Append(context.OuterStructNamespaceName).Append(context.OuterStructSourceName).Append("*)Obj)->").Append(SourceName).Append(" = 1;\r\n");
+				builder.AppendTabs(tabs + 1).Append($"(({context.OuterIdentifier}*)Obj)->{SourceName} = 1;\r\n");
 				builder.AppendTabs(tabs).Append("}\r\n");
 			}
 			return builder;
