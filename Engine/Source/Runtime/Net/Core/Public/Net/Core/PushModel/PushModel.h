@@ -274,7 +274,7 @@ private:
 
 // DO NOT USE METHODS IN THIS NAMESPACE DIRECTLY
 // Use the Macros instead, as they respect conditional compilation.
-// See PushModelMarcos.h
+// See PushModelMacros.h
 namespace UEPushModelPrivate
 {
 	//~ Using int32 isn't very forward looking, but for now GUObjectArray also uses int32
