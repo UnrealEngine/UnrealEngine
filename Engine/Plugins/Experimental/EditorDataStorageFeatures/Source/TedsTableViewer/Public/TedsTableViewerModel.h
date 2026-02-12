@@ -155,7 +155,7 @@ namespace UE::Editor::DataStorage
 		IUiProvider::FPurposeID HeaderWidgetPurpose;
 
 		// Cached revision ID for the query stack used to check when the table viewer needs a refresh
-		uint32 CachedRowQueryStackRevision = 0;
+		uint32 CachedRowQueryStackRevision = QueryStack::INode::UninitializedRevisionId;
 
 		// Delegate supplied by the widget to check if an item is visible in the UI currently
 		FIsItemVisible IsItemVisible;

@@ -175,6 +175,7 @@ namespace UE::Editor::DataStorage
 
 		// Menu actions
 		TEDSTABLEVIEWER_API void OnToggleShowFilteredParentHierarchy();
+		TEDSTABLEVIEWER_API void OnToggleExpandNewRows();
 		
 		// Set a handler that this viewer will forward its drop operations to.
 		TEDSTABLEVIEWER_API void SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler);

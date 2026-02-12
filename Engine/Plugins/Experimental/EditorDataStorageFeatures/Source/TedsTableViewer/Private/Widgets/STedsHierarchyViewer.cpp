@@ -37,6 +37,7 @@ namespace UE::Editor::DataStorage
 		HierarchyInterface = MoveTemp(InHierarchyInterface);
 		OnSelectionChanged = InArgs._OnSelectionChanged;
 		GetCustomTableViewerRowMapping = InArgs._GetCustomTableViewerRowMapping;
+		bExpandNewRows = InArgs._ExpandNewRows;
 		EmptyRowsMessage = InArgs._EmptyRowsMessage;
 		
 		IUiProvider::FPurposeID CellWidgetPurpose = InArgs._CellWidgetPurpose;
@@ -143,15 +144,31 @@ namespace UE::Editor::DataStorage
 			}
 		}
 
-		if (bExpansionStateChangeRequested.IsSet())
+		// Check if the model has been initialized yet, if so, run any Post initialization/deferred actions
+		if (!bModelInitialized)
 		{
-			if (TSharedPtr<QueryStack::IRowNode> AllRowsNode = Model->GetRowNode())
+			if (const TSharedPtr<QueryStack::IRowNode> RowNode = Model->GetRowNode())
 			{
-				FRowHandleArrayView AllRows = AllRowsNode->GetRows();
-				if (AllRows.Num())
+				if (RowNode->GetRevision() != QueryStack::INode::UninitializedRevisionId)
 				{
-					SetExpansionState_Internal(AllRows, bExpansionStateChangeRequested.GetValue());
-					bExpansionStateChangeRequested.Reset();
+					TableViewerUtils::InitializeAllTableViewerUIRows(
+						Model->GetDataStorageInterface(),
+						Model->GetItems(), 
+						TableViewerUtils::FGetTableViewerRowMapping::CreateSP(this, &SHierarchyViewer::GetTableViewerRowMapping), 
+						TableViewerIdentifier, 
+						GetWidgetRowHandle(),
+						true);
+					bModelInitialized = true;
+				}
+
+				if (bExpansionStateChangeRequested.IsSet())
+				{
+					FRowHandleArrayView AllRows = RowNode->GetRows();
+					if (AllRows.Num())
+					{
+						SetExpansionState_Internal(AllRows, bExpansionStateChangeRequested.GetValue());
+						bExpansionStateChangeRequested.Reset();
+					}
 				}
 			}
 		}
@@ -290,7 +307,7 @@ namespace UE::Editor::DataStorage
 	{
 		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
 		{
-			const FString TableRowId = GetTableViewerRowMapping(Item);
+			const FString TableRowId = GetTableViewerRowMapping(TableViewerIdentifier, Item.RowHandle);
 			if (const RowHandle UIRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, FMapKey(TableRowId)); Storage->IsRowAvailable(UIRow))
 			{
 				if (bExpanded)
@@ -416,34 +433,27 @@ namespace UE::Editor::DataStorage
 
 	void SHierarchyViewer::ExpandAll() const
 	{
-		if (TSharedPtr<QueryStack::IRowNode> RowNode = Model->GetRowNode())
+		// If the query stack hasn't been initialized yet, defer the expansion until next refresh
+		if (!bModelInitialized)
 		{
-			// If the query stack hasn't been initialized yet, defer the expansion until next refresh
-			if (RowNode->GetRevision() == QueryStack::INode::UninitializedRevisionId)
-			{
-				bExpansionStateChangeRequested = true;
-			}
-			else
-			{
-				SetExpansionState_Internal(RowNode->GetRows(), true);
-			}
-			
+			bExpansionStateChangeRequested = true;
+		}
+		else if (TSharedPtr<QueryStack::IRowNode> RowNode = Model->GetRowNode())
+		{
+			SetExpansionState_Internal(RowNode->GetRows(), true);
 		}
 	}
 
 	void SHierarchyViewer::CollapseAll() const
 	{
 		// If the query stack hasn't been initialized yet, defer the expansion until next refresh
-		if (TSharedPtr<QueryStack::IRowNode> RowNode = Model->GetRowNode())
+		if (!bModelInitialized)
 		{
-			if (RowNode->GetRevision() == QueryStack::INode::UninitializedRevisionId)
-			{
-				bExpansionStateChangeRequested = false;
-			}
-			else
-			{
-				SetExpansionState_Internal(RowNode->GetRows(), false);
-			}
+			bExpansionStateChangeRequested = false;
+		}
+		else if (TSharedPtr<QueryStack::IRowNode> RowNode = Model->GetRowNode())
+		{
+			SetExpansionState_Internal(RowNode->GetRows(), false);
 		}
 	}
 
@@ -470,27 +480,27 @@ namespace UE::Editor::DataStorage
 		return TreeView->IsItemVisible(InItem);
 	}
 	
-	FString SHierarchyViewer::GetTableViewerRowMapping(const TableViewerItemPtr InItem) const
+	FString SHierarchyViewer::GetTableViewerRowMapping(const FName InTableViewerIdentifier, const RowHandle InRow) const
 	{
 		if(GetCustomTableViewerRowMapping.IsBound())
 		{
-			if (FString RowMapping = GetCustomTableViewerRowMapping.Execute(TableViewerIdentifier, InItem.RowHandle); !RowMapping.IsEmpty())
+			if (FString RowMapping = GetCustomTableViewerRowMapping.Execute(InTableViewerIdentifier, InRow); !RowMapping.IsEmpty())
 			{
 				return RowMapping;
 			}
 		}
-		return TableViewerUtils::CreateRowMappingKey(TableViewerIdentifier, InItem);
+		return TableViewerUtils::CreateRowMappingKey(InTableViewerIdentifier, InRow);
 	}
-
+	
 	RowHandle SHierarchyViewer::AddOrFindTableViewerUIRow(const TableViewerItemPtr InItem) const
 	{
 		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
 		{
-			const FString MappingKey = GetTableViewerRowMapping(InItem);
+			const FString MappingKey = GetTableViewerRowMapping(TableViewerIdentifier, InItem.RowHandle);
 			// If the row already existed but was removed from TreeView's SparseItemInfos (Searching, Filters, etc.), re-expand it
 			if (const RowHandle ExistingRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, FMapKey(MappingKey)); Storage->IsRowAvailable(ExistingRow))
 			{
-				if(Storage->HasColumns<FExpandedInUITag>(ExistingRow))
+				if(Storage->HasColumns<FExpandedInUITag>(ExistingRow) && !TreeView->IsItemExpanded(InItem))
 				{
 					TreeView->SetItemExpansion(InItem, true);
 				}
@@ -503,12 +513,13 @@ namespace UE::Editor::DataStorage
 				Storage->SetParentRow(Storage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName()), AddedRow, GetWidgetRowHandle());
 				Storage->MapRow(TableViewerUIRowMappingDomain, FMapKey(MappingKey), AddedRow);
 
-				if (!TreeView->IsItemExpanded(InItem))
+				const bool bIsItemExpandedInTree = TreeView->IsItemExpanded(InItem);
+				if (bIsItemExpandedInTree != bExpandNewRows)
 				{
-					// Default to expanded if not already
-					TreeView->SetItemExpansion(InItem, true);
+					// Default to bExpandNewRows if not already
+					TreeView->SetItemExpansion(InItem, bExpandNewRows);
 				}
-				else
+				else if (bIsItemExpandedInTree && bExpandNewRows)
 				{
 					Storage->AddColumns<FExpandedInUITag>(AddedRow);
 				}

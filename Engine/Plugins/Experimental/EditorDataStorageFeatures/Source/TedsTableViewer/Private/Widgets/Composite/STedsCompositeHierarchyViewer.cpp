@@ -204,6 +204,7 @@ namespace UE::Editor::DataStorage
 			.ListSelectionMode(HierarchyViewerArgs._ListSelectionMode)
 			.OnSelectionChanged(HierarchyViewerArgs._OnSelectionChanged)
 			.GetCustomTableViewerRowMapping(HierarchyViewerArgs._GetCustomTableViewerRowMapping)
+			.ExpandNewRows(HierarchyViewerArgs._ExpandNewRows)
 			.PrimaryColumn(HierarchyViewerArgs._PrimaryColumn)
 			.AllowInvisibleItemSelection(HierarchyViewerArgs._AllowInvisibleItemSelection);
 		
@@ -461,6 +462,11 @@ namespace UE::Editor::DataStorage
 		}
 		AddFilteredParentRowsToQueryStack(&CompositeQueryNode, HierarchyViewer->HierarchyInterface);
 		HierarchyViewer->SetQueryStack(CompositeQueryNode);
+	}
+
+	void STedsCompositeHierarchyViewer::OnToggleExpandNewRows()
+	{
+		HierarchyViewer->bExpandNewRows = !HierarchyViewer->bExpandNewRows;
 	}
 
 } // namespace UE::Editor::DataStorage

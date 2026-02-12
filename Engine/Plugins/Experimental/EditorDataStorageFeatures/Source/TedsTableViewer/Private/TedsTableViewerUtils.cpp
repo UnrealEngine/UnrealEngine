@@ -8,6 +8,7 @@
 #include "Elements/Columns/TypedElementIconOverrideColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Styling/SlateIconFinder.h"
 #include "TedsTableViewerWidgetColumns.h"
@@ -223,6 +224,42 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 			}
 		}
 		return ParentRow;
+	}
+	
+	void InitializeAllTableViewerUIRows(ICoreProvider* DataStorage, const TArray<TableViewerItemPtr>& Items, 
+		const FGetTableViewerRowMapping& GetTableViewerRowMapping, const FName& TableViewerIdentifier, 
+		const RowHandle TableViewerRowHandle, const bool bAddHierarchyTags)
+	{
+		// Have all rows initialize their UI Row counterparts
+		if (DataStorage)
+		{
+			const TableHandle RowWidgetTableHandle = DataStorage->FindTable(GetRowWidgetTableName());
+			const FHierarchyHandle WidgetHierarchyHandle = DataStorage->FindHierarchyByName(GetWidgetHierarchyName());
+
+			if (RowWidgetTableHandle != InvalidTableHandle && DataStorage->IsValidHierarchyHandle(WidgetHierarchyHandle))
+			{
+				for (const TableViewerItemPtr& Item : Items)
+				{
+					if (GetTableViewerRowMapping.IsBound())
+					{
+						const FString MappingKey = GetTableViewerRowMapping.Execute(TableViewerIdentifier, Item);
+						// If the row already existed we will use that, but if not, we want to create a row for each entry so
+						// changing the default expansion state doesn't affect rows that come into view but aren't new
+						if (const RowHandle ExistingRow = DataStorage->LookupMappedRow(TableViewerUIRowMappingDomain, FMapKey(MappingKey)); !DataStorage->IsRowAvailable(ExistingRow))
+						{
+							const RowHandle AddedRow = DataStorage->AddRow(RowWidgetTableHandle);
+				
+							DataStorage->SetParentRow(WidgetHierarchyHandle, AddedRow, TableViewerRowHandle);
+							DataStorage->MapRow(TableViewerUIRowMappingDomain, FMapKey(MappingKey), AddedRow);
+							if (bAddHierarchyTags)
+							{
+								DataStorage->AddColumns<FExpandedInUITag>(AddedRow);
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 }
 

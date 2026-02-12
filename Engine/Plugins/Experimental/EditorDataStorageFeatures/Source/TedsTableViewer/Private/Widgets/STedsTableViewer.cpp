@@ -103,11 +103,31 @@ namespace UE::Editor::DataStorage
 		});
 
 		// Whenever the model changes, refresh the list to update the UI
-		Model->GetOnModelChanged().AddLambda([this]()
+		Model->GetOnModelChanged().AddRaw(this, &STedsTableViewer::OnModelChanged);
+	}
+
+	void STedsTableViewer::OnModelChanged()
+	{
+		// Check if the model hasn't been initialized yet, if so, run any Post initialization/deferred actions
+		if (!bModelInitialized)
 		{
-			ListView->RequestListRefresh();
-			CreateInternalWidget();
-		});
+			if (const TSharedPtr<QueryStack::IRowNode> RowNode = Model->GetRowNode())
+			{
+				if (RowNode->GetRevision() != QueryStack::INode::UninitializedRevisionId)
+				{
+					TableViewerUtils::InitializeAllTableViewerUIRows(
+						Model->GetDataStorageInterface(),
+						Model->GetItems(),
+						TableViewerUtils::FGetTableViewerRowMapping::CreateSP(this, &STedsTableViewer::GetTableViewerRowMapping), 
+						TableViewerIdentifier, 
+						GetWidgetRowHandle());
+					bModelInitialized = true;
+				}
+			}
+		}
+		
+		ListView->RequestListRefresh();
+		CreateInternalWidget();
 	}
 
 	void STedsTableViewer::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
@@ -312,23 +332,23 @@ namespace UE::Editor::DataStorage
 		return ListView->IsItemVisible(InItem);
 	}
 	
-	FString STedsTableViewer::GetTableViewerRowMapping(const TableViewerItemPtr InItem) const
+	FString STedsTableViewer::GetTableViewerRowMapping(const FName InTableViewerIdentifier, const RowHandle InRow) const
 	{
 		if(GetCustomTableViewerRowMapping.IsBound())
 		{
-			if (FString RowMapping = GetCustomTableViewerRowMapping.Execute(TableViewerIdentifier, InItem.RowHandle); !RowMapping.IsEmpty())
+			if (FString RowMapping = GetCustomTableViewerRowMapping.Execute(InTableViewerIdentifier, InRow); !RowMapping.IsEmpty())
 			{
 				return RowMapping;
 			}
 		}
-		return TableViewerUtils::CreateRowMappingKey(TableViewerIdentifier, InItem);
+		return TableViewerUtils::CreateRowMappingKey(InTableViewerIdentifier, InRow);
 	}
 
 	RowHandle STedsTableViewer::AddOrFindTableViewerUIRow(const TableViewerItemPtr InItem) const
 	{
 		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
 		{
-			const FString MappingKey = GetTableViewerRowMapping(InItem);
+			const FString MappingKey = GetTableViewerRowMapping(TableViewerIdentifier, InItem.RowHandle);
 			// If the row already existed but was removed from TreeView's SparseItemInfos (Searching, Filters, etc.), re-expand it
 			if (const RowHandle ExistingRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, FMapKey(MappingKey)); Storage->IsRowAvailable(ExistingRow))
 			{

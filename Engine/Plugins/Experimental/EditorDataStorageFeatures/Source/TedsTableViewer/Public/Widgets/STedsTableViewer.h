@@ -5,6 +5,7 @@
 #include "DataStorage/Handles.h"
 #include "TedsQueryStackInterfaces.h"
 #include "TedsTableViewerModel.h"
+#include "TedsTableViewerUtils.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/SListView.h"
@@ -46,9 +47,6 @@ namespace UE::Editor::DataStorage
 		
 		// Delegate fired when the selection in the table viewer changes
 		DECLARE_DELEGATE_OneParam(FOnSelectionChanged, RowHandle)
-		
-		// Delegate fired to get a custom row mapping for the table viewer
-		DECLARE_DELEGATE_RetVal_TwoParams(FString, FGetTableViewerRowMapping, FName, RowHandle);
 
 		SLATE_BEGIN_ARGS(STedsTableViewer)
 			: _CanSelectGeneratedColumn(true)
@@ -88,7 +86,7 @@ namespace UE::Editor::DataStorage
 
 		// Delegate called to define a custom row mapping for the Table Viewer Row Widget Rows
 		// Used in cases where you need the UI Rows to persist across RowHandle changes
-		SLATE_EVENT(FGetTableViewerRowMapping, GetCustomTableViewerRowMapping)
+		SLATE_EVENT(TableViewerUtils::FGetTableViewerRowMapping, GetCustomTableViewerRowMapping)
 
 		// The message to show in place of the table viewer when there are no rows provided by the current query stack
 		// Empty = simply show the column headers instead of a message
@@ -155,7 +153,7 @@ namespace UE::Editor::DataStorage
 
 	protected:
 	
-		FString GetTableViewerRowMapping(const TableViewerItemPtr InItem) const;
+		FString GetTableViewerRowMapping(const FName InTableViewerIdentifier, const RowHandle InRow) const;
 
 		RowHandle AddOrFindTableViewerUIRow(const TableViewerItemPtr InItem) const;
 
@@ -172,6 +170,8 @@ namespace UE::Editor::DataStorage
 		void OnListSelectionChanged(TableViewerItemPtr Item, ESelectInfo::Type SelectInfo);
 
 		void AddWidgetColumns();
+
+		void OnModelChanged();
 
 	private:
 		// Unique identifier for this TableViewer
@@ -199,13 +199,16 @@ namespace UE::Editor::DataStorage
 		FOnSelectionChanged OnSelectionChanged;
 		
 		// Delegate fired when getting the row mapping, will use the default 'TableId.DataRowHandle' if nothing is bound
-		FGetTableViewerRowMapping GetCustomTableViewerRowMapping;
+		TableViewerUtils::FGetTableViewerRowMapping GetCustomTableViewerRowMapping;
 
 		// Wrapper Teds Widget around our contents so we can use Teds columns to specify behavior
 		TSharedPtr<ITedsWidget> TedsWidget;
 
 		// The message to show in place of the table viewer when there are no rows provided by the current query stack
 		TAttribute<FText> EmptyRowsMessage;
+		
+		// If the model hasn't been initialized yet, will check during OnModelChanged and let any PostModelInitialization functions run
+		bool bModelInitialized = false;
 
 		// Drag and Drop Handler
 		TUniquePtr<FWidgetDropHandler> DropHandler;

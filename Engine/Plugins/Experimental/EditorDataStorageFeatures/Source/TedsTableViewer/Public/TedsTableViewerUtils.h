@@ -23,6 +23,9 @@ struct FSlateBrush;
 // Util library for functions shared by the Teds Table Viewer and the Teds Outliner
 namespace UE::Editor::DataStorage::TableViewerUtils
 {
+	// Delegate fired to get a custom row mapping for the table viewer
+	DECLARE_DELEGATE_RetVal_TwoParams(FString, FGetTableViewerRowMapping, FName, RowHandle);
+	
 	TEDSTABLEVIEWER_API FName GetWidgetTableName();
 
 	// Get the name of the widget hierarchy for table viewer widgets
@@ -55,6 +58,11 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 
 	// Walks up the UI Widget Hierarchy until finding the row with the FTableViewerTag
 	TEDSTABLEVIEWER_API RowHandle GetTableViewerUiRow(const ICoreProvider* DataStorage, const RowHandle ChildWidgetRow);
+
+	// Initializes all rows on a TableViewer for a QueryStack
+	TEDSTABLEVIEWER_API void InitializeAllTableViewerUIRows(ICoreProvider* DataStorage, const TArray<TableViewerItemPtr>& Items,
+		const FGetTableViewerRowMapping& GetTableViewerRowMapping, const FName& TableViewerIdentifier, 
+		const RowHandle TableViewerRowHandle, const bool bAddHierarchyTags = false);
 } // namespace UE::Editor::DataStorage::TableViewerUtils
 
 UCLASS()

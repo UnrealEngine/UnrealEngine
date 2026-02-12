@@ -6,6 +6,7 @@
 #include "DataStorage/Handles.h"
 #include "TedsRowFilterNode.h"
 #include "TedsTableViewerModel.h"
+#include "TedsTableViewerUtils.h"
 #include "TedsQueryStackInterfaces.h"
 #include "TedsQueryStackExecutor.h"
 #include "Templates/Function.h"
@@ -61,13 +62,11 @@ namespace UE::Editor::DataStorage
 
 		// Delegate fired when the selection in the table viewer changes
 		DECLARE_DELEGATE_OneParam(FOnSelectionChanged, RowHandle)
-		
-		// Delegate fired to get a custom row mapping for the table viewer
-        DECLARE_DELEGATE_RetVal_TwoParams(FString, FGetTableViewerRowMapping, FName, RowHandle);
 
 		SLATE_BEGIN_ARGS(SHierarchyViewer)
 			: _CanSelectGeneratedColumn(true)
 			, _ListSelectionMode(ESelectionMode::Type::Single)
+			, _ExpandNewRows(true)
 			, _AllowInvisibleItemSelection(false)
 		{
 			
@@ -101,7 +100,10 @@ namespace UE::Editor::DataStorage
 
 		// Delegate called to define a custom row mapping for the Table Viewer Row Widget Rows
 		// Used in cases where you need the UI Rows to persist across RowHandle changes
-		SLATE_EVENT(FGetTableViewerRowMapping, GetCustomTableViewerRowMapping)
+		SLATE_EVENT(TableViewerUtils::FGetTableViewerRowMapping, GetCustomTableViewerRowMapping)
+
+		// Whether new rows will be expanded or collapsed when coming into view, rows will expand on initialization (if not persisted) then follow this set bool
+		SLATE_ARGUMENT(bool, ExpandNewRows)
 
 		// The message to show in place of the table viewer when there are no rows provided by the current query stack
 		// Empty = simply show the column headers instead of a message
@@ -172,7 +174,7 @@ namespace UE::Editor::DataStorage
 		
 	protected:
 		
-		FString GetTableViewerRowMapping(const TableViewerItemPtr InItem) const;
+		FString GetTableViewerRowMapping(const FName InTableViewerIdentifier, const RowHandle InRow) const;
 		
 		RowHandle AddOrFindTableViewerUIRow(const TableViewerItemPtr InItem) const;
 
@@ -224,7 +226,7 @@ namespace UE::Editor::DataStorage
 		FOnSelectionChanged OnSelectionChanged;
 		
 		// Delegate fired when getting the row mapping, will use the default 'TableId.DataRowHandle' if nothing is bound
-        FGetTableViewerRowMapping GetCustomTableViewerRowMapping;
+		TableViewerUtils::FGetTableViewerRowMapping GetCustomTableViewerRowMapping;
 
 		// Wrapper Teds Widget around our contents so we can use Teds columns to specify behavior
 		TSharedPtr<ITedsWidget> TedsWidget;
@@ -250,6 +252,12 @@ namespace UE::Editor::DataStorage
 
 		// If we need to update the expansion state of all rows the next time the model changes
 		mutable TOptional<bool> bExpansionStateChangeRequested;
+
+		// If the model hasn't been initialized yet, will check during OnModelChanged and let any PostModelInitialization functions run
+		bool bModelInitialized = false;
+
+		// If any newly viewed rows (after initialization) should be expanded by default
+		bool bExpandNewRows = true;
 
 		// Drag and Drop Handler
 		TUniquePtr<FWidgetDropHandler> DropHandler;
