@@ -607,8 +607,15 @@ FRigVMGraphFunctionHeader FRigVMGraphFunctionHeader::FindGraphFunctionHeader(con
 		if(InIdentifier.HostObject.ResolveObject() == nullptr)
 		{
 			const FName FunctionName = GetFunctionNameFromObjectPath(InIdentifier.GetLibraryNodePath());
-			const FRigVMGraphFunctionHeader Header = FindFunctionHeaderFromPathFunc(InIdentifier.GetLibraryNodePath(), FunctionName, bOutIsPublic);
+			FRigVMGraphFunctionHeader Header = FindFunctionHeaderFromPathFunc(InIdentifier.GetLibraryNodePath(), FunctionName, bOutIsPublic);
 			if(Header.IsValid())
+			{
+				return Header;
+			}
+			
+			// If we are in UEFN, we might want to get the header from the cooked asset instead
+			Header = FindFunctionHeaderFromPathFunc(InIdentifier.HostObject, FunctionName, bOutIsPublic);
+			if (Header.IsValid())
 			{
 				return Header;
 			}

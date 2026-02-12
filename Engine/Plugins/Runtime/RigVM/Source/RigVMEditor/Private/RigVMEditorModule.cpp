@@ -49,6 +49,7 @@
 #include "RigVMFunctions/RigVMDispatch_Switch.h"
 #include "RigVMFunctions/Execution/RigVMFunction_Sequence.h"
 #include "RigVMModel/RigVMControllerActions.h"
+#include "Subsystems/EditorAssetSubsystem.h"
 #include "Widgets/SRigVMSwapFunctionsWidget.h"
 #include "Widgets/SRigVMBulkEditDialog.h"
 #include "Trace/RigVMTraceTrack.h"
@@ -449,7 +450,21 @@ void FRigVMEditorModule::GetTypeActions(FRigVMEditorAssetInterfacePtr RigVMBluep
 	if(PublicGraphFunctionsProperty || PublicFunctionsProperty)
 	{
 		// find all control rigs in the project
-		TArray<FAssetData> ControlRigAssetDatas;
+		TMap<FRigVMGraphFunctionIdentifier, FAssetData> ControlRigAssetDatas;
+		const TArray<FRigVMGraphFunctionIdentifier> FunctionIds = URigVMBuildData::Get()->GetAllFunctionIdentifiers();
+		for (const FRigVMGraphFunctionIdentifier& FunctionId : FunctionIds)
+		{
+			// Starting from a library node path
+			const FString LibraryNodePath = FunctionId.GetLibraryNodePath();
+
+			FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FunctionId.HostObject);
+			
+			if (AssetData.IsValid())  // Found in registry = exists on disk
+			{
+				ControlRigAssetDatas.FindOrAdd(FunctionId) = AssetData;
+			}
+		}
+		
 		
 		FARFilter ControlRigAssetFilter;
 
@@ -491,107 +506,32 @@ void FRigVMEditorModule::GetTypeActions(FRigVMEditorAssetInterfacePtr RigVMBluep
 		AddClassToFilter(RigVMBlueprint->GetAssetObjectForEditor()->GetClass());
 		AddClassToFilter(RigVMBlueprint->GetRigVMGeneratedClassPrototype());
 
-		AssetRegistryModule.Get().GetAssets(ControlRigAssetFilter, ControlRigAssetDatas);
-
-		// loop over all control rigs in the project
-		TSet<FName> PackagesProcessed;
-		for(const FAssetData& ControlRigAssetData : ControlRigAssetDatas)
+		TArray<FRigVMGraphFunctionHeader> PublicFunctions;
+		for(TPair<FRigVMGraphFunctionIdentifier, FAssetData> Pair : ControlRigAssetDatas)
 		{
-			// Avoid duplication of spawners
-			if (PackagesProcessed.Contains(ControlRigAssetData.PackageName))
-			{
-				continue;
-			}
-			PackagesProcessed.Add(ControlRigAssetData.PackageName);
-
-			if (!AssetsPublicFunctionsAllowed(ControlRigAssetData))
+			if (!ControlRigAssetFilter.ClassPaths.Contains(Pair.Value.AssetClassPath))
 			{
 				continue;
 			}
 
-			TArray<FRigVMGraphFunctionHeader> PublicFunctions;
-			if (ControlRigAssetData.IsAssetLoaded())
+			if (!AssetsPublicFunctionsAllowed(Pair.Value))
 			{
-				UObject* AssetObject = ControlRigAssetData.GetAsset();
-				if (IRigVMEditorAssetInterface* EditorAsset = Cast<IRigVMEditorAssetInterface>(AssetObject))
-				{
-					PublicFunctions = EditorAsset->GetPublicGraphFunctions();
-				}
-				if (URigVMRuntimeAsset* RuntimeAsset = Cast<URigVMRuntimeAsset>(AssetObject))
-				{
-					PublicFunctions = RuntimeAsset->GetPublicGraphFunctions();
-				}
-				else if(URigVMBlueprintGeneratedClass* GeneratedClass = Cast<URigVMBlueprintGeneratedClass>(AssetObject))
-				{
-					PublicFunctions.Reserve(GeneratedClass->GraphFunctionStore.PublicFunctions.Num());
-					for (const FRigVMGraphFunctionData& PublicFunction : GeneratedClass->GraphFunctionStore.PublicFunctions)
-					{
-						PublicFunctions.Add(PublicFunction.Header);
-					}
-				}
-			}
-			else
-			{
-				FString PublicGraphFunctionsString;
-				FString PublicFunctionsString;
-				if (PublicGraphFunctionsProperty)
-				{
-					PublicGraphFunctionsString = ControlRigAssetData.GetTagValueRef<FString>(PublicGraphFunctionsProperty->GetFName());
-				}
-				// Only look at the deprecated public functions if the PublicGraphFunctionsString is empty
-				if (PublicGraphFunctionsString.IsEmpty() && PublicFunctionsProperty)
-				{
-					PublicFunctionsString = ControlRigAssetData.GetTagValueRef<FString>(PublicFunctionsProperty->GetFName());
-				}
-
-				// For RigVMBlueprintGeneratedClass, the property doesn't exist
-				if (PublicGraphFunctionsString.IsEmpty())
-				{
-					PublicGraphFunctionsString = ControlRigAssetData.GetTagValueRef<FString>(TEXT("PublicGraphFunctions"));
-				}
-				
-				if(PublicFunctionsString.IsEmpty() && PublicGraphFunctionsString.IsEmpty())
-				{
-					continue;
-				}
-
-				if (PublicFunctionsProperty && !PublicFunctionsString.IsEmpty())
-				{
-					TArray<FRigVMOldPublicFunctionData> OldPublicFunctions;
-					PublicFunctionsProperty->ImportText_Direct(*PublicFunctionsString, &OldPublicFunctions, nullptr, EPropertyPortFlags::PPF_None);
-					for(const FRigVMOldPublicFunctionData& PublicFunction : OldPublicFunctions)
-					{
-						TSharedRef<URigVMEdGraphFunctionRefNodeSpawner> NodeSpawner = MakeShared<URigVMEdGraphFunctionRefNodeSpawner>(ControlRigAssetData, PublicFunction);
-						NodeSpawner->SetRelatedBlueprintClass(BlueprintClass);
-						OutGraphNodeSpawners.Add(NodeSpawner);
-					}
-				}
-
-				if (!PublicGraphFunctionsString.IsEmpty())
-				{
-					if (PublicGraphFunctionsProperty)
-					{
-						PublicGraphFunctionsProperty->ImportText_Direct(*PublicGraphFunctionsString, &PublicFunctions, nullptr, EPropertyPortFlags::PPF_None);
-					}
-					else
-					{
-						// extract public function headers from generated class
-						const FString& HeadersString = PublicGraphFunctionsString;
-				
-						FArrayProperty* HeadersArrayProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(TEXT("Headers")));
-						HeadersArrayProperty->ImportText_Direct(*HeadersString, &PublicFunctions, nullptr, EPropertyPortFlags::PPF_None);
-					}
-				}
+				continue;
 			}
 
-			for(FRigVMGraphFunctionHeader& PublicFunction : PublicFunctions)
+			const FRigVMGraphFunctionHeader& Header = URigVMBuildData::Get()->FindFunctionHeader(Pair.Key);
+			if (Header.IsValid())
 			{
-				if (PublicFunction.LibraryPointer.IsValid())
-				{
-					TSharedRef<URigVMEdGraphFunctionRefNodeSpawner> NodeSpawner = MakeShared<URigVMEdGraphFunctionRefNodeSpawner>(ControlRigAssetData, PublicFunction);
-					NodeSpawner->SetRelatedBlueprintClass(BlueprintClass);
-					OutGraphNodeSpawners.Add(NodeSpawner);
-				}
+				PublicFunctions.Add(Header);
+			}
+		}
+		for(FRigVMGraphFunctionHeader& PublicFunction : PublicFunctions)
+		{
+			if (PublicFunction.LibraryPointer.IsValid())
+			{
+				TSharedRef<URigVMEdGraphFunctionRefNodeSpawner> NodeSpawner = MakeShared<URigVMEdGraphFunctionRefNodeSpawner>(ControlRigAssetDatas.FindChecked(PublicFunction.LibraryPointer), PublicFunction);
+				NodeSpawner->SetRelatedBlueprintClass(BlueprintClass);
+				OutGraphNodeSpawners.Add(NodeSpawner);
 			}
 		}
 	}
@@ -1635,7 +1575,7 @@ void FRigVMEditorModule::GetNodeVariantContextMenuActions(TScriptInterface<IRigV
 				LOCTEXT("SwapSelectedFunction", "Swap function for selected nodes"),
 				LOCTEXT("SwapSelectedFunction_Tooltip", "Swaps this function for another one for all nodes matching within the selection"),
 				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateLambda([Model]() {
+				FUIAction(FExecuteAction::CreateLambda([Model, RigVMClientHost]() {
 					TArray<FName> NodeNames = Model->GetSelectNodes();
 					TArray<URigVMFunctionReferenceNode*> FunctionReferenceNodes;
 					FRigVMGraphFunctionIdentifier Identifier;
@@ -1663,6 +1603,7 @@ void FRigVMEditorModule::GetNodeVariantContextMenuActions(TScriptInterface<IRigV
 						WidgetArgs
 							.Source(Identifier)
 							.FunctionReferenceNodes(FunctionReferenceNodes)
+							.Assets({FAssetData(RigVMClientHost->GetRigVMGraphFunctionHost().GetObject())})
 							.SkipPickingFunctionRefs(true)
 							.EnableUndo(true)
 							.CloseOnSuccess(true);

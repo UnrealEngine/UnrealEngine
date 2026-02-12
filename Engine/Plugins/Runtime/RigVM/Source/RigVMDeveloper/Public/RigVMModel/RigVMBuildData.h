@@ -44,10 +44,11 @@ public:
 	UFUNCTION(BlueprintPure, Category=RigVMBuildData)
 	static UE_API URigVMBuildData* Get();
 	
-	// Looks for all function references (in RigVMClientHost metadata) and initializes the URigVMBuildData
+	// Looks for all function references and public functions (in RigVMClientHost metadata) and initializes the URigVMBuildData
 	UE_API void InitializeIfNeeded();
 
 	static UE_API void RegisterReferencesFromAsset(const FAssetData& AssetData);
+	static UE_API void RegisterPublicFunctionsFromAsset(const FAssetData& AssetData);
 
 	// Returns the list of references for a given function definition
 	UE_API const FRigVMFunctionReferenceArray* FindFunctionReferences(const FRigVMGraphFunctionIdentifier& InFunction) const;
@@ -85,6 +86,18 @@ public:
 
 	// Clear references to temp assets
 	UE_API void ClearInvalidReferences();
+	
+	// Register a new public function with its header
+	UE_API void RegisterPublicFunction(const FRigVMGraphFunctionIdentifier& InFunction, const FRigVMGraphFunctionHeader& InHeader);
+	
+	// Unregisters a public function
+	UE_API void UnregisterPublicFunction(const FRigVMGraphFunctionIdentifier& InFunction);
+	
+	// Updates the header of a public function
+	UE_API void UpdatePublicFunctionHeader(const FRigVMGraphFunctionIdentifier& InFunction, const FRigVMGraphFunctionHeader& InHeader);
+	
+	// Get header from function identifier
+	UE_API const FRigVMGraphFunctionHeader& FindFunctionHeader(const FRigVMGraphFunctionIdentifier& InFunction);
 
 	// Helper function to disable clearing transient package references
 	void SetIsRunningUnitTest(bool bIsRunning) { bIsRunningUnitTest = bIsRunning; }
@@ -153,6 +166,9 @@ public:
 
 	// Returns all known function references
 	UE_API FRigVMFunctionReferenceArray GetAllFunctionReferences() const;
+	
+	// Remove all data, and mark that initialization is needed
+	UE_API void Reset();
 
 private:
 
@@ -172,6 +188,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "BuildData")
 	TMap< FRigVMGraphFunctionIdentifier, FRigVMFunctionReferenceArray > GraphFunctionReferences;
+	
+	UPROPERTY(VisibleAnywhere, Category = "BuildData")
+	TMap<FRigVMGraphFunctionIdentifier, FRigVMGraphFunctionHeader> PublicGraphFunctions;
 
 	bool bIsRunningUnitTest;
 

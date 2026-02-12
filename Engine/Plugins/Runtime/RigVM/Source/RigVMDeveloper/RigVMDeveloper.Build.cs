@@ -19,6 +19,7 @@ public class RigVMDeveloper : ModuleRules
                 "Projects",
                 "Json",
                 "Scribble",
+                "AssetTools"
             }
         );
 

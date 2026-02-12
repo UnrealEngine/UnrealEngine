@@ -7179,6 +7179,7 @@ bool URigVMController::RemoveNodes(TArray<URigVMNode*> InNodes, bool bSetupUndoR
 						}
 					}
 
+					BuildData->UnregisterPublicFunction(Identifier);
 					BuildData->GraphFunctionReferences.Remove(Identifier);
 				}
 				

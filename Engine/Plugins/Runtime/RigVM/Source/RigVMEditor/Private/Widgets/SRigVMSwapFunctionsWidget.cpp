@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SRigVMSwapFunctionsWidget.h"
+
+#include "IAssetTools.h"
 #include "Widgets/SRigVMBulkEditDialog.h"
 
 #include "RigVMBlueprintLegacy.h"
@@ -268,7 +270,7 @@ const FSlateBrush* FRigVMTreeFunctionIdentifierNode::GetIconAndTint(FLinearColor
 
 const TArray<FRigVMTag>& FRigVMTreeFunctionIdentifierNode::GetTags() const
 {
-	const FRigVMGraphFunctionHeader Header = FRigVMGraphFunctionHeader::FindGraphFunctionHeader(Identifier);
+	const FRigVMGraphFunctionHeader Header = URigVMBuildData::Get()->FindFunctionHeader(Identifier);
 	if(Header.IsValid())
 	{
 		Tags = Header.Variant.Tags;
@@ -372,9 +374,12 @@ bool FRigVMTreeFunctionVariantFilter::Filters(TSharedRef<FRigVMTreeNode>& InNode
 		{
 			if(IsFunctionVariant(FunctionSwapContext->GetSourceIdentifier()))
 			{
-				return !IsFunctionVariantOf(
+				if (!IsFunctionVariantOf(
 					FunctionIdentifierNode->GetIdentifier(),
-					FunctionSwapContext->GetSourceIdentifier());
+					FunctionSwapContext->GetSourceIdentifier()))
+				{
+					return true;
+				}
 			}
 		}
 	}
@@ -708,14 +713,46 @@ TArray<TSharedRef<FRigVMTreeNode>> SRigVMSwapFunctionsWidget::GetFunctionIdentif
 	TArray<TSharedRef<FRigVMTreeNode>> Nodes;
 	TMap<FString, TSharedRef<FRigVMTreeFunctionIdentifierAssetNode>> VisitedAssets;
 	
-	const TArray<FRigVMGraphFunctionIdentifier> Identifiers = URigVMBuildData::Get()->GetAllFunctionIdentifiers(false);
+	URigVMBuildData::Get()->InitializeIfNeeded();
+	TArray<FRigVMGraphFunctionIdentifier> Identifiers = URigVMBuildData::Get()->GetAllFunctionIdentifiers();
+	
+	// Add private functions from the given assets
+	for (const FAssetData& AssetData : InArgs._Assets)
+	{
+		if (AssetData.IsAssetLoaded())
+		{
+			UObject* AssetObj = AssetData.FastGetAsset();
+			TScriptInterface<IRigVMGraphFunctionHost> FunctionHost = AssetObj;
+			if (!FunctionHost)
+			{
+				if (TScriptInterface<IRigVMClientHost> ClientHost = AssetObj)
+				{
+					FunctionHost = ClientHost->GetRigVMGraphFunctionHost();
+				}
+			}
+			
+			if (FunctionHost)
+			{
+				for (const FRigVMGraphFunctionData& FuncData : FunctionHost->GetRigVMGraphFunctionStore()->PrivateFunctions)
+				{
+					Identifiers.Add(FuncData.Header.LibraryPointer);
+				}
+			}
+		}
+	}
+	
 	for(const FRigVMGraphFunctionIdentifier& Identifier : Identifiers)
 	{
-		const FString PackagePath = Identifier.HostObject.GetLongPackageName();
+		FString PackagePath = Identifier.HostObject.GetLongPackageName();
 		TSharedPtr<FRigVMTreeFunctionIdentifierAssetNode> PackageCategory;
 		if(!VisitedAssets.Contains(PackagePath))
 		{
-			const FAssetData AssetData = FRigVMTreeContext::FindAssetFromAnyPath(PackagePath, false);
+			FAssetData AssetData = FRigVMTreeContext::FindAssetFromAnyPath(PackagePath, false);
+			if (!AssetData.IsValid())
+			{
+				AssetData = FRigVMTreeContext::FindAssetFromAnyPath( Identifier.HostObject.GetAssetPath().ToString(), false);
+			}
+			
 			if(AssetData.IsValid())
 			{
 				PackageCategory = FRigVMTreeFunctionIdentifierAssetNode::Create(AssetData);

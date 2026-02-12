@@ -1819,10 +1819,16 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 					bool bIsPublic = Library->IsFunctionPublic(LibraryNode->GetFName());
 					if (FRigVMGraphFunctionStore* Store = FindFunctionStore(LibraryNode))
 					{
-						Store->MarkFunctionAsPublic(LibraryNode->GetFunctionIdentifier(), bIsPublic);
+						const FRigVMGraphFunctionIdentifier Id = LibraryNode->GetFunctionIdentifier();
+						Store->MarkFunctionAsPublic(Id, bIsPublic);
 						if(bIsPublic)
 						{
+							URigVMBuildData::Get()->RegisterPublicFunction(Id, Store->FindFunction(Id)->Header);
 							UpdateGraphFunctionSerializedGraph(LibraryNode);
+						}
+						else
+						{
+							URigVMBuildData::Get()->UnregisterPublicFunction(Id);
 						}
 					}
 				}
@@ -1903,6 +1909,10 @@ bool FRigVMClient::UpdateGraphFunctionData(const URigVMLibraryNode* InLibraryNod
 			{
 				if (FRigVMGraphFunctionData* Data = Store->UpdateFunctionInterface(InLibraryNode->GetFunctionHeader(FunctionHost.GetInterface())))
 				{
+					if (Store->IsFunctionPublic(Data->Header.LibraryPointer))
+					{
+						URigVMBuildData::Get()->UpdatePublicFunctionHeader(Data->Header.LibraryPointer, Data->Header);
+					}
 					UpdateFunctionReferences(Data->Header, false, false);
 					return true;
 				}
@@ -1920,7 +1930,14 @@ bool FRigVMClient::UpdateExternalVariablesForFunction(const URigVMLibraryNode* I
 		FRigVMGraphFunctionIdentifier Identifier = InLibraryNode->GetFunctionIdentifier();
 		if (Store->UpdateExternalVariables(Identifier, InLibraryNode->GetExternalVariables()))
 		{
-			const FRigVMGraphFunctionData* Data = Store->FindFunction(Identifier);
+			bool bPublic;
+			const FRigVMGraphFunctionData* Data = Store->FindFunction(Identifier, &bPublic);
+			
+			if (bPublic)
+			{
+				URigVMBuildData::Get()->UpdatePublicFunctionHeader(Identifier, Data->Header);
+			}
+			
 			UpdateFunctionReferences(Data->Header, false, true);
 			return true;
 		}
@@ -1937,7 +1954,14 @@ bool FRigVMClient::UpdateDependenciesForFunction(const URigVMLibraryNode* InLibr
 		FRigVMGraphFunctionIdentifier Identifier = InLibraryNode->GetFunctionIdentifier();
 		if (Store->UpdateDependencies(Identifier, Dependencies))
 		{
-			const FRigVMGraphFunctionData* Data = Store->FindFunction(Identifier);
+			bool bPublic;
+			const FRigVMGraphFunctionData* Data = Store->FindFunction(Identifier, &bPublic);
+			
+			if (bPublic)
+			{
+				URigVMBuildData::Get()->UpdatePublicFunctionHeader(Identifier, Data->Header);
+			}
+			
 			UpdateFunctionReferences(Data->Header, true, false);
 			return true;
 		}
