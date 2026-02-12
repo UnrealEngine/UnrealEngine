@@ -40,6 +40,13 @@
 #include "GPUSkinCache.h"
 #include "MaterialCache/MaterialCacheTagProvider.h"
 
+static bool RequiresEditorPermutations(const FMeshMaterialShaderPermutationParameters& Parameters)
+{
+	const bool bSupportEditor = EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData);
+	const bool bSupportCookedEditor = IsPCPlatform(Parameters.Platform) && !IsMobilePlatform(Parameters.Platform);
+	return bSupportEditor || bSupportCookedEditor;
+}
+
 class FHitProxyShaderElementData : public FMeshMaterialShaderElementData
 {
 public:
@@ -61,8 +68,9 @@ class FHitProxyVS : public FMeshMaterialShader
 public:
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		// Only compile the hit proxy vertex shader on desktop editor platforms
-		return IsPCPlatform(Parameters.Platform)// && EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData)
+
+		// Only compile the hit proxy vertex shader on desktop platforms
+		return RequiresEditorPermutations(Parameters)
 			// and only compile for the default material or materials that are masked.
 			&& (Parameters.MaterialParameters.bIsSpecialEngineMaterial ||
 				!Parameters.MaterialParameters.bWritesEveryPixel ||
@@ -117,8 +125,8 @@ public:
 
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
 	{
-		// Only compile the hit proxy vertex shader on desktop editor platforms
-		return IsPCPlatform(Parameters.Platform)// && EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData)
+		// Only compile the hit proxy vertex shader on editor platforms
+		return RequiresEditorPermutations(Parameters)
 			// and only compile for default materials or materials that are masked.
 			&& (Parameters.MaterialParameters.bIsSpecialEngineMaterial ||
 				!Parameters.MaterialParameters.bWritesEveryPixel ||

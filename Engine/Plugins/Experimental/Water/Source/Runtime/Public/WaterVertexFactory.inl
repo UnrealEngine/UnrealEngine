@@ -176,8 +176,12 @@ bool TWaterVertexFactory<bWithWaterSelectionSupport, DrawMode>::ShouldCompilePer
 				return false;
 			}
 		}
-		// Only let the PC platform compile the permutations supporting selection : 
-		return (!bWithWaterSelectionSupport || IsPCPlatform(Parameters.Platform));
+
+		// Only let the editor platforms compile the permutations supporting selection
+		const bool bSupportEditor = EnumHasAllFlags(Parameters.Flags, EShaderPermutationFlags::HasEditorOnlyData);
+		const bool bSupportCookedEditor = IsPCPlatform(Parameters.Platform) && !IsMobilePlatform(Parameters.Platform);
+
+		return !bWithWaterSelectionSupport || bSupportEditor || bSupportCookedEditor;
 	}
 	return false;
 }
