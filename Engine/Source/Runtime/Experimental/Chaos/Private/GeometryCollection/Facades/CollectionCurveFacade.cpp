@@ -293,6 +293,26 @@ namespace GeometryCollection::Facades
 		}
 	}
 	
+	void FCollectionCurveGeometryFacade::GetCurvePointPositions(const int32 CurveIndex, TArray<FVector3f>& OutPoints) const
+	{
+		OutPoints.Reset();
+
+		const int32 NumCurves = GetNumCurves();
+		if (CurveIndex < 0 || CurveIndex >= NumCurves)
+		{
+			return;
+		}
+
+		const int32 StartPointIndex = (CurveIndex == 0) ? 0 : CurvePointOffsets[CurveIndex-1];
+		const int32 EndPointIndex = CurvePointOffsets[CurveIndex];
+		const int32 NumPoints = (EndPointIndex - StartPointIndex);
+		OutPoints.Reserve(NumPoints);
+		for (int32 Index = StartPointIndex; Index < EndPointIndex; ++Index)
+		{
+			OutPoints.Add(PointRestPositions[Index]);
+		}
+	}
+
 	FCollectionCurveHierarchyFacade::FCollectionCurveHierarchyFacade(FManagedArrayCollection& InCollection) :
 		ConstCollection(InCollection), Collection(&InCollection),
 		CurveParentIndices(InCollection, CurveParentIndicesAttribute, FCollectionCurveGeometryFacade::CurvesGroup),

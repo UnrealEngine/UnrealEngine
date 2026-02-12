@@ -99,6 +99,9 @@ namespace GeometryCollection::Facades
 		/** Get the managed array collection */
 		const FManagedArrayCollection& GetManagedArrayCollection() const {return ConstCollection;}
 		
+		/** Get the point positions of a specific curve */
+		CHAOS_API void GetCurvePointPositions(const int32 CurveIndex, TArray<FVector3f>& OutPoints) const;
+
 	protected :
 
 		/** Build geometry collection from the curves one */
