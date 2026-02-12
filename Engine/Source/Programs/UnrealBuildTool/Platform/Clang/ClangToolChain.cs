@@ -251,6 +251,15 @@ namespace UnrealBuildTool
 			LazyInfo = new Lazy<ClangToolChainInfo>(() => { return GetToolChainInfo(); }); // Don't change to => GetToolChainInfo().. it doesnt produce correct code
 		}
 
+		public override void SetEnvironmentVariables()
+		{
+			// Don't allow the INCLUDE environment variables to propagate.
+			Environment.SetEnvironmentVariable("C_INCLUDE_PATH", null);
+			Environment.SetEnvironmentVariable("OBJC_INCLUDE_PATH", null);
+			Environment.SetEnvironmentVariable("CPLUS_INCLUDE_PATH", null);
+			Environment.SetEnvironmentVariable("OBJCPLUS_INCLUDE_PATH", null);
+		}
+
 		/// <summary>
 		/// Create toolchain info. Do not call this function, use "Info" to get results
 		/// </summary>

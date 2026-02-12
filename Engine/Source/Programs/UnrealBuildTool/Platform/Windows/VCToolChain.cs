@@ -462,6 +462,9 @@ namespace UnrealBuildTool
 
 		protected virtual void AppendCLArguments_Global(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
+			// Prevents the compiler from searching for include files in directories specified in the PATH and INCLUDE environment variables
+			Arguments.Add("/X");
+
 			// Workaround for MSVC 14.31 compiler crash
 			if (EnvVars.Compiler.IsMSVC() && EnvVars.ToolChainVersion < new VersionNumber(14, 43) && EnvVars.ToolChainVersion >= new VersionNumber(14, 31))
 			{
