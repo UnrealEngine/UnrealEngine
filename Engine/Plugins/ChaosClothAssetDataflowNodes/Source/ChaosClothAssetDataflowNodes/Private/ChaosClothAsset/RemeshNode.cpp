@@ -2090,7 +2090,7 @@ void FChaosClothAssetRemeshNode_v2::GetRenderSelectionFromContext(UE::Dataflow::
 		if (!FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection, RenderTriangleSelectionName, ClothCollectionGroup::RenderFaces, OutSelection))
 		{
 			Context.Warning(
-				FText::Format(LOCTEXT("SimSelection_NotFound", "Invalid input render mesh selection \"{0}\" "),
+				FText::Format(LOCTEXT("RenderSelection_NotFound", "Invalid input render mesh selection \"{0}\" "),
 					FText::FromName(RenderTriangleSelectionName))
 				, this);
 		}
