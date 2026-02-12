@@ -1586,7 +1586,7 @@ void VisualizeCardGeneration(FSceneRenderingBulkObjectAllocator& Allocator, cons
 	}
 }
 
-void FDeferredShadingSceneRenderer::LumenScenePDIVisualization()
+void FDeferredShadingSceneRenderer::LumenScenePDIVisualization(const FLumenSceneFrameTemporaries* FrameTemporaries)
 {
 	FLumenSceneData& LumenSceneData = *Scene->GetLumenSceneData(Views[0]);
 
@@ -1600,6 +1600,11 @@ void FDeferredShadingSceneRenderer::LumenScenePDIVisualization()
 			|| GVisualizeLumenCardGenerationCluster != 0
 			|| GVisualizeLumenCardGenerationSurfels != 0)
 		{
+			if (FrameTemporaries)
+			{
+				FrameTemporaries->UpdateSceneTask.Wait();
+			}
+
 			FViewElementPDI ViewPDI(&Views[0], nullptr, &Views[0].DynamicPrimitiveCollector);
 			VisualizeRayTracingGroups(Views[0], LumenSceneData, ViewPDI);
 			VisualizeCardPlacement(Allocator, Views[0], LumenSceneData, ViewPDI);
