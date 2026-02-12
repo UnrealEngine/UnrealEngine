@@ -785,6 +785,7 @@ void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 
 	const int CLASAllocatedSize = (CLASPoolSize - CLASNumFreeAllocations) * CLASPoolAllocationSize;
 	const int CLASActualSize = CLASSizeSum[0];
 	const int CLASWaste = CLASAllocatedSize - CLASActualSize;
+	const float CLASWasteFactor = float(CLASWaste) / CLASAllocatedSize;
 
 	Print(Context, TEXT("    - Allocated Size: "));
 	Print(Context, CLASAllocatedSize / 1024.0f / 1024.0f, InitFontColor(ColorMapTurbo(float(CLASAllocatedSize) / CLASBufferSize) * 0.8 + 0.2), 6, 2);
@@ -802,8 +803,8 @@ void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 
 	Newline(Context);
 
 	Print(Context, TEXT("    - Waste:          "));
-	Print(Context, CLASWaste / 1024.0f / 1024.0f, InitFontColor(ColorMapTurbo(float(CLASWaste) / (CLASBufferSize * 0.20f)) * 0.8 + 0.2), 6, 2);
-	Print(Context, TEXT(" MB"));
+	Print(Context, CLASWasteFactor * 100.0f, InitFontColor(ColorMapTurbo(CLASWasteFactor * 5.0f) * 0.8 + 0.2), 6, 2);
+	Print(Context, TEXT(" %"));
 	Newline(Context);
 
 	Print(Context, TEXT("    - #: "));
@@ -846,6 +847,7 @@ void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 
 	const int BLASAllocatedSize = BLASAllocator[0];
 	const int BLASActualSize = BLASSizeSum[0];
 	const int BLASWaste = BLASAllocatedSize - BLASActualSize;
+	const float BLASWasteFactor = float(BLASWaste) / BLASAllocatedSize;
 
 	Print(Context, TEXT("- BLAS: "));
 	Newline(Context);
@@ -866,8 +868,8 @@ void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 
 	Newline(Context);
 
 	Print(Context, TEXT("    - Waste:          "));
-	Print(Context, BLASWaste / 1024.0f / 1024.0f, InitFontColor(ColorMapTurbo(float(BLASWaste) / (BLASBufferSize * 0.20f)) * 0.8 + 0.2), 6, 2);
-	Print(Context, TEXT(" MB"));
+	Print(Context, BLASWasteFactor * 100.0f, InitFontColor(ColorMapTurbo(BLASWasteFactor * 5.0f) * 0.8 + 0.2), 6, 2);
+	Print(Context, TEXT(" %"));
 	Newline(Context);
 
 	Print(Context, TEXT("    - #: "));

@@ -80,9 +80,29 @@ namespace Nanite
 		void UpdateUniformBuffer(FRDGBuilder& GraphBuilder, bool bShouldRenderNanite);
 
 	private:
+		struct FClusterStreamOutBuffers
+		{
+			FClusterStreamOutBuffers(FRDGBuilder& GraphBuilder, uint32 MaxClusters);
+
+			const uint32 MaxClusters;
+			const uint32 MaxNumVertices;
+			const uint32 MaxNumIndices;
+			const uint32 MaxNumTriangles;
+
+			FRDGBufferRef ClusterVertexBuffer;
+			FRDGBufferRef ClusterIndexBuffer;
+			FRDGBufferRef ClusterGeometryIndexAndFlagsBuffer;
+			FRDGBufferRef ClusterCountBuffer;
+			FRDGBufferRef ClusterBuildBuffer;
+		};
 
 		void ResizeCLASBufferIfNeeded(FRDGBuilder& GraphBuilder);
 		void ResizeBLASBufferIfNeeded(FRDGBuilder& GraphBuilder);
+
+		void BuildCLASForPages(FRDGBuilder& GraphBuilder,
+							   const TArray<FPageInfo>& Pages,
+							   const FClusterStreamOutBuffers& StreamOutBuffers,
+							   FRDGBufferRef ResourceAddressesBufferRDG);
 
 		void ProcessPendingInstalledPages(FRDGBuilder& GraphBuilder);
 		void ProcessPendingUninstalledPages(FRDGBuilder& GraphBuilder);
@@ -90,6 +110,8 @@ namespace Nanite
 		void UpdateBLAS(FRDGBuilder& GraphBuilder);
 		void DebugModeCLAS(FRDGBuilder& GraphBuilder);
 		void ResetPageInstallationState();
+
+		uint32 GetRequestedCLASAllocationSize() const;
 
 		struct FInternalData
 		{
@@ -163,6 +185,7 @@ namespace Nanite
 		TRefCountPtr<FRDGPooledBuffer> CLASDataBuffer;
 		FSpanAllocator CLASDataAllocator;
 
+		uint32 CLASMaxSize = 0;		// Max driver-reported CLAS size
 		uint32 CLASPoolAllocationSize = 0;
 		uint32 CLASPoolSize = 0;
 		uint32 CLASBufferAllocatedSize = 0;
