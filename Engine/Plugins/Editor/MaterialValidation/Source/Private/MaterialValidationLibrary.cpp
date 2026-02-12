@@ -334,15 +334,17 @@ static uint32 BuildPermutationHash(UMaterialInstanceConstant const& InMaterialIn
 }
 
 /** Apply overrides for bit mask arrays such as those used by static switch and component masks. */
-static void ApplyBitMaskOverrides(TConstArrayView<uint32> InParentValues, TConstArrayView<uint32> InChildOverridesMasks, TConstArrayView<uint32> InChildOverrideValues, TArray<uint32>& OutValues)
+static void ApplyBitMaskOverrides(TConstArrayView<uint32> InParentValues, TConstArrayView<uint32> InChildOverridesMasks, TConstArrayView<uint32> InChildOverrideValues, TArray<uint32>& OutValues, TArray<uint32>& OutModified)
 {
 	const int32 NumDwords = InParentValues.Num();
 	check(NumDwords == InChildOverridesMasks.Num() && NumDwords == InChildOverrideValues.Num());
 	OutValues.SetNumUninitialized(NumDwords);
+	OutModified.SetNumUninitialized(NumDwords);
 
 	for (int32 Index = 0; Index < NumDwords; ++Index)
 	{
 		OutValues[Index] = (InParentValues[Index] & ~InChildOverridesMasks[Index]) | (InChildOverridesMasks[Index] & InChildOverrideValues[Index]);
+		OutModified[Index] = OutValues[Index] ^ InParentValues[Index];
 	}
 }
 
@@ -351,7 +353,8 @@ static void ApplyBasePropertyOverrides(
 	FStaticPermutationProperties const& InParentProperties, 
 	FStaticPermutationPropertyOverrideFlags const& InChildOverrideFlags,
 	FStaticPermutationProperties const& InChildOverrideProperties,
-	FStaticPermutationProperties& OutProperties)
+	FStaticPermutationProperties& OutProperties,
+	FStaticPermutationPropertyOverrideFlags& OutPropertiesModified)
 {
 	OutProperties.TwoSided = InChildOverrideFlags.bOverride_TwoSided ? InChildOverrideProperties.TwoSided : InParentProperties.TwoSided;
 	OutProperties.bIsThinSurface = InChildOverrideFlags.bOverride_bIsThinSurface ? InChildOverrideProperties.bIsThinSurface : InParentProperties.bIsThinSurface;
@@ -365,6 +368,19 @@ static void ApplyBasePropertyOverrides(
 	OutProperties.ShadingModel = InChildOverrideFlags.bOverride_ShadingModel && InChildOverrideProperties.ShadingModel != MSM_FromMaterialExpression ? InChildOverrideProperties.ShadingModel : InParentProperties.ShadingModel;
 	OutProperties.OpacityMaskClipValue = InChildOverrideFlags.bOverride_OpacityMaskClipValue ? InChildOverrideProperties.OpacityMaskClipValue : InParentProperties.OpacityMaskClipValue;
 	OutProperties.UsageFlags = (InParentProperties.UsageFlags & ~InChildOverrideFlags.Override_UsageFlags) | (InChildOverrideFlags.Override_UsageFlags & InChildOverrideProperties.UsageFlags);
+
+	// Return what child properties are actually different
+	OutPropertiesModified.bOverride_OpacityMaskClipValue = OutProperties.OpacityMaskClipValue != InParentProperties.OpacityMaskClipValue;
+	OutPropertiesModified.bOverride_BlendMode = OutProperties.BlendMode != InParentProperties.BlendMode;
+	OutPropertiesModified.bOverride_ShadingModel = OutProperties.ShadingModel != InParentProperties.ShadingModel;
+	OutPropertiesModified.bOverride_DitheredLODTransition = OutProperties.DitheredLODTransition != InParentProperties.DitheredLODTransition;
+	OutPropertiesModified.bOverride_CastDynamicShadowAsMasked = OutProperties.bCastDynamicShadowAsMasked != InParentProperties.bCastDynamicShadowAsMasked;
+	OutPropertiesModified.bOverride_TwoSided = OutProperties.TwoSided != InParentProperties.TwoSided;
+	OutPropertiesModified.bOverride_bIsThinSurface = OutProperties.bIsThinSurface != InParentProperties.bIsThinSurface;
+	OutPropertiesModified.bOverride_OutputTranslucentVelocity = OutProperties.bOutputTranslucentVelocity != InParentProperties.bOutputTranslucentVelocity;
+	OutPropertiesModified.bOverride_bHasPixelAnimation = OutProperties.bHasPixelAnimation != InParentProperties.bHasPixelAnimation;
+	OutPropertiesModified.bOverride_bEnableTessellation = OutProperties.bEnableTessellation != InParentProperties.bEnableTessellation;
+	OutPropertiesModified.Override_UsageFlags = OutProperties.UsageFlags ^ InParentProperties.UsageFlags;
 }
 
 /** Gather all search and exclude directory paths for a group. */
@@ -1193,9 +1209,9 @@ int32 UMaterialValidationLibrary::GetModifiedShaderCount(UMaterialValidationGrou
 
 		Child.StaticSwitchOverrideValues.SetNumZeroed(Parent.StaticSwitchOverrideValues.Num());
 		Child.ComponentMaskOverrideValues.SetNumZeroed(Parent.ComponentMaskOverrideValues.Num());
-		MaterialValidationLibrary::ApplyBitMaskOverrides(Parent.StaticSwitchOverrideValues, AssetData.StaticSwitchOverrideMask, AssetData.StaticSwitchOverrideValues, Child.StaticSwitchOverrideValues);
-		MaterialValidationLibrary::ApplyBitMaskOverrides(Parent.ComponentMaskOverrideValues, AssetData.ComponentMaskOverrideMask, AssetData.ComponentMaskOverrideValues, Child.ComponentMaskOverrideValues);
-		MaterialValidationLibrary::ApplyBasePropertyOverrides(Parent.StaticProperties, AssetData.StaticPropertyOverrideFlags, AssetData.StaticProperties, Child.StaticProperties);
+		MaterialValidationLibrary::ApplyBitMaskOverrides(Parent.StaticSwitchOverrideValues, AssetData.StaticSwitchOverrideMask, AssetData.StaticSwitchOverrideValues, Child.StaticSwitchOverrideValues, Child.StaticSwitchOverrideMask);
+		MaterialValidationLibrary::ApplyBitMaskOverrides(Parent.ComponentMaskOverrideValues, AssetData.ComponentMaskOverrideMask, AssetData.ComponentMaskOverrideValues, Child.ComponentMaskOverrideValues, Child.ComponentMaskOverrideMask);
+		MaterialValidationLibrary::ApplyBasePropertyOverrides(Parent.StaticProperties, AssetData.StaticPropertyOverrideFlags, AssetData.StaticProperties, Child.StaticProperties, Child.StaticPropertyOverrideFlags);
 		Child.MaterialLayerHash = AssetData.MaterialLayerHash;
 
 		// Build the permutation hash and if this is a new permutation then add its shader count.
@@ -1330,9 +1346,9 @@ void UMaterialValidationLibrary::GetMaterialInstanceAssetDatas(
 
 		Child.StaticSwitchOverrideValues.SetNumZeroed(Parent.StaticSwitchOverrideValues.Num());
 		Child.ComponentMaskOverrideValues.SetNumZeroed(Parent.ComponentMaskOverrideValues.Num());
-		MaterialValidationLibrary::ApplyBitMaskOverrides(Parent.StaticSwitchOverrideValues, AssetData.StaticSwitchOverrideMask, AssetData.StaticSwitchOverrideValues, Child.StaticSwitchOverrideValues);
-		MaterialValidationLibrary::ApplyBitMaskOverrides(Parent.ComponentMaskOverrideValues, AssetData.ComponentMaskOverrideMask, AssetData.ComponentMaskOverrideValues, Child.ComponentMaskOverrideValues);
-		MaterialValidationLibrary::ApplyBasePropertyOverrides(Parent.StaticProperties, AssetData.StaticPropertyOverrideFlags, AssetData.StaticProperties, Child.StaticProperties);
+		MaterialValidationLibrary::ApplyBitMaskOverrides(Parent.StaticSwitchOverrideValues, AssetData.StaticSwitchOverrideMask, AssetData.StaticSwitchOverrideValues, Child.StaticSwitchOverrideValues, Child.StaticSwitchOverrideMask);
+		MaterialValidationLibrary::ApplyBitMaskOverrides(Parent.ComponentMaskOverrideValues, AssetData.ComponentMaskOverrideMask, AssetData.ComponentMaskOverrideValues, Child.ComponentMaskOverrideValues, Child.ComponentMaskOverrideMask);
+		MaterialValidationLibrary::ApplyBasePropertyOverrides(Parent.StaticProperties, AssetData.StaticPropertyOverrideFlags, AssetData.StaticProperties, Child.StaticProperties, Child.StaticPropertyOverrideFlags);
 		Child.MaterialLayerHash = AssetData.MaterialLayerHash;
 		Child.PermutationHash = MaterialValidationLibrary::BuildPermutationHash(Child.StaticProperties, Child.StaticSwitchOverrideValues, Child.ComponentMaskOverrideValues, Child.MaterialLayerHash);
 
