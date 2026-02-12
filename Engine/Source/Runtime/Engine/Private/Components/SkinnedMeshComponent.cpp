@@ -57,6 +57,10 @@
 #include "Rendering/SkeletalMeshHalfEdgeBufferAccessor.h"
 #include "SkinnedMeshComponentHelper.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkinnedMeshComponent)
 
 DEFINE_LOG_CATEGORY_STATIC(LogSkinnedMeshComp, Log, All);
@@ -720,6 +724,28 @@ void USkinnedMeshComponent::PostInitProperties()
 	
 	Super::PostInitProperties();
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void USkinnedMeshComponent::PostMigrate(const struct FUObjectMigrationContext& MigrationContext)
+{
+	Super::PostMigrate(MigrationContext);
+
+	if (MigrationContext.MigrationSide == EObjectMigrationSide::Send)
+	{
+		// When migrating-out, remove us from the local non-serialized cache
+		if (AnimUpdateRateParams)
+		{
+			FAnimUpdateRateManager::CleanupUpdateRateParametersRef(this);
+			AnimUpdateRateParams = nullptr;
+		}
+	}
+	else if (ensure(MigrationContext.MigrationSide == EObjectMigrationSide::Receive))
+	{
+		// When migrating-in, reconstruct this and add it to the local non-serialized cache
+		AnimUpdateRateParams = FAnimUpdateRateManager::GetUpdateRateParameters(this);
+	}
+}
+#endif
 
 void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
 {

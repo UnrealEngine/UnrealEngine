@@ -1270,6 +1270,9 @@ public:
 	ENGINE_API virtual void PostApplyToComponent() override;
 	ENGINE_API virtual void PostReinitProperties() override;
 	ENGINE_API virtual void PostInitProperties() override;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ENGINE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
+#endif
 	ENGINE_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	ENGINE_API virtual FString GetDetailedInfoInternal() const override;
 #if WITH_EDITOR
