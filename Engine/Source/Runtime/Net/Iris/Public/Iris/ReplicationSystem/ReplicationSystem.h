@@ -31,6 +31,9 @@ class UNetObjectFilter;
 class UNetObjectPrioritizer;
 class UObjectReplicationBridge;
 class UReplicationSystem;
+
+struct FNetObjectFilterDefinition;
+
 namespace UE::Net
 {
 	typedef uint32 FNetObjectFilterHandle;
@@ -552,6 +555,36 @@ public:
 	IRISCORE_API FNetObjectGroupHandle GetNetGroupReplayNetObjectGroup() const;
 
 	// Filtering
+
+	/**
+	 * Create a filter at runtime.
+	 * 
+	 * Definition.FilterName must be unique.
+	 *
+	 * Rather than explicitly creating filters at runtime, they can be specified in config files and instantiated automatically by the network
+	 * system. See https://dev.epicgames.com/documentation/en-us/unreal-engine/iris-filtering-in-unreal-engine#dynamic-filter-configuration .
+	 *
+	 * If .ini configuration applies to the filter or its use, call UObjectReplicationBridge::ReloadConfig() after creating the filter to apply that
+	 * config.
+	 *
+	 * The filter is owned by the replication system, but can be accessed via the returned weak pointer.
+	 *
+	 * The filter can be destroyed later via DestroyFilter().
+	 *
+	 * @param Definition Filter definition (class, config).
+	 *
+	 * @return Weak pointer to filter instance, or nullptr.
+	 */
+	IRISCORE_API TWeakObjectPtr<UNetObjectFilter> CreateFilter(const FNetObjectFilterDefinition& Definition);
+
+	/**
+	 * Destroy a filter.
+	 *
+	 * Should only be used on filters created at runtime by calls to CreateFilter().
+	 *
+	 * Any objects still assigned to the filter are unassigned.
+	 */
+	IRISCORE_API void DestroyFilter(const FName Name);
 
 	/**
 	 * Sets the owning connection of an object. This can determine which properties are replicated 

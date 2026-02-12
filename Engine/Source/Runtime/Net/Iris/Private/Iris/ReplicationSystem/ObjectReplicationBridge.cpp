@@ -3176,6 +3176,11 @@ UE::Net::FNetObjectPrioritizerHandle UObjectReplicationBridge::GetPrioritizer(co
 	return InvalidNetObjectPrioritizerHandle;
 }
 
+void UObjectReplicationBridge::ReloadConfig()
+{
+	LoadConfig();
+}
+
 void UObjectReplicationBridge::LoadConfig()
 {
 	// Clear everything related to the config.

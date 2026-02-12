@@ -27,6 +27,7 @@
 #include "Iris/ReplicationSystem/ObjectReferenceCache.h"
 
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilter.h"
+#include "Iris/ReplicationSystem/Filtering/NetObjectFilterDefinitions.h"
 #include "Iris/ReplicationSystem/Filtering/ReplicationFiltering.h"
 
 #include "Iris/DataStream/DataStreamManager.h"
@@ -655,6 +656,33 @@ public:
 		{
 			return true;
 		}
+	}
+
+	TWeakObjectPtr<UNetObjectFilter> CreateFilter(const FNetObjectFilterDefinition& Definition)
+	{
+		if (!ensure(!ReplicationSystemInternal.AreFilterChangesBlocked()))
+		{
+			UE_LOG(
+				LogIris,
+				Error,
+				TEXT("CreateFilter() called while filter changes are blocked; filter %s not created"),
+				*Definition.FilterName.ToString());
+
+			return nullptr;
+		}
+
+		return ReplicationSystemInternal.GetFiltering().CreateFilter(Definition);
+	}
+
+	void DestroyFilter(const FName Name)
+	{
+		if (ReplicationSystemInternal.AreFilterChangesBlocked())
+		{
+			UE_LOG(LogIris, Warning, TEXT("DestroyFilter() called while filter changes are blocked; filter %s not destroyed"), *Name.ToString());
+			return;
+		}
+
+		ReplicationSystemInternal.GetFiltering().DestroyFilter(Name);
 	}
 
 	void AddConnection(uint32 ConnectionId)
@@ -1570,6 +1598,16 @@ const UE::Net::FNetDebugName* UReplicationSystem::GetDebugName(FNetRefHandle Han
 	
 	const FReplicationProtocol* Protocol = GetReplicationProtocol(Handle);
 	return Protocol ? Protocol->DebugName : nullptr;
+}
+
+TWeakObjectPtr<UNetObjectFilter> UReplicationSystem::CreateFilter(const FNetObjectFilterDefinition& Definition)
+{
+	return Impl->CreateFilter(Definition);
+}
+
+void UReplicationSystem::DestroyFilter(const FName Name)
+{
+	Impl->DestroyFilter(Name);
 }
 
 void UReplicationSystem::SetOwningNetConnection(FNetRefHandle Handle, uint32 ConnectionId)

@@ -12,14 +12,14 @@ struct FNetObjectFilterDefinition
 	GENERATED_BODY()
 
 	/** Filter identifier. Used to uniquely identify a filter. */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category="Filter")
 	FName FilterName;
 
 	/**
 	 * UClass name, specified by its fully qualified path, used to create the UNetObjectFilter. You can have multiple instances
 	 * of the same filter as long as their FilterNames are unique.
 	 */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category="Filter")
 	FName ClassName;		
 
 	/**
@@ -27,7 +27,7 @@ struct FNetObjectFilterDefinition
 	 * will be passed at filter initialization time. If you want multiple instances of the same
 	 * filter then use subclassing to create unique filter configs.
 	 */
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category="Filter")
 	FName ConfigClassName;		
 };
 

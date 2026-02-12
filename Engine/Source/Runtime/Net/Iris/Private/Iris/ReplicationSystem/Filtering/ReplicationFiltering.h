@@ -12,9 +12,12 @@
 #include "Net/Core/Connection/ConnectionHandle.h"
 #include "Containers/Array.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 class UReplicationFilteringConfig;
 class UReplicationSystem;
+struct FNetObjectFilterDefinition;
+
 namespace UE::Net
 {
 	typedef uint32 FNetObjectFilterHandle;
@@ -107,6 +110,18 @@ public:
 
 	/** Returns the name of the Filter represented by the handle. */
 	FName GetFilterName(FNetObjectFilterHandle Filter) const;
+
+	/**
+	 * Create a filter at runtime.
+	 * @see UReplicationSystem::CreateFilter().
+	 */
+	TWeakObjectPtr<UNetObjectFilter> CreateFilter(const FNetObjectFilterDefinition& Definition);
+
+	/**
+	* Destroy a filter.
+	* @see UReplicationSystem::DestroyFilter().
+	*/
+	void DestroyFilter(const FName FilterName);
 
 	/** Fill the passed in list with root objects considered always relevant */
 	void BuildAlwaysRelevantList(FNetBitArrayView OutAlwaysRelevantList, const FNetBitArrayView ScopeList) const;
@@ -301,6 +316,14 @@ private:
 
 	bool HasSubObjectInScopeWithFilteredOutRootObject(FNetBitArrayView Objects) const;
 	bool HasSubObjectInScopeWithFilteredOutRootObject(uint32 connectionId) const;
+
+	// Get InitParams for a filter.
+	// @param ConfigClass Filter-specific config class. May be nullptr.
+	// @return InitParams suitable for passing to UNetObjectFilter::Init().
+	FNetObjectFilterInitParams GetFilterInitParams(UClass* ConfigClass) const;
+
+	// Create & initialize an instance of the no-op filter.
+	TStrongObjectPtr<UNetObjectFilter> MakeNoOpNetObjectFilter() const;
 
 private:
 	enum EHysteresisProcessingMode : uint32

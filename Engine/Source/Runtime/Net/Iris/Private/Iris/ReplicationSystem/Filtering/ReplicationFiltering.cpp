@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ReplicationFiltering.h"
+#include "Algo/AnyOf.h"
 #include "HAL/PlatformMath.h"
 #include "HAL/IConsoleManager.h"
 #include "UObject/Package.h"
@@ -19,7 +20,10 @@
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectGroups.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilterDefinitions.h"
+#include "Iris/ReplicationSystem/Filtering/NoOpNetObjectFilter.h"
 #include "Iris/ReplicationSystem/Filtering/ReplicationFilteringConfig.h"
+
+#include <inttypes.h>
 #include <limits>
 
 namespace UE::Net::Private
@@ -2881,43 +2885,119 @@ void FReplicationFiltering::InitFilters()
 
 	for (const FNetObjectFilterDefinition& FilterDefinition : FilterDefinitions->GetFilterDefinitions())
 	{
-		constexpr UObject* ClassOuter = nullptr;
-		UClass* NetObjectFilterClass = Cast<UClass>(StaticFindObject(UClass::StaticClass(), ClassOuter, ToCStr(FilterDefinition.ClassName.ToString()), EFindObjectFlags::ExactClass));
-		if (NetObjectFilterClass == nullptr || !NetObjectFilterClass->IsChildOf(UNetObjectFilter::StaticClass()))
+		CreateFilter(FilterDefinition);
+	}
+}
+
+TWeakObjectPtr<UNetObjectFilter> FReplicationFiltering::CreateFilter(const FNetObjectFilterDefinition& FilterDefinition)
+{
+	if (DynamicFilterInfos.Num() >= InvalidDynamicFilterIndex)
+	{
+		UE_LOG(
+			LogIrisFilterConfig,
+			Error,
+			TEXT("Cannot create filter %s: maximum number of filters reached (%" PRId32 ")"),
+			*FilterDefinition.FilterName.ToString(),
+			DynamicFilterInfos.Num());
+		return nullptr;
+	}
+
+	// Filter names must be unique.
+	if (Algo::AnyOf(DynamicFilterInfos, [&Name = FilterDefinition.FilterName](const FFilterInfo& Info) { return Info.Name == Name; }))
+	{
+		UE_LOG(
+			LogIrisFilterConfig,
+			Warning,
+			TEXT("Attempt to create filter %s when one with that name already exists"),
+			*FilterDefinition.FilterName.ToString());
+		return nullptr;
+	}
+
+	constexpr UObject* ClassOuter = nullptr;
+	UClass* NetObjectFilterClass = Cast<UClass>(StaticFindObject(UClass::StaticClass(), ClassOuter, ToCStr(FilterDefinition.ClassName.ToString()), EFindObjectFlags::ExactClass));
+	if (NetObjectFilterClass == nullptr || !NetObjectFilterClass->IsChildOf(UNetObjectFilter::StaticClass()))
+	{
+		ensureMsgf(NetObjectFilterClass != nullptr, TEXT("NetObjectFilter class is not a NetObjectFilter or could not be found: %s"), ToCStr(FilterDefinition.ClassName.ToString()));
+		return nullptr;
+	}
+
+	UClass* NetObjectFilterConfigClass = nullptr;
+	if (!FilterDefinition.ConfigClassName.IsNone())
+	{
+		NetObjectFilterConfigClass = Cast<UClass>(StaticFindObject(UClass::StaticClass(), ClassOuter, ToCStr(FilterDefinition.ConfigClassName.ToString()), EFindObjectFlags::ExactClass));
+		if (NetObjectFilterConfigClass == nullptr || !NetObjectFilterConfigClass->IsChildOf(UNetObjectFilterConfig::StaticClass()))
 		{
-			ensureMsgf(NetObjectFilterClass != nullptr, TEXT("NetObjectFilter class is not a NetObjectFilter or could not be found: %s"), ToCStr(FilterDefinition.ClassName.ToString()));
+			ensureMsgf(NetObjectFilterConfigClass != nullptr, TEXT("NetObjectFilterConfig class is not a NetObjectFilterConfig or could not be found: %s"), ToCStr(FilterDefinition.ConfigClassName.ToString()));
+			return nullptr;
+		}
+	}
+
+	FFilterInfo& Info = DynamicFilterInfos.Emplace_GetRef();
+	Info.Filter = TStrongObjectPtr<UNetObjectFilter>(NewObject<UNetObjectFilter>(GetTransientPackage(), NetObjectFilterClass, MakeUniqueObjectName(nullptr, NetObjectFilterClass, FilterDefinition.FilterName)));
+	check(Info.Filter.IsValid());
+	Info.Name = FilterDefinition.FilterName;
+	Info.ObjectCount = 0;
+
+	Info.Filter->Init(GetFilterInitParams(NetObjectFilterConfigClass));
+
+	bHasDynamicFilters = true;
+	bHasDynamicFiltersWithUpdateTrait = bHasDynamicFiltersWithUpdateTrait || Info.Filter->HasFilterTrait(ENetFilterTraits::NeedsUpdate);
+
+	ValidConnections.ForAllSetBits([&Filter = *Info.Filter](const uint32 ConnectionId) { Filter.AddConnection(ConnectionId); });
+
+	return Info.Filter.Get();
+}
+
+void FReplicationFiltering::DestroyFilter(const FName Name)
+{
+	for (FFilterInfo& FilterInfo : DynamicFilterInfos)
+	{
+		if (FilterInfo.Name != Name || !FilterInfo.Filter)
+		{
 			continue;
 		}
 
-		UClass* NetObjectFilterConfigClass = nullptr;
-		if (!FilterDefinition.ConfigClassName.IsNone())
-		{
-			NetObjectFilterConfigClass = Cast<UClass>(StaticFindObject(UClass::StaticClass(), ClassOuter, ToCStr(FilterDefinition.ConfigClassName.ToString()), EFindObjectFlags::ExactClass));
-			if (NetObjectFilterConfigClass == nullptr || !NetObjectFilterConfigClass->IsChildOf(UNetObjectFilterConfig::StaticClass()))
+		UE_LOG(LogIrisFiltering, Verbose, TEXT("Destroying filter \"%s\""), *FilterInfo.Name.ToString());
+
+		UNetObjectFilter& Filter = *FilterInfo.Filter;
+
+		// Unassign any objects assigned to the filter.
+		// Construct FNetBitArray from FNetBitArrayView (this conversion is not provided by FNetBitArray at time of writing).
+		auto CloneBitArray = [](const FNetBitArrayView& View) -> FNetBitArray
 			{
-				ensureMsgf(NetObjectFilterConfigClass != nullptr, TEXT("NetObjectFilterConfig class is not a NetObjectFilterConfig or could not be found: %s"), ToCStr(FilterDefinition.ConfigClassName.ToString()));
-				continue;
-			}
+				FNetBitArray BitArray;
+				BitArray.InitAndCopy(View);
+				return BitArray;
+			};
+
+		// Local copy to avoid modifying the bitset while iterating it
+		if (const FNetBitArray AssignedObjects = CloneBitArray(Filter.GetFilteredObjects());
+			AssignedObjects.IsAnyBitSet())
+		{
+			UE_LOG(
+				LogIrisFiltering,
+				Log,
+				TEXT("Orphaning %" PRIu32 " objects assigned to filter %s at filter destruction"),
+				AssignedObjects.CountSetBits(),
+				*Filter.GetName());
+
+			AssignedObjects.ForAllSetBits(
+				[this](uint32 ObjectIndex)
+				{
+					SetFilter(FInternalNetRefIndex(ObjectIndex), InvalidNetObjectFilterHandle, NAME_None);
+				});
 		}
 
-		
-		FFilterInfo& Info = DynamicFilterInfos.Emplace_GetRef();
-		Info.Filter = TStrongObjectPtr<UNetObjectFilter>(NewObject<UNetObjectFilter>(GetTransientPackage(), NetObjectFilterClass, MakeUniqueObjectName(nullptr, NetObjectFilterClass, FilterDefinition.FilterName)));
-		check(Info.Filter.IsValid());
-		Info.Name = FilterDefinition.FilterName;
-		Info.ObjectCount = 0;
+		Filter.Deinit();
 
-		FNetObjectFilterInitParams InitParams;
-		InitParams.ReplicationSystem = ReplicationSystem;
-		InitParams.Config = (NetObjectFilterConfigClass ? NewObject<UNetObjectFilterConfig>(GetTransientPackage(), NetObjectFilterConfigClass) : nullptr);
-		InitParams.AbsoluteMaxNetObjectCount = NetRefHandleManager->GetMaxActiveObjectCount();
-		InitParams.CurrentMaxInternalIndex = MaxInternalNetRefIndex;
-		InitParams.MaxConnectionCount = Connections->GetMaxConnectionCount();
+		// Destroy the filter but keep its index reserved to avoid renumbering subsequent filter handles and prevent reuse of stale handles with
+		// an unintended filter.
+		FilterInfo = FFilterInfo{
+			.Filter = MakeNoOpNetObjectFilter(),
+			.Name = NAME_None,
+		};
 
-		Info.Filter->Init(InitParams);
-
-		bHasDynamicFilters = true;
-		bHasDynamicFiltersWithUpdateTrait = bHasDynamicFiltersWithUpdateTrait || Info.Filter->HasFilterTrait(ENetFilterTraits::NeedsUpdate);
+		break; // Filter names are unique; only one may match.
 	}
 }
 
@@ -3146,6 +3226,31 @@ bool FReplicationFiltering::HasSubObjectInScopeWithFilteredOutRootObject(uint32 
 	}
 
 	return false;
+}
+
+FNetObjectFilterInitParams FReplicationFiltering::GetFilterInitParams(UClass* ConfigClass) const
+{
+	return FNetObjectFilterInitParams{
+		.ReplicationSystem = ReplicationSystem,
+		.Config = ConfigClass ? NewObject<UNetObjectFilterConfig>(GetTransientPackage(), ConfigClass) : nullptr,
+		.AbsoluteMaxNetObjectCount = NetRefHandleManager->GetMaxActiveObjectCount(),
+		.CurrentMaxInternalIndex = MaxInternalNetRefIndex,
+		.MaxConnectionCount = Connections->GetMaxConnectionCount(),
+	};
+}
+
+TStrongObjectPtr<UNetObjectFilter> FReplicationFiltering::MakeNoOpNetObjectFilter() const
+{
+	TStrongObjectPtr<UNetObjectFilter> Filter = TStrongObjectPtr<UNetObjectFilter>(NewObject<UNoOpNetObjectFilter>());
+
+	// Initialize the filter essentially to satisfy code analysis tools.
+	Filter->Init(GetFilterInitParams(/* ConfigClass */ nullptr));
+	ValidConnections.ForAllSetBits([&Filter = *Filter](const uint32 ConnectionId)
+		{
+			Filter.AddConnection(ConnectionId);
+		});
+
+	return Filter;
 }
 
 void FReplicationFiltering::FPerConnectionInfo::Deinit()

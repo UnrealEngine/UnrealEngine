@@ -288,6 +288,9 @@ public:
 	 */
 	IRISCORE_API void PreRegisterObjectWithReferenceHandle(const UObject* Instance, FNetRefHandle Handle);
 
+	/** Re-initialize config-driven parameters found in ObjectReplicationBridgeConfig. */
+	IRISCORE_API void ReloadConfig();
+
 public:
 
 	struct FRootObjectReplicationParams
