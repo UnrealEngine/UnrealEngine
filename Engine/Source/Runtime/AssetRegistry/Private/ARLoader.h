@@ -76,6 +76,7 @@ private:
 		WillNeverPreload,
 		LoadSynchronous,
 		NotFound,
+		ConfigNotReady,
 		Loading,
 		Loaded,
 		Consumed,
@@ -86,6 +87,7 @@ private:
 	bool TrySetPath(const IPakFile& Pak);
 	ELoadResult TryLoad();
 	void DelayedInitialize();
+	void KickPreloadOrDelayIfConfigNotReady();
 	void KickPreload();
 	void TryLoadAsync();
 	EConsumeResult ConsumeInternal(FConsumeFunction&& ConsumeSynchronous, FConsumeFunction&& ConsumeAsynchronous);
