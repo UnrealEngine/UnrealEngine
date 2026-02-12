@@ -47,6 +47,11 @@ void FMaterialXBase::SetTranslator(const UInterchangeTranslatorBase* InTranslato
 	Translator = InTranslator;
 }
 
+void FMaterialXBase::CollectAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsAttributes)
+{
+	OutAnalyticsAttributes.Append(AnalyticsAttributes);
+}
+
 void FMaterialXBase::AddTexCoordToTiledImageNodes(MaterialX::ElementPtr Graph)
 {
 	for(mx::NodePtr Node : Graph->getChildrenOfType<mx::Node>(mx::Category::TiledImage))

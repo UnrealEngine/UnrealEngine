@@ -51,10 +51,13 @@ UInterchangeBaseNode* FMaterialXVolumeMaterial::Translate(MaterialX::NodePtr Vol
 				ShaderTranslator->SetTranslator(Translator);
 				ShaderTranslator->Translate(VolumeShaderNode);
 				NodeContainer.AddNode(ShaderGraphNode);
+
+				AnalyticsAttributes.Emplace(TEXT("MaterialType"), TEXT("Volume Material"));
 			}
 			else
 			{
 				MTLX_LOG("MaterialXVolumeMaterial", "<{0}>: {1} \"{2}\" is not supported", VolumeShaderNode->getCategory().c_str(), VolumeShaderNode->getType().c_str(), VolumeShaderNode->getName().c_str());
+				AnalyticsAttributes.Emplace(TEXT("ShaderType"), TEXT("Volume Shader unsupported"));
 			}
 		}
 	}

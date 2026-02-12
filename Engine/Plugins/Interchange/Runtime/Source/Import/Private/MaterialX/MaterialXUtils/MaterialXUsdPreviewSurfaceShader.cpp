@@ -69,6 +69,8 @@ UInterchangeBaseNode* FMaterialXUsdPreviewSurfaceShader::Translate(MaterialX::No
 		}
 	}
 
+	AnalyticsAttributes.Emplace(TEXT("ShaderType"), TEXT("USD Preview Surface"));
+
 	return UsdPreviewSurfaceShaderNode;
 }
 

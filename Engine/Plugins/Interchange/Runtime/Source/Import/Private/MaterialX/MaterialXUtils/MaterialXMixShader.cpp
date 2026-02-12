@@ -47,6 +47,8 @@ UInterchangeBaseNode* FMaterialXMixShader::Translate(mx::NodePtr MixNode)
 		MixShaderNode = CreateShaderNode(MixNode, MixNode->getName().c_str(), UE::Expressions::Names::SubstrateHorizontalMixing);
         MixShaderNode = FMaterialXSurfaceShaderAbstract::Translate(MixShaderNode);
         UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(ShaderGraphNode, SubstrateMaterial::Parameters::FrontMaterial.ToString(), MixShaderNode->GetUniqueID());
+
+		AnalyticsAttributes.Emplace(TEXT("ShaderType"), TEXT("Mix Shader"));
     }
 	else
 	{

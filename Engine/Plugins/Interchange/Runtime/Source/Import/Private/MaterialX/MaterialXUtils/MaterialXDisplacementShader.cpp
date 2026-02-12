@@ -54,6 +54,8 @@ UInterchangeBaseNode* FMaterialXDisplacementShader::Translate(MaterialX::NodePtr
 	// Outputs
 	UInterchangeShaderPortsAPI::ConnectOuputToInputByName(ShaderGraphNode, Common::Parameters::Displacement.ToString(), DisplacementShaderNode->GetUniqueID(), Common::Parameters::Displacement.ToString());
 
+	AnalyticsAttributes.Emplace(TEXT("ShaderType"), TEXT("Displacement Shader"));
+
 	return DisplacementShaderNode;
 }
 #endif

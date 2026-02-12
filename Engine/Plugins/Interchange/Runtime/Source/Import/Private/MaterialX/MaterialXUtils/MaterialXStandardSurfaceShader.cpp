@@ -27,7 +27,8 @@ UInterchangeBaseNode* FMaterialXStandardSurfaceShader::Translate(mx::NodePtr Sta
 	using namespace UE::Interchange::MaterialX;
 	using namespace UE::Interchange::Materials::Standard::Nodes;
 
-	UInterchangeShaderNode* StandardSurfaceShaderNode = FMaterialXSurfaceShaderAbstract::Translate(EInterchangeMaterialXShaders::StandardSurface);
+	EInterchangeMaterialXShaders StandardSurfaceShaderType = EInterchangeMaterialXShaders::StandardSurface;
+	UInterchangeShaderNode* StandardSurfaceShaderNode = FMaterialXSurfaceShaderAbstract::Translate(StandardSurfaceShaderType);
 
 	//Two sided
 	if(MaterialX::InputPtr Input = GetInput(SurfaceShaderNode, mx::StandardSurface::Input::ThinWalled);
@@ -40,11 +41,12 @@ UInterchangeBaseNode* FMaterialXStandardSurfaceShader::Translate(mx::NodePtr Sta
 
 	if(UInterchangeShaderPortsAPI::HasInput(StandardSurfaceShaderNode, StandardSurface::Parameters::Transmission))
 	{
+		StandardSurfaceShaderType = EInterchangeMaterialXShaders::StandardSurfaceTransmission;
 		StandardSurfaceShaderNode->AddInt32Attribute(Attributes::EnumType, IndexSurfaceShaders);
 		StandardSurfaceShaderNode->AddInt32Attribute(Attributes::EnumValue, int32(EInterchangeMaterialXShaders::StandardSurfaceTransmission));
 	}
 
-	// Outputs
+	bool bSubsurfaceWithTransmission = false;
 	if(bIsSubstrateEnabled)
 	{
 		if (!bIsSubstrateAdaptiveGBufferEnabled)
@@ -52,11 +54,13 @@ UInterchangeBaseNode* FMaterialXStandardSurfaceShader::Translate(mx::NodePtr Sta
 			MTLX_LOG("MaterialXStandardSurfaceShader", "Standard Surface material rendering might be wrong. Please select Substrate Adaptive GBuffer format in the Project settings.");
 		}
 
-		if (!ConnectSubsurfaceTransmissionToSurfaceShader(StandardSurfaceShaderNode, EInterchangeMaterialXShaders::StandardSurface
+		bSubsurfaceWithTransmission = ConnectSubsurfaceTransmissionToSurfaceShader(StandardSurfaceShaderNode, EInterchangeMaterialXShaders::StandardSurface
 			, StandardSurface::Parameters::Base, StandardSurface::Parameters::BaseColor
 			, StandardSurface::Parameters::Transmission, StandardSurface::Parameters::TransmissionColor, StandardSurface::Parameters::TransmissionDepth, StandardSurface::Parameters::TransmissionExtraRoughness, StandardSurface::Parameters::TransmissionDispersion, StandardSurface::Parameters::TransmissionScatter, StandardSurface::Parameters::TransmissionScatterAnisotropy
 			, StandardSurface::Parameters::Subsurface, StandardSurface::Parameters::SubsurfaceColor, StandardSurface::Parameters::SubsurfaceRadius
-			, StandardSurface::SubstrateMaterial::Outputs::Opaque, StandardSurface::SubstrateMaterial::Outputs::Translucent))
+			, StandardSurface::SubstrateMaterial::Outputs::Opaque, StandardSurface::SubstrateMaterial::Outputs::Translucent);
+
+		if (!bSubsurfaceWithTransmission)
 		{
 			if (UInterchangeShaderPortsAPI::HasInput(StandardSurfaceShaderNode, StandardSurface::Parameters::Transmission))
 			{
@@ -117,6 +121,22 @@ UInterchangeBaseNode* FMaterialXStandardSurfaceShader::Translate(mx::NodePtr Sta
 		else if(UInterchangeShaderPortsAPI::HasInput(StandardSurfaceShaderNode, StandardSurface::Parameters::Opacity))
 		{
 			UInterchangeShaderPortsAPI::ConnectOuputToInputByName(ShaderGraphNode, ThinTranslucent::Parameters::SurfaceCoverage.ToString(), StandardSurfaceShaderNode->GetUniqueID(), ThinTranslucent::Parameters::SurfaceCoverage.ToString());
+		}
+	}
+
+	AnalyticsAttributes.Emplace(TEXT("ShaderType"), TEXT("Standard Surface"));
+
+	// this analytic can also be set in ConnectSubsurfaceTransmissionToSurfaceShader, we don't want to set it twice
+	if (!bSubsurfaceWithTransmission)
+	{
+		switch (StandardSurfaceShaderType)
+		{
+		case EInterchangeMaterialXShaders::StandardSurfaceTransmission:
+			AnalyticsAttributes.Emplace(TEXT("StandardSurface"), TEXT("Transmission"));
+			break;
+		default:
+			AnalyticsAttributes.Emplace(TEXT("StandardSurface"), TEXT("Opaque"));
+			break;
 		}
 	}
 

@@ -5,6 +5,7 @@
 #if WITH_EDITOR
 
 #include "Import/Private/InterchangeImportLog.h"
+#include "AnalyticsEventAttribute.h"
 #include "InterchangeMaterialDefinitions.h"
 #include "InterchangeTranslatorBase.h"
 #include "Logging/StructuredLog.h"
@@ -67,6 +68,8 @@ public:
 
 	/** Set the translator, only used for logging messages*/
 	void SetTranslator(const UInterchangeTranslatorBase* InTranslator);
+
+	void CollectAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsAttributes);
 
 protected:
 
@@ -164,8 +167,11 @@ protected:
 
 	UInterchangeBaseNodeContainer& NodeContainer;
 
-	/** Used for logging */
+	/** Used for logging from either MaterialX or USD translator*/
 	const UInterchangeTranslatorBase* Translator;
+
+	/** To avoid locking Analytics helper in the translator for each add, at the end of the translat,  every attribute will be concatenated*/
+	TArray<FAnalyticsEventAttribute> AnalyticsAttributes;
 
 	/** It's up to the derive class to initialize it with the proper node definition*/
 	const char* NodeDefinition; 

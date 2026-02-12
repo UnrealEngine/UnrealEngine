@@ -1498,6 +1498,13 @@ bool FMaterialXSurfaceShaderAbstract::ConnectSubsurfaceTransmissionToSurfaceShad
 		UInterchangeShaderPortsAPI::HasInput(OpenPbrStandarSurfaceShaderNode, SubsurfaceWeight) &&
 		UInterchangeShaderPortsAPI::HasInput(OpenPbrStandarSurfaceShaderNode, BaseColor))
 	{
+		FString SurfaceType = TEXT("Standard Surface");
+		if (SurfaceShaderType == EInterchangeMaterialXShaders::OpenPBRSurface)
+		{
+			SurfaceType = TEXT("OpenPBR");
+		}
+		AnalyticsAttributes.Emplace(SurfaceType, "Opaque");
+
 		bSubsurfaceTransmission = true;
 		// 1. Set the Material as Opaque with Mask Mode
 		OpenPbrStandarSurfaceShaderNode->AddInt32Attribute(Attributes::EnumType, IndexSurfaceShaders);

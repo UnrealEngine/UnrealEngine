@@ -23,9 +23,10 @@
 #include "MaterialX/MaterialXUtils/MaterialXVolumeShader.h"
 #include "MaterialX/MaterialXUtils/MaterialXVolumeMaterial.h"
 
-#include "InterchangeMaterialDefinitions.h"
-#include "InterchangeImportLog.h"
+#include "InterchangeAnalyticsHelper.h"
 #include "InterchangeHelper.h"
+#include "InterchangeImportLog.h"
+#include "InterchangeMaterialDefinitions.h"
 
 #define LOCTEXT_NAMESPACE "InterchangeMaterialXManager"
 
@@ -546,6 +547,8 @@ bool FMaterialXManager::Translate(MaterialX::DocumentPtr Document, UInterchangeB
 	bool bIsDocumentValid;
 	UE::Interchange::FScopedLambda ScopedLambda([this](){TextureNodeUids.Empty();});
 
+	TArray<FAnalyticsEventAttribute> AnalyticsAttributes;
+
 	try
 	{
 		// Read the document to be sure that the file is valid (meaning all nodes have their nodedef and typedef well-defined)
@@ -582,6 +585,7 @@ bool FMaterialXManager::Translate(MaterialX::DocumentPtr Document, UInterchangeB
 					{
 						ShaderTranslator->SetTranslator(Translator);
 						ShaderTranslator->Translate(Node);
+						ShaderTranslator->CollectAnalytics(AnalyticsAttributes);
 					}
 				}
 			}
@@ -595,11 +599,17 @@ bool FMaterialXManager::Translate(MaterialX::DocumentPtr Document, UInterchangeB
 			UInterchangeResultError_Generic* Message = Translator->AddMessage<UInterchangeResultError_Generic>();
 			Message->Text = FText::Format(LOCTEXT("MaterialXException", "{0}"),
 										  FText::FromString(Exception.what()));
+			AnalyticsAttributes.Emplace(TEXT("MaterialXFail"), TEXT("[FAILED] MaterialX Document invalid"));
 		}
 		else
 		{
 			UE_LOG(LogInterchangeImport, Error, TEXT("%s"), UTF8_TO_TCHAR(Exception.what()));
 		}
+	}
+
+	if (Translator && Translator->AnalyticsHelper)
+	{
+		Translator->AnalyticsHelper->AppendThreadSafe(TEXT("Interchange.Usage.Import.MaterialX"), AnalyticsAttributes);
 	}
 
 	return bIsDocumentValid;
