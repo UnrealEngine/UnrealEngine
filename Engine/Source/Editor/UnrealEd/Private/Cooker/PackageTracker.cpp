@@ -134,6 +134,8 @@ void FPackageTracker::NotifyUObjectCreated(const class UObjectBase* Object, int3
 		if (Package->GetOuter() == nullptr) // Nested packages are no longer created, but can still exist in old data.
 		{
 			OnCreatePackage(Package->GetFName());
+
+			FWriteScopeLock ScopeLock(Lock);
 			LoadedPackages.Add(Package);
 		}
 	}
