@@ -10,7 +10,7 @@
 #include "CoreGlobals.h"
 
 
-class FConfigFileHierarchy : public TMap<int32, FUtf8String>
+class FConfigFileHierarchy : public TSparseMap<int32, FUtf8String>
 {
 public:
 	FConfigFileHierarchy();
