@@ -6,7 +6,6 @@
 #include "BaseGizmos/GizmoElementSphere.h"
 #include "EditorGizmos/EditorGizmoElementSharedInternal.h"
 #include "EditorGizmos/EditorGizmoElementSharedInternal.inl"
-#include "EditorGizmos/EditorGizmoMath.h"
 #include "GizmoElementScaleAxis.h"
 #include "ToolDataVisualizer.h"
 
@@ -607,25 +606,19 @@ void UGizmoElementScaleGroup::ApplyStyle()
 		InAxisElement->SetStyle(AxisStyle);
 	};
 
-	auto UpdatePlanarElement = [&, SizeCoefficient = Style.SizeCoefficient.Get(1.0f)](UGizmoElementBox* InPlanarElement, const FGizmoElementScalePlanarStyleOverride& InPlanarStyleOverride, const EAxisList::Type InPlaneAxis)
+	auto UpdatePlanarElement = [&, SizeCoefficient = Style.SizeCoefficient.Get(1.0f)](UGizmoElementBox* InPlanarElement, const FGizmoElementScalePlanarStyleOverride& InPlanarStyleOverride)
 	{
 		if (!ensure(InPlanarElement))
 		{
 			return;
 		}
 
-		using namespace UE::Editor::InteractiveToolsFramework::Internal;
-
 		FGizmoElementScalePlanarStyle PlanarStyle = Style.PlanarStyle;
 		InPlanarStyleOverride.ApplyTo(PlanarStyle);
 
-		const EAxisList::Type PlaneNormalAxis = GetPlaneNormalAxis(InPlaneAxis);
-
-		// The two vectors below are used for positive offsets, so we convert them from cartesian (might be negative) to UE handedness, depending on the current coordinate system
-		FVector UnusedForwardAxis;
-		FVector PositiveUpDirection;
-		FVector PositiveSideDirection;
-		GetSignedAxisBasis(PlaneNormalAxis, UnusedForwardAxis, PositiveUpDirection, PositiveSideDirection);
+		// The two vectors below are used for positive offsets, so we convert them from cartesian (might be negative) to UE handedness
+		const FVector PositiveUpDirection = InPlanarElement->GetUpDirection().GetAbs();
+		const FVector PositiveSideDirection = InPlanarElement->GetSideDirection().GetAbs();
 
 		const float PlanarSize = PlanarStyle.Size * PlanarStyle.SizeMultiplier;
 
@@ -648,9 +641,9 @@ void UGizmoElementScaleGroup::ApplyStyle()
 	UpdateAxisElement(AxisYElement, AxisYStyle);
 	UpdateAxisElement(AxisZElement, AxisZStyle);
 
-	UpdatePlanarElement(PlanarXYElement, PlanarXYStyle, EAxisList::XY);
-	UpdatePlanarElement(PlanarYZElement, PlanarYZStyle, EAxisList::YZ);
-	UpdatePlanarElement(PlanarXZElement, PlanarXZStyle, EAxisList::XZ);
+	UpdatePlanarElement(PlanarXYElement, PlanarXYStyle);
+	UpdatePlanarElement(PlanarYZElement, PlanarYZStyle);
+	UpdatePlanarElement(PlanarXZElement, PlanarXZStyle);
 
 	auto UpdateUniformElement = [&](UGizmoElementBase* InUniformElement)
 	{

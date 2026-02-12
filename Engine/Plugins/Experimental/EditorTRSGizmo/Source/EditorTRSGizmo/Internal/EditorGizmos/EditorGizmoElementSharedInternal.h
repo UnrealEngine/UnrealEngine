@@ -121,22 +121,6 @@ namespace UE::Editor::InteractiveToolsFramework::Internal
 
 	/**
 	 * Compute Forward, Up, and Side vectors for the given axis.
-	 * Vectors are returned so that they're aligned with the "positive" direction for that axis, depending on the provided AxisCoordinateSystem.
-	 * @note: Not for use with an FFrame, which requires a specific orientation. The result may be invalid if used to construct one.
-	 */
-	template <typename RealType UE_REQUIRES(std::is_floating_point_v<RealType>)>
-	void GetSignedAxisBasis(EAxisList::Type InAxis, Math::TVector<RealType>& OutForward, Math::TVector<RealType>& OutUp, Math::TVector<RealType>& OutSide, const EAxisList::Type InAxisCoordinateSystem);
-
-	/**
-	 * Compute Forward, Up, and Side vectors for the given axis.
-	 * Vectors are returned so that they're aligned with the "positive" direction for that axis, depending on the provided AxisCoordinateSystem.
-	 * @note: Not for use with an FFrame, which requires a specific orientation. The result may be invalid if used to construct one.
-	 */
-	template <typename RealType UE_REQUIRES(std::is_floating_point_v<RealType>)>
-	void GetSignedAxisBasis(EAxisList::Type InAxis, Math::TVector<RealType>& OutForward, Math::TVector<RealType>& OutUp, Math::TVector<RealType>& OutSide);
-
-	/**
-	 * Compute Forward, Up, and Side vectors for the given axis.
 	 * Vectors are returned so that when viewed along the axis (for example, top-down for Z),
 	 * 'Side' points left and 'Up' points upward in that view. This can result in a negative
 	 * Up vector in world space. The orientation is selected to provide a consistent basis

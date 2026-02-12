@@ -56,56 +56,7 @@ namespace UE::Editor::InteractiveToolsFramework::Internal
 
 	/** Get Forward, Up, Side vectors for the given axis. */
 	template <typename RealType UE_REQUIRES(std::is_floating_point_v<RealType>)>
-	void GetSignedAxisBasis(EAxisList::Type InAxis, Math::TVector<RealType>& OutForward, Math::TVector<RealType>& OutUp, Math::TVector<RealType>& OutSide, const EAxisList::Type InAxisCoordinateSystem)
-	{
-		// Only Y is affected by the coordinate system
-		const FVector ModifiedY = FVector::YAxisVector * (InAxisCoordinateSystem == EAxisList::LeftUpForward ? -1 : 1);
-
-		switch (InAxis)
-		{
-		case EAxisList::X:
-		case EAxisList::Forward:
-			OutForward = Math::TVector<RealType>::XAxisVector;
-			OutUp = Math::TVector<RealType>::ZAxisVector;
-			OutSide = ModifiedY;
-			break;
-
-		case EAxisList::Y:
-		case EAxisList::Left:
-			OutForward = ModifiedY;
-			OutUp = Math::TVector<RealType>::ZAxisVector;
-			OutSide = Math::TVector<RealType>::XAxisVector;
-			break;
-
-		case EAxisList::Z:
-		case EAxisList::Up:
-			OutForward = Math::TVector<RealType>::ZAxisVector;
-			OutUp = Math::TVector<RealType>::XAxisVector;
-			OutSide = ModifiedY;
-			break;
-
-			// Screen, Uniform etc all use the same forward/up/side vectors
-		case EAxisList::Screen:
-		case EAxisList::All:
-		case EAxisList::LeftUpForward:
-		default:
-			OutForward = Math::TVector<RealType>::XAxisVector;
-			OutUp = Math::TVector<RealType>::ZAxisVector;
-			OutSide = ModifiedY;
-			break;
-		}
-	}
-
-	/** Get Forward, Up, Side vectors for the given axis. */
-	template <typename RealType UE_REQUIRES(std::is_floating_point_v<RealType>)>
-	void GetSignedAxisBasis(EAxisList::Type InAxis, Math::TVector<RealType>& OutForward, Math::TVector<RealType>& OutUp, Math::TVector<RealType>& OutSide)
-	{
-		return GetSignedAxisBasis(InAxis, OutForward, OutUp, OutSide, AxisDisplayInfo::GetAxisDisplayCoordinateSystem());
-	}
-
-	/** Get Forward, Up, Side vectors for the given axis. */
-	template <typename RealType UE_REQUIRES(std::is_floating_point_v<RealType>)>
-	void GetAxisBasis(EAxisList::Type InAxis, Math::TVector<RealType>& OutForward, Math::TVector<RealType>& OutUp, Math::TVector<RealType>& OutSide, const EAxisList::Type InAxisCoordinateSystem)
+	inline void GetAxisBasis(EAxisList::Type InAxis, Math::TVector<RealType>& OutForward, Math::TVector<RealType>& OutUp, Math::TVector<RealType>& OutSide, const EAxisList::Type InAxisCoordinateSystem)
 	{
 		switch (InAxis)
 		{
@@ -119,14 +70,12 @@ namespace UE::Editor::InteractiveToolsFramework::Internal
 		case EAxisList::Y:
 		case EAxisList::Left:
 			OutForward = Math::TVector<RealType>::YAxisVector;
-			OutUp = Math::TVector<RealType>::ZAxisVector;
-			OutSide = -Math::TVector<RealType>::XAxisVector;
 			if (InAxisCoordinateSystem == EAxisList::LeftUpForward)
 			{
-				// Both must be inverted to create a valid FFrame
-				OutForward *= -1;
-				OutSide *= -1;
+				OutForward = -OutForward;
 			}
+			OutUp = Math::TVector<RealType>::ZAxisVector;
+			OutSide = -Math::TVector<RealType>::XAxisVector;
 			break;
 
 		case EAxisList::Z:
@@ -150,7 +99,7 @@ namespace UE::Editor::InteractiveToolsFramework::Internal
 
 	/** Get Forward, Up, Side vectors for the given axis. */
 	template <typename RealType UE_REQUIRES(std::is_floating_point_v<RealType>)>
-	void GetAxisBasis(EAxisList::Type InAxis, Math::TVector<RealType>& OutForward, Math::TVector<RealType>& OutUp, Math::TVector<RealType>& OutSide)
+	inline void GetAxisBasis(EAxisList::Type InAxis, Math::TVector<RealType>& OutForward, Math::TVector<RealType>& OutUp, Math::TVector<RealType>& OutSide)
 	{
 		return GetAxisBasis(InAxis, OutForward, OutUp, OutSide, AxisDisplayInfo::GetAxisDisplayCoordinateSystem());
 	}
