@@ -161,7 +161,7 @@ void VEnumeration::Prepare(const FInitOrValidateUVerseEnum& InitOrValidate)
 		Name.Append(Enumerator.GetName()->AsStringView());
 		NameValuePairs.Emplace(FName(Name.ToView()), Enumerator.GetIntValue());
 	}
-	InitOrValidate.SetEnums(NameValuePairs, UEnum::ECppForm::EnumClass);
+	InitOrValidate.SetEnums(NameValuePairs, UEnum::ECppForm::EnumClass, UEnum::EUnderlyingType::uint8);
 }
 
 UEnum* VEnumeration::CreateUEType(FAllocationContext Context)
