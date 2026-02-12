@@ -2773,9 +2773,14 @@ void FRigVMEditorBase::OnCreateComment()
 						else
 						{
 							FSlateRect Bounds;
-							GraphEditor->GetBoundsForSelectedNodes(Bounds, 50.f);
-							FVector2D Size = Bounds.GetSize();
-							Controller->AddCommentNode(TEXT("Comment"), Bounds.GetTopLeft(), Size, GetDefault<UGraphEditorSettings>()->DefaultCommentNodeTitleColor, FString(), true, true);
+							FVector2D Size(400, 100);
+							FVector2D Location = GraphEditor->GetPasteLocation2f();
+							if (GraphEditor->GetBoundsForSelectedNodes(Bounds, 50.f))
+							{
+								Location = Bounds.GetTopLeft();
+								Size = Bounds.GetSize();
+							}
+							Controller->AddCommentNode(TEXT("Comment"), Location, Size, GetDefault<UGraphEditorSettings>()->DefaultCommentNodeTitleColor, FString(), true, true);
 						}
 						Controller->CloseUndoBracket();
 					}

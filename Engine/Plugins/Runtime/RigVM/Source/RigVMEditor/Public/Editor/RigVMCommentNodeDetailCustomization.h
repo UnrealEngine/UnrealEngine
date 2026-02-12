@@ -36,7 +36,9 @@ public:
 private:
 
 	FRigVMEditorAssetInterfacePtr BlueprintBeingCustomized;
-	TArray<TWeakObjectPtr<URigVMCommentNode>> ObjectsBeingCustomized;
+	mutable TArray<TWeakObjectPtr<URigVMCommentNode>> ObjectsBeingCustomized;
+	
+	UE_API void CleanupInvalidObjects() const;
 
 	UE_API void GetValuesFromNode(TWeakObjectPtr<URigVMCommentNode> Node);
 	UE_API void SetValues(TWeakObjectPtr<URigVMCommentNode> Node);
