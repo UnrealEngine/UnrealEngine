@@ -609,6 +609,7 @@ private:
 	FRigVMASTProxy Proxy;
 	friend class FRigVMParserAST;
 	friend class URigVMCompiler;
+	friend struct FRigVMCompilerWorkData;
 };
 
 /*

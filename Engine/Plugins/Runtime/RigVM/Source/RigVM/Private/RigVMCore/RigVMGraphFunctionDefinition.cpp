@@ -3,8 +3,15 @@
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "RigVMCore/RigVMGraphFunctionHost.h"
 #include "RigVMStringUtils.h"
+#include "RigVMCore/RigVMTrait.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMGraphFunctionDefinition)
+
+TAutoConsoleVariable<bool> CVarRigVMCompileFunctionsToCallables(
+	TEXT("RigVM.Compiler.CompileFunctionsToCallables"),
+	false,
+	TEXT("Turn functions into callables to save on memory footprint.")
+);
 
 FRigVMPropertyDescription FRigVMFunctionCompilationPropertyDescription::ToPropertyDescription() const
 {
@@ -21,6 +28,147 @@ TArray<FRigVMPropertyDescription> FRigVMFunctionCompilationPropertyDescription::
 		Result.Add(Description.ToPropertyDescription());
 	}
 	return Result;
+}
+
+void FRigVMFunctionCompilationData::Reset()
+{
+	FScopeLock Lock(&TaskMutex);
+	
+	ByteCode.Reset();
+	FunctionNames.Reset();
+	WorkPropertyDescriptions.Reset();
+	WorkPropertyPathDescriptions.Reset();
+	LiteralPropertyDescriptions.Reset();
+	LiteralPropertyPathDescriptions.Reset();
+	DebugPropertyDescriptions.Reset();
+	DebugPropertyPathDescriptions.Reset();
+	ExternalPropertyDescriptions.Reset();
+	ExternalPropertyPathDescriptions.Reset();
+	ExternalRegisterIndexToVariable.Reset();
+	Operands.Reset();
+	InterfaceOperands.Reset();
+	Hash = 0;
+	bEncounteredSurpressedErrors = false;
+	bSupportsCallable.Reset();
+}
+
+FRigVMFunctionCompilationData& FRigVMFunctionCompilationData::operator=(const FRigVMFunctionCompilationData& InOther)
+{
+	FScopeLock Lock(&TaskMutex);
+	FScopeLock OtherLock(&InOther.TaskMutex);
+	
+	ByteCode = InOther.ByteCode;
+	FunctionNames = InOther.FunctionNames;
+	WorkPropertyDescriptions = InOther.WorkPropertyDescriptions;
+	WorkPropertyPathDescriptions = InOther.WorkPropertyPathDescriptions;
+	LiteralPropertyDescriptions = InOther.LiteralPropertyDescriptions;
+	LiteralPropertyPathDescriptions = InOther.LiteralPropertyPathDescriptions;
+	DebugPropertyDescriptions = InOther.DebugPropertyDescriptions;
+	DebugPropertyPathDescriptions = InOther.DebugPropertyPathDescriptions;
+	ExternalPropertyDescriptions = InOther.ExternalPropertyDescriptions;
+	ExternalPropertyPathDescriptions = InOther.ExternalPropertyPathDescriptions;
+	ExternalRegisterIndexToVariable = InOther.ExternalRegisterIndexToVariable;
+	Operands = InOther.Operands;
+	InterfaceOperands = InOther.InterfaceOperands;
+	Hash = InOther.Hash;
+	bEncounteredSurpressedErrors = InOther.bEncounteredSurpressedErrors;
+	bSupportsCallable = InOther.bSupportsCallable;
+
+	return *this;
+}
+
+bool FRigVMFunctionCompilationData::SupportsCallable() const
+{
+	if (!CVarRigVMCompileFunctionsToCallables->GetBool())
+	{
+		return false;
+	}
+	
+	FScopeLock Lock(&TaskMutex);
+
+	if (bSupportsCallable.IsSet())
+	{
+		return bSupportsCallable.GetValue();
+	}
+
+	bSupportsCallable = true;
+
+	auto Failed = [this]() -> bool
+	{
+		bSupportsCallable = false;
+		return false;
+	};
+
+	// for now we disable functions for nodes that have traits on them.
+	for (const FRigVMFunctionCompilationPropertyDescription& PropertyDescription : WorkPropertyDescriptions)
+	{
+		const UObject* CPPTypeObject = PropertyDescription.CPPTypeObject.Get();
+		if (!CPPTypeObject)
+		{
+			continue;
+		}
+		const UScriptStruct* CPPTypeStruct = Cast<UScriptStruct>(CPPTypeObject);
+		if (!CPPTypeStruct)
+		{
+			continue;
+		}
+
+		if (CPPTypeStruct->IsChildOf(FRigVMTrait::StaticStruct()))
+		{
+			return Failed();
+		}
+	}
+
+	return bSupportsCallable.GetValue();
+}
+
+const TArray<FRigVMFunctionCompilationPropertyDescription>& FRigVMFunctionCompilationData::GetPropertyDescriptions(
+	ERigVMMemoryType InMemoryType) const
+{
+	switch (InMemoryType)
+	{
+		case ERigVMMemoryType::Literal:
+		{
+			return LiteralPropertyDescriptions;
+		}
+		case ERigVMMemoryType::External:
+		{
+				return ExternalPropertyDescriptions;
+		}
+		case ERigVMMemoryType::Debug:
+		{
+			return DebugPropertyDescriptions;
+		}
+		case ERigVMMemoryType::Work:
+		default:
+		{
+			return WorkPropertyDescriptions;
+		}
+	}
+}
+
+const TArray<FRigVMFunctionCompilationPropertyPath>& FRigVMFunctionCompilationData::GetPropertyPathDescriptions(ERigVMMemoryType InMemoryType) const
+{
+	switch (InMemoryType)
+	{
+		case ERigVMMemoryType::Literal:
+		{
+			return LiteralPropertyPathDescriptions;
+		}
+		case ERigVMMemoryType::External:
+		{
+			return ExternalPropertyPathDescriptions;
+		}
+		case ERigVMMemoryType::Debug:
+		{
+			return DebugPropertyPathDescriptions;
+		}
+		case ERigVMMemoryType::Work:
+		default:
+		{
+			return WorkPropertyPathDescriptions;
+		}
+	}
 }
 
 FRigVMGraphFunctionArgument::FRigVMGraphFunctionArgument(const FRigVMExternalVariable& InExternalVariable)
@@ -102,6 +250,8 @@ FRigVMExternalVariable FRigVMGraphFunctionArgument::ToExternalVariable() const
 
 FArchive& operator<<(FArchive& Ar, FRigVMFunctionCompilationData& Data)
 {
+	FScopeLock Lock(&Data.TaskMutex);
+	
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 		
@@ -117,6 +267,16 @@ FArchive& operator<<(FArchive& Ar, FRigVMFunctionCompilationData& Data)
 	Ar << Data.ExternalPropertyPathDescriptions;
 	Ar << Data.ExternalRegisterIndexToVariable;
 	Ar << Data.Operands;
+
+	if (Ar.IsLoading() && Ar.CustomVer(FRigVMObjectVersion::GUID) < FRigVMObjectVersion::RigVMCallables)
+	{
+		Data.InterfaceOperands.Reset();
+	}
+	else
+	{
+		Ar << Data.InterfaceOperands;
+	}
+
 	Ar << Data.Hash;
 
 	if(Ar.IsLoading())
@@ -153,6 +313,12 @@ FArchive& operator<<(FArchive& Ar, FRigVMFunctionCompilationData& Data)
 			}
 		}
 	}
+
+	if (Ar.IsLoading())
+	{
+		Data.bSupportsCallable.Reset();
+	}
+	
 	return Ar;
 }
 
@@ -454,6 +620,22 @@ FRigVMGraphFunctionHeader FRigVMGraphFunctionHeader::FindGraphFunctionHeader(con
 		return FunctionData->Header;
 	}
 	return FRigVMGraphFunctionHeader(); 
+}
+
+FRigVMGraphFunctionHeader FRigVMGraphFunctionHeader::FindGraphFunctionHeaderFromHash(const FString& InFunctionHash, bool* bOutIsPublic, FString* OutErrorMessage)
+{
+	FString HostObjectPathString, FunctionName;
+	if (!InFunctionHash.Split(TEXT(":"), &HostObjectPathString, &FunctionName, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
+	{
+		if (OutErrorMessage)
+		{
+			*OutErrorMessage = FString::Printf(TEXT("Failed to find the Host object for hash '%s'."), *InFunctionHash);
+		}
+		return FRigVMGraphFunctionHeader();
+	}
+
+	FSoftObjectPath HostObjectPath(HostObjectPathString);
+	return FindGraphFunctionHeader(HostObjectPath, *FunctionName, bOutIsPublic, OutErrorMessage);
 }
 
 TArray<FRigVMExternalVariable> FRigVMGraphFunctionHeader::GetExternalVariables() const

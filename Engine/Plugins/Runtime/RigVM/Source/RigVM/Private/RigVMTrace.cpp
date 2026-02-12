@@ -390,7 +390,7 @@ bool FRigVMTrace::RestoreRigVMExecuteData(FRigVMExtendedExecuteContext& InOutCon
 	// retore the instruction visited tracking
 	if (InOutContext.InstructionVisitInfo)
 	{
-		InOutContext.InstructionVisitInfo->SetupInstructionTracking(VM->GetByteCode().GetNumInstructions());
+		InOutContext.InstructionVisitInfo->SetupInstructionTracking(VM->GetByteCode().GetNumInstructions(), VM->GetByteCode().NumCallables());
 
 		if (Entries.Num() > 0)
 		{
@@ -410,7 +410,7 @@ bool FRigVMTrace::RestoreRigVMExecuteData(FRigVMExtendedExecuteContext& InOutCon
 	// restore the profiling info
 	if (InOutContext.ProfilingInfo)
 	{
-		InOutContext.ProfilingInfo->SetupInstructionTracking(VM->GetByteCode().GetNumInstructions(), true);
+		InOutContext.ProfilingInfo->SetupInstructionTracking(VM->GetByteCode().GetNumInstructions(), VM->GetByteCode().NumCallables(), true);
 		InOutContext.ProfilingInfo->OverallCycles = InExecuteData.OverallCycles;
 		InOutContext.ProfilingInfo->LastExecutionMicroSeconds = static_cast<double>(InOutContext.ProfilingInfo->OverallCycles) * FPlatformTime::GetSecondsPerCycle() * 1000.0 * 1000.0;
 		InOutContext.ProfilingInfo->InstructionCyclesDuringLastRun = InExecuteData.InstructionCycles;

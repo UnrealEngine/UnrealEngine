@@ -42,6 +42,7 @@ struct FRigVMDispatchFactory;
 struct FRigVMExecuteContext;
 struct FRigVMExtendedExecuteContext;
 struct FRigVMLogSettings;
+struct FRigVMCallableInfo;
 
 extern UE_API TAutoConsoleVariable<bool> CVarRigVMReportAllMessages;
 
@@ -62,7 +63,7 @@ public:
 	, UpperBound(0)
 	, Index(INDEX_NONE)
 	, Offset(0)
-	, InstructionIndex(INDEX_NONE)
+	, InstructionOrCallableIndex(INDEX_NONE)
 	{
 		Reset();
 	}
@@ -140,14 +141,14 @@ public:
 		Offset = InSliceOffset;
 	}
 
-	int32 GetInstructionIndex() const
+	int32 GetInstructionOrCallableIndex() const
 	{
-		return InstructionIndex;
+		return InstructionOrCallableIndex;
 	}
 
-	void SetInstructionIndex(int32 InInstructionIndex)
+	void SetInstructionOrCallableIndex(int32 InInstructionOrCallableIndex)
 	{
-		InstructionIndex = InInstructionIndex;
+		InstructionOrCallableIndex = InInstructionOrCallableIndex;
 	}
 
 	int32 Num() const
@@ -228,7 +229,7 @@ private:
 	int32 UpperBound;
 	int32 Index;
 	int32 Offset;
-	int32 InstructionIndex;
+	int32 InstructionOrCallableIndex;
 };
 
 USTRUCT()
@@ -613,6 +614,7 @@ private:
 	friend struct FRigVMExtendedExecuteContext;
 	friend class URigVM;
 	friend class URigVMNativized;
+	friend struct FRigVMCallstackGuard;
 };
 
 template<>
@@ -731,62 +733,61 @@ public:
 		return Slices.Last();
 	}
 
+	FRigVMSlice& GetSlice()
+	{
+		return Slices.Last();
+	}
+
 	void BeginLoopSlice(int32 InCount, int32 InRelativeIndex = 0)
 	{
 		ensure(!IsSliceComplete());
 		Slices.Add(FRigVMSlice::MakeForLoop(InCount));
 		Slices.Last().SetRelativeIndex(InRelativeIndex);
-		Slices.Last().SetInstructionIndex(GetPublicData<>().InstructionIndex);
-		Slices.Last().SetOffset(SliceOffsets[GetPublicData<>().InstructionIndex]);
+		Slices.Last().SetInstructionOrCallableIndex(GetPublicData<>().InstructionIndex);
+		Slices.Last().SetOffset(SliceOffsetsPerInstruction[GetPublicData<>().InstructionIndex]);
 	}
 
 	void EndLoopSlice()
 	{
 		ensure(Slices.Num() > 1);
 		ensure(Slices.Last().IsLoop());
-		PopSlice();
+
+		// if this slice has reached its upperbound
+		// we want to make sure to increment the offset
+		// for the instruction the slice originated from,
+		// so that next time around the slice indices are not
+		// reused.
+		const FRigVMSlice PoppedSlice = Slices.Pop();
+		if(PoppedSlice.GetRelativeIndex() == PoppedSlice.Num() - 1)
+		{
+			if(SliceOffsetsPerInstruction.IsValidIndex(PoppedSlice.GetInstructionOrCallableIndex()))
+			{
+				SliceOffsetsPerInstruction[PoppedSlice.GetInstructionOrCallableIndex()] += static_cast<uint16>(PoppedSlice.Num());
+			}
+		}
 	}
 
-	void BeginCallableSlice()
+	void BeginCallableSlice(int32 InCallableIndex)
 	{
 		ensure(!IsSliceComplete());
 		Slices.Add(FRigVMSlice::MakeForCallable());
-		Slices.Last().SetInstructionIndex(GetPublicData<>().InstructionIndex);
-		Slices.Last().SetOffset(SliceOffsets[GetPublicData<>().InstructionIndex]);
+		Slices.Last().SetInstructionOrCallableIndex(InCallableIndex);
+		Slices.Last().SetOffset(SliceOffsetsPerCallable[InCallableIndex]);
 	}
 
 	void EndCallableSlice()
 	{
 		ensure(Slices.Num() > 0);
 		ensure(Slices.Last().IsCallable());
-		PopSlice();
-	}
 
-private:
-	void PopSlice()
-	{
-		// if this slice has reached its upperbound
-    	// we want to make sure to increment the offset
-    	// for the instruction the slice originated from,
-    	// so that next time around the slice indices are not
-    	// reused.
-    	const FRigVMSlice PoppedSlice = Slices.Pop();
-    	if(PoppedSlice.GetRelativeIndex() == PoppedSlice.Num() - 1)
-    	{
-    		if(SliceOffsets.IsValidIndex(PoppedSlice.GetInstructionIndex()))
-    		{
-    			SliceOffsets[PoppedSlice.GetInstructionIndex()] += static_cast<uint16>(PoppedSlice.Num());
-    		}
-    	}
+		const FRigVMSlice PoppedSlice = Slices.Pop();
+		if(SliceOffsetsPerCallable.IsValidIndex(PoppedSlice.GetInstructionOrCallableIndex()))
+		{
+			SliceOffsetsPerCallable[PoppedSlice.GetInstructionOrCallableIndex()]++;
+		}
 	}
 
 public:
-	void IncrementSlice()
-	{
-		FRigVMSlice& ActiveSlice = Slices.Last();
-		ActiveSlice++;
-	}
-
 	bool IsSliceComplete() const
 	{
 		return GetSlice().IsComplete();
@@ -800,6 +801,21 @@ public:
 			Hash = HashCombine(Hash, Slice.GetHash());
 		}
 		return Hash;
+	}
+
+	const TArray<TTuple<int32, const FRigVMCallableInfo*>>& GetCallstack() const
+	{
+		return Callstack;
+	}
+
+	uint32 GetCallstackHash() const
+	{
+		return CallstackHash;
+	}
+
+	uint32 GetHashForLazyBranch() const
+	{
+		return HashCombine(GetTypeHash(GetNumExecutions()), GetCallstackHash());
 	}
 
 	bool IsValidArrayIndex(int32& InOutIndex, const FScriptArrayHelper& InArrayHelper) const
@@ -915,11 +931,24 @@ private:
 	URigVM* VM = nullptr;
 
 public:
+	// The list of active slices. Slices can introduced by loops or callables
 	TArray<FRigVMSlice> Slices;
-	TArray<uint16> SliceOffsets;
+
+	// The slice offset per instruction. Typically only loop / control flow nodes will
+	// introduce a new loop slice - thus their offset will increase.
+	TArray<uint16> SliceOffsetsPerInstruction;
+
+	// The slice offset per callable. When multiple call sites invoke the same callable,
+	// the offset for that callable index will be increased to make sure each call site
+	// gets its own memory.
+	TArray<uint16> SliceOffsetsPerCallable;
+
+	TArray<TTuple<int32, const FRigVMCallableInfo*>> Callstack;
+	uint32 CallstackHash = 0;
+
 	const FRigVMDispatchFactory* Factory = nullptr;
 	FRigVMNameCache NameCache;
-
+	
 	int32 ExecutingThreadId = INDEX_NONE;
 
 	TArray<int32> EntriesBeingExecuted;

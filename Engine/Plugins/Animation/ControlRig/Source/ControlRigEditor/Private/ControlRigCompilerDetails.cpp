@@ -11,7 +11,6 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "ControlRigVisualGraphUtils.h"
 #include "Units/Execution/RigUnit_BeginExecution.h"
-#include "RigVMCompiler/RigVMCodeGenerator.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigCompilerDetails"
 
@@ -136,17 +135,13 @@ void FRigVMCompileSettingsDetails::CustomizeChildren(TSharedRef<IPropertyHandle>
 				+ SVerticalBox::Slot()
 				[
 					SNew(SButton)
-					.OnClicked(this, &FRigVMCompileSettingsDetails::OnCopyGeneratedCodeClicked)
+					.OnClicked(this, &FRigVMCompileSettingsDetails::OnCopyAnalyticsClicked)
 					.ContentPadding(FMargin(2))
-					.Visibility_Lambda([]()
-					{
-						return UControlRig::AreNativizedVMsDisabled() ? EVisibility::Collapsed : EVisibility::Visible;
-					})
 					.Content()
 					[
 						SNew(STextBlock)
 						.Justification(ETextJustify::Center)
-						.Text(LOCTEXT("CopyGeneratedCodeToClipboard", "Copy Nativized C++ Code"))
+						.Text(LOCTEXT("CopyAnalyticsToClipboard", "Copy Analytics"))
 					]
 				]
 				+ SVerticalBox::Slot()
@@ -227,6 +222,77 @@ FReply FRigVMCompileSettingsDetails::OnCopyByteCodeClicked()
 	return FReply::Handled();
 }
 
+class FRigVMCompileSettingsDetailsCounterArchive final : public FArchiveUObject
+{
+public:
+	FRigVMCompileSettingsDetailsCounterArchive()
+		: Size(0)
+	{
+		SetIsSaving(true);
+		SetIsPersistent(true);
+		ArIsCountingMemory = true;
+	}
+
+	virtual void Serialize(void*, int64 Length) override { Size += Length; }
+	virtual int64 TotalSize() override { return Size; }
+	using FArchiveUObject::operator<<; // For visibility of the overloads we don't override
+	virtual FArchive& operator<<(UObject*& Obj) override
+	{
+		Size += sizeof(UObject*);
+		return *this;
+	}
+	virtual FArchive& operator<<(FName& Value) override
+	{
+		Size += sizeof(FName);
+		return *this;
+	}
+
+private:
+	int64 Size;
+};
+
+FReply FRigVMCompileSettingsDetails::OnCopyAnalyticsClicked()
+{
+	if (BlueprintBeingCustomized)
+	{
+		if(URigVMHost* Host = Cast<URigVMHost>(BlueprintBeingCustomized->GetObjectBeingDebugged()))
+		{
+			FString Content;
+			URigVM* VM = Host->GetVM();
+
+			int32 ByteCodeFootPrint = 0;
+			{
+				FRigVMCompileSettingsDetailsCounterArchive Archive;
+				Archive << VM->GetByteCode();
+				ByteCodeFootPrint = IntCastChecked<int32>(Archive.TotalSize());
+			}
+			int32 LiteralsFootPrint = 0;
+			{
+				FRigVMCompileSettingsDetailsCounterArchive Archive;
+				Archive << VM->GetDefaultLiteralMemory();
+				LiteralsFootPrint = IntCastChecked<int32>(Archive.TotalSize());
+			}
+			int32 WorkStateFootPrint = 0;
+			{
+				FRigVMCompileSettingsDetailsCounterArchive Archive;
+				Archive << VM->GetDefaultWorkMemory();
+				WorkStateFootPrint = IntCastChecked<int32>(Archive.TotalSize());
+			}
+
+			Content += FString::Printf(TEXT("ByteCode.Instructions: %04d\n"), VM->GetByteCode().GetNumInstructions());
+			Content += FString::Printf(TEXT("ByteCode.Branches: %04d\n"), VM->GetByteCode().NumBranches());
+			Content += FString::Printf(TEXT("ByteCode.Callables: %04d\n"), VM->GetByteCode().NumCallables());
+			Content += FString::Printf(TEXT("ByteCode.Footprint: %04d bytes\n"), ByteCodeFootPrint);
+			Content += FString::Printf(TEXT("Literals.Properties: %04d\n"), VM->GetDefaultLiteralMemory().Num());
+			Content += FString::Printf(TEXT("Literals.Footprint: %04d bytes\n"), LiteralsFootPrint);
+			Content += FString::Printf(TEXT("WorkState.Properties: %04d\n"), VM->GetDefaultWorkMemory().Num());
+			Content += FString::Printf(TEXT("WorkState.Footprint: %04d bytes\n"), WorkStateFootPrint);
+			FPlatformApplicationMisc::ClipboardCopy(*Content);
+		}
+	}
+	return FReply::Handled();
+}
+
 FReply FRigVMCompileSettingsDetails::OnCopyHierarchyGraphClicked()
 {
 	if (BlueprintBeingCustomized)
@@ -241,36 +307,6 @@ FReply FRigVMCompileSettingsDetails::OnCopyHierarchyGraphClicked()
 			
 			const FString DotGraphContent = FControlRigVisualGraphUtils::DumpRigHierarchyToDotGraph(ControlRig->GetHierarchy(), EventName);
 			FPlatformApplicationMisc::ClipboardCopy(*DotGraphContent);
-		}
-	}
-	return FReply::Handled();
-}
-
-FReply FRigVMCompileSettingsDetails::OnCopyGeneratedCodeClicked()
-{
-	if (BlueprintBeingCustomized)
-	{
-		const FString ClassName = FString::Printf(TEXT("%sVM"), *BlueprintBeingCustomized.GetObject()->GetName());
-
-		if (URigVMHost* VMHost = Cast<URigVMHost>(BlueprintBeingCustomized->GetObjectBeingDebugged()))
-		{
-			if (URigVM* VM = VMHost->GetVM())
-			{
-				VM->ClearExternalVariables(VMHost->GetRigVMExtendedExecuteContext());
-				TArray<FRigVMExternalVariable> ExternalVariables = VMHost->GetExternalVariablesImpl(false);
-				for(const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
-				{
-					VM->AddExternalVariable(VMHost->GetRigVMExtendedExecuteContext(), ExternalVariable);
-				}
-			
-				FRigVMExtendedExecuteContext& CDOContext = VMHost->GetRigVMExtendedExecuteContext();
-
-				FRigVMCodeGenerator CodeGenerator(ClassName,
-					TEXT("TestModule"), BlueprintBeingCustomized->GetDefaultModel(), VM, CDOContext,
-					VMHost->GetPublicContextStruct(), BlueprintBeingCustomized->PinToOperandMap);
-				const FString Content = CodeGenerator.DumpHeader(CDOContext) + TEXT("\r\n\r\n") + CodeGenerator.DumpSource(CDOContext);
-				FPlatformApplicationMisc::ClipboardCopy(*Content);
-			}
 		}
 	}
 	return FReply::Handled();

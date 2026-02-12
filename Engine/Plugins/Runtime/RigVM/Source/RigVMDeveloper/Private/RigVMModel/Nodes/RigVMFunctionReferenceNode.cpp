@@ -305,6 +305,15 @@ const FRigVMGraphFunctionData* URigVMFunctionReferenceNode::GetReferencedFunctio
 	return nullptr;
 }
 
+bool URigVMFunctionReferenceNode::SupportsCallable() const
+{
+	if (const FRigVMGraphFunctionData* Data = GetReferencedFunctionData())
+	{
+		return Data->CompilationData.SupportsCallable();
+	}
+	return false;
+}
+
 TArray<FRigVMTag> URigVMFunctionReferenceNode::GetVariantTags() const
 {
 	if (const FRigVMGraphFunctionData* Data = GetReferencedFunctionData(false))

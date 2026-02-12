@@ -119,9 +119,9 @@ private:
 	TArray<TWeakObjectPtr<UObject>> Stack;
 
 	friend class FRigVMParserAST;
-	friend class FRigVMCallstackGuard;
 	friend class FRigVMASTProxy;
 	friend class URigVMCompiler;
+	friend struct FRigVMCompilerWorkData;
 };
 
 /*

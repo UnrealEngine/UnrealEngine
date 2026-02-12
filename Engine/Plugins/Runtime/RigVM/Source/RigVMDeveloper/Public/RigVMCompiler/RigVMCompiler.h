@@ -20,6 +20,7 @@
 
 #define UE_API RIGVMDEVELOPER_API
 
+class URigVMCompiler;
 class URigVMFunctionReferenceNode;
 struct FRigVMGraphFunctionData;
 struct FRigVMGraphFunctionHeader;
@@ -137,13 +138,23 @@ private:
 	TGuardValue<bool> ASTErrorsAsNotifications;
 };
 
+enum ERigVMCompilerPhase : uint8
+{
+	ERigVMCompilerPhase_SetupMemory,
+	ERigVMCompilerPhase_BuildInstructions,
+};
+
 struct FRigVMCompilerWorkData
 {
 public:
+	URigVMCompiler* Compiler = nullptr;
 	FRigVMCompileSettings Settings;
-	bool bSetupMemory = false;
+	ERigVMCompilerPhase CompilerPhase = ERigVMCompilerPhase_SetupMemory;
 	URigVM* VM = nullptr;
 	TArray<URigVMGraph*> Graphs;
+	const URigVMLibraryNode* CurrentlyCompilingFunctionNode = nullptr;
+	FRigVMFunctionCompilationData* FunctionCompilationData = nullptr;
+	TMap<uint32,TMap<FRigVMOperand,FRigVMOperand>> OperandMapPerFunction;
 	UScriptStruct* ExecuteContextStruct = nullptr;
 	TMap<FString, FRigVMOperand>* PinPathToOperand = nullptr;
 	FRigVMExtendedExecuteContext* Context = nullptr;
@@ -166,19 +177,19 @@ public:
 
 	struct FFunctionRegisterData
 	{
-		TSoftObjectPtr<URigVMFunctionReferenceNode> ReferenceNode;
+		uint32 ObjectId;;
 		ERigVMMemoryType MemoryType = ERigVMMemoryType::Invalid;
 		int32 RegisterIndex = 0;
 
 		friend inline uint32 GetTypeHash(const FFunctionRegisterData& Data)
 		{
-			uint32 Result = HashCombine(GetTypeHash(Data.ReferenceNode.ToSoftObjectPath().ToString()), GetTypeHash(Data.MemoryType));
+			uint32 Result = HashCombine(GetTypeHash(Data.ObjectId), GetTypeHash(Data.MemoryType));
 			return HashCombine(Result, GetTypeHash(Data.RegisterIndex));
 		}
 
 		bool operator==(const FFunctionRegisterData& Other) const
 		{
-			return ReferenceNode == Other.ReferenceNode && MemoryType == Other.MemoryType && RegisterIndex == Other.RegisterIndex;
+			return ObjectId == Other.ObjectId && MemoryType == Other.MemoryType && RegisterIndex == Other.RegisterIndex;
 		}
 	};
 	TMap<FFunctionRegisterData, FRigVMOperand> FunctionRegisterToOperand; 
@@ -190,11 +201,34 @@ public:
 
 	UE_API FRigVMOperand AddProperty(ERigVMMemoryType InMemoryType, const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, const FString& InDefaultValue = FString());
 	UE_API FRigVMOperand FindProperty(ERigVMMemoryType InMemoryType, const FName& InName) const;
+	UE_API FRigVMOperand FindOrAddProperty(const ERigVMMemoryType InMemoryType, const FRigVMFunctionCompilationPropertyDescription& InProperty, const FString& InNewName, const bool bMakeUniqueProperty);
+	UE_API FRigVMOperand FindOrAddProperty(ERigVMMemoryType InMemoryType, const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, const FString& InDefaultValue, const bool bMakeUniqueProperty);
 	UE_API FRigVMPropertyDescription GetProperty(const FRigVMOperand& InOperand);
 	UE_API int32 FindOrAddPropertyPath(const FRigVMOperand& InOperand, const FString& InHeadCPPType, const FString& InSegmentPath);
 	UE_API const FProperty* GetPropertyForOperand(const FRigVMOperand& InOperand) const;
 	UE_API TRigVMTypeIndex GetTypeIndexForOperand(const FRigVMOperand& InOperand) const;
 	UE_API FName GetUniquePropertyName(ERigVMMemoryType InMemoryType, const FName& InDesiredName) const;
+	UE_API bool AddPropertiesForFunction(
+		bool InIsCallable,
+		const uint32& InHash,
+		const FRigVMGraphFunctionHeader& InHeader,
+		const FRigVMFunctionCompilationData* InCompilationData,
+		int32 InFirstInstruction, int32 InLastInstruction,
+		const TArray<FRigVMOperand>& InInterfaceOperands,
+		const TMap<FRigVMOperand, FRigVMOperand>& InForwardedHandleToInterfaceOperand); 
+	UE_API void SetupPropertyPathsForFoldedCopies(const FRigVMNodeExprAST* InExpr);
+
+	UE_API bool RemapInstructionAt(
+		const FRigVMInstruction& InOldInstruction,
+		const FString& InFunctionIdentifier,
+		const FRigVMFunctionCompilationData* InCompilationData,
+		FRigVMByteCode& InNewByteCode,
+		const FRigVMInstructionArray& InNewInstructions,
+		const URigVMFunctionReferenceNode* InFunctionReferenceNode,
+		const TFunction<int32(const int32&)>& InRemapInstructionIndex,
+		const TFunction<FRigVMOperand(const FRigVMOperand&)>& InRemapOperand,
+		const TFunction<int32(const int32&)>& InRemapBranchIndex,
+		const TFunction<int32(const int32&)>& InRemapCallableIndex);
 
 	TSharedPtr<FRigVMParserAST> AST;
 	
@@ -330,8 +364,17 @@ public:
 
 	UE_API bool CompileFunction(const FRigVMCompileSettings& InSettings, const URigVMLibraryNode* InLibraryNode, URigVMController* InController, const TArray<FRigVMExternalVariable>& InExternalVariables, FRigVMFunctionCompilationData* OutFunctionCompilationData, FRigVMExtendedExecuteContext& OutVMContext);
 
+	UE_API bool CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* OutVM, FRigVMExtendedExecuteContext& OutVMContext, const FRigVMCallableInfo* InCallable, const FRigVMGraphFunctionHeader& InHeader, const FRigVMFunctionCompilationData* InFunctionCompilationData);
+
 	FRigVMCompiler_GetFunctionCompilationData GetFunctionCompilationData;
-	TMap<FString, const FRigVMFunctionCompilationData*> CompiledFunctions;
+
+	struct FCompiledFunctionData
+	{
+		const URigVMFunctionReferenceNode* FunctionReferenceNode;
+		const FRigVMFunctionCompilationData* CompilationData;
+	};
+	
+	TMap<FString, FCompiledFunctionData> CompiledFunctions;
 
 	static UE_API UScriptStruct* GetScriptStructForCPPType(const FString& InCPPType);
 	static UE_API FString GetPinHash(const URigVMPin* InPin, const FRigVMVarExprAST* InVarExpr, const URigVMLibraryNode* FunctionCompiling = nullptr, const FRigVMASTProxy& InPinProxy = FRigVMASTProxy());
@@ -345,7 +388,7 @@ public:
 
 private:
 
-	const URigVMLibraryNode* CurrentCompilationFunction = nullptr;
+	const URigVMLibraryNode* CurrentlyCompilingFunctionNode = nullptr;
 	TSet<const URigVMLibraryNode*> FunctionCompilationStack;
 
 	UE_API TArray<URigVMPin*> GetLinkedPins(URigVMPin* InPin, bool bInputs = true, bool bOutputs = true, bool bRecursive = true);
@@ -359,6 +402,7 @@ private:
 	UE_API bool TraverseEntry(const FRigVMEntryExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
 	UE_API bool TraverseCallExtern(const FRigVMCallExternExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
 	UE_API bool TraverseInlineFunction(const FRigVMInlineFunctionExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
+	UE_API bool TraverseCallableFunction(const FRigVMInlineFunctionExprAST* InExpr, const uint32 InCallableHash, FRigVMCompilerWorkData& WorkData);
 	UE_API bool TraverseNoOp(const FRigVMNoOpExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
 	UE_API bool TraverseVar(const FRigVMVarExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
 	UE_API bool TraverseLiteral(const FRigVMVarExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
@@ -388,8 +432,6 @@ private:
 	static UE_API int32 GetOperandFunctionInterfaceParameterIndex(const TArray<FString>& OperandsPinNames, const FRigVMFunctionCompilationData* FunctionCompilationData, const FRigVMOperand& Operand);
 
 	UE_API bool ValidateNode(const FRigVMCompileSettings& InSettings, URigVMNode* InNode, bool bCheck = true);
-
-	void SetupPropertyPathsForFoldedCopies(const FRigVMNodeExprAST* InExpr, FRigVMCompilerWorkData& WorkData);
 	
 	UE_API void ReportInfo(const FRigVMCompileSettings& InSettings, const FString& InMessage);
 	UE_API void ReportWarning(const FRigVMCompileSettings& InSettings, const FString& InMessage);

@@ -65,6 +65,7 @@ public:
 	UE_API void UpdateFunctionHeaderFromHost();
 
 	UE_API const FRigVMGraphFunctionData* GetReferencedFunctionData(bool bLoadIfNecessary = true) const;
+	UE_API bool SupportsCallable() const;
 
 	UE_API TArray<FRigVMTag> GetVariantTags() const;
 	

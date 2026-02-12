@@ -4,22 +4,27 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMProfilingInfo)
 
-void FRigVMInstructionVisitInfo::SetupInstructionTracking(int32 InInstructionCount)
+void FRigVMInstructionVisitInfo::SetupInstructionTracking(int32 InInstructionCount, int32 InCallableCount)
 {
 #if WITH_EDITOR
 	ResetInstructionVisitedDuringLastRun(InInstructionCount);
 	SetNumInstructionVisitedDuringLastRunZeroed(InInstructionCount);
 	ResetInstructionVisitOrder(InInstructionCount);
+	ResetCallableVisitedDuringLastRun(InCallableCount);
+	SetNumCallableVisitedDuringLastRunZeroed(InCallableCount);
+	ResetCallableVisitOrder(InCallableCount);
 #endif
 }
 
-void FRigVMProfilingInfo::SetupInstructionTracking(int32 InInstructionCount, bool bEnableProfiling)
+void FRigVMProfilingInfo::SetupInstructionTracking(int32 InInstructionCount, int32 InCallableCount, bool bEnableProfiling)
 {
 #if WITH_EDITOR
 	ResetInstructionCyclesDuringLastRun(InInstructionCount);
+	ResetCallableCyclesDuringLastRun(InCallableCount);
 	if (bEnableProfiling)
 	{
 		InitInstructionCyclesDuringLastRunValues(InInstructionCount, UINT64_MAX);
+		InitCallableCyclesDuringLastRunValues(InCallableCount, UINT64_MAX);
 	}
 #endif
 }

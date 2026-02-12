@@ -26,10 +26,10 @@ TAutoConsoleVariable<bool> CVarRigVMExecutionStackDetailedLabels(TEXT("RigVM.Sta
 //////////////////////////////////////////////////////////////
 /// FRigStackEntry
 ///////////////////////////////////////////////////////////
-FRigStackEntry::FRigStackEntry(int32 InEntryIndex, ERigStackEntry::Type InEntryType, int32 InInstructionIndex, ERigVMOpCode InOpCode, const FString& InLabel, const FRigVMASTProxy& InProxy)
+FRigStackEntry::FRigStackEntry(int32 InEntryIndex, ERigStackEntry::Type InEntryType, int32 InSubjectIndex, ERigVMOpCode InOpCode, const FString& InLabel, const FRigVMASTProxy& InProxy)
 	: EntryIndex(InEntryIndex)
 	, EntryType(InEntryType)
-	, InstructionIndex(InInstructionIndex)
+	, SubjectIndex(InSubjectIndex)
 	, CallPath(InProxy.GetCallstack().GetCallPath())
 	, Callstack(InProxy.GetCallstack())
 	, OpCode(InOpCode)
@@ -50,6 +50,36 @@ TSharedRef<ITableRow> FRigStackEntry::MakeTreeRowWidget(const TSharedRef<STableV
 	return SNew(SRigStackItem, InOwnerTable, InEntry, InCommandList, InBlueprint);
 }
 
+void FRigStackEntry::FilterChildren(const FString& InSearchText)
+{
+	if (FilteredChildren.IsSet())
+	{
+		return;
+	}
+
+	FilteredChildren = Children;
+	FilteredChildren.GetValue().RemoveAll([InSearchText](const TSharedPtr<FRigStackEntry>& InEntry) -> bool
+	{
+		return !InEntry->MatchesFilter(InSearchText);
+	});
+}
+
+bool FRigStackEntry::MatchesFilter(const FString& InSearchText)
+{
+	if (Label.Contains(InSearchText))
+	{
+		return true;
+	}
+	if (Children.IsEmpty())
+	{
+		return false;
+	}
+	
+	FilterChildren(InSearchText);
+	check(FilteredChildren.IsSet());
+	return !FilteredChildren.GetValue().IsEmpty();
+}
+
 //////////////////////////////////////////////////////////////
 /// SRigStackItem
 ///////////////////////////////////////////////////////////
@@ -65,7 +95,7 @@ void SRigStackItem::Construct(const FArguments& InArgs, const TSharedRef<STableV
 	const FSlateBrush* Icon = nullptr;
 	switch (InStackEntry->EntryType)
 	{
-		case ERigStackEntry::Operator:
+		case ERigStackEntry::Instruction:
 		{
 			Icon = FSlateIcon(TEXT("RigVMEditor"), "RigVM.Unit").GetIcon();
 			break;
@@ -85,11 +115,27 @@ void SRigStackItem::Construct(const FArguments& InArgs, const TSharedRef<STableV
 			Icon = FAppStyle::GetBrush("Icons.Error");
 			break;
 		}
+		case ERigStackEntry::Callable:
+		{
+			Icon = FAppStyle::GetBrush("Kismet.AllClasses.FunctionIcon");
+			break;
+		}
 		default:
 		{
 			break;
 		}
 	}
+
+	const EVisibility InstructionVisibility =
+		(
+			InStackEntry->EntryType == ERigStackEntry::Instruction
+		) ? EVisibility::Visible : EVisibility::Collapsed;
+
+	const EVisibility InstrumentationVisibility =
+		(
+			InStackEntry->EntryType == ERigStackEntry::Instruction ||
+			InStackEntry->EntryType == ERigStackEntry::Callable
+		) ? EVisibility::Visible : EVisibility::Collapsed;
 
 	STableRow<TSharedPtr<FRigStackEntry>>::Construct(
 		STableRow<TSharedPtr<FRigStackEntry>>::FArguments()
@@ -109,6 +155,7 @@ void SRigStackItem::Construct(const FArguments& InArgs, const TSharedRef<STableV
 				.HAlign(HAlign_Right)
 				[
 					SAssignNew(NumberWidget, STextBlock)
+					.Visibility(InstructionVisibility)
 					.Text(this, &SRigStackItem::GetIndexText)
 					.ColorAndOpacity(this, &SRigStackItem::GetLabelColorAndOpacity)
 					.Font(IDetailLayoutBuilder::GetDetailFont())
@@ -155,7 +202,8 @@ void SRigStackItem::Construct(const FArguments& InArgs, const TSharedRef<STableV
 	            .HAlign(HAlign_Left)
 	            [
 	                SNew(STextBlock)
-	                .Text(this, &SRigStackItem::GetVisitedCountText)
+	                .Visibility(InstrumentationVisibility)
+					.Text(this, &SRigStackItem::GetVisitedCountText)
 					.ColorAndOpacity(this, &SRigStackItem::GetLabelColorAndOpacity)
 	                .Font(IDetailLayoutBuilder::GetDetailFont())
 	            ]
@@ -167,6 +215,7 @@ void SRigStackItem::Construct(const FArguments& InArgs, const TSharedRef<STableV
 	            .HAlign(HAlign_Left)
 	            [
 	                SNew(STextBlock)
+					.Visibility(InstrumentationVisibility)
 	                .Text(this, &SRigStackItem::GetDurationText)
 					.ColorAndOpacity(this, &SRigStackItem::GetLabelColorAndOpacity)
 	                .Font(IDetailLayoutBuilder::GetDetailFont())
@@ -177,7 +226,7 @@ void SRigStackItem::Construct(const FArguments& InArgs, const TSharedRef<STableV
 
 FText SRigStackItem::GetIndexText() const
 {
-	const FString IndexStr = FString::FromInt(WeakStackEntry.Pin()->EntryIndex) + TEXT(".");
+	const FString IndexStr = FString::FromInt(WeakStackEntry.Pin()->SubjectIndex) + TEXT(".");
 	return FText::FromString(IndexStr);
 }
 
@@ -280,8 +329,8 @@ void SRigVMExecutionStackView::Construct( const FArguments& InArgs, TSharedRef<I
 			.Padding(2.0f)
 			.BorderImage(FAppStyle::GetBrush("SCSEditor.TreePanel"))
 			[
-				SAssignNew(TreeView, STreeView<TSharedPtr<FRigStackEntry>>)
-				.TreeItemsSource(&Operators)
+				SAssignNew(TreeView, SRigVMExecutionStackTreeView)
+				.TreeItemsSource(&FilteredRootEntries)
 				.SelectionMode(ESelectionMode::Multi)
 				.OnGenerateRow(this, &SRigVMExecutionStackView::MakeTableRowWidget, WeakRigVMBlueprint)
 				.OnGetChildren(this, &SRigVMExecutionStackView::HandleGetChildrenForTree)
@@ -292,7 +341,7 @@ void SRigVMExecutionStackView::Construct( const FArguments& InArgs, TSharedRef<I
 		]
 	];
 
-	RefreshTreeView(nullptr, nullptr);
+	RefreshTreeView(nullptr, nullptr, true);
 
 	if (TStrongObjectPtr<UObject> StrongPtr = WeakRigVMBlueprint.GetWeakObjectPtr().Pin())
 	{
@@ -399,7 +448,14 @@ TSharedRef<ITableRow> SRigVMExecutionStackView::MakeTableRowWidget(TSharedPtr<FR
 
 void SRigVMExecutionStackView::HandleGetChildrenForTree(TSharedPtr<FRigStackEntry> InItem, TArray<TSharedPtr<FRigStackEntry>>& OutChildren)
 {
-	OutChildren = InItem->Children;
+	if (InItem->FilteredChildren.IsSet())
+	{
+		OutChildren = InItem->FilteredChildren.GetValue();
+	}
+	else
+	{
+		OutChildren = InItem->Children;
+	}
 }
 
 void SRigVMExecutionStackView::PopulateStackView(URigVM* InVM, FRigVMExtendedExecuteContext* InVMContext)
@@ -408,6 +464,82 @@ void SRigVMExecutionStackView::PopulateStackView(URigVM* InVM, FRigVMExtendedExe
 	{
 		const FRigVMInstructionArray Instructions = InVM->GetInstructions();
 		const FRigVMByteCode& ByteCode = InVM->GetByteCode();
+
+		TArray<int32> CallableIndexPerInstruction;
+		CallableIndexPerInstruction.AddZeroed(Instructions.Num());
+		for (int32& CallableIndex : CallableIndexPerInstruction)
+		{
+			CallableIndex = INDEX_NONE;
+		}
+
+		TArray<int32> BlockIndexPerInstruction;
+		BlockIndexPerInstruction.AddZeroed(Instructions.Num());
+		for (int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); InstructionIndex++)
+		{
+			BlockIndexPerInstruction[InstructionIndex] = INDEX_NONE;
+		}
+		for (int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); InstructionIndex++)
+		{
+			if (Instructions[InstructionIndex].OpCode == ERigVMOpCode::RunInstructions)
+			{
+				const FRigVMRunInstructionsOp& Op = ByteCode.GetOpAt<FRigVMRunInstructionsOp>(Instructions[InstructionIndex]);
+				if (Op.EndInstruction < Op.StartInstruction)
+				{
+					continue;
+				}
+				const TTuple<int32,int32> Block = {Op.StartInstruction, FMath::Max(Op.StartInstruction, Op.EndInstruction)};
+				int32 BlockIndex = Blocks.AddUnique(Block);
+				for (int32 ChildInstructionIndex = Block.Get<0>(); ChildInstructionIndex <= Block.Get<1>(); ChildInstructionIndex++)
+				{
+					if (BlockIndexPerInstruction[ChildInstructionIndex] == INDEX_NONE)
+					{
+						BlockIndexPerInstruction[ChildInstructionIndex] = BlockIndex;
+					}
+					else
+					{
+						const TTuple<int32,int32> OldBlock = Blocks[BlockIndexPerInstruction[ChildInstructionIndex]];
+						const int32 NewLen = Block.Get<1>() - Block.Get<0>(); 
+						const int32 OldLen = OldBlock.Get<1>() - OldBlock.Get<0>();
+						if (NewLen < OldLen)
+						{
+							BlockIndexPerInstruction[ChildInstructionIndex] = BlockIndex;
+						}
+					}
+				}
+			}
+		}
+
+		for (int32 CallableIndex = 0; CallableIndex < ByteCode.NumCallables(); CallableIndex++)
+		{
+			const FRigVMCallableInfo* Callable = ByteCode.GetCallable(CallableIndex);
+
+			FRigVMASTProxy Proxy;
+			FString CallableLabel = Callable->Name.ToString();
+			int32 LastIndex = INDEX_NONE;
+			if (CallableLabel.FindLastChar(TEXT(':'), LastIndex))
+			{
+				CallableLabel = CallableLabel.Mid(LastIndex + 1);
+			}
+			TSharedPtr<FRigStackEntry> NewEntry = MakeEntry(ERigStackEntry::Callable, CallableIndex, ERigVMOpCode::Invalid, CallableLabel, Proxy);
+			RootEntries.Add(NewEntry);
+			CallableToEntry.Add(CallableIndex, NewEntry);
+
+			for (int32 InstructionIndex = Callable->FirstInstruction; InstructionIndex <= Callable->LastInstruction; InstructionIndex++)
+			{
+				check(CallableIndexPerInstruction.IsValidIndex(InstructionIndex));
+				CallableIndexPerInstruction[InstructionIndex] = CallableIndex;
+			}
+		}
+
+		for (int32 BlockIndex = 0; BlockIndex < Blocks.Num(); BlockIndex++)
+		{
+			const TTuple<int32,int32> Block = Blocks[BlockIndex];
+			const FString BlockLabel = FString::Printf(TEXT("Block %04d - %04d"), Block.Get<0>(), Block.Get<1>());
+
+			FRigVMASTProxy Proxy;
+			TSharedPtr<FRigStackEntry> NewEntry = MakeEntry(ERigStackEntry::Block, BlockIndex, ERigVMOpCode::Invalid, BlockLabel, Proxy);
+			BlockToEntry.Add(Block, NewEntry);
+		}
 
 		TArray<URigVMGraph*> RootGraphs;
 		RootGraphs.AddZeroed(Instructions.Num());
@@ -468,7 +600,22 @@ void SRigVMExecutionStackView::PopulateStackView(URigVM* InVM, FRigVMExtendedExe
 						}
 						else
 						{
-							Label = InVM->GetRigVMFunctionName(Op.FunctionIndex);
+							Label = InVM->GetRigVMFunctionName(Op.CallableIndex);
+						}
+						break;
+					}
+					case ERigVMOpCode::InvokeCallable:
+					{
+						const FRigVMInvokeCallableOp& Op = ByteCode.GetOpAt<FRigVMInvokeCallableOp>(Instructions[InstructionIndex]);
+						if (const FRigVMCallableInfo* CallableInfo = ByteCode.GetCallable(Op.CallableIndex))
+						{
+							FString CallableLabel = CallableInfo->Name.ToString();
+							int32 LastIndex = INDEX_NONE;
+							if (CallableLabel.FindLastChar(TEXT(':'), LastIndex))
+							{
+								CallableLabel = CallableLabel.Mid(LastIndex + 1);
+							}
+							Label = FString::Printf(TEXT("Invoke %s"), *CallableLabel);
 						}
 						break;
 					}
@@ -480,12 +627,6 @@ void SRigVMExecutionStackView::PopulateStackView(URigVM* InVM, FRigVMExtendedExe
 					case ERigVMOpCode::Decrement:
 					case ERigVMOpCode::Equals:
 					case ERigVMOpCode::NotEquals:
-					case ERigVMOpCode::JumpAbsolute:
-					case ERigVMOpCode::JumpForward:
-					case ERigVMOpCode::JumpBackward:
-					case ERigVMOpCode::JumpAbsoluteIf:
-					case ERigVMOpCode::JumpForwardIf:
-					case ERigVMOpCode::JumpBackwardIf:
 					case ERigVMOpCode::BeginBlock:
 					case ERigVMOpCode::EndBlock:
 					case ERigVMOpCode::ChangeType:
@@ -523,6 +664,22 @@ void SRigVMExecutionStackView::PopulateStackView(URigVM* InVM, FRigVMExtendedExe
 						Label = FString::Printf(TEXT("Run %s Event"), *Op.EntryName.ToString());
 						break;
 					}
+					case ERigVMOpCode::JumpAbsolute:
+					case ERigVMOpCode::JumpForward:
+					case ERigVMOpCode::JumpBackward:
+					{
+						const FRigVMJumpOp& Op = ByteCode.GetOpAt<FRigVMJumpOp>(Instructions[InstructionIndex]);
+						Label = FString::Printf(TEXT("Jump to %d"), FRigVMJumpOp::GetTargetInstruction(Op.OpCode, InstructionIndex, Op.InstructionIndex));
+						break;
+					}
+					case ERigVMOpCode::JumpAbsoluteIf:
+					case ERigVMOpCode::JumpForwardIf:
+					case ERigVMOpCode::JumpBackwardIf:
+					{
+						const FRigVMJumpIfOp& Op = ByteCode.GetOpAt<FRigVMJumpIfOp>(Instructions[InstructionIndex]);
+						Label = FString::Printf(TEXT("Maybe jump to %d"), FRigVMJumpOp::GetTargetInstruction(Op.OpCode, InstructionIndex, Op.InstructionIndex));
+						break;
+					}
 					case ERigVMOpCode::JumpToBranch:
 					{
 						const FRigVMJumpToBranchOp& Op = ByteCode.GetOpAt<FRigVMJumpToBranchOp>(Instructions[InstructionIndex]);
@@ -532,7 +689,7 @@ void SRigVMExecutionStackView::PopulateStackView(URigVM* InVM, FRigVMExtendedExe
 					case ERigVMOpCode::RunInstructions:
 					{
 						const FRigVMRunInstructionsOp& Op = ByteCode.GetOpAt<FRigVMRunInstructionsOp>(Instructions[InstructionIndex]);
-						Label = FString::Printf(TEXT("Run Instructions %d-%d"), Op.StartInstruction, Op.EndInstruction);
+						Label = FString::Printf(TEXT("Run Block %d-%d"), Op.StartInstruction, FMath::Max(Op.StartInstruction, Op.EndInstruction));
 						break;
 					}
 					case ERigVMOpCode::SetupTraits:
@@ -545,6 +702,7 @@ void SRigVMExecutionStackView::PopulateStackView(URigVM* InVM, FRigVMExtendedExe
 						Label = TEXT("Exit");
 						break;
 					}
+
 					default:
 					{
 						ensure(false);
@@ -554,126 +712,254 @@ void SRigVMExecutionStackView::PopulateStackView(URigVM* InVM, FRigVMExtendedExe
 				
 				// add the entry with the new label to the stack view
 				const FRigVMInstruction& Instruction = Instructions[InstructionIndex];
-				if (FilterText.IsEmpty() || Label.Contains(FilterText.ToString()))
+				FRigVMASTProxy Proxy;
+				if(const TArray<TWeakObjectPtr<UObject>>* Callstack = ByteCode.GetCallstackForInstruction(InstructionIndex))
 				{
-					FRigVMASTProxy Proxy;
-					if(const TArray<TWeakObjectPtr<UObject>>* Callstack = ByteCode.GetCallstackForInstruction(InstructionIndex))
+					Proxy = FRigVMASTProxy::MakeFromCallstack(Callstack);
+				}
+				TSharedPtr<FRigStackEntry> NewEntry = MakeEntry(ERigStackEntry::Instruction, InstructionIndex, Instruction.OpCode, Label, Proxy);
+				InstructionToEntry.Add(InstructionIndex, NewEntry);
+			}
+		}
+		else
+		{
+			// 1. cache information about instructions/nodes, which will be used later 
+			TMap<FString, FString> OperandFormatMap;
+			for (int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); InstructionIndex++)
+			{
+				const FRigVMASTProxy Proxy = FRigVMASTProxy::MakeFromCallPath(ByteCode.GetCallPathForInstruction(InstructionIndex), RootGraphs[InstructionIndex]);
+				if(URigVMNode* Node = Proxy.GetSubject<URigVMNode>())
+				{
+					FString DisplayName = Node->GetName();
+
+					// only unit nodes among all nodes has StaticExecute() that generates actual instructions
+					if (URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(Node))
 					{
-						Proxy = FRigVMASTProxy::MakeFromCallstack(Callstack);
+						DisplayName = UnitNode->GetNodeTitle();
+#if WITH_EDITOR
+						UScriptStruct* Struct = UnitNode->GetScriptStruct();
+						FString MenuDescSuffixMetadata;
+						if (Struct)
+						{
+							Struct->GetStringMetaDataHierarchical(FRigVMStruct::MenuDescSuffixMetaName, &MenuDescSuffixMetadata);
+						}
+						if (!MenuDescSuffixMetadata.IsEmpty())
+						{
+							DisplayName = FString::Printf(TEXT("%s %s"), *UnitNode->GetNodeTitle(), *MenuDescSuffixMetadata);
+						}
+#endif
 					}
-					TSharedPtr<FRigStackEntry> NewEntry = MakeShared<FRigStackEntry>(InstructionIndex, ERigStackEntry::Operator, InstructionIndex, Instruction.OpCode, Label, Proxy);
-					Operators.Add(NewEntry);
+
+					// this is needed for name replacement later
+					OperandFormatMap.Add(Node->GetName(), DisplayName);
 				}
 			}
-			return;
+
+			// 2. replace raw operand names with NodeTitle.PinName/PropertyName.OffsetName
+			TArray<FString> Labels = InVM->DumpByteCodeAsTextArray(*InVMContext, TArray<int32>(), false, [OperandFormatMap](const FString& RegisterName, const FString& RegisterOffsetName)
+			{
+				FString NewRegisterName = RegisterName;
+				FString NodeName;
+				FString PinName;
+				if (RegisterName.Split(TEXT("."), &NodeName, &PinName))
+				{
+					const FString* NodeTitle = OperandFormatMap.Find(NodeName);
+					NewRegisterName = FString::Printf(TEXT("%s.%s"), NodeTitle ? **NodeTitle : *NodeName, *PinName);
+				}
+				FString OperandLabel;
+				OperandLabel = NewRegisterName;
+				if (!RegisterOffsetName.IsEmpty())
+				{
+					OperandLabel = FString::Printf(TEXT("%s.%s"), *OperandLabel, *RegisterOffsetName);
+				}
+				return OperandLabel;
+			});
+
+			if (!ensure(Labels.Num() == Instructions.Num()))
+			{
+				return;
+			}
+		
+			// 3. replace instruction names with node titles
+			for (int32 InstructionIndex = 0; InstructionIndex < Labels.Num(); InstructionIndex++)
+			{
+				FString Label = Labels[InstructionIndex];
+				const FRigVMASTProxy Proxy = FRigVMASTProxy::MakeFromCallPath(ByteCode.GetCallPathForInstruction(InstructionIndex), RootGraphs[InstructionIndex]);
+
+				if(URigVMNode* Node = Proxy.GetSubject<URigVMNode>())
+				{
+					FString Suffix;
+					switch(Instructions[InstructionIndex].OpCode)
+					{
+						case ERigVMOpCode::Copy:
+						case ERigVMOpCode::Zero:
+						case ERigVMOpCode::BoolFalse:
+						case ERigVMOpCode::BoolTrue:
+						case ERigVMOpCode::Increment:
+						case ERigVMOpCode::Decrement:
+						case ERigVMOpCode::Equals:
+						case ERigVMOpCode::NotEquals:
+						case ERigVMOpCode::JumpAbsolute:
+						case ERigVMOpCode::JumpForward:
+						case ERigVMOpCode::JumpBackward:
+						case ERigVMOpCode::JumpAbsoluteIf:
+						case ERigVMOpCode::JumpForwardIf:
+						case ERigVMOpCode::JumpBackwardIf:
+						case ERigVMOpCode::BeginBlock:
+						case ERigVMOpCode::EndBlock:
+						{
+							const FText OpCodeText = StaticEnum<ERigVMOpCode>()->GetDisplayNameTextByValue((int32)Instructions[InstructionIndex].OpCode);
+							Suffix = FString::Printf(TEXT(" - %s"), *OpCodeText.ToString());
+							break;
+						}
+						default:
+						{
+							break;
+						}
+					}
+					
+					Label =  OperandFormatMap[Node->GetName()] + Suffix;
+				}
+
+				// add the entry with the new label to the stack view
+				const FRigVMInstruction& Instruction = Instructions[InstructionIndex];
+				TSharedPtr<FRigStackEntry> NewEntry = MakeEntry(ERigStackEntry::Instruction, InstructionIndex, Instruction.OpCode, Label, Proxy);
+				InstructionToEntry.Add(InstructionIndex, NewEntry);
+			}
 		}
 
-		// 1. cache information about instructions/nodes, which will be used later 
-		TMap<FString, FString> OperandFormatMap;
 		for (int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); InstructionIndex++)
 		{
-			const FRigVMASTProxy Proxy = FRigVMASTProxy::MakeFromCallPath(ByteCode.GetCallPathForInstruction(InstructionIndex), RootGraphs[InstructionIndex]);
-			if(URigVMNode* Node = Proxy.GetSubject<URigVMNode>())
+			TSharedPtr<FRigStackEntry>& NewEntry = InstructionToEntry.FindChecked(InstructionIndex); 
+			if (BlockIndexPerInstruction[InstructionIndex] != INDEX_NONE)
 			{
-				FString DisplayName = Node->GetName();
-
-				// only unit nodes among all nodes has StaticExecute() that generates actual instructions
-				if (URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(Node))
-				{
-					DisplayName = UnitNode->GetNodeTitle();
-#if WITH_EDITOR
-					UScriptStruct* Struct = UnitNode->GetScriptStruct();
-					FString MenuDescSuffixMetadata;
-					if (Struct)
-					{
-						Struct->GetStringMetaDataHierarchical(FRigVMStruct::MenuDescSuffixMetaName, &MenuDescSuffixMetadata);
-					}
-					if (!MenuDescSuffixMetadata.IsEmpty())
-					{
-						DisplayName = FString::Printf(TEXT("%s %s"), *UnitNode->GetNodeTitle(), *MenuDescSuffixMetadata);
-					}
-#endif
-				}
-
-				// this is needed for name replacement later
-				OperandFormatMap.Add(Node->GetName(), DisplayName);
+				BlockToEntry.FindChecked(Blocks[BlockIndexPerInstruction[InstructionIndex]])->Children.Add(NewEntry);
+			}
+			else if (CallableIndexPerInstruction[InstructionIndex] != INDEX_NONE)
+			{
+				CallableToEntry.FindChecked(CallableIndexPerInstruction[InstructionIndex])->Children.Add(NewEntry);
+			}
+			else
+			{
+				RootEntries.Add(NewEntry);
 			}
 		}
 
-		// 2. replace raw operand names with NodeTitle.PinName/PropertyName.OffsetName
-		TArray<FString> Labels = InVM->DumpByteCodeAsTextArray(*InVMContext, TArray<int32>(), false, [OperandFormatMap](const FString& RegisterName, const FString& RegisterOffsetName)
+		TArray<TTuple<int32, int32>> SortedBlocks = Blocks;
+		Algo::Sort(SortedBlocks, [](const TTuple<int32,int32>& A, const TTuple<int32,int32>& B) -> bool
 		{
-			FString NewRegisterName = RegisterName;
-			FString NodeName;
-			FString PinName;
-			if (RegisterName.Split(TEXT("."), &NodeName, &PinName))
+			const int32 LengthA = FMath::Max(A.Get<0>(), A.Get<1>()) - A.Get<0>();
+			const int32 LengthB = FMath::Max(B.Get<0>(), B.Get<1>()) - B.Get<0>();
+			if (LengthA < LengthB)
 			{
-				const FString* NodeTitle = OperandFormatMap.Find(NodeName);
-				NewRegisterName = FString::Printf(TEXT("%s.%s"), NodeTitle ? **NodeTitle : *NodeName, *PinName);
+				return true;
 			}
-			FString OperandLabel;
-			OperandLabel = NewRegisterName;
-			if (!RegisterOffsetName.IsEmpty())
+			if (LengthA > LengthB)
 			{
-				OperandLabel = FString::Printf(TEXT("%s.%s"), *OperandLabel, *RegisterOffsetName);
+				return false;
 			}
-			return OperandLabel;
+			if (A.Get<0>() == B.Get<0>())
+			{
+				return A.Get<1>() < B.Get<1>();
+			}
+			return A.Get<0>() < B.Get<0>();
 		});
 
-		if (!ensure(Labels.Num() == Instructions.Num()))
+		for (int32 BlockIndexA = 0; BlockIndexA < SortedBlocks.Num(); BlockIndexA++)
 		{
-			return;
-		}
-		
-		// 3. replace instruction names with node titles
-		for (int32 InstructionIndex = 0; InstructionIndex < Labels.Num(); InstructionIndex++)
-		{
-			FString Label = Labels[InstructionIndex];
-			const FRigVMASTProxy Proxy = FRigVMASTProxy::MakeFromCallPath(ByteCode.GetCallPathForInstruction(InstructionIndex), RootGraphs[InstructionIndex]);
+			const TTuple<int32, int32>& BlockA = SortedBlocks[BlockIndexA];
+			TTuple<int32, int32> ParentBlock = {INDEX_NONE, INDEX_NONE};
 
-			if(URigVMNode* Node = Proxy.GetSubject<URigVMNode>())
+			for (int32 BlockIndexB = BlockIndexA + 1; BlockIndexB < SortedBlocks.Num(); BlockIndexB++)
 			{
-				FString Suffix;
-				switch(Instructions[InstructionIndex].OpCode)
+				const TTuple<int32, int32>& BlockB = SortedBlocks[BlockIndexB];
+				if (BlockB.Get<0>() <= BlockA.Get<0>() &&
+					FMath::Max(BlockB.Get<0>(), BlockB.Get<1>()) >= FMath::Max(BlockA.Get<0>(), BlockA.Get<1>()))
 				{
-					case ERigVMOpCode::Copy:
-					case ERigVMOpCode::Zero:
-	                case ERigVMOpCode::BoolFalse:
-	                case ERigVMOpCode::BoolTrue:
-	                case ERigVMOpCode::Increment:
-	                case ERigVMOpCode::Decrement:
-					case ERigVMOpCode::Equals:
-                	case ERigVMOpCode::NotEquals:
-					case ERigVMOpCode::JumpAbsolute:
-                	case ERigVMOpCode::JumpForward:
-                	case ERigVMOpCode::JumpBackward:
-					case ERigVMOpCode::JumpAbsoluteIf:
-                	case ERigVMOpCode::JumpForwardIf:
-                	case ERigVMOpCode::JumpBackwardIf:
-					case ERigVMOpCode::BeginBlock:
-					case ERigVMOpCode::EndBlock:
-					{
-						const FText OpCodeText = StaticEnum<ERigVMOpCode>()->GetDisplayNameTextByValue((int32)Instructions[InstructionIndex].OpCode);
-						Suffix = FString::Printf(TEXT(" - %s"), *OpCodeText.ToString());
-						break;
-					}
-					default:
-					{
-						break;
-					}
+					BlockToEntry.FindChecked(BlockB)->Children.Add(BlockToEntry.FindChecked(BlockA));
+					break;
 				}
-				
-				Label =  OperandFormatMap[Node->GetName()] + Suffix;
-				// Label = Proxy.GetCallstack().GetCallPath() + Suffix;
 			}
 
-			// add the entry with the new label to the stack view
-			const FRigVMInstruction& Instruction = Instructions[InstructionIndex];
-			if (FilterText.IsEmpty() || Label.Contains(FilterText.ToString()))
+			TSharedPtr<FRigStackEntry> NewEntry = BlockToEntry.FindChecked(BlockA);
+			if (ParentBlock.Get<0>() != INDEX_NONE)
 			{
-				TSharedPtr<FRigStackEntry> NewEntry = MakeShared<FRigStackEntry>(InstructionIndex, ERigStackEntry::Operator, InstructionIndex, Instruction.OpCode, Label, Proxy);
-				Operators.Add(NewEntry);
+				BlockToEntry.FindChecked(ParentBlock)->Children.Add(NewEntry);
 			}
+			else if (CallableIndexPerInstruction[BlockA.Get<0>()] != INDEX_NONE)
+			{
+				CallableToEntry.FindChecked(CallableIndexPerInstruction[BlockA.Get<0>()])->Children.Add(NewEntry);
+			}
+			else
+			{
+				RootEntries.Add(NewEntry);
+			}
+		}
+
+		// sort all children again.
+		for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
+		{
+			if (Entry->Children.IsEmpty())
+			{
+				continue;
+			}
+
+			Algo::Sort(Entry->Children, [this](const TSharedPtr<FRigStackEntry>& A, const TSharedPtr<FRigStackEntry>& B) -> bool
+			{
+				const ERigStackEntry::Type TypeA = A->EntryType;
+				const ERigStackEntry::Type TypeB = B->EntryType;
+
+				if (TypeA == ERigStackEntry::Instruction && TypeB == ERigStackEntry::Block)
+				{
+					const int32 InstructionIndexA = A->SubjectIndex;
+					const TTuple<int32,int32>& BlockB = Blocks[B->SubjectIndex];
+					if (InstructionIndexA < BlockB.Get<0>())
+					{
+						return true;
+					}
+					if (InstructionIndexA > FMath::Max(BlockB.Get<0>(), BlockB.Get<1>()))
+					{
+						return false;
+					}
+					// we should never get here since then the instruction should be inside the block
+					checkNoEntry();
+				}
+
+				if (TypeA == ERigStackEntry::Block && TypeB == ERigStackEntry::Instruction)
+				{
+					const TTuple<int32,int32>& BlockA = Blocks[A->SubjectIndex];
+					const int32 InstructionIndexB = B->SubjectIndex;
+					if (InstructionIndexB < BlockA.Get<0>())
+					{
+						return false;
+					}
+					if (InstructionIndexB > FMath::Max(BlockA.Get<0>(), BlockA.Get<1>()))
+					{
+						return true;
+					}
+					// we should never get here since then the instruction should be inside the block
+					checkNoEntry();
+				}
+
+				if (TypeA != TypeB)
+				{
+					return TypeA < TypeB;
+				}
+
+				if (TypeA == ERigStackEntry::Block)
+				{
+					const TTuple<int32,int32>& BlockA = Blocks[A->SubjectIndex];
+					const TTuple<int32,int32>& BlockB = Blocks[B->SubjectIndex];
+					return BlockA.Get<0>() < BlockB.Get<0>();
+				}
+					
+				if (TypeA == ERigStackEntry::Error || TypeA == ERigStackEntry::Warning || TypeA == ERigStackEntry::Info)
+				{
+					return FCString::Strcmp(*(A->Label), *(B->Label)) < 0;
+				}
+
+				return A->SubjectIndex < B->SubjectIndex;
+			});
 		}
 	}
 }
@@ -740,50 +1026,73 @@ void SRigVMExecutionStackView::UnbindAssetDelegates()
 	}
 }
 
-void SRigVMExecutionStackView::RefreshTreeView(URigVM* InVM, FRigVMExtendedExecuteContext* InVMContext)
+TSharedPtr<FRigStackEntry> SRigVMExecutionStackView::MakeEntry(ERigStackEntry::Type InEntryType,
+	int32 InSubjectIndex, ERigVMOpCode InOpCode, const FString& InLabel, const FRigVMASTProxy& InProxy)
 {
-	Operators.Reset();
+	TSharedPtr<FRigStackEntry> Entry = MakeShared<FRigStackEntry>(INDEX_NONE, InEntryType, InSubjectIndex, InOpCode, InLabel, InProxy);
+	Entry->EntryIndex = AllEntries.Add(Entry);
+	return Entry;
+}
 
-	// populate the stack with node names/instruction names
-	PopulateStackView(InVM, InVMContext);
-	
-	if (InVM && InVMContext)
+void SRigVMExecutionStackView::RefreshTreeView(URigVM* InVM, FRigVMExtendedExecuteContext* InVMContext, bool bRebuildEntries)
+{
+	TreeView->SaveAndClearSparseItemInfos();
+
+	if (bRebuildEntries)
 	{
-		// fill the children from the log
-		if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
+		RootEntries.Reset();
+		FilteredRootEntries.Reset();
+		AllEntries.Reset();
+		InstructionToEntry.Reset();
+		CallableToEntry.Reset();
+		Blocks.Reset();
+		BlockToEntry.Reset();
+
+		// populate the stack with node names/instruction names
+		PopulateStackView(InVM, InVMContext);
+		
+		if (InVM && InVMContext)
 		{
-			URigVMHost* Host = PreviouslyDebuggedHost.Get();
-			if(Host && Host->GetLog())
+			// fill the children from the log
+			if (TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin())
 			{
-				const TArray<FRigVMLog::FLogEntry>& LogEntries = Host->GetLog()->Entries;
-				for (const FRigVMLog::FLogEntry& LogEntry : LogEntries)
+				URigVMHost* Host = PreviouslyDebuggedHost.Get();
+				if(Host && Host->GetLog())
 				{
-					if (!Operators.IsValidIndex(LogEntry.InstructionIndex))
+					const TArray<FRigVMLog::FLogEntry>& LogEntries = Host->GetLog()->Entries;
+					for (const FRigVMLog::FLogEntry& LogEntry : LogEntries)
 					{
-						continue;
-					}
-					int32 ChildIndex = Operators[LogEntry.InstructionIndex]->Children.Num();
-					switch (LogEntry.Severity)
-					{
-						case EMessageSeverity::Info:
+						TSharedPtr<FRigStackEntry>* StackEntryPtr = InstructionToEntry.Find(LogEntry.InstructionIndex);
+						if (!StackEntryPtr)
 						{
-							Operators[LogEntry.InstructionIndex]->Children.Add(MakeShared<FRigStackEntry>(ChildIndex, ERigStackEntry::Info, LogEntry.InstructionIndex, ERigVMOpCode::Invalid, LogEntry.Message, FRigVMASTProxy()));
-							break;
+							continue;
 						}
-						case EMessageSeverity::Warning:
-						case EMessageSeverity::PerformanceWarning:
+						TSharedPtr<FRigStackEntry>& StackEntry = *StackEntryPtr;
+						check(StackEntry.IsValid());
+						
+						int32 ChildIndex = StackEntry->Children.Num();
+						switch (LogEntry.Severity)
 						{
-							Operators[LogEntry.InstructionIndex]->Children.Add(MakeShared<FRigStackEntry>(ChildIndex, ERigStackEntry::Warning, LogEntry.InstructionIndex, ERigVMOpCode::Invalid, LogEntry.Message, FRigVMASTProxy()));
-							break;
-						}
-						case EMessageSeverity::Error:
-						{
-							Operators[LogEntry.InstructionIndex]->Children.Add(MakeShared<FRigStackEntry>(ChildIndex, ERigStackEntry::Error, LogEntry.InstructionIndex, ERigVMOpCode::Invalid, LogEntry.Message, FRigVMASTProxy()));
-							break;
-						}
-						default:
-						{
-							break;
+							case EMessageSeverity::Info:
+							{
+								StackEntry->Children.Add(MakeEntry(ERigStackEntry::Info, LogEntry.InstructionIndex, ERigVMOpCode::Invalid, LogEntry.Message, FRigVMASTProxy()));
+								break;
+							}
+							case EMessageSeverity::Warning:
+							case EMessageSeverity::PerformanceWarning:
+							{
+								StackEntry->Children.Add(MakeEntry(ERigStackEntry::Warning, LogEntry.InstructionIndex, ERigVMOpCode::Invalid, LogEntry.Message, FRigVMASTProxy()));
+								break;
+							}
+							case EMessageSeverity::Error:
+							{
+								StackEntry->Children.Add(MakeEntry(ERigStackEntry::Error, LogEntry.InstructionIndex, ERigVMOpCode::Invalid, LogEntry.Message, FRigVMASTProxy()));
+								break;
+							}
+							default:
+							{
+								break;
+							}
 						}
 					}
 				}
@@ -791,6 +1100,26 @@ void SRigVMExecutionStackView::RefreshTreeView(URigVM* InVM, FRigVMExtendedExecu
 		}
 	}
 
+	FilteredRootEntries = RootEntries;
+	for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
+	{
+		Entry->FilteredChildren.Reset();
+	}
+	
+	if (!FilterText.IsEmpty())
+	{
+		const FString FilterTextString = FilterText.ToString();
+		FilteredRootEntries.RemoveAll([FilterTextString](TSharedPtr<FRigStackEntry>& Entry) -> bool
+		{
+			return !Entry->MatchesFilter(FilterTextString);
+		});
+	}
+
+	for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
+	{
+		TreeView->RestoreSparseItemInfos(Entry);
+	}
+	
 	TreeView->RequestTreeRefresh();
 }
 
@@ -850,7 +1179,7 @@ void SRigVMExecutionStackView::HandleFocusOnSelectedGraphNode()
 				}
 
 				const FRigVMByteCode& ByteCode = Host->GetVM()->GetByteCode();
-				UObject* Subject = ByteCode.GetSubjectForInstruction(SelectedItems[0]->InstructionIndex);
+				UObject* Subject = ByteCode.GetSubjectForInstruction(SelectedItems[0]->SubjectIndex);
 				if (URigVMNode* SelectedNode = Cast<URigVMNode>(Subject))
 				{
 					URigVMGraph* GraphToFocus = SelectedNode->GetGraph();
@@ -881,7 +1210,10 @@ void SRigVMExecutionStackView::HandleGoToInstruction()
 	TArray<TSharedPtr<FRigStackEntry>> SelectedItems = TreeView->GetSelectedItems();
 	if (SelectedItems.Num() > 0)
 	{
-		Index = SelectedItems[0]->InstructionIndex;
+		if (SelectedItems[0]->EntryType == ERigStackEntry::Instruction)
+		{
+			Index = SelectedItems[0]->SubjectIndex;
+		}
 	}
 	
 	const FVector2D MouseCursorLocation = FSlateApplication::Get().GetCursorPos();
@@ -908,7 +1240,7 @@ void SRigVMExecutionStackView::HandleGoToInstruction()
 			.Value(Index)
 			.MinDesiredValueWidth(250)
 			.MinValue(0)
-			.MaxValue(Operators.Num() - 1)
+			.MaxValue(RootEntries.Num() - 1)
 			.OnValueChanged_Lambda([&Index](const int32& InIndex)
 			{
 				Index = InIndex;
@@ -923,8 +1255,11 @@ void SRigVMExecutionStackView::HandleGoToInstruction()
 
 	if(OptionsDialog->ShowModal() == 0)
 	{
-		TreeView->SetSelection(Operators[Index]);
-		TreeView->SetScrollOffset(static_cast<float>(FMath::Max(Index-5, 0)));
+		if (const TSharedPtr<FRigStackEntry>* EntryPtr = InstructionToEntry.Find(Index))
+		{
+			TreeView->SetSelection(*EntryPtr);
+			TreeView->SetScrollOffset(static_cast<float>(FMath::Max(Index-5, 0)));
+		}
 	}
 }
 
@@ -955,60 +1290,101 @@ TArray<TSharedPtr<FRigStackEntry>> SRigVMExecutionStackView::GetTargetItems(cons
 	const FRigVMByteCode& ByteCode = Host->GetVM()->GetByteCode();
 	const FRigVMInstructionArray Instructions = ByteCode.GetInstructions();
 
-	TArray<int32> TargetInstructionIndices;
+	TArray<TSharedPtr<FRigStackEntry>> TempTargetItems;
 	const TArray<TSharedPtr<FRigStackEntry>> SelectedItems = TreeView->GetSelectedItems();
 	for(const TSharedPtr<FRigStackEntry>& SelectedItem : SelectedItems)
 	{
-		if(!Instructions.IsValidIndex(SelectedItem->InstructionIndex))
+		if(!Instructions.IsValidIndex(SelectedItem->SubjectIndex))
 		{
 			continue;
 		}
 		
-		const FRigVMInstruction& Instruction = Instructions[SelectedItem->InstructionIndex];
+		const FRigVMInstruction& Instruction = Instructions[SelectedItem->SubjectIndex];
 		switch(SelectedItem->OpCode)
 		{
 			case ERigVMOpCode::JumpAbsolute:
 			{
 				const FRigVMJumpOp& Op = ByteCode.GetOpAt<FRigVMJumpOp>(Instruction);
-				TargetInstructionIndices.AddUnique(Op.InstructionIndex);
+				if(const TSharedPtr<FRigStackEntry>* EntryPtr = InstructionToEntry.Find(Op.InstructionIndex))
+				{
+					TargetItems.Add(*EntryPtr);
+				}
 				break;
 			}
 			case ERigVMOpCode::JumpAbsoluteIf:
 			{
 				const FRigVMJumpIfOp& Op = ByteCode.GetOpAt<FRigVMJumpIfOp>(Instruction);
-				TargetInstructionIndices.AddUnique(Op.InstructionIndex);
+				if(const TSharedPtr<FRigStackEntry>* EntryPtr = InstructionToEntry.Find(Op.InstructionIndex))
+				{
+					TargetItems.Add(*EntryPtr);
+				}
 				break;
 			}
 			case ERigVMOpCode::JumpForward:
 			{
 				const FRigVMJumpOp& Op = ByteCode.GetOpAt<FRigVMJumpOp>(Instruction);
-				TargetInstructionIndices.AddUnique(SelectedItem->InstructionIndex + Op.InstructionIndex);
+				if(const TSharedPtr<FRigStackEntry>* EntryPtr = InstructionToEntry.Find(SelectedItem->SubjectIndex + Op.InstructionIndex))
+				{
+					TargetItems.Add(*EntryPtr);
+				}
 				break;
 			}
 			case ERigVMOpCode::JumpForwardIf:
 			{
 				const FRigVMJumpIfOp& Op = ByteCode.GetOpAt<FRigVMJumpIfOp>(Instruction);
-				TargetInstructionIndices.AddUnique(SelectedItem->InstructionIndex + Op.InstructionIndex);
+				if(const TSharedPtr<FRigStackEntry>* EntryPtr = InstructionToEntry.Find(SelectedItem->SubjectIndex + Op.InstructionIndex))
+				{
+					TargetItems.Add(*EntryPtr);
+				}
 				break;
 			}
 			case ERigVMOpCode::JumpBackward:
 			{
 				const FRigVMJumpOp& Op = ByteCode.GetOpAt<FRigVMJumpOp>(Instruction);
-				TargetInstructionIndices.AddUnique(SelectedItem->InstructionIndex - Op.InstructionIndex);
+				if(const TSharedPtr<FRigStackEntry>* EntryPtr = InstructionToEntry.Find(SelectedItem->SubjectIndex - Op.InstructionIndex))
+				{
+					TargetItems.Add(*EntryPtr);
+				}
 				break;
 			}
 			case ERigVMOpCode::JumpBackwardIf:
 			{
 				const FRigVMJumpIfOp& Op = ByteCode.GetOpAt<FRigVMJumpIfOp>(Instruction);
-				TargetInstructionIndices.AddUnique(SelectedItem->InstructionIndex - Op.InstructionIndex);
+				if(const TSharedPtr<FRigStackEntry>* EntryPtr = InstructionToEntry.Find(SelectedItem->SubjectIndex - Op.InstructionIndex))
+				{
+					TargetItems.Add(*EntryPtr);
+				}
 				break;
 			}
 			case ERigVMOpCode::RunInstructions:
 			{
 				const FRigVMRunInstructionsOp& Op = ByteCode.GetOpAt<FRigVMRunInstructionsOp>(Instruction);
-				for(int32 Index = Op.StartInstruction; Index <= Op.EndInstruction; Index++)
+				for(int32 Index = Op.StartInstruction; Index <= FMath::Max(Op.StartInstruction, Op.EndInstruction); Index++)
 				{
-					TargetInstructionIndices.AddUnique(Index);
+					if(const TSharedPtr<FRigStackEntry>* EntryPtr = InstructionToEntry.Find(Index))
+					{
+						TargetItems.Add(*EntryPtr);
+					}
+				}
+				for (int32 BlockIndex = 0; BlockIndex < Blocks.Num(); BlockIndex++)
+				{
+					if (Blocks[BlockIndex].Get<0>() == Op.StartInstruction && Blocks[BlockIndex].Get<1>() == Op.EndInstruction)
+					{
+						if(const TSharedPtr<FRigStackEntry>* EntryPtr = BlockToEntry.Find(Blocks[BlockIndex]))
+						{
+							TargetItems.Add(*EntryPtr);
+						}
+					}
+				}
+				break;
+			}
+			case ERigVMOpCode::InvokeCallable:
+			{
+				const FRigVMInvokeCallableOp& Op = ByteCode.GetOpAt<FRigVMInvokeCallableOp>(Instruction);
+				check(ByteCode.IsValidCallableIndex(Op.CallableIndex));
+				if(const TSharedPtr<FRigStackEntry>* EntryPtr = CallableToEntry.Find(Op.CallableIndex))
+				{
+					TargetItems.Add(*EntryPtr);
 				}
 				break;
 			}
@@ -1016,20 +1392,6 @@ TArray<TSharedPtr<FRigStackEntry>> SRigVMExecutionStackView::GetTargetItems(cons
 			{
 				break;
 			}
-		}
-	}
-
-	TMap<int32, TSharedPtr<FRigStackEntry>> InstructionToEntry;
-	for(const TSharedPtr<FRigStackEntry>& Entry : Operators)
-	{
-		InstructionToEntry.Add(Entry->InstructionIndex, Entry);
-	}
-
-	for(const int32 TargetInstructionIndex : TargetInstructionIndices)
-	{
-		if(const TSharedPtr<FRigStackEntry>* EntryPtr = InstructionToEntry.Find(TargetInstructionIndex))
-		{
-			TargetItems.Add(*EntryPtr);
 		}
 	}
 
@@ -1053,7 +1415,7 @@ void SRigVMExecutionStackView::UpdateTargetItemHighlighting()
 void SRigVMExecutionStackView::OnVMCompiled(UObject* InCompiledObject, URigVM* InCompiledVM, FRigVMExtendedExecuteContext& InVMContext)
 {
 	BindHostDelegates();
-	RefreshTreeView(InCompiledVM, &InVMContext);
+	RefreshTreeView(InCompiledVM, &InVMContext, true);
 }
 
 void SRigVMExecutionStackView::OnObjectBeingDebuggedChanged(UObject* InObjectBeingDebugged)
@@ -1061,16 +1423,17 @@ void SRigVMExecutionStackView::OnObjectBeingDebuggedChanged(UObject* InObjectBei
 	BindHostDelegates(InObjectBeingDebugged);
 	if (URigVMHost* DebuggedHost = Cast<URigVMHost>(InObjectBeingDebugged))
 	{
-		RefreshTreeView(DebuggedHost->GetVM(), &DebuggedHost->GetRigVMExtendedExecuteContext());
+		RefreshTreeView(DebuggedHost->GetVM(), &DebuggedHost->GetRigVMExtendedExecuteContext(), true);
 	}
 }
 
 void SRigVMExecutionStackView::OnFilterTextChanged(const FText& SearchText)
 {
 	FilterText = SearchText;
+
 	if (URigVMHost* RigVMHost = PreviouslyDebuggedHost.Get())
 	{
-		RefreshTreeView(RigVMHost->GetVM(), &RigVMHost->GetRigVMExtendedExecuteContext());
+		RefreshTreeView(RigVMHost->GetVM(), &RigVMHost->GetRigVMExtendedExecuteContext(), false);
 	}
 }
 
@@ -1106,13 +1469,13 @@ void SRigVMExecutionStackView::HandleModifiedEvent(ERigVMGraphNotifType InNotifT
 			}		
 
 			TArray<TSharedPtr<FRigStackEntry>> SelectedItems;
-			for (TSharedPtr<FRigStackEntry>& Operator : Operators)
+			for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
 			{
 				for (const URigVMNode* Node : SelectedNodes)
 				{
-					if(Operator->Callstack.Contains(Node))
+					if(Entry->Callstack.Contains(Node))
 					{
-						SelectedItems.Add(Operator);
+						SelectedItems.Add(Entry);
 						break;
 					}
 				}
@@ -1140,16 +1503,16 @@ void SRigVMExecutionStackView::HandleHostInitializedEvent(URigVMHost* InHost, co
 	{
 		TGuardValue<bool> SuspendControllerSelection(bSuspendControllerSelection, true);
 
-		RefreshTreeView(InHost->GetVM(), &InHost->GetRigVMExtendedExecuteContext());
+		RefreshTreeView(InHost->GetVM(), &InHost->GetRigVMExtendedExecuteContext(), true);
 		OnSelectionChanged(TSharedPtr<FRigStackEntry>(), ESelectInfo::Direct);
 
-		for (TSharedPtr<FRigStackEntry>& Operator : Operators)
+		for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
 		{
-			for (TSharedPtr<FRigStackEntry>& Child : Operator->Children)
+			for (TSharedPtr<FRigStackEntry>& Child : Entry->Children)
 			{
-				if (Child->EntryType == ERigStackEntry::Warning || Child->EntryType == ERigStackEntry::Error)
+				if (Child->EntryType == ERigStackEntry::Warning || Child->EntryType == ERigStackEntry::Error || Child->EntryType == ERigStackEntry::Info)
 				{
-					TreeView->SetItemExpansion(Operator, true);
+					TreeView->SetItemExpansion(Entry, true);
 					break;
 				}
 			}
@@ -1191,7 +1554,7 @@ void SRigVMExecutionStackView::HandleHostExecutedEvent(URigVMHost* InHost, const
 {
 	auto HandleHostExecutedEventLambda = [this, InHost, InEventName]()
 	{
-		for(const TSharedPtr<FRigStackEntry>& Entry : Operators)
+		for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
 		{
 			Entry->ShowAsFadedOut.Reset();
 			Entry->VisitedCountText.Reset();
@@ -1207,11 +1570,23 @@ void SRigVMExecutionStackView::HandleHostExecutedEvent(URigVMHost* InHost, const
 			{
 				if(URigVM* VM = InHost->GetVM())
 				{
-					for(TSharedPtr<FRigStackEntry>& Entry : Operators)
+					for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
 					{
-						if(Entry->EntryType == ERigStackEntry::Operator)
+						if(Entry->EntryType == ERigStackEntry::Instruction)
 						{
-							const int32 Count = VM->GetInstructionVisitedCount(InHost->GetRigVMExtendedExecuteContext(), Entry->InstructionIndex);
+							const int32 Count = VM->GetInstructionVisitedCount(InHost->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
+							if(Count > 0)
+							{
+								Entry->VisitedCountText = FText::FromString(FString::FromInt(Count));
+							}
+							else
+							{
+								Entry->ShowAsFadedOut = true;
+							}
+						}
+						else if(Entry->EntryType == ERigStackEntry::Callable)
+						{
+							const int32 Count = VM->GetCallableVisitedCount(InHost->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
 							if(Count > 0)
 							{
 								Entry->VisitedCountText = FText::FromString(FString::FromInt(Count));
@@ -1229,11 +1604,24 @@ void SRigVMExecutionStackView::HandleHostExecutedEvent(URigVMHost* InHost, const
 			{
 				if(URigVM* VM = InHost->GetVM())
 				{
-					for(TSharedPtr<FRigStackEntry>& Entry : Operators)
+					for (TSharedPtr<FRigStackEntry>& Entry : AllEntries)
 					{
-						if(Entry->EntryType == ERigStackEntry::Operator)
+						if(Entry->EntryType == ERigStackEntry::Instruction)
 						{
-							const double CurrentMicroSeconds = VM->GetInstructionMicroSeconds(InHost->GetRigVMExtendedExecuteContext(), Entry->InstructionIndex);
+							const double CurrentMicroSeconds = VM->GetInstructionMicroSeconds(InHost->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
+							Entry->MicroSeconds = Blueprint->GetRigGraphDisplaySettings().AggregateAverage(Entry->MicroSecondsFrames, Entry->MicroSeconds, CurrentMicroSeconds);
+							if(Entry->MicroSeconds > 0.0)
+							{
+								Entry->DurationText = FText::FromString(FString::Printf(TEXT("%.02f µs"), (float)Entry->MicroSeconds));
+							}
+							else
+							{
+								Entry->ShowAsFadedOut = true;
+							}
+						}
+						else if(Entry->EntryType == ERigStackEntry::Callable)
+						{
+							const double CurrentMicroSeconds = VM->GetCallableMicroSeconds(InHost->GetRigVMExtendedExecuteContext(), Entry->SubjectIndex);
 							Entry->MicroSeconds = Blueprint->GetRigGraphDisplaySettings().AggregateAverage(Entry->MicroSecondsFrames, Entry->MicroSeconds, CurrentMicroSeconds);
 							if(Entry->MicroSeconds > 0.0)
 							{
@@ -1265,7 +1653,7 @@ void SRigVMExecutionStackView::HandlePreviewHostUpdated(IRigVMEditor* InEditor)
 {
 	if (URigVMHost* RigVMHost = PreviouslyDebuggedHost.Get())
 	{
-		RefreshTreeView(RigVMHost->GetVM(), &RigVMHost->GetRigVMExtendedExecuteContext());
+		RefreshTreeView(RigVMHost->GetVM(), &RigVMHost->GetRigVMExtendedExecuteContext(), true);
 	}
 }
 
@@ -1283,7 +1671,36 @@ void SRigVMExecutionStackView::HandleItemMouseDoubleClick(TSharedPtr<FRigStackEn
 			}
 
 			const FRigVMByteCode& ByteCode = Host->GetVM()->GetByteCode();
-			if (URigVMNode* Subject = Cast<URigVMNode>(ByteCode.GetSubjectForInstruction(InItem->InstructionIndex)))
+			URigVMNode* Subject = Cast<URigVMNode>(ByteCode.GetSubjectForInstruction(InItem->SubjectIndex));
+			if (!Subject)
+			{
+				if (InItem->Callstack.Num() > 0)
+				{
+					Subject = Cast<URigVMNode>(const_cast<UObject*>(InItem->Callstack.Last()));
+				}
+			}
+
+			if (!Subject)
+			{
+				if (InItem->EntryType == ERigStackEntry::Callable)
+				{
+					if (ByteCode.IsValidCallableIndex(InItem->SubjectIndex))
+					{
+						const FRigVMCallableInfo* Callable = ByteCode.GetCallable(InItem->SubjectIndex);
+						check(Callable);
+						const FRigVMGraphFunctionHeader Header = FRigVMGraphFunctionHeader::FindGraphFunctionHeaderFromHash(Callable->Name.ToString());
+						if (Header.IsValid())
+						{
+							if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Header.LibraryPointer.GetNodeSoftPath().TryLoad()))
+							{
+								Subject = LibraryNode->GetEntryNode();
+							}
+						}
+					}
+				}
+			}
+			
+			if (Subject)
 			{
 				URigVMGraph* GraphToFocus = Subject->GetGraph();
 				if (GraphToFocus && GraphToFocus->GetTypedOuter<URigVMAggregateNode>())

@@ -103,13 +103,10 @@ ERigVMExecuteResult FRigVMLazyBranch::ExecuteIfRequired(FRigVMExtendedExecuteCon
 {
 	check(VM);
 
-	const uint32 Hash = GetTypeHash(Context.GetNumExecutions());
-	uint32& StoredHash = Context.LazyBranchExecuteState[BranchInfo.Index].SliceHashToNumInstruction.FindOrAdd(InSliceHash, UINT32_MAX);
-	if(Hash != StoredHash)
+	FRigVMInstructionSetExecuteState& ExecuteState = Context.LazyBranchExecuteState[BranchInfo.Index];
+	if(ExecuteState.RequiresExecute(InSliceHash, Context.GetHashForLazyBranch()))
 	{
-		const ERigVMExecuteResult Result = Execute(Context);
-		StoredHash = Hash;
-		return Result;
+		return Execute(Context);
 	}
 	
 	return ERigVMExecuteResult::Succeeded;

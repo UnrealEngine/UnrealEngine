@@ -96,13 +96,14 @@ public:
 protected:
 
 	template<typename ExecuteContextType = FRigVMExecuteContext>
-	ExecuteContextType& UpdateContext(FRigVMExtendedExecuteContext& Context, int32 InNumberInstructions, const FName& InEntryName)
+	ExecuteContextType& UpdateContext(FRigVMExtendedExecuteContext& Context, int32 InNumberInstructions, int32 InNumberCallables, const FName& InEntryName)
 	{
 		UpdateExternalVariables(Context);
 	
 		Context.ResetExecutionState();
 		Context.SetVM(this);
-		Context.SliceOffsets.AddZeroed(InNumberInstructions);
+		Context.SliceOffsetsPerInstruction.SetNumZeroed(InNumberInstructions);
+		Context.SliceOffsetsPerCallable.SetNumZeroed(InNumberCallables);
 		Context.GetPublicData<ExecuteContextType>().EventName = InEntryName;
 		return Context.GetPublicData<ExecuteContextType>();
 	}
@@ -137,9 +138,9 @@ protected:
 		Context.EndLoopSlice();
 	}
 
-	void BeginCallableSlice(FRigVMExtendedExecuteContext& Context)
+	void BeginCallableSlice(FRigVMExtendedExecuteContext& Context, int32 InCallableIndex)
 	{
-		Context.BeginCallableSlice();
+		Context.BeginCallableSlice(InCallableIndex);
 	}
 
 	void EndCallableSlice(FRigVMExtendedExecuteContext& Context)

@@ -488,14 +488,14 @@ void URigVM::RefreshArgumentNameCaches()
 		if (Instruction.OpCode == ERigVMOpCode::Execute)
 		{
 			const FRigVMExecuteOp& Op = ByteCodeStorage.GetOpAt<FRigVMExecuteOp>(Instruction);
-			if (Functions.IsValidIndex(Op.FunctionIndex))
+			if (Functions.IsValidIndex(Op.CallableIndex))
 			{
-				if (!Functions[Op.FunctionIndex])
+				if (!Functions[Op.CallableIndex])
 				{
 					continue;
 				}
 				
-				if (const FRigVMDispatchFactory* Factory = Functions[Op.FunctionIndex]->Factory)
+				if (const FRigVMDispatchFactory* Factory = Functions[Op.CallableIndex]->Factory)
 				{
 					if(Factories.IsEmpty())
 					{
@@ -506,7 +506,7 @@ void URigVM::RefreshArgumentNameCaches()
 					{
 						Factories[Factory->GetFactoryIndex()] = Factory;
 						
-						FRigVMOperandArray Operands = ByteCodeStorage.GetOperandsForExecuteOp(Instruction);
+						FRigVMOperandArray Operands = ByteCodeStorage.GetOperandsForCallableOp(Instruction);
 						if(LocalizedRegistry.IsValid())
 						{
 							(void)Factory->UpdateArgumentNameCache_NoLock(Operands.Num(), LocalizedRegistry->GetHandle_NoLock());
@@ -650,11 +650,28 @@ bool URigVM::ValidateBytecode()
 			case ERigVMOpCode::Execute:
 			{
 				const FRigVMExecuteOp& Op = ByteCodeStorage.GetOpAt<FRigVMExecuteOp>(ByteCodeInstruction);
-				if (!Functions.IsValidIndex(Op.FunctionIndex))
+				if (!Functions.IsValidIndex(Op.CallableIndex))
 				{
 					return false;
 				}
-				FRigVMOperandArray Operands = ByteCodeStorage.GetOperandsForExecuteOp(ByteCodeInstruction);
+				FRigVMOperandArray Operands = ByteCodeStorage.GetOperandsForCallableOp(ByteCodeInstruction);
+				for (const FRigVMOperand& Arg : Operands)
+				{
+					if (!CheckOperandValidity(Arg))
+					{
+						return false;
+					}
+				}
+				break;
+			}
+			case ERigVMOpCode::InvokeCallable:
+			{
+				const FRigVMInvokeCallableOp& Op = ByteCodeStorage.GetOpAt<FRigVMInvokeCallableOp>(ByteCodeInstruction);
+				if (!ByteCodeStorage.IsValidCallableIndex(Op.CallableIndex))
+				{
+					return false;
+				}
+				FRigVMOperandArray Operands = ByteCodeStorage.GetOperandsForCallableOp(ByteCodeInstruction);
 				for (const FRigVMOperand& Arg : Operands)
 				{
 					if (!CheckOperandValidity(Arg))
@@ -819,13 +836,27 @@ int32 URigVM::AddRigVMFunction(UScriptStruct* InRigVMStruct, const FName& InMeth
 
 int32 URigVM::AddRigVMFunction(const FString& InFunctionName)
 {
-	const FName FunctionName = *InFunctionName;
-	const int32 FunctionIndex = GetFunctionNames().Find(FunctionName);
+	const FName FunctionFName = *InFunctionName;
+	const int32 FunctionIndex = GetFunctionNames().Find(FunctionFName);
 	if (FunctionIndex != INDEX_NONE)
 	{
 		return FunctionIndex;
 	}
+	return AddRigVMFunctionImpl(FunctionFName, InFunctionName);
+}
 
+int32 URigVM::AddRigVMFunction(const FName& InFunctionFName)
+{
+	const int32 FunctionIndex = GetFunctionNames().Find(InFunctionFName);
+	if (FunctionIndex != INDEX_NONE)
+	{
+		return FunctionIndex;
+	}
+	return AddRigVMFunctionImpl(InFunctionFName, InFunctionFName.ToString());
+}
+
+int32 URigVM::AddRigVMFunctionImpl(const FName& InFunctionFName, const FString& InFunctionName)
+{
 	const FRigVMFunction* Function = nullptr;
 	if(LocalizedRegistry.IsValid())
 	{
@@ -840,7 +871,7 @@ int32 URigVM::AddRigVMFunction(const FString& InFunctionName)
 		return INDEX_NONE;
 	}
 
-	GetFunctionNames().Add(FunctionName);
+	GetFunctionNames().Add(InFunctionFName);
 	GetFactories().Add(Function->Factory);
 	return GetFunctions().Add(Function);
 }
@@ -1342,18 +1373,28 @@ void URigVM::InstructionOpEval(
 	const FRigVMByteCode& ByteCode = GetByteCode();
 	const TArray<const FRigVMFunction*>& Functions = GetFunctions();
 
-	const ERigVMOpCode OpCode = Instructions[InstructionIndex].OpCode;
+	const FRigVMInstruction& Instruction = Instructions[InstructionIndex]; 
+	const ERigVMOpCode OpCode = Instruction.OpCode;
 
 	if (OpCode == ERigVMOpCode::Execute)
 	{
-		const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instructions[InstructionIndex]);
-		FRigVMOperandArray Operands = ByteCode.GetOperandsForExecuteOp(Instructions[InstructionIndex]);
-		const FRigVMFunction* Function = Functions[Op.FunctionIndex];
+		const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instruction);
+		FRigVMOperandArray Operands = ByteCode.GetOperandsForCallableOp(Instruction);
+		const FRigVMFunction* Function = Functions[Op.CallableIndex];
 		if(Function == nullptr)
 		{
 			return;
 		}
 
+		if (Function->Factory)
+		{
+			checkf(Function->Arguments.Num() <= Operands.Num(), TEXT("%s: invalid number of operands (%d) for dispatch '%s' - expected at least (%d)."), *GetPathName(), Operands.Num(), *Function->GetName(), Function->Arguments.Num());
+		}
+		else
+		{
+			checkf(Function->Arguments.Num() == Operands.Num(), TEXT("%s: invalid number of operands (%d) for function '%s' - expected (%d)."), *GetPathName(), Operands.Num(), *Function->GetName(), Function->Arguments.Num());
+		}
+		
 		for (int32 ArgIndex = 0; ArgIndex < Operands.Num(); ArgIndex++)
 		{
 			InOpFunc(
@@ -1362,6 +1403,30 @@ void URigVM::InstructionOpEval(
 				InstructionIndex,
 				InHandleBaseIndex++,
 				{ InstructionIndex, ArgIndex, Function->GetArgumentNameForOperandIndex(ArgIndex, Operands.Num(), RegistryHandle) },
+				Operands[ArgIndex]);
+		}
+	}
+	else if (OpCode == ERigVMOpCode::InvokeCallable)
+	{
+		const FRigVMInvokeCallableOp& Op = ByteCode.GetOpAt<FRigVMInvokeCallableOp>(Instruction);
+		FRigVMOperandArray Operands = ByteCode.GetOperandsForCallableOp(Instruction);
+		const FRigVMCallableInfo* Callable = ByteCode.GetCallable(Op.CallableIndex);
+		if(Callable == nullptr)
+		{
+			return;
+		}
+
+		checkf(Callable->Arguments.Num() == Operands.Num(), TEXT("%s: invalid number of operands (%d) for callable '%s' - expected (%d)."), *GetPathName(), Operands.Num(), *Callable->Name.ToString(), Callable->Arguments.Num());
+		
+		int32 TotalArgIndex = 0;
+		for (int32 ArgIndex = 0; ArgIndex < Operands.Num(); ArgIndex++, TotalArgIndex++)
+		{
+			InOpFunc(
+				Context,
+				RegistryHandle,
+				InstructionIndex,
+				InHandleBaseIndex++,
+				{ InstructionIndex, TotalArgIndex, Callable->Arguments[ArgIndex].Name },
 				Operands[ArgIndex]);
 		}
 	}
@@ -1375,13 +1440,13 @@ void URigVM::InstructionOpEval(
 		case ERigVMOpCode::Increment:
 		case ERigVMOpCode::Decrement:
 		{
-			const FRigVMUnaryOp& Op = ByteCode.GetOpAt<FRigVMUnaryOp>(Instructions[InstructionIndex]);
+			const FRigVMUnaryOp& Op = ByteCode.GetOpAt<FRigVMUnaryOp>(Instruction);
 			InOpFunc(Context, RegistryHandle, InstructionIndex, InHandleBaseIndex, {}, Op.Arg);
 			break;
 		}
 		case ERigVMOpCode::Copy:
 		{
-			const FRigVMCopyOp& Op = ByteCode.GetOpAt<FRigVMCopyOp>(Instructions[InstructionIndex]);
+			const FRigVMCopyOp& Op = ByteCode.GetOpAt<FRigVMCopyOp>(Instruction);
 			InOpFunc(Context, RegistryHandle, InstructionIndex, InHandleBaseIndex + 0, {}, Op.Source);
 			InOpFunc(Context, RegistryHandle, InstructionIndex, InHandleBaseIndex + 1, {}, Op.Target);
 			break;
@@ -1389,7 +1454,7 @@ void URigVM::InstructionOpEval(
 		case ERigVMOpCode::Equals:
 		case ERigVMOpCode::NotEquals:
 		{
-			const FRigVMComparisonOp& Op = ByteCode.GetOpAt<FRigVMComparisonOp>(Instructions[InstructionIndex]);
+			const FRigVMComparisonOp& Op = ByteCode.GetOpAt<FRigVMComparisonOp>(Instruction);
 			FRigVMOperand Arg = Op.A;
 			InOpFunc(Context, RegistryHandle, InstructionIndex, InHandleBaseIndex + 0, {}, Arg);
 			Arg = Op.B;
@@ -1408,14 +1473,14 @@ void URigVM::InstructionOpEval(
 		case ERigVMOpCode::JumpForwardIf:
 		case ERigVMOpCode::JumpBackwardIf:
 		{
-			const FRigVMJumpIfOp& Op = ByteCode.GetOpAt<FRigVMJumpIfOp>(Instructions[InstructionIndex]);
+			const FRigVMJumpIfOp& Op = ByteCode.GetOpAt<FRigVMJumpIfOp>(Instruction);
 			const FRigVMOperand& Arg = Op.Arg;
 			InOpFunc(Context, RegistryHandle, InstructionIndex, InHandleBaseIndex, {}, Arg);
 			break;
 		}
 		case ERigVMOpCode::ChangeType:
 		{
-			const FRigVMChangeTypeOp& Op = ByteCode.GetOpAt<FRigVMChangeTypeOp>(Instructions[InstructionIndex]);
+			const FRigVMChangeTypeOp& Op = ByteCode.GetOpAt<FRigVMChangeTypeOp>(Instruction);
 			const FRigVMOperand& Arg = Op.Arg;
 			InOpFunc(Context, RegistryHandle, InstructionIndex, InHandleBaseIndex, {}, Arg);
 			break;
@@ -1426,7 +1491,7 @@ void URigVM::InstructionOpEval(
 		}
 		case ERigVMOpCode::BeginBlock:
 		{
-			const FRigVMBinaryOp& Op = ByteCode.GetOpAt<FRigVMBinaryOp>(Instructions[InstructionIndex]);
+			const FRigVMBinaryOp& Op = ByteCode.GetOpAt<FRigVMBinaryOp>(Instruction);
 			InOpFunc(Context, RegistryHandle, InstructionIndex, InHandleBaseIndex + 0, {}, Op.ArgA);
 			InOpFunc(Context, RegistryHandle, InstructionIndex, InHandleBaseIndex + 1, {}, Op.ArgB);
 			break;
@@ -1441,21 +1506,21 @@ void URigVM::InstructionOpEval(
 		}
 		case ERigVMOpCode::JumpToBranch:
 		{
-			const FRigVMJumpToBranchOp& Op = ByteCode.GetOpAt<FRigVMJumpToBranchOp>(Instructions[InstructionIndex]);
+			const FRigVMJumpToBranchOp& Op = ByteCode.GetOpAt<FRigVMJumpToBranchOp>(Instruction);
 			const FRigVMOperand& Arg = Op.Arg;
 			InOpFunc(Context, RegistryHandle, InstructionIndex, InHandleBaseIndex, {}, Arg);
 			break;
 		}
 		case ERigVMOpCode::RunInstructions:
 		{
-			const FRigVMRunInstructionsOp& Op = ByteCode.GetOpAt<FRigVMRunInstructionsOp>(Instructions[InstructionIndex]);
+			const FRigVMRunInstructionsOp& Op = ByteCode.GetOpAt<FRigVMRunInstructionsOp>(Instruction);
 			const FRigVMOperand& Arg = Op.Arg;
 			InOpFunc(Context, RegistryHandle, InstructionIndex, InHandleBaseIndex, {}, Arg);
 			break;
 		}
 		case ERigVMOpCode::SetupTraits:
 		{
-			const FRigVMSetupTraitsOp& Op = ByteCode.GetOpAt<FRigVMSetupTraitsOp>(Instructions[InstructionIndex]);
+			const FRigVMSetupTraitsOp& Op = ByteCode.GetOpAt<FRigVMSetupTraitsOp>(Instruction);
 			const FRigVMOperand& Arg = Op.Arg;
 			InOpFunc(Context, RegistryHandle, InstructionIndex, InHandleBaseIndex, {}, Arg);
 			break;
@@ -1699,10 +1764,10 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 		{
 			if (RigVMInstructionVisitInfo->GetFirstEntryEventInEventQueue() == NAME_None || RigVMInstructionVisitInfo->GetFirstEntryEventInEventQueue() == InEntryName)
 			{
-				RigVMInstructionVisitInfo->SetupInstructionTracking(Instructions.Num());
+				RigVMInstructionVisitInfo->SetupInstructionTracking(Instructions.Num(), ByteCode.NumCallables());
 				if (FRigVMProfilingInfo* RigVMProfilingInfo = Context.GetRigVMProfilingInfo())
 				{
-					RigVMProfilingInfo->SetupInstructionTracking(Instructions.Num(), true);
+					RigVMProfilingInfo->SetupInstructionTracking(Instructions.Num(), ByteCode.NumCallables(), true);
 				}
 			}
 		}
@@ -1713,7 +1778,8 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 	{
 		Context.ResetExecutionState();
 		Context.SetVM(this);
-		Context.SliceOffsets.AddZeroed(Instructions.Num());
+		Context.SliceOffsetsPerInstruction.AddZeroed(Instructions.Num());
+		Context.SliceOffsetsPerCallable.AddZeroed(ByteCode.NumCallables());
 	}
 
 	ensure(Context.GetVM() == this);
@@ -1742,9 +1808,22 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 	}
 	else
 	{
+		int32 FirstInstructionIndex = 0;
+		if (bIsRootEntry)
+		{
+			// move the instruction index to the first instruction not owned by callable
+			for (int32 CallableIndex = 0; CallableIndex < ByteCode.NumCallables(); ++CallableIndex)
+			{
+				const FRigVMCallableInfo* Callable = ByteCode.GetCallable(CallableIndex);
+				check(Callable);
+				FirstInstructionIndex = FMath::Max(FirstInstructionIndex, Callable->LastInstruction + 1);
+			}
+			ContextPublicData.InstructionIndex = FirstInstructionIndex;
+		}
+		
 		for(int32 EntryIndex = 0; EntryIndex < ByteCode.NumEntries(); EntryIndex++)
 		{
-			if(ByteCode.GetEntry(EntryIndex).InstructionIndex == 0)
+			if(ByteCode.GetEntry(EntryIndex).InstructionIndex == FirstInstructionIndex)
 			{
 				EntryIndexToPush = EntryIndex;
 				break;
@@ -1866,6 +1945,41 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 	return Context.CurrentExecuteResult;
 }
 
+struct FRigVMCallstackGuard
+{
+public:
+	FRigVMCallstackGuard(FRigVMExtendedExecuteContext& InContext, const FRigVMByteCode& ByteCode, int32 InCallableIndex)
+		: Context(InContext)
+		, PreviousHash(InContext.CallstackHash)
+		, bIsValid(false)
+	{
+		const int32 InstructionIndex = Context.GetInstructionIndex();
+		bIsValid = InstructionIndex != INDEX_NONE && ByteCode.IsValidCallableIndex(InCallableIndex);
+		if (bIsValid)
+		{
+			const FRigVMCallableInfo* Callable = ByteCode.GetCallable(InCallableIndex);
+			Context.Callstack.Emplace(InstructionIndex, Callable);
+			Context.CallstackHash = HashCombine(InstructionIndex, InCallableIndex, Context.CallstackHash);
+			Context.BeginCallableSlice(Callable->Index);
+		}
+	}
+
+	~FRigVMCallstackGuard()
+	{
+		if (bIsValid)
+		{
+			Context.EndCallableSlice();
+			Context.CallstackHash = PreviousHash;
+			Context.Callstack.Pop();
+		}
+	}
+		
+private:
+	FRigVMExtendedExecuteContext& Context;
+	uint32 PreviousHash;
+	bool bIsValid;
+};
+
 ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Context, int32 InFirstInstruction, int32 InLastInstruction)
 {
 	FRigVMExecuteContext& ContextPublicData = Context.GetPublicData<>();
@@ -1879,8 +1993,12 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 	
 	// make we are already executing this VM
 	check(!Context.CurrentVMMemory.IsEmpty());
+	
+
+	FRigVMByteCode& ByteCode = GetByteCode();
 
 	TGuardValue<int32> InstructionIndexGuard(ContextPublicData.InstructionIndex, InFirstInstruction);
+	
 #if WITH_EDITOR
 	FInstructionBracketGuard InstructionBracket(Context, InFirstInstruction, InLastInstruction);
 	if(!InstructionBracket.ErrorMessage.IsEmpty())
@@ -1890,7 +2008,6 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 	}
 #endif
 	
-	FRigVMByteCode& ByteCode = GetByteCode();
 	TArray<const FRigVMFunction*>& Functions = GetFunctions();
 	TArray<const FRigVMDispatchFactory*>& Factories = GetFactories();
 
@@ -1949,7 +2066,7 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 			if (Instruction.OpCode == ERigVMOpCode::Execute)
 			{
 				const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instruction);
-				FRigVMOperandArray Operands = ByteCode.GetOperandsForExecuteOp(Instructions[ContextPublicData.InstructionIndex]);
+				FRigVMOperandArray Operands = ByteCode.GetOperandsForCallableOp(Instructions[ContextPublicData.InstructionIndex]);
 
 				TArray<FString> Labels;
 				for (const FRigVMOperand& Operand : Operands)
@@ -1998,21 +2115,99 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 					Predicates = FRigVMPredicateBranchArray(&ByteCode.PredicateBranches[Op.FirstPredicateIndex], Op.PredicateCount);
 				}
 #if WITH_EDITOR
-				ContextPublicData.FunctionName = FunctionNames[Op.FunctionIndex];
+				ContextPublicData.FunctionName = FunctionNames[Op.CallableIndex];
 #endif
-				Context.Factory = Factories[Op.FunctionIndex];
-				(*Functions[Op.FunctionIndex]->FunctionPtr)(Context, Handles, Predicates);
+				Context.Factory = Factories[Op.CallableIndex];
+				(*Functions[Op.CallableIndex]->FunctionPtr)(Context, Handles, Predicates);
 
 #if WITH_EDITOR
 				if(GetDebugMemory(Context) && GetDebugMemory(Context)->Num() > 0)
 				{
-					const FRigVMOperandArray Operands = ByteCode.GetOperandsForExecuteOp(Instruction);
+					const FRigVMOperandArray Operands = ByteCode.GetOperandsForCallableOp(Instruction);
 					for(int32 OperandIndex = 0, HandleIndex = 0; OperandIndex < Operands.Num() && HandleIndex < Handles.Num(); HandleIndex++)
 					{
 						CopyOperandForDebuggingIfNeeded(Context, Operands[OperandIndex++], Handles[HandleIndex]);
 					}
 				}
 #endif
+
+				ContextPublicData.InstructionIndex++;
+				break;
+			}
+			case ERigVMOpCode::InvokeCallable:
+			{
+				const FRigVMInvokeCallableOp& Op = ByteCode.GetOpAt<FRigVMInvokeCallableOp>(Instruction);
+				const FRigVMCallableInfo* Callable = ByteCode.GetCallable(Op.CallableIndex);
+				check(Callable);
+
+				// it's possible to have empty callables, so just step over this 
+				if (Callable->GetNumInstructions() == 0)
+				{
+					ContextPublicData.InstructionIndex++;
+					break;
+				}
+					
+				const int32 OperandCount = FirstHandleForInstruction[ContextPublicData.InstructionIndex + 1] - FirstHandleForInstruction[ContextPublicData.InstructionIndex];
+				const int32 ArgumentCount = Callable->Arguments.Num();
+				check(ArgumentCount == OperandCount);
+
+				if(OperandCount > 0)
+				{
+					// generate patches handles for the call site memory
+					HandlesMemory.SetNumUninitialized(ArgumentCount, EAllowShrinking::No);
+					TArrayView<FRigVMMemoryHandle> Handles = TArrayView<FRigVMMemoryHandle>(HandlesMemory.GetData(), ArgumentCount);
+					GeneratePatchedHandles(Handles, Context.ExternalVariableRuntimeData, VMMemoryPtrs, PreCachedMemoryHandles, PreCachedMemoryHandlesMemoryType, FirstHandleForInstruction[ContextPublicData.InstructionIndex], ArgumentCount);
+
+					// bend the content of the callable's interface operand memory to point to this callsite
+					for (int32 ArgumentIndex = 0; ArgumentIndex < ArgumentCount; ArgumentIndex++)
+					{
+						const FRigVMOperand& ForwardedOperand = Callable->Arguments[ArgumentIndex].ForwardedOperand;
+#if WITH_EDITOR
+						check(ForwardedOperand.IsValid() && ForwardedOperand.GetMemoryType() == ERigVMMemoryType::Work);
+#endif
+						FRigVMMemoryStorageStruct* PropertyBag = GetMemoryByType(Context, ForwardedOperand.GetMemoryType());
+#if WITH_EDITOR
+						const FProperty* ArgumentProperty = PropertyBag->GetProperty(ForwardedOperand.GetRegisterIndex());
+						check(ArgumentProperty);
+						check(CastFieldChecked<FStructProperty>(ArgumentProperty)->Struct == FRigVMForwardedMemoryHandle::StaticStruct());
+#endif
+						FRigVMForwardedMemoryHandle* ForwardHandle = PropertyBag->GetData<FRigVMForwardedMemoryHandle>(ForwardedOperand.GetRegisterIndex());
+						ForwardHandle->Memory = Handles[ArgumentIndex].GetData_Internal(true, INDEX_NONE);
+						ForwardHandle->Property = Handles[ArgumentIndex].GetResolvedProperty();
+#if WITH_EDITOR
+						const FRigVMOperand& InterfaceOperand = Callable->Arguments[ArgumentIndex].InterfaceOperand;
+						check(InterfaceOperand.IsValid() && InterfaceOperand.GetMemoryType() == ERigVMMemoryType::Work);
+						const FProperty* InterfaceProperty = PropertyBag->GetProperty(InterfaceOperand.GetRegisterIndex());
+						check(InterfaceProperty);
+						check(InterfaceProperty->SameType(ForwardHandle->Property));
+#endif
+					}
+				}
+
+				// invoke the range of the callable
+				const FRigVMCallstackGuard CallstackGuard(Context, ByteCode, Callable->Index);
+#if WITH_EDITOR
+				if (RigVMInstructionVisitInfo != nullptr)
+				{
+					RigVMInstructionVisitInfo->SetCallableVisitedDuringLastRun(Callable->Index);
+					RigVMInstructionVisitInfo->AddCallableIndexToVisitOrder(Callable->Index);
+				}
+#endif
+				const ERigVMExecuteResult CallableResult = ExecuteInstructions(Context, Callable->FirstInstruction, Callable->LastInstruction);
+
+				// reset the forwarded handles
+				for (int32 ArgumentIndex = 0; ArgumentIndex < ArgumentCount; ArgumentIndex++)
+				{
+					const FRigVMOperand& ForwardedOperand = Callable->Arguments[ArgumentIndex].ForwardedOperand;
+					FRigVMMemoryStorageStruct* PropertyBag = GetMemoryByType(Context, ForwardedOperand.GetMemoryType());
+					FRigVMForwardedMemoryHandle* ForwardHandle = PropertyBag->GetData<FRigVMForwardedMemoryHandle>(ForwardedOperand.GetRegisterIndex());
+					ForwardHandle->Reset();
+				}
+					
+				if (CallableResult != ERigVMExecuteResult::Succeeded)
+				{
+					return CallableResult;
+				}
 
 				ContextPublicData.InstructionIndex++;
 				break;
@@ -2129,19 +2324,19 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 			case ERigVMOpCode::JumpAbsolute:
 			{
 				const FRigVMJumpOp& Op = ByteCode.GetOpAt<FRigVMJumpOp>(Instruction);
-				ContextPublicData.InstructionIndex = Op.InstructionIndex;
+				ContextPublicData.InstructionIndex = FRigVMJumpOp::GetTargetInstruction(Instruction.OpCode, ContextPublicData.InstructionIndex, Op.InstructionIndex);
 				break;
 			}
 			case ERigVMOpCode::JumpForward:
 			{
 				const FRigVMJumpOp& Op = ByteCode.GetOpAt<FRigVMJumpOp>(Instruction);
-				ContextPublicData.InstructionIndex += Op.InstructionIndex;
+				ContextPublicData.InstructionIndex = FRigVMJumpOp::GetTargetInstruction(Instruction.OpCode, ContextPublicData.InstructionIndex, Op.InstructionIndex);
 				break;
 			}
 			case ERigVMOpCode::JumpBackward:
 			{
 				const FRigVMJumpOp& Op = ByteCode.GetOpAt<FRigVMJumpOp>(Instruction);
-				ContextPublicData.InstructionIndex -= Op.InstructionIndex;
+				ContextPublicData.InstructionIndex = FRigVMJumpOp::GetTargetInstruction(Instruction.OpCode, ContextPublicData.InstructionIndex, Op.InstructionIndex);
 				break;
 			}
 			case ERigVMOpCode::JumpAbsoluteIf:
@@ -2154,7 +2349,7 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 				const bool Condition = *(bool*)Handle.GetInputData();
 				if (Condition == Op.Condition)
 				{
-					ContextPublicData.InstructionIndex = Op.InstructionIndex;
+					ContextPublicData.InstructionIndex = FRigVMJumpOp::GetTargetInstruction(Instruction.OpCode, ContextPublicData.InstructionIndex, Op.InstructionIndex);
 				}
 				else
 				{
@@ -2172,7 +2367,7 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 				const bool Condition = *(bool*)Handle.GetInputData();
 				if (Condition == Op.Condition)
 				{
-					ContextPublicData.InstructionIndex += Op.InstructionIndex;
+					ContextPublicData.InstructionIndex = FRigVMJumpOp::GetTargetInstruction(Instruction.OpCode, ContextPublicData.InstructionIndex, Op.InstructionIndex);
 				}
 				else
 				{
@@ -2190,7 +2385,7 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 				const bool Condition = *(bool*)Handle.GetInputData();
 				if (Condition == Op.Condition)
 				{
-					ContextPublicData.InstructionIndex -= Op.InstructionIndex;
+					ContextPublicData.InstructionIndex = FRigVMJumpOp::GetTargetInstruction(Instruction.OpCode, ContextPublicData.InstructionIndex, Op.InstructionIndex);
 				}
 				else
 				{
@@ -2329,20 +2524,15 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 				const int32 FirstHandleIndex = FirstHandleForInstruction[ContextPublicData.InstructionIndex];
 				FRigVMMemoryHandle Handle = GeneratePatchedHandle(Context.ExternalVariableRuntimeData, VMMemoryPtrs, PreCachedMemoryHandlesMemoryType[FirstHandleIndex], PreCachedMemoryHandles[FirstHandleIndex]);
 
-				FRigVMInstructionSetExecuteState& ExecutionState = *(FRigVMInstructionSetExecuteState*)Handle.GetPrivateData(INDEX_NONE);
+				FRigVMInstructionSetExecuteState& ExecuteState = *(FRigVMInstructionSetExecuteState*)Handle.GetPrivateData(INDEX_NONE);
 
 				if((Op.StartInstruction != INDEX_NONE) &&
 					(Op.EndInstruction != INDEX_NONE) &&
 					(Op.EndInstruction >= Op.StartInstruction))
 				{
-					const uint32 SliceHash = Context.GetSliceHash();
-					uint32& StoredHash = ExecutionState.SliceHashToNumInstruction.FindOrAdd(SliceHash, UINT32_MAX);
-						
-					const uint32 Hash = GetTypeHash(ContextPublicData.GetNumExecutions());
-					if(StoredHash != Hash)
+					if (ExecuteState.RequiresExecute(Context.GetSliceHash(), Context.GetHashForLazyBranch()))
 					{
 						ExecuteInstructions(Context, Op.StartInstruction, Op.EndInstruction);
-						StoredHash = Hash;
 					}
 				}
 
@@ -2422,6 +2612,22 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 				else
 				{
 					RigVMProfilingInfo->AddInstructionCyclesDuringLastRun(CurrentInstructionIndex, Cycles);
+				}
+
+				if (Instruction.OpCode == ERigVMOpCode::InvokeCallable)
+				{
+					const FRigVMInvokeCallableOp& Op = ByteCode.GetOpAt<FRigVMInvokeCallableOp>(Instruction);
+					const FRigVMCallableInfo* Callable = ByteCode.GetCallable(Op.CallableIndex);
+					check(Callable);
+
+					if (RigVMProfilingInfo->GetCallableCyclesDuringLastRun(Callable->Index) == UINT64_MAX)
+					{
+						RigVMProfilingInfo->SetCallableCyclesDuringLastRun(Callable->Index, Cycles);
+					}
+					else
+					{
+						RigVMProfilingInfo->AddCallableCyclesDuringLastRun(Callable->Index, Cycles);
+					}
 				}
 
 				RigVMProfilingInfo->SetStartCycles(EndCycles);
@@ -2965,8 +3171,8 @@ TArray<FString> URigVM::DumpByteCodeAsTextArray(FRigVMExtendedExecuteContext& Co
 			case ERigVMOpCode::Execute:
 			{
 				const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instructions[InstructionIndex]);
-				FString FunctionName = FunctionNames[Op.FunctionIndex].ToString();
-				FRigVMOperandArray Operands = ByteCode.GetOperandsForExecuteOp(Instructions[InstructionIndex]);
+				FString FunctionName = FunctionNames[Op.CallableIndex].ToString();
+				FRigVMOperandArray Operands = ByteCode.GetOperandsForCallableOp(Instructions[InstructionIndex]);
 
 				TArray<FString> Labels;
 				for (const FRigVMOperand& Operand : Operands)
@@ -2975,6 +3181,23 @@ TArray<FString> URigVM::DumpByteCodeAsTextArray(FRigVMExtendedExecuteContext& Co
 				}
 
 				ResultLine = FString::Printf(TEXT("%s(%s)"), *FunctionName, *RigVMStringUtils::JoinStrings(Labels, TEXT(",")));
+				break;
+			}
+			case ERigVMOpCode::InvokeCallable:
+			{
+				const FRigVMInvokeCallableOp& Op = ByteCode.GetOpAt<FRigVMInvokeCallableOp>(Instructions[InstructionIndex]);
+				const FRigVMCallableInfo* CallableInfo = ByteCode.GetCallable(Op.CallableIndex);
+				check(CallableInfo);
+				const FString CallableName = CallableInfo->Name.ToString();
+				FRigVMOperandArray Operands = ByteCode.GetOperandsForCallableOp(Instructions[InstructionIndex]);
+
+				TArray<FString> Labels;
+				for (const FRigVMOperand& Operand : Operands)
+				{
+					Labels.Add(GetOperandLabel(Context, Operand, OperandFormatFunction));
+				}
+
+				ResultLine = FString::Printf(TEXT("%s(%s)"), *CallableName, *RigVMStringUtils::JoinStrings(Labels, TEXT(",")));
 				break;
 			}
 			case ERigVMOpCode::Zero:
@@ -3433,7 +3656,19 @@ void URigVM::RefreshExternalPropertyPaths()
 	{
 		ExternalPropertyPaths[PropertyPathIndex] = FRigVMPropertyPath();
 
-		const int32 PropertyIndex = ExternalPropertyPathDescriptions[PropertyPathIndex].PropertyIndex;
+		int32 PropertyIndex = ExternalPropertyPathDescriptions[PropertyPathIndex].PropertyIndex;
+		if(ExternalVariables.IsValidIndex(PropertyIndex))
+		{
+			// it's possible for the external variables in a different order
+			const FString& ExpectedHeadCPPType = ExternalPropertyPathDescriptions[PropertyPathIndex].HeadCPPType;
+			if (ExternalVariables[PropertyIndex].GetExtendedCPPType() != ExpectedHeadCPPType)
+			{
+				PropertyIndex = ExternalVariables.IndexOfByPredicate([ExpectedHeadCPPType](const FRigVMExternalVariableDef& ExternalVariableDef) -> bool
+				{
+					return ExternalVariableDef.GetExtendedCPPType() == ExpectedHeadCPPType;	
+				});
+			}
+		}
 		if(ExternalVariables.IsValidIndex(PropertyIndex))
 		{
 			check(ExternalVariables[PropertyIndex].GetProperty());
@@ -3441,6 +3676,12 @@ void URigVM::RefreshExternalPropertyPaths()
 			ExternalPropertyPaths[PropertyPathIndex] = FRigVMPropertyPath(
 				ExternalVariables[PropertyIndex].GetProperty(),
 				ExternalPropertyPathDescriptions[PropertyPathIndex].SegmentPath);
+#if WITH_EDITOR
+			if (!ExternalPropertyPaths[PropertyPathIndex].IsValid())
+			{
+				UE_LOG(LogRigVM, Warning, TEXT("Unable to resolve property path '%s' for property '%s'."), *ExternalPropertyPathDescriptions[PropertyPathIndex].SegmentPath, *ExternalVariables[PropertyIndex].GetProperty()->GetPathName());
+			}
+#endif
 		}
 	}
 }
@@ -3521,12 +3762,12 @@ void URigVM::GetRequiredPlugins(TArray<FString>& OutPlugins)
 	}
 }
 
-void URigVM::SetupInstructionTracking(FRigVMExtendedExecuteContext& Context, int32 InInstructionCount)
+void URigVM::SetupInstructionTracking(FRigVMExtendedExecuteContext& Context, int32 InInstructionCount, int32 InCallableCount)
 {
 #if WITH_EDITOR
 	if (FRigVMProfilingInfo* RigVMProfilingInfo = Context.GetRigVMProfilingInfo())
 	{
-		RigVMProfilingInfo->SetupInstructionTracking(InInstructionCount, true);
+		RigVMProfilingInfo->SetupInstructionTracking(InInstructionCount, InCallableCount, true);
 	}
 #endif
 }

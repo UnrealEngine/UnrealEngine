@@ -120,7 +120,7 @@ void SModuleEventPicker::RefreshEntries()
 			const FRigVMByteCodeEntry& Entry = ByteCode.GetEntry(EntryIndex);
 			const FRigVMInstruction& Instruction = Instructions[Entry.InstructionIndex];
 			const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instruction);
-			const FRigVMFunction* Function = Functions[Op.FunctionIndex];
+			const FRigVMFunction* Function = Functions[Op.CallableIndex];
 			check(Function != nullptr);
 
 			if (Function->Struct->IsChildOf(FRigUnit_AnimNextModuleEventBase::StaticStruct()) &&

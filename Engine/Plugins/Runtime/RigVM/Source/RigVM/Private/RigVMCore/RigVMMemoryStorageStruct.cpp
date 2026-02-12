@@ -612,6 +612,12 @@ void FRigVMMemoryStorageStruct::RefreshPropertyPaths()
 			PropertyPaths[PropertyPathIndex] = FRigVMPropertyPath(
 				LinkedProperties[PropertyIndex],
 				PropertyPathDescriptions[PropertyPathIndex].SegmentPath);
+#if WITH_EDITOR
+			if (!PropertyPaths[PropertyPathIndex].IsValid())
+			{
+				UE_LOG(LogRigVM, Warning, TEXT("Unable to resolve property path '%s' for property '%s'."), *PropertyPathDescriptions[PropertyPathIndex].SegmentPath, *LinkedProperties[PropertyIndex]->GetPathName());
+			}
+#endif
 		}
 	}
 }

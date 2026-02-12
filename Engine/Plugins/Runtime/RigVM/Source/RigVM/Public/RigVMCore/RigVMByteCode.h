@@ -20,6 +20,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UnrealNames.h"
+#include "RigVMGraphFunctionIdentifier.h"
 
 #include "RigVMByteCode.generated.h"
 
@@ -114,6 +115,115 @@ struct FRigVMPredicateBranch
 	FRigVMBranchInfo BranchInfo;
 	FRigVMMemoryHandleArray MemoryHandles;
 	URigVM* VM;
+};
+
+// An argument for a callable in the bytecode.
+USTRUCT()
+struct FRigVMCallableArgument
+{
+	GENERATED_BODY()
+
+	FRigVMCallableArgument()
+		: Name(NAME_None)
+		, Direction(ERigVMPinDirection::Invalid)
+	{}
+
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	FString TypeString;
+
+	UPROPERTY()
+	FRigVMOperand InterfaceOperand;
+
+	UPROPERTY()
+	FRigVMOperand ForwardedOperand;
+
+	UPROPERTY()
+	ERigVMPinDirection Direction;
+
+	RIGVM_API void Serialize(FArchive& Ar);
+	friend FArchive& operator<<(FArchive& Ar, FRigVMCallableArgument& P)
+	{
+		P.Serialize(Ar);
+		return Ar;
+	}
+
+	bool IsInput() const
+	{
+		return Direction == ERigVMPinDirection::Input || Direction == ERigVMPinDirection::IO; 
+	}
+
+	bool IsOutput() const
+	{
+		return Direction == ERigVMPinDirection::Output || Direction == ERigVMPinDirection::IO; 
+	}
+
+	friend uint32 GetTypeHash(const FRigVMCallableArgument& InArgument)
+	{
+		return HashCombine(
+			GetTypeHash(InArgument.Name),
+			GetTypeHash(InArgument.TypeString),
+			GetTypeHash(InArgument.InterfaceOperand),
+			GetTypeHash(InArgument.ForwardedOperand),
+			GetTypeHash(InArgument.Direction));
+	}
+
+};
+
+// A callable section of the rigvm bytecode. This is used to represent functions
+// and events with arguments.
+USTRUCT()
+struct FRigVMCallableInfo
+{
+	GENERATED_BODY()
+
+	FRigVMCallableInfo()
+		: Index(INDEX_NONE)
+		, Name(NAME_None)
+		, Hash(0)
+		, FirstInstruction(INDEX_NONE)
+		, LastInstruction(INDEX_NONE)
+	{
+	}
+
+	UPROPERTY()
+	int32 Index;
+	
+	UPROPERTY()
+	FName Name;
+	
+	UPROPERTY()
+	uint32 Hash;
+
+	UPROPERTY()
+	TArray<FRigVMCallableArgument> Arguments;
+
+	UPROPERTY()
+	int32 FirstInstruction;
+
+	UPROPERTY()
+	int32 LastInstruction;
+
+	RIGVM_API int32 GetArgumentIndex(const FName& InName) const;
+	RIGVM_API const FRigVMCallableArgument* FindArgument(const FName& InName) const;
+	int32 GetNumInstructions() const
+	{
+		return FMath::Max(0, LastInstruction - FirstInstruction + 1);
+	}
+
+	RIGVM_API void Serialize(FArchive& Ar);
+	friend FArchive& operator<<(FArchive& Ar, FRigVMCallableInfo& P)
+	{
+		P.Serialize(Ar);
+		return Ar;
+	}
+
+	friend uint32 GetTypeHash(const FRigVMCallableInfo& InCallableInfo)
+	{
+		return InCallableInfo.Hash;
+	}
 };
 
 // The code for a single operation within the RigVM
@@ -224,6 +334,7 @@ enum class ERigVMOpCode : uint8
 	Execute, // single execute op (formerly Execute_0_Operands to Execute_64_Operands)
 	RunInstructions, // runs a set of instructions lazily
 	SetupTraits, // sets up a list of traits on executecontext
+	InvokeCallable, // invoke a section of the bytecode as a callable
 	Invalid,
 	FirstArrayOpCode = ArrayReset,
 	LastArrayOpCode = ArrayReverse,
@@ -253,42 +364,42 @@ struct FRigVMBaseOp
 	}
 };
 
-
-// execute a function
+// invoke a callable
 USTRUCT()
-struct FRigVMExecuteOp : public FRigVMBaseOp
+struct FRigVMInvokeCallableOp : public FRigVMBaseOp
 {
 	GENERATED_USTRUCT_BODY()
 
-	FRigVMExecuteOp()
+	FRigVMInvokeCallableOp()
 	: FRigVMBaseOp()
-	, FunctionIndex(INDEX_NONE)
+	, CallableIndex(0)
 	, ArgumentCount(0)
-	, FirstPredicateIndex(INDEX_NONE)
-	, PredicateCount(0)
 	{
 	}
 
-	FRigVMExecuteOp(uint16 InFunctionIndex, uint16 InArgumentCount)
-	: FRigVMBaseOp(ERigVMOpCode::Execute)
-	, FunctionIndex(InFunctionIndex)
+	FRigVMInvokeCallableOp(uint16 InCallableIndex, uint16 InArgumentCount)
+	: FRigVMBaseOp(ERigVMOpCode::InvokeCallable)
+	, CallableIndex(InCallableIndex)
 	, ArgumentCount(InArgumentCount)
-	, FirstPredicateIndex(INDEX_NONE)
-	, PredicateCount(0)
 	{
 	}
 
-	uint16 FunctionIndex;
-	uint16 ArgumentCount;
-	uint16 FirstPredicateIndex;
-	uint16 PredicateCount;
+	FRigVMInvokeCallableOp(ERigVMOpCode InOpCode, uint16 InCallableIndex, uint16 InArgumentCount)
+	: FRigVMBaseOp(InOpCode)
+	, CallableIndex(InCallableIndex)
+	, ArgumentCount(InArgumentCount)
+	{
+	}
 
-	friend uint32 GetTypeHash(const FRigVMExecuteOp& Op)
+	uint16 CallableIndex;
+	uint16 ArgumentCount;
+
+	friend uint32 GetTypeHash(const FRigVMInvokeCallableOp& Op)
 	{
 		return HashCombine(
 			GetTypeHash((const FRigVMBaseOp&)Op),
 			HashCombine(
-				GetTypeHash(Op.FunctionIndex),
+				GetTypeHash(Op.CallableIndex),
 				GetTypeHash(Op.ArgumentCount)
 			)
 		);
@@ -297,7 +408,7 @@ struct FRigVMExecuteOp : public FRigVMBaseOp
 	uint16 GetOperandCount() const { return ArgumentCount; }
 
 	UE_API void Serialize(FArchive& Ar);
-	friend FArchive& operator<<(FArchive& Ar, FRigVMExecuteOp& P)
+	friend FArchive& operator<<(FArchive& Ar, FRigVMInvokeCallableOp& P)
 	{
 		P.Serialize(Ar);
 		return Ar;
@@ -305,8 +416,39 @@ struct FRigVMExecuteOp : public FRigVMBaseOp
 	
 	static void ZeroPaddedMemoryIfNeeded(FRigVMBaseOp* InMemory)
 	{
-		FRigVMExecuteOp* This = reinterpret_cast<FRigVMExecuteOp*>(InMemory);
-		RigVM::ZeroPaddedMemory(&This->OpCode, &This->FunctionIndex);
+		FRigVMInvokeCallableOp* This = reinterpret_cast<FRigVMInvokeCallableOp*>(InMemory);
+		RigVM::ZeroPaddedMemory(&This->OpCode, &This->CallableIndex);
+	}
+};
+
+// execute a function
+USTRUCT()
+struct FRigVMExecuteOp : public FRigVMInvokeCallableOp
+{
+	GENERATED_USTRUCT_BODY()
+
+	FRigVMExecuteOp()
+	: FRigVMInvokeCallableOp()
+	, FirstPredicateIndex(INDEX_NONE)
+	, PredicateCount(0)
+	{
+	}
+
+	FRigVMExecuteOp(uint16 InFunctionIndex, uint16 InArgumentCount)
+	: FRigVMInvokeCallableOp(ERigVMOpCode::Execute, InFunctionIndex, InArgumentCount)
+	, FirstPredicateIndex(INDEX_NONE)
+	, PredicateCount(0)
+	{
+	}
+
+	uint16 FirstPredicateIndex;
+	uint16 PredicateCount;
+
+	UE_API void Serialize(FArchive& Ar);
+	friend FArchive& operator<<(FArchive& Ar, FRigVMExecuteOp& P)
+	{
+		P.Serialize(Ar);
+		return Ar;
 	}
 };
 
@@ -835,6 +977,30 @@ struct FRigVMJumpOp : public FRigVMBaseOp
 		FRigVMJumpOp* This = reinterpret_cast<FRigVMJumpOp*>(InMemory);
 		RigVM::ZeroPaddedMemory(&This->OpCode, &This->InstructionIndex);
 	}
+
+	static int32 GetTargetInstruction(ERigVMOpCode InOpCode, const int32 InCurrentInstruction, const int32 InOpJumpIndex)
+	{
+		check(InOpCode == ERigVMOpCode::JumpAbsolute ||
+			InOpCode == ERigVMOpCode::JumpForward ||
+			InOpCode == ERigVMOpCode::JumpBackward ||
+			InOpCode == ERigVMOpCode::JumpAbsoluteIf ||
+			InOpCode == ERigVMOpCode::JumpForwardIf ||
+			InOpCode == ERigVMOpCode::JumpBackwardIf);
+
+		if (InOpCode == ERigVMOpCode::JumpAbsolute ||
+			InOpCode == ERigVMOpCode::JumpAbsoluteIf)
+		{
+			return InOpJumpIndex;
+		}
+
+		if (InOpCode == ERigVMOpCode::JumpForward ||
+			InOpCode == ERigVMOpCode::JumpForwardIf)
+		{
+			return InCurrentInstruction + InOpJumpIndex;
+		}
+
+		return InCurrentInstruction - InOpJumpIndex;
+	}
 };
 
 // jump to a new instruction index based on a condition.
@@ -1153,6 +1319,9 @@ public:
 	// resets the container and removes all memory
 	UE_API void Empty();
 
+	// shrinks the container and reduces the memory
+	UE_API void Shrink();
+
 	// returns a unique hash identifying this bytecode
 	UE_API uint32 GetByteCodeHash() const;
 
@@ -1180,11 +1349,33 @@ public:
 	// returns the index of an entry given a name or INDEX_NONE
 	UE_API int32 FindEntryIndex(const FName& InEntryName) const;
 
+	// returns the number of callables
+	UE_API int32 NumCallables() const;
+
+	// returns true if the provided callable index is valid
+	UE_API bool IsValidCallableIndex(int32 InCallableIndex) const;
+	UE_API bool IsValidCallableIndex(uint16 InCallableIndex) const;
+
+	// returns the callable info with a given index
+	UE_API const FRigVMCallableInfo* GetCallable(int32 InCallableIndex) const;
+	UE_API FRigVMCallableInfo* GetCallable(int32 InCallableIndex);
+	UE_API const FRigVMCallableInfo* GetCallable(uint16 InCallableIndex) const;
+	UE_API FRigVMCallableInfo* GetCallable(uint16 InCallableIndex);
+
+	// returns the callable's index' with a given its hash
+	UE_API int32 GetCallableIndex(const uint32& InHash) const;
+
+	// returns a callable given its hash
+	UE_API const FRigVMCallableInfo* FindCallable(const uint32& InHash) const;
+
+	// returns a callable given its name
+	UE_API const FRigVMCallableInfo* FindCallable(const FName& InName) const;
+
 	// adds an execute operator given its function index operands
 	UE_API int32 AddExecuteOp(int32 InFunctionIndex, const FRigVMOperandArray& InOperands, const int32 InStartPredicateIndex, const int32 InPredicateCount);
 	
 	// adds an execute operator given its function index operands
-	UE_API int32 InlineFunction(const FRigVMByteCode* FunctionByteCode, const FRigVMOperandArray& InOperands);
+	UE_API int32 InlineFunction(const FRigVMByteCode* FunctionByteCode, int32 InFirstIndex, int32 InLastIndex);
 
 	// adds a zero operator to zero the memory of a given argument
 	UE_API int32 AddZeroOp(const FRigVMOperand& InArg);
@@ -1231,6 +1422,10 @@ public:
 	// adds an invoke entry operator
 	UE_API int32 AddInvokeEntryOp(const FName& InEntryName);
 
+	// adds an invoke callable operator
+	UE_API int32 AddInvokeCallableOp(const uint32& InCallableHash, const FRigVMOperandArray& InOperands);
+	UE_API int32 AddInvokeCallableOpByIndex(const uint16& InCallableIndex, const FRigVMOperandArray& InOperands);
+
 	// adds a jump to branch operator
 	UE_API int32 AddJumpToBranchOp(FRigVMOperand InBranchNameArg, int32 InFirstBranchInfoIndex);
 
@@ -1247,10 +1442,40 @@ public:
 	// adds information about a predicate branch for an instruction
 	UE_API int32 AddPredicateBranch(const FRigVMPredicateBranch& InPredicateBranch);
 
+	// returns the number of branches within this bytecode
+	int32 NumBranches() const { return BranchInfos.Num(); }
+
+	// returns the branch given the branch index
+	const FRigVMBranchInfo& GetBranch(int32 InIndex) const
+	{
+		return BranchInfos[InIndex];
+	}
+
+	// returns the number of predicate branches within this bytecode
+	int32 NumPredicateBranches() const { return PredicateBranches.Num(); }
+
+	// returns the predicate branch given the branch index
+	const FRigVMPredicateBranch& GetPredicateBranch(int32 InIndex) const
+	{
+		return PredicateBranches[InIndex];
+	}
+
 	// returns an instruction array for iterating over all operators
 	FRigVMInstructionArray GetInstructions() const
 	{
 		return FRigVMInstructionArray(*this, bByteCodeIsAligned);
+	}
+
+	// returns true if the provided opcode refers to a callable
+	static bool IsCallableOpCode(const ERigVMOpCode InOpCode)
+	{
+		return InOpCode == ERigVMOpCode::InvokeCallable || InOpCode == ERigVMOpCode::Execute;
+	}
+
+	// returns the size of a callable op
+	static int32 GetCallableOpSize(const ERigVMOpCode InOpCode)
+	{
+		return InOpCode == ERigVMOpCode::Execute ? sizeof(FRigVMExecuteOp) : sizeof(FRigVMInvokeCallableOp);
 	}
 
 	// returns the opcode at a given byte index
@@ -1306,16 +1531,27 @@ public:
 	}
 
 	// returns the operands for a given execute instruction
+	UE_DEPRECATED(5.8, "Please use GetOperandsForCallableOp instead.")
 	FRigVMOperandArray GetOperandsForExecuteOp(const FRigVMInstruction& InInstruction) const
 	{
-		int32 ByteCodeIndex = InInstruction.ByteCodeIndex;
-		const FRigVMExecuteOp& ExecuteOp = GetOpAt<FRigVMExecuteOp>(ByteCodeIndex);
-		// if the bytecode is not aligned the OperandAlignment needs to be 0
-		check(bByteCodeIsAligned || InInstruction.OperandAlignment == 0);
-		ByteCodeIndex += sizeof(FRigVMExecuteOp) + InInstruction.OperandAlignment;
-		return GetOperandsAt(ByteCodeIndex, ExecuteOp.GetOperandCount());
+		return GetOperandsForCallableOp(InInstruction);
 	}
 
+	FRigVMOperandArray GetOperandsForCallableOp(const FRigVMInstruction& InInstruction) const
+	{
+		int32 ByteCodeIndex = InInstruction.ByteCodeIndex;
+		const FRigVMInvokeCallableOp& CallableOp = GetOpAt<FRigVMInvokeCallableOp>(ByteCodeIndex);
+
+		// if the bytecode is not aligned the OperandAlignment needs to be 0
+		check(bByteCodeIsAligned || InInstruction.OperandAlignment == 0);
+		
+		if (IsCallableOpCode(CallableOp.OpCode))
+		{
+			ByteCodeIndex += GetCallableOpSize(CallableOp.OpCode) + InInstruction.OperandAlignment;
+		}
+		return GetOperandsAt(ByteCodeIndex, CallableOp.GetOperandCount());
+	}
+	
 	// returns all of the operands for a given instruction
 	UE_API FRigVMOperandArray GetOperandsForOp(const FRigVMInstruction& InInstruction) const;
 
@@ -1546,6 +1782,10 @@ private:
 	UPROPERTY()
 	TArray<FRigVMPredicateBranch> PredicateBranches;
 
+	// a list of stored callables
+	UPROPERTY()
+	TArray<FRigVMCallableInfo> CallableInfos;
+
 	UPROPERTY()
 	FTopLevelAssetPath PublicContextAssetPath;
 
@@ -1560,6 +1800,7 @@ private:
 	static UE_API TArray<int32> EmptyInstructionIndices;
 
 	friend class URigVMCompiler;
+	friend struct FRigVMCompilerWorkData;
 	friend class FRigVMByteCodeTest;
 	friend class FRigVMInvokeEntryTest;
 	friend class URigVM;

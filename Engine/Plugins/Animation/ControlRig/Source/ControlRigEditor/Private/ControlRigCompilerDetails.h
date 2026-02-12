@@ -27,8 +27,8 @@ protected:
 	FReply OnInspectMemory(ERigVMMemoryType InMemoryType);
 	FReply OnCopyASTClicked();
 	FReply OnCopyByteCodeClicked();
+	FReply OnCopyAnalyticsClicked();
 	FReply OnCopyHierarchyGraphClicked();
-	FReply OnCopyGeneratedCodeClicked();
 #if UE_RIGVM_DEBUG_EXECUTION
 	FReply OnCopyVMExecutionClicked();
 #endif

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMCore/RigVMPropertyPath.h"
+#include "RigVMModule.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -55,6 +56,9 @@ FRigVMPropertyPath::FRigVMPropertyPath(const FProperty* InProperty, const FStrin
 			else
 			{
 				Segments.Empty();
+#if UE_BUILD_DEBUG
+				UE_LOG(LogRigVM, Warning, TEXT("Unable to resolve property path '%s' for property '%s'."), *InSegmentPath, *InProperty->GetPathName())
+#endif
 				return;
 			}
 		}
@@ -79,6 +83,9 @@ FRigVMPropertyPath::FRigVMPropertyPath(const FProperty* InProperty, const FStrin
 		else if(CastField<FSetProperty>(Property))
 		{
 			Segments.Empty();
+#if UE_BUILD_DEBUG
+			UE_LOG(LogRigVM, Warning, TEXT("Unable to resolve property path '%s' for property '%s'. FSetProperty is not supported."), *InSegmentPath, *InProperty->GetPathName())
+#endif
 			return;
 		}
 		else

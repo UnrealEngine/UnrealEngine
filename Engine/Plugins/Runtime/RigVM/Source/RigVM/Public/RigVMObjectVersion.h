@@ -84,6 +84,9 @@ struct FRigVMObjectVersion
 		// Debug operand mapping simplified and moved to context only
 		DebugOperandMappingSimplified,
 
+		// Introduction of callables to the rigvm bytecode
+		RigVMCallables,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

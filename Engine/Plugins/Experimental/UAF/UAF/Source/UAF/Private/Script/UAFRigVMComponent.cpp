@@ -132,7 +132,7 @@ TConstArrayView<UE::UAF::FScriptEventInfo> FUAFRigVMComponent::GetScriptEvents()
 		const FRigVMByteCodeEntry& Entry = ByteCode.GetEntry(EntryIndex);
 		const FRigVMInstruction& Instruction = Instructions[Entry.InstructionIndex];
 		const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instruction);
-		const FRigVMFunction* Function = Functions[Op.FunctionIndex];
+		const FRigVMFunction* Function = Functions[Op.CallableIndex];
 		check(Function != nullptr);
 
 		if (Function->Struct->IsChildOf(FRigUnit_AnimNextModuleEventBase::StaticStruct()))
@@ -157,7 +157,7 @@ TConstArrayView<UE::UAF::FScriptEventInfo> FUAFRigVMComponent::GetScriptEvents()
 			if (Function->Struct->IsChildOf(FRigUnit_AnimNextUserEvent::StaticStruct()))
 			{
 				// Pull the values out of the literal memory
-				FRigVMOperandArray Operands = ByteCode.GetOperandsForExecuteOp(Instruction);
+				FRigVMOperandArray Operands = ByteCode.GetOperandsForCallableOp(Instruction);
 				check(Function->ArgumentNames.Num() == Operands.Num());
 				int32 NumOperands = Operands.Num();
 				for (int32 OperandIndex = 0; OperandIndex < NumOperands; ++OperandIndex)

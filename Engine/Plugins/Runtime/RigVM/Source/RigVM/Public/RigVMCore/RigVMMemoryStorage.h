@@ -94,8 +94,7 @@ struct FRigVMBranchInfo
 
 	friend uint32 GetTypeHash(const FRigVMBranchInfo& InBranchInfo)
 	{
-		uint32 Hash = GetTypeHash(GetTypeHash(InBranchInfo.Index));
-		Hash = HashCombine(Hash, GetTypeHash(InBranchInfo.Label.ToString()));
+		uint32 Hash = GetTypeHash(InBranchInfo.Label.ToString());
 		Hash = HashCombine(Hash, GetTypeHash(InBranchInfo.InstructionIndex));
 		Hash = HashCombine(Hash, GetTypeHash(InBranchInfo.ArgumentIndex));
 		Hash = HashCombine(Hash, GetTypeHash(InBranchInfo.FirstInstruction));
@@ -226,6 +225,31 @@ protected:
 //////////////////////////////////////////////////////////////////////////////
 
 /**
+ * The FRigVMForwardedMemoryHandle is used to forward memory from a call site
+ * to a callable. The compiler compiled callables arguments to this structure.
+ * FRigVMMemoryHandles pointing to this structure will use the pointer to
+ * perform indirection on the memory.
+ */
+USTRUCT()
+struct FRigVMForwardedMemoryHandle
+{
+	GENERATED_USTRUCT_BODY()
+
+	const FProperty* Property = nullptr;
+	uint8* Memory = nullptr;
+
+	void Reset()
+	{
+		Property = nullptr;
+		Memory = nullptr;
+	}
+};
+
+//////////////////////////////////////////////////////////////////////////////
+/// Memory handle
+//////////////////////////////////////////////////////////////////////////////
+
+/**
  * The FRigVMMemoryHandle is used to access the memory used within a URigMemoryStorage.
  * The Memory Handle caches the pointer of the head property, and can rely on a
  * RigVMPropertyPath to traverse towards a tail property.
@@ -247,6 +271,7 @@ public:
 		, Property(nullptr) 
 		, PropertyPath(nullptr)
 		, LazyBranch(nullptr)
+		, bIsForwarded(false)
 	{}
 
 	// Constructor from complete data
@@ -255,7 +280,12 @@ public:
 		, Property(InProperty)
 		, PropertyPath(InPropertyPath)
 		, LazyBranch(InLazyBranch)
+		, bIsForwarded(false)
 	{
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+		{
+			bIsForwarded = StructProperty->Struct == FRigVMForwardedMemoryHandle::StaticStruct();
+		}
 	}
 
 	/**
@@ -341,6 +371,12 @@ public:
 	// Returns the head property of this handle
 	const FProperty* GetProperty() const
 	{
+		if (bIsForwarded)
+		{
+			const FRigVMForwardedMemoryHandle* ForwardedHandle = (const FRigVMForwardedMemoryHandle*)Ptr;
+			checkf(ForwardedHandle->Property, TEXT("If this is null the handle is being interacted with outside of a Invoke Callable instruction."));
+			return ForwardedHandle->Property;
+		}
 		return Property;
 	}
 
@@ -366,13 +402,13 @@ public:
 		if(bIsHiddenArgument)
 		{
 			check(PropertyPath == nullptr);
-			return GetArrayElementPropertyChecked(Property);
+			return GetArrayElementPropertyChecked(GetProperty());
 		}
 		else if(PropertyPath)
 		{
 			return PropertyPath->GetTailProperty();
 		}
-		return Property;
+		return GetProperty();
 	}
 
 	// Returns true if this memory handle maps to a given type of property
@@ -821,6 +857,14 @@ private:
 
 	uint8* GetData_Internal(bool bFollowPropertyPath, int32 InSliceIndex) const
 	{
+		uint8* Memory = Ptr;
+		if (bIsForwarded)
+		{
+			FRigVMForwardedMemoryHandle* ForwardedHandle = (FRigVMForwardedMemoryHandle*)Memory;
+			checkf(ForwardedHandle->Memory, TEXT("If this is null the handle is being interacted with outside of a Invoke Callable instruction."));
+			Memory = ForwardedHandle->Memory;
+		}
+		
 		if(InSliceIndex != INDEX_NONE)
 		{
 			// Sliced memory cannot be accessed using a property path.
@@ -828,8 +872,8 @@ private:
 			check(PropertyPath == nullptr);
 			check(!bFollowPropertyPath);
 
-			const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(Property);
-			FScriptArrayHelper ArrayHelper(ArrayProperty, Ptr);
+			const FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(GetProperty());
+			FScriptArrayHelper ArrayHelper(ArrayProperty, Memory);
 
 			if (InSliceIndex >= ArrayHelper.Num() - 1)
 			{
@@ -896,9 +940,9 @@ private:
 		// and return its memory instead.
 		if(bFollowPropertyPath && PropertyPath != nullptr)
 		{
-			return PropertyPath->GetData<uint8>(Ptr, Property);
+			return PropertyPath->GetData<uint8>(Memory, GetProperty());
 		}
-		return Ptr;
+		return Memory;
 	}
 
 	TRigVMLazyValueBase GetDataLazily_Internal(bool bFollowPropertyPath, uint32 InSliceHash) const
@@ -995,6 +1039,9 @@ private:
 
 	// The [optional] lazy branch used by this handle
 	FRigVMLazyBranch* LazyBranch;
+
+	// If this is true the handle points to a FRigVMForwardedMemoryHandle
+	bool bIsForwarded;
 
 	friend class URigVM;
 	friend struct TRigVMLazyValueBase;

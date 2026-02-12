@@ -107,6 +107,9 @@ void FRigVMExtendedExecuteContext::Reset()
 		GetPublicData<>().NumExecutions = 0;
 	}
 
+	Callstack.Reset();
+	CallstackHash = 0;
+
 	ExecutingThreadId = INDEX_NONE;
 
 	EntriesBeingExecuted.Reset();
@@ -135,8 +138,9 @@ void FRigVMExtendedExecuteContext::ResetExecutionState()
 
 	VM = nullptr;
 	Slices.Reset();
-	Slices.Add(FRigVMSlice());
-	SliceOffsets.Reset();
+	Slices.Add(FRigVMSlice::MakeForCallable());
+	SliceOffsetsPerInstruction.Reset();
+	SliceOffsetsPerCallable.Reset();
 	Factory = nullptr;
 }
 
@@ -169,7 +173,8 @@ FRigVMExtendedExecuteContext& FRigVMExtendedExecuteContext::operator =(const FRi
 	}
 
 	Slices = Other.Slices;
-	SliceOffsets = Other.SliceOffsets;
+	SliceOffsetsPerInstruction = Other.SliceOffsetsPerInstruction;
+	SliceOffsetsPerCallable = Other.SliceOffsetsPerCallable;
 
 	LazyBranchExecuteState = Other.LazyBranchExecuteState;
 	ExternalVariableRuntimeData = Other.ExternalVariableRuntimeData;

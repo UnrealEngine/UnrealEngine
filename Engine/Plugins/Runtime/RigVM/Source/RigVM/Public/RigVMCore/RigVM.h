@@ -243,7 +243,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVM, meta = (DeprecatedFunction, DeprecationMessage = "This function has been deprecated and it is no longer supported."))
 	virtual bool Execute(FRigVMExtendedExecuteContext& Context, const FName& InEntryName = NAME_None) { return false; }
 
-	UE_DEPRECATED(5.3, "Please, use ExecuteLazyBranch with Context param")
+	UE_DEPRECATED(5.3, "Please, use ExecuteBranch with Context param")
 	ERigVMExecuteResult ExecuteLazyBranch(const FRigVMBranchInfo& InBranchToRun) { return ERigVMExecuteResult::Failed; }
 
 	// Executes a single branch on the VM. We assume that the memory is already set correctly at this point.
@@ -259,7 +259,12 @@ public:
 	UFUNCTION()
 	RIGVM_API virtual int32 AddRigVMFunction(UScriptStruct* InRigVMStruct, const FName& InMethodName);
 	RIGVM_API virtual int32 AddRigVMFunction(const FString& InFunctionName);
+	RIGVM_API virtual int32 AddRigVMFunction(const FName& InFunctionFName);
 
+private:
+	RIGVM_API virtual int32 AddRigVMFunctionImpl(const FName& InFunctionFName, const FString& InFunctionName);
+
+public:
 	// Returns the name of a function given its index
 	UFUNCTION()
 	RIGVM_API virtual FString GetRigVMFunctionName(int32 InFunctionIndex) const;
@@ -472,6 +477,16 @@ public:
 		return 0;
 	}
 
+	// Returns the number of times a callable has been hit
+	int32 GetCallableVisitedCount(const FRigVMExtendedExecuteContext& Context, int32 InIndex) const
+	{
+		if (const FRigVMInstructionVisitInfo* InstructionVisitInfo = Context.GetRigVMInstructionVisitInfo())
+		{
+			return InstructionVisitInfo->GetCallableVisitedCountDuringLastRun(InIndex);
+		}
+		return 0;
+	}
+
 	UE_DEPRECATED(5.3, "Please, use GetInstructionCycles with Context param")
 	uint64 GetInstructionCycles(int32 InIndex) const { return 0LL; }
 
@@ -487,6 +502,18 @@ public:
 		return UINT64_MAX;
 	}
 
+	// Returns accumulated cycles spent in a callable  during the last run
+	// This requires bEnabledProfiling to be turned on in the runtime settings.
+	// If there is no information available this function returns UINT64_MAX.
+	uint64 GetCallableCycles(const FRigVMExtendedExecuteContext& Context, int32 InIndex) const
+	{
+		if (const FRigVMProfilingInfo* RigVMProfilingInfo = Context.GetRigVMProfilingInfo())
+		{
+			return RigVMProfilingInfo->GetCallableCyclesDuringLastRun(InIndex);
+		}
+		return UINT64_MAX;
+	}
+
 	UE_DEPRECATED(5.3, "Please, use GetInstructionMicroSeconds with Context param")
 	double GetInstructionMicroSeconds(int32 InIndex) const { return 0.0; }
 
@@ -496,6 +523,19 @@ public:
 	double GetInstructionMicroSeconds(const FRigVMExtendedExecuteContext& Context, int32 InIndex) const
 	{
 		const uint64 Cycles = GetInstructionCycles(Context, InIndex);
+		if(Cycles == UINT64_MAX)
+		{
+			return -1.0;
+		}
+		return double(Cycles) * FPlatformTime::GetSecondsPerCycle() * 1000.0 * 1000.0;
+	}
+
+	// Returns accumulated duration of the callable in microseconds during the last run
+	// Note: this requires bEnabledProfiling to be turned on in the runtime settings.
+	// If there is no information available this function returns -1.0.
+	double GetCallableMicroSeconds(const FRigVMExtendedExecuteContext& Context, int32 InIndex) const
+	{
+		const uint64 Cycles = GetCallableCycles(Context, InIndex);
 		if(Cycles == UINT64_MAX)
 		{
 			return -1.0;
@@ -1140,7 +1180,7 @@ protected:
 	RIGVM_API void ClearMemory_Internal();
 	RIGVM_API void InvalidateCachedMemory_Internal();
 
-	RIGVM_API void SetupInstructionTracking(FRigVMExtendedExecuteContext& Context, int32 InInstructionCount);
+	RIGVM_API void SetupInstructionTracking(FRigVMExtendedExecuteContext& Context, int32 InInstructionCount, int32 InCallableCount);
 	RIGVM_API void StartProfiling(FRigVMExtendedExecuteContext& Context);
 	RIGVM_API void StopProfiling(FRigVMExtendedExecuteContext& Context);
 

@@ -645,9 +645,9 @@ FString FRigVMCodeGenerator::DumpInstructions(const FRigVMExtendedExecuteContext
 			case ERigVMOpCode::Execute:
 			{
 				const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instruction);
-				FRigVMOperandArray Operands = ByteCode.GetOperandsForExecuteOp(Instruction);
+				FRigVMOperandArray Operands = ByteCode.GetOperandsForCallableOp(Instruction);
 
-				const FRigVMFunction* Function = FRigVMRegistry::Get().FindFunction(*Functions[Op.FunctionIndex].ToString());
+				const FRigVMFunction* Function = FRigVMRegistry::Get().FindFunction(*Functions[Op.CallableIndex].ToString());
 				check(Function);
 					
 				FStringArray Arguments;
@@ -1218,7 +1218,7 @@ void FRigVMCodeGenerator::ParseRequiredUProperties(const FRigVMExtendedExecuteCo
 		if(Instruction.OpCode == ERigVMOpCode::Execute)
 		{
 			const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instruction);
-			const FRigVMFunction* Function = FRigVMRegistry::Get().FindFunction(*Functions[Op.FunctionIndex].ToString());
+			const FRigVMFunction* Function = FRigVMRegistry::Get().FindFunction(*Functions[Op.CallableIndex].ToString());
 			if(const FRigVMDispatchFactory* Factory = Function->Factory)
 			{
 				const FString FunctionName = Function->GetName();
@@ -1502,7 +1502,7 @@ void FRigVMCodeGenerator::ParseInstructionGroups(const FRigVMExtendedExecuteCont
 				case ERigVMOpCode::Execute:
 				{
 					const FRigVMExecuteOp& Op = ByteCode.GetOpAt<FRigVMExecuteOp>(Instruction);
-					const FRigVMFunction* Function = FRigVMRegistry::Get().FindFunction(*Functions[Op.FunctionIndex].ToString());
+					const FRigVMFunction* Function = FRigVMRegistry::Get().FindFunction(*Functions[Op.CallableIndex].ToString());
 					check(Function);
 
 					// make sure to include the required header
