@@ -144,6 +144,7 @@ public:
 	// UTakeRecorderSource Interface
 	UE_API virtual bool IsValid() const override;
 	UE_API virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer) override;
+	UE_API virtual void OnAllSourcesPreRecordingFinished() override;
 	UE_API virtual void StartRecording(const FTimecode& InSectionStartTimecode, const FFrameNumber& InSectionFirstFrame, class ULevelSequence* InSequence) override;
 	UE_API virtual void TickRecording(const FQualifiedFrameTime& CurrentSequenceTime) override;
 	UE_API virtual void StopRecording(class ULevelSequence* InSequence) override;
@@ -200,7 +201,8 @@ protected:
 
 	/**
 	* This is called when recording starts to generate the Section Recorders for the actor and all components that it currently has,
-	* as well as again during runtime for any newly added components.
+	* as well as again during runtime for any newly added components. This instantiates the TrackRecorders needed, but CreateTrack will
+	* not be called until DoCreatePendingTrackRecorders() is called.
 	*/
 	void CreateSectionRecordersRecursive(UObject* ObjectToRecord, UActorRecorderPropertyMap* PropertyMap, TArray<UObject*>& TraversedObjects);
 
@@ -269,8 +271,10 @@ protected:
 	UE_API bool IsOtherActorBeingRecorded(AActor* OtherActor) const override;
 	/** Returns a valid guid if the other actor is also being recorded by the owning UTakeRecorderSources. Useful for knowing the guid of that Actor without knowing if it's a Possessable or a Spawnable. */
 	UE_API FGuid GetRecordedActorGuid(class AActor* OtherActor) const override;
-	/** Returns id of the active level sequence for the given Actor*/
-	UE_API FMovieSceneSequenceID GetLevelSequenceID(class AActor* OtherActor) override;
+	/** Returns active level sequence for the given Actor */
+	UE_API virtual ULevelSequence* GetLevelSequence(const AActor* OtherActor) override;
+	/** Returns id of the active level sequence for the given Actor */
+	UE_API virtual FMovieSceneSequenceID GetLevelSequenceID(class AActor* OtherActor) override;
 	/** Returns generic track recorder settings */
 	UE_API FTrackRecorderSettings GetTrackRecorderSettings() const override;
 	/** Returns offset that may get set when recording a skeletal mesh animation. Needed to correctly transform attached children*/
@@ -310,21 +314,24 @@ private:
 
 	/** Return either instance or global animation track recorder editor settings. */
 	UMovieSceneAnimationTrackRecorderEditorSettings* GetBestTrackRecorderEditorSettings() const;
+	
+	/** Create all pending TrackRecorders. */
+	void DoCreatePendingTrackRecorders();
 
 private:
 	/** Object Binding guid that is created in the Level Sequence when recording starts.*/
 	FGuid CachedObjectBindingGuid;
 
 	/** Array of actors that have some sort of referenced link to our actor (such as an object attached to our hierarchy) that need Actor Source recorders initialized for them. List is emptied after sources are created. */
-	TSet<class AActor*> NewReferencedActors;
+	TSet<AActor*> NewReferencedActors;
 	/** Array of Actor Sources that we ended up creating that we need to clean up when we stop recording. */
-	TArray<class UTakeRecorderSource*> AddedActorSources;
+	TArray<UTakeRecorderSource*> AddedActorSources;
 
 	/** 
 	* A pointer to the Object Template instance that was created inside the Target Level Sequence at the start of recording.
 	* Can be null (if recording to a possessable) or when we are not recording. 
 	*/
-	TWeakObjectPtr<class AActor> CachedObjectTemplate;
+	TWeakObjectPtr<AActor> CachedObjectTemplate;
 	/**
 	* A set of components that we're currently recording. We compare the components from one frame to the next to see if any
 	* components have been added or removed so we can appropriately update their Spawn tracked. Empty unless a recording is
@@ -341,6 +348,18 @@ private:
 	*  Serializer
 	*/
 	FActorSerializer ActorSerializer;
+	
+	/** Args for calling CreateTrack on TrackRecorders. */
+	struct FCreateTrackArgs
+	{
+		TWeakObjectPtr<UMovieSceneTrackRecorder> TrackRecorder;
+		TWeakObjectPtr<UObject> ObjectToRecord;
+		TWeakObjectPtr<UMovieSceneTrackRecorderSettings> FactorySettings;
+		FGuid ObjectGuid;
+	};
+	
+	/** TrackRecorders we need to create after PreRecord has completed for all sources. */
+	TArray<FCreateTrackArgs> PendingTrackRecorders;
 	
 	/** If this actor source should be considered temporary, and removed later. */
 	bool bIsTemporarySource = false;

@@ -165,6 +165,9 @@ public:
 	*/
 	virtual FGuid GetRecordedActorGuid(class AActor* OtherActor) const = 0;
 
+	/** Get the level sequence the other actor is coming from. */
+	virtual ULevelSequence* GetLevelSequence(const AActor* OtherActor) { return nullptr; }
+	
 	/**
 	* Get the sequence id of the level sequence the other actor is coming from.
 	* Used for setting cross sequence bindings.

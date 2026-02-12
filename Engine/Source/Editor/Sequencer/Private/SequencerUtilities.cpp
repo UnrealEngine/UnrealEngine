@@ -3134,8 +3134,7 @@ FGuid CreateGenericBinding(TSharedPtr<ISequencer> Sequencer, UMovieSceneSequence
 
 		// If we're not trying to replace a binding, and the object is a spawnable, try and bind to that first
 		if (InParams.ReplacementGuid.IsValid()
-			|| (Sequencer && (!CurrentObject || !NewPossessable->BindSpawnableObject(Sequencer->GetFocusedTemplateID(), CurrentObject, Sequencer->GetSharedPlaybackState())))
-			|| (!Sequencer && !InParams.bSpawnable)) /** If binding without sequencer we still need to call AddBinding */
+			|| (Sequencer && (!CurrentObject || !NewPossessable->BindSpawnableObject(Sequencer->GetFocusedTemplateID(), CurrentObject, Sequencer->GetSharedPlaybackState()))))
 		{
 			FUniversalObjectLocator Locator;
 			if (CurrentObject && (!OwnerSequence->MakeLocatorForObject(CurrentObject, Context, Locator) || Locator.IsEmpty()))

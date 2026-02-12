@@ -35,6 +35,12 @@ class ULevelSequence;
 class FViewport;
 class FCanvas;
 
+namespace UE::TakeRecorderSources
+{
+	class FTakeRecorderSourcesModule;	
+}
+	
+
 /**
  * A list of sources to record for any given take. Stored as meta-data on ULevelSequence through ULevelSequence::FindMetaData<UTakeRecorderSources>
  */
@@ -137,27 +143,21 @@ public:
 	/** Multicast delegate for when any source is removed. */
 	static UE_API FOnSourceRemoved& OnSourceRemoved();
 	
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnActorBindingAdded, AActor*, ULevelSequence*);
-	/** Multicast delegate for when an actor binding is added. */
-	static UE_API FOnActorBindingAdded& GetOnActorBindingAddedDelegate();
-
-	/** Actors that have had bindings created recently. */
-	UE_API const TMap<TObjectPtr<AActor>, FGuid>& GetNewActorBindings();
+private:
+	friend class UE::TakeRecorderSources::FTakeRecorderSourcesModule;
 	
+	DECLARE_DELEGATE_RetVal_TwoParams(UTakeRecorderSource*, FOnActorBindingAdded, AActor*, ULevelSequence*);
+	/** Delegate for when a source is being added for an actor binding. This is for our Sources Module, so it can properly add an actor source. */
+	static UE_API FOnActorBindingAdded& OnAddSourceForActorBinding();
+	
+public:
 	/**
 	 * Notifies sources that a new actor binding has been added.
 	 * 
 	 * @param InActor The actor the binding was added for.
-	 * @param InBindingGuid The binding guid created.
 	 * @param InLevelSequence The level sequence of the binding.
-	 * @param bCreateNewSourceNow If a new source should be created for the actor this moment. This should be true
-	 * if a recording is already in progress.
 	 */
-	UE_API void OnNewActorBindingAdded(AActor* InActor, const FGuid& InBindingGuid, ULevelSequence* InLevelSequence, bool bCreateNewSourceNow);
-
-private:
-	UPROPERTY(Transient)
-	TMap<TObjectPtr<AActor>, FGuid> NewActorBindings;
+	UE_API ULevelSequence* AddSourceForActorBinding(AActor* InActor, ULevelSequence* InLevelSequence);
 	
 public:
 

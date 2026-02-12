@@ -240,7 +240,10 @@ void UMovieSceneAnimationTrackRecorder::FinalizeTrackImpl()
 void UMovieSceneAnimationTrackRecorder::CancelTrackImpl()
 {
 	TArray<UObject*> AssetsToCleanUp;
-	AssetsToCleanUp.Add(GetAnimSequence());
+	if (UAnimSequence* Anim = GetAnimSequence())
+	{
+		AssetsToCleanUp.Add(Anim);
+	}
 	
 	if (GEditor && AssetsToCleanUp.Num() > 0)
 	{

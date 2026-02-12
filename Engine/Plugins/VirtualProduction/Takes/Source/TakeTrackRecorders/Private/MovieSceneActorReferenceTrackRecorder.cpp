@@ -266,26 +266,28 @@ FMovieSceneActorReferenceKey UMovieSceneActorReferenceTrackRecorder::ActorToRefe
 		}
 		else
 		{
-			FGuid ParentActorId = TakesUtils::ResolveActorFromSequence(InActor, RootLevelSequence);
-				
-			if (!ParentActorId.IsValid())
+			ULevelSequence* TargetLevelSequence = OwningTakeRecorderSource->GetLevelSequence(InActor);
+			if (ensure(TargetLevelSequence))
 			{
-				UE::Sequencer::FCreateBindingParams Params;
-				// Spawnable flag being accurate is critical for proper binding to actors depending on the actor & environment settings.
-				Params.bSpawnable = !OwningTakeRecorderSource->IsOtherActorPossessable(InActor);
-				if (Params.bSpawnable)
+				FGuid ParentActorId = TakesUtils::ResolveActorFromSequence(InActor, TargetLevelSequence);
+				if (!ParentActorId.IsValid())
 				{
-					Params.bAllowCustomBinding = true;
-					Params.BindingNameOverride = InActor->GetActorLabel();
+					UTakeRecorderSources* Sources = TargetLevelSequence->FindOrAddMetaData<UTakeRecorderSources>();
+					TargetLevelSequence = Sources->AddSourceForActorBinding(InActor, TargetLevelSequence);
+					check(TargetLevelSequence);
+					ParentActorId = TakesUtils::ResolveActorFromSequence(InActor, TargetLevelSequence);
 				}
-				ParentActorId = FSequencerUtilities::CreateOrReplaceBinding(nullptr, RootLevelSequence, InActor, Params);
-				// If this is before a recording started or the actor is already being recorded, we don't need to create the source now
-				// because the system will handle it normally instead.
-				const bool bCreateNewSourceNow = bIsRecording && !OwningTakeRecorderSource->IsOtherActorBeingRecorded(InActor);
-				UTakeRecorderSources* Sources = RootLevelSequence->FindOrAddMetaData<UTakeRecorderSources>();
-				Sources->OnNewActorBindingAdded(InActor, ParentActorId, RootLevelSequence, bCreateNewSourceNow);
+			
+				// Actor reference tracks should always be able to find a valid guid -- all sources must be established by this point.
+				if (ensure(ParentActorId.IsValid()))
+				{
+					const FMovieSceneSequenceID TargetSequenceID = OwningTakeRecorderSource->GetLevelSequenceID(InActor);
+					const FMovieSceneSequenceID ThisSequenceID   = OwningTakeRecorderSource->GetSequenceID();
+			
+					// Setup binding relative to a target sequence, which may or may not be the root sequence, so we can support references in subsequences.
+					Binding = UE::MovieScene::FRelativeObjectBindingID(ThisSequenceID, TargetSequenceID, ParentActorId, OwningTakeRecorderSource->GetRootLevelSequence());
+				}
 			}
-			Binding = UE::MovieScene::FRelativeObjectBindingID(ParentActorId);
 		}
 
 		if (Binding.IsValid())

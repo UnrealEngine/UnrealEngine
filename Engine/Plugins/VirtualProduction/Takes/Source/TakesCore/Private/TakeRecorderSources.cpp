@@ -111,24 +111,28 @@ UTakeRecorderSources::FOnSourceRemoved& UTakeRecorderSources::OnSourceRemoved()
 	return OnSourceRemovedEvent;
 }
 
-UTakeRecorderSources::FOnActorBindingAdded& UTakeRecorderSources::GetOnActorBindingAddedDelegate()
+UTakeRecorderSources::FOnActorBindingAdded& UTakeRecorderSources::OnAddSourceForActorBinding()
 {
 	static FOnActorBindingAdded OnActorBindingAddedDelegate;
 	return OnActorBindingAddedDelegate;
 }
 
-const TMap<TObjectPtr<AActor>, FGuid>& UTakeRecorderSources::GetNewActorBindings()
+ULevelSequence* UTakeRecorderSources::AddSourceForActorBinding(AActor* InActor, ULevelSequence* InLevelSequence)
 {
-	return NewActorBindings;
-}
-
-void UTakeRecorderSources::OnNewActorBindingAdded(AActor* InActor, const FGuid& InBindingGuid, ULevelSequence* InLevelSequence, bool bCreateNewSourceNow)
-{
-	NewActorBindings.Add(InActor, InBindingGuid);
-	if (bCreateNewSourceNow)
+	// Communicate to the actor sources module we're adding a new binding.
+	check(OnAddSourceForActorBinding().IsBound());
+	UTakeRecorderSource* NewSource = OnAddSourceForActorBinding().Execute(InActor, InLevelSequence);
+	if (ensure(NewSource))
 	{
-		GetOnActorBindingAddedDelegate().Broadcast(InActor, InLevelSequence);
+		// Look for a subsequence if applicable.
+		if (TObjectPtr<ULevelSequence>* Subsequence = SourceSubSequenceMap.Find(NewSource))
+		{
+			return *Subsequence;
+		}
 	}
+
+	// Fallback to original sequence (probably root).
+	return InLevelSequence;
 }
 
 void UTakeRecorderSources::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -159,8 +163,16 @@ void UTakeRecorderSources::StartPreRecordingRecursive(const TArray<UTakeRecorder
 	TSet<FString> UsedTrackNames;
 	PreRecordingRecursive(InSources, InRootSequence, NewSourcesOut, InManifestSerializer, UsedTrackNames);
 	
-	// Make sure any recently added bindings are cleared out in case there wasn't a source to clear them.
-	NewActorBindings.Empty();
+	TSet<UTakeRecorderSource*> AllSources(InSources);
+	AllSources.Append(NewSourcesOut);
+	
+	for (UTakeRecorderSource* Source : AllSources)
+	{
+		if (Source)
+		{
+			Source->OnAllSourcesPreRecordingFinished();
+		}
+	}
 }
 
 void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> InSources, ULevelSequence* InRootSequence,
@@ -340,38 +352,45 @@ void UTakeRecorderSources::StartRecordingPreRecordedSources(const FQualifiedFram
 	PreRecordedSources.Reset(0);
 }
 
-void UTakeRecorderSources::PreRecordSources(TArray<UTakeRecorderSource *> InSources)
+void UTakeRecorderSources::PreRecordSources(TArray<UTakeRecorderSource*> InSources)
 {
 	PreRecordedSources.Reset(0);
 	StartPreRecordingRecursive(InSources, CachedLevelSequence, PreRecordedSources, CachedManifestSerializer);
 }
 
 
-void UTakeRecorderSources::StartRecordingSource(TArray<UTakeRecorderSource *> InSources, const FQualifiedFrameTime& CurrentFrameTime)
+void UTakeRecorderSources::StartRecordingSource(TArray<UTakeRecorderSource*> InSources, const FQualifiedFrameTime& CurrentFrameTime)
 {
 	// This calls PreRecording recursively on every source so that all sources that get added by another source
 	// have had PreRecording called.
-	TArray<UTakeRecorderSource *> NewSources;
+	TArray<UTakeRecorderSource*> NewSources;
 	StartPreRecordingRecursive(InSources, CachedLevelSequence, NewSources, CachedManifestSerializer);
-	if (NewSources.Num() > 0)
+	
+	// Only start recording these sources if a recording is already in progress. It's possible this method is called during PreRecord, and we don't
+	// want to end up calling Record twice. This condition helps when starting a recording with an actor reference property where the value points
+	// to another actor that has not been added as a source, and we need to add it automatically before formally starting the recording.
+	if (bIsRecording)
 	{
-		InSources.Append(NewSources);
+		// Ensures uniqueness. Recursive method will add old as new sources.
+		TSet<UTakeRecorderSource*> UniqueSources(InSources);
+		UniqueSources.Append(NewSources);
+		InSources = UniqueSources.Array();
+		StartRecordingTheseSources(InSources, CurrentFrameTime);
 	}
-	StartRecordingTheseSources(InSources, CurrentFrameTime);
 }
 
 
-void UTakeRecorderSources::StartRecordingTheseSources(const TArray<UTakeRecorderSource *>& InSources, const FQualifiedFrameTime& CurrentFrameTime)
+void UTakeRecorderSources::StartRecordingTheseSources(const TArray<UTakeRecorderSource*>& InSources, const FQualifiedFrameTime& CurrentFrameTime)
 {
-	FTimecode CurrentTimecode = FTimecode::FromFrameNumber(FFrameRate::TransformTime(CurrentFrameTime.Time, TargetLevelSequenceTickResolution, TargetLevelSequenceDisplayRate).FloorToFrame(), TargetLevelSequenceDisplayRate);
+	const FTimecode CurrentTimecode = FTimecode::FromFrameNumber(FFrameRate::TransformTime(CurrentFrameTime.Time, TargetLevelSequenceTickResolution, TargetLevelSequenceDisplayRate).FloorToFrame(), TargetLevelSequenceDisplayRate);
 
-	for (auto Source : InSources)
+	for (UTakeRecorderSource* Source : InSources)
 	{
 		if (Source && Source->bEnabled)
 		{
 			if (Settings.bRecordSourcesIntoSubSequences && Source->SupportsSubscenes()) //Set Timcode on MovieScene if we created a sub scene for it
 			{
-				for (UMovieSceneSubSection* ActiveSubSection : ActiveSubSections)
+				for (const TObjectPtr<UMovieSceneSubSection>& ActiveSubSection : ActiveSubSections)
 				{
 					// Set timecode source and start time if it hasn't been set
 					if (ActiveSubSection->TimecodeSource.Timecode == FTimecode())
@@ -624,7 +643,6 @@ void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const
 	SourceSubSequenceMap.Empty();
 	ActiveSubSections.Empty();
 	CreatedManifestSerializers.Empty();
-	NewActorBindings.Empty();
 	CachedManifestSerializer = nullptr;
 	CachedLevelSequence = nullptr;
 

@@ -13,6 +13,7 @@ template<typename OptionalType>struct TOptional;
 
 class ULevelSequence;
 class UTakeRecorderSources;
+class UTakeRecorderSource;
 
 namespace UE::TakeRecorderSources
 {
@@ -69,6 +70,6 @@ private:
 
 	void OnSequencerCreated(TSharedRef<ISequencer> Sequencer);
 	
-	void OnNewActorReferencingBindingAdded(AActor* InActor, ULevelSequence* InLevelSequence);
+	UTakeRecorderSource* OnNewActorReferenceBindingAdded(AActor* InActor, ULevelSequence* InLevelSequence);
 };
 }

@@ -80,6 +80,9 @@ public:
 	*/
 	UE_API virtual TArray<UTakeRecorderSource*> PreRecording(ULevelSequence* InSequence, FMovieSceneSequenceID InSequenceID, ULevelSequence* InRootSequence, FManifestSerializer* InManifestSerializer);
 
+	/** Called after all sources have had PreRecording run. */
+	UE_API virtual void OnAllSourcesPreRecordingFinished() { }
+	
 	/**
 	* This is called when the UTakeRecorderSources starts a recording, after all sources have had PreRecording called on them.
 	* Implementations should avoid blocking on this call (instead place that in PreRecording) so that the sources all get
