@@ -216,8 +216,12 @@ void NiagaraDebugShaders::DrawDebugLines(
 {
 	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetFeatureLevel());
 
-	TShaderMapRef<FNiagaraDebugDrawLineVS> VertexShader(ShaderMap);
-	TShaderMapRef<FNiagaraDebugDrawLinePS> PixelShader(ShaderMap);
+	TOptionalShaderMapRef<FNiagaraDebugDrawLineVS> VertexShader(ShaderMap);
+	TOptionalShaderMapRef<FNiagaraDebugDrawLinePS> PixelShader(ShaderMap);
+	if (VertexShader.IsNull() || PixelShader.IsNull())
+	{
+		return;
+	}
 
 	const FIntRect ViewRect = UE::FXRenderingUtils::GetRawViewRectUnsafe(View);
 
@@ -263,8 +267,12 @@ void NiagaraDebugShaders::DrawDebugLines(FRDGBuilder& GraphBuilder, const FScene
 {
 	const FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetFeatureLevel());
 
-	TShaderMapRef<FNiagaraDebugDrawLineVS> VertexShader(ShaderMap);
-	TShaderMapRef<FNiagaraDebugDrawLinePS> PixelShader(ShaderMap);
+	TOptionalShaderMapRef<FNiagaraDebugDrawLineVS> VertexShader(ShaderMap);
+	TOptionalShaderMapRef<FNiagaraDebugDrawLinePS> PixelShader(ShaderMap);
+	if (VertexShader.IsNull() || PixelShader.IsNull())
+	{
+		return;
+	}
 
 	const FIntRect ViewRect = UE::FXRenderingUtils::GetRawViewRectUnsafe(View);
 
@@ -399,7 +407,11 @@ void NiagaraDebugShaders::VisualizeTexture(
 
 	auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
 	TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
-	TShaderMapRef<FNiagaraVisualizeTexturePS> PixelShader(ShaderMap, PermutationVector);
+	TOptionalShaderMapRef<FNiagaraVisualizeTexturePS> PixelShader(ShaderMap, PermutationVector);
+	if (PixelShader.IsNull())
+	{
+		return;
+	}
 
 	FIntPoint DisplaySize(TextureSize.X, TextureSize.Y);
 	if (DisplayHeight > 0)
