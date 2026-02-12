@@ -226,9 +226,7 @@ public:
 		using T = std::remove_reference_t<InT>;
 		FDualStructId Id = IndexStructDualId<FRuntimeIds, TTypename<T>>();
 		BindObsolete<T>(Id);
-		Roots.Emplace(FDeclId(Id), SaveStruct(&Object, Id, {{GSchemas, GCustoms}, {Scratch}}));
-		// todo: Switch to this and fix FInputDependencies setting up type info for optional in parameters ([PlainProps] --section Basics)
-		//Roots.Emplace(FDeclId(Id), SaveStructDelta(&Object, FBaseline(&Default), Id, {{GSchemas, GCustoms}, {Scratch}}));
+		Roots.Emplace(FDeclId(Id), SaveStructDelta(&Object, FBaseline(&Default), Id, {{GSchemas, GCustoms}, {Scratch}}));
 	}
 
 	TArray64<uint8>				Write() const { return FBatchWriterBase::Write(GDeltaDeclarations); }

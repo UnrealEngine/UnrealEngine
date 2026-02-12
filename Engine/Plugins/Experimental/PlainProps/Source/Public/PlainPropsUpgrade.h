@@ -494,6 +494,8 @@ private:
 		check(IsOptional());
 		return Value ? TOptional<T>(ArithmeticCast<T>(Value.Data.Arithmetic)) : NullOpt;
 	}
+
+	friend FFriend;
 };
 
 // Opaque struct value, assignable to a type-matching FOutStruct

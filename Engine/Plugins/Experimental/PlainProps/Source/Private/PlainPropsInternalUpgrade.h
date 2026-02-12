@@ -212,6 +212,7 @@ struct FOp
 	FMiniSlice	Outputs;
 	uint8		NumOptionalInputs;
 	uint8		NumRequiredInputs;
+	uint16		OptionalInputIdx;
 
 	int32		NumInputs() const { return NumOptionalInputs + NumRequiredInputs; }
 };
@@ -258,6 +259,7 @@ struct FVersionUpgrades
 	uint16						NumOps;
 	uint16						NumDecompositions;	// Struct / enum inputs with named members / enumerators / flags
 	uint16						NumRecompositions;	// Enum outputs with named enumerators / flags
+	uint16						NumOptionalInputs;	// Total optional inputs, enables type-checking missing optional inputs
 	FOptionalVersion			NextVersion;		// Next version for this OR renamed struct
 	FMiniSlice					NameMatches[0];		// #NumNames
 	
@@ -267,7 +269,8 @@ struct FVersionUpgrades
 	const FMemberMatch*			GetMatches() const			{ return AlignPtr<FMemberMatch>(NameMatches + NumNames); }
 	const FOp*					GetOps() const				{ return AlignPtr<FOp>(GetMatches() + NumMatches); }
 	const uint32*				GetDecompOffsets() const	{ return AlignPtr<uint32>(GetOps() + NumOps); }
-	const uint16*				GetRecompJumps() const		{ return AlignPtr<uint16>(GetDecompOffsets() + NumDecompositions); }
+	const FLooseParameter*		GetOptionalInputs()	const	{ return AlignPtr<FLooseParameter>(GetDecompOffsets() + NumDecompositions); }
+	const uint16*				GetRecompJumps() const		{ return AlignPtr<uint16>(GetOptionalInputs() + NumOptionalInputs); }
 	const FOutParameter*		GetOutputs() const			{ return &At<FOutParameter>(OutputsOffset); }
 };
 
