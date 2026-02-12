@@ -49,6 +49,8 @@ public:
 	static ENGINE_API FString GetActorName(UWorld* World, const FActorPartitionIdentifier& ActorPartitionId, uint32 GridSize, int32 CellCoordsX, int32 CellCoordsY, int32 CellCoordsZ);
 	static ENGINE_API void SetLabelForActor(APartitionActor* PartitionActor, const FActorPartitionIdentifier& ActorPartitionId, uint32 GridSize, int32 CellCoordsX, int32 CellCoordsY, int32 CellCoordsZ);
 #endif
+
+	static ENGINE_API bool IsPartitioned(const APartitionActor* Actor);
 };
 
 DEFINE_ACTORDESC_TYPE(APartitionActor, FPartitionActorDesc);

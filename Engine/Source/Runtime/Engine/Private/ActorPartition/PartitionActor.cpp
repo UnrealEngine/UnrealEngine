@@ -2,6 +2,7 @@
 
 #include "ActorPartition/PartitionActor.h"
 #include "ActorPartition/ActorPartitionSubsystem.h"
+#include "String/ParseTokens.h"
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PartitionActor)
 
 #if WITH_EDITOR
@@ -76,7 +77,7 @@ FString APartitionActor::GetActorName(UWorld* World, const UClass* Class, const 
 	return GetActorName(World, ActorPartitionId, GridSize, CellCoordsX, CellCoordsY, CellCoordsZ);
 }
 
-FString APartitionActor::GetActorName(UWorld* World, const FActorPartitionIdentifier& ActorPartitionId, uint32 GridSize,  int32 CellCoordsX, int32 CellCoordsY, int32 CellCoordsZ)
+FString APartitionActor::GetActorName(UWorld* World, const FActorPartitionIdentifier& ActorPartitionId, uint32 GridSize, int32 CellCoordsX, int32 CellCoordsY, int32 CellCoordsZ)
 {
 	TStringBuilderWithBuffer<TCHAR, NAME_SIZE> ActorNameBuilder;
 
@@ -121,5 +122,55 @@ void APartitionActor::SetLabelForActor(APartitionActor* Actor, const FActorParti
 	Actor->SetActorLabel(*ActorLabelBuilder);
 }
 #endif
+
+// Parse the actor name to confirm that it's a partitioned actor or not (see APartitionActor::GetActorName).
+bool APartitionActor::IsPartitioned(const APartitionActor* Actor)
+{
+#if WITH_EDITOR
+	int32 NumSeparators = 0;
+	bool bValidClass = false;
+	bool bValidGridSize = !Actor->ShouldIncludeGridSizeInName(Actor->GetWorld(), { Actor->GetClass(), Actor->GetGridGuid(), 0 });
+	bool bValidGridGuid = !Actor->GetGridGuid().IsValid();
+	int32 NumValidCoords = 0;
+
+	UE::String::ParseTokens(Actor->GetName(), TEXT("_"), 
+		[&Actor, &NumSeparators, &bValidClass, &bValidGridSize, &bValidGridGuid, &NumValidCoords](FStringView InToken)
+		{
+			switch (NumSeparators)
+			{
+			case 0:
+				bValidClass = Actor->GetClass()->GetName() == InToken;
+				break;
+
+			case 1:
+				if (!bValidGridGuid)
+				{
+					FGuid Guid;
+					bValidGridGuid = FGuid::ParseExact(InToken, EGuidFormats::Base36Encoded, Guid) && (Guid == Actor->GetGridGuid());
+					break;
+				}
+			[[fallthrough]];
+
+			case 2:
+				if (bValidGridGuid && !bValidGridSize)
+				{
+					bValidGridSize = FCString::Atoi(*FString(InToken)) == Actor->GetGridSize();
+					break;
+				}
+			[[fallthrough]];
+
+			default:
+				NumValidCoords++;
+				break;
+			}
+
+			NumSeparators++;
+		});
+
+	return bValidClass && bValidGridSize && bValidGridGuid && ((NumValidCoords == 3) || (NumValidCoords == 4));
+#else
+	return false;
+#endif // WITH_EDITOR
+}
 
 #undef LOCTEXT_NAMESPACE
