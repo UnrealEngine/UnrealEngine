@@ -9,6 +9,7 @@
 #include "AdvancedCook/AdvancedCookLaunchExtension.h"
 #include "ProfileWizard/ProfileWizardLaunchExtension.h"
 #include "DeprecatedProperties/DeprecatedPropertiesLaunchExtension.h"
+#include "BuildSync/BuildSyncLaunchExtension.h"
 
 class FCommonLaunchExtensionsModule : public IModuleInterface
 {
@@ -22,6 +23,7 @@ public:
 		Extensions.Add( MakeShared<FAdvancedCookLaunchExtension>() );
 		Extensions.Add( MakeShared<FProfileWizardLaunchExtension>() );
 		Extensions.Add( MakeShared<FDeprecatedPropertiesLaunchExtension>() );
+		Extensions.Add( MakeShared<FBuildSyncLaunchExtension>() );
 
 		for (TSharedRef<ProjectLauncher::FLaunchExtension> Extension : Extensions)
 		{
