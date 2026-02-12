@@ -7,6 +7,9 @@ Config for a stream
 Name | Description
 ---- | -----------
 `id` | `string`<br>Identifier for the stream
+`vCS` | `string`<br>Version control service for stream commits
+`repositoryName` | `string`<br>Repository name for version control systems that support multiple repositories
+`defaultBranchName` | `string`<br>Default branch name for version control systems that use branches (e.g., "main"). If not set, defaults to "main".
 `path` | `string`<br>Direct include path for the stream config. For backwards compatibility with old config files when including from a ProjectConfig object.
 `include` | [ConfigInclude](#configinclude)`[]`<br>Includes for other configuration files
 `macros` | [ConfigMacro](#configmacro)`[]`<br>Macros within this stream
