@@ -18,57 +18,77 @@ bool FAnimNextSimpleAnimGraphBuilder::Build(UE::UAF::FAnimGraphBuilderContext& I
 {
 	using namespace UE::UAF;
 
-	ensure(Stacks.Num() == 1);	// Currently only support a single stack
-
-	if (Stacks.Num() != 1 || Stacks[0].TraitStructs.Num() == 0)
+	if (!Validate())
 	{
 		return false;
 	}
 
-	const FTraitRegistry& TraitRegistry = FTraitRegistry::Get();
+	InContext.VariableStructs = VariableStructs;
 
-	InContext.VariableStructs.Reserve(Stacks[0].TraitStructs.Num());
+	// Index variables for mapping lookup
+	TMap<FAnimNextVariableReference, int32, TInlineSetAllocator<128>> VariableIndexMap;
+	VariableIndexMap.Reserve(VariableStructs.Num() * 4);
+	int32 VariableIndex = 0;
+	for (const UScriptStruct* VariableStruct : VariableStructs)
+	{
+		for (TFieldIterator<FProperty> It(VariableStruct); It; ++It)
+		{
+			VariableIndexMap.Add(FAnimNextVariableReference::FromName(It->GetFName(), VariableStruct), VariableIndex++);
+		}
+	}
 
 	struct FTraitStackData
 	{
 		FNodeHandle NodeHandle;
 		TArray<TInstancedStruct<FAnimNextTraitSharedData>, TInlineAllocator<4>> TraitStructs;
 		TArray<FTraitUID, TInlineAllocator<4>> TraitUIDs;
-		TMap<TPair<uint32, FName>, int32, TInlineSetAllocator<64>> VariableIndexMap;
+		TMap<TTuple<uint32, uint32, FName>, int32, TInlineSetAllocator<64>> VariableIndexMap;
 	};
 
 	TArray<FTraitStackData, TInlineAllocator<4>> TraitStacks;
 	TraitStacks.Reserve(Stacks.Num());
+	
+	// Setup trait stacks & variable mappings
+	const FTraitRegistry& TraitRegistry = FTraitRegistry::Get();
 
+	const int32 NumTraitStacks = Stacks.Num();
+	for (int32 TraitStackIndex = 0; TraitStackIndex < NumTraitStacks; ++TraitStackIndex)
 	{
-		FTraitStackData TraitStackData;
-		TraitStackData.TraitStructs = Stacks[0].TraitStructs;
-		TraitStackData.TraitUIDs.Reserve(Stacks[0].TraitStructs.Num());
-		TraitStacks.Add(MoveTemp(TraitStackData));
-	}
-
-	for (int32 TraitStackIndex = 0; TraitStackIndex < TraitStacks.Num(); ++TraitStackIndex)
-	{
-		FTraitStackData& TraitStackData = TraitStacks[TraitStackIndex];
-		int32 LatentPropertyIndex = 0;
 		int32 TraitIndex = 0;
-		for (TInstancedStruct<FAnimNextTraitSharedData>& TraitStruct : TraitStackData.TraitStructs)
+		const FAnimNextSimpleAnimGraphBuilderTraitStackDesc& StackDesc = Stacks[TraitStackIndex];
+
+		FTraitStackData TraitStackData;
+		TraitStackData.TraitStructs.Reserve(StackDesc.TraitDescs.Num());
+		TraitStackData.TraitUIDs.Reserve(StackDesc.TraitDescs.Num());
+
+		for (const FAnimNextSimpleAnimGraphBuilderTraitDesc& TraitDesc : StackDesc.TraitDescs)
 		{
-			const FTrait* Trait = TraitRegistry.Find(TraitStruct.GetScriptStruct());
+			TraitStackData.TraitStructs.Add(TraitDesc.TraitData);
+			const FTrait* Trait = TraitRegistry.Find(TraitDesc.TraitData.GetScriptStruct());
 			TraitStackData.TraitUIDs.Add(Trait->GetTraitUID());
-			if (TraitStackIndex == 0)
+
+			for (TFieldIterator<FProperty> It(TraitDesc.TraitData.GetScriptStruct()); It; ++It)
 			{
-				// Add the variables of the single trait stack we support as 'public interface' structs
-				InContext.VariableStructs.Add(TraitStruct.GetScriptStruct());
+				FName PropertyName = It->GetFName();
+
+				// See if this property is mapped
+				for (const FAnimNextSimpleAnimGraphBuilderVariableMapping& VariableMapping : TraitDesc.VariableMappings)
+				{
+					if (PropertyName == VariableMapping.PropertyName)
+					{
+						int32* VariableIndexPtr = VariableIndexMap.Find(VariableMapping.VariableReference);
+						if (ensure(VariableIndexPtr != nullptr))
+						{
+							TraitStackData.VariableIndexMap.Add({TraitIndex, TraitStackIndex, It->GetFName()}, *VariableIndexPtr);
+						}
+						break;
+					}
+				}
 			}
 
-			for (TFieldIterator<FProperty> It(TraitStruct.GetScriptStruct()); It; ++It)
-			{
-				TraitStackData.VariableIndexMap.Add({TraitIndex, It->GetFName()}, LatentPropertyIndex);
-				LatentPropertyIndex++;
-			}
 			TraitIndex++;
 		}
+		TraitStacks.Add(MoveTemp(TraitStackData));
 	}
 
 	// Register nodes
@@ -78,18 +98,46 @@ bool FAnimNextSimpleAnimGraphBuilder::Build(UE::UAF::FAnimGraphBuilderContext& I
 		const FNodeTemplate* NodeTemplate = FNodeTemplateBuilder::BuildNodeTemplate(InTraitStackData.TraitUIDs, NodeTemplateBuffer);
 		InTraitStackData.NodeHandle = InContext.TraitWriter.RegisterNode(*NodeTemplate);
 	};
-
-	const int32 NumTraitStacks = TraitStacks.Num();
+	
 	for (int32 TraitStackIndex = 0; TraitStackIndex < NumTraitStacks; ++TraitStackIndex)
 	{
 		FTraitStackData& TraitStackData = TraitStacks[TraitStackIndex];
 		RegisterNode(TraitStackData);
 
-		// Single trait we support is always the root
+		// First trait is always the root
 		if (TraitStackIndex == 0)
 		{
 			InContext.RootTraitHandle = FAnimNextEntryPointHandle(TraitStackData.NodeHandle);
 		}
+	}
+
+	// Link up stacks
+	for (int32 TraitStackIndex = 0; TraitStackIndex < NumTraitStacks; ++TraitStackIndex)
+	{
+		const FAnimNextSimpleAnimGraphBuilderTraitStackDesc& StackDesc = Stacks[TraitStackIndex];
+		FTraitStackData& StackData = TraitStacks[TraitStackIndex];
+		if (TraitStacks.IsValidIndex(StackDesc.Link.StackIndex))
+		{
+			FTraitStackData& TargetStackData = TraitStacks[StackDesc.Link.StackIndex];
+			if (TargetStackData.TraitStructs.IsValidIndex(StackDesc.Link.TraitIndex) && !StackDesc.Link.ChildName.IsNone())
+			{
+				TInstancedStruct<FAnimNextTraitSharedData>& TargetTraitStruct = TargetStackData.TraitStructs[StackDesc.Link.TraitIndex];
+				for (TFieldIterator<FProperty> It(TargetTraitStruct.GetScriptStruct()); It; ++It)
+				{
+					FStructProperty* StructProperty = CastField<FStructProperty>(*It);
+					if (StructProperty && StructProperty->GetFName() == StackDesc.Link.ChildName && StructProperty->Struct == FAnimNextTraitHandle::StaticStruct())
+					{
+						FAnimNextTraitHandle* Handle = It->ContainerPtrToValuePtr<FAnimNextTraitHandle>(TargetTraitStruct.GetMutableMemory());
+						*Handle = FAnimNextTraitHandle(StackData.NodeHandle);
+					}
+				}
+			}
+		}
+	}
+
+	for (int32 TraitStackIndex = 0; TraitStackIndex < NumTraitStacks; ++TraitStackIndex)
+	{
+		FTraitStackData& TraitStackData = TraitStacks[TraitStackIndex];
 
 		// Add new trait stack with refpose trait to cover 'unlinked' child pins
 		const FTrait* Trait = TraitRegistry.Find(FAnimNextReferencePoseTraitSharedData::StaticStruct());
@@ -101,20 +149,24 @@ bool FAnimNextSimpleAnimGraphBuilder::Build(UE::UAF::FAnimGraphBuilderContext& I
 				FStructProperty* StructProperty = CastField<FStructProperty>(*It);
 				if (StructProperty && StructProperty->Struct == FAnimNextTraitHandle::StaticStruct())
 				{
-					FTraitStackData RefPoseTraitStackData;
-					TInstancedStruct<FAnimNextTraitSharedData> InstancedStruct;
-					InstancedStruct.InitializeAsScriptStruct(FAnimNextReferencePoseTraitSharedData::StaticStruct());
-
-					RefPoseTraitStackData.TraitStructs.Add(MoveTemp(InstancedStruct));
-					RefPoseTraitStackData.TraitUIDs.Add(RefPoseUID);
-
-					RegisterNode(RefPoseTraitStackData);
-
-					// Link to this new stack
 					FAnimNextTraitHandle* Handle = It->ContainerPtrToValuePtr<FAnimNextTraitHandle>(TraitStruct.GetMutableMemory());
-					*Handle = FAnimNextTraitHandle(RefPoseTraitStackData.NodeHandle);
+					if (!Handle->GetNodeHandle().IsValid())
+					{
+						FTraitStackData RefPoseTraitStackData;
+						TInstancedStruct<FAnimNextTraitSharedData> InstancedStruct;
+						InstancedStruct.InitializeAsScriptStruct(FAnimNextReferencePoseTraitSharedData::StaticStruct());
 
-					TraitStacks.Add(RefPoseTraitStackData);
+						RefPoseTraitStackData.TraitStructs.Add(MoveTemp(InstancedStruct));
+						RefPoseTraitStackData.TraitUIDs.Add(RefPoseUID);
+
+						RegisterNode(RefPoseTraitStackData);
+
+						// Link to this new stack
+						*Handle = FAnimNextTraitHandle(RefPoseTraitStackData.NodeHandle);
+
+						// Mutating TraitStacks while iterating them here, but we dont want to iterate into the refpose stacks we are adding here so its OK
+						TraitStacks.Add(RefPoseTraitStackData);
+					}
 				}
 			}
 		}
@@ -126,9 +178,13 @@ bool FAnimNextSimpleAnimGraphBuilder::Build(UE::UAF::FAnimGraphBuilderContext& I
 	{
 		const FTraitStackData& TraitStackData = TraitStacks[TraitStackIndex];
 		InContext.TraitWriter.WriteNode(TraitStackData.NodeHandle,
-			[&TraitStackData](uint32 InTraitIndex, FName InPropertyName)
+			[&TraitStackData, TraitStackIndex](uint32 InTraitIndex, FName InPropertyName) -> uint16
 			{
-				return TraitStackData.VariableIndexMap.FindRef({InTraitIndex, InPropertyName});
+				if (const int32* IndexPtr = TraitStackData.VariableIndexMap.Find({InTraitIndex, TraitStackIndex, InPropertyName}))
+				{
+					return (uint16)*IndexPtr;
+				}
+				return MAX_uint16;
 			},
 			[&TraitStackData](uint32 InTraitIndex)
 			{
@@ -142,77 +198,348 @@ bool FAnimNextSimpleAnimGraphBuilder::Build(UE::UAF::FAnimGraphBuilderContext& I
 	return true;
 }
 
-void FAnimNextSimpleAnimGraphBuilder::ValidateTraitStruct(int32 InStackIndex, TConstStructView<FAnimNextTraitSharedData> InStruct)
+bool FAnimNextSimpleAnimGraphBuilder::ValidateTraitStruct(int32 InStackIndex, int32 InTraitIndex, TConstStructView<FAnimNextTraitSharedData> InStruct) const
 {
 	using namespace UE::UAF;
-
-	ensure(InStackIndex == 0);	// Currently only support a single stack
-	if (InStackIndex != 0)
-	{
-		return;
-	}
-
-	if (Stacks.Num() == 0)
-	{
-		Stacks.SetNum(InStackIndex + 1);
-	}
 
 	const FTraitRegistry& TraitRegistry = FTraitRegistry::Get();
 	const FTrait* Trait = TraitRegistry.Find(InStruct.GetScriptStruct());
 	if (Trait == nullptr)
 	{
 		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: Could not find registered trait"));
-		return;
+		return false;
 	}
 
-	if (Stacks[InStackIndex].TraitStructs.Num() == 0 && Trait->GetTraitMode() != ETraitMode::Base)
+	if (InTraitIndex == 0 && Trait->GetTraitMode() != ETraitMode::Base)
 	{
 		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: First trait should always be a base trait"));
-		return;
+		return false;
 	}
+
+	return true;
 }
 
-void FAnimNextSimpleAnimGraphBuilder::PushTraitStructViewToStack(int32 InStackIndex, TConstStructView<FAnimNextTraitSharedData> InStruct)
+bool FAnimNextSimpleAnimGraphBuilder::ValidateLink(int32 InOutputStackIndex, int32 InInputStackIndex, int32 InInputTraitIndex, FName InInputChildName) const
 {
 	using namespace UE::UAF;
 
-	ValidateTraitStruct(InStackIndex, InStruct);
-
-	auto FindExistingTrait = [&InStruct](const TInstancedStruct<FAnimNextTraitSharedData>& InExistingStruct)
+	if (!Stacks.IsValidIndex(InOutputStackIndex))
 	{
-		return InStruct.GetScriptStruct() == InExistingStruct.GetScriptStruct();
+		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: Output stack index is invalid"));
+		return false;
+	}
+
+	if (!Stacks.IsValidIndex(InInputStackIndex))
+	{
+		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: Input stack index is invalid"));
+		return false;
+	}
+
+	if (!Stacks[InInputStackIndex].TraitDescs.IsValidIndex(InInputTraitIndex))
+	{
+		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: Input trait index is invalid"));
+		return false;
+	}
+
+	const UScriptStruct* TraitStruct = Stacks[InInputStackIndex].TraitDescs[InInputTraitIndex].TraitData.GetScriptStruct();
+	const FStructProperty* ChildProperty = CastField<FStructProperty>(TraitStruct->FindPropertyByName(InInputChildName));
+	if (ChildProperty == nullptr || ChildProperty->Struct != FAnimNextTraitHandle::StaticStruct())
+	{
+		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: Input child name is invalid"));
+		return false;
+	}
+
+	return true;
+}
+
+bool FAnimNextSimpleAnimGraphBuilder::ValidateVariableMapping(FAnimNextVariableReference InVariable, int32 InInputStackIndex, int32 InInputTraitIndex, FName InInputPropertyName) const
+{
+	if (!InVariable.IsValid() || InVariable.GetObject() == nullptr || !InVariable.GetObject()->IsA<UScriptStruct>())
+	{
+		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: Variable reference is invalid"));
+		return false;
+	}
+
+	if (!VariableStructs.Contains(CastChecked<UScriptStruct>(InVariable.GetObject())))
+	{
+		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: No variable struct found for variable reference"));
+		return false;
+	}
+	
+	if (!Stacks.IsValidIndex(InInputStackIndex))
+	{
+		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: Input stack index is invalid"));
+		return false;
+	}
+
+	if (!Stacks[InInputStackIndex].TraitDescs.IsValidIndex(InInputTraitIndex))
+	{
+		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: Input trait index is invalid"));
+		return false;
+	}
+
+	const UScriptStruct* TraitStruct = Stacks[InInputStackIndex].TraitDescs[InInputTraitIndex].TraitData.GetScriptStruct();
+	const FProperty* ChildProperty = TraitStruct->FindPropertyByName(InInputPropertyName);
+	if (ChildProperty == nullptr)
+	{
+		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: Input property name is invalid"));
+		return false;
+	}
+
+	const FProperty* VariableProperty = InVariable.ResolveProperty();
+	if (VariableProperty == nullptr)
+	{
+		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: Variable property is invalid"));
+		return false;
+	}
+
+	if (VariableProperty->GetClass() != ChildProperty->GetClass())
+	{
+		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: Variable mapping property class does not match"));
+		return false;
+	}
+
+	return true;
+}
+
+bool FAnimNextSimpleAnimGraphBuilder::Validate() const
+{
+	if (Stacks.Num() == 0)
+	{
+		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: No stacks found"));
+		return false;
+	}
+
+	for(int32 StackIndex = 0; StackIndex < Stacks.Num(); ++StackIndex)
+	{
+		const FAnimNextSimpleAnimGraphBuilderTraitStackDesc& StackDesc = Stacks[StackIndex];
+		const int32 NumTraits = StackDesc.TraitDescs.Num();
+		if (NumTraits == 0)
+		{
+			ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: Empty stack found"));
+			return false;
+		}
+
+		for (int32 TraitIndex = 0; TraitIndex < NumTraits; ++TraitIndex)
+		{
+			const FAnimNextSimpleAnimGraphBuilderTraitDesc& TraitDesc = StackDesc.TraitDescs[TraitIndex];
+			if (!ValidateTraitStruct(StackIndex, TraitIndex, TraitDesc.TraitData))
+			{
+				return false;
+			}
+
+			if (StackDesc.Link.StackIndex != INDEX_NONE)
+			{
+				if (!ValidateLink(StackIndex, StackDesc.Link.StackIndex, StackDesc.Link.TraitIndex, StackDesc.Link.ChildName))
+				{
+					return false;
+				}
+			}
+			
+			for(const FAnimNextSimpleAnimGraphBuilderVariableMapping& VariableMapping : TraitDesc.VariableMappings)
+			{
+				if (!ValidateVariableMapping(VariableMapping.VariableReference, StackIndex, TraitIndex, VariableMapping.PropertyName))
+				{
+					return false;
+				}
+			}
+		}
+	}
+
+	return true;
+}
+
+void FAnimNextSimpleAnimGraphBuilder::AutoMapTraitHelper(int32 InStackIndex, const UScriptStruct* TraitStruct)
+{
+	VariableStructs.Add(TraitStruct);
+
+	const int32 TraitIndex = Stacks[InStackIndex].TraitDescs.IndexOfByPredicate([TraitStruct](const FAnimNextSimpleAnimGraphBuilderTraitDesc& InDesc)
+	{
+		return InDesc.TraitData.GetScriptStruct() == TraitStruct;
+	});
+	
+	if (ensure(TraitIndex != INDEX_NONE))
+	{
+		for (TFieldIterator<FProperty> It(TraitStruct); It; ++It)
+		{
+			// Dont auto-map child trait handles
+			if (FStructProperty* StructProperty = CastField<FStructProperty>(*It))
+			{
+				if (StructProperty->Struct == FAnimNextTraitHandle::StaticStruct())
+				{
+					continue;
+				}
+			}
+
+			const FName PropertyName = It->GetFName();
+			const FAnimNextVariableReference VariableReference = FAnimNextVariableReference::FromName(PropertyName, TraitStruct);
+			AddVariableMapping(VariableReference, InStackIndex, TraitIndex, PropertyName);
+		}
+	}
+}
+
+void FAnimNextSimpleAnimGraphBuilder::AddTraitStructView(int32 InStackIndex, UE::UAF::ETraitVariableMapping InMapping, TConstStructView<FAnimNextTraitSharedData> InStructView)
+{
+	using namespace UE::UAF;
+
+	if (Stacks.Num() < InStackIndex + 1)
+	{
+		Stacks.SetNum(InStackIndex + 1);
+	}
+
+	if (!ValidateTraitStruct(InStackIndex, Stacks[InStackIndex].TraitDescs.Num(), InStructView))
+	{
+		return;
+	}
+
+	const UScriptStruct* TraitStruct = InStructView.GetScriptStruct();
+
+	auto FindExistingTrait = [&InStructView](const FAnimNextSimpleAnimGraphBuilderTraitDesc& InExistingDesc)
+	{
+		return InStructView.GetScriptStruct() == InExistingDesc.TraitData.GetScriptStruct();
 	};
 
-	if (TInstancedStruct<FAnimNextTraitSharedData>* ExistingStruct = Stacks[InStackIndex].TraitStructs.FindByPredicate(FindExistingTrait))
+	if (FAnimNextSimpleAnimGraphBuilderTraitDesc* ExistingDesc = Stacks[InStackIndex].TraitDescs.FindByPredicate(FindExistingTrait))
 	{
-		*ExistingStruct = InStruct;
+		ExistingDesc->TraitData = InStructView;
 	}
 	else
 	{
-		Stacks[InStackIndex].TraitStructs.Emplace(InStruct);
+		FAnimNextSimpleAnimGraphBuilderTraitDesc Desc;
+		Desc.TraitData = InStructView;
+		Stacks[InStackIndex].TraitDescs.Emplace(MoveTemp(Desc));
+	}
+
+	if (InMapping == ETraitVariableMapping::All)
+	{
+		AutoMapTraitHelper(InStackIndex, TraitStruct);
 	}
 
 	InvalidateKey();
 }
 
-void FAnimNextSimpleAnimGraphBuilder::PushTraitInstancedStructToStack(int32 InStackIndex, TInstancedStruct<FAnimNextTraitSharedData>&& InStruct)
+void FAnimNextSimpleAnimGraphBuilder::AddTraitInstancedStruct(int32 InStackIndex, UE::UAF::ETraitVariableMapping InMapping, TInstancedStruct<FAnimNextTraitSharedData>&& InStruct)
 {
 	using namespace UE::UAF;
 
-	ValidateTraitStruct(InStackIndex, InStruct);
-
-	auto FindExistingTrait = [&InStruct](const TInstancedStruct<FAnimNextTraitSharedData>& InExistingStruct)
+	if (Stacks.Num() < InStackIndex + 1)
 	{
-		return InStruct.GetScriptStruct() == InExistingStruct.GetScriptStruct();
+		Stacks.SetNum(InStackIndex + 1);
+	}
+
+	if (!ValidateTraitStruct(InStackIndex, Stacks[InStackIndex].TraitDescs.Num(), InStruct))
+	{
+		return;
+	}
+
+	const UScriptStruct* TraitStruct = InStruct.GetScriptStruct();
+
+	auto FindExistingTrait = [&InStruct](const FAnimNextSimpleAnimGraphBuilderTraitDesc& InExistingDesc)
+	{
+		return InStruct.GetScriptStruct() == InExistingDesc.TraitData.GetScriptStruct();
 	};
 
-	if (TInstancedStruct<FAnimNextTraitSharedData>* ExistingStruct = Stacks[InStackIndex].TraitStructs.FindByPredicate(FindExistingTrait))
+	if (FAnimNextSimpleAnimGraphBuilderTraitDesc* ExistingDesc = Stacks[InStackIndex].TraitDescs.FindByPredicate(FindExistingTrait))
+	{
+		ExistingDesc->TraitData = MoveTemp(InStruct);
+	}
+	else
+	{
+		FAnimNextSimpleAnimGraphBuilderTraitDesc Desc;
+		Desc.TraitData = MoveTemp(InStruct);
+		Stacks[InStackIndex].TraitDescs.Emplace(MoveTemp(Desc));
+	}
+
+	if (InMapping == ETraitVariableMapping::All)
+	{
+		AutoMapTraitHelper(InStackIndex, TraitStruct);
+	}
+
+	InvalidateKey();
+}
+
+void FAnimNextSimpleAnimGraphBuilder::AddLink(int32 InOutputStackIndex, int32 InInputStackIndex, int32 InInputTraitIndex, FName InInputChildName)
+{
+	if (ValidateLink(InOutputStackIndex, InInputStackIndex, InInputTraitIndex, InInputChildName))
+	{
+		FAnimNextSimpleAnimGraphBuilderTraitStackDesc& StackDesc = Stacks[InOutputStackIndex];
+		StackDesc.Link.StackIndex = InInputStackIndex;
+		StackDesc.Link.TraitIndex = InInputTraitIndex;
+		StackDesc.Link.ChildName = InInputChildName;
+	}
+	
+	InvalidateKey();
+}
+
+void FAnimNextSimpleAnimGraphBuilder::AddVariableMapping(FAnimNextVariableReference InVariable, int32 InInputStackIndex, int32 InInputTraitIndex, FName InInputPropertyName)
+{
+	if (ValidateVariableMapping(InVariable, InInputStackIndex, InInputTraitIndex, InInputPropertyName))
+	{
+		FAnimNextSimpleAnimGraphBuilderVariableMapping Mapping;
+		Mapping.VariableReference = InVariable;
+		Mapping.PropertyName = InInputPropertyName;
+		Stacks[InInputStackIndex].TraitDescs[InInputTraitIndex].VariableMappings.Add(Mapping);
+	}
+	
+	InvalidateKey();
+}
+
+void FAnimNextSimpleAnimGraphBuilder::AddVariableMappingToAll(FAnimNextVariableReference InVariable, FName InInputPropertyName)
+{
+	if (!InVariable.IsValid() || InVariable.GetObject() == nullptr || !InVariable.GetObject()->IsA<UScriptStruct>())
+	{
+		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: Variable reference is invalid"));
+		return;
+	}
+
+	if (!VariableStructs.Contains(CastChecked<UScriptStruct>(InVariable.GetObject())))
+	{
+		ensureMsgf(false, TEXT("FAnimNextSimpleAnimGraphBuilder: No variable struct found for variable reference"));
+		return;
+	}
+
+	for (FAnimNextSimpleAnimGraphBuilderTraitStackDesc& StackDesc : Stacks)
+	{
+		for(FAnimNextSimpleAnimGraphBuilderTraitDesc& TraitDesc : StackDesc.TraitDescs)
+		{
+			for (TFieldIterator<FProperty> It(TraitDesc.TraitData.GetScriptStruct()); It; ++It)
+			{
+				const FName PropertyName = It->GetFName();
+				if (PropertyName == InInputPropertyName)
+				{
+					FAnimNextSimpleAnimGraphBuilderVariableMapping Mapping;
+					Mapping.VariableReference = InVariable;
+					Mapping.PropertyName = InInputPropertyName;
+					TraitDesc.VariableMappings.Add(Mapping);
+
+					InvalidateKey();
+				}
+			}
+		}
+	}
+}
+
+void FAnimNextSimpleAnimGraphBuilder::AddVariableStruct(const UScriptStruct* InStruct)
+{
+	VariableStructs.Add(InStruct);
+}
+
+void FAnimNextSimpleAnimGraphBuilder::AddComponentStruct(const UScriptStruct* InStruct)
+{
+	using namespace UE::UAF;
+
+	auto FindExistingStruct = [&InStruct](const UScriptStruct* InExistingStruct)
+	{
+		return InStruct == InExistingStruct;
+	};
+
+	if (TObjectPtr<const UScriptStruct>* ExistingStruct = ComponentStructs.FindByPredicate(FindExistingStruct))
 	{
 		*ExistingStruct = InStruct;
 	}
 	else
 	{
-		Stacks[InStackIndex].TraitStructs.Emplace(MoveTemp(InStruct));
+		ComponentStructs.Emplace(InStruct);
 	}
 
 	InvalidateKey();
@@ -225,13 +552,38 @@ uint64 FAnimNextSimpleAnimGraphBuilder::RecalculateKey() const
 	Hash.Update(&NumStacks, sizeof(NumStacks));
 	for (const FAnimNextSimpleAnimGraphBuilderTraitStackDesc& StackDesc : Stacks)
 	{
-		const int32 StackSize = StackDesc.TraitStructs.Num();
+		const int32 StackSize = StackDesc.TraitDescs.Num();
 		Hash.Update(&StackSize, sizeof(StackSize));
-		for(const TInstancedStruct<FAnimNextTraitSharedData>& InstancedStruct : StackDesc.TraitStructs)
+		Hash.Update(&StackDesc.Link, sizeof(StackDesc.Link));
+		for(const FAnimNextSimpleAnimGraphBuilderTraitDesc& TraitDesc : StackDesc.TraitDescs)
 		{
-			const UScriptStruct* Struct = InstancedStruct.GetScriptStruct();
+			const UScriptStruct* Struct = TraitDesc.TraitData.GetScriptStruct();
 			Hash.Update(&Struct, sizeof(Struct));
+
+			const int32 NumVariableMappings = TraitDesc.VariableMappings.Num();
+			Hash.Update(&NumVariableMappings, sizeof(NumVariableMappings));
+			for (const FAnimNextSimpleAnimGraphBuilderVariableMapping& VariableMapping : TraitDesc.VariableMappings)
+			{
+				uint32 VariableHash = GetTypeHash(VariableMapping.VariableReference);
+				Hash.Update(&VariableHash, sizeof(VariableHash));
+				uint32 PropertyNameHash = GetTypeHash(VariableMapping.PropertyName);
+				Hash.Update(&PropertyNameHash, sizeof(PropertyNameHash));
+			}
 		}
+	}
+
+	const int32 NumVariables = VariableStructs.Num();
+	Hash.Update(&NumVariables, sizeof(NumVariables));
+	for (const UScriptStruct* VariableStruct : VariableStructs)
+	{
+		Hash.Update(&VariableStruct, sizeof(VariableStruct));
+	}
+
+	const int32 NumComponents = ComponentStructs.Num();
+	Hash.Update(&NumComponents, sizeof(NumComponents));
+	for (const UScriptStruct* ComponentStruct: ComponentStructs)
+	{
+		Hash.Update(&ComponentStruct, sizeof(ComponentStruct));
 	}
 
 	return Hash.Finalize().Hash;

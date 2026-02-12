@@ -11,6 +11,8 @@
 
 #define UE_API UAF_API
 
+struct FAnimNextModuleInstance;
+
 namespace UE::UAF
 {
 	struct FSystemFactory;
@@ -55,8 +57,8 @@ struct FUAFSystemFactoryParams
 	FUAFSystemFactoryParams& AddComponent()
 	{
 		static_assert(std::is_base_of_v<FUAFAssetInstanceComponent,  ComponentType>, "Components must derive from FUAFAssetInstanceComponent");
-		TInstancedStruct<FUAFAssetInstanceComponent> InstancedStruct(TBaseStructure<ComponentType>::Get());
-		Builder.AddComponentInstancedStruct(MoveTemp(InstancedStruct));
+		ComponentType Component;
+		Builder.AddComponentStructView(TConstStructView<FUAFAssetInstanceComponent>(Component));
 		return *this;
 	}
 
@@ -81,14 +83,15 @@ struct FUAFSystemFactoryParams
 		return *this;
 	}
 
-	// Apply these params to the supplied instance.
-	UE_API void InitializeInstance(FUAFAssetInstance& InInstance) const;
-
 	// Clear these parameters back to empty
 	UE_API void Reset();
 
 private:
 	friend UE::UAF::FSystemFactory;
+	friend FAnimNextModuleInstance;
+
+	// Apply these params to the supplied instance.
+	UE_API void InitializeInstance(FUAFAssetInstance& InInstance) const;
 
 	// Method used to create a system
 	UPROPERTY(EditAnywhere, Category = Parameters)

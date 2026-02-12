@@ -35,6 +35,9 @@ public:
 
 	// Variable structs used to communicate with the graph
 	TArray<const UScriptStruct*> VariableStructs;
+
+	// Component structs used to communicate with the graph instance
+	TArray<const UScriptStruct*> ComponentStructs;
 };
 
 }

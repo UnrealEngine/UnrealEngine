@@ -91,12 +91,19 @@ struct FSystemFactory
 	UE_API static void RegisterAsset(const TSubScriptStructOf<FUAFSystemFactoryAsset>& AssetStructType, FUAFSystemFactoryParams&& InParams, FParamsInitializer&& InInitializer);
 
 	template<typename TAssetData>
-	static void RegisterAsset(FUAFSystemFactoryParams&& InParams, TParamsInitializer<TAssetData>&& InInitializer)
+	static void RegisterAsset(FUAFSystemFactoryParams&& InParams, TParamsInitializer<TAssetData>&& InInitializer = nullptr)
 	{
-		RegisterAsset(TAssetData::StaticStruct(), MoveTemp(InParams), [InInitializer](const FSystemFactoryParamsInitializerContext& InContext)
+		if (InInitializer)
+		{
+			RegisterAsset(TAssetData::StaticStruct(), MoveTemp(InParams), [Initializer = MoveTemp(InInitializer)](const FSystemFactoryParamsInitializerContext& InContext)
 			{
-				InInitializer(*InContext.GetAssetData().GetPtr<TAssetData>(), InContext);
+				Initializer(*InContext.GetAssetData().GetPtr<TAssetData>(), InContext);
 			});
+		}
+		else
+		{
+			RegisterAsset(TAssetData::StaticStruct(), MoveTemp(InParams), nullptr);
+		}
 	}
 
 	// Get all registered classes used to generate factory systems

@@ -7,6 +7,8 @@
 #include "Script/UAFScriptComponent.h"
 #include "UAFSimplePrePhysicsGraphComponent.generated.h"
 
+#define UE_API UAFANIMGRAPH_API
+
 class USkeletalMeshComponent;
 struct FAnimNextAnimGraph;
 
@@ -21,11 +23,11 @@ private:
 	static void PrePhysics(TStructView<FUAFScriptComponent> InScriptComponent, TConstStructView<FUAFScriptContextData> InContextData);
 
 	// FUAFScriptComponent interface
-	virtual void CallEventByName(TConstStructView<FUAFScriptContextData> InContextData) override;
-	virtual TConstArrayView<UE::UAF::FScriptEventInfo> GetScriptEvents() override;
+	UE_API virtual void CallEventByName(TConstStructView<FUAFScriptContextData> InContextData) override;
+	UE_API virtual TConstArrayView<UE::UAF::FScriptEventInfo> GetScriptEvents() override;
 
 	// FUAFAssetInstanceComponent interface
-	virtual void OnBindToInstance() override;
+	UE_API virtual void OnBindToInstance() override;
 
 	// The mesh we output to
 	UPROPERTY(Transient)
@@ -46,3 +48,5 @@ private:
 	// Reference to injected graph data in variables
 	FAnimNextAnimGraph* Graph = nullptr;
 };
+
+#undef UE_API

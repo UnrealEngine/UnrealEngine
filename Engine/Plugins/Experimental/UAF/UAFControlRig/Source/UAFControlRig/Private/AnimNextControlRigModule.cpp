@@ -61,13 +61,13 @@ void FAnimNextControlRigModule::RegisterGraphFactories() const
 
 	{
 		FAnimNextFactoryParams Params;
-		Params.PushPublicTraitStruct<FControlRigTraitSharedData>();
+		Params.AddTraitStruct<FControlRigTraitSharedData>(ETraitVariableMapping::All, 0);
 
 		FAnimGraphFactory::RegisterAsset<FUAFGraphFactoryAsset_ControlRig>(
 		MoveTemp(Params),
 		[](TConstStructView<FUAFGraphFactoryAsset_ControlRig> AssetData, const FFactoryParamsInitializerContext& InContext)
 		{
-			ensure(InContext.AccessStruct<FControlRigTraitSharedData>([&AssetData, &InContext](FControlRigTraitSharedData& InStruct)
+			ensure(InContext.AccessTraitStruct<FControlRigTraitSharedData>(0, [&AssetData, &InContext](FControlRigTraitSharedData& InStruct)
 			{
 				InStruct.ControlRigClass = AssetData.Get().ControlRigClass;
 			}));
@@ -101,17 +101,17 @@ void FAnimNextControlRigModule::RegisterSystemFactories() const
 	}
 }
 
-void FAnimNextControlRigModule::RegisterAssetData() const
+void FAnimNextControlRigModule::RegisterAssetData()
 {
 #if WITH_EDITORONLY_DATA
-	UE::UAF::FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_ControlRig, UControlRigBlueprint>(
+	ControlRigBlueprintClassPath = UE::UAF::FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_ControlRig, UControlRigBlueprint>(
 		[](const UControlRigBlueprint* Blueprint)
 			{
 				return FUAFGraphFactoryAsset_ControlRig(Blueprint->GetControlRigAssetReference().GetBlueprintClass());
 			}) ;
 #endif // WITH_EDITORONLY_DATA
 
-	UE::UAF::FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_ControlRig, UControlRigBlueprintGeneratedClass>(
+	ControlRigBlueprintGeneratedClassPath = UE::UAF::FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_ControlRig, UControlRigBlueprintGeneratedClass>(
 		[](const UControlRigBlueprintGeneratedClass* BlueprintClass)
 			{
 				return FUAFGraphFactoryAsset_ControlRig(const_cast<UControlRigBlueprintGeneratedClass*>(BlueprintClass));
@@ -121,9 +121,9 @@ void FAnimNextControlRigModule::RegisterAssetData() const
 void FAnimNextControlRigModule::UnregisterAssetData() const
 {
 #if WITH_EDITORONLY_DATA
-	FAssetDataFactory::UnregisterAsset<UControlRigBlueprint>();
+	FAssetDataFactory::UnregisterAsset(ControlRigBlueprintClassPath);
 #endif // WITH_EDITORONLY_DATA
-	FAssetDataFactory::UnregisterAsset<UControlRigBlueprintGeneratedClass>();
+	FAssetDataFactory::UnregisterAsset(ControlRigBlueprintGeneratedClassPath);
 }
 } // end namespace
 

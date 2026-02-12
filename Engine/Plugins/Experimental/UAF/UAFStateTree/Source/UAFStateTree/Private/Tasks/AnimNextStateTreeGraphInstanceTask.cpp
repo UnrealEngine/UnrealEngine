@@ -21,17 +21,6 @@ bool FAnimNextGraphInstanceTaskInstanceData::Serialize(FArchive& Ar)
 	return false;
 }
 
-template<typename TTraitData>
-const TTraitData* FindTraitByType(const TArray<TInstancedStruct<FAnimNextTraitSharedData>>& Traits)
-{
-	const TInstancedStruct<FAnimNextTraitSharedData>* FoundItem = Traits.FindByPredicate( [](const TInstancedStruct<FAnimNextTraitSharedData>& Candidate)
-		{
-			return Candidate.IsValid() && Candidate.GetScriptStruct() == TTraitData::StaticStruct(); 
-		});
-
-	return FoundItem != nullptr ? FoundItem->GetPtr<TTraitData>() : nullptr;
-}
-
 void FAnimNextGraphInstanceTaskInstanceData::PostSerialize(const FArchive& Ar)
 {
 	if (Ar.IsLoading() == false)
@@ -73,12 +62,15 @@ void FAnimNextGraphInstanceTaskInstanceData::PostSerialize(const FArchive& Ar)
 
 				auto PatchInLegacyPropertyByName = [this, SourceContainerPtr](const FPropertyBagPropertyDesc& InDesc)
 					{
-						for (TInstancedStruct<FAnimNextTraitSharedData>& Struct : Parameters_DEPRECATED.Builder.Stacks[0].TraitStructs)
+						for (FAnimNextSimpleAnimGraphBuilderTraitDesc& TraitDesc : Parameters_DEPRECATED.Builder.Stacks[0].TraitDescs)
 						{
-							uint8* TargetContainerPtr = Struct.GetMutableMemory();
-							for (TFieldIterator<FProperty> It(Struct.GetScriptStruct()); It; ++It)
+							uint8* TargetContainerPtr = TraitDesc.TraitData.GetMutableMemory();
+							const UScriptStruct* ScriptStruct = TraitDesc.TraitData.GetScriptStruct();
+							if (TargetContainerPtr && ScriptStruct)
 							{
-								auto NameMatches = [](const FProperty* InProperty, FName InNameA, FName InNameB)
+								for (TFieldIterator<FProperty> It(ScriptStruct); It; ++It)
+								{
+									auto NameMatches = [](const FProperty* InProperty, FName InNameA, FName InNameB)
 									{
 										if (InNameA == InNameB)
 										{
@@ -97,12 +89,13 @@ void FAnimNextGraphInstanceTaskInstanceData::PostSerialize(const FArchive& Ar)
 										return false;
 									};
 
-								if (NameMatches(*It, It->GetFName(), InDesc.Name) && It->GetClass() == InDesc.CachedProperty->GetClass())
-								{
-									const uint8* SourcePtr = InDesc.CachedProperty->ContainerPtrToValuePtr<uint8>(SourceContainerPtr);
-									uint8* TargetPtr = It->ContainerPtrToValuePtr<uint8>(TargetContainerPtr);
-									It->CopyCompleteValue(TargetPtr, SourcePtr);
-									break;
+									if (NameMatches(*It, It->GetFName(), InDesc.Name) && It->GetClass() == InDesc.CachedProperty->GetClass())
+									{
+										const uint8* SourcePtr = InDesc.CachedProperty->ContainerPtrToValuePtr<uint8>(SourceContainerPtr);
+										uint8* TargetPtr = It->ContainerPtrToValuePtr<uint8>(TargetContainerPtr);
+										It->CopyCompleteValue(TargetPtr, SourcePtr);
+										break;
+									}
 								}
 							}
 						}
@@ -125,9 +118,19 @@ void FAnimNextGraphInstanceTaskInstanceData::PostSerialize(const FArchive& Ar)
 			// only check first entry in stack
 			if (Parameters_DEPRECATED.Builder.Stacks.Num() > 0)
 			{
+				auto FindTraitByType = []<typename TTraitData>(const TArray<FAnimNextSimpleAnimGraphBuilderTraitDesc>& TraitDescs)
+				{
+					const FAnimNextSimpleAnimGraphBuilderTraitDesc* FoundItem = TraitDescs.FindByPredicate( [](const FAnimNextSimpleAnimGraphBuilderTraitDesc& Candidate)
+					{
+						return Candidate.TraitData.IsValid() && Candidate.TraitData.GetScriptStruct() == TTraitData::StaticStruct(); 
+					});
+
+					return FoundItem != nullptr ? FoundItem->TraitData.GetPtr<TTraitData>() : nullptr;
+				};
+				
 				if (FUAFGraphFactoryAsset_Animation* AnimationAsset = AssetData.GetMutablePtr<FUAFGraphFactoryAsset_Animation>())
 				{
-					if (const UE::UAF::FSequencePlayerData* SequenceTraitData = FindTraitByType<UE::UAF::FSequencePlayerData>(Parameters_DEPRECATED.Builder.Stacks[0].TraitStructs))
+					if (const UE::UAF::FSequencePlayerData* SequenceTraitData = FindTraitByType.operator()<UE::UAF::FSequencePlayerData>(Parameters_DEPRECATED.Builder.Stacks[0].TraitDescs))
 					{
 						if (ensure(AnimationAsset->AnimationSequence == SequenceTraitData->AnimSequence)) // We expect this to have been equal in the first place
 						{
@@ -138,7 +141,7 @@ void FAnimNextGraphInstanceTaskInstanceData::PostSerialize(const FArchive& Ar)
 				}
 				else if (FUAFGraphFactoryAsset_BlendSpace* BlendSpaceAsset = AssetData.GetMutablePtr<FUAFGraphFactoryAsset_BlendSpace>())
 				{
-					if (const UE::UAF::FBlendSpacePlayerData* BlendSpaceData = FindTraitByType<UE::UAF::FBlendSpacePlayerData>(Parameters_DEPRECATED.Builder.Stacks[0].TraitStructs))
+					if (const UE::UAF::FBlendSpacePlayerData* BlendSpaceData = FindTraitByType.operator()<UE::UAF::FBlendSpacePlayerData>(Parameters_DEPRECATED.Builder.Stacks[0].TraitDescs))
 					{
 						if (ensure(BlendSpaceAsset->BlendSpace == BlendSpaceData->BlendSpace)) // We expect this to have been equal in the first place
 						{

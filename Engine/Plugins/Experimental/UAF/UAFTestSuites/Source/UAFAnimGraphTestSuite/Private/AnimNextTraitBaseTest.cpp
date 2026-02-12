@@ -1552,9 +1552,9 @@ bool FAnimationAnimNextRuntimeTest_SimpleGraphBuilder::RunTest(const FString& In
 			FAnimGraphBuilderContext AnimGraphBuilderContext;
 			{
 				FAnimNextSimpleAnimGraphBuilder Builder;
-				Builder.PushTraitStructViewToStack(0, TraitBaseRef0);
-				Builder.PushTraitStructViewToStack(0, TraitAddRef0);
-				Builder.PushTraitStructViewToStack(0, TraitNativeRef0);
+				Builder.AddTraitStructView(0, ETraitVariableMapping::All, TraitBaseRef0);
+				Builder.AddTraitStructView(0, ETraitVariableMapping::All, TraitAddRef0);
+				Builder.AddTraitStructView(0, ETraitVariableMapping::All, TraitNativeRef0);
 
 				const bool bResult = Builder.Build(AnimGraphBuilderContext);
 				AddErrorIfFalse(bResult, "FAnimationAnimNextRuntimeTest_SimpleGraphBuilder -> Builder failed");

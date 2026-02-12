@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Modules/ModuleInterface.h"
+#include "UObject/TopLevelAssetPath.h"
 
 namespace UE::UAF
 {
@@ -18,6 +19,8 @@ public:
 private:
 	void RegisterAssets();
 	void UnregisterAssets();
+	
+	FTopLevelAssetPath UAFSystemClassPath;
 };
 
 }

@@ -20,6 +20,7 @@
 TEST_CLASS(FUAFAssetDataTests, "Animation.UAF.Functional")
 {
 	TObjectPtr<UUAFAssetDataTestObject> TestObject;
+	FTopLevelAssetPath UAFAssetDataTestObjectClassPath;
 	TEST_METHOD(Verify_Asset_Factory)
 	{
 		TestCommandBuilder
@@ -29,7 +30,7 @@ TEST_CLASS(FUAFAssetDataTests, "Animation.UAF.Functional")
 				ASSERT_THAT(IsFalse(UE::UAF::FAssetDataFactory::GetRegisteredObjectClasses<FUAFGraphFactoryAsset_Test>().Contains(UUAFAssetDataTestObject::StaticClass())))
 				ASSERT_THAT(IsFalse(UE::UAF::FAssetDataFactory::GetRegisteredObjectClasses<FUAFGraphFactoryAsset>().Contains(UUAFAssetDataTestObject::StaticClass())))
 				
-				UE::UAF::FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_Test, UUAFAssetDataTestObject>(
+				UAFAssetDataTestObjectClassPath = UE::UAF::FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_Test, UUAFAssetDataTestObject>(
 		[](const UUAFAssetDataTestObject* TestObject)
 				{
 						FUAFGraphFactoryAsset_Test TestAsset;
@@ -70,7 +71,7 @@ TEST_CLASS(FUAFAssetDataTests, "Animation.UAF.Functional")
 			})
 		.OnTearDown(TEXT("Unregister Test Asset Data"), [&]()
 		{
-			UE::UAF::FAssetDataFactory::UnregisterAsset<UUAFAssetDataTestObject>();
+			UE::UAF::FAssetDataFactory::UnregisterAsset(UAFAssetDataTestObjectClassPath);
 			TestObject = nullptr;
 		});
 	}
@@ -100,15 +101,16 @@ TEST_CLASS(FUAFAssetDataTests, "Animation.UAF.Functional")
 				FAnimNextFactoryParams Params = UE::UAF::FAnimGraphFactory::GetDefaultParamsForAsset(AnimAsset);
 				FAnimNextSimpleAnimGraphBuilder& GraphBuilder = ((FAnimNextSimpleAnimGraphBuilder&)Params.GetBuilder());
 				ASSERT_THAT(IsTrue(GraphBuilder.Stacks.Num() > 0));
-				ASSERT_THAT(IsTrue(GraphBuilder.Stacks[0].TraitStructs.Num() > 0));
-				const TInstancedStruct<FAnimNextTraitSharedData>* SequencePlayerTraitData = GraphBuilder.Stacks[0].TraitStructs.FindByPredicate(
-					[](const TInstancedStruct<FAnimNextTraitSharedData>& Item)
+				ASSERT_THAT(IsTrue(GraphBuilder.Stacks[0].TraitDescs.Num() > 0));
+				const FAnimNextSimpleAnimGraphBuilderTraitDesc* SequencePlayerTraitDesc = GraphBuilder.Stacks[0].TraitDescs.FindByPredicate(
+					[](const FAnimNextSimpleAnimGraphBuilderTraitDesc& Item)
 					{
-						return Item.GetPtr<UE::UAF::FSequencePlayerData>() != nullptr;
+						return Item.TraitData.GetPtr<UE::UAF::FSequencePlayerData>() != nullptr;
 					});
-				ASSERT_THAT(IsNotNull(SequencePlayerTraitData));
-
-				const UE::UAF::FSequencePlayerData* TypedSequencePlayerData = SequencePlayerTraitData->GetPtr<UE::UAF::FSequencePlayerData>();
+				ASSERT_THAT(IsNotNull(SequencePlayerTraitDesc));
+				ASSERT_THAT(IsNotNull(SequencePlayerTraitDesc->TraitData.GetMemory()));
+				
+				const UE::UAF::FSequencePlayerData* TypedSequencePlayerData = SequencePlayerTraitDesc->TraitData.GetPtr<UE::UAF::FSequencePlayerData>();
 				ASSERT_THAT(IsNotNull(TypedSequencePlayerData));
 				ASSERT_THAT(IsNear(TestRateScale, TypedSequencePlayerData->PlayRate, UE_SMALL_NUMBER));
 				ASSERT_THAT(AreEqual(TestLoopMode, TypedSequencePlayerData->LoopMode));
@@ -146,15 +148,16 @@ TEST_CLASS(FUAFAssetDataTests, "Animation.UAF.Functional")
 				FAnimNextFactoryParams Params = UE::UAF::FAnimGraphFactory::GetDefaultParamsForAsset(BlendSpace_Asset);
 				FAnimNextSimpleAnimGraphBuilder& GraphBuilder = ((FAnimNextSimpleAnimGraphBuilder&)Params.GetBuilder());
 				ASSERT_THAT(IsTrue(GraphBuilder.Stacks.Num() > 0));
-				ASSERT_THAT(IsTrue(GraphBuilder.Stacks[0].TraitStructs.Num() > 0));
-				const TInstancedStruct<FAnimNextTraitSharedData>* SequencePlayerTraitData = GraphBuilder.Stacks[0].TraitStructs.FindByPredicate(
-					[](const TInstancedStruct<FAnimNextTraitSharedData>& Item)
+				ASSERT_THAT(IsTrue(GraphBuilder.Stacks[0].TraitDescs.Num() > 0));
+				const FAnimNextSimpleAnimGraphBuilderTraitDesc* BlendSpacePlayerTraitDesc = GraphBuilder.Stacks[0].TraitDescs.FindByPredicate(
+					[](const FAnimNextSimpleAnimGraphBuilderTraitDesc& Item)
 					{
-						return Item.GetPtr<UE::UAF::FBlendSpacePlayerData>() != nullptr;
+						return Item.TraitData.GetPtr<UE::UAF::FBlendSpacePlayerData>() != nullptr;
 					});
-				ASSERT_THAT(IsNotNull(SequencePlayerTraitData));
+				ASSERT_THAT(IsNotNull(BlendSpacePlayerTraitDesc));
+				ASSERT_THAT(IsNotNull(BlendSpacePlayerTraitDesc->TraitData.GetMemory()));
 
-				const UE::UAF::FBlendSpacePlayerData* TypedBlendSpacePlayerData = SequencePlayerTraitData->GetPtr<UE::UAF::FBlendSpacePlayerData>();
+				const UE::UAF::FBlendSpacePlayerData* TypedBlendSpacePlayerData = BlendSpacePlayerTraitDesc->TraitData.GetPtr<UE::UAF::FBlendSpacePlayerData>();
 				ASSERT_THAT(IsNotNull(TypedBlendSpacePlayerData));
 				ASSERT_THAT(IsNear(TestRateScale, TypedBlendSpacePlayerData->PlayRate, UE_SMALL_NUMBER));
 				ASSERT_THAT(IsNear(TestX, TypedBlendSpacePlayerData->XAxisSamplePoint, UE_SMALL_NUMBER));
@@ -187,15 +190,16 @@ TEST_CLASS(FUAFAssetDataTests, "Animation.UAF.Functional")
     			FAnimNextFactoryParams Params = UE::UAF::FAnimGraphFactory::GetDefaultParamsForAsset(Graph_Asset);
     			FAnimNextSimpleAnimGraphBuilder& GraphBuilder = ((FAnimNextSimpleAnimGraphBuilder&)Params.GetBuilder());
     			ASSERT_THAT(IsTrue(GraphBuilder.Stacks.Num() > 0));
-    			ASSERT_THAT(IsTrue(GraphBuilder.Stacks[0].TraitStructs.Num() > 0));
-    			const TInstancedStruct<FAnimNextTraitSharedData>* SequencePlayerTraitData = GraphBuilder.Stacks[0].TraitStructs.FindByPredicate(
-    				[](const TInstancedStruct<FAnimNextTraitSharedData>& Item)
+    			ASSERT_THAT(IsTrue(GraphBuilder.Stacks[0].TraitDescs.Num() > 0));
+    			const FAnimNextSimpleAnimGraphBuilderTraitDesc* InjectionSiteTraitDesc = GraphBuilder.Stacks[0].TraitDescs.FindByPredicate(
+    				[](const FAnimNextSimpleAnimGraphBuilderTraitDesc& Item)
     				{
-    					return Item.GetPtr<UE::UAF::FInjectionSiteTraitData>() != nullptr;
+    					return Item.TraitData.GetPtr<UE::UAF::FInjectionSiteTraitData>() != nullptr;
     				});
-    			ASSERT_THAT(IsNotNull(SequencePlayerTraitData));
+    			ASSERT_THAT(IsNotNull(InjectionSiteTraitDesc));
+    			ASSERT_THAT(IsNotNull(InjectionSiteTraitDesc->TraitData.GetMemory()));
 
-    			const UE::UAF::FInjectionSiteTraitData* InjectionSiteData = SequencePlayerTraitData->GetPtr<UE::UAF::FInjectionSiteTraitData>();
+    			const UE::UAF::FInjectionSiteTraitData* InjectionSiteData = InjectionSiteTraitDesc->TraitData.GetPtr<UE::UAF::FInjectionSiteTraitData>();
     			ASSERT_THAT(IsNotNull(InjectionSiteData));
     			ASSERT_THAT(AreEqual(InjectionSiteData->Graph.Asset, Graph));
     		})

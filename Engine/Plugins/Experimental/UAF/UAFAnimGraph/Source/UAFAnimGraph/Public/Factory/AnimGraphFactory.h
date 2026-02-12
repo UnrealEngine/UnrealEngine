@@ -34,15 +34,20 @@ struct FFactoryParamsInitializerContext
 		return AssetData;
 	}
 
-	// Access a struct during initialization (for instance to inject an AnimSequence)
+	// Access a trait's struct during initialization (for instance to inject an AnimSequence)
 	template<typename StructType>
-	bool AccessStruct(TFunctionRef<void(StructType&)> InFunction) const
+	bool AccessTraitStruct(int32 InStackIndex, TFunctionRef<void(StructType&)> InFunction) const
 	{
-		for (TInstancedStruct<FAnimNextTraitSharedData>& StructData : StructDatas)
+		if (!TraitDescs.IsValidIndex(InStackIndex))
 		{
-			if (StructData.GetScriptStruct() == TBaseStructure<StructType>::Get())
+			return false;
+		}
+
+		for (FAnimNextSimpleAnimGraphBuilderTraitDesc& StructData : TraitDescs[InStackIndex])
+		{
+			if (StructData.TraitData.GetScriptStruct() == TBaseStructure<StructType>::Get())
 			{
-				InFunction(StructData.GetMutable<StructType>());
+				InFunction(StructData.TraitData.GetMutable<StructType>());
 				return true;
 			}
 		}
@@ -52,7 +57,7 @@ struct FFactoryParamsInitializerContext
 private:
 	friend FAnimGraphFactory;
 
-	TArrayView<TInstancedStruct<FAnimNextTraitSharedData>> StructDatas;
+	TArrayView<TArrayView<FAnimNextSimpleAnimGraphBuilderTraitDesc>> TraitDescs;
 	TConstStructView<FUAFGraphFactoryAsset> AssetData;
 };
 
@@ -79,13 +84,16 @@ struct FAnimGraphFactory
 	using TParamsInitializer = TFunction<void(const TAssetData&, const FFactoryParamsInitializerContext&)>;
 
 	template<typename TAssetData>
-	static void RegisterAsset(FAnimNextFactoryParams&& InParams, TParamsInitializer<TAssetData>&& InInitializer)
+	static void RegisterAsset(FAnimNextFactoryParams&& InParams, TParamsInitializer<TAssetData>&& InInitializer = nullptr)
 	{
 		static_assert(std::is_base_of_v<FUAFGraphFactoryAsset, TAssetData> == true); // TAssetData must derive from FUAFGraphAssetData
 		
 		RegisterAsset(TAssetData::StaticStruct(), MoveTemp(InParams), [InInitializer](const FFactoryParamsInitializerContext& InContext)
 			{
-				InInitializer(*InContext.GetAssetData().GetPtr<TAssetData>(), InContext);
+				if (InInitializer.IsSet())
+				{
+					InInitializer(*InContext.GetAssetData().GetPtr<TAssetData>(), InContext);
+				}
 			});
 	}
 

@@ -158,7 +158,7 @@ namespace UE::UAF
 
 	void FAnimNextModuleImpl::RegisterAssets()
 	{
-		FAssetDataFactory::RegisterAsset<FUAFSystemFactoryAsset_System, UUAFSystem>(
+		UAFSystemClassPath = FAssetDataFactory::RegisterAsset<FUAFSystemFactoryAsset_System, UUAFSystem>(
 		[](const UUAFSystem* System)
 			{
 				return FUAFSystemFactoryAsset_System(System);
@@ -167,7 +167,7 @@ namespace UE::UAF
 
 	void FAnimNextModuleImpl::UnregisterAssets()
 	{
-		FAssetDataFactory::UnregisterAsset<UUAFSystem>();
+		FAssetDataFactory::UnregisterAsset(UAFSystemClassPath);
 	}
 }
 

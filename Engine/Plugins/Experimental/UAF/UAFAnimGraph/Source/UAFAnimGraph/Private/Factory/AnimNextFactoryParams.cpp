@@ -7,14 +7,14 @@
 
 void FAnimNextFactoryParams::InitializeInstance(FUAFAssetInstance& InInstance) const
 {
-	if (Builder.Stacks.Num() > 0)
+	for (const FAnimNextSimpleAnimGraphBuilderTraitStackDesc& StackDesc : Builder.Stacks)
 	{
-		for (const TInstancedStruct<FAnimNextTraitSharedData>& InitializePayload : Builder.Stacks[0].TraitStructs)
+		for (const FAnimNextSimpleAnimGraphBuilderTraitDesc& InitializePayload : StackDesc.TraitDescs)
 		{
-			InInstance.AccessVariablesStruct(InitializePayload.GetScriptStruct(), [&InitializePayload](FStructView InStructView)
+			InInstance.AccessVariablesStruct(InitializePayload.TraitData.GetScriptStruct(), [&InitializePayload](FStructView InStructView)
 			{
-				check(InitializePayload.GetScriptStruct() == InStructView.GetScriptStruct());
-				InStructView.GetScriptStruct()->CopyScriptStruct(InStructView.GetMemory(), InitializePayload.GetMemory());
+				check(InitializePayload.TraitData.GetScriptStruct() == InStructView.GetScriptStruct());
+				InStructView.GetScriptStruct()->CopyScriptStruct(InStructView.GetMemory(), InitializePayload.TraitData.GetMemory());
 			});
 		}
 	}

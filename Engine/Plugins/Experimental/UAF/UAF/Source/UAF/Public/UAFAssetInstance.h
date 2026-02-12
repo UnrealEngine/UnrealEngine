@@ -276,6 +276,14 @@ struct FUAFAssetInstance
 		return static_cast<const DerivedType&>(*this);
 	}
 
+	// Sets the debug name for the instance, used for tracing etc.
+	void SetDebugName(FName Name)
+	{
+#if UAF_TRACE_ENABLED
+		DebugName = Name;
+#endif
+	}
+
 protected:
 	// Used during initialization. Creates variables or references those of the outer host and applies any overrides
 	UE_API void InitializeVariables(const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr);
@@ -329,13 +337,6 @@ protected:
 	friend FUAFRigVMComponent;
 	friend UE::UAF::FEntitySkeletalAnimationStackTrait;
 
-	void SetDebugName(FName Name)
-	{
-	#if UAF_TRACE_ENABLED
-		DebugName = Name;
-	#endif
-	}
-	
 	FName GetDebugName() const
 	{
 #if UAF_TRACE_ENABLED

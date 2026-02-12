@@ -12,6 +12,7 @@ struct FAnimNextVariableReference;
 struct FAnimNextFactoryParams;
 struct FUAFSystemFactoryParams;
 class UInjectionCallbackProxy;
+struct FAnimNextGraphInstance;
 
 namespace UE::UAF
 {
@@ -64,11 +65,18 @@ public:
 		});
 	}
 
+	// Get the asset instance
+	FUAFAssetInstance& GetAssetInstance() const
+	{
+		return Instance;
+	}
+
 protected:
 	friend FInjectionSiteTrait;
 	friend ::FAnimNextFactoryParams;
 	friend ::FUAFSystemFactoryParams;
 	friend ::UInjectionCallbackProxy;
+	friend ::FAnimNextGraphInstance;
 
 	UAF_API FInstanceTaskContext(FUAFAssetInstance& InInstance);
 

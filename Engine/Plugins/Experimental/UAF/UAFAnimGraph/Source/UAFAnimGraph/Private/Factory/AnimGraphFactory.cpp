@@ -110,10 +110,21 @@ FAnimNextFactoryParams FAnimGraphFactory::GetDefaultParamsForAsset(FGraphAssetHa
 	FAnimNextFactoryParams ParamsCopy = ParamsTask->Key;
 	if (ParamsCopy.Builder.Stacks.Num() > 0)
 	{
-		FFactoryParamsInitializerContext Context;
-		Context.AssetData = Asset;
-		Context.StructDatas = ParamsCopy.Builder.Stacks[0].TraitStructs;
-		ParamsTask->Value(Context);
+		// Temp array used for init callback
+		TArray<TArrayView<FAnimNextSimpleAnimGraphBuilderTraitDesc>, TInlineAllocator<8>> TraitDescs;
+		TraitDescs.Reserve(ParamsCopy.Builder.Stacks.Num());
+		for (FAnimNextSimpleAnimGraphBuilderTraitStackDesc& StackDesc : ParamsCopy.Builder.Stacks)
+		{
+			TraitDescs.Add(StackDesc.TraitDescs);
+		}
+
+		if (ParamsTask->Value)
+		{
+			FFactoryParamsInitializerContext Context;
+			Context.TraitDescs = TraitDescs;
+			Context.AssetData = Asset;
+			ParamsTask->Value(Context);
+		}
 	}
 	return ParamsCopy;
 }
@@ -126,10 +137,21 @@ void FAnimGraphFactory::InitializeDefaultParamsForAsset(FGraphAssetHandleConstVi
 
 	if (InOutParams.Builder.Stacks.Num() > 0)
 	{
-		FFactoryParamsInitializerContext Context;
-		Context.AssetData = Asset;
-		Context.StructDatas = InOutParams.Builder.Stacks[0].TraitStructs;
-		ParamsTask->Value(Context);
+		// Temp array used for init callback
+		TArray<TArrayView<FAnimNextSimpleAnimGraphBuilderTraitDesc>, TInlineAllocator<8>> TraitDescs;
+		TraitDescs.Reserve(InOutParams.Builder.Stacks.Num());
+		for (FAnimNextSimpleAnimGraphBuilderTraitStackDesc& StackDesc : InOutParams.Builder.Stacks)
+		{
+			TraitDescs.Add(StackDesc.TraitDescs);
+		}
+		
+		if (ParamsTask->Value)
+		{
+			FFactoryParamsInitializerContext Context;
+			Context.TraitDescs = TraitDescs;
+			Context.AssetData = Asset;
+			ParamsTask->Value(Context);
+		}
 	}
 }
 

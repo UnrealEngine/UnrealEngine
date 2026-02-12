@@ -59,26 +59,22 @@ public:
 	// Register an UAF asset with the factory
 	// This defines a relationship between the TObjectType and the TAssetDataType.
 	// The initializer definnes how to create a TAssetDataType from a TObjectType instance
+	// @return a FTopLevelAssetPath that can be used to unregister the asset type via UnregisterAsset
 	template<typename TAssetDataType, typename TObjectType>
-	static void RegisterAsset(TAssetInitializer<TAssetDataType, TObjectType>&& Initializer)
+	[[nodiscard]] static FTopLevelAssetPath RegisterAsset(TAssetInitializer<TAssetDataType, TObjectType>&& Initializer)
 	{
 		static_assert(std::is_base_of_v<FUAFAssetData, TAssetDataType>); // Check for invalid types. TAssetDataType must derive from FUAFAssetData
-		RegisterAsset(TAssetDataType::StaticStruct(), TObjectType::StaticClass(), [Initializer](const UObject* ObjectIn)->TInstancedStruct<FUAFAssetData>
+		return RegisterAsset(TAssetDataType::StaticStruct(), TObjectType::StaticClass(), [Initializer](const UObject* ObjectIn)->TInstancedStruct<FUAFAssetData>
 			{
 				return TInstancedStruct<TAssetDataType>::Make(Initializer(Cast<TObjectType>(ObjectIn)));
 			});
 	}
 
 	// Unregister an UAF asset with the factory
-	template<typename TObjectType>
-	static void UnregisterAsset()
-	{
-		static_assert(std::is_base_of_v<UObject, TObjectType>);
-		UnregisterAsset(TObjectType::StaticClass());
-	}
+	static UAF_API void UnregisterAsset(const FTopLevelAssetPath& InObjectClassPath);
 
 	// Get all registered UClass types
-	static UAF_API TConstArrayView<UClass*> GetRegisteredObjectClasses();
+	static UAF_API TArray<UClass*> GetRegisteredObjectClasses();
 
 	// Get registered UClass types that correspond to a specific baseclass of FUUAFAssetData
 	static UAF_API TArray<UClass*> GetRegisteredObjectClasses(TSubScriptStructOf<FUAFAssetData> BaseAssetType);
@@ -107,11 +103,10 @@ private:
 	
 	
 	// Register how to create a FUAFAssetReference from a ObjectClass
-	static UAF_API void RegisterAsset(TSubScriptStructOf<FUAFAssetData> AssetDataType, UClass* ObjectClass, FAssetInitializer&& Initializer);
+	static UAF_API FTopLevelAssetPath RegisterAsset(TSubScriptStructOf<FUAFAssetData> AssetDataType, UClass* ObjectClass, FAssetInitializer&& Initializer);
 	static UAF_API const FInitializerInfo* FindAssetInitializer(const UClass* Class);
-	static UAF_API void UnregisterAsset(UClass* ObjectClass);
-	static TMap<UClass*, FInitializerInfo> AssetInitializers;
-	static TArray<UClass*> AllSupportedObjectClasses;
+	static TMap<FTopLevelAssetPath, FInitializerInfo> AssetInitializers;
+	static TArray<FTopLevelAssetPath> AllSupportedObjectClassPaths;
 
 	friend class FUAFAssetDataPropertyCustomization;
 };

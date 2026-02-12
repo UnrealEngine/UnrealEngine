@@ -7,8 +7,8 @@
 
 namespace UE::UAF
 {
-TMap<UClass*, FAssetDataFactory::FInitializerInfo> FAssetDataFactory::AssetInitializers;
-TArray<UClass*> FAssetDataFactory::AllSupportedObjectClasses;
+TMap<FTopLevelAssetPath, FAssetDataFactory::FInitializerInfo> FAssetDataFactory::AssetInitializers;
+TArray<FTopLevelAssetPath> FAssetDataFactory::AllSupportedObjectClassPaths;
 
 const FAssetDataFactory::FInitializerInfo* FAssetDataFactory::FindAssetInitializer(const UClass* Class)
 {
@@ -17,19 +17,21 @@ const FAssetDataFactory::FInitializerInfo* FAssetDataFactory::FindAssetInitializ
 	const UClass* SearchClass = Class;
 	do
 	{
-		InitializerInfo = AssetInitializers.Find(SearchClass);
+		InitializerInfo = AssetInitializers.Find(SearchClass->GetClassPathName());
 		SearchClass = SearchClass->GetSuperClass();
 	}
 	while (InitializerInfo == nullptr && SearchClass != nullptr);
 	return InitializerInfo;
 }
 
-void FAssetDataFactory::RegisterAsset(TSubScriptStructOf<FUAFAssetData> AssetDataType, UClass* ObjectClass, FAssetInitializer&& Initializer)
+FTopLevelAssetPath FAssetDataFactory::RegisterAsset(TSubScriptStructOf<FUAFAssetData> AssetDataType, UClass* ObjectClass, FAssetInitializer&& Initializer)
 {
-	checkf(AssetInitializers.Contains(ObjectClass) == false, TEXT("Attempting to register type %s in UAF::FAssetFactory twice"), *ObjectClass->GetFullName());
+	const FTopLevelAssetPath ClassPathName = ObjectClass->GetClassPathName();
+	checkf(AssetInitializers.Contains(ClassPathName) == false, TEXT("Attempting to register type %s in UAF::FAssetFactory twice"), *ObjectClass->GetFullName());
 
-	AssetInitializers.Add(ObjectClass, FInitializerInfo(AssetDataType, Initializer));
-	AllSupportedObjectClasses.Add(ObjectClass);
+	AssetInitializers.Add(ClassPathName, FInitializerInfo(AssetDataType, Initializer));
+	AllSupportedObjectClassPaths.Add(ClassPathName);
+	return ClassPathName;
 }
 
 TInstancedStruct<FUAFAssetData> FAssetDataFactory::CreateUAFAssetDataFromObject(const UObject* Object)
@@ -45,31 +47,43 @@ TInstancedStruct<FUAFAssetData> FAssetDataFactory::CreateUAFAssetDataFromObject(
 	return TInstancedStruct<FUAFAssetData>();
 }
 
-void FAssetDataFactory::UnregisterAsset(UClass* ObjectClass)
+void FAssetDataFactory::UnregisterAsset(const FTopLevelAssetPath& InObjectClassPath)
 {
-	check(ObjectClass != nullptr);
+	check(InObjectClassPath.IsValid());
 
-	int Removed = AssetInitializers.Remove(ObjectClass);
+	int Removed = AssetInitializers.Remove(InObjectClassPath);
 	check(Removed > 0);
-	Removed = AllSupportedObjectClasses.Remove(ObjectClass);
+	Removed = AllSupportedObjectClassPaths.Remove(InObjectClassPath);
 	check(Removed > 0);
 }
 
-TConstArrayView<UClass*> FAssetDataFactory::GetRegisteredObjectClasses()
+TArray<UClass*> FAssetDataFactory::GetRegisteredObjectClasses()
 {
+	TArray<UClass*> AllSupportedObjectClasses;
+	AllSupportedObjectClasses.Reserve(AllSupportedObjectClassPaths.Num());
+	for (const FTopLevelAssetPath& ClassName : AllSupportedObjectClassPaths)
+	{
+		if (UClass* Class = FindObject<UClass>(nullptr, ClassName.ToString()))
+		{
+			AllSupportedObjectClasses.Add(Class);
+		}
+	}
 	return AllSupportedObjectClasses;
 }
 
 TArray<UClass*> FAssetDataFactory::GetRegisteredObjectClasses(TSubScriptStructOf<FUAFAssetData> BaseAssetType)
 {
 	TArray<UClass*> CompatibleClasses;
-	CompatibleClasses.Reserve(AllSupportedObjectClasses.Num());
+	CompatibleClasses.Reserve(AllSupportedObjectClassPaths.Num());
 
 	for (auto Info : AssetInitializers)
 	{
 		if (Info.Value.AssetDataType->IsChildOf(BaseAssetType.Get()))
 		{
-			CompatibleClasses.Add(Info.Key);
+			if (UClass* Class = FindObject<UClass>(nullptr, Info.Key.ToString()))
+			{
+				CompatibleClasses.Add(Class);
+			}
 		}
 	}
 

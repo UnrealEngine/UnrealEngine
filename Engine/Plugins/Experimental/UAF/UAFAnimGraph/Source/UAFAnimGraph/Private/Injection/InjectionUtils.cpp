@@ -102,13 +102,18 @@ namespace UE::UAF
 		{
 			RequestArgs.FactoryParams =
 				FAnimNextFactoryParams()
-				.PushPublicTrait(FSequencePlayerData(
-					{
-						.AnimSequence = InAnimSequence,
-						.PlayRate = InArgs.PlayRate,
-						.StartPosition = InArgs.StartPosition,
-						.LoopMode = InArgs.LoopMode
-					}));
+				.AddTraitStruct<FSequencePlayerData>(ETraitVariableMapping::All, 0);
+
+			RequestArgs.FactoryParams.AddInitializeTask([InAnimSequence, PlayRate = InArgs.PlayRate, StartPosition = InArgs.StartPosition, LoopMode = InArgs.LoopMode](const FInstanceTaskContext& InInstance)
+			{
+				InInstance.AccessVariablesStruct<FSequencePlayerData>([InAnimSequence, PlayRate, StartPosition, LoopMode](FSequencePlayerData& AnimSequencePlayer)
+				{
+					AnimSequencePlayer.AnimSequence = InAnimSequence;
+					AnimSequencePlayer.PlayRate = PlayRate;
+					AnimSequencePlayer.StartPosition = StartPosition;
+					AnimSequencePlayer.LoopMode = LoopMode;
+				});
+			});
 		}
 		else
 		{

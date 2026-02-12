@@ -9,6 +9,7 @@
 #include "Factory/AnimGraphFactory.h"
 #include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
 #include "Graph/AnimNextGraphInstance.h"
+#include "Module/AnimNextModuleInstance.h"
 #include "TraitCore/NodeInstance.h"
 #include "TraitInterfaces/IGraphFactory.h"
 
@@ -103,30 +104,35 @@ namespace UE::UAF
 				{
 					const UAnimSequence* CurSequence = BlendSamples[CurSampleIndex].Animation;
 					const EAnimAssetLoopMode LoopMode = SharedData->GetLoopMode(Binding);
+					const float StartPosition = SharedData->GetStartPosition(Binding);
 
 					FUAFGraphFactoryAsset_Animation Asset(CurSequence);
 
 					FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForAsset(Asset);
-					FactoryParams.PushPublicTrait(
-						FSequencePlayerData(
+					FactoryParams.AddInitializeTask([SharedData, InstanceData, CurSequence, CurSampleIndex, StartPosition, LoopMode](const FInstanceTaskContext& InContext)
+					{
+						InContext.AccessVariablesStruct<FSequencePlayerData>([SharedData, InstanceData, CurSequence, CurSampleIndex, StartPosition, LoopMode](FSequencePlayerData& InSequencePlayerData)
 						{
-							.AnimSequence = CurSequence,
+							InSequencePlayerData.AnimSequence = CurSequence;
+
 							// Assume start position is normalized.
-							.StartPosition = SharedData->GetStartPosition(Binding) * BlendSamples[CurSampleIndex].GetSamplePlayLength(),
+							const TArray<FBlendSample>& BlendSamples = InstanceData->BlendSpace->GetBlendSamples();
+							InSequencePlayerData.StartPosition = StartPosition * BlendSamples[CurSampleIndex].GetSamplePlayLength();
 							// Blendspace has authority over loopness, since non-looping and looping assets can't sync together.
-							.LoopMode = [&InstanceData, LoopMode]()
+							InSequencePlayerData.LoopMode = [&InstanceData, LoopMode]()
 							{
 								switch (LoopMode)
 								{
-									case EAnimAssetLoopMode::Auto:
-										return InstanceData->BlendSpace->bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
-									case EAnimAssetLoopMode::ForceLoop:
-									case EAnimAssetLoopMode::ForceNonLoop:
-									default:
-										return LoopMode;
-								}
-							}()
-						}));
+								case EAnimAssetLoopMode::Auto:
+									return InstanceData->BlendSpace->bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
+								case EAnimAssetLoopMode::ForceLoop:
+								case EAnimAssetLoopMode::ForceNonLoop:
+								default:
+									return LoopMode;
+							}
+							}();
+						});
+					});
 
 					const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, Asset, FactoryParams);
 					if (AnimationGraph != nullptr)

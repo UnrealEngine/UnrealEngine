@@ -180,7 +180,7 @@ namespace UE::UAF
 			SynchronizeUsingGroups.GroupRole = GroupParameters.GroupRole;
 			SynchronizeUsingGroups.SyncMode = GroupParameters.SyncMode;
 			SynchronizeUsingGroups.bMatchSyncPoint = GroupParameters.bMatchSyncPoint;
-			InOutParams.PushPublicTrait(SynchronizeUsingGroups);
+			InOutParams.AddTrait(ETraitVariableMapping::All, 0, SynchronizeUsingGroups);
 		}
 	}
 }

@@ -28,6 +28,10 @@ struct FUAFAssetData
 
 	virtual void GetObjectReferences(TArray<const UObject*>& OutReferencedObjects) const { }
 
+	virtual bool CompareAsset(const TConstStructView<FUAFAssetData>& Other) const { unimplemented(); return false; }
+
+	virtual uint32 GetAssetTypeHash() const { unimplemented(); return 0; }
+
 #if WITH_EDITOR
 	virtual UAF_API FString GetName() const;
 #endif

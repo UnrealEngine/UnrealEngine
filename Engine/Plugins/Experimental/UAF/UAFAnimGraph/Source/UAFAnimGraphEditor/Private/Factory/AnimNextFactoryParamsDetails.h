@@ -13,7 +13,7 @@ class FAnimNextFactoryParamsDetails : public IPropertyTypeCustomization
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> InPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InCustomizationUtils) override;
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& InChildBuilder, IPropertyTypeCustomizationUtils& InCustomizationUtils) override;
 
-	TSharedPtr<IPropertyHandle> TraitStructsHandle;
+	TSharedPtr<IPropertyHandle> TraitDescsHandle;
 };
 
 }

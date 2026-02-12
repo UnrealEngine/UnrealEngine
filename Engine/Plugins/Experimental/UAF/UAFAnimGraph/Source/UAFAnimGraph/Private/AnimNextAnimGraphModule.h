@@ -46,6 +46,10 @@ class FAnimNextAnimGraphModule : public IModuleInterface, public FGCObject
 
 	TArray<IConsoleObject*> ConsoleCommands;
 #endif
+
+	FTopLevelAssetPath UAFAnimGraphClassPath;
+	FTopLevelAssetPath AnimSequenceClassPath;
+	FTopLevelAssetPath BlendSpaceClassPath;
 };
 
 }

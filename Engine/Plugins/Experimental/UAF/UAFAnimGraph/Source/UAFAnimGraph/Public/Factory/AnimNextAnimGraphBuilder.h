@@ -18,6 +18,14 @@ namespace UE::UAF
 namespace UE::UAF
 {
 
+enum class ETraitVariableMapping : uint8
+{
+	// Dont add trait's variables to the public variables of the graph
+	None,
+	// Add the trait's variables to the public variables and map all of them to the trait
+	All,
+};
+
 // A method for making a graph in FAnimGraphFactory procedurally
 struct IAnimGraphBuilder
 {

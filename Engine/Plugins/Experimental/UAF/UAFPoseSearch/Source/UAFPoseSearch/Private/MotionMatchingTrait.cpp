@@ -331,40 +331,62 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					// currently the default params for sequences and blend spaces lack the FEvaluationNotifiesTrait, necessary trait to be able to evaluate 
 					// FEvaluationNotify_BaseInstance(s) during trait post evaluation task (FAnimNextEvaluationNotifiesTask::Execute).
 					// Since it's required for MM interaction warp aligment, and there's no data driven way to do so, we have to hard code it here for now.
-					FactoryParams.PushPublicTraitStruct<FEvaluationNotifiesTraitSharedData>();
+					FactoryParams.AddTraitStruct<FEvaluationNotifiesTraitSharedData>(ETraitVariableMapping::None, 0);
 
 					// This code manually creates the trait data required for blend space and anim sequence
 					// We could utilize UAFAssetData if we add all the options we need to it
 					
 					if (bIsBlendSpace)
 					{
-						FSynchronizeUsingGroupsData SynchronizeUsingGroups;
-						// Tell blendspace samples to synchronize among themselves, but not with anything else.
-						SynchronizeUsingGroups.GroupName = NAME_None;
-						SynchronizeUsingGroups.GroupRole = EAnimGroupSynchronizationRole::AlwaysFollower;
-						SynchronizeUsingGroups.SyncMode = SharedData->GetSyncMode(Binding);
-						SynchronizeUsingGroups.bMatchSyncPoint = true;
-						FactoryParams.PushPublicTrait(SynchronizeUsingGroups);
+						FactoryParams.AddTraitStruct<FSynchronizeUsingGroupsData>(ETraitVariableMapping::All, 0);
+						FactoryParams.AddTraitStruct<FBlendSpacePlayerData>(ETraitVariableMapping::All, 0);
 
-						FBlendSpacePlayerData BlendSpacePlayer;
-						BlendSpacePlayer.BlendSpace = Cast<UBlendSpace>(AnimationAsset);
+						const EAnimGroupSynchronizationMode SyncMode = SharedData->GetSyncMode(Binding);
+						const FVector BlendParameters = MotionMatchingState.SearchResult.BlendParameters;
+						const float SelectedTime = MotionMatchingState.SearchResult.SelectedTime;
+						const EAnimAssetLoopMode LoopMode = MotionMatchingState.SearchResult.bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
+						
+						FactoryParams.AddInitializeTask([SyncMode, BlendParameters, AnimationAsset, DesiredPlayRate, SelectedTime, LoopMode](const FInstanceTaskContext& InInstance)
+						{
+							InInstance.AccessVariablesStruct<FSynchronizeUsingGroupsData>([SyncMode, BlendParameters](FSynchronizeUsingGroupsData& SynchronizeUsingGroups)
+							{
+								// Tell blendspace samples to synchronize among themselves, but not with anything else.
+								SynchronizeUsingGroups.GroupName = NAME_None;
+								SynchronizeUsingGroups.GroupRole = EAnimGroupSynchronizationRole::AlwaysFollower;
+								SynchronizeUsingGroups.SyncMode = SyncMode;
+								SynchronizeUsingGroups.bMatchSyncPoint = true;
+							});
 
-						BlendSpacePlayer.XAxisSamplePoint = MotionMatchingState.SearchResult.BlendParameters.X;
-						BlendSpacePlayer.YAxisSamplePoint = MotionMatchingState.SearchResult.BlendParameters.Y;
+							InInstance.AccessVariablesStruct<FBlendSpacePlayerData>([AnimationAsset, BlendParameters, DesiredPlayRate, SelectedTime, LoopMode](FBlendSpacePlayerData& BlendSpacePlayer)
+							{
+								BlendSpacePlayer.BlendSpace = Cast<UBlendSpace>(AnimationAsset);
 
-						BlendSpacePlayer.PlayRate = DesiredPlayRate;
-						BlendSpacePlayer.StartPosition = MotionMatchingState.SearchResult.SelectedTime;
-						BlendSpacePlayer.LoopMode = MotionMatchingState.SearchResult.bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
-						FactoryParams.PushPublicTrait(BlendSpacePlayer);
+								BlendSpacePlayer.XAxisSamplePoint = BlendParameters.X;
+								BlendSpacePlayer.YAxisSamplePoint = BlendParameters.Y;
+
+								BlendSpacePlayer.PlayRate = DesiredPlayRate;
+								BlendSpacePlayer.StartPosition = SelectedTime;
+								BlendSpacePlayer.LoopMode = LoopMode;
+							});
+						});
 					}
 					else
 					{
-						FSequencePlayerData AnimSequencePlayer;
-						AnimSequencePlayer.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
-						AnimSequencePlayer.PlayRate = DesiredPlayRate;
-						AnimSequencePlayer.StartPosition = MotionMatchingState.SearchResult.SelectedTime;
-						AnimSequencePlayer.LoopMode = MotionMatchingState.SearchResult.bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
-						FactoryParams.PushPublicTrait(AnimSequencePlayer);
+						FactoryParams.AddTraitStruct<FSequencePlayerData>(ETraitVariableMapping::All, 0);
+
+						const float SelectedTime = MotionMatchingState.SearchResult.SelectedTime;
+						const EAnimAssetLoopMode LoopMode = MotionMatchingState.SearchResult.bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
+
+						FactoryParams.AddInitializeTask([SelectedTime, LoopMode, AnimationAsset, DesiredPlayRate](const FInstanceTaskContext& InInstance)
+						{
+							InInstance.AccessVariablesStruct<FSequencePlayerData>([SelectedTime, LoopMode, AnimationAsset, DesiredPlayRate](FSequencePlayerData& AnimSequencePlayer)
+							{
+								AnimSequencePlayer.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
+								AnimSequencePlayer.PlayRate = DesiredPlayRate;
+								AnimSequencePlayer.StartPosition = SelectedTime;
+								AnimSequencePlayer.LoopMode = LoopMode;
+							});
+						});
 					}
 
 					const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, AssetHandle, FactoryParams);

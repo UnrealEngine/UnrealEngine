@@ -33,15 +33,15 @@ public:
 		{
 			// Register Chooser Player factory
 			FAnimNextFactoryParams Params;
-			Params.PushPublicTraitStruct<FAnimNextBlendStackCoreTraitSharedData>();
-			Params.PushPublicTraitStruct<FAnimNextBlendSmootherCoreTraitSharedData>();
-			Params.PushPublicTraitStruct<FChooserPlayerData>();
+			Params.AddTraitStruct<FAnimNextBlendStackCoreTraitSharedData>(ETraitVariableMapping::None, 0);
+			Params.AddTraitStruct<FAnimNextBlendSmootherCoreTraitSharedData>(ETraitVariableMapping::None, 0);
+			Params.AddTraitStruct<FChooserPlayerData>(ETraitVariableMapping::All, 0);
 
 			FAnimGraphFactory::RegisterAsset<FUAFGraphFactoryAsset_Chooser>(
 				MoveTemp(Params),
 				[](const FUAFGraphFactoryAsset_Chooser& AssetData, const FFactoryParamsInitializerContext& InContext)
 				{
-					ensure(InContext.AccessStruct<FChooserPlayerData>([&AssetData, &InContext](FChooserPlayerData& InStruct)
+					ensure(InContext.AccessTraitStruct<FChooserPlayerData>(0, [&AssetData, &InContext](FChooserPlayerData& InStruct)
 					{
 						InStruct.SetChooser(AssetData.ChooserTable);
 						InStruct.SetEvaluationFrequency(AssetData.EvaluationFrequency);
@@ -51,7 +51,7 @@ public:
 
 		{
 			// Register with asset factory
-			FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_Chooser, UUAFAnimChooserTable>(
+			ChooserTableClassPath = FAssetDataFactory::RegisterAsset<FUAFGraphFactoryAsset_Chooser, UUAFAnimChooserTable>(
 				[](const UUAFAnimChooserTable* ChooserTable)
 			{
 				return FUAFGraphFactoryAsset_Chooser(ChooserTable);
@@ -61,9 +61,10 @@ public:
 
 	virtual void ShutdownModule() override
 	{
-		FAssetDataFactory::UnregisterAsset<UUAFAnimChooserTable>();
+		FAssetDataFactory::UnregisterAsset(ChooserTableClassPath);
 	}
-
+	
+	FTopLevelAssetPath ChooserTableClassPath;
 };
 
 }

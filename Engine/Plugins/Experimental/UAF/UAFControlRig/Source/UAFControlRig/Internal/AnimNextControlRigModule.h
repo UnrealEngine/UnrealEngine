@@ -22,7 +22,7 @@ public:
 	// Register asset class -> system factory mappings
 	void RegisterSystemFactories() const;
 
-	void RegisterAssetData() const;
+	void RegisterAssetData();
 	void UnregisterAssetData() const;
 
 #if WITH_EDITOR
@@ -32,6 +32,11 @@ public:
 
 	FDelegateHandle OnObjectsReinstancedHandle;
 #endif
+
+#if WITH_EDITORONLY_DATA
+	FTopLevelAssetPath ControlRigBlueprintClassPath;
+#endif
+	FTopLevelAssetPath ControlRigBlueprintGeneratedClassPath;
 };
 
 } // end namespace

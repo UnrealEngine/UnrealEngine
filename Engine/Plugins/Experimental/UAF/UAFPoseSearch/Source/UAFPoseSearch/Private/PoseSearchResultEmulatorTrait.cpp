@@ -117,31 +117,47 @@ namespace UE::UAF
 				FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForAsset(AssetHandle);
 				if (bIsBlendSpace)
 				{
-					FBlendSpacePlayerData BlendSpacePlayer;
-					BlendSpacePlayer.BlendSpace = Cast<UBlendSpace>(AnimationAsset);
-					BlendSpacePlayer.XAxisSamplePoint = XAxisSamplePoint;
-					BlendSpacePlayer.YAxisSamplePoint = YAxisSamplePoint;
-					BlendSpacePlayer.PlayRate = WantedPlayRate;
-					BlendSpacePlayer.StartPosition =  SelectedTime;
-					BlendSpacePlayer.LoopMode = bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
-					FactoryParams.PushPublicTrait(BlendSpacePlayer);
+					FactoryParams.AddTraitStruct<FSynchronizeUsingGroupsData>(ETraitVariableMapping::All, 0);
+					FactoryParams.AddTraitStruct<FBlendSpacePlayerData>(ETraitVariableMapping::All, 0);
 
-					FSynchronizeUsingGroupsData SynchronizeUsingGroups;
-					// Tell blendspace samples to synchronize among themselves, but not with anything else.
-					SynchronizeUsingGroups.GroupName = NAME_None;
-					SynchronizeUsingGroups.GroupRole = EAnimGroupSynchronizationRole::AlwaysFollower;
-					SynchronizeUsingGroups.SyncMode = EAnimGroupSynchronizationMode::SynchronizeUsingUniqueGroupName;
-					SynchronizeUsingGroups.bMatchSyncPoint = true;
-					FactoryParams.PushPublicTrait(SynchronizeUsingGroups);
+					const EAnimAssetLoopMode LoopMode = bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
+
+					FactoryParams.AddInitializeTask([XAxisSamplePoint, YAxisSamplePoint, AnimationAsset, WantedPlayRate, SelectedTime, LoopMode](const FInstanceTaskContext& InInstance)
+					{
+						InInstance.AccessVariablesStruct<FSynchronizeUsingGroupsData>([](FSynchronizeUsingGroupsData& SynchronizeUsingGroups)
+						{
+							// Tell blendspace samples to synchronize among themselves, but not with anything else.
+							SynchronizeUsingGroups.GroupName = NAME_None;
+							SynchronizeUsingGroups.GroupRole = EAnimGroupSynchronizationRole::AlwaysFollower;
+							SynchronizeUsingGroups.SyncMode = EAnimGroupSynchronizationMode::SynchronizeUsingUniqueGroupName;
+							SynchronizeUsingGroups.bMatchSyncPoint = true;
+						});
+
+						InInstance.AccessVariablesStruct<FBlendSpacePlayerData>([AnimationAsset, XAxisSamplePoint, YAxisSamplePoint, WantedPlayRate, SelectedTime, LoopMode](FBlendSpacePlayerData& BlendSpacePlayer)
+						{
+							BlendSpacePlayer.BlendSpace = Cast<UBlendSpace>(AnimationAsset);
+							BlendSpacePlayer.XAxisSamplePoint = XAxisSamplePoint;
+							BlendSpacePlayer.YAxisSamplePoint = YAxisSamplePoint;
+							BlendSpacePlayer.PlayRate = WantedPlayRate;
+							BlendSpacePlayer.StartPosition =  SelectedTime;
+							BlendSpacePlayer.LoopMode = LoopMode;
+						});
+					});
 				}
 				else
 				{
-					FSequencePlayerData AnimSequencePlayer;
-					AnimSequencePlayer.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
-					AnimSequencePlayer.PlayRate = WantedPlayRate;
-					AnimSequencePlayer.StartPosition =  SelectedTime;
-					AnimSequencePlayer.LoopMode = bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
-					FactoryParams.PushPublicTrait(AnimSequencePlayer);
+					const EAnimAssetLoopMode LoopMode = bLoop ? EAnimAssetLoopMode::ForceLoop : EAnimAssetLoopMode::ForceNonLoop;
+	
+					FactoryParams.AddInitializeTask([SelectedTime, LoopMode, AnimationAsset, WantedPlayRate](const FInstanceTaskContext& InInstance)
+					{
+						InInstance.AccessVariablesStruct<FSequencePlayerData>([SelectedTime, LoopMode, AnimationAsset, WantedPlayRate](FSequencePlayerData& AnimSequencePlayer)
+						{
+							AnimSequencePlayer.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
+							AnimSequencePlayer.PlayRate = WantedPlayRate;
+							AnimSequencePlayer.StartPosition = SelectedTime;
+							AnimSequencePlayer.LoopMode = LoopMode;
+						});
+					});
 				}
 
 				const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, AssetHandle, FactoryParams);

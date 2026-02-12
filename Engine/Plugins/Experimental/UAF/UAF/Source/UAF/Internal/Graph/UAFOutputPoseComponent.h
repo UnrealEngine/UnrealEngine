@@ -44,7 +44,7 @@ struct FUAFOutputPoseComponent : public FUAFModuleInstanceComponent
 
 private:
 	// FUAFModuleInstanceComponent interface
-	virtual void OnBeginExecution(float InDeltaTime) override;
+	UE_API virtual void OnBeginExecution(float InDeltaTime) override;
 
 	// Write the pose
 	// @param    InPose    The pose to write
