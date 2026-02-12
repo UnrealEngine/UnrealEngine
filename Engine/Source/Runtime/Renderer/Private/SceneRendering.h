@@ -1142,6 +1142,15 @@ struct FPrimitiveInstanceRange
 	int32 NumInstances;
 };
 
+enum class EViewSnapshotType
+{
+	// The copy contains all members for rendering. Must be done on the rendering thread.
+	Main,
+
+	// The copy contains only members relevant for shadow views.
+	Shadow
+};
+
 /** A FSceneView with additional state used by the scene renderer. */
 class FViewInfo : public FSceneView
 {
@@ -1799,7 +1808,7 @@ public:
 	inline const FViewInfo* GetInstancedView() const { return static_cast<const FViewInfo*>(GetInstancedSceneView()); }
 
 	/** Create a snapshot of this view info on the scene allocator. */
-	FViewInfo* CreateSnapshot() const;
+	FViewInfo* CreateSnapshot(EViewSnapshotType Type = EViewSnapshotType::Main) const;
 
 	void Cleanup();
 
