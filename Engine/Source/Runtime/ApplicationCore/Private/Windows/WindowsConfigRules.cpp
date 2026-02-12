@@ -31,8 +31,12 @@
 
 #include "Windows/WindowsHWrapper.h"
 #include "RHIGlobals.h"
-#include "Misc/Parse.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
+#include "Misc/Compression.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
 
 #pragma comment(lib, "wininet.lib")
 #pragma comment(lib, "bcrypt.lib")
