@@ -775,5 +775,8 @@ FORTNITE_MAIN_VERSION(OverridableLandscapeGrassTypes, 253)
 // AnimSequenceTransformProviderData now has bounds.
 FORTNITE_MAIN_VERSION(AnimSequenceTransformProviderBounds, 254)
 
+// UEnum now have Underlyingtype
+FORTNITE_MAIN_VERSION(EnumUnderlyingType, 255)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

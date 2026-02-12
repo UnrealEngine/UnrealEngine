@@ -67,7 +67,7 @@ public:
 	ENGINE_API virtual FText GetDisplayNameTextByIndex(int32 InIndex) const override;
 	ENGINE_API virtual FString GetAuthoredNameStringByIndex(int32 InIndex) const override;
 
-	ENGINE_API virtual bool SetEnums(TArray<TPair<FName, int64>>& InNames, ECppForm InCppForm, EEnumFlags InFlags = EEnumFlags::None, bool bAddMaxKeyIfMissing = true) override;
+	ENGINE_API virtual bool SetEnums(TArray<TPair<FName, int64>>& InNames, ECppForm InCppForm, UEnum::EUnderlyingType InUnderlyingType, EEnumFlags InFlags, EAddMaxKeyIfMissing bAddMaxKeyIfMissing) override;
 
 #if WITH_EDITOR
 	//~ Begin UObject Interface

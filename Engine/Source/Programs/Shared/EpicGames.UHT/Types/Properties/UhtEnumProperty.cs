@@ -402,7 +402,7 @@ namespace EpicGames.UHT.Types
 				case UhtEnumUnderlyingType.Uint64:
 					return new UhtUInt64Property(propertySettings);
 				default:
-					throw new UhtIceException("Unexpected underlying enum type");
+					throw new UhtIceException($"Unexpected underlying enum type: '{UnderlyingType}'");
 			}
 		}
 

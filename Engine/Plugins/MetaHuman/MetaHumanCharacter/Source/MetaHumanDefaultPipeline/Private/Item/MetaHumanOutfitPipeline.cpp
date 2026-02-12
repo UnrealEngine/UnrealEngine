@@ -164,8 +164,7 @@ void UMetaHumanOutfitPipeline::AssembleItem(
 				}
 
 				UEnum* SourceSizesEnum = NewObject<UEnum>(OuterForGeneratedObjects);
-				const bool bAddMaxKeyIfMissing = true;
-				SourceSizesEnum->SetEnums(AvailableSizes, UEnum::ECppForm::Regular, EEnumFlags::None, bAddMaxKeyIfMissing);
+				SourceSizesEnum->SetEnums(AvailableSizes, UEnum::ECppForm::Regular, UEnum::EUnderlyingType::uint8, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::Yes);
 
 				// Ensure the editor displays the exact names and not generated friendly names
 				for (const TPair<FName, int64>& AvailableSize : AvailableSizes)

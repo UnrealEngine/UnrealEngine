@@ -892,7 +892,7 @@ private:
 				const FString NamespacedValueName = FString::Printf(TEXT("%s::%s"), *EnumName, *EnumValueDef->Name);
 				ValueNames.Emplace(MakeTuple(FName(*NamespacedValueName), EnumValueDef->Value));
 			}
-			if (!NewEnum->SetEnums(ValueNames, UEnum::ECppForm::Namespaced))
+			if (!NewEnum->SetEnums(ValueNames, UEnum::ECppForm::Namespaced, UEnum::EUnderlyingType::uint8, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::Yes))
 			{
 				PyUtil::SetPythonError(PyExc_Exception, PyType, TEXT("Failed to set enum values"));
 				return false;

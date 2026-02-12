@@ -5,6 +5,7 @@
 #include "String/ParseTokens.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Class.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/Package.h"
 #include "UObject/MetaData.h"
 #include "UObject/PropertyHelper.h"
@@ -194,6 +195,7 @@ UEnum::UEnum(const FObjectInitializer& ObjectInitializer)
 	: UField(ObjectInitializer)
 	, CppType()
 	, CppForm(ECppForm::Regular)
+	, UnderlyingType(EUnderlyingType::int64)
 	, EnumDisplayNameFn( nullptr )
 {
 }
@@ -206,6 +208,7 @@ UEnum::~UEnum()
 void UEnum::Serialize( FArchive& Ar )
 {
 	Ar.UsingCustomVersion(FCoreObjectVersion::GUID);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 	Super::Serialize(Ar);
 	if (Ar.IsLoading())
@@ -260,6 +263,13 @@ void UEnum::Serialize( FArchive& Ar )
 		uint8 EnumTypeByte = (uint8)CppForm;
 		Ar << EnumTypeByte;
 		CppForm = (ECppForm)EnumTypeByte;
+	}
+
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::EnumUnderlyingType)
+	{
+		uint8 UnderlyingTypeByte = (uint8)UnderlyingType;
+		Ar << UnderlyingTypeByte;
+		UnderlyingType = (EUnderlyingType)UnderlyingTypeByte;
 	}
 
 	if (Ar.IsLoading() || Ar.IsSaving())
@@ -1094,7 +1104,13 @@ void UEnum::InitializeNames()
 }
 #endif // UE_WITH_CONSTINIT_UOBJECT
 
+// Deprecated
 bool UEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum::ECppForm InCppForm, EEnumFlags InFlags, bool bAddMaxKeyIfMissing)
+{
+	return SetEnums(InNames, InCppForm, UEnum::EUnderlyingType::int64, InFlags, bAddMaxKeyIfMissing ? EAddMaxKeyIfMissing::Yes : EAddMaxKeyIfMissing::No);
+}
+
+bool UEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum::ECppForm InCppForm, UEnum::EUnderlyingType InUnderlyingType, EEnumFlags InFlags, EAddMaxKeyIfMissing AddMaxKeyIfMissing)
 {
 #if UE_WITH_CONSTINIT_UOBJECT
 	checkf(!HasAnyInternalFlags(EInternalObjectFlags::Native), TEXT("SetEnums should not be called for compiled-in constinit enum %s"), *GetPathName());
@@ -1105,11 +1121,12 @@ bool UEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum::ECppForm InCpp
 	}
 	Names.Empty();
 	CppForm   = InCppForm;
+	UnderlyingType = InUnderlyingType;
 	EnumFlags = InFlags;
-	int64 MaxEnumValue = 0;
-	if (bAddMaxKeyIfMissing)
+
+	if (AddMaxKeyIfMissing == EAddMaxKeyIfMissing::Yes)
 	{
-		MaxEnumValue = (InNames.Num() == 0) ? 0 : GetMaxEnumValue(InNames, InFlags) + 1;
+		const int64 MaxEnumValue = (InNames.Num() == 0) ? 0 : GetMaxEnumValue(InNames, InFlags) + 1;
 		Names.InitializeWithPlaceholder(InNames, MaxEnumValue);
 
 		// TODO: A MAX value for enum flags doesn't make sense, but keep generating it until we're comfortable that
@@ -1321,7 +1338,7 @@ bool FEnumBitfieldTest::RunTest(const FString& Parameters)
 		};
 
 		UEnum* NativeEnum = NewObject<UEnum>(NativePackage, BitfieldTestEnumName);
-		NativeEnum->SetEnums(BitfieldTestEnumValueNames, UEnum::ECppForm::EnumClass);
+		NativeEnum->SetEnums(BitfieldTestEnumValueNames, UEnum::ECppForm::EnumClass, UEnum::EUnderlyingType::int64, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::Yes);
 		NativeEnum->SetEnumFlags(EEnumFlags::Flags);
 
 		FString BitfieldTestValueOf3 = NativeEnum->GetValueOrBitfieldAsString(3);
@@ -1352,7 +1369,7 @@ bool FEnumBitfieldTest::RunTest(const FString& Parameters)
 		};
 
 		UEnum* NativeEnum = NewObject<UEnum>(NativePackage, BitfieldTestStandardEnumName);
-		NativeEnum->SetEnums(BitfieldTestStandardEnumValueNames, UEnum::ECppForm::EnumClass);
+		NativeEnum->SetEnums(BitfieldTestStandardEnumValueNames, UEnum::ECppForm::EnumClass, UEnum::EUnderlyingType::int64, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::Yes);
 
 		FString BitfieldTestValueOf3 = NativeEnum->GetValueOrBitfieldAsString(3);
 		TestEqual(TEXT("Test non bitfield with value 3"), BitfieldTestValueOf3, FString("TestValue3"));

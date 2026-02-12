@@ -14,6 +14,7 @@ namespace EpicGames.UHT.Types
 
 	/// <summary>
 	/// How the enumeration was declared
+	/// Must match UEnum::ECppForm
 	/// </summary>
 	public enum UhtEnumCppForm
 	{
@@ -35,6 +36,7 @@ namespace EpicGames.UHT.Types
 
 	/// <summary>
 	/// Underlying type of the enumeration
+	/// Match with UEnum::EUnderlyingType
 	/// </summary>
 	public enum UhtEnumUnderlyingType
 	{

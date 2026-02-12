@@ -169,7 +169,7 @@ struct FInitOrValidateUEnum : FInitOrValidateUField
 
 	virtual const FInitOrValidateUEnum* AsUEnum() const override { return this; }
 
-	COREUOBJECT_API void SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum::ECppForm InCppForm) const;
+	COREUOBJECT_API void SetEnums(TArray<TPair<FName, int64>>& InNames, UEnum::ECppForm InCppForm, UEnum::EUnderlyingType InUnderlyingType) const;
 
 	UEnum* GetUEnum() const { return static_cast<UEnum*>(Field.Get()); }
 };

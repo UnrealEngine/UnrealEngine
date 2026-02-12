@@ -1026,10 +1026,13 @@ namespace UE
 		// Construct a transient type that impersonates the original type.
 		const FName InstanceDataObjectName(WriteToString<128>(EnumName, TEXTVIEW("_InstanceDataObject")));
 		UEnum* NewEnum = NewObject<UEnum>(Outer, MakeUniqueObjectName(Outer, UEnum::StaticClass(), InstanceDataObjectName));
-		NewEnum->SetEnums(EnumValueNames, TemplateEnum->GetCppForm(), bHasFlags ? EEnumFlags::Flags : EEnumFlags::None, /*bAddMaxKeyIfMissing*/ false);
-		NewEnum->SetMetaData(*WriteToString<32>(NAME_OriginalType), *WriteToString<128>(EnumTypeName));
 
+		const EEnumFlags EnumFlags = bHasFlags ? EEnumFlags::Flags : EEnumFlags::None;
 		// TODO: Detect out-of-bounds values and increase the size of the underlying type accordingly.
+		const UEnum::EUnderlyingType UnderlyingType = UEnum::EUnderlyingType::int64;
+		constexpr UEnum::EAddMaxKeyIfMissing AddMaxKeyIfMissing = UEnum::EAddMaxKeyIfMissing::No;
+		NewEnum->SetEnums(EnumValueNames, TemplateEnum->GetCppForm(), UnderlyingType, EnumFlags, AddMaxKeyIfMissing);
+		NewEnum->SetMetaData(*WriteToString<32>(NAME_OriginalType), *WriteToString<128>(EnumTypeName));
 
 		Item->WeakPtr = NewEnum;
 		Item->ReadyEvent.Notify();

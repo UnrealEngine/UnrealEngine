@@ -48,7 +48,7 @@ UEnum* FEnumEditorUtils::CreateUserDefinedEnum(UObject* InParent, FName EnumName
 	if (NULL != Enum)
 	{
 		TArray<TPair<FName, int64>> EmptyNames;
-		Enum->SetEnums(EmptyNames, UEnum::ECppForm::Namespaced);
+		Enum->SetEnums(EmptyNames, UEnum::ECppForm::Namespaced, UEnum::EUnderlyingType::uint8, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::Yes);
 		Enum->SetMetaData(TEXT("BlueprintType"), TEXT("true"));
 	}
 
@@ -73,7 +73,7 @@ void FEnumEditorUtils::UpdateAfterPathChanged(UEnum* Enum)
 		NewEnumeratorsNames.Emplace(*NewFullName, Index);
 	}
 
-	Enum->SetEnums(NewEnumeratorsNames, UEnum::ECppForm::Namespaced);
+	Enum->SetEnums(NewEnumeratorsNames, UEnum::ECppForm::Namespaced, UEnum::EUnderlyingType::uint8, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::Yes);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -119,7 +119,8 @@ void FEnumEditorUtils::AddNewEnumeratorForUserDefinedEnum(UUserDefinedEnum* Enum
 		Names[i].Value = i;
 	}
 	const UEnum::ECppForm EnumType = Enum->GetCppForm();
-	Enum->SetEnums(Names, EnumType);
+	const UEnum::EUnderlyingType UnderlyingType = Enum->GetUnderlyingType();
+	Enum->SetEnums(Names, EnumType, UnderlyingType, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::Yes);
 	EnsureAllDisplayNamesExist(Enum);
 
 	BroadcastChanges(Enum, OldNames);
@@ -150,7 +151,8 @@ void FEnumEditorUtils::RemoveEnumeratorFromUserDefinedEnum(UUserDefinedEnum* Enu
 		Names[i].Value = i;
 	}
 	const UEnum::ECppForm EnumType = Enum->GetCppForm();
-	Enum->SetEnums(Names, EnumType);
+	const UEnum::EUnderlyingType UnderlyingType = Enum->GetUnderlyingType();
+	Enum->SetEnums(Names, EnumType, UnderlyingType, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::Yes);
 	EnsureAllDisplayNamesExist(Enum);
 	BroadcastChanges(Enum, OldNames);
 
@@ -212,7 +214,8 @@ void FEnumEditorUtils::MoveEnumeratorInUserDefinedEnum(UUserDefinedEnum* Enum, i
 		Names[i].Value = i;
 	}
 	const UEnum::ECppForm EnumType = Enum->GetCppForm();
-	Enum->SetEnums(Names, EnumType);
+	const UEnum::EUnderlyingType UnderlyingType = Enum->GetUnderlyingType();
+	Enum->SetEnums(Names, EnumType, UnderlyingType, EEnumFlags::None, UEnum::EAddMaxKeyIfMissing::Yes);
 	EnsureAllDisplayNamesExist(Enum);
 	BroadcastChanges(Enum, OldNames);
 
@@ -308,7 +311,7 @@ void FEnumEditorUtils::BroadcastChanges(const UUserDefinedEnum* Enum, const TArr
 			if (ByteProperty && (Enum == ByteProperty->GetIntPropertyEnum()))
 			{
 				if(UClass* StructClass = GetStructClass(ByteProperty))
-				{					
+				{
 					ClassesToCheck.Add(StructClass);
 				}
 			}

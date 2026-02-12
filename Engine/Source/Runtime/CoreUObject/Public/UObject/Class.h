@@ -2856,12 +2856,30 @@ class UEnum : public UField
 public:
 	COREUOBJECT_API UEnum(const FObjectInitializer& ObjectInitialzer);
 
-	/** How this enum is declared in C++, affects the internal naming of enum values */
+	/**
+	 * How this enum is declared in C++, affects the internal naming of enum values
+	 * Must match UhtEnumCppForm.
+	 */
 	enum class ECppForm : uint8
 	{
 		Regular,
 		Namespaced,
 		EnumClass
+	};
+	/**
+	 * How this enum is declared in C++, affects the internal underlying type of enum values
+	 * Match with UhtEnumUnderlyingType.
+	 */
+	enum class EUnderlyingType : uint8
+	{
+		int8,
+		int16,
+		int32,
+		int64,
+		uint8,
+		uint16,
+		uint32,
+		uint64,
 	};
 
 #if UE_WITH_CONSTINIT_UOBJECT
@@ -2877,6 +2895,7 @@ public:
 #endif
 		, Names(EnumParams.EnumValues.Num(), EnumParams.StaticNamesUTF8.GetData(), EnumParams.EnumValues.GetData())
 		, CppForm((ECppForm)EnumParams.CppForm)
+		, UnderlyingType((EUnderlyingType)EnumParams.UnderlyingType)
 		, EnumFlags(EnumParams.EnumFlags)
 		, EnumDisplayNameFn(EnumParams.DisplayNameFn)
 	{
@@ -3033,6 +3052,15 @@ public:
 		return CppForm;
 	}
 
+	/**
+	 * Returns the underlying type of the enum.
+	 * @return The underlying enum type.
+	 */
+	EUnderlyingType GetUnderlyingType() const
+	{
+		return UnderlyingType;
+	}
+
 	void SetEnumFlags(EEnumFlags FlagsToSet)
 	{
 		EnumFlags |= FlagsToSet;
@@ -3095,15 +3123,25 @@ public:
 	 */
 	COREUOBJECT_API bool ContainsExistingMax() const;
 
+	// Specifies whether or not a default Max item should be added.
+	enum class EAddMaxKeyIfMissing : uint8
+	{
+		No,
+		Yes,
+	};
 	/**
 	 * Sets the array of enums.
 	 *
 	 * @param InNames List of enum names.
 	 * @param InCppForm The form of enum.
-	 * @param bAddMaxKeyIfMissing Should a default Max item be added.
+	 * @param InUnderlyingType The underlying type of enum.
+	 * @param AddMaxKeyIfMissing Should a default Max item be added.
 	 * @return	true unless the MAX enum already exists and isn't the last enum.
 	 */
-	COREUOBJECT_API virtual bool SetEnums(TArray<TPair<FName, int64>>& InNames, ECppForm InCppForm, EEnumFlags InFlags = EEnumFlags::None, bool bAddMaxKeyIfMissing = true);
+	COREUOBJECT_API virtual bool SetEnums(TArray<TPair<FName, int64>>& InNames, ECppForm InCppForm, EUnderlyingType InUnderlyingType, EEnumFlags InFlags, EAddMaxKeyIfMissing AddMaxKeyIfMissing);
+
+	UE_DEPRECATED(5.8, "Use the SetEnums with the underlying type.")
+	COREUOBJECT_API virtual bool SetEnums(TArray<TPair<FName, int64>>& InNames, ECppForm InCppForm, EEnumFlags InFlags = EEnumFlags::None, bool bAddMaxKeyIfMissing = true) final;
 
 #if UE_WITH_CONSTINIT_UOBJECT
 	/**
@@ -3496,7 +3534,7 @@ protected:
 		// Initialize from legacy serialization of names without values
 		void Initialize(const TArray<FName>& InNames);
 		// Initialize from legacy serialization of names with byte values
-        void Initialize(const TArray<TPair<FName, uint8>>& InNames);
+		void Initialize(const TArray<TPair<FName, uint8>>& InNames);
 		// Initialize from names and int64 values
 		void Initialize(const TArray<TPair<FName, int64>>& InNames);
 		// Initialize from names and int64 values with a placeholder to generate a max element
@@ -3577,8 +3615,17 @@ protected:
 		}
 	} Names;
 
-	/** How the enum was originally defined. */
+	/**
+	 * How the enum was originally defined.
+	 * The value is serialized.
+	 */
 	ECppForm CppForm;
+
+	/**
+	 * The underlying enum type.
+	 * The value is serialized.
+	 */
+	EUnderlyingType UnderlyingType;
 
 	/** Enum flags. */
 	EEnumFlags EnumFlags;

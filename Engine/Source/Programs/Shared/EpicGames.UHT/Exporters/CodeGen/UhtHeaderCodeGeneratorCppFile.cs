@@ -562,6 +562,33 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 		}
 
+		private static string GetUEnumEnumUnderlyingType(UhtEnumUnderlyingType underlyingType)
+		{
+			switch (underlyingType)
+			{
+				case UhtEnumUnderlyingType.Int8:
+					return "UEnum::EUnderlyingType::int8";
+				case UhtEnumUnderlyingType.Int16:
+					return "UEnum::EUnderlyingType::int16";
+				case UhtEnumUnderlyingType.Int32:
+				case UhtEnumUnderlyingType.Int:
+				case UhtEnumUnderlyingType.Unspecified:
+					return "UEnum::EUnderlyingType::int32";
+				case UhtEnumUnderlyingType.Int64:
+					return "UEnum::EUnderlyingType::int64";
+				case UhtEnumUnderlyingType.Uint8:
+					return "UEnum::EUnderlyingType::uint8";
+				case UhtEnumUnderlyingType.Uint16:
+					return "UEnum::EUnderlyingType::uint16";
+				case UhtEnumUnderlyingType.Uint32:
+					return "UEnum::EUnderlyingType::uint32";
+				case UhtEnumUnderlyingType.Uint64:
+					return "UEnum::EUnderlyingType::uint64";
+				default:
+					throw new UhtIceException("1PH Unexpected underlying enum type: " + underlyingType.ToString());
+			}
+		}
+
 		private StringBuilder AppendEnum(StringBuilder builder, UhtEnum enumObj)
 		{
 			const string ObjectFlags = "RF_Public|RF_Transient|RF_MarkAsNative";
@@ -748,6 +775,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append(enumeratorNamesArray is null ? null : $"\t\t.StaticNamesUTF8 = MakeArrayView(UHT_STATICS::{enumeratorNamesArray}),\r\n");
 					builder.Append(enumeratorValuesArray is null ? null : $"\t\t.EnumValues = MakeArrayView(UHT_STATICS::{enumeratorValuesArray}),\r\n");
 					builder.Append($"\t\t.CppForm = (uint8)UEnum::ECppForm::{enumObj.CppForm.ToString()},\r\n");
+					builder.Append($"\t\t.UnderlyingType = (uint8){GetUEnumEnumUnderlyingType(enumObj.UnderlyingType)},\r\n");
 					builder.Append($"\t\t.EnumFlags = {(enumObj.EnumFlags.HasAnyFlags(EEnumFlags.Flags) ? "EEnumFlags::Flags" : "EEnumFlags::None")},\r\n");
 					builder.Append($"\t\t.DisplayNameFn = {enumDisplayNameFn},\r\n");
 					builder.Append("\t\tIF_WITH_METADATA(.MetaData = ").AppendMetaDataArrayView(enumObj.MetaData, UhtNames.StaticsTypeId, 0, ",)\r\n");
@@ -787,6 +815,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 					builder.Append('\t').Append(enumObj.EnumFlags.HasAnyFlags(EEnumFlags.Flags) ? "EEnumFlags::Flags" : "EEnumFlags::None").Append(",\r\n");
 					builder.Append("\t(uint8)UEnum::ECppForm::").Append(enumObj.CppForm.ToString()).Append(",\r\n");
+					builder.Append("\t(uint8)").Append(GetUEnumEnumUnderlyingType(enumObj.UnderlyingType)).Append(",\r\n");
 					builder.Append('\t').AppendMetaDataParams(enumObj, UhtNames.StaticsTypeId).Append("\r\n");
 					if (enumObj.IsVerseField)
 					{

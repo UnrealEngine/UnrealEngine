@@ -156,8 +156,8 @@ void ConstructUEnumHelper(UEnum*& OutEnum, const EnumParams& Params, PostNewFn&&
 		EnumNames.Emplace(UTF8_TO_TCHAR(Enumerator->NameUTF8), Enumerator->Value);
 	}
 
-	const bool bAddMaxKeyIfMissing = true;
-	NewEnum->SetEnums(EnumNames, (UEnum::ECppForm)Params.CppForm, Params.EnumFlags, bAddMaxKeyIfMissing);
+	const UEnum::EAddMaxKeyIfMissing AddMaxKeyIfMissing = UEnum::EAddMaxKeyIfMissing::Yes;
+	NewEnum->SetEnums(EnumNames, (UEnum::ECppForm)Params.CppForm, (UEnum::EUnderlyingType)Params.UnderlyingType, Params.EnumFlags, AddMaxKeyIfMissing);
 	NewEnum->CppType = UTF8_TO_TCHAR(Params.CppTypeUTF8);
 
 	if (Params.DisplayNameFunc)

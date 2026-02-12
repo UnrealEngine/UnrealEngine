@@ -227,13 +227,15 @@ FString UUserDefinedEnum::GetAuthoredNameStringByIndex(int32 InIndex) const
 	return Super::GetAuthoredNameStringByIndex(InIndex);
 }
 
-bool UUserDefinedEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, ECppForm InCppForm, EEnumFlags InFlags, bool bAddMaxKeyIfMissing)
+bool UUserDefinedEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, ECppForm InCppForm, EUnderlyingType InUnderlyingType, EEnumFlags InFlags, EAddMaxKeyIfMissing AddMaxKeyIfMissing)
 {
-	ensure(bAddMaxKeyIfMissing);
+	ensure(AddMaxKeyIfMissing == UEnum::EAddMaxKeyIfMissing::Yes);
 	if (Names.Num() > 0)
 	{
 		RemoveNamesFromPrimaryList();
 	}
+
+	ensureMsgf(InCppForm == ECppForm::EnumClass || InNames.Num() < std::numeric_limits<uint8>::max(), TEXT("The number of name exceed what can fit in a FByteProperty."));
 
 	const int64 MaxEnumValue = (InNames.Num() == 0) ? 0 : GetMaxEnumValue(InNames, InFlags) + 1;
 
@@ -241,6 +243,7 @@ bool UUserDefinedEnum::SetEnums(TArray<TPair<FName, int64>>& InNames, ECppForm I
 	Names.Empty();
 	Names.InitializeWithPlaceholder(InNames, MaxEnumValue);
 	CppForm = InCppForm;
+	UnderlyingType = InUnderlyingType;
 	EnumFlags = InFlags;
 
 	const FString BaseEnumPrefix = GenerateEnumPrefix();

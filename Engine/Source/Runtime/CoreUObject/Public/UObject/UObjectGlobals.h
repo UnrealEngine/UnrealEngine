@@ -4118,6 +4118,7 @@ namespace UECodeGen_Private
 		int16                       NumEnumerators;
 		EEnumFlags                  EnumFlags;
 		uint8                       CppForm; // this is of type UEnum::ECppForm
+		uint8                       UnderlyingType; // this is of type UEnum::EUnderlyingType
 #if WITH_METADATA
 		uint16                      NumMetaData;
 		const FMetaDataPairParam*   MetaDataArray;
@@ -4521,6 +4522,7 @@ namespace UE::CodeGen::ConstInit
 		TConstArrayView<const UTF8CHAR*> StaticNamesUTF8;
 		TArrayView<int64> EnumValues;
 		uint8 CppForm;
+		uint8 UnderlyingType; // this is of type UEnum::EUnderlyingType
 		EEnumFlags EnumFlags;
 		FText (*DisplayNameFn)(int32);
 #if WITH_METADATA
