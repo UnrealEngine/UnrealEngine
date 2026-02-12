@@ -435,109 +435,83 @@ private:
             return false;
         }
 
-        CTupleType::ElementArray VarTypes;
-        CTupleType::ElementArray NegativeTypes;
-        CTupleType::ElementArray PositiveTypes;
+        STypeVariablePolarities TypeVariablePolarities;
+        TArray<SNormalTypePolarity> VisitedTypes;
         MemberScope.ForAllDefinitions(MemberOrigin, [&](const CDefinition& MemberDefinition)
         {
             const CTypeBase* MemberDefinitionType;
-            bool bIsVar;
             if (MemberDefinition.GetKind() == CDefinition::EKind::Data)
             {
-                const CDataDefinition& MemberDataDefinition = MemberDefinition.AsChecked<CDataDefinition>();
-                MemberDefinitionType = MemberDataDefinition.GetType();
-                bIsVar = MemberDataDefinition.IsVar();
+                MemberDefinitionType = MemberDefinition.AsChecked<CDataDefinition>().GetType();
             }
             else if (MemberDefinition.GetKind() == CDefinition::EKind::Function)
             {
                 MemberDefinitionType = MemberDefinition.AsChecked<CFunction>()._Signature.GetFunctionType();
-                bIsVar = false;
             }
             else
             {
                 ULANG_UNREACHABLE();
             }
-            SemanticTypeUtils::ForEachTypeRecursive(
+            SemanticTypeUtils::FillTypeVariablePolaritiesImpl(
                 MemberDefinitionType,
                 ETypePolarity::Positive,
-                [&](const CTypeBase* Type, ETypePolarity TypePolarity) {
-                    if (const CTypeVariable* TypeVariable = Type->GetNormalType().AsNullable<CTypeVariable>())
-                    {
-                        if (bIsVar)
-                        {
-                            if (TypePolarity == ETypePolarity::Positive)
-                            {
-                                // A var has both negative and positive uses.
-                                // Record only the positive use to avoid
-                                // duplicate uses.
-                                VarTypes.Add(TypeVariable);
-                            }
-                        }
-                        else if (TypePolarity == ETypePolarity::Negative)
-                        {
-                            NegativeTypes.Add(TypeVariable);
-                        }
-                        else
-                        {
-                            PositiveTypes.Add(TypeVariable);
-                        }
-                    }
-                });
+                TypeVariablePolarities,
+                VisitedTypes);
         });
 
         // Don't generate the variance proxy if it would add no constraints.
-        if (!NegativeTypes.IsEmpty() || !PositiveTypes.IsEmpty())
+        if (!TypeVariablePolarities.Num())
         {
-            CTupleType& PositiveTupleType = _Program.GetOrCreateTupleType(Move(PositiveTypes));
-            TSRef<Vst::Identifier> Identifier = TSRef<Vst::Identifier>::New(GetVarianceName(NominalType, MemberScope, MemberOrigin, "_Variance"), NullWhence());
-            CUTF8String MemberScopePath = MemberScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
-            Identifier->AppendChild(TSRef<Vst::PathLiteral>::New(MemberScopePath, NullWhence()));
-            GenerateForAttributeGeneric(_Program._privateClass, {}, [&](const CClass*) { return Identifier; });
-            TSRef<Vst::PrePostCall> Call = TSRef<Vst::PrePostCall>::New(NullWhence());
-            Identifier->SetTag(Vst::PrePostCall::Expression);
-            Call->AppendChild(Move(Identifier));
-            Call->AppendChild(GenerateForParamTypes(CFunctionType::ParamTypes(NegativeTypes)));
-            TSRef<Vst::TypeSpec> TypeSpec = TSRef<Vst::TypeSpec>::New(NullWhence(), Move(Call), GenerateForType(PositiveTupleType));
-            TSRef<Vst::Definition> Definition = TSRef<Vst::Definition>::New(
-                NullWhence(),
-                Move(TypeSpec),
-                GenerateExternalMacro());
-            Definition->SetNumNewLinesAfter(NumNewLinesForSpacing);
+            return true;
+        }
 
-            // Add an @available{UploadedAtFNVersion:=4000} attribute if the variance proxy includes inherited fields for backward compatibility.
-            if (MemberOrigin != EMemberOrigin::Original)
+        CTupleType::ElementArray NegativeTypes;
+        CTupleType::ElementArray PositiveTypes;
+        for (auto [TypeVariable, Polarity] : TypeVariablePolarities)
+        {
+            if (Polarity == ETypePolarity::Negative)
             {
-                TSRef<Vst::Identifier> AvailableIdentifier = GenerateUseOfDefinition(*_Program._availableClass->Definition());
-                TSRef<Vst::Definition> MinUploadedAtFNVersionDefinition = TSRef<Vst::Definition>::New(
-                    NullWhence(),
-                    TSRef<Vst::Identifier>::New(_Program._IntrinsicSymbols._MinUploadedAtFNVersion.AsStringView(), NullWhence()),
-                    TSRef<Vst::IntLiteral>::New(uLang::CUTF8String("%" PRIu32, VerseFN::UploadedAtFNVersion::FixSubtypingIgnoringInheritedFieldsVersion), NullWhence()));
-                TSRef<Vst::Clause> AvailableMacroClause = TSRef<Vst::Clause>::New(MinUploadedAtFNVersionDefinition.As<Vst::Node>(), NullWhence(), Vst::Clause::EForm::NoSemicolonOrNewline);
-                TSRef<Vst::Macro> AvailableMacro = TSRef<Vst::Macro>::New(NullWhence(), AvailableIdentifier, Vst::ClauseArray{ AvailableMacroClause });
-                AvailableMacro->SetNewLineAfter(true);
-                // attribute nodes must be wrapped in a Clause node (elsewhere used to preserve source comments)
-                TSRef<Vst::Clause> WrapperClause = TSRef<Vst::Clause>::New(AvailableMacro.As<Vst::Node>(), NullWhence(), Vst::Clause::EForm::IsAppendAttributeHolder);
-                Definition->AppendAux(WrapperClause);
+                NegativeTypes.Add(TypeVariable);
             }
+            else
+            {
+                PositiveTypes.Add(TypeVariable);
+            }
+        }
 
-            Parent.AppendChild(Move(Definition));
-        }
-        if (!VarTypes.IsEmpty())
+        CTupleType& PositiveTupleType = _Program.GetOrCreateTupleType(Move(PositiveTypes));
+        TSRef<Vst::Identifier> Identifier = TSRef<Vst::Identifier>::New(GetVarianceName(NominalType, MemberScope, MemberOrigin, "_Variance"), NullWhence());
+        CUTF8String MemberScopePath = MemberScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+        Identifier->AppendChild(TSRef<Vst::PathLiteral>::New(MemberScopePath, NullWhence()));
+        GenerateForAttributeGeneric(_Program._privateClass, {}, [&](const CClass*) { return Identifier; });
+        TSRef<Vst::PrePostCall> Call = TSRef<Vst::PrePostCall>::New(NullWhence());
+        Identifier->SetTag(Vst::PrePostCall::Expression);
+        Call->AppendChild(Move(Identifier));
+        Call->AppendChild(GenerateForParamTypes(CFunctionType::ParamTypes(NegativeTypes)));
+        TSRef<Vst::TypeSpec> TypeSpec = TSRef<Vst::TypeSpec>::New(NullWhence(), Move(Call), GenerateForType(PositiveTupleType));
+        TSRef<Vst::Definition> Definition = TSRef<Vst::Definition>::New(
+            NullWhence(),
+            Move(TypeSpec),
+            GenerateExternalMacro());
+        Definition->SetNumNewLinesAfter(NumNewLinesForSpacing);
+
+        // Add an @available{UploadedAtFNVersion:=4000} attribute if the variance proxy includes inherited fields for backward compatibility.
+        if (MemberOrigin != EMemberOrigin::Original)
         {
-            COptionType& VarType = _Program.GetOrCreateOptionType(&_Program.GetOrCreateTupleType(Move(VarTypes)));
-            TSRef<Vst::Identifier> Identifier = TSRef<Vst::Identifier>::New(GetVarianceName(NominalType, MemberScope, MemberOrigin, "_VarVariance"), NullWhence());
-            CUTF8String MemberScopePath = MemberScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
-            Identifier->AppendChild(TSRef<Vst::PathLiteral>::New(MemberScopePath, NullWhence()));
-            GenerateForAttributeGeneric(_Program._privateClass, {}, [&](const CClass*) { return Identifier; });
-            TSRef<Vst::Mutation> Mutation = TSRef<Vst::Mutation>::New(NullWhence(), Move(Identifier), Vst::Mutation::EKeyword::Var, false);
-            TSRef<Vst::TypeSpec> TypeSpec = TSRef<Vst::TypeSpec>::New(NullWhence(), Move(Mutation), GenerateForType(VarType));
-            TSRef<Vst::Definition> Definition = TSRef<Vst::Definition>::New(
+            TSRef<Vst::Identifier> AvailableIdentifier = GenerateUseOfDefinition(*_Program._availableClass->Definition());
+            TSRef<Vst::Definition> MinUploadedAtFNVersionDefinition = TSRef<Vst::Definition>::New(
                 NullWhence(),
-                Move(TypeSpec),
-                GenerateExternalMacro());
-            Definition->SetNumNewLinesAfter(NumNewLinesForSpacing);
-            Parent.AppendChild(Move(Definition));
+                TSRef<Vst::Identifier>::New(_Program._IntrinsicSymbols._MinUploadedAtFNVersion.AsStringView(), NullWhence()),
+                TSRef<Vst::IntLiteral>::New(uLang::CUTF8String("%" PRIu32, VerseFN::UploadedAtFNVersion::FixSubtypingIgnoringInheritedFieldsVersion), NullWhence()));
+            TSRef<Vst::Clause> AvailableMacroClause = TSRef<Vst::Clause>::New(MinUploadedAtFNVersionDefinition.As<Vst::Node>(), NullWhence(), Vst::Clause::EForm::NoSemicolonOrNewline);
+            TSRef<Vst::Macro> AvailableMacro = TSRef<Vst::Macro>::New(NullWhence(), AvailableIdentifier, Vst::ClauseArray{ AvailableMacroClause });
+            AvailableMacro->SetNewLineAfter(true);
+            // attribute nodes must be wrapped in a Clause node (elsewhere used to preserve source comments)
+            TSRef<Vst::Clause> WrapperClause = TSRef<Vst::Clause>::New(AvailableMacro.As<Vst::Node>(), NullWhence(), Vst::Clause::EForm::IsAppendAttributeHolder);
+            Definition->AppendAux(WrapperClause);
         }
+
+        Parent.AppendChild(Move(Definition));
         return true;
     }
 
