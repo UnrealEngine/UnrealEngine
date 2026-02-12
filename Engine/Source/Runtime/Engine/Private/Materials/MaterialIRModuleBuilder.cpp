@@ -688,7 +688,12 @@ struct FMaterialIRModuleBuilderImpl
 			}
 
 			// Make sure a valid value is present and it is of the correct type.
-			check(!MaterialAttributesValue->IsPoison() && MaterialAttributesValue->Type.AsAggregate() == MaterialAttributesAggregate::Get());
+			check(!MaterialAttributesValue->IsPoison());
+			
+			if (!MaterialAttributesValue->Type.AsAggregate() || MaterialAttributesValue->Type.AsAggregate() != MaterialAttributesAggregate::Get())
+			{
+				Module->AddError(nullptr, FString::Printf(TEXT("Expression connected to the MaterialAttributes material output does is not a MaterialAttributes value (it is a '%s' instead)."), *MaterialAttributesValue->Type.GetSpelling()));
+			}
 		}
 
 		for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
