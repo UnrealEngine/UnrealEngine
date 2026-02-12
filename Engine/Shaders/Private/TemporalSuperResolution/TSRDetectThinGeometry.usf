@@ -20,8 +20,6 @@
 
 #define EDGE_TYPE EDGE_HORIZONTAL_VERTICAL_DIAGNAL
 
-#define CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION (DIM_THIN_GEOMETRY_EDGE_REPROJECTION)
-#define CONFIG_SKY_RELAXATION (DIM_SKY_RELAXATION)
 #define CONFIG_VARYING_RANGE_DETECTION (DIM_VARYING_RANGE_DETECTION)
 //------------------------------------------------------- CONSTANTS
 
@@ -103,9 +101,7 @@ void FetchCommonInput(
 	)
 {
 	tsr_tensor_bool bHasReprojectionOffset;
-#if CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION
 	tsr_tensor_short2 ReprojectionOffset;
-#endif
 
 	UNROLL_N(SIMD_SIZE)
 	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
@@ -115,14 +111,11 @@ void FetchCommonInput(
 
 		tsr_ushort EncodedDilateMask = R8Output[int3(ClampedFetchPixelPos,0)];
 		bHasReprojectionOffset.SetElement(ElementIndex, (EncodedDilateMask & tsr_ushort(0x80)) != tsr_ushort(0));
-#if CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION
 		ReprojectionOffset.SetElement(ElementIndex, DecodeReprojectionOffset(R8Output[int3(ClampedFetchPixelPos, ThinGeometryTextureIndex)]));
-#endif
 		tsr_ushort BitMask = tsr_ushort(DecimateMaskTexture[ClampedFetchPixelPos].r * tsr_half(255.0));
 		bHasPixelAnimation.SetElement(ElementIndex,(BitMask & tsr_ushort(0x4)) != tsr_ushort(0));
 	}
 
-#if CONFIG_THIN_GEOMETRY_EDGE_REPROJECTION
 	tsr_tensor_half ReprojectedCurrentCoverage;
 	UNROLL_N(SIMD_SIZE)
 	for (uint ElementIndex = 0; ElementIndex < SIMD_SIZE; ElementIndex++)
@@ -131,9 +124,6 @@ void FetchCommonInput(
 		ReprojectedCurrentCoverage.SetElement(ElementIndex, CurrentCoverageTexture[ClampedFetchPixelPos]);
 	}
 	CurrentCoverage = select(bHasReprojectionOffset, max(CurrentCoverage, ReprojectedCurrentCoverage), tsr_tensor_half::Const(0));
-#else
-	CurrentCoverage = select(bHasReprojectionOffset, CurrentCoverage, tsr_tensor_half::Const(0));
-#endif
 
 #if CONFIG_VARYING_RANGE_DETECTION
 	MaterialMask = tsr_tensor_ushort::CastFrom<tsr_half>(CurrentCoverage * tsr_half(2.01f));
@@ -177,7 +167,7 @@ void FetchRegularPassInput(
 
 //------------------------------------------------------- FUNCTIONS
 
-#if !CONFIG_SKY_RELAXATION
+
 // Horizontal thin edge detection.
 // 0 0 0
 // x x x
@@ -267,8 +257,6 @@ TLaneVector2D<ScalarType, VectorSize, LaneStrideX, LaneStrideY> VerticalThinEdge
 	return ThinGeometryEdge;
 }
 
-#endif // !CONFIG_SKY_RELAXATION
-
 tsr_tensor_ushort EncodeThinGeometryWeight(tsr_tensor_half ThinGeometryEdge
 	, tsr_tensor_bool IsClusterHoleRegion,
 	tsr_tensor_half Weight
@@ -343,13 +331,11 @@ void DetectThinGeometryCS(
 			ReprojectedHistoryCoverage
 		);
 		
-		#if !CONFIG_SKY_RELAXATION
 		{
 			ThinGeometryEdge = HorizontalThinEdge3x3(DeviceZ, DeviceZThinGeometryDetectionError);
 			ThinGeometryEdge = ThinGeometryEdge + VerticalThinEdge3x3(DeviceZ, DeviceZThinGeometryDetectionError);
 			//Debug[0].SetComponent(2, tsr_tensor_half(ThinGeometryEdge));
 		}
-		#endif
 
 		// Student t test of current observation and history to check if they are of the same distribution.
 		tsr_tensor_bool bSameDistribution = tsr_tensor_bool::Const(false);
