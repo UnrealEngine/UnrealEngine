@@ -2572,21 +2572,18 @@ void FEditorViewportClient::DollyPerspectiveCamera(double InDelta)
 	
 	FViewportCameraTransform& ViewTransform = GetViewTransform();
 	
-	const FVector LookAtLocation = GetLookAtLocation();
-	const FVector ViewLocation = GetViewLocation();
 	const float CameraSpeed = GetCameraSpeed();
-	const float CameraSpeedDistanceScale = ShouldScaleCameraSpeedByDistance() ? FMath::Min(FVector::Dist( ViewLocation, LookAtLocation ) / 1000.f, 1000.f) : 1.0f;
+	const float CameraSpeedDistanceScale = ShouldScaleCameraSpeedByDistance() ? FMath::Min(FVector::Dist( GetViewLocation(), GetLookAtLocation() ) / 1000.f, 1000.f) : 1.0f;
 	
 	FMatrix OrbitMatrix = ViewTransform.ComputeOrbitMatrix().InverseFast();
 
 	FVector DeltaLocation = FVector(0, InDelta * CameraSpeed * CameraSpeedDistanceScale, 0);
 
-	// Make sure we don't move past the LookAt
-	DeltaLocation = FVector::Min(DeltaLocation, ViewLocation - LookAtLocation);
+	FVector LookAt = ViewTransform.GetLookAt();
 
 	// Orient the delta down the view direction towards the look at
 	FMatrix RotMat =
-		FTranslationMatrix( -LookAtLocation ) *
+		FTranslationMatrix( -LookAt ) *
 		FRotationMatrix( FRotator(0,GetViewRotation().Yaw,0) ) *
 		FRotationMatrix( FRotator(0, 0, GetViewRotation().Pitch));
 
@@ -3153,9 +3150,6 @@ void FEditorViewportClient::InputAxisForOrbit(FViewport* InViewport, const FVect
 			FVector DeltaLocation = bInvertY ? FVector(0, Drag.X + Drag.Y, 0) : FVector(0, Drag.X+ -Drag.Y, 0);
 
 			FVector LookAt = ViewTransform.GetLookAt();
-
-			// Make sure we don't move past the LookAt
-			DeltaLocation = FVector::Min(DeltaLocation, GetViewLocation() - LookAt);
 
 			// Orient the delta down the view direction towards the look at
 			FMatrix RotMat =
