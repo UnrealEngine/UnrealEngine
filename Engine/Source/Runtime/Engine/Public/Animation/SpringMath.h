@@ -70,7 +70,7 @@ private:
 	{
 		if (FMath::IsNaN(X)) { return X; }
 		if (X == 0.0f) { return -INFINITY; }
-		if (X > 0.0f) { return INFINITY / INFINITY; }
+		if (X > 0.0f) { return NAN; }
 		
 		const float Redx = 0.625529587f * 0.588108778f + X;
 		
