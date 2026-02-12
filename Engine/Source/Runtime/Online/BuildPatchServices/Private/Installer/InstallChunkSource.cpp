@@ -69,7 +69,7 @@ namespace BuildPatchServices
 			FileRetirementPositions = MoveTemp(InFileRetirementPositions);
 		}
 
-		virtual void GetChunksForFile(const FString& FilePath, TSet<FGuid>& OutChunks) const override;
+		virtual void GetChunksForFile(const FString& InstallationDirectory, const FString& FilenameInManifest, TSet<FGuid>& OutChunks) const override;
 
 		virtual void EnumerateFilesForChunk(const FGuid& DataId, TUniqueFunction<void(const FString& NormalizedInstallDirectory, const FString& NormalizedFileName)>&& Callback) const override
 		{
@@ -335,16 +335,18 @@ namespace BuildPatchServices
 		
 	}
 
-	void FInstallChunkSource::GetChunksForFile(const FString& FilePath, TSet<FGuid>& OutChunks) const
+	void FInstallChunkSource::GetChunksForFile(const FString& InstallationDirectory, const FString& FileInManifest, TSet<FGuid>& OutChunks) const
 	{
 		const FFileManifest* FileManifest = nullptr;
+		FString NormalisedInstallDirectory = InstallationDirectory;
+		FPaths::NormalizeDirectoryName(NormalisedInstallDirectory);
 		for (const TPair<FString, FBuildPatchAppManifestRef>& Pair : InstallationSources)
 		{
-			if (FilePath.StartsWith(Pair.Key))
+			FString NormaliasedInstallSourcePath = Pair.Key;
+			FPaths::NormalizeDirectoryName(NormaliasedInstallSourcePath);
+			if (FPaths::IsSamePath(NormalisedInstallDirectory, NormaliasedInstallSourcePath))
 			{
-				FString BuildRelativeFilePath = FilePath;
-				FPaths::MakePathRelativeTo(BuildRelativeFilePath, *(Pair.Key / TEXT("")));
-				FileManifest = Pair.Value->GetFileManifest(BuildRelativeFilePath);
+				FileManifest = Pair.Value->GetFileManifest(FileInManifest);
 				break;
 			}
 		}

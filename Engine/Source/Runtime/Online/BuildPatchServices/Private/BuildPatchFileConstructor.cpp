@@ -1783,16 +1783,16 @@ void FBuildPatchFileConstructor::ChunkHarvestCompletedFn(const FGuid& Guid, bool
 	}
 }
 
-bool FBuildPatchFileConstructor::HarvestChunksForCompletedFile(const FString& CompletedFullPathFileName)
+bool FBuildPatchFileConstructor::HarvestChunksForCompletedFile(const FString& InstallationDirectory, const FString& FilenameInManifest)
 {
-	UE_LOG(LogBuildPatchServices, Verbose, TEXT("Harvesting source: %s"), *CompletedFullPathFileName);
+	UE_LOG(LogBuildPatchServices, Verbose, TEXT("Harvesting source: %s / %s"), *InstallationDirectory, *FilenameInManifest);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Harvest);
 	// We need to grab any chunks from install sources that are no longer available.
 	// Anything that's already been loaded is already placed into the memory store appropriately,
 	// but anything that _hasn't_ needs to be pulled out.	
 	TSet<FGuid> FileChunks;
-	InstallSource->GetChunksForFile(CompletedFullPathFileName, FileChunks);
+	InstallSource->GetChunksForFile(InstallationDirectory, FilenameInManifest, FileChunks);
 
 	struct FNeededChunk
 	{
@@ -3028,7 +3028,7 @@ void FBuildPatchFileConstructor::CompleteConstructedFile(FFileConstructionState&
 		FPaths::CollapseRelativeDirectories(FileToDelete);
 		if (FileSystem->FileExists(*FileToDelete))
 		{
-			if (InstallSource && !HarvestChunksForCompletedFile(FileToDelete))
+			if (InstallSource && !HarvestChunksForCompletedFile(Configuration.InstallDirectory, CurrentFile.BuildFilename))
 			{
 				CurrentFile.bSuccess = false;
 				CurrentFile.ConstructionError = EConstructionError::InternalConsistencyError;

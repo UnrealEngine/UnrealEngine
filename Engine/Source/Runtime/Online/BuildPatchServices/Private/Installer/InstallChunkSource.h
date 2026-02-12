@@ -34,7 +34,7 @@ namespace BuildPatchServices
 
 		// Return the list of chunks for a file so that the constructor can harvest them before the file
 		// is deleted
-		virtual void GetChunksForFile(const FString& FilePath, TSet<FGuid>& OutChunks) const = 0;
+		virtual void GetChunksForFile(const FString& InstallationDirectory, const FString& FilenameInManifest, TSet<FGuid>& OutChunks) const = 0;
 
 		// Call the lambda on each file the chunk needs to load bits from.
 		virtual void EnumerateFilesForChunk(const FGuid& DataId, TUniqueFunction<void(const FString& NormalizedInstallDirectory, const FString& NormalizedFileName)>&& Callback) const = 0;

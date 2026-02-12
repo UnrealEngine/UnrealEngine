@@ -333,7 +333,7 @@ namespace BuildPatchServices
 		void ResumeFile(FFileConstructionState& FileToResume);
 		void OpenFileToConstruct(FFileConstructionState& CurrentFile);
 		bool HandleInitialDiskSizeCheck(const FFileManifest& CurrentFileManifest, int64 BytesInToCurrentFile);
-		bool HarvestChunksForCompletedFile(const FString& CompletedBuildFileName);
+		bool HarvestChunksForCompletedFile(const FString& InstallationDirectory, const FString& FilenameInManifest);
 		void CompleteConstructedFile(FFileConstructionState& CurrentFile);
 		void InitFile(FFileConstructionState& CurrentFile, const FResumeData& ResumeData);
 
