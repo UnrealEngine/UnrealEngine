@@ -6,6 +6,9 @@
 #include "AssetRegistryPrivate.h"
 #include "Misc/StringBuilder.h"
 
+template <uint32 FlagWidth>
+void SortDependencyList(TArray<FDependsNode*>& Dependencies, TBitArray<>* Flags, EAllowShrinking ShrinkPolicy);
+
 void FDependsNode::PrintNode() const
 {
 	UE_LOG(LogAssetRegistry, Log, TEXT("*** Printing DependsNode: %s ***"), *GetIdentifier().ToString());
@@ -702,6 +705,37 @@ void FDependsNode::RemoveLinks(const TUniqueFunction<bool(const FDependsNode*)>&
 	::RemoveAll<0>(ShouldRemove, Referencers, nullptr, ReferencersIsSorted, ShrinkPolicy);
 }
 
+template <uint32 FlagWidth>
+void RemapLinks(const TMap<FDependsNode*, FDependsNode*>& OldNodeToNewNode,
+	TArray<FDependsNode*>& Dependencies,
+	TBitArray<>* FlagBits,
+	bool IsSorted,
+	EAllowShrinking ShrinkPolicy)
+{
+	for (FDependsNode*& OldNode : Dependencies)
+	{
+		FDependsNode*const* NewNodePtr = OldNodeToNewNode.Find(OldNode);
+		OldNode = NewNodePtr ? *NewNodePtr : nullptr;
+	}
+	::RemoveAll<FlagWidth>([](const FDependsNode* Node)
+		{
+			return Node == nullptr;
+		},
+		Dependencies, FlagBits, false /* IsSorted */, ShrinkPolicy);
+	if (IsSorted)
+	{
+		::SortDependencyList<FlagWidth>(Dependencies, FlagBits, ShrinkPolicy);
+	}
+}
+
+void FDependsNode::RemapLinks(const TMap<FDependsNode*, FDependsNode*>& OldNodeToNewNode)
+{
+	const EAllowShrinking ShrinkPolicy = bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No;
+	::RemapLinks<PackageFlagWidth>(OldNodeToNewNode, PackageDependencies, &PackageFlags, PackageIsSorted, ShrinkPolicy);
+	::RemapLinks<SearchableNameFlagWidth>(OldNodeToNewNode, NameDependencies, nullptr, SearchableNameIsSorted, ShrinkPolicy);
+	::RemapLinks<ManageFlagWidth>(OldNodeToNewNode, ManageDependencies, &ManageFlags, ManageIsSorted, ShrinkPolicy);
+	::RemapLinks<0>(OldNodeToNewNode, Referencers, nullptr, ReferencersIsSorted, ShrinkPolicy);
+}
 
 bool FDependsNode::ContainsDependency(const FDependsNode* InDependency,
 	UE::AssetRegistry::EDependencyCategory Category, const UE::AssetRegistry::FDependencyQuery& Flags) const

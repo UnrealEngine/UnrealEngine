@@ -15,6 +15,7 @@
 #include "CoreTypes.h"
 #include "HAL/PlatformCrt.h"
 #include "Misc/AssetRegistryInterface.h"
+#include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 #include "UObject/SoftObjectPath.h"
@@ -127,6 +128,11 @@ struct FAssetRegistryLoadOptions
 	explicit FAssetRegistryLoadOptions(const FAssetRegistrySerializationOptions& Options);
 
 	/**
+	 *  If non-empty, called on every FAssetData, AssetPackageData, and FDependsNode loaded from
+	 * disk, keeping them only if ShouldKeepPackage returns true on their packagename.
+	 */
+	TFunction<bool(FName PackageName)> ShouldKeepPackage;
+	/**
 	 * Optional pointer to the FStore previously created by Load, in cases where the same AssetRegistry.bin
 	 * file is being reloaded. Caution: If this Store is not identical to the one that would be loaded from disk,
 	 * chaotic crashes can occur during loading or afterwards during reading of AsssetDatas.
@@ -137,6 +143,11 @@ struct FAssetRegistryLoadOptions
 	int32 ParallelWorkers = 0;
 	bool bLoadDependencies = true;
 	bool bLoadPackageData = true;
+	/** 
+	 * If true, AssetDatas, AssetPackageDatas and DependsNodes will be individually allocated rather than allocated in a single block,
+	 * so that they can be individually freed when their mountpoint is unloaded.
+	 */
+	bool bMountPointsRequireSeparateAllocationBlocks = false;
 };
 
 /** Extra data about the load of an AssetRegistryState from disk that is optionally returned from Load. */
@@ -513,6 +524,17 @@ public:
 
 	void InitializeFromExisting(const FAssetRegistryState& Existing, const FAssetRegistrySerializationOptions& Options,
 		EInitializationMode InitializationMode = EInitializationMode::Rebuild, FAssetRegistryAppendResult* OutAppendResult = nullptr);
+	/**
+	 * Similar to InitializeFromExisting, but it moves the allocations over from InState into *this rather than
+	 * copying them. It also shares the InState's existing FStore (if any) rather than creating a new one.
+	 * This function is used for faster consumption of states loaded internally by the AssetRegistry.
+	 * This function is less general than InitializeFromExisting to reduce complexity; it only supports
+	 * EInitializationMode::OnlyUpdateNew and does not support filter flags on the input Options; all instances
+	 * of FAssetDatas, FAssetPackageDatas, and FDependsNodes are kept
+	 * The InState is reset to empty by this function.
+	 */
+	void ConsumeExisting(FAssetRegistryState&& Existing, const FAssetRegistrySerializationOptions& Options,
+		FAssetRegistryAppendResult* OutAppendResult = nullptr);
 
 	/** 
 	 * Prunes an asset cache, this removes asset data, nodes, and package data that isn't needed. 
@@ -630,7 +652,7 @@ private:
 	void Load(Archive&& Ar, const FAssetRegistryHeader& Header, const FAssetRegistryLoadOptions& Options);
 
 	/** Initialize the lookup maps */
-	void SetAssetDatas(TArrayView<FAssetData> AssetDatas, const FAssetRegistryLoadOptions& Options);
+	void SetAssetDatas(TConstArrayView<FAssetData*> AssetDatas, const FAssetRegistryLoadOptions& Options);
 
 	/** Find the first non-redirector dependency node starting from InDependency. */
 	FDependsNode* ResolveRedirector(FDependsNode* InDependency, const FAssetDataMap& InAllowedAssets,
@@ -662,7 +684,7 @@ private:
 
 	void LoadDependencies(FArchive& Ar, const FAssetRegistryLoadOptions& Options, FAssetRegistryVersion::Type Version);
 	template <bool bLatestVersion>
-	void LoadDependenciesImpl(FArchive& Ar, FAssetRegistryVersion::Type Version);
+	void LoadDependenciesImpl(FArchive& Ar, const FAssetRegistryLoadOptions& Options, FAssetRegistryVersion::Type Version);
 	void LegacyLoadDependencies_BeforeFlags(FArchive& Ar, bool bSerializeDependencies, FAssetRegistryVersion::Type Version);
 
 	void SetTagsOnExistingAsset(FAssetData* AssetData, FAssetDataTagMap&& NewTags);

@@ -6,6 +6,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Containers/BitArray.h"
+#include "Containers/Map.h"
 #include "Misc/AssetRegistryInterface.h"
 #include "PropertyCombinationSet.h"
 
@@ -28,6 +29,7 @@ public:
 public:
 	FDependsNode();
 	FDependsNode(const FAssetIdentifier& InIdentifier);
+	void Empty();
 
 	/** Prints the dependencies and referencers for this node to the log */
 	void PrintNode() const;
@@ -89,6 +91,12 @@ public:
 	void RemoveManageReferencesToNode();
 	/** Remove all nodes from referencers and dependencies for which ShouldRemove returns true */
 	void RemoveLinks(const TUniqueFunction<bool(const FDependsNode*)>& ShouldRemove);
+	/**
+	 * Replace all nodes in referencers and dependencies with the newnode for them in OldNodeToNewNode, and remove any
+	 * that have no entry or that remap to null.
+	 */
+	void RemapLinks(const TMap<FDependsNode*, FDependsNode*>& OldNodeToNewNode);
+
 	/** Returns number of connections this node has, both references and dependencies */
 	int32 GetConnectionCount() const;
 	/** Returns amount of memory used by the arrays */
@@ -198,8 +206,6 @@ private:
 	 */
 	void PrintReferencersRecursive(const FString& Indent, TSet<const FDependsNode*>& VisitedNodes) const;
 
-	void ConstructFlags();
-
 	template <bool bLatestVersion>
 	void SerializeLoad_PackageDependencies(FArchive& Ar,
 		const TUniqueFunction<FDependsNode* (int32)>& GetNodeFromSerializeIndex,
@@ -227,14 +233,14 @@ private:
 	TBitArray<> ManageFlags;
 
 	// Transient flags that are not serialized
-	uint32 PackageIsSorted : 1;
-	uint32 SearchableNameIsSorted : 1;
-	uint32 ManageIsSorted : 1;
-	uint32 ReferencersIsSorted : 1;
-	uint32 DependenciesInitialized : 1;
-	uint32 bScriptPath : 1;
+	uint32 PackageIsSorted : 1 = 1;
+	uint32 SearchableNameIsSorted : 1 = 1;
+	uint32 ManageIsSorted : 1 = 1;
+	uint32 ReferencersIsSorted : 1 = 1;
+	uint32 DependenciesInitialized : 1 = 0;
+	uint32 bScriptPath : 1 = 0;
 	/** Used to control FDependsNodeList shrinking behaviour */
-	uint32 bAllowShrinking : 1;
+	uint32 bAllowShrinking : 1 = 1;
 
 	friend FDependsNodeReservations;
 };
@@ -268,13 +274,18 @@ struct FDependsNodeReservations
 
 inline FDependsNode::FDependsNode()
 {
-	ConstructFlags();
 }
 
 inline FDependsNode::FDependsNode(const FAssetIdentifier& InIdentifier)
 {
-	ConstructFlags();
 	SetIdentifier(InIdentifier);
+}
+
+inline void FDependsNode::Empty()
+{
+	SetAllowShrinking(true);
+	ClearDependencies();
+	ClearReferencers();
 }
 
 inline FName FDependsNode::GetPackageName() const
@@ -368,14 +379,4 @@ inline UE::AssetRegistry::EDependencyProperty FDependsNode::ByteToManageProperti
 		(static_cast<uint32>(UE::AssetRegistry::EDependencyProperty::Direct) * ((Bits & 0x01) != 0))
 		| (static_cast<uint32>(UE::AssetRegistry::EDependencyProperty::CookRule) * ((Bits & 0x02) != 0))
 		);
-}
-
-inline void FDependsNode::ConstructFlags()
-{
-	PackageIsSorted = 1;
-	SearchableNameIsSorted = 1;
-	ManageIsSorted = 1;
-	ReferencersIsSorted = 1;
-	DependenciesInitialized = 0;
-	bScriptPath = 0;
 }
