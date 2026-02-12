@@ -13967,6 +13967,11 @@ void UMaterialFunction::PostLoad()
 			}
 		}
 	}
+
+	if (!EditorOnly || (GetPackage()->HasAnyFlags(EObjectFlags::RF_WasLoaded) && !EditorOnly->HasAnyFlags(EObjectFlags::RF_WasLoaded)))
+	{
+		UE_LOG(LogMaterial, Error, TEXT("Material function '%s' was loaded, but it is missing editor-only data. Materials calling this function will not translate correctly."), *GetFullName());
+	}
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
