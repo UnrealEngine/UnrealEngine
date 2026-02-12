@@ -410,33 +410,37 @@ bool UMetaHumanCharacterEditorPipelineTool::CanBuild(FText& OutErrorMsg) const
 		return false;
 	}
 
-	UMetaHumanCollectionEditorPipeline* SelectedPipeline = PropertyObject->GetSelectedEditorPipeline();
-
-	if (!SelectedPipeline)
+	if (PropertyObject->PipelineType != EMetaHumanDefaultPipelineType::DCC)
 	{
-		OutErrorMsg = LOCTEXT("NoSelectedPipeline", "Select a pipeline to assemble MetaHuman");
+		UMetaHumanCollectionEditorPipeline* SelectedPipeline = PropertyObject->GetSelectedEditorPipeline();
 
-		return false;
-	}
-
-	if (!SelectedPipeline->CanBuild())
-	{
-		OutErrorMsg = LOCTEXT("CantBuildPipeline", "Selected pipeline can't be built. Please check that all values are correct and valid");
-
-		return false;
-	}
-	
-	// Check if character override name is valid.
-	{
-		FName CharacterName = FName(*PropertyObject->NameOverride);
-		FText CharacterNameErrors;
-
-		if (!CharacterName.IsValidXName(CharacterNameErrors, INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS))
+		if (!SelectedPipeline)
 		{
-			OutErrorMsg = FText::Format(LOCTEXT("CantUseCharacterNameOverride", "Invalid character name. {0}"), { CharacterNameErrors });
+			OutErrorMsg = LOCTEXT("NoSelectedPipeline", "Select a pipeline to assemble MetaHuman");
+
 			return false;
 		}
+
+		if (!SelectedPipeline->CanBuild())
+		{
+			OutErrorMsg = LOCTEXT("CantBuildPipeline", "Selected pipeline can't be built. Please check that all values are correct and valid");
+
+			return false;
+		}
+
+		// Check if character override name is valid.
+		{
+			FName CharacterName = FName(*PropertyObject->NameOverride);
+			FText CharacterNameErrors;
+
+			if (!CharacterName.IsValidXName(CharacterNameErrors, INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS))
+			{
+				OutErrorMsg = FText::Format(LOCTEXT("CantUseCharacterNameOverride", "Invalid character name. {0}"), { CharacterNameErrors });
+				return false;
+			}
+		}
 	}
+	
 
 	return true;
 }
