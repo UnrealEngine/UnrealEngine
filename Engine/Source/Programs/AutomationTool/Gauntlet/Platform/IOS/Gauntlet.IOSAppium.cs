@@ -155,14 +155,19 @@ namespace Gauntlet
 		/// </summary>
 		private AppiumLocalService Server = null;
 
-		private Thread ScreenshotThread = null;
+		private Thread MonitorThread = null;
 
-		private AutoResetEvent ScreenshotTrigger = null;
+		private AutoResetEvent MonitorTrigger = null;
 
 		/// <summary>
 		/// UUID of the device being tests
 		/// </summary>
 		private string UUID = null;
+
+		/// <summary>
+		/// Package name of the app being tested
+		/// </summary>
+		private string PackageName = null;
 		static AppiumContainer()
 		{
 			if (Globals.Params.ParseParam("NoAppium"))
@@ -226,6 +231,8 @@ namespace Gauntlet
 		{
 			Stop();
 
+			this.PackageName = PackageName;
+
 			// Install WebdriverAgent
 			try
 			{
@@ -287,8 +294,8 @@ namespace Gauntlet
 
 			if (!Globals.Params.ParseParam("NoAppiumScreenshots") && AppiumConfig.ScreenshotPeriod > 0)
 			{
-				ScreenshotThread = new Thread(StartScreenshotLoop);
-				ScreenshotThread.Start();
+				MonitorThread = new Thread(StartMonitorLoop);
+				MonitorThread.Start();
 			}
 		}
 
@@ -306,9 +313,9 @@ namespace Gauntlet
 				Server = null;
 			}
 
-			if (ScreenshotThread != null)
+			if (MonitorThread != null)
 			{
-				StopScreenshotLoop();
+				StopMonitorLoop();
 			}
 
 			// TODO: Terminate WDA app - parse devicectl for pid, then kill?
@@ -405,50 +412,79 @@ namespace Gauntlet
 			Driver.ActivateApp(appID);
 		}
 
-		public void CancelAppleSignOnAlert(string appID, int maxRetries = 5)
+		/// <summary>
+		/// Checks for and dismisses Apple Sign-On alerts. Used by the monitor loop.
+		/// Only performs 1 retry attempt.
+		/// </summary>
+		private void CheckAndDismissAlert()
 		{
 			var WebDriverWait = new WebDriverWait(new SystemClock(), Driver, TimeSpan.FromMilliseconds(5000), TimeSpan.FromMilliseconds(250));
-			for (int attempt = 0; attempt < maxRetries; attempt++)
+
+			try
 			{
-				Log.Verbose("starting alert attempt #{0}", attempt);
-				try
+				var alert = WebDriverWait.Until(drv =>
 				{
-					var alert = WebDriverWait.Until(drv =>
+					try
+					{
+						return drv.SwitchTo().Alert();
+					}
+					catch (NoAlertPresentException)
+					{
+						return null;
+					}
+					catch (Exception ex)
+					{
+						Log.Verbose("Alert switch attempt failed: {0}", ex.GetType().Name);
+						return null;  // Return null to keep polling
+					}
+				});
+
+				if (alert != null)
+				{
+					Log.Info("Found Alert, trying to dismiss");
+
+					// Retry find+click operation to handle stale elements
+					bool clicked = false;
+					for (int attempt = 0; attempt < 3 && !clicked; attempt++)
 					{
 						try
 						{
-							return drv.SwitchTo().Alert();
+							var cancelButton = Driver.FindElement(By.XPath("//XCUIElementTypeButton[@name='Cancel']"));
+							Log.Info("Found Cancel Button, clicking (attempt {0})", attempt + 1);
+							cancelButton.Click();
+							clicked = true;
+							Log.Info("Successfully clicked Cancel button");
 						}
-						catch (NoAlertPresentException)
+						catch (NoSuchElementException)
 						{
-							return null;
+							Log.Info("Cancel button not found on attempt {0}", attempt + 1);
+							break; // Button doesn't exist, don't retry
 						}
-					});
-
-					if (alert == null)
-					{
-						Thread.Sleep(300);
-						continue;
+						catch (StaleElementReferenceException)
+						{
+							Log.Verbose("Button became stale on attempt {0}, retrying...", attempt + 1);
+							Thread.Sleep(100); // Brief delay before retry
+						}
 					}
 
-					alert.Dismiss();
-					Log.Info("Appium has Dismissed an Alert.");
-					Driver.ActivateApp(appID);
-
-					return;
+					if (clicked && !string.IsNullOrEmpty(PackageName))
+					{
+						Thread.Sleep(300);
+						Driver.ActivateApp(PackageName);
+					}
 				}
-				catch (WebDriverTimeoutException)
-				{
-				}
-				catch (UnhandledAlertException)
-				{
-				}
-				catch (Exception ex)
-				{
-					Log.Verbose("Other exception hit: {0}", ex.Message);
-				}
-
-				Thread.Sleep(300);
+			}
+			catch (WebDriverTimeoutException)
+			{
+				// No alert present, this is normal
+			}
+			catch (UnhandledAlertException)
+			{
+				// Alert handling already in progress
+			}
+			catch (Exception ex)
+			{
+				Log.Info("Alert check exception: {0}", ex.Message);
 			}
 		}
 
@@ -482,10 +518,10 @@ namespace Gauntlet
 			}
 		}
 
-		private void StartScreenshotLoop()
+		private void StartMonitorLoop()
 		{
 			TimeSpan Period = TimeSpan.FromSeconds(AppiumConfig.ScreenshotPeriod);
-			ScreenshotTrigger = new AutoResetEvent(false);
+			MonitorTrigger = new AutoResetEvent(false);
 
 			string ScreenshotDirectory = GetScreenshotDirectory();
 
@@ -494,28 +530,40 @@ namespace Gauntlet
 				DeleteDirectory_NoExceptions(ScreenshotDirectory);
 			}
 
-			while (!ScreenshotTrigger.WaitOne(Period))
+			while (!MonitorTrigger.WaitOne(Period))
 			{
+				// Take screenshot
 				TakeScreenshot(ScreenshotDirectory);
+
+				// Check for alerts first (more critical)
+				Log.Info("Trying to find Alert");
+				try
+				{
+					CheckAndDismissAlert();
+				}
+				catch (Exception Ex)
+				{
+					Log.Info("Alert check failed: {0}", Ex.Message);
+				}
 			}
 		}
 
 		/// <summary>
-		/// Stops the capturing of periodic screenshots, optionally moving all captured images to an output directory
+		/// Stops the monitoring loop (screenshots and alerts), optionally moving all captured images to an output directory
 		/// </summary>
 		/// <param name="OutputDirectory">Folder to copy screenshots to</param>
-		public void StopScreenshotLoop(string OutputDirectory = "")
+		public void StopMonitorLoop(string OutputDirectory = "")
 		{
-			if (ScreenshotThread == null || ScreenshotTrigger == null)
+			if (MonitorThread == null || MonitorTrigger == null)
 			{
-				Log.Verbose("Attempted to end the screenshot loop before it started. Ignoring.");
+				Log.Verbose("Attempted to end the monitor loop before it started. Ignoring.");
 				return;
 			}
 
-			ScreenshotTrigger.Set();
-			ScreenshotThread.Join();
-			ScreenshotThread = null;
-			ScreenshotTrigger = null;
+			MonitorTrigger.Set();
+			MonitorThread.Join();
+			MonitorThread = null;
+			MonitorTrigger = null;
 
 			if (!string.IsNullOrEmpty(OutputDirectory))
 			{
