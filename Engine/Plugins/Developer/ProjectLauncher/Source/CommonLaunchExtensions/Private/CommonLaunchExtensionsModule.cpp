@@ -10,6 +10,7 @@
 #include "ProfileWizard/ProfileWizardLaunchExtension.h"
 #include "DeprecatedProperties/DeprecatedPropertiesLaunchExtension.h"
 #include "BuildSync/BuildSyncLaunchExtension.h"
+#include "UgsSync/UgsSyncLaunchExtension.h"
 
 class FCommonLaunchExtensionsModule : public IModuleInterface
 {
@@ -24,6 +25,7 @@ public:
 		Extensions.Add( MakeShared<FProfileWizardLaunchExtension>() );
 		Extensions.Add( MakeShared<FDeprecatedPropertiesLaunchExtension>() );
 		Extensions.Add( MakeShared<FBuildSyncLaunchExtension>() );
+		Extensions.Add( MakeShared<FUGSSyncLaunchExtension>() );
 
 		for (TSharedRef<ProjectLauncher::FLaunchExtension> Extension : Extensions)
 		{
