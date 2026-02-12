@@ -210,6 +210,14 @@ struct FDataflowInstance
 	GENERATED_USTRUCT_BODY();
 
 	DATAFLOWENGINE_API explicit FDataflowInstance(UObject* InOwner = nullptr, UDataflow* InDataflowAsset = nullptr, FName InTerminalNodeName = NAME_None);
+	DATAFLOWENGINE_API FDataflowInstance& operator=(const FDataflowInstance& Other);
+	
+	// Delete these to avoid complications with Bind/UnbindEditorDelegates.
+	//
+	// They can be implemented if needed.
+	FDataflowInstance(const FDataflowInstance& Other) = delete;
+	FDataflowInstance(FDataflowInstance&& Other) = delete;
+	
 	DATAFLOWENGINE_API ~FDataflowInstance();
 
 public:
@@ -267,6 +275,8 @@ public:
 #endif 
 
 private:
+	// IMPORTANT: Any properties added here must be handled in the assignment operator
+
 	/** Dataflow asset to use */
 	UPROPERTY(EditAnywhere, Category = "Dataflow")
 	TObjectPtr<UDataflow> DataflowAsset;

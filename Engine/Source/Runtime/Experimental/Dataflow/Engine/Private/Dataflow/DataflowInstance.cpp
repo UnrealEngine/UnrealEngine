@@ -498,6 +498,25 @@ FDataflowInstance::FDataflowInstance(UObject* InOwner, UDataflow* InDataflowAsse
 #endif
 }
 
+FDataflowInstance& FDataflowInstance::operator=(const FDataflowInstance& Other)
+{
+	DataflowAsset = Other.DataflowAsset;
+	DataflowTerminal = Other.DataflowTerminal;
+	VariableOverrides = Other.VariableOverrides;
+#if WITH_EDITORONLY_DATA
+	PreviewBlueprintVariableOverrides = Other.PreviewBlueprintVariableOverrides;
+#endif
+
+	// Note that Owner is deliberately not copied, since it should be set to the owning object of 
+	// this instance.
+	//
+	// OnOwnerPropertyChangedHandle should also not be copied, as each instance of 
+	// FDataflowInstance needs to have its own unique OnOwnerPropertyChangedHandle to ensure that
+	// the delegate is unregistered properly when the instance is destroyed.
+
+	return *this;
+}
+
 FDataflowInstance::~FDataflowInstance()
 {
 #if WITH_EDITOR
@@ -518,15 +537,19 @@ void FDataflowInstance::BindEditorDelegates()
 	// let listen to property change on the owner so we can listen to our own changes ( because we are a struct )
 	if (Owner)
 	{
-		FDataflowAssetDelegates::OnVariablesChanged.AddWeakLambda(Owner.Get(),
-			[this](const UDataflow* InDataflowAsset, FName InVariableName)
-			{
-				if (InDataflowAsset == DataflowAsset)
+		if (!OnOwnerPropertyChangedHandle.IsValid())
+		{
+			FDataflowAssetDelegates::OnVariablesChanged.AddWeakLambda(Owner.Get(),
+				[this](const UDataflow* InDataflowAsset, FName InVariableName)
 				{
-					VariableOverrides.OnDataflowVariablesChanged(InDataflowAsset, InVariableName);
-				}
-			});
-		OnOwnerPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FDataflowInstance::OnOwnerPostEditChangeProperty);
+					if (InDataflowAsset == DataflowAsset)
+					{
+						VariableOverrides.OnDataflowVariablesChanged(InDataflowAsset, InVariableName);
+					}
+				});
+
+			OnOwnerPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FDataflowInstance::OnOwnerPostEditChangeProperty);
+		}
 	}
 }
 
@@ -538,6 +561,7 @@ void FDataflowInstance::UnbindEditorDelegates()
 	}
 	// make sure we remove this outside of the Owner check in case of the Owner changed value since construction
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnOwnerPropertyChangedHandle);
+	OnOwnerPropertyChangedHandle.Reset();
 }
 
 void FDataflowInstance::OnOwnerPostEditChangeProperty(UObject* InObject, struct FPropertyChangedEvent& InPropertyChangedEvent)
