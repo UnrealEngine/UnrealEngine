@@ -3896,7 +3896,6 @@ namespace UnrealBuildTool
 		{
 			// do not strip the PDB path from the executable if we want to remotely debug it (otherwise VS can't find the symbols)
 			if (LinkEnvironment.bCreateDebugInfo &&
-				Target.WindowsPlatform.bEnableExperimentalRemoteDebugging &&
 				Target.Type != TargetType.Editor &&
 				Target.Configuration != UnrealTargetConfiguration.Shipping &&
 				Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))

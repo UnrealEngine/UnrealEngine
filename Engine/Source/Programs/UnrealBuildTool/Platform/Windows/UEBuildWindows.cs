@@ -850,12 +850,6 @@ namespace UnrealBuildTool
 		public bool bUseXCurl = false;
 
 		/// <summary>
-		/// Whether to enable the experimental remote debugging configuration.
-		/// </summary>
-		[XmlConfigFile(Category = "WindowsPlatform")]
-		public bool bEnableExperimentalRemoteDebugging = false;
-
-		/// <summary>
 		/// Settings for PVS studio
 		/// </summary>
 		public PVSTargetSettings PVS = new PVSTargetSettings();
@@ -1126,8 +1120,6 @@ namespace UnrealBuildTool
 		public bool bUseBundledDbgHelp => Inner.bUseBundledDbgHelp;
 
 		public bool bUseXCurl => Inner.bUseXCurl;
-
-		public bool bEnableExperimentalRemoteDebugging => Inner.bEnableExperimentalRemoteDebugging;
 
 		public ReadOnlyPVSTargetSettings PVS
 		{

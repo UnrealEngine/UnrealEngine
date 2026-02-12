@@ -260,7 +260,21 @@ public static class RemoteWinSupport
 
 	private static string GetDestinationRoot(UnrealTargetPlatform Platform, ProjectParams Params)
 	{
-		return $"{Params.ShortProjectName}_{Platform}";
+		string TargetName;
+		if (Params.HasClientCookedTargets)
+		{
+			TargetName = Params.ClientCookedTargets[0];
+		}
+		else if (Params.HasServerCookedTargets)
+		{
+			TargetName = Params.ServerCookedTargets[0];
+		}
+		else
+		{
+			TargetName = Params.ShortProjectName;
+		}
+
+		return (Platform == UnrealTargetPlatform.Win64) ? TargetName : $"{TargetName}_{Platform}";
 	}
 
 
