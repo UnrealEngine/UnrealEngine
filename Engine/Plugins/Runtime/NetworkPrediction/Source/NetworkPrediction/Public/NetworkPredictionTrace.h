@@ -92,6 +92,8 @@ struct FNetworkPredictionInstanceConfig;
 
 #else
 
+#include "NetworkPredictionLog.h"
+
 // Compiled out
 #define UE_NP_TRACE_RECONCILE(Condition, Str) if (Condition) { return true; }
 #define UE_NP_TRACE_SIM(...)

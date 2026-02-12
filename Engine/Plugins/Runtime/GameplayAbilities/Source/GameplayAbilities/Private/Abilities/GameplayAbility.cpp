@@ -1590,7 +1590,7 @@ void UGameplayAbility::OnGameplayTaskDeactivated(UGameplayTask& Task)
 
 	ActiveTasks.Remove(&Task);
 
-	if (ENABLE_ABILITYTASK_DEBUGMSG)
+	if constexpr (ENABLE_ABILITYTASK_DEBUGMSG)
 	{
 		AddAbilityTaskDebugMessage(&Task, TEXT("Ended."));
 	}

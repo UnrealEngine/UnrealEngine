@@ -229,8 +229,8 @@ CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<FormatC
 		} \
 	}
 
-	#define UE_LOG_ACTIVE(...)				(0)
-	#define UE_LOG_ANY_ACTIVE(...)			(0)
+	#define UE_LOG_ACTIVE(...)				0
+	#define UE_LOG_ANY_ACTIVE(...)			0
 	#define UE_SUPPRESS(...) {}
 	#define UE_GET_LOG_VERBOSITY(...)		(::ELogVerbosity::NoLogging)
 	#define UE_SET_LOG_VERBOSITY(...)
