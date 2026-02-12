@@ -999,7 +999,7 @@ void VisualizeLumenScene(
 				break;
 
 			case VISUALIZE_MODE_SURFACE_CACHE:
-				LabelText = TEXT("Shadow Caster Quality, Red - missing shadow caster, Blue - mismatching shadow caster");
+				LabelText = TEXT("Lumen Scene, Pink - missing Surface Cache coverage, Yellow - culled Surface Cache");
 				break;
 
 			case VISUALIZE_MODE_DEDICATED_REFLECTION_RAYS:
