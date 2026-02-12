@@ -27,7 +27,7 @@ namespace EpicGames.Horde.Telemetry
 		/// <summary>
 		/// The Horde URL.
 		/// </summary>
-		[Column("horde_url")]
+		[Column("horde_url_str")]
 #pragma warning disable CA1056 // URI-like properties should not be strings
 		public string? HordeUrlStr { get; init; }
 #pragma warning restore CA1056 // URI-like properties should not be strings

@@ -283,6 +283,30 @@ namespace EpicGames.Analytics.PerformanceTrends
 		[Column("summary_name")]
 		public string SummaryName { get; init; }
 
+		#region -- Computed Properties --
+
+		/// <summary>
+		/// The semantic platform the telemetry was produced on.
+		/// </summary>
+		/// <remarks>
+		/// This represents the coalesced result of <see cref="TestConfigName"/> and <see cref="Platform"/>.
+		/// <see cref="TestConfigName"/> represent the modern way of disambiguating between platforms (and within platforms - ex. Windows-Vulkan and !Vulkan), whereas <see cref="Platform"/> represents a historical model.
+		/// </remarks>
+		[Column("computed_platform")]
+		public string? ComputedPlatform { get; init; }
+
+		/// <summary>
+		/// The stream the underlying build was produced from.
+		/// </summary>
+		/// <remarks>
+		///	This represents the coalesced result of <see cref="HordeContextTelemetryRecord.StreamId"/> and <see cref="Branch"/>.
+		///	Common local user invocations that result in telemetry emissions may not have a stream id, but will always have a branch.
+		/// </remarks>
+		[Column("computed_stream")]
+		public string? ComputedStream { get; init; }
+
+		#endregion -- Computed Properties --
+
 		#endregion -- Public Members --
 
 		/// <summary>
