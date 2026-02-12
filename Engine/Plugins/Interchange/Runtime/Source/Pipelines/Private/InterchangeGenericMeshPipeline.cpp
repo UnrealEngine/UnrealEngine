@@ -483,7 +483,13 @@ void UInterchangeGenericMeshPipeline::ExecutePipeline(UInterchangeBaseNodeContai
 		UE_LOG(LogInterchangePipeline, Warning, TEXT("UInterchangeGenericMeshPipeline: Cannot execute pre-import pipeline because InBaseNodeContrainer is null."));
 		return;
 	}
-	
+
+	if (!CommonSkeletalMeshesAndAnimationsProperties.IsValid())
+	{
+		return;
+	}
+	CommonSkeletalMeshesAndAnimationsProperties->SetResultsContainer(Results);
+
 	BaseNodeContainer = InBaseNodeContainer;
 	SourceDatas.Empty(InSourceDatas.Num());
 	for (const UInterchangeSourceData* SourceData : InSourceDatas)
