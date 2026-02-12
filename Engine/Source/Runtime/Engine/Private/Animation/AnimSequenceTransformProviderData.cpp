@@ -22,6 +22,8 @@
 #include "Animation/AnimBank.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/PackageName.h"
+#include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "AnimSequenceTranformProviderData"
@@ -87,8 +89,7 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 		LoopMode = (PackedBits >> LoopModeShift) & LoopModeMask;
 		bAutoPlay = (PackedBits >> AutoPlayShift) & AutoPlayMask;
 		bHasPreviousPosition = (PackedBits >> HasPreviousPositionShift) & HasPreviousPositionMask;
-		bFullPatch = 1;
-		PatchFlags = 0;
+		PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::All);
 
 		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AnimSequenceTrackTimestamps)
 		{
@@ -131,7 +132,7 @@ void FAnimSequenceTrackPackedData::Serialize(FArchive& Ar)
 void FAnimSequenceTrackRenderData::Patch(const FAnimSequenceTrackPackedData& Data, double WorldTime, bool bWasActive)
 {
 	// Only patching specific flags.
-	if (!Data.IsFullPatch() && Data.GetPatchFlags() != EAnimSequenceTrackPatchFlags::None)
+	if (Data.GetPatchFlags() != EAnimSequenceTrackPatchFlags::None && Data.GetPatchFlags() != EAnimSequenceTrackPatchFlags::All)
 	{
 		if (EnumHasAnyFlags(Data.GetPatchFlags(), EAnimSequenceTrackPatchFlags::PlayRate))
 		{
@@ -334,7 +335,26 @@ bool UAnimSequenceTransformProviderData::UsesSkeletonBatching() const
 
 bool UAnimSequenceTransformProviderData::HasAnimationBounds() const
 {
+	return CachedData.SequenceBounds.Num() > 0;
+}
+
+bool UAnimSequenceTransformProviderData::GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const
+{
+	if (AnimationIndex < uint32(CachedData.SequenceBounds.Num()))
+	{
+		OutBounds = CachedData.SequenceBounds[AnimationIndex];
+		return true;
+	}
 	return false;
+}
+
+bool UAnimSequenceTransformProviderData::IsCompiling() const
+{
+#if WITH_EDITOR
+	return CacheTasksByKeyHash.Num() > 0;
+#else
+	return false;
+#endif
 }
 
 uint32 UAnimSequenceTransformProviderData::GetSkinningDataOffset(int32 InstanceIndex, const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const
@@ -360,6 +380,13 @@ bool UAnimSequenceTransformProviderData::IsReadyForFinishDestroy()
 	{
 		return false;
 	}
+
+#if WITH_EDITOR
+	if (!TryCancelAsyncTasks())
+	{
+		return false;
+	}
+#endif
 
 	return DestroyFence.IsFenceComplete();
 }
@@ -445,6 +472,11 @@ float UAnimSequenceTransformProviderData::GetSequencePlayLength(int32 SequenceIn
 	return 0.0f;
 }
 
+USkinnedAsset* UAnimSequenceTransformProviderData::GetSkinnedAsset() const
+{
+	return SkinnedAsset;
+}
+
 const TArray<FAnimSequenceTransformProviderSequence>& UAnimSequenceTransformProviderData::GetSequences() const
 {
 	return Sequences;
@@ -516,6 +548,37 @@ void UAnimSequenceTransformProviderData::SetParentProvider(UAnimSequenceTransfor
 	}
 }
 
+void UAnimSequenceTransformProviderData::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	Super::Serialize(Ar);
+
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AnimSequenceTransformProviderBounds)
+	{
+		if (Ar.IsFilterEditorOnly() && !Ar.IsObjectReferenceCollector() && !Ar.ShouldSkipBulkData())
+		{
+	#if WITH_EDITOR
+			if (Ar.IsCooking())
+			{
+				if (FAnimSequenceTransformProviderCachedData* DataPtr = CacheDerivedData(Ar.CookingTarget()))
+				{
+					Ar << *DataPtr;
+				}
+				else
+				{
+					FAnimSequenceTransformProviderCachedData EmptyData;
+					Ar << EmptyData;
+				}
+			}
+			else
+	#endif
+			{
+				Ar << CachedData;
+			}
+		}
+	}
+}
+
 void UAnimSequenceTransformProviderData::PreSave(FObjectPreSaveContext SaveContext)
 {
 	Super::PreSave(SaveContext);
@@ -544,6 +607,13 @@ void UAnimSequenceTransformProviderData::PostLoad()
 	{
 		Sequences = ParentProvider->GetSequences();
 	}
+
+#if WITH_EDITOR
+	if (FApp::CanEverRender() && CachedData.SequenceBounds.IsEmpty())
+	{
+		BeginCacheDerivedData(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
+	}
+#endif
 }
 
 #if WITH_EDITOR
@@ -552,9 +622,9 @@ void UAnimSequenceTransformProviderData::PostEditChangeProperty(FPropertyChanged
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (IsTemplate() || FUObjectThreadContext::Get().IsRoutingPostLoad)
+	if (!IsTemplate() && !FUObjectThreadContext::Get().IsRoutingPostLoad)
 	{
-		return;
+		MarkPackageDirty();
 	}
 
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UAnimSequenceTransformProviderData, ParentProvider))
@@ -615,7 +685,10 @@ void UAnimSequenceTransformProviderData::PostEditChangeProperty(FPropertyChanged
 	for (const auto& Pair : ChildrenByDepth)
 	{
 		Pair.Value->SetParentProvider(Pair.Value->ParentProvider);
+		Pair.Value->BeginCacheDerivedData(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
 	}
+
+	BeginCacheDerivedData(GetTargetPlatformManagerRef().GetRunningTargetPlatform());
 
 	// Mark render state dirty for components which reference it.
 	FObjectCacheContextScope ObjectCacheScope;
@@ -820,7 +893,7 @@ void UAnimSequenceTransformProviderDataInstance::SetParentProvider(UAnimSequence
 	if (ProviderData)
 	{
 		SkinnedAsset = ProviderData->SkinnedAsset;
-		bEnabled = ProviderData->bEnabled;
+		bEnabled     = ProviderData->bEnabled;
 	}
 }
 
@@ -843,6 +916,25 @@ uint32 UAnimSequenceTransformProviderDataInstance::GetSkinningDataOffset(int32 I
 	}
 
 	return 0u;
+}
+
+bool UAnimSequenceTransformProviderDataInstance::HasAnimationBounds() const
+{
+	return ParentProvider->CachedData.SequenceBounds.Num() > 0;
+}
+
+bool UAnimSequenceTransformProviderDataInstance::GetAnimationBounds(uint32 TrackIndex, FRenderBounds& OutBounds) const
+{
+	if (Tracks.IsActiveIndex(TrackIndex))
+	{
+		const int32 SequenceIndex = Tracks.GetData(TrackIndex).GetSequenceIndex();
+		if (SequenceIndex < ParentProvider->CachedData.SequenceBounds.Num())
+		{
+			OutBounds = ParentProvider->CachedData.SequenceBounds[SequenceIndex];
+			return true;
+		}
+	}
+	return false;
 }
 
 FTransformProviderRenderProxy* UAnimSequenceTransformProviderDataInstance::CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy) const

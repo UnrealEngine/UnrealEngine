@@ -979,6 +979,8 @@ public:
 	friend class FCompressedAnimationDataNodeBuilder;
 	friend class UAnimBank;
 	friend class FAnimBankBuildAsyncCacheTask;
+	friend class UAnimSequenceTransformProviderData;
+	friend class FAnimSequenceTransformProviderBuildAsyncCacheTask;
 	friend struct FAnimCurveBufferAccess;
 	friend class UE::Anim::FAnimationSequenceAsyncCacheTask;
 };

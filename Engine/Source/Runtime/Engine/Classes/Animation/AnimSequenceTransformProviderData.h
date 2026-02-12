@@ -10,11 +10,17 @@
 #include "UObject/WeakObjectPtr.h"
 #include "AnimTrackPool.h"
 
+#if WITH_EDITOR
+#include "IO/IoHash.h"
+#endif
+
 #include "AnimSequenceTransformProviderData.generated.h"
 
+class ITargetPlatform;
 class USkinnedAsset;
 class UAnimBankData;
 class UAnimSequence;
+class FAnimSequenceTransformProviderBuildAsyncCacheTask;
 class UAnimSequenceTransformProviderData;
 class FAnimSequenceTransformProviderProxy;
 class IAnimSequenceTransformProvider;
@@ -106,7 +112,8 @@ enum class EAnimSequenceTrackPatchFlags : uint8
 {
 	None         = 0,
 	PlayRate     = 1 << 0,
-	LoopMode     = 1 << 1
+	LoopMode     = 1 << 1,
+	All          = 0xFF
 };
 ENUM_CLASS_FLAGS(EAnimSequenceTrackPatchFlags);
 
@@ -122,8 +129,7 @@ public:
 		Data.SequenceIndex = AutoPlayData.SequenceIndex;
 		Data.bAutoPlay = 1;
 		Data.LoopMode = static_cast<uint32>(AutoPlayData.LoopMode);
-		Data.bFullPatch = 1;
-		Data.PatchFlags = 0;
+		Data.PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::All);
 		Data.bHasPreviousPosition = false;
 		Data.Auto.ReferenceTimestamp = GetTimestamp(WorldTime, AutoPlayData.Position, AutoPlayData.PlayRate);
 		Data.Auto.Position = AutoPlayData.Position;
@@ -147,8 +153,7 @@ public:
 		Data.SequenceIndex = ManualData.SequenceIndex;
 		Data.bAutoPlay = 0;
 		Data.LoopMode = static_cast<uint32>(ManualData.LoopMode);
-		Data.bFullPatch = 1;
-		Data.PatchFlags = 0;
+		Data.PatchFlags = static_cast<uint32>(EAnimSequenceTrackPatchFlags::All);
 		Data.bHasPreviousPosition = ManualData.bHasPreviousPosition;
 		Data.Manual.Position = GetPosition(ManualData.LoopMode, ManualData.Position, SequenceLength);
 		Data.Manual.PreviousPosition = ManualData.bHasPreviousPosition ? GetPosition(ManualData.LoopMode, ManualData.PreviousPosition, SequenceLength) : Data.Manual.Position;
@@ -206,12 +211,6 @@ public:
 	void ResetPatchFlags()
 	{
 		PatchFlags = 0;
-		bFullPatch = 0;
-	}
-
-	bool IsFullPatch() const
-	{
-		return bFullPatch;
 	}
 
 	EAnimSequenceTrackPatchFlags GetPatchFlags() const
@@ -288,7 +287,6 @@ private:
 	uint32 LoopMode : 1;
 	uint32 bAutoPlay : 1;
 	uint32 bHasPreviousPosition : 1;
-	uint32 bFullPatch : 1;
 	uint32 PatchFlags : 8;
 
 	union
@@ -426,6 +424,17 @@ public:
 	virtual void UnregisterProxy(FAnimSequenceTransformProviderProxy* Proxy) {}
 };
 
+struct FAnimSequenceTransformProviderCachedData
+{
+	TArray<FBoxSphereBounds> SequenceBounds;
+};
+
+inline FArchive& operator<<(FArchive& Ar, FAnimSequenceTransformProviderCachedData& CachedData)
+{
+	Ar << CachedData.SequenceBounds;
+	return Ar;
+}
+
 UCLASS(config = Engine, hidecategories = Object, MinimalAPI, BlueprintType)
 class UAnimSequenceTransformProviderData : public UTransformProviderData
 {
@@ -437,11 +446,14 @@ public:
 	virtual uint32 GetUniqueAnimationCount() const override;
 	virtual bool UsesSkeletonBatching() const override;
 	virtual bool HasAnimationBounds() const override;
+	virtual bool GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const override;
+	virtual bool IsCompiling() const override;
 	virtual uint32 GetSkinningDataOffset(int32 InstanceIndex, const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const override;
 	virtual FTransformProviderRenderProxy* CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const override;
 	virtual void BeginDestroy() override;
 	virtual bool IsReadyForFinishDestroy() override;
 	virtual UTransformProviderData* GetRootTransformProvider() override;
+	virtual void Serialize(FArchive& Ar) override;
 	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	virtual void PostSaveRoot(FObjectPostSaveRootContext SaveContext) override;
 	virtual void PostLoad() override;
@@ -449,9 +461,25 @@ public:
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
+	virtual void ClearAllCachedCookedPlatformData() override;
+
+	/** Try to cancel any pending async tasks. Returns true if there is no more async tasks pending, false otherwise. */
+	bool TryCancelAsyncTasks();
+
+	/** Returns false if there is currently an async task running */
+	bool IsAsyncTaskComplete() const;
+
+	/** Wait until all async tasks are complete, up to a time limit. Returns true if all tasks are completed. */
+	bool WaitForAsyncTasks(float TimeLimitSeconds);
 #endif
 
 public:
+	// Returns the skinned asset for the transform provider.
+	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
+	ENGINE_API USkinnedAsset* GetSkinnedAsset() const;
+
 	// Returns the play length for a sequence.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API const TArray<struct FAnimSequenceTransformProviderSequence>& GetSequences() const;
@@ -489,7 +517,24 @@ private:
 
 	FRenderCommandFence DestroyFence;
 
+	FAnimSequenceTransformProviderCachedData CachedData;
+
+#if WITH_EDITOR
+	FIoHash CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform);
+	FIoHash BeginCacheDerivedData(const ITargetPlatform* TargetPlatform);
+	FAnimSequenceTransformProviderCachedData* CacheDerivedData(const ITargetPlatform* TargetPlatform);
+	bool PollCacheDerivedData(const FIoHash& KeyHash) const;
+	bool PollCacheDerivedData() const;
+	void EndCacheDerivedData(const FIoHash& KeyHash);
+	void FinishCacheDerivedData();
+
+	FIoHash DataKeyHash;
+	TMap<FIoHash, TUniquePtr<FAnimSequenceTransformProviderCachedData>> DataByPlatformKeyHash;
+	TMap<FIoHash, TPimplPtr<FAnimSequenceTransformProviderBuildAsyncCacheTask>> CacheTasksByKeyHash;
+#endif
+
 	friend class UAnimSequenceTransformProviderDataInstance;
+	friend class FAnimSequenceTransformProviderCompilingManager;
 };
 
 UCLASS(config = Engine, hidecategories = Object, MinimalAPI, BlueprintType, Within = InstancedSkinnedMeshComponent, NotBlueprintable, NotPlaceable)
@@ -501,6 +546,8 @@ public:
 	virtual bool IsEnabled() const override;
 	virtual uint32 GetUniqueAnimationCount() const override;
 	virtual uint32 GetSkinningDataOffset(int32 InstanceIndex, const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const override;
+	virtual bool HasAnimationBounds() const;
+	virtual bool GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const override;
 	virtual FTransformProviderRenderProxy* CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const override;
 	virtual void BeginDestroy() override;
 	virtual void Serialize(FArchive& Ar) override;
@@ -539,7 +586,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API bool SetPlayRate(int32 TrackIndex, float PlayRate);
 
-	// Get current play rate of a track
+	// Get current play rate of a track.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API float GetPlayRate(int32 TrackIndex) const;
 
@@ -547,7 +594,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API bool SetLoopMode(int32 TrackIndex, EAnimSequenceTrackLoopMode LoopMode);
 
-	// Get current loop mode of a track
+	// Get current loop mode of a track.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API EAnimSequenceTrackLoopMode GetLoopMode(int32 TrackIndex) const;
 

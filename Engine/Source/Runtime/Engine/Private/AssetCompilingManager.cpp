@@ -24,6 +24,7 @@ LLM_DEFINE_TAG(AssetCompilation, NAME_None, NAME_None, GET_STATFNAME(STAT_AssetC
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Animation/AnimationSequenceCompiler.h"
 #include "Animation/AnimBankCompiler.h"
+#include "Animation/AnimSequenceTransformProviderCompiler.h"
 #include "ShaderCompiler.h"
 #include "Misc/ConfigCacheIni.h"
 
@@ -579,6 +580,7 @@ FAssetCompilingManager::FAssetCompilingManager()
 	RegisterManager(&FSoundWaveCompilingManager::Get());
 	RegisterManager(&UE::Anim::FAnimSequenceCompilingManager::Get());
 	RegisterManager(&FAnimBankCompilingManager::Get());
+	RegisterManager(&FAnimSequenceTransformProviderCompilingManager::Get());
 
 	// Ensure that the thread pool is constructed before the memory queue is registered because
 	// the memory queue can call GetThreadPool() from a worker thread, and could lead to a race

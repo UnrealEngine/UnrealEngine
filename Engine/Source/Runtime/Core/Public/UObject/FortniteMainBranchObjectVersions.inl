@@ -772,5 +772,8 @@ FORTNITE_MAIN_VERSION(PCG_PropertyBagHierarchySupport, 252)
 // Introduce per-proxy overridable landscape grass 
 FORTNITE_MAIN_VERSION(OverridableLandscapeGrassTypes, 253)
 
+// AnimSequenceTransformProviderData now has bounds.
+FORTNITE_MAIN_VERSION(AnimSequenceTransformProviderBounds, 254)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
