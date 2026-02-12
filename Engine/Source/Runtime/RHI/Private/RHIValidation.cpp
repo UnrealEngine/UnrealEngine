@@ -1153,6 +1153,66 @@ void FValidationRHI::RHIUnlockTexture(FRHICommandListImmediate& RHICmdList, cons
 	return RHI->RHIUnlockTexture(RHICmdList, Arguments);
 }
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+inline ERHIDescriptorType GetDescriptorTypeFromDescriptorResource(const FRHIDescriptorResource& InResource)
+{
+	switch (InResource.Type)
+	{
+	case FRHIDescriptorResource::EType::Texture:
+		return static_cast<const FRHITexture*>(InResource.Resource)->GetDefaultBindlessHandle().GetType();
+	case FRHIDescriptorResource::EType::ResourceView:
+		return static_cast<const FRHIShaderResourceView*>(InResource.Resource)->GetBindlessHandle().GetType();
+	case FRHIDescriptorResource::EType::UnorderedAccessView:
+		return static_cast<const FRHIUnorderedAccessView*>(InResource.Resource)->GetBindlessHandle().GetType();
+	}
+
+	return ERHIDescriptorType::Invalid;
+}
+
+inline bool ValidateDescriptorGroups(ERHIDescriptorTypeMask TypeMask)
+{
+	for (ERHIDescriptorTypeMask ValidMaskGroup : GRHIGlobals.DescriptorTypeGroups)
+	{
+		// If we only have a subset of the flags, then we have flags used by different groups, which is invalid.
+		if (!EnumHasAllFlags(ValidMaskGroup, TypeMask) && EnumHasAnyFlags(ValidMaskGroup, TypeMask))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+inline FString GetAllDescriptorTypeGroupsAsString()
+{
+	FStringBuilderBase Result;
+	for (ERHIDescriptorTypeMask GroupMask : GRHIGlobals.DescriptorTypeGroups)
+	{
+		if (Result.Len())
+		{
+			Result.Append(TEXT(", "));
+		}
+		Result.Append(GetDescriptorMaskString(GroupMask));
+	}
+	return Result.ToString();
+}
+
+void FValidationRHI::ValidateDescriptorTypes(const FRHIDescriptorRangeDesc& RangeDesc, TConstArrayView<FRHIDescriptorResource> Resources)
+{
+	RHI_VALIDATION_CHECK(ValidateDescriptorGroups(RangeDesc.TypeMask),
+		*FString::Printf(TEXT("Invalid descriptor type mask \"%s\" overlaps type groups: %s"), *GetDescriptorMaskString(RangeDesc.TypeMask), *GetAllDescriptorTypeGroupsAsString()));
+
+	for (const FRHIDescriptorResource& Resource : Resources)
+	{
+		const ERHIDescriptorType DescriptorType = GetDescriptorTypeFromDescriptorResource(Resource);
+
+		RHI_VALIDATION_CHECK(DescriptorType != ERHIDescriptorType::Invalid, TEXT("Invalid descriptor type found."));
+		RHI_VALIDATION_CHECK(EnumHasAllFlags(RangeDesc.TypeMask, RHIDescriptorTypeMaskFromType(DescriptorType)),
+			*FString::Printf(TEXT("Unexpected descriptor type found: %s With expected type mask: %s"), GetDescriptorTypeString(DescriptorType), *GetDescriptorMaskString(RangeDesc.TypeMask)));
+	}
+}
+#endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
+
 class FRHIValidationQueueScope
 {
 	RHIValidation::FOpQueueState* Prev;

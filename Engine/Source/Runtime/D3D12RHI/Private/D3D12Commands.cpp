@@ -7,6 +7,7 @@ D3D12Commands.cpp: D3D RHI commands implementation.
 #include "D3D12RHIPrivate.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "D3D12DescriptorRange.h"
 #include "D3D12ResourceCollection.h"
 #include "D3D12TextureReference.h"
 #include "RHIUniformBufferUtilities.h"
@@ -479,13 +480,19 @@ struct FD3D12ResourceBinder
 	{
 	}
 
+	void SetParameter(uint32 BufferIndex, uint32 BaseIndex, uint32 NumBytes, const uint8* NewValue)
+	{
+		checkSlow(BufferIndex == 0);
+		ConstantBuffer.UpdateConstant(NewValue, BaseIndex, NumBytes);
+	}
+
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	void SetBindlessHandle(const FRHIDescriptorHandle& Handle, uint32 Offset)
 	{
 		if (Handle.IsValid())
 		{
 			const uint32 BindlessIndex = Handle.GetIndex();
-			ConstantBuffer.UpdateConstant(reinterpret_cast<const uint8*>(&BindlessIndex), Offset, 4);
+			SetParameter(0, Offset, 4, reinterpret_cast<const uint8*>(&BindlessIndex));
 		}
 	}
 #endif
@@ -559,9 +566,9 @@ struct FD3D12ResourceBinder
 		}
 	}
 
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	void SetResourceCollection(FRHIResourceCollection* ResourceCollection, uint32 Index)
 	{
-#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 		if (bBindlessResources)
 		{
 			if (FD3D12ResourceCollection* D3D12ResourceCollection = FD3D12CommandContext::RetrieveObject<FD3D12ResourceCollection>(ResourceCollection, GpuIndex))
@@ -584,8 +591,20 @@ struct FD3D12ResourceBinder
 		{
 			checkNoEntry();
 		}
-#endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	}
+
+	void SetDescriptorRange(FRHIDescriptorRange* DescriptorRange, uint32 Offset)
+	{
+		if (bBindlessResources || bBindlessSamplers)
+		{
+			if (FD3D12DescriptorRange* D3D12DescriptorRange = FD3D12CommandContext::RetrieveObject<FD3D12DescriptorRange>(DescriptorRange, GpuIndex))
+			{
+				FRHIDescriptorRangeShaderData ShaderData = D3D12DescriptorRange->GetShaderData();
+				SetParameter(0, Offset, sizeof(ShaderData), reinterpret_cast<const uint8*>(&ShaderData));
+			}
+		}
+	}
+#endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
 };
 
 static void SetShaderParametersOnContext(
@@ -597,17 +616,12 @@ static void SetShaderParametersOnContext(
 	, TArrayView<const FRHIShaderParameterResource> InResourceParameters
 	, TArrayView<const FRHIShaderParameterResource> InBindlessParameters)
 {
-	FD3D12ConstantBuffer& ConstantBuffer = Context.StageConstantBuffers[ShaderFrequency];
-	FD3D12StateCache& StateCache = Context.StateCache;
-	const uint32 GpuIndex = Context.GetGPUIndex();
+	FD3D12ResourceBinder Binder(Context, ShaderFrequency, GetShaderData(Shader));
 
 	for (const FRHIShaderParameter& Parameter : InParameters)
 	{
-		checkSlow(Parameter.BufferIndex == 0);
-		ConstantBuffer.UpdateConstant(&InParametersData[Parameter.ByteOffset], Parameter.BaseIndex, Parameter.ByteSize);
+		Binder.SetParameter(Parameter.BufferIndex, Parameter.BaseIndex, Parameter.ByteSize, &InParametersData[Parameter.ByteOffset]);
 	}
-
-	FD3D12ResourceBinder Binder(Context, ShaderFrequency, GetShaderData(Shader));
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	for (const FRHIShaderParameterResource& Parameter : InBindlessParameters)
@@ -617,6 +631,10 @@ static void SetShaderParametersOnContext(
 			if (Parameter.Type == FRHIShaderParameterResource::EType::UniformBuffer)
 			{
 				UE::RHI::Private::SetAllUniformBufferResourcesForBindless(Binder, static_cast<FRHIUniformBuffer*>(Resource));
+			}
+			else if (Parameter.Type == FRHIShaderParameterResource::EType::DescriptorRange)
+			{
+				Binder.SetDescriptorRange(static_cast<FRHIDescriptorRange*>(Resource), Parameter.Index);
 			}
 			else
 			{
@@ -684,11 +702,13 @@ static void SetShaderParametersOnContext(
 			Binder.SetSampler(static_cast<FRHISamplerState*>(Parameter.Resource), Parameter.Index);
 			break;
 		case FRHIShaderParameterResource::EType::UniformBuffer:
-			BindUniformBuffer(Context, Shader, ShaderFrequency, Parameter.Index, FD3D12CommandContext::RetrieveObject<FD3D12UniformBuffer>(Parameter.Resource, GpuIndex));
+			BindUniformBuffer(Context, Shader, ShaderFrequency, Parameter.Index, FD3D12CommandContext::RetrieveObject<FD3D12UniformBuffer>(Parameter.Resource, Binder.GpuIndex));
 			break;
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 		case FRHIShaderParameterResource::EType::ResourceCollection:
 			Binder.SetResourceCollection(static_cast<FRHIResourceCollection*>(Parameter.Resource), Parameter.Index);
 			break;
+#endif
 		default:
 			checkf(false, TEXT("Unhandled resource type?"));
 			break;

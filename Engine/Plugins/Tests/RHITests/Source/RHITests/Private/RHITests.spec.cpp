@@ -199,7 +199,7 @@ void FAutomationRHITest::Define()
 		It("Vertex shader UAV", [this]()
 		{
 			bool bResult = RunOnRenderThreadSynchronous(FRHIGraphicsUAVTests::Test_GraphicsUAV_VertexShader);
-			TestEqual("Vixel shader UAV failed", bResult, 1);
+			TestEqual("Vertex shader UAV failed", bResult, 1);
 		});
 	});
 
@@ -218,6 +218,11 @@ void FAutomationRHITest::Define()
 		{
 			bool bResult = RunOnRenderThreadSynchronous(RHIBindlessTests::Test_ResourceCollection);
 			TestEqual("Resource Collection failed", bResult, 1);
+		});
+		It("RHI Descriptor Range", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(RHIBindlessTests::Test_DescriptorRange);
+			TestEqual("Descriptor Range failed", bResult, 1);
 		});
 	});
 }

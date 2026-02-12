@@ -118,6 +118,7 @@ static bool RunTests_RenderThread(FRHICommandListImmediate& RHICmdList)
 	// ------------------------------------------------
 	{
 		RUN_TEST(RHIBindlessTests::Test_ResourceCollection(RHICmdList));
+		RUN_TEST(RHIBindlessTests::Test_DescriptorRange(RHICmdList));
 	}
 
 	// @todo - add more tests

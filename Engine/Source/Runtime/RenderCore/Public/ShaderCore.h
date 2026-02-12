@@ -256,6 +256,8 @@ enum class EShaderParameterType : uint8
 	BindlessSRV,
 	BindlessUAV,
 
+	DescriptorRange,
+
 	Num
 };
 
@@ -269,6 +271,7 @@ enum class EShaderParameterTypeMask : uint16
 	BindlessSamplerMask = 1 << uint16(EShaderParameterType::BindlessSampler),
 	BindlessSRVMask = 1 << uint16(EShaderParameterType::BindlessSRV),
 	BindlessUAVMask = 1 << uint16(EShaderParameterType::BindlessUAV),
+	DescriptorRangeMask = 1 << uint16(EShaderParameterType::DescriptorRange),
 };
 ENUM_CLASS_FLAGS(EShaderParameterTypeMask);
 

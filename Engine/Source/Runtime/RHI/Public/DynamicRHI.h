@@ -9,6 +9,7 @@ DynamicRHI.h: Dynamically bound Render Hardware Interface definitions.
 #include "CoreTypes.h"
 #include "RHIBufferInitializer.h"
 #include "RHIContext.h"
+#include "RHIDescriptorRange.h"
 #include "RHIFeatureLevel.h"
 #include "RHIShaderLibrary.h"
 #include "RHITextureInitializer.h"
@@ -533,6 +534,15 @@ public:
 	}
 
 	virtual void RHIUpdateResourceCollection(FRHICommandListBase& RHICmdList, FRHIResourceCollection* InResourceCollection, uint32 InStartIndex, TConstArrayView<FRHIResourceCollectionMember> InMemberUpdates)
+	{
+	}
+
+	virtual FDescriptorRangeRHIRef RHICreateDescriptorRange(FRHICommandListBase& RHICmdList, const FRHIDescriptorRangeDesc& Desc, TConstArrayView<FRHIDescriptorResource> InitialResources)
+	{
+		return FDescriptorRangeRHIRef{};
+	}
+
+	virtual void RHIUpdateDescriptorRange(FRHICommandListBase& RHICmdList, FRHIDescriptorRange* DescriptorRange, uint32 FirstResourceIndex, TConstArrayView<FRHIDescriptorResource> NewResources)
 	{
 	}
 

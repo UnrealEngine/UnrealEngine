@@ -7,6 +7,7 @@
 #pragma once 
 
 #include "RHI.h"
+#include "RHIDescriptorRange.h"
 #include "RHIValidationCommon.h"
 #include "RHIValidationUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -1044,6 +1045,21 @@ public:
 	{
 		return RHI->RHIWriteResourceGPUAddresses(RHICmdList, GPUIndex, Resources, AddressesPtr);
 	}
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	RHI_API static void ValidateDescriptorTypes(const FRHIDescriptorRangeDesc& RangeDesc, TConstArrayView<FRHIDescriptorResource> Resources);
+
+	virtual FDescriptorRangeRHIRef RHICreateDescriptorRange(FRHICommandListBase& RHICmdList, const FRHIDescriptorRangeDesc& Desc, TConstArrayView<FRHIDescriptorResource> InitialResources) override final
+	{
+		ValidateDescriptorTypes(Desc, InitialResources);
+		return RHI->RHICreateDescriptorRange(RHICmdList, Desc, InitialResources);
+	}
+	virtual void RHIUpdateDescriptorRange(FRHICommandListBase& RHICmdList, FRHIDescriptorRange* Range, uint32 StartIndex, TConstArrayView<FRHIDescriptorResource> Resources) override final
+	{
+		ValidateDescriptorTypes(Range->GetDesc(), Resources);
+		RHI->RHIUpdateDescriptorRange(RHICmdList, Range, StartIndex, Resources);
+	}
+#endif
 
 //protected:
 	static void ReportValidationFailure(const TCHAR* InMessage, RHIValidation::FTracker* Tracker);
