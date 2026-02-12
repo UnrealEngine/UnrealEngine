@@ -206,7 +206,6 @@ TSharedRef<ITableRow> SCustomLaunchCustomProfileSelector::GenerateCustomProfileR
 			.VAlign(VAlign_Center)
 			[
 				SNew(SCustomLaunchDeviceCombo)
-				.OnDeviceRemoved(this, &SCustomLaunchCustomProfileSelector::OnDeviceRemoved, Profile)
 				.OnSelectionChanged(this, &SCustomLaunchCustomProfileSelector::SetSelectedDevices, Profile)
 				.SelectedDevices(this, &SCustomLaunchCustomProfileSelector::GetSelectedDevices, Profile)
 				.AllPlatforms(true)
@@ -522,26 +521,6 @@ void SCustomLaunchCustomProfileSelector::OnCustomProfileRenameClicked(ILauncherP
 void SCustomLaunchCustomProfileSelector::OnCustomProfileEditDescriptionClicked(ILauncherProfilePtr Profile)
 {
 	OnProfileEditDescription.ExecuteIfBound(Profile);
-}
-
-void SCustomLaunchCustomProfileSelector::OnDeviceRemoved( const FString DeviceID, ILauncherProfilePtr Profile)
-{
-	//@todo: not sure whether this is needed?
-
-	bool bModified = false;
-	for (ILauncherProfileBuildCookRunRef BuildCookRun : Profile->GetBuildCookRunCommands())
-	{
-		if (ensure(BuildCookRun->GetDeployedDeviceGroup() != nullptr) && BuildCookRun->GetDeployedDeviceGroup()->GetDeviceIDs().Contains(DeviceID))
-		{
-			BuildCookRun->GetDeployedDeviceGroup()->RemoveDevice(DeviceID);
-			bModified = true;
-		}
-	}
-
-	if (bModified)
-	{
-		OnProfileModified.ExecuteIfBound(Profile);
-	}
 }
 
 void SCustomLaunchCustomProfileSelector::SetSelectedDevices( const TArray<FString> DeviceIDs, ILauncherProfilePtr Profile)

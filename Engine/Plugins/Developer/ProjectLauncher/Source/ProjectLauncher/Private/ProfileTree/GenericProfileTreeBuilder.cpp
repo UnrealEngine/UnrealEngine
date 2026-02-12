@@ -1331,7 +1331,6 @@ namespace ProjectLauncher
 					.HandleColor( FAppStyle::Get().GetSlateColor("Colors.Secondary").GetSpecifiedColor() )
 					[
 						SAssignNew(DeployDeviceListView, SCustomLaunchDeviceListView)
-						.OnDeviceRemoved( this, &FGenericProfileTreeBuilder::FBuildCookRun::OnDeviceRemoved)
 						.OnSelectionChanged(this, &FGenericProfileTreeBuilder::FBuildCookRun::SetDeployDeviceIDs)
 						.SelectedDevices(this, &FGenericProfileTreeBuilder::FBuildCookRun::GetDeployDeviceIDs)
 						.Platforms(this, &FGenericProfileTreeBuilder::FBuildCookRun::GetSelectedPlatforms)
@@ -1381,11 +1380,6 @@ namespace ProjectLauncher
 		DeployDeviceListHeight = FMath::Max(NewHeight, MinDeployDeviceListHeight);
 
 		Owner.TreeData->RequestTreeRefresh();
-	}
-
-	void FGenericProfileTreeBuilder::FBuildCookRun::OnDeviceRemoved(FString DeviceID)
-	{
-		CachedDeployDeviceIDs.Remove(DeviceID);
 	}
 
 	FGenericProfileTreeBuilder::FBuildCookRun::EDeployDeviceOption FGenericProfileTreeBuilder::FBuildCookRun::GetDeployDeviceOption() const

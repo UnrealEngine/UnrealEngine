@@ -10,12 +10,16 @@
 class ITargetDeviceProxy;
 class ITargetDeviceProxyManager;
 
+namespace PlatformInfo
+{
+	struct FTargetPlatformInfo;
+}
+
 class SCustomLaunchDeviceWidgetBase
 	: public SCompoundWidget
 {
 public:
 	DECLARE_DELEGATE_OneParam(FOnSelectionChanged, TArray<FString> );
-	DECLARE_DELEGATE_OneParam(FOnDeviceRemoved, FString );
 
 public:
 	UE_API void Construct();
@@ -30,7 +34,6 @@ protected:
 	TAttribute<TArray<FString>> Platforms;
 	TAttribute<TArray<FString>> SelectedDevices;
 	FOnSelectionChanged OnSelectionChanged;
-	FOnDeviceRemoved OnDeviceRemoved;
 	bool bAllPlatforms = false;
 
 	UE_API void OnDeviceProxyAdded(const TSharedRef<ITargetDeviceProxy>& DeviceProxy);
@@ -38,7 +41,12 @@ protected:
 
 	UE_API const TSharedRef<ITargetDeviceProxyManager> GetDeviceProxyManager() const;
 
-	TArray<TSharedPtr<ITargetDeviceProxy>> DeviceProxyList;
+	UE_API const PlatformInfo::FTargetPlatformInfo* GetPlatformInfoForDeviceID( const FString& DeviceID ) const;
+	UE_API FText GetDisplayNameForDevice( const TSharedPtr<FString>& DeviceID ) const;
+
+	TSet<FString> KnownDeviceIDs;
+	TArray<TSharedPtr<FString>> AllDeviceIDs;
+
 };
 
 #undef UE_API

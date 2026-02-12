@@ -7,6 +7,8 @@
 #include "ITargetDeviceServicesModule.h"
 #include "PlatformInfo.h"
 #include "Modules/ModuleManager.h"
+#include "Algo/StableSort.h"
+#include "Model/ProjectLauncherModel.h"
 
 void SCustomLaunchDeviceWidgetBase::Construct()
 {
@@ -35,9 +37,6 @@ void SCustomLaunchDeviceWidgetBase::OnDeviceProxyAdded(const TSharedRef<ITargetD
 
 void SCustomLaunchDeviceWidgetBase::OnDeviceProxyRemoved(const TSharedRef<ITargetDeviceProxy>& DeviceProxy)
 {
-	FString DeviceID = DeviceProxy->GetTargetDeviceId(NAME_None);
-	OnDeviceRemoved.ExecuteIfBound(DeviceID);
-
 	RefreshDeviceList();
 }
 
@@ -45,8 +44,9 @@ void SCustomLaunchDeviceWidgetBase::OnDeviceProxyRemoved(const TSharedRef<ITarge
 
 void SCustomLaunchDeviceWidgetBase::RefreshDeviceList()
 {
-	DeviceProxyList.Reset();
-
+	// gather device proxies for all required platforms
+	TArray<FString> RequiredPlatforms = Platforms.Get();
+	TArray<TSharedPtr<ITargetDeviceProxy>> DeviceProxyList;
 	if (bAllPlatforms)
 	{
 		for (const PlatformInfo::FTargetPlatformInfo* PlatformInfo : PlatformInfo::GetVanillaPlatformInfoArray())
@@ -62,7 +62,7 @@ void SCustomLaunchDeviceWidgetBase::RefreshDeviceList()
 	}
 	else
 	{
-		for (const FString& Platform : Platforms.Get())
+		for (const FString& Platform : RequiredPlatforms)
 		{
 			const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(FName(Platform));
 			if (PlatformInfo != nullptr)
@@ -76,6 +76,42 @@ void SCustomLaunchDeviceWidgetBase::RefreshDeviceList()
 				}
 			}
 		}
+	}
+
+	// remember all selected devices we've seeen
+	for (const FString& DeviceID : SelectedDevices.Get())
+	{
+		KnownDeviceIDs.Add(DeviceID);
+	}
+
+	// add the device proxies
+	TArray<FString> DeviceIDs;
+	for (const TSharedPtr<ITargetDeviceProxy>& DeviceProxy : DeviceProxyList)
+	{
+		FString DeviceID = DeviceProxy->GetTargetDeviceId(NAME_None);
+		DeviceIDs.Add(DeviceID);
+		KnownDeviceIDs.Add(DeviceID);
+	}
+
+	// add all known devices (these will include devices that have been disconnected or not discovered yet)
+	for (const FString& DeviceID : KnownDeviceIDs)
+	{
+		if (!DeviceIDs.Contains(DeviceID))
+		{
+			const PlatformInfo::FTargetPlatformInfo* PlatformInfo = GetPlatformInfoForDeviceID(DeviceID);
+			if (bAllPlatforms || PlatformInfo == nullptr || RequiredPlatforms.Contains(PlatformInfo->Name))
+			{
+				DeviceIDs.Add(DeviceID);
+			}
+		}
+	}
+	
+	// finalize the sorted device id list (note: these will be sorted by platform@devicename, so each platforms' devices will be grouped together)
+	Algo::StableSort(DeviceIDs);
+	AllDeviceIDs.Reset();
+	for (const FString& DeviceID : DeviceIDs)
+	{
+		AllDeviceIDs.Add(MakeShared<FString>(DeviceID));
 	}
 
 	OnDeviceListRefreshed();
@@ -102,6 +138,7 @@ void SCustomLaunchDeviceWidgetBase::OnSelectedPlatformChanged()
 	}
 
 	// remove any devices that belong to other platforms
+	KnownDeviceIDs.Reset();
 	TArray<FString> ValidSelectedDevices = SelectedDevices.Get();
 	int32 InvalidCount = ValidSelectedDevices.RemoveAll( [ValidPlatformDevices]( const FString& Device )
 	{
@@ -124,4 +161,39 @@ const TSharedRef<ITargetDeviceProxyManager> SCustomLaunchDeviceWidgetBase::GetDe
 	return TargetDeviceServicesModule.GetDeviceProxyManager();
 }
 
+
+const PlatformInfo::FTargetPlatformInfo* SCustomLaunchDeviceWidgetBase::GetPlatformInfoForDeviceID( const FString& DeviceID ) const
+{
+	const TSharedPtr<ITargetDeviceProxy> DeviceProxy = GetDeviceProxyManager()->FindProxyDeviceForTargetDevice(DeviceID);
+	if (DeviceProxy.IsValid())
+	{
+		return PlatformInfo::FindPlatformInfo(*DeviceProxy->GetTargetPlatformName(NAME_None));
+	}
+
+	FString PlatformName;
+	if (DeviceID.Split(TEXT("@"), &PlatformName, nullptr))
+	{
+		return PlatformInfo::FindPlatformInfo(FName(*PlatformName));
+	}
+
+	return nullptr;
+}
+
+
+FText SCustomLaunchDeviceWidgetBase::GetDisplayNameForDevice( const TSharedPtr<FString>& DeviceID ) const
+{
+	const TSharedPtr<ITargetDeviceProxy> DeviceProxy = GetDeviceProxyManager()->FindProxyDeviceForTargetDevice(*DeviceID);
+	if (DeviceProxy.IsValid())
+	{
+		return FText::FromString(DeviceProxy->GetName());
+	}
+
+	FString DeviceName;
+	if (!DeviceID->Split(TEXT("@"), nullptr, &DeviceName))
+	{
+		DeviceName = *DeviceID;
+	}
+
+	return FText::FromString(DeviceName);
+}
 

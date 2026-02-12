@@ -16,7 +16,6 @@ public:
 	SLATE_BEGIN_ARGS(SCustomLaunchDeviceCombo)
 		: _AllPlatforms(false)
 		{}
-		SLATE_EVENT(FOnDeviceRemoved, OnDeviceRemoved)
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged);
 		SLATE_ATTRIBUTE(TArray<FString>, SelectedDevices);
 		SLATE_ATTRIBUTE(TArray<FString>, Platforms);
@@ -28,13 +27,13 @@ public:
 
 protected:
 
-	UE_API TSharedRef<SWidget> GenerateDeviceProxyListWidget(TSharedPtr<ITargetDeviceProxy> DeviceProxy) const;
-	UE_API void OnDeviceProxySelectionChanged(TSharedPtr<ITargetDeviceProxy> DeviceProxy, ESelectInfo::Type InSelectInfo);
-	UE_API const FSlateBrush* GetSelectedDeviceProxyBrush() const;
-	UE_API FText GetSelectedDeviceProxyName() const;
+	UE_API TSharedRef<SWidget> GenerateDeviceListWidget(TSharedPtr<FString> DeviceID) const;
+	UE_API void OnDeviceSelectionChanged(TSharedPtr<FString> DeviceID, ESelectInfo::Type InSelectInfo);
+	UE_API const FSlateBrush* GetSelectedDeviceBrush() const;
+	UE_API FText GetSelectedDeviceName() const;
 
 private:
-	TSharedPtr<SComboBox<TSharedPtr<ITargetDeviceProxy>> > DeviceProxyComboBox;
+	TSharedPtr<SComboBox<TSharedPtr<FString>> > DeviceComboBox;
 
 };
 

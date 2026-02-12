@@ -12,7 +12,9 @@
 #include "Styling/AppStyle.h"
 #include "Styling/ProjectLauncherStyle.h"
 #include "ITargetDeviceProxy.h"
+#include "ITargetDeviceProxyManager.h"
 #include "PlatformInfo.h"
+#include "Model/ProjectLauncherModel.h"
 
 #define LOCTEXT_NAMESPACE "SCustomLaunchDeviceListView"
 
@@ -20,7 +22,6 @@
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SCustomLaunchDeviceListView::Construct(const FArguments& InArgs)
 {
-	OnDeviceRemoved = InArgs._OnDeviceRemoved;
 	OnSelectionChanged = InArgs._OnSelectionChanged;
 	SelectedDevices = InArgs._SelectedDevices;
 	Platforms = InArgs._Platforms;
@@ -33,9 +34,9 @@ void SCustomLaunchDeviceListView::Construct(const FArguments& InArgs)
 		.Padding(2)
 		.BorderImage(FAppStyle::GetBrush("Brushes.Background"))
 		[
-			SAssignNew(DeviceProxyListView, SListView<TSharedPtr<ITargetDeviceProxy>>)
-			.ListItemsSource(&DeviceProxyList)
-			.OnGenerateRow(this, &SCustomLaunchDeviceListView::GenerateDeviceProxyRow)
+			SAssignNew(DeviceListView, SListView<TSharedPtr<FString>>)
+			.ListItemsSource(&AllDeviceIDs)
+			.OnGenerateRow(this, &SCustomLaunchDeviceListView::GenerateDeviceRow)
 		]
 	];
 
@@ -47,13 +48,14 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-TSharedRef<ITableRow> SCustomLaunchDeviceListView::GenerateDeviceProxyRow(TSharedPtr<ITargetDeviceProxy> DeviceProxy, const TSharedRef<STableViewBase>& OwnerTable)
+TSharedRef<ITableRow> SCustomLaunchDeviceListView::GenerateDeviceRow(TSharedPtr<FString> DeviceID, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(*DeviceProxy->GetTargetPlatformName(NAME_None));
+	const PlatformInfo::FTargetPlatformInfo* PlatformInfo = GetPlatformInfoForDeviceID(*DeviceID);
+	const TSharedPtr<ITargetDeviceProxy> DeviceProxy = GetDeviceProxyManager()->FindProxyDeviceForTargetDevice(*DeviceID);
 
 	TSharedPtr<SWidget> DeviceSelectorCheckbox = SNew(SCheckBox)
-	.IsChecked(this, &SCustomLaunchDeviceListView::IsDeviceProxyChecked, DeviceProxy)
-	.OnCheckStateChanged(this, &SCustomLaunchDeviceListView::OnDeviceProxyCheckStateChanged, DeviceProxy)
+	.IsChecked(this, &SCustomLaunchDeviceListView::IsDeviceChecked, DeviceID)
+	.OnCheckStateChanged(this, &SCustomLaunchDeviceListView::OnDeviceCheckStateChanged, DeviceID)
 	.Style(FAppStyle::Get(), bSingleSelect ? "RadioButton" : "Checkbox")
 	[
 		SNew(SHorizontalBox)
@@ -76,11 +78,12 @@ TSharedRef<ITableRow> SCustomLaunchDeviceListView::GenerateDeviceProxyRow(TShare
 		.Padding(4,0)
 		[
 			SNew(STextBlock)
-			.Text(FText::FromString(*DeviceProxy->GetName()))
+			.Text(GetDisplayNameForDevice(DeviceID))
+			.ColorAndOpacity( DeviceProxy.IsValid() ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground() )
 		]
 	];
 
-	return SNew(STableRow<TSharedPtr<ITargetDeviceProxy>>, OwnerTable)
+	return SNew(STableRow<TSharedPtr<FString>>, OwnerTable)
 	.Padding(FMargin(4,1))
 	[
 		DeviceSelectorCheckbox.ToSharedRef()
@@ -89,11 +92,9 @@ TSharedRef<ITableRow> SCustomLaunchDeviceListView::GenerateDeviceProxyRow(TShare
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 
-ECheckBoxState SCustomLaunchDeviceListView::IsDeviceProxyChecked(TSharedPtr<ITargetDeviceProxy> DeviceProxy) const
+ECheckBoxState SCustomLaunchDeviceListView::IsDeviceChecked(TSharedPtr<FString> DeviceID) const
 {
-	FString DeviceID = DeviceProxy->GetTargetDeviceId(NAME_None);
-
-	if (SelectedDevices.Get().Contains(DeviceID))
+	if (SelectedDevices.Get().Contains(*DeviceID))
 	{
 		return ECheckBoxState::Checked;
 	}
@@ -105,10 +106,8 @@ ECheckBoxState SCustomLaunchDeviceListView::IsDeviceProxyChecked(TSharedPtr<ITar
 
 
 
-void SCustomLaunchDeviceListView::OnDeviceProxyCheckStateChanged(ECheckBoxState NewState, TSharedPtr<ITargetDeviceProxy> DeviceProxy)
+void SCustomLaunchDeviceListView::OnDeviceCheckStateChanged(ECheckBoxState NewState, TSharedPtr<FString> DeviceID)
 {
-	FString DeviceID = DeviceProxy->GetTargetDeviceId(NAME_None);
-
 	TArray<FString> Devices;
 	if (!bSingleSelect)
 	{
@@ -122,11 +121,11 @@ void SCustomLaunchDeviceListView::OnDeviceProxyCheckStateChanged(ECheckBoxState 
 
 	if (NewState == ECheckBoxState::Checked)
 	{
-		Devices.Add(DeviceID);
+		Devices.Add(*DeviceID);
 	}
 	else
 	{
-		Devices.Remove(DeviceID);
+		Devices.Remove(*DeviceID);
 	}
 
 	OnSelectionChanged.ExecuteIfBound(Devices);
@@ -135,7 +134,7 @@ void SCustomLaunchDeviceListView::OnDeviceProxyCheckStateChanged(ECheckBoxState 
 
 void SCustomLaunchDeviceListView::OnDeviceListRefreshed()
 {
-	DeviceProxyListView->RequestListRefresh();
+	DeviceListView->RequestListRefresh();
 }
 
 

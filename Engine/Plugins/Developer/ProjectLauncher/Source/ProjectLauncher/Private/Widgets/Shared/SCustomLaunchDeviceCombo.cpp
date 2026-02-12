@@ -13,6 +13,7 @@
 #include "ITargetDeviceProxy.h"
 #include "ITargetDeviceProxyManager.h"
 #include "PlatformInfo.h"
+#include "Model/ProjectLauncherModel.h"
 
 #define LOCTEXT_NAMESPACE "SCustomLaunchDeviceCombo"
 
@@ -20,7 +21,6 @@
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SCustomLaunchDeviceCombo::Construct(const FArguments& InArgs)
 {
-	OnDeviceRemoved = InArgs._OnDeviceRemoved;
 	OnSelectionChanged = InArgs._OnSelectionChanged;
 	SelectedDevices = InArgs._SelectedDevices;
 	Platforms = InArgs._Platforms;
@@ -33,10 +33,10 @@ void SCustomLaunchDeviceCombo::Construct(const FArguments& InArgs)
 		+SHorizontalBox::Slot()
 		.AutoWidth()		
 		[
-			SAssignNew(DeviceProxyComboBox, SComboBox<TSharedPtr<ITargetDeviceProxy>>)
-			.OptionsSource(&DeviceProxyList)
-			.OnGenerateWidget(this, &SCustomLaunchDeviceCombo::GenerateDeviceProxyListWidget)
-			.OnSelectionChanged( this, &SCustomLaunchDeviceCombo::OnDeviceProxySelectionChanged)
+			SAssignNew(DeviceComboBox, SComboBox<TSharedPtr<FString>>)
+			.OptionsSource(&AllDeviceIDs)
+			.OnGenerateWidget(this, &SCustomLaunchDeviceCombo::GenerateDeviceListWidget)
+			.OnSelectionChanged( this, &SCustomLaunchDeviceCombo::OnDeviceSelectionChanged)
 			[
 				SNew(SHorizontalBox)
 					
@@ -47,7 +47,7 @@ void SCustomLaunchDeviceCombo::Construct(const FArguments& InArgs)
 				[
 					SNew(SImage)
 					.DesiredSizeOverride(FVector2D(16,16))
-					.Image(this, &SCustomLaunchDeviceCombo::GetSelectedDeviceProxyBrush)
+					.Image(this, &SCustomLaunchDeviceCombo::GetSelectedDeviceBrush)
 				]
 
 				+SHorizontalBox::Slot()
@@ -57,7 +57,7 @@ void SCustomLaunchDeviceCombo::Construct(const FArguments& InArgs)
 				[
 					SNew(STextBlock)
 					//.TextStyle( FAppStyle::Get(), "SmallText")
-					.Text(this, &SCustomLaunchDeviceCombo::GetSelectedDeviceProxyName)
+					.Text(this, &SCustomLaunchDeviceCombo::GetSelectedDeviceName)
 				]
 			]
 		]
@@ -73,9 +73,10 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-TSharedRef<SWidget> SCustomLaunchDeviceCombo::GenerateDeviceProxyListWidget( TSharedPtr<ITargetDeviceProxy> DeviceProxy ) const
+TSharedRef<SWidget> SCustomLaunchDeviceCombo::GenerateDeviceListWidget( TSharedPtr<FString> DeviceID ) const
 {
-	const PlatformInfo::FTargetPlatformInfo* PlatformInfo = PlatformInfo::FindPlatformInfo(*DeviceProxy->GetTargetPlatformName(NAME_None));
+	const PlatformInfo::FTargetPlatformInfo* PlatformInfo = GetPlatformInfoForDeviceID(*DeviceID);
+	const TSharedPtr<ITargetDeviceProxy> DeviceProxy = GetDeviceProxyManager()->FindProxyDeviceForTargetDevice(*DeviceID);
 
 	return SNew(SHorizontalBox)
 
@@ -97,14 +98,15 @@ TSharedRef<SWidget> SCustomLaunchDeviceCombo::GenerateDeviceProxyListWidget( TSh
 		.Padding(4,0)
 		[
 			SNew(STextBlock)
-			.Text(FText::FromString(*DeviceProxy->GetName()))
+			.Text(GetDisplayNameForDevice(DeviceID))
+			.ColorAndOpacity( DeviceProxy.IsValid() ? GetForegroundColor() : GetDisabledForegroundColor() )
 		]
 	;
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 
-const FSlateBrush* SCustomLaunchDeviceCombo::GetSelectedDeviceProxyBrush() const
+const FSlateBrush* SCustomLaunchDeviceCombo::GetSelectedDeviceBrush() const
 {
 	TArray<FString> DeviceIDs = SelectedDevices.Get();
 
@@ -129,7 +131,7 @@ const FSlateBrush* SCustomLaunchDeviceCombo::GetSelectedDeviceProxyBrush() const
 	return FStyleDefaults::GetNoBrush();
 }
 
-FText SCustomLaunchDeviceCombo::GetSelectedDeviceProxyName() const
+FText SCustomLaunchDeviceCombo::GetSelectedDeviceName() const
 {
 	TArray<FString> DeviceIDs = SelectedDevices.Get();
 
@@ -150,14 +152,11 @@ FText SCustomLaunchDeviceCombo::GetSelectedDeviceProxyName() const
 	return LOCTEXT("NoDevice", "(no device)");
 }
 
-void SCustomLaunchDeviceCombo::OnDeviceProxySelectionChanged(TSharedPtr<ITargetDeviceProxy> DeviceProxy, ESelectInfo::Type InSelectInfo)
+void SCustomLaunchDeviceCombo::OnDeviceSelectionChanged(TSharedPtr<FString> DeviceID, ESelectInfo::Type InSelectInfo)
 {
 	TArray<FString> DeviceIDs;
 
-	if (DeviceProxy != nullptr)
-	{
-		DeviceIDs.Add(DeviceProxy->GetTargetDeviceId(NAME_None));
-	}
+	DeviceIDs.Add(*DeviceID);
 
 	OnSelectionChanged.ExecuteIfBound(DeviceIDs);
 }
