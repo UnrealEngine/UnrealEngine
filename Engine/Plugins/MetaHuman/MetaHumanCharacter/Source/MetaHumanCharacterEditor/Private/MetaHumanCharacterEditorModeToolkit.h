@@ -37,6 +37,9 @@ public:
 	virtual void PostWarning(const FText& InMessage);
 	virtual void ClearWarning();
 
+	/** Updates warning text dependent on rigging state and if downloading textures*/
+	void UpdateWarningText();
+
 private:
 
 	EVisibility GetCustomWarningVisibility() const;

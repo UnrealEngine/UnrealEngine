@@ -227,6 +227,40 @@ void FMetaHumanCharacterEditorModeToolkit::ClearWarning()
 	CustomWarning = FText();
 }
 
+void FMetaHumanCharacterEditorModeToolkit::UpdateWarningText()
+{
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorMode* MHCEdMode = CastChecked<UMetaHumanCharacterEditorMode>(OwningEditorMode);
+	TObjectPtr<UMetaHumanCharacter> Character = MHCEdMode->GetCharacter();
+	if (MetaHumanCharacterSubsystem && IsValid(Character))
+	{
+
+		EMetaHumanCharacterRigState RiggingState = MetaHumanCharacterSubsystem->GetRiggingState(Character);
+		bool bIsDownloadingTextures = MetaHumanCharacterSubsystem->IsRequestingHighResolutionTextures(Character);
+		bool bIsAsyncConformPending = MetaHumanCharacterSubsystem->IsAsyncConformPending(Character);
+
+		static const TArray<FName, TInlineAllocator<2>> PalettesToExclude = { "LoadHairAndClothingTools", "LoadPipelineTools" };
+		const bool bIsPaletteToExclude = PalettesToExclude.Contains( ToolkitBuilder->GetActivePaletteName());
+
+		if (RiggingState == EMetaHumanCharacterRigState::Rigged && !bIsPaletteToExclude)
+		{
+			PostWarning(LOCTEXT("RiggingStateChangedRigged", "The Asset you're editing is rigged. Preset and Material selections,\nand Modelling operations, require that the rig is deleted to unlock editing."));
+		}
+		else if (RiggingState == EMetaHumanCharacterRigState::RigPending && !bIsAsyncConformPending && !bIsPaletteToExclude)
+		{
+			PostWarning(LOCTEXT("RiggingStateChangedRigPending", "The Asset you're editing is rig-pending. Preset and Material selections,\nand Modelling operations, require that the rig is deleted to unlock editing."));	
+		}
+		else if (bIsDownloadingTextures)
+		{
+			PostWarning(LOCTEXT("DownloadingTexturesWarning", "The Asset you're editing is downloading high resolution textures. \nPreset and Material selections are unavailable while textures are downloading."));
+		}
+		else
+		{
+			ClearWarning();
+		}
+	}
+}
+
 EVisibility FMetaHumanCharacterEditorModeToolkit::GetCustomWarningVisibility() const
 {
 	if (CustomWarning.IsEmpty())
@@ -762,6 +796,7 @@ void FMetaHumanCharacterEditorModeToolkit::OnActivePaletteChanged()
 {
 	UpdateSubToolsToolbar();
 	UpdateActiveToolViewWidget();
+	UpdateWarningText();
 
 	GetScriptableEditorMode()->GetInteractiveToolsContext()->EndTool(EToolShutdownType::Completed);
 	

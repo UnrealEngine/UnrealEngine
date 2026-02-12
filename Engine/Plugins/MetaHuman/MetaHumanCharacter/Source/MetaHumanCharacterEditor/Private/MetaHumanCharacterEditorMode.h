@@ -68,6 +68,6 @@ private:
 	/** Called when change in downloading textures state */
 	void OnDownloadingTexturesStateChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
-	/** Updates warning text dependent on rigging state and if downloading textures*/
-	void UpdateWarningText();
+	/** Calls FMetaHumanCharacterEditorModeToolkit::UpdateWarningText to update warning text dependent on rigging state and if downloading textures*/
+	void UpdateWarningText() const;
 };

@@ -762,11 +762,7 @@ bool FMetaHumanCharacterEditorToolkit::CanRequestTextureSources() const
 
 void FMetaHumanCharacterEditorToolkit::RequestTextureSources()
 {
-	if (HasActiveTool())
-	{
-		// Saving the asset while a tool is active will accept the tool
-		GetMetaHumanCharacterEditorMode()->GetToolManager()->DeactivateTool(EToolSide::Mouse, EToolShutdownType::Completed);
-	}
+	GetMetaHumanCharacterEditorMode()->RestartCurrentlyActiveTool();
 
 	UMetaHumanCharacter* Character = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	check(Character);
