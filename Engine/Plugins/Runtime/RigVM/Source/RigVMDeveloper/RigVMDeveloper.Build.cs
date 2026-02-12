@@ -48,5 +48,7 @@ public class RigVMDeveloper : ModuleRules
             PrivateIncludePathModuleNames.Add("RigVMEditor");
             DynamicallyLoadedModuleNames.Add("RigVMEditor");
         }
-    }
+
+		bDisableAutoRTFMInstrumentation = false;
+	}
 }
