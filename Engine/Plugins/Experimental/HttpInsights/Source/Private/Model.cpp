@@ -247,5 +247,3 @@ TSharedPtr<IHttpLogModel> MakeHttpLogModel(IAnalysisSession& Session)
 }
 
 } // namespace UE:HttpInsights
-
-#undef LOCTEXT_NAMESPACE
