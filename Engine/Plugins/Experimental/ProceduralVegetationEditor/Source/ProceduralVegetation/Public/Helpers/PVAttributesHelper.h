@@ -601,4 +601,117 @@ namespace PV::AttributesHelper
 			ForEachPlantPoint(BranchPlantNumberAttribute, BranchPointsAttribute, PlantNumber, Body);
 		}
 	}
+
+	// Re-computes the point bud numbers and writes them to the BudNumber and BranchSourceBudNumber attributes.
+	PROCEDURALVEGETATION_API extern void ComputeBudNumbers(
+		FPointBudNumberAttributeView PointBudNumberAttribute,
+		FBranchSourceBudNumberAttributeView BranchSourceBudNumberAttribute,
+		FBranchPointsAttributeConstView BranchPointsAttribute
+	);
+
+	// Re-computes all njord pixel indices and writes them to the NjordPixelIndexAttribute.
+	PROCEDURALVEGETATION_API extern void ComputeNjordPixelIndex(
+		PV::FPointNjordPixelIndexAttributeView PointNjordPixelIndexAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute
+	);
+
+	// Re-computes the length from root and length from seed for all points.
+	// NOTE: Assumes fused points
+	PROCEDURALVEGETATION_API extern void ComputeLengthFromRoot(
+		PV::FPointLengthFromRootAttributeView PointLengthFromRootAttribute,
+		PV::FPointLengthFromSeedAttributeView PointLengthFromSeedAttribute,
+		PV::FPointPositionAttributeConstView PointPositionAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute
+	);
+
+	// Re-computes bud development for all points using the existing branch hierarchy and plant gradient. 
+	// NOTE: Assumes fused points
+	PROCEDURALVEGETATION_API extern void ComputeBudDevelopment(
+		PV::FBudDevelopmentAttributeView BudDevelopmentAttribute,
+		PV::FPointPlantGradientAttributeConstView PointPlantGradientAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchParentsAttributeConstView BranchParentsAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute
+	);
+
+	// Re-computes the bud directions for all points.
+	// NOTE: Assumes fused points
+	PROCEDURALVEGETATION_API extern void ComputeBudDirections(
+		PV::FBudDirectionAttributeView BudDirectionAttribute,
+		PV::FPointPositionAttributeConstView PointPositionAttribute,
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute
+	);
+
+	// Re-computes the bud hormone levels using the plant gradient for all points.
+	PROCEDURALVEGETATION_API extern void ComputeBudHormoneLevels(
+		PV::FBudHormoneLevelsAttributeView BudHormoneLevelsAttribute,
+		PV::FPointPlantGradientAttributeConstView PointPlantGradientAttribute
+	);
+
+	// Re-computes the point- ground gradient, scale gradient, plant gradient, and branch gradient.
+	PROCEDURALVEGETATION_API extern void ComputeGradients(
+		PV::FPointGroundGradientAttributeView PointGroundGradientAttribute,
+		PV::FPointScaleGradientAttributeView PointScaleGradientAttribute,
+		PV::FPointPlantGradientAttributeView PointPlantGradientAttribute,
+		PV::FPointBranchGradientAttributeView PointBranchGradientAttribute,
+		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+		PV::FPointScaleAttributeConstView PointScaleAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute
+	);
+
+	// Re-computes the bud status for all points.
+	// NOTE: Assumes fused points
+	PROCEDURALVEGETATION_API extern void ComputeBudStatus(
+		PV::FBudStatusAttributeView BudStatusAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute
+	);
+
+	// Re-computes the bud lateral meristem for all points.
+	PROCEDURALVEGETATION_API extern void ComputeBudLateralMeristem(
+		PV::FBudLateralMeristemAttributeView BudLateralMeristemAttribute,
+		PV::FPointPositionAttributeConstView PointPositionAttribute,
+		PV::FPointScaleAttributeConstView PointScaleAttribute,
+		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+		PV::FBudDirectionAttributeConstView BudDirectionAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute
+	);
+
+	// Re-computes the bud light detected for all points.
+	PROCEDURALVEGETATION_API extern void ComputeBudLightDetected(PV::FBudLightDetectedAttributeView BudLightDetectedAttribute);
+
+	// This function ensures all points have a valid point scale by walking the point hierarchy
+	// and finding points with missing point scales. It then interpolates the missing point scales
+	// using the point scale of the parent/child points.
+	PROCEDURALVEGETATION_API extern void InterpolatePointsScales(
+		PV::FPointScaleAttributeView PointScaleAttribute,
+		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute
+	);
+
+	// Converts a growth data collection with fused points to a split points collection.
+	// Will not validate that the input collection has fused points.
+	// NOTE: Assumes input collection is valid growth data.
+	PROCEDURALVEGETATION_API extern bool SplitFusedPoints(FManagedArrayCollection& Collection);
 }
