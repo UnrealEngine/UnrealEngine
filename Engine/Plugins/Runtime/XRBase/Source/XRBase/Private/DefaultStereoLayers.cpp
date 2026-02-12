@@ -217,7 +217,7 @@ void FDefaultStereoLayers::StereoLayerRender(
 	RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 
 	GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None, ERasterizerDepthClipMode::DepthClip, false>::GetRHI();
-	GraphicsPSOInit.DepthStencilState = Layer.Flags & LAYER_FLAG_SUPPORT_DEPTH ? TStaticDepthStencilState<true, CF_DepthNear>::GetRHI() : TStaticDepthStencilState<false, CF_Never>::GetRHI();
+	GraphicsPSOInit.DepthStencilState = Layer.Flags & LAYER_FLAG_SUPPORT_DEPTH ? TStaticDepthStencilState<true, CF_DepthNear>::GetRHI() : TStaticDepthStencilState<true, CF_Always>::GetRHI();
 	
 	// Set initial shader state
 	auto ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);

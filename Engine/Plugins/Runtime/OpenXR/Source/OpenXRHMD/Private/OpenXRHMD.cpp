@@ -3514,18 +3514,13 @@ void FOpenXRHMD::DrawAllEmulatedLayers_RenderThread(FRDGBuilder& GraphBuilder, c
 	FTextureRHIRef RenderTarget = InView.Family->RenderTarget->GetRenderTargetTexture();
 	FRDGTextureRef RDGRenderTarget = RegisterExternalTexture(GraphBuilder, RenderTarget, TEXT("ViewFamilyTexture"));
 	
-	for (const FDefaultStereoLayers::FStereoLayerToRender& Layer : EmulatedLayers)
-	{
-		if (Layer.PositionType == ELayerType::FaceLocked)
+	auto RenderLayer =
+		[this, RDGDepthTexture, RDGRenderTarget, &GraphBuilder, &InView](const FDefaultStereoLayers::FStereoLayerToRender& Layer)
 		{
-			continue;
-		}
-
-		FDefaultStereoLayers_LayerRenderParams RenderParams;
-		FEmulatedLayersPass* PassInfo = SetupEmulatedLayerRenderPass(GraphBuilder, InView, Layer, RDGRenderTarget, RDGDepthTexture, RenderParams);
+			FDefaultStereoLayers_LayerRenderParams RenderParams;
+			FEmulatedLayersPass* PassInfo = SetupEmulatedLayerRenderPass(GraphBuilder, InView, Layer, RDGRenderTarget, RDGDepthTexture, RenderParams);
 		
-		// Partially borrowed from FDefaultStereoLayers
-		GraphBuilder.AddPass(
+			GraphBuilder.AddPass(
 #if WITH_EDITOR
 			RDG_EVENT_NAME("OpenXREmulatedStereoLayerRender_%s", *Layer.Name),
 #else
@@ -3537,6 +3532,24 @@ void FOpenXRHMD::DrawAllEmulatedLayers_RenderThread(FRDGBuilder& GraphBuilder, c
 			{
 				FDefaultStereoLayers::StereoLayerRender(RHICmdList, Layer, RenderParams);
 			});
+		};
+	
+	TArray<const FDefaultStereoLayers::FStereoLayerToRender*> NonWorldLocked;
+	
+	for (const FDefaultStereoLayers::FStereoLayerToRender& Layer : EmulatedLayers)
+	{
+		if (Layer.PositionType != ELayerType::WorldLocked)
+		{
+			NonWorldLocked.Add(&Layer);
+			continue;
+		}
+		
+		RenderLayer(Layer);
+	}
+	
+	for (const FDefaultStereoLayers::FStereoLayerToRender* Layer : NonWorldLocked)
+	{
+		RenderLayer(*Layer);
 	}
 }
 
