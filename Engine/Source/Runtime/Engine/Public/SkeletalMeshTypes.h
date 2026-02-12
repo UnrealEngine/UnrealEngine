@@ -113,7 +113,7 @@ struct FMeshToMeshVertData
 	float	 Weight = 0.0f;
 
 	// Dummy for alignment
-	uint32	 Padding;
+	uint32	 Padding = 0;
 
 	friend ENGINE_API FArchive& operator<<(FArchive& Ar, FMeshToMeshVertData& V);
 	

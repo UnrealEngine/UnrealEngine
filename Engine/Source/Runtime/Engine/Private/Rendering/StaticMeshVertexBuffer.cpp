@@ -42,6 +42,14 @@ public:
 	{
 		uint32 NumTexCoordData = GetNumTexCoordInVertexBuffer(NumTexCoords, NumVertices);
 		TStaticMeshVertexData<VertexDataType>::ResizeBuffer(NumTexCoordData);
+
+		// When NumTexCoords is odd, GetNumTexCoordInVertexBuffer adds a padding vertex
+		// for GPU half4/float4 alignment. Zero it so DDC serialization is deterministic.
+		VertexDataType* Data = reinterpret_cast<VertexDataType*>(this->GetDataPointer());
+		for (uint32 Index = NumVertices * NumTexCoords; Index < NumTexCoordData; Index++)
+		{
+			Data[Index] = VertexDataType();
+		}
 	}
 
 	void Empty(uint32 NumVertices) override
