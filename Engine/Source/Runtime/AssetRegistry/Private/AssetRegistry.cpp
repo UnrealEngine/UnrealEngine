@@ -374,7 +374,7 @@ void FAssetRegistryImpl::ConditionalLoadPremadeAssetRegistry(UE::AssetRegistry::
 }
 
 void FAssetRegistryImpl::ConsumeOrDeferPreloadedPremade(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext,
-	FInterfaceWriteScopeLock& ProofOfWriteLock)
+	Impl::FActiveMountEvents& ActiveMountEvents, FInterfaceWriteScopeLock& ProofOfWriteLock)
 {
 	// Called from inside WriteLock on InterfaceLock
 	using namespace UE::AssetRegistry::Premade;
@@ -389,23 +389,25 @@ void FAssetRegistryImpl::ConsumeOrDeferPreloadedPremade(UAssetRegistryImpl& UARI
 	if (Premade::CanLoadAsync())
 	{
 		FPreloader::FConsumeFunction ConsumeFromAsyncThread = [this, &UARI](Premade::ELoadResult LoadResult,
-			FAssetRegistryState&& ARState, FStringView StateFilePath)
+			UE::AssetRegistry::Impl::FAssetProviderInitData&& StateInitData)
 		{
 			Impl::FEventContext EventContext;
+			Impl::FActiveMountEvents ActiveMountEvents;
 			{
 				UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(UARI.InterfaceLock);
-				AsyncConsumer.Consume(UARI, EventContext, InterfaceScopeLock, LoadResult,
-					MoveTemp(ARState), StateFilePath);
+				AsyncConsumer.Consume(UARI, EventContext, ActiveMountEvents, InterfaceScopeLock, LoadResult,
+					MoveTemp(StateInitData));
 			}
 			UARI.Broadcast(EventContext);
+			ActiveMountEvents.Broadcast();
 		};
 		auto ConsumeOnCurrentThread = [ConsumeFromAsyncThread](Premade::ELoadResult LoadResult,
-			FAssetRegistryState&& ARState, FStringView InStateFilePath) mutable
+			UE::AssetRegistry::Impl::FAssetProviderInitData&& StateInitData) mutable
 		{
-			Async(EAsyncExecution::TaskGraph, [LoadResult, ARState=MoveTemp(ARState),
-				ConsumeFromAsyncThread=MoveTemp(ConsumeFromAsyncThread), StateFilePath=FString(InStateFilePath)]() mutable
+			Async(EAsyncExecution::TaskGraph, [LoadResult, StateInitData=MoveTemp(StateInitData),
+				ConsumeFromAsyncThread=MoveTemp(ConsumeFromAsyncThread)]() mutable
 			{
-				ConsumeFromAsyncThread(LoadResult, MoveTemp(ARState), StateFilePath);
+				ConsumeFromAsyncThread(LoadResult, MoveTemp(StateInitData));
 			});
 		};
 
@@ -415,11 +417,11 @@ void FAssetRegistryImpl::ConsumeOrDeferPreloadedPremade(UAssetRegistryImpl& UARI
 	else
 	{
 		GPreloader.Consume(
-			[this, &UARI, &EventContext, &ProofOfWriteLock](Premade::ELoadResult LoadResult,
-			FAssetRegistryState&& ARState, FStringView StateFilePath)
+			[this, &UARI, &EventContext, &ProofOfWriteLock, &ActiveMountEvents](Premade::ELoadResult LoadResult,
+				UE::AssetRegistry::Impl::FAssetProviderInitData&& StateInitData)
 			{
-				LoadPremadeAssetRegistry(UARI, EventContext, ProofOfWriteLock, LoadResult,
-					MoveTemp(ARState), StateFilePath);
+				LoadPremadeAssetRegistry(UARI, EventContext, ActiveMountEvents, ProofOfWriteLock, LoadResult,
+					MoveTemp(StateInitData));
 			});
 	}
 }
@@ -497,6 +499,7 @@ struct FInitializeContext
 {
 	UAssetRegistryImpl& UARI;
 	FEventContext Events;
+	FActiveMountEvents ActiveMountEvents;
 	FClassInheritanceContext InheritanceContext;
 	FClassInheritanceBuffer InheritanceBuffer;
 	TArray<FString> RootContentPaths;
@@ -531,6 +534,7 @@ UAssetRegistryImpl::UAssetRegistryImpl(const FObjectInitializer& ObjectInitializ
 		InitializeEvents(Context);
 	}
 	Broadcast(Context.Events);
+	Context.ActiveMountEvents.Broadcast();
 }
 
 bool UAssetRegistryImpl::IsPathBeautificationNeeded(const FString& InAssetPath) const
@@ -546,8 +550,8 @@ FAssetRegistryImpl::FAssetRegistryImpl()
 }
 
 void FAssetRegistryImpl::LoadPremadeAssetRegistry(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext,
-	FInterfaceWriteScopeLock& ProofOfWriteLock,
-	Premade::ELoadResult LoadResult, FAssetRegistryState&& ARState, FStringView StateFilePath)
+	Impl::FActiveMountEvents& ActiveMountEvents, FInterfaceWriteScopeLock& ProofOfWriteLock,
+	Premade::ELoadResult LoadResult, Impl::FAssetProviderInitData&& StateInitData)
 {
 	SCOPED_BOOT_TIMING("LoadPremadeAssetRegistry");
 	UE_SCOPED_ENGINE_ACTIVITY("Loading premade asset registry");
@@ -559,10 +563,16 @@ void FAssetRegistryImpl::LoadPremadeAssetRegistry(UAssetRegistryImpl& UARI, Impl
 		SCOPED_BOOT_TIMING("LoadPremadeAssetRegistry_Main");
 		if (LoadResult == Premade::ELoadResult::Succeeded)
 		{
+			UARI.ActiveMountsLoader.InitialProviderReport(UARI, ActiveMountEvents, StateInitData);
+			
 			if (State.GetNumAssets() == 0)
 			{
+				// ActiveMounts: Handle the possibility that ActiveMountsInitialize has already been called and if so
+				// parse the premade's state now.
+				UARI.ActiveMountsLoader.InitialProviderConditionalRegister(UARI, ActiveMountEvents, StateInitData.ARState);
+
 				// Add the premade state into the global AssetRegistry
-				State = MoveTemp(ARState);
+				State = MoveTemp(StateInitData.ARState);
 				CachePathsFromState(EventContext, State);
 				if (bEmitAssetEvents)
 				{
@@ -579,12 +589,18 @@ void FAssetRegistryImpl::LoadPremadeAssetRegistry(UAssetRegistryImpl& UARI, Impl
 				// This is unexpected, we should not have called AppendState or in any other way added Assets to the
 				// AssetRegistry before loading the premade AssetRegistry. However, we can handle it with only minor
 				// performance issues.
+				// ActiveMounts usually parses the premade's ARState during ActiveMountsInitialize by reading the
+				// global AssetRegistry's GuardedData.State, but that state already contains some other data, so we
+				// need to instead parse the premade's state directly.
+				UARI.ActiveMountsLoader.InitialProviderOnReadyForRegister(UARI, ActiveMountEvents,
+					Impl::EInitialProviderRegisterReason::EarlierState);
+				UARI.ActiveMountsLoader.InitialProviderConditionalRegister(UARI, ActiveMountEvents, StateInitData.ARState);
 
 				// Add the premade state into the global AssetRegistry
-				if (State.GetNumAssets() < ARState.GetNumAssets())
+				if (State.GetNumAssets() < StateInitData.ARState.GetNumAssets())
 				{
 					FAssetRegistryState ExistingState = MoveTemp(State);
-					State = MoveTemp(ARState);
+					State = MoveTemp(StateInitData.ARState);
 					CachePathsFromState(EventContext, State);
 					if (bEmitAssetEvents)
 					{
@@ -599,7 +615,8 @@ void FAssetRegistryImpl::LoadPremadeAssetRegistry(UAssetRegistryImpl& UARI, Impl
 				}
 				else
 				{
-					AppendState(EventContext, ARState, FAssetRegistryState::EInitializationMode::OnlyUpdateNew, bEmitAssetEvents);
+					AppendState(EventContext, StateInitData.ARState,
+						FAssetRegistryState::EInitializationMode::OnlyUpdateNew, bEmitAssetEvents);
 				}
 			}
 			UpdatePersistentMountPoints();
@@ -620,17 +637,12 @@ void FAssetRegistryImpl::LoadPremadeAssetRegistry(UAssetRegistryImpl& UARI, Impl
 		{
 			if (ContentPlugin->CanContainContent())
 			{
-				FArrayReader SerializedAssetData;
+				FAssetRegistryState PluginState;
 				FString PluginAssetRegistry = ContentPlugin->GetBaseDir() / TEXT("AssetRegistry.bin");
 
-				// Optimization: if we're using pak files then only search paks (avoid unnecessary fallback to loose)
-				bool bFileExists = PakPlatformFile != nullptr ? PakPlatformFile->FindFileInPakFiles(*PluginAssetRegistry) : IFileManager::Get().FileExists(*PluginAssetRegistry);
-				if (bFileExists && FFileHelper::LoadFileToArray(SerializedAssetData, *PluginAssetRegistry))
+				if (UARI.ActiveMountsLoader.TryLoadStateAndRegisterAssetProvider(UARI, ActiveMountEvents,
+					ProofOfWriteLock, PakPlatformFile, PluginAssetRegistry, PluginState))
 				{
-					SerializedAssetData.Seek(0);
-					FAssetRegistryState PluginState;
-					PluginState.Load(SerializedAssetData);
-
 #if WITH_EDITOR
 					/*
 					 * Only update the new assets when using a premade asset registry in editor.
@@ -749,7 +761,9 @@ void FAssetRegistryImpl::Initialize(UE::AssetRegistry::FInterfaceWriteScopeLock&
 		}
 	}
 
-	ConsumeOrDeferPreloadedPremade(Context.UARI, Context.Events, ScopeLock);
+	Context.UARI.ActiveMountsLoader.InitializeConfig();
+
+	ConsumeOrDeferPreloadedPremade(Context.UARI, Context.Events, Context.ActiveMountEvents, ScopeLock);
 
 	// Report startup time. This does not include DirectoryWatcher startup time.
 	double StartupDuration = FPlatformTime::Seconds() - StartupStartTime;
@@ -1704,6 +1718,9 @@ void UAssetRegistryImpl::OnPreExit()
 	// Now that we are no longer holding the lock, we can destroy the gatherer
 	GlobalGatherer.Reset();
 
+	UE::AssetRegistry::Impl::FActiveMountEvents ActiveMountEvents;
+	ActiveMountsLoader.Shutdown(*this, ActiveMountEvents);
+	ActiveMountEvents.Broadcast();
 }
 
 void UAssetRegistryImpl::FinishDestroy()
@@ -6039,6 +6056,135 @@ void UAssetRegistryImpl::AppendState(const FAssetRegistryState& InState, UE::Ass
 	Broadcast(EventContext);
 }
 
+bool UAssetRegistryImpl::ActiveMountsIsEnabled()
+{
+	return ActiveMountsLoader.IsEnabled();
+}
+
+void UAssetRegistryImpl::ActiveMountsInitialize()
+{
+	using namespace UE::AssetRegistry;
+
+	UE::AssetRegistry::Impl::FActiveMountEvents ActiveMountEvents;
+	{
+		LLM_SCOPE(ELLMTag::AssetRegistry);
+		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
+		ActiveMountsLoader.OnActiveMountsInitialize(*this, ActiveMountEvents, InterfaceScopeLock);
+	}
+	ActiveMountEvents.Broadcast();
+}
+
+bool UAssetRegistryImpl::ActiveMountsRegisterAndLoadFilePathSynchronous(FStringView StateFilePath)
+{
+	if (StateFilePath.IsEmpty())
+	{
+		ensureMsgf(false, TEXT("AppendStateForActiveMounts called with an invalid empty StateFilePath."));
+		return false;
+	}
+
+	UE::AssetRegistry::Impl::FEventContext EventContext;
+	UE::AssetRegistry::Impl::FActiveMountEvents ActiveMountEvents;
+	LLM_SCOPE(ELLMTag::AssetRegistry);
+	bool bResult = ActiveMountsLoader.TryRegisterAssetProviderAndAppendStateOutsideARLock(*this, EventContext,
+		ActiveMountEvents, StateFilePath);
+	Broadcast(EventContext);
+	ActiveMountEvents.Broadcast();
+	return bResult;
+}
+
+void UAssetRegistryImpl::ActiveMountsRegisterAndLoadFilePathAsync(FStringView StateFilePath,
+	TFunction<void(bool bSucceeded)> OnComplete, UE::Tasks::ETaskPriority TaskPriority)
+{
+	if (StateFilePath.IsEmpty())
+	{
+		ensureMsgf(false, TEXT("AppendStateForActiveMounts called with an invalid empty StateFilePath."));
+		if (OnComplete)
+		{
+			OnComplete(false);
+		}
+		return;
+	}
+
+	UE::Tasks::Launch(UE_SOURCE_LOCATION,
+		[StateFilePath = FString(StateFilePath), OnComplete = MoveTemp(OnComplete)]
+		{
+			bool bSuccess = false;
+			IAssetRegistry* GlobalAR = IAssetRegistry::Get();
+			if (GlobalAR)
+			{
+				bSuccess = GlobalAR->ActiveMountsRegisterAndLoadFilePathSynchronous(StateFilePath);
+			}
+			if (OnComplete)
+			{
+				OnComplete(bSuccess);
+			}
+		}, TaskPriority);
+}
+
+void UAssetRegistryImpl::ActiveMountsLoadAsync(TConstArrayView<FStringView> MountPointLongPackageNames,
+	TFunction<void(bool bCanceled)> OnComplete)
+{
+	using namespace UE::AssetRegistry;
+
+	LLM_SCOPE(ELLMTag::AssetRegistry);
+	TArray<TRefCountPtr<UE::PackageName::IMountPoint>> MountPoints;
+	MountPoints.Reserve(MountPointLongPackageNames.Num());
+	for (FStringView MountPointName : MountPointLongPackageNames)
+	{
+		TRefCountPtr<UE::PackageName::IMountPoint> MountPoint =
+			FPackageName::FindMountPointByRootPackageName(MountPointName);
+		if (MountPoint)
+		{
+			MountPoints.Add(MoveTemp(MountPoint));
+		}
+	}
+
+	UE::AssetRegistry::Impl::FActiveMountEvents ActiveMountEvents;
+	ActiveMountsLoader.LoadAsync(*this, ActiveMountEvents, MountPoints, MoveTemp(OnComplete));
+	ActiveMountEvents.Broadcast();
+}
+
+void UAssetRegistryImpl::ActiveMountsUnloadAsync(TConstArrayView<FStringView> MountPointLongPackageNames,
+	TFunction<void(bool bCanceled)> OnComplete)
+{
+	using namespace UE::AssetRegistry;
+
+	LLM_SCOPE(ELLMTag::AssetRegistry);
+	TArray<TRefCountPtr<UE::PackageName::IMountPoint>> MountPoints;
+	MountPoints.Reserve(MountPointLongPackageNames.Num());
+	for (FStringView MountPointName : MountPointLongPackageNames)
+	{
+		TRefCountPtr<UE::PackageName::IMountPoint> MountPoint =
+			FPackageName::FindMountPointByRootPackageName(MountPointName);
+		if (MountPoint)
+		{
+			MountPoints.Add(MoveTemp(MountPoint));
+		}
+	}
+
+	UE::AssetRegistry::Impl::FActiveMountEvents ActiveMountEvents;
+	ActiveMountsLoader.UnloadAsync(*this, ActiveMountEvents, MountPoints, MoveTemp(OnComplete));
+	ActiveMountEvents.Broadcast();
+}
+
+bool UAssetRegistryImpl::ActiveMountIsLoaded(FStringView MountPointLongPackageName)
+{
+	using namespace UE::AssetRegistry;
+
+	TRefCountPtr<UE::PackageName::IMountPoint> MountPoint =
+		FPackageName::FindMountPointByRootPackageName(MountPointLongPackageName);
+	if (!MountPoint)
+	{
+		return false;
+	}
+
+	LLM_SCOPE(ELLMTag::AssetRegistry);
+	UE::AssetRegistry::Impl::FActiveMountEvents ActiveMountEvents;
+	bool bResult = ActiveMountsLoader.IsLoaded(*this, ActiveMountEvents, MountPoint);
+	ActiveMountEvents.Broadcast();
+	return bResult;
+}
+
 namespace UE::AssetRegistry
 {
 
@@ -6062,7 +6208,7 @@ void FAssetRegistryImpl::AppendState(Impl::FEventContext& EventContext, const FA
 		Mode,
 		AppendResultPtr);
 
-	CachePathsFromState(EventContext, InState);
+	CachePathsFromState(EventContext, InState, &Options);
 	CachedPathTree.Shrink();
 
 	if (AppendResultPtr)
@@ -6078,18 +6224,66 @@ void FAssetRegistryImpl::AppendState(Impl::FEventContext& EventContext, const FA
 	}
 }
 
-void FAssetRegistryImpl::CachePathsFromState(Impl::FEventContext& EventContext, const FAssetRegistryState& InState)
+void FAssetRegistryImpl::ConsumeState(Impl::FEventContext& EventContext, FAssetRegistryState&& InState,
+	bool bEmitAssetEvents)
+{
+	FAssetRegistryAppendResult LocalAppendResult;
+	FAssetRegistryAppendResult* AppendResultPtr = bEmitAssetEvents ? &LocalAppendResult : nullptr;
+
+#if WITH_EDITOR
+	const FAssetRegistrySerializationOptions& InOptions = DevelopmentSerializationOptions;
+	//Development options have all filters disabled, so there is no need to resolve runtime class filter options
+#else
+	FAssetRegistrySerializationOptions& InOptions = SerializationOptions;
+	const bool bSuppressWarnings = !UE::AssetRegistry::Utils::HasEngineModuleLoaded();
+	Utils::UpdateSerializationOptions(InOptions, CachedParsedFilterRules, bSuppressWarnings);
+#endif
+
+	// Since we're moving assets rather than copying them, we do not filter them by tags and we do not remove any
+	// any entries from their tags.
+	FAssetRegistrySerializationOptions ConsumeOptions = InOptions;
+	ConsumeOptions.bFilterAssetDataWithNoTags = false;
+	ConsumeOptions.CookFilterlistTagsByClass.Empty();
+
+	CachePathsFromState(EventContext, InState, &ConsumeOptions);
+
+	State.ConsumeExisting(
+		MoveTemp(InState),
+		ConsumeOptions,
+		AppendResultPtr);
+
+	CachedPathTree.Shrink();
+
+	if (AppendResultPtr)
+	{
+		for (const FAssetData* AssetData : AppendResultPtr->AddedAssets)
+		{
+			EventContext.AssetEvents.Emplace(*AssetData, UE::AssetRegistry::Impl::FEventContext::EEvent::Added);
+		}
+		for (const FAssetData* AssetData : AppendResultPtr->UpdatedAssets)
+		{
+			EventContext.AssetEvents.Emplace(*AssetData, UE::AssetRegistry::Impl::FEventContext::EEvent::Updated);
+		}
+	}
+}
+
+void FAssetRegistryImpl::CachePathsFromState(Impl::FEventContext& EventContext, const FAssetRegistryState& InState,
+	const FAssetRegistrySerializationOptions* InOptions)
 {
 	SCOPED_BOOT_TIMING("FAssetRegistryImpl::CachePathsFromState");
 
 	// Refreshes ClassGeneratorNames if out of date due to module load
 	CollectCodeGeneratorClasses();
 
+	if (!InOptions)
+	{
 #if WITH_EDITOR
-	const FAssetRegistrySerializationOptions& Options = DevelopmentSerializationOptions;
+		InOptions = &DevelopmentSerializationOptions;
 #else
-	const FAssetRegistrySerializationOptions& Options = SerializationOptions;
+		InOptions = &SerializationOptions;
 #endif
+	}
+	const FAssetRegistrySerializationOptions& Options = *InOptions;
 
 	// Add paths to cache
 	InState.EnumerateAllAssets([this, &Options, &EventContext](const FAssetData& AssetData)
@@ -8807,13 +9001,14 @@ void UAssetRegistryImpl::OnMultipleMountPointsMounted(TConstArrayView<TRefCountP
 #endif
 
 	UE::AssetRegistry::Impl::FEventContext EventContext;
+	UE::AssetRegistry::Impl::FActiveMountEvents ActiveMountEvents;
 	{
 		LLM_SCOPE(ELLMTag::AssetRegistry);
 		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
 		UE::AssetRegistry::Impl::FClassInheritanceContext InheritanceContext;
 		UE::AssetRegistry::Impl::FClassInheritanceBuffer InheritanceBuffer;
 		GetInheritanceContextWithRequiredLock(InterfaceScopeLock, InheritanceContext, InheritanceBuffer);
-		GuardedData.OnMultipleMountPointsMounted(*this, EventContext,
+		GuardedData.OnMultipleMountPointsMounted(*this, EventContext, ActiveMountEvents,
 			InheritanceContext, InterfaceScopeLock, MountedMountPoints);
 
 		// Listen for directory changes in this content path
@@ -8842,12 +9037,14 @@ void UAssetRegistryImpl::OnMultipleMountPointsMounted(TConstArrayView<TRefCountP
 	}
 
 	Broadcast(EventContext);
+	ActiveMountEvents.Broadcast();
 }
 
 namespace UE::AssetRegistry
 {
 
 void FAssetRegistryImpl::OnMultipleMountPointsMounted(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext,
+	Impl::FActiveMountEvents& ActiveMountEvents,
 	Impl::FClassInheritanceContext& InheritanceContext,
 	UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock, 
 	TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> MountedMountPoints)
@@ -8885,6 +9082,8 @@ void FAssetRegistryImpl::OnMultipleMountPointsMounted(UAssetRegistryImpl& UARI, 
 			}
 		}
 	}
+
+	UARI.ActiveMountsLoader.OnMountPointsMounted(UARI, ActiveMountEvents, MountedMountPoints);
 }
 
 }
@@ -8914,11 +9113,12 @@ void UAssetRegistryImpl::OnMultipleMountPointsDismounted(TConstArrayView<TRefCou
 #endif
 
 	UE::AssetRegistry::Impl::FEventContext EventContext;
+	UE::AssetRegistry::Impl::FActiveMountEvents ActiveMountEvents;
 	{
 		LLM_SCOPE(ELLMTag::AssetRegistry);
 		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-		GuardedData.OnMultipleMountPointsDismounted(*this, EventContext,
-			DismountedMountPoints);
+		GuardedData.OnMultipleMountPointsDismounted(*this, EventContext, ActiveMountEvents,
+			InterfaceScopeLock, DismountedMountPoints);
 
 		// Stop listening for directory changes in this content path
 #if WITH_EDITOR
@@ -8939,15 +9139,19 @@ void UAssetRegistryImpl::OnMultipleMountPointsDismounted(TConstArrayView<TRefCou
 #endif // WITH_EDITOR
 	}
 	Broadcast(EventContext);
+	ActiveMountEvents.Broadcast();
 }
 
 namespace UE::AssetRegistry
 {
 
 void FAssetRegistryImpl::OnMultipleMountPointsDismounted(UAssetRegistryImpl& UARI,
-	Impl::FEventContext& EventContext,
+	Impl::FEventContext& EventContext, Impl::FActiveMountEvents& ActiveMountEvents,
+	UE::AssetRegistry::FInterfaceWriteScopeLock& ProofOfWriteLock,
 	TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> DismountedMountPoints)
 {
+	UARI.ActiveMountsLoader.OnMountPointsDismounted(UARI, ActiveMountEvents, ProofOfWriteLock, DismountedMountPoints);
+
 	// For the GlobalGatherer we remove all input MountPoints; we don't need to keep information about their gather.
 	// But for the FAssetData stored inside our AssetRegistryState, for some mount points
 	// we are configured to keep those assets in memory even when dismounted.
@@ -9297,7 +9501,10 @@ void UAssetRegistryImpl::ResumePathsMounting()
 			FScopeLock Guard(&MountingCriticalSection);
 			LocalList = MoveTemp(ListOfMountedMountPoints);
 		}
-		OnMultipleMountPointsMounted(LocalList);
+		if (!LocalList.IsEmpty())
+		{
+			OnMultipleMountPointsMounted(LocalList);
+		}
 	}
 }
 
@@ -9315,7 +9522,10 @@ void UAssetRegistryImpl::ResumePathsDismounting()
 			FScopeLock Guard(&MountingCriticalSection);
 			LocalList = MoveTemp(ListOfDismountedMountPoints);
 		}
-		OnMultipleMountPointsDismounted(LocalList);
+		if (!LocalList.IsEmpty())
+		{
+			OnMultipleMountPointsDismounted(LocalList);
+		}
 	}
 }
 

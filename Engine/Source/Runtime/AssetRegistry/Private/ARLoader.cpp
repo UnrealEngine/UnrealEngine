@@ -25,8 +25,10 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "Serialization/LargeMemoryReader.h"
 #include "Templates/UnrealTemplate.h"
 
 namespace UE::AssetRegistry::Premade
@@ -55,6 +57,17 @@ bool CanLoadAsync()
 {
 	// TaskGraphSystemReady callback doesn't really mean it's running
 	return FPlatformProcess::SupportsMultithreading() && FTaskGraphInterface::IsRunning();
+}
+
+FAssetRegistryLoadOptions GetLoadOptions()
+{
+	FAssetRegistryLoadOptions Options;
+	// If ActiveMounts are enabled we need to be able to unload all Assets in a mountpoint at a time, so 
+	// set bMountPointsRequireSeparateAllocationBlocks=true. Otherwise allocate all assets in a single block.
+	Options.bMountPointsRequireSeparateAllocationBlocks =
+		UE::AssetRegistry::Impl::FActiveMountsLoaderWrapper::IsEnabledByConfig();
+
+	return Options;
 }
 
 /** Returns the paths to possible Premade AssetRegistry files, ordered from highest priority to lowest. */
@@ -147,14 +160,30 @@ ELoadResult FPreloader::TryLoad()
 	LLM_SCOPE(ELLMTag::AssetRegistry);
 	checkf(!ARPath.IsEmpty(), TEXT("TryLoad must not be called until after TrySetPath has succeeded."));
 
-	FAssetRegistryLoadOptions Options;
+	FAssetRegistryLoadOptions Options = UE::AssetRegistry::Premade::GetLoadOptions();
 	const int32 ThreadReduction = 2; // This thread + main thread already has work to do 
 	int32 MaxWorkers = CanLoadAsync() ? FPlatformMisc::NumberOfCoresIncludingHyperthreads() - ThreadReduction : 0;
 	Options.ParallelWorkers = FMath::Clamp(MaxWorkers, 0, 16);
-	bool bLoadSucceeded = FAssetRegistryState::LoadFromDisk(*ARPath, Options, Payload);
-	UE_CLOG(!bLoadSucceeded, LogAssetRegistry, Warning, TEXT("Premade AssetRegistry path %s existed but failed to load."), *ARPath);
-	UE_CLOG(bLoadSucceeded, LogAssetRegistry, Log, TEXT("Premade AssetRegistry loaded from '%s'"), *ARPath);
-	LoadResult = bLoadSucceeded ? ELoadResult::Succeeded : ELoadResult::FailedToLoad;
+
+	TUniquePtr<FArchive> FileArchive = UE::AssetRegistry::Impl::OpenReadStateFileArchive(ARPath);
+	if (!FileArchive)
+	{
+		UE_LOG(LogAssetRegistry, Warning, TEXT("Premade AssetRegistry path %s existed but was unreadable."), *ARPath);
+		LoadResult = ELoadResult::FailedToLoad;
+		return LoadResult;
+	}
+	FAssetRegistryLoadResults LoadResults;
+	if (!Payload.ARState.Load(*FileArchive, Options, LoadResults))
+	{
+		UE_LOG(LogAssetRegistry, Warning, TEXT("Premade AssetRegistry path %s existed but failed to load."), *ARPath);
+		LoadResult = ELoadResult::FailedToLoad;
+		return LoadResult;
+	}
+	Payload.StateFilePath = ARPath;
+	Payload.StoreUsedByState = MoveTemp(LoadResults.Store);
+
+	UE_LOG(LogAssetRegistry, Log, TEXT("Premade AssetRegistry loaded from '%s'."), *ARPath);
+	LoadResult = ELoadResult::Succeeded;
 	return LoadResult;
 }
 
@@ -245,7 +274,6 @@ void FPreloader::TryLoadAsync()
 	// Trigger outside the lock so that a locked Consume function that is waiting on PreloadReady can wait inside the lock.
 	PreloadReady->Trigger();
 
-	FString StateFilePath;
 	FConsumeFunction LocalConsumeCallback;
 	{
 		FScopeLock Lock(&StateLock);
@@ -255,7 +283,6 @@ void FPreloader::TryLoadAsync()
 			LoadState = EState::Loaded;
 			if (ConsumeCallback)
 			{
-				StateFilePath = ARPath;
 				LocalConsumeCallback = MoveTemp(ConsumeCallback);
 				ConsumeCallback.Reset();
 				LoadState = EState::Consumed;
@@ -267,7 +294,7 @@ void FPreloader::TryLoadAsync()
 	{
 		// No further threads will read/write payload at this point (until destructor, which is called after all async threads are complete
 		// so we can use it outside the lock
-		LocalConsumeCallback(LocalResult, MoveTemp(Payload), StateFilePath);
+		LocalConsumeCallback(LocalResult, MoveTemp(Payload));
 		Shutdown();
 	}
 }
@@ -283,7 +310,7 @@ FPreloader::EConsumeResult FPreloader::ConsumeInternal(FConsumeFunction&& Consum
 	{
 		Lock.Unlock(); // Unlock before calling external code in Consume callback
 		ELoadResult LocalResult = (LoadState == EState::Consumed || ConsumeCallback) ? ELoadResult::AlreadyConsumed : ELoadResult::Inactive;
-		ConsumeSynchronous(LocalResult, FAssetRegistryState(), FString());
+		ConsumeSynchronous(LocalResult, UE::AssetRegistry::Impl::FAssetProviderInitData());
 		return EConsumeResult::Failed;
 	}
 
@@ -291,9 +318,8 @@ FPreloader::EConsumeResult FPreloader::ConsumeInternal(FConsumeFunction&& Consum
 	{
 		ELoadResult LocalResult = TrySetPath() ? TryLoad() : ELoadResult::NotFound;
 		LoadState = EState::Consumed;
-		FString StateFilePath = ARPath;
 		Lock.Unlock(); // Unlock before calling external code in Consume callback
-		ConsumeSynchronous(LocalResult, MoveTemp(Payload), StateFilePath);
+		ConsumeSynchronous(LocalResult, MoveTemp(Payload));
 		Shutdown(); // Shutdown can be called outside the lock since AsyncThread doesn't exist
 		return LocalResult == ELoadResult::Succeeded ? EConsumeResult::Succeeded : EConsumeResult::Failed;
 	}
@@ -321,9 +347,8 @@ FPreloader::EConsumeResult FPreloader::ConsumeInternal(FConsumeFunction&& Consum
 	LoadState = EState::Consumed;
 
 	// No further async threads exist that will read/write payload at this point so we can use it outside the lock
-	FString StateFilePath = ARPath;
 	Lock.Unlock(); // Unlock before calling external code in Consume callback
-	ConsumeSynchronous(LocalResult, MoveTemp(Payload), StateFilePath);
+	ConsumeSynchronous(LocalResult, MoveTemp(Payload));
 	Shutdown(); // Shutdown can be called outside the lock since we have set state to Consumed and the Async thread will notice and exit
 	return LocalResult == ELoadResult::Succeeded ? EConsumeResult::Succeeded : EConsumeResult::Failed;
 }
@@ -391,12 +416,13 @@ void FAsyncConsumer::Wait(UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock
 }
 
 void FAsyncConsumer::Consume(UAssetRegistryImpl& UARI, UE::AssetRegistry::Impl::FEventContext& EventContext,
+	UE::AssetRegistry::Impl::FActiveMountEvents& ActiveMountEvents,
 	UE::AssetRegistry::FInterfaceWriteScopeLock& ProofOfWriteLock, ELoadResult LoadResult,
-	FAssetRegistryState&& ARState, FStringView StateFilePath)
+	UE::AssetRegistry::Impl::FAssetProviderInitData&& StateInitData)
 {
 	// Called within the lock
-	UARI.GuardedData.LoadPremadeAssetRegistry(UARI, EventContext, ProofOfWriteLock, LoadResult,
-		MoveTemp(ARState), StateFilePath);
+	UARI.GuardedData.LoadPremadeAssetRegistry(UARI, EventContext, ActiveMountEvents, ProofOfWriteLock, LoadResult,
+		MoveTemp(StateInitData));
 	check(ReferenceCount >= 1);
 	check(Consumed != nullptr);
 	Consumed->Trigger();
@@ -410,3 +436,63 @@ void FAsyncConsumer::Consume(UAssetRegistryImpl& UARI, UE::AssetRegistry::Impl::
 }
 
 } // namespace UE::AssetRegistry::Premade
+
+namespace UE::AssetRegistry::Impl
+{
+
+TUniquePtr<FArchive> OpenReadStateFileArchive(FStringView FilePath)
+{
+	// Read the entire file into memory, this is faster than serializing repeatedly from a FileReader.
+	TUniquePtr<FArchive> FileReader(IFileManager::Get().CreateFileReader(*WriteToString<512>(FilePath)));
+	if (!FileReader)
+	{
+		return TUniquePtr<FArchive>();
+	}
+	// FLargeMemoryReader can take ownership of the Data buffer; it requires that we allocate with malloc.
+	int64 Size = FileReader->TotalSize();
+	if (Size <= 0)
+	{
+		return TUniquePtr<FArchive>();
+	}
+	uint8* Data = static_cast<uint8*>(FMemory::Malloc(Size));
+	ON_SCOPE_EXIT
+	{
+		if (Data)
+		{
+			FMemory::Free(Data);
+		}
+	};
+
+	FileReader->Serialize(Data, Size);
+	if (FileReader->IsError())
+	{
+		return TUniquePtr<FArchive>();
+	}
+
+	TUniquePtr<FArchive> Result(new FLargeMemoryReader(Data, Size, ELargeMemoryReaderFlags::TakeOwnership));
+	Data = nullptr; // detach Data from our call to FMemory::Free
+	return Result;
+}
+
+FAssetProviderInitData::FAssetProviderInitData(FAssetProviderInitData&& Other)
+{
+	*this = MoveTemp(Other);
+}
+
+FAssetProviderInitData& FAssetProviderInitData::operator=(FAssetProviderInitData&& Other)
+{
+	ARState = MoveTemp(Other.ARState);
+	StateFilePath = MoveTemp(Other.StateFilePath);
+	StoreUsedByState = MoveTemp(Other.StoreUsedByState);
+	Other.Reset();
+	return *this;
+}
+
+void FAssetProviderInitData::Reset()
+{
+	ARState.Reset();
+	StateFilePath.Empty();
+	StoreUsedByState = FixedTagPrivate::FWeakStorePtr();
+}
+
+} // namespace UE::AssetRegistry::Impl

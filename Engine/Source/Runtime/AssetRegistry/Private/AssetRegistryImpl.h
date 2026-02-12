@@ -33,6 +33,8 @@ class UAssetRegistryImpl;
 namespace UE::AssetRegistry::DependsNode { struct FGatherDependencyDataScratchpad; }
 namespace UE::AssetRegistry::Premade { enum class ELoadResult : uint8; }
 namespace UE::AssetRegistry::Premade { struct FAsyncConsumer; }
+namespace UE::AssetRegistry::Impl { class FActiveMountEvents; }
+namespace UE::AssetRegistry::Impl { class FActiveMountsLoader; }
 namespace UE::AssetRegistry::Impl { struct FEventContext; }
 namespace UE::AssetRegistry::Impl { struct FInitializeContext; }
 namespace UE::AssetRegistry::Impl { struct FScanPathContext; }
@@ -242,6 +244,8 @@ public:
 	void Serialize(FArchive& Ar, Impl::FEventContext& EventContext);
 	void AppendState(Impl::FEventContext& EventContext, const FAssetRegistryState& InState,
 		FAssetRegistryState::EInitializationMode Mode = FAssetRegistryState::EInitializationMode::Append, bool bEmitAssetEvents = false);
+	/** Similar to AppendState, but it moves rather than copies. @see FAssetRegistryState::ConsumeExisting. */
+	void ConsumeState(Impl::FEventContext& EventContext, FAssetRegistryState&& InState, bool bEmitAssetEvents = false);
 	void GetAllocatedSize(bool bLogDetailed, SIZE_T& StateSize, SIZE_T& StaticSize, SIZE_T& SearchSize) const;
 	bool IsLoadingAssets() const;
 	bool IsGathering() const;
@@ -257,10 +261,12 @@ public:
 	void AddLoadedAssetToProcess(const UObject& AssetLoaded);
 #endif
 	void OnMultipleMountPointsMounted(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext,
+		Impl::FActiveMountEvents& ActiveMountEvents,
 		Impl::FClassInheritanceContext& InheritanceContext,
 		UE::AssetRegistry::FInterfaceWriteScopeLock& ScopeLock,
 		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> MountedMountPoints);
 	void OnMultipleMountPointsDismounted(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext,
+		Impl::FActiveMountEvents& ActiveMountEvents, UE::AssetRegistry::FInterfaceWriteScopeLock& ProofOfWriteLock,
 		TConstArrayView<TRefCountPtr<UE::PackageName::IMountPoint>> DismountedMountPoints);
 
 	// Other helper functions called by UAssetRegistryImpl
@@ -526,7 +532,8 @@ private:
 		TSet<FTopLevelAssetPath>& SubClassNames, TSet<FTopLevelAssetPath>& ProcessedClassNames, const TSet<FTopLevelAssetPath>& ExcludedClassNames) const;
 
 	/** Internal helper which processes a given state and adds its contents to the current registry */
-	void CachePathsFromState(Impl::FEventContext& EventContext, const FAssetRegistryState& InState);
+	void CachePathsFromState(Impl::FEventContext& EventContext, const FAssetRegistryState& InState,
+		const FAssetRegistrySerializationOptions* Options = nullptr);
 
 	/** Adds ClassPath-> ParentPath to CachedBPInheritanceMap. Applies CoreRedirects to NotYetRedirectedParentPath. */
 	void AddCachedBPClassParent(const FTopLevelAssetPath& ClassPath, const FTopLevelAssetPath& NotYetRedirectedParentPath);
@@ -536,11 +543,11 @@ private:
 
 	/** Conditionally loads the Premade AssetRegistry from disk, or queues it for asynchronous loading if not yet loaded. */
 	void ConsumeOrDeferPreloadedPremade(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext,
-		FInterfaceWriteScopeLock& ProofOfWriteLock);
+		Impl::FActiveMountEvents& ActiveMountEvents, FInterfaceWriteScopeLock& ProofOfWriteLock);
 	/** Moves a premade asset registry state into this AR */
 	void LoadPremadeAssetRegistry(UAssetRegistryImpl& UARI, Impl::FEventContext& Context,
-		FInterfaceWriteScopeLock& ProofOfWriteLock,
-		Premade::ELoadResult LoadResult, FAssetRegistryState&& ARState, FStringView StateFilepath);
+		Impl::FActiveMountEvents& ActiveMountEvents, FInterfaceWriteScopeLock& ProofOfWriteLock,
+		Premade::ELoadResult LoadResult, Impl::FAssetProviderInitData&& StateInitData);
 	/** Add MountPoints of all AssetDatas currently registered in this->State to the list of PersistentMountPoints. */
 	void UpdatePersistentMountPoints();
 	void OnInitialSearchCompleted(Impl::FEventContext& EventContext);
@@ -736,6 +743,7 @@ private:
 #endif
 	UE::AssetRegistry::Premade::FAsyncConsumer AsyncConsumer;
 	friend UE::AssetRegistry::Premade::FAsyncConsumer;
+	friend UE::AssetRegistry::Impl::FActiveMountsLoader;
 	friend UE::AssetRegistry::Impl::FClassInheritanceContext;
 	friend UE::AssetRegistry::Impl::FTickContext;
 

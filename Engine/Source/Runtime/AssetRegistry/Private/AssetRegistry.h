@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ARLoader.h"
 #include "AssetRegistryImpl.h"
 #include "Containers/Ticker.h"
 #include "Misc/PackageName.h"
@@ -10,6 +11,7 @@
 #include "AssetRegistry.generated.h"
 
 class FAssetDataGatherer;
+namespace UE::AssetRegistry::Impl { class FActiveMountsLoader; }
 namespace UE::AssetRegistry::Premade { struct FAsyncConsumer; }
 
 /**
@@ -114,6 +116,17 @@ public:
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void AppendState(const FAssetRegistryState& InState,
 		UE::AssetRegistry::EAppendMode AppendMode = UE::AssetRegistry::EAppendMode::Append) override;
+	virtual bool ActiveMountsIsEnabled() override;
+	virtual void ActiveMountsInitialize() override;
+	virtual bool ActiveMountsRegisterAndLoadFilePathSynchronous(FStringView StateFilePath) override;
+	virtual void ActiveMountsRegisterAndLoadFilePathAsync(FStringView StateFilePath,
+		TFunction<void(bool bSucceeded)> OnComplete = TFunction<void(bool bSucceeded)>(),
+		UE::Tasks::ETaskPriority TaskPriority = UE::Tasks::ETaskPriority::Default) override;
+	virtual void ActiveMountsLoadAsync(TConstArrayView<FStringView> MountPointLongPackageNames,
+		TFunction<void(bool bCanceled)> OnComplete = TFunction<void(bool bCanceled)>()) override;
+	virtual void ActiveMountsUnloadAsync(TConstArrayView<FStringView> MountPointLongPackageNames,
+		TFunction<void(bool bCanceled)> OnComplete = TFunction<void(bool bCanceled)>()) override;
+	virtual bool ActiveMountIsLoaded(FStringView MountPointLongPackageName) override;
 	virtual SIZE_T GetAllocatedSize(bool bLogDetailed = false) const override;
 	virtual void LoadPackageRegistryData(FArchive& Ar, FLoadPackageRegistryData& InOutData) const override;
 	virtual void LoadPackageRegistryData(const FString& PackageFilename, FLoadPackageRegistryData& InOutData) const override;
@@ -345,6 +358,7 @@ private:
 private:
 
 	UE::AssetRegistry::FAssetRegistryImpl GuardedData;
+	UE::AssetRegistry::Impl::FActiveMountsLoaderWrapper ActiveMountsLoader;
 
 	/** Lock guarding the GuardedData */
 	mutable UE::AssetRegistry::Private::FRWLockWithPriority InterfaceLock;
@@ -456,6 +470,7 @@ private:
 
 	friend FAssetDataGatherer;
 	friend UE::AssetRegistry::FAssetRegistryImpl;
+	friend UE::AssetRegistry::Impl::FActiveMountsLoader;
 	friend UE::AssetRegistry::Premade::FAsyncConsumer;
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
