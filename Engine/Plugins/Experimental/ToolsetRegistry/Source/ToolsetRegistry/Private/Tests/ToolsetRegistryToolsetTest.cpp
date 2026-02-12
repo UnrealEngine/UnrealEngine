@@ -684,12 +684,12 @@ bool FToolsetRegistryToolsetTestExecutePythonToolWithError::RunTest(const FStrin
 	FString Input = TEXT(R"({"msg":"Hi"})");
 	FString Result;
 	FString Error;
+	FString ExpectedError = TEXT("Bad tool bad");
 	UToolsetRegistry::ExecuteTool(
 		"toolset_registry.tests.demo_toolset.ErrorProneToolset", "bad_tool", Input, Result, Error);
 
 	TestFalse("Tool error was returned", Error.IsEmpty());
-	TestTrue("Error contains exception type", Error.Contains(TEXT("NameError")));
-	TestTrue("Error contains exception message", Error.Contains(TEXT("Bad tool bad")));
+	TestEqual("Error is expected exception message", Error, ExpectedError);
 
 	PythonCommand.Command = TEXT(
 		"from toolset_registry.tests.demo_toolset import ErrorProneToolset; "
