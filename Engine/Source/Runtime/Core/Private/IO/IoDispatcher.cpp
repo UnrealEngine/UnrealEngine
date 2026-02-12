@@ -9,6 +9,7 @@
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
 #include "HAL/Event.h"
+#include "IO/IoChunkId.h"
 #include "IO/IoDispatcherBackend.h"
 #include "IO/IoDispatcherConfig.h"
 #include "IO/IoDispatcherChunkDecoder.h"
@@ -1449,7 +1450,14 @@ FIoRequest::GetResultOrDie() const
 	const FIoBuffer* Result = GetResult();
 	if (!Result)
 	{
-		UE_LOG(LogIoDispatcher, Fatal, TEXT("I/O Error '%s'"), *Status().ToString());
+		if (Impl)
+		{
+			UE_LOG(LogIoDispatcher, Fatal, TEXT("I/O Error '%s' (IoChunkId='%s', Type=%s)"), *Status().ToString(), *LexToString(Impl->ChunkId), *LexToString(Impl->ChunkId.GetChunkType()));
+		}
+		else
+		{
+			UE_LOG(LogIoDispatcher, Fatal, TEXT("I/O Error '%s'"), *Status().ToString());
+		}
 	}
 	return *Result;
 }
