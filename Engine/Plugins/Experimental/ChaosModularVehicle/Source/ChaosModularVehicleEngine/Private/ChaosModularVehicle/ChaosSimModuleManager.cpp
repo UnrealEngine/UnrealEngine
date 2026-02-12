@@ -425,7 +425,7 @@ void FChaosSimModuleManager::ParallelUpdateVehicles()
 			TStrongObjectPtr<UModularVehicleBaseComponent> StrongPtr = Vehicle.Pin();
 			if (StrongPtr.IsValid())
 			{
-				StrongPtr->SetCurrentAsyncData(AsyncInput->VehicleInputs.Num(), PreviousOutput, NextOutput, Alpha, Timestamp);
+				StrongPtr->SetCurrentAsyncData(PreviousOutput, NextOutput, Alpha, Timestamp);
 			}
 		}
 	}

@@ -112,7 +112,7 @@ void FChaosSimModuleManagerAsyncCallback::OnPreSimulate_Internal()
 
 		bool bWake = false;
 		OutputVehiclesBatch[Idx] = VehicleInput.Simulate(World, DeltaTime, SimTime, bWake);
-
+		OutputVehiclesBatch[Idx]->Vehicle = VehicleInput.GetVehicle();
 	};
 
 	bool ForceSingleThread = !GSimModuleDebugParams.EnableMultithreading;

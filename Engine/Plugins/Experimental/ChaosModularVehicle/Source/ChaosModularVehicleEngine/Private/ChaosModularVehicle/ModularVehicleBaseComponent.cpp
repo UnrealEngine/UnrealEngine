@@ -870,15 +870,15 @@ void UModularVehicleBaseComponent::ServerUpdateState_Implementation(const FModul
 }
 
 
-void UModularVehicleBaseComponent::SetCurrentAsyncData(int32 InputIdx, FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp)
+void UModularVehicleBaseComponent::SetCurrentAsyncData(FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp)
 {
-	SetCurrentAsyncDataInternal(InputIdx, CurOutput, NextOutput, Alpha, VehicleManagerTimestamp);
+	SetCurrentAsyncDataInternal(CurOutput, NextOutput, Alpha, VehicleManagerTimestamp);
 }
 
 /************************************************************************/
 /* Setup the current async I/O data                                     */
 /************************************************************************/
-void UModularVehicleBaseComponent::SetCurrentAsyncDataInternal(int32 InputIdx, FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp)
+void UModularVehicleBaseComponent::SetCurrentAsyncDataInternal(FChaosSimModuleManagerAsyncOutput* CurOutput, FChaosSimModuleManagerAsyncOutput* NextOutput, float Alpha, int32 VehicleManagerTimestamp)
 {
 	ensure(CurAsyncOutput == nullptr);	//should get reset after update is done
 
@@ -888,68 +888,38 @@ void UModularVehicleBaseComponent::SetCurrentAsyncDataInternal(int32 InputIdx, F
 	// We need to find our vehicle in the output given
 	if (CurOutput)
 	{
-		for (int32 PendingOutputIdx = 0; PendingOutputIdx < OutputsWaitingOn.Num(); ++PendingOutputIdx)
+		for (int32 CurOutputIdx = 0; CurOutputIdx < CurOutput->VehicleOutputs.Num(); ++CurOutputIdx)
 		{
-			// Found the correct pending output, use index to get the vehicle.
-			if (OutputsWaitingOn[PendingOutputIdx].Timestamp == CurOutput->Timestamp)
+			FModularVehicleAsyncOutput* VehicleOutput = CurOutput->VehicleOutputs[CurOutputIdx].Get();
+			if (VehicleOutput && VehicleOutput->bValid && VehicleOutput->Type == CurAsyncType)
 			{
-				const int32 VehicleIdx = OutputsWaitingOn[PendingOutputIdx].Idx;
-				FModularVehicleAsyncOutput* VehicleOutput = CurOutput->VehicleOutputs[VehicleIdx].Get();
-				if (VehicleOutput && VehicleOutput->bValid && VehicleOutput->Type == CurAsyncType)
+				if (VehicleOutput->Vehicle == this)
 				{
+					// Found the correct vehicle output.
 					CurAsyncOutput = VehicleOutput;
-
-					if (NextOutput && NextOutput->Timestamp == CurOutput->Timestamp)
-					{
-						// This can occur when sub-stepping - in this case, VehicleOutputs will be in the same order in NextOutput and CurOutput.
-						FModularVehicleAsyncOutput* VehicleNextOutput = NextOutput->VehicleOutputs[VehicleIdx].Get();
-						if (VehicleNextOutput && VehicleNextOutput->bValid && VehicleNextOutput->Type == CurAsyncType)
-						{
-							NextAsyncOutput = VehicleNextOutput;
-							OutputInterpAlpha = Alpha;
-						}
-					}
+					break;
 				}
-
-				// these are sorted by timestamp, we are using latest, so remove entries that came before it.
-				TArray<FAsyncOutputWrapper> NewOutputsWaitingOn;
-				for (int32 CopyIndex = PendingOutputIdx; CopyIndex < OutputsWaitingOn.Num(); ++CopyIndex)
-				{
-					NewOutputsWaitingOn.Add(OutputsWaitingOn[CopyIndex]);
-				}
-
-				OutputsWaitingOn = MoveTemp(NewOutputsWaitingOn);
-				break;
 			}
 		}
 
 	}
 
-	if (NextOutput && CurOutput)
+	if(NextOutput)
 	{
-		if (NextOutput->Timestamp != CurOutput->Timestamp)
+		for (int32 NextOutputIdx = 0; NextOutputIdx < NextOutput->VehicleOutputs.Num(); ++NextOutputIdx)
 		{
-			// NextOutput and CurOutput occurred in different steps, so we need to search for our specific vehicle.
-			for (int32 PendingOutputIdx = 0; PendingOutputIdx < OutputsWaitingOn.Num(); ++PendingOutputIdx)
+			FModularVehicleAsyncOutput* VehicleNextOutput = NextOutput->VehicleOutputs[NextOutputIdx].Get();
+			if (VehicleNextOutput && VehicleNextOutput->bValid && VehicleNextOutput->Type == CurAsyncType)
 			{
-				// Found the correct pending output, use index to get the vehicle.
-				if (OutputsWaitingOn[PendingOutputIdx].Timestamp == NextOutput->Timestamp)
+				if (VehicleNextOutput->Vehicle == this)
 				{
-					FModularVehicleAsyncOutput* VehicleOutput = NextOutput->VehicleOutputs[OutputsWaitingOn[PendingOutputIdx].Idx].Get();
-					if (VehicleOutput && VehicleOutput->bValid && VehicleOutput->Type == CurAsyncType)
-					{
-						NextAsyncOutput = VehicleOutput;
-						OutputInterpAlpha = Alpha;
-					}
+					NextAsyncOutput = VehicleNextOutput;
+					OutputInterpAlpha = Alpha;
 					break;
 				}
 			}
 		}
 	}
-
-	FAsyncOutputWrapper& NewOutput = OutputsWaitingOn.AddDefaulted_GetRef();
-	NewOutput.Timestamp = VehicleManagerTimestamp;
-	NewOutput.Idx = InputIdx;
 }
 
 IPhysicsProxyBase* UModularVehicleBaseComponent::GetPhysicsProxy() const 

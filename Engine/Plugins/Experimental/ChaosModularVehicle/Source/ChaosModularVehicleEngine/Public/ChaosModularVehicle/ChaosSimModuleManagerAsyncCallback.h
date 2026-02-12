@@ -274,7 +274,7 @@ struct FModularVehicleAsyncInput
 	UE_API virtual void ProcessInputs();
 
 	void SetVehicle(UModularVehicleBaseComponent* VehicleIn) { Vehicle = VehicleIn; }
-	UModularVehicleBaseComponent* GetVehicle() { return Vehicle; }
+	UModularVehicleBaseComponent* GetVehicle() const { return Vehicle; }
 
 	const EChaosAsyncVehicleDataType Type;
 	IPhysicsProxyBase* Proxy;
@@ -309,10 +309,12 @@ struct FModularVehicleAsyncOutput
 	const EChaosAsyncVehicleDataType Type;
 	bool bValid;	// indicates no work was done
 	FPhysicsVehicleOutput VehicleSimOutput;
+	UModularVehicleBaseComponent* Vehicle;
 
 	FModularVehicleAsyncOutput(EChaosAsyncVehicleDataType InType = EChaosAsyncVehicleDataType::AsyncInvalid)
 		: Type(InType)
 		, bValid(false)
+		, Vehicle(nullptr)
 	{ }
 
 	virtual ~FModularVehicleAsyncOutput()
