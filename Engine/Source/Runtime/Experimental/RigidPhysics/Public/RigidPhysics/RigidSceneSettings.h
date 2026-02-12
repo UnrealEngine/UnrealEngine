@@ -14,9 +14,9 @@ namespace UE::Physics
 	public:
 		UE_RIGIDPHYSICS_RIGIDTYPED_DECL(RIGIDPHYSICS_API, IRigidSceneSettings);
 
-		IRigidSceneSettings() {}
-		virtual ~IRigidSceneSettings() {}
+		IRigidSceneSettings() = default;
+		virtual ~IRigidSceneSettings() = default;
 	};
-}
+} // namespace UE::Physics
 
-#endif
+#endif // UE_RIGIDPHYSICS_API_ENABLED

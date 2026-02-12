@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "RigidPhysics/RigidBody.h"
+#include "RigidPhysics/Internal/IRigidBody.h"
+
 #include "RigidPhysics/RigidLog.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED

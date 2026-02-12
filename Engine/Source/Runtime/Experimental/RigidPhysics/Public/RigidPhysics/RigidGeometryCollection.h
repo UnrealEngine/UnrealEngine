@@ -5,31 +5,12 @@
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
-#include "RigidPhysics/RigidBody.h"
-#include "RigidPhysics/RigidBodyContainer.h"
+#include "RigidPhysics/Internal/IRigidGeometryCollection.h"
 #include "RigidPhysics/RigidGeometryCollectionHandle.h"
+#include "RigidPhysics/RigidObjectPtr.h"
 
 namespace UE::Physics
 {
-	// The interface for rigid body containers. There will be several implementations of this API. E.g., synchronous
-	// physics, asynchronous physics, immediate physics, remote physics, etc. 
-	class UE_INTERNAL IRigidGeometryCollection : public IRigidBodyContainer
-	{
-	public:
-		UE_RIGIDPHYSICS_RIGIDTYPED_DECL(RIGIDPHYSICS_API, IRigidGeometryCollection);
-
-		UE_INTERNAL IRigidGeometryCollection()
-		{
-		}
-
-		UE_INTERNAL virtual ~IRigidGeometryCollection()
-		{
-		}
-
-		// TODO_CHAOSAPI: Figure out the public GeometryCollection API!!
-		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBody* GetBodyAt(int32 BodyIndex) const = 0;
-	};
-
 	// Utility wrapper around IRigidGeometryCollection that adds Context and allows
 	// TRigidGeometryCollectionPtr to have pointer semantics without exposing IRigidGeometryCollection
 	template<typename ContextType>

@@ -1,27 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "RigidPhysics/RigidScene.h"
-#include "RigidPhysics/RigidBody.h"
+#include "RigidPhysics/Internal/IRigidScene.h"
+
 #include "RigidPhysics/RigidBodyContainer.h"
-#include "RigidPhysics/RigidContext.h"
 #include "RigidPhysics/RigidGeometryCollection.h"
 #include "RigidPhysics/RigidLog.h"
-#include "RigidPhysics/RigidSceneSettings.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
 namespace UE::Physics
 {
 	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(IRigidScene, IRigidLockable);
-	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(IRigidSceneSettings, IRigidTyped);
 
 	FRigidScene::FRigidScene()
 	{
 		// TODO_CHAOSAPI: registry slack should be a parameter
 		BodyContainerRegistry = MakeUnique<FRigidBodyContainerRegistry>(10);
-	}
-
-	FRigidScene::~FRigidScene()
-	{
 	}
 
 	IRigidBodyContainer* FRigidScene::GetBodyContainer(const FRigidObjectId& InBodyContainerId) const
@@ -38,6 +31,10 @@ namespace UE::Physics
 		return nullptr;
 	}
 
-}
+	FRigidBodyContainerRegistry* FRigidScene::GetBodyContainerRegistry() const
+	{
+		return BodyContainerRegistry.Get();
+	}
+} // namespace UE::Physics
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED
