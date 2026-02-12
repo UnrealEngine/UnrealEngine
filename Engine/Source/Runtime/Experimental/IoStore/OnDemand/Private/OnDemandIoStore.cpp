@@ -69,6 +69,17 @@ static FAutoConsoleVariableRef CVar_IaxMemoryMappedTocEnabled(
 );
 
 ///////////////////////////////////////////////////////////////////////////////
+bool IsDevModeEnabled()
+{
+#if UE_BUILD_SHIPPING
+	return false;
+#else
+	static bool bIsDevModeEnabled = FParse::Param(FCommandLine::Get(), TEXT("iax.DevMode"));
+	return bIsDevModeEnabled;
+#endif
+}
+
+///////////////////////////////////////////////////////////////////////////////
 bool IsPackageStreamingEnabled()
 {
 #if UE_BUILD_SHIPPING
@@ -1049,7 +1060,7 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 	{
 		int32 BackendPriority = -5; // Lower than file (zero) but higher than streaming backend (-10)
 #if !UE_BUILD_SHIPPING
-		if (FParse::Param(FCommandLine::Get(), TEXT("Iad")))
+		if (IsDevModeEnabled() || FParse::Param(FCommandLine::Get(), TEXT("Iad")))
 		{
 			// Bump the priority to be higher then the file system backend
 			BackendPriority = 5;
@@ -1057,7 +1068,7 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 #endif
 		FIoDispatcher::Get().Mount(InstallCache.ToSharedRef(), BackendPriority);
 		PackageStoreBackend = MakeOnDemandPackageStoreBackend(AsShared().ToWeakPtr());
-		FPackageStore::Get().Mount(PackageStoreBackend.ToSharedRef());
+		FPackageStore::Get().Mount(PackageStoreBackend.ToSharedRef(), BackendPriority);
 	}
 	else
 	{

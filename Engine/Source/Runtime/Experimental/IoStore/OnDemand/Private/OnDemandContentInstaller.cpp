@@ -126,11 +126,23 @@ static EPackageStoreEntryStatus GetPackageStoreEntry(
 		PackageStore,
 		[&EntryStatus, &OutPackageStoreEntry, &bOnDemand, &OnDemandPackageStore, &PackageId](IPackageStoreBackend& Backend)
 		{
-			bOnDemand				= &OnDemandPackageStore == &Backend;
-			EntryStatus				= Backend.GetPackageStoreEntry(PackageId, NAME_None, OutPackageStoreEntry);
-			const bool bContinue	= EntryStatus == EPackageStoreEntryStatus::None || EntryStatus == EPackageStoreEntryStatus::Missing;
+			const bool bOnDemandPackageStore = &OnDemandPackageStore == &Backend;
+			if (bOnDemandPackageStore)
+			{
+				// When running with -iax.devmode, the on-demand package store reports
+				// unreferenced entries as 'Missing' so that lower-priority backends
+				// (e.g., the file backend) can attempt to load the package.
+				// Query the on-demand package store directly to bypass the development mode check.
+				EntryStatus = OnDemandPackageStore.GetPackageStoreEntryInternal(PackageId, OutPackageStoreEntry);
+			}
+			else
+			{
+				EntryStatus = Backend.GetPackageStoreEntry(PackageId, NAME_None, OutPackageStoreEntry);
+			}
 
-			return bContinue;
+			const bool bMissing = EntryStatus == EPackageStoreEntryStatus::None || EntryStatus == EPackageStoreEntryStatus::Missing;
+			bOnDemand = !bMissing && bOnDemandPackageStore;
+			return bMissing;
 		});
 
 	return EntryStatus;

@@ -38,6 +38,10 @@ using FSharedInstallCache			= TSharedPtr<class IOnDemandInstallCache>;
 using FSharedHttpIoBackend			= TSharedPtr<class IOnDemandHttpIoDispatcherBackend>;
 
 ///////////////////////////////////////////////////////////////////////////////
+bool IsDevModeEnabled();
+bool IsPackageStreamingEnabled();
+
+///////////////////////////////////////////////////////////////////////////////
 enum class EOnDemandContainerFlags : uint8
 {
 	None					= 0,
