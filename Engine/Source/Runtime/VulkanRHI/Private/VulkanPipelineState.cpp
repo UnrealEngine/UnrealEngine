@@ -132,6 +132,8 @@ void FVulkanCommonPipelineDescriptorState::CreateDescriptorWriteInfos()
 			CurrentAccelerationStructures,
 			DefaultSampler, DefaultImageView);
 
+		DSWriter[Set].SetExcludedResources(GetExcludedResources(Set));
+
 		TotalNumDynamicOffsets += NumDynamicOffsets;
 
 		if (CurrentHashableDescriptorInfo) // UseVulkanDescriptorCache()
@@ -282,6 +284,30 @@ void FVulkanComputePipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCom
 	// Send to descriptor manager
 	Device.GetBindlessDescriptorManager()->RegisterUniformBuffers(Context, VK_SHADER_STAGE_COMPUTE_BIT, UBWrites);
 }
+
+TArray<uint32> FVulkanComputePipelineDescriptorState::GetExcludedResources(uint32 SetIndex) const
+{
+	check(SetIndex == 0);
+
+	TArray<uint32> ExcludedResources;
+#if RHI_INCLUDE_SHADER_DEBUG_DATA
+	FRHIShader* RHIShader = ComputePipeline->GetComputeShader();
+	if (RHIShader && RHIShader->HasSpecializationConstants())
+	{
+		const uint32 SpecializationHash = GetTypeHash(ComputePipeline->GetSpecializationConstants());
+
+		for (auto& Pair : RHIShader->DebugSpecializationExclusions)
+		{
+			if (Pair.Value.Contains(SpecializationHash))
+			{
+				ExcludedResources.Add(Pair.Key);
+			}
+		}
+	}
+#endif
+	return ExcludedResources;
+}
+
 
 FVulkanGraphicsPipelineDescriptorState::FVulkanGraphicsPipelineDescriptorState(FVulkanDevice& InDevice, FVulkanGraphicsPipelineState* InGfxPipeline)
 	: FVulkanCommonPipelineDescriptorState(InDevice, ShaderStage::NumGraphicsStages, InGfxPipeline->UsesBindless())
@@ -527,7 +553,28 @@ void FVulkanGraphicsPipelineDescriptorState::UpdateBindlessDescriptors(FVulkanCo
 	Device.GetBindlessDescriptorManager()->RegisterUniformBuffers(Context, StageFlags, UBCompactedWrites);
 }
 
+TArray<uint32> FVulkanGraphicsPipelineDescriptorState::GetExcludedResources(uint32 SetIndex) const
+{
+	check(SetIndex < ShaderStage::NumGraphicsStages);
 
+	TArray<uint32> ExcludedResources;
+#if RHI_INCLUDE_SHADER_DEBUG_DATA
+	FRHIShader* RHIShader = GfxPipeline->GetShader(GetFrequencyForGfxStage((ShaderStage::EStage)SetIndex));
+	if (RHIShader && RHIShader->HasSpecializationConstants())
+	{
+		const uint32 SpecializationHash = GetTypeHash(GfxPipeline->SpecializationConstants[SetIndex]);
+
+		for (auto& Pair : RHIShader->DebugSpecializationExclusions)
+		{
+			if (Pair.Value.Contains(SpecializationHash))
+			{
+				ExcludedResources.Add(Pair.Key);
+			}
+		}
+	}
+#endif
+	return ExcludedResources;
+}
 
 
 

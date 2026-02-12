@@ -12,7 +12,7 @@
 #if (UE_BUILD_SHIPPING || UE_BUILD_TEST)
 #define VULKAN_VALIDATE_DESCRIPTORS_WRITTEN 0
 #else
-#define VULKAN_VALIDATE_DESCRIPTORS_WRITTEN 1
+#define VULKAN_VALIDATE_DESCRIPTORS_WRITTEN RHI_INCLUDE_SHADER_DEBUG_DATA
 #endif
 
 
@@ -826,12 +826,14 @@ protected:
 #if VULKAN_VALIDATE_DESCRIPTORS_WRITTEN
 	TArray<uint32, TInlineAllocator<2> > WrittenMask;
 	TArray<uint32, TInlineAllocator<2> > BaseWrittenMask;
+	TArray<uint32, TInlineAllocator<2> > ExcludedMask;
 #endif
 	void CheckAllWritten();
 	void Reset();
 	void SetWritten(uint32 DescriptorIndex);
 	void SetWrittenBase(uint32 DescriptorIndex);
 	void InitWrittenMasks(uint32 NumDescriptorWrites);
+	void SetExcludedResources(const TArrayView<uint32> ExcludedResourceCount);
 };
 
 

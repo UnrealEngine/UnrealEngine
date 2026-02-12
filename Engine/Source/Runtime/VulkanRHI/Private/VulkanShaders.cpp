@@ -247,21 +247,26 @@ ShaderType* FVulkanShaderFactory::CreateShader(TArrayView<const uint8> Code, FVu
 				FShaderCodeReader ShaderCode(Code);
 				ReadShaderOptionalData(ShaderCode, RetShader);
 
+				if (FDataDrivenShaderPlatformInfo::GetSupportsSpecializationConstants(GMaxRHIShaderPlatform))
+				{
+					RetShader->SetSpecializationConstants(RetShader->GetCodeHeader().SpecializationCount > 0);
+				}
+
 				if (Device->SupportsShaderObjects())
 				{
 					Device->GetShaderObjectManager()->CreateShaderObject(*RetShader);
 				}
 				else if (Device->SupportsGraphicPipelineLibraries())
 				{
-					if (std::is_same_v<ShaderType, FVulkanVertexShader>)
+					if constexpr (std::is_same_v<ShaderType, FVulkanVertexShader>)
 					{
 						RetShader->PipelineLibrary = CreatePreRasterShaderLibrary(Device, RetShader, VK_SHADER_STAGE_VERTEX_BIT);
 					}
-					if (std::is_same_v<ShaderType, FVulkanMeshShader>)
+					if constexpr (std::is_same_v<ShaderType, FVulkanMeshShader>)
 					{
 						RetShader->PipelineLibrary = CreatePreRasterShaderLibrary(Device, RetShader, VK_SHADER_STAGE_MESH_BIT_EXT);
 					}
-					if (std::is_same_v<ShaderType, FVulkanPixelShader>)
+					if constexpr (std::is_same_v<ShaderType, FVulkanPixelShader>)
 					{
 						RetShader->PipelineLibrary = CreatePixelShaderLibrary(Device, RetShader);
 					}

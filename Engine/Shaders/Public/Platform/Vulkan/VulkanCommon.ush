@@ -7,7 +7,7 @@
 #pragma once
 
 // Update this GUID to invalidate shader recompilation for only Vulkan shaders
-#pragma message("UESHADERMETADATA_VERSION A6FA7DFC-55D8-4F8C-A56C-C3B3AD4645C3")
+#pragma message("UESHADERMETADATA_VERSION 62D5B8B1-DECD-4C2D-98A4-6E5FE07DEA2E")
 
 #define COMPILER_SUPPORTS_ULONG_TYPES 1
 #define COMPILER_SUPPORTS_UINT64_IMAGE_ATOMICS (1 && COMPILER_SUPPORTS_ULONG_TYPES)
@@ -169,4 +169,10 @@ struct FVulkanPushConstants
 	uint StaticUniformBufferBindings[8];  // keep in sync with FRHIShaderBindingLayout::MaxUniformBufferEntries
 };
 [[vk::push_constant]] ConstantBuffer<FVulkanPushConstants> VulkanPushConstants;
+#endif
+
+// Specialization constant support
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS && ENABLE_SPECIALIZATION_CONSTANTS
+#define UE_DECL(Name) [[vk::constant_id(Name##_INDEX)]] const int Name = 0
+#define UE_EVAL(Name) Name
 #endif

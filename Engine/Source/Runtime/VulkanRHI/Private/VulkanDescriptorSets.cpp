@@ -450,24 +450,29 @@ void FVulkanDescriptorSetWriter::CheckAllWritten()
 	if (Writes == 0)
 		return;
 
+	auto GetWrittenMask = [WrittenMask=WrittenMask, ExcludedMask=ExcludedMask](int32 Index)
+	{
+			return WrittenMask[Index] | ExcludedMask[Index];
+	};
+
 	bool bFail = false;
 	if (Writes <= 32) //early out for the most common case.
 	{
-		bFail = WrittenMask[0] != ((1llu << Writes) - 1);
+		bFail = GetWrittenMask(0) != ((1llu << Writes) - 1);
 	}
 	else
 	{
 		const int32 Last = int32(WrittenMask.Num() - 1);
 		for (int32 i = 0; !bFail && i < Last; ++i)
 		{
-			uint64 Mask = WrittenMask[i];
+			const uint64 Mask = GetWrittenMask(i);
 			bFail = bFail || Mask != 0xffffffff;
 		}
 
 		const uint32 TailCount = Writes - (Last * 32);
 		check(TailCount != 0);
 		const uint32 TailMask = (1llu << TailCount) - 1;
-		bFail = bFail || TailMask != WrittenMask[Last];
+		bFail = bFail || TailMask != GetWrittenMask(Last);
 	}
 
 	if (bFail)
@@ -522,5 +527,19 @@ void FVulkanDescriptorSetWriter::InitWrittenMasks(uint32 NumDescriptorWrites)
 	WrittenMask.SetNumZeroed(Size);
 	BaseWrittenMask.Empty(Size);
 	BaseWrittenMask.SetNumZeroed(Size);
+	ExcludedMask.Empty(Size);
+	ExcludedMask.SetNumZeroed(Size);
+#endif
+}
+
+void FVulkanDescriptorSetWriter::SetExcludedResources(const TArrayView<uint32> ExcludedResourceCount)
+{
+#if VULKAN_VALIDATE_DESCRIPTORS_WRITTEN	
+	for (uint32 DescriptorIndex : ExcludedResourceCount)
+	{
+		const uint32 Index = DescriptorIndex / 32;
+		const uint32 Mask = DescriptorIndex % 32;
+		ExcludedMask[Index] |= (1 << Mask);
+	}
 #endif
 }

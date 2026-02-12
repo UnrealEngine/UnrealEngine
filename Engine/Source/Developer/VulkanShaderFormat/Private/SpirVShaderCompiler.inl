@@ -5,6 +5,14 @@
 #include "Serialization/MemoryWriter.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "ShaderCompilerCommonInternal.h"
+
+
+//THIRD_PARTY_INCLUDES_START
+//#include <spirv/unified1/GLSL.std.450.h>
+//#include <../Include/spirv-tools/libspirv.h>
+//THIRD_PARTY_INCLUDES_END
+
 
 // A collection of states and data that is locked in at the top level call and doesn't change throughout the compilation process
 class FSpirvShaderCompilerInternalState
@@ -669,6 +677,7 @@ static uint32 CalculateSpirvInstructionCount(FSpirv& Spirv)
 	return ApproxInstructionCount;
 }
 
+
 static bool BuildShaderOutputFromSpirv(
 	CrossCompiler::FShaderConductorContext&	CompilerContext,
 	const FSpirvShaderCompilerInternalState& InternalState,
@@ -962,6 +971,9 @@ static bool BuildShaderOutputFromSpirv(
 
 	// Overwrite updated SPIRV code
 	SerializedOutput.Spirv.Data = TArray<uint32>(Reflection.GetCode(), Reflection.GetCodeSize() / 4);
+
+	// After we've copied the SPIRV module's copy of the SPIRV, use it to evaluate specialization constants
+	SerializedOutput.Header.SpecializationCount = UE::ShaderCompilerCommon::ProcessSpirvSpecializationConstants(InternalState.Input, CompilerContext, Reflection, Bindings, Output);
 
 	// We have to strip out most debug instructions (except OpName) for Vulkan mobile
 	if (InternalState.ShouldStripReflect())

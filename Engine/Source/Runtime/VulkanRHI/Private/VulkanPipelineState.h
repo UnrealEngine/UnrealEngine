@@ -121,6 +121,8 @@ public:
 		return Layouts[DescriptorSet].LayoutBindings[BindingIndex].descriptorType;
 	}
 
+	virtual TArray<uint32> GetExcludedResources(uint32 SetIndex) const = 0;
+
 protected:
 	void Reset()
 	{
@@ -241,6 +243,8 @@ public:
 		Bind(CmdBuffer, ComputePipeline->GetLayout().GetPipelineLayout(), VK_PIPELINE_BIND_POINT_COMPUTE);
 	}
 
+	TArray<uint32> GetExcludedResources(uint32 SetIndex) const override final;
+
 protected:
 	FVulkanPackedUniformBufferState PackedUniformBufferState;
 
@@ -304,6 +308,8 @@ public:
 		FVulkanCommonPipelineDescriptorState::Reset();
 		bIsResourcesDirty = true;
 	}
+
+	TArray<uint32> GetExcludedResources(uint32 SetIndex) const override final;
 
 protected:
 	TStaticArray<FVulkanPackedUniformBufferState, ShaderStage::NumGraphicsStages> PackedUniformBufferStates;

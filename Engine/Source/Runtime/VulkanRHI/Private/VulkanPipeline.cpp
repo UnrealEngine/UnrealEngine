@@ -245,10 +245,11 @@ FVulkanPipeline::~FVulkanPipeline()
 	/* we do NOT own Layout !*/
 }
 
-FVulkanComputePipeline::FVulkanComputePipeline(FVulkanDevice* InDevice, FVulkanComputeShader* InShader)
+FVulkanComputePipeline::FVulkanComputePipeline(FVulkanDevice* InDevice, const FComputePipelineStateInitializer& Initializer)
 	: FVulkanPipeline(InDevice)
-	, FRHIComputePipelineState(InShader)
-	, bUsesBindless(InShader->UsesBindless())
+	, FRHIComputePipelineState(Initializer.ComputeShader)
+	, bUsesBindless(ResourceCast(Initializer.ComputeShader)->UsesBindless())
+	, SpecializationConstants(Initializer.SpecializationConstants)
 {
 	INC_DWORD_STAT(STAT_VulkanNumComputePSOs);
 }
@@ -320,6 +321,16 @@ FVulkanPipelineStateCacheManager::FVulkanPipelineStateCacheManager(FVulkanDevice
 	{
 		CreateVertexInputLibraries();
 		CreateEmptyFragmentStageLibrary();
+	}
+
+	constexpr uint32 SpecializationConstantSize = sizeof(uint32);
+	for (uint32 MapEntryIndex = 0; MapEntryIndex < MaxNumSpecializationConstants; ++MapEntryIndex)
+	{
+		SpecializationMapEntries[MapEntryIndex] = {
+			.constantID = MapEntryIndex,
+			.offset = MapEntryIndex * SpecializationConstantSize,
+			.size = SpecializationConstantSize
+		};
 	}
 }
 
@@ -1187,6 +1198,8 @@ FArchive& operator << (FArchive& Ar, FGfxPipelineDesc& Entry)
 		Ar << Entry.ShaderHashes.Stages[Index];
 	}
 #endif
+	Ar << Entry.SpecializationKey;
+
 	Ar << Entry.RenderTargets;
 
 	uint8 ShadingRate = static_cast<uint8>(Entry.ShadingRate);
@@ -1724,6 +1737,7 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 	// main_00000000_00000000
 	ANSICHAR EntryPoints[ShaderStage::NumGraphicsStages][24];
 	VkPipelineShaderStageRequiredSubgroupSizeCreateInfo RequiredSubgroupSizeCreateInfo[ShaderStage::NumGraphicsStages];
+	VkSpecializationInfo SpecializationInfo[ShaderStage::NumGraphicsStages];
 	for (int32 ShaderStage = 0; ShaderStage < ShaderStage::NumGraphicsStages; ++ShaderStage)
 	{
 		if (!ShaderModules[ShaderStage].IsValid() || (Shaders[ShaderStage] == nullptr))
@@ -1750,11 +1764,28 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphic
 				const bool bSupportedSize = ((ShaderHeader.WaveSize >= SubgroupSizeControlProperties.minSubgroupSize) && (ShaderHeader.WaveSize <= SubgroupSizeControlProperties.maxSubgroupSize));
 				if (bSupportedStage && bSupportedSize)
 				{
-				ZeroVulkanStruct(RequiredSubgroupSizeCreateInfo[PipelineInfo.stageCount], VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO);
-				RequiredSubgroupSizeCreateInfo[PipelineInfo.stageCount].requiredSubgroupSize = ShaderHeader.WaveSize;
+					RequiredSubgroupSizeCreateInfo[PipelineInfo.stageCount] = { 
+						.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO,
+						.pNext = nullptr,
+						.requiredSubgroupSize = ShaderHeader.WaveSize
+					};
 				ShaderStages[PipelineInfo.stageCount].pNext = &RequiredSubgroupSizeCreateInfo[PipelineInfo.stageCount];
 			}
 		}
+		}
+
+		const uint32 NumSpecConsts = PSO->SpecializationConstants[ShaderStage].Num();
+		checkf(NumSpecConsts < MaxNumSpecializationConstants, TEXT("Exceeded maximum number of specialization constants!  Raise FVulkanPipelineStateCacheManager::MaxNumSpecializationConstants."));
+		if (NumSpecConsts)
+		{
+			SpecializationInfo[ShaderStage] = {
+				.mapEntryCount = NumSpecConsts,
+				.pMapEntries = SpecializationMapEntries.GetData(),
+				.dataSize = PSO->SpecializationConstants[ShaderStage].NumBytes(),
+				.pData = PSO->SpecializationConstants[ShaderStage].GetData()
+			};
+
+			ShaderStages[PipelineInfo.stageCount].pSpecializationInfo = &SpecializationInfo[ShaderStage];
 		}
 
 		PipelineInfo.stageCount++;
@@ -2474,6 +2505,28 @@ void FVulkanPipelineStateCacheManager::CreateGfxEntry(const FGraphicsPipelineSta
 #endif
 	check(NumShaders > 0);
 
+	// Include a hash of specialization constants used with PSO
+	{
+		const FBoundShaderStateInput& BSI = PSOInitializer.BoundShaderState;
+		TMemoryHasher<FXxHash64Builder, FXxHash64> HashAr;
+
+#define VK_HASH_SPECIALIZATION_ARRAY(Array)	if (!Array.IsEmpty()) HashAr.Serialize((void*)Array.GetData(), Array.NumBytes())
+
+		VK_HASH_SPECIALIZATION_ARRAY(BSI.VertexShaderSpecializationConstants);
+		VK_HASH_SPECIALIZATION_ARRAY(BSI.PixelShaderSpecializationConstants);
+#if VULKAN_SUPPORTS_GEOMETRY_SHADERS
+		VK_HASH_SPECIALIZATION_ARRAY(BSI.GeometryShaderSpecializationConstants);
+#endif
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+		VK_HASH_SPECIALIZATION_ARRAY(BSI.MeshShaderSpecializationConstants);
+		VK_HASH_SPECIALIZATION_ARRAY(BSI.AmplificationShaderSpecializationConstants);
+#endif
+
+#undef VK_HASH_SPECIALIZATION_ARRAY
+
+		OutGfxEntry->SpecializationKey = HashAr.Finalize().Hash;
+	}
+
 	FVulkanRenderTargetLayout RTLayout(PSOInitializer);
 	OutGfxEntry->RenderTargets.ReadFrom(RTLayout);
 
@@ -2500,14 +2553,19 @@ FVulkanGraphicsPipelineState::FVulkanGraphicsPipelineState(FVulkanDevice* InDevi
 
 	FMemory::Memset(VulkanShaders, 0, sizeof(VulkanShaders));
 	VulkanShaders[ShaderStage::Vertex] = static_cast<FVulkanVertexShader*>(PSOInitializer_.BoundShaderState.VertexShaderRHI);
+	SpecializationConstants[ShaderStage::Vertex] = PSOInitializer_.BoundShaderState.VertexShaderSpecializationConstants;
 #if PLATFORM_SUPPORTS_MESH_SHADERS
 	VulkanShaders[ShaderStage::Mesh] = static_cast<FVulkanMeshShader*>(PSOInitializer_.BoundShaderState.GetMeshShader());
+	SpecializationConstants[ShaderStage::Mesh] = PSOInitializer_.BoundShaderState.MeshShaderSpecializationConstants;
 	VulkanShaders[ShaderStage::Task] = static_cast<FVulkanTaskShader*>(PSOInitializer_.BoundShaderState.GetAmplificationShader());
+	SpecializationConstants[ShaderStage::Task] = PSOInitializer_.BoundShaderState.AmplificationShaderSpecializationConstants;
 #endif
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 	VulkanShaders[ShaderStage::Geometry] = static_cast<FVulkanGeometryShader*>(PSOInitializer_.BoundShaderState.GetGeometryShader());
+	SpecializationConstants[ShaderStage::Geometry] = PSOInitializer_.BoundShaderState.GeometryShaderSpecializationConstants;
 #endif
 	VulkanShaders[ShaderStage::Pixel] = static_cast<FVulkanPixelShader*>(PSOInitializer_.BoundShaderState.PixelShaderRHI);
+	SpecializationConstants[ShaderStage::Pixel] = PSOInitializer_.BoundShaderState.PixelShaderSpecializationConstants;
 
 	uint32 ActiveShaderCount = 0;
 	uint32 BindlessShaderCount = 0;
@@ -2749,10 +2807,9 @@ FGraphicsPipelineStateRHIRef FVulkanDynamicRHI::RHICreateGraphicsPipelineState(c
 	return Device->PipelineStateCache->RHICreateGraphicsPipelineState(PSOInitializer);
 }
 
-FVulkanComputePipeline* FVulkanPipelineStateCacheManager::RHICreateComputePipelineState(FRHIComputeShader* ComputeShaderRHI)
+FVulkanComputePipeline* FVulkanPipelineStateCacheManager::RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer)
 {
-	FVulkanComputeShader* ComputeShader = ResourceCast(ComputeShaderRHI);
-	return Device->GetPipelineStateCache()->GetOrCreateComputePipeline(ComputeShader);
+	return Device->GetPipelineStateCache()->GetOrCreateComputePipeline(Initializer);
 }
 
 FComputePipelineStateRHIRef FVulkanDynamicRHI::RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer)
@@ -2763,13 +2820,16 @@ FComputePipelineStateRHIRef FVulkanDynamicRHI::RHICreateComputePipelineState(con
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_Vulkan_RHICreateComputePipelineState);
 	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanShaders);
 
-	return Device->PipelineStateCache->RHICreateComputePipelineState(Initializer.ComputeShader);
+	return Device->PipelineStateCache->RHICreateComputePipelineState(Initializer);
 }
 
-FVulkanComputePipeline* FVulkanPipelineStateCacheManager::GetOrCreateComputePipeline(FVulkanComputeShader* ComputeShader)
+FVulkanComputePipeline* FVulkanPipelineStateCacheManager::GetOrCreateComputePipeline(const FComputePipelineStateInitializer& Initializer)
 {
+	FVulkanComputeShader* ComputeShader = ResourceCast(Initializer.ComputeShader);
 	check(ComputeShader);
-	const uint64 Key = ComputeShader->GetShaderKey();
+	const FSpecializationContainerType& SpecializationConstants = Initializer.SpecializationConstants;
+	const uint64 Key = CityHash64WithSeed((const char*)SpecializationConstants.GetData(), SpecializationConstants.NumBytes(), ComputeShader->GetShaderKey());
+
 	{
 		FRWScopeLock ScopeLock(ComputePipelineLock, SLT_ReadOnly);
 		FVulkanComputePipeline** ComputePipelinePtr = ComputePipelineEntries.Find(Key);
@@ -2782,7 +2842,7 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::GetOrCreateComputePipe
 	// create pipeline of entry + store entry
 	double BeginTime = FPlatformTime::Seconds();
 
-	FVulkanComputePipeline* ComputePipeline = CreateComputePipelineFromShader(ComputeShader);
+	FVulkanComputePipeline* ComputePipeline = CreateComputePipeline(Initializer);
 
 	double EndTime = FPlatformTime::Seconds();
 	double Delta = EndTime - BeginTime;
@@ -2802,9 +2862,11 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::GetOrCreateComputePipe
 	return ComputePipeline;
 }
 
-FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipelineFromShader(FVulkanComputeShader* Shader)
+FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipeline(const FComputePipelineStateInitializer& Initializer)
 {
-	FVulkanComputePipeline* Pipeline = new FVulkanComputePipeline(Device, Shader);
+	FVulkanComputeShader* Shader = ResourceCast(Initializer.ComputeShader);
+	const FSpecializationContainerType& SpecializationConstants = Initializer.SpecializationConstants;
+	FVulkanComputePipeline* Pipeline = new FVulkanComputePipeline(Device, Initializer);
 
 	FVulkanDescriptorSetsLayoutInfo DescriptorSetLayoutInfo;
 	const FVulkanShaderHeader& CSHeader = Shader->GetCodeHeader();
@@ -2822,20 +2884,45 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipelineF
 
 	TRefCountPtr<FVulkanShaderModule> ShaderModule = Shader->GetOrCreateHandle(Layout, Layout->GetDescriptorSetLayoutHash());
 
-	VkComputePipelineCreateInfo PipelineInfo;
-	ZeroVulkanStruct(PipelineInfo, VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO);
-	PipelineInfo.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-	PipelineInfo.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-	PipelineInfo.stage.module = ShaderModule->GetVkShaderModule();
-	// main_00000000_00000000
+	// Entrypoint: main_00000000_00000000
 	ANSICHAR EntryPoint[24];
 	Shader->GetEntryPoint(EntryPoint, 24);
-	PipelineInfo.stage.pName = EntryPoint;
-	PipelineInfo.layout = Layout->GetPipelineLayout();
+
+	VkComputePipelineCreateInfo PipelineInfo = {
+		.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+		.pNext = nullptr,
+		.flags = 0,
+		.stage = {
+			.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+			.pNext = nullptr,
+			.flags = 0,
+			.stage = VK_SHADER_STAGE_COMPUTE_BIT,
+			.module = ShaderModule->GetVkShaderModule(),
+			.pName = EntryPoint,
+			.pSpecializationInfo = nullptr
+		},
+		.layout = Layout->GetPipelineLayout(),
+		.basePipelineHandle = VK_NULL_HANDLE,
+		.basePipelineIndex = 0
+	};
 
 	if (Shader->UsesBindless())
 	{
 		PipelineInfo.flags |= VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
+	}
+
+	VkSpecializationInfo SpecializationInfo;
+	if (SpecializationConstants.Num())
+	{
+		checkf(SpecializationConstants.Num() < MaxNumSpecializationConstants, TEXT("Exceeded maximum number of specialization constants!  Raise FVulkanPipelineStateCacheManager::MaxNumSpecializationConstants."));
+		SpecializationInfo = {
+			.mapEntryCount = (uint32)SpecializationConstants.Num(),
+			.pMapEntries = SpecializationMapEntries.GetData(),
+			.dataSize = SpecializationConstants.NumBytes(),
+			.pData = SpecializationConstants.GetData()
+		};
+
+		PipelineInfo.stage.pSpecializationInfo = &SpecializationInfo;
 	}
 
 	VkPipelineShaderStageRequiredSubgroupSizeCreateInfo RequiredSubgroupSizeCreateInfo;
@@ -2848,9 +2935,13 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipelineF
 			// Check if requested size is supported
 			if ((CSHeader.WaveSize >= SubgroupSizeControlProperties.minSubgroupSize) && (CSHeader.WaveSize <= SubgroupSizeControlProperties.maxSubgroupSize))
 			{
-				ZeroVulkanStruct(RequiredSubgroupSizeCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO);
-				RequiredSubgroupSizeCreateInfo.requiredSubgroupSize = CSHeader.WaveSize;
-				PipelineInfo.stage.pNext = &RequiredSubgroupSizeCreateInfo;
+				RequiredSubgroupSizeCreateInfo = {
+					.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO,
+					.pNext = nullptr,
+					.requiredSubgroupSize = CSHeader.WaveSize
+				};
+
+				AddToPNext(PipelineInfo.stage, RequiredSubgroupSizeCreateInfo);
 			}
 		}
 	}
@@ -2880,7 +2971,8 @@ void FVulkanPipelineStateCacheManager::NotifyDeletedComputePipeline(FVulkanCompu
 	FVulkanComputeShader* ComputeShader = ResourceCast(Pipeline->GetComputeShader());
 	if (ComputeShader)
 	{
-		const uint64 Key = ComputeShader->GetShaderKey();
+		const FSpecializationContainerType& SpecializationConstants = Pipeline->GetSpecializationConstants();
+		const uint64 Key = CityHash64WithSeed((const char*)SpecializationConstants.GetData(), SpecializationConstants.NumBytes(), ComputeShader->GetShaderKey());
 		FRWScopeLock ScopeLock(ComputePipelineLock, SLT_Write); 
 		ComputePipelineEntries.Remove(Key);
 	}

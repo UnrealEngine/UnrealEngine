@@ -102,6 +102,9 @@ struct FVulkanShaderHeader
 	uint32						RayTracingPayloadType = 0;
 	uint32						RayTracingPayloadSize = 0;
 
+	// Specialization constant info
+	uint32						SpecializationCount = 0;
+
 	FSHAHash					SourceHash;
 	uint32						SpirvCRC = 0;
 	uint8						WaveSize = 0;
@@ -179,6 +182,7 @@ inline FArchive& operator<<(FArchive& Ar, FVulkanShaderHeader& Header)
 	Ar << Header.InOutMask;
 	Ar << Header.RayTracingPayloadType;
 	Ar << Header.RayTracingPayloadSize;
+	Ar << Header.SpecializationCount;
 	Ar << Header.SourceHash;
 	Ar << Header.SpirvCRC;
 	Ar << Header.WaveSize;

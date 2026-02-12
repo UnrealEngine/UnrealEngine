@@ -167,3 +167,10 @@ static inline void ZeroVulkanStruct(T& Struct, int32 VkStructureType)
 	(int32&)Struct.sType = VkStructureType;
 	FMemory::Memzero(((uint8*)&Struct) + sizeof(VkStructureType), sizeof(T) - sizeof(VkStructureType));
 }
+
+template <typename ExistingChainType, typename NewStructType>
+static inline void AddToPNext(ExistingChainType& Existing, NewStructType& Added)
+{
+	Added.pNext = (void*)Existing.pNext;
+	Existing.pNext = (void*)&Added;
+}

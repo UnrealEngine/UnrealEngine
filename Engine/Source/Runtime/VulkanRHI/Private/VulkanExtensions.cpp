@@ -182,14 +182,6 @@ TArray<const ANSICHAR*> FVulkanDeviceExtension::ExternalExtensions;
 TArray<const ANSICHAR*> FVulkanInstanceExtension::ExternalExtensions;
 
 
-template <typename ExistingChainType, typename NewStructType>
-static void AddToPNext(ExistingChainType& Existing, NewStructType& Added)
-{
-	Added.pNext = (void*)Existing.pNext;
-	Existing.pNext = (void*)&Added;
-}
-
-
 struct FOptionalVulkanDeviceExtensionProperties& FVulkanDeviceExtension::GetDeviceExtensionProperties()
 {
 	const FOptionalVulkanDeviceExtensionProperties& ExtensionProperties = Device->GetOptionalExtensionProperties();
