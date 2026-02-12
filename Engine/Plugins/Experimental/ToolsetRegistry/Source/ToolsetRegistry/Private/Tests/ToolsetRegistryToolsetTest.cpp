@@ -633,6 +633,31 @@ bool FToolsetRegistryToolsetTestValidateToolMethods::RunTest(const FString& Unus
 	return true;
 }
 
+// Invoke a C++ tool that produces errors, not from bad input.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FToolsetRegistryToolsetTestExecuteCppToolWithError,
+	"AI.ToolsetRegistry.Toolset.ExecuteCppToolWithError",
+	ToolsetRegistryTest::Flags)
+
+bool FToolsetRegistryToolsetTestExecuteCppToolWithError::RunTest(const FString& UnusedParameters)
+{
+	ToolsetRegistryContainer Container(UFakeErrorProneToolset::StaticClass());
+	TSharedPtr<UE::ToolsetRegistry::FToolsetLibraryWrapper> Toolset = Container.ToolsetHandler();
+	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid()))
+	{
+		return false;
+	}
+
+	FString Result;
+	FString Error;
+	UToolsetRegistry::ExecuteTool(Toolset->GetToolsetName(), TEXT("BuggyTool"), TEXT(""), Result, Error);
+	TestFalse("Tool execution with buggy tool returns with error", Error.IsEmpty());
+	TestEqual("Tool execution with buggy tool returns correct raised exception",
+			  Error, UFakeErrorProneToolset::ErrorMessage);
+
+	return true;
+}
+
 // Invoke python tool that produces errors.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FToolsetRegistryToolsetTestExecutePythonToolWithError,

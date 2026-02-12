@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 
 #include "Dom/JsonObject.h"
+#include "Kismet/KismetSystemLibrary.h"
+
 #include "BPToolsetRegistry.h"
 
 #include "ToolsetRegistryToolsetTest.generated.h"
@@ -148,4 +150,22 @@ private:
 	/** UFunction private method, should not be marked as tool. */
 	UFUNCTION()
 	static void SimplePrivateMethod() {}
+};
+
+/** Fake Toolset that has error-prone method. */
+UCLASS(Blueprintable)
+class UFakeErrorProneToolset : public UToolsetDefinition
+{
+	GENERATED_BODY()
+
+public:
+
+	static inline FString ErrorMessage = TEXT("Bug in this tool");
+
+	/** Method that raises errors. */
+	UFUNCTION(BlueprintCallable, Category=Fake)
+	static void BuggyTool()
+	{
+		UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
+	}
 };
