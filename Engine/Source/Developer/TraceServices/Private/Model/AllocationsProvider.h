@@ -313,8 +313,8 @@ private:
 		uint64 AllocSizeHistogramPow2[NumAllocSizeHistogramPow2] = { 0 };
 		uint64 MaxAllocSize = 0;
 
-		static constexpr uint32 NumEventDistanceHistogramPow2 = 33;
-		uint32 EventDistanceHistogramPow2[NumEventDistanceHistogramPow2] = { 0 };
+		static constexpr uint32 NumEventDistanceHistogramPow10 = 13;
+		uint32 EventDistanceHistogramPow10[NumEventDistanceHistogramPow10] = { 0 };
 		uint32 MaxEventDistance = 0;
 	};
 
