@@ -5,6 +5,7 @@
 #include "BaseGizmos/GizmoElementShared.h"
 #include "BaseGizmos/GizmoViewContext.h"
 #include "CircleTypes.h"
+#include "Misc/AxisDisplayInfo.h"
 
 namespace UE::Editor::GizmoMath
 {
@@ -440,5 +441,17 @@ namespace UE::Editor::GizmoMath
 			(InAxisList & EAxisList::X) || (InAxisList & EAxisList::Left) ? 1.0f : 0.0f,
 			(InAxisList & EAxisList::Y) || (InAxisList & EAxisList::Up) ? 1.0f : 0.0f,
 			(InAxisList & EAxisList::Z) || (InAxisList & EAxisList::Forward) ? 1.0f : 0.0f);
+	}
+
+	FVector GetAxisCoordinateSystemMultiplier(const EAxisList::Type InAxisCoordinateSystem)
+	{
+		return (InAxisCoordinateSystem == EAxisList::LeftUpForward
+				? FVector(1, -1, 1)
+				: FVector::OneVector); 
+	}
+
+	FVector GetAxisCoordinateSystemMultiplier()
+	{
+		return GetAxisCoordinateSystemMultiplier(AxisDisplayInfo::GetAxisDisplayCoordinateSystem());
 	}
 }

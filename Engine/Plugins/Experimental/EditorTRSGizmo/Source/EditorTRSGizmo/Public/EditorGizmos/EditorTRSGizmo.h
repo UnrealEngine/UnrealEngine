@@ -103,7 +103,7 @@ struct FTransformGizmoStyle
 
 public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_API FTransformGizmoStyle();
+	UE_API FTransformGizmoStyle() = default;
 	UE_API FTransformGizmoStyle(const FTransformGizmoStyle&) = default;
 	UE_API FTransformGizmoStyle& operator=(const FTransformGizmoStyle&) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -173,24 +173,6 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (HideAlphaChannel))
 	FLinearColor WhiteColor = FLinearColor(0.9f, 0.9f, 0.9f);
-
-	UPROPERTY(EditAnywhere, Category = "Shared", meta = (InlineEditConditionToggle))
-	bool bUseAxisColorOverrideX = true;
-
-	UPROPERTY(EditAnywhere, Category = "Shared", meta = (DisplayName = "Axis Color (X)", EditCondition = "bUseAxisColorOverrideX", HideAlphaChannel))
-	FLinearColor AxisColorOverrideX = FLinearColor(0.594f, 0.0197f, 0.0f);
-
-	UPROPERTY(EditAnywhere, Category = "Shared", meta = (InlineEditConditionToggle))
-	bool bUseAxisColorOverrideY = true;
-
-	UPROPERTY(EditAnywhere, Category = "Shared", meta = (DisplayName = "Axis Color (Y)", EditCondition = "bUseAxisColorOverrideY", HideAlphaChannel))
-	FLinearColor AxisColorOverrideY = FLinearColor(0.184372f, 0.541088f, 0.0f);
-
-	UPROPERTY(EditAnywhere, Category = "Shared", meta = (InlineEditConditionToggle))
-	bool bUseAxisColorOverrideZ = true;
-
-	UPROPERTY(EditAnywhere, Category = "Shared", meta = (DisplayName = "Axis Color (Z)", EditCondition = "bUseAxisColorOverrideZ", HideAlphaChannel))
-	FLinearColor AxisColorOverrideZ = FLinearColor(0.029529f, 0.243529f, 1.0f);
 
 	/** Whether to show shading on the gizmo, or unlit (if false). */
 	UPROPERTY(EditAnywhere, Category = "Shared")

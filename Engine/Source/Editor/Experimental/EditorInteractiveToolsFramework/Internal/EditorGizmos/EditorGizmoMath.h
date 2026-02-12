@@ -91,6 +91,18 @@ namespace UE::Editor::GizmoMath
 
 	/** Return a Vector to be used as a multiplier for per-axis values. */
 	UE_API FVector GetAxisMultiplier(const EAxisList::Type InAxisList, const FVector& InScreenSpaceMultiplier = FVector(0.0f, 1.0f, 1.0f));
+
+	/** 
+	 * Return a Vector representing the positive sign for each axis, depending on the provided coordinate system. 
+	 * @example EAxisList::LeftUpForward will return FVector(1, -1, 1)
+	 */
+	UE_API FVector GetAxisCoordinateSystemMultiplier(const EAxisList::Type InAxisCoordinateSystem);
+
+	/** 
+	 * Return a Vector representing the positive sign for each axis, depending on the current coordinate system. 
+	 * @example EAxisList::LeftUpForward will return FVector(1, -1, 1)
+	 */
+	UE_API FVector GetAxisCoordinateSystemMultiplier();
 }
 
 #undef UE_API

@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorGizmos/EditorTRSGizmo.h"
 
@@ -132,6 +132,9 @@ namespace UE::Editor::InteractiveToolsFramework
 			// @see: FComponentElementLevelEditorViewportInteractionCustomization::ValidateScale
 			bool GetEffectiveSignForAxisList(const EAxisList::Type InAxisList, const FVector& InVector, int8& OutUniformSign)
 			{
+				// For LUF, Y = -1 is positive ("left")
+				const FVector SignedVector = GizmoMath::GetAxisCoordinateSystemMultiplier();
+
 				bool bEnabledAxes[3];
 				GizmoMath::GetBoolsFromAxisList(InAxisList, bEnabledAxes);
 
@@ -144,7 +147,7 @@ namespace UE::Editor::InteractiveToolsFramework
 					if (bEnabledAxes[AxisIndex])
 					{
 						bool bIsZero = FMath::IsNearlyZero(InVector[AxisIndex]);
-						bool bIsPositive = bIsZero ? true : InVector[AxisIndex] > 0.0f;
+						bool bIsPositive = bIsZero ? true : InVector[AxisIndex] * SignedVector[AxisIndex] > 0.0f;
 						if (NumEnabledAxis == 0) // Check first
 						{
 							bFirstSignIsPositive = bIsPositive;
@@ -206,40 +209,13 @@ namespace UE::Editor::InteractiveToolsFramework
 			// Wraps AxisDisplayInfo::GetAxisColor to adjust according to Style settings
 			FLinearColor GetAxisColor(const EAxisList::Type InAxis, const FTransformGizmoStyle& InStyle)
 			{
-				EAxisList::Type SingleAxis = InAxis;;
-
-				// If this axis is a combination for Planar, reduce to a single axis
-				if (InAxis == EAxisList::YZ)
+				EAxisList::Type SingleAxis = InAxis;
+				if (Internal::IsAxisPlanar(InAxis))
 				{
-					SingleAxis = EAxisList::X;
-				}
-				else if (InAxis == EAxisList::XZ)
-				{
-					SingleAxis = EAxisList::Y;
-				}
-				else if (InAxis == EAxisList::XY)
-				{
-					SingleAxis = EAxisList::Z;
+					SingleAxis = Internal::GetPlaneNormalAxis(InAxis);
 				}
 
-				FLinearColor Result = AxisDisplayInfo::GetAxisColor(SingleAxis);
-				if (InStyle.bUseAxisColorOverrideX
-					&& (SingleAxis == EAxisList::X || SingleAxis == EAxisList::Forward))
-				{
-					return InStyle.AxisColorOverrideX;
-				}
-				else if (InStyle.bUseAxisColorOverrideY
-					&& (SingleAxis == EAxisList::Y || SingleAxis == EAxisList::Left))
-				{
-					return InStyle.AxisColorOverrideY;
-				}
-				else if (InStyle.bUseAxisColorOverrideZ
-					&& (SingleAxis == EAxisList::Z || SingleAxis == EAxisList::Up))
-				{
-					return InStyle.AxisColorOverrideZ;
-				}
-
-				return Result;
+				return AxisDisplayInfo::GetAxisColor(SingleAxis);
 			}
 
 			// @todo: move to GizmoViewContext
@@ -842,24 +818,6 @@ namespace UE::Editor::InteractiveToolsFramework
 	private:
 		TMap<FName, TSharedPtr<FTimer>> Timers;
 	};
-}
-
-FTransformGizmoStyle::FTransformGizmoStyle()
-{
-	if (!bUseAxisColorOverrideX)
-	{
-		AxisColorOverrideX = AxisDisplayInfo::GetAxisColor(EAxisList::X);
-	}
-
-	if (!bUseAxisColorOverrideY)
-	{
-		AxisColorOverrideY = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
-	}
-
-	if (!bUseAxisColorOverrideZ)
-	{
-		AxisColorOverrideZ = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
-	}
 }
 
 void FTransformGizmoStyle::MakeValid()
@@ -4146,10 +4104,11 @@ bool UEditorTRSGizmo::GetRotateAxisVectorForPart(const ETransformGizmoPartIdenti
 		OutAxisVector = GizmoViewContext->GetViewDirection();
 		return false;
 	}
+	
+	const EAxis::Type PartAxis = GetAxisForPart(InPartId);
+	OutAxisVector = UE::Editor::InteractiveToolsFramework::Internal::GetAxisVector(PartAxis);
 
-	static const TArray<FVector> RotateAxis({ FVector::XAxisVector, FVector::YAxisVector, FVector::ZAxisVector });
-	OutAxisVector = GetWorldAxis(RotateAxis[RotateID]);
-	return true;
+	return PartAxis != EAxis::None;
 }
 
 int32 UEditorTRSGizmo::GetRotateAxisIndexForPart(const ETransformGizmoPartIdentifier InPartId)
@@ -5770,22 +5729,29 @@ void UEditorTRSGizmo::OnClickPressScale(const FInputDeviceRay& PressPos)
 	}
 	else
 	{
+		using namespace UE::Editor::InteractiveToolsFramework::Internal;
 		if (GetInteractionAxisList() & EAxisList::X)
 		{
-			ScreenAxisDirection += GetScreenProjectedAxis(GizmoViewContext, FVector::XAxisVector, CurrentTransform);
-			AxisDirection += GetWorldAxis(FVector::XAxisVector);
+			const FVector LocalAxisDirection = GetAxisVector(EAxis::X);
+
+			ScreenAxisDirection += GetScreenProjectedAxis(GizmoViewContext, LocalAxisDirection, CurrentTransform);
+			AxisDirection += GetWorldAxis(LocalAxisDirection);
 		}
 
 		if (GetInteractionAxisList() & EAxisList::Y)
 		{
-			ScreenAxisDirection += GetScreenProjectedAxis(GizmoViewContext, FVector::YAxisVector, CurrentTransform);
-			AxisDirection += GetWorldAxis(FVector::YAxisVector);
+			const FVector LocalAxisDirection = GetAxisVector(EAxis::Y);
+
+			ScreenAxisDirection += GetScreenProjectedAxis(GizmoViewContext, LocalAxisDirection, CurrentTransform);
+			AxisDirection += GetWorldAxis(LocalAxisDirection);
 		}
 
 		if (GetInteractionAxisList() & EAxisList::Z)
 		{
-			ScreenAxisDirection += GetScreenProjectedAxis(GizmoViewContext, FVector::ZAxisVector, CurrentTransform);
-			AxisDirection += GetWorldAxis(FVector::ZAxisVector);
+			const FVector LocalAxisDirection = GetAxisVector(EAxis::Z);
+
+			ScreenAxisDirection += GetScreenProjectedAxis(GizmoViewContext, LocalAxisDirection, CurrentTransform);
+			AxisDirection += GetWorldAxis(LocalAxisDirection);
 		}
 	}
 
@@ -6521,14 +6487,18 @@ void UEditorTRSGizmo::OnClickDragGimbalRotateAxis(const FInputDeviceRay& InDragP
 		[this](const double& InDeltaAngle, const double& InAngleSign)
 		{
 			const double DeltaAngle = FMath::RadiansToDegrees(InDeltaAngle) * InAngleSign;
-			const FVector DeltaRot(
-				GetInteractionAxisList() == EAxisList::X ? DeltaAngle : 0.0,
-				GetInteractionAxisList() == EAxisList::Y ? DeltaAngle : 0.0,
-				GetInteractionAxisList() == EAxisList::Z ? DeltaAngle : 0.0);
+
+			const EAxisList::Type InteractedAxisList = GetInteractionAxisList();
+
+			// @todo: we can clean this and it's friends up a bit
+			const FVector DeltaRot = FVector(
+				InteractedAxisList == EAxisList::X || InteractedAxisList == EAxisList::Forward ? DeltaAngle : 0.0,
+				InteractedAxisList == EAxisList::Y || InteractedAxisList == EAxisList::Left ? DeltaAngle : 0.0,
+				InteractedAxisList == EAxisList::Z || InteractedAxisList == EAxisList::Up ? DeltaAngle : 0.0);
 
 			// @note: Using UE handyness false here because we've already accounted for it with ClockwiseCorrectionSignForAxis
 			constexpr bool bUseUEHandyness = false;
-			const FQuat Delta = AnimationCore::QuatFromEuler(DeltaRot, GetRotationContext().RotationOrder, bUseUEHandyness);
+			const FQuat Delta = AnimationCore::QuatFromEuler(DeltaRot * UE::Editor::GizmoMath::GetAxisCoordinateSystemMultiplier(), GetRotationContext().RotationOrder, bUseUEHandyness);
 
 			return Delta;
 		});
@@ -6554,21 +6524,28 @@ FQuat UEditorTRSGizmo::ComputeGimbalRotateDelta2(const FVector2D& InStartPos, co
 	const FVector2D DragDirToRemove = NormalProjectionToRemove * FVector2D::DotProduct(DragDir, NormalProjectionToRemove);
 	DragDir -= DragDirToRemove;
 
+	const EAxisList::Type InteractedAxisList = GetInteractionAxisList();
+
 	const double Delta = FVector2D::DotProduct(InteractionScreenAxisDirection, DragDir) * Interaction.RotateInteraction.PullMultiplier * InAngleSign;
-	const FVector DeltaRot(
-			GetInteractionAxisList() == EAxisList::X ? Delta : 0.0,
-			GetInteractionAxisList() == EAxisList::Y ? Delta : 0.0,
-			GetInteractionAxisList() == EAxisList::Z ? Delta : 0.0);
+	const FVector DeltaRot = FVector(
+			InteractedAxisList == EAxisList::X || InteractedAxisList == EAxisList::Forward ? Delta : 0.0,
+			InteractedAxisList == EAxisList::Y || InteractedAxisList == EAxisList::Left ? Delta : 0.0,
+			InteractedAxisList == EAxisList::Z || InteractedAxisList == EAxisList::Up ? Delta : 0.0);
 
 	// @note: Using UE handyness flips the X and Y axis, but we do the opposite with ClockwiseCorrectionSignForAxis before it's applied here.
 	// Instead, we don't use UE handyness - we invert the entire input rotation
 	constexpr bool bUseUEHandyness = false;
-	return AnimationCore::QuatFromEuler(DeltaRot * -1, GetRotationContext().RotationOrder, bUseUEHandyness);
+	return AnimationCore::QuatFromEuler(DeltaRot * UE::Editor::GizmoMath::GetAxisCoordinateSystemMultiplier() * -1, GetRotationContext().RotationOrder, bUseUEHandyness);
 }
 
 FVector UEditorTRSGizmo::GetGimbalRotationAxis(const int32 InAxis) const
 {
 	FVector Result = UTransformGizmo::GetGimbalRotationAxis(InAxis);
+
+	if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward && InAxis == 1) // Y is inverted
+	{
+		Result *= -1.0f;
+	}
 
 	// @todo: correct in GizmoRotationUtil!!
 	if (InAxis == 2) // Z
