@@ -78,13 +78,8 @@ private:
 
 	void DoCreateBuffers(const FContext& Context);
 
-	void DoCancelMeshUpdate(const FContext& Context);
-
 	/** Creates a MeshUpdate task to generate the meshes for the LODs to stream in. */
 	void RequestMeshUpdate(const FContext& Context);
-
-	/** Cancels the MeshUpdate task. */
-	void CancelMeshUpdate(const FContext& Context);
 
 	/** Converts from UE::Mutable::Private::FMesh to FSkeletalMeshLODRenderData. */
 	void ConvertMesh(const FContext& Context, bool& bOutMarkRenderStateDirty);
