@@ -11,7 +11,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 #if !defined(UE_CALLSTACK_TRACE_ENABLED)
 	#if UE_TRACE_ENABLED && !UE_BUILD_SHIPPING
-		#if PLATFORM_WINDOWS && !PLATFORM_CPU_ARM_FAMILY
+		#if PLATFORM_WINDOWS
 			#define UE_CALLSTACK_TRACE_ENABLED 1
 		#endif
 	#endif
