@@ -69,6 +69,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Overrides", meta = (FixedLayout, ShowOnlyInnerProperties))
 	FInstancedPropertyBag InstanceParameters;
+
+	UPROPERTY()
+	FInstancedPropertyBag DefaultValues;
 };
 
 /**

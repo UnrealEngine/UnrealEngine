@@ -113,10 +113,18 @@ void UMetaHumanCharacterEditorCostumeTool::UpdateCostumeItems()
 		UMetaHumanCharacterEditorCostumeItem* NewItem = NewObject<UMetaHumanCharacterEditorCostumeItem>();
 		if (NewItem)
 		{
+			const FMetaHumanPaletteItemPath ItemPath = SlotSelection.Selection.GetSelectedItemPath();
+
 			NewItem->SlotName = SlotSelection.Selection.SlotName;
-			NewItem->ItemPath = SlotSelection.Selection.GetSelectedItemPath();
+			NewItem->ItemPath = ItemPath;
 			NewItem->WardrobeItem = Item.WardrobeItem;
-			NewItem->InstanceParameters = MetaHumanInstance->GetCurrentInstanceParametersForItem(SlotSelection.Selection.GetSelectedItemPath());
+			NewItem->InstanceParameters = MetaHumanInstance->GetCurrentInstanceParametersForItem(ItemPath);
+
+			if (const FInstancedPropertyBag* AssemblyParameters = MetaHumanInstance->GetAssemblyInstanceParameters().Find(ItemPath))
+			{
+				NewItem->DefaultValues = *AssemblyParameters;
+			}
+
 			CostumeItems.Add(NewItem);
 		}
 	}

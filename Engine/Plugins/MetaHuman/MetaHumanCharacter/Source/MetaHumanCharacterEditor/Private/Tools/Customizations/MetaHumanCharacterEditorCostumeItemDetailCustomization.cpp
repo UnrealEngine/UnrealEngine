@@ -17,6 +17,95 @@ namespace UE::MetaHuman::Private
 	static const FName ColorPickerPropertyTag = TEXT("ColorPickerID");
 	static const FName ColorPickerChannelTag = TEXT("ColorPickerChannel");
 	static const FName ColorPickerTextureTag = TEXT("ColorPickerTexture");
+
+	static bool GetSourceAndTargetProperties(
+		TSharedPtr<IPropertyHandle> InTargetPropertyHandle,
+		const FInstancedPropertyBag& InDefaultValues,
+		const FProperty*& OutTargetProperty,
+		const FProperty*& OutSourceProperty)
+	{
+		if (!InTargetPropertyHandle.IsValid())
+		{
+			return false;
+		}
+
+		// Extract from optional, if needed
+		if (!InTargetPropertyHandle->AsOptional().IsValid())
+		{
+			TSharedPtr<IPropertyHandle> ParentHandle = InTargetPropertyHandle->GetParentHandle();
+
+			if (ParentHandle.IsValid() && ParentHandle->AsOptional().IsValid())
+			{
+				InTargetPropertyHandle = ParentHandle;
+			}
+		}
+
+		OutTargetProperty = InTargetPropertyHandle->GetProperty();
+
+		if (!OutTargetProperty)
+		{
+			return false;
+		}
+
+		const FPropertyBagPropertyDesc* BagDesc = InDefaultValues.FindPropertyDescByName(InTargetPropertyHandle->GetProperty()->GetFName());
+
+		if (!BagDesc)
+		{
+			return false;
+		}
+
+		OutSourceProperty = BagDesc->CachedProperty;
+
+		return OutSourceProperty->SameType(OutTargetProperty);
+	}
+
+	static void ResetPropertyToDefault(TSharedPtr<IPropertyHandle> InTargetPropertyHandle, TWeakObjectPtr<UMetaHumanCharacterEditorCostumeItem> InItem)
+	{
+		const FProperty* TargetProperty = nullptr;
+		const FProperty* SourceProperty = nullptr;
+
+		if (UMetaHumanCharacterEditorCostumeItem* ItemPtr = InItem.Get())
+		{
+			const FInstancedPropertyBag& DefaultValues = ItemPtr->DefaultValues;
+
+			if (GetSourceAndTargetProperties(InTargetPropertyHandle, DefaultValues, TargetProperty, SourceProperty))
+			{
+				const FConstStructView BagView = DefaultValues.GetValue();
+				const void* SourcePtr = SourceProperty->ContainerPtrToValuePtr<void>(BagView.GetMemory());
+
+				FString ExportedValue;
+				SourceProperty->ExportTextItem_Direct(ExportedValue, SourcePtr, nullptr, nullptr, PPF_None);
+				InTargetPropertyHandle->SetValueFromFormattedString(ExportedValue);
+			}
+		}
+	}
+
+	static bool CanResetPropertyToDefault(TSharedPtr<IPropertyHandle> InTargetPropertyHandle, TWeakObjectPtr<UMetaHumanCharacterEditorCostumeItem> InItem)
+	{
+		const FProperty* TargetProperty = nullptr;
+		const FProperty* SourceProperty = nullptr;
+
+		if (UMetaHumanCharacterEditorCostumeItem* ItemPtr = InItem.Get())
+		{
+			const FInstancedPropertyBag& DefaultValues = ItemPtr->DefaultValues;
+
+			if (GetSourceAndTargetProperties(InTargetPropertyHandle, DefaultValues, TargetProperty, SourceProperty))
+			{
+				const FConstStructView BagView = DefaultValues.GetValue();
+				const void* SourcePtr = SourceProperty->ContainerPtrToValuePtr<void>(BagView.GetMemory());
+
+				FString DefaultValue;
+				SourceProperty->ExportTextItem_Direct(DefaultValue, SourcePtr, nullptr, nullptr, PPF_None);
+
+				FString CurrentValue;
+				InTargetPropertyHandle->GetValueAsFormattedString(CurrentValue);
+
+				return DefaultValue != CurrentValue;
+			}
+		}
+
+		return false;
+	}
 }
 
 void FCostumeParametersOverridesDetails::OnChildRowAdded(IDetailPropertyRow& ChildRow)
@@ -42,6 +131,20 @@ void FCostumeParametersOverridesDetails::OnChildRowAdded(IDetailPropertyRow& Chi
 	}
 
 	HandleUVColorPickerProperties(PropertyHandle.ToSharedRef(), ChildRow);
+
+	// Only create the override once, otherwise we get the error when the widget is built.
+	// 
+	// There is no direct check on the property handle to verify if the override is already set,
+	// so here we rely on HandleUVColorPickerProperties that it will reset U/V property handles.
+	if (!UPropertyHandle.IsValid() && !VPropertyHandle.IsValid())
+	{
+		ChildRow.OverrideResetToDefault(
+			FResetToDefaultOverride::Create(
+				TAttribute<bool>::CreateStatic(&UE::MetaHuman::Private::CanResetPropertyToDefault, PropertyHandle, Item),
+				FSimpleDelegate::CreateStatic(&UE::MetaHuman::Private::ResetPropertyToDefault, PropertyHandle, Item)
+			)
+		);
+	}
 }
 
 TSharedRef<SWidget> FCostumeParametersOverridesDetails::MakeHighlightsVariationWidget(const TSharedRef<IPropertyHandle> PropertyHandle) const
@@ -158,7 +261,23 @@ void FCostumeParametersOverridesDetails::TryMakeUVColorPicker(TNotNull<UTexture2
 			.ColorPickerTexture(ColorPickerTexture)
 			.UV(this, &FCostumeParametersOverridesDetails::GetPropertyUV, UVPropertyName, PropertyBagContainerAddress)
 			.OnUVChanged(this, &FCostumeParametersOverridesDetails::OnPropertyUVChanged, UVPropertyName, const_cast<void*>(PropertyBagContainerAddress))
-		];
+		]
+		// We only need to override this for UPropertyRow, as the other one is hidden
+		.OverrideResetToDefault(
+			FResetToDefaultOverride::Create(
+				// Checks is reset available
+				TAttribute<bool>::CreateSPLambda(this, [UHandle = UPropertyHandle, VHandle = VPropertyHandle, this]()
+					{
+						return
+							UE::MetaHuman::Private::CanResetPropertyToDefault(UHandle, Item) ||
+							UE::MetaHuman::Private::CanResetPropertyToDefault(VHandle, Item);
+					}),
+				// Performs reset logic
+				FSimpleDelegate::CreateSPLambda(this, [UHandle = UPropertyHandle, VHandle = VPropertyHandle, this]()
+					{
+						UE::MetaHuman::Private::ResetPropertyToDefault(UHandle, Item);
+						UE::MetaHuman::Private::ResetPropertyToDefault(VHandle, Item);
+					})));
 
 	VPropertyHandle->MarkHiddenByCustomization();
 	VPropertyRow->Visibility(EVisibility::Collapsed);
