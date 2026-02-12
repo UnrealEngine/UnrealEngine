@@ -46,7 +46,7 @@ void SMediaPlayerEditorViewport::Construct(const FArguments& InArgs, UMediaPlaye
 		+ SOverlay::Slot()
 			[
 				SNew(SBorder)
-				.BorderImage(FCoreStyle::Get().GetBrush("ColorPicker.AlphaBackground"))
+				.BorderImage(this, &SMediaPlayerEditorViewport::GetMediaBorderImage)
 				.Padding(0.0f)
 				[
 					// movie viewport
@@ -345,6 +345,24 @@ FText SMediaPlayerEditorViewport::HandleNotificationText() const
 	}
 
 	return FText::GetEmpty();
+}
+
+const FSlateBrush* SMediaPlayerEditorViewport::GetMediaBorderImage() const
+{
+	if (const UMediaPlayerEditorSettings* Settings = GetDefault<UMediaPlayerEditorSettings>())
+	{
+		switch (Settings->MediaBackground)
+		{
+			case EMediaPlayerEditorBackground::Checkered:
+				return FCoreStyle::Get().GetBrush("ColorPicker.AlphaBackground");
+
+			default:
+				// Fall back to default black background
+				break;
+		}
+	}
+
+	return FCoreStyle::Get().GetBrush("BlackBrush");
 }
 
 

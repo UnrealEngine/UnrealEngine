@@ -120,6 +120,9 @@ private:
 	/** Callback for getting the tool tip of the timer text block. */
 	UE_API FText HandleTimerTextBlockToolTipText() const;
 
+	/** Callback for creating the Background sub-menu. */
+	UE_API void HandleBackgroundMenuNewMenu(FMenuBuilder& MenuBuilder);
+
 	/** Callback for creating a track sub-menu. */
 	UE_API void HandleTrackMenuNewMenu(FMenuBuilder& MenuBuilder, EMediaPlayerTrack TrackType);
 

@@ -225,6 +225,14 @@ void SMediaPlayerEditorViewer::Construct(const FArguments& InArgs, UMediaPlayer&
 				FSlateIcon()
 			);
 
+			SettingsMenuBuilder.AddSubMenu(
+				LOCTEXT("BackgroundMenuLabel", "Background"),
+				LOCTEXT("BackgroundMenuTooltip", "Change the background behind the media"),
+				FNewMenuDelegate::CreateRaw(this, &SMediaPlayerEditorViewer::HandleBackgroundMenuNewMenu),
+				false,
+				FSlateIcon()
+			);
+
 			SettingsMenuBuilder.AddMenuEntry(
 				LOCTEXT("ShowTextOverlaysMenuLabel", "Show Text Overlays"),
 				LOCTEXT("ShowTextOverlaysMenuTooltip", "Show caption and subtitle text overlays"),
@@ -945,6 +953,55 @@ FText SMediaPlayerEditorViewer::HandleTimerTextBlockToolTipText() const
 	}
 
 	return FText::Format(LOCTEXT("TimeRemainingTooltipFormat", "{0} remaining"), FText::AsTimespan(Remaining));
+}
+
+void SMediaPlayerEditorViewer::HandleBackgroundMenuNewMenu(FMenuBuilder& MenuBuilder)
+{
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("BackgroundBlack", "Black"),
+		LOCTEXT("BackgroundBlackTooltip", "Use a black media background"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda(
+				[] 
+				{
+					UMediaPlayerEditorSettings* Settings = GetMutableDefault<UMediaPlayerEditorSettings>();
+					Settings->MediaBackground = EMediaPlayerEditorBackground::Black;
+					Settings->SaveConfig();
+				}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda(
+				[] 
+				{ 
+					return GetDefault<UMediaPlayerEditorSettings>()->MediaBackground == EMediaPlayerEditorBackground::Black;
+				})
+		),
+		NAME_None,
+		EUserInterfaceActionType::RadioButton
+	);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("BackgroundCheckered", "Checkered"),
+		LOCTEXT("BackgroundCheckeredTooltip", "Use a checkered media background"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda(
+				[] 
+				{
+					UMediaPlayerEditorSettings* Settings = GetMutableDefault<UMediaPlayerEditorSettings>();
+					Settings->MediaBackground = EMediaPlayerEditorBackground::Checkered;
+					Settings->SaveConfig();
+				}),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda(
+				[] 
+				{ 
+					return GetDefault<UMediaPlayerEditorSettings>()->MediaBackground == EMediaPlayerEditorBackground::Checkered;
+				})
+		),
+		NAME_None,
+		EUserInterfaceActionType::RadioButton
+	);
 }
 
 

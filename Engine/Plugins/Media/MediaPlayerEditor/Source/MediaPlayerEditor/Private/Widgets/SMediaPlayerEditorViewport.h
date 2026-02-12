@@ -9,7 +9,7 @@
 class UMediaPlayer;
 class UMediaSoundComponent;
 class UMediaTexture;
-
+struct FSlateBrush;
 
 class SMediaPlayerEditorViewport
 	: public SCompoundWidget
@@ -67,6 +67,9 @@ private:
 
 	/** Callback for getting the text of the notification overlay. */
 	FText HandleNotificationText() const;
+
+	/** Returns the image used for the background of the media. */
+	const FSlateBrush* GetMediaBorderImage() const;
 
 private:
 
