@@ -13,6 +13,7 @@
 #include "HAL/Thread.h"
 #include "HAL/ThreadSafeBool.h"
 #include "InterchangeAssetImportData.h"
+#include "InterchangeAnalyticsHandlerBase.h"
 #include "InterchangeEditorUtilitiesBase.h"
 #include "InterchangeFactoryBase.h"
 #include "InterchangePipelineConfigurationBase.h"
@@ -33,6 +34,8 @@
 
 #include "InterchangeManager.generated.h"
 
+#define UE_API INTERCHANGEENGINE_API
+
 class FAsyncTaskNotification;
 class UInterchangeBlueprintPipelineBase;
 class UInterchangeFactoryBaseNode;
@@ -41,11 +44,6 @@ class UInterchangePythonPipelineBase;
 class ULevel;
 
 struct FAnalyticsEventAttribute;
-
-namespace UE::Interchange
-{
-	struct FAnalyticsHelper;
-}
 
 /** Some utility delegates for automating Interchange. */
 DECLARE_DYNAMIC_DELEGATE_OneParam(FOnObjectImportDoneDynamic, UObject*, Object);
@@ -79,8 +77,8 @@ namespace UE
 		class FScopedInterchangeImportEnableState
 		{
 		public:
-			INTERCHANGEENGINE_API explicit FScopedInterchangeImportEnableState(const bool bScopeValue);
-			INTERCHANGEENGINE_API ~FScopedInterchangeImportEnableState();
+			UE_API explicit FScopedInterchangeImportEnableState(const bool bScopeValue);
+			UE_API ~FScopedInterchangeImportEnableState();
 		private:
 			bool bOriginalInterchangeImportEnableState;
 		};
@@ -88,9 +86,9 @@ namespace UE
 		class FScopedSourceData
 		{
 		public:
-			INTERCHANGEENGINE_API explicit FScopedSourceData(const FString& Filename);
-			INTERCHANGEENGINE_API ~FScopedSourceData();
-			INTERCHANGEENGINE_API UInterchangeSourceData* GetSourceData() const;
+			UE_API explicit FScopedSourceData(const FString& Filename);
+			UE_API ~FScopedSourceData();
+			UE_API UInterchangeSourceData* GetSourceData() const;
 		private:
 			TStrongObjectPtr<UInterchangeSourceData> SourceDataPtr = nullptr;
 		};
@@ -98,9 +96,9 @@ namespace UE
 		class FScopedTranslator
 		{
 		public:
-			INTERCHANGEENGINE_API explicit FScopedTranslator(const UInterchangeSourceData* SourceData);
-			INTERCHANGEENGINE_API ~FScopedTranslator();
-			INTERCHANGEENGINE_API UInterchangeTranslatorBase* GetTranslator();
+			UE_API explicit FScopedTranslator(const UInterchangeSourceData* SourceData);
+			UE_API ~FScopedTranslator();
+			UE_API UInterchangeTranslatorBase* GetTranslator();
 
 		private:
 			TStrongObjectPtr<UInterchangeTranslatorBase> ScopedTranslatorPtr = nullptr;
@@ -109,9 +107,9 @@ namespace UE
 		class FScopedBaseNodeContainer
 		{
 		public:
-			INTERCHANGEENGINE_API FScopedBaseNodeContainer();
-			INTERCHANGEENGINE_API ~FScopedBaseNodeContainer();
-			INTERCHANGEENGINE_API UInterchangeBaseNodeContainer* GetBaseNodeContainer();
+			UE_API FScopedBaseNodeContainer();
+			UE_API ~FScopedBaseNodeContainer();
+			UE_API UInterchangeBaseNodeContainer* GetBaseNodeContainer();
 
 		private:
 			TStrongObjectPtr<UInterchangeBaseNodeContainer> ScopedBaseNodeContainerPtr = nullptr;
@@ -151,7 +149,7 @@ namespace UE
 		class FImportResult : protected FGCObject
 		{
 		public:
-			INTERCHANGEENGINE_API FImportResult();
+			UE_API FImportResult();
 
 			FImportResult(FImportResult&&) = delete;
 			FImportResult& operator=(FImportResult&&) = delete;
@@ -169,33 +167,33 @@ namespace UE
 				Done
 			};
 
-			INTERCHANGEENGINE_API EStatus GetStatus() const;
+			UE_API EStatus GetStatus() const;
 
-			INTERCHANGEENGINE_API bool IsValid() const;
+			UE_API bool IsValid() const;
 
-			INTERCHANGEENGINE_API void SetInProgress();
-			INTERCHANGEENGINE_API void SetDone();
-			INTERCHANGEENGINE_API void WaitUntilDone(bool bSynchronous = false);
+			UE_API void SetInProgress();
+			UE_API void SetDone();
+			UE_API void WaitUntilDone(bool bSynchronous = false);
 
 			// Assets are only made available once they have been completely imported (passed through the entire import pipeline).
 			// While the status isn't EStatus::Done, the list can grow between subsequent calls.
 			// FAssetImportResult holds a reference to the assets so that they aren't garbage collected.
-			INTERCHANGEENGINE_API const TArray< UObject* >& GetImportedObjects() const;
+			UE_API const TArray< UObject* >& GetImportedObjects() const;
 
 			// Helper to get the first asset of a certain class. Use when expecting a single asset of that class to be imported, because the order isn't deterministic.
-			INTERCHANGEENGINE_API UObject* GetFirstAssetOfClass(UClass* InClass) const;
+			UE_API UObject* GetFirstAssetOfClass(UClass* InClass) const;
 
 			// Return the results of this asset import operation.
 			UInterchangeResultsContainer* GetResults() const { return Results; }
 
 			// Adds an asset to the list of imported assets.
-			INTERCHANGEENGINE_API void AddImportedObject(UObject* ImportedObject);
+			UE_API void AddImportedObject(UObject* ImportedObject);
 
 			// Callback when the status switches to done.
-			INTERCHANGEENGINE_API void OnDone(TFunction< void(FImportResult&) > Callback);
+			UE_API void OnDone(TFunction< void(FImportResult&) > Callback);
 
 			//Set the async helper that own this import result
-			INTERCHANGEENGINE_API void SetAsyncHelper(TWeakPtr<class FImportAsyncHelper> InAsyncHelper);
+			UE_API void SetAsyncHelper(TWeakPtr<class FImportAsyncHelper> InAsyncHelper);
 
 			// Internal delegates. To set these, use the FImportAssetParameters when calling the Interchange import functions.
 			FOnObjectImportDoneDynamic OnObjectDone;
@@ -206,7 +204,7 @@ namespace UE
 
 		protected:
 			/* FGCObject interface */
-			INTERCHANGEENGINE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+			UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 			virtual FString GetReferencerName() const override
 			{
 				return TEXT("UE::Interchange::FImportResult");
@@ -232,7 +230,10 @@ namespace UE
 		class FImportAsyncHelper : protected FGCObject
 		{
 		public:
-			FImportAsyncHelper(const FGuid& AnalyticsID);
+			static FInterchangeImportResultAnalyticsInfo CreateImportResultAnalyticsInfo(FImportAsyncHelper& AsyncHelper);
+
+		public:
+			FImportAsyncHelper();
 
 			~FImportAsyncHelper();
 
@@ -311,7 +312,7 @@ namespace UE
 				mutable bool bPostEditChangeCalled = false; //This field is set by the PreCompletionTask and need to be mutable
 			};
 
-			INTERCHANGEENGINE_API FImportedObjectInfo& AddDefaultImportedAssetGetRef(int32 SourceIndex);
+			UE_API FImportedObjectInfo& AddDefaultImportedAssetGetRef(int32 SourceIndex);
 			const FImportedObjectInfo* FindImportedAssets(int32 SourceIndex, TFunction< bool(const FImportedObjectInfo& ImportedObjects) > Predicate) const;
 			void IterateImportedAssets(int32 SourceIndex, TFunction< void(const TArray<FImportedObjectInfo>& ImportedObjects) > Callback) const;
 			void IterateImportedAssetsPerSourceIndex(TFunction< void(int32 SourceIndex, const TArray<FImportedObjectInfo>& ImportedObjects) > Callback) const;
@@ -334,7 +335,6 @@ namespace UE
 			//If we cancel the tasks, we set this Boolean to true.
 			std::atomic<bool> bCancel;
 
-			void SendAnalyticImportEndData();
 			void ReleaseTranslatorsSource();
 
 			/**
@@ -347,6 +347,10 @@ namespace UE
 			void CleanUp();
 
 			double TaskExecuteStarted;
+
+			// This class owns the Analytics Handler and manages its lifetime.
+			// Analytics Handler will be released at the end of import when the ImportAsyncHandler is deleted.
+			TStrongObjectPtr<UInterchangeAnalyticsHandlerBase> AnalyticsHandler;
 
 		private:
 			FCriticalSection ClassPermissionLock;
@@ -368,12 +372,10 @@ namespace UE
 
 			mutable FCriticalSection ImportedSceneObjectsPerSourceIndexLock;
 			TMap<int32, TArray<FImportedObjectInfo>> ImportedSceneObjectsPerSourceIndex;
-
-			FGuid AnalyticsID;
 		};
 
 		/* This function takes an asset that represents a pipeline and generates a UInterchangePipelineBase asset. */
-		INTERCHANGEENGINE_API UInterchangePipelineBase* GeneratePipelineInstance(const FSoftObjectPath& PipelineInstance);
+		UE_API UInterchangePipelineBase* GeneratePipelineInstance(const FSoftObjectPath& PipelineInstance);
 	} //ns Interchange
 } //ns UE
 
@@ -390,13 +392,13 @@ public:
 	TArray<FSoftObjectPath> OverridePipelines;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | PipelineStackOverride")
-	INTERCHANGEENGINE_API void AddPythonPipeline(UInterchangePythonPipelineBase* PipelineBase);
+	UE_API void AddPythonPipeline(UInterchangePythonPipelineBase* PipelineBase);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | PipelineStackOverride")
-	INTERCHANGEENGINE_API void AddBlueprintPipeline(UInterchangeBlueprintPipelineBase* PipelineBase);
+	UE_API void AddBlueprintPipeline(UInterchangeBlueprintPipelineBase* PipelineBase);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | PipelineStackOverride")
-	INTERCHANGEENGINE_API void AddPipeline(UInterchangePipelineBase* PipelineBase);
+	UE_API void AddPipeline(UInterchangePipelineBase* PipelineBase);
 };
 
 USTRUCT(BlueprintType)
@@ -487,15 +489,15 @@ public:
 	}
 
 	/** Return the Interchange Manager singleton. */
-	static INTERCHANGEENGINE_API UInterchangeManager& GetInterchangeManager();
+	static UE_API UInterchangeManager& GetInterchangeManager();
 
 	/** Return the CVar that enables or disables Interchange. */
-	static INTERCHANGEENGINE_API bool IsInterchangeImportEnabled();
+	static UE_API bool IsInterchangeImportEnabled();
 	/** Set the CVar that enables or disables Interchange. */
-	static INTERCHANGEENGINE_API void SetInterchangeImportEnabled(bool bEnabled);
+	static UE_API void SetInterchangeImportEnabled(bool bEnabled);
 
 	/** Checks if there are any imports in progress.*/
-	static INTERCHANGEENGINE_API bool IsImporting();
+	static UE_API bool IsImporting();
 
 	/** Delegate type that is fired when new assets have been imported. Note: InCreatedObject can be NULL if the import failed. Params: UFactory* InFactory, UObject* InCreatedObject. */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FInterchangeOnAssetPostImport, UObject*);
@@ -520,7 +522,7 @@ public:
 	// Called when before the application is exiting.
 	FSimpleMulticastDelegate OnPreDestroyInterchangeManager;
 
-	INTERCHANGEENGINE_API void SanitizeNameInline(FString& NameToSanitize, const ESanitizeNameTypeFlags NameType);
+	UE_API void SanitizeNameInline(FString& NameToSanitize, const ESanitizeNameTypeFlags NameType);
 	/**
 	 * All translators must be registered with the manager.
 	 * @Param Translator - The UClass of the translator you want to register.
@@ -529,7 +531,7 @@ public:
 	 * @Note If you register the same class multiple times, this returns true for every call.
 	 * @Note The order in which the translators are registered will be the same as the order used to select a translator to import a file.
 	 */
-	INTERCHANGEENGINE_API bool RegisterTranslator(const UClass* TranslatorClass);
+	UE_API bool RegisterTranslator(const UClass* TranslatorClass);
 
 	/**
 	 * All factories must be registered with the manager.
@@ -538,7 +540,7 @@ public:
 	 *
 	 * @Note If you register the same class multiple time, this returns true for every call.
 	 */
-	INTERCHANGEENGINE_API bool RegisterFactory(const UClass* Factory);
+	UE_API bool RegisterFactory(const UClass* Factory);
 
 	/**
 	 * All writers must be registered with the manager,
@@ -547,7 +549,7 @@ public:
 	 *
 	 * @Note If you register the same class multiple time, this returns true for every call.
 	 */
-	INTERCHANGEENGINE_API bool RegisterWriter(const UClass* Writer);
+	UE_API bool RegisterWriter(const UClass* Writer);
 
 	/**
 	 * All converters must be registered with the manager.
@@ -556,7 +558,7 @@ public:
 	 *
 	 * @Note If you register the same class multiple time, this returns true for every call.
 	 */
-	INTERCHANGEENGINE_API bool RegisterImportDataConverter(const UClass* Converter);
+	UE_API bool RegisterImportDataConverter(const UClass* Converter);
 
 	/**
 	 * Call all the registered converters to see if any converter can convert the data.
@@ -564,7 +566,7 @@ public:
 	 * @Param Extension - The file extension we want to import.
 	 * @return true if one of the converter has converted the data, or false otherwise.
 	 */
-	INTERCHANGEENGINE_API bool ConvertImportData(UObject* Asset, const FString& Extension) const;
+	UE_API bool ConvertImportData(UObject* Asset, const FString& Extension) const;
 
 	/**
 	 * Call all the registered converter, until one can convert the source import data to UInterchangeAssetImportData
@@ -572,7 +574,7 @@ public:
 	 * @Param ImportAssetParameters - The interchange import asset parameters.
 	 * @return true if one of the converter has convert the data. False otherwise.
 	 */
-	INTERCHANGEENGINE_API bool ConvertImportData(const UObject* SourceImportData, FImportAssetParameters& ImportAssetParameters) const;
+	UE_API bool ConvertImportData(const UObject* SourceImportData, FImportAssetParameters& ImportAssetParameters) const;
 
 	/**
 	 * Call all the registered converter, until one can convert the source data to the destination
@@ -581,26 +583,26 @@ public:
 	 * @Param DestinationClass - The class representing the DestinationImportData
 	 * @return true if one of the converter has convert the data. False otherwise.
 	 */
-	INTERCHANGEENGINE_API bool ConvertImportData(const UObject* SourceImportData, const UClass* DestinationClass, UObject** DestinationImportData) const;
+	UE_API bool ConvertImportData(const UObject* SourceImportData, const UClass* DestinationClass, UObject** DestinationImportData) const;
 
 	/**
 	 * Returns the list of supported formats for a given translator type.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API TArray<FString> GetSupportedFormats(const EInterchangeTranslatorType ForTranslatorType) const;
+	UE_API TArray<FString> GetSupportedFormats(const EInterchangeTranslatorType ForTranslatorType) const;
 
 	/**
 	 * Returns the list of formats supporting the specified translator asset type.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API TArray<FString> GetSupportedAssetTypeFormats(const EInterchangeTranslatorAssetType ForTranslatorAssetType, const EInterchangeTranslatorType ForTranslatorType = EInterchangeTranslatorType::Invalid, bool bStrictMatchTranslatorType = false) const;
+	UE_API TArray<FString> GetSupportedAssetTypeFormats(const EInterchangeTranslatorAssetType ForTranslatorAssetType, const EInterchangeTranslatorType ForTranslatorType = EInterchangeTranslatorType::Invalid, bool bStrictMatchTranslatorType = false) const;
 
 	/**
 	 * Returns the list of supported formats for a given Object.
 	 * 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API TArray<FString> GetSupportedFormatsForObject(const UObject* Object, int32 SourceFileIndex) const;
+	UE_API TArray<FString> GetSupportedFormatsForObject(const UObject* Object, int32 SourceFileIndex) const;
 
 	/**
 	 * Check whether there is a registered translator for this source data.
@@ -611,7 +613,7 @@ public:
 	 * @Note: Temporary until FBX level import is production ready
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API bool CanTranslateSourceData(const UInterchangeSourceData* SourceData, bool bSceneImportOnly = false) const;
+	UE_API bool CanTranslateSourceData(const UInterchangeSourceData* SourceData, bool bSceneImportOnly = false) const;
 
 	/**
 	 * Returns true if Interchange can create this type of asset and is able to translate its source files.
@@ -619,7 +621,7 @@ public:
 	 * @Param OutFilenames - An array that is filled with the object's source filenames if the operation is successful.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API bool CanReimport(const UObject* Object, TArray<FString>& OutFilenames) const;
+	UE_API bool CanReimport(const UObject* Object, TArray<FString>& OutFilenames) const;
 
 	/**
 	 * Call this to start a synchronous asset import process.
@@ -633,7 +635,7 @@ public:
 	 * @Note - In blueprint depending on the event you use to start the import its possible to have a deadlock, use the async function if its what you are experimenting
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API bool ImportAsset(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters, TArray<UObject*>& OutImportedObjects);
+	UE_API bool ImportAsset(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters, TArray<UObject*>& OutImportedObjects);
 
 	/**
 	 * Call this to start a synchronous asset import process.
@@ -645,7 +647,7 @@ public:
 	 * @return true if the import succeeds, or false otherwise.
 	 *
 	 */
-	INTERCHANGEENGINE_API bool ImportAsset(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters);
+	UE_API bool ImportAsset(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters);
 
 	/**
 	 * Call this to start a synchronous asset import process.
@@ -656,7 +658,7 @@ public:
 	 * @param ImportAssetParameters - All parameters that need to be passed to the import asset function.
 	 * @return return an import result which can be use to know when the asynchronous import is terminate.
 	 */
-	INTERCHANGEENGINE_API UE::Interchange::FAssetImportResultRef ImportAssetWithResult(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters);
+	UE_API UE::Interchange::FAssetImportResultRef ImportAssetWithResult(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters);
 
 	/**
 	 * Call this to start an asynchronous asset import process.
@@ -667,7 +669,7 @@ public:
 	 * @param ImportAssetParameters - All parameters that need to be passed to the import asset function.
 	 * @return return an import result which can be use to know when the asynchronous import is terminate.
 	 */
-	INTERCHANGEENGINE_API UE::Interchange::FAssetImportResultRef ImportAssetAsync(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters);
+	UE_API UE::Interchange::FAssetImportResultRef ImportAssetAsync(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters);
 	
 	/**
 	 * Call this from blueprint or python to start an asynchronous asset import process.
@@ -679,7 +681,7 @@ public:
 	 * @return true if the import was started, or false otherwise.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API bool ScriptedImportAssetAsync(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters);
+	UE_API bool ScriptedImportAssetAsync(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters);
 
 	/**
 	 * Call this to start a synchronous asset re-import process.
@@ -696,7 +698,7 @@ public:
 	 * @Note - In blueprint depending on the event you use to start the import its possible to have a deadlock, use the async function if its what you are experimenting
 	 */
  	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
- 	INTERCHANGEENGINE_API bool ReimportAsset(UObject* ObjectToReimport, const FImportAssetParameters& ImportAssetParameters, TArray<UObject*>& OutImportedObjects);
+ 	UE_API bool ReimportAsset(UObject* ObjectToReimport, const FImportAssetParameters& ImportAssetParameters, TArray<UObject*>& OutImportedObjects);
 
 	/**
 	 * Call this to start an asynchronous asset import process.
@@ -707,7 +709,7 @@ public:
 	 * @param ImportAssetParameters - All parameters that need to be passed to the import asset function.
 	 * @return return an import result which can be use to know when the asynchronous import is terminate.
 	 */
-	INTERCHANGEENGINE_API UE::Interchange::FAssetImportResultRef ReimportAssetAsync(UObject* ObjectToReimport, const FImportAssetParameters& ImportAssetParameters);
+	UE_API UE::Interchange::FAssetImportResultRef ReimportAssetAsync(UObject* ObjectToReimport, const FImportAssetParameters& ImportAssetParameters);
 
 	/**
 	 * Call this from blueprint or python to start an asynchronous asset import process.
@@ -724,7 +726,7 @@ public:
 	 * @Note - If you need an event for when the import is done use the ImportAssetParameters events.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API bool ScriptedReimportAssetAsync(UObject* ObjectToReimport, const FImportAssetParameters& ImportAssetParameters);
+	UE_API bool ScriptedReimportAssetAsync(UObject* ObjectToReimport, const FImportAssetParameters& ImportAssetParameters);
 
 	/**
 	 * Call this to start a synchronous scene import process.
@@ -738,7 +740,7 @@ public:
 	 * @Note - In blueprint depending on the event you use to start the import its possible to have a deadlock, use the async function if its what you are experimenting
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API bool ImportScene(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters);
+	UE_API bool ImportScene(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters);
 
 	/**
 	 * Call this to start a asynchronous scene import process.
@@ -750,7 +752,7 @@ public:
 	 * @return true if the import was started, or false otherwise.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API bool ScriptedImportSceneAsync(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters);
+	UE_API bool ScriptedImportSceneAsync(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters);
 
 	/**
 	 * Call this to start a asynchronous scene import process.
@@ -761,7 +763,7 @@ public:
 	 * @param ImportAssetParameters - All parameters that need to be passed to the import asset function.
 	 * @return return a pair of import result which can be use to know when the asynchronous import is terminate.
 	 */
-	INTERCHANGEENGINE_API TTuple<UE::Interchange::FAssetImportResultRef, UE::Interchange::FSceneImportResultRef>
+	UE_API TTuple<UE::Interchange::FAssetImportResultRef, UE::Interchange::FSceneImportResultRef>
 	ImportSceneAsync(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters);
 
 	/**
@@ -772,7 +774,7 @@ public:
 	 * @return true if the export succeeds, or false otherwise.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Export Manager")
-	INTERCHANGEENGINE_API bool ExportAsset(const UObject* Asset, bool bIsAutomated = false);
+	UE_API bool ExportAsset(const UObject* Asset, bool bIsAutomated = false);
 
 	/**
 	 * Call this to start a scene export process. The caller must specify a source data.
@@ -781,7 +783,7 @@ public:
 	 * @return true if the export succeeds, or false otherwise.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Export Manager")
-	INTERCHANGEENGINE_API bool ExportScene(const UObject* World, bool bIsAutomated = false);
+	UE_API bool ExportScene(const UObject* World, bool bIsAutomated = false);
 
 	/*
 	* Script helper to create a source data object that points to a file on disk.
@@ -789,7 +791,7 @@ public:
 	* @return: A new UInterchangeSourceData.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	static INTERCHANGEENGINE_API UInterchangeSourceData* CreateSourceData(const FString& InFileName);
+	static UE_API UInterchangeSourceData* CreateSourceData(const FString& InFileName);
 
 	/**
 	* Script helper to get a registered factory for a specified class.
@@ -797,22 +799,22 @@ public:
 	* @return: The registered factory class if found, or NULL if no registered factory was found.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API const UClass* GetRegisteredFactoryClass(const UClass* ClassToMake) const;
+	UE_API const UClass* GetRegisteredFactoryClass(const UClass* ClassToMake) const;
 
 	/**
-	 * Return a pointer to an FImportAsyncHelper. The pointer is deleted when ReleaseAsyncHelper is called.
+	 * Initializes an FImportAsyncHelper with correct task data and import asset parameters. The Async Helper is deleted when ReleaseAsyncHelper is called.
 	 * @param Data - The data to pass to the different import tasks.
 	 */
-	INTERCHANGEENGINE_API TSharedRef<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> CreateAsyncHelper(const UE::Interchange::FImportAsyncHelperData& Data, const FImportAssetParameters& ImportAssetParameters, const FGuid& InAnalyticsID);
+	UE_API void InitAsyncHelper(TSharedRef<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe>& AsyncHelper, const UE::Interchange::FImportAsyncHelperData& Data, const FImportAssetParameters& ImportAssetParameters);
 
 	/** Delete the specified AsyncHelper and remove it from the array that was holding it. */
-	INTERCHANGEENGINE_API void ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper);
+	UE_API void ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper);
 
 	/**
 	 * Return a pointer to an FImportAsyncHelper that is the specified UniqueId. Return an empty shared pointer if the unique id is not matching any async helper
 	 * The return asynchelper should be release before the end of the import process to make sure all resource are release when the import is completed.
 	 */
-	INTERCHANGEENGINE_API TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> GetAsyncHelper(int32 UniqueId);
+	UE_API TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> GetAsyncHelper(int32 UniqueId);
 
 	/*
 	 * Return the first translator that can translate the source data.
@@ -820,13 +822,13 @@ public:
 	 * @return return a matching translator, or nullptr if no translators exist for the source data.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API UInterchangeTranslatorBase* GetTranslatorForSourceData(const UInterchangeSourceData* SourceData) const;
+	UE_API UInterchangeTranslatorBase* GetTranslatorForSourceData(const UInterchangeSourceData* SourceData) const;
 
 	/**
 	 * Return true if Interchange is actively importing or exporting, or false otherwise.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API bool IsInterchangeActive();
+	UE_API bool IsInterchangeActive();
 
 	/**
 	 * Return false if Interchange is not actively importing or exporting.
@@ -834,20 +836,20 @@ public:
 	 * to be able to complete the operation they requested. (This is called by the exit editor operation.)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API bool WarnIfInterchangeIsActive();
+	UE_API bool WarnIfInterchangeIsActive();
 
 	/**
 	 * Returns the list of supported formats for a given translator type.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API UInterchangeAssetImportData* GetAssetImportData(UObject* Asset) const;
+	UE_API UInterchangeAssetImportData* GetAssetImportData(UObject* Asset) const;
 
 	/**
 	 * Check whether there is a translator registered that can translate the source data with the specified PayloadInterface.
 	 * @Param SourceData - The source data input you want to translate to Uod.
 	 * @return true if the source data can be translated using the specified PayloadInterface, or false otherwise.
 	 */
-	INTERCHANGEENGINE_API bool CanTranslateSourceDataWithPayloadInterface(const UInterchangeSourceData* SourceData, const UClass* PayloadInterfaceClass) const;
+	UE_API bool CanTranslateSourceDataWithPayloadInterface(const UInterchangeSourceData* SourceData, const UClass* PayloadInterfaceClass) const;
 
 	/*
 	 * Return the first translator that can translate the source data with the specified PayloadInterface.
@@ -855,65 +857,70 @@ public:
 	 * @Param PayloadInterfaceClass - The PayloadInterface that the translator must implement.
 	 * @return return a matching translator that implements the specified PayloadInterface, or nullptr if none exists.
 	 */
-	INTERCHANGEENGINE_API UInterchangeTranslatorBase* GetTranslatorSupportingPayloadInterfaceForSourceData(const UInterchangeSourceData* SourceData, const UClass* PayloadInterfaceClass) const;
+	UE_API UInterchangeTranslatorBase* GetTranslatorSupportingPayloadInterfaceForSourceData(const UInterchangeSourceData* SourceData, const UClass* PayloadInterfaceClass) const;
 
 	/**
 	 * Return true if the object is being imported, or false otherwise. If the user imports multiple file in the same folder, it's possible to
 	 * have the same asset name in two different files.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API bool IsObjectBeingImported(UObject* Object) const;
+	UE_API bool IsObjectBeingImported(UObject* Object) const;
 
 	/**
 	 * Queue task that are not directly a import or re-import of assets.
 	 * The post import tasks are execute only when the QueuedTasks is empty (no more import task running)
 	 * Example: if a skeletal mesh re-import cannot apply the existing alternate skinning data, it will enqueue a post import task to re-import those alternate skinning files.
 	 */
-	INTERCHANGEENGINE_API bool EnqueuePostImportTask(TSharedPtr<FInterchangePostImportTask> PostImportTask);
+	UE_API bool EnqueuePostImportTask(TSharedPtr<FInterchangePostImportTask> PostImportTask);
 
 
 	/**
 	* Sets the bReplaceExistingAllDialogAnswer which is responsible for:
 	* if the Import process will override or not all existing assets this Import stack tries to override.
 	*/
-	INTERCHANGEENGINE_API static void SetReplaceExistingAlldialogAnswer(bool bReplaceExistingAllDialogAnswer);
+	UE_API static void SetReplaceExistingAlldialogAnswer(bool bReplaceExistingAllDialogAnswer);
 
 	/**
 	* Checks if the bReplaceExistingAllDialogAnswer.
 	*/
-	INTERCHANGEENGINE_API static void ResetReplaceExistingAlldialogAnswerSet();
+	UE_API static void ResetReplaceExistingAlldialogAnswerSet();
 
 	/**
 	* Gets the bReplaceExistingAllDialogAnswer.
 	*/
-	INTERCHANGEENGINE_API static TOptional<bool> GetReplaceExistingAlldialogAnswer();
+	UE_API static TOptional<bool> GetReplaceExistingAlldialogAnswer();
 
 	/**
 	* Set the editor utilities, those are use for editor operation like saving an asset.
 	*/
-	INTERCHANGEENGINE_API void SetEditorUtilities(UClass* EditorUtilitiesClass);
+	UE_API void SetEditorUtilities(UClass* EditorUtilitiesClass);
 	
 	/**
 	* Get the editor utilities, those are use for editor operation like saving an asset.
 	*/
-	INTERCHANGEENGINE_API UInterchangeEditorUtilitiesBase* GetEditorUtilities() const;
+	UE_API UInterchangeEditorUtilitiesBase* GetEditorUtilities() const;
 
 	/**
 	 * Check if a non-parallel translator is unlocked for using.
 	 */
-	INTERCHANGEENGINE_API bool CanUseTranslator(UInterchangeTranslatorBase* Translator) const;
+	UE_API bool CanUseTranslator(UInterchangeTranslatorBase* Translator) const;
+
+	/**
+	* Sets class to use for analytics. This will create a new object during import and use for the Analytics.
+	*/
+	UE_API void SetAnalyticsHandlerClass(const TSoftClassPtr<UInterchangeAnalyticsHandlerBase>& InAnalyticsHandlerClass);
 
 protected:
 
 	/** Return true if Interchange can show UI. */
-	static INTERCHANGEENGINE_API bool IsAttended();
+	static UE_API bool IsAttended();
 
 	/*
 	 * Find all pipeline candidates (C++, Blueprint, and Python).
 	 * @Param SourceData - The source data you need a translator for.
 	 * @return return a matching translator, or nullptr if there is no match.
 	 */
-	INTERCHANGEENGINE_API void FindPipelineCandidate(TArray<UClass*>& PipelineCandidates);
+	UE_API void FindPipelineCandidate(TArray<UClass*>& PipelineCandidates);
 
 	/**
 	 * This function cancels all tasks and finishes them as fast as possible.
@@ -921,31 +928,31 @@ protected:
 	 * @note - This is a asynchronous call. Tasks will be completed (canceled) soon.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API void CancelAllTasks();
+	UE_API void CancelAllTasks();
 
 	/**
 	 * Wait synchronously until all tasks are done.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Import Manager")
-	INTERCHANGEENGINE_API void WaitUntilAllTasksDone(bool bCancel);
+	UE_API void WaitUntilAllTasksDone(bool bCancel);
 
 
 	/**
 	 * If we set the mode to active, we will setup the timer and add the thread that will block the GC.
 	 * If the we set the mode to inactive, we will remove the timer and finish the thread that blocks the GC.
 	 */
-	INTERCHANGEENGINE_API void SetActiveMode(bool IsActive);
+	UE_API void SetActiveMode(bool IsActive);
 
 	/**
 	 * Start tasks until we reach the taskgraph worker number.
 	 * @param bCancelAllTasks - If true, we will start all tasks but with the cancel state set, so tasks will complete fast and call the completion task.
 	 */
-	INTERCHANGEENGINE_API void StartQueuedTasks(bool bCancelAllTasks = false);
+	UE_API void StartQueuedTasks(bool bCancelAllTasks = false);
 
 	/**
 	 * Called by the public Import functions.
 	 */
-	INTERCHANGEENGINE_API TTuple<UE::Interchange::FAssetImportResultRef, UE::Interchange::FSceneImportResultRef>
+	UE_API TTuple<UE::Interchange::FAssetImportResultRef, UE::Interchange::FSceneImportResultRef>
 	ImportInternal(const FString& ContentPath, const UInterchangeSourceData* SourceData, const FImportAssetParameters& ImportAssetParameters, const UE::Interchange::EImportType ImportType);
 
 	TOptional<FString> ValidateReimportParameter(UObject* ObjectToReimport, const FImportAssetParameters& ImportAssetParameters, bool bRunSynchronous);
@@ -959,6 +966,9 @@ protected:
 	void RemoveImportTask(int32 AsyncHelperUniqueId);
 
 private:
+	TStrongObjectPtr<UInterchangeAnalyticsHandlerBase> CreateAnalyticsHandler(const FString& ContentPath);
+
+private:
 
 	static bool bIsCreatingSingleton;
 
@@ -967,6 +977,8 @@ private:
 		TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper;
 		UClass* TranslatorClass = nullptr;
 	};
+
+	TSoftClassPtr<UInterchangeAnalyticsHandlerBase> AnalyticsHandlerClass;
 
 	TMap<UClass*, bool> NonParallelTranslatorLocks;
 	TMap<UClass*, TArray<FQueuedTaskData>> NonParallelTranslatorQueueTasks;
@@ -1040,3 +1052,5 @@ private:
 	// #todo_interchange: Remove when Interchange utility method for pipelines is done
 	friend class UInterchangeAssetImportData;
 };
+
+#undef UE_API

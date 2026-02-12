@@ -251,7 +251,7 @@ namespace UE::Interchange::USD
 				PayloadKey,
 				AlternateTexturePath,
 				UsdContext.GetResultsContainer(),
-				UsdContext.GetTranslator()->AnalyticsHelper
+				UsdContext.GetTranslator()->AnalyticsHandler
 			);
 		}
 
@@ -290,7 +290,7 @@ namespace UE::Interchange::USD
 				PayloadKey,
 				AlternateTexturePath,
 				UsdContext.GetResultsContainer(),
-				UsdContext.GetTranslator()->AnalyticsHelper
+				UsdContext.GetTranslator()->AnalyticsHandler
 			);
 		}
 

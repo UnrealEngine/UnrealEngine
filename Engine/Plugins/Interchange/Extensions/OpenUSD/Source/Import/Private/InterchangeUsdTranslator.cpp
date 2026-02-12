@@ -30,7 +30,7 @@
 #include "UsdWrappers/UsdTyped.h"
 #include "UsdWrappers/UsdVariantSets.h"
 
-#include "InterchangeAnalyticsHelper.h"
+#include "InterchangeAnalyticsHandlerBase.h"
 #include "InterchangeManager.h"
 #include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMeshNode.h"
@@ -127,10 +127,10 @@ namespace UE::InterchangeUsdTranslator::Private
 #endif	  // USE_USD_SDK
 	}
 
-	void AddAnalytics(UE::Interchange::FAnalyticsHelper* AnalyticsHelper, UInterchangeUsdContext* Context)
+	void AddAnalytics(TObjectPtr<UInterchangeAnalyticsHandlerBase> AnalyticsHandler, UInterchangeUsdContext* Context)
 	{
 #if USE_USD_SDK
-		if (!AnalyticsHelper || !Context)
+		if (!AnalyticsHandler || !Context)
 		{
 			return;
 		}
@@ -171,8 +171,8 @@ namespace UE::InterchangeUsdTranslator::Private
 		// Clear before adding the events because we may be doing multiple translations on the same import while tweaking the
 		// translator settings or etc., and we don't want to pool duplicate attributes onto the same event
 		const static FString BaseEventIdentifier = TEXT("Interchange.Usage.Import.USD");
-		AnalyticsHelper->ClearAnalyticsEventData(BaseEventIdentifier);
-		AnalyticsHelper->AppendThreadSafe(BaseEventIdentifier, Attributes);
+		AnalyticsHandler->Clear(BaseEventIdentifier);
+		AnalyticsHandler->Append(BaseEventIdentifier, Attributes);
 
 		if (UE::FUsdStage Stage = Context->GetUsdStage())
 		{
@@ -180,8 +180,8 @@ namespace UE::InterchangeUsdTranslator::Private
 			UsdUtils::CollectSchemaAnalytics(Stage, CustomSchemaAttributes);
 
 			const static FString CustomSchemaEventIdentifier = TEXT("Interchange.Usage.USD.CustomSchemaCount");
-			AnalyticsHelper->ClearAnalyticsEventData(CustomSchemaEventIdentifier);
-			AnalyticsHelper->AppendThreadSafe(CustomSchemaEventIdentifier, CustomSchemaAttributes);
+			AnalyticsHandler->Clear(CustomSchemaEventIdentifier);
+			AnalyticsHandler->Append(CustomSchemaEventIdentifier, CustomSchemaAttributes);
 		}
 #endif	  // USE_USD_SDK
 	}
@@ -514,7 +514,7 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 		TranslatePrimSubtree(StageToImport.GetPseudoRoot(), Info);
 	}
 
-	AddAnalytics(AnalyticsHelper.Get(), Context);
+	AddAnalytics(AnalyticsHandler, Context);
 
 	return true;
 #else

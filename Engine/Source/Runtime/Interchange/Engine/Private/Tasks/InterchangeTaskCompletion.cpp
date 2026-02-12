@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "InterchangeAnalyticsHandlerBase.h"
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangeFactoryBase.h"
 #include "InterchangeManager.h"
@@ -19,7 +20,6 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-
 
 namespace UE::Interchange::Private::ObjectDeletionUtils
 {
@@ -206,7 +206,12 @@ void UE::Interchange::FTaskCompletion_GameThread::Execute()
 	TSharedPtr<FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper = WeakAsyncHelper.Pin();
 	check(AsyncHelper.IsValid());
 
-	AsyncHelper->SendAnalyticImportEndData();
+	if (AsyncHelper->AnalyticsHandler.IsValid())
+	{
+		FInterchangeImportResultAnalyticsInfo ImportResultAnalyticsInfo = FImportAsyncHelper::CreateImportResultAnalyticsInfo(*AsyncHelper.Get());
+		AsyncHelper->AnalyticsHandler->Send(ImportResultAnalyticsInfo);
+	}
+	
 	//No need anymore of the translators sources
 	AsyncHelper->ReleaseTranslatorsSource();
 

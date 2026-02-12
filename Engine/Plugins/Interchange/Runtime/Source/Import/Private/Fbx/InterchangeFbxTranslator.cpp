@@ -6,7 +6,7 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "HAL/PlatformFileManager.h"
-#include "InterchangeAnalyticsHelper.h"
+#include "InterchangeAnalyticsHandlerBase.h"
 #include "InterchangeCommonAnimationPayload.h"
 #include "InterchangeDispatcher.h"
 #include "FBX/InterchangeDispatcherFBXTasks.h"
@@ -73,9 +73,9 @@ namespace UE::Interchange::Private
 		uFBX,
 	};
 
-	void  AddAnalytics (const EFBXTranslatorAnalyticsResult& TranslatorAnalyticsResult, TSharedPtr<UE::Interchange::FAnalyticsHelper> FBXAnalyticsHelper, bool bIsUsingInterchangeWorker = false, EFBXParserType FBXParser = EFBXParserType::Unspecified)
+	void  AddAnalytics (const EFBXTranslatorAnalyticsResult& TranslatorAnalyticsResult, TObjectPtr<UInterchangeAnalyticsHandlerBase> FBXAnalyticsHandler, bool bIsUsingInterchangeWorker = false, EFBXParserType FBXParser = EFBXParserType::Unspecified)
 	{
-		if (!FBXAnalyticsHelper.IsValid())
+		if (!FBXAnalyticsHandler)
 		{
 			return;
 		}
@@ -127,7 +127,7 @@ namespace UE::Interchange::Private
 			break;
 		}
 
-		FBXAnalyticsHelper->AppendThreadSafe(FBXAnalyticsIdentifier, FBXAnalyticsAttribs);
+		FBXAnalyticsHandler->Append(FBXAnalyticsIdentifier, FBXAnalyticsAttribs);
 	}
 
 	void ApplyTranslatorMessage(const UInterchangeFbxTranslator* Translator, const FString& JsonMessage)
@@ -276,11 +276,11 @@ bool UInterchangeFbxTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeFbxTranslator::Translate);
 	using namespace UE::Interchange::Private;
 
-	if (AnalyticsHelper)
+	if (AnalyticsHandler)
 	{
 		// This is to ensure that the keys are not duplicated when the Analytics Event is actually sent.
 		// Changing the Translator Settings in the import dialog will call the Translate function on the Translators again.
-		AnalyticsHelper->ClearAnalyticsEventData(FBXAnalyticsIdentifier);
+		AnalyticsHandler->Clear(FBXAnalyticsIdentifier);
 	}
 
 	if (HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
@@ -290,7 +290,7 @@ bool UInterchangeFbxTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 		UInterchangeResultError_Generic* ErrorResult = AddMessage<UInterchangeResultError_Generic>();
 		ErrorResult->SourceAssetName = SourceData ? SourceData->GetFilename() : FString();
 		ErrorResult->Text = NSLOCTEXT("UInterchangeFbxTranslator", "Translate_DoNotUseClassDefault", "Class default should not be use has an active translator.");
-		AddAnalytics(EFBXTranslatorAnalyticsResult::TranslatorFailed, AnalyticsHelper, bUseWorkerImport);
+		AddAnalytics(EFBXTranslatorAnalyticsResult::TranslatorFailed, AnalyticsHandler, bUseWorkerImport);
 		return false;
 	}
 
@@ -299,7 +299,7 @@ bool UInterchangeFbxTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 	FString FilePath = GetSourceData()->GetFilename();
 	if (!FPaths::FileExists(FilePath))
 	{
-		AddAnalytics(EFBXTranslatorAnalyticsResult::InputFileNotFound, AnalyticsHelper, bUseWorkerImport);
+		AddAnalytics(EFBXTranslatorAnalyticsResult::InputFileNotFound, AnalyticsHandler, bUseWorkerImport);
 		return false;
 	}
 
@@ -327,7 +327,7 @@ bool UInterchangeFbxTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 	{
 		if (!Dispatcher.IsValid())
 		{
-			AddAnalytics(InterchangeDispatcherFailed, AnalyticsHelper, bUseWorkerImport);
+			AddAnalytics(InterchangeDispatcherFailed, AnalyticsHandler, bUseWorkerImport);
 			return false;
 		}
 		//Create a json command to read the fbx file
@@ -341,7 +341,7 @@ bool UInterchangeFbxTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 		if (!WorkerFatalError.IsEmpty())
 		{
 			AddMessage(UInterchangeResult::FromJson(WorkerFatalError));
-			AddAnalytics(EFBXTranslatorAnalyticsResult::InterchangeWorkerFailed, AnalyticsHelper, bUseWorkerImport);
+			AddAnalytics(EFBXTranslatorAnalyticsResult::InterchangeWorkerFailed, AnalyticsHandler, bUseWorkerImport);
 		}
 
 		UE::Interchange::ETaskState TaskState;
@@ -366,7 +366,7 @@ bool UInterchangeFbxTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 
 				if (!bEncounteredParserErrors && InterchangeResult->GetResultType() == EInterchangeResultType::Error)
 				{
-					AddAnalytics(EFBXTranslatorAnalyticsResult::FBXParserFailed, AnalyticsHelper, bUseWorkerImport);
+					AddAnalytics(EFBXTranslatorAnalyticsResult::FBXParserFailed, AnalyticsHandler, bUseWorkerImport);
 					bEncounteredParserErrors = true;
 				}
 			}
@@ -374,7 +374,7 @@ bool UInterchangeFbxTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 
 		if (TaskState != UE::Interchange::ETaskState::ProcessOk)
 		{
-			AddAnalytics(EFBXTranslatorAnalyticsResult::InterchangeWorkerFailed, AnalyticsHelper, bUseWorkerImport);
+			AddAnalytics(EFBXTranslatorAnalyticsResult::InterchangeWorkerFailed, AnalyticsHandler, bUseWorkerImport);
 			return false;
 		}
 		//Grab the result file and fill the BaseNodeContainer
@@ -402,7 +402,7 @@ bool UInterchangeFbxTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 				{
 					AddAnalytics(
 						EFBXTranslatorAnalyticsResult::FBXParserFailed, 
-						AnalyticsHelper, 
+						AnalyticsHandler, 
 						bUseWorkerImport, 
 						bUseUfbxParser ? EFBXParserType::uFBX : EFBXParserType::FBX_SDK
 					);
@@ -428,7 +428,7 @@ bool UInterchangeFbxTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 	{
 		AddAnalytics(
 			EFBXTranslatorAnalyticsResult::Successful, 
-			AnalyticsHelper, 
+			AnalyticsHandler, 
 			bUseWorkerImport, 
 			bUseUfbxParser ? EFBXParserType::uFBX : EFBXParserType::FBX_SDK
 		);
@@ -542,7 +542,7 @@ TOptional<UE::Interchange::FImportImage> UInterchangeFbxTranslator::GetTexturePa
 	}
 #endif
 
-	UE::Interchange::Private::FScopedTranslator ScopedTranslator(PayLoadKey, Results, AnalyticsHelper);
+	UE::Interchange::Private::FScopedTranslator ScopedTranslator(PayLoadKey, Results, AnalyticsHandler);
 	const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
 	if (!TextureTranslator)
 	{

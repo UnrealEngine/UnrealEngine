@@ -11,7 +11,7 @@
 #include "GLTFReader.h"
 #include "GLTFTexture.h"
 
-#include "InterchangeAnalyticsHelper.h"
+#include "InterchangeAnalyticsHandlerBase.h"
 #include "InterchangeAnimationTrackSetNode.h"
 #include "InterchangeCameraNode.h"
 #include "InterchangeImportLog.h"
@@ -154,11 +154,11 @@ namespace UE::Interchange::Gltf::Private
 		NOTSUPPORTED_EXTENSION_FOUND
 	};
 	void AddAnalytics(const TranslationResult& TranslationResult,
-		TSharedPtr<UE::Interchange::FAnalyticsHelper> AnalyticsHelper,
+		TObjectPtr<UInterchangeAnalyticsHandlerBase> AnalyticsHandler,
 		const GLTF::FAsset& Asset = GLTF::FAsset(),
 		const FText& GLTFReaderLogMessage = FText::GetEmpty())
 	{
-		if (!AnalyticsHelper.IsValid())
+		if (!AnalyticsHandler)
 		{
 			return;
 		}
@@ -218,7 +218,7 @@ namespace UE::Interchange::Gltf::Private
 			break;
 		}
 
-		AnalyticsHelper->AppendThreadSafe(GLTFAnalyticsIdentifier, GLTFAnalytics);
+		AnalyticsHandler->Append(GLTFAnalyticsIdentifier, GLTFAnalytics);
 	};
 }
 
@@ -503,7 +503,7 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 	FString FilePath = GetSourceData()->GetFilename();
 	if ( !FPaths::FileExists( FilePath ) )
 	{
-		AddAnalytics(TranslationResult::INPUT_FILE_NOTFOUND, AnalyticsHelper);
+		AddAnalytics(TranslationResult::INPUT_FILE_NOTFOUND, AnalyticsHandler);
 		return false;
 	}
 
@@ -585,7 +585,7 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 			ErrorResult->SourceAssetName = FileName;
 			ErrorResult->Text = LogMessage.Value;
 
-			AddAnalytics(TranslationResult::GLTFREADER_FAILED, AnalyticsHelper, GltfAsset, LogMessage.Value);
+			AddAnalytics(TranslationResult::GLTFREADER_FAILED, AnalyticsHandler, GltfAsset, LogMessage.Value);
 			return false;
 		}
 	}
@@ -609,7 +609,7 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 			LOCTEXT("UnsupportedRequiredExtensions", "Not all required extensions are supported. (Unsupported extensions: {0})"),
 			FText::FromString(NotSupportedRequiredExtensionsStringified));
 
-		AddAnalytics(TranslationResult::NOTSUPPORTED_EXTENSION_FOUND, AnalyticsHelper, GltfAsset);
+		AddAnalytics(TranslationResult::NOTSUPPORTED_EXTENSION_FOUND, AnalyticsHandler, GltfAsset);
 		return false;
 	}
 
@@ -981,7 +981,7 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 		UE_LOG(LogInterchangeImport, Warning, TEXT("glTF Mesh Import Warning: glTF mesh usage expectations are not met."));
 	}
 
-	AddAnalytics(TranslationResult::SUCCESSFULL, AnalyticsHelper, GltfAsset);
+	AddAnalytics(TranslationResult::SUCCESSFULL, AnalyticsHandler, GltfAsset);
 	return true;
 }
 
@@ -1019,7 +1019,7 @@ TOptional< UE::Interchange::FImportImage > UInterchangeGLTFTranslator::GetTextur
 	else
 	{
 		const FString TextureFilePath = FPaths::ConvertRelativePathToFull(GltfTexture.Source.FilePath);
-		UE::Interchange::Private::FScopedTranslator ScopedTranslator(TextureFilePath, Results, AnalyticsHelper);
+		UE::Interchange::Private::FScopedTranslator ScopedTranslator(TextureFilePath, Results, AnalyticsHandler);
 		const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
 		if (!ensure(TextureTranslator))
 		{

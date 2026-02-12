@@ -456,7 +456,7 @@ namespace UE::Interchange::USD
 		UE::Interchange::Private::FScopedTranslator ScopedTranslator{
 			FilePath,
 			UsdContext.GetResultsContainer(),
-			UsdContext.GetTranslator()->AnalyticsHelper
+			UsdContext.GetTranslator()->AnalyticsHandler
 		};
 		const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
 		if (TextureTranslator)
@@ -545,7 +545,7 @@ namespace UE::Interchange::USD
 			UE::Interchange::Private::FScopedTranslator ScopedTranslator(
 				TileFilePath,
 				UsdContext.GetResultsContainer(),
-				UsdContext.GetTranslator()->AnalyticsHelper
+				UsdContext.GetTranslator()->AnalyticsHandler
 			);
 			const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>(
 			);

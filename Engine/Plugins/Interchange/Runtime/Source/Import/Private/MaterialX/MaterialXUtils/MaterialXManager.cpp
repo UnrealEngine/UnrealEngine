@@ -23,7 +23,7 @@
 #include "MaterialX/MaterialXUtils/MaterialXVolumeShader.h"
 #include "MaterialX/MaterialXUtils/MaterialXVolumeMaterial.h"
 
-#include "InterchangeAnalyticsHelper.h"
+#include "InterchangeAnalyticsHandlerBase.h"
 #include "InterchangeHelper.h"
 #include "InterchangeImportLog.h"
 #include "InterchangeMaterialDefinitions.h"
@@ -607,9 +607,9 @@ bool FMaterialXManager::Translate(MaterialX::DocumentPtr Document, UInterchangeB
 		}
 	}
 
-	if (Translator && Translator->AnalyticsHelper)
+	if (Translator && Translator->AnalyticsHandler)
 	{
-		Translator->AnalyticsHelper->AppendThreadSafe(TEXT("Interchange.Usage.Import.MaterialX"), AnalyticsAttributes);
+		Translator->AnalyticsHandler->Append(TEXT("Interchange.Usage.Import.MaterialX"), AnalyticsAttributes);
 	}
 
 	return bIsDocumentValid;
