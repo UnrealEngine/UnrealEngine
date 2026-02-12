@@ -5,7 +5,6 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
-    <Deterministic>true</Deterministic>
     <Product>UnrealGameSync</Product>
     <Company>Epic Games, Inc</Company>
     <Copyright>Copyright Epic Games, Inc. All Rights Reserved.</Copyright>
@@ -16,16 +15,7 @@
     <ApplicationManifest>Properties\app.manifest</ApplicationManifest>
     <Nullable>enable</Nullable>
     <NeutralLanguage>en-US</NeutralLanguage>
-    <RunAnalyzersDuringBuild>False</RunAnalyzersDuringBuild>
-    <Configurations>Debug;Release;Analyze;DebugAutoUpdate;ReleaseAutoUpdate</Configurations>
-  </PropertyGroup>
-
-  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Analyze|AnyCPU' ">
-    <RunAnalyzersDuringBuild>True</RunAnalyzersDuringBuild>
-    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <EnforceCodeStyleInBuild>True</EnforceCodeStyleInBuild>
-    <GenerateDocumentationFile>True</GenerateDocumentationFile>
-    <DocumentationFile></DocumentationFile>
+    <Configurations>$(Configurations);DebugAutoUpdate;ReleaseAutoUpdate</Configurations>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">

@@ -5,8 +5,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
-using System.Web.Script.Serialization;
 
 namespace WriteBadgeStatus
 {
@@ -52,14 +52,14 @@ namespace WriteBadgeStatus
 			}
 			if (!String.IsNullOrWhiteSpace(Metadata))
 			{
-				Build.Metadata = new JavaScriptSerializer().Deserialize<object>(Metadata);
+				Build.Metadata = JsonSerializer.Deserialize<JsonElement>(Metadata);
 			}
 			int NumRetries = 0;
 			while (true)
 			{
 				try
 				{
-					return SendRequest(RestUrl, "Build", "POST", new JavaScriptSerializer().Serialize(Build));
+					return SendRequest(RestUrl, "Build", "POST", JsonSerializer.Serialize(Build));
 				}
 				catch (Exception ex)
 				{
@@ -110,7 +110,7 @@ namespace WriteBadgeStatus
 			public string Url;
 			public string Project;
 			public string ArchivePath;
-			public object Metadata;
+			public JsonElement? Metadata;
 
 			public bool IsSuccess => Result == BuildDataResult.Success || Result == BuildDataResult.Warning;
 
@@ -123,17 +123,17 @@ namespace WriteBadgeStatus
 			StringBuilder TargetURI = new StringBuilder(String.Format("{0}/api/{1}", URI, Resource));
 			if (QueryParams.Length != 0)
 			{
-				TargetURI.Append("?");
+				TargetURI.Append('?');
 				for (int Idx = 0; Idx < QueryParams.Length; Idx++)
 				{
 					TargetURI.Append(QueryParams[Idx]);
 					if (Idx != QueryParams.Length - 1)
 					{
-						TargetURI.Append("&");
+						TargetURI.Append('&');
 					}
 				}
 			}
-			HttpWebRequest Request = (HttpWebRequest)WebRequest.Create(TargetURI.ToString());
+			HttpWebRequest Request = (HttpWebRequest)WebRequest.Create(new Uri(TargetURI.ToString()));
 			Request.ContentType = "application/json";
 			Request.Method = Method;
 
