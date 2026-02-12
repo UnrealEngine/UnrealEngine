@@ -418,22 +418,112 @@ public:
 	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
 	/** Estimates an approximate stopping distance from a smoothing time for a character using a simple damped spring
 	 *
-	 * @param Velocity The velocity of the character at the start of the stop
+	 * @param InitialVelocity The velocity of the character at the start of the stop
+	 * @param InitialAcceleration The acceleration of the character at the start of the stop
 	 * @param SmoothingTime The time over which to smooth velocity. It takes roughly the smoothing time in order for the character to reach the target velocity.
 	 * @return An estimation of the total distance traveled during the stop
 	 */
 	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental", ReturnDisplayName = "Stopping Distance"))
-	static ENGINE_API float SpringCharacterSmoothingTimeToStoppingDistance(const float Velocity, const float SmoothingTime = 0.2f);
+	static ENGINE_API float SpringCharacterStoppingDistance(const float InitialVelocity, const float InitialAcceleration, const float SmoothingTime = 0.2f);
 
 	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
-	/** Estimates an approximate smoothing time from a stopping distance for a character using by a simple damped spring
+	/** Estimates an approximate stopping time (how long until the velocity goes below the VelocityThreshold) from a smoothing time for a character using a simple damped spring. Assumes the initial acceleration is zero.
 	 *
-	 * @param Velocity The velocity of the character at the start of the stop
+	 * @param InitialVelocity The velocity of the character at the start of the stop
+	 * @param SmoothingTime The time over which to smooth velocity. It takes roughly the smoothing time in order for the character to reach the target velocity.
+	 * @param VelocityThreshold The velocity threshold at which the character is considered to be stopped in cm/s
+	 * @return An estimation of the time taken to come to a stop
+	 */
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental", ReturnDisplayName = "Stopping Time"))
+	static ENGINE_API float SpringCharacterStoppingTime(const float InitialVelocity, const float SmoothingTime = 0.2f, const float VelocityThreshold = 1.0f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Estimates an approximate smoothing time from a stopping distance for a character using by a simple damped spring. Assumes the initial acceleration is zero.
+	 *
+	 * @param InitialVelocity The velocity of the character at the start of the stop
 	 * @param StoppingDistance The total distance traveled during the stop
 	 * @return An estimation of the SmoothingTime of the spring
 	 */
 	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental", ReturnDisplayName = "Smoothing Time"))
-	static ENGINE_API float SpringCharacterStoppingDistanceToSmoothingTime(const float Velocity, const float StoppingDistance = 100.0f);
+	static ENGINE_API float SpringCharacterSmoothingTimeFromStoppingDistance(const float InitialVelocity, const float StoppingDistance = 100.0f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Estimates an approximate smoothing time from a stopping time for a character using by a simple damped spring. Assumes the initial acceleration is zero.
+	 *
+	 * @param InitialVelocity The velocity of the character at the start of the stop
+	 * @param StoppingTime The time taken to come to a stop
+	 * @param VelocityThreshold The velocity threshold at which the character is considered to be stopped in cm/s
+	 * @return An estimation of the SmoothingTime of the spring
+	 */
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental", ReturnDisplayName = "Smoothing Time"))
+	static ENGINE_API float SpringCharacterSmoothingTimeFromStoppingTime(const float InitialVelocity, const float StoppingTime = 1.0f, const float VelocityThreshold = 10.0f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Estimates an approximate starting distance (distance traveled until the velocity is within the VelocityThreshold of the target) from a smoothing time for a character using a simple damped spring
+	 *
+	 * @param TargetVelocity The target velocity of the character
+	 * @param SmoothingTime The time over which to smooth velocity. It takes roughly the smoothing time in order for the character to reach the target velocity.
+	 * @param VelocityThreshold The velocity threshold from the target at which the character is considered to have started in cm/s
+	 * @return An estimation of the total distance traveled during the start
+	 */
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental", ReturnDisplayName = "Starting Distance"))
+	static ENGINE_API float SpringCharacterStartingDistance(const float TargetVelocity, const float SmoothingTime = 0.2f, const float VelocityThreshold = 10.0f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Estimates an approximate starting time (time until the velocity is within the VelocityThreshold of the target) from a smoothing time for a character using a simple damped spring.
+	 *
+	 * @param TargetVelocity The target velocity of the character
+	 * @param SmoothingTime The time over which to smooth velocity. It takes roughly the smoothing time in order for the character to reach the target velocity.
+	 * @param VelocityThreshold The velocity threshold from the target at which the character is considered to have started in cm/s
+	 * @return An estimation of the time taken to come to a start
+	 */
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental", ReturnDisplayName = "Starting Time"))
+	static ENGINE_API float SpringCharacterStartingTime(const float TargetVelocity, const float SmoothingTime = 0.2f, const float VelocityThreshold = 10.0f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Estimates an approximate smoothing time from a starting distance for a character using by a simple damped spring.
+	 *
+	 * @param TargetVelocity The target velocity of the character
+	 * @param StartingDistance The total distance traveled during the start
+	 * @param VelocityThreshold The velocity threshold from the target at which the character is considered to have started in cm/s
+	 * @return An estimation of the SmoothingTime of the spring
+	 */
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental", ReturnDisplayName = "Smoothing Time"))
+	static ENGINE_API float SpringCharacterSmoothingTimeFromStartingDistance(const float TargetVelocity, const float StartingDistance = 100.0f, const float VelocityThreshold = 10.0f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Estimates an approximate smoothing time from a starting time for a character using by a simple damped spring.
+	 *
+	 * @param TargetVelocity The target velocity of the character
+	 * @param StartingTime The time taken to come to a start
+	 * @param VelocityThreshold The velocity threshold from the target at which the character is considered to have started in cm/s
+	 * @return An estimation of the SmoothingTime of the spring
+	 */
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental", ReturnDisplayName = "Smoothing Time"))
+	static ENGINE_API float SpringCharacterSmoothingTimeFromStartingTime(const float TargetVelocity, const float StartingTime = 1.0f, const float VelocityThreshold = 10.0f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Estimates an approximate turning time (time until the angle is within the AngleThreshold of the target) from a smoothing time for a character using a simple damped spring. Assumes the initial angular velocity is zero.
+	 *
+	 * @param TargetAngle The target angle of the character in degrees
+	 * @param SmoothingTime The time over which to smooth turning. It takes roughly the smoothing time in order for the character to reach the target angle.
+	 * @param AngleThreshold The angle threshold from the target at which the character is considered to have turned in degrees
+	 * @return An estimation of the time taken to turn
+	 */
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental", ReturnDisplayName = "Turning Time"))
+	static ENGINE_API float SpringCharacterTurningTime(const float TargetAngle, const float SmoothingTime = 0.2f, const float AngleThreshold = 5.0f);
+
+	UE_EXPERIMENTAL(5.8, "SpringMath is experimental")
+	/** Estimates an approximate smoothing time from a turning time for a character using by a simple damped spring.
+	 *
+	 * @param TargetAngle The target angle of the character in degrees
+	 * @param TurningTime The time taken to come to turn
+	 * @param AngleThreshold The angle threshold from the target at which the character is considered to have turned in degrees
+	 * @return An estimation of the SmoothingTime of the spring
+	 */
+	UFUNCTION(BlueprintPure, meta = (Category = "Math|Spring|Experimental", ReturnDisplayName = "Smoothing Time"))
+	static ENGINE_API float SpringCharacterSmoothingTimeFromTurningTime(const float TargetAngle, const float TurningTime = 1.0f, const float AngleThreshold = 5.0f);
+
 
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
 	/** Update a position representing a character given a target velocity using a velocity spring.
@@ -451,6 +541,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, meta=(Category="Math|Spring|Experimental"))
 	static ENGINE_API void VelocitySpringCharacterUpdate(UPARAM(ref) FVector& InOutPosition, UPARAM(ref) FVector& InOutVelocity, UPARAM(ref) FVector& InOutVelocityIntermediate, UPARAM(ref) FVector& InOutAcceleration, const FVector& TargetVelocity, float DeltaTime, float SmoothingTime = 0.2f, float MaxAcceleration = 1.0f);
+
 
 
 	// Conversion Methods //

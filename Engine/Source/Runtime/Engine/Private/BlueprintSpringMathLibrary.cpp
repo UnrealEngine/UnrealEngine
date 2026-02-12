@@ -237,14 +237,56 @@ void UBlueprintSpringMathLibrary::SpringCharacterUpdate(FVector& InOutPosition, 
 	SpringMath::SpringCharacterUpdate(InOutPosition, InOutVelocity, InOutAcceleration, TargetVelocity, SmoothingTime, DeltaTime);
 }
 
-float UBlueprintSpringMathLibrary::SpringCharacterSmoothingTimeToStoppingDistance(const float Velocity, const float SmoothingTime)
+float UBlueprintSpringMathLibrary::SpringCharacterStoppingDistance(const float InitialVelocity, const float InitialAcceleration, const float SmoothingTime)
 {
-	return SpringMath::SpringCharacterSmoothingTimeToStoppingDistance(Velocity, SmoothingTime);
+	return SpringMath::SpringCharacterStoppingDistance(InitialVelocity, InitialAcceleration, SmoothingTime);
 }
 
-float UBlueprintSpringMathLibrary::SpringCharacterStoppingDistanceToSmoothingTime(const float Velocity, const float StoppingDistance)
+float UBlueprintSpringMathLibrary::SpringCharacterStoppingTime(const float InitialVelocity, const float SmoothingTime, const float VelocityThreshold)
 {
-	return SpringMath::SpringCharacterStoppingDistanceToSmoothingTime(Velocity, StoppingDistance);
+	return SpringMath::SpringCharacterStoppingTime(InitialVelocity, SmoothingTime, VelocityThreshold);
+}
+
+float UBlueprintSpringMathLibrary::SpringCharacterSmoothingTimeFromStoppingDistance(const float InitialVelocity, const float StoppingDistance)
+{
+	return SpringMath::SpringCharacterSmoothingTimeFromStoppingDistance(InitialVelocity, StoppingDistance);
+}
+
+float UBlueprintSpringMathLibrary::SpringCharacterSmoothingTimeFromStoppingTime(const float InitialVelocity, const float StoppingTime, const float VelocityThreshold)
+{
+	return SpringMath::SpringCharacterSmoothingTimeFromStoppingTime(InitialVelocity, StoppingTime, VelocityThreshold);
+}
+
+float UBlueprintSpringMathLibrary::SpringCharacterStartingDistance(const float TargetVelocity, const float SmoothingTime, const float VelocityThreshold)
+{
+	return SpringMath::SpringCharacterStartingDistance(TargetVelocity, SmoothingTime, VelocityThreshold);
+}
+
+float UBlueprintSpringMathLibrary::SpringCharacterStartingTime(const float TargetVelocity, const float SmoothingTime, const float VelocityThreshold)
+{
+	return SpringMath::SpringCharacterStartingTime(TargetVelocity, SmoothingTime, VelocityThreshold);
+}
+
+float UBlueprintSpringMathLibrary::SpringCharacterSmoothingTimeFromStartingDistance(const float TargetVelocity, const float StartingDistance, const float VelocityThreshold)
+{
+	return SpringMath::SpringCharacterSmoothingTimeFromStartingDistance(TargetVelocity, StartingDistance, VelocityThreshold);
+}
+
+float UBlueprintSpringMathLibrary::SpringCharacterSmoothingTimeFromStartingTime(const float TargetVelocity, const float StartingTime, const float VelocityThreshold)
+{
+	return SpringMath::SpringCharacterSmoothingTimeFromStartingTime(TargetVelocity, StartingTime, VelocityThreshold);
+}
+
+float UBlueprintSpringMathLibrary::SpringCharacterTurningTime(const float TargetAngle, const float SmoothingTime, const float AngleThreshold)
+{
+	// Logic is identical for turns vs starts when it comes to times, so we just forward to the following
+	return SpringMath::SpringCharacterStartingTime(TargetAngle, SmoothingTime, AngleThreshold);
+}
+
+float UBlueprintSpringMathLibrary::SpringCharacterSmoothingTimeFromTurningTime(const float TargetAngle, const float TurningTime, const float AngleThreshold)
+{
+	// Logic is identical for turns vs starts when it comes to times, so we just forward to the following
+	return SpringMath::SpringCharacterSmoothingTimeFromStartingTime(TargetAngle, TurningTime, AngleThreshold);
 }
 
 void UBlueprintSpringMathLibrary::VelocitySpringCharacterUpdate(FVector& InOutPosition, FVector& InOutVelocity, FVector& InOutVelocityIntermediate,
