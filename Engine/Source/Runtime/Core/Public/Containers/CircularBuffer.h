@@ -26,7 +26,7 @@ public:
 	 */
 	[[nodiscard]] explicit TCircularBuffer(uint32 Capacity)
 	{
-		checkSlow(Capacity <= 0xffffffffU);
+		checkSlow(Capacity <= 0x40000000U);	// Limited by powers-of-2 counts that can fit into a TArray
 
 		Elements.AddZeroed(FMath::RoundUpToPowerOfTwo(Capacity));
 		IndexMask = Elements.Num() - 1;
@@ -40,7 +40,7 @@ public:
 	 */
 	[[nodiscard]] TCircularBuffer(uint32 Capacity, const ElementType& InitialValue)
 	{
-		checkSlow(Capacity <= 0xffffffffU);
+		checkSlow(Capacity <= 0x40000000U); // Limited by powers-of-2 counts that can fit into a TArray
 
 		Elements.Init(InitialValue, FMath::RoundUpToPowerOfTwo(Capacity));
 		IndexMask = Elements.Num() - 1;
