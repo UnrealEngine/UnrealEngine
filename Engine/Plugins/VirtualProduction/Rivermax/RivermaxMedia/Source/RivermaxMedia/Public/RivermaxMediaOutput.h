@@ -185,9 +185,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Output")
 	ERivermaxFrameLockingMode FrameLockingMode = ERivermaxFrameLockingMode::FreeRun;
 
-	/** Number of frames that can be queued / used in output queue. Frame being sent counts for 1. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Output", meta = (ClampMin = "2", ClampMax = "8", UIMin = "2", UIMax = "8"))
-	int32 PresentationQueueSize = 2;
+	/** DEPRECATED: Formally controlled the number of frames that could be queued / used in output queue. */
+	UE_DEPRECATED(5.8, "PresentationQueueSize is deprecated in favor of NumberOfTextureBuffers from UMediaOutput.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use UMediaOutput::NumberOfTextureBuffers instead."))
+	int32 PresentationQueueSize_DEPRECATED = 2;
 
 	/** 
 	 * Experimental flag to use frame counter instead of using NVIDIA Rivermax clock for timestamping output frames

@@ -1403,19 +1403,19 @@ namespace UE::RivermaxCore::Private
 			int64 TimeDeltaAlignmentPoint = (static_cast<int64>(TimeStamp) - static_cast<int64>(FrameScheduledTimeNs))/1000;
 			int64 TimeDeltaExpectedChunkCompletionTime = (static_cast<int64>(TimeStamp) - static_cast<int64>(TrackedChunk.ExpectedCompletionTime)) / 1000;
 
-			UE_LOG(LogRivermax, VeryVerbose, TEXT("Chunk \"%s\" was completed with timestamp: %u nanoseconds, which is %d microseconds away from the expected alignment point.\n")
-											TEXT("The chunk is %d microseconds away from the predicted chunk completion time.")
+			UE_LOG(LogRivermax, VeryVerbose, TEXT("Chunk \"%s\" was completed with timestamp: %llu nanoseconds, which is %lld microseconds away from the expected alignment point.\n")
+											TEXT("The chunk is %lld microseconds away from the predicted chunk completion time.")
 											, *HumanReadableString, TimeStamp, TimeDeltaAlignmentPoint, TimeDeltaExpectedChunkCompletionTime);
 
 			if (TimeDeltaAlignmentPoint < 0)
 			{
-				UE_LOG(LogRivermax, Error, TEXT("Chunk \"%s\" was completed %d microseconds before the first packet was expected to be on the wire. "), *HumanReadableString, FMath::Abs(TimeDeltaAlignmentPoint));
+				UE_LOG(LogRivermax, Error, TEXT("Chunk \"%s\" was completed %lld microseconds before the first packet was expected to be on the wire. "), *HumanReadableString, FMath::Abs(TimeDeltaAlignmentPoint));
 			}
 
 			// ExpectedCompletionTime is more of a prediction and isn't precise. It also depends on Rivermax internal workings. Therefore not being on time in this case is not an error.
 			if (TimeStamp > TrackedChunk.ExpectedCompletionTime)
 			{
-				UE_LOG(LogRivermax, Verbose, TEXT("Chunk \"%s\" was completed %d microseconds after it was expected to be completed. "), *HumanReadableString, FMath::Abs(TimeDeltaExpectedChunkCompletionTime));
+				UE_LOG(LogRivermax, Verbose, TEXT("Chunk \"%s\" was completed %lld microseconds after it was expected to be completed. "), *HumanReadableString, FMath::Abs(TimeDeltaExpectedChunkCompletionTime));
 			}
 
 			LastTimeStamp = TimeStamp;

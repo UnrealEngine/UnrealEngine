@@ -15,7 +15,8 @@ enum class ERivermaxMediaOutputVersion : int32
 {
 	BeforeAncTimecode = 0,
 	AncTimecode = 1,
-	Latest = AncTimecode
+	FrameManagementChange = 2,
+	Latest = FrameManagementChange
 };
 
 struct FRivermaxMediaOutputCustomVersion
@@ -170,7 +171,7 @@ UE::RivermaxCore::FRivermaxOutputOptions URivermaxMediaOutput::GenerateStreamOpt
 		VideoOptions->Resolution = GetRequestedSize();
 
 		VideoOptions->FrameRate = VideoStream.FrameRate;
-		OutOutputOptions.NumberOfBuffers = PresentationQueueSize;
+		OutOutputOptions.NumberOfBuffers = NumberOfTextureBuffers;
 		VideoOptions->bUseGPUDirect = VideoStream.bUseGPUDirect;
 		OutOutputOptions.AlignmentMode = MediaOutputAlignmentToRivermaxAlignment(AlignmentMode);
 		OutOutputOptions.FrameLockingMode = UE::RivermaxMediaUtils::Private::MediaOutputFrameLockingToRivermax(FrameLockingMode);
@@ -242,8 +243,6 @@ void URivermaxMediaOutput::Serialize(FArchive& Ar)
 void URivermaxMediaOutput::PostLoad()
 {
 	Super::PostLoad();
-	FGuid NewGuid = FGuid::NewGuid();
-	UE_LOG(LogTemp, Log, TEXT("Generated GUID: %s"), *NewGuid.ToString());
 
 	const int32 Version = GetLinkerCustomVersion(FRivermaxMediaOutputCustomVersion::GUID);
 	if (Version < (int32)ERivermaxMediaOutputVersion::AncTimecode)
@@ -259,6 +258,14 @@ void URivermaxMediaOutput::PostLoad()
 		VideoStream.bUseGPUDirect = bUseGPUDirect_DEPRECATED;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+
+	if (Version < (int32)ERivermaxMediaOutputVersion::FrameManagementChange)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		NumberOfTextureBuffers = PresentationQueueSize_DEPRECATED;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	
 }
 
 

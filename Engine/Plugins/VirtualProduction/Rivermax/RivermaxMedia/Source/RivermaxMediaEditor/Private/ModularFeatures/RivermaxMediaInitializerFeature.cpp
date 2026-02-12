@@ -69,7 +69,7 @@ void FRivermaxMediaInitializerFeature::InitializeMediaObjectForTile(UObject* Med
 		RivermaxMediaOutput->AlignmentMode       = ERivermaxMediaAlignmentMode::FrameCreation;
 		RivermaxMediaOutput->bDoContinuousOutput = false;
 		RivermaxMediaOutput->FrameLockingMode    = ERivermaxFrameLockingMode::BlockOnReservation;
-		RivermaxMediaOutput->PresentationQueueSize = 2;
+		RivermaxMediaOutput->NumberOfTextureBuffers = 2;
 		RivermaxMediaOutput->bDoFrameCounterTimestamping = true;
 
 		RivermaxMediaOutput->VideoStream.bOverrideResolution = false;
@@ -101,7 +101,7 @@ void FRivermaxMediaInitializerFeature::InitializeMediaObjectForFullFrame(UObject
 	else if (URivermaxMediaOutput* RivermaxMediaOutput = Cast<URivermaxMediaOutput>(MediaObject))
 	{
 		RivermaxMediaOutput->FrameLockingMode = ERivermaxFrameLockingMode::BlockOnReservation;
-		RivermaxMediaOutput->PresentationQueueSize = 2;
+		RivermaxMediaOutput->NumberOfTextureBuffers = 2;
 		RivermaxMediaOutput->VideoStream.bOverrideResolution   = false;
 		RivermaxMediaOutput->VideoStream.PixelFormat           = ERivermaxMediaOutputPixelFormat::PF_10BIT_RGB;
 		RivermaxMediaOutput->VideoStream.InterfaceAddress      = GetRivermaxInterfaceAddress();
