@@ -27,7 +27,7 @@ public:
 	static UBlueprintGraphPin* FromNativePin(UEdGraphPin* Pin);
 	
 	/** 
- 	 * Because these pin objects are proxies for the underlying native pin, this function
+	 * Because these pin objects are proxies for the underlying native pin, this function
 	 * should be used for establishing whether to UBlueprintGraphPin objects refer to the 
 	 * same pin on a node
 	 * 
