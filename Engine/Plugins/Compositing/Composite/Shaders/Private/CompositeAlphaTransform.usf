@@ -1,0 +1,49 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Private/Common.ush"
+
+#include "CompositeCommon.ush"
+
+Texture2D Texture;
+SamplerState Sampler;
+uint PremultOp;
+uint bInvertSourceAlpha;
+uint OverrideOutputAlpha;
+
+#define PremultOp_None 0u
+#define PremultOp_Premultiply 1u
+#define PremultOp_Unpremultiply 2u
+
+#define OverrideOutput_None 0u
+#define OverrideOutput_Zero 1u
+#define OverrideOutput_One 2u
+
+void MainPS(
+    noperspective float4 InUVAndScreenPos : TEXCOORD0,
+    out float4 OutColor : SV_Target0
+    )
+{
+    float4 Color = Texture.SampleLevel(Sampler, InUVAndScreenPos.xy, 0);
+
+	Color.a = select(bInvertSourceAlpha > 0, saturate(1.0 - Color.a), Color.a);
+	
+	if(PremultOp == PremultOp_Premultiply)
+	{
+		Color.rgb *= Color.a;
+	}
+	else if(PremultOp == PremultOp_Unpremultiply)
+	{
+		Color.rgb *= SafeRcp(Color.a);
+	}
+
+	if(OverrideOutputAlpha == OverrideOutput_Zero)
+	{
+		Color.a = 0.0f;
+	}
+	else if(OverrideOutputAlpha == OverrideOutput_One)
+	{
+		Color.a = 1.0f;
+	}
+
+	OutColor = Color;
+}

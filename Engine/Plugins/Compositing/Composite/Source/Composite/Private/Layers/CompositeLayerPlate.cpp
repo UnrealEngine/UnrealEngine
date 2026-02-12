@@ -16,6 +16,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Passes/CompositePassDistortion.h"
+#include "Passes/CompositePassAlphaTransform.h"
 #include "Profile/IMediaProfileManager.h"
 #include "Profile/MediaProfile.h"
 #include "Profile/MediaProfilePlaybackManager.h"
@@ -486,7 +487,9 @@ UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
 bool UCompositeLayerPlate::GetProxy(FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
 {
 	using namespace UE::CompositeCore;
+	using namespace UE::Composite::Private;
 
+	// Default to engine black dummy texture
 	ResourceId TextureId = BUILT_IN_EMPTY_ID;
 
 	if (IsValid(Texture))
@@ -517,14 +520,46 @@ bool UCompositeLayerPlate::GetProxy(FCompositeTraversalContext& InContext, FScen
 		);
 	}
 
-	if (PlateMode == ECompositePlateMode::CompositeMesh && GetValidPrimitivesNum() > 0)
-	{
-		// Prioritize the built-in custom render pass when enabled
-		TextureId = BUILT_IN_CRP_ID;
-	}
+	const bool bActiveCompositeMeshes = GetValidPrimitivesNum() > 0;
 
 	FPassInputDecl PassInput;
-	PassInput.Set<FPassExternalResourceDesc>({ TextureId });
+
+	if (bActiveCompositeMeshes)
+	{
+		switch (PlateMode)
+		{
+		case ECompositePlateMode::Texture:
+			{
+				// For accurate blending through the holdout mask, the built-in custom render pass
+				// for composite meshes already unpremultiplies the alpha and makes it opaque.
+				// 
+				// We replicate this behavior here automatically with an additional alpha transform pass
+				// when composite meshes are in use, and the PlateMode is set to "Texture".
+				FPassInputDecl AlphaPassInputDecl;
+				AlphaPassInputDecl.Set<FPassExternalResourceDesc>({ TextureId });
+
+				FAlphaTransformPassProxy* AlphaPassProxy = InFrameAllocator.Create<FAlphaTransformPassProxy>(FPassInputDeclArray{ AlphaPassInputDecl });
+				AlphaPassProxy->PremultOp = ECompositeAlphaPremultiplication::Unpremultiply;
+				AlphaPassProxy->OverrideOutputAlpha = ECompositeAlphaOverride::One;
+
+				PassInput.Set<const FCompositeCorePassProxy*>(AlphaPassProxy);
+			}
+			break;
+		
+		case ECompositePlateMode::CompositeMesh:
+			// Prioritize the built-in custom render pass when enabled over TextureId
+			PassInput.Set<FPassExternalResourceDesc>({ BUILT_IN_CRP_ID });
+			break;
+		
+		default:
+			checkNoEntry();
+			break;
+		}
+	}
+	else
+	{
+		PassInput.Set<FPassExternalResourceDesc>({ TextureId });
+	}
 
 	AddChildPasses(PassInput, InContext, InFrameAllocator, LayerPasses);
 
