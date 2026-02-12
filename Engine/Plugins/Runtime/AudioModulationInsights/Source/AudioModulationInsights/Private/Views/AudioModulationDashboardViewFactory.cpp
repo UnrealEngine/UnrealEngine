@@ -315,7 +315,7 @@ namespace AudioModulationInsights
 							const FAudioModulationDashboardEntry& CastedInData = FAudioModulationDashboardEntry::CastEntry(InData);
 							if (CastedInData.ModulatorType == EModulatorTraceType::ControlBusMix)
 							{
-								return LOCTEXT("AudioModulation_ModulatorValueBusMix", "");
+								return FText() /* LOCTEXT("AudioModulation_ModulatorValueBusMix", "") */;
 							}
 							
 							return FText::AsNumber(CastedInData.Value, FSlateStyle::Get().GetLinearVolumeFloatFormat()); 
