@@ -1252,7 +1252,7 @@ void DrawPrimitiveBounds(const FLumenPrimitiveGroup& PrimitiveGroup, FLinearColo
 {
 	const uint8 DepthPriority = SDPG_World;
 
-	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : PrimitiveGroup.Primitives)
+	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : PrimitiveGroup.GetPrimitives())
 	{
 		const FMatrix& PrimitiveToWorld = PrimitiveSceneInfo->Proxy->GetLocalToWorld();
 		if (const FInstanceSceneDataBuffers *InstanceData = PrimitiveSceneInfo->GetInstanceSceneDataBuffers())
@@ -1410,7 +1410,7 @@ void VisualizeCardPlacement(FSceneRenderingBulkObjectAllocator& Allocator, const
 			break;
 
 		case 4:
-			bVisible = bVisible && PrimitiveGroup.bFarField;
+			bVisible = bVisible && PrimitiveGroup.IsFarField();
 			break;
 		}
 
@@ -1515,7 +1515,7 @@ void VisualizeCardGeneration(FSceneRenderingBulkObjectAllocator& Allocator, cons
 		if (WorldSpaceBoundingBox.ComputeSquaredDistanceToPoint((FVector3f)View.ViewMatrices.GetViewOrigin()) < GVisualizeLumenCardPlacementDistance * GVisualizeLumenCardPlacementDistance
 			&& ViewFrustum.IntersectBox((FVector)WorldSpaceBoundingBox.GetCenter(), (FVector)WorldSpaceBoundingBox.GetExtent()))
 		{
-			for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : PrimitiveGroup.Primitives)
+			for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : PrimitiveGroup.GetPrimitives())
 			{
 				if (PrimitiveSceneInfo && PrimitiveSceneInfo->Proxy)
 				{

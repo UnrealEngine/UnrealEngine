@@ -771,7 +771,7 @@ void LumenScene::AddCardCaptureDraws(
 		{
 			FPrimitiveComponentId SourceLandscapeComponentId;
 
-			if (PrimitiveGroup.bLandscape)
+			if (PrimitiveGroup.IsLandscape())
 			{
 				// Capture using the Nanite proxy if there is matching one
 				FPrimitiveSceneInfo const* const* Found = Scene->LandscapeToNaniteProxyMap.Find(PrimitiveSceneInfo->PrimitiveComponentId);
@@ -799,7 +799,7 @@ void LumenScene::AddCardCaptureDraws(
 					}
 				}
 
-				if (PrimitiveGroup.bLandscape)
+				if (PrimitiveGroup.IsLandscape())
 				{
 					// Nanite landscape mesh may be merged from multiple landscape components and each component becomes a material section.
 					// Here we find the source component material so we don't attempt to shade its cards using materials from other components.
@@ -822,7 +822,7 @@ void LumenScene::AddCardCaptureDraws(
 			{
 				int32 LODToRender = 0;
 
-				if (PrimitiveGroup.bLandscape)
+				if (PrimitiveGroup.IsLandscape())
 				{
 					// Landscape can't use last LOD, as it's a single quad with only 4 distinct heightfield values
 					// Also selected LOD needs to to match FLandscapeSectionLODUniformParameters uniform buffers
@@ -859,7 +859,7 @@ void LumenScene::AddCardCaptureDraws(
 					const FStaticMeshBatchRelevance& StaticMeshRelevance = PrimitiveSceneInfo->StaticMeshRelevances[MeshIndex];
 					const FStaticMeshBatch& StaticMesh = PrimitiveSceneInfo->StaticMeshes[MeshIndex];
 
-					bool bBuildMeshDrawCommands = (PrimitiveGroup.bLandscape ? StaticMeshRelevance.bUseForLumenSceneCapture : StaticMeshRelevance.bUseForMaterial) && StaticMeshRelevance.GetLODIndex() == LODToRender;
+					bool bBuildMeshDrawCommands = (PrimitiveGroup.IsLandscape() ? StaticMeshRelevance.bUseForLumenSceneCapture : StaticMeshRelevance.bUseForMaterial) && StaticMeshRelevance.GetLODIndex() == LODToRender;
 
 					if (bBuildMeshDrawCommands)
 					{

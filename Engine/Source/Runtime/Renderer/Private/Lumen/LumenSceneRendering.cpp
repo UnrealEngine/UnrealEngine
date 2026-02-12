@@ -825,7 +825,7 @@ bool UpdateStaticMeshes(const FLumenPrimitiveGroup& PrimitiveGroup, FLumenCardRe
 {
 	bool bReadyToRender = true;
 
-	for (FPrimitiveSceneInfo* PrimitiveSceneInfo : PrimitiveGroup.Primitives)
+	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : PrimitiveGroup.GetPrimitives())
 	{
 		if (PrimitiveSceneInfo && PrimitiveSceneInfo->Proxy->AffectsDynamicIndirectLighting())
 		{
@@ -834,7 +834,7 @@ bool UpdateStaticMeshes(const FLumenPrimitiveGroup& PrimitiveGroup, FLumenCardRe
 				bReadyToRender = false;
 			}
 
-			if (PrimitiveGroup.bHeightfield && PrimitiveSceneInfo->Proxy->HeightfieldHasPendingStreaming())
+			if (PrimitiveGroup.IsHeightfield() && PrimitiveSceneInfo->Proxy->HeightfieldHasPendingStreaming())
 			{
 				bReadyToRender = false;
 			}
@@ -1242,7 +1242,7 @@ void ProcessSceneRemoveOpsReadbackData(FLumenSceneData& LumenSceneData, const FL
 			if (LumenSceneData.PrimitiveGroups.IsAllocated(PrimitiveGroupIndex))
 			{
 				const FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData.PrimitiveGroups[PrimitiveGroupIndex];
-				if (PrimitiveGroup.bValidMeshCards && PrimitiveGroup.MeshCardsIndex >= 0)
+				if (PrimitiveGroup.HasValidMeshCards() && PrimitiveGroup.MeshCardsIndex >= 0)
 				{
 					LumenSceneData.RemoveMeshCards(PrimitiveGroupIndex);
 					++NumMeshCardsRemoves;
@@ -1269,7 +1269,7 @@ void ProcessSceneAddOpsReadbackData(FLumenSceneData& LumenSceneData, const FLume
 			if (LumenSceneData.PrimitiveGroups.IsAllocated(AddOp.PrimitiveGroupIndex))
 			{
 				const FLumenPrimitiveGroup& PrimitiveGroup = LumenSceneData.PrimitiveGroups[AddOp.PrimitiveGroupIndex];
-				if (PrimitiveGroup.bValidMeshCards && PrimitiveGroup.MeshCardsIndex == -1)
+				if (PrimitiveGroup.HasValidMeshCards() && PrimitiveGroup.MeshCardsIndex == -1)
 				{
 					FMeshCardsAdd& MeshCardsAdd = MeshCardsAdds.AddDefaulted_GetRef();
 					MeshCardsAdd.PrimitiveGroupIndex = AddOp.PrimitiveGroupIndex;
@@ -2207,9 +2207,9 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 						const FLumenPrimitiveGroup& LumenPrimitiveGroup = LumenSceneData.PrimitiveGroups[CardPageRenderData.PrimitiveGroupIndex];
 
 						UE_LOG(LogRenderer, Log, TEXT("%s Instance:%d NumPrimsInGroup: %d"),
-							*LumenPrimitiveGroup.Primitives[0]->Proxy->GetStatId().GetName().ToString(),
+							*LumenPrimitiveGroup.GetPrimitives()[0]->Proxy->GetStatId().GetName().ToString(),
 							LumenPrimitiveGroup.PrimitiveInstanceIndex,
-							LumenPrimitiveGroup.Primitives.Num());
+							LumenPrimitiveGroup.GetPrimitives().Num());
 					}
 				}
 			}
@@ -2225,7 +2225,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 				const FLumenCard& Card = LumenSceneData.Cards[CardPageRenderData.CardIndex];
 				ensure(Card.bVisible);
 
-				if (PrimitiveGroup.bLandscape)
+				if (PrimitiveGroup.IsLandscape())
 				{
 					LumenScene::AddCardCaptureDraws(
 						Scene,
@@ -2241,7 +2241,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 						Scene,
 						CardPageRenderData,
 						PrimitiveGroup,
-						PrimitiveGroup.Primitives,
+						PrimitiveGroup.GetPrimitives(),
 						LumenCardRenderer.MeshDrawCommands,
 						LumenCardRenderer.MeshDrawPrimitiveIds);
 				}

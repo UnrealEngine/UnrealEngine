@@ -160,7 +160,7 @@ public:
 		const FDFVector3 WorldPosition(WorldOBB.Origin);
 
 		const FIntPoint ResLevelBias = Card.ResLevelToResLevelXYBias();
-		const uint32 LightingChannelMask = InPrimitiveGroup ? InPrimitiveGroup->LightingChannelMask : MAX_uint8;
+		const uint32 LightingChannelMask = InPrimitiveGroup ? InPrimitiveGroup->GetLightingChannelMask() : 0xF;
 
 		uint32 Packed0W = 0;
 		Packed0W = uint8(ResLevelBias.X) & 0xFF;
@@ -281,10 +281,10 @@ void FLumenPrimitiveGroupGPUData::FillData(const FLumenPrimitiveGroup& RESTRICT 
 	OutData[0].W = *((float*) &MeshCardsIndex);
 
 	uint32 PackedFlags = 0;
-	PackedFlags |= PrimitiveGroup.bValidMeshCards		? 0x01 : 0;
-	PackedFlags |= PrimitiveGroup.bFarField				? 0x02 : 0;
-	PackedFlags |= PrimitiveGroup.bHeightfield			? 0x04 : 0;
-	PackedFlags |= PrimitiveGroup.bEmissiveLightSource	? 0x08 : 0;
+	PackedFlags |= PrimitiveGroup.HasValidMeshCards()		? 0x01 : 0;
+	PackedFlags |= PrimitiveGroup.IsFarField()				? 0x02 : 0;
+	PackedFlags |= PrimitiveGroup.IsHeightfield()			? 0x04 : 0;
+	PackedFlags |= PrimitiveGroup.IsEmissiveLightSource()	? 0x08 : 0;
 	OutData[1].W = *((float*) &PackedFlags);
 
 	static_assert(DataStrideInFloat4s == 2, "Data stride doesn't match");
@@ -676,7 +676,7 @@ void FLumenSceneData::UpdatePrimitiveGroupCullingInfo(const FLumenPrimitiveGroup
 	if (!bForcePrimitiveLevel)
 	{
 		CullingInfo.bVisible = PrimitiveGroup.MeshCardsIndex >= 0;
-		CullingInfo.bValidMeshCards = PrimitiveGroup.bValidMeshCards;
+		CullingInfo.bValidMeshCards = PrimitiveGroup.HasValidMeshCards();
 	}
 }
 
@@ -726,7 +726,7 @@ public:
 
 void BuildMeshCardsDataForHeightfield(const FLumenPrimitiveGroup& PrimitiveGroup, FMeshCardsBuildData& MeshCardsBuildData, FMatrix& MeshCardsLocalToWorld)
 {
-	const FPrimitiveSceneProxy* Proxy = PrimitiveGroup.Primitives[0]->Proxy;
+	const FPrimitiveSceneProxy* Proxy = PrimitiveGroup.GetPrimitives()[0]->Proxy;
 
 	MeshCardsLocalToWorld = Proxy->GetLocalToWorld();
 
@@ -760,7 +760,7 @@ void BuildMeshCardsDataForMergedInstances(const FLumenPrimitiveGroup& PrimitiveG
 
 	// Pick first largest bbox as a reference frame
 	float LargestInstanceArea = -1.0f;
-	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : PrimitiveGroup.Primitives)
+	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : PrimitiveGroup.GetPrimitives())
 	{
 		const FMatrix& PrimitiveToWorld = PrimitiveSceneInfo->Proxy->GetLocalToWorld();
 		const FBoxSphereBounds& PrimitiveBounds = PrimitiveSceneInfo->Proxy->GetBounds();
@@ -791,7 +791,7 @@ void BuildMeshCardsDataForMergedInstances(const FLumenPrimitiveGroup& PrimitiveG
 
 	FLumenMergedMeshCards MergedMeshCards;
 
-	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : PrimitiveGroup.Primitives)
+	for (const FPrimitiveSceneInfo* PrimitiveSceneInfo : PrimitiveGroup.GetPrimitives())
 	{
 		const FCardRepresentationData* CardRepresentationData = PrimitiveSceneInfo->Proxy->GetMeshCardRepresentation();
 
@@ -876,7 +876,7 @@ void FLumenSceneData::AddMeshCards(int32 PrimitiveGroupIndex)
 
 	if (PrimitiveGroup.MeshCardsIndex < 0)
 	{
-		if (PrimitiveGroup.bHeightfield)
+		if (PrimitiveGroup.IsHeightfield())
 		{
 			// Landscape component handling
 			FMatrix LocalToWorld;
@@ -897,8 +897,8 @@ void FLumenSceneData::AddMeshCards(int32 PrimitiveGroupIndex)
 		else
 		{
 			// Single mesh
-			ensure(PrimitiveGroup.Primitives.Num() == 1);
-			const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveGroup.Primitives[0];
+			ensure(PrimitiveGroup.GetPrimitives().Num() == 1);
+			const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveGroup.GetPrimitives()[0];
 
 			FMatrix LocalToWorld = PrimitiveSceneInfo->Proxy->GetLocalToWorld();
 			if (const FInstanceSceneDataBuffers *InstanceData = PrimitiveSceneInfo->GetInstanceSceneDataBuffers())
@@ -927,9 +927,9 @@ void FLumenSceneData::AddMeshCards(int32 PrimitiveGroupIndex)
 			FLumenMeshCards& MeshCardsInstance = MeshCards[PrimitiveGroup.MeshCardsIndex];
 
 			MeshCardsInstance.ScenePrimitiveIndices.Reset();
-			MeshCardsInstance.ScenePrimitiveIndices.Reserve(PrimitiveGroup.Primitives.Num());
+			MeshCardsInstance.ScenePrimitiveIndices.Reserve(PrimitiveGroup.GetPrimitives().Num());
 
-			for (const FPrimitiveSceneInfo* ScenePrimitive : PrimitiveGroup.Primitives)
+			for (const FPrimitiveSceneInfo* ScenePrimitive : PrimitiveGroup.GetPrimitives())
 			{
 				if (ScenePrimitive->IsIndexValid())
 				{
@@ -943,7 +943,7 @@ void FLumenSceneData::AddMeshCards(int32 PrimitiveGroupIndex)
 		else
 		{
 			// Can't spawn mesh cards, mark this primitive as invalid
-			PrimitiveGroup.bValidMeshCards = false;
+			PrimitiveGroup.SetHasValidMeshCards(false);
 			UpdatePrimitiveGroupGPUBufferEntry(PrimitiveGroupIndex);
 			CullingInfo.bValidMeshCards = false;
 		}
@@ -994,7 +994,7 @@ void FLumenSceneData::AddMeshCardsFromBuildData(int32 PrimitiveGroupIndex, const
 	const FVector3f ScaledBoundSize = (FVector3f)MeshCardsBuildData.Bounds.GetSize() * LocalToWorldScale;
 	const FVector3f FaceSurfaceArea(ScaledBoundSize.Y * ScaledBoundSize.Z, ScaledBoundSize.X * ScaledBoundSize.Z, ScaledBoundSize.Y * ScaledBoundSize.X);
 	const float LargestFaceArea = FaceSurfaceArea.GetMax();
-	const float MinFaceSurfaceArea = LumenMeshCards::GetCardMinSurfaceArea(PrimitiveGroup.bEmissiveLightSource);
+	const float MinFaceSurfaceArea = LumenMeshCards::GetCardMinSurfaceArea(PrimitiveGroup.IsEmissiveLightSource());
 
 	if (LargestFaceArea > MinFaceSurfaceArea
 		&& IsMatrixOrthogonal(LocalToWorld)) // #lumen_todo: implement card capture for non orthogonal local to world transforms
@@ -1030,7 +1030,7 @@ void FLumenSceneData::AddMeshCardsFromBuildData(int32 PrimitiveGroupIndex, const
 
 			MeshCardsIndicesToUpdateInBuffer.Add(MeshCardsIndex);
 
-			if (PrimitiveGroup.bHeightfield)
+			if (PrimitiveGroup.IsHeightfield())
 			{
 				const int32 HeightfieldIndex = Heightfields.AddSpan(1);
 				PrimitiveGroup.HeightfieldIndex = HeightfieldIndex;
@@ -1499,9 +1499,9 @@ void FLumenMeshCards::Initialize(
 	FirstCardIndex = InFirstCardIndex;
 	NumCards = InNumCards;
 
-	bFarField = PrimitiveGroup.bFarField;
-	bHeightfield = PrimitiveGroup.bHeightfield;
-	bEmissiveLightSource = PrimitiveGroup.bEmissiveLightSource;
+	bFarField = PrimitiveGroup.IsFarField();
+	bHeightfield = PrimitiveGroup.IsHeightfield();
+	bEmissiveLightSource = PrimitiveGroup.IsEmissiveLightSource();
 
 	SetTransform(InLocalToWorld);
 }

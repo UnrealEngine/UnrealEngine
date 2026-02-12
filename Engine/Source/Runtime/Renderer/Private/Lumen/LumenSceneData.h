@@ -405,8 +405,29 @@ public:
 // Defines a group of scene primitives for a given LOD level 
 class FLumenPrimitiveGroup
 {
+private:
+	static constexpr SIZE_T PrimitivesArrayElementSize = sizeof(FPrimitiveSceneInfo*);
+
+	union
+	{
+		FPrimitiveSceneInfo* PrimitiveInlined = nullptr;
+		FPrimitiveSceneInfo** PrimitivesArray;
+	};
+
+	uint32 NumPrimitives : 24 = 0;
+	uint32 bValidMeshCards : 1 = false;
+	uint32 bFarField : 1 = false;
+	uint32 bHeightfield : 1 = false;
+	uint32 bEmissiveLightSource : 1 = false;
+	uint32 bOpaqueOrMasked : 1 = true;
+	/** Note that non-landscape proxies may be represented through a "heightfield"-like projection */
+	uint32 bLandscape : 1 = false;
+
+	uint32 PrimitivesArrayMax : 24 = 0;
+	// Use 4 bits to match FLumenCardGPUData::FillData but should really only need 3 bits
+	uint32 LightingChannelMask : 4 = 0xF;
+
 public:
-	TArray<FPrimitiveSceneInfo*, TInlineAllocator<1>> Primitives;
 	int32 PrimitiveInstanceIndex = -1;
 	int32 MeshCardsIndex = -1;
 	int32 HeightfieldIndex = -1;
@@ -417,16 +438,44 @@ public:
 	Experimental::FHashElementId RayTracingGroupMapElementId;
 	float CardResolutionScale = 1.0f;
 
-	uint8 bValidMeshCards : 1 = false;
-	uint8 bFarField : 1 = false;
-	uint8 bHeightfield : 1 = false;
-	uint8 bEmissiveLightSource : 1 = false;
-	uint8 bOpaqueOrMasked : 1 = true;
+	FLumenPrimitiveGroup() = default;
+	~FLumenPrimitiveGroup();
 
-	/** Note that non-landscape proxies may be represented through a "heightfield"-like projection */
-	uint8 bLandscape : 1 = false;
+	FLumenPrimitiveGroup(const FLumenPrimitiveGroup& Other);
+	FLumenPrimitiveGroup(FLumenPrimitiveGroup&& Other);
 
-	uint8 LightingChannelMask = MAX_uint8;
+	FLumenPrimitiveGroup& operator=(const FLumenPrimitiveGroup& Other);
+	FLumenPrimitiveGroup& operator=(FLumenPrimitiveGroup&& Other);
+
+	void AddPrimitive(FPrimitiveSceneInfo* PrimitiveSceneInfo);
+	void RemovePrimitiveAtSwap(int32 Index, EAllowShrinking AllowShrinking = EAllowShrinking::Default);
+	TConstArrayView<FPrimitiveSceneInfo*> GetPrimitives() const;
+
+	SIZE_T GetPrimitivesArrayAllocatedSize() const
+	{
+		return PrimitivesArrayMax * PrimitivesArrayElementSize;
+	}
+
+	void SetHasValidMeshCards(bool bValue) { bValidMeshCards = bValue; }
+	bool HasValidMeshCards() const { return bValidMeshCards; }
+
+	void SetIsFarField(bool bValue) { bFarField = bValue; }
+	bool IsFarField() const { return bFarField; }
+
+	void SetIsHeightfield(bool bValue) { bHeightfield = bValue; }
+	bool IsHeightfield() const { return bHeightfield; }
+
+	void SetIsEmissiveLightSource(bool bValue) { bEmissiveLightSource = bValue; }
+	bool IsEmissiveLightSource() const { return bEmissiveLightSource; }
+
+	void SetIsOpaqueOrMasked(bool bValue) { bOpaqueOrMasked = bValue; }
+	bool IsOpaqueOrMasked() const { return bOpaqueOrMasked; }
+
+	void SetIsLandscape(bool bValue) { bLandscape = bValue; }
+	bool IsLandscape() const { return bLandscape; }
+
+	void SetLightingChannelMask(uint8 InLightingChannelMask) { LightingChannelMask = InLightingChannelMask; }
+	uint8 GetLightingChannelMask() const { return LightingChannelMask; }
 
 	bool HasMergedInstances() const;
 
@@ -434,6 +483,14 @@ public:
 	{
 		return RayTracingGroupMapElementId.IsValid();
 	}
+
+private:
+	bool HasPrimitivesArray() const
+	{
+		return NumPrimitives > 1u;
+	}
+
+	void FreePrimitivesArray();
 };
 
 struct FLumenPrimitiveGroupCullingInfo
@@ -457,10 +514,10 @@ struct FLumenPrimitiveGroupCullingInfo
 
 	FLumenPrimitiveGroupCullingInfo(const FRenderBounds& Bounds, const FLumenPrimitiveGroup& PrimitiveGroup, int32 InPrimitiveGroupIndex)
 		: bVisible(false)
-		, bValidMeshCards(PrimitiveGroup.bValidMeshCards)
-		, bFarField(PrimitiveGroup.bFarField)
-		, bEmissiveLightSource(PrimitiveGroup.bEmissiveLightSource)
-		, bOpaqueOrMasked(PrimitiveGroup.bOpaqueOrMasked)
+		, bValidMeshCards(PrimitiveGroup.HasValidMeshCards())
+		, bFarField(PrimitiveGroup.IsFarField())
+		, bEmissiveLightSource(PrimitiveGroup.IsEmissiveLightSource())
+		, bOpaqueOrMasked(PrimitiveGroup.IsOpaqueOrMasked())
 		, NumInstances(0)
 		, PrimitiveGroupIndex(InPrimitiveGroupIndex)
 		, WorldSpaceBoundingBox(Bounds)
