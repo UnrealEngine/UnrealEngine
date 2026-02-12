@@ -1381,7 +1381,8 @@ struct FOffMeshData
 		NewInfo.type = DT_OFFMESH_CON_POINT | 
 			(Link.Direction == ENavLinkDirection::BothWays ? DT_OFFMESH_CON_BIDIR : 0) |
 			(Link.bSnapToCheapestArea ? DT_OFFMESH_CON_CHEAPAREA : 0) |
-			(Link.bIsGenerated ? DT_OFFMESH_CON_GENERATED : 0);
+			(Link.bIsGenerated ? DT_OFFMESH_CON_GENERATED : 0) |
+			(Link.Direction == ENavLinkDirection::RightToLeft ? DT_OFFMESH_CON_REVERSED : 0);
 
 		NewInfo.snapRadius = Link.SnapRadius;
 		NewInfo.snapHeight = Link.bUseSnapHeight ? Link.SnapHeight : DefaultSnapHeight;
@@ -3781,8 +3782,17 @@ struct FTileGenerationContext
 static void AddGeneratedLinks(
 	TInlineGeneratedNavLinkArray& OutGeneratedLinks,
 	const dtLinkBuilderConfig& linkBuilderConfig,
-	const dtNavLinkBuilder& linkBuilder)
+	const dtNavLinkBuilder& linkBuilder,
+	const dtReal* TileBoundsMin,
+	const dtReal* TileBoundsMax)
 {
+	// Helper to check if a point is inside the tile's XZ bounds
+	auto IsInsideTileXZ = [&TileBoundsMin, &TileBoundsMax](const dtReal* pos) -> bool
+	{
+		return pos[0] >= TileBoundsMin[0] && pos[0] <= TileBoundsMax[0]
+			&& pos[2] >= TileBoundsMin[2] && pos[2] <= TileBoundsMax[2];
+	};
+
 	auto AddLinkSharedLambda = [&OutGeneratedLinks](const dtNavLinkBuilderJumpConfig& config) -> FGeneratedNavigationLink&
 	{
 		FGeneratedNavigationLink& NewLink = OutGeneratedLinks.Emplace_GetRef();
@@ -3792,48 +3802,68 @@ static void AddGeneratedLinks(
 	};
 
 	// Used when we're provided with identical up and down areas. In this situation, a single bidirectional link is sufficient for our needs
-	auto AddBidirectionalLinkLambda = [&AddLinkSharedLambda](const dtNavLinkBuilderJumpConfig& config, const dtReal* posA, const dtReal* posB)
-	{
-		const FVector LeftPos = Recast2UnrealPoint(posA);
-		const FVector RightPos = Recast2UnrealPoint(posB);
-
-		FGeneratedNavigationLink& NewLink = AddLinkSharedLambda(config);
-		NewLink.generatedLinkArea = config.downDirArea;
-		NewLink.generatedLinkPolyFlag = config.downDirPolyFlag;
-		NewLink.Left = LeftPos;
-		NewLink.Right = RightPos;
-	};
-
-	// Used when we're provided with different up and down areas. In this situation, we need to create two different one-way link representations in order to meet our needs
-	auto AddDirectionalLinksLambda = [&AddLinkSharedLambda](const dtNavLinkBuilderJumpConfig& config, const dtReal* posA, const dtReal* posB)
+	auto AddBidirectionalLinkLambda = [&IsInsideTileXZ , &AddLinkSharedLambda](const dtNavLinkBuilderJumpConfig& config, const dtReal* posA, const dtReal* posB)
 	{
 		const FVector UnrealPosA = Recast2UnrealPoint(posA);
 		const FVector UnrealPosB = Recast2UnrealPoint(posB);
 
-		const bool bABDown = UnrealPosA.Z > UnrealPosB.Z;
+		// Check if the endpoints are in the current tile and, if posA isn't inside this one, flip the direction.
+		// Always keep the direction from owner position to far position.
 
-		const FVector DownLinkLeft = bABDown ? UnrealPosA : UnrealPosB;
-		const FVector DownLinkRight = bABDown ? UnrealPosB : UnrealPosA;
+		const bool bAInside = IsInsideTileXZ(posA);
+		const bool bBInside = IsInsideTileXZ(posB);
+		const bool bSwapForOwnership = !bAInside && bBInside;
+
+		const FVector OwnerPos = bSwapForOwnership ? UnrealPosB : UnrealPosA;
+		const FVector FarPos = bSwapForOwnership ? UnrealPosA : UnrealPosB;
+
+		FGeneratedNavigationLink& NewLink = AddLinkSharedLambda(config);
+		NewLink.generatedLinkArea = config.downDirArea;
+		NewLink.generatedLinkPolyFlag = config.downDirPolyFlag;
+		NewLink.Left = OwnerPos;
+		NewLink.Right = FarPos;
+	};
+
+	// Used when we're provided with different up and down areas. In this situation, we need to create two different one-way link representations in order to meet our needs
+	auto AddDirectionalLinksLambda = [&IsInsideTileXZ, &AddLinkSharedLambda](const dtNavLinkBuilderJumpConfig& config, const dtReal* posA, const dtReal* posB)
+	{
+		const FVector UnrealPosA = Recast2UnrealPoint(posA);
+		const FVector UnrealPosB = Recast2UnrealPoint(posB);
+
+		const bool bAInside = IsInsideTileXZ(posA);
+		const bool bBInside = IsInsideTileXZ(posB);
+		const bool bSwap = !bAInside && bBInside;
+
+		const FVector OwnerPos = bSwap ? UnrealPosB : UnrealPosA;
+		const FVector FarPos = bSwap ? UnrealPosA : UnrealPosB;
+
+		// Both directions of the links share the same Left (owner) and Right (far) positions.
+		// They are distinguished by Direction: the "down" link uses LeftToRight, while the "up"
+		// link uses RightToLeft, which sets DT_OFFMESH_CON_REVERSED to swap traversal semantics.
+		// If ownership was swapped (bSwap), these directions are inverted.
 
 		if (config.downDirArea != RECAST_NULL_AREA)
 		{
 			FGeneratedNavigationLink& DownLink = AddLinkSharedLambda(config);
 			DownLink.generatedLinkArea = config.downDirArea;
 			DownLink.generatedLinkPolyFlag = config.downDirPolyFlag;
-			DownLink.Left = DownLinkLeft;
-			DownLink.Right = DownLinkRight;
-			DownLink.Direction = ENavLinkDirection::LeftToRight;
+			DownLink.Left = OwnerPos;
+			DownLink.Right = FarPos;
+			DownLink.Direction = bSwap
+				? ENavLinkDirection::RightToLeft
+				: ENavLinkDirection::LeftToRight;
 		}
 
 		if (config.upDirArea != RECAST_NULL_AREA)
 		{
-			// Note that in order for this link to be recognized by the navigation system, it needs to have unique left/right points, which is why the left and right points are flipped and we're marking this link as left-to-right
 			FGeneratedNavigationLink& UpLink = AddLinkSharedLambda(config);
 			UpLink.generatedLinkArea = config.upDirArea;
 			UpLink.generatedLinkPolyFlag = config.upDirPolyFlag;
-			UpLink.Left = DownLinkRight;
-			UpLink.Right = DownLinkLeft;
-			UpLink.Direction = ENavLinkDirection::LeftToRight;
+			UpLink.Left = OwnerPos;
+			UpLink.Right = FarPos;
+			UpLink.Direction = bSwap
+				? ENavLinkDirection::LeftToRight
+				: ENavLinkDirection::RightToLeft;
 		}
 	};
 
@@ -4000,7 +4030,11 @@ dtStatus FRecastTileGenerator::BuildTileCacheLinks(FNavMeshBuildContext& BuildCo
 #endif // RECAST_INTERNAL_DEBUG_DATA
 	}
 
-	AddGeneratedLinks(OutGeneratedLinks, linkBuilderConfig, linkBuilder);
+	const FBox RcTileBB = Unreal2RecastBox(TileBB);
+	const FVector RcTileMin(RcTileBB.Min);
+	const FVector RcTileMax(RcTileBB.Max);
+
+	AddGeneratedLinks(OutGeneratedLinks, linkBuilderConfig, linkBuilder, &RcTileMin.X, &RcTileMax.X);
 
 	LogOnExit();
 	return DT_SUCCESS;

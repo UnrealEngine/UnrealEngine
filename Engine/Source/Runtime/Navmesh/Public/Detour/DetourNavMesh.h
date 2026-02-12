@@ -115,6 +115,8 @@ static const unsigned char DT_OFFMESH_CON_POINT		= 0x02;		//UE
 static const unsigned char DT_OFFMESH_CON_SEGMENT	= 0x04;		//UE
 static const unsigned char DT_OFFMESH_CON_CHEAPAREA = 0x08;		//UE
 static const unsigned char DT_OFFMESH_CON_GENERATED = 0x10;		//UE
+/// A flag that indicates whether the direction of travel along the one-way off-mesh connection is actually reversed.
+static const unsigned char DT_OFFMESH_CON_REVERSED  = 0x20;		//UE
 
 /// The maximum number of user defined area ids.
 /// @ingroup detour
@@ -297,7 +299,7 @@ struct dtOffMeshSegmentConnection
 	/// Sets link flags
 	inline void setFlags(unsigned char conFlags)
 	{
-		flags = ((conFlags & DT_OFFMESH_CON_BIDIR) ? 0x80 : 0); 
+		flags = ((conFlags & DT_OFFMESH_CON_BIDIR) ? 0x80 : 0) ;
 	}
 
 	/// Gets the link direction
@@ -339,7 +341,8 @@ struct dtOffMeshConnection
 	{
 		flags = ((conTypeFlags & DT_OFFMESH_CON_BIDIR) ? 0x80 : 0) |
 				((conTypeFlags & DT_OFFMESH_CON_CHEAPAREA) ? 0x40 : 0) |
-				((conTypeFlags & DT_OFFMESH_CON_GENERATED) ? 0x20 : 0);
+				((conTypeFlags & DT_OFFMESH_CON_GENERATED) ? 0x20 : 0) | 
+				((conTypeFlags & DT_OFFMESH_CON_REVERSED) ? 0x10 : 0);
 	}
 
 	/// Gets the link direction
@@ -350,6 +353,10 @@ struct dtOffMeshConnection
 
 	/// Indicates if the link was automatically generated
 	inline bool getIsGenerated() const { return (flags & 0x20) != 0; }
+	
+	/// Indicates if the link is reversed
+	inline bool getIsReversed() const { return (flags & 0x10) != 0; }
+
 	//@UE END
 };
 

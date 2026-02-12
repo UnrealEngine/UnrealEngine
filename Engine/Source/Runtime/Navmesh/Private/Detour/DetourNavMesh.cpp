@@ -1323,35 +1323,44 @@ void dtNavMesh::connectExtOffMeshLinks(dtMeshTile* tile, dtMeshTile* target, int
 		// Avoid linking back into the same ground poly
 		if (!ref || (targetLandPoly == ref))
 			continue;
-		// Make sure the location is on current mesh.
-		dtReal* v = &target->verts[targetPoly->verts[1]*3];
+
+		// For reversed links, the landing vertex is verts[0] instead of verts[1].
+		const bool bReversed = targetCon->getIsReversed();
+		const int landingVertIdx = bReversed ? 0 : 1;
+		dtReal* v = &target->verts[targetPoly->verts[landingVertIdx] * 3];
 		dtVcopy(v, nearestPt);
-		
-		unsigned char linkSide = oppositeSide | DT_LINK_FLAG_OFFMESH_CON | biDirFlag;
+
+		// Link off-mesh connection to landing poly.
+		// For reversed links, this is the backtracker direction.
+		unsigned char fwdLinkSide = oppositeSide | DT_LINK_FLAG_OFFMESH_CON | biDirFlag;
 		if (tile != target)
 		{
-			linkSide &= ~DT_CONNECTION_INTERNAL;
+			fwdLinkSide &= ~DT_CONNECTION_INTERNAL;
+		}
+		if (bReversed && biDirFlag == 0)
+		{
+			fwdLinkSide |= DT_LINK_FLAG_OFFMESH_CON_BACKTRACKER;
 		}
 
 		// Link off-mesh connection to target poly.
 		const unsigned int landPolyIdx = decodePolyIdPoly(ref);
-		linkOffMeshHelper(target, targetCon->poly, tile, landPolyIdx, linkSide, 1);
+		const unsigned char landingEdge = bReversed ? 0 : 1;
 
-		// Link target poly to off-mesh connection.
-		linkSide = (unsigned char)(side == -1 ? DT_CONNECTION_INTERNAL : side) | DT_LINK_FLAG_OFFMESH_CON | biDirFlag;
+		linkOffMeshHelper(target, targetCon->poly, tile, landPolyIdx, fwdLinkSide, landingEdge);
+
+		// Link landing poly back to off-mesh connection.
+		// For non-reversed unidirectional links, this is the backtracker direction.
+		unsigned char bckLinkSide = (unsigned char)(side == -1 ? DT_CONNECTION_INTERNAL : side) | DT_LINK_FLAG_OFFMESH_CON | biDirFlag;
 		if (tile != target)
 		{
-			linkSide &= ~DT_CONNECTION_INTERNAL;
+			bckLinkSide &= ~DT_CONNECTION_INTERNAL;
 		}
-
-		if (biDirFlag == 0)
+		if (!bReversed && biDirFlag == 0)
 		{
-			// if it's not a bi-directional link put it in anyway
-			// just annotate it accordingly
-			linkSide |= DT_LINK_FLAG_OFFMESH_CON_BACKTRACKER;
+			bckLinkSide |= DT_LINK_FLAG_OFFMESH_CON_BACKTRACKER;
 		}
 
-		linkOffMeshHelper(tile, landPolyIdx, target, targetCon->poly, linkSide, 0xff);
+		linkOffMeshHelper(tile, landPolyIdx, target, targetCon->poly, bckLinkSide, 0xff);
 
 #if WITH_NAVMESH_CLUSTER_LINKS
 		if (updateCLinks)
@@ -1366,10 +1375,12 @@ void dtNavMesh::connectExtOffMeshLinks(dtMeshTile* tile, dtMeshTile* target, int
 				unsigned int thisClusterIdx = tile->polyClusters[thisPolyIdx];
 				const bool bUniqueCheck = true;
 
-				const unsigned char flagsFwd = DT_CLINK_VALID_FWD | (biDirFlag ? DT_CLINK_VALID_BCK : 0);
-				const unsigned char flagsBck = DT_CLINK_VALID_BCK | (biDirFlag ? DT_CLINK_VALID_FWD : 0);
+				const unsigned char baseFwd = bReversed ? DT_CLINK_VALID_BCK : DT_CLINK_VALID_FWD;
+				const unsigned char baseBck = bReversed ? DT_CLINK_VALID_FWD : DT_CLINK_VALID_BCK;
+				const unsigned char flagsFwd = baseFwd | (biDirFlag ? baseBck : 0);
+				const unsigned char flagsBck = baseBck | (biDirFlag ? baseFwd : 0);
 
-				connectClusterLink(target, targetClusterIdx, tile, thisClusterIdx, flagsFwd, bUniqueCheck);				
+				connectClusterLink(target, targetClusterIdx, tile, thisClusterIdx, flagsFwd, bUniqueCheck);
 				connectClusterLink(tile, thisClusterIdx, target, targetClusterIdx, flagsBck, bUniqueCheck);
 			}
 		}
@@ -1457,17 +1468,25 @@ void dtNavMesh::baseOffMeshLinks(dtMeshTile* tile)
 		if (!ref) continue;
 
 		// Make sure the location is on current mesh.
-		dtReal* v = &tile->verts[poly->verts[0]*3];
+		const bool bReversed = con->getIsReversed();
+		const int baseVertIdx = bReversed ? 1 : 0;
+		dtReal* v = &tile->verts[poly->verts[baseVertIdx] * 3];
 		dtVcopy(v, nearestPt);
 
 		unsigned char sideFwd = DT_CONNECTION_INTERNAL | DT_LINK_FLAG_OFFMESH_CON | (con->getBiDirectional() ? DT_LINK_FLAG_OFFMESH_CON_BIDIR : 0);
 		unsigned char sideBck = sideFwd | DT_LINK_FLAG_OFFMESH_CON_BACKTRACKER;
 
-		// Link off-mesh connection to target poly.
-		linkOffMeshHelper(tile, con->poly, tile, decodePolyIdPoly(ref), sideBck, 0);
+		// For reversed links, swap forward/backward so that the normal traversal
+		// direction goes from pos[3] to pos[0] (i.e. B0 to A0).
+		const unsigned char sideToLocal = bReversed ? sideFwd : sideBck;
+		const unsigned char sideFromLocal = bReversed ? sideBck : sideFwd;
+		const int baseEdge = bReversed ? 1 : 0;
 
-		// Start end-point is always connect back to off-mesh connection.
-		linkOffMeshHelper(tile, decodePolyIdPoly(ref), tile, con->poly, sideFwd, 0xff);
+		// Link off-mesh connection to local ground poly.
+		linkOffMeshHelper(tile, con->poly, tile, decodePolyIdPoly(ref), sideToLocal, baseEdge);
+
+		// Link local ground poly back to off-mesh connection.
+		linkOffMeshHelper(tile, decodePolyIdPoly(ref), tile, con->poly, sideFromLocal, 0xff);
 	}
 }
 

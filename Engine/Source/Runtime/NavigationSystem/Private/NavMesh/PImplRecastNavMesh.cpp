@@ -2912,7 +2912,7 @@ void FPImplRecastNavMesh::GetTilePolyEdges(const dtMeshTile& Tile, bool bGatherI
 	}
 }
 
-uint8 GetValidEnds(const dtNavMesh& NavMesh, const dtMeshTile& Tile, const dtPoly& Poly)
+uint8 GetValidEnds(const dtNavMesh& NavMesh, const dtMeshTile& Tile, const dtPoly& Poly, const bool bIsReversed = false)
 {
 	if (Poly.getType() == DT_POLYTYPE_GROUND)
 	{
@@ -2929,11 +2929,11 @@ uint8 GetValidEnds(const dtNavMesh& NavMesh, const dtMeshTile& Tile, const dtPol
 
 		if (link.edge == 0)
 		{
-			ValidEnds |= FRecastDebugGeometry::OMLE_Left;
+			ValidEnds |= bIsReversed ? FRecastDebugGeometry::OMLE_Right : FRecastDebugGeometry::OMLE_Left;
 		}
 		if (link.edge == 1)
 		{
-			ValidEnds |= FRecastDebugGeometry::OMLE_Right;
+			ValidEnds |= bIsReversed ? FRecastDebugGeometry::OMLE_Left : FRecastDebugGeometry::OMLE_Right;
 		}
 	}
 
@@ -3226,7 +3226,7 @@ int32 FPImplRecastNavMesh::GetTilesDebugGeometry(const FRecastNavMeshGenerator* 
 				, Recast2UnrVector(vb)
 				, LinkPoly->getArea()
 				, (uint8)OffMeshConnection->getBiDirectional()
-				, GetValidEnds(*DetourNavMesh, Tile, *LinkPoly)
+				, GetValidEnds(*DetourNavMesh, Tile, *LinkPoly, OffMeshConnection->getIsReversed())
 				, OffMeshConnection->getIsGenerated()
 				, UE_REAL_TO_FLOAT_CLAMPED_MAX(OffMeshConnection->rad)
 			};
@@ -3238,6 +3238,9 @@ int32 FPImplRecastNavMesh::GetTilesDebugGeometry(const FRecastNavMeshGenerator* 
 	}
 
 #if WITH_NAVMESH_SEGMENT_LINKS
+
+	// Note: Segment Links don't currently support the notion of reversed links yet.
+
 	for (int32 i = 0; i < Header->offMeshSegConCount; ++i)
 	{
 		const dtOffMeshSegmentConnection* OffMeshSeg = &Tile.offMeshSeg[i];
