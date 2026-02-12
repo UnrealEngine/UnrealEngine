@@ -18,6 +18,7 @@
 #include "HDRHelper.h"
 #include "UnrealClient.h"
 #include "ComponentRecreateRenderStateContext.h"
+#include "RenderUtils.h"
 
 // For sandboxing migration of UserSettings from AppData\Local to AppData\LocalLow.
 #if PLATFORM_WINDOWS
@@ -1198,4 +1199,18 @@ int32 UGameUserSettings::GetCurrentHDRDisplayNits() const
 bool UGameUserSettings::IsHDREnabled() const
 {
 	return bUseHDRDisplayOutput;
+}
+
+bool UGameUserSettings::IsGlobalIlluminationAllowed(UObject* WorldContextObject) const
+{
+	UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull);
+
+	const EShaderPlatform ShaderPlatform = World ? World->Scene->GetShaderPlatform() : GMaxRHIShaderPlatform;
+
+	static const auto CVarLumenAllowed = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Lumen.DiffuseIndirect.Allow"));
+
+	const bool bLumenAllowed = CVarLumenAllowed->GetValueOnGameThread()
+		&& DoesPlatformSupportLumenGI(ShaderPlatform);
+
+	return bLumenAllowed;
 }

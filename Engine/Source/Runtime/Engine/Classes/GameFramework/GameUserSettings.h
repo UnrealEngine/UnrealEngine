@@ -397,6 +397,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Settings, meta = (DisplayName = "Is HDR Enabled"))
 	ENGINE_API bool IsHDREnabled() const;
 
+	/**
+	 * @return True if Lumen Global Illumination is allowed by scalability and supported by the device. This does not take into account whether Lumen is enabled in the project settings, or a Post Process Volume.
+	 * This is useful for the game to setup exposure depending on whether interiors can be darkened by skylight shadowing or not.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Settings, meta = (DisplayName = "Is Global Illumination Allowed", WorldContext = "WorldContextObject"))
+	ENGINE_API bool IsGlobalIlluminationAllowed(UObject* WorldContextObject) const;
+
 	/** Whether to use VSync or not. (public to allow UI to connect to it) */
 	UPROPERTY(config)
 	bool bUseVSync;
