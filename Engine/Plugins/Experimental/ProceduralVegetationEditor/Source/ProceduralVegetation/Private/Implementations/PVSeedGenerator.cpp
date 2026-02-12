@@ -25,9 +25,8 @@ TArray<FTransform> FPVConvertToSeedPointImplementation::FindNeighbours(const FTr
 	return Neighbours;
 }
 
-void FPVConvertToSeedPointImplementation::SetBaseDirection(const UPCGPointData* PointData, const FPVConvertToSeedPointParams& Params, TArray<TArray<FVector3f>>& DirectionArray)
+void FPVConvertToSeedPointImplementation::SetBaseDirection(const UPCGPointData* PointData, const FPVConvertToSeedPointParams& Params, TArray<TArray<FVector3f>>& DirectionArray, int PrimaryAxis /*= 0*/)
 {
-	int PrimaryAxis = 0;
 	TConstPCGValueRange<FTransform> PointTransforms = PointData->GetConstTransformValueRange();
 
 	float MinDistance = FLT_MAX;
