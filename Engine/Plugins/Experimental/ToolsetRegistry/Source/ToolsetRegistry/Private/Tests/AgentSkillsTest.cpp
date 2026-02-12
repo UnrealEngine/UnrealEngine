@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AgentSkillsTest.h"
 #include "CoreMinimal.h"
 
 #include "Misc/AutomationTest.h"
@@ -15,6 +16,7 @@
 #include "UObject/SavePackage.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
+#include "Tests/AgentSkillsTest.h"
 #include "Tests/ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistryToolset.h"
 
@@ -86,6 +88,14 @@ void FAgentSkillSpec::Define()
 	{
 		TMap<FString, FAgentSkillDetails> Summaries = UAgentSkillToolset::GetSkills(TArray<FString>({ "DoesNotExist" }));		
 		TestEqual("Details", Summaries.Num(), 0);
+	});
+
+	It("Can customize prompt geneation", [this]()
+	{
+		TObjectPtr<UAgentSkill> AgentSkillCustom = NewObject<UAgentSkillCustomPrompt>();
+		AgentSkillCustom->Instructions = FString(TEXT("FooBar"));
+		FAgentSkillDetails Details = AgentSkillCustom->GetDetails();
+		TestEqual("Details", Details.Instructions, FString(TEXT("FooBarBishBosh")));		
 	});
 }
 

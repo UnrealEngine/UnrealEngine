@@ -10,27 +10,6 @@
 
 class UBlueprintFunctionLibrary;
 
-UCLASS(BlueprintType)
-class TOOLSETREGISTRY_API UAgentSkill : public UPrimaryDataAsset
-{
-	GENERATED_BODY()
-public:
-	/// A brief description of what the skill does or how it should be used.
-	UPROPERTY(EditAnywhere, Category="AgentSkill", meta=(MultiLine=true))
-	FString Description;
-
-	/// A list of toolsets that this skill depends on.
-	UPROPERTY(EditAnywhere, Category="AgentSkill")
-	TArray<TSoftClassPtr<UToolsetDefinition>> Toolsets;
-
-	/// Detailed instructions for how to use this skill and its associated tools.
-	UPROPERTY(EditAnywhere, Category="AgentSkill", meta=(MultiLine=true))
-	FString Instructions;
-
-	FPrimaryAssetId GetPrimaryAssetId() const override { return FPrimaryAssetId("AgentSkills", GetFName()); }
-	virtual bool NeedsLoadForTargetPlatform(const class ITargetPlatform* TargetPlatform) const override;
-};
-
 /// Detailed information about a specific AgentSkill.
 USTRUCT(BlueprintType)
 struct FAgentSkillDetails
@@ -45,6 +24,40 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "AgentSkill")
 	FString Instructions;
 };
+
+UCLASS(Blueprintable)
+class TOOLSETREGISTRY_API UAgentSkill : public UObject
+{
+	GENERATED_BODY()
+public:
+	/// A brief description of what the skill does or how it should be used.
+	UPROPERTY(EditDefaultsOnly, Category="AgentSkill", meta=(MultiLine=true))
+	FString Description;
+
+	/// Returns detailed information about how to use this skill.
+	FAgentSkillDetails GetDetails() const;
+
+protected:
+	/// Generates the final prompt text for the Agent Skill.
+	UFUNCTION(BlueprintNativeEvent, Category="AgentSkill")
+	FString GeneratePrompt(const FString& InitialInstructions) const;
+	virtual FString GeneratePrompt_Implementation(const FString& InitialInstructions) const
+	{
+		return InitialInstructions;
+	}
+
+	/// A list of toolsets that this skill depends on.
+	UPROPERTY(EditDefaultsOnly, Category = "AgentSkill")
+	TArray<TSoftClassPtr<UToolsetDefinition>> Toolsets;
+
+	/// Detailed instructions for how to use this skill and its associated tools.
+	UPROPERTY(EditDefaultsOnly, Category = "AgentSkill", meta = (MultiLine = true))
+	FString Instructions;
+
+	friend class FAgentSkillSpec;
+};
+
+
 
 UCLASS(BlueprintType)
 class TOOLSETREGISTRY_API UAgentSkillToolset : public UToolsetDefinition

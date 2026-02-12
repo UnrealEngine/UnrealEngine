@@ -10,10 +10,17 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AgentSkill)
 
-bool UAgentSkill::NeedsLoadForTargetPlatform(const class ITargetPlatform* TargetPlatform) const
+FAgentSkillDetails UAgentSkill::GetDetails() const
 {
-	// This asset is intended to be used only for cooked editors to allow access to AgentSkills in UEFN.
-	return TargetPlatform->RequiresCookedData() && TargetPlatform->GetRuntimePlatformType() == EBuildTargetType::Editor;
+	FAgentSkillDetails SkillDetails;
+	SkillDetails.Instructions = GeneratePrompt(Instructions);
+	for (const auto& Toolset : Toolsets)
+	{
+		UClass* ToolsetClass = Toolset.Get();
+		FString ToolsetName = UE::ToolsetRegistry::FToolsetLibraryWrapper::GetToolsetClassName(ToolsetClass);
+		SkillDetails.Toolsets.Add(ToolsetName);
+	}
+	return SkillDetails;
 }
 
 TMap<FString, FString> UAgentSkillToolset::ListSkills()
@@ -47,16 +54,8 @@ TMap<FString, FAgentSkillDetails> UAgentSkillToolset::GetSkills(const TArray<FSt
 	{
 		UAgentSkill* AgentSkill = LoadObject<UAgentSkill>(nullptr, SkillPath);
 		if (AgentSkill)
-		{
-			FAgentSkillDetails SkillDetails;
-			SkillDetails.Instructions = AgentSkill->Instructions;
-			for (const auto& Toolset : AgentSkill->Toolsets)
-			{
-				UClass* ToolsetClass = Toolset.Get();
-				FString ToolsetName = UE::ToolsetRegistry::FToolsetLibraryWrapper::GetToolsetClassName(ToolsetClass);
-				SkillDetails.Toolsets.Add(ToolsetName);
-			}
-			Skills.Add(SkillPath, SkillDetails);
+		{			
+			Skills.Add(SkillPath, AgentSkill->GetDetails());
 		}
 	}	
 	return Skills;
