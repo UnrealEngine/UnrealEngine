@@ -278,7 +278,6 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bStripNaniteVertexShaders);
 	GET_SECTION_BOOL_HELPER(bRequiresUnwrappedMeshShaderArgs);
 	GET_SECTION_BOOL_HELPER(bSupportsPerPixelDBufferMask);
-	GET_SECTION_BOOL_HELPER(bIsHlslcc);
 	GET_SECTION_BOOL_HELPER(bSupportsDxc);
 	GET_SECTION_BOOL_HELPER(bSupportsVariableRateShading);
 	GET_SECTION_BOOL_HELPER(bIsSPIRV);
@@ -533,7 +532,6 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				// Always inherit these core settings from the preview
 				PREVIEW_USE_RUNTIME_VALUE(ShaderFormat);
 				PREVIEW_USE_RUNTIME_VALUE(Language);
-				PREVIEW_USE_RUNTIME_VALUE(bIsHlslcc);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsDxc);
 				PREVIEW_USE_RUNTIME_VALUE(bIsSPIRV);
 

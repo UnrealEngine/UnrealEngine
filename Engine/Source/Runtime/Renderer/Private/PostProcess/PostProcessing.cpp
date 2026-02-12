@@ -4132,7 +4132,6 @@ public:
 		return 
 			IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5) &&
 			ShaderPrint::IsSupported(Platform) && 
-			!IsHlslccShaderPlatform(Platform) &&
 			!IsMobilePlatform(Platform) && 
 			(!Substrate::IsSubstrateEnabled() || Substrate::IsSubstrateBlendableGBufferEnabled(Platform));
 	}

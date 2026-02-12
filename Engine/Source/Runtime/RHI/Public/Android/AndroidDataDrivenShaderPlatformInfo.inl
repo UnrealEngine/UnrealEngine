@@ -6,7 +6,6 @@ class FDataDrivenShaderPlatformInfo final : public FGenericDataDrivenShaderPlatf
 {
 public:
 	IMPLEMENT_DDPSPI_SETTING(GetTargetsTiledGPU,				true);
-	IMPLEMENT_DDPSPI_SETTING(GetIsHlslcc,						false);
 	IMPLEMENT_DDPSPI_SETTING(GetSupportsDxc,					true);
 	IMPLEMENT_DDPSPI_SETTING(GetSupportsUniformBufferObjects,	true);
 

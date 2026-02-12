@@ -87,7 +87,6 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 MaxMeshShaderThreadGroupSize : 10;
 	uint32 bRequiresUnwrappedMeshShaderArgs : 1;
 	uint32 bSupportsPerPixelDBufferMask : 1;
-	uint32 bIsHlslcc : 1;
 	uint32 bSupportsDxc : 1; // Whether DirectXShaderCompiler (DXC) is supported
 	uint32 bIsSPIRV : 1;
 	uint32 bSupportsVariableRateShading : 1;
@@ -631,10 +630,10 @@ public:
 		return Infos[Platform].bSupportsPerPixelDBufferMask;
 	}
 
+	UE_DEPRECATED(5.8, "GetIsHlslcc is always false so it will be removed.")
 	static inline const bool GetIsHlslcc(const FStaticShaderPlatform Platform)
 	{
-		check(IsValid(Platform));
-		return Infos[Platform].bIsHlslcc;
+		return false;
 	}
 
 	static inline const bool GetSupportsDxc(const FStaticShaderPlatform Platform)
@@ -1029,9 +1028,10 @@ inline bool IsD3DPlatform(const FStaticShaderPlatform Platform)
 	return FDataDrivenShaderPlatformInfo::GetIsLanguageD3D(Platform);
 }
 
+UE_DEPRECATED(5.8, "IsHlslccShaderPlatform is always false so it will be removed.")
 inline bool IsHlslccShaderPlatform(const FStaticShaderPlatform Platform)
 {
-	return IsOpenGLPlatform(Platform) || FDataDrivenShaderPlatformInfo::GetIsHlslcc(Platform);
+	return false;
 }
 
 inline FStaticFeatureLevel GetMaxSupportedFeatureLevel(const FStaticShaderPlatform InShaderPlatform)
@@ -1101,7 +1101,7 @@ inline bool RHISupportsShaderPipelines(const FStaticShaderPlatform Platform)
 inline bool RHISupportsDualSourceBlending(const FStaticShaderPlatform Platform)
 {
 	// Check if the platform supports dual src blending from DDPI
-	return FDataDrivenShaderPlatformInfo::GetSupportsDualSourceBlending(Platform) && !FDataDrivenShaderPlatformInfo::GetIsHlslcc(Platform);
+	return FDataDrivenShaderPlatformInfo::GetSupportsDualSourceBlending(Platform);
 }
 
 // helper to check that the shader platform supports creating a UAV off an index buffer.

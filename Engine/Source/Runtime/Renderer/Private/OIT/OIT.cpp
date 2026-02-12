@@ -494,7 +494,7 @@ public:
 
 	static bool SupportDebugMode(EShaderPlatform InPlatform)
 	{
-		return ShaderPrint::IsSupported(InPlatform) && !IsHlslccShaderPlatform(InPlatform);
+		return ShaderPrint::IsSupported(InPlatform);
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
