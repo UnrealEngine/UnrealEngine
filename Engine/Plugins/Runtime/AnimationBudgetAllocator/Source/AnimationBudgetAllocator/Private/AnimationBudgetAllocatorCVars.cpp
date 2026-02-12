@@ -6,18 +6,18 @@
 
 int32 GAnimationBudgetEnabled = 0;
 
-static FAutoConsoleVariableRef CVarSkelBatch_Enabled(
+static FAutoConsoleVariableRef CVarAnimBudget_Enabled(
 	TEXT("a.Budget.Enabled"),
 	GAnimationBudgetEnabled,
 	TEXT("Values: 0/1\n")
-	TEXT("Controls whether the skeletal mesh batching system is enabled. Should be set when there are no running skeletal meshes."),
+	TEXT("Controls whether the Animation Budgeting system is enabled. Should be set when there are no running skeletal meshes."),
 	ECVF_Scalability);
 
 // some optional changes to behavior in the budgeter
 
 int32 GAnimationBudgetMaintainReduceWorkWhenOffScreen = 0;
 
-static FAutoConsoleVariableRef CVarSkelBatch_MaintainReduceWorkWhenOffScreen(
+static FAutoConsoleVariableRef CVarAnimBudget_MaintainReduceWorkWhenOffScreen(
 	TEXT("a.Budget.MaintainReduceWorkWhenOffScreen"),
 	GAnimationBudgetMaintainReduceWorkWhenOffScreen,
 	TEXT("Values: 0/1\n")
@@ -26,38 +26,112 @@ static FAutoConsoleVariableRef CVarSkelBatch_MaintainReduceWorkWhenOffScreen(
 
 int32 GAnimationBudgetComponentsWithZeroSigAreNonRendered = 0;
 
-static FAutoConsoleVariableRef CVarSkelBatch_ComponentsWithZeroSigAreNonRendered(
+static FAutoConsoleVariableRef CVarAnimBudget_ComponentsWithZeroSigAreNonRendered(
 	TEXT("a.Budget.ComponentsWithZeroSigAreNonRendered"),
 	GAnimationBudgetComponentsWithZeroSigAreNonRendered,
 	TEXT("Values: 0/1\n")
 	TEXT("Control whether components with zero significance can be treated in the animation budgeter as non-rendered."),
 	ECVF_Scalability);
 
+int32 GAnimationBudgetForceTickWhenComponentExitsOffScreen = 0;
+
+static FAutoConsoleVariableRef CVarAnimBudget_ForceTickWhenComponentExitsOffScreen(
+	TEXT("a.Budget.ForceTickWhenComponentExitsOffScreen"),
+	GAnimationBudgetForceTickWhenComponentExitsOffScreen,
+	TEXT("Values: 0/1\n")
+	TEXT("Controls whether components not ticking every frame have a forced tick when exiting offscreen."),
+	ECVF_Scalability);
+
+int32 GAnimationBudgetEmergencyReduceWorkDisabled = 0;
+
+static FAutoConsoleVariableRef CVarAnimBudget_EmergencyReduceWorkDisabled(
+	TEXT("a.Budget.EmergencyReduceWorkDisabled"),
+	GAnimationBudgetEmergencyReduceWorkDisabled,
+	TEXT("Values: 0/1\n")
+	TEXT("Controls whether the emergency reduce work option is disabled."),
+	ECVF_Scalability);
+
 #if ENABLE_DRAW_DEBUG
+
 int32 GAnimationBudgetDebugEnabled = 0;
 
-static FAutoConsoleVariableRef CVarSkelBatch_DebugEnabled(
+static FAutoConsoleVariableRef CVarAnimBudget_DebugEnabled(
 	TEXT("a.Budget.Debug.Enabled"),
 	GAnimationBudgetDebugEnabled,
 	TEXT("Values: 0/1\n")
 	TEXT("Controls whether debug rendering (in builds that support it) is enabled for the animation budget allocator."),
 	ECVF_Scalability);
 
+int32 GAnimationBudgetDebugDisableGraph = 0;
+
+static FAutoConsoleVariableRef CVarAnimBudget_DisableGraph(
+	TEXT("a.Budget.Debug.DisableGraph"),
+	GAnimationBudgetDebugDisableGraph,
+	TEXT("Values: 0/1\n")
+	TEXT("Controls whether debug rendering of perf graph is disabled or not."),
+	ECVF_Scalability);
+
 int32 GAnimationBudgetDebugShowAddresses = 0;
 
-static FAutoConsoleVariableRef CVarSkelBatch_ShowAddresses(
+static FAutoConsoleVariableRef CVarAnimBudget_ShowAddresses(
 	TEXT("a.Budget.Debug.ShowAddresses"),
 	GAnimationBudgetDebugShowAddresses,
 	TEXT("Values: 0/1\n")
 	TEXT("Controls whether debug rendering shows addresses of component data for debugging."),
 	ECVF_Scalability);
+
+int32 GAnimationBudgetDebugVerboseActive = 0;
+
+static FAutoConsoleVariableRef CVarAnimBudget_VerboseActive(
+	TEXT("a.Budget.Debug.VerboseActive"),
+	GAnimationBudgetDebugVerboseActive,
+	TEXT("Values: 0/1\n")
+	TEXT("Controls whether debug rendering is in verbose mode and shows a lot of extra information."),
+	ECVF_Scalability);
+
+int32 GAnimationBudgetDebugVerboseShowNames = 0;
+
+static FAutoConsoleVariableRef CVarAnimBudget_VerboseShowNames(
+	TEXT("a.Budget.Debug.Verbose.ShowNames"),
+	GAnimationBudgetDebugVerboseShowNames,
+	TEXT("Values: 0/1\n")
+	TEXT("In Verbose Mode - Controls whether debug rendering shows names of components for debugging."),
+	ECVF_Scalability);
+
+int32 GAnimationBudgetDebugVerboseShowActorNames = 0;
+
+static FAutoConsoleVariableRef CVarAnimBudget_VerboseShowActorNames(
+	TEXT("a.Budget.Debug.Verbose.ShowActorNames"),
+	GAnimationBudgetDebugVerboseShowActorNames,
+	TEXT("Values: 0/1\n")
+	TEXT("In Verbose Mode - Controls whether debug rendering shows actor names for debugging."),
+	ECVF_Scalability);
+
+int32 GAnimationBudgetDebugVerboseShowNonTicking = 0;
+
+static FAutoConsoleVariableRef CVarAnimBudget_VerboseShowNonTicking(
+	TEXT("a.Budget.Debug.Verbose.ShowNonTicking"),
+	GAnimationBudgetDebugVerboseShowNonTicking,
+	TEXT("Values: 0/1\n")
+	TEXT("In Verbose Mode - Controls whether debug rendering shows non ticking component datas."),
+	ECVF_Scalability);
+
+int32 GAnimationBudgetDebugVerboseOnCanvas = 0;
+
+static FAutoConsoleVariableRef CVarAnimBudget_VerboseShowOnCanvas(
+	TEXT("a.Budget.Debug.Verbose.ShowOnCanvas"),
+	GAnimationBudgetDebugVerboseOnCanvas,
+	TEXT("Values: 0/1\n")
+	TEXT("In Verbose Mode - Controls whether debug rendering should be shown as 2D on canvas or not."),
+	ECVF_Scalability);
+
 #endif
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
 int32 GAnimationBudgetDebugForce = 0;
 
-static FAutoConsoleVariableRef CVarSkelBatch_Force(
+static FAutoConsoleVariableRef CVarAnimBudget_Force(
 	TEXT("a.Budget.Debug.Force"),
 	GAnimationBudgetDebugForce,
 	TEXT("Values: 0/1\n")
@@ -65,9 +139,19 @@ static FAutoConsoleVariableRef CVarSkelBatch_Force(
 	TEXT("Turns on forced rate/interp/reduced controls. These override any budget-driven values."),
 	ECVF_Scalability);
 
+int32 GAnimationBudgetDebugForceExcludeAlwaysTicked = 0;
+
+static FAutoConsoleVariableRef CVarAnimBudget_ForceExcludeAlwaysTicked(
+	TEXT("a.Budget.Debug.Force.ExcludeAlwaysTicked"),
+	GAnimationBudgetDebugForceExcludeAlwaysTicked,
+	TEXT("Values: 0/1\n")
+	TEXT("Default: 0\n")
+	TEXT("Excludes any components set to always tick from having forced rate/interp/reduced controls."),
+	ECVF_Scalability);
+
 int32 GAnimationBudgetDebugForceRate = 4;
 
-static FAutoConsoleVariableRef CVarSkelBatch_ForceRate(
+static FAutoConsoleVariableRef CVarAnimBudget_ForceRate(
 	TEXT("a.Budget.Debug.Force.Rate"),
 	GAnimationBudgetDebugForceRate,
 	TEXT("Values: >= 1\n")
@@ -81,7 +165,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_ForceRate(
 
 int32 GAnimationBudgetDebugForceInterpolation = 0;
 
-static FAutoConsoleVariableRef CVarSkelBatch_ForceInterpolation(
+static FAutoConsoleVariableRef CVarAnimBudget_ForceInterpolation(
 	TEXT("a.Budget.Debug.Force.Interp"),
 	GAnimationBudgetDebugForceInterpolation,
 	TEXT("Values: 0/1\n")
@@ -91,7 +175,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_ForceInterpolation(
 
 int32 GAnimationBudgetDebugForceReducedWork = 0;
 
-static FAutoConsoleVariableRef CVarSkelBatch_ForceReducedWork(
+static FAutoConsoleVariableRef CVarAnimBudget_ForceReducedWork(
 	TEXT("a.Budget.Debug.Force.Reduced"),
 	GAnimationBudgetDebugForceReducedWork,
 	TEXT("Values: 0/1\n")
@@ -107,7 +191,7 @@ FAnimationBudgetAllocatorParameters GBudgetParameters;
 /** Delegate broadcast when parameter block changes */
 FSimpleMulticastDelegate GOnCVarParametersChanged;
 
-static FAutoConsoleVariableRef CVarSkelBatch_Budget(
+static FAutoConsoleVariableRef CVarAnimBudget_Budget(
 	TEXT("a.Budget.BudgetMs"),
 	GBudgetParameters.BudgetInMs,
 	TEXT("Values > 0.1, Default = 1.0\n")
@@ -120,7 +204,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_Budget(
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_MinQuality(
+static FAutoConsoleVariableRef CVarAnimBudget_MinQuality(
 	TEXT("a.Budget.MinQuality"),
 	GBudgetParameters.MinQuality,
 	TEXT("Values [0.0, 1.0], Default = 0.0\n")
@@ -133,7 +217,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_MinQuality(
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_MaxTickRate(
+static FAutoConsoleVariableRef CVarAnimBudget_MaxTickRate(
 	TEXT("a.Budget.MaxTickRate"),
 	GBudgetParameters.MaxTickRate,
 	TEXT("Values >= 1, Default = 10\n")
@@ -145,7 +229,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_MaxTickRate(
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_WorkUnitSmoothingSpeed(
+static FAutoConsoleVariableRef CVarAnimBudget_WorkUnitSmoothingSpeed(
 	TEXT("a.Budget.WorkUnitSmoothingSpeed"),
 	GBudgetParameters.WorkUnitSmoothingSpeed,
 	TEXT("Values > 0.1, Default = 5.0\n")
@@ -156,7 +240,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_WorkUnitSmoothingSpeed(
 		GOnCVarParametersChanged.Broadcast();
 	}));
 
-static FAutoConsoleVariableRef CVarSkelBatch_AlwaysTickFalloffAggression(
+static FAutoConsoleVariableRef CVarAnimBudget_AlwaysTickFalloffAggression(
 	TEXT("a.Budget.AlwaysTickFalloffAggression"),
 	GBudgetParameters.AlwaysTickFalloffAggression,
 	TEXT("Range [0.1, 0.9], Default = 0.8\n")
@@ -169,7 +253,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_AlwaysTickFalloffAggression(
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_InterpolationFalloffAggression(
+static FAutoConsoleVariableRef CVarAnimBudget_InterpolationFalloffAggression(
 	TEXT("a.Budget.InterpolationFalloffAggression"),
 	GBudgetParameters.InterpolationFalloffAggression,
 	TEXT("Range [0.1, 0.9], Default = 0.4\n")
@@ -183,7 +267,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_InterpolationFalloffAggression(
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_InterpolationMaxRate(
+static FAutoConsoleVariableRef CVarAnimBudget_InterpolationMaxRate(
 	TEXT("a.Budget.InterpolationMaxRate"),
 	GBudgetParameters.InterpolationMaxRate,
 	TEXT("Values > 1, Default = 6\n")
@@ -195,7 +279,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_InterpolationMaxRate(
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_MaxInterpolatedComponents(
+static FAutoConsoleVariableRef CVarAnimBudget_MaxInterpolatedComponents(
 	TEXT("a.Budget.MaxInterpolatedComponents"),
 	GBudgetParameters.MaxInterpolatedComponents,
 	TEXT("Range >= 0, Default = 16\n")
@@ -207,7 +291,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_MaxInterpolatedComponents(
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_InterpolationTickMultiplier(
+static FAutoConsoleVariableRef CVarAnimBudget_InterpolationTickMultiplier(
 	TEXT("a.Budget.InterpolationTickMultiplier"),
 	GBudgetParameters.InterpolationTickMultiplier,
 	TEXT("Range [0.1, 0.9], Default = 0.75\n")
@@ -219,7 +303,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_InterpolationTickMultiplier(
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_InitialEstimatedWorkUnitTime(
+static FAutoConsoleVariableRef CVarAnimBudget_InitialEstimatedWorkUnitTime(
 	TEXT("a.Budget.InitialEstimatedWorkUnitTime"),
 	GBudgetParameters.InitialEstimatedWorkUnitTimeMs,
 	TEXT("Values > 0.0, Default = 0.08\n")
@@ -232,7 +316,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_InitialEstimatedWorkUnitTime(
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_MaxTickedOffsreenComponents(
+static FAutoConsoleVariableRef CVarAnimBudget_MaxTickedOffsreenComponents(
 	TEXT("a.Budget.MaxTickedOffsreen"),
 	GBudgetParameters.MaxTickedOffsreenComponents,
 	TEXT("Values >= 1, Default = 4\n")
@@ -244,7 +328,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_MaxTickedOffsreenComponents(
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_StateChangeThrottleInFrames(
+static FAutoConsoleVariableRef CVarAnimBudget_StateChangeThrottleInFrames(
 	TEXT("a.Budget.StateChangeThrottleInFrames"),
 	GBudgetParameters.StateChangeThrottleInFrames,
 	TEXT("Range [1, 128], Default = 30\n")
@@ -257,7 +341,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_StateChangeThrottleInFrames(
 	ECVF_Scalability);
 
 
-static FAutoConsoleVariableRef CVarSkelBatch_BudgetFactorBeforeReducedWork(
+static FAutoConsoleVariableRef CVarAnimBudget_BudgetFactorBeforeReducedWork(
 	TEXT("a.Budget.BudgetFactorBeforeReducedWork"),
 	GBudgetParameters.BudgetFactorBeforeReducedWork,
 	TEXT("Range > 1, Default = 1.5\n")
@@ -269,7 +353,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_BudgetFactorBeforeReducedWork(
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_BudgetFactorBeforeReducedWorkEpsilon(
+static FAutoConsoleVariableRef CVarAnimBudget_BudgetFactorBeforeReducedWorkEpsilon(
 	TEXT("a.Budget.BudgetFactorBeforeReducedWorkEpsilon"),
 	GBudgetParameters.BudgetFactorBeforeReducedWorkEpsilon,
 	TEXT("Range > 0.0, Default = 0.25\n")
@@ -281,7 +365,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_BudgetFactorBeforeReducedWorkEpsilo
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_BudgetPressureSmoothingSpeed(
+static FAutoConsoleVariableRef CVarAnimBudget_BudgetPressureSmoothingSpeed(
 	TEXT("a.Budget.BudgetPressureSmoothingSpeed"),
 	GBudgetParameters.BudgetPressureSmoothingSpeed,
 	TEXT("Range > 0.0, Default = 3.0\n")
@@ -293,7 +377,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_BudgetPressureSmoothingSpeed(
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_ReducedWorkThrottleMinInFrames(
+static FAutoConsoleVariableRef CVarAnimBudget_ReducedWorkThrottleMinInFrames(
 	TEXT("a.Budget.ReducedWorkThrottleMinInFrames"),
 	GBudgetParameters.ReducedWorkThrottleMinInFrames,
 	TEXT("Range [1, 255], Default = 2\n")
@@ -305,7 +389,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_ReducedWorkThrottleMinInFrames(
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_ReducedWorkThrottleMaxInFrames(
+static FAutoConsoleVariableRef CVarAnimBudget_ReducedWorkThrottleMaxInFrames(
 	TEXT("a.Budget.ReducedWorkThrottleMaxInFrames"),
 	GBudgetParameters.ReducedWorkThrottleMaxInFrames,
 	TEXT("Range [1, 255], Default = 20\n")
@@ -317,7 +401,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_ReducedWorkThrottleMaxInFrames(
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_BudgetFactorBeforeAggressiveReducedWork(
+static FAutoConsoleVariableRef CVarAnimBudget_BudgetFactorBeforeAggressiveReducedWork(
 	TEXT("a.Budget.BudgetFactorBeforeAggressiveReducedWork"),
 	GBudgetParameters.BudgetFactorBeforeAggressiveReducedWork,
 	TEXT("Range > 1, Default = 2.0\n")
@@ -329,7 +413,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_BudgetFactorBeforeAggressiveReduced
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_ReducedWorkThrottleMaxPerFrame(
+static FAutoConsoleVariableRef CVarAnimBudget_ReducedWorkThrottleMaxPerFrame(
 	TEXT("a.Budget.ReducedWorkThrottleMaxPerFrame"),
 	GBudgetParameters.ReducedWorkThrottleMaxPerFrame,
 	TEXT("Range [1, 255], Default = 4\n")
@@ -341,8 +425,8 @@ static FAutoConsoleVariableRef CVarSkelBatch_ReducedWorkThrottleMaxPerFrame(
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_BudgetPressureBeforeEmergencyReducedWork(
-	TEXT("a.Budget.GBudgetPressureBeforeEmergencyReducedWork"),
+static FAutoConsoleVariableRef CVarAnimBudget_BudgetPressureBeforeEmergencyReducedWork(
+	TEXT("a.Budget.BudgetPressureBeforeEmergencyReducedWork"),
 	GBudgetParameters.BudgetPressureBeforeEmergencyReducedWork,
 	TEXT("Range > 0.0, Default = 2.5\n")
 	TEXT("Controls the budget pressure where emergency reduced work (applied to all components except those that are bAlwaysTick).\n"),
@@ -353,7 +437,7 @@ static FAutoConsoleVariableRef CVarSkelBatch_BudgetPressureBeforeEmergencyReduce
 	}),
 	ECVF_Scalability);
 
-static FAutoConsoleVariableRef CVarSkelBatch_AutoCalculatedSignificanceMaxDistance(
+static FAutoConsoleVariableRef CVarAnimBudget_AutoCalculatedSignificanceMaxDistance(
 	TEXT("a.Budget.AutoCalculatedSignificanceMaxDistance"),
 	GBudgetParameters.AutoCalculatedSignificanceMaxDistance,
 	TEXT("Range > 1.0, Default = 300.0\n")

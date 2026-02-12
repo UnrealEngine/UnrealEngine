@@ -41,6 +41,9 @@ struct FAnimBudgetAllocatorComponentData
 		, AccumulatedDeltaTime(0.0f)
 		, GameThreadLastTickTimeMs(0.0f)
 		, GameThreadLastCompletionTimeMs(0.0f)
+#if ENABLE_DRAW_DEBUG
+		, PrevFrameGameThreadLastCompletionTimeMs(0.0f)
+#endif
 		, FrameOffset(0)
 		, DesiredTickRate(0)
 		, TickRate(0)		
@@ -55,6 +58,7 @@ struct FAnimBudgetAllocatorComponentData
 		, bAllowReducedWork(false)
 		, bAutoCalculateSignificance(false)
 		, bOnScreen(false)
+		, bWasOffScreenPrevTick(false)
 		, bNeverThrottle(true)
 	{}
 
@@ -83,6 +87,11 @@ public:
 
 	/** Tracks the time in MS it took to complete this component on the game thread */
 	float GameThreadLastCompletionTimeMs;
+
+#if ENABLE_DRAW_DEBUG
+	/** Keep prev frame GameThreadLastCompletionTimeMs for debug use */
+	float PrevFrameGameThreadLastCompletionTimeMs;
+#endif
 
 	/** Frame offset used to distribute ticks */
 	uint32 FrameOffset;
@@ -125,6 +134,9 @@ public:
 
 	/** Whether this component is on screen. This is updated each tick. */
 	uint8 bOnScreen : 1;
+
+	/** Whether this component was off screen prev tick. */
+	uint8 bWasOffScreenPrevTick : 1;
 
 	/** Whether we are allowing interpolation on this component (i.e. we dont just reduce tick rate). This is intended to allow higher-quality animation. */
 	uint8 bNeverThrottle : 1;
@@ -230,6 +242,11 @@ protected:
 	TArray<FAnimBudgetAllocatorComponentData*> AllSortedComponentDataDebug;
 #endif
 
+#if ENABLE_DRAW_DEBUG
+	TArray<int32> DisabledTickingComponentDataForDebugDraw;
+	TArray<int32> NonRenderedNotSignificantComponentDataForDebugDraw;
+#endif
+
 	/** All components that have reduced work that might want to tick (and hence might not want to do reduced work) */
 	TArray<int32> ReducedWorkComponentData;
 
@@ -316,6 +333,9 @@ protected:
 	/** External animation time spent by sources not captured in ABA but that should reduce avaialbe ABA budget for the frame */
 	float ExternalAnimationTimeSpent = 0.0f;
 
+#if ENABLE_DRAW_DEBUG
+	bool bEmergencyReducedWorkActive = false;
+#endif
 };
 
 #undef UE_API
