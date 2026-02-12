@@ -114,7 +114,7 @@ namespace ProjectLauncher
 		DeviceProxyManager->OnProxyRemoved().RemoveAll(this);
 
 		SaveConfig();
-		ProfileManager->SaveSettings();
+		// ProfileManager->SaveSettings(); // not doing this at the moment because it also saves all the profiles which seems unnecessary
 
 		ShutdownLaunchExtensions();
 	}
