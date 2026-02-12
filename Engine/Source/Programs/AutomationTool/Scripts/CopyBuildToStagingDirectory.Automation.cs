@@ -5349,9 +5349,7 @@ namespace AutomationScripts
 						if (!FileNameToChunks.TryGetValue(FileName, out Chunks))
 						{
 							Chunks = new List<ChunkDefinition>();
-							// make sure the paths match the host platform for later comparison
-							string Fixed = FileName.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
-							FileNameToChunks.Add(Fixed, Chunks);
+							FileNameToChunks.Add(FileName, Chunks);
 						}
 						Chunks.Add(Chunk);
 					}
