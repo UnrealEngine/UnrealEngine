@@ -96,6 +96,13 @@ struct RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC // NVAPI_D3D12_RAYTRACING_ACCELERA
 
 // --- Nanite Ray Tracing Structures -----------------------------------------------------------------------------
 
+struct FNaniteRayTracingPageData
+{
+	UINT32_TYPE BaseCLASDataIndex;
+	UINT32_TYPE NumClusters;
+	UINT32_TYPE NumAllocatedBlocks;
+};
+
 struct FNaniteRayTracingASData
 {
 	GPU_VIRTUAL_ADDRESS Address;
@@ -123,12 +130,11 @@ struct FGeometryClusterCutRequest
 struct FAllocateClustersRequest
 {
 	UINT32_TYPE BaseCLASIndex;
-	UINT32_TYPE BaseCLASDataIndex;
 	UINT32_TYPE NumClusters;
+	UINT32_TYPE GPUPageIndex;
 };
 
 struct FFreeClustersRequest
 {
-	UINT32_TYPE BaseCLASDataIndex;
-	UINT32_TYPE NumClusters;
+	UINT32_TYPE GPUPageIndex;
 };

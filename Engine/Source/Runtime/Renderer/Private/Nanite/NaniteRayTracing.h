@@ -178,9 +178,8 @@ namespace Nanite
 		TRefCountPtr<FRDGPooledBuffer> CLASBuffer;
 		TRefCountPtr<FRDGPooledBuffer> CLASAllocatorBuffer;
 
-		const uint32 PageToCLASBufferElementSize = sizeof(uint32);
-		TRefCountPtr<FRDGPooledBuffer> PageToCLASBuffer;
-		FRDGScatterUploadBuffer PageToCLASUploadBuffer;
+		TRefCountPtr<FRDGPooledBuffer> PageDataBuffer;
+		FRDGScatterUploadBuffer PageDataUploadBuffer;
 
 		TRefCountPtr<FRDGPooledBuffer> CLASDataBuffer;
 		FSpanAllocator CLASDataAllocator;

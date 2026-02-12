@@ -164,7 +164,7 @@ RWByteAddressBuffer CandidateClusters;
 RWStructuredBuffer<RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC> RWBLASBuildDescs;
 RWStructuredBuffer<GPU_VIRTUAL_ADDRESS> RWCLASAddresses;
 
-ByteAddressBuffer PageToCLASDataBuffer;
+ByteAddressBuffer PageDataBuffer;
 ByteAddressBuffer CLASDataBuffer;
 
 struct FTraversalCallback
@@ -304,7 +304,8 @@ struct FTraversalCallback
 		{
 			const FGeometryClusterCutRequest RequestData = CutRequests[CandidateCluster.RequestIndex];
 
-			const uint CLASDataIndex = PageToCLASDataBuffer.Load<uint>(CandidateCluster.PageIndex * uint(sizeof(uint))) + CandidateCluster.ClusterIndex;
+			const FNaniteRayTracingPageData PageData = PageDataBuffer.Load<FNaniteRayTracingPageData>(CandidateCluster.PageIndex * uint(sizeof(FNaniteRayTracingPageData)));
+			const uint CLASDataIndex = PageData.BaseCLASDataIndex + CandidateCluster.ClusterIndex;
 			FNaniteRayTracingASData CLASData = CLASDataBuffer.Load<FNaniteRayTracingASData>(CLASDataIndex * uint(sizeof(FNaniteRayTracingASData)));
 
 			if (CLASData.Address != 0)
@@ -497,7 +498,7 @@ RWStructuredBuffer<uint> RWMoveCount;
 RWStructuredBuffer<GPU_VIRTUAL_ADDRESS> RWSrcAddresses;
 RWStructuredBuffer<GPU_VIRTUAL_ADDRESS> RWDstAddresses;
 
-ByteAddressBuffer PageToCLASData;
+RWByteAddressBuffer RWPageDataBuffer;
 RWByteAddressBuffer RWCLASData;
 
 StructuredBuffer<FAllocateClustersRequest> AllocateClustersRequests;
@@ -517,7 +518,8 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 
 	const FAllocateClustersRequest RequestData = AllocateClustersRequests[RequestIndex];
 
-	uint AllocationIndex = uint(-1);
+	// count number of allocations required
+	uint NumRequiredBlocks = RequestData.NumClusters > 0 ? 1 : 0;
 	uint AllocationOffset = 0;
 
 	for (uint ClusterIndex = 0; ClusterIndex < RequestData.NumClusters; ++ClusterIndex)
@@ -528,15 +530,67 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 		uint CLASSize = CLASSizes[CLASIndex];
 		check(CLASSize <= AllocationSize);
 
-		if(AllocationIndex == uint(-1) || AllocationOffset + CLASSize > AllocationSize)
+		if (AllocationOffset + CLASSize > AllocationSize)
 		{
 			// need new allocation
-			
-			int FreeAllocationIndex;
-			WaveInterlockedAdd_(RWAllocator[0], -1, FreeAllocationIndex);
+			++NumRequiredBlocks;
+			AllocationOffset = 0;
+		}
 
+		AllocationOffset += CLASSize;
+		AllocationOffset = ((AllocationOffset + CLASAlignment - 1) / CLASAlignment) * CLASAlignment;
+	}
+
+	FNaniteRayTracingPageData PageData = RWPageDataBuffer.Load<FNaniteRayTracingPageData>(RequestData.GPUPageIndex * uint(sizeof(FNaniteRayTracingPageData)));
+
+	// try to allocate enough blocks
+	int FreeAllocationIndex;
+	InterlockedAdd(RWAllocator[0], -NumRequiredBlocks, FreeAllocationIndex); // TODO: Use WaveInterlockedSubtract here?
+
+	if (FreeAllocationIndex < NumRequiredBlocks)
+	{
+		// unable to allocate enough free blocks
+		InterlockedAdd(RWAllocator[0], NumRequiredBlocks); // restore allocator state before early-out
+
+		// still need to clear RWCLASData entries because they might have uninitialized data when the buffer grows
+
+		for (uint ClusterIndex = 0; ClusterIndex < RequestData.NumClusters; ++ClusterIndex)
+		{
+			FNaniteRayTracingASData CLASData;
+			CLASData.Address = 0;
+			CLASData.Size = 0;
+			CLASData.AllocationIndex = uint(-1);
+
+			const uint CLASDataIndex = PageData.BaseCLASDataIndex + ClusterIndex;
+			RWCLASData.Store<FNaniteRayTracingASData>(CLASDataIndex * uint(sizeof(CLASData)), CLASData);
+		}
+
+		return;
+	}
+	
+	PageData.NumAllocatedBlocks = NumRequiredBlocks;
+
+	RWPageDataBuffer.Store<FNaniteRayTracingPageData>(RequestData.GPUPageIndex * uint(sizeof(FNaniteRayTracingPageData)), PageData);
+
+	// Calculate destination address of each cluster
+
+	uint AllocationIndex = uint(-1);
+
+	for (uint ClusterIndex = 0; ClusterIndex < RequestData.NumClusters; ++ClusterIndex)
+	{
+		const uint CLASIndex = RequestData.BaseCLASIndex + ClusterIndex;
+		check(CLASIndex < NumCLAS);
+
+		const uint CLASSize = CLASSizes[CLASIndex];
+		check(CLASSize <= AllocationSize);
+
+		if (AllocationIndex == uint(-1) || AllocationOffset + CLASSize > AllocationSize)
+		{
+			// need new allocation
 			AllocationIndex = FreeAllocationIndex > 0 ? RWAllocator[FreeAllocationIndex] : uint(-1);
 			AllocationOffset = 0;
+
+			--FreeAllocationIndex;
 		}
 
 		GPU_VIRTUAL_ADDRESS DstAddress = 0;
@@ -560,7 +614,7 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 		CLASData.Size = CLASSize;
 		CLASData.AllocationIndex = AllocationIndex;
 
-		const uint CLASDataIndex = RequestData.BaseCLASDataIndex + ClusterIndex;
+		const uint CLASDataIndex = PageData.BaseCLASDataIndex + ClusterIndex;
 		RWCLASData.Store<FNaniteRayTracingASData>(CLASDataIndex * uint(sizeof(CLASData)), CLASData);
 	}
 }
@@ -580,11 +634,16 @@ void FreeClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, 
 
 	const FFreeClustersRequest RequestData = FreeClustersRequests[RequestIndex];
 
+	FNaniteRayTracingPageData PageData = RWPageDataBuffer.Load<FNaniteRayTracingPageData>(RequestData.GPUPageIndex * uint(sizeof(FNaniteRayTracingPageData)));
+	PageData.NumAllocatedBlocks = 0;
+
+	RWPageDataBuffer.Store<FNaniteRayTracingPageData>(RequestData.GPUPageIndex * uint(sizeof(FNaniteRayTracingPageData)), PageData);
+
 	uint PrevAllocationIndex = uint(-1);
 
-	for (uint ClusterIndex = 0; ClusterIndex < RequestData.NumClusters; ++ClusterIndex)
+	for (uint ClusterIndex = 0; ClusterIndex < PageData.NumClusters; ++ClusterIndex)
 	{
-		const uint CLASDataIndex = RequestData.BaseCLASDataIndex + ClusterIndex;
+		const uint CLASDataIndex = PageData.BaseCLASDataIndex + ClusterIndex;
 
 		FNaniteRayTracingASData CLASData = RWCLASData.Load<FNaniteRayTracingASData>(CLASDataIndex * uint(sizeof(FNaniteRayTracingASData)));
 
