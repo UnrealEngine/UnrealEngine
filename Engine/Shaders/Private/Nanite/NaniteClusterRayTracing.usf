@@ -489,6 +489,8 @@ uint AllocationSize;
 uint PoolSize;
 uint CLASBufferSize;
 
+uint CLASAlignment;
+
 StructuredBuffer<GPU_VIRTUAL_ADDRESS> ResourceAddresses;
 
 RWStructuredBuffer<uint> RWMoveCount;
@@ -550,7 +552,7 @@ void AllocateClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Group
 			RWDstAddresses[MoveIndex] = DstAddress;
 
 			AllocationOffset += CLASSize;
-			AllocationOffset = ((AllocationOffset + 127) / 128) * 128;
+			AllocationOffset = ((AllocationOffset + CLASAlignment - 1) / CLASAlignment) * CLASAlignment;
 		}
 
 		FNaniteRayTracingASData CLASData;
@@ -618,6 +620,8 @@ uint NumBLAS;
 RWStructuredBuffer<int> RWAllocator;
 uint BLASBufferSize;
 
+uint BLASAlignment;
+
 StructuredBuffer<GPU_VIRTUAL_ADDRESS> ResourceAddresses;
 
 RWStructuredBuffer<uint> RWMoveCount;
@@ -626,43 +630,45 @@ RWStructuredBuffer<GPU_VIRTUAL_ADDRESS> RWDstAddresses;
 
 RWByteAddressBuffer RWBLASData;
 
-[numthreads(1, 1, 1)]
+[numthreads(THREADGROUP_SIZE, 1, 1)]
 void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	const GPU_VIRTUAL_ADDRESS BaseAddress = ResourceAddresses[0];
+	const uint BLASIndex = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
 
-	for(uint Index = 0; Index < NumBLAS; ++Index)
+	if (BLASIndex >= NumBLAS)
 	{
-		uint BLASSize = BLASSizes[Index];
-		BLASSize = ((BLASSize + 127) / 128) * 128;
-
-		uint AllocationOffset;
-		InterlockedAdd(RWAllocator[0], BLASSize, AllocationOffset);
-		
-		GPU_VIRTUAL_ADDRESS DstAddress = 0;
-
-		if (AllocationOffset + BLASSize <= BLASBufferSize)
-		{
-			uint MoveIndex;
-			WaveInterlockedAddScalar_(RWMoveCount[0], 1, MoveIndex);
-			
-			RWSrcAddresses[MoveIndex] = BLASAddresses[Index];
-
-			DstAddress = BaseAddress + AllocationOffset;
-			RWDstAddresses[MoveIndex] = DstAddress;
-		}
-
-		FNaniteRayTracingASData BLASData;
-		BLASData.Address = DstAddress;
-		BLASData.Size = BLASSize;
-		BLASData.AllocationIndex = uint(-1);
-
-		const FGeometryClusterCutRequest RequestData = CutRequests[Index];
-
-		RWBLASData.Store<FNaniteRayTracingASData>(RequestData.RuntimeResourceID * uint(sizeof(BLASData)), BLASData);
+		return;
 	}
 
-	RWAllocator[0] = min(RWAllocator[0], BLASBufferSize);
+	const GPU_VIRTUAL_ADDRESS BaseAddress = ResourceAddresses[0];
+
+	uint BLASSize = BLASSizes[BLASIndex];
+	BLASSize = ((BLASSize + BLASAlignment - 1) / BLASAlignment) * BLASAlignment;
+
+	uint AllocationOffset;
+	InterlockedAdd(RWAllocator[0], BLASSize, AllocationOffset);
+		
+	GPU_VIRTUAL_ADDRESS DstAddress = 0;
+
+	if (AllocationOffset + BLASSize <= BLASBufferSize)
+	{
+		uint MoveIndex;
+		WaveInterlockedAddScalar_(RWMoveCount[0], 1, MoveIndex);
+			
+		RWSrcAddresses[MoveIndex] = BLASAddresses[BLASIndex];
+
+		DstAddress = BaseAddress + AllocationOffset;
+		RWDstAddresses[MoveIndex] = DstAddress;
+	}
+
+	FNaniteRayTracingASData BLASData;
+	BLASData.Address = DstAddress;
+	BLASData.Size = BLASSize;
+	BLASData.AllocationIndex = uint(-1);
+
+	const FGeometryClusterCutRequest RequestData = CutRequests[BLASIndex];
+
+	RWBLASData.Store<FNaniteRayTracingASData>(RequestData.RuntimeResourceID * uint(sizeof(BLASData)), BLASData);
 }
 
 #endif // AllocateBLASCS

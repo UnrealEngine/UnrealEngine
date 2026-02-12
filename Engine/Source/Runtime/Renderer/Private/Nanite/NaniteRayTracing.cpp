@@ -424,6 +424,7 @@ namespace Nanite
 			SHADER_PARAMETER(uint32, AllocationSize)
 			SHADER_PARAMETER(uint32, PoolSize)
 			SHADER_PARAMETER(uint32, CLASBufferSize)
+			SHADER_PARAMETER(uint32, CLASAlignment)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWMoveCount)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<GPU_VIRTUAL_ADDRESS>, RWSrcAddresses)
@@ -472,6 +473,7 @@ namespace Nanite
 			SHADER_PARAMETER(uint32, AllocationSize)
 			SHADER_PARAMETER(uint32, PoolSize)
 			SHADER_PARAMETER(uint32, CLASBufferSize)
+			SHADER_PARAMETER(uint32, CLASAlignment)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWCLASData)
 		END_SHADER_PARAMETER_STRUCT()
@@ -613,6 +615,8 @@ namespace Nanite
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<int>, RWAllocator)
 			SHADER_PARAMETER(uint32, BLASBufferSize)
 
+			SHADER_PARAMETER(uint32, BLASAlignment)
+
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWMoveCount)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<GPU_VIRTUAL_ADDRESS>, RWSrcAddresses)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<GPU_VIRTUAL_ADDRESS>, RWDstAddresses)
@@ -624,10 +628,14 @@ namespace Nanite
 
 		using FPermutationDomain = TShaderPermutationDomain<>;
 
+		static const uint32 ThreadGroupSize = 64;
+
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
 			FNaniteGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 			ShaderPrint::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
+
+			OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
 		}
 		
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -2255,6 +2263,7 @@ namespace Nanite
 			PassParameters->AllocationSize = CLASPoolAllocationSize;
 			PassParameters->PoolSize = CLASPoolSize;
 			PassParameters->CLASBufferSize = CLASBuffer->GetSize();
+			PassParameters->CLASAlignment = GRHIGlobals.RayTracing.ClusterAccelerationStructureAlignment;
 			PassParameters->RWMoveCount = GraphBuilder.CreateUAV(MoveCountBuffer);
 			PassParameters->RWSrcAddresses = GraphBuilder.CreateUAV(SrcAddressesBuffer);
 			PassParameters->RWDstAddresses = GraphBuilder.CreateUAV(DstAddressesBuffer);
@@ -2482,6 +2491,7 @@ namespace Nanite
 			PassParameters->AllocationSize = CLASPoolAllocationSize;
 			PassParameters->PoolSize = CLASPoolSize;
 			PassParameters->CLASBufferSize = CLASBufferRDG->GetSize();
+			PassParameters->CLASAlignment = GRHIGlobals.RayTracing.ClusterAccelerationStructureAlignment;
 			PassParameters->RWCLASData = GraphBuilder.CreateUAV(CLASDataBufferRDG);
 
 			FNaniteRayTracingFreeClusterCS::FPermutationDomain PermutationVector;
@@ -2839,6 +2849,7 @@ namespace Nanite
 				PassParameters->ResourceAddresses = GraphBuilder.CreateSRV(ResourceAddressesBufferRDG);
 				PassParameters->RWAllocator = BLASAllocatorBufferUAV;
 				PassParameters->BLASBufferSize = BLASBufferRDG->GetSize();
+				PassParameters->BLASAlignment = GRHIGlobals.RayTracing.AccelerationStructureAlignment;
 				PassParameters->RWMoveCount = GraphBuilder.CreateUAV(MoveCountBuffer);
 				PassParameters->RWSrcAddresses = GraphBuilder.CreateUAV(SrcAddressesBuffer);
 				PassParameters->RWDstAddresses = GraphBuilder.CreateUAV(DstAddressesBuffer);
@@ -2848,7 +2859,7 @@ namespace Nanite
 				FNaniteRayTracingAllocateBLASCS::FPermutationDomain PermutationVector;
 
 				auto ComputeShader = ShaderMap->GetShader<FNaniteRayTracingAllocateBLASCS>(PermutationVector);
-				FIntVector GroupCount = FIntVector(1, 1, 1);
+				FIntVector GroupCount = FComputeShaderUtils::GetGroupCountWrapped(Geometries.Num(), FNaniteRayTracingAllocateBLASCS::ThreadGroupSize);
 
 				FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::AllocateBLAS"), ComputeShader, PassParameters, GroupCount);
 			}
