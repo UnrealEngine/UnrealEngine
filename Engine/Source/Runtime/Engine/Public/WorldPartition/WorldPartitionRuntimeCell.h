@@ -289,19 +289,6 @@ class UWorldPartitionRuntimeCell : public UObject, public IWorldPartitionCell, p
 	ENGINE_API EDataLayerRuntimeState GetCellEffectiveWantedState(const FWorldPartitionStreamingContext& Context) const;
 	inline bool HasDataLayers() const { return !DataLayers.IsEmpty(); }
 
-	//~Begin Deprecation
-	UE_DEPRECATED(5.3, "IsLoading is deprecated.")
-	virtual bool IsLoading() const { return false; }
-	UE_DEPRECATED(5.4, "IsAddedToWorld is deprecated.")
-	virtual bool IsAddedToWorld() const { return false; }
-	UE_DEPRECATED(5.4, "CanAddToWorld is deprecated.")
-	virtual bool CanAddToWorld() const { return false; }
-	UE_DEPRECATED(5.5, "Use version that takes FWorldPartitionStreamingContext instead.")
-	EDataLayerRuntimeState GetCellEffectiveWantedState(int32 InDataLayersStateEpoch) const { return EDataLayerRuntimeState::Unloaded; }
-	UE_DEPRECATED(5.5, "Use version that takes FWorldPartitionStreamingContext instead.")
-	EDataLayerRuntimeState GetCellEffectiveWantedState() const { return EDataLayerRuntimeState::Unloaded; }
-	//~End Deprecation
-
 	void SetBlockOnSlowLoading(bool bInBlockOnSlowLoading) { bBlockOnSlowLoading = bInBlockOnSlowLoading; }
 	bool GetBlockOnSlowLoading() const { return bBlockOnSlowLoading; }
 #if WITH_EDITOR
@@ -316,25 +303,12 @@ class UWorldPartitionRuntimeCell : public UObject, public IWorldPartitionCell, p
 	//~End IWorldPartitionCell Interface
 
 	virtual void AddActorToCell(const FStreamingGenerationActorDescView& ActorDescView) PURE_VIRTUAL(UWorldPartitionRuntimeCell::AddActorToCell, );
-	
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.4, "Implement FStreamingGenerationActorDescView version instead")
-	virtual void AddActorToCell(const class FWorldPartitionActorDescView& ActorDescView, const FActorContainerID& InContainerID, const FTransform& InContainerTransform, const UActorDescContainer* InContainer) {}
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void Fixup() PURE_VIRTUAL(UWorldPartitionRuntimeCell::Fixup, );
 	virtual int32 GetActorCount() const PURE_VIRTUAL(UWorldPartitionRuntimeCell::GetActorCount, return 0;);
 
 	// Cook methods
-	UE_DEPRECATED(5.5, "Use version with IWorldPartitionCookPackageContext")
-	virtual bool PrepareCellForCook(UPackage* InPackage) { return false; }
 	virtual bool PrepareCellForCook(const IWorldPartitionCookPackageContext& InCookContext, UPackage* InGeneratedPackage = nullptr) { return true; }
-	UE_DEPRECATED(5.4, "PopulateGeneratorPackageForCook is deprecated, it was replaced by OnPrepareGeneratorPackageForCook")
-	virtual bool PopulateGeneratorPackageForCook(TArray<UPackage*>& OutModifiedPackages) { return OnPrepareGeneratorPackageForCook(OutModifiedPackages); }
-	UE_DEPRECATED(5.4, "PopulateGeneratedPackageForCook is deprecated, it was replaced by OnPopulateGeneratedPackageForCook")
-	virtual bool PopulateGeneratedPackageForCook(UPackage* InPackage, TArray<UPackage*>& OutModifiedPackages) { return false; }
 
 	//~Begin IWorldPartitionCookPackageObject
 	virtual bool IsLevelPackage() const override { return true; }
@@ -456,11 +430,6 @@ public:
 
 	ENGINE_API virtual bool IsDebugShown() const;
 	//~End UWorldPartitionRuntimeCellData Proxy
-
-	//~Begin Deprecation
-	UE_DEPRECATED(5.5, "Use version that takes FWorldPartitionStreamingContext instead.")
-	inline void AppendStreamingSourceInfo(const FWorldPartitionStreamingSource& Source, const FSphericalSector& SourceShape) {}
-	//~End Deprecation
 
 	UPROPERTY()
 	TObjectPtr<UWorldPartitionRuntimeCellData> RuntimeCellData;

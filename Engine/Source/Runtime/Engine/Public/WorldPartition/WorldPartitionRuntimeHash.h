@@ -87,9 +87,6 @@ public:
 	ENGINE_API const UObject* GetLevelMountPointContextObject() const;
 
 #if WITH_EDITOR
-	UE_DEPRECATED(5.4, "PopulateGeneratorPackageForCook is depreacted and was replaced by OnPopulateGeneratorPackageForCook")
-	ENGINE_API void PopulateGeneratorPackageForCook();
-
 	//~Begin IWorldPartitionCookPackageObject interface
 	virtual bool IsLevelPackage() const override { return false; }
 	virtual const UExternalDataLayerAsset* GetExternalDataLayerAsset() const override { return ExternalDataLayerAsset; }
@@ -214,27 +211,9 @@ class UWorldPartitionRuntimeHash : public UObject
 	virtual bool HasStreamingContent() const { return false; }
 	ENGINE_API URuntimeHashExternalStreamingObjectBase* StoreStreamingContentToExternalStreamingObject();
 
-	UE_DEPRECATED(5.5, "StoreStreamingContentToExternalStreamingObject(FName) is deprecated, use StoreStreamingContentToExternalStreamingObject() instead")
-	URuntimeHashExternalStreamingObjectBase* StoreStreamingContentToExternalStreamingObject(FName InStreamingObjectName) { return StoreStreamingContentToExternalStreamingObject(); }
-
 	ENGINE_API virtual void FlushStreamingContent();
 	virtual TSubclassOf<URuntimeHashExternalStreamingObjectBase> GetExternalStreamingObjectClass() const PURE_VIRTUAL(UWorldPartitionRuntimeHash::GetExternalStreamingObjectClass, return nullptr;);
 	ENGINE_API virtual void DumpStateLog(FHierarchicalLogArchive& Ar) const;
-
-	//~Begin Deprecation
-	UE_DEPRECATED(5.4, "Use StoreStreamingContentToExternalStreamingObject instead.")
-	virtual URuntimeHashExternalStreamingObjectBase* StoreToExternalStreamingObject(UObject* StreamingObjectOuter, FName StreamingObjectName) { return nullptr; }
-	UE_DEPRECATED(5.4, "Use FlushStreamingContent instead.")
-	virtual void FlushStreaming() { FlushStreamingContent(); }
-	UE_DEPRECATED(5.4, "PrepareGeneratorPackageForCook is deprecated.")
-	bool PrepareGeneratorPackageForCook(TArray<UPackage*>& OutModifiedPackages) { return false; }
-	UE_DEPRECATED(5.4, "PopulateGeneratorPackageForCook is deprecated.")
-	bool PopulateGeneratorPackageForCook(const TArray<FWorldPartitionCookPackage*>& PackagesToCook, TArray<UPackage*>& OutModifiedPackages) { return false; }
-	UE_DEPRECATED(5.4, "PopulateGeneratedPackageForCook is deprecated.")
-	bool PopulateGeneratedPackageForCook(const FWorldPartitionCookPackage& PackagesToCook, TArray<UPackage*>& OutModifiedPackages) { return false; }
-	UE_DEPRECATED(5.4, "GetCellForPackage is deprecated.")
-	UWorldPartitionRuntimeCell* GetCellForPackage(const FWorldPartitionCookPackage& PackageToCook) const { return nullptr; }
-	//~End Deprecation
 #endif
 
 	virtual void OnBeginPlay() {}
@@ -259,11 +238,6 @@ public:
 		int32 Num() const { return Cells.Num(); }
 		TSet<const UWorldPartitionRuntimeCell*>& GetCells() { return Cells; }
 
-		//~Begin Deprecation
-		UE_DEPRECATED(5.5, "Use version that takes FWorldPartitionStreamingContext instead.")
-		void AddCell(const UWorldPartitionRuntimeCell* Cell, const FWorldPartitionStreamingSource& Source, const FSphericalSector& SourceShape) {}
-		//~End Deprecation
-
 	private:
 		TSet<const UWorldPartitionRuntimeCell*> Cells;
 	};
@@ -277,8 +251,6 @@ public:
 
 	ENGINE_API bool IsCellRelevantFor(bool bClientOnlyVisible) const;
 
-	UE_DEPRECATED(5.6, "Use version that has also flags if streaming should block (bOutShouldBlock) instead.")
-	ENGINE_API EWorldPartitionStreamingPerformance GetStreamingPerformance(const TSet<const UWorldPartitionRuntimeCell*>& CellsToActivate) const;	
 	ENGINE_API EWorldPartitionStreamingPerformance GetStreamingPerformance(const TSet<const UWorldPartitionRuntimeCell*>& CellsToActivate, bool& bOutShouldBlock) const;	
 
 	ENGINE_API virtual bool IsExternalStreamingObjectInjected(URuntimeHashExternalStreamingObjectBase* InExternalStreamingObject) const;
@@ -297,8 +269,6 @@ public:
 	ENGINE_API UWorldPartitionRuntimeCell* CreateRuntimeCell(UClass* CellClass, UClass* CellDataClass, const FString& CellName, const FString& CellInstanceSuffix, UObject* InOuter = nullptr);
 
 protected:
-	UE_DEPRECATED(5.6, "Use version that has also flags if streaming should block (bOutShouldBlock) instead.")
-	virtual EWorldPartitionStreamingPerformance GetStreamingPerformanceForCell(const UWorldPartitionRuntimeCell* Cell) const;
 	virtual EWorldPartitionStreamingPerformance GetStreamingPerformanceForCell(const UWorldPartitionRuntimeCell* Cell, bool& bOutShouldBlock) const;
 
 #if WITH_EDITORONLY_DATA

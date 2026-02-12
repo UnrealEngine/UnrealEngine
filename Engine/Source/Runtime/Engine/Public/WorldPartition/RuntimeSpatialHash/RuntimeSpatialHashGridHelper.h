@@ -393,9 +393,6 @@ struct FSquare2DGridHelper
 		TMap<int64, int64> CellsMapping;
 	};
 
-	UE_DEPRECATED(5.4, "Use version with bUseAlignedGridLevels param")
-	ENGINE_API FSquare2DGridHelper(const FBox& InWorldBounds, const FVector& InOrigin, int64 InCellSize);
-
 	ENGINE_API FSquare2DGridHelper(const FBox& InWorldBounds, const FVector& InOrigin, int64 InCellSize, bool bUseAlignedGridLevels);
 
 	// Returns the lowest grid level
@@ -482,9 +479,4 @@ public:
 FSquare2DGridHelper GetGridHelper(const FBox& WorldBounds, const FVector& GridOrigin, int64 GridCellSize, bool bUseAlignedGridLevels);
 FSquare2DGridHelper GetPartitionedActors(const FBox& WorldBounds, const FSpatialHashRuntimeGrid& Grid, const TArray<const IStreamingGenerationContext::FActorSetInstance*>& ActorSetInstances, const FSpatialHashSettings& Settings);
 
-UE_DEPRECATED(5.4, "Use version with bUseAlignedGridLevels param")
-FSquare2DGridHelper GetGridHelper(const FBox& WorldBounds, const FVector& GridOrigin, int64 GridCellSize);
-
-UE_DEPRECATED(5.4, "Use version with Settings param")
-FSquare2DGridHelper GetPartitionedActors(const FBox& WorldBounds, const FSpatialHashRuntimeGrid& Grid, const TArray<const IStreamingGenerationContext::FActorSetInstance*>& ActorSetInstances);
 #endif // #if WITH_EDITOR
