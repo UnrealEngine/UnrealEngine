@@ -63,6 +63,10 @@ private:
 
 	FAnimationEvaluator() = default;
 
+	/** Bind/Unbind this to the SkeletalMeshComponent's OnBoneTransformsFinalizedMC delegate. */
+	void BindDelegates();
+	void UnbindDelegates();
+	
 	/** Prepares the animation context for evaluation. */
 	void UpdateContext();
 	
@@ -124,7 +128,7 @@ private:
 	void UnregisterNotifications();
 
 	/** List of connected skeletal mesh components and animation evaluators. */
-	TMap<USkeletalMeshComponent*, FAnimationEvaluator> PerSkeletalMeshEvaluator;
+	TMap<USkeletalMeshComponent*, TUniquePtr<FAnimationEvaluator>> PerSkeletalMeshEvaluator;
 
 	FDelegateHandle ConstraintsNotificationHandle;
 };
