@@ -43,6 +43,12 @@ void UMetaHumanCharacterEditorMode::Enter()
 	RegisterModeTools();
 	RegisterModeToolTargetFactories();
 
+	UEditorInteractiveToolsContext* Context = GetInteractiveToolsContext(EToolsContextScope::Editor);
+	if (ensure(Context))
+	{
+		Context->SetDeactivateToolsOnLevelChange(false);
+	}
+
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	DownloadingTexturesStateChanged = MetaHumanCharacterSubsystem->OnDownloadingTexturesStateChanged.AddUObject(this, &UMetaHumanCharacterEditorMode::OnDownloadingTexturesStateChanged);
 }

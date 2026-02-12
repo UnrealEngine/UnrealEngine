@@ -459,7 +459,10 @@ void UEditorInteractiveToolsContext::TerminateActiveToolsOnWorldTearDown()
 }
 void UEditorInteractiveToolsContext::TerminateActiveToolsOnLevelChange()
 {
-	DeactivateAllActiveTools(EToolShutdownType::Cancel);
+	if(bDeactivateOnLevelChange)
+	{
+		DeactivateAllActiveTools(EToolShutdownType::Cancel);
+	}
 }
 
 void UEditorInteractiveToolsContext::PostInvalidation()
@@ -915,6 +918,11 @@ void UEditorInteractiveToolsContext::SetDeactivateToolsOnPIEStart(bool bDeactiva
 void UEditorInteractiveToolsContext::SetDeactivateToolsOnSaveWorld(bool bDeactivateTools)
 {
 	bDeactivateOnSaveWorld = bDeactivateTools;
+}
+
+void UEditorInteractiveToolsContext::SetDeactivateToolsOnLevelChange(bool bDeactivateTools)
+{
+	bDeactivateOnLevelChange = bDeactivateTools;
 }
 
 void UModeManagerInteractiveToolsContext::Tick(FEditorViewportClient* ViewportClient, float DeltaTime)

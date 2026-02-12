@@ -198,6 +198,17 @@ public:
 	/** @return true if tools should be deactivated when save is started */
 	bool GetDeactivateToolsOnSaveWorld() const { return bDeactivateOnSaveWorld; }
 
+	/*
+	* Configure whether tools should shutdown when the level gets changed.
+	* By default, the context will shut down any active tools on level change.
+	* Setting this to false will prevent this, but the system makes no promises about whether tools work properly across a level switch.
+	* Therefore, do not use this if you do not know for certain that it is safe to persist tools across a level change in your situation.
+	*/
+	UE_API void SetDeactivateToolsOnLevelChange(bool bDeactivateTools);
+
+	/** @return true if tools should be deactivated when level change is started */
+	bool GetDeactivateToolsOnLevelChange() const { return bDeactivateOnLevelChange; }
+
 protected:
 
 	// we hide these 
@@ -262,6 +273,8 @@ private:
 
 	bool bDeactivateOnSaveWorld = true;
 	bool bIsActive = false;
+
+	bool bDeactivateOnLevelChange = true;
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FGetUnsupportedInteractions, TArray<FName>& /* Interactions */)
