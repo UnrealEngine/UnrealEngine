@@ -3101,6 +3101,9 @@ void USkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownType)
 		DynamicMeshCommitter->CommitDynamicMesh(EditedMesh);
 		
 		GetToolManager()->EndUndoTransaction();
+	
+		// Refresh the skeleton tree
+		GetNotifier()->Notify({}, ESkeletalMeshNotifyType::HierarchyChanged);
 	}
 
 	// restore viewport show flags and preview settings
