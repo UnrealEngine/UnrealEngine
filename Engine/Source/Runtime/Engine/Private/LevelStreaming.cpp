@@ -98,6 +98,14 @@ namespace LevelStreamingCVars
 		TEXT("PriorityBias added to level streaming priority when making async load requests"),
 		ECVF_Default
 	);
+
+	static bool bForceFlushLoadsBeforeAddToWorld = false;
+	FAutoConsoleVariableRef CVarForceFlushLoadsBeforeAddToWorld(
+		TEXT("LevelStreaming.ForceFlushLoadsBeforeAddToWorld"),
+		bForceFlushLoadsBeforeAddToWorld,
+		TEXT("Force a full FlushAsyncLoads() call before AddToWorld in MakingVisible.\n")
+		TEXT("0: Disable, 1: Enable"),
+		ECVF_Default);
 }
 
 bool ULevelStreaming::DefaultAllowClientUseMakingInvisibleTransactionRequests()
@@ -1057,6 +1065,12 @@ void ULevelStreaming::UpdateStreamingState(bool& bOutUpdateAgain, bool& bOutRede
 				{
 					check(!World->IsLevelMakingVisible(LoadedLevel))
 					break;
+				}
+
+				if (LevelStreamingCVars::bForceFlushLoadsBeforeAddToWorld)
+				{
+					// This is intended as a temporary workaround (CORO-8867). A proper fix is being tracked via CORO-8868.
+					FlushAsyncLoading();
 				}
 
 				World->AddToWorld(LoadedLevel, LevelTransform, !bShouldBlockOnLoad, InExternalTimeout, TransactionId, this);
