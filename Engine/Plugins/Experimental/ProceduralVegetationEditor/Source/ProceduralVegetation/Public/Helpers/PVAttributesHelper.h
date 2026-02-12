@@ -311,7 +311,7 @@ namespace PV::AttributesHelper
 		return ChildrenIndices;
 	}
 
-	template <typename StateType>
+	template <typename StateType, bool bWalkAxillaryFirst = false>
 	inline EForEachResult RecursiveWalkBranchPoints_SplitPoints(
 		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
@@ -323,45 +323,76 @@ namespace PV::AttributesHelper
 		const TFunction<EForEachResult(int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildBranchIndices, StateType& PointState)>& Body
 	)
 	{
-		const TFunction<EForEachResult(int32, const StateType&)> WalkPoints = [&](int32 BranchIndex, const StateType& ParentState) -> EForEachResult
+		const TFunction<EForEachResult(int32, int32, const StateType&)> WalkPoints = [&](int32 BranchIndex, int32 BranchPointIndex, const StateType& ParentState) -> EForEachResult
 		{
 			StateType PointState = ParentState;
+			
 			const TArray<int32>& CurrentBranchPoints = BranchPointsAttribute[BranchIndex];
+			const int32 PointIndex = CurrentBranchPoints[BranchPointIndex];
 
-			for (int32 Index = 0; Index < CurrentBranchPoints.Num(); ++Index)
+			const TArray<int32> ChildBranchIndices = GetBranchPointChildBranchIndices_SplitPoints(
+				BranchChildrenAttribute,
+				BranchParentNumberAttribute,
+				BranchNumberAttribute,
+				BranchPointsAttribute,
+				PointLengthFromRootAttribute,
+				BranchIndex,
+				PointIndex
+			);
+
+			if (Body(BranchIndex, BranchPointIndex, PointIndex, ChildBranchIndices, PointState) == EForEachResult::Break)
 			{
-				const int32 PointIndex = CurrentBranchPoints[Index];
-				const TArray<int32> ChildBranchIndices = GetBranchPointChildBranchIndices_SplitPoints(
-					BranchChildrenAttribute,
-					BranchParentNumberAttribute,
-					BranchNumberAttribute,
-					BranchPointsAttribute,
-					PointLengthFromRootAttribute,
-					BranchIndex,
-					PointIndex
-				);
+				return EForEachResult::Break;
+			}
 
-				if (Body(BranchIndex, Index, PointIndex, ChildBranchIndices, PointState) == EForEachResult::Break)
+			struct FChildPoint
+			{
+				int32 BranchIndex;
+				int32 BranchPointIndex;
+			};
+			TArray<FChildPoint, TInlineAllocator<3>> Children;
+			Children.Reserve(1 + ChildBranchIndices.Num());
+
+			if constexpr (bWalkAxillaryFirst)
+			{
+				for (int32 ChildBranchIndex : ChildBranchIndices)
 				{
-					return EForEachResult::Break;
+					Children.Emplace(ChildBranchIndex, 0);
 				}
 
-				for (const int32 ChildBranchIndex : ChildBranchIndices)
+				if (BranchPointIndex < CurrentBranchPoints.Num() - 1)
 				{
-					if (WalkPoints(ChildBranchIndex, PointState) == EForEachResult::Break)
-					{
-						return EForEachResult::Break;
-					}
+					Children.Emplace(BranchIndex, BranchPointIndex + 1);
+				}
+			}
+			else
+			{
+				if (BranchPointIndex < CurrentBranchPoints.Num() - 1)
+				{
+					Children.Emplace(BranchIndex, BranchPointIndex + 1);
+				}
+
+				for (int32 ChildBranchIndex : ChildBranchIndices)
+				{
+					Children.Emplace(ChildBranchIndex, 0);
+				}
+			}
+
+			for (const auto& [ChildBranchIndex, ChildBranchPointIndex] : Children)
+			{
+				if (WalkPoints(ChildBranchIndex, ChildBranchPointIndex, PointState) == EForEachResult::Break)
+				{
+					return EForEachResult::Break;
 				}
 			}
 
 			return EForEachResult::Continue;
 		};
 
-		return WalkPoints(BranchIndex, RootPointState);
+		return WalkPoints(BranchIndex, 0, RootPointState);
 	}
 
-	template <typename StateType>
+	template <typename StateType, bool bWalkAxillaryFirst = false>
 	inline EForEachResult RecursiveWalkBranchPoints_FusedPoints(
 		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
@@ -372,44 +403,75 @@ namespace PV::AttributesHelper
 		const TFunction<EForEachResult(int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildBranchIndices, StateType& PointState)>& Body
 	)
 	{
-		const TFunction<EForEachResult(int32, bool, const StateType&)> WalkPoints = [&](int32 BranchIndex, bool bSkipFirstBranchPoint, const StateType& ParentState) -> EForEachResult
+		const TFunction<EForEachResult(int32, int32, const StateType&)> WalkPoints = [&](int32 BranchIndex, int32 BranchPointIndex, const StateType& ParentState) -> EForEachResult
 		{
 			StateType PointState = ParentState;
+			
 			const TArray<int32>& CurrentBranchPoints = BranchPointsAttribute[BranchIndex];
+			const int32 PointIndex = CurrentBranchPoints[BranchPointIndex];
 
-			const int32 StartIndex = bSkipFirstBranchPoint ? 1 : 0;
-			for (int32 Index = StartIndex; Index < CurrentBranchPoints.Num(); ++Index)
+			const TArray<int32> ChildBranchIndices = GetBranchPointChildBranchIndices_FusedPoints(
+				BranchChildrenAttribute,
+				BranchParentNumberAttribute,
+				BranchNumberAttribute,
+				BranchPointsAttribute,
+				BranchIndex,
+				PointIndex
+			);
+
+			if (Body(BranchIndex, BranchPointIndex, PointIndex, ChildBranchIndices, PointState) == EForEachResult::Break)
 			{
-				const int32 PointIndex = CurrentBranchPoints[Index];
-				const TArray<int32> ChildBranchIndices = GetBranchPointChildBranchIndices_FusedPoints(
-					BranchChildrenAttribute,
-					BranchParentNumberAttribute,
-					BranchNumberAttribute,
-					BranchPointsAttribute,
-					BranchIndex,
-					PointIndex
-				);
+				return EForEachResult::Break;
+			}
 
-				if (Body(BranchIndex, Index, PointIndex, ChildBranchIndices, PointState) == EForEachResult::Break)
+			struct FChildPoint
+			{
+				int32 BranchIndex;
+				int32 BranchPointIndex;
+			};
+			TArray<FChildPoint, TInlineAllocator<3>> Children;
+			Children.Reserve(1 + ChildBranchIndices.Num());
+
+			if constexpr (bWalkAxillaryFirst)
+			{
+				for (int32 ChildBranchIndex : ChildBranchIndices)
 				{
-					return EForEachResult::Break;
+					Children.Emplace(ChildBranchIndex, 1);
 				}
 
-				for (const int32 ChildBranchIndex : ChildBranchIndices)
+				if (BranchPointIndex < CurrentBranchPoints.Num() - 1)
 				{
-					if (WalkPoints(ChildBranchIndex, true, PointState) == EForEachResult::Break)
-					{
-						return EForEachResult::Break;
-					}
+					Children.Emplace(BranchIndex, BranchPointIndex + 1);
+				}
+			}
+			else
+			{
+				if (BranchPointIndex < CurrentBranchPoints.Num() - 1)
+				{
+					Children.Emplace(BranchIndex, BranchPointIndex + 1);
+				}
+
+				for (int32 ChildBranchIndex : ChildBranchIndices)
+				{
+					Children.Emplace(ChildBranchIndex, 1);
+				}
+			}
+
+			for (const auto& [ChildBranchIndex, ChildBranchPointIndex] : Children)
+			{
+				if (WalkPoints(ChildBranchIndex, ChildBranchPointIndex, PointState) == EForEachResult::Break)
+				{
+					return EForEachResult::Break;
 				}
 			}
 
 			return EForEachResult::Continue;
 		};
 
-		return WalkPoints(BranchIndex, false, RootPointState);
+		return WalkPoints(BranchIndex, 0, RootPointState);
 	}
 
+	template<bool bWalkAxillaryFirst = false>
 	inline EForEachResult RecursiveWalkBranchPoints_FusedPoints(
 		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
@@ -419,7 +481,7 @@ namespace PV::AttributesHelper
 		const TFunction<EForEachResult(int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices)>& Body
 	)
 	{
-		return RecursiveWalkBranchPoints_FusedPoints<int32>(
+		return RecursiveWalkBranchPoints_FusedPoints<int32, bWalkAxillaryFirst>(
 			BranchChildrenAttribute,
 			BranchParentNumberAttribute,
 			BranchNumberAttribute,
@@ -433,7 +495,33 @@ namespace PV::AttributesHelper
 		);
 	}
 
-	template <typename StateType>
+	template<bool bWalkAxillaryFirst = false>
+	inline EForEachResult RecursiveWalkBranchPoints_SplitPoints(
+		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
+		int32 BranchIndex,
+		const TFunction<EForEachResult(int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices)>& Body
+	)
+	{
+		return RecursiveWalkBranchPoints_SplitPoints<int32, bWalkAxillaryFirst>(
+			BranchChildrenAttribute,
+			BranchParentNumberAttribute,
+			BranchNumberAttribute,
+			BranchPointsAttribute,
+			PointLengthFromRootAttribute,
+			BranchIndex,
+			0,
+			[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex, const TArray<int32>& ChildPointIndices, int32&) -> EForEachResult
+			{
+				return Body(BranchIndex, BranchPointIndex, PointIndex, ChildPointIndices);
+			}
+		);
+	}
+
+	template <typename StateType, bool bWalkAxillaryBranchesFirst = false>
 	void RecursiveWalkPlantPoints_FusedPoints(
 		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
@@ -445,7 +533,7 @@ namespace PV::AttributesHelper
 	{
 		for (const int32 TrunkIndex : GetTrunkIndices(BranchParentNumberAttribute))
 		{
-			auto Result = RecursiveWalkBranchPoints_FusedPoints(
+			auto Result = RecursiveWalkBranchPoints_FusedPoints<StateType, bWalkAxillaryBranchesFirst>(
 				BranchChildrenAttribute,
 				BranchParentNumberAttribute,
 				BranchNumberAttribute,

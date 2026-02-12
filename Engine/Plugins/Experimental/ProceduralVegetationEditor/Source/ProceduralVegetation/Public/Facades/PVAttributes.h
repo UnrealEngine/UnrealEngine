@@ -70,6 +70,10 @@ public:
 
 	ManagedArrayType* ManagedArray;
 
+	TAttributeView()
+		: ManagedArray(nullptr)
+	{}
+
 	TAttributeView(ManagedArrayType* InManagedArray)
 		: ManagedArray(InManagedArray)
 	{}

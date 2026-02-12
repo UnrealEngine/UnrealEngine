@@ -1,0 +1,177 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Facades/PVAttributes.h"
+
+namespace PV::Transform
+{
+
+struct FRotateBranchPointParams
+{
+	int32 BranchIndex;
+	int32 BranchPointIndex; // The index of the point in the branch points attribute
+	int32 PointIndex;		// The global point index of this point
+	int32 ParentPointIndex; // INDEX_NONE for the first point on the trunk
+	const TArray<int32>& PointChildBranchIndices;
+
+	FRotateBranchPointParams() = delete;
+	FRotateBranchPointParams(
+		int32 InBranchIndex,
+		int32 InBranchPointIndex,
+		int32 InPointIndex,
+		int32 InParentPointIndex,
+		const TArray<int32>& InPointChildBranchIndices
+	)
+		: BranchIndex(InBranchIndex)
+		, BranchPointIndex(InBranchPointIndex)
+		, PointIndex(InPointIndex)
+		, ParentPointIndex(InParentPointIndex)
+		, PointChildBranchIndices(InPointChildBranchIndices)
+	{
+	}
+};
+
+struct FRotateBranchPointResult
+{
+	FQuat4f Rotation;
+	bool bAbsoluteRotation;  // If true, then the rotation of the parent point will be ignored when rotating this point.
+};
+
+using FRotateBranchPointsFunction = TFunction<void(const FRotateBranchPointParams& Params, FRotateBranchPointResult& Result)>;
+
+/*
+* Attributes required to traverse a tree and rotate the points around its parent point.
+* Attributes named as Optional are not required to peform this operation, but if present will
+* be updated to reflect the point transformations.
+*/
+struct FRotateBranchPointsAttributeCollection
+{
+	PV::FPointPositionAttributeView PointPosition;
+	PV::FBudDirectionAttributeView BudDirection;
+	PV::FPointLengthFromRootAttributeConstView PointLengthFromRoot;
+	PV::FBranchChildrenAttributeConstView BranchChildren;
+	PV::FBranchParentNumberAttributeConstView BranchParentNumber;
+	PV::FBranchNumberAttributeConstView BranchNumber;
+	PV::FBranchPointsAttributeConstView BranchPoints;
+
+	PV::FFoliagePivotPointAttributeView OptionalFoliagePivotPoint;
+	PV::FFoliageUpVectorAttributeView OptionalFoliageUpVector;
+	PV::FFoliageNormalVectorAttributeView OptionalFoliageNormalVector;
+	PV::FFoliageLengthFromRootAttributeConstView OptionalFoliageLengthFromRoot;
+	PV::FBranchFoliageIDsAttributeConstView OptionalBranchFoliageIDs;
+
+	FRotateBranchPointsAttributeCollection() = default;
+	FRotateBranchPointsAttributeCollection(FManagedArrayCollection& Collection)
+		: PointPosition(PV::FPointPositionAttribute::FindAttribute(Collection))
+		, BudDirection(PV::FBudDirectionAttribute::FindAttribute(Collection))
+		, PointLengthFromRoot(PV::FPointLengthFromRootAttribute::FindAttribute(Collection))
+		, BranchChildren(PV::FBranchChildrenAttribute::FindAttribute(Collection))
+		, BranchParentNumber(PV::FBranchParentNumberAttribute::FindAttribute(Collection))
+		, BranchNumber(PV::FBranchNumberAttribute::FindAttribute(Collection))
+		, BranchPoints(PV::FBranchPointsAttribute::FindAttribute(Collection))
+		, OptionalFoliagePivotPoint(PV::FFoliagePivotPointAttribute::FindAttribute(Collection))
+		, OptionalFoliageUpVector(PV::FFoliageUpVectorAttribute::FindAttribute(Collection))
+		, OptionalFoliageNormalVector(PV::FFoliageNormalVectorAttribute::FindAttribute(Collection))
+		, OptionalFoliageLengthFromRoot(PV::FFoliageLengthFromRootAttribute::FindAttribute(Collection))
+		, OptionalBranchFoliageIDs(PV::FBranchFoliageIDsAttribute::FindAttribute(Collection))
+	{
+	}
+
+	bool IsValid() const
+	{
+		return PointPosition
+			&& BudDirection
+			&& PointLengthFromRoot
+			&& BranchChildren
+			&& BranchParentNumber
+			&& BranchNumber
+			&& BranchPoints;
+	}
+};
+
+/**
+ * Recursively rotates all points in the branch hierarchy starting from the specified BranchIndex.
+ * 
+ * Parent rotations are multiplied into child transforms ensuring that child points inherit all 
+ * parent rotations (unless bAbsoluteRotation is set to true). The behavior mirrors bone 
+ * transform accumulation in a skeletal hierarchy.
+ *
+ * This function performs a depth-first traversal of the branch hierarchy:
+ *  1. It walks all points in the current branch in order.
+ *  2. For each point, it invokes RotatePointsBody, allowing the caller to define
+ *     a local rotation for that point.
+ *  3. The computed rotation is accumulated with the parent’s transform, ensuring
+ *     that rotations propagate hierarchically (similar to skeletal animation).
+ *     Each point is effectively rotated around its parent pivot (or TrunkPivot
+ *     for the root).
+ *  4. After finishing all points in the current branch, the function recursively
+ *     processes any axillary (child) branches originating from points in this branch.
+ *
+ * @param Attributes       The attributes requried to traverse the tree and update the point rotations.
+ * @param BranchIndex      Index of the branch to start traversal from.
+ * @param RotatePointsBody Callback invoked for each point to compute its rotation.
+ * @param TrunkPivot       Pivot used for the root branch.
+ *
+ * @return true if the traversal and rotation succeeded; false otherwise.
+ */
+PROCEDURALVEGETATION_API extern bool RecursiveRotateBranchPoints_SplitPoints(
+	const FRotateBranchPointsAttributeCollection& Attributes,
+	int32 BranchIndex,
+	const FRotateBranchPointsFunction& RotatePointsBody,
+	const FVector3f& TrunkPivot = FVector3f::ZeroVector
+);
+
+struct FTransformPointAttributeCollection
+{
+	PV::FPointPositionAttributeView PointPosition;
+	PV::FBudDirectionAttributeView OptionalBudDirection;
+	PV::FBranchPointsAttributeConstView OptionalBranchPoints;
+	PV::FPointLengthFromRootAttributeConstView OptionalPointLengthFromRoot;
+	PV::FFoliagePivotPointAttributeView OptionalFoliagePivotPoint;
+	PV::FFoliageUpVectorAttributeView OptionalFoliageUpVector;
+	PV::FFoliageNormalVectorAttributeView OptionalFoliageNormalVector;
+	PV::FFoliageLengthFromRootAttributeConstView OptionalFoliageLengthFromRoot;
+	PV::FBranchFoliageIDsAttributeConstView OptionalBranchFoliageIDs;
+
+	FTransformPointAttributeCollection() = default;
+	FTransformPointAttributeCollection(FManagedArrayCollection& Collection)
+		: PointPosition(PV::FPointPositionAttribute::FindAttribute(Collection))
+		, OptionalBudDirection(PV::FBudDirectionAttribute::FindAttribute(Collection))
+		, OptionalBranchPoints(PV::FBranchPointsAttribute::FindAttribute(Collection))
+		, OptionalPointLengthFromRoot(PV::FPointLengthFromRootAttribute::FindAttribute(Collection))
+		, OptionalFoliagePivotPoint(PV::FFoliagePivotPointAttribute::FindAttribute(Collection))
+		, OptionalFoliageUpVector(PV::FFoliageUpVectorAttribute::FindAttribute(Collection))
+		, OptionalFoliageNormalVector(PV::FFoliageNormalVectorAttribute::FindAttribute(Collection))
+		, OptionalFoliageLengthFromRoot(PV::FFoliageLengthFromRootAttribute::FindAttribute(Collection))
+		, OptionalBranchFoliageIDs(PV::FBranchFoliageIDsAttribute::FindAttribute(Collection))
+	{
+	}
+
+	FTransformPointAttributeCollection(const FRotateBranchPointsAttributeCollection& Other)
+		: PointPosition(Other.PointPosition)
+		, OptionalBudDirection(Other.BudDirection)
+		, OptionalBranchPoints(Other.BranchPoints)
+		, OptionalPointLengthFromRoot(Other.PointLengthFromRoot)
+		, OptionalFoliagePivotPoint(Other.OptionalFoliagePivotPoint)
+		, OptionalFoliageUpVector(Other.OptionalFoliageUpVector)
+		, OptionalFoliageNormalVector(Other.OptionalFoliageNormalVector)
+		, OptionalFoliageLengthFromRoot(Other.OptionalFoliageLengthFromRoot)
+		, OptionalBranchFoliageIDs(Other.OptionalBranchFoliageIDs)
+	{
+	}
+
+	bool IsValid() const
+	{
+		return PointPosition.IsValid();
+	}
+};
+
+PROCEDURALVEGETATION_API extern void TransformPoint(
+	const FTransformPointAttributeCollection& Attributes,
+	int32 BranchIndex,
+	int32 PointIndex,
+	const FVector3f& Translation,
+	const FQuat4f& Rotation
+);
+
+};
