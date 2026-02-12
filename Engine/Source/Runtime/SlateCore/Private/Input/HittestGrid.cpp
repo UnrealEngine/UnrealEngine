@@ -718,9 +718,8 @@ FSlateRect FHittestGrid::GetWidgetRenderBoundingRect(const TSharedPtr<SWidget>& 
 	{
 		return FSlateRect();
 	}
-	FGeometry WidgetGeo = Widget->GetPaintSpaceGeometry();
-	WidgetGeo.AppendTransform(FSlateLayoutTransform(-GridWindowOrigin));
-	return WidgetGeo.GetRenderBoundingRect();
+
+	return Widget->GetHitTestBoundingRect().OffsetBy(-GridWindowOrigin);
 }
 
 FIntPoint FHittestGrid::GetCellCoordinate(UE::Slate::FDeprecateVector2DParameter Position) const

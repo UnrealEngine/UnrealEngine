@@ -643,7 +643,11 @@ void SWidget::OnFinishedKeyInput()
 
 FNavigationReply SWidget::OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent)
 {
-	EUINavigation Type = InNavigationEvent.GetNavigationType();
+	return OnNavigation(MyGeometry, InNavigationEvent.GetNavigationType());
+}
+
+FNavigationReply SWidget::OnNavigation(const FGeometry& MyGeometry, const EUINavigation Type)
+{
 	TSharedPtr<FNavigationMetaData> NavigationMetaData = GetMetaData<FNavigationMetaData>();
 	if (NavigationMetaData.IsValid())
 	{
@@ -1427,6 +1431,11 @@ FSlateRect SWidget::CalculateCullingAndClippingRules(const FGeometry& AllottedGe
 	return IncomingCullingRect;
 }
 
+FSlateRect SWidget::GetHitTestBoundingRect() const
+{
+	return GetPaintSpaceGeometry().GetRenderBoundingRect();
+}
+
 int32 SWidget::Paint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 	const EWidgetUpdateFlags PreviousUpdateFlag = UpdateFlags;
@@ -1983,6 +1992,8 @@ void SWidget::AddMetadataInternal(const TSharedRef<ISlateMetaData>& AddMe)
 #endif
 	}
 #endif
+
+	OnAddedMetadata(AddMe);
 }
 
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION

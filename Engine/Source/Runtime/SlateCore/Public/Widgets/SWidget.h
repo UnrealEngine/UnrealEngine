@@ -640,6 +640,11 @@ public:
 	 */
 	SLATECORE_API virtual FNavigationReply OnNavigation(const FGeometry& MyGeometry, const FNavigationEvent& InNavigationEvent);
 
+	/* 
+	 * Helper function to preview Navigation Replies without an explicit Navigation Event
+	 */
+	SLATECORE_API FNavigationReply OnNavigation(const FGeometry& MyGeometry, const EUINavigation Type);
+
 	/**
 	 * Called when the mouse is moved over the widget's window, to determine if we should report whether
 	 * OS-specific features should be active at this location (such as a title bar grip, system menu, etc.)
@@ -705,6 +710,11 @@ public:
 	 * @return the culling rect that should be used going forward.
 	 */
 	SLATECORE_API FSlateRect CalculateCullingAndClippingRules(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, bool& bClipToBounds, bool& bAlwaysClip, bool& bIntersectClipBounds) const;
+
+	/**
+	 * @return the SlateRect that FHittestGrid would use to test for hit bounds
+	 */
+	SLATECORE_API virtual FSlateRect GetHitTestBoundingRect() const;
 
 	bool HasAnyUpdateFlags(EWidgetUpdateFlags FlagsToCheck) const
 	{
@@ -1407,7 +1417,18 @@ public:
 
 		checkf(Index != 0 || !HasRegisteredSlateAttribute(), TEXT("The first slot is reserved for SlateAttribute"));
 		MetaData.RemoveAtSwap(Index, 1);
+
+		OnRemovedMetadata(RemoveMe);
 		return 1;
+	}
+
+protected:
+	virtual void OnAddedMetadata(const TSharedRef<ISlateMetaData>& AddedMetaData)
+	{
+	}
+
+	virtual void OnRemovedMetadata(const TSharedRef<ISlateMetaData>& RemovedMetaData)
+	{
 	}
 
 private:
@@ -1425,6 +1446,7 @@ private:
 			{
 				checkf(Index != 0 || !HasRegisteredSlateAttribute(), TEXT("The first slot is reserved for SlateAttribute"));
 				MetaData.RemoveAtSwap(Index);
+				OnRemovedMetadata(MetaDataEntry);
 			}
 		}
 		return NumBefore - MetaData.Num();
@@ -1440,6 +1462,7 @@ private:
 			{
 				checkf(Index != 0 || !HasRegisteredSlateAttribute(), TEXT("The first slot is reserved for SlateAttribute"));
 				MetaData.RemoveAtSwap(Index);
+				OnRemovedMetadata(MetaDataEntry);
 				return true;
 			}
 		}
