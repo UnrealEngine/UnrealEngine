@@ -49,8 +49,13 @@ void FDisplayClusterAppExit::ExitApplication(const FString& Msg, EExitType ExitT
 		{
 			UE_LOG(LogDisplayClusterModule, Error, TEXT("KillImmediately requested - %s"), *Msg);
 
+			// Linux platform layer doesn't support force kill. Use normal exit instead.
+#if PLATFORM_LINUX
+			ExitApplication(Msg, EExitType::Normal);
+#else
 			FProcHandle hProc = FPlatformProcess::OpenProcess(FPlatformProcess::GetCurrentProcessId());
 			FPlatformProcess::TerminateProc(hProc, true);
+#endif
 		}
 	}
 }
