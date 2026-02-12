@@ -95,6 +95,9 @@ internal record class OriginalTargetDescriptor
 	/// <inheritdoc cref="TargetDescriptor.bIWYU"/>
 	public bool bIWYU { get; init; }
 
+	/// <inheritdoc cref="TargetDescriptor.bProfilingCompile"/>
+	public bool bProfilingCompile { get; init; }
+
 	/// <inheritdoc cref="TargetDescriptor.IntermediateEnvironment"/>
 	public UnrealIntermediateEnvironment IntermediateEnvironment { get; init; }
 
@@ -133,6 +136,7 @@ internal record class OriginalTargetDescriptor
 			bUseUnityBuild = targetDescriptor.bUseUnityBuild,
 			bForceUnityBuild = targetDescriptor.bForceUnityBuild,
 			bIWYU = targetDescriptor.bIWYU,
+			bProfilingCompile = targetDescriptor.bProfilingCompile,
 			IntermediateEnvironment = targetDescriptor.IntermediateEnvironment,
 		};
 	}

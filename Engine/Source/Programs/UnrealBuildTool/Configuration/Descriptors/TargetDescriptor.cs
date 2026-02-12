@@ -151,6 +151,12 @@ namespace UnrealBuildTool
 		public bool bIWYU { get; set; }
 
 		/// <summary>
+		/// Set when trying to profile a compile to make sure the environment is setup correctly.
+		/// </summary>
+		[CommandLine("-ProfilingCompile")]
+		public bool bProfilingCompile { get; set; }
+
+		/// <summary>
 		/// Intermediate environment. Determines if the intermediates end up in a different folder than normal.
 		/// </summary>
 		public UnrealIntermediateEnvironment IntermediateEnvironment
@@ -168,6 +174,10 @@ namespace UnrealBuildTool
 				if (!bUseUnityBuild && !bForceUnityBuild)
 				{
 					return UnrealIntermediateEnvironment.NonUnity;
+				}
+				if (bProfilingCompile)
+				{
+					return UnrealIntermediateEnvironment.ProfilingCompile;
 				}
 				return UnrealIntermediateEnvironment.Default;
 			}

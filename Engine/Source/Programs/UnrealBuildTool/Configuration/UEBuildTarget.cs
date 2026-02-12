@@ -1208,6 +1208,11 @@ namespace UnrealBuildTool
 		/// Generate project files
 		/// </summary>
 		GenerateProjectFiles,
+
+		/// <summary>
+		/// Profiling compilation can modify a number of compilation settings.
+		/// </summary>
+		ProfilingCompile,
 	}
 
 	/// <summary>
@@ -2015,6 +2020,9 @@ namespace UnrealBuildTool
 					break;
 				case UnrealIntermediateEnvironment.GenerateProjectFiles:
 					TargetFolderName += "GPF";
+					break;
+				case UnrealIntermediateEnvironment.ProfilingCompile:
+					TargetFolderName += "Prof";
 					break;
 			}
 			return TargetFolderName;
