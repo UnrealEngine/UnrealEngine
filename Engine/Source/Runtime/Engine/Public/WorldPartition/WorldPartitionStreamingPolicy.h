@@ -108,9 +108,6 @@ public:
 	virtual void OnCellShown(const UWorldPartitionRuntimeCell* InCell);
 	virtual void OnCellHidden(const UWorldPartitionRuntimeCell* InCell);
 
-	UE_DEPRECATED(5.3, "CanAddLoadedLevelToWorld is deprecated.")
-	virtual bool CanAddLoadedLevelToWorld(class ULevel* InLevel) const { return true; }
-
 #if WITH_EDITOR
 	virtual TSubclassOf<class UWorldPartitionRuntimeCell> GetRuntimeCellClass() const PURE_VIRTUAL(UWorldPartitionStreamingPolicy::GetRuntimeCellClass, return UWorldPartitionRuntimeCell::StaticClass(); );
 
@@ -119,8 +116,6 @@ public:
 	virtual void SetContainerResolver(const FWorldPartitionRuntimeContainerResolver& InContainerResolver) {}
 	virtual void RemapSoftObjectPath(FSoftObjectPath& ObjectPath) const {}
 
-	UE_DEPRECATED(5.4, "Use StoreStreamingContentToExternalStreamingObject instead.")
-	virtual bool StoreToExternalStreamingObject(URuntimeHashExternalStreamingObjectBase& OutExternalStreamingObject) { return StoreStreamingContentToExternalStreamingObject(OutExternalStreamingObject); }
 	virtual bool StoreStreamingContentToExternalStreamingObject(URuntimeHashExternalStreamingObjectBase& OutExternalStreamingObject) { return true; }
 	virtual bool ConvertContainerPathToEditorPath(const FActorContainerID& InContainerID, const FSoftObjectPath& InPath, FSoftObjectPath& OutPath) const { return false; }
 #endif
@@ -152,8 +147,6 @@ protected:
 	virtual void GetCellsToReprioritize(TArray<const UWorldPartitionRuntimeCell*>& OutToLoadCells, TArray<const UWorldPartitionRuntimeCell*>& OutToActivateCells);
 	virtual void UpdateStreamingSources(bool bCanOptimizeUpdate);
 
-	UE_DEPRECATED(5.6, "Use version that also sets if streaming should block on slow loading")
-	void UpdateStreamingPerformance(EWorldPartitionStreamingPerformance NewStreamingPerformance);
 	void UpdateStreamingPerformance(EWorldPartitionStreamingPerformance NewStreamingPerformance, bool bBlockOnSlowStreaming);
 	bool IsInBlockTillLevelStreamingCompleted(bool bIsCausedByBadStreamingPerformance = false) const;
 

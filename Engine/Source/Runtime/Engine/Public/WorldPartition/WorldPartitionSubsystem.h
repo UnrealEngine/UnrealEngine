@@ -135,15 +135,6 @@ public:
 	// When enabled, returns a linear loading range scaling ramp to boost initial PIE availability, at the cost of popping. When disabled, the values are 1.f
 	const FDynamicLoadingRangeScales& GetDynamicLoadingRangeScales() const { return LoadingRangeScales; }
 
-	UE_DEPRECATED(5.4, "Use UActorDescContainerSubsystem instead")
-	UActorDescContainer* RegisterContainer(FName PackageName) { return nullptr; }
-	UE_DEPRECATED(5.4, "Use UActorDescContainerSubsystem instead")
-	void UnregisterContainer(UActorDescContainer* Container) { }
-	UE_DEPRECATED(5.4, "Use UActorDescContainerSubsystem instead")
-	FBox GetContainerBounds(FName PackageName) const { return FBox(); }
-	UE_DEPRECATED(5.4, "Use UActorDescContainerSubsystem instead")
-	void UpdateContainerBounds(FName PackageName) { }
-
 	TSet<FWorldPartitionHandle> SelectedActorHandles;
 
 private:

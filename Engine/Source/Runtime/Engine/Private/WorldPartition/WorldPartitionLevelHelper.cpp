@@ -565,20 +565,6 @@ ULevel* FWorldPartitionLevelHelper::CreateEmptyLevelForRuntimeCell(const UWorldP
 	return NewLevel;
 }
 
-bool FWorldPartitionLevelHelper::LoadActors(UWorld* InOuterWorld, ULevel* InDestLevel, TArrayView<FWorldPartitionRuntimeCellObjectMapping> InActorPackages, FWorldPartitionLevelHelper::FPackageReferencer& InPackageReferencer, TFunction<void(bool)> InCompletionCallback, bool bInLoadAsync, FLinkerInstancingContext InInstancingContext)
-{
-	FLoadActorsParams Params = FLoadActorsParams()
-		.SetOuterWorld(InOuterWorld)
-		.SetDestLevel(InDestLevel)
-		.SetActorPackages(InActorPackages)
-		.SetPackageReferencer(&InPackageReferencer)
-		.SetCompletionCallback(InCompletionCallback)
-		.SetLoadAsync(bInLoadAsync)
-		.SetInstancingContext(InInstancingContext);
-
-	return LoadActors(MoveTemp(Params));
-}
-
 bool FWorldPartitionLevelHelper::LoadActorsWithPropertyOverridesInternal(FLoadActorsParams&& InParams)
 {
 	TMap<FString, FName> PropertyOverridesToLoad;

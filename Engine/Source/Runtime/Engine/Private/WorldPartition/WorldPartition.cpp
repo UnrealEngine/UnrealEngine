@@ -2184,16 +2184,6 @@ void UWorldPartition::DumpActorDescs(const FString& Path)
 
 TOptional<UWorldPartition::FStreamingGenerationErrorHandlerOverride> UWorldPartition::StreamingGenerationErrorHandlerOverride;
 
-void UWorldPartition::AppendAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	FAssetRegistryTagsContextData Context(this, EAssetRegistryTagsCaller::Uncategorized);
-	AppendAssetRegistryTags(Context);
-	for (TPair<FName, FAssetRegistryTag>& Pair : Context.Tags)
-	{
-		OutTags.Add(MoveTemp(Pair.Value));
-	}
-}
-
 void UWorldPartition::AppendAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	static const FName NAME_LevelIsPartitioned("LevelIsPartitioned");

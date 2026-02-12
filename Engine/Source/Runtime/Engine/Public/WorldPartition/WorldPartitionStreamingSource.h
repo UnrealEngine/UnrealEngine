@@ -260,13 +260,6 @@ struct FWorldPartitionStreamingQuerySource
 		, TargetBehavior(EStreamingSourceTargetBehavior::Include)
 	{}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FWorldPartitionStreamingQuerySource(const FWorldPartitionStreamingQuerySource& Other) = default;
-	FWorldPartitionStreamingQuerySource& operator=(const FWorldPartitionStreamingQuerySource& Other) = default;
-	FWorldPartitionStreamingQuerySource(FWorldPartitionStreamingQuerySource&& Other) = default;
-	FWorldPartitionStreamingQuerySource& operator=(FWorldPartitionStreamingQuerySource&& Other) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	/* Location to query. (not used if bSpatialQuery is false) */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Query")
 	FVector Location;
@@ -298,9 +291,6 @@ struct FWorldPartitionStreamingQuerySource
 	EStreamingSourceTargetBehavior TargetBehavior;
 
 	TSet<FName> TargetGrids;
-
-	UE_DEPRECATED(5.4, "TargetHLODLayers is depredcated, use TargetGrids instead.")
-	TSet<FSoftObjectPath> TargetHLODLayers;
 	
 	TArray<FStreamingSourceShape> Shapes;
 
@@ -386,13 +376,6 @@ struct FWorldPartitionStreamingSource
 		, ExtraAngle(0)
 	{}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FWorldPartitionStreamingSource(const FWorldPartitionStreamingSource& Other) = default;
-	FWorldPartitionStreamingSource& operator=(const FWorldPartitionStreamingSource& Other) = default;
-	FWorldPartitionStreamingSource(FWorldPartitionStreamingSource&& Other) = default;
-	FWorldPartitionStreamingSource& operator=(FWorldPartitionStreamingSource&& Other) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	FColor GetDebugColor() const
 	{
 		if (!DebugColor.ToPackedBGRA())
@@ -433,15 +416,11 @@ struct FWorldPartitionStreamingSource
 	/** Color used for debugging. */
 	FColor DebugColor;
 
-	/** Defines how TargetGrids/TargetHLODLayers will be applied to this streaming source. */
+	/** Defines how TargetGrids will be applied to this streaming source. */
 	EStreamingSourceTargetBehavior TargetBehavior;
 
 	/** When set, this will change how this streaming source is applied to the provided runtime streaming grids based on the TargetBehavior. */
 	TSet<FName> TargetGrids;
-	
-	/** When set, this will change how this streaming source is applied to the provided HLODLayers based on the TargetBehavior. */
-	UE_DEPRECATED(5.4, "TargetHLODLayers is depredcated, use TargetGrids instead.")
-	TSet<FSoftObjectPath> TargetHLODLayers;
 
 	/** Source internal shapes. When none are provided, a sphere is automatically used. It's radius is equal to grid's loading range and center equals source's location. */
 	TArray<FStreamingSourceShape> Shapes;

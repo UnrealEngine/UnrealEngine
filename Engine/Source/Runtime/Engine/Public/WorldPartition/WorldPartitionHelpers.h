@@ -77,34 +77,7 @@ public:
 private:
 	static ENGINE_API bool IsActorDescClassCompatibleWith(const FWorldPartitionActorDesc* ActorDesc, const UClass* Class);
 
-	template<class ActorClass>
-	struct TDeprecated
-	{
-		UE_DEPRECATED(5.4, "Use ForEachIntersectingActorDescInstance instead")
-		static void DeprecatedForEachIntersectingActorDesc() {}
-
-		UE_DEPRECATED(5.4, "Use ForEachActorDescInstance instead")
-		static void DeprecatedForEachActorDesc() {}
-	};
-
 public:
-	template <class ActorClass = AActor>
-	static void ForEachIntersectingActorDesc(UWorldPartition* WorldPartition, const FBox& Box, TFunctionRef<bool(const FWorldPartitionActorDesc*)> Func)
-	{
-		TDeprecated<ActorClass>::DeprecatedForEachIntersectingActorDesc();
-	}
-
-	template<class ActorClass = AActor>
-	static void ForEachActorDesc(UWorldPartition* WorldPartition, TFunctionRef<bool(const FWorldPartitionActorDesc*)> Func)
-	{
-		TDeprecated<ActorClass>::DeprecatedForEachActorDesc();
-	}
-
-	UE_DEPRECATED(5.4, "Use ForEachIntersectingActorDescInstance")
-	static void ForEachIntersectingActorDesc(UWorldPartition* WorldPartition, const FBox& Box, TSubclassOf<AActor> ActorClass, TFunctionRef<bool(const FWorldPartitionActorDesc*)> Func) {}
-	UE_DEPRECATED(5.4, "Use ForEachActorDescInstance")
-	static void ForEachActorDesc(UWorldPartition* WorldPartition, TSubclassOf<AActor> ActorClass, TFunctionRef<bool(const FWorldPartitionActorDesc*)> Func) {}
-
 
 	template <class ActorClass = AActor>
 	static void ForEachIntersectingActorDescInstance(UWorldPartition* WorldPartition, const FBox& Box, TFunctionRef<bool(const FWorldPartitionActorDescInstance*)> Func)
@@ -154,16 +127,9 @@ public:
 		/* Reference to all actors and actor references loaded by the foreach actordesc function */
 		TMap<FGuid, FWorldPartitionReference> ActorReferences;
 	};
-
-	UE_DEPRECATED(5.4, "Use ForEachActorWithLoading with FWorldPartitionActorDescInstance")
-	static void ForEachActorWithLoading(UWorldPartition* WorldPartition, TFunctionRef<bool(const FWorldPartitionActorDesc*)> Func, const FForEachActorWithLoadingParams& Params = FForEachActorWithLoadingParams()) {}
-
-	UE_DEPRECATED(5.4, "Use ForEachActorWithLoading with FWorldPartitionActorDescInstance")
-	static void ForEachActorWithLoading(UWorldPartition* WorldPartition, TFunctionRef<bool(const FWorldPartitionActorDesc*)> Func, const FForEachActorWithLoadingParams& Params, FForEachActorWithLoadingResult& Result) {}
 	
 	static ENGINE_API void ForEachActorWithLoading(UWorldPartition* WorldPartition, TFunctionRef<bool(const FWorldPartitionActorDescInstance*)> Func, const FForEachActorWithLoadingParams& Params = FForEachActorWithLoadingParams());
 	static ENGINE_API void ForEachActorWithLoading(UWorldPartition* WorldPartition, TFunctionRef<bool(const FWorldPartitionActorDescInstance*)> Func, const FForEachActorWithLoadingParams& Params, FForEachActorWithLoadingResult& Result);
-
 
 	static ENGINE_API bool HasExceededMaxMemory();
 	static ENGINE_API bool ShouldCollectGarbage();
@@ -174,12 +140,6 @@ public:
 
 	// Runtime/Editor conversions
 	static ENGINE_API bool ConvertRuntimePathToEditorPath(const FSoftObjectPath& InPath, FSoftObjectPath& OutPath);
-
-	UE_DEPRECATED(5.4, "Use UAssetRegistryHelpers::FixupRedirectedAssetPath instead.")
-	static ENGINE_API bool FixupRedirectedAssetPath(FName& InOutAssetPath);
-	
-	UE_DEPRECATED(5.4, "Use UAssetRegistryHelpers::FixupRedirectedAssetPath instead.")
-	static ENGINE_API bool FixupRedirectedAssetPath(FSoftObjectPath& InOutSoftObjectPath);
 
 	// Returns all loaded actors for a specific level, including unregistered and garbage ones
 	static ENGINE_API TMap<FGuid, AActor*> GetLoadedActorsForLevel(const ULevel* InLevel);

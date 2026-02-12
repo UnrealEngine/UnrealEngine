@@ -181,16 +181,6 @@ public:
 
 	ENGINE_API FStreamingGenerationActorDescView* Emplace(const FGuid& InActorGuid, FStreamingGenerationActorDescView&& InActorDescView);
 	ENGINE_API FStreamingGenerationActorDescView* Emplace(const FWorldPartitionActorDescInstance* InActorDescInstance);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-	UE_DEPRECATED(5.4, "Use FStreamingGenerationActorDescView version instead")
-	FWorldPartitionActorDescView* Emplace(const FGuid& InActorGuid, const FWorldPartitionActorDescView& InActorDescView) { return nullptr; }
-
-	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance version instead")
-	class FWorldPartitionActorDescView* Emplace(const FWorldPartitionActorDesc* InActorDesc) { return nullptr; }
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			
 	inline int32 Num() const
 	{
@@ -281,23 +271,6 @@ private:
 	friend class FWorldPartitionStreamingGenerator;
 	friend struct FGenerateStreamingParams;
 };
-
-class UE_DEPRECATED(5.4, "Use FStreamingGenerationContainerInstanceCollection instead") FStreamingGenerationActorDescCollection : public TActorDescContainerCollection<TObjectPtr<const UActorDescContainer>>
-{
-public:
-	FStreamingGenerationActorDescCollection() = default;
-	FStreamingGenerationActorDescCollection(std::initializer_list<TObjectPtr<const UActorDescContainer>> ActorDescContainerArray) {}
-	FStreamingGenerationActorDescCollection(const TArray<const UActorDescContainer*>& ActorDescContainers) {}
-
-	UWorld* GetWorld() const { return nullptr; }
-	FGuid GetContentBundleGuid() const { return FGuid(); }
-	const UActorDescContainer* GetMainActorDescContainer() const { return nullptr; }
-	FName GetMainContainerPackageName() const { return NAME_None; }
-	TArrayView<const UActorDescContainer* const> GetExternalDataLayerContainers() { return TArrayView<const UActorDescContainer*>(); }
-	virtual void OnCollectionChanged() override {}
-};
-
-using FActorDescViewMap UE_DEPRECATED(5.4, "Use FStreamingGenerationActorDescViewMap instead") = FStreamingGenerationActorDescViewMap;
 
 /**
  * Experimental: an actor descriptor mutator used by external code to change properties on actor descriptors.

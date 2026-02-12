@@ -324,18 +324,6 @@ bool FWorldPartitionHelpers::ConvertRuntimePathToEditorPath(const FSoftObjectPat
 	return false;
 }
 
-bool FWorldPartitionHelpers::FixupRedirectedAssetPath(FSoftObjectPath& InOutSoftObjectPath)
-{
-	UAssetRegistryHelpers::FixupRedirectedAssetPath(InOutSoftObjectPath);
-	return true;
-}
-
-bool FWorldPartitionHelpers::FixupRedirectedAssetPath(FName& InOutAssetPath)
-{
-	UAssetRegistryHelpers::FixupRedirectedAssetPath(InOutAssetPath);
-	return true;
-}
-
 TMap<FGuid, AActor*> FWorldPartitionHelpers::GetLoadedActorsForLevel(const ULevel* InLevel)
 {
 	TMap<FGuid, AActor*> Result;
