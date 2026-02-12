@@ -293,14 +293,15 @@ void ScreenSpaceRayTraceLightSamplesCS(
 				bHit = HitSceneDepth < RaySceneDepth && (RaySceneDepth - HitSceneDepth) < RelativeDepthThicknessNoFallback * max(HitSceneDepth, .00001f);
 			}
 
-#if MEGA_LIGHTS_LIGHTING_CHANNELS
-			const uint LightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
-			const uint PrimLightingChannelMask = GetSceneLightingChannel(HitScreenCoord);
-			if((PrimLightingChannelMask & LightingChannelMask) == 0)
+			if (bSceneLightingChannelsValid)
 			{
-				bHit = false;
+				const uint LightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
+				const uint PrimLightingChannelMask = GetSceneLightingChannel(HitScreenCoord);
+				if((PrimLightingChannelMask & LightingChannelMask) == 0)
+				{
+					bHit = false;
+				}
 			}
-#endif
 
 			float RayT = sqrt(ComputeRayHitSqrDistance(TranslatedWorldPosition, HitUVz));
 			RayT = ClipFirstPersonScreenSpaceRay(TranslatedWorldPosition, LightSampleTrace.Direction, RayT, bHit);

@@ -1750,6 +1750,12 @@ void FMegaLightsViewContext::SetupStageTwo(
 		MegaLightsParameters.LightingChannelParameters.SceneLightingChannels = LightingChannelsTexture;
 	}
 
+	if (!MegaLights::IsUsingLightingChannels())
+	{
+		// LightingChannelsTexture for other reasons so force disable flag here if MegaLights is not using it
+		MegaLightsParameters.LightingChannelParameters.bSceneLightingChannelsValid = false;
+	}
+
 	const int32 TileTypeCount = Substrate::IsSubstrateEnabled() ? (int32)MegaLights::ETileType::MAX_SUBSTRATE : (int32)MegaLights::ETileType::MAX_LEGACY;
 	const int32 TileDataStride = MegaLightsParameters.TileDataStride;
 	const int32 DownsampledTileDataStride = MegaLightsParameters.DownsampledTileDataStride;
