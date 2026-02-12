@@ -280,6 +280,7 @@ namespace AutomationTool
 				options.FindExecutablesFromUnrealRoot();
 				options.EchoZenCliToStdout = true;
 
+				options.ReadFromEnv();
 				options.OnProcessCreated += process => ProcessManager.AddProcess(ZenUATProcessUtil.GetUATProcessStub(process));
 				options.OnProcessExited += process => ProcessManager.RemoveProcess(ZenUATProcessUtil.GetUATProcessStub(process));
 			});
