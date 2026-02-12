@@ -62,6 +62,8 @@ namespace PV::AttributeNames
 	inline constexpr TCHAR PointScaleGradientStr[] = TEXT("LOD_totalPscaleGradient");
 	inline constexpr TCHAR PointScaleStr[] = TEXT("Scale");
 	inline constexpr TCHAR LengthFromSeedStr[] = TEXT("lengthFromSeed");
+	inline constexpr TCHAR SeedPScaleStr[] = TEXT("seedPScale");
+	inline constexpr TCHAR SeedPScaleRatioStr[] = TEXT("seedPScaleRatio");
 	inline constexpr TCHAR BudLightDetectedStr[] = TEXT("budLightDetected");
 	inline constexpr TCHAR BudDevelopmentStr[] = TEXT("budDevelopment");
 	inline constexpr TCHAR BudLateralMeristemStr[] = TEXT("budLateralMeristem");
@@ -100,6 +102,10 @@ namespace PV::AttributeNames
 	inline static const FName BranchGradient = FName(BranchGradientStr);
 	inline static const FName PlantGradient = FName(PlantGradientStr);
 	inline static const FName NjordPixelIndex = FName(NjordPixelIndexStr);
+
+	inline static const FName SeedPScale = FName(SeedPScaleStr);
+	inline static const FName SeedPScaleRatio = FName(SeedPScaleRatioStr);
+	
 
 	//Foliage Attributes
 	inline constexpr TCHAR FoliageNameIDStr[] = TEXT("FoliageNameID");

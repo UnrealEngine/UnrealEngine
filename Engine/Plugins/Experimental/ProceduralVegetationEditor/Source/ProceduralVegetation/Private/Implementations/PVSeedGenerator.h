@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Data/PCGPointData.h"
+#include "GeometryCollection/ManagedArrayCollection.h"
 #include "PVSeedGenerator.generated.h"
 
 USTRUCT()
@@ -71,4 +73,34 @@ public:
 private:
 	UPROPERTY(EditAnywhere, Category = "Seed")
 	FPVSeedPoint SeedPoint;
+};
+
+USTRUCT()
+struct FPVConvertToSeedPointParams
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, Category = AvoidanceSettings , meta = (UIMin = "0.0", UIMax = "1.0"))
+	float Avoidance = 0;
+	
+	UPROPERTY(EditAnywhere, Category = AvoidanceSettings, meta = (UIMin = "0.0", UIMax = "1.0"))
+	float AvoidanceBias = 0;
+
+	UPROPERTY(EditAnywhere, Category = AvoidanceSettings, meta = (UIMin = "0.0", UIMax = "1.0"))
+	float AvoidanceCenterReduction = 0;
+
+	UPROPERTY(VisibleAnywhere, Category = AvoidanceSettings, meta = (UIMin = "0.0", UIMax = "360.0"))
+	float ApicalRandom = 0;
+
+	UPROPERTY(VisibleAnywhere, Category = AvoidanceSettings, meta = (UIMin = "0.0", UIMax = "360.0"))
+	float AxillaryRandom = 0;
+};
+
+struct FPVConvertToSeedPointImplementation
+{
+	static TArray<FTransform> FindNeighbours(const FTransform& InTransform, const UPCGPointData* PointData, float MaxDist, int MaxPoints);
+	
+	static void SetBaseDirection(const UPCGPointData* PointData, const FPVConvertToSeedPointParams& Params, TArray<TArray<FVector3f>>& DirectionArray);
+	
+	static void FillCollection(FManagedArrayCollection& Collection, const FPVConvertToSeedPointParams& Params, const UPCGPointData* SeedPoints);
 };

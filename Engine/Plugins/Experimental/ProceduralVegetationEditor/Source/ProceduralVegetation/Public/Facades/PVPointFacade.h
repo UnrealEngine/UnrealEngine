@@ -173,6 +173,10 @@ Accessor.ModifyAt(i, InputArray[i]); \
 
 		void FillBudLateralMeristem(const TArray<TArray<float>>& InputArray);
 
+		void FillSeedPScale(const TArray<float>& InputArray);
+
+		void FillSeedPScaleRatio(const TArray<float>& InputArray);
+
 		template<typename T>
 		FORCEINLINE bool GetValueFromAccessor(TManagedArrayAccessor<T> Accessor, T& OutValue, int32 Index, const T DefaultValue) const
 		{
@@ -221,6 +225,10 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		void GetBudStatus(int32 Index, TArray<int>& OutValue) const;
 		
 		void GetBudLateralMeristem(int32 Index, TArray<float>& OutValue) const;
+		
+		void GetSeedPScale(int32 Index, float& OutValue) const;
+		
+		void GetSeedPScaleRatio(int32 Index, float& OutValue) const;
 
 	private:
 		TManagedArrayAccessor<FVector3f> Positions;
@@ -237,6 +245,8 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		TManagedArrayAccessor<TArray<float>> BudHormoneLevels;
 		TManagedArrayAccessor<float> PlantGradients;
 		TManagedArrayAccessor<float> LengthFromSeed;
+		TManagedArrayAccessor<float> SeedPScale;
+		TManagedArrayAccessor<float> SeedPScaleRatio;
 		TManagedArrayAccessor<int32> BudNumber;
 		TManagedArrayAccessor<float> NjordPixelIndex;
 		TManagedArrayAccessor<TArray<float>> BudLightDetected;

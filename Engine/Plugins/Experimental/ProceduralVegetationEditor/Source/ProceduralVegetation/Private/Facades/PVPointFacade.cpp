@@ -21,6 +21,8 @@ namespace PV::Facades
 		, BudHormoneLevels(InCollection, AttributeNames::BudHormoneLevels, GroupNames::PointGroup)
 		, PlantGradients(InCollection, AttributeNames::PlantGradient, GroupNames::PointGroup)
 		, LengthFromSeed(InCollection, AttributeNames::LengthFromSeed, GroupNames::PointGroup)
+		, SeedPScale(InCollection, AttributeNames::SeedPScale, GroupNames::PointGroup)
+		, SeedPScaleRatio(InCollection, AttributeNames::SeedPScaleRatio, GroupNames::PointGroup)
 		, BudNumber(InCollection, AttributeNames::BudNumber, GroupNames::PointGroup)
 		, NjordPixelIndex(InCollection, AttributeNames::NjordPixelIndex, GroupNames::PointGroup)
 		, BudLightDetected(InCollection, AttributeNames::BudLightDetected, GroupNames::PointGroup)
@@ -46,6 +48,8 @@ namespace PV::Facades
 		, BudHormoneLevels(InCollection, AttributeNames::BudHormoneLevels, GroupNames::PointGroup)
 		, PlantGradients(InCollection, AttributeNames::PlantGradient, GroupNames::PointGroup)
 		, LengthFromSeed(InCollection, AttributeNames::LengthFromSeed, GroupNames::PointGroup)
+		, SeedPScale(InCollection, AttributeNames::SeedPScale, GroupNames::PointGroup)
+		, SeedPScaleRatio(InCollection, AttributeNames::SeedPScaleRatio, GroupNames::PointGroup)
 		, BudNumber(InCollection, AttributeNames::BudNumber, GroupNames::PointGroup)
 		, NjordPixelIndex(InCollection, AttributeNames::NjordPixelIndex, GroupNames::PointGroup)
 		, BudLightDetected(InCollection, AttributeNames::BudLightDetected, GroupNames::PointGroup)
@@ -514,6 +518,16 @@ namespace PV::Facades
 			{
 				BudLateralMeristem.ModifyAt(ToIndex, BudLateralMeristem[FromIndex]);
 			}
+
+			if (SeedPScale.IsValid() && SeedPScale.IsValidIndex(ToIndex) && SeedPScale.IsValidIndex(FromIndex))
+			{
+				SeedPScale.ModifyAt(ToIndex, SeedPScale[FromIndex]);
+			}
+
+			if (SeedPScaleRatio.IsValid() && SeedPScaleRatio.IsValidIndex(ToIndex) && SeedPScaleRatio.IsValidIndex(FromIndex))
+			{
+				SeedPScaleRatio.ModifyAt(ToIndex, SeedPScaleRatio[FromIndex]);
+			}
 		}
 	}
 
@@ -625,6 +639,16 @@ namespace PV::Facades
 		FILL_COLLECTION_ATTRIBUTE(BudLateralMeristem, InputArray);
 	}
 
+	void FPointFacade::FillSeedPScale(const TArray<float>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(SeedPScale, InputArray);
+	}
+
+	void FPointFacade::FillSeedPScaleRatio(const TArray<float>& InputArray)
+	{
+		FILL_COLLECTION_ATTRIBUTE(SeedPScaleRatio, InputArray);
+	}
+
 	void FPointFacade::GetLFR(int32 Index, float& OutValue) const
 	{
 		GetValueFromAccessor<float>(LengthFromRoot, OutValue, Index, -1);
@@ -704,6 +728,17 @@ namespace PV::Facades
 	{
 		GetValueFromAccessor<TArray<float>>(BudLateralMeristem, OutValue, Index, TArray<float>());
 	}
+
+	void FPointFacade::GetSeedPScale(int32 Index, float& OutValue) const
+	{
+		GetValueFromAccessor<float>(SeedPScale, OutValue, Index, 0.1);
+	}
+
+	void FPointFacade::GetSeedPScaleRatio(int32 Index, float& OutValue) const
+	{
+		GetValueFromAccessor<float>(SeedPScaleRatio, OutValue, Index, 1);
+	}
+	
 	const TManagedArray<TArray<float>>& FPointFacade::GetBudLightDetectedArrays() const
 	{
 		return BudLightDetected.Get();

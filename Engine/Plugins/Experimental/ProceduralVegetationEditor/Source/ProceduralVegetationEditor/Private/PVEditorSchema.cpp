@@ -7,6 +7,7 @@
 #include "Elements/PCGCreateAttribute.h"
 #include "Elements/Metadata/PCGMetadataMathsOpElement.h"
 #include "Nodes/PVBaseSettings.h"
+#include "Nodes/PVPointScatterSettings.h"
 #include "Nodes/PVSubgraphSettings.h"
 
 EPCGElementType UPVEditorSchema::GetElementTypeFiltering() const
@@ -25,6 +26,7 @@ const FPCGGraphEditorCustomization& UPVEditorSchema::GetGraphEditorCustomization
 			UPCGCreateAttributeSetSettings::StaticClass(),
 			UPCGMetadataMathsSettings::StaticClass(),
 			UPVSubgraphSettings::StaticClass(),
+			UPVPointScatterSettings::StaticClass(),
 		}
 	};
 

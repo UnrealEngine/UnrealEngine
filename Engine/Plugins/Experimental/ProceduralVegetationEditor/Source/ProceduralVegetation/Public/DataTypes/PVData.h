@@ -22,6 +22,7 @@ enum class EPVRenderType : uint8
 	Bones 				= 1 << 3,
 	FoliageGrid 		= 1 << 4,
 	FoliageAttachments	= 1 << 5,
+	Seed				= 1 << 6,
 
 	// Add new renter type above
 	Count	

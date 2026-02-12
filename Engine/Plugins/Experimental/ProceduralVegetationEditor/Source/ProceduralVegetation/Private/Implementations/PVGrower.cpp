@@ -4,6 +4,7 @@
 #include <random>
 #include "ProceduralVegetationModule.h"
 #include "Algo/Accumulate.h"
+#include "Facades/PVAttributesNames.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPointFacade.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
@@ -112,6 +113,8 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 	TArray<float> MainTrunkGradients;
 	TArray<float> GroundGradients;
 	TArray<float> PointScales;
+	TArray<float> SeedPScales;
+	TArray<float> SeedPScaleRatios;
 	TArray<TArray<FVector3f>> BudDirections;
 	TArray<float> BranchGradients;
 	TArray<TArray<float>> BudHormoneLevels;
@@ -130,6 +133,8 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 		Points.Add(FVector3f(Point->Position));//FVector3f(-Point->Position.X , Point->Position.Z, Point->Position.Y));
 		LengthFromRoots.Add(Point->LengthFromRoot);
 		PointScales.Add(Point->PScale);
+		SeedPScales.Add(Point->SeedInfo.PScale);
+		SeedPScaleRatios.Add(Point->SeedInfo.PScaleRatio);
 		LengthFromSeeds.Add(Point->LengthFromRoot);
 		BudNumbers.Add(Point->Bud.BudNumber);
 		
@@ -162,6 +167,8 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 	PointFacade.FillBudLightDetected(BudLightDetected);
 	PointFacade.FillBudDevelopment(BudDevelopment);
 	PointFacade.FillNjordPixelID(NjordPixelIndices);
+	PointFacade.FillSeedPScale(SeedPScales);
+	PointFacade.FillSeedPScaleRatio(SeedPScaleRatios);
 
 	TArray<TArray<int32>> AllParents;
 	TArray<TArray<int32>> AllChildren;
@@ -285,8 +292,8 @@ void FPVGrower::FillPointsFromCollection(const FManagedArrayCollection& Collecti
 			
 			Point->Bud = Bud;
 
-			Point->SeedInfo.PScale = 0.1;
-			Point->SeedInfo.PScaleRatio = 1;
+			PointFacade.GetSeedPScale(i, Point->SeedInfo.PScale);
+			PointFacade.GetSeedPScaleRatio(i, Point->SeedInfo.PScaleRatio);
 
 			Skeleton->AddPoint(Point, Bud.BudNumber);
 		}
@@ -2789,6 +2796,7 @@ void FPVGrower::SetDegradationAmount(const FPVGrowerParams& InGrowerParams, UPVG
 			float Retention = Bud.LateralMeristem.LateralMeristem / Denominator;
 			float AdditionalDegradation = RandomValue(BudNumber + Cycle) - Retention;
 			AdditionalDegradation = FMath::Clamp(AdditionalDegradation,0,1);
+			//TODO: Investigate degradation Should be just and Add.
 			AdditionalDegradation *= Primitive->Senescence.DegradationAmount;
 			Bud.LateralMeristem.Inactive = 1.0;
 			Bud.LateralMeristem.Degredation += AdditionalDegradation;

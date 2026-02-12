@@ -28,7 +28,8 @@
 #include "Engine/StaticMesh.h"
  
 #include "Facades/PVFoliageFacade.h"
- 
+#include "Facades/PVPointFacade.h"
+
 #include "GeometryCollection/GeometryCollectionObject.h"
  
 #include "Helpers/PVUtilities.h"
@@ -62,6 +63,7 @@ void FPVDataVisualization::RegisterVisualizations()
 	RenderMap.Add(EPVRenderType::Bones, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::BonesRenderer));
 	RenderMap.Add(EPVRenderType::FoliageGrid, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::FoliageGridRenderer));
 	RenderMap.Add(EPVRenderType::FoliageAttachments, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::FoliageAttachmentPointsRenderer));
+	RenderMap.Add(EPVRenderType::Seed, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::SeedRenderer));
 }
  
 void FPVDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, const UPCGSettingsInterface* SettingsInterface, const UPCGData* Data,
@@ -461,6 +463,60 @@ void FPVDataVisualization::FoliageAttachmentPointsRenderer(const FManagedArrayCo
 	InOutParams.ManagedResources.Add(LineBatchComponent);
 	InOutParams.Scene->AddComponent(LineBatchComponent, FTransform::Identity);
  
+	TSharedPtr<SPVEditorViewport> ViewportWidget = StaticCastSharedPtr<SPVEditorViewport>(InOutParams.EditorViewportClient->GetEditorViewportWidget());
+	ViewportWidget->PopulateLegendOverlayText(LegendItems);
+	
+	OutBounds = OutBounds + Bounds;
+}
+
+void FPVDataVisualization::SeedRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
+	FBoxSphereBounds& OutBounds)
+{
+	const PV::Facades::FPointFacade PointFacade(InCollection);
+
+	TArray<TPair<FColor, FText>> LegendItems;
+	LegendItems.Add({FColor::Blue,  FText::FromString("Apical Direction")});
+	LegendItems.Add({FColor::Red,  FText::FromString("Axillary Direction")});
+	LegendItems.Add({FColor::Green,  FText::FromString("Up Vector")});
+	
+	const TObjectPtr<UInstancedStaticMeshComponent> ConeInstancer = NewObject<UInstancedStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
+	ConeInstancer->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/ProceduralVegetationEditor/DefaultAssets/Visualization/SM_Cone.SM_Cone")));
+	FBox Bounds;
+	for (int32 PointIndex = 0; PointIndex < PointFacade.GetElementCount(); PointIndex++)
+	{
+		FVector3f Position = PointFacade.GetPosition(PointIndex);
+		float SeedScaleRatio = 1.0;
+		PointFacade.GetSeedPScaleRatio(PointIndex, SeedScaleRatio);
+		SeedScaleRatio *= 0.1;
+
+		TArray<FVector3f> Directions = PointFacade.GetBudDirection(PointIndex);
+
+		FQuat FullRotation = FQuat::Identity;
+		
+		if (Directions.Num() >= 2)
+		{
+			FQuat Quat = FQuat::FindBetweenVectors(FVector::UpVector, FVector(Directions[0]));
+			FQuat RollQuat = FQuat::FindBetweenVectors(Quat.GetForwardVector(), FVector(Directions[1]));
+			FullRotation = RollQuat * Quat;
+		}
+		
+		Bounds += static_cast<FVector>(Position);
+		
+		const int32 InstanceIndex = ConeInstancer->AddInstance(
+			FTransform(
+				FullRotation,
+				static_cast<FVector>(Position),
+				FVector(SeedScaleRatio)
+			)
+		);
+	}
+ 
+	ConeInstancer->MarkRenderStateDirty();
+ 
+	InOutParams.ManagedResources.Add(ConeInstancer);
+	InOutParams.Scene->AddComponent(ConeInstancer, FTransform::Identity);
+	
+	
 	TSharedPtr<SPVEditorViewport> ViewportWidget = StaticCastSharedPtr<SPVEditorViewport>(InOutParams.EditorViewportClient->GetEditorViewportWidget());
 	ViewportWidget->PopulateLegendOverlayText(LegendItems);
 	
