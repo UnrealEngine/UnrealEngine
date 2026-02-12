@@ -25,6 +25,9 @@ void SMetaHumanCharacterEditorTeethSlider::Construct(const FArguments& InArgs)
 		FSlateRenderTransform() :
 		FSlateRenderTransform(FQuat2D(FMath::DegreesToRadians(-90.f)));
 
+	const float BoxWidth = (Orientation == EOrientation::Orient_Horizontal) ? 90.f : 20.f;
+	const float BoxHeight = (Orientation == EOrientation::Orient_Horizontal) ? 20.f : 90.f;
+
 	ChildSlot
 		[
 			SNew(SOverlay)
@@ -54,13 +57,11 @@ void SMetaHumanCharacterEditorTeethSlider::Construct(const FArguments& InArgs)
 			.VAlign(VAlign_Center)
 			[
 				SNew(SBox)
-				.WidthOverride(90.f)
-				.HeightOverride(20.f)
+				.WidthOverride(BoxWidth)
+				.HeightOverride(BoxHeight)
 				[
 					SAssignNew(Slider, SSlider)
 					.ToolTipText(InArgs._ToolTipText)
-					.RenderTransformPivot(FVector2D(0.5f, 0.5f))
-					.RenderTransform(RenderTransform)
 					.MouseUsesStep(true)
 					.StepSize(.001)
 					.IndentHandle(false)
@@ -74,7 +75,7 @@ void SMetaHumanCharacterEditorTeethSlider::Construct(const FArguments& InArgs)
 					.SliderHandleColor(FLinearColor::Transparent)
 					.OnMouseCaptureBegin(this, &SMetaHumanCharacterEditorTeethSlider::OnMouseCaptureBegin)
 					.OnMouseCaptureEnd(this, &SMetaHumanCharacterEditorTeethSlider::OnMouseCaptureEnd)
-					.Orientation(Orient_Horizontal)
+					.Orientation(Orientation)
 				]		
 			]
 		];
