@@ -23,7 +23,15 @@ namespace HordeServer
 			if (response is GetDashboardFeaturesResponse featuresResponse)
 			{
 				ComputeConfig computeConfig = _computeConfig.CurrentValue;
-				featuresResponse.ShowPoolEditor = computeConfig.VersionEnum < ConfigVersion.PoolsInConfigFiles && (computeConfig.Authorize(PoolAclAction.CreatePool, context.User) || computeConfig.Authorize(PoolAclAction.UpdatePool, context.User));
+
+				// Pool editor is available in V0/V1 (legacy) and V3+ (incremental migration).
+				// In V2 (PoolsInConfigFiles), the DB is not read so the editor is hidden.
+				bool hasDbPools = computeConfig.VersionEnum < ConfigVersion.PoolsInConfigFiles
+					|| computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration;
+				featuresResponse.ShowPoolEditor = hasDbPools
+					&& (computeConfig.Authorize(PoolAclAction.CreatePool, context.User)
+						|| computeConfig.Authorize(PoolAclAction.UpdatePool, context.User));
+
 				featuresResponse.ShowRemoteDesktop = computeConfig.Authorize(AgentAclAction.UpdateAgent, context.User);
 			}
 		}

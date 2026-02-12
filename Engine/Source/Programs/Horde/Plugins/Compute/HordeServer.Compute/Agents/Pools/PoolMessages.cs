@@ -533,6 +533,13 @@ namespace HordeServer.Agents.Pools
 		public IReadOnlyDictionary<string, string> Properties { get; set; }
 
 		/// <summary>
+		/// Whether this pool is managed via config files (true) or the database (false).
+		/// Null when the distinction is not applicable (V0/V1/V2).
+		/// Config-managed pools cannot be edited through the REST API or dashboard.
+		/// </summary>
+		public bool? ConfigManaged { get; set; }
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		/// <param name="pool">The pool to construct from</param>
@@ -572,7 +579,7 @@ namespace HordeServer.Agents.Pools
 	/// <param name="Stats">Counts for agents in differrent states</param>
 	/// <param name="Agents">Truncated list of agents</param>
 	/// <param name="Utilization">Utilization samples for the pool, from zero to one, with one sample for each hour</param>
-	public record class GetPoolSummaryResponse(PoolId Id, string Name, string ColorValue, bool Autoscaled, GetPoolStatsResponse? Stats, List<GetPoolAgentSummaryResponse>? Agents, List<double>? Utilization);
+	public record class GetPoolSummaryResponse(PoolId Id, string Name, string ColorValue, bool Autoscaled, GetPoolStatsResponse? Stats, List<GetPoolAgentSummaryResponse>? Agents, List<double>? Utilization, bool? ConfigManaged = null);
 
 	/// <summary>
 	/// Numbers of agents matching various criteria

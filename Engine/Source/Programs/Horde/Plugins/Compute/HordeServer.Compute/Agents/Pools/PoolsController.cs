@@ -54,6 +54,16 @@ namespace HordeServer.Agents.Pools
 				return Forbid(PoolAclAction.CreatePool);
 			}
 
+			// In V3+, prevent creating pools that shadow config-managed pools
+			if (_computeConfig.Value.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
+			{
+				PoolId newPoolId = new PoolId(StringId.Sanitize(create.Name));
+				if (_computeConfig.Value.TryGetPool(newPoolId, out _))
+				{
+					return BadRequest($"Pool '{newPoolId}' already exists in config files and cannot be re-created through the API.");
+				}
+			}
+
 			List<PoolSizeStrategyInfo>? sizeStrategies = create.SizeStrategies?.Select(x => x.Convert()).ToList();
 			List<FleetManagerInfo>? fleetManagers = create.FleetManagers?.Select(x => x.Convert()).ToList();
 			LeaseUtilizationSettings? luSettings = create.LeaseUtilizationSettings?.Convert();
@@ -97,7 +107,8 @@ namespace HordeServer.Agents.Pools
 		[ProducesResponseType(typeof(List<GetPoolResponse>), 200)]
 		public async Task<ActionResult<List<object>>> GetPoolsAsync([FromQuery] PropertyFilter? filter = null, CancellationToken cancellationToken = default)
 		{
-			if (!_computeConfig.Value.Authorize(PoolAclAction.ListPools, User))
+			ComputeConfig computeConfig = _computeConfig.Value;
+			if (!computeConfig.Authorize(PoolAclAction.ListPools, User))
 			{
 				return Forbid(PoolAclAction.ListPools);
 			}
@@ -107,7 +118,12 @@ namespace HordeServer.Agents.Pools
 			List<object> responses = new List<object>();
 			foreach (IPoolConfig poolConfig in poolConfigs)
 			{
-				responses.Add(new GetPoolResponse(poolConfig).ApplyFilter(filter));
+				GetPoolResponse poolResponse = new GetPoolResponse(poolConfig);
+				if (computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
+				{
+					poolResponse.ConfigManaged = computeConfig.TryGetPool(poolConfig.Id, out _);
+				}
+				responses.Add(poolResponse.ApplyFilter(filter));
 			}
 			return responses;
 		}
@@ -126,7 +142,8 @@ namespace HordeServer.Agents.Pools
 		[ProducesResponseType(typeof(List<GetPoolResponse>), 200)]
 		public async Task<ActionResult<List<object>>> GetPoolSummariesAsync([FromQuery] Condition? condition = null, [FromQuery] bool stats = false, [FromQuery] int numAgents = 0, [FromQuery] int numUtilizationSamples = 0, CancellationToken cancellationToken = default)
 		{
-			if (!_computeConfig.Value.Authorize(PoolAclAction.ListPools, User))
+			ComputeConfig computeConfig = _computeConfig.Value;
+			if (!computeConfig.Authorize(PoolAclAction.ListPools, User))
 			{
 				return Forbid(PoolAclAction.ListPools);
 			}
@@ -222,7 +239,14 @@ namespace HordeServer.Agents.Pools
 						}
 					}
 
-					GetPoolSummaryResponse response = new GetPoolSummaryResponse(poolConfig.Id, poolConfig.Name, poolConfig.GetColorValue(), poolConfig.EnableAutoscaling, statsResponse, agentResponses, utilizationResponses);
+					// In V3+, indicate whether each pool is managed by config files or the database.
+					bool? configManaged = null;
+					if (computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
+					{
+						configManaged = computeConfig.TryGetPool(poolConfig.Id, out _);
+					}
+
+					GetPoolSummaryResponse response = new GetPoolSummaryResponse(poolConfig.Id, poolConfig.Name, poolConfig.GetColorValue(), poolConfig.EnableAutoscaling, statsResponse, agentResponses, utilizationResponses, configManaged);
 					responses.Add(response);
 				}
 			}
@@ -253,7 +277,12 @@ namespace HordeServer.Agents.Pools
 				return NotFound(poolIdValue);
 			}
 
-			return new GetPoolResponse(pool).ApplyFilter(filter);
+			GetPoolResponse response = new GetPoolResponse(pool);
+			if (_computeConfig.Value.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
+			{
+				response.ConfigManaged = _computeConfig.Value.TryGetPool(poolIdValue, out _);
+			}
+			return response.ApplyFilter(filter);
 		}
 
 		/// <summary>
@@ -273,6 +302,13 @@ namespace HordeServer.Agents.Pools
 			}
 
 			PoolId poolIdValue = new PoolId(poolId);
+
+			// In V3+, config-managed pools cannot be modified through the API
+			if (_computeConfig.Value.VersionEnum >= ConfigVersion.IncrementalPoolMigration
+				&& _computeConfig.Value.TryGetPool(poolIdValue, out _))
+			{
+				return BadRequest($"Pool '{poolId}' is managed via config files and cannot be modified through the API. Edit pools.global.json in Perforce instead.");
+			}
 
 			List<PoolSizeStrategyInfo>? newSizeStrategies = update.SizeStrategies?.Select(x => x.Convert()).ToList();
 			List<FleetManagerInfo>? newFleetManagers = update.FleetManagers?.Select(x => x.Convert()).ToList();
@@ -318,6 +354,13 @@ namespace HordeServer.Agents.Pools
 			}
 
 			PoolId poolIdValue = new PoolId(poolId);
+
+			if (_computeConfig.Value.VersionEnum >= ConfigVersion.IncrementalPoolMigration
+				&& _computeConfig.Value.TryGetPool(poolIdValue, out _))
+			{
+				return BadRequest($"Pool '{poolId}' is managed via config files and cannot be deleted through the API. Edit pools.global.json in Perforce instead.");
+			}
+
 			if (!await _poolCollection.DeleteConfigAsync(poolIdValue))
 			{
 				return NotFound(poolIdValue);
@@ -338,6 +381,18 @@ namespace HordeServer.Agents.Pools
 			if (!_computeConfig.Value.Authorize(PoolAclAction.UpdatePool, User))
 			{
 				return Forbid(PoolAclAction.UpdatePool);
+			}
+
+			if (_computeConfig.Value.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
+			{
+				List<string> configManagedIds = batchUpdates
+					.Where(u => _computeConfig.Value.TryGetPool(new PoolId(u.Id), out _))
+					.Select(u => u.Id)
+					.ToList();
+				if (configManagedIds.Count > 0)
+				{
+					return BadRequest($"The following pools are config-managed and cannot be modified via API: {String.Join(", ", configManagedIds)}");
+				}
 			}
 
 			foreach (BatchUpdatePoolRequest update in batchUpdates)

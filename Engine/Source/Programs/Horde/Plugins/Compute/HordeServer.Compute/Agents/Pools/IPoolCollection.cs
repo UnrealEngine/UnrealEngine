@@ -46,6 +46,12 @@ namespace HordeServer.Agents.Pools
 		Task<List<PoolId>> GetPoolIdsAsync(CancellationToken cancellationToken = default);
 
 		/// <summary>
+		/// Gets a list of all pool IDs that exist in the database (PoolsV1 collection),
+		/// regardless of version settings. Used by migration tooling to detect shadow pools.
+		/// </summary>
+		Task<List<PoolId>> GetDatabasePoolIdsAsync(CancellationToken cancellationToken = default);
+
+		/// <summary>
 		/// Gets a pool by ID
 		/// </summary>
 		/// <param name="id">Unique id of the pool</param>

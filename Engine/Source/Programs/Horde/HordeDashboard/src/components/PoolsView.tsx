@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { DefaultButton, DetailsHeader, DetailsList, FontIcon, IColumn, IDetailsHeaderStyles, IDetailsListProps, ITag, Pivot, PivotItem, SelectionMode, Spinner, SpinnerSize, Stack, Sticky, StickyPositionType, TagPicker, Text, mergeStyleSets, mergeStyles } from "@fluentui/react";
+import { DefaultButton, DetailsHeader, DetailsList, FontIcon, IColumn, IDetailsHeaderStyles, IDetailsListProps, ITag, Icon, Pivot, PivotItem, SelectionMode, Spinner, SpinnerSize, Stack, Sticky, StickyPositionType, TagPicker, Text, TooltipHost, mergeStyleSets, mergeStyles } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import React, { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -154,7 +154,7 @@ const PoolList: React.FC = observer(() => {
       onRender: (pool: GetPoolSummaryResponse) => {
          const textColor = "white";
          const color = pool.colorValue;
-         return <Stack verticalAlign="center" verticalFill>
+         return <Stack horizontal verticalAlign="center" verticalFill tokens={{ childrenGap: 4 }}>
             <DefaultButton
                text={pool.name}
                primary
@@ -172,6 +172,11 @@ const PoolList: React.FC = observer(() => {
                   rootHovered: { border: '0px', backgroundColor: color, color: textColor, },
                   rootPressed: { border: '0px', backgroundColor: color, color: textColor, }
                }} />
+            {pool.configManaged === true && (
+               <TooltipHost content="Managed via config files (read-only)">
+                  <Icon iconName="Lock" styles={{ root: { fontSize: 12, color: statusColors.get(StatusColor.Skipped) }}} />
+               </TooltipHost>
+            )}
          </Stack>
       }
    },

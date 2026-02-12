@@ -881,7 +881,7 @@ const AutoScalerPanel: React.FC = () => {
       }
    }
 
-   const disabled = !dashboard.user?.dashboardFeatures?.showPoolEditor || state.submitting;
+   const disabled = !dashboard.user?.dashboardFeatures?.showPoolEditor || state.submitting || pool.configManaged === true;
 
    let selectedColor = state.color ?? "0";
    let defaultColor = "0";
@@ -1247,8 +1247,13 @@ const PoolPanel: React.FC = () => {
                <Stack style={{ minWidth: 224 }}>
                   <Stack horizontal style={{ paddingBottom: 18 }} tokens={{ childrenGap: 8 }}>
                      <PrimaryButton text={pool.name} href={`/agents?agent=${encodeURI(pool.id)}&exact=true`} target="_blank" style={{ color: "#FFFFFF", backgroundColor: color, border: "unset", flexShrink: 1 }} />
-                     {!!dashboard.user?.dashboardFeatures?.showPoolEditor && <IconButton iconProps={{ iconName: "Edit" }} onClick={() => { setState({ ...state, showSettings: true }) }} style={{ color: "#FFFFFF", backgroundColor: color, border: "unset", flexShrink: 1 }} />}
+                     {!!dashboard.user?.dashboardFeatures?.showPoolEditor && pool.configManaged !== true && <IconButton iconProps={{ iconName: "Edit" }} onClick={() => { setState({ ...state, showSettings: true }) }} style={{ color: "#FFFFFF", backgroundColor: color, border: "unset", flexShrink: 1 }} />}
                   </Stack>
+                  {pool.configManaged === true && (
+                     <MessageBar messageBarType={MessageBarType.info} isMultiline={false} styles={{ root: { marginBottom: 8 } }}>
+                        This pool is managed via config files. To modify settings, edit pools.global.json in Perforce.
+                     </MessageBar>
+                  )}
                   <Stack>
                      <DetailsList
                         compact={true}

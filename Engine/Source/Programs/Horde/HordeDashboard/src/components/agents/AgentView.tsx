@@ -882,6 +882,7 @@ type PoolEditorItem = {
    deleted: boolean;
    sortKey: string;
    numAgentsAssigned: number;
+   configManaged?: boolean;
 }
 
 // state class for the edit pools modal
@@ -930,7 +931,8 @@ class EditPoolsModalState {
             workspaces: pool.workspaces
          },
          selected: false,
-         numAgentsAssigned: this.numAgentsAssigned[pool.id] ?? 0
+         numAgentsAssigned: this.numAgentsAssigned[pool.id] ?? 0,
+         configManaged: pool.configManaged
       };
    }
 
@@ -1044,6 +1046,10 @@ class EditPoolsModalState {
       const value = { deletedPools: [] as string[], newPools: [] as string[], modifiedPools: [] as string[] };
 
       this.modifiedPools.forEach(item => {
+         // Skip config-managed pools — they cannot be modified
+         if (item.configManaged === true) {
+            return;
+         }
          if (item.deleted) {
             value.deletedPools.push(item.pool.name);
          }
@@ -1076,6 +1082,10 @@ class EditPoolsModalState {
       this._syncLastSelectedToModified();
 
       this.modifiedPools.forEach(item => {
+         // Skip config-managed pools — they cannot be modified through the API
+         if (item.configManaged === true) {
+            return;
+         }
          if (item.deleted) {
             allUpdates.push(backend.deletePool(item.pool.id));
          }
@@ -1678,6 +1688,18 @@ const PoolEditorModal: React.FC = observer(() => {
          case 'name':
             const color = item.pool.colorValue;
             const textColor = "white";
+            if (item.configManaged === true) {
+               return (
+                  <Stack styles={{ root: { height: '100%', } }} horizontal verticalAlign="center" tokens={{ childrenGap: 4 }}>
+                     <Stack.Item align={"center"}>
+                        <Text styles={{ root: { padding: '4px 8px', backgroundColor: color, color: textColor, borderRadius: 2, fontSize: '8pt', fontFamily: 'Horde Open Sans SemiBold' } }}>{item.pool.name}</Text>
+                     </Stack.Item>
+                     <TooltipHost content="Managed via config files">
+                        <Icon iconName="Lock" styles={{ root: { fontSize: 10 }}} />
+                     </TooltipHost>
+                  </Stack>
+               );
+            }
             return (
                <Stack styles={{ root: { height: '100%', } }} horizontal>
                   <Stack.Item align={"center"}>
@@ -1698,6 +1720,9 @@ const PoolEditorModal: React.FC = observer(() => {
          case 'numMachines':
             return <Stack styles={{ root: { height: '100%', } }} horizontal horizontalAlign={'center'}><Stack.Item align={"center"}>{item.numAgentsAssigned}</Stack.Item></Stack>;
          case 'del':
+            if (item.configManaged === true) {
+               return null;
+            }
             return <Stack styles={{ root: { height: '100%', } }} horizontal horizontalAlign={"center"}>
                <Stack.Item grow={0} align={"center"}>
                   <IconButton iconProps={{ iconName: 'Cancel' }} onClick={(event: any) => { editPoolsModalState.setPoolDeleted(item); }} />

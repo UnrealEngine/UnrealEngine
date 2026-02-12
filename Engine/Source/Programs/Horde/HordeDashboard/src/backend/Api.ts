@@ -943,6 +943,9 @@ export type GetPoolResponse = {
 	/**Arbitrary properties associated with this event */
 	properties?: { [key: string]: string };
 
+	/** True if pool is managed via config files (read-only in dashboard). Null on pre-V3 servers. */
+	configManaged?: boolean;
+
 }
 
 /// Response describing a pool
@@ -961,6 +964,8 @@ export type GetPoolSummaryResponse = {
 	agents?: GetPoolAgentSummaryResponse[];
 	/// Utilization samples for the pool, from zero to one, with one sample for each hour
 	utilization?: number[];
+	/** True if pool is managed via config files (read-only in dashboard). Null on pre-V3 servers. */
+	configManaged?: boolean;
 }
 
 /// Numbers of agents matching various criteria
