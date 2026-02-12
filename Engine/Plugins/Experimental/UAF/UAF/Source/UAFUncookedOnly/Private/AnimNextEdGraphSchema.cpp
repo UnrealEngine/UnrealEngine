@@ -55,4 +55,14 @@ TSharedPtr<IAssetReferenceFilter> UAnimNextEdGraphSchema::MakeAssetReferenceFilt
 	return {};
 }
 
+
+bool UAnimNextEdGraphSchema::IsStructEditable(UStruct* InStruct) const
+{
+	if (InStruct == FAnimNextVariableReference::StaticStruct())
+	{
+		return true;
+	}
+	return Super::IsStructEditable(InStruct);
+}
+
 #undef LOCTEXT_NAMESPACE

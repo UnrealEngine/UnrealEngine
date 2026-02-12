@@ -34,6 +34,9 @@ using FOnIsContextSensitive = TDelegate<bool()>;
 // Delegate called when context sensitivity changes
 using FOnContextSensitivityChanged = TDelegate<void(bool)>;
 
+// Delegate called to get the inclusion/exclusion flags
+using FOnGetIncludeExcludeFilter = TDelegate<void(EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)>;
+
 struct FVariablePickerArgs
 {
 	FVariablePickerArgs() = default;
@@ -56,10 +59,13 @@ struct FVariablePickerArgs
 	// Delegate called when context sensitivity changes
 	FOnContextSensitivityChanged OnContextSensitivityChanged;
 
-	// Default filter for AnimNext export flags to be used for variable list population
+	// Delegate called to get the inclusion/exclusion flags
+	FOnGetIncludeExcludeFilter OnGetIncludeExcludeFilter;
+
+	// Default filter for AnimNext export flags to be used for variable list population (used if OnGetIncludeExcludeFilter is not overriden)
 	EAnimNextExportedVariableFlags FlagInclusionFilter = EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Public;
 	EAnimNextExportedVariableFlags FlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
-	
+
 	// Whether the search box should be focused on widget creation
 	bool bFocusSearchWidget = true;
 };

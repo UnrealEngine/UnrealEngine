@@ -83,6 +83,10 @@ void SVariablePicker::RefreshEntries()
 	CachedContainers.Reset();
 	ContainerMap.Reset();
 
+	EAnimNextExportedVariableFlags FlagInclusionFilter = Args.FlagInclusionFilter;
+	EAnimNextExportedVariableFlags FlagExclusionFilter = Args.FlagExclusionFilter;
+	Args.OnGetIncludeExcludeFilter.ExecuteIfBound(FlagInclusionFilter, FlagExclusionFilter);
+
 	// Add variables exposed on assets
 	TMap<FAssetData, FAnimNextAssetRegistryExports> Exports;
 	if(UncookedOnly::FUtils::GetExportedVariablesFromAssetRegistry(Exports))
@@ -98,8 +102,8 @@ void SVariablePicker::RefreshEntries()
 				{
 					if (const FAnimNextVariableDeclarationData* VariableEntry = Export.Data.GetPtr<FAnimNextVariableDeclarationData>())
 					{
-						const bool bHasInclusionFlags = EnumHasAllFlags(static_cast<EAnimNextExportedVariableFlags>(VariableEntry->Flags), Args.FlagInclusionFilter);
-						const bool bHasExclusionFlags = EnumHasAnyFlags(static_cast<EAnimNextExportedVariableFlags>(VariableEntry->Flags), Args.FlagExclusionFilter);
+						const bool bHasInclusionFlags = EnumHasAllFlags(static_cast<EAnimNextExportedVariableFlags>(VariableEntry->Flags), FlagInclusionFilter);
+						const bool bHasExclusionFlags = EnumHasAnyFlags(static_cast<EAnimNextExportedVariableFlags>(VariableEntry->Flags), FlagExclusionFilter);
 						
 						if(bHasInclusionFlags && !bHasExclusionFlags && Export.Identifier != NAME_None && VariableEntry->Type.IsValid())
 						{

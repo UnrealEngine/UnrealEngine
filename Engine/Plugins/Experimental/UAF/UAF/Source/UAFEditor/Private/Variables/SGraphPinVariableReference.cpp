@@ -37,11 +37,18 @@ void SGraphPinVariableReference::Construct(const FArguments& InArgs, UEdGraphPin
 		FilterType = FAnimNextParamType::FromString(AllowedType);
 	}
 
+	bIsContextSensitive = Node->GetPinMetaData(InPin->GetFName(),"ShowAll") != TEXT("true");
+
+	if (UUAFRigVMAsset* Asset = Node->GetTypedOuter<UUAFRigVMAsset>())
+	{
+		WeakFilterAsset = Asset;
+	}
+
 	check(CastChecked<UScriptStruct>(InPin->PinType.PinSubCategoryObject.Get()) == FAnimNextVariableReference::StaticStruct());
 	if (URigVMEdGraphNode* RigVMEdGraphNode = Cast<URigVMEdGraphNode>(Node))
 	{
-		ModelPin = RigVMEdGraphNode->GetModelNode()->FindPin(InPin->GetFName().ToString());
-		check(ModelPin);
+		ModelPin = RigVMEdGraphNode->GetModelPinFromPinPath(InPin->GetName());
+		ensure(ModelPin);
 		RigVMEdGraphNode->GetModel()->OnModified().AddSP(this, &SGraphPinVariableReference::HandleGraphModified);
 	}
 
@@ -71,7 +78,56 @@ TSharedRef<SWidget> SGraphPinVariableReference::GetDefaultValueWidget()
 
 		UpdateCachedData();
 	});
-	
+
+	if (WeakFilterAsset.Get() != nullptr)
+	{
+		OnIsContextSensitiveDelegate = FOnIsContextSensitive::CreateLambda([this]()
+		{
+			return bIsContextSensitive;
+		});
+
+		Args.OnIsContextSensitive = &OnIsContextSensitiveDelegate;
+		Args.OnContextSensitivityChanged = FOnContextSensitivityChanged::CreateLambda([this](bool bInIsContextSensitive)
+		{
+			bIsContextSensitive = bInIsContextSensitive;
+		});
+
+		Args.OnGetIncludeExcludeFilter = FOnGetIncludeExcludeFilter::CreateLambda([this](EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)
+		{
+			// If we are context-sensitive and we have an asset, we allow private variable references from that asset
+			if (bIsContextSensitive && WeakFilterAsset.Get())
+			{
+				OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared;
+				OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
+			}
+			else
+			{
+				OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Public;
+				OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
+			}
+		});
+	}
+
+	Args.OnFilterVariable = FOnFilterVariable::CreateLambda([this](const FAnimNextSoftVariableReference& InVariableReference)
+	{
+		const UUAFRigVMAsset* FilterAsset = WeakFilterAsset.Get();
+		if (FilterAsset == nullptr || !bIsContextSensitive)
+		{
+			return EFilterVariableResult::Include;
+		}
+
+		if (FilterAsset != nullptr)
+		{
+			FSoftObjectPath FilterAssetPath(FilterAsset);
+			if (InVariableReference.GetSoftObjectPath() == FilterAssetPath)
+			{
+				return EFilterVariableResult::Include;
+			}
+		}
+
+		return EFilterVariableResult::Exclude;
+	});
+
 	Args.OnFilterVariableType = FOnFilterVariableType::CreateLambda([this](const FAnimNextParamType& InParamType)-> EFilterVariableResult
 	{
 		if(FilterType.IsValid())

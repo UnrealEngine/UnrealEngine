@@ -27,15 +27,27 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 	const FString AllowedType = PropertyHandle->GetMetaData("AllowedType");
 	FilterType = FAnimNextParamType::FromString(AllowedType);
 
-	bIsContextSensitive = !PropertyHandle->HasMetaData("ShowAll");
+	bIsContextSensitive = PropertyHandle->GetMetaData("ShowAll") != TEXT("true");
 
-	TArray<UObject*> Objects;
-	InPropertyHandle->GetOuterObjects(Objects);
-	for (UObject* Object : Objects)
+	// Grab the objects from the details view itself as we will often be customizing traits, which have no object associated with their property handle
+	TArray<TWeakObjectPtr<UObject>> Objects = InCustomizationUtils.GetPropertyUtilities()->GetSelectedObjects();
+	for (TWeakObjectPtr<UObject> WeakObject : Objects)
 	{
-		if (UUAFRigVMAsset* Asset = Object->GetTypedOuter<UUAFRigVMAsset>())
+		if (UObject* Object = WeakObject.Get())
 		{
-			FilterAssets.Add(Asset);
+			UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(Object);
+			if (Asset != nullptr)
+			{
+				FilterAssets.Add(Asset);
+			}
+			else
+			{
+				UUAFRigVMAsset* OuterAsset = Object->GetTypedOuter<UUAFRigVMAsset>();
+				if (OuterAsset != nullptr)
+				{
+					FilterAssets.Add(OuterAsset);
+				}
+			}
 		}
 	}
 
@@ -89,6 +101,21 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 		Args.OnContextSensitivityChanged = FOnContextSensitivityChanged::CreateLambda([this](bool bInIsContextSensitive)
 		{
 			bIsContextSensitive = bInIsContextSensitive;
+		});
+		
+		Args.OnGetIncludeExcludeFilter = FOnGetIncludeExcludeFilter::CreateLambda([this](EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)
+		{
+			// If we are context-sensitive and we have filter assets, we allow private variable references from those assets
+			if (bIsContextSensitive && FilterAssets.Num() > 0)
+			{
+				OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared;
+				OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
+			}
+			else
+			{
+				OutFlagInclusionFilter = EAnimNextExportedVariableFlags::Declared | EAnimNextExportedVariableFlags::Public;
+				OutFlagExclusionFilter = EAnimNextExportedVariableFlags::Referenced;
+			}
 		});
 	}
 
