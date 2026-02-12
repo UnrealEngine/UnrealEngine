@@ -6769,7 +6769,7 @@ namespace UnrealBuildTool
 			}
 
 			// If compiling with the AutoRTFM compiler, implicitly depend on the AutoRTFM runtime.
-			if (Rules.bUseAutoRTFMCompiler && !RulesObject.bDisableAutoRTFMInstrumentation && ModuleName != "AutoRTFM")
+			if (Rules.bUseAutoRTFMCompiler && ModuleName != "AutoRTFM")
 			{
 				RulesObject.PrivateDependencyModuleNames.Add("AutoRTFM");
 			}
