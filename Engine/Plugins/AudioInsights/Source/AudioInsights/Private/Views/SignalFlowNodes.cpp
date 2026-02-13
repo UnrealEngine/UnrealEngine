@@ -10,4 +10,10 @@ namespace UE::Audio::Insights
 		ensure(Entry.IsValid());
 		return Entry.IsValid() ? Entry->GetSignalFlowEntryKey() : FSignalFlowEntryKey();
 	}
+
+	void ISignalFlowNode::ResetOrderID()
+	{
+		PreviousNodeOrderID = NodeOrderID;
+		NodeOrderID = INVALID_NODE_ORDER_ID;
+	}
 } // namespace UE::Audio::Insights

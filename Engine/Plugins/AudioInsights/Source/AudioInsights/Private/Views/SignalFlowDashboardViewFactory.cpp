@@ -949,20 +949,12 @@ namespace UE::Audio::Insights
 			}
 
 			SelectedItem = InSelectedItem;
+#if WITH_EDITOR
 			if (SelectedItem.IsValid())
 			{
-#if WITH_EDITOR
 				AssetContextMenuHelper.SetAssetEntry(SelectedItem);
-#endif // WITH_EDITOR
-
-				if (TSharedPtr<ISignalFlowNode>* SelectedNode = FilteredEntries.Find(SelectedItem->GetSignalFlowEntryKey()))
-				{
-					if (SelectedNode->IsValid())
-					{
-						(*SelectedNode)->SetTreeDepth((*SelectedNode)->GetTreeDepth().LayerID, 0);
-					}
-				}
 			}
+#endif // WITH_EDITOR
 		}
 		else
 		{
@@ -1100,10 +1092,16 @@ namespace UE::Audio::Insights
 
 		bGraphRequiresRefresh = true;
 
-		FilteredEntries.Reset();
+		TSet<FSignalFlowEntryKey> ExistingEntries;
+		ExistingEntries.Reserve(FilteredEntries.Num());
+		for (const auto& [EntryKey, Entry] : FilteredEntries)
+		{
+			ExistingEntries.Add(EntryKey);
+		}
 
-		AddFilteredInputsRecursive(*DeviceData, FilterFromEntry, nullptr, 0);
-		AddFilteredOutputs(*DeviceData, FilterFromEntry, 1);
+		AddFilteredInputsRecursive(*DeviceData, FilterFromEntry, nullptr, 0, ExistingEntries);
+		AddFilteredOutputs(*DeviceData, FilterFromEntry, 1, ExistingEntries);
+		CleanUpFilteredEntries(ExistingEntries);
 
 		// Gather stats (such as root entry and tree depth structure)
 		TOptional<FSignalFlowEntryKey> RootEntryKey;
@@ -1163,7 +1161,7 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FSignalFlowDashboardViewFactory::AddFilteredInputsRecursive(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, TSharedPtr<FSignalFlowDashboardEntry> ChildEntry, int32 TreeDepth)
+	void FSignalFlowDashboardViewFactory::AddFilteredInputsRecursive(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, TSharedPtr<FSignalFlowDashboardEntry> ChildEntry, int32 TreeDepth, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys)
 	{
 		if (!Entry.IsValid())
 		{
@@ -1172,23 +1170,37 @@ namespace UE::Audio::Insights
 
 		TSharedPtr<ISignalFlowNode> EntryNode = nullptr;
 
-		TSharedPtr<ISignalFlowNode>* FoundNode = FilteredEntries.Find(Entry->GetSignalFlowEntryKey());
+		const FSignalFlowEntryKey EntryKey = Entry->GetSignalFlowEntryKey();
+		TSharedPtr<ISignalFlowNode>* FoundNode = FilteredEntries.Find(EntryKey);
 		if (FoundNode && FoundNode->IsValid())
 		{
-			const ESignalFlowEntryType EntryType = (*FoundNode)->GetEntryKey().EntryType;
-			const bool bCanBeLayered = EntryType == ESignalFlowEntryType::AudioBus || EntryType == ESignalFlowEntryType::Submix;
-
-			TreeDepthPair& NodeTreeDepth = (*FoundNode)->GetTreeDepth();
-
-			if (bCanBeLayered && NodeTreeDepth.TreeDepth >= TreeDepth)
+			if (OutExistingEntryKeys.Contains(EntryKey))
 			{
-				NodeTreeDepth.TreeDepth = TreeDepth - 1;
+				// First time we have tried to recreate this node but it was here already
+				// Remove from tracking container and make a note of the new tree depth
+				OutExistingEntryKeys.Remove(EntryKey);
+				(*FoundNode)->GetTreeDepth().TreeDepth = TreeDepth;
+			}
+			else
+			{
+				// We have created and assigned assigned this node a tree depth - move it higher in the tree
+				const ESignalFlowEntryType EntryType = EntryKey.EntryType;
+				const bool bCanBeLayered = EntryType == ESignalFlowEntryType::AudioBus || EntryType == ESignalFlowEntryType::Submix;
+
+				TreeDepthPair& NodeTreeDepth = (*FoundNode)->GetTreeDepth();
+
+				if (bCanBeLayered && NodeTreeDepth.TreeDepth >= TreeDepth)
+				{
+					NodeTreeDepth.TreeDepth = TreeDepth - 1;
+				}
 			}
 
 			EntryNode = *FoundNode;
 		}
 		else
 		{
+			ensure(!OutExistingEntryKeys.Contains(EntryKey));
+
 			EntryNode = MakeShared<FSignalFlowEntryNode>(Entry, TreeDepth, Entry->EntryType, Entry->Timestamp);
 
 			FilteredEntries.Add(Entry->GetSignalFlowEntryKey(), EntryNode);
@@ -1211,19 +1223,19 @@ namespace UE::Audio::Insights
 				}
 
 				bool bResetTreeDepth = (*InputEntry)->EntryType != Entry->EntryType;
-				AddFilteredInputsRecursive(DeviceData, *InputEntry, Entry, bResetTreeDepth ? 0 : TreeDepth - 1);
+				AddFilteredInputsRecursive(DeviceData, *InputEntry, Entry, bResetTreeDepth ? 0 : TreeDepth - 1, OutExistingEntryKeys);
 			}
 		}
 	}
 
-	void FSignalFlowDashboardViewFactory::AddFilteredOutputs(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, int32 TreeDepth)
+	void FSignalFlowDashboardViewFactory::AddFilteredOutputs(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, int32 TreeDepth, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys)
 	{
 		for (const auto& [OutputKey, SendInfo] : Entry->Outputs)
 		{
 			const TSharedPtr<FSignalFlowDashboardEntry>* OutputEntry = DeviceData.Find(OutputKey);
 			if (OutputEntry && OutputEntry->IsValid())
 			{
-				AddFilteredOutputsRecursive(DeviceData, *OutputEntry, Entry, TreeDepth);
+				AddFilteredOutputsRecursive(DeviceData, *OutputEntry, Entry, TreeDepth, OutExistingEntryKeys);
 
 				TSharedPtr<ISignalFlowNode>* EntryNode = FilteredEntries.Find(Entry->GetSignalFlowEntryKey());
 				TSharedPtr<ISignalFlowNode>* OutputNode = FilteredEntries.Find(OutputKey);
@@ -1235,7 +1247,7 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FSignalFlowDashboardViewFactory::AddFilteredOutputsRecursive(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, TSharedPtr<FSignalFlowDashboardEntry> ParentEntry, int32 TreeDepth)
+	void FSignalFlowDashboardViewFactory::AddFilteredOutputsRecursive(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, TSharedPtr<FSignalFlowDashboardEntry> ParentEntry, int32 TreeDepth, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys)
 	{
 		if (!Entry.IsValid())
 		{
@@ -1249,16 +1261,29 @@ namespace UE::Audio::Insights
 
 		if (FoundNode && FoundNode->IsValid())
 		{
-			TreeDepthPair& NodeTreeDepth = (*FoundNode)->GetTreeDepth();
-			if (NodeTreeDepth.TreeDepth <= TreeDepth)
+			if (OutExistingEntryKeys.Contains(EntryKey))
 			{
-				NodeTreeDepth.TreeDepth = TreeDepth + 1;
+				// First time we have tried to recreate this node but it was here already
+				// Remove from tracking container and make a note of the new tree depth
+				OutExistingEntryKeys.Remove(EntryKey);
+				(*FoundNode)->GetTreeDepth().TreeDepth = TreeDepth;
+			}
+			else
+			{
+				// We have created and assigned assigned this node a tree depth - move it lower in the tree
+				TreeDepthPair& NodeTreeDepth = (*FoundNode)->GetTreeDepth();
+				if (NodeTreeDepth.TreeDepth <= TreeDepth)
+				{
+					NodeTreeDepth.TreeDepth = TreeDepth + 1;
+				}
 			}
 
 			Node = (*FoundNode);
 		}
 		else
 		{
+			ensure(!OutExistingEntryKeys.Contains(EntryKey));
+
 			Node = MakeShared<FSignalFlowEntryNode>(Entry, TreeDepth, Entry->EntryType, Entry->Timestamp);
 
 			FilteredEntries.Add(EntryKey, Node);
@@ -1281,8 +1306,32 @@ namespace UE::Audio::Insights
 
 				bool bResetTreeDepth = (*OutputEntry)->EntryType != Entry->EntryType;
 
-				AddFilteredOutputsRecursive(DeviceData, *OutputEntry, Entry, bResetTreeDepth ? 0 : TreeDepth + 1);
+				AddFilteredOutputsRecursive(DeviceData, *OutputEntry, Entry, bResetTreeDepth ? 0 : TreeDepth + 1, OutExistingEntryKeys);
 			}
+		}
+	}
+
+	void FSignalFlowDashboardViewFactory::CleanUpFilteredEntries(const TSet<FSignalFlowEntryKey>& EntriesToRemove)
+	{
+		if (EntriesToRemove.IsEmpty())
+		{
+			return;
+		}
+
+		for (const auto& [EntryKey, Entry] : FilteredEntries)
+		{
+			if (EntriesToRemove.Contains(EntryKey))
+			{
+				continue;
+			}
+
+			Entry->FilteredInputs.RemoveAll([&EntriesToRemove](const FSignalFlowEntryKey& Input) { return EntriesToRemove.Contains(Input); });
+			Entry->FilteredOutputs.RemoveAll([&EntriesToRemove](const FSignalFlowEntryKey& Output) { return EntriesToRemove.Contains(Output); });
+		}
+
+		for (const FSignalFlowEntryKey& EntryKey : EntriesToRemove)
+		{
+			FilteredEntries.Remove(EntryKey);
 		}
 	}
 
@@ -1487,9 +1536,17 @@ namespace UE::Audio::Insights
 				}
 
 				// Try timestamp of this node
-				if (!FMath::IsNearlyEqual((*FirstNode)->GetTimestamp(), (*SecondNode)->GetTimestamp()))
+				if (NodeIsOwnerOrSound(**FirstNode) && NodeIsOwnerOrSound(**SecondNode))
 				{
-					return (*FirstNode)->GetTimestamp() < (*SecondNode)->GetTimestamp();
+					if (!FMath::IsNearlyEqual((*FirstNode)->GetTimestamp(), (*SecondNode)->GetTimestamp()))
+					{
+						return (*FirstNode)->GetTimestamp() < (*SecondNode)->GetTimestamp();
+					}
+				}
+
+				if ((*FirstNode)->GetPreviousNodeOrderID() != (*SecondNode)->GetPreviousNodeOrderID())
+				{
+					return (*FirstNode)->GetPreviousNodeOrderID() < (*SecondNode)->GetPreviousNodeOrderID();
 				}
 			}
 
@@ -1527,10 +1584,8 @@ namespace UE::Audio::Insights
 
 			if (Node && Node->IsValid())
 			{
-				const ESignalFlowEntryType NodeEntryType = (*Node)->GetEntryKey().EntryType;
-
 				// Only count entries that are transient when finding the minimum timestamp of a branch
-				if (NodeEntryType == ESignalFlowEntryType::SoundSource || NodeEntryType == ESignalFlowEntryType::OwnerObject)
+				if (NodeIsOwnerOrSound(**Node))
 				{
 					OutMinTimestamp = FMath::Min((*Node)->GetTimestamp(), OutMinTimestamp);
 				}
@@ -1538,6 +1593,11 @@ namespace UE::Audio::Insights
 				GetMinTimestampRecursive((*Node)->FilteredInputs, OutMinTimestamp);
 			}
 		}
+	}
+
+	bool FSignalFlowDashboardViewFactory::NodeIsOwnerOrSound(const ISignalFlowNode& Node) const
+	{
+		return Node.GetEntryKey().EntryType == ESignalFlowEntryType::SoundSource || Node.GetEntryKey().EntryType == ESignalFlowEntryType::OwnerObject;
 	}
 
 	void FSignalFlowDashboardViewFactory::FixUnassignedNodeOrders()

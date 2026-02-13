@@ -63,8 +63,9 @@ namespace UE::Audio::Insights
 		TreeDepthPair& GetTreeDepth() { return TreeDepthPair; }
 
 		void SetNodeOrderID(const int32 InNodeOrderID) { NodeOrderID = InNodeOrderID; }
-		void ResetOrderID() { NodeOrderID = INVALID_NODE_ORDER_ID; }
+		void ResetOrderID();
 		int32 GetNodeOrderID() const { return NodeOrderID; }
+		int32 GetPreviousNodeOrderID() const { return PreviousNodeOrderID; }
 		bool NodeOrderIsValid() const { return NodeOrderID != INVALID_NODE_ORDER_ID; }
 
 		double GetTimestamp() const { return Timestamp; }
@@ -79,6 +80,7 @@ namespace UE::Audio::Insights
 
 		TreeDepthPair TreeDepthPair;
 		int32 NodeOrderID = INVALID_NODE_ORDER_ID;
+		int32 PreviousNodeOrderID = INVALID_NODE_ORDER_ID;
 
 		const double Timestamp = 0.0;
 	};
