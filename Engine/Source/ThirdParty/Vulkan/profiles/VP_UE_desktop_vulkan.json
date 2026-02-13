@@ -70,8 +70,7 @@
                 },
 				"VkPhysicalDeviceMeshShaderFeaturesEXT": {
                     "meshShader": true,
-                    "taskShader": true,
-                    "multiviewMeshShader": true
+                    "taskShader": true
                 },				
 				"VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT": {
 					"mutableDescriptorType": true
@@ -99,7 +98,7 @@
             "properties": {
                 "VkPhysicalDeviceProperties": {
                     "limits": {
-                        "maxBoundDescriptorSets": 9,
+                        "maxBoundDescriptorSets": 4,
                         "timestampComputeAndGraphics": true
 					}
                 },
@@ -108,17 +107,6 @@
 				},
 				"VkPhysicalDevicePushDescriptorProperties": {
 					"maxPushDescriptors": 32
-				}
-            },
-            
-            "formats": {
-                "VK_FORMAT_R64_UINT": {
-                    "VkFormatProperties": {
-                        "optimalTilingFeatures": [
-                            "VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
-                            "VK_FORMAT_FEATURE_STORAGE_IMAGE_ATOMIC_BIT"
-                        ]
-                    }
 				}
             }
 		},
