@@ -42,6 +42,7 @@
 #include "PostProcess/PostProcessTestImage.h"
 #include "PostProcess/PostProcessVisualizeCalibrationMaterial.h"
 #include "PostProcess/PostProcessFFTBloom.h"
+#include "PostProcess/PostProcessLODColorationLegend.h"
 #include "PostProcess/PostProcessStreamingAccuracyLegend.h"
 #include "PostProcess/PostProcessSubsurface.h"
 #include "PostProcess/SubpixelMorphologicalAA.h"
@@ -2372,7 +2373,24 @@ void AddDebugViewPostProcessingPasses(
 			break;
 		}
 		case DVSM_LODColoration:
+		{
+			FLODColorationLegendInputs PassInputs{};
+			PassInputs.OverrideOutput = OverrideOutput;
+			PassInputs.SceneColor = SceneColor;
+			const FEngineShowFlags& Flags = View.Family->EngineShowFlags;
+			if (Flags.HLODColoration != 0)
+			{
+				PassInputs.Colors = GEngine->HLODColorationColors;
+			}
+			else if (Flags.LODColoration != 0)
+			{
+				PassInputs.Colors = GEngine->LODColorationColors;
+			}
+
+			SceneColor = AddLODColorationLegendPass(GraphBuilder, View, PassInputs);
+
 			break;
+		}
 		case DVSM_ShadowCasters:
 			break;
 		default:
