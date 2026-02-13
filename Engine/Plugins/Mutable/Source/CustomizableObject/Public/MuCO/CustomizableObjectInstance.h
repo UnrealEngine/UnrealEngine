@@ -47,10 +47,10 @@ enum class EPackageSaveResolutionType : uint8
 	ReusedFile,
 	
 	/** The package was already present on disk so the old package was deleted and a new one was saved on its place */
-	Overriden UMETA(Hidden),			// Deprecated
+	Overriden  UE_DEPRECATED(5.8, "This option is no longer used")		UMETA(Hidden),		// Deprecated
 
 	/** Error type : An override was required but due to an error or lack of user permission it could not be done. */
-	UnableToOverride UMETA(Hidden),		// Deprecated
+	UnableToOverride UE_DEPRECATED(5.8, "This option is no longer used") UMETA(Hidden),		// Deprecated
 };
 
 

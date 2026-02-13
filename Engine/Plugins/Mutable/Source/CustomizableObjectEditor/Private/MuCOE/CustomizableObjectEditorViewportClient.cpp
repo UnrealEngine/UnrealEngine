@@ -35,7 +35,6 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipWithMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierTransformInMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeProjectorConstant.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeProjectorParameter.h"
 #include "MuCOE/Nodes/CONodeModifierTransformWithBone.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "Preferences/PersonaOptions.h"
@@ -48,6 +47,7 @@
 #include "MuCO/LoadUtils.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -1573,31 +1573,34 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
-public:
 	/** Displays the dialog in a blocking fashion */
 	EAppReturnType::Type ShowModal();
-
-	/** Gets the resulting asset path */
-	FString GetAssetPath();
-
-	/** FileName getter */
-	FString GetFileName();
-
-	bool GetExportAllResources() const;
-	bool GetGenerateConstantMaterialInstances() const;
+	
+	/** Get the object that contins all the user provided settings. It gets filled when the user interacts with the UI so it is always up to date. */
+	FBakingConfiguration GetCustomBakingConfiguration() const;
 
 protected:
 	void OnPathChange(const FString& NewPath);
 	FReply OnButtonClick(EAppReturnType::Type ButtonID);
+	
 	void OnNameChange(const FText& NewName, ETextCommit::Type CommitInfo);
-	void OnBoolParameterChanged(ECheckBoxState InCheckboxState);
-	void OnConstantMaterialInstancesBoolParameterChanged(ECheckBoxState InCheckboxState);
+	
+	void OnExportAllResourcesValueChanged(ECheckBoxState InCheckboxState);
+	void OnGenerateConstantMaterialInstancesValueChanged(ECheckBoxState InCheckboxState);
+
+	void OnSkeletalMeshPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
+	void OnSkeletonPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
+	void OnPhysicsAssetPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
+	void OnTexturePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
+	void OnMaterialPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
+	void OnMaterialInstancePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
+	void OnMaterialDynamicInstancePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
+	void OnMaterialConstantInstancePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
+
 
 	EAppReturnType::Type UserResponse = EAppReturnType::Cancel; 
-	FText AssetPath;
-	FText FileName;
-	bool bExportAllResources = false;
-	bool bGenerateConstantMaterialInstances = false;
+	
+	FBakingConfiguration BakeConfiguration;
 };
 
 
@@ -1679,17 +1682,9 @@ void FCustomizableObjectEditorViewportClient::OnInstanceForBakingUpdate(const FU
 	
 		if (FolderDlg->ShowModal() != EAppReturnType::Cancel)
 		{
-			FBakingConfiguration Configuration;
-			Configuration.OutputFilesBaseName = FolderDlg->GetFileName();
-			Configuration.OutputPath = FolderDlg->GetAssetPath();
-			Configuration.bExportAllResourcesOnBake = FolderDlg->GetExportAllResources();
-			Configuration.bGenerateConstantMaterialInstancesOnBake = FolderDlg->GetGenerateConstantMaterialInstances();
-
-			// TODO: UE-266716 Add a way to setup the prefixes from the editor dialog
-			
 			BakeCustomizableObjectInstance(
 				*BakeTempInstance,
-				Configuration,
+				FolderDlg->GetCustomBakingConfiguration(),
 				false);
 		}
 	
@@ -2363,18 +2358,18 @@ void FCustomizableObjectEditorViewportClient::SetWidgetType(EWidgetType Type)
 //////////////////////////////////////////////////
 void SMutableSelectFolderDlg::Construct(const FArguments& InArgs)
 {
-	AssetPath = FText::FromString(FPackageName::GetLongPackagePath(InArgs._DefaultAssetPath.ToString()));
-	FileName = InArgs._DefaultFileName;
-
-	bExportAllResources = false;
-
-	if (AssetPath.IsEmpty())
+	// Output Path handling
+	BakeConfiguration.OutputPath = FPackageName::GetLongPackagePath(InArgs._DefaultAssetPath.ToString());
+	if (BakeConfiguration.OutputPath.IsEmpty())
 	{
-		AssetPath = FText::FromString(TEXT("/Game"));
+		BakeConfiguration.OutputPath = TEXT("/Game");
 	}
+	
+	// File name
+	BakeConfiguration.OutputFilesBaseName = InArgs._DefaultFileName.ToString();
 
 	FPathPickerConfig PathPickerConfig;
-	PathPickerConfig.DefaultPath = AssetPath.ToString();
+	PathPickerConfig.DefaultPath = BakeConfiguration.OutputPath;
 	PathPickerConfig.OnPathSelected = FOnPathSelected::CreateSP(this, &SMutableSelectFolderDlg::OnPathChange);
 	PathPickerConfig.bAddDefaultPath = true;
 
@@ -2385,102 +2380,334 @@ void SMutableSelectFolderDlg::Construct(const FArguments& InArgs)
 		.SupportsMinimize(false)
 		.SupportsMaximize(false)
 		//.SizingRule( ESizingRule::Autosized )
-		.ClientSize(FVector2D(450, 450))
+		.ClientSize(FVector2D(450, 700))
 		[
 			SNew(SVerticalBox)
 
 			+ SVerticalBox::Slot() // Add user input block
-		.Padding(2)
-		[
-			SNew(SBorder)
-			.BorderImage(UE_MUTABLE_GET_BRUSH("ToolPanel.GroupBorder"))
-		[
-			SNew(SVerticalBox)
+			.Padding(2)
+			[
+				SNew(SBorder)
+				.BorderImage(UE_MUTABLE_GET_BRUSH("ToolPanel.GroupBorder"))
+				[
+					SNew(SVerticalBox)
+
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("SelectPath", "Select Path"))
+						.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 14, "Regular"))
+					]
+
+					+ SVerticalBox::Slot()
+					.FillHeight(1)
+					.Padding(3)
+					[
+						ContentBrowserModule.Get().CreatePathPicker(PathPickerConfig)
+					]
+
+					// FileName
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("FileName", "File Name"))
+							.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 14, "Regular"))
+						]
+
+						+ SHorizontalBox::Slot()
+						[
+							SNew(SEditableTextBox)
+							.Text(InArgs._DefaultFileName)
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnNameChange)
+							.MinDesiredWidth(250)
+						]
+					]
+				]
+			]
 
 			+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("SelectPath", "Select Path"))
-			.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 14, "Regular"))
-		]
-
-	+ SVerticalBox::Slot()
-		.FillHeight(1)
-		.Padding(3)
-		[
-			ContentBrowserModule.Get().CreatePathPicker(PathPickerConfig)
-		]
-
-	+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(STextBlock)
-			.Text(LOCTEXT("FileName", "File Name"))
-			.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 14, "Regular"))
-		]
-
-	+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(SEditableTextBox)
-			.Text(InArgs._DefaultFileName)
-			.OnTextCommitted(this, &SMutableSelectFolderDlg::OnNameChange)
-			.MinDesiredWidth(250)
-		]
-
-		]
-		]
-
-	+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Left)
+			.Padding(2)
+			.AutoHeight()
 			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("ExportAllUsedResources", "Export all used resources  "))
-				.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 12, "Regular"))
-				.ToolTipText(LOCTEXT("Export all used Resources", "All the resources used by the object will be baked/stored in the target folder. Otherwise, only the assets that Mutable modifies will be baked/stored."))
-			]
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Left)
-			.AutoWidth()
-			[
-				SNew(SCheckBox)
-				.ToolTipText(LOCTEXT("ExportAllResources", "Export all resources"))
-				.HAlign(HAlign_Right)
-				.IsChecked(bExportAllResources ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
-				.OnCheckStateChanged(this, &SMutableSelectFolderDlg::OnBoolParameterChanged)
-			]
-		]
+				SNew(SExpandableArea)
+				.InitiallyCollapsed(false)
+				.AreaTitle(LOCTEXT("FilePrefixSettingsTitle", "File Prefix Settings"))
+				.AreaTitleFont(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 12, "Regular"))
+				.BodyContent()
+				[
+					SNew(SVerticalBox)
+					
+					// SKM 
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
 
-	+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Left)
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("GenerateConstantMaterialInstances", "Generate Constant Material Instances  "))
-				.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 12, "Regular"))
-				.ToolTipText(LOCTEXT("Generate Constant Material Instances", "All the material instances in the baked skeletal meshes will be constant instead of dynamic. They cannot be changed at runtime but they are lighter and required for UEFN."))
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("SkeletalMeshPrefix", "Skeletal Mesh"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.Text(FText::FromString(BakeConfiguration.SkeletalMeshAssetPrefix))
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnSkeletalMeshPrefixStringChange)
+							.MinDesiredWidth(20)
+						]
+					]
+
+
+					// Skeleton 
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("SkeletonPrefix", "Skeleton"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.Text(FText::FromString(BakeConfiguration.SkeletonAssetPrefix))
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnSkeletonPrefixStringChange)
+							.MinDesiredWidth(20)
+						]
+					]
+
+					// Physics asset 
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("PhysicsAssetPrefix", "Physics Asset"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.Text(FText::FromString(BakeConfiguration.PhysicsAssetPrefix))
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnPhysicsAssetPrefixStringChange)
+							.MinDesiredWidth(20)
+						]
+					]
+
+					// Texture
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("TexturePrefix", "Texture"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.Text(FText::FromString(BakeConfiguration.TextureAssetPrefix))
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnTexturePrefixStringChange)
+							.MinDesiredWidth(20)
+						]
+					]
+
+					// Material
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("MaterialPrefix", "Material"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.Text(FText::FromString(BakeConfiguration.MaterialAssetPrefix))
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnMaterialPrefixStringChange)
+							.MinDesiredWidth(20)
+						]
+					]
+
+					// Material Instance
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("MaterialInstancePrefix", "Material Instance"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.Text(FText::FromString(BakeConfiguration.MaterialInstanceAssetPrefix))
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnMaterialInstancePrefixStringChange)
+							.MinDesiredWidth(20)
+						]
+					]
+
+					// Material Dynamic Instance
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("MaterialDynamicInstance", "Material Dynamic Instance"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.Text(FText::FromString(BakeConfiguration.MaterialDynamicInstanceAssetPrefix))
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnMaterialDynamicInstancePrefixStringChange)
+							.MinDesiredWidth(20)
+						]
+					]
+
+					// Material Constant Instance
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("MaterialConstantInstancePrefix", "Material Constant Instance"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.Text(FText::FromString(BakeConfiguration.MaterialConstantInstanceAssetPrefix))
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnMaterialConstantInstancePrefixStringChange)
+							.MinDesiredWidth(20)
+						]
+					]
+				]
 			]
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Left)
-			.AutoWidth()
+
+			+ SVerticalBox::Slot()
+			.Padding(2)
+			.AutoHeight()
 			[
-				SNew(SCheckBox)
-				.ToolTipText(LOCTEXT("GenerateConstantMaterialInstances_Checkbox", "Generate Constant Material Instances"))
-				.HAlign(HAlign_Right)
-				.IsChecked(bGenerateConstantMaterialInstances ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
-				.OnCheckStateChanged(this, &SMutableSelectFolderDlg::OnConstantMaterialInstancesBoolParameterChanged)
+				SNew(SExpandableArea)
+				.AreaTitle(LOCTEXT("OtherSettingsTitle", "Other Settings"))
+				.AreaTitleFont(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 12, "Regular"))
+				.BodyContent()
+				[
+					SNew(SVerticalBox)
+
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+						
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("ExportAllUsedResources", "Export all used resources  "))
+							.ToolTipText(LOCTEXT("Export all used Resources", "All the resources used by the object will be baked/stored in the target folder. Otherwise, only the assets that Mutable modifies will be baked/stored."))
+						]
+						
+						+ SHorizontalBox::Slot()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						.AutoWidth()
+						[
+							SNew(SCheckBox)
+							.ToolTipText(LOCTEXT("ExportAllResources", "Export all resources"))
+							.HAlign(HAlign_Right)
+							.IsChecked(BakeConfiguration.bExportAllResourcesOnBake ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
+							.OnCheckStateChanged(this, &SMutableSelectFolderDlg::OnExportAllResourcesValueChanged)
+						]
+					]
+				
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+						
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("GenerateConstantMaterialInstances", "Generate Constant Material Instances  "))
+							.ToolTipText(LOCTEXT("Generate Constant Material Instances", "All the material instances in the baked skeletal meshes will be constant instead of dynamic. They cannot be changed at runtime but they are lighter and required for UEFN."))
+						]
+						
+						+ SHorizontalBox::Slot()
+						.HAlign(HAlign_Left)
+						.VAlign(VAlign_Center)
+						.AutoWidth()
+						[
+							SNew(SCheckBox)
+							.ToolTipText(LOCTEXT("GenerateConstantMaterialInstances_Checkbox", "Generate Constant Material Instances"))
+							.HAlign(HAlign_Right)
+							.IsChecked(BakeConfiguration.bGenerateConstantMaterialInstancesOnBake ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
+							.OnCheckStateChanged(this, &SMutableSelectFolderDlg::OnGenerateConstantMaterialInstancesValueChanged)
+						]
+					]
+				]
 			]
-		]
 
 	+ SVerticalBox::Slot()
 		.AutoHeight()
@@ -2489,32 +2716,34 @@ void SMutableSelectFolderDlg::Construct(const FArguments& InArgs)
 		[
 			SNew(SUniformGridPanel)
 			.SlotPadding(UE_MUTABLE_GET_MARGIN("StandardDialog.SlotPadding"))
-		.MinDesiredSlotWidth(UE_MUTABLE_GET_FLOAT("StandardDialog.MinDesiredSlotWidth"))
-		.MinDesiredSlotHeight(UE_MUTABLE_GET_FLOAT("StandardDialog.MinDesiredSlotHeight"))
-		+ SUniformGridPanel::Slot(0, 0)
-		[
-			SNew(SButton)
-			.HAlign(HAlign_Center)
-		.ContentPadding(UE_MUTABLE_GET_MARGIN("StandardDialog.ContentPadding"))
-		.Text(LOCTEXT("OK", "OK"))
-		.OnClicked(this, &SMutableSelectFolderDlg::OnButtonClick, EAppReturnType::Ok)
+			.MinDesiredSlotWidth(UE_MUTABLE_GET_FLOAT("StandardDialog.MinDesiredSlotWidth"))
+			.MinDesiredSlotHeight(UE_MUTABLE_GET_FLOAT("StandardDialog.MinDesiredSlotHeight"))
+			+ SUniformGridPanel::Slot(0, 0)
+			[
+				SNew(SButton)
+				.HAlign(HAlign_Center)
+				.ContentPadding(UE_MUTABLE_GET_MARGIN("StandardDialog.ContentPadding"))
+				.Text(LOCTEXT("OK", "OK"))
+				.OnClicked(this, &SMutableSelectFolderDlg::OnButtonClick, EAppReturnType::Ok)
+			]
+			+ SUniformGridPanel::Slot(1, 0)
+			[
+				SNew(SButton)
+				.HAlign(HAlign_Center)
+				.ContentPadding(UE_MUTABLE_GET_MARGIN("StandardDialog.ContentPadding"))
+				.Text(LOCTEXT("Cancel", "Cancel"))
+				.OnClicked(this, &SMutableSelectFolderDlg::OnButtonClick, EAppReturnType::Cancel)
+			]
 		]
-	+ SUniformGridPanel::Slot(1, 0)
-		[
-			SNew(SButton)
-			.HAlign(HAlign_Center)
-		.ContentPadding(UE_MUTABLE_GET_MARGIN("StandardDialog.ContentPadding"))
-		.Text(LOCTEXT("Cancel", "Cancel"))
-		.OnClicked(this, &SMutableSelectFolderDlg::OnButtonClick, EAppReturnType::Cancel)
-		]
-		]
-		]);
+	]);
 }
+
 
 void SMutableSelectFolderDlg::OnPathChange(const FString& NewPath)
 {
-	AssetPath = FText::FromString(NewPath);
+	BakeConfiguration.OutputPath = NewPath;
 }
+
 
 FReply SMutableSelectFolderDlg::OnButtonClick(EAppReturnType::Type ButtonID)
 {
@@ -2528,20 +2757,68 @@ FReply SMutableSelectFolderDlg::OnButtonClick(EAppReturnType::Type ButtonID)
 
 void SMutableSelectFolderDlg::OnNameChange(const FText& NewName, ETextCommit::Type CommitInfo)
 {
-	FileName = NewName;
+	BakeConfiguration.OutputFilesBaseName = NewName.ToString();
 }
 
 
-void SMutableSelectFolderDlg::OnBoolParameterChanged(ECheckBoxState InCheckboxState)
+void SMutableSelectFolderDlg::OnExportAllResourcesValueChanged(ECheckBoxState InCheckboxState)
 {
-	bExportAllResources = InCheckboxState == ECheckBoxState::Checked;
+	BakeConfiguration.bExportAllResourcesOnBake = InCheckboxState == ECheckBoxState::Checked;
 }
 
 
-void SMutableSelectFolderDlg::OnConstantMaterialInstancesBoolParameterChanged(ECheckBoxState InCheckboxState)
+void SMutableSelectFolderDlg::OnGenerateConstantMaterialInstancesValueChanged(ECheckBoxState InCheckboxState)
 {
-	bGenerateConstantMaterialInstances = InCheckboxState == ECheckBoxState::Checked;
+	BakeConfiguration.bGenerateConstantMaterialInstancesOnBake = InCheckboxState == ECheckBoxState::Checked;
 }
+
+
+void SMutableSelectFolderDlg::OnSkeletalMeshPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
+{
+	BakeConfiguration.SkeletalMeshAssetPrefix = NewPrefix.ToString();
+}
+
+
+void SMutableSelectFolderDlg::OnSkeletonPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
+{
+	BakeConfiguration.SkeletonAssetPrefix = NewPrefix.ToString();
+}
+
+
+void SMutableSelectFolderDlg::OnPhysicsAssetPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
+{
+	BakeConfiguration.PhysicsAssetPrefix = NewPrefix.ToString();
+}
+
+
+void SMutableSelectFolderDlg::OnTexturePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
+{
+	BakeConfiguration.TextureAssetPrefix = NewPrefix.ToString();
+}	
+
+
+void SMutableSelectFolderDlg::OnMaterialPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
+{
+	BakeConfiguration.MaterialAssetPrefix = NewPrefix.ToString();
+}	
+
+
+void SMutableSelectFolderDlg::OnMaterialInstancePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
+{
+	BakeConfiguration.MaterialInstanceAssetPrefix = NewPrefix.ToString();
+}	
+
+
+void SMutableSelectFolderDlg::OnMaterialDynamicInstancePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
+{
+	BakeConfiguration.MaterialDynamicInstanceAssetPrefix = NewPrefix.ToString();
+}	
+	
+
+void SMutableSelectFolderDlg::OnMaterialConstantInstancePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
+{
+	BakeConfiguration.MaterialConstantInstanceAssetPrefix = NewPrefix.ToString();
+}	
 
 
 EAppReturnType::Type SMutableSelectFolderDlg::ShowModal()
@@ -2550,27 +2827,10 @@ EAppReturnType::Type SMutableSelectFolderDlg::ShowModal()
 	return UserResponse;
 }
 
-FString SMutableSelectFolderDlg::GetAssetPath()
+
+FBakingConfiguration SMutableSelectFolderDlg::GetCustomBakingConfiguration() const
 {
-	return AssetPath.ToString();
-}
-
-
-FString SMutableSelectFolderDlg::GetFileName()
-{
-	return FileName.ToString();
-}
-
-
-bool SMutableSelectFolderDlg::GetExportAllResources() const
-{
-	return bExportAllResources;
-}
-
-
-bool SMutableSelectFolderDlg::GetGenerateConstantMaterialInstances() const
-{
-	return bGenerateConstantMaterialInstances;
+	return BakeConfiguration;
 }
 
 #undef LOCTEXT_NAMESPACE 
