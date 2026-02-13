@@ -153,7 +153,7 @@ struct FNetObjectPrioritizerUpdateParams
  * object to still not be replicated to a particular connection a certain frame. There is no mechanism to force an object to be replicated a 
  * certain frame, but the priority is a major factor in the decision.
  */
-UCLASS(Abstract)
+UCLASS(Abstract, MinimalAPI)
 class UNetObjectPrioritizer : public UObject
 {
 	GENERATED_BODY()
