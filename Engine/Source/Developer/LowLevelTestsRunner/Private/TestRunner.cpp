@@ -301,7 +301,9 @@ int RunTests(int32 ArgC, const ANSICHAR* ArgV[])
 		UE::Sanitizer::RaceDetector::Shutdown();
 	};
 #endif
-	
+
+	FTaskTagScope Scope(ETaskTag::EGameThread);
+
 	UE::LowLevelTests::FTestRunner TestRunner;
 
 	// Read command-line from file (if any). Some platforms do this earlier.

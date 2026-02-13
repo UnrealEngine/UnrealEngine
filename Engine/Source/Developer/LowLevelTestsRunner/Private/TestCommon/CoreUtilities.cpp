@@ -89,7 +89,6 @@ void CleanupAllThreadPools()
 
 void InitAllThreadPools(bool MultiThreaded)
 {
-	FTaskTagScope Scope(ETaskTag::EGameThread);
 	InitIOThreadPool(MultiThreaded);
 	InitThreadPool(MultiThreaded);
 	InitBackgroundPriorityThreadPool(MultiThreaded);
@@ -97,7 +96,6 @@ void InitAllThreadPools(bool MultiThreaded)
 
 void InitTaskGraph(bool MultiThreaded, ENamedThreads::Type ThreadToAttach)
 {
-	FTaskTagScope Scope(ETaskTag::EGameThread);
 	FTaskGraphInterface::Startup(MultiThreaded ? FPlatformMisc::NumberOfWorkerThreadsToSpawn() : 1);
 	FTaskGraphInterface::Get().AttachToThread(ThreadToAttach);
 
