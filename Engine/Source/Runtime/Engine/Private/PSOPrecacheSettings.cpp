@@ -246,7 +246,7 @@ const FPSOPrecacheSettings& UPSOPrecacheSettingsManager::GetSettings()
 		int32 NumThreads = FPlatformMisc::NumberOfCoresIncludingHyperthreads();
 		for (const FPSOPrecacheSettings& IterSettings : Manager.Settings)
 		{
-			if (IterSettings.ShaderPlatform == ShaderPlatformName && NumThreads <= IterSettings.MaxCPUThreadCount && IterSettings.MaxCPUThreadCount < Settings.MaxCPUThreadCount)
+			if (IterSettings.ShaderPlatform == ShaderPlatformName && NumThreads <= IterSettings.MaxCPUThreadCount && IterSettings.MaxCPUThreadCount <= Settings.MaxCPUThreadCount)
 			{
 				Settings = IterSettings;
 			}
