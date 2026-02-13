@@ -262,15 +262,23 @@ namespace UE::Dataflow
 			{
 				if(USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(PrimComponent))
 				{
-					SkeletalMeshComponent->SetPosition(SimulationTime);
-					SkeletalMeshComponent->TickAnimation(0.f, false /*bNeedsValidRootMotion*/);
-					SkeletalMeshComponent->RefreshBoneTransforms(nullptr /*TickFunction*/);
+					// Make sure only Dataflow can update the animation to avoid the world tick to eventually update it again 
+					// where this can cause issues where the animation jitter between two state when the dataflow timeline is paused
+					// Note : we do not call SetEnableAnimation because it does not work in that way 
+					// we want to explicily enable animation only for this portion fo the code and force it to false when done 
+					SkeletalMeshComponent->bEnableAnimation = true;
+					{
+						SkeletalMeshComponent->SetPosition(SimulationTime);
+						SkeletalMeshComponent->TickAnimation(0.f, false /*bNeedsValidRootMotion*/);
+						SkeletalMeshComponent->RefreshBoneTransforms(nullptr /*TickFunction*/);
 
-					SkeletalMeshComponent->RefreshFollowerComponents();
-					SkeletalMeshComponent->UpdateComponentToWorld();
-					SkeletalMeshComponent->FinalizeBoneTransform();
-					SkeletalMeshComponent->MarkRenderTransformDirty();
-					SkeletalMeshComponent->MarkRenderDynamicDataDirty();
+						SkeletalMeshComponent->RefreshFollowerComponents();
+						SkeletalMeshComponent->UpdateComponentToWorld();
+						SkeletalMeshComponent->FinalizeBoneTransform();
+						SkeletalMeshComponent->MarkRenderTransformDirty();
+						SkeletalMeshComponent->MarkRenderDynamicDataDirty();
+					}
+					SkeletalMeshComponent->bEnableAnimation = false;
 				}
 			}
 		}
