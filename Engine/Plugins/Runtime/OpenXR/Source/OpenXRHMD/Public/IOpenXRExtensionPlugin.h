@@ -214,6 +214,23 @@ public:
 	}
 
 	/**
+	* Fill the array with optional extensions blocked by this plugin.
+	* This can be used to disable optional extension usage by the UE OpenXR core and by other ExtensionPlugins.
+	* Required extensions either from UE OpenXR core or from ExtensionPlugins are NOT blocked.  In the latter case disabling plugins may have the
+	* same effect.  Otherwise code changes will be needed.
+	* In general blocking optional extensions used by UE's OpenXR core should be ok because it is designed to run correctly without those extensions
+	* and it seems likely the blocking plugin is replacing that functionality somehow.
+	* Blocking optional extensions added by plugins is potentially more complicated and ExtensionPlugins that do this may make themselves harder to use
+	* along with other ExtensionPlugins.  They are optional, so it should work, but feature use may become complex.
+	* Plugin settings to explicitly disable extension use or splitting plugins up so that features can be individually enabled/disable should be considered.
+	* If false is returned the returned extension list will be ignored.
+	*/
+	virtual bool GetBlockedOptionalExtensions(TArray<const ANSICHAR*>& OutExtensions)
+	{
+		return false;
+	}
+
+	/**
 	* Set the output parameters to add multiple interaction profiles to OpenXR Input
 	*/
 	virtual bool GetInteractionProfiles(XrInstance InInstance, TArray<FString>& OutKeyPrefixes, TArray<XrPath>& OutPaths, TArray<bool>& OutHasHaptics)
