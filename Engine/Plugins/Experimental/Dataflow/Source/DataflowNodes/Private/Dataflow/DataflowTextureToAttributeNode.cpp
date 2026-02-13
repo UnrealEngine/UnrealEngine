@@ -59,6 +59,7 @@ FDataflowTextureToAttributeNode::FDataflowTextureToAttributeNode(const UE::Dataf
 	RegisterInputConnection(&UVChannel);
 	RegisterInputConnection(&AttributeName);
 	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&AttributeName, &AttributeName);
 }
 
 FDataflowTextureToAttributeNode::~FDataflowTextureToAttributeNode()
@@ -75,7 +76,11 @@ void FDataflowTextureToAttributeNode::PostSerialize(const FArchive& Ar)
 
 void FDataflowTextureToAttributeNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
-	if (Out->IsA(&Collection))
+	if (Out->IsA(&AttributeName))
+	{
+		SafeForwardInput(Context, &AttributeName, &AttributeName);
+	}
+	else if (Out->IsA(&Collection))
 	{
 		const FName InAttributeName = FName(GetValue(Context, &AttributeName, AttributeName));
 		if (InAttributeName.IsNone())
@@ -91,6 +96,14 @@ void FDataflowTextureToAttributeNode::Evaluate(UE::Dataflow::FContext& Context, 
 		if (!InCollection.HasGroup(InVertexGroupName))
 		{
 			Context.Error(LOCTEXT("InvalidVertexGroup_Msg", "Vertex group does not exists, data transfer from texture will be skipped"));
+			SafeForwardInput(Context, &Collection, &Collection);
+			return;
+		}
+
+		const TManagedArray<float>* ExistingAttribute = InCollection.FindAttributeTyped<float>(InAttributeName, InVertexGroupName);
+		if (ExistingAttribute == nullptr && InCollection.HasAttribute(InAttributeName, InVertexGroupName))
+		{
+			Context.Warning(LOCTEXT("ExistingAttributeWrongType_Msg", "Attribute already exist but is not a float type, transfer will be skipped"));
 			SafeForwardInput(Context, &Collection, &Collection);
 			return;
 		}
