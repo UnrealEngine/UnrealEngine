@@ -7,6 +7,8 @@
 #include "MVVM/Extensions/DynamicExtensionContainer.h"
 #include "EventHandlers/ISequenceDataEventHandler.h"
 
+#define UE_API SEQUENCER_API
+
 class UMovieSceneFolder;
 
 namespace UE
@@ -17,7 +19,7 @@ namespace Sequencer
 class FFolderModel;
 class FSequenceModel;
 
-class FFolderModelStorageExtension
+class UE_API FFolderModelStorageExtension
 	: public IDynamicExtension
 	, private UE::MovieScene::TIntrusiveEventHandler<UE::MovieScene::ISequenceDataEventHandler>
 {
@@ -49,3 +51,4 @@ private:
 } // namespace Sequencer
 } // namespace UE
 
+#undef UE_API
