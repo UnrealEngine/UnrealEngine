@@ -217,6 +217,8 @@ public:
 	
 protected:
 
+	void HandleDeviceConnectionChange(EInputDeviceConnectionState NewState, FPlatformUserId User, FInputDeviceId DeviceId);
+	
 	/** Set the most recently used hardware device from the input processor */
 	ENGINE_API void SetMostRecentlyUsedHardwareDevice(const FInputDeviceId InDeviceId, const FHardwareDeviceIdentifier& InHardwareId);
 
