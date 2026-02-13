@@ -47,11 +47,11 @@ public:
 	EUAFLayerState GetLayerState() const;
 	void SetLayerState(const EUAFLayerState InLayerState);
 	
-	bool IsLayerContentProviderValid() const;
+	bool IsLayerBlendProviderValid() const;
 	TInstancedStruct<FUAFLayerBlendProviderBase>& GetLayerBlendProvider();
 	void SetLayerBlendProvider(const TInstancedStruct<FUAFLayerBlendProviderBase>& InLayerBlendProvider);
 	
-	bool IsLayerBlendProviderValid() const;
+	bool IsLayerContentProviderValid() const;
 	TInstancedStruct<FUAFLayerContentProviderBase>& GetLayerContentProvider();
 	void SetLayerContentProvider(const TInstancedStruct<FUAFLayerContentProviderBase>& InLayerContentProvider);
 	

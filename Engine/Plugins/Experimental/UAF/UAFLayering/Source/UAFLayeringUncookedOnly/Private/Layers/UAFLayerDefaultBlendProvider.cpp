@@ -151,6 +151,7 @@ URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FL
 			FUAFBlendLayerTraitSharedData DefaultTraitData; 
 			DefaultTraitData.BlendWeight = LayerWeight;
 			DefaultTraitData.BlendProfile = BlendMask;
+			DefaultTraitData.bAlwaysUpdateChildBlend = GetAlwaysUpdateChildren();
 			
 			// Create trait 
 			BlendBaseTraitName = LayerCreationContext.GraphController->AddTraitStruct(BlendTraitStackNode, TInstancedStruct<FUAFBlendLayerTraitSharedData>::Make(DefaultTraitData), INDEX_NONE, false, false);
@@ -164,6 +165,7 @@ URigVMPin* FUAFDefaultBlendProvider::CreateBlendGraphTrait(UE::UAF::Layering::FL
 			// Setup default trait values 
 			FAnimNextBlendTwoWayTraitSharedData DefaultTraitData; 
 			DefaultTraitData.BlendWeight = LayerWeight;
+			DefaultTraitData.bAlwaysUpdateChildren = GetAlwaysUpdateChildren();
 			
 			// Create two-way blend trait 
 			BlendBaseTraitName = LayerCreationContext.GraphController->AddTraitStruct(BlendTraitStackNode, TInstancedStruct<FAnimNextBlendTwoWayTraitSharedData>::Make(DefaultTraitData), INDEX_NONE, false, false);

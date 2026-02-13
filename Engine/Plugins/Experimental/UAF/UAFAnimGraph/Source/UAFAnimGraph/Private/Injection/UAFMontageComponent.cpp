@@ -127,6 +127,21 @@ bool FUAFMontageComponent::IsSlotActive(FName SlotNodeName) const
 	return false;
 }
 
+TObjectPtr<const UAnimMontage> FUAFMontageComponent::GetActiveMontageForSlot(FName SlotNodeName) const
+{
+	if (SlotNodeName != NAME_None)
+	{
+		for (const FUAFMontageEvalData& EvalData : MontageEvalData)
+		{
+			if (EvalData.IsActive() && EvalData.GetMontage()->IsValidSlot(SlotNodeName))
+			{
+				return EvalData.GetMontage();
+			}
+		}
+	}
+	return nullptr;
+}
+
 bool FUAFMontageComponent::GetActiveNotifiesForSlot(FName SlotName, TArray<FAnimNotifyEventReference>& OutNotifies) const
 {
 	const FAnimNotifyArray* FoundEntry = ActiveSlotNotifies.Find(SlotName);

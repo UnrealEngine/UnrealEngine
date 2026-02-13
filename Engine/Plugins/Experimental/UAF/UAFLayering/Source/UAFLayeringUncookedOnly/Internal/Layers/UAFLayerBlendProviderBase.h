@@ -23,7 +23,7 @@ public:
 	
 	// Responsible for creating traits to represent this blend and link inputs to the relevant traits.
 	// @return The final output pin of this layer blend which can be linked as input by other layers or be linked to the result of the graph
-	virtual URigVMPin* CreateBlendGraphTrait(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext) {return nullptr;};
+	virtual URigVMPin* CreateBlendGraphTrait(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext) { return nullptr; };
 	
 	// Creates the widget to represent this blend in the layer stack editor 
 	virtual TSharedRef<SWidget> CreateLayerBlendWidget(UUAFLayer* OuterLayer) { return SNullWidget::NullWidget;} ;
@@ -32,7 +32,12 @@ public:
 	virtual const FSlateBrush* GetOverrideLayerBackground() const { return nullptr; };
 	
 	// Optional override of the containing layers indicator color
-	virtual bool GetOverrideIndicatorColor(FSlateColor& OutSlateColor) const {return false;};
+	virtual bool GetOverrideIndicatorColor(FSlateColor& OutSlateColor) const { return false; };
+	
+	void SetAlwaysUpdateChildren(bool bInAlwaysUpdate) { bAlwaysUpdateChildren = bInAlwaysUpdate; };
+	bool GetAlwaysUpdateChildren() const { return bAlwaysUpdateChildren; };
+private:
+	bool bAlwaysUpdateChildren = false;	
 };
 
 

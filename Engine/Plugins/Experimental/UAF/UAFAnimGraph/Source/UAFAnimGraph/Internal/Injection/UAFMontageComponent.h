@@ -12,6 +12,8 @@
 #include "Module/UAFModuleInstanceComponent.h"
 #include "UAFMontageComponent.generated.h"
 
+#define UE_API UAFANIMGRAPH_API
+
 struct FUAFUpdateMontageTickFunction : public FTickFunction
 {
 public:
@@ -81,7 +83,9 @@ public:
 	FUAFMontageComponent() = default;
 	virtual ~FUAFMontageComponent() override;
 
-	bool IsSlotActive(FName SlotNodeName) const;
+	UE_API bool IsSlotActive(FName SlotNodeName) const;
+	UE_API TObjectPtr<const UAnimMontage> GetActiveMontageForSlot(FName SlotNodeName) const;
+	
 private:
 	virtual void OnBindToInstance() override;
 
@@ -151,3 +155,4 @@ struct FRigUnit_IsSlotActive : public FRigUnit_AnimNextBase
 	bool Result = false;
 };
 
+#undef UE_API
