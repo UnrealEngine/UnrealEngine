@@ -1,12 +1,30 @@
 <?xml version='1.0' ?>
 <BuildGraph xmlns="http://www.epicgames.com/BuildGraph" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph ../../../../../Build/Graph/Schema.xsd" >
 
-	<Include Script="../../../../../Build/Graph/Tasks/Inc/TestConfigs.xml"/>
+	<Include Script="../../../../../Build/Graph/Tasks/Inc/TestConfigs.xml" IgnoreDuplicateIncludes="true"/>
 
-	<Macro Name="AddPerfTestConfig" Arguments="TestConfigName;TestPlatform" OptionalArguments="AgentType;AppArguments">
-		<Property Name="AdditionalTestArguments" Value="-AutomatedPerfTest.TestConfigName=&quot;$(TestConfigName)&quot;"/>
-		<StringOp Input="$(TestConfigName)" Method="Replace" Arguments=" ;_" Output="ArtifactPostfix"/>
-		<Property Name="TestConfigList" Value="$(TestConfigList)^$(TestConfigName)|$(TestPlatform)|$(ArtifactPostfix)|$(AdditionalTestArguments)|$(AppArguments)|$(AgentType)"/>
+	<!--
+	PerfTestConfigs enable creating a named test configuration and the parameters that define it.
+	
+	Identity
+	* TestConfigName - The unique identifier for this test configuration.
+	* TestPlatform - The platform to which this configuration applies.
+
+	Target Hardware Selection
+	* AgentType - Constrain the test to run on an agent of this type as defined in Horde.
+	* PerfModel - Constrain this test to run on a device with this model name in Horde.
+
+	Runtime Configuration
+	* DeviceProfile - The device profile to apply at launch.
+	* AppArguments - Additional command line arguments which define this configuration.
+	-->
+	<Macro Name="AddPerfTestConfig" Arguments="TestConfigName;TestPlatform" OptionalArguments="AgentType;AppArguments;PerfModel;DeviceProfile">
+		<Property Name="_AdditionalTestArguments" Value="-AutomatedPerfTest.TestConfigName=&quot;$(TestConfigName)&quot;"/>
+		<Property Name="_AdditionalTestArguments" Value="$(_AdditionalTestArguments) -PerfModel=$(PerfModel)" If="'$(PerfModel)' != ''"/>
+		<Property Name="_AppArguments" Value="$(AppArguments)"/>
+		<Property Name="_AppArguments" Value="$(_AppArguments) -deviceprofile=$(DeviceProfile)" If="'$(DeviceProfile)' != ''"/>
+		<StringOp Input="$(TestConfigName)" Method="Replace" Arguments=" ;_" Output="_ArtifactPostfix"/>
+		<Property Name="TestConfigList" Value="$(TestConfigList)^$(TestConfigName)|$(TestPlatform)|$(_ArtifactPostfix)|$(_AdditionalTestArguments)|$(_AppArguments)|$(AgentType)"/>
 	</Macro>
 
 	<!-- 
