@@ -35,7 +35,6 @@
 #include "Columns/TedsOutlinerColumns.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
-#include "Elements/Columns/TypedElementHandleColumn.h"
 #include "Elements/Columns/TypedElementOverrideColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
@@ -249,7 +248,7 @@ FTedsOutlinerImpl::FTedsOutlinerImpl(const FTedsOutlinerParams& InParams, IScene
 	, LabelWidgetPurpose(InParams.LabelWidgetPurpose)
 	, InitialQueryDescription(InParams.QueryDescription)
 	, HierarchyData(InParams.HierarchyData)
-	, SelectionSet(InParams.SelectionSet)
+	, SelectionSetName(InParams.SelectionSetOverride)
 	, bForceShowParents(InParams.bForceShowParents)
 	, SceneOutlinerMode(InMode)
 	, SceneOutliner(InParams.SceneOutliner)
@@ -421,30 +420,16 @@ FTedsOutlinerImpl::FIsItemCompatible& FTedsOutlinerImpl::IsItemCompatible()
 
 void FTedsOutlinerImpl::SetSelection(const TArray<DataStorage::RowHandle>& InSelectedRows)
 {
-	if (!SelectionSet)
+	if (!SelectionSetName.IsSet())
 	{
 		return;
 	}
-
-	// Clear the current selection first using the UTypedElementSelectionSet
+	
 	ClearSelection();
 
-	// Select each row using the TypedElementSelectionInterface via UTypedElementSelectionSet
-	FTypedElementSelectionOptions SelectionOptions;
 	for(DataStorage::RowHandle Row : InSelectedRows)
 	{
-		FTypedElementHandle ElementHandle;
-		// Get the TypedElementHandle from storage for this row
-		if (DataStorage::Compatibility::FTypedElementColumn* Column = Storage->GetColumn<DataStorage::Compatibility::FTypedElementColumn>(Row))
-		{
-			ElementHandle = Column->Handle;
-		}
-		
-		if (ElementHandle)
-		{
-			// Use the UTypedElementSelectionSet's selection interface to select this element
-			SelectionSet->SelectElement(ElementHandle, SelectionOptions);
-		}
+		Storage->AddColumn(Row, FTypedElementSelectionColumn{ .SelectionSet = SelectionSetName.GetValue() });
 	}
 }
 	
@@ -694,11 +679,6 @@ void FTedsOutlinerImpl::RegenerateColumns(const Outliner::FTedsOutlinerColumnDes
 
 	StorageUi->CreateWidgetConstructors(CellPurposeRow, MatchApproach::LongestMatch, ColumnTypes, 
 		MetaDataView, ColumnConstructor);
-}
-
-void FTedsOutlinerImpl::OnSelectionChangedHandler(const UTypedElementSelectionSet* InSelectionSet)
-{
-	bSelectionDirty = true;
 }
 
 DataStorage::RowHandle FTedsOutlinerImpl::GetOutlinerRowHandle() const
@@ -1039,12 +1019,57 @@ void FTedsOutlinerImpl::RecompileQueries()
 		UpdateParentQuery = Storage->RegisterQuery(MoveTemp(UpdateParentQueryDescription));
 	}
 
-	if (SelectionSet)
+	if (SelectionSetName.IsSet())
 	{
-		if (!SelectionSetChangedDelegateHandle.IsValid())
+		// Query to grab all selected rows
+		FQueryDescription SelectedRowsQueryDescription;
+		
+		if (bUsingQueryConditionsSyntax)
 		{
-			SelectionSetChangedDelegateHandle = SelectionSet->OnChanged().AddSP(this, &FTedsOutlinerImpl::OnSelectionChangedHandler);
+			SelectedRowsQueryDescription = Select()
+				.Where(TColumn<FTypedElementSelectionColumn>())
+				.Compile();
 		}
+		else
+		{
+			SelectedRowsQueryDescription =
+				Select()
+				.Where()
+					.All(FTypedElementSelectionColumn::StaticStruct())
+				.Compile();
+		}
+	
+		// Query to track when a row gets selected
+		FQueryDescription SelectionAddedQueryDescription =
+							Select(
+							TEXT("Row selected"),
+							FObserver::OnAdd<FTypedElementSelectionColumn>().SetExecutionMode(EExecutionMode::GameThread),
+							[this](IQueryContext& Context, DataStorage::RowHandle Row)
+							{
+								bSelectionDirty = true;
+							})
+							.Compile();
+
+		// Add the conditions from FinalQueryDescription to ensure we are the rows the user requested
+		MergeQueries(SelectionAddedQueryDescription, FinalQueryDescription);
+
+		// Query to track when a row gets deselected
+		FQueryDescription SelectionRemovedQueryDescription =
+							Select(
+							TEXT("Row deselected"),
+							FObserver::OnRemove<FTypedElementSelectionColumn>().SetExecutionMode(EExecutionMode::GameThread),
+							[this](IQueryContext& Context, DataStorage::RowHandle Row)
+							{
+								bSelectionDirty = true;
+							})
+							.Compile();
+
+		// Add the conditions from FinalQueryDescription to ensure we are the rows the user requested
+		MergeQueries(SelectionRemovedQueryDescription, FinalQueryDescription);
+
+		SelectedRowsQuery = Storage->RegisterQuery(MoveTemp(SelectedRowsQueryDescription));
+		SelectionAddedQuery = Storage->RegisterQuery(MoveTemp(SelectionAddedQueryDescription));
+		SelectionRemovedQuery = Storage->RegisterQuery(MoveTemp(SelectionRemovedQueryDescription));
 	}
 
 	// Query to track when the label of a row we are observing changes, to re-filter/re-search for the item
@@ -1081,11 +1106,6 @@ void FTedsOutlinerImpl::RecompileQueries()
 
 void FTedsOutlinerImpl::UnregisterQueries()
 {
-	if (SelectionSet && SelectionSetChangedDelegateHandle.IsValid())
-	{
-		SelectionSet->OnChanged().Remove(SelectionSetChangedDelegateHandle);
-		SelectionSetChangedDelegateHandle.Reset();
-	}
 	if (Storage)
 	{
 		Storage->UnregisterQuery(ChildRowHandleQuery);
@@ -1106,15 +1126,40 @@ void FTedsOutlinerImpl::UnregisterQueries()
 
 void FTedsOutlinerImpl::ClearSelection() const
 {
-	if (!SelectionSet)
+	if (!SelectionSetName.IsSet())
 	{
 		return;
 	}
 
-	// Use the UTypedElementSelectionSet to clear all selections
-	// This will properly use the TypedElementSelectionInterface for each element
-	FTypedElementSelectionOptions SelectionOptions;
-	SelectionSet->ClearSelection(SelectionOptions);
+	using namespace UE::Editor::DataStorage::Queries;
+
+	TArray<RowHandle> RowsToRemoveSelectionColumn;
+
+	// Query to remove the selection column from all rows that belong to this selection set
+	DirectQueryCallback RowCollector = CreateDirectQueryCallbackBinding(
+	[this, &RowsToRemoveSelectionColumn](const IDirectQueryContext& Context, const RowHandle* RowHandles)
+	{
+		const TConstArrayView<RowHandle> Rows(RowHandles, Context.GetRowCount());
+
+		for(const RowHandle RowHandle : Rows)
+		{
+			if (const FTypedElementSelectionColumn* SelectionColumn = Storage->GetColumn<FTypedElementSelectionColumn>(RowHandle))
+			{
+				if (SelectionColumn->SelectionSet == SelectionSetName)
+				{
+					RowsToRemoveSelectionColumn.Add(RowHandle);
+				}
+			}
+		}
+	});
+
+	Storage->RunQuery(SelectedRowsQuery, RowCollector);
+
+	for(const RowHandle RowHandle : RowsToRemoveSelectionColumn)
+	{
+		Storage->RemoveColumn<FTypedElementSelectionColumn>(RowHandle);
+	}
+
 }
 
 void FTedsOutlinerImpl::PostDataStorageUpdate()
@@ -1222,9 +1267,9 @@ DataStorage::ICompatibilityProvider* FTedsOutlinerImpl::GetStorageCompatibility(
 	return StorageCompatibility;
 }
 
-UTypedElementSelectionSet* FTedsOutlinerImpl::GetSelectionSet() const
+TOptional<FName> FTedsOutlinerImpl::GetSelectionSetName() const
 {
-	return SelectionSet;
+	return SelectionSetName;
 }
 
 FOnTedsOutlinerSelectionChanged& FTedsOutlinerImpl::OnSelectionChanged()

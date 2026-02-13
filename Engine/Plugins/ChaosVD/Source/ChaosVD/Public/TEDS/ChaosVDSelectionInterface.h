@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Elements/Interfaces/TedsTypedElementBridgeInterface.h"
 #include "Elements/Interfaces/TypedElementSelectionInterface.h"
 #include "UObject/Object.h"
 #include "ChaosVDSelectionInterface.generated.h"
@@ -14,12 +13,4 @@ UCLASS(MinimalAPI)
 class UChaosVDSelectionInterface : public UObject, public ITypedElementSelectionInterface
 {
 	GENERATED_BODY()
-};
-
-UCLASS(MinimalAPI)
-class UChaosVDTedsTypedElementBridgeInterface : public UObject, public ITedsTypedElementBridgeInterface
-{
-	GENERATED_BODY()
-public:
-	virtual FTedsRowHandle GetRowHandle(const FTypedElementHandle& InElementHandle) const override;
 };

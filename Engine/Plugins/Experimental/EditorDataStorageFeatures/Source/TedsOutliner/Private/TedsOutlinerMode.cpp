@@ -14,7 +14,6 @@
 #include "TedsOutlinerItem.h"
 #include "ToolMenus.h"
 #include "DragAndDrop/Widgets/WidgetDropHandler.h"
-#include "Elements/Columns/TypedElementHandleColumn.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsOutlinerMode)
 
@@ -70,35 +69,20 @@ void FTedsOutlinerMode::Rebuild()
 
 void FTedsOutlinerMode::OnSelectionChanged()
 {
-	TWeakObjectPtr<UTypedElementSelectionSet> WeakSelectionSet = TedsOutlinerImpl->GetSelectionSet();
+	TOptional<FName> SelectionSetName = TedsOutlinerImpl->GetSelectionSetName();
 	DataStorage::ICoreProvider* Storage = TedsOutlinerImpl->GetStorage();
-
+	
 	// The selection in TEDS was changed, update the outliner to respond
-	SceneOutliner->SetSelection([WeakSelectionSet, Storage](ISceneOutlinerTreeItem& InItem) -> bool
+	SceneOutliner->SetSelection([SelectionSetName, Storage](ISceneOutlinerTreeItem& InItem) -> bool
 	{
-		UTypedElementSelectionSet* SelectionSet = WeakSelectionSet.Get();
-		if (!SelectionSet)
-		{
-			return false;
-		}
-
 		if(const FTedsOutlinerTreeItem* TedsItem = InItem.CastTo<FTedsOutlinerTreeItem>())
 		{
 			const DataStorage::RowHandle RowHandle = TedsItem->GetRowHandle();
 
-			FTypedElementHandle ElementHandle;
-			if (DataStorage::Compatibility::FTypedElementColumn* Column = Storage->GetColumn<DataStorage::Compatibility::FTypedElementColumn>(RowHandle))
+			if(const FTypedElementSelectionColumn* SelectionColumn = Storage->GetColumn<FTypedElementSelectionColumn>(RowHandle))
 			{
-				ElementHandle = Column->Handle;
+				return SelectionColumn->SelectionSet == SelectionSetName;
 			}
-						
-			bool bIsSelected = false;
-			if (ElementHandle)
-			{
-				bIsSelected = SelectionSet->IsElementSelected(ElementHandle, FTypedElementIsSelectedOptions());
-			}
-			
-			return bIsSelected;
 		}
 		return false;
 	});

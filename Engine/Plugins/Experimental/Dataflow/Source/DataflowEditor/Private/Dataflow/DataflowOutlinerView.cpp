@@ -79,6 +79,9 @@ TSharedPtr<ISceneOutliner> FDataflowOutlinerView::CreateWidget()
 			Select()
 			.Where(TColumn<FDataflowSceneObjectTag>(GetEditorContent()->GetDataflowOwner().GetFName()))
 			.Compile()));
+	
+	// Empty selection set name is currently the level editor
+	Params.SelectionSetOverride = FName("DataflowSelection");
 
 	InitOptions.ModeFactory = FCreateSceneOutlinerMode::CreateLambda([this, &Params](SSceneOutliner* Outliner)
 	{

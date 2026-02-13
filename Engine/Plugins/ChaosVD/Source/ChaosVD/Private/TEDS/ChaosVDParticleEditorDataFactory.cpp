@@ -9,7 +9,6 @@
 #include "Actors/ChaosVDSolverInfoActor.h"
 #include "DataStorage/Handles.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
-#include "Elements/Columns/TypedElementHandleColumn.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
@@ -36,7 +35,6 @@ void UChaosVDParticleEditorDataFactory::RegisterTables(UE::Editor::DataStorage::
 
 	Registry->RegisterElementType<FStructTypedElementData, true>(NAME_CVD_StructDataElement);
 	Registry->RegisterElementInterface<ITypedElementSelectionInterface>(NAME_CVD_StructDataElement, NewObject<UChaosVDSelectionInterface>());
-	Registry->RegisterElementInterface<ITedsTypedElementBridgeInterface>(NAME_CVD_StructDataElement, NewObject<UChaosVDTedsTypedElementBridgeInterface>());
 
 	using namespace UE::Editor::DataStorage;
 
@@ -58,32 +56,6 @@ void UChaosVDParticleEditorDataFactory::RegisterQueries(UE::Editor::DataStorage:
 
 	using namespace UE::Editor::DataStorage::Queries;
 	using namespace UE::Editor::DataStorage;
-		
-		DataStorage.RegisterQuery(
-		Select(
-			TEXT("Generate TypedElement Handle for ChaosVDDataObject"),
-			FObserver::OnAdd<FChaosVDObjectDataTag>(),
-			[](IQueryContext& Context, RowHandle Row, const FTypedElementExternalObjectColumn& RawObject, const FTypedElementScriptStructTypeInfoColumn& TypeInfo)
-			{
-				if (RawObject.Object)
-				{
-					// Note: Templated AcquireTypedElementHandleForStruct<T> call to CreateTypedElementDataForStructData<T>
-					// implicitly determines the type from T
-					// Therefore it is necessary to explicitly downcast to FChaosVDSceneParticle so that the StructDataType::StaticStruct()
-					// resolves the correct type info.
-					if (TypeInfo.TypeInfo->IsChildOf(FChaosVDSceneParticle::StaticStruct()))
-					{
-						FChaosVDSceneParticle* Particle = static_cast<FChaosVDSceneParticle*>(RawObject.Object);
-						const bool bAllowCreate = true;
-						FTypedElementHandle Handle = Chaos::VD::TypedElementDataUtil::AcquireTypedElementHandleForStruct(Particle, bAllowCreate);
-						Context.AddColumn(Row, Compatibility::FTypedElementColumn
-						{
-							.Handle = MoveTemp(Handle)
-						});
-					}
-				}
-			})
-			.Compile());
 	
 	DataStorage.RegisterQuery(
 		Select(

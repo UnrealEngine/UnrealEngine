@@ -26,8 +26,7 @@ public class TedsOutliner : ModuleRules
 					"SceneOutliner",
 					"Slate",
 					"SlateCore",
-					"TypedElementFramework",
-					"TypedElementRuntime"
+					"TypedElementFramework"
 				});
 			PrivateDependencyModuleNames.AddRange(
 				new string[]

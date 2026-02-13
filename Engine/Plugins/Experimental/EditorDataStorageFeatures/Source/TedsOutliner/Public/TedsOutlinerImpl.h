@@ -10,7 +10,6 @@
 #include "Elements/Framework/TypedElementRowHandleArrayView.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
-#include "Elements/Framework/TypedElementSelectionSet.h"
 #include "TedsOutlinerFilter.h"
 
 #define UE_API TEDSOUTLINER_API
@@ -158,8 +157,8 @@ struct FTedsOutlinerParams
 	// parent-child relation in the tree view
 	TOptional<FTedsOutlinerHierarchyData> HierarchyData;
 
-	// The selection set to use for this Outliner, nullptr = don't propagate tree selection through TypedElementSelectionInterface
-	UTypedElementSelectionSet* SelectionSet;
+	// The selection set to use for this Outliner, unset = don't propagate tree selection to the TEDS column
+	TOptional<FName> SelectionSetOverride;
 
 	// The purpose to use when generating widgets for row/column pairs through TEDS UI
 	DataStorage::IUiProvider::FPurposeID CellWidgetPurpose;
@@ -201,9 +200,9 @@ public:
 	UE_API DataStorage::IUiProvider* GetStorageUI() const;
 	UE_API DataStorage::ICompatibilityProvider* GetStorageCompatibility() const;
 
-	UE_API UTypedElementSelectionSet* GetSelectionSet() const;
+	UE_API TOptional<FName> GetSelectionSetName() const;
 
-	// Delegate fired when the selection changes, only if SelectionSet is set
+	// Delegate fired when the selection in TEDS changes, only if SelectionSetName is set
 	UE_API FOnTedsOutlinerSelectionChanged& OnSelectionChanged();
 
 	// Delegate fired when the hierarchy changes due to item addition/removal/move
@@ -213,8 +212,7 @@ public:
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsItemCompatible, const ISceneOutlinerTreeItem&)
 	UE_API FIsItemCompatible& IsItemCompatible();
 
-	// Update the selection to the input rows, only if SelectionSet is set
-	// This will use the TypedElementSelectionInterface to select/deselect elements
+	// Update the selection in TEDS to the input rows, only if SelectionSetName is set
 	UE_API void SetSelection(const TArray<DataStorage::RowHandle>& InSelectedRows);
 
 	// Helper function to create a label widget for a given row
@@ -281,9 +279,6 @@ protected:
 
 	UE_API void ClearColumns() const;
 	UE_API void RegenerateColumns(const FTedsOutlinerColumnDescription& ColumnDescription);
-	
-private:
-	void OnSelectionChangedHandler(const UTypedElementSelectionSet* InSelectionSet);
 
 protected:
 	// TEDS Storage Constructs
@@ -365,14 +360,8 @@ protected:
 
 	// Query to track when a row's label gets changed
 	DataStorage::QueryHandle LabelUpdateQuery = DataStorage::InvalidQueryHandle;
-
-	// Handle to keep track of the lifetime of the OnChanged delegate handler for the SelectionSet
-	// This handler is responsible for setting bSelectionDirty
-	FDelegateHandle SelectionSetChangedDelegateHandle;
 	
-	// The UTypedElementSelectionSet to use for propagating selection via TypedElementSelectionInterface
-	TObjectPtr<UTypedElementSelectionSet> SelectionSet;
-	
+	TOptional<FName> SelectionSetName;
 	bool bSelectionDirty = false;
 
 	// If true, parent nodes will remain visible if a child passes all filters even if the parent fails a filter

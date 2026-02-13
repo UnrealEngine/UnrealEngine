@@ -91,12 +91,8 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 		});
 		
 	Params.HierarchyData = FTedsOutlinerHierarchyData(FChaosVDTableRowParentColumn::StaticStruct(), RowHandleGetter, RowHandleSetter, ChildrenRowHandlesGetter);
-	
-	if (TSharedPtr<FChaosVDScene> CvdScene = GetChaosVDScene().Pin())
-	{
-		Params.SelectionSet = CvdScene->GetElementSelectionSet();
-	}
-	
+
+	Params.SelectionSetOverride = FName("CVDSelection");
 
 	InitOptions.ModeFactory = FCreateSceneOutlinerMode::CreateLambda([this, PlaybackController, &Params](SSceneOutliner* Outliner)
 	{
