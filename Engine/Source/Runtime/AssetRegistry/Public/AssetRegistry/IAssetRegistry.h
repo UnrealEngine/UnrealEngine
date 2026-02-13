@@ -1043,15 +1043,16 @@ public:
 	virtual void AppendState(const FAssetRegistryState& InState,
 		UE::AssetRegistry::EAppendMode AppendMode = UE::AssetRegistry::EAppendMode::Append) = 0;
 
-	// ActiveMountUnloading: save memory when using cooked AssetRegistries by removing AssetRegistryData
+	// ActiveMountsLoading: save memory when using cooked AssetRegistries by removing AssetRegistryData
 	// for MountPoints that are unmounted. Only beneficial if your game unloads mountpoints during some periods,
 	// and only usable if your game does not require knowledge of the assets in those mountpoints when unloaded.
 	// Currently only enablable for ClientOnly, since ClientOnly is the configuration that runs on the most memory
-	// constrained platforms. Enable by setting Engine.ini:[AssetRegistry]:bActiveMountLoadingEnabled_Client=true,
+	// constrained platforms. Enable by setting Engine.ini:[AssetRegistry]:bActiveMountsLoadingEnabled_Client=true,
 	// and calling IAssetRegistry->ActiveMountsInitialize() when ready to start unloading at startup.
-	// By default, unloading is triggered by calling ActiveMountsUnloadAsync, but alternatively you can 
-	// activate unloading by default, whenever FPackageName::OnMountPointDismounted, by setting
-	// Engine.ini:[AssetRegistry]:bActiveMountLoadingAuto_Client=true.
+	// By default, ActiveMountsLoading runs in auto mode and unloading is triggered whenever
+	// FPackageName::OnMountPointDismounted is called, but alternatively you can set 
+	// Engine.ini:[AssetRegistry]:bActiveMountsLoadingAuto_Client=false and call ActiveMountsUnloadAsync and
+	// ActiveMountsLoadAsync explicitly.
 
 	/**
 	 * Returns true if ActiveMountsIsEnabled in the current configuration. Returns true even if ActiveMountsInitialize
@@ -1061,7 +1062,7 @@ public:
 	 */
 	virtual bool ActiveMountsIsEnabled() = 0;
 	/**
-	 * Called once per process to activate ActiveMountUnloading. Calls to ActiveMountsLoadAsync/ActiveMountsUnloadAsync
+	 * Called once per process to activate ActiveMountsLoading. Calls to ActiveMountsLoadAsync/ActiveMountsUnloadAsync
 	 * before this call are ignored.
 	 * This function also forces the parsing of the premade AssetRegistry: MountPoints in the premade AssetRegistry
 	 * state will be searched at this point in FPackageName or FPlugins; any mountpoints used by the premade that are
@@ -1071,10 +1072,10 @@ public:
 	virtual void ActiveMountsInitialize() = 0;
 
 	/**
-	 * Registers an AssetRegistry.bin file on disk for ActiveMount unloading, and also immediately loads its
+	 * Registers an AssetRegistry.bin file on disk for ActiveMountsLoading, and also immediately loads its
 	 * data into the AssetRegistry with AppendState. The default premade AssetRegistry.bin is automatically
 	 * registered by the AssetRegistry and does not need this call.
-	 * If ActiveMountLoading is disabled, this function behaves the same as AppendState.
+	 * If ActiveMountsLoading is disabled, this function behaves the same as AppendState.
 	 * Returns with no action if AssetRegistryState can not be loaded from the given file.
 	 * This function also forces the parsing of the premade AssetRegistry, @see ActiveMountsInitialize.
 	 * 
@@ -1097,9 +1098,9 @@ public:
 	 * file registered via an ActiveMountsRegister function. Calls OnComplete once the load completes.
 	 * 
 	 * @param OnComplete Optional delegate: void OnComplete(bool bCanceled). Called when the load is complete.
-	 *        bCanceled is set to true iff ActiveMountUnloading is not enabled or for any requested MountPoint the
+	 *        bCanceled is set to true iff ActiveMountsLoading is not enabled or for any requested MountPoint the
 	 *        load failed or was overridden by an unload request. If true, test ActiveMountsIsEnabled and call
-	 *        ActiveMountIsLoaded to test state of each mountpoint.
+	 *        ActiveMountsIsLoaded to test state of each mountpoint.
 	 *        OnComplete is called from an async thread, caller should handle thread safety in their callback.
 	 */
 	virtual void ActiveMountsLoadAsync(TConstArrayView<FStringView> MountPointLongPackageNames,
@@ -1110,9 +1111,9 @@ public:
 	 * AssetRegistry file registered via an ActiveMountsRegister function. Calls OnComplete once the unload completes.
 	 *
 	 * @param OnComplete Optional delegate: void OnComplete(bool bCanceled). Called when the unload is complete.
-	 *        bCanceled is set to true iff ActiveMountUnloading is not enabled or for any requested MountPoint the
+	 *        bCanceled is set to true iff ActiveMountsLoading is not enabled or for any requested MountPoint the
 	 *        unload failed or was overridden by a load request. If true, test ActiveMountsIsEnabled and call
-	 *        ActiveMountIsLoaded to test state of each mountpoint.
+	 *        ActiveMountsIsLoaded to test state of each mountpoint.
 	 *        OnComplete is called from an async thread, caller should handle thread safety in their callback.
 	 */
 	virtual void ActiveMountsUnloadAsync(TConstArrayView<FStringView> MountPointLongPackageNames,
@@ -1120,10 +1121,25 @@ public:
 	/**
 	 * Returns whether the given MountPoint (looked up via FPackageName::FindOrAddMountPoint) is loaded in the
 	 * ActiveMounts system. Returns false if currently loading or unloading or if unloaded. Only valid if
-	 * ActiveMountsLoader is enabled and active and the MountPoint is used by the PreMade AssetRegistry or a
-	 * registered AssetRegistry file. Returns false for all other cases.
+	 * ActiveMountsLoader is enabled and the MountPoint is used by the PreMade AssetRegistry or a registered
+	 * AssetRegistry file. Returns false for all other cases.
 	 */
-	virtual bool ActiveMountIsLoaded(FStringView MountPointLongPackageName) = 0;
+	virtual bool ActiveMountsIsLoaded(FStringView MountPointLongPackageName) = 0;
+	/**
+	 * Returns whether ActiveMountsLoading is in progress for any MountPoint. Returns false if ActiveMountsLoading is
+	 * not enabled.
+	 */
+	virtual bool ActiveMountsIsInProgress() = 0;
+	/**
+	 * Call the given callback when all requested ActiveMountsLoading loads and unloads complete and the system
+	 * becomes idle. The callback is called outside of the lock, so by the time it is called, a new request may
+	 * have come in and the system might be in progress again. Intended use of this function is to guard entry into a
+	 * state that relies on AssetRegistry queries after issuing a set of ActiveMounts loads or unloads.
+	 * If the system is already idle (ActiveMountsIsInProgress returns false), the callback is called immediately.
+	 * If ActiveMountsLoading is not enabled, the callback is called immediately.
+	 * The callback might be called from an async thread; caller should handle thread safety in their callback.
+	 */
+	virtual void ActiveMountsReportWhenIdle(TFunction<void()> OnIdle) = 0;
 
 	/** Returns memory size of entire registry, optionally logging sizes */
 	virtual SIZE_T GetAllocatedSize(bool bLogDetailed = false) const = 0;
@@ -1242,13 +1258,13 @@ public:
 	/**
 	 * Request to pause paths mounting.
 	 * Can be used by the calling code to temporarily pause loading of data inside the AssetRegistry in response
-	 * to mounted MountPoints (e.g. ActiveMountLoading). All mounting requests will be executed in one batch at the
+	 * to mounted MountPoints (e.g. ActiveMountsLoading). All mounting requests will be executed in one batch at the
 	 * end of that scope.
 	 */
 	struct FSuspendPathsMounting
 	{
 		UE_NODISCARD_CTOR FSuspendPathsMounting() { IAssetRegistry::GetChecked().SuspendPathsMounting(); }
-		~FSuspendPathsMounting() { IAssetRegistry::GetChecked().ResumePathsMounting(); }
+		~FSuspendPathsMounting() { IAssetRegistry* AR = IAssetRegistry::Get(); if (AR) AR->ResumePathsMounting(); }
 	};
 
 	/**

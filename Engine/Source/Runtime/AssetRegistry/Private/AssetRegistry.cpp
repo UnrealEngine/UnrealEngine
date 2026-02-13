@@ -6167,7 +6167,7 @@ void UAssetRegistryImpl::ActiveMountsUnloadAsync(TConstArrayView<FStringView> Mo
 	ActiveMountEvents.Broadcast();
 }
 
-bool UAssetRegistryImpl::ActiveMountIsLoaded(FStringView MountPointLongPackageName)
+bool UAssetRegistryImpl::ActiveMountsIsLoaded(FStringView MountPointLongPackageName)
 {
 	using namespace UE::AssetRegistry;
 
@@ -6183,6 +6183,18 @@ bool UAssetRegistryImpl::ActiveMountIsLoaded(FStringView MountPointLongPackageNa
 	bool bResult = ActiveMountsLoader.IsLoaded(*this, ActiveMountEvents, MountPoint);
 	ActiveMountEvents.Broadcast();
 	return bResult;
+}
+
+bool UAssetRegistryImpl::ActiveMountsIsInProgress()
+{
+	return ActiveMountsLoader.IsInProgress(*this);
+}
+
+void UAssetRegistryImpl::ActiveMountsReportWhenIdle(TFunction<void()> OnIdle)
+{
+	UE::AssetRegistry::Impl::FActiveMountEvents ActiveMountEvents;
+	ActiveMountsLoader.ReportWhenIdle(*this, ActiveMountEvents, MoveTemp(OnIdle));
+	ActiveMountEvents.Broadcast();
 }
 
 namespace UE::AssetRegistry

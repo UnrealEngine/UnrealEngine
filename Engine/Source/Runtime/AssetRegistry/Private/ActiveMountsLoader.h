@@ -247,6 +247,8 @@ public:
 		TFunction<void(bool bCanceled)>&& OnComplete);
 	bool IsLoaded(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
 		const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint);
+	bool IsInProgress(UAssetRegistryImpl& UARI);
+	void ReportWhenIdle(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext, TFunction<void()> OnIdle);
 
 	void OnActiveMountsInitialize(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
 		FInterfaceWriteScopeLock& ProofOfWriteLock);
@@ -295,6 +297,7 @@ private:
 		const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint, bool bCanceled);
 	void NotifyMountPointUnloadComplete(FActiveMountEvents& EventContext,
 		const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint, bool bCanceled);
+	void ConditionalNotifyIdle(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext);
 	void AddRefMountPointLoad(UAssetRegistryImpl& UARI, FMountPointData* MountPointData);
 	void ReleaseMountPointLoad(UAssetRegistryImpl& UARI, FMountPointData* MountPointData);
 	void AddRefMountPointUnload(UAssetRegistryImpl& UARI, FMountPointData* MountPointData);
@@ -310,6 +313,8 @@ private:
 	TMap<TRefCountPtr<UE::PackageName::IMountPoint>, TArray<TRefCountPtr<FMountLoadEventSubscriber>>> LoadSubscribers;
 	/** The list of OnComplete functions that are waiting on a MountPoint to unload. */
 	TMap<TRefCountPtr<UE::PackageName::IMountPoint>, TArray<TRefCountPtr<FMountLoadEventSubscriber>>> UnloadSubscribers;
+	/** The list of callbacks that are waiting on ReportWhenIdle. */
+	TArray<TFunction<void()>> OnIdleSubscribers;
 	/**
 	 * An additional lock entered into by registration and unregistration functions. Unregistration functions have to
 	 * wait outside of the usual ActiveMountsLoader lock on FActiveMountsLoaderWrapper::ActiveMountsLock because the

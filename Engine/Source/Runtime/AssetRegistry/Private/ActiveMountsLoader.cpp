@@ -47,6 +47,15 @@ void FActiveMountEvents::AddCompletion(TFunction<void(bool bCanceled)> InOnCompl
 	CompletionEvents.Add(FCompletionData{ MoveTemp(InOnComplete), bInCanceled });
 }
 
+void FActiveMountEvents::AddIdle(TFunction<void()> InOnIdle)
+{
+	if (!InOnIdle)
+	{
+		return;
+	}
+	IdleCallbacks.Add(MoveTemp(InOnIdle));
+}
+
 void FActiveMountEvents::Broadcast()
 {
 	for (FCompletionData& Data : CompletionEvents)
@@ -55,6 +64,12 @@ void FActiveMountEvents::Broadcast()
 		Data.OnComplete(Data.bCanceled);
 	}
 	CompletionEvents.Empty();
+	for (TFunction<void()>& OnIdle : IdleCallbacks)
+	{
+		check(OnIdle);
+		OnIdle();
+	}
+	IdleCallbacks.Empty();
 }
 
 bool FActiveMountsLoaderWrapper::IsEnabled()
@@ -69,12 +84,12 @@ bool FActiveMountsLoaderWrapper::IsEnabledByConfig()
 			bool bLocalEnabled = false;
 			if (FPlatformProperties::RequiresCookedData() && IsRunningGame() && !IsRunningDedicatedServer())
 			{
-				if (!FParse::Bool(FCommandLine::Get(), TEXT("-ActiveMountLoading="), bLocalEnabled))
+				if (!FParse::Bool(FCommandLine::Get(), TEXT("-ActiveMountsLoading="), bLocalEnabled))
 				{
 					// We need the value from Config to calculate the proper value, so assert that GConfig is
 					// available by the time we first call IsEnabledByConfig.
 					check(GConfig);
-					GConfig->GetBool(TEXT("AssetRegistry"), TEXT("bActiveMountLoadingEnabled_Client"),
+					GConfig->GetBool(TEXT("AssetRegistry"), TEXT("bActiveMountsLoadingEnabled_Client"),
 						bLocalEnabled, GEngineIni);
 				}
 			}
@@ -87,14 +102,15 @@ void FActiveMountsLoaderWrapper::InitializeConfig()
 {
 	if (!IsEnabledByConfig())
 	{
+		UE_LOGFMT(LogAssetRegistry, Display, "ActiveMountsLoading is disabled.");
 		return;
 	}
 
 	bool bAutoUnload = false;
-	if (!FParse::Bool(FCommandLine::Get(), TEXT("-ActiveMountLoadingAuto="), bAutoUnload))
+	if (!FParse::Bool(FCommandLine::Get(), TEXT("-ActiveMountsLoadingAuto="), bAutoUnload))
 	{
 		check(GConfig); // It was already required by IsEnabledByConfig
-		GConfig->GetBool(TEXT("AssetRegistry"), TEXT("bActiveMountLoadingAuto_Client"),
+		GConfig->GetBool(TEXT("AssetRegistry"), TEXT("bActiveMountsLoadingAuto_Client"),
 			bAutoUnload, GEngineIni);
 	}
 
@@ -106,6 +122,7 @@ void FActiveMountsLoaderWrapper::InitializeConfig()
 	// Races during initialization are unexpected but are also not a problem.
 	if (!Inner.load(std::memory_order_relaxed))
 	{
+		UE_LOGFMT(LogAssetRegistry, Display, "ActiveMountsLoading is enabled.");
 		FActiveMountsLoader* LocalInner = new FActiveMountsLoader();
 		LocalInner->RegistrationLock = MakeShared<UE::FRecursiveMutex>();
 		LocalInner->bAutoUnload = bAutoUnload;
@@ -260,6 +277,43 @@ bool FActiveMountsLoaderWrapper::IsLoaded(UAssetRegistryImpl& UARI, FActiveMount
 		}
 	}
 	return false;
+}
+
+bool FActiveMountsLoaderWrapper::IsInProgress(UAssetRegistryImpl& UARI)
+{
+	if (FActiveMountsLoader* LocalInner = LockIfEnabled(); LocalInner)
+	{
+		ON_SCOPE_EXIT
+		{
+			Unlock();
+		};
+		if (!LocalInner->bShutdown)
+		{
+			return LocalInner->IsInProgress(UARI);
+		}
+	}
+	return false;
+}
+
+void FActiveMountsLoaderWrapper::ReportWhenIdle(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
+	TFunction<void()> OnIdle)
+{
+	if (!OnIdle)
+	{
+		return;
+	}
+	if (FActiveMountsLoader* LocalInner = LockIfEnabled(); LocalInner)
+	{
+		ON_SCOPE_EXIT
+		{
+			Unlock();
+		};
+		if (!LocalInner->bShutdown)
+		{
+			return LocalInner->ReportWhenIdle(UARI, EventContext, MoveTemp(OnIdle));
+		}
+	}
+	EventContext.AddIdle(MoveTemp(OnIdle));
 }
 
 void FActiveMountsLoaderWrapper::OnActiveMountsInitialize(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
@@ -721,6 +775,11 @@ void FActiveMountsLoader::FinishShutdown(UAssetRegistryImpl& UARI, FActiveMountE
 		}
 	}
 	UnloadSubscribers.Empty();
+	for (TFunction<void()>& OnIdle : OnIdleSubscribers)
+	{
+		EventContext.AddIdle(MoveTemp(OnIdle));
+	}
+	OnIdleSubscribers.Empty();
 
 	// MountPoints have a raw pointer to AssetProviders, AssetProviders do not have a pointer to MountPoints.
 	// MountPoints do not currently access their AssetProvider during their destructor, but in case that changes,
@@ -1010,6 +1069,34 @@ bool FActiveMountsLoader::IsLoaded(UAssetRegistryImpl& UARI, FActiveMountEvents&
 		return false;
 	}
 	return MountData->GetCurrentState() == EMountState::Loaded;
+}
+
+bool FActiveMountsLoader::IsInProgress(UAssetRegistryImpl& UARI)
+{
+	if (UnloadTask.IsValid())
+	{
+		return true;
+	}
+	for (FAssetProviderSetKey& SetKey : AssetProviders)
+	{
+		FAssetProvider& AssetProvider = SetKey.GetAssetProvider();
+		if (AssetProvider.GetLoadTask().IsValid())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void FActiveMountsLoader::ReportWhenIdle(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
+	TFunction<void()> OnIdle)
+{
+	if (!IsInProgress(UARI))
+	{
+		EventContext.AddIdle(OnIdle);
+		return;
+	}
+	OnIdleSubscribers.Add(MoveTemp(OnIdle));
 }
 
 void FActiveMountsLoader::OnActiveMountsInitialize(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
@@ -1603,6 +1690,23 @@ void FActiveMountsLoader::NotifyMountPointUnloadComplete(FActiveMountEvents& Eve
 	}
 }
 
+void FActiveMountsLoader::ConditionalNotifyIdle(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext)
+{
+	if (OnIdleSubscribers.IsEmpty())
+	{
+		return;
+	}
+	if (IsInProgress(UARI))
+	{
+		return;
+	}
+	for (TFunction<void()>& OnIdle : OnIdleSubscribers)
+	{
+		EventContext.AddIdle(MoveTemp(OnIdle));
+	}
+	OnIdleSubscribers.Empty();
+}
+
 void FActiveMountsLoader::AddRefMountPointLoad(UAssetRegistryImpl& UARI, FMountPointData* MountPointData)
 {
 	// Caller must not call AddRef if MountPointData is null or does not have an AssetProvider.
@@ -1659,13 +1763,19 @@ void FActiveMountsLoader::ReleaseMountPointUnload(UAssetRegistryImpl& UARI, FMou
 void FActiveMountsLoader::RunAssetProviderLoadTask(UAssetRegistryImpl& UARI, FAssetProvider& AssetProvider)
 {
 	LLM_SCOPE(ELLMTag::AssetRegistry);
+	FActiveMountEvents OnIdleEvents;
+	ON_SCOPE_EXIT
+	{
+		OnIdleEvents.Broadcast();
+	};
 
-	auto MarkAsyncThreadComplete = [&AssetProvider]()
+	auto MarkAsyncThreadComplete = [this, &AssetProvider, &UARI, &OnIdleEvents]()
 		{
 			// Caller must call only while within the ActiveMounts critical section, to avoid a softlock race
 			// where the main thread sees that the AsyncTask still exists and does not schedule another one,
 			// but the AsyncTask is shutting down and does not plan to check for further work to do.
 			AssetProvider.GetLoadTask() = UE::Tasks::FTask();
+			ConditionalNotifyIdle(UARI, OnIdleEvents);
 		};
 
 	// Requests might come in unbatched, or in batches that race with our load and come in after we
@@ -1878,6 +1988,9 @@ void FActiveMountsLoader::RunAssetProviderLoadTask(UAssetRegistryImpl& UARI, FAs
 					*StateFilePath, *FString(MountPointsToLoad[0]->GetLongPackageName()));
 			}
 
+			UE_LOGFMT(LogAssetRegistry, Display, "ActiveMountsLoading reloaded AssetRegistry data for {NumMountPoints} MountPoints.",
+				MountPointsToLoad.Num());
+
 			for (TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint : MountPointsToLoad)
 			{
 				// The MountPoints should still be in the Loading state, because nothing is allowed to take them out
@@ -1925,13 +2038,19 @@ void FActiveMountsLoader::RunAssetProviderLoadTask(UAssetRegistryImpl& UARI, FAs
 void FActiveMountsLoader::RunMountPointUnloadTask(UAssetRegistryImpl& UARI)
 {
 	LLM_SCOPE(ELLMTag::AssetRegistry);
+	FActiveMountEvents OnIdleEvents;
+	ON_SCOPE_EXIT
+	{
+		OnIdleEvents.Broadcast();
+	};
 
-	auto MarkAsyncThreadComplete = [this]()
+	auto MarkAsyncThreadComplete = [this, &UARI, &OnIdleEvents]()
 		{
 			// Caller must call only while within the ActiveMounts critical section, to avoid a softlock race
 			// where the main thread sees that the AsyncTask still exists and does not schedule another one,
 			// but the AsyncTask is shutting down and does not plan to check for further work to do.
 			UnloadTask = UE::Tasks::FTask();
+			ConditionalNotifyIdle(UARI, OnIdleEvents);
 		};
 
 	// Requests might come in unbatched, or in batches that race with our unload and come in after we
@@ -2022,6 +2141,9 @@ void FActiveMountsLoader::RunMountPointUnloadTask(UAssetRegistryImpl& UARI)
 				MarkAsyncThreadComplete();
 				return;
 			}
+
+			UE_LOGFMT(LogAssetRegistry, Display, "ActiveMountsLoading unloaded AssetRegistry data for {NumMountPoints} MountPoints.",
+				MountPointsToUnload.Num());
 
 			for (TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint : MountPointsToUnload)
 			{

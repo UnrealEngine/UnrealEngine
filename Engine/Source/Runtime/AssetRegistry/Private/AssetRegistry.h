@@ -126,7 +126,9 @@ public:
 		TFunction<void(bool bCanceled)> OnComplete = TFunction<void(bool bCanceled)>()) override;
 	virtual void ActiveMountsUnloadAsync(TConstArrayView<FStringView> MountPointLongPackageNames,
 		TFunction<void(bool bCanceled)> OnComplete = TFunction<void(bool bCanceled)>()) override;
-	virtual bool ActiveMountIsLoaded(FStringView MountPointLongPackageName) override;
+	virtual bool ActiveMountsIsLoaded(FStringView MountPointLongPackageName) override;
+	virtual bool ActiveMountsIsInProgress() override;
+	virtual void ActiveMountsReportWhenIdle(TFunction<void()> OnIdle) override;
 	virtual SIZE_T GetAllocatedSize(bool bLogDetailed = false) const override;
 	virtual void LoadPackageRegistryData(FArchive& Ar, FLoadPackageRegistryData& InOutData) const override;
 	virtual void LoadPackageRegistryData(const FString& PackageFilename, FLoadPackageRegistryData& InOutData) const override;

@@ -210,7 +210,7 @@ namespace UE::AssetRegistry::Impl
 /** Open the given AssetRegistry.bin file using the performant archive we use for loading it. */
 TUniquePtr<FArchive> OpenReadStateFileArchive(FStringView FilePath);
 
-/** Which event triggered our need to register the premade AssetRegistry with the ActiveMountLoaders */
+/** Which event triggered our need to register the premade AssetRegistry with the ActiveMountsLoading. */
 enum class EInitialProviderRegisterReason
 {
 	/* Expected case, OnActiveMountsInitialize was called. */
@@ -222,7 +222,7 @@ enum class EInitialProviderRegisterReason
 };
 
 /**
- * Holds callbacks and events triggered during ActiveMountLoading functions that need to be broadcast outside of the
+ * Holds callbacks and events triggered during ActiveMountsLoading functions that need to be broadcast outside of the
  * AssetRegistry's locks.
  */
 class FActiveMountEvents
@@ -233,6 +233,8 @@ public:
 	 * bCanceled parameter.
 	 */
 	void AddCompletion(TFunction<void(bool bCanceled)> InOnComplete, bool bInCanceled);
+	/** Add an OnIdle callback from ActiveMountsReportWhenIdle. */
+	void AddIdle(TFunction<void()> InOnIdle);
 	/** Send all of the added events. Must be called outside of the AssetRegistry's locks. */
 	void Broadcast();
 
@@ -243,13 +245,14 @@ private:
 		bool bCanceled = false;
 	};
 	TArray<FCompletionData> CompletionEvents;
+	TArray<TFunction<void()>> IdleCallbacks;
 };
 
 /**
  * The interface into the ActiveMountsLoader used by the rest of the AssetRegistry. The ActiveMountsLoader stores
  * filepaths for AssetRegistry.bin files that provide assets to the AssetRegistry, and it manages a state machine to
  * unload and reload the AssetDatas for mountpoints (such as plugin Content directories) when those mountpoints are
- * loaded and unloaded. @see the comment on ActiveMountUnloading in IAssetRegistry.h.
+ * loaded and unloaded. @see the comment on ActiveMountsLoading in IAssetRegistry.h.
  *
  * The ActiveMountsLoader has some minor performance costs and so should only be enabled in configurations and projects
  * that need the memory savings and that can behave correctly when AssetDatas are unloaded for inactive plugins.
@@ -290,9 +293,13 @@ public:
 	 */
 	void UnloadAllUnmountedAsync(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
 		TFunction<void(bool bCanceled)>&& OnComplete);
-	/** @see IAssetRegistry::ActiveMountIsLoaded. */
+	/** @see IAssetRegistry::ActiveMountsIsLoaded. */
 	bool IsLoaded(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
 		const TRefCountPtr<UE::PackageName::IMountPoint>& MountPoint);
+	/** @see IAssetRegistry::ActiveMountsIsInProgress. */
+	bool IsInProgress(UAssetRegistryImpl& UARI);
+	/** @see IAssetRegistry::ActiveMountsReportWhenIdle. */
+	void ReportWhenIdle(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext, TFunction<void()> OnIdle);
 
 	/** @see IAssetRegistry::ActiveMountsInitialize. */
 	void OnActiveMountsInitialize(UAssetRegistryImpl& UARI, FActiveMountEvents& EventContext,
@@ -358,23 +365,23 @@ public:
 	static bool IsEnabledByConfig();
 private:
 	/**
-	 * Called by all public functions, even when the full ActiveMountLoader is enabled. When disabled, operates as
+	 * Called by all public functions, even when the full ActiveMountsLoader is enabled. When disabled, operates as
 	 * cheaply as possible, does not lock, and returns nullptr. When enabled, locks and returns a pointer to
 	 * this->Inner.
 	 */
 	FActiveMountsLoader* LockIfEnabled();
-	/** Lock ActiveMountsLock, the lock that must be entered around any full ActiveMountLoader functions. */
+	/** Lock ActiveMountsLock, the lock that must be entered around any full ActiveMountsLoader functions. */
 	void Lock();
 	/** Unlock ActiveMountsLock. */
 	void Unlock();
 	/**
 	 * Return the lock that must be entered around AssetDataProvider register/deregister functions. Returns
-	 * nullptr if full ActiveMountLoader is not enabled.
+	 * nullptr if full ActiveMountsLoader is not enabled.
 	 */
 	TSharedPtr<UE::FRecursiveMutex> GetRegistrationLock();
 
 	/**
-	 * Lock that guards the ActiveMountLoader's data, separate from the AssetRegistry's data so that we do not block
+	 * Lock that guards the ActiveMountsLoader's data, separate from the AssetRegistry's data so that we do not block
 	 * AssetRegistry queries when doing some long operations inside the lock.
 	 * This lock is allowed to be held at the same time as the AssetRegistry's interface lock (avoid when possible).
 	 * When both are held, the AssetRegistry's interface lock must be entered first.
