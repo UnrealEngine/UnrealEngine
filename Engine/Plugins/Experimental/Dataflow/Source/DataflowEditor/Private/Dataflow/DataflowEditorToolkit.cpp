@@ -1015,7 +1015,7 @@ void FDataflowEditorToolkit::AddEvaluationWidget(FToolMenuSection& InSection)
 					FUIAction(),
 					FOnGetContent::CreateSP(Toolkit.ToSharedRef(), &FDataflowEditorToolkit::GenerateEvaluationOptionsMenu),
 					LOCTEXT("DataflowEvaluationOptions", "Options"),
-					LOCTEXT("DataflowEvaluationOptions_ToolbarTooltip", "Options to customize how Dataflow evaluate"),
+					LOCTEXT("DataflowEvaluationOptions_ToolbarTooltip", "Options to customize how the Dataflow Graph evaluates"),
 					TAttribute<FSlateIcon>(),
 					true
 				);

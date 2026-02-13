@@ -715,7 +715,7 @@ static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::
 
 			{
 				const TAttribute<FText> Label = LOCTEXT("CreateDataflowAsset", "Create Dataflow Asset");
-				const TAttribute<FText> ToolTip = LOCTEXT("CreateDataflowAssetooltip", "Create a dataflow asset from a list of templates");
+				const TAttribute<FText> ToolTip = LOCTEXT("CreateDataflowAssetooltip", "Create a Dataflow asset from a list of templates");
 				const FSlateIcon Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ContentBrowser.AssetActions");
 
 				FToolUIAction UIAction;
