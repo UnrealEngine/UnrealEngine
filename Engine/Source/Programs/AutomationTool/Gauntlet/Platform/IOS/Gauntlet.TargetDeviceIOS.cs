@@ -444,11 +444,12 @@ namespace Gauntlet
 
 		public void FullClean()
 		{
-			List<string> AppAllowList = new List<string>
+			// Patterns for apps that should NOT be uninstalled (supports wildcard matching via EndsWith)
+			List<string> AppAllowListPatterns = new List<string>
 			{
 				"WebDriverAgent.xctrunner",
-				"com.mobilelabsinc.deviceControl.xctrunner",
-				"com.mobilelabsinc.deviceControl"
+				"deviceControl.xctrunner",
+				"deviceControl"
 			};
 			string AppOutput;
 			if (UseDeviceCtl)
@@ -472,12 +473,24 @@ namespace Gauntlet
 				AppOutput = AppListResult.Output;
 			}
 
-			Regex AppRegex = new Regex("com[^\\s]*"); // Ex. com.epicgames.enginetest
-			IEnumerable<string> AppList = AppRegex.Matches(AppOutput)
+			// Match bundle IDs - handle both raw format and "bundleID: com.xxx" format
+			Regex AppRegex = new Regex(@"(?:bundleID:\s*)?(com\.[^\s,\)]+)", RegexOptions.IgnoreCase);
+			var allApps = AppRegex.Matches(AppOutput)
 				.Where(Match => Match.Success)
-				.Select(Match => Match.Value)
+				.Select(Match => Match.Groups[1].Value) // Get the captured group (the bundle ID)
 				.Where(Match => !Match.Contains("com.apple.", StringComparison.OrdinalIgnoreCase))
-				.Where(Match => !AppAllowList.Contains(Match));
+				.ToList();
+
+			IEnumerable<string> AppList = allApps
+				.Where(app =>
+				{
+					bool isProtected = AppAllowListPatterns.Any(pattern => app.EndsWith(pattern, StringComparison.OrdinalIgnoreCase));
+					if (isProtected)
+					{
+						Log.Verbose("Skipping protected app: {0}", app);
+					}
+					return !isProtected;
+				});
 
 			foreach (string App in AppList)
 			{
