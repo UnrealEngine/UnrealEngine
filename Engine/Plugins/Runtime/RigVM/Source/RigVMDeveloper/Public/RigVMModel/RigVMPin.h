@@ -569,6 +569,8 @@ private:
 	UE_API void IncrementVersion(bool bAffectParentPin = true, bool bAffectSubPins = true);
 
 	UE_API void GetExposedPinChainImpl(TArray<const URigVMPin*>& OutExposedPins, TArray<const URigVMPin*>& VisitedPins) const;
+	
+	UE_API void ClearPinPathCache() const;
 
 	UPROPERTY()
 	FName DisplayName;

@@ -458,6 +458,16 @@ void URigVMPin::GetExposedPinChainImpl(TArray<const URigVMPin*>& OutExposedPins,
 	}		
 }
 
+void URigVMPin::ClearPinPathCache() const
+{
+	for (URigVMPin* SubPin : GetSubPins())
+	{
+		SubPin->ClearPinPathCache();
+	}
+	CachedPinPath.ResetCachedValue();
+	CachedPinPathWithNodePath.ResetCachedValue();
+}
+
 FName URigVMPin::GetDisplayName() const
 {
 	if(CachedDisplayName.IsValid())
