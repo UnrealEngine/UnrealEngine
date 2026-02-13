@@ -1631,12 +1631,6 @@ TSharedPtr<FUICommandInfo> FSkeletalMeshEditor::GetResetAllBonesTransformsComman
 void FSkeletalMeshEditor::OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source)
 {
 	UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(Source);
-			
-	// Making sure viewport orbit is prioritized before regular tool drag tools	
-	for (const TObjectPtr<UInputBehavior>& InputBehavior : Source->FindInteraction(UViewportOrbitInteraction::StaticClass())->GetInputBehaviors())
-	{
-		InputBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
-	}
 }
 
 FSkeletalMeshEditorBinding::FSkeletalMeshEditorBinding(TSharedRef<FSkeletalMeshEditor> InEditor)

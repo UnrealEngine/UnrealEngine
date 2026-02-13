@@ -20,7 +20,7 @@ UViewportPanInteraction::UViewportPanInteraction()
 	using namespace UE::Editor::ViewportInteractions;
 	ViewportClickDragBehavior->SetBindings({
 		FButtonBinding(EKeys::MiddleMouseButton),
-		FButtonBinding(EKeys::LeftAlt).Required(false)
+		FButtonBinding(EKeys::LeftAlt).Required(false).Complexity(20)
 	});
 }
 
