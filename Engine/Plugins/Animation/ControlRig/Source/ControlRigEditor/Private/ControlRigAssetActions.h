@@ -17,7 +17,7 @@ class FControlRigAssetActions : public FAssetTypeActions_ClassTypeBase
 {
 public:
 	// IAssetTypeActions Implementation
-	virtual FText GetName() const override { return NSLOCTEXT("AssetTypeActions", "ControlRigAssetActions", "Control Rig"); }
+	virtual FText GetName() const override { return NSLOCTEXT("AssetTypeActions", "ControlRigAssetActions", "Control Rig Asset"); }
 	virtual FColor GetTypeColor() const override { return FColor(140, 116, 0); }
 	virtual UClass* GetSupportedClass() const override { return UControlRigRuntimeAsset::StaticClass(); }
 	virtual void OpenAssetEditor( const TArray<UObject*>& InObjects, TSharedPtr<class IToolkitHost> EditWithinLevelEditor = TSharedPtr<IToolkitHost>() ) override;

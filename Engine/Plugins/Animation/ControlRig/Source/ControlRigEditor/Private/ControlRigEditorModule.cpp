@@ -253,6 +253,7 @@ void FControlRigEditorModule::StartupModule()
 	));
 
 	FControlRigBlueprintActions::ExtendSketalMeshToolMenu();
+	FControlRigAssetActions::ExtendSketalMeshToolMenu();
 	ExtendAnimSequenceMenu();
 
 	UActorFactorySkeletalMesh::RegisterDelegatesForAssetClass(
