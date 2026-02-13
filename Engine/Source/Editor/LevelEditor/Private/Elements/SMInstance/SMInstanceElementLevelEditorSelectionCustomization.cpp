@@ -98,30 +98,70 @@ FTypedElementHandle FSMInstanceElementLevelEditorSelectionCustomization::GetSele
 		const bool bComponentAlreadySelected = InCurrentSelection->Contains(OwningComponentHandle);
 		const bool bIsISMAlreadySelected = InCurrentSelection->Contains(InElementSelectionHandle);
 
-		bool bIsSiblingSelected = false;
-		if (InCurrentSelection->HasElementsOfType(InElementSelectionHandle.GetId().GetTypeId()))
+		// Do we need to go down or up the hierarchy from a double click?
+		if (bWasDoubleClick && !bCameFromSecondary)
 		{
-			const FSMInstanceManager SelectedSMInstance = SMInstanceElementDataUtil::GetSMInstanceFromHandleChecked(InCurrentSelection->GetTopElement<ITypedElementHierarchyInterface>());
-			if (SelectedSMInstance && (SelectedSMInstance.GetISMComponent() == Component))
+			// down
+			if (bComponentAlreadySelected)
 			{
-				bIsSiblingSelected = true;
+				return InElementSelectionHandle;
+			}
+			// up
+			else if (InCurrentSelection->HasElementsOfType(InElementSelectionHandle.GetId().GetTypeId()))
+			{
+				bCameFromSecondary = true;
+				return FComponentElementLevelEditorSelectionCustomization::GetSelectionElementStatic(OwningComponentHandle, InCurrentSelection, ETypedElementSelectionMethod::FromSecondary);
 			}
 		}
 
-		// If a single click, and the ISM was already selected, defer to the component selection, so that we traverse the hierarchy one level instead of picking the top level selection again if we're hit on the same selection.
-		if (!bWasDoubleClick && (bIsSiblingSelected || bIsISMAlreadySelected))
-		{
-			return FComponentElementLevelEditorSelectionCustomization::GetSelectionElementStatic(OwningComponentHandle, InCurrentSelection, ETypedElementSelectionMethod::FromSecondary);
-		}
-		
-		// consider the component already selected if it is in the selection, or if the ISM handle that was hit is a sibling to the current handle
-		if (bWasDoubleClick && (bIsSiblingSelected || bComponentAlreadySelected))
+		// If the active selection is within the same component
+		else if (HasSMInstanceSelectionInSameComponent(InElementSelectionHandle, InCurrentSelection))
 		{
 			return InElementSelectionHandle;
 		}
 
+		// Otherwise forward selection to the component to component handle
+		if (InSelectionMethod == ETypedElementSelectionMethod::Secondary)
+		{
+			bCameFromSecondary = false;
+		}
 		return FComponentElementLevelEditorSelectionCustomization::GetSelectionElementStatic(OwningComponentHandle, InCurrentSelection, InSelectionMethod);
 	}
 
 	return InElementSelectionHandle;
+}
+
+bool FSMInstanceElementLevelEditorSelectionCustomization::AllowSelectionModifiers(const TTypedElement<ITypedElementSelectionInterface>& InElementSelectionHandle, FTypedElementListConstRef InSelectionSet)
+{
+	return HasSMInstanceSelectionInSameComponent(InElementSelectionHandle, InSelectionSet);
+}
+
+bool FSMInstanceElementLevelEditorSelectionCustomization::HasSMInstanceSelectionInSameComponent(const TTypedElement<ITypedElementSelectionInterface>& InElementSelectionHandle, FTypedElementListConstRef InSelectionSet)
+{
+	const FSMInstanceManager SMInstance = SMInstanceElementDataUtil::GetSMInstanceFromHandle(InElementSelectionHandle);
+	if (!SMInstance)
+	{
+		return false;
+	}
+
+	bool bHasSMInstanceSelectedWithSameComponent = false;
+	if (InSelectionSet->HasElementsOfType(FSMInstanceElementData::StaticTypeId()))
+	{
+		InSelectionSet->ForEachElementHandle([InElementSelectionHandle, SMInstance, &bHasSMInstanceSelectedWithSameComponent](const FTypedElementHandle& InHandle)
+		{
+			if (InHandle.GetId().GetTypeId() == FSMInstanceElementData::StaticTypeId())
+			{
+				const FSMInstanceManager SelectedSMInstance = SMInstanceElementDataUtil::GetSMInstanceFromHandle(InHandle);
+				if (SelectedSMInstance && (SelectedSMInstance.GetISMComponent() == SMInstance.GetISMComponent()))
+				{
+					bHasSMInstanceSelectedWithSameComponent = true;
+				}
+				return false;
+			}
+
+			return true;
+		});
+	}
+
+	return bHasSMInstanceSelectedWithSameComponent;
 }
