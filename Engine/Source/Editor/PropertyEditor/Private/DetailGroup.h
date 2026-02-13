@@ -44,6 +44,9 @@ public:
 	/** @return The name of the group */
 	virtual FName GetGroupName() const override { return GetRowName(); }
 
+	/** @return The number of child rows under this group */
+	virtual int32 GetNumChildren() const override { return GroupChildren.Num(); }
+
 	/** @return The localized display name of the group */
 	const FText& GetGroupDisplayName() const { return LocalizedDisplayName; }
 	

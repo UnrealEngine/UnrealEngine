@@ -119,6 +119,11 @@ public:
 	virtual FName GetGroupName() const = 0;
 
 	/**
+	 * Returns the number of child rows under this group
+	 */
+	virtual int32 GetNumChildren() const = 0;
+
+	/**
 	* Return the property row associated with the specified property handle
 	*/
 	virtual TSharedPtr<IDetailPropertyRow> FindPropertyRow(TSharedRef<IPropertyHandle> PropertyHandle) const = 0;
