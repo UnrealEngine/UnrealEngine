@@ -3786,10 +3786,11 @@ void FMaterialShaderMap::Release()
 				FMaterialShaderMap *CachedMap = GIdToMaterialShaderMap[GetShaderPlatform()].FindRef(ShaderMapId);
 
 				// Map is marked as registered therefore we do expect it to be in the cache
-				// If this does not happen there's bug in code causing ShaderMapID to be the same for two different objects.
-				check(CachedMap == this);
+				// If this does not happen there's a bug in the code causing ShaderMapID to be the same for two different objects.
+				//@lh-todo - Suppress this assertion while we're investigating GC errors in UEFN projects (CORO-8830)
+				//check(CachedMap == this);
 				
-				if (CachedMap == this)
+				if (ensureMsgf(CachedMap == this, TEXT("Cached FMaterialShaderMap (%p) was expected to be equal to this (%p)"), CachedMap, this))
 				{
 					GIdToMaterialShaderMap[GetShaderPlatform()].Remove(ShaderMapId);
 				}
