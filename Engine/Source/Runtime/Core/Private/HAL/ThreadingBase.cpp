@@ -90,6 +90,10 @@ FTaskTagScope::FTaskTagScope(ETaskTag InTag) : Tag(InTag)
 	TagOnlyIfNone = true; // Now defaults to always optional
 	if (ActiveTaskTag == ETaskTag::EStaticInit)
 	{
+		// The static thread ID must be initialized from the first call to this constructor.
+		// Otherwise, there is a possibility that it will be initialized on a different thread.
+		GetStaticThreadId();
+
 		// Allow overwrite only from EStaticInit -> EGameThread
 		TagOnlyIfNone = Tag != ETaskTag::EGameThread;
 
