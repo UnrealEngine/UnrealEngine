@@ -758,7 +758,7 @@ namespace UE::MetaHuman
 
 			// Set the renderer camera position to 
 			EMetaHumanCharacterThumbnailCameraPosition CurrentCameraPosition = ThumbnailRenderer->CameraPosition;
-			ThumbnailRenderer->CameraPosition = EMetaHumanCharacterThumbnailCameraPosition::Face;
+			ThumbnailRenderer->CameraPosition = EMetaHumanCharacterThumbnailCameraPosition::Character_Face;
 
 			FObjectThumbnail CharacterThumbnail;
 			ThumbnailTools::RenderThumbnail(
@@ -784,7 +784,7 @@ namespace UE::MetaHuman
 		return false;
 	}
 	
-	static bool ExportChracterForDCC(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterEditorDCCExportParameters& InExportParams)
+	static bool ExportCharacterForDCC(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterEditorDCCExportParameters& InExportParams)
 	{
 		if (InExportParams.OutputFolderPath.IsEmpty())
 		{
@@ -904,7 +904,7 @@ void FMetaHumanCharacterEditorDCCExport::ExportCharacterForDCC(TNotNull<UMetaHum
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.GetLogListing(UE::MetaHuman::MessageLogName)->ClearMessages();
 
-	const bool bWasSuccessful = UE::MetaHuman::ExportChracterForDCC(InMetaHumanCharacter, InExportParams);
+	const bool bWasSuccessful = UE::MetaHuman::ExportCharacterForDCC(InMetaHumanCharacter, InExportParams);
 	const FText SuccessMessageText = LOCTEXT("CharacterDCCExportSucceeded", "MetaHuman Character DCC export succeeded");
 	const FText FailureMessageText = LOCTEXT("CharacterDCCExportFailed", "MetaHuman Character DCC export failed");
 
