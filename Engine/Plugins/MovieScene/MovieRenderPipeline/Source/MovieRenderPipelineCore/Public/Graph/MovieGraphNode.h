@@ -443,7 +443,7 @@ protected:
 
 	/** A property view which points to the dynamic properties on this node. */
 	UPROPERTY(Transient)
-	TObjectPtr<UMovieGraphMutableValueView> DynamicPropertiesView = nullptr;
+	mutable TObjectPtr<UMovieGraphMutableValueView> DynamicPropertiesView = nullptr;
 
 	/** Tracks which properties have been exposed on the node as inputs. */
 	UPROPERTY()

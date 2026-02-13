@@ -27,10 +27,10 @@ enum class EMovieGraphLightModifierIntensityMethod : uint8
 };
 
 /** 
- * A node which modifies properties on light actors within the world.
+ * A node which modifies properties on light components within the world.
  *
  * There are several common light properties (eg, Light Color) that can be modified directly. For less common light properties, they
- * can be modified by adding them as "Custom" properties. The common properties apply to all light types; custom properties apply only
+ * can be modified by adding them as "Custom" properties. The common properties apply to all standard light types; custom properties apply only
  * to a specific light type.
  */
 UCLASS(MinimalAPI)
@@ -79,7 +79,7 @@ public:
 	 * Adding a custom property does not immediately make it take effect. Its override state needs to be set to "true" via
 	 * UpdateCustomLightPropertyOverrideState().
 	 */
-	UE_API bool AddCustomLightProperty(UClass* InLightClass, const FProperty* InLightingProperty);
+	UE_API bool AddCustomLightProperty(UClass* InLightComponentClass, const FProperty* InLightProperty);
 
 	/**
 	 * Adds the property from the specified class to the "Custom" lighting properties. Does nothing if the Custom properties already contains it.
@@ -89,41 +89,41 @@ public:
 	 * UpdateCustomLightPropertyOverrideState().
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Properties")
-	UE_API bool AddCustomLightProperty(UClass* InLightClass, const FName& InPropertyName);
+	UE_API bool AddCustomLightProperty(UClass* InLightComponentClass, const FName& InPropertyName);
 
 	/**
-	 * Removes the property in the specified class from the "Custom" lighting properties. Does nothing if the Custom properties doesn't contain the
+	 * Removes the property in the specified class from the "Custom" lighting properties. Does nothing if the Custom properties don't contain the
 	 * property. Returns true on success, else false.
 	 */
-	UE_API bool RemoveCustomLightProperty(const UClass* InLightClass, const FProperty* InLightingProperty);
+	UE_API bool RemoveCustomLightProperty(const UClass* InLightComponentClass, const FProperty* InLightProperty);
 
 	/**
-	 * Removes the property in the specified class from the "Custom" lighting properties. Does nothing if the Custom properties doesn't contain the
+	 * Removes the property in the specified class from the "Custom" lighting properties. Does nothing if the Custom properties don't contain the
 	 * property. Returns true on success, else false.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Properties")
-	UE_API bool RemoveCustomLightProperty(const UClass* InLightClass, const FName& InPropertyName);
+	UE_API bool RemoveCustomLightProperty(const UClass* InLightComponentClass, const FName& InPropertyName);
 
 	/** Determines if the given property exists within the "Custom" lighting properties. */
-	UE_API bool HasCustomLightProperty(const UClass* InLightClass, const FProperty* InLightingProperty) const;
+	UE_API bool HasCustomLightProperty(const UClass* InLightComponentClass, const FProperty* InLightProperty) const;
 	
 	/** Determines if the given property exists within the "Custom" lighting properties. */
 	UFUNCTION(BlueprintCallable, Category = "Properties")
-	UE_API bool HasCustomLightProperty(const UClass* InLightClass, const FName& InPropertyName) const;
+	UE_API bool HasCustomLightProperty(const UClass* InLightComponentClass, const FName& InPropertyName) const;
 
 	/**
 	 * Determines if the given "Custom" light property has been marked as overridden. A custom property MUST be marked as overridden in
 	 * order to take effect. The override state is visualized as the checkbox in front of the property name the UI.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Properties")
-	UE_API bool IsCustomLightPropertyOverridden(const UClass* InLightClass, const FName& InPropertyName) const;
+	UE_API bool IsCustomLightPropertyOverridden(const UClass* InLightComponentClass, const FName& InPropertyName) const;
 	
 	/**
 	 * Updates the override state for a "Custom" light property. A custom property MUST be marked as overridden in order to take effect. Returns true
 	 * on success, else false.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Properties")
-	UE_API bool UpdateCustomLightPropertyOverrideState(const UClass* InLightClass, const FName& InPropertyName, const bool bIsOverridden);
+	UE_API bool UpdateCustomLightPropertyOverrideState(const UClass* InLightComponentClass, const FName& InPropertyName, const bool bIsOverridden);
 
 	/** Gets how many "Custom" lighting properties have been added. */
 	UFUNCTION(BlueprintCallable, Category = "Properties")
@@ -312,7 +312,7 @@ public:
 
 private:
 	/** Gets the property name used for the given property within the DynamicProperties property bag. */
-	UE_API static FName GetLightingPropertyName(const UClass* InLightClass, const FProperty* InLightingProperty);
+	UE_API static FName GetLightingPropertyName(const UClass* InLightComponentClass, const FProperty* InLightProperty);
 
 	/**
 	 * Gets the bOverride_* property name used for the given property within the DynamicProperties property bag. The "main" property name

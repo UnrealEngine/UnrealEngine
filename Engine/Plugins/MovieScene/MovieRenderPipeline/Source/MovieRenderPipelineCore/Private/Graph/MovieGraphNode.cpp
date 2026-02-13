@@ -100,11 +100,7 @@ namespace UE::MovieGraph::Private
 
 UMovieGraphNode::UMovieGraphNode()
 {
-	if (!HasAnyFlags(RF_ClassDefaultObject))
-	{
-		DynamicPropertiesView = NewObject<UMovieGraphMutableValueView>(this, TEXT("DynamicPropertiesView"));
-		DynamicPropertiesView->ViewProperties(&DynamicProperties);
-	}
+	
 }
 
 TArray<FMovieGraphPinProperties> UMovieGraphNode::GetExposedPinProperties() const
@@ -500,6 +496,14 @@ bool UMovieGraphNode::GetDynamicPropertyValue(const FName PropertyName, FString&
 
 UMovieGraphMutableValueView* UMovieGraphNode::GetDynamicPropertiesView() const
 {
+	// Lazily instantiate the view
+	if (!DynamicPropertiesView)
+	{
+		UMovieGraphNode* MutableThis = const_cast<UMovieGraphNode*>(this);
+		DynamicPropertiesView = NewObject<UMovieGraphMutableValueView>(MutableThis, TEXT("DynamicPropertiesView"));
+		DynamicPropertiesView->ViewProperties(&MutableThis->DynamicProperties);
+	}
+
 	return DynamicPropertiesView.Get();
 }
 

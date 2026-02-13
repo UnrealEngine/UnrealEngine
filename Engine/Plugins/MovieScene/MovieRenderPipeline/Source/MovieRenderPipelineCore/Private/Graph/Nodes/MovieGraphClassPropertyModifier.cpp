@@ -113,15 +113,17 @@ void UMovieGraphPropertyModifier::ApplyModifier(const UWorld* World)
 		// properly handle every type. This will do for now, but could potentially be optimized in the future if this is a bottleneck
 		// or causes issues.
 
+		const FProperty* TargetProperty = InPropertyReference.GetProperty();
+
 		// Cache the current value so it can be restored later
 		FString CurrentValue;
-		InPropertyReference.GetProperty()->ExportTextItem_InContainer(CurrentValue, InPropertyContainer, nullptr, nullptr, PPF_None);
+		TargetProperty->ExportTextItem_InContainer(CurrentValue, InPropertyContainer, nullptr, nullptr, PPF_None);
 		PreviousPropertyValuesView->SetValueSerializedString(InPropertyReference.AuxPropertyName, CurrentValue);
 		ModifiedProperties.Add({ InPropertyContainer, InPropertyReference });
 
 		// Set the property to its new value
 		const FString PropertyValue = UpdatedPropertyValuesView->GetValueSerializedString(InPropertyReference.AuxPropertyName);
-		InPropertyReference.GetProperty()->ImportText_InContainer(*PropertyValue, InPropertyContainer, InPropertyContainer, 0);
+		TargetProperty->ImportText_InContainer(*PropertyValue, InPropertyContainer, InPropertyContainer, 0);
 	};
 
 	TArray<TSubclassOf<AActor>> TargetActorClasses;
@@ -167,7 +169,11 @@ void UMovieGraphPropertyModifier::ApplyModifier(const UWorld* World)
 				if (PropertyReference.GetComponentClass())
 				{
 					PropertyContainer = MatchingActor->GetComponentByClass(PropertyReference.GetComponentClass());
-					DirtiedComponents.Add(Cast<UActorComponent>(PropertyContainer));
+					
+					if (PropertyContainer)
+					{
+						DirtiedComponents.Add(Cast<UActorComponent>(PropertyContainer));
+					}
 				}
 				else if (!bOnlyMatchComponent)
 				{
@@ -233,8 +239,13 @@ void UMovieGraphPropertyModifier::ApplyModifier(const UWorld* World)
 
 void UMovieGraphPropertyModifier::UndoModifier()
 {
-	for (const TPair<UObject*, FMovieGraphPropertyReference>& ModifiedPropertyPair : ModifiedProperties)
+	// Undo property modifications in reverse. There's a possibility that a property could be modified multiple times on the same object;
+	// to ensure that the original property value is correctly restored, the first modification to it must be restored *last*. This is due to how
+	// property values are set + cached at the same time (see CacheAndSetPropertyValue()).
+	for (int32 Index = ModifiedProperties.Num() - 1; Index >= 0; --Index)
 	{
+		const TPair<UObject*, FMovieGraphPropertyReference>& ModifiedPropertyPair = ModifiedProperties[Index];
+
 		UObject* ModifiedObject = ModifiedPropertyPair.Key;
 		const FMovieGraphPropertyReference& ModifiedPropertyReference = ModifiedPropertyPair.Value;
 		const FProperty* ModifiedProperty = ModifiedPropertyPair.Value.GetProperty();

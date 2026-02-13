@@ -203,6 +203,16 @@ void FMovieGraphLightModifierCustomization::CustomizeDetails(const TSharedPtr<ID
 	CustomizeDetails(*InDetailBuilder);
 }
 
+FMovieGraphLightModifierCustomization::FCustomLightingPropertyInfo::FCustomLightingPropertyInfo(
+	UClass* LightActorClass, UClass* LightComponentClass, FProperty* LightProperty, const FString& LightPropertyCategory)
+	: LightActorClass(LightActorClass)
+	, LightComponentClass(LightComponentClass)
+	, LightProperty(LightProperty)
+	, LightPropertyCategory(LightPropertyCategory)
+{
+	
+}
+
 TWeakInterfacePtr<IMovieGraphModifierNodeInterface> FMovieGraphLightModifierCustomization::GetSelectedModifierNode() const
 {
 	if (const TSharedPtr<IDetailLayoutBuilder> DetailBuilderPin = DetailBuilder.Pin())
@@ -339,7 +349,7 @@ void FMovieGraphLightModifierCustomization::OnIntensityUnitsValueChange(const FN
 	}
 }
 
-TMap<UClass*, TMap<FString, TArray<const FProperty*>>> FMovieGraphLightModifierCustomization::GetCustomLightingProperties() const
+TArray<FMovieGraphLightModifierCustomization::FCustomLightingPropertyInfo> FMovieGraphLightModifierCustomization::GetCustomLightingProperties() const
 {
 	// Only properties in certain lighting categories should be included.
 	static const TArray<FString> AllowedLightingCategories = {
@@ -352,7 +362,7 @@ TMap<UClass*, TMap<FString, TArray<const FProperty*>>> FMovieGraphLightModifierC
 		TEXT("LightingChannels"), TEXT("SamplesPerPixel"), TEXT("Intensity"), TEXT("IntensityUnits")
 	};
 
-	TMap<UClass*, TMap<FString, TArray<const FProperty*>>> CustomLightingProperties;
+	TArray<FCustomLightingPropertyInfo> CustomLightingProperties;
 
 	// Get all light classes that are available. Add the Sky Light manually since it doesn't derive from ALight.
 	TArray<UClass*> LightClasses;
@@ -363,8 +373,6 @@ TMap<UClass*, TMap<FString, TArray<const FProperty*>>> FMovieGraphLightModifierC
 	// Discover all relevant lighting properties in the light classes.
 	for (UClass* LightClass : LightClasses)
 	{
-		TMap<FString, TArray<const FProperty*>>& LightClassProperties = CustomLightingProperties.FindOrAdd(LightClass);
-
 		// The light class itself doesn't contain the properties we care about, they're in a component (object property) in the class. Iterate the
 		// class until we find this component property.
 		const FObjectPropertyBase* LightComponentProperty = nullptr;
@@ -395,7 +403,7 @@ TMap<UClass*, TMap<FString, TArray<const FProperty*>>> FMovieGraphLightModifierC
 		// Iterate the properties of the light component.
 		for (TFieldIterator<FProperty> ComponentPropertyIt(LightComponentProperty->PropertyClass, EFieldIteratorFlags::IncludeSuper, EFieldIteratorFlags::ExcludeDeprecated); ComponentPropertyIt; ++ComponentPropertyIt)
 		{
-			const FProperty* ComponentProperty = *ComponentPropertyIt;
+			FProperty* ComponentProperty = *ComponentPropertyIt;
 			const FName PropertyName = ComponentProperty->GetFName();
 			
 			// Some properties are excluded because they're always shown outside of the Custom properties.
@@ -417,7 +425,8 @@ TMap<UClass*, TMap<FString, TArray<const FProperty*>>> FMovieGraphLightModifierC
 				continue;
 			}
 
-			LightClassProperties.FindOrAdd(Category).Add(ComponentProperty);
+			CustomLightingProperties.Add(
+				FCustomLightingPropertyInfo(LightClass, LightComponentProperty->PropertyClass, ComponentProperty, Category));
 		}
 	}
 
@@ -444,50 +453,62 @@ TSharedRef<SWidget> FMovieGraphLightModifierCustomization::GetCustomMenuContents
 	constexpr bool bNoIndent = true;
 	CustomMenu.AddWidget(CustomMenuHelpTextWidget, FText::GetEmpty(), bNoIndent);
 	
-	const TMap<UClass*, TMap<FString, TArray<const FProperty*>>> PropertiesToDisplay = GetCustomLightingProperties();
+	TArray<FCustomLightingPropertyInfo> PropertiesToDisplay = GetCustomLightingProperties();
 
-	TArray<UClass*> LightClasses;
-	PropertiesToDisplay.GetKeys(LightClasses);
+	// Group "Custom" properties by light class
+	TMap<UClass*, TArray<FCustomLightingPropertyInfo>> PropertiesByLightClass;
+	for (const FCustomLightingPropertyInfo& LightPropertyInfo : PropertiesToDisplay)
+	{
+		PropertiesByLightClass.FindOrAdd(LightPropertyInfo.LightActorClass).Add(LightPropertyInfo);
+	}
 
 	CustomMenu.BeginSection(NAME_None, LOCTEXT("LightActorTypesSectionHeader", "Light Component Types"));
 
-	for (UClass* LightClass : LightClasses)
+	for (const TPair<UClass*, TArray<FCustomLightingPropertyInfo>>& LightClassPropertiesPair : PropertiesByLightClass)
 	{
-		const TMap<FString, TArray<const FProperty*>>* LightClassProperties = PropertiesToDisplay.Find(LightClass);
-		if (!LightClassProperties)
-		{
-			continue;
-		}
+		const UClass* LightClass = LightClassPropertiesPair.Key;
+		const TArray<FCustomLightingPropertyInfo>& LightClassProperties = LightClassPropertiesPair.Value;
 
 		CustomMenu.AddSubMenu(
 			LightClass->GetDisplayNameText(),
 			TAttribute<FText>(),
-			FNewMenuDelegate::CreateLambda([LightClass, InWeakModifierNode, ClassProperties = *LightClassProperties](FMenuBuilder& MenuBuilder)
+			FNewMenuDelegate::CreateLambda([InWeakModifierNode, LightClassProperties](FMenuBuilder& MenuBuilder)
 			{
-				for (const TPair<FString, TArray<const FProperty*>>& CategoryPair : ClassProperties)
+				// Group properties by category
+				TMap<FString, TArray<FCustomLightingPropertyInfo>> LightPropertiesByCategory;
+				for (const FCustomLightingPropertyInfo& LightProperty : LightClassProperties)
 				{
-					MenuBuilder.BeginSection(NAME_None, FText::FromString(FName::NameToDisplayString(CategoryPair.Key, false)));
+					LightPropertiesByCategory.FindOrAdd(LightProperty.LightPropertyCategory).Add(LightProperty);
+				}
+
+				// Add properties for each property category
+				for (const TPair<FString, TArray<FCustomLightingPropertyInfo>>& LightPropertyPair : LightPropertiesByCategory)
+				{
+					const FString& LightCategory = LightPropertyPair.Key;
+					const TArray<FCustomLightingPropertyInfo>& CategoryProperties = LightPropertyPair.Value;
+
+					MenuBuilder.BeginSection(NAME_None, FText::FromString(FName::NameToDisplayString(LightCategory, false)));
 					
-					for (const FProperty* CategoryProperty : CategoryPair.Value)
+					for (const FCustomLightingPropertyInfo& PropertyInfo : CategoryProperties)
 					{
 						MenuBuilder.AddMenuEntry(
-							CategoryProperty->GetDisplayNameText(),
+							PropertyInfo.LightProperty->GetDisplayNameText(),
 							TAttribute<FText>(),
 							FSlateIcon(),
 							FUIAction(
-								FExecuteAction::CreateLambda([InWeakModifierNode, LightClass, CategoryProperty]()
+								FExecuteAction::CreateLambda([InWeakModifierNode, PropertyInfo]()
 								{
 									if (UMovieGraphLightModifierNode* LightModifierMode = Cast<UMovieGraphLightModifierNode>(InWeakModifierNode.Get()))
 									{
-										if (LightModifierMode->HasCustomLightProperty(LightClass, CategoryProperty))
+										if (LightModifierMode->HasCustomLightProperty(PropertyInfo.LightComponentClass, PropertyInfo.LightProperty))
 										{
 											const FScopedTransaction Transaction(LOCTEXT("RemoveCustomLightingProperty", "Remove Custom Lighting Property"));
-											LightModifierMode->RemoveCustomLightProperty(LightClass, CategoryProperty);
+											LightModifierMode->RemoveCustomLightProperty(PropertyInfo.LightComponentClass, PropertyInfo.LightProperty);
 										}
 										else
 										{
 											const FScopedTransaction Transaction(LOCTEXT("AddCustomLightingProperty", "Add Custom Lighting Property"));
-											LightModifierMode->AddCustomLightProperty(LightClass, CategoryProperty);
+											LightModifierMode->AddCustomLightProperty(PropertyInfo.LightComponentClass, PropertyInfo.LightProperty);
 										}
 									}
 								}),
@@ -495,11 +516,11 @@ TSharedRef<SWidget> FMovieGraphLightModifierCustomization::GetCustomMenuContents
 								{
 									return true;
 								}),
-								FIsActionChecked::CreateLambda([InWeakModifierNode, LightClass, CategoryProperty]()
+								FIsActionChecked::CreateLambda([InWeakModifierNode, PropertyInfo]()
 								{
 									if (const UMovieGraphLightModifierNode* LightModifierMode = Cast<UMovieGraphLightModifierNode>(InWeakModifierNode.Get()))
 									{
-										return LightModifierMode->HasCustomLightProperty(LightClass, CategoryProperty);
+										return LightModifierMode->HasCustomLightProperty(PropertyInfo.LightComponentClass, PropertyInfo.LightProperty);
 									}
 
 									return false;

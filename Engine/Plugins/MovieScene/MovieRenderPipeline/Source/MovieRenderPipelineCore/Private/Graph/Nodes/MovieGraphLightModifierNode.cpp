@@ -106,7 +106,7 @@ TArray<FPropertyBagPropertyDesc> UMovieGraphLightModifierNode::GetDynamicPropert
 		}
 
 		// Enable categories so that they're grouped by light type. The category also needs to be changed to the class associated with the property.
-		if (const TSubclassOf<AActor> PropertyClass = CustomPropertyRef.GetPropertyClass())
+		if (const TSubclassOf<UActorComponent> PropertyClass = CustomPropertyRef.GetComponentClass())
 		{
 			const FString LightingClassDisplayName = PropertyClass->GetDisplayNameText().ToString();
 
@@ -248,10 +248,30 @@ TArray<UMovieGraphModifierBase*> UMovieGraphLightModifierNode::GetAllModifiers()
 			const FProperty* NodeProperty = FindFProperty<FProperty>(UMovieGraphLightModifierNode::StaticClass(), InNodePropertyName);
 			if (ensureMsgf(NodeProperty, TEXT("Could not find property named [%s] on the Light Modifier node."), *InNodePropertyName.ToString()))
 			{
+				const FName ModifierPropertyName = Modifier->GetPropertyNameForSettingCustomValue(NewProperty);
+				
 				FString PropertyValue;
 				NodeProperty->ExportTextItem_InContainer(PropertyValue, this, nullptr, nullptr, PPF_None);
 
-				ModifierValues->SetValueSerializedString(Modifier->GetPropertyNameForSettingCustomValue(NewProperty), PropertyValue);
+				// Zero out the struct's memory (within the modifier's property bag). When calling ExportTextItem_InContainer() above, the exported/
+				// serialized text provides a *sparse* representation of what was changed on the struct, not a representation of all properties. Thus
+				// if we want the modifier's representation of the struct to represent the value set on the node, the struct first needs to be zero'd
+				// out, THEN the sparse representation can be applied.
+				if (const FStructProperty* StructTargetProperty = CastField<const FStructProperty>(NodeProperty))
+				{
+					const TObjectPtr<UScriptStruct> TargetScriptStruct = StructTargetProperty->Struct;
+
+					FStructView StructView;
+					if (ModifierValues->GetValueStruct(ModifierPropertyName, StructView, TargetScriptStruct.Get()))
+					{
+						void* StructData = StructView.GetMemory();
+						
+						TargetScriptStruct->DestroyStruct(StructData);
+						FMemory::Memzero(StructData, TargetScriptStruct->GetStructureSize());
+					}
+				}
+
+				ModifierValues->SetValueSerializedString(ModifierPropertyName, PropertyValue);
 			}
 		});
 	};
@@ -390,10 +410,14 @@ FString UMovieGraphLightModifierNode::GetNodeInstanceName() const
 	return ModifierName;
 }
 
-bool UMovieGraphLightModifierNode::AddCustomLightProperty(UClass* InLightClass, const FProperty* InLightingProperty)
+bool UMovieGraphLightModifierNode::AddCustomLightProperty(UClass* InLightComponentClass, const FProperty* InLightProperty)
 {
-	const FName PropertyName = GetLightingPropertyName(InLightClass, InLightingProperty);
+	if (!InLightComponentClass || !InLightProperty)
+	{
+		return false;
+	}
 
+	const FName PropertyName = GetLightingPropertyName(InLightComponentClass, InLightProperty);
 	const UMovieGraphMutableValueView* LightingValues = GetDynamicPropertiesView();
 
 	// Skip adding if the property already exists in the property bag.
@@ -408,11 +432,12 @@ bool UMovieGraphLightModifierNode::AddCustomLightProperty(UClass* InLightClass, 
 
 	// Add supplemental property information for this property, which will importantly track the origin component.
 	// This has to be done via sidecar data, rather than via metadata on the property in the property bag, because runtime builds do not contain
-	// property metadata.
+	// property metadata. Note that the component class is tracked here instead of the actor class, since we want to potentially modify light
+	// components outside of the typical light actor classes.
 	constexpr UClass* LightClass = nullptr;
 	FMovieGraphPropertyReference& NewCustomProperty = CustomPropertyInfo.Emplace(
 		PropertyName,
-		FMovieGraphPropertyReference(LightClass, InLightingProperty->GetOwnerClass(), InLightingProperty->GetFName(), const_cast<FProperty*>(InLightingProperty)));
+		FMovieGraphPropertyReference(LightClass, InLightComponentClass, InLightProperty->GetFName(), const_cast<FProperty*>(InLightProperty)));
 	NewCustomProperty.AuxPropertyName = PropertyName;
 
 	// Update DynamicProperties with the properties referenced in CustomPropertyInfo. Although we could update DynamicProperties right here, there are
@@ -422,20 +447,20 @@ bool UMovieGraphLightModifierNode::AddCustomLightProperty(UClass* InLightClass, 
 	return true;
 }
 
-bool UMovieGraphLightModifierNode::AddCustomLightProperty(UClass* InLightClass, const FName& InPropertyName)
+bool UMovieGraphLightModifierNode::AddCustomLightProperty(UClass* InLightComponentClass, const FName& InPropertyName)
 {
-	return AddCustomLightProperty(InLightClass, FindFProperty<FProperty>(InLightClass, InPropertyName));
+	return AddCustomLightProperty(InLightComponentClass, FindFProperty<FProperty>(InLightComponentClass, InPropertyName));
 }
 
-bool UMovieGraphLightModifierNode::RemoveCustomLightProperty(const UClass* InLightClass, const FProperty* InLightingProperty)
+bool UMovieGraphLightModifierNode::RemoveCustomLightProperty(const UClass* InLightComponentClass, const FProperty* InLightProperty)
 {
-	if (InLightClass && InLightingProperty)
+	if (InLightComponentClass && InLightProperty)
 	{
 #if WITH_EDITOR
 		Modify();
 #endif
 
-		const FName LightingPropertyName = GetLightingPropertyName(InLightClass, InLightingProperty);
+		const FName LightingPropertyName = GetLightingPropertyName(InLightComponentClass, InLightProperty);
 
 		const bool bSuccess = CustomPropertyInfo.Remove(LightingPropertyName) > 0;
 
@@ -448,27 +473,32 @@ bool UMovieGraphLightModifierNode::RemoveCustomLightProperty(const UClass* InLig
 	return false;
 }
 
-bool UMovieGraphLightModifierNode::RemoveCustomLightProperty(const UClass* InLightClass, const FName& InPropertyName)
+bool UMovieGraphLightModifierNode::RemoveCustomLightProperty(const UClass* InLightComponentClass, const FName& InPropertyName)
 {
-	return RemoveCustomLightProperty(InLightClass, FindFProperty<FProperty>(InLightClass, InPropertyName));
+	return RemoveCustomLightProperty(InLightComponentClass, FindFProperty<FProperty>(InLightComponentClass, InPropertyName));
 }
 
-bool UMovieGraphLightModifierNode::HasCustomLightProperty(const UClass* InLightClass, const FProperty* InLightingProperty) const
+bool UMovieGraphLightModifierNode::HasCustomLightProperty(const UClass* InLightComponentClass, const FProperty* InLightProperty) const
 {
+	if (!InLightComponentClass || !InLightProperty)
+	{
+		return false;
+	}
+
 	const UMovieGraphMutableValueView* LightingValues = GetDynamicPropertiesView();
 	
-	return LightingValues->HasProperty(GetLightingPropertyName(InLightClass, InLightingProperty));
+	return LightingValues->HasProperty(GetLightingPropertyName(InLightComponentClass, InLightProperty));
 }
 
-bool UMovieGraphLightModifierNode::HasCustomLightProperty(const UClass* InLightClass, const FName& InPropertyName) const
+bool UMovieGraphLightModifierNode::HasCustomLightProperty(const UClass* InLightComponentClass, const FName& InPropertyName) const
 {
-	return HasCustomLightProperty(InLightClass, FindFProperty<FProperty>(InLightClass, InPropertyName));
+	return HasCustomLightProperty(InLightComponentClass, FindFProperty<FProperty>(InLightComponentClass, InPropertyName));
 }
 
-bool UMovieGraphLightModifierNode::IsCustomLightPropertyOverridden(const UClass* InLightClass, const FName& InPropertyName) const
+bool UMovieGraphLightModifierNode::IsCustomLightPropertyOverridden(const UClass* InLightComponentClass, const FName& InPropertyName) const
 {
 	const UMovieGraphMutableValueView* LightingValues = GetDynamicPropertiesView();
-	const FName MainPropertyName = GetLightingPropertyName(InLightClass, FindFProperty<FProperty>(InLightClass, InPropertyName));
+	const FName MainPropertyName = GetLightingPropertyName(InLightComponentClass, FindFProperty<FProperty>(InLightComponentClass, InPropertyName));
 
 	bool bIsOverridden = false;
 	LightingValues->GetValueBool(GetLightingOverridePropertyName(MainPropertyName), bIsOverridden);
@@ -476,21 +506,21 @@ bool UMovieGraphLightModifierNode::IsCustomLightPropertyOverridden(const UClass*
 	return bIsOverridden;
 }
 
-bool UMovieGraphLightModifierNode::UpdateCustomLightPropertyOverrideState(const UClass* InLightClass, const FName& InPropertyName, const bool bIsOverridden)
+bool UMovieGraphLightModifierNode::UpdateCustomLightPropertyOverrideState(const UClass* InLightComponentClass, const FName& InPropertyName, const bool bIsOverridden)
 {
 	UMovieGraphMutableValueView* LightingValues = GetDynamicPropertiesView();
-	const FName MainPropertyName = GetLightingPropertyName(InLightClass, FindFProperty<FProperty>(InLightClass, InPropertyName));
+	const FName MainPropertyName = GetLightingPropertyName(InLightComponentClass, FindFProperty<FProperty>(InLightComponentClass, InPropertyName));
 
 	return LightingValues->SetValueBool(GetLightingOverridePropertyName(MainPropertyName), bIsOverridden);
 }
 
-FName UMovieGraphLightModifierNode::GetLightingPropertyName(const UClass* InLightClass, const FProperty* InLightingProperty)
+FName UMovieGraphLightModifierNode::GetLightingPropertyName(const UClass* InLightComponentClass, const FProperty* InLightProperty)
 {
 	static const TCHAR* LightingPropertyNameFormat = TEXT("{0}_{1}");
 
-	if (InLightClass && InLightingProperty)
+	if (InLightComponentClass && InLightProperty)
 	{
-		return FName(FString::Format(LightingPropertyNameFormat, { InLightClass->GetName(), InLightingProperty->GetName() }));
+		return FName(FString::Format(LightingPropertyNameFormat, { InLightComponentClass->GetName(), InLightProperty->GetName() }));
 	}
 
 	return FName();
@@ -508,7 +538,7 @@ int32 UMovieGraphLightModifierNode::GetNumCustomLightProperties() const
 	const UMovieGraphMutableValueView* LightingValues = GetDynamicPropertiesView();
 
 	// The divide by two is used to account for the bOverride_* properties; those should not be counted.
-	return LightingValues->GetNumProperties() / 2;
+	return LightingValues ? (LightingValues->GetNumProperties() / 2) : 0;
 }
 
 #undef LOCTEXT_NAMESPACE // "MovieGraph"

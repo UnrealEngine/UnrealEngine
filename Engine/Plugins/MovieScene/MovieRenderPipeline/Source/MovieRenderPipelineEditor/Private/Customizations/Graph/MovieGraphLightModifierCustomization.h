@@ -23,6 +23,18 @@ protected:
 	//~ End IDetailCustomization interface
 
 private:
+	/** Stores information about a property returned from GetCustomLightingProperties(). */
+	struct FCustomLightingPropertyInfo
+	{
+		FCustomLightingPropertyInfo() = delete;
+		FCustomLightingPropertyInfo(UClass* LightActorClass, UClass* LightComponentClass, FProperty* LightProperty, const FString& LightPropertyCategory);
+
+		UClass* LightActorClass = nullptr;
+		UClass* LightComponentClass = nullptr;
+		FProperty* LightProperty = nullptr;
+		FString LightPropertyCategory;
+	};
+
 	/** Gets the selected modifier node that this customization is displaying. */
 	TWeakInterfacePtr<IMovieGraphModifierNodeInterface> GetSelectedModifierNode() const;
 
@@ -49,11 +61,8 @@ private:
 
 	/**
 	 * Gets all of the properties that should be displayed in the "Custom" properties menu.
-	 *
-	 * The key to the outermost TMap is the light class. The properties are contained in the inner map. In the inner map, the key is the property
-	 * category, the value is the property itself.
 	 */
-	TMap<UClass*, TMap<FString, TArray<const FProperty*>>> GetCustomLightingProperties() const;
+	TArray<FCustomLightingPropertyInfo> GetCustomLightingProperties() const;
 
 private:
 	/** The details builder associated with the customization. */
