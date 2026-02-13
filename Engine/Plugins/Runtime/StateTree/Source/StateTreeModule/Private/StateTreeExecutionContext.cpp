@@ -5740,6 +5740,7 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 		// Transition() can TriggerTransitions() in a loop when a sub-frame completes.
 		//We do not want to evaluate the transition from that sub-frame.
 		const int32 EndFrameIndex = TriggerTransitionsFromFrameIndex.Get(Exec.ActiveFrames.Num() - 1);
+		TriggerTransitionsFromFrameIndex.Reset();
 		for (int32 FrameIndex = EndFrameIndex; FrameIndex >= 0; FrameIndex--)
 		{
 			FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
