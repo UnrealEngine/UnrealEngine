@@ -663,9 +663,10 @@ const FWorkspaceDocument& FWorkspaceEditor::GetFocusedWorkspaceDocument() const
 	
 void FWorkspaceEditor::ReinitViewportScene()
 {
+	FAdvancedPreviewScene* PreviewScene = static_cast<FAdvancedPreviewScene*>(ViewportClient->GetPreviewScene());
 	if (ActiveViewportController)
 	{
-		ActiveViewportController->OnExit();
+		ActiveViewportController->OnExit(PreviewScene);
 		ActiveViewportController = nullptr;
 	}
 
@@ -683,7 +684,7 @@ void FWorkspaceEditor::ReinitViewportScene()
 			if (ActiveViewportController)
 			{
 				IWorkspaceViewportController::FViewportContext ViewportContext;
-				ViewportContext.PreviewScene = static_cast<FAdvancedPreviewScene*>(ViewportClient->GetPreviewScene());
+				ViewportContext.PreviewScene = PreviewScene;
 				ViewportContext.OutlinerObject = AssetObject;
 				ViewportContext.SceneDescription = SceneDescription;
 				
@@ -1272,11 +1273,11 @@ AssetEditorViewportFactoryFunction FWorkspaceEditor::GetViewportDelegate()
 	
 TSharedPtr<FEditorViewportClient> FWorkspaceEditor::CreateEditorViewportClient() const
 {
-	FAdvancedPreviewScene* NewPreviewScene = new FAdvancedPreviewScene(FPreviewScene::ConstructionValues());
+	TSharedPtr<FAdvancedPreviewScene> NewAdvancedPreviewScene = MakeShareable(new FAdvancedPreviewScene(FPreviewScene::ConstructionValues()));
 	
-	StaticCastSharedPtr<FAssetEditorModeManager>(EditorModeManager)->SetPreviewScene(NewPreviewScene);
+	StaticCastSharedPtr<FAssetEditorModeManager>(EditorModeManager)->SetPreviewScene(NewAdvancedPreviewScene.Get());
 
-	TSharedPtr<FEditorViewportClient> EditorViewportClient = MakeShared<FWorkspaceAssetViewportClient>(EditorModeManager.Get(), NewPreviewScene);
+	TSharedPtr<FEditorViewportClient> EditorViewportClient = MakeShared<FWorkspaceAssetViewportClient>(EditorModeManager.Get(), NewAdvancedPreviewScene);
 	EditorViewportClient->ViewportType = LVT_Perspective;
 	EditorViewportClient->bSetListenerPosition = false;
 	EditorViewportClient->SetViewLocation(FVector(0.0f, 400.0f, 200.0f));

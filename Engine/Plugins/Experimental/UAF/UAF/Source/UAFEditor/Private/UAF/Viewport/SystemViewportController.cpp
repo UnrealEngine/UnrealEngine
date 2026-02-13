@@ -63,13 +63,22 @@ namespace UE::UAF::Editor
 		}
 	}
 	
-	void FSystemViewportController::OnExit()
+	void FSystemViewportController::OnExit(FAdvancedPreviewScene* PreviewScene)
 	{
 		for (AActor* PreviewActor : PreviewActors)
 		{
-			PreviewActor->Destroy();
-			PreviewActor = nullptr;
+			if (PreviewActor)
+			{
+				if (PreviewScene && PreviewActor->GetRootComponent())
+				{
+					PreviewScene->RemoveComponent(PreviewActor->GetRootComponent());
+				}
+			
+				PreviewActor->Destroy();
+				PreviewActor = nullptr;
+			}
 		}
+		
 		
 		PreviewActors.Empty();
 	}

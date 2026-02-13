@@ -33,7 +33,7 @@ namespace UE::Workspace
 		};
 		
 		virtual void OnEnter(const FViewportContext& InContext) = 0;
-		virtual void OnExit() = 0;
+		virtual void OnExit(FAdvancedPreviewScene* PreviewScene) = 0;
 	};
 
 	using FWorkspaceViewportControllerFactory = TFunctionRef<TUniquePtr<IWorkspaceViewportController>()>;

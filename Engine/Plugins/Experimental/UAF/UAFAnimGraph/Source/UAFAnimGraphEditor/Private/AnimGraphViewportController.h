@@ -9,7 +9,7 @@ namespace UE::UAF::Editor
 	class FAnimGraphViewportController : public Workspace::IWorkspaceViewportController
 	{
 		virtual void OnEnter(const FViewportContext& InViewportContext) override;
-		virtual void OnExit() override;
+		virtual void OnExit(FAdvancedPreviewScene* PreviewScene) override;
 
 		TArray<AActor*> PreviewActors;
 	};
