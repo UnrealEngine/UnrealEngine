@@ -40,7 +40,7 @@ private:
 	int32 UVChannel = 0;
 
 	/** Name of the attribute to to transfer the texture color to */
-	UPROPERTY(EditAnywhere, Category = Target, meta = (DataflowInput))
+	UPROPERTY(EditAnywhere, Category = Target, meta = (DataflowInput, DataflowOutput, DataflowPassthrough = AttributeName))
 	FString AttributeName;
 
 	/** Vertex group to use */
