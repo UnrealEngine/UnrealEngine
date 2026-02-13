@@ -1239,20 +1239,9 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		}
 	}
 
-	bool bGenerateCollectionAndInstanceAssets = true;
-
-	if (InParams.PipelineOverride)
-	{
-		bGenerateCollectionAndInstanceAssets = InParams.PipelineOverride->GetEditorPipeline()->ShouldGenerateCollectionAndInstanceAssets();
-	}
-	else if (const UMetaHumanCollectionEditorPipeline* InternalPipeline = InMetaHumanCharacter->GetInternalCollection()->GetEditorPipeline())
-	{
-		bGenerateCollectionAndInstanceAssets = InternalPipeline->ShouldGenerateCollectionAndInstanceAssets();
-	}
-
 	const FString CollectionName = FString::Format(TEXT("{0}_Collection"), { CharacterName });
-	// We still need to generate collection and instance, but they'll be initialized as transient if we don't want them as assets (they'll be GCed).
-	const bool bMakePackageTransient = !bGenerateCollectionAndInstanceAssets;
+	// Collection won't be kept after assembly is done
+	const bool bMakePackageTransient = true;
 
 	UMetaHumanCollection* Collection = Cast<UMetaHumanCollection>(CreateNewGeneratedAsset(
 		AbsBuildPath,
@@ -1303,12 +1292,9 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		Collection->GetMutablePipeline()->GetMutableEditorPipeline()->SetValidationContext(ScopedValidationReport->Context.Get());
 	}	
 
-	// Use absolute path for every pipeline other than the default
-	if (!bGenerateCollectionAndInstanceAssets)
-	{
-		Collection->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
-		Collection->UnpackFolderPath = AbsBuildPath;
-	}
+	// Force use of absolute path when building from MHC
+	Collection->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
+	Collection->UnpackFolderPath = AbsBuildPath;
 
 	if (Collection->GetEditorPipeline()->GetEditorActorClass())
 	{
@@ -1333,11 +1319,12 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		// Select the character being built as the option for the Character slot
 		Instance->SetSingleSlotSelection(UE::MetaHuman::CharacterPipelineSlots::Character, InMetaHumanCharacter->GetInternalCollectionKey());
 
-		// Call PreBuildCollection for the pipeline to prepare the unpack operation		
-		if (!Collection->GetMutablePipeline()->GetMutableEditorPipeline()->PreBuildCollection(Collection, InParams.NameOverride.IsEmpty() ? CharacterName : InParams.NameOverride))
+		// Call BeginCharacterEditorAssemble for the pipeline to prepare the unpack operation	
+		const FString CharacterNameToUse = InParams.NameOverride.IsEmpty() ? CharacterName : InParams.NameOverride;
+		if (!Collection->GetMutablePipeline()->GetMutableEditorPipeline()->BeginCharacterEditorAssemble(Collection, CharacterNameToUse))
 		{
 			const FText SuccessMessageText = FText::GetEmpty();
-			const FText FailureMessageText = LOCTEXT("PreBuildCollectionFailed", "Pre Build Collection failed");
+			const FText FailureMessageText = LOCTEXT("BeginCharacterEditorAssembleFailed", "Failed to initialize MetaHuman Character assembly");
 			ReportMessageLogErrors(false, SuccessMessageText, FailureMessageText);
 			return;
 		}
@@ -1361,6 +1348,8 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 				ULevelSequenceEditorBlueprintLibrary::OpenLevelSequence(LevelSequence);
 				ULevelSequenceEditorBlueprintLibrary::SetGlobalPosition(GlobalPosition);
 			}
+
+			Collection->GetMutablePipeline()->GetMutableEditorPipeline()->EndCharacterEditorAssemble(Collection);
 		};
 		
 		// For legacy export, newly created objects (Instance, Collection and Blueprint) and it's packages are marked as
@@ -1390,133 +1379,192 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 
 		// Make sure that BP doesn't get GC'ed
 		TGCObjectScopeGuard<UBlueprint> GCGuard_Blueprint(GeneratedBlueprint);
+		
+		// Build collection
+		{
+			TOptional<EMetaHumanBuildStatus> BuildStatus;
 
-		bool bWasSuccessful = false;
-		Collection->UnpackAssets(FOnMetaHumanCharacterAssetsUnpacked::CreateLambda(
-			[&bWasSuccessful, Instance, Collection, GeneratedBlueprint, InMetaHumanCharacter, InParams](EMetaHumanCharacterAssetsUnpackResult Result)
+			Collection->Build(
+				FInstancedStruct(),
+				EMetaHumanCharacterPaletteBuildQuality::Production,
+				GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
+				UMetaHumanCollection::FOnBuildComplete::CreateLambda([&BuildStatus](EMetaHumanBuildStatus Result) { BuildStatus = Result; }),
+				Instance->ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior::PinnedToEmpty));
+
+			// For now, we assume Build completes synchronously
+			check(BuildStatus.IsSet());
+
+			if (BuildStatus.GetValue() == EMetaHumanBuildStatus::Failed)
 			{
-				bWasSuccessful = Result == EMetaHumanCharacterAssetsUnpackResult::Succeeded;
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Collection build failed");
 
-				Instance->OnInstanceUpdatedNative.AddLambda([Instance, Collection, bWasSuccessful, GeneratedBlueprint, InMetaHumanCharacter, InParams]()
+				const FText FailureMessageText = LOCTEXT("CharacterAssemblyFailed", "MetaHuman Character assembly failed");
+				ReportMessageLogErrors(false, FText::GetEmpty(), FailureMessageText);
+
+				return;
+			}
+		}
+
+		// Unpack collection assets
+		{
+			TOptional<EMetaHumanCharacterAssetsUnpackResult> UnpackResult;
+
+			Collection->UnpackAssets(FOnMetaHumanCharacterAssetsUnpacked::CreateLambda(
+				[&UnpackResult](EMetaHumanCharacterAssetsUnpackResult Result) { UnpackResult = Result; }));
+
+			// For now, we assume unpack completes synchronously
+			check(UnpackResult.IsSet());
+
+			if (UnpackResult.GetValue() == EMetaHumanCharacterAssetsUnpackResult::Failed)
+			{
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Collection unpack failed");
+
+				const FText FailureMessageText = LOCTEXT("CharacterAssemblyFailed", "MetaHuman Character assembly failed");
+				ReportMessageLogErrors(false, FText::GetEmpty(), FailureMessageText);
+
+				return;
+			}
+		}
+
+		// Assemble instance
+		{
+			TOptional<EMetaHumanCharacterAssemblyResult> AssemblyResult;
+
+			Instance->Assemble(
+				EMetaHumanCharacterPaletteBuildQuality::Production,
+				FMetaHumanCharacterAssembledNative::CreateLambda(
+					[&AssemblyResult](EMetaHumanCharacterAssemblyResult Result) { AssemblyResult = Result; }));
+
+			// For now, we assume assembly completes synchronously
+			check(AssemblyResult.IsSet());
+
+			if (AssemblyResult.GetValue() == EMetaHumanCharacterAssemblyResult::Failed)
+			{
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Instance assembly failed");
+
+				const FText FailureMessageText = LOCTEXT("CharacterAssemblyFailed", "MetaHuman Character assembly failed");
+				ReportMessageLogErrors(false, FText::GetEmpty(), FailureMessageText);
+
+				return;
+			}
+		}
+
+		// Unpack instance
+		if (!Instance->TryUnpack(Collection->GetUnpackFolder()))
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Instance unpack failed");
+
+			const FText FailureMessageText = LOCTEXT("CharacterAssemblyFailed", "MetaHuman Character assembly failed");
+			ReportMessageLogErrors(false, FText::GetEmpty(), FailureMessageText);
+
+			return;
+		}
+
+		// Copy dependencies and fix up the actor blueprint
+		{
+			// Protect the objects in these TSets from being deleted in case a GC is triggered while copying
+			FGCScopeGuard GCGuard;
+
+			// Copy dependencies from the plugin assets
+			// Note that we do this *before* updating the BP components since resolving references trigger multiple post edit events
+			// This is particularly problematic for Groom Components who rebuild on every event and may result in crashes from race conditions
+			if (!InParams.CommonFolderPath.IsEmpty())
+			{
+				// Gather the root objects of the assembled output
+				TArray<UObject*> RootObjects;
+				const FInstancedStruct& AssemblyOutput = Instance->GetAssemblyOutput();
+				CollectUObjectReferencesFromStruct(AssemblyOutput.GetScriptStruct(), AssemblyOutput.GetMemory(), RootObjects);
+				RootObjects.Add(GeneratedBlueprint);
+
+				// Gather additional root objects required by the registered extenders. 
+				if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCharacterBuildExtender::FeatureName))
+				{
+					TArray<IMetaHumanCharacterBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCharacterBuildExtender>(IMetaHumanCharacterBuildExtender::FeatureName);
+					for (IMetaHumanCharacterBuildExtender* Extender : Extenders)
 					{
-						if (!Instance)
-						{
-							return;
-						}
+						Extender->SetCommonPath(InParams.CommonFolderPath);
+						RootObjects.Append(Extender->GetRootObjects(InParams));
+					}
+				}
 
-						Instance->TryUnpack(Collection->GetUnpackFolder());
+				TSet<UObject*> AllAssetDependencies;
+				CollectDependencies(RootObjects, {}, AllAssetDependencies);
 
-						// Update the BP if everything was unpacked successfully
-						// NOTE: keep this block in the lambda as the UEFN pipeline requires UpdateActorBlueprint() to be called 
-						// in the scope of UnpackAssets() to have a valid reference to the mounted UEFN plugin
-						if (bWasSuccessful)
-						{
-							// Protect the objects in these TSets from being deleted in case a GC is triggered while copying
-							FGCScopeGuard GCGuard;
+				TSet<UObject*> PluginDependencies;
+				TSet<UObject*> UnpackedDependencies;
 
-							// Copy dependencies from the plugin assets
-							// Note that we do this *before* updating the BP components since resolving references trigger multiple post edit events
-							// This is particularly problematic for Groom Components who rebuild on every event and may result in crashes from race conditions
-							if (Instance != nullptr && !InParams.CommonFolderPath.IsEmpty())
-							{
-								// Gather the root objects of the assembled output
-								TArray<UObject*> RootObjects;
-								const FInstancedStruct& AssemblyOutput = Instance->GetAssemblyOutput();
-								CollectUObjectReferencesFromStruct(AssemblyOutput.GetScriptStruct(), AssemblyOutput.GetMemory(), RootObjects);
-								RootObjects.Add(GeneratedBlueprint);
+				// Collect package root paths to copy assets from.
+				TSet<FName> PackageRootsToCopyFrom = { UE_PLUGIN_NAME };
+				if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCharacterBuildExtender::FeatureName))
+				{
+					TArray<IMetaHumanCharacterBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCharacterBuildExtender>(IMetaHumanCharacterBuildExtender::FeatureName);
+					for (IMetaHumanCharacterBuildExtender* Extender : Extenders)
+					{
+						PackageRootsToCopyFrom.Append(Extender->GetPackageRootsToCopyFrom());
+					}
+				}
 
-								// Gather additional root objects required by the registered extenders. 
-								if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCharacterBuildExtender::FeatureName))
-								{
-									TArray<IMetaHumanCharacterBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCharacterBuildExtender>(IMetaHumanCharacterBuildExtender::FeatureName);
-									for (IMetaHumanCharacterBuildExtender* Extender : Extenders)
-									{
-										Extender->SetCommonPath(InParams.CommonFolderPath);
-										RootObjects.Append(Extender->GetRootObjects(InParams));
-									}
-								}
-
-								TSet<UObject*> AllAssetDependencies;
-								CollectDependencies(RootObjects, {}, AllAssetDependencies);
-
-								TSet<UObject*> PluginDependencies;
-								TSet<UObject*> UnpackedDependencies;
-
-								// Collect package root paths to copy assets from.
-								TSet<FName> PackageRootsToCopyFrom = { UE_PLUGIN_NAME };
-								if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCharacterBuildExtender::FeatureName))
-								{
-									TArray<IMetaHumanCharacterBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCharacterBuildExtender>(IMetaHumanCharacterBuildExtender::FeatureName);
-									for (IMetaHumanCharacterBuildExtender* Extender : Extenders)
-									{
-										PackageRootsToCopyFrom.Append(Extender->GetPackageRootsToCopyFrom());
-									}
-								}
-
-								// Select the packages of the objects that are in the plugin content
-								Algo::CopyIf(AllAssetDependencies, PluginDependencies,
-									[&PackageRootsToCopyFrom](const UObject* Obj) -> bool
-									{
-										const FName PackageRoot = FPackageName::GetPackageMountPoint(Obj->GetPackage()->GetName());
-										return PackageRootsToCopyFrom.Contains(PackageRoot);
-									});
-
-								// Select the packages of the objects that are in the plugin content
-								// The following is based on the assumption that unpacked assets were create in the project and do not reference any non-assembled assets
-								const FString UnpackFolder = Collection->GetUnpackFolder();
-								Algo::CopyIf(AllAssetDependencies, UnpackedDependencies,
-									[UnpackFolder](const UObject* Obj) -> bool
-									{
-										const FString PackageName = Obj->GetPackage()->GetName();
-										return PackageName.StartsWith(UnpackFolder);
-									});
-
-								// Add the root objects to get the full array of everything unpacked by the assembly
-								UnpackedDependencies.Append(RootObjects);
-
-								TMap<UObject*, UObject*> DuplicatedDependencies;
-								DuplicateDepedenciesToNewRoot(PluginDependencies, InParams.CommonFolderPath, UnpackedDependencies, DuplicatedDependencies,
-									[](const UObject* Obj) -> bool
-									{
-										return true;
-									});
-							}
-
-							Collection->GetEditorPipeline()->UpdateActorBlueprint(Instance, GeneratedBlueprint);
-
-							// Figure out the quality level being exported to add the MHExportQuality metadata tag in the blueprint
-							// TODO: This information should come from the assembly tool but the FMetaHumanCharacterEditorBuildParameters is public and its layout can't be changed
-							EMetaHumanQualityLevel QualityLevel = EMetaHumanQualityLevel::Cinematic;
-							const UMetaHumanCharacterPaletteProjectSettings* BuildSettings = GetDefault<UMetaHumanCharacterPaletteProjectSettings>();
-							for (const TPair<EMetaHumanQualityLevel, TSoftClassPtr<UMetaHumanCollectionPipeline>>& LegacyPipelinePair : BuildSettings->DefaultCharacterLegacyPipelines)
-							{
-								const TSoftClassPtr<UMetaHumanCollectionPipeline> LegacyPipeline = LegacyPipelinePair.Value;
-								if (InParams.PipelineOverride->GetClass() == LegacyPipeline.Get())
-								{
-									QualityLevel = LegacyPipelinePair.Key;
-									break;
-								}
-							}
-
-							const FString QualityLevelStr = StaticEnum<EMetaHumanQualityLevel>()->GetAuthoredNameStringByValue((int64) QualityLevel);
-							TNotNull<UPackage*> BlueprintPackage = GeneratedBlueprint->GetPackage();
-							FMetaData& BlueprintMetadata = BlueprintPackage->GetMetaData();
-							BlueprintMetadata.SetValue(GeneratedBlueprint, TEXT("MHExportQuality"), *QualityLevelStr);
-
-							// Recompile the BP since some of its references were updated to point to the common assets
-							const FBPCompileRequest Request(GeneratedBlueprint, EBlueprintCompileOptions::SkipGarbageCollection, nullptr);
-							FBlueprintCompilationManager::CompileSynchronously(Request);
-							GeneratedBlueprint->PreEditChange(nullptr);
-							GeneratedBlueprint->PostEditChange();
-
-							UE::MetaHuman::Analytics::RecordBuildPipelineCharacterEvent(InMetaHumanCharacter, InParams.PipelineOverride->GetClass());
-						}
+				// Select the packages of the objects that are in the plugin content
+				Algo::CopyIf(AllAssetDependencies, PluginDependencies,
+					[&PackageRootsToCopyFrom](const UObject* Obj) -> bool
+					{
+						const FName PackageRoot = FPackageName::GetPackageMountPoint(Obj->GetPackage()->GetName());
+						return PackageRootsToCopyFrom.Contains(PackageRoot);
 					});
-			}));
+
+				// Select the packages of the objects that are in the plugin content
+				// The following is based on the assumption that unpacked assets were create in the project and do not reference any non-assembled assets
+				const FString UnpackFolder = Collection->GetUnpackFolder();
+				Algo::CopyIf(AllAssetDependencies, UnpackedDependencies,
+					[UnpackFolder](const UObject* Obj) -> bool
+					{
+						const FString PackageName = Obj->GetPackage()->GetName();
+						return PackageName.StartsWith(UnpackFolder);
+					});
+
+				// Add the root objects to get the full array of everything unpacked by the assembly
+				UnpackedDependencies.Append(RootObjects);
+
+				TMap<UObject*, UObject*> DuplicatedDependencies;
+				DuplicateDepedenciesToNewRoot(PluginDependencies, InParams.CommonFolderPath, UnpackedDependencies, DuplicatedDependencies,
+					[](const UObject* Obj) -> bool
+					{
+						return true;
+					});
+			}
+
+			Collection->GetEditorPipeline()->UpdateActorBlueprint(Instance, GeneratedBlueprint);
+
+			// Figure out the quality level being exported to add the MHExportQuality metadata tag in the blueprint
+			// TODO: This information should come from the assembly tool but the FMetaHumanCharacterEditorBuildParameters is public and its layout can't be changed
+			EMetaHumanQualityLevel QualityLevel = EMetaHumanQualityLevel::Cinematic;
+			const UMetaHumanCharacterPaletteProjectSettings* BuildSettings = GetDefault<UMetaHumanCharacterPaletteProjectSettings>();
+			for (const TPair<EMetaHumanQualityLevel, TSoftClassPtr<UMetaHumanCollectionPipeline>>& LegacyPipelinePair : BuildSettings->DefaultCharacterLegacyPipelines)
+			{
+				const TSoftClassPtr<UMetaHumanCollectionPipeline> LegacyPipeline = LegacyPipelinePair.Value;
+				if (Collection->GetPipeline()->GetClass() == LegacyPipeline.Get())
+				{
+					QualityLevel = LegacyPipelinePair.Key;
+					break;
+				}
+			}
+
+			const FString QualityLevelStr = StaticEnum<EMetaHumanQualityLevel>()->GetAuthoredNameStringByValue((int64) QualityLevel);
+			TNotNull<UPackage*> BlueprintPackage = GeneratedBlueprint->GetPackage();
+			FMetaData& BlueprintMetadata = BlueprintPackage->GetMetaData();
+			BlueprintMetadata.SetValue(GeneratedBlueprint, TEXT("MHExportQuality"), *QualityLevelStr);
+
+			// Recompile the BP since some of its references were updated to point to the common assets
+			const FBPCompileRequest Request(GeneratedBlueprint, EBlueprintCompileOptions::SkipGarbageCollection, nullptr);
+			FBlueprintCompilationManager::CompileSynchronously(Request);
+			GeneratedBlueprint->PreEditChange(nullptr);
+			GeneratedBlueprint->PostEditChange();
+
+			UE::MetaHuman::Analytics::RecordBuildPipelineCharacterEvent(InMetaHumanCharacter, Collection->GetPipeline()->GetClass());
+		}
 
 		const FText SuccessMessageText = LOCTEXT("CharacterAssemblySucceeded", "MetaHuman Character assembly succeeded");
-		const FText FailureMessageText = LOCTEXT("CharacterAssemblyFailed", "MetaHuman Character assembly failed");
-		ReportMessageLogErrors(bWasSuccessful, SuccessMessageText, FailureMessageText);
+		ReportMessageLogErrors(true, SuccessMessageText, FText::GetEmpty());
 	}
 	else
 	{

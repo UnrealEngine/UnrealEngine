@@ -55,20 +55,3 @@ TSubclassOf<AActor> UMetaHumanCharacterTestEditorPipeline::GetEditorActorClass()
 	unimplemented();
 	return nullptr;
 }
-
-bool UMetaHumanCharacterTestEditorPipeline::ShouldGenerateCollectionAndInstanceAssets() const
-{
-	return true;
-}
-
-UBlueprint* UMetaHumanCharacterTestEditorPipeline::WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const
-{
-	unimplemented();
-	return nullptr;
-}
-
-bool UMetaHumanCharacterTestEditorPipeline::UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const
-{
-	unimplemented();
-	return false;
-}

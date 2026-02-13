@@ -142,31 +142,28 @@ const FInstancedStruct& UMetaHumanCharacterInstance::GetAssemblyOutput() const
 void UMetaHumanCharacterInstance::ClearAssemblyOutput()
 {
 	AssemblyOutput.Reset();
+#if WITH_EDITORONLY_DATA
+	AssemblyAssetMetadata.Reset();
+#endif
 }
 
 void UMetaHumanCharacterInstance::SetMetaHumanCollection(UMetaHumanCollection* InCharacterPalette)
 {
-	if (Collection
-		&& OnPaletteBuiltHandle.IsValid())
+	if (Collection == InCharacterPalette)
 	{
-		Collection->OnPaletteBuilt.Remove(OnPaletteBuiltHandle);
-		OnPaletteBuiltHandle.Reset();
-	}
-
-	Collection = InCharacterPalette;
-
-	// Ensure we don't keep stale assembly output from a different character.
-	//
-	// This allows code to safely assume that any Instance belonging to a Character Palette contains
-	// assembly output compatible with that Character Palette.
-	AssemblyOutput.Reset();
-
-	if (!Collection)
-	{
+		// No-op
 		return;
 	}
 
-	OnPaletteBuiltHandle = Collection->OnPaletteBuilt.AddUObject(this, &UMetaHumanCharacterInstance::OnPaletteBuilt);
+	// Ensure we don't keep stale assembly output from a different Collection.
+	//
+	// This allows code to safely assume that any Instance belonging to a Collection contains
+	// assembly output compatible with that Collection.
+	ClearAssemblyOutput();
+	AssemblyInstanceParameters.Reset();
+	AssemblyInstanceParameterContext.Reset();
+
+	Collection = InCharacterPalette;
 }
 
 void UMetaHumanCharacterInstance::SetSingleSlotSelection(FName SlotName, const FMetaHumanPaletteItemKey& ItemKey)
@@ -530,28 +527,4 @@ void UMetaHumanCharacterInstance::RegisterOnInstanceUpdated(const FMetaHumanChar
 void UMetaHumanCharacterInstance::UnregisterOnInstanceUpdated(UObject* Object)
 {
 	OnInstanceUpdated.RemoveAll(Object);
-}
-
-void UMetaHumanCharacterInstance::BeginDestroy()
-{
-	Super::BeginDestroy();
-
-	if (OnPaletteBuiltHandle.IsValid())
-	{
-		// If the handle is valid, Collection shouldn't be null, but this can happen if the
-		// asset referenced by Collection is forcibly deleted in the editor.
-		if (Collection)
-		{
-			Collection->OnPaletteBuilt.Remove(OnPaletteBuiltHandle);
-		}
-		OnPaletteBuiltHandle.Reset();
-	}
-}
-
-void UMetaHumanCharacterInstance::OnPaletteBuilt(EMetaHumanCharacterPaletteBuildQuality Quality)
-{
-	check(Collection);
-	check(OnPaletteBuiltHandle.IsValid());
-
-	Assemble(Quality);
 }

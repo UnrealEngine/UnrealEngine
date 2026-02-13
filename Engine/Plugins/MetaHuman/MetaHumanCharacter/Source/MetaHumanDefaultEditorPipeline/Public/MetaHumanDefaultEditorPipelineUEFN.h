@@ -15,16 +15,13 @@ public:
 
 	UMetaHumanDefaultEditorPipelineUEFN();
 
-	//~Begin UMetaHumanDefaultEditorPipelineLegacy interface
-	virtual bool PreBuildCollection(TNotNull<class UMetaHumanCollection*> InCollection, const FString& InCharacterName) override;
-	virtual void UnpackCollectionAssets(
-		TNotNull<UMetaHumanCollection*> InCharacterPalette, 
-		FMetaHumanCollectionBuiltData& InCollectionBuiltData, 
-		const FOnUnpackComplete& InOnComplete) const override;
+	//~Begin UMetaHumanCollectionEditorPipeline interface
+	virtual bool BeginCharacterEditorAssemble(TNotNull<class UMetaHumanCollection*> InCollection, const FString& InCharacterName) override;
+	virtual void EndCharacterEditorAssemble(TNotNull<class UMetaHumanCollection*> InCollection) override;
 
 	virtual UBlueprint* WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const override;
 	virtual bool UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const override;
-	//~End UMetaHumanDefaultEditorPipelineLegacy interface
+	//~End UMetaHumanCollectionEditorPipeline interface
 
 public:
 
@@ -63,7 +60,7 @@ private:
 
 	void OnCommonDependenciesUnpacked(const TMap<UObject*, UObject*>& InDuplicatedDependencies) const;
 
-	mutable TSharedPtr<class IPlugin> UEFNPlugin;
+	TSharedPtr<class IPlugin> UEFNPlugin;
 
-	mutable FString MountingPoint;
+	FString MountingPoint;
 };

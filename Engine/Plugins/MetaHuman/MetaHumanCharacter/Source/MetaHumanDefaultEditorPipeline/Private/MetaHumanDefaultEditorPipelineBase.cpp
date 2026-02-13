@@ -1851,32 +1851,7 @@ void UMetaHumanDefaultEditorPipelineBase::UnpackCollectionAssets(
 	FMetaHumanCollectionBuiltData& CollectionBuiltData,
 	const FOnUnpackComplete& OnComplete) const
 {
-	// TODO: UnpackCollectionAssets should use the existing built data instead of doing its own build
-
-	Collection->Build(
-		FInstancedStruct(),
-		EMetaHumanCharacterPaletteBuildQuality::Production,
-		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-		UMetaHumanCollection::FOnBuildComplete::CreateUObject(
-			this,
-			&UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked,
-			TWeakObjectPtr<UMetaHumanCollection>(Collection),
-			TNotNull<FMetaHumanCollectionBuiltData*>(&CollectionBuiltData),
-			OnComplete),
-		Collection->GetDefaultInstance()->ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior::PinnedToEmpty));
-}
-
-void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
-	EMetaHumanBuildStatus Result,
-	TWeakObjectPtr<UMetaHumanCollection> WeakCollection,
-	TNotNull<FMetaHumanCollectionBuiltData*> CollectionBuiltData,
-	FOnUnpackComplete OnComplete) const
-{
-	TStrongObjectPtr<UMetaHumanCollection> StrongCollection = WeakCollection.Pin();
-	UMetaHumanCollection* Collection = StrongCollection.Get();
-
-	if (!Collection
-		|| Result == EMetaHumanBuildStatus::Failed)
+	if (!CollectionBuiltData.IsValid())
 	{
 		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
 		return;
@@ -1888,7 +1863,7 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 	// assets to the same path.
 	TSet<FString> UnpackedAssetPaths;
 
-	for (TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData>& Item : CollectionBuiltData->PaletteBuiltData.ItemBuiltData)
+	for (TPair<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData>& Item : CollectionBuiltData.PaletteBuiltData.ItemBuiltData)
 	{
 		// Only process items directly owned by the collection, i.e. not sub-items
 		if (!Item.Key.IsDirectChildPathOf(FMetaHumanPaletteItemPath::Collection))
@@ -2009,7 +1984,7 @@ void UMetaHumanDefaultEditorPipelineBase::OnCharacterPaletteAssetsUnpacked(
 					ResolvedItem.WardrobeItem,
 					Item.Key,
 					// TODO: Filter this to just the built data belonging to this item and its sub-items
-					CollectionBuiltData->PaletteBuiltData.ItemBuiltData,
+					CollectionBuiltData.PaletteBuiltData.ItemBuiltData,
 					UnpackFolder,
 					FTryUnpackObjectDelegate::CreateWeakLambda(this, 
 						[this, Collection, &UnpackedAssetPaths](TNotNull<UObject*> Object, FString& InOutAssetPath)

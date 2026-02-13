@@ -39,14 +39,6 @@ public:
 
 	TSubclassOf<AActor> GetEditorActorClass() const override;
 
-	bool ShouldGenerateCollectionAndInstanceAssets() const override;
-
-	UBlueprint* WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const override;
-
-	bool UpdateActorBlueprint(
-		const UMetaHumanCharacterInstance* InCharacterInstance,
-		UBlueprint* InBlueprint) const override;
-
 	TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 
 private:

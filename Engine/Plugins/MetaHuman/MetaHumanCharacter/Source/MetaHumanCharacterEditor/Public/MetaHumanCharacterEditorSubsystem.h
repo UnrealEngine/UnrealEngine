@@ -1425,7 +1425,7 @@ public:
 	/**
 	 * Initializes metahuman character using selected preset character.
 	 */
-	void InitializeFromPreset(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UMetaHumanCharacter*> InPresetCharacter);
+	void InitializeFromPreset(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<const UMetaHumanCharacter*> InPresetCharacter);
 
 private:
 	/**

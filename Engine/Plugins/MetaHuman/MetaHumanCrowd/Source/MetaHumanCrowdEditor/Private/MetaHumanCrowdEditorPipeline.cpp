@@ -300,23 +300,6 @@ TSubclassOf<AActor> UMetaHumanCrowdEditorPipeline::GetEditorActorClass() const
 	return AMetaHumanCharacterEditorActor::StaticClass();
 }
 
-bool UMetaHumanCrowdEditorPipeline::ShouldGenerateCollectionAndInstanceAssets() const
-{
-	return false;
-}
-
-UBlueprint* UMetaHumanCrowdEditorPipeline::WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const
-{
-	return nullptr;
-}
-
-bool UMetaHumanCrowdEditorPipeline::UpdateActorBlueprint(
-	const UMetaHumanCharacterInstance* InCharacterInstance,
-	UBlueprint* InBlueprint) const
-{
-	return false;
-}
-
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanCrowdEditorPipeline::GetSpecification() const
 {
 	return Specification;

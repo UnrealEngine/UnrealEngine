@@ -6,9 +6,13 @@
 
 #if WITH_EDITOR
 
-bool UMetaHumanCollectionEditorPipeline::PreBuildCollection(TNotNull<UMetaHumanCollection*> InCollection, const FString& InCharacterName)
+bool UMetaHumanCollectionEditorPipeline::BeginCharacterEditorAssemble(TNotNull<UMetaHumanCollection*> InCollection, const FString& InCharacterName)
 {
 	return true;
+}
+
+void UMetaHumanCollectionEditorPipeline::EndCharacterEditorAssemble(TNotNull<UMetaHumanCollection*> InCollection)
+{
 }
 
 TNotNull<const UMetaHumanCollectionPipeline*> UMetaHumanCollectionEditorPipeline::GetRuntimePipeline() const
@@ -30,6 +34,16 @@ UBlueprint* UMetaHumanCollectionEditorPipeline::WriteActorBlueprint(const FStrin
 	FWriteBlueprintSettings Settings;
 	Settings.BlueprintPath = InBlueprintPath;
 	return WriteActorBlueprint(Settings);
+}
+
+UBlueprint* UMetaHumanCollectionEditorPipeline::WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const
+{
+	return nullptr;
+}
+
+bool UMetaHumanCollectionEditorPipeline::UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const
+{
+	return false;
 }
 
 #endif // WITH_EDITOR

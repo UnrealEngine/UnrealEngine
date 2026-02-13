@@ -565,7 +565,6 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 		return nullptr;
 	}
 
-	/*TSharedRef<FMetaHumanCharacterEditorData> CharacterData =*/ 
 	return MakeShared<FMetaHumanCharacterEditorData>(
 		FaceMesh, BodyMesh, 
 		FaceDnaToSkelMeshMap, BodyDnaToSkelMeshMap, 
@@ -701,12 +700,43 @@ void UMetaHumanCharacterEditorSubsystem::RunCharacterEditorPipelineForPreview(UM
 		}
 	}
 
-	InCharacter->GetMutableInternalCollection()->Build(
-		BuildInput,
-		EMetaHumanCharacterPaletteBuildQuality::Preview,
-		GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-		UMetaHumanCollection::FOnBuildComplete(),
-		InCharacter->GetInternalCollection()->GetDefaultInstance()->ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior::PinnedToEmpty));
+	{
+		TOptional<EMetaHumanBuildStatus> BuildStatus;
+
+		InCharacter->GetMutableInternalCollection()->Build(
+			BuildInput,
+			EMetaHumanCharacterPaletteBuildQuality::Preview,
+			GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
+			UMetaHumanCollection::FOnBuildComplete::CreateLambda([&BuildStatus](EMetaHumanBuildStatus Result) { BuildStatus = Result; }),
+			InCharacter->GetInternalCollection()->GetDefaultInstance()->ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior::PinnedToEmpty));
+
+		// For now, we assume Build completes synchronously
+		check(BuildStatus.IsSet());
+
+		if (BuildStatus.GetValue() == EMetaHumanBuildStatus::Failed)
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Preview Collection build failed");
+			return;
+		}
+	}
+
+	{
+		TOptional<EMetaHumanCharacterAssemblyResult> AssemblyResult;
+
+		InCharacter->GetMutableInternalCollection()->GetMutableDefaultInstance()->Assemble(
+			EMetaHumanCharacterPaletteBuildQuality::Preview,
+			FMetaHumanCharacterAssembledNative::CreateLambda(
+				[&AssemblyResult](EMetaHumanCharacterAssemblyResult Result) { AssemblyResult = Result; }));
+
+		// For now, we assume assembly completes synchronously
+		check(AssemblyResult.IsSet());
+
+		if (AssemblyResult.GetValue() == EMetaHumanCharacterAssemblyResult::Failed)
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Preview Instance assembly failed");
+			return;
+		}
+	}
 }
 
 const TSharedRef<FMetaHumanCharacterEditorData>* UMetaHumanCharacterEditorSubsystem::GetMetaHumanCharacterEditorData(TNotNull<const UMetaHumanCharacter*> InCharacter) const
@@ -6285,7 +6315,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(UMetaHum
 	}
 }
 
-void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UMetaHumanCharacter*> InPresetCharacter)
+void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<const UMetaHumanCharacter*> InPresetCharacter)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
 
@@ -6434,7 +6464,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Could not remove slot selection %s from the character mutable instance."), *ExistingSelection.Selection.SlotName.ToString());
 		}
 	}
-	TNotNull<UMetaHumanCollection*> SourceCollection = InPresetCharacter->GetMutableInternalCollection();
+	TNotNull<const UMetaHumanCollection*> SourceCollection = InPresetCharacter->GetInternalCollection();
 	const TArray<FMetaHumanCharacterPaletteItem>& PresetItems = SourceCollection->GetItems();
 	InitFromPresetTask.EnterProgressFrame();
 	// Copy all used collection items.
@@ -6450,7 +6480,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 
 		FMetaHumanPaletteItemKey PaletteItemKey = PresetItem.GetItemKey();
 		const FMetaHumanPipelineSlotSelection SlotSelectionItem(PresetItem.SlotName, PaletteItemKey);
-		if (SourceCollection->GetMutableDefaultInstance()->ContainsSlotSelection(SlotSelectionItem))
+		if (SourceCollection->GetDefaultInstance()->ContainsSlotSelection(SlotSelectionItem))
 		{
 			FMetaHumanCharacterPaletteItem CopyItem;
 			CopyItem.DisplayName = PresetItem.DisplayName;
@@ -6474,7 +6504,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	}
 
 	// Copy over all selections from Source instance.
-	TNotNull<const UMetaHumanCharacterInstance*> SourceInstance = SourceCollection->GetMutableDefaultInstance();
+	TNotNull<const UMetaHumanCharacterInstance*> SourceInstance = SourceCollection->GetDefaultInstance();
 	for (const FMetaHumanPipelineSlotSelectionData& SourceSelectionData : SourceInstance->GetSlotSelectionData())
 	{
 		if (SourceSelectionData.Selection.SlotName != UE::MetaHuman::CharacterPipelineSlots::Character)

@@ -544,12 +544,6 @@ public:
 	FMetaHumanBodyProperties BodyProperties;
 
 private:
-	void OnCharacterPaletteAssetsUnpacked(
-		EMetaHumanBuildStatus Result,
-		TWeakObjectPtr<class UMetaHumanCollection> Palette,
-		TNotNull<FMetaHumanCollectionBuiltData*> CollectionBuiltData,
-		FOnUnpackComplete OnComplete) const;
-
 	bool TryUnpackObject(UObject* Object, UObject* UnpackingAsset, FString& InOutAssetPath, TSet<FString>& OutUnpackedAssetPaths) const;
 	bool TryMoveObjectToAssetPackage(UObject* Object, FStringView NewAssetPath) const;
 

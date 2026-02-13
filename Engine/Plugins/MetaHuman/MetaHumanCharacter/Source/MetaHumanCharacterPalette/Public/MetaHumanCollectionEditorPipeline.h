@@ -11,6 +11,8 @@ struct FInstancedPropertyBag;
 struct FMetaHumanCollectionBuiltData;
 class UMetaHumanCollectionPipeline;
 
+#define UE_API METAHUMANCHARACTERPALETTE_API
+
 /** 
  * The Build Input struct that will be set by the Character editor for builds initiated from there.
  * 
@@ -42,11 +44,6 @@ class UMetaHumanCollectionEditorPipeline : public UMetaHumanCharacterEditorPipel
 public:
 #if WITH_EDITOR
 	DECLARE_DELEGATE_TwoParams(FOnBuildComplete, EMetaHumanBuildStatus /* Status */, TSharedPtr<FMetaHumanCollectionBuiltData> /* BuiltData */);
-
-	/**
-	 * Called before BuildCollection
-	 */
-	METAHUMANCHARACTERPALETTE_API virtual bool PreBuildCollection(TNotNull<UMetaHumanCollection*> InCollection, const FString& InCharacterName);
 
 	/**
 	 * Build the Collection
@@ -90,10 +87,12 @@ public:
 	/**
 	 * IMPORTANT: Don't call this directly. Call UnpackAssets on the Collection.
 	 * 
-	 * Builds the Collection if necessary and then moves any internal assets such as meshes and 
-	 * textures out to their own packages, so that they are visible in the Content Browser.
+	 * Moves any internal assets from the Collection's built data, such as meshes and textures, out 
+	 * to their own packages, so that they are visible in the Content Browser.
 	 * 
 	 * These assets will still be referenced from the Collection's built data.
+	 * 
+	 * Requires the Collection to be built first.
 	 */
 	virtual void UnpackCollectionAssets(
 		TNotNull<UMetaHumanCollection*> Collection,
@@ -114,10 +113,10 @@ public:
 		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::TryUnpackInstanceAssets,return false;);
 
 	/** Returns the runtime pipeline instance corresponding to this editor pipeline instance. */
-	METAHUMANCHARACTERPALETTE_API virtual TNotNull<const UMetaHumanCollectionPipeline*> GetRuntimePipeline() const;
+	UE_API virtual TNotNull<const UMetaHumanCollectionPipeline*> GetRuntimePipeline() const;
 
 	/** Calls GetRuntimePipeline. No need for subclasses to implement this. */
-	METAHUMANCHARACTERPALETTE_API virtual TNotNull<const UMetaHumanCharacterPipeline*> GetRuntimeCharacterPipeline() const override;
+	UE_API virtual TNotNull<const UMetaHumanCharacterPipeline*> GetRuntimeCharacterPipeline() const override;
 
 	/**
 	 * Returns an actor class that supports Character Instances targeting this pipeline.
@@ -133,10 +132,22 @@ public:
 		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::GetEditorActorClass, return nullptr;);
 
 	/**
-	 * Returns whether the pipeline should generate Palette and Instance assets.
+	 * NOTE
+	 * 
+	 * The following functions are only used by the MetaHuman Character editor when it writes assets to disk.
+	 * 
+	 * In a future release, they may be moved to a different class.
 	 */
-	virtual bool ShouldGenerateCollectionAndInstanceAssets() const
-		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::ShouldGenerateCollectionAndInstanceAssets, return true;);
+
+	/**
+	 * These functions are called before and after the Character editor assembly process.
+	 * 
+	 * The passed-in Collection is a copy of the Character's internal Collection, and this pipeline
+	 * instance is also a copy, so these functions may modify the Collection and pipeline without 
+	 * affecting the associated Character.
+	 */
+	UE_API virtual bool BeginCharacterEditorAssemble(TNotNull<UMetaHumanCollection*> InCollection, const FString& InCharacterName);
+	UE_API virtual void EndCharacterEditorAssemble(TNotNull<UMetaHumanCollection*> InCollection);
 
 	/**
 	 * Generates a blueprint actor asset on the given path and quality level.
@@ -145,7 +156,7 @@ public:
 	 * implementation dependent.
 	 */
 	UE_DEPRECATED(5.7, "Use WriteActorBlueprint(const FWriteBlueprintSettings&) instead.")
-	METAHUMANCHARACTERPALETTE_API virtual UBlueprint* WriteActorBlueprint(const FString & InBlueprintPath) const;
+	UE_API virtual UBlueprint* WriteActorBlueprint(const FString & InBlueprintPath) const;
 
 	struct FWriteBlueprintSettings
 	{
@@ -153,8 +164,7 @@ public:
 		EMetaHumanQualityLevel QualityLevel = EMetaHumanQualityLevel::Cinematic;
 		FName AnimationSystemName;
 	};
-	virtual UBlueprint* WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const
-		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::WriteActorBlueprint, return nullptr;);
+	UE_API virtual UBlueprint* WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const;
 	
 	/**
 	 * Updates the given blueprint asset with the given character instance.
@@ -162,9 +172,11 @@ public:
 	 * In the implementation, user can add components to the blueprint or reconfigure
 	 * it depending on the parameters (e.g. legacy, export quality etc.).
 	 */
-	virtual bool UpdateActorBlueprint(
+	UE_API virtual bool UpdateActorBlueprint(
 		const UMetaHumanCharacterInstance* InCharacterInstance,
-		UBlueprint* InBlueprint) const
-		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::UpdateActorBlueprint, return false;);
+		UBlueprint* InBlueprint) const;
 #endif // WITH_EDITOR
 };
+
+#undef UE_API
+

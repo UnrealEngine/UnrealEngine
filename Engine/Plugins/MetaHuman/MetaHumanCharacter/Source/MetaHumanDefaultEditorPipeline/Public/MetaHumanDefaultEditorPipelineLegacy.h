@@ -19,10 +19,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Character")
 	TSubclassOf<AActor> TemplateClass;
 
-	virtual bool ShouldGenerateCollectionAndInstanceAssets() const override
-	{
-		return false;
-	}
 	virtual UBlueprint* WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const override;
 	virtual bool UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const override;
 	

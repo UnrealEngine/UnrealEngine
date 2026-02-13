@@ -15,10 +15,6 @@ class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanDefaultEditorPipeline : publi
 	GENERATED_BODY()
 
 public:
-	virtual bool ShouldGenerateCollectionAndInstanceAssets() const override
-	{
-		return true;
-	}
 	virtual UBlueprint* WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const override;
 	virtual bool UpdateActorBlueprint(const UMetaHumanCharacterInstance* InCharacterInstance, UBlueprint* InBlueprint) const override;
 };

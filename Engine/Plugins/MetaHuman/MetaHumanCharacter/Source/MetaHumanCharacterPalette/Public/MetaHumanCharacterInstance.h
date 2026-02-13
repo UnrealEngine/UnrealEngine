@@ -215,22 +215,12 @@ public:
 	bool TryUnpack(const FString& TargetFolder);
 #endif // WITH_EDITOR
 
-	// Begin UObject interface
-	virtual void BeginDestroy() override;
-	// End UObject interface
-
 	// TODO: The OnInstanceUpdated interface is WIP and will change
 	UFUNCTION(BlueprintCallable, Category = CharacterInstance)
 	void RegisterOnInstanceUpdated(const FMetaHumanCharacterInstanceUpdated_Unicast& Delegate);
 
 	UFUNCTION(BlueprintCallable, Category = CharacterInstance)
 	void UnregisterOnInstanceUpdated(UObject* Object);
-
-	// If non-null, this overrides the runtime pipeline on the Collection
-	//
-	// Must be the same class as the Collection's runtime pipeline, or a subclass of it
-	UPROPERTY(EditAnywhere, Category = CharacterInstance)
-	TObjectPtr<UMetaHumanCollectionPipeline> OverridePipelineInstance;
 
 	/** This delegate is mutable so that code that has a const pointer can't change the parameters, but can register for updates */
 	mutable FMetaHumanCharacterInstanceUpdatedNative OnInstanceUpdatedNative;
@@ -282,10 +272,6 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCollection> Collection;
 
-	void OnPaletteBuilt(EMetaHumanCharacterPaletteBuildQuality Quality);
-
 	UPROPERTY(Transient, BlueprintAssignable, Category = CharacterInstance)
 	FMetaHumanCharacterInstanceUpdated OnInstanceUpdated;
-
-	FDelegateHandle OnPaletteBuiltHandle;
 };

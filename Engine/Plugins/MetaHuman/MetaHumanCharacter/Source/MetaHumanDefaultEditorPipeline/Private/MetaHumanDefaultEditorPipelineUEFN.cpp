@@ -385,89 +385,84 @@ UMetaHumanDefaultEditorPipelineUEFN::UMetaHumanDefaultEditorPipelineUEFN()
 {
 }
 
-bool UMetaHumanDefaultEditorPipelineUEFN::PreBuildCollection(TNotNull<UMetaHumanCollection*> InCollection, const FString& InCharacterName)
+bool UMetaHumanDefaultEditorPipelineUEFN::BeginCharacterEditorAssemble(TNotNull<UMetaHumanCollection*> InCollection, const FString& InCharacterName)
 {
-	if (Super::PreBuildCollection(InCollection, InCharacterName))
+	if (!Super::BeginCharacterEditorAssemble(InCollection, InCharacterName))
 	{
-		// Load the UEFN plugin so we can export the assets
-
-		if (UefnProjectFilePath.FilePath.IsEmpty())
-		{
-			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("UEFNExportFailure_NoCollection", "No UEFN project file set for the UEFN export pipeline."));
-			return false;
-		}
-
-		FString TargetUEFNPluginFilename;
-		FText LoadFailReason;
-		if (UE::MetaHuman::Private::GetTargetUEFNRootPluginForProject(UefnProjectFilePath.FilePath, TargetUEFNPluginFilename, LoadFailReason))
-		{
-			FPluginUtils::FLoadPluginParams LoadParams =
-			{
-				.bSynchronousAssetsScan = true,
-				.OutFailReason = &LoadFailReason
-			};
-
-			UEFNPlugin = FPluginUtils::LoadPlugin(TargetUEFNPluginFilename, LoadParams);
-		}
-
-		if (!UEFNPlugin.IsValid())
-		{
-			FMessageLog(UE::MetaHuman::MessageLogName)
-				.Error(LOCTEXT("UEFNExportFailure_ErrorLoadingPlugin", "Failed to load UEFN plugin."))
-				->AddText(FText::FromString(TargetUEFNPluginFilename))
-				->AddText(LoadFailReason);
-
-			return false;
-		}
-
-		InCollection->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
-		InCollection->UnpackFolderPath = UEFNPlugin->GetMountedAssetPath() / TEXT("MetaHumans") / InCharacterName;
+		return false;
 	}
+
+	// Load the UEFN plugin so we can export the assets
+
+	if (UefnProjectFilePath.FilePath.IsEmpty())
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("UEFNExportFailure_NoCollection", "No UEFN project file set for the UEFN export pipeline."));
+		return false;
+	}
+
+	FString TargetUEFNPluginFilename;
+	FText LoadFailReason;
+	if (UE::MetaHuman::Private::GetTargetUEFNRootPluginForProject(UefnProjectFilePath.FilePath, TargetUEFNPluginFilename, LoadFailReason))
+	{
+		FPluginUtils::FLoadPluginParams LoadParams =
+		{
+			.bSynchronousAssetsScan = true,
+			.OutFailReason = &LoadFailReason
+		};
+
+		UEFNPlugin = FPluginUtils::LoadPlugin(TargetUEFNPluginFilename, LoadParams);
+	}
+
+	if (!UEFNPlugin.IsValid())
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName)
+			.Error(LOCTEXT("UEFNExportFailure_ErrorLoadingPlugin", "Failed to load UEFN plugin."))
+			->AddText(FText::FromString(TargetUEFNPluginFilename))
+			->AddText(LoadFailReason);
+
+		return false;
+	}
+
+	InCollection->UnpackPathMode = EMetaHumanCharacterUnpackPathMode::Absolute;
+	InCollection->UnpackFolderPath = UEFNPlugin->GetMountedAssetPath() / TEXT("MetaHumans") / InCharacterName;
+
+	// Override the common dependencies path for UEFN export
+	const bool bWithoutSlashes = false;
+	const FString UnpackFolder = InCollection->GetUnpackFolder();
+	MountingPoint = FPackageName::GetPackageMountPoint(UnpackFolder, bWithoutSlashes).ToString();
 
 	return true;
 }
 
-void UMetaHumanDefaultEditorPipelineUEFN::UnpackCollectionAssets(
-	TNotNull<UMetaHumanCollection*> InCharacterPalette, 
-	FMetaHumanCollectionBuiltData& InCollectionBuiltData,
-	const FOnUnpackComplete& InOnComplete) const
+void UMetaHumanDefaultEditorPipelineUEFN::EndCharacterEditorAssemble(TNotNull<class UMetaHumanCollection*> InCollection)
 {
-	ON_SCOPE_EXIT
+	Super::EndCharacterEditorAssemble(InCollection);
+
+	// Unload the UEFN plugin
+	if (UEFNPlugin.IsValid())
 	{
-		if (UEFNPlugin.IsValid())
+		// TODO: Disables the verification for assets that are still in memory when unloading a plugin
+		// This is a hack to prevent an engine crash until this issue is resolved. 
+		// For some reason, the texture graph instances are keeping references to the assets in the UEFN plugin
+		IConsoleVariable* CVarVerifyUnload = IConsoleManager::Get().FindConsoleVariable(TEXT("PluginManager.VerifyUnload"));
+		check(CVarVerifyUnload);
+
+		const bool bPreviousValue = CVarVerifyUnload->GetBool();
+
+		CVarVerifyUnload->Set(false);
+
+		FText UnloadFailReason;
+		if (!FPluginUtils::UnloadPlugin(UEFNPlugin.ToSharedRef(), &UnloadFailReason))
 		{
-			// TODO: Disables the verification for assets that are still in memory when unloading a plugin
-			// This is a hack to prevent an engine crash until this issue is resolved. 
-			// For some reason, the texture graph instances are keeping references to the assets in the UEFN plugin
-			IConsoleVariable* CVarVerifyUnload = IConsoleManager::Get().FindConsoleVariable(TEXT("PluginManager.VerifyUnload"));
-			check(CVarVerifyUnload);
-
-			const bool bPreviousValue = CVarVerifyUnload->GetBool();
-
-			CVarVerifyUnload->Set(false);
-
-			FText UnloadFailReason;
-			if (!FPluginUtils::UnloadPlugin(UEFNPlugin.ToSharedRef(), &UnloadFailReason))
-			{
-				FMessageLog(UE::MetaHuman::MessageLogName)
-					.Error(LOCTEXT("UEFNExportFailure_Unload", "Faled to unload UEFN project"))
-					->AddText(UnloadFailReason);
-			}
-
-			CVarVerifyUnload->Set(bPreviousValue);
-
-			UEFNPlugin.Reset();
+			FMessageLog(UE::MetaHuman::MessageLogName)
+				.Error(LOCTEXT("UEFNExportFailure_Unload", "Faled to unload UEFN project"))
+				->AddText(UnloadFailReason);
 		}
-	};
 
-	// Override the common dependencies path for UEFN export
-	const bool bWithoutSlashes = false;
-	const FString UnpackFolder = InCharacterPalette->GetUnpackFolder();
-	MountingPoint = FPackageName::GetPackageMountPoint(UnpackFolder, bWithoutSlashes).ToString();
+		CVarVerifyUnload->Set(bPreviousValue);
 
-	// WriteActorBlueprint() will also be called during this as it triggers the OnComplete delegate
-	// See FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter()
-	Super::UnpackCollectionAssets(InCharacterPalette, InCollectionBuiltData, InOnComplete);
+		UEFNPlugin.Reset();
+	}
 }
 
 UBlueprint* UMetaHumanDefaultEditorPipelineUEFN::WriteActorBlueprint(const FWriteBlueprintSettings& InWriteBlueprintSettings) const
