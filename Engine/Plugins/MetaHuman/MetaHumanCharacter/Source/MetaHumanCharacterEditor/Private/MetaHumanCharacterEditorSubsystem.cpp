@@ -1263,7 +1263,7 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	// Apply the rest of the material settings
 	ApplyMakeupSettings(CharacterData.ToSharedRef(), InCharacter->MakeupSettings, bUseFaceMaterialsWithVTSupport);
 	ApplyEyesSettings(CharacterData.ToSharedRef(), InCharacter->EyesSettings);
-	FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes);
+	FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes, InCharacter->ViewportSettings.bAlwaysUseHairCards);
 	FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
 	// If there were existing textures, they should not have been regenerated
 	ensure(!bForceUseExistingTextures || !bTexturesHaveBeenRegenerated);
@@ -3507,7 +3507,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 		ApplyEyesSettings(CharacterData, EyesSettings);
 
 		FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(CharacterData->HeadMaterials, CharacterData->BodyMaterial, SkinSettings);
-		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes);
+		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes, InCharacter->ViewportSettings.bAlwaysUseHairCards);
 		FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
 	}
 
@@ -4043,27 +4043,31 @@ const FMetaHumanFaceTextureAttributeMap& UMetaHumanCharacterEditorSubsystem::Get
 	return FaceTextureSynthesizer.GetFaceTextureAttributeMap();
 }
 
-void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings) const
+void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings, bool bIgnoreGrooms) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings");
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
+	const bool bAlwaysUseCards = InCharacter->ViewportSettings.bAlwaysUseHairCards;
 	const bool bUpdateEyelashesVariant = !CharacterData->HeadModelSettings.IsSet() || CharacterData->HeadModelSettings.GetValue().Eyelashes.Type != InHeadModelSettings.Eyelashes.Type;
 	const bool bUpdateTeethVariant = !CharacterData->HeadModelSettings.IsSet() || InHeadModelSettings.Teeth != CharacterData->HeadModelSettings.GetValue().Teeth;
 	const bool bUpdateEyelashesMaterials = !CharacterData->HeadModelSettings.IsSet() || InHeadModelSettings.Eyelashes.AreMaterialsUpdated(CharacterData->HeadModelSettings.GetValue().Eyelashes);
 	const bool bUpdateTeethMaterials = !CharacterData->HeadModelSettings.IsSet() || InHeadModelSettings.Teeth.AreMaterialsUpdated(CharacterData->HeadModelSettings.GetValue().Teeth);
-	const bool bToggleEyelashesGrooms = !CharacterData->HeadModelSettings.IsSet() || CharacterData->HeadModelSettings.GetValue().Eyelashes.bEnableGrooms != InHeadModelSettings.Eyelashes.bEnableGrooms;
+	const bool bToggleEyelashesGrooms = !CharacterData->HeadModelSettings.IsSet() || 
+		CharacterData->HeadModelSettings.GetValue().Eyelashes.bEnableGrooms != InHeadModelSettings.Eyelashes.bEnableGrooms ||
+		(InHeadModelSettings.Eyelashes.bEnableGrooms && bAlwaysUseCards);
+
 	if (bUpdateEyelashesVariant || bUpdateTeethVariant)
 	{
 		// ensure that we only call EvaluateState once by combining eyelash and teeth updates
 		ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InHeadModelSettings.Eyelashes, InHeadModelSettings.Teeth, bUpdateEyelashesVariant, bUpdateTeethVariant, GetUpdateOptionForEditing());
 	}
-	if (bUpdateEyelashesMaterials || bUpdateEyelashesVariant)
+	if (bUpdateEyelashesMaterials || bUpdateEyelashesVariant || bToggleEyelashesGrooms)
 	{
-		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InHeadModelSettings.Eyelashes);
+		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InHeadModelSettings.Eyelashes, bAlwaysUseCards);
 	}
-	if ((bUpdateEyelashesVariant && InHeadModelSettings.Eyelashes.bEnableGrooms) || bToggleEyelashesGrooms)
+	if (!bIgnoreGrooms && (bUpdateEyelashesVariant || bToggleEyelashesGrooms))
 	{
 		ToggleEyelashesGrooms(InCharacter, InHeadModelSettings.Eyelashes);
 	}
@@ -4107,7 +4111,7 @@ void UMetaHumanCharacterEditorSubsystem::ToggleEyelashesGrooms(TNotNull<UMetaHum
 		return;
 	}
 
-	if (InEyelashesProperties.Type != EMetaHumanCharacterEyelashesType::None && InEyelashesProperties.bEnableGrooms)
+	if (InEyelashesProperties.Type != EMetaHumanCharacterEyelashesType::None && InEyelashesProperties.bEnableGrooms && !InMetaHumanCharacter->ViewportSettings.bAlwaysUseHairCards)
 	{
 		const UMetaHumanCharacterEditorWardrobeSettings* WardrobeSettings = GetDefault<UMetaHumanCharacterEditorWardrobeSettings>();
 		if (const FSoftObjectPath* FoundBinding = WardrobeSettings->EyelashesTypeToAssetPath.Find(InEyelashesProperties.Type))
@@ -5993,6 +5997,14 @@ void UMetaHumanCharacterEditorSubsystem::UpdateAlwaysUseHairCardsOption(TNotNull
 				GroomComponent->SetUseCards(bInAlwaysUseHairCards);
 			}
 		});
+	// Eyelash cards switching is hadled manualy.
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	const bool bEnableGrooms = CharacterData->HeadModelSettings.IsSet() ? CharacterData->HeadModelSettings->Eyelashes.bEnableGrooms : InCharacter->HeadModelSettings.Eyelashes.bEnableGrooms;
+	FMetaHumanCharacterSkinMaterials::ToggleEyelashesMaterialOpacity(CharacterData->HeadMaterials, bEnableGrooms, bInAlwaysUseHairCards);
+	if (!bInAlwaysUseHairCards)
+	{
+		ToggleEyelashesGrooms(InCharacter, CharacterData->HeadModelSettings.IsSet() ? CharacterData->HeadModelSettings->Eyelashes : InCharacter->HeadModelSettings.Eyelashes);
+	}
 }
 
 bool UMetaHumanCharacterEditorSubsystem::FitToFaceDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InFaceDna, const FFitToTargetOptions& InFitToTargetOptions)

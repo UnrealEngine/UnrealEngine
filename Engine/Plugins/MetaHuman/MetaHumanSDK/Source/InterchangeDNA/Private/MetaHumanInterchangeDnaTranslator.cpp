@@ -44,7 +44,7 @@ namespace UE::MetaHuman
 		{"eyeLeft_lod1_mesh", "eyeLeft_shader_shader"},
 		{"eyeRight_lod1_mesh", "eyeRight_shader_shader"},
 		{"eyeshell_lod1_mesh", "eyeshell_shader_shader"},
-		{"eyelashes_lod1_mesh", "eyelashes_HiLOD_shader_shader"},
+		{"eyelashes_lod1_mesh", "eyelashes_shader_shader"},
 		{"eyeEdge_lod1_mesh", "eyeEdge_shader_shader"},
 		{"cartilage_lod1_mesh", "cartilage_shader_shader"},
 		/* LOD2 meshes */

@@ -198,7 +198,12 @@ struct FMetaHumanCharacterSkinMaterials
 	/**
 	* Applies eyelashes material properties to given face material set
 	*/
-	UE_API static void ApplyEyelashesPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties);
+	UE_API static void ApplyEyelashesPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties, const bool bAlwaysUseCards);
+
+	/**
+	 * Toggles opacity for eyelashes material set for lower LODs which can have both strands and cards.
+	 */
+	UE_API static void ToggleEyelashesMaterialOpacity(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, bool bEyelashesGroomEnabled, bool bAlwaysUseHairCards);
 
 	/**
 	* Applies teeth material properties to given face material set

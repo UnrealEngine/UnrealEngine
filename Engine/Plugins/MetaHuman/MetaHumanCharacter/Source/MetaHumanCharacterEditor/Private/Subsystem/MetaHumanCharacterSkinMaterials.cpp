@@ -789,7 +789,7 @@ void FMetaHumanCharacterSkinMaterials::GetDefaultEyeSettings(FMetaHumanCharacter
 	GetEyePropertiesFromEyeMaterial(RightEyeMaterial, OutEyeSettings.EyeRight);
 }
 
-void FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties)
+void FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties, const bool bAlwaysUseCards)
 {
 	UTexture* EyelashesMask = GetEyelashesMask(InEyelashesProperties);
 
@@ -802,7 +802,26 @@ void FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(const 
 			EyelashesMaterial->SetScalarParameterValue(TEXT("HairMelanin"), InEyelashesProperties.Melanin);
 			EyelashesMaterial->SetScalarParameterValue(TEXT("HairRedness"), InEyelashesProperties.Redness);
 		}
-	);
+	);	
+
+	const float Opacity = InEyelashesProperties.bEnableGrooms && !bAlwaysUseCards ? 0.0f : 1.0f;
+	UMaterialInstanceDynamic* EyelashesLowerLods = Cast<UMaterialInstanceDynamic>(InFaceMaterialSet.Eyelashes);
+	if (EyelashesLowerLods)
+	{
+		EyelashesLowerLods->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+		EyelashesLowerLods->SetScalarParameterValue(TEXT("OpacityRT"), Opacity);
+	}
+}
+
+void FMetaHumanCharacterSkinMaterials::ToggleEyelashesMaterialOpacity(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, bool bEyelashesGroomEnabled, bool bAlwaysUseHairCards)
+{
+	const float Opacity = bEyelashesGroomEnabled && !bAlwaysUseHairCards ? 0.0f : 1.0f;
+	UMaterialInstanceDynamic* EyelashesLowerLods = Cast<UMaterialInstanceDynamic>(InFaceMaterialSet.Eyelashes);
+	if (EyelashesLowerLods)
+	{
+		EyelashesLowerLods->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+		EyelashesLowerLods->SetScalarParameterValue(TEXT("OpacityRT"), Opacity);
+	}
 }
 
 void FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(const FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet, const FMetaHumanCharacterTeethProperties& InTeethProperties)

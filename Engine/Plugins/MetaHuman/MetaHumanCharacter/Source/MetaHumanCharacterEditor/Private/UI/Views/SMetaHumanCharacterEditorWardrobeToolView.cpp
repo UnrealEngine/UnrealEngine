@@ -1368,9 +1368,9 @@ void SMetaHumanCharacterEditorWardrobeToolView::UpdateAdditionalCharacterSetting
 				if (Item->AssetData.GetSoftObjectPath() == EyelashesItem.Value)
 				{
 					UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
-					Character->HeadModelSettings.Eyelashes.bEnableGrooms = true;
 					Character->HeadModelSettings.Eyelashes.Type = EyelashesItem.Key;
-					Subsystem->ApplyHeadModelSettings(Character, Character->HeadModelSettings);
+					Character->HeadModelSettings.Eyelashes.bEnableGrooms = true;
+					Subsystem->ApplyHeadModelSettings(Character, Character->HeadModelSettings, /*bIgnoreGrooms=*/true);
 					break;
 				}
 			}
@@ -1378,9 +1378,8 @@ void SMetaHumanCharacterEditorWardrobeToolView::UpdateAdditionalCharacterSetting
 		else
 		{
 			UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
-			Character->HeadModelSettings.Eyelashes.bEnableGrooms = false;
 			Character->HeadModelSettings.Eyelashes.Type = EMetaHumanCharacterEyelashesType::None;
-			Subsystem->ApplyHeadModelSettings(Character, Character->HeadModelSettings);
+			Subsystem->ApplyHeadModelSettings(Character, Character->HeadModelSettings, /*bIgnoreGrooms=*/true);
 		}
 	}
 }

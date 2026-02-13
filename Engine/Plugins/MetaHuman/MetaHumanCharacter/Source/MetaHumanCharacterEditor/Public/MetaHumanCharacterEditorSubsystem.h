@@ -860,10 +860,12 @@ public:
 	
 	/**
 	 * Updates the Head Model (Eyelashes) of all the actors associated with the given character.
+	 * bIgnoreGrooms flag is used to skip groom toggling when the focus is only geometry and materials.
 	 */
 	void ApplyHeadModelSettings(
 		TNotNull<UMetaHumanCharacter*> InCharacter,
-		const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings) const;
+		const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings,
+		bool bIgnoreGrooms = false) const;
 
 	/**
 	 * Set all the Head Model settings to the character and apply the changes to all the registered actors.
