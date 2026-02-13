@@ -2,8 +2,8 @@
 
 #include "PVImporter_StaticMesh.h"
 
-#include "PVImportHelpers.h"
-#include "PVDynamicMeshVertexAttribute.h"
+#include "Helpers/PVImportHelpers.h"
+#include "Utils/PVDynamicMeshVertexAttribute.h"
 
 #include "Engine/StaticMesh.h"
 #include "DynamicMesh/DynamicMesh3.h"
@@ -150,8 +150,8 @@ static void ComputeVerticesCenterAndRadius_Internal_V1(
 		// Compute radius of the ball that touches points p and q and whose center falls on the normal n from p
 		const FVector Delta = Point - QueryPosition;
 		const double Dist = Delta.Size();
-		const double CosTheta = Normal.Dot(Delta) / Dist;
-		return Dist / (2 * CosTheta);
+		const double CosTheta = Dist > 0 ? Normal.Dot(Delta) / Dist : 0;
+		return CosTheta > 0 ? Dist / (2 * CosTheta) : 0;
 	};
 
 	double NearestDistSqr = 0.f;
@@ -641,7 +641,10 @@ static void FindEndPoints(
 			zComps.Add(Dir.Z);
 		}
 		
-		check(xComps.Num() > 0);
+		if (!ensure(xComps.Num() > 0))
+		{
+			continue;
+		}
 
 		const double* MaxXComp = Algo::MaxElement(xComps);
 		const double* MinXComp = Algo::MinElement(xComps);
@@ -873,18 +876,18 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 
 	ComputeVerticesCenterAndRadius(
 		DynamicMesh,
-		VertexScaleAttributeDefinition->GetOrAttachAttribute(DynamicMesh)
+		VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
 	if (InParams.DebugState == EPVImportStaticMeshDebugState::ComputeVerticesCenterAndRadius)
 	{
 		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		VertexScaleAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
+		VertexScaleAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
 		return EImportResult::Success;
 	}
 
 	CollapseBranchesToLine(
 		DynamicMesh,
-		VertexScaleAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
+		VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
 		FuseToAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
 		FillerVertexAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
@@ -892,45 +895,45 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 	{
 		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
 		FuseToAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
-		VertexScaleAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
+		VertexScaleAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
 		return EImportResult::Success;
 	}
 
 	FindEndPoints(
 		DynamicMesh,
-		EndPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
+		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
 		FillerVertexAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
 	if (InParams.DebugState == EPVImportStaticMeshDebugState::FindEndPoints)
 	{
 		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		EndPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
+		EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
 		return EImportResult::Success;
 	}
 
 	ConnectBranchesToParent(
 		DynamicMesh,
-		VertexScaleAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
-		EndPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
+		VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
 		FillerVertexAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
 	if (InParams.DebugState == EPVImportStaticMeshDebugState::ConnectBranchesToParent)
 	{
 		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		EndPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
+		EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
 		return EImportResult::Success;
 	}
 
 	FindRootPoints(
 		DynamicMesh,
-		RootPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
-		EndPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh)
+		RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
 	if (InParams.DebugState == EPVImportStaticMeshDebugState::FindRootPoints)
 	{
 		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
-		RootPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
-		EndPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
+		RootPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
+		EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
 		return EImportResult::Success;
 	}
 
@@ -938,11 +941,11 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 	TArray<FMeshBranchHierarchy> DynamicMeshBranchHierarchies;
 	ComputeDynamicMeshBranchHierarchies(
 		DynamicMesh,
-		RootPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
-		EndPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
-		VertexScaleAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
-		LengthFromRootAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
-		NextBranchPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
+		RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		LengthFromRootAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		NextBranchPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
 		[&](int32 VertexID) { return !FillerVertexAttribute.GetValue(VertexID); },
 		DynamicMeshBranchHierarchies
 	);
@@ -950,8 +953,8 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 	TArray<FPVBranchHierarchyDescription> BranchHierarchyDescriptions;
 	ConvertDynamicMeshBranchHierarchiesToBranchDescription(
 		DynamicMesh,
-		VertexScaleAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
-		EndPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
+		VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
 		DynamicMeshBranchHierarchies,
 		BranchHierarchyDescriptions
 	);
@@ -960,11 +963,11 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 	{
 		AddDynamicMeshToCollection(DynamicMesh, OutCollection);
 		AddBranchHierarchiesToCollection(BranchHierarchyDescriptions, OutCollection);
-		RootPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
-		EndPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
-		VertexScaleAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
-		LengthFromRootAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
-		NextBranchPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, OutCollection);
+		RootPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
+		EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
+		VertexScaleAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
+		LengthFromRootAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
+		NextBranchPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, OutCollection);
 
 		return EImportResult::Success;
 	}

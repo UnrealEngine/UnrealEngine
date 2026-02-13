@@ -2,11 +2,11 @@
 
 #include "PVTexture2DImporterSettings.h"
 
-#include "IPVEditorInterface.h"
 #include "ProceduralVegetationModule.h"
 #include "DataTypes/PVGrowthData.h"
 #include "ProceduralVegetationPreset.h"
-#include "PVImportTexture2DParams.h"
+#include "Params/PVImportTexture2DParams.h"
+#include "Implementations/PVImporter_Texture2D.h"
 
 #include "PCGContext.h"
 
@@ -116,12 +116,6 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 
-#if WITH_EDITOR
-	if (!PV::GPVEditorInterface)
-	{
-		return true;
-	}
-
 	const static TArray<FPVVisualizationSettings> VisualizationSettings = Invoke([]()
 	{
 		TArray<FPVVisualizationSettings> OutVisualizationSettings;
@@ -172,6 +166,7 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		UMaterialInstanceDynamic* OutMaterialInstance = nullptr;
 
+#if WITH_EDITOR
 		if (Settings->TextureVisualizationMaterial)
 		{
 			OutMaterialInstance = UMaterialInstanceDynamic::Create(Settings->TextureVisualizationMaterial, nullptr);
@@ -181,12 +176,18 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 			OutMaterialInstance->SetTextureParameterValue(TEXT("Diffuse"), Settings->Params.Texture2DAsset);
 			OutMaterialInstance->SetTextureParameterValue(TEXT("OpacityMask"), Settings->Params.Texture2DAsset);
 		}
+#endif
 
 		return OutMaterialInstance;
 	});
 
 	FPVImportTexture2DOutput ImportTexture2DOutput;
-	if (!PV::GPVEditorInterface->ImportGrowthDataFromTexture2D(Settings->Params, TextureVisualizationMaterialInstance, ImportTexture2DOutput))
+	const auto ImportResult = PV::Texture2DImport::ImportGrowthDataFromTexture2D(
+		Settings->Params, 
+		TextureVisualizationMaterialInstance, 
+		ImportTexture2DOutput
+	);
+	if (ImportResult != PV::Texture2DImport::EImportResult::Success)
 	{
 		return false;
 	}
@@ -196,7 +197,9 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 		UPVGrowthData* OutVariantData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
 
 		OutVariantData->AddManagedResource(TextureVisualizationMaterialInstance);
+#if WITH_EDITOR
 		OutVariantData->AddVisualizationCollection(ImportTexture2DOutput.VisualizationCollection, VisualizationSettings);
+#endif
 
 		if (ImportTexture2DOutput.DebugCollection.IsSet())
 		{
@@ -220,13 +223,14 @@ bool FPVTexture2DImporterElement::ExecuteInternal(FPCGContext* InContext) const
 
 		// TODO: For now we add the visualization to all outputs as we cannot control which pin gets inspected
 		OutVariantData->AddManagedResource(TextureVisualizationMaterialInstance);
+#if WITH_EDITOR
 		OutVariantData->AddVisualizationCollection(ImportTexture2DOutput.VisualizationCollection, VisualizationSettings);
+#endif
 
 		FPCGTaggedData& CollectionOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
 		CollectionOutput.Data = OutVariantData;
 		CollectionOutput.Pin = PVTexture2DImporterSettings::GetPlantPinName(i);
 	}
-#endif
 
 	return true;
 }

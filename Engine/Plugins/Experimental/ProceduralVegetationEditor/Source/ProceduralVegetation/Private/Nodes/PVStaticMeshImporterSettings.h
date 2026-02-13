@@ -3,7 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "Nodes/PVBaseSettings.h"
-#include "PVImportStaticMeshParams.h"
+#include "Params/PVImportStaticMeshParams.h"
 
 #include "PVStaticMeshImporterSettings.generated.h"
 

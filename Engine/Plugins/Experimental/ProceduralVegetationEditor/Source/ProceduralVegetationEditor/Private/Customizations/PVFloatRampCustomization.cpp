@@ -6,7 +6,7 @@
 #include "DetailWidgetRow.h"
 #include "Editor.h"
 #include "IDetailChildrenBuilder.h"
-#include "PVFloatRamp.h"
+#include "Utils/PVFloatRamp.h"
 #include "ScopedTransaction.h"
 #include "SCurveEditor.h"
 

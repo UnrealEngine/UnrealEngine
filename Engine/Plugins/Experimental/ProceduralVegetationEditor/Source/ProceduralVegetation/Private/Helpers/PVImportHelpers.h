@@ -3,7 +3,8 @@
 
 #include "CoreMinimal.h"
 
-#include "Facades/PVAttributes.h"
+#include "Utils/PVAttributes.h"
+#include "Utils/PVDynamicMeshVertexAttribute.h"
 
 namespace PV::Facades
 {
@@ -70,11 +71,11 @@ namespace PV::DynamicMeshHelper
 	using FIntVertexAttribute     = TDynamicMeshVertexAttributeExt<int32>;
 	using FFloatVertexAttribute   = TDynamicMeshVertexAttributeExt<float>;
 
-	extern const TUniquePtr<TDynamicMeshVertexAttributeDefinition<float>> VertexScaleAttributeDefinition;
-	extern const TUniquePtr<TDynamicMeshVertexAttributeDefinition<bool>> EndPointAttributeDefinition;
-	extern const TUniquePtr<TDynamicMeshVertexAttributeDefinition<bool>> RootPointAttributeDefinition;
-	extern const TUniquePtr<TDynamicMeshVertexAttributeDefinition<float>> LengthFromRootAttributeDefinition;
-	extern const TUniquePtr<TDynamicMeshVertexAttributeDefinition<int32>> NextBranchPointAttributeDefinition;
+	extern const PV::TDynamicMeshVertexAttributeDefinition<float> VertexScaleAttributeDefinition;
+	extern const PV::TDynamicMeshVertexAttributeDefinition<bool> EndPointAttributeDefinition;
+	extern const PV::TDynamicMeshVertexAttributeDefinition<bool> RootPointAttributeDefinition;
+	extern const PV::TDynamicMeshVertexAttributeDefinition<float> LengthFromRootAttributeDefinition;
+	extern const PV::TDynamicMeshVertexAttributeDefinition<int32> NextBranchPointAttributeDefinition;
 
 	void AddDynamicMeshToCollection(const UE::Geometry::FDynamicMesh3& DynamicMesh, FManagedArrayCollection& InOutCollection, const FTransform& Offset = FTransform::Identity);
 	

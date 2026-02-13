@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "PVFloatRamp.h"
+#include "Utils/PVFloatRamp.h"
 #include "PVGrowerParams.generated.h"
 
 struct FPVColliderParams;

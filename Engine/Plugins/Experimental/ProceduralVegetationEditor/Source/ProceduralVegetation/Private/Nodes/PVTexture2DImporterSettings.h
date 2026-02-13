@@ -3,7 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "Nodes/PVBaseSettings.h"
-#include "PVImportTexture2DParams.h"
+#include "Params/PVImportTexture2DParams.h"
 
 #include "PVTexture2DImporterSettings.generated.h"
 

@@ -26,12 +26,14 @@ namespace UnrealBuildTool.Rules
 					"Json",
 					"JsonUtilities",
 					"MeshDescription",
+					"MeshConversionEngineTypes",
 					"ModelingComponents",
 					"PCG",
 					"RenderCore",
 					"StaticMeshDescription",
 					"RHI",
-					"Projects"
+					"Projects",
+					"ImageCore",
 				}
 			);
 		}

@@ -3,7 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Tests/PVMockTree.h"
-#include "IPVEditorInterface.h"
+#include "Helpers/PVImportHelpers.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 
 #include "Facades/PVBranchFacade.h"
@@ -31,7 +31,6 @@ const TCHAR* PVMockTreeCollection::CompareResultToString(PVMockTreeCollection::C
 
 PVMockTreeCollection::CompareResult PVMockTreeCollection::Compare(const FManagedArrayCollection& Collection, bool bCheckPointPositions)
 {
-#if WITH_EDITOR
 	const PV::Facades::FPointFacade InputPointFacade(Collection);
 	const PV::Facades::FBranchFacade InputBranchFacade(Collection);
 	if (!InputPointFacade.IsValid() || !InputBranchFacade.IsValid())
@@ -67,20 +66,19 @@ PVMockTreeCollection::CompareResult PVMockTreeCollection::Compare(const FManaged
 			}
 		}
 	}
-#endif
+
 	return CompareResult::Success;
 }
 
 TSharedRef<FManagedArrayCollection> PVMockTreeCollection::CreateCollection(bool bSplitPoints)
 {
-#if WITH_EDITOR
-	if (PV::GPVEditorInterface)
-	{
-		return PV::GPVEditorInterface->CreateMockTreeGrowthDataCollection(bSplitPoints);
-	}
-#endif // WITH_EDITOR
+	const FPVBranchHierarchyDescription BranchHierarchy = PV::ImportHelper::CreateBranchHierarchyFromPoints(PVMockTree::Points, PVMockTree::PointsRadii, PVMockTree::BranchPointIndices);
 
-	return MakeShared<FManagedArrayCollection>();
+	TSharedRef<FManagedArrayCollection> OutCollection = MakeShared<FManagedArrayCollection>();
+	const bool bResult = PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(*OutCollection, BranchHierarchy, bSplitPoints);
+	check(bResult != false); // Mock tree is staticly defined to always be valid, so it should always return valid growth data
+
+	return OutCollection;
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -8,8 +8,7 @@
 #include "PropertyEditorModule.h"
 #include "PVEditorCommands.h"
 #include "PVEditorSettings.h"
-#include "PVEditorInterfaceImpl.h"
-#include "PVFloatRamp.h"
+#include "Utils/PVFloatRamp.h"
 #include "Selection.h"
 #include "ToolMenuContext.h"
 #include "ToolMenuDelegates.h"
@@ -29,7 +28,7 @@
 #include "DataTypes/PVFoliageMeshData.h"
 #include "DataTypes/PVGrowthData.h"
 #include "DataTypes/PVMeshData.h"
-#include "PVExportParams.h"
+#include "Params/PVExportParams.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -77,9 +76,6 @@ void FProceduralVegetationEditorModule::StartupModule()
 
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	MessageLogModule.RegisterLogListing(PVEditor::MessageLogName, LOCTEXT("PVEditorLogLabel", "Procedural Vegetation Editor"));
-	
-	check(PV::GPVEditorInterface == nullptr);
-	PV::GPVEditorInterface = new PV::FPVEditorInterfaceImpl();
 }
 
 void FProceduralVegetationEditorModule::ShutdownModule()
@@ -102,10 +98,6 @@ void FProceduralVegetationEditorModule::ShutdownModule()
 	{
 		MessageLogModule->UnregisterLogListing(PVEditor::MessageLogName);
 	}
-
-	check(PV::GPVEditorInterface != nullptr);
-	delete PV::GPVEditorInterface;
-	PV::GPVEditorInterface = nullptr;
 }
 
 void FProceduralVegetationEditorModule::RegisterMenus()

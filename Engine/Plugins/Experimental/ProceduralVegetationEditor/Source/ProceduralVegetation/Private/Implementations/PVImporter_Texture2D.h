@@ -2,7 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "PVImportTexture2DParams.h"
+#include "Params/PVImportTexture2DParams.h"
 
 class UMaterialInterface;
 class UTexture2D;

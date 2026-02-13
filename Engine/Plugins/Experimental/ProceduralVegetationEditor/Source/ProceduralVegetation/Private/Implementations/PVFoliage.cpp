@@ -3,7 +3,7 @@
 #include "PVFoliage.h"
  
 #include "ProceduralVegetationModule.h"
-#include "PVFloatRamp.h"
+#include "Utils/PVFloatRamp.h"
 #include "Algo/RandomShuffle.h"
  
 #include "Facades/PVAttributesNames.h"

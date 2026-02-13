@@ -3,7 +3,7 @@
 #include "PVGrafter.h"
 
 #include "ProceduralVegetationModule.h"
-#include "PVFloatRamp.h"
+#include "Utils/PVFloatRamp.h"
 #include "Algo/RandomShuffle.h"
 
 #include "Facades/PVAttributesNames.h"
@@ -189,10 +189,10 @@ void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection, const FManaged
 	const TManagedArray<int32>& BranchHierarchyNumbers = BranchFacadeSourceGraft.GetBranchHierarchyNumbers();
 	TArray<int32> TransformedBranchHierarchyNumbers;
 	TransformedBranchHierarchyNumbers.SetNum(BranchHierarchyNumbers.Num());
-	const int32 BranchHeirarchyNumberOfTarget = BranchFacadeOut.GetBranchHierarchyNumber(InAttributes.BranchIndex);
+	const int32 BranchHierarchyNumberOfTarget = BranchFacadeOut.GetBranchHierarchyNumber(InAttributes.BranchIndex);
 	for (int32 i = 0; i < BranchHierarchyNumbers.Num(); ++i)
 	{
-		TransformedBranchHierarchyNumbers[i] = BranchHierarchyNumbers[i] + BranchHeirarchyNumberOfTarget;
+		TransformedBranchHierarchyNumbers[i] = BranchHierarchyNumbers[i] + BranchHierarchyNumberOfTarget;
 	}
 
 	BranchFacadeOut.SetBranchHierarchyNumbersFromIndex(TransformedBranchHierarchyNumbers, BranchFacadeOutStartIndex);

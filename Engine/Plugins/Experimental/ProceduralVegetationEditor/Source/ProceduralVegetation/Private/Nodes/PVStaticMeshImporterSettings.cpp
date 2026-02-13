@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PVStaticMeshImporterSettings.h"
-#include "IPVEditorInterface.h"
+#include "Implementations/PVImporter_StaticMesh.h"
 #include "PCGContext.h"
 #include "ProceduralVegetationModule.h"
 #include "DataTypes/PVGrowthData.h"
@@ -66,14 +66,9 @@ bool FPVStaticMeshImporterElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 	
-#if WITH_EDITOR
-	if (!PV::GPVEditorInterface)
-	{
-		return true;
-	}
-	
 	FManagedArrayCollection Collection;
-	if (!PV::GPVEditorInterface->ImportGrowthDataFromStaticMesh(Settings->Params, Collection))
+	const auto Result = PV::StaticMeshImport::ImportGrowthDataFromStaticMesh(Settings->Params, Collection);
+	if (Result != PV::StaticMeshImport::EImportResult::Success)
 	{
 		return false;
 	}
@@ -84,7 +79,6 @@ bool FPVStaticMeshImporterElement::ExecuteInternal(FPCGContext* InContext) const
 	FPCGTaggedData& CollectionOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
 	CollectionOutput.Data = OutVariantData;
 	CollectionOutput.Pin = TEXT("Output");
-#endif
 
 	return true;
 }

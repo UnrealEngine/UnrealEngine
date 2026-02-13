@@ -2,7 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "PVFloatRamp.h"
+#include "Utils/PVFloatRamp.h"
 
 #include "DataTypes/PVData.h"
 

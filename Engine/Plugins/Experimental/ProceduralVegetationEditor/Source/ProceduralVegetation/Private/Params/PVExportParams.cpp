@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVExportParams.h"
+#include "Params/PVExportParams.h"
 #include "Helpers/PVUtilities.h"
 
 #include "Engine/StaticMesh.h"

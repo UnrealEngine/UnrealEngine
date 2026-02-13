@@ -1,14 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PVImporter_Texture2D.h"
-#include "PVImportHelpers.h"
-#include "PVDynamicMeshVertexAttribute.h"
+#include "Implementations/PVImporter_Texture2D.h"
+#include "Helpers/PVImportHelpers.h"
+#include "Utils/PVDynamicMeshVertexAttribute.h"
 
 #include "IntVectorTypes.h"
 #include "PCGSettings.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PVAttributesHelper.h"
 
+#include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
 #include "Polygon2.h"
 
@@ -58,8 +59,8 @@ namespace Internal
 
 	static FVector2f PixelCoordToUV(const FVector2i& PixelCoord, const FVector2i& ImageSize)
 	{
-		const float U = PixelCoord.X / static_cast<float>(ImageSize.X - 1);
-		const float V = PixelCoord.Y / static_cast<float>(ImageSize.Y - 1);
+		const float U = ImageSize.X > 1 ? PixelCoord.X / static_cast<float>(ImageSize.X - 1) : 0;
+		const float V = ImageSize.Y > 1 ? PixelCoord.Y / static_cast<float>(ImageSize.Y - 1) : 0;
 		return FVector2f(U, V);
 	}
 	
@@ -314,8 +315,18 @@ namespace Internal
 		AddLabelsToCollection(InCollection, Labels);
 	}
 
-	static void SampleImage(FTextureSource& InTextureSource, FVector2i& InOutSampleSize, TArray<bool>& OutBlackAndWhiteImageData, bool bInvertImage, float WhiteLevel)
+	static bool SampleImage(UTexture2D& InTexture2D, FVector2i& InOutSampleSize, TArray<bool>& OutBlackAndWhiteImageData, bool bInvertImage, float WhiteLevel)
 	{
+#if WITH_EDITOR
+		FTextureSource& InTextureSource = InTexture2D.Source;
+		if (!InTextureSource.IsValid())
+		{
+			return false;
+		}
+
+		// FTextureSource::FMipLock is only available in editor. For the time being this functionality is not needed outside the editor despite this module being a 
+		// runtime module, so we exclude this in non-editor builds.
+
 		const FTextureSource::FMipLock LockedMip0(FTextureSource::ELockState::ReadOnly, &InTextureSource, 0);
 		check(LockedMip0.IsValid());
 
@@ -343,6 +354,11 @@ namespace Internal
 				OutBlackAndWhiteImageData[PixelIndex] = Alpha > WhiteLevel;
 			}
 		}
+
+		return true;
+#else
+		return false;
+#endif
 	}
 	
 	static void TraceImage(const TArray<bool>& ImageData, const FVector2i& ImageSize, TArray<FPolygon2f>& OutCurves)
@@ -677,8 +693,9 @@ namespace Internal
 			const FVector3d Normal1 = (PointPos - PerimeterNeighbour1Pos).GetSafeNormal();
 			const FVector3d Normal2 = (PointPos - PerimeterNeighbour2Pos).GetSafeNormal();
 
-			const double Dot = FVector3d::DotProduct(Normal1, Normal2);
-			return (Dot + 1) / 2 * 180.0;
+			const double ClampedDot = FMath::Clamp(FVector3d::DotProduct(Normal1, Normal2), -1.0, 1.0); // Clamp to ensure range does not exceed [-1, 1] due to floating point imprecision
+			const double AngleRadians = FMath::Acos(ClampedDot);
+			return FMath::RadiansToDegrees(AngleRadians);
 		};
 
 		UE::Geometry::FMeshConnectedComponents ConnectedComponents(&DynamicMesh);
@@ -1011,7 +1028,7 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 	using namespace PV::DynamicMeshHelper;
 	using namespace Internal;
 	
-	if (!InParams.Texture2DAsset || !InParams.Texture2DAsset->Source.IsValid())
+	if (!InParams.Texture2DAsset)
 	{
 		return EImportResult::InvalidSourceTexture;
 	}
@@ -1029,7 +1046,11 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 	
 	TArray<bool> BlackAndWhiteImageData;
 
-	SampleImage(InParams.Texture2DAsset->Source, SampleSize, BlackAndWhiteImageData, InParams.bInvertImage, InParams.WhiteLevel);
+	if (!SampleImage(*InParams.Texture2DAsset.Get(), SampleSize, BlackAndWhiteImageData, InParams.bInvertImage, InParams.WhiteLevel))
+	{
+		return EImportResult::InvalidSourceTexture;
+	}
+
 	if (SampleSize.X <= 1 || SampleSize.Y <= 1)
 	{
 		return EImportResult::InvalidTextureSize;
@@ -1061,21 +1082,21 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 	ComputeVertexScale2D(
 		DynamicMesh, 
 		PerimeterAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-		VertexScaleAttributeDefinition->GetOrAttachAttribute(DynamicMesh)
+		VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
 
 	if (InParams.DebugState == EPVImportTexture2DDebugState::ComputeVertexScale)
 	{
 		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
 		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
-		VertexScaleAttributeDefinition->CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		VertexScaleAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
 	}
 
 	FindEndPoints2D(
 		DynamicMesh,
 		InParams.MaxTipAngleSearchDist * InParams.Scale,
 		InParams.TipAngleThresholdInDegrees,
-		EndPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
+		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
 		PerimeterAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
 
@@ -1088,7 +1109,7 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 		TEXT("EndPoints"), 
 		TEXT("Vertex"), 
 		DynamicMesh, 
-		EndPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh), 
+		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh), 
 		VisualizationOffset
 	);
 
@@ -1104,8 +1125,8 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 		DynamicMesh,
 		InParams.PlantSettings,
 		PlantMapping,
-		RootPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
-		EndPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh)
+		RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
 	);
 
 	auto& PerimeterAttribute = PerimeterAttributeDefinition.GetOrAttachAttribute(DynamicMesh);
@@ -1113,11 +1134,11 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 	TArray<FMeshBranchHierarchy> DynamicMeshBranchHierarchies;
 	ComputeDynamicMeshBranchHierarchies(
 		DynamicMesh,
-		RootPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
-		EndPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
-		VertexScaleAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
-		LengthFromRootAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
-		NextBranchPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
+		RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		LengthFromRootAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		NextBranchPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
 		[&](int32 VertexID) { return !PerimeterAttribute.GetValue(VertexID); },
 		DynamicMeshBranchHierarchies
 	);
@@ -1125,8 +1146,8 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 	TArray<FPVBranchHierarchyDescription> BranchHierarchyDescriptions;
 	ConvertDynamicMeshBranchHierarchiesToBranchDescription(
 		DynamicMesh,
-		VertexScaleAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
-		EndPointAttributeDefinition->GetOrAttachAttribute(DynamicMesh),
+		VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
 		DynamicMeshBranchHierarchies,
 		BranchHierarchyDescriptions
 	);
@@ -1138,11 +1159,11 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
 		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
 		AddBranchHierarchiesToCollection(BranchHierarchyDescriptions, DebugCollection);
-		RootPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, DebugCollection);
-		EndPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, DebugCollection);
-		VertexScaleAttributeDefinition->CopyAttributeToCollection(DynamicMesh, DebugCollection);
-		LengthFromRootAttributeDefinition->CopyAttributeToCollection(DynamicMesh, DebugCollection);
-		NextBranchPointAttributeDefinition->CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		RootPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		VertexScaleAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		LengthFromRootAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		NextBranchPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
 	}
 
 	TArray<int32> BranchHierarchiesToPlantIndices;

@@ -104,6 +104,16 @@ public:
 	}
 
 	/**
+	* return true if index is in array range.
+	*
+	* @param Index Index to check.
+	*/
+	bool IsValidIndex(SizeType Index) const
+	{
+		return ManagedArray && ManagedArray->IsValidIndex(Index);
+	}
+
+	/**
 	* Find first index of the element
 	*/
 	int32 Find(const ElementType& Item) const
@@ -192,7 +202,7 @@ public:
 	}
 
 	/**
-	* Add the attribute to the collection and returns a view to the added collection. Does nothing if the attribute is already present in the collection.
+	* Add the attribute to the collection and returns a view to the added collection. Returns existing attribute in the collection if already present.
 	* @return A mutable view of the found attribute.
 	*/
 	static AttributeView AddAttribute(FManagedArrayCollection& InCollection)
@@ -201,7 +211,7 @@ public:
 	}
 
 	/**
-	* Add the attribute to the collection and returns a view to the added collection. Does nothing if the attribute is already present in the collection.
+	* Add the attribute to the collection and returns a view to the added collection. Returns existing attribute in the collection if already present.
 	* @param DefaultValue - Initialize all elements in the added attribute with this value (only if the attribute is not already present)
 	* @return A mutable view of the found attribute.
 	*/

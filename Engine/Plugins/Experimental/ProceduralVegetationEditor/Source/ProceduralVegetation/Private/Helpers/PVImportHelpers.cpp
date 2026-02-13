@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "PVImportHelpers.h"
+#include "Helpers/PVImportHelpers.h"
 
 #include "ProceduralVegetationPreset.h"
-#include "PVDynamicMeshVertexAttribute.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
 #include "GeometryCollectionToDynamicMesh.h"
@@ -380,11 +379,11 @@ namespace PV::DynamicMeshHelper
 	}
 }
 
-const auto PV::DynamicMeshHelper::VertexScaleAttributeDefinition     = MakeUnique<PV::TDynamicMeshVertexAttributeDefinition<float>>(TEXT("VertexScale"));
-const auto PV::DynamicMeshHelper::EndPointAttributeDefinition        = MakeUnique<PV::TDynamicMeshVertexAttributeDefinition<bool>>(TEXT("EndPoint"));
-const auto PV::DynamicMeshHelper::RootPointAttributeDefinition       = MakeUnique<PV::TDynamicMeshVertexAttributeDefinition<bool>>(TEXT("RootPoint"));
-const auto PV::DynamicMeshHelper::LengthFromRootAttributeDefinition  = MakeUnique<PV::TDynamicMeshVertexAttributeDefinition<float>>(TEXT("LengthFromRoot"));
-const auto PV::DynamicMeshHelper::NextBranchPointAttributeDefinition = MakeUnique<PV::TDynamicMeshVertexAttributeDefinition<int32>>(TEXT("NextBranchPoint"));
+const PV::TDynamicMeshVertexAttributeDefinition<float> PV::DynamicMeshHelper::VertexScaleAttributeDefinition(TEXT("VertexScale"));
+const PV::TDynamicMeshVertexAttributeDefinition<bool> PV::DynamicMeshHelper::EndPointAttributeDefinition(TEXT("EndPoint"));
+const PV::TDynamicMeshVertexAttributeDefinition<bool> PV::DynamicMeshHelper::RootPointAttributeDefinition(TEXT("RootPoint"));
+const PV::TDynamicMeshVertexAttributeDefinition<float> PV::DynamicMeshHelper::LengthFromRootAttributeDefinition(TEXT("LengthFromRoot"));
+const PV::TDynamicMeshVertexAttributeDefinition<int32> PV::DynamicMeshHelper::NextBranchPointAttributeDefinition(TEXT("NextBranchPoint"));
 
 void PV::DynamicMeshHelper::AddDynamicMeshToCollection(const UE::Geometry::FDynamicMesh3& DynamicMesh, FManagedArrayCollection& InOutCollection, const FTransform& Offset)
 {

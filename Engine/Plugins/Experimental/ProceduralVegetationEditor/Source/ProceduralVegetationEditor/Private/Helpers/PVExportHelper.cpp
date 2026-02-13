@@ -14,7 +14,7 @@
 #include "ProceduralVegetation.h"
 #include "ProceduralVegetationEditorModule.h"
 #include "ProceduralVegetationLink.h"
-#include "PVExportParams.h"
+#include "Params/PVExportParams.h"
 #include "PVWindSettings.h"
 #include "RenderUtils.h"
 #include "SkinnedAssetCompiler.h"

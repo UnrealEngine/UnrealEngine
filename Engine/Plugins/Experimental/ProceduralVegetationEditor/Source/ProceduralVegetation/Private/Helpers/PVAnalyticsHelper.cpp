@@ -4,7 +4,7 @@
  
 #include "EngineAnalytics.h"
 #include "ProceduralVegetationModule.h"
-#include "PVExportParams.h"
+#include "Params/PVExportParams.h"
 #include "Engine/RendererSettings.h"
 #include "Facades/PVFoliageFacade.h"
 #include "GeometryCollection/GeometryCollection.h"

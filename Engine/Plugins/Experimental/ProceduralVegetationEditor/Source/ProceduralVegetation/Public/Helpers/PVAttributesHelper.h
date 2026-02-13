@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Facades/PVAttributes.h"
+#include "Utils/PVAttributes.h"
 
 namespace PV::AttributesHelper
 {
@@ -11,7 +11,9 @@ namespace PV::AttributesHelper
 		int32 BranchIndex
 	)
 	{
-		return BranchNumberAttribute.Find(BranchParentNumberAttribute[BranchIndex]);
+		return BranchParentNumberAttribute.IsValidIndex(BranchIndex) 
+			? BranchNumberAttribute.Find(BranchParentNumberAttribute[BranchIndex])
+			: INDEX_NONE;
 	}
 
 	inline TArray<int32> GetPlantBranchIndices(
@@ -577,15 +579,18 @@ namespace PV::AttributesHelper
 		int32 BranchIndex
 	)
 	{
-		if (GetBranchParentIndex(BranchParentNumberAttribute, BranchNumberAttribute, BranchIndex) == INDEX_NONE)
+		if (BranchPointsAttribute.IsValidIndex(BranchIndex))
 		{
-			return TArrayView<const int32>(BranchPointsAttribute[BranchIndex]);
-		}
+			if (GetBranchParentIndex(BranchParentNumberAttribute, BranchNumberAttribute, BranchIndex) == INDEX_NONE)
+			{
+				return TArrayView<const int32>(BranchPointsAttribute[BranchIndex]);
+			}
 
-		const TArray<int32>& Points = BranchPointsAttribute[BranchIndex];
-		if (Points.Num() > 1)
-		{
-			return TArrayView<const int32>(&Points[1], Points.Num() - 1);
+			const TArray<int32>& Points = BranchPointsAttribute[BranchIndex];
+			if (Points.Num() > 1)
+			{
+				return TArrayView<const int32>(&Points[1], Points.Num() - 1);
+			}
 		}
 
 		return TArrayView<const int32>();

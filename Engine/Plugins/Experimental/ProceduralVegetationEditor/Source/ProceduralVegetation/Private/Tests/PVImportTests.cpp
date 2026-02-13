@@ -3,7 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Tests/PVTestsCommon.h"
-#include "Importer/PVImportHelpers.h"
+#include "Helpers/PVImportHelpers.h"
 #include "Facades/PVAttributesNames.h"
 
 #define PV_IMPORTER_TEST(TestName) PV_SIMPLE_AUTOMATION_TEST(Importer, TestName)
