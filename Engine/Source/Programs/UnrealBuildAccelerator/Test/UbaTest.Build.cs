@@ -9,6 +9,8 @@ public class UbaTest : ModuleRules
 	{
 		PrivatePCHHeaderFile = "../Core/Public/UbaCorePch.h";
 		IWYUSupport = IWYUSupport.None;
+		
+		bRequiresPlatformSDK = true;
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 

@@ -9,6 +9,8 @@ public class UbaHost : ModuleRules
 	{
 		PrivatePCHHeaderFile = "../Core/Public/UbaCorePch.h";
 
+		bRequiresPlatformSDK = true;
+
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		StaticAnalyzerDisabledCheckers.Clear();
 

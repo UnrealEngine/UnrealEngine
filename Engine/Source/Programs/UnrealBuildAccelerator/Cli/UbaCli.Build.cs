@@ -12,6 +12,8 @@ public class UbaCli : ModuleRules
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		StaticAnalyzerDisabledCheckers.Clear();
 
+		bRequiresPlatformSDK = true;
+
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"UbaCommon",
 		});
