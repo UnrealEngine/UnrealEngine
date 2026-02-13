@@ -72,7 +72,7 @@ void FSmartObjectBindingCollection::ForEachBinding(TFunctionRef<void(const FProp
 void FSmartObjectBindingCollection::ForEachBinding(const FPropertyBindingIndex16 InBegin, const FPropertyBindingIndex16 InEnd
 	, const TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const
 {
-	ensureMsgf(InBegin.IsValid() && InEnd.IsValid(), TEXT("%hs expects valid indices."), __FUNCTION__);
+	checkf(InBegin.IsValid() && InEnd.IsValid(), TEXT("%hs expects valid indices."), __FUNCTION__);
 
 	const TConstArrayView<FSmartObjectDefinitionPropertyBinding> Bindings = PropertyBindings;
 	for (int32 BindingIndex = InBegin.Get(); BindingIndex < InEnd.Get(); ++BindingIndex)
@@ -94,6 +94,20 @@ void FSmartObjectBindingCollection::VisitBindings(TFunctionRef<EVisitResult(cons
 	for (const FPropertyBindingBinding& Binding : PropertyBindings)
 	{
 		if (InFunction(Binding) == EVisitResult::Break)
+		{
+			break;
+		}
+	}
+}
+
+void FSmartObjectBindingCollection::VisitBindings(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd,
+	TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const
+{
+	checkf(InBegin.IsValid() && InEnd.IsValid(), TEXT("%hs expects valid indices."), __FUNCTION__);
+	
+	for (int32 BindingIdx = InBegin.Get(); BindingIdx < InEnd.Get(); ++BindingIdx)
+	{
+		if (InFunction(PropertyBindings[BindingIdx], BindingIdx) == EVisitResult::Break)
 		{
 			break;
 		}

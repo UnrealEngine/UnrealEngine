@@ -129,7 +129,7 @@ void FStateTreeEditorPropertyBindings::ForEachBinding(TFunctionRef<void(const FP
 void FStateTreeEditorPropertyBindings::ForEachBinding(const FPropertyBindingIndex16 InBegin, const FPropertyBindingIndex16 InEnd
 	, const TFunctionRef<void(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const
 {
-	ensureMsgf(InBegin.IsValid() && InEnd.IsValid(), TEXT("%hs expects valid indices."), __FUNCTION__);
+	checkf(InBegin.IsValid() && InEnd.IsValid(), TEXT("%hs expects valid indices."), __FUNCTION__);
 
 	for (int32 BindingIndex = InBegin.Get(); BindingIndex < InEnd.Get(); ++BindingIndex)
 	{
@@ -150,6 +150,20 @@ void FStateTreeEditorPropertyBindings::VisitBindings(TFunctionRef<EVisitResult(c
 	for (const FStateTreePropertyPathBinding& Binding : PropertyBindings)
 	{
 		if (InFunction(Binding) == EVisitResult::Break)
+		{
+			break;
+		}
+	}
+}
+
+void FStateTreeEditorPropertyBindings::VisitBindings(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd,
+	TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) const
+{
+	checkf(InBegin.IsValid() && InEnd.IsValid(), TEXT("%hs expects valid indices."), __FUNCTION__);
+
+	for (int32 BindingIndex = InBegin.Get(); BindingIndex < InEnd.Get(); ++BindingIndex)
+	{
+		if (InFunction(PropertyBindings[BindingIndex], BindingIndex) == EVisitResult::Break)
 		{
 			break;
 		}

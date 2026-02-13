@@ -176,7 +176,7 @@ public:
 	virtual void ForEachBinding(TFunctionRef<void(const FPropertyBindingBinding& Binding)> InFunction) const PURE_VIRTUAL(FPropertyBindingBindingCollection::ForEachBinding, );
 
 	/**
-	 * Iterates through all bindings between indices [Begin, End[ and calls the provided function on each non-mutable binding.
+	 * Iterates through all bindings between indices [Begin, End) and calls the provided function on each non-mutable binding.
 	 * @param InBegin Index of the first binding to process
 	 * @param InEnd Index to one past the last binding to process
 	 * @param InFunction Function to call on each binding.
@@ -204,7 +204,20 @@ public:
 	 * @see VisitMutableBindings, ForEachBinding, ForEachMutableBinding
 	 */
 	virtual void VisitBindings(TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding)> InFunction) const PURE_VIRTUAL(FPropertyBindingBindingCollection::VisitBindings, );
-
+	
+	/**
+	 * Iterates all bindings between indices [Begin, End) and calls the provided function on each non-mutable binding.
+	 * That function must return whether the iteration should stop or not (i.e., EVisitResult::Break / Continue).
+	 * @param InBegin Index of the first binding to process
+	 * @param InEnd Index to one past the last binding to process
+	 * @param InFunction Function to call on each binding and that indicates whether the visit should stop
+	 * @note To be able to modify the binding use VisitMutableBindings
+	 * @note If breaking the iteration is not required, consider using ForEachBinding or ForEachMutableBinding
+	 * @see VisitMutableBindings, ForEachBinding, ForEachMutableBinding
+	 */
+	virtual void VisitBindings(FPropertyBindingIndex16 InBegin, FPropertyBindingIndex16 InEnd, TFunctionRef<EVisitResult(const FPropertyBindingBinding& Binding, const int32 BindingIndex)> InFunction) 
+		const PURE_VIRTUAL(FPropertyBindingBindingCollection::VisitBindings, );
+	
 	/**
 	 * Iterates through all bindings and calls the provided function on each mutable binding.
 	 * That function must return whether the iteration should stop or not (i.e., EVisitResult::Break / Continue).
@@ -214,7 +227,7 @@ public:
 	 * @see VisitBindings, ForEachBinding, ForEachMutableBinding
 	 */
 	virtual void VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction) PURE_VIRTUAL(FPropertyBindingBindingCollection::VisitMutableBindings, );
-
+	
 	/**
 	 * Clears all bindings and related data.
 	 */
