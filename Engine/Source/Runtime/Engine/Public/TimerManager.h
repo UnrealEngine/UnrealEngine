@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include "AutoRTFM.h"
 #include "CoreMinimal.h"
 #include "Stats/Stats.h"
 #include "UObject/Object.h"
@@ -129,10 +128,6 @@ struct FTimerManagerTimerParameters
 
 /** 
  * Class to globally manage timers.
- *
- * FTimerManager supports transactional usage from both the open and closed, so
- * long as you do not mix open and closed calls to the same timer. FTimerManager
- * must not be destructed within a transaction.
  */
 class FTimerManager : public FNoncopyable
 {
@@ -417,7 +412,7 @@ private:
 // This should be private, but needs to be public for testing.
 public:
 	/** Generates a handle for a timer at a given index */
-	AUTORTFM_OPEN ENGINE_API FTimerHandle GenerateHandle(int32 Index);
+	ENGINE_API FTimerHandle GenerateHandle(int32 Index);
 
 // These should be private, but need to be protected so IMPLEMENT_GET_PROTECTED_FUNC works for testing.
 protected:
@@ -445,28 +440,11 @@ private:
 	}
 	ENGINE_API FTimerData& GetTimer(FTimerHandle const& InHandle);
 
-	/**
-	 * Adds a timer to the Timers list, also updating the TimerIndicesByObject map.
-	 * If TimerData.Handle is valid then the Timers array must already contain a
-	 * timer with this handle, which will be replaced with TimerData.
-	 * Returns the TimerData.Handle if valid, otherwise a new generated handle.
-	 */
+	/** Adds a timer from the Timers list, also updating the TimerIndicesByObject map.  Returns the insertion index. */
 	ENGINE_API FTimerHandle AddTimer(FTimerData&& TimerData);
-	
 	/** Removes a timer from the Timers list at the given index, also cleaning up the TimerIndicesByObject map */
 	ENGINE_API void RemoveTimer(FTimerHandle Handle);
 	ENGINE_API bool WillRemoveTimerAssert(FTimerHandle Handle) const;
-
-	/* State mutation functions with transactional rollback handling */
-	ENGINE_API void PushToActiveTimerHeap(FTimerHandle Handle);
-	ENGINE_API void RemoveFromActiveTimerHeap(FTimerHandle Handle);
-	ENGINE_API void AddToPendingTimerSet(FTimerHandle Handle);
-	ENGINE_API void RemoveFromPendingTimerSet(FTimerHandle Handle);
-	ENGINE_API void AddToPausedTimerSet(FTimerHandle Handle);
-	ENGINE_API void RemoveFromPausedTimerSet(FTimerHandle Handle);
-	ENGINE_API void SetTimerStatus(FTimerData& Timer, ETimerStatus NewStatus);
-	ENGINE_API void SetTimerStatusAndExpireTime(FTimerData& Timer, ETimerStatus NewStatus, double NewExpireTime);
-	ENGINE_API void InvalidateCurrentlyExecutingTimer();
 
 	/** The array of timers - all other arrays will index into this */
 	TSparseArray<FTimerData> Timers;
