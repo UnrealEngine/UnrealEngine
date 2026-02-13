@@ -644,8 +644,11 @@ private:
 	/** Creates all internal widgets for the tabs to point at */
 	void CreateInternalWidgets();
 	
-	/** Collects all groups for all material expressions */
-	void GetAllMaterialExpressionGroups(TArray<FString>* OutGroups);
+	/** Updates and returns all groups for all material expressions */
+	void UpdateAndGetMaterialExpressionGroups(TArray<FString>* OutGroups);
+
+	/** Updates all groups for all material expressions*/
+	void UpdateMaterialExpressionGroups();
 
 	/** Updates the 3D and UI preview viewport visibility based on material domain */
 	void UpdatePreviewViewportsVisibility();

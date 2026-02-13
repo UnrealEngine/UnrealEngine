@@ -2915,17 +2915,25 @@ void UMaterial::ReleaseResourcesAndMutateDDCKey(const FGuid& TransformationId)
 	}
 }
 
-bool UMaterial::AttemptInsertNewGroupName(const FString & InNewName)
+const FParameterGroupData* UMaterial::GetSortingGroup(const FString& InGroupName)
 {
 #if WITH_EDITOR
 	UMaterialEditorOnlyData* LocalData = GetEditorOnlyData();
 	if (LocalData)
 	{
-		FParameterGroupData* ParameterGroupDataElement = LocalData->ParameterGroupData.FindByPredicate([&InNewName](const FParameterGroupData& DataElement)
-		{
-			return InNewName == DataElement.GroupName;
-		});
+		return LocalData->ParameterGroupData.FindByKey(InGroupName);
+	}
+#endif
+	return nullptr;
+}
 
+bool UMaterial::AttemptInsertNewGroupName(const FString& InNewName)
+{
+#if WITH_EDITOR
+	UMaterialEditorOnlyData* LocalData = GetEditorOnlyData();
+	if (LocalData)
+	{
+		FParameterGroupData* ParameterGroupDataElement = LocalData->ParameterGroupData.FindByKey(InNewName);
 		if (ParameterGroupDataElement == nullptr)
 		{
 			FParameterGroupData NewGroupData;

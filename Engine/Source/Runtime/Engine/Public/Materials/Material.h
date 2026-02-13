@@ -293,15 +293,31 @@ struct FParameterGroupData
 		GroupSortPriority = 0;
 	}
 
+	FParameterGroupData(const FString& InString)
+		: GroupName(InString),
+		GroupSortPriority(0)
+	{
+	}
+
 	FParameterGroupData(const FString& InString, int32 InSortPriority)
 	:	GroupName(InString),
 		GroupSortPriority(InSortPriority)
 	{
 	}
 
+	bool operator<(const FParameterGroupData& Other) const
+	{
+		return GroupName < Other.GroupName;
+	}
+
+	friend uint32 GetTypeHash(const FParameterGroupData& InGroupData)
+	{
+		return GetTypeHash(InGroupData.GroupName);
+	}
+
 	bool operator==(const FParameterGroupData& Other) const
 	{
-		return GroupName == Other.GroupName && GroupSortPriority == Other.GroupSortPriority;
+		return GroupName == Other.GroupName;
 	}
 };
 
@@ -1680,6 +1696,9 @@ public:
 #if WITH_EDITOR
 	ENGINE_API void UpdateCachedExpressionData();
 #endif
+
+	/** Try to get an existing sorting group with the given name. Nullptr if none is found. */
+	ENGINE_API const FParameterGroupData* GetSortingGroup(const FString& InGroupName);
 
 	/** Attempts to add a new group name to the Group Data struct. True if new name was added. */
 	ENGINE_API bool AttemptInsertNewGroupName(const FString& InNewName);

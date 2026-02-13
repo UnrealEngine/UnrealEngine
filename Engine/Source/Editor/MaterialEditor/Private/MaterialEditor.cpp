@@ -204,6 +204,12 @@ static TAutoConsoleVariable<int32> CVarMaterialEdMaxDerivedMaterialInstances(
 	-1,
 	TEXT("Limits amount of derived material instance shown in platform stats. Use negative number to disable the limit. Material editor must be re-opened if changed at runtime."));
  
+static TAutoConsoleVariable<bool> CVarMaterialEdGroupSortIncludeFunctions(
+	TEXT("r.MaterialEditor.GroupSortIncludeFunctions"),
+	true,
+	TEXT("Whether Groups inside used Material Functions should be included in the sorting data."),
+	ECVF_Default);
+
 static void InvalidateSubstrateConversionVersion(UMaterial* Material)
 {
 	// The material has been updated, invalid the AutoConversion version
@@ -538,7 +544,7 @@ void FMaterialEditor::InitEditorForMaterial(UMaterial* InMaterial)
 	check(Material->GetExpressions().Find(nullptr) == INDEX_NONE);
 
 	TArray<FString> Groups;
-	GetAllMaterialExpressionGroups(&Groups);
+	UpdateAndGetMaterialExpressionGroups(&Groups);
 }
 
 void FMaterialEditor::InitEditorForMaterialFunction(UMaterialFunction* InMaterialFunction)
@@ -569,7 +575,7 @@ void FMaterialEditor::InitEditorForMaterialFunction(UMaterialFunction* InMateria
 	OriginalMaterial = Material;
 
 	TArray<FString> Groups;
-	GetAllMaterialExpressionGroups(&Groups);
+	UpdateAndGetMaterialExpressionGroups(&Groups);
 }
 
 void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UObject* ObjectToEdit )
@@ -984,7 +990,7 @@ FMaterialEditor::~FMaterialEditor()
 	MaterialEditorInstance = NULL;
 }
 
-void FMaterialEditor::GetAllMaterialExpressionGroups(TArray<FString>* OutGroups)
+void FMaterialEditor::UpdateAndGetMaterialExpressionGroups(TArray<FString>* OutGroups)
 {
 	UMaterialEditorOnlyData* EditorOnlyData = Material->GetEditorOnlyData();
 	if (!EditorOnlyData)
@@ -992,29 +998,74 @@ void FMaterialEditor::GetAllMaterialExpressionGroups(TArray<FString>* OutGroups)
 		return;
 	}
 
-	TArray<FParameterGroupData> UpdatedGroups;
-	for (const UMaterialExpression* MaterialExpression : Material->GetExpressions())
+	UpdateMaterialExpressionGroups();
+	for (const FParameterGroupData& GroupData : EditorOnlyData->ParameterGroupData)
+	{
+		OutGroups->Add(GroupData.GroupName);
+	}
+}
+
+void FMaterialEditor::UpdateMaterialExpressionGroups()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialInstanceEditor::UpdateMaterialExpressionGroups)
+
+	UMaterialEditorOnlyData* EditorOnlyData = Material->GetEditorOnlyData();
+	if (!EditorOnlyData)
+	{
+		return;
+	}
+
+	TArray<UMaterialExpression*> ExpressionsToParse = TArray<UMaterialExpression*>(Material->GetExpressions());
+
+	if (CVarMaterialEdGroupSortIncludeFunctions.GetValueOnGameThread())
+	{
+		TSet<UMaterialExpression*> FunctionsExpressions;
+
+		for (const UMaterialExpression* MaterialExpression : Material->GetExpressions())
+		{
+			if (const UMaterialExpressionMaterialFunctionCall* FunctionCall = Cast<UMaterialExpressionMaterialFunctionCall>(MaterialExpression))
+			{
+				if (FunctionCall->MaterialFunction)
+				{
+					TArray<UMaterialExpression*> FunctionExpressions;
+					FunctionCall->MaterialFunction->GetAllExpressionsOfType<UMaterialExpression>(FunctionExpressions);
+					FunctionsExpressions.Append(FunctionExpressions);
+				}
+			}
+		}
+
+		ExpressionsToParse.Append(FunctionsExpressions.Array());
+	}
+
+	TSet<FParameterGroupData> UpdatedGroups;
+	for (const UMaterialExpression* MaterialExpression : ExpressionsToParse)
 	{
 		FMaterialParameterMetadata ParameterMeta;
 		if (MaterialExpression->GetParameterValue(ParameterMeta))
 		{
-			const FString GroupName = ParameterMeta.Group.ToString();
-			OutGroups->AddUnique(GroupName);
-			if (Material->AttemptInsertNewGroupName(GroupName))
+			if (ParameterMeta.Group.IsNone())
 			{
-				UpdatedGroups.Add(FParameterGroupData(GroupName, 0));
+				continue;
+			}
+
+			const FString GroupName = ParameterMeta.Group.ToString();
+
+			if (const FParameterGroupData* GroupData = Material->GetSortingGroup(GroupName))
+			{
+				UpdatedGroups.Add(*GroupData);
 			}
 			else
 			{
-				FParameterGroupData* ParameterGroupDataElement = EditorOnlyData->ParameterGroupData.FindByPredicate([&GroupName](const FParameterGroupData& DataElement)
-				{
-					return GroupName == DataElement.GroupName;
-				});
-				UpdatedGroups.AddUnique(FParameterGroupData(GroupName, ParameterGroupDataElement->GroupSortPriority));
+				UpdatedGroups.Add(FParameterGroupData(GroupName, 0));
 			}
 		}
 	}
-	EditorOnlyData->ParameterGroupData = UpdatedGroups;
+
+	TArray<FParameterGroupData> UpdatedGroupsArray = UpdatedGroups.Array();
+	UpdatedGroupsArray.Sort(); // Sort groups based on name
+
+	// This indirectly gets rid of any groups which might have been removed
+	EditorOnlyData->ParameterGroupData = UpdatedGroupsArray;
 }
 
 void FMaterialEditor::UpdatePreviewViewportsVisibility()
@@ -1573,7 +1624,7 @@ void FMaterialEditor::CreateInternalWidgets()
 	MaterialDetailsView = PropertyEditorModule.CreateDetailView( DetailsViewArgs );
 
 	FOnGetDetailCustomizationInstance LayoutExpressionParameterDetails = FOnGetDetailCustomizationInstance::CreateStatic(
-		&FMaterialExpressionParameterDetails::MakeInstance, FOnCollectParameterGroups::CreateSP(this, &FMaterialEditor::GetAllMaterialExpressionGroups) );
+		&FMaterialExpressionParameterDetails::MakeInstance, FOnCollectParameterGroups::CreateSP(this, &FMaterialEditor::UpdateAndGetMaterialExpressionGroups) );
 
 	MaterialDetailsView->RegisterInstancedCustomPropertyLayout( 
 		UMaterialExpressionParameter::StaticClass(), 
@@ -1601,7 +1652,7 @@ void FMaterialEditor::CreateInternalWidgets()
 		);
 
 	FOnGetDetailCustomizationInstance LayoutLayerExpressionParameterDetails = FOnGetDetailCustomizationInstance::CreateStatic(
-		&FMaterialExpressionLayersParameterDetails::MakeInstance, FOnCollectParameterGroups::CreateSP(this, &FMaterialEditor::GetAllMaterialExpressionGroups));
+		&FMaterialExpressionLayersParameterDetails::MakeInstance, FOnCollectParameterGroups::CreateSP(this, &FMaterialEditor::UpdateAndGetMaterialExpressionGroups));
 
 	MaterialDetailsView->RegisterInstancedCustomPropertyLayout(
 		UMaterialExpressionMaterialAttributeLayers::StaticClass(),
@@ -8265,6 +8316,12 @@ void FMaterialEditor::OnSelectedNodesChanged(const TSet<class UObject*>& NewSele
 	GetDetailView()->SetObjects( SelectedObjects, true );
 	FocusDetailsPanel();
 	
+	if (SelectedObjects.Num() == 1 && SelectedObjects[0] == Material)
+	{
+		// Update when we display the material details, in case any MF parameter was modified
+		UpdateMaterialExpressionGroups();
+	}
+
 	if (bHideUnrelatedNodes)
 	{
 		if (!bLockNodeFadeState)

@@ -51,6 +51,13 @@
 #include "MaterialShared.h"
 #include "SColorGradientEditor.h"
 #include "SWarningOrErrorBox.h"
+#include "IDetailChildrenBuilder.h"
+
+static TAutoConsoleVariable<bool> CVarMaterialEdUseGroupCustomUI(
+	TEXT("r.MaterialEditor.UseGroupsCustomUI"),
+	true,
+	TEXT("Whether Custom UI should be used for Groups Priorities."),
+	ECVF_Default);
 
 
 #define LOCTEXT_NAMESPACE "MaterialEditor"
@@ -877,6 +884,112 @@ static void HandleNewMaterialTranslatorToggleProperty(IDetailLayoutBuilder& Deta
 		];
 }
 
+class FDetailGroupsPrioritiesBuilder : public FDetailArrayBuilder, public TSharedFromThis<FDetailGroupsPrioritiesBuilder>
+{
+public:
+
+	FDetailGroupsPrioritiesBuilder(TSharedRef<IPropertyHandle> InBaseProperty, bool InGenerateHeader = true)
+		: FDetailArrayBuilder(InBaseProperty, InGenerateHeader, false /* InDisplayResetToDefault */, false /* InDisplayElementNum */)
+	{}
+
+	virtual void GenerateHeaderRowContent(FDetailWidgetRow& NodeRow) override
+	{
+		if (GetShouldGenerateHeader())
+		{
+			TSharedPtr<SHorizontalBox> ContentHorizontalBox;
+			SAssignNew(ContentHorizontalBox, SHorizontalBox);
+
+			ContentHorizontalBox->AddSlot()
+			[
+				SNew(SSearchBox)
+				.OnTextChanged(this, &FDetailGroupsPrioritiesBuilder::OnFilterTextChanged)
+			];
+
+			NodeRow
+			.FilterString(LOCTEXT("ParameterGroupsName", "Parameter Groups Priorities"))
+			.NameContent()
+			[
+				GetPropertyHandle()->CreatePropertyNameWidget(LOCTEXT("ParameterGroupsName", "Parameter Groups Priorities"), FText::GetEmpty())
+			]
+			.ValueContent()
+			[
+				ContentHorizontalBox.ToSharedRef()
+			];
+		}
+	}
+
+	void OnFilterTextChanged(const FText& InFilterText)
+	{
+		CurrentFilterText = InFilterText.ToString();
+		RefreshChildren();
+	}
+
+	virtual void GenerateChildContent(IDetailChildrenBuilder& ChildrenBuilder) override
+	{
+		TSharedPtr<IPropertyHandleArray> LocalArrayProperty = GetPropertyHandle()->AsArray();
+
+		uint32 NumChildren = 0;
+		LocalArrayProperty->GetNumElements(NumChildren);
+
+		for (uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
+		{
+			TSharedRef<IPropertyHandle> ElementHandle = LocalArrayProperty->GetElement(ChildIndex);
+
+			GenerateSortingGroupsWidget(ElementHandle, ChildIndex, ChildrenBuilder);
+		}
+	}
+
+	void GenerateSortingGroupsWidget(TSharedRef<IPropertyHandle> PropertyHandle, int32 ArrayIndex, IDetailChildrenBuilder& ChildrenBuilder)
+	{
+		const TSharedPtr<IPropertyHandle> GroupNameProp = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FParameterGroupData, GroupName));
+
+		FString PropDisplayValue;
+		GroupNameProp->GetValueAsDisplayString(PropDisplayValue);
+
+		if (!CurrentFilterText.IsEmpty())
+		{
+			if (!PropDisplayValue.Contains(CurrentFilterText))
+			{
+				return;
+			}
+		}
+
+		IDetailPropertyRow& PropertyRow = ChildrenBuilder.AddProperty(PropertyHandle);
+
+		const TSharedPtr<IPropertyHandle> GroupPrioProp = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FParameterGroupData, GroupSortPriority));
+
+		FUIAction CopyAction;
+		FUIAction PasteAction;
+		GroupPrioProp->CreateDefaultPropertyCopyPasteActions(CopyAction, PasteAction);
+
+		PropertyRow.CustomWidget(false)
+			.OverrideResetToDefault(FResetToDefaultOverride::Create(
+			true,
+			FSimpleDelegate::CreateLambda([GroupPrioProp]()
+			{
+				if (GroupPrioProp)
+				{
+					GroupPrioProp->ResetToDefault();
+				}
+			})))
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(FText::FromString(PropDisplayValue))
+			]
+			.ValueContent()
+			[
+				GroupPrioProp->CreatePropertyValueWidget()
+			]
+			.CopyAction(CopyAction)
+			.PasteAction(PasteAction);
+	}
+
+	private:
+	FString CurrentFilterText;
+	TSharedPtr<SSearchBox> GroupSearchBox;
+};
+
 void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& DetailLayout )
 {	
 	TArray<TWeakObjectPtr<UObject> > Objects;
@@ -1045,6 +1158,17 @@ void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& Detai
 				}
 			}
 		}
+	}
+
+	if (CVarMaterialEdUseGroupCustomUI.GetValueOnGameThread())
+	{
+		IDetailCategoryBuilder& GroupSortingCategory = DetailLayout.EditCategory("Group Sorting");
+
+		TSharedPtr<IPropertyHandle> SortingGroupDataProperty = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMaterialEditorOnlyData, ParameterGroupData), UMaterialEditorOnlyData::StaticClass());
+		check(SortingGroupDataProperty);
+
+		TSharedRef<FDetailGroupsPrioritiesBuilder> SortingGroupDataBuilder = MakeShared<FDetailGroupsPrioritiesBuilder>(SortingGroupDataProperty.ToSharedRef());
+		GroupSortingCategory.AddCustomBuilder(SortingGroupDataBuilder);
 	}
 }
 
