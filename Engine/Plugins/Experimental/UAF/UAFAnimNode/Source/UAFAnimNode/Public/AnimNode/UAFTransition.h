@@ -38,7 +38,7 @@ struct FUAFTransitionData
 
 	virtual TSharedPtr<FUAFAnimNodeInstance> CreateInstance(FUAFAnimNodeUpdateContext& Context, TSharedPtr<FUAFAnimNodeInstance> Source, TSharedPtr<FUAFAnimNodeInstance> Target) const
 	{
-		ensureMsgf(false, TEXT("Animation Controller CreateInstance Unimplemented!!"));
+		ensureMsgf(false, TEXT("FUAFTransition CreateInstance Unimplemented!!"));
 		return nullptr;
 	};
 
@@ -76,7 +76,7 @@ struct FUAFBasicTransitionInstance : public FUAFAnimNodeInstance, public IUAFTra
  * FBasicUAFTransitionBlendNodeData
  *
  */
-USTRUCT()
+USTRUCT(DisplayName = "Basic Transition")
 struct FUAFBasicTransitionData : public FUAFTransitionData
 {
 	GENERATED_BODY()
@@ -89,6 +89,10 @@ struct FUAFBasicTransitionData : public FUAFTransitionData
 
 	virtual TSharedPtr<FUAFAnimNodeInstance> CreateInstance(FUAFAnimNodeUpdateContext& Context, TSharedPtr<FUAFAnimNodeInstance> Source, TSharedPtr<FUAFAnimNodeInstance> Target) const override
 	{
+		if (Duration <= 0)
+		{
+			return Target;			
+		}
 		return MakeShared<FUAFBasicTransitionInstance>(Source,Target,Duration,BlendOption);
 	};
 };

@@ -28,7 +28,7 @@ void FUAFSequencePlayerNodeInstance::Update(FUAFAnimNodeUpdateContext& Context, 
 		const float SequenceLength = Sequence->GetPlayLength();
 
 		DeltaTimeRecord.Set(CurrentTime, DeltaTime);
-		FAnimationRuntime::AdvanceTime(bIsLooping, DeltaTime, CurrentTime, SequenceLength);
+		TimeAdvanceResult = FAnimationRuntime::AdvanceTime(bIsLooping, DeltaTime, CurrentTime, SequenceLength);
 	
 		FAnimNextAnimSequenceKeyframeTask Task;
 		Task.AnimSequence = Sequence;
@@ -57,18 +57,23 @@ void FUAFSequencePlayerNodeInstance::SetCurrentTime(float InCurrentTime)
 	CurrentTime = InCurrentTime;
 }
 
-bool FUAFSequencePlayerNodeInstance::IsLooping()
+ETypeAdvanceAnim FUAFSequencePlayerNodeInstance::GetTimeAdvanceResult() const
+{
+	return TimeAdvanceResult;
+}
+
+bool FUAFSequencePlayerNodeInstance::IsLooping() const
 {
 	return bIsLooping;
 }
 
 
-float FUAFSequencePlayerNodeInstance::GetCurrentTime()
+float FUAFSequencePlayerNodeInstance::GetCurrentTime() const
 {
 	return CurrentTime;
 }
 
-float FUAFSequencePlayerNodeInstance::GetLength()
+float FUAFSequencePlayerNodeInstance::GetLength() const
 {
 	if (Sequence)
 	{

@@ -19,10 +19,11 @@ namespace UE::UAF
 struct IUAFAnimNodeTimeline
 {
 	static constexpr FAnimNodeInterfaceId InterfaceId = FConstExprUID::MakeFromString(TEXT("IUAFAnimNodeTimeline"));
-	virtual float GetCurrentTime() = 0;
-	virtual float GetLength() = 0;
-	virtual bool IsLooping() = 0;
+	virtual float GetCurrentTime() const = 0;
+	virtual float GetLength() const = 0;
+	virtual bool IsLooping() const = 0;
 	virtual void SetCurrentTime(float CurrentTime) = 0;
+	virtual ETypeAdvanceAnim GetTimeAdvanceResult() const = 0;
 };
 
 

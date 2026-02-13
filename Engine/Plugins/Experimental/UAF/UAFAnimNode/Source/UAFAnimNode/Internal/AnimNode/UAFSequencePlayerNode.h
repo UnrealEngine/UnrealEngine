@@ -24,23 +24,25 @@ struct FUAFSequencePlayerNodeInstance : public FUAFAnimNodeInstance, public IUAF
 	virtual void* GetInterface(FAnimNodeInterfaceId Id) override;
 
 	// IUAFAnimNodeTimeline
-	virtual float GetCurrentTime() override;
+	virtual float GetCurrentTime() const override;
 	virtual void SetCurrentTime(float InCurrentTime) override;
-	virtual bool IsLooping() override;
-	virtual float GetLength() override;
+	virtual bool IsLooping() const override;
+	virtual float GetLength() const override;
+	virtual ETypeAdvanceAnim GetTimeAdvanceResult() const override;
 
 private:
 	/** Delta time range required for root motion extraction **/
 	FDeltaTimeRecord DeltaTimeRecord;
 	float CurrentTime = 0.0f;
 
-	TObjectPtr<const UAnimSequence> Sequence;
+	const UAnimSequence* Sequence = nullptr;
+	ETypeAdvanceAnim TimeAdvanceResult;
 	bool bIsLooping;
 };
 
 
 // AnimNode Data for playing an AnimSequence
-USTRUCT()
+USTRUCT(DisplayName = "Sequence Player")
 struct FUAFSequencePlayerNodeData : public FUAFAnimNodeData
 #if CPP
 , public IUAFAnimNodeDataHasAsset
