@@ -553,6 +553,8 @@ void MovieSceneHelpers::GetDescendantMovieScenes(UMovieSceneSequence* InSequence
 
 void MovieSceneHelpers::DisableTrack(UMovieSceneTrack* Track)
 {
+	Track->Modify();
+
 	// Disable the entire track or each of the rows
 	if (Track->GetMaxRowIndex() == 0)
 	{
