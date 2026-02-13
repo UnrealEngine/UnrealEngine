@@ -7,6 +7,7 @@
 #include "NiagaraShaderParametersBuilder.h"
 #include "NiagaraParameterStore.h"
 #include "NiagaraRenderThreadDeletor.h"
+#include "NiagaraRuntimeTypeUtilities.h"
 #include "NiagaraSceneComponentUtils.h"
 #include "NiagaraSystemInstance.h"
 
@@ -135,22 +136,19 @@ namespace NDIPropertyInterfaceLocal
 		TConstArrayView<uint8> GetCpuPropertyInterfaceData() const { return CpuPropertyInterfaceData; }
 
 	private:
-		template<typename TTypeFrom, typename TTypeTo>
-		void AddProperty(UStruct* Struct, FProperty* InterfaceProperty, FProperty* ClassProperty, const uint8* SourceObject, const FNiagaraTypeDefinition& TypeDef)
+		void AddProperty(UStruct* Struct, FProperty* InterfaceProperty, FProperty* ClassProperty, const uint8* SourceObject, const FNiagaraRuntimeTypeUtilities::FTypeConverter* TypeConverter)
 		{
+			check(TypeConverter && TypeConverter->ToNiagara);
+
 			const FString UnmangledPropertyName = Verse::Names::Private::UnmangleCasedName(InterfaceProperty->GetFName());
 			const FName PropertyName(*UnmangledPropertyName);
-			VariableToOffsets.Emplace(FNiagaraVariableBase(TypeDef, PropertyName), CpuPropertyInterfaceData.Num());
+			VariableToOffsets.Emplace(FNiagaraVariableBase(TypeConverter->TypeDef, PropertyName), CpuPropertyInterfaceData.Num());
 
 			const uint32 SrcOffset = ClassProperty->GetOffset_ForInternal();
 			const uint32 DstOffset = CpuPropertyInterfaceData.Num();
-			CpuPropertyInterfaceData.AddUninitialized(sizeof(TTypeTo));
-
-			TTypeFrom FromValue;
-			FMemory::Memcpy(&FromValue, SourceObject + SrcOffset, sizeof(TTypeFrom));
-
-			const TTypeTo ToValue = TTypeTo(FromValue);
-			FMemory::Memcpy(CpuPropertyInterfaceData.GetData() + DstOffset, &ToValue, sizeof(TTypeTo));
+			
+			CpuPropertyInterfaceData.AddUninitialized(TypeConverter->TypeDef.GetSize());
+			TypeConverter->ToNiagara(SourceObject + SrcOffset, CpuPropertyInterfaceData.GetData() + DstOffset);
 		}
 
 		void BuildProperties(UStruct* ClassStruct, UStruct* InterfaceStruct, const uint8* SourceObject)
@@ -160,6 +158,7 @@ namespace NDIPropertyInterfaceLocal
 				FNameBuilder PropertyNameBuilder;
 				InterfaceProperty->GetFName().ToString(PropertyNameBuilder);
 				PropertyNameBuilder.Append(TEXT("_Internal"));
+
 				FName PropertyName(PropertyNameBuilder.ToString());
 
 				// Interface proprties do not have the correct offset to the data so we need to find the property in the base class
@@ -170,41 +169,9 @@ namespace NDIPropertyInterfaceLocal
 					continue;
 				}
 
-				if (Property->IsA<const FIntProperty>())
+				if (const FNiagaraRuntimeTypeUtilities::FTypeConverter* TypeConverter = FNiagaraRuntimeTypeUtilities::FindTypeConverterForProperty(Property))
 				{
-					AddProperty<int32, int32>(InterfaceStruct, InterfaceProperty, Property, SourceObject, FNiagaraTypeDefinition::GetIntDef());
-				}
-				else if (Property->IsA<const FFloatProperty>())
-				{
-					AddProperty<float, float>(InterfaceStruct, InterfaceProperty, Property, SourceObject, FNiagaraTypeDefinition::GetFloatDef());
-				}
-				else if (Property->IsA<const FDoubleProperty>())
-				{
-					AddProperty<double, float>(InterfaceStruct, InterfaceProperty, Property, SourceObject, FNiagaraTypeDefinition::GetFloatDef());
-				}
-				else if ( const FStructProperty* StructProperty = CastField<const FStructProperty>(Property))
-				{
-					if (StructProperty->Struct == TBaseStructure<FVector2D>::Get())
-					{
-						AddProperty<FVector2D, FVector2f>(InterfaceStruct, InterfaceProperty, Property, SourceObject, FNiagaraTypeDefinition::GetVec2Def());
-					}
-					else if (StructProperty->Struct == TBaseStructure<FVector>::Get())
-					{
-						AddProperty<FVector, FVector3f>(InterfaceStruct, InterfaceProperty, Property, SourceObject, FNiagaraTypeDefinition::GetVec3Def());
-					}
-					else if (StructProperty->Struct == TBaseStructure<FVector4>::Get())
-					{
-						AddProperty<FVector4, FVector4f>(InterfaceStruct, InterfaceProperty, Property, SourceObject, FNiagaraTypeDefinition::GetVec4Def());
-					}
-					else if (StructProperty->Struct == TBaseStructure<FQuat>::Get())
-					{
-						AddProperty<FQuat, FQuat4f>(InterfaceStruct, InterfaceProperty, Property, SourceObject, FNiagaraTypeDefinition::GetQuatDef());
-					}
-					else if (StructProperty->Struct == TBaseStructure<FLinearColor>::Get())
-					{
-						AddProperty<FLinearColor, FLinearColor>(InterfaceStruct, InterfaceProperty, Property, SourceObject, FNiagaraTypeDefinition::GetColorDef());
-					}
-					// Note does not recurse the properties we only allow for top level
+					AddProperty(InterfaceStruct, InterfaceProperty, Property, SourceObject, TypeConverter);
 				}
 			}
 		}

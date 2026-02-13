@@ -12,6 +12,7 @@
 #include "NiagaraSettings.h"
 #include "NiagaraDataChannelManager.h"
 #include "NiagaraDataChannelDebugUtilities.h"
+#include "NiagaraRuntimeTypeUtilities.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraSimulationTaskPriority.h"
 #include "NiagaraUseOpenVDB.h"
@@ -322,6 +323,8 @@ void INiagaraModule::StartupModule()
 	LLM_SCOPE(ELLMTag::Niagara);
 	FNiagaraTypeDefinition::Init();
 	FNiagaraTypeRegistry::ProcessRegistryQueue();
+
+	FNiagaraRuntimeTypeUtilities::Initialize();
 
 	if (IsRunningCookCommandlet())
 	{
