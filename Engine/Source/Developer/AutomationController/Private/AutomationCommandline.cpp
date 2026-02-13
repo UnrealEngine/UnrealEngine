@@ -160,7 +160,14 @@ public:
 					FilterName += TEXT(".");
 				}
 
-				FiltersList.Add(FAutomatedTestFilter(FilterName, true, false));
+				FAutomatedTestFilter StartsWithFilter(FilterName, true, false);
+
+				if (!TagFilter.IsEmpty())
+				{
+					StartsWithFilter.Tags = GetTestTagFilter(TagFilter);
+				}
+
+				FiltersList.Add(StartsWithFilter);
 			}
 			else if (ArgumentName.StartsWith(GroupPrefix))
 			{
@@ -178,6 +185,15 @@ public:
 						// if found add all this groups filters to our current list
 						if (GroupEntry->Filters.Num() > 0)
 						{
+							if (!TagFilter.IsEmpty())
+							{
+								auto TagsFilter = GetTestTagFilter(TagFilter);
+								for (int32 j = 0; j < GroupEntry->Filters.Num(); ++j)
+								{
+									FAutomatedTestFilter* Filter = &(GroupEntry->Filters[j]);
+									Filter->Tags = TagsFilter;
+								}
+							}
 							FiltersList.Append(GroupEntry->Filters);
 						}
 						else
@@ -191,7 +207,7 @@ public:
 				{
 					UE_LOG(LogAutomationCommandLine, Error, TEXT("No matching group named %s"), *GroupName);
 				}
-			}			
+			}
 			else
 			{
 				bool bMatchFromStart = false;
@@ -276,12 +292,17 @@ public:
 
 				UE_LOG(LogAutomationCommandLine, Display, TEXT("Applying Automation Test tag filter '%s'"), *TagFilterValue);
 				FAutomationGroupFilter* FilterTags = new FAutomationGroupFilter();
-				TArray<FAutomatedTestTagFilter> TagList;
-				TagList.Add(FAutomatedTestTagFilter(TagFilterValue));
-				FilterTags->SetTagFilter(TagList);
+				FilterTags->SetTagFilter(GetTestTagFilter(TagFilterValue));
 				AutomationFilters->Add(MakeShareable(FilterTags));
 			}
 		}
+	}
+
+	TArray<FAutomatedTestTagFilter> GetTestTagFilter(FString InTagFilter)
+	{
+		TArray<FAutomatedTestTagFilter> TagList;
+		TagList.Add(FAutomatedTestTagFilter(InTagFilter));
+		return TagList;
 	}
 
 	void HandleRefreshTestCallback()
@@ -324,7 +345,14 @@ public:
 			
 			if (FilteredTestNames.Num() == 0)
 			{
-				LogCommandLineError(FString::Printf(TEXT("No automation tests matched '%s'"), *StringCommand));	
+				if (bAllowZeroTestResults)
+				{
+					UE_LOG(LogAutomationCommandLine, Warning, TEXT("No automation tests matched '%s'"), *StringCommand);
+				}
+				else
+				{
+					LogCommandLineError(FString::Printf(TEXT("No automation tests matched '%s'"), *StringCommand));
+				}
 			}
 			else
 			{
@@ -740,6 +768,15 @@ protected:
 						CVar->Set(*FilterValue);
 					}
 				}
+				else if (FParse::Command(&TempCmd, TEXT("ApplyTagFilter")))
+				{
+					TagFilter = FString(TempCmd).TrimStartAndEnd();
+					Ar.Logf(TEXT("Automation: Storing tag filter to be applied: '%s'"), *TagFilter);
+				}
+				else if (FParse::Command(&TempCmd, TEXT("AllowZeroTestResults")))
+				{
+					bAllowZeroTestResults = true;
+				}
 				else if (FParse::Command(&TempCmd, TEXT("Help")))
 				{
 					Ar.Logf(TEXT("Supported commands are: "));
@@ -757,6 +794,8 @@ protected:
 					Ar.Logf(TEXT("\tAutomation IgnoreLogEvents"));
 					Ar.Logf(TEXT("\tAutomation EnableStereoTests"));
 					Ar.Logf(TEXT("\tAutomation SetTagFilter"));
+					Ar.Logf(TEXT("\tAutomation ApplyTagFilter"));
+					Ar.Logf(TEXT("\tAutomation AllowZeroTestResults"));
 					bHandled = false;
 				}
 				else
@@ -821,6 +860,12 @@ private:
 
 	// Any that we encountered during processing. Used in 'Quit' to determine error code
 	TArray<FString> Errors;
+
+	// Tag filter expression to be set to each group
+	FString TagFilter;
+
+	// If true, do not return non-zero exit code when no tests were run
+	bool bAllowZeroTestResults = false;
 };
 
 const float FAutomationExecCmd::DefaultDelayTimer = 5.0f;

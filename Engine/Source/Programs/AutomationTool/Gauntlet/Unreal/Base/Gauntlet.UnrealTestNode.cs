@@ -1789,8 +1789,17 @@ namespace Gauntlet
 						}
 						else
 						{
+							bool bAllowZeroTestResults = Globals.Params.ParseParam("AllowZeroTestResults");
+
 							var Stream = InitPhase.GetStream();
-							Stream.AddError("No tests were executed!");
+							if (bAllowZeroTestResults)
+							{
+								Stream.AddWarning("No tests were executed, check test filter!");
+							}
+							else
+							{
+								Stream.AddError("No tests were executed!");
+							}
 							if (RoleResults != null)
 							{
 								// Add any relevant events collected through log parsing

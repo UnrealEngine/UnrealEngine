@@ -223,6 +223,17 @@ namespace UE
 
 			string AutomationTestArgument = string.Format("RunTest {0};", RunTest);
 
+			if (!string.IsNullOrEmpty(TagFilter))
+			{
+				AutomationTestArgument = $"ApplyTagFilter {TagFilter};{AutomationTestArgument}";
+			}
+
+			bool bAllowZeroTestResults = Globals.Params.ParseParam("AllowZeroTestResults");
+			if (bAllowZeroTestResults)
+			{
+				AutomationTestArgument = $"AllowZeroTestResults;{AutomationTestArgument}";
+			}
+
 			// if this is not attended then we'll quit the editor after the tests and disable any user interactions
 			if (this.Attended == false)
 			{
@@ -369,7 +380,6 @@ namespace UE
 					.Select(LogName => LogName + " Verbose"));
 				AppConfig.CommandLine += string.Format(" -LogCmds=\"{0}\"", LogCmdsString);
 			}
-
 		}
 	}
 
@@ -1015,9 +1025,19 @@ namespace UE
 					// If no tests were run then that's a failure (possibly a bad RunTest argument?)
 					if (TestResults == null || TestResults.Tests.Count == 0)
 					{
-						ExitReason = "No tests were executed!";
-						ExitCode = -1;
-						return UnrealProcessResult.InitializationFailure;
+						bool bAllowZeroTestResults = Globals.Params.ParseParam("AllowZeroTestResults");
+						if (bAllowZeroTestResults)
+						{
+							ExitReason = "No tests were executed, but AllowZeroTestResults is set, so treating this as a success.";
+							ExitCode = 0;
+							return UnrealProcessResult.ExitOk;
+						}
+						else
+						{
+							ExitReason = "No tests were executed!";
+							ExitCode = -1;
+							return UnrealProcessResult.InitializationFailure;
+						}
 					}
 				}
 			}
@@ -1114,6 +1134,8 @@ namespace UE
 		{
 			base.LogTestSummaryHeader();
 
+			bool bAllowZeroTestResults = Globals.Params.ParseParam("AllowZeroTestResults");
+
 			// Everything we need is in the editor artifacts
 			var EditorRole = RoleResults.Where(R => R.Artifacts.SessionRole.RoleType.IsEditor()).FirstOrDefault();
 
@@ -1140,8 +1162,16 @@ namespace UE
 				{
 					if (AllTests.Count == 0)
 					{
-						Log.Error(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed.");
-						Log.Info("");
+						if (bAllowZeroTestResults)
+						{
+							Log.Warning(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed, check the test filter.");
+							Log.Info("");
+						}
+						else
+						{
+							Log.Error(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed.");
+							Log.Info("");
+						}
 					}
 					else if (FailedTests.Count > 0 || IncompleteTests.Count > 0)
 					{
@@ -1186,7 +1216,15 @@ namespace UE
 				{
 					if (AllTests.Count == 0)
 					{
-						Log.Error(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed.");
+						if (bAllowZeroTestResults)
+						{
+							Log.Warning(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed, check test filter.");
+							Gauntlet.Horde.UpdateStepMessage(Gauntlet.Horde.GauntletHordeStepMessage.ZeroTestsRun);
+						}
+						else
+						{
+							Log.Error(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed.");
+						}
 
 						IEnumerable<UnrealTestEvent> Errors = TestNodeEvents.Where(E => E.IsError).Distinct();
 						IEnumerable<UnrealTestEvent> Warnings = TestNodeEvents.Where(E => E.IsWarning).Distinct();

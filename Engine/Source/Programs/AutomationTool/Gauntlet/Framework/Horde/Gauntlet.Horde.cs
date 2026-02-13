@@ -114,6 +114,9 @@ namespace Gauntlet
 			public static HordeStepMessage TestSucceeded = new HordeStepMessage("TestSucceeded", JobStepMessageLevels.Info);
 			public static HordeStepMessage TestDataGenerated = new HordeStepMessage("TestDataGenerated", JobStepMessageLevels.Info);
 
+			// Failed states
+			public static HordeStepMessage ZeroTestsRun = new HordeStepMessage("ZeroTestsRun", JobStepMessageLevels.Error);
+
 		}
 
 		private static string? curStepMessage { get; set; } = null;
