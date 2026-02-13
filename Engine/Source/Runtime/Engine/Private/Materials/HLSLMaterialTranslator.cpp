@@ -6916,11 +6916,13 @@ static FString ApplySamplerType(const FString& InSampleCode, EMaterialSamplerTyp
 	case SAMPLERTYPE_VirtualLinearGrayscale:
 		DstSampleCode = FString::Printf(TEXT("ProcessMaterialLinearGreyscaleTextureLookup(%s)"), *InSampleCode);
 		break;
-
-	case SAMPLERTYPE_Normal:
-	case SAMPLERTYPE_VirtualNormal:
+		
 		// Normal maps need to be unpacked in the pixel shader.
-		DstSampleCode = FString::Printf( TEXT("UnpackNormalMap(%s)"), *InSampleCode );
+	case SAMPLERTYPE_Normal:
+		DstSampleCode = FString::Printf(TEXT("UnpackNormalMap(%s)"), *InSampleCode);
+		break;
+	case SAMPLERTYPE_VirtualNormal:
+		DstSampleCode = FString::Printf( TEXT("UnpackNormalMapVT(%s)"), *InSampleCode );
 		break;
 
 	case SAMPLERTYPE_Masks:

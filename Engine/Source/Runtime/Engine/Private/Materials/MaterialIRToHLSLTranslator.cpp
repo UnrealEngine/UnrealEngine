@@ -1859,11 +1859,13 @@ struct FEntryPointCodeGen
 			case SAMPLERTYPE_VirtualLinearGrayscale:
 				Printer << TEXTVIEW("ProcessMaterialLinearGreyscaleTextureLookup");
 				break;
-
-			case SAMPLERTYPE_Normal:
-			case SAMPLERTYPE_VirtualNormal:
+				
 				// Normal maps need to be unpacked in the pixel shader.
+			case SAMPLERTYPE_Normal:
 				Printer << TEXTVIEW("UnpackNormalMap");
+				break;
+			case SAMPLERTYPE_VirtualNormal:
+				Printer << TEXTVIEW("UnpackNormalMapVT");
 				break;
 
 			case SAMPLERTYPE_Masks:

@@ -1705,6 +1705,16 @@ MaterialFloat4 UnpackNormalMap( MaterialFloat4 TextureSample )
 	return MaterialFloat4( NormalXY.xy, NormalZ, 1.0f );
 }
 
+MaterialFloat4 UnpackNormalMapVT(MaterialFloat4 TextureSample)
+{
+	// UnpackNormalMap expects a specific channel layout, which may differ between regular and virtual textures on certain platforms (e.g., ASTC LA)
+#if LA_NORMALMAPS
+	return UnpackNormalMap(TextureSample.rggg);
+#else
+	return UnpackNormalMap(TextureSample);
+#endif
+}
+
 // Antialiased version of a binary comparison between ThresholdConst and a texture channel.
 float AntialiasedTextureMask( Texture2D Tex, SamplerState Sampler, float2 UV, float ThresholdConst, int Channel )
 {

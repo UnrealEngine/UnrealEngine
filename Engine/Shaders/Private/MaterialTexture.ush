@@ -224,8 +224,8 @@ float4 ApplyMaterialSamplerType(float4 Value, int SamplerType)
 	case SAMPLERTYPE_LinearGrayscale:
 	case SAMPLERTYPE_VirtualLinearGrayscale: return ProcessMaterialLinearGreyscaleTextureLookup(Value);
 
-	case SAMPLERTYPE_Normal:
-	case SAMPLERTYPE_VirtualNormal: return UnpackNormalMap(Value);
+	case SAMPLERTYPE_Normal:		return UnpackNormalMap(Value);
+	case SAMPLERTYPE_VirtualNormal: return UnpackNormalMapVT(Value);
 
 	case SAMPLERTYPE_Masks:
 	case SAMPLERTYPE_VirtualMasks:
