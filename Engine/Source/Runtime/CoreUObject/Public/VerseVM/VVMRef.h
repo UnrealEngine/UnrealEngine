@@ -210,6 +210,18 @@ VRef& GetOrCreateTransparentRef(FAllocationContext Context, VValue Value, SetTyp
 	return *Ref;
 }
 
+// There are different designs going on in regards to VNativeRef and VTransparentRef in the VM currently, ie:
+//
+// VTransparentRef --> We call `UnwrapTransparentRef` in several OpCodes (see LoadField as example) to unwrap these
+// and return the VCell it points to which allows us to directly mutate it which is our current impl of VCell 'deep mutability'.
+//
+// VNativeRef --> The `UnwrapTransparentRef` design does not work here, as we have no 'value' that can be directly passed around, and instead
+// we create a VNativeRef when loading out of a native object via VObject::LoadField/UVerseClasss::LoadField and rely on `Freeze` OpCodes
+// to unwrap them at the correct point.
+//
+// Long term, when we implement 'correct' deep mutability we will need to change from directly passing VCell's around to passing
+// Ref's around which should let us align these two approaches. But for now they are separate and there may be holes where the VNativeRef
+// returned by `LoadField` is not handled by a freeze before being passed to another OpCode and will most likely crash.
 template <typename SetType>
 VValue UnwrapTransparentRef(
 	FAllocationContext Context,
