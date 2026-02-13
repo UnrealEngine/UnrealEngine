@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -11,7 +12,6 @@ using System.Net.Mime;
 using System.Text;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
-using EpicGames.Compression;
 using EpicGames.Core;
 using EpicGames.Serialization;
 using Jupiter.Common;
@@ -20,14 +20,15 @@ using Jupiter.Implementation;
 using Jupiter.Utils;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Extensions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 using OpenTelemetry.Trace;
 using Serilog;
 using BinaryReader = System.IO.BinaryReader;
+using ContentHash = Jupiter.Implementation.ContentHash;
 using ILogger = Serilog.ILogger;
 
 namespace Jupiter.Controllers
@@ -72,14 +73,14 @@ namespace Jupiter.Controllers
 		/// <param name="moduleName">The name of the module, so Foo.pdb for instance</param>
 		/// <param name="identifier">The pdb identifier and age</param>
 		/// <param name="fileName">The specific file to fetch, either pdb or ptrs</param>
-		/// <param name="supportsRedirect">Set to true to indicate that you support getting redirected for this data</param>
 		[HttpGet("{ns}/{moduleName}/{identifier}/{fileName}", Order = 500)]
+		[Produces(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Octet)]
+		[ProducesDefaultResponseType]
 		public async Task<IActionResult> GetAsync(
 			[FromRoute][Required] NamespaceId ns,
 			[FromRoute][Required] string moduleName,
 			[FromRoute][Required] string identifier,
-			[FromRoute][Required] string fileName,
-			[FromQuery] bool supportsRedirect = false)
+			[FromRoute][Required] string fileName)
 		{
 			BucketId bucket = new BucketId(moduleName);
 			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
@@ -89,98 +90,107 @@ namespace Jupiter.Controllers
 			}
 
 			LogAuditEntry(HttpMethod.Get, ns, moduleName, identifier, fileName);
-			BlobContents? refContents;
+
 			try
 			{
-				(RefRecord _, refContents) = await _refService.GetAsync(ns, bucket, RefId.FromName($"{moduleName}.{identifier}.{fileName}"), Array.Empty<string>());
+				(RefRecord symbolRecord, BlobContents? maybeBlob) = await _refService.GetAsync(ns, bucket, RefId.FromName($"{moduleName}.{identifier}.{fileName}"), Array.Empty<string>());
+				
+				if (maybeBlob == null)
+				{
+					throw new InvalidOperationException($"Blob was null when attempting to fetch {ns} {bucket} {moduleName} {identifier} {fileName}");
+				}
+
+				await using BlobContents blob = maybeBlob;
+				
+				Response.Headers[CommonHeaders.HashHeaderName] = symbolRecord.BlobIdentifier.ToString();
+				Response.Headers[CommonHeaders.LastAccessHeaderName] = symbolRecord.LastAccess.ToString(CultureInfo.InvariantCulture);
+				
+				const int BufferSize = 64 * 1024;
+				
+				IServerTiming? serverTiming = Request.HttpContext.RequestServices.GetService<IServerTiming>();
+				using ServerTimingMetricScoped? serverTimingScope =
+					serverTiming?.CreateServerTimingMetricScope("body.write", "Time spent writing body");
+
+				string responseType = _formatResolver.GetResponseType(Request, null, MediaTypeNames.Application.Octet);
+				Tracer.CurrentSpan.SetAttribute("response-type", responseType);
+				
+				using TelemetrySpan scope = _tracer.StartActiveSpan("body.write").SetAttribute("operation.name", "body.write");
+
+				switch (responseType)
+				{
+					case CustomMediaTypeNames.UnrealCompactBinary:
+						{
+							long contentLength = blob.Length;
+							scope.SetAttribute("content-length", contentLength);
+							
+							Response.ContentLength = contentLength;
+							Response.ContentType = responseType;
+							Response.StatusCode = StatusCodes.Status200OK;
+
+							await blob.Stream.CopyToAsync(Response.Body, BufferSize, HttpContext.RequestAborted);
+							break;
+						}
+					case MediaTypeNames.Application.Octet:
+						{
+							byte[] blobContents = await blob.Stream.ToByteArrayAsync(HttpContext.RequestAborted);
+							CbObject cb = new CbObject(blobContents);
+
+							long contentLength = cb["pdbSize"].AsInt64();
+							scope.SetAttribute("content-length", contentLength);
+							
+							Response.ContentLength = contentLength;
+							Response.ContentType = responseType;
+							Response.StatusCode = StatusCodes.Status200OK;
+
+							CbArray chunks = cb["pdbChunks"].AsArray();
+					
+							foreach (CbField chunk in chunks)
+							{
+								ContentId contentId = ContentId.FromIoHash(chunk.AsBinaryAttachment().Hash);
+
+								try
+								{
+									(BlobContents contents, string mimeType, BlobId? _) = await _blobStore.GetCompressedObjectAsync(ns, contentId, HttpContext.RequestServices, cancellationToken: HttpContext.RequestAborted);
+									
+									Stream streamToCopy;
+
+									switch (mimeType)
+									{
+										case CustomMediaTypeNames.UnrealCompressedBuffer:
+											CompressedBufferUtils bufferUtils = new CompressedBufferUtils(_tracer, _bufferedPayloadFactory);
+											(IBufferedPayload decompressedPayload, IoHash _) = await bufferUtils.DecompressContentAsync(contents.Stream, (ulong)contents.Length, cancellationToken: HttpContext.RequestAborted);
+											streamToCopy = decompressedPayload.GetStream();
+											break;
+										case MediaTypeNames.Application.Octet:
+											streamToCopy = contents.Stream;
+											break;
+										default:
+											throw new NotImplementedException($"Unknown chunk mime type {mimeType}");
+									}
+									
+									await streamToCopy.CopyToAsync(Response.Body, BufferSize, HttpContext.RequestAborted);
+								}
+								catch (BlobNotFoundException)
+								{
+									return NotFound("Symbol contains missing chunks");
+								}
+							}
+							break;
+						}
+					default:
+						throw new NotImplementedException($"Unknown expected response type {responseType}");
+				}
 			}
 			catch (RefNotFoundException)
 			{
 				return NotFound("Symbol not found");
 			}
-			catch (RemoteServiceException e)
+			catch (OperationCanceledException)
 			{
-				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
-			}
-
-			if (refContents == null)
-			{
-				// TODO: is a large blob that is not inlined, we need to read this back from blob storage
-				return BadRequest("No Blob Contents found");
-			}
-
-			byte[] blobMemory = await refContents.Stream.ToByteArrayAsync(HttpContext.RequestAborted);
-			CbObject cb = new CbObject(blobMemory);
-			IoHash payloadHash = cb["pdbPayload"].AsBinaryAttachment().Hash;
-
-			try
-			{
-				BlobContents referencedBlobContents = await _blobStore.GetObjectAsync(ns, BlobId.FromIoHash(payloadHash), storageLayers: null,
-					supportsRedirectUri: supportsRedirect, bucketHint: bucket);
-
-				if (referencedBlobContents.RedirectUri != null)
-				{
-					return Redirect(referencedBlobContents.RedirectUri.ToString());
-				}
-
-				if (_nginxRedirectHelper.CanRedirect(Request, referencedBlobContents))
-				{
-					return _nginxRedirectHelper.CreateActionResult(referencedBlobContents, CustomMediaTypeNames.UnrealCompressedBuffer);
-				}
-
-				async Task WriteBody(BlobContents blobContents, string contentType)
-				{
-					IServerTiming? serverTiming = Request.HttpContext.RequestServices.GetService<IServerTiming>();
-					using ServerTimingMetricScoped? serverTimingScope =
-						serverTiming?.CreateServerTimingMetricScope("body.write", "Time spent writing body");
-
-					long contentLength = blobContents.Length;
-					using TelemetrySpan scope = _tracer.StartActiveSpan("body.write").SetAttribute("operation.name", "body.write");
-					scope.SetAttribute("content-length", contentLength);
-					const int BufferSize = 64 * 1024;
-					Stream outputStream = Response.Body;
-					Response.ContentLength = contentLength;
-					Response.ContentType = contentType;
-					Response.StatusCode = StatusCodes.Status200OK;
-					try
-					{
-						await StreamCopyOperation.CopyToAsync(blobContents.Stream, outputStream, count: null, bufferSize: BufferSize,
-							cancel: Response.HttpContext.RequestAborted);
-					}
-					catch (OperationCanceledException)
-					{
-						// do not raise exceptions for cancelled writes
-						// as we have already started writing a response we can not change the status code
-						// so we just drop a warning and proceed
-						_logger.LogWarning("The operation was canceled while writing the body");
-					}
-				}
-
-				string responseType = _formatResolver.GetResponseType(Request, null, MediaTypeNames.Application.Octet);
-				Tracer.CurrentSpan.SetAttribute("response-type", responseType);
-				switch (responseType)
-				{
-					case CustomMediaTypeNames.UnrealCompressedBuffer:
-						{
-							await WriteBody(referencedBlobContents, CustomMediaTypeNames.UnrealCompressedBuffer);
-							break;
-						}
-					case MediaTypeNames.Application.Octet:
-						{
-							CompressedBufferUtils utils = new CompressedBufferUtils(_tracer, _bufferedPayloadFactory);
-							(IBufferedPayload, IoHash) decompressResult = await utils.DecompressContentAsync(referencedBlobContents.Stream,
-								(ulong)referencedBlobContents.Length, HttpContext.RequestAborted);
-							using IBufferedPayload payload = decompressResult.Item1;
-
-							await using Stream s = payload.GetStream();
-							await using BlobContents contents = new BlobContents(s, s.Length);
-							await WriteBody(contents, MediaTypeNames.Application.Octet);
-							break;
-						}
-
-					default:
-						throw new NotImplementedException($"Unknown expected response type {responseType}");
-				}
+				// do not raise exceptions for canceled writes
+				// as we have already started writing a response we can not change the status code
+				// so we just drop a warning and proceed
+				_logger.LogWarning("The operation was canceled while writing the body");
 			}
 			catch (RemoteServiceException e)
 			{
@@ -193,7 +203,7 @@ namespace Jupiter.Controllers
 
 		[HttpPut("{ns}/{moduleName}", Order = 500)]
 		[DisableRequestSizeLimit]
-		[RequiredContentType(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Octet)]
+		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Octet)]
 		public async Task<IActionResult> PutSymbolsAsync(
 			[FromRoute][Required] NamespaceId ns,
 			[FromRoute][Required] string moduleName)
@@ -206,65 +216,241 @@ namespace Jupiter.Controllers
 			}
 
 			_diagnosticContext.Set("Content-Length", Request.ContentLength ?? -1);
-			CompressedBufferUtils utils = new CompressedBufferUtils(_tracer, _bufferedPayloadFactory);
 
-			IBufferedPayload payloadToUse = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, "symbol-put", HttpContext.RequestAborted);
-			if (Request.ContentType == MediaTypeNames.Application.Octet)
+			using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, "put-symbols", HttpContext.RequestAborted);
+
+			CbObject payloadObject;
+			BlobId payloadHash;
+			string fileName = moduleName;
+			string pdbIdentifier;
+			int pdbAge;
+			
+			try
 			{
-				await using Stream s = payloadToUse.GetStream();
-				using MemoryStream compressedStream = new MemoryStream();
+				await using Stream payloadStream = payload.GetStream();
+				
+				switch (Request.ContentType)
+				{
+					case CustomMediaTypeNames.UnrealCompactBinary:
+						{
+							await using MemoryStream ms = new MemoryStream();
+							await payloadStream.CopyToAsync(ms);
+							payloadObject = new CbObject(ms.ToArray());
+							payloadHash = BlobId.FromBlob(payloadObject.GetView().ToArray());
+							pdbIdentifier = payloadObject["pdbIdentifier"].AsString();
+							pdbAge = payloadObject["pdbAge"].AsInt32();
+							break;
+						}
+					case MediaTypeNames.Application.Octet:
+						{
+							BlobId attachmentHash = await BlobId.FromStreamAsync(payloadStream, HttpContext.RequestAborted);
+							IoHash attachmentIoHash = attachmentHash.AsIoHash();
 
-				// compress the content so we can use our normal path for processing content
-				CompressedBuffer.CompressContent(compressedStream, OodleCompressorType.Kraken, OodleCompressionLevel.VeryFast, await s.ToByteArrayAsync(HttpContext.RequestAborted));
+							(pdbIdentifier, pdbAge) = ExtractModuleInformation(moduleName, payload);
 
-				compressedStream.Seek(0, SeekOrigin.Begin);
-				payloadToUse = await _bufferedPayloadFactory.CreateFromStreamAsync(compressedStream, compressedStream.Length, "symbol-put-recompress", HttpContext.RequestAborted);
+							byte[] blob = CreateCompactBinaryForSymbol(attachmentIoHash, moduleName, pdbIdentifier, pdbAge, payload.Length);
+							payloadObject = new CbObject(blob);
+							payloadHash = BlobId.FromBlob(blob);
+							
+							bool? bypassCache = _namespacePolicyResolver.GetPoliciesForNs(ns).BypassCacheOnWrite;
+							await _blobStore.PutObjectKnownHashAsync(ns, payload, attachmentHash, bucket, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
+							break;
+						}
+					default:
+						throw new Exception($"Unknown request type {Request.ContentType}");
+				}
+			}
+			catch (ClientSendSlowException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
 			}
 
-			using IBufferedPayload payload = payloadToUse;
-			await using Stream hashStream = payload.GetStream();
-			BlobId attachmentHash = await BlobId.FromStreamAsync(hashStream, HttpContext.RequestAborted);
-			(IBufferedPayload, IoHash) decompressResult = await utils.DecompressContentAsync(payload.GetStream(), (ulong)payload.Length, HttpContext.RequestAborted);
-			using IBufferedPayload decompressedContent = decompressResult.Item1;
-
-			(string pdbIdentifier, int pdbAge) = ExtractModuleInformation(moduleName, decompressedContent);
-
-			LogAuditEntry(HttpMethod.Put, ns, moduleName, pdbIdentifier, moduleName);
-			string filename = moduleName;
-			IoHash attachmentIoHash = attachmentHash.AsIoHash();
-			CbWriter writer = new CbWriter();
-			writer.BeginObject();
-			writer.WriteBinaryAttachment("pdbPayload", attachmentIoHash);
-			writer.WriteString("moduleName", moduleName);
-			writer.WriteString("pdbIdentifier", pdbIdentifier);
-			writer.WriteInteger("pdbAge", pdbAge);
-			writer.EndObject();
-
-			byte[] blob = writer.ToByteArray();
-			CbObject o = new CbObject(blob);
-			BlobId blobHeader = BlobId.FromBlob(blob);
-
-			bool? bypassCache = _namespacePolicyResolver.GetPoliciesForNs(ns).BypassCacheOnWrite;
+			LogAuditEntry(HttpMethod.Put, ns, moduleName, pdbIdentifier, fileName);
 
 			try
 			{
-				await _blobStore.PutObjectKnownHashAsync(ns, payload, attachmentHash, bucket, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
-
-				(ContentId[], BlobId[]) missingHashes = await _refService.PutAsync(ns, bucket, RefId.FromName($"{moduleName}.{pdbIdentifier}{pdbAge}.{filename}"), blobHeader, o, cancellationToken: HttpContext.RequestAborted);
-
-				if (missingHashes.Item1.Any() || missingHashes.Item2.Any())
-				{
-					// this shouldn't be able to handle as we upload the object just before adding the ref
-					return BadRequest("Missing references from object");
-				}
+				List<ContentHash> missingHashes = await PutSymbolsRefAsync(ns, bucket, moduleName, pdbIdentifier, pdbAge, fileName, payloadObject, payloadHash);
+				return Ok(new PutObjectResponse(missingHashes.ToArray()));
+			}
+			catch (RefAlreadyExistsException)
+			{
+				return Problem($"Symbol already exists {ns} {moduleName} {pdbIdentifier} {fileName}", statusCode: (int)HttpStatusCode.Conflict);
 			}
 			catch (RemoteServiceException e)
 			{
 				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
-
-			return Ok(new PutSymbolResponse(moduleName, pdbIdentifier, pdbAge, attachmentIoHash));
 		}
+
+		private async Task<List<ContentHash>> PutSymbolsRefAsync(NamespaceId ns, BucketId bucket, string moduleName, string identifier, int age, string fileName, CbObject payloadObject, BlobId payloadHash)
+		{
+			RefId refId = RefId.FromName($"{moduleName}.{identifier}{age}.{fileName}");
+			{
+				using TelemetrySpan scope = _tracer.StartActiveSpan("ref.put").SetAttribute("operation.name", "ref.put").SetAttribute("resource.name", refId.ToString());
+
+				(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, refId, payloadHash, payloadObject, cancellationToken: HttpContext.RequestAborted);
+
+				List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
+				missingHashes.AddRange(missingBlobs);
+				ContentHash[] missingArray = missingHashes.ToArray();
+				scope.SetAttribute("NeedsCount", missingArray.Length);
+
+				return missingHashes;
+			}
+		}
+
+		private static byte[] CreateCompactBinaryForSymbol(IoHash attachmentIoHash, string moduleName, string pdbIdentifier, int pdbAge, long pdbSize)
+		{
+			CbWriter writer = new CbWriter();
+			writer.BeginObject();
+							
+			writer.BeginArray("pdbChunks");
+			writer.WriteBinaryAttachmentValue(attachmentIoHash);
+			writer.EndArray();
+			
+			writer.WriteString("moduleName", moduleName);
+			writer.WriteString("pdbIdentifier", pdbIdentifier);
+			writer.WriteInteger("pdbAge", pdbAge);
+			writer.WriteInteger("pdbSize", pdbSize);
+							
+			writer.EndObject();
+
+			return writer.ToByteArray();
+		}
+
+		#region Blob endpoints
+
+		[HttpGet("{ns}/{moduleName}/blobs/{id}")]
+		[ProducesResponseType(type: typeof(byte[]), 200)]
+		[ProducesResponseType(type: typeof(ValidationProblemDetails), 400)]
+		[Produces(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Octet)]
+		public async Task<IActionResult> GetBlobAsync(
+			[FromRoute][Required] NamespaceId ns,
+			[FromRoute][Required] string moduleName,
+			[Required] ContentId id,
+			[FromQuery] bool supportsRedirect = false)
+		{
+			BucketId bucket = new BucketId(moduleName);
+			ActionResult? result = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
+			if (result != null)
+			{
+				return result;
+			}
+
+			try
+			{
+				(BlobContents blobContents, string mediaType, BlobId? contentHash) = await _blobStore.GetCompressedObjectAsync(ns, id, HttpContext.RequestServices, supportsRedirectUri: supportsRedirect);
+
+				StringValues acceptHeader = Request.Headers["Accept"];
+				if (!acceptHeader.Contains("*/*") && acceptHeader.Count != 0 && !acceptHeader.Contains(mediaType))
+				{
+					return new UnsupportedMediaTypeResult();
+				}
+
+				if (contentHash != null && Request.Headers.Range.Count == 0)
+				{
+					// send the hash of the object is we are fetching the full blob
+					Response.Headers[CommonHeaders.HashHeaderName] = contentHash.ToString();
+				}
+
+				if (blobContents.RedirectUri != null)
+				{
+					return Redirect(blobContents.RedirectUri.ToString());
+				}
+
+				if (_nginxRedirectHelper.CanRedirect(Request, blobContents))
+				{
+					return _nginxRedirectHelper.CreateActionResult(blobContents, mediaType);
+				}
+
+				return File(blobContents.Stream, mediaType, enableRangeProcessing: true);
+			}
+			catch (BlobNotFoundException e)
+			{
+				return NotFound(new ValidationProblemDetails { Title = $"Blob {e.Blob} not found" });
+			}
+			catch (ContentIdResolveException e)
+			{
+				return NotFound(new ValidationProblemDetails { Title = $"Content Id {e.ContentId} not found" });
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
+		}
+
+		[HttpPut("{ns}/{moduleName}/blobs/{id}", Order = 500)]
+		[DisableRequestSizeLimit]
+		[RequiredContentType(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Octet)]
+		public async Task<IActionResult> PutBlobAsync(
+			[FromRoute][Required] NamespaceId ns,
+			[FromRoute][Required] string moduleName,
+			[Required] BlobId id)
+		{
+			BucketId bucket = new BucketId(moduleName);
+			ActionResult? result = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.WriteObject });
+			if (result != null)
+			{
+				return result;
+			}
+
+			_diagnosticContext.Set("Content-Length", Request.ContentLength ?? -1);
+
+			try
+			{
+				bool? bypassCache = _namespacePolicyResolver.GetPoliciesForNs(ns).BypassCacheOnWrite;
+				
+				using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, "put-symbol-blob", HttpContext.RequestAborted);
+				if (Request.ContentType == CustomMediaTypeNames.UnrealCompressedBuffer)
+				{
+					ContentId cid = ContentId.FromBlobIdentifier(id);
+
+					ContentId identifier = await _blobStore.PutCompressedObjectAsync(ns, payload, cid, HttpContext.RequestServices, bucketHint: bucket, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
+
+					return Ok(new BlobUploadResponse(identifier.AsBlobIdentifier()));
+				}
+				else if (Request.ContentType == MediaTypeNames.Application.Octet)
+				{
+					Uri? uri = await _blobStore.MaybePutObjectWithRedirectAsync(ns, id, bucketHint: bucket, cancellationToken: HttpContext.RequestAborted);
+					if (uri != null)
+					{
+						return Ok(new BlobUploadUriResponse(id, uri));
+					}
+
+					BlobId identifier = await _blobStore.PutObjectAsync(ns, payload, id, bucketHint: bucket, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
+					return Ok(new BlobUploadResponse(identifier));
+				}
+				else
+				{
+					throw new NotImplementedException("Unsupported mediatype: " + Request.ContentType);
+				}
+			}
+			catch (HashMismatchException e)
+			{
+				return BadRequest(new ProblemDetails
+				{
+					Title = $"Incorrect hash, got hash \"{e.SuppliedHash}\" but hash of content was determined to be \"{e.ContentHash}\"",
+					Type = ProblemTypes.HashMismatchError
+				});
+			}
+			catch (ResourceHasToManyRequestsException)
+			{
+				return StatusCode(StatusCodes.Status429TooManyRequests);
+			}
+			catch (ClientSendSlowException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
+			}
+			catch (TaskCanceledException)
+			{
+				return StatusCode(StatusCodes.Status408RequestTimeout, "Request cancelled");
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
+		}
+		#endregion
 
 		private void LogAuditEntry(HttpMethod method, NamespaceId ns, string moduleName, string identifier, string fileName)
 		{
@@ -402,22 +588,6 @@ namespace Jupiter.Controllers
 
 			return (pdbGuid.Value.ToString("N").ToUpperInvariant(), pdbAge.Value);
 		}
-	}
-
-	public class PutSymbolResponse
-	{
-		public PutSymbolResponse(string moduleName, string pdbIdentifier, int pdbAge, IoHash pdbPayload)
-		{
-			ModuleName = moduleName;
-			PdbIdentifier = pdbIdentifier;
-			PdbAge = pdbAge;
-			PdbPayload = pdbPayload;
-		}
-
-		public string ModuleName { get; set; }
-		public string PdbIdentifier { get; set; }
-		public int PdbAge { get; set; }
-		public IoHash PdbPayload { get; set; }
 	}
 
 	public class SymbolsSettings
