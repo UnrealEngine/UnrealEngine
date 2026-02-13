@@ -151,8 +151,8 @@ FPlanetaryBodyKinematicState UCelestialMaths::GetPlanetaryBodyKinematicState_AU(
 	return BodyKinematicState;
 }
 
-void UCelestialMaths::GetBodyCelestialCoordinatesAU(double JulianDate, EVSOP87BodyType VSOP87BodyType, double ObserverLatitude, double ObserverLongitude, bool bIgnoreRelativisticEffect, 
-                                                    double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU) 
+void UCelestialMaths::GetBodyCelestialCoordinatesAU(double JulianDate, EVSOP87BodyType VSOP87BodyType, double ObserverLatitude, double ObserverLongitude, bool bGeoCentric,
+                                                    bool bIgnoreRelativisticEffect, double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU) 
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GetBodyCelestialCoordinatesAU);
 
@@ -160,10 +160,10 @@ void UCelestialMaths::GetBodyCelestialCoordinatesAU(double JulianDate, EVSOP87Bo
 	FPlanetaryBodyKinematicState EarthKinematicState = GetPlanetaryBodyKinematicState_AU(JulianDate, EVSOP87BodyType::Earth);
 
 	// Call the actual computation method with the Earth as a reference. 
-	GetBodyCelestialCoordinatesAU_UsingKnownState(JulianDate, VSOP87BodyType, EarthKinematicState, ObserverLatitude, ObserverLongitude, bIgnoreRelativisticEffect, RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);
+	GetBodyCelestialCoordinatesAU_UsingKnownState(JulianDate, VSOP87BodyType, EarthKinematicState, ObserverLatitude, ObserverLongitude, bGeoCentric, bIgnoreRelativisticEffect, RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);
 }
 
-void UCelestialMaths::GetBodyCelestialCoordinatesAU_UsingKnownState(double JulianDate, EVSOP87BodyType VSOP87BodyType, const FPlanetaryBodyKinematicState& EarthKinematicState, double ObserverLatitude, double ObserverLongitude, bool bIgnoreRelativisticEffect, double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU)
+void UCelestialMaths::GetBodyCelestialCoordinatesAU_UsingKnownState(double JulianDate, EVSOP87BodyType VSOP87BodyType, const FPlanetaryBodyKinematicState& EarthKinematicState, double ObserverLatitude, double ObserverLongitude, bool bGeoCentric, bool bIgnoreRelativisticEffect, double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GetBodyCelestialCoordinatesAU_UsingKnownState);
 	
@@ -208,10 +208,15 @@ void UCelestialMaths::GetBodyCelestialCoordinatesAU_UsingKnownState(double Julia
 	
 	FVector BodyLocation_Heliocentric_FK5J2000_AU = VSOPEclipticToFK5Equatorial.TransformVector(BodyLocation_VSOP87);
 
-	// Compute the Observer Location in the same, applying the effects of Precession matrix. 
-	FVector ObserverLocationGeoCentric_FK5J2000AU = GetObserverGeocentricLocationAU(ObserverLatitude, ObserverLongitude, 0, JulianDate );
-	ObserverLocationGeoCentric_FK5J2000AU = NutationMatrix.TransformPosition(ObserverLocationGeoCentric_FK5J2000AU);
-	ObserverLocationGeoCentric_FK5J2000AU = PrecessionMatrix.TransformPosition(ObserverLocationGeoCentric_FK5J2000AU); 
+	// Compute the Observer Location in the same, applying the effects of Precession matrix.
+	FVector ObserverLocationGeoCentric_FK5J2000AU = FVector::ZeroVector;
+	if (!bGeoCentric)
+	{
+		ObserverLocationGeoCentric_FK5J2000AU = GetObserverGeocentricLocationAU(ObserverLatitude, ObserverLongitude, 0, JulianDate );
+		ObserverLocationGeoCentric_FK5J2000AU = NutationMatrix.TransformPosition(ObserverLocationGeoCentric_FK5J2000AU);
+		ObserverLocationGeoCentric_FK5J2000AU = PrecessionMatrix.TransformPosition(ObserverLocationGeoCentric_FK5J2000AU);
+	}
+
 
 	// In the FK5J2000AU Frame (S = Sun, B = Body, E = Earth, O = Observer
 	//   B
@@ -277,9 +282,24 @@ double UCelestialMaths::GetPlanetaryBodyMagnitude(EVSOP87BodyType VSOP87BodyType
 
 	
 	
-	double DistanceFactor = 5.0 * FMath::LogX(10.0, DistanceToEarthAU * DistanceToSunAU);
-	double ApparentMagnitude = 0.0; 
-	PhaseAngle = FMath::RadiansToDegrees(FMath::Acos( (DistanceToSunAU * DistanceToSunAU + DistanceToEarthAU * DistanceToEarthAU - DistanceEarthToSunAU*DistanceEarthToSunAU) / (2.0 * DistanceToSunAU * DistanceToEarthAU) ));
+	double DistanceFactor = 5.0 * FMath::LogX(10.0, FMath::Abs(DistanceToEarthAU * DistanceToSunAU));
+	if (VSOP87BodyType == EVSOP87BodyType::Moon)
+	{
+		// For the moon, the distance factor is different. // Schaefer 1998
+		// mV = −12.73 + 0.026∣α∣ + 4.0×10−9α4 + 5log10(Δ0/Δ)
+		// Δ0 =384400 km (average distance), Δ = Moon-Earth distance
+		DistanceFactor = 5.0 * FMath::LogX(10.0, FMath::Abs(DistanceToEarthAU) / MetersToAstronomicalUnits(384400.0 * UE_KM_TO_M));
+	}
+	
+	double ApparentMagnitude = 0.0;
+	if (DistanceToSunAU <= 0 || DistanceToEarthAU <= 0)
+	{
+		PhaseAngle = 0.0;
+		return 0.0;
+	}
+	
+	double PhaseInput = (DistanceToSunAU * DistanceToSunAU + DistanceToEarthAU * DistanceToEarthAU - DistanceEarthToSunAU * DistanceEarthToSunAU) / (2.0 * DistanceToSunAU * DistanceToEarthAU); 
+	PhaseAngle = FMath::RadiansToDegrees(FMath::Acos( FMath::Clamp(PhaseInput , -1.0, 1.0)));
 	double PhaseAngle2 = PhaseAngle * PhaseAngle;
 	double PhaseAngle3 = PhaseAngle2 * PhaseAngle;
 	double PhaseAngle4 = PhaseAngle3 * PhaseAngle;
@@ -857,10 +877,16 @@ FTransform UCelestialMaths::GetEarthCenterTransformECEF(double Latitude, double 
 	return FTransform(AxisMatrix.Inverse());
 }
 
-FTransform UCelestialMaths::GetEarthCenterTransformUEFrame(double Latitude, double Longitude, double Altitude)
+FTransform UCelestialMaths::GetEarthCenterTransformUEFrame(double Latitude, double Longitude, double Altitude, bool Geocentric)
 {
 	// Get the transformation in proper Celestial World units (meters, right handed)
-	FTransform ECEFFrameToWorldFrame = GetEarthCenterTransformECEF(Latitude, Longitude, 0);
+	FTransform ECEFFrameToWorldFrame = FTransform(); // By default, in geocentric mode, Center is a Zero Transform
+	if (!Geocentric)
+	{
+		// Consider tangent frame at lat/long
+		ECEFFrameToWorldFrame = GetEarthCenterTransformECEF(Latitude, Longitude, 0);
+	}
+	
 
 	// UE Frame are expressed in Left-handed coordinates, and units are in meters - Convert to UE Transform 
 	FMatrix WorldFrameToUEFrame = FMatrix( 
@@ -982,17 +1008,17 @@ FVector UCelestialMaths::ComputeAberration(const FVector& TopocentricTargetLocat
 
 #pragma region Sun & Moon
 
-FStellarBody UCelestialMaths::GetSunInformation(double JulianDate, double ObserverLatitude, double ObserverLongitude)
+FStellarBody UCelestialMaths::GetSunInformation(double JulianDate, double ObserverLatitude, double ObserverLongitude, bool bGeoCentric)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GetSunInformation);
 	
 	// Compute Earth Reference location
 	FPlanetaryBodyKinematicState EarthKinematicState = GetPlanetaryBodyKinematicState_AU(JulianDate, EVSOP87BodyType::Earth);
 
-	return GetSunInformation_UsingKnownState(JulianDate, EarthKinematicState, ObserverLatitude, ObserverLongitude);
+	return GetSunInformation_UsingKnownState(JulianDate, EarthKinematicState, ObserverLatitude, ObserverLongitude, bGeoCentric);
 }
 
-FStellarBody UCelestialMaths::GetSunInformation_UsingKnownState(double JulianDate, const FPlanetaryBodyKinematicState& EarthKinematicState, double ObserverLatitude, double ObserverLongitude)
+FStellarBody UCelestialMaths::GetSunInformation_UsingKnownState(double JulianDate, const FPlanetaryBodyKinematicState& EarthKinematicState, double ObserverLatitude, double ObserverLongitude, bool bGeoCentric)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(GetSunInformation_UsingKnownState);
 	// Get the Celestial Body Coordinates
@@ -1003,7 +1029,7 @@ FStellarBody UCelestialMaths::GetSunInformation_UsingKnownState(double JulianDat
 	double DistanceBodyToEarthAU;
 	double DistanceBodyToSunAU;
 	double DistanceEarthToSunAU;
-	GetBodyCelestialCoordinatesAU_UsingKnownState(JulianDate, EVSOP87BodyType::Sun, EarthKinematicState, ObserverLatitude, ObserverLongitude, false, RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);  
+	GetBodyCelestialCoordinatesAU_UsingKnownState(JulianDate, EVSOP87BodyType::Sun, EarthKinematicState, ObserverLatitude, ObserverLongitude, bGeoCentric, false, RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);  
 
 	// Set the Sun properties. Some properties can be hardcoded for the Sun (CI, Magnitude, Radius) 
 	FStellarBody SunInfo;

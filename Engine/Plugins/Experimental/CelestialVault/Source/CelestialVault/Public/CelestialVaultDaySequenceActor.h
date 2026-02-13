@@ -148,13 +148,21 @@ public: // Properties
 	/** Current Time Zone*/ 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Location", meta = (ClampMin = "-11", ClampMax = "14"))
 	double GMT_TimeZone = -5.0;
+
+	/**
+	* if true, the UE origin is located at the Planet Center (ECEF) otherwise,
+	* if false, the UE origin is assuming to be defined at one specific point of the planet surface, defined by the Latitude and Longitude properties.
+	**/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Location")
+	bool bGeocentric = false;
+
 	
 	/** Latitude of Level Origin on planet */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Location", meta = (ForceUnits="Degrees", ClampMin = "-90", ClampMax = "90"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Location", meta = (ForceUnits="Degrees", ClampMin = "-90", ClampMax = "90", EditConditionHides, EditCondition = "bGeocentric==false"))
 	double Latitude = 45.0;
 
 	/** Longitude of Level Origin on planet */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Location", meta = (ForceUnits="Degrees", ClampMin = "-180", ClampMax = "180"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Location", meta = (ForceUnits="Degrees", ClampMin = "-180", ClampMax = "180", EditConditionHides, EditCondition = "bGeocentric==false"))
 	double Longitude = -73.0;
 
 	/**
@@ -180,7 +188,7 @@ public: // Properties
 #pragma region Celestial Vault related Properties
 
 	/** We generate the sky elements the "Platon" way, using a sphere surrounding the Earth. This is the radius of this sphere. Make sure it's not too small to avoid parallax effects */ 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault", meta=( ForceUnits="Kilometers", ClampMin = "0", ClampMax = "500000"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault", meta=( ForceUnits="Kilometers", ClampMin = "8000", ClampMax = "500000"))
 	double CelestialVaultDistance = 400000.0;
 
 	/** Percentage of the CelestialVaultDistance at which the Stars are created */ 
@@ -248,11 +256,11 @@ public: // Properties
 	float MoonScale = 2.0f;
 
 	/** If true, the moon Age (Phase) and location can be overriden */  
-	UPROPERTY(EditAnywhere, Category="Moons")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Moons")
 	bool bManualControl = false;
 	
 	/** Lunar age. 0 = New Moon, 0.25 = First quarter, 0.5 = Full Moon, 1 = Next New Mo */  
-	UPROPERTY(EditAnywhere, Category="Moons", meta = (EditConditionHides, EditCondition = "bManualControl==true", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Moons", meta = (EditConditionHides, EditCondition = "bManualControl==true", ClampMin = "0", ClampMax = "1"))
 	float MoonAge = 0.2f;
 	
 	/** When faking the moon location, we need to give a location relative to the sun
@@ -263,12 +271,12 @@ public: // Properties
 	 *   (if HoursBehindSun < 12, we are ~1st quarter, so Age should be < 0.5, and if 12< < 24 age should be > 0.5) 
 	 * Any combination is possible, but manual control can lead to inconsistencies. 
 	 */  
-	UPROPERTY(EditAnywhere, Category="Moons", meta = (EditConditionHides, DisplayName="Moon Offset to Sun's Right Ascension", EditCondition = "bManualControl==true", ForceUnits="Hours", ClampMin = "0", ClampMax = "24"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Moons", meta = (EditConditionHides, DisplayName="Moon Offset to Sun's Right Ascension", EditCondition = "bManualControl==true", ForceUnits="Hours", ClampMin = "0", ClampMax = "24"))
 	float MoonOffset_RA = 12.0f;
 
 	/** When faking the moon location, we need to give a location relative to the sun
 	 * This is a way to control this "Vertically" using an offset in Declination. */ 
-	UPROPERTY(EditAnywhere, Category="Moons", meta = (EditConditionHides, DisplayName="Moon Offset to Sun's Declination", EditCondition = "bManualControl==true", ForceUnits="Degrees", ClampMin = "-45", ClampMax = "45"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Moons", meta = (EditConditionHides, DisplayName="Moon Offset to Sun's Declination", EditCondition = "bManualControl==true", ForceUnits="Degrees", ClampMin = "-45", ClampMax = "45"))
 	float MoonOffset_DEC = 15.0f;
 
 	/** Base Sun Intensity
@@ -300,6 +308,10 @@ public:
 	
 public: // Functions
 
+	/** Reset the sequence to its initial state: Initial Day + Initial Time of Day */ 
+	UFUNCTION(BlueprintCallable, Category="Playback")
+	void Stop();
+	
 	/** Returns the current defined day, without any Time, because the Time will be controlled by the DaySequence Time of day - Uses "Now" or the Year/Month/Day properties */ 
 	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Date")
 	FDateTime GetDate() const;

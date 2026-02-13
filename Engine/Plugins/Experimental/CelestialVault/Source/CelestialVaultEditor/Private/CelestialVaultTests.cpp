@@ -347,7 +347,7 @@ bool CelestialVault_RADEC::RunTest(const FString& Parameters)
 			double DistanceEarthToSunAU = 0.0;
 
 			// Compute Values
-			UCelestialMaths::GetBodyCelestialCoordinatesAU(Case.JulianDate, BodyCases.VSOP87BodyType, Case.Latitude, Case.Longitude, false,  RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);
+			UCelestialMaths::GetBodyCelestialCoordinatesAU(Case.JulianDate, BodyCases.VSOP87BodyType, Case.Latitude, Case.Longitude, false,  false, RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);
 			double RAJ2000Degrees = RAJ2000Hours * 15;
 			double RADegrees = RAHours * 15;
 

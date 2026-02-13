@@ -18,6 +18,7 @@
 #include "UObject/ConstructorHelpers.h"
 #include "DaySequenceSubsystem.h"
 #include "DaySequenceCollectionAsset.h"
+#include "DaySequence/Private/DaySequencePlayer.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
 #include "Curves/CurveFloat.h"
@@ -50,66 +51,102 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 : Super(Init)
 {
 	ExponentialHeightFogComponent = CreateOptionalDefaultSubobject<UExponentialHeightFogComponent>(TEXT("ExponentialHeightFog"));
-	ExponentialHeightFogComponent->SetupAttachment(RootComponent);
-
+	if (ExponentialHeightFogComponent)
+	{
+		ExponentialHeightFogComponent->SetupAttachment(RootComponent);
+		ExponentialHeightFogComponent->FogCutoffDistance = 20000000.0; // We don't want the fog to apply on the deep sky
+		ExponentialHeightFogComponent->EndDistance = 500000.0; // We need a non-zero value here to avoid artifacts in round worlds, and quite high to have a proper haze
+	}
+	
 	static ConstructorHelpers::FObjectFinder<UCurveFloat> HighlightContrastCurve(TEXT("/CelestialVault/Data/CF_CelestialHighlightContrastCurve.CF_CelestialHighlightContrastCurve"));
 	GlobalPostProcessVolume = CreateOptionalDefaultSubobject<UPostProcessComponent>(TEXT("GlobalPostProcessVolume"));
-	GlobalPostProcessVolume->SetupAttachment(RootComponent);
-	GlobalPostProcessVolume->Settings.bOverride_AutoExposureMinBrightness = true;
-	GlobalPostProcessVolume->Settings.AutoExposureMinBrightness = -0.5f;
-	GlobalPostProcessVolume->Settings.bOverride_LocalExposureHighlightContrastCurve = true;
-	GlobalPostProcessVolume->Settings.LocalExposureHighlightContrastCurve = HighlightContrastCurve.Object;
-	GlobalPostProcessVolume->Settings.bOverride_LocalExposureDetailStrength = true;
-	GlobalPostProcessVolume->Settings.LocalExposureDetailStrength = 1.2f;
-	GlobalPostProcessVolume->Settings.bOverride_LocalExposureBlurredLuminanceBlend = true;
-	GlobalPostProcessVolume->Settings.LocalExposureBlurredLuminanceBlend = 0.4f;
+	if (GlobalPostProcessVolume)
+	{
+		GlobalPostProcessVolume->SetupAttachment(RootComponent);
+		GlobalPostProcessVolume->Settings.bOverride_AutoExposureMinBrightness = true;
+		GlobalPostProcessVolume->Settings.AutoExposureMinBrightness = -0.5f;
+		GlobalPostProcessVolume->Settings.bOverride_LocalExposureHighlightContrastCurve = true;
+		GlobalPostProcessVolume->Settings.LocalExposureHighlightContrastCurve = HighlightContrastCurve.Object;
+		GlobalPostProcessVolume->Settings.bOverride_LocalExposureDetailStrength = true;
+		GlobalPostProcessVolume->Settings.LocalExposureDetailStrength = 1.2f;
+		GlobalPostProcessVolume->Settings.bOverride_LocalExposureBlurredLuminanceBlend = true;
+		GlobalPostProcessVolume->Settings.LocalExposureBlurredLuminanceBlend = 0.4f;
+	}
 	
 	// Components Attached to Root
 	SkyLightComponent = CreateDefaultSubobject<USkyLightComponent>(TEXT("Sky Light"));
-	SkyLightComponent->SetupAttachment(RootComponent);
-	SkyLightComponent->bRealTimeCapture = true;
-	SkyLightComponent->bLowerHemisphereIsBlack = false;
+	if (SkyLightComponent)
+	{
+		SkyLightComponent->SetupAttachment(RootComponent);
+		SkyLightComponent->bRealTimeCapture = true;
+		SkyLightComponent->bLowerHemisphereIsBlack = false;
+	}
+	
 
 	VolumetricCloudComponent = CreateOptionalDefaultSubobject<UVolumetricCloudComponent>(TEXT("Volumetric Cloud"));
-	VolumetricCloudComponent->SetupAttachment(RootComponent);
-	if (!IsTemplate())
+	if (VolumetricCloudComponent)
 	{
-		// We don't want to load this material for the CDO as it will hold on to it forever and it is quite a large asset.
-		static ConstructorHelpers::FObjectFinder<UMaterialInterface> VolumetricCloudDefaultMaterialRef(TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"));
-		VolumetricCloudComponent->SetMaterial(VolumetricCloudDefaultMaterialRef.Object);
+		VolumetricCloudComponent->SetupAttachment(RootComponent);
+		if (!IsTemplate())
+		{
+			// We don't want to load this material for the CDO as it will hold on to it forever and it is quite a large asset.
+			static ConstructorHelpers::FObjectFinder<UMaterialInterface> VolumetricCloudDefaultMaterialRef(TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"));
+			VolumetricCloudComponent->SetMaterial(VolumetricCloudDefaultMaterialRef.Object);
+		}	
 	}
+	
 
 	NorthOffsetComponent = CreateDefaultSubobject<USceneComponent>(TEXT("North Offset Transform"));
-	NorthOffsetComponent->SetupAttachment(RootComponent);
+	if (NorthOffsetComponent)
+	{
+		NorthOffsetComponent->SetupAttachment(RootComponent);	
+	}
+	
 
 	// Add an editor-only compass to visualize the North Offset
 	CompassComponent = CreateOptionalDefaultSubobject<UStaticMeshComponent>(TEXT("Compass"));
-	CompassComponent->SetupAttachment(NorthOffsetComponent);
-	CompassComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	CompassComponent->SetGenerateOverlapEvents(false);
-	CompassComponent->SetCastShadow(false);
-	CompassComponent->SetAffectDynamicIndirectLighting(false);
-	CompassComponent->SetCanEverAffectNavigation(false);
-	CompassComponent->bIsEditorOnly = true;
-	CompassComponent->SetHiddenInGame(true);
-	if (!IsTemplate())
+	if (CompassComponent)
 	{
-		static ConstructorHelpers::FObjectFinder<UStaticMesh> CompassDefaultMesh(TEXT("/CelestialVault/Editor/SM_Compass.SM_Compass"));
-		CompassComponent->SetStaticMesh(CompassDefaultMesh.Object);
+		CompassComponent->SetupAttachment(NorthOffsetComponent);
+		CompassComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		CompassComponent->SetGenerateOverlapEvents(false);
+		CompassComponent->SetCastShadow(false);
+		CompassComponent->SetAffectDynamicIndirectLighting(false);
+		CompassComponent->SetCanEverAffectNavigation(false);
+		CompassComponent->bIsEditorOnly = true;
+		CompassComponent->SetHiddenInGame(true);
+		if (!IsTemplate())
+		{
+			static ConstructorHelpers::FObjectFinder<UStaticMesh> CompassDefaultMesh(TEXT("/CelestialVault/Editor/SM_Compass.SM_Compass"));
+			CompassComponent->SetStaticMesh(CompassDefaultMesh.Object);
+		}	
 	}
 	
+	
 	PlanetCenterComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Planet Center Transform"));
-	PlanetCenterComponent->SetupAttachment(NorthOffsetComponent);
+	if (PlanetCenterComponent)
+	{
+		PlanetCenterComponent->SetupAttachment(NorthOffsetComponent);	
+	}
+	
 	
 	// Components Attached to Planet Center
 	SkyAtmosphereComponent = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("Sky Atmosphere"));
-	SkyAtmosphereComponent->SetupAttachment(PlanetCenterComponent);
-	SkyAtmosphereComponent->TransformMode = ESkyAtmosphereTransformMode::PlanetCenterAtComponentTransform;
+	if (SkyAtmosphereComponent)
+	{
+		SkyAtmosphereComponent->SetupAttachment(PlanetCenterComponent);
+		SkyAtmosphereComponent->TransformMode = ESkyAtmosphereTransformMode::PlanetCenterAtComponentTransform;	
+	}
+	
 
 
 	// Rotating Celestial Vault 
 	CelestialVaultComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Rotating Celestial Vault"));
-	CelestialVaultComponent->SetupAttachment(PlanetCenterComponent);
+	if (CelestialVaultComponent)
+	{
+		CelestialVaultComponent->SetupAttachment(PlanetCenterComponent);	
+	}
+	
 
 	// Components attached to the Celestial Vaul
 	
@@ -117,74 +154,95 @@ ACelestialVaultDaySequenceActor::ACelestialVaultDaySequenceActor(const FObjectIn
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SkySphereDefaultMesh(TEXT("/CelestialVault/Meshes/SM_CelestialVault.SM_CelestialVault"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SkySphereDefaultMaterial(TEXT("/CelestialVault/Materials/MI_CelestialVault.MI_CelestialVault"));
 	DeepSkyComponent = CreateOptionalDefaultSubobject<UStaticMeshComponent>(TEXT("Deep Sky"));
-	DeepSkyComponent->SetupAttachment(CelestialVaultComponent);
-	DeepSkyComponent->SetStaticMesh(SkySphereDefaultMesh.Object);
-	DeepSkyComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	DeepSkyComponent->SetGenerateOverlapEvents(false);
-	DeepSkyComponent->SetCastShadow(false);
-	DeepSkyComponent->SetAffectDynamicIndirectLighting(false);
-	DeepSkyComponent->SetCanEverAffectNavigation(false);
-	DeepSkyComponent->SetMaterial(0, SkySphereDefaultMaterial.Object.Get());
-	DeepSkyComponent->SetRelativeScale3D(FVector(CelestialVaultDistance*1000.0));
+	if (DeepSkyComponent)
+	{
+		DeepSkyComponent->SetupAttachment(CelestialVaultComponent);
+		DeepSkyComponent->SetStaticMesh(SkySphereDefaultMesh.Object);
+		DeepSkyComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		DeepSkyComponent->SetGenerateOverlapEvents(false);
+		DeepSkyComponent->SetCastShadow(false);
+		DeepSkyComponent->SetAffectDynamicIndirectLighting(false);
+		DeepSkyComponent->SetCanEverAffectNavigation(false);
+		DeepSkyComponent->SetMaterial(0, SkySphereDefaultMaterial.Object.Get());
+		DeepSkyComponent->SetRelativeScale3D(FVector(CelestialVaultDistance*1000.0));	
+	}
+	
 
 	// Stars ISM
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneXMesh(TEXT("/CelestialVault/Meshes/SM_Plane_FacingX.SM_Plane_FacingX"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> StarsDefaultMaterial(TEXT("/CelestialVault/Materials/MI_Stars.MI_Stars"));
 	StarsComponent = CreateOptionalDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Stars"));
-	StarsComponent->SetupAttachment(DeepSkyComponent);
-	StarsComponent->SetStaticMesh(PlaneXMesh.Object);
-	StarsComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	StarsComponent->SetGenerateOverlapEvents(false);
-	StarsComponent->SetCastShadow(false);
-	StarsComponent->SetAffectDynamicIndirectLighting(false);
-	StarsComponent->SetCanEverAffectNavigation(false);
-	StarsComponent->SetMaterial(0, StarsDefaultMaterial.Object);
-	StarsComponent->bUseAttachParentBound = true;
+	if (StarsComponent)
+	{
+		StarsComponent->SetupAttachment(DeepSkyComponent);
+		StarsComponent->SetStaticMesh(PlaneXMesh.Object);
+		StarsComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		StarsComponent->SetGenerateOverlapEvents(false);
+		StarsComponent->SetCastShadow(false);
+		StarsComponent->SetAffectDynamicIndirectLighting(false);
+		StarsComponent->SetCanEverAffectNavigation(false);
+		StarsComponent->SetMaterial(0, StarsDefaultMaterial.Object);
+		StarsComponent->bUseAttachParentBound = true;	
+	}
+	
 
 	// Planets ISM
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> PlanetsDefaultMaterial(TEXT("/CelestialVault/Materials/MI_SolarSystemPlanets.MI_SolarSystemPlanets"));
 	PlanetsComponent = CreateOptionalDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Planets"));
-	PlanetsComponent->SetupAttachment(CelestialVaultComponent);
-	PlanetsComponent->SetStaticMesh(PlaneXMesh.Object);
-	PlanetsComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	PlanetsComponent->SetGenerateOverlapEvents(false);
-	PlanetsComponent->SetCastShadow(false);
-	PlanetsComponent->SetAffectDynamicIndirectLighting(false);
-	PlanetsComponent->SetCanEverAffectNavigation(false);
-	PlanetsComponent->SetMaterial(0, PlanetsDefaultMaterial.Object);
+	if (PlanetsComponent)
+	{
+		PlanetsComponent->SetupAttachment(CelestialVaultComponent);
+		PlanetsComponent->SetStaticMesh(PlaneXMesh.Object);
+		PlanetsComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		PlanetsComponent->SetGenerateOverlapEvents(false);
+		PlanetsComponent->SetCastShadow(false);
+		PlanetsComponent->SetAffectDynamicIndirectLighting(false);
+		PlanetsComponent->SetCanEverAffectNavigation(false);
+		PlanetsComponent->SetMaterial(0, PlanetsDefaultMaterial.Object);
+	}
+	
 	
 
 	// Moon - Disc
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MoonDiscDefaultMaterial(TEXT("/CelestialVault/Materials/MI_Moon.MI_Moon"));
 	MoonDiscComponent = CreateOptionalDefaultSubobject<UStaticMeshComponent>(TEXT("Moon Disk"));
-	MoonDiscComponent->SetupAttachment(CelestialVaultComponent);
-	MoonDiscComponent->SetStaticMesh(PlaneXMesh.Object);
-	MoonDiscComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	MoonDiscComponent->SetGenerateOverlapEvents(false);
-	MoonDiscComponent->SetCastShadow(true); // Eclipses?
-	MoonDiscComponent->SetAffectDynamicIndirectLighting(false);
-	MoonDiscComponent->SetCanEverAffectNavigation(false);
-	MoonDiscComponent->SetMaterial(0, MoonDiscDefaultMaterial.Object.Get());
+	if (MoonDiscComponent)
+	{
+		MoonDiscComponent->SetupAttachment(CelestialVaultComponent);
+		MoonDiscComponent->SetStaticMesh(PlaneXMesh.Object);
+		MoonDiscComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		MoonDiscComponent->SetGenerateOverlapEvents(false);
+		MoonDiscComponent->SetCastShadow(true); // Eclipses?
+		MoonDiscComponent->SetAffectDynamicIndirectLighting(false);
+		MoonDiscComponent->SetCanEverAffectNavigation(false);
+		MoonDiscComponent->SetMaterial(0, MoonDiscDefaultMaterial.Object.Get());
+	}
 	
 
 	// Moon - Light
 	MoonLightComponent = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("Moon Light"));
-	MoonLightComponent->SetupAttachment(CelestialVaultComponent);
-	MoonLightComponent->SetAtmosphereSunLightIndex(1);	// Make Moon the secondary directional light that contributes to the sky atmosphere.
-	MoonLightComponent->SetForwardShadingPriority(0); // Give Moon forward shading priority.
-	MoonLightComponent->SetIntensity(MoonLightIntensity);
-	MoonLightComponent->SetUseTemperature(true);
-	MoonLightComponent->SetTemperature(9000.f);
-	MoonLightComponent->SetWorldRotation(FRotator(-45.f, 0.0f, 0.0f));
-	MoonLightComponent->bCastCloudShadows = true; // Otherwise we still have hard shadows with an overcast sky 
+	if (MoonLightComponent)
+	{
+		MoonLightComponent->SetupAttachment(CelestialVaultComponent);
+		MoonLightComponent->SetAtmosphereSunLightIndex(1);	// Make Moon the secondary directional light that contributes to the sky atmosphere.
+		MoonLightComponent->SetForwardShadingPriority(0); // Give Moon forward shading priority.
+		MoonLightComponent->SetIntensity(MoonLightIntensity);
+		MoonLightComponent->SetUseTemperature(true);
+		MoonLightComponent->SetTemperature(9000.f);
+		MoonLightComponent->SetWorldRotation(FRotator(-45.f, 0.0f, 0.0f));
+		MoonLightComponent->bCastCloudShadows = true; // Otherwise we still have hard shadows with an overcast sky 
+	}
 	
 	// Attach the sunlight relative to the rotating Vault
 	SunLightComponent = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("Sun Light"));
-	SunLightComponent->SetupAttachment(CelestialVaultComponent);
-	SunLightComponent->SetAtmosphereSunLightIndex(0);	// Make Sun the first directional light that contributes to the sky atmosphere.
-	SunLightComponent->SetForwardShadingPriority(1);   // Give Sun forward shading priority.
-	SunLightComponent->SetIntensity(SunLightIntensity);
-	SunLightComponent->bCastCloudShadows = true; // Otherwise we still have hard shadows with an overcast sky
+	if (SunLightComponent)
+	{
+		SunLightComponent->SetupAttachment(CelestialVaultComponent);
+		SunLightComponent->SetAtmosphereSunLightIndex(0);	// Make Sun the first directional light that contributes to the sky atmosphere.
+		SunLightComponent->SetForwardShadingPriority(1);   // Give Sun forward shading priority.
+		SunLightComponent->SetIntensity(SunLightIntensity);
+		SunLightComponent->bCastCloudShadows = true; // Otherwise we still have hard shadows with an overcast sky
+	}
 	
 	// Sequence and Data Assets
 	if (!IsTemplate())
@@ -322,6 +380,19 @@ void ACelestialVaultDaySequenceActor::UnregisterAllComponents(bool bForReregiste
 	Super::UnregisterAllComponents(bForReregister);
 }
 
+void ACelestialVaultDaySequenceActor::Stop()
+{
+	UDaySequencePlayer* Player = GetSequencePlayerInternal();
+	UWorld* World = GetWorld();
+	if (HasValidRootSequence() && Player && World && World->IsGameWorld())
+	{
+		Player->Stop();
+		StopDaySequenceUpdateTimer();
+		SetTimeOfDay( GetInitialTimeOfDay());
+		SequenceLoopCount = 0;
+	}
+}
+
 #if CELESTIAL_VAULT_ENABLE_DRAW_DEBUG
 
 void ACelestialVaultDaySequenceActor::DebugDrawCallback(UCanvas* Canvas, APlayerController* PC) const
@@ -389,7 +460,7 @@ FDateTime ACelestialVaultDaySequenceActor::GetDate() const
 		return FDateTime(Year, ClampedMonth, ClampedDay, 0,0,0);
 	}
 		
-	return FDateTime(Year, static_cast<int>(Month), Day, 0,0,0) + FTimespan(SequenceLoopCount, 0,0, 0);;
+	return FDateTime(Year, ClampedMonth, Day, 0,0,0) + FTimespan(SequenceLoopCount, 0,0, 0);;
 }
 
 FDateTime ACelestialVaultDaySequenceActor::GetDateAndTime() const
@@ -422,7 +493,7 @@ FStellarBody ACelestialVaultDaySequenceActor::ComputeSunInfo_UsingKnownState(dou
 	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeSunInfo_UsingKnownState);
 
 	
-	FStellarBody ResultSunInfo = UCelestialMaths::GetSunInformation_UsingKnownState(JulianDate, EarthKinematicState, Latitude, Longitude);
+	FStellarBody ResultSunInfo = UCelestialMaths::GetSunInformation_UsingKnownState(JulianDate, EarthKinematicState, Latitude, Longitude, bGeocentric);
 
 	// Location
 	FVector SunLocation = UCelestialMaths::RADECToXYZ_RH(ResultSunInfo.RA * 15.0, ResultSunInfo.DEC, UCelestialMaths::AstronomicalUnitsToMeters(ResultSunInfo.DistanceInAU) * 100); 
@@ -986,7 +1057,7 @@ FPlanetaryBody ACelestialVaultDaySequenceActor::GetPlanetaryBodyInfo_UsingKnownS
 	// Compute location	
 	double RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceToEarthAU, DistanceToSunAU, DistanceEarthToSunAU;
 	
-	UCelestialMaths::GetBodyCelestialCoordinatesAU_UsingKnownState(JulianDay, InputPlanetaryBody.VSOP87BodyType, EarthKinematicState, Latitude, Longitude, bIgnoreRelativisticEffect, RAJ2000Hours, DECJ2000Degrees,RAHours, DECDegrees, DistanceToEarthAU, DistanceToSunAU, DistanceEarthToSunAU);
+	UCelestialMaths::GetBodyCelestialCoordinatesAU_UsingKnownState(JulianDay, InputPlanetaryBody.VSOP87BodyType, EarthKinematicState, Latitude, Longitude, bGeocentric, bIgnoreRelativisticEffect, RAJ2000Hours,DECJ2000Degrees, RAHours, DECDegrees, DistanceToEarthAU, DistanceToSunAU, DistanceEarthToSunAU);
 	BodyInfo.RAJ2000 = RAJ2000Hours;
 	BodyInfo.DECJ2000 = DECJ2000Degrees;
 	BodyInfo.RA = RAHours;
@@ -995,7 +1066,7 @@ FPlanetaryBody ACelestialVaultDaySequenceActor::GetPlanetaryBodyInfo_UsingKnownS
 
 	// Compute Magnitude
 	double Phase; // TODO - Check the PhaseAngle Computations. 
-	BodyInfo.Magnitude = UCelestialMaths::GetPlanetaryBodyMagnitude(InputPlanetaryBody.VSOP87BodyType, DistanceToEarthAU, DistanceToSunAU, DistanceEarthToSunAU, Phase);
+	BodyInfo.Magnitude = UCelestialMaths::GetPlanetaryBodyMagnitude(InputPlanetaryBody.VSOP87BodyType, DistanceToSunAU, DistanceToEarthAU , DistanceEarthToSunAU, Phase);
 	BodyInfo.Age = Phase;
 	
 	// Compute the True and the Scaled apparent Diameters
@@ -1006,12 +1077,20 @@ FPlanetaryBody ACelestialVaultDaySequenceActor::GetPlanetaryBodyInfo_UsingKnownS
 void ACelestialVaultDaySequenceActor::UpdatePlanetCenter()
 {
 	// Get the transformation in proper UE Frame units, and set it to the Component 
-	PlanetCenterTransform = UCelestialMaths::GetEarthCenterTransformUEFrame(Latitude, Longitude, 0);
-	PlanetCenterComponent->SetWorldTransform(PlanetCenterTransform);
+	PlanetCenterTransform = UCelestialMaths::GetEarthCenterTransformUEFrame(Latitude, Longitude, 0, bGeocentric);
+	PlanetCenterComponent->SetRelativeTransform(PlanetCenterTransform);
 
 	// Adjust the SkyAtmosphere to the new radius
-	double Radius = PlanetCenterTransform.GetLocation().Length();
-	SkyAtmosphereComponent->SetBottomRadius(Radius / UE_ONE_KILOMETER);
+
+	if (bGeocentric)
+	{
+		SkyAtmosphereComponent->SetBottomRadius(6378.137); // Reset to max Earth ellipsoidal radius. 
+	}
+	else
+	{
+		double Radius = PlanetCenterTransform.GetLocation().Length();
+		SkyAtmosphereComponent->SetBottomRadius(Radius / UE_ONE_KILOMETER);
+	}
 }
 
 void ACelestialVaultDaySequenceActor::RebuildAll()
@@ -1034,6 +1113,7 @@ void ACelestialVaultDaySequenceActor::RebuildAll()
 		InitStarsComponent();
 		InitPlanetsComponent();
 		ResetBodyMotionCache();
+		UpdateBodiesMotion();
 	}
 }
 
@@ -1061,10 +1141,11 @@ void ACelestialVaultDaySequenceActor::UpdateBodiesMotion()
 	if ( SunLightComponent)
 	{
 		SunLightComponent->SetRelativeRotation(SunLightRotationCurve.Eval(TimeOfDay));
+		SunLightComponent->SetIntensity(SunLightIntensity);
 	}
 
 	// Don't use a curve cache for the Celestial Vault rotation. It's a basic angular rotation. 
-	double VaultYaw = GetCelestialVaultAngle(SequenceLoopCount * 24 + TimeOfDay );
+	double VaultYaw = GetCelestialVaultAngle(TimeOfDay );
 	CelestialVaultComponent->SetRelativeRotation(FRotator(0.0, VaultYaw, 0.0));
 }
 
@@ -1123,7 +1204,6 @@ void ACelestialVaultDaySequenceActor::AddBodyMotionCacheKey(double TimeOfDay)
 	// We need the Julian Date for the celestial computation. For this, we need to consider the initial day, the number of times the sequence has looped, and the current time of day.
 	// Compute the Local time
 	FDateTime LocalTime = GetDate() + FTimespan::FromHours(TimeOfDay);
-	
 	// Convert DateTime to Julian Date 
 	FDateTime UTCTime = UCelestialMaths::LocalTimeToUTCTime(LocalTime, GMT_TimeZone, IsDaylightSavingsAtTimeOfDay(TimeOfDay));
 	double JulianDate = UCelestialMaths::UTCDateTimeToJulianDate(UTCTime);
