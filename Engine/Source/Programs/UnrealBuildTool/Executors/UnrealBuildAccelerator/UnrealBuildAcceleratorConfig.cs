@@ -202,6 +202,7 @@ namespace UnrealBuildTool
 		/// Launch visualizer application which shows build progress
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
+		[ConfigFile(ConfigHierarchyType.Engine, "UbaController", "bLaunchVisualizer")]
 		[CommandLine("-UBAVisualizer", Value = "true")]
 		public bool bLaunchVisualizer { get; set; } = false;
 
