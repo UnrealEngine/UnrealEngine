@@ -243,17 +243,15 @@ FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSce
 	static TConsoleVariableData<float>* CVarOutputGamma = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.TonemapperGamma"));
 
 	EDisplayOutputFormat OutputDeviceValue;
-	bool bIsHDR;
+	bool bIsHDR = false;
 
 	if (Family.SceneCaptureSource == SCS_FinalColorHDR)
 	{
 		OutputDeviceValue = EDisplayOutputFormat::HDR_LinearNoToneCurve;
-		bIsHDR = true;
 	}
 	else if (Family.SceneCaptureSource == SCS_FinalToneCurveHDR)
 	{
 		OutputDeviceValue = EDisplayOutputFormat::HDR_LinearWithToneCurve;
-		bIsHDR = true;
 	}
 	else
 	{
@@ -273,7 +271,6 @@ FTonemapperOutputDeviceParameters GetTonemapperOutputDeviceParameters(const FSce
 	if (Gamma > 0.0f && (OutputDeviceValue == EDisplayOutputFormat::SDR_sRGB || OutputDeviceValue == EDisplayOutputFormat::SDR_Rec709))
 	{
 		OutputDeviceValue = EDisplayOutputFormat::SDR_ExplicitGammaMapping;
-		bIsHDR = false;
 	}
 
 	FVector3f InvDisplayGammaValue;
