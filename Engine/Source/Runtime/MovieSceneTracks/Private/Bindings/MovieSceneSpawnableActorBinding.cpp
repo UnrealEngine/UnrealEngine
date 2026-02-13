@@ -448,8 +448,6 @@ void UMovieSceneSpawnableActorBinding::CopyObjectTemplate(UObject* InSourceObjec
 		// TODO: We should move this out of FMovieSceneSpawnable eventually
 		FMovieSceneSpawnable::MarkSpawnableTemplate(*ActorTemplate);
 
-		AutoSetNetAddressableName();
-
 		MovieSceneSequence.MarkPackageDirty();
 	}
 }
@@ -629,7 +627,6 @@ void UMovieSceneSpawnableActorBinding::PostDuplicate(EDuplicateMode::Type Duplic
 			{
 				FMovieSceneSpawnable::MarkSpawnableTemplate(*ActorTemplate);
 			}
-			AutoSetNetAddressableName();
 		}
 	}
 }
