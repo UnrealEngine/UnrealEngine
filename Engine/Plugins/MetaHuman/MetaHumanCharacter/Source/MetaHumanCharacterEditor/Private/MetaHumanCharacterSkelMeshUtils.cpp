@@ -512,10 +512,12 @@ namespace UE::MetaHuman
 					const FVertexID Vertex1 = InTemplateMeshDescription.GetEdgeVertex(EdgeID, 1);
 
 					FVertexID NeighbourVertexID = (Vertex0 == VertexID) ? Vertex1 : Vertex0;
-					TArray<int32> NeighbourUVIndices = VertexIdToUVIndex[NeighbourVertexID];
-					for (int32 NeighbourUVIndex : NeighbourUVIndices)
+					if (const TArray<int32>* NeighbourUVIndicesPtr = VertexIdToUVIndex.Find(NeighbourVertexID))
 					{
-						UVInfo.NeighbouringUVs.Add(OutTemplateUVs[NeighbourUVIndex]);
+						for (int32 NeighbourUVIndex : *NeighbourUVIndicesPtr)
+						{
+							UVInfo.NeighbouringUVs.Add(OutTemplateUVs[NeighbourUVIndex]);
+						}
 					}
 				}
 
