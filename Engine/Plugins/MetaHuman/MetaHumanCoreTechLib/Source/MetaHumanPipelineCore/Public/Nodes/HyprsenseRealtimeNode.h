@@ -13,7 +13,7 @@
 
 namespace UE::NNE
 {
-	class IModelInstanceRunSync;
+	class IModelInstanceRunSync;	
 }
 
 UENUM()
@@ -36,6 +36,39 @@ enum class EHyprsenseRealtimeNodeState : uint8
 	SubjectTooFar,
 };
 
+UENUM()
+enum class EHyprsenseRealtimeNodeModelConfiguration : uint8
+{
+	Default = 0,
+	StereoHMC
+};
+
+
+
+USTRUCT(BlueprintType)
+struct FMonocularAnimationPipelineModels
+{
+	GENERATED_BODY()
+
+	UE_API FMonocularAnimationPipelineModels();
+
+	// set the model configuration for the realtime animation pipeline models
+	UE_API void SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration InModelConfiguration);
+
+	// The model which will be used for initial face detection
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Properties, meta = (AllowedClasses = "/Script/NNE.NNEModelData"))
+	FSoftObjectPath FaceDetector;
+
+	// The model which will be used for face headpose calculation
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Properties, meta = (AllowedClasses = "/Script/NNE.NNEModelData"))
+	FSoftObjectPath FaceHeadPoseTracker;
+
+	// The model which will be used for solving
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Properties, meta = (AllowedClasses = "/Script/NNE.NNEModelData"))
+	FSoftObjectPath FaceSolver;
+};
+
+
 namespace UE::MetaHuman::Pipeline
 {
 
@@ -44,6 +77,8 @@ class FHyprsenseRealtimeNode : public FNode, public FHyprsenseUtils
 public:
 
 	UE_API FHyprsenseRealtimeNode(const FString& InName);
+
+	UE_API void SetModels(const FMonocularAnimationPipelineModels& InModels);
 
 	UE_API virtual bool Start(const TSharedPtr<FPipelineData>& InPipelineData) override;
 	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
@@ -103,6 +138,10 @@ private:
 	UE_API FTransform LandmarkAwareSmooth(const TArray<FVector2D>& InTrackingPoints, const FTransform& InTransform, const float InFocalLength);
 
 	UE_API Matrix23f GetTransformFromPoints(const TArray<FVector2D>& InPoints, const FVector2D& InSize, bool bInIsStableBox, Matrix23f& OutTransformInv) const;
+
+	UE_API bool CheckModels(TSharedPtr<UE::NNE::IModelInstanceRunSync> InDetector, TSharedPtr<UE::NNE::IModelInstanceRunSync> InHeadpose, TSharedPtr<UE::NNE::IModelInstanceRunSync> InSolver) const;
+
+	FMonocularAnimationPipelineModels MonocularAnimationPipelineModels;
 };
 
 }

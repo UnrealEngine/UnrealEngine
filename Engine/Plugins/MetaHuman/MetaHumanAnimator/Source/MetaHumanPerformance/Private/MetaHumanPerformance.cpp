@@ -97,6 +97,7 @@ namespace
 
 }
 
+
 UMetaHumanPerformance::UMetaHumanPerformance()
 {
 	HeadMovementReferenceFrame = 0;
@@ -241,6 +242,15 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 			Camera.Reset();
 			UFootageCaptureData::PopulateCameraNames(FootageCaptureData, Camera, CameraNames);
 			FocalLength = -1;
+
+			if (FootageCaptureData && FootageCaptureData->Metadata.DeviceClass == EFootageDeviceClass::StereoHMC)
+			{
+				MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::StereoHMC);
+			}
+			else
+			{
+				MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::Default);
+			}
 		}
 
 		if (bControlRigClassChanged && !ControlRigClass) // Covers the case where ControlRigClass is reset to default value
@@ -793,7 +803,9 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 	if (InputType == EDataInputType::MonoFootage)
 	{
 		RealtimeMonoSolver = MakeShared<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode>("RealtimeMonoSolver");
-		RealtimeMonoSolver->LoadModels();
+		RealtimeMonoSolver->SetModels(MonocularAnimationPipelineModels);
+		// we just let the pipeline fail when it starts, not fail here
+		(void)RealtimeMonoSolver->LoadModels();
 		RealtimeMonoSolver->SetHeadStabilization(bHeadStabilization);
 		RealtimeMonoSolver->SetFocalLength(FocalLength);
 	}
@@ -2671,7 +2683,13 @@ bool UMetaHumanPerformance::EstimateFocalLength(FString &OutErrorMessage)
 		Pipeline.MakeConnection(Color, NeutralFrame);
 
 		RealtimeMonoSolver = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseRealtimeNode>("RealtimeMonoSolver");
-		RealtimeMonoSolver->LoadModels();
+		RealtimeMonoSolver->SetModels(MonocularAnimationPipelineModels);
+		const bool bModelsLoaded = RealtimeMonoSolver->LoadModels();
+		if (!bModelsLoaded)
+		{
+			OutErrorMessage = FString::Printf(TEXT("Failed to load monocular pipeline models"));
+			return false;
+		}
 		RealtimeMonoSolver->SetHeadStabilization(bHeadStabilization);
 
 		Pipeline.MakeConnection(NeutralFrame, RealtimeMonoSolver);

@@ -301,13 +301,14 @@ void FPipelineTestAdvancedNodes::GetTests(TArray<FString>& OutBeautifiedNames, T
 	// TODO commenting out refinement tracker tests until upgraded to match the new HyprFace tracker
 	Tests.Add("JsonTracker");
 	Tests.Add("DepthMapDiagnostics");
-	Tests.Add("RealtimeMono-None-NNERuntimeORTDml");
-	Tests.Add("RealtimeMono-Input-NNERuntimeORTDml");
-	Tests.Add("RealtimeMono-FaceDetect-NNERuntimeORTDml");
-	Tests.Add("RealtimeMono-Headpose-NNERuntimeORTDml");
-	Tests.Add("RealtimeMono-Trackers-NNERuntimeORTDml");
-	Tests.Add("RealtimeMono-Trackers-NNERuntimeORTCpu"); // Add IREE when models support it
-	Tests.Add("RealtimeMono-Solver-NNERuntimeORTDml");
+	Tests.Add("RealtimeMono-None-NNERuntimeORTDml-Default");
+	Tests.Add("RealtimeMono-None-NNERuntimeORTDml-StereoHMC");
+	Tests.Add("RealtimeMono-Input-NNERuntimeORTDml-Default");
+	Tests.Add("RealtimeMono-FaceDetect-NNERuntimeORTDml-Default");
+	Tests.Add("RealtimeMono-Headpose-NNERuntimeORTDml-Default");
+	Tests.Add("RealtimeMono-Trackers-NNERuntimeORTDml-Default");
+	Tests.Add("RealtimeMono-Trackers-NNERuntimeORTCpu-Default"); // Add IREE when models support it
+	Tests.Add("RealtimeMono-Solver-NNERuntimeORTDml-Default");
 	Tests.Add("RealtimeMonoSmoothing");
 	Tests.Add("Audio");
 	Tests.Add("RealtimeAudio-NNERuntimeORTDml");
@@ -1353,6 +1354,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					TSharedPtr<FUEImageLoadNode> Load = TestHelper->Pipeline.MakeNode<FUEImageLoadNode>("Load");
 					TSharedPtr<FNeutralFrameNode> NeutralFrame = TestHelper->Pipeline.MakeNode<FNeutralFrameNode>("Neutral Frame");
 					TSharedPtr<FHyprsenseRealtimeNode> Realtime = TestHelper->Pipeline.MakeNode<FHyprsenseRealtimeNode>("Realtime");
+					check(Params.Num() == 3);
 
 					Load->FramePathResolver = MakeUnique<FFramePathResolver>(TestDataDir + "Color/%04d.png");
 
@@ -1387,6 +1389,21 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 
 					Realtime->SetNNEBackend(Params[1]);
 
+					FMonocularAnimationPipelineModels MonocularAnimationPipelineModels;
+					if (Params[2] == "Default")
+					{
+						MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::Default);
+					}
+					else if (Params[2] == "StereoHMC")
+					{
+						MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::StereoHMC);
+					}
+					else
+					{
+						check(false);
+					}
+
+					Realtime->SetModels(MonocularAnimationPipelineModels);
 					Realtime->LoadModels();
 
 					TestHelper->Pipeline.MakeConnection(Load, NeutralFrame);

@@ -11,6 +11,7 @@
 #include "Nodes/RealtimeSpeechToAnimNode.h"
 #include "CaptureData.h"
 #include "FrameRange.h"
+#include "NNEModelData.h"
 #ifdef WITH_EDITOR
 #include "FrameRangeArrayBuilder.h"
 #endif
@@ -24,6 +25,7 @@
 
 /////////////////////////////////////////////////////
 // UMetaHumanPerformance
+
 
 enum class EPerformanceExportRange : uint8;
 
@@ -301,6 +303,10 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Processing Parameters", meta = (DisplayName = "Models", EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
 	FAudioDrivenAnimationModels AudioDrivenAnimationModels;
 
+	/* The models to be used by the monocular pipeline */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Processing Parameters", meta = (DisplayName = "Models", EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
+	FMonocularAnimationPipelineModels MonocularAnimationPipelineModels;
+	
 	/* The estimated focal length of the footage */
 	UPROPERTY(VisibleAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	float FocalLength = -1;
@@ -308,7 +314,7 @@ public:
 	/* Reduces noise in head position and orientation. */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	bool bHeadStabilization = true;
-
+	
 	/* Smoothing parameters to use for mono video processing */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", DisplayName = "Smoothing", meta = (EditCondition = "InputType == EDataInputType::MonoFootage", EditConditionHides))
 	TObjectPtr<UMetaHumanRealtimeSmoothingParams> MonoSmoothingParams;

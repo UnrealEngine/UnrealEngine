@@ -49,6 +49,45 @@ TAutoConsoleVariable<FString> CVarMetaHumanRealtimeVideoBackend
 	ECVF_Default
 };
 
+
+
+FMonocularAnimationPipelineModels::FMonocularAnimationPipelineModels()
+{
+	SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::Default);
+}
+
+void FMonocularAnimationPipelineModels::SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration InModelConfiguration)
+{
+	// TODO rename the head pose tracker and face solver models to be more intuitive when we settle on a final version
+	switch (InModelConfiguration)
+	{
+	case EHyprsenseRealtimeNodeModelConfiguration::Default:
+	{
+		FaceDetector = TEXT("/MetaHumanCoreTech/GenericTracker/FaceDetector.FaceDetector");
+		FaceHeadPoseTracker = TEXT("/MetaHumanCoreTech/RealtimeMono/landmark_tracker_v0_6.landmark_tracker_v0_6");
+		FaceSolver = TEXT("/MetaHumanCoreTech/RealtimeMono/generic_rig_solver_v0_5_pt_onnx_fp16.generic_rig_solver_v0_5_pt_onnx_fp16");
+
+		break;
+	}
+
+	case EHyprsenseRealtimeNodeModelConfiguration::StereoHMC:
+	{
+		FaceDetector = TEXT("/MetaHumanCoreTech/GenericTracker/FaceDetector.FaceDetector");
+		FaceHeadPoseTracker = TEXT("/MetaHumanCoreTech/RealtimeMono/landmark_tracker_v0_6.landmark_tracker_v0_6");
+		FaceSolver = TEXT("/MetaHumanCoreTech/RealtimeMono/troop_77jawpass_7eval_rleupgrades_curated_g2_jawsched_bal_crnr_bal_hmc_synth_onnx_fp16.troop_77jawpass_7eval_rleupgrades_curated_g2_jawsched_bal_crnr_bal_hmc_synth_onnx_fp16");
+		
+		break;
+	}
+
+	default:
+	{
+		UE_LOG(LogMetaHumanPipeline, Error, TEXT("Unknown realtime model configuration"));
+		break;
+	}
+	}
+}
+
+
 namespace UE::MetaHuman::Pipeline
 {
 
@@ -668,6 +707,11 @@ FHyprsenseRealtimeNode::FHyprsenseRealtimeNode(const FString& InName) : FNode("H
 	Pins.Add(FPin("Focal Length Out", EPinDirection::Output, EPinType::Float, 1));
 }
 
+void FHyprsenseRealtimeNode::SetModels(const FMonocularAnimationPipelineModels& InModels)
+{
+	MonocularAnimationPipelineModels = InModels;
+}
+
 void FHyprsenseRealtimeNode::SetDebugImage(EHyprsenseRealtimeNodeDebugImage InDebugImage)
 {
 	FScopeLock Lock(&DebugImageMutex);
@@ -723,26 +767,132 @@ FString FHyprsenseRealtimeNode::GetNNEBackend(void) const
 	}
 }
 
+bool FHyprsenseRealtimeNode::CheckModels(TSharedPtr<UE::NNE::IModelInstanceRunSync> InDetector, TSharedPtr<UE::NNE::IModelInstanceRunSync> InHeadpose, TSharedPtr<UE::NNE::IModelInstanceRunSync> InSolver) const
+{
+	// check inputs and output are as we would expect
+	struct FModelInputsAndOutputs
+	{
+		TSharedPtr<UE::NNE::IModelInstanceRunSync> Model;
+		UE::NNE::FTensorShape Input;
+		TArray<UE::NNE::FTensorShape> Outputs;
+	};
+
+	TMap<FString, FModelInputsAndOutputs> ValidationMap
+	{
+		{ 
+			TEXT("FaceDetector"),
+			{ 
+			InDetector,
+			UE::NNE::FTensorShape::Make({1,3,DetectorInputSizeY,DetectorInputSizeX}),
+			{ 
+			UE::NNE::FTensorShape::Make({1, 4212, 2}), UE::NNE::FTensorShape::Make({1, 4212, 4})}
+			}
+		},
+		{
+			TEXT("FaceHeadPoseTracker"),
+			{
+			InHeadpose,
+			UE::NNE::FTensorShape::Make({1,3,HeadposeInputSizeY,HeadposeInputSizeX}),
+			{ 
+			UE::NNE::FTensorShape::Make({1, 1573, 2}), UE::NNE::FTensorShape::Make({1, 1}), UE::NNE::FTensorShape::Make({1, 3, 3}),UE::NNE::FTensorShape::Make({1, 268, 2})}
+			},
+		},
+		{
+			TEXT("FaceSolver"),
+			{
+			InSolver,
+			UE::NNE::FTensorShape::Make({1,3,SolverInputSizeY,SolverInputSizeX}),
+			{ 
+			UE::NNE::FTensorShape::Make({1, 174})}
+			},
+		}
+	};
+
+	FString ErrorMessage;
+	for (const TPair<FString, FModelInputsAndOutputs>& ModelValidationData : ValidationMap)
+	{
+		if (!ModelValidationData.Value.Model.IsValid())
+		{
+			ErrorMessage = ModelValidationData.Key + TEXT(" model is invalid");
+			UE_LOG(LogMetaHumanPipeline, Error, TEXT("%s"), *ErrorMessage);
+			return false;
+		}
+
+		// check the input tensor sizes 
+		if (ModelValidationData.Value.Model->SetInputTensorShapes({ ModelValidationData.Value.Input }) != UE::NNE::EResultStatus::Ok)
+		{
+			ErrorMessage = TEXT("Failed to set inputs for " + ModelValidationData.Key);
+			UE_LOG(LogMetaHumanPipeline, Error, TEXT("%s"), *ErrorMessage);
+			return false;
+		}
+
+
+		// check the output tensor sizes
+		TConstArrayView<UE::NNE::FTensorDesc> OutputTensorDesc = ModelValidationData.Value.Model->GetOutputTensorDescs();
+		const TArray<UE::NNE::FTensorShape>& Shapes = ModelValidationData.Value.Outputs;
+
+		if (OutputTensorDesc.Num() == Shapes.Num())
+		{
+			for (int32 ShapeInd = 0; ShapeInd < Shapes.Num(); ++ShapeInd)
+			{
+				TConstArrayView<uint32> ShapeDataExpected = Shapes[static_cast<uint32>(ShapeInd)].GetData();
+				UE::NNE::FSymbolicTensorShape TensorShape = OutputTensorDesc[ShapeInd].GetShape();
+				TConstArrayView<int32> ShapeData = TensorShape.GetData();
+
+				if (ShapeData.Num() == ShapeDataExpected.Num())
+				{
+					for (int32 ShapeDataInd = 0; ShapeDataInd < ShapeData.Num(); ++ShapeDataInd)
+					{
+						if (static_cast<int32>(ShapeDataExpected[ShapeDataInd]) != ShapeData[ShapeDataInd])
+						{
+							ErrorMessage = ModelValidationData.Key + TEXT(" number of outputs is incorrect");
+							UE_LOG(LogMetaHumanPipeline, Error, TEXT("%s"), *ErrorMessage);
+							return false;
+						}
+					}
+				}
+				else
+				{
+					ErrorMessage = ModelValidationData.Key + TEXT(" number of outputs is incorrect");
+					UE_LOG(LogMetaHumanPipeline, Error, TEXT("%s"), *ErrorMessage);
+					return false;
+				}
+			}
+		}
+		else
+		{
+			ErrorMessage = ModelValidationData.Key + TEXT(" number of outputs is incorrect");
+			UE_LOG(LogMetaHumanPipeline, Error, TEXT("%s"), *ErrorMessage);
+			return false;
+		}
+	}
+
+	return true;
+}
+
+
 bool FHyprsenseRealtimeNode::LoadModels()
 {
 	using namespace UE::NNE;
 
-	// Where should the NNE model live! For now search in a number of plugins to find it.
-	UNNEModelData* FaceDetectorModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/GenericTracker/FaceDetector.FaceDetector"));
+	const FSoftObjectPtr FaceDetectorModelAsset(MonocularAnimationPipelineModels.FaceDetector);
+	UNNEModelData* FaceDetectorModelData = Cast<UNNEModelData>(FaceDetectorModelAsset.LoadSynchronous());
 	if (!FaceDetectorModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load face detector model"));
 		return false;
 	}
 	
-	UNNEModelData* HeadposeModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/RealtimeMono/landmark_tracker_v0_6.landmark_tracker_v0_6"));
+	const FSoftObjectPtr HeadposeModelAsset(MonocularAnimationPipelineModels.FaceHeadPoseTracker);
+	UNNEModelData* HeadposeModelData = Cast<UNNEModelData>(HeadposeModelAsset.LoadSynchronous());
 	if (!HeadposeModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load headpose model"));
 		return false;
 	}
 
-	UNNEModelData* SolverModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/RealtimeMono/generic_rig_solver_v0_5_pt_onnx_fp16.generic_rig_solver_v0_5_pt_onnx_fp16"));
+	const FSoftObjectPtr SolverAsset(MonocularAnimationPipelineModels.FaceSolver);
+	UNNEModelData* SolverModelData = Cast<UNNEModelData>(SolverAsset.LoadSynchronous());
 	if (!SolverModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load solver model"));
@@ -784,6 +934,7 @@ bool FHyprsenseRealtimeNode::LoadModels()
 		FaceDetector = FaceDetectorModelGPU->CreateModelInstanceGPU();
 		Headpose = HeadposeModelGPU->CreateModelInstanceGPU();
 		Solver = SolverModelGPU->CreateModelInstanceGPU();
+
 	}
 	else // CPU cases
 	{
@@ -838,24 +989,12 @@ bool FHyprsenseRealtimeNode::LoadModels()
 		return false;
 	}
 
-	FTensorShape TensorShape = FTensorShape::Make({ 1, 3, DetectorInputSizeY, DetectorInputSizeX });
-	if (FaceDetector->SetInputTensorShapes({ TensorShape }) != UE::NNE::EResultStatus::Ok)
+	const bool bModelsOK = CheckModels(FaceDetector, Headpose, Solver);
+	if (!bModelsOK)
 	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to set face detector input"));
-		return false;
-	}
-
-	TensorShape = FTensorShape::Make({ 1, 3, HeadposeInputSizeY, HeadposeInputSizeX });
-	if (Headpose->SetInputTensorShapes({ TensorShape }) != UE::NNE::EResultStatus::Ok)
-	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to set headpose input"));
-		return false;
-	}
-
-	TensorShape = FTensorShape::Make({ 1, 3, SolverInputSizeY, SolverInputSizeX });
-	if (Solver->SetInputTensorShapes({ TensorShape }) != UE::NNE::EResultStatus::Ok)
-	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to set solver input"));
+		FaceDetector.Reset();
+		Headpose.Reset();
+		Solver.Reset();
 		return false;
 	}
 
