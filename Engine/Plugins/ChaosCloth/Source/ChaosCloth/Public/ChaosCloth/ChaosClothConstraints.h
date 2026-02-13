@@ -12,7 +12,10 @@
 #include "Chaos/Deformable/GaussSeidelCorotatedCodimensionalConstraints.h"
 #include "Chaos/PBDExtremeDeformationConstraints.h"
 
-class FBuoyancyField;
+namespace Buoyancy
+{
+	class FBuoyancyField;
+}
 
 struct FManagedArrayCollection;
 
@@ -93,9 +96,9 @@ namespace Chaos
 			Softs::FSolverReal MeshScale,
 			Softs::FSolverReal MaxDistancesScale = (Softs::FSolverReal)1.,
 			const FRotation3& LocalSpaceRotation = FRotation3::Identity,
+			const FRotation3& ReferenceSpaceRotation = FRotation3::Identity,
 			const FReal LocalSpaceScale = (Softs::FSolverReal)1.,
-			const FSolverVec3 LocalSpaceLocation = FSolverVec3::ZeroVector,
-			const FRotation3& ReferenceSpaceRotation = FRotation3::Identity);
+			const FSolverVec3 LocalSpaceLocation = FSolverVec3::ZeroVector);
 
 		// NOTE: this only does something if using the PBDSolver. Force-based solver constraints are activated automatically
 		// when activating a particle range.
@@ -131,7 +134,7 @@ namespace Chaos
 		{ return SelfCollisionSphereConstraints; }
 		const TSharedPtr<Softs::FVelocityAndPressureField>& GetVelocityAndPressureField() const { return VelocityAndPressureField; }
 		
-		const TSharedPtr<FBuoyancyField>& GetBuoyancyField() const { return BuoyancyField; }
+		const TSharedPtr<Buoyancy::FBuoyancyField>& GetBuoyancyField() const { return VelocityPressureAndBuoyancyField; }
 
 		const TSharedPtr<Softs::FExternalForces>& GetExternalForces() const { return ExternalForces; }
 		const TSharedPtr<Softs::FPBDSoftBodyCollisionConstraint>& GetCollisionConstraint() const { return CollisionConstraint; }
@@ -196,7 +199,7 @@ namespace Chaos
 			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
 			const FTriangleMesh& TriangleMesh
 		);
-		void CreateBuoyancyField(
+		void CreateVelocityPressureAndBuoyancyField(
 			const Softs::FCollectionPropertyConstFacade& ConfigProperties,
 			const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
 			const FTriangleMesh& TriangleMesh
@@ -252,7 +255,7 @@ namespace Chaos
 		//~ Begin Force-based solver only constraints
 		Softs::FSolverVec3 SolverWindVelocity; // Set from solver and added to wind from the config
 		TSharedPtr<Softs::FVelocityAndPressureField> VelocityAndPressureField;
-		TSharedPtr<FBuoyancyField> BuoyancyField;
+		TSharedPtr<Buoyancy::FBuoyancyField> VelocityPressureAndBuoyancyField;
 		TSharedPtr<Softs::FExternalForces> ExternalForces;
 		TSharedPtr<Softs::FPBDSoftBodyCollisionConstraint> CollisionConstraint;
 		TSharedPtr<Softs::FPBDSkinnedTriangleMeshCollisionConstraints> SkinnedTriangleCollisionsConstraint;

@@ -414,10 +414,10 @@ namespace Chaos
 		}
 
 		const FClothConstraints& GetClothConstraints(int32 ParticleRangeId) const { return *ClothsConstraints.FindChecked(ParticleRangeId); }
-		FClothConstraints& GetClothConstraints(int32 ParticleRangeId) { return *ClothsConstraints.FindChecked(ParticleRangeId); }
-		const TMap<int32, TUniquePtr<FClothConstraints>> & GetAllClothConstraints() const { return ClothsConstraints; }
+		FClothConstraints& GetClothConstraints(int32 ParticleRangeId) { return *ClothsConstraints.FindChecked(ParticleRangeId); }		
 
-		CHAOSCLOTH_API void PreSimulate_BuoyancyField_GameThread(float dt, const UWorld* World, const FBox BoundingBox);		
+		CHAOSCLOTH_API bool UsesBuoyancy();
+		CHAOSCLOTH_API void PreSimulateBuoyancyField_GameThread(float dt, const UWorld* World, const FBox BoundingBox);		
 
 		CHAOSCLOTH_API uint32 GetNumParticles() const;
 		CHAOSCLOTH_API int32 GetNumActiveParticles() const;

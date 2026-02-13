@@ -108,7 +108,7 @@ public:
 	{
 	}
 
-	virtual ~FVelocityAndPressureField() {}
+	virtual ~FVelocityAndPressureField() = default;
 
 	CHAOS_API void UpdateForces(const FSolverParticles& InParticles, const FSolverReal /*Dt*/);
 
@@ -225,8 +225,8 @@ protected:
 		const TConstArrayView<FRealSingle>& PressureMultipliers);
 
 
-	FSolverVec3 CalculateForceLowLevel(const FSolverVec3 &InV, const FSolverVec3 &InN, const FSolverReal InQuarterRho, const FSolverReal InDoubleArea, 
-		FSolverReal InCdI, FSolverReal InCdO, const FSolverReal InClI, const FSolverReal InClO, const FSolverReal InCp, const FSolverReal InTr) const
+	static FSolverVec3 CalculateForceLowLevel(const FSolverVec3 &InV, const FSolverVec3 &InN, const FSolverReal InQuarterRho, const FSolverReal InDoubleArea, 
+		FSolverReal InCdI, FSolverReal InCdO, const FSolverReal InClI, const FSolverReal InClO, const FSolverReal InCp, const FSolverReal InTr)
 	{		
 		// Set the aerodynamic forces
 		const FSolverReal VDotN = FSolverVec3::DotProduct(InV, InN);

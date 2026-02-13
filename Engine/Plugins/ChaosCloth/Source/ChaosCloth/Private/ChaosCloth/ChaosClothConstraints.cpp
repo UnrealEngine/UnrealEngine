@@ -842,9 +842,9 @@ void FClothConstraints::AddRules(
 			CreateVelocityAndPressureField(ConfigProperties, WeightMaps, TriangleMesh);
 		}
 		else
-		{
+		{		
 			// Buoyancy Field
-			CreateBuoyancyField(ConfigProperties, WeightMaps, TriangleMesh);
+			CreateVelocityPressureAndBuoyancyField(ConfigProperties, WeightMaps, TriangleMesh);
 		}
 
 		// PerSolverField
@@ -1499,21 +1499,22 @@ void FClothConstraints::CreateVelocityAndPressureField(
 	}
 }
 
-void FClothConstraints::CreateBuoyancyField(
+void FClothConstraints::CreateVelocityPressureAndBuoyancyField(
 	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
 	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
 	const FTriangleMesh& TriangleMesh)
 {
 	if (Evolution)
 	{
-		// Always create buoyancy field--we allow turning it on via blueprints
+		// Always create velocity, pressure and buoyancy field--we allow turning it on via blueprints
 		constexpr Softs::FSolverReal WorldScale = (Softs::FSolverReal)100.;
-		BuoyancyField = MakeShared<FBuoyancyField>(
+		VelocityPressureAndBuoyancyField = MakeShared<Buoyancy::FBuoyancyField>(
 			Evolution->GetSoftBodyParticles(ParticleRangeId),
 			&TriangleMesh,
 			ConfigProperties,
 			WeightMaps,
-			WorldScale
+			WorldScale,
+			ExternalForces
 			);
 		++NumExternalForceRules;
 	}
@@ -1795,9 +1796,9 @@ void FClothConstraints::CreateForceBasedRules(const TSharedPtr<Softs::FMultiResC
 		// TODO Linear System
 	}
 
-	if (BuoyancyField)
+	if (VelocityPressureAndBuoyancyField)
 	{
-		RuleCreator.AddExternalForceRule_Apply(BuoyancyField.Get());		
+		RuleCreator.AddExternalForceRule_Apply(VelocityPressureAndBuoyancyField.Get());		
 	}
 
 	if (PerSolverField)
@@ -2531,11 +2532,6 @@ void FClothConstraints::UpdateFromSolver(const FSolverVec3& SolverGravity, bool 
 		ExternalForces->SetSolverWind(InSolverWindVelocity, LegacyWindAdaptation);
 	}
 	SolverWindVelocity = InSolverWindVelocity;
-
-	if (BuoyancyField)
-	{
-		BuoyancyField->SetSolverGravity(SolverGravity);
-	}
 }
 
 void FClothConstraints::Update(
@@ -2547,9 +2543,9 @@ void FClothConstraints::Update(
 	Softs::FSolverReal MeshScale,
 	Softs::FSolverReal MaxDistancesScale,
 	const FRotation3& LocalSpaceRotation,
+	const FRotation3& ReferenceSpaceRotation,
 	const FReal LocalSpaceScale,
-	const FSolverVec3 LocalSpaceLocation,
-	const FRotation3& ReferenceSpaceRotation)
+	const FSolverVec3 LocalSpaceLocation)
 {
 	if (EdgeConstraints)
 	{
@@ -2676,12 +2672,12 @@ void FClothConstraints::Update(
 			ReferenceSpaceRotation
 		);
 	}
-	if (BuoyancyField)
+	if (VelocityPressureAndBuoyancyField)
 	{
 		constexpr FSolverReal WorldScale = 100.f;
 		const bool bPointBasedWindDisablesAccurateWind = ClothingSimulationClothConsoleVariables::CVarLegacyDisablesAccurateWind.GetValueOnAnyThread();
 		const bool bEnableAerodynamics = !(bUsePointBasedWindModel && bPointBasedWindDisablesAccurateWind);
-		BuoyancyField->SetPropertiesAndBuoyancy(
+		VelocityPressureAndBuoyancyField->SetPropertiesAndBuoyancy(
 			ConfigProperties,
 			WeightMaps,
 			WorldScale,

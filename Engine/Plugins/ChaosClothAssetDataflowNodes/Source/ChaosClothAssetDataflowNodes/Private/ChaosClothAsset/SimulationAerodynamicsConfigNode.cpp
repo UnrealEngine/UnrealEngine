@@ -63,7 +63,7 @@ void FChaosClothAssetSimulationAerodynamicsConfigNode::AddProperties(FPropertyHe
 		
 	if (bUseWithWaterBodies)
 	{
-		PropertyHelper.SetProperty(this, &BuoyancyThickness);
+		PropertyHelper.SetProperty(this, &ClothDensityInWater);
 		PropertyHelper.SetProperty(this, &WaterDensity);
 		PropertyHelper.SetProperty(this, &WaterTurbulenceRatio);
 	}

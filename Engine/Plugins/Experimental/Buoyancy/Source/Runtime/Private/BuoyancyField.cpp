@@ -13,20 +13,22 @@ using namespace Chaos::Softs;
 
 extern bool bBuoyancyDebugDraw;
 
+namespace Buoyancy
+{
 
-
-// #todo(dmp): resolve threading issues so this can work with Chaos Cloth.  See notes below.  For now, this
-// will be left unused and instead we'll only do thread safe GT queries
-bool bComputeWaterPerTri = false;
-// FAutoConsoleVariableRef CVarBuoyancyAlgorithmsFieldComputeWaterPerTri(TEXT("p.Buoyancy.Algorithms.Field.ComputeWaterPerTri"), bComputeWaterPerTri, TEXT(""));
-
-bool bUseAccurateSubmersion = false;
-FAutoConsoleVariableRef CVarBuoyancyAlgorithmsFieldUseAccurateSubmersion(TEXT("p.Buoyancy.Algorithms.Field.UseAccurateSubmersion"), bUseAccurateSubmersion, TEXT(""));
-
-namespace BuoyancyPrivate
+namespace Private
 {
 	static float VelocityFieldMaxVelocity = 0.f;
 	static FAutoConsoleVariableRef CVarChaosVelocityFieldMaxVelocity(TEXT("p.Buoyancy.BuoyancyField.MaxVelocity"), VelocityFieldMaxVelocity, TEXT("The maximum relative velocity to process the aerodynamics forces with."));
+
+	// #todo(dmp): resolve threading issues so this can work with Chaos Cloth.  See notes below.  For now, this
+	// will be left unused and instead we'll only do thread safe GT queries
+	bool bComputeWaterPerTri = false;
+	// FAutoConsoleVariableRef CVarBuoyancyAlgorithmsFieldComputeWaterPerTri(TEXT("p.Buoyancy.Algorithms.Field.ComputeWaterPerTri"), bComputeWaterPerTri, TEXT(""));
+
+	bool bUseAccurateSubmersion = false;
+	FAutoConsoleVariableRef CVarBuoyancyAlgorithmsFieldUseAccurateSubmersion(TEXT("p.Buoyancy.Algorithms.Field.UseAccurateSubmersion"), bUseAccurateSubmersion, TEXT(""));
+
 }
 
 void FBuoyancyField::SetPropertiesAndBuoyancy(
@@ -44,14 +46,19 @@ void FBuoyancyField::SetPropertiesAndBuoyancy(
 	
 	// if none are set, then we disable buoyancy
 	bUseWaterBodies = 
-		BuoyancyThicknessIndex != INDEX_NONE && 
+		ClothDensityInWaterIndex != INDEX_NONE && 
 		WaterDensityIndex != INDEX_NONE && 
 		WaterTurbulenceRatioIndex != INDEX_NONE;
 
-	BuoyancyTriThickness = BuoyancyThicknessIndex != INDEX_NONE ? float(GetBuoyancyThickness(PropertyCollection)) : 0.1f;	
+	ClothDensityInWater = ClothDensityInWaterIndex != INDEX_NONE ? float(GetClothDensityInWater(PropertyCollection)) : 0.1f;	
+	
+	// #todo(dmp): note the Buoyancy plugin uses g/cm^3 for water density, so this would ideally be unified.
 	WaterDensity = WaterDensityIndex != INDEX_NONE ? float(GetWaterDensity(PropertyCollection)) : 1000.f;	
+			
 	WaterTurbulenceRatio = WaterTurbulenceRatioIndex != INDEX_NONE ? float(GetWaterTurbulenceRatio(PropertyCollection)) : 0.f;	
 
+	// convert to kg/cm^3
+	ClothRho = FMath::Max(ClothDensityInWater / FMath::Cube(WorldScale), (FSolverReal)0.);
 	WaterRho = FMath::Max(WaterDensity / FMath::Cube(WorldScale), (FSolverReal)0.);
 	
 	constexpr FSolverReal OneQuarter = (FSolverReal)0.25;
@@ -61,7 +68,7 @@ void FBuoyancyField::SetPropertiesAndBuoyancy(
 	LocalSpaceLocation = InLocalSpaceLocation;
 }
 
-bool FBuoyancyField::PreSimulate_GameThread(float DeltaTime, const UWorld* World, const FBox BoundingBox)
+void FBuoyancyField::PreSimulate_GameThread(float DeltaTime, const UWorld* World, const FBox BoundingBox)
 {
 	check(IsInGameThread());
 	
@@ -77,7 +84,7 @@ bool FBuoyancyField::PreSimulate_GameThread(float DeltaTime, const UWorld* World
 		FVector WaterPlaneNormal = {0,0,0};
 		FVector WaterPlaneVelocity = {0,0,0};
 
-		bool ComputePlane = !bComputeWaterPerTri;
+		bool ComputePlane = !Private::bComputeWaterPerTri;
 
 		bool HasCollision = BuoyancySubsystem->FindOverlappingWaterBodies(BoundingBox, ComputePlane,
 			WaterPlaneLocation,
@@ -92,8 +99,6 @@ bool FBuoyancyField::PreSimulate_GameThread(float DeltaTime, const UWorld* World
 			WaterPlaneNormal,
 			WaterPlaneVelocity);
 	}
-
-	return true;
 }
 
 void FBuoyancyField::Apply(FSolverParticlesRange& InParticles, const FSolverReal Dt) const
@@ -107,7 +112,7 @@ void FBuoyancyField::Apply(FSolverParticlesRange& InParticles, const FSolverReal
 	}
 	else
 	{
-		const FSolverReal MaxVelocitySquared = (BuoyancyPrivate::VelocityFieldMaxVelocity > 0.f) ? FMath::Square((FSolverReal)BuoyancyPrivate::VelocityFieldMaxVelocity) : TNumericLimits<FSolverReal>::Max();
+		const FSolverReal MaxVelocitySquared = (Private::VelocityFieldMaxVelocity > 0.f) ? FMath::Square((FSolverReal)Private::VelocityFieldMaxVelocity) : TNumericLimits<FSolverReal>::Max();
 
 		// update according to water bodies
 		const TConstArrayView<FSolverVec3>& Xs = InParticles.XArray();
@@ -120,7 +125,7 @@ void FBuoyancyField::Apply(FSolverParticlesRange& InParticles, const FSolverReal
 
 		TSharedPtr<FBuoyancyWaterSplineData> WaterBodySplineData = nullptr;
 
-		if (!bComputeWaterPerTri)
+		if (!Private::bComputeWaterPerTri)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FBuoyancyField_Apply_ComputeWaterPerCloth);
 			const FVector WorldAvgX = WaterBodyCollisions.WorldBounds.GetCenter();
@@ -140,6 +145,47 @@ void FBuoyancyField::Apply(FSolverParticlesRange& InParticles, const FSolverReal
 			return;
 		}
 
+		// loop over particles and compute buoyancy forces
+		for (int32 Index = 0; Index < InParticles.GetRangeSize(); ++Index)
+		{
+			if (InParticles.InvM(Index) != (FSolverReal) 0. && ClothRho > (FSolverReal) 0.)
+			{				
+				const FSolverVec3 WorldPosition = InParticles.GetP(Index) * LocalSpaceScale + LocalSpaceLocation;
+			
+				// optionally compute water properties at tri center			
+				if (Private::bComputeWaterPerTri)
+				{				
+					TRACE_CPUPROFILER_EVENT_SCOPE(FBuoyancyField_Apply_ComputeWaterPerTri);
+								
+					const FVector WorldPositionFVector = FVector(WorldPosition);
+					WaterBodyCollisions.TheBuoyancySubsystem->QueryWaterBody(WorldPositionFVector, WaterBodySplineData, WaterVelocity, WaterN, WaterPlanePos);
+				}
+
+				const FSolverVec3 WaterNSolverVec = FSolverVec3(WaterN);
+
+				if ((WorldPosition - WaterPlanePos).Dot(WaterNSolverVec) < SMALL_NUMBER)
+				{
+					const FSolverVec3 TriGravity = ExternalForces->GetScaledGravity(Index) * LocalSpaceScale;
+									
+					// the fraction of the current body (ie: particle) is submerged.  We
+					// treat particles as either fully submerged or not.  It could be
+					// TriSubmersionArea / TriArea for instance if we did this on triangles
+					const FSolverReal SubmersionFraction = 1.;
+				
+					// fraction of the particle
+					// volume = mass / density - scale mass by submersion fraction then divide by rho
+					const FSolverReal SubmergedTriVolume = (InParticles.M(Index) * SubmersionFraction) / ClothRho;
+
+					// Archimedes Principle						      cm/sec^2  * kg/cm^3  *     cm^3
+					const FSolverVec3 Force = ((FSolverReal) -1.0) * TriGravity * WaterRho * SubmergedTriVolume;
+
+					// Update acceleration
+					InParticles.Acceleration(Index) += InParticles.InvM(Index) * Force;
+				}
+			}
+		}
+
+		// loop over triangles and compute drag forces
 		for (int32 ElementIndex = 0; ElementIndex < Elements.Num(); ++ElementIndex)
 		{
 			const TVec3<int32>& Element = Elements[ElementIndex];
@@ -162,7 +208,7 @@ void FBuoyancyField::Apply(FSolverParticlesRange& InParticles, const FSolverReal
 			const FVector WorldTriCenter = FVector((WorldTriPositions[0] + WorldTriPositions[1] + WorldTriPositions[2]) / 3.f);
 
 			// optionally compute water properties at tri center			
-			if (bComputeWaterPerTri)
+			if (Private::bComputeWaterPerTri)
 			{				
 				TRACE_CPUPROFILER_EVENT_SCOPE(FBuoyancyField_Apply_ComputeWaterPerTri);
 												
@@ -210,7 +256,7 @@ void FBuoyancyField::Apply(FSolverParticlesRange& InParticles, const FSolverReal
 				Xs[Element[1]] - Xs[Element[0]]);
 
 			const FSolverReal NormalLength = TriNormal.SafeNormalize();
-			
+			const FSolverReal TriArea = (FSolverReal) .5 * NormalLength;
 			FSolverReal SubmergedTriArea;
 
 			// In simple submersion, any triangle that is submerged is considered fully submerged
@@ -218,7 +264,7 @@ void FBuoyancyField::Apply(FSolverParticlesRange& InParticles, const FSolverReal
 			{
 				continue;
 			}
-			else if (!bUseAccurateSubmersion || TriIsFullySubmerged)
+			else if (!Private::bUseAccurateSubmersion || TriIsFullySubmerged)
 			{
 				// #todo(dmp): simple submersion could be improved by computing the circle circumscribed by the tri then
 				// doing analytical submersion depth based on sphere/plane penetration depth
@@ -229,7 +275,7 @@ void FBuoyancyField::Apply(FSolverParticlesRange& InParticles, const FSolverReal
 				// lots of ways to do this, but plenty of errors due to stretched out triangles misrepresenting the tri area
 				// and it is unclear if it'd be faster than the accurate geometric method below
 				
-				SubmergedTriArea = (FSolverReal) .5 * NormalLength;
+				SubmergedTriArea = TriArea;
 			}
 			else
 			{
@@ -296,11 +342,6 @@ void FBuoyancyField::Apply(FSolverParticlesRange& InParticles, const FSolverReal
 				Vs[Element[2]]);
 			
 			Force = CalculateForce(TriNormal, TriSurfaceVelocity, SubmergedTriArea, WaterVelocityOnPlane, CdI, CdO, ClI, ClO, Cp, MaxVelocitySquared);
-									
-			// buoyancy force		
-			const FSolverReal SubmergedTriVolume = SubmergedTriArea * BuoyancyTriThickness;			
-			//                               cm/sec^2     *    kg/cm^3          *     cm^3
-		    Force += ((FSolverReal) -1.0) * SolverGravity * WaterRho * SubmergedTriVolume;			
 
 			// increment acceleration on each vertex
 			// #todo(dmp): only update vertices that are submerged or whole triangle?
@@ -323,4 +364,5 @@ void FBuoyancyField::Apply(FSolverParticlesRange& InParticles, const FSolverReal
 #endif				
 		}
 	}
+}
 }

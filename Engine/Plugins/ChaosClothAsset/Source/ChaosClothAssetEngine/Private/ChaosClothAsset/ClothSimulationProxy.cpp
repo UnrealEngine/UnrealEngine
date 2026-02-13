@@ -461,9 +461,8 @@ namespace UE::Chaos::ClothAsset
 
 		// Update world forces
 		if (UWorld* const World = ClothComponentAdapter.GetOwnerComponent().GetWorld())
-		{
-			static IConsoleVariable* const UsesBuoyancy = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Cloth.EnableBuoyancy"));
-			const bool bUsesBuoyancy = UsesBuoyancy ? UsesBuoyancy->GetBool() : false;
+		{			
+			const bool bUsesBuoyancy = Solver->UsesBuoyancy();
 
 			FBox BoundingBox;
 			if (World->PhysicsField || bUsesBuoyancy)
@@ -481,7 +480,7 @@ namespace UE::Chaos::ClothAsset
 			if (bUsesBuoyancy)
 			{				
 				// find all buoyancy fields and compute collisions				
-				Solver->PreSimulate_BuoyancyField_GameThread(DeltaTime, World, BoundingBox);
+				Solver->PreSimulateBuoyancyField_GameThread(DeltaTime, World, BoundingBox);
 			}
 		}
 

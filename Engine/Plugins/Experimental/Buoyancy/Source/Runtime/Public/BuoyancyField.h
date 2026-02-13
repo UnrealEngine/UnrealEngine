@@ -2,11 +2,14 @@
 #pragma once
 
 #include "Chaos/VelocityField.h"
+#include "Chaos/SoftsExternalForces.h"
 #include "BuoyancySubsystem.h"
 
 using Chaos::Softs::FSolverVec3;
 using Chaos::Softs::FSolverReal;
 
+namespace Buoyancy
+{
 // Velocity field used solely for aerodynamics effects including water submersion
 class FBuoyancyField : public Chaos::Softs::FVelocityAndPressureField
 {
@@ -14,7 +17,7 @@ public:
 	
 	explicit FBuoyancyField(const Chaos::Softs::FCollectionPropertyConstFacade& PropertyCollection) : 
 		Chaos::Softs::FVelocityAndPressureField(PropertyCollection),
-		BuoyancyThicknessIndex(PropertyCollection),
+		ClothDensityInWaterIndex(PropertyCollection),
 		WaterDensityIndex(PropertyCollection),
 		WaterTurbulenceRatioIndex(PropertyCollection)
 	{
@@ -25,18 +28,19 @@ public:
 		const Chaos::FTriangleMesh* TriangleMesh,
 		const Chaos::Softs::FCollectionPropertyConstFacade& PropertyCollection,
 		const TMap<FString, TConstArrayView<Chaos::FRealSingle>>& Weightmaps,
-		Chaos::FSolverReal WorldScale)
+		Chaos::FSolverReal WorldScale, TSharedPtr<Chaos::Softs::FExternalForces> InExternalForces)
 		: Chaos::Softs::FVelocityAndPressureField(Particles, TriangleMesh, PropertyCollection, Weightmaps, WorldScale),
-		BuoyancyThicknessIndex(PropertyCollection),
+		ClothDensityInWaterIndex(PropertyCollection),
 		WaterDensityIndex(PropertyCollection),
-		WaterTurbulenceRatioIndex(PropertyCollection)
+		WaterTurbulenceRatioIndex(PropertyCollection),
+		ExternalForces(InExternalForces)
 		
 	{		
 	}
 
 	// Construct an uninitialized field. Mesh, properties, and velocity will have to be set for this field to be valid.
 	FBuoyancyField() : Chaos::Softs::FVelocityAndPressureField(),
-		BuoyancyThicknessIndex(ForceInit),
+		ClothDensityInWaterIndex(ForceInit),
 		WaterDensityIndex(ForceInit),
 		WaterTurbulenceRatioIndex(ForceInit)
 	{
@@ -58,15 +62,13 @@ public:
 		const Chaos::FRotation3& ReferenceSpaceRotation = Chaos::FRotation3::Identity
 		);
 
-	BUOYANCY_API bool PreSimulate_GameThread(float DeltaTime, const UWorld* World, const FBox BoundingBox);
+	BUOYANCY_API void PreSimulate_GameThread(float DeltaTime, const UWorld* World, const FBox BoundingBox);
 
-	void SetSolverGravity(FSolverVec3 Gravity) { SolverGravity = Gravity; }
-
-	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(BuoyancyThickness, float);
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(ClothDensityInWater, float);
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(WaterDensity, float);
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(WaterTurbulenceRatio, float);
 
-protected:
+private:
 
 	FSolverVec3 CalculateForce(FSolverVec3 N, const FSolverVec3& SurfaceVelocity, const FSolverReal SubmergedTriArea, const FSolverVec3& FluidVelocity, const FSolverReal CdI, const FSolverReal CdO, const FSolverReal ClI, const FSolverReal ClO, const FSolverReal Cp, const FSolverReal MaxVelocitySquared) const
 	{		
@@ -90,16 +92,21 @@ protected:
 
 	FBuoyancyCollisionData WaterBodyCollisions;
 	FSolverReal LocalSpaceScale = 1.f;
-	FSolverVec3 LocalSpaceLocation = {0.f,0.f,0.f};
-	FSolverVec3 SolverGravity = {0.f,0.f,0.f};
-	FSolverReal BuoyancyTriThickness = .01f;
+	FSolverVec3 LocalSpaceLocation = {0.f,0.f,0.f};	
+	FSolverReal ClothDensityInWater = 1000.f;
 	FSolverReal WaterDensity = 1.f;
 	FSolverReal WaterTurbulenceRatio = 1.f;
 
 	FSolverReal WaterRho = 1.f;
 	FSolverReal QuarterWaterRho = 1.f;
+	
+	FSolverReal ClothRho = 1.f;
 
-	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(BuoyancyThickness, float);
+	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(ClothDensityInWater, float);
 	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(WaterDensity, float);
 	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(WaterTurbulenceRatio, float);
+
+	TSharedPtr<Chaos::Softs::FExternalForces> ExternalForces;
 };
+
+}

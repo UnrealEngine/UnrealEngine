@@ -100,19 +100,27 @@ public:
 	bool bUseWithWaterBodies = false;
 	
 	/* 
-	 * Thickness for cloth when used for buoyancy calculations
+	 * The density of the cloth for buoyancy calculations when submerged in water.
+	 * Given in kg/m^3
+	 * If you want bodies to be neutrally buoyancy, make this the water density.  Larger values make it sink, smaller values make it
+	 * rise to the surface.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "1", InteractorName = "BuoyancyThickness", EditCondition = "bUseWithWaterBodies"))
-	float BuoyancyThickness = .00001;
+	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "10000", InteractorName = "ClothDensityInWater", EditCondition = "bUseWithWaterBodies"))
+	float ClothDensityInWater = 1000.;
 
-	/* 
-	 * Density of fluid underwater
+	/**
+	 * The density of the water where buoyancy is taking effect
+	 * The fluid density is given in kg/m^3.
+	 * Water density is 1000 kg/m^3	 
 	 */
 	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "10", ClampMin = "0", ClampMax = "10000", InteractorName = "WaterDensity", EditCondition = "bUseWithWaterBodies"))
-	float WaterDensity = 1000.0f;
+	float WaterDensity = 1000.;
 
-	/* 
-	 * Turbulence of fluid underwater
+	/**
+	 * Ratio of aerodynamic forces applied as turbulent rather than laminar flow.
+	 * Typically, you will want to use turbulent flow for wind and laminar flow for swimming underwater (unless the water is flowing very rapidly).
+	 * Turbulent forces scale like velocity squared. Laminar forces scale like velocity.
+	 * A value of 0 is appropriate for water.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (ClampMin = "0", ClampMax = "1", InteractorName = "WaterTurbulenceRatio", EditCondition = "bUseWithWaterBodies"))
 	float WaterTurbulenceRatio = 0.f;

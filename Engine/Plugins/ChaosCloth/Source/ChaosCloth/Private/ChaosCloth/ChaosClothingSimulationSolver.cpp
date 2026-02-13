@@ -2517,16 +2517,22 @@ FBoxSphereBounds FClothingSimulationSolver::CalculateBounds() const
 }
 
 
-void FClothingSimulationSolver::PreSimulate_BuoyancyField_GameThread(float dt, const UWorld* World, const FBox BoundingBox)
+bool FClothingSimulationSolver::UsesBuoyancy()
 {
-	auto& AllConstraints = GetAllClothConstraints();
+	static IConsoleVariable* const UsesBuoyancy = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Cloth.EnableBuoyancy"));
+	return UsesBuoyancy ? UsesBuoyancy->GetBool() && !IsLegacySolver() : false;
+}
+
+void FClothingSimulationSolver::PreSimulateBuoyancyField_GameThread(float dt, const UWorld* World, const FBox BoundingBox)
+{
+	auto& AllConstraints = ClothsConstraints;
 
 	for (auto& Pair : AllConstraints)
 	{
 		int32 Key = Pair.Key;
 		::Chaos::FClothConstraints* Constraints = Pair.Value.Get();
 
-		if (FBuoyancyField *BuoyancyField = Constraints->GetBuoyancyField().Get())
+		if (Buoyancy::FBuoyancyField *BuoyancyField = Constraints->GetBuoyancyField().Get())
 		{
 			BuoyancyField->PreSimulate_GameThread(dt, World, BoundingBox);
 		}
