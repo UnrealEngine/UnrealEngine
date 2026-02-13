@@ -17,7 +17,7 @@
 #include "TraitCore/Trait.h"
 #include "Traits/BlendStackTrait.h"
 #include "Traits/LayerAssetDataTraitData.h"
-#include "Traits/SubGraphHostTraitData.h"
+#include "UAF/UAFAssetFactory.h"
 #include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "UAFLayerAssetContentProvider"
@@ -32,48 +32,30 @@ URigVMPin* FUAFLayerAssetProvider::CreateLayerContentTrait(UE::UAF::Layering::FL
 		return nullptr;
 	}
 	
-	// TODO: We likely could unify this approach and not differentiate between graphs and other assets
-	if (UUAFAnimGraph* AnimationGraph = Cast<UUAFAnimGraph>(LayerAsset))
+	// Create blend stack trait
+	const FName BlendStackTraitName = LayerCreationContext.GraphController->AddTraitStruct(ContentHostTraitStackNode, TInstancedStruct<FAnimNextBlendStackCoreTraitSharedData>::Make(), INDEX_NONE, false, false);
+	if (BlendStackTraitName.IsNone())
 	{
-		FAnimNextSubGraphHostTraitSharedData DefaultSubGraphData;
-		DefaultSubGraphData.AnimationGraph = AnimationGraph;
-		
-		const FName SubGraphHostTraitName = LayerCreationContext.GraphController->AddTraitStruct(ContentHostTraitStackNode, TInstancedStruct<FAnimNextSubGraphHostTraitSharedData>::Make(DefaultSubGraphData), INDEX_NONE, false, false);
-		if (SubGraphHostTraitName.IsNone())
-		{
-			LayerCreationContext.CompileSettings.ReportError(TEXT("Failed to create SubGraphHost Trait."));
-			return nullptr;
-		}
-		
-		// Expand trait pin per default 
-		URigVMPin* TraitPin = ContentHostTraitStackNode->FindTrait(SubGraphHostTraitName);
-		LayerCreationContext.GraphController->SetPinExpansion(TraitPin->GetPinPath(), true, false);
+		LayerCreationContext.CompileSettings.ReportError(TEXT("Failed to create Blend Stack Trait."));
+		return nullptr;
 	}
-	else
+	
+	// Create asset data provider trait 
+	FUAFLayerAssetDataTraitSharedData AssetDataDefaults;
+	AssetDataDefaults.GraphAssetHandle = AssetData;
+	
+	const FName AssetDataTraitName = LayerCreationContext.GraphController->AddTraitStruct(ContentHostTraitStackNode, TInstancedStruct<FUAFLayerAssetDataTraitSharedData>::Make(AssetDataDefaults), INDEX_NONE, false, false);
+	if (AssetDataTraitName.IsNone())
 	{
-		// Create Blend stack trait
-		const FName BlendStackTraitName = LayerCreationContext.GraphController->AddTraitStruct(ContentHostTraitStackNode, TInstancedStruct<FAnimNextBlendStackCoreTraitSharedData>::Make(), INDEX_NONE, false, false);
-		if (BlendStackTraitName.IsNone())
-		{
-			LayerCreationContext.CompileSettings.ReportError(TEXT("Failed to create Blend Stack Trait."));
-			return nullptr;
-		}
-		
-		// Create asset data provider trait 
-		FUAFLayerAssetDataTraitSharedData AssetDataDefaults;
-		AssetDataDefaults.Asset = LayerAsset;
-		
-		const FName AssetDataTraitName = LayerCreationContext.GraphController->AddTraitStruct(ContentHostTraitStackNode, TInstancedStruct<FUAFLayerAssetDataTraitSharedData>::Make(AssetDataDefaults), INDEX_NONE, false, false);
-		if (AssetDataTraitName.IsNone())
-		{
-			LayerCreationContext.CompileSettings.ReportError(TEXT("Failed to create Layer Asset DataTrait."));
-			return nullptr;
-		}
-		
-		URigVMPin* TraitPin = ContentHostTraitStackNode->FindTrait(AssetDataTraitName);
-		LayerCreationContext.GraphController->SetPinExpansion(TraitPin->GetPinPath(), true, false);
+		LayerCreationContext.CompileSettings.ReportError(TEXT("Failed to create LayerAssetData Trait."));
+		return nullptr;
 	}
-
+	
+	// Expand trait pin per default
+	URigVMPin* TraitPin = ContentHostTraitStackNode->FindTrait(AssetDataTraitName);
+	LayerCreationContext.GraphController->SetPinExpansion(TraitPin->GetPinPath(), true, false);
+	
+	// Return the result pin of the trait stack to allow building of the graph
 	URigVMPin* BlendTraitStackResult = ContentHostTraitStackNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_AnimNextTraitStack, Result));
 	if (BlendTraitStackResult == nullptr)
 	{
@@ -84,15 +66,22 @@ URigVMPin* FUAFLayerAssetProvider::CreateLayerContentTrait(UE::UAF::Layering::FL
 	return BlendTraitStackResult;
 }
 
-void FUAFLayerAssetProvider::SetLayerAsset(UObject* InNewAsset)
+void FUAFLayerAssetProvider::SetLayerAsset(const UObject* InNewAsset)
 {
 	const FScopedTransaction Transaction(LOCTEXT("OnLayerAssetSelectionChangedAction", "Set Layer Asset"));
 	if (OuterLayer.IsValid())
 	{
 		OuterLayer->Modify();
 	}
-	
-	LayerAsset = InNewAsset;
+
+	if (InNewAsset)
+	{
+		AssetData = UE::UAF::FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFGraphFactoryAsset>(InNewAsset);
+	}
+	else
+	{
+		AssetData.Reset();
+	}
 	
 	if (OuterLayer.IsValid())
 	{
@@ -125,9 +114,12 @@ TSharedRef<SWidget> FUAFLayerAssetProvider::CreateLayerContentWidget(UUAFLayer* 
 					})
 				.ObjectPath_Lambda([this]()
 					{
-						if (LayerAsset)
+						if (AssetData.IsValid())
 						{
-							return LayerAsset->GetPathName();
+							TArray<const UObject*> OutReferencedObjects;
+							AssetData.GetPtr()->GetObjectReferences(OutReferencedObjects);
+							
+							return OutReferencedObjects.Num() > 0 ? OutReferencedObjects[0]->GetPathName() : FString();
 						}
 						return FString();
 					})
@@ -136,6 +128,21 @@ TSharedRef<SWidget> FUAFLayerAssetProvider::CreateLayerContentWidget(UUAFLayer* 
 				
 		];
 }
+
+#if WITH_EDITORONLY_DATA
+void FUAFLayerAssetProvider::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (LayerAsset_DEPRECATED != nullptr && AssetData.IsValid() == false)
+		{
+			AssetData = UE::UAF::FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFGraphFactoryAsset>(LayerAsset_DEPRECATED);
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE //UAFLayerAssetContentProvider
 

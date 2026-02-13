@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "Factory/AnimNextFactoryParams.h"
+
+
 #include "TraitCore/TraitBinding.h"
 #include "TraitCore/TraitSharedData.h"
+#include "UAF/UAFAssetData.h"
 
 #include "LayerAssetDataTraitData.generated.h"
 
@@ -14,12 +16,12 @@ struct FUAFLayerAssetDataTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditAnywhere, Category = "Layer|Content", meta = (GetAllowedClasses = "/Script/UAFAnimGraph.AnimNextAnimGraphSettings:GetAllowedAssetClasses"))
-	TObjectPtr<UObject> Asset = nullptr;
+	UPROPERTY(EditAnywhere, Category = "Layer|Content")
+	TInstancedStruct<FUAFGraphFactoryAsset> GraphAssetHandle; 
 	
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
-	GeneratorMacro(Asset)
+	GeneratorMacro(GraphAssetHandle)
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FUAFLayerAssetDataTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR

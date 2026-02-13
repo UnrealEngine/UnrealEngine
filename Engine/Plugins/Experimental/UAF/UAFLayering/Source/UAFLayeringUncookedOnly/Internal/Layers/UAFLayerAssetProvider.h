@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "UAFLayerContentProviderBase.h"
 #include "Factory/AnimNextFactoryParams.h"
+#include "UAF/UAFAssetData.h"
+
 #include "UAFLayerAssetProvider.generated.h"
 
 class UUAFLayer;
@@ -31,21 +33,41 @@ public:
 	virtual URigVMPin* CreateLayerContentTrait(UE::UAF::Layering::FLayerCreationContext& LayerCreationContext) override;
 	virtual TSharedRef<SWidget> CreateLayerContentWidget(UUAFLayer* InLayer) override;
 
-	void SetLayerAsset(UObject* InNewAsset);
+	void SetLayerAsset(const UObject* InNewAsset);
+	
+#if WITH_EDITORONLY_DATA
+	void PostSerialize(const FArchive& Ar);
+#endif
 	
 private:
 	void OnLayerAssetSelectionChanged(const FAssetData& InAssetData);
 	
 private:
-	UPROPERTY(EditAnywhere, Category = "Layer|Content", meta = (GetAllowedClasses = "/Script/UAFAnimGraph.AnimNextAnimGraphSettings:GetAllowedAssetClasses"))
-	TObjectPtr<UObject> LayerAsset = nullptr;
+	UPROPERTY(EditAnywhere, Category = "Layer|Content")
+	TInstancedStruct<FUAFGraphFactoryAsset> AssetData; 
+	
+	UPROPERTY()
+	TWeakObjectPtr<UUAFLayer> OuterLayer = nullptr;
 
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.8, "Factory Parameters are not used directly anymore, instead it uses FUAFAssetData internally")
 	UPROPERTY()
 	FAnimNextFactoryParams Parameters_DEPRECATED;
+	
+	UE_DEPRECATED(5.8, "Using UObject based assets directly is deprecated, use AssetData instead")
+	UPROPERTY()
+	TObjectPtr<UObject> LayerAsset_DEPRECATED = nullptr;
 #endif
 	
-	UPROPERTY()
-	TWeakObjectPtr<UUAFLayer> OuterLayer = nullptr;
+};
+
+template<>
+struct TStructOpsTypeTraits<FUAFLayerAssetProvider> : public TStructOpsTypeTraitsBase2<FUAFLayerAssetProvider>
+{
+#if WITH_EDITORONLY_DATA
+	enum
+	{
+		WithPostSerialize = true,
+	};
+#endif
 };

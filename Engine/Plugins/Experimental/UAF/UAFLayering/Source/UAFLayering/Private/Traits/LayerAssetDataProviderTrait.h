@@ -16,7 +16,7 @@ struct FLayerAssetDataProviderTrait : FAdditiveTrait, IUpdate, IGarbageCollectio
 
 	struct FInstanceData : FTrait::FInstanceData
 	{
-		TObjectPtr<UObject> CachedAsset = nullptr;
+		FGraphAssetHandle CachedAssetHandle;
 		void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);
 	};
 	

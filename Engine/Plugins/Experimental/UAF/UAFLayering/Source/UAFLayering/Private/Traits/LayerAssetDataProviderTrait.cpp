@@ -22,64 +22,72 @@ namespace UE::UAF
 	#undef TRAIT_EVENT_ENUMERATOR
 
 
-void FLayerAssetDataProviderTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
-{
-	FTrait::FInstanceData::Construct(Context, Binding);
-}
-
-void FLayerAssetDataProviderTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
-{
-	// Check if a new asset has been pushed 
-	const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
-	FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-		
-	const TObjectPtr<UObject> SharedDataAsset = SharedData->GetAsset(Binding);
-	if (SharedDataAsset != InstanceData->CachedAsset)
+	void FLayerAssetDataProviderTrait::FInstanceData::Construct(const FExecutionContext& Context, const FTraitBinding& Binding)
 	{
-		TTraitBinding<IBlendStack> BlendStackBinding;
-		if(Binding.GetStackInterface<IBlendStack>(BlendStackBinding))
-		{
-			InstanceData->CachedAsset = SharedDataAsset;
-			if (SharedDataAsset != nullptr)
-			{
-				FGraphAssetHandle AssetHandle = FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFGraphFactoryAsset>(SharedDataAsset);
-				FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForAsset(AssetHandle);
-		
-				const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, AssetHandle, FactoryParams);
-				if(AnimationGraph)
-				{
-					IBlendStack::FGraphRequest NewGraphRequest;
-					NewGraphRequest.BlendArgs = FAlphaBlendArgs(0.0f);
-					NewGraphRequest.FactoryObject = SharedDataAsset;
-					NewGraphRequest.AnimationGraph = AnimationGraph;
-					NewGraphRequest.FactoryParams =  MoveTemp(FactoryParams);;
+		FTrait::FInstanceData::Construct(Context, Binding);
+			
+		CachedAssetHandle = FGraphAssetHandle();
+	}
 
-					BlendStackBinding.PushGraph(Context, MoveTemp(NewGraphRequest));
-				}
-				else
+	void FLayerAssetDataProviderTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
+	{
+		// Check if a new asset has been pushed 
+		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+			
+		const FGraphAssetHandle& SharedDataAssetHandle = SharedData->GetGraphAssetHandle(Binding);
+		if (SharedDataAssetHandle != InstanceData->CachedAssetHandle)
+		{
+			TTraitBinding<IBlendStack> BlendStackBinding;
+			if(Binding.GetStackInterface<IBlendStack>(BlendStackBinding))
+			{
+				if (SharedDataAssetHandle.IsValid())
 				{
-					UAF_TRAIT_LOG(Error, TEXT("Failed to create graph!"));
+					InstanceData->CachedAssetHandle = SharedDataAssetHandle;
+					
+					TArray<const UObject*> ReferencedObjects;
+					SharedDataAssetHandle.GetPtr()->GetObjectReferences(ReferencedObjects);
+					if(ReferencedObjects.Num() > 0)
+					{
+						FAnimNextFactoryParams FactoryParams = FAnimGraphFactory::GetDefaultParamsForAsset(SharedDataAssetHandle);
+						const UUAFAnimGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, SharedDataAssetHandle, FactoryParams);
+						if(AnimationGraph)
+						{
+							IBlendStack::FGraphRequest NewGraphRequest;
+							NewGraphRequest.BlendArgs = FAlphaBlendArgs(0.0f);
+							NewGraphRequest.FactoryObject = ReferencedObjects[0];
+							NewGraphRequest.AnimationGraph = AnimationGraph;
+							NewGraphRequest.FactoryParams =  MoveTemp(FactoryParams);;
+
+							BlendStackBinding.PushGraph(Context, MoveTemp(NewGraphRequest));
+						}
+						else
+						{
+							UAF_TRAIT_LOG(Error, TEXT("Failed to create graph!"));
+						}
+					}
 				}
 			}
+			else
+			{
+				UAF_TRAIT_LOG(Error, TEXT("Blend Stack Trait is required but not found in stack!"));
+			}
 		}
-		else
-		{
-			UAF_TRAIT_LOG(Error, TEXT("Blend Stack Trait is required but not found in stack!"));
-		}
+			
+		IUpdate::PreUpdate(Context, Binding, TraitState);
 	}
-		
-	IUpdate::PreUpdate(Context, Binding, TraitState);
-}
 
-void FLayerAssetDataProviderTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const
-{
-	IGarbageCollection::AddReferencedObjects(Context, Binding, Collector);
-		
-	FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-	if(InstanceData->CachedAsset != nullptr)
+	void FLayerAssetDataProviderTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const
 	{
-		Collector.AddReferencedObject(InstanceData->CachedAsset);
+		IGarbageCollection::AddReferencedObjects(Context, Binding, Collector);
+		
+		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		if(InstanceData->CachedAssetHandle.IsValid())
+		{
+			FGraphAssetHandle& AssetData = const_cast<FGraphAssetHandle&>(InstanceData->CachedAssetHandle);
+			TWeakObjectPtr<const UScriptStruct> ScriptStruct = AssetData.GetScriptStruct();
+			Collector.AddReferencedObjects(ScriptStruct, AssetData.GetMutableMemory());
+		}
 	}
-}
 	
 }
