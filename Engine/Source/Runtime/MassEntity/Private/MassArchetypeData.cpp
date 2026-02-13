@@ -1232,6 +1232,17 @@ void FMassArchetypeData::ExportEntityHandles(TArray<FMassEntityHandle>& InOutHan
 	}
 }
 
+void FMassArchetypeData::ListEntitiesForEachChunk(TFunctionRef<void(TConstArrayView<FMassEntityHandle>)> Function) const
+{
+	for (const FMassArchetypeChunk& Chunk : Chunks)
+	{
+		if (int32 ChuckInstanceCount = Chunk.GetNumInstances(); ChuckInstanceCount > 0)
+		{
+			Function(TConstArrayView<FMassEntityHandle>(Chunk.GetEntityArray(EntityListOffsetWithinChunk), ChuckInstanceCount));
+		}
+	}
+}
+
 FString FMassArchetypeData::DebugGetDescription() const
 {
 #if WITH_MASSENTITY_DEBUG

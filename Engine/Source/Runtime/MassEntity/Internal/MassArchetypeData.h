@@ -592,6 +592,8 @@ public:
 
 	void ExportEntityHandles(TArray<FMassEntityHandle>& InOutHandles) const;
 
+	void ListEntitiesForEachChunk(TFunctionRef<void(TConstArrayView<FMassEntityHandle>)> Function) const;
+
 	// Converts the list of fragments into a user-readable debug string
 	FString DebugGetDescription() const;
 

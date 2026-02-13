@@ -237,8 +237,17 @@ public:
 	 */
 	UE_API void GetMatchingArchetypes(const FMassFragmentRequirements& Requirements, TArray<FMassArchetypeHandle>& OutValidArchetypes) const;
 
+	/** 
+	 * Method to iterate on all the element (fragments, tags, etc.) types of an archetype.
+	 * Note that sparse elements are not archetype characteristics and therefore not included in this call.
+	 */
+	static UE_API void ForEachArchetypeElementType(const FMassArchetypeHandle& ArchetypeHandle, TFunctionRef< bool(const UScriptStruct* /*ElementType*/)> Function);
+
 	/** Method to iterate on all the fragment types of an archetype */
 	static UE_API void ForEachArchetypeFragmentType(const FMassArchetypeHandle& ArchetypeHandle, TFunction< void(const UScriptStruct* /*FragmentType*/)> Function);
+
+	/** List all entities in an archetype per chunk. */
+	static UE_API void ForEachArchetypeChunkEntityList(const FMassArchetypeHandle& ArchetypeHandle, TFunctionRef<void(TConstArrayView<FMassEntityHandle> /*Entities*/)> Function);
 
 	/**
 	 * Go through all archetypes and compact entities
