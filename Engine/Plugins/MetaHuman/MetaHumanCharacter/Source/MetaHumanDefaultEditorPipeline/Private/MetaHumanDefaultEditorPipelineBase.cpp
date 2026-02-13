@@ -2900,6 +2900,18 @@ UBlueprint* UMetaHumanDefaultEditorPipelineBase::WriteActorBlueprintHelper(
 		}
 	}
 
+	// Safety mechanism to prevent GC crashes when replacing existing actor blueprints.
+	if (GeneratedBP && bAssetAlreadyExisted)
+	{
+		// Rename the existing actor blueprint and move it to a transient package so that it will be garbage collected.
+		const FString TemporaryName = FString::Printf(TEXT("%s_TEMP_%s"), *GeneratedBP->GetFName().ToString(), *FGuid::NewGuid().ToString(EGuidFormats::Short));
+		GeneratedBP->Rename(*TemporaryName, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+
+		// Remove external visibility and allow garbage collection to actually collect it.
+		GeneratedBP->ClearFlags(RF_Public | RF_Standalone);
+		GeneratedBP = nullptr;
+	}
+
 	// Generate a new Blueprint, replacing the existing one, if any
 	GeneratedBP = GenerateBlueprintFunc(BPPackage);
 
