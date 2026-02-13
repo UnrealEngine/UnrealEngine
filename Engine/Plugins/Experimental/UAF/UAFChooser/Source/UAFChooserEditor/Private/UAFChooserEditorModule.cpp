@@ -9,6 +9,7 @@
 #include "IWorkspaceEditorModule.h"
 #include "IWorkspaceEditor.h"
 #include "UAFGraphChooserWidget.h"
+#include "AnimNode/UAFAnimNodeWidget.h"
 #include "UAFVariableMenus.h"
 #include "UAFAnimChooser.h"
 #include "Toolkits/AssetEditorModeUILayer.h"
@@ -63,6 +64,7 @@ void MakeChooserExport(UChooserTable* Chooser, FWorkspaceOutlinerItemExport &Out
 void FModule::StartupModule()
 {
 	RegisterChooserWidgets();
+	RegisterChooserAnimNodeWidgets();
 	RegisterVariableMenus();
 
 	Editor::IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::Get().LoadModuleChecked<Editor::IAnimNextEditorModule>("UAFEditor");	

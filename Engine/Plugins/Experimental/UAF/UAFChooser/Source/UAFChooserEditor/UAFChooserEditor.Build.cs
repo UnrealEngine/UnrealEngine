@@ -28,6 +28,7 @@ namespace UnrealBuildTool.Rules
 					"UAFEditor", 
 					"UAFUncookedOnly",
 					"UAFAnimGraph",
+					"UAFAnimNode",
 					"UAFAnimGraphUncookedOnly",
 					"UAFChooser",
 					"Settings",

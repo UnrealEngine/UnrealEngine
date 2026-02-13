@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public UAFChooser(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bAllowUETypesInNamespaces = true;
+			
 			PublicDependencyModuleNames.AddRange(new string[] { "UAF", "Chooser"});
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
@@ -17,6 +19,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"Chooser",
 					"UAFAnimGraph",
+					"UAFAnimNode",
 				}
 			);
 			
