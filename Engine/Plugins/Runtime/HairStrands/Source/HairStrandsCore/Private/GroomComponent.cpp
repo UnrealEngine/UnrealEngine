@@ -2819,7 +2819,7 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 	{
 		RegisteredMeshComponent = ValidatedMeshComponent;
 		AddTickPrerequisiteComponent(ValidatedMeshComponent);
-		bUseAttachParentBound = false;
+
 		if (bHasNeedBindingData)
 		{
 			LocalBindingAsset = BindingAsset;
