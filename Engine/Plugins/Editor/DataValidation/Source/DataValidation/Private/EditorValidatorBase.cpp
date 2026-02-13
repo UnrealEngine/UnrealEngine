@@ -13,12 +13,6 @@
 
 #define LOCTEXT_NAMESPACE "AssetValidation"
 
-UEditorValidatorBase::UEditorValidatorBase()
-	: Super()
-{
-	bIsEnabled = true;
-}
-
 EDataValidationResult UEditorValidatorBase::ValidateLoadedAsset(const FAssetData& AssetData, UObject* Asset, FDataValidationContext& Context)
 {
 	EDataValidationResult Result = EDataValidationResult::NotValidated;
