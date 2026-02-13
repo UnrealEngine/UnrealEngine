@@ -575,7 +575,7 @@ public:
 	struct FCommitMeshDescriptionParams
 	{
 		FCommitMeshDescriptionParams() {}
-
+		
 		/** Ensure that there is a placeholder on the skeletal mesh to hold the morph target delta data prior to
 		 *  the mesh rebuild. Set this to off if the morph target placeholder creation is not necessary. If the
 		 *  UMorphTarget already exists, then nothing is done.
@@ -619,11 +619,11 @@ public:
 	 *  \return \c true if the commit was successful. Even if there was no mesh description to store, the commit
 	 *    is still successful.
 	 */
-	ENGINE_API bool CommitMeshDescription(const int32 InLODIndex, const FCommitMeshDescriptionParams& InParams = {});
+	ENGINE_API bool CommitMeshDescription(const int32 InLODIndex, const FCommitMeshDescriptionParams& InParams = FCommitMeshDescriptionParams());
 
 	/** Mark the bulk data as dirty so that it can be transacted for undo/redo.
 	 *  \param InLODIndex The LOD index at which to mark the bulk data dirty.
-	 *  \param bInAlwaysMarkPackageDirty Always mark the owning package dirty, even if there was not transaction open to store into.
+	 *  \param bInAlwaysMarkPackageDirty Always mark the owning package dirty, even if there was not a transaction open to store into.
 	 *  \return \c true if the bulk data was stored in the transaction buffer.
 	 */
 	ENGINE_API bool ModifyMeshDescription(const int32 InLODIndex, const bool bInAlwaysMarkPackageDirty = true);
@@ -2769,9 +2769,23 @@ public:
 
 #if WITH_EDITOR
 	/** Remove the morph targets with the specified names */
-	ENGINE_API bool RemoveMorphTargets(TConstArrayView<FName> InMorphTargetNames);
+	ENGINE_API bool RemoveMorphTargets(TConstArrayView<FName> InMorphTargetNames, bool bInRebuildRenderMesh = false);
 
+	/**
+	 * Remove a single morph target from all LODs on this mesh.
+	 * @param InMorphTargetName The name of the morph target to remove.
+	 * @param bInRebuildRenderMesh Set to true if rebuilding the render mesh as a part of the operation is desired. 
+	 *    This is needed if the result of the morph removal on the mesh is to be visible afterward. 
+	 * @return true if the morph target was successfully removed. 
+	 */
+	UFUNCTION(BlueprintCallable, Category = Mesh, meta=(DevelopmentOnly))
+	bool RemoveMorphTarget(const FName InMorphTargetName, bool bInRebuildRenderMesh = false)
+	{
+		return RemoveMorphTargets({InMorphTargetName}, bInRebuildRenderMesh);
+	}
+	
 	/** Rename the morph target named InOldName to InNewName */
+	UFUNCTION(BlueprintCallable, Category = Mesh, meta=(DevelopmentOnly))
 	ENGINE_API bool RenameMorphTarget(FName InOldName, FName InNewName);
 #endif
 
@@ -3059,6 +3073,22 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	ENGINE_API void AddSkinWeightProfile(const FSkinWeightProfileInfo& Profile);
+	
+#if WITH_EDITOR
+	ENGINE_API bool RemoveSkinWeightProfiles(TConstArrayView<FName> InProfileName, bool bInRebuildRenderMesh = false);
+ 	
+	/** Remove the named skin weight profile from this skeletal mesh. 
+	 *  @param InProfileName The name of the profile to remove.
+	 *  @param bInRebuildRenderMesh Set to true if rebuilding the render mesh as a part of the operation is desired. 
+	 *    This is needed if the result of the skin weight profile removal on the mesh is to be visible afterward. 
+	 *  @return true if the named profile was found and removed. 
+	 */
+	UFUNCTION(BlueprintCallable, Category = Mesh, meta=(DevelopmentOnly))
+	bool RemoveSkinWeightProfile(const FName InProfileName, bool bInRebuildRenderMesh = false)
+	{
+		return RemoveSkinWeightProfiles({InProfileName}, bInRebuildRenderMesh);
+	}
+#endif
 
 	int32 GetNumSkinWeightProfiles() const 
 	{ 

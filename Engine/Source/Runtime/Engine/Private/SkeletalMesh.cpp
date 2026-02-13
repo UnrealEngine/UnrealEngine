@@ -95,7 +95,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMesh)
 
-#define LOCTEXT_NAMESPACE "SkeltalMesh"
+#define LOCTEXT_NAMESPACE "SkeletalMesh"
 
 DEFINE_LOG_CATEGORY(LogSkeletalMesh);
 
@@ -4798,7 +4798,7 @@ UMorphTarget* USkeletalMesh::FindMorphTargetAndIndex(FName MorphTargetName, int3
 }
 
 #if WITH_EDITOR
-bool USkeletalMesh::RemoveMorphTargets(TConstArrayView<FName> InMorphTargetNames)
+bool USkeletalMesh::RemoveMorphTargets(TConstArrayView<FName> InMorphTargetNames, bool bInRebuildRenderMesh)
 {
 	if(InMorphTargetNames.Num() == 0)
 	{
@@ -4819,26 +4819,37 @@ bool USkeletalMesh::RemoveMorphTargets(TConstArrayView<FName> InMorphTargetNames
 			Modify();
 			MorphTarget->Modify();
 
-			constexpr int32 LODIndex = 0;
-
-			if (HasMeshDescription(LODIndex))
+			bool bMorphTargetRemovedFromMesh = false;
+			for (int32 LODIndex = 0; LODIndex < GetNumSourceModels(); LODIndex++)
 			{
-				//Remove the morph target from the raw import data
-				FMeshDescription* MeshDescription = GetMeshDescription(LODIndex);
-				FSkeletalMeshAttributes MeshAttributes(*MeshDescription);
+				if (HasMeshDescription(LODIndex))
+				{
+					//Remove the morph target from the raw import data
+					FMeshDescription* MeshDescription = GetMeshDescription(LODIndex);
+					FSkeletalMeshAttributes MeshAttributes(*MeshDescription);
 
-				if (MeshAttributes.GetMorphTargetNames().Contains(MorphTargetName))
-				{
-					ModifyMeshDescription(LODIndex);
-					MeshAttributes.UnregisterMorphTargetAttribute(MorphTargetName);
-					CommitMeshDescription(LODIndex);
+					if (MeshAttributes.GetMorphTargetNames().Contains(MorphTargetName))
+					{
+						// Only update morph target info.
+						FCommitMeshDescriptionParams CommitParams;
+						CommitParams.bUpdateMorphTargets = true;
+						CommitParams.bUpdateSkinWeightProfiles = false;
+						CommitParams.bUpdateVertexAttributes = false;
+						CommitParams.bUpdateVertexColors = false;
+						
+						ModifyMeshDescription(LODIndex);
+						MeshAttributes.UnregisterMorphTargetAttribute(MorphTargetName);
+						CommitMeshDescription(LODIndex, CommitParams);
+						bMorphTargetRemovedFromMesh = true;
+					}
 				}
-				else
-				{
-					// this means that MorphTargets and MeshDescription are not synchronized (which should not happen)
-					// if the DDC is not invalidated, the MorphTargets array will be reset to its previous value in the next build. 
-					InvalidateDeriveDataCacheGUID();
-				}
+			}
+			
+			if (!bMorphTargetRemovedFromMesh)
+			{
+				// this means that MorphTargets and MeshDescription are not synchronized (which should not happen)
+				// if the DDC is not invalidated, the MorphTargets array will be reset to its previous value in the next build. 
+				InvalidateDeriveDataCacheGUID();
 			}
 
 			UnregisterMorphTarget(MorphTarget);
@@ -4855,6 +4866,12 @@ bool USkeletalMesh::RemoveMorphTargets(TConstArrayView<FName> InMorphTargetNames
 			FSkeletalMeshLODInfo& LODInfoEntry = *GetLODInfo(LODIndex);
 			LODInfoEntry.ImportedMorphTargetSourceFilename.Remove(MorphTargetName.ToString());
 		}
+	}
+	
+	if (bRemoved && bInRebuildRenderMesh)
+	{
+		PostEditChange();
+		FSkinnedAssetCompilingManager::Get().FinishCompilation({ this });		
 	}
 
 	return bRemoved;
@@ -6493,6 +6510,67 @@ void USkeletalMesh::AddSkinWeightProfile(const FSkinWeightProfileInfo& Profile)
 	SkinWeightProfiles.Add(Profile); 
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
+
+#if WITH_EDITOR
+
+bool USkeletalMesh::RemoveSkinWeightProfiles(TConstArrayView<FName> InProfileNames, bool bInRebuildRenderMesh)
+{
+	if (Algo::NoneOf(GetSkinWeightProfiles(), [InProfileNames](const FSkinWeightProfileInfo& Profile) { return InProfileNames.Contains(Profile.Name); }))
+	{
+		return false;
+	}
+	
+	FScopedTransaction Transaction(LOCTEXT("RemoveSkinWeightProfiles", "Remove Skin Weight Profiles"));
+	
+	Modify();
+
+	// Only update skin weight profile info.
+	FCommitMeshDescriptionParams CommitParams;
+	CommitParams.bUpdateMorphTargets = false;
+	CommitParams.bUpdateVertexAttributes = false;
+	CommitParams.bUpdateVertexColors = false;
+	
+	bool bSkinWeightProfileRemovedFromMesh = false;
+	for (int32 LODIndex = 0; LODIndex < GetNumSourceModels(); LODIndex++)
+	{
+		if (HasMeshDescription(LODIndex))
+		{
+			// Remove the skin weight profile from the editable mesh. The render mesh will be generated from it.
+			FMeshDescription* MeshDescription = GetMeshDescription(LODIndex);
+			FSkeletalMeshAttributes MeshAttributes(*MeshDescription);
+
+			bool bNeedsCommit = false;
+			for (const FName ProfileName: InProfileNames)
+			{
+				if (MeshAttributes.GetSkinWeightProfileNames().Contains(ProfileName))
+				{
+					if (!bNeedsCommit)
+					{
+						ModifyMeshDescription(LODIndex);
+					}
+					MeshAttributes.UnregisterSkinWeightAttribute(ProfileName);
+					bNeedsCommit = true;
+				}
+			}
+			
+			if (bNeedsCommit)
+			{
+				CommitMeshDescription(LODIndex, CommitParams);
+				bSkinWeightProfileRemovedFromMesh = true;
+			}
+		}
+	}
+	
+	if (bSkinWeightProfileRemovedFromMesh && bInRebuildRenderMesh)
+	{
+		PostEditChange();
+		FSkinnedAssetCompilingManager::Get().FinishCompilation({ this });		
+	}
+	
+	return bSkinWeightProfileRemovedFromMesh;
+}
+
+#endif
 
 
 void USkeletalMesh::ReleaseSkinWeightProfileResources()
