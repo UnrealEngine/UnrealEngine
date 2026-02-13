@@ -103,28 +103,16 @@ void ScreenProbeTraceScreenTexturesCS(
 				return;
 			}
 
-			float NormalBias = 0;
+			float3 TranslatedRayOrigin = TranslatedWorldPosition;
+			ApplyScreenSpaceRayBias(TranslatedRayOrigin, ScreenProbeNormal, ScreenUV, SceneDepth);
 
-			// Bias along the normal to avoid self-intersecting camera facing scene depth texels
-			// HZB traversal uses point filtering, so scene depth texels stick out from the plane they are representing
-			{
-				float2 CornerScreenUV = ScreenUV + .5f * View.BufferSizeAndInvSize.zw;
-				float2 CornerScreenPosition = (CornerScreenUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
-				float3 CornerTranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(CornerScreenPosition, SceneDepth), SceneDepth, 1), View.ScreenToTranslatedWorld).xyz;
-
-				// Project texel corner onto normal
-				NormalBias = abs(dot(CornerTranslatedWorldPosition - TranslatedWorldPosition, ScreenProbeNormal)) * 2;
-			}
-
-			float3 TranslatedRayOrigin = TranslatedWorldPosition + NormalBias * ScreenProbeNormal;
 			if (GetScreenProbeIsHair(ScreenProbeAtlasCoord))
 			{
 				TranslatedRayOrigin += BiasForTracesFromHairPixels * RayWorldDirection;
 			}
 
-			float4 RayStartClip = mul(float4(TranslatedRayOrigin, 1.0f), View.TranslatedWorldToClip);
-
 			// Skip screen traces if the normal bias pushed our starting point off-screen, as TraceScreen() doesn't handle this
+			float4 RayStartClip = mul(float4(TranslatedRayOrigin, 1.0f), View.TranslatedWorldToClip);
 			if (any(RayStartClip.xy < -RayStartClip.w) || any(RayStartClip.xy > RayStartClip.w))
 			{
 				return;

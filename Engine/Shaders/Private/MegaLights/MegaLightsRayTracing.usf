@@ -5,8 +5,13 @@
 #include "../BlueNoise.ush"
 #include "../DistanceField/GlobalDistanceFieldShared.ush"
 #include "../DistanceField/GlobalDistanceFieldUtils.ush"
- #define HZB_TRACE_INCLUDE_FULL_RES_DEPTH 1
- #define HZB_TRACE_USE_BILINEAR_SAMPLED_DEPTH 1
+#if SCREEN_TRACE_QUALITY == 1
+	#define HZB_TRACE_INCLUDE_FULL_RES_DEPTH 1
+	#define HZB_TRACE_USE_BILINEAR_SAMPLED_DEPTH 1
+#else
+	#define HZB_TRACE_INCLUDE_FULL_RES_DEPTH 0
+	#define HZB_TRACE_USE_BILINEAR_SAMPLED_DEPTH 0
+#endif
 #include "../Lumen/LumenScreenTracing.ush"
 #include "../SceneTexturesCommon.ush"
 #include "MegaLights.ush"
@@ -241,6 +246,12 @@ void ScreenSpaceRayTraceLightSamplesCS(
 
 		// Don't trace screen space ray if we want to find how much light enters from the other side of the surface
 		const bool bValidRay = !((LightSampleRay.IsTwoSided() || LightSampleRay.IsTransmission()) && dot(LightSampleTrace.Direction, SceneWorldNormal) < 0.0f);
+
+		#if !HZB_TRACE_USE_BILINEAR_SAMPLED_DEPTH
+		{
+			ApplyScreenSpaceRayBias(TranslatedWorldPosition, SceneWorldNormal, ScreenUV, SceneDepth);
+		}
+		#endif
 
 		if (LightSampleRay.IsHair())
 		{

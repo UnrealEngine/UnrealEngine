@@ -10,6 +10,20 @@
 #include "LumenPosition.ush"
 #include "../HZB.ush"
 
+/**
+ * Bias along the normal to avoid self-intersecting camera facing scene depth texels
+ * HZB traversal uses point filtering, so scene depth texels stick out from the plane they are representing
+ */
+void ApplyScreenSpaceRayBias(inout float3 TranslatedWorldPosition, float3 SceneWorldNormal, float2 ScreenUV, float SceneDepth)
+{
+	float2 CornerScreenUV = ScreenUV + 0.5 * View.BufferSizeAndInvSize.zw;
+	float2 CornerScreenPosition = (CornerScreenUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
+	float3 CornerTranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(CornerScreenPosition, SceneDepth), SceneDepth, 1), View.ScreenToTranslatedWorld).xyz;
+
+	// Project texel corner onto normal	
+	float NormalBias = abs(dot(CornerTranslatedWorldPosition - TranslatedWorldPosition, SceneWorldNormal)) * 2.0;
+	TranslatedWorldPosition += NormalBias * SceneWorldNormal;
+}
 
 void TraceScreen(
 	float3 RayTranslatedWorldOrigin,

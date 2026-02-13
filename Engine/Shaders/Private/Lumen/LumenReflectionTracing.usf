@@ -88,30 +88,20 @@ void ReflectionTraceScreenTexturesCS(
 			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, SceneDepth);
 			FRayData RayData = GetRayData(ReflectionTracingCoord.CoordFlatten);
 
+		#if SUBSTRATE_GBUFFER_FORMAT==1
+			const float3 WorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(CornerScreenUV * View.BufferSizeAndInvSize.xy, 0))).WorldNormal;
+		#else
+			const float3 WorldNormal = GetGBufferDataFromSceneTextures(ScreenUV).WorldNormal;
+		#endif
+
 			float3 TranslatedRayOrigin = TranslatedWorldPosition;
+			ApplyScreenSpaceRayBias(TranslatedRayOrigin, WorldNormal, ScreenUV, SceneDepth);
 
-			// Bias along the normal to avoid self-intersecting camera facing scene depth texels
-			// HZB traversal uses point filtering, so scene depth texels stick out from the plane they are representing
+			// Skip screen traces if the normal bias pushed our starting point off-screen, as TraceScreen() doesn't handle this
+			float4 RayStartClip = mul(float4(TranslatedRayOrigin, 1.0f), View.TranslatedWorldToClip);
+			if (any(RayStartClip.xy < -RayStartClip.w) || any(RayStartClip.xy > RayStartClip.w))
 			{
-				float2 CornerScreenUV = ScreenUV + .5f * View.BufferSizeAndInvSize.zw;
-				float2 CornerScreenPosition = (CornerScreenUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
-				float3 CornerTranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(CornerScreenPosition, SceneDepth), SceneDepth, 1), View.ScreenToTranslatedWorld).xyz;
-			#if SUBSTRATE_GBUFFER_FORMAT==1
-				const float3 WorldNormal = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(CornerScreenUV * View.BufferSizeAndInvSize.xy, 0))).WorldNormal;
-			#else
-				const float3 WorldNormal = GetGBufferDataFromSceneTextures(ScreenUV).WorldNormal;
-			#endif
-				// Project texel corner onto normal
-				float NormalBias = abs(dot(CornerTranslatedWorldPosition - TranslatedWorldPosition, WorldNormal)) * 2.0f;
-				TranslatedRayOrigin += NormalBias * WorldNormal;
-
-				float4 RayStartClip = mul(float4(TranslatedRayOrigin, 1.0f), View.TranslatedWorldToClip);
-
-				// Skip screen traces if the normal bias pushed our starting point off-screen, as TraceScreen() doesn't handle this
-				if (any(RayStartClip.xy < -RayStartClip.w) || any(RayStartClip.xy > RayStartClip.w))
-				{
-					return;
-				}
+				return;
 			}
 
 			bool bHit;

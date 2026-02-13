@@ -28,6 +28,15 @@ static TAutoConsoleVariable<bool> CVarMegaLightsScreenTraces(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarMegaLightsScreenTracesQuality(
+	TEXT("r.MegaLights.ScreenTraces.Quality"),
+	1,
+	TEXT("Screen trace quality.\n")
+	TEXT("0 - Fast half-resolution traces. Can miss small detail and can have self-occlusion artifacts on some flat surfaces parallel to the ray.\n")
+	TEXT("1 - High quality full-resolution traces. Better contact shadows and less artifacts, but also more expensive."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsScreenTracesMaxIterations(
 	TEXT("r.MegaLights.ScreenTraces.MaxIterations"),
 	50,
@@ -1093,8 +1102,9 @@ class FScreenSpaceRayTraceLightSamplesCS : public FGlobalShader
 		return 64;
 	}
 
+	class FScreenTraceQuality : SHADER_PERMUTATION_INT("SCREEN_TRACE_QUALITY", 2);
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FDebugMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FScreenTraceQuality, FDebugMode>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1908,13 +1918,16 @@ void MegaLights::RayTraceLightSamples(
 			PassParameters->FirstPersonWorldSpaceRepresentationBounds = FVector4f(FVector3f(FirstPersonWorldSpaceRepresentationBounds.Origin + View.ViewMatrices.GetPreViewTranslation()), FirstPersonWorldSpaceRepresentationBounds.SphereRadius);
 		}
 
+		const int32 ScreenTraceQuality = FMath::Clamp(CVarMegaLightsScreenTracesQuality.GetValueOnRenderThread(), 0, 1);
+
 		FScreenSpaceRayTraceLightSamplesCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FScreenSpaceRayTraceLightSamplesCS::FScreenTraceQuality>(ScreenTraceQuality);
 		PermutationVector.Set<FScreenSpaceRayTraceLightSamplesCS::FDebugMode>(bDebug);
 		auto ComputeShader = View.ShaderMap->GetShader<FScreenSpaceRayTraceLightSamplesCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("ScreenSpaceRayTraceLightSamples"),
+			RDG_EVENT_NAME("ScreenSpaceRayTraceLightSamples Quality:%d", ScreenTraceQuality),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
