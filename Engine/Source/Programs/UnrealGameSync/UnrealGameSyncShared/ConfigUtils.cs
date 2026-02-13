@@ -830,15 +830,8 @@ namespace UnrealGameSync
 			ILogger logger,
 			CancellationToken cancellationToken)
 		{
-			// Find IniDynamicInjection section in config
-			ConfigSection? injectionSection = configFile.FindSection("IniDynamicInjection");
-			if (injectionSection == null)
-			{
-				return;
-			}
-
 			// Get all Inject values
-			string[] injectLines = injectionSection.GetValues("Inject", Array.Empty<string>());
+			string[] injectLines = configFile.GetValues("IniDynamicInjection.Inject", Array.Empty<string>(), projectIdentifier);
 			if (injectLines.Length == 0)
 			{
 				return;
