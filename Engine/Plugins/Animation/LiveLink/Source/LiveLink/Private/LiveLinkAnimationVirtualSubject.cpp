@@ -86,25 +86,23 @@ void ULiveLinkAnimationVirtualSubject::Update()
 
 	TArray<FLiveLinkSubjectKey> ActiveSubjects = LiveLinkClient->GetSubjects(false, false);
 
-	if (AreSubjectsValid(ActiveSubjects))
+	TArray<FLiveLinkSubjectFrameData> SubjectSnapshot;
+
+	if (bSubjectsNeedSorting)
 	{
-		TArray<FLiveLinkSubjectFrameData> SubjectSnapshot;
-
-		if (bSubjectsNeedSorting)
-		{
-			SortSubjects();
-		}
-
-		if (!IsPaused())
-		{
-			if (BuildSubjectSnapshot(SubjectSnapshot))
-			{
-				BuildSkeleton(SubjectSnapshot);
-				BuildFrame(SubjectSnapshot);
-			}
-		}
+		SortSubjects();
 	}
-	else
+
+	if (!IsPaused())
+	{
+		bLastSnapshotIsComplete = BuildSubjectSnapshot(SubjectSnapshot);
+		BuildSkeleton(SubjectSnapshot);
+		BuildFrame(SubjectSnapshot);
+
+		LastFrameSnapshots = MoveTemp(SubjectSnapshot);
+	}
+
+	if (!AreSubjectsValid(ActiveSubjects))
 	{
 		for (const FLiveLinkVirtualSubjectBoneAttachment& Attachment : Attachments)
 		{
@@ -153,8 +151,9 @@ bool ULiveLinkAnimationVirtualSubject::BuildSubjectSnapshot(TArray<FLiveLinkSubj
 {
 	OutSnapshot.Reset(Subjects.Num());
 
-	bool bSnapshotDone = true;
+	bool bAllSnapshotsSucceeded = true;
 
+	uint32 SubjectIndex = 0;
 	for (const FName& SubjectName : Subjects)
 	{
 		FLiveLinkSubjectFrameData& NextSnapshot = OutSnapshot.AddDefaulted_GetRef();
@@ -164,12 +163,16 @@ bool ULiveLinkAnimationVirtualSubject::BuildSubjectSnapshot(TArray<FLiveLinkSubj
 		TSubclassOf<ULiveLinkRole> DesiredRole = SubjectRole && SubjectRole->IsChildOf(ULiveLinkBasicRole::StaticClass()) ? SubjectRole : GetRole();
 		if (!LiveLinkClient->EvaluateFrame_AnyThread(SubjectName, DesiredRole, NextSnapshot))
 		{
-			bSnapshotDone = false;
-			break;
+			bAllSnapshotsSucceeded = false;
+			// Snapshots are non-copyable, so this should be fine since the resulting snapshot array will be used
+			// to build the next LastFrameSnapshots list.
+			NextSnapshot = MoveTemp(LastFrameSnapshots[SubjectIndex]);
 		}
+
+		SubjectIndex++;
 	}
 
-	return bSnapshotDone;
+	return bAllSnapshotsSucceeded;
 }
 
 void ULiveLinkAnimationVirtualSubject::BuildSkeleton(const TArray<FLiveLinkSubjectFrameData>& InSubjectSnapshots)
@@ -274,8 +277,11 @@ void ULiveLinkAnimationVirtualSubject::BuildFrame(const TArray<FLiveLinkSubjectF
 	}
 
 	if (NewSnapshotFrameData->MetaData.SceneTime.Time == 0)
-	{	
-		if (TOptional<FQualifiedFrameTime> FrameTime = FApp::GetCurrentFrameTime())
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		FAppTime AppTime = FAppTime::Get_UnsafeNoCheck();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		if (TOptional<FQualifiedFrameTime> FrameTime = AppTime.CurrentFrameTime)
 		{
 			NewSnapshotFrameData->MetaData.SceneTime = *FrameTime;
 		}

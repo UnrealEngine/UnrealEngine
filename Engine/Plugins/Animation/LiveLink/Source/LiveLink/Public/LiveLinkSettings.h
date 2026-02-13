@@ -13,6 +13,8 @@ class ULiveLinkFrameInterpolationProcessor;
 class ULiveLinkFramePreProcessor;
 class ULiveLinkRole;
 class ULiveLinkSubjectSettings;
+class ULiveLinkVirtualSubject;
+
 enum class ELiveLinkSourceMode : uint8;
 
 
@@ -92,6 +94,10 @@ public:
 	/** The default preset that should be applied */
 	UPROPERTY(config, EditAnywhere, Category = "LiveLink")
 	TSoftObjectPtr<ULiveLinkPreset> DefaultLiveLinkPreset;
+
+	/** The default preset that should be applied */
+	UPROPERTY(config)
+	TSubclassOf<ULiveLinkVirtualSubject> DefaultVirtualSubjectClass;
 
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.1, "PresetSaveDir was moved into LiveLinkUserSettings. Please use ULiveLinkUserSettings::GetPresetSaveDir().")

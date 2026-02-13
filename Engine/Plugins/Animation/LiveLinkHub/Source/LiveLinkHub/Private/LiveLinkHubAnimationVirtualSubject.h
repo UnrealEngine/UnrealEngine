@@ -38,18 +38,8 @@ public:
 
 	virtual FText GetDisplayName() const override
 	{
-		FText DisplayName;
-
-		if (*OutboundName == SubjectKey.SubjectName)
-		{
-			DisplayName = FText::FromName(SubjectKey.SubjectName);
-		}
-		else
-		{
-			DisplayName = FText::Format(INVTEXT("{0} ({1})"), FText::FromString(OutboundName), FText::FromName(SubjectKey.SubjectName));
-		}
-
-		return DisplayName;
+		// In the case of Virtual Subjects, we don't care about the original name.
+		return FText::FromString(OutboundName);
 	}
 
 	virtual FName GetRebroadcastName() const override

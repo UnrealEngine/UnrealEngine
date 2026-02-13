@@ -90,6 +90,22 @@ bool ULiveLinkVirtualSubject::DependsOnSubject(FName SubjectName) const
 	return Subjects.Contains(SubjectName);
 }
 
+ELiveLinkSubjectState ULiveLinkVirtualSubject::GetState() const
+{
+	if (IsPaused())
+	{
+		return ELiveLinkSubjectState::Paused;
+	}
+	else if (HasValidFrameSnapshot())
+	{
+		return ELiveLinkSubjectState::Connected;
+	}
+	else
+	{
+		return ELiveLinkSubjectState::InvalidOrDisabled;
+	}
+}
+
 void ULiveLinkVirtualSubject::UpdateTranslatorsForThisFrame()
 {
 	// Create the new translator for this frame

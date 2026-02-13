@@ -53,7 +53,6 @@ namespace SourceListUI
 	static const FName ActionsColumnName(TEXT("Action"));
 };
 
-
 /**
  * Widget for the filter bar, needs to be a subclass that overrides MakeAddFilterMenu to give the filter bar its own unique menu name,
  * otherwise the editor will get confused with any other basic filter bar used elsewhere.
@@ -117,6 +116,7 @@ private:
 	}
 };
 
+
 /** Dialog to create a new virtual subject */
 class SVirtualSubjectCreateDialog : public SCompoundWidget
 {
@@ -125,6 +125,7 @@ public:
 
 		/** Pointer to the LiveLinkClient instance. */
 		SLATE_ARGUMENT(FLiveLinkClient*, LiveLinkClient)
+		SLATE_ARGUMENT(TSubclassOf<ULiveLinkVirtualSubject>, DefaultClass)
 
 	SLATE_END_ARGS()
 
@@ -134,7 +135,8 @@ public:
 		static const FName DefaultVirtualSubjectName = TEXT("Virtual");
 
 		bOkClicked = false;
-		VirtualSubjectClass = nullptr;
+		VirtualSubjectClass = InArgs._DefaultClass;
+		bCreatedWithDefaultClass = InArgs._DefaultClass != nullptr;
 		LiveLinkClient = InArgs._LiveLinkClient;
 
 		check(LiveLinkClient);
@@ -143,14 +145,12 @@ public:
 			{
 				return LiveLinkClient->IsVirtualSubject(SubjectKey) ? 1 : 0;
 			}, 0);
-
 		VirtualSubjectName = DefaultVirtualSubjectName;
 
 		if (NumVirtualSubjects > 0)
 		{
 			VirtualSubjectName = *FString::Printf(TEXT("%s %d"), *DefaultVirtualSubjectName.ToString(), NumVirtualSubjects + 1);
 		}
-
 		//Default VirtualSubject Source should always exist
 		TArray<FGuid> Sources = LiveLinkClient->GetVirtualSources();
 		check(Sources.Num() > 0);
@@ -180,14 +180,15 @@ public:
 						]
 
 						+ SVerticalBox::Slot()
-						.FillHeight(1.0)
+						.FillHeight(VirtualSubjectClass == nullptr ? 1.0 : 0.0)
 						[
 							SNew(SBorder)
-								.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-								.Content()
-								[
-									SAssignNew(RoleClassPicker, SVerticalBox)
-								]
+							.Visibility(VirtualSubjectClass == nullptr ? EVisibility::Visible : EVisibility::Collapsed)
+							.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+							.Content()
+							[
+								SAssignNew(RoleClassPicker, SVerticalBox)
+							]
 						]
 
 						// Ok/Cancel buttons
@@ -233,9 +234,10 @@ public:
 
 	bool ConfigureVirtualSubject()
 	{
+		const double WindowHeight = bCreatedWithDefaultClass ? 100 : 300;
 		TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(LOCTEXT("CreateVirtualSubjectCreation", "Create Virtual Subject"))
-			.ClientSize(FVector2D(400, 300))
+			.ClientSize(FVector2D(400, WindowHeight))
 			.SupportsMinimize(false)
 			.SupportsMaximize(false)
 			[
@@ -397,6 +399,9 @@ private:
 
 	/** True if Ok was clicked */
 	bool bOkClicked;
+
+	/** Whether the widget was created with a default class, used to resize the window accordingly. */
+	bool bCreatedWithDefaultClass = false;
 };
 
 namespace UE::LiveLink
@@ -541,8 +546,11 @@ void AddVirtualSubject()
 {
 	FLiveLinkClient* LiveLinkClient = (FLiveLinkClient*)&IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
 
+	const TSubclassOf<ULiveLinkVirtualSubject> Subclass = GetDefault<ULiveLinkSettings>()->DefaultVirtualSubjectClass;
+
 	TSharedRef<SVirtualSubjectCreateDialog> Dialog =
 		SNew(SVirtualSubjectCreateDialog)
+		.DefaultClass(Subclass)
 		.LiveLinkClient(LiveLinkClient);
 
 	Dialog->ConfigureVirtualSubject();

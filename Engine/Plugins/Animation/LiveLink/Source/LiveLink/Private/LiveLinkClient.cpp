@@ -563,17 +563,9 @@ ELiveLinkSubjectState FLiveLinkClient::GetSubjectState(FLiveLinkSubjectName InSu
 			{
 				return ELiveLinkSubjectState::InvalidOrDisabled;
 			}
-			else if (VirtualSubject->IsPaused())
-			{
-				return ELiveLinkSubjectState::Paused;
-			}
-			else if (VirtualSubject->HasValidFrameSnapshot())
-			{
-				return ELiveLinkSubjectState::Connected;
-			}
 			else
 			{
-				return ELiveLinkSubjectState::InvalidOrDisabled;
+				return VirtualSubject->GetState();
 			}
 		}
 		else
@@ -1629,9 +1621,9 @@ bool FLiveLinkClient::IsSubjectValid(const FLiveLinkSubjectKey& InSubjectKey) co
 	{
 		if (SubjectItem->GetSubject()->HasValidFrameSnapshot())
 		{
-			if (SubjectItem->GetVirtualSubject())
+			if (ULiveLinkVirtualSubject* VSubject = SubjectItem->GetVirtualSubject())
 			{
-				return true;
+				return VSubject->GetState() == ELiveLinkSubjectState::Connected;
 			}
 
 			if (FLiveLinkSubject* LiveSubject = SubjectItem->GetLiveSubject())
