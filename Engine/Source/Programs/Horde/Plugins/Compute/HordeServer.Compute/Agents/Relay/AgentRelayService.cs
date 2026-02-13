@@ -72,7 +72,7 @@ public sealed class AgentRelayService : RelayRpc.RelayRpcBase, IHostedService, I
 {
 	private record PortMappingsInfo(int Revision, List<PortMapping> PortMappings);
 
-	private const string RedisChannelUpdate = "relay/update";
+	private string _redisChannelUpdate = "relay/update";
 	private static string KeyClusters() => "relay/clusters";
 	private static string KeyPortMappings(ClusterId clusterId) => $"relay/port-mappings/{clusterId}";
 	private static string KeyPortMappingRevision(ClusterId clusterId) => $"relay/port-mappings-revision/{clusterId}";
@@ -359,12 +359,12 @@ public sealed class AgentRelayService : RelayRpc.RelayRpcBase, IHostedService, I
 
 	private Task PublishUpdateEventAsync(string clusterId)
 	{
-		return _redis.GetDatabase().PublishAsync(RedisChannel.Literal(RedisChannelUpdate), clusterId);
+		return _redis.GetDatabase().PublishAsync(RedisChannel.Literal(_redisChannelUpdate), clusterId);
 	}
 
 	private async Task<IAsyncDisposable> SubscribeToUpdateEventAsync(Action<string> onUpdate)
 	{
-		return await _redis.GetDatabase().Multiplexer.SubscribeAsync(RedisChannelUpdate, onUpdate);
+		return await _redis.GetDatabase().Multiplexer.SubscribeAsync(_redisChannelUpdate, onUpdate);
 	}
 
 	private void OnPortMappingUpdate(string clusterIdStr)
@@ -467,6 +467,11 @@ public sealed class AgentRelayService : RelayRpc.RelayRpcBase, IHostedService, I
 	internal void SetRandomSeed(int seed)
 	{
 		_random = new Random(seed);
+	}
+
+	internal void SetRedisChannel(string channel)
+	{
+		_redisChannelUpdate = channel;
 	}
 
 	internal void SetTestDelayBeforeTaskCapture(Func<Task>? delay)

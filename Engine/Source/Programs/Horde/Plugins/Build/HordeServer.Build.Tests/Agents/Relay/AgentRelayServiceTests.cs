@@ -52,6 +52,7 @@ public class AgentRelayServiceTests : BuildTestSetup
 	{
 		_service = new AgentRelayService(GetRedisServiceSingleton(), Clock, Tracer, NullLogger<AgentRelayService>.Instance);
 		_service.SetRandomSeed(1);
+		_service.SetRedisChannel($"relay/update/{Guid.NewGuid()}");
 	}
 
 	public override async ValueTask DisposeAsync()
