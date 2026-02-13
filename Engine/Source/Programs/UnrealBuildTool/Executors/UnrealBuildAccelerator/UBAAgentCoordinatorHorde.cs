@@ -430,7 +430,7 @@ namespace UnrealBuildTool
 			{
 				for (uint i = 0; i != _hordeSessionTasks?.Length; ++i)
 				{
-					_updateStatus(0, 6 + i, "Done", EpicGames.UBA.LogEntryType.Info, null);
+					_updateStatus(i, 6, "Done", EpicGames.UBA.LogEntryType.Info, null);
 				}
 			}
 		}
