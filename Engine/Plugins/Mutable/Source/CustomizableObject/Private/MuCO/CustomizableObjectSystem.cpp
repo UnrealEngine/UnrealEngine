@@ -3283,10 +3283,8 @@ void UCustomizableObjectSystemPrivate::UpdateTick(const bool bBlocking)
 {
 	FMutableUpdateCandidate* LODUpdateCandidateFound = nullptr;
 
-	for (TObjectIterator<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsageItr; CustomizableObjectInstanceUsageItr; ++CustomizableObjectInstanceUsageItr)
+	for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : CustomizableObjectInstanceUsages)
 	{
-		TObjectPtr<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsage = *CustomizableObjectInstanceUsageItr;
-
 		if (!IsValid(CustomizableObjectInstanceUsage))
 		{
 			continue;
@@ -3352,31 +3350,31 @@ void UCustomizableObjectSystemPrivate::UpdateTick(const bool bBlocking)
 		
 		CurrentInstanceLODManagement->UpdateInstanceDistsAndLODs(RequestedLODUpdates);
 
-		for (TObjectIterator<UCustomizableObjectInstance> CustomizableObjectInstance; CustomizableObjectInstance; ++CustomizableObjectInstance)
+		for (UCustomizableObjectInstance* CustomizableObjectInstance : CustomizableObjectInstances)
 		{
-			if (IsValid(*CustomizableObjectInstance) && CustomizableObjectInstance->GetPrivate())
+			if (IsValid(CustomizableObjectInstance) && CustomizableObjectInstance->GetPrivate())
 			{
 				UCustomizableInstancePrivate* ObjectInstancePrivateData = CustomizableObjectInstance->GetPrivate();
 
 				if (ObjectInstancePrivateData->HasCOInstanceFlags(UsedByComponentInPlay))
 				{
-					ObjectInstancePrivateData->TickUpdateCloseCustomizableObjects(**CustomizableObjectInstance, RequestedLODUpdates);
+					ObjectInstancePrivateData->TickUpdateCloseCustomizableObjects(*CustomizableObjectInstance, RequestedLODUpdates);
 				}
 				else if (ObjectInstancePrivateData->HasCOInstanceFlags(UsedByComponent))
 				{
-					ensure(!RequestedLODUpdates.Contains(*CustomizableObjectInstance));
-					ObjectInstancePrivateData->UpdateInstanceIfNotGenerated(**CustomizableObjectInstance, RequestedLODUpdates);
+					ensure(!RequestedLODUpdates.Contains(CustomizableObjectInstance));
+					ObjectInstancePrivateData->UpdateInstanceIfNotGenerated(*CustomizableObjectInstance, RequestedLODUpdates);
 				}
 				else
 				{
-					ensure(!RequestedLODUpdates.Contains(*CustomizableObjectInstance));
+					ensure(!RequestedLODUpdates.Contains(CustomizableObjectInstance));
 				}
 
 				ObjectInstancePrivateData->ClearCOInstanceFlags((ECOInstanceFlags)(UsedByComponent | UsedByComponentInPlay | PendingLODsUpdate)); // TODO MTBL-391: Makes no sense to clear it here, what if an update is requested before we set it back to true
 			}
 			else
 			{
-				ensure(!RequestedLODUpdates.Contains(*CustomizableObjectInstance));
+				ensure(!RequestedLODUpdates.Contains(CustomizableObjectInstance));
 			}
 		}
 
@@ -3496,12 +3494,15 @@ void UCustomizableObjectSystemPrivate::UpdateTick(const bool bBlocking)
 		}
 
 		{
-			for (TObjectIterator<UCustomizableObjectInstance> CustomizableObjectInstance; CustomizableObjectInstance; ++CustomizableObjectInstance)
+			for (UCustomizableObjectInstance* CustomizableObjectInstance : CustomizableObjectInstances)
 			{
-				if (IsValid(*CustomizableObjectInstance) && CustomizableObjectInstance->GetPrivate())
+				if (IsValid(CustomizableObjectInstance))
 				{
-					CustomizableObjectInstance->GetPrivate()->LastMinSquareDistFromComponentToPlayer = CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer;
-					CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer = FLT_MAX;
+					if (UCustomizableInstancePrivate* InstancePrivate = CustomizableObjectInstance->GetPrivate())
+					{
+						InstancePrivate->LastMinSquareDistFromComponentToPlayer = InstancePrivate->MinSquareDistFromComponentToPlayer;
+						InstancePrivate->MinSquareDistFromComponentToPlayer = FLT_MAX;
+					}
 				}
 			}
 		}
@@ -3646,9 +3647,8 @@ void UCustomizableObjectSystem::DiscardInstances()
 				{
 					if (const UModelResources* ModelResources = CustomizableObject->GetPrivate()->GetModelResources())
 					{
-						for (TObjectIterator<UCustomizableObjectInstanceUsage> It; It; ++It)
+						for (UCustomizableObjectInstanceUsage* InstanceUsage : GetPrivate()->GetCustomizableObjectInstanceUsages())
 						{
-							UCustomizableObjectInstanceUsage* InstanceUsage = *It;
 							if (!IsValid(InstanceUsage) || InstanceUsage->GetCustomizableObjectInstance() != COI)
 							{
 								continue;
@@ -3699,6 +3699,35 @@ bool UCustomizableObjectSystem::IsUpdating(const UCustomizableObjectInstance* In
 	return GetPrivate()->IsUpdating(*Instance);
 }
 
+void UCustomizableObjectSystemPrivate::RegisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage* Obj)
+{
+	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
+	System->GetPrivate()->CustomizableObjectInstanceUsages.Add(Obj);
+}
+
+void UCustomizableObjectSystemPrivate::UnregisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage* Obj)
+{
+	if (UCustomizableObjectSystem::IsCreated())
+	{
+		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
+		System->GetPrivate()->CustomizableObjectInstanceUsages.Remove(Obj);
+	}
+}
+
+void UCustomizableObjectSystemPrivate::RegisterCustomizableObjectInstance(UCustomizableObjectInstance* Obj)
+{
+	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
+	System->GetPrivate()->CustomizableObjectInstances.Add(Obj);
+}
+
+void UCustomizableObjectSystemPrivate::UnregisterCustomizableObjectInstance(UCustomizableObjectInstance* Obj)
+{
+	if (UCustomizableObjectSystem::IsCreated())
+	{
+		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
+		System->GetPrivate()->CustomizableObjectInstances.Remove(Obj);
+	}
+}
 
 bool UCustomizableObjectSystemPrivate::IsUsingBenchmarkingSettings()
 {
