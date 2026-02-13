@@ -30,7 +30,7 @@ namespace EpicGames.AspNet
 		public const string UnrealCompressedBuffer = "application/x-ue-comp";
 
 		/// <summary>
-		/// 
+		/// Media type for Jupiter inline payload
 		/// </summary>
 		public const string JupiterInlinedPayload = "application/x-jupiter-inline";
 
@@ -98,6 +98,12 @@ namespace EpicGames.AspNet
 			return await InputFormatterResult.SuccessAsync(CbSerializer.Deserialize(new CbField(data), context.ModelType)!);
 		}
 
+		/// <summary>
+		/// Formats a byte array as a hexadecimal dump with line breaks every 16 bytes
+		/// </summary>
+		/// <param name="data">The byte array to format</param>
+		/// <param name="maxLength">Maximum number of bytes to include in the dump</param>
+		/// <returns>Formatted hexadecimal string with whitespace and line breaks</returns>
 		static string FormatHexDump(byte[] data, int maxLength)
 		{
 			ReadOnlySpan<byte> span = data.AsSpan(0, Math.Min(data.Length, maxLength));

@@ -9,12 +9,12 @@ using Microsoft.AspNetCore.Mvc;
 namespace EpicGames.AspNet
 {
 	/// <summary>
-	/// 
+	/// Provides methods for registering ASP.NET-specific compact binary converters
 	/// </summary>
 	public static class CbConvertersAspNet
 	{
 		/// <summary>
-		/// 
+		/// Registers ASP.NET-specific converters for ProblemDetails and ValidationProblemDetails types
 		/// </summary>
 		public static void AddAspnetConverters()
 		{
@@ -59,6 +59,11 @@ namespace EpicGames.AspNet
 			writer.WriteField(name, ToCbObject(problemDetails).AsField());
 		}
 
+		/// <summary>
+		/// Converts a ProblemDetails instance to a CbObject representation
+		/// </summary>
+		/// <param name="problemDetails">The ProblemDetails to convert</param>
+		/// <returns>A CbObject containing the serialized problem details</returns>
 		private static CbObject ToCbObject(ProblemDetails problemDetails)
 		{
 			CbWriter objectWriter = new CbWriter();
@@ -91,6 +96,9 @@ namespace EpicGames.AspNet
 		}
 	}
 
+	/// <summary>
+	/// Converter for asp.net validation problem details type
+	/// </summary>
 	class CbValidationProblemDetailsConverter : CbConverter<ValidationProblemDetails>
 	{
 		/// <inheritdoc/>
@@ -139,6 +147,11 @@ namespace EpicGames.AspNet
 			writer.WriteField(name, ToCbObject(validationProblemDetails).AsField());
 		}
 
+		/// <summary>
+		/// Converts a ValidationProblemDetails instance to a CbObject representation
+		/// </summary>
+		/// <param name="validationProblemDetails">The ValidationProblemDetails to convert</param>
+		/// <returns>A CbObject containing the serialized validation problem details</returns>
 		private static CbObject ToCbObject(ValidationProblemDetails validationProblemDetails)
 		{
 			CbWriter objectWriter = new CbWriter();
