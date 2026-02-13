@@ -20,6 +20,11 @@ public:
 	UE_API virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override;
 	UE_API virtual void OnDragDelta(float InMouseDeltaX, float InMouseDeltaY) override;
 	UE_API virtual bool CanBeActivated() const override;
+	
+private:
+	UE::Editor::ViewportInteractions::FButtonBindings NormalBindings;
+	UE::Editor::ViewportInteractions::FButtonBindings CameraLockedBindings;
+	const UE::Editor::ViewportInteractions::FButtonBindings& GetBindings() const;
 };
 
 #undef UE_API

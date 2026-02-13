@@ -44,7 +44,15 @@ UViewportCameraTranslateInteraction::UViewportCameraTranslateInteraction()
 		}
 
 		bool bResult = true;
-
+		
+		if (FEditorViewportClient* ViewportClient = GetEditorViewportClient())
+		{
+			if (ViewportClient->IsCameraLocked())
+			{
+				return false;
+			}
+		}
+		
 		if (InputDeviceState.InputDevice == EInputDevices::Keyboard)
 		{
 			using namespace UE::Editor::ViewportInteractions;

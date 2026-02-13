@@ -29,7 +29,7 @@ bool UViewportViewAngleInteraction::CanBeActivated() const
 	{
 		if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
 		{
-			return EditorViewportClient->IsPerspective();
+			return EditorViewportClient->IsPerspective() && !EditorViewportClient->IsCameraLocked();
 		}
 	}
 	return false;

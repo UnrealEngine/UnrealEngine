@@ -12,10 +12,17 @@ UViewportDollyInteraction::UViewportDollyInteraction()
 	using namespace UE::Editor::ViewportInteractions;
 	InteractionName = PerspectiveDolly;
 	
-	ViewportClickDragBehavior->SetBindings({
-		EKeys::RightMouseButton,
+	NormalBindings = FButtonBindings({
+		FButtonBinding(EKeys::RightMouseButton).TriggersStart(),
 		FButtonBinding(EKeys::LeftAlt).RequiredToContinue(false)
 	});
+	
+	CameraLockedBindings = FButtonBindings({
+		FButtonBinding(EKeys::RightMouseButton).TriggersStart(),
+		FButtonBinding(EKeys::LeftAlt).Required(false)
+	});
+	
+	ViewportClickDragBehavior->SetBindings(UViewportClickDragBehavior::FGetBindingsDelegate::CreateUObject(this, &UViewportDollyInteraction::GetBindings));
 }
 
 bool UViewportDollyInteraction::CanBeActivated() const
@@ -63,3 +70,16 @@ void UViewportDollyInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDe
 		}
 	}
 }
+
+const UE::Editor::ViewportInteractions::FButtonBindings& UViewportDollyInteraction::GetBindings() const
+{
+	if (FEditorViewportClient* Client = GetEditorViewportClient())
+	{
+		if (Client->IsCameraLocked())
+		{
+			return CameraLockedBindings;
+		}
+	}
+	return NormalBindings;
+}
+

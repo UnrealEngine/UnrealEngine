@@ -14,10 +14,18 @@ UViewportOrbitInteraction::UViewportOrbitInteraction()
 	Groups = { UE::Editor::ViewportInteractions::CameraDrag };
 	
 	using namespace UE::Editor::ViewportInteractions;
-	ViewportClickDragBehavior->SetBindings({
+	
+	NormalBindings = FButtonBindings({
 		FButtonBinding(EKeys::LeftMouseButton).TriggersStart(),
-		FButtonBinding(EKeys::LeftAlt).RequiredToContinue(false)
+    	FButtonBinding(EKeys::LeftAlt).RequiredToContinue(false)
 	});
+	
+	CameraLockedBindings = FButtonBindings({
+		FButtonBinding(EKeys::LeftMouseButton).TriggersStart(),
+		FButtonBinding(EKeys::LeftAlt).Required(false)
+	});
+	
+	ViewportClickDragBehavior->SetBindings(UViewportClickDragBehavior::FGetBindingsDelegate::CreateUObject(this, &UViewportOrbitInteraction::GetBindings));
 }
 
 bool UViewportOrbitInteraction::CanBeActivated() const
@@ -71,3 +79,16 @@ void UViewportOrbitInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDe
 		EditorViewportClient->GetViewportNavigationHelper()->OrbitDelta += OrbitDelta;
 	}
 }
+
+const UE::Editor::ViewportInteractions::FButtonBindings& UViewportOrbitInteraction::GetBindings() const
+{
+	if (FEditorViewportClient* Client = GetEditorViewportClient())
+	{
+		if (Client->IsCameraLocked())
+		{
+			return CameraLockedBindings;
+		}
+	}
+	return NormalBindings;
+}
+
