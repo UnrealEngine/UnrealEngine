@@ -393,8 +393,6 @@ $ bClangTimeTrace : (Experimental) Appends the -ftime-trace argument to the comm
 
 $ bCompilerTrace : Outputs compile timing information so that it can be analyzed.
 
-$ bEnableExperimentalRemoteDebugging : Whether to enable the experimental remote debugging configuration.
-
 $ bSetResourceVersions : If enabled will set the ProductVersion embeded in windows executables and dlls to contain BUILT_FROM_CHANGELIST and BuildVersion Enabled by default for all precompiled and Shipping configurations. Regardless of this setting, the versions from Build.version will be available via the BuildSettings module Note: Embedding these versions will cause resource files to be recompiled whenever changelist is updated which will cause binaries to relink
 
 $ InlineFunctionExpansionLevel : Which level to use for Inline Function Expansion when TargetRules.bUseInlining is enabled
@@ -425,19 +423,16 @@ $ bDisableVolatileMetadata : Volatile Metadata is enabled by default and improve
 
 $ StructMemberAlignment : Controls how the members of a structure are packed into memory and specifies the same packing for all structures in a module. See https://learn.microsoft.com/en-us/cpp/build/reference/zp-struct-member-alignment
 
-$ bPerProjectRemoteDebugPaths : When disabled, the remote debug directory is expected to be the root of a staged build. When enabled, the project name and target will be appended to the remote debug directory, allowing multiple projects to be more easily debugged. ...this can be used alongside RunUAT BuildCookRun [...] -archive -archivedirectory=\\remotepc\Share\MyProject\
+$ bConfigureVSRemoteDebugger : This will configure the Visual Studio project settings for remote debugging based on the fields below. Refer to https://learn.microsoft.com/en-us/visualstudio/debugger/remote-debugging-cpp for details on setting up Visual Studio and the remote device for remote debugging. 
+    * The is also dependent on the new remote Windows dev tools. See https://aka.ms/GameRemoteDevtools and assumes the remote device has the game deployed already
 
-$ RemoteDebugMachineX64 : Remote machine name for Windows X64 remote debugging
+$ RemoteWinRoot : Default remote deployment path for Windows Remote Deployment. Must match wdendpoint
 
-$ RemoteDebugDirectoryX64 : Local shared folder path on the remote Windows X64 remote machine to deploy to.
+$ RemoteDebugMachineX64 : Default remote machine name for Windows X64 remote debugging. Must previously be paired
 
-$ RemoteDebugMachineArm64 : Remote machine name for Windows Arm64 remote debugging
+$ RemoteDebugMachineArm64 : Default remote machine name for Windows Arm64 and Arm64ec remote debugging. Must previously be paired
 
-$ RemoteDebugDirectoryArm64 : Local shared folder path on the remote Windows Arm64 remote machine to deploy to.
-
-$ RemoteDebugMachineArm64ec : Remote machine name for Windows Arm64ec remote debugging
-
-$ RemoteDebugDirectoryArm64ec : Local shared folder path on the remote Windows Arm64ec remote machine to deploy to.
+$ bRemoteDebuggerAuthentication : Whether remote debugging should use authentication or not
 
 ### ModuleConfiguration
 
