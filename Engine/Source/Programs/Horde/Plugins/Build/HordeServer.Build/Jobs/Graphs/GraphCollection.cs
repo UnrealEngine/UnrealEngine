@@ -33,10 +33,16 @@ namespace HordeServer.Jobs.Graphs
 			public NodeOutputRef[]? Inputs { get; set; }
 
 			[BsonIgnoreIfNull]
+			public NodeOutputRef[]? OptionalInputs { get; set; }
+
+			[BsonIgnoreIfNull]
 			public string[]? OutputNames { get; set; }
 
 			[BsonIgnoreIfNull]
 			public NodeRef[] InputDependencies { get; set; }
+
+			[BsonIgnoreIfNull]
+			public NodeRef[]? OptionalInputDependencies { get; set; }
 
 			[BsonIgnoreIfNull]
 			public NodeRef[] OrderDependencies { get; set; }
@@ -56,10 +62,12 @@ namespace HordeServer.Jobs.Graphs
 			[BsonDictionaryOptions(DictionaryRepresentation.ArrayOfDocuments)]
 			public NodeAnnotations? Annotations { get; set; }
 
-			IReadOnlyList<NodeOutputRef> INode.Inputs => Inputs ?? Array.Empty<NodeOutputRef>();
-			IReadOnlyList<string> INode.OutputNames => OutputNames ?? Array.Empty<string>();
+			IReadOnlyList<NodeOutputRef> INode.Inputs => Inputs ?? [];
+			IReadOnlyList<NodeOutputRef> INode.OptionalInputs => OptionalInputs ?? [];
+			IReadOnlyList<string> INode.OutputNames => OutputNames ?? [];
 			IReadOnlyDictionary<string, string>? INode.Credentials => Credentials;
 			IReadOnlyDictionary<string, string>? INode.Properties => Properties;
+			NodeRef[] INode.OptionalInputDependencies => OptionalInputDependencies ?? [];
 			IReadOnlyNodeAnnotations INode.Annotations => Annotations ?? NodeAnnotations.Empty;
 
 			[BsonConstructor]
@@ -70,12 +78,14 @@ namespace HordeServer.Jobs.Graphs
 				OrderDependencies = null!;
 			}
 
-			public Node(string name, NodeOutputRef[]? inputs, string[]? outputNames, NodeRef[] inputDependencies, NodeRef[] orderDependencies, Priority priority, bool allowRetry, bool runEarly, bool warnings, Dictionary<string, string>? credentials, Dictionary<string, string>? properties, IReadOnlyNodeAnnotations? annotations)
+			public Node(string name, NodeOutputRef[]? inputs, NodeOutputRef[]? optionalInputs, string[]? outputNames, NodeRef[] inputDependencies, NodeRef[]? optionalInputDependencies, NodeRef[] orderDependencies, Priority priority, bool allowRetry, bool runEarly, bool warnings, Dictionary<string, string>? credentials, Dictionary<string, string>? properties, IReadOnlyNodeAnnotations? annotations)
 			{
 				Name = name;
 				Inputs = (inputs != null && inputs.Length > 0) ? inputs : null;
+				OptionalInputs = (optionalInputs != null && optionalInputs.Length > 0) ? optionalInputs : null;
 				OutputNames = (outputNames != null && outputNames.Length > 0) ? outputNames : null;
 				InputDependencies = inputDependencies;
+				OptionalInputDependencies = (optionalInputDependencies != null && optionalInputDependencies.Length > 0) ? optionalInputDependencies : null;
 				OrderDependencies = orderDependencies;
 				Priority = priority;
 				AllowRetry = allowRetry;
@@ -286,10 +296,17 @@ namespace HordeServer.Jobs.Graphs
 								inputs = newNodeRequest.Inputs.Select(x => nodeOutputNameToRef[x]).ToArray();
 							}
 
-							NodeRef[] inputDependencies = (newNodeRequest.InputDependencies == null) ? Array.Empty<NodeRef>() : newNodeRequest.InputDependencies.Select(x => nodeNameToRef[x]).ToArray();
-							NodeRef[] orderDependencies = (newNodeRequest.OrderDependencies == null) ? Array.Empty<NodeRef>() : newNodeRequest.OrderDependencies.Select(x => nodeNameToRef[x]).ToArray();
-							orderDependencies = orderDependencies.Union(inputDependencies).ToArray();
-							nodes.Add(new Node(newNodeRequest.Name, inputs, newNodeRequest.Outputs?.ToArray(), inputDependencies, orderDependencies, priority, allowRetry, runEarly, warnings, newNodeRequest.Credentials, newNodeRequest.Properties, newNodeRequest.Annotations));
+							NodeOutputRef[]? optionalInputs = null;
+							if (newNodeRequest.OptionalInputs != null && newNodeRequest.OptionalInputs.Count > 0)
+							{
+								optionalInputs = newNodeRequest.OptionalInputs.Select(x => nodeOutputNameToRef[x]).ToArray();
+							}
+
+							NodeRef[] inputDependencies = (newNodeRequest.InputDependencies == null) ? [] : newNodeRequest.InputDependencies.Select(x => nodeNameToRef[x]).ToArray();
+							NodeRef[] optionalInputDependencies = (newNodeRequest.OptionalInputDependencies == null) ? [] : newNodeRequest.OptionalInputDependencies.Select(x => nodeNameToRef[x]).ToArray();
+							NodeRef[] orderDependencies = (newNodeRequest.OrderDependencies == null) ? [] : newNodeRequest.OrderDependencies.Select(x => nodeNameToRef[x]).ToArray();
+							orderDependencies = orderDependencies.Union(inputDependencies).Union(optionalInputDependencies).ToArray();
+							nodes.Add(new Node(newNodeRequest.Name, inputs, optionalInputs, newNodeRequest.Outputs?.ToArray(), inputDependencies, optionalInputDependencies, orderDependencies, priority, allowRetry, runEarly, warnings, newNodeRequest.Credentials, newNodeRequest.Properties, newNodeRequest.Annotations));
 
 							NodeRef nodeRef = new NodeRef(newGroups.Count, nodeIdx);
 							nodeNameToRef.Add(newNodeRequest.Name, nodeRef);
@@ -465,7 +482,7 @@ namespace HordeServer.Jobs.Graphs
 		/// <inheritdoc/>
 		public async Task<IGraph> AddAsync(ITemplate template, CancellationToken cancellationToken)
 		{
-			Node node = new Node(IJob.SetupNodeName, null, null, Array.Empty<NodeRef>(), Array.Empty<NodeRef>(), Priority.High, true, false, true, null, null, null);
+			Node node = new Node(IJob.SetupNodeName, null, null, null, [], [], [], Priority.High, true, false, true, null, null, null);
 			NodeGroup group = new NodeGroup(template.InitialAgentType ?? "Win64", new List<Node> { node });
 
 			GraphDocument graph = new GraphDocument(new List<NodeGroup> { group }, new List<Aggregate>(), new List<Label>(), new List<GraphArtifact>());

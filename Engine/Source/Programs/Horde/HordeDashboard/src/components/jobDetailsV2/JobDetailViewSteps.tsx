@@ -445,7 +445,7 @@ const StepsPanelInner: React.FC<{ jobDetails: JobDetailsV2, depStepId?: string }
          if (!rstep) {
             return;
          }
-         [rstep.inputDependencies, rstep.orderDependencies].flat().forEach(id => {
+         [rstep.inputDependencies, rstep.optionalInputDependencies, rstep.orderDependencies].flat().forEach(id => {
             const s = jobDetails.stepById(id);
             if (s && !stepFilter.find(s => s.id === id)) {
                stepFilter.push(s);

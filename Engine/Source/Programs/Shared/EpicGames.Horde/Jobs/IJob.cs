@@ -1456,6 +1456,7 @@ namespace EpicGames.Horde.Jobs
 			foreach (INode node in nodes)
 			{
 				dependencies.UnionWith(node.InputDependencies.Select(x => groups[x.GroupIdx].Nodes[x.NodeIdx]));
+				dependencies.UnionWith(node.OptionalInputDependencies.Select(x => groups[x.GroupIdx].Nodes[x.NodeIdx]));
 				dependencies.UnionWith(node.OrderDependencies.Select(x => groups[x.GroupIdx].Nodes[x.NodeIdx]));
 			}
 
@@ -1506,6 +1507,11 @@ namespace EpicGames.Horde.Jobs
 		public IReadOnlyList<JobStepOutputRef> Inputs { get; }
 
 		/// <summary>
+		/// References to optional inputs for this node
+		/// </summary>
+		public IReadOnlyList<JobStepOutputRef> OptionalInputs { get; }
+
+		/// <summary>
 		/// List of output names
 		/// </summary>
 		public IReadOnlyList<string> OutputNames { get; }
@@ -1514,6 +1520,11 @@ namespace EpicGames.Horde.Jobs
 		/// Indices of nodes which must have succeeded for this node to run
 		/// </summary>
 		public IReadOnlyList<JobStepId> InputDependencies { get; }
+
+		/// <summary>
+		/// Indices of nodes which could have succeeded for this node to run
+		/// </summary>
+		public IReadOnlyList<JobStepId> OptionalInputDependencies { get; }
 
 		/// <summary>
 		/// Indices of nodes which must have completed for this node to run

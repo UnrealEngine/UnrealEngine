@@ -898,6 +898,10 @@ namespace HordeServer.Jobs
 			{
 				response.Inputs = step.Inputs.ToList();
 			}
+			if (step.OptionalInputs.Count > 0)
+			{
+				response.OptionalInputs = step.OptionalInputs.ToList();
+			}
 			if (step.OutputNames.Count > 0)
 			{
 				response.OutputNames = step.OutputNames.ToList();
@@ -905,6 +909,10 @@ namespace HordeServer.Jobs
 			if (step.InputDependencies.Count > 0)
 			{
 				response.InputDependencies = step.InputDependencies.ToList();
+			}
+			if (step.OptionalInputDependencies.Count > 0)
+			{
+				response.OptionalInputDependencies = step.OptionalInputDependencies.ToList();
 			}
 			if (step.OrderDependencies.Count > 0)
 			{
@@ -1001,8 +1009,10 @@ namespace HordeServer.Jobs
 		{
 			GetNodeResponse response = new GetNodeResponse(node.Name);
 			response.Inputs.AddRange(node.Inputs.Select(x => groups[x.NodeRef.GroupIdx].Nodes[x.NodeRef.NodeIdx].OutputNames[x.OutputIdx]));
+			response.OptionalInputs.AddRange(node.OptionalInputs.Select(x => groups[x.NodeRef.GroupIdx].Nodes[x.NodeRef.NodeIdx].OutputNames[x.OutputIdx]));
 			response.Outputs.AddRange(node.OutputNames);
 			response.InputDependencies.AddRange(node.InputDependencies.Select(x => groups[x.GroupIdx].Nodes[x.NodeIdx].Name));
+			response.OptionalInputDependencies.AddRange(node.OptionalInputDependencies.Select(x => groups[x.GroupIdx].Nodes[x.NodeIdx].Name));
 			response.OrderDependencies.AddRange(node.OrderDependencies.Select(x => groups[x.GroupIdx].Nodes[x.NodeIdx].Name));
 			response.Priority = node.Priority;
 			response.AllowRetry = node.AllowRetry;

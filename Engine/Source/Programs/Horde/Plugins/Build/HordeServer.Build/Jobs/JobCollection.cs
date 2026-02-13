@@ -321,10 +321,16 @@ namespace HordeServer.Jobs
 			List<JobStepOutputRef>? _inputs;
 			IReadOnlyList<JobStepOutputRef> IJobStep.Inputs => _inputs ??= CreateInputDependencyList();
 
+			List<JobStepOutputRef>? _optionalInputs;
+			IReadOnlyList<JobStepOutputRef> IJobStep.OptionalInputs => _optionalInputs ??= CreateOptionalInputDependencyList();
+
 			IReadOnlyList<string> IJobStep.OutputNames => Node.OutputNames;
 
 			List<JobStepId>? _inputDependencies;
 			IReadOnlyList<JobStepId> IJobStep.InputDependencies => _inputDependencies ??= CreateInputDependenciesList();
+
+			List<JobStepId>? _optionalInputDependencies;
+			IReadOnlyList<JobStepId> IJobStep.OptionalInputDependencies => _optionalInputDependencies ??= CreateOptionalInputDependenciesList();
 
 			List<JobStepId>? _orderDependencies;
 			IReadOnlyList<JobStepId> IJobStep.OrderDependencies => _orderDependencies ??= CreateOrderDependenciesList();
@@ -383,6 +389,40 @@ namespace HordeServer.Jobs
 			{
 				List<JobStepId> dependencies = new List<JobStepId>();
 				foreach (NodeRef nodeRef in Node.InputDependencies)
+				{
+					if (Job.NodeRefToStepId.TryGetValue(nodeRef, out JobStepId jobStepId))
+					{
+						dependencies.Add(jobStepId);
+					}
+					else
+					{
+						MissingNodeRef(nodeRef);
+					}
+				}
+				return dependencies;
+			}
+
+			List<JobStepOutputRef> CreateOptionalInputDependencyList()
+			{
+				List<JobStepOutputRef> dependencies = [];
+				foreach (NodeOutputRef optionalInput in Node.OptionalInputs)
+				{
+					if (Job.NodeRefToStepId.TryGetValue(optionalInput.NodeRef, out JobStepId jobStepId))
+					{
+						dependencies.Add(new JobStepOutputRef(jobStepId, optionalInput.OutputIdx));
+					}
+					else
+					{
+						MissingNodeRef(optionalInput.NodeRef);
+					}
+				}
+				return dependencies;
+			}
+
+			List<JobStepId> CreateOptionalInputDependenciesList()
+			{
+				List<JobStepId> dependencies = [];
+				foreach (NodeRef nodeRef in Node.OptionalInputDependencies)
 				{
 					if (Job.NodeRefToStepId.TryGetValue(nodeRef, out JobStepId jobStepId))
 					{
@@ -1526,6 +1566,8 @@ namespace HordeServer.Jobs
 							// Add all the dependencies to be retried
 							NodeRef[] dependencies = graph.GetNode(nodeRef).InputDependencies;
 							retryNodes.UnionWith(dependencies);
+							NodeRef[] optionalDependencies = graph.GetNode(nodeRef).OptionalInputDependencies;
+							retryNodes.UnionWith(optionalDependencies);
 						}
 						else
 						{
@@ -1919,9 +1961,23 @@ namespace HordeServer.Jobs
 				return false;
 			}
 
+			IEnumerable<string> oldOptionalInputDependencies = oldNode.OptionalInputDependencies.Select(x => oldGraph.GetNode(x).Name);
+			IEnumerable<string> newOptionalInputDependencies = newNode.OptionalInputDependencies.Select(x => newGraph.GetNode(x).Name);
+			if (!CompareListsIgnoreOrder(oldOptionalInputDependencies, newOptionalInputDependencies))
+			{
+				return false;
+			}
+
 			IEnumerable<string> oldInputs = oldNode.Inputs.Select(x => oldGraph.GetNode(x.NodeRef).OutputNames[x.OutputIdx]);
 			IEnumerable<string> newInputs = newNode.Inputs.Select(x => newGraph.GetNode(x.NodeRef).OutputNames[x.OutputIdx]);
 			if (!CompareListsIgnoreOrder(oldInputs, newInputs))
+			{
+				return false;
+			}
+
+			IEnumerable<string> oldOptionalInputs = oldNode.OptionalInputs.Select(x => oldGraph.GetNode(x.NodeRef).OutputNames[x.OutputIdx]);
+			IEnumerable<string> newOptionalInputs = newNode.OptionalInputs.Select(x => newGraph.GetNode(x.NodeRef).OutputNames[x.OutputIdx]);
+			if (!CompareListsIgnoreOrder(oldOptionalInputs, newOptionalInputs))
 			{
 				return false;
 			}
@@ -2285,6 +2341,8 @@ namespace HordeServer.Jobs
 						{
 							failedNodes.Remove(node);
 						}
+
+						// Optional input dependencies are not checked here, failing optional dependencies do not cause the node to be skipped
 					}
 					else if (step.Outcome == JobStepOutcome.Failure)
 					{
@@ -2354,6 +2412,10 @@ namespace HordeServer.Jobs
 						{
 							newNodesToExecute.Add(graph.GetNode(dependency));
 						}
+						foreach (NodeRef dependency in node.OptionalInputDependencies)
+						{
+							newNodesToExecute.Add(graph.GetNode(dependency));
+						}
 					}
 				}
 			}
@@ -2405,6 +2467,13 @@ namespace HordeServer.Jobs
 					if (newNodesToExecute.Contains(node))
 					{
 						foreach (NodeRef dependency in node.InputDependencies)
+						{
+							if (dependency.GroupIdx == groupIdx)
+							{
+								newNodesToExecute.Add(group.Nodes[dependency.NodeIdx]);
+							}
+						}
+						foreach (NodeRef dependency in node.OptionalInputDependencies)
 						{
 							if (dependency.GroupIdx == groupIdx)
 							{
@@ -2642,7 +2711,13 @@ namespace HordeServer.Jobs
 						if (newState == JobStepState.Waiting)
 						{
 							List<JobStepDocument> steps = GetDependentSteps(graph, node, stepForNode);
-							if (steps.Any(x => x.AbortRequested || x.State == JobStepState.Skipped || x.Outcome == JobStepOutcome.Failure))
+							HashSet<JobStepDocument> requiredSteps = new(steps);
+							List<JobStepDocument> optionalSteps = GetOptionalInputDependentSteps(graph, node, stepForNode);
+							requiredSteps.ExceptWith(optionalSteps);
+							// An optional input step aborted by the driver (not user requested) still allows the step to move to ready.
+							// A skipped optional input step does not allow continuation; only allow continuation when the dependency ran to
+							// completion and failed, not when it was skipped entirely.
+							if (steps.Any(x => x.AbortRequested || x.State == JobStepState.Skipped) || requiredSteps.Any(x => x.Outcome == JobStepOutcome.Failure))
 							{
 								newState = JobStepState.Skipped;
 								newOutcome = JobStepOutcome.Failure;
@@ -2668,6 +2743,12 @@ namespace HordeServer.Jobs
 							}
 							else if (!steps.Any(x => !x.AbortRequested && JobStepExtensions.IsPendingState(x.State)))
 							{
+								if (optionalSteps.Any(x => x.Outcome == JobStepOutcome.Failure))
+								{
+									logger.LogInformation("Allowing job {JobId}, batch {BatchId}, step {StepId} to transition to ready state when optional dependencies failed ({Dependencies})", job.Id, batch.Id, step.Id, String.Join(", ", optionalSteps.Select(x => x.Id.ToString())));
+									JobAudit(job.Id, logger, jobAudit, "Allowing job {JobId}, batch {BatchId}, step {StepId} to transition to ready state when optional dependencies failed ({Dependencies})", job.Id, batch.Id, step.Id, String.Join(", ", optionalSteps.Select(x => x.Id.ToString())));
+								}
+
 								logger.LogInformation("Transitioning job {JobId}, batch {BatchId}, step {StepId} to ready state ({Dependencies})", job.Id, batch.Id, step.Id, String.Join(", ", steps.Select(x => x.Id.ToString())));
 								JobAudit(job.Id, logger, jobAudit, "Transitioning job {JobId}, batch {BatchId}, step {StepId} to ready state ({Dependencies})", job.Id, batch.Id, step.Id, String.Join(", ", steps.Select(x => x.Id.ToString())));
 								newState = JobStepState.Ready;
@@ -2747,6 +2828,19 @@ namespace HordeServer.Jobs
 			{
 				JobStepDocument? step;
 				if (stepForNode.TryGetValue(graph.GetNode(orderDependencyRef), out step))
+				{
+					steps.Add(step);
+				}
+			}
+			return steps;
+		}
+
+		static List<JobStepDocument> GetOptionalInputDependentSteps(IGraph graph, INode node, Dictionary<INode, JobStepDocument> stepForNode)
+		{
+			List<JobStepDocument> steps = [];
+			foreach (NodeRef optionalInputRef in node.OptionalInputDependencies)
+			{
+				if (stepForNode.TryGetValue(graph.GetNode(optionalInputRef), out JobStepDocument? step))
 				{
 					steps.Add(step);
 				}

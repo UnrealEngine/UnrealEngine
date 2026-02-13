@@ -39,6 +39,7 @@ namespace JobDriver.Execution
 	/// <param name="EnvVars">Environment variables for the step</param>
 	/// <param name="Warnings">Whether warnings are enabled</param>
 	/// <param name="Inputs">Input dependencies for the step</param>
+	/// <param name="OptionalInputs">Optional input dependencies for the step</param>
 	/// <param name="OutputNames">Names of outputs produced by the step</param>
 	/// <param name="PublishOutputs">Indices of outputs to publish</param>
 	/// <param name="Artifacts">Artifact definitions for the step</param>
@@ -52,6 +53,7 @@ namespace JobDriver.Execution
 		IReadOnlyDictionary<string, string> EnvVars,
 		bool? Warnings,
 		IReadOnlyList<string> Inputs,
+		IReadOnlyList<string> OptionalInputs,
 		IReadOnlyList<string> OutputNames,
 		IList<int> PublishOutputs,
 		IReadOnlyList<RpcCreateGraphArtifactRequest> Artifacts
@@ -61,7 +63,7 @@ namespace JobDriver.Execution
 		/// Constructor from an RPC response
 		/// </summary>
 		public JobStepInfo(RpcBeginStepResponse response)
-			: this(JobStepId.Parse(response.StepId), LogId.Parse(response.LogId), response.Name, response.Credentials, response.Properties, response.EnvVars, response.Warnings, response.Inputs, response.OutputNames, response.PublishOutputs, response.Artifacts)
+			: this(JobStepId.Parse(response.StepId), LogId.Parse(response.LogId), response.Name, response.Credentials, response.Properties, response.EnvVars, response.Warnings, response.Inputs, response.OptionalInputs, response.OutputNames, response.PublishOutputs, response.Artifacts)
 		{
 		}
 	}
@@ -134,8 +136,10 @@ namespace JobDriver.Execution
 			public bool? AllowRetry { get; set; }
 			public bool? Warnings { get; set; }
 			public List<string> Inputs { get; set; } = new List<string>();
+			public List<string> OptionalInputs { get; set; } = [];
 			public List<string> Outputs { get; set; } = new List<string>();
 			public List<string> InputDependencies { get; set; } = new List<string>();
+			public List<string> OptionalInputDependencies { get; set; } = [];
 			public List<string> OrderDependencies { get; set; } = new List<string>();
 			public Dictionary<string, string> Annotations { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 		}
@@ -1150,6 +1154,10 @@ namespace JobDriver.Execution
 					{
 						createNode.Inputs.Add(exportedNode.Inputs);
 					}
+					if (exportedNode.OptionalInputs != null)
+					{
+						createNode.OptionalInputs.Add(exportedNode.OptionalInputs);
+					}
 					if (exportedNode.Outputs != null)
 					{
 						createNode.Outputs.Add(exportedNode.Outputs);
@@ -1157,6 +1165,10 @@ namespace JobDriver.Execution
 					if (exportedNode.InputDependencies != null)
 					{
 						createNode.InputDependencies.Add(exportedNode.InputDependencies);
+					}
+					if (exportedNode.OptionalInputDependencies != null)
+					{
+						createNode.OptionalInputDependencies.Add(exportedNode.OptionalInputDependencies);
 					}
 					if (exportedNode.OrderDependencies != null)
 					{
@@ -1434,6 +1446,35 @@ namespace JobDriver.Execution
 				string tagName = input.Substring(slashIdx + 1);
 
 				TempStorageTagManifest fileList = await TempStorage.RetrieveTagAsync(HordeClient, JobId, step.StepId, nodeName, tagName, manifestDir, logger, cancellationToken);
+				tagNameToFileSet[tagName] = fileList.ToFileSet(unrealRootDir);
+				inputStorageBlocks.UnionWith(fileList.Blocks);
+			}
+
+			HashSet<string> optionalInputs = new(step.OptionalInputs);
+			foreach (string optionalInput in optionalInputs)
+			{
+				int slashIdx = optionalInput.IndexOf('/', StringComparison.Ordinal);
+				if (slashIdx == -1)
+				{
+					// Bad data (malformed format) is a programming error and should fail the step,
+					// unlike retrieval failures which are expected when the producing step has failed.
+					logger.LogError("Missing slash from node optional input: {OptionalInput}", optionalInput);
+					return false;
+				}
+
+				string nodeName = optionalInput.Substring(0, slashIdx);
+				string tagName = optionalInput.Substring(slashIdx + 1);
+
+				TempStorageTagManifest fileList;
+				try
+				{
+					fileList = await TempStorage.RetrieveTagAsync(HordeClient, JobId, step.StepId, nodeName, tagName, manifestDir, logger, cancellationToken);
+				}
+				catch (Exception ex) when (ex is not OperationCanceledException)
+				{
+					logger.LogWarning(ex, "Failed to read optional input {OptionalInput} from temp storage: {Message}. The producing step may have failed. Continuing without it", optionalInput, ex.Message);
+					continue;
+				}
 				tagNameToFileSet[tagName] = fileList.ToFileSet(unrealRootDir);
 				inputStorageBlocks.UnionWith(fileList.Blocks);
 			}
@@ -2272,7 +2313,10 @@ namespace JobDriver.Execution
 
 				await JobRpc.UpdateGraphAsync(updateGraph, null, null, cancellationToken);
 
-				HashSet<string> publishOutputNames = new HashSet<string>(updateGraph.Groups.SelectMany(x => x.Nodes).SelectMany(x => x.Inputs), StringComparer.OrdinalIgnoreCase);
+				IEnumerable<RpcCreateNodeRequest> allNodes = updateGraph.Groups.SelectMany(x => x.Nodes);
+				HashSet<string> publishOutputNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+				publishOutputNames.UnionWith(allNodes.SelectMany(x => x.Inputs));
+				publishOutputNames.UnionWith(allNodes.SelectMany(x => x.OptionalInputs));
 				foreach (string publishOutputName in publishOutputNames)
 				{
 					jobLogger.LogInformation("Required output: {OutputName}", publishOutputName);

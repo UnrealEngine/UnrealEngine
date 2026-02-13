@@ -961,6 +961,11 @@ namespace EpicGames.Horde.Jobs
 		public List<JobStepOutputRef>? Inputs { get; set; }
 
 		/// <summary>
+		/// References to optional inputs for this node
+		/// </summary>
+		public List<JobStepOutputRef>? OptionalInputs { get; set; }
+
+		/// <summary>
 		/// List of output names
 		/// </summary>
 		public List<string>? OutputNames { get; set; }
@@ -969,6 +974,11 @@ namespace EpicGames.Horde.Jobs
 		/// Indices of nodes which must have succeeded for this node to run
 		/// </summary>
 		public List<JobStepId>? InputDependencies { get; set; }
+
+		/// <summary>
+		/// Indices of nodes which may have succeeded for this node to run
+		/// </summary>
+		public List<JobStepId>? OptionalInputDependencies { get; set; }
 
 		/// <summary>
 		/// Indices of nodes which must have completed for this node to run

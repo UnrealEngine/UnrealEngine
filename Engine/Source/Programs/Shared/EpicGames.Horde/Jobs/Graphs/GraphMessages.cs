@@ -22,6 +22,11 @@ namespace EpicGames.Horde.Jobs.Graphs
 		public List<string> Inputs { get; set; } = [];
 
 		/// <summary>
+		/// Optional inputs for this node
+		/// </summary>
+		public List<string> OptionalInputs { get; set; } = [];
+
+		/// <summary>
 		/// Output from this node
 		/// </summary>
 		public List<string> Outputs { get; set; } = [];
@@ -30,6 +35,11 @@ namespace EpicGames.Horde.Jobs.Graphs
 		/// Indices of nodes which must have succeeded for this node to run
 		/// </summary>
 		public List<string> InputDependencies { get; set; } = [];
+
+		/// <summary>
+		/// Indices of nodes which may have succeeded for this node to run
+		/// </summary>
+		public List<string> OptionalInputDependencies { get; set; } = [];
 
 		/// <summary>
 		/// Indices of nodes which must have completed for this node to run

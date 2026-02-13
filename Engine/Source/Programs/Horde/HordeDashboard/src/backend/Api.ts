@@ -1478,6 +1478,9 @@ export type GetStepResponse = {
 	/// Indices of nodes which must have succeeded for this node to run
 	inputDependencies?: JobStepId[];
 
+	/// Indices of nodes which may have succeeded for this node to run
+	optionalInputDependencies?: JobStepId[];
+
 	/// Indices of nodes which must have completed for this node to run
 	orderDependencies?: JobStepId[];
 

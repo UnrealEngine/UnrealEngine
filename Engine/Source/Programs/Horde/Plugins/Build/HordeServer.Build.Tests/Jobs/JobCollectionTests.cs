@@ -88,7 +88,22 @@ namespace HordeServer.Tests.Jobs
 
 		static NewNode AddNode(NewGroup group, string name, string[]? inputDependencies, Action<NewNode>? action = null)
 		{
-			NewNode node = new NewNode(name, inputDependencies: inputDependencies?.ToList(), orderDependencies: inputDependencies?.ToList());
+			return AddNode(group, name, inputDependencies, null, action);
+		}
+
+		static NewNode AddNode(NewGroup group, string name, string[]? inputDependencies, string[]? optionalInputDependencies, Action<NewNode>? action = null)
+		{
+			HashSet<string>? orderDependencies = [];
+			if (inputDependencies != null)
+			{
+				orderDependencies.UnionWith(inputDependencies);
+			}
+			if (optionalInputDependencies != null)
+			{
+				orderDependencies.UnionWith(optionalInputDependencies);
+			}
+
+			NewNode node = new(name, inputDependencies: inputDependencies?.ToList(), optionalInputDependencies: optionalInputDependencies?.ToList(), orderDependencies: orderDependencies?.ToList());
 			action?.Invoke(node);
 			group.Nodes.Add(node);
 			return node;
@@ -167,6 +182,553 @@ namespace HordeServer.Tests.Jobs
 			job = await RunStepAsync(job, 3, 0, JobStepOutcome.Failure); // Cook Client
 			Assert.AreEqual(JobStepState.Skipped, job.Batches[3].Steps[1].State); // Publish Client
 			Assert.AreEqual(JobStepState.Skipped, job.Batches[3].Steps[2].State); // Post-Publish Client
+		}
+
+		[TestMethod]
+		public async Task TestStatesSkippedWhenFailureOfRequiredAsync()
+		{
+			Mock<ITemplate> templateMock = new(MockBehavior.Strict);
+			templateMock.SetupGet(x => x.InitialAgentType).Returns((string?)null);
+
+			IGraph baseGraph = await GraphCollection.AddAsync(templateMock.Object);
+
+			CreateJobOptions options = new();
+			options.Arguments.Add("-Target=Node C");
+			options.Arguments.Add("-Target=Node D");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), baseGraph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			job = await RunBatchAsync(job, 0);
+			job = await RunStepAsync(job, 0, 0, JobStepOutcome.Success); // Setup Build
+
+			List<NewGroup> newGroups = [];
+
+			NewGroup groupA = AddGroup(newGroups);
+			AddNode(groupA, "Node A", null);
+
+			NewGroup groupB = AddGroup(newGroups);
+			AddNode(groupB, "Node B", null, ["Node A"]);
+
+			NewGroup groupC = AddGroup(newGroups);
+			AddNode(groupC, "Node C", ["Node B"]);
+
+			NewGroup groupD = AddGroup(newGroups);
+			AddNode(groupD, "Node D", ["Node B"]);
+
+			IGraph graph = await GraphCollection.AppendAsync(baseGraph, newGroups, null, null);
+			job = Deref(await job.TryUpdateGraphAsync(graph));
+
+			job = await RunBatchAsync(job, 1);
+			job = await RunStepAsync(job, 1, 0, JobStepOutcome.Success); // A
+
+			job = await RunBatchAsync(job, 2);
+			job = await RunStepAsync(job, 2, 0, JobStepOutcome.Failure); // B
+
+			Assert.AreEqual(JobStepState.Completed, job.Batches[1].Steps[0].State);
+			Assert.AreEqual(JobStepState.Completed, job.Batches[2].Steps[0].State);
+			Assert.AreEqual(JobStepState.Skipped, job.Batches[3].Steps[0].State);
+			Assert.AreEqual(JobStepState.Skipped, job.Batches[4].Steps[0].State);
+		}
+
+		[TestMethod]
+		public async Task TestStatesCompleteWhenNoFailureAsync()
+		{
+			Mock<ITemplate> templateMock = new(MockBehavior.Strict);
+			templateMock.SetupGet(x => x.InitialAgentType).Returns((string?)null);
+
+			IGraph baseGraph = await GraphCollection.AddAsync(templateMock.Object);
+
+			CreateJobOptions options = new();
+			options.Arguments.Add("-Target=Node C");
+			options.Arguments.Add("-Target=Node D");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), baseGraph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			job = await RunBatchAsync(job, 0);
+			job = await RunStepAsync(job, 0, 0, JobStepOutcome.Success); // Setup Build
+
+			List<NewGroup> newGroups = [];
+
+			NewGroup groupA = AddGroup(newGroups);
+			AddNode(groupA, "Node A", null);
+
+			NewGroup groupB = AddGroup(newGroups);
+			AddNode(groupB, "Node B", null, ["Node A"]);
+
+			NewGroup groupC = AddGroup(newGroups);
+			AddNode(groupC, "Node C", ["Node B"]);
+
+			NewGroup groupD = AddGroup(newGroups);
+			AddNode(groupD, "Node D", ["Node B"]);
+
+			IGraph graph = await GraphCollection.AppendAsync(baseGraph, newGroups, null, null);
+			job = Deref(await job.TryUpdateGraphAsync(graph));
+
+			job = await RunBatchAsync(job, 1);
+			job = await RunStepAsync(job, 1, 0, JobStepOutcome.Success); // A
+
+			job = await RunBatchAsync(job, 2);
+			job = await RunStepAsync(job, 2, 0, JobStepOutcome.Success); // B
+
+			job = await RunBatchAsync(job, 3);
+			job = await RunStepAsync(job, 3, 0, JobStepOutcome.Success); // C
+
+			job = await RunBatchAsync(job, 4);
+			job = await RunStepAsync(job, 4, 0, JobStepOutcome.Success); // D
+
+			Assert.AreEqual(JobStepState.Completed, job.Batches[1].Steps[0].State);
+			Assert.AreEqual(JobStepState.Completed, job.Batches[2].Steps[0].State);
+			Assert.AreEqual(JobStepState.Completed, job.Batches[3].Steps[0].State);
+			Assert.AreEqual(JobStepState.Completed, job.Batches[4].Steps[0].State);
+		}
+
+		[TestMethod]
+		public async Task TestStatesCompleteWhenFailureOfOptionalAsync()
+		{
+			Mock<ITemplate> templateMock = new(MockBehavior.Strict);
+			templateMock.SetupGet(x => x.InitialAgentType).Returns((string?)null);
+
+			IGraph baseGraph = await GraphCollection.AddAsync(templateMock.Object);
+
+			CreateJobOptions options = new();
+			options.Arguments.Add("-Target=Node C");
+			options.Arguments.Add("-Target=Node D");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), baseGraph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			job = await RunBatchAsync(job, 0);
+			job = await RunStepAsync(job, 0, 0, JobStepOutcome.Success); // Setup Build
+
+			List<NewGroup> newGroups = [];
+
+			NewGroup groupA = AddGroup(newGroups);
+			AddNode(groupA, "Node A", null);
+
+			NewGroup groupB = AddGroup(newGroups);
+			AddNode(groupB, "Node B", null, ["Node A"]);
+
+			NewGroup groupC = AddGroup(newGroups);
+			AddNode(groupC, "Node C", ["Node B"]);
+
+			NewGroup groupD = AddGroup(newGroups);
+			AddNode(groupD, "Node D", ["Node B"]);
+
+			IGraph graph = await GraphCollection.AppendAsync(baseGraph, newGroups, null, null);
+			job = Deref(await job.TryUpdateGraphAsync(graph));
+
+			job = await RunBatchAsync(job, 1);
+			job = await RunStepAsync(job, 1, 0, JobStepOutcome.Failure); // A
+
+			job = await RunBatchAsync(job, 2);
+			job = await RunStepAsync(job, 2, 0, JobStepOutcome.Success); // B
+
+			job = await RunBatchAsync(job, 3);
+			job = await RunStepAsync(job, 3, 0, JobStepOutcome.Success); // C
+
+			job = await RunBatchAsync(job, 4);
+			job = await RunStepAsync(job, 4, 0, JobStepOutcome.Success); // D
+
+			Assert.AreEqual(JobStepState.Completed, job.Batches[1].Steps[0].State);
+			Assert.AreEqual(JobStepState.Completed, job.Batches[2].Steps[0].State);
+			Assert.AreEqual(JobStepState.Completed, job.Batches[3].Steps[0].State);
+			Assert.AreEqual(JobStepState.Completed, job.Batches[4].Steps[0].State);
+		}
+
+		[TestMethod]
+		public async Task TestStatesCompleteWithMixOfRequiredAndOptionalAsync()
+		{
+			Mock<ITemplate> templateMock = new(MockBehavior.Strict);
+			templateMock.SetupGet(x => x.InitialAgentType).Returns((string?)null);
+
+			IGraph baseGraph = await GraphCollection.AddAsync(templateMock.Object);
+
+			CreateJobOptions options = new();
+			options.Arguments.Add("-Target=Node C");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), baseGraph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			job = await RunBatchAsync(job, 0);
+			job = await RunStepAsync(job, 0, 0, JobStepOutcome.Success); // Setup Build
+
+			List<NewGroup> newGroups = [];
+
+			NewGroup groupA = AddGroup(newGroups);
+			AddNode(groupA, "Node A", null);
+
+			NewGroup groupB = AddGroup(newGroups);
+			AddNode(groupB, "Node B", null);
+
+			NewGroup groupC = AddGroup(newGroups);
+			AddNode(groupC, "Node C", ["Node A"], ["Node B"]);
+
+			IGraph graph = await GraphCollection.AppendAsync(baseGraph, newGroups, null, null);
+			job = Deref(await job.TryUpdateGraphAsync(graph));
+
+			job = await RunBatchAsync(job, 1);
+			job = await RunStepAsync(job, 1, 0, JobStepOutcome.Success); // A
+
+			job = await RunBatchAsync(job, 2);
+			job = await RunStepAsync(job, 2, 0, JobStepOutcome.Failure); // B
+
+			Assert.AreEqual(JobStepState.Ready, job.Batches[3].Steps[0].State);
+
+			job = await RunBatchAsync(job, 3);
+			job = await RunStepAsync(job, 3, 0, JobStepOutcome.Success); // C
+
+			Assert.AreEqual(JobStepState.Completed, job.Batches[3].Steps[0].State);
+		}
+
+		[TestMethod]
+		public async Task TestStatesSkippedWithMixOfRequiredAndOptionalAsync()
+		{
+			Mock<ITemplate> templateMock = new(MockBehavior.Strict);
+			templateMock.SetupGet(x => x.InitialAgentType).Returns((string?)null);
+
+			IGraph baseGraph = await GraphCollection.AddAsync(templateMock.Object);
+
+			CreateJobOptions options = new();
+			options.Arguments.Add("-Target=Node C");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), baseGraph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			job = await RunBatchAsync(job, 0);
+			job = await RunStepAsync(job, 0, 0, JobStepOutcome.Success); // Setup Build
+
+			List<NewGroup> newGroups = [];
+
+			NewGroup groupA = AddGroup(newGroups);
+			AddNode(groupA, "Node A", null);
+
+			NewGroup groupB = AddGroup(newGroups);
+			AddNode(groupB, "Node B", null);
+
+			NewGroup groupC = AddGroup(newGroups);
+			AddNode(groupC, "Node C", ["Node A"], ["Node B"]);
+
+			IGraph graph = await GraphCollection.AppendAsync(baseGraph, newGroups, null, null);
+			job = Deref(await job.TryUpdateGraphAsync(graph));
+
+			job = await RunBatchAsync(job, 1);
+			job = await RunStepAsync(job, 1, 0, JobStepOutcome.Failure); // A
+
+			job = await RunBatchAsync(job, 2);
+			job = await RunStepAsync(job, 2, 0, JobStepOutcome.Success); // B
+
+			Assert.AreEqual(JobStepState.Skipped, job.Batches[3].Steps[0].State);
+		}
+
+		[TestMethod]
+		public async Task TestStatesReadyWhenAgentAbortedOptionalAsync()
+		{
+			Mock<ITemplate> templateMock = new(MockBehavior.Strict);
+			templateMock.SetupGet(x => x.InitialAgentType).Returns((string?)null);
+
+			IGraph baseGraph = await GraphCollection.AddAsync(templateMock.Object);
+
+			CreateJobOptions options = new();
+			options.Arguments.Add("-Target=Node B");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), baseGraph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			job = await RunBatchAsync(job, 0);
+			job = await RunStepAsync(job, 0, 0, JobStepOutcome.Success); // Setup Build
+
+			List<NewGroup> newGroups = [];
+
+			NewGroup groupA = AddGroup(newGroups);
+			AddNode(groupA, "Node A", null);
+
+			NewGroup groupB = AddGroup(newGroups);
+			AddNode(groupB, "Node B", null, ["Node A"]);
+
+			IGraph graph = await GraphCollection.AppendAsync(baseGraph, newGroups, null, null);
+			job = Deref(await job.TryUpdateGraphAsync(graph));
+
+			// Node A is started and cancelled by agent
+			job = await RunBatchAsync(job, 1);
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[1].Id, job.Batches[1].Steps[0].Id, JobStepState.Running, JobStepOutcome.Success));
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[1].Id, job.Batches[1].Steps[0].Id, JobStepState.Aborted, JobStepOutcome.Failure));
+
+			Assert.AreEqual(JobStepState.Aborted, job.Batches[1].Steps[0].State);
+			Assert.IsFalse(job.Batches[1].Steps[0].AbortRequested);
+
+			// Node B should still be ready since A is optional and not aborted by user
+			Assert.AreEqual(JobStepState.Ready, job.Batches[2].Steps[0].State);
+		}
+
+		[TestMethod]
+		public async Task TestStatesSkippedWhenUserAbortedOptionalAsync()
+		{
+			Mock<ITemplate> templateMock = new(MockBehavior.Strict);
+			templateMock.SetupGet(x => x.InitialAgentType).Returns((string?)null);
+
+			IGraph baseGraph = await GraphCollection.AddAsync(templateMock.Object);
+
+			CreateJobOptions options = new();
+			options.Arguments.Add("-Target=Node B");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), baseGraph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			job = await RunBatchAsync(job, 0);
+			job = await RunStepAsync(job, 0, 0, JobStepOutcome.Success); // Setup Build
+
+			List<NewGroup> newGroups = [];
+
+			NewGroup groupA = AddGroup(newGroups);
+			AddNode(groupA, "Node A", null);
+
+			NewGroup groupB = AddGroup(newGroups);
+			AddNode(groupB, "Node B", null, ["Node A"]);
+
+			IGraph graph = await GraphCollection.AppendAsync(baseGraph, newGroups, null, null);
+			job = Deref(await job.TryUpdateGraphAsync(graph));
+
+			// Node A is started and cancelled by user request
+			job = await RunBatchAsync(job, 1);
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[1].Id, job.Batches[1].Steps[0].Id, JobStepState.Running, JobStepOutcome.Success));
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[1].Id, job.Batches[1].Steps[0].Id, newAbortRequested: true));
+
+			Assert.AreEqual(JobStepState.Running, job.Batches[1].Steps[0].State);
+			Assert.IsTrue(job.Batches[1].Steps[0].AbortRequested);
+
+			// Node B should be skipped since user explicitly aborted A even though A is optional
+			Assert.AreEqual(JobStepState.Skipped, job.Batches[2].Steps[0].State);
+		}
+
+		[TestMethod]
+		public async Task TestStatesCompleteWhenFailureOfChainedOptionalAsync()
+		{
+			Mock<ITemplate> templateMock = new(MockBehavior.Strict);
+			templateMock.SetupGet(x => x.InitialAgentType).Returns((string?)null);
+
+			IGraph baseGraph = await GraphCollection.AddAsync(templateMock.Object);
+
+			CreateJobOptions options = new();
+			options.Arguments.Add("-Target=Node C");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), baseGraph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			job = await RunBatchAsync(job, 0);
+			job = await RunStepAsync(job, 0, 0, JobStepOutcome.Success); // Setup Build
+
+			List<NewGroup> newGroups = [];
+
+			NewGroup groupA = AddGroup(newGroups);
+			AddNode(groupA, "Node A", null);
+
+			NewGroup groupB = AddGroup(newGroups);
+			AddNode(groupB, "Node B", null, ["Node A"]);
+
+			NewGroup groupC = AddGroup(newGroups);
+			AddNode(groupC, "Node C", null, ["Node B"]);
+
+			IGraph graph = await GraphCollection.AppendAsync(baseGraph, newGroups, null, null);
+			job = Deref(await job.TryUpdateGraphAsync(graph));
+
+			job = await RunBatchAsync(job, 1);
+			job = await RunStepAsync(job, 1, 0, JobStepOutcome.Failure); // A
+
+			Assert.AreEqual(JobStepState.Ready, job.Batches[2].Steps[0].State);
+
+			job = await RunBatchAsync(job, 2);
+			job = await RunStepAsync(job, 2, 0, JobStepOutcome.Failure); // B
+
+			Assert.AreEqual(JobStepState.Ready, job.Batches[3].Steps[0].State);
+
+			job = await RunBatchAsync(job, 3);
+			job = await RunStepAsync(job, 3, 0, JobStepOutcome.Success); // C
+
+			Assert.AreEqual(JobStepState.Completed, job.Batches[3].Steps[0].State);
+		}
+
+		[TestMethod]
+		public async Task TestRetryWithOptionalDependencyAsync()
+		{
+			Mock<ITemplate> templateMock = new(MockBehavior.Strict);
+			templateMock.SetupGet(x => x.InitialAgentType).Returns((string?)null);
+
+			IGraph baseGraph = await GraphCollection.AddAsync(templateMock.Object);
+
+			CreateJobOptions options = new();
+			options.Arguments.Add("-Target=Node B");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), baseGraph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			job = await RunBatchAsync(job, 0);
+			job = await RunStepAsync(job, 0, 0, JobStepOutcome.Success); // Setup Build
+
+			List<NewGroup> newGroups = [];
+
+			NewGroup groupA = AddGroup(newGroups);
+			AddNode(groupA, "Node A", null);
+
+			NewGroup groupB = AddGroup(newGroups);
+			AddNode(groupB, "Node B", null, ["Node A"]);
+
+			IGraph graph = await GraphCollection.AppendAsync(baseGraph, newGroups, null, null);
+			job = Deref(await job.TryUpdateGraphAsync(graph));
+
+			job = await RunBatchAsync(job, 1);
+			job = await RunStepAsync(job, 1, 0, JobStepOutcome.Success); // A
+
+			job = await RunBatchAsync(job, 2);
+			job = await RunStepAsync(job, 2, 0, JobStepOutcome.Failure); // B
+
+			Assert.AreEqual(JobStepState.Completed, job.Batches[2].Steps[0].State);
+			Assert.AreEqual(JobStepOutcome.Failure, job.Batches[2].Steps[0].Outcome);
+
+			Assert.AreEqual(job.Batches.Count, 3);
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[2].Id, job.Batches[2].Steps[0].Id, newRetryByUserId: UserId.Anonymous));
+			Assert.AreEqual(job.Batches.Count, 4);
+		}
+
+		[TestMethod]
+		public async Task TestRetrySkippedNodeWithAbortedOptionalDependencyAsync()
+		{
+			Mock<ITemplate> templateMock = new(MockBehavior.Strict);
+			templateMock.SetupGet(x => x.InitialAgentType).Returns((string?)null);
+
+			List<NewGroup> newGroups = [];
+
+			NewGroup groupA = AddGroup(newGroups);
+			AddNode(groupA, "Node A", null);
+
+			// Node B has ONLY optional dependency on Node A
+			NewGroup groupB = AddGroup(newGroups);
+			AddNode(groupB, "Node B", null, ["Node A"]);
+
+			IGraph graph = await GraphCollection.AppendAsync(null, newGroups, null, null);
+
+			CreateJobOptions options = new();
+			options.Arguments.Add("-Target=Node B");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), graph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			job = await RunBatchAsync(job, 0);
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[0].Id, JobStepState.Running, JobStepOutcome.Success));
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[0].Id, newAbortRequested: true));
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[0].Id, JobStepState.Aborted, JobStepOutcome.Failure));
+
+			Assert.AreEqual(JobStepState.Aborted, job.Batches[0].Steps[0].State); // A
+			Assert.AreEqual(JobStepState.Skipped, job.Batches[1].Steps[0].State); // B
+
+			// Retry Node B
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[1].Id, job.Batches[1].Steps[0].Id, newRetryByUserId: UserId.Anonymous));
+
+			// Nodes A and B to be retried
+			Assert.AreEqual(job.Batches.Count, 3);
+
+			Assert.AreEqual(JobStepState.Ready, job.Batches[1].Steps[0].State); // A
+			Assert.AreEqual(0, job.Batches[1].GroupIdx);
+			Assert.AreEqual(1, job.Batches[1].Steps.Count);
+			Assert.AreEqual(0, job.Batches[1].Steps[0].NodeIdx);
+
+			Assert.AreEqual(JobStepState.Waiting, job.Batches[2].Steps[0].State); // B
+			Assert.AreEqual(1, job.Batches[2].GroupIdx);
+			Assert.AreEqual(1, job.Batches[2].Steps.Count);
+			Assert.AreEqual(0, job.Batches[2].Steps[0].NodeIdx);
+		}
+
+		[TestMethod]
+		public async Task TestRetrySkippedNodeWithSkippedOptionalDependencyAsync()
+		{
+			Mock<ITemplate> templateMock = new(MockBehavior.Strict);
+			templateMock.SetupGet(x => x.InitialAgentType).Returns((string?)null);
+
+			List<NewGroup> newGroups = [];
+
+			NewGroup groupA = AddGroup(newGroups);
+			AddNode(groupA, "Node A", null);
+
+			NewGroup groupB = AddGroup(newGroups);
+			AddNode(groupB, "Node B", ["Node A"]);
+
+			NewGroup groupC = AddGroup(newGroups);
+			AddNode(groupC, "Node C", null, ["Node B"]);
+
+			IGraph graph = await GraphCollection.AppendAsync(null, newGroups, null, null);
+
+			CreateJobOptions options = new();
+			options.Arguments.Add("-Target=Node C");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), graph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			job = await RunBatchAsync(job, 0);
+			job = await RunStepAsync(job, 0, 0, JobStepOutcome.Failure); // A
+
+			Assert.AreEqual(job.Batches.Count, 3);
+			Assert.AreEqual(JobStepState.Completed, job.Batches[0].Steps[0].State); // A
+			Assert.AreEqual(JobStepState.Skipped, job.Batches[1].Steps[0].State); // B
+			Assert.AreEqual(JobStepState.Skipped, job.Batches[2].Steps[0].State); // C
+
+			// Retry Node C
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[2].Id, job.Batches[2].Steps[0].Id, newRetryByUserId: UserId.Anonymous));
+
+			Assert.AreEqual(job.Batches.Count, 4);
+
+			// Nodes A, B and C to be retried
+			Assert.AreEqual(JobStepState.Ready, job.Batches[1].Steps[0].State); // A
+			Assert.AreEqual(0, job.Batches[1].GroupIdx);
+			Assert.AreEqual(1, job.Batches[1].Steps.Count);
+			Assert.AreEqual(0, job.Batches[1].Steps[0].NodeIdx);
+
+			Assert.AreEqual(JobStepState.Waiting, job.Batches[2].Steps[0].State); // B
+			Assert.AreEqual(1, job.Batches[2].GroupIdx);
+			Assert.AreEqual(1, job.Batches[2].Steps.Count);
+			Assert.AreEqual(0, job.Batches[2].Steps[0].NodeIdx);
+
+			Assert.AreEqual(JobStepState.Waiting, job.Batches[3].Steps[0].State); // C
+			Assert.AreEqual(2, job.Batches[3].GroupIdx);
+			Assert.AreEqual(1, job.Batches[3].Steps.Count);
+			Assert.AreEqual(0, job.Batches[3].Steps[0].NodeIdx);
+		}
+
+		[TestMethod]
+		public async Task TestRetryCompletedNodeDoesNotRetryOptionalDependencyAsync()
+		{
+			Mock<ITemplate> templateMock = new(MockBehavior.Strict);
+			templateMock.SetupGet(x => x.InitialAgentType).Returns((string?)null);
+
+			List<NewGroup> newGroups = [];
+
+			NewGroup groupA = AddGroup(newGroups);
+			AddNode(groupA, "Node A", null);
+
+			// Node B has ONLY optional dependency on Node A
+			NewGroup groupB = AddGroup(newGroups);
+			AddNode(groupB, "Node B", null, ["Node A"]);
+
+			IGraph graph = await GraphCollection.AppendAsync(null, newGroups, null, null);
+
+			CreateJobOptions options = new();
+			options.Arguments.Add("-Target=Node B");
+
+			IJob job = await JobCollection.AddAsync(JobIdUtils.GenerateNewId(), new StreamId("ue4-main"), new TemplateId("test-build"), ContentHash.SHA1("hello"), graph, "Test job", CommitIdWithOrder.FromPerforceChange(123), CommitIdWithOrder.FromPerforceChange(123), options);
+
+			// Node A
+			job = await RunBatchAsync(job, 0);
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[0].Id, JobStepState.Running, JobStepOutcome.Success));
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[0].Id, job.Batches[0].Steps[0].Id, JobStepState.Completed, JobStepOutcome.Failure));
+
+			Assert.AreEqual(JobStepState.Completed, job.Batches[0].Steps[0].State);
+			Assert.AreEqual(JobStepOutcome.Failure, job.Batches[0].Steps[0].Outcome);
+			Assert.IsFalse(job.Batches[0].Steps[0].AbortRequested);
+			Assert.AreEqual(JobStepState.Ready, job.Batches[1].Steps[0].State);
+
+			// Node B
+			job = await RunBatchAsync(job, 1);
+			job = await RunStepAsync(job, 1, 0, JobStepOutcome.Failure);
+
+			Assert.AreEqual(JobStepState.Completed, job.Batches[1].Steps[0].State);
+			Assert.AreEqual(JobStepOutcome.Failure, job.Batches[1].Steps[0].Outcome);
+
+			// Retry Node B
+			job = Deref(await job.TryUpdateStepAsync(job.Batches[1].Id, job.Batches[1].Steps[0].Id, newRetryByUserId: UserId.Anonymous));
+			Assert.AreEqual(job.Batches.Count, 3);
+			Assert.AreEqual(JobStepState.Ready, job.Batches[2].Steps[0].State);
+			Assert.AreEqual(1, job.Batches[2].GroupIdx);
+			Assert.AreEqual(1, job.Batches[2].Steps.Count);
+			Assert.AreEqual(0, job.Batches[2].Steps[0].NodeIdx);
 		}
 
 		[TestMethod]

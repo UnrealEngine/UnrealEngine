@@ -387,6 +387,12 @@ namespace HordeServer.Jobs
 					response.Inputs.Add($"{inputNode.Name}/{inputNode.OutputNames[input.OutputIdx]}");
 				}
 
+				foreach (NodeOutputRef optionalInput in node.OptionalInputs)
+				{
+					INode optionalInputNode = graph.GetNode(optionalInput.NodeRef);
+					response.OptionalInputs.Add($"{optionalInputNode.Name}/{optionalInputNode.OutputNames[optionalInput.OutputIdx]}");
+				}
+
 				response.OutputNames.Add(node.OutputNames);
 
 				foreach (INodeGroup otherGroup in graph.Groups)
@@ -395,6 +401,13 @@ namespace HordeServer.Jobs
 					{
 						//						AnomalyDetectorConfiguration INPUTDEPENDENCIES
 						foreach (NodeOutputRef outputRef in otherGroup.Nodes.SelectMany(x => x.Inputs))
+						{
+							if (outputRef.NodeRef.GroupIdx == batch.GroupIdx && outputRef.NodeRef.NodeIdx == step.NodeIdx && !response.PublishOutputs.Contains(outputRef.OutputIdx))
+							{
+								response.PublishOutputs.Add(outputRef.OutputIdx);
+							}
+						}
+						foreach (NodeOutputRef outputRef in otherGroup.Nodes.SelectMany(x => x.OptionalInputs))
 						{
 							if (outputRef.NodeRef.GroupIdx == batch.GroupIdx && outputRef.NodeRef.NodeIdx == step.NodeIdx && !response.PublishOutputs.Contains(outputRef.OutputIdx))
 							{
@@ -688,7 +701,7 @@ namespace HordeServer.Jobs
 					List<NewNode> newNodes = new List<NewNode>();
 					foreach (RpcCreateNodeRequest node in group.Nodes)
 					{
-						NewNode newNode = new NewNode(node.Name, node.Inputs.ToList(), node.Outputs.ToList(), node.InputDependencies.ToList(), node.OrderDependencies.ToList(), (Priority)node.Priority, node.AllowRetry, node.RunEarly, node.Warnings, new Dictionary<string, string>(node.Credentials), new Dictionary<string, string>(node.Properties), new NodeAnnotations(node.Annotations));
+						NewNode newNode = new NewNode(node.Name, node.Inputs.ToList(), node.OptionalInputs.ToList(), node.Outputs.ToList(), node.InputDependencies.ToList(), node.OptionalInputDependencies.ToList(), node.OrderDependencies.ToList(), (Priority)node.Priority, node.AllowRetry, node.RunEarly, node.Warnings, new Dictionary<string, string>(node.Credentials), new Dictionary<string, string>(node.Properties), new NodeAnnotations(node.Annotations));
 						newNodes.Add(newNode);
 					}
 					newGroups.Add(new NewGroup(group.AgentType, newNodes));

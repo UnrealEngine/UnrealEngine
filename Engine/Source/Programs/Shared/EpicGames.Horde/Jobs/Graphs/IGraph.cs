@@ -156,7 +156,7 @@ namespace EpicGames.Horde.Jobs.Graphs
 		/// <returns>List of dependencies</returns>
 		public static IEnumerable<INode> GetDependencies(this IGraph graph, INode node)
 		{
-			return Enumerable.Concat(node.InputDependencies, node.OrderDependencies).Select(x => graph.GetNode(x));
+			return Enumerable.Concat(node.InputDependencies, node.OrderDependencies).Concat(node.OptionalInputDependencies).Select(x => graph.GetNode(x));
 		}
 	}
 
@@ -176,6 +176,11 @@ namespace EpicGames.Horde.Jobs.Graphs
 		public IReadOnlyList<NodeOutputRef> Inputs { get; }
 
 		/// <summary>
+		/// References to optional inputs for this node
+		/// </summary>
+		public IReadOnlyList<NodeOutputRef> OptionalInputs { get; }
+
+		/// <summary>
 		/// List of output names
 		/// </summary>
 		public IReadOnlyList<string> OutputNames { get; }
@@ -184,6 +189,11 @@ namespace EpicGames.Horde.Jobs.Graphs
 		/// Indices of nodes which must have succeeded for this node to run
 		/// </summary>
 		public NodeRef[] InputDependencies { get; }
+
+		/// <summary>
+		/// Indices of nodes which may have succeeded for this node to run
+		/// </summary>
+		public NodeRef[] OptionalInputDependencies { get; }
 
 		/// <summary>
 		/// Indices of nodes which must have completed for this node to run
@@ -493,6 +503,11 @@ namespace EpicGames.Horde.Jobs.Graphs
 		public List<string>? Inputs { get; set; }
 
 		/// <summary>
+		/// Optional input names
+		/// </summary>
+		public List<string>? OptionalInputs { get; set; }
+
+		/// <summary>
 		/// Output names
 		/// </summary>
 		public List<string>? Outputs { get; set; }
@@ -501,6 +516,11 @@ namespace EpicGames.Horde.Jobs.Graphs
 		/// List of nodes which must succeed for this node to run
 		/// </summary>
 		public List<string>? InputDependencies { get; set; }
+
+		/// <summary>
+		/// List of nodes which may have succeeded when this node is run
+		/// </summary>
+		public List<string>? OptionalInputDependencies { get; set; }
 
 		/// <summary>
 		/// List of nodes which must have completed for this node to run
@@ -547,8 +567,10 @@ namespace EpicGames.Horde.Jobs.Graphs
 		/// </summary>
 		/// <param name="name">Name of the node</param>
 		/// <param name="inputs">List of inputs for the node</param>
+		/// <param name="optionalInputs">List of optional inputs for the node</param>
 		/// <param name="outputs">List of output names for the node</param>
-		/// <param name="inputDependencies">List of nodes which must have completed succesfully for this node to run</param>
+		/// <param name="inputDependencies">List of nodes which must have completed successfully for this node to run</param>
+		/// <param name="optionalInputDependencies">List of nodes which could have completed successfully for this node to run</param>
 		/// <param name="orderDependencies">List of nodes which must have completed for this node to run</param>
 		/// <param name="priority">Priority of this node</param>
 		/// <param name="allowRetry">Whether the node can be run multiple times</param>
@@ -557,12 +579,14 @@ namespace EpicGames.Horde.Jobs.Graphs
 		/// <param name="credentials">Credentials required for this node to run</param>
 		/// <param name="properties">Properties for the node</param>
 		/// <param name="annotations">User annotations for this node</param>
-		public NewNode(string name, List<string>? inputs = null, List<string>? outputs = null, List<string>? inputDependencies = null, List<string>? orderDependencies = null, Priority? priority = null, bool? allowRetry = null, bool? runEarly = null, bool? warnings = null, Dictionary<string, string>? credentials = null, Dictionary<string, string>? properties = null, IReadOnlyNodeAnnotations? annotations = null)
+		public NewNode(string name, List<string>? inputs = null, List<string>? optionalInputs = null, List<string>? outputs = null, List<string>? inputDependencies = null, List<string>? optionalInputDependencies = null, List<string>? orderDependencies = null, Priority? priority = null, bool? allowRetry = null, bool? runEarly = null, bool? warnings = null, Dictionary<string, string>? credentials = null, Dictionary<string, string>? properties = null, IReadOnlyNodeAnnotations? annotations = null)
 		{
 			Name = name;
 			Inputs = inputs;
+			OptionalInputs = optionalInputs;
 			Outputs = outputs;
 			InputDependencies = inputDependencies;
+			OptionalInputDependencies = optionalInputDependencies;
 			OrderDependencies = orderDependencies;
 			Priority = priority;
 			AllowRetry = allowRetry;
@@ -582,7 +606,7 @@ namespace EpicGames.Horde.Jobs.Graphs
 		/// <param name="graph">Existing graph containing a node</param>
 		/// <param name="node">Node to copy</param>
 		public NewNode(IGraph graph, INode node)
-			: this(node.Name, [.. node.Inputs.Select(x => graph.GetNode(x.NodeRef).Name)], [.. node.OutputNames], [.. node.InputDependencies.Select(x => graph.GetNode(x).Name)], [.. node.OrderDependencies.Select(x => graph.GetNode(x).Name)], node.Priority, node.AllowRetry, node.RunEarly, node.Warnings, node.Credentials?.ToDictionary(x => x.Key, x => x.Value), node.Properties?.ToDictionary(x => x.Key, x => x.Value), node.Annotations)
+			: this(node.Name, [.. node.Inputs.Select(x => graph.GetNode(x.NodeRef).Name)], [.. node.OptionalInputs.Select(x => graph.GetNode(x.NodeRef).Name)], [.. node.OutputNames], [.. node.InputDependencies.Select(x => graph.GetNode(x).Name)], [.. node.OptionalInputDependencies.Select(x => graph.GetNode(x).Name)], [.. node.OrderDependencies.Select(x => graph.GetNode(x).Name)], node.Priority, node.AllowRetry, node.RunEarly, node.Warnings, node.Credentials?.ToDictionary(x => x.Key, x => x.Value), node.Properties?.ToDictionary(x => x.Key, x => x.Value), node.Annotations)
 		{
 		}
 	}
