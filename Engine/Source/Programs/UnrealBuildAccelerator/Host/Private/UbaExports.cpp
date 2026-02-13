@@ -686,6 +686,11 @@ extern "C"
 		server->GetTrace().TaskEnd(taskId, success);
 	}
 
+	void SessionServer_DisableRemoteExecutionOnAgent(uba::SessionServer* server, const uba::tchar* agentName)
+	{
+		server->DisableRemoteExecutionOnAgent(agentName);
+	}
+
 	void SessionServer_Destroy(uba::SessionServer* server)
 	{
 		if (server)

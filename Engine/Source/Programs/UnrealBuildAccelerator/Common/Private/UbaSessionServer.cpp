@@ -611,6 +611,18 @@ namespace uba
 		//m_trace.RemoteExecutionDisabled();
 	}
 
+	void SessionServer::DisableRemoteExecutionOnAgent(const tchar* agentName)
+	{
+		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, queueLock);
+		for (auto s : m_clientSessions)
+		{
+			if (s->name != agentName)
+				continue;
+			s->remoteExecutionEnabled = false;
+			break;
+		}
+	}
+
 	void SessionServer::SetCustomCasKeyFromTrackedInputs(const tchar* fileName_, const tchar* workingDir_, const u8* trackedInputs, u32 trackedInputsBytes)
 	{
 		if (!m_customCasKeysEnabled)
@@ -1679,6 +1691,9 @@ namespace uba
 		for (auto& lostProcess : processesLostRace)
 			writer.WriteU32(lostProcess);
 
+		if ((!m_remoteExecutionEnabled || !session.remoteExecutionEnabled) && m_queuedRemoteProcesses.empty())
+			availableWeight = 0.0f;
+
 		Vector<RemoteProcess*> processesWithKnownInputsToSend;
 
 		float weightLeft = availableWeight;
@@ -1776,7 +1791,7 @@ namespace uba
 		//if (addCount)
 		//	m_logger.Debug(TC("Gave %u processes to %s using up %.1f weight out of %.1f available"), addCount, session.name.c_str(), availableWeight - weightLeft, availableWeight);
 
-		bool remoteExecutionEnabled = m_remoteExecutionEnabled || !m_queuedRemoteProcesses.empty();
+		bool remoteExecutionEnabled = (m_remoteExecutionEnabled && session.remoteExecutionEnabled) || !m_queuedRemoteProcesses.empty();
 		if (!remoteExecutionEnabled)
 		{
 			if (session.enabled)
