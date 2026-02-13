@@ -45,7 +45,7 @@ USTRUCT(meta = (DataflowTerminal))
 struct FDataflowAnimBankAssetTerminalNode : public FDataflowTerminalNode
 {
 	GENERATED_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowAnimBankAssetTerminalNode, "AnimBankTerminalNode", "Terminal", "Animation Keys")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowAnimBankAssetTerminalNode, "AnimBankTerminal", "Terminal", "Animation Keys")
 
 public:
 	FDataflowAnimBankAssetTerminalNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());

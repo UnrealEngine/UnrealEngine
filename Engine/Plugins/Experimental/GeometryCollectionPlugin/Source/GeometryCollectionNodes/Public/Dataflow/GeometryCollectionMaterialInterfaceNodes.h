@@ -408,7 +408,7 @@ USTRUCT(Meta = (MeshResizing, Experimental))
 struct FMaterialInterfaceTerminalDataflowNode : public FDataflowTerminalNode
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FMaterialInterfaceTerminalDataflowNode, "MaterialTerminalNode", "Terminal", "Instance Value Parameters")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMaterialInterfaceTerminalDataflowNode, "MaterialTerminal", "Terminal", "Instance Value Parameters")
 
 public:
 	FMaterialInterfaceTerminalDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
