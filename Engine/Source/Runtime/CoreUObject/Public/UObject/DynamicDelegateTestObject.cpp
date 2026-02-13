@@ -4,6 +4,8 @@
 
 #include "DynamicDelegateTestObject.h"
 
+#include "Concepts/DynamicDelegate.h"
+#include "Concepts/DynamicMulticastDelegate.h"
 #include "Containers/AnsiString.h"
 #include "Tests/TestHarnessAdapter.h"
 
@@ -984,6 +986,84 @@ TEST_CASE_NAMED(DynamicDelegateTest, "UE::CoreUObject::DynamicDelegateTest", "[A
 	UDynamicDelegateTestObject* TestObj = NewObject<UDynamicDelegateTestObject>();
 	TestObj->RunTests();
 }
+
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegate0>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegate1>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegate2>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegate3>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegate4>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegate5>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegate6>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateRetInt0>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateRetInt1>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateRetInt2>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateRetInt3>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateRetInt4>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateRetInt5>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateRetInt6>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateRetStr0>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateRetStr1>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateRetStr2>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateRetStr3>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateRetStr4>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateRetStr5>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateRetStr6>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateOut1>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateOut2>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateOut3>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateOut4>);
+static_assert(UE::CDynamicDelegate<FTestDynamicDelegateOut5>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegate0>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegate1>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegate2>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegate3>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegate4>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegate5>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegate6>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateRetInt0>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateRetInt1>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateRetInt2>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateRetInt3>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateRetInt4>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateRetInt5>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateRetInt6>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateRetStr0>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateRetStr1>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateRetStr2>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateRetStr3>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateRetStr4>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateRetStr5>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateRetStr6>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateOut1>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateOut2>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateOut3>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateOut4>);
+static_assert(!UE::CDynamicMulticastDelegate<FTestDynamicDelegateOut5>);
+
+static_assert(UE::CDynamicMulticastDelegate<FTestDynamicMulticastDelegate0>);
+static_assert(UE::CDynamicMulticastDelegate<FTestDynamicMulticastDelegate1>);
+static_assert(UE::CDynamicMulticastDelegate<FTestDynamicMulticastDelegate2>);
+static_assert(UE::CDynamicMulticastDelegate<FTestDynamicMulticastDelegate3>);
+static_assert(UE::CDynamicMulticastDelegate<FTestDynamicMulticastDelegate4>);
+static_assert(UE::CDynamicMulticastDelegate<FTestDynamicMulticastDelegate5>);
+static_assert(UE::CDynamicMulticastDelegate<FTestDynamicMulticastDelegate6>);
+static_assert(UE::CDynamicMulticastDelegate<FTestDynamicMulticastDelegateOut1>);
+static_assert(UE::CDynamicMulticastDelegate<FTestDynamicMulticastDelegateOut2>);
+static_assert(UE::CDynamicMulticastDelegate<FTestDynamicMulticastDelegateOut3>);
+static_assert(UE::CDynamicMulticastDelegate<FTestDynamicMulticastDelegateOut4>);
+static_assert(UE::CDynamicMulticastDelegate<FTestDynamicMulticastDelegateOut5>);
+static_assert(!UE::CDynamicDelegate<FTestDynamicMulticastDelegate0>);
+static_assert(!UE::CDynamicDelegate<FTestDynamicMulticastDelegate1>);
+static_assert(!UE::CDynamicDelegate<FTestDynamicMulticastDelegate2>);
+static_assert(!UE::CDynamicDelegate<FTestDynamicMulticastDelegate3>);
+static_assert(!UE::CDynamicDelegate<FTestDynamicMulticastDelegate4>);
+static_assert(!UE::CDynamicDelegate<FTestDynamicMulticastDelegate5>);
+static_assert(!UE::CDynamicDelegate<FTestDynamicMulticastDelegate6>);
+static_assert(!UE::CDynamicDelegate<FTestDynamicMulticastDelegateOut1>);
+static_assert(!UE::CDynamicDelegate<FTestDynamicMulticastDelegateOut2>);
+static_assert(!UE::CDynamicDelegate<FTestDynamicMulticastDelegateOut3>);
+static_assert(!UE::CDynamicDelegate<FTestDynamicMulticastDelegateOut4>);
+static_assert(!UE::CDynamicDelegate<FTestDynamicMulticastDelegateOut5>);
 
 #undef CHECK_ARG_VARIABLES
 #undef EXPAND_ARG_VARIABLES
