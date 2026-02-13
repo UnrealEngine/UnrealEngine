@@ -109,11 +109,13 @@ void* FVRestValueProperty::AllocateAndInitializeLegacyValue(Verse::FAllocationCo
 		for (TFieldIterator<FVRestValueProperty> It(StructProperty->Struct); It; ++It)
 		{
 			void* InnerData = It->AllocateAndInitializeLegacyValue(Context);
-			Verse::FOpResult Result = Verse::VNativeRef::Get(Context, InnerData, It->LegacyProperty);
-			V_DIE_UNLESS(Result.IsReturn());
+			Verse::VValue Value = Verse::VNativeRef::Peek(Context, InnerData, It->LegacyProperty);
 			It->LegacyProperty->DestroyAndFreeValue(InnerData);
 
-			It->GetPropertyValuePtr_InContainer(Data)->Set(Context, Result.Value);
+			// Value may be uninitialized if LegacyProperty is or contains a legacy FObjectProperty.
+			// In this case, a value must be provided either by a default initializer or by the asset,
+			// so it is fine to leave it uninitialized here.
+			It->GetPropertyValuePtr_InContainer(Data)->Set(Context, Value);
 		}
 	}
 	return Data;
