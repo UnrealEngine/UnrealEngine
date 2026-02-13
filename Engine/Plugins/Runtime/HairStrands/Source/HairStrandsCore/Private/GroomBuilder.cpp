@@ -3360,7 +3360,6 @@ FHairStrandsVoxelData::FData FHairStrandsVoxelData::GetData(const FVector3f& P) 
 	}
 
 	// No valid group index has been found. In this case force the group index to 0
-	check(Out.GroupIndex != FHairStrandsVoxelData::InvalidGroupIndex);
 	if (Out.GroupIndex == FHairStrandsVoxelData::InvalidGroupIndex) { Out.GroupIndex = 0; }
 
 	return Out;
