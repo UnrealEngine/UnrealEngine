@@ -527,7 +527,14 @@ void FAnimNextEdGraphNodeCustomization::PopulateCategory(IDetailLayoutBuilder& D
 			{
 				return;
 			}
-
+				
+			// Early out if the change type is interactive e.g. from dragging of a slier, to avoid recompilation spam
+			// This will be followed by a ValueSet when finished
+			if ((InPropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) != 0)
+			{
+				return;
+			}	
+				
 			// Avoid VM recompilation for each Set Default Value
 			URigVMController* Controller = PinnedTraitData->EdGraphNodes[0]->GetController();
 			FRigVMControllerCompileBracketScope CompileScope(Controller);
