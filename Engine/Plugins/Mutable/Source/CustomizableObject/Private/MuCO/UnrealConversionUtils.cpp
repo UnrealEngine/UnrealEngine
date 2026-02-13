@@ -1470,10 +1470,6 @@ namespace UnrealConversionUtils
 
 				if (!LOD->RenderSections.IsValidIndex(SectionIndex))
 				{
-					// This may happen in the provided mesh in the parameter value doesn't have the expected number of sections
-					UE_LOG(LogMutable, Warning, TEXT("Trying to convert mesh [%s] section %d in LOD %d but it only has %d sections"),
-						*SkeletalMesh->GetName(), SectionIndex, LODIndex, LOD->RenderSections.Num());
-
 					return;
 				}
 					

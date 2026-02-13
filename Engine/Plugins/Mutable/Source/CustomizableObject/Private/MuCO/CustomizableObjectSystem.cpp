@@ -1767,7 +1767,7 @@ bool UCustomizableObjectSystem::CheckIfDiskOrMipUpdateOperationsPending(const UC
 		{
 			for (const TObjectPtr<UTexture>& GeneratedTexture : CustomizableObjectInstance->GetPrivate()->Textures) // TODO GMT This approach is incorrect. An update may clear the generated Textures array but these may live longer.
 			{
-				if (GeneratedTexture->HasPendingInitOrStreaming())
+				if (GeneratedTexture && GeneratedTexture->HasPendingInitOrStreaming())
 				{
 					return true;
 				}

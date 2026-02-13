@@ -4851,8 +4851,11 @@ UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const i
 	{
 		UTexture* Texture = Image->Image->PassthroughObject.Get(); // TODO GMT Why not also cache Passthrough?
 
-		Context->Instance->GetPrivate()->Textures.AddUnique(Texture);
-		
+		if (Texture)
+		{
+			Context->Instance->GetPrivate()->Textures.AddUnique(Texture);
+		}
+
 		return Texture;
 	}
 
