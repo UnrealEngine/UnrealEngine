@@ -38,7 +38,6 @@ public class WebBrowser : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"Engine",
 					"JsonUtilities",
 					"WebBrowserTexture",
 					"Json"
