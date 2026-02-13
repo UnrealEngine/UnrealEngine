@@ -1304,7 +1304,7 @@ void FMetaHumanCharacterEditorToolkit::SaveFaceDNA()
 		const void* ParentWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
 		const FString DialogTitle = LOCTEXT("SaveFaceDNADialogTitle", "Save Face DNA file").ToString();
 		const FString DefaultPath = TEXT("");
-		const FString DefaultFile = TEXT("face.dna");
+		const FString DefaultFile = TEXT("");
 		const FString FileTypes = TEXT("DNA file (*.dna)|*.dna");
 		if (DesktopPlatform->SaveFileDialog(ParentWindowHandle, DialogTitle, DefaultPath, DefaultFile, FileTypes, EFileDialogFlags::None, DNAFilenames))
 		{
@@ -1350,7 +1350,7 @@ void FMetaHumanCharacterEditorToolkit::SaveFaceStateToDNA()
 			const void* ParentWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
 			const FString DialogTitle = LOCTEXT("SaveFaceStateToDNADialogTitle", "Save Face State to DNA file").ToString();
 			const FString DefaultPath = TEXT("");
-			const FString DefaultFile = TEXT("face_state.dna");
+			const FString DefaultFile = TEXT("");
 			const FString FileTypes = TEXT("DNA file (*.dna)|*.dna");
 			TArray<FString> DNAFilenames;
 			if (DesktopPlatform->SaveFileDialog(ParentWindowHandle, DialogTitle, DefaultPath, DefaultFile, FileTypes, EFileDialogFlags::None, DNAFilenames))
@@ -1417,7 +1417,7 @@ void FMetaHumanCharacterEditorToolkit::SaveBodyDNA()
 		const void* ParentWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
 		const FString DialogTitle = LOCTEXT("SaveBodyDNADialogTitle", "Save Body DNA file").ToString();
 		const FString DefaultPath = TEXT("");
-		const FString DefaultFile = TEXT("body.dna");
+		const FString DefaultFile = TEXT("");
 		const FString FileTypes = TEXT("DNA file (*.dna)|*.dna");
 		if (DesktopPlatform->SaveFileDialog(ParentWindowHandle, DialogTitle, DefaultPath, DefaultFile, FileTypes, EFileDialogFlags::None, DNAFilenames))
 		{
