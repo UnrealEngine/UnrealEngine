@@ -922,6 +922,12 @@ void FIKRetargetRelativeIKOp::ApplyMatrixBodyPairTargets(
 		OutBoneLocations.Add(TargetBonePose.GetLocation());
 	}
 	
+	// TODO: We need to move all processing to be "output-oriented" (effectors) when we generalize solver!
+	if (OutIndexMap.IsEmpty())
+	{
+		return;
+	}
+	
 	Eigen::MatrixXd BaseWeightMatrix = Eigen::MatrixXd::Identity(OutIndexMap.Num(), OutIndexMap.Num());
 	Eigen::MatrixXd OffsetMatrix = Eigen::MatrixXd::Zero(OutIndexMap.Num(), 3);
 	Eigen::MatrixXd DeltaWeights = Eigen::MatrixXd::Zero(OutIndexMap.Num(), 3);
@@ -1050,6 +1056,11 @@ void FIKRetargetRelativeIKOp::ApplyMatrixBodyPairTargetsWithPropScale(
 			ScalarIndexMap.Add(OutBoneIdx);
 	        ScalarBoneNames.Add(SourceBoneName);
 		}
+	}
+	
+	if (OutIndexMap.IsEmpty())
+	{
+		return;
 	}
 
 	Eigen::MatrixXd WeightMatrix = Eigen::MatrixXd::Zero(3*OutIndexMap.Num()+ScalarIndexMap.Num(), 3*OutIndexMap.Num()+ScalarIndexMap.Num());
