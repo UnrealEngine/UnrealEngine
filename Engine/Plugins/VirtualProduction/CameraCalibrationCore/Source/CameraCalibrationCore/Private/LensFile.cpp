@@ -264,24 +264,14 @@ bool ULensFile::EvaluateDistortionParameters(float InFocus, float InZoom, FDisto
 	using FBlendResults = LensInterpolationUtils::FDistortionMapBlendResults;
 	
 	FBlendParams Params;
-	
-	Params.GetDistortionParameters = FBlendParams::FGetDistortionParameters::CreateLambda(
-		[](const FDistortionFocusPoint& FocusPoint, const FDistortionFocusCurve& FocusCurve)
-		{
-			FDistortionInfo Point;
-			if (FocusPoint.GetPoint(FocusCurve.Zoom, Point))
-			{
-				return TOptional(Point);
-			}
-			
-			return TOptional<FDistortionInfo>();
-		}
-	);
-	
-	Params.DistortionParamNum = OutEvaluatedValue.Parameters.Num();
+	Params.bGenerateBlendedDistortionParams = true;
+	Params.GetInterpolatedImageCenter = FBlendParams::FGetInterpolatedImageCenter::CreateUObject(this, &ULensFile::EvaluateImageCenterParameters);
+	Params.GetInterpolatedFocalLength = FBlendParams::FGetInterpolatedFocalLength::CreateUObject(this, &ULensFile::EvaluateFocalLength);
+
+	LensInfo.LensModel->GetDefaultObject<ULensModel>()->GetDefaultParameterArray(Params.DefaultDistortionParams);
 
 	FBlendResults Results = LensInterpolationUtils::DistortionMapBlend(DistortionTable, InFocus, InZoom, Params);
-	if (!Results.bValid)
+	if (!Results.bValid || !Results.BlendedDistortionParams.IsSet())
 	{
 		return false;
 	}
@@ -409,28 +399,17 @@ void ULensFile::SetupNoDistortionOutput(ULensDistortionModelHandlerBase* LensHan
 
 void ULensFile::GetBlendState(float InFocus, float InZoom, FVector2D InFilmback, FDisplacementMapBlendingParams& OutBlendState)
 {
-	LensInterpolationUtils::FDistortionMapBlendParams<FDistortionTable> Params;
+	using FBlendParams = LensInterpolationUtils::FDistortionMapBlendParams<FDistortionTable>;
+	using FBlendResults = LensInterpolationUtils::FDistortionMapBlendResults;
+	
+	FBlendParams Params;
 	Params.bGenerateBlendingParams = true;
+	Params.GetInterpolatedImageCenter = FBlendParams::FGetInterpolatedImageCenter::CreateUObject(this, &ULensFile::EvaluateImageCenterParameters);
+	Params.GetInterpolatedFocalLength = FBlendParams::FGetInterpolatedFocalLength::CreateUObject(this, &ULensFile::EvaluateFocalLength);
 
- 	FImageCenterInfo InterpolatedImageCenter;
- 	EvaluateImageCenterParameters(InFocus, InZoom, InterpolatedImageCenter);
+	FBlendResults Results = LensInterpolationUtils::DistortionMapBlend(DistortionTable, InFocus, InZoom, Params);
 
-	Params.GetDistortionState = LensInterpolationUtils::FDistortionMapBlendParams<FDistortionTable>::FGetDistortionState::CreateLambda(
-		[this, &InterpolatedImageCenter]
-		(const FDistortionFocusPoint& FocusPoint, const FDistortionFocusCurve& FocusCurve, FLensDistortionState& OutState)
-		{
-			// In case the point doesn't exist, we need to fill the distortion parameter array with default values
-			LensInfo.LensModel->GetDefaultObject<ULensModel>()->GetDefaultParameterArray(OutState.DistortionInfo.Parameters);
-			FocusPoint.GetPoint(FocusCurve.Zoom, OutState.DistortionInfo);
-
-			LensDataTableUtils::GetPointValue<FFocalLengthFocusPoint>(FocusPoint.Focus, FocusCurve.Zoom, FocalLengthTable.FocusPoints, OutState.FocalLengthInfo);
-			OutState.ImageCenter = InterpolatedImageCenter;
-		}
-	);
-
-	LensInterpolationUtils::FDistortionMapBlendResults Results = LensInterpolationUtils::DistortionMapBlend(DistortionTable, InFocus, InZoom, Params);
-
-	if (Results.BlendingParams.IsSet())
+	if (Results.bValid && Results.BlendingParams.IsSet())
 	{
 		OutBlendState = Results.BlendingParams.GetValue();
 		OutBlendState.FxFyScale = FVector2D(InFilmback.X / LensInfo.SensorDimensions.X, InFilmback.Y / LensInfo.SensorDimensions.Y);
@@ -439,12 +418,8 @@ void ULensFile::GetBlendState(float InFocus, float InZoom, FVector2D InFilmback,
 
 bool ULensFile::EvaluateDistortionForParameters(float InFocus, float InZoom, FVector2D InFilmback, ULensDistortionModelHandlerBase* InLensHandler) const
 {
-	// Compute interpolated image center and focal length to pass to the lens handler
-	FImageCenterInfo InterpolatedImageCenter;
-	EvaluateImageCenterParameters(InFocus, InZoom, InterpolatedImageCenter);
-
-	FFocalLengthInfo InterpolatedFocalLength;
-	EvaluateFocalLength(InFocus, InZoom, InterpolatedFocalLength);
+	using FBlendParams = LensInterpolationUtils::FDistortionMapBlendParams<FDistortionTable>;
+	using FBlendResults = LensInterpolationUtils::FDistortionMapBlendResults;
 	
 	FCameraFilmbackSettings CameraFilmback;
 	CameraFilmback.SensorWidth = InFilmback.X;
@@ -452,64 +427,61 @@ bool ULensFile::EvaluateDistortionForParameters(float InFocus, float InZoom, FVe
 
 	const FVector2D FxFyScale = FVector2D(LensInfo.SensorDimensions.X / CameraFilmback.SensorWidth, LensInfo.SensorDimensions.Y / CameraFilmback.SensorHeight);
 	
+	// Compute interpolated image center and focal length to pass to the lens handler
 	FLensDistortionState InterpolatedState;
-	InterpolatedState.FocalLengthInfo.FxFy = InterpolatedFocalLength.FxFy * FxFyScale;
-	InterpolatedState.ImageCenter.PrincipalPoint = InterpolatedImageCenter.PrincipalPoint;
-		
-	// Initialize all distortion parameters with their default values
-	LensInfo.LensModel->GetDefaultObject<ULensModel>()->GetDefaultParameterArray(InterpolatedState.DistortionInfo.Parameters);
+	EvaluateImageCenterParameters(InFocus, InZoom, InterpolatedState.ImageCenter);
+	EvaluateFocalLength(InFocus, InZoom, InterpolatedState.FocalLengthInfo);
+	InterpolatedState.FocalLengthInfo.FxFy *= FxFyScale;
 	
-	LensInterpolationUtils::FDistortionMapBlendParams<FDistortionTable> Params;
+	FBlendParams Params;
 	Params.bGenerateBlendingParams = true;
+	Params.bGenerateBlendedDistortionParams = true;
+	Params.bGenerateDistortionMaps = true;
+	Params.bGenerateBlendedOverscan = true;
 	Params.UndistortedMaps = UndistortionDisplacementMapHolders;
 	Params.DistortedMaps = DistortionDisplacementMapHolders;
-	Params.DistortionParamNum = InterpolatedState.DistortionInfo.Parameters.Num();
-
-	// Callback that retrieves the distortion parameters for the specified focus and zoom
-	Params.GetDistortionParameters = LensInterpolationUtils::FDistortionMapBlendParams<FDistortionTable>::FGetDistortionParameters::CreateLambda(
-		[](const FDistortionFocusPoint& FocusPoint, const FDistortionFocusCurve& FocusCurve)
+	Params.GetInterpolatedImageCenter = FBlendParams::FGetInterpolatedImageCenter::CreateUObject(this, &ULensFile::EvaluateImageCenterParameters);
+	Params.GetInterpolatedFocalLength = FBlendParams::FGetInterpolatedFocalLength::CreateUObject(this, &ULensFile::EvaluateFocalLength);
+	
+	LensInfo.LensModel->GetDefaultObject<ULensModel>()->GetDefaultParameterArray(Params.DefaultDistortionParams);
+	
+	Params.ProcessDisplacementMaps = FBlendParams::FProcessDisplacementMaps::CreateLambda(
+		[InLensHandler, &CameraFilmback, &FxFyScale](const FLensDistortionState& InDistortionState, UTextureRenderTarget2D* InUndistortionMap, UTextureRenderTarget2D* InDistortionMap)
 		{
-			FDistortionInfo Point;
-			if (FocusPoint.GetPoint(FocusCurve.Zoom, Point))
-			{
-				return TOptional(Point);
-			}
+			FLensDistortionState FinalDistortionState(InDistortionState);
+			FinalDistortionState.FocalLengthInfo.FxFy *= FxFyScale;
+
+			InLensHandler->SetDistortionState(FinalDistortionState);
+			InLensHandler->SetCameraFilmback(CameraFilmback);
 			
-			return TOptional<FDistortionInfo>();
+			InLensHandler->DrawUndistortionDisplacementMap(InUndistortionMap);
+			InLensHandler->DrawDistortionDisplacementMap(InDistortionMap);
 		}
 	);
 
-	// Callback when the blend function constructs the displacement maps for each corner used in the blend, which generates the displacement maps
-	// and returns the computed overscan of the displacement map
-	Params.ProcessDisplacementMaps = LensInterpolationUtils::FDistortionMapBlendParams<FDistortionTable>::FProcessDisplacementMaps::CreateLambda(
-		[this, InLensHandler, &CameraFilmback, &InterpolatedImageCenter, &FxFyScale]
-		(const FDistortionFocusPoint& FocusPoint, const FDistortionFocusCurve& FocusCurve, UTextureRenderTarget2D* InUndistortedMap, UTextureRenderTarget2D* InDistortedMap)
+	Params.GetOverscan = FBlendParams::FGetOverscan::CreateLambda(
+		[InLensHandler, &CameraFilmback, &FxFyScale]
+		(const FDistortionFocusPoint& FocusPoint, float Zoom, const FLensDistortionState& InDistortionState)
 		{
-			FLensDistortionState State;
-			State.ImageCenter.PrincipalPoint = InterpolatedImageCenter.PrincipalPoint;
+			FLensDistortionState FinalDistortionState(InDistortionState);
+			FinalDistortionState.FocalLengthInfo.FxFy *= FxFyScale;
 
-			// In case the point doesn't exist, we need to fill the distortion parameter array with default values
-			LensInfo.LensModel->GetDefaultObject<ULensModel>()->GetDefaultParameterArray(State.DistortionInfo.Parameters);
-			FocusPoint.GetPoint(FocusCurve.Zoom, State.DistortionInfo);
-
-			FFocalLengthInfo FocalLength;
-			LensDataTableUtils::GetPointValue<FFocalLengthFocusPoint>(FocusPoint.Focus, FocusCurve.Zoom, FocalLengthTable.FocusPoints, FocalLength);
-			
-			State.FocalLengthInfo.FxFy = FocalLength.FxFy * FxFyScale;
-
-			InLensHandler->SetDistortionState(State);
+			InLensHandler->SetDistortionState(FinalDistortionState);
 			InLensHandler->SetCameraFilmback(CameraFilmback);
-			InLensHandler->DrawUndistortionDisplacementMap(InUndistortedMap);
-			InLensHandler->DrawDistortionDisplacementMap(InDistortedMap);
 
 			return InLensHandler->ComputeOverscanFactor();
 		}
 	);
 	
-	LensInterpolationUtils::FDistortionMapBlendResults Results = LensInterpolationUtils::DistortionMapBlend(DistortionTable, InFocus, InZoom, Params);
-	if (!Results.bValid)
+	FBlendResults Results = LensInterpolationUtils::DistortionMapBlend(DistortionTable, InFocus, InZoom, Params);
+	if (!Results.bValid || !Results.BlendedDistortionParams.IsSet())
 	{
-		// No distortion parameters case. Still process to have center shift
+		// We were unable to generate blended distortion parameters for some reason. Fallback to default distortion,
+		// while keeping blended image center and focal length
+		
+		// Initialize all distortion parameters with their default values
+		LensInfo.LensModel->GetDefaultObject<ULensModel>()->GetDefaultParameterArray(InterpolatedState.DistortionInfo.Parameters);
+		
 		// Setup handler state based on evaluated parameters. If none were found, no distortion will be returned
 		InLensHandler->SetDistortionState(InterpolatedState);
 		InLensHandler->SetCameraFilmback(CameraFilmback);
@@ -543,7 +515,7 @@ bool ULensFile::EvaluateDistortionForParameters(float InFocus, float InZoom, FVe
 		, DistortionDisplacementMapHolders[2]
 		, DistortionDisplacementMapHolders[3]);
 
-	InLensHandler->SetOverscanFactor(Results.BlendedOverscan.GetValue());
+	InLensHandler->SetOverscanFactor(Results.BlendedOverscan.Get(1.0f));
 	
 	return true;
 }
@@ -552,6 +524,9 @@ bool ULensFile::EvaluateDistortionForSTMaps(float InFocus, float InZoom, FVector
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ULensFile::EvaluateDistortionForSTMaps);
 
+	using FBlendParams = LensInterpolationUtils::FDistortionMapBlendParams<FSTMapTable>;
+	using FBlendResults = LensInterpolationUtils::FDistortionMapBlendResults;
+	
 	if(DerivedDataInFlightCount > 0)
 	{
 		UE_LOG(LogCameraCalibrationCore, Verbose, TEXT("Can't evaluate LensFile '%s' - %d data points still being computed. Clearing render target for no distortion"), *GetName(), DerivedDataInFlightCount);
@@ -576,42 +551,30 @@ bool ULensFile::EvaluateDistortionForSTMaps(float InFocus, float InZoom, FVector
 	const FVector2D FxFyScale = FVector2D(InFilmback.X / LensInfo.SensorDimensions.X, InFilmback.Y / LensInfo.SensorDimensions.Y);
 	
 	//When dealing with STMaps, FxFy was not a calibrated value. We can interpolate our curve directly for desired point
-	FFocalLengthInfo FocalLength;
-	EvaluateFocalLength(InFocus, InZoom, FocalLength);
+	FLensDistortionState InterpolatedState;
+	EvaluateImageCenterParameters(InFocus, InZoom, InterpolatedState.ImageCenter);
+	EvaluateFocalLength(InFocus, InZoom, InterpolatedState.FocalLengthInfo);
+	InterpolatedState.FocalLengthInfo.FxFy *= FxFyScale;
 
-	FImageCenterInfo ImageCenter;
-	EvaluateImageCenterParameters(InFocus, InZoom, ImageCenter);
-
-	LensInterpolationUtils::FDistortionMapBlendParams<FSTMapTable> Params;
+	FBlendParams Params;
 	Params.bGenerateBlendingParams = true;
+	Params.bGenerateDistortionMaps = true;
+	Params.bGenerateBlendedOverscan = true;
 
-	// Callback that retrieves the displacement map render targets for the specified focus and zoom
-	Params.GetDisplacementMaps = LensInterpolationUtils::FDistortionMapBlendParams<FSTMapTable>::FGetDisplacementMaps::CreateLambda(
-		[](const FSTMapFocusPoint& FocusPoint, const FSTMapFocusCurve& FocusCurve, UTextureRenderTarget2D*& OutUndistortedMap, UTextureRenderTarget2D*& OutDistortedMap)
+	Params.GetOverscan = FBlendParams::FGetOverscan::CreateLambda(
+		[this]
+		(const FSTMapFocusPoint& FocusPoint, float Zoom, const FLensDistortionState& InDistortionState)
 		{
-			if (const FSTMapZoomPoint* ZoomPoint = FocusPoint.GetZoomPoint(FocusCurve.Zoom))
+			if (const FSTMapZoomPoint* ZoomPoint = FocusPoint.GetZoomPoint(Zoom))
 			{
-				OutUndistortedMap = ZoomPoint->DerivedDistortionData.UndistortionDisplacementMap;
-				OutDistortedMap = ZoomPoint->DerivedDistortionData.DistortionDisplacementMap;
-			}
-		});
-
-	// Callback when the blend function constructs the displacement maps for each corner used in the blend, which generates the displacement maps
-	// and returns the computed overscan of the displacement map
-	Params.ProcessDisplacementMaps = LensInterpolationUtils::FDistortionMapBlendParams<FSTMapTable>::FProcessDisplacementMaps::CreateLambda(
-		[this, &ImageCenter]
-		(const FSTMapFocusPoint& FocusPoint, const FSTMapFocusCurve& FocusCurve, UTextureRenderTarget2D*, UTextureRenderTarget2D*)
-		{
-			if (const FSTMapZoomPoint* ZoomPoint = FocusPoint.GetZoomPoint(FocusCurve.Zoom))
-			{
-				return ComputeOverscan(ZoomPoint->DerivedDistortionData.DistortionData, ImageCenter.PrincipalPoint);
+				return ComputeOverscan(ZoomPoint->DerivedDistortionData.DistortionData, InDistortionState.ImageCenter.PrincipalPoint);
 			}
 
 			return 1.0f;
 		});
 	
-	LensInterpolationUtils::FDistortionMapBlendResults Results = LensInterpolationUtils::DistortionMapBlend(STMapTable, InFocus, InZoom, Params);
-	if (!Results.bValid)
+	FBlendResults Results = LensInterpolationUtils::DistortionMapBlend(STMapTable, InFocus, InZoom, Params);
+	if (!Results.bValid || !Results.UndistortedMaps.IsSet() || !Results.DistortedMaps.IsSet())
 	{
 		UE_LOG(LogCameraCalibrationCore, Verbose, TEXT("Can't evaluate LensFile '%s' - No calibrated maps"), *GetName());
 		SetupNoDistortionOutput(InLensHandler);
@@ -620,7 +583,7 @@ bool ULensFile::EvaluateDistortionForSTMaps(float InFocus, float InZoom, FVector
 
 	FDisplacementMapBlendingParams& BlendingParams = Results.BlendingParams.GetValue();
 	BlendingParams.FxFyScale = FxFyScale;
-	BlendingParams.PrincipalPoint = ImageCenter.PrincipalPoint;
+	BlendingParams.PrincipalPoint = InterpolatedState.ImageCenter.PrincipalPoint;
 	
 	//Draw resulting undistortion displacement map for evaluation point
 	LensFileRendering::DrawBlendedDisplacementMap(InLensHandler->GetUndistortionDisplacementMap()
@@ -638,15 +601,11 @@ bool ULensFile::EvaluateDistortionForSTMaps(float InFocus, float InZoom, FVector
 		, Results.DistortedMaps.GetValue()[2]
 		, Results.DistortedMaps.GetValue()[3]);
 	
-	FLensDistortionState State;
-	State.FocalLengthInfo.FxFy = FocalLength.FxFy * FxFyScale;
-	State.ImageCenter = ImageCenter;
-	
 	//Sets final blended distortion state
-	InLensHandler->SetDistortionState(MoveTemp(State));
+	InLensHandler->SetDistortionState(MoveTemp(InterpolatedState));
 	InLensHandler->SetCameraFilmback(CameraFilmback);
 
-	InLensHandler->SetOverscanFactor(Results.BlendedOverscan.GetValue());
+	InLensHandler->SetOverscanFactor(Results.BlendedOverscan.Get(1.0f));
 	
 	return true;
 }
