@@ -16,7 +16,7 @@
 
 #include "CEFLibCefIncludes.h"
 
-#include "CapturedCefBuffer.h"
+#include "CEFCapturedFrame.h"
 
 #endif
 
@@ -585,28 +585,18 @@ public:
 	* Return true if this URL will support adding an Authorization header to it
 	*/
 	bool URLRequestAllowsCredentials(const FString& URL) const { return WebBrowserHandler->URLRequestAllowsCredentials(URL); }
-
-	/**
-	 * Tells us whether this has the correct CEF image buffer.
-	 */
-	bool HasCorrectNativeCefBuffer() const;
 	
 	/**
 	 * Whether we should use a workaround for this bug -
 	 * https://github.com/chromiumembedded/cef/issues/3826
 	 */
-	void SetUseCapturedCefBuffer(const bool bValue);
+	void SetCaptureCefFrames(const bool bValue);
 	
 	/**
 	 * Whether the CEF version we're using has a resize bug that sometimes requires requesting new frames after a resize.
 	 */
 	bool HasResizeBug() const;
 	
-	/**
-	 * Gets an undistorted buffer captured from CEF. Format is PF_B8G8R8A8.
-	 */
-	TSharedPtr<FCapturedCefBuffer> GetCapturedCefBuffer();
-
 	/**
 	 * Indicates a CEF resize is needed, using heuristics to avoid too many resize requests during an active drag-resize.
 	 */
@@ -844,9 +834,8 @@ private:
 #endif
 
 	bool bHasCorrectNativeCefBuffer;
-	TSharedPtr<FCapturedCefBuffer> CapturedCefBuffer;
+	TSharedPtr<FCEFCapturedFrame> CapturedCefFrame;
 
-	bool bViewportResizePending;
 	size_t NumFramesSinceViewportResize;
 };
 

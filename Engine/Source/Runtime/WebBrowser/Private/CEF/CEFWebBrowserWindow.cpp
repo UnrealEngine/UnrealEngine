@@ -22,6 +22,7 @@
 #include "Async/Async.h"
 
 #if PLATFORM_MAC
+#include "Mac/MacSystemIncludes.h"
 // Needed for character code definitions
 #include <Carbon/Carbon.h>
 #include <AppKit/NSEvent.h>
@@ -427,7 +428,6 @@ FCEFWebBrowserWindow::FCEFWebBrowserWindow(CefRefPtr<CefBrowser> InBrowser, CefR
 	, bInDirectHwndMode(false)
 #endif
 	, bHasCorrectNativeCefBuffer(true)
-	, bViewportResizePending(false)
 	, NumFramesSinceViewportResize(0)
 {
 	check(InBrowser.get() != nullptr);
@@ -644,7 +644,7 @@ void FCEFWebBrowserWindow::SetViewportSize(FIntPoint WindowSize, FIntPoint Windo
 		ViewportDPIScaleFactor = WindowDPIScaleFactor;
 		FIntPoint WindowSizeScaled = (FVector2D(WindowSize) * WindowDPIScaleFactor).IntPoint();
 
-		if (IsValid())
+		if (IsValid() && WindowSizeScaled.X > 0 && WindowSizeScaled.Y > 0)
 		{
 #if PLATFORM_WINDOWS
 			HWND NativeHandle = InternalCefBrowser->GetHost()->GetWindowHandle();
@@ -678,14 +678,40 @@ void FCEFWebBrowserWindow::SetViewportSize(FIntPoint WindowSize, FIntPoint Windo
 				}
 			}
 #endif
-			bHasCorrectNativeCefBuffer = false;
-			NumFramesSinceViewportResize = 0;
 			RequestCefResize();
 
+			// The lines below create a new window texture with the new size, also copying the old texture contents 1:1 into the new one, so they don't look stretched.
+			// But, in the non-accelerated case we only want to use CapturedCefFrame's contents if they're from a recent frame (ie. an ongoing drag-resize)
 			if (RHIRenderHelper)
 			{
 				UpdatableTextures[PET_VIEW] = RHIRenderHelper->ResizeSlateUpdatableTexture(UpdatableTextures[PET_VIEW], WindowSizeScaled);
 			}
+			else if (CapturedCefFrame.IsValid() && !CapturedCefFrame->IsEmpty() && NumFramesSinceViewportResize < 10)
+			{
+				FSlateRenderer* Renderer = GetRenderer();
+				if (!Renderer)
+				{
+					return;
+				}
+
+				FSlateUpdatableTexture* ResizedTexture = Renderer->CreateUpdatableTexture(WindowSizeScaled.X, WindowSizeScaled.Y);
+				HandleRenderingError();
+				if (!ResizedTexture)
+				{
+					return;
+				}
+
+				// will safely delete the FSlateTextureData pointer when done with it on the rendering thread
+				ResizedTexture->UpdateTextureThreadSafeWithTextureData(CapturedCefFrame->CreateSlateTextureData(WindowSizeScaled));
+				HandleRenderingError();
+				
+				Renderer->ReleaseUpdatableTexture(UpdatableTextures[PET_VIEW]);
+				HandleRenderingError();
+
+				UpdatableTextures[PET_VIEW] = ResizedTexture;
+			}
+
+			NumFramesSinceViewportResize = 0;
 		}
 	}
 }
@@ -1970,26 +1996,49 @@ void FCEFWebBrowserWindow::HandleRenderingError()
 
 void FCEFWebBrowserWindow::OnPaint(CefRenderHandler::PaintElementType Type, const CefRenderHandler::RectList& DirtyRects, const void* Buffer, int Width, int Height)
 {
-	if (ViewportSize == FIntPoint::ZeroValue)
+	if (!Buffer || Width <= 0 || Height <= 0)
 	{
 		return;
 	}
 
+	const FIntRect DirtyRect = (DirtyRects.size() == 1) ? FIntRect(DirtyRects[0].x, DirtyRects[0].y, DirtyRects[0].x + DirtyRects[0].width, DirtyRects[0].y + DirtyRects[0].height) : FIntRect();
+	const FIntRect ViewportRect = FIntRect(0, 0, ViewportSize.X, ViewportSize.Y).Scale(ViewportDPIScaleFactor);
+	if (DirtyRect.IsEmpty() || ViewportRect.IsEmpty())
+	{
+		return;
+	}
+
+	++NumFramesSinceViewportResize;
 
 #if UE_CEF_HAS_RESIZE_BUG
-	const FIntPoint PaintedBufferSize(Width / ViewportDPIScaleFactor, Height / ViewportDPIScaleFactor);
-	bHasCorrectNativeCefBuffer = (PaintedBufferSize == ViewportSize);
-	if (CapturedCefBuffer.IsValid())
+	if (Type == PET_VIEW)
 	{
-		// We attempt to capture a good CEF buffer, especially when it is correct. The CEF buffer size does not actually need to match the viewport
-		// size to end up being captured, but also may not be captured if it fails another test (which we skip if we know we have the correct CEF
-		// buffer.) See code.
+		const bool bWasCorrectNativeCefBuffer = bHasCorrectNativeCefBuffer;
+		bHasCorrectNativeCefBuffer = (FIntPoint(Width, Height) == ViewportRect.Size());
 
-		CapturedCefBuffer->SetBufferAsB8G8R8A8(Buffer, Width, Height, ViewportDPIScaleFactor, bHasCorrectNativeCefBuffer);
+		if (!bHasCorrectNativeCefBuffer)
+		{
+			UE_LOG(LogWebBrowser, Verbose, TEXT("FCEFWebBrowserWindow::OnPaint: Frame size still wrong after %zu frames: %dx%d -> %dx%d (%d,%d %dx%d)"), NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), Width, Height, DirtyRect.Min.X, DirtyRect.Min.Y, DirtyRect.Width(), DirtyRect.Height());
+		}
+		else if (!bWasCorrectNativeCefBuffer)
+		{
+			UE_LOG(LogWebBrowser, Verbose, TEXT("FCEFWebBrowserWindow::OnPaint: Frame size OK again after %zu frames: %dx%d -> %dx%d (%d,%d %dx%d)"), NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), Width, Height, DirtyRect.Min.X, DirtyRect.Min.Y, DirtyRect.Width(), DirtyRect.Height());
+		}
+
+		if (CapturedCefFrame.IsValid())
+		{
+			// Capture the frame to be used during resizing (even if it's not the right size)
+			if (!CapturedCefFrame->SetBufferAsB8G8R8A8(Buffer, Width, Height, bHasCorrectNativeCefBuffer))
+			{
+				UE_LOG(LogWebBrowser, Verbose, TEXT("FCEFWebBrowserWindow::OnPaint: Detected corrupted CEF frame!"));
+				// force a CEF resize even if we were below the threshold, as CEF considers those "good" frames and will stop sending more until requested
+				NumFramesSinceViewportResize = MIN_FRAMES_FOR_CEF_RESIZE;
+				return;
+			}
+		}
 	}
-#endif
+#endif // UE_CEF_HAS_RESIZE_BUG
 
-	
 	bool bNeedsRedraw = false;
 	if (bUsingAcceleratedPaint)
 	{
@@ -2016,32 +2065,25 @@ void FCEFWebBrowserWindow::OnPaint(CefRenderHandler::PaintElementType Type, cons
 
 	if (UpdatableTextures[Type] != nullptr)
 	{
-		// Note that with more recent versions of CEF, the DirtyRects will always contain a single element, as it merges all dirty areas into a single rectangle before calling OnPaint
-		// In case that should change in the future, we'll simply update the entire area if DirtyRects is not a single element.
-		FIntRect Dirty = (DirtyRects.size() == 1) ? FIntRect(DirtyRects[0].x, DirtyRects[0].y, DirtyRects[0].x + DirtyRects[0].width, DirtyRects[0].y + DirtyRects[0].height) : FIntRect();
-
 		if (Type == PET_VIEW && BufferedVideo.IsValid() )
 		{
 			// If we're using bufferedVideo, submit the frame to it
-			bNeedsRedraw = BufferedVideo->SubmitFrame(Width, Height, Buffer, Dirty);
+			bNeedsRedraw = BufferedVideo->SubmitFrame(Width, Height, Buffer, DirtyRect);
 		}
 		else
 		{
-			// Ignore the frame and force a CEF repaint if the texture size doesn't match the current viewport size.
-			// This is another side-effect of https://github.com/chromiumembedded/cef/issues/3826:
-			// When resizing the view, the last frame we receive occasionally still has a previous viewport size,
-			// which results in contents looking stretched or with black borders.
-#if UE_CEF_HAS_RESIZE_BUG
-			if (!CapturedCefBuffer.IsValid() && Type == PET_VIEW && !bHasCorrectNativeCefBuffer)
+			if (Type == PET_VIEW && !bHasCorrectNativeCefBuffer)
 			{
-				// Note that calling Invalidate() doesn't work here, and there's no other CEF API to trigger a repaint.
-				InternalCefBrowser->GetHost()->WasHidden(true);
-				InternalCefBrowser->GetHost()->WasHidden(false);
+				if (CapturedCefFrame.IsValid() && !CapturedCefFrame->IsEmpty())
+				{
+					// will safely delete the FSlateTextureData pointer when done with it on the rendering thread
+					UpdatableTextures[Type]->UpdateTextureThreadSafeWithTextureData(CapturedCefFrame->CreateSlateTextureData(ViewportRect.Size()));
+					HandleRenderingError();
+				}
 			}
 			else
-#endif
 			{
-				UpdatableTextures[Type]->UpdateTextureThreadSafeRaw(Width, Height, Buffer, Dirty);
+				UpdatableTextures[Type]->UpdateTextureThreadSafeRaw(Width, Height, Buffer, DirtyRect);
 				HandleRenderingError();
 				bNeedsRedraw = true;
 			}
@@ -2074,6 +2116,15 @@ void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType
 	const CefAcceleratedPaintInfo& Info)
 #endif
 {
+	FIntRect DirtyRect = (DirtyRects.size() == 1) ? FIntRect(DirtyRects[0].x, DirtyRects[0].y, DirtyRects[0].x + DirtyRects[0].width, DirtyRects[0].y + DirtyRects[0].height) : FIntRect();
+	FIntRect ViewportRect = FIntRect(0, 0, ViewportSize.X, ViewportSize.Y).Scale(ViewportDPIScaleFactor);
+	if (DirtyRect.IsEmpty() || ViewportRect.IsEmpty())
+	{
+		return;
+	}
+
+	++NumFramesSinceViewportResize;
+
 	bool bNeedsRedraw = false;
 	if (!bUsingAcceleratedPaint)
 	{
@@ -2088,13 +2139,6 @@ void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType
 				UpdatableTextures[Type] = nullptr;
 			}
 		}
-	}
-
-	FIntRect DirtyRect = (DirtyRects.size() == 1) ? FIntRect(DirtyRects[0].x, DirtyRects[0].y, DirtyRects[0].x + DirtyRects[0].width, DirtyRects[0].y + DirtyRects[0].height) : FIntRect();
-	FIntRect ViewportRect = FIntRect(0, 0, ViewportSize.X, ViewportSize.Y).Scale(ViewportDPIScaleFactor);
-	if (DirtyRect.IsEmpty() || ViewportRect.IsEmpty())
-	{
-		return;
 	}
 
 #if CEF_VERSION_MAJOR >= 128
@@ -2115,27 +2159,30 @@ void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType
 	LastPaintedSharedHandle = SharedHandle;
 #endif
 
-	bool bWasCorrectNativeCefBuffer = bHasCorrectNativeCefBuffer;
-	bHasCorrectNativeCefBuffer = (DirtyRect == ViewportRect);
-	bViewportResizePending = false;
-	++NumFramesSinceViewportResize;
-	if (!bHasCorrectNativeCefBuffer)
+#if UE_CEF_HAS_RESIZE_BUG
+	if (Type == PET_VIEW)
 	{
-		UE_LOG(LogWebBrowser, Verbose, TEXT("FCEFWebBrowserWindow::OnAcceleratedPaint: Frame size still wrong after %zu frames: %dx%d -> %dx%d (%d, %d)"), NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), DirtyRect.Width(), DirtyRect.Height(), DirtyRect.Min.X, DirtyRect.Min.Y);
-	}
-	else if (!bWasCorrectNativeCefBuffer)
-	{
-		UE_LOG(LogWebBrowser, Verbose, TEXT("FCEFWebBrowserWindow::OnAcceleratedPaint: Frame size OK again after %zu frames: %dx%d -> %dx%d (%d, %d)"), NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), DirtyRect.Width(), DirtyRect.Height(), DirtyRect.Min.X, DirtyRect.Min.Y);
-	}
+		bool bWasCorrectNativeCefBuffer = bHasCorrectNativeCefBuffer;
+		bHasCorrectNativeCefBuffer = (DirtyRect == ViewportRect);
+		if (!bHasCorrectNativeCefBuffer)
+		{
+			UE_LOG(LogWebBrowser, Verbose, TEXT("FCEFWebBrowserWindow::OnAcceleratedPaint: Frame size still wrong after %zu frames: %dx%d -> %dx%d (%d, %d)"), NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), DirtyRect.Width(), DirtyRect.Height(), DirtyRect.Min.X, DirtyRect.Min.Y);
+		}
+		else if (!bWasCorrectNativeCefBuffer)
+		{
+			UE_LOG(LogWebBrowser, Verbose, TEXT("FCEFWebBrowserWindow::OnAcceleratedPaint: Frame size OK again after %zu frames: %dx%d -> %dx%d (%d, %d)"), NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), DirtyRect.Width(), DirtyRect.Height(), DirtyRect.Min.X, DirtyRect.Min.Y);
+		}
 
-	// During resizing, CEF occasionally sends textures with black bars either above/below or left/right and distorted content in between, we want to ignore these textures.
-	// Fortunately, the DirtyRect for these textures (and only these) has a non-zero X/Y depending on the black bars orientation, so we can detect them without inspecting the content.
-	if (DirtyRect.Min.X > 0 || DirtyRect.Min.Y > 0)
-	{
-		// force a CEF resize even if we were below the threshold, as CEF considers those "good" frames and will stop sending more until requested
-		NumFramesSinceViewportResize = MIN_FRAMES_FOR_CEF_RESIZE;
-		return;
+		// During resizing, CEF occasionally sends textures with black bars either above/below or left/right and distorted content in between, we want to ignore these textures.
+		// Fortunately, the DirtyRect for these textures (and only these) has a non-zero X/Y depending on the black bars orientation, so we can detect them without inspecting the content.
+		if (DirtyRect.Min.X > 0 || DirtyRect.Min.Y > 0)
+		{
+			// force a CEF resize even if we were below the threshold, as CEF considers those "good" frames and will stop sending more until requested
+			NumFramesSinceViewportResize = MIN_FRAMES_FOR_CEF_RESIZE;
+			return;
+		}
 	}
+#endif // UE_CEF_HAS_RESIZE_BUG
 
 	if (RHIRenderHelper && RHIRenderHelper->CopySharedTextureSync(UpdatableTextures[Type], SharedHandle, DirtyRect))
 	{
@@ -2869,31 +2916,20 @@ CefRefPtr<CefDictionaryValue> FCEFWebBrowserWindow::GetProcessInfo()
 	return Retval;
 }
 
-bool FCEFWebBrowserWindow::HasCorrectNativeCefBuffer() const
+void FCEFWebBrowserWindow::SetCaptureCefFrames(const bool bValue)
 {
 #if UE_CEF_HAS_RESIZE_BUG
-	return bHasCorrectNativeCefBuffer;
-#else
-	return true;
-#endif
-}
-
-void FCEFWebBrowserWindow::SetUseCapturedCefBuffer(const bool bValue)
-{
-#if UE_CEF_HAS_RESIZE_BUG && UE_WITH_CAPTURED_CEF_BUFFER
 	if (bValue)
 	{
-		if (!CapturedCefBuffer.IsValid())
+		if (!CapturedCefFrame.IsValid())
 		{
-			CapturedCefBuffer = MakeShared<FCapturedCefBuffer>();
+			CapturedCefFrame = MakeShared<FCEFCapturedFrame>();
 		}
 	}
 	else
 	{
-		CapturedCefBuffer.Reset();
+		CapturedCefFrame.Reset();
 	}
-#else
-	CapturedCefBuffer.Reset();
 #endif
 }
 
@@ -2906,14 +2942,9 @@ bool FCEFWebBrowserWindow::HasResizeBug() const
 #endif
 }
 
-TSharedPtr<FCapturedCefBuffer> FCEFWebBrowserWindow::GetCapturedCefBuffer()
-{
-	return CapturedCefBuffer; // ..may not be set
-}
-
 bool FCEFWebBrowserWindow::IsCefResizeNeeded() const
 {
-	if (!bHasCorrectNativeCefBuffer && !bViewportResizePending && NumFramesSinceViewportResize >= MIN_FRAMES_FOR_CEF_RESIZE)
+	if (!bHasCorrectNativeCefBuffer && NumFramesSinceViewportResize >= MIN_FRAMES_FOR_CEF_RESIZE)
 	{
 		UE_LOG(LogWebBrowser, Verbose, TEXT("FCEFWebBrowserWindow::IsCefResizeNeeded: Forcing CEF resize"));
 		return true;
@@ -2939,8 +2970,6 @@ void FCEFWebBrowserWindow::RequestCefResize()
 		InternalCefBrowser->GetHost()->Invalidate(PET_POPUP);
 	}
 #endif
-
-	bViewportResizePending = true;
 }
 
 bool FCEFWebBrowserWindow::OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> frame, CefProcessId SourceProcess, CefRefPtr<CefProcessMessage> Message)

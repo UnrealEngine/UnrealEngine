@@ -6,12 +6,10 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Images/SThrobber.h"
 #include "Framework/Application/SlateApplication.h"
+
 #if WITH_CEF3
-#include "Async/Async.h"
 #include "CEF/CEFWebBrowserWindow.h"
 #endif // WITH_CEF3
-#include "WebBrowserModule.h"
-#include "WebBrowserSingleton.h"
 
 #define LOCTEXT_NAMESPACE "WebBrowser"
 
@@ -26,26 +24,6 @@ SWebBrowser::~SWebBrowser()
 #endif
 }
 
-#if WITH_CEF3
-static TSharedRef<FCEFWebBrowserWindow> GetCefWebBrowserWindowChecked(const TSharedPtr<IWebBrowserWindow>& WebBrowserWindow)
-{
-	check(WebBrowserWindow.IsValid());
-	
-	const TSharedPtr<FCEFWebBrowserWindow> CefWebBrowserWindow = StaticCastSharedPtr<FCEFWebBrowserWindow>(WebBrowserWindow);
-	check(CefWebBrowserWindow.IsValid());
-	
-	return CefWebBrowserWindow.ToSharedRef();
-}
-#endif // WITH_CEF3
-
-static FWebBrowserSingleton& GetWebBrowserSingletonChecked()
-{
-	IWebBrowserModule& WebBrowserModule = FModuleManager::LoadModuleChecked<IWebBrowserModule>("WebBrowser");
-	FWebBrowserSingleton* WebBrowserSingleton = static_cast<FWebBrowserSingleton*>(WebBrowserModule.GetSingleton());
-	check(WebBrowserSingleton);
-	return *WebBrowserSingleton;
-}
-
 /*virtual*/ void SWebBrowser::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
@@ -54,68 +32,14 @@ static FWebBrowserSingleton& GetWebBrowserSingletonChecked()
 #if WITH_CEF3
 	if (WebBrowserWindow.IsValid()) 
 	{
-		if (const TSharedRef<FCEFWebBrowserWindow> CefWebBrowserWindow = GetCefWebBrowserWindowChecked(WebBrowserWindow);
-			CefWebBrowserWindow->HasResizeBug() && CefWebBrowserWindow->IsCefResizeNeeded())
+		const TSharedPtr<FCEFWebBrowserWindow> CefWebBrowserWindow = StaticCastSharedPtr<FCEFWebBrowserWindow>(WebBrowserWindow);
+		if (CefWebBrowserWindow.IsValid() && CefWebBrowserWindow->HasResizeBug() && CefWebBrowserWindow->IsCefResizeNeeded())
 		{
 			CefWebBrowserWindow->RequestCefResize();
 		}
 	}
 #endif // WITH_CEF3
 #endif // WITH_EDITOR
-}
-
-/*virtual*/ int32 SWebBrowser::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
-{
-#if WITH_EDITOR
-#if WITH_CEF3
-	if (WebBrowserWindow.IsValid())
-	{
-		if (const TSharedPtr<FCEFWebBrowserWindow> CefWebBrowserWindow = GetCefWebBrowserWindowChecked(WebBrowserWindow);
-			CefWebBrowserWindow->HasResizeBug())
-		{
-			// NOTE - We won't end up here if the CEF version doesn't require it.
-			
-			if (const TSharedPtr<FCapturedCefBuffer>& CapturedCefBuffer = CefWebBrowserWindow->GetCapturedCefBuffer();
-				CapturedCefBuffer.IsValid())
-			{
-				if (CefWebBrowserWindow->HasCorrectNativeCefBuffer())
-				{
-					// The CEF web browser can display the correct texture itself. So clean-up the captured CEF buffer's paint objects, if it has any.
-					// But do this on the next tick to avoid a white flash.
-
-					if (CapturedCefBuffer->HasPaintObjects())
-					{
-						AsyncTask(ENamedThreads::GameThread, [CapturedCefBuffer]() -> void
-							{
-								if (CapturedCefBuffer.IsValid())
-								{
-									CapturedCefBuffer->ClearPaintObjects();
-								}
-							});
-					}
-				}
-				else if (CapturedCefBuffer->MaybeUpdatePaintObjects())
-				{
-					// The CEF web browser can't display the correct texture itself. So paint the captured CEF buffer instead.
-					// NOTE - We still need to call the usual OnPaint() to make the web browser update, but we ignore what it actually paints. Instead, we
-					// only properly paint the captured CEF buffer.
-			
-					FSlateWindowElementList IgnoredDrawElements(FSlateApplication::Get().FindWidgetWindow(AsShared()));
-					SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, IgnoredDrawElements, LayerId, InWidgetStyle, bParentEnabled);
-
-					const FWidgetStyle CompoundedWidgetStyle = FWidgetStyle(InWidgetStyle)
-						.BlendColorAndOpacityTint(GetColorAndOpacity())
-						.SetForegroundColor(ShouldBeEnabled(bParentEnabled) ? GetForegroundColor() : GetDisabledForegroundColor() );
-
-					return CapturedCefBuffer->PaintCentered(AllottedGeometry, OutDrawElements, LayerId, CompoundedWidgetStyle);
-				}
-			}
-		}
-	}
-#endif // WITH_CEF3
-#endif // WITH_EDITOR
-
-	return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 }
 
 void SWebBrowser::Construct(const FArguments& InArgs, const TSharedPtr<IWebBrowserWindow>& InWebBrowserWindow)
@@ -249,21 +173,14 @@ void SWebBrowser::Construct(const FArguments& InArgs, const TSharedPtr<IWebBrows
 
 
 #if WITH_CEF3
-
-
 	if (WebBrowserWindow.IsValid()) 
 	{
-		const bool bUseSmoothScrolling = 
-#if WITH_EDITOR
-			(GIsPlayInEditorWorld ? false : InArgs._UseSmoothResizing)
-#else
-			false
-#endif // WITH_EDITOR
-			;
-		
-		GetCefWebBrowserWindowChecked(WebBrowserWindow)->SetUseCapturedCefBuffer(bUseSmoothScrolling);
+		const TSharedPtr<FCEFWebBrowserWindow> CefWebBrowserWindow = StaticCastSharedPtr<FCEFWebBrowserWindow>(WebBrowserWindow);
+		if (CefWebBrowserWindow.IsValid())
+		{
+			CefWebBrowserWindow->SetCaptureCefFrames(InArgs._UseSmoothResizing);
+		}
 	}
-
 
 	// Make the IME (Input Method Editor) work with HTML text input boxes on web pages,
 	// for non-ASCII languages, like "Chinese (Traditional, Taiwan)".
@@ -274,8 +191,6 @@ void SWebBrowser::Construct(const FArguments& InArgs, const TSharedPtr<IWebBrows
 			BindInputMethodSystem(InputMethodSystem);
 		}
 	}
-	
-	
 #endif
 }
 
