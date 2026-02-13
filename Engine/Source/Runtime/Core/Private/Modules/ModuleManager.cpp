@@ -898,7 +898,7 @@ void FModuleManager::OnObjectCleanup()
 				UE_LOG(LogModuleManager, Log, TEXT("OnObjectCleanup: unloading dynamic library '%s'"), *LibraryAndModulesIterator.Key());
 
 #if UE_DELEGATE_CHECK_LIFETIME
-				FMulticastDelegateSafetyLayer::RemoveAllDelegatesInModules(LibraryAndModulesIterator.Value());
+				FMulticastDelegateTracker::CheckForStaleDelegatesInModules(LibraryAndModulesIterator.Value());
 #endif // UE_DELEGATE_CHECK_LIFETIME
 
 				const uint64_t InitialMemUsed = FPlatformMemory::GetMemoryUsedFast();
@@ -1345,7 +1345,7 @@ bool FModuleManager::UnloadModule( const FName InModuleName, bool bIsShutdown, b
 #if IS_MONOLITHIC
 
 #if UE_DELEGATE_CHECK_LIFETIME
-			FMulticastDelegateSafetyLayer::RemoveAllDelegatesInModules({ InModuleName });
+			FMulticastDelegateTracker::CheckForStaleDelegatesInModules({ InModuleName });
 #endif // UE_DELEGATE_CHECK_LIFETIME
 
 #else

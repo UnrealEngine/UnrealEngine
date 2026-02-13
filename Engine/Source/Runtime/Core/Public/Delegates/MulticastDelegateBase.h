@@ -22,25 +22,25 @@
 
 #if UE_DELEGATE_CHECK_LIFETIME
 
-// Centralized registration layer for multicast delegates
-class FMulticastDelegateSafetyLayer
+// Centralized tracker for checking the lifetime of module-bound delegates registered to a multicast
+class FMulticastDelegateTracker
 {
 public:
 
-	virtual CORE_API ~FMulticastDelegateSafetyLayer();
-
 	// Register a delegate instance for a given module
-	CORE_API void RegisterDelegateInstance(FDelegateHandle DelegateHandle, FName ModuleName, FName CallsiteName);
+	static CORE_API void RegisterDelegateInstance(FDelegateHandle DelegateHandle, FName ModuleName, FName CallsiteName);
 
-	// Remove every delegate instance for this module
-	static CORE_API void RemoveAllDelegatesInModules(TConstArrayView<FName> ModuleNames);
+	// Unregister a delegate instance 
+	static CORE_API void UnregisterDelegateInstance(FDelegateHandle DelegateHandle);
 
-protected:
-
-	// We need this virtual wrapper because we're in a parent class for the actual delegate
-	virtual bool RemoveDelegateInstanceWrapper(FDelegateHandle Handle) = 0;
+	// Report stale delegates for a list of modules
+	static CORE_API void CheckForStaleDelegatesInModules(TConstArrayView<FName> ModuleNames);
 };
 
+#  define UE_UNREGISTER_MULTICAST_INSTANCE(Handle) FMulticastDelegateTracker::UnregisterDelegateInstance(Handle)
+
+#else
+#  define UE_UNREGISTER_MULTICAST_INSTANCE(Handle)
 #endif // UE_DELEGATE_CHECK_LIFETIME
 
 /**
@@ -48,9 +48,6 @@ protected:
  */
 template<typename UserPolicy>
 class TMulticastDelegateBase :
-#if UE_DELEGATE_CHECK_LIFETIME
-	protected FMulticastDelegateSafetyLayer,
-#endif // UE_DELEGATE_CHECK_LIFETIME
 	public TDelegateAccessHandlerBase<typename UserPolicy::FThreadSafetyMode>
 {
 protected:
@@ -70,6 +67,22 @@ public:
 	{
 		*this = MoveTemp(Other);
 	}
+
+#if UE_DELEGATE_CHECK_LIFETIME
+	~TMulticastDelegateBase()
+	{
+		FReadAccessScope ReadScope = GetReadAccessScope();
+
+		// We need multicasts to clean up after themselves so that unregistrations can be tracked
+		for (const UnicastDelegateType& DelegateBaseRef : InvocationList)
+		{
+			if (const IDelegateInstance* DelegateInstance = DelegateBaseRef.GetDelegateInstanceProtected())
+			{
+				UE_UNREGISTER_MULTICAST_INSTANCE(DelegateInstance->GetHandle());
+			}
+		}
+	}
+#endif // UE_DELEGATE_CHECK_LIFETIME
 
 	TMulticastDelegateBase& operator=(TMulticastDelegateBase&& Other)
 	{
@@ -169,6 +182,8 @@ public:
 				IDelegateInstance* DelegateInstance = DelegateBaseRef.GetDelegateInstanceProtected();
 				if ((DelegateInstance != nullptr) && DelegateInstance->HasSameObject(InUserObject))
 				{
+					UE_UNREGISTER_MULTICAST_INSTANCE(DelegateInstance->GetHandle());
+
 					// Manually unbind the delegate here so the compaction will find and remove it.
 					DelegateBaseRef.Unbind();
 					++Result;
@@ -194,6 +209,11 @@ public:
 					|| DelegateInstance->HasSameObject(InUserObject)
 					|| DelegateInstance->IsCompactable())
 				{
+					if (DelegateInstance)
+					{
+						UE_UNREGISTER_MULTICAST_INSTANCE(DelegateInstance->GetHandle());
+					}
+
 					InvocationList.RemoveAtSwap(InvocationListIndex, EAllowShrinking::No);
 					++Result;
 				}
@@ -328,6 +348,8 @@ protected:
 	{
 		FWriteAccessScope WriteScope = GetWriteAccessScope();
 
+		UE_UNREGISTER_MULTICAST_INSTANCE(Handle);
+
 		for (int32 InvocationListIndex = 0; InvocationListIndex < InvocationList.Num(); ++InvocationListIndex)
 		{
 			UnicastDelegateType& DelegateBase = InvocationList[InvocationListIndex];
@@ -343,16 +365,6 @@ protected:
 
 		return false;
 	}
-
-#if UE_DELEGATE_CHECK_LIFETIME
-
-protected:
-	virtual bool RemoveDelegateInstanceWrapper(FDelegateHandle Handle) override
-	{
-		return RemoveDelegateInstance(Handle);
-	}
-
-#endif // UE_DELEGATE_CHECK_LIFETIME
 
 private:
 
@@ -401,6 +413,11 @@ private:
 
 			if (DelegateInstance == nullptr	|| DelegateInstance->IsCompactable())
 			{
+				if (DelegateInstance)
+				{
+					UE_UNREGISTER_MULTICAST_INSTANCE(DelegateInstance->GetHandle());
+				}
+
 				InvocationList.RemoveAtSwap(InvocationListIndex, EAllowShrinking::No);
 			}
 			else
@@ -466,6 +483,8 @@ private:
 	{
 		for (UnicastDelegateType& DelegateBaseRef : InvocationList)
 		{
+			UE_UNREGISTER_MULTICAST_INSTANCE(DelegateBaseRef.GetHandle());
+
 			DelegateBaseRef.Unbind();
 		}
 

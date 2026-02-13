@@ -7,60 +7,50 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogDelegates, Log, All);
 
-struct FDelegateRegistration
-{
-	FDelegateRegistration(FDelegateHandle InRegisteredHandle, FName InRegisteredFunctionName)
-		: RegisteredHandle(InRegisteredHandle), RegisteredFunctionName(InRegisteredFunctionName)
-	{}
+using FDelegatesRegistrationsToCallingFunctions = TMap<FDelegateHandle, FName>;
+using FMulticastRegistrationsPerModule = TMap<FName, FDelegatesRegistrationsToCallingFunctions>;
 
-	FDelegateHandle RegisteredHandle;
-	FName RegisteredFunctionName;
+struct FMulticastDelegateTrackerData
+{
+	FMulticastRegistrationsPerModule LiveRegistrationsPerModule;
+	FCriticalSection LiveRegistrationsPerModuleLock;
+	TMpscQueue<FDelegateHandle> UnregisteredDelegates;
 };
 
-using FMulticastRegistrations = TArray<FDelegateRegistration>;
-using FMulticastModuleUsers = TMap<FName, FMulticastRegistrations>;
-
-static FCriticalSection GLiveMulticastSetLock;
-static TMap<FMulticastDelegateSafetyLayer*, FMulticastModuleUsers> GLiveMulticastMap;
-static TAtomic<bool> GIsRemovingDelegates = false;
+FMulticastDelegateTrackerData& GMulticastDelegateTrackerData()
+{
+	static FMulticastDelegateTrackerData StaticData;
+	return StaticData;
+}
 
 static bool GEnableDelegateLifetimeChecks = !UE_BUILD_SHIPPING;
 static FAutoConsoleVariableRef EnableDelegateLifetimeChecksCVar(
 	TEXT("Delegates.EnableDelegateLifetimeChecks"),
 	GEnableDelegateLifetimeChecks,
-	TEXT("When set, enable the lifetime checking and automatic unregistration of delegates subscribed to multicast delegates."),
+	TEXT("When set, enable the lifetime checking of module-bound delegate instances subscribed to multicast delegates."),
 	ECVF_Default);
 
-TMpscQueue<FMulticastDelegateSafetyLayer*>& GDestroyedMulticastQueue()
+void FMulticastDelegateTracker::RegisterDelegateInstance(FDelegateHandle DelegateHandle, FName ModuleName, FName CallingFunctionName)
 {
-	static TMpscQueue<FMulticastDelegateSafetyLayer*> StaticQueue;
-	return StaticQueue;
-}
-
-FMulticastDelegateSafetyLayer::~FMulticastDelegateSafetyLayer()
-{
-	if (GEnableDelegateLifetimeChecks)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(~FMulticastDelegateSafetyLayer);
-
-		checkf(!GIsRemovingDelegates, TEXT("Multicast destruction during delegate lifetime checks is unsafe!"));
-		GDestroyedMulticastQueue().Enqueue(this);
-	}
-}
-
-void FMulticastDelegateSafetyLayer::RegisterDelegateInstance(FDelegateHandle DelegateHandle, FName ModuleName, FName CallsiteName)
-{
-	if (GEnableDelegateLifetimeChecks)
+	if (ModuleName != NAME_None && GEnableDelegateLifetimeChecks)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RegisterDelegateInstance);
 
-		if (ModuleName != NAME_None)
-		{
-			FScopeLock Lock(&GLiveMulticastSetLock);
-			FMulticastModuleUsers& MulticastModuleUsers = GLiveMulticastMap.FindOrAdd(this);
-			FMulticastRegistrations& MulticastRegistrations = MulticastModuleUsers.FindOrAdd(ModuleName);
-			MulticastRegistrations.Emplace(FDelegateRegistration(DelegateHandle, CallsiteName));
-		}
+		FMulticastDelegateTrackerData& TrackerData = GMulticastDelegateTrackerData();
+
+		FScopeLock Lock(&TrackerData.LiveRegistrationsPerModuleLock);
+		FDelegatesRegistrationsToCallingFunctions& MulticastRegistrations = TrackerData.LiveRegistrationsPerModule.FindOrAdd(ModuleName);
+		MulticastRegistrations.Add(DelegateHandle, CallingFunctionName);
+	}
+}
+
+void FMulticastDelegateTracker::UnregisterDelegateInstance(FDelegateHandle DelegateHandle)
+{
+	if (GEnableDelegateLifetimeChecks)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UnregisterDelegateInstance);
+
+		GMulticastDelegateTrackerData().UnregisteredDelegates.Enqueue(DelegateHandle);
 	}
 }
 
@@ -68,92 +58,67 @@ static void RemoveDestroyedMulticastsFromLiveSet()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(RemoveDestroyedMulticastsFromLiveSet);
 
-	FScopeLock Lock(&GLiveMulticastSetLock);
+	FMulticastDelegateTrackerData& TrackerData = GMulticastDelegateTrackerData();
+	FScopeLock Lock(&TrackerData.LiveRegistrationsPerModuleLock);
 
-	FMulticastDelegateSafetyLayer* MulticastToDequeue;
-	while (GDestroyedMulticastQueue().Dequeue(MulticastToDequeue))
+	FDelegateHandle DelegateRegistrationToRemove;
+	while (TrackerData.UnregisteredDelegates.Dequeue(DelegateRegistrationToRemove))
 	{
-		GLiveMulticastMap.Remove(MulticastToDequeue);
+		for (TPair<FName, FDelegatesRegistrationsToCallingFunctions>& ModuleAndRegistrations : TrackerData.LiveRegistrationsPerModule)
+		{
+			if (FName* FoundFunctionName = ModuleAndRegistrations.Value.Find(DelegateRegistrationToRemove))
+			{
+				UE_LOG(LogDelegates, Verbose, TEXT("unregistered from %s: %s"), *ModuleAndRegistrations.Key.ToString(), *FoundFunctionName->ToString());
+				ModuleAndRegistrations.Value.Remove(DelegateRegistrationToRemove);
+				break;
+			}
+		}
 	}
 }
 
-void FMulticastDelegateSafetyLayer::RemoveAllDelegatesInModules(TConstArrayView<FName> ModuleNames)
+void FMulticastDelegateTracker::CheckForStaleDelegatesInModules(TConstArrayView<FName> ModuleNames)
 {
 	if (GEnableDelegateLifetimeChecks)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(RemoveAllDelegatesInModules);
-
-		int32 RemovedCount = 0;
-		int32 PendingDestroyedMulticastsCount = 0;
+		TRACE_CPUPROFILER_EVENT_SCOPE(CheckForStaleDelegatesInModules);
 
 		RemoveDestroyedMulticastsFromLiveSet();
 
-		FScopeLock Lock(&GLiveMulticastSetLock);
+		FMulticastDelegateTrackerData& TrackerData = GMulticastDelegateTrackerData();
+		FScopeLock Lock(&TrackerData.LiveRegistrationsPerModuleLock);
 
-		// First, remove all flushed multicasts. After this point, we won't check for more and assume no multicasts is destroyed in this time frame.
-		// This should be a safe assumption because almost all multicasts use the default unsafe policy, but it is checked in the destructor anyway.
-		GIsRemovingDelegates = true;
-
+		// Now find all live delegate registrations for each of those modules, and report them
+		for (FName ModuleName : ModuleNames)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(RemoveAllDelegatesInModules/Flush);
-
-			FMulticastDelegateSafetyLayer* MulticastToDequeue;
-			while (GDestroyedMulticastQueue().Dequeue(MulticastToDequeue))
+			if (FDelegatesRegistrationsToCallingFunctions* Registrations = TrackerData.LiveRegistrationsPerModule.Find(ModuleName))
 			{
-				GLiveMulticastMap.Remove(MulticastToDequeue);
-				PendingDestroyedMulticastsCount++;
-			}
-		}
-
-		// Now find all live delegate registrations for each of those modules, report them, and suppress them if needed.
-		for (auto LiveMulticastIt = GLiveMulticastMap.CreateIterator(); LiveMulticastIt; ++LiveMulticastIt)
-		{
-			FMulticastDelegateSafetyLayer* Multicast = LiveMulticastIt.Key();
-			FMulticastModuleUsers& MulticastModuleUsers = LiveMulticastIt.Value();
-
-			for (FName ModuleName : ModuleNames)
-			{
-				if (const FMulticastRegistrations* MulticastRegistrations = MulticastModuleUsers.Find(ModuleName))
+				for (const TPair<FDelegateHandle, FName>& DelegateRegistration : *Registrations)
 				{
-					for (const FDelegateRegistration& DelegateRegistration : *MulticastRegistrations)
-					{
-						if (Multicast->RemoveDelegateInstanceWrapper(DelegateRegistration.RegisteredHandle))
-						{
-							const FString ReportedMessage = FString::Printf(TEXT("stale delegate in %s: %s"), *ModuleName.ToString(), *DelegateRegistration.RegisteredFunctionName.ToString());
-							UE_LOG(LogDelegates, Error, TEXT("RemoveAllDelegatesInModules: %s"), *ReportedMessage);
-							ensureAlwaysMsgf(false, TEXT("%s"), *ReportedMessage);
-							RemovedCount++;
-						}
-					}
-
-					MulticastModuleUsers.Remove(ModuleName);
+					const FString ReportedMessage = FString::Printf(TEXT("stale delegate in %s: %s"), *ModuleName.ToString(), *DelegateRegistration.Value.ToString());
+					UE_LOG(LogDelegates, Error, TEXT("%s"), *ReportedMessage);
+					ensureAlwaysMsgf(false, TEXT("%s"), *ReportedMessage);
 				}
 			}
-
-			if (MulticastModuleUsers.Num() == 0)
-			{
-				LiveMulticastIt.RemoveCurrent();
-			}
 		}
 
-		GIsRemovingDelegates = false;
+		// Clear tracking data for every module we've checked so far
+		for (FName ModuleName : ModuleNames)
+		{
+			TrackerData.LiveRegistrationsPerModule.Remove(ModuleName);
+		}
 
 #if !UE_BUILD_SHIPPING
 
 		int32 TrackedDelegateInstances = 0;
-		size_t AllocatedSize = GLiveMulticastMap.GetAllocatedSize();
-		for (const TPair<FMulticastDelegateSafetyLayer*, FMulticastModuleUsers>& LiveMulticast : GLiveMulticastMap)
+		size_t AllocatedSize = TrackerData.LiveRegistrationsPerModule.GetAllocatedSize();
+		for (const TPair<FName, FDelegatesRegistrationsToCallingFunctions>& ModuleAndRegistrations : TrackerData.LiveRegistrationsPerModule)
 		{
-			AllocatedSize += LiveMulticast.Value.GetAllocatedSize();
-			for (const TPair<FName, FMulticastRegistrations>& MulticastModuleUser : LiveMulticast.Value)
-			{
-				TrackedDelegateInstances += MulticastModuleUser.Value.Num();
-				AllocatedSize += MulticastModuleUser.Value.GetAllocatedSize();
-			}
+			AllocatedSize += ModuleAndRegistrations.Value.GetAllocatedSize();
+			TrackedDelegateInstances += ModuleAndRegistrations.Value.Num();
 		}
 
-		UE_LOG(LogDelegates, Verbose, TEXT("RemoveAllDelegatesInModules: %d multicasts, %d in queue, %d instances, %dKB used for tracking"),
-			GLiveMulticastMap.Num(), PendingDestroyedMulticastsCount, TrackedDelegateInstances, AllocatedSize / 1024);
+		UE_LOG(LogDelegates, Verbose, TEXT("CheckForStaleDelegatesInModules: %d modules, %d tracked registrations, %dKB used for tracking"),
+			TrackerData.LiveRegistrationsPerModule.Num(), TrackedDelegateInstances, AllocatedSize / 1024);
 
 #endif // !UE_BUILD_SHIPPING
 	}
