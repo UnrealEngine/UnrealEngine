@@ -901,7 +901,16 @@ public:
 
 				#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 					// Render bounds
-					RenderBounds(Collector.GetPDI(ViewIndex), ViewFamily.EngineShowFlags, GetBounds(), IsSelected());
+					if (ViewMode == EGroomViewMode::Bounds)
+					{
+						FEngineShowFlags LocalShowFlags = ViewFamily.EngineShowFlags;
+						LocalShowFlags.Bounds = true;
+						RenderBounds(Collector.GetPDI(ViewIndex), LocalShowFlags, GetBounds(), true);
+					}
+					else
+					{
+						RenderBounds(Collector.GetPDI(ViewIndex), ViewFamily.EngineShowFlags, GetBounds(), IsSelected());
+					}
 				#endif
 				}
 			}

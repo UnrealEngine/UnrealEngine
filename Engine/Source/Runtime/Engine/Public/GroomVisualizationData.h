@@ -46,6 +46,7 @@ enum class EGroomViewMode : uint8
 	CardGuides,
 	Tile,
 	Memory,
+	Bounds,
 	Count
 };
 

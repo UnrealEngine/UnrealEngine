@@ -84,6 +84,7 @@ EGroomViewMode GetGroomViewMode(const FSceneView& View)
 			case 38: return EGroomViewMode::AO;
 			case 39: return EGroomViewMode::ClumpID;
 			case 40: return EGroomViewMode::Memory;
+			case 41: return EGroomViewMode::Bounds;
 			default: break;
 			}
 		}
@@ -142,6 +143,7 @@ const TCHAR* GetGroomViewModeName(EGroomViewMode In)
 	case EGroomViewMode::LODColoration:				return TEXT("LODColoration");
 	case EGroomViewMode::CardGuides:				return TEXT("CardGuides");
 	case EGroomViewMode::Memory:					return TEXT("Memory");
+	case EGroomViewMode::Bounds:					return TEXT("Bounds");
 	}
 	return TEXT("None");
 }
@@ -232,6 +234,7 @@ void FGroomVisualizationData::Initialize()
 		AddVisualizationMode(ModeMap, true, EGroomViewMode::AO,							LOCTEXT("AO", "Per-CV AO"),									LOCTEXT("AODesc", "Control point AO  (optional)"));
 		AddVisualizationMode(ModeMap, true, EGroomViewMode::ClumpID,					LOCTEXT("ClumpID", "Clump ID"),								LOCTEXT("ClumpIDDesc", "Curve clumpID  (optional)"));
 		AddVisualizationMode(ModeMap, true, EGroomViewMode::Memory,						LOCTEXT("Memory", "Memory"),								LOCTEXT("MemoryDesc", "Memory"));
+		AddVisualizationMode(ModeMap, true, EGroomViewMode::Bounds,						LOCTEXT("Bounds", "Bounds"),								LOCTEXT("BoundsDesc", "Bounds"));
 
 		ConsoleDocumentationVisualizationMode = ConfigureConsoleCommand(ModeMap);
 	}
