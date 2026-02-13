@@ -205,6 +205,9 @@ struct FDataflowEditorVertexAttributePaintToolDisplayProperties
 	bool bShowValues = false;
 
 	UPROPERTY()
+	bool bShowValuesOnlySelected = false;
+
+	UPROPERTY()
 	float MinValue = 0;
 
 	UPROPERTY()
@@ -497,7 +500,7 @@ public:
 	UE_API void ApplyValueToSelection(EDataflowEditorToolEditOperation Operation, float InValue, bool bWithTransaction = true);
 	UE_API void MirrorValues();
 
-	UE_API TArray<int32> GetSelectedVertices() const;
+	UE_API const TArray<int32>& GetSelectedVertices() const;
 
 	UE_API void SetFocusInViewport() const;
 
@@ -622,6 +625,7 @@ protected:
 	FVector3d CurrentBaryCentricCoords;
 	UE_API int32 GetBrushNearestVertex() const;
 	UE_API int32 GetBrushNearestVertexAccurate() const;
+	UE_API float GetAverageWeightValueFromSelection() const;
 
 	TSet<int32> AccumulatedTriangleROI;
 	bool bUndoUpdatePending = false;

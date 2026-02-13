@@ -479,11 +479,49 @@ namespace UE::Dataflow::Editor
 							const bool bIsChecked = (ToolProperties.IsValid() && ToolProperties->DisplayProperties.bShowValues);
 							return bIsChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 						})
-					.OnCheckStateChanged_Lambda([ToolProperties = ToolProperties](ECheckBoxState InCheckBoxState)
+					.OnCheckStateChanged_Lambda([Tool = Tool, ToolProperties = ToolProperties](ECheckBoxState InCheckBoxState)
 						{
 							if (ToolProperties.IsValid())
 							{
 								ToolProperties->DisplayProperties.bShowValues = (InCheckBoxState == ECheckBoxState::Checked);
+								if (Tool.IsValid())
+								{
+									Tool->SetFocusInViewport();
+								}
+							}
+						})
+			];
+
+		MeshDisplayCategory.AddCustomRow(LOCTEXT("ValuesDisplay_OnlySelected_Row", "Values Display - Only Selected"), false)
+			.Visibility(TAttribute<EVisibility>::CreateLambda(
+				[Tool = Tool]() 
+				{ 
+					return (Tool.IsValid() && !Tool->IsInBrushMode()) ? EVisibility::Visible: EVisibility::Collapsed;
+				}))
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("ValuesDisplay_OnlySelected_Label", "Only Selected"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.ToolTipText(LOCTEXT("ValuesDisplay_onlySelected_Tooltip", "In mesh selection mode, only show values for the corresponding selected vertices"))
+			]
+			.ValueContent()
+			[
+				SNew(SCheckBox)
+					.IsChecked_Lambda([ToolProperties = ToolProperties]()
+						{
+							const bool bIsChecked = (ToolProperties.IsValid() && ToolProperties->DisplayProperties.bShowValuesOnlySelected);
+							return bIsChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						})
+					.OnCheckStateChanged_Lambda([Tool= Tool, ToolProperties = ToolProperties](ECheckBoxState InCheckBoxState)
+						{
+							if (ToolProperties.IsValid())
+							{
+								ToolProperties->DisplayProperties.bShowValuesOnlySelected = (InCheckBoxState == ECheckBoxState::Checked);
+								if (Tool.IsValid())
+								{
+									Tool->SetFocusInViewport();
+								}
 							}
 						})
 			];
@@ -888,9 +926,19 @@ namespace UE::Dataflow::Editor
 			.NameContent()
 			[
 				SNew(STextBlock)
-					.Text(LOCTEXT("ValueAtBrushLabel", "Value At Brush"))
+					.Text_Lambda([Tool = Tool]()
+						{
+							return (Tool.IsValid() && Tool->IsInBrushMode())
+								? LOCTEXT("ValueAtBrushLabel", "Value At Brush")
+								: LOCTEXT("ValueOfSelectionLabel", "Value Of Selection");
+						})
 					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-					.ToolTipText(LOCTEXT("ValueAtBrushTooltip", "The value where the brush is loclated. The exact method used to compute it can be changed in the combobox below"))
+					.ToolTipText_Lambda([Tool = Tool]()
+						{
+							return (Tool.IsValid() && Tool->IsInBrushMode())
+								? LOCTEXT("ValueAtBrushTooltip", "The value where the brush is loclated. The exact method used to compute it can be changed in the combobox below")
+								: LOCTEXT("ValueOfSelectionTooltip", "The average value of selected vertices.");
+						})
 			]
 			.ValueContent()
 			[
@@ -907,6 +955,11 @@ namespace UE::Dataflow::Editor
 	void FVertexAttributePaintToolDetailCustomization::AddBrushValueQueryMethodRow(IDetailCategoryBuilder& BrushCategory) const
 	{
 		BrushCategory.AddCustomRow(LOCTEXT("ValueQueryMethodBrushCategory", "ValueAtBrush"), false)
+			.Visibility(TAttribute<EVisibility>::CreateLambda(
+				[Tool = Tool]() 
+				{ 
+					return (Tool.IsValid() && Tool->IsInBrushMode()) ? EVisibility::Visible : EVisibility::Collapsed;
+				}))
 			.NameContent()
 			[
 				SNew(STextBlock)

@@ -1380,7 +1380,7 @@ FBox UDataflowEditorVertexAttributePaintTool::GetWorldSpaceFocusBox()
 	{
 		if (PreviewMesh && PreviewMesh->GetMesh())
 		{
-			TArray<int32> SelectedVertices = GetSelectedVertices();
+			const TArray<int32>& SelectedVertices = GetSelectedVertices();
 			if (!SelectedVertices.IsEmpty())
 			{
 				const FDynamicMesh3* Mesh = PreviewMesh->GetMesh();
@@ -2156,13 +2156,14 @@ void UDataflowEditorVertexAttributePaintTool::SetComponentSelectionMode(ECompone
 	}
 }
 
-TArray<int32> UDataflowEditorVertexAttributePaintTool::GetSelectedVertices() const
+const TArray<int32>& UDataflowEditorVertexAttributePaintTool::GetSelectedVertices() const
 {
+	static TArray<int32> EmptySelection;
 	if (MeshSelector)
 	{
 		return MeshSelector->GetSelectedVertices();
 	}
-	return {};
+	return EmptySelection;
 }
 
 void UDataflowEditorVertexAttributePaintTool::ApplyValueToSelection(EDataflowEditorToolEditOperation Operation, float InValue, bool bWithTransaction)
@@ -2213,7 +2214,7 @@ void UDataflowEditorVertexAttributePaintTool::PruneSelection(float Threshold)
 		return;
 	}
 
-	TArray<int32> SelectVertices = UDataflowEditorVertexAttributePaintTool::GetSelectedVertices();
+	const TArray<int32>& SelectVertices = UDataflowEditorVertexAttributePaintTool::GetSelectedVertices();
 	if (SelectVertices.IsEmpty())
 	{
 		return;
@@ -2250,7 +2251,7 @@ void UDataflowEditorVertexAttributePaintTool::CopyAverageFromSelectionToClipboar
 {
 	using namespace UE::DataflowEditorVertexAttributePaintTool::Private;
 
-	TArray<int32> SelectVertices = GetSelectedVertices();
+	const TArray<int32>& SelectVertices = GetSelectedVertices();
 	if (SelectVertices.IsEmpty())
 	{
 		const FText NotificationText = FText::FromString(TEXT("No vertices were selected. Nothing was copied to the clipboard."));
@@ -2666,25 +2667,43 @@ void UDataflowEditorVertexAttributePaintTool::DrawHUD(FCanvas* Canvas, IToolsCon
 						}
 					});
 
-				for (int32 VertexID = 0; VertexID < MaxVertexId; ++VertexID)
-				{
-					if (VertexVisibility[VertexID])
+				auto DrawValue = 
+					[this, &VertexVisibility, &MinValue, &MaxValue, &ValueRange, &NumberFormattingOptions, &Canvas, &RenderAPI, &Mesh]
+					(int32 VertexID)
 					{
-						const float NormalizedValue = VertexData.GetValue(VertexID);
-						const float RemappedValue = MinValue + NormalizedValue * ValueRange;
-						const FText ValueText = FText::AsNumber(RemappedValue, &NumberFormattingOptions);
+						if (VertexVisibility.IsValidIndex(VertexID) && VertexVisibility[VertexID])
+						{
+							const float NormalizedValue = VertexData.GetValue(VertexID);
+							const float RemappedValue = MinValue + NormalizedValue * ValueRange;
+							const FText ValueText = FText::AsNumber(RemappedValue, &NumberFormattingOptions);
 
-						const FVector3d VtxPosition = Mesh->GetVertex(VertexID);
-						const FVector4 ScreenBrushPos = RenderAPI->GetSceneView()->WorldToScreen(VtxPosition);
-						FVector2D ScreenBrushPos2D = FVector2D(ScreenBrushPos.X, ScreenBrushPos.Y);
-						RenderAPI->GetSceneView()->ScreenToPixel(ScreenBrushPos, ScreenBrushPos2D);
+							const FVector3d VtxPosition = Mesh->GetVertex(VertexID);
+							const FVector4 ScreenBrushPos = RenderAPI->GetSceneView()->WorldToScreen(VtxPosition);
+							FVector2D ScreenBrushPos2D = FVector2D(ScreenBrushPos.X, ScreenBrushPos.Y);
+							RenderAPI->GetSceneView()->ScreenToPixel(ScreenBrushPos, ScreenBrushPos2D);
 
-						FCanvasTextItem TextItem(ScreenBrushPos2D, ValueText, GEngine->GetLargeFont(), FLinearColor::White);
-						TextItem.EnableShadow(FLinearColor::Black);
-						TextItem.bCentreX = true;
-						Canvas->DrawItem(TextItem);
+							FCanvasTextItem TextItem(ScreenBrushPos2D, ValueText, GEngine->GetLargeFont(), FLinearColor::White);
+							TextItem.EnableShadow(FLinearColor::Black);
+							TextItem.bCentreX = true;
+							Canvas->DrawItem(TextItem);
+						}
+					};
+
+				if (IsInBrushMode() || ToolProperties->DisplayProperties.bShowValuesOnlySelected == false)
+				{
+					for (int32 VertexID = 0; VertexID < MaxVertexId; ++VertexID)
+					{
+						DrawValue(VertexID);
 					}
-				};
+				}
+				else
+				{
+					const TArray<int32>& SelectedVertices = GetSelectedVertices();
+					for (const int32 VertexID : SelectedVertices)
+					{
+						DrawValue(VertexID);
+					}
+				}
 			}
 		}
 	}
@@ -2757,27 +2776,17 @@ void UDataflowEditorVertexAttributePaintTool::OnTick(float DeltaTime)
 	}
 
 	// Get value at brush location
-	const bool bShouldPickWeight = bPendingPickWeight && IsStampPending() == false;
-//	const bool bShouldUpdateValueAtBrush = IsInBrushSubMode();
-
-	//if (bShouldPickWeight /*|| bShouldUpdateValueAtBrush*/)
+	if (IsInBrushMode())
 	{
 		if (GetSculptMesh()->IsTriangle(GetBrushTriangleID()))
 		{
 			const double HitWeightValue = GetCurrentWeightValueUnderBrush();
-
-			//if (bShouldPickWeight)
-			//{
-			//	ToolProperties->BrushProperties.AttributeValue = HitWeightValue;
-			//	NotifyOfPropertyChangeByTool(ToolProperties);
-			//}
-
-			/*if (bShouldUpdateValueAtBrush)*/
-			{
-				ToolProperties->BrushProperties.ValueAtBrush = HitWeightValue;
-			}
+			ToolProperties->BrushProperties.ValueAtBrush = HitWeightValue;
 		}
-		//bPendingPickWeight = false;
+	}
+	else
+	{
+		ToolProperties->BrushProperties.ValueAtBrush = GetAverageWeightValueFromSelection();
 	}
 
 	auto ExecuteStampOperation = [this](int StampIndex, const FRay& StampRay)
@@ -3062,6 +3071,11 @@ int32 UDataflowEditorVertexAttributePaintTool::GetBrushNearestVertexAccurate() c
 	}
 
 	return NearestVertexIndex;
+}
+
+float UDataflowEditorVertexAttributePaintTool::GetAverageWeightValueFromSelection() const
+{
+	return VertexData.GetAverageValue(GetSelectedVertices());
 }
 
 void UDataflowEditorVertexAttributePaintTool::UpdateBrushType(EDataflowEditorToolEditOperation BrushMode)
