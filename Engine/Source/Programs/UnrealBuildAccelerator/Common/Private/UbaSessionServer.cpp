@@ -611,7 +611,7 @@ namespace uba
 		//m_trace.RemoteExecutionDisabled();
 	}
 
-	void SessionServer::DisableRemoteExecutionOnAgent(const tchar* agentName)
+	bool SessionServer::DisableRemoteExecutionOnAgent(const tchar* agentName)
 	{
 		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, queueLock);
 		for (auto s : m_clientSessions)
@@ -619,8 +619,9 @@ namespace uba
 			if (s->name != agentName)
 				continue;
 			s->remoteExecutionEnabled = false;
-			break;
+			return true;
 		}
+		return false;
 	}
 
 	void SessionServer::SetCustomCasKeyFromTrackedInputs(const tchar* fileName_, const tchar* workingDir_, const u8* trackedInputs, u32 trackedInputsBytes)
