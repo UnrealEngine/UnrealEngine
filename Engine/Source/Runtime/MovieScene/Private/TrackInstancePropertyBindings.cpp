@@ -154,6 +154,11 @@ void ResolvePropertyRecursive(void* BasePointer, UStruct* InStruct, TArrayView<c
 					return;
 				}
 			}
+			else
+			{
+				// The property path goes into an invalid index of the array.
+				OutResolutionState.bIsValid = false;
+			}
 		}
 		else
 		{
