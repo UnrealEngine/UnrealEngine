@@ -122,7 +122,10 @@ bool FTmvMediaTranscodeJobSettings::IsOutputPathSet() const
 
 UTmvMediaTranscodeJob::UTmvMediaTranscodeJob()
 {
-	ITmvMediaTranscodeJobManager::SafeRegisterTranscodeJob(this);
+	if(!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		ITmvMediaTranscodeJobManager::SafeRegisterTranscodeJob(this);
+	}
 }
 
 void UTmvMediaTranscodeJob::SetId(const FGuid& InId)
@@ -130,7 +133,6 @@ void UTmvMediaTranscodeJob::SetId(const FGuid& InId)
 	Id = InId;
 	ITmvMediaTranscodeJobManager::SafeRegisterTranscodeJob(this);
 }
-
 
 bool UTmvMediaTranscodeJob::Start(double InCurrentTime)
 {
