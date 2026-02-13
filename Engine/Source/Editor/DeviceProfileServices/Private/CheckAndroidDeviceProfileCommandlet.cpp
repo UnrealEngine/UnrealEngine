@@ -114,7 +114,7 @@ int32 UCheckAndroidDeviceProfileCommandlet::Main(const FString& RawCommandLine)
 	{
 		do
 		{
-			TMap<FName, FString> DeviceParameters;
+			TMap<FString, FString> DeviceParameters;
 			FString DeviceName;
 			FString OutputFilename;
 			if (DeviceSpecificationFileNames.Num())
@@ -133,32 +133,32 @@ int32 UCheckAndroidDeviceProfileCommandlet::Main(const FString& RawCommandLine)
 			else
 			{
 				DeviceName = TEXT("[no name]");
-				DeviceParameters.Add(FName(TEXT("SRC_GPUFamily")), Params.FindRef(TEXT("GPUFamily")));
-				DeviceParameters.Add(FName(TEXT("SRC_GLVersion")), Params.FindRef(TEXT("GLVersion")));
-				DeviceParameters.Add(FName(TEXT("SRC_VulkanAvailable")), Params.FindRef(TEXT("VulkanAvailable")));
-				DeviceParameters.Add(FName(TEXT("SRC_VulkanVersion")), Params.FindRef(TEXT("VulkanVersion")));
-				DeviceParameters.Add(FName(TEXT("SRC_AndroidVersion")), Params.FindRef(TEXT("AndroidVersion")));
-				DeviceParameters.Add(FName(TEXT("SRC_DeviceMake")),
+				DeviceParameters.Add(TEXT("SRC_GPUFamily"), Params.FindRef(TEXT("GPUFamily")));
+				DeviceParameters.Add(TEXT("SRC_GLVersion"), Params.FindRef(TEXT("GLVersion")));
+				DeviceParameters.Add(TEXT("SRC_VulkanAvailable"), Params.FindRef(TEXT("VulkanAvailable")));
+				DeviceParameters.Add(TEXT("SRC_VulkanVersion"), Params.FindRef(TEXT("VulkanVersion")));
+				DeviceParameters.Add(TEXT("SRC_AndroidVersion"), Params.FindRef(TEXT("AndroidVersion")));
+				DeviceParameters.Add(TEXT("SRC_DeviceMake"),
 					Tokens.Num() == 2 ? Tokens[0] :
 					Params.FindRef(TEXT("DeviceMake")));
-				DeviceParameters.Add(FName(TEXT("SRC_DeviceModel")),
+				DeviceParameters.Add(TEXT("SRC_DeviceModel"),
 					Tokens.Num() == 1 ? Tokens[0] :
 					Tokens.Num() == 2 ? Tokens[1] :
 					Params.FindRef(TEXT("DeviceModel")));
-				DeviceParameters.Add(FName(TEXT("SRC_DeviceBuildNumber")), Params.FindRef(TEXT("DeviceBuildNumber")));
-				DeviceParameters.Add(FName(TEXT("SRC_UsingHoudini")), Params.FindRef(TEXT("UsingHoudini")));
-				DeviceParameters.Add(FName(TEXT("SRC_Hardware")), Params.FindRef(TEXT("Hardware")));
-				DeviceParameters.Add(FName(TEXT("SRC_Chipset")), Params.FindRef(TEXT("Chipset")));
-				DeviceParameters.Add(FName(TEXT("SRC_TotalPhysicalGB")), Params.FindRef(TEXT("TotalPhysicalGB")));
-				DeviceParameters.Add(FName(TEXT("SRC_HMDSystemName")), TEXT(""));
-				DeviceParameters.Add(FName(TEXT("SRC_SM5Available")), Params.FindRef(TEXT("SM5Available")));
-				DeviceParameters.Add(FName(TEXT("SRC_ResolutionX")), Params.FindRef(TEXT("ResolutionX")));
-				DeviceParameters.Add(FName(TEXT("SRC_ResolutionY")), Params.FindRef(TEXT("ResolutionY")));
-				DeviceParameters.Add(FName(TEXT("SRC_InsetsLeft")), Params.FindRef(TEXT("InsetsLeft")));
-				DeviceParameters.Add(FName(TEXT("SRC_InsetsTop")), Params.FindRef(TEXT("InsetsTop")));
-				DeviceParameters.Add(FName(TEXT("SRC_InsetsRight")), Params.FindRef(TEXT("InsetsRight")));
-				DeviceParameters.Add(FName(TEXT("SRC_InsetsBottom")), Params.FindRef(TEXT("InsetsBottom")));
-				DeviceParameters.Add(FName(TEXT("SRC_VKQuality")), Params.FindRef(TEXT("VKQuality")));
+				DeviceParameters.Add(TEXT("SRC_DeviceBuildNumber"), Params.FindRef(TEXT("DeviceBuildNumber")));
+				DeviceParameters.Add(TEXT("SRC_UsingHoudini"), Params.FindRef(TEXT("UsingHoudini")));
+				DeviceParameters.Add(TEXT("SRC_Hardware"), Params.FindRef(TEXT("Hardware")));
+				DeviceParameters.Add(TEXT("SRC_Chipset"), Params.FindRef(TEXT("Chipset")));
+				DeviceParameters.Add(TEXT("SRC_TotalPhysicalGB"), Params.FindRef(TEXT("TotalPhysicalGB")));
+				DeviceParameters.Add(TEXT("SRC_HMDSystemName"), TEXT(""));
+				DeviceParameters.Add(TEXT("SRC_SM5Available"), Params.FindRef(TEXT("SM5Available")));
+				DeviceParameters.Add(TEXT("SRC_ResolutionX"), Params.FindRef(TEXT("ResolutionX")));
+				DeviceParameters.Add(TEXT("SRC_ResolutionY"), Params.FindRef(TEXT("ResolutionY")));
+				DeviceParameters.Add(TEXT("SRC_InsetsLeft"), Params.FindRef(TEXT("InsetsLeft")));
+				DeviceParameters.Add(TEXT("SRC_InsetsTop"), Params.FindRef(TEXT("InsetsTop")));
+				DeviceParameters.Add(TEXT("SRC_InsetsRight"), Params.FindRef(TEXT("InsetsRight")));
+				DeviceParameters.Add(TEXT("SRC_InsetsBottom"), Params.FindRef(TEXT("InsetsBottom")));
+				DeviceParameters.Add(TEXT("SRC_VKQuality"), Params.FindRef(TEXT("VKQuality")));
 			}
 			AndroidDeviceProfileSelector->SetSelectorProperties(DeviceParameters);
 			FString ProfileName = ForcedDeviceProfileName.IsEmpty() ? AndroidDeviceProfileSelector->GetDeviceProfileName() : ForcedDeviceProfileName;
@@ -193,29 +193,29 @@ int32 UCheckAndroidDeviceProfileCommandlet::Main(const FString& RawCommandLine)
 
 			if (!OutputFilename.IsEmpty())
 			{
-				FString output;
+				FStringBuilderBase Output;
 
 				if (!DeviceName.IsEmpty())
 				{
-					output += FString::Printf(TEXT("Device name : %s\n\n"), *DeviceName);
+					Output.Appendf(TEXT("Device name : %s\n\n"), *DeviceName);
 				}
 				if (!Profile)
 				{
-					output += FString::Printf(TEXT("Failed to find device profile : %s\n\n"), *ProfileName);
+					Output.Appendf(TEXT("Failed to find device profile : %s\n\n"), *ProfileName);
 				}
 
 				OutputFilename = DeviceName + TEXT("_") + DeviceParameters.FindChecked(TEXT("SRC_GPUFamily")) + TEXT("_") + DeviceParameters.FindChecked(TEXT("SRC_TotalPhysicalGB")) + TEXT("GB.txt");
-				output += FString::Printf(TEXT("AndroidDeviceProfileSelector Params:\n"));
-				TArray<FName> SortedKeys;
+				Output.Appendf(TEXT("AndroidDeviceProfileSelector Params:\n"));
+				TArray<FString> SortedKeys;
 				DeviceParameters.GenerateKeyArray(SortedKeys);
 				//SortedKeys.Sort();
-				for (FName& ParamKey : SortedKeys)
+				for (const FString& ParamKey : SortedKeys)
 				{
-					output += FString::Printf(TEXT("[%s]=%s\n"), *ParamKey.ToString(), *DeviceParameters.FindChecked(ParamKey));
+					Output.Appendf(TEXT("[%s]=%s\n"), *ParamKey, *DeviceParameters.FindChecked(ParamKey));
 				}
-				output += FString::Printf(TEXT("\nDevice Mem Bucket: %s\n"), LexToString(MemorySizeBucket));
+				Output.Appendf(TEXT("\nDevice Mem Bucket: %s\n"), LexToString(MemorySizeBucket));
 
-				output += FString::Printf(TEXT("\nSelected fragments :\n%s"), SelectedFragments.Num() == 0 ? TEXT("-none-\n") : TEXT(""));
+				Output.Appendf(TEXT("\nSelected fragments :\n%s"), SelectedFragments.Num() == 0 ? TEXT("-none-\n") : TEXT(""));
 				for (FSelectedFragmentProperties& Fragment : SelectedFragments)
 				{
 					FString FragTag;
@@ -223,16 +223,16 @@ int32 UCheckAndroidDeviceProfileCommandlet::Main(const FString& RawCommandLine)
 					{
 						FragTag = TEXT("[") + Fragment.Tag.ToString() + TEXT("]");
 					}
-					output += FString::Printf(TEXT("%s%s : Enabled=%s\n"), *FragTag, *Fragment.Fragment, Fragment.bEnabled ? TEXT("true") : TEXT("false"));
+					Output.Appendf(TEXT("%s%s : Enabled=%s\n"), *FragTag, *Fragment.Fragment, Fragment.bEnabled ? TEXT("true") : TEXT("false"));
 				}
 
-				output += FString::Printf(TEXT("\n\nSelected device Profile: %s\nSelected device profile description: %s\n"), *ProfileName, *ProfileDescription);
+				Output.Appendf(TEXT("\n\nSelected device Profile: %s\nSelected device profile description: %s\n"), *ProfileName, *ProfileDescription);
 
 				// may not want this:
 				const bool bSortCVars = true;
 				if (bSortCVars)
 				{
-					output += FString::Printf(TEXT("Sorted "));
+					Output.Appendf(TEXT("Sorted "));
 					CVars.Sort();
 				}
 				FString CVarsOnly = FString::Printf(TEXT("CVars:\n"));
@@ -241,8 +241,8 @@ int32 UCheckAndroidDeviceProfileCommandlet::Main(const FString& RawCommandLine)
 				{
 					CVarsOnly += FString::Printf(TEXT("%s\n"), *CVar);
 				}
-				output += CVarsOnly;
-				FFileHelper::SaveStringToFile(output, *(OutputFolder / OutputFilename));
+				Output.Append(CVarsOnly);
+				FFileHelper::SaveStringToFile(Output.ToString(), *(OutputFolder / OutputFilename));
 
 				FFileHelper::SaveStringToFile(CVarsOnly, *(OutputFolder / TEXT("CVarsOnly") / OutputFilename));
 			}

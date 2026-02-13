@@ -140,7 +140,7 @@ void FIOSPreviewDeviceProfileSelectorModule::ExportDeviceParametersToJson(FStrin
 #endif
 }
 
-void FIOSPreviewDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& JsonLocation, TMap<FName, FString>& OutDeviceParameters)
+void FIOSPreviewDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& JsonLocation, TMap<FString, FString>& OutDeviceParameters)
 {
 	TSharedPtr<FJsonObject> JsonRootObject;
 	FString Json;
@@ -155,7 +155,7 @@ void FIOSPreviewDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString
 	if (JsonRootObject.IsValid() && FJsonObjectConverter::JsonAttributesToUStruct(JsonRootObject->Values, FPIEPreviewDeviceSpecifications::StaticStruct(), &DeviceSpecs, 0, 0))
 	{
 		FPIEIOSDeviceProperties& IOSProperties = DeviceSpecs.IOSProperties;
-		OutDeviceParameters.Add(FName(TEXT("SRC_DeviceModel")), IOSProperties.DeviceModel);
+		OutDeviceParameters.Add((TEXT("SRC_DeviceModel")), IOSProperties.DeviceModel);
 	}
 }
 
@@ -178,14 +178,14 @@ const EShaderPlatform FIOSPreviewDeviceProfileSelectorModule::GetPreviewShaderPl
 	return PreviewPlatform;
 }
 
-void FIOSPreviewDeviceProfileSelectorModule::SetSelectorProperties(const TMap<FName, FString>& InSelectorProperties)
+void FIOSPreviewDeviceProfileSelectorModule::SetSelectorProperties(const TMap<FString, FString>& InSelectorProperties)
 {
 	SelectorProperties = InSelectorProperties;
 }
 
 bool FIOSPreviewDeviceProfileSelectorModule::GetSelectorPropertyValue(const FName& PropertyType, FString& PropertyValueOUT)
 {
-	if (const FString* Found = SelectorProperties.Find(PropertyType))
+	if (const FString* Found = SelectorProperties.Find(PropertyType.ToString()))
 	{
 		PropertyValueOUT = *Found;
 		return true;

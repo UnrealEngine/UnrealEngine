@@ -52,7 +52,7 @@ public:
 	* @Param JsonLocation Json location
 	* @Param OutDeviceParameters the device parameters read from Json
 	 */
-	virtual void GetDeviceParametersFromJson(FString& JsonLocation, TMap<FName, FString>& OutDeviceParameters) {}
+	virtual void GetDeviceParametersFromJson(FString& JsonLocation, TMap<FString, FString>& OutDeviceParameters) {}
 	
 	/**
 	 * Get the ConstrainedAspectRatio of the Device
@@ -89,7 +89,7 @@ public:
 	* Set or override the selector specific properties.
 	* @param SelectorProperties	A map of parameters to be used by device profile matching logic.
 	*/
-	virtual void SetSelectorProperties(const TMap<FName, FString>& SelectorProperties) { }
+	virtual void SetSelectorProperties(const TMap<FString, FString>& SelectorProperties) { }
 
 	/*
 	* Find a custom profile selector property value.

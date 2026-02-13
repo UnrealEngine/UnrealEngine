@@ -21,10 +21,10 @@ void FAndroidDeviceProfileSelectorRuntimeModule::ShutdownModule()
 }
 
 // Build the selector params for the current device.
-static const TMap<FName,FString>& GetDeviceSelectorParams()
+static const TMap<FString,FString>& GetDeviceSelectorParams()
 {
 	static bool bInitialized = false;
-	static TMap<FName, FString> AndroidParams;
+	static TMap<FString, FString> AndroidParams;
 	if(!bInitialized)
 	{
 		bInitialized = true;
@@ -64,21 +64,21 @@ static const TMap<FName,FString>& GetDeviceSelectorParams()
 			HMDRequestedProfileName = IHeadMountedDisplayModule::Get().GetDeviceSystemName();
 		}
 
-		AndroidParams.Add(FAndroidProfileSelectorSourceProperties::SRC_GPUFamily, GetParam(FAndroidMisc::GetGPUFamily(), TEXT("gpu")));
-		AndroidParams.Add(FAndroidProfileSelectorSourceProperties::SRC_GLVersion, FAndroidMisc::GetGLVersion());
-		AndroidParams.Add(FAndroidProfileSelectorSourceProperties::SRC_VulkanAvailable, FAndroidMisc::IsVulkanAvailable() ? TEXT("true") : TEXT("false"));
-		AndroidParams.Add(FAndroidProfileSelectorSourceProperties::SRC_VulkanVersion, FAndroidMisc::GetVulkanVersion());
-		AndroidParams.Add(FAndroidProfileSelectorSourceProperties::SRC_AndroidVersion, FAndroidMisc::GetAndroidVersion());
-		AndroidParams.Add(FAndroidProfileSelectorSourceProperties::SRC_DeviceMake, FAndroidMisc::GetDeviceMake());
-		AndroidParams.Add(FAndroidProfileSelectorSourceProperties::SRC_DeviceModel, FAndroidMisc::GetDeviceModel());
-		AndroidParams.Add(FAndroidProfileSelectorSourceProperties::SRC_DeviceBuildNumber, FAndroidMisc::GetDeviceBuildNumber());
-		AndroidParams.Add(FAndroidProfileSelectorSourceProperties::SRC_UsingHoudini, bUsingHoudini ? TEXT("true") : TEXT("false"));
-		AndroidParams.Add(FAndroidProfileSelectorSourceProperties::SRC_Hardware, GetParam(FString(TEXT("unknown")), TEXT("hardware")));
-		AndroidParams.Add(FAndroidProfileSelectorSourceProperties::SRC_Chipset, GetParam(FString(TEXT("unknown")), TEXT("chipset")));
-		AndroidParams.Add(FAndroidProfileSelectorSourceProperties::SRC_HMDSystemName, HMDRequestedProfileName);
-		AndroidParams.Add(FAndroidProfileSelectorSourceProperties::SRC_TotalPhysicalGB, FString::Printf(TEXT("%d"), TotalPhysicalGB));
-		AndroidParams.Add(FAndroidProfileSelectorSourceProperties::SRC_SM5Available, FAndroidMisc::IsDesktopVulkanAvailable() ? TEXT("true") : TEXT("false"));
-		AndroidParams.Add(FAndroidProfileSelectorSourceProperties::SRC_VKQuality, FAndroidMisc::GetVKQualityRecommendation());
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_GPUFamily), GetParam(FAndroidMisc::GetGPUFamily(), TEXT("gpu")));
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_GLVersion), FAndroidMisc::GetGLVersion());
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_VulkanAvailable), FAndroidMisc::IsVulkanAvailable() ? TEXT("true") : TEXT("false"));
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_VulkanVersion), FAndroidMisc::GetVulkanVersion());
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_AndroidVersion), FAndroidMisc::GetAndroidVersion());
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_DeviceMake), FAndroidMisc::GetDeviceMake());
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_DeviceModel), FAndroidMisc::GetDeviceModel());
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_DeviceBuildNumber), FAndroidMisc::GetDeviceBuildNumber());
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_UsingHoudini), bUsingHoudini ? TEXT("true") : TEXT("false"));
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_Hardware), GetParam(FString(TEXT("unknown")), TEXT("hardware")));
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_Chipset), GetParam(FString(TEXT("unknown")), TEXT("chipset")));
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_HMDSystemName), HMDRequestedProfileName);
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_TotalPhysicalGB), FString::Printf(TEXT("%d"), TotalPhysicalGB));
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_SM5Available), FAndroidMisc::IsDesktopVulkanAvailable() ? TEXT("true") : TEXT("false"));
+		AndroidParams.Add(FString(FAndroidProfileSelectorSourceProperties::SRC_VKQuality), FAndroidMisc::GetVKQualityRecommendation());
 
 #if PLATFORM_ANDROID
 		// allow ConfigRules to override cvars first
@@ -87,7 +87,7 @@ static const TMap<FName,FString>& GetDeviceSelectorParams()
 		{
 			const FString& VariableName = Pair.Key;
 			const FString& VariableValue = Pair.Value;
-			AndroidParams.Add(FName(FString::Printf(TEXT("SRC_ConfigRuleVar[%s]"), *VariableName)), *VariableValue);
+			AndroidParams.Add(FString::Printf(TEXT("SRC_ConfigRuleVar[%s]"), *VariableName), *VariableValue);
 		}
 #endif
 	}
@@ -106,7 +106,7 @@ FString const FAndroidDeviceProfileSelectorRuntimeModule::GetRuntimeDeviceProfil
 		{
 			ProfileName = FPlatformProperties::PlatformName();
 		}
-		const TMap<FName, FString>& AndroidParams = GetDeviceSelectorParams();
+		const TMap<FString, FString>& AndroidParams = GetDeviceSelectorParams();
 
 		FAndroidDeviceProfileSelector::SetSelectorProperties(AndroidParams);
 
@@ -115,11 +115,11 @@ FString const FAndroidDeviceProfileSelectorRuntimeModule::GetRuntimeDeviceProfil
 		UE_LOG(LogAndroid, Log, TEXT("  Android selector params: "));
 		for(auto& MapIt : AndroidParams)
 		{
-			UE_LOG(LogAndroid, Log, TEXT("  %s: %s"), *MapIt.Key.ToString(), *MapIt.Value);
+			UE_LOG(LogAndroid, Log, TEXT("  %s: %s"), *MapIt.Key, *MapIt.Value);
 		}
 
-		const FString& DeviceMake = AndroidParams.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_DeviceMake);
-		const FString& DeviceModel = AndroidParams.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_DeviceModel);
+		const FString& DeviceMake = AndroidParams.FindByHashChecked(GetTypeHash(FAndroidProfileSelectorSourceProperties::SRC_DeviceMake), FAndroidProfileSelectorSourceProperties::SRC_DeviceMake);
+		const FString& DeviceModel = AndroidParams.FindByHashChecked(GetTypeHash(FAndroidProfileSelectorSourceProperties::SRC_DeviceModel), FAndroidProfileSelectorSourceProperties::SRC_DeviceModel);
 
 		CheckForJavaSurfaceViewWorkaround(DeviceMake, DeviceModel);
 #if !UE_BUILD_SHIPPING
@@ -137,7 +137,7 @@ FString const FAndroidDeviceProfileSelectorRuntimeModule::GetRuntimeDeviceProfil
 					return ProfileName;
 				}
 				
-				if (AndroidParams.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_GPUFamily).StartsWith(TEXT("Android Emulator")))
+				if (AndroidParams.FindByHashChecked(GetTypeHash(FAndroidProfileSelectorSourceProperties::SRC_GPUFamily), FAndroidProfileSelectorSourceProperties::SRC_GPUFamily).StartsWith(TEXT("Android Emulator")))
 				{
 					ProfileName = TEXT("Android_Emulator");
 					UE_LOG(LogAndroid, Log, TEXT("Forced Profile: [Android_Emulator]"));
@@ -167,7 +167,7 @@ FString const FAndroidDeviceProfileSelectorRuntimeModule::GetRuntimeDeviceProfil
 
 bool FAndroidDeviceProfileSelectorRuntimeModule::GetSelectorPropertyValue(const FName& PropertyType, FString& PropertyValueOUT)
 {
-	if (const FString* Found = GetDeviceSelectorParams().Find(PropertyType))
+	if (const FString* Found = GetDeviceSelectorParams().Find(PropertyType.ToString()))
 	{
 		PropertyValueOUT = *Found;
 		return true;

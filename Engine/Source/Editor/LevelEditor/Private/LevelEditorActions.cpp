@@ -589,7 +589,7 @@ void FLevelEditorActionCallbacks::PreviewJson_Clicked(FName PlatformName, FStrin
 			{
 				FString DevileProfileName;
 
-				TMap<FName, FString> DeviceParameters;
+				TMap<FString, FString> DeviceParameters;
 				DPSelectorModule->GetDeviceParametersFromJson(JsonFile, DeviceParameters);
 				DPSelectorModule->SetSelectorProperties(DeviceParameters);
 				float ConstrainedAspectRatio = DPSelectorModule->GetConstrainedAspectRatio();

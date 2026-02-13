@@ -35,47 +35,55 @@ static UAndroidDeviceProfileMatchingRules* GetAndroidDeviceProfileMatchingRules(
 	return Rules;
 }
 
-TMap<FName, FString> FAndroidDeviceProfileSelector::SelectorProperties;
+TMap<FString, FString> FAndroidDeviceProfileSelector::SelectorProperties;
 
 void FAndroidDeviceProfileSelector::VerifySelectorParams()
 {
-	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_GPUFamily));
-	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_GLVersion));
-	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_AndroidVersion));
-	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_DeviceMake));
-	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_DeviceModel));
-	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_DeviceBuildNumber));
-	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_VulkanVersion));
-	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_UsingHoudini));
-	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_VulkanAvailable));
-	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_Hardware));
-	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_Chipset));
-	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_HMDSystemName));
-	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_TotalPhysicalGB));
-	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_SM5Available));
-	check(SelectorProperties.Find(FAndroidProfileSelectorSourceProperties::SRC_VKQuality));
+	auto GetSelectorPropertiesValue = [](const FStringView& InStringView)
+		{
+			return SelectorProperties.FindByHash(GetTypeHash(InStringView), InStringView);
+		};
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_GPUFamily));
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_GLVersion));
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_AndroidVersion));
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_DeviceMake));
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_DeviceModel));
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_DeviceBuildNumber));
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_VulkanVersion));
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_UsingHoudini));
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_VulkanAvailable));
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_Hardware));
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_Chipset));
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_HMDSystemName));
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_TotalPhysicalGB));
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_SM5Available));
+	check(GetSelectorPropertiesValue(FAndroidProfileSelectorSourceProperties::SRC_VKQuality));
 }
 
 FString FAndroidDeviceProfileSelector::FindMatchingProfile(const FString& FallbackProfileName)
 {
 	FString OutProfileName = FallbackProfileName;
 	FString CommandLine = FCommandLine::Get();
-	
-	FString GPUFamily			= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_GPUFamily);
-	FString GLVersion			= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_GLVersion);
-	FString AndroidVersion		= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_AndroidVersion);
-	FString DeviceMake			= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_DeviceMake);
-	FString DeviceModel			= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_DeviceModel);
-	FString DeviceBuildNumber	= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_DeviceBuildNumber);
-	FString VulkanVersion		= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_VulkanVersion);
-	FString UsingHoudini		= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_UsingHoudini);
-	FString VulkanAvailable		= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_VulkanAvailable);
-	FString Hardware			= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_Hardware);
-	FString Chipset				= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_Chipset);
-	FString TotalPhysicalGB		= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_TotalPhysicalGB);
-	FString HMDSystemName		= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_HMDSystemName);
-	FString SM5Available		= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_SM5Available);
-	FString VKQuality			= SelectorProperties.FindChecked(FAndroidProfileSelectorSourceProperties::SRC_VKQuality);
+
+	auto GetSelectorPropertiesValueChecked = [](const FStringView& InStringView)
+		{
+			return SelectorProperties.FindByHashChecked(GetTypeHash(InStringView), InStringView);
+		};
+	FString GPUFamily = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_GPUFamily);
+	FString GLVersion = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_GLVersion);
+	FString AndroidVersion = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_AndroidVersion);
+	FString DeviceMake = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_DeviceMake);
+	FString DeviceModel = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_DeviceModel);
+	FString DeviceBuildNumber = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_DeviceBuildNumber);
+	FString VulkanVersion = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_VulkanVersion);
+	FString UsingHoudini = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_UsingHoudini);
+	FString VulkanAvailable = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_VulkanAvailable);
+	FString Hardware = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_Hardware);
+	FString Chipset = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_Chipset);
+	FString TotalPhysicalGB = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_TotalPhysicalGB);
+	FString HMDSystemName = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_HMDSystemName);
+	FString SM5Available = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_SM5Available);
+	FString VKQuality = GetSelectorPropertiesValueChecked(FAndroidProfileSelectorSourceProperties::SRC_VKQuality);
 
 	for (const FProfileMatch& Profile : GetAndroidDeviceProfileMatchingRules()->MatchProfile)
 	{
@@ -148,12 +156,14 @@ FString FAndroidDeviceProfileSelector::FindMatchingProfile(const FString& Fallba
 					{
 						MatchString = VariableValueMatchString;
 #if PLATFORM_ANDROID
-						// TODO: Do this when running device selection with editor builds.
-						if (const FString* ConfigRuleVar = FPlatformMisc::GetConfigRulesVariable(ConfigRuleVarName))
+						const FString* ConfigRuleVar = FPlatformMisc::GetConfigRulesVariable(ConfigRuleVarName);
+#elif WITH_EDITOR
+						const FString* ConfigRuleVar = SelectorProperties.Find(FString::Printf(TEXT("SRC_ConfigRuleVar[%s]"), *ConfigRuleVarName));
+#endif
+						if (ConfigRuleVar)
 						{
 							ConfigRuleString = *ConfigRuleVar;
 						}
-#endif
 					}					
 					break;
 				}

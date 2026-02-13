@@ -19,12 +19,12 @@ public:
 #if WITH_EDITOR
 	virtual void ExportDeviceParametersToJson(FString& FolderLocation, TArray<FString>& OutExportedFiles) override;
 	virtual bool CanExportDeviceParametersToJson() override;
-	virtual void GetDeviceParametersFromJson(FString& JsonLocation, TMap<FName, FString>& OutDeviceParameters) override;
+	virtual void GetDeviceParametersFromJson(FString& JsonLocation, TMap<FString, FString>& OutDeviceParameters) override;
 	virtual bool CanGetDeviceParametersFromJson() override { return true; }
 	virtual const EShaderPlatform GetPreviewShaderPlatform() override;
 #endif
 	// Set the device parameters this selector will use.
-	virtual void SetSelectorProperties(const TMap<FName, FString>& SelectorProperties) override;
+	virtual void SetSelectorProperties(const TMap<FString, FString>& SelectorProperties) override;
 	virtual bool GetSelectorPropertyValue(const FName& PropertyType, FString& PropertyValueOUT) override;
 	//~ End IDeviceProfileSelectorModule Interface
 
