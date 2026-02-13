@@ -384,17 +384,17 @@ auto LoadConfig(IOnlineConfigProvider& Provider, const FString& Section, T& Valu
  * Requires that the type metadata is specified for StructType
  *
  * @param Provider The config provider
- * @param SectionHeirarchy The config sections to load values from
+ * @param SectionHierarchy The config sections to load values from
  * @param Value The struct whose fields will be loaded from config
  *
  * @return true if any values were loaded
  */
 template <typename T>
-auto LoadConfig(IOnlineConfigProvider& Provider, const TArray<FString>& SectionHeirarchy, T& Value)
+auto LoadConfig(IOnlineConfigProvider& Provider, const TArray<FString>& SectionHierarchy, T& Value)
 	-> std::enable_if_t<TModels_V<Meta::COnlineMetadataAvailable, T>, bool>
 {
 	bool bLoadedValue = false;
-	for (const FString& Section : SectionHeirarchy)
+	for (const FString& Section : SectionHierarchy)
 	{
 		bool bLoadedInCurrentSection = LoadConfig(Provider, Section, Value);
 		if (bLoadedInCurrentSection && Section.Contains(" "))
@@ -444,18 +444,18 @@ auto LoadConfig(IOnlineConfigProvider& Provider, const FString& Section, const T
  * Requires that the type metadata is specified for StructType, and that the config value is in config struct syntax.
  *
  * @param Provider The config provider
- * @param SectionHeirarchy The config sections to load values from
+ * @param SectionHierarchy The config sections to load values from
  * @param Key The key in the config section where the struct resides
  * @param Value The struct whose fields will be loaded from config
  *
  * @return true if any values were loaded
  */
 template <typename T>
-auto LoadConfig(IOnlineConfigProvider& Provider, const TArray<FString>& SectionHeirarchy, const TCHAR* Key, T& Value)
+auto LoadConfig(IOnlineConfigProvider& Provider, const TArray<FString>& SectionHierarchy, const TCHAR* Key, T& Value)
 -> std::enable_if_t<TModels_V<Meta::COnlineMetadataAvailable, T>, bool>
 {
 	bool bLoadedValue = false;
-	for (const FString& Section : SectionHeirarchy)
+	for (const FString& Section : SectionHierarchy)
 	{
 		bLoadedValue |= LoadConfig(Provider, Section, Key, Value);
 	}

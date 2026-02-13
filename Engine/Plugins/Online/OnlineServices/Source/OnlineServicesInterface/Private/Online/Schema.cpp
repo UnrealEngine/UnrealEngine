@@ -227,7 +227,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		}
 	}
 
-	// Populate known schema. Verify what can be verified statically. Heirarchy validation is performed below.
+	// Populate known schema. Verify what can be verified statically. Hierarchy validation is performed below.
 	TMap<FSchemaId, const FSchemaDescriptor*> KnownSchemaDescriptors;
 	for (const FSchemaDescriptor& SchemaDescriptor : Config.SchemaDescriptors)
 	{

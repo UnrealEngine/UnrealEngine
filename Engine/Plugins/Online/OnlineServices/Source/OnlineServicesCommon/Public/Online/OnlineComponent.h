@@ -52,7 +52,7 @@ public:
 	template <typename OpType>
 	TOnlineAsyncOpRef<OpType> GetOp(typename OpType::Params&& Params)
 	{
-		TOnlineAsyncOpRef<OpType> Op = Services.template GetOp<OpType>(MoveTemp(Params), GetConfigSectionHeirarchy(OpType::Name));
+		TOnlineAsyncOpRef<OpType> Op = Services.template GetOp<OpType>(MoveTemp(Params), GetConfigSectionHierarchy(OpType::Name));
 		Op->SetInterfaceName(InterfaceName);
 		return Op;
 	}
@@ -60,7 +60,7 @@ public:
 	template <typename OpType, typename ParamsFuncsType = TJoinableOpParamsFuncs<OpType>>
 	TOnlineAsyncOpRef<OpType> GetJoinableOp(typename OpType::Params&& Params)
 	{
-		TOnlineAsyncOpRef<OpType> Op = Services.template GetJoinableOp<OpType, ParamsFuncsType>(MoveTemp(Params), GetConfigSectionHeirarchy(OpType::Name));
+		TOnlineAsyncOpRef<OpType> Op = Services.template GetJoinableOp<OpType, ParamsFuncsType>(MoveTemp(Params), GetConfigSectionHierarchy(OpType::Name));
 		Op->SetInterfaceName(InterfaceName);
 		return Op;
 	}
@@ -68,7 +68,7 @@ public:
 	template <typename OpType, typename ParamsFuncsType = TMergeableOpParamsFuncs<OpType>>
 	TOnlineAsyncOpRef<OpType> GetMergeableOp(typename OpType::Params&& Params)
 	{
-		TOnlineAsyncOpRef<OpType> Op = Services.template GetMergeableOp<OpType, ParamsFuncsType>(MoveTemp(Params), GetConfigSectionHeirarchy(OpType::Name));
+		TOnlineAsyncOpRef<OpType> Op = Services.template GetMergeableOp<OpType, ParamsFuncsType>(MoveTemp(Params), GetConfigSectionHierarchy(OpType::Name));
 		Op->SetInterfaceName(InterfaceName);
 		return Op;
 	}
@@ -103,27 +103,33 @@ public:
 		return **Queue;
 	}
 
-	UE_DEPRECATED(5.6, "GetConfigSectionHeiarchy has been renamed GetConfigSectionHeirarchy")
+	UE_DEPRECATED(5.6, "GetConfigSectionHeiarchy has been renamed GetConfigSectionHierarchy")
 	TArray<FString> GetConfigSectionHeiarchy(const FString& OperationName = FString())
 	{
-		return GetConfigSectionHeirarchy(OperationName);
+		return GetConfigSectionHierarchy(OperationName);
 	}
 
+	UE_DEPRECATED(5.8, "GetConfigSectionHeirarchy has been renamed GetConfigSectionHierarchy")
 	TArray<FString> GetConfigSectionHeirarchy(const FString& OperationName = FString())
 	{
-		TArray<FString> SectionHeirarchy;
+		return GetConfigSectionHierarchy(OperationName);
+	}
+
+	TArray<FString> GetConfigSectionHierarchy(const FString& OperationName = FString())
+	{
+		TArray<FString> SectionHierarchy;
 		FString SectionName = TEXT("OnlineServices");
-		SectionHeirarchy.Add(SectionName);
+		SectionHierarchy.Add(SectionName);
 		SectionName += TEXT(".") + GetServices().GetServiceConfigName();
-		SectionHeirarchy.Add(SectionName);
+		SectionHierarchy.Add(SectionName);
 		SectionName += TEXT(".") + GetConfigName();
-		SectionHeirarchy.Add(SectionName);
+		SectionHierarchy.Add(SectionName);
 		if (!OperationName.IsEmpty())
 		{
 			SectionName += TEXT(".") + OperationName;
-			SectionHeirarchy.Add(SectionName);
+			SectionHierarchy.Add(SectionName);
 		}
-		return SectionHeirarchy;
+		return SectionHierarchy;
 	}
 
 	virtual void RegisterCommands() {}

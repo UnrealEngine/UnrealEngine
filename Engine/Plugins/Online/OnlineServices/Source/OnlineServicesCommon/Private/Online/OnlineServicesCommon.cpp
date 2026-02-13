@@ -46,9 +46,9 @@ FOnlineServicesCommon::~FOnlineServicesCommon()
 void FOnlineServicesCommon::Init()
 {
 	OpCache.SetLoadConfigFn(
-		[this](FOperationConfig& OperationConfig, const TArray<FString>& SectionHeirarchy)
+		[this](FOperationConfig& OperationConfig, const TArray<FString>& SectionHierarchy)
 		{
-			return LoadConfig(OperationConfig, SectionHeirarchy);
+			return LoadConfig(OperationConfig, SectionHierarchy);
 		});
 
 	RegisterComponents();
