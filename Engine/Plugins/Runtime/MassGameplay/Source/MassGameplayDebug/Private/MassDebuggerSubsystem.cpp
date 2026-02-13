@@ -88,7 +88,9 @@ UMassDebugVisualizationComponent* UMassDebuggerSubsystem::GetVisualizationCompon
 		}
 		else
 		{
-			if (UWorld* World = GetWorld())
+			UWorld* World = GetWorld();
+			if (World != nullptr
+				&& !World->bIsTearingDown)
 			{
 				const AMassDebugVisualizer& VisualizerActor = GetOrSpawnDebugVisualizer(*World);
 				VisualizationComponent = &VisualizerActor.GetDebugVisComponent();

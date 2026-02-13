@@ -40,15 +40,24 @@ void UAssignDebugVisProcessor::Execute(FMassEntityManager& EntityManager, FMassE
 {
 #if WITH_EDITORONLY_DATA
 	QUICK_SCOPE_CYCLE_COUNTER(AssignDebugVisProcessor_Execute);
-	
+
+	// Visualization relies on an Actor/Component combo added to the world
+	// During world tear down those can be removed,
+	// and we don't want to try to access or recreate them.
+	const UWorld* World = Context.GetWorld();
+	if (World == nullptr
+		|| World->bIsTearingDown)
+	{
+		return;
+	}
+
 	// @todo this code bit is temporary, so is the Visualizer->DirtyVisuals at the end of the function. Will be wrapped in
-	// "executable task" once that's implemented. 
-	UMassDebugVisualizationComponent* Visualizer = nullptr;
+	// "executable task" once that's implemented.
 	UMassDebuggerSubsystem& Debugger = Context.GetMutableSubsystemChecked<UMassDebuggerSubsystem>();
-	check(Debugger.GetVisualizationComponent());
-	Visualizer = Debugger.GetVisualizationComponent();
-	// note that this function will create the "visual components" only it they're missing or out of sync. 
-	Debugger.GetVisualizationComponent()->ConditionallyConstructVisualComponent();
+	UMassDebugVisualizationComponent* Visualizer = Debugger.GetVisualizationComponent();
+	check(Visualizer);
+	// note that this function will create the "visual components" only if they're missing or out of sync.
+	Visualizer->ConditionallyConstructVisualComponent();
 
 	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 	{

@@ -67,40 +67,48 @@ void UDebugVisLocationProcessor::Execute(FMassEntityManager& EntityManager, FMas
 
 	if (UE::Mass::Debug::bDebugDrawAllEntities == false)
 	{
-		EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
-			{
-				UMassDebuggerSubsystem& Debugger = Context.GetMutableSubsystemChecked<UMassDebuggerSubsystem>();
-				UMassDebugVisualizationComponent* Visualizer = Debugger.GetVisualizationComponent();
-				check(Visualizer);
-				TArrayView<UInstancedStaticMeshComponent* const> VisualDataISMCs = Visualizer->GetVisualDataISMCs();
-				if (VisualDataISMCs.Num() > 0)
-				{
-					const int32 NumEntities = Context.GetNumEntities();
-					const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
-					const TConstArrayView<FSimDebugVisFragment> DebugVisList = Context.GetFragmentView<FSimDebugVisFragment>();
-
-					for (int32 i = 0; i < NumEntities; ++i)
-					{
-						const FSimDebugVisFragment& VisualComp = DebugVisList[i];
-
-						// @todo: remove this code once the asset is exported with correct alignment SM_Mannequin.uasset
-						FTransform SMTransform = LocationList[i].GetTransform();
-						FQuat FromEngineToSM(FVector::UpVector, -HALF_PI);
-						SMTransform.SetRotation(FromEngineToSM * SMTransform.GetRotation());
-
-						VisualDataISMCs[VisualComp.VisualType]->UpdateInstanceTransform(VisualComp.InstanceIndex, SMTransform, true);
-					}
-				}
-				else
-				{
-					UE_LOG(LogMassDebug, Log, TEXT("UDebugVisLocationProcessor: Trying to update InstanceStaticMeshes while none created. Check your debug visualization setup"));
-				}
-			});
-
-		UMassDebuggerSubsystem* Debugger = UWorld::GetSubsystem<UMassDebuggerSubsystem>(EntityManager.GetWorld());
-		if (ensure(Debugger))
+		// MassDebugVisualization relies on an Actor/Component combo added to the world
+		// During world tear down those can be removed,
+		// and we don't want to try to access or recreate them.
+		const UWorld* World = Context.GetWorld();
+		if (World != nullptr
+			&& !World->bIsTearingDown)
 		{
-			Debugger->GetVisualizationComponent()->DirtyVisuals();
+			EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
+				{
+					UMassDebuggerSubsystem& Debugger = Context.GetMutableSubsystemChecked<UMassDebuggerSubsystem>();
+					UMassDebugVisualizationComponent* Visualizer = Debugger.GetVisualizationComponent();
+					check(Visualizer);
+					TArrayView<UInstancedStaticMeshComponent* const> VisualDataISMCs = Visualizer->GetVisualDataISMCs();
+					if (VisualDataISMCs.Num() > 0)
+					{
+						const int32 NumEntities = Context.GetNumEntities();
+						const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
+						const TConstArrayView<FSimDebugVisFragment> DebugVisList = Context.GetFragmentView<FSimDebugVisFragment>();
+
+						for (int32 i = 0; i < NumEntities; ++i)
+						{
+							const FSimDebugVisFragment& VisualComp = DebugVisList[i];
+
+							// @todo: remove this code once the asset is exported with correct alignment SM_Mannequin.uasset
+							FTransform SMTransform = LocationList[i].GetTransform();
+							FQuat FromEngineToSM(FVector::UpVector, -HALF_PI);
+							SMTransform.SetRotation(FromEngineToSM * SMTransform.GetRotation());
+
+							VisualDataISMCs[VisualComp.VisualType]->UpdateInstanceTransform(VisualComp.InstanceIndex, SMTransform, true);
+						}
+					}
+					else
+					{
+						UE_LOG(LogMassDebug, Log, TEXT("UDebugVisLocationProcessor: Trying to update InstanceStaticMeshes while none created. Check your debug visualization setup"));
+					}
+				});
+
+			UMassDebuggerSubsystem* Debugger = UWorld::GetSubsystem<UMassDebuggerSubsystem>(EntityManager.GetWorld());
+			if (ensure(Debugger))
+			{
+				Debugger->GetVisualizationComponent()->DirtyVisuals();
+			}
 		}
 	}
 #endif // WITH_EDITORONLY_DATA
