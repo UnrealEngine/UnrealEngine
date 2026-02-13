@@ -2700,7 +2700,7 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 
 	UpdateHairGroupsDesc();
 
-	if (!GroomAsset || GroomAsset->GetNumHairGroups() == 0)
+	if (!GroomAsset || GroomAsset->GetNumHairGroups() == 0 || !GroomAsset->IsValid())
 	{
 		return;
 	}
