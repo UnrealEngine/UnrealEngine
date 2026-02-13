@@ -40,6 +40,11 @@
 			"Name": "MetaHumanPipelineCore",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "MetaHumanBodyTrackerInterface",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [

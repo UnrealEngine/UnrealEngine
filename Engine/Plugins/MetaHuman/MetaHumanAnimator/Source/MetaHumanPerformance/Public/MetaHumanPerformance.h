@@ -17,6 +17,7 @@
 #endif
 #include "MetaHumanRealtimeSmoothing.h"
 #include "MetaHumanRealtimeCalibration.h"
+#include "MetaHumanBodyTrackerInterface.h"
 
 #include "SequencedImageTrackInfo.h"
 
@@ -272,9 +273,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
 	bool bSkipFiltering = false;
 
+	/* Flag indicating if facial solving should be skipped */
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters")
+	bool bSkipFace = false;
+
 	/* Flag indicating if tongue solving should be skipped */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage || InputType == EDataInputType::MonoFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage || (InputType == EDataInputType::MonoFootage && !bSkipFace)", EditConditionHides))
 	bool bSkipTongueSolve = false;
+
+	/* Flag indicating if body tracking should be performed */
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters")
+	EMetaHumanBodyTrackerMode BodyTrackerMode = EMetaHumanBodyTrackerMode::None;
 
 	/* Flag indicating if per-vertex solve (which is slow to process but gives slightly better animation results) should be skipped */
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))

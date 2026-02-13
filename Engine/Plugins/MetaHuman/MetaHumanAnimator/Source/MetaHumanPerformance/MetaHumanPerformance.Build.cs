@@ -14,7 +14,8 @@ public class MetaHumanPerformance : ModuleRules
 			"MetaHumanPipelineCore",
 			"MetaHumanPipeline",
 			"MetaHumanCoreTech",
-			"MetaHumanCoreTechLib"
+			"MetaHumanCoreTechLib",
+			"MetaHumanBodyTrackerInterface",
 		});
 
 		if (Target.bBuildEditor == true)

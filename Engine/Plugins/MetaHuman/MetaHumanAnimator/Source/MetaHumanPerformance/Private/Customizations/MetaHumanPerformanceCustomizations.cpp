@@ -173,6 +173,31 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 			})
 		];
 
+	TSharedRef<IPropertyHandle> SkipFaceProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, bSkipFace));
+	IDetailPropertyRow* SkipFaceRow = InDetailBuilder.EditDefaultProperty(SkipFaceProperty);
+	check(SkipFaceRow);
+
+	TSharedRef<IPropertyHandle> BodyTrackerModeProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, BodyTrackerMode));
+	IDetailPropertyRow* BodyTrackerModeRow = InDetailBuilder.EditDefaultProperty(BodyTrackerModeProperty);
+	check(BodyTrackerModeRow);
+
+	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+	{
+		SkipFaceRow->EditCondition(TAttribute<bool>::CreateLambda([Performance] { return Performance->InputType == EDataInputType::MonoFootage; }), {});
+		BodyTrackerModeRow->EditCondition(TAttribute<bool>::CreateLambda([Performance] { return Performance->InputType == EDataInputType::MonoFootage; }), {});
+
+		SkipFaceRow->EditConditionHides(true);
+		BodyTrackerModeRow->EditConditionHides(true);
+	}
+	else
+	{ 
+		SkipFaceRow->EditCondition(TAttribute<bool>::CreateLambda([] { return false; }), {});
+		BodyTrackerModeRow->EditCondition(TAttribute<bool>::CreateLambda([] { return false; }), {});
+
+		SkipFaceRow->EditConditionHides(true);
+		BodyTrackerModeRow->EditConditionHides(true);
+	}
+
 	TSharedRef<IPropertyHandle> UserExcludedFramesProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, UserExcludedFrames));
 	TSharedRef<IPropertyHandle> ProcessingExcludedFramesProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, ProcessingExcludedFrames));
 

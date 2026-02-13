@@ -934,28 +934,61 @@ void UMetaHumanPerformance::StartPipelineStage()
 
 		Pipeline.MakeConnection(DropFrame, Color);
 
-		TSharedPtr<UE::MetaHuman::Pipeline::FNeutralFrameNode> NeutralFrame = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FNeutralFrameNode>("Neutral Frame");
+		TSharedPtr<UE::MetaHuman::Pipeline::FNode> AnimationResultsNode = nullptr;
+		AnimationResultsPinName.Reset();
 
-		Pipeline.MakeConnection(Color, NeutralFrame);
-
-		Pipeline.AddNode(RealtimeMonoSolver);
-
-		Pipeline.MakeConnection(NeutralFrame, RealtimeMonoSolver);
-
-		AnimationResultsPinName = RealtimeMonoSolver->Name + ".Animation Out";
-
-		TSharedPtr<UE::MetaHuman::Pipeline::FNode> AnimationResultsNode = RealtimeMonoSolver;
-		AddTongueSolveToPipeline(Pipeline, TongueSolver, RealtimeMonoSolver, DropFrame, AnimationResultsNode, AnimationResultsPinName);
-
-		if (MonoSmoothingParams)
+		if (!bSkipFace)
 		{
-			TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode> Smoothing = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode>("Smoothing");
-			Smoothing->Parameters = MonoSmoothingParams->Parameters;
-			Smoothing->DeltaTime = GetFrameRate().AsInterval();
+			TSharedPtr<UE::MetaHuman::Pipeline::FNeutralFrameNode> NeutralFrame = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FNeutralFrameNode>("Neutral Frame");
 
-			Pipeline.MakeConnection(AnimationResultsNode, Smoothing);
+			Pipeline.MakeConnection(Color, NeutralFrame);
 
-			AnimationResultsPinName = Smoothing->Name + ".Animation Out";
+			Pipeline.AddNode(RealtimeMonoSolver);
+
+			Pipeline.MakeConnection(NeutralFrame, RealtimeMonoSolver);
+
+			AnimationResultsPinName = RealtimeMonoSolver->Name + ".Animation Out";
+
+			AnimationResultsNode = RealtimeMonoSolver;
+			AddTongueSolveToPipeline(Pipeline, TongueSolver, RealtimeMonoSolver, DropFrame, AnimationResultsNode, AnimationResultsPinName);
+
+			if (MonoSmoothingParams)
+			{
+				TSharedPtr<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode> Smoothing = Pipeline.MakeNode<UE::MetaHuman::Pipeline::FHyprsenseRealtimeSmoothingNode>("Smoothing");
+				Smoothing->Parameters = MonoSmoothingParams->Parameters;
+				Smoothing->DeltaTime = GetFrameRate().AsInterval();
+
+				Pipeline.MakeConnection(AnimationResultsNode, Smoothing);
+
+				AnimationResultsNode = Smoothing;
+				AnimationResultsPinName = Smoothing->Name + ".Animation Out";
+			}
+		}
+
+		if (BodyTrackerMode != EMetaHumanBodyTrackerMode::None && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+		{
+			IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
+			TSharedPtr<UE::MetaHuman::Pipeline::FNode> BodyTrackerNode;
+
+			if (!BodyTracker.ExtendPipeline(BodyTrackerMode, PipelineStage, Pipeline, Color, AnimationResultsNode, BodyTrackerNode, AnimationResultsPinName))
+			{
+				TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+				FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
+				FailPipelineData->SetErrorMessage("Failed to setup body tracker");
+				CurrentlyProcessedPerformance.Reset();
+				OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
+				return;
+			}
+		}
+
+		if (AnimationResultsPinName.IsEmpty())
+		{
+			TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+			FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
+			FailPipelineData->SetErrorMessage("Failed to setup setup animation");
+			CurrentlyProcessedPerformance.Reset();
+			OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
+			return;
 		}
 	}
 	else if (PipelineStage == 0)
@@ -1694,6 +1727,11 @@ bool UMetaHumanPerformance::CanProcess() const
 			{
 				return false;
 			}
+
+			if (bSkipFace && (!IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) || BodyTrackerMode == EMetaHumanBodyTrackerMode::None))
+			{
+				return false;
+			}
 		}
 		// Trying to process Depth Footage
 		else
@@ -1798,6 +1836,11 @@ FText UMetaHumanPerformance::GetCannotProcessTooltipText() const
 			if (VerifyResult.HasError())
 			{
 				return FText::Format(LOCTEXT("CannotProcessMonoFootageDataNotVerifiedTooltipText", "{0} set a valid Footage Capture Data property of this Performance in the Details panel. {1}."), ToEnableThisOption, FText::FromString(*VerifyResult.StealError()));
+			}
+
+			if (bSkipFace && (!IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()) || BodyTrackerMode == EMetaHumanBodyTrackerMode::None))
+			{
+				return LOCTEXT("FaceAndBodyDisabled", "Enable either face or body solving");
 			}
 		}
 		else
