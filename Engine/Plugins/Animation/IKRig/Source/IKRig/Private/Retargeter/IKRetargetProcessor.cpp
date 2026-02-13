@@ -1999,6 +1999,15 @@ void FIKRetargetProcessor::DebugDrawAllOps(
 	}
 }
 
+void FIKRetargetProcessor::UpdateOpsFromAnimSequence(UAnimSequence* Sequence, float FrameTime)
+{
+	for (FInstancedStruct& OpStruct : OpStack)
+	{
+		FIKRetargetOpBase& Op = OpStruct.GetMutable<FIKRetargetOpBase>();
+		Op.UpdateFromAnimSequence(Sequence, FrameTime);
+	}
+}
+
 #endif
 
 const FRetargetSkeleton& FIKRetargetProcessor::GetSkeleton(ERetargetSourceOrTarget SourceOrTarget) const

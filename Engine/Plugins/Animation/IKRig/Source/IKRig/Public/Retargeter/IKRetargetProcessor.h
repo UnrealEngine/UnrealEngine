@@ -534,6 +534,9 @@ public:
 	/** Run debug drawing on all ops in the stack */
 	UE_API void DebugDrawAllOps(FPrimitiveDrawInterface* InPDI, const FIKRetargetDebugDrawState& EditorState) const;
 	
+	/** Run UpdateFromAnimSequence on all ops */
+	UE_API void UpdateOpsFromAnimSequence(UAnimSequence* Sequence, float FrameTime);
+	
 #endif
 
 private:

@@ -478,6 +478,9 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 			
 			// let the retargeter scale the input pose
 			OutProcessor.ApplySourceScaleToPose(SourceComponentPose);
+			
+			// Let ops sample data directly from anim sequence
+			OutProcessor.UpdateOpsFromAnimSequence(SourceSequence, TimeAtCurrentFrame);
 
 			// run the retargeter
 			const TArray<FTransform>& TargetComponentPose = OutProcessor.RunRetargeter(SourceComponentPose, SettingsProfile, DeltaTime);

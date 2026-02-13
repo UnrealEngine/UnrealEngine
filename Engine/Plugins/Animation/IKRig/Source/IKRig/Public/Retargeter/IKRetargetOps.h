@@ -15,6 +15,7 @@ struct FIKRigLogger;
 class UIKRetargeter;
 struct FInstancedStruct;
 class USkeleton;
+class UAnimSequence;
 struct FPoseContext;
 struct FRetargetChainMapping;
 enum class ERetargetSourceOrTarget : uint8;
@@ -360,6 +361,10 @@ public:
 	/** (required for any op that stores settings per-chain) return the memory for the settings struct associated with a particular chain
 	 * NOTE: implementing this can automate some boilerplate UI setup, allows systems to display chain settings and get/set them. */
 	virtual uint8* GetChainSettingsMemory(const FName InChainName) { checkNoEntry(); return NULL; };
+	
+	/** (optional) override to update op with anim sequence information when batch retargeting anim sequences
+	* NOTE: this should only be called for batch (offline) retargeting where there is no anim-instance running */
+	virtual void UpdateFromAnimSequence(UAnimSequence* Sequence, float FrameTime) {};
 
 	/** the instance of this op currently running in the editor viewport */
 	mutable FIKRetargetOpBase* EditorInstance;
