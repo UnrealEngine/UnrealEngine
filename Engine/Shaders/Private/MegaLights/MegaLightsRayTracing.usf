@@ -16,6 +16,7 @@
 #include "../SceneTexturesCommon.ush"
 #include "MegaLights.ush"
 #include "MegaLightsRayTracing.ush"
+#include "MegaLightsTileClassification.ush"
 #include "../StochasticLighting/StochasticLightingRayTracing.ush"
 #if HAIR_VOXEL_TRACES
 	#include "../HairStrands/HairStrandsRaytracing.ush"
@@ -117,7 +118,7 @@ void CompactLightSampleTracesCS(
 	{
 #if FAST_CLEAR
 		const uint2 TileCoord = (SampleCoordToDownsampledScreenCoord(SampleCoord) * GetDownsampleFactor()) / TILE_SIZE;
-		if (MegaLightsTileBitmask[TileCoord] != 0)
+		if (!IsFastClearTile(MegaLightsTileBitmask[TileCoord]))
 #endif
 		{
 			FLightSampleRay LightSampleRay = UnpackLightSampleRay(LightSampleRays[SampleCoord]);

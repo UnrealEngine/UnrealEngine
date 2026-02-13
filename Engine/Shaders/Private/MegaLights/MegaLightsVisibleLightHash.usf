@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "../Common.ush"
+#include "MegaLightsTileClassification.ush"
 #include "MegaLights.ush"
 #include "MegaLightsVolume.ush"
 
@@ -29,7 +30,7 @@ void VisibleLightHashCS(
 {
 #if FAST_CLEAR
 	uint TileBitmask = MegaLightsTileBitmask[GroupId.xy + View.ViewRectMinAndSize.xy / TILE_SIZE];
-	if (TileBitmask == 0)
+	if (IsFastClearTile(TileBitmask))
 	{
 		return;
 	}

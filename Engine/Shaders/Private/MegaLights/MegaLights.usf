@@ -267,7 +267,7 @@ void HairTransmittanceCS(
 
 #if FAST_CLEAR
 	uint TileBitmask = MegaLightsTileBitmask[ScreenCoord / TILE_SIZE];
-	if (TileBitmask == 0)
+	if (IsFastClearTile(TileBitmask))
 	{
 		return;
 	}

@@ -13,6 +13,7 @@
 #include "../Common.ush"
 #include "MegaLights.ush"
 #include "MegaLightsMaterial.ush"
+#include "MegaLightsTileClassification.ush"
 #include "MegaLightsDenoising.ush"
 #include "../Lumen/LumenReflectionDenoiserCommon.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
@@ -53,7 +54,7 @@ void DenoiserSpatialCS(
 {
 #if FAST_CLEAR
 	uint TileBitmask = MegaLightsTileBitmask[GroupId.xy + View.ViewRectMinAndSize.xy / TILE_SIZE];
-	if (TileBitmask == 0)
+	if (IsFastClearTile(TileBitmask))
 	{
 		return;
 	}
@@ -309,14 +310,14 @@ void DenoiserSpatialCS(
 
 				RWSceneColor[ScreenCoord] = RWSceneColor[ScreenCoord] + AccumulatedSceneColor;
 			}
-
-			if (DebugContext.bIsActive)
-			{
-				AddTextBackground(DebugContext, FontBackground);
-			}
 		}
 	}
 	#else
 		#error "Missing DenoiserSpatialCS definition for INPUT_TYPE."
 	#endif
+
+	if (DebugContext.bIsActive)
+	{
+		AddTextBackground(DebugContext, FontBackground);
+	}
 }

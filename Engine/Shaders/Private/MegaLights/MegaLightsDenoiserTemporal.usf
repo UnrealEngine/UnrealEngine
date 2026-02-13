@@ -13,6 +13,7 @@
 #include "../Quantization.ush"
 #include "MegaLights.ush"
 #include "MegaLightsMaterial.ush"
+#include "MegaLightsTileClassification.ush"
 #include "../Lumen/LumenReflectionDenoiserCommon.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
 
@@ -186,7 +187,7 @@ void DenoiserTemporalCS(
 {
 #if FAST_CLEAR
 	uint TileBitmask = MegaLightsTileBitmask[GroupId.xy + View.ViewRectMinAndSize.xy / TILE_SIZE];
-	if (TileBitmask == 0)
+	if (IsFastClearTile(TileBitmask))
 	{
 		return;
 	}
@@ -465,10 +466,21 @@ void DenoiserTemporalCS(
 						}
 					}
 				}
+				else if (DebugContext.bIsActive)
+				{
+					Newline(DebugContext);
+					Print(DebugContext, TEXT("History was offscreen."), FontDarkRed);
+				}
 			}
 			else
 		#endif
 			{
+				if (DebugContext.bIsActive)
+				{
+					Newline(DebugContext);
+					Print(DebugContext, TEXT("History not valid."), FontDarkRed);
+				}
+
 				bool2 bValidCenter = IsDiffuseAndSpecularValid(ResolvedLighting);
 
 				if (bValidCenter.x)
@@ -500,6 +512,11 @@ void DenoiserTemporalCS(
 			const float QuantizationRand = Rand16ToFloat(Random);
 			DiffuseLighting = QuantizeFloatColor(DiffuseLighting, TargetFormatQuantizationError, QuantizationRand);
 			SpecularLighting = QuantizeFloatColor(SpecularLighting, TargetFormatQuantizationError, QuantizationRand);
+		}
+		else if (DebugContext.bIsActive)
+		{
+			Newline(DebugContext);
+			Print(DebugContext, TEXT("Pixel not valid."), FontDarkRed);
 		}
 
 		AddTextBackground(DebugContext, FontBackground);
