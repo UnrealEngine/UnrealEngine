@@ -44,11 +44,11 @@ FStringView TryConvertChunkIdToPackageName(
 			break;
 	};
 
-	if (bPackageDataChunk)
+	if (bPackageDataChunk == false)
 	{
 		if (OutError != nullptr)
 		{
-			*OutError << TEXT("Non package chunk ID '") << LexToString(ChunkId) << TEXT("'");
+			*OutError << TEXT("Non package chunk ID '") << ChunkId << TEXT("'");
 		}
 		return FStringView();
 	}
@@ -88,4 +88,4 @@ FString TryConvertChunkIdToPackageName(
 
 } // namespace UE::IoStore
 
-#undef UE_API 
+#undef UE_API
