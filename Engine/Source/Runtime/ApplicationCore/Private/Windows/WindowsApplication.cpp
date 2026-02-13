@@ -1978,9 +1978,12 @@ static void GetFriendlyNameDisplayDevices(const WCHAR DeviceName[CCHDEVICENAME],
 				TargetName.header.id = Path.targetInfo.id;
 				if (DisplayConfigGetDeviceInfo(&TargetName.header) == ERROR_SUCCESS)
 				{
-					FriendlyName = TargetName.monitorFriendlyDeviceName;
+					if (TargetName.flags.friendlyNameFromEdid)
+					{
+						FriendlyName = TargetName.monitorFriendlyDeviceName;
+						break;
+					}
 				}
-				break;
 			}
 		}
 	}
