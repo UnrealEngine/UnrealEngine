@@ -5,16 +5,8 @@ using Microsoft.AspNetCore.Http;
 
 namespace EpicGames.AspNet
 {
-	/// <summary>
-	/// Utility methods for detecting and handling slow client send exceptions
-	/// </summary>
 	public static class ClientSendSlowExceptionUtil
 	{
-		/// <summary>
-		/// Checks if a BadHttpRequestException indicates a slow client send and throws ClientSendSlowException if so
-		/// </summary>
-		/// <param name="e">The exception to check</param>
-		/// <returns>True if the exception was not a slow send exception</returns>
 		public static bool MaybeThrowSlowSendException(BadHttpRequestException e)
 		{
 			// if a user is sending data to slowly it will be terminated by asp.net and a bad http request exception is thrown
@@ -37,15 +29,8 @@ namespace EpicGames.AspNet
 		}
 	}
 
-	/// <summary>
-	/// Exception thrown when a client is sending data too slowly
-	/// </summary>
 	public class ClientSendSlowException : Exception
 	{
-		/// <summary>
-		/// Initializes a new instance of the ClientSendSlowException class
-		/// </summary>
-		/// <param name="innerException">The inner exception that caused this exception</param>
 		public ClientSendSlowException(Exception? innerException) : base("Client was sending data to slowly", innerException)
 		{
 		}
