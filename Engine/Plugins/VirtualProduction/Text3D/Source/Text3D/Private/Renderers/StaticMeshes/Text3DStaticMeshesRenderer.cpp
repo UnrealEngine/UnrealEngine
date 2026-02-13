@@ -253,6 +253,11 @@ void UText3DStaticMeshesRenderer::OnDestroy()
 	}
 }
 
+EText3DMeshType UText3DStaticMeshesRenderer::GetMeshType() const
+{
+	return EText3DMeshType::Static;
+}
+
 FName UText3DStaticMeshesRenderer::GetFriendlyName() const
 {
 	static const FName Name(TEXT("StaticMeshesRenderer"));
@@ -329,8 +334,8 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 
 			if (MeshComponent)
 			{
-				CharacterMeshes.Add(MeshComponent);
 				Actor->AddOwnedComponent(MeshComponent);
+				CharacterMeshes.Add(MeshComponent);
 				MeshComponent->RegisterComponent();
 				MeshComponent->AttachToComponent(TextRoot, FAttachmentTransformRules::SnapToTargetIncludingScale);
 			}

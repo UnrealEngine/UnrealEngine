@@ -14,7 +14,17 @@ public:
 	 * Constructor.
 	 * @param InGlyph - Glyph that is being created.
 	 */
-	explicit FText3DGlyphData(const TSharedPtr<FText3DGlyph>& InGlyph);
+	explicit FText3DGlyphData();
+
+	const FText3DGlyph& GetGlyph() const
+	{
+		return Glyph;
+	}
+
+	FText3DGlyph& GetGlyph()
+	{
+		return Glyph;
+	}
 
 	/**
 	 * Set group that is being created.
@@ -74,7 +84,7 @@ public:
 	void FillEdge(const FText3DGlyphPartPtr& Edge, const bool bSkipLastTriangle, bool bFlipNormals = false);
 
 private:
-	TSharedPtr<FText3DGlyph> Glyph;
+	FText3DGlyph Glyph;
 
 	EText3DGroupType CurrentGroup;
 	float GroupExpand;

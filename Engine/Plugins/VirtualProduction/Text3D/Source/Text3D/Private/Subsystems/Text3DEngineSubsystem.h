@@ -6,11 +6,11 @@
 #include "Text3D/Private/GeometryBuilders/Text3DGlyphContourNode.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Text3DTypes.h"
-
 #include "Text3DEngineSubsystem.generated.h"
 
-struct FSharedStruct;
 class FFreeTypeFace;
+class UText3DEngineSubsystem;
+struct FSharedStruct;
 
 USTRUCT()
 struct FText3DFontFaceCache
@@ -29,7 +29,31 @@ struct FText3DFontFaceCache
 	void UpdateFontFace(const TSharedPtr<FFreeTypeFace>& InFontFace);
 #endif
 
-	FText3DCachedMesh* FindOrBuildGlyphMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters);
+	/** 
+	 * Loads the glyph contours and allocates the cached meshes the BuildGlyphMesh will be using (across multiple threads)
+	 * This happens in the game thread.
+	 */
+	TOptional<FText3DGlyphContourNode> PrepareCachedMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters);
+
+	/** Data that does not change for a batch build */
+	struct FBuildGlyphMeshSharedDesc
+	{
+		TNotNull<UText3DEngineSubsystem*> TextSubsystem;
+		TNotNull<const FGlyphMeshParameters*> GlyphMeshParameters;
+		UMaterialInterface* DefaultMaterial;
+	};
+	/** Data that changes per build call in a batch */
+	struct FBuildGlyphMeshInstanceDesc
+	{
+		TNotNull<const FText3DGlyphContourNode*> RootNode;
+		uint32 GlyphIndex;
+	};
+	/** 
+	 * Builds a glyph mesh and saves the mesh (static and optionally dynamic) to the cached mesh struct 
+	 * This is called from multiple threads.
+	 */
+	void BuildGlyphMesh(const FBuildGlyphMeshSharedDesc& InSharedParams, const FBuildGlyphMeshInstanceDesc& InInstanceParams);
+
 	const FText3DCachedMesh* FindGlyphMesh(uint32 InGlyphHash) const;
 	FText3DCachedMesh* FindGlyphMesh(uint32 InGlyphHash);
 	uint32 CleanupCache();
@@ -55,7 +79,7 @@ struct FText3DFontFaceCache
 	}
 
 private:
-	TText3DGlyphContourNodeShared LoadGlyphContours(uint32 InGlyphIndex) const;
+	TOptional<FText3DGlyphContourNode> LoadGlyphContours(uint32 InGlyphIndex) const;
 
 #if WITH_FREETYPE
 	/** Font face for a Font+Typeface */
@@ -84,6 +108,7 @@ public:
 
 #if WITH_FREETYPE
 	FText3DFontFaceCache* FindOrAddCachedFontFace(const TSharedPtr<FFreeTypeFace>& InFontFace);
+	FText3DFontFaceCache* FindCachedFontFace(const TSharedPtr<FFreeTypeFace>& InFontFace);
 #endif
 
 	FText3DFontFaceCache* FindCachedFontFace(uint32 InFontFaceHash);

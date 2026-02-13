@@ -9,17 +9,18 @@
 #include "Templates/SharedPointer.h"
 #include "Text3DModule.h"
 
+struct FText3DGlyphArrangement;
 using UE::Geometry::FPolygon2f;
 
 /** Creates glyph geometry data from a font glyphs */
 class FText3DGlyphLoader final
 {
 public:
-#if WITH_FREETYPE
-	explicit FText3DGlyphLoader(const FT_GlyphSlot InGlyph);
-#endif
+	explicit FText3DGlyphLoader();
 
-	TText3DGlyphContourNodeShared GetContourList() const;
+#if WITH_FREETYPE
+	FText3DGlyphContourNode GenerateContourList(const FT_GlyphSlot InGlyph);
+#endif
 
 private:
 	class FLine final
@@ -123,12 +124,9 @@ private:
 		FVector2D Tangent(const float t) override;
 	};
 
-
-	TText3DGlyphContourNodeShared Root;
 	int32 EndIndex;
 	TDoubleLinkedList<FVector2f> ProcessedContour;
 	FVector2D FirstPosition;
-	TSharedPtr<struct FText3DGlyphArrangement> Arrangement;
 	// List of junctions in path
 	TArray<int32> Junctions;
 	// Current vertex that should be added to path
@@ -137,8 +135,8 @@ private:
 	TArray<int32> DividedContourIDs;
 
 #if WITH_FREETYPE
-	TSharedPtr<FPolygon2f> CreateContour(const FT_Outline Outline, const int32 ContourIndex);
-	TSharedPtr<FPolygon2f> ProcessFreetypeOutline(const FT_Outline Outline, const int32 ContourIndex);
+	TOptional<FPolygon2f> CreateContour(const FT_Outline Outline, const int32 ContourIndex);
+	TOptional<FPolygon2f> ProcessFreetypeOutline(const FT_Outline Outline, const int32 ContourIndex);
 #endif
 
 	/**
@@ -146,38 +144,38 @@ private:
 	 * @param ContourA
 	 * @param ContourB
 	 */
-	bool IsInside(const TSharedPtr<const FPolygon2f> ContourA, const TSharedPtr<const FPolygon2f> ContourB) const;
+	bool IsInside(const FPolygon2f& ContourA, const FPolygon2f& ContourB) const;
 
 	/**
 	 * Insert NodeA inside NodeB.
 	 * @param NodeA
 	 * @param NodeB
 	 */
-	void Insert(const TText3DGlyphContourNodeShared NodeA, const TText3DGlyphContourNodeShared NodeB) const;
+	void Insert(FText3DGlyphContourNode&& NodeA, FText3DGlyphContourNode& NodeB) const;
 	/**
 	 * Reverse contour if it's initial parity differs from the one it should have, find self-intersections and, if found, divide to contours without self-intersections.
 	 * @param Node - Function is called recursively to fix all contours inside Node->Contour.
-	 * @param ClockwiseIn - The parity that contours listed in Node->Nodes should have.
+	 * @param bInClockwise - The parity that contours listed in Node->Nodes should have.
 	 */
-	void FixParityAndDivide(const TText3DGlyphContourNodeShared Node, const bool bClockwiseIn);
+	void FixParityAndDivide(FText3DGlyphContourNode& Node, const bool bInClockwise);
 
-	TSharedPtr<FPolygon2f> RemoveBadPoints(const TSharedPtr<FPolygon2f> Contour) const;
+	bool RemoveBadPoints(FPolygon2f& InOutContour) const;
 
-	bool IsBadNormal(const TSharedPtr<FPolygon2f> Contour, const int32 Point) const;
-	bool MergedWithNext(const TSharedPtr<FPolygon2f> Contour, const int32 Point) const;
+	bool IsBadNormal(const FPolygon2f& InContour, const int32 InPoint) const;
+	bool MergedWithNext(const FPolygon2f& InContour, const int32 Point) const;
 
-	void MakeArrangement(const TSharedPtr<const FPolygon2f> Contour);
+	FText3DGlyphArrangement MakeArrangement(const FPolygon2f& InContour);
 	/**
 	 * Find vertex that belongs to more then 2 edges and write it's ID to VertexID member.
 	 * @return Was such vertex found?
 	 */
-	bool FindJunction();
+	bool FindJunction(const FText3DGlyphArrangement& InArrangement);
 	/**
 	 * Find vertex that belongs to 2 edges and write it's ID to VertexID member.
 	 * @return Was such vertex found?
 	 */
-	bool FindRegular();
-	TArray<FVector2f> CopyVertices() const;
+	bool FindRegular(const FText3DGlyphArrangement& InArrangement);
+	TArray<FVector2f> CopyVertices(const FText3DGlyphArrangement& InArrangement) const;
 
 	/**
 	 * Separate bad contour (the one that is not a closed loop) from path.
@@ -189,7 +187,7 @@ private:
 	 * @param InitialVertices - Previously copied graph vertices.
 	 * @param RootForDetaching - Separate root node for detaching.
 	 */
-	void DetachFinishedContour(const int32 RepeatedJunctionIndex, const TArray<FVector2f>& InitialVertices, const TText3DGlyphContourNodeShared RootForDetaching);
+	void DetachFinishedContour(const int32 RepeatedJunctionIndex, const TArray<FVector2f>& InitialVertices, FText3DGlyphContourNode& RootForDetaching);
 
 	/**
 	 * Find start of contour that is detached, remove it from list of junctions.
@@ -205,33 +203,36 @@ private:
 
 	/**
 	 * Add vertex to path
+	 * @param InArrangement the arrangement to query
 	 * @param bForceJunction - Needed for separating last loop, it has no junctions so any other vertex has to be treated as one.
 	 */
-	void AddPoint(const bool bForceJunction = false);
+	void AddPoint(FText3DGlyphArrangement& InArrangement, const bool bForceJunction = false);
+
 	/**
 	 * Check what nodes have same parity as their parents and remove them, they cover the area that already is covered by parent.
 	 * @param Node - Processed node.
 	 */
-	void RemoveUnneededNodes(const TText3DGlyphContourNodeShared Node) const;
+	void RemoveUnneededNodes(FText3DGlyphContourNode& Node) const;
+
 	/**
 	 * Merge separate root to regular one.
 	 * @param RemovedNode - Contour that was divided.
 	 * @param RootForDetaching - Separate root that stores result of division.
 	 * @param RemovedNodeParent - Parent of contour that was divided.
 	 */
-	void MergeRootForDetaching(const TText3DGlyphContourNodeShared RemovedNode, const TText3DGlyphContourNodeShared RootForDetaching, const TText3DGlyphContourNodeShared RemovedNodeParent) const;
+	void MergeRootForDetaching(FText3DGlyphContourNode&& RemovedNode, FText3DGlyphContourNode& RootForDetaching, FText3DGlyphContourNode& RemovedNodeParent) const;
 
 	/**
 	 * Choose next path direction in junction vertex.
 	 * @param Junction - Vertex ID of junction.
 	 * @return Edge ID of chosen direction.
 	 */
-	int32 FindOutgoing(const int32 Junction) const;
-	bool IsOutgoing(const int32 Junction, const int32 EID) const;
+	int32 FindOutgoing(const FText3DGlyphArrangement& InArrangement, const int32 Junction) const;
+	bool IsOutgoing(const FText3DGlyphArrangement& InArrangement, const int32 Junction, const int32 EID) const;
 
 	// Copied from FDynamicGraph2d because it's private there
-	int32 GetOtherEdgeVertex(const int32 EID, const int32 VID) const;
+	int32 GetOtherEdgeVertex(const FText3DGlyphArrangement& InArrangement, const int32 EID, const int32 VID) const;
 
 	// Fixed version of FDynamicGraph2d::SortedVtxEdges
-	void SortedVtxEdges(const int32 VID, TArray<int32>& Sorted) const;
+	void SortedVtxEdges(const FText3DGlyphArrangement& InArrangement, const int32 VID, TArray<int32>& Sorted) const;
 };

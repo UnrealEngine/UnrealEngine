@@ -60,6 +60,7 @@ protected:
 	virtual void OnUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) override;
 	virtual void OnClear() override;
 	virtual void OnDestroy() override;
+	virtual EText3DMeshType GetMeshType() const override;
 	virtual FName GetFriendlyName() const override;
 	virtual FBox OnCalculateBounds() const override;
 #if WITH_EDITOR

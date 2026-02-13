@@ -78,6 +78,14 @@ enum class EText3DOutlineType : uint8
 };
 
 UENUM()
+enum class EText3DMeshType : uint8
+{
+	Unknown,
+	Static,
+	Dynamic,
+};
+
+UENUM()
 enum class EText3DGroupType : uint8
 {
 	Front = 0,
@@ -265,6 +273,9 @@ struct FGlyphMeshParameters
 	UPROPERTY()
 	FVector PivotOffset = FVector::ZeroVector;
 
+	UPROPERTY()
+	EText3DMeshType MeshType = EText3DMeshType::Unknown;
+
 	friend uint32 GetTypeHash(const FGlyphMeshParameters& InElement)
 	{
 		uint32 HashParameters = 0;
@@ -276,6 +287,7 @@ struct FGlyphMeshParameters
 		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.OutlineExpand));
 		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.OutlineType));
 		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.PivotOffset));
+		HashParameters = HashCombine(HashParameters, GetTypeHash(InElement.MeshType));
 		return HashParameters;
 	}
 };
@@ -378,7 +390,7 @@ namespace UE::Text3D
 		struct FCachedFontFaceGlyphHandle
 		{
 			FCachedFontFaceGlyphHandle() = default;
-			FCachedFontFaceGlyphHandle(FText3DFontFaceCache* InFontFaceCache, uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters);
+			FCachedFontFaceGlyphHandle(const FText3DFontFaceCache& InFontFaceCache, uint32 InGlyphIndex, const FGlyphMeshParameters& InGlyphMeshParameters);
 			~FCachedFontFaceGlyphHandle();
 
 			FCachedFontFaceGlyphHandle& operator=(const FCachedFontFaceGlyphHandle& InOther);

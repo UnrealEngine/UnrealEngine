@@ -25,8 +25,9 @@ class FText3DGlyph
 public:
 	FText3DGlyph();
 
-	void Build(FText3DCachedMesh& InMesh, UMaterialInterface* InDefaultMaterial);
+	void Build(FText3DCachedMesh& InMesh, EText3DMeshType InMeshType, UMaterialInterface* InDefaultMaterial);
 
+	const FMeshDescription& GetMeshDescription() const;
 	FMeshDescription& GetMeshDescription();
 	FStaticMeshAttributes& GetStaticMeshAttributes();
 	TText3DGroupList& GetGroups();

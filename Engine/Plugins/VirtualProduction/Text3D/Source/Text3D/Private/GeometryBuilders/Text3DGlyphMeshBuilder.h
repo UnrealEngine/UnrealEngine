@@ -4,10 +4,10 @@
 
 #include "GeometryBuilders/Text3DGlyphContourNode.h"
 #include "GeometryBuilders/Text3DGlyphPart.h"
+#include "Text3DGlyphContourList.h"
+#include "Text3DGlyphData.h"
 #include "Text3DTypes.h"
 
-class FText3DGlyphContourList;
-class FText3DGlyphData;
 class FText3DGlyph;
 class UMaterial;
 class UMaterialInterface;
@@ -18,11 +18,9 @@ struct FText3DCachedMesh;
 class FText3DGlyphMeshBuilder final
 {
 public:
-	FText3DGlyphMeshBuilder();
-
 	/**
 	 * CreateMeshes
-	 * @param Root - Tree of contours.	 
+	 * @param InRoot - Tree of contours.	 
 	 * @param InExtrude - Orthogonal (to front cap) offset value.
 	 * @param InBevel - Bevel value (bevel happens before extrude).
 	 * @param InBevelType - Defines shape of beveled part.
@@ -31,7 +29,7 @@ public:
 	 * @param InOutlineExpand - Offsets the outline by the specified amount.
 	 * @param InOutlineType - Defines the outline behavior.
 	 */
-	void CreateMeshes(const TText3DGlyphContourNodeShared& Root, const float InExtrude, const float InBevel, const EText3DBevelType InBevelType, const int32 InBevelSegments, const bool bInOutline, const float InOutlineExpand, const EText3DOutlineType InOutlineType);
+	void CreateMeshes(const FText3DGlyphContourNode& InRoot, const float InExtrude, const float InBevel, const EText3DBevelType InBevelType, const int32 InBevelSegments, const bool bInOutline, const float InOutlineExpand, const EText3DOutlineType InOutlineType);
 	void SetFrontAndBevelTextureCoordinates(const float Bevel);
 	void MirrorGroups(const float Extrude);
 
@@ -39,7 +37,7 @@ public:
 	void MovePivot(const FVector& InNewPivot);
 
 	/** Creates the actual mesh */
-	void BuildMesh(FText3DCachedMesh& InMesh, UMaterialInterface* InDefaultMaterial);
+	void BuildMesh(FText3DCachedMesh& InMesh, EText3DMeshType InMeshType, UMaterialInterface* InDefaultMaterial);
 
 	/** Get actual glyph bounds once built */
 	FBox GetMeshBounds() const;
@@ -49,9 +47,8 @@ public:
 
 private:
 	FVector MeshOffset = FVector::ZeroVector;
-	TSharedPtr<FText3DGlyph> Glyph;
-	TSharedRef<FText3DGlyphData> Data;
-	TSharedPtr<FText3DGlyphContourList> Contours;
+	FText3DGlyphData Data;
+	FText3DGlyphContourList Contours;
 
 	/**
 	 * Create 'Front' part of glyph.
@@ -60,7 +57,7 @@ private:
 	 * @param OutlineExpand - Offsets the outline by the specified amount.
 	 * @param InOutlineType - Defines the outline behavior.
 	 */
-	void CreateFrontMesh(const TText3DGlyphContourNodeShared& Root, const bool bOutline, const float OutlineExpand, const EText3DOutlineType InOutlineType);
+	void CreateFrontMesh(const FText3DGlyphContourNode& Root, const bool bOutline, const float OutlineExpand, const EText3DOutlineType InOutlineType);
 
 	/**
 	 * Create 'Bevel' part of glyph (actually half of it, will be mirrored later).
@@ -95,7 +92,7 @@ private:
 	 * @param Node - Tree node.
 	 * @param OutVertexCount - Pointer to counter.
 	 */
-	void AddToVertexCount(const TText3DGlyphContourNodeShared& Node, int32& OutVertexCount);
+	void AddToVertexCount(const FText3DGlyphContourNode& Node, int32& OutVertexCount);
 
 	/**
 	 * Triangulate solid region with holes and convert contours to old format.
@@ -103,7 +100,7 @@ private:
 	 * @param OutVertexIndex - Pointer to last used vertex index.
 	 * @param bOutline - Front face has outline and is not filled.
 	 */
-	void TriangulateAndConvert(const TText3DGlyphContourNodeShared& Node, int32& OutVertexIndex, const bool bOutline, const EText3DOutlineType InOutlineType);
+	void TriangulateAndConvert(const FText3DGlyphContourNode& Node, int32& OutVertexIndex, const bool bOutline, const EText3DOutlineType InOutlineType);
 
 	void BevelLinearWithSegments(const float Extrude, const float Expand, const int32 BevelSegments, const FVector2D Normal);
 	void BevelCurve(const float Angle, const int32 BevelSegments, TFunction<FVector2D(const float CurrentCos, const float CurrentSin, const float NextCos, const float Next)> ComputeOffset);
@@ -146,7 +143,7 @@ private:
 	 * Common code for expanding, vertices are added uninitialized.
 	 * @param Point - Expanded point.
 	 */
-	void ExpandPointWithoutAddingVertices(const FText3DGlyphPartPtr& Point) const;
+	void ExpandPointWithoutAddingVertices(const FText3DGlyphPartPtr& Point);
 
 	/**
 	 * Add vertex for smooth point.

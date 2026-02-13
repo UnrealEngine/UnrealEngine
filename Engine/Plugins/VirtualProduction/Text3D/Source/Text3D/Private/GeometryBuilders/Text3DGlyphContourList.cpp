@@ -16,7 +16,7 @@ FText3DGlyphContourList::FText3DGlyphContourList(const FText3DGlyphContourList& 
 	}
 }
 
-void FText3DGlyphContourList::Initialize(const TSharedRef<FText3DGlyphData>& Data)
+void FText3DGlyphContourList::Initialize(FText3DGlyphData& Data)
 {
 	for (FText3DGlyphContour& Contour : *this)
 	{
@@ -62,8 +62,8 @@ void FText3DGlyphContourList::Initialize(const TSharedRef<FText3DGlyphData>& Dat
 					Curr->Position = CornerPosition + Curr->TangentX * Offset;
 					Added->Position = CornerPosition - Prev->TangentX * Offset;
 
-					Data->AddVertices(1);
-					const int32 VertexID = Data->AddVertex(Added->Position, { 1.f, 0.f }, { -1.f, 0.f, 0.f });
+					Data.AddVertices(1);
+					const int32 VertexID = Data.AddVertex(Added->Position, { 1.f, 0.f }, { -1.f, 0.f, 0.f });
 
 					Added->PathPrev.Add(VertexID);
 					Added->PathNext.Add(VertexID);

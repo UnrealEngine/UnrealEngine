@@ -6,17 +6,14 @@
 
 namespace UE::Text3D::Geometry
 {
-	FCachedFontFaceGlyphHandle::FCachedFontFaceGlyphHandle(FText3DFontFaceCache* InFontFaceCache, uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters)
+	FCachedFontFaceGlyphHandle::FCachedFontFaceGlyphHandle(const FText3DFontFaceCache& InFontFaceCache, uint32 InGlyphIndex, const FGlyphMeshParameters& InGlyphMeshParameters)
 	{
-		if (InFontFaceCache)
+		GlyphIndex = InGlyphIndex;
+		FontFaceHash = GetTypeHash(InFontFaceCache);
+		GlyphMeshHash = FText3DFontFaceCache::GetGlyphMeshHash(InGlyphIndex, InGlyphMeshParameters);
+		if (FText3DCachedMesh* CachedMesh = Resolve())
 		{
-			if (FText3DCachedMesh* CachedMesh = InFontFaceCache->FindOrBuildGlyphMesh(InGlyphIndex, InParameters))
-			{
-				FontFaceHash = GetTypeHash(*InFontFaceCache);
-				GlyphIndex = InGlyphIndex;
-				GlyphMeshHash = FText3DFontFaceCache::GetGlyphMeshHash(InGlyphIndex, InParameters);
-				CachedMesh->RefCount++;
-			}
+			CachedMesh->RefCount++;
 		}
 	}
 

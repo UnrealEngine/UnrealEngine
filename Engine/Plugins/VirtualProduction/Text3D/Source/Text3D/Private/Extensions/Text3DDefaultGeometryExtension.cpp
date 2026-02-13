@@ -7,6 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "Logs/Text3DLogs.h"
 #include "MeshDescription.h"
+#include "Renderers/Text3DRendererBase.h"
 #include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponent.h"
 
@@ -211,6 +212,7 @@ EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const 
 	const float GlyphBevel = FMath::TruncToFloat(GetBevel() * 10.f) / 10.f;
 	const float GlyphOutline = FMath::TruncToFloat(GetOutline() * 10.f) / 10.f;
 
+	const UText3DRendererBase* TextRenderer = TextComponent->GetTextRenderer();
 	GlyphMeshParameters =
 	{
 		.Extrude = GlyphExtrude,
@@ -221,6 +223,7 @@ EText3DExtensionResult UText3DDefaultGeometryExtension::PreRendererUpdate(const 
 		.OutlineExpand = GlyphOutline,
 		.OutlineType = GetOutlineType(),
 		.PivotOffset = GetPivotOffset(),
+		.MeshType = TextRenderer ? TextRenderer->GetMeshType() : EText3DMeshType::Unknown,
 	};
 
 	// Keep to clean after

@@ -11,22 +11,16 @@
 
 using namespace UE::Geometry;
 
-FText3DGlyphMeshBuilder::FText3DGlyphMeshBuilder() :
-	Glyph(MakeShared<FText3DGlyph>()),
-	Data(MakeShared<FText3DGlyphData>(Glyph))
+void FText3DGlyphMeshBuilder::CreateMeshes(const FText3DGlyphContourNode& InRoot, const float InExtrude, const float InBevel, const EText3DBevelType InBevelType, const int32 InBevelSegments, const bool bInOutline, const float InOutlineExpand, const EText3DOutlineType InOutlineType)
 {
-}
+	CreateFrontMesh(InRoot, bInOutline, InOutlineExpand, InOutlineType);
 
-void FText3DGlyphMeshBuilder::CreateMeshes(const TText3DGlyphContourNodeShared& Root, const float InExtrude, const float InBevel, const EText3DBevelType InBevelType, const int32 InBevelSegments, const bool bInOutline, const float InOutlineExpand, const EText3DOutlineType InOutlineType)
-{
-	CreateFrontMesh(Root, bInOutline, InOutlineExpand, InOutlineType);
-
-	if (Contours->Num() == 0)
+	if (Contours.Num() == 0)
 	{
 		return;
 	}
 
-	const bool bFlipNormals = FMath::Sign(Data->GetPlannedExpand()) < 0;
+	const bool bFlipNormals = FMath::Sign(Data.GetPlannedExpand()) < 0;
 	const float BevelLocal = bInOutline ? 0.f : InBevel;
 
 	if (!bInOutline)
@@ -43,12 +37,12 @@ void FText3DGlyphMeshBuilder::SetFrontAndBevelTextureCoordinates(const float Bev
 	int32 GroupIndex = static_cast<int32>(GroupType);
 
 	FBox2f Box;
-	TText3DGroupList& Groups = Glyph->GetGroups();
+	TText3DGroupList& Groups = Data.GetGlyph().GetGroups();
 
 	const int32 FirstVertex = Groups[GroupIndex].FirstVertex;
 	const int32 LastVertex = Groups[GroupIndex + 1].FirstVertex;
 
-	TVertexAttributesConstRef<FVector3f> Positions = Glyph->GetStaticMeshAttributes().GetVertexPositions();
+	TVertexAttributesConstRef<FVector3f> Positions = Data.GetGlyph().GetStaticMeshAttributes().GetVertexPositions();
 
 	const FVector3f& FirstPosition = Positions[FVertexID(FirstVertex)];
 	const FVector2f PositionFlat = { FirstPosition.Y, FirstPosition.Z };
@@ -67,7 +61,7 @@ void FText3DGlyphMeshBuilder::SetFrontAndBevelTextureCoordinates(const float Bev
 		Box.Max.Y = FMath::Max(Box.Max.Y, Position.Z);
 	}
 
-	FStaticMeshAttributes& StaticMeshAttributes = Glyph->GetStaticMeshAttributes();
+	FStaticMeshAttributes& StaticMeshAttributes = Data.GetGlyph().GetStaticMeshAttributes();
 	TVertexAttributesRef<FVector3f> VertexPositions = StaticMeshAttributes.GetVertexPositions();
 	TVertexInstanceAttributesRef<FVector2f> VertexInstanceUVs = StaticMeshAttributes.GetVertexInstanceUVs();
 
@@ -104,14 +98,14 @@ void FText3DGlyphMeshBuilder::MirrorGroups(const float Extrude)
 
 void FText3DGlyphMeshBuilder::MovePivot(const FVector& InNewPivot)
 {
-	const TVertexAttributesRef<FVector3f> VertexPositions = Glyph->GetStaticMeshAttributes().GetVertexPositions();
+	const TVertexAttributesRef<FVector3f> VertexPositions = Data.GetGlyph().GetStaticMeshAttributes().GetVertexPositions();
 
 	// Remove empty space around glyph first
 	float MinX = TNumericLimits<float>::Max();
 	float MaxX = TNumericLimits<float>::Lowest();
 	float MinY = TNumericLimits<float>::Max();
 	float MaxY = TNumericLimits<float>::Lowest();
-	for (const FVertexID VertexID : Glyph->GetMeshDescription().Vertices().GetElementIDs())
+	for (const FVertexID VertexID : Data.GetGlyph().GetMeshDescription().Vertices().GetElementIDs())
 	{
 		const FVector3f Position = VertexPositions[VertexID];
 		MinX = FMath::Min(MinX, Position.X);
@@ -127,7 +121,7 @@ void FText3DGlyphMeshBuilder::MovePivot(const FVector& InNewPivot)
 	// Apply pivot offset with adjusted values
 	const FVector3f PivotOffset = FVector3f(InNewPivot) * FVector3f(MaxX - MinX, MaxY - MinY, 0);
 
-	for (const FVertexID VertexID : Glyph->GetMeshDescription().Vertices().GetElementIDs())
+	for (const FVertexID VertexID : Data.GetGlyph().GetMeshDescription().Vertices().GetElementIDs())
 	{
 		FVector3f CurrentPosition = VertexPositions[VertexID];
 		CurrentPosition += PivotOffset;
@@ -135,16 +129,16 @@ void FText3DGlyphMeshBuilder::MovePivot(const FVector& InNewPivot)
 	}
 }
 
-void FText3DGlyphMeshBuilder::BuildMesh(FText3DCachedMesh& InMesh, UMaterialInterface* InDefaultMaterial)
+void FText3DGlyphMeshBuilder::BuildMesh(FText3DCachedMesh& InMesh, EText3DMeshType InMeshType, UMaterialInterface* InDefaultMaterial)
 {
-	Glyph->Build(InMesh, InDefaultMaterial);
+	Data.GetGlyph().Build(InMesh, InMeshType, InDefaultMaterial);
 	InMesh.MeshBounds = GetMeshBounds();
 	InMesh.MeshOffset = GetMeshOffset();
 }
 
 FBox FText3DGlyphMeshBuilder::GetMeshBounds() const
 {
-	return Glyph->GetMeshDescription().ComputeBoundingBox();
+	return Data.GetGlyph().GetMeshDescription().ComputeBoundingBox();
 }
 
 FVector FText3DGlyphMeshBuilder::GetMeshOffset() const
@@ -152,19 +146,19 @@ FVector FText3DGlyphMeshBuilder::GetMeshOffset() const
 	return MeshOffset;
 }
 
-void FText3DGlyphMeshBuilder::CreateFrontMesh(const TText3DGlyphContourNodeShared& Root, const bool bOutline, const float OutlineExpand, const EText3DOutlineType InOutlineType)
+void FText3DGlyphMeshBuilder::CreateFrontMesh(const FText3DGlyphContourNode& Root, const bool bOutline, const float OutlineExpand, const EText3DOutlineType InOutlineType)
 {
 	int32 VertexCount = 0;
 	AddToVertexCount(Root, VertexCount);
 
-	Data->SetCurrentGroup(EText3DGroupType::Front, bOutline ? OutlineExpand : 0.f);
-	Data->SetTarget(0.f, 0.f);
-	Contours = MakeShared<FText3DGlyphContourList>();
+	Data.SetCurrentGroup(EText3DGroupType::Front, bOutline ? OutlineExpand : 0.f);
+	Data.SetTarget(0.f, 0.f);
+	Contours.Reset();
 
-	int32 VertexIndex = Data->AddVertices(VertexCount);
+	int32 VertexIndex = Data.AddVertices(VertexCount);
 	TriangulateAndConvert(Root, VertexIndex, bOutline, InOutlineType);
 
-	Contours->Initialize(Data);
+	Contours.Initialize(Data);
 
 	if (bOutline)
 	{
@@ -174,7 +168,7 @@ void FText3DGlyphMeshBuilder::CreateFrontMesh(const TText3DGlyphContourNodeShare
 
 void FText3DGlyphMeshBuilder::CreateBevelMesh(const float Bevel, const EText3DBevelType Type, const int32 BevelSegments)
 {
-	Data->SetCurrentGroup(EText3DGroupType::Bevel, Bevel);
+	Data.SetCurrentGroup(EText3DGroupType::Bevel, Bevel);
 
 	if (FMath::IsNearlyZero(Bevel))
 	{
@@ -253,17 +247,17 @@ void FText3DGlyphMeshBuilder::CreateExtrudeMesh(float Extrude, float Bevel, cons
 		Extrude -= Bevel * 2.0f;
 	}
 
-	Data->SetCurrentGroup(EText3DGroupType::Extrude, 0.f);
+	Data.SetCurrentGroup(EText3DGroupType::Extrude, 0.f);
 
 	const FVector2D Normal(1.f, 0.f);
-	Data->PrepareSegment(Extrude, 0.f, Normal, Normal);
+	Data.PrepareSegment(Extrude, 0.f, Normal, Normal);
 
-	Contours->Reset();
+	Contours.Reset();
 
 
 	TArray<float> TextureCoordinateVs;
 
-	for (FText3DGlyphContour& Contour : *Contours)
+	for (FText3DGlyphContour& Contour : Contours)
 	{
 		// Compute TexCoord.V-s for each point
 		TextureCoordinateVs.Reset(Contour.Num() - 1);
@@ -292,7 +286,7 @@ void FText3DGlyphMeshBuilder::CreateExtrudeMesh(float Extrude, float Bevel, cons
 		}
 
 		// Duplicate contour
-		Data->SetTarget(0.f, 0.f);
+		Data.SetTarget(0.f, 0.f);
 		const bool bFirstSmooth = First->bSmooth;
 		// It's set to sharp because we need 2 vertices with TexCoord.Y values 0 and 1 (for smooth points only one vertex is added)
 		First->bSmooth = false;
@@ -324,9 +318,8 @@ void FText3DGlyphMeshBuilder::CreateExtrudeMesh(float Extrude, float Bevel, cons
 			ExpandPoint(Point, {0.f, 1.f - TextureCoordinateVs[Index++ - 1]});
 		}
 
-
 		// Add extruded vertices
-		Data->SetTarget(Data->GetPlannedExtrude(), Data->GetPlannedExpand());
+		Data.SetTarget(Data.GetPlannedExtrude(), Data.GetPlannedExpand());
 
 		// Similarly to duplicating vertices, first point is processed separately
 		{
@@ -355,14 +348,14 @@ void FText3DGlyphMeshBuilder::CreateExtrudeMesh(float Extrude, float Bevel, cons
 
 		for (const FText3DGlyphPartPtr& Edge : Contour)
 		{
-			Data->FillEdge(Edge, false, bFlipNormals);
+			Data.FillEdge(Edge, false, bFlipNormals);
 		}
 	}
 }
 
 void FText3DGlyphMeshBuilder::MirrorGroup(const EText3DGroupType TypeIn, const EText3DGroupType TypeOut, const float Extrude)
 {
-	TText3DGroupList& Groups = Glyph->GetGroups();
+	TText3DGroupList& Groups = Data.GetGlyph().GetGroups();
 
 	const FText3DPolygonGroup GroupIn = Groups[static_cast<int32>(TypeIn)];
 	const FText3DPolygonGroup GroupNext = Groups[static_cast<int32>(TypeIn) + 1];
@@ -370,13 +363,13 @@ void FText3DGlyphMeshBuilder::MirrorGroup(const EText3DGroupType TypeIn, const E
 	const int32 VerticesInNum = GroupNext.FirstVertex - GroupIn.FirstVertex;
 	const int32 TrianglesInNum = GroupNext.FirstTriangle - GroupIn.FirstTriangle;
 
-	FMeshDescription& MeshDescription = Glyph->GetMeshDescription();
+	FMeshDescription& MeshDescription = Data.GetGlyph().GetMeshDescription();
 	const int32 TotalVerticesNum = MeshDescription.Vertices().Num();
 
-	Data->SetCurrentGroup(TypeOut, 0.f);
-	Data->AddVertices(VerticesInNum);
+	Data.SetCurrentGroup(TypeOut, 0.f);
+	Data.AddVertices(VerticesInNum);
 
-	FStaticMeshAttributes& StaticMeshAttributes = Glyph->GetStaticMeshAttributes();
+	FStaticMeshAttributes& StaticMeshAttributes = Data.GetGlyph().GetStaticMeshAttributes();
 	TVertexAttributesRef<FVector3f> VertexPositions = StaticMeshAttributes.GetVertexPositions();
 	TVertexInstanceAttributesRef<FVector3f> VertexNormals = StaticMeshAttributes.GetVertexInstanceNormals();
 	TVertexInstanceAttributesRef<FVector3f> VertexTangents = StaticMeshAttributes.GetVertexInstanceTangents();
@@ -391,10 +384,10 @@ void FText3DGlyphMeshBuilder::MirrorGroup(const EText3DGroupType TypeIn, const E
 		const FVector Normal = (FVector)VertexNormals[InstanceID];
 		const FVector Tangent = (FVector)VertexTangents[InstanceID];
 
-		Data->AddVertex({ Extrude - Position.X, Position.Y, Position.Z }, { -Tangent.X, Tangent.Y, Tangent.Z }, { -Normal.X, Normal.Y, Normal.Z }, FVector2D(VertexUVs[InstanceID]));
+		Data.AddVertex({ Extrude - Position.X, Position.Y, Position.Z }, { -Tangent.X, Tangent.Y, Tangent.Z }, { -Normal.X, Normal.Y, Normal.Z }, FVector2D(VertexUVs[InstanceID]));
 	}
 
-	Data->AddTriangles(TrianglesInNum);
+	Data.AddTriangles(TrianglesInNum);
 
 	for (int32 TriangleIndex = 0; TriangleIndex < TrianglesInNum; TriangleIndex++)
 	{
@@ -404,35 +397,33 @@ void FText3DGlyphMeshBuilder::MirrorGroup(const EText3DGroupType TypeIn, const E
 		uint32 Instance0 = static_cast<uint32>(TotalVerticesNum + VertexInstanceIDs[0].GetValue() - GroupIn.FirstVertex);
 		uint32 Instance2 = static_cast<uint32>(TotalVerticesNum + VertexInstanceIDs[2].GetValue() - GroupIn.FirstVertex);
 		uint32 Instance1 = static_cast<uint32>(TotalVerticesNum + VertexInstanceIDs[1].GetValue() - GroupIn.FirstVertex);
-		Data->AddTriangle(Instance0, Instance2, Instance1);
+		Data.AddTriangle(Instance0, Instance2, Instance1);
 	}
 }
 
-void FText3DGlyphMeshBuilder::AddToVertexCount(const TText3DGlyphContourNodeShared& Node, int32& OutVertexCount)
+void FText3DGlyphMeshBuilder::AddToVertexCount(const FText3DGlyphContourNode& Node, int32& OutVertexCount)
 {
-	for (const TText3DGlyphContourNodeShared& Child : Node->Children)
+	for (const FText3DGlyphContourNode& Child : Node.Children)
 	{
-		OutVertexCount += Child->Contour->VertexCount();
+		OutVertexCount += Child.Contour->VertexCount();
 		AddToVertexCount(Child, OutVertexCount);
 	}
 }
 
-void FText3DGlyphMeshBuilder::TriangulateAndConvert(const TText3DGlyphContourNodeShared& Node, int32& OutVertexIndex, const bool bOutline, const EText3DOutlineType InOutlineType)
+void FText3DGlyphMeshBuilder::TriangulateAndConvert(const FText3DGlyphContourNode& Node, int32& OutVertexIndex, const bool bOutline, const EText3DOutlineType InOutlineType)
 {
 	// If this is solid region
-	if (!Node->bClockwise)
+	if (!Node.bClockwise)
 	{
 		int32 VertexCount = 0;
 		UE::Geometry::FConstrainedDelaunay2f Triangulation;
 		Triangulation.FillRule = UE::Geometry::FConstrainedDelaunay2f::EFillRule::Positive;
 
-		const TSharedPtr<FText3DGlyphContourList> ContoursLocal = Contours;
-		const TSharedRef<FText3DGlyphData> DataLocal = Data;
-		auto ProcessContour = [ContoursLocal, DataLocal, &VertexCount, &Triangulation, bOutline, InOutlineType](const TText3DGlyphContourNodeShared NodeIn)
+		auto ProcessContour = [&Contours=Contours, &Data=Data, &VertexCount, &Triangulation, bOutline, InOutlineType](const FText3DGlyphContourNode& NodeIn)
 		{
 			// Create contour in old format
-			FText3DGlyphContour& Contour = ContoursLocal->Add();
-			const FPolygon2f& Polygon = *NodeIn->Contour;
+			FText3DGlyphContour& Contour = Contours.Add();
+			const FPolygon2f& Polygon = *NodeIn.Contour;
 
 			for (const FVector2f& Vertex : Polygon.GetVertices())
 			{
@@ -442,7 +433,7 @@ void FText3DGlyphMeshBuilder::TriangulateAndConvert(const TText3DGlyphContourNod
 				Point->Position = FVector2D(Vertex);
 
 				// Add point to mesh
-				const int32 VertexID = DataLocal->AddVertex(Point->Position, { 1.f, 0.f }, { -1.f, 0.f, 0.f });
+				const int32 VertexID = Data.AddVertex(Point->Position, { 1.f, 0.f }, { -1.f, 0.f, 0.f });
 
 				Point->PathPrev.Add(VertexID);
 				Point->PathNext.Add(VertexID);
@@ -453,7 +444,7 @@ void FText3DGlyphMeshBuilder::TriangulateAndConvert(const TText3DGlyphContourNod
 			// Add contour to triangulation
 			if (!bOutline || InOutlineType != EText3DOutlineType::Stroke)
 			{
-				Triangulation.Add(Polygon, NodeIn->bClockwise);
+				Triangulation.Add(Polygon, NodeIn.bClockwise);
 			}
 		};
 
@@ -461,7 +452,7 @@ void FText3DGlyphMeshBuilder::TriangulateAndConvert(const TText3DGlyphContourNod
 		ProcessContour(Node);
 
 		// Holes
-		for (const TText3DGlyphContourNodeShared& Child : Node->Children)
+		for (const FText3DGlyphContourNode& Child : Node.Children)
 		{
 			ProcessContour(Child);
 		}
@@ -470,11 +461,11 @@ void FText3DGlyphMeshBuilder::TriangulateAndConvert(const TText3DGlyphContourNod
 		{
 			Triangulation.Triangulate();
 			const TArray<FIndex3i>& Triangles = Triangulation.Triangles;
-			Data->AddTriangles(Triangles.Num());
+			Data.AddTriangles(Triangles.Num());
 
 			for (const FIndex3i& Triangle : Triangles)
 			{
-				Data->AddTriangle(OutVertexIndex + Triangle.A, OutVertexIndex + Triangle.C, OutVertexIndex + Triangle.B);
+				Data.AddTriangle(OutVertexIndex + Triangle.A, OutVertexIndex + Triangle.C, OutVertexIndex + Triangle.B);
 			}
 		}
 
@@ -482,7 +473,7 @@ void FText3DGlyphMeshBuilder::TriangulateAndConvert(const TText3DGlyphContourNod
 	}
 
 	// Continue with children
-	for (const TText3DGlyphContourNodeShared& Child : Node->Children)
+	for (const FText3DGlyphContourNode& Child : Node.Children)
 	{
 		TriangulateAndConvert(Child, OutVertexIndex, bOutline, InOutlineType);
 	}
@@ -490,10 +481,9 @@ void FText3DGlyphMeshBuilder::TriangulateAndConvert(const TText3DGlyphContourNod
 
 void FText3DGlyphMeshBuilder::CreateOutlineMesh(float InOutlineExpand)
 {
-	Data->SetCurrentGroup(EText3DGroupType::Bevel, InOutlineExpand);
+	Data.SetCurrentGroup(EText3DGroupType::Bevel, InOutlineExpand);
 
-	FText3DGlyphContourList InitialContours = *Contours;
-
+	FText3DGlyphContourList InitialContours = Contours;
 	for (FText3DGlyphContour& Contour : InitialContours)
 	{
 		Algo::Reverse(Contour);
@@ -520,12 +510,12 @@ void FText3DGlyphMeshBuilder::CreateOutlineMesh(float InOutlineExpand)
 	const FVector2D Normal = {0.f, -1.f};
 	BevelLinear(0.f, InOutlineExpand, Normal, Normal, false);
 
-	Contours->Reset();
+	Contours.Reset();
 
 	TDoubleLinkedList<FText3DGlyphContour>::TDoubleLinkedListNode* Node = InitialContours.GetHead();
 	while (Node)
 	{
-		Contours->AddTail(Node);
+		Contours.AddTail(Node);
 		InitialContours.RemoveNode(Node, false);
 
 		Node = InitialContours.GetHead();
@@ -615,8 +605,8 @@ void FText3DGlyphMeshBuilder::BevelWithSteps(const float Bevel, const int32 Step
 
 void FText3DGlyphMeshBuilder::BevelLinear(const float Extrude, const float Expand, FVector2D NormalStart, FVector2D NormalEnd, const bool bSmooth)
 {
-	Data->PrepareSegment(Extrude, Expand, NormalStart, NormalEnd);
-	Contours->Reset();
+	Data.PrepareSegment(Extrude, Expand, NormalStart, NormalEnd);
+	Contours.Reset();
 
 	if (!bSmooth)
 	{
@@ -625,14 +615,14 @@ void FText3DGlyphMeshBuilder::BevelLinear(const float Extrude, const float Expan
 
 	BevelPartsWithoutIntersectingNormals();
 
-	Data->IncreaseDoneExtrude();
+	Data.IncreaseDoneExtrude();
 }
 
 void FText3DGlyphMeshBuilder::DuplicateContourVertices()
 {
-	Data->SetTarget(0.f, 0.f);
+	Data.SetTarget(0.f, 0.f);
 
-	for (FText3DGlyphContour& Contour : *Contours)
+	for (FText3DGlyphContour& Contour : Contours)
 	{
 		for (const FText3DGlyphPartPtr& Point : Contour)
 		{
@@ -645,11 +635,11 @@ void FText3DGlyphMeshBuilder::DuplicateContourVertices()
 
 void FText3DGlyphMeshBuilder::BevelPartsWithoutIntersectingNormals()
 {
-	Data->SetTarget(Data->GetPlannedExtrude(), Data->GetPlannedExpand());
-	const float MaxExpand = Data->GetPlannedExpand();
+	Data.SetTarget(Data.GetPlannedExtrude(), Data.GetPlannedExpand());
+	const float MaxExpand = Data.GetPlannedExpand();
 
-	const bool bFlipNormals = FMath::Sign(Data->GetPlannedExpand()) < 0;
-	for (FText3DGlyphContour& Contour : *Contours)
+	const bool bFlipNormals = FMath::Sign(Data.GetPlannedExpand()) < 0;
+	for (FText3DGlyphContour& Contour : Contours)
 	{
 		for (const FText3DGlyphPartPtr& Point : Contour)
 		{
@@ -666,7 +656,7 @@ void FText3DGlyphMeshBuilder::BevelPartsWithoutIntersectingNormals()
 
 		for (const FText3DGlyphPartPtr& Edge : Contour)
 		{
-			Data->FillEdge(Edge, false, bFlipNormals);
+			Data.FillEdge(Edge, false, bFlipNormals);
 		}
 	}
 }
@@ -692,10 +682,10 @@ void FText3DGlyphMeshBuilder::ExpandPoint(const FText3DGlyphPartPtr& Point, cons
 	}
 }
 
-void FText3DGlyphMeshBuilder::ExpandPointWithoutAddingVertices(const FText3DGlyphPartPtr& Point) const
+void FText3DGlyphMeshBuilder::ExpandPointWithoutAddingVertices(const FText3DGlyphPartPtr& Point)
 {
-	Point->Position = Data->Expanded(Point);
-	const int32 FirstAdded = Data->AddVertices(Point->bSmooth ? 1 : 2);
+	Point->Position = Data.Expanded(Point);
+	const int32 FirstAdded = Data.AddVertices(Point->bSmooth ? 1 : 2);
 
 	Point->PathPrev.Add(FirstAdded);
 	Point->PathNext.Add(Point->bSmooth ? FirstAdded : FirstAdded + 1);
@@ -706,10 +696,10 @@ void FText3DGlyphMeshBuilder::AddVertexSmooth(const FText3DGlyphPartConstPtr& Po
 	const FText3DGlyphPartConstPtr Curr = Point;
 	const FText3DGlyphPartConstPtr Prev = Point->Prev;
 
-	Data->AddVertex(Point, (Prev->TangentX + Curr->TangentX).GetSafeNormal(), (Data->ComputeTangentZ(Prev, Point->DoneExpand) + Data->ComputeTangentZ(Curr, Point->DoneExpand)).GetSafeNormal(), TextureCoordinates);
+	Data.AddVertex(Point, (Prev->TangentX + Curr->TangentX).GetSafeNormal(), (Data.ComputeTangentZ(Prev, Point->DoneExpand) + Data.ComputeTangentZ(Curr, Point->DoneExpand)).GetSafeNormal(), TextureCoordinates);
 }
 
 void FText3DGlyphMeshBuilder::AddVertexSharp(const FText3DGlyphPartConstPtr& Point, const FText3DGlyphPartConstPtr& Edge, const FVector2D TextureCoordinates)
 {
-	Data->AddVertex(Point, Edge->TangentX, Data->ComputeTangentZ(Edge, Point->DoneExpand).GetSafeNormal(), TextureCoordinates);
+	Data.AddVertex(Point, Edge->TangentX, Data.ComputeTangentZ(Edge, Point->DoneExpand).GetSafeNormal(), TextureCoordinates);
 }

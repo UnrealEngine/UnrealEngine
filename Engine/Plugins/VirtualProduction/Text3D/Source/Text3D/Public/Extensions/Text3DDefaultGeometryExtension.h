@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Text3DGeometryExtensionBase.h"
-#include "Text3D/Private/Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DDefaultGeometryExtension.generated.h"
 
 UCLASS(MinimalAPI)

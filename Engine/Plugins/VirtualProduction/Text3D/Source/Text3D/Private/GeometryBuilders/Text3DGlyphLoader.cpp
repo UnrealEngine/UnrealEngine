@@ -10,41 +10,37 @@
 
 using namespace UE::Geometry;
 
-#if WITH_FREETYPE
-FText3DGlyphLoader::FText3DGlyphLoader(const FT_GlyphSlot InGlyph)
-	: Root(MakeShared<FText3DGlyphContourNode>(nullptr, false, true))
-	, EndIndex(-1)
+FText3DGlyphLoader::FText3DGlyphLoader()
+	: EndIndex(-1)
 	, VertexID(0)
 {
-	check(InGlyph);
+}
+
+#if WITH_FREETYPE
+FText3DGlyphContourNode FText3DGlyphLoader::GenerateContourList(const FT_GlyphSlot InGlyph)
+{
+	FText3DGlyphContourNode Root(/*Contour*/{}, /*CanHaveIntersections*/false, /*Clockwise*/true);
 
 	const FT_Outline Outline = InGlyph->outline;
 	const int32 ContourCount = Outline.n_contours;
 
 	for (int32 Index = 0; Index < ContourCount; Index++)
 	{
-		const TSharedPtr<FPolygon2f> Contour = CreateContour(Outline, Index);
-
-		if (Contour.IsValid())
+		const TOptional<FPolygon2f> Contour = CreateContour(Outline, Index);
+		if (Contour.IsSet())
 		{
-			Insert(MakeShared<FText3DGlyphContourNode>(Contour, true, Contour->IsClockwise()), Root);
+			Insert(FText3DGlyphContourNode(Contour, /*CanHaveIntersections*/true, Contour->IsClockwise()), Root);
 		}
 	}
 
-	if (Root->Children.Num() == 0)
+	if (!Root.Children.IsEmpty())
 	{
-		return;
+		FixParityAndDivide(Root, false);
 	}
 
-	FixParityAndDivide(Root, false);
-}
-#endif
-
-TText3DGlyphContourNodeShared FText3DGlyphLoader::GetContourList() const
-{
 	return Root;
 }
-
+#endif
 
 FText3DGlyphLoader::FLine::FLine(const FVector2D PositionIn)
 	: Position(PositionIn)
@@ -291,23 +287,25 @@ FVector2D FText3DGlyphLoader::FCubicCurve::Tangent(const float T)
 }
 
 #if WITH_FREETYPE
-TSharedPtr<FPolygon2f> FText3DGlyphLoader::CreateContour(const FT_Outline Outline, const int32 ContourIndex)
+TOptional<FPolygon2f> FText3DGlyphLoader::CreateContour(const FT_Outline Outline, const int32 ContourIndex)
 {
-	const TSharedPtr<FPolygon2f> Contour = ProcessFreetypeOutline(Outline, ContourIndex);
-	return Contour.IsValid() ? RemoveBadPoints(Contour) : Contour;
+	TOptional<FPolygon2f> Contour = ProcessFreetypeOutline(Outline, ContourIndex);
+	if (Contour.IsSet() && RemoveBadPoints(*Contour))
+	{
+		return Contour;
+	}
+	return {};
 }
 
-TSharedPtr<FPolygon2f> FText3DGlyphLoader::ProcessFreetypeOutline(const FT_Outline Outline, const int32 ContourIndex)
+TOptional<FPolygon2f> FText3DGlyphLoader::ProcessFreetypeOutline(const FT_Outline Outline, const int32 ContourIndex)
 {
-	TSharedPtr<FPolygon2f> Contour;
-
 	const int32 StartIndex = EndIndex + 1;
 	EndIndex = Outline.contours[ContourIndex];
 	const int32 ContourLength = EndIndex - StartIndex + 1;
 
 	if (ContourLength < 3)
 	{
-		return Contour;
+		return {};
 	}
 
 	ProcessedContour.Empty();
@@ -371,7 +369,7 @@ TSharedPtr<FPolygon2f> FText3DGlyphLoader::ProcessFreetypeOutline(const FT_Outli
 
 			if (ContourIsBad(Current))
 			{
-				return Contour;
+				return {};
 			}
 
 			if (TagNext == FT_Curve_Tag_On && (Current - Next).IsNearlyZero())
@@ -389,7 +387,7 @@ TSharedPtr<FPolygon2f> FText3DGlyphLoader::ProcessFreetypeOutline(const FT_Outli
 			{
 				if (ContourIsBad(Prev))
 				{
-					return Contour;
+					return {};
 				}
 
 				A = Prev;
@@ -405,7 +403,7 @@ TSharedPtr<FPolygon2f> FText3DGlyphLoader::ProcessFreetypeOutline(const FT_Outli
 		{
 			if (ContourIsBad(Prev))
 			{
-				return Contour;
+				return {};
 			}
 
 			FCubicCurve(Prev, Current, Next, NextNext).Add(this);
@@ -414,60 +412,50 @@ TSharedPtr<FPolygon2f> FText3DGlyphLoader::ProcessFreetypeOutline(const FT_Outli
 
 	if (ProcessedContour.Num() < 3)
 	{
-		return Contour;
+		return {};
 	}
 
-
-	Contour = MakeShared<FPolygon2f>();
-
-	for (const TDoubleLinkedList<FVector2f>::TDoubleLinkedListNode* Point = ProcessedContour.GetTail(); Point; Point =
-		 Point->GetPrevNode())
+	FPolygon2f Contour;
+	for (const TDoubleLinkedList<FVector2f>::TDoubleLinkedListNode* Point = ProcessedContour.GetTail(); Point; Point = Point->GetPrevNode())
 	{
-		Contour->AppendVertex(Point->GetValue());
+		Contour.AppendVertex(Point->GetValue());
 	}
-
 	return Contour;
 }
 #endif
 
-bool FText3DGlyphLoader::IsInside(const TSharedPtr<const FPolygon2f> ContourA, const TSharedPtr<const FPolygon2f> ContourB) const
+bool FText3DGlyphLoader::IsInside(const FPolygon2f& ContourA, const FPolygon2f& ContourB) const
 {
-	return ContourB->Contains(*ContourA);
+	return ContourB.Contains(ContourA);
 }
 
-void FText3DGlyphLoader::Insert(const TText3DGlyphContourNodeShared NodeA, const TText3DGlyphContourNodeShared NodeB) const
+void FText3DGlyphLoader::Insert(FText3DGlyphContourNode&& NodeA, FText3DGlyphContourNode& NodeB) const
 {
-	TArray<TText3DGlyphContourNodeShared>& ChildrenB = NodeB->Children;
-	const TSharedPtr<const FPolygon2f> ContourA = NodeA->Contour;
-
-	for (int32 ChildBIndex = 0; ChildBIndex < ChildrenB.Num(); ChildBIndex++)
+	for (int32 ChildBIndex = 0; ChildBIndex < NodeB.Children.Num(); ChildBIndex++)
 	{
-		TText3DGlyphContourNodeShared& ChildB = ChildrenB[ChildBIndex];
-		const TSharedPtr<const FPolygon2f> ChildBContour = ChildB->Contour;
+		FText3DGlyphContourNode& ChildB = NodeB.Children[ChildBIndex];
 
-		if (IsInside(ContourA, ChildBContour))
+		if (IsInside(*NodeA.Contour, *ChildB.Contour))
 		{
-			Insert(NodeA, ChildB);
+			Insert(MoveTemp(NodeA), ChildB);
 			return;
 		}
 
-		if (IsInside(ChildBContour, ContourA))
+		if (IsInside(*ChildB.Contour, *NodeA.Contour))
 		{
 			// add ChildBContour to list of contours that are inside ContourA
-			TArray<TText3DGlyphContourNodeShared>& ChildrenA = NodeA->Children;
-			ChildrenA.Add(ChildB);
+			NodeA.Children.Add(ChildB);
 			// replace ChildBContour with ContourA in list it was before
 			ChildB = NodeA;
 
 			// check if other contours in that list are inside ContourA
-			for (int32 ChildBSiblingIndex = ChildrenB.Num() - 1; ChildBSiblingIndex > ChildBIndex; ChildBSiblingIndex--)
+			for (int32 ChildBSiblingIndex = NodeB.Children.Num() - 1; ChildBSiblingIndex > ChildBIndex; ChildBSiblingIndex--)
 			{
-				TText3DGlyphContourNodeShared ChildBSibling = ChildrenB[ChildBSiblingIndex];
-
-				if (IsInside(ChildBSibling->Contour, ContourA))
+				FText3DGlyphContourNode& ChildBSibling = NodeB.Children[ChildBSiblingIndex];
+				if (IsInside(*ChildBSibling.Contour, *NodeA.Contour))
 				{
-					ChildrenA.Add(ChildBSibling);
-					ChildrenB.RemoveAt(ChildBSiblingIndex);
+					NodeA.Children.Add(ChildBSibling);
+					NodeB.Children.RemoveAt(ChildBSiblingIndex);
 				}
 			}
 
@@ -475,56 +463,55 @@ void FText3DGlyphLoader::Insert(const TText3DGlyphContourNodeShared NodeA, const
 		}
 	}
 
-	ChildrenB.Add(NodeA);
+	NodeB.Children.Add(MoveTemp(NodeA));
 }
 
-void FText3DGlyphLoader::FixParityAndDivide(const TText3DGlyphContourNodeShared Node, const bool bClockwiseIn)
+void FText3DGlyphLoader::FixParityAndDivide(FText3DGlyphContourNode& Node, const bool bInClockwise)
 {
-	TArray<TText3DGlyphContourNodeShared>& Children = Node->Children;
-
-	for (int32 ChildIndex = 0; ChildIndex < Children.Num(); ChildIndex++)
+	for (int32 ChildIndex = 0; ChildIndex < Node.Children.Num(); ChildIndex++)
 	{
-		TText3DGlyphContourNodeShared Child = Children[ChildIndex];
-		const TSharedPtr<FPolygon2f> ChildContour = Child->Contour;
+		FText3DGlyphContourNode& Child = Node.Children[ChildIndex];
 
 		// bCanHaveIntersections has default value "true", if it's false then contour was checked for having self-intersections and it's parity was fixed
-		if (!Child->bCanHaveIntersections)
+		if (!Child.bCanHaveIntersections)
 		{
-			FixParityAndDivide(Child, !bClockwiseIn);
+			FixParityAndDivide(Child, !bInClockwise);
 			continue;
 		}
 
 		// Fix parity
-		if (Child->bClockwise != bClockwiseIn)
+		if (Child.bClockwise != bInClockwise)
 		{
-			ChildContour->Reverse();
-			Child->bClockwise = bClockwiseIn;
+			Child.Contour->Reverse();
+			Child.bClockwise = bInClockwise;
 		}
 
-		MakeArrangement(ChildContour);
+		FText3DGlyphArrangement Arrangement = MakeArrangement(*Child.Contour);
 		Junctions.Reset();
 
 		// Find first junction
-		if (!FindJunction())
+		if (!FindJunction(Arrangement))
 		{
 			// If no junction was found, contour doesn't have self-intersections
-			FixParityAndDivide(Child, !bClockwiseIn);
+			FixParityAndDivide(Child, !bInClockwise);
 			continue;
 		}
 
 		// Remove this contour from parent's child list
-		Children.RemoveAt(ChildIndex--);
+		FText3DGlyphContourNode RemovedChildNode = MoveTemp(Child);
+		Node.Children.RemoveAt(ChildIndex--);
+
 		// Reset path
 		DividedContourIDs.Reset();
 		// Parts are stored as children of separate root node
-		TText3DGlyphContourNodeShared RootForDetaching = MakeShared<FText3DGlyphContourNode>(nullptr, false, Node->bClockwise);
+		FText3DGlyphContourNode RootForDetaching({}, /*CanHaveIntersections*/false, Node.bClockwise);
 		// Processed edges are removed from graph to simplify dividing, vertices that don't belong to any edge are removed too, so a copy is needed
-		const TArray<FVector2f> InitialVertices = CopyVertices();
+		const TArray<FVector2f> InitialVertices = CopyVertices(Arrangement);
 
 		bool bAddPoint = true;
 		while (bAddPoint)
 		{
-			AddPoint();
+			AddPoint(Arrangement);
 
 			if (VertexID == -1)
 			{
@@ -545,12 +532,12 @@ void FText3DGlyphLoader::FixParityAndDivide(const TText3DGlyphContourNodeShared 
 			}
 
 			// If path contains no junctions and current vertex is not a junction
-			if (Junctions.Num() == 0 && !Arrangement->Graph.IsJunctionVertex(VertexID))
+			if (Junctions.Num() == 0 && !Arrangement.Graph.IsJunctionVertex(VertexID))
 			{
-				if (!FindJunction())
+				if (!FindJunction(Arrangement))
 				{
 					// If there are no junctions in graph, it contains last contour that should be separated
-					if (!FindRegular())
+					if (!FindRegular(Arrangement))
 					{
 						// Graph is empty, done
 						bAddPoint = false;
@@ -558,51 +545,49 @@ void FText3DGlyphLoader::FixParityAndDivide(const TText3DGlyphContourNodeShared 
 					else
 					{
 						// Add non-junction vertex as if it was a junction
-						AddPoint(true);
+						AddPoint(Arrangement, true);
 					}
 				}
 			}
 		}
 
 		RemoveUnneededNodes(RootForDetaching);
-		MergeRootForDetaching(Child, RootForDetaching, Node);
+		MergeRootForDetaching(MoveTemp(RemovedChildNode), RootForDetaching, Node);
 	}
 }
 
-bool FText3DGlyphLoader::IsBadNormal(const TSharedPtr<FPolygon2f> Contour, const int32 Point) const
+bool FText3DGlyphLoader::IsBadNormal(const FPolygon2f& InContour, const int32 InPoint) const
 {
 	FVector2f ToPrev;
 	FVector2f ToNext;
-
-	Contour->NeighbourVectors(Point, ToPrev, ToNext, true);
+	InContour.NeighbourVectors(InPoint, ToPrev, ToNext, /*Normalize*/true);
 	return FMath::IsNearlyZero(1.0f - FVector2D::DotProduct(FVector2D(ToPrev), FVector2D(ToNext)));
 }
 
-bool FText3DGlyphLoader::MergedWithNext(const TSharedPtr<FPolygon2f> Contour, const int32 Point) const
+bool FText3DGlyphLoader::MergedWithNext(const FPolygon2f& InContour, const int32 Point) const
 {
 	const int32 Current = Point;
-	const int32 Next = (Point + 1) % Contour->VertexCount();
-
-	return FVector2D((*Contour)[Next] - (*Contour)[Current]).IsNearlyZero();
+	const int32 Next = (Point + 1) % InContour.VertexCount();
+	return FVector2D(InContour[Next] - InContour[Current]).IsNearlyZero();
 }
 
-TSharedPtr<FPolygon2f> FText3DGlyphLoader::RemoveBadPoints(const TSharedPtr<FPolygon2f> Contour) const
+bool FText3DGlyphLoader::RemoveBadPoints(FPolygon2f& InOutContour) const
 {
-	int32 VertexCount = Contour->VertexCount();
+	int32 VertexCount = InOutContour.VertexCount();
 	int32 CheckVertexIndex = 0;
 	int32 ConsecutiveCleanVertices = 0;
 
 	while (ConsecutiveCleanVertices < VertexCount)
 	{
-		if (IsBadNormal(Contour, CheckVertexIndex) || MergedWithNext(Contour, CheckVertexIndex))
+		if (IsBadNormal(InOutContour, CheckVertexIndex) || MergedWithNext(InOutContour, CheckVertexIndex))
 		{
-			Contour->RemoveVertex(CheckVertexIndex);
+			InOutContour.RemoveVertex(CheckVertexIndex);
 
 			// Update count since we removed one
-			VertexCount = Contour->VertexCount();
+			VertexCount = InOutContour.VertexCount();
 			if (VertexCount < 4)
 			{
-				return nullptr;
+				return false;
 			}
 
 			// After removal, the next vertex now occupies CheckVertexIndex
@@ -619,34 +604,44 @@ TSharedPtr<FPolygon2f> FText3DGlyphLoader::RemoveBadPoints(const TSharedPtr<FPol
 			CheckVertexIndex = (CheckVertexIndex + 1) % VertexCount;
 		}
 	}
-
-	return Contour;
+	return true;
 }
 
-void FText3DGlyphLoader::MakeArrangement(const TSharedPtr<const FPolygon2f> Contour)
+FText3DGlyphArrangement FText3DGlyphLoader::MakeArrangement(const FPolygon2f& InContour)
 {
 	FAxisAlignedBox2f Box = FAxisAlignedBox2f::Empty();
-
-	for (const FVector2f& Vertex : Contour->GetVertices())
+	for (const FVector2f& Vertex : InContour.GetVertices())
 	{
 		Box.Contain(Vertex);
 	}
 
-	Arrangement = MakeShared<FText3DGlyphArrangement>(Box);
-
-	for (FSegment2f Edge : Contour->Segments())
+	FText3DGlyphArrangement Arrangement(Box);
+	for (FSegment2f Edge : InContour.Segments())
 	{
-		Arrangement->Insert(Edge);
+		Arrangement.Insert(Edge);
 	}
+	return Arrangement;
 }
 
-bool FText3DGlyphLoader::FindJunction()
+bool FText3DGlyphLoader::FindJunction(const FText3DGlyphArrangement& InArrangement)
 {
-	FDynamicGraph2d& Graph = Arrangement->Graph;
-
-	for (int32 VID = 0; VID < Graph.MaxVertexID(); VID++)
+	for (int32 VID = 0; VID < InArrangement.Graph.MaxVertexID(); VID++)
 	{
-		if (Graph.IsJunctionVertex(VID))
+		if (InArrangement.Graph.IsJunctionVertex(VID))
+		{
+			VertexID = VID;
+			return true;
+		}
+	}
+	VertexID = -1;
+	return false;
+}
+
+bool FText3DGlyphLoader::FindRegular(const FText3DGlyphArrangement& InArrangement)
+{
+	for (int32 VID = 0; VID < InArrangement.Graph.MaxVertexID(); VID++)
+	{
+		if (InArrangement.Graph.IsRegularVertex(VID))
 		{
 			VertexID = VID;
 			return true;
@@ -657,33 +652,15 @@ bool FText3DGlyphLoader::FindJunction()
 	return false;
 }
 
-bool FText3DGlyphLoader::FindRegular()
+TArray<FVector2f> FText3DGlyphLoader::CopyVertices(const FText3DGlyphArrangement& InArrangement) const
 {
-	FDynamicGraph2d& Graph = Arrangement->Graph;
-
-	for (int32 VID = 0; VID < Graph.MaxVertexID(); VID++)
-	{
-		if (Graph.IsRegularVertex(VID))
-		{
-			VertexID = VID;
-			return true;
-		}
-	}
-
-	VertexID = -1;
-	return false;
-}
-
-TArray<FVector2f> FText3DGlyphLoader::CopyVertices() const
-{
-	FDynamicGraph2d& Graph = Arrangement->Graph;
 	TArray<FVector2f> Vertices;
-	const int32 MaxVID = Graph.MaxVertexID();
+	const int32 MaxVID = InArrangement.Graph.MaxVertexID();
 	Vertices.Reserve(MaxVID);
 
 	for (int32 VID = 0; VID < MaxVID; VID++)
 	{
-		const FVector2d Vertex = Graph.GetVertex(VID);
+		const FVector2d Vertex = InArrangement.Graph.GetVertex(VID);
 		Vertices.Add({static_cast<float>(Vertex.X), static_cast<float>(Vertex.Y)});
 	}
 
@@ -696,25 +673,19 @@ void FText3DGlyphLoader::DetachBadContour()
 	RemoveDetachedContourFromPath(JunctionIndexInContour);
 }
 
-void FText3DGlyphLoader::DetachFinishedContour(const int32 RepeatedJunctionIndex, const TArray<FVector2f>& InitialVertices,
-										 const TText3DGlyphContourNodeShared RootForDetaching)
+void FText3DGlyphLoader::DetachFinishedContour(const int32 RepeatedJunctionIndex, const TArray<FVector2f>& InitialVertices, FText3DGlyphContourNode& RootForDetaching)
 {
 	const int32 JunctionIndexInContour = FindStartOfDetachedContour(RepeatedJunctionIndex);
 
 	// Create contour from copied vertices
-	TSharedPtr<FPolygon2f> FinishedContour = MakeShared<FPolygon2f>();
-
+	FPolygon2f FinishedContour;
 	for (int32 ID = JunctionIndexInContour; ID < DividedContourIDs.Num(); ID++)
 	{
-		FinishedContour->AppendVertex(InitialVertices[DividedContourIDs[ID]]);
+		FinishedContour.AppendVertex(InitialVertices[DividedContourIDs[ID]]);
 	}
 
 	RemoveDetachedContourFromPath(JunctionIndexInContour);
-
-	const TText3DGlyphContourNodeShared FinishedContourNode = MakeShared<FText3DGlyphContourNode>(FinishedContour,
-																			false,
-																			FinishedContour->IsClockwise());
-	Insert(FinishedContourNode, RootForDetaching);
+	Insert(FText3DGlyphContourNode(FinishedContour, /*CanHaveIntersections*/false, FinishedContour.IsClockwise()), RootForDetaching);
 }
 
 int32 FText3DGlyphLoader::FindStartOfDetachedContour(const int32 RepeatedJunctionIndex)
@@ -731,22 +702,21 @@ void FText3DGlyphLoader::RemoveDetachedContourFromPath(const int32 JunctionIndex
 	DividedContourIDs.SetNum(JunctionIndexInContour);
 }
 
-void FText3DGlyphLoader::AddPoint(const bool bForceJunction)
+void FText3DGlyphLoader::AddPoint(FText3DGlyphArrangement& InArrangement, const bool bForceJunction)
 {
 	DividedContourIDs.Add(VertexID);
-	FDynamicGraph2d& Graph = Arrangement->Graph;
 	int32 OutgoingEdge = 0;
 
-	if (Graph.IsJunctionVertex(VertexID) || bForceJunction)
+	if (InArrangement.Graph.IsJunctionVertex(VertexID) || bForceJunction)
 	{
 		Junctions.Add(VertexID);
 		// Select specific path direction
-		OutgoingEdge = FindOutgoing(Junctions.Last());
+		OutgoingEdge = FindOutgoing(InArrangement, Junctions.Last());
 	}
-	else if (Graph.IsVertex(VertexID))
+	else if (InArrangement.Graph.IsVertex(VertexID))
 	{
 		// This should be the only possible direction
-		OutgoingEdge = *Graph.VtxEdgesItr(VertexID).begin();
+		OutgoingEdge = *InArrangement.Graph.VtxEdgesItr(VertexID).begin();
 	}
 	else
 	{
@@ -756,21 +726,18 @@ void FText3DGlyphLoader::AddPoint(const bool bForceJunction)
 	}
 
 	// Move to next graph node
-	VertexID = GetOtherEdgeVertex(OutgoingEdge, VertexID);
-	Graph.RemoveEdge(OutgoingEdge, true);
+	VertexID = GetOtherEdgeVertex(InArrangement, OutgoingEdge, VertexID);
+	InArrangement.Graph.RemoveEdge(OutgoingEdge, true);
 }
 
-void FText3DGlyphLoader::RemoveUnneededNodes(const TText3DGlyphContourNodeShared Node) const
+void FText3DGlyphLoader::RemoveUnneededNodes(FText3DGlyphContourNode& Node) const
 {
-	TArray<TText3DGlyphContourNodeShared>& Children = Node->Children;
-
-	for (int32 ChildIndex = 0; ChildIndex < Children.Num();)
+	for (int32 ChildIndex = 0; ChildIndex < Node.Children.Num();)
 	{
-		const TText3DGlyphContourNodeShared Child = Children[ChildIndex];
-
-		if (Child->bClockwise == Node->bClockwise)
+		FText3DGlyphContourNode& Child = Node.Children[ChildIndex];
+		if (Child.bClockwise == Node.bClockwise)
 		{
-			Children.RemoveAt(ChildIndex);
+			Node.Children.RemoveAt(ChildIndex);
 		}
 		else
 		{
@@ -780,31 +747,30 @@ void FText3DGlyphLoader::RemoveUnneededNodes(const TText3DGlyphContourNodeShared
 	}
 }
 
-void FText3DGlyphLoader::MergeRootForDetaching(const TText3DGlyphContourNodeShared RemovedNode,
-										 const TText3DGlyphContourNodeShared RootForDetaching,
-										 const TText3DGlyphContourNodeShared RemovedNodeParent) const
+void FText3DGlyphLoader::MergeRootForDetaching(FText3DGlyphContourNode&& RemovedNode, FText3DGlyphContourNode& RootForDetaching, FText3DGlyphContourNode& RemovedNodeParent) const
 {
-	for (const TText3DGlyphContourNodeShared& Child : RemovedNode->Children)
+	for (FText3DGlyphContourNode& Child : RemovedNode.Children)
 	{
-		Insert(Child, RootForDetaching);
+		Insert(MoveTemp(Child), RootForDetaching);
 	}
+	RemovedNode.Children.Reset();
 
-	for (const TText3DGlyphContourNodeShared& Child : RootForDetaching->Children)
+	for (FText3DGlyphContourNode& Child : RootForDetaching.Children)
 	{
-		RemovedNodeParent->Children.Add(Child);
+		RemovedNodeParent.Children.Add(Child);
 	}
 }
 
-bool FText3DGlyphLoader::IsOutgoing(const int32 Junction, const int32 EID) const
+bool FText3DGlyphLoader::IsOutgoing(const FText3DGlyphArrangement& InArrangement, const int32 Junction, const int32 EID) const
 {
-	return (Arrangement->Graph.GetEdgeV(EID).A == Junction) == Arrangement->Directions[EID];
+	return (InArrangement.Graph.GetEdgeV(EID).A == Junction) == InArrangement.Directions[EID];
 }
 
-int32 FText3DGlyphLoader::FindOutgoing(const int32 Junction) const
+int32 FText3DGlyphLoader::FindOutgoing(const FText3DGlyphArrangement& InArrangement, const int32 Junction) const
 {
 	// Get list of all edges that have this vertex
 	TArray<int32> Edges;
-	SortedVtxEdges(Junction, Edges);
+	SortedVtxEdges(InArrangement, Junction, Edges);
 
 	int32 Current = 0;
 	int32 Next = Edges[0];
@@ -815,7 +781,7 @@ int32 FText3DGlyphLoader::FindOutgoing(const int32 Junction) const
 		Next = Edges[(EdgeIndex + 1) % Edges.Num()];
 
 		// Needed direction is the one that is outgoing and it's clockwise neighbour is not
-		if (!IsOutgoing(Junction, Current) && IsOutgoing(Junction, Next))
+		if (!IsOutgoing(InArrangement, Junction, Current) && IsOutgoing(InArrangement, Junction, Next))
 		{
 			return Next;
 		}
@@ -824,28 +790,27 @@ int32 FText3DGlyphLoader::FindOutgoing(const int32 Junction) const
 	return Edges[0];
 }
 
-int32 FText3DGlyphLoader::GetOtherEdgeVertex(const int32 EID, const int32 VID) const
+int32 FText3DGlyphLoader::GetOtherEdgeVertex(const FText3DGlyphArrangement& InArrangement, const int32 EID, const int32 VID) const
 {
-	const FIndex2i Edge = Arrangement->Graph.GetEdgeV(EID);
+	const FIndex2i Edge = InArrangement.Graph.GetEdgeV(EID);
 	return (Edge.A == VID) ? Edge.B : ((Edge.B == VID) ? Edge.A : FDynamicGraph::InvalidID);
 }
 
-void FText3DGlyphLoader::SortedVtxEdges(const int32 VID, TArray<int32>& Sorted) const
+void FText3DGlyphLoader::SortedVtxEdges(const FText3DGlyphArrangement& InArrangement, const int32 VID, TArray<int32>& Sorted) const
 {
-	FDynamicGraph2d& Graph = Arrangement->Graph;
-	Sorted.Reserve(Graph.GetVtxEdgeCount(VID));
+	Sorted.Reserve(InArrangement.Graph.GetVtxEdgeCount(VID));
 
-	for (int32 EID : Graph.VtxEdgesItr(VID))
+	for (int32 EID : InArrangement.Graph.VtxEdgesItr(VID))
 	{
 		Sorted.Add(EID);
 	}
 
-	const FVector2d V = Graph.GetVertex(VID);
+	const FVector2d V = InArrangement.Graph.GetVertex(VID);
 	Algo::SortBy(Sorted,
-				 [&](int32 EID)
-				 {
-					 const int32 NbrVID = GetOtherEdgeVertex(EID, VID);
-					 const FVector2d D = Graph.GetVertex(NbrVID) - V;
-					 return TMathUtil<double>::Atan2Positive(D.Y, D.X);
-				 });
+		[&](int32 EID)
+		{
+			 const int32 NbrVID = GetOtherEdgeVertex(InArrangement, EID, VID);
+			 const FVector2d D = InArrangement.Graph.GetVertex(NbrVID) - V;
+			 return TMathUtil<double>::Atan2Positive(D.Y, D.X);
+		});
 }

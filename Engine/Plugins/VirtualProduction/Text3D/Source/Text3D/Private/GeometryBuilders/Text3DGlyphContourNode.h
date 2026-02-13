@@ -14,22 +14,22 @@ using TText3DGlyphContourNodeShared = TSharedPtr<FText3DGlyphContourNode>;
 
 struct FText3DGlyphContourNode final
 {
-	explicit FText3DGlyphContourNode(const TSharedPtr<FPolygon2f> ContourIn, const bool bCanHaveIntersectionsIn, const bool bClockwiseIn)
-		: Contour(ContourIn)
-		, bCanHaveIntersections(bCanHaveIntersectionsIn)
-		, bClockwise(bClockwiseIn)
+	explicit FText3DGlyphContourNode(const TOptional<FPolygon2f> InContour, const bool bInCanHaveIntersections, const bool bInClockwise)
+		: Contour(InContour)
+		, bCanHaveIntersections(bInCanHaveIntersections)
+		, bClockwise(bInClockwise)
 	{
 	}
 
-	const TSharedPtr<FPolygon2f> Contour;
+	TOptional<FPolygon2f> Contour;
 
 	// Needed for dividing contours with self-intersections: default value is true, false for parts of divided contours
-	const bool bCanHaveIntersections;
+	bool bCanHaveIntersections;
 
 	bool bClockwise;
 
 	// Contours that are inside this contour
-	TArray<TText3DGlyphContourNodeShared> Children;
+	TArray<FText3DGlyphContourNode> Children;
 
 	/** Debug print to display contour data */
 	void Print(int32 InDepth = 0) const
@@ -38,14 +38,14 @@ struct FText3DGlyphContourNode final
 
 		UE_LOG(LogText3D, Log, TEXT("%sContour: Vtx=%d, Area=%f, Bounds=%s, CW=%s"),
 			*Indent,
-			Contour.IsValid() ? Contour->VertexCount() : 0,
-			Contour.IsValid() ? Contour->SignedArea() : 0,
-			Contour.IsValid() ? *Contour->Bounds().Extents().ToString() : TEXT(""),
+			Contour.IsSet() ? Contour->VertexCount() : 0,
+			Contour.IsSet() ? Contour->SignedArea() : 0,
+			Contour.IsSet() ? *Contour->Bounds().Extents().ToString() : TEXT(""),
 			bClockwise ? TEXT("true") : TEXT("false"));
 
-		for (const TSharedPtr<FText3DGlyphContourNode>& Child : Children)
+		for (const FText3DGlyphContourNode& Child : Children)
 		{
-			Child->Print(InDepth + 1);
+			Child.Print(InDepth + 1);
 		}
 	}
 };

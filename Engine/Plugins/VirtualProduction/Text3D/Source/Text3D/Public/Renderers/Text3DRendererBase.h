@@ -34,8 +34,11 @@ public:
 	/** Get cached bounds from last update */
 	FBox GetBounds() const;
 
+	/** Get the mesh type that this renderer uses */
+	virtual EText3DMeshType GetMeshType() const PURE_VIRTUAL(UText3DRendererBase::GetMeshType, return EText3DMeshType::Unknown; );
+
 	/** Get the implementation name for debug purposes */
-	virtual FName GetFriendlyName() const PURE_VIRTUAL(UText3DRenderingImplementationBase::GetFriendlyName, return NAME_None; );
+	virtual FName GetFriendlyName() const PURE_VIRTUAL(UText3DRendererBase::GetFriendlyName, return NAME_None; );
 
 	/** Is the renderer initialized (render state created) */
 	bool IsInitialized() const

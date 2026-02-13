@@ -210,6 +210,11 @@ void UText3DDynamicMeshRenderer::OnDestroy()
 	}
 }
 
+EText3DMeshType UText3DDynamicMeshRenderer::GetMeshType() const
+{
+	return EText3DMeshType::Dynamic;
+}
+
 FName UText3DDynamicMeshRenderer::GetFriendlyName() const
 {
 	static const FName Name(TEXT("DynamicMeshRenderer"));

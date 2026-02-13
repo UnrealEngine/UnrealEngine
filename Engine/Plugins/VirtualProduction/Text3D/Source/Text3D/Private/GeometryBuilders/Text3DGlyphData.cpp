@@ -7,8 +7,7 @@
 #include "Math/Vector.h"
 #include "Text3DModule.h"
 
-FText3DGlyphData::FText3DGlyphData(const TSharedPtr<FText3DGlyph>& InGlyph) :
-	Glyph(InGlyph)
+FText3DGlyphData::FText3DGlyphData()
 {
 	CurrentGroup = EText3DGroupType::Front;
 	GroupExpand = 0.0f;
@@ -34,10 +33,9 @@ FText3DGlyphData::FText3DGlyphData(const TSharedPtr<FText3DGlyph>& InGlyph) :
 void FText3DGlyphData::SetCurrentGroup(const EText3DGroupType Type, const float GroupExpandIn)
 {
 	CurrentGroup = Type;
-	check(Glyph.Get());
 
-	FText3DPolygonGroup& Group = Glyph->GetGroups()[static_cast<int32>(Type)];
-	const FMeshDescription& MeshDescription = Glyph->GetMeshDescription();
+	FText3DPolygonGroup& Group = Glyph.GetGroups()[static_cast<int32>(Type)];
+	const FMeshDescription& MeshDescription = Glyph.GetMeshDescription();
 
 	Group.FirstVertex = MeshDescription.Vertices().Num();
 	Group.FirstTriangle = MeshDescription.Triangles().Num();
@@ -62,14 +60,13 @@ void FText3DGlyphData::SetTarget(const float ExtrudeTargetIn, const float Expand
 
 int32 FText3DGlyphData::AddVertices(const int32 Count)
 {
-	check(Glyph.Get());
 	if (Count <= 0)
 	{
 		return 0;
 	}
 
-	FMeshDescription& MeshDescription = Glyph->GetMeshDescription();
-	FStaticMeshAttributes& MeshAttributes = Glyph->GetStaticMeshAttributes();
+	FMeshDescription& MeshDescription = Glyph.GetMeshDescription();
+	FStaticMeshAttributes& MeshAttributes = Glyph.GetStaticMeshAttributes();
 	VertexCountBeforeAdd = MeshDescription.Vertices().Num();
 
 	MeshDescription.ReserveNewVertices(Count);
@@ -98,8 +95,7 @@ int32 FText3DGlyphData::AddVertex(const FVector2D Position, const FVector2D Tang
 
 int32 FText3DGlyphData::AddVertex(const FVector& Position, const FVector& TangentX, const FVector& TangentZ, const FVector2D TextureCoordinates)
 {
-	check(Glyph.Get());
-	FStaticMeshAttributes& StaticMeshAttributes = Glyph->GetStaticMeshAttributes();
+	FStaticMeshAttributes& StaticMeshAttributes = Glyph.GetStaticMeshAttributes();
 	const int32 VertexIndex = VertexCountBeforeAdd + AddVertexIndex++;
 	StaticMeshAttributes.GetVertexPositions()[FVertexID(VertexIndex)] = (FVector3f)Position;
 	const FVertexInstanceID Instance(static_cast<uint32>(VertexIndex));
@@ -113,13 +109,12 @@ int32 FText3DGlyphData::AddVertex(const FVector& Position, const FVector& Tangen
 
 void FText3DGlyphData::AddTriangles(const int32 Count)
 {
-	check(Glyph.Get());
 	if (Count <= 0)
 	{
 		return;
 	}
 
-	FMeshDescription& MeshDescription = Glyph->GetMeshDescription();
+	FMeshDescription& MeshDescription = Glyph.GetMeshDescription();
 	TriangleCountBeforeAdd = MeshDescription.Triangles().Num();
 	MeshDescription.ReserveNewTriangles(Count);
 	AddTriangleIndex = 0;
@@ -127,8 +122,7 @@ void FText3DGlyphData::AddTriangles(const int32 Count)
 
 void FText3DGlyphData::AddTriangle(const int32 A, const int32 B, const int32 C)
 {
-	check(Glyph.Get());
-	Glyph->GetMeshDescription().CreateTriangle(FPolygonGroupID(static_cast<int32>(CurrentGroup)), TArray<FVertexInstanceID>({FVertexInstanceID(A), FVertexInstanceID(B), FVertexInstanceID(C)}));
+	Glyph.GetMeshDescription().CreateTriangle(FPolygonGroupID(static_cast<int32>(CurrentGroup)), TArray<FVertexInstanceID>({FVertexInstanceID(A), FVertexInstanceID(B), FVertexInstanceID(C)}));
 	AddTriangleIndex++;
 }
 

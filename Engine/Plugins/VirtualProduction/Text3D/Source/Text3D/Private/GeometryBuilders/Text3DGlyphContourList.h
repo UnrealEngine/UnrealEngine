@@ -18,7 +18,7 @@ public:
 	 * Initialize Countours.
 	 * @param Data - Needed to add vertices for split corners.
 	 */
-	void Initialize(const TSharedRef<FText3DGlyphData>& Data);
+	void Initialize(FText3DGlyphData& Data);
 
 	/**
 	 * Create contour.
