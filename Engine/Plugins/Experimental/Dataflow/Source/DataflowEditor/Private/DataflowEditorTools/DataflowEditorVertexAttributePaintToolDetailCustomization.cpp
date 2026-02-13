@@ -142,13 +142,9 @@ namespace UE::Dataflow::Editor
 					})
 				.OnValueChanged_Lambda([this](EDataflowEditorToolEditMode Mode)
 					{
-						if (Tool.IsValid() && ToolProperties.IsValid())
+						if (Tool.IsValid())
 						{
-							ToolProperties->EditingMode = Mode;
-							if (Mode == EDataflowEditorToolEditMode::Mesh)
-							{
-								Tool->SetMirrorPlaneWidgetVisible(false);
-							}
+							Tool->SetEditingMode(Mode);
 							if (CurrentDetailBuilder)
 							{
 								CurrentDetailBuilder->ForceRefreshDetails();
@@ -685,10 +681,9 @@ namespace UE::Dataflow::Editor
 					})
 				.OnValueChanged_Lambda([this](EMeshVertexPaintBrushAreaType Mode)
 					{
-						if (ToolProperties.IsValid())
+						if (Tool.IsValid())
 						{
-							ToolProperties->BrushProperties.BrushAreaMode = Mode; // TODO(ccaillaud) ==>> 
-							// TODO(ccaillaud) ==>> ToolProperties->SetFalloffMode(Mode);
+							Tool->SetBrushAreaMode(Mode);
 						}
 					})
 				+ SSegmentedControl<EMeshVertexPaintBrushAreaType>::Slot(EMeshVertexPaintBrushAreaType::Connected)
@@ -731,9 +726,9 @@ namespace UE::Dataflow::Editor
 				})
 			.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
 				{
-					if (ToolProperties.IsValid())
+					if (Tool.IsValid())
 					{
-						// TODO(ccaillaud) ==>> ToolProperties->SaveConfig();
+						Tool->SetFocusInViewport();
 					}
 				})
 		];
@@ -811,9 +806,9 @@ namespace UE::Dataflow::Editor
 					})
 				.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
 					{
-						if (ToolProperties.IsValid())
+						if (Tool.IsValid())
 						{
-							// TODO(ccaillaud) ==>> ToolProperties->SaveConfig();
+							Tool->SetFocusInViewport();
 						}
 					})
 			]
@@ -877,9 +872,9 @@ namespace UE::Dataflow::Editor
 						})
 					.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
 						{
-							if (ToolProperties.IsValid())
+							if (Tool.IsValid())
 							{
-								// TODO(ccaillaud) ==>> ToolProperties->SaveConfig();
+								Tool->SetFocusInViewport();
 							}
 						})
 			];
@@ -1027,6 +1022,7 @@ namespace UE::Dataflow::Editor
 						if (Tool.IsValid() && Tool->BrushProperties)
 						{
 							Tool->BrushProperties->bHitBackFaces = (InCheckBoxState == ECheckBoxState::Checked);
+							Tool->SetFocusInViewport();
 						}
 					})
 			];
@@ -1136,11 +1132,15 @@ namespace UE::Dataflow::Editor
 						const bool bIsChecked = (ToolProperties.IsValid() && ToolProperties->MirrorProperties.bHideOnBrushStroke);
 						return bIsChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 					})
-				.OnCheckStateChanged_Lambda([ToolProperties = ToolProperties](ECheckBoxState InCheckBoxState)
+				.OnCheckStateChanged_Lambda([Tool = Tool, ToolProperties = ToolProperties](ECheckBoxState InCheckBoxState)
 					{
 						if (ToolProperties.IsValid())
 						{
 							ToolProperties->MirrorProperties.bHideOnBrushStroke = (InCheckBoxState == ECheckBoxState::Checked);
+							if (Tool.IsValid())
+							{
+								Tool->SetFocusInViewport();
+							}
 						}
 					})
 			];
@@ -1652,6 +1652,7 @@ namespace UE::Dataflow::Editor
 					if (Tool.IsValid())
 					{
 						Tool->EndChange();
+						Tool->SetFocusInViewport();
 					}
 					ResetValue(AddMultiplyButtonsWidget->GetValue());
 				})
@@ -1778,9 +1779,9 @@ namespace UE::Dataflow::Editor
 			.ToolTipText(LOCTEXT("PruneValueSliderToolTip", "Prune Threshold - Values below this threshold will be set to zero"))
 			.OnValueCommitted_Lambda([this](float NewValue, ETextCommit::Type CommitType)
 				{
-					if (ToolProperties.IsValid())
+					if (Tool.IsValid())
 					{
-						// TOOD(ccaillaud) ==> ToolProperties->SaveConfig();
+						Tool->SetFocusInViewport();
 					}
 				});
 
@@ -1936,6 +1937,10 @@ namespace UE::Dataflow::Editor
 					if (ToolProperties.IsValid())
 					{
 						ToolProperties->MirrorProperties.MirrorDirection = Mode;
+						if (Tool.IsValid())
+						{
+							Tool->SetFocusInViewport();
+						}
 					}
 				})
 			+ SSegmentedControl<EDataflowEditorToolMirrorDirection>::Slot(EDataflowEditorToolMirrorDirection::PositiveToNegative)
@@ -1991,11 +1996,15 @@ namespace UE::Dataflow::Editor
 					const bool bIsChecked = (ToolProperties.IsValid() && ToolProperties->MirrorProperties.bObjectSpace);
 					return bIsChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 				})
-			.OnCheckStateChanged_Lambda([ToolProperties = ToolProperties](ECheckBoxState InCheckBoxState)
+			.OnCheckStateChanged_Lambda([Tool = Tool, ToolProperties = ToolProperties](ECheckBoxState InCheckBoxState)
 				{
 					if (ToolProperties.IsValid())
 					{
 						ToolProperties->MirrorProperties.bObjectSpace = (InCheckBoxState == ECheckBoxState::Checked);
+						if (Tool.IsValid())
+						{
+							Tool->SetFocusInViewport();
+						}
 					}
 				});
 	}

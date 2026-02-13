@@ -48,6 +48,9 @@
 #include "Tools/UEdMode.h"
 #include "Selection.h"
 #include "UnrealClient.h"
+#include "Framework/Application/SlateApplication.h"
+#include "SEditorViewport.h"
+#include "Slate/SceneViewport.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowEditorMode)
 
@@ -634,6 +637,23 @@ void UDataflowEditorMode::FirstTimeFocusConstructionViewport()
 		{
 			FirstTimeRefocusedViews.Add(ViewModeName);
 			RefocusConstructionViewportClient();
+		}
+	}
+}
+
+void UDataflowEditorMode::SetInputFocusOnConstructionViewport()
+{
+	if (TSharedPtr<FDataflowConstructionViewportClient> PinnedConstructionViewportClient = ConstructionViewportClient.Pin())
+	{
+		if (PinnedConstructionViewportClient->Viewport)
+		{
+			if (FSceneViewport* SceneViewport = PinnedConstructionViewportClient->Viewport->AsSceneViewport())
+			{
+				if (TSharedPtr<SWidget> ViewportWidget = SceneViewport->GetViewportWidget().Pin())
+				{
+					FSlateApplication::Get().SetUserFocus(FSlateApplication::Get().GetUserIndexForKeyboard(), ViewportWidget, EFocusCause::SetDirectly);
+				}
+			}
 		}
 	}
 }

@@ -435,8 +435,12 @@ public:
 
 	UE_API virtual FBox GetWorldSpaceFocusBox() override;
 
+	UE_API void SetEditingMode(EDataflowEditorToolEditMode Editmode);
+
 	UE_API void SetBrushMode(EDataflowEditorToolEditOperation BrushMode);
 	UE_API bool IsInBrushMode() const;
+
+	UE_API void SetBrushAreaMode(EMeshVertexPaintBrushAreaType BrushAreaMode);
 	UE_API bool IsVolumetricBrush() const;
 
 	UE_API virtual void CommitResult(UBaseDynamicMeshComponent* Component, bool bModifiedTopology) override;
@@ -494,6 +498,8 @@ public:
 	UE_API void MirrorValues();
 
 	UE_API TArray<int32> GetSelectedVertices() const;
+
+	UE_API void SetFocusInViewport() const;
 
 public:
 	static FInputChord GreyscaleDisplayInputChord;

@@ -27,6 +27,7 @@
 #include "InteractiveGizmoManager.h"
 #include "Intersection/IntrLine2Line2.h"
 #include "Intersection/IntrSegment2Segment2.h"
+#include "IPersonaEditorModeManager.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Logging/LogMacros.h"
@@ -44,6 +45,7 @@
 #include "Util/BufferUtil.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Generators/RectangleMeshGenerator.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowEditorVertexAttributePaintTool)
 
@@ -864,6 +866,19 @@ void UDataflowEditorVertexAttributePaintTool::InitializeMirrorIndicator()
 	UpdateMirrorPlaneMesh();
 }
 
+void UDataflowEditorVertexAttributePaintTool::SetFocusInViewport() const
+{
+	if (ensure(Mode))
+	{
+		Mode->SetInputFocusOnConstructionViewport();
+	}
+
+	//if (UPersonaEditorModeManagerContext* PersonaModeManagerContext = GetToolManager()->GetContextObjectStore()->FindContext<UPersonaEditorModeManagerContext>())
+	//{
+	//	PersonaModeManagerContext->SetFocusInViewport();
+	//}
+}
+
 void UDataflowEditorVertexAttributePaintTool::UpdateMirrorPlaneMesh()
 {
 	if (MirrorPlaneMesh)
@@ -1117,6 +1132,7 @@ void UDataflowEditorVertexAttributePaintTool::CommitResult(UBaseDynamicMeshCompo
 void UDataflowEditorVertexAttributePaintTool::EnableValuePicker(bool bEnable)
 {
 	bPendingPickWeight = bEnable;
+	SetFocusInViewport();
 }
 
 bool UDataflowEditorVertexAttributePaintTool::IsValuePickerEnabled() const
@@ -1127,6 +1143,7 @@ bool UDataflowEditorVertexAttributePaintTool::IsValuePickerEnabled() const
 void UDataflowEditorVertexAttributePaintTool::EnableBrushMirroring(bool bEnable)
 {
 	bBrushMirroringEnabled = bEnable;
+	SetFocusInViewport();
 }
 
 bool UDataflowEditorVertexAttributePaintTool::IsBrushMirroringEnabled() const
@@ -1138,6 +1155,8 @@ void UDataflowEditorVertexAttributePaintTool::SetMirrorPlaneWidgetVisible(bool b
 {
 	bMirrorPlaneWidgetVisible = bVisible;
 	UpdateMirrorPlaneMesh();
+
+	SetFocusInViewport();
 }
 
 bool UDataflowEditorVertexAttributePaintTool::IsMirrorPlaneWidgetVisible()
@@ -1156,6 +1175,8 @@ void UDataflowEditorVertexAttributePaintTool::SetMirrorAxis(EAxis::Type InAxis)
 	{
 		ToolProperties->MirrorProperties.MirrorAxis = InAxis;
 		UpdateMirrorPlaneMesh();
+
+		SetFocusInViewport();
 	}
 }
 
@@ -1169,6 +1190,7 @@ void UDataflowEditorVertexAttributePaintTool::SetMeshSelectionTool(EMeshSelector
 	if (MeshSelector)
 	{
 		MeshSelector->SetSelectionTool(SelectorTool);
+		SetFocusInViewport();
 	}
 }
 
@@ -1407,6 +1429,7 @@ void UDataflowEditorVertexAttributePaintTool::SetBrushAdaptiveSize(float Adaptiv
 		}
 		NotifyOfPropertyChangeByTool(BrushProperties);
 		CalculateBrushRadius();
+		SetFocusInViewport();
 	}
 }
 
@@ -1424,6 +1447,7 @@ void UDataflowEditorVertexAttributePaintTool::SetBrushRadius(float NewRadius)
 		}
 		NotifyOfPropertyChangeByTool(BrushProperties);
 		CalculateBrushRadius();
+		SetFocusInViewport();
 	}
 }
 
@@ -1438,6 +1462,7 @@ void UDataflowEditorVertexAttributePaintTool::SetBrushFalloff(float NewFalloff)
 	{
 		BrushProperties->BrushFalloffAmount = FMath::Clamp(NewFalloff, 0.0f, 1.0f);
 		NotifyOfPropertyChangeByTool(BrushProperties);
+		SetFocusInViewport();
 	}
 }
 
@@ -1466,6 +1491,19 @@ void UDataflowEditorVertexAttributePaintTool::LoadBrushConfig(EDataflowEditorToo
 
 }
 
+void UDataflowEditorVertexAttributePaintTool::SetEditingMode(EDataflowEditorToolEditMode Editmode)
+{
+	if (ToolProperties)
+	{
+		ToolProperties->EditingMode = Editmode;
+		if (Editmode == EDataflowEditorToolEditMode::Mesh)
+		{
+			SetMirrorPlaneWidgetVisible(false);
+		}
+		SetFocusInViewport();
+	}
+}
+
 void UDataflowEditorVertexAttributePaintTool::SetBrushMode(EDataflowEditorToolEditOperation NewBrushMode)
 {
 	if (ToolProperties && BrushProperties)
@@ -1485,12 +1523,23 @@ void UDataflowEditorVertexAttributePaintTool::SetBrushMode(EDataflowEditorToolEd
 
 		ToolProperties->SaveConfig();
 		BrushProperties->SaveConfig();
+
+		SetFocusInViewport();
 	}
 }
 
 bool UDataflowEditorVertexAttributePaintTool::IsInBrushMode() const
 {
-	return (ToolProperties->EditingMode == EDataflowEditorToolEditMode::Brush);
+	return (ToolProperties && ToolProperties->EditingMode == EDataflowEditorToolEditMode::Brush);
+}
+
+void UDataflowEditorVertexAttributePaintTool::SetBrushAreaMode(EMeshVertexPaintBrushAreaType BrushAreaMode)
+{
+	if (ToolProperties)
+	{
+		ToolProperties->BrushProperties.BrushAreaMode = BrushAreaMode;
+		SetFocusInViewport();
+	}
 }
 
 bool UDataflowEditorVertexAttributePaintTool::IsVolumetricBrush() const
@@ -2052,6 +2101,7 @@ void UDataflowEditorVertexAttributePaintTool::GrowSelection() const
 	if (MeshSelector)
 	{
 		MeshSelector->GrowSelection();
+		SetFocusInViewport();
 	}
 }
 
@@ -2060,6 +2110,7 @@ void UDataflowEditorVertexAttributePaintTool::ShrinkSelection() const
 	if (MeshSelector)
 	{
 		MeshSelector->ShrinkSelection();
+		SetFocusInViewport();
 	}
 }
 
@@ -2068,6 +2119,7 @@ void UDataflowEditorVertexAttributePaintTool::InvertSelection() const
 	if (MeshSelector)
 	{
 		MeshSelector->InvertSelection();
+		SetFocusInViewport();
 	}
 }
 
@@ -2076,6 +2128,7 @@ void UDataflowEditorVertexAttributePaintTool::FloodSelection() const
 	if (MeshSelector)
 	{
 		MeshSelector->FloodSelection();
+		SetFocusInViewport();
 	}
 }
 
@@ -2084,6 +2137,7 @@ void UDataflowEditorVertexAttributePaintTool::SelectBorder() const
 	if (MeshSelector)
 	{
 		MeshSelector->SelectBorder();
+		SetFocusInViewport();
 	}
 }
 
@@ -2098,6 +2152,7 @@ void UDataflowEditorVertexAttributePaintTool::SetComponentSelectionMode(ECompone
 		{
 			MeshSelector->SetComponentSelectionMode(NewMode);
 		}
+		SetFocusInViewport();
 	}
 }
 
@@ -2148,6 +2203,7 @@ void UDataflowEditorVertexAttributePaintTool::ApplyValueToSelection(EDataflowEdi
 	{
 		EndChange();
 	}
+	SetFocusInViewport();
 }
 
 void UDataflowEditorVertexAttributePaintTool::PruneSelection(float Threshold)
@@ -2181,6 +2237,8 @@ void UDataflowEditorVertexAttributePaintTool::PruneSelection(float Threshold)
 	UpdateVertexColorOverlay();
 	GetToolManager()->PostInvalidation();
 	EndChange();
+
+	SetFocusInViewport();
 }
 
 namespace UE::DataflowEditorVertexAttributePaintTool::Private
@@ -2209,6 +2267,8 @@ void UDataflowEditorVertexAttributePaintTool::CopyAverageFromSelectionToClipboar
 	// notify user
 	const FText NotificationText = FText::FromString("Selection average value copied to clipboard.");
 	ShowEditorMessage(ELogVerbosity::Log, NotificationText);
+
+	SetFocusInViewport();
 }
 
 void UDataflowEditorVertexAttributePaintTool::PasteValueToSelectionFromClipboard()
@@ -2251,6 +2311,8 @@ void UDataflowEditorVertexAttributePaintTool::PasteValueToSelectionFromClipboard
 	// notify user
 	const FText NotificationText = FText::FromString("Pasted weights.");
 	ShowEditorMessage(ELogVerbosity::Log, NotificationText);
+
+	SetFocusInViewport();
 }
 
 void UDataflowEditorVertexAttributePaintTool::OnSelectionModified()
@@ -3043,6 +3105,8 @@ void UDataflowEditorVertexAttributePaintTool::SetColorMode(EDataflowEditorToolCo
 
 		FPropertyChangedEvent ColorModePropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolDisplayProperties, ColorMode)));
 		ToolProperties->PostEditChangeProperty(ColorModePropertyChangedEvent);
+
+		SetFocusInViewport();
 	}
 }
 
@@ -3154,6 +3218,7 @@ void UDataflowEditorVertexAttributePaintTool::MirrorValues()
 		GetToolManager()->PostInvalidation();
 		EndChange();
 
+		SetFocusInViewport();
 	}
 }
 

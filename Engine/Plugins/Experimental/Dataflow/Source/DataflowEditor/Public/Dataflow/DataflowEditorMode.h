@@ -92,6 +92,8 @@ public:
 	UE_API void StartToolForSelectedNode(const UObject* SelectedNode);
 	UE_API void ShutdownActiveToolIfNeeded(EToolShutdownType ShutdownType);
 
+	UE_API void SetInputFocusOnConstructionViewport();
+
 	/** Each node has a set of view modes it can use. For each distinct set of available view modes, we store the last mode that the user has chosen.
 	 *  Use this function to find the most recently used view mode for nodes having the same set of available modes. 
 	 *	Returns nullptr if there is nothing stored for the input set of modes 
