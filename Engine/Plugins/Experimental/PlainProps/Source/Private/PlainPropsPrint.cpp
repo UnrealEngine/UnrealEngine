@@ -342,7 +342,14 @@ static void PrintEnumValue(
 
 	if (Value == 0)
 	{
-		Buffer << GLiterals.UnsetFlagEnum;
+		if (FNameId ConstantId = GetEnumConstantId<T, true>(Schema, Value); ConstantId != FNameId())
+		{
+			Ids.AppendString(Buffer, ConstantId);
+		}
+		else
+		{
+			Buffer << GLiterals.UnsetFlagEnum;
+		}
 		return;
 	}
 
