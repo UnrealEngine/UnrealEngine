@@ -345,7 +345,7 @@ private:
 // ---------------------------------------------------------------------------------------------------------------------------
 //	Server -> AP Client
 //
-//	The Fixed/Independent ticking cases differ a bit but still share the same the core payload: Sync/Aux/Physics/Cues.
+//	The Fixed/Independent ticking cases differ a bit but still share the same the core payload: Sync/Aux/Cues.
 //	Fixed tick sends last consumed client input frame # ANd the server frame in order to correlate client/server frame numbers.
 //	Independent tick sends last consumed client input frame # + TotalSimTime in order to detect dropped frames.
 //
@@ -364,12 +364,9 @@ public:
 
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(ClientRecvState.SyncState, P);	// 1. Sync
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(ClientRecvState.AuxState, P);	// 2. Aux
-
-		FNetworkPredictionDriver<ModelDef>::PhysicsNetRecv(P, ClientRecvState.Physics); // 3. Physics
 		
 		UE_NP_TRACE_USER_STATE_SYNC(ModelDef, ClientRecvState.SyncState.Get());
 		UE_NP_TRACE_USER_STATE_AUX(ModelDef, ClientRecvState.AuxState.Get());
-		UE_NP_TRACE_PHYSICS_STATE_RECV(ModelDef, ClientRecvState.Physics);
 	}
 
 	static void NetSend(const FNetSerializeParams& P, TInstanceData<ModelDef>& InstanceData, typename TInstanceFrameState<ModelDef>::FFrame& FrameData)
@@ -378,8 +375,6 @@ public:
 
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(FrameData.SyncState, P);	// 1. Sync
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(FrameData.AuxState, P);	// 2. Aux
-
-		FNetworkPredictionDriver<ModelDef>::PhysicsNetSend(P, InstanceData.Info.Driver); // 3. Physics
 	}
 };
 
@@ -520,7 +515,7 @@ public:
 
 // ---------------------------------------------------------------------------------------------------------------------------
 //	Server -> SP Client
-//	Like the AP case, the core payload is the same between fixed and independent: Input/Sync/Aux/Physics/Cues
+//	Like the AP case, the core payload is the same between fixed and independent: Input/Sync/Aux/Cues
 //
 //	There are actually 3 cases to consider here:
 //	1. Fixed Tick: only sends server frame #
@@ -546,12 +541,9 @@ public:
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(ClientRecvState.SyncState, P);	// 2. Sync
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(ClientRecvState.AuxState, P);	// 3. Aux
 
-		FNetworkPredictionDriver<ModelDef>::PhysicsNetRecv(P, ClientRecvState.Physics); // 4. Physics
-
 		UE_NP_TRACE_USER_STATE_INPUT(ModelDef, ClientRecvState.InputCmd.Get());
 		UE_NP_TRACE_USER_STATE_SYNC(ModelDef, ClientRecvState.SyncState.Get());
 		UE_NP_TRACE_USER_STATE_AUX(ModelDef, ClientRecvState.AuxState.Get());
-		UE_NP_TRACE_PHYSICS_STATE_RECV(ModelDef, ClientRecvState.Physics);
 	}
 	
 	static void NetSend(const FNetSerializeParams& P, FNetworkPredictionID ID, TModelDataStore<ModelDef>* DataStore, TInstanceData<ModelDef>* InstanceData, int32 PendingFrame)
@@ -568,8 +560,6 @@ public:
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(FrameData.InputCmd, P);	// 1. Input
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(FrameData.SyncState, P);	// 2. Sync
 		FNetworkPredictionDriver<ModelDef>::NetSerialize(FrameData.AuxState, P);	// 3. Aux
-
-		FNetworkPredictionDriver<ModelDef>::PhysicsNetSend(P, InstanceData->Info.Driver); // 4. Physics
 	}
 };
 

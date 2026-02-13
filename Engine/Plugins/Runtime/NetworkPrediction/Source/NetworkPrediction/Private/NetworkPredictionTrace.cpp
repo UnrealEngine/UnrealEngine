@@ -141,10 +141,6 @@ UE_TRACE_EVENT_BEGIN(NetworkPrediction, AuxState)
 	UE_TRACE_EVENT_FIELD(UE::Trace::AnsiString, Value)
 UE_TRACE_EVENT_END()
 
-UE_TRACE_EVENT_BEGIN(NetworkPrediction, PhysicsState)
-	UE_TRACE_EVENT_FIELD(UE::Trace::AnsiString, Value)
-UE_TRACE_EVENT_END()
-
 // ---------------------------------------------------------------------------
 
 void FNetworkPredictionTrace::TraceSimulationCreated_Internal(FNetworkPredictionID ID, FStringBuilderBase& Builder)
@@ -228,12 +224,6 @@ void FNetworkPredictionTrace::TraceUserState_Internal(ETraceUserState StateType,
 		{
 			UE_TRACE_LOG(NetworkPrediction, AuxState, NetworkPredictionChannel)
 				<< AuxState.Value(Builder.GetData(), Builder.Len());
-			break;
-		}
-		case ETraceUserState::Physics:
-		{
-			UE_TRACE_LOG(NetworkPrediction, PhysicsState, NetworkPredictionChannel)
-				<< PhysicsState.Value(Builder.GetData(), Builder.Len());
 			break;
 		}
 	}

@@ -118,30 +118,6 @@ public:
 					FNetworkPredictionDriver<ModelDef>::LogUserStates({LocalFrameData.InputCmd, LocalFrameData.SyncState, LocalFrameData.AuxState });
 				}
 			}
-			else if (FNetworkPredictionDriver<ModelDef>::HasPhysics())
-			{
-				// LocalFrame = PhysicsFrame - Offset;
-				const int32 PhysicsFrame = LocalFrame + TickState->PhysicsOffset;
-
-				// Maybe consider putting a copy of PhysicsActor on TClientRecvData if this lookup ever shows up in profiler
-
-				if (FNetworkPredictionDriver<ModelDef>::ShouldReconcilePhysics(PhysicsFrame, TickState->PhysicsRewindData, InstanceData.Info.Driver, ClientRecvData.Physics))
-				{
-					UE_NP_TRACE_SHOULD_RECONCILE(ClientRecvData.TraceID);
-					bDoRollback = true;
-
-					if (NetworkPredictionCVars::PrintReconciles())
-					{
-						UE_LOG(LogNetworkPrediction, Warning, TEXT("Reconcile required due to Physics mismatch. LocalFrame: %d. Recv Frame: %d. Offset: %d. Idx: %d"), LocalFrame, ClientRecvData.ServerFrame, Offset, LocalFrame % Frames.Buffer.Capacity());
-
-						UE_LOG(LogNetworkPrediction, Warning, TEXT("Received:"));
-						FNetworkPredictionDriver<ModelDef>::LogPhysicsState(ClientRecvData.Physics);
-
-						UE_LOG(LogNetworkPrediction, Warning, TEXT("Local:"));
-						FNetworkPredictionDriver<ModelDef>::LogPhysicsState(PhysicsFrame, TickState->PhysicsRewindData, InstanceData.Info.Driver);
-					}
-				}
-			}
 
 			if (bDoRollback && !NetworkPredictionCVars::SkipReconcile())
 			{
@@ -233,11 +209,6 @@ private:
 				LocalFrameData.AuxState = ClientRecvData.AuxState;
 
 				TInstanceData<ModelDef>& InstanceData = DataStore->Instances.GetByIndexChecked(ClientRecvData.InstanceIdx);
-
-				if (FNetworkPredictionDriver<ModelDef>::HasPhysics())
-				{
-					FNetworkPredictionDriver<ModelDef>::PerformPhysicsRollback(InstanceData.Info.Driver, ClientRecvData.Physics);
-				}
 
 				// Copy input cmd if SP
 				if (ClientRecvData.NetRole == ROLE_SimulatedProxy)

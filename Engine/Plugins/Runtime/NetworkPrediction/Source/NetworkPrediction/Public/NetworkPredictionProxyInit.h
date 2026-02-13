@@ -25,9 +25,8 @@ void FNetworkPredictionProxy::Init(const FInitParams<ModelDef>& Params)
 	if (ID.IsValid() == false)
 	{
 		// Brand new registration. Initialize the default Archetype for this ModelDef
-		if (!FNetworkPredictionDriver<ModelDef>::GetDefaultArchetype(CachedArchetype, WorldManager->PreferredDefaultTickingPolicy(), WorldManager->CanPhysicsFixTick()))
+		if (!FNetworkPredictionDriver<ModelDef>::GetDefaultArchetype(CachedArchetype, WorldManager->PreferredDefaultTickingPolicy()))
 		{
-			// This can fail, for example the ModelDef requires fixed tick physics but the engine is not set to fix ticking
 			UE_LOG(LogNetworkPrediction, Error, TEXT("Unable to initialize DefaultArchetype. Skipping registration with NetworkPrediction"));
 			return;
 		}

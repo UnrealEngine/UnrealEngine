@@ -15,7 +15,6 @@
 #include "Services/NetworkPredictionService_Finalize.inl"
 #include "Services/NetworkPredictionService_Input.inl"
 #include "Services/NetworkPredictionService_Interpolate.inl"
-#include "Services/NetworkPredictionService_Physics.inl"
 #include "Services/NetworkPredictionService_Rollback.inl"
 #include "Services/NetworkPredictionService_ServerRPC.inl"
 

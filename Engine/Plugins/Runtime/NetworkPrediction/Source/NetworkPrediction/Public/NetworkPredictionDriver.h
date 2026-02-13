@@ -67,26 +67,18 @@ struct FNetworkPredictionDriverBase
 	using InputType = typename StateTypes::InputType;
 	using SyncType = typename StateTypes::SyncType;
 	using AuxType = typename StateTypes::AuxType;
-	using PhysicsState = typename ModelDef::PhysicsState;
 
 	static constexpr bool HasNpState() { return !std::is_void_v<InputType> || !std::is_void_v<SyncType> || !std::is_void_v<AuxType>; }
 	static constexpr bool HasDriver() { return !std::is_void_v<DriverType>; }
 	static constexpr bool HasSimulation() { return !std::is_void_v<Simulation>; }
 	static constexpr bool HasInput() { return !std::is_void_v<InputType>; }
-	static constexpr bool HasPhysics() { return !std::is_void_v<PhysicsState>; }
 
 	// Defines what the ModelDef can do. This is a compile time thing only.
 	static constexpr FNetworkPredictionModelDefCapabilities GetCapabilities()
 	{
 		FNetworkPredictionModelDefCapabilities Capabilities;
-		if (HasPhysics())
-		{
-			// If you have physics state, you must use fixed tick
-			// (except if you want to dual support physics/non physics within the same simulation type, this will have to be a customization override)
-			Capabilities.SupportedTickingPolicies = ENetworkPredictionTickingPolicy::Fixed;
-		}
 
-		if (HasSimulation() == false && HasPhysics() == false)
+		if (HasSimulation() == false)
 		{
 			// We have nothing to tick, so no SimExtrapolation or ForwardPrediction
 			Capabilities.FixedNetworkLODs.AP = ENetworkLOD::Interpolated;
@@ -98,14 +90,9 @@ struct FNetworkPredictionDriverBase
 	}
 
 	// Defines the default settings for a spawn instance.
-	static bool GetDefaultArchetype(FNetworkPredictionInstanceArchetype& Archetype, ENetworkPredictionTickingPolicy PreferredTickingPolicy, bool bCanPhysicsTickPhysics)
+	static bool GetDefaultArchetype(FNetworkPredictionInstanceArchetype& Archetype, ENetworkPredictionTickingPolicy PreferredTickingPolicy)
 	{
 		static constexpr FNetworkPredictionModelDefCapabilities Capabilities = FNetworkPredictionDriver<ModelDef>::GetCapabilities();
-		if (HasPhysics() && bCanPhysicsTickPhysics == false && !EnumHasAnyFlags(Capabilities.SupportedTickingPolicies, ENetworkPredictionTickingPolicy::Independent))
-		{
-			// We require fix ticking physics to function and its not enabled. Return false.
-			return false;
-		}
 
 		// Use preferred ticking policy if we support it
 		if (EnumHasAnyFlags(Capabilities.SupportedTickingPolicies, PreferredTickingPolicy))
@@ -351,7 +338,7 @@ struct FNetworkPredictionDriverBase
 	template<bool HasFunc=HasFinalizeFrame>
 	static typename TEnableIf<!HasFunc>::Type CallFinalizeFrameMemberFunc(DriverType* Driver, const SyncType* SyncState, const AuxType* AuxState)
 	{
-		// This is only fatal if we have NpState. If we just had physics for example, a FinalizeFrame call isn't needed.
+		// This is only fatal if we have NpState. If we had a simulation without NpState, a FinalizeFrame call isn't needed.
 		npCheckf(!HasNpState(), TEXT("No FinalizeFrame implementation found. Implement DriverType::FinalizeFrame or ModelDef::FinalizeFrame"));
 	}
 
@@ -393,15 +380,10 @@ struct FNetworkPredictionDriverBase
 	//	Called prior to beginning rollback frames. This instance should put itself in whatever state it needs to be in for resimulation to
 	//	run. In practice this should mean getting right collision+component states in sync so that any scene queries will get the correct
 	//	data.
-	//
-	//	This can be automated for physics (the PhysicsState can generically marshal the data). We can't do this for kinematic sims.
-	//	
-	//	
 	// -----------------------------------------------------------------------------------------------------------------------------------
 
 	static void RestoreFrame(DriverType* Driver, const SyncType* SyncState, const AuxType* AuxState)
 	{
-		FNetworkPredictionDriver<ModelDef>::MarshalPhysicsToComponent(Driver);
 		FNetworkPredictionDriver<ModelDef>::CallRestoreFrameMemberFunc(Driver, SyncState, AuxState);
 	}
 
@@ -615,295 +597,6 @@ struct FNetworkPredictionDriverBase
 		Driver->GetOwner()->SetActorHiddenInGame(bHide);
 	}	
 
-	// -----------------------------------------------------------------------------------------------------------------------------------
-	//	Physics
-	//
-	//	Note: a ModelDef can support physics but if an instance is running in independent ticking mode, physics reconcile/net serialization will
-	//	effectively be off. (It doesn't make sense to reconcile physics state that is ticked out of step from the independent simulation tick).
-	//	So below will only be "on" when in fixed tick mode.
-	//
-	//	UPrimitiveComponent::SyncComponentToRBPhysics
-	// -----------------------------------------------------------------------------------------------------------------------------------
-
-	// ------------------------------------------
-	//	GetPhysicsPrimitiveComponent: returns UPrimitiveComponent to forward to PhysicsState function calls.
-	//	(it would be nice to not require this but the interpolatin path currently requires calls to kinematic bodies to go through the component, not PhysicsActorHandle)
-	// ------------------------------------------
-	
-	struct CGetPhysicsPrimitiveComponentMemberFuncable
-	{
-		template <typename InDriverType>
-		auto Requires(InDriverType* Driver) -> decltype(Driver->GetPhysicsPrimitiveComponent());
-	};
-
-	static constexpr bool HasGetPrimitiveComp = TModels_V<CGetPhysicsPrimitiveComponentMemberFuncable, DriverType>;
-	
-	template<bool HasFunc=HasGetPrimitiveComp>
-	static typename TEnableIf<HasFunc, UPrimitiveComponent*>::Type GetPhysicsPrimitiveComponent(DriverType* Driver)
-	{
-		npCheckSlow(Driver);
-		return Driver->GetPhysicsPrimitiveComponent();
-	}
-	
-	template<bool HasFunc=HasGetPrimitiveComp>
-	static typename TEnableIf<!HasFunc, UPrimitiveComponent*>::Type GetPhysicsPrimitiveComponent(DriverType* Driver)
-	{
-		return SafeCastDriverToPrimitiveComponent(Driver);
-	}	
-
-	template<typename InDriverType>
-	static UPrimitiveComponent* SafeCastDriverToPrimitiveComponent(InDriverType* Driver)
-	{
-		//	If you are landing here with a nullptr Driver:
-		//	You are using interpolated physics, we need to get a UPrimitiveComponent from your ModelDef Driver. 3 choices:
-		//		-A) Your ModelDef::Driver could be a UPrimitiveComponent (or inherit from one). Nothing else required.
-		//		-B) Your ModelDef::Driver class can implement a UPrimitiveComponent* GetPhysicsPrimitiveComponent() function and return it. Good for "UpdatedPrimitive pattern".
-		//		-C) You can specialize FNetworkPredictionDriver<ModelDef>::GetPhysicsPrimitiveComponent to do something else. Good for non intrusive case.
-		npCheckf(false, TEXT("Could not obtain UPrimitiveComponent from driver. See notes above in NetworkPredictionDriver.h"));
-		return nullptr;
-	}
-
-	static UPrimitiveComponent* SafeCastDriverToPrimitiveComponent(UPrimitiveComponent* Driver)
-	{
-		return Driver;
-	}
-
-	// ------------------------------------------
-	//	GetPhysicsBodyInstance
-	// ------------------------------------------
-
-	struct CGetPhysicsBodyInstanceMemberFuncable
-	{
-		template <typename InDriverType>
-		auto Requires(InDriverType* Driver) -> decltype(Driver->GetPhysicsBodyInstance());
-	};
-
-	static constexpr bool HasGetBodyInstance = TModels_V<CGetPhysicsBodyInstanceMemberFuncable, DriverType>;
-
-	template<bool HasFunc=HasGetBodyInstance>
-	static typename TEnableIf<HasFunc, FBodyInstance*>::Type GetPhysicsBodyInstance(DriverType* Driver)
-	{
-		npCheckSlow(Driver);
-		return Driver->GetPhysicsBodyInstance();
-	}
-
-	template<bool HasFunc=HasGetBodyInstance>
-	static typename TEnableIf<!HasFunc, FBodyInstance*>::Type GetPhysicsBodyInstance(DriverType* Driver)
-	{
-		// Non explicit version: get the primitive component and get the body instance off of that
-		UPrimitiveComponent* PrimitiveComponent = FNetworkPredictionDriver<ModelDef>::GetPhysicsPrimitiveComponent(Driver);
-		npCheckSlow(PrimitiveComponent);
-		return PrimitiveComponent->GetBodyInstance();
-	}
-
-	// ------------------------------------------
-	//	ShouldReconcilePhysics
-	// ------------------------------------------
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<bEnable, bool>::Type ShouldReconcilePhysics(int32 PhysicsFrame, Chaos::FRewindData* RewindData, DriverType* Driver, TConditionalState<PhysicsState>& RecvState)
-	{
-		return PhysicsState::ShouldReconcile(PhysicsFrame, RewindData, FNetworkPredictionDriver<ModelDef>::GetPhysicsBodyInstance(Driver), RecvState);
-	}
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<!bEnable, bool>::Type ShouldReconcilePhysics(int32 PhysicsFrame, Chaos::FRewindData* RewindData, DriverType* Driver, TConditionalState<PhysicsState>& RecvState)
- 	{
-		return false;
-	}
-
-	// ------------------------------------------
-	//	PerformPhysicsRollback
-	// ------------------------------------------
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<bEnable>::Type PerformPhysicsRollback(DriverType* Driver, TConditionalState<PhysicsState>& RecvState)
-	{
-		PhysicsState::PerformRollback(FNetworkPredictionDriver<ModelDef>::GetPhysicsBodyInstance(Driver), RecvState);
-	}
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<!bEnable>::Type PerformPhysicsRollback(DriverType* Driver, TConditionalState<PhysicsState>& RecvState) {}
-
-	// ------------------------------------------
-	//	PostPhysicsResimulate
-	// ------------------------------------------
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<bEnable>::Type PostPhysicsResimulate(DriverType* Driver)
-	{
-		PhysicsState::PostResimulate(FNetworkPredictionDriver<ModelDef>::GetPhysicsPrimitiveComponent(Driver), FNetworkPredictionDriver<ModelDef>::GetPhysicsBodyInstance(Driver));
-	}
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<!bEnable>::Type PostPhysicsResimulate(DriverType* Driver)
-	{
-		npCheck(false); // Not expected to be called in non physics based sims
-	}
-
-	// ------------------------------------------
-	//	MarshalPhysicsToComponent
-	// ------------------------------------------
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<bEnable>::Type MarshalPhysicsToComponent(DriverType* Driver)
-	{
-		npCheckSlow(Driver);
-		PhysicsState::MarshalPhysicsToComponent(FNetworkPredictionDriver<ModelDef>::GetPhysicsPrimitiveComponent(Driver), FNetworkPredictionDriver<ModelDef>::GetPhysicsBodyInstance(Driver));
-	}
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<!bEnable>::Type MarshalPhysicsToComponent(DriverType* Driver) { }
-
-	// ------------------------------------------
-	//	InterpolatePhysics
-	// ------------------------------------------
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<bEnable>::Type InterpolatePhysics(TConditionalState<PhysicsState>& FromState, TConditionalState<PhysicsState>& ToState, float PCT, TConditionalState<PhysicsState>& OutState)
-	{
-		PhysicsState::Interpolate(FromState, ToState, PCT, OutState);
-	}
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<!bEnable>::Type InterpolatePhysics(TConditionalState<PhysicsState>& FromState, TConditionalState<PhysicsState>& ToState, float PCT, TConditionalState<PhysicsState>& OutState) {}
-
-	// ------------------------------------------
-	//	FinalizeInterpolatedPhysics
-	//	Only called when needing to push NP interpolated physics state to the driver.
-	//	E.g, the physics sim is not running
-	// ------------------------------------------
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<bEnable>::Type FinalizeInterpolatedPhysics(DriverType* Driver, TConditionalState<PhysicsState>& Physics)
-	{
-		PhysicsState::FinalizeInterpolatedPhysics(FNetworkPredictionDriver<ModelDef>::GetPhysicsPrimitiveComponent(Driver), Physics);
-	}
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<!bEnable>::Type FinalizeInterpolatedPhysics(DriverType* Driver, TConditionalState<PhysicsState>& Physics) {}
-
-	// ------------------------------------------
-	//	BeginInterpolatedPhysics - turn off physics simulation so that NP can interpolate the physics state
-	// ------------------------------------------
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<bEnable>::Type BeginInterpolatedPhysics(DriverType* Driver)
-	{
-		PhysicsState::BeginInterpolation(FNetworkPredictionDriver<ModelDef>::GetPhysicsPrimitiveComponent(Driver));
-	}
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<!bEnable>::Type BeginInterpolatedPhysics(DriverType* Driver) {}
-
-	// ------------------------------------------
-	//	EndInterpolatedPhysics - turn on physics simulation
-	// ------------------------------------------
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<bEnable>::Type EndInterpolatedPhysics(DriverType* Driver)
-	{
-		PhysicsState::EndInterpolation(FNetworkPredictionDriver<ModelDef>::GetPhysicsPrimitiveComponent(Driver));
-	}
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<!bEnable>::Type EndInterpolatedPhysics(DriverType* Driver) {}
-
-	// ------------------------------------------
-	//	PhysicsNetSend
-	// ------------------------------------------
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<bEnable>::Type PhysicsNetSend(const FNetSerializeParams& P, DriverType* Driver)
-	{
-		PhysicsState::NetSend(P, FNetworkPredictionDriver<ModelDef>::GetPhysicsBodyInstance(Driver));
-	}
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<!bEnable>::Type PhysicsNetSend(const FNetSerializeParams& P, DriverType* Driver) {}
-	
-	// ------------------------------------------
-	//	PhysicsNetRecv
-	// ------------------------------------------
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<bEnable>::Type PhysicsNetRecv(const FNetSerializeParams& P, TConditionalState<PhysicsState>& RecvState)
-	{
-		PhysicsState::NetRecv(P, RecvState);
-	}
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<!bEnable>::Type PhysicsNetRecv(const FNetSerializeParams& P, TConditionalState<PhysicsState>& RecvState) {}
-
-	// ------------------------------------------
-	//	PhysicsStateIsConsistent
-	//	Only used in debugging - checks if UPrimitiveComponent and FPhysicsBody state are in sync with each other
-	// ------------------------------------------
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<bEnable, bool>::Type PhysicsStateIsConsistent(DriverType* Driver)
-	{
-		return PhysicsState::StateIsConsistent(FNetworkPredictionDriver<ModelDef>::GetPhysicsPrimitiveComponent(Driver),
-												FNetworkPredictionDriver<ModelDef>::GetPhysicsBodyInstance(Driver));
-	}
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<!bEnable, bool>::Type PhysicsStateIsConsistent(DriverType* Driver)
-	{
-		npCheck(false);
-		return false;
-	}
-
-	// ------------------------------------------
-	//	LogPhysicsState
-	// ------------------------------------------
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<bEnable>::Type LogPhysicsState(TConditionalState<PhysicsState>& RecvState, FOutputDevice& Ar=*GLog)
-	{
-		TAnsiStringBuilder<256> Builder;
-		PhysicsState::ToString(RecvState, Builder);
-
-		Ar.Log(StringCast<TCHAR>(Builder.ToString()).Get());
-	}
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<!bEnable>::Type LogPhysicsState(TConditionalState<PhysicsState>& RecvState, FOutputDevice& Ar=*GLog) { }
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<bEnable>::Type LogPhysicsState(int32 PhysicsFrame, Chaos::FRewindData* RewindData, DriverType* Driver, FOutputDevice& Ar=*GLog)
-	{		
-		TAnsiStringBuilder<256> Builder;
-		PhysicsState::ToString(PhysicsFrame, RewindData, FNetworkPredictionDriver<ModelDef>::GetPhysicsBodyInstance(Driver), Builder);
-
-		Ar.Log(StringCast<TCHAR>(Builder.ToString()).Get());
-	}
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<!bEnable>::Type LogPhysicsState(int32 PhysicsFrame, Chaos::FRewindData* RewindData, DriverType* Driver, FOutputDevice& Ar=*GLog) {}
-
-	// ------------------------------------------
-	//	TracePhysicsState
-	// ------------------------------------------
-	
-	// Received physics state
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<bEnable>::Type TracePhysicsStateRecv(const TConditionalState<PhysicsState>& RecvState, FAnsiStringBuilderBase& Builder)
-	{
-		PhysicsState::ToString(RecvState.Get(), Builder);
-	}
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<!bEnable>::Type TracePhysicsStateRecv(const TConditionalState<PhysicsState>& RecvState, FAnsiStringBuilderBase& Builder) { }
-
-	// Current latest physics state
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<bEnable>::Type TracePhysicsState(DriverType* Driver, FAnsiStringBuilderBase& Builder)
-	{
-		PhysicsState::ToString(FNetworkPredictionDriver<ModelDef>::GetPhysicsBodyInstance(Driver), Builder);
-	}
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<!bEnable>::Type TracePhysicsState(DriverType* Driver, FAnsiStringBuilderBase& Builder) {}
-
-	// Local historic physics state
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<bEnable>::Type TracePhysicsState(int32 PhysicsFrame, Chaos::FRewindData* RewindData, DriverType* Driver, FAnsiStringBuilderBase& Builder)
-	{
-		PhysicsState::ToString(PhysicsFrame, RewindData, FNetworkPredictionDriver<ModelDef>::GetPhysicsBodyInstance(Driver), Builder);
-	}
-
-	template<bool bEnable=HasPhysics()>
-	static typename TEnableIf<!bEnable>::Type TracePhysicsState(int32 PhysicsFrame, Chaos::FRewindData* RewindData, DriverType* Driver, FAnsiStringBuilderBase& Builder) {}
 
 	// -----------------------------------------------------------------------------------------------------------------------------------
 	//	ToString

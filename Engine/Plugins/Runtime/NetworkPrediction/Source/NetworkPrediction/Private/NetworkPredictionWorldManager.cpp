@@ -2,21 +2,16 @@
 
 #include "NetworkPredictionWorldManager.h"
 #include "Engine/Engine.h"
-#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PBDRigidsSolver.h"
 #include "ChaosSolversModule.h"
 #include "NetworkPredictionReplicatedManager.h"
 #include "Services/NetworkPredictionService_Finalize.inl"
 #include "Services/NetworkPredictionService_Input.inl"
 #include "Services/NetworkPredictionService_Interpolate.inl"
-#include "Services/NetworkPredictionService_Physics.inl"
 #include "Services/NetworkPredictionService_Rollback.inl"
 #include "Services/NetworkPredictionService_ServerRPC.inl"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetworkPredictionWorldManager)
-
-// Do extra checks to make sure Physics and GameThread (PrimitiveComponent) are in sync at verious points in the rollback process
-#define NP_ENSURE_PHYSICS_GT_SYNC !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
 UNetworkPredictionWorldManager* UNetworkPredictionWorldManager::ActiveInstance=nullptr;
 
@@ -151,11 +146,6 @@ void UNetworkPredictionWorldManager::ReconcileSimulationsPostNetworkUpdate_Inter
 	// -------------------------------------------------------------------------
 	//	Fixed Tick rollback
 	// -------------------------------------------------------------------------
-	if (FixedTickState.PhysicsRewindData)
-	{
-		// Local PendingFrame = PhysicsFrame - PhysicsOffset
-		FixedTickState.PhysicsOffset = FixedTickState.PhysicsRewindData->CurrentFrame() - FixedTickState.PendingFrame;
-	}
 
 	// Does anyone need to rollback?
 	int32 RollbackFrame = INDEX_NONE;
@@ -181,24 +171,6 @@ void UNetworkPredictionWorldManager::ReconcileSimulationsPostNetworkUpdate_Inter
 			const int32 NumFrames = EndFrame - RollbackFrame;
 			npEnsureSlow(NumFrames > 0);
 
-			int32 PhysicsFrame = INDEX_NONE;
-			const bool bDoPhysics = (Physics.Solver != nullptr);
-
-			Chaos::EThreadingModeTemp PreThreading = Chaos::EThreadingModeTemp::SingleThread;
-
-			// ---------------------------------------------------
-			//	Rollback physics to local historic state (corrections not injected yet)
-			// ---------------------------------------------------
-			if (bDoPhysics)
-			{
-				PhysicsFrame = RollbackFrame + FixedTickState.PhysicsOffset;
-				check(false);
-				//npEnsure(FixedTickState.PhysicsRewindData->RewindToFrame(PhysicsFrame));
-
-				PreThreading = Physics.Solver->GetThreadingMode();
-				Physics.Solver->SetThreadingMode_External(Chaos::EThreadingModeTemp::SingleThread);
-			}
-
 			bool bFirstStep = true;
 
 			// Do rollback as necessary
@@ -217,35 +189,18 @@ void UNetworkPredictionWorldManager::ReconcileSimulationsPostNetworkUpdate_Inter
 				{
 					Ptr->PreStepRollback(Step, ServiceStep, FixedTickState.Offset, bFirstStep);
 				}
-				EnsurePhysicsGTSync(TEXT("PreStepRollback"));
 
 				// Run Sim ticks
 				for (TUniquePtr<IFixedRollbackService>& Ptr : Services.FixedRollback.Array)
 				{
 					Ptr->StepRollback(Step, ServiceStep);
 				}
-				EnsurePhysicsGTSync(TEXT("PreResimPhysics"));
 
-				// Advance physics
-				if (bDoPhysics)
-				{
-					AdvancePhysicsResimFrame(PhysicsFrame);
-					for (TUniquePtr<IPhysicsService>& Ptr : Services.FixedPhysics.Array)
-					{
-						Ptr->PostResimulate(&FixedTickState);
-					}
-				}
-
-				EnsurePhysicsGTSync(TEXT("PostResimulate"));
 				bFirstStep = false;
 			}
 
 			FixedTickState.PendingFrame = EndFrame;
 
-			if (bDoPhysics)
-			{
-				Physics.Solver->SetThreadingMode_External(PreThreading);
-			}
 		}
 		else if (RollbackFrame == FixedTickState.PendingFrame)
 		{
@@ -299,17 +254,12 @@ void UNetworkPredictionWorldManager::BeginNewSimulationFrame_Internal(float Delt
 	// -------------------------------------------------------------------------
 	//	Fixed Tick
 	// -------------------------------------------------------------------------
-	if (Physics.bUsingPhysics || Services.FixedTick.Array.Num() > 0)
+	if (Services.FixedTick.Array.Num() > 0)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_NP_TICK_FIXED);
 		TRACE_CPUPROFILER_EVENT_SCOPE(NetworkPrediction::FixedTick);
 
 		FixedTickState.UnspentTimeMS += fEngineFrameDeltaTimeMS;
-
-		// If we are using physics, we can only do one NP sim tick per frame.
-		// For accumulation fixed tick to work, physics needs to support it too
-		// see notes in NetworkPredictiontickState.h
-		const bool bSingleTick = Physics.bUsingPhysics;
 
 		while ((FixedTickState.UnspentTimeMS + KINDA_SMALL_NUMBER) >= FixedTickState.FixedStepRealTimeMS)
 		{
@@ -353,12 +303,6 @@ void UNetworkPredictionWorldManager::BeginNewSimulationFrame_Internal(float Delt
 				{
 					Ptr->UpdateSmoothing(ServiceStep, &FixedTickState);
 				}
-			}
-
-			if (bSingleTick)
-			{
-				FixedTickState.UnspentTimeMS = 0.f;
-				break;
 			}
 		}
 	}
@@ -587,14 +531,6 @@ void UNetworkPredictionWorldManager::BeginNewSimulationFrame_Internal(float Delt
 	}
 
 	// -------------------------------------------------------------------------
-	// Fixed Physics (just does bookkeeping/tracing, not actual physics sim)
-	// -------------------------------------------------------------------------
-	for (TUniquePtr<IPhysicsService>& Ptr : Services.FixedPhysics.Array)
-	{
-		Ptr->PostNetworkPredictionFrame(&FixedTickState);
-	}
-
-	// -------------------------------------------------------------------------
 	// Call server RPC (common)
 	// -------------------------------------------------------------------------
 	{
@@ -604,72 +540,6 @@ void UNetworkPredictionWorldManager::BeginNewSimulationFrame_Internal(float Delt
 			Ptr->CallServerRPC(DeltaTimeSeconds);
 		}
 	}
-}
-
-void UNetworkPredictionWorldManager::InitPhysicsCapture()
-{
-	constexpr int32 PhysicsBufferSize = 64; // fixme
-
-	npCheckSlow(Physics.Solver != nullptr);
-	npCheckSlow(!Physics.bRecordingEnabled);
-
-	Physics.bRecordingEnabled = true;
-	Physics.Solver->EnableRewindCapture(PhysicsBufferSize, false);	//TODO: turn optimizations back on
-	FixedTickState.PhysicsRewindData = Physics.Solver->GetRewindData();
-}
-
-void UNetworkPredictionWorldManager::AdvancePhysicsResimFrame(int32& PhysicsFrame)
-{
-	Physics.Solver->AdvanceAndDispatch_External(FixedTickState.PhysicsRewindData->GetDeltaTimeForFrame(PhysicsFrame));
-	Physics.Solver->UpdateGameThreadStructures();
-	PhysicsFrame++;
-}
-
-bool UNetworkPredictionWorldManager::CanPhysicsFixTick() const
-{
-	// GEngine may be null in some contexts, like unit tests.
-	return (GEngine && GEngine->bUseFixedFrameRate) || Settings.bForceEngineFixTickForcePhysics;
-}
-
-void UNetworkPredictionWorldManager::SetUsingPhysics()
-{
-	if (!Physics.bUsingPhysics)
-	{
-		npCheckSlow(Physics.Solver == nullptr);
-		Physics.bUsingPhysics = true;
-
-		Physics.Module = FChaosSolversModule::GetModule();
-		Physics.Solver = GetWorld()->GetPhysicsScene()->GetSolver();
-
-		const UObject* ExistingOwner = Physics.Solver->GetOwner();
-		if (!ExistingOwner)
-		{
-			Physics.Solver->SetOwner(GetWorld());
-		}
-		else
-		{
-			// We don't care if the solver's owner is the actual world or not, just as long as the owner's GetWorld() matches our GetWorld().
-			npEnsureMsgf(ExistingOwner->GetWorld() == GetWorld(), TEXT("Mismatch worlds betwen Solver %s and NP %s"), *GetNameSafe(ExistingOwner->GetWorld()), *GetNameSafe(GetWorld()));
-		}
-
-		npCheckSlow(GEngine);
-		if (!GEngine->bUseFixedFrameRate)
-		{
-			npEnsure(Settings.bForceEngineFixTickForcePhysics);
-			GEngine->bUseFixedFrameRate = true;
-			GEngine->FixedFrameRate = Settings.FixedTickFrameRate;
-		}
-	}
-}
-
-void UNetworkPredictionWorldManager::EnsurePhysicsGTSync(const TCHAR* Context) const
-{
-#if NP_ENSURE_PHYSICS_GT_SYNC
-	for (const TUniquePtr<IPhysicsService>& Ptr : Services.FixedPhysics.Array)
-	{
-		Ptr->EnsureDataInSync(Context);
-	}
-#endif
 }
 
 ENetworkPredictionTickingPolicy UNetworkPredictionWorldManager::PreferredDefaultTickingPolicy() const

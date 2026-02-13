@@ -86,9 +86,6 @@ public:
 	template<typename ModelDef>
 	void ConfigureInstance(FNetworkPredictionID ID, const FNetworkPredictionInstanceArchetype& Archetype, const FNetworkPredictionInstanceConfig& Config, FReplicationProxySet RepProxies, ENetRole Role, bool bHasNetConnection);
 		
-	// Is the engine currently setup to fix tick physics
-	UE_API bool CanPhysicsFixTick() const;
-
 	UE_API ENetworkPredictionTickingPolicy PreferredDefaultTickingPolicy() const;
 
 	UE_API void SyncNetworkPredictionSettings(const UNetworkPredictionSettingsObject* Settings);
@@ -99,25 +96,6 @@ public:
 	const FVariableTickState& GetVariableTickState() const { return VariableTickState; }
 	
 private:
-
-	struct FPhysics
-	{
-		// Set when we first have a registered instance of a ModelDef with a valid physics state.
-		// This does not mean physics recording has been enabled, just that the system has to account
-		// for physics ticking
-		bool bUsingPhysics = false;
-		bool bRecordingEnabled = false;
-
-		FChaosSolversModule* Module = nullptr;
-		Chaos::FPBDRigidsSolver* Solver = nullptr;
-	};
-	
-	FPhysics Physics;
-
-	UE_API void SetUsingPhysics();
-	UE_API void InitPhysicsCapture();
-	UE_API void AdvancePhysicsResimFrame(int32& PhysicsFrame);
-	UE_API void EnsurePhysicsGTSync(const TCHAR* Context) const;
 
 	FNetworkPredictionSettings Settings;
 
@@ -210,11 +188,6 @@ void UNetworkPredictionWorldManager::ConfigureInstance(FNetworkPredictionID ID, 
 	const int32 PrevPendingFrame = InstanceData.Info.View->PendingFrame;
 	const bool bNewInstance = (InstanceData.NetRole == ROLE_None);
 	InstanceData.NetRole = Role;
-
-	if (FNetworkPredictionDriver<ModelDef>::HasPhysics())
-	{
-		SetUsingPhysics();
-	}
 
 	TRemoteInputService<ModelDef>::SetMaxFaultLimit(Settings.MaximumRemoteInputFaultLimit);
 
@@ -315,8 +288,6 @@ void UNetworkPredictionWorldManager::ConfigureInstance(FNetworkPredictionID ID, 
 			&FrameData.Buffer[FixedTickState.PendingFrame].SyncState, 
 			&FrameData.Buffer[FixedTickState.PendingFrame].AuxState);
 
-		bool bUsePhysicsRecording = false;
-
 		// Bind NetSend/Recv and role-dependent services
 		switch (Role)
 		{
@@ -397,22 +368,11 @@ void UNetworkPredictionWorldManager::ConfigureInstance(FNetworkPredictionID ID, 
 					}
 				}
 
-				bUsePhysicsRecording = true;
 				break;
 
 			case ENetworkLOD::Interpolated:
 				ServiceMask |= ENetworkPredictionService::FixedInterpolate;
 				break;
-			}
-		}
-
-		// Physics
-		if (FNetworkPredictionDriver<ModelDef>::HasPhysics())
-		{
-			ServiceMask |= ENetworkPredictionService::FixedPhysics;
-			if (bUsePhysicsRecording && !Physics.bRecordingEnabled)
-			{
-				InitPhysicsCapture();
 			}
 		}
 	}

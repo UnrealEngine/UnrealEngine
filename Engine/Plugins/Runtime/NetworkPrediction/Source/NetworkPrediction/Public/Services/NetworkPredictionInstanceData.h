@@ -26,8 +26,7 @@ enum class ENetworkPredictionService : uint32
 	FixedTick					= 1 << 6,
 	FixedSmoothing				= 1 << 7,
 	FixedFinalize				= 1 << 8,
-	FixedPhysics				= 1 << 9,
-	MAX_FIXED					= FixedPhysics,
+	MAX_FIXED					= FixedFinalize,
 
 	// Services exclusive to independent tick mode
 	IndependentRollback		= 1 << 10,
@@ -65,7 +64,6 @@ struct TInstanceData
 };
 
 // Frame data that instances with StateTypes will have.
-// (a pure physics object would not have this for example)
 template<typename ModelDef=FNetworkPredictionModelDef>
 struct TInstanceFrameState
 {
@@ -95,7 +93,6 @@ struct TClientRecvData
 	using InputType = typename StateTypes::InputType;
 	using SyncType = typename StateTypes::SyncType;
 	using AuxType = typename StateTypes::AuxType;
-	using PhysicsState = typename ModelDef::PhysicsState;
 
 	int32 ServerFrame; // Fixed tick || Independent AP only
 	int32 SimTimeMS; // Independent tick only
@@ -103,8 +100,6 @@ struct TClientRecvData
 	TConditionalState<InputType> InputCmd; // SP Only
 	TConditionalState<SyncType>	SyncState;
 	TConditionalState<AuxType>	AuxState;
-
-	TConditionalState<PhysicsState> Physics;
 
 	// Acceleration data.
 	int32 TraceID = INDEX_NONE;
