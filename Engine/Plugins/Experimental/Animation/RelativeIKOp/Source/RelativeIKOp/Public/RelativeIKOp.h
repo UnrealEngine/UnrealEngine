@@ -339,6 +339,8 @@ struct FIKRetargetRelativeIKOp : public FIKRetargetOpBase
 	FIKRetargetRelativeIKOpSettings Settings;
 
 private:
+	void UpdateAnimPlayhead(float FrameTime);
+	void UpdateAnimSeqData(UAnimSequence* Sequence);
 	void UpdateCacheBoneChains(const FIKRetargetProcessor& InProcessor, const FIKRetargetRunIKRigOp* ParentRigOp);
 	void UpdateSourceBoneMap(FName SourceBoneName);
 	void UpdateTargetBoneMap(FName TargetBoneName);
@@ -503,6 +505,8 @@ public:
 		const FIKRetargetDebugDrawState& InEditorState) const override;
 
 	virtual bool HasDebugDrawing() override { return true; };
+	
+	UE_API virtual void UpdateFromAnimSequence(UAnimSequence* Sequence, float FrameTime) override;
 
 private:
 	void DebugDrawBodyPairs(FPrimitiveDrawInterface* InPDI, const FTransform& BaseTransform, double Scale, const TArray<FDebugDrawBodyPair>& BodyPairs) const;
