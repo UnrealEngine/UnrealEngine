@@ -65,9 +65,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AI Assistant")
 	static FString GetProjectContext();
 
-	/// Returns information about the part of the unreal UI that the assistant is docked into.	
-	/// For example, if the assistant is docked with a Blueprint asset editor, this return
-	/// the Blueprint asset that is being edited, which graph is in focus, etc.
+	/// Returns information about the part of the unreal UI that the assistant is docked into.
+	/// For example, if the assistant is docked with a Blueprint asset editor, this returns
+	/// the Blueprint asset that is being edited, which graph is in focus, etc.  If the assistant
+	/// is closed or not docked to an asset editor, this information will be empty.
 	UFUNCTION(BlueprintCallable, Category = "AI Assistant")
 	static FAIAssistantDockContext GetDockedContext();
 

@@ -12,6 +12,7 @@
 #include "UObject/ObjectPtr.h"
 #include "Widgets/Docking/SDockTab.h"
 
+#include "AIAssistant.h"
 #include "AIAssistantSubsystem.h"
 #include "AIAssistantSlateQuerierUtils.h"
 #include "AIAssistantSlateQuerierUtilsTypeSearch.h"
@@ -43,8 +44,13 @@ FString UAIAssistantToolset::GetProjectContext()
 }
 
 FAIAssistantDockContext UAIAssistantToolset::GetDockedContext()
-{	
-	TSharedPtr<SAIAssistantWebBrowser> BrowserWidget = UAIAssistantSubsystem::GetAIAssistantWebBrowserWidget();
+{
+	TSharedPtr<SAIAssistantWebBrowser> BrowserWidget =
+		UAIAssistantSubsystem::GetAIAssistantModule().GetAIAssistantWebBrowserWidget();
+	if (!BrowserWidget)
+	{
+		return FAIAssistantDockContext();
+	}
 
 	// Walk up the widget hierarchy until we encounter an asset editor.
 	TSharedPtr<SWidget> Current = BrowserWidget;
