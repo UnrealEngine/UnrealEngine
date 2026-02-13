@@ -2382,9 +2382,9 @@ const FViewInfo* FViewInfo::GetPrimaryView() const
 
 extern TUniformBufferRef<FMobileDirectionalLightShaderParameters>& GetNullMobileDirectionalLightShaderParameters();
 
-FViewInfo* FViewInfo::CreateSnapshot() const
+FViewInfo* FViewInfo::CreateSnapshot(EViewSnapshotType Type) const
 {
-	return ViewSnapshotCache::Create(this);
+	return ViewSnapshotCache::Create(this, Type);
 }
 
 FInt32Range FViewInfo::GetDynamicMeshElementRange(uint32 PrimitiveIndex) const

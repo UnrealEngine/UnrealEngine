@@ -8,7 +8,7 @@ class FViewSnapshotCache
 public:
 	FViewSnapshotCache() = default;
 
-	FViewInfo* Create(const FViewInfo* InView)
+	FViewInfo* Create(const FViewInfo* InView, EViewSnapshotType Type)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ViewSnapshotCache::Create);
 		check(IsInParallelRenderingThread()); // we do not want this popped before the end of the scene and it better be the scene allocator
@@ -27,7 +27,58 @@ public:
 		Snapshots.Push(Result);
 		NumSnapshots++;
 
-		FMemory::Memcpy(*Result, *InView);
+		if (Type == EViewSnapshotType::Main)
+		{
+			FMemory::Memcpy(*Result, *InView);
+
+			static_assert(std::is_trivially_destructible_v<FGPUScenePrimitiveCollector> != 0, "The destructor is not invoked properly because of FMemory::Memcpy above");
+			Result->DynamicPrimitiveCollector = FGPUScenePrimitiveCollector(InView->DynamicPrimitiveCollector);
+		}
+		else // Shadow view
+		{
+			struct FSkipRange
+			{
+				size_t Offset;
+				size_t Size;
+			};
+
+			// These members are unused by the shadow view but are modified on the main view in parallel on the render thread.
+			const FSkipRange SkipRanges[] =
+			{
+				// Modified in FGPUOcclusionParallel::Finalize
+				{ offsetof(FViewInfo, IndividualOcclusionQueries), sizeof(FViewInfo::IndividualOcclusionQueries) + sizeof(FViewInfo::GroupedOcclusionQueries) },
+				// Modified in FSceneRenderer::ComputeLightGrid
+				{ offsetof(FViewInfo, ForwardLightingResources),   sizeof(FViewInfo::ForwardLightingResources)  },
+				// Modified in FGPUScene::UploadDynamicPrimitiveShaderDataForView()
+				{ offsetof(FViewInfo, DynamicPrimitiveCollector),  sizeof(FViewInfo::DynamicPrimitiveCollector) },
+			};
+
+			const uint8* SrcData = reinterpret_cast<const uint8*>(InView);
+			uint8* DstData = reinterpret_cast<uint8*>(Result);
+			size_t CopyOffset = 0;
+
+			for (const FSkipRange& Skip : SkipRanges)
+			{
+				// Keep ranges in order.
+				check(Skip.Offset >= CopyOffset);
+
+				if (Skip.Offset > CopyOffset)
+				{
+					FMemory::Memcpy(DstData + CopyOffset, SrcData + CopyOffset, Skip.Offset - CopyOffset);
+				}
+
+				FMemory::Memzero(DstData + Skip.Offset, Skip.Size);
+				CopyOffset = Skip.Offset + Skip.Size;
+			}
+
+			if (CopyOffset < sizeof(FViewInfo))
+			{
+				FMemory::Memcpy(DstData + CopyOffset, SrcData + CopyOffset, sizeof(FViewInfo) - CopyOffset);
+			}
+
+			// We need a full new operator here to recreate the vtable that was memset to 0.
+			new (&Result->DynamicPrimitiveCollector) FGPUScenePrimitiveCollector();
+		}
 
 		// we want these to start null without a reference count, since we clear a ref later
 		TUniformBufferRef<FViewUniformShaderParameters> NullViewUniformBuffer;
@@ -40,10 +91,6 @@ public:
 
 		TArray<FPrimitiveUniformShaderParameters> NullDynamicPrimitiveShaderData;
 		FMemory::Memset(&Result->ParallelMeshDrawCommandPasses, 0, sizeof(Result->ParallelMeshDrawCommandPasses));
-
-		// Ensure the internal state is maintained, needed because we've just Memcpy'd the member data.
-		static_assert(std::is_trivially_destructible_v<FGPUScenePrimitiveCollector> != 0, "The destructor is not invoked properly because of FMemory::Memcpy(*Result, *this) above");
-		Result->DynamicPrimitiveCollector = FGPUScenePrimitiveCollector(InView->DynamicPrimitiveCollector);
 
 		Result->SnapshotOriginView = InView;
 		return Result;
@@ -122,9 +169,9 @@ namespace ViewSnapshotCache
 {
 	static FViewSnapshotCache Cache;
 
-	FViewInfo* Create(const FViewInfo* View)
+	FViewInfo* Create(const FViewInfo* View, EViewSnapshotType Type)
 	{
-		return Cache.Create(View);
+		return Cache.Create(View, Type);
 	}
 
 	void Deallocate()
