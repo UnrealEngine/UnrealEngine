@@ -104,10 +104,6 @@ static FAutoConsoleVariableRef CVarMotionMatchReindexCancelledDatabases(TEXT("a.
 static bool GVarMotionMatchReindexAllReferencedDatabases = true;
 static FAutoConsoleVariableRef CVarMotionMatchReindexAllReferencedDatabases(TEXT("a.MotionMatch.ReindexAllReferencedDatabases"), GVarMotionMatchReindexAllReferencedDatabases, TEXT("Reindex All Referenced Databases"));
 
-// Experimental, this feature might be removed without warning, not for production use
-static int32 GVarMotionMatchPartialKeyHashesMode = 0;
-static FAutoConsoleVariableRef CVarMotionMatchPartialKeyHashesMode(TEXT("a.MotionMatch.PartialKeyHashesMode"), GVarMotionMatchPartialKeyHashesMode, TEXT("0: use partial key hashes, 1: do not use partial key hashes, 2: do not use and validate partial key hashes"));
-
 static const UE::DerivedData::FValueId Id(UE::DerivedData::FValueId::FromName("Data"));
 static const UE::DerivedData::FCacheBucket Bucket("PoseSearchDatabase");
 
@@ -744,9 +740,8 @@ static void PreprocessSearchIndexKDTree(FSearchIndex& SearchIndex, const UPoseSe
 		// testing kdtree Construct determinism
 		if (AnyTestFlags(EMotionMatchTestFlags::TestKDTreeConstructDeterminism))
 		{
-			const int32 NumIterations = GVarMotionMatchTestNumIterations;
 			TAlignedArray<float> PCAValuesTest;
-			for (int32 Iteration = 0; Iteration < NumIterations; ++Iteration)
+			for (int32 Iteration = 0; Iteration < GVarMotionMatchTestNumIterations; ++Iteration)
 			{
 				// copy PCAValues in a different container to ensure input data has different memory addresses
 				PCAValuesTest = SearchIndex.PCAValues;
@@ -1221,6 +1216,22 @@ static bool IndexDatabase(FSearchIndexBase& SearchIndexBase, const UPoseSearchDa
 	return true;
 }
 
+static FString GetDatabaseAndOuterName(const UPoseSearchDatabase* Database)
+{
+	if (Database)
+	{
+		const UObject* Outer = Database->GetOuter();
+		if (Outer && !Outer->IsA<UPackage>())
+		{
+			return Database->GetName() + " [" + Outer->GetName() + "]";
+		}
+
+		return Database->GetName();
+	}
+	
+	return TEXT("None");
+}
+
 // validating the SearchIndex against the Database to catch any data corruption, that can be caused by not updating or having conflicts over DDC key
 static bool ValidateSearchInfoAgainstDatabase(const FSearchIndex& SearchIndex, const UPoseSearchDatabase* Database, const UE::DerivedData::FCacheKey& FullIndexKey)
 {
@@ -1228,53 +1239,35 @@ static bool ValidateSearchInfoAgainstDatabase(const FSearchIndex& SearchIndex, c
 
 	if (SearchIndex.GetNumDimensions() != Database->Schema->SchemaCardinality)
 	{
-		UE_LOG(LogPoseSearch, Warning, TEXT("%s - %s BuildIndex From Cache Corrupted! SchemaCardinality mismatch %d vs %d"), *LexToString(FullIndexKey.Hash), *Database->GetName(), SearchIndex.GetNumDimensions(), Database->Schema->SchemaCardinality);
+		UE_LOG(LogPoseSearch, Warning, TEXT("%s - %s BuildIndex SearchIndex Corrupted! SchemaCardinality mismatch %d vs %d"), *LexToString(FullIndexKey.Hash), *GetDatabaseAndOuterName(Database), SearchIndex.GetNumDimensions(), Database->Schema->SchemaCardinality);
 		return false;
 	}
 
-	TArray<bool> SourceAssetIdxs;
-	SourceAssetIdxs.SetNum(Database->GetNumAnimationAssets());
+	const int32 NumAnimationAssets = Database->GetNumAnimationAssets();
 
 	for (const FSearchIndexAsset& SearchIndexAsset : SearchIndex.Assets)
 	{
-		if (!SourceAssetIdxs.IsValidIndex(SearchIndexAsset.GetSourceAssetIdx()))
+		const int32 SourceAssetIdx = SearchIndexAsset.GetSourceAssetIdx();
+		if (SourceAssetIdx < 0 || SourceAssetIdx >= NumAnimationAssets)
 		{
-			UE_LOG(LogPoseSearch, Warning, TEXT("%s - %s BuildIndex From Cache Corrupted! SearchIndex.Assets referencing missing asset with index %d"), *LexToString(FullIndexKey.Hash), *Database->GetName(), SearchIndexAsset.GetSourceAssetIdx());
+			UE_LOG(LogPoseSearch, Warning, TEXT("%s - %s BuildIndex SearchIndex Corrupted! SearchIndex.Assets referencing missing asset with index %d"), *LexToString(FullIndexKey.Hash), *GetDatabaseAndOuterName(Database), SourceAssetIdx);
 			return false;
 		}
 
-		SourceAssetIdxs[SearchIndexAsset.GetSourceAssetIdx()] = true;
-	}
-
-	for (int32 AnimationAssetIndex = 0; AnimationAssetIndex < Database->GetNumAnimationAssets(); ++AnimationAssetIndex)
-	{
-		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = Database->GetDatabaseAnimationAsset(AnimationAssetIndex))
+		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = Database->GetDatabaseAnimationAsset(SourceAssetIdx))
 		{
 			if (const UObject* AnimationAsset = DatabaseAsset->GetAnimationAsset())
 			{
-				if (DatabaseAsset->IsEnabled() && !SourceAssetIdxs[AnimationAssetIndex])
+				if (!DatabaseAsset->IsEnabled())
 				{
-					UE_LOG(LogPoseSearch, Warning, TEXT("%s - %s BuildIndex From Cache Corrupted! Couldn't find references to enabled asset %s in the SearchIndex"), *LexToString(FullIndexKey.Hash), *Database->GetName(), *AnimationAsset->GetName());
-					return false;
-				}
-				else if (!DatabaseAsset->IsEnabled() && SourceAssetIdxs[AnimationAssetIndex])
-				{
-					UE_LOG(LogPoseSearch, Warning, TEXT("%s - %s BuildIndex From Cache Corrupted! Found references to disabled asset %s in the SearchIndex"), *LexToString(FullIndexKey.Hash), *Database->GetName(), *AnimationAsset->GetName());
-					return false;
-				}
-			}
-			else
-			{
-				if (SourceAssetIdxs[AnimationAssetIndex])
-				{
-					UE_LOG(LogPoseSearch, Warning, TEXT("%s - %s BuildIndex From Cache Corrupted! Found references to null asset at index %d in the SearchIndex"), *LexToString(FullIndexKey.Hash), *Database->GetName(), AnimationAssetIndex);
+					UE_LOG(LogPoseSearch, Warning, TEXT("%s - %s BuildIndex SearchIndex Corrupted! Found references to disabled asset %s in the SearchIndex"), *LexToString(FullIndexKey.Hash), *GetDatabaseAndOuterName(Database), *AnimationAsset->GetName());
 					return false;
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogPoseSearch, Warning, TEXT("%s - %s BuildIndex From Cache Corrupted! null FPoseSearchDatabaseAnimationAssetBase asset at index %d!?"), *LexToString(FullIndexKey.Hash), *Database->GetName(), AnimationAssetIndex);
+			UE_LOG(LogPoseSearch, Warning, TEXT("%s - %s BuildIndex SearchIndex Corrupted! null FPoseSearchDatabaseAnimationAssetBase asset at index %d!?"), *LexToString(FullIndexKey.Hash), *GetDatabaseAndOuterName(Database), SourceAssetIdx);
 			return false;
 		}
 	}
@@ -1575,22 +1568,8 @@ void FPoseSearchDatabaseAsyncCacheTask::StartNewRequestIfNeeded(bool bPerformCon
 	// Owner.Cancel must be performed before SearchIndex.Reset() in case any task is flying (launched by Owner.LaunchTask)
 	Owner.Cancel();
 
-	FKeyBuilder::EDebugPartialKeyHashesMode DebugPartialKeyHashesMode;
-	switch (GVarMotionMatchPartialKeyHashesMode)
-	{
-	case 0:
-		DebugPartialKeyHashesMode = FKeyBuilder::EDebugPartialKeyHashesMode::Use;
-		break;
-	case 1:
-		DebugPartialKeyHashesMode = FKeyBuilder::EDebugPartialKeyHashesMode::DoNotUse;
-		break;
-	default:
-		DebugPartialKeyHashesMode = FKeyBuilder::EDebugPartialKeyHashesMode::Validate;
-		break;
-	}
-
 	// composing the key
-	const FKeyBuilder KeyBuilder(Database.Get(), true, bPerformConditionalPostLoadIfRequired, &PartialKeyHashes, DebugPartialKeyHashesMode);
+	FKeyBuilder KeyBuilder(Database.Get(), true, bPerformConditionalPostLoadIfRequired, &PartialKeyHashes);
 	if (KeyBuilder.AnyAssetNotFullyLoaded())
 	{
 		DerivedDataKey = FIoHash::Zero;
@@ -1617,7 +1596,7 @@ void FPoseSearchDatabaseAsyncCacheTask::StartNewRequestIfNeeded(bool bPerformCon
 
 				SetState(EState::Prestarted);
 				
-				UE_LOG(LogPoseSearch, Log, TEXT("%s - %s BeginCache"), *LexToString(DerivedDataKey), *Database->GetName());
+				UE_LOG(LogPoseSearch, Log, TEXT("%s - %s BeginCache"), *LexToString(DerivedDataKey), *GetDatabaseAndOuterName(Database.Get()));
 
 				const FCacheKey CacheKey{ Bucket, DerivedDataKey };
 				const FCacheGetRequest CacheRequest = { { Database->GetPathName() }, CacheKey, ECachePolicy::Default };
@@ -1651,7 +1630,7 @@ void FPoseSearchDatabaseAsyncCacheTask::PreCancelIfDependsOn(const UObject* Obje
 		if (DatabaseDependencies.Contains(Object))
 		{
 			// Database can be null if the task was Ended/Failed and Database was already garbage collected, but Tick hasn't been called yet
-			FString DatabaseName = IsValid() ? *Database->GetName() : TEXT("Garbage Collected Database");
+			FString DatabaseName = IsValid() ? *GetDatabaseAndOuterName(Database.Get()) : TEXT("Garbage Collected Database");
 			UE_LOG(LogPoseSearch, Log, TEXT("%s - %s PreCancelled because of %s"), *LexToString(DerivedDataKey), *DatabaseName, *Object->GetName());
 
 			// Owner.Cancel must be performed before SearchIndex.Reset() in case any task is flying (launched by Owner.LaunchTask)
@@ -1667,7 +1646,7 @@ void FPoseSearchDatabaseAsyncCacheTask::Cancel()
 {
 	check(IsInGameThread());
 
-	FString DatabaseName = IsValid() ? *Database->GetName() : TEXT("Garbage Collected Database");
+	FString DatabaseName = IsValid() ? *GetDatabaseAndOuterName(Database.Get()) : TEXT("Garbage Collected Database");
 	UE_LOG(LogPoseSearch, Log, TEXT("%s - %s Cancelled"), *LexToString(DerivedDataKey), *DatabaseName);
 
 	// Owner.Cancel must be performed before SearchIndex.Reset() in case any task is flying (launched by Owner.LaunchTask)
@@ -1774,7 +1753,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 		// so to account for this, we just reindex the database and update the associated DDC 
 		if (ValidateSearchInfoAgainstDatabase(SearchIndex, Database.Get(), FullIndexKey))
 		{
-			UE_LOG(LogPoseSearch, Log, TEXT("%s - %s BuildIndex From Cache"), *LexToString(FullIndexKey.Hash), *Database->GetName());
+			UE_LOG(LogPoseSearch, Log, TEXT("%s - %s BuildIndex From Cache"), *LexToString(FullIndexKey.Hash), *GetDatabaseAndOuterName(Database.Get()));
 		}
 		else
 		{
@@ -1787,7 +1766,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 	if (Response.Status == EStatus::Canceled)
 	{
 		ResetSearchIndex();
-		UE_LOG(LogPoseSearch, Log, TEXT("%s - %s BuildIndex Cancelled"), *LexToString(FullIndexKey.Hash), *Database->GetName());
+		UE_LOG(LogPoseSearch, Log, TEXT("%s - %s BuildIndex Cancelled"), *LexToString(FullIndexKey.Hash), *GetDatabaseAndOuterName(Database.Get()));
 	}
 	
 	bool bForceBuildIndex = false;
@@ -1830,7 +1809,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 					MainDatabase->NormalizationSet->AddUniqueDatabases(IndexBaseDatabases);
 				}
 
-				const FString MainDatabaseName = MainDatabase->GetName();
+				const FString MainDatabaseName = GetDatabaseAndOuterName(MainDatabase);
 				const UPoseSearchSchema* MainDatabaseSchema = MainDatabase->Schema;
 				if (!MainDatabaseSchema || MainDatabaseSchema->SchemaCardinality <= 0)
 				{
@@ -1852,7 +1831,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 					check(DependentDatabase);
 
 					const UPoseSearchSchema* DependentDatabaseSchema = bNormalizeWithCommonSchema ? MainDatabaseSchema : DependentDatabase->Schema.Get();
-					const FString DependentDatabaseName = DependentDatabase->GetName();
+					const FString DependentDatabaseName = GetDatabaseAndOuterName(DependentDatabase);
 
 					FSearchIndexBase& SearchIndexBase = SearchIndexBases[IndexBaseIdx];
 
@@ -2014,8 +1993,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 #if ENABLE_ANIM_DEBUG
 					if (AnyTestFlags(EMotionMatchTestFlags::TestIndexDatabaseDeterminism))
 					{
-						const int32 NumIterations = GVarMotionMatchTestNumIterations;
-						for (int32 Iteration = 0; Iteration < NumIterations; ++Iteration)
+						for (int32 Iteration = 0; Iteration < GVarMotionMatchTestNumIterations; ++Iteration)
 						{
 							FSearchIndexBase TestSearchIndexBase = SearchIndexBase;
 							if (IndexDatabase(TestSearchIndexBase, DependentDatabase, DependentDatabaseSchema, DependentSamplingContext, DependentAdditionalExtrapolationTime, Owner))
@@ -2109,11 +2087,9 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 				// testing PruneDuplicatePCAValues determinism
 				if (AnyTestFlags(EMotionMatchTestFlags::TestPruneDuplicatePCAValuesDeterminism))
 				{
-					const int32 NumIterations = GVarMotionMatchTestNumIterations;
-
 					FSearchIndex TestSearchIndexA = SearchIndex;
 					TestSearchIndexA.PruneDuplicatePCAValues(MainDatabase->PCAValuesPruningSimilarityThreshold, MainDatabase->GetNumberOfPrincipalComponents());
-					for (int32 Iteration = 0; Iteration < NumIterations; ++Iteration)
+					for (int32 Iteration = 0; Iteration < GVarMotionMatchTestNumIterations; ++Iteration)
 					{
 						FSearchIndex TestSearchIndexB = SearchIndex;
 						TestSearchIndexB.PruneDuplicatePCAValues(MainDatabase->PCAValuesPruningSimilarityThreshold, MainDatabase->GetNumberOfPrincipalComponents());
@@ -2177,6 +2153,13 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 					FStringBuilderBase Message;
 					CompareSearchIndex(SearchIndexCompare, SearchIndex, MainDatabaseSchema, Message);
 					UE_LOG(LogPoseSearch, Warning, TEXT("%s - %s BuildIndex mismatch with DDC Index\n%s"), *LexToString(FullIndexKey.Hash), *MainDatabaseName, *Message);
+				}
+
+				if (!ValidateSearchInfoAgainstDatabase(SearchIndex, Database.Get(), FullIndexKey))
+				{
+					UE_LOG(LogPoseSearch, Error, TEXT("%s - %s BuildIndex Failed because of corrupted SearchIndex!"), *LexToString(FullIndexKey.Hash), *GetDatabaseAndOuterName(Database.Get()));
+					ResetSearchIndex();
+					return;
 				}
 #endif // ENABLE_ANIM_DEBUG
 
@@ -2381,7 +2364,7 @@ void FAsyncPoseSearchDatabasesManagement::PreModified(UObject* Object)
 	{
 		FScopeLock Lock(&Mutex);
 
-		PartialKeyHashes.Remove(Object);
+		PartialKeyHashes.InvalidateKeysFor(Object);
 
 		for (TUniquePtr<FPoseSearchDatabaseAsyncCacheTask>& TaskPtr : Tasks)
 		{
@@ -2491,8 +2474,6 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 	const bool bTestAssetSamplerDeterminismFromPreviousExecution = AnyTestFlags(EMotionMatchTestFlags::TestAssetSamplerDeterminismFromPreviousExecution);
 	if (bTestAssetSamplerDeterminism || bTestAssetSamplerDeterminismFromPreviousExecution)
 	{
-		const int32 NumIterations = GVarMotionMatchTestNumIterations;
-
 		struct FTestSample
 		{
 			FBoneContainer BoneContainer;
@@ -2564,6 +2545,7 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 			}
 		}
 
+		int32 NumIterations = GVarMotionMatchTestNumIterations;
 		ParallelFor(TestSamples.Num(), [&TestSamples, NumIterations, bTestAssetSamplerDeterminism, bTestAssetSamplerDeterminismFromPreviousExecution](int32 TestSampleIndex)
 			{
 				FMemMark Mark(FMemStack::Get());
@@ -2682,7 +2664,7 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 				if (Tasks[TaskIndex]->GetState() == FPoseSearchDatabaseAsyncCacheTask::EState::Ended ||
 					Tasks[TaskIndex]->GetState() == FPoseSearchDatabaseAsyncCacheTask::EState::Failed)
 				{
-					UE_LOG(LogPoseSearch, Log, TEXT("%s - %s Removed because of InvalidateCache with WaitForTaskCompletion"), *LexToString(Tasks[TaskIndex]->GetDerivedDataKey()), *Tasks[TaskIndex]->GetDatabase()->GetName());
+					UE_LOG(LogPoseSearch, Log, TEXT("%s - %s Removed because of InvalidateCache with WaitForTaskCompletion"), *LexToString(Tasks[TaskIndex]->GetDerivedDataKey()), *GetDatabaseAndOuterName(Tasks[TaskIndex]->GetDatabase()));
 					Tasks.RemoveAtSwap(TaskIndex, EAllowShrinking::No);
 				}
 			}
@@ -2691,7 +2673,7 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 		{
 			for (TUniquePtr<FPoseSearchDatabaseAsyncCacheTask>& TaskPtr : Tasks)
 			{
-				UE_LOG(LogPoseSearch, Log, TEXT("%s - %s Cancelled because of InvalidateCache"), *LexToString(TaskPtr->GetDerivedDataKey()), *TaskPtr->GetDatabase()->GetName());
+				UE_LOG(LogPoseSearch, Log, TEXT("%s - %s Cancelled because of InvalidateCache"), *LexToString(TaskPtr->GetDerivedDataKey()), *GetDatabaseAndOuterName(TaskPtr->GetDatabase()));
 			}
 			Tasks.Reset();
 		}
@@ -2707,25 +2689,24 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 
 #endif // ENABLE_ANIM_DEBUG
 	
-	const bool bReindexCancelledDatabases = GVarMotionMatchReindexCancelledDatabases;
-
 	// iterating backwards because of the possible RemoveAtSwap 
 	for (int32 TaskIndex = Tasks.Num() - 1; TaskIndex >= 0; --TaskIndex)
 	{
 		if (!Tasks[TaskIndex]->IsValid())
 		{
+			UE_LOG(LogPoseSearch, Log, TEXT("%s - Removed because IsValid"), *LexToString(Tasks[TaskIndex]->GetDerivedDataKey()));
 			Tasks.RemoveAtSwap(TaskIndex, EAllowShrinking::No);
 		}
 		else if (Tasks[TaskIndex]->GetState() == FPoseSearchDatabaseAsyncCacheTask::EState::Cancelled)
 		{
-			if (bReindexCancelledDatabases)
+			const UPoseSearchDatabase* TaskDatabase = Tasks[TaskIndex]->GetDatabase();
+
+			UE_LOG(LogPoseSearch, Log, TEXT("%s - %s Removed because is Cancelled"), *LexToString(Tasks[TaskIndex]->GetDerivedDataKey()), *GetDatabaseAndOuterName(TaskDatabase));
+			Tasks.RemoveAtSwap(TaskIndex, EAllowShrinking::No);
+
+			if (GVarMotionMatchReindexCancelledDatabases)
 			{
-				RequestAsyncBuildIndex(Tasks[TaskIndex]->GetDatabase(), ERequestAsyncBuildFlag::NewRequest);
-				Tasks.RemoveAtSwap(TaskIndex, EAllowShrinking::No);
-			}
-			else
-			{
-				Tasks.RemoveAtSwap(TaskIndex, EAllowShrinking::No);
+				RequestAsyncBuildIndex(TaskDatabase, ERequestAsyncBuildFlag::NewRequest);
 			}
 		}
 		else
@@ -2737,17 +2718,16 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 #if ENABLE_ANIM_DEBUG
 	if (AnyTestFlags(EMotionMatchTestFlags::TestDDCKeyDeterminism))
 	{
-		const int32 NumIterations = GVarMotionMatchTestNumIterations;
 		for (int32 TaskIndex = 0; TaskIndex < Tasks.Num(); ++TaskIndex)
 		{
 			if (const UPoseSearchDatabase* Database = Tasks[TaskIndex]->GetDatabase())
 			{
-				const FKeyBuilder KeyBuilder(Database, false, false);
+				FKeyBuilder KeyBuilder(Database, false, false);
 				const FIoHash IoHash = KeyBuilder.Finalize();
 
-				for (int32 IterationIndex = 0; IterationIndex < NumIterations; ++IterationIndex)
+				for (int32 IterationIndex = 0; IterationIndex < GVarMotionMatchTestNumIterations; ++IterationIndex)
 				{
-					const FKeyBuilder TestKeyBuilder(Database, false, false, &PartialKeyHashes, FKeyBuilder::EDebugPartialKeyHashesMode::Use);
+					FKeyBuilder TestKeyBuilder(Database, false, false, &PartialKeyHashes);
 					const FIoHash TestIoHash = TestKeyBuilder.Finalize();
 
 					if (!KeyBuilder.ValidateAgainst(TestKeyBuilder))
@@ -2885,7 +2865,7 @@ void FAsyncPoseSearchDatabasesManagement::Clear()
 
 	for (TUniquePtr<FPoseSearchDatabaseAsyncCacheTask>& TaskPtr : This.Tasks)
 	{
-		UE_LOG(LogPoseSearch, Log, TEXT("%s - %s Cancelled because of Clear"), *LexToString(TaskPtr->GetDerivedDataKey()), *TaskPtr->GetDatabase()->GetName());
+		UE_LOG(LogPoseSearch, Log, TEXT("%s - %s Cancelled because of Clear"), *LexToString(TaskPtr->GetDerivedDataKey()), *GetDatabaseAndOuterName(TaskPtr->GetDatabase()));
 	}
 	This.Tasks.Reset();
 }

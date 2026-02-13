@@ -20,7 +20,11 @@
 
 namespace UE::PoseSearch
 {
-
+// log FKeyBuilder profiling
+#ifndef ENABLE_KEY_PROFILING
+	#define ENABLE_KEY_PROFILING 0
+#endif
+	
 // log properties and UObjects names
 #ifndef UE_POSE_SEARCH_DERIVED_DATA_LOGGING
 	#define UE_POSE_SEARCH_DERIVED_DATA_LOGGING 0
@@ -33,6 +37,8 @@ namespace UE::PoseSearch
 
 FKeyBuilder::FKeyBuilder()
 {
+	check(IsInGameThread());
+
 	ArIgnoreOuterRef = true;
 
 	// Set FDerivedDataKeyBuilder to be a saving archive instead of a reference collector.
@@ -42,53 +48,51 @@ FKeyBuilder::FKeyBuilder()
 	SetIsSaving(true);
 }
 
-FKeyBuilder::FKeyBuilder(const UObject* Object, bool bUseDataVer, bool bPerformConditionalPostLoadIfRequired, FPartialKeyHashes* InPartialKeyHashes, EDebugPartialKeyHashesMode InDebugPartialKeyHashesMode)
+FKeyBuilder::FKeyBuilder(const UObject* Object, bool bUseDataVer, bool bPerformConditionalPostLoadIfRequired, FPartialKeyHashes* InPartialKeyHashes)
 : FKeyBuilder()
 {
-	check(Object);
+#if ENABLE_KEY_PROFILING
+	const double StartTime(FPlatformTime::Seconds());
+#endif // ENABLE_KEY_PROFILING
 
-	KeyOwner = Object;
+	check(Object);
+	check(IsInGameThread());
+
+	// FKeyBuilder is a saving only archiver, and since it doesn't modify the input Object it's safe to do a const_cast 
+	KeyOwner = const_cast<UObject*>(Object);
 
 	// preallocating a reasonable amount of memory to avoid multiple reallocations
 	ObjectsToSerialize.Reserve(256);
 	ObjectBeingSerializedDependencies.Reserve(256);
-	LocalPartialKeyHashes.Reserve(1024);
 
 	bPerformConditionalPostLoad = bPerformConditionalPostLoadIfRequired;
-	PartialKeyHashes = InPartialKeyHashes;
-	DebugPartialKeyHashesMode = InDebugPartialKeyHashesMode;
+	ExternalPartialKeyHashes = InPartialKeyHashes;
 
-	// FKeyBuilder is a saving only archiver, and since it doesn't modify the input Object it's safe to do a const_cast 
-	UObject* NonConstObject = const_cast<UObject*>(Object);
-	*this << NonConstObject;
+	UObject* NonPackageOuter = GetNonPackageOuter(KeyOwner);
+	
+	if (NonPackageOuter)
+	{
+		// if Object has a non UPackage outer we serialize that as well to collect all the referenced objects to KeyBuilder.GetDependencies() 
+		// to be able to reindex databases owned by other objects. via operator << the Outer will ba added to ObjectsToSerialize as first item
+		// and Object as second item, so Object will be serialized first. This will make unique keys for different Outer(s) with the same Outer
+		// thing that wouldn't happen if Object and Outer gets added in the opposite order
+		*this << NonPackageOuter;
+	}
+	
+	// we still need to serialize the KeyOwner in case it has newly created or duplicated and not yet referenced by Outer
+	*this << KeyOwner;
 
 	while (!ObjectsToSerialize.IsEmpty() && !bAnyAssetNotFullyLoaded)
 	{
 		SerializeObjectInternal(ObjectsToSerialize.Pop(EAllowShrinking::No));
 	}
 
-	if (bUseDataVer && !bAnyAssetNotFullyLoaded)
-	{
-		FLocalPartialKeyHash& LocalCachedHash = LocalPartialKeyHashes.AddDefaulted_GetRef();
+#if ENABLE_KEY_PROFILING
+	const double EndTime(FPlatformTime::Seconds());
+	const double DeltaTimeInMilliseconds = (EndTime - StartTime) * 1000.0;
+	UE_LOG(LogPoseSearch, Log, TEXT("Profiling: FKeyBuilder::FKeyBuilder %f ms"), DeltaTimeInMilliseconds);
+#endif // ENABLE_KEY_PROFILING
 
-		Hasher.Reset();
-
-		// used to invalidate the key without having to change POSESEARCHDB_DERIVEDDATA_VER all the times
-		int32 NonConstDatabaseIndexDerivedDataCacheKeyVersion = DatabaseIndexDerivedDataCacheKeyVersion;
-		FGuid VersionGuid = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().POSESEARCHDB_DERIVEDDATA_VER);
-		FString AnimationCompressionVersionString = UE::Anim::Compression::AnimationCompressionVersionString;
-
-		*this << VersionGuid;
-		*this << AnimationCompressionVersionString;
-		*this << NonConstDatabaseIndexDerivedDataCacheKeyVersion;
-
-		LocalCachedHash.Hash = Hasher.Finalize();
-	}
-}
-
-FKeyBuilder::FKeyBuilder(const UObject* Object, bool bUseDataVer, bool bPerformConditionalPostLoadIfRequired)
-	: FKeyBuilder(Object, bUseDataVer, bPerformConditionalPostLoadIfRequired, nullptr, FKeyBuilder::EDebugPartialKeyHashesMode::DoNotUse)
-{
 }
 
 void FKeyBuilder::Seek(int64 InPos)
@@ -104,7 +108,7 @@ bool FKeyBuilder::ShouldSkipProperty(const FProperty* InProperty) const
 		return false;
 	}
 
-	if (Super::ShouldSkipProperty(InProperty))
+	if (FArchiveUObject::ShouldSkipProperty(InProperty))
 	{
 		#if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
 		UE_LOG(LogPoseSearch, Log, TEXT("  x %s (ShouldSkipProperty)"), *InProperty->GetFullName());
@@ -147,29 +151,52 @@ bool FKeyBuilder::ShouldSkipProperty(const FProperty* InProperty) const
 
 void FKeyBuilder::Serialize(void* Data, int64 Length)
 {
-	const uint8* HasherData = reinterpret_cast<uint8*>(Data);
-
 	#if UE_POSE_SEARCH_DERIVED_DATA_LOGGING_VERBOSE
+	const uint8* HasherData = reinterpret_cast<uint8*>(Data);
 	FString RawBytesString = BytesToString(HasherData, Length);
 	UE_LOG(LogPoseSearch, Log, TEXT("  > %s"), *RawBytesString);
 	#endif
 
-	Hasher.Update(HasherData, Length);
+	Hasher.Update(Data, Length);
+}
+
+FArchive& FKeyBuilder::operator<<(FStringBuilderBase& StringBuilderBase)
+{
+	// this is an encoding only archiver (no decoding will ever happen), so we don't need to serialize the length of the StringBuilderBase
+	Serialize(StringBuilderBase.GetData(), sizeof(FStringBuilderBase::ElementType) * StringBuilderBase.Len());
+	return *this;
 }
 
 FArchive& FKeyBuilder::operator<<(FName& Name)
 {
-	// Don't include the name of the object being serialized, since that isn't technically part of the object's state
-	if (!ObjectBeingSerialized || (Name != ObjectBeingSerialized->GetFName()))
-	{
-		// we cannot use GetTypeHash(Name) since it's bound to be non deterministic between editor restarts, so we convert the name into an FString and let the Serialize(void* Data, int64 Length) deal with it
-		FString NameString = Name.ToString();
-		*this << NameString;
-	}
+	// non FStringBuilderBase version
+	//FString NameString = Name.ToString();
+	//*this << NameString;
+	//return *this;
+	
+	// we cannot use GetTypeHash(Name) since it's bound to be non deterministic between editor restarts, so we convert the 
+	// name into an FString and let the Serialize(void* Data, int64 Length) deal with it
+	
+	// using FStringBuilderBase instead of FAnsiStringBuilderBase to avoid Name TCHAR to ANSICHAR conversion 
+	// (at the cost of having more data to pass into FKeyBuilder::Serialize), but with the optimization of not having to serialize the length of the string
+	StringBuilder.Reset();
+	StringBuilder << Name;
+	*this << StringBuilder;
 	return *this;
 }
 
-FArchive& FKeyBuilder::TryAddDependency(UObject* Object, bool bAddToPartialKeyHashes)
+FArchive& FKeyBuilder::operator<<(FText& Value)
+{
+	// non FStringBuilderBase version
+	//return FArchiveUObject::operator<<(Value);
+
+	StringBuilder.Reset();
+	StringBuilder << Value.ToString();
+	*this << StringBuilder;
+	return *this;
+}
+
+FArchive& FKeyBuilder::TryAddDependency(UObject* Object)
 {
 	// @todo: add RF_NeedPostLoadSubobjects, RF_NeedInitialization, RF_NeedLoad, RF_WillBeLoaded? 
 	if (Object->HasAnyFlags(RF_NeedPostLoad))
@@ -219,7 +246,7 @@ FArchive& FKeyBuilder::operator<<(class UObject*& Object)
 {
 	if (ShouldInclude(Object))
 	{
-		return TryAddDependency(Object, true);
+		return TryAddDependency(Object);
 	}
 
 #if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
@@ -264,91 +291,58 @@ FArchive& FKeyBuilder::operator<<(class UObject*& Object)
 
 void FKeyBuilder::SerializeObjectInternal(UObject* Object)
 {
+	// resetting Hasher, now used to hash all the input Object properties, except referencesto other UObject(s), that will be added to 	
+	// ObjectBeingSerializedDependencies and Dependencies, and processed after this Object processing
 	Hasher.Reset();
 
 	check(!bAnyAssetNotFullyLoaded && Object);
 
-	// test to validate the PartialKeyHashes
-	bool bIsValidTestPartialKeyHash = false;
-	FPartialKeyHashes::FEntry TestEntry;
+	FPartialKeyHashes& PartialKeyHashes = GetPartialKeyHashes();
 
-	// adding the LocalCachedHash here to keep the order consistent with Dependencies
-	FLocalPartialKeyHash& LocalCachedHash = LocalPartialKeyHashes.AddDefaulted_GetRef();
-
-	if (PartialKeyHashes)
+	FObjectKey ObjectKey(Object);
+	if (const FPartialKeyHashes::FEntry* Entry = PartialKeyHashes.FindAndRemoveResolved(ObjectKey))
 	{
-		if (DebugPartialKeyHashesMode == EDebugPartialKeyHashesMode::Validate)
+		for (const FObjectKey& DependencyPtr : Entry->Dependencies)
 		{
-			if (const FPartialKeyHashes::FEntry* Entry = PartialKeyHashes->Find(Object))
+			if (UObject* Dependency = DependencyPtr.ResolveObjectPtr())
 			{
-				bIsValidTestPartialKeyHash = true;
-				TestEntry = *Entry;
+				TryAddDependency(Dependency);
 			}
 		}
-		else if (DebugPartialKeyHashesMode == EDebugPartialKeyHashesMode::Use)
-		{
-			if (const FPartialKeyHashes::FEntry* Entry = PartialKeyHashes->Find(Object))
-			{
-				for (const TWeakObjectPtr<>& DependencyPtr : Entry->Dependencies)
-				{
-					if (UObject* Dependency = DependencyPtr.Get())
-					{
-						TryAddDependency(Dependency, false);
-					}
-				}
-
-				LocalCachedHash.Object = Object;
-				LocalCachedHash.Hash = Entry->Hash;
-				return;
-			}
-		}
-	}
-
-	// making sure we don't call Object->Serialize recursively!
-	check(ObjectBeingSerialized == nullptr);
-	ObjectBeingSerialized = Object;
-
-	ObjectBeingSerializedDependencies.Reset();
-
-	if (IsAddNameOnlyType(Object))
-	{
-		// for specific types we only add their names to the hash
-#if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
-		UE_LOG(LogPoseSearch, Log, TEXT("AddingNameOnly '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
-#endif
-		FString ObjectName = GetFullNameSafe(Object);
-		*this << ObjectName;
 	}
 	else
 	{
-#if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
-		UE_LOG(LogPoseSearch, Log, TEXT("Begin '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
-#endif
-		Object->Serialize(*this);
+		ObjectBeingSerializedDependencies.Reset();
 
-#if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
-		UE_LOG(LogPoseSearch, Log, TEXT("End '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
-#endif
-	}
-
-	// making sure we don't call Object->Serialize recursively!
-	check(ObjectBeingSerialized == Object);
-	ObjectBeingSerialized = nullptr;
-
-	if (!bAnyAssetNotFullyLoaded)
-	{
-		LocalCachedHash.Object = Object;
-		LocalCachedHash.Hash = Hasher.Finalize();
-
-		if (DebugPartialKeyHashesMode != EDebugPartialKeyHashesMode::DoNotUse && PartialKeyHashes)
+		if (IsAddNameOnlyType(Object))
 		{
-			PartialKeyHashes->Add(LocalCachedHash.Object, LocalCachedHash.Hash, ObjectBeingSerializedDependencies);
+			// for specific types we only add their names to the hash
+#if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
+			UE_LOG(LogPoseSearch, Log, TEXT("AddingNameOnly '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+#endif
+			// non FStringBuilderBase version
+			//FString FullName = Object->GetFullName();
+			//*this << FullName;
 
-			if (bIsValidTestPartialKeyHash)
-			{
-				check(TestEntry.CheckDependencies(ObjectBeingSerializedDependencies));
-				check(LocalCachedHash.Hash == TestEntry.Hash);
-			}
+			StringBuilder.Reset();
+			Object->GetFullName(StringBuilder);
+			*this << StringBuilder;
+		}
+		else
+		{
+#if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
+			UE_LOG(LogPoseSearch, Log, TEXT("Begin '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+#endif
+			Object->Serialize(*this);
+
+#if UE_POSE_SEARCH_DERIVED_DATA_LOGGING
+			UE_LOG(LogPoseSearch, Log, TEXT("End '%s' (%s)"), *Object->GetName(), *Object->GetClass()->GetName());
+#endif
+		}
+
+		if (!bAnyAssetNotFullyLoaded)
+		{
+			PartialKeyHashes.Add(ObjectKey, Hasher.Finalize(), ObjectBeingSerializedDependencies);
 		}
 	}
 }
@@ -401,20 +395,81 @@ bool FKeyBuilder::AnyAssetNotReady() const
 	return false;
 }
 
-FIoHash FKeyBuilder::Finalize() const
+FIoHash FKeyBuilder::Finalize()
 {
+#if ENABLE_KEY_PROFILING
+	const double StartTime(FPlatformTime::Seconds());
+#endif // ENABLE_KEY_PROFILING
+
 	check(!bAnyAssetNotFullyLoaded); // otherwise key can be non deterministic
+	check(KeyOwner);
 
-	HashBuilderType FinalizeHasher;
+	FPartialKeyHashes& PartialKeyHashes = GetPartialKeyHashes();
 
-	for (const FLocalPartialKeyHash& LocalCachedHash : LocalPartialKeyHashes)
+	Hasher.Reset();
+
+	TSet<FObjectKey> VisitedObjectKeys;
+	VisitedObjectKeys.Reserve(8192);
+
+	TArray<FObjectKey> ObjectKeysToVisit;
+	ObjectKeysToVisit.Reserve(1024);
+
+	if (UObject* NonPackageOuter = GetNonPackageOuter(KeyOwner))
 	{
-		const HashDigestType::ByteArray& LocalHashData = LocalCachedHash.Hash.GetBytes();
-		FinalizeHasher.Update(LocalHashData, sizeof(HashDigestType::ByteArray));
+		ObjectKeysToVisit.Add(NonPackageOuter);
+		
+		// non FStringBuilderBase version
+		//FString FullName = KeyOwner->GetFullName();
+		//*this << FullName;
+
+		// since Object is contained in Outer we need to serialize its name (otherwise skipped)
+		// we cannot use GetTypeHash(Name) since it's bound to be non deterministic between editor restarts, so we convert the name into an FString and let the Serialize(void* Data, int64 Length) deal with it
+		StringBuilder.Reset(); 
+		KeyOwner->GetFullName(StringBuilder);
+		*this << StringBuilder;
+	}
+
+	ObjectKeysToVisit.Add(KeyOwner);
+
+	// used to invalidate the key without having to change POSESEARCHDB_DERIVEDDATA_VER all the times
+	int32 NonConstDatabaseIndexDerivedDataCacheKeyVersion = DatabaseIndexDerivedDataCacheKeyVersion;
+	FGuid VersionGuid = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().POSESEARCHDB_DERIVEDDATA_VER);
+	FString AnimationCompressionVersionString = UE::Anim::Compression::AnimationCompressionVersionString;
+
+	*this << VersionGuid;
+	*this << AnimationCompressionVersionString;
+	*this << NonConstDatabaseIndexDerivedDataCacheKeyVersion;
+
+	// iterating over all ObjectKeysToVisit to finalize the composition the final hash while continuing adding their unvisited dependencies
+	while (!ObjectKeysToVisit.IsEmpty())
+	{
+		const FObjectKey CurrentObjectKey = ObjectKeysToVisit.Pop(EAllowShrinking::No);
+
+		const FPartialKeyHashes::FEntry* Entry = PartialKeyHashes.Find(CurrentObjectKey);
+		if (ensure(Entry))
+		{
+			const HashDigestType::ByteArray& LocalHashData = Entry->Hash.GetBytes();
+			Hasher.Update(LocalHashData, sizeof(HashDigestType::ByteArray));
+	
+			bool bAlreadyVisited = false;
+			VisitedObjectKeys.Add(CurrentObjectKey, &bAlreadyVisited);
+			if (!bAlreadyVisited)
+			{
+				ObjectKeysToVisit.Append(Entry->Dependencies);
+			}
+		}
 	}
 
 	// Stores a BLAKE3-160 hash, taken from the first 20 bytes of a BLAKE3-256 hash
-	return FIoHash(FinalizeHasher.Finalize());
+	const FIoHash IoHash(Hasher.Finalize());
+
+#if ENABLE_KEY_PROFILING
+	const double EndTime(FPlatformTime::Seconds());
+	const double DeltaTimeInMilliseconds = (EndTime - StartTime) * 1000.0;
+	UE_LOG(LogPoseSearch, Log, TEXT("Profiling: FKeyBuilder::Finalize %f ms"), DeltaTimeInMilliseconds);
+#endif // ENABLE_KEY_PROFILING
+
+	return IoHash;
 }
 
 const TSet<const UObject*>& FKeyBuilder::GetDependencies() const
@@ -514,24 +569,6 @@ bool FKeyBuilder::ValidateAgainst(const FKeyBuilder& Other) const
 	for (int32 Index = 0; Index < ObjectsToSerialize.Num(); ++Index)
 	{
 		if (ObjectsToSerialize[Index] != Other.ObjectsToSerialize[Index])
-		{
-			return false;
-		}
-	}
-
-	if (LocalPartialKeyHashes.Num() != Other.LocalPartialKeyHashes.Num())
-	{
-		return false;
-	}
-	
-	for (int32 Index = 0; Index < LocalPartialKeyHashes.Num(); ++Index)
-	{
-		if (LocalPartialKeyHashes[Index].Hash != Other.LocalPartialKeyHashes[Index].Hash)
-		{
-			return false;
-		}
-
-		if (LocalPartialKeyHashes[Index].Object != Other.LocalPartialKeyHashes[Index].Object)
 		{
 			return false;
 		}

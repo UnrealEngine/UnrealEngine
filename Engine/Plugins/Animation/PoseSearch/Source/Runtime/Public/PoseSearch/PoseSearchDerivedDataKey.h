@@ -7,56 +7,168 @@
 #include "Hash/Blake3.h"
 #include "IO/IoHash.h"
 #include "Serialization/ArchiveUObject.h"
+#include "UObject/ObjectKey.h"
+#include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
 namespace UE::PoseSearch
 {
 
-class FPartialKeyHashes;
+using HashDigestType = FBlake3Hash;
+using HashBuilderType = FBlake3;
+
+static UObject* GetNonPackageOuter(UObject* Object)
+{
+	if (UObject* Outer = Object->GetOuter())
+	{
+		if (!Outer->IsA<UPackage>())
+		{
+			return Outer;
+		}
+	}
+	return nullptr;
+}
+
+// Experimental, this feature might be removed without warning, not for production use
+// FPartialKeyHashes contains the combined hash of all the properties, excluding the references to other UObject(s),
+// for each UObject encountered during FKeyBuilder creation (serialization via FArchiveUObject)
+struct FPartialKeyHashes
+{
+	struct FEntry
+	{
+		HashDigestType Hash;
+		TArray<FObjectKey> Dependencies;
+
+		bool CheckDependencies(TArrayView<UObject*> OtherDependencies) const
+		{
+			#if DO_CHECK
+			if (Dependencies.Num() != OtherDependencies.Num())
+			{
+				return false;
+			}
+			
+			for (int32 DependencyIndex = 0; DependencyIndex < Dependencies.Num(); ++DependencyIndex)
+			{
+				if (Dependencies[DependencyIndex] != OtherDependencies[DependencyIndex])
+				{
+					return false;
+				}
+			}
+			#endif // DO_CHECK
+
+			return true;
+		}
+	};
+
+	typedef TPair<FObjectKey, FEntry> FPair;
+
+	void Reset()
+	{
+		Entries.Reset();
+	}
+
+	void InvalidateKeysFor(UObject* Object)
+	{
+		if (UObject* NonPackageOuter = GetNonPackageOuter(Object))
+		{
+			Entries.Remove(NonPackageOuter);
+		}
+		Entries.Remove(Object);
+	}
+
+	const FEntry* Add(FObjectKey& ObjectKey, const HashDigestType& Hash, TArrayView<UObject*> Dependencies)
+	{
+		check(!Hash.IsZero());
+
+		if (FEntry* OldEntry = Entries.Find(ObjectKey))
+		{
+			check(OldEntry->Hash == Hash);
+			check(OldEntry->CheckDependencies(Dependencies));
+			return OldEntry;
+		}
+		
+		FEntry& NewEntry = Entries.Add(ObjectKey);
+		NewEntry.Hash = Hash;
+		NewEntry.Dependencies = Dependencies;
+		return &NewEntry;
+	}
+
+	FEntry* FindAndRemoveResolved(FObjectKey& ObjectKey)
+	{
+		if (FPair* Pair = Entries.FindPair(ObjectKey))
+		{
+			// making sure all the FObjectKey(s) are still valid
+			if (!Pair->Key.ResolveObjectPtr())
+			{
+				Entries.Remove(ObjectKey);
+				return nullptr;
+			}
+			
+			for (FObjectKey& Dependency : Pair->Value.Dependencies)
+			{
+				if (!Dependency.ResolveObjectPtr())
+				{
+					Entries.Remove(ObjectKey);
+					return nullptr;
+				}
+			}
+
+			return &Pair->Value;
+		}
+
+		return nullptr;
+	}
+
+	const FEntry* Find(const FObjectKey& ObjectKey) const
+	{
+		return Entries.Find(ObjectKey);
+	}
+		
+private:
+	struct FEntries : public TMap<FObjectKey, FEntry>
+	{
+		FPair* FindPair(const FObjectKey& ObjectKey)
+		{
+			return Pairs.Find(ObjectKey);
+		}
+	};
+
+	FEntries Entries;
+};
 
 class FKeyBuilder : public FArchiveUObject
 {
 public:
-	using Super = FArchiveUObject;
-	using HashDigestType = FBlake3Hash;
-	using HashBuilderType = FBlake3;
-
 	inline static const FName ExcludeFromHashName = FName(TEXT("ExcludeFromHash"));
 	inline static const FName NeverInHashName = FName(TEXT("NeverInHash"));
 	inline static const FName IgnoreForMemberInitializationTestName = FName(TEXT("IgnoreForMemberInitializationTest"));
 	
+	UE_NONCOPYABLE(FKeyBuilder);
+
 	POSESEARCH_API FKeyBuilder();
-	POSESEARCH_API FKeyBuilder(const UObject* Object, bool bUseDataVer, bool bPerformConditionalPostLoadIfRequired);
 	
 	// Experimental, this feature might be removed without warning, not for production use
-	enum EDebugPartialKeyHashesMode
-	{
-		Use,
-		DoNotUse,
-		Validate
-	};
-
-	// Experimental, this feature might be removed without warning, not for production use
-	POSESEARCH_API FKeyBuilder(const UObject* Object, bool bUseDataVer, bool bPerformConditionalPostLoadIfRequired, FPartialKeyHashes* InPartialKeyHashes, EDebugPartialKeyHashesMode InDebugPartialKeyHashesMode);
+	POSESEARCH_API FKeyBuilder(const UObject* Object, bool bUseDataVer, bool bPerformConditionalPostLoadIfRequired, FPartialKeyHashes* PartialKeyHashes = nullptr);
 
 	// Experimental, this feature might be removed without warning, not for production use
 	POSESEARCH_API bool ValidateAgainst(const FKeyBuilder& Other) const;
 
-	using Super::IsSaving;
-	using Super::operator<<;
+	using FArchiveUObject::IsSaving;
+	using FArchiveUObject::operator<<;
 
 	// Begin FArchive Interface
 	POSESEARCH_API virtual void Seek(int64 InPos) override;
 	POSESEARCH_API virtual bool ShouldSkipProperty(const FProperty* InProperty) const override;
 	POSESEARCH_API virtual void Serialize(void* Data, int64 Length) override;
 	POSESEARCH_API virtual FArchive& operator<<(FName& Name) override;
+	POSESEARCH_API virtual FArchive& operator<<(FText& Value) override;
 	POSESEARCH_API virtual FArchive& operator<<(class UObject*& Object) override;
 	POSESEARCH_API virtual FString GetArchiveName() const override;
 	// End FArchive Interface
 	
 	POSESEARCH_API bool AnyAssetNotFullyLoaded() const;
 	POSESEARCH_API bool AnyAssetNotReady() const;
-	POSESEARCH_API FIoHash Finalize() const;
+	POSESEARCH_API FIoHash Finalize();
 	POSESEARCH_API const TSet<const UObject*>& GetDependencies() const;
 
 	// Experimental, this feature might be removed without warning, not for production use
@@ -72,13 +184,10 @@ protected:
 	HashBuilderType Hasher;
 
 	// UPoseSearchDatabase instance "owner" of the key generation
-	const UObject* KeyOwner = nullptr;
+	UObject* KeyOwner = nullptr;
 
 	// Set of objects that have already been serialized
 	TSet<const UObject*> Dependencies;
-
-	// Object currently being serialized
-	UObject* ObjectBeingSerialized = nullptr;
 
 	// true if some dependent assets are not fully loaded
 	bool bAnyAssetNotFullyLoaded = false;
@@ -87,141 +196,19 @@ protected:
 	bool bPerformConditionalPostLoad = false;
 
 private:
-	// Experimental, this feature might be removed without warning, not for production use
-	POSESEARCH_API void SerializeObjectInternal(UObject* Object);
+	void SerializeObjectInternal(UObject* Object);
+	FArchive& TryAddDependency(UObject* Object);
 
-	// Experimental, this feature might be removed without warning, not for production use
-	POSESEARCH_API FArchive& TryAddDependency(UObject* Object, bool bAddToPartialKeyHashes);
+	FPartialKeyHashes& GetPartialKeyHashes() { return ExternalPartialKeyHashes ? *ExternalPartialKeyHashes : InternalPartialKeyHashes; }
+	FArchive& operator<<(FStringBuilderBase& StringBuilderBase);
 
-	// Experimental, this feature might be removed without warning, not for production use
 	TArray<UObject*> ObjectsToSerialize;
-	
-	// Experimental, this feature might be removed without warning, not for production use
 	TArray<UObject*> ObjectBeingSerializedDependencies;
 
-	// Experimental, this feature might be removed without warning, not for production use
-	struct FLocalPartialKeyHash
-	{
-		UObject* Object = nullptr;
-		HashDigestType Hash;
-	};
-	
-	// Experimental, this feature might be removed without warning, not for production use
-	TArray<FLocalPartialKeyHash> LocalPartialKeyHashes;
-	
-	// Experimental, this feature might be removed without warning, not for production use
-	FPartialKeyHashes* PartialKeyHashes = nullptr;
+	FPartialKeyHashes* ExternalPartialKeyHashes = nullptr;
+	FPartialKeyHashes InternalPartialKeyHashes;
 
-	// Experimental, this feature might be removed without warning, not for production use
-	EDebugPartialKeyHashesMode DebugPartialKeyHashesMode = EDebugPartialKeyHashesMode::Use;
-};
-
-// Experimental, this feature might be removed without warning, not for production use
-class FPartialKeyHashes
-{
-public:
-	struct FEntry
-	{
-		FKeyBuilder::HashDigestType Hash;
-		TArray<TWeakObjectPtr<>> Dependencies;
-
-		bool CheckDependencies(TArrayView<UObject*> OtherDependencies) const
-		{
-			#if DO_CHECK
-			if (Dependencies.Num() != OtherDependencies.Num())
-			{
-				return false;
-			}
-			
-			for (int32 DependencyIndex = 0; DependencyIndex < Dependencies.Num(); ++DependencyIndex)
-			{
-				if (!OtherDependencies[DependencyIndex])
-				{
-					return false;
-				}
-
-				// we could have lost a weak pointer here...
-				if (Dependencies[DependencyIndex].IsValid())
-				{
-					if (Dependencies[DependencyIndex].Get() != OtherDependencies[DependencyIndex])
-					{
-						return false;
-					}
-				}
-			}
-			#endif // DO_CHECK
-
-			return true;
-		}
-
-	};
-
-	void Reset()
-	{
-		Entries.Reset();
-	}
-
-	void Remove(UObject* Object)
-	{
-		Entries.Remove(Object);
-	}
-
-	void Add(UObject* Object, const FKeyBuilder::HashDigestType& Hash, TArrayView<UObject*> Dependencies)
-	{
-		check(Object);
-
-		check(!Hash.IsZero());
-
-		if (FEntry* OldEntry = Entries.Find(Object))
-		{
-			check(OldEntry->Hash == Hash);
-			check(OldEntry->CheckDependencies(Dependencies))
-		}
-		else
-		{
-			FEntry& NewEntry = Entries.Add(Object);
-			NewEntry.Hash = Hash;
-			NewEntry.Dependencies = Dependencies;
-		}
-	}
-
-	const FEntry* Find(UObject* Object)
-	{
-		check(Object);
-		if (const TPair<TWeakObjectPtr<>, FEntry>* Pair = Entries.FindPair(Object))
-		{
-			// making sure all the TWeakObjectPtr are still valid
-			if (!Pair->Key.IsValid())
-			{
-				Entries.Remove(Object);
-				return nullptr;
-			}
-			
-			for (const TWeakObjectPtr<> Dependency : Pair->Value.Dependencies)
-			{
-				if (!Dependency.IsValid())
-				{
-					Entries.Remove(Object);
-					return nullptr;
-				}
-			}
-
-			return &Pair->Value;
-		}
-
-		return nullptr;
-	}
-
-private:
-	struct FEntries : public TMap<TWeakObjectPtr<>, FEntry>
-	{
-		const TPair<TWeakObjectPtr<>, FEntry>* FindPair(TWeakObjectPtr<> Key) const
-		{
-			return Pairs.Find(Key);
-		}
-	};
-
-	FEntries Entries;
+	FStringBuilderBase StringBuilder;
 };
 
 } // namespace UE::PoseSearch
