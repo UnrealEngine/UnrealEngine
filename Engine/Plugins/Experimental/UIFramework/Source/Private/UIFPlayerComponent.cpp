@@ -85,6 +85,7 @@ UUIFrameworkPlayerComponent::UUIFrameworkPlayerComponent()
 	: RootList(this)
 	, WidgetTree(GetOwner(), this)
 {
+	UE_LOG(LogUIFramework, VeryVerbose, TEXT("Constructing UIFrameworkPlayerComponent"));
 	SetIsReplicatedByDefault(true);
 	bWantsInitializeComponent = true;
 
