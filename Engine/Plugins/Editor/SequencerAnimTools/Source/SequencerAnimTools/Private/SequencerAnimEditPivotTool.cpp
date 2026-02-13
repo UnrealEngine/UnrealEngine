@@ -1522,7 +1522,7 @@ void USequencerPivotTool::PrepareRigForManipulation(UControlRig* InControlRig)
 		return;
 	}
 			
-	InControlRig->Modify();
+	Hierarchy->Modify();
 	
 	// keep last selected control if bShiftPressedWhenStarted
 	FRigControlElement* LastControl = nullptr;
