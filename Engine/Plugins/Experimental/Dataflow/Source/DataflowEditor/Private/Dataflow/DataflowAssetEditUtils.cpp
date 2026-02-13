@@ -799,42 +799,47 @@ namespace UE::Dataflow
 				FString NodeOut, PropertyOut, TypeOut;
 				FDataflowConnectionData::GetNodePropertyAndType(Connection.Out, NodeOut, PropertyOut, TypeOut);
 
-				ensure(TypeIn == TypeOut);
-
-				const UDataflowEdNode* EdNodeIn = OriginalNodeNameToEdNode[NodeIn];
-				const UDataflowEdNode* EdNodeOut = OriginalNodeNameToEdNode[NodeOut];
-
-				const FGuid GuidIn = EdNodeIn? EdNodeIn->DataflowNodeGuid: FGuid();
-				const FGuid GuidOut = EdNodeOut ? EdNodeOut->DataflowNodeGuid : FGuid();
-
-				const FName InputputName = *PropertyIn;
-				const FName OutputputName = *PropertyOut;
-
-				if (TSharedPtr<UE::Dataflow::FGraph> DataflowGraph = DataflowAsset.GetDataflow())
+				if (TypeIn == TypeOut)
 				{
-					if (TSharedPtr<FDataflowNode> DataflowNodeFrom = DataflowGraph->FindBaseNode(GuidOut))
+					const UDataflowEdNode* EdNodeIn = OriginalNodeNameToEdNode[NodeIn];
+					const UDataflowEdNode* EdNodeOut = OriginalNodeNameToEdNode[NodeOut];
+
+					const FGuid GuidIn = EdNodeIn ? EdNodeIn->DataflowNodeGuid : FGuid();
+					const FGuid GuidOut = EdNodeOut ? EdNodeOut->DataflowNodeGuid : FGuid();
+
+					const FName InputputName = *PropertyIn;
+					const FName OutputputName = *PropertyOut;
+
+					if (TSharedPtr<UE::Dataflow::FGraph> DataflowGraph = DataflowAsset.GetDataflow())
 					{
-						if (TSharedPtr<FDataflowNode> DataflowNodeTo = DataflowGraph->FindBaseNode(GuidIn))
+						if (TSharedPtr<FDataflowNode> DataflowNodeFrom = DataflowGraph->FindBaseNode(GuidOut))
 						{
-							FDataflowInput* InputConnection = DataflowNodeTo->FindInput(InputputName);
-							FDataflowOutput* OutputConnection = DataflowNodeFrom->FindOutput(OutputputName);
-
-							// make sure we set the right type before attempting any connection
-							DataflowNodeFrom->TrySetConnectionType(OutputConnection, FName(TypeOut));
-							DataflowNodeTo->TrySetConnectionType(InputConnection, FName(TypeIn));
-
-							// first connect the edgraph as this may affect the dataflow inputs ( for AnyType )
-							UEdGraphPin* OutputPin = FindPin(EdNodeOut, EEdGraphPinDirection::EGPD_Output, OutputputName);
-							UEdGraphPin* InputPin = FindPin(EdNodeIn, EEdGraphPinDirection::EGPD_Input, InputputName);
-							if (OutputPin && InputPin)
+							if (TSharedPtr<FDataflowNode> DataflowNodeTo = DataflowGraph->FindBaseNode(GuidIn))
 							{
-								EdGraph->GetSchema()->TryCreateConnection(OutputPin, InputPin);
-							}
+								FDataflowInput* InputConnection = DataflowNodeTo->FindInput(InputputName);
+								FDataflowOutput* OutputConnection = DataflowNodeFrom->FindOutput(OutputputName);
 
-							// now connect the dataflow
-							DataflowGraph->Connect(OutputConnection, InputConnection);
+								// make sure we set the right type before attempting any connection
+								DataflowNodeFrom->TrySetConnectionType(OutputConnection, FName(TypeOut));
+								DataflowNodeTo->TrySetConnectionType(InputConnection, FName(TypeIn));
+
+								// first connect the edgraph as this may affect the dataflow inputs ( for AnyType )
+								UEdGraphPin* OutputPin = FindPin(EdNodeOut, EEdGraphPinDirection::EGPD_Output, OutputputName);
+								UEdGraphPin* InputPin = FindPin(EdNodeIn, EEdGraphPinDirection::EGPD_Input, InputputName);
+								if (OutputPin && InputPin)
+								{
+									EdGraph->GetSchema()->TryCreateConnection(OutputPin, InputPin);
+								}
+
+								// now connect the dataflow
+								DataflowGraph->Connect(OutputConnection, InputConnection);
+							}
 						}
 					}
+				}
+				else
+				{
+					UE_LOG(LogChaosDataflow, Error, TEXT("Failed to reconnect output [%s] to input [%s] - incompatible types"), *Connection.Out, *Connection.In);
 				}
 			}
 			return EChangeResult::Changed;
