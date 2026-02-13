@@ -582,10 +582,64 @@ void SendExitMessage(DWORD exitCode, u64 startTime)
 	writer.Flush(g_isChild);
 }
 
+void* FindIATEntryByName(HMODULE moduleBase, const char* importDllName, const char* importFuncName)
+{
+	u8* base = reinterpret_cast<u8*>(moduleBase);
+	auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base);
+	if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+		return nullptr;
+	auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+	if (nt->Signature != IMAGE_NT_SIGNATURE)
+		return nullptr;
+	const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+	if (!dir.VirtualAddress || !dir.Size)
+		return nullptr;
+	for (auto* imp = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + dir.VirtualAddress); imp->Name; ++imp)
+	{
+		const char* dllName = reinterpret_cast<const char*>(base + imp->Name);
+		if (_stricmp(dllName, importDllName) != 0)
+			continue;
+		auto* origThunk = reinterpret_cast<IMAGE_THUNK_DATA64*>(base + imp->OriginalFirstThunk);
+		auto* firstThunk = reinterpret_cast<IMAGE_THUNK_DATA64*>(base + imp->FirstThunk);
+		if (!imp->OriginalFirstThunk) // Some binaries may have OriginalFirstThunk == 0; then use FirstThunk for names too.
+			origThunk = firstThunk;
+		for (; origThunk->u1.AddressOfData; ++origThunk, ++firstThunk)
+		{
+			if (origThunk->u1.Ordinal & IMAGE_ORDINAL_FLAG64)
+				continue; // ordinal import
+			auto* importByName = reinterpret_cast<IMAGE_IMPORT_BY_NAME*>(base + origThunk->u1.AddressOfData);
+			const char* funcName = reinterpret_cast<const char*>(importByName->Name);
+			if (strcmp(funcName, importFuncName) == 0)
+				return &firstThunk->u1.Function; // Return address of the IAT slot (the pointer you must overwrite)
+		}
+	}
+	return nullptr;
+}
+
+bool PatchIAT(HMODULE exeBase, const char* importDllName, const char* importFuncName, void* newFunc, void** oldFuncOut = nullptr)
+{
+	void* slot = FindIATEntryByName(exeBase, importDllName, importFuncName);
+	if (!slot)
+		return false;
+	DWORD oldProt = 0;
+	if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &oldProt))
+		return false;
+	void* old = *reinterpret_cast<void**>(slot);
+	*reinterpret_cast<void**>(slot) = newFunc;
+	VirtualProtect(slot, sizeof(void*), oldProt, &oldProt);
+	FlushInstructionCache(GetCurrentProcess(), slot, sizeof(void*));
+	if (oldFuncOut)
+		*oldFuncOut = old;
+	return true;
+}
+
 void DetourAttachFunction(void** trueFunc, void* detouredFunc, const char* funcName)
 {
 	if (!*trueFunc)
+	{
+		//Rpc_WriteLogf(L"GetProcAddress Failed to find %hs", funcName);
 		return;
+	}
 	auto error = DetourAttach(trueFunc, detouredFunc);
 	if (error == NO_ERROR)
 		return;
@@ -642,6 +696,11 @@ int DetourAttachFunctions(bool runningRemote)
 	if (HMODULE moduleHandle = GetModuleHandleW(L"kernel32.dll"))
 	{
 		DETOURED_FUNCTIONS_KERNEL32
+
+		// Old wine versions do not have this implemented. Call to another function that shows a message
+		if (IsRunningWine())
+			if (!GetProcAddress(moduleHandle, "InitializeSynchronizationBarrier"))
+				PatchIAT(GetModuleHandleW(nullptr), "KERNEL32.dll", "InitializeSynchronizationBarrier", (void*)&Detoured_InitializeSynchronizationBarrier);
 	}
 
 	if (HMODULE moduleHandle = GetModuleHandleW(L"ntdll.dll"))

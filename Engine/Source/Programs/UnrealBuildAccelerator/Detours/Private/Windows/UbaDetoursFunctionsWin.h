@@ -321,6 +321,12 @@
 	DETOURED_FUNCTION(GetMappedFileNameW) \
 	DETOURED_FUNCTION(IsProcessorFeaturePresent) \
 	DETOURED_FUNCTION(UnmapViewOfFile2) \
+	DETOURED_FUNCTION(GetComputerNameA) \
+	DETOURED_FUNCTION(GetModuleHandleW) \
+	DETOURED_FUNCTION(GetStartupInfoW) \
+	DETOURED_FUNCTION(GetSystemInfo) \
+	DETOURED_FUNCTION(GetSystemTimeAsFileTime) \
+	DETOURED_FUNCTION(GetLargePageMinimum) \
 	//DETOURED_FUNCTION(VirtualFree) \
 	//DETOURED_FUNCTION(BaseThreadInitThunk) \
 	//DETOURED_FUNCTION(VirtualAllocEx) \

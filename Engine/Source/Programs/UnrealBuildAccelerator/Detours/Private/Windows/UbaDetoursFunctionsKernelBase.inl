@@ -629,6 +629,17 @@ DWORD Detoured_GetSecurityInfo(HANDLE handle, SE_OBJECT_TYPE ObjectType, SECURIT
 	return True_GetSecurityInfo(handle, ObjectType, SecurityInfo, ppsidOwner, ppsidGroup, ppDacl, ppSacl, ppSecurityDescriptor);
 }
 
+BOOL Detoured_InitializeSynchronizationBarrier(LPSYNCHRONIZATION_BARRIER lpBarrier, LONG lTotalThreads, LONG lSpinCount)
+{
+	Rpc_WriteLogf(TC("You need a newer version of wine to be able to call InitializeSynchronizationBarrier (%s)"), g_virtualApplication.data);
+	return false;
+}
+
+BOOL Detoured_DeleteSynchronizationBarrier(LPSYNCHRONIZATION_BARRIER lpBarrier)
+{
+	return false;
+}
+
 StringBuffer<32 * 1024> g_stdFile;
 ReaderWriterLock& g_stdFileLock = *new ReaderWriterLock();
 
@@ -4202,6 +4213,51 @@ BOOL Detoured_UnmapViewOfFile2(HANDLE Process, PVOID BaseAddress, ULONG UnmapFla
 	DETOURED_CALL(UnmapViewOfFile2);
 	auto res = True_UnmapViewOfFile2(Process, BaseAddress, UnmapFlags);
 	DEBUG_LOG_TRUE(L"UnmapViewOfFile2", L"0x%llx -> %ls", uintptr_t(BaseAddress), ToString(res));
+	return res;
+}
+
+BOOL Detoured_GetComputerNameA(LPSTR lpBuffer, LPDWORD nSize)
+{
+	DETOURED_CALL(GetComputerNameA);
+	auto res = True_GetComputerNameA(lpBuffer, nSize);
+	DEBUG_LOG_TRUE(L"GetComputerNameA", L"-> %s", ToString(res));
+	return res;
+}
+
+HMODULE Detoured_GetModuleHandleW(LPCWSTR lpModuleName)
+{
+	DETOURED_CALL(GetModuleHandleW);
+	auto res = True_GetModuleHandleW(lpModuleName);
+	DEBUG_LOG_TRUE(L"GetModuleHandleW", L"%s -> %llx", lpModuleName, u64(res));
+	return res;
+}
+
+VOID Detoured_GetStartupInfoW(LPSTARTUPINFOW lpStartupInfo)
+{
+	DETOURED_CALL(GetStartupInfoW);
+	DEBUG_LOG_TRUE(L"GetStartupInfoW", L"");
+	True_GetStartupInfoW(lpStartupInfo);
+}
+
+VOID Detoured_GetSystemInfo(LPSYSTEM_INFO lpSystemInfo)
+{
+	DETOURED_CALL(GetSystemInfo);
+	DEBUG_LOG_TRUE(L"GetSystemInfo", L"");
+	True_GetSystemInfo(lpSystemInfo);
+}
+
+VOID Detoured_GetSystemTimeAsFileTime(LPFILETIME lpSystemTimeAsFileTime)
+{
+	DETOURED_CALL(GetSystemTimeAsFileTime);
+	DEBUG_LOG_TRUE(L"GetSystemTimeAsFileTime", L"");
+	True_GetSystemTimeAsFileTime(lpSystemTimeAsFileTime);
+}
+
+SIZE_T Detoured_GetLargePageMinimum()
+{
+	DETOURED_CALL(GetLargePageMinimum);
+	auto res = True_GetLargePageMinimum();
+	DEBUG_LOG_TRUE(L"GetLargePageMinimum", L"-> %llu", u64(res));
 	return res;
 }
 
