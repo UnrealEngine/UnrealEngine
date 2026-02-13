@@ -267,7 +267,7 @@ FBoneMatrix ComputeBoneMatrixWithUnlimitedInfluences(FComputeBoneMatrixInputs In
 			half BoneWeight;
 			if (BoneWeightSize > 1)
 			{
-				BoneWeight = half(InVertexWeights[BoneWeightOffset + 1] << 8 | InVertexWeights[BoneWeightOffset]) / 65535.0;
+				BoneWeight = half( (InVertexWeights[BoneWeightOffset + 1] << 8 | InVertexWeights[BoneWeightOffset]) / 65535.0 );
 			}
 			else
 			{
@@ -281,7 +281,7 @@ FBoneMatrix ComputeBoneMatrixWithUnlimitedInfluences(FComputeBoneMatrixInputs In
 			half BoneWeight;
 			if (BoneWeightSize > 1)
 			{
-				BoneWeight = half(InVertexWeights[BoneWeightOffset + 1] << 8 | InVertexWeights[BoneWeightOffset]) / 65535.0;
+				BoneWeight = half( (InVertexWeights[BoneWeightOffset + 1] << 8 | InVertexWeights[BoneWeightOffset]) / 65535.0 );
 			}
 			else
 			{
