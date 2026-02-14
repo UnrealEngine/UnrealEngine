@@ -1467,7 +1467,7 @@ namespace UnrealBuildTool
 		public string GetBuildToolsVersion()
 		{
 			string HomePath = Environment.ExpandEnvironmentVariables("%ANDROID_HOME%");
-			if (string.IsNullOrEmpty(HomePath))
+			if (String.IsNullOrEmpty(HomePath))
 			{
 				throw new BuildException("Failed to find %ANDROID_HOME%. Ensure environment is configured properly");
 			}

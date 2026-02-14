@@ -123,7 +123,7 @@ namespace UnrealBuildTool.Tests
 		/// <param name="expectedResult">The expected value of the expression</param>
 		static void RunTest(string expression, long? expectedResult)
 		{
-			using TokenReader reader = new TokenReader(expression);
+			using TokenReader reader = new(expression);
 
 			List<Token> tokens = [];
 			while (reader.MoveNext())

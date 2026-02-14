@@ -23,7 +23,7 @@ namespace UnrealBuildTool.Tests
 				try
 				{
 					TemporaryFile = Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString() + "_" + fileName);
-					using (StreamWriter writer = new StreamWriter(TemporaryFile))
+					using (StreamWriter writer = new(TemporaryFile))
 					{
 						writer.Write(contents);
 					}
@@ -54,14 +54,14 @@ namespace UnrealBuildTool.Tests
 
 			string testContents = String.Format("[{0}]\r\n{1}={2}", TestSection, TestValueKey, TestValue);
 
-			using (TestConfigFile temporaryConfigFile = new TestConfigFile(TEST_FILE_NAME, testContents))
+			using (TestConfigFile temporaryConfigFile = new(TEST_FILE_NAME, testContents))
 			{
 				string? testFilePath = temporaryConfigFile.TemporaryFile;
 
 				Assert.IsFalse(String.IsNullOrEmpty(testFilePath), "Unable to generate a test file.");
 
 				ConfigFile configFile;
-				FileReference configFileLocation = new FileReference(testFilePath);
+				FileReference configFileLocation = new(testFilePath);
 
 				Assert.IsTrue(FileReference.Exists(configFileLocation), "Unable to acquire a test file.");
 				

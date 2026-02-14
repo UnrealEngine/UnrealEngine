@@ -395,7 +395,7 @@ namespace UnrealBuildTool
 						return TypeA.CompareTo(TypeB);
 					}
 
-					return string.Compare(TargetA.Name, TargetB.Name, StringComparison.Ordinal);
+					return String.Compare(TargetA.Name, TargetB.Name, StringComparison.Ordinal);
 				});
 
 				foreach (XcodeProjectXcconfig.XcodeProjectFile XcodeProject in BuildableProjects)

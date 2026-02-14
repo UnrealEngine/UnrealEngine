@@ -13,14 +13,14 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void Run()
 		{
-			PreprocessorState baseState = new PreprocessorState();
+			PreprocessorState baseState = new();
 			baseState.DefineMacro(ParseMacro("FOO", null, "123"));
 			baseState.DefineMacro(ParseMacro("BAR", ["Arg1", "Arg2"], "Arg1 + Arg2"));
 			Assert.AreEqual("m BAR(Arg1, Arg2)=Arg1 + Arg2\nm FOO=123\n", FormatState(baseState));
 
 			// Modify the state and revert it
 			{
-				PreprocessorState state = new PreprocessorState(baseState);
+				PreprocessorState state = new(baseState);
 				Assert.AreEqual(FormatState(baseState), FormatState(state));
 
 				PreprocessorTransform transform1 = state.BeginCapture();
@@ -30,7 +30,7 @@ namespace UnrealBuildTool.Tests
 				Assert.AreEqual("b Active\nm BAR(Arg1, Arg2)=Arg1 + Arg2\nm FOO2=FOO()\n", FormatState(state));
 				Assert.AreEqual("+b Active\n+m FOO undef\n+m FOO2=FOO()\n", FormatTransform(transform1));
 
-				PreprocessorState state2 = new PreprocessorState(baseState);
+				PreprocessorState state2 = new(baseState);
 				state2.TryToApply(transform1);
 				Assert.AreEqual(FormatState(state), FormatState(state2));
 
@@ -48,7 +48,7 @@ namespace UnrealBuildTool.Tests
 
 			// Check the tracking of branches
 			{
-				PreprocessorState state = new PreprocessorState(baseState);
+				PreprocessorState state = new(baseState);
 				PreprocessorTransform transform1 = state.BeginCapture();
 				state.IsCurrentBranchActive();
 				Assert.AreEqual("=b Active\n", FormatTransform(transform1));
@@ -71,7 +71,7 @@ namespace UnrealBuildTool.Tests
 
 		static string FormatState(PreprocessorState state)
 		{
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			foreach (PreprocessorBranch branch in state.CurrentBranches)
 			{
 				result.AppendFormat("b {0}\n", branch);
@@ -85,7 +85,7 @@ namespace UnrealBuildTool.Tests
 
 		static string FormatTransform(PreprocessorTransform transform)
 		{
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			if (transform.RequireTopmostActive.HasValue)
 			{
 				result.AppendFormat("=b {0}\n", transform.RequireTopmostActive.Value ? "Active" : "0");
@@ -127,7 +127,7 @@ namespace UnrealBuildTool.Tests
 		{
 			List<Token> tokens = [];
 
-			using TokenReader reader = new TokenReader(value);
+			using TokenReader reader = new(value);
 			while (reader.MoveNext())
 			{
 				tokens.Add(reader.Current);

@@ -16,7 +16,7 @@ namespace UnrealBuildTool.Tests.TestUtilities
 			{
 				TemporaryFile = Path.Combine(outputFolder, outputFileName);
 
-				using (StreamWriter writer = new StreamWriter(TemporaryFile))
+				using (StreamWriter writer = new(TemporaryFile))
 				{
 					writer.Write(content);
 				}
@@ -36,6 +36,6 @@ namespace UnrealBuildTool.Tests.TestUtilities
 		}
 
 		public static implicit operator FileReference(SafeTestFile file)
-			=> new FileReference(file.TemporaryFile);
+			=> new(file.TemporaryFile);
 	}
 }

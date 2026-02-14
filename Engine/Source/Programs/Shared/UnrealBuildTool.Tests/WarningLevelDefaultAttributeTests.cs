@@ -117,8 +117,8 @@ namespace UnrealBuildTool.Tests
 				new VersionWarningLevelDefaultAttribute(WarningLevel.Warning, BuildSettingsVersion.V1, BuildSettingsVersion.V2),
 				new VersionWarningLevelDefaultAttribute(WarningLevel.Error, BuildSettingsVersion.V3, BuildSettingsVersion.V4)
 			];
-			TestBuildSettingsProvider testBuildSettingsProvider = new TestBuildSettingsProvider();
-			BuildSystemContext newBuildSystemContext = new BuildSystemContext(testBuildSettingsProvider);
+			TestBuildSettingsProvider testBuildSettingsProvider = new();
+			BuildSystemContext newBuildSystemContext = new(testBuildSettingsProvider);
 
 			Assert.AreEqual(WarningLevel.Warning, VersionWarningLevelDefaultAttribute.ResolveVersionWarningLevelDefault(attributes, newBuildSystemContext));
 			testBuildSettingsProvider._testBuildSettings = BuildSettingsVersion.V2;

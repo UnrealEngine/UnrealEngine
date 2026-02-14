@@ -18,7 +18,7 @@ namespace UnrealBuildTool.Tests.TestUtilities
 
 		internal static SafeTestDirectory CreateTestDirectory(string absoluteDirectoryPath)
 		{
-			SafeTestDirectory returnDirectory = new SafeTestDirectory(absoluteDirectoryPath);
+			SafeTestDirectory returnDirectory = new(absoluteDirectoryPath);
 			if (!Directory.Exists(absoluteDirectoryPath))
 			{
 				Directory.CreateDirectory(absoluteDirectoryPath);

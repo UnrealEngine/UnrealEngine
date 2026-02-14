@@ -135,7 +135,7 @@ namespace UnrealBuildTool.Tests
 		{
 			List<Token> tokens = [];
 
-			using TokenReader reader = new TokenReader(inputText);
+			using TokenReader reader = new(inputText);
 			while (reader.MoveNext())
 			{
 				tokens.Add(reader.Current);
@@ -147,7 +147,7 @@ namespace UnrealBuildTool.Tests
 
 		static string FormatToken(Token token)
 		{
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			result.AppendFormat(token.Type.ToString());
 			if (token.Type == TokenType.Identifier || token.Type == TokenType.Number || token.Type == TokenType.Character || token.Type == TokenType.String)
 			{
@@ -158,7 +158,7 @@ namespace UnrealBuildTool.Tests
 
 		public static void RunLineNumberTest(string inputText, int expectedLineNumber)
 		{
-			using TokenReader reader = new TokenReader(inputText);
+			using TokenReader reader = new(inputText);
 			while (reader.MoveNext())
 			{
 				if (reader.Current.Type == TokenType.Plus)

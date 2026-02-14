@@ -57,7 +57,7 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestDefaultBuildSettings()
 		{
-			CppCompileWarnings defaultBuildSettings = new CppCompileWarnings();
+			CppCompileWarnings defaultBuildSettings = new();
 
 			Assert.AreEqual(WarningLevel.Warning, defaultBuildSettings.ShadowVariableWarningLevel);
 			Assert.AreEqual(WarningLevel.Off, defaultBuildSettings.UndefinedIdentifierWarningLevel);
@@ -68,13 +68,13 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestClonedMutableReturn()
 		{
-			CppCompileWarnings defaultBuildSettings = new CppCompileWarnings();
+			CppCompileWarnings defaultBuildSettings = new();
 			defaultBuildSettings.ShadowVariableWarningLevel = WarningLevel.Error;
 			defaultBuildSettings.UndefinedIdentifierWarningLevel = WarningLevel.Warning;
 			defaultBuildSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 			defaultBuildSettings.SwitchUnhandledEnumeratorWarningLevel = WarningLevel.Warning;
 
-			ReadOnlyCppCompileWarnings wrapper = new ReadOnlyCppCompileWarnings(defaultBuildSettings);
+			ReadOnlyCppCompileWarnings wrapper = new(defaultBuildSettings);
 
 			CppCompileWarnings cloned = wrapper.CloneAsWriteable();
 
@@ -102,10 +102,10 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestContextBuildSettingsOverride()
 		{
-			TestBuildSettingsProvider buildContextProvider = new TestBuildSettingsProvider();
+			TestBuildSettingsProvider buildContextProvider = new();
 			buildContextProvider._testBuildSettings = BuildSettingsVersion.V1;
 
-			CppCompileWarnings newWarnings = new CppCompileWarnings(buildContextProvider, null);
+			CppCompileWarnings newWarnings = new(buildContextProvider, null);
 
 			// Shadow Variable build setting defaults
 			{
@@ -126,10 +126,10 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestParentSettings()
 		{
-			TestBuildSettingsProvider buildContextProvider = new TestBuildSettingsProvider();
+			TestBuildSettingsProvider buildContextProvider = new();
 			buildContextProvider._testBuildSettings = BuildSettingsVersion.V1;
-			CppCompileWarnings parentWarnings = new CppCompileWarnings(buildContextProvider, null);
-			CppCompileWarnings newWarnings = new CppCompileWarnings(buildContextProvider, null, new ReadOnlyCppCompileWarnings(parentWarnings));
+			CppCompileWarnings parentWarnings = new(buildContextProvider, null);
+			CppCompileWarnings newWarnings = new(buildContextProvider, null, new ReadOnlyCppCompileWarnings(parentWarnings));
 
 			// Assert invariants
 			{
@@ -153,10 +153,10 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestReparentOperations()
 		{
-			TestBuildSettingsProvider buildContextProvider = new TestBuildSettingsProvider();
+			TestBuildSettingsProvider buildContextProvider = new();
 			buildContextProvider._testBuildSettings = BuildSettingsVersion.V1;
-			CppCompileWarnings parentWarnings = new CppCompileWarnings(buildContextProvider, null);
-			CppCompileWarnings newWarnings = new CppCompileWarnings(buildContextProvider, null, new ReadOnlyCppCompileWarnings(parentWarnings));
+			CppCompileWarnings parentWarnings = new(buildContextProvider, null);
+			CppCompileWarnings newWarnings = new(buildContextProvider, null, new ReadOnlyCppCompileWarnings(parentWarnings));
 
 			// Assert invariant parent values
 			{
@@ -170,7 +170,7 @@ namespace UnrealBuildTool.Tests
 			}
 
 			// Assert reparenting
-			CppCompileWarnings parentWarnings2 = new CppCompileWarnings(buildContextProvider, null);
+			CppCompileWarnings parentWarnings2 = new(buildContextProvider, null);
 			{
 				newWarnings.AddParent(parentWarnings2);
 				parentWarnings2.ShadowVariableWarningLevel = WarningLevel.Warning;
@@ -208,10 +208,10 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestChildOverrides()
 		{
-			TestBuildSettingsProvider buildContextProvider = new TestBuildSettingsProvider();
+			TestBuildSettingsProvider buildContextProvider = new();
 			buildContextProvider._testBuildSettings = BuildSettingsVersion.V1;
-			CppCompileWarnings parentWarnings = new CppCompileWarnings(buildContextProvider, null);
-			CppCompileWarnings newWarnings = new CppCompileWarnings(buildContextProvider, null, new ReadOnlyCppCompileWarnings(parentWarnings));
+			CppCompileWarnings parentWarnings = new(buildContextProvider, null);
+			CppCompileWarnings newWarnings = new(buildContextProvider, null, new ReadOnlyCppCompileWarnings(parentWarnings));
 
 			parentWarnings.ShadowVariableWarningLevel = WarningLevel.Error;
 			parentWarnings.UndefinedIdentifierWarningLevel = WarningLevel.Error;
@@ -244,22 +244,22 @@ namespace UnrealBuildTool.Tests
 			// Generate ephemeral TargetRules & uproject files
 			using (SafeTestDirectory testRootDirectory = TestDirs.Create())
 			using (SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(testRootDirectory.TemporaryDirectory, "Source")))
-			using (SafeTestFile testEditorTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
-			using (SafeTestFile testTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
-			using (SafeTestFile testUprojectTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
+			using (SafeTestFile testEditorTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testUprojectTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
 			{
-				CppCompileEnvironment newCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+				CppCompileEnvironment newCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
 
-				FileReference testUproject = new FileReference(testUprojectTestFile.TemporaryFile);
+				FileReference testUproject = new(testUprojectTestFile.TemporaryFile);
 				IEnumerable<string> args = null!;
 
 				RulesAssembly generatedTestGameRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStub", false, false, false, null, false, new TestLogger());
 				TargetRules testTargetRulesNonWin64 = generatedTestGameRulesAssembly.CreateTargetRules("TestStub", UnrealTargetPlatform.Android, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
-				CppCompileWarnings specializedWarnings = new CppCompileWarnings(testTargetRulesNonWin64, null);
+				CppCompileWarnings specializedWarnings = new(testTargetRulesNonWin64, null);
 
 				// Verify the ordering
 				{
-					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+					VersionNumber newVersionNumber = new(18, 9, 9);
 					specializedWarnings.DeprecatedCopyWarningLevel = WarningLevel.Off;
 					specializedWarnings.DeprecatedCopyWithUserProvidedCopyWarningLevel = WarningLevel.Error;
 					args = specializedWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
@@ -280,19 +280,19 @@ namespace UnrealBuildTool.Tests
 			// Generate ephemeral TargetRules & uproject files
 			using (SafeTestDirectory testRootDirectory = TestDirs.Create())
 			using (SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(testRootDirectory.TemporaryDirectory, "Source")))
-			using (SafeTestFile testEditorTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
-			using (SafeTestFile testTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
-			using (SafeTestFile testUprojectTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
+			using (SafeTestFile testEditorTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testUprojectTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
 			{
-				CppCompileEnvironment newCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+				CppCompileEnvironment newCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
 
-				FileReference testUproject = new FileReference(testUprojectTestFile.TemporaryFile);
+				FileReference testUproject = new(testUprojectTestFile.TemporaryFile);
 
 				// Generate rules assembly & subsequent targets
 				RulesAssembly generatedTestRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStubEditor", false, false, false, null, false, new TestLogger());
 				TargetRules testTargetRules = generatedTestRulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
 				testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
-				CppCompileWarnings baseWarnings = new CppCompileWarnings(testTargetRules, null);
+				CppCompileWarnings baseWarnings = new(testTargetRules, null);
 
 				IEnumerable<string> args = null!;
 
@@ -310,7 +310,7 @@ namespace UnrealBuildTool.Tests
 					Assert.IsTrue(args.Count() == 1);
 					Assert.IsTrue(args.Contains("/w44668"));
 
-					CppCompileEnvironment preprocessOnlyCompileEnvironment = new CppCompileEnvironment(newCompileEnvironment);
+					CppCompileEnvironment preprocessOnlyCompileEnvironment = new(newCompileEnvironment);
 					preprocessOnlyCompileEnvironment.bPreprocessOnly = true;
 					args = baseWarnings.GenerateWarningCommandLineArgs(preprocessOnlyCompileEnvironment, typeof(VCToolChain));
 
@@ -321,9 +321,9 @@ namespace UnrealBuildTool.Tests
 
 				{
 					// DeterministicWarningLevel
-					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+					VersionNumber newVersionNumber = new(18, 9, 9);
 
-					CppCompileEnvironment deterministicCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+					CppCompileEnvironment deterministicCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
 					deterministicCompileEnvironment.bDeterministic = false;
 
 					args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(VCToolChain), newVersionNumber);
@@ -364,19 +364,19 @@ namespace UnrealBuildTool.Tests
 			// Generate ephemeral TargetRules & uproject files
 			using (SafeTestDirectory testRootDirectory = TestDirs.Create())
 			using (SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(testRootDirectory.TemporaryDirectory, "Source")))
-			using (SafeTestFile testEditorTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
-			using (SafeTestFile testTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
-			using (SafeTestFile testUprojectTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
+			using (SafeTestFile testEditorTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testUprojectTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
 			{
-				CppCompileEnvironment newCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+				CppCompileEnvironment newCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
 
-				FileReference testUproject = new FileReference(testUprojectTestFile.TemporaryFile);
+				FileReference testUproject = new(testUprojectTestFile.TemporaryFile);
 
 				// Generate rules assembly & subsequent targets
 				RulesAssembly generatedTestRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStubEditor", false, false, false, null, false, new TestLogger());
 				TargetRules testTargetRules = generatedTestRulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
 				testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
-				CppCompileWarnings baseWarnings = new CppCompileWarnings(testTargetRules, null);
+				CppCompileWarnings baseWarnings = new(testTargetRules, null);
 
 				IEnumerable<string> args = null!;
 				{
@@ -384,9 +384,9 @@ namespace UnrealBuildTool.Tests
 					{
 						testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 						baseWarnings.DeterministicWarningLevel = WarningLevel.Off;
-						VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+						VersionNumber newVersionNumber = new(18, 9, 9);
 
-						CppCompileEnvironment deterministicCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+						CppCompileEnvironment deterministicCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
 						deterministicCompileEnvironment.bDeterministic = false;
 
 						args = baseWarnings.GenerateWarningCommandLineArgs(deterministicCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
@@ -422,9 +422,9 @@ namespace UnrealBuildTool.Tests
 					{
 						testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 						baseWarnings.ProfileInstructWarningLevel = WarningLevel.Off;
-						VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+						VersionNumber newVersionNumber = new(18, 9, 9);
 
-						CppCompileEnvironment pgoOptimizedCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+						CppCompileEnvironment pgoOptimizedCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
 						pgoOptimizedCompileEnvironment.bPGOOptimize = false;
 
 						args = baseWarnings.GenerateWarningCommandLineArgs(pgoOptimizedCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
@@ -446,8 +446,8 @@ namespace UnrealBuildTool.Tests
 						testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 						baseWarnings.CastFunctionTypeMismatchWarningLevel = WarningLevel.Off;
 
-						VersionNumber newVersionNumber = new VersionNumber(19, 0, 0);
-						CppCompileEnvironment androidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Android, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+						VersionNumber newVersionNumber = new(19, 0, 0);
+						CppCompileEnvironment androidCompileEnvironment = new(UnrealTargetPlatform.Android, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
 						args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
 
 						Assert.IsFalse(args.Any());
@@ -470,11 +470,11 @@ namespace UnrealBuildTool.Tests
 					{
 						testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 						baseWarnings.InvalidUnevaluatedStringWarningLevel = WarningLevel.Off;
-						CppCompileEnvironment androidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Android, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+						CppCompileEnvironment androidCompileEnvironment = new(UnrealTargetPlatform.Android, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
 
 						// Exclusion cases
 						{
-							VersionNumber newVersionNumber = new VersionNumber(17, 0, 2);
+							VersionNumber newVersionNumber = new(17, 0, 2);
 							args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
 
 							Assert.IsTrue(args.Count() == 1 && args.Contains("-Wno-shadow"));
@@ -493,7 +493,7 @@ namespace UnrealBuildTool.Tests
 
 						// Inclusion cases
 						{
-							VersionNumber newVersionNumber = new VersionNumber(17, 1);
+							VersionNumber newVersionNumber = new(17, 1);
 							androidCompileEnvironment.CppStandard = CppStandardVersion.Cpp20;
 
 							args = baseWarnings.GenerateWarningCommandLineArgs(androidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
@@ -514,10 +514,10 @@ namespace UnrealBuildTool.Tests
 					{
 						testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 						baseWarnings.UnusedValueWarningLevel = WarningLevel.Off;
-						VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+						VersionNumber newVersionNumber = new(18, 9, 9);
 
-						CppCompileEnvironment invalidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
-						CppCompileEnvironment validCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Shipping, new UnrealArchitectures(UnrealArch.X64), null!);
+						CppCompileEnvironment invalidCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+						CppCompileEnvironment validCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Shipping, new UnrealArchitectures(UnrealArch.X64), null!);
 
 						args = baseWarnings.GenerateWarningCommandLineArgs(invalidCompileEnvironment, typeof(ClangToolChain), newVersionNumber, StaticAnalyzer.None);
 						Assert.IsFalse(args.Any());
@@ -541,27 +541,27 @@ namespace UnrealBuildTool.Tests
 			// Generate ephemeral TargetRules & uproject files
 			using (SafeTestDirectory testRootDirectory = TestDirs.Create())
 			using (SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(testRootDirectory.TemporaryDirectory, "Source")))
-			using (SafeTestFile testEditorTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
-			using (SafeTestFile testTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
-			using (SafeTestFile testUprojectTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
+			using (SafeTestFile testEditorTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testUprojectTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
 			{
-				FileReference testUproject = new FileReference(testUprojectTestFile.TemporaryFile);
+				FileReference testUproject = new(testUprojectTestFile.TemporaryFile);
 				RulesAssembly generatedTestRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStubEditor", false, false, false, null, false, new TestLogger());
 				TargetRules testTargetRules = generatedTestRulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
 				testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
-				CppCompileWarnings baseWarnings = new CppCompileWarnings(testTargetRules, null);
+				CppCompileWarnings baseWarnings = new(testTargetRules, null);
 
-				CppCompileEnvironment newCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+				CppCompileEnvironment newCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
 				IEnumerable<string> args = null!;
 
 				// ConfigurationFilterAttribute
 				{
 					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 					baseWarnings.UnusedValueWarningLevel = WarningLevel.Off;
-					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+					VersionNumber newVersionNumber = new(18, 9, 9);
 
-					CppCompileEnvironment invalidCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
-					CppCompileEnvironment validCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Shipping, new UnrealArchitectures(UnrealArch.X64), null!);
+					CppCompileEnvironment invalidCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+					CppCompileEnvironment validCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Shipping, new UnrealArchitectures(UnrealArch.X64), null!);
 
 					args = baseWarnings.GenerateWarningCommandLineArgs(invalidCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
 					Assert.IsFalse(args.Any());
@@ -584,26 +584,26 @@ namespace UnrealBuildTool.Tests
 			// Generate ephemeral TargetRules & uproject files
 			using (SafeTestDirectory testRootDirectory = TestDirs.Create())
 			using (SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(testRootDirectory.TemporaryDirectory, "Source")))
-			using (SafeTestFile testEditorTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
-			using (SafeTestFile testTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
-			using (SafeTestFile testUprojectTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
+			using (SafeTestFile testEditorTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testUprojectTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
 			{
-				FileReference testUproject = new FileReference(testUprojectTestFile.TemporaryFile);
+				FileReference testUproject = new(testUprojectTestFile.TemporaryFile);
 				RulesAssembly generatedTestRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStubEditor", false, false, false, null, false, new TestLogger());
 				TargetRules testTargetRules = generatedTestRulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
 				testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
-				CppCompileWarnings baseWarnings = new CppCompileWarnings(testTargetRules, null);
+				CppCompileWarnings baseWarnings = new(testTargetRules, null);
 
-				CppCompileEnvironment newCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+				CppCompileEnvironment newCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
 				IEnumerable<string> args = null!;
 
 				// CppStandardConstrainedFilterAttribute
 				{
 					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 					baseWarnings.AmbiguousReversedOperatorWarningLevel = WarningLevel.Off;
-					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+					VersionNumber newVersionNumber = new(18, 9, 9);
 
-					CppCompileEnvironment cppStandardCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
+					CppCompileEnvironment cppStandardCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Debug, new UnrealArchitectures(UnrealArch.X64), null!);
 #pragma warning disable CS0618 // Type or member is obsolete
 					cppStandardCompileEnvironment.CppStandard = CppStandardVersion.Cpp17;
 #pragma warning restore CS0618 // Type or member is obsolete
@@ -635,24 +635,24 @@ namespace UnrealBuildTool.Tests
 			// Generate ephemeral TargetRules & uproject files
 			using (SafeTestDirectory testRootDirectory = TestDirs.Create())
 			using (SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(testRootDirectory.TemporaryDirectory, "Source")))
-			using (SafeTestFile testEditorTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
-			using (SafeTestFile testTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
-			using (SafeTestFile testUprojectTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
+			using (SafeTestFile testEditorTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testUprojectTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
 			{
-				FileReference testUproject = new FileReference(testUprojectTestFile.TemporaryFile);
+				FileReference testUproject = new(testUprojectTestFile.TemporaryFile);
 				RulesAssembly generatedTestRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStubEditor", false, false, false, null, false, new TestLogger());
 				TargetRules testTargetRules = generatedTestRulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
 				testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
-				CppCompileWarnings baseWarnings = new CppCompileWarnings(testTargetRules, null);
+				CppCompileWarnings baseWarnings = new(testTargetRules, null);
 
-				CppCompileEnvironment newCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+				CppCompileEnvironment newCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
 				IEnumerable<string> args = null!;
 
 				// Specialized VC toolchain check;  UnsafeTypeCast
 				{
 					RulesAssembly generatedTestGameRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStub", false, false, false, null, false, new TestLogger());
 					TargetRules testTargetRulesNonWin64 = generatedTestGameRulesAssembly.CreateTargetRules("TestStub", UnrealTargetPlatform.Android, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
-					CppCompileWarnings specializedWarnings = new CppCompileWarnings(testTargetRulesNonWin64, null);
+					CppCompileWarnings specializedWarnings = new(testTargetRulesNonWin64, null);
 
 					specializedWarnings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 					args = specializedWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(VCToolChain));
@@ -688,7 +688,7 @@ namespace UnrealBuildTool.Tests
 					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 					baseWarnings.ShadowVariableWarningLevel = WarningLevel.Error;
 
-					VersionNumber newVersionNumber = new VersionNumber(16, 9, 5);
+					VersionNumber newVersionNumber = new(16, 9, 5);
 
 					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
 					Assert.IsTrue(args.Count() == 1);
@@ -722,7 +722,7 @@ namespace UnrealBuildTool.Tests
 					testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.Clang;
 					baseWarnings.Shorten64To32WarningLevel = WarningLevel.Off;
 
-					VersionNumber newVersionNumber = new VersionNumber(18, 9, 9);
+					VersionNumber newVersionNumber = new(18, 9, 9);
 					args = baseWarnings.GenerateWarningCommandLineArgs(newCompileEnvironment, typeof(ClangToolChain), newVersionNumber);
 					Assert.IsFalse(args.Any());
 
@@ -745,17 +745,17 @@ namespace UnrealBuildTool.Tests
 			// Generate ephemeral TargetRules & uproject files
 			using (SafeTestDirectory testRootDirectory = TestDirs.Create())
 			using (SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(testRootDirectory.TemporaryDirectory, "Source")))
-			using (SafeTestFile testEditorTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
-			using (SafeTestFile testTargetTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
-			using (SafeTestFile testUprojectTestFile = new SafeTestFile(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
+			using (SafeTestFile testEditorTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStub.Target.ubttest")), "TestStub.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testUprojectTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "UprojectStubs", "TestStub.uproject.ubttest")), "TestStub.uproject", testRootDirectory.TemporaryDirectory))
 			{
-				FileReference testUproject = new FileReference(testUprojectTestFile.TemporaryFile);
+				FileReference testUproject = new(testUprojectTestFile.TemporaryFile);
 				RulesAssembly generatedTestRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStubEditor", false, false, false, null, false, new TestLogger());
 				TargetRules testTargetRules = generatedTestRulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
 				testTargetRules.WindowsPlatform.Compiler = WindowsCompiler.VisualStudio2022;
-				CppCompileWarnings baseWarnings = new CppCompileWarnings(testTargetRules, null);
+				CppCompileWarnings baseWarnings = new(testTargetRules, null);
 
-				CppCompileEnvironment newCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
+				CppCompileEnvironment newCompileEnvironment = new(UnrealTargetPlatform.Win64, CppConfiguration.Development, new UnrealArchitectures(UnrealArch.X64), null!);
 				IEnumerable<string> args = null!;
 
 				// VC toolchain check;

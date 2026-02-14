@@ -38,7 +38,7 @@ namespace UnrealBuildTool.Tests
 			ConcurrentBag<SourceFile> sourceFiles = [];
 			using (GlobalTracer.Instance.BuildSpan("Scanning source files").StartActive())
 			{
-				using (ThreadPoolWorkQueue queue = new ThreadPoolWorkQueue())
+				using (ThreadPoolWorkQueue queue = new())
 				{
 					foreach (DirectoryReference baseDirectory in baseDirectories)
 					{
@@ -52,7 +52,7 @@ namespace UnrealBuildTool.Tests
 
 			using (GlobalTracer.Instance.BuildSpan("Writing source file data").StartActive())
 			{
-				using (BinaryArchiveWriter writer = new BinaryArchiveWriter(tempDataFile))
+				using (BinaryArchiveWriter writer = new(tempDataFile))
 				{
 					writer.WriteList(sourceFiles.ToList(), x => x.Write(writer));
 				}
@@ -61,7 +61,7 @@ namespace UnrealBuildTool.Tests
 			List<SourceFile>? readSourceFiles = [];
 			using (GlobalTracer.Instance.BuildSpan("Reading source file data").StartActive())
 			{
-				using (BinaryArchiveReader reader = new BinaryArchiveReader(tempDataFile))
+				using (BinaryArchiveReader reader = new(tempDataFile))
 				{
 					readSourceFiles = reader.ReadList(() => new SourceFile(reader));
 				}

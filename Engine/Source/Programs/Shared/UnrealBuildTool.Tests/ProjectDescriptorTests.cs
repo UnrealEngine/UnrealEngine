@@ -17,7 +17,7 @@ namespace UnrealBuildTool.Tests
 			string uprojectPath = Path.Combine(TestDirs.Stubs.FullName, "UprojectStubs", "BadModuleAllowList.uproject.ubttest");
 
 			using SafeTestDirectory testRootDirectory = TestDirs.Create();
-			using SafeTestFile uprojectFile = new SafeTestFile(File.ReadAllText(uprojectPath), "TestStub.uproject", testRootDirectory.TemporaryDirectory);
+			using SafeTestFile uprojectFile = new(File.ReadAllText(uprojectPath), "TestStub.uproject", testRootDirectory.TemporaryDirectory);
 
 			CheckExceptionContainsError(uprojectFile, "Editro", "TargetAllowList");
 		}
@@ -28,7 +28,7 @@ namespace UnrealBuildTool.Tests
 			string uprojectPath = Path.Combine(TestDirs.Stubs.FullName, "UprojectStubs", "BadPluginAllowList.uproject.ubttest");
 
 			using SafeTestDirectory testRootDirectory = TestDirs.Create();
-			using SafeTestFile uprojectFile = new SafeTestFile(File.ReadAllText(uprojectPath), "TestStub.uproject", testRootDirectory.TemporaryDirectory);
+			using SafeTestFile uprojectFile = new(File.ReadAllText(uprojectPath), "TestStub.uproject", testRootDirectory.TemporaryDirectory);
 
 			CheckExceptionContainsError(uprojectFile, "Shpipping", "TargetConfigurationAllowList");
 		}

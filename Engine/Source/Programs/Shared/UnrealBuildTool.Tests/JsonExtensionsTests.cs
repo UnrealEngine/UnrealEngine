@@ -21,7 +21,7 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestGetEnumArrayFieldWithDeprecatedFallbackReturnsNullWhenBothAbsent()
 		{
-			JsonObject json = new JsonObject();
+			JsonObject json = new();
 			TestEnum[]? values = json.GetEnumArrayFieldWithDeprecatedFallback<TestEnum>("New", "Old");
 			Assert.IsNull(values);
 		}
@@ -29,7 +29,7 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestGetEnumArrayFieldWithDeprecatedFallbackThrowsWhenBothPresent()
 		{
-			JsonObject json = new JsonObject();
+			JsonObject json = new();
 			json.AddOrSetFieldValue("New", [TestEnum.A, TestEnum.B]);
 			json.AddOrSetFieldValue("Old", [TestEnum.A, TestEnum.B]);
 			BuildLogEventException ex = Assert.ThrowsExactly<BuildLogEventException>(
@@ -41,7 +41,7 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestGetEnumArrayFieldWithDeprecatedFallbackPicksUpNewValues()
 		{
-			JsonObject json = new JsonObject();
+			JsonObject json = new();
 			json.AddOrSetFieldValue("New", [TestEnum.A, TestEnum.B]);
 			TestEnum[]? values = json.GetEnumArrayFieldWithDeprecatedFallback<TestEnum>("New", "Old");
 			CollectionAssert.AreEquivalent(values, new[] { TestEnum.A, TestEnum.B });
@@ -50,7 +50,7 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestGetEnumArrayFieldWithDeprecatedFallbackPicksUpFallbackValues()
 		{
-			JsonObject json = new JsonObject();
+			JsonObject json = new();
 			json.AddOrSetFieldValue("Old", [TestEnum.A, TestEnum.B]);
 			TestEnum[]? values = json.GetEnumArrayFieldWithDeprecatedFallback<TestEnum>("New", "Old");
 			CollectionAssert.AreEquivalent(values, new[] { TestEnum.A, TestEnum.B });
@@ -59,7 +59,7 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestGetEnumArrayFieldWithDeprecatedFallbackFailsOnInvalidNewValue()
 		{
-			JsonObject json = new JsonObject();
+			JsonObject json = new();
 			json.AddOrSetFieldValue("New", ["A", "B", "C", "BadItem1", "BadItem2"]);
 			BuildLogEventException ex = Assert.ThrowsExactly<BuildLogEventException>(
 				() => json.GetEnumArrayFieldWithDeprecatedFallback<TestEnum>("New", "Old"));
@@ -71,7 +71,7 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestGetEnumArrayFieldWithDeprecatedFallbackFailsOnInvalidFallbackValue()
 		{
-			JsonObject json = new JsonObject();
+			JsonObject json = new();
 			json.AddOrSetFieldValue("Old", ["A", "B", "C", "BadItem1", "BadItem2"]);
 			BuildLogEventException ex = Assert.ThrowsExactly<BuildLogEventException>(
 				() => json.GetEnumArrayFieldWithDeprecatedFallback<TestEnum>("New", "Old"));
@@ -83,7 +83,7 @@ namespace UnrealBuildTool.Tests
 		[TestMethod]
 		public void TestGetEnumArrayFieldWithDeprecatedFallbackFailsOnInvalidDataType()
 		{
-			JsonObject json = new JsonObject();
+			JsonObject json = new();
 			json.AddOrSetFieldValue("New", "A");
 			BuildLogEventException ex = Assert.ThrowsExactly<BuildLogEventException>(
 				() => json.GetEnumArrayFieldWithDeprecatedFallback<TestEnum>("New", "Old"));

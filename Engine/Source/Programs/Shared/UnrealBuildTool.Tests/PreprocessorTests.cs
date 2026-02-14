@@ -225,9 +225,9 @@ namespace UnrealBuildTool.Tests
 		{
 			string[] lines = fragment.Split('\n');
 
-			SourceFile file = new SourceFile(FileItem.GetItemByPath(Path.Combine(Path.GetTempPath(), "temp.cpp")), TokenReader.GetNullTerminatedByteArray(fragment));
+			SourceFile file = new(FileItem.GetItemByPath(Path.Combine(Path.GetTempPath(), "temp.cpp")), TokenReader.GetNullTerminatedByteArray(fragment));
 
-			Preprocessor instance = new Preprocessor();
+			Preprocessor instance = new();
 
 			string? result;
 			try
@@ -241,7 +241,7 @@ namespace UnrealBuildTool.Tests
 					{
 						if (instance.IsCurrentBranchActive())
 						{
-							StringBuilder sourceText = new StringBuilder();
+							StringBuilder sourceText = new();
 
 							int lastLineIndex = (markupIdx + 1 < file.Markup.Length) ? file.Markup[markupIdx + 1].LineNumber - 1 : lines.Length;
 							for (int lineIndex = markup.LineNumber - 1; lineIndex < lastLineIndex; lineIndex++)
@@ -251,7 +251,7 @@ namespace UnrealBuildTool.Tests
 
 							List<Token> tokens = [];
 
-							using TokenReader reader = new TokenReader(sourceText.ToString());
+							using TokenReader reader = new(sourceText.ToString());
 							while (reader.MoveNext())
 							{
 								tokens.Add(reader.Current);

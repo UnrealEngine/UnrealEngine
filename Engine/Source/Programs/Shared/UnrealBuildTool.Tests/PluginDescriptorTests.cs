@@ -150,7 +150,7 @@ namespace UnrealBuildTool.Tests
 			Debug.Assert(!String.IsNullOrEmpty(extension));
 			Debug.Assert(extension == ".uplugin");
 			string inputFile = Path.Join(s_tempDirectory?.FullName, fileName);
-			FileReference inputFileReference = new FileReference(inputFile);
+			FileReference inputFileReference = new(inputFile);
 			File.WriteAllText(inputFile, fileContent);
 			return inputFileReference;
 		}
@@ -329,7 +329,7 @@ namespace UnrealBuildTool.Tests
 				return verbatimString;
 			}
 			string[] lines = verbatimString.Split([Environment.NewLine], StringSplitOptions.None);
-			StringBuilder jsonStringBuilder = new StringBuilder();
+			StringBuilder jsonStringBuilder = new();
 			int numberOfTabs = 0;
 			bool bFoundTabLevel = false;
 			foreach (string line in lines)

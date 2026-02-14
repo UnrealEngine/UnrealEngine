@@ -2016,7 +2016,7 @@ namespace UnrealBuildTool
 							else if (LinesToAdd.Count != 0 && (!IsCpp || LastSeenIncludeBeforeCode != -1))
 							{
 								string LineToAdd = LinesToAdd.First();
-								if (string.Compare(LineToAdd, OldLine, StringComparison.Ordinal) < 0)
+								if (String.Compare(LineToAdd, OldLine, StringComparison.Ordinal) < 0)
 								{
 									NewLines.Add(LineToAdd);
 									LinesToAdd.Remove(LineToAdd);

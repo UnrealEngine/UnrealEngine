@@ -46,13 +46,13 @@ namespace UnrealBuildTool.Tests.TestUtilities
 			UEBuildPlatform? _;
 			if (!UEBuildPlatform.TryGetBuildPlatform(UnrealTargetPlatform.Win64, out _))
 			{
-				MicrosoftPlatformSDK sdk = new MicrosoftPlatformSDK(logger);
+				MicrosoftPlatformSDK sdk = new(logger);
 				UEBuildPlatform.RegisterBuildPlatform(new WindowsPlatform(UnrealTargetPlatform.Win64, sdk, logger), logger);
 			}
 
 			if (!UEBuildPlatform.TryGetBuildPlatform(UnrealTargetPlatform.Android, out _))
 			{
-				AndroidPlatformSDK asdk = new AndroidPlatformSDK(logger);
+				AndroidPlatformSDK asdk = new(logger);
 				UEBuildPlatform.RegisterBuildPlatform(new AndroidPlatform(asdk, logger), logger);
 			}
 
