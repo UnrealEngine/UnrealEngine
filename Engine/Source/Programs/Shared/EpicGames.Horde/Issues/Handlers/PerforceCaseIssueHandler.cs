@@ -32,7 +32,7 @@ namespace EpicGames.Horde.Issues.Handlers
 		{
 			if (issueEvent.EventId != null && IsMatchingEventId(issueEvent.EventId.Value))
 			{
-				IssueEventGroup issue = new IssueEventGroup("PerforceCase", "Inconsistent case for {Files}", IssueChangeFilter.All);
+				IssueEventGroup issue = new("PerforceCase", "Inconsistent case for {Files}", IssueChangeFilter.All);
 				issue.Events.Add(issueEvent);
 				issue.Keys.AddDepotPaths(issueEvent);
 				_issues.Add(issue);

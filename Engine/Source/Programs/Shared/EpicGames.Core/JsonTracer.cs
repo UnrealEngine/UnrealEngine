@@ -70,7 +70,7 @@ namespace EpicGames.Core
 		private readonly List<JsonTracerSpan.Reference> _references;
 
 		public DateTimeOffset StartTimestamp { get; }
-		public Dictionary<string, object> Tags => new Dictionary<string, object>(_tags);
+		public Dictionary<string, object> Tags => new(_tags);
 
 		/// <summary>
 		/// The finish time of the span; only valid after a call to <see cref="Finish()"/>.
@@ -96,7 +96,7 @@ namespace EpicGames.Core
 		/// <seealso cref="MockSpan.References"/>
 		public string? ParentId { get; }
 
-		private readonly object _lock = new object();
+		private readonly object _lock = new();
 
 		public JsonTracerSpan(JsonTracer jsonTracer, string operationName, DateTimeOffset startTimestamp, Dictionary<string, object>? initialTags, List<Reference>? references)
 		{
@@ -404,7 +404,7 @@ namespace EpicGames.Core
 		public IScopeManager ScopeManager { get; }
 		public ISpan? ActiveSpan => ScopeManager.Active?.Span;
 
-		private readonly object _lock = new object();
+		private readonly object _lock = new();
 		private readonly List<JsonTracerSpan> _finishedSpans = [];
 		private readonly DirectoryReference? _telemetryDir;
 
@@ -419,7 +419,7 @@ namespace EpicGames.Core
 			string? telemetryDir = Environment.GetEnvironmentVariable("UE_TELEMETRY_DIR");
 			if (telemetryDir != null)
 			{
-				JsonTracer tracer = new JsonTracer(new DirectoryReference(telemetryDir));
+				JsonTracer tracer = new(new DirectoryReference(telemetryDir));
 				return GlobalTracer.RegisterIfAbsent(tracer) ? tracer : null;
 			}
 
@@ -456,7 +456,7 @@ namespace EpicGames.Core
 					file = FileReference.Combine(_telemetryDir, fileName);
 				}
 
-				using (JsonWriter writer = new JsonWriter(file))
+				using (JsonWriter writer = new(file))
 				{
 					GetFinishedSpansAsJson(writer);
 				}

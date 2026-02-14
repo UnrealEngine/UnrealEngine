@@ -61,7 +61,7 @@ namespace EpicGames.Horde.Storage.Bundles
 		/// <returns>The compressed data</returns>
 		public static byte[] Compress(BundleCompressionFormat format, ReadOnlyMemory<byte> input)
 		{
-			ArrayMemoryWriter writer = new ArrayMemoryWriter(0);
+			ArrayMemoryWriter writer = new(0);
 			Compress(format, input, writer);
 			return writer.WrittenMemory.ToArray();
 		}
@@ -94,9 +94,9 @@ namespace EpicGames.Horde.Storage.Bundles
 					}
 				case BundleCompressionFormat.Gzip:
 					{
-						using MemoryStream outputStream = new MemoryStream(input.Length);
+						using MemoryStream outputStream = new(input.Length);
 
-						using (GZipStream gzipStream = new GZipStream(outputStream, CompressionLevel.Fastest, true))
+						using (GZipStream gzipStream = new(outputStream, CompressionLevel.Fastest, true))
 						{
 							gzipStream.Write(input.Span);
 						}
@@ -131,7 +131,7 @@ namespace EpicGames.Horde.Storage.Bundles
 					{
 						int maxSize = ZstdCompressor.GetCompressBound(input.Length);
 
-						using ZstdCompressor compressor = new ZstdCompressor();
+						using ZstdCompressor compressor = new();
 
 						Span<byte> buffer = writer.GetSpan(maxSize);
 						if (!compressor.TryWrap(input.Span, buffer, out int encodedLength))
@@ -171,8 +171,8 @@ namespace EpicGames.Horde.Storage.Bundles
 					}
 				case BundleCompressionFormat.Gzip:
 					{
-						using ReadOnlyMemoryStream inputStream = new ReadOnlyMemoryStream(input);
-						using GZipStream inflatedStream = new GZipStream(inputStream, CompressionMode.Decompress, true);
+						using ReadOnlyMemoryStream inputStream = new(input);
+						using GZipStream inflatedStream = new(inputStream, CompressionMode.Decompress, true);
 
 						int length = 0;
 						for (; ; )
@@ -210,7 +210,7 @@ namespace EpicGames.Horde.Storage.Bundles
 					}
 				case BundleCompressionFormat.Zstd:
 					{
-						using ZstdDecompressor decompressor = new ZstdDecompressor();
+						using ZstdDecompressor decompressor = new();
 						if (!decompressor.TryUnwrap(input.Span, output.Span, out int bytesWritten) || bytesWritten != output.Length)
 						{
 							throw new InvalidOperationException("Unable to decompress data using Zstd");

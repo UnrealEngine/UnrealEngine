@@ -1323,7 +1323,7 @@ namespace EpicGames.Core
 	/// </summary>
 	public static class EPropertyFlagsExtensions
 	{
-		private static readonly Lazy<List<string>> BitNames = new Lazy<List<string>>(() =>
+		private static readonly Lazy<List<string>> BitNames = new(() =>
 		{
 			List<string> Out = [];
 			FieldInfo[] Fields = typeof(EPropertyFlags).GetFields();

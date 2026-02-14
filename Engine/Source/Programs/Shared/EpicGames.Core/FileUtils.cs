@@ -220,7 +220,7 @@ namespace EpicGames.Core
 
 				if (lockInfoList != null && lockInfoList.Count > 0)
 				{
-					StringBuilder message = new StringBuilder("Processes with open handles to file:");
+					StringBuilder message = new("Processes with open handles to file:");
 					foreach (FileLockInfoWin32 lockInfo in lockInfoList)
 					{
 						message.Append($"\n  {lockInfo}");
@@ -556,7 +556,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public static int GetFileMode_Mac(string fileName)
 		{
-			stat64_t stat = new stat64_t();
+			stat64_t stat = new();
 			int result = stat64(fileName, stat);
 			return (result >= 0) ? stat.st_mode : -1;
 		}
@@ -578,7 +578,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public static int GetFileMode_Linux(string fileName)
 		{
-			stat64_linux_t stat = new stat64_linux_t();
+			stat64_linux_t stat = new();
 			int result = stat64_linux(1, fileName, stat);
 			return (result >= 0) ? (int)stat.st_mode : -1;
 		}
@@ -640,7 +640,7 @@ namespace EpicGames.Core
 		[return: MarshalAs(UnmanagedType.Bool)]
 		static extern bool SetFileAttributesW(string lpFileName, uint dwFileAttributes);
 
-		static readonly IntPtr INVALID_HANDLE_VALUE = new IntPtr(-1);
+		static readonly IntPtr INVALID_HANDLE_VALUE = new(-1);
 
 		const int ERROR_FILE_NOT_FOUND = 2;
 		const int ERROR_PATH_NOT_FOUND = 3;
@@ -650,7 +650,7 @@ namespace EpicGames.Core
 		[SupportedOSPlatform("windows")]
 		private static void ForceDeleteLongDirectoryContentsWin32(string dirName)
 		{
-			WIN32_FIND_DATA findData = new WIN32_FIND_DATA();
+			WIN32_FIND_DATA findData = new();
 
 			const string RawPathPrefix = "\\\\?\\";
 			if (!dirName.StartsWith(RawPathPrefix, StringComparison.Ordinal))
@@ -731,7 +731,7 @@ namespace EpicGames.Core
 			}
 
 			// Capture the exception for failing to delete the file
-			Win32Exception ex = new Win32Exception();
+			Win32Exception ex = new();
 
 			// Check the file exists and is not readonly
 			int attributes = GetFileAttributesW(fileName);
@@ -755,7 +755,7 @@ namespace EpicGames.Core
 			}
 
 			// Get a useful error message about why the delete failed
-			StringBuilder message = new StringBuilder($"Unable to delete {fileName} - {ex.Message}");
+			StringBuilder message = new($"Unable to delete {fileName} - {ex.Message}");
 			if (ex.NativeErrorCode == ERROR_ACCESS_DENIED)
 			{
 				string? lockInfo = GetFileLockInfo(fileName);
@@ -857,7 +857,7 @@ namespace EpicGames.Core
 			uint sessionHandle = 0;
 			try
 			{
-				StringBuilder sessionKey = new StringBuilder(CCH_RM_SESSION_KEY + 1);
+				StringBuilder sessionKey = new(CCH_RM_SESSION_KEY + 1);
 
 				int result = RmStartSession(out sessionHandle, 0, sessionKey);
 				if (result != 0)

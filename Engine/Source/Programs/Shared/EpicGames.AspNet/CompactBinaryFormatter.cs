@@ -66,7 +66,7 @@ namespace EpicGames.AspNet
 			byte[] data;
 			try
 			{
-				using MemoryStream stream = new MemoryStream();
+				using MemoryStream stream = new();
 				await context.HttpContext.Request.Body.CopyToAsync(stream);
 				data = stream.ToArray();
 			}

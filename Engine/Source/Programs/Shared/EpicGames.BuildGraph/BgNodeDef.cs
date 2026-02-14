@@ -304,7 +304,7 @@ namespace EpicGames.BuildGraph
 		/// <inheritdoc/>
 		public override BgNodeExpressionDef Deserialize(BgObjectDef<BgNodeExpressionDef> obj)
 		{
-			BgNodeExpressionDef node = new BgNodeExpressionDef(obj.Get(x => x.Agent, null!), obj.Get(x => x.Name, ""), obj.Get(x => x.Thunk!, null!), obj.Get(x => x.OutputCount, 0));
+			BgNodeExpressionDef node = new(obj.Get(x => x.Agent, null!), obj.Get(x => x.Name, ""), obj.Get(x => x.Thunk!, null!), obj.Get(x => x.OutputCount, 0));
 			obj.CopyTo(node);
 
 			node.Inputs.AddRange(node.InputExprs.SelectMany(x => x.Flatten()));

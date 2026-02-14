@@ -37,16 +37,16 @@ namespace EpicGames.LogMatchers
 		/// </summary>
 		const string MaterialPattern = @"Failed to compile Material (?<material>/[^\s]+)";
 
-		static readonly Regex s_pattern = new Regex(Prefix);
-		static readonly Regex s_patternWithFile = new Regex($"{Prefix}{FilePattern}(?:\\({LinePattern}\\))?:");
-		static readonly Regex s_materialPattern = new Regex(MaterialPattern);
+		static readonly Regex s_pattern = new(Prefix);
+		static readonly Regex s_patternWithFile = new($"{Prefix}{FilePattern}(?:\\({LinePattern}\\))?:");
+		static readonly Regex s_materialPattern = new(MaterialPattern);
 
 		// Matches continuation lines that are part of the same shader error:
 		// - Lines starting with whitespace (indented content, error details)
 		// - "Validation failed" messages
 		// - Windows file paths like "D:\build\..." (shader source file references)
 		// - "Internal Error!" messages from shader compiler
-		static readonly Regex s_content = new Regex(@"^(?:\s+|Validation failed|[A-Za-z]:[/\\]|Internal Error!)");
+		static readonly Regex s_content = new(@"^(?:\s+|Validation failed|[A-Za-z]:[/\\]|Internal Error!)");
 
 		/// <inheritdoc/>
 		public LogEventMatch? Match(ILogCursor input)
@@ -56,7 +56,7 @@ namespace EpicGames.LogMatchers
 			{
 				LogLevel level = GetLogLevelFromSeverity(match);
 
-				LogEventBuilder builder = new LogEventBuilder(input);
+				LogEventBuilder builder = new(input);
 				builder.Annotate(match.Groups["severity"], LogEventMarkup.Severity);
 
 				Match? fileMatch;

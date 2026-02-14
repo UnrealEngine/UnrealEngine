@@ -51,7 +51,7 @@ namespace EpicGames.Analytics.PerformanceTrends
 				return null;
 			}
 
-			Hashtable sanitized = new Hashtable(source.Count);
+			Hashtable sanitized = new(source.Count);
 
 			foreach (DictionaryEntry entry in source)
 			{

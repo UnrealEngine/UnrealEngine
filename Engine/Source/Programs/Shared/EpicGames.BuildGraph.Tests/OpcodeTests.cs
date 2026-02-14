@@ -16,14 +16,14 @@ namespace EpicGames.BuildGraph.Tests
 		static object Evaluate(BgExpr expr)
 		{
 			(byte[] data, BgThunkDef[] methods) = BgCompiler.Compile(expr);
-			BgInterpreter interpreter = new BgInterpreter(data, methods, new Dictionary<string, string>());
+			BgInterpreter interpreter = new(data, methods, new Dictionary<string, string>());
 			return interpreter.Evaluate();
 		}
 
 		static BgOptionDef EvaluateOption(BgExpr expr)
 		{
 			(byte[] data, BgThunkDef[] methods) = BgCompiler.Compile(expr);
-			BgInterpreter interpreter = new BgInterpreter(data, methods, new Dictionary<string, string>());
+			BgInterpreter interpreter = new(data, methods, new Dictionary<string, string>());
 			interpreter.Evaluate();
 			return interpreter.OptionDefs[0];
 		}
@@ -580,20 +580,20 @@ namespace EpicGames.BuildGraph.Tests
 		[TestMethod]
 		public void Call()
 		{
-			BgFunc<BgBool> func = new BgFunc<BgBool>(() => true);
+			BgFunc<BgBool> func = new(() => true);
 			object result1 = Evaluate(func.Call());
 			Assert.AreEqual(true, result1);
 
-			BgFunc<BgInt, BgInt> func2 = new BgFunc<BgInt, BgInt>(x => (x * 3) + 2);
+			BgFunc<BgInt, BgInt> func2 = new(x => (x * 3) + 2);
 			object result2 = Evaluate(func2.Call(7));
 			Assert.AreEqual(23, result2);
 
-			BgFunc<BgInt, BgInt> func3a = new BgFunc<BgInt, BgInt>(x => x * 3);
-			BgFunc<BgInt, BgInt> func3b = new BgFunc<BgInt, BgInt>(x => func3a.Call(x) + 2);
+			BgFunc<BgInt, BgInt> func3a = new(x => x * 3);
+			BgFunc<BgInt, BgInt> func3b = new(x => func3a.Call(x) + 2);
 			object result3 = Evaluate(func3b.Call(7));
 			Assert.AreEqual(23, result3);
 
-			BgFunc<BgInt, BgInt, BgInt> func4 = new BgFunc<BgInt, BgInt, BgInt>((x, y) => (x + y));
+			BgFunc<BgInt, BgInt, BgInt> func4 = new((x, y) => (x + y));
 			object result4 = Evaluate(func4.Call(7, 9));
 			Assert.AreEqual(16, result4);
 		}

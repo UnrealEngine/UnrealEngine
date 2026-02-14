@@ -36,10 +36,10 @@ namespace EpicGames.Core
 		/// <returns>Async task</returns>
 		public static Task ForEachAsync<T>(IEnumerable<T> collection, Action<T> action)
 		{
-			ExecutionDataflowBlockOptions options = new ExecutionDataflowBlockOptions();
+			ExecutionDataflowBlockOptions options = new();
 			options.MaxDegreeOfParallelism = DataflowBlockOptions.Unbounded;
 
-			ActionBlock<T> actions = new ActionBlock<T>(action, options);
+			ActionBlock<T> actions = new(action, options);
 			foreach (T item in collection)
 			{
 				actions.Post(item);
@@ -60,10 +60,10 @@ namespace EpicGames.Core
 		/// <returns>Async task</returns>
 		public static Task ForEachAsync<T>(IEnumerable<T> collection, Func<T, Task> action, int maxDegreeOfParallelism)
 		{
-			ExecutionDataflowBlockOptions options = new ExecutionDataflowBlockOptions();
+			ExecutionDataflowBlockOptions options = new();
 			options.MaxDegreeOfParallelism = maxDegreeOfParallelism;
 
-			ActionBlock<T> actions = new ActionBlock<T>(action, options);
+			ActionBlock<T> actions = new(action, options);
 			foreach (T item in collection)
 			{
 				actions.Post(item);

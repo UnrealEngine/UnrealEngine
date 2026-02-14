@@ -82,7 +82,7 @@ namespace EpicGames.BuildGraph
 		/// <inheritdoc/>
 		public override BgBoolOptionDef Deserialize(BgObjectDef<BgBoolOptionDef> obj)
 		{
-			BgBoolOptionDef option = new BgBoolOptionDef(obj.Get(x => x.Name, null!));
+			BgBoolOptionDef option = new(obj.Get(x => x.Name, null!));
 			obj.CopyTo(option);
 			return option;
 		}
@@ -130,7 +130,7 @@ namespace EpicGames.BuildGraph
 		/// <inheritdoc/>
 		public override BgIntOptionDef Deserialize(BgObjectDef<BgIntOptionDef> obj)
 		{
-			BgIntOptionDef option = new BgIntOptionDef(obj.Get(x => x.Name, null!));
+			BgIntOptionDef option = new(obj.Get(x => x.Name, null!));
 			obj.CopyTo(option);
 			return option;
 		}
@@ -209,7 +209,7 @@ namespace EpicGames.BuildGraph
 		/// <inheritdoc/>
 		public override BgStringOptionDef Deserialize(BgObjectDef<BgStringOptionDef> obj)
 		{
-			BgStringOptionDef option = new BgStringOptionDef(obj.Get(x => x.Name, null!));
+			BgStringOptionDef option = new(obj.Get(x => x.Name, null!));
 			obj.CopyTo(option);
 			return option;
 		}
@@ -278,7 +278,7 @@ namespace EpicGames.BuildGraph
 		/// <inheritdoc/>
 		public override BgListOptionDef Deserialize(BgObjectDef<BgListOptionDef> obj)
 		{
-			BgListOptionDef option = new BgListOptionDef(obj.Get(x => x.Name, null!));
+			BgListOptionDef option = new(obj.Get(x => x.Name, null!));
 			obj.CopyTo(option);
 			return option;
 		}

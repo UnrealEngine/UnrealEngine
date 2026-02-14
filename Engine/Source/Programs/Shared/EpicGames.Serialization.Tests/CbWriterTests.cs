@@ -15,7 +15,7 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void EmptyObject()
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginObject();
 			writer.EndObject();
 
@@ -28,7 +28,7 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void EmptyArray()
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginArray();
 			writer.EndArray();
 
@@ -42,7 +42,7 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void Object()
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginObject();
 			writer.WriteInteger("a", 1);
 			writer.WriteInteger("b", 2);
@@ -73,7 +73,7 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void Array()
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginArray();
 			writer.WriteIntegerValue(1);
 			writer.WriteIntegerValue(2);
@@ -96,7 +96,7 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void UniformArray()
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginUniformArray(CbFieldType.IntegerPositive);
 			writer.WriteIntegerValue(1);
 			writer.WriteIntegerValue(2);
@@ -117,7 +117,7 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void NestedArray()
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginObject();
 			writer.BeginArray("a");
 			writer.WriteIntegerValue(1);
@@ -144,7 +144,7 @@ namespace EpicGames.Serialization.Tests
 		{
 			byte[] test = [1, 2, 3, 4];
 
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginObject();
 			writer.WriteBinaryReference("a", test);
 			writer.EndObject();
@@ -168,7 +168,7 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void UniformArrayOfArrays()
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginUniformArray(CbFieldType.Array);
 			writer.BeginArray();
 			writer.WriteNullValue();
@@ -203,7 +203,7 @@ namespace EpicGames.Serialization.Tests
 			List<IoHash> objHashes = [.. Enumerable.Range(0, 5).Select(x => IoHash.Compute(Encoding.UTF8.GetBytes($"obj{x}")))];
 			List<IoHash> binHashes = [.. Enumerable.Range(0, 5).Select(x => IoHash.Compute(Encoding.UTF8.GetBytes($"bin{x}")))];
 
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginObject();
 			writer.BeginUniformArray("obj", CbFieldType.ObjectAttachment);
 			for (int idx = 0; idx < 5; idx++)
@@ -232,7 +232,7 @@ namespace EpicGames.Serialization.Tests
 			// Create an empty CbObject
 			CbObject obj;
 			{
-				CbWriter writer = new CbWriter();
+				CbWriter writer = new();
 				writer.BeginObject();
 				writer.EndObject();
 				obj = writer.ToObject();
@@ -240,7 +240,7 @@ namespace EpicGames.Serialization.Tests
 
 			// Embed it in another writer at the root
 			{
-				CbWriter writer = new CbWriter();
+				CbWriter writer = new();
 				writer.WriteObject(obj);
 
 				byte[] data = writer.ToByteArray();

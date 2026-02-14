@@ -20,28 +20,28 @@ namespace EpicGames.Core
 	public static class LogEventPropertyName
 	{
 #pragma warning disable CS1591 // Missing documentation
-		public static readonly Utf8String Time = new Utf8String("time");
-		public static readonly Utf8String Level = new Utf8String("level");
-		public static readonly Utf8String Id = new Utf8String("id");
-		public static readonly Utf8String Line = new Utf8String("line");
-		public static readonly Utf8String LineCount = new Utf8String("lineCount");
-		public static readonly Utf8String Message = new Utf8String("message");
-		public static readonly Utf8String Format = new Utf8String("format");
-		public static readonly Utf8String Properties = new Utf8String("properties");
+		public static readonly Utf8String Time = new("time");
+		public static readonly Utf8String Level = new("level");
+		public static readonly Utf8String Id = new("id");
+		public static readonly Utf8String Line = new("line");
+		public static readonly Utf8String LineCount = new("lineCount");
+		public static readonly Utf8String Message = new("message");
+		public static readonly Utf8String Format = new("format");
+		public static readonly Utf8String Properties = new("properties");
 
-		public static readonly Utf8String Type = new Utf8String("$type");
-		public static readonly Utf8String Text = new Utf8String("$text");
+		public static readonly Utf8String Type = new("$type");
+		public static readonly Utf8String Text = new("$text");
 
-		public static readonly Utf8String File = new Utf8String("file"); // For source file / asset types
-		public static readonly Utf8String Identifier = new Utf8String("identifier"); // For symbols
-		public static readonly Utf8String RelativePath = new Utf8String("relativePath");
-		public static readonly Utf8String DepotPath = new Utf8String("depotPath");
-		public static readonly Utf8String Target = new Utf8String("target"); // For hyperlinks
+		public static readonly Utf8String File = new("file"); // For source file / asset types
+		public static readonly Utf8String Identifier = new("identifier"); // For symbols
+		public static readonly Utf8String RelativePath = new("relativePath");
+		public static readonly Utf8String DepotPath = new("depotPath");
+		public static readonly Utf8String Target = new("target"); // For hyperlinks
 
-		public static readonly Utf8String Exception = new Utf8String("exception");
-		public static readonly Utf8String Trace = new Utf8String("trace");
-		public static readonly Utf8String InnerException = new Utf8String("innerException");
-		public static readonly Utf8String InnerExceptions = new Utf8String("innerExceptions");
+		public static readonly Utf8String Exception = new("exception");
+		public static readonly Utf8String Trace = new("trace");
+		public static readonly Utf8String InnerException = new("innerException");
+		public static readonly Utf8String InnerExceptions = new("innerExceptions");
 #pragma warning restore CS1591 // Missing documentation
 	}
 
@@ -121,7 +121,7 @@ namespace EpicGames.Core
 				=> _properties.GetEnumerator();
 		}
 
-		static readonly JsonSerializerOptions s_jsonSerializerOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+		static readonly JsonSerializerOptions s_jsonSerializerOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
 		/// <summary>
 		/// Constructor
@@ -254,7 +254,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public static LogEvent Read(ReadOnlySpan<byte> data)
 		{
-			Utf8JsonReader reader = new Utf8JsonReader(data);
+			Utf8JsonReader reader = new(data);
 			reader.Read();
 			return Read(ref reader);
 		}
@@ -268,9 +268,9 @@ namespace EpicGames.Core
 		public static LogEvent Read(ref Utf8JsonReader reader)
 #pragma warning restore CA1045 // Do not pass types by reference
 		{
-			DateTime time = new DateTime(0);
+			DateTime time = new(0);
 			LogLevel level = LogLevel.None;
-			EventId eventId = new EventId(0);
+			EventId eventId = new(0);
 			int line = 0;
 			int lineCount = 1;
 			string message = String.Empty;
@@ -588,8 +588,8 @@ namespace EpicGames.Core
 		/// </summary>
 		public byte[] ToJsonBytes()
 		{
-			ArrayBufferWriter<byte> buffer = new ArrayBufferWriter<byte>();
-			using (Utf8JsonWriter writer = new Utf8JsonWriter(buffer))
+			ArrayBufferWriter<byte> buffer = new();
+			using (Utf8JsonWriter writer = new(buffer))
 			{
 				Write(writer);
 			}
@@ -601,8 +601,8 @@ namespace EpicGames.Core
 		/// </summary>
 		public string ToJson()
 		{
-			ArrayBufferWriter<byte> buffer = new ArrayBufferWriter<byte>();
-			using (Utf8JsonWriter writer = new Utf8JsonWriter(buffer))
+			ArrayBufferWriter<byte> buffer = new();
+			using (Utf8JsonWriter writer = new(buffer))
 			{
 				Write(writer);
 			}

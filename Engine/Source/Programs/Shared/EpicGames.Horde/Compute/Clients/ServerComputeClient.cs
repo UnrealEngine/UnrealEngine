@@ -181,7 +181,7 @@ namespace EpicGames.Horde.Compute.Clients
 		}
 
 		readonly HttpClient _httpClient;
-		readonly CancellationTokenSource _cancellationSource = new CancellationTokenSource();
+		readonly CancellationTokenSource _cancellationSource = new();
 		readonly string _sessionId;
 		readonly ILogger _logger;
 

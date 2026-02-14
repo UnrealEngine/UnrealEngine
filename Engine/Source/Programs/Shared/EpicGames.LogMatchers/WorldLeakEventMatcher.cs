@@ -19,17 +19,17 @@ namespace EpicGames.LogMatchers
 		/// <summary>
 		/// Regex pattern that matches Report Start
 		/// </summary>
-		public static readonly Regex ReportStartPattern = new Regex(@"^====Fatal World Leaks====$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+		public static readonly Regex ReportStartPattern = new(@"^====Fatal World Leaks====$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Regex pattern that matches Report End
 		/// </summary>
-		public static readonly Regex ReportEndPattern = new Regex(@"^====End Fatal World Leaks====$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+		public static readonly Regex ReportEndPattern = new(@"^====End Fatal World Leaks====$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Regex pattern that matches callstacks reported during leak reports
 		/// </summary>
-		public static readonly Regex ReportCallstackPattern = new Regex(
+		public static readonly Regex ReportCallstackPattern = new(
 			@"^[\s]*\^\s" +
 			@"(?<Symbol>.+?)\s" +
 			@"\[(?<SourceFile>(\/|\w:).+?)" +
@@ -38,17 +38,17 @@ namespace EpicGames.LogMatchers
 		/// <summary>
 		/// Regex pattern that matches the underlining of the reference preventing the object from being GC'd
 		/// </summary>
-		public static readonly Regex ReportLingeringReferenceUnderlinePattern = new Regex(@"^\s*\^+\s*$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+		public static readonly Regex ReportLingeringReferenceUnderlinePattern = new(@"^\s*\^+\s*$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Regex pattern that matches leaking reference chain text
 		/// </summary>
-		public static readonly Regex ReportLingeringReference = new Regex(@"^\s*\->\s*(?<ObjectText>.+)$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+		public static readonly Regex ReportLingeringReference = new(@"^\s*\->\s*(?<ObjectText>.+)$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Regex pattern that matches reference chain text
 		/// </summary>
-		public static readonly Regex ReportBodyPattern = new Regex(@"^\s*(?<ObjectFlags>((\([\w\s]+\)\s))+)?\s*(?<ObjectText>(.+)\s/(.)+/(.)+)$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+		public static readonly Regex ReportBodyPattern = new(@"^\s*(?<ObjectFlags>((\([\w\s]+\)\s))+)?\s*(?<ObjectText>(.+)\s/(.)+/(.)+)$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 		/// <inheritdoc/> 
 		public LogEventMatch? Match(ILogCursor cursor)
@@ -61,7 +61,7 @@ namespace EpicGames.LogMatchers
 				EventId eventId = KnownLogEvents.WorldLeak;
 				LogLevel reportLevel = LogLevel.Error;
 
-				LogEventBuilder builder = new LogEventBuilder(cursor);
+				LogEventBuilder builder = new(cursor);
 
 				builder.MoveNext();
 

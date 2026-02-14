@@ -7,7 +7,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 {
 	public class LoggingLogMessage : ITraceEvent
 	{
-		public static readonly EventType EventType = new EventType(0, "Logging", "LogMessage", EventType.FlagMaybeHasAux | EventType.FlagNoSync,
+		public static readonly EventType EventType = new(0, "Logging", "LogMessage", EventType.FlagMaybeHasAux | EventType.FlagNoSync,
 			[
 				new EventTypeField(0, 8, EventTypeField.TypeInt64, "LogPoint"),
 				new EventTypeField(8, 8, EventTypeField.TypeInt64, "Cycle"),

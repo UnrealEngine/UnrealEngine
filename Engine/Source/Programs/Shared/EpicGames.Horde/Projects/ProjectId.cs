@@ -37,7 +37,7 @@ namespace EpicGames.Horde.Projects
 	public class ProjectIdConverter : StringIdConverter<ProjectId>
 	{
 		/// <inheritdoc/>
-		public override ProjectId FromStringId(StringId id) => new ProjectId(id);
+		public override ProjectId FromStringId(StringId id) => new(id);
 
 		/// <inheritdoc/>
 		public override StringId ToStringId(ProjectId value) => value.Id;

@@ -11,7 +11,7 @@ namespace EpicGames.LogMatchers
 	/// </summary>
 	class LogChannelEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_pattern = new Regex(
+		static readonly Regex s_pattern = new(
 			@"^(\s*)" +
 			@"(?:\[[\d\.\-: ]+\])*" +
 			@"(?<channel>[a-zA-Z_][a-zA-Z0-9_]*):\s*" +

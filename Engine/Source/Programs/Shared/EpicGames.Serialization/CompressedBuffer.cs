@@ -117,13 +117,13 @@ namespace EpicGames.Serialization
 		{
 			byte[] headerData = br.ReadBytes((int)CompressedBufferHeader.HeaderLength);
 
-			using MemoryStream ms = new MemoryStream(headerData);
-			using BinaryReader reader = new BinaryReader(ms);
+			using MemoryStream ms = new(headerData);
+			using BinaryReader reader = new(ms);
 
 			// the header is always stored big endian
 			bool needsByteSwap = BitConverter.IsLittleEndian;
 
-			CompressedBufferHeader header = new CompressedBufferHeader
+			CompressedBufferHeader header = new()
 			{
 				Magic = reader.ReadUInt32(),
 				Crc32 = reader.ReadUInt32(),
@@ -169,7 +169,7 @@ namespace EpicGames.Serialization
 
 				for (int i = 0; i < header.BlockCount; i++)
 				{
-					ReadOnlySpan<byte> memory = new ReadOnlySpan<byte>(blocksData, i * sizeof(uint), sizeof(uint));
+					ReadOnlySpan<byte> memory = new(blocksData, i * sizeof(uint), sizeof(uint));
 					uint compressedBlockSize = BinaryPrimitives.ReadUInt32BigEndian(memory);
 					blocks[i] = compressedBlockSize;
 				}
@@ -227,7 +227,7 @@ namespace EpicGames.Serialization
 		/// <exception cref="Exception"></exception>
 		public static async Task<CompressedBufferHeader> DecompressContentAsync(Stream sourceStream, ulong streamSize, Stream targetStream, CancellationToken cancellationToken = default)
 		{
-			using BinaryReader br = new BinaryReader(sourceStream);
+			using BinaryReader br = new(sourceStream);
 			(CompressedBufferHeader header, uint[] compressedBlockSizes) = ExtractHeader(br);
 
 			if (streamSize != header.TotalCompressedSize)
@@ -306,7 +306,7 @@ namespace EpicGames.Serialization
 			const long DefaultBlockSize = 256 * 1024;
 			long blockSize = DefaultBlockSize;
 			long blockCount = (rawContents.LongLength + blockSize - 1) / blockSize;
-			Span<byte> contentsSpan = new Span<byte>(rawContents);
+			Span<byte> contentsSpan = new(rawContents);
 			List<byte[]> blocks = [];
 
 			for (int i = 0; i < blockCount; i++)
@@ -392,9 +392,9 @@ namespace EpicGames.Serialization
 
 			Hash blake3Hash = hasher.Finalize();
 			byte[] hashData = blake3Hash.AsSpan().Slice(0, 20).ToArray();
-			IoHash hash = new IoHash(hashData);
+			IoHash hash = new(hashData);
 
-			CompressedBufferHeader header = new CompressedBufferHeader
+			CompressedBufferHeader header = new()
 			{
 				Magic = CompressedBufferHeader.ExpectedMagic,
 				Crc32 = 0,
@@ -410,7 +410,7 @@ namespace EpicGames.Serialization
 
 			byte[] headerAndBlocks = WriteHeaderToBuffer(header, [.. compressedBlocks.Select(b => (uint)b.Length)]);
 
-			using BinaryWriter writer = new BinaryWriter(s, Encoding.Default, leaveOpen: true);
+			using BinaryWriter writer = new(s, Encoding.Default, leaveOpen: true);
 
 			writer.Write(headerAndBlocks);
 
@@ -431,8 +431,8 @@ namespace EpicGames.Serialization
 
 			// write the compressed buffer, but with the wrong crc which we update and rewrite later
 			{
-				using MemoryStream ms = new MemoryStream(headerBuffer);
-				using BinaryWriter writer = new BinaryWriter(ms);
+				using MemoryStream ms = new(headerBuffer);
+				using BinaryWriter writer = new(ms);
 
 				WriteHeader(header, writer);
 
@@ -454,8 +454,8 @@ namespace EpicGames.Serialization
 
 			// write the header again now that we have the crc
 			{
-				using MemoryStream ms = new MemoryStream(headerBuffer);
-				using BinaryWriter writer = new BinaryWriter(ms);
+				using MemoryStream ms = new(headerBuffer);
+				using BinaryWriter writer = new(ms);
 				WriteHeader(header, writer);
 			}
 

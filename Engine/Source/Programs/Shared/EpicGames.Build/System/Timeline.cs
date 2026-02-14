@@ -121,7 +121,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// The stopwatch used for timing
 		/// </summary>
-		static Stopwatch Stopwatch = new Stopwatch();
+		static Stopwatch Stopwatch = new();
 
 		/// <summary>
 		/// The recorded events
@@ -169,7 +169,7 @@ namespace UnrealBuildBase
 		/// <returns>Event to track the length of the event</returns>
 		public static ITimelineEvent ScopeEvent(string Name)
 		{
-			Event Event = new Event(Name, Stopwatch.Elapsed, null);
+			Event Event = new(Name, Stopwatch.Elapsed, null);
 			lock (Events)
 			{
 				Events.Add(Event);
@@ -187,7 +187,7 @@ namespace UnrealBuildBase
 		/// <returns>Event to track the length of the event</returns>
 		public static ITimelineEvent ScopeEvent(string Name, ILogger Logger, LogLevel Verbosity = LogLevel.Information)
 		{
-			Event Event = new Event(Name, Stopwatch.Elapsed, null, Logger, Verbosity);
+			Event Event = new(Name, Stopwatch.Elapsed, null, Logger, Verbosity);
 			lock (Events)
 			{
 				Events.Add(Event);
@@ -309,7 +309,7 @@ namespace UnrealBuildBase
 		/// <param name="Logger">Logger for output</param>
 		static void Print(TimeSpan StartTime, TimeSpan? FinishTime, TimeSpan? MinKnownTime, string Label, List<Event> OuterEvents, LogLevel Verbosity, ILogger Logger)
 		{
-			StringBuilder Prefix = new StringBuilder();
+			StringBuilder Prefix = new();
 
 			for (int Idx = 0; Idx < OuterEvents.Count - 1; Idx++)
 			{

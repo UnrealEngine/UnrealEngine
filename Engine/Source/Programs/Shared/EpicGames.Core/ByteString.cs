@@ -39,7 +39,7 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="text">Text to parse</param>
 		/// <returns>New byte string instance</returns>
-		public static ByteString Parse(ReadOnlySpan<byte> text) => new ByteString(StringUtils.ParseHexString(text));
+		public static ByteString Parse(ReadOnlySpan<byte> text) => new(StringUtils.ParseHexString(text));
 
 		/// <summary>
 		/// Parses a byte string from a hexadecimal string
@@ -53,7 +53,7 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="text">Text to parse</param>
 		/// <returns>New byte string instance</returns>
-		public static ByteString Parse(string text) => new ByteString(StringUtils.ParseHexString(text));
+		public static ByteString Parse(string text) => new(StringUtils.ParseHexString(text));
 
 		/// <summary>
 		/// Attempts to parse a hexadecimal string as a byte string
@@ -117,7 +117,7 @@ namespace EpicGames.Core
 		/// <inheritdoc/>
 		public override int GetHashCode()
 		{
-			HashCode hashCode = new HashCode();
+			HashCode hashCode = new();
 			hashCode.AddBytes(Data.Span);
 			return hashCode.ToHashCode();
 		}

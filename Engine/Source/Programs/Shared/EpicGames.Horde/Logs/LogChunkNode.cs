@@ -117,14 +117,14 @@ namespace EpicGames.Horde.Logs
 		/// </summary>
 		/// <param name="idx">Index of the line to retrieve</param>
 		/// <returns>Line at the given index</returns>
-		public Utf8String GetLine(int idx) => new Utf8String(Data.Slice(LineOffsets[idx], LineOffsets[idx + 1] - LineOffsets[idx] - 1));
+		public Utf8String GetLine(int idx) => new(Data.Slice(LineOffsets[idx], LineOffsets[idx + 1] - LineOffsets[idx] - 1));
 
 		/// <summary>
 		/// Accessor for an individual line, including the trailing newline character
 		/// </summary>
 		/// <param name="idx">Index of the line to retrieve</param>
 		/// <returns>Line at the given index</returns>
-		public Utf8String GetLineWithNewline(int idx) => new Utf8String(Data.Slice(LineOffsets[idx], LineOffsets[idx + 1] - LineOffsets[idx]));
+		public Utf8String GetLineWithNewline(int idx) => new(Data.Slice(LineOffsets[idx], LineOffsets[idx + 1] - LineOffsets[idx]));
 
 		/// <summary>
 		/// Find the line index for a particular offset
@@ -342,7 +342,7 @@ namespace EpicGames.Horde.Logs
 		/// </summary>
 		/// <param name="index">Index of the line</param>
 		/// <returns>Text for the line</returns>
-		public Utf8String GetLine(int index) => new Utf8String(_data.AsMemory(_lineOffsets[index], _lineOffsets[index + 1] - _lineOffsets[index]));
+		public Utf8String GetLine(int index) => new(_data.AsMemory(_lineOffsets[index], _lineOffsets[index + 1] - _lineOffsets[index]));
 
 		/// <summary>
 		/// Create a new chunk data object with the given data appended. The internal buffers are reused, with the assumption that
@@ -440,7 +440,7 @@ namespace EpicGames.Horde.Logs
 				return outputOffset + 1;
 			}
 
-			Utf8JsonReader reader = new Utf8JsonReader(input);
+			Utf8JsonReader reader = new(input);
 			if (reader.Read() && reader.TokenType == JsonTokenType.StartObject)
 			{
 				while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
@@ -554,7 +554,7 @@ namespace EpicGames.Horde.Logs
 		/// Create a <see cref="LogChunkNode"/> object from the current state
 		/// </summary>
 		/// <returns></returns>
-		public LogChunkNode ToLogChunk() => new LogChunkNode(_data.AsMemory(0, _length).ToArray(), [.. _lineOffsets]);
+		public LogChunkNode ToLogChunk() => new(_data.AsMemory(0, _length).ToArray(), [.. _lineOffsets]);
 	}
 
 	/// <summary>
@@ -764,7 +764,7 @@ namespace EpicGames.Horde.Logs
 		/// <returns>The plain text instance</returns>
 		public static LogChunkNode ConvertJsonToPlainText(this LogChunkNode logText, ILogger logger)
 		{
-			LogChunkBuilder other = new LogChunkBuilder();
+			LogChunkBuilder other = new();
 			other.AppendJsonAsPlainText(logText, 0, logText.LineCount, logger);
 			return other.ToLogChunk();
 		}

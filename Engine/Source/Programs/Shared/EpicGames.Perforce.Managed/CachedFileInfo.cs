@@ -38,7 +38,7 @@ namespace EpicGames.Perforce.Managed
 		{
 			FileReference location = GetLocation();
 
-			FileInfo info = new FileInfo(location.FullName);
+			FileInfo info = new(location.FullName);
 			if (!info.Exists)
 			{
 				logger.LogWarning("warning: {File} was missing from cache.", location);
@@ -65,7 +65,7 @@ namespace EpicGames.Perforce.Managed
 
 		public FileReference GetLocation()
 		{
-			StringBuilder fullName = new StringBuilder(CacheDir.FullName);
+			StringBuilder fullName = new(CacheDir.FullName);
 			fullName.Append(Path.DirectorySeparatorChar);
 			fullName.AppendFormat("{0:X}", (CacheId >> 60) & 0xf);
 			fullName.Append(Path.DirectorySeparatorChar);

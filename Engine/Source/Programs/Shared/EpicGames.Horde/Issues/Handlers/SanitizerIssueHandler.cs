@@ -14,9 +14,9 @@ namespace EpicGames.Horde.Issues.Handlers
 	[IssueHandler]
 	public class SanitizerIssueHandler : IssueHandler
 	{
-		static readonly Utf8String s_summaryReasonAnnotation = new Utf8String("SummaryReason");
-		static readonly Utf8String s_summarySourceFileAnnotation = new Utf8String("SummarySourceFile");
-		static readonly Utf8String s_sanitizerNameAnnotation = new Utf8String("SanitizerName");
+		static readonly Utf8String s_summaryReasonAnnotation = new("SummaryReason");
+		static readonly Utf8String s_summarySourceFileAnnotation = new("SummarySourceFile");
+		static readonly Utf8String s_sanitizerNameAnnotation = new("SanitizerName");
 		readonly List<IssueEventGroup> _issues = [];
 
 		/// <inheritdoc/>
@@ -24,17 +24,17 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// <summary>
 		/// Log value describing the thread sanitizer error summary reason
 		/// </summary>
-		public static LogValue SanitizerName => new LogValue(s_sanitizerNameAnnotation, "");
+		public static LogValue SanitizerName => new(s_sanitizerNameAnnotation, "");
 
 		/// <summary>
 		/// Log value describing the thread sanitizer error summary reason
 		/// </summary>
-		public static LogValue SummaryReason => new LogValue(s_summaryReasonAnnotation, "");
+		public static LogValue SummaryReason => new(s_summaryReasonAnnotation, "");
 
 		/// <summary>
 		/// Log value describing the thread sanitizer error summary source file
 		/// </summary>
-		public static LogValue SummarySourceFile => new LogValue(s_summarySourceFileAnnotation, "");
+		public static LogValue SummarySourceFile => new(s_summarySourceFileAnnotation, "");
 
 		static bool FindAnnotation(IssueEvent issueEvent, Utf8String annotation, ref string result)
 		{
@@ -66,7 +66,7 @@ namespace EpicGames.Horde.Issues.Handlers
 				FindAnnotation(issueEvent, s_sanitizerNameAnnotation, ref sanitizerName);
 				string fingerprint = $"{sanitizerName}Sanitizer:{summaryReason}:{summaryFile}";
 
-				IssueEventGroup issue = new IssueEventGroup(fingerprint, $"{{Meta:{s_sanitizerNameAnnotation}}} found '{{Meta:{s_summaryReasonAnnotation}}}' in {{Meta:{s_summarySourceFileAnnotation}}}", IssueChangeFilter.Code);
+				IssueEventGroup issue = new(fingerprint, $"{{Meta:{s_sanitizerNameAnnotation}}} found '{{Meta:{s_summaryReasonAnnotation}}}' in {{Meta:{s_summarySourceFileAnnotation}}}", IssueChangeFilter.Code);
 				issue.Keys.Add(sanitizerName, IssueKeyType.None);
 				issue.Metadata.Add(s_sanitizerNameAnnotation.ToString(), sanitizerName);
 				issue.Keys.Add(summaryReason, IssueKeyType.Note);

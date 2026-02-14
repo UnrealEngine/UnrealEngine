@@ -183,7 +183,7 @@ namespace EpicGames.ProjectStore
 		/// </summary>
 		public static JsonSerializerOptions GetDefaultJsonSerializerOptions()
 		{
-			JsonSerializerOptions options = new JsonSerializerOptions();
+			JsonSerializerOptions options = new();
 			options.AllowTrailingCommas = true;
 			options.ReadCommentHandling = JsonCommentHandling.Skip;
 			options.PropertyNameCaseInsensitive = true;
@@ -235,7 +235,7 @@ namespace EpicGames.ProjectStore
 		protected void CreateProject(FileReference projectFile, DirectoryReference rootDirectory, DirectoryReference engineDirectory)
 		{
 			string projectId = GetProjectID(projectFile);
-			StringBuilder projectCreateCommandLine = new StringBuilder();
+			StringBuilder projectCreateCommandLine = new();
 			projectCreateCommandLine.AppendFormat("project-create --force-update {0} {1} {2} {3} {4}", projectId, rootDirectory.FullName, engineDirectory.FullName, projectFile.Directory.FullName, projectFile.FullName);
 
 			RunApp(GetZenExecutable(engineDirectory).FullName, projectCreateCommandLine.ToString());
@@ -265,9 +265,9 @@ namespace EpicGames.ProjectStore
 				DirectoryReference.CreateDirectory(platformCookDirectory);
 			}
 
-			FileReference projectStoreFile = new FileReference(Path.Combine(platformCookDirectory.FullName, "ue.projectstore"));
+			FileReference projectStoreFile = new(Path.Combine(platformCookDirectory.FullName, "ue.projectstore"));
 
-			ProjectStoreData data = new ProjectStoreData();
+			ProjectStoreData data = new();
 			data.ZenServer = new ZenServerStoreData();
 			data.ZenServer.IsLocalHost = true;
 			data.ZenServer.HostName = "[::1]";
@@ -383,7 +383,7 @@ namespace EpicGames.ProjectStore
 			public List<SnapshotDescriptor> Snapshots { get; set; } = [];
 		}
 
-		private readonly SnapshotDescriptorCollection _snapshotDescriptors = new SnapshotDescriptorCollection();
+		private readonly SnapshotDescriptorCollection _snapshotDescriptors = new();
 		private readonly int _changelist;
 
 		private void LoadSnapshotDescriptors(string snapshotDescriptorJSON)
@@ -448,10 +448,10 @@ namespace EpicGames.ProjectStore
 
 				string oplogName = descriptor.TargetPlatform;
 
-				StringBuilder oplogCreateCommandLine = new StringBuilder();
+				StringBuilder oplogCreateCommandLine = new();
 				oplogCreateCommandLine.AppendFormat("oplog-create --force-update {0} {1}", projectId, oplogName);
 
-				StringBuilder oplogImportCommandLine = new StringBuilder();
+				StringBuilder oplogImportCommandLine = new();
 				oplogImportCommandLine.AppendFormat("oplog-import {0} {1} {2} --ignore-missing-attachments --clean", projectId, oplogName, projectStoreFile.FullName);
 
 				if (forceImport)
@@ -546,10 +546,10 @@ namespace EpicGames.ProjectStore
 
 			string oplogName = _buildData.Metadata.CookPlatform;
 
-			StringBuilder oplogCreateCommandLine = new StringBuilder();
+			StringBuilder oplogCreateCommandLine = new();
 			oplogCreateCommandLine.AppendFormat("oplog-create --force-update {0} {1}", projectId, oplogName);
 
-			StringBuilder oplogImportCommandLine = new StringBuilder();
+			StringBuilder oplogImportCommandLine = new();
 			oplogImportCommandLine.AppendFormat("oplog-import {0} {1} {2} --ignore-missing-attachments --clean", projectId, oplogName, projectStoreFile.FullName);
 
 			if (forceImport)
@@ -887,10 +887,10 @@ namespace EpicGames.ProjectStore
 			}
 
 			DirectoryReference oidcDir = DirectoryReference.Combine(Unreal.RootDirectory, "Engine", "Binaries", "DotNET", "OidcToken", binaryType);
-			FileReference oidcExe = new FileReference(Path.Combine(oidcDir.FullName, "OidcToken" + RuntimePlatform.ExeExtension));
-			FileReference outputFile = new FileReference(Path.Combine(Path.GetTempPath(), Path.GetTempFileName()));
+			FileReference oidcExe = new(Path.Combine(oidcDir.FullName, "OidcToken" + RuntimePlatform.ExeExtension));
+			FileReference outputFile = new(Path.Combine(Path.GetTempPath(), Path.GetTempFileName()));
 
-			StringBuilder commandLine = new StringBuilder();
+			StringBuilder commandLine = new();
 
 			commandLine.AppendFormat(" --Service={0} --OutFile={1}", cloudAuthServiceName, outputFile.FullName);
 			RunApp(oidcExe.FullName, commandLine.ToString());
@@ -951,12 +951,12 @@ namespace EpicGames.ProjectStore
 		/// <exception cref="BuildIndexException">Raised on request failure or unexpected response format.</exception>
 		public List<string> GetAvailablePlatforms(string branch, string project)
 		{
-			Uri uri = new Uri(String.Format("{0}/api/v2/builds/{1}", _host, _namespace));
+			Uri uri = new(String.Format("{0}/api/v2/builds/{1}", _host, _namespace));
 
 			HttpResponseMessage response;
-			using (HttpClient client = new HttpClient())
+			using (HttpClient client = new())
 			{
-				using (HttpRequestMessage request = new HttpRequestMessage())
+				using (HttpRequestMessage request = new())
 				{
 					request.Method = HttpMethod.Get;
 					request.RequestUri = uri;
@@ -967,7 +967,7 @@ namespace EpicGames.ProjectStore
 			}
 
 			string body;
-			using (StreamReader reader = new StreamReader(response.Content.ReadAsStream()))
+			using (StreamReader reader = new(response.Content.ReadAsStream()))
 			{
 				body = reader.ReadToEnd();
 			}
@@ -1000,12 +1000,12 @@ namespace EpicGames.ProjectStore
 		private List<UnrealCloudDDCBuildData> QueryBuilds(string branch, string project, string platform, string runtime, int changelist = 0)
 		{
 			string bucket = GetBucket(project, branch, platform, runtime);
-			Uri uri = new Uri(String.Format("{0}/api/v2/builds/{1}/{2}/search", _host, _namespace, bucket));
+			Uri uri = new(String.Format("{0}/api/v2/builds/{1}/{2}/search", _host, _namespace, bucket));
 
 			HttpResponseMessage response;
-			using (HttpClient client = new HttpClient())
+			using (HttpClient client = new())
 			{
-				using (HttpRequestMessage request = new HttpRequestMessage())
+				using (HttpRequestMessage request = new())
 				{
 					request.RequestUri = uri;
 					request.Method = HttpMethod.Post;
@@ -1026,7 +1026,7 @@ namespace EpicGames.ProjectStore
 			}
 
 			string body;
-			using (StreamReader reader = new StreamReader(response.Content.ReadAsStream()))
+			using (StreamReader reader = new(response.Content.ReadAsStream()))
 			{
 				body = reader.ReadToEnd();
 			}

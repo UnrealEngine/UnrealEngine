@@ -22,7 +22,7 @@ internal sealed class HordeStaticAccessTokenProvider(IOptionsSnapshot<HordeOptio
 			string? hordeUrlEnvVar = Environment.GetEnvironmentVariable(HordeHttpClient.HordeUrlEnvVarName);
 			if (!String.IsNullOrEmpty(hordeUrlEnvVar))
 			{
-				Uri hordeUrl = new Uri(hordeUrlEnvVar);
+				Uri hordeUrl = new(hordeUrlEnvVar);
 				if (_options.Value.ServerUrl == null || String.Equals(_options.Value.ServerUrl.Host, hordeUrl.Host, StringComparison.OrdinalIgnoreCase))
 				{
 					string? hordeToken = Environment.GetEnvironmentVariable(HordeHttpClient.HordeTokenEnvVarName);

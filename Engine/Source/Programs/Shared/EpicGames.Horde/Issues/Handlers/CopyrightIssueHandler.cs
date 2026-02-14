@@ -22,7 +22,7 @@ namespace EpicGames.Horde.Issues.Handlers
 		{
 			if (issueEvent.EventId == KnownLogEvents.AutomationTool_MissingCopyright)
 			{
-				IssueEventGroup issue = new IssueEventGroup("Copyright", "Missing copyright notice in {Files}", IssueChangeFilter.Code);
+				IssueEventGroup issue = new("Copyright", "Missing copyright notice in {Files}", IssueChangeFilter.Code);
 				issue.Events.Add(issueEvent);
 				issue.Keys.AddSourceFiles(issueEvent);
 				_issues.Add(issue);

@@ -160,7 +160,7 @@ namespace EpicGames.Core
 
 		public SDKCollection GetAllSDKInfo()
 		{
-			SDKCollection allSdks = new SDKCollection(this);
+			SDKCollection allSdks = new(this);
 
 			if (bIsSdkAllowedOnHost)
 			{
@@ -203,7 +203,7 @@ namespace EpicGames.Core
 
 		public SDKCollection GetAllSoftwareInfo(string? deviceType = null, string? current = null)
 		{
-			SDKCollection allSoftwares = new SDKCollection(this);
+			SDKCollection allSoftwares = new(this);
 
 			// walk over the valid software ranges, potentially setting the current verison if one was passed in
 			// if there is only one known SDK named "Software" we allow any DeviceType
@@ -696,7 +696,7 @@ namespace EpicGames.Core
 				{
 					SDKInfoValidity = SDKStatus.Invalid;
 
-					StringBuilder msg = new StringBuilder();
+					StringBuilder msg = new();
 					msg.AppendLine($"Unable to find valid SDK(s) for {PlatformName}:");
 
 					foreach (SDKDescriptor desc in sdkInfo.Sdks)
@@ -1181,7 +1181,7 @@ namespace EpicGames.Core
 				string versionFilename = Path.Combine(platformSDKRoot, CurrentlyInstalledSDKStringManifest);
 				if (File.Exists(versionFilename))
 				{
-					using (StreamReader reader = new StreamReader(versionFilename))
+					using (StreamReader reader = new(versionFilename))
 					{
 						string? version = reader.ReadLine();
 						string? type = reader.ReadLine();
@@ -1223,7 +1223,7 @@ namespace EpicGames.Core
 				string versionFilename = Path.Combine(platformSDKRoot, LastRunScriptVersionManifest);
 				if (File.Exists(versionFilename))
 				{
-					using (StreamReader reader = new StreamReader(versionFilename))
+					using (StreamReader reader = new(versionFilename))
 					{
 						string? version = reader.ReadLine();
 						if (version != null)
@@ -1599,7 +1599,7 @@ namespace EpicGames.Core
 			string envVarFile = Path.Combine(platformSDKRoot, SDKEnvironmentVarsFile);
 			if (File.Exists(envVarFile))
 			{
-				using (StreamReader reader = new StreamReader(envVarFile))
+				using (StreamReader reader = new(envVarFile))
 				{
 					List<string> pathAdds = [];
 					List<string> pathRemoves = [];

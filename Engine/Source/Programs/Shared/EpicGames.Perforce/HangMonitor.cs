@@ -33,7 +33,7 @@ namespace EpicGames.Perforce
 			}
 		}
 
-		readonly AsyncEvent _activeEvent = new AsyncEvent();
+		readonly AsyncEvent _activeEvent = new();
 		readonly TimeSpan _interval;
 		readonly string _context;
 		readonly ILogger _logger;
@@ -70,7 +70,7 @@ namespace EpicGames.Perforce
 		/// <param name="activity">Activity to log if a hang is detected</param>
 		public IDisposable Start(string activity)
 		{
-			Scope scope = new Scope(this, activity);
+			Scope scope = new(this, activity);
 			if (Interlocked.CompareExchange(ref _scope, scope, null) != null)
 			{
 				throw new InvalidOperationException();

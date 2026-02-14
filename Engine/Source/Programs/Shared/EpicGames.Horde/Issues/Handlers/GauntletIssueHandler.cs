@@ -83,7 +83,7 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// <summary>
 		///  Known Gauntlet events
 		/// </summary>
-		static readonly Dictionary<EventId, string> s_knownGauntletEvents = new Dictionary<EventId, string>
+		static readonly Dictionary<EventId, string> s_knownGauntletEvents = new()
 		{
 			{ KnownLogEvents.Gauntlet, FrameworkPrefix},
 			{ KnownLogEvents.Gauntlet_TestEvent, TestPrefix},
@@ -315,7 +315,7 @@ namespace EpicGames.Horde.Issues.Handlers
 				string summaryTemplate = hasCallstack ? "Automation {Meta:GauntletType} " + callstack + " {Severity} in {Meta:Node}" : "Automation {Meta:GauntletType} {Severity} in {Meta:Node}";
 
 				string gauntletType = GetEventPrefix(issueEvent.EventId!.Value);
-				IssueEventGroup issue = new IssueEventGroup($"Gauntlet:{gauntletType}", summaryTemplate, IssueChangeFilter.All);
+				IssueEventGroup issue = new($"Gauntlet:{gauntletType}", summaryTemplate, IssueChangeFilter.All);
 				issue.Events.Add(issueEvent);
 				GetHash(issueEvent, issue.Keys, issue.Metadata, hasCallstack);
 				issue.Metadata.Add("GauntletType", gauntletType);

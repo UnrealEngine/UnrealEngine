@@ -37,7 +37,7 @@ namespace EpicGames.Horde.Secrets
 	class SecretIdConverter : StringIdConverter<SecretId>
 	{
 		/// <inheritdoc/>
-		public override SecretId FromStringId(StringId id) => new SecretId(id);
+		public override SecretId FromStringId(StringId id) => new(id);
 
 		/// <inheritdoc/>
 		public override StringId ToStringId(SecretId value) => value.Id;

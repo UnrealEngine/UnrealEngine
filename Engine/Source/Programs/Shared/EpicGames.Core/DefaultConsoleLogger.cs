@@ -53,7 +53,7 @@ namespace EpicGames.Core
 		/// <inheritdoc/>
 		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
 		{
-			using StringWriter writer = new StringWriter();
+			using StringWriter writer = new();
 			Write<TState>(logLevel, state, exception, formatter, writer);
 			Console.WriteLine(writer.ToString());
 		}

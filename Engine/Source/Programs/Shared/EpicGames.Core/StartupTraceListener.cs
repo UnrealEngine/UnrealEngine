@@ -10,7 +10,7 @@ namespace EpicGames.Core
 	/// </summary>
 	public class StartupTraceListener : TraceListener
 	{
-		readonly StringBuilder _buffer = new StringBuilder();
+		readonly StringBuilder _buffer = new();
 
 		/// <summary>
 		/// Copy the contents of the buffered output to another trace listener

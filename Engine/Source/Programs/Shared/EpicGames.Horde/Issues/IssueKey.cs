@@ -93,27 +93,27 @@ namespace EpicGames.Horde.Issues
 		/// <summary>
 		/// Creates an issue key for a file
 		/// </summary>
-		public static IssueKey FromFile(string file, bool note = false) => new IssueKey(file, note ? IssueKeyType.Note : IssueKeyType.File);
+		public static IssueKey FromFile(string file, bool note = false) => new(file, note ? IssueKeyType.Note : IssueKeyType.File);
 
 		/// <summary>
 		/// Creates an issue key for a file
 		/// </summary>
-		public static IssueKey FromSymbol(string name) => new IssueKey(name, IssueKeyType.Symbol);
+		public static IssueKey FromSymbol(string name) => new(name, IssueKeyType.Symbol);
 
 		/// <summary>
 		/// Creates an issue key for a particular hash
 		/// </summary>
-		public static IssueKey FromHash(Md5Hash hash) => new IssueKey(hash.ToString(), IssueKeyType.Hash);
+		public static IssueKey FromHash(Md5Hash hash) => new(hash.ToString(), IssueKeyType.Hash);
 
 		/// <summary>
 		/// Creates an issue key for a particular step
 		/// </summary>
-		public static IssueKey FromStep(StreamId streamId, TemplateId templateId, string nodeName) => new IssueKey($"{streamId}:{templateId}:{nodeName}", IssueKeyType.Step);
+		public static IssueKey FromStep(StreamId streamId, TemplateId templateId, string nodeName) => new($"{streamId}:{templateId}:{nodeName}", IssueKeyType.Step);
 
 		/// <summary>
 		/// Creates an issue key for a particular step and severity
 		/// </summary>
-		public static IssueKey FromStepAndSeverity(StreamId streamId, TemplateId templateId, string nodeName, LogLevel severity) => new IssueKey($"{streamId}:{templateId}:{nodeName}:{severity}", IssueKeyType.Step);
+		public static IssueKey FromStepAndSeverity(StreamId streamId, TemplateId templateId, string nodeName, LogLevel severity) => new($"{streamId}:{templateId}:{nodeName}:{severity}", IssueKeyType.Step);
 
 		/// <inheritdoc/>
 		public bool Equals(IssueKey? other) => other is not null && other.Name.Equals(Name, StringComparison.OrdinalIgnoreCase) && other.Type == Type && String.Equals(Scope, other.Scope, StringComparison.Ordinal);
@@ -163,7 +163,7 @@ namespace EpicGames.Horde.Issues
 				{
 					int endIdx = relativePath.LastIndexOfAny(['/', '\\']) + 1;
 					string fileName = relativePath.Substring(endIdx);
-					IssueKey issueKey = new IssueKey(fileName, IssueKeyType.File);
+					IssueKey issueKey = new(fileName, IssueKeyType.File);
 					keys.Add(issueKey);
 				}
 			}
@@ -247,7 +247,7 @@ namespace EpicGames.Horde.Issues
 			int endIdx = relativePath.LastIndexOfAny(['/', '\\']) + 1;
 
 			string fileName = relativePath.Substring(endIdx);
-			IssueKey key = new IssueKey(fileName, type, scope);
+			IssueKey key = new(fileName, type, scope);
 
 			keys.Add(key);
 		}
@@ -266,7 +266,7 @@ namespace EpicGames.Horde.Issues
 				string? identifier;
 				if (document.RootElement.TryGetNestedProperty("properties.symbol.identifier", out identifier))
 				{
-					IssueKey key = new IssueKey(identifier, IssueKeyType.Symbol);
+					IssueKey key = new(identifier, IssueKeyType.Symbol);
 					keys.Add(key);
 				}
 			}

@@ -248,7 +248,7 @@ namespace UnrealBuildBase
 		/// </summary>
 		/// <returns>True if running on a build machine</returns>
 		public static bool IsBuildMachine() => s_isBuildMachine.Value;
-		private static readonly Lazy<bool> s_isBuildMachine = new Lazy<bool>(() => String.Equals("1", Environment.GetEnvironmentVariable("IsBuildMachine")?.Trim(), StringComparison.Ordinal));
+		private static readonly Lazy<bool> s_isBuildMachine = new(() => String.Equals("1", Environment.GetEnvironmentVariable("IsBuildMachine")?.Trim(), StringComparison.Ordinal));
 
 		/// <summary>
 		/// Returns true if the application is running using installed Engine components
@@ -356,16 +356,16 @@ namespace UnrealBuildBase
 
 		// A subset of the functionality in DataDrivenPlatformInfo.GetAllPlatformInfos() - finds the DataDrivenPlatformInfo.ini files and records their existence, but does not parse them
 		// (perhaps DataDrivenPlatformInfo.GetAllPlatformInfos() could be modified to use this data to avoid an additional search through the filesystem)
-		private static readonly Lazy<HashSet<string>> s_iniPresentForPlatform = new Lazy<HashSet<string>>(() =>
+		private static readonly Lazy<HashSet<string>> s_iniPresentForPlatform = new(() =>
 		{
-			HashSet<string> set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			HashSet<string> set = new(StringComparer.OrdinalIgnoreCase);
 			// find all platform directories (skipping NFL/NoRedist)
 			foreach (DirectoryReference engineConfigDir in GetExtensionDirs(EngineDirectory, "Config", bIncludeRestrictedDirectories: false))
 			{
 				// look through all config dirs looking for the data driven ini file
 				foreach (string filePath in Directory.EnumerateFiles(engineConfigDir.FullName, "DataDrivenPlatformInfo.ini", SearchOption.AllDirectories))
 				{
-					FileReference fileRef = new FileReference(filePath);
+					FileReference fileRef = new(filePath);
 
 					// get the platform name from the path
 					string iniPlatformName;

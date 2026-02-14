@@ -28,7 +28,7 @@ namespace EpicGames.Horde.Devices
 		public bool IsEmpty => Id.IsEmpty;
 
 		/// <inheritdoc cref="StringId.Sanitize(System.String)"/>
-		public static DevicePoolId Sanitize(string text) => new DevicePoolId(StringId.Sanitize(text));
+		public static DevicePoolId Sanitize(string text) => new(StringId.Sanitize(text));
 
 		/// <inheritdoc/>
 		public override string ToString() => Id.ToString();
@@ -40,7 +40,7 @@ namespace EpicGames.Horde.Devices
 	class DevicePoolIdConverter : StringIdConverter<DevicePoolId>
 	{
 		/// <inheritdoc/>
-		public override DevicePoolId FromStringId(StringId id) => new DevicePoolId(id);
+		public override DevicePoolId FromStringId(StringId id) => new(id);
 
 		/// <inheritdoc/>
 		public override StringId ToStringId(DevicePoolId value) => value.Id;

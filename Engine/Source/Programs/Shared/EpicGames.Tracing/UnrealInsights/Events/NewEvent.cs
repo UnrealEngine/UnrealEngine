@@ -212,7 +212,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 
 		public void AddEventType(ushort offset, ushort size, byte typeInfo, string name)
 		{
-			EventTypeField field = new EventTypeField(offset, size, typeInfo, name);
+			EventTypeField field = new(offset, size, typeInfo, name);
 			Fields.Add(field);
 			_eventSize += field.Size;
 		}

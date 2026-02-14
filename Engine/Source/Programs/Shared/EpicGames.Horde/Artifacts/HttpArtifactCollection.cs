@@ -129,7 +129,7 @@ namespace EpicGames.Horde.Artifacts
 		{
 			HordeHttpClient hordeHttpClient = _hordeClient.CreateHttpClient();
 			CreateArtifactResponse response = await hordeHttpClient.CreateArtifactAsync(name, type, description, streamId, commitId, keys, metadata, cancellationToken);
-			Artifact artifact = new Artifact(this, response.ArtifactId, name, type, description, streamId, CommitIdWithOrder.FromPerforceChange(commitId.GetPerforceChange()), [.. keys], [.. metadata], response.NamespaceId, response.RefName, DateTime.UtcNow);
+			Artifact artifact = new(this, response.ArtifactId, name, type, description, streamId, CommitIdWithOrder.FromPerforceChange(commitId.GetPerforceChange()), [.. keys], [.. metadata], response.NamespaceId, response.RefName, DateTime.UtcNow);
 			return new ArtifactBuilder(this, artifact, response);
 		}
 

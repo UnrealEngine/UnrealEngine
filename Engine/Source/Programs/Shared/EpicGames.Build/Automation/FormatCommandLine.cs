@@ -15,7 +15,7 @@ namespace UnrealBuildBase
 		/// <returns>Single string containing all arguments separated with a space.</returns>
 		public static string FormatCommandLine(IEnumerable<string> arguments)
 		{
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			foreach (string argument in arguments)
 			{
 				if (result.Length > 0)

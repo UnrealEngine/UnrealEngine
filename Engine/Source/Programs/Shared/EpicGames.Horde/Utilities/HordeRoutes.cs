@@ -63,7 +63,7 @@ public static class HordeRoutes
 		ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
 		ArgumentException.ThrowIfNullOrWhiteSpace(stepId);
 
-		QueryStringBuilder query = new QueryStringBuilder();
+		QueryStringBuilder query = new();
 		query.Add("step", stepId);
 
 		return new Uri(hordeUrl, $"job/{jobId}?{query}");
@@ -109,7 +109,7 @@ public static class HordeRoutes
 		ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
 		ArgumentException.ThrowIfNullOrWhiteSpace(stepId);
 
-		QueryStringBuilder query = new QueryStringBuilder();
+		QueryStringBuilder query = new();
 		query.Add("job", jobId);
 		query.Add("step", stepId);
 

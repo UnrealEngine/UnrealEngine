@@ -24,7 +24,7 @@ namespace EpicGames.Serialization.Converters
 			}
 		}
 
-		static readonly Utf8String s_discriminatorKey = new Utf8String("_t");
+		static readonly Utf8String s_discriminatorKey = new("_t");
 
 		public Type ClassType { get; }
 		public bool IsPolymorphic { get; }
@@ -141,7 +141,7 @@ namespace EpicGames.Serialization.Converters
 				CbClassConverterMethods methods = Create(knownType);
 
 				{
-					DynamicMethod dynamicMethod = new DynamicMethod("_", typeof(object), [typeof(CbField)]);
+					DynamicMethod dynamicMethod = new("_", typeof(object), [typeof(CbField)]);
 					ILGenerator generator = dynamicMethod.GetILGenerator();
 					generator.Emit(OpCodes.Ldarg_0);
 					generator.Emit(OpCodes.Call, methods.ReadConcreteMethod);
@@ -151,7 +151,7 @@ namespace EpicGames.Serialization.Converters
 				}
 
 				{
-					DynamicMethod dynamicMethod = new DynamicMethod("_", null, [typeof(CbWriter), typeof(object)]);
+					DynamicMethod dynamicMethod = new("_", null, [typeof(CbWriter), typeof(object)]);
 					ILGenerator generator = dynamicMethod.GetILGenerator();
 					generator.Emit(OpCodes.Ldarg_0);
 					generator.Emit(OpCodes.Ldarg_1);
@@ -469,7 +469,7 @@ namespace EpicGames.Serialization.Converters
 					CbFieldAttribute? attribute = property.GetCustomAttribute<CbFieldAttribute>();
 					if (attribute != null || (property.GetGetMethod()?.IsPublic ?? false))
 					{
-						Utf8String name = new Utf8String(attribute?.Name ?? property.Name);
+						Utf8String name = new(attribute?.Name ?? property.Name);
 						propertyList.Add((name, property));
 					}
 				}

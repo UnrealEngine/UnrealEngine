@@ -36,7 +36,7 @@ namespace EpicGames.Slack.Blocks
 		/// <param name="container">Block container</param>
 		public static ActionsBlock AddActions(this ISlackBlockContainer container)
 		{
-			ActionsBlock block = new ActionsBlock();
+			ActionsBlock block = new();
 			container.Blocks.Add(block);
 			return block;
 		}
@@ -48,7 +48,7 @@ namespace EpicGames.Slack.Blocks
 		/// <param name="configure">Configuration function for the block</param>
 		public static void AddActions(this ISlackBlockContainer container, Action<ActionsBlock> configure)
 		{
-			ActionsBlock block = new ActionsBlock();
+			ActionsBlock block = new();
 			configure(block);
 			container.Blocks.Add(block);
 		}

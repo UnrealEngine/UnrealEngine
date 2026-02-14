@@ -50,7 +50,7 @@ namespace EpicGames.Horde
 	/// </summary>
 	public sealed class StringIdCbConverter<TValue, TConverter> : CbConverter<TValue> where TValue : struct where TConverter : StringIdConverter<TValue>, new()
 	{
-		readonly TConverter _converter = new TConverter();
+		readonly TConverter _converter = new();
 
 		/// <inheritdoc/>
 		public override TValue Read(CbField field)
@@ -76,7 +76,7 @@ namespace EpicGames.Horde
 	/// </summary>
 	public sealed class StringIdTypeConverter<TValue, TConverter> : TypeConverter where TValue : struct where TConverter : StringIdConverter<TValue>, new()
 	{
-		readonly TConverter _converter = new TConverter();
+		readonly TConverter _converter = new();
 
 		/// <inheritdoc/>
 		public override bool CanConvertFrom(ITypeDescriptorContext? context, Type sourceType)
@@ -121,7 +121,7 @@ namespace EpicGames.Horde
 	/// </summary>
 	public sealed class StringIdJsonConverter<TValue, TConverter> : JsonConverter<TValue> where TValue : struct where TConverter : StringIdConverter<TValue>, new()
 	{
-		readonly TConverter _converter = new TConverter();
+		readonly TConverter _converter = new();
 
 		/// <inheritdoc/>
 		public override TValue Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)

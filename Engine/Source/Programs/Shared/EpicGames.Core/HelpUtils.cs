@@ -73,7 +73,7 @@ namespace EpicGames.Core
 		/// <returns>The description text</returns>
 		public static string GetDescription(Type type)
 		{
-			StringBuilder descriptionText = new StringBuilder();
+			StringBuilder descriptionText = new();
 			foreach (DescriptionAttribute attribute in type.GetCustomAttributes(typeof(DescriptionAttribute), false).OfType<DescriptionAttribute>())
 			{
 				if (descriptionText.Length > 0)
@@ -165,7 +165,7 @@ namespace EpicGames.Core
 			if (items.Count > 0)
 			{
 				// string used to intent the param
-				string indentString = new string(' ', indent);
+				string indentString = new(' ', indent);
 
 				// default the padding value
 				int rightPadding = Math.Max(minFirstColumnWidth, items.Max(x => x.Key.Length + 2));

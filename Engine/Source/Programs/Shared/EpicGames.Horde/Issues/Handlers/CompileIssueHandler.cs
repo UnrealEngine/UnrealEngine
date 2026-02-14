@@ -68,7 +68,7 @@ namespace EpicGames.Horde.Issues.Handlers
 						fingerprintType = $"{fingerprintType}:{group}";
 					}
 
-					IssueEventGroup issue = new IssueEventGroup(fingerprintType, "{Meta:CompileType} {Severity} in {Files}", IssueChangeFilter.Code);
+					IssueEventGroup issue = new(fingerprintType, "{Meta:CompileType} {Severity} in {Files}", IssueChangeFilter.Code);
 					issue.Events.Add(issueEvent);
 					issue.Keys.AddSourceFiles(issueEvent);
 					issue.Metadata.Add(CompileTypeAnnotation, compileType);

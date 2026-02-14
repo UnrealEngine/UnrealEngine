@@ -54,22 +54,22 @@ namespace EpicGames.LogMatchers
 		const string ClangSeverity =
 			@"(?<severity>error|warning|fatal error)";
 
-		static readonly Regex s_baseFilePattern = new Regex(@"^\s*(?:\[[\d/]+\] Compile |[^/\ :]+\\.cpp\s*(?:\([^\)]*\))?$)");
-		static readonly Regex s_preludePattern = new Regex(@"^\s*(?:In (member )?function|In file included from)");
-		static readonly Regex s_preludeFilePattern = new Regex($"^\\s*In file included from {FilePattern}:");
-		static readonly Regex s_blankLinePattern = new Regex(@"^\s*$");
-		static readonly Regex s_errorWarningPattern = new Regex("[Ee]rror|[Ww]arning");
-		static readonly Regex s_clangDiagnosticPattern = new Regex($"^\\s*{FilePattern}\\s*{ClangLocationPattern}:\\s*{ClangSeverity}\\s*:");
-		static readonly Regex s_clangNotePattern = new Regex($"^\\s*{FilePattern}\\s*{ClangLocationPattern}:\\s*note:");
-		static readonly Regex s_clangMarkerPattern = new Regex(@"^(\s*)[\^~][\s\^~]*$");
-		static readonly Regex s_llvmDiagnosticPattern = new Regex($"^\\s*{ClangSeverity}:\\s*{FilePattern}\\s*{ClangLocationPattern}:\\s*");
-		static readonly Regex s_llvmNotePattern = new Regex($"^\\s*note:\\s*(?:{FilePattern}\\s*{ClangLocationPattern}:)?");
-		static readonly Regex s_xcodeIDEWatchExtensionPattern = new Regex(@"xcodebuild.*Requested but did not find extension point with identifier.*for extension.*\.watchOS of plug-in com\.apple\.dt\.IDEWatchSupportCore");
-		static readonly Regex s_scriptCompilePattern = new Regex(@"^\s*[A-Za-z0-9_\.]+ ERROR:.* [A-Za-z_]+ failed to compile\.");
-		static readonly Regex s_cscSummaryPattern = new Regex(@"^\s+\d+ (?:Warning|Error)\(s\)");
-		static readonly Regex s_cscOutputPattern = new Regex(@"^  [^ ]+ -> ");
-		static readonly Regex s_tempLibpvxMacLoadCmdPattern = new Regex(@"no platform load command found in");
-		static readonly Regex s_tempXCodeDupLibrariesPattern = new Regex(@"ignoring duplicate libraries");
+		static readonly Regex s_baseFilePattern = new(@"^\s*(?:\[[\d/]+\] Compile |[^/\ :]+\\.cpp\s*(?:\([^\)]*\))?$)");
+		static readonly Regex s_preludePattern = new(@"^\s*(?:In (member )?function|In file included from)");
+		static readonly Regex s_preludeFilePattern = new($"^\\s*In file included from {FilePattern}:");
+		static readonly Regex s_blankLinePattern = new(@"^\s*$");
+		static readonly Regex s_errorWarningPattern = new("[Ee]rror|[Ww]arning");
+		static readonly Regex s_clangDiagnosticPattern = new($"^\\s*{FilePattern}\\s*{ClangLocationPattern}:\\s*{ClangSeverity}\\s*:");
+		static readonly Regex s_clangNotePattern = new($"^\\s*{FilePattern}\\s*{ClangLocationPattern}:\\s*note:");
+		static readonly Regex s_clangMarkerPattern = new(@"^(\s*)[\^~][\s\^~]*$");
+		static readonly Regex s_llvmDiagnosticPattern = new($"^\\s*{ClangSeverity}:\\s*{FilePattern}\\s*{ClangLocationPattern}:\\s*");
+		static readonly Regex s_llvmNotePattern = new($"^\\s*note:\\s*(?:{FilePattern}\\s*{ClangLocationPattern}:)?");
+		static readonly Regex s_xcodeIDEWatchExtensionPattern = new(@"xcodebuild.*Requested but did not find extension point with identifier.*for extension.*\.watchOS of plug-in com\.apple\.dt\.IDEWatchSupportCore");
+		static readonly Regex s_scriptCompilePattern = new(@"^\s*[A-Za-z0-9_\.]+ ERROR:.* [A-Za-z_]+ failed to compile\.");
+		static readonly Regex s_cscSummaryPattern = new(@"^\s+\d+ (?:Warning|Error)\(s\)");
+		static readonly Regex s_cscOutputPattern = new(@"^  [^ ]+ -> ");
+		static readonly Regex s_tempLibpvxMacLoadCmdPattern = new(@"no platform load command found in");
+		static readonly Regex s_tempXCodeDupLibrariesPattern = new(@"ignoring duplicate libraries");
 
 		static readonly string[] s_invalidExtensions =
 		[
@@ -99,7 +99,7 @@ namespace EpicGames.LogMatchers
 			if (input.IsMatch(maxOffset, s_errorWarningPattern))
 			{
 				// Tag any files in the prelude with their source files
-				LogEventBuilder builder = new LogEventBuilder(input);
+				LogEventBuilder builder = new(input);
 				for (int idx = 0; idx < maxOffset; idx++)
 				{
 					Match? fileMatch;
@@ -123,7 +123,7 @@ namespace EpicGames.LogMatchers
 						ILogCursor nextCursor = builder.Next;
 						while (nextCursor.CurrentLine != null)
 						{
-							LogEventBuilder nextBuilder = new LogEventBuilder(nextCursor);
+							LogEventBuilder nextBuilder = new(nextCursor);
 
 							LogEventMatch? nextMatch;
 							if (!TryMatchVisualCppEvent(nextBuilder, out nextMatch))
@@ -185,18 +185,18 @@ namespace EpicGames.LogMatchers
 			}
 			else if (input.IsMatch(s_xcodeIDEWatchExtensionPattern))
 			{
-				LogEventBuilder builder = new LogEventBuilder(input);
+				LogEventBuilder builder = new(input);
 				return builder.ToMatch(LogEventPriority.Normal, LogLevel.Information, KnownLogEvents.Systemic_XCode);
 			}
 			else if (input.IsMatch(s_scriptCompilePattern))
 			{
-				LogEventBuilder builder = new LogEventBuilder(input);
+				LogEventBuilder builder = new(input);
 				return builder.ToMatch(LogEventPriority.High, LogLevel.Error, KnownLogEvents.Compiler_Summary);
 			}
 			return null;
 		}
 
-		static readonly Regex s_xcodeRebuildPCHPattern = new Regex(@"(?<severity>(?:[Ff]atal )?[Ee]rror): file '(?<file>.*)' has been modified since the precompiled header '(?<pch>.*)' was built");
+		static readonly Regex s_xcodeRebuildPCHPattern = new(@"(?<severity>(?:[Ff]atal )?[Ee]rror): file '(?<file>.*)' has been modified since the precompiled header '(?<pch>.*)' was built");
 
 		static bool TryMatchXcodeCppEvent(LogEventBuilder builder, [NotNullWhen(true)] out LogEventMatch? outEvent)
 		{
@@ -231,9 +231,9 @@ namespace EpicGames.LogMatchers
 			return false;
 		}
 
-		static readonly Regex s_msvcPattern = new Regex($"^\\s*(?:ERROR: |WARNING: |Log[A-Za-z_]+: [A-Z][a-z]+: )?{FilePattern}(?:{VisualCppLocationPattern})? ?:\\s+{VisualCppSeverity}:");
-		static readonly Regex s_msvcNotePattern = new Regex($"^\\s*{FilePattern}(?:{VisualCppLocationPattern})?\\s*: note:");
-		static readonly Regex s_projectPattern = new Regex(@"\[(?<project>[^[\]]+)]\s*$");
+		static readonly Regex s_msvcPattern = new($"^\\s*(?:ERROR: |WARNING: |Log[A-Za-z_]+: [A-Z][a-z]+: )?{FilePattern}(?:{VisualCppLocationPattern})? ?:\\s+{VisualCppSeverity}:");
+		static readonly Regex s_msvcNotePattern = new($"^\\s*{FilePattern}(?:{VisualCppLocationPattern})?\\s*: note:");
+		static readonly Regex s_projectPattern = new(@"\[(?<project>[^[\]]+)]\s*$");
 
 		static bool TryMatchVisualCppEvent(LogEventBuilder builder, [NotNullWhen(true)] out LogEventMatch? outEvent)
 		{

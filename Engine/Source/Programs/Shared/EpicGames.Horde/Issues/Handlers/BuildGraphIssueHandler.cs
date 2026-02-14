@@ -37,7 +37,7 @@ namespace EpicGames.Horde.Issues.Handlers
 				EventId eventId = issueEvent.EventId.Value;
 				if (IsMatchingEventId(eventId))
 				{
-					IssueEventGroup issue = new IssueEventGroup("BuildGraph", "BuildGraph {Severity} in {Files}", IssueChangeFilter.All);
+					IssueEventGroup issue = new("BuildGraph", "BuildGraph {Severity} in {Files}", IssueChangeFilter.All);
 					issue.Events.Add(issueEvent);
 					issue.Keys.AddSourceFiles(issueEvent);
 					_issues.Add(issue);

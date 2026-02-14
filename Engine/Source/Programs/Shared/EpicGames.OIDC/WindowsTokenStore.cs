@@ -122,7 +122,7 @@ namespace EpicGames.OIDC
 					return;
 				}
 
-				using Mutex mutex = new Mutex(false, "oidcTokenStoreDat");
+				using Mutex mutex = new(false, "oidcTokenStoreDat");
 
 				try
 				{
@@ -142,8 +142,8 @@ namespace EpicGames.OIDC
 				}
 				string tempFile = Path.GetTempFileName();
 				{
-					using FileStream fs = new FileStream(tempFile, FileMode.Create, FileAccess.Write);
-					using Utf8JsonWriter writer = new Utf8JsonWriter(fs);
+					using FileStream fs = new(tempFile, FileMode.Create, FileAccess.Write);
+					using Utf8JsonWriter writer = new(fs);
 					JsonSerializer.Serialize(writer, new WindowsTokenStoreState(providers), WindowsTokenStoreStateContext.Default.WindowsTokenStoreState);
 				}
 
@@ -320,7 +320,7 @@ namespace EpicGames.OIDC
 
 		public static byte[] DoCryptProtectData(byte[] dataToProtect, string description, byte[] entropy)
 		{
-			DataBlob dataOut = new DataBlob();
+			DataBlob dataOut = new();
 
 			GCHandle dataHandle = GCHandle.Alloc(dataToProtect, GCHandleType.Pinned);
 			GCHandle entropyHandle = GCHandle.Alloc(entropy, GCHandleType.Pinned);
@@ -329,13 +329,13 @@ namespace EpicGames.OIDC
 				Marshal.Copy(dataToProtect, 0, dataHandle.AddrOfPinnedObject(), dataToProtect.Length);
 				Marshal.Copy(entropy, 0, entropyHandle.AddrOfPinnedObject(), entropy.Length);
 
-				DataBlob data = new DataBlob()
+				DataBlob data = new()
 				{
 					cbData = dataToProtect.Length,
 					pbData = dataHandle.AddrOfPinnedObject()
 				};
 
-				DataBlob entropyBlob = new DataBlob()
+				DataBlob entropyBlob = new()
 				{
 					cbData = entropy.Length,
 					pbData = entropyHandle.AddrOfPinnedObject()
@@ -361,7 +361,7 @@ namespace EpicGames.OIDC
 
 		public static byte[] DoCryptUnprotectData(byte[] dataToDecrypt, string description, byte[] entropy)
 		{
-			DataBlob dataOut = new DataBlob();
+			DataBlob dataOut = new();
 
 			GCHandle dataHandle = GCHandle.Alloc(dataToDecrypt, GCHandleType.Pinned);
 			GCHandle entropyHandle = GCHandle.Alloc(entropy, GCHandleType.Pinned);
@@ -370,13 +370,13 @@ namespace EpicGames.OIDC
 				Marshal.Copy(dataToDecrypt, 0, dataHandle.AddrOfPinnedObject(), dataToDecrypt.Length);
 				Marshal.Copy(entropy, 0, entropyHandle.AddrOfPinnedObject(), entropy.Length);
 
-				DataBlob data = new DataBlob()
+				DataBlob data = new()
 				{
 					cbData = dataToDecrypt.Length,
 					pbData = dataHandle.AddrOfPinnedObject()
 				};
 
-				DataBlob entropyBlob = new DataBlob()
+				DataBlob entropyBlob = new()
 				{
 					cbData = entropy.Length,
 					pbData = entropyHandle.AddrOfPinnedObject()

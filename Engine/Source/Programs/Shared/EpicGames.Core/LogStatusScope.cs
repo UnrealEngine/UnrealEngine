@@ -61,7 +61,7 @@ namespace EpicGames.Core
 		/// <param name="progress">The progress message</param>
 		public void SetProgress(string progress)
 		{
-			StringBuilder fullMessage = new StringBuilder(_message);
+			StringBuilder fullMessage = new(_message);
 			fullMessage.Append(' ');
 			fullMessage.Append(progress);
 			Log.UpdateStatus(fullMessage.ToString());
@@ -74,7 +74,7 @@ namespace EpicGames.Core
 		/// <param name="args">Arguments for the status message</param>
 		public void SetProgress(string format, params object[] args)
 		{
-			StringBuilder fullMessage = new StringBuilder(_message);
+			StringBuilder fullMessage = new(_message);
 			fullMessage.Append(' ');
 			fullMessage.AppendFormat(format, args);
 			Log.UpdateStatus(fullMessage.ToString());

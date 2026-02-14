@@ -15,8 +15,8 @@ namespace EpicGames.Core
 		class SingleInstanceMutexImpl : IDisposable
 		{
 			readonly string? _name;
-			readonly TaskCompletionSource _readyTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-			readonly ManualResetEvent _disposing = new ManualResetEvent(false);
+			readonly TaskCompletionSource _readyTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			readonly ManualResetEvent _disposing = new(false);
 			Thread? _thread;
 
 			public SingleInstanceMutexImpl(string name)
@@ -50,7 +50,7 @@ namespace EpicGames.Core
 
 			void ThreadFunc()
 			{
-				using Mutex mutex = new Mutex(false, _name);
+				using Mutex mutex = new(false, _name);
 				try
 				{
 					// Waiting for multiple handles is only supported on Windows
@@ -92,7 +92,7 @@ namespace EpicGames.Core
 		/// <returns>Handle to the mutex. Must be disposed when complete.</returns>
 		public static async Task<IDisposable> AcquireAsync(string name, CancellationToken cancellationToken = default)
 		{
-			SingleInstanceMutexImpl? impl = new SingleInstanceMutexImpl(name);
+			SingleInstanceMutexImpl? impl = new(name);
 			try
 			{
 				await impl.WaitAsync(cancellationToken);

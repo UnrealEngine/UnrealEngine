@@ -52,7 +52,7 @@ public class DotnetProjectInfoTests
 
 	private static FileReference GetOwnProjectPath()
 	{
-		DirectoryReference? searchDirectory = new DirectoryReference(Assembly.GetExecutingAssembly().Location);
+		DirectoryReference? searchDirectory = new(Assembly.GetExecutingAssembly().Location);
 		FileReference? maybeOwnProjectPath = null;
 		while (searchDirectory is not null)
 		{

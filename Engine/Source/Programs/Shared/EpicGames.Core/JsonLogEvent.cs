@@ -127,7 +127,7 @@ namespace EpicGames.Core
 			int lineIndex = 0;
 			int lineCount = 1;
 
-			Utf8JsonReader reader = new Utf8JsonReader(data.Span);
+			Utf8JsonReader reader = new(data.Span);
 			if (reader.Read() && reader.TokenType == JsonTokenType.StartObject)
 			{
 				while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
@@ -220,14 +220,14 @@ namespace EpicGames.Core
 			return (LogLevel)result;
 		}
 
-		static readonly Utf8String s_newlineEscaped = new Utf8String("\\n");
+		static readonly Utf8String s_newlineEscaped = new("\\n");
 
 		/// <summary>
 		/// Gets the rendered message from the event data
 		/// </summary>
 		public Utf8String GetRenderedMessage()
 		{
-			Utf8JsonReader reader = new Utf8JsonReader(Data.Span);
+			Utf8JsonReader reader = new(Data.Span);
 			if (reader.Read() && reader.TokenType == JsonTokenType.StartObject)
 			{
 				while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
@@ -252,7 +252,7 @@ namespace EpicGames.Core
 		/// </summary>
 		public string GetLegacyLogLine()
 		{
-			Utf8JsonReader reader = new Utf8JsonReader(Data.Span);
+			Utf8JsonReader reader = new(Data.Span);
 			if (reader.Read() && reader.TokenType == JsonTokenType.StartObject)
 			{
 				Utf8String? message = null;
@@ -297,7 +297,7 @@ namespace EpicGames.Core
 		{
 			if (Data.Span.IndexOf(s_newlineEscaped.Span) != -1)
 			{
-				Utf8JsonReader reader = new Utf8JsonReader(Data.Span);
+				Utf8JsonReader reader = new(Data.Span);
 				if (reader.Read() && reader.TokenType == JsonTokenType.StartObject)
 				{
 					while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)

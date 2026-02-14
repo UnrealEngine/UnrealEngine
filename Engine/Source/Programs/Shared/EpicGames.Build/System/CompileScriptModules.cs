@@ -336,7 +336,7 @@ namespace UnrealBuildBase
 					default:
 						throw new Exception("Unsupported rules file type");
 				}
-				Dictionary<FileReference, CsProjBuildRecordEntry> OutRecords = new Dictionary<FileReference, CsProjBuildRecordEntry>(BuildRecords.Count);
+				Dictionary<FileReference, CsProjBuildRecordEntry> OutRecords = new(BuildRecords.Count);
 				foreach (KeyValuePair<FileReference, CsProjBuildRecordEntry> Record in BuildRecords.Where(x => x.Value.BuildRecordFile.HasExtension(FilterExtension)))
 				{
 					FileReference TargetPath = FileReference.Combine(Record.Key.Directory, Record.Value.BuildRecord.TargetPath!);
@@ -441,7 +441,7 @@ namespace UnrealBuildBase
 
 					if (BuildRecord != null && BuildRecord.ProjectPath != null)
 					{
-						CsProjBuildRecordEntry Entry = new CsProjBuildRecordEntry(
+						CsProjBuildRecordEntry Entry = new(
 							new(Path.GetFullPath(BuildRecord.ProjectPath, JsonFile.Directory.FullName)),
 							JsonFile,
 							BuildRecord);
@@ -476,7 +476,7 @@ namespace UnrealBuildBase
 					Files.Add(Glob.ItemType!, TypedFiles);
 				}
 
-				Matcher matcher = new Matcher();
+				Matcher matcher = new();
 				if (Glob.Include?.Count > 0)
 				{
 					matcher.AddIncludePatterns(Glob.Include);
@@ -501,7 +501,7 @@ namespace UnrealBuildBase
 				{
 					// Matcher.Match() doesn't handle inconsistent path separators correctly - which is why globs
 					// are normalized when they are added to CsProjBuildRecord
-					Matcher removeMatcher = new Matcher();
+					Matcher removeMatcher = new();
 					removeMatcher.AddIncludePatterns(Glob.Remove);
 					TypedFiles.RemoveWhere(F => removeMatcher.Match(F).HasMatches);
 				}
@@ -678,7 +678,7 @@ namespace UnrealBuildBase
 			}
 			else
 			{
-				DirectoryReference ScriptsDir = new DirectoryReference(Path.GetDirectoryName(ScriptsForProjectFileName)!);
+				DirectoryReference ScriptsDir = new(Path.GetDirectoryName(ScriptsForProjectFileName)!);
 				ScriptsDir = DirectoryReference.FindCorrectCase(ScriptsDir);
 				GameDirectories.Add(ScriptsDir);
 			}

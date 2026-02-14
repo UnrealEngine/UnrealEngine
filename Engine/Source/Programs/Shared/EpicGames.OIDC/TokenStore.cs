@@ -123,8 +123,8 @@ namespace EpicGames.OIDC
 
 				string tempFile = Path.GetTempFileName();
 				{
-					using FileStream fs = new FileStream(tempFile, FileMode.Create, FileAccess.Write);
-					using Utf8JsonWriter writer = new Utf8JsonWriter(fs);
+					using FileStream fs = new(tempFile, FileMode.Create, FileAccess.Write);
+					using Utf8JsonWriter writer = new(fs);
 					JsonSerializer.Serialize<TokenStoreState>(writer, new TokenStoreState(_crypt.IV, providers), TokenStoreStateContext.Default.TokenStoreState);
 				}
 

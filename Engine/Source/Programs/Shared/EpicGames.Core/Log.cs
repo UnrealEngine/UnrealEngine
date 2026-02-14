@@ -101,12 +101,12 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Singleton instance of the default output logger
 		/// </summary>
-		private static readonly DefaultLogger s_defaultLogger = new DefaultLogger();
+		private static readonly DefaultLogger s_defaultLogger = new();
 
 		/// <summary>
 		/// Logger instance which parses events and forwards them to the main logger.
 		/// </summary>
-		private static readonly LegacyEventLogger s_legacyLogger = new LegacyEventLogger(s_defaultLogger);
+		private static readonly LegacyEventLogger s_legacyLogger = new(s_defaultLogger);
 
 		/// <summary>
 		/// Accessor for the global event parser from legacy events
@@ -237,7 +237,7 @@ namespace EpicGames.Core
 			string extension = outputFile.GetExtension();
 
 			Regex backupForm =
-				new Regex(filenameWithoutExtension + @"-backup-\d\d\d\d\.\d\d\.\d\d-\d\d\.\d\d\.\d\d" + extension);
+				new(filenameWithoutExtension + @"-backup-\d\d\d\d\.\d\d\.\d\d-\d\d\.\d\d\.\d\d" + extension);
 
 			foreach (FileReference oldBackup in DirectoryReference
 				.EnumerateFiles(outputFile.Directory)
@@ -372,7 +372,7 @@ namespace EpicGames.Core
 		{
 			if (Logger.IsEnabled((LogLevel)verbosity))
 			{
-				StringBuilder message = new StringBuilder();
+				StringBuilder message = new();
 
 				// Get the severity prefix for this message
 				if (IncludeSeverityPrefix && ((formatOptions & LogFormatOptions.NoSeverityPrefix) == 0))
@@ -861,7 +861,7 @@ namespace EpicGames.Core
 	/// </summary>
 	public class CaptureLogger : ILogger
 	{
-		readonly LoggerScopeCollection _scopeCollection = new LoggerScopeCollection();
+		readonly LoggerScopeCollection _scopeCollection = new();
 
 		/// <summary>
 		/// List of captured events
@@ -943,8 +943,8 @@ namespace EpicGames.Core
 			}
 		}
 
-		private readonly LoggerScopeCollection _scopeCollection = new LoggerScopeCollection();
-		private readonly object _syncObject = new object();
+		private readonly LoggerScopeCollection _scopeCollection = new();
+		private readonly object _syncObject = new();
 
 		/// <summary>
 		/// Minimum level for outputting messages
@@ -1008,7 +1008,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Stack of status scope information.
 		/// </summary>
-		private readonly Stack<StatusMessage> _statusMessageStack = new Stack<StatusMessage>();
+		private readonly Stack<StatusMessage> _statusMessageStack = new();
 
 		/// <summary>
 		/// The currently visible status text
@@ -1023,7 +1023,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Last time a status message was pushed to the stack
 		/// </summary>
-		private readonly Stopwatch _statusTimer = new Stopwatch();
+		private readonly Stopwatch _statusTimer = new();
 
 		/// <summary>
 		/// Background task for writing to files
@@ -1123,7 +1123,7 @@ namespace EpicGames.Core
 			{
 				OutputFile = outputFile;
 				DirectoryReference.CreateDirectory(outputFile.Directory);
-				TextWriterTraceListener logTraceListener = new TextWriterTraceListener(new StreamWriter(outputFile.FullName), name);
+				TextWriterTraceListener logTraceListener = new(new StreamWriter(outputFile.FullName), name);
 				lock (_syncObject)
 				{
 					Trace.Listeners.Add(logTraceListener);
@@ -1390,7 +1390,7 @@ namespace EpicGames.Core
 			{
 				FlushStatusHeading();
 
-				StatusMessage newStatusMessage = new StatusMessage(message, message);
+				StatusMessage newStatusMessage = new(message, message);
 				_statusMessageStack.Push(newStatusMessage);
 
 				_statusTimer.Restart();
@@ -1471,7 +1471,7 @@ namespace EpicGames.Core
 					numCommonChars = 0;
 				}
 
-				StringBuilder text = new StringBuilder();
+				StringBuilder text = new();
 				text.Append('\b', _statusText.Length - numCommonChars);
 				text.Append(newStatusText, numCommonChars, newStatusText.Length - numCommonChars);
 				if (newStatusText.Length < _statusText.Length)

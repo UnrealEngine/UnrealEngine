@@ -26,7 +26,7 @@ namespace EpicGames.Horde.Users
 		public static UserId Anonymous { get; } = Parse("63f7d3525119b9aa4c0f035a");
 
 		/// <inheritdoc cref="BinaryId.Parse(System.String)"/>
-		public static UserId Parse(string text) => new UserId(BinaryId.Parse(text));
+		public static UserId Parse(string text) => new(BinaryId.Parse(text));
 
 		/// <inheritdoc cref="BinaryId.TryParse(System.String, out BinaryId)"/>
 		public static bool TryParse(string text, out UserId id)
@@ -53,7 +53,7 @@ namespace EpicGames.Horde.Users
 	class UserIdConverter : BinaryIdConverter<UserId>
 	{
 		/// <inheritdoc/>
-		public override UserId FromBinaryId(BinaryId id) => new UserId(id);
+		public override UserId FromBinaryId(BinaryId id) => new(id);
 
 		/// <inheritdoc/>
 		public override BinaryId ToBinaryId(UserId value) => value.Id;

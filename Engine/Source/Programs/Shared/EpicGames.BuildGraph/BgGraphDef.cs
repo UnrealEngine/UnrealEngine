@@ -278,7 +278,7 @@ namespace EpicGames.BuildGraph
 			}
 
 			// Create a new list of aggregates for everything that's left
-			Dictionary<string, BgAggregateDef> newNameToAggregate = new Dictionary<string, BgAggregateDef>(NameToAggregate.Comparer);
+			Dictionary<string, BgAggregateDef> newNameToAggregate = new(NameToAggregate.Comparer);
 			foreach (BgAggregateDef aggregate in NameToAggregate.Values)
 			{
 				if (aggregate.RequiredNodes.All(x => retainNodes.Contains(x)))
@@ -300,7 +300,7 @@ namespace EpicGames.BuildGraph
 			Badges.RemoveAll(x => x.Nodes.Any(y => !retainNodes.Contains(y)));
 
 			// Rebuild the tag name to output dictionary
-			Dictionary<string, BgNodeOutput> newTagNameToNodeOutput = new Dictionary<string, BgNodeOutput>(TagNameToNodeOutput.Comparer);
+			Dictionary<string, BgNodeOutput> newTagNameToNodeOutput = new(TagNameToNodeOutput.Comparer);
 			foreach (BgNodeOutput output in Agents.SelectMany(x => x.Nodes).SelectMany(x => x.Outputs))
 			{
 				newTagNameToNodeOutput.Add(output.TagName, output);
@@ -333,7 +333,7 @@ namespace EpicGames.BuildGraph
 			}
 
 			// Open the output file
-			using (JsonWriter jsonWriter = new JsonWriter(file.FullName))
+			using (JsonWriter jsonWriter = new(file.FullName))
 			{
 				jsonWriter.WriteObjectStart();
 
@@ -440,7 +440,7 @@ namespace EpicGames.BuildGraph
 		public void ExportForHorde(FileReference file)
 		{
 			DirectoryReference.CreateDirectory(file.Directory);
-			using (JsonWriter jsonWriter = new JsonWriter(file.FullName))
+			using (JsonWriter jsonWriter = new(file.FullName))
 			{
 				jsonWriter.WriteObjectStart();
 
@@ -662,7 +662,7 @@ namespace EpicGames.BuildGraph
 				{
 					string name = String.Format("-set:{0}=...", option.Name);
 
-					StringBuilder description = new StringBuilder(option.Description);
+					StringBuilder description = new(option.Description);
 
 					string? defaultValue = null;
 					if (option is BgBoolOptionDef boolOption)
@@ -790,7 +790,7 @@ namespace EpicGames.BuildGraph
 		{
 			List<BgNodeExpressionDef> nodes = [.. Nodes];
 
-			BgGraphDef graph = new BgGraphDef();
+			BgGraphDef graph = new();
 			foreach (BgAggregateExpressionDef aggregate in Aggregates)
 			{
 				graph.NameToAggregate[aggregate.Name] = aggregate.ToAggregateDef();

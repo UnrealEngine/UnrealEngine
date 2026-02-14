@@ -305,7 +305,7 @@ namespace EpicGames.Horde.Telemetry
 	class TelmetryViewIdConverter : StringIdConverter<TelmetryViewId>
 	{
 		/// <inheritdoc/>
-		public override TelmetryViewId FromStringId(StringId id) => new TelmetryViewId(id);
+		public override TelmetryViewId FromStringId(StringId id) => new(id);
 
 		/// <inheritdoc/>
 		public override StringId ToStringId(TelmetryViewId value) => value.Id;

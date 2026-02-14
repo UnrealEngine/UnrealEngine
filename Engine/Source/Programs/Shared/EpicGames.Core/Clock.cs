@@ -67,7 +67,7 @@ public interface IClock
 public sealed class NullTicker : ITicker
 {
 	/// <inheritdoc/>
-	public ValueTask DisposeAsync() => new ValueTask();
+	public ValueTask DisposeAsync() => new();
 
 	/// <inheritdoc/>
 	public Task StartAsync() => Task.CompletedTask;

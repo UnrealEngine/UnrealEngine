@@ -41,7 +41,7 @@ namespace EpicGames.Slack.Elements
 		/// <summary>
 		/// Implicit conversion from a regular string
 		/// </summary>
-		public static implicit operator TextObject(string text) => new TextObject(text);
+		public static implicit operator TextObject(string text) => new(text);
 	}
 
 	/// <summary>
@@ -59,6 +59,6 @@ namespace EpicGames.Slack.Elements
 		/// <summary>
 		/// Implicit conversion from a regular string
 		/// </summary>
-		public static implicit operator PlainTextObject(string text) => new PlainTextObject(text);
+		public static implicit operator PlainTextObject(string text) => new(text);
 	}
 }

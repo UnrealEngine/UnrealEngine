@@ -32,7 +32,7 @@ namespace EpicGames.Horde.Storage.ObjectStores
 		}
 
 		Uri GetUri(ObjectKey key)
-			=> new Uri(_baseUrl, key.ToString());
+			=> new(_baseUrl, key.ToString());
 
 		/// <inheritdoc/>
 		public async Task DeleteAsync(ObjectKey key, CancellationToken cancellationToken = default)
@@ -48,7 +48,7 @@ namespace EpicGames.Horde.Storage.ObjectStores
 		{
 			using HttpClient client = _createHttpClient();
 
-			using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Head, GetUri(key));
+			using HttpRequestMessage request = new(HttpMethod.Head, GetUri(key));
 			using HttpResponseMessage response = await client.SendAsync(request, cancellationToken);
 			return response.IsSuccessStatusCode;
 		}
@@ -58,7 +58,7 @@ namespace EpicGames.Horde.Storage.ObjectStores
 		{
 			using HttpClient client = _createHttpClient();
 
-			using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Head, GetUri(key));
+			using HttpRequestMessage request = new(HttpMethod.Head, GetUri(key));
 			using HttpResponseMessage response = await client.SendAsync(request, cancellationToken);
 
 			if (response.IsSuccessStatusCode)
@@ -81,7 +81,7 @@ namespace EpicGames.Horde.Storage.ObjectStores
 		{
 			using HttpClient client = _createHttpClient();
 
-			using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, GetUri(key));
+			using HttpRequestMessage request = new(HttpMethod.Get, GetUri(key));
 			if (offset > 0 || length != null)
 			{
 				request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(offset, length);
@@ -103,18 +103,18 @@ namespace EpicGames.Horde.Storage.ObjectStores
 
 		/// <inheritdoc/>
 		public ValueTask<Uri?> TryGetReadRedirectAsync(ObjectKey key, CancellationToken cancellationToken = default)
-			=> new ValueTask<Uri?>(GetUri(key));
+			=> new(GetUri(key));
 
 		/// <inheritdoc/>
 		public ValueTask<Uri?> TryGetWriteRedirectAsync(ObjectKey key, CancellationToken cancellationToken = default)
-			=> new ValueTask<Uri?>(GetUri(key));
+			=> new(GetUri(key));
 
 		/// <inheritdoc/>
 		public async Task WriteAsync(ObjectKey key, Stream stream, CancellationToken cancellationToken = default)
 		{
 			using HttpClient client = _createHttpClient();
 
-			using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Put, GetUri(key));
+			using HttpRequestMessage request = new(HttpMethod.Put, GetUri(key));
 			request.Content = new StreamContent(stream);
 
 			using HttpResponseMessage response = await client.SendAsync(request, cancellationToken);

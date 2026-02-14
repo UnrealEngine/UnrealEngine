@@ -25,7 +25,7 @@ namespace UnrealBuildBase
 			}
 			else if (ex is JsonException jsonException)
 			{
-				FileReference source = new FileReference(jsonException.Path ?? jsonException.Source ?? "unknown");
+				FileReference source = new(jsonException.Path ?? jsonException.Source ?? "unknown");
 				LogValue fileValue = LogValue.SourceFile(source, source.GetFileName());
 				long line = jsonException.LineNumber ?? 0;
 				logger.LogError(KnownLogEvents.Compiler, "{File}({Line}): error: {Message}", fileValue, line, ExceptionUtils.FormatExceptionDetails(ex));

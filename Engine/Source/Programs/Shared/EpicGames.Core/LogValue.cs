@@ -13,20 +13,20 @@ namespace EpicGames.Core
 	public static class LogValueType
 	{
 #pragma warning disable CS1591
-		public static readonly Utf8String Asset = new Utf8String("Asset");
-		public static readonly Utf8String SourceFile = new Utf8String("SourceFile");
-		public static readonly Utf8String Object = new Utf8String("Object"); // Arbitrary structured object
-		public static readonly Utf8String Channel = new Utf8String("Channel");
-		public static readonly Utf8String Severity = new Utf8String("Severity");
-		public static readonly Utf8String Message = new Utf8String("Message");
-		public static readonly Utf8String LineNumber = new Utf8String("Line");
-		public static readonly Utf8String ColumnNumber = new Utf8String("Column");
-		public static readonly Utf8String Symbol = new Utf8String("Symbol");
-		public static readonly Utf8String ErrorCode = new Utf8String("ErrorCode");
-		public static readonly Utf8String ToolName = new Utf8String("ToolName");
-		public static readonly Utf8String ScreenshotTest = new Utf8String("ScreenshotTest");
-		public static readonly Utf8String DepotPath = new Utf8String("DepotPath");
-		public static readonly Utf8String Link = new Utf8String("Link");
+		public static readonly Utf8String Asset = new("Asset");
+		public static readonly Utf8String SourceFile = new("SourceFile");
+		public static readonly Utf8String Object = new("Object"); // Arbitrary structured object
+		public static readonly Utf8String Channel = new("Channel");
+		public static readonly Utf8String Severity = new("Severity");
+		public static readonly Utf8String Message = new("Message");
+		public static readonly Utf8String LineNumber = new("Line");
+		public static readonly Utf8String ColumnNumber = new("Column");
+		public static readonly Utf8String Symbol = new("Symbol");
+		public static readonly Utf8String ErrorCode = new("ErrorCode");
+		public static readonly Utf8String ToolName = new("ToolName");
+		public static readonly Utf8String ScreenshotTest = new("ScreenshotTest");
+		public static readonly Utf8String DepotPath = new("DepotPath");
+		public static readonly Utf8String Link = new("Link");
 #pragma warning restore CS1591
 	}
 

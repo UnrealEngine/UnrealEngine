@@ -15,7 +15,7 @@ namespace EpicGames.Horde.Tests.Storage
 	[TestClass]
 	public class BlobPipelineTests
 	{
-		static readonly BlobType s_blobType = new BlobType(Guid.Empty, 1);
+		static readonly BlobType s_blobType = new(Guid.Empty, 1);
 
 		[TestMethod]
 		public async Task TestAsync()
@@ -32,7 +32,7 @@ namespace EpicGames.Horde.Tests.Storage
 				}
 			}
 
-			await using (BlobPipeline<IoHash> pipeline = new BlobPipeline<IoHash>())
+			await using (BlobPipeline<IoHash> pipeline = new())
 			{
 				foreach (IHashedBlobRef blobRef in handles)
 				{

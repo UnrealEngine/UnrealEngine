@@ -102,7 +102,7 @@ namespace EpicGames.Core
 				return null;
 			}
 
-			List<T> items = new List<T>(numItems);
+			List<T> items = new(numItems);
 			for (int idx = 0; idx < numItems; idx++)
 			{
 				items.Add(readElement());
@@ -127,7 +127,7 @@ namespace EpicGames.Core
 				return null;
 			}
 
-			Dictionary<TKey, TValue> items = new Dictionary<TKey, TValue>(numItems);
+			Dictionary<TKey, TValue> items = new(numItems);
 			for (int idx = 0; idx < numItems; idx++)
 			{
 				TKey key = readKey();

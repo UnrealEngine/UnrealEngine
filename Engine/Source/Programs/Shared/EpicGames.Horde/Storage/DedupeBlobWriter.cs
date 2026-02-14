@@ -20,7 +20,7 @@ namespace EpicGames.Horde.Storage
 		class DedupeCache
 		{
 			readonly int _maxKeys;
-			readonly Queue<BlobKey> _blobKeys = new Queue<BlobKey>();
+			readonly Queue<BlobKey> _blobKeys = new();
 			readonly Dictionary<BlobKey, IHashedBlobRef> _blobKeyToHandle = [];
 
 			public DedupeCache(int maxKeys)
@@ -45,7 +45,7 @@ namespace EpicGames.Horde.Storage
 
 		class WrappedHandle : IHashedBlobRef
 		{
-			public object _lockObject = new object();
+			public object _lockObject = new();
 			public IHashedBlobRef? _inner;
 
 			/// <inheritdoc/>
@@ -136,7 +136,7 @@ namespace EpicGames.Horde.Storage
 		{
 			ReadOnlyMemory<byte> data = _inner.GetOutputBuffer(size, size).Slice(0, size);
 			IoHash hash = IoHash.Compute(data.Span);
-			BlobKey key = new BlobKey(hash, type);
+			BlobKey key = new(hash, type);
 
 			WrappedHandle? wrappedHandle;
 			lock (_cache)
@@ -167,7 +167,7 @@ namespace EpicGames.Horde.Storage
 		/// </summary>
 		public StorageStats GetStats()
 		{
-			StorageStats stats = new StorageStats();
+			StorageStats stats = new();
 			stats.Add("Cache hits", _numHits);
 			stats.Add("Cache hits size", _totalHitsSize);
 			stats.Add("Cache misses", _numMisses);
@@ -185,7 +185,7 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// Wraps a <see cref="IBlobWriter"/> with a <see cref="DedupeBlobWriter"/>
 		/// </summary>
-		public static DedupeBlobWriter WithDedupe(this IBlobWriter writer, int maxKeys = DedupeBlobWriter.DefaultMaxKeys) => new DedupeBlobWriter(writer, maxKeys);
+		public static DedupeBlobWriter WithDedupe(this IBlobWriter writer, int maxKeys = DedupeBlobWriter.DefaultMaxKeys) => new(writer, maxKeys);
 
 		/// <summary>
 		/// Creates a dedupe writer

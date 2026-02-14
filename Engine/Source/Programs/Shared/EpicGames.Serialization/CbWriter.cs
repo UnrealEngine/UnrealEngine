@@ -86,12 +86,12 @@ namespace EpicGames.Serialization
 		/// <summary>
 		/// Implicit conversion from a string
 		/// </summary>
-		public static implicit operator CbFieldName(string text) => new CbFieldName(new Utf8String(text));
+		public static implicit operator CbFieldName(string text) => new(new Utf8String(text));
 
 		/// <summary>
 		/// Implicit conversion from a utf8 string
 		/// </summary>
-		public static implicit operator CbFieldName(Utf8String text) => new CbFieldName(text);
+		public static implicit operator CbFieldName(Utf8String text) => new(text);
 	}
 
 	/// <summary>
@@ -144,9 +144,9 @@ namespace EpicGames.Serialization
 			}
 		}
 
-		readonly Scope _rootScope = new Scope { _fieldType = CbFieldType.Array };
-		readonly Stack<Scope> _openScopes = new Stack<Scope>();
-		readonly Stack<Scope> _freeScopes = new Stack<Scope>();
+		readonly Scope _rootScope = new() { _fieldType = CbFieldType.Array };
+		readonly Stack<Scope> _openScopes = new();
+		readonly Stack<Scope> _freeScopes = new();
 
 		Memory<byte> _buffer = Memory<byte>.Empty;
 		int _bufferPos = 0; // Offset of the first field in the current buffer

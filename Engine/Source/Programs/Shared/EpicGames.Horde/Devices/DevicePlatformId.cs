@@ -28,7 +28,7 @@ namespace EpicGames.Horde.Devices
 		public bool IsEmpty => Id.IsEmpty;
 
 		/// <inheritdoc cref="StringId.Sanitize(System.String)"/>
-		public static DevicePlatformId Sanitize(string text) => new DevicePlatformId(StringId.Sanitize(text));
+		public static DevicePlatformId Sanitize(string text) => new(StringId.Sanitize(text));
 
 		/// <inheritdoc/>
 		public override string ToString() => Id.ToString();
@@ -40,7 +40,7 @@ namespace EpicGames.Horde.Devices
 	class DevicePlatformIdConverter : StringIdConverter<DevicePlatformId>
 	{
 		/// <inheritdoc/>
-		public override DevicePlatformId FromStringId(StringId id) => new DevicePlatformId(id);
+		public override DevicePlatformId FromStringId(StringId id) => new(id);
 
 		/// <inheritdoc/>
 		public override StringId ToStringId(DevicePlatformId value) => value.Id;

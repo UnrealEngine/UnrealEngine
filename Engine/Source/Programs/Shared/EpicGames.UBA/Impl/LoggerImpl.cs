@@ -22,7 +22,7 @@ namespace EpicGames.UBA.Impl
 		readonly BeginScopeCallback _beginScopeCallbackDelegate;
 		readonly EndScopeCallback _endScopeCallbackDelegate;
 		readonly LogCallback _logCallbackDelegate;
-		readonly object _lock = new object();
+		readonly object _lock = new();
 
 		#region DllImport
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]

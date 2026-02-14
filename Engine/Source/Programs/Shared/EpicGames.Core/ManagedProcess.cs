@@ -148,7 +148,7 @@ namespace EpicGames.Core
 				}
 
 				// Configure the job object to terminate the processes added to it when the handle is closed
-				JOBOBJECT_EXTENDED_LIMIT_INFORMATION limitInformation = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+				JOBOBJECT_EXTENDED_LIMIT_INFORMATION limitInformation = new();
 				limitInformation.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK;
 				if (bKillOnJobClose)
 				{
@@ -478,7 +478,7 @@ namespace EpicGames.Core
 		/// Static lock object. This is used to synchronize the creation of child processes - in particular, the inheritance of stdout/stderr write pipes. If processes
 		/// inherit pipes meant for other processes, they won't be closed until both terminate.
 		/// </summary>
-		static readonly object s_lockObject = new object();
+		static readonly object s_lockObject = new();
 
 		/// <summary>
 		/// Used to perform CPU usage and resource accounting of all children process involved in a single compilation unit.
@@ -652,7 +652,7 @@ namespace EpicGames.Core
 					Marshal.Copy(environmentBytes.ToArray(), 0, environmentBlock, environmentBytes.Count);
 				}
 
-				PROCESS_INFORMATION processInfo = new PROCESS_INFORMATION();
+				PROCESS_INFORMATION processInfo = new();
 				try
 				{
 					// Get the flags to create the new process
@@ -690,7 +690,7 @@ namespace EpicGames.Core
 						try
 						{
 							// Create stdin and stdout pipes for the child process. We'll close the handles for the child process' ends after it's been created.
-							SECURITY_ATTRIBUTES securityAttributes = new SECURITY_ATTRIBUTES();
+							SECURITY_ATTRIBUTES securityAttributes = new();
 							securityAttributes.nLength = Marshal.SizeOf(securityAttributes);
 							securityAttributes.bInheritHandle = 1;
 
@@ -719,7 +719,7 @@ namespace EpicGames.Core
 							}
 
 							// Create the new process as suspended, so we can modify it before it starts executing (and potentially preempting us)
-							STARTUPINFO startupInfo = new STARTUPINFO();
+							STARTUPINFO startupInfo = new();
 							startupInfo.cb = Marshal.SizeOf(typeof(STARTUPINFOEX));
 							startupInfo.hStdInput = stdInRead;
 							startupInfo.hStdOutput = stdOutWrite;
@@ -792,7 +792,7 @@ namespace EpicGames.Core
 
 						uint groupProcessorCount = GetActiveProcessorCount(processorGroup);
 
-						GROUP_AFFINITY groupAffinity = new GROUP_AFFINITY();
+						GROUP_AFFINITY groupAffinity = new();
 						groupAffinity.Mask = ~0ul >> (int)(64 - groupProcessorCount);
 						groupAffinity.Group = processorGroup;
 						if (SetThreadGroupAffinity(processInfo.hThread, groupAffinity, null) == 0)
@@ -1077,7 +1077,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public async Task CopyToAsync(Func<byte[], int, int, CancellationToken, Task> writeOutputAsync, int bufferSize, CancellationToken cancellationToken)
 		{
-			TaskCompletionSource<bool> taskCompletionSource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<bool> taskCompletionSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
 			using (CancellationTokenRegistration registration = cancellationToken.Register(() => taskCompletionSource.SetResult(false)))
 			{
 				byte[] buffer = new byte[bufferSize];
@@ -1301,7 +1301,7 @@ namespace EpicGames.Core
 		{
 			if (_frameworkProcess == null)
 			{
-				using ProcessWaitHandle waitHandle = new ProcessWaitHandle(_processHandle!);
+				using ProcessWaitHandle waitHandle = new(_processHandle!);
 				await waitHandle.WaitOneAsync(cancellationToken);
 			}
 			else

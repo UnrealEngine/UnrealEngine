@@ -27,8 +27,8 @@ namespace UnrealBuildBase
 		{
 			// Need to execute this logic on a background thread, since mutex ownership on Linux has thread affinity (ie. mutexes be released on the
 			// same thread that acquires it, which is not guaranteed through an async continuation)
-			TaskCompletionSource<ExitCode> result = new TaskCompletionSource<ExitCode>();
-			Thread thread = new Thread(() => RunSingleInstanceThread(main, result, bWaitForUATMutex, logger));
+			TaskCompletionSource<ExitCode> result = new();
+			Thread thread = new(() => RunSingleInstanceThread(main, result, bWaitForUATMutex, logger));
 			thread.Start();
 			return await result.Task;
 		}
@@ -43,7 +43,7 @@ namespace UnrealBuildBase
 					?? Unreal.DotnetPath;
 
 				string mutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath(entryAssemblyLocation.GetFileNameWithoutExtension(), entryAssemblyLocation);
-				using (Mutex singleInstanceMutex = new Mutex(true, mutexName, out bool bCreatedMutex))
+				using (Mutex singleInstanceMutex = new(true, mutexName, out bool bCreatedMutex))
 				{
 					IsSoleInstance = bCreatedMutex;
 

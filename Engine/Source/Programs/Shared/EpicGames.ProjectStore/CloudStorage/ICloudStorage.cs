@@ -523,7 +523,7 @@ namespace EpicGames.ProjectStore
 			}
 
 			DirectoryReference engineBinariesDir = DirectoryReference.Combine(Unreal.RootDirectory, "Engine", "Binaries", binaryType);
-			FileReference zenExe = new FileReference(Path.Combine(engineBinariesDir.FullName, "zen" + RuntimePlatform.ExeExtension));
+			FileReference zenExe = new(Path.Combine(engineBinariesDir.FullName, "zen" + RuntimePlatform.ExeExtension));
 			ZenExePath = zenExe;
 
 			string binaryTypeDotnet = "win-x64";
@@ -537,7 +537,7 @@ namespace EpicGames.ProjectStore
 			}
 
 			DirectoryReference oidcDir = DirectoryReference.Combine(Unreal.RootDirectory, "Engine", "Binaries", "DotNET", "OidcToken", binaryTypeDotnet);
-			FileReference oidcExe = new FileReference(Path.Combine(oidcDir.FullName, "OidcToken" + RuntimePlatform.ExeExtension));
+			FileReference oidcExe = new(Path.Combine(oidcDir.FullName, "OidcToken" + RuntimePlatform.ExeExtension));
 
 			OidcTokenExePath = oidcExe;
 		}

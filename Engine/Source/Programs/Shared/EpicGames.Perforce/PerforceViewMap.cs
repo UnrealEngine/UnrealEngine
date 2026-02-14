@@ -348,7 +348,7 @@ namespace EpicGames.Perforce
 		/// <inheritdoc/>
 		public override string ToString()
 		{
-			StringBuilder builder = new StringBuilder();
+			StringBuilder builder = new();
 			if (!Include)
 			{
 				builder.Append('-');

@@ -39,7 +39,7 @@ namespace EpicGames.Core.Telemetry
 			HttpMessageHandler socketHandler = HttpMessageHandlers.CreateDefaultHandler();
 
 #pragma warning disable CA2000 // Dispose objects before losing scope
-			PolicyHttpMessageHandler pollyHandler = new PolicyHttpMessageHandler(GetRetryPolicy())
+			PolicyHttpMessageHandler pollyHandler = new(GetRetryPolicy())
 			{
 				InnerHandler = socketHandler,
 			};

@@ -23,7 +23,7 @@ namespace EpicGames.LogMatchers
 		// ASAN:		 =================================================================
 		// TSAN:		 ==================
 		// RaceDetector: =========================================
-		public static readonly Regex ReportStartPattern = new Regex(@"(^=+$)", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+		public static readonly Regex ReportStartPattern = new(@"(^=+$)", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Regex pattern that matches Report End
@@ -32,7 +32,7 @@ namespace EpicGames.LogMatchers
 		// ASAN:		 ==30562==ABORTING
 		// TSAN:		 ==================
 		// RaceDetector: =========================================
-		public static readonly Regex ReportEndPattern = new Regex(@"(End of Address Sanitizer report)|(^==\d+==(\s*\w+)?$)|(^=+$)", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
+		public static readonly Regex ReportEndPattern = new(@"(End of Address Sanitizer report)|(^==\d+==(\s*\w+)?$)|(^=+$)", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
 
 		/// <summary>
 		/// Regex pattern that matches Report Level
@@ -42,7 +42,7 @@ namespace EpicGames.LogMatchers
 		// TSAN:		 WARNING: ThreadSanitizer: data race (pid=6049)
 		// RaceDetector: WARNING: RaceDetector: data race detected
 		// Note, non-LLVM formats capture a SummaryReason group instead of Summary since we can't be sure if a separate summary line will exist
-		public static readonly Regex ReportLevelPattern = new Regex(
+		public static readonly Regex ReportLevelPattern = new(
 			@"^[\s\t]*(==\d+(?:\[0x\w+\])?==\s*)?" +
 			@"(?<ReportLevel>WARNING|ERROR):\s+" +
 			@"(" +
@@ -57,7 +57,7 @@ namespace EpicGames.LogMatchers
 		// e.g. Note line number, column number and BuildId are optional
 		// ASAN: #0 0x7f98a08bd08f in UObjectBase::GetFName() const /mnt/somepath/file.h:90:10
 		// TSAN: #0 MyType<Type, OtherType>::Function(unsigned long*&) const /mnt/somepath/file.h:90:10 (BinaryName+0x2bc102e0) (BuildId: 8b17597a9f5444a0)
-		public static readonly Regex StackTracePattern = new Regex(
+		public static readonly Regex StackTracePattern = new(
 			@"^[\s\t]+\#[\d]+\s+(0x[0-9a-fA-F]+\s+in\s+)?" + // The optional capture group is to handle ASAN's slightly different stack trace syntax from TSAN
 			@"(?<Symbol>.+?)\s" +
 			@"(?<SourceFile>(\/|\w:).+?)" +
@@ -71,7 +71,7 @@ namespace EpicGames.LogMatchers
 		/// </summary>
 		// e.g. This ordering is used to support VisualStudio logline hyperlinks
 		// RaceDetector: D:\build\++Fortnite\Sync\Engine\Source\Runtime\AssetRegistry\Private\AssetDataGatherer.cpp (1648):     [Inline Frame] UE::AssetDataGather::Private::FAssetDataDiscovery::IsSynchronous() 0x00007FFD6F6801B7",
-		public static readonly Regex RaceDetectorStackTracePattern = new Regex(
+		public static readonly Regex RaceDetectorStackTracePattern = new(
 			@"^(?<SourceFile>(\/|\w:)[^\(]+)" +
 			@"(\s\((?<Line>\d+)\))?:\s+" +
 			@"(?<Symbol>.+)\s" +
@@ -84,7 +84,7 @@ namespace EpicGames.LogMatchers
 		// ASAN: SUMMARY: AddressSanitizer: heap-use-after-free /some/path.cpp:169:33 in UObjectBase::GetFName() const
 		// TSAN: SUMMARY: ThreadSanitizer: data race /some/path.cpp:169:33 in MyType::Foo()
 		// RaceDetector: Doesn't provide a summary line so we must infer one from the whole report
-		public static readonly Regex SummaryPattern = new Regex(
+		public static readonly Regex SummaryPattern = new(
 			@"^[\s]*SUMMARY:\s+(?<SanitizerName>\w+)Sanitizer:\s*" +
 			@"(?<SummaryReason>[\w\s\-\(\)]+)\s" +
 			@"\(?(?<SourceFile>.+?)" +
@@ -179,7 +179,7 @@ namespace EpicGames.LogMatchers
 				EventId sanitizerId = KnownLogEvents.Sanitizer;
 				LogLevel reportLevel = LogLevel.Information;
 
-				LogEventBuilder builder = new LogEventBuilder(cursor);
+				LogEventBuilder builder = new(cursor);
 				builder.MoveNext();
 
 				while (builder.Current.CurrentLine != null)

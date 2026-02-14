@@ -11,7 +11,7 @@ namespace EpicGames.LogMatchers
 	/// </summary>
 	class ExitCodeEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_pattern = new Regex(
+		static readonly Regex s_pattern = new(
 			@"Editor terminated with exit code -?[1-9]" +
 			@"|(?:Error executing.+)(?:tool returned code)(.+)" +
 			@"|\s*RunU[AB]T ERROR:" +
@@ -34,7 +34,7 @@ namespace EpicGames.LogMatchers
 
 			if (numLines > 0)
 			{
-				LogEventBuilder builder = new LogEventBuilder(cursor);
+				LogEventBuilder builder = new(cursor);
 				builder.MoveNext(numLines - 1);
 				return builder.ToMatch(LogEventPriority.Low, LogLevel.Error, KnownLogEvents.ExitCode);
 			}

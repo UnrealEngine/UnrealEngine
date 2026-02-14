@@ -71,7 +71,7 @@ namespace EpicGames.Core
 		/// </example>
 		public static LogScopedPropertyBuilder WithProperty(this ILogger logger, string key, object value)
 		{
-			LogScopedPropertyBuilder builder = new LogScopedPropertyBuilder(logger);
+			LogScopedPropertyBuilder builder = new(logger);
 			builder.WithProperty(key, value);
 			return builder;
 		}

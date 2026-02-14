@@ -305,7 +305,7 @@ namespace EpicGames.Core
 		/// Constructs a DirectoryInfo object from this reference
 		/// </summary>
 		/// <returns>New DirectoryInfo object</returns>
-		public DirectoryInfo ToDirectoryInfo() => new DirectoryInfo(FullName);
+		public DirectoryInfo ToDirectoryInfo() => new(FullName);
 
 		#region System.IO.Directory Wrapper Methods
 

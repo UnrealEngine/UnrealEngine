@@ -19,11 +19,11 @@ namespace EpicGames.Perforce
 	/// </summary>
 	static class StringConstants
 	{
-		public static readonly Utf8String True = new Utf8String("true");
-		public static readonly Utf8String False = new Utf8String("false");
-		public static readonly Utf8String New = new Utf8String("new");
-		public static readonly Utf8String None = new Utf8String("none");
-		public static readonly Utf8String Default = new Utf8String("default");
+		public static readonly Utf8String True = new("true");
+		public static readonly Utf8String False = new("false");
+		public static readonly Utf8String New = new("new");
+		public static readonly Utf8String None = new("none");
+		public static readonly Utf8String Default = new("default");
 	}
 
 	/// <summary>
@@ -110,7 +110,7 @@ namespace EpicGames.Perforce
 		/// <inheritdoc/>
 		public override string ToString()
 		{
-			StringBuilder fullName = new StringBuilder(Tag.ToString());
+			StringBuilder fullName = new(Tag.ToString());
 			if (ParentRecords.Length > 0)
 			{
 				fullName.Append('0');
@@ -214,7 +214,7 @@ namespace EpicGames.Perforce
 					object? value = field.GetValue(null);
 					if (value != null)
 					{
-						Utf8String name = new Utf8String(attribute.Name);
+						Utf8String name = new(attribute.Name);
 						_nameToValue[name] = (int)value;
 						_valueToName[(int)value] = name;
 
@@ -354,7 +354,7 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// Unix epoch; used for converting times back into C# datetime objects
 		/// </summary>
-		public static readonly DateTime UnixEpoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+		public static readonly DateTime UnixEpoch = new(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
 		/// <summary>
 		/// Constant for the default changelist, where valid.
@@ -364,12 +364,12 @@ namespace EpicGames.Perforce
 		/// <summary>
 		/// Cached map of enum types to a lookup mapping from p4 strings to enum values.
 		/// </summary>
-		static readonly ConcurrentDictionary<Type, CachedEnumInfo> s_enumTypeToInfo = new ConcurrentDictionary<Type, CachedEnumInfo>();
+		static readonly ConcurrentDictionary<Type, CachedEnumInfo> s_enumTypeToInfo = new();
 
 		/// <summary>
 		/// Cached set of record 
 		/// </summary>
-		static readonly ConcurrentDictionary<Type, CachedRecordInfo> s_recordTypeToInfo = new ConcurrentDictionary<Type, CachedRecordInfo>();
+		static readonly ConcurrentDictionary<Type, CachedRecordInfo> s_recordTypeToInfo = new();
 
 		/// <summary>
 		/// Default type for info
@@ -508,7 +508,7 @@ namespace EpicGames.Perforce
 						rootRecord.RequiredTagsBitMask |= requiredTagBitMask;
 					}
 
-					TaggedPropertyInfo tagInfo = new TaggedPropertyInfo(new Utf8String(tagName), tagAttribute.Optional, parentRecords, property, requiredTagBitMask);
+					TaggedPropertyInfo tagInfo = new(new Utf8String(tagName), tagAttribute.Optional, parentRecords, property, requiredTagBitMask);
 
 					Type fieldType = property.PropertyType;
 
@@ -579,7 +579,7 @@ namespace EpicGames.Perforce
 				if (subElementAttribute != null)
 				{
 					Type newRecordType = property.PropertyType.GenericTypeArguments[0];
-					NestedRecordInfo newParentRecord = new NestedRecordInfo(property, GetCreateRecordDelegate(newRecordType));
+					NestedRecordInfo newParentRecord = new(property, GetCreateRecordDelegate(newRecordType));
 					AddRecordProperties(newRecordType, rootRecord, [.. parentRecords, newParentRecord]);
 				}
 			}
@@ -593,7 +593,7 @@ namespace EpicGames.Perforce
 				throw new PerforceException($"Unable to find default constructor for {type}");
 			}
 
-			DynamicMethod dynamicMethod = new DynamicMethod("_", type, null);
+			DynamicMethod dynamicMethod = new("_", type, null);
 			ILGenerator generator = dynamicMethod.GetILGenerator();
 			generator.Emit(OpCodes.Newobj, constructor);
 			generator.Emit(OpCodes.Ret);

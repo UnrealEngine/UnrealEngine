@@ -22,7 +22,7 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void ArgumentTests()
 		{
-			CaptureLogger logger = new CaptureLogger();
+			CaptureLogger logger = new();
 			logger.LogInformation("Test {Value} {@Value}", new TestClass { Foo = 123, Bar = "456" }, new TestClass { Foo = 789, Bar = "hello" });
 
 			LogEvent logEvent = logger.Events[0];
@@ -34,8 +34,8 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void RoundTripTests()
 		{
-			DateTime time = new DateTime(2024, 1, 1);
-			LogEvent ev = new LogEvent(time, LogLevel.Information, default, "hello", null, [KeyValuePair.Create<string, object?>("foo", new LogValue(new Utf8String("type"), "text"))], null);
+			DateTime time = new(2024, 1, 1);
+			LogEvent ev = new(time, LogLevel.Information, default, "hello", null, [KeyValuePair.Create<string, object?>("foo", new LogValue(new Utf8String("type"), "text"))], null);
 
 			JsonLogEvent jev = JsonLogEvent.Parse(ev.ToJsonBytes());
 			string jevs = jev.ToString();

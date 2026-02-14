@@ -49,7 +49,7 @@ namespace EpicGames.Perforce.Managed
 
 		public void UpdateMetadata()
 		{
-			FileInfo info = new FileInfo(GetFullName());
+			FileInfo info = new(GetFullName());
 			if (info.Exists)
 			{
 				_length = info.Length;
@@ -65,7 +65,7 @@ namespace EpicGames.Perforce.Managed
 
 		public string GetClientPath()
 		{
-			StringBuilder builder = new StringBuilder();
+			StringBuilder builder = new();
 			Directory.AppendClientPath(builder);
 			builder.Append(Name);
 			return builder.ToString();
@@ -73,7 +73,7 @@ namespace EpicGames.Perforce.Managed
 
 		public string GetFullName()
 		{
-			StringBuilder builder = new StringBuilder();
+			StringBuilder builder = new();
 			Directory.AppendFullPath(builder);
 			builder.Append(Path.DirectorySeparatorChar);
 			builder.Append(Name);

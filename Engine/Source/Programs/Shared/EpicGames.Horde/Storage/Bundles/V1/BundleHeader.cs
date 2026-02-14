@@ -124,7 +124,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		public void AppendTo(ReadOnlySequenceBuilder<byte> builder)
 		{
 			// Create a writer for the output data
-			ChunkedArrayMemoryWriter writer = new ChunkedArrayMemoryWriter();
+			ChunkedArrayMemoryWriter writer = new();
 
 			// Create the prelude
 			Span<byte> signatureData = writer.GetSpanAndAdvance(BundleSignature.NumBytes);
@@ -146,7 +146,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 			Packets.Write(writer);
 
 			// Fill in the length of the header, and append it to the builder
-			BundleSignature signature = new BundleSignature(BundleVersion.LatestV1, writer.Length);
+			BundleSignature signature = new(BundleVersion.LatestV1, writer.Length);
 			signature.Write(signatureData);
 
 			writer.AppendTo(builder);
@@ -157,7 +157,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		/// </summary>
 		public byte[] ToByteArray()
 		{
-			ReadOnlySequenceBuilder<byte> builder = new ReadOnlySequenceBuilder<byte>();
+			ReadOnlySequenceBuilder<byte> builder = new();
 			AppendTo(builder);
 			return builder.Construct().ToArray();
 		}
@@ -183,7 +183,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		/// <returns>New header object</returns>
 		public static BundleHeader Read(ReadOnlyMemory<byte> memory)
 		{
-			using ReadOnlyMemoryStream stream = new ReadOnlyMemoryStream(memory);
+			using ReadOnlyMemoryStream stream = new(memory);
 			return ReadAsync(stream).Result;
 		}
 #pragma warning restore VSTHRD002
@@ -240,10 +240,10 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 			byte[] exportHeaders = [];
 			byte[] exportReferences = [];
 
-			BundleTypeCollection types = new BundleTypeCollection();
-			BundleImportCollection imports = new BundleImportCollection();
-			BundleExportCollection exports = new BundleExportCollection();
-			BundlePacketCollection packets = new BundlePacketCollection();
+			BundleTypeCollection types = new();
+			BundleImportCollection imports = new();
+			BundleExportCollection exports = new();
+			BundlePacketCollection packets = new();
 
 			byte[] sectionHeader = new byte[SectionHeaderLength];
 			for (int offset = 0; offset < length;)
@@ -291,7 +291,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 
 		static BundleHeader ReadLegacy(ReadOnlyMemory<byte> memory)
 		{
-			MemoryReader reader = new MemoryReader(memory);
+			MemoryReader reader = new(memory);
 
 			BundleVersion version = (BundleVersion)reader.ReadUnsignedVarInt();
 			if (version > BundleVersion.RemoveAliases)
@@ -303,7 +303,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 
 			// Read the types
 			int numTypes = (int)reader.ReadUnsignedVarInt();
-			List<BlobType> types = new List<BlobType>(numTypes);
+			List<BlobType> types = new(numTypes);
 
 			for (int typeIdx = 0; typeIdx < numTypes; typeIdx++)
 			{
@@ -315,25 +315,25 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 
 			// Read the imports
 			int numImports = (int)reader.ReadUnsignedVarInt();
-			List<BlobLocator> imports = new List<BlobLocator>(numImports);
+			List<BlobLocator> imports = new(numImports);
 			List<BundleExportRef> allExportReferences = [];
 
 			for (int importIdx = 0; importIdx < numImports; importIdx++)
 			{
-				BlobLocator locator = new BlobLocator(reader.ReadUtf8String());
+				BlobLocator locator = new(reader.ReadUtf8String());
 				imports.Add(locator);
 
 				int[] exportIndexes = reader.ReadVariableLengthArray(() => (int)reader.ReadUnsignedVarInt());
 				for (int exportIdx = 0; exportIdx < exportIndexes.Length; exportIdx++)
 				{
-					BundleExportRef exportReference = new BundleExportRef(imports.Count - 1, exportIndexes[exportIdx]);
+					BundleExportRef exportReference = new(imports.Count - 1, exportIndexes[exportIdx]);
 					allExportReferences.Add(exportReference);
 				}
 			}
 
 			// Read the exports
 			int numExports = (int)reader.ReadUnsignedVarInt();
-			List<ExportInfo> exportInfos = new List<ExportInfo>(numExports);
+			List<ExportInfo> exportInfos = new(numExports);
 
 			for (int exportIdx = 0; exportIdx < numExports; exportIdx++)
 			{
@@ -739,7 +739,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		/// <summary>
 		/// Hash of the node data
 		/// </summary>
-		public IoHash Hash => new IoHash(Data.Slice(0, 20).Span);
+		public IoHash Hash => new(Data.Slice(0, 20).Span);
 
 		/// <summary>
 		/// Type id of the node. Can be used to look up the type information from the bundle header.
@@ -764,7 +764,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		/// <summary>
 		/// References to other nodes
 		/// </summary>
-		public BundleExportRefCollection References => new BundleExportRefCollection(Data.Slice(32));
+		public BundleExportRefCollection References => new(Data.Slice(32));
 
 		/// <summary>
 		/// Constructor
@@ -857,7 +857,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 			{
 				ReadOnlyMemory<byte> exportData = data.Slice(index * BundleExport.NumHeaderBytes, BundleExport.NumHeaderBytes);
 
-				BundleExportRefCollection exportRefs = new BundleExportRefCollection();
+				BundleExportRefCollection exportRefs = new();
 				if (refs.Length > 0)
 				{
 					int minOffset = BinaryPrimitives.ReadInt32LittleEndian(refs.Span.Slice(index * sizeof(int)));

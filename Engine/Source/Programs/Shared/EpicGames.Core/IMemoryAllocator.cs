@@ -114,10 +114,10 @@ namespace EpicGames.Core
 			byte* GetPointer() => (byte*)_handle.ToPointer();
 
 			/// <inheritdoc/>
-			public override Span<byte> GetSpan() => new Span<byte>(GetPointer(), _length);
+			public override Span<byte> GetSpan() => new(GetPointer(), _length);
 
 			/// <inheritdoc/>
-			public override MemoryHandle Pin(int elementIndex) => new MemoryHandle(GetPointer() + elementIndex);
+			public override MemoryHandle Pin(int elementIndex) => new(GetPointer() + elementIndex);
 
 			/// <inheritdoc/>
 			public override void Unpin() { }
@@ -174,10 +174,10 @@ namespace EpicGames.Core
 			}
 
 			/// <inheritdoc/>
-			public override Span<byte> GetSpan() => new Span<byte>(_pointer, _length);
+			public override Span<byte> GetSpan() => new(_pointer, _length);
 
 			/// <inheritdoc/>
-			public override MemoryHandle Pin(int elementIndex) => new MemoryHandle(_pointer + elementIndex);
+			public override MemoryHandle Pin(int elementIndex) => new(_pointer + elementIndex);
 
 			/// <inheritdoc/>
 			public override void Unpin() { }
@@ -254,10 +254,10 @@ namespace EpicGames.Core
 				=> $"{_tag ?? "???"} ({_allocation?.Memory.Length ?? 0} bytes)";
 		}
 
-		readonly object _lockObject = new object();
+		readonly object _lockObject = new();
 		readonly IMemoryAllocator<byte> _inner;
 		long _allocatedSize;
-		readonly LinkedList<MemoryAllocation> _allocations = new LinkedList<MemoryAllocation>();
+		readonly LinkedList<MemoryAllocation> _allocations = new();
 
 		/// <summary>
 		/// Total size of allocated memory

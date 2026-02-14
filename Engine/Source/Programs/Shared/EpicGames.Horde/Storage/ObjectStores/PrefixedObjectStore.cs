@@ -19,7 +19,7 @@ namespace EpicGames.Horde.Storage.ObjectStores
 		/// <inheritdoc/>
 		public bool SupportsRedirects => _inner.SupportsRedirects;
 
-		ObjectKey GetKeyWithPrefix(ObjectKey key) => new ObjectKey(_prefix + key.Path);
+		ObjectKey GetKeyWithPrefix(ObjectKey key) => new(_prefix + key.Path);
 
 		/// <summary>
 		/// Constructor

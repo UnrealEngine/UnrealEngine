@@ -163,7 +163,7 @@ namespace EpicGames.Horde.Compute
 
 		void AttachBuffer(IpcMessage message, int channelId, string bufferName)
 		{
-			MemoryWriter writer = new MemoryWriter(_commandBufferWriter.GetWriteBuffer());
+			MemoryWriter writer = new(_commandBufferWriter.GetWriteBuffer());
 			writer.WriteUnsignedVarInt((int)message);
 			writer.WriteUnsignedVarInt(channelId);
 			writer.WriteString(bufferName);
@@ -250,7 +250,7 @@ namespace EpicGames.Horde.Compute
 				while (await ipcReader.WaitToReadAsync(1, cancellationToken))
 				{
 					ReadOnlyMemory<byte> memory = ipcReader.GetReadBuffer();
-					MemoryReader reader = new MemoryReader(memory);
+					MemoryReader reader = new(memory);
 
 					IpcMessage message = (IpcMessage)reader.ReadUnsignedVarInt();
 					try
@@ -321,7 +321,7 @@ namespace EpicGames.Horde.Compute
 		class RecvBuffer : IDisposable
 		{
 			public ComputeBufferWriter? _writer;
-			public readonly SemaphoreSlim Semaphore = new SemaphoreSlim(1);
+			public readonly SemaphoreSlim Semaphore = new(1);
 			public int _refCount = 1;
 
 			public RecvBuffer(ComputeBufferWriter writer) => _writer = writer;
@@ -346,7 +346,7 @@ namespace EpicGames.Horde.Compute
 		class SendBuffer : IDisposable
 		{
 			public ComputeBufferReader? _reader;
-			public readonly SemaphoreSlim Semaphore = new SemaphoreSlim(1);
+			public readonly SemaphoreSlim Semaphore = new(1);
 			[SuppressMessage("Usage", "CA2213:Disposable fields should be disposed")]
 			public readonly BackgroundTask Task;
 			int _refCount = 1;
@@ -374,7 +374,7 @@ namespace EpicGames.Horde.Compute
 			}
 		}
 
-		readonly object _lockObject = new object();
+		readonly object _lockObject = new();
 
 		bool _complete;
 		bool _isClosing;
@@ -386,7 +386,7 @@ namespace EpicGames.Horde.Compute
 		BackgroundTask? _recvTask;
 		readonly Dictionary<int, RecvBuffer> _recvBuffers = [];
 
-		readonly SemaphoreSlim _sendSemaphore = new SemaphoreSlim(1, 1);
+		readonly SemaphoreSlim _sendSemaphore = new(1, 1);
 		readonly Dictionary<int, SendBuffer> _sendBuffers = [];
 
 		/// <inheritdoc/>
@@ -634,8 +634,8 @@ namespace EpicGames.Horde.Compute
 		}
 
 		readonly byte[] _header = new byte[8];
-		readonly SendSegment _headerSegment = new SendSegment();
-		readonly SendSegment _bodySegment = new SendSegment();
+		readonly SendSegment _headerSegment = new();
+		readonly SendSegment _bodySegment = new();
 
 		/// <inheritdoc/>
 		async ValueTask SendAsync(int id, ReadOnlyMemory<byte> memory, CancellationToken cancellationToken = default)
@@ -659,7 +659,7 @@ namespace EpicGames.Horde.Compute
 				_headerSegment.Set(_header, _bodySegment, 0);
 				_bodySegment.Set(memory, null, _header.Length);
 
-				ReadOnlySequence<byte> sequence = new ReadOnlySequence<byte>(_headerSegment, 0, _bodySegment, memory.Length);
+				ReadOnlySequence<byte> sequence = new(_headerSegment, 0, _bodySegment, memory.Length);
 				await _transport.SendAsync(sequence, cancellationToken);
 			}
 			finally
@@ -774,7 +774,7 @@ namespace EpicGames.Horde.Compute
 				}
 
 				ComputeBufferReader sendBufferReader = sendBuffer.CreateReader();
-				SendBuffer sendBufferInfo = new SendBuffer(sendBufferReader, (buffer, ctx) => SendFromBufferAsync(channelId, buffer, ctx));
+				SendBuffer sendBufferInfo = new(sendBufferReader, (buffer, ctx) => SendFromBufferAsync(channelId, buffer, ctx));
 				_sendBuffers.Add(channelId, sendBufferInfo);
 			}
 		}

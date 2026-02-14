@@ -84,7 +84,7 @@ namespace EpicGames.MsBuild
 		{
 			Stopwatch stopwatch = Stopwatch.StartNew();
 			FileReference csharpTargetsFile = FileReference.Combine(hook.EngineDirectory, "Source", "Programs", "Shared", "UnrealEngine.CSharp.targets");
-			Dictionary<string, string> globalProperties = new Dictionary<string, string>
+			Dictionary<string, string> globalProperties = new()
 			{
 				{ "EngineDir", hook.EngineDirectory.FullName },
 				{ "EnginePath", hook.EngineDirectory.FullName },
@@ -107,7 +107,7 @@ namespace EpicGames.MsBuild
 			ConcurrentDictionary<FileReference, CsProjBuildRecordEntry> buildRecords = new(hook.ValidBuildRecords);
 			IEnumerable<FileReference> outOfDateProjects = foundProjects.Except(buildRecords.Keys).Distinct();
 
-			using ProjectCollection projectCollection = new ProjectCollection(globalProperties);
+			using ProjectCollection projectCollection = new(globalProperties);
 			ConcurrentDictionary<FileReference, Project> projects = new();
 			ConcurrentBag<FileReference> platformSpecificProjects = [];
 			logger.LogDebug("Setup {Count} projects time: {TimeSeconds:0.00} s", foundProjects.Count, stopwatch.Elapsed.TotalSeconds);
@@ -196,10 +196,10 @@ namespace EpicGames.MsBuild
 				}
 				string targetPath = Path.GetRelativePath(project.DirectoryPath, project.ExpandString(project.GetPropertyValue("TargetPath")));
 
-				FileReference projectPath = new FileReference(project.FullPath);
+				FileReference projectPath = new(project.FullPath);
 				FileReference buildRecordPath = ConstructBuildRecordPath(hook, projectPath, baseDirectories);
 
-				CsProjBuildRecord buildRecord = new CsProjBuildRecord()
+				CsProjBuildRecord buildRecord = new()
 				{
 					Version = CsProjBuildRecord.CurrentVersion,
 					TargetPath = targetPath,
@@ -258,7 +258,7 @@ namespace EpicGames.MsBuild
 					Remove = [.. glob.Removes.Select(CleanGlobString).Order()]
 				}));
 
-				CsProjBuildRecordEntry entry = new CsProjBuildRecordEntry(projectPath, buildRecordPath, buildRecord);
+				CsProjBuildRecordEntry entry = new(projectPath, buildRecordPath, buildRecord);
 				buildRecords.AddOrUpdate(entry.ProjectFile, entry, (key, oldValue) => entry);
 			});
 
@@ -340,7 +340,7 @@ namespace EpicGames.MsBuild
 			});
 
 			// write all build records
-			JsonSerializerOptions jsonOptions = new JsonSerializerOptions { WriteIndented = true };
+			JsonSerializerOptions jsonOptions = new() { WriteIndented = true };
 			Parallel.ForEach(buildRecords.Values, entry =>
 			{
 				// write all build records
@@ -392,7 +392,7 @@ namespace EpicGames.MsBuild
 			FileReference projectPath = FileReference.Combine(hook.EngineDirectory, "Intermediate", "Build", "EpicGames.ScriptBuild.props");
 
 			XNamespace ns = XNamespace.Get("http://schemas.microsoft.com/developer/msbuild/2003");
-			XDocument document = new XDocument(
+			XDocument document = new(
 				new XElement(ns + "Project",
 					new XAttribute("ToolsVersion", "Current"),
 					new XElement(ns + "ItemGroup",
@@ -407,10 +407,10 @@ namespace EpicGames.MsBuild
 				)
 			);
 
-			StringBuilder output = new StringBuilder();
+			StringBuilder output = new();
 			output.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
 
-			XmlWriterSettings xmlSettings = new XmlWriterSettings();
+			XmlWriterSettings xmlSettings = new();
 			xmlSettings.Async = true;
 			xmlSettings.Encoding = new UTF8Encoding(false);
 			xmlSettings.Indent = true;
@@ -427,7 +427,7 @@ namespace EpicGames.MsBuild
 
 		private static async Task<bool> RunDotnetAsync(IEnumerable<string> arguments, CsProjBuildHook hook, ILogger logger, CancellationToken cancellationToken)
 		{
-			ProcessStartInfo startInfo = new ProcessStartInfo
+			ProcessStartInfo startInfo = new()
 			{
 				FileName = hook.DotnetPath.FullName,
 				Arguments = String.Join(' ', arguments),
@@ -439,11 +439,11 @@ namespace EpicGames.MsBuild
 			};
 			startInfo.EnvironmentVariables["DOTNET_MULTILEVEL_LOOKUP"] = "0"; // use only the bundled dotnet installation - ignore any other/system dotnet install
 
-			using LogEventParser parser = new LogEventParser(logger);
+			using LogEventParser parser = new(logger);
 			parser.AddMatchers(Log.EventParser.EnabledMatchers);
 
 			logger.LogDebug("Running: {Application} {Arguments}", startInfo.FileName, startInfo.Arguments);
-			using Process dotnetProcess = new Process();
+			using Process dotnetProcess = new();
 			dotnetProcess.StartInfo = startInfo;
 			dotnetProcess.OutputDataReceived += (sender, args) =>
 			{

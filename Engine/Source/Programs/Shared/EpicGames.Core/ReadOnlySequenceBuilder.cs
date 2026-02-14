@@ -58,12 +58,12 @@ namespace EpicGames.Core
 				return ReadOnlySequence<T>.Empty;
 			}
 
-			Segment first = new Segment(0, segments[0]);
+			Segment first = new(0, segments[0]);
 			Segment last = first;
 
 			for (int idx = 1; idx < segments.Count; idx++)
 			{
-				Segment next = new Segment(last.RunningIndex + last.Memory.Length, segments[idx]);
+				Segment next = new(last.RunningIndex + last.Memory.Length, segments[idx]);
 				last.SetNext(next);
 				last = next;
 			}

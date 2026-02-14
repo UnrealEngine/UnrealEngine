@@ -116,7 +116,7 @@ namespace EpicGames.Horde.Compute.Clients
 
 		async IAsyncEnumerable<RemoteComputeSocket> ConnectAsync(ILogger logger, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
-			using Socket listener = new Socket(SocketType.Stream, ProtocolType.IP);
+			using Socket listener = new(SocketType.Stream, ProtocolType.IP);
 			listener.Bind(new IPEndPoint(IPAddress.Loopback, _port));
 			listener.Listen();
 
@@ -132,12 +132,12 @@ namespace EpicGames.Horde.Compute.Clients
 
 		static async Task RunAgentAsync(string hordeAgentAssembly, int port, ILogger logger, CancellationToken cancellationToken)
 		{
-			using ManagedProcessGroup group = new ManagedProcessGroup();
+			using ManagedProcessGroup group = new();
 			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 			{
 				List<string> arguments = [hordeAgentAssembly, "computeworker", $"-port={port}"];
 
-				using ManagedProcess process = new ManagedProcess(group, "dotnet", CommandLineArguments.Join(arguments), null, null, ProcessPriorityClass.Normal);
+				using ManagedProcess process = new(group, "dotnet", CommandLineArguments.Join(arguments), null, null, ProcessPriorityClass.Normal);
 
 				string? line;
 				while ((line = await process.ReadLineAsync(cancellationToken)) != null)
@@ -149,7 +149,7 @@ namespace EpicGames.Horde.Compute.Clients
 			}
 			else
 			{
-				using Process process = new Process();
+				using Process process = new();
 				process.StartInfo.FileName = "dotnet";
 				process.StartInfo.ArgumentList.Add(hordeAgentAssembly);
 				process.StartInfo.ArgumentList.Add("computeworker");

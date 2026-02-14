@@ -52,8 +52,8 @@ namespace EpicGames.Serialization
 				throw new Exception($"Was not able to read package header, not enough bytes. Bytes read: {readBytes}");
 			}
 
-			using MemoryStream ms = new MemoryStream(buf);
-			using BinaryReader reader = new BinaryReader(ms);
+			using MemoryStream ms = new(buf);
+			using BinaryReader reader = new(ms);
 			uint headerMagic = reader.ReadUInt32();
 			if (headerMagic != CbPackageConstants.CbPackageHeaderMagic)
 			{
@@ -69,7 +69,7 @@ namespace EpicGames.Serialization
 
 		public readonly void Write(Stream stream)
 		{
-			using BinaryWriter writer = new BinaryWriter(stream, Encoding.ASCII, leaveOpen: true);
+			using BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true);
 			writer.Write(HeaderMagic);
 			writer.Write(AttachmentCount);
 			writer.Write(Reserved1);
@@ -132,8 +132,8 @@ namespace EpicGames.Serialization
 			{
 				throw new Exception($"Was not able to read package attachment entry, not enough bytes. Bytes read: {readBytes}");
 			}
-			using MemoryStream ms = new MemoryStream(buf);
-			using BinaryReader reader = new BinaryReader(ms);
+			using MemoryStream ms = new(buf);
+			using BinaryReader reader = new(ms);
 			ulong payloadSize = reader.ReadUInt64();
 
 			uint flags = reader.ReadUInt32();
@@ -155,7 +155,7 @@ namespace EpicGames.Serialization
 		/// <param name="stream"></param>
 		internal readonly void Write(Stream stream)
 		{
-			using BinaryWriter writer = new BinaryWriter(stream, Encoding.ASCII, leaveOpen: true);
+			using BinaryWriter writer = new(stream, Encoding.ASCII, leaveOpen: true);
 			writer.Write(PayloadSize);
 			writer.Write((uint)Flags);
 			writer.Write(AttachmentHash.ToByteArray());
@@ -314,7 +314,7 @@ namespace EpicGames.Serialization
 		/// <returns></returns>
 		public void AddAttachment(IoHash attachmentHash, CbPackageAttachmentFlags flags, byte[] blobMemory)
 		{
-			CbPackageAttachmentEntry entry = new CbPackageAttachmentEntry()
+			CbPackageAttachmentEntry entry = new()
 			{
 				AttachmentHash = attachmentHash,
 				Flags = flags,
@@ -334,7 +334,7 @@ namespace EpicGames.Serialization
 		/// <returns></returns>
 		public void AddAttachment(IoHash attachmentHash, CbPackageAttachmentFlags flags, Stream stream, ulong length)
 		{
-			CbPackageAttachmentEntry entry = new CbPackageAttachmentEntry()
+			CbPackageAttachmentEntry entry = new()
 			{
 				AttachmentHash = attachmentHash,
 				Flags = flags,
@@ -350,7 +350,7 @@ namespace EpicGames.Serialization
 		/// <returns></returns>
 		public async Task<byte[]> ToByteArrayAsync()
 		{
-			MemoryStream packageBuffer = new MemoryStream();
+			MemoryStream packageBuffer = new();
 
 			if (_streamAttachments.Count == 0)
 			{
@@ -358,7 +358,7 @@ namespace EpicGames.Serialization
 			}
 
 			// we will overwrite this header again after building the package builder
-			CbPackageHeader header = new CbPackageHeader
+			CbPackageHeader header = new()
 			{
 				HeaderMagic = CbPackageConstants.CbPackageHeaderMagic,
 				AttachmentCount = (uint)_streamAttachments.Count - 1, // the root object does not count as a attachment

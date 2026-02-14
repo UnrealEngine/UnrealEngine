@@ -12,13 +12,13 @@ namespace EpicGames.LogMatchers
 	/// </summary>
 	class MicrosoftEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_warningCodePattern = new Regex(
+		static readonly Regex s_warningCodePattern = new(
 			@"(?<severity>(?:error|warning)) " +
 			@"(?<code>[a-zA-Z]+[0-9]+)\s*:");
 
-		static readonly Regex s_fileOrToolPattern = new Regex(@"^\s*(.*[^\s])\s*:");
+		static readonly Regex s_fileOrToolPattern = new(@"^\s*(.*[^\s])\s*:");
 
-		static readonly Regex s_fileLinePattern = new Regex(@"^\s*(?<file>.*)\((?<line>\d+)(?:, (?<column>\d+))?\)\s*:$");
+		static readonly Regex s_fileLinePattern = new(@"^\s*(?<file>.*)\((?<line>\d+)(?:, (?<column>\d+))?\)\s*:$");
 
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
@@ -32,7 +32,7 @@ namespace EpicGames.LogMatchers
 				Match fileOrToolMatch = s_fileOrToolPattern.Match(prefix);
 				if (fileOrToolMatch.Success)
 				{
-					LogEventBuilder builder = new LogEventBuilder(cursor);
+					LogEventBuilder builder = new(cursor);
 
 					Match fileMatch = s_fileLinePattern.Match(fileOrToolMatch.Value);
 					if (fileMatch.Success)

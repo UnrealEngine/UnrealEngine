@@ -16,7 +16,7 @@ namespace EpicGames.Horde.Artifacts
 	public readonly record struct ArtifactId(BinaryId Id)
 	{
 		/// <inheritdoc cref="BinaryId.Parse(System.String)"/>
-		public static ArtifactId Parse(string text) => new ArtifactId(BinaryId.Parse(text));
+		public static ArtifactId Parse(string text) => new(BinaryId.Parse(text));
 
 		/// <inheritdoc/>
 		public override readonly string ToString() => Id.ToString();
@@ -28,7 +28,7 @@ namespace EpicGames.Horde.Artifacts
 	class ArtifactIdConverter : BinaryIdConverter<ArtifactId>
 	{
 		/// <inheritdoc/>
-		public override ArtifactId FromBinaryId(BinaryId id) => new ArtifactId(id);
+		public override ArtifactId FromBinaryId(BinaryId id) => new(id);
 
 		/// <inheritdoc/>
 		public override BinaryId ToBinaryId(ArtifactId value) => value.Id;

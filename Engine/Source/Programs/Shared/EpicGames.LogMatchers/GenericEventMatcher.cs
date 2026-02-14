@@ -12,13 +12,13 @@ namespace EpicGames.LogMatchers
 	/// </summary>
 	class GenericEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_fatalPattern = new Regex(
+		static readonly Regex s_fatalPattern = new(
 			@"^\s*(FATAL|fatal error):");
 
-		static readonly Regex s_warningErrorPattern = new Regex(
+		static readonly Regex s_warningErrorPattern = new(
 			@"(?<!\w)(?i)(WARNING|ERROR) ?(\([^)]+\)|\[[^\]]+\])?:(?: |$)");
 
-		static readonly Regex s_errorPattern = new Regex(
+		static readonly Regex s_errorPattern = new(
 			@"[Ee]rror [A-Z]\d+\s:");
 
 		/// <inheritdoc/>

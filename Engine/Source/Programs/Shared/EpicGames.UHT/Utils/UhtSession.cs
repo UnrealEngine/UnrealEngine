@@ -330,10 +330,10 @@ namespace EpicGames.UHT.Utils
 		public string GetShortestIncludePath(UHTManifest.Module moduleObj, string filePath)
 		{
 			string? relativePath = null;
-			FileReference fileRef = new FileReference(filePath);
+			FileReference fileRef = new(filePath);
 			foreach (string includePath in moduleObj.IncludePaths)
 			{
-				DirectoryReference includePathRef = new DirectoryReference(includePath);
+				DirectoryReference includePathRef = new(includePath);
 				if (fileRef.IsUnderDirectory(new(includePath)))
 				{
 					if (relativePath == null || (filePath.Length - includePath.Length - 1) < relativePath.Length)
@@ -2017,7 +2017,7 @@ namespace EpicGames.UHT.Utils
 				throw new UhtException(String.Format("Error reading engine version header '{0}': {1}", versionHeader, ex));
 			}
 
-			EngineVersion loadedVersion = new EngineVersion();
+			EngineVersion loadedVersion = new();
 			bool gotMajor = false, gotMinor = false, gotPatch = false;
 			Regex versionRegex = GetEngineVersionFragmentRegex();
 			foreach (string line in lines)

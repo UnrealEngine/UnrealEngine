@@ -23,7 +23,7 @@ namespace EpicGames.Horde.Tests
 		[TestMethod]
 		public void NgramTests()
 		{
-			NgramSetBuilder builder = new NgramSetBuilder();
+			NgramSetBuilder builder = new();
 
 			ulong[] values = [1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 377, 610, 987, 1597, 2584, 4181, 6765, 10946, 0xfedcba9876543210UL];
 			foreach (ulong value in values)
@@ -43,7 +43,7 @@ namespace EpicGames.Horde.Tests
 			KeyValueStorageNamespace store = KeyValueStorageNamespace.CreateInMemory();
 
 			// Write the test data to the log file in blocks
-			LogBuilder builder = new LogBuilder(LogFormat.Text, 1, 1, NullLogger.Instance);
+			LogBuilder builder = new(LogFormat.Text, 1, 1, NullLogger.Instance);
 
 			int readOffset = 0;
 			int readLineIndex = 0;
@@ -112,7 +112,7 @@ namespace EpicGames.Horde.Tests
 				"wx\n"
 			];
 
-			LogBuilder builder = new LogBuilder(LogFormat.Text, 1, 1, NullLogger.Instance);
+			LogBuilder builder = new(LogFormat.Text, 1, 1, NullLogger.Instance);
 			for (int lineIdx = 0; lineIdx < lines.Length; lineIdx++)
 			{
 				builder.WriteData(Encoding.UTF8.GetBytes(lines[lineIdx]));
@@ -136,7 +136,7 @@ namespace EpicGames.Horde.Tests
 					{
 						string str = lines[lineIdx].Substring(strOfs, strLen);
 
-						SearchStats stats = new SearchStats();
+						SearchStats stats = new();
 						List<int> results = await index.SearchAsync(0, new SearchTerm(str), stats).ToListAsync();
 						Assert.AreEqual(1, results.Count);
 						Assert.AreEqual(lineIdx, results[0]);
@@ -204,7 +204,7 @@ namespace EpicGames.Horde.Tests
 
 		static async Task SearchLogDataTestAsync(LogIndexNode index, string text, int firstLine, int count, int[] expectedLines)
 		{
-			SearchStats stats = new SearchStats();
+			SearchStats stats = new();
 			List<int> lines = await index.SearchAsync(firstLine, new SearchTerm(text), stats, CancellationToken.None).Take(count).ToListAsync();
 			Assert.IsTrue(lines.SequenceEqual(expectedLines));
 		}

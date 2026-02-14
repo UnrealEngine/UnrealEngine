@@ -67,8 +67,8 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 		private static EventType DeserializeAndAssertEventType(string hexData, EventType expectedType, ushort expectedUid)
 		{
 			byte[] block = GenericEventTest.HexStringToBytes(hexData);
-			using MemoryStream ms = new MemoryStream(block);
-			using BinaryReader reader = new BinaryReader(ms);
+			using MemoryStream ms = new(block);
+			using BinaryReader reader = new(ms);
 
 			TraceImportantEventHeader eventHeader = TraceImportantEventHeader.Deserialize(reader);
 			Assert.AreEqual(PredefinedEventUid.NewEvent, eventHeader.Uid);
@@ -97,8 +97,8 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 
 		private static void SerializeAndAssertEventType(string expectedHexData, EventType eventType, ushort uid)
 		{
-			using MemoryStream ms = new MemoryStream();
-			using BinaryWriter writer = new BinaryWriter(ms);
+			using MemoryStream ms = new();
+			using BinaryWriter writer = new(ms);
 			byte[] expectedData = GenericEventTest.HexStringToBytes(expectedHexData);
 			int expectedEventSize = expectedData.Length;
 			Assert.AreEqual(expectedEventSize, eventType.Size);

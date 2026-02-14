@@ -38,12 +38,12 @@ internal sealed class HordeAuthConfigProvider(
 		}
 
 		GetAuthConfigResponse? authConfig;
-		using (HttpClient httpClient = new HttpClient(_httpMessageHandler, false))
+		using (HttpClient httpClient = new(_httpMessageHandler, false))
 		{
 			httpClient.BaseAddress = _serverUri;
 			_logger.LogDebug("Retrieving auth configuration for {Server}", _serverUri);
 
-			JsonSerializerOptions jsonOptions = new JsonSerializerOptions();
+			JsonSerializerOptions jsonOptions = new();
 			HordeHttpClient.ConfigureJsonSerializer(jsonOptions);
 
 			authConfig = await httpClient.GetFromJsonAsync<GetAuthConfigResponse>("api/v1/server/auth", jsonOptions, cancellationToken);
@@ -67,5 +67,5 @@ internal sealed class HordeAuthConfigProvider(
 	private readonly HttpMessageHandler _httpMessageHandler = httpMessageHandler;
 	private readonly Uri _serverUri = serverUri;
 	private readonly ILogger<HordeAuthConfigProvider> _logger = logger;
-	private readonly MemoryCache _memoryCache = new MemoryCache(Options.Create(new MemoryCacheOptions()));
+	private readonly MemoryCache _memoryCache = new(Options.Create(new MemoryCacheOptions()));
 }

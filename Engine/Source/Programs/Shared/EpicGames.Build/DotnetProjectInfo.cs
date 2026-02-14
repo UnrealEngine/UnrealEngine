@@ -207,7 +207,7 @@ public sealed record class DotnetProjectInfo : IDotnetProjectInfo
 
 	private class MsBuildRegistration : IMsBuildRegistration
 	{
-		internal static readonly MsBuildRegistration Instance = new MsBuildRegistration();
+		internal static readonly MsBuildRegistration Instance = new();
 
 		public DirectoryReference DotnetDirectory => Unreal.DotnetDirectory;
 

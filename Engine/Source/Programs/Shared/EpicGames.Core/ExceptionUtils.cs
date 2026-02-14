@@ -70,7 +70,7 @@ namespace EpicGames.Core
 		/// <returns>String containing the exception information. May be multiple lines.</returns>
 		public static string FormatException(Exception ex)
 		{
-			StringBuilder errorMessage = new StringBuilder();
+			StringBuilder errorMessage = new();
 			if (ex is AggregateException exAgg)
 			{
 				Exception? innerException = exAgg.InnerException;
@@ -107,7 +107,7 @@ namespace EpicGames.Core
 				exceptionStack.Add(currentEx);
 			}
 
-			StringBuilder message = new StringBuilder();
+			StringBuilder message = new();
 			for (int idx = exceptionStack.Count - 1; idx >= 0; idx--)
 			{
 				Exception currentEx = exceptionStack[idx];

@@ -132,7 +132,7 @@ namespace EpicGames.Horde.Storage
 		/// Gets stats for the reader
 		/// </summary>
 		public BatchReaderStats GetStats()
-			=> new BatchReaderStats(_numRequests, _numReads, _numBundles, _numPackets, _bytesRead, _bytesDecoded);
+			=> new(_numRequests, _numReads, _numBundles, _numPackets, _bytesRead, _bytesDecoded);
 
 		/// <summary>
 		/// Adds a batch reader to the given pipeline
@@ -188,7 +188,7 @@ namespace EpicGames.Horde.Storage
 		async Task CreateBundleRequestsAsync(ChannelReader<TRequest> requestReader, CancellationToken cancellationToken)
 		{
 			int queueLength = 0;
-			Queue<BundleHandle> bundleQueue = new Queue<BundleHandle>();
+			Queue<BundleHandle> bundleQueue = new();
 			Dictionary<BundleHandle, List<PacketExport>> bundleHandleToExportBatch = [];
 
 			for (; ; )
@@ -262,7 +262,7 @@ namespace EpicGames.Horde.Storage
 			foreach (IGrouping<int, PacketExport> group in exports.GroupBy(x => x.PacketHandle.PacketOffset))
 			{
 				List<ExportRequest> exportRequests = [.. group.Select(x => new ExportRequest(x.ExportHash, x.ExportHandle, x.OriginalRequest))];
-				PacketRequest packetRequest = new PacketRequest(group.First().PacketHandle, exportRequests);
+				PacketRequest packetRequest = new(group.First().PacketHandle, exportRequests);
 				packetRequests.Add(packetRequest);
 			}
 			packetRequests.SortBy(x => x.MinOffset);
@@ -279,7 +279,7 @@ namespace EpicGames.Horde.Storage
 				int minOffset = packetRequests[minIdx].MinOffset;
 				int maxOffset = packetRequests[maxIdx].MaxOffset;
 
-				BundleRequest request = new BundleRequest(bundleHandle, minOffset, maxOffset, packetRequests.GetRange(minIdx, (maxIdx + 1) - minIdx));
+				BundleRequest request = new(bundleHandle, minOffset, maxOffset, packetRequests.GetRange(minIdx, (maxIdx + 1) - minIdx));
 				await _bundleRequests.Writer.WriteAsync(request, cancellationToken);
 			}
 		}
@@ -312,7 +312,7 @@ namespace EpicGames.Horde.Storage
 					Interlocked.Increment(ref _numReads);
 					Interlocked.Add(ref _bytesRead, data.Memory.Length);
 #pragma warning disable CA2000
-					BundleResponse response = new BundleResponse(data, request.MinOffset, request.MaxOffset, request.Packets);
+					BundleResponse response = new(data, request.MinOffset, request.MaxOffset, request.Packets);
 					await _bundleResponses.Writer.WriteAsync(response, cancellationToken);
 #pragma warning restore CA2000
 				}

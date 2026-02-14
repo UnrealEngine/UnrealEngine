@@ -244,7 +244,7 @@ namespace EpicGames.Perforce
 		/// <returns>Record containing the given fields</returns>
 		public static PerforceRecord FromFields(IEnumerable<KeyValuePair<string, object>> fields, bool numberedListElements)
 		{
-			PerforceRecord record = new PerforceRecord();
+			PerforceRecord record = new();
 			foreach ((string name, object value) in fields)
 			{
 				if (value is string str)
@@ -320,8 +320,8 @@ namespace EpicGames.Perforce
 		/// <returns>Serialized data</returns>
 		public byte[] Serialize()
 		{
-			MemoryStream stream = new MemoryStream();
-			using (BinaryWriter writer = new BinaryWriter(stream))
+			MemoryStream stream = new();
+			using (BinaryWriter writer = new(stream))
 			{
 				writer.Write((byte)'{');
 				foreach ((Utf8String name, PerforceValue value) in Rows)
@@ -343,8 +343,8 @@ namespace EpicGames.Perforce
 		/// <returns>Serialized record data</returns>
 		public static byte[] Serialize(List<KeyValuePair<string, object>> keyValuePairs)
 		{
-			MemoryStream stream = new MemoryStream();
-			using (BinaryWriter writer = new BinaryWriter(stream))
+			MemoryStream stream = new();
+			using (BinaryWriter writer = new(stream))
 			{
 				writer.Write((byte)'{');
 				foreach (KeyValuePair<string, object> keyValuePair in keyValuePairs)

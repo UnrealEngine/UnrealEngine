@@ -90,7 +90,7 @@ namespace EpicGames.Tracing.UnrealInsights
 
 		public static TransportPacket Create(ushort packetSize, ushort threadId)
 		{
-			TransportPacket packet = new TransportPacket();
+			TransportPacket packet = new();
 			packet.PacketSize = packetSize;
 			packet.ThreadIdAndMarkers = threadId;
 			return packet;
@@ -98,7 +98,7 @@ namespace EpicGames.Tracing.UnrealInsights
 
 		public static TransportPacket Deserialize(BinaryReader reader)
 		{
-			TransportPacket packet = new TransportPacket();
+			TransportPacket packet = new();
 			packet.PacketSize = reader.ReadUInt16();
 			packet.ThreadIdAndMarkers = reader.ReadUInt16();
 

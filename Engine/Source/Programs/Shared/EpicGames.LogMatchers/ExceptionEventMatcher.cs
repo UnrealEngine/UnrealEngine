@@ -11,15 +11,15 @@ namespace EpicGames.LogMatchers
 	/// </summary>
 	class ExceptionEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_pattern = new Regex(@"^\s*Unhandled Exception: ");
-		static readonly Regex s_atPattern = new Regex(@"^\s*at ");
+		static readonly Regex s_pattern = new(@"^\s*Unhandled Exception: ");
+		static readonly Regex s_atPattern = new(@"^\s*at ");
 
 		/// <inheritdoc/>
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
 			if (cursor.IsMatch(s_pattern))
 			{
-				LogEventBuilder builder = new LogEventBuilder(cursor);
+				LogEventBuilder builder = new(cursor);
 				while (builder.Current.IsMatch(1, s_atPattern))
 				{
 					builder.MoveNext();

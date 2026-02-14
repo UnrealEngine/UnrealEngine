@@ -6,7 +6,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 {
 	public class DiagnosticsSession2Event : ITraceEvent
 	{
-		public static readonly EventType EventType = new EventType(0, "Diagnostics", "Session2", EventType.FlagImportant | EventType.FlagMaybeHasAux | EventType.FlagNoSync,
+		public static readonly EventType EventType = new(0, "Diagnostics", "Session2", EventType.FlagImportant | EventType.FlagMaybeHasAux | EventType.FlagNoSync,
 			[
 				new EventTypeField(0, 0, EventTypeField.TypeAnsiString, "Platform"),
 				new EventTypeField(0, 0, EventTypeField.TypeAnsiString, "AppName"),

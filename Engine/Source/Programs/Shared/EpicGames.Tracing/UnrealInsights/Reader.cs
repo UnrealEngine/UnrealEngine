@@ -45,7 +45,7 @@ namespace EpicGames.Tracing.UnrealInsights
 
 		public void Read(Stream stream)
 		{
-			using BinaryReader reader = new BinaryReader(stream);
+			using BinaryReader reader = new(stream);
 			StreamHeader.Deserialize(reader);
 
 			Dictionary<ushort, MemoryStream> threadStreams = Demux(reader);
@@ -54,7 +54,7 @@ namespace EpicGames.Tracing.UnrealInsights
 			void ReadThreadStream(ushort threadId)
 			{
 				MemoryStream threadStream = threadStreams[threadId];
-				using BinaryReader threadReader = new BinaryReader(threadStream);
+				using BinaryReader threadReader = new(threadStream);
 				EventsPerThread[threadId] = ReadEvents(threadId, threadReader);
 				threadReader.EnsureEntireStreamIsConsumed();
 				threadStream.Dispose();

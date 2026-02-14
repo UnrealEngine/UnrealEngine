@@ -39,7 +39,7 @@ namespace EpicGames.Horde.Storage.Backends
 		long _numBytes;
 		int _numActive;
 		TimeSpan _sequentialReadTime;
-		readonly Stopwatch _readTime = new Stopwatch();
+		readonly Stopwatch _readTime = new();
 
 		/// <inheritdoc/>
 		public bool SupportsRedirects => _supportsUploadRedirects;
@@ -95,7 +95,7 @@ namespace EpicGames.Horde.Storage.Backends
 
 					HttpResponseMessage response = await retryPolicy.ExecuteAsync(async () =>
 					{
-						using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, $"{_basePath}/blobs/{locator}"))
+						using (HttpRequestMessage request = new(HttpMethod.Get, $"{_basePath}/blobs/{locator}"))
 						{
 							if (offset != 0 || length != null)
 							{
@@ -157,7 +157,7 @@ namespace EpicGames.Horde.Storage.Backends
 		/// <inheritdoc/>
 		public async Task<BlobLocator> WriteBlobAsync(BlobLocator? locator, Stream stream, IReadOnlyCollection<BlobLocator>? imports, string? prefix = null, CancellationToken cancellationToken = default)
 		{
-			using StreamContent streamContent = new StreamContent(stream);
+			using StreamContent streamContent = new(stream);
 
 			if (_supportsUploadRedirects)
 			{
@@ -291,7 +291,7 @@ namespace EpicGames.Horde.Storage.Backends
 					queryPath += $"&maxResults={maxResults.Value}";
 				}
 
-				using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, queryPath))
+				using (HttpRequestMessage request = new(HttpMethod.Get, queryPath))
 				{
 					using (HttpResponseMessage response = await httpClient.SendAsync(request, cancellationToken))
 					{
@@ -321,7 +321,7 @@ namespace EpicGames.Horde.Storage.Backends
 		{
 			using (HttpClient httpClient = _createClient())
 			{
-				using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, $"{_basePath}/refs/{name}"))
+				using (HttpRequestMessage request = new(HttpMethod.Get, $"{_basePath}/refs/{name}"))
 				{
 					if (cacheTime.IsSet())
 					{

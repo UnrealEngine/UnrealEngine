@@ -21,10 +21,10 @@ namespace EpicGames.Horde.Tests.Storage
 		public async Task SerialTestAsync()
 		{
 			List<SplitPoint> legacyPoints;
-			await using (AsyncPipeline pipeline = new AsyncPipeline(CancellationToken.None))
+			await using (AsyncPipeline pipeline = new(CancellationToken.None))
 			{
 				byte[] buffer = new byte[1024 * 1024];
-				SerialBuzHashChunker chunker = new SerialBuzHashChunker(pipeline, buffer, LeafChunkedDataNodeOptions.Default);
+				SerialBuzHashChunker chunker = new(pipeline, buffer, LeafChunkedDataNodeOptions.Default);
 				legacyPoints = await TestPipelineAsync(chunker);
 			}
 		}
@@ -33,10 +33,10 @@ namespace EpicGames.Horde.Tests.Storage
 		public async Task ParallelTestAsync()
 		{
 			List<SplitPoint> latestPoints;
-			await using (AsyncPipeline pipeline = new AsyncPipeline(CancellationToken.None))
+			await using (AsyncPipeline pipeline = new(CancellationToken.None))
 			{
 				byte[] buffer = new byte[1024 * 1024];
-				ParallelBuzHashChunker chunker = new ParallelBuzHashChunker(pipeline, buffer, LeafChunkedDataNodeOptions.Default);
+				ParallelBuzHashChunker chunker = new(pipeline, buffer, LeafChunkedDataNodeOptions.Default);
 				latestPoints = await TestPipelineAsync(chunker);
 			}
 		}
@@ -45,18 +45,18 @@ namespace EpicGames.Horde.Tests.Storage
 		public async Task CompareTestAsync()
 		{
 			List<SplitPoint> legacyPoints;
-			await using (AsyncPipeline pipeline = new AsyncPipeline(CancellationToken.None))
+			await using (AsyncPipeline pipeline = new(CancellationToken.None))
 			{
 				byte[] buffer = new byte[1024 * 1024];
-				SerialBuzHashChunker chunker = new SerialBuzHashChunker(pipeline, buffer, LeafChunkedDataNodeOptions.Default);
+				SerialBuzHashChunker chunker = new(pipeline, buffer, LeafChunkedDataNodeOptions.Default);
 				legacyPoints = await TestPipelineAsync(chunker);
 			}
 
 			List<SplitPoint> latestPoints;
-			await using (AsyncPipeline pipeline = new AsyncPipeline(CancellationToken.None))
+			await using (AsyncPipeline pipeline = new(CancellationToken.None))
 			{
 				byte[] buffer = new byte[1024 * 1024];
-				ParallelBuzHashChunker chunker = new ParallelBuzHashChunker(pipeline, buffer, LeafChunkedDataNodeOptions.Default);
+				ParallelBuzHashChunker chunker = new(pipeline, buffer, LeafChunkedDataNodeOptions.Default);
 				latestPoints = await TestPipelineAsync(chunker);
 			}
 
@@ -65,7 +65,7 @@ namespace EpicGames.Horde.Tests.Storage
 
 		static async Task<List<SplitPoint>> TestPipelineAsync(ContentChunker pipeline)
 		{
-			Random random = new Random(0);
+			Random random = new(0);
 
 			int[] lengths = [0, 1, 32 * 1024, 129 * 1024, 256 * 1024, 4 * 1024 * 1024];
 

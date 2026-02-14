@@ -333,7 +333,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		{
 			IoHash hash = IoHash.FromBlake3(_hasher);
 			await FlushLeafNodeAsync(cancellationToken);
-			LeafChunkedData leafChunkedData = new LeafChunkedData(hash, [.. _leafHandles]);
+			LeafChunkedData leafChunkedData = new(hash, [.. _leafHandles]);
 
 			_leafHandles.Clear();
 			_hasher.Reset();
@@ -363,7 +363,7 @@ namespace EpicGames.Horde.Storage.Nodes
 	/// <param name="Root">Handle to the root chunk containing the data</param>
 	public record class ChunkedData(IoHash StreamHash, ChunkedDataNodeRef Root)
 	{
-		static readonly ChunkingOptions s_defaultChunkingOptions = new ChunkingOptions();
+		static readonly ChunkingOptions s_defaultChunkingOptions = new();
 
 		/// <summary>
 		/// Creates chunked data from a block of memory
@@ -383,7 +383,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public static async Task<ChunkedData> CreateAsync(IBlobWriter blobWriter, ReadOnlyMemory<byte> data, ChunkingOptions chunkingOptions, CancellationToken cancellationToken = default)
 		{
-			using ChunkedDataWriter chunkedWriter = new ChunkedDataWriter(blobWriter, chunkingOptions);
+			using ChunkedDataWriter chunkedWriter = new(blobWriter, chunkingOptions);
 			await chunkedWriter.AppendAsync(data, cancellationToken);
 			return await chunkedWriter.FlushAsync(cancellationToken);
 		}

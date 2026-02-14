@@ -25,7 +25,7 @@ namespace EpicGames.Horde.Storage
 		public static T Deserialize<T>(BlobData blobData, BlobSerializerOptions? options = null)
 		{
 			options ??= BlobSerializerOptions.Default;
-			BlobReader reader = new BlobReader(blobData, options);
+			BlobReader reader = new(blobData, options);
 			return options.GetConverter<T>().Read(reader, options);
 		}
 
@@ -111,8 +111,8 @@ namespace EpicGames.Horde.Storage
 			IEnumerator IEnumerable.GetEnumerator() => _list.GetEnumerator();
 		}
 
-		readonly ConcurrentDictionary<Type, BlobConverter> _cachedConverters = new ConcurrentDictionary<Type, BlobConverter>();
-		static readonly ConcurrentDictionary<Type, BlobConverter> s_cachedDefaultConverters = new ConcurrentDictionary<Type, BlobConverter>();
+		readonly ConcurrentDictionary<Type, BlobConverter> _cachedConverters = new();
+		static readonly ConcurrentDictionary<Type, BlobConverter> s_cachedDefaultConverters = new();
 		static readonly Func<Type, BlobConverter> s_createDefaultConverter = CreateDefaultConverter;
 
 		bool _readOnly;
@@ -146,7 +146,7 @@ namespace EpicGames.Horde.Storage
 
 		static BlobSerializerOptions CreateDefaultOptions()
 		{
-			BlobSerializerOptions options = new BlobSerializerOptions();
+			BlobSerializerOptions options = new();
 			options.MakeReadOnly();
 			return options;
 		}
@@ -198,7 +198,7 @@ namespace EpicGames.Horde.Storage
 		/// <param name="version">The server API version</param>
 		public static BlobSerializerOptions Create(HordeApiVersion version)
 		{
-			BlobSerializerOptions options = new BlobSerializerOptions();
+			BlobSerializerOptions options = new();
 			options.Converters.Add(new InteriorChunkedDataNodeConverter(version));
 			options.Converters.Add(new DirectoryNodeConverter(version));
 			return options;

@@ -24,7 +24,7 @@ namespace EpicGames.Tracing.UnrealInsights
 
 		public static StreamHeader Default()
 		{
-			StreamHeader handshake = new StreamHeader();
+			StreamHeader handshake = new();
 			handshake._magicFourCc = MagicTrc;
 			handshake._transportVersion = 3;
 			handshake._protocolVersion = 5;
@@ -54,7 +54,7 @@ namespace EpicGames.Tracing.UnrealInsights
 
 		public static StreamHeader Deserialize(BinaryReader reader)
 		{
-			StreamHeader header = new StreamHeader();
+			StreamHeader header = new();
 			header._magicFourCc = reader.ReadUInt32();
 			if (header._magicFourCc != MagicTrc && header._magicFourCc != MagicTrc2)
 			{

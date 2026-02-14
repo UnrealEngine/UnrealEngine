@@ -22,7 +22,7 @@ namespace EpicGames.Horde.Tests.Storage
 
 		static async Task<IHashedBlobRef<DirectoryNode>> CreateBasicTreeAsync(IBlobWriter blobWriter, CancellationToken cancellationToken)
 		{
-			DirectoryNode rootDir = new DirectoryNode();
+			DirectoryNode rootDir = new();
 			rootDir.AddFile("readme.txt", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, HelloBytes, cancellationToken));
 			return await blobWriter.WriteBlobAsync(rootDir, cancellationToken);
 		}
@@ -59,7 +59,7 @@ namespace EpicGames.Horde.Tests.Storage
 
 		static DirectoryInfo CreateTempDirectory([CallerMemberName] string? callerName = null)
 		{
-			DirectoryInfo tempDir = new DirectoryInfo($"temp/{callerName ?? Guid.NewGuid().ToString()}");
+			DirectoryInfo tempDir = new($"temp/{callerName ?? Guid.NewGuid().ToString()}");
 			tempDir.Create();
 			FileUtils.ForceDeleteDirectoryContents(tempDir);
 			return tempDir;
@@ -68,7 +68,7 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task MaterializeManuallyAsync()
 		{
-			await using MemoryBlobWriter blobWriter = new MemoryBlobWriter(new BlobSerializerOptions());
+			await using MemoryBlobWriter blobWriter = new(new BlobSerializerOptions());
 			IHashedBlobRef<DirectoryNode> input = await CreateBasicTreeAsync(blobWriter, default);
 
 			DirectoryInfo tempDir = CreateTempDirectory();
@@ -83,19 +83,19 @@ namespace EpicGames.Horde.Tests.Storage
 		{
 			DirectoryInfo tempDir = CreateTempDirectory();
 			Workspace ws = await Workspace.CreateAsync(new DirectoryReference(tempDir), NullLogger.Instance);
-			await using MemoryBlobWriter blobWriter = new MemoryBlobWriter(new BlobSerializerOptions());
+			await using MemoryBlobWriter blobWriter = new(new BlobSerializerOptions());
 
 			IHashedBlobRef<DirectoryNode> initialState;
 			{
-				DirectoryNode rootDir = new DirectoryNode();
+				DirectoryNode rootDir = new();
 				rootDir.AddFile("readme.txt", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, HelloBytes));
 				initialState = await blobWriter.WriteBlobAsync(rootDir);
 			}
 
-			WorkspaceSyncStats initialStats = new WorkspaceSyncStats();
+			WorkspaceSyncStats initialStats = new();
 			await ws.SyncAsync(WorkspaceLayerId.Default, initialState, null, stats: initialStats);
 
-			WorkspaceSyncStats updateStats = new WorkspaceSyncStats();
+			WorkspaceSyncStats updateStats = new();
 			await ws.SyncAsync(WorkspaceLayerId.Default, initialState, null, stats: updateStats);
 			Assert.AreEqual(1, updateStats.NumFilesKept);
 			Assert.AreEqual(0, updateStats.NumBytesReused);
@@ -110,11 +110,11 @@ namespace EpicGames.Horde.Tests.Storage
 		{
 			DirectoryInfo tempDir = CreateTempDirectory();
 			Workspace ws = await Workspace.CreateAsync(new DirectoryReference(tempDir), NullLogger.Instance);
-			await using MemoryBlobWriter blobWriter = new MemoryBlobWriter(new BlobSerializerOptions());
+			await using MemoryBlobWriter blobWriter = new(new BlobSerializerOptions());
 
 			IHashedBlobRef<DirectoryNode> initialState;
 			{
-				DirectoryNode rootDir = new DirectoryNode();
+				DirectoryNode rootDir = new();
 				rootDir.AddFile("readme.txt", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, HelloBytes));
 				initialState = await blobWriter.WriteBlobAsync(rootDir);
 			}
@@ -122,7 +122,7 @@ namespace EpicGames.Horde.Tests.Storage
 
 			IHashedBlobRef<DirectoryNode> updatedState;
 			{
-				DirectoryNode rootDir = new DirectoryNode();
+				DirectoryNode rootDir = new();
 				rootDir.AddFile("file2.txt", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, HelloBytes));
 				updatedState = await blobWriter.WriteBlobAsync(rootDir);
 			}
@@ -137,11 +137,11 @@ namespace EpicGames.Horde.Tests.Storage
 		{
 			DirectoryInfo tempDir = CreateTempDirectory();
 			Workspace ws = await Workspace.CreateAsync(new DirectoryReference(tempDir), NullLogger.Instance);
-			await using MemoryBlobWriter blobWriter = new MemoryBlobWriter(new BlobSerializerOptions());
+			await using MemoryBlobWriter blobWriter = new(new BlobSerializerOptions());
 
 			IHashedBlobRef<DirectoryNode> initialState;
 			{
-				DirectoryNode rootDir = new DirectoryNode();
+				DirectoryNode rootDir = new();
 				rootDir.AddFile("readme.txt", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, HelloBytes));
 				initialState = await blobWriter.WriteBlobAsync(rootDir);
 			}
@@ -149,7 +149,7 @@ namespace EpicGames.Horde.Tests.Storage
 
 			IHashedBlobRef<DirectoryNode> updatedState;
 			{
-				DirectoryNode rootDir = new DirectoryNode();
+				DirectoryNode rootDir = new();
 				rootDir.AddFile("file2.txt", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, HelloBytes));
 				rootDir.AddFile("file3.txt", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, HelloBytes));
 				updatedState = await blobWriter.WriteBlobAsync(rootDir);
@@ -165,34 +165,34 @@ namespace EpicGames.Horde.Tests.Storage
 		{
 			DirectoryInfo tempDir = CreateTempDirectory();
 			Workspace ws = await Workspace.CreateAsync(new DirectoryReference(tempDir), NullLogger.Instance);
-			await using MemoryBlobWriter blobWriter = new MemoryBlobWriter(new BlobSerializerOptions());
+			await using MemoryBlobWriter blobWriter = new(new BlobSerializerOptions());
 
 			IHashedBlobRef<DirectoryNode> emptyState;
 			{
-				DirectoryNode rootDir = new DirectoryNode();
+				DirectoryNode rootDir = new();
 				emptyState = await blobWriter.WriteBlobAsync(rootDir);
 			}
 
 			IHashedBlobRef<DirectoryNode> initialState;
 			{
-				DirectoryNode subDirA = new DirectoryNode();
+				DirectoryNode subDirA = new();
 				subDirA.AddFile("hello.txt", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, HelloBytes));
 				subDirA.AddFile("world.txt", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, WorldBytes));
 				IHashedBlobRef<DirectoryNode> subDirRefA = await blobWriter.WriteBlobAsync(subDirA);
 
-				DirectoryNode rootDir = new DirectoryNode();
+				DirectoryNode rootDir = new();
 				rootDir.AddDirectory(new DirectoryEntry("A", subDirA.Length, subDirRefA));
 				initialState = await blobWriter.WriteBlobAsync(rootDir);
 			}
 
-			WorkspaceLayerId layerA = new WorkspaceLayerId("layer-a");
+			WorkspaceLayerId layerA = new("layer-a");
 			ws.AddLayer(layerA);
 
-			WorkspaceLayerId layerB = new WorkspaceLayerId("layer-b");
+			WorkspaceLayerId layerB = new("layer-b");
 			ws.AddLayer(layerB);
 
 			// Add the files to layer A
-			WorkspaceSyncStats stats = new WorkspaceSyncStats();
+			WorkspaceSyncStats stats = new();
 			await ws.SyncAsync(layerA, initialState, stats: stats);
 			Assert.AreEqual(stats.NumFilesKept, 0);
 			Assert.AreEqual(stats.NumBytesDownloaded, 10);
@@ -229,16 +229,16 @@ namespace EpicGames.Horde.Tests.Storage
 		{
 			DirectoryInfo tempDir = CreateTempDirectory();
 			Workspace ws = await Workspace.CreateAsync(new DirectoryReference(tempDir), NullLogger.Instance);
-			await using MemoryBlobWriter blobWriter = new MemoryBlobWriter(new BlobSerializerOptions());
+			await using MemoryBlobWriter blobWriter = new(new BlobSerializerOptions());
 
 			IHashedBlobRef<DirectoryNode> initialState;
 			{
-				DirectoryNode subDirA = new DirectoryNode();
+				DirectoryNode subDirA = new();
 				subDirA.AddFile("hello.txt", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, HelloBytes));
 				subDirA.AddFile("world.txt", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, WorldBytes));
 				IHashedBlobRef<DirectoryNode> subDirRefA = await blobWriter.WriteBlobAsync(subDirA);
 
-				DirectoryNode rootDir = new DirectoryNode();
+				DirectoryNode rootDir = new();
 				rootDir.AddDirectory(new DirectoryEntry("A", subDirA.Length, subDirRefA));
 				rootDir.AddFile(new FileEntry("B", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, HelloBytes)));
 				initialState = await blobWriter.WriteBlobAsync(rootDir);
@@ -247,18 +247,18 @@ namespace EpicGames.Horde.Tests.Storage
 
 			IHashedBlobRef<DirectoryNode> updatedState;
 			{
-				DirectoryNode subDirB = new DirectoryNode();
+				DirectoryNode subDirB = new();
 				subDirB.AddFile("hello.txt", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, HelloBytes));
 				subDirB.AddFile("world.txt", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, WorldBytes));
 				IHashedBlobRef<DirectoryNode> subDirRefB = await blobWriter.WriteBlobAsync(subDirB);
 
-				DirectoryNode rootDir = new DirectoryNode();
+				DirectoryNode rootDir = new();
 				rootDir.AddFile(new FileEntry("A", FileEntryFlags.None, await ChunkedData.CreateAsync(blobWriter, HelloBytes)));
 				rootDir.AddDirectory(new DirectoryEntry("B", subDirB.Length, subDirRefB));
 				updatedState = await blobWriter.WriteBlobAsync(rootDir);
 			}
 
-			WorkspaceSyncStats syncStats = new WorkspaceSyncStats();
+			WorkspaceSyncStats syncStats = new();
 			await ws.SyncAsync(WorkspaceLayerId.Default, updatedState, stats: syncStats);
 
 			IHashedBlobRef<DirectoryNode> output = await blobWriter.AddFilesAsync(new DirectoryReference(tempDir), null, null, default);

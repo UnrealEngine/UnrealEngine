@@ -52,7 +52,7 @@ namespace EpicGames.Horde.Issues.Handlers
 					}
 					else
 					{
-						IssueEventGroup issue = new IssueEventGroup("Systemic", "Systemic {Severity} in {Nodes}", IssueChangeFilter.None);
+						IssueEventGroup issue = new("Systemic", "Systemic {Severity} in {Nodes}", IssueChangeFilter.None);
 						issue.Keys.Add(IssueKey.FromStep(_context.StreamId, _context.TemplateId, _context.NodeName));
 						issue.Events.Add(logEvent);
 						_issues.Add(issue);

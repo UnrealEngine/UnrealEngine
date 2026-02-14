@@ -28,7 +28,7 @@ namespace EpicGames.Horde.Acls
 	sealed class AclActionJsonConverter : JsonConverter<AclAction>
 	{
 		/// <inheritdoc/>
-		public override AclAction Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new AclAction(reader.GetString()!);
+		public override AclAction Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new(reader.GetString()!);
 
 		/// <inheritdoc/>
 		public override void Write(Utf8JsonWriter writer, AclAction value, JsonSerializerOptions options) => writer.WriteStringValue(value.Name);

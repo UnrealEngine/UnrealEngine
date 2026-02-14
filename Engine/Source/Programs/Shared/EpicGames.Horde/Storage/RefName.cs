@@ -159,7 +159,7 @@ namespace EpicGames.Horde.Storage
 		/// Construct a ref from a string
 		/// </summary>
 		/// <param name="name">Name of the ref</param>
-		public static implicit operator RefName(string name) => new RefName(name);
+		public static implicit operator RefName(string name) => new(name);
 	}
 
 	/// <summary>
@@ -168,7 +168,7 @@ namespace EpicGames.Horde.Storage
 	sealed class RefNameJsonConverter : JsonConverter<RefName>
 	{
 		/// <inheritdoc/>
-		public override RefName Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new RefName(new Utf8String(reader.ValueSpan.ToArray()));
+		public override RefName Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new(new Utf8String(reader.ValueSpan.ToArray()));
 
 		/// <inheritdoc/>
 		public override void Write(Utf8JsonWriter writer, RefName value, JsonSerializerOptions options) => writer.WriteStringValue(value.Text.Span);
@@ -198,7 +198,7 @@ namespace EpicGames.Horde.Storage
 	sealed class RefNameCbConverter : CbConverter<RefName>
 	{
 		/// <inheritdoc/>
-		public override RefName Read(CbField field) => new RefName(field.AsUtf8String());
+		public override RefName Read(CbField field) => new(field.AsUtf8String());
 
 		/// <inheritdoc/>
 		public override void Write(CbWriter writer, RefName value) => writer.WriteUtf8StringValue(value.Text);

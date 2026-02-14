@@ -49,7 +49,7 @@ namespace EpicGames.OIDC
 
 		private static string? RunKeychainHandler(string verb, List<string> args)
 		{
-			ProcessStartInfo startInfo = new ProcessStartInfo()
+			ProcessStartInfo startInfo = new()
 			{
 				FileName = "security",
 				RedirectStandardOutput = true,
@@ -63,7 +63,7 @@ namespace EpicGames.OIDC
 
 			using Process p = Process.Start(startInfo) ?? throw new Exception("Failed to run \"security\" to interact with keychain");
 
-			StringBuilder sb = new StringBuilder();
+			StringBuilder sb = new();
 			p.OutputDataReceived += (o, e) => { sb.Append(e.Data); };
 			p.BeginOutputReadLine();
 			p.WaitForExit();

@@ -99,7 +99,7 @@ namespace EpicGames.Core
 		/// <returns>New span for the given range</returns>
 		public LogEventSpan AddSpan(int offset, int length, string name)
 		{
-			LogEventSpan span = new LogEventSpan(offset, Text.Substring(offset, length));
+			LogEventSpan span = new(offset, Text.Substring(offset, length));
 			Spans.Add(name, span);
 			return span;
 		}
@@ -251,7 +251,7 @@ namespace EpicGames.Core
 			string? format = null;
 			if (_spans != null)
 			{
-				StringBuilder builder = new StringBuilder();
+				StringBuilder builder = new();
 				foreach (LogSpan span in _spans)
 				{
 					if (span._offset >= offset)
@@ -278,7 +278,7 @@ namespace EpicGames.Core
 		/// <returns>New span for the given range</returns>
 		public void Annotate(string name, int offset, int length, object? value = null)
 		{
-			LogSpan span = new LogSpan(name, offset, length, value);
+			LogSpan span = new(name, offset, length, value);
 
 			_properties ??= new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 			_properties.Add(name, span);

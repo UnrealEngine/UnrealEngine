@@ -202,7 +202,7 @@ namespace EpicGames.Horde
 		/// <returns>Information about all the artifacts</returns>
 		public async Task<List<GetArtifactResponse>> FindArtifactsAsync(IEnumerable<ArtifactId>? ids, StreamId? streamId = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, ArtifactName? name = null, ArtifactType? type = null, IEnumerable<string>? keys = null, int maxResults = 100, CancellationToken cancellationToken = default)
 		{
-			QueryStringBuilder queryParams = new QueryStringBuilder();
+			QueryStringBuilder queryParams = new();
 
 			if (ids != null)
 			{
@@ -401,7 +401,7 @@ namespace EpicGames.Horde
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task<ReadRefResponse?> TryReadRefAsync(string path, RefCacheTime cacheTime = default, CancellationToken cancellationToken = default)
 		{
-			using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, path))
+			using (HttpRequestMessage request = new(HttpMethod.Get, path))
 			{
 				if (cacheTime.IsSet())
 				{
@@ -443,7 +443,7 @@ namespace EpicGames.Horde
 		/// <remarks>BadRequest can be returned under circusmtances where the payload is not serializable (primitive or null payload, <see cref="NotSupportedException"/>, and <see cref="JsonException"/>).</remarks>
 		public async Task<HttpResponseMessage> PostTelemetryAsync(string appId, int appVersion, string appEnvironment, object[] payloads, string? sessionId = null, CancellationToken cancellationToken = default)
 		{
-			QueryStringBuilder queryParams = new QueryStringBuilder();
+			QueryStringBuilder queryParams = new();
 			queryParams.Add("appId", appId);
 			queryParams.Add("appVersion", appVersion.ToString());
 			queryParams.Add("appEnvironment", appEnvironment);
@@ -454,7 +454,7 @@ namespace EpicGames.Horde
 				queryParams.Add("SessionId", sessionId);
 			}
 
-			PostTelemetryEventStreamRequest request = new PostTelemetryEventStreamRequest();
+			PostTelemetryEventStreamRequest request = new();
 
 			try
 			{
@@ -496,7 +496,7 @@ namespace EpicGames.Horde
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public Task<List<GetUtilizationDataResponse>> GetTelemetryAsync(DateTime endDate, int range, int? tzOffset = null, CancellationToken cancellationToken = default)
 		{
-			QueryStringBuilder queryParams = new QueryStringBuilder();
+			QueryStringBuilder queryParams = new();
 			queryParams.Add("Range", range.ToString());
 			if (tzOffset != null)
 			{
@@ -559,7 +559,7 @@ namespace EpicGames.Horde
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task<ToolDeploymentId> CreateToolDeploymentAsync(ToolId id, string? version, double? duration, bool? createPaused, HashedBlobRefValue target, CancellationToken cancellationToken = default)
 		{
-			CreateToolDeploymentRequest request = new CreateToolDeploymentRequest(version ?? String.Empty, duration, createPaused, target);
+			CreateToolDeploymentRequest request = new(version ?? String.Empty, duration, createPaused, target);
 			CreateToolDeploymentResponse response = await PostAsync<CreateToolDeploymentResponse, CreateToolDeploymentRequest>(_httpClient, $"api/v2/tools/{id}/deployments", request, cancellationToken);
 			return response.Id;
 		}
@@ -617,7 +617,7 @@ namespace EpicGames.Horde
 			int count = 100,
 			CancellationToken cancellationToken = default)
 		{
-			StringBuilder queryBuilder = new StringBuilder($"/api/v1/jobs?streamId={streamId}&count={count}&includePreflight={(includePreflight ? "true" : "false")}");
+			StringBuilder queryBuilder = new($"/api/v1/jobs?streamId={streamId}&count={count}&includePreflight={(includePreflight ? "true" : "false")}");
 
 			if (templateIds != null)
 			{
@@ -713,7 +713,7 @@ namespace EpicGames.Horde
 		/// <returns></returns>
 		public Task<GetUgsMetadataListResponse> GetUgsMetadataAsync(StreamId streamId, CommitId commitId, ProjectId projectId, CancellationToken cancellationToken = default)
 		{
-			Regex streamRe = new Regex(@"(.*?)\-(.*)");
+			Regex streamRe = new(@"(.*?)\-(.*)");
 			Match streamMatch = streamRe.Match(streamId.ToString());
 			if (streamMatch.Success)
 			{

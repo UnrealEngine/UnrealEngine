@@ -161,7 +161,7 @@ namespace EpicGames.Horde.Storage
 		/// <returns>Path to the uploaded object</returns>
 		public static async Task WriteAsync(this IObjectStore store, ObjectKey locator, ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
 		{
-			using ReadOnlyMemoryStream stream = new ReadOnlyMemoryStream(data);
+			using ReadOnlyMemoryStream stream = new(data);
 			await store.WriteAsync(locator, stream, cancellationToken);
 		}
 	}

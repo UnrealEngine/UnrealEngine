@@ -307,7 +307,7 @@ namespace EpicGames.Horde.Compute
 			public ChunkStatePtr(ulong* data) => _data = data;
 
 			// Current value of the chunk state
-			public ChunkState Get() => new ChunkState(Interlocked.CompareExchange(ref *_data, 0, 0));
+			public ChunkState Get() => new(Interlocked.CompareExchange(ref *_data, 0, 0));
 
 			// Set the current state
 			public void Set(ChunkState value) => Interlocked.Exchange(ref *_data, value.Value);
@@ -362,7 +362,7 @@ namespace EpicGames.Horde.Compute
 			public ReaderStatePtr(ulong* data) => _data = data;
 
 			// Current value of the chunk state
-			public ReaderState Get() => new ReaderState(Interlocked.CompareExchange(ref *_data, 0, 0));
+			public ReaderState Get() => new(Interlocked.CompareExchange(ref *_data, 0, 0));
 
 			// Update current state
 			public void Set(ReaderState value) => Interlocked.Exchange(ref *_data, value.Value);
@@ -399,7 +399,7 @@ namespace EpicGames.Horde.Compute
 			public WriterStatePtr(ulong* data) => _data = data;
 
 			// Get the current value
-			public WriterState Get() => new WriterState(Interlocked.CompareExchange(ref *_data, 0, 0));
+			public WriterState Get() => new(Interlocked.CompareExchange(ref *_data, 0, 0));
 
 			// Set the current value
 			public void Set(WriterState state) => Interlocked.Exchange(ref *_data, state.Value);
@@ -429,11 +429,11 @@ namespace EpicGames.Horde.Compute
 			public int NumChunks => (int)((_data[0] >> 16) & 0xffff);
 			public int ChunkLength => (int)(_data[0] >> 32);
 
-			public WriterStatePtr GetWriterStatePtr() => new WriterStatePtr(_data + 1);
+			public WriterStatePtr GetWriterStatePtr() => new(_data + 1);
 
-			public ReaderStatePtr GetReaderStatePtr(int readerIdx) => new ReaderStatePtr(_data + 2 + readerIdx);
+			public ReaderStatePtr GetReaderStatePtr(int readerIdx) => new(_data + 2 + readerIdx);
 
-			public ChunkStatePtr GetChunkStatePtr(int chunkIdx) => new ChunkStatePtr(_data + 2 + ComputeBuffer.MaxReaders + chunkIdx);
+			public ChunkStatePtr GetChunkStatePtr(int chunkIdx) => new(_data + 2 + ComputeBuffer.MaxReaders + chunkIdx);
 		}
 
 		class BufferDebugProxy

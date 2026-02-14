@@ -127,7 +127,7 @@ namespace UnrealBuildBase
 		/// <param name="DirectoryPath">Directory to invalidate</param>
 		public static void InvalidateRulesFileCache(string DirectoryPath)
 		{
-			DirectoryReference dirRef = new DirectoryReference(DirectoryPath);
+			DirectoryReference dirRef = new(DirectoryPath);
 			lock (Root)
 			{
 				Directory? dir = FindDirectory(dirRef, false);

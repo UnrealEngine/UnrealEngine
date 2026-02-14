@@ -8,8 +8,8 @@ namespace EpicGames.LogMatchers
 {
 	class MsTestEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_failedPattern = new Regex(@"^  \s*Failed [A-Za-z0-9_]+ (?:\(.*\) )?\[\d+ (?:s|ms)\]$");
-		static readonly Regex s_detailPattern = new Regex(@"^  \s*(?:Error Message|Stack Trace):$");
+		static readonly Regex s_failedPattern = new(@"^  \s*Failed [A-Za-z0-9_]+ (?:\(.*\) )?\[\d+ (?:s|ms)\]$");
+		static readonly Regex s_detailPattern = new(@"^  \s*(?:Error Message|Stack Trace):$");
 
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
@@ -27,7 +27,7 @@ namespace EpicGames.LogMatchers
 
 				if (lineCount > 1)
 				{
-					LogEventBuilder builder = new LogEventBuilder(cursor, lineCount);
+					LogEventBuilder builder = new(cursor, lineCount);
 					return builder.ToMatch(LogEventPriority.High, LogLevel.Error, KnownLogEvents.MSTest);
 				}
 			}

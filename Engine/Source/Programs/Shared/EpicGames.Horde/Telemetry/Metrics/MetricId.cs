@@ -37,7 +37,7 @@ namespace EpicGames.Horde.Telemetry.Metrics
 	class MetricIdConverter : StringIdConverter<MetricId>
 	{
 		/// <inheritdoc/>
-		public override MetricId FromStringId(StringId id) => new MetricId(id);
+		public override MetricId FromStringId(StringId id) => new(id);
 
 		/// <inheritdoc/>
 		public override StringId ToStringId(MetricId value) => value.Id;

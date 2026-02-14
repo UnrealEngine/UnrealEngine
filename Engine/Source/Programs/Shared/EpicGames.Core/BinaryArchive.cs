@@ -16,7 +16,7 @@ namespace EpicGames.Core
 	{
 		class Instantiator<T> where T : class, new()
 		{
-			public static T Instance = new T();
+			public static T Instance = new();
 		}
 
 		sealed class TypeSerializer
@@ -38,7 +38,7 @@ namespace EpicGames.Core
 
 			static Func<BinaryArchiveReader, object> CreateBoxedReadMethod(Type type, MethodInfo methodInfo)
 			{
-				DynamicMethod readerMethod = new DynamicMethod($"Boxed_{methodInfo.Name}", typeof(object), [typeof(BinaryArchiveReader)]);
+				DynamicMethod readerMethod = new($"Boxed_{methodInfo.Name}", typeof(object), [typeof(BinaryArchiveReader)]);
 
 				ILGenerator generator = readerMethod.GetILGenerator(64);
 				generator.Emit(OpCodes.Ldarg_0);
@@ -54,7 +54,7 @@ namespace EpicGames.Core
 
 			static Action<BinaryArchiveWriter, object> CreateBoxedWriteMethod(Type type, MethodInfo methodInfo)
 			{
-				DynamicMethod writerMethod = new DynamicMethod($"Boxed_{methodInfo.Name}", typeof(void), [typeof(BinaryArchiveWriter), typeof(object)]);
+				DynamicMethod writerMethod = new($"Boxed_{methodInfo.Name}", typeof(void), [typeof(BinaryArchiveWriter), typeof(object)]);
 
 				ILGenerator generator = writerMethod.GetILGenerator(64);
 				generator.Emit(OpCodes.Ldarg_0);
@@ -74,7 +74,7 @@ namespace EpicGames.Core
 			}
 		}
 
-		static readonly ConcurrentDictionary<Type, TypeSerializer> s_typeToSerializerInfo = new ConcurrentDictionary<Type, TypeSerializer>()
+		static readonly ConcurrentDictionary<Type, TypeSerializer> s_typeToSerializerInfo = new()
 		{
 			[typeof(byte)] = TypeSerializer.Create(reader => reader.ReadByte(), (writer, value) => writer.WriteByte(value)),
 			[typeof(sbyte)] = TypeSerializer.Create(reader => reader.ReadSignedByte(), (writer, value) => writer.WriteSignedByte(value)),
@@ -87,8 +87,8 @@ namespace EpicGames.Core
 			[typeof(string)] = TypeSerializer.Create(reader => reader.ReadString(), (writer, value) => writer.WriteString(value))
 		};
 
-		static readonly ConcurrentDictionary<Type, ContentHash> s_typeToDigest = new ConcurrentDictionary<Type, ContentHash>();
-		static readonly ConcurrentDictionary<ContentHash, Type> s_digestToType = new ConcurrentDictionary<ContentHash, Type>();
+		static readonly ConcurrentDictionary<Type, ContentHash> s_typeToDigest = new();
+		static readonly ConcurrentDictionary<ContentHash, Type> s_digestToType = new();
 
 		static MethodInfo GetMethodInfo(Expression<Action> expr)
 		{
@@ -262,12 +262,12 @@ namespace EpicGames.Core
 				InterfaceMapping interfaceMapping = converterType.GetInterfaceMap(interfaceType);
 
 				// Create a reader method
-				DynamicMethod readerMethod = new DynamicMethod($"BinaryArchiveReader_Dynamic_{type.Name}_With_{converterType.Name}", type, [typeof(BinaryArchiveReader)]);
+				DynamicMethod readerMethod = new($"BinaryArchiveReader_Dynamic_{type.Name}_With_{converterType.Name}", type, [typeof(BinaryArchiveReader)]);
 				int readerIdx = Array.FindIndex(interfaceMapping.InterfaceMethods, x => x.Name.Equals(nameof(IBinaryConverter<object>.Read), StringComparison.Ordinal));
 				GenerateConverterReaderForwardingMethod(readerMethod, converterField, interfaceMapping.TargetMethods[readerIdx]);
 
 				// Create a writer method
-				DynamicMethod writerMethod = new DynamicMethod($"BinaryArchiveWriter_Dynamic_{type.Name}_With_{converterType.Name}", typeof(void), [typeof(BinaryArchiveWriter), typeof(object)]);
+				DynamicMethod writerMethod = new($"BinaryArchiveWriter_Dynamic_{type.Name}_With_{converterType.Name}", typeof(void), [typeof(BinaryArchiveWriter), typeof(object)]);
 				int writerIdx = Array.FindIndex(interfaceMapping.InterfaceMethods, x => x.Name.Equals(nameof(IBinaryConverter<object>.Write), StringComparison.Ordinal));
 				GenerateConverterWriterForwardingMethod(writerMethod, converterField, interfaceMapping.TargetMethods[writerIdx]);
 
@@ -311,10 +311,10 @@ namespace EpicGames.Core
 					?? throw new NotImplementedException($"Type '{type.Name}' does not have a parameterless constructor");
 
 				// Create the methods
-				DynamicMethod writerMethod = new DynamicMethod($"BinaryArchiveWriter_Dynamic_{type.Name}", typeof(void), [typeof(BinaryArchiveWriter), type]);
+				DynamicMethod writerMethod = new($"BinaryArchiveWriter_Dynamic_{type.Name}", typeof(void), [typeof(BinaryArchiveWriter), type]);
 				GenerateClassWriterMethod(writerMethod, properties);
 
-				DynamicMethod readerMethod = new DynamicMethod($"BinaryArchiveReader_Dynamic_{type.Name}", type, [typeof(BinaryArchiveReader)]);
+				DynamicMethod readerMethod = new($"BinaryArchiveReader_Dynamic_{type.Name}", type, [typeof(BinaryArchiveReader)]);
 				GenerateClassReaderMethod(readerMethod, constructorInfo, properties);
 
 				return new TypeSerializer(readerMethod, writerMethod);

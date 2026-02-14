@@ -57,7 +57,7 @@ namespace EpicGames.ProjectStore
 			HttpGatewayTimeout = 93
 		}
 
-		static readonly Regex s_logLinePattern = new Regex(@"\[.*\]\s?\[(?<severity>warning|error|info)\]\s?(\[(?<file>\S+)\:(?<line>\d+)\])?(?<message>.*)");
+		static readonly Regex s_logLinePattern = new(@"\[.*\]\s?\[(?<severity>warning|error|info)\]\s?(\[(?<file>\S+)\:(?<line>\d+)\])?(?<message>.*)");
 		/// <summary>
 		/// CTOR
 		/// </summary>
@@ -110,7 +110,7 @@ namespace EpicGames.ProjectStore
 				throw new CloudStorageException("No host configured");
 			}
 
-			Uri host = new Uri(optionsOverride?.OverrideHost ?? optionsOverride?.DefaultHost ?? _options.Value.Host!);
+			Uri host = new(optionsOverride?.OverrideHost ?? optionsOverride?.DefaultHost ?? _options.Value.Host!);
 
 			// TODO: Should we support local file configuration?
 			ClientAuthConfigurationV1? authConfig = await ProviderConfigurationFactory.ReadRemoteAuthConfigurationAsync(host, ProviderConfigurationFactory.DefaultEncryptionKey);
@@ -241,7 +241,7 @@ namespace EpicGames.ProjectStore
 			try
 			{
 				// copy the query and append the bucket regex filter
-				CbWriter writer = new CbWriter();
+				CbWriter writer = new();
 				writer.BeginObject();
 				writer.WriteObject("query", query);
 				writer.WriteString("bucketRegex", bucketRegex.ToString());
@@ -277,7 +277,7 @@ namespace EpicGames.ProjectStore
 
 				EnsureZenExitCodeSuccess(exitCode);
 				byte[] b = File.ReadAllBytes(tempOutputFile);
-				CbObject o = new CbObject(b);
+				CbObject o = new(b);
 
 				bool partialResult = o["partialResult"].AsBool();
 				if (partialResult)
@@ -396,7 +396,7 @@ namespace EpicGames.ProjectStore
 		/// <inheritdoc />
 		public async Task<List<BuildContents>> ListBuildContentsAsync(StringId bucketId, CbObjectId buildId, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
 		{
-			Uri uri = new Uri($"{_options.Value.Host}/api/v2/builds/{GetCurrentNamespace(optionsOverride)}/{bucketId}/{buildId}");
+			Uri uri = new($"{_options.Value.Host}/api/v2/builds/{GetCurrentNamespace(optionsOverride)}/{bucketId}/{buildId}");
 			string cmdline = $"builds ls --cloud-url={uri} --quiet";
 			// TODO: we need a way to ask this to get written to file
 			int exitCode = await RunZenCliAsync(cmdline, cancellationToken: cancellationToken);
@@ -606,12 +606,12 @@ namespace EpicGames.ProjectStore
 
 		private async Task<int> RunProcessAsync(string cmd, string arguments, string? workingDirectory = null, Dictionary<string, string>? env = null, IProgress<(float, string)>? progress = null, bool echoStdout = false, ILogger? echoLogger = null, CancellationToken cancellationToken = default)
 		{
-			using ManagedProcessGroup managedProcessGroup = new ManagedProcessGroup();
+			using ManagedProcessGroup managedProcessGroup = new();
 			using ManagedProcess managedProcess = new(managedProcessGroup, cmd, arguments, workingDirectory, env, ProcessPriorityClass.Normal, flags: ManagedProcessFlags.MergeOutputPipes);
 
 			_options.Value.OnProcessCreated?.Invoke(managedProcess);
 
-			ProgressValue progressValue = new ProgressValue();
+			ProgressValue progressValue = new();
 			while (managedProcess.TryReadLine(out string? line, cancellationToken))
 			{
 				if (progress != null && line.StartsWith(ProgressTextReader.DirectivePrefix, StringComparison.Ordinal))

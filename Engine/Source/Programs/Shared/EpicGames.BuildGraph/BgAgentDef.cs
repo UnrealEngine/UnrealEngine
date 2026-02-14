@@ -48,7 +48,7 @@ namespace EpicGames.BuildGraph
 		/// <inheritdoc/>
 		public override BgAgentDef Deserialize(BgObjectDef<BgAgentDef> obj)
 		{
-			BgAgentDef agent = new BgAgentDef(obj.Get(x => x.Name, ""));
+			BgAgentDef agent = new(obj.Get(x => x.Name, ""));
 			obj.CopyTo(agent);
 			return agent;
 		}

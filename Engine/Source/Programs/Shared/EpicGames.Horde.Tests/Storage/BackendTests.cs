@@ -39,17 +39,17 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task TestMemoryBackendAsync()
 		{
-			MemoryStorageBackend backend = new MemoryStorageBackend();
+			MemoryStorageBackend backend = new();
 			await TestBackendAsync(backend);
 		}
 
 		[TestMethod]
 		public async Task TestFileBackendAsync()
 		{
-			using (TempDir tempDir = new TempDir("Cache-" + DateTime.UtcNow.Ticks))
+			using (TempDir tempDir = new("Cache-" + DateTime.UtcNow.Ticks))
 			{
-				using MemoryMappedFileCache memoryMappedFileCache = new MemoryMappedFileCache();
-				FileStorageBackend backend = new FileStorageBackend(tempDir.Location, memoryMappedFileCache, NullLogger.Instance);
+				using MemoryMappedFileCache memoryMappedFileCache = new();
+				FileStorageBackend backend = new(tempDir.Location, memoryMappedFileCache, NullLogger.Instance);
 				await TestBackendAsync(backend);
 			}
 		}
@@ -57,10 +57,10 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task TestFileBackendFileMappingAsync()
 		{
-			using (TempDir tempDir = new TempDir("Cache-" + DateTime.UtcNow.Ticks))
+			using (TempDir tempDir = new("Cache-" + DateTime.UtcNow.Ticks))
 			{
-				using MemoryMappedFileCache memoryMappedFileCache = new MemoryMappedFileCache();
-				FileStorageBackend backend = new FileStorageBackend(tempDir.Location, memoryMappedFileCache, NullLogger.Instance);
+				using MemoryMappedFileCache memoryMappedFileCache = new();
+				FileStorageBackend backend = new(tempDir.Location, memoryMappedFileCache, NullLogger.Instance);
 				BlobLocator path = await backend.WriteBytesAsync(Encoding.UTF8.GetBytes("hello world"), []);
 
 				using (IReadOnlyMemoryOwner<byte> handle = await backend.ReadBlobAsync(path, 0, null))
@@ -81,11 +81,11 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task TestCacheBackendAsync()
 		{
-			using (TempDir tempDir = new TempDir("Cache-" + DateTime.UtcNow.Ticks))
+			using (TempDir tempDir = new("Cache-" + DateTime.UtcNow.Ticks))
 			{
-				using StorageBackendCache cache = new StorageBackendCache(tempDir.Location, 12, NullLogger.Instance);
+				using StorageBackendCache cache = new(tempDir.Location, 12, NullLogger.Instance);
 
-				MemoryStorageBackend memoryBackend = new MemoryStorageBackend();
+				MemoryStorageBackend memoryBackend = new();
 				IStorageBackend cacheBackend = cache.CreateWrapper("", memoryBackend);
 
 				await TestBackendAsync(cacheBackend);

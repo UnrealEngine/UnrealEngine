@@ -176,7 +176,7 @@ namespace EpicGames.Horde.Storage
 		readonly long _maxSize;
 		readonly ILogger _logger;
 
-		readonly LinkedList<Item> _items = new LinkedList<Item>();
+		readonly LinkedList<Item> _items = new();
 		readonly Dictionary<ObjectKey, Item> _keyToItem = [];
 		readonly Dictionary<ObjectKey, PendingItem> _keyToPendingItem = [];
 
@@ -354,7 +354,7 @@ namespace EpicGames.Horde.Storage
 			await _objectStore.WriteAsync(key, stream, cancellationToken: cancellationToken);
 			lock (LockObject)
 			{
-				Item item = new Item(key, totalLength);
+				Item item = new(key, totalLength);
 				_items.AddFirst(item.ListNode);
 				_keyToItem.Add(key, item);
 

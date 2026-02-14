@@ -36,7 +36,7 @@ namespace EpicGames.Horde.Symbols
 	class SymbolStoreIdConverter : StringIdConverter<SymbolStoreId>
 	{
 		/// <inheritdoc/>
-		public override SymbolStoreId FromStringId(StringId id) => new SymbolStoreId(id);
+		public override SymbolStoreId FromStringId(StringId id) => new(id);
 
 		/// <inheritdoc/>
 		public override StringId ToStringId(SymbolStoreId value) => value.Id;

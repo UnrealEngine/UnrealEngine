@@ -140,7 +140,7 @@ namespace EpicGames.Core
 		/// <param name="maxWidth">The maximum (non negative) length of the returned sentences</param>
 		public static IEnumerable<string> WordWrap(string text, int initialIndent, int hangingIndent, int maxWidth)
 		{
-			StringBuilder builder = new StringBuilder();
+			StringBuilder builder = new();
 
 			int minIdx = 0;
 			for (int lineIdx = 0; minIdx < text.Length; lineIdx++)
@@ -235,7 +235,7 @@ namespace EpicGames.Core
 		/// <returns>Formatted list of strings</returns>
 		public static string FormatList(IReadOnlyList<string> arguments, string conjunction = "and")
 		{
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			if (arguments.Count > 0)
 			{
 				result.Append(arguments[0]);
@@ -712,7 +712,7 @@ namespace EpicGames.Core
 			{
 				int lastIndex = 0;
 
-				StringBuilder result = new StringBuilder();
+				StringBuilder result = new();
 				for (; ; )
 				{
 					result.Append(line, lastIndex, index - lastIndex);

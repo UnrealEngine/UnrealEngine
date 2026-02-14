@@ -153,9 +153,9 @@ namespace EpicGames.Core
 		}
 
 		// Map of assembly name to path on disk
-		private static readonly Dictionary<string, string> s_assemblyLocationCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<string, string> s_assemblyLocationCache = new(StringComparer.OrdinalIgnoreCase);
 		// Track last modified date of each assembly, so we can ensure we always reference the latest one in the case of stale assemblies on disk.
-		private static readonly Dictionary<string, DateTime> s_assemblyWriteTimes = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+		private static readonly Dictionary<string, DateTime> s_assemblyWriteTimes = new(StringComparer.OrdinalIgnoreCase);
 		// Flag used to make sure we don't redundantly add resolvers
 		private static bool s_addedToAssemblyResolver = false;
 

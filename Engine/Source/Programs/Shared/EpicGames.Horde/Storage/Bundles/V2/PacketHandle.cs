@@ -62,7 +62,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		readonly int _packetLength;
 		readonly BundleCache _cache;
 
-		static readonly Utf8String s_fragmentPrefix = new Utf8String("pkt=");
+		static readonly Utf8String s_fragmentPrefix = new("pkt=");
 
 		/// <inheritdoc/>
 		public override BundleHandle Bundle => _outer;
@@ -147,7 +147,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		/// <returns></returns>
 		Utf8String GetLocator()
 		{
-			Utf8StringBuilder builder = new Utf8StringBuilder();
+			Utf8StringBuilder builder = new();
 			if (!TryAppendLocator(builder))
 			{
 				throw new NotImplementedException();
@@ -216,13 +216,13 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 		async ValueTask<Lifetime<PacketReader>> GetPacketReaderAsync(CancellationToken cancellationToken = default)
 		{
-			PacketReaderCacheKey cacheKey = new PacketReaderCacheKey(_outer, _packetOffset);
+			PacketReaderCacheKey cacheKey = new(_outer, _packetOffset);
 			return await _cache.PacketReaderCache.ScopedGetOrAddAsync(cacheKey, CreatePacketReaderAsync, cancellationToken);
 		}
 
 		internal PacketReader CreatePacketReader(ReadOnlyMemory<byte> encodedData)
 		{
-			PacketReaderCacheKey cacheKey = new PacketReaderCacheKey(_outer, _packetOffset);
+			PacketReaderCacheKey cacheKey = new(_outer, _packetOffset);
 			IRefCountedHandle<Packet> packet = Packet.Decode(encodedData, _cache.Allocator, cacheKey);
 			return new PacketReader(_storageNamespace, _cache, _outer, this, packet.Target, packet);
 		}
@@ -233,7 +233,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 			IRefCountedHandle<Packet> packet = Packet.Decode(encodedData.Memory, _cache.Allocator, cacheKey);
 			Interlocked.Add(ref _storageNamespace.PacketReaderStats._numDecodedBytesRead, packet.Target.Length);
 #pragma warning disable CA2000
-			PacketReader reader = new PacketReader(_storageNamespace, _cache, _outer, this, packet.Target, packet);
+			PacketReader reader = new(_storageNamespace, _cache, _outer, this, packet.Target, packet);
 			return new Scoped<PacketReader>(reader);
 #pragma warning restore CA2000
 		}
@@ -268,7 +268,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 		async ValueTask<Lifetime<IReadOnlyMemoryOwner<byte>>> ReadBundlePageAsync(int pageIdx, CancellationToken cancellationToken)
 		{
-			BundlePageCacheKey bundlePageCacheKey = new BundlePageCacheKey(_outer, pageIdx);
+			BundlePageCacheKey bundlePageCacheKey = new(_outer, pageIdx);
 			return await _cache.BundlePageCache.ScopedGetOrAddAsync(bundlePageCacheKey, ReadBundlePageInternalAsync, cancellationToken);
 		}
 

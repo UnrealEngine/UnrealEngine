@@ -392,7 +392,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 					string name = $"Z_CompiledInDeferFile_{headerInfo.FileId}_{PackageInfos[package.PackageTypeIndex].StrippedName}";
 
-
 					IoHash combinedHash = new(UInt64.MaxValue, UInt64.MaxValue, UInt32.MaxValue);
 
 					using UhtCodeBlockComment blockComment = new(builder, "Registration");

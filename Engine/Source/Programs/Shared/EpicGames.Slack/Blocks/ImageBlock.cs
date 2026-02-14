@@ -50,7 +50,7 @@ namespace EpicGames.Slack.Blocks
 		/// </summary>
 		public static void AddImage(this ISlackBlockContainer container, Uri imageUrl, string altText, PlainTextObject? title = null)
 		{
-			ImageBlock block = new ImageBlock(imageUrl, altText, title);
+			ImageBlock block = new(imageUrl, altText, title);
 			container.Blocks.Add(block);
 		}
 	}

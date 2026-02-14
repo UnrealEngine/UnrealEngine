@@ -333,7 +333,7 @@ namespace EpicGames.Slack
 
 		async Task<SlackMessageId> PostOrUpdateMessageAsync(string recipient, string? ts, string? threadTs, SlackMessage message, bool replyBroadcast, CancellationToken cancellationToken)
 		{
-			PostMessageRequest request = new PostMessageRequest();
+			PostMessageRequest request = new();
 			request.Channel = recipient;
 			request.Ts = String.IsNullOrEmpty(ts) ? null : ts;
 			request.ThreadTs = String.IsNullOrEmpty(threadTs) ? null : threadTs;
@@ -394,7 +394,7 @@ namespace EpicGames.Slack
 		public async Task<string> GetPermalinkAsync(SlackMessageId id, CancellationToken cancellationToken = default)
 		{
 			string requestUrl = $"{GetPermalinkUrl}?channel={id.Channel}&message_ts={id.Ts}";
-			using (HttpRequestMessage sendMessageRequest = new HttpRequestMessage(HttpMethod.Get, requestUrl))
+			using (HttpRequestMessage sendMessageRequest = new(HttpMethod.Get, requestUrl))
 			{
 				GetPermalinkResponse response = await SendRequestAsync<GetPermalinkResponse>(sendMessageRequest, "", cancellationToken);
 				if (!response.Ok || response.Permalink == null)
@@ -442,7 +442,7 @@ namespace EpicGames.Slack
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task AddReactionAsync(SlackMessageId messageId, string name, CancellationToken cancellationToken = default)
 		{
-			ReactionMessage message = new ReactionMessage();
+			ReactionMessage message = new();
 			message.Channel = messageId.Channel;
 			message.Ts = messageId.Ts;
 			message.Name = name;
@@ -458,7 +458,7 @@ namespace EpicGames.Slack
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task RemoveReactionAsync(SlackMessageId messageId, string name, CancellationToken cancellationToken = default)
 		{
-			ReactionMessage message = new ReactionMessage();
+			ReactionMessage message = new();
 			message.Channel = messageId.Channel;
 			message.Ts = messageId.Ts;
 			message.Name = name;
@@ -516,7 +516,7 @@ namespace EpicGames.Slack
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task InviteUsersAsync(string channel, IEnumerable<string> userIds, CancellationToken cancellationToken = default)
 		{
-			InviteMessage message = new InviteMessage();
+			InviteMessage message = new();
 			message.Channel = channel;
 			message.Users = String.Join(",", userIds);
 
@@ -531,7 +531,7 @@ namespace EpicGames.Slack
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task<string?> TryInviteUsersAsync(string channel, IEnumerable<string> userIds, CancellationToken cancellationToken = default)
 		{
-			InviteMessage message = new InviteMessage();
+			InviteMessage message = new();
 			message.Channel = channel;
 			message.Users = String.Join(",", userIds);
 
@@ -563,7 +563,7 @@ namespace EpicGames.Slack
 		/// <returns></returns>
 		public async Task <string?> OpenDirectMessageAsync(IEnumerable<string> userIds, CancellationToken cancellationToken = default)
 		{
-			OpenDirectMessage message = new OpenDirectMessage();
+			OpenDirectMessage message = new();
 			message.Users = String.Join(",", userIds);
 
 			GetChannelResponse response = await SendRequestAsync<GetChannelResponse>(ConversationsOpenUrl, message, cancellationToken);
@@ -649,7 +649,7 @@ namespace EpicGames.Slack
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task OpenViewAsync(string triggerId, SlackView view, CancellationToken cancellationToken = default)
 		{
-			ViewsOpenRequest request = new ViewsOpenRequest();
+			ViewsOpenRequest request = new();
 			request.TriggerId = triggerId;
 			request.View = view;
 			await SendRequestAsync<PostMessageResponse>(ViewsOpenUrl, request, cancellationToken);

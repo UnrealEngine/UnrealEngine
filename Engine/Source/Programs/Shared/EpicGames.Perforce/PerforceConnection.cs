@@ -95,7 +95,7 @@ namespace EpicGames.Perforce
 
 		static PerforceSettings CombineSettings(string? serverAndPort, string? userName, string? clientName = null, string? appName = null, string? appVersion = null)
 		{
-			PerforceSettings settings = new PerforceSettings(PerforceSettings.Default);
+			PerforceSettings settings = new(PerforceSettings.Default);
 			if (serverAndPort != null)
 			{
 				settings.ServerAndPort = serverAndPort;
@@ -126,7 +126,7 @@ namespace EpicGames.Perforce
 		{
 			get
 			{
-				PerforceSettings settings = new PerforceSettings(PerforceEnvironment.Default);
+				PerforceSettings settings = new(PerforceEnvironment.Default);
 				if (ServerAndPort != null)
 				{
 					settings.ServerAndPort = ServerAndPort;
@@ -364,7 +364,7 @@ namespace EpicGames.Perforce
 		{
 			List<string> arguments = [$"{name}={value}"];
 
-			using (PerforceChildProcess childProcess = new PerforceChildProcess("set", arguments, null, null, GetGlobalArguments(), Logger))
+			using (PerforceChildProcess childProcess = new("set", arguments, null, null, GetGlobalArguments(), Logger))
 			{
 				return await childProcess.TryReadToEndAsync(cancellationToken);
 			}
@@ -389,7 +389,7 @@ namespace EpicGames.Perforce
 		/// <returns></returns>
 		public static Task<IPerforceConnection> WithClientAsync(this IPerforceConnection perforce, string? clientName)
 		{
-			PerforceSettings settings = new PerforceSettings(perforce.Settings) { ClientName = clientName };
+			PerforceSettings settings = new(perforce.Settings) { ClientName = clientName };
 			return PerforceConnection.CreateAsync(settings, perforce.Logger, perforce.Tracer);
 		}
 
@@ -4058,7 +4058,7 @@ namespace EpicGames.Perforce
 			// Using multiple threads is not supported through p4.exe due to threaded output not being parsable
 			if (numThreads != -1 && (connection is NativePerforceConnection))
 			{
-				StringBuilder argument = new StringBuilder($"--parallel=threads={numThreads}");
+				StringBuilder argument = new($"--parallel=threads={numThreads}");
 				if (batch != -1)
 				{
 					argument.Append($",batch={batch}");

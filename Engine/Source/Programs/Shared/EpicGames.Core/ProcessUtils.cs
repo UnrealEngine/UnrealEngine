@@ -149,10 +149,10 @@ namespace EpicGames.Core
 							if (!handle.IsInvalid)
 							{
 								int characters = 260;
-								StringBuilder buffer = new StringBuilder(characters);
+								StringBuilder buffer = new(characters);
 								if (QueryFullProcessImageName(handle, 0, buffer, ref characters) > 0)
 								{
-									FileReference imageFile = new FileReference(buffer.ToString(0, characters));
+									FileReference imageFile = new(buffer.ToString(0, characters));
 									if (predicate(imageFile))
 									{
 										logger.LogInformation("Terminating {ImageName} ({ProcessId})", imageFile, processId);
@@ -305,7 +305,7 @@ namespace EpicGames.Core
 		{
 			try
 			{
-				ProcessBasicInformation pbi = new ProcessBasicInformation();
+				ProcessBasicInformation pbi = new();
 				if (NtQueryInformationProcess(process.Handle, 0, ref pbi, Marshal.SizeOf(pbi), out _) == 0)
 				{
 					return Process.GetProcessById(pbi._inheritedFromUniqueProcessId.ToInt32());
@@ -404,7 +404,7 @@ namespace EpicGames.Core
 			}
 
 			int capacity = 260;
-			StringBuilder imageNameBuilder = new StringBuilder(capacity);
+			StringBuilder imageNameBuilder = new(capacity);
 			if (QueryFullProcessImageName(hProcess, 0, imageNameBuilder, ref capacity) > 0)
 			{
 				return imageNameBuilder.ToString(0, capacity);

@@ -37,7 +37,7 @@ namespace EpicGames.Horde.Agents.Pools
 	class PoolIdConverter : StringIdConverter<PoolId>
 	{
 		/// <inheritdoc/>
-		public override PoolId FromStringId(StringId id) => new PoolId(id);
+		public override PoolId FromStringId(StringId id) => new(id);
 
 		/// <inheritdoc/>
 		public override StringId ToStringId(PoolId value) => value.Id;

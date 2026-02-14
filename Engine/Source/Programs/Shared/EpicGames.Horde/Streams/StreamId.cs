@@ -37,7 +37,7 @@ namespace EpicGames.Horde.Streams
 	public class StreamIdConverter : StringIdConverter<StreamId>
 	{
 		/// <inheritdoc/>
-		public override StreamId FromStringId(StringId id) => new StreamId(id);
+		public override StreamId FromStringId(StringId id) => new(id);
 
 		/// <inheritdoc/>
 		public override StringId ToStringId(StreamId value) => value.Id;

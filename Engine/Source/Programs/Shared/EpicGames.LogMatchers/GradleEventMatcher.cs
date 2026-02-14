@@ -11,9 +11,9 @@ namespace EpicGames.LogMatchers
 	/// </summary>
 	class GradleEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_failurePattern = new Regex(@"^\s*FAILURE:");
-		static readonly Regex s_blankPattern = new Regex(@"^\s*$");
-		static readonly Regex s_indentPattern = new Regex(@"^(\s*)\*");
+		static readonly Regex s_failurePattern = new(@"^\s*FAILURE:");
+		static readonly Regex s_blankPattern = new(@"^\s*$");
+		static readonly Regex s_indentPattern = new(@"^(\s*)\*");
 
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
@@ -41,7 +41,7 @@ namespace EpicGames.LogMatchers
 					}
 				}
 
-				LogEventBuilder builder = new LogEventBuilder(cursor, maxOffset);
+				LogEventBuilder builder = new(cursor, maxOffset);
 				return builder.ToMatch(LogEventPriority.Normal, LogLevel.Error, KnownLogEvents.AutomationTool);
 			}
 

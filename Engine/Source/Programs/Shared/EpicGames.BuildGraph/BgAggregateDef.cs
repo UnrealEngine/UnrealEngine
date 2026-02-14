@@ -69,7 +69,7 @@ namespace EpicGames.BuildGraph
 		/// <returns></returns>
 		public BgAggregateDef ToAggregateDef()
 		{
-			BgAggregateDef aggregate = new BgAggregateDef(Name);
+			BgAggregateDef aggregate = new(Name);
 			aggregate.RequiredNodes.UnionWith(RequiredNodes);
 			return aggregate;
 		}
@@ -80,7 +80,7 @@ namespace EpicGames.BuildGraph
 		/// <inheritdoc/>
 		public override BgAggregateExpressionDef Deserialize(BgObjectDef<BgAggregateExpressionDef> obj)
 		{
-			BgAggregateExpressionDef aggregate = new BgAggregateExpressionDef(obj.Get(x => x.Name, ""));
+			BgAggregateExpressionDef aggregate = new(obj.Get(x => x.Name, ""));
 			obj.CopyTo(aggregate);
 			return aggregate;
 		}

@@ -6,7 +6,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 {
 	public class TraceNewTraceEvent : ITraceEvent
 	{
-		public static readonly EventType EventType = new EventType(0, "$Trace", "NewTrace", EventType.FlagImportant | EventType.FlagNoSync,
+		public static readonly EventType EventType = new(0, "$Trace", "NewTrace", EventType.FlagImportant | EventType.FlagNoSync,
 			[
 				new EventTypeField(0, 8, EventTypeField.TypeInt64, "StartCycle"),
 				new EventTypeField(8, 8, EventTypeField.TypeInt64, "CycleFrequency"),
@@ -51,7 +51,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 
 	public class TraceThreadInfoEvent : ITraceEvent
 	{
-		public static readonly EventType EventType = new EventType(0, "$Trace", "ThreadInfo", EventType.FlagImportant | EventType.FlagMaybeHasAux | EventType.FlagNoSync,
+		public static readonly EventType EventType = new(0, "$Trace", "ThreadInfo", EventType.FlagImportant | EventType.FlagMaybeHasAux | EventType.FlagNoSync,
 			[
 				new EventTypeField(0, 4, EventTypeField.TypeInt32, "ThreadId"),
 				new EventTypeField(4, 4, EventTypeField.TypeInt32, "SystemId"),

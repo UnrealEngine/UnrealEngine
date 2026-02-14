@@ -14,7 +14,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// An empty string
 		/// </summary>
-		public static readonly Utf8String Empty = new Utf8String();
+		public static readonly Utf8String Empty = new();
 
 		/// <summary>
 		/// The data represented by this string
@@ -424,7 +424,7 @@ namespace EpicGames.Core
 			/// <inheritdoc/>
 			public override int GetHashCode(ReadOnlySpan<byte> str)
 			{
-				HashCode hashCode = new HashCode();
+				HashCode hashCode = new();
 				for (int idx = 0; idx < str.Length; idx++)
 				{
 					hashCode.Add(ToUpper(str[idx]));
@@ -538,7 +538,7 @@ namespace EpicGames.Core
 				int length = memory.Span.IndexOf((byte)0);
 				if (length != -1)
 				{
-					Utf8String str = new Utf8String(memory.Slice(0, length));
+					Utf8String str = new(memory.Slice(0, length));
 					reader.Advance(length + 1);
 					return str;
 				}

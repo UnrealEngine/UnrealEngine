@@ -11,7 +11,7 @@ namespace EpicGames.LogMatchers
 	/// </summary>
 	class LocalizationEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_pattern = new Regex(
+		static readonly Regex s_pattern = new(
 			@"^(\s*)" +
 			@"(?:\[[\d\.\-: ]+\])*" +
 			@"(?<channel>LogLocTextHelper|LogGatherTextFromSourceCommandlet):\s*" +
@@ -20,7 +20,7 @@ namespace EpicGames.LogMatchers
 			@"(?:\((?<line>\d+)\))?" +
 			@":");
 
-		static readonly Regex s_trailingPattern = new Regex(@": See conflicting location\.\s*$");
+		static readonly Regex s_trailingPattern = new(@": See conflicting location\.\s*$");
 
 		/// <inheritdoc/>
 		public LogEventMatch? Match(ILogCursor input)
@@ -35,7 +35,7 @@ namespace EpicGames.LogMatchers
 					_ => LogLevel.Information,
 				};
 
-				LogEventBuilder builder = new LogEventBuilder(input);
+				LogEventBuilder builder = new(input);
 				Annotate(builder, match);
 
 				if (builder.IsNextLineAligned() && builder.Next.TryMatch(s_pattern, out match) && builder.Next.IsMatch(s_trailingPattern))

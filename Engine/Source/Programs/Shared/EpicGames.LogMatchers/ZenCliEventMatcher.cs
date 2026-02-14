@@ -11,13 +11,13 @@ namespace EpicGames.LogMatchers
 	/// </summary>
 	class ZenCliEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_httpOperationErrorPattern = new Regex(
+		static readonly Regex s_httpOperationErrorPattern = new(
 			@"Error: Operation failed due to a http error: (?<message>.*)\((?<http_error>\d+)\)");
 
-		static readonly Regex s_httpRequestErrorPattern = new Regex(
+		static readonly Regex s_httpRequestErrorPattern = new(
 			@"HttpClient request failed.*?""error_code"": (?<http_error>\d+)");
 
-		static readonly Regex s_httpRequestJsonErrorPattern = new Regex(
+		static readonly Regex s_httpRequestJsonErrorPattern = new(
 			@"HttpClient request failed.*? Status: (?<http_error>\d+), Error: \'");
 
 		public LogEventMatch? Match(ILogCursor input)
@@ -27,7 +27,7 @@ namespace EpicGames.LogMatchers
 			Match? httpMatch;
 			if (input.TryMatch(s_httpOperationErrorPattern, out httpMatch) || input.TryMatch(s_httpRequestErrorPattern, out httpMatch) || input.TryMatch(s_httpRequestJsonErrorPattern, out httpMatch))
 			{
-				LogEventBuilder builder = new LogEventBuilder(input);
+				LogEventBuilder builder = new(input);
 				string httpError = httpMatch.Groups["http_error"].Value;
 
 				// http error codes that we will retry

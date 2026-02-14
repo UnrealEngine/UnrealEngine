@@ -48,7 +48,7 @@ namespace UnrealBuildBase
 			private set;
 		} = new HashSet<string>(IgnoredGlobalParameters, StringComparer.InvariantCultureIgnoreCase);
 
-		readonly HashSet<string> GlobalParameterValues = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
+		readonly HashSet<string> GlobalParameterValues = new(StringComparer.InvariantCultureIgnoreCase);
 
 		public void SetGlobal(string Parameter)
 		{
@@ -96,7 +96,7 @@ namespace UnrealBuildBase
 			return GlobalParameterValues.Contains(Parameter);
 		}
 
-		Dictionary<string, object?> UncheckedParameters = new Dictionary<string, object?>(StringComparer.InvariantCultureIgnoreCase);
+		Dictionary<string, object?> UncheckedParameters = new(StringComparer.InvariantCultureIgnoreCase);
 		public void SetUnchecked(string Name, object? Value = null)
 		{
 			UncheckedParameters[Name] = Value;

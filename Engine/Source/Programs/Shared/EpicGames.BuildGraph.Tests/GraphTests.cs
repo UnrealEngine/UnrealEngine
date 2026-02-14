@@ -18,14 +18,14 @@ namespace EpicGames.BuildGraph.Tests
 		static object Evaluate(BgExpr expr)
 		{
 			(byte[] data, BgThunkDef[] methods) = BgCompiler.Compile(expr);
-			BgInterpreter interpreter = new BgInterpreter(data, methods, new Dictionary<string, string>());
+			BgInterpreter interpreter = new(data, methods, new Dictionary<string, string>());
 			return interpreter.Evaluate();
 		}
 
 		[TestMethod]
 		public void NodeTest()
 		{
-			BgAgent agent = new BgAgent("name", "type");
+			BgAgent agent = new("name", "type");
 			BgNode nodeSpec1 = agent.AddNode(x => UpdateVersionFiles());
 
 			BgNode nodeSpec2 = agent.AddNode(x => CompileShooterGameWin64()).Requires(nodeSpec1);
@@ -51,7 +51,7 @@ namespace EpicGames.BuildGraph.Tests
 		[TestMethod]
 		public void AgentTest()
 		{
-			BgAgent expr = new BgAgent("TestAgent", BgList<BgString>.Create("win64", "incremental"));
+			BgAgent expr = new("TestAgent", BgList<BgString>.Create("win64", "incremental"));
 
 			BgAgentDef agent = ((BgObjectDef)Evaluate(expr)).Deserialize<BgAgentDef>();
 			Assert.AreEqual("TestAgent", agent.Name);
@@ -70,13 +70,13 @@ namespace EpicGames.BuildGraph.Tests
 		[TestMethod]
 		public void AggregateTest()
 		{
-			BgAgent agent = new BgAgent("test", "test");
+			BgAgent agent = new("test", "test");
 
 			BgNode nodeSpec1 = agent.AddNode(x => UpdateVersionFiles());
 			BgNode nodeSpec2 = agent.AddNode(x => CompileShooterGameWin64());
 
-			BgLabel labelSpec = new BgLabel("name", "category");
-			BgAggregate aggregateSpec = new BgAggregate("All nodes", BgList.Create(nodeSpec1, nodeSpec2), labelSpec);
+			BgLabel labelSpec = new("name", "category");
+			BgAggregate aggregateSpec = new("All nodes", BgList.Create(nodeSpec1, nodeSpec2), labelSpec);
 
 			BgAggregateExpressionDef aggregateExpr = ((BgObjectDef)Evaluate(aggregateSpec)).Deserialize<BgAggregateExpressionDef>();
 			BgAggregateDef aggregate = aggregateExpr.ToAggregateDef();
@@ -97,7 +97,7 @@ namespace EpicGames.BuildGraph.Tests
 		[TestMethod]
 		public void LabelTest()
 		{
-			BgLabel labelSpec = new BgLabel("name", "category", "ugsBadge", "ugsProject", BgLabelChange.Code);
+			BgLabel labelSpec = new("name", "category", "ugsBadge", "ugsProject", BgLabelChange.Code);
 
 			BgLabelDef label = ((BgObjectDef)Evaluate(labelSpec)).Deserialize<BgLabelDef>();
 			Assert.AreEqual("name", label.DashboardName);
@@ -110,13 +110,13 @@ namespace EpicGames.BuildGraph.Tests
 		[TestMethod]
 		public void GraphTest()
 		{
-			BgAgent agent = new BgAgent("test", "test");
+			BgAgent agent = new("test", "test");
 
 			BgNode nodeSpec1 = agent.AddNode(x => UpdateVersionFiles());
 			BgNode nodeSpec2 = agent.AddNode(x => CompileShooterGameWin64());
 
-			BgAggregate aggregateSpec = new BgAggregate("All nodes", BgList.Create(nodeSpec1, nodeSpec2), new BgLabel("name", "category"));
-			BgGraph graphSpec = new BgGraph(BgList.Create(nodeSpec1, nodeSpec2), BgList.Create(aggregateSpec));
+			BgAggregate aggregateSpec = new("All nodes", BgList.Create(nodeSpec1, nodeSpec2), new BgLabel("name", "category"));
+			BgGraph graphSpec = new(BgList.Create(nodeSpec1, nodeSpec2), BgList.Create(aggregateSpec));
 
 			BgGraphDef graph = ((BgObjectDef)Evaluate(graphSpec)).Deserialize<BgGraphExpressionDef>().ToGraphDef();
 			Assert.AreEqual(2, graph.NameToNode.Count);

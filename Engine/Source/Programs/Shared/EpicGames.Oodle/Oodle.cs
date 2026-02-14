@@ -225,7 +225,7 @@ namespace EpicGames.Compression
 		[DllImport("oo2core")]
 		private static extern void Oodle_SetConfigValues(OodleConfigValues configValues);
 
-		private static readonly OodleConfigValues s_configValues = new OodleConfigValues();
+		private static readonly OodleConfigValues s_configValues = new();
 
 		/// <summary>
 		/// Static constructor. Sets the backwards compatibility version for Oodle.

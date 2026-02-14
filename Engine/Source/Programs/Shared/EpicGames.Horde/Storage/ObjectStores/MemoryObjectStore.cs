@@ -15,7 +15,7 @@ namespace EpicGames.Horde.Storage.ObjectStores
 	/// </summary>
 	public sealed class MemoryObjectStore : IObjectStore
 	{
-		readonly ConcurrentDictionary<ObjectKey, byte[]> _keyToData = new ConcurrentDictionary<ObjectKey, byte[]>();
+		readonly ConcurrentDictionary<ObjectKey, byte[]> _keyToData = new();
 
 		/// <summary>
 		/// Read only access to the stored blobs
@@ -50,7 +50,7 @@ namespace EpicGames.Horde.Storage.ObjectStores
 		/// <inheritdoc/>
 		public async Task WriteAsync(ObjectKey key, Stream stream, CancellationToken cancellationToken = default)
 		{
-			using (MemoryStream buffer = new MemoryStream())
+			using (MemoryStream buffer = new())
 			{
 				await stream.CopyToAsync(buffer, cancellationToken);
 				_keyToData[key] = buffer.ToArray();

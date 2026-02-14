@@ -201,7 +201,7 @@ namespace EpicGames.Serialization
 		/// <summary>
 		/// Object used for locking access to shared objects
 		/// </summary>
-		static readonly object s_lockObject = new object();
+		static readonly object s_lockObject = new();
 
 		/// <summary>
 		/// Cache of property to converter

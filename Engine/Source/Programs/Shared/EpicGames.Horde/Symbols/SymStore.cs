@@ -129,7 +129,7 @@ namespace EpicGames.Horde.Symbols
 		{
 			using FileStream stream = FileReference.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
 			using MemoryMappedFile memoryMappedFile = MemoryMappedFile.CreateFromFile(stream, null, stream.Length, MemoryMappedFileAccess.Read, HandleInheritability.None, false);
-			using MemoryMappedView memoryMappedView = new MemoryMappedView(memoryMappedFile, 0, stream.Length, MemoryMappedFileAccess.Read);
+			using MemoryMappedView memoryMappedView = new(memoryMappedFile, 0, stream.Length, MemoryMappedFileAccess.Read);
 
 			// Check if this is a portable PDB. Symstore does not support these.
 			Span<byte> header = memoryMappedView.GetMemory(0, 4).Span.Slice(0, 4);
@@ -139,13 +139,13 @@ namespace EpicGames.Horde.Symbols
 			}
 
 			// Create the MSF file
-			MsfFile msfFile = new MsfFile(memoryMappedView);
+			MsfFile msfFile = new(memoryMappedView);
 
 			// Read the guid from the PDB stream
 			const int PdbStream = 1;
 
 			ReadOnlySpan<byte> firstPdbPage = msfFile.GetStreamData(PdbStream, 0);
-			Guid guid = new Guid(firstPdbPage.Slice(12, 16));
+			Guid guid = new(firstPdbPage.Slice(12, 16));
 			string result = guid.ToString("N").ToUpperInvariant();
 
 			// Read the age from the DBI stream

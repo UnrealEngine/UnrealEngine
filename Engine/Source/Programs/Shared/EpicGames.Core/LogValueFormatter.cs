@@ -273,13 +273,13 @@ namespace EpicGames.Core
 			}
 		}
 
-		static readonly StringFormatter s_stringFormatter = new StringFormatter();
+		static readonly StringFormatter s_stringFormatter = new();
 
 		static readonly ConcurrentDictionary<Type, ILogValueFormatter> s_formatters = GetDefaultFormatters();
 
 		static ConcurrentDictionary<Type, ILogValueFormatter> GetDefaultFormatters()
 		{
-			ConcurrentDictionary<Type, ILogValueFormatter> formatters = new ConcurrentDictionary<Type, ILogValueFormatter>();
+			ConcurrentDictionary<Type, ILogValueFormatter> formatters = new();
 			formatters.TryAdd(typeof(bool), new BoolFormatter());
 			formatters.TryAdd(typeof(int), new Int32Formatter());
 			formatters.TryAdd(typeof(uint), new UInt32Formatter());

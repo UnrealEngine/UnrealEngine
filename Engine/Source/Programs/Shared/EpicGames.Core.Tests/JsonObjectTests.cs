@@ -419,7 +419,7 @@ namespace EpicGames.Core.Tests
 		{
 			string fieldName = "StrongestAttack";
 			Assert.IsTrue(_validTestObject.ContainsField(fieldName));
-			EnemyAttack setValue = new EnemyAttack("Ultima", 300, StatusEffect.None);
+			EnemyAttack setValue = new("Ultima", 300, StatusEffect.None);
 			JsonObject setValueObject = setValue.ToJsonObject();
 			_validTestObject.AddOrSetFieldValue(fieldName, setValue.ToJsonObject());
 			Assert.AreEqual(setValueObject, _validTestObject.GetObjectField(fieldName));
@@ -528,16 +528,16 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void Constructor()
 		{
-			JsonObject obj = new JsonObject();
+			JsonObject obj = new();
 			Assert.AreEqual(0, obj.KeyNames.Count());
 		}
 
 		[TestMethod]
 		public void ToJsonString()
 		{
-			string stringToMatch = new string(_testJsonText.ToCharArray());
+			string stringToMatch = new(_testJsonText.ToCharArray());
 			string[] lines = stringToMatch.Split([Environment.NewLine], StringSplitOptions.None);
-			StringBuilder jsonStringBuilder = new StringBuilder();
+			StringBuilder jsonStringBuilder = new();
 			foreach (string line in lines)
 			{
 				// Utf8JsonWriter uses 2 spaces for indents, we replace them with tabs here 
@@ -558,12 +558,12 @@ namespace EpicGames.Core.Tests
 			string escapeCharacterFieldName = "Escape";
 			// .NET Json serialization escapes certian characters like +,<,>,~,& for security reasons. We need to make sure those come through 
 			string escapeString = "++MyTest+Test<>`&";
-			StringBuilder builder = new StringBuilder();
+			StringBuilder builder = new();
 			builder.AppendLine("{");
 			builder.AppendLine($"\t\"{escapeCharacterFieldName}\": \"{escapeString}\"");
 			builder.AppendLine("}");
 			string correctString = builder.ToString();
-			JsonObject jsonObject = new JsonObject();
+			JsonObject jsonObject = new();
 			jsonObject.AddOrSetFieldValue(escapeCharacterFieldName, escapeString);
 			string jsonString = jsonObject.ToJsonString();
 			Assert.AreEqual(correctString, jsonString);
@@ -587,7 +587,7 @@ namespace EpicGames.Core.Tests
 
 		private static Enemy CreateValidJsonDataSource()
 		{
-			Enemy enemy1 = new Enemy();
+			Enemy enemy1 = new();
 			enemy1.Name = "Monster";
 			enemy1.Hp = 100;
 			enemy1.CriticalHitRate = 3.0;
@@ -619,7 +619,7 @@ namespace EpicGames.Core.Tests
 		private static FileReference CreateTempJsonFile(string fileName, string? fileContent)
 		{
 			string inputFile = Path.Join(s_tempDirectory.FullName, fileName);
-			FileReference inputFileReference = new FileReference(inputFile);
+			FileReference inputFileReference = new(inputFile);
 			File.WriteAllText(inputFile, fileContent);
 			return inputFileReference;
 		}
@@ -663,7 +663,7 @@ namespace EpicGames.Core.Tests
 	{
 		public JsonObject ToJsonObject()
 		{
-			JsonObject obj = new JsonObject();
+			JsonObject obj = new();
 			obj.AddOrSetFieldValue("Name", Name);
 			obj.AddOrSetFieldValue("Damage", Damage);
 			obj.AddOrSetFieldValue<StatusEffect>("Effect", Effect);

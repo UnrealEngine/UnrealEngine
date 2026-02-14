@@ -36,7 +36,7 @@ namespace EpicGames.AspNet
 				throw new CbException($"Error converting field \"{field.Name}\" to ProblemDetails. Expected CbObject.");
 			}
 
-			ProblemDetails result = new ProblemDetails
+			ProblemDetails result = new()
 			{
 				Title = field[new Utf8String("title")].AsString(),
 				Detail = field[new Utf8String("detail")].AsString(),
@@ -66,7 +66,7 @@ namespace EpicGames.AspNet
 		/// <returns>A CbObject containing the serialized problem details</returns>
 		private static CbObject ToCbObject(ProblemDetails problemDetails)
 		{
-			CbWriter objectWriter = new CbWriter();
+			CbWriter objectWriter = new();
 			objectWriter.BeginObject();
 
 			objectWriter.WriteString(new Utf8String("title"), problemDetails.Title);
@@ -123,7 +123,7 @@ namespace EpicGames.AspNet
 				errors[error.Name.ToString()] = [.. errorValuesList];
 			}
 
-			ValidationProblemDetails result = new ValidationProblemDetails
+			ValidationProblemDetails result = new()
 			{
 				Title = field[new Utf8String("title")].AsString(),
 				Detail = field[new Utf8String("detail")].AsString(),
@@ -154,7 +154,7 @@ namespace EpicGames.AspNet
 		/// <returns>A CbObject containing the serialized validation problem details</returns>
 		private static CbObject ToCbObject(ValidationProblemDetails validationProblemDetails)
 		{
-			CbWriter objectWriter = new CbWriter();
+			CbWriter objectWriter = new();
 			objectWriter.BeginObject();
 
 			objectWriter.WriteString(new Utf8String("title"), validationProblemDetails.Title);

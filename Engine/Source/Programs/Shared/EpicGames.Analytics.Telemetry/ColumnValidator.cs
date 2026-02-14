@@ -64,7 +64,7 @@ namespace EpicGames.Analytics
 
 		private static HashSet<string> ReplicateAsHashSet(Hashtable source, bool fuzzyReplication)
 		{
-			HashSet<string> sourceKeys = new HashSet<string>(source.Count, StringComparer.OrdinalIgnoreCase);
+			HashSet<string> sourceKeys = new(source.Count, StringComparer.OrdinalIgnoreCase);
 			foreach (object key in source.Keys)
 			{
 				if (key is string s)

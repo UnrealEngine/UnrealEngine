@@ -32,7 +32,7 @@ namespace EpicGames.Horde.Projects
 		{
 			readonly GetProjectStreamResponse _response;
 
-			public StreamId Id => new StreamId(_response.Id);
+			public StreamId Id => new(_response.Id);
 			public string Name => _response.Name;
 
 			public ProjectStream(GetProjectStreamResponse response)

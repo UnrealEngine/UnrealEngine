@@ -181,7 +181,7 @@ namespace EpicGames.Perforce
 		/// </summary>
 		public static IPerforceSettings MergeWith(this IPerforceSettings settings, string? newServerAndPort = null, string? newUserName = null, string? newClientName = null)
 		{
-			PerforceSettings newSettings = new PerforceSettings(settings);
+			PerforceSettings newSettings = new(settings);
 			if (!String.IsNullOrEmpty(newServerAndPort))
 			{
 				newSettings.ServerAndPort = newServerAndPort;
@@ -205,7 +205,7 @@ namespace EpicGames.Perforce
 		/// <returns></returns>
 		public static string GetArgumentsForExternalProgram(this IPerforceSettings settings, bool includeClient)
 		{
-			StringBuilder basicCommandArgs = new StringBuilder();
+			StringBuilder basicCommandArgs = new();
 
 			basicCommandArgs.AppendFormat("-p \"{0}\"", settings.ServerAndPort);
 			basicCommandArgs.AppendFormat(" -u \"{0}\"", settings.UserName);

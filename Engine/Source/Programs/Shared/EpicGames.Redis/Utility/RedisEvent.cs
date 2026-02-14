@@ -44,7 +44,7 @@ namespace EpicGames.Redis
 		/// <returns></returns>
 		public static async Task<RedisEvent> CreateAsync(IConnectionMultiplexer multiplexer, RedisChannel channel, CancellationToken cancellationToken = default)
 		{
-			AsyncEvent asyncEvent = new AsyncEvent();
+			AsyncEvent asyncEvent = new();
 
 			RedisSubscription subscription = await multiplexer.SubscribeAsync(channel, x => asyncEvent.Pulse());
 			if (cancellationToken.IsCancellationRequested)

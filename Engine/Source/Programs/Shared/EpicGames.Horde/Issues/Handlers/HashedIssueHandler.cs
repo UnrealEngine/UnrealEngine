@@ -163,7 +163,7 @@ namespace EpicGames.Horde.Issues.Handlers
 					{
 						hashes.Add(hash);
 
-						IssueEventGroup issue = new IssueEventGroup(fingerprintType, summaryTemplate, IssueChangeFilter.All);
+						IssueEventGroup issue = new(fingerprintType, summaryTemplate, IssueChangeFilter.All);
 						issue.Events.Add(stepEvent);
 						issue.Keys.AddHash(hash);
 						stepEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", hash, stepEvent.Render());

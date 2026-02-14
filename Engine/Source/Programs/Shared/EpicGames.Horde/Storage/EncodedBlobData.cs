@@ -27,7 +27,7 @@ namespace EpicGames.Horde.Storage
 			public readonly JaggedReadOnlyMemoryArray Array;
 
 			public LocatorCollection(JaggedReadOnlyMemoryArray array) => Array = array;
-			public BlobLocator this[int index] => new BlobLocator(new Utf8String(Array[index]));
+			public BlobLocator this[int index] => new(new Utf8String(Array[index]));
 			public int Count => Array.Count;
 			public IEnumerator<BlobLocator> GetEnumerator() => Array.Select(x => new BlobLocator(new Utf8String(x))).GetEnumerator();
 

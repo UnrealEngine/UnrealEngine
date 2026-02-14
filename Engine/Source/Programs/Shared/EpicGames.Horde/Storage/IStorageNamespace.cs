@@ -114,12 +114,12 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// Implicit conversion operator from datetime values.
 		/// </summary>
-		public static implicit operator RefCacheTime(DateTime time) => new RefCacheTime(time);
+		public static implicit operator RefCacheTime(DateTime time) => new(time);
 
 		/// <summary>
 		/// Implicit conversion operator from timespan values.
 		/// </summary>
-		public static implicit operator RefCacheTime(TimeSpan age) => new RefCacheTime(age);
+		public static implicit operator RefCacheTime(TimeSpan age) => new(age);
 	}
 
 	/// <summary>
@@ -153,7 +153,7 @@ namespace EpicGames.Horde.Storage
 		/// </summary>
 		public static StorageStats GetDelta(StorageStats initial, StorageStats finish)
 		{
-			StorageStats result = new StorageStats();
+			StorageStats result = new();
 
 			Dictionary<string, long> initialValues = initial.Values.ToDictionary(x => x.Item1, x => x.Item2, StringComparer.Ordinal);
 			foreach ((string name, long value) in finish.Values.ToArray())
@@ -397,7 +397,7 @@ namespace EpicGames.Horde.Storage
 		/// </summary>
 		public static StorageStats GetStats(this IStorageNamespace store)
 		{
-			StorageStats stats = new StorageStats();
+			StorageStats stats = new();
 			store.GetStats(stats);
 			return stats;
 		}

@@ -11,11 +11,11 @@ namespace EpicGames.LogMatchers
 	/// </summary>
 	class CrashEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_exitCodePattern = new Regex(@"ExitCode=(3|139|255)(?!\d)");
+		static readonly Regex s_exitCodePattern = new(@"ExitCode=(3|139|255)(?!\d)");
 
-		static readonly Regex s_appErrorPattern = new Regex(@"^\s*[A-Za-z]+: Error: appError called: ");
+		static readonly Regex s_appErrorPattern = new(@"^\s*[A-Za-z]+: Error: appError called: ");
 
-		static readonly Regex s_assertionFailedPattern = new Regex(@"^Assertion failed: ");
+		static readonly Regex s_assertionFailedPattern = new(@"^Assertion failed: ");
 
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
@@ -25,24 +25,24 @@ namespace EpicGames.LogMatchers
 				{
 					if (cursor.Contains(maxOffset, "end: stack for UAT"))
 					{
-						LogEventBuilder builder = new LogEventBuilder(cursor, lineCount: maxOffset + 1);
+						LogEventBuilder builder = new(cursor, lineCount: maxOffset + 1);
 						return builder.ToMatch(LogEventPriority.BelowNormal, GetLogLevel(cursor), KnownLogEvents.Engine_Crash);
 					}
 				}
 			}
 			if (cursor.IsMatch(s_appErrorPattern))
 			{
-				LogEventBuilder builder = new LogEventBuilder(cursor);
+				LogEventBuilder builder = new(cursor);
 				return builder.ToMatch(LogEventPriority.Normal, LogLevel.Error, KnownLogEvents.Engine_AppError);
 			}
 			if (cursor.IsMatch(s_assertionFailedPattern))
 			{
-				LogEventBuilder builder = new LogEventBuilder(cursor);
+				LogEventBuilder builder = new(cursor);
 				return builder.ToMatch(LogEventPriority.Normal, LogLevel.Error, KnownLogEvents.Engine_AssertionFailed);
 			}
 			if (cursor.Contains("AutomationTool: Stack:"))
 			{
-				LogEventBuilder builder = new LogEventBuilder(cursor);
+				LogEventBuilder builder = new(cursor);
 				while (builder.Current.Contains(1, "AutomationTool: Stack:"))
 				{
 					builder.MoveNext();
@@ -53,15 +53,15 @@ namespace EpicGames.LogMatchers
 			Match? match;
 			if (cursor.TryMatch(s_exitCodePattern, out match))
 			{
-				LogEventBuilder builder = new LogEventBuilder(cursor);
+				LogEventBuilder builder = new(cursor);
 				builder.Annotate("exitCode", match.Groups[1]);
 				return builder.ToMatch(LogEventPriority.Low, LogLevel.Error, KnownLogEvents.AutomationTool_CrashExitCode);
 			}
 			return null;
 		}
 
-		static readonly Regex s_errorPattern = new Regex("[Ee]rror:");
-		static readonly Regex s_warningPattern = new Regex("[Ww]arning:");
+		static readonly Regex s_errorPattern = new("[Ee]rror:");
+		static readonly Regex s_warningPattern = new("[Ww]arning:");
 
 		static LogLevel GetLogLevel(ILogCursor cursor)
 		{

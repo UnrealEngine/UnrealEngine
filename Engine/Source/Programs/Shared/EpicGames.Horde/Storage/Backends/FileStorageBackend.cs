@@ -48,7 +48,7 @@ namespace EpicGames.Horde.Storage.Backends
 		/// <summary>
 		/// Gets the path for storing a file on disk
 		/// </summary>
-		static ObjectKey GetBlobFile(BlobLocator locator) => new ObjectKey($"{locator}.blob");
+		static ObjectKey GetBlobFile(BlobLocator locator) => new($"{locator}.blob");
 
 		/// <inheritdoc/>
 		public Task<Stream> OpenBlobAsync(BlobLocator locator, int offset, int? length, CancellationToken cancellationToken)
@@ -155,7 +155,7 @@ namespace EpicGames.Horde.Storage.Backends
 			string[] lines = await FileReference.ReadAllLinesAsync(file, cancellationToken);
 
 			IoHash hash = IoHash.Parse(lines[0].Trim());
-			BlobLocator locator = new BlobLocator(lines[1].Trim());
+			BlobLocator locator = new(lines[1].Trim());
 
 			return new HashedBlobRefValue(hash, locator);
 		}

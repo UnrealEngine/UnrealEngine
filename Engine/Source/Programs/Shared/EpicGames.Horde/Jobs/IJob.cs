@@ -616,7 +616,7 @@ namespace EpicGames.Horde.Jobs
 			{
 				foreach (IJobStep batchStep in batch.Steps)
 				{
-					NodeRef batchNodeRef = new NodeRef(batch.GroupIdx, batchStep.NodeIdx);
+					NodeRef batchNodeRef = new(batch.GroupIdx, batchStep.NodeIdx);
 					stepForNode[batchNodeRef] = batchStep;
 				}
 			}
@@ -668,7 +668,7 @@ namespace EpicGames.Horde.Jobs
 				INodeGroup group = graph.Groups[batch.GroupIdx];
 
 				// Step through the batch, keeping track of the time that things finish.
-				TimingInfo timingInfo = new TimingInfo();
+				TimingInfo timingInfo = new();
 
 				// Wait for the dependencies for the batch to start
 				HashSet<INode> dependencyNodes = batch.GetStartDependencies(graph.Groups);
@@ -736,7 +736,7 @@ namespace EpicGames.Horde.Jobs
 					timingInfo.AverageTotalTimeToComplete = timingInfo.AverageTotalTimeToComplete + NullableTimeSpanFromSeconds(stepTimingInfo?.AverageDuration);
 
 					// Add it to the lookup
-					TimingInfo nodeTimingInfo = new TimingInfo(timingInfo);
+					TimingInfo nodeTimingInfo = new(timingInfo);
 					nodeTimingInfo.StepTiming = stepTimingInfo;
 					nodeToTimingInfo[node] = nodeTimingInfo;
 				}
@@ -753,7 +753,7 @@ namespace EpicGames.Horde.Jobs
 		/// <remarks>Any steps not in a terminal state (<see cref="JobStepState.Completed"/>, <see cref="JobStepState.Aborted"/>, <see cref="JobStepState.Skipped"/>) are excluded in total counts except <see cref="JobStepsCompletionInfo.StepTotalCount"/>.</remarks>
 		public static JobStepsCompletionInfo GetStepCompletionInfo(this IJob job)
 		{
-			JobStepsCompletionInfo jobStepsCompletionInfo = new JobStepsCompletionInfo();
+			JobStepsCompletionInfo jobStepsCompletionInfo = new();
 
 			foreach (IJobStepBatch batch in job.Batches)
 			{
@@ -972,7 +972,7 @@ namespace EpicGames.Horde.Jobs
 				}
 
 				// Create the response
-				GetLabelStateResponse response = new GetLabelStateResponse();
+				GetLabelStateResponse response = new();
 				response.DashboardName = label.DashboardName;
 				response.DashboardCategory = label.DashboardCategory;
 				response.UgsName = label.UgsName;
@@ -1001,7 +1001,7 @@ namespace EpicGames.Horde.Jobs
 				INode node = graph.Groups[0].Nodes[0];
 				if (node.Name == IJob.SetupNodeName)
 				{
-					NodeRef nodeRef = new NodeRef(0, 0);
+					NodeRef nodeRef = new(0, 0);
 					if (unlabeledNodes.Contains(nodeRef))
 					{
 						IJobStep step = stepForNode[nodeRef];
@@ -1016,7 +1016,7 @@ namespace EpicGames.Horde.Jobs
 			// Add a response for everything not included elsewhere.
 			GetLabelState(unlabeledNodes, stepForNode, out LabelState otherState, out LabelOutcome otherOutcome);
 
-			GetDefaultLabelStateResponse defaultResponse = new GetDefaultLabelStateResponse();
+			GetDefaultLabelStateResponse defaultResponse = new();
 			defaultResponse.State = otherState;
 			defaultResponse.Outcome = otherOutcome;
 			defaultResponse.Nodes.AddRange(unlabeledNodes.Select(x => graph.GetNode(x).Name));
@@ -1798,7 +1798,7 @@ namespace EpicGames.Horde.Jobs
 		/// <returns>New TimingInfo instance</returns>
 		public static TimingInfo Max(IEnumerable<TimingInfo> others)
 		{
-			TimingInfo timingInfo = new TimingInfo();
+			TimingInfo timingInfo = new();
 			timingInfo.WaitForAll(others);
 			return timingInfo;
 		}

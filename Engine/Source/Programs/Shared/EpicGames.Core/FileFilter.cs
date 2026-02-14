@@ -538,7 +538,7 @@ namespace EpicGames.Core
 		/// <returns>List of files matching the wildcard</returns>
 		public static List<FileReference> ResolveWildcard(DirectoryReference baseDir, string pattern)
 		{
-			FileFilter filter = new FileFilter(FileFilterType.Exclude);
+			FileFilter filter = new(FileFilterType.Exclude);
 			filter.AddRule(pattern);
 			return filter.ApplyToDirectory(baseDir, true);
 		}

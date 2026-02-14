@@ -212,7 +212,7 @@ namespace UnrealBuildBase
 
 					if (!(nameChars == 1 && namePtr[0] == '.') && !(nameChars == 2 && namePtr[0] == '.' && namePtr[1] == '.'))
 					{
-						string name = new string(namePtr, 0, nameChars);
+						string name = new(namePtr, 0, nameChars);
 						entries.Add(new Entry(name, info->EndOfFile, (FileAttributes)info->FileAttributes, DateTimeOffset.FromFileTime(info->CreationTime).UtcDateTime, DateTimeOffset.FromFileTime(info->LastWriteTime).UtcDateTime));
 					}
 

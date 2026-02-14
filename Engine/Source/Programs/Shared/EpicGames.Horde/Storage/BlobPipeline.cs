@@ -71,7 +71,7 @@ namespace EpicGames.Horde.Storage
 	public sealed class BlobPipeline<TUserData> : IAsyncDisposable
 	{
 		readonly BlobPipelineOptions _options;
-		readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
+		readonly CancellationTokenSource _cancellationTokenSource = new();
 		readonly List<Task> _tasks = [];
 		readonly Channel<BlobRequest<TUserData>> _requestChannel;
 		readonly Channel<BlobRequest<TUserData>[]> _requestBatchChannel;
@@ -197,7 +197,7 @@ namespace EpicGames.Horde.Storage
 		async Task BatchLoopAsync(CancellationToken cancellationToken)
 		{
 			int queueLength = 0;
-			Queue<BundleBatchRequest> bundleBatchQueue = new Queue<BundleBatchRequest>();
+			Queue<BundleBatchRequest> bundleBatchQueue = new();
 			Dictionary<BundleHandle, BundleBatchRequest> bundleHandleToBatch = [];
 
 			for (; ; )
@@ -269,7 +269,7 @@ namespace EpicGames.Horde.Storage
 				bundleHandleToBatch.Add(packetHandle.Bundle, bundleBatchRequest);
 			}
 
-			BundleRequest bundleRequest = new BundleRequest(packetHandle.Bundle, packetHandle.PacketOffset, exportHandle.ExportIdx, request);
+			BundleRequest bundleRequest = new(packetHandle.Bundle, packetHandle.PacketOffset, exportHandle.ExportIdx, request);
 			bundleBatchRequest.Requests.Add(bundleRequest);
 			return true;
 		}
@@ -305,7 +305,7 @@ namespace EpicGames.Horde.Storage
 					{
 						BlobRequest<TUserData> request = requestBatch[idx];
 						BlobData blobData = await requestBatch[idx].Handle.ReadBlobDataAsync(cancellationToken);
-						BlobResponse<TUserData> response = new BlobResponse<TUserData>(blobData, request.UserData);
+						BlobResponse<TUserData> response = new(blobData, request.UserData);
 						responseBatch[idx] = response;
 					}
 #pragma warning disable CA2000

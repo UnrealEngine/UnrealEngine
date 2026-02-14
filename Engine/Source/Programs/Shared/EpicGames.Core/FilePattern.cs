@@ -91,7 +91,7 @@ namespace EpicGames.Core
 		public FilePattern(DirectoryReference rootDirectory, string pattern)
 		{
 			// Normalize the path separators
-			StringBuilder text = new StringBuilder(pattern);
+			StringBuilder text = new(pattern);
 			if (Path.DirectorySeparatorChar != '\\')
 			{
 				text.Replace('\\', Path.DirectorySeparatorChar);
@@ -178,7 +178,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				StringBuilder pattern = new StringBuilder();
+				StringBuilder pattern = new();
 				foreach (string token in Tokens)
 				{
 					pattern.Append(token);
@@ -258,7 +258,7 @@ namespace EpicGames.Core
 		/// <returns>The regex pattern</returns>
 		public string GetRegexPattern()
 		{
-			StringBuilder pattern = new StringBuilder("^");
+			StringBuilder pattern = new("^");
 			pattern.Append(Regex.Escape(Tokens[0]));
 			for (int idx = 1; idx < Tokens.Count; idx += 2)
 			{
@@ -289,7 +289,7 @@ namespace EpicGames.Core
 		/// <returns>String representing the regex replacement pattern</returns>
 		public string GetRegexReplacementPattern()
 		{
-			StringBuilder pattern = new StringBuilder();
+			StringBuilder pattern = new();
 			for (int idx = 0; ; idx += 2)
 			{
 				// Append the escaped replacement character
@@ -328,7 +328,7 @@ namespace EpicGames.Core
 			// If we have multiple potential source files, but no wildcards in the output pattern, assume it's a directory and append the pattern from the source.
 			if (sourcePattern.ContainsWildcards() && !targetPattern.ContainsWildcards())
 			{
-				StringBuilder newPattern = new StringBuilder();
+				StringBuilder newPattern = new();
 				foreach (string token in targetPattern.Tokens)
 				{
 					newPattern.Append(token);
@@ -361,7 +361,7 @@ namespace EpicGames.Core
 				}
 
 				// Create a filter to match the source files
-				FileFilter filter = new FileFilter(FileFilterType.Exclude);
+				FileFilter filter = new(FileFilterType.Exclude);
 				filter.Include(String.Join("", sourcePattern.Tokens));
 
 				// Apply it to the source directory

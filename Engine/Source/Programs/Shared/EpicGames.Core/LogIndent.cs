@@ -28,7 +28,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// The current state value
 		/// </summary>
-		static readonly AsyncLocal<State?> s_currentState = new AsyncLocal<State?>();
+		static readonly AsyncLocal<State?> s_currentState = new();
 
 		/// <summary>
 		/// Gets the current indent string

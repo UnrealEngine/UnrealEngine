@@ -38,7 +38,7 @@ namespace EpicGames.Horde.Commits
 		/// Creates a commit it from a Perforce changelist number. Temporary helper method for migration purposes.
 		/// </summary>
 		public static CommitId FromPerforceChange(int change)
-			=> new CommitId($"{change}");
+			=> new($"{change}");
 
 		/// <summary>
 		/// Creates a commit it from a Perforce changelist number. Temporary helper method for migration purposes.
@@ -157,7 +157,7 @@ namespace EpicGames.Horde.Commits
 		/// Creates a commit it from a Perforce changelist number. Temporary helper method for migration purposes.
 		/// </summary>
 		public static new CommitIdWithOrder FromPerforceChange(int change)
-			=> new CommitIdWithOrder($"{change}", change);
+			=> new($"{change}", change);
 
 		/// <summary>
 		/// Creates a commit it from a Perforce changelist number. Temporary helper method for migration purposes.

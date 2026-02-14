@@ -104,7 +104,7 @@ namespace EpicGames.Perforce
 		/// </summary>
 		public FileReference Location { get; }
 
-		readonly Dictionary<string, string> _variables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		readonly Dictionary<string, string> _variables = new(StringComparer.OrdinalIgnoreCase);
 
 		/// <summary>
 		/// Constructor
@@ -180,7 +180,7 @@ namespace EpicGames.Perforce
 
 			if (enviroValue != null)
 			{
-				FileReference location = new FileReference(enviroValue);
+				FileReference location = new(enviroValue);
 				if (FileReference.Exists(location))
 				{
 					environment = new PerforceEnvironmentFile(environment, location);

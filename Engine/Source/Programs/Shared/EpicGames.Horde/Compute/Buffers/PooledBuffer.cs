@@ -55,8 +55,8 @@ namespace EpicGames.Horde.Compute.Buffers
 		GCHandle _headerHandle;
 		IMemoryOwner<byte>[] _chunkOwners;
 
-		readonly AsyncEvent _writerEvent = new AsyncEvent();
-		readonly AsyncEvent _readerEvent = new AsyncEvent();
+		readonly AsyncEvent _writerEvent = new();
+		readonly AsyncEvent _readerEvent = new();
 
 		internal PooledBufferDetail(HeaderPtr headerPtr, GCHandle headerHandle, Memory<byte>[] chunks, IMemoryOwner<byte>[] chunkOwners)
 			: base(headerPtr, chunks)
@@ -69,7 +69,7 @@ namespace EpicGames.Horde.Compute.Buffers
 		{
 			byte[] header = new byte[HeaderSize];
 			GCHandle headerHandle = GCHandle.Alloc(header, GCHandleType.Pinned);
-			HeaderPtr headerPtr = new HeaderPtr((ulong*)headerHandle.AddrOfPinnedObject().ToPointer(), numReaders, numChunks, chunkLength);
+			HeaderPtr headerPtr = new((ulong*)headerHandle.AddrOfPinnedObject().ToPointer(), numReaders, numChunks, chunkLength);
 
 			Memory<byte>[] chunks = new Memory<byte>[numChunks];
 			IMemoryOwner<byte>[] chunkOwners = new IMemoryOwner<byte>[numChunks];

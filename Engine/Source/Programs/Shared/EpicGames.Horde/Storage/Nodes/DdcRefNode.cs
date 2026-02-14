@@ -48,7 +48,7 @@ namespace EpicGames.Horde.Storage.Nodes
 
 	class DdcRefNodeConverter : BlobConverter<DdcRefNode>
 	{
-		static readonly BlobType s_blobType = new BlobType(DdcRefNode.BlobTypeGuid, 1);
+		static readonly BlobType s_blobType = new(DdcRefNode.BlobTypeGuid, 1);
 
 		public override DdcRefNode Read(IBlobReader reader, BlobSerializerOptions options)
 		{

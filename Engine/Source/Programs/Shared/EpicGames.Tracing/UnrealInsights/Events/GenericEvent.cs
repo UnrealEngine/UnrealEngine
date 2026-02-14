@@ -26,13 +26,13 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 		private Field(double value) { Float = value; }
 		private Field(string value) { String = value; }
 		private Field(byte[] value) { _array = value; }
-		public static Field FromBool(bool value) => new Field(value);
-		public static Field FromInt(int value) => new Field(value);
-		public static Field FromLong(long value) => new Field(value);
-		public static Field FromFloat(float value) => new Field(value);
-		public static Field FromDouble(double value) => new Field(value);
-		public static Field FromString(string value) => new Field(value);
-		public static Field FromArray(byte[] value) => new Field(value);
+		public static Field FromBool(bool value) => new(value);
+		public static Field FromInt(int value) => new(value);
+		public static Field FromLong(long value) => new(value);
+		public static Field FromFloat(float value) => new(value);
+		public static Field FromDouble(double value) => new(value);
+		public static Field FromString(string value) => new(value);
+		public static Field FromArray(byte[] value) => new(value);
 	}
 
 	/// <summary>

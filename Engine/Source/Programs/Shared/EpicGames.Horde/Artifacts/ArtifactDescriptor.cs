@@ -142,7 +142,7 @@ namespace EpicGames.Horde.Storage
 		/// <returns>Data for the serialized descriptor</returns>
 		public byte[] Serialize()
 		{
-			JsonSerializerOptions serializerOptions = new JsonSerializerOptions(HordeHttpClient.JsonSerializerOptions);
+			JsonSerializerOptions serializerOptions = new(HordeHttpClient.JsonSerializerOptions);
 			serializerOptions.WriteIndented = true;
 
 			return JsonSerializer.SerializeToUtf8Bytes<ArtifactDescriptor>(this, serializerOptions);

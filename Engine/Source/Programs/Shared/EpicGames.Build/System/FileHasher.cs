@@ -116,7 +116,7 @@ namespace UnrealBuildBase
 		/// <param name="hash">The updated hash</param>
 		public void SetDigest(FileItem item, IoHash hash)
 		{
-			CachedDigest digest = new CachedDigest(item, hash);
+			CachedDigest digest = new(item, hash);
 			CachedDigests.AddOrUpdate(item.FullName, digest, (key, oldValue) => digest);
 		}
 
@@ -135,7 +135,7 @@ namespace UnrealBuildBase
 		static async Task<CachedDigest> ComputeDigest(FileItem item, ILogger? logger, CancellationToken CancellationToken = default)
 		{
 			using FileStream stream = FileReference.Open(item.Location, FileMode.Open, FileAccess.Read, FileShare.Read);
-			CachedDigest digest = new CachedDigest(item, await IoHash.ComputeAsync(stream, item.Length, CancellationToken));
+			CachedDigest digest = new(item, await IoHash.ComputeAsync(stream, item.Length, CancellationToken));
 			logger?.LogDebug("Computed IoHash {Digest} File {Location} Size {Size} LastWrite {LastWrite}", digest.Digest, item.FullName, item.Length, item.LastWriteTimeUtc);
 			return digest;
 		}

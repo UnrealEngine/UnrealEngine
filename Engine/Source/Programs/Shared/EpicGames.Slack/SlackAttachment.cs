@@ -35,7 +35,7 @@ namespace EpicGames.Slack
 		/// <param name="attachment"></param>
 		public static implicit operator SlackMessage(SlackAttachment attachment)
 		{
-			SlackMessage message = new SlackMessage();
+			SlackMessage message = new();
 			message.Attachments.Add(attachment);
 			return message;
 		}

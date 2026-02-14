@@ -165,7 +165,7 @@ namespace EpicGames.Horde
 
 					using (FileStream stream = FileReference.Open(configFile, FileMode.Create, FileAccess.ReadWrite, FileShare.Read))
 					{
-						using Utf8JsonWriter writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
+						using Utf8JsonWriter writer = new(stream, new JsonWriterOptions { Indented = true });
 						root.WriteTo(writer);
 					}
 				}

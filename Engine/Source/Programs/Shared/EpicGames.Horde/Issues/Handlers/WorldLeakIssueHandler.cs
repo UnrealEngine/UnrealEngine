@@ -14,9 +14,9 @@ namespace EpicGames.Horde.Issues.Handlers
 	[IssueHandler]
 	public class WorldLeakIssueHandler : IssueHandler
 	{
-		static readonly Utf8String s_objectFlagsAnnotation = new Utf8String("ObjectFlags");
-		static readonly Utf8String s_objectTextAnnotation = new Utf8String("ObjectText");
-		static readonly Utf8String s_lingeringReferenceAnnotation = new Utf8String("LingeringReference");
+		static readonly Utf8String s_objectFlagsAnnotation = new("ObjectFlags");
+		static readonly Utf8String s_objectTextAnnotation = new("ObjectText");
+		static readonly Utf8String s_lingeringReferenceAnnotation = new("LingeringReference");
 		readonly List<IssueEventGroup> _issues = [];
 
 		/// <inheritdoc/>
@@ -24,17 +24,17 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// <summary>
 		/// Log value describing the object reference preventing garbage collection
 		/// </summary>
-		public static LogValue LingeringReference => new LogValue(s_lingeringReferenceAnnotation, "");
+		public static LogValue LingeringReference => new(s_lingeringReferenceAnnotation, "");
 
 		/// <summary>
 		/// Log value describing the flag on an object in the leak reference chain
 		/// </summary>
-		public static LogValue ObjectFlags => new LogValue(s_objectFlagsAnnotation, "");
+		public static LogValue ObjectFlags => new(s_objectFlagsAnnotation, "");
 
 		/// <summary>
 		/// Log value describing an object in the leak reference chain
 		/// </summary>
-		public static LogValue ObjectText => new LogValue(s_objectTextAnnotation, "");
+		public static LogValue ObjectText => new(s_objectTextAnnotation, "");
 
 		static bool FindAnnotation(IssueEvent issueEvent, Utf8String annotation, ref string result)
 		{
@@ -66,7 +66,7 @@ namespace EpicGames.Horde.Issues.Handlers
 
 				string fingerprint = $"WorldLeak:{lingeringReference}:{firstObjectFlags} {firstObjectText}";
 
-				IssueEventGroup issue = new IssueEventGroup(fingerprint, $"World Leak Detected: '{{Meta:{s_lingeringReferenceAnnotation}}}' is preventing GC. Reference chain begins from '{{Meta:{s_objectFlagsAnnotation}}} {{Meta:{s_objectTextAnnotation}}}'", IssueChangeFilter.All);
+				IssueEventGroup issue = new(fingerprint, $"World Leak Detected: '{{Meta:{s_lingeringReferenceAnnotation}}}' is preventing GC. Reference chain begins from '{{Meta:{s_objectFlagsAnnotation}}} {{Meta:{s_objectTextAnnotation}}}'", IssueChangeFilter.All);
 				issue.Keys.Add(lingeringReference, IssueKeyType.Hash);
 				issue.Metadata.Add(s_lingeringReferenceAnnotation.ToString(), lingeringReference);
 				issue.Keys.Add(firstObjectFlags, IssueKeyType.None);

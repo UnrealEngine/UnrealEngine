@@ -171,7 +171,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Buffer for holding partial line data
 		/// </summary>
-		readonly ByteArrayBuilder _partialLine = new ByteArrayBuilder();
+		readonly ByteArrayBuilder _partialLine = new();
 
 		/// <summary>
 		/// Whether matching is currently enabled
@@ -196,7 +196,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Amount of time that the log parser has been processing events
 		/// </summary>
-		readonly Stopwatch _activeTimer = new Stopwatch();
+		readonly Stopwatch _activeTimer = new();
 
 		/// <summary>
 		/// Number of lines parsed in the last interval

@@ -174,7 +174,7 @@ namespace EpicGames.BuildGraph.Expressions
 		/// Clone this node
 		/// </summary>
 		/// <returns>Clone of this node</returns>
-		protected virtual BgNode Clone() => new BgNode(this);
+		protected virtual BgNode Clone() => new(this);
 
 		/// <summary>
 		/// Gets the default tag name for the numbered output index
@@ -227,7 +227,7 @@ namespace EpicGames.BuildGraph.Expressions
 							throw new BgNodeException($"Unterminated parameter expression for {nameof(BgNodeNameAttribute)} in {template}");
 						}
 
-						StringView paramName = new StringView(template, nextIdx, endIdx - nextIdx);
+						StringView paramName = new(template, nextIdx, endIdx - nextIdx);
 
 						int paramIdx = Array.FindIndex(parameters, x => x.Name != null && paramName.Equals(x.Name, StringComparison.Ordinal));
 						if (paramIdx == -1)
@@ -274,7 +274,7 @@ namespace EpicGames.BuildGraph.Expressions
 		/// </summary>
 		public static string GetNodeNameFromMethodName(string methodName)
 		{
-			StringBuilder name = new StringBuilder();
+			StringBuilder name = new();
 			name.Append(methodName[0]);
 
 			int length = methodName.Length;

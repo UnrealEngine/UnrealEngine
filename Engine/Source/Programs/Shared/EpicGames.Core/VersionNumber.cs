@@ -232,7 +232,7 @@ namespace EpicGames.Core
 		/// <returns>The stringized version number</returns>
 		public override string ToString()
 		{
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			if (_components.Length > 0)
 			{
 				result.Append(_components[0]);

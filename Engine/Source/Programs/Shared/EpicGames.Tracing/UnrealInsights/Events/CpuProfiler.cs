@@ -8,7 +8,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 {
 	public class CpuProfilerEventSpecEvent : ITraceEvent
 	{
-		public static readonly EventType EventType = new EventType(0, "CpuProfiler", "EventSpec", EventType.FlagImportant | EventType.FlagMaybeHasAux | EventType.FlagNoSync,
+		public static readonly EventType EventType = new(0, "CpuProfiler", "EventSpec", EventType.FlagImportant | EventType.FlagMaybeHasAux | EventType.FlagNoSync,
 			[
 				new EventTypeField(0, 4, EventTypeField.TypeInt32, "Id"),
 				new EventTypeField(4, 0, EventTypeField.TypeAnsiString, "Name")
@@ -45,7 +45,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 
 	public class CpuProfilerEventBatchEvent : ITraceEvent
 	{
-		public static readonly EventType EventType = new EventType(0, "CpuProfiler", "EventBatch", EventType.FlagMaybeHasAux | EventType.FlagNoSync,
+		public static readonly EventType EventType = new(0, "CpuProfiler", "EventBatch", EventType.FlagMaybeHasAux | EventType.FlagNoSync,
 			[new EventTypeField(0, 0, EventTypeField.TypeArray, "Data")]);
 
 		public ushort Size => (ushort)(_genericEvent.Size + sizeof(ushort));
@@ -101,8 +101,8 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 
 		public void Read(byte[] eventBatchData)
 		{
-			using MemoryStream ms = new MemoryStream(eventBatchData);
-			using BinaryReader reader = new BinaryReader(ms);
+			using MemoryStream ms = new(eventBatchData);
+			using BinaryReader reader = new(ms);
 
 			ulong absTimestamp = 0;
 			ulong lastTimestamp = 0;
@@ -125,12 +125,12 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 				if (isEnterScope)
 				{
 					ulong specId = TraceUtils.Read7BitUint(reader);
-					CpuProfilerScopeEvent scopeEvent = new CpuProfilerScopeEvent(timestamp, true, (uint?)specId);
+					CpuProfilerScopeEvent scopeEvent = new(timestamp, true, (uint?)specId);
 					ScopeEvents.Add(scopeEvent);
 				}
 				else
 				{
-					CpuProfilerScopeEvent scopeEvent = new CpuProfilerScopeEvent(timestamp, false, null);
+					CpuProfilerScopeEvent scopeEvent = new(timestamp, false, null);
 					ScopeEvents.Add(scopeEvent);
 				}
 			}
@@ -139,8 +139,8 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 		public List<byte[]> Write()
 		{
 			List<MemoryStream> streams = [];
-			MemoryStream stream = new MemoryStream();
-			BinaryWriter writer = new BinaryWriter(stream);
+			MemoryStream stream = new();
+			BinaryWriter writer = new(stream);
 			streams.Add(stream);
 
 			ulong lastAbsTimestamp = 0;

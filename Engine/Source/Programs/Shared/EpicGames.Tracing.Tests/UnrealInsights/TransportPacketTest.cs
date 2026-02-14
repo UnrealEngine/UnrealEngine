@@ -59,8 +59,8 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 		{
 			static void AssertWriteUid(ushort uid, bool expectTwoByteUid)
 			{
-				using MemoryStream ms = new MemoryStream();
-				using BinaryWriter writer = new BinaryWriter(ms);
+				using MemoryStream ms = new();
+				using BinaryWriter writer = new(ms);
 				writer.WritePackedUid(uid);
 				byte[] data = ms.ToArray();
 				Assert.AreEqual(expectTwoByteUid ? 2 : 1, data.Length);
@@ -89,8 +89,8 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			static void Assert7Bit(ulong expectedValue, string actualBytesHex)
 			{
 				byte[] actualBytes = GenericEventTest.StringToByteArray(actualBytesHex.Replace(" ", "", StringComparison.Ordinal));
-				using MemoryStream ms = new MemoryStream(actualBytes);
-				using BinaryReader reader = new BinaryReader(ms);
+				using MemoryStream ms = new(actualBytes);
+				using BinaryReader reader = new(ms);
 				Assert.AreEqual(expectedValue, TraceUtils.Read7BitUint(reader));
 			}
 
@@ -127,8 +127,8 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			static void Assert7Bit(ulong value, string expectedBytesHex)
 			{
 				byte[] expectedBytes = GenericEventTest.StringToByteArray(expectedBytesHex.Replace(" ", "", StringComparison.Ordinal));
-				using MemoryStream ms = new MemoryStream();
-				using BinaryWriter writer = new BinaryWriter(ms);
+				using MemoryStream ms = new();
+				using BinaryWriter writer = new(ms);
 
 				int actualNumBytesWritten = TraceUtils.Write7BitUint(writer, value);
 				byte[] actualBytes = ms.ToArray();
@@ -168,19 +168,19 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 		[TestMethod]
 		public void SerializeDeserializeWithStubs()
 		{
-			StubTraceEvent event1 = new StubTraceEvent(1000, 20);
-			StubTraceEvent event2 = new StubTraceEvent(2000, 30);
+			StubTraceEvent event1 = new(1000, 20);
+			StubTraceEvent event2 = new(2000, 30);
 			ushort uid1 = 5555;
 			ushort uid2 = 6666;
 
 			{
-				using MemoryStream ms = new MemoryStream();
-				using BinaryWriter writer = new BinaryWriter(ms);
+				using MemoryStream ms = new();
+				using BinaryWriter writer = new(ms);
 				TransportPacket packet = TransportPacket.Create(0, 0);
 				packet.Serialize(writer, [(uid1, event1 as ITraceEvent), (uid2, event2 as ITraceEvent)]);
 
 				ms.Position = 0;
-				using BinaryReader reader = new BinaryReader(ms);
+				using BinaryReader reader = new(ms);
 
 				TransportPacket deserializedPacket = TransportPacket.Deserialize(reader);
 				Assert.AreEqual(0, deserializedPacket.ThreadIdAndMarkers);
@@ -188,13 +188,13 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			}
 
 			{
-				using MemoryStream ms = new MemoryStream();
-				using BinaryWriter writer = new BinaryWriter(ms);
+				using MemoryStream ms = new();
+				using BinaryWriter writer = new(ms);
 				TransportPacket packet = TransportPacket.Create(0, 1);
 				packet.Serialize(writer, []);
 
 				ms.Position = 0;
-				using BinaryReader reader = new BinaryReader(ms);
+				using BinaryReader reader = new(ms);
 
 				TransportPacket deserializedPacket = TransportPacket.Deserialize(reader);
 				Assert.AreEqual(1, deserializedPacket.ThreadIdAndMarkers);
@@ -202,13 +202,13 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			}
 
 			{
-				using MemoryStream ms = new MemoryStream();
-				using BinaryWriter writer = new BinaryWriter(ms);
+				using MemoryStream ms = new();
+				using BinaryWriter writer = new(ms);
 				TransportPacket packet = TransportPacket.Create(0, 12345);
 				packet.Serialize(writer, []);
 
 				ms.Position = 0;
-				using BinaryReader reader = new BinaryReader(ms);
+				using BinaryReader reader = new(ms);
 
 				TransportPacket deserializedPacket = TransportPacket.Deserialize(reader);
 				Assert.AreEqual(12345, deserializedPacket.ThreadIdAndMarkers);
@@ -219,22 +219,22 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 		[TestMethod]
 		public void SerializeDeserialize()
 		{
-			TraceNewTraceEvent event1 = new TraceNewTraceEvent(25582215261913, 10000000, 21069, 8);
-			DiagnosticsSession2Event event2 = new DiagnosticsSession2Event("Win64", "UnrealEditor", @" D:\depot\starship-main\QAGame\QAGame.uproject -trace=cpu -game", "++UE5+Main", "++UE5+Main-CL-17442524", 17442524, 3, 4);
-			CpuProfilerEventSpecEvent event3 = new CpuProfilerEventSpecEvent(9524, "K2Node_VariableGet /Engine/EngineSky/BP_Sky_Sphere.BP_Sky_Sphere:UserConstructionScript.K2Node_VariableGet_983");
+			TraceNewTraceEvent event1 = new(25582215261913, 10000000, 21069, 8);
+			DiagnosticsSession2Event event2 = new("Win64", "UnrealEditor", @" D:\depot\starship-main\QAGame\QAGame.uproject -trace=cpu -game", "++UE5+Main", "++UE5+Main-CL-17442524", 17442524, 3, 4);
+			CpuProfilerEventSpecEvent event3 = new(9524, "K2Node_VariableGet /Engine/EngineSky/BP_Sky_Sphere.BP_Sky_Sphere:UserConstructionScript.K2Node_VariableGet_983");
 
 			ushort uid1 = 10;
 			ushort uid2 = 20;
 			ushort uid3 = 30;
 
 			{
-				using MemoryStream ms = new MemoryStream();
-				using BinaryWriter writer = new BinaryWriter(ms);
+				using MemoryStream ms = new();
+				using BinaryWriter writer = new(ms);
 				TransportPacket packet = TransportPacket.Create(0, 0);
 				packet.Serialize(writer, [(uid1, event1 as ITraceEvent), (uid2, event2 as ITraceEvent)]);
 
 				ms.Position = 0;
-				using BinaryReader reader = new BinaryReader(ms);
+				using BinaryReader reader = new(ms);
 
 				TransportPacket deserializedPacket = TransportPacket.Deserialize(reader);
 				Assert.AreEqual(0, deserializedPacket.ThreadIdAndMarkers);
@@ -243,8 +243,8 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			}
 
 			{
-				using MemoryStream ms = new MemoryStream();
-				using BinaryWriter writer = new BinaryWriter(ms);
+				using MemoryStream ms = new();
+				using BinaryWriter writer = new(ms);
 				TransportPacket packet = TransportPacket.Create(0, 0);
 				packet.Serialize(writer,
 				[
@@ -254,7 +254,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				]);
 
 				ms.Position = 0;
-				using BinaryReader reader = new BinaryReader(ms);
+				using BinaryReader reader = new(ms);
 
 				TransportPacket deserializedPacket = TransportPacket.Deserialize(reader);
 				Assert.AreEqual(0, deserializedPacket.ThreadIdAndMarkers);

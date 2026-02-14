@@ -37,7 +37,7 @@ namespace EpicGames.Horde.Jobs.Templates
 	class TemplateIdConverter : StringIdConverter<TemplateId>
 	{
 		/// <inheritdoc/>
-		public override TemplateId FromStringId(StringId id) => new TemplateId(id);
+		public override TemplateId FromStringId(StringId id) => new(id);
 
 		/// <inheritdoc/>
 		public override StringId ToStringId(TemplateId value) => value.Id;

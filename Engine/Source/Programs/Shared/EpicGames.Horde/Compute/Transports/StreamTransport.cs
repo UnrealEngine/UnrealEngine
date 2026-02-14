@@ -57,6 +57,6 @@ namespace EpicGames.Horde.Compute.Transports
 		}
 
 		/// <inheritdoc/>
-		public override ValueTask MarkCompleteAsync(CancellationToken cancellationToken) => new ValueTask();
+		public override ValueTask MarkCompleteAsync(CancellationToken cancellationToken) => new();
 	}
 }

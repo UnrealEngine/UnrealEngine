@@ -197,7 +197,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 			int encodedLength = BundleData.Compress(format, _data, writer);
 
-			BundleSignature signature = new BundleSignature(BundleVersion.LatestV2, BundleSignature.NumBytes + encodedLength + sizeof(int) + 1);
+			BundleSignature signature = new(BundleVersion.LatestV2, BundleSignature.NumBytes + encodedLength + sizeof(int) + 1);
 			signature.Write(signatureSpan);
 		}
 
@@ -226,7 +226,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 			BundleData.Decompress(format, data.Slice(data.Length - span.Length), memory);
 
-			Packet packet = new Packet(memory);
+			Packet packet = new(memory);
 			return RefCountedHandle.Create(packet, owner);
 		}
 	}
@@ -265,7 +265,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		{
 			ReadOnlySpan<byte> span = data.Span;
 			int baseIdx = (int)VarInt.ReadUnsigned(span, out int bytesRead) - Bias;
-			Utf8String fragment = new Utf8String(data.Slice(bytesRead));
+			Utf8String fragment = new(data.Slice(bytesRead));
 			return new PacketImport(baseIdx, fragment);
 		}
 	}

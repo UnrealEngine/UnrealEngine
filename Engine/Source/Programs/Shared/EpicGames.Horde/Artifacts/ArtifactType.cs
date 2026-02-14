@@ -57,7 +57,7 @@ namespace EpicGames.Horde.Artifacts
 	class ArtifactTypeConverter : StringIdConverter<ArtifactType>
 	{
 		/// <inheritdoc/>
-		public override ArtifactType FromStringId(StringId id) => new ArtifactType(id);
+		public override ArtifactType FromStringId(StringId id) => new(id);
 
 		/// <inheritdoc/>
 		public override StringId ToStringId(ArtifactType value) => value.Id;

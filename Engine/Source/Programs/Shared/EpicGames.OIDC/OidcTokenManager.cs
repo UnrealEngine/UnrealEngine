@@ -38,8 +38,8 @@ namespace EpicGames.OIDC
 
 	public class OidcTokenManager : IOidcTokenManager
 	{
-		private readonly object _lockObject = new object();
-		private readonly Dictionary<string, OidcTokenClient> _tokenClients = new Dictionary<string, OidcTokenClient>(StringComparer.OrdinalIgnoreCase);
+		private readonly object _lockObject = new();
+		private readonly Dictionary<string, OidcTokenClient> _tokenClients = new(StringComparer.OrdinalIgnoreCase);
 		private readonly ITokenStore _tokenStore;
 
 		public OidcTokenManager(ITokenStore tokenStore)
@@ -102,7 +102,7 @@ namespace EpicGames.OIDC
 		{
 			Dictionary<string, string> refreshTokens = [];
 
-			OidcTokenOptions options = new OidcTokenOptions();
+			OidcTokenOptions options = new();
 			providerConfiguration.Bind(options);
 
 			List<string> providerKeys = [.. options.Providers.Keys.Where(k => allowedProviders == null || allowedProviders.Contains(k))];
@@ -122,7 +122,7 @@ namespace EpicGames.OIDC
 					continue;
 				}
 
-				OidcTokenClient tokenClient = new OidcTokenClient(key, providerInfo, options.LoginTimeout, _tokenStore);
+				OidcTokenClient tokenClient = new(key, providerInfo, options.LoginTimeout, _tokenStore);
 
 				if (refreshTokens.TryGetValue(key, out string? refreshToken))
 				{
@@ -422,7 +422,7 @@ namespace EpicGames.OIDC
 
 		private async Task<OidcClientOptions> BuildClientOptionsAsync(Uri redirectUri, CancellationToken cancellationToken)
 		{
-			OidcClientOptions options = new OidcClientOptions
+			OidcClientOptions options = new()
 			{
 				Authority = _authorityUri.ToString(),
 				Policy = new Policy { Discovery = new DiscoveryPolicy { Authority = _authorityUri.ToString() } },
@@ -617,7 +617,7 @@ namespace EpicGames.OIDC
 							}
 
 							await using Stream body = request.Body;
-							using StreamReader reader = new StreamReader(body, request.BodyEncoding);
+							using StreamReader reader = new(body, request.BodyEncoding);
 							responseData = await reader.ReadToEndAsync(cancellationToken);
 
 							loginResult = await oidcClient!.ProcessResponseAsync(responseData, loginState, cancellationToken: cancellationToken);
@@ -740,7 +740,7 @@ namespace EpicGames.OIDC
 		{
 			// redirect uri is not used for refresh tokens so we can just pick one of them to configure the client
 			OidcClientOptions options = await BuildClientOptionsAsync(_redirectUris.First(), cancellationToken);
-			OidcClient oidcClient = new OidcClient(options);
+			OidcClient oidcClient = new(options);
 
 			// use the refresh token to acquire a new access token
 			RefreshTokenResult refreshTokenResult = await oidcClient!.RefreshTokenAsync(inRefreshToken, cancellationToken: cancellationToken);
@@ -784,8 +784,8 @@ namespace EpicGames.OIDC
 			string baseUrl = _authorityUri.ToString().TrimEnd('/');
 			string discoUrl = $"{baseUrl}/.well-known/openid-configuration";
 
-			using HttpClient client = new HttpClient();
-			using DiscoveryDocumentRequest doc = new DiscoveryDocumentRequest
+			using HttpClient client = new();
+			using DiscoveryDocumentRequest doc = new()
 			{
 				Address = discoUrl,
 				Policy =
@@ -890,7 +890,7 @@ namespace EpicGames.OIDC
 
 		public static OidcTokenOptions Bind(IConfiguration config)
 		{
-			OidcTokenOptions options = new OidcTokenOptions();
+			OidcTokenOptions options = new();
 			config.GetSection("OidcToken").Bind(options);
 			return options;
 		}

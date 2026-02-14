@@ -20,7 +20,7 @@ namespace EpicGames.Horde.BuildHealth
 		public static BuildHealthFilterId Empty { get; } = default;
 
 		/// <inheritdoc cref="BinaryId.Parse(System.String)"/>
-		public static BuildHealthFilterId Parse(string text) => new BuildHealthFilterId(BinaryId.Parse(text));
+		public static BuildHealthFilterId Parse(string text) => new(BinaryId.Parse(text));
 
 		/// <inheritdoc/>
 		public override string ToString() => Id.ToString();
@@ -32,7 +32,7 @@ namespace EpicGames.Horde.BuildHealth
 	class FilterIdConverter : BinaryIdConverter<BuildHealthFilterId>
 	{
 		/// <inheritdoc/>
-		public override BuildHealthFilterId FromBinaryId(BinaryId id) => new BuildHealthFilterId(id);
+		public override BuildHealthFilterId FromBinaryId(BinaryId id) => new(id);
 
 		/// <inheritdoc/>
 		public override BinaryId ToBinaryId(BuildHealthFilterId value) => value.Id;

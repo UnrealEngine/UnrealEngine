@@ -52,7 +52,7 @@ namespace EpicGames.Analytics.Generators
 	public class AnalyticsTableGenerator : ISourceGenerator
 	{
 #pragma warning disable RS2008 // Enable analyzer release tracking
-		private static readonly DiagnosticDescriptor s_descriptor = new DiagnosticDescriptor(id: "HORDEATG01", title: "Unexpected Error", messageFormat: "Error for object: {0}", category: "Design", defaultSeverity: DiagnosticSeverity.Warning, isEnabledByDefault: true);
+		private static readonly DiagnosticDescriptor s_descriptor = new(id: "HORDEATG01", title: "Unexpected Error", messageFormat: "Error for object: {0}", category: "Design", defaultSeverity: DiagnosticSeverity.Warning, isEnabledByDefault: true);
 #pragma warning restore RS2008 // Enable analyzer release tracking
 
 		/// <inheritdoc/>

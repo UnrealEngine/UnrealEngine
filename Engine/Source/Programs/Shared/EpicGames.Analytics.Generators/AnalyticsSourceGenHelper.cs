@@ -26,7 +26,7 @@ namespace EpicGames.Analytics.Generators
 		/// <returns>string representing the version.</returns>
 		public static string GenerateAnalyticsTableGenVersionFile()
 		{
-			StringBuilder sb = new StringBuilder();
+			StringBuilder sb = new();
 			sb.Append($$"""
 				namespace {{AnalyticsTableGenNamespace}}
 				{
@@ -54,7 +54,7 @@ namespace EpicGames.Analytics.Generators
 		public static string GenerateAnalyticsTable(AnalyticsTableToGenerate analyticstableToGenerate)
 		{
 			{
-				StringBuilder sb = new StringBuilder();
+				StringBuilder sb = new();
 				sb.Append($$"""
 				namespace {{AnalyticsTableGenNamespace}}
 				{

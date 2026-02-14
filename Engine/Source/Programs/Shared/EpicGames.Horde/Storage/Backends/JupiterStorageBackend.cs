@@ -164,7 +164,7 @@ namespace EpicGames.Horde.Storage.Backends
 		// Extract the data field from an encoded cb object
 		static ReadOnlyMemory<byte> UnwrapDataFromCbObject(ReadOnlyMemory<byte> encodedData)
 		{
-			CbObject obj = new CbObject(encodedData);
+			CbObject obj = new(encodedData);
 			return obj[ObjectFieldNames.Data].AsBinary();
 		}
 
@@ -173,7 +173,7 @@ namespace EpicGames.Horde.Storage.Backends
 		{
 			using (HttpClient httpClient = _createClient())
 			{
-				using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, $"api/v1/blobs/{_namespaceId}/{hash}"))
+				using (HttpRequestMessage request = new(HttpMethod.Get, $"api/v1/blobs/{_namespaceId}/{hash}"))
 				{
 					HttpResponseMessage response = await httpClient.SendAsync(request, cancellationToken);
 					await EnsureSuccessAsync(response, cancellationToken);
@@ -196,7 +196,7 @@ namespace EpicGames.Horde.Storage.Backends
 
 		static byte[] CreateCbObject(byte[] payload, IReadOnlyCollection<BlobLocator> imports)
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginObject();
 			writer.WriteBinaryArray(ObjectFieldNames.Data, payload);
 
@@ -260,10 +260,10 @@ namespace EpicGames.Horde.Storage.Backends
 			// Send the message
 			using (HttpClient httpClient = _createClient())
 			{
-				using ByteArrayContent content = new ByteArrayContent(data);
+				using ByteArrayContent content = new(data);
 				content.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
 
-				using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, $"api/v1/blobs/{_namespaceId}"))
+				using (HttpRequestMessage request = new(HttpMethod.Post, $"api/v1/blobs/{_namespaceId}"))
 				{
 					request.Content = content;
 
@@ -324,7 +324,7 @@ namespace EpicGames.Horde.Storage.Backends
 			using (HttpClient httpClient = _createClient())
 			{
 				IoHash refId = IoHash.Compute(name.Text);
-				using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Delete, $"api/v1/refs/{_namespaceId}/{_bucketId}/{refId}"))
+				using (HttpRequestMessage request = new(HttpMethod.Delete, $"api/v1/refs/{_namespaceId}/{_bucketId}/{refId}"))
 				{
 					using (HttpResponseMessage response = await httpClient.SendAsync(request, cancellationToken))
 					{
@@ -351,7 +351,7 @@ namespace EpicGames.Horde.Storage.Backends
 			{
 				IoHash refId = IoHash.Compute(name.Text.Span);
 
-				using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, $"api/v1/refs/{_namespaceId}/{_bucketId}/{refId}"))
+				using (HttpRequestMessage request = new(HttpMethod.Get, $"api/v1/refs/{_namespaceId}/{_bucketId}/{refId}"))
 				{
 					if (cacheTime.IsSet())
 					{
@@ -381,7 +381,7 @@ namespace EpicGames.Horde.Storage.Backends
 
 							byte[] encodedData = await response.Content.ReadAsByteArrayAsync(cancellationToken);
 
-							CbObject objectData = new CbObject(encodedData);
+							CbObject objectData = new(encodedData);
 							CbField target = objectData[RefFieldNames.Target];
 
 							IoHash hash;
@@ -418,9 +418,9 @@ namespace EpicGames.Horde.Storage.Backends
 			using (HttpClient httpClient = _createClient())
 			{
 				IoHash refId = IoHash.Compute(name.Text.Span);
-				using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Put, $"api/v1/refs/{_namespaceId}/{_bucketId}/{refId}"))
+				using (HttpRequestMessage request = new(HttpMethod.Put, $"api/v1/refs/{_namespaceId}/{_bucketId}/{refId}"))
 				{
-					CbWriter writer = new CbWriter();
+					CbWriter writer = new();
 					writer.BeginObject();
 
 					if (TryGetBinaryAttachment(value.Locator.Path, out CbBinaryAttachment binaryAttachment))

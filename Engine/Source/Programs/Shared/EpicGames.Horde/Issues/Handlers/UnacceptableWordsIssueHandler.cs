@@ -22,7 +22,7 @@ namespace EpicGames.Horde.Issues.Handlers
 		{
 			if (issueEvent.EventId == KnownLogEvents.AutomationTool_UnacceptableWords)
 			{
-				IssueEventGroup issue = new IssueEventGroup("UnacceptableWords", "Unacceptable words in {Files}", IssueChangeFilter.Code);
+				IssueEventGroup issue = new("UnacceptableWords", "Unacceptable words in {Files}", IssueChangeFilter.Code);
 				issue.Events.Add(issueEvent);
 				issue.Keys.AddSourceFiles(issueEvent);
 				_issues.Add(issue);

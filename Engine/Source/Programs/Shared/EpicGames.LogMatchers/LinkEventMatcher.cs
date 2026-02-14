@@ -12,28 +12,28 @@ namespace EpicGames.LogMatchers
 	/// </summary>
 	class LinkEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_undefinedReferencePattern = new Regex(
+		static readonly Regex s_undefinedReferencePattern = new(
 			@": undefined reference to |undefined symbol|^\s*(ld|ld.lld|lld-link|(.*clang)):|^[^:]*[^a-zA-Z][a-z]?ld: |^\s*>>>");
 
-		static readonly Regex s_undefinedSymbolsForArchPattern = new Regex(
+		static readonly Regex s_undefinedSymbolsForArchPattern = new(
 			@"^(\s*)Undefined symbols for architecture");
 
-		static readonly Regex s_ldClangPattern = new Regex(
+		static readonly Regex s_ldClangPattern = new(
 			@"^\s*(ld|ld.lld|lld-link|clang|clang\+\+):");
 
-		static readonly Regex s_ldClangErrorPattern = new Regex(
+		static readonly Regex s_ldClangErrorPattern = new(
 			@"^\s*(ld|ld.lld|lld-link|clang|clang\+\+):\s+error:\s+(?<error>.+)$");
 
-		static readonly Regex s_ldMultiplyDefinedPattern = new Regex(
+		static readonly Regex s_ldMultiplyDefinedPattern = new(
 			@"(?<severity>error): L\d+: symbol `(?<symbol>[^`]+)' multiply defined$");
 
-		static readonly Regex s_ldMultiplyDefinedInfoPattern = new Regex(
+		static readonly Regex s_ldMultiplyDefinedInfoPattern = new(
 			@"error:  \.\.\.");
 
-		static readonly Regex s_microsoftErrorPattern = new Regex(
+		static readonly Regex s_microsoftErrorPattern = new(
 			@"error (?<code>LNK\d+):");
 
-		static readonly Regex s_ignoredLinkWarningPattern = new Regex(
+		static readonly Regex s_ignoredLinkWarningPattern = new(
 			@"^\s*ld: warning: Linker asked to preserve internal global:");
 
 		/// <inheritdoc/>
@@ -41,7 +41,7 @@ namespace EpicGames.LogMatchers
 		{
 			if (cursor.IsMatch(s_ignoredLinkWarningPattern))
 			{
-				LogEventBuilder builder = new LogEventBuilder(cursor);
+				LogEventBuilder builder = new(cursor);
 				return builder.ToMatch(LogEventPriority.High, LogLevel.Information, KnownLogEvents.Linker);
 			}
 
@@ -56,7 +56,7 @@ namespace EpicGames.LogMatchers
 			}
 			if (lineCount > 0)
 			{
-				LogEventBuilder builder = new LogEventBuilder(cursor);
+				LogEventBuilder builder = new(cursor);
 
 				bool hasSymbol = AddSymbolMarkupForLine(builder);
 				for (int idx = 1; idx < lineCount; idx++)
@@ -95,7 +95,7 @@ namespace EpicGames.LogMatchers
 			Match? match;
 			if (cursor.TryMatch(s_undefinedSymbolsForArchPattern, out match))
 			{
-				LogEventBuilder builder = new LogEventBuilder(cursor);
+				LogEventBuilder builder = new(cursor);
 				AddSymbolMarkupForLine(builder);
 
 				string prefix = $"^(?<prefix>{match.Groups[1].Value}\\s+)";
@@ -122,7 +122,7 @@ namespace EpicGames.LogMatchers
 			}
 			if (cursor.TryMatch(s_microsoftErrorPattern, out match))
 			{
-				LogEventBuilder builder = new LogEventBuilder(cursor);
+				LogEventBuilder builder = new(cursor);
 				AddSymbolMarkupForLine(builder);
 
 				Group codeGroup = match.Groups["code"];
@@ -143,7 +143,7 @@ namespace EpicGames.LogMatchers
 			}
 			if (cursor.TryMatch(s_ldMultiplyDefinedPattern, out match))
 			{
-				LogEventBuilder builder = new LogEventBuilder(cursor);
+				LogEventBuilder builder = new(cursor);
 				builder.Annotate(match.Groups["severity"], LogEventMarkup.Severity);
 				builder.AnnotateSymbol(match.Groups["symbol"]);
 
@@ -156,7 +156,7 @@ namespace EpicGames.LogMatchers
 			}
 			if (cursor.TryMatch(s_ldClangErrorPattern, out match))
 			{
-				LogEventBuilder builder = new LogEventBuilder(cursor);
+				LogEventBuilder builder = new(cursor);
 				builder.Annotate(match.Groups["error"], LogEventMarkup.Message);
 
 				return builder.ToMatch(LogEventPriority.Highest, LogLevel.Error, KnownLogEvents.Linker);

@@ -55,7 +55,7 @@ namespace EpicGames.Horde.Storage.Bundles
 	public sealed class BundleCache : IAsyncDisposable
 	{
 		readonly BundleCacheOptions _options;
-		readonly CancellationTokenSource _cancellationSource = new CancellationTokenSource();
+		readonly CancellationTokenSource _cancellationSource = new();
 
 		readonly IScopedAsyncCache<PacketReaderCacheKey, PacketReader> _packetReaderCache;
 		readonly IScopedAsyncCache<BundlePageCacheKey, IReadOnlyMemoryOwner<byte>> _bundlePageCache;

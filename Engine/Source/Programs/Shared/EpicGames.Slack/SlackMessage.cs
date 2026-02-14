@@ -45,7 +45,7 @@ namespace EpicGames.Slack
 		/// <param name="text"></param>
 		public static implicit operator SlackMessage(string text)
 		{
-			SlackMessage message = new SlackMessage();
+			SlackMessage message = new();
 			message.Text = text;
 			return message;
 		}

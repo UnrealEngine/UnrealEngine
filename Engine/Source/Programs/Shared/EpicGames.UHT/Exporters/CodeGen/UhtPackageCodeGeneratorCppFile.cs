@@ -370,7 +370,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return (start, start);
 		}
 
-		private static SimpleExpression ModuleLinkableObjects(UhtModule module) => new SimpleExpression("Z_LinkableObjects_", module.ShortName);
+		private static SimpleExpression ModuleLinkableObjects(UhtModule module) => new("Z_LinkableObjects_", module.ShortName);
 		private static SimpleExpression ModuleLinkedModules(UhtModule module) => module.Linking!.ReferencedModules.Count == 0
 			? new SimpleExpression("", "{}")
 			: new SimpleExpression("Z_LinkedModules_", module.ShortName);

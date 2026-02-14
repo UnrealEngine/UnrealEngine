@@ -179,7 +179,7 @@ namespace EpicGames.Horde.Issues
 				}
 			}
 
-			IssueAuditLogEntry entry = new IssueAuditLogEntry(logLevel, messageTemplate ?? "", [.. args]);
+			IssueAuditLogEntry entry = new(logLevel, messageTemplate ?? "", [.. args]);
 			_entries.Add(entry);
 		}
 	}

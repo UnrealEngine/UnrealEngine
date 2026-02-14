@@ -24,10 +24,10 @@ namespace EpicGames.Horde.Jobs
 		/// <summary>
 		/// Creates a new <see cref="JobId"/>
 		/// </summary>
-		public static JobStepBatchId GenerateNewId() => new JobStepBatchId(SubResourceId.GenerateNewId());
+		public static JobStepBatchId GenerateNewId() => new(SubResourceId.GenerateNewId());
 
 		/// <inheritdoc cref="SubResourceId.Parse(System.String)"/>
-		public static JobStepBatchId Parse(string text) => new JobStepBatchId(SubResourceId.Parse(text));
+		public static JobStepBatchId Parse(string text) => new(SubResourceId.Parse(text));
 
 		/// <inheritdoc/>
 		public override string ToString() => SubResourceId.ToString();
@@ -39,7 +39,7 @@ namespace EpicGames.Horde.Jobs
 	class JobStepBatchIdConverter : SubResourceIdConverter<JobStepBatchId>
 	{
 		/// <inheritdoc/>
-		public override JobStepBatchId FromSubResourceId(SubResourceId subResourceId) => new JobStepBatchId(subResourceId);
+		public override JobStepBatchId FromSubResourceId(SubResourceId subResourceId) => new(subResourceId);
 
 		/// <inheritdoc/>
 		public override SubResourceId ToSubResourceId(JobStepBatchId value) => value.SubResourceId;

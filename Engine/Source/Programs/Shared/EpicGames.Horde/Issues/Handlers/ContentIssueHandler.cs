@@ -28,7 +28,7 @@ namespace EpicGames.Horde.Issues.Handlers
 				EventId eventId = issueEvent.EventId.Value;
 				if (IsMatchingEventId(eventId))
 				{
-					IssueEventGroup issue = new IssueEventGroup("Content", "{Severity} in {Files}", IssueChangeFilter.Content);
+					IssueEventGroup issue = new("Content", "{Severity} in {Files}", IssueChangeFilter.Content);
 					issue.Events.Add(issueEvent);
 					issue.Keys.AddAssets(issueEvent);
 					_issues.Add(issue);

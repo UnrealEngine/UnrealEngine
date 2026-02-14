@@ -74,8 +74,8 @@ namespace EpicGames.Horde.Tests.Compute
 		[TestMethod]
 		public async Task TestAgentMessageLoopPipeAsync()
 		{
-			Pipe recvPipe = new Pipe();
-			Pipe sendPipe = new Pipe();
+			Pipe recvPipe = new();
+			Pipe sendPipe = new();
 			await using PipeTransport localTransport = new(sendPipe.Reader, recvPipe.Writer);
 			await using PipeTransport agentTransport = new(recvPipe.Reader, sendPipe.Writer);
 			await using RemoteComputeSocket localSocket = new(localTransport, ComputeProtocol.Latest, new TestLogger("local"));
@@ -155,7 +155,7 @@ namespace EpicGames.Horde.Tests.Compute
 
 		static async Task RunAgentTestsAsync(RemoteComputeSocket localSocket, RemoteComputeSocket agentSocket, CancellationToken cancellationToken = default)
 		{
-			DirectoryReference tempDir = new DirectoryReference("test-temp-" + DateTime.UtcNow.Ticks);
+			DirectoryReference tempDir = new("test-temp-" + DateTime.UtcNow.Ticks);
 			await using (BackgroundTask agentTask = BackgroundTask.StartNew(ctx => RunAgentAsync(agentSocket, tempDir, ctx)))
 			{
 				const int PrimaryChannelId = 0;
@@ -206,15 +206,15 @@ namespace EpicGames.Horde.Tests.Compute
 
 						byte[] data = Encoding.UTF8.GetBytes("Hello world");
 
-						using ChunkedDataWriter writer = new ChunkedDataWriter(blobWriter, new ChunkingOptions());
+						using ChunkedDataWriter writer = new(blobWriter, new ChunkingOptions());
 						ChunkedData chunkedData = await writer.CreateAsync(data, cancellationToken);
 
-						DirectoryNode directory = new DirectoryNode();
+						DirectoryNode directory = new();
 						directory.AddFile("hello.txt", FileEntryFlags.None, chunkedData);
 
 						IHashedBlobRef<DirectoryNode> directoryRef = await blobWriter.WriteBlobAsync(directory, cancellationToken: cancellationToken);
 
-						DirectoryNode root = new DirectoryNode();
+						DirectoryNode root = new();
 						root.AddDirectory(new DirectoryEntry("subdir", directory.Length, directoryRef));
 
 						IHashedBlobRef<DirectoryNode> handle = await blobWriter.WriteBlobAsync(root, cancellationToken: cancellationToken);
@@ -277,7 +277,7 @@ namespace EpicGames.Horde.Tests.Compute
 		{
 			try
 			{
-				AgentMessageHandler handler = new AgentMessageHandler(tempDir, null, true, null, null, NullLogger.Instance);
+				AgentMessageHandler handler = new(tempDir, null, true, null, null, NullLogger.Instance);
 				await handler.RunAsync(socket, cancellationToken);
 			}
 			catch (Exception e)

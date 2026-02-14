@@ -51,7 +51,7 @@ namespace EpicGames.Core
 
 			if (original is OrderedDictionary dictionary)
 			{
-				OrderedDictionary copy = new OrderedDictionary(StringComparer.InvariantCultureIgnoreCase);
+				OrderedDictionary copy = new(StringComparer.InvariantCultureIgnoreCase);
 				foreach (DictionaryEntry entry in dictionary)
 				{
 					copy.Add(entry.Key, DeepCopyHelper(entry.Value));
@@ -78,7 +78,7 @@ namespace EpicGames.Core
 		/// <returns> An ordered dictionary with a deep copy of elements from dictionary.</returns>
 		public static OrderedDictionary CreateDeepCopy(this OrderedDictionary dictionary)
 		{
-			OrderedDictionary copy = new OrderedDictionary(StringComparer.InvariantCultureIgnoreCase);
+			OrderedDictionary copy = new(StringComparer.InvariantCultureIgnoreCase);
 			foreach (DictionaryEntry entry in dictionary)
 			{
 				copy.Add(entry.Key, DeepCopyHelper(entry.Value));
@@ -196,7 +196,7 @@ namespace EpicGames.Core
 				case JsonValueKind.Number:
 					return element.GetDouble();
 				case JsonValueKind.Object:
-					OrderedDictionary dictionary = new OrderedDictionary(StringComparer.InvariantCultureIgnoreCase);
+					OrderedDictionary dictionary = new(StringComparer.InvariantCultureIgnoreCase);
 					foreach (JsonProperty property in element.EnumerateObject())
 					{
 						dictionary.Add(property.Name, ParseElement(property.Value));
@@ -935,15 +935,15 @@ namespace EpicGames.Core
 		public string ToJsonString()
 		{
 			SystemJsonObject jsonObjectToWrite = ToSystemJsonObject();
-			JsonWriterOptions options = new JsonWriterOptions();
+			JsonWriterOptions options = new();
 			options.Indented = true;
 			// IMPORTANT: Utf8JsonWriter blocks certain characters like +, &, <, >,` from being escaped in a global block list
 			// Best way around is to use the relaxed JavaScriptEncoder.UnsafeRelaxedJsonEscaping.
 			// However this can have security implications if this string is ever written to an HTML page or script
 			// https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/character-encoding
 			options.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
-			using MemoryStream jsonMemoryStream = new MemoryStream();
-			using (Utf8JsonWriter writer = new Utf8JsonWriter(jsonMemoryStream, options))
+			using MemoryStream jsonMemoryStream = new();
+			using (Utf8JsonWriter writer = new(jsonMemoryStream, options))
 			{
 				jsonObjectToWrite.WriteTo(writer);
 				writer.Flush();
@@ -951,7 +951,7 @@ namespace EpicGames.Core
 			// The Utf8JsonWriter doesn't format json the same as we want in UE, we massage the string to meet our standards 
 			string jsonString = Encoding.UTF8.GetString(jsonMemoryStream.ToArray());
 			string[] lines = jsonString.Split([Environment.NewLine], StringSplitOptions.None);
-			StringBuilder jsonStringBuilder = new StringBuilder();
+			StringBuilder jsonStringBuilder = new();
 			foreach (string line in lines)
 			{
 				// Utf8JsonWriter uses 2 spaces for indents, we replace them with tabs here 

@@ -19,8 +19,8 @@ namespace EpicGames.Core.Tests
 
 		static string RenderLogValue(object value)
 		{
-			ArrayBufferWriter<byte> buffer = new ArrayBufferWriter<byte>();
-			using (Utf8JsonWriter writer = new Utf8JsonWriter(buffer))
+			ArrayBufferWriter<byte> buffer = new();
+			using (Utf8JsonWriter writer = new(buffer))
 			{
 				LogValueFormatter.Format(value, writer);
 			}
@@ -44,7 +44,7 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void SourceFile()
 		{
-			FileReference file = new FileReference("foo.txt");
+			FileReference file = new("foo.txt");
 			string value = RenderLogValue(LogValue.SourceFile(file, "foo"));
 			Assert.AreEqual(value, "{\"$type\":\"SourceFile\",\"$text\":\"foo\",\"file\":\"" + file.FullName.Replace("\\", "\\\\", StringComparison.Ordinal) + "\"}");
 		}

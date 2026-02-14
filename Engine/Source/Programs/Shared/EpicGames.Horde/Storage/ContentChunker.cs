@@ -92,7 +92,7 @@ namespace EpicGames.Horde.Storage
 		{
 			using PlatformFileLock? platformFileLock = await PlatformFileLock.CreateAsync(cancellationToken);
 
-			FileStreamOptions options = new FileStreamOptions { Mode = FileMode.Open, Access = FileAccess.Read, Options = FileOptions.Asynchronous };
+			FileStreamOptions options = new() { Mode = FileMode.Open, Access = FileAccess.Read, Options = FileOptions.Asynchronous };
 			using FileStream stream = _fileInfo.Open(options);
 			stream.Seek(offset, SeekOrigin.Begin);
 			await stream.ReadExactlyAsync(memory, cancellationToken);
@@ -188,7 +188,7 @@ namespace EpicGames.Horde.Storage
 		readonly Channel<ChunkerSource> _sourceChannel;
 		readonly Channel<ChunkerOutput> _outputChannel;
 		readonly LeafChunkedDataNodeOptions _options;
-		readonly Queue<Output> _order = new Queue<Output>();
+		readonly Queue<Output> _order = new();
 
 		int _bufferOffset;
 		int _bufferLength;
@@ -224,7 +224,7 @@ namespace EpicGames.Horde.Storage
 			{
 				while (inputReader.TryRead(out ChunkerSource? input))
 				{
-					Output output = new Output(this, input);
+					Output output = new(this, input);
 					if (input.Length > 0)
 					{
 						lock (_order)
@@ -312,14 +312,14 @@ namespace EpicGames.Horde.Storage
 
 		class RingBuffer
 		{
-			readonly object _lockObject = new object();
+			readonly object _lockObject = new();
 
 			int _head;
 			int _size;
 
 			readonly Memory<byte> _data;
 			readonly int _wrapSize;
-			readonly AsyncEvent _freeEvent = new AsyncEvent();
+			readonly AsyncEvent _freeEvent = new();
 
 			public RingBuffer(Memory<byte> data, int wrapSize)
 			{
@@ -584,7 +584,7 @@ namespace EpicGames.Horde.Storage
 
 		async Task<ChunkerOutput> AddAsync(ChunkerSource input, CancellationToken cancellationToken = default)
 		{
-			InputRequest inputRequest = new InputRequest(input, new TaskCompletionSource<Block>(TaskCreationOptions.RunContinuationsAsynchronously));
+			InputRequest inputRequest = new(input, new TaskCompletionSource<Block>(TaskCreationOptions.RunContinuationsAsynchronously));
 			await _inputRequestChannel.Writer.WriteAsync(inputRequest, cancellationToken);
 			return new LatestCdcOutput(this, input.UserData, inputRequest.FirstBlockTcs.Task);
 		}
@@ -622,7 +622,7 @@ namespace EpicGames.Horde.Storage
 							nextBlockTcs = new TaskCompletionSource<Block>(TaskCreationOptions.RunContinuationsAsynchronously);
 						}
 
-						BlockRequest blockRequest = new BlockRequest(bufferOffset, readLength, readTask, blockTcs, nextBlockTcs?.Task);
+						BlockRequest blockRequest = new(bufferOffset, readLength, readTask, blockTcs, nextBlockTcs?.Task);
 						await writer.WriteAsync(blockRequest, cancellationToken);
 
 						blockTcs = nextBlockTcs;
@@ -647,7 +647,7 @@ namespace EpicGames.Horde.Storage
 					List<(int, uint)> boundaries = BuzHash.FindCandidateSplitPoints(data.Span, _options.WindowSize, _options.Threshold);
 
 					// Create the block
-					Block block = new Block(blockRequest.BufferOffset, blockRequest.Length, boundaries, blockRequest.NextBlock);
+					Block block = new(blockRequest.BufferOffset, blockRequest.Length, boundaries, blockRequest.NextBlock);
 					blockRequest.BlockTcs.SetResult(block);
 				}
 			}

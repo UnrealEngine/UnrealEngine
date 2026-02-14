@@ -68,7 +68,7 @@ namespace EpicGames.Serialization.Tests
 		{
 			TestObject obj1 = CreateTestObject(new Random(123));
 
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			CbSerializer.Serialize(writer, obj1);
 
 			byte[] data1 = writer.ToByteArray();
@@ -91,7 +91,7 @@ namespace EpicGames.Serialization.Tests
 
 		static TestObject CreateTestObject(Random random)
 		{
-			TestObject obj = new TestObject();
+			TestObject obj = new();
 			obj.A = random.Next();
 			obj.B = random.NextInt64().ToString();
 			obj.C = IoHash.Compute(Encoding.UTF8.GetBytes(obj.B));
@@ -119,7 +119,7 @@ namespace EpicGames.Serialization.Tests
 			Assert.ThrowsExactly<CbEmptyClassException>(() => CbSerializer.Serialize(new EmptyObject()));
 			Assert.ThrowsExactly<CbEmptyClassException>(() => CbSerializer.Deserialize<EmptyObject>(CbField.Empty));
 
-			EmptyObjectWithAttribute obj2 = new EmptyObjectWithAttribute();
+			EmptyObjectWithAttribute obj2 = new();
 			CbObject cbObj2 = CbSerializer.Serialize(obj2);
 			CbSerializer.Deserialize<EmptyObjectWithAttribute>(cbObj2);
 		}
@@ -136,7 +136,7 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void NullFieldTest()
 		{
-			ObjectWithNullField input = new ObjectWithNullField { Value = 123 };
+			ObjectWithNullField input = new() { Value = 123 };
 			CbObject obj = CbSerializer.Serialize(input);
 
 			ObjectWithNullField output = CbSerializer.Deserialize<ObjectWithNullField>(obj.AsField());
@@ -159,7 +159,7 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void ObjectWithReadOnlyCollectionTest()
 		{
-			ObjectWithReadOnlyCollection input = new ObjectWithReadOnlyCollection();
+			ObjectWithReadOnlyCollection input = new();
 			input.Strings.Add("Hello");
 			input.Strings.Add("World");
 			input.Integers.Add(1);
@@ -193,7 +193,7 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void ObjectWithStringDictCollectionTest()
 		{
-			ObjectWithStringDictCollection input = new ObjectWithStringDictCollection();
+			ObjectWithStringDictCollection input = new();
 			input.Dictionary.Add("hello", 123);
 			input.Dictionary.Add("world", 456);
 			CbObject obj = CbSerializer.Serialize(input);
@@ -204,7 +204,7 @@ namespace EpicGames.Serialization.Tests
 			Assert.AreEqual(456, output.Dictionary["world"]);
 
 			// make sure string keyed dictionaries are serialized as objects
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginObject();
 			writer.BeginObject("d");
 			writer.WriteInteger("hello", 123);
@@ -228,7 +228,7 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void ObjectWithByteArrayTest()
 		{
-			ObjectWithByteArray input = new ObjectWithByteArray();
+			ObjectWithByteArray input = new();
 			byte[] b = Encoding.ASCII.GetBytes("test-string");
 			input.Bytes = b;
 			CbObject obj = CbSerializer.Serialize(input);

@@ -27,10 +27,10 @@ namespace EpicGames.Core
 			}
 
 			/// <inheritdoc/>
-			public override Span<byte> GetSpan() => new Span<byte>(_pointer, _length);
+			public override Span<byte> GetSpan() => new(_pointer, _length);
 
 			/// <inheritdoc/>
-			public override MemoryHandle Pin(int elementIndex) => new MemoryHandle(_pointer + elementIndex);
+			public override MemoryHandle Pin(int elementIndex) => new(_pointer + elementIndex);
 
 			/// <inheritdoc/>
 			public override void Unpin() { }
@@ -124,7 +124,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public Memory<byte> GetMemory(long offset, int length)
 		{
-			MemoryWrapper wrapper = new MemoryWrapper(_data + offset, length);
+			MemoryWrapper wrapper = new(_data + offset, length);
 			return wrapper.Memory;
 		}
 

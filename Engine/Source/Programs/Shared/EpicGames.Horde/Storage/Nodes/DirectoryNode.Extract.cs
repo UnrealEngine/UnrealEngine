@@ -257,13 +257,13 @@ namespace EpicGames.Horde.Storage.Nodes
 			int numWriteTasks = options.NumWriteTasks ?? Math.Min(1 + (int)(directoryNode.Length / (16 * 1024 * 1024)), 16);
 			int maxBatchSize = options.MaxBatchSize ?? BatchChunkReader.DefaultMaxBatchSize;
 
-			await using (AsyncPipeline pipeline = new AsyncPipeline(cancellationToken))
+			await using (AsyncPipeline pipeline = new(cancellationToken))
 			{
-				using BatchOutputWriter outputWriter = new BatchOutputWriter(logger);
+				using BatchOutputWriter outputWriter = new(logger);
 				outputWriter.VerifyOutput = options.VerifyOutput;
 				outputWriter.VerboseOutput = options.VerboseOutput;
 
-				using BatchChunkReader chunkReader = new BatchChunkReader(outputWriter.RequestWriter) { MaxBatchSize = maxBatchSize };
+				using BatchChunkReader chunkReader = new(outputWriter.RequestWriter) { MaxBatchSize = maxBatchSize };
 				chunkReader.VerifyHashes = options.VerifyOutput;
 
 				logger.LogDebug("Using {NumReadTasks} read tasks, {NumDecodeTasks} decode tasks, {NumWriteTasks} write tasks, {MaxBatchSize} max batch size", numReadTasks, numDecodeTasks, numWriteTasks, chunkReader.MaxBatchSize);
@@ -300,8 +300,8 @@ namespace EpicGames.Horde.Storage.Nodes
 			foreach (FileEntry fileEntry in node.Files)
 			{
 				string filePath = CombinePaths(path, fileEntry.Name);
-				FileInfo fileInfo = new FileInfo(Path.Combine(rootDir.FullName, filePath));
-				OutputFile outputFile = new OutputFile(filePath, fileInfo, fileEntry);
+				FileInfo fileInfo = new(Path.Combine(rootDir.FullName, filePath));
+				OutputFile outputFile = new(filePath, fileInfo, fileEntry);
 
 				await FindOutputChunksForFileAsync(outputFile, writer, options, logger, cancellationToken);
 			}
@@ -329,7 +329,7 @@ namespace EpicGames.Horde.Storage.Nodes
 				}
 
 				outputFile.IncrementRemaining();
-				ChunkReadRequest request = new ChunkReadRequest(outputFile, offset, leafNodeRef);
+				ChunkReadRequest request = new(outputFile, offset, leafNodeRef);
 				offset += leafNodeRef.Length;
 
 				if (bufferedRequest != null)
@@ -366,7 +366,7 @@ namespace EpicGames.Horde.Storage.Nodes
 
 			// Store previous download progress so we can sample the download rate over time
 			double rateAverageOverTime = 5.0;
-			Queue<(double, ExtractStats)> samples = new Queue<(double, ExtractStats)>();
+			Queue<(double, ExtractStats)> samples = new();
 			samples.Enqueue((0.0, new ExtractStats()));
 
 			Task? completeTask = null;
@@ -376,7 +376,7 @@ namespace EpicGames.Horde.Storage.Nodes
 
 				double timeSeconds = timer.Elapsed.TotalSeconds;
 
-				ExtractStats stats = new ExtractStats();
+				ExtractStats stats = new();
 				stats.NumFiles = outputWriter.WrittenFiles;
 				stats.ExtractSize = outputWriter.WrittenBytes;
 				samples.Enqueue((timeSeconds, stats));

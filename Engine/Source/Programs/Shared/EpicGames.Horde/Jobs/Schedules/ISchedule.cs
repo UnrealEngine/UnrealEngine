@@ -187,7 +187,7 @@ namespace EpicGames.Horde.Jobs.Schedules
 			DateTimeOffset lastTime = TimeZoneInfo.ConvertTime((DateTimeOffset)lastTimeUtc, timeZone);
 
 			// Get the base time (ie. the start of this day) for anchoring the schedule
-			DateTimeOffset baseTime = new DateTimeOffset(lastTime.Year, lastTime.Month, lastTime.Day, 0, 0, 0, lastTime.Offset);
+			DateTimeOffset baseTime = new(lastTime.Year, lastTime.Month, lastTime.Day, 0, 0, 0, lastTime.Offset);
 			for (; ; )
 			{
 				if (pattern.DaysOfWeek == null || pattern.DaysOfWeek.Contains(baseTime.DayOfWeek))

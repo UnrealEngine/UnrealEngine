@@ -15,7 +15,7 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void OverflowTest()
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 
 			writer.BeginArray();
 			for (int idx = 0; idx < 128; idx++)
@@ -30,7 +30,7 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void EmbeddedObject()
 		{
-			CbWriter writer1 = new CbWriter();
+			CbWriter writer1 = new();
 			writer1.BeginObject();
 			writer1.WriteInteger("a", 1);
 			writer1.WriteUtf8String("b", new Utf8String("hello"));
@@ -38,7 +38,7 @@ namespace EpicGames.Serialization.Tests
 
 			CbObject object1 = writer1.ToObject();
 
-			CbWriter writer2 = new CbWriter();
+			CbWriter writer2 = new();
 			writer2.BeginObject();
 			writer2.WriteObject("ref", object1);
 			writer2.EndObject();
@@ -52,8 +52,8 @@ namespace EpicGames.Serialization.Tests
 		{
 			byte[] bytes = File.ReadAllBytes("CompactBinaryObjects/build");
 
-			ReadOnlyMemory<byte> memory = new ReadOnlyMemory<byte>(bytes);
-			CbField o = new CbField(memory);
+			ReadOnlyMemory<byte> memory = new(bytes);
+			CbField o = new(memory);
 
 			Assert.AreEqual(new Utf8String("BuildAction"), o.Name);
 			List<CbField> buildActionFields = [.. o];
@@ -82,8 +82,8 @@ namespace EpicGames.Serialization.Tests
 		{
 			byte[] bytes = File.ReadAllBytes("CompactBinaryObjects/ReferenceOutput");
 
-			ReadOnlyMemory<byte> memory = new ReadOnlyMemory<byte>(bytes);
-			CbField o = new CbField(memory);
+			ReadOnlyMemory<byte> memory = new(bytes);
+			CbField o = new(memory);
 
 			Assert.AreEqual(new Utf8String("BuildOutput"), o.Name);
 			List<CbField> buildActionFields = [.. o];
@@ -102,7 +102,7 @@ namespace EpicGames.Serialization.Tests
 		{
 			byte[] bytes = File.ReadAllBytes("CompactBinaryObjects/compact_binary");
 
-			CbObject o = new CbObject(bytes);
+			CbObject o = new(bytes);
 			Assert.AreEqual(Utf8String.Empty, o.AsField().Name);
 			List<CbField> buildActionFields = [.. o];
 			Assert.AreEqual(3, buildActionFields.Count);
@@ -119,7 +119,7 @@ namespace EpicGames.Serialization.Tests
 			IoHash hash1 = IoHash.Parse("5d8a6dc277c968f0d027c98f879c955c1905c293");
 			IoHash hash2 = IoHash.Parse("313f0d0d334100d83aeb1ee2c42794fd087cb0ae");
 
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginObject();
 			writer.BeginUniformArray("needs", CbFieldType.Hash);
 			writer.WriteHashValue(hash1);
@@ -128,8 +128,8 @@ namespace EpicGames.Serialization.Tests
 			writer.EndObject();
 
 			byte[] objectData = writer.ToByteArray();
-			ReadOnlyMemory<byte> memory = new ReadOnlyMemory<byte>(objectData);
-			CbField o = new CbField(memory);
+			ReadOnlyMemory<byte> memory = new(objectData);
+			CbField o = new(memory);
 
 			// the top object has no name
 			Assert.AreEqual(Utf8String.Empty, o.Name);
@@ -146,15 +146,15 @@ namespace EpicGames.Serialization.Tests
 		{
 			IoHash hash1 = IoHash.Parse("5d8a6dc277c968f0d027c98f879c955c1905c293");
 
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginObject();
 			writer.WriteUtf8String("string", new Utf8String("test"));
 			writer.WriteBinaryAttachment("hash", hash1);
 			writer.EndObject();
 
 			byte[] objectData = writer.ToByteArray();
-			ReadOnlyMemory<byte> memory = new ReadOnlyMemory<byte>(objectData);
-			CbField o = new CbField(memory);
+			ReadOnlyMemory<byte> memory = new(objectData);
+			CbField o = new(memory);
 
 			// the object has no name and 2 fields
 			Assert.AreEqual(Utf8String.Empty, o.Name);

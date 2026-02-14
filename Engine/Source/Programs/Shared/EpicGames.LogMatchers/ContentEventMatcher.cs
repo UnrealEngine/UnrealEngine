@@ -12,9 +12,9 @@ namespace EpicGames.LogMatchers
 	/// </summary>
 	class ContentEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_errorWarningPattern = new Regex("Error:|Warning:");
+		static readonly Regex s_errorWarningPattern = new("Error:|Warning:");
 
-		static readonly Regex s_pattern = new Regex(
+		static readonly Regex s_pattern = new(
 			@"^\s*" +
 			@"(?:\[[\d\.\-: ]+\])*" +
 			@"(?<channel>[a-zA-Z0-9]+):\s+" +

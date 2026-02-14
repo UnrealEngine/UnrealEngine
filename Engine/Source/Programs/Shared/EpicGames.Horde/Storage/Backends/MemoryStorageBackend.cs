@@ -17,9 +17,9 @@ namespace EpicGames.Horde.Storage.Backends
 	{
 		record class AliasListNode(BlobLocator Locator, int Rank, ReadOnlyMemory<byte> Data, AliasListNode? Next);
 
-		readonly ConcurrentDictionary<BlobLocator, ReadOnlyMemory<byte>> _blobs = new ConcurrentDictionary<BlobLocator, ReadOnlyMemory<byte>>();
-		readonly ConcurrentDictionary<RefName, HashedBlobRefValue> _refs = new ConcurrentDictionary<RefName, HashedBlobRefValue>();
-		readonly ConcurrentDictionary<string, AliasListNode?> _aliases = new ConcurrentDictionary<string, AliasListNode?>(StringComparer.Ordinal);
+		readonly ConcurrentDictionary<BlobLocator, ReadOnlyMemory<byte>> _blobs = new();
+		readonly ConcurrentDictionary<RefName, HashedBlobRefValue> _refs = new();
+		readonly ConcurrentDictionary<string, AliasListNode?> _aliases = new(StringComparer.Ordinal);
 
 		/// <summary>
 		/// All data stored by the client

@@ -52,9 +52,9 @@ namespace EpicGames.Perforce.Managed
 	{
 		public WorkspaceDirectoryInfo _newWorkspaceRootDir;
 		public StreamSnapshot _streamSnapshot;
-		public ConcurrentDictionary<CachedFileInfo, WorkspaceFileToMove> _filesToMove = new ConcurrentDictionary<CachedFileInfo, WorkspaceFileToMove>();
-		public ConcurrentQueue<WorkspaceFileToCopy> _filesToCopy = new ConcurrentQueue<WorkspaceFileToCopy>();
-		public ConcurrentQueue<WorkspaceFileToSync> _filesToSync = new ConcurrentQueue<WorkspaceFileToSync>();
+		public ConcurrentDictionary<CachedFileInfo, WorkspaceFileToMove> _filesToMove = new();
+		public ConcurrentQueue<WorkspaceFileToCopy> _filesToCopy = new();
+		public ConcurrentQueue<WorkspaceFileToSync> _filesToSync = new();
 		readonly Dictionary<FileContentId, CachedFileInfo> _contentIdToTrackedFile;
 		readonly Dictionary<FileContentId, WorkspaceFileInfo> _contentIdToWorkspaceFile = [];
 
@@ -136,14 +136,14 @@ namespace EpicGames.Perforce.Managed
 
 		async Task MergeSubDirectoryAsync(Utf8String name, WorkspaceDirectoryInfo workspaceSubDir, StreamTreeRef streamSubTreeRef, WorkspaceDirectoryInfo newWorkspaceDir, AsyncThreadPoolWorkQueue queue)
 		{
-			WorkspaceDirectoryInfo newWorkspaceSubDir = new WorkspaceDirectoryInfo(newWorkspaceDir, name, streamSubTreeRef);
+			WorkspaceDirectoryInfo newWorkspaceSubDir = new(newWorkspaceDir, name, streamSubTreeRef);
 			newWorkspaceDir.NameToSubDirectory.Add(name, newWorkspaceSubDir);
 			await queue.EnqueueAsync(_ => MergeDirectoryAsync(workspaceSubDir, newWorkspaceSubDir, streamSubTreeRef, queue));
 		}
 
 		async Task AddSubDirectoryAsync(Utf8String name, WorkspaceDirectoryInfo newWorkspaceDir, StreamTreeRef streamSubTreeRef, AsyncThreadPoolWorkQueue queue)
 		{
-			WorkspaceDirectoryInfo newWorkspaceSubDir = new WorkspaceDirectoryInfo(newWorkspaceDir, name, streamSubTreeRef);
+			WorkspaceDirectoryInfo newWorkspaceSubDir = new(newWorkspaceDir, name, streamSubTreeRef);
 			newWorkspaceDir.NameToSubDirectory.Add(name, newWorkspaceSubDir);
 			await queue.EnqueueAsync(_ => AddDirectoryAsync(newWorkspaceSubDir, streamSubTreeRef, queue));
 		}
@@ -151,7 +151,7 @@ namespace EpicGames.Perforce.Managed
 		void AddFile(WorkspaceDirectoryInfo newWorkspaceDir, Utf8String name, StreamFile streamFile)
 		{
 			// Create a new file for this workspace
-			WorkspaceFileInfo workspaceFile = new WorkspaceFileInfo(newWorkspaceDir, name, streamFile.ContentId);
+			WorkspaceFileInfo workspaceFile = new(newWorkspaceDir, name, streamFile.ContentId);
 			newWorkspaceDir.NameToFile.Add(name, workspaceFile);
 
 			// Try to add it to the cache

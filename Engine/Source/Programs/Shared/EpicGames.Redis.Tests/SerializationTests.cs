@@ -19,7 +19,7 @@ namespace EpicGames.Redis.Tests
 		[TestMethod]
 		public void RoundTrip()
 		{
-			TestRecord input = new TestRecord(123, "hello", new Utf8String("world"));
+			TestRecord input = new(123, "hello", new Utf8String("world"));
 
 			RedisValue value = RedisSerializer.Serialize(input);
 
@@ -34,7 +34,7 @@ namespace EpicGames.Redis.Tests
 		[TestMethod]
 		public void EscapedCharacters()
 		{
-			TestRecord input = new TestRecord(123, "|||", new Utf8String("\\"));
+			TestRecord input = new(123, "|||", new Utf8String("\\"));
 
 			RedisValue value = RedisSerializer.Serialize(input);
 
@@ -68,9 +68,9 @@ namespace EpicGames.Redis.Tests
 		[TestMethod]
 		public void CustomStringConverter()
 		{
-			TestStringRecord input = new TestStringRecord(123, new TestStringType { Number = 0 });
+			TestStringRecord input = new(123, new TestStringType { Number = 0 });
 
-			RedisClassConverter<TestStringRecord> converter = new RedisClassConverter<TestStringRecord>();
+			RedisClassConverter<TestStringRecord> converter = new();
 			RedisValue value = converter.ToRedisValue(input);
 
 			Assert.AreEqual("123|hello", (string?)value);
@@ -102,9 +102,9 @@ namespace EpicGames.Redis.Tests
 		[TestMethod]
 		public void CustomUtf8StringConverter()
 		{
-			TestUtf8StringRecord input = new TestUtf8StringRecord(123, new TestUtf8StringType { Number = 0 });
+			TestUtf8StringRecord input = new(123, new TestUtf8StringType { Number = 0 });
 
-			RedisClassConverter<TestUtf8StringRecord> converter = new RedisClassConverter<TestUtf8StringRecord>();
+			RedisClassConverter<TestUtf8StringRecord> converter = new();
 			RedisValue value = converter.ToRedisValue(input);
 
 			Assert.AreEqual("123|hello", (string?)value);
@@ -124,7 +124,7 @@ namespace EpicGames.Redis.Tests
 		[TestMethod]
 		public void ProtobufTest()
 		{
-			ProtoClass cls = new ProtoClass();
+			ProtoClass cls = new();
 			cls.Text = "hello world";
 
 			RedisValue value = RedisSerializer.Serialize(cls);

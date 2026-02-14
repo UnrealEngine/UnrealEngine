@@ -63,7 +63,7 @@ namespace EpicGames.AspNet
 				return _serverTimingMetric;
 			}
 
-			StringBuilder sb = new StringBuilder(_metricName);
+			StringBuilder sb = new(_metricName);
 			if (_duration != null)
 			{
 				sb.Append(";dur=");

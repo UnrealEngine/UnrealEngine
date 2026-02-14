@@ -46,7 +46,7 @@ namespace EpicGames.Horde.Tests
 		[TestMethod]
 		public void JsonLogEventTest()
 		{
-			JsonLoggerImpl impl = new JsonLoggerImpl();
+			JsonLoggerImpl impl = new();
 			impl.LogInformation("Hello {Text}", "world");
 			impl.LogInformation("Hello {Text}", "world");
 
@@ -62,7 +62,7 @@ namespace EpicGames.Horde.Tests
 			JsonLogEvent jsonLogEvent;
 			Assert.IsTrue(JsonLogEvent.TryParse(Encoding.UTF8.GetBytes(message), out jsonLogEvent));
 
-			ServerLogPacketBuilder writer = new ServerLogPacketBuilder();
+			ServerLogPacketBuilder writer = new();
 			int count = writer.SanitizeAndWriteEvent(jsonLogEvent);
 
 			string[] result = Encoding.UTF8.GetString(writer.CreatePacket().Item1.Span).Split('\n', StringSplitOptions.RemoveEmptyEntries);
@@ -94,7 +94,7 @@ namespace EpicGames.Horde.Tests
 			data[idx] = 0xef;
 			data[idx + 1] = 0xbb;
 
-			ServerLogPacketBuilder writer = new ServerLogPacketBuilder();
+			ServerLogPacketBuilder writer = new();
 			int count = writer.SanitizeAndWriteEvent(JsonLogEvent.Parse(data));
 			Assert.AreEqual(1, count);
 
@@ -278,13 +278,13 @@ namespace EpicGames.Horde.Tests
 		[TestMethod]
 		public async Task StorageLoggerTestAsync()
 		{
-			await using BundleCache cache = new BundleCache();
-			await using FakeHordeClient hordeClient = new FakeHordeClient();
+			await using BundleCache cache = new();
+			await using FakeHordeClient hordeClient = new();
 
 			LogId logId = default;
 
 			const int Count = 20000;
-			await using (ServerLogger logger = new ServerLogger(hordeClient, logId, LogLevel.Information, NullLogger.Instance))
+			await using (ServerLogger logger = new(hordeClient, logId, LogLevel.Information, NullLogger.Instance))
 			{
 				for (int idx = 0; idx < Count; idx++)
 				{
@@ -335,22 +335,22 @@ namespace EpicGames.Horde.Tests
 		[TestMethod]
 		public void LongMessageTest()
 		{
-			DateTime time = new DateTime(2023, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc);
+			DateTime time = new(2023, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc);
 
 			string longLineA = String.Join("\n", Enumerable.Range(0, 5).Select(x => $"A{x}"));
 			string longLineB = String.Join("\n", Enumerable.Range(0, 5).Select(x => $"B{x}"));
 			string longLineC = String.Join("\n", Enumerable.Range(0, 5).Select(x => $"C{x}"));
 
-			Dictionary<string, object?> properties = new Dictionary<string, object?>
+			Dictionary<string, object?> properties = new()
 			{
 				["LongLineA"] = longLineA,
 				["LongLineB"] = longLineB,
 				["LongLineC"] = longLineC,
 			};
 
-			LogEvent baseEvent = new LogEvent(time, LogLevel.Information, default, $"start {longLineA} x {longLineB} y\nz {longLineC} end", "start {LongLineA} x {LongLineB} y\nz {LongLineC} end", properties, null);
+			LogEvent baseEvent = new(time, LogLevel.Information, default, $"start {longLineA} x {longLineB} y\nz {longLineC} end", "start {LongLineA} x {LongLineB} y\nz {LongLineC} end", properties, null);
 
-			ServerLogPacketBuilder writer = new ServerLogPacketBuilder();
+			ServerLogPacketBuilder writer = new();
 			writer.SanitizeAndWriteEvent(new JsonLogEvent(baseEvent));
 
 			string[] output = Encoding.UTF8.GetString(writer.CreatePacket().Item1.Span).Split('\n');
@@ -382,11 +382,11 @@ namespace EpicGames.Horde.Tests
 		[TestMethod]
 		public void MaxPacketLengthTest()
 		{
-			DateTime time = new DateTime(2023, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc);
+			DateTime time = new(2023, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc);
 
-			LogEvent baseEvent = new LogEvent(time, LogLevel.Information, default, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", null, null, null);
+			LogEvent baseEvent = new(time, LogLevel.Information, default, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", null, null, null);
 
-			ServerLogPacketBuilder writer = new ServerLogPacketBuilder(maxPacketLength: 85);
+			ServerLogPacketBuilder writer = new(maxPacketLength: 85);
 			writer.SanitizeAndWriteEvent(new JsonLogEvent(baseEvent));
 			writer.SanitizeAndWriteEvent(new JsonLogEvent(baseEvent));
 
@@ -401,11 +401,11 @@ namespace EpicGames.Horde.Tests
 		[TestMethod]
 		public void MaxLineLengthTest()
 		{
-			DateTime time = new DateTime(2023, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc);
+			DateTime time = new(2023, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc);
 
-			LogEvent baseEvent = new LogEvent(time, LogLevel.Information, default, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", null, null, null);
+			LogEvent baseEvent = new(time, LogLevel.Information, default, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", null, null, null);
 
-			ServerLogPacketBuilder writer = new ServerLogPacketBuilder(85);
+			ServerLogPacketBuilder writer = new(85);
 			writer.SanitizeAndWriteEvent(new JsonLogEvent(baseEvent));
 
 			string[] output = Encoding.UTF8.GetString(writer.CreatePacket().Item1.Span).Split('\n');

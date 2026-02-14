@@ -55,7 +55,7 @@ namespace EpicGames.Horde.Storage
 	class WorkspaceLayerIdConverter : StringIdConverter<WorkspaceLayerId>
 	{
 		/// <inheritdoc/>
-		public override WorkspaceLayerId FromStringId(StringId id) => new WorkspaceLayerId(id);
+		public override WorkspaceLayerId FromStringId(StringId id) => new(id);
 
 		/// <inheritdoc/>
 		public override StringId ToStringId(WorkspaceLayerId value) => value.Id;

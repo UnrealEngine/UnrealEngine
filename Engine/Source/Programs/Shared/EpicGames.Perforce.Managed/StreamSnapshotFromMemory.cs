@@ -89,15 +89,15 @@ namespace EpicGames.Perforce.Managed
 				return null;
 			}
 
-			CbObject rootObj = new CbObject(data.AsMemory(s_currentSignature.Length));
+			CbObject rootObj = new(data.AsMemory(s_currentSignature.Length));
 
 			CbObject rootObj2 = rootObj["root"].AsObject();
 			Utf8String rootPath = rootObj2["path"].AsUtf8String(defaultBasePath);
-			StreamTreeRef root = new StreamTreeRef(rootPath, rootObj2);
+			StreamTreeRef root = new(rootPath, rootObj2);
 
 			CbArray array = rootObj["items"].AsArray();
 
-			Dictionary<IoHash, CbObject> hashToTree = new Dictionary<IoHash, CbObject>(array.Count);
+			Dictionary<IoHash, CbObject> hashToTree = new(array.Count);
 			foreach (CbField element in array)
 			{
 				CbObject objectElement = element.AsObject();
@@ -116,7 +116,7 @@ namespace EpicGames.Perforce.Managed
 		/// <param name="basePath"></param>
 		public async Task SaveAsync(FileReference outputFile, Utf8String basePath)
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginObject();
 
 			writer.BeginObject("root");

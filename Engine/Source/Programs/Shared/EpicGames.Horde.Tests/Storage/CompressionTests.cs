@@ -43,7 +43,7 @@ namespace EpicGames.Horde.Tests.Storage
 
 		static void RunTests(BundleCompressionFormat format, byte[] input)
 		{
-			ArrayMemoryWriter writer = new ArrayMemoryWriter(10 * 1024 * 1024);
+			ArrayMemoryWriter writer = new(10 * 1024 * 1024);
 			Stopwatch compressTimer = Stopwatch.StartNew();
 			BundleData.Compress(format, input, writer);
 			compressTimer.Stop();

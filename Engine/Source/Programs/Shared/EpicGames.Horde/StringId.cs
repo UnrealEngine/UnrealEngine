@@ -96,7 +96,7 @@ namespace EpicGames.Horde
 		/// <returns>New string id</returns>
 		public static StringId Sanitize(string text)
 		{
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			for (int idx = 0; idx < text.Length && result.Length < MaxLength; idx++)
 			{
 				char character = (char)text[idx];
@@ -327,7 +327,7 @@ namespace EpicGames.Horde
 	sealed class StringIdJsonConverter : JsonConverter<StringId>
 	{
 		/// <inheritdoc/>
-		public override StringId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new StringId(new Utf8String(reader.GetUtf8String().ToArray()));
+		public override StringId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => new(new Utf8String(reader.GetUtf8String().ToArray()));
 
 		/// <inheritdoc/>
 		public override void Write(Utf8JsonWriter writer, StringId value, JsonSerializerOptions options) => writer.WriteStringValue(value.Span);

@@ -25,7 +25,7 @@ namespace EpicGames.BuildGraph
 	{
 		class ReferenceEqualityComparer : IEqualityComparer<object>
 		{
-			public static readonly ReferenceEqualityComparer Instance = new ReferenceEqualityComparer();
+			public static readonly ReferenceEqualityComparer Instance = new();
 
 			public new bool Equals([AllowNull] object x, [AllowNull] object y) => ReferenceEquals(x, y);
 
@@ -35,7 +35,7 @@ namespace EpicGames.BuildGraph
 
 		class FragmentCollector : BgBytecodeWriter
 		{
-			readonly HashSet<BgExpr> _uniqueExprs = new HashSet<BgExpr>(ReferenceEqualityComparer.Instance);
+			readonly HashSet<BgExpr> _uniqueExprs = new(ReferenceEqualityComparer.Instance);
 			readonly List<BgExpr> _fragments;
 			readonly Dictionary<BgExpr, int> _exprToFragmentIndex;
 
@@ -200,20 +200,20 @@ namespace EpicGames.BuildGraph
 		public static (byte[], BgThunkDef[]) Compile(BgExpr expr)
 		{
 			List<BgExpr> fragments = [];
-			Dictionary<BgExpr, int> exprToFragmentIndex = new Dictionary<BgExpr, int>(ReferenceEqualityComparer.Instance);
+			Dictionary<BgExpr, int> exprToFragmentIndex = new(ReferenceEqualityComparer.Instance);
 
 			// Figure out which expressions need to be compiled into separate fragments
-			FragmentCollector collector = new FragmentCollector(fragments, exprToFragmentIndex);
+			FragmentCollector collector = new(fragments, exprToFragmentIndex);
 			collector.WriteExprAsFragment(expr);
 
 			// Write all the fragments
-			ByteArrayBuilder code = new ByteArrayBuilder();
-			List<int> fragmentLengths = new List<int>(fragments.Count);
+			ByteArrayBuilder code = new();
+			List<int> fragmentLengths = new(fragments.Count);
 
 			List<BgThunkDef> thunks = [];
 			List<string> names = [];
 
-			ForwardWriter writer = new ForwardWriter(code, exprToFragmentIndex, names, thunks);
+			ForwardWriter writer = new(code, exprToFragmentIndex, names, thunks);
 			for (int idx = 0; idx < fragments.Count; idx++)
 			{
 				int fragmentOffset = code.Length;
@@ -222,7 +222,7 @@ namespace EpicGames.BuildGraph
 			}
 
 			// Create the header
-			ByteArrayBuilder header = new ByteArrayBuilder();
+			ByteArrayBuilder header = new();
 			header.WriteUnsignedVarInt((int)BgBytecodeVersion.Current);
 			header.WriteVariableLengthArray(names, x => header.WriteString(x));
 			header.WriteVariableLengthArray(fragmentLengths, x => header.WriteUnsignedVarInt(x));

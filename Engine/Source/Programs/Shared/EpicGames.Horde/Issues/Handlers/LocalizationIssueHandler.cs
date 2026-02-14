@@ -78,7 +78,7 @@ namespace EpicGames.Horde.Issues.Handlers
 				System.String.IsNullOrEmpty(_context.NodeName) ? "" : "{Meta:Node}: ",
 				System.String.IsNullOrEmpty(_context.StreamId.ToString()) ? "" : " in {Meta:Stream}");
 
-			IssueEventGroup newIssueGroup = new IssueEventGroup(localizationIssueGroup, localizationSummaryTemplate, IssueChangeFilter.All);
+			IssueEventGroup newIssueGroup = new(localizationIssueGroup, localizationSummaryTemplate, IssueChangeFilter.All);
 
 			if (!System.String.IsNullOrEmpty(_context.NodeName))
 			{
@@ -121,7 +121,7 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// <param name="issueEvent">The event data</param>
 		private static LocalizationData GetLocalizationData(IssueEvent issueEvent)
 		{
-			LocalizationData data = new LocalizationData();
+			LocalizationData data = new();
 
 			foreach (JsonLogEvent line in issueEvent.Lines)
 			{

@@ -104,7 +104,7 @@ namespace EpicGames.Core
 		/// </summary>
 		public ITraceSpan Create(string name, string? resource = null, string? service = null)
 		{
-			TraceSpanImpl span = new TraceSpanImpl(name, resource, service);
+			TraceSpanImpl span = new(name, resource, service);
 			_spans.Add(span);
 			return span;
 		}

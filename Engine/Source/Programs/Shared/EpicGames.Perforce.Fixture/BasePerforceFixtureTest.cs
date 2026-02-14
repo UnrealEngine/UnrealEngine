@@ -96,7 +96,7 @@ public abstract class BasePerforceFixtureTest : IDisposable
 			// Remove the read-only flags set by the P4 client
 			foreach (string filePath in Directory.EnumerateFiles(dirPath, "*", SearchOption.AllDirectories))
 			{
-				FileInfo fileInfo = new FileInfo(filePath);
+				FileInfo fileInfo = new(filePath);
 				fileInfo.IsReadOnly = false;
 			}
 

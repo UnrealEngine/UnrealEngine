@@ -12,7 +12,7 @@ namespace EpicGames.Core
 	public class ProgressValue
 	{
 		Tuple<string, float> _state = null!;
-		readonly Stack<Tuple<float, float>> _ranges = new Stack<Tuple<float, float>>();
+		readonly Stack<Tuple<float, float>> _ranges = new();
 
 		/// <summary>
 		/// CTOR

@@ -17,7 +17,7 @@ namespace EpicGames.Horde.Tests.Utilities
 			public TimeSpan Time { get; set; }
 		}
 
-		readonly JsonSerializerOptions _options = new JsonSerializerOptions();
+		readonly JsonSerializerOptions _options = new();
 
 		[TestMethod]
 		public void Test()

@@ -112,7 +112,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		static async Task CopyToPipeAsync(IBlobRef<DirectoryNode> node, FileFilter? filter, PipeWriter writer, ILogger? logger, CancellationToken cancellationToken)
 		{
 			using Stream outputStream = writer.AsStream();
-			using ZipArchive archive = new ZipArchive(outputStream, ZipArchiveMode.Create);
+			using ZipArchive archive = new(outputStream, ZipArchiveMode.Create);
 			await CopyFilesAsync(node, "", filter, archive, logger, cancellationToken);
 		}
 

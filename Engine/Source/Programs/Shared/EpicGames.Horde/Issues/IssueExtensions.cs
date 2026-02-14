@@ -28,7 +28,7 @@ namespace EpicGames.Horde.Issues
 		/// <returns>Disposable object for the lifetime of this scope</returns>
 		public static IDisposable? BeginIssueScope(this ILogger logger, IssueFingerprint fingerprint)
 		{
-			Dictionary<string, object> properties = new Dictionary<string, object>(1);
+			Dictionary<string, object> properties = new(1);
 			properties.Add("@$issue", fingerprint);
 
 			return logger.BeginScope(properties);

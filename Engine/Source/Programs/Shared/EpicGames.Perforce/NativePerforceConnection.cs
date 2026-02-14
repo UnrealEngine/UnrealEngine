@@ -296,7 +296,7 @@ namespace EpicGames.Perforce
 		readonly BlockingCollection<PinnedBuffer> _writeBuffers = [];
 		Response? _currentResponse;
 		readonly ManualResetEvent _responseCompleteEvent;
-		readonly Stopwatch _stallTimer = new Stopwatch();
+		readonly Stopwatch _stallTimer = new();
 		readonly HangMonitor _hangMonitor;
 		bool _disposed;
 
@@ -500,7 +500,7 @@ namespace EpicGames.Perforce
 		/// <returns>Error returned when attempting to connect</returns>
 		private async Task<PerforceError?> TryConnectAsync()
 		{
-			await using Response response = new Response(this);
+			await using Response response = new(this);
 
 			NativeSettings? nativeSettings = null;
 			if (Settings != null)
@@ -517,7 +517,7 @@ namespace EpicGames.Perforce
 
 			_requests.Add((() =>
 			{
-				NativeWriteBuffer writeBuffer = new NativeWriteBuffer();
+				NativeWriteBuffer writeBuffer = new();
 				GetNextWriteBuffer(writeBuffer, 1);
 				_client = Client_Create(nativeSettings, writeBuffer, _onBufferReadyFnPtr);
 			}, response));
@@ -612,14 +612,14 @@ namespace EpicGames.Perforce
 				allArguments.AddRange(fileArguments);
 			}
 
-			Response response = new Response(this);
+			Response response = new(this);
 			_requests.Add((() => ExecCommand(command, allArguments, specData, promptResponse, interceptIo), response));
 			return response;
 		}
 
 		private void ExecCommand(string command, List<string> args, byte[]? inputData, string? promptResponse, bool interceptIo)
 		{
-			StringBuilder argList = new StringBuilder();
+			StringBuilder argList = new();
 			for (int idx = 0; idx < args.Count; idx++)
 			{
 				CommandLineArguments.Append(argList, args[idx]);
@@ -711,7 +711,7 @@ namespace EpicGames.Perforce
 				throw new PerforceException("Garbage after end of spec data");
 			}
 
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			foreach ((Utf8String key, PerforceValue value) in rows)
 			{
 				string[] valueLines = value.ToString().Split('\n');

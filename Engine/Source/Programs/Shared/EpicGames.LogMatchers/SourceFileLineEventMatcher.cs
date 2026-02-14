@@ -28,8 +28,8 @@ namespace EpicGames.LogMatchers
 		const string LinePattern =
 			@"(?<line>\d+)";
 
-		static readonly Regex s_pattern = new Regex($"^\\s*{SeverityPattern}: {FilePattern}(?:\\({LinePattern}\\))?: ");
-		static readonly Regex s_copyright = new Regex("copyright");
+		static readonly Regex s_pattern = new($"^\\s*{SeverityPattern}: {FilePattern}(?:\\({LinePattern}\\))?: ");
+		static readonly Regex s_copyright = new("copyright");
 
 		/// <inheritdoc/>
 		public LogEventMatch? Match(ILogCursor input)
@@ -39,7 +39,7 @@ namespace EpicGames.LogMatchers
 			{
 				LogLevel level = GetLogLevelFromSeverity(match);
 
-				LogEventBuilder builder = new LogEventBuilder(input);
+				LogEventBuilder builder = new(input);
 
 				builder.AnnotateSourceFile(match.Groups["file"], "");
 				builder.Annotate(match.Groups["severity"], LogEventMarkup.Severity);

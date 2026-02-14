@@ -58,15 +58,15 @@ namespace EpicGames.Horde.Tests.Storage
 			const string RefName = "hello";
 			await using (IBlobWriter writer = store.CreateBlobWriter(RefName))
 			{
-				ChunkingOptions options = new ChunkingOptions();
+				ChunkingOptions options = new();
 				options.LeafOptions = new LeafChunkedDataNodeOptions(64, 64, 64);
 				options.InteriorOptions = new InteriorChunkedDataNodeOptions(4, 4, 4);
 
-				using MemoryStream emptyStream = new MemoryStream();
+				using MemoryStream emptyStream = new();
 				LeafChunkedData leafChunkedData = await LeafChunkedDataNode.CreateFromStreamAsync(writer, emptyStream, new LeafChunkedDataNodeOptions(64, 64, 64), CancellationToken.None);
 				ChunkedData chunkedData = await InteriorChunkedDataNode.CreateTreeAsync(leafChunkedData, new InteriorChunkedDataNodeOptions(4, 4, 4), writer, CancellationToken.None);
 
-				DirectoryNode directory = new DirectoryNode();
+				DirectoryNode directory = new();
 				directory.AddFile("test.foo", FileEntryFlags.None, chunkedData);
 
 				IHashedBlobRef handle = await writer.WriteBlobAsync(directory);
@@ -77,7 +77,7 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task FixedSizeChunkingTestsAsync()
 		{
-			ChunkingOptions options = new ChunkingOptions();
+			ChunkingOptions options = new();
 			options.LeafOptions = new LeafChunkedDataNodeOptions(64, 64, 64);
 			options.InteriorOptions = new InteriorChunkedDataNodeOptions(4, 4, 4);
 
@@ -87,7 +87,7 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task VariableSizeChunkingTestsAsync()
 		{
-			ChunkingOptions options = new ChunkingOptions();
+			ChunkingOptions options = new();
 			options.LeafOptions = new LeafChunkedDataNodeOptions(32, 64, 96);
 			options.InteriorOptions = new InteriorChunkedDataNodeOptions(1, 4, 12);
 
@@ -96,7 +96,7 @@ namespace EpicGames.Horde.Tests.Storage
 
 		static async Task TestChunkingAsync(ChunkingOptions options)
 		{
-			using MemoryCache cache = new MemoryCache(new MemoryCacheOptions());
+			using MemoryCache cache = new(new MemoryCacheOptions());
 
 			KeyValueStorageNamespace store = KeyValueStorageNamespace.CreateInMemory();
 
@@ -114,7 +114,7 @@ namespace EpicGames.Horde.Tests.Storage
 
 			const int NumIterations = 100;
 			{
-				using ChunkedDataWriter fileWriter = new ChunkedDataWriter(writer, options);
+				using ChunkedDataWriter fileWriter = new(writer, options);
 
 				for (int idx = 0; idx < NumIterations; idx++)
 				{
@@ -127,7 +127,7 @@ namespace EpicGames.Horde.Tests.Storage
 			ChunkedDataNode root = await handle.ReadBlobAsync();
 
 			byte[] result;
-			using (MemoryStream stream = new MemoryStream())
+			using (MemoryStream stream = new())
 			{
 				await root.CopyToStreamAsync(stream);
 				result = stream.ToArray();
@@ -170,11 +170,11 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task ChunkingCompatV2Async()
 		{
-			ChunkingOptions chunkingOptions = new ChunkingOptions();
+			ChunkingOptions chunkingOptions = new();
 			chunkingOptions.LeafOptions = new LeafChunkedDataNodeOptions(2, 2, 2);
 			chunkingOptions.InteriorOptions = new InteriorChunkedDataNodeOptions(2, 2, 2);
 
-			BlobSerializerOptions serializerOptions = new BlobSerializerOptions();
+			BlobSerializerOptions serializerOptions = new();
 			serializerOptions.Converters.Add(new InteriorChunkedDataNodeConverter(HordeApiVersion.Initial)); // Does not include length fields in interior nodes
 
 			KeyValueStorageNamespace store = KeyValueStorageNamespace.CreateInMemory();
@@ -184,16 +184,16 @@ namespace EpicGames.Horde.Tests.Storage
 			IHashedBlobRef<DirectoryNode> handle;
 			await using (IBlobWriter writer = store.CreateBlobWriter(options: serializerOptions))
 			{
-				using ChunkedDataWriter chunkedWriter = new ChunkedDataWriter(writer, chunkingOptions);
+				using ChunkedDataWriter chunkedWriter = new(writer, chunkingOptions);
 				await chunkedWriter.AppendAsync(data, CancellationToken.None);
 				ChunkedData chunkedData = await chunkedWriter.FlushAsync(CancellationToken.None);
 
-				DirectoryNode directoryNode = new DirectoryNode();
+				DirectoryNode directoryNode = new();
 				directoryNode.AddFile("test", FileEntryFlags.None, chunkedData);
 				handle = await writer.WriteBlobAsync(directoryNode);
 			}
 
-			DirectoryInfo tempDir = new DirectoryInfo(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
+			DirectoryInfo tempDir = new(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
 			try
 			{
 				await handle.ExtractAsync(tempDir, new ExtractOptions(), NullLogger.Instance, CancellationToken.None);
@@ -210,14 +210,14 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task HashAsync()
 		{
-			ChunkingOptions chunkingOptions = new ChunkingOptions();
+			ChunkingOptions chunkingOptions = new();
 			chunkingOptions.LeafOptions = new LeafChunkedDataNodeOptions(64, 128, 92);
 
-			await using MemoryBlobWriter blobWriter = new MemoryBlobWriter(new BlobSerializerOptions());
+			await using MemoryBlobWriter blobWriter = new(new BlobSerializerOptions());
 			byte[] data = RandomNumberGenerator.GetBytes(4096);
 
 			ChunkedData chunkedData;
-			using (ChunkedDataWriter writer = new ChunkedDataWriter(blobWriter, chunkingOptions))
+			using (ChunkedDataWriter writer = new(blobWriter, chunkingOptions))
 			{
 				await writer.AppendAsync(data, default);
 				chunkedData = await writer.FlushAsync();
@@ -230,16 +230,16 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task ChunkOrderAsync()
 		{
-			InteriorChunkedDataNodeOptions interiorOptions = new InteriorChunkedDataNodeOptions(2, 2, 2);
+			InteriorChunkedDataNodeOptions interiorOptions = new(2, 2, 2);
 
-			BlobSerializerOptions serializerOptions = new BlobSerializerOptions();
+			BlobSerializerOptions serializerOptions = new();
 			serializerOptions.Converters.Add(new InteriorChunkedDataNodeConverter());
 
-			await using MemoryBlobWriter blobWriter = new MemoryBlobWriter(new BlobSerializerOptions());
+			await using MemoryBlobWriter blobWriter = new(new BlobSerializerOptions());
 
 			IHashedBlobRef<LeafChunkedDataNode> leafRef = await blobWriter.WriteBlobAsync(new LeafChunkedDataNode(new byte[] { 1, 2, 3 }));
 			int leafRefIndex = MemoryBlobWriter.GetIndex((IHashedBlobRef)leafRef);
-			ChunkedDataNodeRef leafChunkedRef = new ChunkedDataNodeRef(3, 0, leafRef);
+			ChunkedDataNodeRef leafChunkedRef = new(3, 0, leafRef);
 
 			List<ChunkedDataNodeRef> leafNodeRefs = [.. Enumerable.Repeat(leafChunkedRef, 10000)];
 			ChunkedDataNodeRef root = await InteriorChunkedDataNode.CreateTreeAsync(leafNodeRefs, interiorOptions, blobWriter, CancellationToken.None);

@@ -115,7 +115,7 @@ namespace EpicGames.Serialization
 		/// <returns></returns>
 		public static CbObject Serialize(Type type, object value)
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			CbConverter.GetConverter(type).WriteObject(writer, value);
 			return writer.ToObject();
 		}
@@ -128,7 +128,7 @@ namespace EpicGames.Serialization
 		/// <returns></returns>
 		public static CbObject Serialize<T>(T value)
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			CbConverter.GetConverter<T>().Write(writer, value);
 			return writer.ToObject();
 		}
@@ -141,7 +141,7 @@ namespace EpicGames.Serialization
 		/// <returns></returns>
 		public static byte[] SerializeToByteArray<T>(T value)
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			CbConverter.GetConverter<T>().Write(writer, value);
 			return writer.ToByteArray();
 		}
@@ -220,7 +220,7 @@ namespace EpicGames.Serialization
 		public static CbObject FromJson(string json)
 		{
 			using JsonDocument document = JsonDocument.Parse(json);
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			ReadJsonField(document.RootElement, null, writer);
 
 			return writer.ToObject();

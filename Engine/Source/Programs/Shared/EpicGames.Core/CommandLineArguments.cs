@@ -853,7 +853,7 @@ namespace EpicGames.Core
 		/// <param name="logger">Sink for error/warning messages</param>
 		public T ApplyTo<T>(ILogger logger) where T : new()
 		{
-			T obj = new T();
+			T obj = new();
 			ApplyTo(obj, logger);
 			return obj;
 		}
@@ -914,7 +914,7 @@ namespace EpicGames.Core
 			List<ArgumentTarget> targets = GetArgumentTargetsForType(type);
 			foreach (ArgumentTarget target in targets)
 			{
-				StringBuilder descriptionBuilder = new StringBuilder();
+				StringBuilder descriptionBuilder = new();
 				foreach (DescriptionAttribute attribute in target.Member.GetCustomAttributes<DescriptionAttribute>())
 				{
 					if (descriptionBuilder.Length > 0)
@@ -999,7 +999,7 @@ namespace EpicGames.Core
 		/// <returns>Joined command line</returns>
 		public static string Join(IEnumerable<string> arguments)
 		{
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			foreach (string argument in arguments)
 			{
 				if (result.Length > 0)
@@ -1018,7 +1018,7 @@ namespace EpicGames.Core
 		/// <returns>Array of arguments</returns>
 		public static string[] Split(string commandLine)
 		{
-			StringBuilder argument = new StringBuilder();
+			StringBuilder argument = new();
 
 			List<string> arguments = [];
 			// First do a pass leaving all quotes in the arguments, they will be removed later
@@ -1063,7 +1063,7 @@ namespace EpicGames.Core
 		/// <returns>New argument list</returns>
 		public CommandLineArguments Append(IEnumerable<string> appendArguments)
 		{
-			CommandLineArguments newArguments = new CommandLineArguments([.. Enumerable.Concat(_arguments, appendArguments)]);
+			CommandLineArguments newArguments = new([.. Enumerable.Concat(_arguments, appendArguments)]);
 			for (int idx = 0; idx < _arguments.Length; idx++)
 			{
 				if (HasBeenUsed(idx))
@@ -1086,7 +1086,7 @@ namespace EpicGames.Core
 
 			// Split the arguments into the values array and an array of new arguments
 			int[] newArgumentIndex = new int[_arguments.Length];
-			List<string> newArgumentList = new List<string>(_arguments.Length);
+			List<string> newArgumentList = new(_arguments.Length);
 			for (int idx = 0; idx < _arguments.Length; idx++)
 			{
 				string argument = _arguments[idx];
@@ -1103,7 +1103,7 @@ namespace EpicGames.Core
 			}
 
 			// Create the new argument list, and mark the same arguments as used
-			CommandLineArguments newArguments = new CommandLineArguments([.. newArgumentList]);
+			CommandLineArguments newArguments = new([.. newArgumentList]);
 			for (int idx = 0; idx < _arguments.Length; idx++)
 			{
 				if (HasBeenUsed(idx) && newArgumentIndex[idx] != -1)
@@ -1441,7 +1441,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public override string ToString()
 		{
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			foreach (string argument in _arguments)
 			{
 				Append(result, argument);

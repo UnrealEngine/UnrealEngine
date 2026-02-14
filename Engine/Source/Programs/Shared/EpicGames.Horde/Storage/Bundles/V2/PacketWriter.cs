@@ -69,7 +69,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 			_bufferHandle = RefCountedHandle.Create(_allocator.Alloc(1024, AllocationTag));
 			_buffer = _bufferHandle.Target;
 
-			BundleSignature signature = new BundleSignature(BundleVersion.LatestV2, 0);
+			BundleSignature signature = new(BundleVersion.LatestV2, 0);
 			signature.Write(_buffer.Span);
 
 			_length = BundleSignature.NumBytes + (sizeof(int) * 3);
@@ -154,7 +154,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 				int offset = _exportOffsets[exportIdx];
 				int length = _exportOffsets[exportIdx + 1] - offset;
 
-				PacketExport export = new PacketExport(_buffer.Slice(offset, length));
+				PacketExport export = new(_buffer.Slice(offset, length));
 				PacketExportHeader header = export.GetHeader();
 
 				BlobType type = _types[header.TypeIdx];
@@ -189,7 +189,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 		int AddImport(int baseIdx, Utf8String fragment, object handle)
 		{
-			PacketImport import = new PacketImport(baseIdx, fragment);
+			PacketImport import = new(baseIdx, fragment);
 			int idx = _imports.Count;
 			_imports.Add(import);
 			_importMap.Add(handle, idx);
@@ -221,7 +221,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 			}
 			else if (handle is PacketHandle packetHandle)
 			{
-				Utf8StringBuilder builder = new Utf8StringBuilder();
+				Utf8StringBuilder builder = new();
 				if (!packetHandle.TryAppendIdentifier(builder))
 				{
 					throw new NotSupportedException("Referenced blob has not been flushed to storage yet");
@@ -268,7 +268,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		/// </summary>
 		public BlobLocator GetImportLocator(int importIdx)
 		{
-			Utf8StringBuilder builder = new Utf8StringBuilder();
+			Utf8StringBuilder builder = new();
 			BuildImportLocator(importIdx, builder);
 			return new BlobLocator(builder.ToUtf8String());
 		}

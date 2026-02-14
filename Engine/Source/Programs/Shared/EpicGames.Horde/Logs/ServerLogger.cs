@@ -36,7 +36,7 @@ namespace EpicGames.Horde.Logs
 		// Tailing task
 		readonly Task _tailTask;
 		AsyncEvent _tailTaskStop;
-		readonly AsyncEvent _newTailDataEvent = new AsyncEvent();
+		readonly AsyncEvent _newTailDataEvent = new();
 
 		readonly Channel<JsonLogEvent> _dataChannel;
 		Task? _dataWriter;
@@ -146,7 +146,7 @@ namespace EpicGames.Horde.Logs
 			int numWarnings = 0;
 
 			// Buffer for events read in a single iteration
-			ServerLogPacketBuilder writer = new ServerLogPacketBuilder();
+			ServerLogPacketBuilder writer = new();
 			List<RpcCreateLogEventRequest> events = [];
 
 			// Whether we've written the flush command
@@ -335,7 +335,7 @@ namespace EpicGames.Horde.Logs
 		{
 			LogRpc.LogRpcClient logRpc = await _hordeClient.CreateGrpcClientAsync<LogRpc.LogRpcClient>(cancellationToken);
 
-			RpcCreateLogEventsRequest request = new RpcCreateLogEventsRequest();
+			RpcCreateLogEventsRequest request = new();
 			request.Events.AddRange(events);
 
 			await logRpc.CreateLogEventsAsync(request, cancellationToken: cancellationToken);
@@ -363,7 +363,7 @@ namespace EpicGames.Horde.Logs
 		{
 			_internalLogger.LogInformation("Updating log {LogId} to line {LineCount}, target {Locator}", _logId, lineCount, target.GetLocator());
 
-			RpcUpdateLogRequest request = new RpcUpdateLogRequest();
+			RpcUpdateLogRequest request = new();
 			request.LogId = _logId.ToString();
 			request.LineCount = lineCount;
 			request.TargetHash = target.Hash.ToString();
@@ -383,7 +383,7 @@ namespace EpicGames.Horde.Logs
 				using AsyncDuplexStreamingCall<RpcUpdateLogTailRequest, RpcUpdateLogTailResponse> call = clientRef.UpdateLogTail(deadline: deadline, cancellationToken: cancellationToken);
 
 				// Write the request to the server
-				RpcUpdateLogTailRequest request = new RpcUpdateLogTailRequest();
+				RpcUpdateLogTailRequest request = new();
 				request.LogId = _logId.ToString();
 				request.TailNext = tailNext;
 				request.TailData = UnsafeByteOperations.UnsafeWrap(tailData);

@@ -137,7 +137,7 @@ namespace EpicGames.Core
 						}
 						if (interfaceType.GetGenericTypeDefinition() == typeof(IDictionary<,>))
 						{
-							JsonSchemaObject obj = new JsonSchemaObject();
+							JsonSchemaObject obj = new();
 							obj.AdditionalProperties = CreateSchemaType(arguments[1]);
 							return obj;
 						}
@@ -147,14 +147,14 @@ namespace EpicGames.Core
 				JsonKnownTypesAttribute? knownTypes = type.GetCustomAttribute<JsonKnownTypesAttribute>(false);
 				if (knownTypes != null)
 				{
-					JsonSchemaOneOf obj = new JsonSchemaOneOf();
+					JsonSchemaOneOf obj = new();
 					TypeCache[type] = obj;
 					SetOneOfProperties(obj, type, knownTypes.Types);
 					return obj;
 				}
 				else
 				{
-					JsonSchemaObject obj = new JsonSchemaObject();
+					JsonSchemaObject obj = new();
 					TypeCache[type] = obj;
 					SetObjectProperties(obj, type);
 					return obj;
@@ -193,7 +193,7 @@ namespace EpicGames.Core
 				JsonDiscriminatorAttribute? attribute = knownType.GetCustomAttribute<JsonDiscriminatorAttribute>();
 				if (attribute != null)
 				{
-					JsonSchemaObject knownObject = new JsonSchemaObject();
+					JsonSchemaObject knownObject = new();
 					knownObject.Properties.Add(new JsonSchemaProperty("type", "Type discriminator", new JsonSchemaEnum([attribute.Name], ["Identifier for the derived type"])));
 					SetObjectProperties(knownObject, knownType);
 					obj.Types.Add(knownObject);

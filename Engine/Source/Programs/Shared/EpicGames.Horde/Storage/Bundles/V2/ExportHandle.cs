@@ -14,7 +14,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 	/// </summary>
 	public class ExportHandle : IBlobRef
 	{
-		static readonly Utf8String s_fragmentPrefix = new Utf8String("exp=");
+		static readonly Utf8String s_fragmentPrefix = new("exp=");
 
 		/// <summary>
 		/// Accessor for the packet that this export is in
@@ -87,7 +87,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		/// </summary>
 		public Utf8String GetIdentifier()
 		{
-			Utf8StringBuilder builder = new Utf8StringBuilder();
+			Utf8StringBuilder builder = new();
 			AppendIdentifier(builder);
 			return builder.ToUtf8String();
 		}
@@ -118,7 +118,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		/// <inheritdoc/>
 		public bool TryGetLocator([NotNullWhen(true)] out BlobLocator locator)
 		{
-			Utf8StringBuilder builder = new Utf8StringBuilder();
+			Utf8StringBuilder builder = new();
 			if (TryAppendLocator(builder))
 			{
 				locator = new BlobLocator(builder.ToUtf8String());

@@ -35,7 +35,7 @@ namespace EpicGames.Horde.Storage.Nodes
 
 	class RedirectNodeConverter<T> : BlobConverter<RedirectNode<T>>
 	{
-		static readonly BlobType s_blobType = new BlobType(RedirectNode.BlobTypeGuid, 1);
+		static readonly BlobType s_blobType = new(RedirectNode.BlobTypeGuid, 1);
 
 		/// <inheritdoc/>
 		public override RedirectNode<T> Read(IBlobReader reader, BlobSerializerOptions options)

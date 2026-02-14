@@ -15,22 +15,22 @@ namespace EpicGames.Tracing.UnrealInsights
 		readonly Dictionary<ushort, List<ITraceEvent>> _threadToEvents = [];
 
 		private ushort _uidCounter = PredefinedEventUid.WellKnownNum; // IDs below 16 are reserved for well-known events
-		private readonly object _lock = new object();
+		private readonly object _lock = new();
 
 		public UnrealInsightsWriter()
 		{
 			_threadToEvents[TransportPacket.ThreadIdEvents] = [];
 
-			EnterScopeEvent enterScopeEvent = new EnterScopeEvent();
+			EnterScopeEvent enterScopeEvent = new();
 			RegisterEventType(PredefinedEventUid.EnterScope, enterScopeEvent.Type);
 
-			LeaveScopeEvent leaveScopeEvent = new LeaveScopeEvent();
+			LeaveScopeEvent leaveScopeEvent = new();
 			RegisterEventType(PredefinedEventUid.LeaveScope, leaveScopeEvent.Type);
 
-			EnterScopeEvent enterScopeTimestampEvent = new EnterScopeEvent();
+			EnterScopeEvent enterScopeTimestampEvent = new();
 			RegisterEventType(PredefinedEventUid.EnterScope_T, enterScopeTimestampEvent.Type);
 
-			LeaveScopeEventTimestamp leaveScopeTimestampEvent = new LeaveScopeEventTimestamp(0);
+			LeaveScopeEventTimestamp leaveScopeTimestampEvent = new(0);
 			RegisterEventType(PredefinedEventUid.LeaveScope_T, leaveScopeTimestampEvent.Type);
 		}
 

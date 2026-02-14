@@ -37,7 +37,7 @@ namespace EpicGames.Horde.Storage
 			}
 		}
 
-		static readonly IoHashTypeMapper s_hashTypeMapper = new IoHashTypeMapper();
+		static readonly IoHashTypeMapper s_hashTypeMapper = new();
 
 		readonly SqliteConnection _connection;
 
@@ -72,7 +72,7 @@ namespace EpicGames.Horde.Storage
 		{
 			SqlMapper.AddTypeHandler<IoHash>(s_hashTypeMapper);
 
-			SqliteConnection? connection = new SqliteConnection(connectionString);
+			SqliteConnection? connection = new(connectionString);
 			try
 			{
 				await connection.OpenAsync(cancellationToken);
@@ -145,7 +145,7 @@ namespace EpicGames.Horde.Storage
 		/// </summary>
 		public async Task<int> AddFileAsync(int directoryId, string name, DateTime time, long length)
 		{
-			FileRow row = new FileRow(directoryId, name, time, length);
+			FileRow row = new(directoryId, name, time, length);
 			return await _connection.ExecuteScalarAsync<int>("INSERT INTO Files (DirectoryId, Name, Time, Length) VALUES (@DirectoryId, @Name, @Time, @Length); SELECT last_insert_rowid();", row);
 		}
 
@@ -186,7 +186,7 @@ namespace EpicGames.Horde.Storage
 		/// </summary>
 		public async Task<string> GetFilePathAsync(int id)
 		{
-			StringBuilder builder = new StringBuilder();
+			StringBuilder builder = new();
 			await GetFilePathAsync(id, builder);
 			return builder.ToString();
 		}
@@ -218,7 +218,7 @@ namespace EpicGames.Horde.Storage
 		/// </summary>
 		public async Task<int> AddChunkAsync(int fileId, long offset, long length, IoHash hash)
 		{
-			ChunkRow row = new ChunkRow(fileId, offset, length, hash);
+			ChunkRow row = new(fileId, offset, length, hash);
 			return await _connection.ExecuteScalarAsync<int>("INSERT INTO Chunks (FileId, Offset, Length, Hash) VALUES (@FileId, @Offset, @Length, @Hash); SELECT last_insert_rowid();", row);
 		}
 
@@ -279,7 +279,7 @@ namespace EpicGames.Horde.Storage
 		/// </summary>
 		public async Task<int> AddDirectoryAsync(int parentDirectoryId, string name)
 		{
-			DirectoryRow row = new DirectoryRow { ParentDirectoryId = parentDirectoryId, Name = name };
+			DirectoryRow row = new() { ParentDirectoryId = parentDirectoryId, Name = name };
 			return await _connection.ExecuteScalarAsync<int>("INSERT INTO Directories (ParentDirectoryId, Name) VALUES (@ParentDirectoryId, @Name); SELECT last_insert_rowid();", row);
 		}
 
@@ -304,7 +304,7 @@ namespace EpicGames.Horde.Storage
 		/// </summary>
 		public async Task<string> GetDirectoryPathAsync(int id)
 		{
-			StringBuilder builder = new StringBuilder();
+			StringBuilder builder = new();
 			await GetDirectoryPathAsync(id, builder);
 			return builder.ToString();
 		}

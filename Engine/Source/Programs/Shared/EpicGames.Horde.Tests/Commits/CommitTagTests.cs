@@ -210,7 +210,7 @@ namespace EpicGames.Horde.Tests.Commits
 			// Target size in bytes
 			int targetSize = 256 * 1024; // 256kb KB - double the current max size for CachedCommitDoc.
 
-			System.Text.StringBuilder sb = new System.Text.StringBuilder(targetSize);
+			System.Text.StringBuilder sb = new(targetSize);
 
 			while (sb.Length < targetSize)
 			{
@@ -237,7 +237,7 @@ namespace EpicGames.Horde.Tests.Commits
 			const int Iterations = 100000;
 
 			CommitDescriptionTagContainer? last = null;
-			Random rng = new Random();
+			Random rng = new();
 
 			for (int i = 0; i < Iterations; i++)
 			{

@@ -47,7 +47,7 @@ namespace EpicGames.Horde.Issues.Handlers
 				EventId eventId = issueEvent.EventId.Value;
 				if (IsMatchingEventId(eventId))
 				{
-					IssueEventGroup issue = new IssueEventGroup("Symbol", "{LegacySymbolIssueHandler}", IssueChangeFilter.Code);
+					IssueEventGroup issue = new("Symbol", "{LegacySymbolIssueHandler}", IssueChangeFilter.Code);
 					issue.Events.Add(issueEvent);
 					issue.Keys.AddSymbols(issueEvent);
 					issue.Metadata.Add(EventIdName, eventId.Id.ToString());

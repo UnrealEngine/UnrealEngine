@@ -40,7 +40,7 @@ namespace EpicGames.Horde.Storage.Nodes
 	/// </summary>
 	class UpdateStats : IUpdateStats
 	{
-		readonly object _lockObject = new object();
+		readonly object _lockObject = new();
 		readonly Stopwatch _timer = Stopwatch.StartNew();
 		readonly IProgress<IUpdateStats>? _progress;
 		long _lastTotalSize;
@@ -262,7 +262,7 @@ namespace EpicGames.Horde.Storage.Nodes
 				}
 			}
 
-			FileUpdate update = new FileUpdate(name, flags, length, chunkedData, modTime, customData);
+			FileUpdate update = new(name, flags, length, chunkedData, modTime, customData);
 			AddFile(path, update);
 			return update;
 		}
@@ -353,7 +353,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// </summary>
 		public static async Task<IHashedBlobRef<DirectoryNode>> AddFilesAsync(this IBlobWriter writer, DirectoryReference baseDir, ChunkingOptions? options = null, IProgress<IUpdateStats>? progress = null, CancellationToken cancellationToken = default)
 		{
-			DirectoryNode outputNode = new DirectoryNode();
+			DirectoryNode outputNode = new();
 			await outputNode.AddFilesAsync(baseDir, DirectoryReference.EnumerateFiles(baseDir, "*", SearchOption.AllDirectories), writer, options, progress, cancellationToken);
 			return await writer.WriteBlobAsync(outputNode, cancellationToken: cancellationToken);
 		}
@@ -363,7 +363,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// </summary>
 		public static async Task<IHashedBlobRef<DirectoryNode>> AddFilesAsync(this IBlobWriter writer, DirectoryInfo baseDir, IReadOnlyList<FileInfo> files, ChunkingOptions? options = null, IProgress<IUpdateStats>? progress = null, CancellationToken cancellationToken = default)
 		{
-			DirectoryNode outputNode = new DirectoryNode();
+			DirectoryNode outputNode = new();
 			await outputNode.AddFilesAsync(baseDir, files, writer, options, progress, cancellationToken);
 			return await writer.WriteBlobAsync(outputNode, cancellationToken: cancellationToken);
 		}
@@ -373,7 +373,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// </summary>
 		public static async Task<IHashedBlobRef<DirectoryNode>> AddFilesAsync(this IBlobWriter writer, DirectoryReference baseDir, IReadOnlyList<FileReference> files, ChunkingOptions? options = null, IProgress<IUpdateStats>? progress = null, CancellationToken cancellationToken = default)
 		{
-			DirectoryNode outputNode = new DirectoryNode();
+			DirectoryNode outputNode = new();
 			await outputNode.AddFilesAsync(baseDir, files, writer, options, progress, cancellationToken);
 			return await writer.WriteBlobAsync(outputNode, cancellationToken: cancellationToken);
 		}
@@ -405,7 +405,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public static Task UpdateAsync(this DirectoryNode directoryNode, IEnumerable<FileUpdate> updates, IBlobWriter writer, CancellationToken cancellationToken = default)
 		{
-			DirectoryUpdate update = new DirectoryUpdate();
+			DirectoryUpdate update = new();
 			update.AddFiles(updates);
 			return directoryNode.UpdateAsync(update, writer, cancellationToken);
 		}
@@ -466,7 +466,7 @@ namespace EpicGames.Horde.Storage.Nodes
 				updateStats = new UpdateStats(progress);
 			}
 
-			DirectoryUpdate update = new DirectoryUpdate();
+			DirectoryUpdate update = new();
 
 			// Process the input sequence in 2gb batches
 			const long MaxBatchSize = 2 * 1024 * 1024 * 1024L;
@@ -505,7 +505,7 @@ namespace EpicGames.Horde.Storage.Nodes
 						FileInfo file = batch[idx];
 
 						FileEntryFlags flags = FileEntry.GetPermissions(file);
-						FileUpdate entry = new FileUpdate(file.Name, flags, file.Length, leafChunkedFiles[idx], file.LastWriteTimeUtc);
+						FileUpdate entry = new(file.Name, flags, file.Length, leafChunkedFiles[idx], file.LastWriteTimeUtc);
 						update.AddFile(new FileReference(file).MakeRelativeTo(baseDir), entry);
 					}
 				}
@@ -556,7 +556,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			await using IBlobWriter writerFork = writer.Fork();
 
 			byte[] buffer = new byte[20 * 1024 * 1024];
-			await using (AsyncPipeline pipeline = new AsyncPipeline(cancellationToken))
+			await using (AsyncPipeline pipeline = new(cancellationToken))
 			{
 				ContentChunker chunker = new ParallelBuzHashChunker(pipeline, buffer, options.LeafOptions);
 				_ = pipeline.AddTask(ctx => WriteInputsAsync(files, start, count, chunker.SourceWriter, ctx));
@@ -571,7 +571,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		{
 			for (int idx = start; idx < start + count; idx++)
 			{
-				FileChunkerSource source = new FileChunkerSource(files[idx], idx);
+				FileChunkerSource source = new(files[idx], idx);
 				await sourceWriter.WriteAsync(source, cancellationToken);
 			}
 			sourceWriter.Complete();
@@ -602,7 +602,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		{
 			// Create all the leaf nodes
 			List<(ZipArchiveEntry, LeafChunkedData)> entries = [];
-			using (ZipArchive archive = new ZipArchive(stream, ZipArchiveMode.Read, true))
+			using (ZipArchive archive = new(stream, ZipArchiveMode.Read, true))
 			{
 				foreach (ZipArchiveEntry entry in archive.Entries)
 				{

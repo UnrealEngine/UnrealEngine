@@ -149,7 +149,7 @@ namespace EpicGames.Horde.Logs
 		readonly LogChunkSequenceBuilder _indexTextBuilder;
 
 		// Lock object for access to the fields above
-		readonly object _lockObject = new object();
+		readonly object _lockObject = new();
 
 		// Inner log device; used for messaging encoding errors.
 		readonly ILogger _logger;
@@ -294,7 +294,7 @@ namespace EpicGames.Horde.Logs
 				length += writeTextChunk.Length;
 			}
 
-			LogNode newRoot = new LogNode(_format, lineCount, length, newJsonChunkRefs, newIndexRef, complete);
+			LogNode newRoot = new(_format, lineCount, length, newJsonChunkRefs, newIndexRef, complete);
 			IHashedBlobRef<LogNode> newRootRef = await writer.WriteBlobAsync(newRoot, cancellationToken);
 
 			await writer.FlushAsync(cancellationToken);

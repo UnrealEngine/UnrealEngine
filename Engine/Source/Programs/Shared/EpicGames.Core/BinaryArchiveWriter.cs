@@ -32,7 +32,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Instance of the ReferenceComparer class which can be shared by all archive writers
 		/// </summary>
-		static readonly ReferenceComparer s_referenceComparerInstance = new ReferenceComparer();
+		static readonly ReferenceComparer s_referenceComparerInstance = new();
 
 		/// <summary>
 		/// The output stream being written to
@@ -52,7 +52,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Map of object instance to unique id
 		/// </summary>
-		readonly Dictionary<object, int> _objectToUniqueId = new Dictionary<object, int>(s_referenceComparerInstance);
+		readonly Dictionary<object, int> _objectToUniqueId = new(s_referenceComparerInstance);
 
 		/// <summary>
 		/// Constructor

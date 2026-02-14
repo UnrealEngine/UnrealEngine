@@ -60,7 +60,7 @@ namespace EpicGames.Horde.Tests.Storage
 
 			int a = await db.AddDirectoryAsync(FileMetadataDb.RootDirectoryId, "A");
 
-			DateTime time = new DateTime(2024, 1, 1, 12, 30, 45, DateTimeKind.Utc);
+			DateTime time = new(2024, 1, 1, 12, 30, 45, DateTimeKind.Utc);
 			int c = await db.AddFileAsync(FileMetadataDb.RootDirectoryId, "C.txt", time, 1234);
 			int d = await db.AddFileAsync(FileMetadataDb.RootDirectoryId, "D.txt", time, 2345);
 			int e = await db.AddFileAsync(a, "E.txt", time, 3456);
@@ -131,7 +131,7 @@ namespace EpicGames.Horde.Tests.Storage
 			int d1 = await db.AddDirectoryAsync(FileMetadataDb.RootDirectoryId, "D1");
 			int d2 = await db.AddDirectoryAsync(d1, "D2");
 
-			DateTime time = new DateTime(2024, 1, 1, 12, 30, 45, DateTimeKind.Utc);
+			DateTime time = new(2024, 1, 1, 12, 30, 45, DateTimeKind.Utc);
 			int f1 = await db.AddFileAsync(d1, "F1.txt", time, 1234);
 			int f2 = await db.AddFileAsync(d1, "F2.txt", time, 2345);
 			int f3 = await db.AddFileAsync(d2, "F3.txt", time, 3456);
@@ -171,7 +171,7 @@ namespace EpicGames.Horde.Tests.Storage
 			int d4 = await db.AddDirectoryAsync(d2, "D4");
 			int d5 = await db.AddDirectoryAsync(d4, "D5");
 
-			DateTime time = new DateTime(2024, 1, 1, 12, 30, 45, DateTimeKind.Utc);
+			DateTime time = new(2024, 1, 1, 12, 30, 45, DateTimeKind.Utc);
 			int f1 = await db.AddFileAsync(d1, "F1.txt", time, 1234);
 			int f2 = await db.AddFileAsync(d2, "F2.txt", time, 2345);
 			int f3 = await db.AddFileAsync(d3, "F3.txt", time, 3456);

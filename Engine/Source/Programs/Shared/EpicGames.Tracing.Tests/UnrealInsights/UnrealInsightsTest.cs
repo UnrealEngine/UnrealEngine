@@ -48,15 +48,15 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			ulong test3 = 444;
 			ushort eventSize = 4 + 4 + 8;
 
-			using MemoryStream ms = new MemoryStream();
-			using BinaryWriter writer = new BinaryWriter(ms);
+			using MemoryStream ms = new();
+			using BinaryWriter writer = new(ms);
 			new TraceImportantEventHeader(1000, eventSize).Serialize(writer);
 			writer.Write(test1);
 			writer.Write(test2);
 			writer.Write(test3);
 
 			ms.Position = 0;
-			using BinaryReader reader = new BinaryReader(ms);
+			using BinaryReader reader = new(ms);
 			TraceImportantEventHeader eventHeader = TraceImportantEventHeader.Deserialize(reader);
 			Assert.AreEqual(1000, eventHeader.Uid);
 			Assert.AreEqual(eventSize, eventHeader.EventSize);
@@ -72,15 +72,15 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 		[TestMethod]
 		public void WriteUtraceFile()
 		{
-			using MemoryStream ms = new MemoryStream();
-			using BinaryWriter binaryWriter = new BinaryWriter(ms);
+			using MemoryStream ms = new();
+			using BinaryWriter binaryWriter = new(ms);
 
-			UnrealInsightsWriter writer = new UnrealInsightsWriter();
+			UnrealInsightsWriter writer = new();
 
-			TraceNewTraceEvent newTraceEvent1 = new TraceNewTraceEvent(1001, 2001, 31, 8);
-			TraceNewTraceEvent newTraceEvent2 = new TraceNewTraceEvent(1002, 2002, 32, 8);
-			TraceNewTraceEvent newTraceEvent3 = new TraceNewTraceEvent(1003, 2003, 33, 8);
-			CpuProfilerEventSpecEvent cpu1 = new CpuProfilerEventSpecEvent(400, "MyCpuEventSpecEvent1");
+			TraceNewTraceEvent newTraceEvent1 = new(1001, 2001, 31, 8);
+			TraceNewTraceEvent newTraceEvent2 = new(1002, 2002, 32, 8);
+			TraceNewTraceEvent newTraceEvent3 = new(1003, 2003, 33, 8);
+			CpuProfilerEventSpecEvent cpu1 = new(400, "MyCpuEventSpecEvent1");
 
 			writer.AddEvent(TransportPacket.ThreadIdImportants, newTraceEvent1);
 			writer.AddEvent(TransportPacket.ThreadIdImportants, newTraceEvent2);
@@ -90,7 +90,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 
 			ms.Position = 0;
 
-			UnrealInsightsReader reader = new UnrealInsightsReader();
+			UnrealInsightsReader reader = new();
 			reader.Read(ms);
 			reader.PrintEventSummary();
 			Assert.AreEqual(4, reader.EventTypes.Count);
@@ -133,27 +133,27 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 		[TestMethod]
 		public void WriteUtraceExample()
 		{
-			using MemoryStream ms = new MemoryStream();
-			using BinaryWriter binaryWriter = new BinaryWriter(ms);
-			UnrealInsightsWriter writer = new UnrealInsightsWriter();
+			using MemoryStream ms = new();
+			using BinaryWriter binaryWriter = new(ms);
+			UnrealInsightsWriter writer = new();
 
 			byte[] cpuBatchData1 = GenericEventTest.HexStringToBytes("87 A7 EB AE 8A D1 0B 01 A7 02 02 04 FB 23 03 A4 0A 61 04 0B 05 F2 80 42 AA 1C EB 5C 06 C0 BC 03 17 07 02 47 08 C2 02 AB 15 09 AA 03 07 0A AE 01 05 0B D8 0D 05 0C B7 01 0D D8 03 00 03 0E A4 03 6F 0F 89 FF 03 10 F3 C4 04 11 60 06 A7 02 10 AB 19 12 B3 04 10 9F 11 13 0A 04 02 04 ED 03 10 91 11 14 80 01 02 97 02 10 A9 D6 0B 15 10 06 DD 03 10 CB 85 04 16 12 06 D3 01 10 89 16 17 0C 02 D6 02 07 18 DA 84 28 99 01 19 18 05 1A 0A A5 10 1B CD 01 1C 06 88 6A C5 49 1D B8 EB 24 A9 17 20 AF 01 10 CD F9 01 21 71 22 F2 AE 12 85 04 23 D1 0D 24 85 74 25 EA 58 91 0D 25 80 E6 02 A9 1C 25 88 CD 06 A7 27 25 D0 DA 09 8B 20 25 DE AD 0B AF 33 25 C0 A9 09 ED 23 25 C4 81 0A F5 2D 25 9A EC 0A F3 35 25 D4 CF 03 FF 19 25 BE 92 01 B1 0D 25 98 22");
 
 			ulong cycleFrequency = 10000000;
-			TraceNewTraceEvent newTrace1 = new TraceNewTraceEvent(25582215261913, cycleFrequency, 21069, 8);
-			TraceThreadInfoEvent threadInfo1 = new TraceThreadInfoEvent(2, 171380, -1, "GameThread");
-			TraceThreadInfoEvent threadInfo2 = new TraceThreadInfoEvent(3, 0, 2147483647, "Trace");
-			DiagnosticsSession2Event diagnosticsSession = new DiagnosticsSession2Event("Finally it works", "HELLO WORLD", "QAGame.uproject -trace=cpu -game", "++UE5+Main", "++UE5+Main-CL-17442524", 1000, 3, 4);
-			CpuProfilerEventSpecEvent cpuEventSpec1 = new CpuProfilerEventSpecEvent(1, "MyCpuEventSpecEvent1");
-			CpuProfilerEventSpecEvent cpuEventSpec2 = new CpuProfilerEventSpecEvent(2, "MyCpuEventSpecEvent2");
-			CpuProfilerEventSpecEvent cpuEventSpec3 = new CpuProfilerEventSpecEvent(3, "MyCpuEventSpecEvent3");
-			CpuProfilerEventSpecEvent cpuEventSpec4 = new CpuProfilerEventSpecEvent(4, "MyCpuEventSpecEvent4");
-			CpuProfilerEventSpecEvent cpuEventSpec5 = new CpuProfilerEventSpecEvent(5, "MyCpuEventSpecEvent5");
-			CpuProfilerEventSpecEvent cpuEventSpec6 = new CpuProfilerEventSpecEvent(6, "MyCpuEventSpecEvent6");
-			CpuProfilerEventSpecEvent cpuEventSpec7 = new CpuProfilerEventSpecEvent(7, "MyCpuEventSpecEvent7");
-			CpuProfilerEventSpecEvent cpuEventSpec8 = new CpuProfilerEventSpecEvent(8, "MyCpuEventSpecEvent8");
-			CpuProfilerEventSpecEvent cpuEventSpecTesting = new CpuProfilerEventSpecEvent(9, "TestingSome");
-			CpuProfilerEventBatchEvent cpuBatch1 = new CpuProfilerEventBatchEvent(cpuBatchData1);
+			TraceNewTraceEvent newTrace1 = new(25582215261913, cycleFrequency, 21069, 8);
+			TraceThreadInfoEvent threadInfo1 = new(2, 171380, -1, "GameThread");
+			TraceThreadInfoEvent threadInfo2 = new(3, 0, 2147483647, "Trace");
+			DiagnosticsSession2Event diagnosticsSession = new("Finally it works", "HELLO WORLD", "QAGame.uproject -trace=cpu -game", "++UE5+Main", "++UE5+Main-CL-17442524", 1000, 3, 4);
+			CpuProfilerEventSpecEvent cpuEventSpec1 = new(1, "MyCpuEventSpecEvent1");
+			CpuProfilerEventSpecEvent cpuEventSpec2 = new(2, "MyCpuEventSpecEvent2");
+			CpuProfilerEventSpecEvent cpuEventSpec3 = new(3, "MyCpuEventSpecEvent3");
+			CpuProfilerEventSpecEvent cpuEventSpec4 = new(4, "MyCpuEventSpecEvent4");
+			CpuProfilerEventSpecEvent cpuEventSpec5 = new(5, "MyCpuEventSpecEvent5");
+			CpuProfilerEventSpecEvent cpuEventSpec6 = new(6, "MyCpuEventSpecEvent6");
+			CpuProfilerEventSpecEvent cpuEventSpec7 = new(7, "MyCpuEventSpecEvent7");
+			CpuProfilerEventSpecEvent cpuEventSpec8 = new(8, "MyCpuEventSpecEvent8");
+			CpuProfilerEventSpecEvent cpuEventSpecTesting = new(9, "TestingSome");
+			CpuProfilerEventBatchEvent cpuBatch1 = new(cpuBatchData1);
 
 			writer.AddEvent(TransportPacket.ThreadIdImportants, newTrace1);
 			writer.AddEvent(TransportPacket.ThreadIdImportants, threadInfo1);
@@ -172,7 +172,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 
 			writer.AddEvent(2, cpuBatch1);
 
-			CpuProfilerSerializer cpuSerializerThread3 = new CpuProfilerSerializer(cycleFrequency);
+			CpuProfilerSerializer cpuSerializerThread3 = new(cycleFrequency);
 			cpuSerializerThread3.ScopeEvents.Add(new CpuProfilerScopeEvent(25582215261913 + 400 * 1000, true, cpuEventSpecTesting.Id));
 			cpuSerializerThread3.ScopeEvents.Add(new CpuProfilerScopeEvent(25582215261913 + (cycleFrequency * cycleFrequency), false, null));
 
@@ -185,7 +185,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 
 			ms.Seek(0, SeekOrigin.Begin);
 
-			UnrealInsightsReader reader = new UnrealInsightsReader();
+			UnrealInsightsReader reader = new();
 			reader.Read(ms);
 			reader.PrintEventSummary();
 
@@ -197,7 +197,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 		{
 			string exampleDecompTrace = "UnrealInsights/example_trace.decomp.utrace";
 
-			UnrealInsightsReader reader = new UnrealInsightsReader();
+			UnrealInsightsReader reader = new();
 			using FileStream stream = File.Open(exampleDecompTrace, FileMode.Open);
 			reader.Read(stream);
 			reader.PrintEventSummary();

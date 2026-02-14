@@ -16,7 +16,7 @@ namespace EpicGames.Horde.ServiceAccounts
 	public readonly record struct ServiceAccountId(BinaryId Id)
 	{
 		/// <inheritdoc cref="BinaryId.Parse(System.String)"/>
-		public static ServiceAccountId Parse(string text) => new ServiceAccountId(BinaryId.Parse(text));
+		public static ServiceAccountId Parse(string text) => new(BinaryId.Parse(text));
 
 		/// <inheritdoc/>
 		public override string ToString() => Id.ToString();
@@ -28,7 +28,7 @@ namespace EpicGames.Horde.ServiceAccounts
 	class ServiceAccountIdConverter : BinaryIdConverter<ServiceAccountId>
 	{
 		/// <inheritdoc/>
-		public override ServiceAccountId FromBinaryId(BinaryId id) => new ServiceAccountId(id);
+		public override ServiceAccountId FromBinaryId(BinaryId id) => new(id);
 
 		/// <inheritdoc/>
 		public override BinaryId ToBinaryId(ServiceAccountId value) => value.Id;

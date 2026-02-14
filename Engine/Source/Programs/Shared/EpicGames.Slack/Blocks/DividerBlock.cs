@@ -26,7 +26,7 @@ namespace EpicGames.Slack.Blocks
 		/// <param name="container">Block container</param>
 		public static void AddDivider(this ISlackBlockContainer container)
 		{
-			DividerBlock block = new DividerBlock();
+			DividerBlock block = new();
 			container.Blocks.Add(block);
 		}
 	}

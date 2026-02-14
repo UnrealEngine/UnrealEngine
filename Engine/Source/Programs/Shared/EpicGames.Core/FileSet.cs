@@ -208,7 +208,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public Dictionary<string, FileReference> Flatten()
 		{
-			Dictionary<string, FileReference> pathToSourceFile = new Dictionary<string, FileReference>(StringComparer.OrdinalIgnoreCase);
+			Dictionary<string, FileReference> pathToSourceFile = new(StringComparer.OrdinalIgnoreCase);
 			FlattenInternal(String.Empty, pathToSourceFile);
 			return pathToSourceFile;
 		}
@@ -353,7 +353,7 @@ namespace EpicGames.Core
 		/// <inheritdoc/>
 		public override IEnumerable<KeyValuePair<string, FileReference>> EnumerateFiles()
 		{
-			Dictionary<string, FileReference> files = new Dictionary<string, FileReference>(_lhs.EnumerateFiles(), StringComparer.OrdinalIgnoreCase);
+			Dictionary<string, FileReference> files = new(_lhs.EnumerateFiles(), StringComparer.OrdinalIgnoreCase);
 			foreach ((string name, FileReference file) in _rhs.EnumerateFiles())
 			{
 				FileReference? existingFile;
@@ -372,7 +372,7 @@ namespace EpicGames.Core
 		/// <inheritdoc/>
 		public override IEnumerable<KeyValuePair<string, FileSet>> EnumerateDirectories()
 		{
-			Dictionary<string, FileSet> nameToSubTree = new Dictionary<string, FileSet>(_lhs.EnumerateDirectories(), StringComparer.OrdinalIgnoreCase);
+			Dictionary<string, FileSet> nameToSubTree = new(_lhs.EnumerateDirectories(), StringComparer.OrdinalIgnoreCase);
 			foreach ((string name, FileSet subTree) in _rhs.EnumerateDirectories())
 			{
 				FileSet? existingSubTree;
@@ -412,14 +412,14 @@ namespace EpicGames.Core
 		/// <inheritdoc/>
 		public override IEnumerable<KeyValuePair<string, FileReference>> EnumerateFiles()
 		{
-			HashSet<string> rhsFiles = new HashSet<string>(_rhs.EnumerateFiles().Select(x => x.Key), StringComparer.OrdinalIgnoreCase);
+			HashSet<string> rhsFiles = new(_rhs.EnumerateFiles().Select(x => x.Key), StringComparer.OrdinalIgnoreCase);
 			return _lhs.EnumerateFiles().Where(x => !rhsFiles.Contains(x.Key));
 		}
 
 		/// <inheritdoc/>
 		public override IEnumerable<KeyValuePair<string, FileSet>> EnumerateDirectories()
 		{
-			Dictionary<string, FileSet> rhsDirs = new Dictionary<string, FileSet>(_rhs.EnumerateDirectories(), StringComparer.OrdinalIgnoreCase);
+			Dictionary<string, FileSet> rhsDirs = new(_rhs.EnumerateDirectories(), StringComparer.OrdinalIgnoreCase);
 			foreach ((string name, FileSet lhsSet) in _lhs.EnumerateDirectories())
 			{
 				FileSet? rhsSet;
@@ -478,7 +478,7 @@ namespace EpicGames.Core
 				FileFilter[] possibleFilters = [.. _filters.Where(x => x.PossiblyMatches(filterName))];
 				if (possibleFilters.Length > 0)
 				{
-					FileSetFromFilter subTreeFilter = new FileSetFromFilter(item.Value, possibleFilters);
+					FileSetFromFilter subTreeFilter = new(item.Value, possibleFilters);
 					yield return new KeyValuePair<string, FileSet>(item.Key, subTreeFilter);
 				}
 			}

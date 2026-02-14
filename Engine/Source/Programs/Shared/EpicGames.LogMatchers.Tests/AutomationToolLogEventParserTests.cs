@@ -17,7 +17,7 @@ namespace EpicGames.LogMatchers.Tests
 	{
 		const string LogLine = "LogLine";
 
-		static readonly DirectoryReference s_rootDir = new DirectoryReference(RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "C:\\Horde" : "/horde");
+		static readonly DirectoryReference s_rootDir = new(RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "C:\\Horde" : "/horde");
 
 		static string MakeAbsolutePath(string path) => FileReference.Combine(s_rootDir, path).FullName;
 
@@ -1355,7 +1355,7 @@ namespace EpicGames.LogMatchers.Tests
 				@"this is a separate item",
 			];
 
-			LogBuffer buffer = new LogBuffer(10);
+			LogBuffer buffer = new(10);
 			buffer.AddLines(lines);
 
 			Assert.IsTrue(buffer.IsAligned(0, buffer.CurrentLine));
@@ -1520,14 +1520,14 @@ namespace EpicGames.LogMatchers.Tests
 		{
 			byte[] textBytes = Encoding.UTF8.GetBytes(text);
 
-			Random generator = new Random(0);
+			Random generator = new(0);
 
-			LoggerCapture logger = new LoggerCapture();
+			LoggerCapture logger = new();
 
-			PerforceMetadataLogger perforceLogger = new PerforceMetadataLogger(logger);
+			PerforceMetadataLogger perforceLogger = new(logger);
 			perforceLogger.AddClientView(workspaceDir, "//UE4/Main/...", 12345);
 
-			using (LogEventParser parser = new LogEventParser(perforceLogger))
+			using (LogEventParser parser = new(perforceLogger))
 			{
 				parser.AddMatchers(LogMatcherCollections.AutomationUtilsMatchers);
 				parser.AddMatchers(LogMatcherCollections.UBTMatchers);

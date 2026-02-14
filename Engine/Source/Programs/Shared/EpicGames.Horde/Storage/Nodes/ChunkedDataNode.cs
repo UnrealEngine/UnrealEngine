@@ -240,7 +240,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async IAsyncEnumerable<LeafChunkedDataNodeRef> EnumerateLeafNodesAsync([EnumeratorCancellation] CancellationToken cancellationToken)
 		{
-			Stack<ChunkedDataNodeRef> stack = new Stack<ChunkedDataNodeRef>();
+			Stack<ChunkedDataNodeRef> stack = new();
 			stack.Push(this);
 
 			while (stack.TryPop(out ChunkedDataNodeRef? dataRef))
@@ -600,7 +600,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <returns>Handle to the root node of the tree</returns>
 		public static async Task<ChunkedDataNodeRef> CreateTreeAsync(List<ChunkedDataNodeRef> nodeRefs, InteriorChunkedDataNodeOptions chunkingOptions, IBlobWriter writer, CancellationToken cancellationToken)
 		{
-			await using MemoryBlobWriter memoryWriter = new MemoryBlobWriter(writer.Options);
+			await using MemoryBlobWriter memoryWriter = new(writer.Options);
 
 			List<ChunkedDataNodeRef> handleBuffer = [];
 
@@ -638,7 +638,7 @@ namespace EpicGames.Horde.Storage.Nodes
 				children[idx] = await OrderTreeAsync(children[idx], writer, cancellationToken);
 			}
 
-			InteriorChunkedDataNode targetNode = new InteriorChunkedDataNode(children);
+			InteriorChunkedDataNode targetNode = new(children);
 			IHashedBlobRef<InteriorChunkedDataNode> targetHandle = await writer.WriteBlobAsync(targetNode, cancellationToken);
 
 			return new ChunkedDataNodeRef(source.Length, targetHandle);
@@ -697,7 +697,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public static async Task CopyToStreamAsync(BlobData nodeData, Stream outputStream, CancellationToken cancellationToken)
 		{
-			BlobReader nodeReader = new BlobReader(nodeData, null);
+			BlobReader nodeReader = new(nodeData, null);
 			while (nodeReader.GetMemory(0).Length > 0)
 			{
 				IHashedBlobRef<ChunkedDataNode> handle = nodeReader.ReadBlobRef<ChunkedDataNode>();

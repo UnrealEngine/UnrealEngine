@@ -60,7 +60,7 @@ namespace EpicGames.Horde.Storage
 				for (; idx < responses.Count && batch.Count < MaxBatchSize && responses[idx].Request.File == responses[firstIdx].Request.File; idx++)
 				{
 					BlobReadResponse<ChunkReadRequest> response = responses[idx];
-					OutputChunk chunk = new OutputChunk(response.Request.File, response.Request.Offset, response.Data.Data, response.Request.Handle, response.Data);
+					OutputChunk chunk = new(response.Request.File, response.Request.Offset, response.Data.Data, response.Request.Handle, response.Data);
 					batch.Add(chunk);
 				}
 

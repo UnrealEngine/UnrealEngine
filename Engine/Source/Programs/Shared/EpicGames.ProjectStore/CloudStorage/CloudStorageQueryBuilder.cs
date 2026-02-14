@@ -11,7 +11,7 @@ namespace EpicGames.ProjectStore
 	/// </summary>
 	public class CloudStorageQueryBuilder
 	{
-		private readonly CbWriter _writer = new CbWriter();
+		private readonly CbWriter _writer = new();
 		private CbObject? _generatedObject = null;
 
 		/// <summary>

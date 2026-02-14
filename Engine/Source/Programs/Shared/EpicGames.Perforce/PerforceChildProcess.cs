@@ -187,7 +187,7 @@ namespace EpicGames.Perforce
 		/// <returns>Exit code and output from the process</returns>
 		public async Task<Tuple<bool, string>> TryReadToEndAsync(CancellationToken cancellationToken)
 		{
-			using MemoryStream stream = new MemoryStream();
+			using MemoryStream stream = new();
 
 			while (await ReadAsync(cancellationToken))
 			{

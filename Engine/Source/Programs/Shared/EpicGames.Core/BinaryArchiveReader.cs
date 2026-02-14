@@ -341,7 +341,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				List<T> result = new List<T>(count);
+				List<T> result = new(count);
 				for (int idx = 0; idx < count; idx++)
 				{
 					result.Add(readElement());
@@ -390,7 +390,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				HashSet<T> result = new HashSet<T>(comparer);
+				HashSet<T> result = new(comparer);
 				for (int idx = 0; idx < count; idx++)
 				{
 					result.Add(readElement());
@@ -439,7 +439,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				SortedSet<T> result = new SortedSet<T>(comparer);
+				SortedSet<T> result = new(comparer);
 				for (int idx = 0; idx < count; idx++)
 				{
 					result.Add(readElement());
@@ -465,7 +465,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				Dictionary<TK, TV> result = new Dictionary<TK, TV>(count);
+				Dictionary<TK, TV> result = new(count);
 				for (int idx = 0; idx < count; idx++)
 				{
 					result.Add(readKey(), readValue());
@@ -492,7 +492,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				Dictionary<TK, TV> result = new Dictionary<TK, TV>(count, comparer);
+				Dictionary<TK, TV> result = new(count, comparer);
 				for (int idx = 0; idx < count; idx++)
 				{
 					result.Add(readKey(), readValue());

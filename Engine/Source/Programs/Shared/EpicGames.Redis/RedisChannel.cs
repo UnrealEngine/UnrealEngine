@@ -64,19 +64,19 @@ namespace EpicGames.Redis
 		/// Create a channel name from a <see cref="Utf8String"/>.
 		/// </summary>
 		/// <param name="key">The string to get a channel from.</param>
-		public static implicit operator RedisChannel<T>(Utf8String key) => new RedisChannel<T>(key, RedisChannel.PatternMode.Auto);
+		public static implicit operator RedisChannel<T>(Utf8String key) => new(key, RedisChannel.PatternMode.Auto);
 
 		/// <summary>
 		/// Create a channel name from a byte array.
 		/// </summary>
 		/// <param name="key">The byte array to get a channel from.</param>
-		public static implicit operator RedisChannel<T>(string key) => new RedisChannel<T>(key, RedisChannel.PatternMode.Auto);
+		public static implicit operator RedisChannel<T>(string key) => new(key, RedisChannel.PatternMode.Auto);
 
 		/// <summary>
 		/// Create a channel name from a byte array.
 		/// </summary>
 		/// <param name="key">The byte array to get a channel from.</param>
-		public static implicit operator RedisChannel<T>(byte[] key) => new RedisChannel<T>(key, RedisChannel.PatternMode.Auto);
+		public static implicit operator RedisChannel<T>(byte[] key) => new(key, RedisChannel.PatternMode.Auto);
 	}
 
 	/// <summary>

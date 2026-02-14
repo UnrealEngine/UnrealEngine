@@ -116,7 +116,7 @@ namespace EpicGames.Horde.Logs
 			}
 
 			// Add the existing index data into a new ngram set
-			NgramSetBuilder newNgramSetBuilder = new NgramSetBuilder();
+			NgramSetBuilder newNgramSetBuilder = new();
 
 			ulong blockMask = ((1UL << NumChunkBits) - 1);
 			foreach (ulong value in NgramSet)
@@ -335,7 +335,7 @@ namespace EpicGames.Horde.Logs
 		{
 			byte[] textCopy = text.ToArray();
 
-			Lazy<HashSet<int>> lazyChunks = new Lazy<HashSet<int>>(() =>
+			Lazy<HashSet<int>> lazyChunks = new(() =>
 			{
 				HashSet<int> union = [];
 				for (int shift = 0; shift < Ngram.MaxBytes; shift++)

@@ -18,7 +18,7 @@ namespace EpicGames.Redis
 		/// Implicit conversion to typed redis key.
 		/// </summary>
 		/// <param name="key">Key to convert</param>
-		public static implicit operator RedisSortedSetKey<TElement>(string key) => new RedisSortedSetKey<TElement>(new RedisKey(key));
+		public static implicit operator RedisSortedSetKey<TElement>(string key) => new(new RedisKey(key));
 	}
 
 	/// <summary>

@@ -26,7 +26,7 @@ namespace EpicGames.Horde
 		/// </summary>
 		static JsonSerializerOptions CreateJsonSerializerOptions()
 		{
-			JsonSerializerOptions options = new JsonSerializerOptions();
+			JsonSerializerOptions options = new();
 			ConfigureJsonSerializer(options);
 			return options;
 		}

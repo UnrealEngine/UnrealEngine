@@ -8,18 +8,18 @@ namespace EpicGames.LogMatchers
 {
 	class SystemicEventMatcher : ILogEventMatcher
 	{
-		static readonly Regex s_ddc = new Regex(@"^\s*LogDerivedDataCache: Warning:");
+		static readonly Regex s_ddc = new(@"^\s*LogDerivedDataCache: Warning:");
 
-		static readonly Regex s_pdbUtil = new Regex(@"^\s*ERROR: Error: EC_OK");
-		static readonly Regex s_pdbUtilSuffix = new Regex(@"^\s*ERROR:\s*$");
+		static readonly Regex s_pdbUtil = new(@"^\s*ERROR: Error: EC_OK");
+		static readonly Regex s_pdbUtilSuffix = new(@"^\s*ERROR:\s*$");
 
-		static readonly Regex s_roboMerge = new Regex(@"RoboMerge\/gates.*already locked on Commit Server by buildmachine");
+		static readonly Regex s_roboMerge = new(@"RoboMerge\/gates.*already locked on Commit Server by buildmachine");
 
-		static readonly Regex s_hostDown = new Regex(@"ERROR: System\.IO\.IOException: Host is down");
+		static readonly Regex s_hostDown = new(@"ERROR: System\.IO\.IOException: Host is down");
 
-		static readonly Regex s_missingFileList = new Regex(@"^\s*ERROR: Missing local or shared file list.*\.xml");
+		static readonly Regex s_missingFileList = new(@"^\s*ERROR: Missing local or shared file list.*\.xml");
 
-		static readonly Regex s_ubaCacheResponseTimeout = new Regex(@"UbaCache (.*) - Timed out after .* waiting for message response from server");
+		static readonly Regex s_ubaCacheResponseTimeout = new(@"UbaCache (.*) - Timed out after .* waiting for message response from server");
 
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
@@ -29,7 +29,7 @@ namespace EpicGames.LogMatchers
 			}
 			if (cursor.IsMatch(s_pdbUtil))
 			{
-				LogEventBuilder builder = new LogEventBuilder(cursor);
+				LogEventBuilder builder = new(cursor);
 				while (builder.Next.IsMatch(s_pdbUtilSuffix))
 				{
 					builder.MoveNext();

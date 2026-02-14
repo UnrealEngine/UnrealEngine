@@ -87,7 +87,7 @@ namespace EpicGames.Horde.Storage.Nodes
 
 	class CommitNodeConverter : BlobConverter<CommitNode>
 	{
-		static readonly BlobType s_blobType = new BlobType(CommitNode.BlobTypeGuid, 1);
+		static readonly BlobType s_blobType = new(CommitNode.BlobTypeGuid, 1);
 
 		public override CommitNode Read(IBlobReader reader, BlobSerializerOptions options)
 		{
@@ -112,7 +112,7 @@ namespace EpicGames.Horde.Storage.Nodes
 
 			IHashedBlobRef<DirectoryNode> contentsNode = reader.ReadBlobRef<DirectoryNode>();
 			long length = (long)reader.ReadUnsignedVarInt();
-			DirectoryNodeRef contents = new DirectoryNodeRef(length, contentsNode);
+			DirectoryNodeRef contents = new(length, contentsNode);
 
 			Dictionary<Guid, IHashedBlobRef> metadata = reader.ReadDictionary(() => reader.ReadGuidUnrealOrder(), () => reader.ReadBlobRef());
 

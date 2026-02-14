@@ -1095,11 +1095,11 @@ namespace EpicGames.LogMatchers.Tests
 		{
 			byte[] textBytes = Encoding.UTF8.GetBytes(text);
 
-			Random generator = new Random(0);
+			Random generator = new(0);
 
-			LoggerCapture logger = new LoggerCapture();
+			LoggerCapture logger = new();
 
-			using (LogEventParser parser = new LogEventParser(logger))
+			using (LogEventParser parser = new(logger))
 			{
 				parser.AddMatchers(LogMatcherCollections.UBTMatchers);
 

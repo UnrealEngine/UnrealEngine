@@ -55,7 +55,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		// Bundle that has not yet been written to storage.
 		internal sealed class PendingBundleHandle : BundleHandle, IDisposable
 		{
-			public readonly object LockObject = new object();
+			public readonly object LockObject = new();
 
 			readonly BundleWriter _outer;
 			readonly BundleStorageNamespace _storageNamespace;
@@ -127,7 +127,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 				IoHash hash = IoHash.Compute(_packetWriter.GetOutputBuffer(size, size).Span);
 
 				int exportIdx = _packetWriter.CompleteExport(size, type, imports);
-				HashedExportHandle exportHandle = new HashedExportHandle(hash, _packetHandle, exportIdx);
+				HashedExportHandle exportHandle = new(hash, _packetHandle, exportIdx);
 
 				if (aliases.Count > 0)
 				{
@@ -169,7 +169,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 					// Point the packet handle to the encoded data
 					lock (LockObject)
 					{
-						FlushedPacketHandle flushedPacketHandle = new FlushedPacketHandle(_storageNamespace, this, packetOffset, packetLength, _bundleCache);
+						FlushedPacketHandle flushedPacketHandle = new(_storageNamespace, this, packetOffset, packetLength, _bundleCache);
 						_packetHandle.CompletePacket(flushedPacketHandle);
 					}
 				}
@@ -211,7 +211,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 				// Write the bundle data
 				FlushedBundleHandle flushedHandle;
-				using (ReadOnlySequenceStream stream = new ReadOnlySequenceStream(_encodedPacketWriter.AsSequence()))
+				using (ReadOnlySequenceStream stream = new(_encodedPacketWriter.AsSequence()))
 				{
 					await _storageNamespace.Backend.WriteBlobAsync(Locator, stream, _bundleImports, cancellationToken);
 					flushedHandle = new FlushedBundleHandle(_storageNamespace, Locator);
@@ -283,7 +283,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 		PendingBundleHandle _currentBundle;
 
-		readonly object _lockObject = new object();
+		readonly object _lockObject = new();
 		Task _flushTask = Task.CompletedTask;
 
 		/// <summary>
@@ -318,7 +318,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		}
 
 		BlobLocator GetNextLocator()
-			=> new BlobLocator($"{_locatorPrefix}_{Interlocked.Increment(ref _locatorSuffix)}");
+			=> new($"{_locatorPrefix}_{Interlocked.Increment(ref _locatorSuffix)}");
 
 		/// <inheritdoc/>
 		public override async ValueTask DisposeAsync()

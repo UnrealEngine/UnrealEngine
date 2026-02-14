@@ -18,7 +18,7 @@ namespace EpicGames.Analytics
 		/// <returns>The left hashtable with all the right table's elements merged in.</returns>
 		public static Hashtable MergeLeftCopy(Hashtable left, Hashtable right, bool overrideTarget = true)
 		{
-			Hashtable result = new Hashtable(left);
+			Hashtable result = new(left);
 
 			MergeLeft(result, right, overrideTarget);
 

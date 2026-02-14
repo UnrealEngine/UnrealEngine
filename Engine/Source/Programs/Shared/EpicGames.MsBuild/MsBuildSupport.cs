@@ -14,7 +14,7 @@ namespace EpicGames.MsBuild;
 public static class MsBuildSupport
 {
 	private static bool s_hasRegisteredMsBuildPath = false;
-	private static readonly object s_lock = new object();
+	private static readonly object s_lock = new();
 
 	/// <summary>
 	/// Register our bundled dotnet installation to be used by Microsoft.Build
@@ -37,7 +37,7 @@ public static class MsBuildSupport
 			// Find our bundled dotnet SDK
 			List<string> listOfSdks = [];
 			{
-				ProcessStartInfo startInfo = new ProcessStartInfo
+				ProcessStartInfo startInfo = new()
 				{
 					FileName = hook.DotnetPath.FullName,
 					RedirectStandardOutput = true,

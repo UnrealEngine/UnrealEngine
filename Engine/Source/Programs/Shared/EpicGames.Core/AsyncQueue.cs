@@ -15,7 +15,7 @@ namespace EpicGames.Core
 	{
 		readonly List<Task> _workerTasks = [];
 		readonly Channel<Func<CancellationToken, Task>> _queuedTasks = Channel.CreateUnbounded<Func<CancellationToken, Task>>();
-		readonly CancellationTokenSource _cancellationSource = new CancellationTokenSource();
+		readonly CancellationTokenSource _cancellationSource = new();
 
 		/// <summary>
 		/// Constructor

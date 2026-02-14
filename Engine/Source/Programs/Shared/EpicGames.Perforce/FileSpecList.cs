@@ -41,7 +41,7 @@ namespace EpicGames.Perforce
 		/// <inheritdoc/>
 		public override int GetHashCode()
 		{
-			HashCode code = new HashCode();
+			HashCode code = new();
 			foreach (string item in List)
 			{
 				code.Add(item);

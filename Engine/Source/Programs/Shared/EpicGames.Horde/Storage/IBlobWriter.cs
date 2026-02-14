@@ -307,7 +307,7 @@ namespace EpicGames.Horde.Storage
 				=> default;
 
 			public ValueTask<BlobData> ReadBlobDataAsync(CancellationToken cancellationToken = default)
-				=> new ValueTask<BlobData>(_data);
+				=> new(_data);
 
 			public bool TryGetLocator([NotNullWhen(true)] out BlobLocator locator)
 				=> throw new NotSupportedException();
@@ -355,7 +355,7 @@ namespace EpicGames.Horde.Storage
 		public override ValueTask<IHashedBlobRef> WriteBlobAsync(BlobType type, int size, IReadOnlyList<IBlobRef> imports, IReadOnlyList<AliasInfo> aliases, CancellationToken cancellationToken)
 		{
 			Memory<byte> memory = _memoryWriter.GetMemoryAndAdvance(size);
-			BlobData data = new BlobData(type, memory.ToArray(), [.. imports]);
+			BlobData data = new(type, memory.ToArray(), [.. imports]);
 			return new ValueTask<IHashedBlobRef>(new BlobRef(++_nextIndex, data));
 		}
 

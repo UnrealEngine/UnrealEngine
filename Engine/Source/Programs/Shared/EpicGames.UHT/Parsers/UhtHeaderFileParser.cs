@@ -885,7 +885,7 @@ namespace EpicGames.UHT.Parsers
 						HeaderFile.LogError("#include found after .generated.h file - the .generated.h file should always be the last #include in a header");
 					}
 
-					StringView includeNameString = new StringView();
+					StringView includeNameString = new();
 
 					UhtToken includeName = lineTokenReader.GetToken();
 					if (includeName.IsConstString())
@@ -1108,7 +1108,7 @@ namespace EpicGames.UHT.Parsers
 			majorToken.GetConstInt(out int major);
 			minorToken.GetConstInt(out int minor);
 			patchToken.GetConstInt(out int patch);
-			EngineVersion defineVersion = new EngineVersion(major, minor, patch);
+			EngineVersion defineVersion = new(major, minor, patch);
 
 			bool? conditionPasses = null;
 			if (define.IsValue("UE_VERSION_NEWER_THAN_OR_EQUAL"))

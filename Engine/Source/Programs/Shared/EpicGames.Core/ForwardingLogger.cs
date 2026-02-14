@@ -46,7 +46,7 @@ namespace EpicGames.Core
 		/// <inheritdoc/>
 		public IDisposable? BeginScope<TState>(TState state) where TState : notnull
 		{
-			DisposableList scope = new DisposableList();
+			DisposableList scope = new();
 			foreach (ILogger logger in Loggers)
 			{
 				IDisposable? next = logger.BeginScope(state);

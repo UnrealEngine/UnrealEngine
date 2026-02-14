@@ -15,7 +15,7 @@ namespace EpicGames.Core
 	/// </summary>
 	public class XmlDocReader
 	{
-		readonly ConcurrentDictionary<Assembly, XmlDocument?> _cachedDocumentation = new ConcurrentDictionary<Assembly, XmlDocument?>();
+		readonly ConcurrentDictionary<Assembly, XmlDocument?> _cachedDocumentation = new();
 
 		/// <summary>
 		/// Adds a parsed file as the documentation for a particular assembly

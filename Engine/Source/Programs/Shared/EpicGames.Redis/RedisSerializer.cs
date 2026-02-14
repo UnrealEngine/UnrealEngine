@@ -81,7 +81,7 @@ namespace EpicGames.Redis
 	/// </summary>
 	public sealed class RedisJsonConverter<T> : IRedisConverter<T>
 	{
-		static readonly JsonSerializerOptions s_options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+		static readonly JsonSerializerOptions s_options = new() { PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
 		/// <inheritdoc/>
 		public RedisValue ToRedisValue(T value)
@@ -184,7 +184,7 @@ namespace EpicGames.Redis
 				=> GetConverter<T>().ToRedisValue((T)value);
 		}
 
-		static readonly ConcurrentDictionary<Type, IRedisConverter<object>> s_typeToObjectConverter = new ConcurrentDictionary<Type, IRedisConverter<object>>();
+		static readonly ConcurrentDictionary<Type, IRedisConverter<object>> s_typeToObjectConverter = new();
 
 		/// <summary>
 		/// Register a custom converter for a particular type

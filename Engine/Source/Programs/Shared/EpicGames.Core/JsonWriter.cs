@@ -389,7 +389,7 @@ namespace EpicGames.Core
 
 			// Otherwise, create the string builder, append the known portion that doesn't have an escape
 			// and continue processing the string starting at the first character needing to be escaped.
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			result.Append(value.AsSpan(0, idx));
 			for (; idx < value.Length; idx++)
 			{

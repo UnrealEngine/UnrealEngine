@@ -36,10 +36,10 @@ namespace EpicGames.Perforce.Managed
 		public int Revision { get; }
 
 		#region Field names
-		static readonly Utf8String s_lengthField = new Utf8String("len");
-		static readonly Utf8String s_digestField = new Utf8String("dig");
-		static readonly Utf8String s_typeField = new Utf8String("type");
-		static readonly Utf8String s_revisionField = new Utf8String("rev");
+		static readonly Utf8String s_lengthField = new("len");
+		static readonly Utf8String s_digestField = new("dig");
+		static readonly Utf8String s_typeField = new("type");
+		static readonly Utf8String s_revisionField = new("rev");
 		#endregion
 
 		/// <summary>
@@ -72,7 +72,7 @@ namespace EpicGames.Perforce.Managed
 			Path = path;
 			Length = field[s_lengthField].AsInt64();
 
-			Md5Hash digest = new Md5Hash(field[s_digestField].AsBinary());
+			Md5Hash digest = new(field[s_digestField].AsBinary());
 			Utf8String type = field[s_typeField].AsUtf8String();
 			ContentId = new FileContentId(digest, type);
 
@@ -114,7 +114,7 @@ namespace EpicGames.Perforce.Managed
 		public IoHash Hash { get; set; }
 
 		#region Field names
-		static readonly Utf8String s_hashField = new Utf8String("hash");
+		static readonly Utf8String s_hashField = new("hash");
 		#endregion
 
 		/// <summary>
@@ -145,7 +145,7 @@ namespace EpicGames.Perforce.Managed
 		/// <returns></returns>
 		public IoHash ComputeHash()
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginObject();
 			Write(writer);
 			writer.EndObject();
@@ -183,10 +183,10 @@ namespace EpicGames.Perforce.Managed
 		public Dictionary<Utf8String, StreamTreeRef> NameToTree { get; } = new Dictionary<Utf8String, StreamTreeRef>(FileUtils.PlatformPathComparerUtf8);
 
 		#region Field names
-		static readonly Utf8String s_nameField = new Utf8String("name");
-		static readonly Utf8String s_pathField = new Utf8String("path");
-		static readonly Utf8String s_filesField = new Utf8String("files");
-		static readonly Utf8String s_treesField = new Utf8String("trees");
+		static readonly Utf8String s_nameField = new("name");
+		static readonly Utf8String s_pathField = new("path");
+		static readonly Utf8String s_filesField = new("files");
+		static readonly Utf8String s_treesField = new("trees");
 		#endregion
 
 		/// <summary>
@@ -223,7 +223,7 @@ namespace EpicGames.Perforce.Managed
 
 				Utf8String name = fileObject[s_nameField].AsUtf8String();
 				Utf8String filePath = ReadPath(fileObject, path, name);
-				StreamFile file = new StreamFile(filePath, fileObject);
+				StreamFile file = new(filePath, fileObject);
 
 				NameToFile.Add(name, file);
 			}
@@ -235,7 +235,7 @@ namespace EpicGames.Perforce.Managed
 
 				Utf8String name = treeObject[s_nameField].AsUtf8String();
 				Utf8String treePath = ReadPath(treeObject, path, name);
-				StreamTreeRef tree = new StreamTreeRef(treePath, treeObject);
+				StreamTreeRef tree = new(treePath, treeObject);
 
 				NameToTree.Add(name, tree);
 			}
@@ -331,7 +331,7 @@ namespace EpicGames.Perforce.Managed
 		/// <returns></returns>
 		public CbObject ToCbObject()
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginObject();
 			Write(writer);
 			writer.EndObject();

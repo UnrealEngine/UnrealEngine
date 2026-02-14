@@ -230,7 +230,7 @@ namespace EpicGames.Serialization
 		/// Convert a hash to a binary attachment 
 		/// </summary>
 		/// <param name="hash">The attachment to convert</param>
-		public static implicit operator CbBinaryAttachment(IoHash hash) => new CbBinaryAttachment(hash);
+		public static implicit operator CbBinaryAttachment(IoHash hash) => new(hash);
 
 		/// <summary>
 		/// Use a binary attachment as a hash
@@ -304,7 +304,7 @@ namespace EpicGames.Serialization
 		/// Use an object attachment as a hash
 		/// </summary>
 		/// <param name="hash">The attachment to convert</param>
-		public static implicit operator CbObjectAttachment(IoHash hash) => new CbObjectAttachment(hash);
+		public static implicit operator CbObjectAttachment(IoHash hash) => new(hash);
 
 		/// <summary>
 		/// Use an object attachment as a hash
@@ -768,7 +768,7 @@ namespace EpicGames.Serialization
 		/// <summary>
 		/// Returns the name of the field if it has a name, otherwise an empty view.
 		/// </summary>
-		public Utf8String Name => new Utf8String(Memory.Slice(_payloadOffset - _nameLen, _nameLen));
+		public Utf8String Name => new(Memory.Slice(_payloadOffset - _nameLen, _nameLen));
 
 		/// <summary>
 		/// Gets the value of this field
@@ -1387,7 +1387,7 @@ namespace EpicGames.Serialization
 		/// </summary>
 		/// <param name="defaultValue"></param>
 		/// <returns></returns>
-		public TimeSpan AsTimeSpan(TimeSpan defaultValue = default) => new TimeSpan(AsTimeSpanTicks(defaultValue.Ticks));
+		public TimeSpan AsTimeSpan(TimeSpan defaultValue = default) => new(AsTimeSpanTicks(defaultValue.Ticks));
 
 		/// <summary>
 		/// Access the field as a object id
@@ -1943,7 +1943,7 @@ namespace EpicGames.Serialization
 		/// <inheritdoc/>
 		public override CbObject Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 
 			using JsonDocument doc = JsonDocument.ParseValue(ref reader);
 			CbJsonReader.ReadJsonField(doc.RootElement, null, writer);
@@ -2122,7 +2122,7 @@ namespace EpicGames.Serialization
 			// Always iterate over non-uniform ranges because we do not know if they contain an attachment.
 			if (CbFieldUtils.HasFieldType(Current.GetTypeWithFlags()))
 			{
-				for (CbFieldIterator it = new CbFieldIterator(this); it; ++it)
+				for (CbFieldIterator it = new(this); it; ++it)
 				{
 					if (CbFieldUtils.MayContainAttachments(it.Current.GetTypeWithFlags()))
 					{
@@ -2135,7 +2135,7 @@ namespace EpicGames.Serialization
 			{
 				if (CbFieldUtils.MayContainAttachments(Current.GetTypeWithFlags()))
 				{
-					for (CbFieldIterator it = new CbFieldIterator(this); it; ++it)
+					for (CbFieldIterator it = new(this); it; ++it)
 					{
 						it.Current.IterateAttachments(visitor);
 					}
@@ -2286,7 +2286,7 @@ namespace EpicGames.Serialization
 		/// </summary>
 		/// <param name="field"></param>
 		/// <returns></returns>
-		public static CbArray FromFieldNoCheck(CbField field) => new CbArray(field);
+		public static CbArray FromFieldNoCheck(CbField field) => new(field);
 
 		/// <summary>
 		/// Returns the size of the array in bytes if serialized by itself with no name.
@@ -2459,7 +2459,7 @@ namespace EpicGames.Serialization
 		/// <returns></returns>
 		public static CbObject Build(Action<CbWriter> build)
 		{
-			CbWriter writer = new CbWriter();
+			CbWriter writer = new();
 			writer.BeginObject();
 			build(writer);
 			writer.EndObject();
@@ -2503,7 +2503,7 @@ namespace EpicGames.Serialization
 		/// </summary>
 		/// <param name="field"></param>
 		/// <returns></returns>
-		public static CbObject FromFieldNoCheck(CbField field) => new CbObject(field);
+		public static CbObject FromFieldNoCheck(CbField field) => new(field);
 
 		/// <summary>
 		/// Returns the size of the object in bytes if serialized by itself with no name.
@@ -2637,8 +2637,8 @@ namespace EpicGames.Serialization
 		/// <returns></returns>
 		public string ToJson()
 		{
-			ArrayBufferWriter<byte> buffer = new ArrayBufferWriter<byte>();
-			using (Utf8JsonWriter jsonWriter = new Utf8JsonWriter(buffer))
+			ArrayBufferWriter<byte> buffer = new();
+			using (Utf8JsonWriter jsonWriter = new(buffer))
 			{
 				ToJson(jsonWriter, JsonSerializerOptions.Default);
 			}

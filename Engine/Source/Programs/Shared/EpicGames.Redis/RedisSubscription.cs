@@ -89,7 +89,7 @@ namespace EpicGames.Redis
 		/// <inheritdoc cref="ISubscriber.SubscribeAsync(RedisChannel, Action{RedisChannel, RedisValue}, CommandFlags)"/>
 		public static async Task<RedisSubscription> SubscribeAsync(this IConnectionMultiplexer connection, RedisChannel channel, Action<RedisChannel, RedisValue> handler, CommandFlags flags = CommandFlags.None)
 		{
-			RedisSubscription subscription = new RedisSubscription(channel, handler);
+			RedisSubscription subscription = new(channel, handler);
 			await subscription.SubscribeAsync(connection.GetSubscriber(), flags);
 			return subscription;
 		}

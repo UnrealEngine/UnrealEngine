@@ -8,7 +8,7 @@
 
 
 csharp_style_prefer_switch_expression = false
-csharp_style_implicit_object_creation_when_type_is_apparent = false
+csharp_style_implicit_object_creation_when_type_is_apparent = true:warning
 dotnet_remove_unnecessary_suppression_exclusions = all
 
 # Sort using and Import directives with System.* appearing first
@@ -199,7 +199,7 @@ dotnet_diagnostic.IDE0005.severity = warning
 dotnet_diagnostic.IDE0270.severity = silent
 
 # IDE0090: 'new' expression can be simplified
-dotnet_diagnostic.IDE0090.severity = silent
+dotnet_diagnostic.IDE0090.severity = warning
 
 # IDE1006: Enforce naming conventions
 dotnet_diagnostic.IDE1006.severity = warning

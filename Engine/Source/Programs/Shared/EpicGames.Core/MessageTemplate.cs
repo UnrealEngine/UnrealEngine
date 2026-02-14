@@ -26,7 +26,7 @@ namespace EpicGames.Core
 		/// <returns>The rendered string</returns>
 		public static string Render(string format, IEnumerable<KeyValuePair<string, object?>>? properties)
 		{
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			Render(format, properties, result);
 			return result.ToString();
 		}
@@ -127,7 +127,7 @@ namespace EpicGames.Core
 		/// <returns>The escaped string</returns>
 		public static string Escape(string text)
 		{
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			Escape(text, result);
 			return result.ToString();
 		}
@@ -156,7 +156,7 @@ namespace EpicGames.Core
 		/// <returns>The unescaped text</returns>
 		public static string Unescape(string text)
 		{
-			StringBuilder result = new StringBuilder();
+			StringBuilder result = new();
 			Unescape(text.AsSpan(), result);
 			return result.ToString();
 		}

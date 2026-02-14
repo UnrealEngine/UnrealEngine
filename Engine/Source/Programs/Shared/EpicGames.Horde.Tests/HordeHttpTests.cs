@@ -132,8 +132,8 @@ public class HordeHttpAuthHandlerTests
 
 		ILogger<OidcAuthState> logger = loggerFactory.CreateLogger<OidcAuthState>();
 		IOidcAuthStateConfig oidcAuthStateConfig = new OidcAuthStateConfig("Horde");
-		OidcAuthState state = new OidcAuthState(oidcTokenManager, new NullStaticAccessTokenProvider(), _clock, oidcAuthStateConfig, logger);
-		HttpOidcAuthHandler authHandler = new HttpOidcAuthHandler(server, state, new HttpOidcAuthHandlerConfig("Horde-AllowInteractiveLogin"));
+		OidcAuthState state = new(oidcTokenManager, new NullStaticAccessTokenProvider(), _clock, oidcAuthStateConfig, logger);
+		HttpOidcAuthHandler authHandler = new(server, state, new HttpOidcAuthHandlerConfig("Horde-AllowInteractiveLogin"));
 
 		authHandler.InnerHandler = server;
 		HttpClient client = new(authHandler);

@@ -209,7 +209,7 @@ namespace EpicGames.BuildGraph
 			_thunks = thunks;
 			_options = options;
 
-			MemoryReader reader = new MemoryReader(data);
+			MemoryReader reader = new(data);
 
 			_version = (BgBytecodeVersion)reader.ReadUnsignedVarInt();
 			_names = reader.ReadVariableLengthArray(() => reader.ReadString());

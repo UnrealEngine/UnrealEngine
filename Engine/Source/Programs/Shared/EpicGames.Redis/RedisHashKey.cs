@@ -20,7 +20,7 @@ namespace EpicGames.Redis
 		/// Implicit conversion to typed redis key.
 		/// </summary>
 		/// <param name="key">Key to convert</param>
-		public static implicit operator RedisHashKey<T>(string key) => new RedisHashKey<T>(new RedisKey(key));
+		public static implicit operator RedisHashKey<T>(string key) => new(new RedisKey(key));
 	}
 
 	/// <summary>
@@ -34,7 +34,7 @@ namespace EpicGames.Redis
 		/// Implicit conversion to typed redis key.
 		/// </summary>
 		/// <param name="key">Key to convert</param>
-		public static implicit operator RedisHashKey<TName, TValue>(string key) => new RedisHashKey<TName, TValue>(new RedisKey(key));
+		public static implicit operator RedisHashKey<TName, TValue>(string key) => new(new RedisKey(key));
 	}
 
 	/// <inheritdoc cref="HashEntry"/>
@@ -247,7 +247,7 @@ namespace EpicGames.Redis
 
 			HashRecordInfo<TRecord> recordInfo = HashRecordInfo<TRecord>.Instance;
 
-			TRecord record = new TRecord();
+			TRecord record = new();
 			for (int idx = 0; idx < selectors.Length; idx++)
 			{
 				recordInfo.SetProperty(record, names[idx], values[idx]);
@@ -291,7 +291,7 @@ namespace EpicGames.Redis
 		{
 			HashRecordInfo<TRecord> recordInfo = HashRecordInfo<TRecord>.Instance;
 
-			TRecord value = new TRecord();
+			TRecord value = new();
 
 			HashEntry[] entries = await target.HashGetAllAsync(key.Inner, flags);
 			foreach (HashEntry entry in entries)

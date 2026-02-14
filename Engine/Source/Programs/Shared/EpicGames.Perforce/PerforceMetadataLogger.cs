@@ -54,7 +54,7 @@ namespace EpicGames.Perforce
 		/// <param name="change">Changelist for the client</param>
 		public void AddClientView(DirectoryReference baseDir, string depotPath, int change)
 		{
-			PerforceViewMap viewMap = new PerforceViewMap();
+			PerforceViewMap viewMap = new();
 			viewMap.Entries.Add(new PerforceViewMapEntry(true, depotPath, "..."));
 			AddClientView(baseDir, viewMap, change);
 		}
@@ -150,14 +150,14 @@ namespace EpicGames.Perforce
 		static readonly Utf8String s_sourceFileType = LogValueType.SourceFile;
 		static readonly Utf8String s_assetType = LogValueType.Asset;
 
-		static readonly Utf8String s_file = new Utf8String("file");
+		static readonly Utf8String s_file = new("file");
 
 		ReadOnlyMemory<byte> Annotate(ReadOnlyMemory<byte> data)
 		{
 			ReadOnlyMemory<byte> output = data;
 			int shift = 0;
 
-			Utf8JsonReader reader = new Utf8JsonReader(data.Span);
+			Utf8JsonReader reader = new(data.Span);
 			for (bool valid = ReadFirstLogProperty(ref reader); valid; valid = ReadNextLogProperty(ref reader))
 			{
 				ReadOnlySpan<byte> type = [];
@@ -217,7 +217,7 @@ namespace EpicGames.Perforce
 		{
 			if (type.SequenceEqual(s_sourceFileType) || type.SequenceEqual(s_assetType))
 			{
-				StringBuilder annotations = new StringBuilder();
+				StringBuilder annotations = new();
 
 				file ??= Encoding.UTF8.GetString(text);
 

@@ -381,12 +381,12 @@ namespace EpicGames.Perforce.Managed
 			DirectoryReference.CreateDirectory(baseDir);
 			FileUtils.ForceDeleteDirectoryContents(baseDir);
 
-			ManagedWorkspace repo = new ManagedWorkspace(hostName, 1, baseDir, options, tracer, logger);
+			ManagedWorkspace repo = new(hostName, 1, baseDir, options, tracer, logger);
 			await repo.SaveAsync(TransactionState.Clean, cancellationToken);
 			repo.CreateCacheHierarchy();
 
 			FileReference signatureFile = FileReference.Combine(baseDir, SignatureFileName);
-			using (BinaryWriter writer = new BinaryWriter(File.Open(signatureFile.FullName, FileMode.Create, FileAccess.Write, FileShare.Read)))
+			using (BinaryWriter writer = new(File.Open(signatureFile.FullName, FileMode.Create, FileAccess.Write, FileShare.Read)))
 			{
 				writer.Write(CurrentSignature);
 			}
@@ -404,7 +404,7 @@ namespace EpicGames.Perforce.Managed
 			FileReference signatureFile = FileReference.Combine(baseDir, SignatureFileName);
 			if (FileReference.Exists(signatureFile))
 			{
-				using (BinaryReader reader = new BinaryReader(File.Open(signatureFile.FullName, FileMode.Open, FileAccess.Read, FileShare.Read)))
+				using (BinaryReader reader = new(File.Open(signatureFile.FullName, FileMode.Open, FileAccess.Read, FileShare.Read)))
 				{
 					int signature = reader.ReadInt32();
 					if (signature == CurrentSignature)
@@ -438,7 +438,7 @@ namespace EpicGames.Perforce.Managed
 			RestoreBackup(dataFile);
 
 			byte[] data = await FileReference.ReadAllBytesAsync(dataFile, cancellationToken);
-			MemoryReader reader = new MemoryReader(data.AsMemory());
+			MemoryReader reader = new(data.AsMemory());
 
 			int version = reader.ReadInt32();
 			if (version > CurrentVersion)
@@ -478,7 +478,7 @@ namespace EpicGames.Perforce.Managed
 			byte[] buffer = new byte[serializedSize];
 
 			// Write the data to memory
-			MemoryWriter writer = new MemoryWriter(buffer.AsMemory());
+			MemoryWriter writer = new(buffer.AsMemory());
 			writer.WriteInt32(CurrentVersion);
 			writer.WriteBoolean(_requiresRepair || (state != TransactionState.Clean));
 			writer.WriteUInt32(_nextSequenceNumber);
@@ -908,7 +908,7 @@ namespace EpicGames.Perforce.Managed
 					_logger.LogInformation("");
 					for (int rowIdx = 0; rowIdx < streamNames.Count + 1; rowIdx++)
 					{
-						StringBuilder row = new StringBuilder();
+						StringBuilder row = new();
 						for (int colIdx = 0; colIdx < streamNames.Count + 1; colIdx++)
 						{
 							string cell = cells[rowIdx][colIdx];
@@ -1402,7 +1402,7 @@ namespace EpicGames.Perforce.Managed
 
 			// Update the config file with the name of the client
 			FileReference configFile = FileReference.Combine(_baseDir, "p4.ini");
-			using (StreamWriter writer = new StreamWriter(configFile.FullName))
+			using (StreamWriter writer = new(configFile.FullName))
 			{
 				await writer.WriteLineAsync($"P4PORT={perforceClient.Settings.ServerAndPort}");
 				await writer.WriteLineAsync($"P4CLIENT={perforceClient.Settings.ClientName}");
@@ -1628,7 +1628,7 @@ namespace EpicGames.Perforce.Managed
 		/// <param name="cancellationToken">Cancellation token</param>
 		private async Task<StreamSnapshotFromMemory> FindClientContentsAsync(IPerforceConnection perforceClient, int changeNumber, CancellationToken cancellationToken)
 		{
-			StreamTreeBuilder builder = new StreamTreeBuilder();
+			StreamTreeBuilder builder = new();
 
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.{nameof(FindClientContentsAsync)}");
 			using (Trace("FetchMetadata"))
@@ -1637,7 +1637,7 @@ namespace EpicGames.Perforce.Managed
 				Stopwatch timer = Stopwatch.StartNew();
 
 				// Get the expected prefix for any paths in client syntax
-				Utf8String clientPrefix = new Utf8String($"//{perforceClient.Settings.ClientName}/");
+				Utf8String clientPrefix = new($"//{perforceClient.Settings.ClientName}/");
 
 				// List of the last path fragments. Since file records that are returned are typically sorted by their position in the tree, we can save quite a lot of processing by
 				// reusing as many fragemnts as possible.
@@ -1646,7 +1646,7 @@ namespace EpicGames.Perforce.Managed
 				int numFiles = 0;
 
 				// Handler for each returned record
-				FStatIndexedRecord record = new FStatIndexedRecord();
+				FStatIndexedRecord record = new();
 				void HandleRecord(PerforceRecord rawRecord)
 				{
 					// Copy into the values array
@@ -1694,7 +1694,7 @@ namespace EpicGames.Perforce.Managed
 						}
 
 						// Get the fragment text
-						Utf8String fragment = new Utf8String(clientFile.Memory.Slice(fragmentMinIdx, fragmentMaxIdx - fragmentMinIdx));
+						Utf8String fragment = new(clientFile.Memory.Slice(fragmentMinIdx, fragmentMaxIdx - fragmentMinIdx));
 
 						// If this fragment matches the same fragment from the previous iteration, take the last stream directory straight away
 						if (fragmentIdx < fragments.Count)
@@ -1730,7 +1730,7 @@ namespace EpicGames.Perforce.Managed
 					}
 
 					Md5Hash digest = Md5Hash.Parse(record.Digest);
-					FileContentId contentId = new FileContentId(digest, record.HeadType.Clone());
+					FileContentId contentId = new(digest, record.HeadType.Clone());
 					int revision = (int)Utf8String.ParseUnsignedInt(record.HaveRev);
 
 					// Add a new StreamFileInfo to the last directory object
@@ -1910,7 +1910,7 @@ namespace EpicGames.Perforce.Managed
 				Stopwatch timer = Stopwatch.StartNew();
 
 				// Handle the case where two machines may try to write to the cache file at once by writing to a temporary file
-				FileReference tempCacheFile = new FileReference(String.Format("{0}.{1}", cacheFile, Guid.NewGuid()));
+				FileReference tempCacheFile = new(String.Format("{0}.{1}", cacheFile, Guid.NewGuid()));
 				await contents.SaveAsync(tempCacheFile, basePath);
 
 				// Try to move it into place
@@ -1969,7 +1969,7 @@ namespace EpicGames.Perforce.Managed
 					foreach (KeyValuePair<FileContentId, WorkspaceFileInfo> fileToMove in filesToMove)
 					{
 						ulong cacheId = GetUniqueCacheId(fileToMove.Key);
-						CachedFileInfo newTrackingInfo = new CachedFileInfo(_cacheDir, fileToMove.Key, cacheId, fileToMove.Value._length, fileToMove.Value._lastModifiedTicks, fileToMove.Value._readOnly, _nextSequenceNumber);
+						CachedFileInfo newTrackingInfo = new(_cacheDir, fileToMove.Key, cacheId, fileToMove.Value._length, fileToMove.Value._lastModifiedTicks, fileToMove.Value._readOnly, _nextSequenceNumber);
 						_contentIdToTrackedFile.Add(fileToMove.Key, newTrackingInfo);
 						files.Add((fileToMove.Key, fileToMove.Value.GetLocation(), newTrackingInfo.GetLocation()));
 					}
@@ -2216,7 +2216,7 @@ namespace EpicGames.Perforce.Managed
 
 					// Spawn some background threads to sync them
 					Dictionary<Task, int> tasks = [];
-					Stack<IPerforceConnection> connectionPool = new Stack<IPerforceConnection>();
+					Stack<IPerforceConnection> connectionPool = new();
 					try
 					{
 						while (tasks.Count > 0 || nextBatchIdx < batches.Count)
@@ -2352,7 +2352,7 @@ namespace EpicGames.Perforce.Managed
 			else
 			{
 				FileReference syncFileName = FileReference.Combine(_baseDir, $"SyncList-{beginIdx}.txt");
-				using (StreamWriter writer = new StreamWriter(syncFileName.FullName))
+				using (StreamWriter writer = new(syncFileName.FullName))
 				{
 					for (int idx = beginIdx; idx < endIdx; idx++)
 					{

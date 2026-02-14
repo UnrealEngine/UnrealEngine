@@ -92,7 +92,7 @@ namespace EpicGames.Horde.Utilities
 		{
 			long ticks = value.Ticks;
 
-			StringBuilder builder = new StringBuilder();
+			StringBuilder builder = new();
 			for (int suffixIdx = 0; suffixIdx < s_timeSuffixes.Length; suffixIdx++)
 			{
 				if (ticks >= s_timeSuffixes[suffixIdx].Ticks)

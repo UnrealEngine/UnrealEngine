@@ -13,7 +13,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Completion source to wait on
 		/// </summary>
-		TaskCompletionSource<bool> _source = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+		TaskCompletionSource<bool> _source = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		/// <summary>
 		/// Legacy name for <see cref="Pulse"/>.

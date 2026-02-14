@@ -58,6 +58,6 @@ namespace EpicGames.Core
 		/// Creates a channel whose completion state is controlled by a reference count
 		/// </summary>
 		public static ChannelWithRefCount<T> WithRefCount<T>(this Channel<T> channel)
-			=> new ChannelWithRefCount<T>(channel);
+			=> new(channel);
 	}
 }

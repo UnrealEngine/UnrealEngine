@@ -34,7 +34,7 @@ namespace EpicGames.Serialization.Tests
 			}
 		}
 
-		readonly Dictionary<CbFieldType, CbFieldAccessors> _typeAccessors = new Dictionary<CbFieldType, CbFieldAccessors>
+		readonly Dictionary<CbFieldType, CbFieldAccessors> _typeAccessors = new()
 		{
 			[CbFieldType.Object] = new CbFieldAccessors(CbObject.Empty, x => x.IsObject(), x => x.AsObject(), (x, y) => x.AsObject()),
 			[CbFieldType.UniformObject] = new CbFieldAccessors(CbObject.Empty, x => x.IsObject(), x => x.AsObject(), (x, y) => x.AsObject()),
@@ -78,7 +78,7 @@ namespace EpicGames.Serialization.Tests
 
 		void TestField(CbFieldType fieldType, byte[] payload, object? expectedValue = null, object? defaultValue = null, CbFieldError expectedError = CbFieldError.None, CbFieldAccessors? accessors = null)
 		{
-			CbField field = new CbField(payload, fieldType);
+			CbField field = new(payload, fieldType);
 			Assert.AreEqual(field.GetSize(), payload.Length + (CbFieldUtils.HasFieldType(fieldType) ? 0 : 1));
 			Assert.IsTrue(field.HasValue());
 			Assert.IsFalse(field.HasError());
@@ -93,7 +93,7 @@ namespace EpicGames.Serialization.Tests
 
 		void TestFieldError(CbFieldType fieldType, ReadOnlyMemory<byte> payload, CbFieldError expectedError, object? expectedValue = null, CbFieldAccessors? accessors = null)
 		{
-			CbField field = new CbField(payload, fieldType);
+			CbField field = new(payload, fieldType);
 			TestFieldError(fieldType, field, expectedError, expectedValue, accessors);
 		}
 
@@ -102,7 +102,7 @@ namespace EpicGames.Serialization.Tests
 		{
 			// Test CbField()
 			{
-				CbField defaultField = new CbField();
+				CbField defaultField = new();
 				Assert.IsFalse(defaultField.HasName());
 				Assert.IsFalse(defaultField.HasValue());
 				Assert.IsFalse(defaultField.HasError());
@@ -119,7 +119,7 @@ namespace EpicGames.Serialization.Tests
 
 			// Test CbField(None)
 			{
-				CbField noneField = new CbField(ReadOnlyMemory<byte>.Empty, CbFieldType.None);
+				CbField noneField = new(ReadOnlyMemory<byte>.Empty, CbFieldType.None);
 				Assert.AreEqual(noneField.GetSize(), 1);
 				Assert.AreEqual(noneField.GetName().Length, 0);
 				Assert.IsFalse(noneField.HasName());
@@ -134,7 +134,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				CbFieldType fieldType = CbFieldType.None | CbFieldType.HasFieldName;
 				byte[] noneBytes = [(byte)fieldType, 4, (byte)'N', (byte)'a', (byte)'m', (byte)'e'];
-				CbField noneField = new CbField(noneBytes);
+				CbField noneField = new(noneBytes);
 				Assert.AreEqual(noneField.GetSize(), noneBytes.Length);
 				Assert.AreEqual(noneField.GetName(), new Utf8String("Name"));
 				Assert.IsTrue(noneField.HasName());
@@ -152,7 +152,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				CbFieldType fieldType = CbFieldType.None;
 				byte[] noneBytes = [(byte)fieldType];
-				CbField noneField = new CbField(noneBytes);
+				CbField noneField = new(noneBytes);
 				Assert.AreEqual(noneField.GetSize(), noneBytes.Length);
 				Assert.AreEqual(noneField.GetName().Length, 0);
 				Assert.IsFalse(noneField.HasName());
@@ -166,7 +166,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				CbFieldType fieldType = CbFieldType.None | CbFieldType.HasFieldName;
 				byte[] noneBytes = [(byte)fieldType, 4, (byte)'N', (byte)'a', (byte)'m', (byte)'e'];
-				CbField noneField = new CbField(noneBytes.AsMemory(1), fieldType);
+				CbField noneField = new(noneBytes.AsMemory(1), fieldType);
 				Assert.AreEqual(noneField.GetSize(), noneBytes.Length);
 				Assert.AreEqual(noneField.GetName(), new Utf8String("Name"));
 				Assert.IsTrue(noneField.HasName());
@@ -183,7 +183,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				CbFieldType fieldType = CbFieldType.None | CbFieldType.HasFieldName;
 				byte[] noneBytes = [(byte)fieldType, 0];
-				CbField noneField = new CbField(noneBytes.AsMemory(1), fieldType);
+				CbField noneField = new(noneBytes.AsMemory(1), fieldType);
 				Assert.AreEqual(noneBytes.Length, noneField.GetSize());
 				Assert.AreEqual(Utf8String.Empty, noneField.GetName());
 				Assert.IsTrue(noneField.HasName());
@@ -198,7 +198,7 @@ namespace EpicGames.Serialization.Tests
 		{
 			// Test CbField(Null)
 			{
-				CbField nullField = new CbField(ReadOnlyMemory<byte>.Empty, CbFieldType.Null);
+				CbField nullField = new(ReadOnlyMemory<byte>.Empty, CbFieldType.Null);
 				Assert.AreEqual(nullField.GetSize(), 1);
 				Assert.IsTrue(nullField.IsNull());
 				Assert.IsTrue(nullField.HasValue());
@@ -209,7 +209,7 @@ namespace EpicGames.Serialization.Tests
 
 			// Test CbField(None) as Null
 			{
-				CbField field = new CbField();
+				CbField field = new();
 				Assert.IsFalse(field.IsNull());
 			}
 		}
@@ -261,7 +261,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				byte intType = (byte)(CbFieldType.HasFieldName | CbFieldType.IntegerPositive);
 				byte[] payload = [12, intType, 1, (byte)'A', 1, intType, 1, (byte)'B', 2, intType, 1, (byte)'C', 3];
-				CbField field = new CbField(payload, CbFieldType.Object);
+				CbField field = new(payload, CbFieldType.Object);
 				TestField(CbFieldType.Object, field, new CbObject(payload, CbFieldType.Object));
 				CbObject @object = CbObject.Clone(field.AsObject());
 				TestIntObject(@object, 3, payload.Length);
@@ -279,7 +279,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				byte intType = (byte)(CbFieldType.HasFieldName | CbFieldType.IntegerPositive);
 				byte[] payload = [10, intType, 1, (byte)'A', 1, 1, (byte)'B', 2, 1, (byte)'C', 3];
-				CbField field = new CbField(payload, CbFieldType.UniformObject);
+				CbField field = new(payload, CbFieldType.UniformObject);
 				TestField(CbFieldType.UniformObject, field, new CbObject(payload, CbFieldType.UniformObject));
 				CbObject @object = CbObject.Clone(field.AsObject());
 				TestIntObject(@object, 3, payload.Length);
@@ -298,7 +298,7 @@ namespace EpicGames.Serialization.Tests
 
 				// Equals
 				byte[] namedPayload = [1, (byte)'O', 10, intType, 1, (byte)'A', 1, 1, (byte)'B', 2, 1, (byte)'C', 3];
-				CbField namedField = new CbField(namedPayload, CbFieldType.UniformObject | CbFieldType.HasFieldName);
+				CbField namedField = new(namedPayload, CbFieldType.UniformObject | CbFieldType.HasFieldName);
 				Assert.IsTrue(field.AsObject().Equals(namedField.AsObject()));
 
 				// CopyTo
@@ -324,7 +324,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				byte objectType = (byte)(CbFieldType.Object | CbFieldType.HasFieldName);
 				byte[] buffer = [objectType, 3, (byte)'K', (byte)'e', (byte)'y', 4, (byte)(CbFieldType.HasFieldName | CbFieldType.IntegerPositive), 1, (byte)'F', 8];
-				CbObject @object = new CbObject(buffer);
+				CbObject @object = new(buffer);
 				Assert.AreEqual(@object.GetSize(), 6);
 				CbObject objectClone = CbObject.Clone(@object);
 				Assert.AreEqual(objectClone.GetSize(), 6);
@@ -336,7 +336,7 @@ namespace EpicGames.Serialization.Tests
 					Assert.AreEqual(field.GetName(), new Utf8String("F"));
 					Assert.AreEqual(field.AsInt32(), 8);
 				}
-				for (CbFieldIterator it = objectClone.CreateIterator(), end = new CbFieldIterator(); it != end; ++it)
+				for (CbFieldIterator it = objectClone.CreateIterator(), end = new(); it != end; ++it)
 				{
 				}
 				foreach (CbField _ in objectClone)
@@ -395,7 +395,7 @@ namespace EpicGames.Serialization.Tests
 
 			// Test CbField(Array, Empty)
 			{
-				CbArray array = new CbArray();
+				CbArray array = new();
 				TestIntArray(array, 0, 2);
 
 				// Advance an iterator past the last field.
@@ -415,7 +415,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				byte intType = (byte)CbFieldType.IntegerPositive;
 				byte[] payload = [7, 3, intType, 1, intType, 2, intType, 3];
-				CbField field = new CbField(payload, CbFieldType.Array);
+				CbField field = new(payload, CbFieldType.Array);
 				TestField(CbFieldType.Array, field, new CbArray(payload, CbFieldType.Array));
 				CbArray array = field.AsArray();
 				TestIntArray(array, 3, payload.Length);
@@ -427,7 +427,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				byte intType = (byte)(CbFieldType.IntegerPositive);
 				byte[] payload = [5, 3, intType, 1, 2, 3];
-				CbField field = new CbField(payload, CbFieldType.UniformArray);
+				CbField field = new(payload, CbFieldType.UniformArray);
 				TestField(CbFieldType.UniformArray, field, new CbArray(payload, CbFieldType.UniformArray));
 				CbArray array = field.AsArray();
 				TestIntArray(array, 3, payload.Length);
@@ -438,7 +438,7 @@ namespace EpicGames.Serialization.Tests
 
 				// Equals
 				byte[] namedPayload = [1, (byte)'A', 5, 3, intType, 1, 2, 3];
-				CbField namedField = new CbField(namedPayload, CbFieldType.UniformArray | CbFieldType.HasFieldName);
+				CbField namedField = new(namedPayload, CbFieldType.UniformArray | CbFieldType.HasFieldName);
 				Assert.IsTrue(field.AsArray().Equals(namedField.AsArray()));
 				Assert.IsTrue(field.Equals(field.AsArray().AsField()));
 				Assert.IsTrue(namedField.Equals(namedField.AsArray().AsField()));
@@ -463,7 +463,7 @@ namespace EpicGames.Serialization.Tests
 
 			// Test CbField(None) as Array
 			{
-				CbField field = new CbField();
+				CbField field = new();
 				//				TestFieldError(CbFieldType.Array, Field, CbFieldError.TypeError);
 				field.AsArray();
 			}
@@ -472,7 +472,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				byte arrayType = (byte)(CbFieldType.Array | CbFieldType.HasFieldName);
 				byte[] buffer = [arrayType, 3, (byte)'K', (byte)'e', (byte)'y', 3, 1, (byte)(CbFieldType.IntegerPositive), 8];
-				CbArray array = new CbArray(buffer);
+				CbArray array = new(buffer);
 				Assert.AreEqual(array.GetSize(), 5);
 				CbArray arrayClone = array;
 				Assert.AreEqual(arrayClone.GetSize(), 5);
@@ -484,7 +484,7 @@ namespace EpicGames.Serialization.Tests
 					Assert.AreEqual(field.AsInt32(), 8);
 					//					Assert.IsTrue(Field.IsOwned());
 				}
-				for (CbFieldIterator it = arrayClone.CreateIterator(), end = new CbFieldIterator(); it != end; ++it)
+				for (CbFieldIterator it = arrayClone.CreateIterator(), end = new(); it != end; ++it)
 				{
 				}
 				foreach (CbField _ in arrayClone)
@@ -507,7 +507,7 @@ namespace EpicGames.Serialization.Tests
 			// Test CbArray as CbFieldIterator
 			{
 				uint count = 0;
-				CbArray array = new CbArray();
+				CbArray array = new();
 				for (CbFieldIterator iter = CbFieldIterator.MakeSingle(array.AsField()); iter; ++iter)
 				{
 					CbField field = iter.Current;
@@ -520,7 +520,7 @@ namespace EpicGames.Serialization.Tests
 			// Test CbArray as CbFieldIterator
 			{
 				uint count = 0;
-				CbArray array = new CbArray();
+				CbArray array = new();
 				//				Array.MakeOwned();
 				for (CbFieldIterator iter = CbFieldIterator.MakeSingle(array.AsField()); iter; ++iter)
 				{
@@ -541,7 +541,7 @@ namespace EpicGames.Serialization.Tests
 			// Test CbField(Binary, Value)
 			{
 				byte[] payload = [3, 4, 5, 6]; // Size: 3, Data: 4/5/6
-				CbField fieldView = new CbField(payload, CbFieldType.Binary);
+				CbField fieldView = new(payload, CbFieldType.Binary);
 				TestField(CbFieldType.Binary, fieldView, (ReadOnlyMemory<byte>)payload.AsMemory(1, 3));
 
 				CbField field = fieldView;
@@ -553,7 +553,7 @@ namespace EpicGames.Serialization.Tests
 
 			// Test CbField(None) as Binary
 			{
-				CbField fieldView = new CbField();
+				CbField fieldView = new();
 				byte[] @default = [1, 2, 3];
 				TestFieldError(CbFieldType.Binary, fieldView, CbFieldError.TypeError, (ReadOnlyMemory<byte>)@default);
 
@@ -583,7 +583,7 @@ namespace EpicGames.Serialization.Tests
 
 			// Test CbField(None) as String
 			{
-				CbField field = new CbField();
+				CbField field = new();
 				TestFieldError(CbFieldType.String, field, CbFieldError.TypeError, new Utf8String("ABC"));
 			}
 		}
@@ -623,7 +623,7 @@ namespace EpicGames.Serialization.Tests
 			VarInt.WriteUnsigned(payload, magnitude - negative);
 			ulong defaultValue = 8;
 			ulong expectedValue = (negative != 0) ? (ulong)(-(long)(magnitude)) : magnitude;
-			CbField field = new CbField(payload, fieldType);
+			CbField field = new(payload, fieldType);
 
 			TestField(CbFieldType.IntegerNegative, field, (sbyte)(((expectedMask & EIntType.Int8) != 0) ? expectedValue : defaultValue),
 				(sbyte)(defaultValue), ((expectedMask & EIntType.Int8) != 0) ? CbFieldError.None : CbFieldError.RangeError, CbFieldAccessors.FromStruct<sbyte>(x => x.IsInteger(), (x, y) => x.AsInt8(y)));
@@ -684,7 +684,7 @@ namespace EpicGames.Serialization.Tests
 
 			// Test CbField(None) as Integer
 			{
-				CbField field = new CbField();
+				CbField field = new();
 				TestFieldError(CbFieldType.IntegerPositive, field, CbFieldError.TypeError, (ulong)(8));
 				TestFieldError(CbFieldType.IntegerNegative, field, CbFieldError.TypeError, (long)(8));
 			}
@@ -698,7 +698,7 @@ namespace EpicGames.Serialization.Tests
 				byte[] payload = [0xc0, 0x12, 0x34, 0x56]; // -2.28444433f
 				TestField(CbFieldType.Float32, payload, -2.28444433f);
 
-				CbField field = new CbField(payload, CbFieldType.Float32);
+				CbField field = new(payload, CbFieldType.Float32);
 				TestField(CbFieldType.Float64, field, (double)-2.28444433f);
 			}
 
@@ -707,7 +707,7 @@ namespace EpicGames.Serialization.Tests
 				byte[] payload = [0xc1, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef]; // -631475.76888888876
 				TestField(CbFieldType.Float64, payload, -631475.76888888876);
 
-				CbField field = new CbField(payload, CbFieldType.Float64);
+				CbField field = new(payload, CbFieldType.Float64);
 				TestFieldError(CbFieldType.Float32, field, CbFieldError.RangeError, 8.0f);
 			}
 
@@ -715,7 +715,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				byte[] payload = new byte[9];
 				VarInt.WriteUnsigned(payload, ((ulong)(1) << 24) - 1); // 16,777,215
-				CbField field = new CbField(payload, CbFieldType.IntegerPositive);
+				CbField field = new(payload, CbFieldType.IntegerPositive);
 				TestField(CbFieldType.Float32, field, 16_777_215.0f);
 				TestField(CbFieldType.Float64, field, 16_777_215.0);
 			}
@@ -724,7 +724,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				byte[] payload = new byte[9];
 				VarInt.WriteUnsigned(payload, (ulong)(1) << 24); // 16,777,216
-				CbField field = new CbField(payload, CbFieldType.IntegerPositive);
+				CbField field = new(payload, CbFieldType.IntegerPositive);
 				TestFieldError(CbFieldType.Float32, field, CbFieldError.RangeError, 8.0f);
 				TestField(CbFieldType.Float64, field, 16_777_216.0);
 			}
@@ -733,7 +733,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				byte[] payload = new byte[9];
 				VarInt.WriteUnsigned(payload, ((ulong)(1) << 53) - 1); // 9,007,199,254,740,991
-				CbField field = new CbField(payload, CbFieldType.IntegerPositive);
+				CbField field = new(payload, CbFieldType.IntegerPositive);
 				TestFieldError(CbFieldType.Float32, field, CbFieldError.RangeError, 8.0f);
 				TestField(CbFieldType.Float64, field, 9_007_199_254_740_991.0);
 			}
@@ -742,7 +742,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				byte[] payload = new byte[9];
 				VarInt.WriteUnsigned(payload, (ulong)(1) << 53); // 9,007,199,254,740,992
-				CbField field = new CbField(payload, CbFieldType.IntegerPositive);
+				CbField field = new(payload, CbFieldType.IntegerPositive);
 				TestFieldError(CbFieldType.Float32, field, CbFieldError.RangeError, 8.0f);
 				TestFieldError(CbFieldType.Float64, field, CbFieldError.RangeError, 8.0);
 			}
@@ -751,7 +751,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				byte[] payload = new byte[9];
 				VarInt.WriteUnsigned(payload, ~(ulong)0); // Max uint64
-				CbField field = new CbField(payload, CbFieldType.IntegerPositive);
+				CbField field = new(payload, CbFieldType.IntegerPositive);
 				TestFieldError(CbFieldType.Float32, field, CbFieldError.RangeError, 8.0f);
 				TestFieldError(CbFieldType.Float64, field, CbFieldError.RangeError, 8.0);
 			}
@@ -760,7 +760,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				byte[] payload = new byte[9];
 				VarInt.WriteUnsigned(payload, ((ulong)(1) << 24) - 2); // -16,777,215
-				CbField field = new CbField(payload, CbFieldType.IntegerNegative);
+				CbField field = new(payload, CbFieldType.IntegerNegative);
 				TestField(CbFieldType.Float32, field, -16_777_215.0f);
 				TestField(CbFieldType.Float64, field, -16_777_215.0);
 			}
@@ -769,7 +769,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				byte[] payload = new byte[9];
 				VarInt.WriteUnsigned(payload, ((ulong)(1) << 24) - 1); // -16,777,216
-				CbField field = new CbField(payload, CbFieldType.IntegerNegative);
+				CbField field = new(payload, CbFieldType.IntegerNegative);
 				TestFieldError(CbFieldType.Float32, field, CbFieldError.RangeError, 8.0f);
 				TestField(CbFieldType.Float64, field, -16_777_216.0);
 			}
@@ -778,7 +778,7 @@ namespace EpicGames.Serialization.Tests
 			{
 				byte[] payload = new byte[9];
 				VarInt.WriteUnsigned(payload, ((ulong)(1) << 53) - 2); // -9,007,199,254,740,991
-				CbField field = new CbField(payload, CbFieldType.IntegerNegative);
+				CbField field = new(payload, CbFieldType.IntegerNegative);
 				TestFieldError(CbFieldType.Float32, field, CbFieldError.RangeError, 8.0f);
 				TestField(CbFieldType.Float64, field, -9_007_199_254_740_991.0);
 			}
@@ -787,14 +787,14 @@ namespace EpicGames.Serialization.Tests
 			{
 				byte[] payload = new byte[9];
 				VarInt.WriteUnsigned(payload, ((ulong)(1) << 53) - 1); // -9,007,199,254,740,992
-				CbField field = new CbField(payload, CbFieldType.IntegerNegative);
+				CbField field = new(payload, CbFieldType.IntegerNegative);
 				TestFieldError(CbFieldType.Float32, field, CbFieldError.RangeError, 8.0f);
 				TestFieldError(CbFieldType.Float64, field, CbFieldError.RangeError, 8.0);
 			}
 
 			// Test CbField(None) as Float
 			{
-				CbField field = new CbField();
+				CbField field = new();
 				TestFieldError(CbFieldType.Float32, field, CbFieldError.TypeError, 8.0f);
 				TestFieldError(CbFieldType.Float64, field, CbFieldError.TypeError, 8.0);
 			}
@@ -811,7 +811,7 @@ namespace EpicGames.Serialization.Tests
 
 			// Test CbField(None) as Bool
 			{
-				CbField defaultField = new CbField();
+				CbField defaultField = new();
 				TestFieldError(CbFieldType.BoolFalse, defaultField, CbFieldError.TypeError, false);
 				TestFieldError(CbFieldType.BoolTrue, defaultField, CbFieldError.TypeError, true);
 			}
@@ -831,13 +831,13 @@ namespace EpicGames.Serialization.Tests
 
 			// Test CbField(ObjectAttachment, NonZero) AsAttachment
 			{
-				CbField field = new CbField(sequentialBytes, CbFieldType.ObjectAttachment);
+				CbField field = new(sequentialBytes, CbFieldType.ObjectAttachment);
 				TestField(CbFieldType.ObjectAttachment, field, (CbObjectAttachment)new IoHash(sequentialBytes), (CbObjectAttachment)new IoHash(), CbFieldError.None);
 			}
 
 			// Test CbField(None) as ObjectAttachment
 			{
-				CbField defaultField = new CbField();
+				CbField defaultField = new();
 				TestFieldError(CbFieldType.ObjectAttachment, defaultField, CbFieldError.TypeError, (CbObjectAttachment)new IoHash(sequentialBytes));
 			}
 		}
@@ -856,13 +856,13 @@ namespace EpicGames.Serialization.Tests
 
 			// Test CbField(BinaryAttachment, NonZero) AsAttachment
 			{
-				CbField field = new CbField(sequentialBytes, CbFieldType.BinaryAttachment);
+				CbField field = new(sequentialBytes, CbFieldType.BinaryAttachment);
 				TestField(CbFieldType.BinaryAttachment, field, (CbBinaryAttachment)new IoHash(sequentialBytes), (CbBinaryAttachment)new IoHash(), CbFieldError.None);
 			}
 
 			// Test CbField(None) as BinaryAttachment
 			{
-				CbField defaultField = new CbField();
+				CbField defaultField = new();
 				TestFieldError(CbFieldType.BinaryAttachment, defaultField, CbFieldError.TypeError, (CbBinaryAttachment)new IoHash(sequentialBytes));
 			}
 		}
@@ -881,19 +881,19 @@ namespace EpicGames.Serialization.Tests
 
 			// Test CbField(None) as Hash
 			{
-				CbField defaultField = new CbField();
+				CbField defaultField = new();
 				TestFieldError(CbFieldType.Hash, defaultField, CbFieldError.TypeError, new IoHash(sequentialBytes));
 			}
 
 			// Test CbField(ObjectAttachment) as Hash
 			{
-				CbField field = new CbField(sequentialBytes, CbFieldType.ObjectAttachment);
+				CbField field = new(sequentialBytes, CbFieldType.ObjectAttachment);
 				TestField(CbFieldType.Hash, field, new IoHash(sequentialBytes));
 			}
 
 			// Test CbField(BinaryAttachment) as Hash
 			{
-				CbField field = new CbField(sequentialBytes, CbFieldType.BinaryAttachment);
+				CbField field = new(sequentialBytes, CbFieldType.BinaryAttachment);
 				TestField(CbFieldType.Hash, field, new IoHash(sequentialBytes));
 			}
 		}
@@ -913,7 +913,7 @@ namespace EpicGames.Serialization.Tests
 
 			// Test CbField(None) as Uuid
 			{
-				CbField defaultField = new CbField();
+				CbField defaultField = new();
 				TestFieldError(CbFieldType.Uuid, defaultField, CbFieldError.TypeError, Guid.NewGuid());
 			}
 		}
@@ -930,15 +930,15 @@ namespace EpicGames.Serialization.Tests
 			// Test CbField(DateTime, Zero) as FDateTime
 			{
 				byte[] payload = [0, 0, 0, 0, 0, 0, 0, 0];
-				CbField field = new CbField(payload, CbFieldType.DateTime);
+				CbField field = new(payload, CbFieldType.DateTime);
 				Assert.AreEqual(field.AsDateTime(), new DateTime(0));
 			}
 
 			// Test CbField(None) as DateTime
 			{
-				CbField defaultField = new CbField();
+				CbField defaultField = new();
 				TestFieldError(CbFieldType.DateTime, defaultField, CbFieldError.TypeError);
-				DateTime defaultValue = new DateTime(0x1020_3040_5060_7080L, DateTimeKind.Utc);
+				DateTime defaultValue = new(0x1020_3040_5060_7080L, DateTimeKind.Utc);
 				Assert.AreEqual(defaultField.AsDateTime(defaultValue), defaultValue);
 			}
 		}
@@ -955,15 +955,15 @@ namespace EpicGames.Serialization.Tests
 			// Test CbField(TimeSpan, Zero) as FTimeSpan
 			{
 				byte[] payload = [0, 0, 0, 0, 0, 0, 0, 0];
-				CbField field = new CbField(payload, CbFieldType.TimeSpan);
+				CbField field = new(payload, CbFieldType.TimeSpan);
 				Assert.AreEqual(field.AsTimeSpan(), new TimeSpan(0));
 			}
 
 			// Test CbField(None) as TimeSpan
 			{
-				CbField defaultField = new CbField();
+				CbField defaultField = new();
 				TestFieldError(CbFieldType.TimeSpan, defaultField, CbFieldError.TypeError);
-				TimeSpan defaultValue = new TimeSpan(0x1020_3040_5060_7080L);
+				TimeSpan defaultValue = new(0x1020_3040_5060_7080L);
 				Assert.AreEqual(defaultField.AsTimeSpan(defaultValue), defaultValue);
 			}
 		}

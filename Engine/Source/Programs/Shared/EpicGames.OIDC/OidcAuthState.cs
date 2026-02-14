@@ -181,7 +181,7 @@ public sealed class OidcAuthState(
 		return authState?.TokenInfo?.AccessToken;
 	}
 
-	private readonly object _lockObject = new object();
+	private readonly object _lockObject = new();
 	private readonly IOidcTokenManager _oidcTokenManager = oidcTokenManager;
 	private readonly IStaticAccessTokenProvider _staticAccessTokenProvider = staticAccessTokenProvider;
 	private readonly IClock _clock = clock;
