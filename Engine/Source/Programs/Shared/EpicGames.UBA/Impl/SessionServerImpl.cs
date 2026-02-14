@@ -120,6 +120,9 @@ namespace EpicGames.UBA.Impl
 		static extern void SessionServer_DisableRemoteExecution(nint server);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern byte SessionServer_DisableRemoteExecutionOnAgent(nint server, string agentName);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void SessionServer_SetCustomCasKeyFromTrackedInputs(nint server, nint process, string filename, string workingdir);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
@@ -233,6 +236,8 @@ namespace EpicGames.UBA.Impl
 		public ulong RegisterRoots(byte[] rootsData, uint rootsDataSize) => SessionServer_RegisterRoots(_handle, rootsData, rootsDataSize);
 
 		public void DisableRemoteExecution() => SessionServer_DisableRemoteExecution(_handle);
+
+		public bool DisableRemoteExecutionOnAgent(string agentName) => SessionServer_DisableRemoteExecutionOnAgent(_handle, agentName) != 0;
 
 		public void AddInfo(string info) => SessionServer_AddInfo(_handle, info);
 

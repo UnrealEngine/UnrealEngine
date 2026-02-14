@@ -16,6 +16,7 @@ namespace UnrealBuildTool
 		bool IsEmpty { get; }
 		void GetProcessWeightThatCanRunRemotelyNow(out double totalWeight, out double crossArchitecture, out double crossPlatform);
 		bool AddClient(string ip, int port, string crypto = "");
+		bool DisableRemoteExecutionOnAgent(string agentName);
 	}
 
 	interface IUBAAgentCoordinator

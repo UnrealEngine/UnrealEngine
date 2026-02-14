@@ -799,13 +799,15 @@ namespace UnrealBuildTool
 
 		class AgentCoordinatorScheduler : IUbaAgentCoordinatorScheduler
 		{
-			internal AgentCoordinatorScheduler(IScheduler scheduler, IServer server)
+			internal AgentCoordinatorScheduler(IScheduler scheduler, ISessionServer session, IServer server)
 			{
 				_scheduler = scheduler;
+				_session = session;
 				_server = server;
 			}
 
 			internal IScheduler? _scheduler;
+			internal ISessionServer? _session;
 			internal IServer? _server;
 			private readonly object _lockObject = new();
 
@@ -814,6 +816,7 @@ namespace UnrealBuildTool
 				lock (_lockObject)
 				{
 					_scheduler = null;
+					_session = null;
 					_server = null;
 				}
 			}
@@ -850,6 +853,18 @@ namespace UnrealBuildTool
 					if (_server != null)
 					{
 						return _server.AddClient(ip, port, crypto);
+					}
+				}
+				return false;
+			}
+			
+			public bool DisableRemoteExecutionOnAgent(string agentName)
+			{
+				lock (_lockObject)
+				{
+					if (_session != null)
+					{
+						return _session.DisableRemoteExecutionOnAgent(agentName);
 					}
 				}
 				return false;
@@ -1154,7 +1169,7 @@ namespace UnrealBuildTool
 
 			try
 			{
-				AgentCoordinatorScheduler coordinatorScheduler = new(scheduler, server);
+				AgentCoordinatorScheduler coordinatorScheduler = new(scheduler, session, server);
 				foreach (IUBAAgentCoordinator coordinator in _agentCoordinators)
 				{
 					coordinator.Start(coordinatorScheduler, CanRunRemotely);
