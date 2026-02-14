@@ -434,9 +434,9 @@ void FAndroidStats::UpdateAndroidStats()
 			UE::Android::FCPUStatValues& CSVStatValues = UE::Android::FCPUStatValues::Get();
 
 			CSVStatValues.CPUTemp = FAndroidMisc::GetCPUTemperature();
+#if CSV_PROFILER 
 			CSVStatValues.Thermals5S = FAndroidPlatformThermal::GetThermalStress(FAndroidPlatformThermal::EForecastPeriod::FIVE_SEC);
 			CSVStatValues.ThermalStatus = GThermalStatus;
-#if CSV_PROFILER 
 			CSVStatValues.TrimMemoryBackgroundLevel = GTrimMemoryBackgroundLevel;
 			CSVStatValues.TrimMemoryForegroundLevel = GTrimMemoryForegroundLevel;
 			CSVStatValues.MemStats = FAndroidPlatformMemory::GetStats();
