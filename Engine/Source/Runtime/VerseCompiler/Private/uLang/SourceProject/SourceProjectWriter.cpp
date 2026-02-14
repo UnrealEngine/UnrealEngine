@@ -7,6 +7,7 @@
 #include "uLang/SourceProject/SourceProjectUtils.h"
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/JSON/JSON.h"
+#include "uLang/SourceProject/VerseScope.h"
 
 namespace uLang
 {
@@ -329,6 +330,15 @@ bool CSourceProjectWriter::WriteProject(const CSourceProject& Project, const CUT
         if (!WritePackage(*Package._Package, DestinationDir, WriteFlags, &PackageDesc))
         {
             return false;
+        }
+
+        // NOTE: (yiliang.siew) For any user-scoped package, we are forcing its role to be a source package -
+        // because there is no use case today for the project descriptor to treat the user package as cooked alongside
+        // its digest.
+        if (PackageDesc._Settings._VerseScope ==
+            uLang::Cases<uLang::EVerseScope::InternalUser, uLang::EVerseScope::PublicUser>)
+        {
+            PackageDesc._Settings._Role = uLang::EPackageRole::Source;
         }
 
         // Keep track in project descriptor
