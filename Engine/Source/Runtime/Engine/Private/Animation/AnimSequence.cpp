@@ -291,6 +291,19 @@ FString GetAnimSequenceSpecificCacheKeySuffix(const UAnimSequence& Seq, bool bPe
 }
 #endif
 
+FName MarkerOrMirroredName(FName MarkerToFind, const UMirrorDataTable* MirrorTable)
+{
+	if (MirrorTable)
+	{
+		const FName* MirroredName = MirrorTable->SyncToMirrorSyncMap.Find(MarkerToFind);
+		if (MirroredName)
+		{
+			return *MirroredName;
+		}
+	}
+	return MarkerToFind;
+}
+
 /////////////////////////////////////////////////////
 // FRawAnimSequenceTrackNativeDeprecated
 
@@ -3399,7 +3412,7 @@ void UAnimSequence::AdvanceMarkerPhaseAsLeader(bool bLooping, float MoveDelta, c
 
 				// Record that we just passed a marker.
 				const int32 PassedMarker = MarkersPassed.Add(FPassedMarker());
-				MarkersPassed[PassedMarker].PassedMarkerName = NextSyncMarker.MarkerName;
+				MarkersPassed[PassedMarker].PassedMarkerName = MarkerOrMirroredName(NextSyncMarker.MarkerName, MirrorTable);
 				MarkersPassed[PassedMarker].DeltaTimeWhenPassed = CurrentMoveDelta;
 				
 				// Compute our new next marker.
@@ -3486,7 +3499,7 @@ void UAnimSequence::AdvanceMarkerPhaseAsLeader(bool bLooping, float MoveDelta, c
 
 				// Record that we just passed a marker.
 				const int32 PassedMarker = MarkersPassed.Add(FPassedMarker());
-				MarkersPassed[PassedMarker].PassedMarkerName = PrevSyncMarker.MarkerName;
+				MarkersPassed[PassedMarker].PassedMarkerName = MarkerOrMirroredName(PrevSyncMarker.MarkerName, MirrorTable);
 				MarkersPassed[PassedMarker].DeltaTimeWhenPassed = CurrentMoveDelta;
 
 				// Compute our new previous marker.
@@ -3537,19 +3550,6 @@ void UAnimSequence::AdvanceMarkerPhaseAsLeader(bool bLooping, float MoveDelta, c
 	}
 
 	check(CurrentTime >= 0.f && CurrentTime <= GetPlayLength());
-}
-
-FName MarkerOrMirroredName(FName MarkerToFind, const UMirrorDataTable* MirrorTable)
-{
-	if (MirrorTable)
-	{
-		const FName* MirroredName = MirrorTable->SyncToMirrorSyncMap.Find(MarkerToFind);
-		if (MirroredName)
-		{
-			return *MirroredName;
-		}
-	}
-	return MarkerToFind;
 }
 
 void AdvanceMarkerForwards(int32& Marker, FName MarkerToFind, bool bLooping, const TArray<FAnimSyncMarker>& AuthoredSyncMarkers, const UMirrorDataTable* MirrorTable)

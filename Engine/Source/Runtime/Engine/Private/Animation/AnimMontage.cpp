@@ -2606,7 +2606,7 @@ void FAnimMontageInstance::Advance(float DeltaTime, struct FRootMotionMovementPa
 				{
 					if (bDidUseMarkerSyncThisTick)
 					{
-						Montage->MarkerData.CollectMarkersInRange(PreviousSubStepPosition, Position, MarkersPassedThisTick, SubStepDeltaMove);
+						Montage->MarkerData.CollectMarkersInRange(PreviousSubStepPosition, Position, MarkersPassedThisTick, SubStepDeltaMove, nullptr);
 					}
 
 					// Extract Root Motion for this time slice, and accumulate it.

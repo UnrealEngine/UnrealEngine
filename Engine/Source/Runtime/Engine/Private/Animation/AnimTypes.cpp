@@ -228,11 +228,6 @@ void FMarkerSyncData::GetMarkerIndicesForTime(float CurrentTime, bool bLooping, 
 	}
 }
 
-FMarkerSyncAnimPosition FMarkerSyncData::GetMarkerSyncPositionfromMarkerIndicies(int32 PrevMarker, int32 NextMarker, float CurrentTime, float SequenceLength) const
-{
-	return GetMarkerSyncPositionFromMarkerIndicies(PrevMarker, NextMarker, CurrentTime, SequenceLength, nullptr);
-}
-
 FMarkerSyncAnimPosition FMarkerSyncData::GetMarkerSyncPositionFromMarkerIndicies(int32 PrevMarker, int32 NextMarker, float CurrentTime, float SequenceLength, const UMirrorDataTable* MirrorTable) const
 {
 	FMarkerSyncAnimPosition SyncPosition;
@@ -322,13 +317,20 @@ void FMarkerSyncData::CollectUniqueNames()
 
 void FMarkerSyncData::CollectMarkersInRange(float PrevPosition, float NewPosition, 	TArray<FPassedMarker>& OutMarkersPassedThisTick, float TotalDeltaMove)
 {
-	for (const auto& Marker : AuthoredSyncMarkers)
+	CollectMarkersInRange(PrevPosition, NewPosition, OutMarkersPassedThisTick, TotalDeltaMove, nullptr);
+}
+
+extern FName MarkerOrMirroredName(FName MarkerToFind, const UMirrorDataTable* MirrorTable);
+
+void FMarkerSyncData::CollectMarkersInRange(float PrevPosition, float NewPosition, TArray<FPassedMarker>& OutMarkersPassedThisTick, float TotalDeltaMove, const UMirrorDataTable* MirrorDataTable)
+{
+	for (const FAnimSyncMarker& Marker : AuthoredSyncMarkers)
 	{
 		if (Marker.Time >= PrevPosition && Marker.Time < NewPosition)
 		{
 			float TimeToMarker = Marker.Time - PrevPosition;
 			int32 PassedMarker = OutMarkersPassedThisTick.Add(FPassedMarker());
-			OutMarkersPassedThisTick[PassedMarker].PassedMarkerName = Marker.MarkerName;
+			OutMarkersPassedThisTick[PassedMarker].PassedMarkerName = MarkerOrMirroredName(Marker.MarkerName, MirrorDataTable);
 			OutMarkersPassedThisTick[PassedMarker].DeltaTimeWhenPassed = TotalDeltaMove - TimeToMarker;
 		}
 	}

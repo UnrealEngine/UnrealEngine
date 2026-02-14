@@ -302,13 +302,18 @@ bool UBlendSpace::UpdateBlendSamples_Internal(
 
 const UMirrorDataTable* UBlendSpace::GetEffectiveMirrorDataTableForSample(const FAnimTickRecord& InInstance, const FBlendSample& InBlendSample) const
 {
-	const bool bInstanceIsMirrored = InInstance.MirrorDataTable != nullptr;
+	return GetEffectiveMirrorDataTableForSample(InBlendSample, InInstance.MirrorDataTable);
+}
+
+const UMirrorDataTable* UBlendSpace::GetEffectiveMirrorDataTableForSample(const FBlendSample& InBlendSample, const UMirrorDataTable* InUpStreamMirrorDataTable) const
+{
+	const bool bInstanceIsMirrored = InUpStreamMirrorDataTable != nullptr;
 	const bool bSampleIsMirrored = InBlendSample.bMirror;
 
 	// We have an upstream mirror request (via graph message), and our sample is unmirrored, use graph message's mirror data table as usual.
 	if (bInstanceIsMirrored && !bSampleIsMirrored)
 	{
-		return InInstance.MirrorDataTable;
+		return InUpStreamMirrorDataTable;
 	}
 
 	// No upstream mirroring request (via graph message) therefore we are good to use the blendspace's mirror data table since our sample is mirrored.
@@ -320,6 +325,7 @@ const UMirrorDataTable* UBlendSpace::GetEffectiveMirrorDataTableForSample(const 
 	// We have an upstream mirror request (via graph message) AND we have our sample mirrored. We don't mirror since we need to do the inverse of what the rest of the samples mirror state is (driven by graph message). 
 	return nullptr;
 }
+
 
 bool UBlendSpace::UpdateBlendSamples(const FVector& InBlendSpacePosition, float InDeltaTime, TArray<FBlendSampleData>& InOutSampleDataCache, int32& InOutCachedTriangulationIndex) const
 {
@@ -391,7 +397,7 @@ void UBlendSpace::ResetBlendSamples(TArray<FBlendSampleData>& InOutSampleDataCac
 			FMarkerSyncData SyncData;
 			
 			SyncData.AuthoredSyncMarkers = LeaderSample.Animation->AuthoredSyncMarkers;
-			SyncData.CollectMarkersInRange(0, LeaderSampleData.Time, Context.MarkerTickContext.MarkersPassedThisTick, LeaderSampleData.Time);
+			SyncData.CollectMarkersInRange(0, LeaderSampleData.Time, Context.MarkerTickContext.MarkersPassedThisTick, LeaderSampleData.Time, nullptr);
 		}
 		
 		// Reset follower samples.
@@ -681,7 +687,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 						// Keep track of the markers we passed.
 						FMarkerSyncData SyncData;
 						SyncData.AuthoredSyncMarkers = LeaderSample.Animation->AuthoredSyncMarkers;
-						SyncData.CollectMarkersInRange(LeaderSampleData.PreviousTime, LeaderSampleData.Time, Context.MarkerTickContext.MarkersPassedThisTick, NewDelta);
+						SyncData.CollectMarkersInRange(LeaderSampleData.PreviousTime, LeaderSampleData.Time, Context.MarkerTickContext.MarkersPassedThisTick, NewDelta, LeaderMirrorDataTable);
 					}
 				}
 				else

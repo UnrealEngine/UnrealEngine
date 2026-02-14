@@ -758,6 +758,9 @@ private:
 	/** Gets the appropriate mirror data table for tick record's blend sample. */
 	const UMirrorDataTable* GetEffectiveMirrorDataTableForSample(const FAnimTickRecord& InInstance, const FBlendSample& InBlendSample) const;
 	
+	/** Gets the appropriate mirror data table for a blend sample taking into account any upstream mirror requests */
+	const UMirrorDataTable* GetEffectiveMirrorDataTableForSample(const FBlendSample& InBlendSample, const UMirrorDataTable* InUpStreamMirrorDataTable = nullptr) const;
+	
 public:
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.1, "This property is deprecated. Please use/see bContainsRotationOffsetMeshSpaceSamples instead")
