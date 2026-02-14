@@ -50,7 +50,7 @@ private :
 	TArray<FTransform> TransformOverrides;
 
 	/** Skeletal mesh to use to populate/draw scene elements */
-	const FReferenceSkeleton& ReferenceSkeleton;
+	const FReferenceSkeleton ReferenceSkeleton;
 		
 	/** Previous element selection */
 	TArray<bool> PreviousSelection;
