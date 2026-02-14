@@ -3164,10 +3164,17 @@ double UTransformGizmo::ComputeAxisRotateDeltaAngle(const FVector2D& InStartPos,
 FQuat UTransformGizmo::ComputeAxisRotateDelta(const double& InDeltaAngle)
 {
 	const EAxisList::Type AxisList = GetInteractionAxisList();
+
+	double DeltaAngle = InDeltaAngle;
+	if (AxisDisplayInfo::GetAxisDisplayCoordinateSystem() == EAxisList::LeftUpForward && AxisList == EAxisList::Left)
+	{
+		DeltaAngle *= -1;
+	}
+
 	FRotator DeltaRot(
-		AxisList == EAxisList::Y ? InDeltaAngle : 0.0,
-		AxisList == EAxisList::Z ? InDeltaAngle : 0.0,
-		AxisList == EAxisList::X ? InDeltaAngle : 0.0);
+		AxisList == EAxisList::Y || AxisList == EAxisList::Left ? DeltaAngle : 0.0,
+		AxisList == EAxisList::Z || AxisList == EAxisList::Up ? DeltaAngle : 0.0,
+		AxisList == EAxisList::X || AxisList == EAxisList::Forward ? DeltaAngle : 0.0);
 
 	auto GetCoordinateSystem = [&]()
 	{
@@ -3212,9 +3219,9 @@ FQuat UTransformGizmo::ComputeGimbalRotateDelta(const FVector2D& InStartPos, con
 	
 	const EAxisList::Type AxisList = GetInteractionAxisList();
 	const FVector DeltaRot(
-	 	   AxisList == EAxisList::X ? Delta : 0.0,
-	 	   AxisList == EAxisList::Y ? Delta : 0.0,
-	 	   AxisList == EAxisList::Z ? Delta : 0.0);
+	 	   AxisList == EAxisList::X || AxisList == EAxisList::Forward ? Delta : 0.0,
+	 	   AxisList == EAxisList::Y || AxisList == EAxisList::Left ? Delta : 0.0,
+	 	   AxisList == EAxisList::Z || AxisList == EAxisList::Up ? Delta : 0.0);
 	
 	static constexpr bool bUseUEHandyness = true;
 	return AnimationCore::QuatFromEuler(DeltaRot, GetRotationContext().RotationOrder, bUseUEHandyness);
