@@ -1,0 +1,22 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AvaSceneStateSchema.h"
+
+#if WITH_EDITOR
+#include "SceneStateUtils.h"
+#include "Tasks/SceneStateTask.h"
+#include "Tasks/SceneStateTaskMetadata.h"
+#endif
+
+#if WITH_EDITOR
+bool UAvaSceneStateSchema::OnIsTaskStructAllowed(TSubScriptStructOf<FSceneStateTask> InTaskStruct) const
+{
+	// Allow Motion Design and Core tasks
+	constexpr bool bIncludeSuperStructs = true;
+	return UE::SceneState::Editor::StructHasAnyMetaData(InTaskStruct, 
+		{
+			UE::SceneState::Editor::MD_CoreTask,
+			UE::AvaSceneState::Editor::MD_MotionDesignTask,
+		}, bIncludeSuperStructs);
+}
+#endif

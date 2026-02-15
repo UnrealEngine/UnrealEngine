@@ -90,11 +90,6 @@ const UScriptStruct* FAvaSceneStateRCTask::OnGetTaskInstanceType() const
 	return FInstanceDataType::StaticStruct();
 }
 
-bool FAvaSceneStateRCTask::OnSupportsSchema(TNotNull<const USceneStateSchema*> InSchema) const
-{
-	return Super::OnSupportsSchema(InSchema) && InSchema->IsA<UAvaSceneStateSchema>();
-}
-
 void FAvaSceneStateRCTask::OnBuildTaskInstance(UObject* InOuter, FStructView InTaskInstance) const
 {
 	FInstanceDataType& Instance = InTaskInstance.Get<FInstanceDataType>();

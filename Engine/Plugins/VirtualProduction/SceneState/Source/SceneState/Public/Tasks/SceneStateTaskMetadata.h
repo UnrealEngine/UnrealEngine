@@ -10,6 +10,9 @@ namespace UE::SceneState::Editor
 	/** The task should not appear in the list of available tasks (e.g. because it's a base task struct) */
 	const FLazyName MD_Hidden(TEXT("Hidden"));
 
+	/** The task is deemed as 'Core'. All the tasks that come with the Scene State plugin will be marked with this metadata. */
+	const FLazyName MD_CoreTask(TEXT("CoreTask"));
+
 	/**
 	 * The task requires the context object to implement GetWorld().
 	 * This is just a convenience metadata to avoid having to call SupportsSchema.

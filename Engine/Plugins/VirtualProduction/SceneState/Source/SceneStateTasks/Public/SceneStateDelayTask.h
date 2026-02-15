@@ -19,7 +19,8 @@ struct FSceneStateDelayTaskInstance : public FSceneStateTaskInstance
 	float Delay = 0.5f;
 };
 
-USTRUCT(DisplayName="Delay", Category="Core", meta=(ToolTip="Waits for a set amount of seconds"))
+/** Waits for a set amount of seconds */
+USTRUCT(DisplayName="Delay", Category="Core", meta=(CoreTask))
 struct FSceneStateDelayTask : public FSceneStateTask
 {
 	GENERATED_BODY()

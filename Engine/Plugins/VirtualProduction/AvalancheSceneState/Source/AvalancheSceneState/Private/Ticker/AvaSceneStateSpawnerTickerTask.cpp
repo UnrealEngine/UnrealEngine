@@ -12,11 +12,6 @@ const UScriptStruct* FAvaSceneStateSpawnerTickerTask::OnGetTaskInstanceType() co
 {
 	return FInstanceDataType::StaticStruct();
 }
-
-bool FAvaSceneStateSpawnerTickerTask::OnSupportsSchema(TNotNull<const USceneStateSchema*> InSchema) const
-{
-	return Super::OnSupportsSchema(InSchema) && InSchema->IsA<UAvaSceneStateSchema>();
-}
 #endif
 
 bool FAvaSceneStateSpawnerTickerTask::ShouldSpawnActor(FStructView InTaskInstance, FText& OutErrorMessage) const

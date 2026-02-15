@@ -22,7 +22,7 @@ struct FSceneStateSetFloatTaskInstance : public FSceneStateTaskInstance
 };
 
 /** Sets a float value to the bound property reference */
-USTRUCT(DisplayName="Set Float", Category="Setter")
+USTRUCT(DisplayName="Set Float", Category="Setter", meta=(CoreTask))
 struct FSceneStateSetFloatTask : public FSceneStateTask
 {
 	GENERATED_BODY()

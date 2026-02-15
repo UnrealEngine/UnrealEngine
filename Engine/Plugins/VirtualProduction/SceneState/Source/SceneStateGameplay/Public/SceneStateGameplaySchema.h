@@ -16,6 +16,9 @@ class USceneStateGameplaySchema : public USceneStateSchema
 
 protected:
 	//~ Begin USceneStateSchema
+#if WITH_EDITOR
+	UE_API virtual bool OnIsTaskStructAllowed(TSubScriptStructOf<FSceneStateTask> InTaskStruct) const override;
+#endif
 	UE_API virtual TSubclassOf<UObject> OnGetContextObjectClass() const override;
 	//~ End USceneStateSchema
 };

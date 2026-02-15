@@ -46,7 +46,7 @@ struct FSceneStatePrintStringTaskInstance : public FSceneStateTaskInstance
 	FSceneStatePrintSettings PrintSettings;
 };
 
-USTRUCT(DisplayName="Print String", Category="Core")
+USTRUCT(DisplayName="Print String", Category="Core", meta=(CoreTask))
 struct FSceneStatePrintStringTask : public FSceneStateTask
 {
 	GENERATED_BODY()

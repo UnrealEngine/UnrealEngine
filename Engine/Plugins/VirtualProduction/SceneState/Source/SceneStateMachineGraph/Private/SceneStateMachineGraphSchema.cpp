@@ -22,6 +22,7 @@
 #include "SceneStateMachineGraph.h"
 #include "SceneStateMachineNodeConnectionType.h"
 #include "SceneStateSchema.h"
+#include "SceneStateUtils.h"
 #include "ScopedTransaction.h"
 #include "Tasks/SceneStateTask.h"
 #include "Tasks/SceneStateTaskMetadata.h"
@@ -554,7 +555,8 @@ void USceneStateMachineGraphSchema::GetGraphContextTaskActions(FGraphContextMenu
 	// C++ Tasks
 	for (UScriptStruct* Struct : TObjectRange<UScriptStruct>())
 	{
-		if (Struct->HasMetaData(Editor::MD_Hidden) || !Struct->IsChildOf<FSceneStateTask>())
+		constexpr bool bIncludeSuperStructs = true;
+		if (Editor::StructHasMetaData(Struct, Editor::MD_Hidden, !bIncludeSuperStructs) || !Struct->IsChildOf<FSceneStateTask>())
 		{
 			continue;
 		}
@@ -565,13 +567,13 @@ void USceneStateMachineGraphSchema::GetGraphContextTaskActions(FGraphContextMenu
 		}
 
 		// If context does not implement world, skip structs that require world context
-		if (!bContextObjectImplementsWorld && Struct->HasMetaData(Editor::MD_RequiresContextWorld))
+		if (!bContextObjectImplementsWorld && Editor::StructHasMetaData(Struct, Editor::MD_RequiresContextWorld, bIncludeSuperStructs))
 		{
 			continue;
 		}
 
 		// For structs that implement WithSupportSchema, create an instance of the struct and check for support
-		if (Struct->HasMetaData(Editor::MD_WithSupportsSchema))
+		if (Editor::StructHasMetaData(Struct, Editor::MD_WithSupportsSchema, bIncludeSuperStructs))
 		{
 			const int32 StructSize = Struct->GetStructureSize(); // same as Align(PropertiesSize, MinAlignment)
 			const int32 MinAlignment = Struct->GetMinAlignment();

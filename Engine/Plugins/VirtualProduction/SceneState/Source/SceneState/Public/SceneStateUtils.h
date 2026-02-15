@@ -99,6 +99,18 @@ namespace UE::SceneState
 		, const TCHAR* InObjectName
 		, const TCHAR* InContextName = nullptr
 		, TFunctionRef<void(UObject*)> InOnPreDiscardOldObject = [](UObject*){});
+	
+#if WITH_EDITOR
+namespace Editor
+{
+	/** Returns true if the struct or its super structs contains the given metadata. */
+	UE_API bool StructHasMetaData(const UStruct* InStruct, FName InMetaData, bool bInIncludeSuperStructs = true);
+
+	/** Returns true if the struct or its super structs contains any of the given metadata. */
+	UE_API bool StructHasAnyMetaData(const UStruct* InStruct, TConstArrayView<FName> InMetaData, bool bInIncludeSuperStructs = true);
+
+} // UE::SceneState::Editor
+#endif
 
 } // UE::SceneState
 

@@ -22,7 +22,7 @@ struct FSceneStateSetBoolTaskInstance : public FSceneStateTaskInstance
 };
 
 /** Sets a boolean value to the bound property reference */
-USTRUCT(DisplayName="Set Boolean", Category="Setter")
+USTRUCT(DisplayName="Set Boolean", Category="Setter", meta=(CoreTask))
 struct FSceneStateSetBoolTask : public FSceneStateTask
 {
 	GENERATED_BODY()

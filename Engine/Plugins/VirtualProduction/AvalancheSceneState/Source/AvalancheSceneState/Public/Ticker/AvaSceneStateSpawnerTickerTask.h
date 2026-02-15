@@ -21,7 +21,7 @@ struct FAvaSceneStateTickerTaskInstance : public FSceneStateSpawnActorTaskInstan
  * Spawns an actor and adds it to the Ticker.
  * Note: if the Ticker actor is invalid or does not contain a Ticker Component, the actor will not spawn.
  */
-USTRUCT(DisplayName="Spawn Actor to Ticker", Category="Motion Design", meta=(WithSupportsSchema))
+USTRUCT(DisplayName="Spawn Actor to Ticker", Category="Motion Design", meta=(MotionDesignTask))
 struct FAvaSceneStateSpawnerTickerTask : public FSceneStateSpawnActorTask
 {
 	GENERATED_BODY()
@@ -32,7 +32,6 @@ protected:
 	//~ Begin FSceneStateTask
 #if WITH_EDITOR
 	UE_API virtual const UScriptStruct* OnGetTaskInstanceType() const override;
-	UE_API virtual bool OnSupportsSchema(TNotNull<const USceneStateSchema*> InSchema) const override;
 #endif
 	//~ End FSceneStateTask
 

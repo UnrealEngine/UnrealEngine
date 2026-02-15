@@ -217,4 +217,35 @@ bool ReplaceObject(UObject*& InOutObject
 	return true;
 }
 
+#if WITH_EDITOR
+namespace Editor
+{
+
+bool StructHasMetaData(const UStruct* InStruct, FName InMetaData, bool bInIncludeSuperStructs)
+{
+	return InStruct && StructHasAnyMetaData(InStruct, MakeArrayView(&InMetaData, 1), bInIncludeSuperStructs);
+}
+
+bool StructHasAnyMetaData(const UStruct* InStruct, TConstArrayView<FName> InMetaData, bool bInIncludeSuperStructs)
+{
+	for (const UStruct* Struct = InStruct; Struct; Struct = Struct->GetSuperStruct())
+	{
+		for (const FName& MetaData : InMetaData)
+		{
+			if (Struct->HasMetaData(MetaData))
+			{
+				return true;
+			}
+		}
+		if (!bInIncludeSuperStructs)
+		{
+			return false;
+		}
+	}
+	return false;
+}
+
+} // UE::SceneState::Editor
+#endif
+
 } // UE::SceneState

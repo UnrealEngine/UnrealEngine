@@ -16,11 +16,6 @@ const UScriptStruct* FAvaSceneStatePlaySequenceTask::OnGetTaskInstanceType() con
 {
 	return FInstanceDataType::StaticStruct();
 }
-
-bool FAvaSceneStatePlaySequenceTask::OnSupportsSchema(TNotNull<const USceneStateSchema*> InSchema) const
-{
-	return Super::OnSupportsSchema(InSchema) && InSchema->IsA<UAvaSceneStateSchema>();
-}
 #endif
 
 void FAvaSceneStatePlaySequenceTask::OnStart(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const
