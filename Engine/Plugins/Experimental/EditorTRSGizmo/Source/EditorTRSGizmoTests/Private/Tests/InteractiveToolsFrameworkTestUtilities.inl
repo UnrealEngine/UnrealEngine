@@ -10,8 +10,10 @@
 #include "EditorViewportClient.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/StaticMeshActor.h"
+#include "EngineUtils.h"
 #include "FileHelpers.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Logging/MessageLog.h"
 #include "MessageLogModule.h"
 #include "UnrealClient.h"
 
@@ -29,6 +31,12 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 		TEXT("Controls how the map is restored after tests are run.\n")
 		TEXT("	0 - Do not restore the map")
 		TEXT("	1 - Restore to the default startup map")
+	);
+
+	inline TAutoConsoleVariable<bool> CVarRecordScreen(
+		TEXT("Editor.ITF.Tests.RecordScreen"),
+		true,
+		TEXT("Whether to perform a screen recording or not (when available).")
 	);
 
 	template <typename ActorType>
@@ -75,9 +83,48 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 		return nullptr;
 	}
 
+	template <typename ActorType>
+	ActorType* FTestWorld::FindActorByName(const FName InName) const
+	{
+		if (World.IsValid())
+		{
+			for (TActorIterator<ActorType> ActorIterator(World.Get()); ActorIterator; ++ActorIterator)
+			{
+				if ((*ActorIterator)->GetName() == InName.ToString())
+				{
+					return *ActorIterator;
+				}
+			}
+		}
+
+		return nullptr;
+	}
+
+	template <typename ActorType>
+	ActorType* FTestWorld::FindActorByLabel(const FStringView InLabel) const
+	{
+		if (World.IsValid())
+		{
+			for (TActorIterator<ActorType> ActorIterator(World.Get()); ActorIterator; ++ActorIterator)
+			{
+				if ((*ActorIterator)->GetActorLabel() == InLabel)
+				{
+					return *ActorIterator;
+				}
+			}
+		}
+
+		return nullptr;
+	}
+
 	template <typename Derived, typename AsserterType>
 	void TInteractionTest<Derived, AsserterType>::AfterAll(const FString&)
 	{
+		if (CVarRecordScreen.GetValueOnAnyThread())
+		{
+			GetTestRecorder()->End().WaitFor(FTimespan::FromSeconds(10.0f));
+		}
+
 		if (ensure(SharedEnvironment.IsValid()))
 		{
 			for (const TSharedRef<SWindow>& Window : SharedEnvironment->SecondaryWindows)
@@ -249,7 +296,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 					[this, StartTime, LastTime](const FVector2D InViewportSize)
 					{
 						const uint64 ThisTime = FPlatformTime::Cycles64();
-						this->AddInfo(FString::Printf(TEXT("Get Level Viewport size took %f seconds"), FPlatformTime::ToSeconds(ThisTime - LastTime->load())));
+					 this->AddInfo(FString::Printf(TEXT("Get Level Viewport size took %f seconds"), FPlatformTime::ToSeconds(ThisTime - LastTime->load())));
 						LastTime->store(ThisTime);
 
 						SharedEnvironment->EditorProvider->ViewportSize = InViewportSize;
@@ -304,11 +351,46 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 						DriverWaitTimeout);
 			}
 		}
+
+		if (CVarRecordScreen.GetValueOnAnyThread())
+		{
+			this->TestCommandBuilder
+			.template ThenAsync<bool>(
+			TEXT("Begin Screen Recording"),
+			[this]()
+			{
+				return TAsyncResult<bool>(
+					GetTestRecorder()->BeginOrResume()
+					.Next([](const bool bBeganOrResumed)
+					{
+						if (!bBeganOrResumed)
+						{
+							// This is expected if OBS isn't available
+							return false;
+						}
+
+						GetTestRecorder()->CreateNamedChapter(TInteractionTest<Derived, AsserterType>::TestRunner->GetTestContext());
+						return true;
+					}),
+					nullptr,
+					nullptr);
+			},
+			[](const bool)
+			{
+				// ResultCallback required for async, but we don't care about the result here
+			},
+			DriverWaitTimeout);
+		}
 	}
 
 	template <typename Derived, typename AsserterType>
 	void TInteractionTest<Derived, AsserterType>::TearDown()
 	{
+		if (CVarRecordScreen.GetValueOnAnyThread())
+		{
+			GetTestRecorder()->Pause();	
+		}
+
 		if (TestWorld.IsValid())
 		{
 			TestWorld->RestoreState();
@@ -458,6 +540,22 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 				return LocalSequence->Perform();
 			},
 			Timeout);
+	}
+
+	template <typename Derived, typename AsserterType>
+	TSharedRef<FTestRecorder> TInteractionTest<Derived, AsserterType>::GetTestRecorder()
+	{
+		static TSharedPtr<FTestRecorder> TestRecorder;
+		static FString CachedTestName;
+
+		const FString CurrentTestName = TInteractionTest<Derived, AsserterType>::TestRunner->GetTestName();
+		if (!TestRecorder.IsValid() || CachedTestName != CurrentTestName)
+		{
+			CachedTestName = CurrentTestName;
+			TestRecorder = MakeShared<FTestRecorder>(CachedTestName);
+		}
+
+		return TestRecorder.ToSharedRef();
 	}
 #pragma endregion Interaction
 }

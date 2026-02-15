@@ -49,20 +49,20 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 	{
 		const UTransformGizmoEditorSettings* GizmoSettings = GetDefault<UTransformGizmoEditorSettings>();
 			
-		if (GizmoSettings->GizmosParameters.bSequentialIndirectAxesButtons)
-		{
-			switch (InAxis)
-			{
-			case EAxis::X:
-				return { EMouseButtons::Left };
-			case EAxis::Y:
-				return { EMouseButtons::Middle };
-			case EAxis::Z:
-				return { EMouseButtons::Right };
-			default:
-				return {};
-			}
-		}
+		// if (GizmoSettings->GizmosParameters.bSequentialIndirectAxesButtons)
+		// {
+		// 	switch (InAxis)
+		// 	{
+		// 	case EAxis::X:
+		// 		return { EMouseButtons::Left };
+		// 	case EAxis::Y:
+		// 		return { EMouseButtons::Middle };
+		// 	case EAxis::Z:
+		// 		return { EMouseButtons::Right };
+		// 	default:
+		// 		return {};
+		// 	}
+		// }
 			
 		switch (InAxis)
 		{

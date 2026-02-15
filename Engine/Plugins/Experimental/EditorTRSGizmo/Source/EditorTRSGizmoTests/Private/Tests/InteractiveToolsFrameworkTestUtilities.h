@@ -14,9 +14,19 @@
 #include "IDriverElement.h"
 #include "IDriverSequence.h"
 #include "LevelEditor.h"
+#include "OBSClient.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Widgets/SWindow.h"
 #include "UnrealWidgetFwd.h"
+
+#define UE_API EDITORTRSGIZMOTESTS_API
+
+namespace OBS
+{
+	class FOBSClient;
+}
+
+class IWebSocket;
 
 namespace UE::Editor::InteractiveToolsFramework::Tests
 {
@@ -53,6 +63,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 	{
 	public:
 		void Initialize(const TSharedRef<FEditorProvider>& InEditorProvider);
+		void InitializeWithMap(const FString& InMapName, const TSharedRef<FEditorProvider>& InEditorProvider);
 
 		/** Empties the world of all actors without deleting the world itself. */
 		void EmptyWorld();
@@ -74,6 +85,12 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 
 		template <typename ActorType = AActor>
 		ActorType* GetActor(const FName InName = NAME_Default) const;
+
+		template <typename ActorType = AActor>
+		ActorType* FindActorByName(const FName InName) const;
+
+		template <typename ActorType = AActor>
+		ActorType* FindActorByLabel(const FStringView InLabel) const;
 
 		UWorld* GetWorld() const;
 
@@ -133,6 +150,131 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 		static FLocator FromOffset(const FIntPoint& InOffset, int32 Steps = 0);
 		
 		void AppendToActions(IAsyncActionSequence& InActions) const;
+	};
+
+	class FTestRecorder : public TSharedFromThis<FTestRecorder>
+	{
+	public:
+		enum class ERecorderState : uint8
+		{
+			None = 0,						// Initial state
+			Unavailable = 1,				// Tried connecting, couldn't
+			Connecting = 2,					// Trying to connect
+			Connected = 3,					// Connected and ready
+			Disconnected = 4,				// Was connected, now isn't
+			StartingRecording = 5,			// Starting or resuming recording
+			Recording = 6,					// Currently recording
+			Paused = 7,						// Recording paused
+			StoppingRecording = 8,			// Stopping recording
+		};
+
+	public:
+		/** AddOverlay = true will include a text overlay matching the current chapter name. */
+		explicit FTestRecorder(const FString& InFileName = {}, const bool bAddOverlay = true);
+
+		TFuture<bool> Begin();
+		TFuture<bool> BeginOrResume();
+		TFuture<bool> Pause();
+
+		/** Creates a chapter with the given name at the current recording time. */
+		void CreateNamedChapter(const FString& InChapterName) const;
+
+		TFuture<bool> End();
+
+		/** Returns true if the State indicates we're either recording or starting to record. */
+		bool IsRecording() const;
+
+		ERecorderState GetState() const;
+
+	private:
+		struct FSettings;
+
+		TFuture<TValueOrError<FSettings, void>> GetSettings(const FSettings& InSettings) const;
+		TFuture<bool> SetSettings(const FSettings& InSettings) const;
+
+		struct FScene;
+
+		TFuture<TValueOrError<FScene, void>> SetupScene();
+
+		void SetState(const ERecorderState InNewState);
+
+	private:
+		TSharedPtr<OBS::FOBSClient> OBSClient = nullptr;
+
+		std::atomic<ERecorderState> RecorderState = ERecorderState::None;
+
+		FString FileName;
+		bool bHasOverlay = true;
+
+		/** Contains the Parameters and other settings that need to be captured, overridden then restored to user values. */
+		struct FSettings
+		{
+			FSettings();
+
+			OBS::FParameter OutputFilenameFormatting = OBS::FParameter{TEXT("Output"), TEXT("FilenameFormatting")};
+			OBS::FParameter AdvancedOutputFilePath = OBS::FParameter{TEXT("AdvOut"), TEXT("RecFilePath")};
+			OBS::FParameter AdvancedRecordingFormat2 = OBS::FParameter{TEXT("AdvOut"), TEXT("RecFormat2")};
+			OBS::FParameter BaseCaptureSizeX = OBS::FParameter{TEXT("Video"), TEXT("BaseCX"), };
+			OBS::FParameter BaseCaptureSizeY = OBS::FParameter{TEXT("Video"), TEXT("BaseCY")};
+			OBS::FParameter OutputCaptureSizeX = OBS::FParameter{TEXT("Video"), TEXT("OutputCX")};
+			OBS::FParameter OutputCaptureSizeY = OBS::FParameter{TEXT("Video"), TEXT("OutputCY")};
+
+			OBS::FScene CurrentScene;
+			bool bIsDesktopAudioEnabled = false;
+			bool bIsMicAudioEnabled = false;
+
+			TArray<OBS::FParameter> GetParameters() const;
+
+			void SetParameters(const TArray<OBS::FParameter>& InSourceParameters);
+
+			static int32 GetDefaultOutputSizeX();
+			static int32 GetDefaultOutputSizeY();
+
+		private:
+			TArray<OBS::FParameter*> GetMutableParameters()
+			{
+				return {
+					&OutputFilenameFormatting,
+					&AdvancedOutputFilePath,
+					&AdvancedRecordingFormat2,
+					&BaseCaptureSizeX,
+					&BaseCaptureSizeY,
+					&OutputCaptureSizeX,
+					&OutputCaptureSizeY
+				};
+			}
+		};
+
+		/** The expected scene structure in OBS, to be created and/or modified. */
+		struct FScene : OBS::FScene
+		{
+			FScene();
+			FScene(const FScene&) = default;
+
+			OBS::FSceneItem CaptureItem;
+			OBS::FSceneItem TextItem;
+
+			TArray<OBS::FSceneItem> GetSceneItems() const;
+
+			/** Overwrites the SceneItems with the provided SceneItems, matched by various criteria. */
+			void SetSceneItems(const TArray<OBS::FSceneItem>& InSourceItems);
+
+			TArray<OBS::FSceneItem*> GetMutableSceneItems()
+			{
+				return {
+					&CaptureItem,
+					&TextItem
+				};
+			}
+		};
+
+		TSharedPtr<FScene> RecorderScene = nullptr;
+
+		/** User settings to capture and restore. */
+		FSettings UserSettings;
+
+		/** Settings to apply while recording. */
+		FSettings RecorderSettings;
 	};
 
 	/** Wraps an editor for testing, with viewport access etc. */
@@ -224,6 +366,8 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 #pragma region Interaction
 		void DoClickDrag(FTestCommandBuilder& InCommandBuilder, const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const FLocator& InStart, const FLocator& InEnd);
 #pragma endregion Interaction
+		
+		static TSharedRef<UE::Editor::InteractiveToolsFramework::Tests::FTestRecorder> GetTestRecorder();
 	};
 
 	template <typename Derived, typename AsserterType>
@@ -246,5 +390,7 @@ ENUM_RANGE_BY_FIRST_AND_LAST(
 	ECoordSystem,
 	ECoordSystem::COORD_World,
 	ECoordSystem::COORD_Explicit);
+
+#undef UE_API
 
 #endif

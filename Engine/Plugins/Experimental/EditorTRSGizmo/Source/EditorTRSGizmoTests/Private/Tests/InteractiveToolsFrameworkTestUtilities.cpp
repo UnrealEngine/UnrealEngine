@@ -11,7 +11,6 @@
 #include "Elements/Framework/TypedElementHandle.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Engine/StaticMeshActor.h"
-#include "HAL/FileManager.h"
 #include "SceneInterface.h"
 #include "SceneView.h"
 #include "SLevelViewport.h"
@@ -22,9 +21,19 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 {
 	void FTestWorld::Initialize(const TSharedRef<FEditorProvider>& InEditorProvider)
 	{
+		InitializeWithMap(FString(), InEditorProvider);
+	}
+
+	void FTestWorld::InitializeWithMap(const FString& InMapName, const TSharedRef<FEditorProvider>& InEditorProvider)
+	{
 		EditorProvider = InEditorProvider;
 
-		World = FAutomationEditorCommonUtils::CreateNewMap();
+		World = InMapName.IsEmpty() 
+			? FAutomationEditorCommonUtils::CreateNewMap() 
+			: UEditorLoadingAndSavingUtils::LoadMap(InMapName);
+
+		ensureAlways(World.IsValid());
+
 		ActorSelectionSet = InEditorProvider->GetActorSelectionSet();
 
 		ensureAlways(EditorProvider->GetEditorViewportClient() && EditorProvider->GetEditorViewportClient()->GetWorld() == World.Get());

@@ -114,6 +114,8 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 		constexpr double ExpandHalfConeAngleRadStep = FMath::DegreesToRadians(4.0f);
 		constexpr uint32 ConeExpandSampleThreshold = NumAttempts / 16; // The number of ray samples before the cone is adjusted
 		
+		constexpr bool bDebugHitPoints = false;
+		
 		double HalfConeAngleRad = MaxHalfConeAngleRad;
 
 		FInputDeviceRay Ray;
@@ -131,6 +133,7 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 					OutHitPosition = Ray.WorldRay.PointAt(Hit.HitDepth);
 
 					// Debug
+					if (bDebugHitPoints)
 					{
 						const UWorld* World = this->TestWorld->GetWorld();
 						DrawDebugPoint(World, Ray.WorldRay.Origin + Ray.WorldRay.Direction * 100.0f, 5.0f, FColor::Red, false, 1.0f);
@@ -151,6 +154,7 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 			Ray.WorldRay.Direction = RandomDirectionStream.VRandCone(DirectionToGizmo, HalfConeAngleRad);
 
 			// Debug
+			if (bDebugHitPoints)
 			{
 				const UWorld* World = this->TestWorld->GetWorld();
 				DrawDebugPoint(World, Ray.WorldRay.Origin + Ray.WorldRay.Direction * 100.0f, 5.0f, FLinearColor::Gray.ToFColor(true), false, 4.0f);
