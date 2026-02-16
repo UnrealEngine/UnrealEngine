@@ -305,8 +305,11 @@ void FObjectPropertyTrace::Init()
 
 void FObjectPropertyTrace::Destroy()
 {
-	check(ObjectPropertyTrace::TickerHandle.IsValid());
-	FTSTicker::RemoveTicker(ObjectPropertyTrace::TickerHandle);
+	if (ObjectPropertyTrace::TickerHandle.IsValid())
+	{
+		FTSTicker::RemoveTicker(ObjectPropertyTrace::TickerHandle);
+		ObjectPropertyTrace::TickerHandle.Reset();
+	}
 }
 
 bool FObjectPropertyTrace::IsEnabled()

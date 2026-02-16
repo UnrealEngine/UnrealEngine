@@ -4972,6 +4972,10 @@ void FEngineLoop::Exit()
 	STAT_ADD_CUSTOMMESSAGE_NAME( STAT_NamedMarker, TEXT( "EngineLoop.Exit" ) );
 	SCOPED_NAMED_EVENT_TEXT("FEngineLoop::Exit", FrameColor);
 	TRACE_BOOKMARK(TEXT("EngineLoop.Exit"));
+	
+	// Reset all ticker elements. Registered lambda ticker functions can hold on to resources in their captures,
+	// so we want to make sure those are released before shutting down.
+	FTSTicker::GetCoreTicker().Reset();
 
 	ClearPendingCleanupObjects();
 
