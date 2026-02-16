@@ -1194,7 +1194,7 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 		.bShouldBeSkipped = false, // don't skip by default
 		.Profile = InProfile,
 		.UATCommand = InBuildCookRun,
-		.UATCommandLine = AdditionalUATCommandLine,
+		.UATCommandLine = UATCommand,
 		.Commands = OutCommands,
 		.CommandStart = CommandStart,
 	};
