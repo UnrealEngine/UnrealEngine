@@ -100,7 +100,7 @@ public:
 	virtual bool ReleaseOnTeardown() const { return false; }
 
 	/** Marks the resources as being kept and changed through generation */
-	virtual void MarkAsUsed() { ensure(CanBeUsed()); bIsMarkedUnused = false; }
+	UE_API virtual void MarkAsUsed();
 	/** Marks the resource as being reused as-is during the generation */
 	virtual void MarkAsReused() { bIsMarkedUnused = false; }
 	bool IsMarkedUnused() const { return bIsMarkedUnused; }
@@ -382,6 +382,12 @@ public:
 	FPCGCrc GetDataCrc() const { return DataCrc; }
 	void SetDataCrc(const FPCGCrc& InDataCrc) { DataCrc = InDataCrc; }
 
+	void SetCrcReuseCount(int32 InCount) { CrcReuseCount = InCount; }
+	int32 GetCrcReuseCount() const { return CrcReuseCount; }
+
+	UE_API void SetDataCrcReuseCount(int32 InCount) { DataCrcReuseCount = InCount; }
+	UE_API int32 GetDataCrcReuseCount() const { return DataCrcReuseCount; }
+
 	UE_DEPRECATED(5.6, "Use GetSettingsCrc instead")
 	uint64 GetSettingsUID() const { return -1; }
 	
@@ -406,6 +412,12 @@ protected:
 	
 	UPROPERTY()
 	FPCGCrc DataCrc;
+
+	UPROPERTY()
+	int32 CrcReuseCount = INDEX_NONE;
+
+	UPROPERTY()
+	int32 DataCrcReuseCount = INDEX_NONE;
 };
 
 UCLASS(MinimalAPI, BlueprintType)

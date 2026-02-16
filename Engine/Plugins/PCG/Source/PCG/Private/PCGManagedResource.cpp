@@ -118,6 +118,13 @@ bool UPCGManagedResource::CanBeUsed() const
 #endif
 }
 
+void UPCGManagedResource::MarkAsUsed()
+{
+	ensure(CanBeUsed()); 
+	bIsMarkedUnused = false;
+	Crc = FPCGCrc();
+}
+
 bool UPCGManagedResource::DebugForcePurgeAllResourcesOnGenerate()
 {
 	return CVarForceReleaseResourcesOnGenerate.GetValueOnAnyThread();
@@ -991,6 +998,10 @@ void UPCGManagedISMComponent::MarkAsUsed()
 		return;
 	}
 
+	DataCrc = FPCGCrc();
+	DataCrcReuseCount = INDEX_NONE;
+	CrcReuseCount = INDEX_NONE;
+
 	if (UInstancedStaticMeshComponent* ISMC = GetComponent())
 	{
 		const bool bHasPreviousRootLocation = bHasRootLocation;
@@ -1023,6 +1034,9 @@ void UPCGManagedISMComponent::MarkAsUsed()
 void UPCGManagedISMComponent::MarkAsReused()
 {
 	Super::MarkAsReused();
+
+	CrcReuseCount = INDEX_NONE;
+	DataCrcReuseCount = INDEX_NONE;
 
 	if (UInstancedStaticMeshComponent* ISMC = GetComponent())
 	{
