@@ -10,6 +10,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -62,6 +63,46 @@ namespace UnrealVS
 			// Get the actual Project object from the IVsHierarchy object that was supplied
 			HierarchyObject.GetProperty(VSConstants.VSITEMID_ROOT, (int)__VSHPROPID.VSHPROPID_ExtObject, out object ProjectObject);
 			return (Project)ProjectObject;
+		}
+
+		/// <summary>
+		/// Get the project selected in the solution explorer by accessing the current selection and converting to a Project if possible.
+		/// </summary>
+		/// <returns></returns>
+		public static Project GetCurrentlySelectedProject()
+		{
+			ThreadHelper.ThrowIfNotOnUIThread();
+
+			IntPtr HierarchyPtr = IntPtr.Zero;
+			IntPtr SelectionContainerPtr = IntPtr.Zero;
+
+			try
+			{
+				UnrealVSPackage.Instance.SelectionManager.GetCurrentSelection(out HierarchyPtr, out uint ProjectItemId, out IVsMultiItemSelect MultiItemSelect, out SelectionContainerPtr);
+
+				if (HierarchyPtr == IntPtr.Zero)
+				{
+					return null;
+				}
+
+				if (!(Marshal.GetTypedObjectForIUnknown(HierarchyPtr, typeof(IVsHierarchy)) is IVsHierarchy SelectedHierarchy))
+				{
+					return null;
+				}
+
+				return HierarchyObjectToProject(SelectedHierarchy);
+			}
+			finally
+			{
+				if (HierarchyPtr != IntPtr.Zero)
+				{
+					Marshal.Release(HierarchyPtr);
+				}
+				if (SelectionContainerPtr != IntPtr.Zero)
+				{
+					Marshal.Release(SelectionContainerPtr);
+				}
+			}
 		}
 
 		/// <summary>

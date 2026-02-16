@@ -1,3 +1,8 @@
+1.84.9.3
+* Addressing situations where "Compile and Profile Single File" didn't work correctly with Compile Score.
+* Disabling "Compile and Profile Single File" when Compile Score is not installed.
+* Adding "UnrealVS.UBT->Build and Profile" project context menu option that uses Compile Score.
+
 1.84.9.2
 * Fix issue where UbaVisualizer will not work on projects outside of Engine hierarchy.
 

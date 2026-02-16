@@ -284,6 +284,8 @@ namespace UnrealVS
 			// Create the project menu quick builder
 			QuickBuilder = new QuickBuild();
 
+			BuildAndProfile = new BuildAndProfile();
+
 			// Create 'Perforce menu' instance
 			P4CommandsGroup = new P4Commands();
 
@@ -445,6 +447,8 @@ namespace UnrealVS
 			StartupProjectSelector = null;
 			BatchBuilder = null;
 			QuickBuilder = null;
+			BuildAndProfile?.Dispose();
+			BuildAndProfile = null;
 
 			CompileSingleFile?.Dispose();
 			CompileSingleFile = null;
@@ -1108,6 +1112,9 @@ namespace UnrealVS
 
 		/// CompileSingleFile feature
 		private CompileSingleFile CompileSingleFile;
+
+		/// Our Build and Profile component
+		private BuildAndProfile BuildAndProfile;
 
 		/// Project file generator button
 		private GenerateProjectFiles GenerateProjectFiles;
