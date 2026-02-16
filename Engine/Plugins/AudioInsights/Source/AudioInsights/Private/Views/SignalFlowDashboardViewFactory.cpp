@@ -4,6 +4,7 @@
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsTimingViewExtender.h"
+#include "Cache/AudioInsightsCacheManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IAudioInsightsModule.h"
 #include "Internationalization/Text.h"
@@ -79,6 +80,12 @@ namespace UE::Audio::Insights
 			}
 
 			return FText::GetEmpty();
+		}
+
+		const FSlateRoundedBoxBrush& GetRoundedBoxBrush()
+		{
+			static const FSlateRoundedBoxBrush RoundedBoxBrush(FLinearColor::White, 8.0f);
+			return RoundedBoxBrush;
 		}
 	}
 
@@ -199,7 +206,7 @@ namespace UE::Audio::Insights
 
 	FReply FSignalFlowDashboardViewFactory::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 	{
-		if (GraphWidgetContents.IsValid() && InKeyEvent.IsControlDown())
+		if (GraphWidgetContents.IsValid())
 		{
 			if (CommandList && CommandList->ProcessCommandBindings(InKeyEvent))
 			{
@@ -211,10 +218,6 @@ namespace UE::Audio::Insights
 				return FReply::Handled();
 			}
 #endif // WITH_EDITOR
-			else if (InKeyEvent.GetKey() == EKeys::F)
-			{
-				return ScrollGraphViewToSelectedNode(true /*bResetZoom*/);
-			}
 		}
 
 		return FReply::Unhandled();
@@ -222,6 +225,11 @@ namespace UE::Audio::Insights
 
 	void FSignalFlowDashboardViewFactory::Reset()
 	{
+		if (GraphWidgetContents.IsValid())
+		{
+			GraphWidgetContents->ResetGraph();
+		}
+
 		SetNewSelection(nullptr);
 	}
 
@@ -287,10 +295,24 @@ namespace UE::Audio::Insights
 			FIsActionChecked::CreateLambda([this]() { return bShowNodeDetails; }));
 
 		CommandList->MapAction(
+			Commands.GetPauseOnSelectCommand(),
+			FExecuteAction::CreateLambda([this]() { TogglePauseGraphEnabled(); }),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateLambda([this]() { return bPauseGraphOnSelect; }));
+
+		CommandList->MapAction(
 			Commands.GetToggleAnimateWiresCommand(),
 			FExecuteAction::CreateLambda([this]() { ToggleAnimateWires(); }),
 			FCanExecuteAction(),
 			FIsActionChecked::CreateLambda([this]() { return bAnimateWires; }));
+
+		CommandList->MapAction(
+			Commands.GetCenterViewCommand(),
+			FExecuteAction::CreateLambda([this]() { ScrollGraphViewToSelectedNode(true /*bResetZoom*/); }));
+
+		CommandList->MapAction(
+			Commands.GetResetTimestampPauseCommand(),
+			FExecuteAction::CreateLambda([this]() { ResetPauseTimestamp(); }));
 	}
 
 	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateToolbar()
@@ -384,6 +406,11 @@ namespace UE::Audio::Insights
 			return bShowNodeDetails ? FSlateColor(FColor::Green) : FSlateColor::UseForeground();
 		};
 
+		TFunction<FSlateColor()> PauseOnSelectColorFunc = [this]()
+		{ 
+			return bPauseGraphOnSelect ? FSlateColor(FColor::Green) : FSlateColor::UseForeground();
+		};
+
 		return SNew(SHorizontalBox)
 
 		+ SHorizontalBox::Slot()
@@ -426,6 +453,28 @@ namespace UE::Audio::Insights
 												ButtonTextStyleName,
 												NodeDetailsColorFunc,
 												[]() { return LOCTEXT("AudioDashboard_SignalFlow_NodeDetails", "Node Details"); },
+												ToolbarButtonHeight)
+			]
+		]
+		
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(ToolbarButtonPaddingX, ToolbarButtonPaddingY)
+		[
+			SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>(ButtonStyleName))
+			.ToolTipText(LOCTEXT("AudioDashboard_SignalFlow_PauseTimestampTooltip", "Toggles pausing the graph at the current timestamp when selecting a node. (Ctrl + p)"))
+			.OnClicked_Lambda([this]()
+			{
+				TogglePauseGraphEnabled();
+
+				return FReply::Handled();
+			})
+			[
+				Style.CreateToggleButtonContent("AudioInsights.Icon.Pause",
+												ButtonTextStyleName,
+												PauseOnSelectColorFunc,
+												[]() { return LOCTEXT("AudioDashboard_SignalFlow_PauseTimestamp", "Pause on Select"); },
 												ToolbarButtonHeight)
 			]
 		];
@@ -474,6 +523,7 @@ namespace UE::Audio::Insights
 			MenuBuilder.AddMenuEntry(Commands.GetToggleAnimateWiresCommand());
 
 			MenuBuilder.AddMenuEntry(Commands.GetToggleHorizontalViewCommand());
+			MenuBuilder.AddMenuEntry(Commands.GetPauseOnSelectCommand());
 
 			MenuBuilder.AddMenuEntry(Commands.GetShowNodeDetailsCommand());
 			MenuBuilder.AddSubMenu
@@ -655,6 +705,15 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR	
 	}
 
+	void FSignalFlowDashboardViewFactory::TogglePauseGraphEnabled()
+	{
+		bPauseGraphOnSelect = !bPauseGraphOnSelect;
+
+#if WITH_EDITOR
+		FSignalFlowSettings::OnRequestWriteSettings.Broadcast();
+#endif // WITH_EDITOR	
+	}
+
 	void FSignalFlowDashboardViewFactory::ToggleEnableAllNodeDetailFilters()
 	{
 		NodeDetailFilters.ToggleEnableAllNodeDetailFilters();
@@ -671,6 +730,44 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		FSignalFlowSettings::OnRequestWriteSettings.Broadcast();
 #endif // WITH_EDITOR	
+	}
+
+	bool FSignalFlowDashboardViewFactory::CanPauseTimestamp() const
+	{
+		if (!bPauseGraphOnSelect)
+		{
+			return false;
+		}
+
+		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+
+#if !WITH_EDITOR
+		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = AudioInsightsModule.GetAudioInsightsComponent();
+		if (AudioInsightsComponent.IsValid() && !AudioInsightsComponent->GetIsLiveSession())
+		{
+			// Don't update the caching and processing status if the cache isn't limited (i.e. loading in a .urace file)
+			return false;
+		}
+#endif // !WITH_EDITOR
+
+		return AudioInsightsModule.GetTimingViewExtender().GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest;
+	}
+
+	bool FSignalFlowDashboardViewFactory::IsTimestampPaused() const
+	{
+		FAudioInsightsTimingViewExtender& TimingViewExtender = FAudioInsightsModule::GetChecked().GetTimingViewExtender();
+		return TimingViewExtender.GetMessageCacheAndProcessingStatus() != ECacheAndProcess::Latest;
+	}
+
+	void FSignalFlowDashboardViewFactory::ResetPauseTimestamp()
+	{
+		FAudioInsightsTimingViewExtender& TimingViewExtender = FAudioInsightsModule::GetChecked().GetTimingViewExtender();
+		if (TimingViewExtender.GetMessageCacheAndProcessingStatus() == ECacheAndProcess::Latest)
+		{
+			return;
+		}
+
+		TimingViewExtender.ResetMessageProcessType();
 	}
 
 	TSharedPtr<FSignalFlowDashboardEntry> FSignalFlowDashboardViewFactory::GetFilteredAudioDeviceEntry() const
@@ -741,17 +838,14 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SWidget> FSignalFlowDashboardViewFactory::CreateGraphSection()
 	{
-		GraphVerticalScrollBox = SAssignNew(GraphVerticalScrollBox, SScrollBox)
-		.Orientation(EOrientation::Orient_Vertical)
-		.ScrollBarAlwaysVisible(true)
+		using namespace FSignalFlowDashboardViewFactoryPrivate;
 
-		+ SScrollBox::Slot()
-		.FillSize(1.0f)
-		.HAlign(HAlign_Fill)
-		.VAlign(VAlign_Fill)
+		TSharedRef<SOverlay> GraphWidget = SNew(SOverlay)
+
+		+ SOverlay::Slot()
 		[
-			SAssignNew(GraphHorizontalScrollBox, SScrollBox)
-			.Orientation(EOrientation::Orient_Horizontal)
+			SAssignNew(GraphVerticalScrollBox, SScrollBox)
+			.Orientation(EOrientation::Orient_Vertical)
 			.ScrollBarAlwaysVisible(true)
 
 			+ SScrollBox::Slot()
@@ -759,92 +853,121 @@ namespace UE::Audio::Insights
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Fill)
 			[
-				SNew(SOverlay)
+				SAssignNew(GraphHorizontalScrollBox, SScrollBox)
+				.Orientation(EOrientation::Orient_Horizontal)
+				.ScrollBarAlwaysVisible(true)
 
-				// Graph background
-				+ SOverlay::Slot()
+				+ SScrollBox::Slot()
+				.FillSize(1.0f)
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Fill)
 				[
-					SNew(SColorBlock)
-					.Color(FStyleColors::Background.GetSpecifiedColor())
-				]
+					SNew(SOverlay)
 
-				// Graph
-				+ SOverlay::Slot()
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				[
-					SAssignNew(GraphWidgetContents, SSignalFlowGraph)
-					.ListSource(&FilteredGraphNodes)
-					.NodeDetailFilterSettings(&NodeDetailFilters)
-					.SelectedItem_Lambda([this]()
-					{
-						return SelectedItem;
-					})
-					.ActiveAudioDeviceEntry_Lambda([this]()
-					{
-						return GetFilteredAudioDeviceEntry();
-					})
-					.OnNodeSelected_Lambda([this](TSharedPtr<FSignalFlowDashboardEntry> SelectedNodeEntry)
-					{
-						if (SelectedNodeEntry.IsValid())
+					// Graph background
+					+ SOverlay::Slot()
+					[
+						SNew(SColorBlock)
+						.Color(FStyleColors::Background.GetSpecifiedColor())
+					]
+
+					// Graph
+					+ SOverlay::Slot()
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SAssignNew(GraphWidgetContents, SSignalFlowGraph)
+						.ListSource(&FilteredGraphNodes)
+						.NodeDetailFilterSettings(&NodeDetailFilters)
+						.SelectedItem_Lambda([this]()
 						{
-							switch (SelectedNodeEntry->EntryType)
+							return SelectedItem;
+						})
+						.ActiveAudioDeviceEntry_Lambda([this]()
+						{
+							return GetFilteredAudioDeviceEntry();
+						})
+						.OnNodeSelected_Lambda([this](TSharedPtr<FSignalFlowDashboardEntry> SelectedNodeEntry)
+						{
+							if (SelectedNodeEntry.IsValid())
 							{
-								case ESignalFlowEntryType::SoundSource:
-									if (ActiveSourcesListView.IsValid())
-									{
-										ActiveSourcesListView->SetSelection(SelectedNodeEntry);
-									}
-									break;
+								switch (SelectedNodeEntry->EntryType)
+								{
+									case ESignalFlowEntryType::SoundSource:
+										if (ActiveSourcesListView.IsValid())
+										{
+											ActiveSourcesListView->SetSelection(SelectedNodeEntry);
+										}
+										break;
 
-								case ESignalFlowEntryType::AudioBus:
-									if (ActiveBusesListView.IsValid())
-									{
-										ActiveBusesListView->SetSelection(SelectedNodeEntry);
-									}
-									break;
+									case ESignalFlowEntryType::AudioBus:
+										if (ActiveBusesListView.IsValid())
+										{
+											ActiveBusesListView->SetSelection(SelectedNodeEntry);
+										}
+										break;
 
-								case ESignalFlowEntryType::Submix:
-									if (ActiveSubmixesListView.IsValid())
-									{
-										ActiveSubmixesListView->SetSelection(SelectedNodeEntry);
-									}
-									break;
+									case ESignalFlowEntryType::Submix:
+										if (ActiveSubmixesListView.IsValid())
+										{
+											ActiveSubmixesListView->SetSelection(SelectedNodeEntry);
+										}
+										break;
 
-								default:
-									if (ActiveSourcesListView.IsValid())
-									{
-										ActiveSourcesListView->ClearSelection();
-									}
-									
-									if (ActiveBusesListView.IsValid())
-									{
-										ActiveBusesListView->ClearSelection();
-									}
-									
-									if (ActiveSubmixesListView.IsValid())
-									{
-										ActiveSubmixesListView->ClearSelection();
-									}
-									break;
+									default:
+										if (ActiveSourcesListView.IsValid())
+										{
+											ActiveSourcesListView->ClearSelection();
+										}
+										
+										if (ActiveBusesListView.IsValid())
+										{
+											ActiveBusesListView->ClearSelection();
+										}
+										
+										if (ActiveSubmixesListView.IsValid())
+										{
+											ActiveSubmixesListView->ClearSelection();
+										}
+										break;
+								}
 							}
-						}
 
-						OnSelectionChanged(SelectedNodeEntry, ESelectInfo::OnMouseClick);
-					})
-					.ShowNodeDetails_Lambda([this]()
-					{
-						return bShowNodeDetails;
-					})
-					.DisplayAmpPeakInDb_Lambda([this]()
-					{
-						return bDisplayAmpPeakInDb;
-					})
-					.AnimateWires_Lambda([this]()
-					{
-						return bAnimateWires;
-					})
+							OnSelectionChanged(SelectedNodeEntry, ESelectInfo::OnMouseClick);
+						})
+						.ShowNodeDetails_Lambda([this]()
+						{
+							return bShowNodeDetails;
+						})
+						.DisplayAmpPeakInDb_Lambda([this]()
+						{
+							return bDisplayAmpPeakInDb;
+						})
+						.AnimateWires_Lambda([this]()
+						{
+							return bAnimateWires;
+						})
+					]
 				]
+			]
+		]
+		
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Bottom)
+		.Padding(24.0f)
+		[
+			SNew(SBorder)
+			.BorderImage(&GetRoundedBoxBrush())
+			.BorderBackgroundColor(FStyleColors::AccentRed.GetSpecifiedColor())
+			.Visibility_Lambda([this]() { return IsTimestampPaused() ? EVisibility::Visible : EVisibility::Collapsed; })
+			.Padding(8.0f)
+			.Content()
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("AudioDashboard_SignalFlow_GraphPausedWarning", "Processing is paused! Press Esc to resume."))
+				.Font(FCoreStyle::Get().GetFontStyle("BoldFont"))
+				.ColorAndOpacity(FStyleColors::White.GetSpecifiedColor())
 			]
 		];
 
@@ -854,7 +977,7 @@ namespace UE::Audio::Insights
 			GraphWidgetContents->SetVerticalScrollBox(GraphVerticalScrollBox);
 		}
 
-		return GraphVerticalScrollBox.ToSharedRef();
+		return GraphWidget;
 	}
 
 	TSharedRef<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> FSignalFlowDashboardViewFactory::CreateSelectableList(const FText& HeadingText, const TArray<TSharedPtr<FSignalFlowDashboardEntry>>& ListSource)
@@ -949,12 +1072,19 @@ namespace UE::Audio::Insights
 			}
 
 			SelectedItem = InSelectedItem;
-#if WITH_EDITOR
 			if (SelectedItem.IsValid())
 			{
+#if WITH_EDITOR
 				AssetContextMenuHelper.SetAssetEntry(SelectedItem);
-			}
 #endif // WITH_EDITOR
+
+				if (CanPauseTimestamp())
+				{
+					FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+					const double PauseTime = AudioInsightsModule.GetCacheManager().GetCacheEndTimeStamp();
+					AudioInsightsModule.GetTimingViewExtender().SetTimeMarker(PauseTime, ESystemControllingTimeMarker::SignalFlow);
+				}
+			}
 		}
 		else
 		{
@@ -1865,6 +1995,7 @@ namespace UE::Audio::Insights
 			GraphWidgetContents->SetWireAnimationSettings(InSettings.WireSplineAmplitudePowerFactor, InSettings.WireSplineMaxThicknessScalar);
 		}
 
+		bPauseGraphOnSelect = InSettings.bPauseGraphOnSelect;
 		bShowNodeDetails = InSettings.bShowNodeDetails;
 		NodeDetailFilters = InSettings.NodeDetailFilters;
 		bDisplayAmpPeakInDb = InSettings.AmplitudeDisplayMode == EAudioAmplitudeDisplayMode::Decibels;
@@ -1886,6 +2017,7 @@ namespace UE::Audio::Insights
 		}
 
 		OutSettings.bShowNodeDetails = bShowNodeDetails;
+		OutSettings.bPauseGraphOnSelect = bPauseGraphOnSelect;
 		OutSettings.NodeDetailFilters = NodeDetailFilters;
 		OutSettings.AmplitudeDisplayMode = bDisplayAmpPeakInDb ? EAudioAmplitudeDisplayMode::Decibels : EAudioAmplitudeDisplayMode::Linear;
 		OutSettings.bAnimateWires = bAnimateWires;

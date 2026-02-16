@@ -74,6 +74,10 @@ struct FSignalFlowSettings
 	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
 	bool bHorizontalFlow = true;
 
+	/** Toggles pausing the graph at the current timestamp when selecting a node. */
+	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
+	bool bPauseGraphOnSelect = false;
+
 	/** Toggles visibility of node details. */
 	UPROPERTY(EditAnywhere, config, Category = SignalFlow)
 	bool bShowNodeDetails = false;

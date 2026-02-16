@@ -83,8 +83,13 @@ namespace UE::Audio::Insights
 		FReply ScrollGraphViewToSelectedNode(const bool bResetZoom);
 		void ToggleGraphOrientation();
 		void ToggleShowNodeDetails();
+		void TogglePauseGraphEnabled();
 		void ToggleEnableAllNodeDetailFilters();
 		void ToggleAnimateWires();
+
+		bool CanPauseTimestamp() const;
+		bool IsTimestampPaused() const;
+		void ResetPauseTimestamp();
 
 		TSharedPtr<FSignalFlowDashboardEntry> GetFilteredAudioDeviceEntry() const;
 
@@ -164,6 +169,7 @@ namespace UE::Audio::Insights
 		bool bGraphRequiresRefresh = false;
 		bool bAutoFocusAfterGraphRefresh = false;
 		bool bShowNodeDetails = false;
+		bool bPauseGraphOnSelect = false;
 		bool bDisplayAmpPeakInDb = true;
 		bool bAnimateWires = true;
 

@@ -219,6 +219,7 @@ namespace UE::Audio::Insights
 		void SetVerticalScrollBox(const TWeakPtr<SScrollBox> ScrollBox) { VerticalScrollBox = ScrollBox; }
 
 		UE_API void RefreshGraph();
+		UE_API void ResetGraph();
 
 		UE_API void ToggleOrientation();
 		EOrientation GetGraphOrientation() const { return Orientation; }

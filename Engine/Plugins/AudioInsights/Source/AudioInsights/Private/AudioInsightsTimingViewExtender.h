@@ -30,6 +30,7 @@ namespace UE::Audio::Insights
 	{
 		EventLog = 0,
 		PlotsWidget,
+		SignalFlow,
 		External
 	};
 

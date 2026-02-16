@@ -863,6 +863,18 @@ namespace UE::Audio::Insights
 		CleanUpOldWidgets(RemainingNodeKeys);
 	}
 
+	void SSignalFlowGraph::ResetGraph()
+	{
+		if (Canvas.IsValid())
+		{
+			Canvas->ClearChildren();
+		}
+
+		NodeWidgets.Reset();
+		DummyToRealConnectionKeys.Reset();
+		SendLevelWidgets.Reset();
+	}
+
 	void SSignalFlowGraph::ToggleOrientation()
 	{
 		Orientation = (Orientation == EOrientation::Orient_Vertical) ? EOrientation::Orient_Horizontal : EOrientation::Orient_Vertical;

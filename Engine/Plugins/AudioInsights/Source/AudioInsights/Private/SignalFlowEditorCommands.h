@@ -15,13 +15,25 @@ namespace UE::Audio::Insights
 
 		virtual void RegisterCommands() override;
 
+		// Toggles
 		TSharedPtr<const FUICommandInfo> GetToggleHorizontalViewCommand() const { return ToggleHorizontalView; }
 		TSharedPtr<const FUICommandInfo> GetShowNodeDetailsCommand() const { return ShowNodeDetails; }
+		TSharedPtr<const FUICommandInfo> GetPauseOnSelectCommand() const { return PauseOnSelect; }
 		TSharedPtr<const FUICommandInfo> GetToggleAnimateWiresCommand() const { return ToggleAnimateWires; }
 
+		// Actions
+		TSharedPtr<const FUICommandInfo> GetCenterViewCommand() const { return CenterView; }
+		TSharedPtr<const FUICommandInfo> GetResetTimestampPauseCommand() const { return ResetTimestampPause; }
+
 	private:
+		// Toggles
 		TSharedPtr<FUICommandInfo> ToggleHorizontalView;
 		TSharedPtr<FUICommandInfo> ShowNodeDetails;
+		TSharedPtr<FUICommandInfo> PauseOnSelect;
 		TSharedPtr<FUICommandInfo> ToggleAnimateWires;
+
+		// Actions
+		TSharedPtr<FUICommandInfo> CenterView;
+		TSharedPtr<FUICommandInfo> ResetTimestampPause;
 	};
 } // namespace UE::Audio::Insights
