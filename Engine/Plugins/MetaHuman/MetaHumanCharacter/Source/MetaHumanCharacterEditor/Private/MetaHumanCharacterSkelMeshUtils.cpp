@@ -927,7 +927,12 @@ bool FMetaHumanCharacterSkelMeshUtils::CompareDnaToSkelMeshVertices(TSharedPtr<c
 	return true;
 }
 
-bool FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVerticesAndNormals(TSharedPtr<const IDNAReader> InDNAReader, const TArray<FVector3f>& InStateVertices, const TArray<FVector3f>& InStateNormals, TSharedPtr<const FMetaHumanCharacterIdentity::FState> InState, float Tolerance /*= UE_KINDA_SMALL_NUMBER*/)
+bool FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVerticesAndNormals(
+	TSharedPtr<const IDNAReader> InDNAReader, 
+	const TArray<FVector3f>& InStateVertices, 
+	const TArray<FVector3f>& InStateNormals, 
+	TSharedPtr<const FMetaHumanCharacterIdentity::FState> InState, 
+	float Tolerance /*= UE_KINDA_SMALL_NUMBER*/)
 {
 	const int32 MeshCount = InDNAReader->GetMeshCount();
 	for (int32 MeshIndex = 0; MeshIndex < MeshCount; MeshIndex++)
@@ -952,6 +957,33 @@ bool FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVerticesAndNormals(TShar
 			{
 				UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Vertex normal mismatch at mesh %d (%s) and index %d, DNA: %f,%f,%f, State: %f,%f,%f"), MeshIndex, *InDNAReader->GetMeshName(MeshIndex), DNAVertexIndex,
 					UpdatedNormal.X, UpdatedNormal.Y, UpdatedNormal.Z, StateNormal.X, StateNormal.Y, StateNormal.Z);
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+bool FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVertices(
+	TSharedPtr<const IDNAReader> InDNAReader, 
+	const TArray<FVector3f>& InStateVertices, 
+	TSharedPtr<const FMetaHumanCharacterIdentity::FState> InState, 
+	float Tolerance /*= UE_KINDA_SMALL_NUMBER*/)
+{
+	const int32 MeshCount = InDNAReader->GetMeshCount();
+	for (int32 MeshIndex = 0; MeshIndex < MeshCount; MeshIndex++)
+	{
+		const int32 VertexCount = InDNAReader->GetVertexPositionCount(MeshIndex);
+		for (int32 DNAVertexIndex = 0; DNAVertexIndex < VertexCount; DNAVertexIndex++)
+		{
+			const FVector UpdatedPosition = InDNAReader->GetVertexPosition(MeshIndex, DNAVertexIndex);
+			const FVector3f StatePosition = InState->GetVertex(InStateVertices, MeshIndex, DNAVertexIndex);
+			const bool bPositionsEqual = StatePosition.Equals(FVector3f{ UpdatedPosition }, Tolerance);
+			if (!bPositionsEqual)
+			{
+				UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Vertex position mismatch at mesh %d (%s) and index %d, DNA: %f,%f,%f, State: %f,%f,%f"), MeshIndex, *InDNAReader->GetMeshName(MeshIndex), DNAVertexIndex,
+					UpdatedPosition.X, UpdatedPosition.Y, UpdatedPosition.Z, StatePosition.X, StatePosition.Y, StatePosition.Z);
 				return false;
 			}
 		}

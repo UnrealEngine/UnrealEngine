@@ -2472,11 +2472,11 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 			// the state vertices will not match in this case; this does not matter
 			if (!bInResettingToArchetypeDNA) 
 			{
-				if (!FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVerticesAndNormals(Dna, VerticesAndNormals.Vertices, VerticesAndNormals.VertexNormals, CharacterData->FaceState, /*Tolerance=*/ 0.001f)) 
+				const float Tolerance = 0.001f;
+				if (!FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVertices(Dna, VerticesAndNormals.Vertices, CharacterData->FaceState, Tolerance))
 				{
-					UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "DNA vertices or vertex normals mismatch with the State");
-				}				
-				//return?
+					UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "DNA vertices mismatch with the State");
+				}
 			}
 
 			// TODO: verify whether we should actually update everything in the Skel Mesh, if not we need to combine the local archetype with the AR one

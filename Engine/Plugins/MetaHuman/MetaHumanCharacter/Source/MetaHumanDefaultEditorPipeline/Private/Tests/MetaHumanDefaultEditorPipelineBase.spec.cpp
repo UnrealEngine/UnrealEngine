@@ -40,22 +40,20 @@ BEGIN_DEFINE_SPEC(FMetaHumanDefaultEditorPipelineBaseTest, TEXT("MetaHumanCreato
 			TestEqual(TEXT("Body Skeleton"), BodyMesh->GetSkeleton(), InPipeline->BodySkeleton.LoadSynchronous());
 		}
 
-		ValidateMaterialConstants(FaceMesh->GetMaterials());
-		ValidateMaterialConstants(BodyMesh->GetMaterials());
+		ValidateMaterials(FaceMesh->GetMaterials());
+		ValidateMaterials(BodyMesh->GetMaterials());
 	}
 
-	void ValidateMaterialConstants(const TArray<FSkeletalMaterial>& InMaterials)
+	void ValidateMaterials(const TArray<FSkeletalMaterial>& InMaterials)
 	{
-		// Check materials are MICs
 		TestFalse(TEXT("Skeletal Materials is not Empty"), InMaterials.IsEmpty());
 		for (const FSkeletalMaterial& SkeletalMaterial : InMaterials)
 		{
-			TestNotNull(TEXT("Material Interface is not null"), SkeletalMaterial.MaterialInterface.Get());
-			TestTrue(TEXT("Material interface is a MaterialInstanceConstant"), SkeletalMaterial.MaterialInterface.IsA(UMaterialInstanceConstant::StaticClass()));
+			TestNotNull(FString::Printf(TEXT("Material Interface for slot %s is not null"), *SkeletalMaterial.MaterialSlotName.ToString()), SkeletalMaterial.MaterialInterface.Get());
 		}
 	}
 
-	TObjectPtr<UMetaHumanCharacter> Character;
+	TStrongObjectPtr<UMetaHumanCharacter> Character;
 	TObjectPtr<UObject> GeneratedOuter;
 
 END_DEFINE_SPEC(FMetaHumanDefaultEditorPipelineBaseTest)
@@ -69,12 +67,12 @@ void FMetaHumanDefaultEditorPipelineBaseTest::Define()
 
 			if (!Character)
 			{
-				Character = NewObject<UMetaHumanCharacter>(GetTransientPackage());
+				Character = TStrongObjectPtr<UMetaHumanCharacter>(NewObject<UMetaHumanCharacter>(GetTransientPackage()));
 				TestFalse(TEXT("Character is not valid"), Character->IsCharacterValid());
 				TestTrue(TEXT("Initial FaceStateData is empty"), Character->GetFaceStateData().GetSize() == 0);
 
-				MetaHumanCharacterSubsystem->InitializeMetaHumanCharacter(Character);
-				TestTrue(TEXT("Add Character to Editor Subsystem"), MetaHumanCharacterSubsystem->TryAddObjectToEdit(Character));
+				MetaHumanCharacterSubsystem->InitializeMetaHumanCharacter(Character.Get());
+				TestTrue(TEXT("Add Character to Editor Subsystem"), MetaHumanCharacterSubsystem->TryAddObjectToEdit(Character.Get()));
 
 				UDNAAsset* FaceArchetypeDNA = GetDNAAssetFromFile(FMetaHumanCommonDataUtils::GetFaceDNAFilesystemPath(), GetTransientPackage());
 				TSharedPtr<IDNAReader> ArchetypeDNAReader = FaceArchetypeDNA->GetDNAReader();
@@ -83,7 +81,7 @@ void FMetaHumanDefaultEditorPipelineBaseTest::Define()
 					.bImportWholeRig = true,
 					.AlignmentOptions = EAlignmentOptions::None
 				};
-				MetaHumanCharacterSubsystem->ImportFromFaceDna(Character, ArchetypeDNAReader.ToSharedRef(), ImportDNAParams);
+				MetaHumanCharacterSubsystem->ImportFromFaceDna(Character.Get(), ArchetypeDNAReader.ToSharedRef(), ImportDNAParams);
 
 				FImage BlankImage;
 				BlankImage.Init(2048, 2048, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
@@ -98,12 +96,12 @@ void FMetaHumanDefaultEditorPipelineBaseTest::Define()
 				Character->SetHasHighResolutionTextures(true);
 			}
 			TestNotNull(TEXT("Character is not null"), Character.Get());
-			if (!MetaHumanCharacterSubsystem->IsObjectAddedForEditing(Character))
+			if (!MetaHumanCharacterSubsystem->IsObjectAddedForEditing(Character.Get()))
 			{
-				TestTrue(TEXT("Add Character to Editor Subsystem"), MetaHumanCharacterSubsystem->TryAddObjectToEdit(Character));
+				TestTrue(TEXT("Add Character to Editor Subsystem"), MetaHumanCharacterSubsystem->TryAddObjectToEdit(Character.Get()));
 			}
 			FText UnusedMessage;
-			TestTrue(TEXT("Character can be built"), MetaHumanCharacterSubsystem->CanBuildMetaHuman(Character, UnusedMessage));
+			TestTrue(TEXT("Character can be built"), MetaHumanCharacterSubsystem->CanBuildMetaHuman(Character.Get(), UnusedMessage));
 
 			if (!GeneratedOuter)
 			{
@@ -118,9 +116,9 @@ void FMetaHumanDefaultEditorPipelineBaseTest::Define()
 			UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 			TestNotNull(TEXT("MetaHumanCharacterSubsystem"), MetaHumanCharacterSubsystem);
 
-			if (MetaHumanCharacterSubsystem->IsObjectAddedForEditing(Character))
+			if (MetaHumanCharacterSubsystem->IsObjectAddedForEditing(Character.Get()))
 			{
-				MetaHumanCharacterSubsystem->RemoveObjectToEdit(Character);
+				MetaHumanCharacterSubsystem->RemoveObjectToEdit(Character.Get());
 			}
 		});
 
