@@ -32,14 +32,6 @@
 
 // Static member definitions
 
-//~ Begin Deprecated
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FOnActorFolderCreate	FActorFolders::OnFolderCreate;
-FOnActorFolderMove		FActorFolders::OnFolderMove;
-FOnActorFolderDelete	FActorFolders::OnFolderDelete;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-//~ End Deprecated
-
 FOnActorFolderCreated	FActorFolders::OnFolderCreated;
 FOnActorFolderMoved		FActorFolders::OnFolderMoved;
 FOnActorFolderDeleted	FActorFolders::OnFolderDeleted;
@@ -100,36 +92,18 @@ void FActorFolders::Housekeeping()
 void FActorFolders::BroadcastOnActorFolderCreated(UWorld& InWorld, const FFolder& InFolder)
 {
 	OnFolderCreated.Broadcast(InWorld, InFolder);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (InFolder.IsRootObjectPersistentLevel())
-	{
-		OnFolderCreate.Broadcast(InWorld, InFolder.GetPath());
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	BroadcastOnActorEditorContextClientChanged(InWorld);
 }
 
 void FActorFolders::BroadcastOnActorFolderDeleted(UWorld& InWorld, const FFolder& InFolder)
 {
 	OnFolderDeleted.Broadcast(InWorld, InFolder);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (InFolder.IsRootObjectPersistentLevel())
-	{
-		OnFolderDelete.Broadcast(InWorld, InFolder.GetPath());
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	BroadcastOnActorEditorContextClientChanged(InWorld);
 }
 
 void FActorFolders::BroadcastOnActorFolderMoved(UWorld& InWorld, const FFolder& InSrcFolder, const FFolder& InDstFolder)
 {
 	OnFolderMoved.Broadcast(InWorld, InSrcFolder, InDstFolder);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (InSrcFolder.IsRootObjectPersistentLevel() && InDstFolder.IsRootObjectPersistentLevel())
-	{
-		OnFolderMove.Broadcast(InWorld, InSrcFolder.GetPath(), InDstFolder.GetPath());
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	BroadcastOnActorEditorContextClientChanged(InWorld);
 }
 
@@ -733,59 +707,5 @@ void FActorFolders::GetWeakActorsFromFolders(UWorld& InWorld, const TSet<FName>&
 		return true;
 	}, FolderRootObject);
 }
-
-////////////////////////////////////////////
-//~ Begin Deprecated
-
-FActorFolderProps* FActorFolders::GetFolderProperties(UWorld& InWorld, FName InPath)
-{
-	return GetFolderProperties(InWorld, FFolder(GetWorldFolderRootObject(InWorld), InPath));
-}
-
-FName FActorFolders::GetDefaultFolderName(UWorld& InWorld, FName ParentPath)
-{
-	FFolder DefaultFolderName = GetDefaultFolderName(InWorld, FFolder(GetWorldFolderRootObject(InWorld), ParentPath));
-	return DefaultFolderName.GetPath();
-}
-
-FName FActorFolders::GetDefaultFolderNameForSelection(UWorld& InWorld)
-{
-	FFolder FolderName = GetDefaultFolderForSelection(InWorld);
-	return FolderName.GetPath();
-}
-
-FName FActorFolders::GetFolderName(UWorld& InWorld, FName InParentPath, FName InFolderName)
-{
-	FFolder FolderName = GetFolderName(InWorld, FFolder(GetWorldFolderRootObject(InWorld), InParentPath), InFolderName);
-	return FolderName.GetPath();
-}
-
-void FActorFolders::CreateFolder(UWorld& InWorld, FName Path)
-{
-	CreateFolder(InWorld, FFolder(GetWorldFolderRootObject(InWorld), Path));
-}
-
-void FActorFolders::CreateFolderContainingSelection(UWorld& InWorld, FName Path)
-{
-	CreateFolderContainingSelection(InWorld, FFolder(GetWorldFolderRootObject(InWorld), Path));
-}
-
-void FActorFolders::SetSelectedFolderPath(FName Path) const
-{
-	SetSelectedFolderPath(FFolder(FFolder::GetInvalidRootObject(), Path));
-}
-
-void FActorFolders::DeleteFolder(UWorld& InWorld, FName FolderToDelete)
-{
-	DeleteFolder(InWorld, FFolder(GetWorldFolderRootObject(InWorld), FolderToDelete));
-}
-
-bool FActorFolders::RenameFolderInWorld(UWorld& InWorld, FName OldPath, FName NewPath)
-{
-	return RenameFolderInWorld(InWorld, FFolder(GetWorldFolderRootObject(InWorld), OldPath), FFolder(GetWorldFolderRootObject(InWorld), NewPath));
-}
-
-//~ End Deprecated
-////////////////////////////////////////////
 
 #undef LOCTEXT_NAMESPACE
