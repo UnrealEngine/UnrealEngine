@@ -257,13 +257,10 @@ bool FPCGGetSegmentElement::ExecuteInternal(FPCGContext* Context) const
 				UPCGSplineData* OutSplineData = FPCGContext::NewObject_AnyThread<UPCGSplineData>(Context);
 				OutSplineData->InitializeFromData(SplineData);
 
-				PCGSplitSpline::SplitSpline(
-					SplineData,
-					OutSplineData,
-					StartKey,
-					EndKey);
-
-				OutputData = OutSplineData;
+				if (PCGSplitSpline::SplitSpline(SplineData, OutSplineData, StartKey, EndKey) == PCGSplitSpline::EStatus::Split)
+				{
+					OutputData = OutSplineData;
+				}
 			}
 			else
 			{

@@ -152,9 +152,10 @@ bool FPCGClipPathsElement::ExecuteInternal(FPCGContext* Context) const
 				UPCGSplineData* SplitSplineData = FPCGContext::NewObject_AnyThread<UPCGSplineData>(Context);
 				SplitSplineData->InitializeFromData(InputSpline);
 
-				PCGSplitSpline::SplitSpline(InputSpline, SplitSplineData, StartKey, EndKey);
-
-				PathData.Add(SplitSplineData);
+				if (PCGSplitSpline::SplitSpline(InputSpline, SplitSplineData, StartKey, EndKey) == PCGSplitSpline::EStatus::Split)
+				{
+					PathData.Add(SplitSplineData);
+				}
 			}
 			else if (const UPCGBasePointData* InputPointData = Cast<UPCGBasePointData>(Input.Data))
 			{
