@@ -83,6 +83,7 @@ namespace HordeServer
 			services.AddSingleton<IAgentVersionProvider, AgentVersionProvider>();
 
 			services.AddSingleton<AgentService>();
+			services.AddHostedService<LeaseService>();
 			services.AddSingleton(provider => new Lazy<AgentService>(provider.GetRequiredService<AgentService>));
 
 			services.AddSingleton<AwsAutoScalingLifecycleService>();

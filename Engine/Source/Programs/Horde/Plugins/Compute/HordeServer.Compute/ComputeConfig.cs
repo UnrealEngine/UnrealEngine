@@ -8,6 +8,7 @@ using EpicGames.Horde.Acls;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Common;
 using EpicGames.Horde.Compute;
+using EpicGames.Horde.Telemetry;
 using EpicGames.Horde.Tools;
 using EpicGames.Serialization;
 using HordeServer.Acls;
@@ -39,6 +40,11 @@ namespace HordeServer
 		/// Config version number
 		/// </summary>
 		public ConfigVersion VersionEnum { get; private set; }
+
+		/// <summary>
+		/// Telemetry store for lease and compute telemetry data
+		/// </summary>
+		public TelemetryStoreId TelemetryStoreId { get; set; }
 
 		/// <summary>
 		/// List of costs of a particular agent type
