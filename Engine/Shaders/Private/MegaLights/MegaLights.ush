@@ -125,7 +125,7 @@ uint2 GetDownsampleFactor()
 	return select(DownsampleFactor == 1, uint2(1, 1), uint2(2, 2));
 }
 
-FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float2 StartPos)
+FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float2 StartPos, bool bDebugModeEnabled)
 {
 	FShaderPrintContext DebugContext;
 
@@ -135,7 +135,7 @@ FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float
 	{
 		DebugScreenCoord /= GetDownsampleFactor();
 	}
-	DebugContext = InitShaderPrintContext(all(ScreenCoord == DebugScreenCoord), StartPos);
+	DebugContext = InitShaderPrintContext(bDebugModeEnabled && all(ScreenCoord == DebugScreenCoord), StartPos);
 
 	if (DebugContext.IsDrawLocked())
 	{
@@ -146,6 +146,11 @@ FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float
 #endif
 
 	return DebugContext;
+}
+
+FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float2 StartPos)
+{
+	return InitDebugContext(ScreenCoord, bDownsampled, StartPos, /*bDebugModeEnabled*/ true);
 }
 
 FShaderPrintContext InitDebugContext(bool bActive, float2 StartPos)

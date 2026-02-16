@@ -54,10 +54,16 @@ float TemporalMaxFramesAccumulated;
 float TemporalNeighborhoodClampScale;
 uint2 HistoryScreenCoordDecodeShift;
 
+// DEBUG_MODE permutation is shared between debug mode and visualization
+uint DebugModeEnabled;
+
 RWTexture2D<float3> RWDiffuseLighting;
 RWTexture2D<float3> RWSpecularLighting;
 RWTexture2D<float4> RWLightingMoments;
 RWTexture2D<UNORM float> RWNumFramesAccumulated;
+#if DEBUG_MODE
+	RWTexture2D<UNORM float4> RWVisualizeTemporalFilterTexture;
+#endif
 
 struct FNeighborhood
 {
@@ -195,7 +201,7 @@ void DenoiserTemporalCS(
 
 	uint2 ScreenCoord = DispatchThreadId.xy + View.ViewRectMinAndSize.xy;
 
-	FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.65, 0.55));
+	FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.65, 0.55), DebugModeEnabled != 0);
 
 	// Load resolved diffuse and specular neighborhood into shared memory
 	for (uint SharedCoordY = GroupThreadId.y; SharedCoordY < SHARED_TILE_SIZE_Y; SharedCoordY += THREADGROUP_SIZE)
@@ -267,6 +273,7 @@ void DenoiserTemporalCS(
 		FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
 		uint EncodedHistoryScreenCoord = EncodedHistoryScreenCoordTexture[ScreenCoord];
 		
+		half4 VisualizeTemporalFilter = 0.0;
 		half3 DiffuseLighting = INVALID_LIGHTING;
 		half3 SpecularLighting = INVALID_LIGHTING;
 		half2 DiffuseMoments = 0.0;
@@ -369,6 +376,8 @@ void DenoiserTemporalCS(
 								half NormalizedDistanceToNeighborhood = length(abs(ClampedHistoryDiffuseLighting - HistoryDiffuseLighting) / max(dpv_lo(Neighborhood.Extent), half(0.1) / LIGHTING_EXTRA_EXPOSURE));
 								DiffuseConfidence = saturate(1.0 - NormalizedDistanceToNeighborhood);
 
+								VisualizeTemporalFilter.x = NormalizedDistanceToNeighborhood;
+
 								ClampedHistoryDiffuseLighting = LumenYCoCgToRGB(ClampedHistoryDiffuseLighting * LIGHTING_EXTRA_EXPOSURE);
 							}
 
@@ -381,6 +390,8 @@ void DenoiserTemporalCS(
 								// Speedup accumulation if history is far away from the current neighborhood
 								half NormalizedDistanceToNeighborhood = length(abs(ClampedHistorySpecularLighting - HistorySpecularLighting) / max(dpv_hi(Neighborhood.Extent), half(0.1) / LIGHTING_EXTRA_EXPOSURE));
 								SpecularConfidence = saturate(1.0 - NormalizedDistanceToNeighborhood);
+
+								VisualizeTemporalFilter.y = NormalizedDistanceToNeighborhood;
 
 								ClampedHistorySpecularLighting = LumenYCoCgToRGB(ClampedHistorySpecularLighting * LIGHTING_EXTRA_EXPOSURE);
 							}
@@ -525,6 +536,9 @@ void DenoiserTemporalCS(
 		RWSpecularLighting[ScreenCoord] = SpecularLighting;
 		RWLightingMoments[ScreenCoord] = float4(DiffuseMoments, SpecularMoments);
 		RWNumFramesAccumulated[ScreenCoord] = PackNumFramesAccumulated(NumFramesAccumulated);
+	#if DEBUG_MODE
+		RWVisualizeTemporalFilterTexture[ScreenCoord] = VisualizeTemporalFilter;
+	#endif
 	}
 }
 

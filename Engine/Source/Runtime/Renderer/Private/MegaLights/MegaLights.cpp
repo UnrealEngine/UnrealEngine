@@ -1579,7 +1579,8 @@ void FMegaLightsViewContext::SetupStageOne(
 			|| DebugTileClassificationMode != 0 
 			|| VisualizeLightLoopIterationsMode != 0 
 			|| VisualizeLightComplexityTarget != EMegaLightsDebugTarget::None
-			|| MegaLights::IsVisualizeRaysEnabled())
+			|| MegaLights::IsVisualizeRaysEnabled()
+			|| MegaLights::ShouldAddVisualizePostProcessingPass(View))
 		{
 			const FIntPoint TileCountXY = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), MegaLights::TileSize);
 			const uint32 TileCount = TileCountXY.X * TileCountXY.Y;

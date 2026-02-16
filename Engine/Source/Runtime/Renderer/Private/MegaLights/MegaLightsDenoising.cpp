@@ -180,10 +180,12 @@ class FDenoiserTemporalCS : public FGlobalShader
 		SHADER_PARAMETER(float, TemporalNeighborhoodClampScale)
 		SHADER_PARAMETER(float, MinFramesAccumulatedForHistoryMiss)
 		SHADER_PARAMETER(float, MinFramesAccumulatedForHighConfidence)
+		SHADER_PARAMETER(uint32, DebugModeEnabled)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWDiffuseLighting)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWSpecularLighting)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWLightingMoments)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float>, RWNumFramesAccumulated)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float4>, RWVisualizeTemporalFilterTexture)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FDownsampleFactorX : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_X", 1, 2);
@@ -260,6 +262,7 @@ class FDenoiserSpatialCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWSceneColor)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float4>, RWVisualizeSpatialFilterTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, DiffuseLightingTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, SpecularLightingTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, LightingMomentsTexture)
@@ -272,6 +275,7 @@ class FDenoiserSpatialCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, SpatialFilterNumSamples)
 		SHADER_PARAMETER(float, SpatialFilterMaxDisocclusionFrames)
 		SHADER_PARAMETER(uint32, bSubPixelShading)
+		SHADER_PARAMETER(uint32, DebugModeEnabled)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FSpatialFilter : SHADER_PERMUTATION_BOOL("SPATIAL_FILTER");
@@ -340,12 +344,25 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 		FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, PF_G8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
 		TEXT("MegaLights.NumFramesAccumulated"));
 
+	const bool bVisualize = MegaLights::ShouldAddVisualizePostProcessingPass(View);
+	if (bDebug || bVisualize)
+	{
+		MegaLightsVisualizeParameters.VisualizeTemporalFilterTexture = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("MegaLights.Visualize.TemporalFilter"));
+
+		MegaLightsVisualizeParameters.VisualizeSpatialFilterTexture = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R8G8B8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			TEXT("MegaLights.Visualize.SpatialFilter"));
+	}
+
 	FRDGTextureUAVRef ResolvedDiffuseLightingUAV = GraphBuilder.CreateUAV(ResolvedDiffuseLighting, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	FRDGTextureUAVRef ResolvedSpecularLightingUAV = GraphBuilder.CreateUAV(ResolvedSpecularLighting, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	FRDGTextureUAVRef ShadingConfidenceUAV = GraphBuilder.CreateUAV(ShadingConfidence, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	FRDGBufferUAVRef VisibleLightHashUAV = GraphBuilder.CreateUAV(VisibleLightHash, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	FRDGBufferUAVRef VisibleLightMaskHashUAV = GraphBuilder.CreateUAV(VisibleLightMaskHash, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	FRDGTextureUAVRef OutputColorTargetUAV = GraphBuilder.CreateUAV(OutputColorTarget, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	FRDGTextureUAVRef VisualizeTemporalFilterUAV = MegaLightsVisualizeParameters.VisualizeTemporalFilterTexture ? GraphBuilder.CreateUAV(MegaLightsVisualizeParameters.VisualizeTemporalFilterTexture, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 
 	// Temporal accumulation
 	{
@@ -395,17 +412,19 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 			PassParameters->TemporalNeighborhoodClampScale = CVarMegaLightsTemporalNeighborhoodClampScale.GetValueOnRenderThread();
 			PassParameters->MinFramesAccumulatedForHistoryMiss = FMath::Clamp(CVarMegaLightsTemporalMinFramesAccumulatedForHistoryMiss.GetValueOnRenderThread(), 1.0f, MegaLights::GetTemporalMaxFramesAccumulated());
 			PassParameters->MinFramesAccumulatedForHighConfidence = FMath::Clamp(CVarMegaLightsTemporalMinFramesAccumulatedForHighConfidence.GetValueOnRenderThread(), 1.0f, MegaLights::GetTemporalMaxFramesAccumulated());
+			PassParameters->DebugModeEnabled = bDebug ? 1u : 0u;
 			PassParameters->RWDiffuseLighting = DiffuseLightingUAV;
 			PassParameters->RWSpecularLighting = SpecularLightingUAV;
 			PassParameters->RWLightingMoments = GraphBuilder.CreateUAV(LightingMoments);
 			PassParameters->RWNumFramesAccumulated = NumFramesAccumulatedUAV;
+			PassParameters->RWVisualizeTemporalFilterTexture = VisualizeTemporalFilterUAV;
 
 			FDenoiserTemporalCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FDenoiserTemporalCS::FDownsampleFactorX>(DownsampleFactor.X);
 			PermutationVector.Set<FDenoiserTemporalCS::FDownsampleFactorY>(DownsampleFactor.Y);
 			PermutationVector.Set<FDenoiserTemporalCS::FValidHistory>(bValidHistory);
 			PermutationVector.Set<FDenoiserTemporalCS::FFastClear>(MegaLights::UseFastClear(InputType));
-			PermutationVector.Set<FDenoiserTemporalCS::FDebugMode>(bDebug);
+			PermutationVector.Set<FDenoiserTemporalCS::FDebugMode>(bDebug || bVisualize);
 			PermutationVector = FDenoiserTemporalCS::RemapPermutation(PermutationVector);
 
 			auto ComputeShader = View.ShaderMap->GetShader<FDenoiserTemporalCS>(PermutationVector);
@@ -426,6 +445,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 		FDenoiserSpatialCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDenoiserSpatialCS::FParameters>();
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->RWSceneColor = GraphBuilder.CreateUAV(OutputColorTarget);
+		PassParameters->RWVisualizeSpatialFilterTexture = MegaLightsVisualizeParameters.VisualizeSpatialFilterTexture ? GraphBuilder.CreateUAV(MegaLightsVisualizeParameters.VisualizeSpatialFilterTexture) : nullptr;
 		PassParameters->DiffuseLightingTexture = DiffuseLighting;
 		PassParameters->SpecularLightingTexture = SpecularLighting;
 		PassParameters->LightingMomentsTexture = LightingMoments;
@@ -438,12 +458,13 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 		PassParameters->SpatialFilterNumSamples = FMath::Clamp(CVarMegaLightsSpatialNumSamples.GetValueOnRenderThread(), 0, 1024);
 		PassParameters->SpatialFilterMaxDisocclusionFrames = MegaLights::GetSpatialFilterMaxDisocclusionFrames();
 		PassParameters->bSubPixelShading = bSubPixelShading ? 1u : 0u;
+		PassParameters->DebugModeEnabled = bDebug ? 1u : 0u;
 
 		FDenoiserSpatialCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FDenoiserSpatialCS::FSpatialFilter>(bSpatial);
 		PermutationVector.Set<FDenoiserSpatialCS::FInputType>(uint32(InputType));
 		PermutationVector.Set<FDenoiserSpatialCS::FFastClear>(MegaLights::UseFastClear(InputType));
-		PermutationVector.Set<FDenoiserSpatialCS::FDebugMode>(bDebug);
+		PermutationVector.Set<FDenoiserSpatialCS::FDebugMode>(bDebug || bVisualize);
 		auto ComputeShader = View.ShaderMap->GetShader<FDenoiserSpatialCS>(PermutationVector);
 
 		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FDenoiserSpatialCS::GetGroupSize());
@@ -458,13 +479,9 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget)
 
 	// Fill parameters for MegaLights visualization
 	{
-		MegaLightsVisualizeParameters.DiffuseLightingTexture = DiffuseLighting;
-		MegaLightsVisualizeParameters.SpecularLightingTexture = SpecularLighting;
 		MegaLightsVisualizeParameters.ShadingConfidenceTexture = ShadingConfidence;
-		MegaLightsVisualizeParameters.LightingMomentsTexture = LightingMoments;
 		MegaLightsVisualizeParameters.NumFramesAccumulatedTexture = NumFramesAccumulated;
 		MegaLightsVisualizeParameters.TemporalMaxFramesAccumulated = MegaLights::GetTemporalMaxFramesAccumulated();
-		MegaLightsVisualizeParameters.SpatialFilterMaxDisocclusionFrames = MegaLights::GetSpatialFilterMaxDisocclusionFrames();
 	}
 
 	{

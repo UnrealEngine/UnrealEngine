@@ -77,6 +77,7 @@ namespace MegaLights
 	bool VolumeUseAsyncCompute(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
 	bool GenerateSamplesUseAsyncCompute(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
 
+	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View);
 	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries, bool bOverview);
 	bool IsUsingLightNames(const FViewInfo& View);
 	bool IsVisualizeLightComplexityFrozen();

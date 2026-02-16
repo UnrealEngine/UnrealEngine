@@ -116,13 +116,11 @@ namespace MegaLights
 {
 	// Various parameters passed to MegaLights visualizations done at the end of the frame after TSR
 	BEGIN_SHADER_PARAMETER_STRUCT(FVisualizeParameters, )
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, DiffuseLightingTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, SpecularLightingTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float4>, VisualizeSpatialFilterTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float4>, VisualizeTemporalFilterTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, ShadingConfidenceTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float>, LightingMomentsTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<UNORM float>, NumFramesAccumulatedTexture)
 		SHADER_PARAMETER(float, TemporalMaxFramesAccumulated)
-		SHADER_PARAMETER(float, SpatialFilterMaxDisocclusionFrames)
 	END_SHADER_PARAMETER_STRUCT()
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FHairVoxelTraceParameters, )
