@@ -443,13 +443,16 @@ async function init(logger: ContextualLogger) {
 		}
 
 		// Ensure we have a workspace for branch specs
-		const workspace: Object[] = await p4.find_workspace_by_name(args.branchSpecsWorkspace)
+		const workspace = await p4.find_workspace_by_name(args.branchSpecsWorkspace, {includeUnloaded: true})
 		if (workspace.length === 0) {
 			logger.info(`Cannot find workspace ${args.branchSpecsWorkspace}, creating a new one.`)
 
 			if ((await lookupStream(args.branchSpecsRootPath)).length > 0) {
 				await p4.newBranchSpecWorkspace(autoUpdaterConfig.workspace, args.branchSpecsRootPath)
 			}
+		}
+		else if (workspace[0].IsUnloaded) {
+			await p4.reloadWorkspace(args.branchSpecsWorkspace)
 		}
 
 		// make sure we've got the latest branch specs
@@ -467,7 +470,7 @@ async function init(logger: ContextualLogger) {
 	}
 
 	if (args.persistenceBackupFrequency > 0 && !args.previewOnly) {
-		const workspace: Object[] = await p4.find_workspace_by_name(args.persistenceBackupWorkspace)
+		const workspace = await p4.find_workspace_by_name(args.persistenceBackupWorkspace, {includeUnloaded: true})
 		if (workspace.length === 0) {
 			logger.info(`Cannot find workspace ${args.persistenceBackupWorkspace}, creating a new one.`)
 
@@ -484,6 +487,9 @@ async function init(logger: ContextualLogger) {
 				}		
 				await p4.newWorkspace(args.persistenceBackupWorkspace, params)
 			}
+		}
+		else if (workspace[0].IsUnloaded) {
+			await p4.reloadWorkspace(args.persistenceBackupWorkspace)
 		}
 	} else {
 		logger.warn('Persistence backup not configured!')
