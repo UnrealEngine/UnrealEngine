@@ -300,9 +300,14 @@ class FEnumLoosener
 	FEnumLoosener(const void* Loosener, uint64 Flags) : Ptr(Flags | reinterpret_cast<uint64>(Loosener)) {}
 public:
 	FEnumLoosener() {}
-	FEnumLoosener(bool bNeeded, const FFlatEnumLoosener& Flat UE_LIFETIMEBOUND) : FEnumLoosener(&Flat, bNeeded * NeededBit) {}
-	FEnumLoosener(bool bNeeded, const FFlagEnumLoosener& Flag UE_LIFETIMEBOUND) : FEnumLoosener(&Flag, bNeeded * NeededBit | FlagBit) {}
-	
+	FEnumLoosener(FEnumLoosener&& O) : Ptr(O.Ptr) { O.Ptr = 0; }
+	FEnumLoosener(const FEnumLoosener&) = delete;
+	FEnumLoosener(bool bNeeded, /* own */ FFlatEnumLoosener* Flat UE_LIFETIMEBOUND) : FEnumLoosener(Flat, bNeeded * NeededBit) {}
+	FEnumLoosener(bool bNeeded, /* ref */ const FFlagEnumLoosener& Flag UE_LIFETIMEBOUND) : FEnumLoosener(&Flag, bNeeded * NeededBit | FlagBit) {}
+	~FEnumLoosener();
+	FEnumLoosener& operator=(FEnumLoosener&& O) { Swap(Ptr, O.Ptr); return *this; }
+	FEnumLoosener& operator=(const FEnumLoosener&) = delete;
+
 	bool						Exists() const { return !!(Ptr); }
 	bool						Needed() const { return !!(Ptr & NeededBit); }
 	bool						IsFlag() const { return !!(Ptr & FlagBit); }
@@ -420,7 +425,7 @@ public:
 struct FBatchContext
 {
 	// todo: add loose transformations for redirected and rename to source transformations
-	const FTransformations		Transformations;
+	const FTransformations&		Transformations;
 	FScratchAllocator&			Scratch;
 	const FIdIndexerBase&		Ids;
 	FLooseIndexers&				LooseIds; // RenameMembers can index new names

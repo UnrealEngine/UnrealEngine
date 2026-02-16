@@ -722,13 +722,15 @@ void Record(TChroniclesOf<FBasic> Out)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+enum class EFlat : uint8 {A=3, B=9, C=0};
+PP_REFLECT_ENUM(PlainProps::Upgrade::Test, EFlat, A, B, C);
+
 struct FStr
 {
 	TArray<char8_t> Data;
 	bool operator==(const FStr&) const = default;
 };
 PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FStr, void, Data);
-
 
 struct FPoints
 {
@@ -746,7 +748,7 @@ struct FRangesA
 	TArray<FPoint>			Points; // SoA <-> AoS
 	TArray<TArray<FPoint>>	Series; // Join <-> Split
 	TArray<char>			Unterminated; // Add <-> Remove null terminator
-	TArray<EFlag>			Sorted; // Reverse opaque enums
+	TArray<EFlat>			Sorted; // Reverse opaque enums
 };
 PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FRangesA, void, Leaves, String, Points, Series, Unterminated, Sorted); 
 
@@ -758,7 +760,7 @@ struct FRangesB
 	TArray<FPoint>			Series;
 	TArray<int32>			SeriesStarts; // Series indices
 	TArray<char>			Terminated;
-	TArray<EFlag>			Reversed;
+	TArray<EFlat>			Reversed;
 	bool operator==(const FRangesB&) const = default;
 };
 PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FRangesB, void, Leaves, String, Points, Series, SeriesStarts, Terminated, Reversed);
@@ -827,8 +829,8 @@ void Record(TChroniclesOf<FRangesB> Out)
 			Terminated << Unterminated << '\0';
 		});
 
-		FOpaqueEnum Flag = Out.NameFlagEnum({"PlainProps::Upgrade::Test", "EFlag"});
-		Out.Add({"Sorted"_Enums(Flag)}, {"Reversed"_Enums(Flag)}, [](FIns In, FOuts Out, FContext Ctx)
+		FOpaqueEnum Flat = Out.NameFlatEnum({"PlainProps::Upgrade::Test", "EFlat"});
+		Out.Add({"Sorted"_Enums(Flat)}, {"Reversed"_Enums(Flat)}, [](FIns In, FOuts Out, FContext Ctx)
 		{
 			TInItems<FInEnum> Sorted = In[0].Enums().Items();
 			TOutItems<FOutEnum> Reversed = Out[0].Enums().New(Sorted.Num(), Ctx);
@@ -1007,6 +1009,7 @@ TEST_CASE_NAMED(FPlainPropsUpgradeTest, "System::PlainProps::Upgrade", "[PlainPr
 		TScopedStructBinding<FPoint, FDefaultRuntime> Point;
 		TScopedStructBinding<FPoints, FDefaultRuntime> Points;
 		TScopedStructBinding<FStr, FDefaultRuntime> Str;
+		TScopedEnumDeclaration<EFlat, EEnumMode::Flat, FDefaultRuntime> Flat;
 		TScopedEnumDeclaration<EFlag, EEnumMode::Flag, FDefaultRuntime> Flag;
 
 		FHistoryPtr History = MakeHistory(GDeltaDeclarations, GIds);
@@ -1016,14 +1019,14 @@ TEST_CASE_NAMED(FPlainPropsUpgradeTest, "System::PlainProps::Upgrade", "[PlainPr
 			{
 				Batch.Save(FRangesA{.Leaves = {0,1,2,3}, .String = {'h','i'}, .Points = {{1,5}, {2,6}, {3,7}}, 
 									.Series = {{}, {{1,2}, {3,4}, {5,6}}, {}, {{7,8}}, {}},
-									.Unterminated = {'l','o'}, .Sorted = {EFlag::A, EFlag::B, EFlag::AB} });
+									.Unterminated = {'l','o'}, .Sorted = {EFlat::A, EFlat::B, EFlat::C} });
 			}, 
 			[](FBatchLoader& Batch)
 			{
 				FRangesB B = Batch.Load<FRangesB>(0);
 				CHECK(B == FRangesB{.Leaves = {EFlag::None, EFlag::A, EFlag::B, EFlag::AB}, .String = {{'h', 'i',}}, .Points = {{1,2,3},{5,6,7}},
 									.Series = {{1,2}, {3,4}, {5,6}, {7,8}}, .SeriesStarts = {0,0,3,3,4}, 
-									.Terminated = {'l','o','\0'}, .Reversed = {EFlag::AB, EFlag::B, EFlag::A}});
+									.Terminated = {'l','o','\0'}, .Reversed = {EFlat::C, EFlat::B, EFlat::A}});
 			});
 	}
 	

@@ -602,6 +602,15 @@ FRangeData FOutRange::NewArithmetics(uint64 Num, FContext Ctx, uint32 SizeOf) co
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+FEnumLoosener::~FEnumLoosener()
+{
+	if (Exists() && !IsFlag())
+	{
+		TMap<uint64, FEnumeratorId> Empty;
+		Swap(reinterpret_cast<FFlatEnumLoosener*>(Ptr & PtrMask)->ConstantNames, Empty);
+	}
+}
+
 FEnumLooseners::FEnumLooseners(TConstArrayView<FEnumTransformation> Xforms, uint32 InNumStructs)
 : Data(Xforms.GetData())
 , NumStructs(InNumStructs)
@@ -720,7 +729,7 @@ FLooseValue FLooseMemberReader::Grab()
 
 	if (Leaf.Enum)
 	{
-		FEnumLoosener Loosener = Looseners[Leaf.Enum.Get()];
+		const FEnumLoosener& Loosener = Looseners[Leaf.Enum.Get()];
 		if (Loosener.Needed())
 		{
 			FEnumeratorData Data = Next.Type.InnermostType.Enum.FlagMode 
@@ -1079,7 +1088,7 @@ static FStructRange LoosenStructRangeOnly(FLooseNestedRange Range, FSchemaId Sch
 }
 
 template<typename T, typename LoosenerType>
-static void LoosenEnums(FEnumLooseData* Dst, TConstArrayView64<T> Src, const LoosenerType& Loosener)
+void LoosenEnums(FEnumLooseData* Dst, TConstArrayView64<T> Src, const LoosenerType& Loosener)
 {
 	for (T Constant : Src)
 	{
@@ -1088,15 +1097,29 @@ static void LoosenEnums(FEnumLooseData* Dst, TConstArrayView64<T> Src, const Loo
 }
 
 template<typename T>
-static void LoosenEnums(FEnumLooseData* Dst, const T* Src, uint64 Num, const FEnumLoosener& Loosener)
+void BitCastEnums(FEnumLooseData* Dst, TConstArrayView64<T> Src)
 {
+	for (T Constant : Src)
+	{
+		*Dst++ = { .Enumerator = BitCast<FEnumeratorData>(uint64(Constant)) };
+	}
+}
+
+template<typename T>
+void LoosenEnums(FEnumLooseData* Dst, const T* Src, uint64 Num, const FEnumLoosener& Loosener)
+{
+	// @see LoosenerRequired()
+	if (!Loosener.Exists())
+	{
+		return BitCastEnums<T>(Dst, MakeArrayView64(Src, Num));
+	}
+
 	return Loosener.IsFlag()	? LoosenEnums<T>(Dst, MakeArrayView64(Src, Num), Loosener.AsFlag())
 								: LoosenEnums<T>(Dst, MakeArrayView64(Src, Num), Loosener.AsFlat());
 }
 
 static FEnumRange LoosenEnums(ELeafWidth SourceWidth, FLooseNestedRange Range, const FEnumLoosener& Loosener, FScratchAllocator& Scratch)
 {
-	check(Loosener.Exists());
 	const void* Src = Range.Data.Enums.Source;
 	FEnumLooseData* Dst = Scratch.AllocateArray<FEnumLooseData>(Range.Num);
 	switch (SourceWidth)
@@ -1424,7 +1447,7 @@ FLooseValue FInstanceUpgrader::Decompose(FEnumMember In, const FEnumDecompositio
 	FEnumeratorData Enumerator = {};
 	if (In.State == ELooseState::Source)
 	{
-		FEnumLoosener Loosener = Ctx.Transformations[In.Schema.Get()].Source;
+		const FEnumLoosener& Loosener = Ctx.Transformations[In.Schema.Get()].Source;
 		Enumerator = In.FlagMode	? Loosen(Loosener.AsFlag(), In.Data.Source)
 									: Loosen(Loosener.AsFlat(), In.Data.Source);
 	}
@@ -2432,6 +2455,19 @@ static void AddInnerIdOutputs(TSet<FDeclId>& OutStructs, TSet<FEnumId>& OutEnums
 	}
 }
 
+
+static bool LoosenerRequired(const FFlatEnumLoosener& Loosener)
+{
+	for (TPair<uint64, FEnumeratorId> Pair : Loosener.ConstantNames)
+	{
+		if (Pair.Key != Pair.Value.Idx)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 static bool LoosenerRequired(const FFlagEnumLoosener& Loosener, uint32 Num)
 {
 	for (uint32 Idx = 0; Idx < Num; ++Idx)
@@ -2442,6 +2478,30 @@ static bool LoosenerRequired(const FFlagEnumLoosener& Loosener, uint32 Num)
 		}
 	}
 	return false;
+}
+
+template<typename T>
+static FEnumLoosener CreateFlatLoosener(const FEnumSchema& Schema, bool bNeeded, FEnumeratorIndexer& Ids, FScratchAllocator& Scratch)
+{
+	FFlatEnumLoosener Out;
+	Out.ConstantNames.Reserve(Schema.Num);
+	const FNameId* Names = Schema.Footer;
+	if (const T* Constants = Schema.ExplicitConstants ? GetConstants<T>(Schema).GetData() : nullptr)
+	{
+		for (uint32 Idx = 0, Num = Schema.Num; Idx < Num; ++Idx)
+		{
+			Out.ConstantNames.Emplace(Constants[Idx], Ids.Index(Names[Idx]));
+		}
+	}
+	else
+	{
+		for (uint32 Idx = 0, Num = Schema.Num; Idx < Num; ++Idx)
+		{
+			Out.ConstantNames.Emplace(Idx, Ids.Index(Names[Idx]));
+		}
+	}
+
+	return LoosenerRequired(Out) ? FEnumLoosener(bNeeded, new (Scratch) FFlatEnumLoosener(MoveTemp(Out))) : FEnumLoosener();
 }
 
 template<typename T>
@@ -2466,13 +2526,6 @@ static FEnumLoosener CreateFlagLoosener(const FEnumSchema& Schema, bool bNeeded,
 	}
 
 	return LoosenerRequired(Out, Schema.Num) ? FEnumLoosener(bNeeded, *new (Scratch) FFlagEnumLoosener(Out)) : FEnumLoosener();
-}
-
-template<typename T>
-static FEnumLoosener CreateFlatLoosener(const FEnumSchema& Schema, bool bNeeded, FEnumeratorIndexer& Ids, FScratchAllocator& Scratch)
-{
-	unimplemented();
-	return FEnumLoosener();
 }
 
 static FEnumLoosener CreateEnumLoosener(const FEnumSchema& Schema, bool bNeeded, FEnumeratorIndexer& Ids, FScratchAllocator& Scratch)
