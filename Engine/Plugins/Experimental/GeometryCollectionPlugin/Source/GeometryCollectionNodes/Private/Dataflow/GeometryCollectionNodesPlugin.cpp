@@ -39,6 +39,7 @@
 #include "Dataflow/SetVertexColorFromFloatArrayNode.h"
 #include "Dataflow/SetVertexColorFromVertexIndicesNode.h"
 #include "Dataflow/SetVertexColorFromVertexSelectionNode.h"
+#include "Dataflow/MeshMedialSkeletonConversionNodes.h"
 #include "Dataflow/DataflowNodeAndPinTypeColors.h"
 #include "Dataflow/DataflowCategoryRegistry.h"
 #include "GeometryCollection/GeometryCollectionObject.h"
@@ -67,6 +68,7 @@ void IGeometryCollectionNodesPlugin::StartupModule()
 	UE::Dataflow::GeometryCollectionArrayNodes();
 	UE::Dataflow::GeometryCollectionDebugNodes();
 	UE::Dataflow::GeometryCollectionSamplingNodes();
+	UE::Dataflow::RegisterMeshMedialSkeletonConversionNodes();
 	UE::Dataflow::GeometryCollectionRemoveMeshOverlapsNode();
 	UE::Dataflow::RegisterGeometryCollectionUVNodes();
 	UE::Dataflow::RegisterGeometryCollectionTextureNodes();

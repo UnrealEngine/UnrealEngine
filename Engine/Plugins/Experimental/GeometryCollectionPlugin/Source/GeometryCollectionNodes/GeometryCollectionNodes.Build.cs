@@ -36,7 +36,8 @@ namespace UnrealBuildTool.Rules
 					"MeshConversion",
 					"MeshConversionEngineTypes",
 					"FractureEngine",
-					"GeometryAlgorithms"
+					"GeometryAlgorithms",
+					"SkeletalMeshDescription"
 				}
 			);
 
@@ -47,6 +48,7 @@ namespace UnrealBuildTool.Rules
 					{
 						"DataflowEditor",
 						"UnrealEd",
+						"SkeletalMeshUtilitiesCommon", // for skeletal mesh conversion
 					}
 					);
 			}
