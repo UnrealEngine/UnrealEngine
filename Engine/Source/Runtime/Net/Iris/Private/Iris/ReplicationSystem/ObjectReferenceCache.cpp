@@ -247,6 +247,21 @@ bool FObjectReferenceCache::RenamePathForPie(uint32 ConnectionId, FString& Str, 
 	}
 }
 
+FNetObjectReference FObjectReferenceCache::GetOrCreateObjectReferenceUsingPath(const UObject* Instance, UReplicationSystem* ReplicationSystem)
+{
+	if (Instance && Instance->IsFullNameStableForNetworking())
+	{
+		FStringTokenStore* LocalStringTokenStore = ReplicationSystem->GetNetTokenStore()->GetDataStore<FStringTokenStore>();
+
+		FString ObjectPath = Instance->GetPathName();
+		const FNetToken ObjectPathToken = LocalStringTokenStore->GetOrCreateToken(ObjectPath);
+
+		return MakeNetObjectReference(FNetRefHandle::GetInvalid(), ObjectPathToken);
+	}
+
+	return GetOrCreateObjectReference(Instance, ReplicationSystem);
+}
+
 FNetRefHandle FObjectReferenceCache::CreateObjectReferenceHandle(const UObject* Object, UReplicationSystem* ReplicationSystem)
 {
 	FNetObjectReference Ref;

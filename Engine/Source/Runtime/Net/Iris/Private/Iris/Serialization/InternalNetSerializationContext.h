@@ -61,6 +61,9 @@ public:
 
 	// If true, allow calling rep notifies
 	uint32 bAllowExecuteRepNotify : 1;
+
+	// If true, always quantize a static object reference using the object's path
+	uint32 bForceObjectPathSerialization : 1 = 0;
 };
 
 inline FInternalNetSerializationContext::FInternalNetSerializationContext()

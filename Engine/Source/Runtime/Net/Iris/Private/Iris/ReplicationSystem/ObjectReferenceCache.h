@@ -49,6 +49,8 @@ struct FObjectReferenceCacheParams
 
 class FObjectReferenceCache
 {
+	template<typename T> friend struct FObjectNetSerializerBase;
+
 public:
 
 	FObjectReferenceCache();
@@ -241,6 +243,9 @@ private:
 	bool CanClientLoadObjectInternal(const UObject* Object, bool bIsDynamic) const;
 	bool ShouldIgnoreWhenMissing(FNetRefHandle RefHandle) const;
 	bool RenamePathForPie(uint32 ConnectionId, FString& Str, bool bReading, UReplicationSystem* ReplicationSystem);
+	
+	// Get or create a NetObjectReference from an object: always using the object path if static, and a NetRefHandle if dynamic.
+	FNetObjectReference GetOrCreateObjectReferenceUsingPath(const UObject* Instance, UReplicationSystem* ReplicationSystem);
 
 	// Get the string path of RefHandle
 	FString FullPath(FNetRefHandle RefHandle, const FNetObjectResolveContext& ResolveContext) const;
