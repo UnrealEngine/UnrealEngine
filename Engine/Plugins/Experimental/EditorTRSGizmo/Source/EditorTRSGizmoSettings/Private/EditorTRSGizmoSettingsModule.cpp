@@ -12,7 +12,6 @@
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
-#include "Settings/EditorStyleSettings.h"
 #include "Styling/AppStyle.h"
 #include "TransformGizmoEditorSettings.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -117,23 +116,6 @@ private:
 	{
 		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
-		if (!EditorStyleSettingChangedHandle.IsValid())
-		{
-			UEditorStyleSettings* EditorStyleSettings = GetMutableDefault<UEditorStyleSettings>();
-			EditorStyleSettingChangedHandle = EditorStyleSettings->OnSettingChanged()
-			.AddLambda([](const FName InPropertyName)
-			{
-				if (InPropertyName == GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, XAxisColor)
-					|| InPropertyName == GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, YAxisColor)
-					|| InPropertyName == GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, ZAxisColor))
-				{
-					// Notify the GizmoManager that a dependent property has changed
-					const UTransformGizmoEditorSettings* Settings = GetDefault<UTransformGizmoEditorSettings>();
-					UEditorInteractiveGizmoManager::OnGizmosParametersChangedDelegate().Broadcast(Settings->GizmosParameters);
-				}
-			});
-		}
-
 		PropertyEditorModule.RegisterCustomClassLayout(
 			UTransformGizmoEditorSettings::StaticClass()->GetFName(),
 			FOnGetDetailCustomizationInstance::CreateStatic(&FTransformGizmoEditorSettingsCustomization::MakeInstance));
@@ -208,21 +190,6 @@ private:
 				PropertyEditorModule->UnregisterCustomClassLayout(TransformGizmoEditorSettingsClassName);
 			}
 		}
-
-		if (EditorStyleSettingChangedHandle.IsValid())
-		{
-			const FName UnrealEdModuleName("UnrealEd");
-			if (FModuleManager::Get().IsModuleLoaded(UnrealEdModuleName))
-			{
-				if (UEditorStyleSettings* EditorStyleSettings = GetMutableDefault<UEditorStyleSettings>())
-				{
-					EditorStyleSettings->OnSettingChanged().Remove(EditorStyleSettingChangedHandle);
-				
-				}	
-			}
-
-			EditorStyleSettingChangedHandle.Reset();
-		}
 	}
 
 	/** Called from StartupModule and sets up console commands for the plugin via IConsoleManager */
@@ -278,9 +245,6 @@ private:
 
 	TWeakPtr<SDockTab> WeakGizmoSettingsTab;
 	TWeakPtr<SDockTab> WeakGizmoTreeTab;
-
-	// For UEditorStyleSettings
-	FDelegateHandle EditorStyleSettingChangedHandle;
 };
 
 const FLazyName FEditorTRSGizmoSettingsModule::GizmoSettingsTabId = TEXT("GizmoSettings");
