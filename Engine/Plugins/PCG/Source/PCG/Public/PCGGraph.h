@@ -119,7 +119,7 @@ struct FPCGGraphDocumentInfo
 
 	/** Saved view position */
 	UPROPERTY()
-	FVector2f SavedViewOffset;
+	FVector2f SavedViewOffset = FVector2f::ZeroVector;
 
 	/** Saved zoom amount */
 	UPROPERTY()
