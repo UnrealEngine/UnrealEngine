@@ -372,7 +372,7 @@ static void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& At
 		switch (Attribute)
 		{
 		case EMaterialCacheAttribute::BaseColor:
-			Layer.RenderFormat     = PF_R8G8B8;
+			Layer.RenderFormat     = PF_R8G8B8A8;
 			Layer.CompressedFormat = PF_DXT5;
 			Layer.bIsSRGB          = true;
 			break;
@@ -388,7 +388,7 @@ static void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& At
 			Layer.CompressedFormat = PF_DXT1;
 			break;
 		case EMaterialCacheAttribute::WorldPosition:
-			Layer.RenderFormat     = PF_R8G8B8;
+			Layer.RenderFormat     = PF_R8G8B8A8;
 			Layer.CompressedFormat = PF_DXT5;
 			break;
 		case EMaterialCacheAttribute::WorldHeight:

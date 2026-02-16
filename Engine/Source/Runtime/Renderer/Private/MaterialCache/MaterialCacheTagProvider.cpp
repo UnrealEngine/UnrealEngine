@@ -64,7 +64,7 @@ void FMaterialCacheTagProvider::CreateDeviceBuffersOrResize(struct FMaterialCach
 	const uint64 MinBufferSize = sizeof(UE::HLSL::FMaterialCacheTagEntry) * Bucket.TagEntries.Num();
 
 	// Can we accomodate for the current entry count?
-	if (Bucket.EntryBuffer.IsValid() && Bucket.EntryBuffer->GetDesc().Size < MinBufferSize)
+	if (Bucket.EntryBuffer.IsValid() && Bucket.EntryBuffer->GetDesc().Size >= MinBufferSize)
 	{
 		return;
 	}
@@ -229,10 +229,12 @@ FMaterialCacheTagBindingData FMaterialCacheTagProvider::GetBindingData(const FGu
 	
 	FMaterialCacheTagBucket* Bucket = *It;
 	Out.TagBufferSRV = Bucket->EntryBufferSRV;
+	check(Out.TagBufferSRV);
 
 	// All virtual textures in the bucket share the same page table
 	IAllocatedVirtualTexture* ReferenceTexture = Bucket->VirtualTextures[0];
 	Out.PageTableSRV = ReferenceTexture->GetPageTableTexture(0);
+	check(Out.PageTableSRV);
 
 	// And all physical textures
 	for (uint32 i = 0; i < ReferenceTexture->GetNumTextureLayers(); i++)
@@ -265,13 +267,11 @@ FMaterialCacheTagUniformData FMaterialCacheTagProvider::GetUniformData(const FGu
 	const uint32 PageBorderSize         = ReferenceTexture->GetTileBorderSize();
 	const float  RcpPhysicalTextureSize = 1.0f / static_cast<float>(ReferenceTexture->GetPhysicalTextureSize(0));
 	const uint32 PageSizeWithBorder     = PageSize + PageBorderSize * 2u;
-	const bool   bPageTableExtraBits    = ReferenceTexture->GetPageTableFormat() == EVTPageTableFormat::UInt32;
-	const float  PackedSignBit          = bPageTableExtraBits ? 1.0f : -1.0f;
 
 	Out.PackedTableUniform.X  = 0xFFFFFFFF;
 	Out.PackedTableUniform.Y  = FMath::AsUInt(static_cast<float>(PageSize) * RcpPhysicalTextureSize);
 	Out.PackedTableUniform.Z  = FMath::AsUInt(static_cast<float>(PageBorderSize) * RcpPhysicalTextureSize);
-	Out.PackedTableUniform.W  = FMath::AsUInt(static_cast<float>(PageSizeWithBorder) * RcpPhysicalTextureSize * PackedSignBit);
+	Out.PackedTableUniform.W  = FMath::AsUInt(static_cast<float>(PageSizeWithBorder) * RcpPhysicalTextureSize);
 	
 	return Out;
 }
