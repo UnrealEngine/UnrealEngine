@@ -187,9 +187,15 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 	 *		return MobilityColumn.Mobility == EComponentMobility::Static;
 	 *	});
 	 */
-		
-	// Empty selection set name is currently the level editor
-	Params.SelectionSetOverride = FName();
+	
+	const FLevelEditorModule* const LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
+	if (LevelEditorModule)
+	{
+		if (auto LevelEditor = LevelEditorModule->GetLevelEditorInstance().Pin())
+		{
+			Params.SelectionSet = LevelEditor->GetMutableElementSelectionSet();
+		}
+	}
 	
 	TSharedRef<ISceneOutliner> TEDSOutlinerShared = CreateTedsOutliner(InitOptions, Params);
 	

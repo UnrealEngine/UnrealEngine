@@ -285,23 +285,13 @@ void FChaosVDWorldOutlinerMode::HandlePostSelectionChange(const UTypedElementSel
 		using namespace UE::Editor::DataStorage;
 		using namespace Chaos::VD::TypedElementDataUtil;
 		
-		RowHandle RowHandle = InvalidRowHandle;
-	
-		if (const FChaosVDSceneParticle* Particle = GetStructDataFromTypedElementHandle<FChaosVDSceneParticle>(SelectedParticlesHandles[0]))
+		if (TTypedElement<ITedsTypedElementBridgeInterface> BridgeInterface =  UTypedElementRegistry::GetInstance()->GetElement<ITedsTypedElementBridgeInterface>(SelectedParticlesHandles[0]))
 		{
-			RowHandle = Particle->GetTedsRowHandle();
-		}
-		else if (const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
-		{
-			RowHandle = Compatibility->FindRowWithCompatibleObject(ActorElementDataUtil::GetActorFromHandle(SelectedParticlesHandles[0]));
-		}
-
-		// Add a selection column in TEDS
-		TedsOutlinerImpl->SetSelection({ RowHandle });
-
-		if (FSceneOutlinerTreeItemPtr TreeItem = SceneOutliner->GetTreeItem(RowHandle, true))
-		{
-			SceneOutliner->ScrollItemIntoView(TreeItem);
+			UE::Editor::DataStorage::RowHandle RowHandle = BridgeInterface.GetRowHandle();
+			if (FSceneOutlinerTreeItemPtr TreeItem = SceneOutliner->GetTreeItem(RowHandle, true))
+			{
+				SceneOutliner->ScrollItemIntoView(TreeItem);
+			}
 		}
 	}
 }
