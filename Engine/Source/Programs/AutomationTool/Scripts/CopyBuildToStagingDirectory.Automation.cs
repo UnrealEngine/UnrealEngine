@@ -5345,11 +5345,13 @@ namespace AutomationScripts
 				{
 					foreach (string FileName in Chunk.Manifest)
 					{
+						string FixedName = FileName.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
+
 						List<ChunkDefinition> Chunks;
-						if (!FileNameToChunks.TryGetValue(FileName, out Chunks))
+						if (!FileNameToChunks.TryGetValue(FixedName, out Chunks))
 						{
 							Chunks = new List<ChunkDefinition>();
-							FileNameToChunks.Add(FileName, Chunks);
+							FileNameToChunks.Add(FixedName, Chunks);
 						}
 						Chunks.Add(Chunk);
 					}
