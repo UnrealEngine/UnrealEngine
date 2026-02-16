@@ -256,6 +256,5 @@ namespace HordeServer.Tests.Issues
 			Assert.IsTrue(groupedIssues[1].Keys.Contains(new IssueKey("MaterialTemplate.ush", IssueKeyType.File)));
 			Assert.IsFalse(groupedIssues[1].Metadata.FindValues("Material").Any());
 		}
-
 	}
 }

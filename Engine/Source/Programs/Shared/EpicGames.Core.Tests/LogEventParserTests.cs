@@ -2,7 +2,10 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -286,7 +289,7 @@ public class LogEventParserTests
 		Assert.AreEqual(1, lowest.MatchCalls);
 		// 0 because of lowest 3 line count requirement
 		Assert.AreEqual(0, capture.Events.Count);
-		
+
 		parser.WriteLine("\t" + LineToLog);
 		Assert.AreEqual(2, highest.MatchCalls);
 		Assert.AreEqual(2, lowest.MatchCalls);
@@ -298,27 +301,27 @@ public class LogEventParserTests
 		Assert.AreEqual(3, lowest.MatchCalls);
 		// 3 because lowest 3 line count requirement is met
 		Assert.AreEqual(3, capture.Events.Count);
-		
+
 		parser.WriteLine("\t" + LineToLog);
 		Assert.AreEqual(4, highest.MatchCalls);
 		// 3 because highest it incomplete hanging
 		Assert.AreEqual(3, lowest.MatchCalls);
 		// 4 because of highest was incomplete hanging
 		Assert.AreEqual(4, capture.Events.Count);
-		
+
 		parser.WriteLine(LineToLog);
 		// 6 because highest gets called again once complete
 		Assert.AreEqual(6, highest.MatchCalls);
 		Assert.AreEqual(4, lowest.MatchCalls);
 		// 4 because of lowest 3 line count requirement
 		Assert.AreEqual(4, capture.Events.Count);
-		
+
 		parser.WriteLine(LineToLog);
 		Assert.AreEqual(7, highest.MatchCalls);
 		Assert.AreEqual(5, lowest.MatchCalls);
 		// 4 because of lowest 3 line count requirement
 		Assert.AreEqual(4, capture.Events.Count);
-		
+
 		parser.WriteLine(LineToLog);
 		Assert.AreEqual(9, highest.MatchCalls);
 		Assert.AreEqual(7, lowest.MatchCalls);
@@ -331,6 +334,339 @@ public class LogEventParserTests
 		// 7 because flushed
 		Assert.AreEqual(7, capture.Events.Count);
 	}
+
+	#region Ignore Pattern Tests
+
+	[TestMethod]
+	public void TestDiscoverIgnorePatternFiles_EngineDir()
+	{
+		using TempWorkspace workspace = new();
+		workspace.CreatePatternFile("Engine/Build/Horde/IgnorePatterns.txt", ".*test.*");
+
+		List<FileReference> files = LogEventParser.DiscoverIgnorePatternFiles(workspace.Dir);
+
+		Assert.AreEqual(1, files.Count);
+		Assert.IsTrue(files[0].FullName.Contains("Engine", StringComparison.Ordinal));
+	}
+
+	[TestMethod]
+	public void TestDiscoverIgnorePatternFiles_ProjectDir()
+	{
+		using TempWorkspace workspace = new();
+		workspace.CreatePatternFile("Engine/Build/Horde/IgnorePatterns.txt", ".*engine.*");
+		workspace.CreatePatternFile("MyGame/Build/Horde/IgnorePatterns.txt", ".*game.*");
+
+		List<FileReference> files = LogEventParser.DiscoverIgnorePatternFiles(workspace.Dir);
+
+		Assert.AreEqual(2, files.Count);
+		Assert.IsTrue(files.Any(f => f.FullName.Contains("Engine", StringComparison.Ordinal)));
+		Assert.IsTrue(files.Any(f => f.FullName.Contains("MyGame", StringComparison.Ordinal)));
+	}
+
+	[TestMethod]
+	public void TestDiscoverIgnorePatternFiles_RestrictedAndPlatforms()
+	{
+		using TempWorkspace workspace = new();
+		workspace.CreatePatternFile("Engine/Build/Horde/IgnorePatterns.txt", ".*engine.*");
+		workspace.CreatePatternFile("Engine/Restricted/ConsoleX/Build/Horde/IgnorePatterns.txt", ".*consolex.*");
+		workspace.CreatePatternFile("MyGame/Platforms/PS5/Build/Horde/IgnorePatterns.txt", ".*ps5.*");
+
+		List<FileReference> files = LogEventParser.DiscoverIgnorePatternFiles(workspace.Dir);
+
+		Assert.AreEqual(3, files.Count);
+		Assert.IsTrue(files.Any(f => f.FullName.Contains(Path.Combine("Engine", "Build"), StringComparison.Ordinal)));
+		Assert.IsTrue(files.Any(f => f.FullName.Contains("ConsoleX", StringComparison.Ordinal)));
+		Assert.IsTrue(files.Any(f => f.FullName.Contains("PS5", StringComparison.Ordinal)));
+	}
+
+	[TestMethod]
+	public void TestDiscoverIgnorePatternFiles_ProjectRestrictedSubdirs()
+	{
+		using TempWorkspace workspace = new();
+		workspace.CreatePatternFile("MyGame/Build/Horde/IgnorePatterns.txt", ".*game.*");
+		workspace.CreatePatternFile("MyGame/Restricted/Internal/Build/Horde/IgnorePatterns.txt", ".*internal.*");
+		workspace.CreatePatternFile("MyGame/Platforms/Switch/Build/Horde/IgnorePatterns.txt", ".*switch.*");
+
+		List<FileReference> files = LogEventParser.DiscoverIgnorePatternFiles(workspace.Dir);
+
+		Assert.AreEqual(3, files.Count);
+		Assert.IsTrue(files.Any(f => f.FullName.Contains(Path.Combine("MyGame", "Build"), StringComparison.Ordinal)));
+		Assert.IsTrue(files.Any(f => f.FullName.Contains("Internal", StringComparison.Ordinal)));
+		Assert.IsTrue(files.Any(f => f.FullName.Contains("Switch", StringComparison.Ordinal)));
+	}
+
+	[TestMethod]
+	public void TestDiscoverIgnorePatternFiles_EmptyWorkspace()
+	{
+		using TempWorkspace workspace = new();
+
+		List<FileReference> files = LogEventParser.DiscoverIgnorePatternFiles(workspace.Dir);
+
+		Assert.AreEqual(0, files.Count);
+	}
+
+	[TestMethod]
+	public void TestDiscoverIgnorePatternFiles_EngineDirNotDuplicated()
+	{
+		using TempWorkspace workspace = new();
+		workspace.CreatePatternFile("Engine/Build/Horde/IgnorePatterns.txt", ".*test.*");
+
+		List<FileReference> files = LogEventParser.DiscoverIgnorePatternFiles(workspace.Dir);
+
+		// Engine should appear only once even though it's both the explicit engine dir and a top-level dir
+		int engineCount = files.Count(f => f.FullName.Contains(Path.Combine("Engine", "Build", "Horde", "IgnorePatterns.txt"), StringComparison.Ordinal));
+		Assert.AreEqual(1, engineCount);
+	}
+
+	[TestMethod]
+	public void TestDiscoverIgnorePatternFiles_CustomEnginePath()
+	{
+		using TempWorkspace workspace = new();
+		workspace.CreatePatternFile("CustomEngine/Build/Horde/IgnorePatterns.txt", ".*custom.*");
+		workspace.CreatePatternFile("Engine/Build/Horde/IgnorePatterns.txt", ".*default.*");
+
+		List<FileReference> files = LogEventParser.DiscoverIgnorePatternFiles(workspace.Dir, "CustomEngine");
+
+		// Both should be discovered - CustomEngine as the engine dir, Engine as a top-level dir
+		Assert.AreEqual(2, files.Count);
+		Assert.IsTrue(files.Any(f => f.FullName.Contains("CustomEngine", StringComparison.Ordinal)));
+		Assert.IsTrue(files.Any(f => f.FullName.Contains(Path.Combine("Engine", "Build"), StringComparison.Ordinal)));
+	}
+
+	[TestMethod]
+	public async Task TestReadIgnorePatterns_ValidPatternsAsync()
+	{
+		using TempWorkspace workspace = new();
+		FileReference file = workspace.CreatePatternFile("patterns.txt",
+			".*warning.*\n.*error X4000.*\n.*LNK4099.*");
+
+		LoggerCapture capture = new();
+		using LogEventParser parser = new(capture);
+		await parser.ReadIgnorePatternsAsync(file);
+
+		Assert.AreEqual(3, parser.IgnorePatterns.Count);
+		// Verify source file is tracked on each entry
+		foreach (IgnorePatternEntry entry in parser.IgnorePatterns)
+		{
+			Assert.AreEqual(file.FullName, entry.SourceFile);
+		}
+	}
+
+	[TestMethod]
+	public async Task TestReadIgnorePatterns_CommentsAndBlankLinesAsync()
+	{
+		using TempWorkspace workspace = new();
+		FileReference file = workspace.CreatePatternFile("patterns.txt",
+			"# This is a comment\n" +
+			"\n" +
+			".*warning.*\n" +
+			"   # Indented comment\n" +
+			"  \n" +
+			".*error.*");
+
+		LoggerCapture capture = new();
+		using LogEventParser parser = new(capture);
+		await parser.ReadIgnorePatternsAsync(file);
+
+		// Only non-comment, non-blank lines should be loaded
+		Assert.AreEqual(2, parser.IgnorePatterns.Count);
+	}
+
+	[TestMethod]
+	public async Task TestReadIgnorePatterns_InvalidRegexAsync()
+	{
+		using TempWorkspace workspace = new();
+		FileReference file = workspace.CreatePatternFile("patterns.txt",
+			".*valid_pattern.*\n" +
+			"[invalid_unclosed_bracket\n" +
+			".*another_valid.*");
+
+		LoggerCapture capture = new();
+		using LogEventParser parser = new(capture);
+		await parser.ReadIgnorePatternsAsync(file);
+
+		// Invalid regex should be skipped, valid ones still loaded
+		Assert.AreEqual(2, parser.IgnorePatterns.Count);
+		// Warning should have been logged about the invalid pattern
+		Assert.IsTrue(capture.Events.Any(e => e.Level == LogLevel.Warning));
+	}
+
+	[TestMethod]
+	public void TestIgnorePattern_SuppressesMatchedError()
+	{
+		LoggerCapture capture = new();
+		TestMatcher matcher = new(LogEventPriority.Highest, LogLevel.Error);
+
+		using (LogEventParser parser = new(capture))
+		{
+			parser.AddMatchers([matcher]);
+			parser.IgnorePatterns.Add(new IgnorePatternEntry(new Regex(".*hello.*", RegexOptions.Compiled), "test"));
+			parser.WriteLine(LineToLog); // LineToLog is "hello"
+		}
+
+		// The error should be suppressed - line is logged at Information level (not Error)
+		Assert.AreEqual(1, capture.Events.Count);
+		Assert.AreEqual(LogLevel.Information, capture.Events[0].Level);
+	}
+
+	[TestMethod]
+	public void TestIgnorePattern_DoesNotSuppressNonMatchingLine()
+	{
+		LoggerCapture capture = new();
+		TestMatcher matcher = new(LogEventPriority.Highest, LogLevel.Error);
+
+		using (LogEventParser parser = new(capture))
+		{
+			parser.AddMatchers([matcher]);
+			parser.IgnorePatterns.Add(new IgnorePatternEntry(new Regex(".*goodbye.*", RegexOptions.Compiled), "test"));
+			parser.WriteLine(LineToLog); // LineToLog is "hello", doesn't match ".*goodbye.*"
+		}
+
+		// The error should NOT be suppressed since the ignore pattern doesn't match
+		Assert.AreEqual(1, capture.Events.Count);
+		Assert.AreEqual(LogLevel.Error, capture.Events[0].Level);
+	}
+
+	[TestMethod]
+	public void TestIgnorePattern_MultiplePatterns()
+	{
+		LoggerCapture capture = new();
+		TestMatcher matcher = new(LogEventPriority.Highest, LogLevel.Error);
+
+		using (LogEventParser parser = new(capture))
+		{
+			parser.AddMatchers([matcher]);
+			parser.IgnorePatterns.Add(new IgnorePatternEntry(new Regex(".*unrelated.*", RegexOptions.Compiled), "test"));
+			parser.IgnorePatterns.Add(new IgnorePatternEntry(new Regex(".*hello.*", RegexOptions.Compiled), "test"));
+			parser.IgnorePatterns.Add(new IgnorePatternEntry(new Regex(".*other.*", RegexOptions.Compiled), "test"));
+			parser.WriteLine(LineToLog);
+		}
+
+		// Second pattern should match, suppressing the error
+		Assert.AreEqual(1, capture.Events.Count);
+		Assert.AreEqual(LogLevel.Information, capture.Events[0].Level);
+	}
+
+	[TestMethod]
+	public void TestIgnorePattern_StructuredProperties()
+	{
+		LoggerCapture capture = new();
+		TestMatcher matcher = new(LogEventPriority.Highest, LogLevel.Error);
+
+		using (LogEventParser parser = new(capture))
+		{
+			parser.AddMatchers([matcher]);
+			parser.IgnorePatterns.Add(new IgnorePatternEntry(new Regex(".*hello.*", RegexOptions.Compiled), "/workspace/Engine/Build/Horde/IgnorePatterns.txt"));
+			parser.WriteLine(LineToLog);
+		}
+
+		Assert.AreEqual(1, capture.Events.Count);
+		Assert.AreEqual(LogLevel.Information, capture.Events[0].Level);
+
+		// Verify structured properties are present
+		Assert.IsNotNull(capture.Events[0].Properties);
+		KeyValuePair<string, object?>? fileProperty = capture.Events[0].Properties?.FirstOrDefault(p => p.Key == "IgnorePatternFile");
+		KeyValuePair<string, object?>? patternProperty = capture.Events[0].Properties?.FirstOrDefault(p => p.Key == "IgnorePattern");
+		Assert.IsNotNull(fileProperty);
+		Assert.AreEqual("/workspace/Engine/Build/Horde/IgnorePatterns.txt", fileProperty.Value.Value?.ToString());
+		Assert.IsNotNull(patternProperty);
+		Assert.AreEqual(".*hello.*", patternProperty.Value.Value?.ToString());
+	}
+
+	[TestMethod]
+	public void TestIgnorePattern_RegexTimeoutHandled()
+	{
+		LoggerCapture capture = new();
+		TestMatcher matcher = new(LogEventPriority.Highest, LogLevel.Error);
+
+		using (LogEventParser parser = new(capture))
+		{
+			parser.AddMatchers([matcher]);
+			// Pathological pattern with very short timeout to trigger RegexMatchTimeoutException
+			parser.IgnorePatterns.Add(new IgnorePatternEntry(new Regex(@"(a+)+$", RegexOptions.None, TimeSpan.FromTicks(1)), "test"));
+			// String that causes catastrophic backtracking: many 'a's followed by non-'a'
+			parser.WriteLine(new string('a', 50) + "!");
+		}
+
+		// The error should NOT be suppressed because the pattern either timed out or didn't match.
+		// In either case, the line should appear as an error event.
+		Assert.IsTrue(capture.Events.Any(e => e.Level == LogLevel.Error));
+	}
+
+	[TestMethod]
+	public async Task TestReadIgnorePatternsFromWorkspaceAsync()
+	{
+		using TempWorkspace workspace = new();
+		workspace.CreatePatternFile("Engine/Build/Horde/IgnorePatterns.txt", ".*engine_warning.*");
+		workspace.CreatePatternFile("MyGame/Build/Horde/IgnorePatterns.txt", ".*game_warning.*");
+
+		LoggerCapture capture = new();
+		using LogEventParser parser = new(capture);
+		await parser.ReadIgnorePatternsFromWorkspaceAsync(workspace.Dir);
+
+		Assert.AreEqual(2, parser.IgnorePatterns.Count);
+	}
+
+	[TestMethod]
+	public async Task TestReadIgnorePatternsFromWorkspace_WithRestrictedDirsAsync()
+	{
+		using TempWorkspace workspace = new();
+		workspace.CreatePatternFile("Engine/Build/Horde/IgnorePatterns.txt", ".*engine.*");
+		workspace.CreatePatternFile("Engine/Restricted/Internal/Build/Horde/IgnorePatterns.txt", ".*internal.*");
+		workspace.CreatePatternFile("MyGame/Build/Horde/IgnorePatterns.txt", ".*game.*");
+
+		LoggerCapture capture = new();
+		using LogEventParser parser = new(capture);
+		await parser.ReadIgnorePatternsFromWorkspaceAsync(workspace.Dir);
+
+		Assert.AreEqual(3, parser.IgnorePatterns.Count);
+	}
+
+	[TestMethod]
+	public async Task TestReadIgnorePatterns_MissingAdditionalFilesAsync()
+	{
+		LoggerCapture capture = new();
+		using LogEventParser parser = new(capture);
+		FileReference missingFile = new(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "nonexistent.txt"));
+		await parser.ReadIgnorePatternsAsync([missingFile]);
+
+		// No patterns should be loaded
+		Assert.AreEqual(0, parser.IgnorePatterns.Count);
+		// Warning should have been logged about missing file
+		Assert.IsTrue(capture.Events.Any(e => e.Level == LogLevel.Warning));
+	}
+
+	[TestMethod]
+	public async Task TestReadIgnorePatterns_AdditionalFilesLoadedAsync()
+	{
+		using TempWorkspace workspace = new();
+		FileReference file1 = workspace.CreatePatternFile("extra/patterns1.txt", ".*pattern1.*");
+		FileReference file2 = workspace.CreatePatternFile("extra/patterns2.txt", ".*pattern2.*\n.*pattern3.*");
+
+		LoggerCapture capture = new();
+		using LogEventParser parser = new(capture);
+		await parser.ReadIgnorePatternsAsync([file1, file2]);
+
+		Assert.AreEqual(3, parser.IgnorePatterns.Count);
+	}
+
+	[TestMethod]
+	public async Task TestReadIgnorePatterns_MixedValidAndMissingAdditionalFilesAsync()
+	{
+		using TempWorkspace workspace = new();
+		FileReference validFile = workspace.CreatePatternFile("extra/patterns.txt", ".*valid.*");
+		FileReference missingFile = new(Path.Combine(workspace.Dir.FullName, "nonexistent.txt"));
+
+		LoggerCapture capture = new();
+		using LogEventParser parser = new(capture);
+		await parser.ReadIgnorePatternsAsync([validFile, missingFile]);
+
+		// Valid file patterns loaded, missing file logged as warning
+		Assert.AreEqual(1, parser.IgnorePatterns.Count);
+		Assert.IsTrue(capture.Events.Any(e => e.Level == LogLevel.Warning));
+	}
+
+	#endregion
 
 	private const string LogLineProperty = "LogLine";
 	private const string LineToLog = "hello";
@@ -384,7 +720,7 @@ public class LogEventParserTests
 
 		public string GetMatcherName() => Priority.ToString();
 	}
-	
+
 	private class TestHangingLinesMatcher(LogEventPriority priority, LogLevel level, int requiredLineCount = 1) : ILogEventMatcher
 	{
 		public LogEventMatch? Match(ILogCursor cursor)
@@ -407,5 +743,39 @@ public class LogEventParserTests
 		public int MatchCalls { get; private set; } = 0;
 
 		public string GetMatcherName() => Priority.ToString();
+	}
+
+	/// <summary>
+	/// Helper class for creating temporary workspace directory structures for testing
+	/// </summary>
+	private class TempWorkspace : IDisposable
+	{
+		public DirectoryReference Dir { get; }
+
+		public TempWorkspace()
+		{
+			Dir = new DirectoryReference(Path.Combine(Path.GetTempPath(), "HordeTest_" + Guid.NewGuid().ToString("N")));
+			Directory.CreateDirectory(Dir.FullName);
+		}
+
+		public FileReference CreatePatternFile(string relativePath, string contents)
+		{
+			string fullPath = Path.Combine(Dir.FullName, relativePath);
+			Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+			File.WriteAllText(fullPath, contents);
+			return new FileReference(fullPath);
+		}
+
+		public void Dispose()
+		{
+			try
+			{
+				Directory.Delete(Dir.FullName, true);
+			}
+			catch
+			{
+				// Best effort cleanup
+			}
+		}
 	}
 }

@@ -122,6 +122,13 @@ namespace EpicGames.Core
 	}
 
 	/// <summary>
+	/// An ignore pattern with metadata about its source file
+	/// </summary>
+	/// <param name="Pattern">The compiled regex pattern</param>
+	/// <param name="SourceFile">Absolute path to the file that defined this pattern</param>
+	public readonly record struct IgnorePatternEntry(Regex Pattern, string SourceFile);
+
+	/// <summary>
 	/// Turns raw text output into structured logging events
 	/// </summary>
 	/// <remarks>
@@ -132,6 +139,16 @@ namespace EpicGames.Core
 	public partial class LogEventParser : IDisposable
 	{
 		/// <summary>
+		/// Timeout applied to each ignore pattern regex match.
+		/// </summary>
+		static readonly TimeSpan s_ignorePatternTimeout = TimeSpan.FromMilliseconds(200);
+
+		/// <summary>
+		/// Timeout applied to each ignore pattern regex match. Exposed for derived classes.
+		/// </summary>
+		protected static TimeSpan IgnorePatternTimeout => s_ignorePatternTimeout;
+
+		/// <summary>
 		/// A list of enabled event matchers for this parser.
 		/// </summary>
 		public IEnumerable<ILogEventMatcher> EnabledMatchers => [.. _enabledMatchers];
@@ -139,7 +156,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// List of patterns to ignore
 		/// </summary>
-		public List<Regex> IgnorePatterns { get; } = [];
+		public List<IgnorePatternEntry> IgnorePatterns { get; } = [];
 
 		/// <summary>
 		/// A list of matchers all matchers, including disabled matchers.
@@ -301,6 +318,7 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="rootDir"></param>
 		/// <returns></returns>
+		[Obsolete("Use ReadIgnorePatternsFromWorkspaceAsync or DiscoverIgnorePatternFiles instead")]
 		public async Task ReadIgnorePatternsAsync(DirectoryReference rootDir)
 		{
 			Stopwatch timer = Stopwatch.StartNew();
@@ -344,19 +362,28 @@ namespace EpicGames.Core
 		{
 			string[] lines = await FileReference.ReadAllLinesAsync(ignorePatternFile);
 
-			List<Regex> patterns = [];
-			foreach (string line in lines)
+			List<IgnorePatternEntry> entries = [];
+			for (int idx = 0; idx < lines.Length; idx++)
 			{
-				string trimLine = line.Trim();
+				string trimLine = lines[idx].Trim();
 				if (trimLine.Length > 0 && trimLine[0] != '#')
 				{
-					patterns.Add(new Regex(trimLine));
+					try
+					{
+						Regex regex = new(trimLine, RegexOptions.Compiled, s_ignorePatternTimeout);
+						entries.Add(new IgnorePatternEntry(regex, ignorePatternFile.FullName));
+					}
+					catch (ArgumentException ex)
+					{
+						_logger.LogWarning("Invalid regex in {File} line {LineNumber}: {Pattern} ({Message})",
+							ignorePatternFile, idx + 1, trimLine, ex.Message);
+					}
 				}
 			}
 
 			lock (IgnorePatterns)
 			{
-				IgnorePatterns.AddRange(patterns);
+				IgnorePatterns.AddRange(entries);
 			}
 		}
 
@@ -369,6 +396,189 @@ namespace EpicGames.Core
 				if (DirectoryReference.Exists(subDir))
 				{
 					directories.AddRange(DirectoryReference.EnumerateDirectories(subDir));
+				}
+			}
+		}
+
+		static IgnorePatternEntry? FindMatchingIgnorePattern(List<IgnorePatternEntry> ignorePatterns, string line, ILogger logger)
+		{
+			foreach (IgnorePatternEntry entry in ignorePatterns)
+			{
+				try
+				{
+					if (entry.Pattern.IsMatch(line))
+					{
+						return entry;
+					}
+				}
+				catch (RegexMatchTimeoutException)
+				{
+					logger.LogWarning("Ignore pattern timed out on line (pattern: {Pattern}): {Line}",
+						entry.Pattern.ToString(), line.Length > 200 ? line[..200] + "..." : line);
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Writes a line that was suppressed by an ignore pattern, including structured properties
+		/// identifying which pattern file and regex caused the suppression.
+		/// </summary>
+		void WriteIgnoredLine(string line, IgnorePatternEntry ignoredBy)
+		{
+			KeyValuePair<string, object?>[] state =
+			[
+				new(MessageTemplate.FormatPropertyName, "{IgnoredLine}"),
+				new("IgnoredLine", line),
+				new("IgnorePatternFile", ignoredBy.SourceFile),
+				new("IgnorePattern", ignoredBy.Pattern.ToString()),
+			];
+
+			_logger.Log(LogLevel.Information, KnownLogEvents.None, state, null, (s, _) => line);
+		}
+
+		/// <summary>
+		/// Discover all IgnorePatterns.txt files in a workspace by scanning Engine, project,
+		/// and Restricted/Platforms subdirectories.
+		/// </summary>
+		public static List<FileReference> DiscoverIgnorePatternFiles(DirectoryReference workspaceDir, string enginePath = "Engine")
+		{
+			HashSet<DirectoryReference> scannedDirs = [];
+			List<DirectoryReference> baseDirs = [];
+
+			// Engine directory
+			DirectoryReference engineDir = DirectoryReference.Combine(workspaceDir, enginePath);
+			scannedDirs.Add(engineDir);
+			baseDirs.Add(engineDir);
+
+			// All top-level workspace directories
+			if (DirectoryReference.Exists(workspaceDir))
+			{
+				foreach (DirectoryReference subDir in DirectoryReference.EnumerateDirectories(workspaceDir))
+				{
+					if (scannedDirs.Add(subDir))
+					{
+						baseDirs.Add(subDir);
+					}
+				}
+			}
+
+			// Restricted/Platforms under each base directory
+			int count = baseDirs.Count;
+			for (int idx = 0; idx < count; idx++)
+			{
+				foreach (string subFolder in new[] { "Restricted", "Platforms" })
+				{
+					DirectoryReference subDir = DirectoryReference.Combine(baseDirs[idx], subFolder);
+					if (DirectoryReference.Exists(subDir))
+					{
+						foreach (DirectoryReference child in DirectoryReference.EnumerateDirectories(subDir))
+						{
+							if (scannedDirs.Add(child))
+							{
+								baseDirs.Add(child);
+							}
+						}
+					}
+				}
+			}
+
+			// Find all existing IgnorePatterns.txt files
+			List<FileReference> files = [];
+			foreach (DirectoryReference baseDir in baseDirs)
+			{
+				FileReference file = FileReference.Combine(baseDir, "Build", "Horde", "IgnorePatterns.txt");
+				if (FileReference.Exists(file))
+				{
+					files.Add(file);
+				}
+			}
+			return files;
+		}
+
+		/// <summary>
+		/// Legacy ignore pattern file discovery - scans only Engine + Engine/Restricted/* + Engine/Platforms/*.
+		/// Use <see cref="DiscoverIgnorePatternFiles"/> for expanded workspace-wide scanning.
+		/// </summary>
+		public static List<FileReference> DiscoverLegacyIgnorePatternFiles(DirectoryReference workspaceDir, string enginePath = "Engine")
+		{
+			DirectoryReference engineDir = DirectoryReference.Combine(workspaceDir, enginePath);
+			List<DirectoryReference> baseDirs = [engineDir];
+			AddRestrictedDirs(baseDirs, "Restricted");
+			AddRestrictedDirs(baseDirs, "Platforms");
+
+			List<FileReference> files = [];
+			foreach (DirectoryReference baseDir in baseDirs)
+			{
+				FileReference file = FileReference.Combine(baseDir, "Build", "Horde", "IgnorePatterns.txt");
+				if (FileReference.Exists(file))
+				{
+					files.Add(file);
+				}
+			}
+			return files;
+		}
+
+		/// <summary>
+		/// Read ignore patterns from the workspace, scanning Engine and project directories
+		/// </summary>
+		public async Task ReadIgnorePatternsFromWorkspaceAsync(DirectoryReference workspaceDir, string enginePath = "Engine")
+		{
+			Stopwatch timer = Stopwatch.StartNew();
+
+			List<FileReference> files = DiscoverIgnorePatternFiles(workspaceDir, enginePath);
+
+			List<(FileReference, Task)> tasks = [];
+			foreach (FileReference file in files)
+			{
+				_logger.LogDebug("Reading ignore patterns from {File}...", file);
+				tasks.Add((file, ReadIgnorePatternsAsync(file)));
+			}
+
+			foreach ((FileReference file, Task task) in tasks)
+			{
+				try
+				{
+					await task;
+				}
+				catch (Exception ex)
+				{
+					_logger.LogError(ex, "Exception reading patterns from {File}: {Message}", file, ex.Message);
+				}
+			}
+
+			_logger.LogDebug("Read {PatternCount} ignore patterns from {FileCount} files in {TimeMs}ms",
+				IgnorePatterns.Count, tasks.Count, timer.ElapsedMilliseconds);
+		}
+
+		/// <summary>
+		/// Read ignore patterns from additional file paths
+		/// </summary>
+		public async Task ReadIgnorePatternsAsync(IEnumerable<FileReference> additionalFiles)
+		{
+			List<(FileReference, Task)> tasks = [];
+			foreach (FileReference file in additionalFiles)
+			{
+				if (FileReference.Exists(file))
+				{
+					_logger.LogDebug("Reading ignore patterns from {File}...", file);
+					tasks.Add((file, ReadIgnorePatternsAsync(file)));
+				}
+				else
+				{
+					_logger.LogWarning("Ignore pattern file not found: {File}", file);
+				}
+			}
+
+			foreach ((FileReference file, Task task) in tasks)
+			{
+				try
+				{
+					await task;
+				}
+				catch (Exception ex)
+				{
+					_logger.LogError(ex, "Exception reading patterns from {File}: {Message}", file, ex.Message);
 				}
 			}
 		}
@@ -660,11 +870,11 @@ namespace EpicGames.Core
 					else if (_matchingEnabled >= 0 && !disableMatching)
 					{
 						(ILogEventMatcher? matcher, LogEventMatch? match) = MatchEvent();
-						
+
 						// Bail out if we need more data, or match is incomplete
 						if (_buffer.Length < 1024 && !bFlush && (_buffer.NeedMoreData || match is { IsComplete: false }))
 						{
-							if (!_buffer.NeedMoreData && !IgnorePatterns.Any(ignorePattern => ignorePattern.IsMatch(line)))
+							if (!_buffer.NeedMoreData && FindMatchingIgnorePattern(IgnorePatterns, line, _logger) == null)
 							{
 								WriteEvents(match!.Events);
 								Debug.Assert(matcher != null);
@@ -675,12 +885,20 @@ namespace EpicGames.Core
 						}
 
 						// Report the error to the listeners
-						// If we did match something, check if it's not negated by an ignore pattern. We typically have relatively few errors and many more ignore patterns than matchers, so it's quicker 
+						// If we did match something, check if it's not negated by an ignore pattern. We typically have relatively few errors and many more ignore patterns than matchers, so it's quicker
 						// to check them in response to an identified error than to treat them as matchers of their own.
-						if (match != null && !IgnorePatterns.Any(ignorePattern => ignorePattern.IsMatch(line)))
+						if (match != null)
 						{
-							WriteEvents(match.Events);
-							_buffer.Advance(match.Events.Count);
+							IgnorePatternEntry? ignoredBy = FindMatchingIgnorePattern(IgnorePatterns, line, _logger);
+							if (ignoredBy == null)
+							{
+								WriteEvents(match.Events);
+								_buffer.Advance(match.Events.Count);
+								continue;
+							}
+
+							WriteIgnoredLine(line, ignoredBy.Value);
+							_buffer.MoveNext();
 							continue;
 						}
 					}

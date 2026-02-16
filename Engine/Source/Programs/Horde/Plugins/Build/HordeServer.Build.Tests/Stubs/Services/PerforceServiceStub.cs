@@ -33,7 +33,8 @@ namespace HordeServer.Tests.Stubs.Services
 			}
 		}
 
-		public class Commit : ICommit
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1034")]
+		public sealed class Commit : ICommit
 		{
 			public StreamId StreamId { get; }
 

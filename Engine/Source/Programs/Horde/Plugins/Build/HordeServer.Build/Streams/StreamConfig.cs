@@ -167,6 +167,14 @@ namespace HordeServer.Streams
 		public string EnginePath { get; set; } = "Engine";
 
 		/// <summary>
+		/// Additional file paths (relative to workspace root) containing ignore patterns for the log parser.
+		/// Each file should contain one regex per line, with lines starting with '#' treated as comments.
+		/// Inherits from ProjectConfig and appends stream-level entries.
+		/// </summary>
+		[ConfigMergeStrategy(ConfigMergeStrategy.Append)]
+		public List<string>? IgnorePatternFiles { get; set; }
+
+		/// <summary>
 		/// The perforce cluster containing the stream
 		/// </summary>
 		public string ClusterName { get; set; } = PerforceCluster.DefaultName;
@@ -346,6 +354,18 @@ namespace HordeServer.Streams
 			foreach ((string wid, WorkspaceConfig wc) in projectConfig.WorkspaceTypes)
 			{
 				WorkspaceTypes.TryAdd(wid, wc);
+			}
+
+			if (projectConfig.IgnorePatternFiles != null && projectConfig.IgnorePatternFiles.Count > 0)
+			{
+				if (IgnorePatternFiles == null)
+				{
+					IgnorePatternFiles = new List<string>(projectConfig.IgnorePatternFiles);
+				}
+				else
+				{
+					IgnorePatternFiles.InsertRange(0, projectConfig.IgnorePatternFiles);
+				}
 			}
 
 			ConfigObject.MergeDefaults(AgentTypes.Select(x => (x.Key, x.Value.Base, x.Value)));

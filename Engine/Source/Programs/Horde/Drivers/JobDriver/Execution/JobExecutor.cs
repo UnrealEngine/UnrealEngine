@@ -1814,48 +1814,59 @@ namespace JobDriver.Execution
 			return result;
 		}
 
-		static void AddRestrictedDirs(List<DirectoryReference> directories, string subFolder)
+		async Task LoadIgnorePatternsAsync(LogEventParser parser, DirectoryReference workspaceDir, ILogger logger)
 		{
-			int numDirs = directories.Count;
-			for (int idx = 0; idx < numDirs; idx++)
+			List<FileReference> patternFiles;
+			if (Batch.EnableExpandedIgnorePatterns)
 			{
-				DirectoryReference subDir = DirectoryReference.Combine(directories[idx], subFolder);
-				if (DirectoryReference.Exists(subDir))
+				patternFiles = LogEventParser.DiscoverIgnorePatternFiles(workspaceDir, EnginePath);
+			}
+			else
+			{
+				patternFiles = LogEventParser.DiscoverLegacyIgnorePatternFiles(workspaceDir, EnginePath);
+			}
+
+			await parser.ReadIgnorePatternsAsync(patternFiles);
+
+			// Read additional config-specified ignore pattern files (expanded mode only)
+			if (Batch.EnableExpandedIgnorePatterns)
+			{
+				HashSet<FileReference> discoveredFiles = new HashSet<FileReference>(patternFiles);
+				List<FileReference> configFiles = ValidateConfigPatternFiles(workspaceDir, discoveredFiles, logger);
+				if (configFiles.Count > 0)
 				{
-					directories.AddRange(DirectoryReference.EnumerateDirectories(subDir));
+					await parser.ReadIgnorePatternsAsync(configFiles);
 				}
 			}
+
+			logger.LogInformation("Loaded {PatternCount} ignore patterns from workspace", parser.IgnorePatterns.Count);
 		}
 
-		async Task<List<string>> ReadIgnorePatternsAsync(DirectoryReference workspaceDir, ILogger logger)
+		List<FileReference> ValidateConfigPatternFiles(DirectoryReference workspaceDir, HashSet<FileReference> discoveredFiles, ILogger logger)
 		{
-			List<DirectoryReference> baseDirs = new List<DirectoryReference>();
-			baseDirs.Add(DirectoryReference.Combine(workspaceDir, EnginePath));
-			AddRestrictedDirs(baseDirs, "Restricted");
-			AddRestrictedDirs(baseDirs, "Platforms");
+			string workspacePrefix = workspaceDir.FullName.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+			List<FileReference> validFiles = new List<FileReference>();
 
-			List<string> ignorePatternLines = new List<string>();
-			foreach (DirectoryReference baseDir in baseDirs)
+			foreach (string relativePath in Batch.IgnorePatternFiles)
 			{
-				FileReference ignorePatternFile = FileReference.Combine(baseDir, "Build", "Horde", "IgnorePatterns.txt");
-				if (FileReference.Exists(ignorePatternFile))
+				string normalizedPath = Path.GetFullPath(Path.Combine(workspaceDir.FullName, relativePath));
+				if (!normalizedPath.StartsWith(workspacePrefix, StringComparison.OrdinalIgnoreCase))
 				{
-					logger.LogInformation("Reading ignore patterns from {File}...", ignorePatternFile);
-					ignorePatternLines.AddRange(await FileReference.ReadAllLinesAsync(ignorePatternFile));
+					logger.LogWarning("Ignoring config-specified pattern file outside workspace: {Path}", relativePath);
+					continue;
 				}
+
+				FileReference configPatternFile = new FileReference(normalizedPath);
+				if (discoveredFiles.Contains(configPatternFile))
+				{
+					logger.LogDebug("Config-specified file already discovered by auto-scan, skipping: {File}", configPatternFile);
+					continue;
+				}
+
+				validFiles.Add(configPatternFile);
 			}
 
-			HashSet<string> ignorePatterns = new HashSet<string>(StringComparer.Ordinal);
-			foreach (string line in ignorePatternLines)
-			{
-				string trimLine = line.Trim();
-				if (trimLine.Length > 0 && trimLine[0] != '#')
-				{
-					ignorePatterns.Add(trimLine);
-				}
-			}
-
-			return ignorePatterns.ToList();
+			return validFiles;
 		}
 
 		static FileReference GetCleanupScript(DirectoryReference workspaceDir)
@@ -1892,7 +1903,7 @@ namespace JobDriver.Execution
 		/// </summary>
 		protected static async Task ExecuteLeaseCleanupScriptAsync(DirectoryReference workspaceDir, ILogger logger)
 		{
-			using (LogParser parser = new LogParser(logger, new List<string>()))
+			using (LogParser parser = new LogParser(logger))
 			{
 				FileReference leaseCleanupScript = GetLeaseCleanupScript(workspaceDir);
 				await ExecuteCleanupScriptAsync(leaseCleanupScript, parser, logger);
@@ -2194,11 +2205,10 @@ namespace JobDriver.Execution
 				FileUtils.ForceDeleteDirectoryContents(telemetryDir);
 			}
 
-			List<string> ignorePatterns = await ReadIgnorePatternsAsync(workspaceDir, jobLogger);
-
 			int exitCode;
-			using (LogParser filter = new LogParser(jobLogger, ignorePatterns))
+			using (LogParser filter = new LogParser(jobLogger))
 			{
+				await LoadIgnorePatternsAsync(filter, workspaceDir, jobLogger);
 				await ExecuteCleanupScriptAsync(cleanupScript, filter, jobLogger);
 				try
 				{

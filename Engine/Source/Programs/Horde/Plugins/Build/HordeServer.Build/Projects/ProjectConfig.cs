@@ -97,6 +97,13 @@ namespace HordeServer.Projects
 		public Dictionary<string, WorkspaceConfig> WorkspaceTypes { get; set; } = [];
 
 		/// <summary>
+		/// Additional ignore pattern files applied to all streams in this project.
+		/// Streams can append additional files via their own IgnorePatternFiles property.
+		/// Paths are relative to workspace root.
+		/// </summary>
+		public List<string>? IgnorePatternFiles { get; set; }
+
+		/// <summary>
 		/// Telemetry store for Horde data for this project
 		/// </summary>
 		public TelemetryStoreId TelemetryStoreId { get; set; }
