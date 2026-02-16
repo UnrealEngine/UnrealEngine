@@ -28,6 +28,7 @@ namespace PCGSplineSamplerConstants
 	const FName AlphaAttributeName = TEXT("Alpha");
 	const FName DistanceAttributeName = TEXT("Distance");
 	const FName InputKeyAttributeName = TEXT("InputKey");
+	const FName InterpTypeAttributeName = TEXT("InterpType");
 }
 
 UENUM()

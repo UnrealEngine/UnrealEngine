@@ -29,6 +29,7 @@ UPCGCreateSplineSettings::UPCGCreateSplineSettings()
 	{
 		ArriveTangentAttribute = PCGSplineSamplerConstants::ArriveTangentAttributeName;
 		LeaveTangentAttribute = PCGSplineSamplerConstants::LeaveTangentAttributeName;
+		InterpTypeAttribute = PCGSplineSamplerConstants::InterpTypeAttributeName;
 	}
 }
 
@@ -104,6 +105,7 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 
 		const FPCGMetadataAttribute<FVector>* ArriveTangentAttribute = nullptr;
 		const FPCGMetadataAttribute<FVector>* LeaveTangentAttribute = nullptr;
+		const FPCGMetadataAttribute<int32>* InterpTypeAttribute = nullptr;
 
 		if (Settings->bApplyCustomTangents && !Settings->bLinear)
 		{
@@ -133,6 +135,22 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 			LeaveTangentAttribute = static_cast<const FPCGMetadataAttribute<FVector>*>(LeaveTangentBaseAttribute);
 		}
 
+		if (Settings->bUseInterpTypeAttribute)
+		{
+			const UPCGMetadata* PointMetadata = PointData->ConstMetadata();
+			check(PointMetadata);
+
+			FName LocalPointAttributeName = ((Settings->InterpTypeAttribute == NAME_None) ? PointMetadata->GetLatestAttributeNameOrNone() : Settings->InterpTypeAttribute);
+			const FPCGMetadataAttributeBase* InterpTypeBaseAttribute = PointMetadata->GetConstAttribute(LocalPointAttributeName);
+			if (!InterpTypeBaseAttribute || InterpTypeBaseAttribute->GetTypeId() != PCG::Private::MetadataTypes<int32>::Id)
+			{
+				PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("PointTypeAttributeMissing", "Point Type Attribute '{0}' does not exist or is not an int32."), FText::FromString(LocalPointAttributeName.ToString())));
+				continue;
+			}
+
+			InterpTypeAttribute = static_cast<const FPCGMetadataAttribute<int32>*>(InterpTypeBaseAttribute);
+		}
+
 		UPCGSplineData* SplineData = FPCGContext::NewObject_AnyThread<UPCGSplineData>(Context);
 		SplineData->InitializeFromData(PointData);
 		AActor* SplineActor = TargetActor;
@@ -147,14 +165,14 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 
 		const FTransform SplineActorTransform = SplineActor->GetTransform();
 		
-		ESplinePointType::Type PointType = ESplinePointType::Curve;
+		ESplinePointType::Type FixedPointType = ESplinePointType::Curve;
 		if (Settings->bLinear)
 		{
-			PointType = ESplinePointType::Linear;
+			FixedPointType = ESplinePointType::Linear;
 		}
 		else if (Settings->bApplyCustomTangents)
 		{
-			PointType = ESplinePointType::CurveCustomTangent;
+			FixedPointType = ESplinePointType::CurveCustomTangent;
 		}
 
 		FConstPCGPointValueRanges InRanges(PointData);
@@ -171,7 +189,7 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 				LeaveTangentAttribute ? LeaveTangentAttribute->GetValueFromItemKey(PointMetadataEntry) : FVector::ZeroVector,
 				PointTransform.GetRotation().Rotator(),
 				PointTransform.GetScale3D(),
-				PointType);
+				InterpTypeAttribute ? static_cast<ESplinePointType::Type>(InterpTypeAttribute->GetValueFromItemKey(PointMetadataEntry)) : FixedPointType);
 
 			SplineEntryKeys.Emplace(PointMetadataEntry);
 			bHasAValidEntry |= (PointMetadataEntry != PCGInvalidEntryKey);
