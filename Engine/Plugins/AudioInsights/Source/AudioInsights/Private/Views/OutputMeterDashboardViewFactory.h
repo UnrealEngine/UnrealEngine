@@ -2,17 +2,19 @@
 #pragma once
 
 #include "AudioMeterChannelInfo.h"
-#include "Containers/Ticker.h"
+#include "LoudnessMeterSettings.h"
+#include "LoudnessMeterWidgetView.h"
+#include "Providers/OutputMeterTraceProvider.h"
 #include "Providers/SubmixTraceProvider.h"
 #include "Views/SubmixDashboardViewFactory.h"
 
 namespace UE::Audio::Insights
 {
-	class FOutputMeterDashboardViewFactory : public IDashboardViewFactory, public TSharedFromThis<FOutputMeterDashboardViewFactory>
+	class FOutputMeterDashboardViewFactory : public FTraceDashboardViewFactoryBase, public TSharedFromThis<FOutputMeterDashboardViewFactory>
 	{
 	public:
 		FOutputMeterDashboardViewFactory(TSharedRef<FSubmixDashboardViewFactory> SubmixDashboard);
-		virtual ~FOutputMeterDashboardViewFactory();
+		virtual ~FOutputMeterDashboardViewFactory() = default;
 
 		virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
 		virtual FText GetDisplayName() const override;
@@ -21,16 +23,29 @@ namespace UE::Audio::Insights
 		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
 
 	private:
-		void Tick(float InElapsed);
-		void HandleSessionInstanceUpdated();
-		void ProcessDeviceData(const FSubmixTraceProvider::FDeviceData& DeviceData);
+		void InitLoudnessMeterWidgetView();
+
+		void UpdateDataViewEntries();
+		void UpdateAudioMeterInfo();
+		void UpdateLoudnessValues();
+
+		virtual void ProcessEntries(FTraceDashboardViewFactoryBase::EProcessReason Reason) override;
+
 		TArray<FAudioMeterChannelInfo> GetAudioMeterChannelInfo() const;
 
+		TSharedPtr<FOutputMeterTraceProvider> OutputMeterProvider;
+		TArray<TSharedPtr<IDashboardDataViewEntry>> DataViewEntries;
+
+		// Audio meter related members
 		TSharedPtr<const FSubmixTraceProvider> SubmixProvider;
-		FTSTicker::FDelegateHandle TickerHandle;
-		FDelegateHandle SessionInstanceUpdatedDelegateHandle;
 		TOptional<uint64> ProcessedUpdateId;
-		TSharedPtr<FSubmixDashboardEntry> SubmixDashboardEntry;
+		FAudioMeterInfo AudioMeterInfo;
+
+		// Loudness meters related members
+		FLoudnessMeterSettings LoudnessMeterSettings;
+		AudioWidgetsCore::FLoudnessMeterWidgetView LoudnessMeterWidgetView;
+		float TruePeakMaxValueDb = MIN_VOLUME_DECIBELS;
+		bool bIsLoudnessMeterInitialized = false;
 	};
 } // namespace UE::Audio::Insights
 

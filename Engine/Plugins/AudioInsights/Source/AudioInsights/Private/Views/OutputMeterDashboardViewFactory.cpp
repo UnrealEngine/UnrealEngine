@@ -3,9 +3,9 @@
 
 #include "Algo/Find.h"
 #include "AudioDefines.h"
+#include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
 #include "DSP/Dsp.h"
-#include "ISessionServicesModule.h"
 #include "SAudioMeterWidget.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/SOverlay.h"
@@ -14,17 +14,29 @@
 
 namespace UE::Audio::Insights
 {
-	FOutputMeterDashboardViewFactory::FOutputMeterDashboardViewFactory(TSharedRef<FSubmixDashboardViewFactory> SubmixDashboard)
-		: SubmixProvider(SubmixDashboard->FindProvider<FSubmixTraceProvider>())
+	namespace FOutputMeterDashboardViewFactoryPrivate
 	{
-	}
-
-	FOutputMeterDashboardViewFactory::~FOutputMeterDashboardViewFactory()
-	{
-		if (TickerHandle.IsValid())
+		const FOutputMeterDashboardEntry& CastEntry(const IDashboardDataViewEntry& InData)
 		{
-			FTSTicker::RemoveTicker(TickerHandle);
-		}
+			return static_cast<const FOutputMeterDashboardEntry&>(InData);
+		};
+	} // namespace FOutputMeterDashboardViewFactoryPrivate
+
+
+	FOutputMeterDashboardViewFactory::FOutputMeterDashboardViewFactory(TSharedRef<FSubmixDashboardViewFactory> SubmixDashboard)
+		: FTraceDashboardViewFactoryBase()
+		, SubmixProvider(SubmixDashboard->FindProvider<FSubmixTraceProvider>())
+	{
+		FTraceModule& AudioInsightsTraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
+
+		OutputMeterProvider = MakeShared<FOutputMeterTraceProvider>();
+
+		AudioInsightsTraceModule.AddTraceProvider(OutputMeterProvider);
+
+		Providers = TArray<TSharedPtr<FTraceProviderBase>>
+		{
+			OutputMeterProvider
+		};
 	}
 
 	EDefaultDashboardTabStack FOutputMeterDashboardViewFactory::GetDefaultTabStack() const
@@ -47,65 +59,205 @@ namespace UE::Audio::Insights
 		return FSlateStyle::Get().CreateIcon("AudioInsights.Icon");
 	}
 
+	void FOutputMeterDashboardViewFactory::InitLoudnessMeterWidgetView()
+	{
+		using namespace AudioWidgetsCore;
+
+		// ValuesDisplayOrderParams
+		FLoudnessMeterWidgetView::FDisplayOrderParams ValuesDisplayOrderParams;
+
+		ValuesDisplayOrderParams.PermutationIndex.BindLambda([this]() { return LoudnessMeterSettings.ValuesOrderingPermutation; });
+		ValuesDisplayOrderParams.OnPermutationChanged.BindLambda([this](int32 NewPermutationIndex)
+		{
+			LoudnessMeterSettings.ValuesOrderingPermutation = NewPermutationIndex;
+		});
+
+		// MetersDisplayOrderParams
+		FLoudnessMeterWidgetView::FDisplayOrderParams MetersDisplayOrderParams;
+
+		MetersDisplayOrderParams.PermutationIndex.BindLambda([this]() { return LoudnessMeterSettings.MetersOrderingPermutation; });
+		MetersDisplayOrderParams.OnPermutationChanged.BindLambda([this](int32 NewPermutationIndex)
+		{
+			LoudnessMeterSettings.MetersOrderingPermutation = NewPermutationIndex;
+		});
+
+		// LoudnessMetrics
+		LoudnessMeterSettings.TruePeak.bShowValue = false;
+		LoudnessMeterSettings.TruePeak.bShowMeter = true;
+
+		FLoudnessMeterWidgetView::FLoudnessMetric LoudnessMetrics[] =
+		{
+			{
+				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterSettings, TruePeak),
+				.DisplayName = LOCTEXT("TruePeakDisplayName", "True Peak"),
+				.MeterMetric = EAudioMeterMetric::Decibels,
+				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]()
+				{
+					return TruePeakMaxValueDb;
+				}),
+				.OnClicked = FSimpleDelegate::CreateSPLambda(this, [this]() { TruePeakMaxValueDb = MIN_VOLUME_DECIBELS; })
+			}
+		};
+
+		for (AudioWidgetsCore::FLoudnessMeterWidgetView::FLoudnessMetric& LoudnessMetric : LoudnessMetrics)
+		{
+			if (const FProperty* DisplayOptionsProperty = FLoudnessMeterSettings::StaticStruct()->FindPropertyByName(LoudnessMetric.Name))
+			{
+				// Show value
+				LoudnessMetric.bShowValue.BindLambda([this, DisplayOptionsProperty]()
+				{
+					const FLoudnessMeterDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMeterDisplayOptions>(&LoudnessMeterSettings);
+					return DisplayOptions->bShowValue;
+				});
+
+				LoudnessMetric.OnShowValueToggleRequested.BindLambda([this, DisplayOptionsProperty]()
+				{
+					FLoudnessMeterDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMeterDisplayOptions>(&LoudnessMeterSettings);
+					DisplayOptions->bShowValue = (!DisplayOptions->bShowValue) ? true : false;
+				});
+
+				// Show Meter
+				LoudnessMetric.bShowMeter.BindLambda([this, DisplayOptionsProperty]()
+				{
+					const FLoudnessMeterDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMeterDisplayOptions>(&LoudnessMeterSettings);
+					return DisplayOptions->bShowMeter;
+				});
+
+				LoudnessMetric.OnShowMeterToggleRequested.BindLambda([this, DisplayOptionsProperty]()
+				{
+					FLoudnessMeterDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMeterDisplayOptions>(&LoudnessMeterSettings);
+					DisplayOptions->bShowMeter = (!DisplayOptions->bShowMeter) ? true : false;
+				});
+
+				// Color
+				LoudnessMetric.Color.BindLambda([this, DisplayOptionsProperty]()
+				{
+					const FLoudnessMeterDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMeterDisplayOptions>(&LoudnessMeterSettings);
+					return DisplayOptions->Color;
+				});
+
+				LoudnessMetric.OnColorChanged.BindLambda([this, DisplayOptionsProperty](FLinearColor NewColor)
+				{
+					FLoudnessMeterDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMeterDisplayOptions>(&LoudnessMeterSettings);
+					DisplayOptions->Color = NewColor;
+				});
+
+				LoudnessMetric.OnResetColorRequested.BindLambda([this, DisplayOptionsProperty]()
+				{
+					FLoudnessMeterDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMeterDisplayOptions>(&LoudnessMeterSettings);
+					DisplayOptions->Color = FLoudnessMeterWidgetView::GetDefaultMeterColor();
+				});
+			}
+		}
+
+		LoudnessMeterWidgetView.InitValuesDisplayOrder(ValuesDisplayOrderParams);
+		LoudnessMeterWidgetView.InitMetersDisplayOrder(MetersDisplayOrderParams);
+
+		for (const FLoudnessMeterWidgetView::FLoudnessMetric& LoudnessMetric : LoudnessMetrics)
+		{
+			LoudnessMeterWidgetView.AddLoudnessMetric(LoudnessMetric);
+		}
+	}
+
 	TSharedRef<SWidget> FOutputMeterDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
 	{
-		if (!TickerHandle.IsValid())
+		if (!bIsLoudnessMeterInitialized)
 		{
-			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("FOutputMeterDashboardViewFactory"), 0.0f, [this](float DeltaTime)
-				{
-					Tick(DeltaTime);
-					return true;
-				});
+			InitLoudnessMeterWidgetView();
+			bIsLoudnessMeterInitialized = true;
 		}
 
 		return SNew(SOverlay)
+			.Clipping(EWidgetClipping::ClipToBounds)
 			+ SOverlay::Slot()
 			[
 				SNew(SColorBlock)
-					.Color(FSlateStyle::Get().GetColor("AudioInsights.Analyzers.BackgroundColor"))
+				.Color(FSlateStyle::Get().GetColor("AudioInsights.Analyzers.BackgroundColor"))
 			]
 			+ SOverlay::Slot()
 			[
-				SNew(SVerticalBox)
+				SNew(SSplitter)
+				.Orientation(Orient_Vertical)
+				.ResizeMode(ESplitterResizeMode::Fill)
+				.Clipping(EWidgetClipping::ClipToBounds)
+				.PhysicalSplitterHandleSize(4.0f)
+				.HitDetectionSplitterHandleSize(6.0f)
+				+ SSplitter::Slot()
+				.Value(0.5f)
+				[
+					LoudnessMeterWidgetView.MakeWidget()
+				]
+				+ SSplitter::Slot()
+				.Value(0.5f)
+				[
+					SNew(SVerticalBox)
 					+ SVerticalBox::Slot()
 					.FillHeight(1.0f)
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Fill)
 					[
 						SNew(SAudioMeterWidget)
-							.Orientation(EOrientation::Orient_Vertical)
-							.BackgroundColor(FLinearColor::Transparent)
-							.MeterBackgroundColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterBackgroundColor)
-							.MeterValueColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterValueColor)
-							.MeterPeakColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterPeakColor)
-							.MeterClippingColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterClippingColor)
-							.MeterScaleColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterScaleColor)
-							.MeterScaleLabelColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterScaleLabelColor)
-							.MeterChannelInfo(TAttribute<TArray<FAudioMeterChannelInfo>>::CreateSP(this, &FOutputMeterDashboardViewFactory::GetAudioMeterChannelInfo))
+						.Orientation(EOrientation::Orient_Vertical)
+						.BackgroundColor(FLinearColor::Transparent)
+						.MeterBackgroundColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterBackgroundColor)
+						.MeterValueColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterValueColor)
+						.MeterPeakColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterPeakColor)
+						.MeterClippingColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterClippingColor)
+						.MeterScaleColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterScaleColor)
+						.MeterScaleLabelColor(FAudioMeterDefaultColorWidgetStyle::GetDefault().MeterScaleLabelColor)
+						.MeterChannelInfo(TAttribute<TArray<FAudioMeterChannelInfo>>::CreateSP(this, &FOutputMeterDashboardViewFactory::GetAudioMeterChannelInfo))
 					]
+				]
 			];
 	}
 
-	void FOutputMeterDashboardViewFactory::Tick(float InElapsed)
+	void FOutputMeterDashboardViewFactory::UpdateDataViewEntries()
 	{
-		// Try and subscribe to OnSessionInstanceUpdated events if not already:
-		if (!SessionInstanceUpdatedDelegateHandle.IsValid())
+		const TSharedPtr<const FOutputMeterTraceProvider> Provider = FindProvider<const FOutputMeterTraceProvider>();
+		if (Provider.IsValid())
 		{
-			ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
-			if (TSharedPtr<ISessionManager> SessionManager = SessionServicesModule.GetSessionManager())
+			if (const FOutputMeterTraceProvider::FDeviceData* DeviceData = Provider->FindFilteredDeviceData())
 			{
-				SessionInstanceUpdatedDelegateHandle = SessionManager->OnSessionInstanceUpdated().AddSP(this, &FOutputMeterDashboardViewFactory::HandleSessionInstanceUpdated);
+				DataViewEntries.Reset();
+
+				auto TransformEntry = [](const typename FOutputMeterTraceProvider::FEntryPair& Pair)
+				{
+					return StaticCastSharedPtr<IDashboardDataViewEntry>(Pair.Value);
+				};
+
+				Algo::Transform(*DeviceData, DataViewEntries, TransformEntry);
+			}
+			else
+			{
+				if (!DataViewEntries.IsEmpty())
+				{
+					DataViewEntries.Empty();
+				}
 			}
 		}
+	}
 
+	void FOutputMeterDashboardViewFactory::UpdateAudioMeterInfo()
+	{
 		if (SubmixProvider.IsValid())
 		{
 			const uint64 LastUpdateId = SubmixProvider->GetLastUpdateId();
+
 			if (ProcessedUpdateId != LastUpdateId)
 			{
 				if (const FSubmixTraceProvider::FDeviceData* DeviceData = SubmixProvider->FindFilteredDeviceData())
 				{
-					ProcessDeviceData(*DeviceData);
+					// Try and find the FSubmixDashboardEntry for the main submix with updated audio meter values
+					const auto IsMainSubmixEntryPair = [](const FSubmixTraceProvider::FEntryPair& EntryPair) { return EntryPair.Value->IsMainSubmix(); };
+
+					const FSubmixTraceProvider::FEntryPair* MainSubmixEntryPair = Algo::FindByPredicate(*DeviceData, IsMainSubmixEntryPair);
+
+					TSharedPtr<FSubmixDashboardEntry> MainSubmixDashboardEntry = MainSubmixEntryPair ? MainSubmixEntryPair->Value : nullptr;
+
+					if (MainSubmixDashboardEntry.IsValid())
+					{
+						AudioMeterInfo = MainSubmixDashboardEntry->AudioMeterInfo.Get();
+					}
 				}
 
 				ProcessedUpdateId = LastUpdateId;
@@ -113,58 +265,43 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FOutputMeterDashboardViewFactory::HandleSessionInstanceUpdated()
+	void FOutputMeterDashboardViewFactory::UpdateLoudnessValues()
 	{
-		if (SubmixDashboardEntry.IsValid())
+		if (!DataViewEntries.IsEmpty())
 		{
-			// As we may have just gotten a valid session, we request starting of the envelope follower:
-			FSubmixDashboardViewFactory::SendSubmixEnvelopeFollowerCVar(true, *SubmixDashboardEntry);
+			const FOutputMeterDashboardEntry& OutputMeterEntry = FOutputMeterDashboardViewFactoryPrivate::CastEntry(*DataViewEntries[0].Get());
+			TruePeakMaxValueDb = FMath::Max<float>(TruePeakMaxValueDb, OutputMeterEntry.TruePeakMaxValueDb);
 		}
 	}
 
-	void FOutputMeterDashboardViewFactory::ProcessDeviceData(const FSubmixTraceProvider::FDeviceData& DeviceData)
+	void FOutputMeterDashboardViewFactory::ProcessEntries(FTraceDashboardViewFactoryBase::EProcessReason Reason)
 	{
-		// Try and find the FSubmixDashboardEntry for the main submix:
-		const auto IsMainSubmixEntryPair = [](const FSubmixTraceProvider::FEntryPair& EntryPair) { return EntryPair.Value->IsMainSubmix(); };
-		const FSubmixTraceProvider::FEntryPair* MainSubmixEntryPair = Algo::FindByPredicate(DeviceData, IsMainSubmixEntryPair);
-		TSharedPtr<FSubmixDashboardEntry> MainSubmixDashboardEntry = (MainSubmixEntryPair) ? MainSubmixEntryPair->Value : nullptr;
+		UpdateDataViewEntries();
 
-		if (SubmixDashboardEntry != MainSubmixDashboardEntry)
-		{
-			SubmixDashboardEntry = MainSubmixDashboardEntry;
+		UpdateAudioMeterInfo();
+		UpdateLoudnessValues();
 
-			if (SubmixDashboardEntry.IsValid())
-			{
-				// Request starting of envelope follower:
-				FSubmixDashboardViewFactory::SendSubmixEnvelopeFollowerCVar(true, *SubmixDashboardEntry);
-			}
-		}
+		LoudnessMeterWidgetView.RefreshVisibleLoudnessMetrics();
 	}
 
 	TArray<FAudioMeterChannelInfo> FOutputMeterDashboardViewFactory::GetAudioMeterChannelInfo() const
 	{
 		TArray<FAudioMeterChannelInfo> MeterChannelInfo;
 
-		if (SubmixDashboardEntry.IsValid())
+		if (!AudioMeterInfo.EnvelopeValues.IsEmpty())
 		{
-			const FAudioMeterInfo& AudioMeterInfo = *SubmixDashboardEntry->AudioMeterInfo;
-			const TArray<float>& EnvelopeValues = AudioMeterInfo.EnvelopeValues;
-
-			if (!EnvelopeValues.IsEmpty())
+			MeterChannelInfo.Reserve(AudioMeterInfo.EnvelopeValues.Num());
+			for (const float EnvelopeValue : AudioMeterInfo.EnvelopeValues)
 			{
-				MeterChannelInfo.Reserve(EnvelopeValues.Num());
-				for (const float EnvelopeValue : EnvelopeValues)
-				{
-					MeterChannelInfo.Emplace(::Audio::ConvertToDecibels(EnvelopeValue), MIN_VOLUME_DECIBELS, MIN_VOLUME_DECIBELS);
-				}
+				MeterChannelInfo.Emplace(::Audio::ConvertToDecibels(EnvelopeValue), MIN_VOLUME_DECIBELS, MIN_VOLUME_DECIBELS);
 			}
-			else
+		}
+		else
+		{
+			MeterChannelInfo.Reserve(AudioMeterInfo.NumChannels);
+			while (MeterChannelInfo.Num() < AudioMeterInfo.NumChannels)
 			{
-				MeterChannelInfo.Reserve(AudioMeterInfo.NumChannels);
-				while (MeterChannelInfo.Num() < AudioMeterInfo.NumChannels)
-				{
-					MeterChannelInfo.Emplace(MIN_VOLUME_DECIBELS, MIN_VOLUME_DECIBELS, MIN_VOLUME_DECIBELS);
-				}
+				MeterChannelInfo.Emplace(MIN_VOLUME_DECIBELS, MIN_VOLUME_DECIBELS, MIN_VOLUME_DECIBELS);
 			}
 		}
 
