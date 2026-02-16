@@ -77,10 +77,13 @@ protected:
 	struct FNodeSizeMapData
 	{
 		/** How big the asset is */
-		SIZE_T AssetSize;
+		SIZE_T AssetSize = 0;
 
 		/** Whether it has a known size or not */
-		bool bHasKnownSize;
+		bool bHasKnownSize = false;
+
+		/** Number of external/generated packages discovered for this asset */
+		int32 ExternalPackageCount = 0;
 
 		/** Data from the asset registry about this asset */
 		FAssetData AssetData;
@@ -96,6 +99,9 @@ protected:
 
 	/** Recursively discovers and loads dependent assets, building up a tree map node hierarchy */
 	void GatherDependenciesRecursively(TSharedPtr<class FAssetThumbnailPool>& AssetThumbnailPool, TMap<FAssetIdentifier, TSharedPtr<class FTreeMapNodeData>>& VisitedAssetIdentifiers, const TArray<FAssetIdentifier>& AssetIdentifiers, const FPrimaryAssetId& FilterPrimaryAsset, const TSharedPtr<FTreeMapNodeData>& ParentTreeMapNode, TSharedPtr<FTreeMapNodeData>& SharedRootNode, int32& NumAssetsWhichFailedToLoad);
+
+	/** Gather all external/generated packages tied to the provided asset */
+	void GatherExternalPackages(const FAssetData CurrentAssetData, FName AssetPackageName, TSharedRef<FTreeMapNodeData> ChildTreeMapNode, TMap<FAssetIdentifier, TSharedPtr<FTreeMapNodeData>>& VisitedAssetIdentifiers);
 
 	/** After the node tree is built up, this function is called to generate nice labels for the nodes and to do a final clean-up pass on the tree */
 	void FinalizeNodesRecursively(TSharedPtr<FTreeMapNodeData>& Node, const TSharedPtr<FTreeMapNodeData>& SharedRootNode, int32& TotalAssetCount, SIZE_T& TotalSize, bool& bAnyUnknownSizes);
@@ -123,6 +129,7 @@ protected:
 	void FindReferencesForSelectedAssets() const;
 	void ShowAssetAuditForSelectedAssets() const;
 	void ShowAssetAuditForReferencedAssets() const;
+	void CopyPackageName() const;
 	bool CanMakeCollectionWithDependencies(ECollectionShareType::Type ShareType) const;
 	void MakeCollectionWithDependencies(ECollectionShareType::Type ShareType);
 	bool CanMakeCollectionWithDependencies(TSharedPtr<ICollectionContainer> CollectionContainer, ECollectionShareType::Type ShareType) const;

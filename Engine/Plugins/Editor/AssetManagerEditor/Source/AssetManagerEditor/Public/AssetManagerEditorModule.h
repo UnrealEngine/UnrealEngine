@@ -203,6 +203,22 @@ public:
 	UE_API void LoadRegistryTimestamp();
 
 	// Functions to forward on to the RegistryState, either the owned one or the editor's global State.
+	FAssetData GetAssetByPackageName(FName PackageName) const
+	{
+		if (bIsEditor)
+		{
+			TArray<FAssetData> Assets;
+			AssetRegistryPrivate->GetAssetsByPackageName(PackageName, Assets, true /* bIncludeOnlyOnDiskAssets */);
+			return Assets.Num() > 0 ? Assets[0] : FAssetData();
+		}
+		else if (RegistryStatePrivate)
+		{
+			TArray<const FAssetData*> Assets = RegistryStatePrivate->CopyAssetsByPackageName(PackageName);
+			return Assets.Num() > 0 ? *Assets[0] : FAssetData();
+		}
+		return FAssetData();
+	}
+
 	FAssetData GetAssetByObjectPath(const FSoftObjectPath& ObjectPath) const
 	{
 		if (bIsEditor)
@@ -290,6 +306,58 @@ public:
 		{
 			return TOptional<FAssetPackageData>();
 		}
+	}
+
+	bool GetAssets(const FARFilter& Filter, TArray<FAssetData>& OutAssets) const
+	{
+		if (bIsEditor)
+		{
+			return AssetRegistryPrivate->GetAssets(Filter, OutAssets);
+		}
+		else if (RegistryStatePrivate)
+		{
+			FARCompiledFilter CompiledFilter;
+			CompiledFilter.PackageNames.Append(Filter.PackageNames);
+			CompiledFilter.bIncludeOnlyOnDiskAssets = Filter.bIncludeOnlyOnDiskAssets;
+			
+			if (Filter.PackagePaths.Num() > 0)
+			{
+				if (Filter.bRecursivePaths)
+				{
+					// Gather all sub-paths by enumerating known paths in the registry
+					TSet<FName> AllPaths;
+					RegistryStatePrivate->EnumerateAllPaths([&AllPaths](FName Path)
+					{
+						AllPaths.Add(Path);
+					});
+
+					// Filter the paths to keep only those matching the requested paths
+					for (const FName& RequestedPath : Filter.PackagePaths)
+					{
+						const FString RequestedPathStr = RequestedPath.ToString() / TEXT("");
+						for (const FName& CandidatePath : AllPaths)
+						{
+							const FString CandidatePathStr = CandidatePath.ToString();
+							if (CandidatePath == RequestedPath || CandidatePathStr.StartsWith(RequestedPathStr))
+							{
+								CompiledFilter.PackagePaths.Add(CandidatePath);
+							}
+						}
+					}
+				}
+				else
+				{
+					for (const FName& Path : Filter.PackagePaths)
+					{
+						CompiledFilter.PackagePaths.Add(Path);
+					}
+				}
+			}
+
+			RegistryStatePrivate->GetAssets(CompiledFilter, {}, OutAssets);
+			return true;
+		}
+		return false;
 	}
 
 };
