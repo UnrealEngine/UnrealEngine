@@ -46,12 +46,11 @@ UUserDefinedStruct* FStructureEditorUtils::CreateUserDefinedStruct(UObject* InPa
 	if (UserDefinedStructEnabled())
 	{
 		Struct = NewObject<UUserDefinedStruct>(InParent, Name, Flags);
-		check(Struct);
-		Struct->EditorData = NewObject<UUserDefinedStructEditorData>(Struct, NAME_None, RF_Transactional);
-		check(Struct->EditorData);
+		UUserDefinedStructEditorData* EditorData = NewObject<UUserDefinedStructEditorData>(Struct, NAME_None, RF_Transactional);
+		Struct->EditorData = EditorData;
+		EditorData->MetaData.Add(FBlueprintTags::BlueprintType, TEXT("true"));
 
 		Struct->Guid = FGuid::NewGuid();
-		Struct->SetMetaData(TEXT("BlueprintType"), TEXT("true"));
 		Struct->Bind();
 		Struct->StaticLink(true);
 		Struct->Status = UDSS_Error;

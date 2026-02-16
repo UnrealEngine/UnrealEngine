@@ -7,6 +7,7 @@
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 
+#include "Blueprint/BlueprintSupport.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "PropertyBagDetails.h"
 
@@ -26,12 +27,14 @@ namespace UE::StructUtils::Private
 		Struct->Guid = FGuid::NewGuid();
 		if (Args.bIsBlueprintType)
 		{
-			Struct->SetMetaData("BlueprintType", TEXT("true"));
+			UDSEditorData->MetaData.Add(FBlueprintTags::BlueprintType, TEXT("true"));
 		}
 		if (!Args.bAddPropertyIDToPropertyName)
 		{
-			Struct->SetMetaData(NAME_GeneratePropertyWithoutID, TEXT("true"));
+			UDSEditorData->MetaData.Add(NAME_GeneratePropertyWithoutID, TEXT("true"));
 		}
+		TMap<FName, FString>& Map = Struct->GetPackage()->GetMetaData().ObjectMetaDataMap.FindOrAdd(FSoftObjectPath(Struct));
+		Map.Append(UDSEditorData->MetaData);
 
 		Struct->Bind();
 		constexpr bool bRelinkExistingProperties = true;
@@ -129,7 +132,7 @@ namespace UE::StructUtils
 	bool UpdateUserDefinedStructFromDescs(TNotNull<UUserDefinedStruct*> UserDefinedStruct, const FInstancedPropertyBag& PropertyBag)
 	{
 		bool bEqual = true;
-		UUserDefinedStructEditorData* EditorData = CastChecked<UUserDefinedStructEditorData>(UserDefinedStruct->EditorData);
+		UUserDefinedStructEditorData* EditorData = Cast<UUserDefinedStructEditorData>(UserDefinedStruct->EditorData);
 		if (ensure(EditorData))
 		{
 			TArrayView<const FPropertyBagPropertyDesc> PropertyDescs;
@@ -138,7 +141,8 @@ namespace UE::StructUtils
 				PropertyDescs = PropertyBag.GetPropertyBagStruct()->GetPropertyDescs();
 			}
 
-			const bool bNameWithoutID = UserDefinedStruct->GetMetaData(Private::NAME_GeneratePropertyWithoutID) == TEXT("true");
+			const FString* FoundGeneratePropertyWithoutID = EditorData->MetaData.Find(Private::NAME_GeneratePropertyWithoutID);
+			const bool bNameWithoutID = FoundGeneratePropertyWithoutID ? *FoundGeneratePropertyWithoutID == TEXT("true") : false;
 			TArray<FStructVariableDescription> VariablesDescriptions = Private::GetPropertyDescs(PropertyBag, PropertyDescs, !bNameWithoutID);
 			bEqual = EditorData->VariablesDescriptions.Num() == VariablesDescriptions.Num();
 			if (bEqual)

@@ -19,13 +19,12 @@ namespace Private
 UUserDefinedStruct* CreateUserDefinedStruct(UObject* InOuter)
 {
 	UUserDefinedStruct* Struct = NewObject<UUserDefinedStruct>(InOuter, NAME_None, RF_Transactional | RF_Public);
-	check(Struct);
 
-	Struct->EditorData = NewObject<UUserDefinedStructEditorData>(Struct, NAME_None, RF_Transactional);
-	check(Struct->EditorData);
+	UUserDefinedStructEditorData* EditorData = NewObject<UUserDefinedStructEditorData>(Struct, NAME_None, RF_Transactional);
+	Struct->EditorData = EditorData;
+	EditorData->MetaData.Add(FBlueprintTags::BlueprintType, TEXT("true"));
 
 	Struct->Guid = FGuid::NewGuid();
-	Struct->SetMetaData(TEXT("BlueprintType"), TEXT("true"));
 	Struct->Bind();
 	Struct->StaticLink(true);
 

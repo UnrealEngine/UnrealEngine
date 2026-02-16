@@ -387,9 +387,16 @@ struct FUserDefinedStructureCompilerInner
 		check(Struct);
 		const int32 ErrorNum = MessageLog.NumErrors;
 
-		Struct->SetMetaData(FBlueprintMetadata::MD_Tooltip, *FStructureEditorUtils::GetTooltip(Struct));
-
 		UUserDefinedStructEditorData* EditorData = CastChecked<UUserDefinedStructEditorData>(Struct->EditorData);
+
+		UPackage* Package = Struct->GetOutermost();
+		if (ensure(Package))
+		{
+			TMap<FName, FString>& Map = Package->GetMetaData().ObjectMetaDataMap.FindOrAdd(FSoftObjectPath(Struct));
+			Map.Empty();
+			Map.Append(EditorData->MetaData);
+			Map.Add(FBlueprintMetadata::MD_Tooltip, *FStructureEditorUtils::GetTooltip(Struct));
+		}
 
 		CreateVariables(Struct, K2Schema, MessageLog);
 

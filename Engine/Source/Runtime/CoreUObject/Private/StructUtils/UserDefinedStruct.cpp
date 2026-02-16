@@ -182,7 +182,6 @@ void UUserDefinedStruct::PostDuplicate(bool bDuplicateForPIE)
 	}
 	if (!bDuplicateForPIE && (GetOuter() != GetTransientPackage()))
 	{
-		SetMetaData(TEXT("BlueprintType"), TEXT("true"));
 		FUserDefinedStructEditorUtils::OnStructureChanged(this);
 	}
 }

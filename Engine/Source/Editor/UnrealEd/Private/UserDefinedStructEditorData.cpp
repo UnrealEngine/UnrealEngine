@@ -206,6 +206,31 @@ void UUserDefinedStructEditorData::PostEditUndo(TSharedPtr<ITransactionObjectAnn
 	ConsolidatedPostEditUndo(TransactedStructureChange);
 }
 
+void UUserDefinedStructEditorData::PostLoad()
+{
+	Super::PostLoad();
+
+	if (!bMetaDataConverted && !HasAnyFlags(RF_ClassDefaultObject))
+	{
+		const UUserDefinedStruct* ScriptStruct = GetOwnerStruct();
+		if (ensure(ScriptStruct != nullptr))
+		{
+			TMap<FName, FString>* Map = GetPackage()->GetMetaData().GetMapForObject(ScriptStruct);
+			if (Map)
+			{
+				for (const TPair<FName, FString>& Data : *Map)
+				{
+					if (Data.Key != FBlueprintMetadata::MD_Tooltip)
+					{
+						MetaData.Add(Data.Key, Data.Value);
+					}
+				}
+			}
+			bMetaDataConverted = true;
+		}
+	}
+}
+
 void UUserDefinedStructEditorData::PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph)
 {
 	Super::PostLoadSubobjects(OuterInstanceGraph);
