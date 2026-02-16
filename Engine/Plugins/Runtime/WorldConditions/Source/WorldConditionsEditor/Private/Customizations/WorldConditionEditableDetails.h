@@ -62,6 +62,10 @@ private:
 
 	TSharedRef<SWidget> GeneratePicker();
 	void OnStructPicked(const UScriptStruct* InStruct) const;
+
+	void OnCopyCondition() const;
+	bool CanPasteCondition() const;
+	void OnPasteCondition() const;
 	
 	const FWorldConditionEditable* GetCommonCondition() const;
 
