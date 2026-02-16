@@ -560,9 +560,12 @@ void FRigVMEditorModule::GetInstanceActions(FRigVMEditorAssetInterfacePtr RigVMB
 {
 	// Only register actions for ourselves
 	UClass* InClass = RigVMBlueprint.GetObject()->GetClass();
-	if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = RigVMBlueprint->GetRuntimeAssetInterface())
+	if (!RigVMBlueprint->IsBlueprintAsset())
 	{
-		InClass = RuntimeAsset.GetObject()->GetClass();
+		if (TScriptInterface<IRigVMRuntimeAssetInterface> RuntimeAsset = RigVMBlueprint->GetRuntimeAssetInterface())
+		{
+			InClass = RuntimeAsset.GetObject()->GetClass();
+		}
 	}
 	UClass* BlueprintClass = GetRigVMAssetClass();
 	if (RigVMBlueprint->IsBlueprintAsset() && CVarRigVMBlueprintIndependentAssets->GetBool())
