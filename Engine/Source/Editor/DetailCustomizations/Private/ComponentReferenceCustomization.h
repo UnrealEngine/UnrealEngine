@@ -142,6 +142,7 @@ private:
 
 	/** Cached ComponentReference */
 	TWeakObjectPtr<AActor> CachedFirstOuterActor;
+	TWeakObjectPtr<AActor> CachedFilterActor;
 	TWeakObjectPtr<UActorComponent> CachedComponent;
 	FPropertyAccess::Result CachedPropertyAccess;
 };

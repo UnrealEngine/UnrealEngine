@@ -82,6 +82,7 @@ void SPropertyMenuComponentPicker::Construct(const FArguments& InArgs)
 
 		FSceneOutlinerInitializationOptions InitOptions;
 		InitOptions.bFocusSearchBoxWhenOpened = true;
+		InitOptions.bShowTransient = InArgs._ShowTransient;
 
 		struct FPickerFilter : public FSceneOutlinerFilter
 		{
@@ -132,7 +133,7 @@ void SPropertyMenuComponentPicker::Construct(const FArguments& InArgs)
 				SNew(SBorder)
 				.BorderImage(FAppStyle::GetBrush("Menu.Background"))
 				[
-					SceneOutlinerModule.CreateComponentPicker(InitOptions, FOnComponentPicked::CreateSP(this, &SPropertyMenuComponentPicker::OnItemSelected))
+					SceneOutlinerModule.CreateComponentPicker(InitOptions, FOnComponentPicked::CreateSP(this, &SPropertyMenuComponentPicker::OnItemSelected), InArgs._PickerWorld)
 				]
 			];
 

@@ -746,16 +746,18 @@ namespace PropertyCustomizationHelpers
 			.ShowTransient(bShowTransient);
 	}
 
-	TSharedRef<SWidget> MakeComponentPickerWithMenu( UActorComponent* const InitialComponent, const bool AllowClear, FOnShouldFilterActor ActorFilter, FOnShouldFilterComponent ComponentFilter, FOnComponentSelected OnSet, FSimpleDelegate OnClose )
+	TSharedRef<SWidget> MakeComponentPickerWithMenu( UActorComponent* const InitialComponent, const bool AllowClear, FOnShouldFilterActor ActorFilter, FOnShouldFilterComponent ComponentFilter, FOnComponentSelected OnSet, FSimpleDelegate OnClose, UWorld* PickerWorld, bool bShowTransient)
 	{
 		return
 			SNew(SPropertyMenuComponentPicker)
 			.InitialComponent(InitialComponent)
 			.AllowClear(AllowClear)
+			.ShowTransient(bShowTransient)
 			.ActorFilter(ActorFilter)
 			.ComponentFilter(ComponentFilter)
 			.OnSet(OnSet)
-			.OnClose(OnClose);
+			.OnClose(OnClose)
+			.PickerWorld(PickerWorld);
 	}
 
 	TSharedRef<SWidget> MakeInteractiveActorPicker( FOnGetAllowedClasses OnGetAllowedClasses, FOnShouldFilterActor OnShouldFilterActor, FOnActorSelected OnActorSelectedFromPicker)
