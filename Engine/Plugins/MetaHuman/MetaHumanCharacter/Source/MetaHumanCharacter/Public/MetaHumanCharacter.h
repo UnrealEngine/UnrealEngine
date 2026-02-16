@@ -89,13 +89,13 @@ struct FMetaHumanCharacterFaceEvaluationSettings
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Global Delta", Category = "Face", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float GlobalDelta = 1.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Texture Position Offset", Category = "Face", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float HighFrequencyDelta = 1.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Head Scale", Category = "Face", meta = (UIMin = "0.8", UIMax = "1.3", ClampMin = "0.8", ClampMax = "1.3"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face", meta = (UIMin = "0.8", UIMax = "1.3", ClampMin = "0.8", ClampMax = "1.3"))
 	float HeadScale = 1.0f;
 
 	bool operator==(const FMetaHumanCharacterFaceEvaluationSettings& InOther) const
@@ -165,10 +165,10 @@ struct FMetaHumanCharacterHeadModelSettings
 
 public:
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Eyelashes", Category = "Eyelashes", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyelashes", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterEyelashesProperties Eyelashes;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Teeth", Category = "Teeth", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Teeth", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterTeethProperties Teeth;
 };
 
@@ -369,82 +369,82 @@ public:
 public:
 
 	// The character type used to load the appropriate identity template model
-	UPROPERTY(VisibleAnywhere, DisplayName = "Template Type", Category = "Template")
+	UPROPERTY(VisibleAnywhere, Category = "Template")
 	EMetaHumanCharacterTemplateType TemplateType = EMetaHumanCharacterTemplateType::MetaHuman;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, DisplayName = "Face Evaluation Settings", Category = "Face")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Face")
 	FMetaHumanCharacterFaceEvaluationSettings FaceEvaluationSettings;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, DisplayName = "Head Model Settings", Category = "Head")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Head")
 	FMetaHumanCharacterHeadModelSettings HeadModelSettings;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, DisplayName = "Skin Settings", Category = "Skin")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skin")
 	FMetaHumanCharacterSkinSettings SkinSettings;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Eyes Settings", Category = "Eyes")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Eyes")
 	FMetaHumanCharacterEyesSettings EyesSettings;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Template Type", Category = "Makeup")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Makeup")
 	FMetaHumanCharacterMakeupSettings MakeupSettings;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, DisplayName = "Has High Resolution Textures", Category = "Textures", AssetRegistrySearchable)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Textures", AssetRegistrySearchable)
 	bool bHasHighResolutionTextures = false;
 
 	// Fixed body types are either imported from dna as a whole rig, or a fixed compatibility body
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, DisplayName = "Fixed Body Type", Category = "Body", AssetRegistrySearchable)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Body", AssetRegistrySearchable)
 	bool bFixedBodyType = false;
 
 	// Information about each of the face textures used to build the UTexture assets when the character is loaded
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, DisplayName = "Synthesized Face Textures Info", Category = "Textures|Face")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Textures|Face")
 	TMap<EFaceTextureType, FMetaHumanCharacterTextureInfo> SynthesizedFaceTexturesInfo;
 
 	// Transient face textures created from the data stored in SynthesizedFaceTexturesData
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, DisplayName = "Synthesized Face Textures", Category = "Textures|Face", Transient)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Textures|Face", Transient)
 	TMap<EFaceTextureType, TObjectPtr<class UTexture2D>> SynthesizedFaceTextures;
 
 	// Information about each of the high res body textures used to build the UTexture assets when the character is loaded
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, DisplayName = "High Res Body Textures Info", Category = "Textures|Body")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Textures|Body")
 	TMap<EBodyTextureType, FMetaHumanCharacterTextureInfo> HighResBodyTexturesInfo;
 
 	// Transient body textures, can be created from the data stored in HighResBodyTexturesData
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, DisplayName = "Body Textures", Category = "Textures|Body", Transient)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Textures|Body", Transient)
 	TMap<EBodyTextureType, TObjectPtr<class UTexture2D>> BodyTextures;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Viewport Settings", Category = "Lighting")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lighting")
 	FMetaHumanCharacterViewportSettings ViewportSettings;
 
 #if WITH_EDITORONLY_DATA
 	/** Serialized preview material, so that the editor can load the last used one */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Preview Material Type", Category = "Skin")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skin")
 	EMetaHumanCharacterSkinPreviewMaterial PreviewMaterialType = EMetaHumanCharacterSkinPreviewMaterial::Default;
 
 	/** Information for thumbnail rendering */
-	UPROPERTY(VisibleAnywhere, Instanced, AdvancedDisplay, DisplayName = "Thumbnail Info", Category = "Thumbnail")
+	UPROPERTY(VisibleAnywhere, Instanced, AdvancedDisplay, Category = "Thumbnail")
 	TObjectPtr<class UThumbnailInfo> ThumbnailInfo;
 
 	/** Character defined wardrobe paths */
-	UPROPERTY(VisibleAnywhere, DisplayName = "Wardrobe Paths", Category = "Wardrobe")
+	UPROPERTY(VisibleAnywhere, Category = "Wardrobe")
 	TArray<FMetaHumanCharacterAssetsSection> WardrobePaths;
 
 	/** Wardrobe individual assets per slot name */
-	UPROPERTY(VisibleAnywhere, DisplayName = "Wardrobe Individual Assets", Category = "Wardrobe")
+	UPROPERTY(VisibleAnywhere, Category = "Wardrobe")
 	TMap<FName, FMetaHumanCharacterWardrobeIndividualAssets> WardrobeIndividualAssets;
 
 	/** Character individual assets for blend tool and presets library */
-	UPROPERTY(VisibleAnywhere, DisplayName = "Character Individual Assets", Category = "Pipeline")
+	UPROPERTY(VisibleAnywhere, Category = "Pipeline")
 	TMap<FName, FMetaHumanCharacterIndividualAssets> CharacterIndividualAssets;
 
 	/** 
 	 * A list of Collection pipelines that have been instanced for this character, used to track pipeline properties.
 	 * There should be only a single instance of a pipeline class. Stored in a map for convenience.
 	 */
-	UPROPERTY(VisibleAnywhere, DisplayName = "Pipelines Per Class", Category = "Pipeline")
+	UPROPERTY(VisibleAnywhere, Category = "Pipeline")
 	TMap<TSubclassOf<UMetaHumanCollectionPipeline>, TObjectPtr<UMetaHumanCollectionPipeline>> PipelinesPerClass;
 
 	UPROPERTY(VisibleAnywhere, Category = "Pipeline")
 	FMetaHumanCharacterAssemblySettings AssemblySettings;
 	
-	UPROPERTY(VisibleAnywhere, DisplayName = "Target Mesh Keypoints", Category = "Target Mesh")
+	UPROPERTY(VisibleAnywhere, Category = "Target Mesh")
 	FMetaHumanCharacterTargetKeyPointCollection TargetMeshKeyPointsCollection;
 #endif
 
@@ -507,7 +507,7 @@ private:
 	UE::Serialization::FEditorBulkData FaceDNABulkData;
 
 	// Stores whether the face DNA contains blendshapes
-	UPROPERTY(VisibleAnywhere, DisplayName = "Has Face DNA Blendshapes", Category = "DNA", AssetRegistrySearchable)
+	UPROPERTY(VisibleAnywhere, Category = "DNA", AssetRegistrySearchable)
 	bool bHasFaceDNABlendshapes = false;
 
 	// Stores the Character Body State

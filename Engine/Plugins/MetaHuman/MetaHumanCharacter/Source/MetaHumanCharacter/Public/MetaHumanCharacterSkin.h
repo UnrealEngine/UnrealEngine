@@ -17,23 +17,23 @@ struct FMetaHumanCharacterSkinProperties
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float V = 0.5f;
 
-	UPROPERTY(VisibleAnywhere, DisplayName = "Body Bias", Category = "Skin")
+	UPROPERTY(VisibleAnywhere, Category = "Skin")
 	FVector3f BodyBias = {74.f, 28.f, 15.f};
 
-	UPROPERTY(VisibleAnywhere, DisplayName = "Body Gain", Category = "Skin")
+	UPROPERTY(VisibleAnywhere, Category = "Skin")
 	FVector3f BodyGain = {30.f, 10.f, 5.f};
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Show Top Underwear", Category = "Skin")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skin")
 	bool bShowTopUnderwear = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Body Texture Index", Category = "Skin", meta = (UIMin = "0", UIMax = "8", ClampMin = "0", ClampMax = "8"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skin", meta = (UIMin = "0", UIMax = "8", ClampMin = "0", ClampMax = "8"))
 	int32 BodyTextureIndex = 0;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Face Texture Index", Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	int32 FaceTextureIndex = 0;
 
 	// Roughness UI Multiply. Range from 0.85 to 1.15
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Roughness", Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0.85", ClampMax = "1.15"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skin", meta = (UIMin = "0", UIMax = "1", ClampMin = "0.85", ClampMax = "1.15"))
 	float Roughness = 1.06f;
 
 	METAHUMANCHARACTER_API bool operator==(const FMetaHumanCharacterSkinProperties& InOther) const;
@@ -57,19 +57,19 @@ struct FMetaHumanCharacterFrecklesProperties
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Density", Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Density = 0.5f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Strength", Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Strength = 0.2f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Saturation", Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Saturation = 0.6f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Tone Shift", Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Freckles", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float ToneShift = 0.65f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Mask", Category = "Freckles")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Freckles")
 	EMetaHumanCharacterFrecklesMask Mask = EMetaHumanCharacterFrecklesMask::None;
 };
 
@@ -78,13 +78,13 @@ struct FMetaHumanCharacterAccentRegionProperties
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Redness", Category = "Accents", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accents", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Redness = 0.5f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Saturation", Category = "Accents", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accents", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Saturation = 0.5f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Lightness", Category = "Accents", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accents", meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float Lightness = 0.5f;
 };
 
@@ -93,28 +93,28 @@ struct FMetaHumanCharacterAccentRegions
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Scalp", Category = "Accents")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accents")
 	FMetaHumanCharacterAccentRegionProperties Scalp;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Forehead", Category = "Accents")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accents")
 	FMetaHumanCharacterAccentRegionProperties Forehead;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Nose", Category = "Accents")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accents")
 	FMetaHumanCharacterAccentRegionProperties Nose;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "UnderEye", Category = "Accents")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accents")
 	FMetaHumanCharacterAccentRegionProperties UnderEye;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Cheeks", Category = "Accents")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accents")
 	FMetaHumanCharacterAccentRegionProperties Cheeks;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Lips", Category = "Accents")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accents")
 	FMetaHumanCharacterAccentRegionProperties Lips;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Chin", Category = "Accents")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accents")
 	FMetaHumanCharacterAccentRegionProperties Chin;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Ears", Category = "Accents")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accents")
 	FMetaHumanCharacterAccentRegionProperties Ears;
 };
 
@@ -233,13 +233,13 @@ struct FMetaHumanCharacterSkinSettings
 
 public:
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Skin", Category = "Skin", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Skin", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterSkinProperties Skin;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Freckles", Category = "Freckles", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Freckles", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterFrecklesProperties Freckles;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, DisplayName = "Accents", Category = "Accents", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Accents", meta = (ShowOnlyInnerProperties))
 	FMetaHumanCharacterAccentRegions Accents;
 
 	// Desired resolutions to request when Downloading Source Textures
