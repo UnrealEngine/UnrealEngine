@@ -35,6 +35,26 @@ namespace UE::Audio::Insights
 			return TreeDepth < Other.TreeDepth;
 		}
 
+		bool operator>(const TreeDepthPair& Other) const
+		{
+			if (LayerID != Other.LayerID)
+			{
+				return static_cast<int32>(LayerID) > static_cast<int32>(Other.LayerID);
+			}
+
+			return TreeDepth > Other.TreeDepth;
+		}
+
+		bool operator<=(const TreeDepthPair& Other) const
+		{
+			return operator<(Other) || operator==(Other);
+		}
+
+		bool operator>=(const TreeDepthPair& Other) const
+		{
+			return operator>(Other) || operator==(Other);
+		}
+
 		friend int32 GetTypeHash(const TreeDepthPair& Key)
 		{
 			return HashCombine(GetTypeHash(static_cast<int32>(Key.LayerID)), GetTypeHash(Key.TreeDepth));

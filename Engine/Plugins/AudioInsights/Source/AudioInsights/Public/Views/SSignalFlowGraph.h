@@ -263,9 +263,25 @@ namespace UE::Audio::Insights
 												TArray<FVector2D>& OutBottomPoints,
 												FVector2D& OutLastPoint) const;
 
-		void CreateGraphNodes(TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys);
+		struct FGraphLimits
+		{
+			float MinPos = TNumericLimits<float>::Max();
+			float MaxPos = TNumericLimits<float>::Lowest();
+
+			bool IsValid() const
+			{
+				return MinPos != TNumericLimits<float>::Max() && MaxPos != TNumericLimits<float>::Lowest();
+			}
+		};
+
+		FGraphLimits GetGraphWidthLimits() const;
+		void CreateGraphNodes(TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys, const FGraphLimits& GraphWidthLimits, TArray<struct TreeDepthPair>& OutTreeDepthStructure);
 		void CreateSendLabels();
 		void CleanUpOldWidgets(const TArray<FSignalFlowEntryKey>& NodeKeysToRemove);
+		
+		void MaintainOldViewportPosition(const FVector2D& OriginalSize, const FGraphLimits& NewGraphWidthLimits, const TArray<struct TreeDepthPair>& NewTreeDepthOrder);
+		float CalculateGraphSizeIncreaseAtRight(const FGraphLimits& NewGraphWidthLimits) const;
+		float CalculateGraphSizeIncreaseAtBottom(const TArray<TreeDepthPair>& NewTreeDepthOrder, const float OriginalGraphHeight, const float OriginalViewportPosY) const;
 
 		void CreateGraphNode(const TSharedPtr<ISignalFlowNode>& Node, const float MinXPos, const float MaxXPos, const int32 DepthTracker, TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys);
 		void CreateSendLabelWidget(const FSignalFlowEntryKey& SenderEntryKey, const FSignalFlowEntryKey& ReceiverEntryKey);
@@ -298,13 +314,13 @@ namespace UE::Audio::Insights
 
 		TMap<FSignalFlowEntryKey, TSharedPtr<SSignalFlowGraphNode>> NodeWidgets;
 
-		struct ConnectedNodeKeys
+		struct FConnectedNodeKeys
 		{
 			FSignalFlowEntryKey RealInputKey;
 			FSignalFlowEntryKey RealOutputKey;
 		};
 
-		TMap<FSignalFlowEntryKey, ConnectedNodeKeys> DummyToRealConnectionKeys;
+		TMap<FSignalFlowEntryKey, FConnectedNodeKeys> DummyToRealConnectionKeys;
 		TMultiMap<FSignalFlowEntryKey, TSharedPtr<SSignalFlowGraphSendLabel>> SendLevelWidgets;
 
 		TArray<TSharedPtr<ISignalFlowNode>>* ListSource = nullptr;
@@ -328,6 +344,8 @@ namespace UE::Audio::Insights
 
 		EOrientation Orientation = EOrientation::Orient_Vertical;
 
+		FGraphLimits CachedGraphWidthLimits;
+		TArray<struct TreeDepthPair> CachedTreeDepthPairs;
 		float ZoomScaleFactor = 1.0f;
 		float WireSplineAmplitudePowerFactor = 0.4f;
 		float WireSplineThicknessScalarMax = 14.0f;

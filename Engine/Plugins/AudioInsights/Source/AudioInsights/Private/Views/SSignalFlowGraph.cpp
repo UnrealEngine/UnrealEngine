@@ -858,9 +858,16 @@ namespace UE::Audio::Insights
 
 		DummyToRealConnectionKeys.Reset();
 
-		CreateGraphNodes(RemainingNodeKeys);
+		const FVector2D OriginalSize = GetDesiredSize();
+		const FGraphLimits NewGraphWidthLimits = GetGraphWidthLimits();
+		TArray<TreeDepthPair> NewTreeDepthOrder;
+
+		CreateGraphNodes(RemainingNodeKeys, NewGraphWidthLimits, NewTreeDepthOrder);
 		CreateSendLabels();
 		CleanUpOldWidgets(RemainingNodeKeys);
+		MaintainOldViewportPosition(OriginalSize, NewGraphWidthLimits, NewTreeDepthOrder);
+
+		CachedGraphWidthLimits = NewGraphWidthLimits;
 	}
 
 	void SSignalFlowGraph::ResetGraph()
@@ -1331,36 +1338,54 @@ namespace UE::Audio::Insights
 		return FVector2D{ GraphWidth, GraphHeight } * InLayoutScaleMultiplier * ZoomScaleFactor;
 	}
 
-	void SSignalFlowGraph::CreateGraphNodes(TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys)
+	SSignalFlowGraph::FGraphLimits SSignalFlowGraph::GetGraphWidthLimits() const
 	{
-		TreeDepthPair CurrentTreeDepth{ ESignalFlowEntryType::InvalidLow, TNumericLimits<int32>::Lowest() };
+		FGraphLimits GraphWidthLimits;
 
-		float MinXPos = TNumericLimits<float>::Max();
-		float MaxXPos = TNumericLimits<float>::Lowest();
-
-		// Gather stats on the width of the graph
-		for (const TSharedPtr<ISignalFlowNode>& Node : *ListSource)
+		if (ListSource)
 		{
-			const float XPos = Node->XPos;
+			// Gather stats on the width of the graph
+			for (const TSharedPtr<ISignalFlowNode>& Node : *ListSource)
+			{
+				if (!Node.IsValid())
+				{
+					continue;
+				}
 
-			MinXPos = FMath::Min(MinXPos, XPos);
-			MaxXPos = FMath::Max(MaxXPos, XPos);
+				const float XPos = Node->XPos;
+
+				GraphWidthLimits.MinPos = FMath::Min(GraphWidthLimits.MinPos, XPos);
+				GraphWidthLimits.MaxPos = FMath::Max(GraphWidthLimits.MaxPos, XPos);
+			}
 		}
 
-		// DepthTracker is used to assign a YPosition to each node
-		// Each time we cross a layer, add one to the depth tracker
-		int32 DepthTracker = 0;
+		return GraphWidthLimits;
+	}
+
+	void SSignalFlowGraph::CreateGraphNodes(TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys, const FGraphLimits& GraphWidthLimits, TArray<TreeDepthPair>& OutTreeDepthStructure)
+	{
+		TreeDepthPair CurrentTreeDepth{ ESignalFlowEntryType::InvalidLow, TNumericLimits<int32>::Lowest() };
+		OutTreeDepthStructure.Reset();
 
 		// Create the nodes first
 		for (const TSharedPtr<ISignalFlowNode>& Node : *ListSource)
 		{
+			if (!Node.IsValid())
+			{
+				continue;
+			}
+
 			if (CurrentTreeDepth != Node->GetTreeDepth())
 			{
 				CurrentTreeDepth = Node->GetTreeDepth();
-				DepthTracker++;
+
+				// Each tree depth layer is used to assign a YPosition to each node
+				// Each time we cross a layer, add one to the depth tracker
+				// OutTreeDepthStructure tracks the unique tree depth layers inside the graph
+				OutTreeDepthStructure.Add(CurrentTreeDepth);
 			}
 
-			CreateGraphNode(Node, MinXPos, MaxXPos, DepthTracker, OutRemainingNodeKeys);
+			CreateGraphNode(Node, GraphWidthLimits.MinPos, GraphWidthLimits.MaxPos, OutTreeDepthStructure.Num(), OutRemainingNodeKeys);
 		}
 	}
 
@@ -1431,6 +1456,104 @@ namespace UE::Audio::Insights
 
 			NodeWidgets.Remove(Key);
 		}
+	}
+
+	void SSignalFlowGraph::MaintainOldViewportPosition(const FVector2D& OriginalSize, const SSignalFlowGraph::FGraphLimits& NewGraphWidthLimits, const TArray<TreeDepthPair>& NewTreeDepthOrder)
+	{
+		using namespace SSignalFlowGraphStyle;
+
+		// When the graph changes, we want to try and maintain the current viewport position as much as possible.
+		// XPos is assigned when generating the order of nodes, and can be positive or negative
+		// YPos is assigned via treedepth, and can only be positive
+
+		// We maintain the position with the following:
+		// New Position = Old Postion + Total Size Increase - Size Increase Beyond Old Postion
+		// (i.e. Old Postion + Size Increase Before Old Postion)
+
+		const TSharedPtr<SScrollBox> HorizontalScrollBoxPinned = HorizontalScrollBox.Get().Pin();
+		const TSharedPtr<SScrollBox> VerticalScrollBoxPinned = VerticalScrollBox.Get().Pin();
+
+		if (HorizontalScrollBoxPinned.IsValid() && VerticalScrollBoxPinned.IsValid() && CachedGraphWidthLimits.IsValid())
+		{
+			constexpr float LayoutScaleMultiplier = 1.0f;
+
+			// Get the total increase/decrease in size of the graph
+			const FVector2D NewDesiredSize = ComputeDesiredSize(LayoutScaleMultiplier);
+			const FVector2D TotalSizeDiff = NewDesiredSize - OriginalSize;
+			
+			// Get the old position (top left corner) of the viewport
+			const FVector2D OldViewportPosInGraph(HorizontalScrollBoxPinned->GetScrollOffset(), VerticalScrollBoxPinned->GetScrollOffset());
+			
+			const float IncreaseAtRight = CalculateGraphSizeIncreaseAtRight(NewGraphWidthLimits);
+
+			const float IncreaseAtBottom = CalculateGraphSizeIncreaseAtBottom
+			(
+				NewTreeDepthOrder, 
+				Orientation == EOrientation::Orient_Vertical ? OriginalSize.Y : OriginalSize.X,
+				Orientation == EOrientation::Orient_Vertical ? OldViewportPosInGraph.Y : OldViewportPosInGraph.X
+			);
+
+			const float XOffset = Orientation == EOrientation::Orient_Vertical ? TotalSizeDiff.X - IncreaseAtRight : TotalSizeDiff.X - IncreaseAtBottom;
+			const float YOffset = Orientation == EOrientation::Orient_Vertical ? TotalSizeDiff.Y - IncreaseAtBottom : TotalSizeDiff.Y - IncreaseAtRight;
+
+			const FVector2D NewDesiredPos(OldViewportPosInGraph.X + XOffset, OldViewportPosInGraph.Y + YOffset);
+
+			const FVector2D CurrentScrollOffset(HorizontalScrollBoxPinned->GetScrollOffsetOfEnd(), VerticalScrollBoxPinned->GetScrollOffsetOfEnd());
+			const FVector2D MaxScrollOffset = NewDesiredSize - (OriginalSize - CurrentScrollOffset);
+
+			HorizontalScrollBoxPinned->SetScrollOffset(FMath::Clamp(NewDesiredPos.X, 0.0f, FMath::Max(MaxScrollOffset.X, 0.0f)));
+			VerticalScrollBoxPinned->SetScrollOffset(FMath::Clamp(NewDesiredPos.Y, 0.0f, FMath::Max(MaxScrollOffset.Y, 0.0f)));
+		}
+
+		CachedTreeDepthPairs = NewTreeDepthOrder;
+	}
+
+	float SSignalFlowGraph::CalculateGraphSizeIncreaseAtRight(const FGraphLimits& NewGraphWidthLimits) const
+	{
+		using namespace SSignalFlowGraphStyle;
+
+		const float NodeGraphSlotWidth = GetNodeGraphSlotWidth(GetGraphOrientation());
+
+		// Work out in pixels how much the graph has increased in size beyond the original viewport position
+		const float OldMaxXPosScaled = CachedGraphWidthLimits.IsValid() ? NodeGraphSlotWidth * CachedGraphWidthLimits.MaxPos : 0.0f;
+		const float NewMaxXPosScaled = NewGraphWidthLimits.IsValid() ? NodeGraphSlotWidth * NewGraphWidthLimits.MaxPos : 0.0f;
+
+		return NewMaxXPosScaled - OldMaxXPosScaled;
+	}
+
+	float SSignalFlowGraph::CalculateGraphSizeIncreaseAtBottom(const TArray<TreeDepthPair>& NewTreeDepthOrder, const float OriginalGraphHeight, const float OriginalViewportPosY) const
+	{
+		using namespace SSignalFlowGraphStyle;
+		if (CachedTreeDepthPairs.IsEmpty())
+		{
+			return 0.0f;
+		}
+
+		// The original YPos of the viewport = viewport pos in original as percentage X the original number of tree depths
+		int32 OriginalYPos = FMath::IsNearlyZero(OriginalGraphHeight) ? 0 : static_cast<int32>(FMath::Floor((OriginalViewportPosY / OriginalGraphHeight) * CachedTreeDepthPairs.Num()));
+		OriginalYPos = FMath::Clamp(OriginalYPos, 0, CachedTreeDepthPairs.Num() - 1);
+
+		const TreeDepthPair OldViewportCenterTreeDepth = CachedTreeDepthPairs[OriginalYPos];
+
+		// Locate where the original tree depth is in the new structure.
+		int32 NewYPos = 0;
+		for (const TreeDepthPair& NewTreeDepth : NewTreeDepthOrder)
+		{
+			if (OldViewportCenterTreeDepth >= NewTreeDepth)
+			{
+				break;
+			}
+
+			NewYPos++;
+		}
+
+		// Calculate how much the graph has increased below the original viewport (positive increase)
+		const int32 YPosDiffAtBottom = FMath::Max(NewYPos - OriginalYPos, 0);
+
+		const int32 NumParamsVisible = NodeDetailFilterSettings ? NodeDetailFilterSettings->GetNumVisibleParams() : 0;
+		const float NodeGraphSlotHeight = GetNodeGraphSlotHeight(GetGraphOrientation(), NumParamsVisible, ShowNodeDetails.Get());
+
+		return YPosDiffAtBottom * NodeGraphSlotHeight;
 	}
 
 	void SSignalFlowGraph::CreateGraphNode(const TSharedPtr<ISignalFlowNode>& Node, const float MinXPos, const float MaxXPos, const int32 DepthTracker, TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys)
@@ -1713,7 +1836,7 @@ namespace UE::Audio::Insights
 		else
 		{
 			// If this is a dummy node, try and find the real input/output node we are connected to instead
-			const ConnectedNodeKeys* FoundRealConnectionKeys = DummyToRealConnectionKeys.Find(EntryKey);
+			const FConnectedNodeKeys* FoundRealConnectionKeys = DummyToRealConnectionKeys.Find(EntryKey);
 			if (FoundRealConnectionKeys)
 			{
 				const FSignalFlowEntryKey& LookupKey = ConnectionType == ENodeConnectionType::Input ? FoundRealConnectionKeys->RealInputKey 
