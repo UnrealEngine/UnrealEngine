@@ -457,8 +457,7 @@ void FRigVMEditorModule::GetTypeActions(FRigVMEditorAssetInterfacePtr RigVMBluep
 			// Starting from a library node path
 			const FString LibraryNodePath = FunctionId.GetLibraryNodePath();
 
-			FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FunctionId.HostObject);
-			
+			FAssetData AssetData = FunctionId.GetAssetData();
 			if (AssetData.IsValid())  // Found in registry = exists on disk
 			{
 				ControlRigAssetDatas.FindOrAdd(FunctionId) = AssetData;

@@ -33,6 +33,7 @@ public class RigVM : ModuleRules
                     "UnrealEd",
                     "BlueprintGraph",
 					"StructUtilsEditor",
+					"AssetTools"
 				}
             );
         }

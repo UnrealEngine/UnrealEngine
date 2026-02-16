@@ -5,6 +5,11 @@
 #include "RigVMStringUtils.h"
 #include "RigVMCore/RigVMTrait.h"
 
+#if WITH_EDITOR
+#include "IAssetTools.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMGraphFunctionDefinition)
 
 TAutoConsoleVariable<bool> CVarRigVMCompileFunctionsToCallables(
@@ -350,6 +355,26 @@ FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionIdentifier& Data)
 }
 
 TFunction<TArray<FRigVMVariantRef>(const FGuid& InGuid)> FRigVMGraphFunctionIdentifier::GetVariantRefsByGuidFunc;
+
+#if WITH_EDITOR
+FAssetData FRigVMGraphFunctionIdentifier::GetAssetData() const
+{
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	IAssetTools& AssetTools = IAssetTools::Get();
+	FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(HostObject);
+	if (!AssetData.IsValid())
+	{
+		AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(GetNodeSoftPath().GetWithoutSubPath());
+	}
+	
+	if (!AssetData.IsValid() || !AssetTools.IsAssetVisible(AssetData))
+	{
+		return FAssetData();
+	}
+	
+	return AssetData;
+}
+#endif
 
 bool FRigVMGraphFunctionIdentifier::IsVariant() const
 {

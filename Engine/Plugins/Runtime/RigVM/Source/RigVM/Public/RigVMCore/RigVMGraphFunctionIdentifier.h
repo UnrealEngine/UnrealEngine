@@ -89,6 +89,10 @@ public:
 	{
 		return GetLibraryNodePath();
 	}
+	
+#if WITH_EDITOR
+	UE_API FAssetData GetAssetData() const;
+#endif
 
 	RIGVM_API friend FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionIdentifier& Data);
 
