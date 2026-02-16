@@ -14,6 +14,7 @@
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Widgets/SLayerStack.h"
 #include "Workspace/LayerStackItemDetails.h"
+#include "Workspace/LayerStackViewportController.h"
 #include "Workspace/UAFLayerStackWorkspaceOutlinerData.h"
 
 
@@ -42,6 +43,11 @@ void FUAFLayeringEditorModule::StartupModule()
 	UE::Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<UE::Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
 	WorkspaceEditorModule.RegisterObjectDocumentType(UUAFLayerStack::StaticClass()->GetClassPathName(), LayerStackDocumentArgs);
 	WorkspaceEditorModule.RegisterWorkspaceItemDetails(UE::Workspace::FOutlinerItemDetailsId(FUAFLayerStackWorkspaceOutlinerData::StaticStruct()->GetFName()), MakeShared<UE::UAF::LayeringEditor::ULayerStackItemDetails>());
+	
+	WorkspaceEditorModule.RegisterViewportControllerFactory(UUAFLayerStack::StaticClass(), []()
+		{
+			return MakeUnique<FLayerStackViewportController>();
+		});
 }
 
 void FUAFLayeringEditorModule::ShutdownModule()
@@ -53,6 +59,7 @@ void FUAFLayeringEditorModule::ShutdownModule()
 		{
 			WorkspaceEditorModule->UnregisterObjectDocumentType(UUAFLayerStack::StaticClass()->GetClassPathName());
 			WorkspaceEditorModule->UnregisterWorkspaceItemDetails(UE::Workspace::FOutlinerItemDetailsId(FUAFLayerStackWorkspaceOutlinerData::StaticStruct()->GetFName()));
+			WorkspaceEditorModule->UnregisterViewportControllerFactory(UUAFLayerStack::StaticClass());
 		}
 
 		// Unregister layer stack class from UAFEditor
