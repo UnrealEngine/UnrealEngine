@@ -2923,9 +2923,6 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::AddDynamicImports()
 					PackageImport.PackageName = NAME_None;
 					PackageImport.SourceIndex = -1;
 					PackageImport.bImportOptional = false;
-					PackageImport.bImportPackageHandled = false;
-					PackageImport.bImportSearchedFor = false;
-					PackageImport.bImportFailed = false;
 					PackageImport.XObject = nullptr;
 					PackageImport.SourceLinker = nullptr;
 
@@ -2940,9 +2937,6 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::AddDynamicImports()
 						ObjectImport.PackageName = DynamicImport.PackageName;
 						ObjectImport.SourceIndex = -1;
 						ObjectImport.bImportOptional = false;
-						ObjectImport.bImportPackageHandled = false;
-						ObjectImport.bImportSearchedFor = false;
-						ObjectImport.bImportFailed = false;
 						ObjectImport.XObject = nullptr;
 						ObjectImport.SourceLinker = nullptr;
 					}

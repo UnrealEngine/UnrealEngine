@@ -472,10 +472,6 @@ struct FObjectImport : public FObjectResource
 	 */
 	bool			bImportOptional;
 
-	bool			bImportPackageHandled;
-	bool			bImportSearchedFor;
-	bool			bImportFailed;
-
 	/**
 	 * The UObject represented by this resource.  Assigned the first time CreateImport is called for this import.
 	 * Transient

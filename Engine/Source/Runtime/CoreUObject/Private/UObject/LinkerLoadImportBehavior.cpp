@@ -49,7 +49,7 @@ EImportBehavior FindLoadBehavior(const UClass& Class)
 
 EImportBehavior GetPropertyImportLoadBehavior(const FObjectImport& Import, const FLinkerLoad& LinkerLoad)
 {
-	if (Import.bImportSearchedFor || Import.XObject)
+	if (Import.XObject)
 	{
 		// If it was something that's been searched for, we've already attempted a resolve, might as well use it
 		return EImportBehavior::Eager;
