@@ -58,6 +58,7 @@ public:
 	virtual void Apply(UInteractiveTool* OwningTool) override;
 	virtual void Cancel(UInteractiveTool* OwningTool) override;
 	virtual void Shutdown() override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	//~Begin interface UInteractiveToolPropertySet
 	virtual void RestoreProperties(UInteractiveTool* RestoreToTool, const FString& CacheIdentifier = TEXT("")) override;

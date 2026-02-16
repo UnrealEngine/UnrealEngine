@@ -277,6 +277,15 @@ void UPCGInteractiveToolSettings::Shutdown()
 	}
 }
 
+void UPCGInteractiveToolSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	// We flip the order compared to the Super function so that OnModified can trigger downstream changes before regular calls are made.
+	// This makes it so that when global PostEditChange delegates are called, we have already made the modifications.
+	OnModified.Broadcast(this, PropertyChangedEvent.Property);
+
+	UInteractiveToolPropertySet::PostEditChangeProperty(PropertyChangedEvent);
+}
+
 void UPCGInteractiveToolSettings::RestoreProperties(UInteractiveTool* RestoreToTool, const FString& CacheIdentifier)
 {
 	Super::RestoreProperties(RestoreToTool, CacheIdentifier);
@@ -753,7 +762,7 @@ void UPCGInteractiveToolSettings::PostWorkingDataInitialized(FPCGInteractiveTool
 
 void UPCGInteractiveToolSettings::OnPropertyModified(UObject* Object, FProperty* Property)
 {
-	if (Object != this)
+	if (Object != this || Property == nullptr)
 	{
 		return;
 	}

@@ -24,7 +24,7 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 	virtual void CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder) override;
 private:
-	void Rebuild(UObject* Object, const FPropertyChangedChainEvent& PropertyChangedChainEvent);
+	void Rebuild(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
 	
 	FText GetResetToolDataButtonText() const;
 	EVisibility IsResetToolDataButtonVisible() const;
