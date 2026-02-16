@@ -4,11 +4,10 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using EpicGames.Core;
-using Ionic.Zip;
-using Ionic.Zlib;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 
@@ -720,95 +719,23 @@ namespace UnrealBuildTool
 				}
 			}
 
-			// create the file
-			using (ZipFile Zip = new ZipFile())
+			// Please note this archiving code does not support Apple extended file attributes (xattrs).
+			// Currently, this code is only reachable on Mac platforms - bear in mind that it may not set Unix file attribute bits correctly
+			// if it is made to run from Windows, and thus may produce app packages that are not capable of running without further modification.
+			using ZipArchive Zip = ZipFile.Open(IPAName, ZipArchiveMode.Create);
+			DirectoryReference SourceDir = new(ZipSourceDir);
+
+			foreach (string FileSystemEntryPath in Directory.EnumerateFiles(ZipSourceDir, "*", SearchOption.AllDirectories))
 			{
-				// add the entire directory
-				Zip.AddDirectory(ZipSourceDir, ZipWorkingDir);
+				string RelativeSourcePath = new FileReference(FileSystemEntryPath).MakeRelativeTo(SourceDir);
+				string DestinationPath = Path.Combine(ZipWorkingDir, RelativeSourcePath);
 
-				// Update permissions to be UNIX-style
-				// Modify the file attributes of any added file to unix format
-				foreach (ZipEntry E in Zip.Entries)
-				{
-					const byte FileAttributePlatform_NTFS = 0x0A;
-					const byte FileAttributePlatform_UNIX = 0x03;
-					const byte FileAttributePlatform_FAT = 0x00;
+				// The executable will be encrypted in the final distribution IPA and will compress very poorly, so keeping it
+				// uncompressed gives a better indicator of IPA size for our distro builds
+				bool bIsExecutable = Path.GetFileNameWithoutExtension(FileSystemEntryPath).Equals(GameName, StringComparison.OrdinalIgnoreCase);
+				CompressionLevel CompressionLevel = bIsExecutable ? CompressionLevel.NoCompression : CompressionLevel.Optimal;
 
-					const int UNIX_FILETYPE_NORMAL_FILE = 0x8000;
-					//const int UNIX_FILETYPE_SOCKET = 0xC000;
-					//const int UNIX_FILETYPE_SYMLINK = 0xA000;
-					//const int UNIX_FILETYPE_BLOCKSPECIAL = 0x6000;
-					const int UNIX_FILETYPE_DIRECTORY = 0x4000;
-					//const int UNIX_FILETYPE_CHARSPECIAL = 0x2000;
-					//const int UNIX_FILETYPE_FIFO = 0x1000;
-
-					const int UNIX_EXEC = 1;
-					const int UNIX_WRITE = 2;
-					const int UNIX_READ = 4;
-
-					int MyPermissions = UNIX_READ | UNIX_WRITE;
-					int OtherPermissions = UNIX_READ;
-
-					int PlatformEncodedBy = (E.VersionMadeBy >> 8) & 0xFF;
-					int LowerBits = 0;
-
-					// Try to preserve read-only if it was set
-					bool bIsDirectory = E.IsDirectory;
-
-					// Check to see if this 
-					bool bIsExecutable = false;
-					if (Path.GetFileNameWithoutExtension(E.FileName).Equals(GameName, StringComparison.OrdinalIgnoreCase))
-					{
-						bIsExecutable = true;
-					}
-
-					if (bIsExecutable)
-					{
-						// The executable will be encrypted in the final distribution IPA and will compress very poorly, so keeping it
-						// uncompressed gives a better indicator of IPA size for our distro builds
-						E.CompressionLevel = CompressionLevel.None;
-					}
-
-					if ((PlatformEncodedBy == FileAttributePlatform_NTFS) || (PlatformEncodedBy == FileAttributePlatform_FAT))
-					{
-						FileAttributes OldAttributes = E.Attributes;
-						//LowerBits = ((int)E.Attributes) & 0xFFFF;
-
-						if ((OldAttributes & FileAttributes.Directory) != 0)
-						{
-							bIsDirectory = true;
-						}
-
-						// Permissions
-						if ((OldAttributes & FileAttributes.ReadOnly) != 0)
-						{
-							MyPermissions &= ~UNIX_WRITE;
-							OtherPermissions &= ~UNIX_WRITE;
-						}
-					}
-
-					if (bIsDirectory || bIsExecutable)
-					{
-						MyPermissions |= UNIX_EXEC;
-						OtherPermissions |= UNIX_EXEC;
-					}
-
-					// Re-jigger the external file attributes to UNIX style if they're not already that way
-					if (PlatformEncodedBy != FileAttributePlatform_UNIX)
-					{
-						int NewAttributes = bIsDirectory ? UNIX_FILETYPE_DIRECTORY : UNIX_FILETYPE_NORMAL_FILE;
-
-						NewAttributes |= (MyPermissions << 6);
-						NewAttributes |= (OtherPermissions << 3);
-						NewAttributes |= (OtherPermissions << 0);
-
-						// Now modify the properties
-						E.AdjustExternalFileAttributes(FileAttributePlatform_UNIX, (NewAttributes << 16) | LowerBits);
-					}
-				}
-
-				// Save it out
-				Zip.Save(IPAName);
+				Zip.CreateEntryFromFile(FileSystemEntryPath, DestinationPath, CompressionLevel);
 			}
 		}
 
