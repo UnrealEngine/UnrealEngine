@@ -17,7 +17,7 @@ namespace FStructSharedStructTest
 			{
 				FSharedStruct SharedStruct = FSharedStruct::Make<FTestStructSimpleNonZeroDefault>();
 
-				AITEST_EQUAL("FSharedStruct default initalized from Make should have same value as default constructed", FTestStructSimpleNonZeroDefault(), SharedStruct.Get<FTestStructSimpleNonZeroDefault>());
+				AITEST_EQUAL("FSharedStruct default initialized from Make should have same value as default constructed", FTestStructSimpleNonZeroDefault(), SharedStruct.Get<FTestStructSimpleNonZeroDefault>());
 			}
 
 			{
@@ -54,6 +54,22 @@ namespace FStructSharedStructTest
 				FSharedStruct SharedStruct = FSharedStruct::Make<FTestStructSimple>(99);
 
 				AITEST_EQUAL("FSharedStruct initiazed from Make should have value reflecting TArgs", Val, SharedStruct.Get<FTestStructSimple>().Float);
+			}
+			{
+				const float Val = 99.f;
+				FTestStructSimple Simple(Val);
+
+				TSharedStruct<FTestStructSimple> SharedStruct = TSharedStruct<FTestStructSimple>::Make<FTestStructSimple>(Simple);
+
+				AITEST_EQUAL("TSharedStruct initiazed from Make should have value reflecting TArgs", Val, SharedStruct.Get<FTestStructSimple>().Float);
+			}
+			{
+				const float Val = 99.f;
+				FTestStructSimple Simple(Val);
+
+				TSharedStruct<FTestStructSimple> SharedStruct = TSharedStruct<FTestStructSimple>::Make<FTestStructSimple>(99);
+
+				AITEST_EQUAL("TSharedStruct initiazed from Make should have value reflecting TArgs", Val, SharedStruct.Get<FTestStructSimple>().Float);
 			}
 
 			return true;
@@ -116,7 +132,7 @@ namespace FStructSharedStructTest
 			{
 				FConstSharedStruct SharedStruct = FConstSharedStruct::Make<FTestStructSimpleNonZeroDefault>();
 
-				AITEST_EQUAL("FConstSharedStruct default initalized from Make should have same value as default constructed", FTestStructSimpleNonZeroDefault(), SharedStruct.Get<const FTestStructSimpleNonZeroDefault>());
+				AITEST_EQUAL("FConstSharedStruct default initialized from Make should have same value as default constructed", FTestStructSimpleNonZeroDefault(), SharedStruct.Get<const FTestStructSimpleNonZeroDefault>());
 			}
 
 			{

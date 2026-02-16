@@ -445,7 +445,9 @@ struct [[nodiscard]] TSharedStruct
 		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	static TSharedStruct Make()
 	{
-		return FSharedStruct::Make<T>();
+		TSharedStruct Result;
+		Result.SharedStruct = FSharedStruct::Make<T>();
+		return Result;
 	}
 
 	/** Creates a new TSharedStruct from templated struct instance. This will create a new instance of the shared struct memory. */
@@ -453,14 +455,18 @@ struct [[nodiscard]] TSharedStruct
 		requires (std::is_base_of_v<BaseStructT, std::decay_t<T>>)
 	static TSharedStruct Make(const T& Struct)
 	{
-		return FSharedStruct::Make<T>(Struct);
+		TSharedStruct Result;
+		Result.SharedStruct = FSharedStruct::Make<T>(Struct);
+		return Result;
 	}
 
 	/** Creates a new TSharedStruct from the templated type and forward all arguments to constructor. This will create a new instance of the shared struct memory. */
 	template< typename... TArgs>
 	static TSharedStruct Make(TArgs&&... InArgs)
 	{
-		return FSharedStruct::Make<BaseStructT>(Forward<TArgs>(InArgs)...);
+		TSharedStruct Result;
+		Result.SharedStruct = FSharedStruct::Make<BaseStructT>(Forward<TArgs>(InArgs)...);
+		return Result;
 	}
 
 	/** Returns reference to the struct, this getter assumes that all data is valid. */
