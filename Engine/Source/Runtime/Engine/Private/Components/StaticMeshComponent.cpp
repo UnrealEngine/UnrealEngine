@@ -1912,6 +1912,7 @@ void UStaticMeshComponent::PostEditUndo()
 
 	// If the StaticMesh was also involved in this transaction, it may need reinitialization first
 	// In this case, the StaticMesh will have PostEditUndo called later in this transaction, which is too late to register this component
+	// TODO: should also check !GetStaticMesh()->IsCompiling() here? (UE-365996)
 	if (GetStaticMesh() && !GetStaticMesh()->AreRenderingResourcesInitialized())
 	{
 		// We need to recreate the render state of any components using the static mesh before modifying its rendering resources
