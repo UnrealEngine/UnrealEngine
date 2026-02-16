@@ -30,5 +30,8 @@ public:
 	virtual void SnapRotatorToGrid(FRotator& Rotation) override;
 	virtual void ClearSnappingHelpers(bool bClearImmediately) override;
 	virtual void DrawSnappingHelpers(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
+	virtual bool IsTranslationSnappingEnabled() const override;
+	virtual bool IsRotationSnappingEnabled() const override;
+	virtual bool IsScaleSnappingEnabled() const override;
 	// End of ISnappingPolicy interface
 };

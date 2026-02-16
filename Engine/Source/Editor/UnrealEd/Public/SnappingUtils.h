@@ -19,14 +19,29 @@ public:
 	static UNREALED_API bool IsSnapToGridEnabled();
 
 	/**
-	 * @return true if orientation snapping is enabled
+	 * @return true if *any* snapping that affects translation is enabled
+	 */
+	static UNREALED_API bool IsTranslationSnappingEnabled();
+
+	/**
+	 * @return true if orientation snapping to angular grid is enabled
 	 */
 	static UNREALED_API bool IsRotationSnapEnabled();
 
 	/**
-	 * @return true if orientation snapping is enabled
+	 * @return true if *any* snapping that affects orientation is enabled
+	 */
+	static UNREALED_API bool IsRotationSnappingEnabled();
+
+	/**
+	 * @return true if scale snapping to grid is enabled
 	 */
 	static UNREALED_API bool IsScaleSnapEnabled();
+
+	/**
+	 * @return true if *any* snapping that affects scale is enabled
+	 */
+	static UNREALED_API bool IsScaleSnappingEnabled();
 
 	/**
 	 * @return true if snapping actors to other actors is enabled
