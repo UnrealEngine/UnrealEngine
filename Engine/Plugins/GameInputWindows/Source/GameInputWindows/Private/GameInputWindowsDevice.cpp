@@ -198,8 +198,20 @@ void FGameInputWindowsInputDevice::HandleEditorSettingChanged()
 {
 	for (TSharedPtr<FGameInputDeviceContainer> Device : DeviceData)
 	{
+		GameInputKind SupportedKind = GetCurrentGameInputKindSupport();
+
+		// Make sure that this device is still supported. If you are in the editor then you may have changed
+		// this value and a connected device is no longer supported. If that is the case, then make sure we don't create
+		// any new processors for it at all.
+		IGameInputDevice* GameInputDevice = Device->GetGameInputDevice();
+		if (!IsSupportedDevice(GameInputDevice))
+		{
+			UE_LOG(LogGameInput, Log, TEXT("'%s' is not supported (the settings have changed) and input will no longer be processed for it."), *UE::GameInput::LexToString(GameInputDevice));
+			SupportedKind = GameInputKind::GameInputKindUnknown;
+		}
+		
 		// Recreate the device processors for every device
-		Device->RecreateDeviceProcessors(GetCurrentGameInputKindSupport());
+		Device->RecreateDeviceProcessors(SupportedKind);
 
 		// If this device previously had an invalid DeviceId because it had no processors, but now it does,
 		// then we need to assign a FInputDeviceId because it can now process input

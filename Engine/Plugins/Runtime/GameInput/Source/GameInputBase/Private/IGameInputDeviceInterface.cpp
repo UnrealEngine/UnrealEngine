@@ -389,9 +389,20 @@ bool IGameInputDeviceInterface::BindDeviceStatusCallbacks()
 }
 
 void IGameInputDeviceInterface::OnDeviceConnectionChanged(GameInputCallbackToken CallbackToken, IGameInputDevice* Device, uint64 Timestamp, GameInputDeviceStatus CurrentStatus, GameInputDeviceStatus PreviousStatus)
-{
+{	
+	if (!IsSupportedDevice(Device))
+	{
+		UE_LOG(
+			LogGameInput,
+			Verbose,
+			TEXT("%s is an unsupported Device and will not be processed. (Connection Changed detected from '%s' to '%s')"),
+			*UE::GameInput::LexToString(Device), *UE::GameInput::LexToString(PreviousStatus), *UE::GameInput::LexToString(CurrentStatus));
+		
+		return;
+	}
+	
 	FScopeLock Lock(&DeviceInfoCS);
-
+	
 	UE_LOG(LogGameInput, Log, TEXT("Device Connection Changed from '%s' to '%s'"), *UE::GameInput::LexToString(PreviousStatus), *UE::GameInput::LexToString(CurrentStatus));
 	
 	// This event may come in async from GameInput from outside the game thread, so defer it until Tick so we can guarantee game thread access
@@ -403,6 +414,30 @@ void IGameInputDeviceInterface::OnDeviceConnectionChanged(GameInputCallbackToken
 	Event.PreviousStatus = PreviousStatus;
 
 	DeferredDeviceConnectionChanges.Emplace(Event);
+}
+
+bool IGameInputDeviceInterface::IsSupportedDevice(IGameInputDevice* Device) const
+{
+	if (!Device)
+	{
+		return false;
+	}
+	
+	const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(Device);
+	
+	if (!Info)
+	{
+		return false;
+	}
+
+	const UGameInputDeveloperSettings* Settings = GetDefault<UGameInputDeveloperSettings>();
+
+	if (Settings && Settings->ShouldIgnoreDevice(Info))
+	{
+		return false;
+	}
+	
+	return true;
 }
 
 void IGameInputDeviceInterface::ProcessDeferredDeviceConnectionChanges()

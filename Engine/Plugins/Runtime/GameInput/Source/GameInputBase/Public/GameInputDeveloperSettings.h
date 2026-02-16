@@ -53,6 +53,25 @@ struct FGameInputDeviceIdentifier
 };
 
 /**
+* UPROP friendly representation of GameInput's GameInputDeviceFamily type.
+*/
+UENUM(meta = (BitFlags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class EGameInputDeviceFamily : uint32
+{
+	None 	  =  0 UMETA(Hidden),
+	Virtual   =  1 << 0,
+	Unknown   =  1 << 1,
+	XboxOne   =  1 << 2,
+	Xbox360   =  1 << 3,
+	Hid       =  1 << 4,
+	I8042     =  1 << 5,
+	Aggregate =  1 << 6,
+	All		  =  Virtual | Unknown | XboxOne | Xbox360 | Hid | I8042 | Aggregate UMETA(Hidden),
+};
+
+ENUM_CLASS_FLAGS(EGameInputDeviceFamily)
+
+/**
 * Configuration of an individual axis from a Game Input Controller device type.
 * 
 * These settings would be used for one individual reading from a "GetControllerAxisState" call.
@@ -478,6 +497,13 @@ public:
 	 * Returns a pointer to the device configuration that may exist for the given hardware ID
 	 */
 	UE_API const FGameInputDeviceConfiguration* FindDeviceConfiguration(const FGameInputDeviceIdentifier& HardwareID) const;
+
+	/**
+	* Returns true if the gien device should be completely ignored by GameInput processing.
+	* If a device is ignored, then it will not even fire connection event delegates.
+	*/
+	bool ShouldIgnoreDevice(const GameInputDeviceInfo* const Info) const; 
+	
 #endif	 // GAME_INPUT_SUPPORT
 
 	UE_API UGameInputDeveloperSettings(const FObjectInitializer& Initializer);
@@ -505,6 +531,22 @@ protected:
 	 */
 	UPROPERTY(EditAnywhere, Category = "Game Input|Platform Options")
 	FPerPlatformSettings PlatformSpecificSettings;
+
+	/**
+	 * A list of devices for game input to completely ignore. If a device is connected that is in this list,
+	 * no processors will ever be created for it at all.
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "Device Settings")
+	TArray<FGameInputDeviceIdentifier> DevicesToIgnore;
+
+	/**
+	 * A bitmask of which GameInput device families you want to support. 
+	 * If a family is not enabled as a part of this list, it will be ignored.
+	 * 
+	 * Default: All families are supported.
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "Device Settings", meta = (Bitmask, BitmaskEnum = "/Script/GameInputBase.EGameInputDeviceFamily"))
+	uint32 SupportedDeviceFamilies;
 
 public:
 	/**

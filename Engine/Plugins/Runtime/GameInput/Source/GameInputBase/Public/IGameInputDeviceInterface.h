@@ -55,6 +55,14 @@ protected:
 	GAMEINPUTBASE_API virtual void OnDeviceConnectionChanged(GameInputCallbackToken CallbackToken, IGameInputDevice* Device, uint64 Timestamp, GameInputDeviceStatus CurrentStatus, GameInputDeviceStatus PreviousStatus);
 
 	/**
+	 * Returns true if the given IGameInputDevice is one which is allowed to be processed based on the Game Input Developer Settings.
+	 * 
+	 * This may return false for devices which have specific PID/VID's which this project does not wish GameInput to process,
+	 * or if the device is within a specific family that we do not want to process.
+	 */
+	GAMEINPUTBASE_API virtual bool IsSupportedDevice(IGameInputDevice* Device) const;
+
+	/**
 	 * Mark this device as disconnected and invalidate the tracked game input device. A disconnected device will stay in the
 	 * GameInputSourceDevices with a null Device pointer.
 	 */

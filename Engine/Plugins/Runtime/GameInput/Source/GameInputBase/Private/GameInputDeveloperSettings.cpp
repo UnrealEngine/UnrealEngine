@@ -84,6 +84,61 @@ const FGameInputDeviceConfiguration* UGameInputDeveloperSettings::FindDeviceConf
 	});
 }
 
+namespace UE::GameInput
+{
+	/** Converts the "raw" game input device family to the UE friendly property version. */
+	static EGameInputDeviceFamily ConvertDeviceFamily(const GameInputDeviceFamily RawFamily)
+	{
+		switch (RawFamily)
+		{
+		case GameInputFamilyVirtual:
+			return EGameInputDeviceFamily::Virtual;
+#if GAMEINPUT_API_VERSION >= 3		
+		case GameInputFamilyUnknown:
+			return EGameInputDeviceFamily::Unknown;
+#endif			
+		case GameInputFamilyXboxOne:
+			return EGameInputDeviceFamily::XboxOne;
+		case GameInputFamilyXbox360:
+			return EGameInputDeviceFamily::Xbox360;
+		case GameInputFamilyHid:
+			return EGameInputDeviceFamily::Hid;
+		case GameInputFamilyI8042:
+			return EGameInputDeviceFamily::I8042;
+		case GameInputFamilyAggregate:
+			return EGameInputDeviceFamily::Aggregate;
+		}
+		
+		return EGameInputDeviceFamily::None;
+	}
+}
+
+bool UGameInputDeveloperSettings::ShouldIgnoreDevice(const GameInputDeviceInfo* const Info) const
+{
+	// ignore any null devices
+	if (!Info)
+	{
+		return true;
+	}
+
+	// We can ignore based on VID/PID...
+	const FGameInputDeviceIdentifier DeviceId(Info->vendorId, Info->productId);
+	if (DevicesToIgnore.Contains(DeviceId))
+	{
+		return true;
+	}
+
+	// We can also ignore based on the broader device family if desired
+	const EGameInputDeviceFamily DeviceFamily = UE::GameInput::ConvertDeviceFamily(Info->deviceFamily);
+	if (!EnumHasAllFlags(static_cast<EGameInputDeviceFamily>(SupportedDeviceFamilies), DeviceFamily))
+	{
+		return true;
+	}
+
+	// We fully support this device
+	return false;
+}
+
 #endif	// GAME_INPUT_SUPPORT
 
 UGameInputPlatformSettings* UGameInputPlatformSettings::Get()
@@ -115,6 +170,7 @@ void UGameInputPlatformSettings::InitializePlatformDefaults()
 
 UGameInputDeveloperSettings::UGameInputDeveloperSettings(const FObjectInitializer& Initializer)
 	: Super(Initializer)
+	, SupportedDeviceFamilies(static_cast<uint32>(EGameInputDeviceFamily::All))
 	, bDoNotProcessDuplicateCapabilitiesForSingleUser(true)
 {
 	PlatformSpecificSettings.Initialize(UGameInputPlatformSettings::StaticClass());
