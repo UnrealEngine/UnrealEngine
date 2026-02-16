@@ -52,6 +52,13 @@ namespace HordeServer.Agents.Pools
 		Task<List<PoolId>> GetDatabasePoolIdsAsync(CancellationToken cancellationToken = default);
 
 		/// <summary>
+		/// Gets all pool configs from the database (PoolsV1 collection) as IPoolConfig,
+		/// regardless of version settings. Used by migration status endpoint for field-by-field
+		/// comparison between config and DB pools.
+		/// </summary>
+		Task<IReadOnlyList<IPoolConfig>> GetDatabasePoolConfigsAsync(CancellationToken cancellationToken = default);
+
+		/// <summary>
 		/// Gets a pool by ID
 		/// </summary>
 		/// <param name="id">Unique id of the pool</param>

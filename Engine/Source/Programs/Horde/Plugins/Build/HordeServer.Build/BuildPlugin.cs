@@ -140,20 +140,6 @@ namespace HordeServer
 			// Issues need to be assigned asynchronously on any pod
 			services.AddHostedService(provider => provider.GetRequiredService<IssueService>());
 
-			if (_serverInfo.IsRunModeActive(RunMode.Worker) && !_serverInfo.ReadOnlyMode)
-			{
-				services.AddHostedService<AgentReportService>();
-				services.AddHostedService<IssueReportService>();
-				services.AddHostedService<JobExpirationService>();
-				services.AddHostedService(provider => provider.GetRequiredService<PerforceLoadBalancer>());
-				services.AddHostedService<PoolUpdateService>();
-				services.AddHostedService<UtilizationDataService>();
-				services.AddHostedService(provider => provider.GetRequiredService<DeviceService>());
-				services.AddHostedService<DeviceReportService>();
-				services.AddHostedService(provider => provider.GetRequiredService<TestDataService>());
-				services.AddHostedService<TestHealthService>();
-			}
-
 			services.AddHostedService(provider => provider.GetRequiredService<IExternalIssueService>());
 
 			// Task sources. Order of registration is important here; it dictates the priority in which sources are served.
@@ -181,6 +167,7 @@ namespace HordeServer
 			}
 
 			services.AddSingleton<IVersionControlService>(sp => sp.GetRequiredService<IPerforceService>());
+			services.AddSingleton<IChangelistFileReader, ChangelistFileReader>();
 
 			services.AddSingleton<PerforceReplicator>();
 

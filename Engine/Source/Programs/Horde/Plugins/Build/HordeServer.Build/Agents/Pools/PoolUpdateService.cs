@@ -3,8 +3,8 @@
 using EpicGames.Core;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Pools;
-using HordeServer.VersionControl.Perforce;
 using HordeServer.Streams;
+using HordeServer.VersionControl.Perforce;
 using HordeServer.Utilities;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -23,6 +23,7 @@ namespace HordeServer.Agents.Pools
 		readonly IPoolCollection _pools;
 		readonly IClock _clock;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
+		readonly IOptionsMonitor<ComputeConfig> _computeConfig;
 		readonly ILogger<PoolUpdateService> _logger;
 		readonly Tracer _tracer;
 		readonly ITicker _updatePoolsTicker;
@@ -32,13 +33,14 @@ namespace HordeServer.Agents.Pools
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public PoolUpdateService(AgentService agentService, PoolService poolService, IPoolCollection pools, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, Tracer tracer, ILogger<PoolUpdateService> logger)
+		public PoolUpdateService(AgentService agentService, PoolService poolService, IPoolCollection pools, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, IOptionsMonitor<ComputeConfig> computeConfig, Tracer tracer, ILogger<PoolUpdateService> logger)
 		{
 			_agentService = agentService;
 			_poolService = poolService;
 			_pools = pools;
 			_clock = clock;
 			_buildConfig = buildConfig;
+			_computeConfig = computeConfig;
 			_tracer = tracer;
 			_logger = logger;
 			_updatePoolsTicker = clock.AddTicker($"{nameof(PoolUpdateService)}.{nameof(UpdatePoolsAsync)}", TimeSpan.FromSeconds(30.0), UpdatePoolsAsync, logger);
@@ -211,9 +213,19 @@ namespace HordeServer.Agents.Pools
 					}
 				}
 
+				// Capture compute config for V3 guard
+				ComputeConfig computeConfig = _computeConfig.CurrentValue;
+
 				// Update the list of workspaces for each pool
 				foreach (IPoolConfig currentPool in currentPools)
 				{
+					// V3+: skip config-managed pools — their workspaces come from config files
+					if (computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration
+						&& computeConfig.TryGetPool(currentPool.Id, out _))
+					{
+						continue;
+					}
+
 					// Get the new list of workspaces for this pool
 					List<AgentWorkspaceInfo>? newWorkspaces;
 					if (!poolToAgentWorkspaces.TryGetValue(currentPool.Id, out newWorkspaces))

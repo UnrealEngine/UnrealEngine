@@ -319,16 +319,37 @@ namespace HordeServer.Agents.Pools
 			PoolDocumentV2? state = await _poolsV2.Find(x => x.Id == id).FirstOrDefaultAsync(cancellationToken);
 			if (state == null)
 			{
-				state = new PoolDocumentV2 { Id = id };
-				if (poolConfig is PoolDocumentV1 poolV1)
+				PoolDocumentV2 newState = new PoolDocumentV2 { Id = id };
+
+				// Try to copy scaling state from V1 document.
+				// Use `as` cast so poolV1 is declared in outer scope for both paths.
+				PoolDocumentV1? poolV1 = poolConfig as PoolDocumentV1;
+				if (poolV1 == null
+					&& computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
 				{
-					state.LastScaleUpTime = poolV1.LastScaleUpTime;
-					state.LastScaleDownTime = poolV1.LastScaleDownTime;
-					state.LastScaleResult = poolV1.LastScaleResult;
-					state.LastAgentCount = poolV1.LastAgentCount;
-					state.LastDesiredAgentCount = poolV1.LastDesiredAgentCount;
+					// Shadow pool case: config came from file, but V1 doc may have scaling state
+					poolV1 = await _poolsV1.Find(x => x.Id == id).FirstOrDefaultAsync(cancellationToken);
 				}
-				await _poolsV2.InsertOneIgnoreDuplicatesAsync(state, cancellationToken);
+
+				if (poolV1 != null)
+				{
+					newState.LastScaleUpTime = poolV1.LastScaleUpTime;
+					newState.LastScaleDownTime = poolV1.LastScaleDownTime;
+					newState.LastScaleResult = poolV1.LastScaleResult;
+					newState.LastAgentCount = poolV1.LastAgentCount;
+					newState.LastDesiredAgentCount = poolV1.LastDesiredAgentCount;
+				}
+
+				if (!await _poolsV2.InsertOneIgnoreDuplicatesAsync(newState, cancellationToken))
+				{
+					// Another instance created the V2 doc first; read the actual persisted state
+					// to ensure UpdateIndex matches for optimistic concurrency in TryUpdateAsync.
+					state = await _poolsV2.Find(x => x.Id == id).FirstOrDefaultAsync(cancellationToken) ?? newState;
+				}
+				else
+				{
+					state = newState;
+				}
 			}
 
 			return new Pool(this, poolConfig, state);
@@ -373,6 +394,13 @@ namespace HordeServer.Agents.Pools
 				.Project(projection)
 				.ToListAsync(cancellationToken);
 			return results.Select(x => new PoolId(x.GetElement("_id").Value.AsString)).ToList();
+		}
+
+		/// <inheritdoc/>
+		public async Task<IReadOnlyList<IPoolConfig>> GetDatabasePoolConfigsAsync(CancellationToken cancellationToken)
+		{
+			List<PoolDocumentV1> docs = await _poolsV1.Find(FilterDefinition<PoolDocumentV1>.Empty).ToListAsync(cancellationToken);
+			return docs.Cast<IPoolConfig>().ToList();
 		}
 
 		/// <inheritdoc/>
