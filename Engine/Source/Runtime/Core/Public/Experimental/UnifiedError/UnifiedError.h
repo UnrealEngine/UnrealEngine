@@ -346,11 +346,10 @@ namespace UE::UnifiedError
 	class TErrorDetails : public FDynamicErrorDetails
 	{
 	public:
-		TErrorDetails() {}
-		TErrorDetails(T&& InErrorDetail, const EDetailFilter InDetailFilterMask = EDetailFilter::Default)
+		explicit TErrorDetails(T&& InErrorDetail, const EDetailFilter InDetailFilterMask = EDetailFilter::Default)
+			: ErrorDetail(MoveTemp(InErrorDetail))
+			, DetailFilterMask(InDetailFilterMask)
 		{
-			ErrorDetail = MoveTemp(InErrorDetail);
-			DetailFilterMask = InDetailFilterMask;
 		}
 		/*TErrorDetails(T&& InErrorDetail, TRefCountPtr<const IErrorDetails> InInnerErrorDetails) : FDynamicErrorDetails(InInnerErrorDetails)
 		{
