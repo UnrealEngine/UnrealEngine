@@ -8,9 +8,11 @@
 #include "UObject/SoftObjectPath.h"
 #include "Engine/DeveloperSettings.h"
 #include "AudioMixerTypes.h"
+#include "AudioPlatformSettings.h"
 #include "AudioSettings.generated.h"
 
 struct FPropertyChangedChainEvent;
+struct FDecodeCacheSettings;
 
 class USoundClass;
 class USoundConcurrency;
@@ -282,6 +284,11 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<USoundConcurrency> DefaultSoundConcurrency;
 
+
+	// Per-platform audio options container
+	UPROPERTY(config, EditAnywhere, Category="Platform Settings", meta = (ShowOnlyInnerProperties))
+	FPerPlatformSettings PlatformSettings;
+
 public:
 	// Loads default object instances from soft object path properties
 	ENGINE_API void LoadDefaultObjects();
@@ -310,6 +317,9 @@ public:
 
 	/** Returns the highest value for MaxChannels among all quality levels */
 	ENGINE_API int32 GetHighestMaxChannels() const;
+
+	// Convenience accessors for per-platform settings
+	ENGINE_API FDecodeCacheSettings GetDecodeCacheSettings() const;
 
 #if WITH_EDITOR
 	/** Returns event to be bound to if caller wants to know when audio settings are modified */

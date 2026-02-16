@@ -1,36 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Sound/SoundWaveProxyPlayer.h"
-
+#include "Sound/SoundWaveProxyDecodeCache.h"
 #include "Audio.h"
+#include "AudioDevice.h"
 #include "DSP/FloatArrayMath.h"
 #include "Interfaces/IAudioFormat.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Templates/SharedPointer.h"
-
-int32 ConformDecodeSize(int32 InMaxDesiredDecodeSizeInFrames)
-{
-	/** Minimum number of frames to decode per a call to the decoder.  */
-	static constexpr int32 DefaultMinDecodeSizeInFrames = 128;
-
-	/** Some codecs have strict requirements on decode size. In order to be
-	 * functional with all supported codecs, the decode size must be a multiple
-	 * of 128.
-	 */
-	static constexpr int32 DecodeSizeQuantizationInFrames = 128;
-	
-	static_assert(DefaultMinDecodeSizeInFrames >= DecodeSizeQuantizationInFrames, "Min decode size less than decode size quantization");
-	static_assert((DefaultMinDecodeSizeInFrames % DecodeSizeQuantizationInFrames) == 0, "Min decode size must be equally divisible by decode size quantization");
-
-	InMaxDesiredDecodeSizeInFrames = FMath::Max(InMaxDesiredDecodeSizeInFrames, DefaultMinDecodeSizeInFrames);
-	const int32 QuantizedDecodeSizeInFrames = (InMaxDesiredDecodeSizeInFrames / DecodeSizeQuantizationInFrames) * DecodeSizeQuantizationInFrames;
-	const int32 ConformedDecodeSizeInFrames = FMath::Max(QuantizedDecodeSizeInFrames, DefaultMinDecodeSizeInFrames);
-
-	check((ConformedDecodeSizeInFrames % QuantizedDecodeSizeInFrames) == 0);
-	check(ConformedDecodeSizeInFrames > 0);
-
-	return ConformedDecodeSizeInFrames;
-}
 
 FSoundWaveProxyPlayer::FSoundWaveProxyPlayer(const FSettings& InSettings)
 	: Settings(InSettings)
@@ -754,7 +731,16 @@ bool FSoundWaveProxyPlayer::InitializeDecoder(const FSoundWaveProxyRef& InWavePr
 
 	FName Format = InWaveProxy->GetRuntimeFormat();
 	TUniquePtr<ICompressedAudioInfo> InfoInstance;
-	InfoInstance.Reset(IAudioInfoFactoryRegistry::Get().Create(Format, InWaveProxy->GetFName()));
+
+	if (SoundWaveProxyDecodeCache::IsEnabled())
+	{
+		InfoInstance = SoundWaveProxyDecodeCache::CreateDecoderInstance(InWaveProxy);
+	}
+
+	if (!InfoInstance.IsValid())
+	{
+		InfoInstance.Reset(IAudioInfoFactoryRegistry::Get().Create(Format, InWaveProxy->GetFName()));
+	}
 
 	if (!ensure(InfoInstance.IsValid()))
 	{
@@ -801,7 +787,7 @@ bool FSoundWaveProxyPlayer::InitializeDecoder(const FSoundWaveProxyRef& InWavePr
 	// END HACK
 
 	// initialized decode buffers
-	const int32 DecodeSize = ConformDecodeSize(MaxDecodeSizeInFrames);
+	const int32 DecodeSize = ICompressedAudioInfo::ConformDecodeSize(MaxDecodeSizeInFrames);
 	check(DecodeSize > 0);
 	DecodeBuffer.SetNum(DecodeSize * NumChannels, EAllowShrinking::Yes);
 	return true;

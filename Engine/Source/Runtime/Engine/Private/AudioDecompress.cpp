@@ -54,6 +54,30 @@ namespace AudioDecompressPrivate
 #endif //WITH_AUDIO_DECODER_DIAGNOSTICS
 }
 
+int32 ICompressedAudioInfo::ConformDecodeSize(int32 InMaxDesiredDecodeSizeInFrames)
+{
+	/** Minimum number of frames to decode per a call to the decoder.  */
+	static constexpr int32 DefaultMinDecodeSizeInFrames = 128;
+
+	/** Some codecs have strict requirements on decode size. In order to be
+		* functional with all supported codecs, the decode size must be a multiple
+		* of 128.
+		*/
+	static constexpr int32 DecodeSizeQuantizationInFrames = 128;
+
+	static_assert(DefaultMinDecodeSizeInFrames >= DecodeSizeQuantizationInFrames, "Min decode size less than decode size quantization");
+	static_assert((DefaultMinDecodeSizeInFrames % DecodeSizeQuantizationInFrames) == 0, "Min decode size must be equally divisible by decode size quantization");
+
+	InMaxDesiredDecodeSizeInFrames = FMath::Max(InMaxDesiredDecodeSizeInFrames, DefaultMinDecodeSizeInFrames);
+	const int32 QuantizedDecodeSizeInFrames = (InMaxDesiredDecodeSizeInFrames / DecodeSizeQuantizationInFrames) * DecodeSizeQuantizationInFrames;
+	const int32 ConformedDecodeSizeInFrames = FMath::Max(QuantizedDecodeSizeInFrames, DefaultMinDecodeSizeInFrames);
+
+	check((ConformedDecodeSizeInFrames % QuantizedDecodeSizeInFrames) == 0);
+	check(ConformedDecodeSizeInFrames > 0);
+
+	return ConformedDecodeSizeInFrames;
+}
+
 IStreamedCompressedInfo::IStreamedCompressedInfo()
 	: bIsStreaming(false)
 	, SrcBufferData(nullptr)

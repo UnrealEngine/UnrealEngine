@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Sound/AudioSettings.h"
 
+#include "Sound/AudioPlatformSettings.h"
 #include "AudioBusSubsystem.h"
 #include "AudioDevice.h"
 #include "Sound/SoundNodeQualityLevel.h"
@@ -29,6 +30,8 @@ UAudioSettings::UAudioSettings(const FObjectInitializer& ObjectInitializer)
 	GlobalMaxPitchScale = 2.0F;
 
 	DefaultAudioCompressionType = EDefaultAudioCompressionType::BinkAudio;
+
+	PlatformSettings.Initialize(UAudioPlatformSettings::StaticClass());
 }
 
 void UAudioSettings::AddDefaultSettings()
@@ -82,12 +85,10 @@ void UAudioSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pro
 
 			bPromptRestartRequired = true;
 		}
-		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAudioSettings, BaseDefaultSubmix))
-		{
-			bPromptRestartRequired = true;
-		}
-		else if(PropertyName == GET_MEMBER_NAME_CHECKED(UAudioSettings, EQSubmix)
-			|| PropertyName == GET_MEMBER_NAME_CHECKED(UAudioSettings, ReverbSubmix))
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(UAudioSettings, BaseDefaultSubmix)
+			|| PropertyName == GET_MEMBER_NAME_CHECKED(UAudioSettings, EQSubmix)
+			|| PropertyName == GET_MEMBER_NAME_CHECKED(UAudioSettings, ReverbSubmix)
+			|| PropertyName == GET_MEMBER_NAME_CHECKED(UAudioSettings, PlatformSettings))
 		{
 			bPromptRestartRequired = true;
 		}
@@ -324,6 +325,15 @@ FString UAudioSettings::FindQualityNameByIndex(int32 Index) const
 	return QualityLevels.IsValidIndex(Index) ?
 		   QualityLevels[Index].DisplayName.ToString() :
 		   TEXT("");
+}
+
+ENGINE_API FDecodeCacheSettings UAudioSettings::GetDecodeCacheSettings() const
+{
+	if (UAudioPlatformSettings* Settings = UPlatformSettingsManager::Get().GetSettingsForPlatform<UAudioPlatformSettings>())
+	{
+		return Settings->DecodeCacheSettings;
+	}
+	return FDecodeCacheSettings();
 }
 
 #undef LOCTEXT_NAMESPACE
