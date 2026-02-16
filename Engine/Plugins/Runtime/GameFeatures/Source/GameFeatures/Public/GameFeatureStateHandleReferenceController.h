@@ -6,9 +6,11 @@
 #include "GameFeatureTypes.h"
 #include "Delegates/Delegate.h"
 #include "Delegates/DelegateCombinations.h"
+#include "GameFeaturesSubsystem.h"
 
 namespace UE::GameFeatures { struct FResult; }
 struct FGameFeatureProtocolOptions;
+class IPlugin;
 
 #define UE_API GAMEFEATURES_API
 
@@ -34,6 +36,8 @@ public:
 
 	UE_API void RegisterGameFeaturePlugin(const FGameFeatureStateHandle& StateHandle, const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const UGameFeatureStateHandleLoadComplete& CompleteDelegate);
 	UE_API void RegisterGameFeaturePlugin(const FGameFeatureStateHandle& StateHandle, const TArray<FString>& PluginURLs, const FGameFeatureProtocolOptions& ProtocolOptions, const UMultipleGameFeatureStateHandleLoadComplete& CompleteDelegate);
+
+	UE_API void LoadBuiltInGameFeaturePlugins_Amortized(const FGameFeatureStateHandle& StateHandle, const TArray<TSharedRef<IPlugin>>& Plugins, const UGameFeaturesSubsystem::FBuiltInPluginAdditionalFilters_Copyable& AdditionalFilter, int32 AmortizeRateMS, const UMultipleGameFeatureStateHandleLoadComplete& CompleteDelegate);
 
 	/** Removes all the GFPs references held by this list of handles, and will empty out the StateHandle list */
 	UE_API void ResetGameFeatureStateHandle(const FGameFeatureStateHandle& StateHandle, TFunction<void(bool)> OnComplete = [](bool) {});

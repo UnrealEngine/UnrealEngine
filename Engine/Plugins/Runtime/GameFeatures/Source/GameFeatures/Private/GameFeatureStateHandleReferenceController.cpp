@@ -676,6 +676,31 @@ void FGameFeatureStateHandleReferenceController::RegisterGameFeaturePlugin(const
 	}));
 }
 
+void FGameFeatureStateHandleReferenceController::LoadBuiltInGameFeaturePlugins_Amortized(const FGameFeatureStateHandle& StateHandle, const TArray<TSharedRef<IPlugin>>& Plugins, const UGameFeaturesSubsystem::FBuiltInPluginAdditionalFilters_Copyable& AdditionalFilter, int32 AmortizeRateMS, const UMultipleGameFeatureStateHandleLoadComplete& CompleteDelegate)
+{
+	UGameFeaturesSubsystem::Get().LoadBuiltInGameFeaturePlugins_Amortized(Plugins, AdditionalFilter, AmortizeRateMS, FBuiltInGameFeaturePluginsLoaded::CreateLambda([this, CompleteDelegate, StateHandleId = StateHandle.GetUniqueId()](const TMap<FString, UE::GameFeatures::FResult>& Results)
+		{
+			if (IsLifetimeControlEnabled())
+			{
+				UGameFeaturesSubsystem& GameFeatureSubsystem = UGameFeaturesSubsystem::Get();
+				for (const TPair<FString, UE::GameFeatures::FResult>& Result : Results)
+				{
+					FString PluginURL;
+					if (GameFeatureSubsystem.GetPluginURLByName(Result.Key, PluginURL))
+					{
+						AddOrUpdateReference(StateHandleId, PluginURL, GameFeatureSubsystem.GetPluginState(PluginURL));
+					}
+					else
+					{
+						UE_LOG(LogGameFeatureStateHandle, Error, TEXT("Failed to add reference to plugin '%s'. Unable to find matching PluginURL."), *Result.Key);
+					}
+				}
+			}
+
+			CompleteDelegate.ExecuteIfBound(Results);
+		}));
+}
+
 void FGameFeatureStateHandleReferenceController::ResetGameFeatureStateHandle(const FGameFeatureStateHandle& StateHandle, TFunction<void(bool)> OnComplete)
 {
 	if (!IsLifetimeControlEnabled())
