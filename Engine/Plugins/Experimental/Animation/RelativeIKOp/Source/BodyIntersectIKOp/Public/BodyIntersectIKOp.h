@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Math/TransformVectorized.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/IKRetargetSettings.h"
 
@@ -23,11 +24,44 @@ class USkeletalMesh;
 struct FDebugBodyIntersectDrawInfo
 {
 	// Intersect info
-	TArray<TTuple<FName,FTransform>> TargetIntersectTfms;
 	TArray<bool> TargetIntersectDetected;
+	TArray<TTuple<FName,FTransform>> TargetIntersectTfms;
 	TArray<TTuple<FName,FTransform>> GoalIntersectTfms;
 	
+	TArray<TTuple<float,float,FTransform>> PropIntersectTfms;
+	
 	TArray<TTuple<float,FTransform>> PoleIntersectTfms;
+};
+
+USTRUCT(BlueprintType, meta = (DisplayName = "Prop Intersect Settings"))
+struct FIKPropIntersectSettings
+{
+	GENERATED_BODY()
+	
+	// The name of the attach bone or IK bone this intersection references
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Intersect Settings")
+	FName BoneName = NAME_None;
+	
+	// Optionally also move this bone
+	// TODO: Need to figure out how to interact with blend and relative ik pin bones (RunAfterParent+offset?)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Intersect Settings")
+	bool bPinBone = false;
+	
+	// Capsule radius for prop intersector
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Intersect Settings", meta=(ClampMin="0.0"))
+	float CapsuleRadius = 0.0f;
+	
+	// Capsule length for prop intersector
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Intersect Settings", meta=(ClampMin="0.0"))
+	float CapsuleLength = 0.0f;
+	
+	// Capsule orientation relative to bone
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Intersect Settings")
+	FRotator CapsuleRotation = FRotator::ZeroRotator;
+	
+	// Capsule translation relative to bone
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Intersect Settings")
+	FVector CapsuleTranslation = FVector::ZeroVector;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Goal Intersect Settings"))
@@ -44,6 +78,12 @@ struct FIKGoalIntersectShapeSettings
 	// Local offset of shape from goal bone
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Goal Intersect Settings")
 	FVector GoalShapeOffset = FVector::ZeroVector;
+	// Prop bone/IK bone to move together with (must be in prop intersect list!)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Goal Intersect Settings")
+	FName PropIntersectBone = NAME_None;
+	// Alpha blend on bone motion relative to prop bone
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Goal Intersect Settings", meta=(ClampMin="0.0", ClampMax="1.0"))
+	double BlendMultiMaxOffset = 0.0;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Pole Vector Settings"))
@@ -84,6 +124,10 @@ struct FIKRetargetBodyIntersectIKOpSettings : public FIKRetargetOpSettingsBase
 	// IK Goals Shape intersect against physics asset bodies 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ReinitializeOnEdit))
 	TArray<FIKGoalIntersectShapeSettings> IntersectGoalSettings;
+	
+	// Prop intersection shape and bone info (must match goal intersect names if moving together) 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ReinitializeOnEdit))
+	TArray<FIKPropIntersectSettings> PropIntersectSettings;
 
 	// Bone names with attached physics bodies to do trivial intersection against
 	// **NOTE: Only Sphere, Capsule and Box bodies currently supported**
@@ -178,10 +222,25 @@ struct FIKRetargetBodyIntersectIKOp : public FIKRetargetOpBase
 	FIKRetargetBodyIntersectIKOpSettings Settings;
 
 private:
+	struct FIntersectFrameDeltaInfo
+	{
+		FIKRigGoal* GoalPtr = nullptr;
+		FTransform StartBodyTfm = FTransform::Identity;
+		FVector StartGoalLoc = FVector::ZeroVector;
+		FVector IntersectDelta = FVector::ZeroVector;
+	};
+	
 	void InitPoleVectorIntersectors(const TArray<FResolvedBoneChain>& TargetChains, const FTargetSkeleton& InTargetSkeleton);
 	
-	void UpdateCacheSkelInfo(const FTargetSkeleton& InTargetSkeleton);
-	void UpdateTargetBoneMap(FName TargetBoneName);
+	FVector GetTotalIntersectDelta(
+		int32 CollisionProxyIndex,
+		FKShapeElem* IntersectShape,
+		const FTransform& IntersectTfm,
+		const TArray<FTransform>& TargetGlobalPose,
+		const FTargetSkeleton& TargetSkeleton,
+		FDebugBodyIntersectDrawInfo& DebugInfo);
+	
+	void UpdatePropMoves(FName PropLinkBone, int32 IntersectIndex);
 
 	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
 	void SetGoalPosFromCompSpace(FIKRigGoal* Goal, const FTransform& BoneTfm, const FVector& CompSpaceLoc) const;
@@ -201,6 +260,8 @@ private:
 	void DebugDrawPhysBody(FPrimitiveDrawInterface* InPDI, const FTransform& ParentTransform, const FVector& Scale, const FKShapeElem* ShapeElem, const FLinearColor& Color) const;
 	
 	void ResetDebugInfo();
+	
+	FKShapeElem* CopyShape(FKShapeElem* InShape);
 
 	// Collection of all debug structures
 	FDebugBodyIntersectDrawInfo DebugDrawInfo;
@@ -216,11 +277,15 @@ private:
 	// Array (per-chain w/ pv bodies) of intersectors
 	TArray<FPoleVectorChainIntersector> PoleVectorChainIntersectors;
 	
-	// Cache source/target bone-names
-	TArray<FName> TargetBoneNames;
-
-	// Cache target skel index info
-	TMap<FName,int32> CacheTargetSkelIndices;
+	// Attach bone updates to pin
+	// TODO: Decide if these should be deltas or absolute locs
+	TArray<TPair<int32,FVector>> UpdatePropDeltas;
+	
+	// Per-frame goal deltas
+	TArray<FIntersectFrameDeltaInfo> FrameDeltaInfo;
+	
+	// Move with prop groups
+	TArray<TArray<int32>> MoveWithPropGroups;
 };
 
 /* The blueprint/python API for editing BodyIntersectIK Op */
