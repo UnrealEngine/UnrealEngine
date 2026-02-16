@@ -3,7 +3,6 @@
 using AutomationTool;
 using EpicGames.Core;
 using Gauntlet.TestTracking;
-using Google.Protobuf;
 using ImageMagick;
 using Microsoft.Extensions.Logging;
 using System;
