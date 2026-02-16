@@ -14,6 +14,10 @@
 #include "UObject/GCObject.h"
 #include "UObject/StrongObjectPtr.h"
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED && !WITH_EDITOR
+#include "DSP/EnvelopeFollower.h"
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED && !WITH_EDITOR
+
 // Forward Declarations
 class FOnSubmixEnvelopeBP;
 class IAudioMixerPlatformInterface;
@@ -410,6 +414,15 @@ namespace Audio
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 		void OnTraceStopped(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+
+#if !WITH_EDITOR
+		void InitializeMainSubmixTruePeakEnvelopeFollower(int32 InSampleRate, int32 InNumChannels, int32 InNumSamples);
+		void UpdateMainSubmixTruePeakMaxValue(const FAlignedFloatBuffer& InMainSubmixAudioBuffer);
+
+		void SendMainSubmixLoadedMessage();
+		void SendMainSubmixTruePeakMaxValueMessage();
+#endif // !WITH_EDITOR
+	
 		void SendSubmixesAlivePing();
 		void UpdateSubmixesAlivePingTime();
 		void SendSubmixesSendLevelTraceMessages();
@@ -516,6 +529,12 @@ namespace Audio
 
 		IConsoleVariable* StartSubmixEnvelopeFollowerCVar = nullptr;
 		IConsoleVariable* StopSubmixEnvelopeFollowerCVar  = nullptr;
+
+#if !WITH_EDITOR
+		FEnvelopeFollower MainSubmixTruePeakEnvelopeFollower;
+		FAlignedFloatBuffer MainSubmixTruePeakOutputEnvelope;
+		float MainSubmixTruePeakMaxValueDb = MIN_VOLUME_DECIBELS;
+#endif // !WITH_EDITOR
 
 		double SubmixesAlivePingTimeSec = 0.0;
 		static constexpr double SubmixesAlivePingWaitTimeSec = 1.0;
