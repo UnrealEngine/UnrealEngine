@@ -1294,7 +1294,7 @@ void SCustomLaunchCustomProfileEditor::MakeUATCommandSubMenu( FMenuBuilder& Menu
 
 void SCustomLaunchCustomProfileEditor::MakeTreeNodeSubMenu( FMenuBuilder& MenuBuilder, ProjectLauncher::FLaunchProfileTreeNodePtr TreeNode)
 {
-	if (TreeNode->UATCommand.IsValid() && !Model->CanUseSimplifiedLayout(CurrentProfile.ToSharedRef()))
+	if (TreeNode->UATCommand.IsValid() && (!Model->CanUseSimplifiedLayout(CurrentProfile.ToSharedRef()) || UATCommandNameFields.Contains(TreeNode->UATCommand)))
 	{
 		MakeUATCommandSubMenu(MenuBuilder, TreeNode->UATCommand.ToSharedRef());
 	}
