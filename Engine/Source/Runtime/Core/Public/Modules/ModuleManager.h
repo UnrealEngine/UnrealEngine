@@ -946,7 +946,7 @@ namespace UE::Core::Private
 		/**/ \
 		/* @return	Returns an instance of this module */ \
 		/**/ \
-		static IModuleInterface* Initialize##ModuleName##Module() \
+		AUTORTFM_DISABLE static IModuleInterface* Initialize##ModuleName##Module() \
 		{ \
 			return new ModuleImplClass(); \
 		} \
