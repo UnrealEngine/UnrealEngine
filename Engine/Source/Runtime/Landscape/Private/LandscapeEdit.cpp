@@ -6285,6 +6285,10 @@ bool ALandscapeStreamingProxy::CanEditChange(const FProperty* InProperty) const
 			return !World->GetSubsystem<ULandscapeSubsystem>()->IsGridBased();
 		}
 	}
+	else if (InProperty && IsPropertyOverridable(InProperty))
+	{
+		return IsSharedPropertyOverridden(InProperty->GetFName());
+	}
 
 	return true;
 }

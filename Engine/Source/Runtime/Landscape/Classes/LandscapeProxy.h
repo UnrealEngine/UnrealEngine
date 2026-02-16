@@ -490,6 +490,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Nanite, meta = (LandscapeInherited))
 	bool bEnableNanite = false;
 
+	/** Specify an alternate material to use for a given LOD level (for example, to use a simpler material at a distance) This is not effective on Nanite landscape. */
 	UPROPERTY(EditAnywhere, Category = Landscape, meta = (LandscapeOverridable))
 	TArray<FLandscapePerLODMaterialOverride> PerLODOverrideMaterials;
 
@@ -837,6 +838,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, Category=Lightmass, meta = (LandscapeInherited))
 	FLightmassPrimitiveSettings LightmassSettings;
 
+	/** Specify alternate landscape grass types for some specific grass map names. This allows to reuse a given material's grass outputs, but change the grass meshes it spawns in the context of a specific landscape actor. */
 	UPROPERTY(EditAnywhere, Category=Grass, meta = (LandscapeOverridable, ForceInlineRow))
 	TMap<FLandscapeGrassName, TObjectPtr<ULandscapeGrassType>> GrassTypesOverrides;
 

@@ -86,6 +86,8 @@ TSharedRef<IDetailCustomization> FLandscapeProxyUIDetails::MakeInstance()
 
 void FLandscapeProxyUIDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBuilder )
 {
+	DetailLayoutBuilder = &DetailBuilder;
+
 	TArray<TWeakObjectPtr<UObject>> EditingObjects;
 	DetailBuilder.GetObjectsBeingCustomized(EditingObjects);
 
@@ -445,7 +447,7 @@ void FLandscapeProxyUIDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 			else if (LandscapeStreamingProxy->IsPropertyOverridable(Property))
 			{
 				TSharedPtr<IPropertyHandle> PropertyHandle = DetailBuilder.GetProperty(Property->GetFName());
-
+				
 				if (PropertyHandle->IsValidHandle())
 				{
 					const FText TooltipText = LOCTEXT("OverriddenProperty", "Check this box to override the parent landscape's property.");
@@ -453,7 +455,7 @@ void FLandscapeProxyUIDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 					IDetailPropertyRow* DetailRow = DetailBuilder.EditDefaultProperty(PropertyHandle);
 					TSharedPtr<SWidget> NameWidget = nullptr;
 					TSharedPtr<SWidget> ValueWidget = nullptr;
-
+					
 					DetailRow->GetDefaultWidgets(NameWidget, ValueWidget);
 
 					TAttribute<bool> EnabledAttribute = TAttribute<bool>::Create([LandscapeStreamingProxy, PropertyName]() -> bool
@@ -470,72 +472,24 @@ void FLandscapeProxyUIDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 						[
 							SNew(SCheckBox)
 							.ToolTipText(TooltipText)
-							.IsChecked_Lambda([EditingStreamingProxies, PropertyName]() -> ECheckBoxState
-							{
-								bool bContainsOverriddenProperty = false;
-								bool bContainsDefaultProperty = false;
-
-								for (const TWeakObjectPtr<ALandscapeStreamingProxy> StreamingProxy : EditingStreamingProxies)
-								{
-									if (!StreamingProxy.IsValid())
-									{
-										continue;
-									}
-
-									const bool bIsPropertyOverridden = StreamingProxy->IsSharedPropertyOverridden(PropertyName);
-
-									bContainsOverriddenProperty |= bIsPropertyOverridden;
-									bContainsDefaultProperty |= !bIsPropertyOverridden;
-								}
-
-								if (bContainsOverriddenProperty && bContainsDefaultProperty)
-								{
-									return ECheckBoxState::Undetermined;
-								}
-
-								return bContainsOverriddenProperty ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-							})
-							.OnCheckStateChanged_Lambda([EditingStreamingProxies, PropertyName](ECheckBoxState NewState)
-							{
-								if (NewState == ECheckBoxState::Undetermined)
-								{
-									return;
-								}
-
-								const bool bChecked = NewState == ECheckBoxState::Checked;
-
-								const FScopedTransaction Transaction(LOCTEXT("SetSharedPropertyOverride", "Change Property Override"));
-
-								for (const TWeakObjectPtr<ALandscapeStreamingProxy> StreamingProxy : EditingStreamingProxies)
-								{
-									if (!StreamingProxy.IsValid())
-									{
-										continue;
-									}
-
-									StreamingProxy->SetSharedPropertyOverride(PropertyName, bChecked);
-								}
-							})
+							.IsChecked(this, &FLandscapeProxyUIDetails::IsOverriddenPropertyChecked, EditingStreamingProxies, PropertyName)
+							.OnCheckStateChanged(this, &FLandscapeProxyUIDetails::OnCheckStateChanged, EditingStreamingProxies, PropertyName)
 						]
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
 						[
-							SNew(SBox)
-							.IsEnabled(EnabledAttribute)
-							[
-								NameWidget->AsShared()
-							]
+							NameWidget->AsShared()
 						]
 					]
 					.ValueContent()
 					[
-						SNew(SBox)
-						.IsEnabled(EnabledAttribute)
-						[
-							ValueWidget->AsShared()
-						]
-					]
-					.IsValueEnabled(EnabledAttribute);
+						ValueWidget->AsShared()
+					];
+					
+					// Hook the EnabledAttribute on the 2 sub-widgets by hand, so that we don't disable the entire custom widget
+					//  when the property is not overridden (since that would also disable the override checkbox...)
+					NameWidget->SetEnabled(EnabledAttribute);
+					ValueWidget->SetEnabled(EnabledAttribute);
 
 					// The Reset To Default button corresponds to the overridden state of the overridable property : 
 					DetailRow->OverrideResetToDefault(FResetToDefaultOverride::Create(
@@ -560,6 +514,58 @@ void FLandscapeProxyUIDetails::CustomizeDetails( IDetailLayoutBuilder& DetailBui
 			}
 		}
 	}
+}
+
+ECheckBoxState FLandscapeProxyUIDetails::IsOverriddenPropertyChecked(TArray<TWeakObjectPtr<ALandscapeStreamingProxy>> InEditingStreamingProxies, FName InPropertyName) const
+{
+	bool bContainsOverriddenProperty = false;
+	bool bContainsDefaultProperty = false;
+
+	for (const TWeakObjectPtr<ALandscapeStreamingProxy> StreamingProxy : InEditingStreamingProxies)
+	{
+		if (!StreamingProxy.IsValid())
+		{
+			continue;
+		}
+
+		const bool bIsPropertyOverridden = StreamingProxy->IsSharedPropertyOverridden(InPropertyName);
+
+		bContainsOverriddenProperty |= bIsPropertyOverridden;
+		bContainsDefaultProperty |= !bIsPropertyOverridden;
+	}
+
+	if (bContainsOverriddenProperty && bContainsDefaultProperty)
+	{
+		return ECheckBoxState::Undetermined;
+	}
+
+	return bContainsOverriddenProperty ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+void FLandscapeProxyUIDetails::OnCheckStateChanged(ECheckBoxState InNewState, TArray<TWeakObjectPtr<ALandscapeStreamingProxy>> InEditingStreamingProxies, FName InPropertyName)
+{
+	if (InNewState == ECheckBoxState::Undetermined)
+	{
+		return;
+	}
+
+	const bool bChecked = (InNewState == ECheckBoxState::Checked);
+
+	const FScopedTransaction Transaction(LOCTEXT("SetSharedPropertyOverride", "Change Property Override"));
+
+	for (const TWeakObjectPtr<ALandscapeStreamingProxy> StreamingProxy : InEditingStreamingProxies)
+	{
+		if (!StreamingProxy.IsValid())
+		{
+			continue;
+		}
+
+		StreamingProxy->SetSharedPropertyOverride(InPropertyName, bChecked);
+	}
+
+	check(DetailLayoutBuilder != nullptr);
+	// Refresh the details to disable/enable the widgets that should be : we need this to force CanEditChange to be re-evaluated after the property was overridden/de-overridden
+	DetailLayoutBuilder->ForceRefreshDetails();
 }
 
 static void GetMissingRuntimeVirtualTextureVolumes(ALandscape* InLandscapeActor, TArray<URuntimeVirtualTexture*>& OutVirtualTextures)

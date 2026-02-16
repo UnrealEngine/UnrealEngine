@@ -122,6 +122,8 @@ void FLandscapeGrassNameCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 	TSharedPtr<IPropertyHandle> PropertyHandle = StructPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FLandscapeGrassName, Name));
 	check(PropertyHandle.IsValid());
 	TSharedPtr<IPropertyHandle> ParentPropertyHandle = PropertyHandle->GetParentHandle();
+	
+	const bool bIsEditable = PropertyHandle->IsEditable();
 
 	// Gather the grass names from all materials that might be used by the landscape proxies owning this property :
 	TArray<UObject*> CustomizedObjects;
@@ -214,6 +216,8 @@ void FLandscapeGrassNameCustomization::CustomizeHeader(TSharedRef<IPropertyHandl
 			[
 				EditableTextBox.ToSharedRef()
 			]
+			// Disable this custom widget by hand if the property is disabled (since this is custom, it doesn't automatically support the CanEditChange method)
+			.IsEnabled(bIsEditable)
 		];
 }
 
