@@ -1568,7 +1568,7 @@ void FRigControlSettings::Load(FArchive& Ar)
 	ControlEnum = nullptr;
 	if(!ControlEnumPathName.IsEmpty())
 	{
-		if (IsInGameThread())
+		if (IsInGameThread() && !IsAsyncLoading())
 		{
 			ControlEnum = LoadObject<UEnum>(nullptr, *ControlEnumPathName);
 		}
