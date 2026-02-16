@@ -1001,7 +1001,7 @@ namespace Audio
 			if (AudioBusPtr.IsValid())
 			{
 				// If this audio bus was automatically created via source bus playback, this this audio bus can be removed
-				if (AudioBusPtr->RemoveInstanceId(SourceId, SourceInfo.MixerSourceBuffer->GetInstanceID()))
+				if (AudioBusPtr->RemoveInstanceId(SourceId, SourceInfo.PlayOrder))
 				{
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 					TraceAudioBusStopMessage(MixerDevice->DeviceID, SourceInfo.AudioBusId);
@@ -1468,7 +1468,7 @@ namespace Audio
 					// If the bus is not registered, make a new entry. This will default to an automatic audio bus until explicitly made manual later.
 					bool bAlreadyExisted = false;
 					TSharedRef<FMixerAudioBus> AudioBusPtr = FindOrAddAudioBus(SourceInfo.AudioBusId, InitParams.AudioBusChannels, true, &bAlreadyExisted);
-					AudioBusPtr->AddInstanceId(SourceId, SourceInfo.MixerSourceBuffer->GetInstanceID(), InitParams.NumInputChannels);
+					AudioBusPtr->AddInstanceId(SourceId, SourceInfo.PlayOrder, InitParams.NumInputChannels);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 					if (!bAlreadyExisted)
@@ -1490,7 +1490,7 @@ namespace Audio
 					// New struct to map which source (SourceId) is sending to the bus
 					FAudioBusSend NewAudioBusSend;
 					NewAudioBusSend.SourceId = SourceId;
-					NewAudioBusSend.TransmitterID = SourceInfo.MixerSourceBuffer->GetInstanceID();
+					NewAudioBusSend.WaveInstancePlayOrder = SourceInfo.PlayOrder;
 					NewAudioBusSend.SendLevel = AudioBusSend.SendLevel;
 
 					// Get existing BusId and add the send, or create new bus registration. A newly created bus won't output audio, but 
@@ -1572,7 +1572,7 @@ namespace Audio
 
 			if (AudioMixerCVars::UseRenderScheduler)
 			{
-				MixerDevice->GetRenderScheduler().AddStep(FAudioRenderStepId::FromTransmitterID(SourceInfo.MixerSourceBuffer->GetInstanceID()), &SourceInfo);
+				MixerDevice->GetRenderScheduler().AddStep(FAudioRenderStepId::FromWaveInstancePlayOrder(SourceInfo.PlayOrder), &SourceInfo);
 			}
 
 			AUDIO_MIXER_DEBUG_LOG(SourceId, TEXT("Is initializing"));
@@ -1610,7 +1610,7 @@ namespace Audio
 			{
 				FSourceInfo& SourceInfo = SourceInfos[SourceId];
 				check(SourceInfo.MixerSourceBuffer.IsValid());
-				MixerDevice->GetRenderScheduler().RemoveStep(FAudioRenderStepId::FromTransmitterID(SourceInfo.MixerSourceBuffer->GetInstanceID()));
+				MixerDevice->GetRenderScheduler().RemoveStep(FAudioRenderStepId::FromWaveInstancePlayOrder(SourceInfo.PlayOrder));
 			}
 
 			ReleaseSource(SourceId);
@@ -2316,7 +2316,7 @@ namespace Audio
 			// Create mapping of source id to bus send level
 			FAudioBusSend BusSend;
 			BusSend.SourceId = SourceId;
-			BusSend.TransmitterID = SourceInfo.MixerSourceBuffer->GetInstanceID();
+			BusSend.WaveInstancePlayOrder = SourceInfo.PlayOrder;
 			BusSend.SendLevel = BusSendLevel;
 
 			// Retrieve the bus we want to send audio to. A newly created bus won't output audio, but 
@@ -2872,12 +2872,12 @@ namespace Audio
 			case FPendingAudioBusConnection::FPatchVariant::IndexOfType<FPatchInput>():
 				if (AudioMixerCVars::UseRenderScheduler)
 				{
-					const uint64 InstanceID = PendingAudioBusConnection->InstanceID;
-					if (InstanceID != INDEX_NONE)
+					const uint32 PlayOrder = PendingAudioBusConnection->WaveInstancePlayOrder;
+					if (PlayOrder != INDEX_NONE)
 					{
-						FAudioRenderStepId FirstStep = FAudioRenderStepId::FromTransmitterID(InstanceID);
+						FAudioRenderStepId FirstStep = FAudioRenderStepId::FromWaveInstancePlayOrder(PlayOrder);
 						FAudioRenderStepId SecondStep = FAudioRenderStepId::FromAudioBusKey(AudioBusKey);
-						AddBusPatchDependency(InstanceID, FirstStep, SecondStep);
+						AddBusPatchDependency(PlayOrder, FirstStep, SecondStep);
 					}
 				}
 				AudioBusPtr->AddNewPatchInput(PendingAudioBusConnection->PatchVariant.Get<FPatchInput>());
@@ -2885,12 +2885,12 @@ namespace Audio
 			case FPendingAudioBusConnection::FPatchVariant::IndexOfType<FPatchOutputStrongPtr>():
 				if (AudioMixerCVars::UseRenderScheduler)
 				{
-					const uint64 InstanceID = PendingAudioBusConnection->InstanceID;
-					if (InstanceID != INDEX_NONE)
+					const uint32 PlayOrder = PendingAudioBusConnection->WaveInstancePlayOrder;
+					if (PlayOrder != INDEX_NONE)
 					{
 						FAudioRenderStepId FirstStep = FAudioRenderStepId::FromAudioBusKey(AudioBusKey);
-						FAudioRenderStepId SecondStep = FAudioRenderStepId::FromTransmitterID(InstanceID);
-						AddBusPatchDependency(InstanceID, FirstStep, SecondStep);
+						FAudioRenderStepId SecondStep = FAudioRenderStepId::FromWaveInstancePlayOrder(PlayOrder);
+						AddBusPatchDependency(PlayOrder, FirstStep, SecondStep);
 					}
 				}
 				AudioBusPtr->AddNewPatchOutput(PendingAudioBusConnection->PatchVariant.Get<FPatchOutputStrongPtr>());
@@ -2988,28 +2988,28 @@ namespace Audio
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 
-	void FMixerSourceManager::AddBusPatchDependency(const uint64 InstanceID, const FAudioRenderStepId FirstStep, const FAudioRenderStepId SecondStep)
+	void FMixerSourceManager::AddBusPatchDependency(const uint32 WaveInstancePlayOrder, const FAudioRenderStepId FirstStep, const FAudioRenderStepId SecondStep)
 	{
 		check(AudioMixerCVars::UseRenderScheduler);
 		if (FirstStep.IsValid() && SecondStep.IsValid())
 		{
 			GetRenderScheduler().AddDependency(FirstStep, SecondStep);
-			BusPatchDependencies.Add(InstanceID, { FirstStep, SecondStep });
+			BusPatchDependencies.Add(WaveInstancePlayOrder, { FirstStep, SecondStep });
 		}
 	}
 
-	void FMixerSourceManager::RemoveBusPatchDependencies(const uint64 InstanceID)
+	void FMixerSourceManager::RemoveBusPatchDependencies(const uint32 WaveInstancePlayOrder)
 	{
 		check(AudioMixerCVars::UseRenderScheduler);
 		TArray<TPair<FAudioRenderStepId, FAudioRenderStepId>> Dependencies;
-		BusPatchDependencies.MultiFind(InstanceID, Dependencies, false);
+		BusPatchDependencies.MultiFind(WaveInstancePlayOrder, Dependencies, false);
 		if (!Dependencies.IsEmpty())
 		{
 			for (TPair<FAudioRenderStepId, FAudioRenderStepId>& Dependency : Dependencies)
 			{
 				GetRenderScheduler().RemoveDependency(Dependency.Get<0>(), Dependency.Get<1>());
 			}
-			BusPatchDependencies.Remove(InstanceID);
+			BusPatchDependencies.Remove(WaveInstancePlayOrder);
 		}
 	}
 

@@ -24,7 +24,7 @@ namespace Audio
 		{
 		}
 
-		static FAudioRenderStepId FromTransmitterID(const uint64 TransmitterID);
+		static FAudioRenderStepId FromWaveInstancePlayOrder(const uint32 PlayOrder);
 		static FAudioRenderStepId FromAudioBusKey(const FAudioBusKey BusKey);
 
 		uint64 GetRawValue() const

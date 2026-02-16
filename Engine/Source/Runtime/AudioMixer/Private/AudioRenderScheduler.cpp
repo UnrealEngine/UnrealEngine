@@ -15,9 +15,9 @@ DEFINE_LOG_CATEGORY(LogAudioRenderScheduler);
 
 namespace Audio
 {
-	FAudioRenderStepId FAudioRenderStepId::FromTransmitterID(const uint64 TransmitterID)
+	FAudioRenderStepId FAudioRenderStepId::FromWaveInstancePlayOrder(const uint32 PlayOrder)
 	{
-		return TransmitterID;
+		return PlayOrder | (uint64(1) << 63);
 	}
 
 	FAudioRenderStepId FAudioRenderStepId::FromAudioBusKey(const FAudioBusKey BusKey)

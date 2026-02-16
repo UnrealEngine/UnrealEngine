@@ -53,23 +53,23 @@ namespace Audio
 		CurrentBufferIndex = 1 - CurrentBufferIndex;
 	}
 
-	void FMixerAudioBus::AddInstanceId(const int32 InSourceId, const uint64 InTransmitterID, int32 InNumOutputChannels)
+	void FMixerAudioBus::AddInstanceId(const int32 InSourceId, const uint32 WaveInstancePlayOrder, int32 InNumOutputChannels)
 	{
 		InstanceIds.Add(InSourceId);
 		if (AudioMixerCVars::UseRenderScheduler)
 		{
 			// Make sure this bus gets mixed before the source from it gets rendered
-			const FAudioRenderStepId SourceStepId = FAudioRenderStepId::FromTransmitterID(InTransmitterID);
+			const FAudioRenderStepId SourceStepId = FAudioRenderStepId::FromWaveInstancePlayOrder(WaveInstancePlayOrder);
 			const FAudioRenderStepId BusStepId = FAudioRenderStepId::FromAudioBusKey(BusKey);
 			SourceManager->GetRenderScheduler().AddDependency(BusStepId, SourceStepId);
 		}
 	}
 
-	bool FMixerAudioBus::RemoveInstanceId(const int32 InSourceId, const uint64 InTransmitterID)
+	bool FMixerAudioBus::RemoveInstanceId(const int32 InSourceId, const uint32 WaveInstancePlayOrder)
 	{
 		if (InstanceIds.Remove(InSourceId) > 0 && AudioMixerCVars::UseRenderScheduler)
 		{
-			const FAudioRenderStepId SourceStepId = FAudioRenderStepId::FromTransmitterID(InTransmitterID);
+			const FAudioRenderStepId SourceStepId = FAudioRenderStepId::FromWaveInstancePlayOrder(WaveInstancePlayOrder);
 			const FAudioRenderStepId BusStepId = FAudioRenderStepId::FromAudioBusKey(BusKey);
 			SourceManager->GetRenderScheduler().RemoveDependency(BusStepId, SourceStepId);
 		}
@@ -97,7 +97,7 @@ namespace Audio
 		if (AudioMixerCVars::UseRenderScheduler)
 		{
 			// Make sure the source sending to the bus gets rendered before the bus is mixed
-			const FAudioRenderStepId SourceStepId = FAudioRenderStepId::FromTransmitterID(InAudioBusSend.TransmitterID);
+			const FAudioRenderStepId SourceStepId = FAudioRenderStepId::FromWaveInstancePlayOrder(InAudioBusSend.WaveInstancePlayOrder);
 			const FAudioRenderStepId BusStepId = FAudioRenderStepId::FromAudioBusKey(BusKey);
 			SourceManager->GetRenderScheduler().AddDependency(SourceStepId, BusStepId);
 		}
@@ -114,7 +114,7 @@ namespace Audio
 			{
 				if (AudioMixerCVars::UseRenderScheduler)
 				{
-					const FAudioRenderStepId SourceStepId = FAudioRenderStepId::FromTransmitterID(Sends[i].TransmitterID);
+					const FAudioRenderStepId SourceStepId = FAudioRenderStepId::FromWaveInstancePlayOrder(Sends[i].WaveInstancePlayOrder);
 					const FAudioRenderStepId BusStepId = FAudioRenderStepId::FromAudioBusKey(BusKey);
 					SourceManager->GetRenderScheduler().RemoveDependency(SourceStepId, BusStepId);
 				}

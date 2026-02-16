@@ -49,18 +49,18 @@ namespace Audio
 			if (!Steps.Contains(Id))
 			{
 				Steps.Emplace(Id, MakeUnique<FTestStep>(*this, Id));
-				Scheduler.AddStep(FAudioRenderStepId::FromTransmitterID(Id), Steps[Id].Get());
+				Scheduler.AddStep(FAudioRenderStepId::FromWaveInstancePlayOrder(Id), Steps[Id].Get());
 			}
 		}
 
 		virtual void AddDependency(int FirstStep, int SecondStep) override
 		{
-			Scheduler.AddDependency(FAudioRenderStepId::FromTransmitterID(FirstStep), FAudioRenderStepId::FromTransmitterID(SecondStep));
+			Scheduler.AddDependency(FAudioRenderStepId::FromWaveInstancePlayOrder(FirstStep), FAudioRenderStepId::FromWaveInstancePlayOrder(SecondStep));
 		}
 
 		virtual void RemoveDependency(int FirstStep, int SecondStep) override
 		{
-			Scheduler.RemoveDependency(FAudioRenderStepId::FromTransmitterID(FirstStep), FAudioRenderStepId::FromTransmitterID(SecondStep));
+			Scheduler.RemoveDependency(FAudioRenderStepId::FromWaveInstancePlayOrder(FirstStep), FAudioRenderStepId::FromWaveInstancePlayOrder(SecondStep));
 		}
 
 		virtual TArray<int> Run() override

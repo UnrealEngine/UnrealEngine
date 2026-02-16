@@ -21,7 +21,7 @@ namespace Audio
 	struct FAudioBusSend
 	{
 		int32 SourceId = INDEX_NONE;
-		uint64 TransmitterID = INDEX_NONE;
+		uint32 WaveInstancePlayOrder = INDEX_NONE;
 		float SendLevel = 0.0f;
 	};
 
@@ -62,10 +62,10 @@ namespace Audio
 		void Update();
 
 		// Adds a source id for instances of this bus
-		void AddInstanceId(const int32 InSourceInstanceId, const uint64 InTransmitterID, int32 InNumOutputChannels);
+		void AddInstanceId(const int32 InSourceInstanceId, const uint32 WaveInstancePlayOrder, int32 InNumOutputChannels);
 
 		// Removes the source id from this bus. Returns true if there are no more instances or sends.
-		bool RemoveInstanceId(const int32 InSourceId, const uint64 InTransmitterID);
+		bool RemoveInstanceId(const int32 InSourceId, const uint32 WaveInstancePlayOrder);
 
 		// Adds a bus send to the bus
 		void AddSend(EBusSendType BusSendType, const FAudioBusSend& InBusSend);
