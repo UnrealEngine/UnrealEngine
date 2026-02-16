@@ -290,6 +290,8 @@ void SMovieSceneMediaSectionMediaTexturePrompt::ShowAssetCreator()
 	FAssetRegistryModule::AssetCreated(MediaTexture);
 	Package->MarkPackageDirty();
 
+	MediaTexture->UpdateResource();
+
 	Texture.Reset(MediaTexture);
 	Response = EMovieSceneMediaSectionMediaTexturePromptResponse::CreateAsset;
 
