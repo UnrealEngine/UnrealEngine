@@ -77,7 +77,9 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> CreateToolbarButtonActions();
 
 		TSharedRef<SWidget> OnGetSettingsMenuContent();
-		void BuildNodeDetailFiltersMenuContent(FMenuBuilder& MenuBuilder);
+		void BuildHorizontalJustificationMenuContent(FMenuBuilder& OutMenuBuilder);
+		void BuildVerticalJustificationMenuContent(FMenuBuilder& OutMenuBuilder);
+		void BuildNodeDetailFiltersMenuContent(FMenuBuilder& OutMenuBuilder);
 		void CreateAmpDisplayModeToggle(FMenuBuilder& OutMenuBuilder);
 
 		FReply ScrollGraphViewToSelectedNode(const bool bResetZoom);
@@ -86,6 +88,8 @@ namespace UE::Audio::Insights
 		void TogglePauseGraphEnabled();
 		void ToggleEnableAllNodeDetailFilters();
 		void ToggleAnimateWires();
+		void SetHorizontalJustification(const ESignalFlowHorizontalJustification Justification);
+		void SetVerticalJustification(const ESignalFlowVerticalJustification Justification);
 
 		bool CanPauseTimestamp() const;
 		bool IsTimestampPaused() const;
@@ -129,10 +133,13 @@ namespace UE::Audio::Insights
 		void SortNodeOrder();
 
 		void CalcXPositions();
-		void CalcXPositionsForRows(const TArray<TArray<int32>>& NodeIndexRows, int32& OutGraphWidth);
-		void PositionRowAroundOrigin(const TArray<int32>& NodeIndexRow);
-		void CalcXPositionForNode(const TSharedPtr<ISignalFlowNode>& Node, const TArray<FSignalFlowEntryKey>& NodesToPositionRelativeTo, const TArray<TSharedPtr<ISignalFlowNode>>& PrevPositionedNodes, const int32 NumNodesInRow);
-		void MakeSpaceForNodeInRow(const TSharedPtr<ISignalFlowNode>& Node, const TArray<TSharedPtr<ISignalFlowNode>>& PrevPositionedNodes, const int32 NumNodesInRow);
+		void CalcXPositionsForRows(const TArray<TArray<int32>>& NodeIndexRows, const EOrientation GraphOrientation, int32& OutGraphWidth);
+		void PositionRowEquidistant(const TArray<int32>& NodeIndexRow);
+		
+		void CalcXPositionForNode(const TSharedPtr<ISignalFlowNode>& Node, const TArray<FSignalFlowEntryKey>& NodesToPositionRelativeTo, const TOptional<float>& PrevXPos, const EOrientation GraphOrientation);
+		void AlignNodeTowardsCenterX(const TSharedPtr<ISignalFlowNode>& Node, const TArray<FSignalFlowEntryKey>& NodesToPositionRelativeTo, const TOptional<float>& PrevXPos);
+		void AlignNodeTowardsLowestX(const TSharedPtr<ISignalFlowNode>& Node, const TArray<FSignalFlowEntryKey>& NodesToPositionRelativeTo, const TOptional<float>& PrevXPos);
+		void AlignNodeTowardsMaxX(const TSharedPtr<ISignalFlowNode>& Node, const TArray<FSignalFlowEntryKey>& NodesToPositionRelativeTo, const TOptional<float>& PrevXPos);
 
 #if WITH_EDITOR
 		void OnReadEditorSettings(const FSignalFlowSettings& InSettings);
@@ -165,6 +172,9 @@ namespace UE::Audio::Insights
 		FText SearchBoxFilterText;
 
 		FSignalFlowNodeDetailFilterSettings NodeDetailFilters;
+
+		ESignalFlowHorizontalJustification HorizontalGraphJustification = ESignalFlowHorizontalJustification::Top;
+		ESignalFlowVerticalJustification VerticalGraphJustification = ESignalFlowVerticalJustification::Left;
 
 		bool bGraphRequiresRefresh = false;
 		bool bAutoFocusAfterGraphRefresh = false;
