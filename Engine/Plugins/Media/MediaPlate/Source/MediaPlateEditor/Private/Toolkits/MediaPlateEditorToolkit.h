@@ -90,6 +90,12 @@ private:
 
 	/** Callback to handle playback button events. */
 	void HandleMediaPlateEvent(EMediaPlateEventState InState);
+	
+	/** Callback specifically to validate the toggle between play and pause. */
+	bool CanHandleMediaPlateTogglePlayPauseEvent();
+
+	/** Callback specifically for toggle play/pause which then triggers a play or pause event. */
+	void HandleMediaPlateTogglePlayPauseEvent();
 
 	/** Callback for spawning tabs. */
 	TSharedRef<SDockTab> HandleTabManagerSpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier);

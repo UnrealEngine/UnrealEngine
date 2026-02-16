@@ -2,36 +2,25 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "UObject/GCObject.h"
-#include "EditorUndoClient.h"
-#include "Styling/ISlateStyle.h"
-#include "Framework/Docking/TabManager.h"
-#include "Toolkits/AssetEditorToolkit.h"
+#include "Toolkits/MediaPlayerEditorToolkitBase.h"
 
+class FSpawnTabArgs;
+class SDockTab;
 class UMediaPlaylist;
 
 /**
  * Implements an Editor toolkit for media play lists.
  */
 class FMediaPlaylistEditorToolkit
-	: public FAssetEditorToolkit
-	, public FEditorUndoClient
-	, public FGCObject
+	: public FMediaPlayerEditorToolkitBase
 {
 public:
-
 	/**
 	 * Creates and initializes a new instance.
 	 *
 	 * @param InStyle The style set to use.
 	 */
 	FMediaPlaylistEditorToolkit(const TSharedRef<ISlateStyle>& InStyle);
-
-	/** Virtual destructor. */
-	virtual ~FMediaPlaylistEditorToolkit();
-
-public:
 
 	/**
 	 * Initializes the editor tool kit.
@@ -42,50 +31,34 @@ public:
 	 */
 	void Initialize(UMediaPlaylist* InMediaPlaylist, const EToolkitMode::Type InMode, const TSharedPtr<IToolkitHost>& InToolkitHost);
 
-public:
-
-	//~ FAssetEditorToolkit interface
-
-	virtual FString GetDocumentationLink() const override;
+	//~ Begin FAssetEditorToolkit
 	virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
 	virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
+	//~ End FAssetEditorToolkit
 
-public:
-
-	//~ IToolkit interface
-
+	//~ Begin IToolkit
 	virtual FText GetBaseToolkitName() const override;
 	virtual FName GetToolkitFName() const override;
-	virtual FLinearColor GetWorldCentricTabColorScale() const override;
 	virtual FString GetWorldCentricTabPrefix() const override;
+	//~ End IToolkit
 
-public:
-
-	//~ FGCObject interface
-
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	//~ Begin FGCObject
+	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FMediaPlaylistEditorToolkit");
 	}
+	//~ End FGCObject
 
 protected:
-
-	//~ FEditorUndoClient interface
-
-	virtual void PostUndo(bool bSuccess) override;
-	virtual void PostRedo(bool bSuccess) override;
+	//~ Begin FMediaPlayerToolkitBase
+	virtual TSharedRef<FTabManager::FLayout> CreateLayout() override;
+	//~ End FMediaPlayerToolkitBase
 
 private:
-
-	/** Callback for spawning tabs. */
-	TSharedRef<SDockTab> HandleTabManagerSpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier);
-
-private:
-
 	/** The media play list asset being edited. */
 	TObjectPtr<UMediaPlaylist> MediaPlaylist;
 
-	/** Pointer to the style set to use for toolkits. */
-	TSharedRef<ISlateStyle> Style;
+	/** Callback for spawning tabs. */
+	TSharedRef<SDockTab> HandleTabManagerSpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier);
 };

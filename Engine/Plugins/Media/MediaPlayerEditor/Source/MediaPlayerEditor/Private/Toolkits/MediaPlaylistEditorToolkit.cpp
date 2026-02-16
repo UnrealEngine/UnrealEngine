@@ -1,17 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Toolkits/MediaPlaylistEditorToolkit.h"
-#include "Editor.h"
-#include "Styling/AppStyle.h"
-#include "EditorReimportHandler.h"
+
+#include "Framework/Docking/TabManager.h"
 #include "MediaPlaylist.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SMediaPlaylistEditorDetails.h"
 #include "Widgets/SMediaPlaylistEditorMedia.h"
 
-
 #define LOCTEXT_NAMESPACE "FMediaPlaylistEditorToolkit"
-
 
 namespace MediaPlaylistEditorToolkit
 {
@@ -20,27 +17,10 @@ namespace MediaPlaylistEditorToolkit
 	static const FName MediaTabId("Media");
 }
 
-
-/* FMediaPlaylistEditorToolkit structors
- *****************************************************************************/
-
 FMediaPlaylistEditorToolkit::FMediaPlaylistEditorToolkit(const TSharedRef<ISlateStyle>& InStyle)
-	: MediaPlaylist(nullptr)
-	, Style(InStyle)
-{ }
-
-
-FMediaPlaylistEditorToolkit::~FMediaPlaylistEditorToolkit()
-{
-	FReimportManager::Instance()->OnPreReimport().RemoveAll(this);
-	FReimportManager::Instance()->OnPostReimport().RemoveAll(this);
-
-	GEditor->UnregisterForUndo(this);
-}
-
-
-/* FMediaPlaylistEditorToolkit interface
- *****************************************************************************/
+	: FMediaPlayerEditorToolkitBase(InStyle)
+	, MediaPlaylist(nullptr)
+{}
 
 void FMediaPlaylistEditorToolkit::Initialize(UMediaPlaylist* InMediaPlaylist, const EToolkitMode::Type InMode, const TSharedPtr<IToolkitHost>& InToolkitHost)
 {
@@ -53,10 +33,18 @@ void FMediaPlaylistEditorToolkit::Initialize(UMediaPlaylist* InMediaPlaylist, co
 
 	// Support undo/redo
 	MediaPlaylist->SetFlags(RF_Transactional);
-	GEditor->RegisterForUndo(this);
 
-	// create tab layout
-	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("Standalone_MediaPlaylistEditor_v3")
+	FMediaPlayerEditorToolkitBase::Initialize(
+		InMediaPlaylist,
+		MediaPlaylistEditorToolkit::AppIdentifier,
+		InMode, 
+		InToolkitHost
+	);
+}
+
+TSharedRef<FTabManager::FLayout> FMediaPlaylistEditorToolkit::CreateLayout()
+{
+	return FTabManager::NewLayout("Standalone_MediaPlaylistEditor_v3")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -77,29 +65,7 @@ void FMediaPlaylistEditorToolkit::Initialize(UMediaPlaylist* InMediaPlaylist, co
 						->SetSizeCoefficient(0.45f)
 				)
 		);
-
-	FAssetEditorToolkit::InitAssetEditor(
-		InMode,
-		InToolkitHost,
-		MediaPlaylistEditorToolkit::AppIdentifier,
-		Layout,
-		true /*bCreateDefaultStandaloneMenu*/,
-		true /*bCreateDefaultToolbar*/,
-		InMediaPlaylist
-	);
-	
-	RegenerateMenusAndToolbars();
 }
-
-
-/* FAssetEditorToolkit interface
- *****************************************************************************/
-
-FString FMediaPlaylistEditorToolkit::GetDocumentationLink() const
-{
-	return FString(TEXT("WorkingWithMedia/IntegratingMedia/MediaFramework"));
-}
-
 
 void FMediaPlaylistEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 {
@@ -119,7 +85,6 @@ void FMediaPlaylistEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManag
 		.SetIcon(FSlateIcon(Style->GetStyleSetName(), "MediaPlayerEditor.Tabs.Media"));
 }
 
-
 void FMediaPlaylistEditorToolkit::UnregisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 {
 	FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
@@ -128,59 +93,25 @@ void FMediaPlaylistEditorToolkit::UnregisterTabSpawners(const TSharedRef<FTabMan
 	InTabManager->UnregisterTabSpawner(MediaPlaylistEditorToolkit::DetailsTabId);
 }
 
-
-/* IToolkit interface
- *****************************************************************************/
-
 FText FMediaPlaylistEditorToolkit::GetBaseToolkitName() const
 {
 	return LOCTEXT("AppLabel", "Media Playlist Editor");
 }
-
 
 FName FMediaPlaylistEditorToolkit::GetToolkitFName() const
 {
 	return FName("MediaPlaylistEditor");
 }
 
-
-FLinearColor FMediaPlaylistEditorToolkit::GetWorldCentricTabColorScale() const
-{
-	return FLinearColor(0.3f, 0.2f, 0.5f, 0.5f);
-}
-
-
 FString FMediaPlaylistEditorToolkit::GetWorldCentricTabPrefix() const
 {
 	return LOCTEXT("WorldCentricTabPrefix", "MediaPlaylist ").ToString();
 }
 
-
-/* FGCObject interface
- *****************************************************************************/
-
-void FMediaPlaylistEditorToolkit::AddReferencedObjects(FReferenceCollector& Collector)
+void FMediaPlaylistEditorToolkit::AddReferencedObjects(FReferenceCollector& InCollector)
 {
-	Collector.AddReferencedObject(MediaPlaylist);
+	InCollector.AddReferencedObject(MediaPlaylist);
 }
-
-
-/* FEditorUndoClient interface
-*****************************************************************************/
-
-void FMediaPlaylistEditorToolkit::PostUndo(bool bSuccess)
-{
-}
-
-
-void FMediaPlaylistEditorToolkit::PostRedo(bool bSuccess)
-{
-	PostUndo(bSuccess);
-}
-
-
-/* FMediaPlaylistEditorToolkit callbacks
- *****************************************************************************/
 
 TSharedRef<SDockTab> FMediaPlaylistEditorToolkit::HandleTabManagerSpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 {
@@ -201,6 +132,5 @@ TSharedRef<SDockTab> FMediaPlaylistEditorToolkit::HandleTabManagerSpawnTab(const
 			TabWidget.ToSharedRef()
 		];
 }
-
 
 #undef LOCTEXT_NAMESPACE

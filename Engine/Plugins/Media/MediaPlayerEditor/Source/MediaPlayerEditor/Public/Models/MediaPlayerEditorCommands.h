@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "Framework/Commands/Commands.h"
 
+#define UE_API MEDIAPLAYEREDITOR_API
+
 /**
  * Holds the UI commands for the MediaPlayerEditorToolkit widget.
  */
@@ -12,6 +14,7 @@ class FMediaPlayerEditorCommands
 	: public TCommands<FMediaPlayerEditorCommands>
 {
 public:
+	UE_API static const FMediaPlayerEditorCommands& GetExternal();
 
 	/** Default constructor. */
 	FMediaPlayerEditorCommands() 
@@ -29,7 +32,7 @@ public:
 	/** Close the currently opened media. */
 	TSharedPtr<FUICommandInfo> CloseMedia;
 
-	/** Fast forwards media playback. */
+	/** Plays media forward. */
 	TSharedPtr<FUICommandInfo> ForwardMedia;
 
 	/** Generate a thumnbnail. */
@@ -47,6 +50,9 @@ public:
 	/** Starts media playback. */
 	TSharedPtr<FUICommandInfo> PlayMedia;
 
+	/** Toggles between media play and pause. */
+	TSharedPtr<FUICommandInfo> TogglePlayPauseMedia;
+
 	/** Jump to previous item in the play list. */
 	TSharedPtr<FUICommandInfo> PreviousMedia;
 
@@ -55,4 +61,21 @@ public:
 
 	/** Rewinds the media to the beginning. */
 	TSharedPtr<FUICommandInfo> RewindMedia;
+
+	/** Fast forwards the media to the end. */
+	TSharedPtr<FUICommandInfo> FastForwardMedia;
+
+	/** Step forward media 1 frame */
+	TSharedPtr<FUICommandInfo> StepForward;
+
+	/** Step backward media 1 frame. */
+	TSharedPtr<FUICommandInfo> StepBackward;
+
+	/** Jump forward media 10s */
+	TSharedPtr<FUICommandInfo> JumpForward;
+
+	/** Jump backward media 10s. */
+	TSharedPtr<FUICommandInfo> JumpBackward;
 };
+
+#undef UE_API

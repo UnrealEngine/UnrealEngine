@@ -14,6 +14,7 @@
 #define UE_API MEDIAPLAYEREDITOR_API
 
 class FMenuBuilder;
+class FUICommandList;
 class SEditableTextBox;
 class SMediaPlayerEditorViewport;
 class UMediaPlayer;
@@ -38,6 +39,8 @@ public:
 
 		/** If the url should be shown. */
 		SLATE_ARGUMENT(bool, bShowUrl)
+		/** Command list for executing keybinds and mouse clicks. */
+		SLATE_ARGUMENT(TSharedPtr<FUICommandList>, Commands)
 
 	SLATE_END_ARGS()
 

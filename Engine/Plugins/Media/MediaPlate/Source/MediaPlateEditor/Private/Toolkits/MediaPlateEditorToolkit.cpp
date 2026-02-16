@@ -13,7 +13,7 @@
 #include "MediaPlateEditorModule.h"
 #include "MediaPlayer.h"
 #include "MediaPlaylist.h"
-#include "Models/MediaPlateEditorCommands.h"
+#include "Models/MediaPlayerEditorCommands.h"
 #include "SlateOptMacros.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -259,7 +259,7 @@ void FMediaPlateEditorToolkit::PostRedo(bool bSuccess)
 
 void FMediaPlateEditorToolkit::BindCommands()
 {
-	const FMediaPlateEditorCommands& Commands = FMediaPlateEditorCommands::Get();
+	const FMediaPlayerEditorCommands& Commands = FMediaPlayerEditorCommands::GetExternal();
 
 	ToolkitCommands->MapAction(
 		Commands.CloseMedia,
@@ -311,8 +311,44 @@ void FMediaPlateEditorToolkit::BindCommands()
 
 	ToolkitCommands->MapAction(
 		Commands.RewindMedia,
-		FExecuteAction::CreateSP( this, &FMediaPlateEditorToolkit::HandleMediaPlateEvent, EMediaPlateEventState::Rewind ),
-		FCanExecuteAction::CreateSP( this, &FMediaPlateEditorToolkit::CanHandleMediaPlateEvent, EMediaPlateEventState::Rewind )
+		FExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::HandleMediaPlateEvent, EMediaPlateEventState::Rewind),
+		FCanExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::CanHandleMediaPlateEvent, EMediaPlateEventState::Rewind)
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.TogglePlayPauseMedia,
+		FExecuteAction::CreateSP( this, &FMediaPlateEditorToolkit::HandleMediaPlateTogglePlayPauseEvent ),
+		FCanExecuteAction::CreateSP( this, &FMediaPlateEditorToolkit::CanHandleMediaPlateTogglePlayPauseEvent )
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.FastForwardMedia,
+		FExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::HandleMediaPlateEvent, EMediaPlateEventState::FastForward),
+		FCanExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::CanHandleMediaPlateEvent, EMediaPlateEventState::FastForward)
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.StepForward,
+		FExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::HandleMediaPlateEvent, EMediaPlateEventState::StepForward),
+		FCanExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::CanHandleMediaPlateEvent, EMediaPlateEventState::StepForward)
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.StepBackward,
+		FExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::HandleMediaPlateEvent, EMediaPlateEventState::StepBackward),
+		FCanExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::CanHandleMediaPlateEvent, EMediaPlateEventState::StepBackward)
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.JumpForward,
+		FExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::HandleMediaPlateEvent, EMediaPlateEventState::JumpForward),
+		FCanExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::CanHandleMediaPlateEvent, EMediaPlateEventState::JumpForward)
+	);
+
+	ToolkitCommands->MapAction(
+		Commands.JumpBackward,
+		FExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::HandleMediaPlateEvent, EMediaPlateEventState::JumpBackward),
+		FCanExecuteAction::CreateSP(this, &FMediaPlateEditorToolkit::CanHandleMediaPlateEvent, EMediaPlateEventState::JumpBackward)
 	);
 }
 
@@ -323,22 +359,24 @@ void FMediaPlateEditorToolkit::ExtendToolBar()
 	{
 		static void FillToolbar(FToolBarBuilder& ToolbarBuilder, const TSharedRef<FUICommandList> ToolkitCommands)
 		{
+			const FMediaPlayerEditorCommands& Commands = FMediaPlayerEditorCommands::GetExternal();
+
 			ToolbarBuilder.BeginSection("PlaybackControls");
 			{
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().PreviousMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().RewindMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().ReverseMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().PlayMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().PauseMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().ForwardMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().NextMedia);
+				ToolbarBuilder.AddToolBarButton(Commands.PreviousMedia);
+				ToolbarBuilder.AddToolBarButton(Commands.RewindMedia);
+				ToolbarBuilder.AddToolBarButton(Commands.ReverseMedia);
+				ToolbarBuilder.AddToolBarButton(Commands.PlayMedia);
+				ToolbarBuilder.AddToolBarButton(Commands.PauseMedia);
+				ToolbarBuilder.AddToolBarButton(Commands.ForwardMedia);
+				ToolbarBuilder.AddToolBarButton(Commands.NextMedia);
 			}
 			ToolbarBuilder.EndSection();
 
 			ToolbarBuilder.BeginSection("MediaControls");
 			{
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().OpenMedia);
-				ToolbarBuilder.AddToolBarButton(FMediaPlateEditorCommands::Get().CloseMedia);
+				ToolbarBuilder.AddToolBarButton(Commands.OpenMedia);
+				ToolbarBuilder.AddToolBarButton(Commands.CloseMedia);
 			}
 			ToolbarBuilder.EndSection();
 		}
@@ -412,6 +450,39 @@ void FMediaPlateEditorToolkit::HandleMediaPlateEvent(EMediaPlateEventState InSta
 	FMediaPlateCustomization::HandleMediaPlateEvent(MediaPlates, InState);
 }
 
+bool FMediaPlateEditorToolkit::CanHandleMediaPlateTogglePlayPauseEvent()
+{
+	if (UMediaPlayer* MediaPlayer = MediaPlate->GetMediaPlayer())
+	{
+		if (MediaPlayer->IsPlaying())
+		{
+			return CanHandleMediaPlateEvent(EMediaPlateEventState::Pause);
+		}
+
+		if (MediaPlayer->IsPaused())
+		{
+			return CanHandleMediaPlateEvent(EMediaPlateEventState::Play);
+		}
+	}
+
+	return false;
+}
+
+void FMediaPlateEditorToolkit::HandleMediaPlateTogglePlayPauseEvent()
+{
+	if (UMediaPlayer* MediaPlayer = MediaPlate->GetMediaPlayer())
+	{
+		if (MediaPlayer->IsPlaying())
+		{
+			HandleMediaPlateEvent(EMediaPlateEventState::Pause);
+		}
+		else if (MediaPlayer->IsPaused())
+		{
+			HandleMediaPlateEvent(EMediaPlateEventState::Play);
+		}
+	}
+}
+
 TSharedRef<SDockTab> FMediaPlateEditorToolkit::HandleTabManagerSpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 {
 	UMediaPlayer* MediaPlayer = MediaPlate->GetMediaPlayer();
@@ -434,7 +505,8 @@ TSharedRef<SDockTab> FMediaPlateEditorToolkit::HandleTabManagerSpawnTab(const FS
 	{
 		if (MediaPlayer != nullptr)
 		{
-			TabWidget = SNew(SMediaPlayerEditorViewer, *MediaPlayer, MediaTexture, Style, false);
+			TabWidget = SNew(SMediaPlayerEditorViewer, *MediaPlayer, MediaTexture, Style, false)
+				.Commands(ToolkitCommands);
 		}
 	}
 

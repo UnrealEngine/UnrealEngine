@@ -443,7 +443,12 @@ bool UMediaPlateComponent::IsEventStateChangeAllowed(EMediaPlateEventState InEve
 	{
 	case EMediaPlateEventState::Open:
 	case EMediaPlateEventState::Play:
+	case EMediaPlateEventState::JumpForward:
+	case EMediaPlateEventState::JumpBackward:
 		return !IsAnyMediaTextureProxied();
+	case EMediaPlateEventState::StepForward:
+	case EMediaPlateEventState::StepBackward:
+		return IntendedPlaybackState == EPlaybackState::Paused && !IsAnyMediaTextureProxied();
 	default:
 		return true;
 	}
@@ -1836,6 +1841,8 @@ void UMediaPlateComponent::PostEditUndo()
 
 void UMediaPlateComponent::SwitchStates(EMediaPlateEventState State)
 {
+	static const FTimespan TenSeconds = FTimespan::FromSeconds(10.f);
+
 	switch (State)
 	{
 	case EMediaPlateEventState::Play:
@@ -1890,6 +1897,77 @@ void UMediaPlateComponent::SwitchStates(EMediaPlateEventState State)
 	case EMediaPlateEventState::Previous:
 		{
 			Previous();
+		}
+		break;
+	case EMediaPlateEventState::FastForward:
+		{
+			if (MediaPlayer != nullptr)
+			{
+				MediaPlayer->Seek(MediaPlayer->GetDuration());
+			}
+		}
+		break;
+	case EMediaPlateEventState::StepForward:
+		{
+			if (MediaPlayer != nullptr)
+			{
+				// TODO: Convert to underlying media player command when framework support is added.
+				const float FrameRate = MediaPlayer->GetVideoTrackFrameRate(INDEX_NONE, INDEX_NONE);
+
+				if (!FMath::IsNearlyZero(FrameRate))
+				{
+					MediaPlayer->Seek(MediaPlayer->GetTime() + FTimespan::FromSeconds(1.f / FrameRate));
+				}
+			}
+		}
+		break;
+	case EMediaPlateEventState::StepBackward:
+		{
+			if (MediaPlayer != nullptr)
+			{
+				// TODO: Convert to underlying media player command when framework support is added.
+				const float FrameRate = MediaPlayer->GetVideoTrackFrameRate(INDEX_NONE, INDEX_NONE);
+
+				if (!FMath::IsNearlyZero(FrameRate))
+				{
+					MediaPlayer->Seek(MediaPlayer->GetTime() - FTimespan::FromSeconds(1.f / FrameRate));
+				}
+			}
+		}
+		break;
+	case EMediaPlateEventState::JumpForward:
+		{
+			if (MediaPlayer != nullptr)
+			{
+				const FTimespan CurrentTime = MediaPlayer->GetTime();
+				const FTimespan Duration = MediaPlayer->GetDuration();
+
+				if ((Duration - CurrentTime) <= TenSeconds)
+				{
+					MediaPlayer->Seek(Duration);
+				}
+				else
+				{
+					MediaPlayer->Seek(MediaPlayer->GetTime() + FTimespan::FromSeconds(10.f));
+				}
+			}
+		}
+		break;
+	case EMediaPlateEventState::JumpBackward:
+		{
+			if (MediaPlayer != nullptr)
+			{
+				const FTimespan CurrentTime = MediaPlayer->GetTime();
+
+				if (CurrentTime <= TenSeconds)
+				{
+					MediaPlayer->Seek(0);
+				}
+				else
+				{
+					MediaPlayer->Seek(MediaPlayer->GetTime() - FTimespan::FromSeconds(10.f));
+				}
+			}
 		}
 		break;
 	case EMediaPlateEventState::MAX:

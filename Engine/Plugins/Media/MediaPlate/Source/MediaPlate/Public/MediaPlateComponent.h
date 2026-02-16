@@ -38,6 +38,11 @@ enum class EMediaPlateEventState : uint8
 	Rewind,
 	Next,
 	Previous,
+	FastForward,
+	StepForward,
+	StepBackward,
+	JumpForward,
+	JumpBackward,
 	MAX
 };
 

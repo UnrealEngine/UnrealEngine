@@ -1,25 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Toolkits/MediaPlayerEditorToolkit.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
-#include "Editor.h"
-#include "SlateOptMacros.h"
-#include "Styling/AppStyle.h"
-#include "EditorReimportHandler.h"
-#include "MediaPlaylist.h"
-#include "Widgets/Docking/SDockTab.h"
+
+#include "Framework/Docking/TabManager.h"
+#include "Framework/MultiBox/MultiBoxExtender.h"
+#include "MediaPlayer.h"
 #include "Models/MediaPlayerEditorCommands.h"
+#include "SlateOptMacros.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SMediaPlayerEditorDetails.h"
 #include "Widgets/SMediaPlayerEditorInfo.h"
 #include "Widgets/SMediaPlayerEditorMedia.h"
 #include "Widgets/SMediaPlayerEditorPlaylist.h"
 #include "Widgets/SMediaPlayerEditorStats.h"
-#include "MediaPlayer.h"
 #include "Widgets/SMediaPlayerEditorViewer.h"
 
-
 #define LOCTEXT_NAMESPACE "FMediaPlayerEditorToolkit"
-
 
 namespace MediaPlayerEditorToolkit
 {
@@ -32,27 +28,9 @@ namespace MediaPlayerEditorToolkit
 	static const FName ViewerTabId("Viewer");
 }
 
-
-/* FMediaPlayerEditorToolkit structors
- *****************************************************************************/
-
 FMediaPlayerEditorToolkit::FMediaPlayerEditorToolkit(const TSharedRef<ISlateStyle>& InStyle)
-	: MediaPlayer(nullptr)
-	, Style(InStyle)
-{ }
-
-
-FMediaPlayerEditorToolkit::~FMediaPlayerEditorToolkit()
-{
-	FReimportManager::Instance()->OnPreReimport().RemoveAll(this);
-	FReimportManager::Instance()->OnPostReimport().RemoveAll(this);
-
-	GEditor->UnregisterForUndo(this);
-}
-
-
-/* FMediaPlayerEditorToolkit interface
- *****************************************************************************/
+	: FMediaPlayerEditorToolkitMediaPlayerBase(InStyle)
+{}
 
 void FMediaPlayerEditorToolkit::Initialize(UMediaPlayer* InMediaPlayer, const EToolkitMode::Type InMode, const TSharedPtr<IToolkitHost>& InToolkitHost)
 {
@@ -65,12 +43,16 @@ void FMediaPlayerEditorToolkit::Initialize(UMediaPlayer* InMediaPlayer, const ET
 
 	// support undo/redo
 	MediaPlayer->SetFlags(RF_Transactional);
-	GEditor->RegisterForUndo(this);
 
-	BindCommands();
+	FMediaPlayerEditorToolkitMediaPlayerBase::Initialize(InMediaPlayer, MediaPlayerEditorToolkit::AppIdentifier, InMode, InToolkitHost);
+	
+//	IMediaPlayerEditorModule* MediaPlayerEditorModule = &FModuleManager::LoadModuleChecked<IMediaPlayerEditorModule>("MediaPlayerEditor");
+//	AddMenuExtender(MediaPlayerEditorModule->GetMenuExtensibilityManager()->GetAllExtenders(GetToolkitCommands(), GetEditingObjects()));
+}
 
-	// create tab layout
-	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("Standalone_MediaPlayerEditor_v11")
+TSharedRef<FTabManager::FLayout> FMediaPlayerEditorToolkit::CreateLayout()
+{
+	return FTabManager::NewLayout("Standalone_MediaPlayerEditor_v11")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -120,33 +102,7 @@ void FMediaPlayerEditorToolkit::Initialize(UMediaPlayer* InMediaPlayer, const ET
 						)
 				)
 		);
-
-	FAssetEditorToolkit::InitAssetEditor(
-		InMode,
-		InToolkitHost,
-		MediaPlayerEditorToolkit::AppIdentifier,
-		Layout,
-		true /*bCreateDefaultStandaloneMenu*/,
-		true /*bCreateDefaultToolbar*/,
-		InMediaPlayer
-	);
-	
-//	IMediaPlayerEditorModule* MediaPlayerEditorModule = &FModuleManager::LoadModuleChecked<IMediaPlayerEditorModule>("MediaPlayerEditor");
-//	AddMenuExtender(MediaPlayerEditorModule->GetMenuExtensibilityManager()->GetAllExtenders(GetToolkitCommands(), GetEditingObjects()));
-
-	ExtendToolBar();
-	RegenerateMenusAndToolbars();
 }
-
-
-/* FAssetEditorToolkit interface
- *****************************************************************************/
-
-FString FMediaPlayerEditorToolkit::GetDocumentationLink() const
-{
-	return FString(TEXT("WorkingWithMedia/IntegratingMedia/MediaFramework"));
-}
-
 
 void FMediaPlayerEditorToolkit::OnClose()
 {
@@ -155,7 +111,6 @@ void FMediaPlayerEditorToolkit::OnClose()
 		MediaPlayer->Close();
 	}
 }
-
 
 void FMediaPlayerEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 {
@@ -195,7 +150,6 @@ void FMediaPlayerEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager
 		.SetIcon(FSlateIcon(Style->GetStyleSetName(), "MediaPlayerEditor.Tabs.Stats"));
 }
 
-
 void FMediaPlayerEditorToolkit::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
 {
 	FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
@@ -208,114 +162,20 @@ void FMediaPlayerEditorToolkit::UnregisterTabSpawners(const TSharedRef<class FTa
 	InTabManager->UnregisterTabSpawner(MediaPlayerEditorToolkit::DetailsTabId);
 }
 
-
-/* IToolkit interface
- *****************************************************************************/
-
 FText FMediaPlayerEditorToolkit::GetBaseToolkitName() const
 {
 	return LOCTEXT("AppLabel", "Media Player Editor");
 }
-
 
 FName FMediaPlayerEditorToolkit::GetToolkitFName() const
 {
 	return FName("MediaPlayerEditor");
 }
 
-
-FLinearColor FMediaPlayerEditorToolkit::GetWorldCentricTabColorScale() const
-{
-	return FLinearColor(0.3f, 0.2f, 0.5f, 0.5f);
-}
-
-
 FString FMediaPlayerEditorToolkit::GetWorldCentricTabPrefix() const
 {
 	return LOCTEXT("WorldCentricTabPrefix", "MediaPlayer ").ToString();
 }
-
-
-/* FGCObject interface
- *****************************************************************************/
-
-void FMediaPlayerEditorToolkit::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	Collector.AddReferencedObject(MediaPlayer);
-}
-
-
-/* FEditorUndoClient interface
-*****************************************************************************/
-
-void FMediaPlayerEditorToolkit::PostUndo(bool bSuccess)
-{
-	// do nothing
-}
-
-
-void FMediaPlayerEditorToolkit::PostRedo(bool bSuccess)
-{
-	PostUndo(bSuccess);
-}
-
-
-/* FMediaPlayerEditorToolkit implementation
- *****************************************************************************/
-
-void FMediaPlayerEditorToolkit::BindCommands()
-{
-	const FMediaPlayerEditorCommands& Commands = FMediaPlayerEditorCommands::Get();
-
-	ToolkitCommands->MapAction(
-		Commands.CloseMedia,
-		FExecuteAction::CreateLambda([this] { MediaPlayer->Close(); }),
-		FCanExecuteAction::CreateLambda([this] { return !MediaPlayer->GetUrl().IsEmpty(); })
-	);
-
-	ToolkitCommands->MapAction(
-		Commands.ForwardMedia,
-		FExecuteAction::CreateLambda([this]{ MediaPlayer->SetRate(GetForwardRate()); }),
-		FCanExecuteAction::CreateLambda([this]{ return MediaPlayer->IsReady() && MediaPlayer->SupportsRate(GetForwardRate(), false); })
-	);
-
-	ToolkitCommands->MapAction(
-		Commands.NextMedia,
-		FExecuteAction::CreateLambda([this]{ MediaPlayer->Next(); }),
-		FCanExecuteAction::CreateLambda([this]{ return (MediaPlayer->GetPlaylistRef().Num() > 1); })
-	);
-
-	ToolkitCommands->MapAction(
-		Commands.PauseMedia,
-		FExecuteAction::CreateLambda([this]{ MediaPlayer->Pause(); }),
-		FCanExecuteAction::CreateLambda([this]{ return MediaPlayer->CanPause() && !MediaPlayer->IsPaused(); })
-	);
-
-	ToolkitCommands->MapAction(
-		Commands.PlayMedia,
-		FExecuteAction::CreateLambda([this]{ MediaPlayer->Play(); }),
-		FCanExecuteAction::CreateLambda([this]{ return MediaPlayer->IsReady() && (!MediaPlayer->IsPlaying() || (MediaPlayer->GetRate() != 1.0f)); })
-	);
-
-	ToolkitCommands->MapAction(
-		Commands.PreviousMedia,
-		FExecuteAction::CreateLambda([this]{ MediaPlayer->Previous(); }),
-		FCanExecuteAction::CreateLambda([this]{ return (MediaPlayer->GetPlaylistRef().Num() > 1); })
-	);
-
-	ToolkitCommands->MapAction(
-		Commands.ReverseMedia,
-		FExecuteAction::CreateLambda([this]{ MediaPlayer->SetRate(GetReverseRate()); } ),
-		FCanExecuteAction::CreateLambda([this]{ return MediaPlayer->IsReady() && MediaPlayer->SupportsRate(GetReverseRate(), false); })
-	);
-
-	ToolkitCommands->MapAction(
-		Commands.RewindMedia,
-		FExecuteAction::CreateLambda([this]{ MediaPlayer->Rewind(); }),
-		FCanExecuteAction::CreateLambda([this]{ return MediaPlayer->IsReady() && MediaPlayer->SupportsSeeking() && MediaPlayer->GetTime() > FTimespan::Zero(); })
-	);
-}
-
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void FMediaPlayerEditorToolkit::ExtendToolBar()
@@ -344,7 +204,6 @@ void FMediaPlayerEditorToolkit::ExtendToolBar()
 		}
 	};
 
-
 	TSharedPtr<FExtender> ToolbarExtender = MakeShareable(new FExtender);
 
 	ToolbarExtender->AddToolBarExtension(
@@ -357,36 +216,6 @@ void FMediaPlayerEditorToolkit::ExtendToolBar()
 	AddToolbarExtender(ToolbarExtender);
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
-
-
-float FMediaPlayerEditorToolkit::GetForwardRate() const
-{
-	float Rate = MediaPlayer->GetRate();
-
-	if (Rate < 1.0f)
-	{
-		Rate = 1.0f;
-	}
-
-	return 2.0f * Rate;
-}
-
-
-float FMediaPlayerEditorToolkit::GetReverseRate() const
-{
-	float Rate = MediaPlayer->GetRate();
-
-	if (Rate > -1.0f)
-	{
-		return -1.0f;
-	}
-
-	return 2.0f * Rate;
-}
-
-
-/* FMediaPlayerEditorToolkit callbacks
- *****************************************************************************/
 
 TSharedRef<SDockTab> FMediaPlayerEditorToolkit::HandleTabManagerSpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier)
 {
@@ -414,7 +243,8 @@ TSharedRef<SDockTab> FMediaPlayerEditorToolkit::HandleTabManagerSpawnTab(const F
 	}
 	else if (TabIdentifier == MediaPlayerEditorToolkit::ViewerTabId)
 	{
-		TabWidget = SNew(SMediaPlayerEditorViewer, *MediaPlayer, nullptr, Style, true);
+		TabWidget = SNew(SMediaPlayerEditorViewer, *MediaPlayer, nullptr, Style, true)
+			.Commands(ToolkitCommands);
 	}
 
 	return SNew(SDockTab)
@@ -423,6 +253,5 @@ TSharedRef<SDockTab> FMediaPlayerEditorToolkit::HandleTabManagerSpawnTab(const F
 			TabWidget.ToSharedRef()
 		];
 }
-
 
 #undef LOCTEXT_NAMESPACE

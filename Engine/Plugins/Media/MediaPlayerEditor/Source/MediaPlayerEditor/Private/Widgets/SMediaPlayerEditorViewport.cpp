@@ -2,8 +2,9 @@
 
 #include "Widgets/SMediaPlayerEditorViewport.h"
 
+#include "Framework/Commands/UICommandList.h"
 #include "MediaPlayer.h"
-#include "Misc/Paths.h"
+#include "Models/MediaPlayerEditorCommands.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Layout/SBorder.h"
@@ -32,10 +33,11 @@ SMediaPlayerEditorViewport::SMediaPlayerEditorViewport()
 
 void SMediaPlayerEditorViewport::Construct(const FArguments& InArgs, UMediaPlayer& InMediaPlayer,
 	UMediaTexture* InMediaTexture, const TSharedRef<ISlateStyle>& InStyle,
-	bool bInIsSoundEnabled)
+	bool bInIsSoundEnabled, TSharedPtr<FUICommandList> InCommands)
 {
 	MediaPlayer = &InMediaPlayer;
 	Style = InStyle;
+	CommandsWeak = InCommands;
 
 	const auto OverlayFont = Style->GetFontStyle("MediaPlayerEditor.ViewportFont");
 
@@ -157,79 +159,28 @@ void SMediaPlayerEditorViewport::Construct(const FArguments& InArgs, UMediaPlaye
 /* SWidget interface
  *****************************************************************************/
 
-FReply SMediaPlayerEditorViewport::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	if ((bIsMouseControlEnabled == false) ||
-		(MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton))
-	{
-		return FReply::Unhandled();
-	}
-
-	SetCursor(EMouseCursor::CardinalCross);
-
-	return FReply::Handled().CaptureMouse(SharedThis(this));
-}
-
-
 FReply SMediaPlayerEditorViewport::OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if ((bIsMouseControlEnabled == false) ||
-		(MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton))
+	if (TSharedPtr<FUICommandList> Commands = CommandsWeak.Pin())
 	{
-		return FReply::Unhandled();
-	}
-
-	if (MediaPlayer->IsPlaying())
-	{
-		MediaPlayer->Pause();
-	}
-	else
-	{
-		MediaPlayer->Play();
+		Commands->ExecuteAction(FMediaPlayerEditorCommands::Get().TogglePlayPauseMedia.ToSharedRef());
 	}
 
 	return FReply::Handled();
 }
 
 
-FReply SMediaPlayerEditorViewport::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+FReply SMediaPlayerEditorViewport::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	if ((bIsMouseControlEnabled == false) ||
-		(MouseEvent.GetEffectingButton() != EKeys::LeftMouseButton))
+	if (TSharedPtr<FUICommandList> Commands = CommandsWeak.Pin())
 	{
-		return FReply::Unhandled();
+		if (Commands->ProcessCommandBindings(InKeyEvent))
+		{
+			return FReply::Handled();
+		}
 	}
 
-	SetCursor(EMouseCursor::Default);
-
-	return FReply::Handled().ReleaseMouseCapture();
-}
-
-
-FReply SMediaPlayerEditorViewport::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	if (!HasMouseCapture())
-	{
-		return FReply::Unhandled();
-	}
-
-	const FVector2D CursorDelta = MouseEvent.GetCursorDelta();
-	MediaPlayer->SetViewRotation(FRotator::MakeFromEuler(FVector(CursorDelta.Y, CursorDelta.X, 0.0f)), false);
-
-	return FReply::Handled();
-}
-
-
-FReply SMediaPlayerEditorViewport::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
-{
-	if (bIsMouseControlEnabled == false)
-	{
-		return FReply::Unhandled();
-	}
-
-	MediaPlayer->SetViewField(MouseEvent.GetWheelDelta(), 0.0f, false);
-
-	return FReply::Handled();
+	return FReply::Unhandled();
 }
 
 

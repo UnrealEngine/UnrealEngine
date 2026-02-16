@@ -6,6 +6,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
+class FUICommandList;
 class UMediaPlayer;
 class UMediaSoundComponent;
 class UMediaTexture;
@@ -32,12 +33,13 @@ public:
 	 * @param InArgs The declaration data for this widget.
 	 * @param InMediaPlayer The UMediaPlayer asset to show the details for.
 	 * @param InMediaTexture The UMediaTexture asset to output video to. If nullptr then use our own.
-	 * @param InStyleSet The style set to use.
+	 * @param InStyle The style set to use.
 	 * @param bInIsSoundEnabled If true then produce sound.
+	 * @param InCommands Command list for keybinds.
 	 */
 	void Construct(const FArguments& InArgs, UMediaPlayer& InMediaPlayer,
 		UMediaTexture* InMediaTexture, const TSharedRef<ISlateStyle>& InStyle,
-		bool bInIsSoundEnabled);
+		bool bInIsSoundEnabled, TSharedPtr<FUICommandList> InCommands);
 
 	/**
 	 * Enables/disables using the mouse to control the viewport.
@@ -48,11 +50,8 @@ public:
 
 	//~ SWidget interface
 
-	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 private:
 
@@ -81,4 +80,7 @@ private:
 	
 	/** True if the mouse can control things. */
 	bool bIsMouseControlEnabled;
+
+	/** Command list for executing commands. */
+	TWeakPtr<FUICommandList> CommandsWeak;
 };

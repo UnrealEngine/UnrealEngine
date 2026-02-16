@@ -18,7 +18,6 @@
 #include "MediaSoundComponent.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
-#include "Models/MediaPlateEditorCommands.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "Sequencer/MediaPlateTrackEditor.h"
@@ -36,7 +35,6 @@ void FMediaPlateEditorModule::StartupModule()
 {
 	FMediaPlateEditorStyle::Get();
 
-	FMediaPlateEditorCommands::Register();
 	RegisterPlacementModeItems();
 	RegisterSectionMappings();
 
