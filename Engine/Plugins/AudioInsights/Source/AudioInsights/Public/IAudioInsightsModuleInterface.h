@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AudioDefines.h"
+#include "AudioInsightsTimingViewExtender.h"
 #include "Cache/AudioInsightsCacheManager.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
@@ -25,4 +26,5 @@ public:
 
 	virtual IAudioInsightsTraceModule& GetTraceModule() = 0;
 	virtual UE::Audio::Insights::FAudioInsightsCacheManager& GetCacheManager() = 0;
+	virtual UE::Audio::Insights::FAudioInsightsTimingViewExtender& GetTimingViewExtender() = 0;
 };

@@ -102,6 +102,12 @@ namespace UE::Audio::Insights
 		return InsightsModule.GetCacheManager();
 	}
 
+	FAudioInsightsTimingViewExtender& FAudioInsightsEditorModule::GetTimingViewExtender()
+	{
+		IAudioInsightsModule& InsightsModule = IAudioInsightsModule::GetChecked();
+		return InsightsModule.GetTimingViewExtender();
+	}
+
 	TSharedPtr<FEditorDashboardFactory> FAudioInsightsEditorModule::GetDashboardFactory()
 	{
 		return DashboardFactory;

@@ -15,6 +15,12 @@ UE::Audio::Insights::FAudioInsightsCacheManager& IAudioInsightsModule::GetCacheM
 	return AudioInsightsModule.GetCacheManager();
 }
 
+UE::Audio::Insights::FAudioInsightsTimingViewExtender& IAudioInsightsModule::GetTimingViewExtender()
+{
+	IAudioInsightsModule& AudioInsightsModule = static_cast<IAudioInsightsModule&>(UE::Audio::Insights::FAudioInsightsModule::GetChecked());
+	return AudioInsightsModule.GetTimingViewExtender();
+}
+
 bool IAudioInsightsModule::IsModuleLoaded()
 {
 	return UE::Audio::Insights::FAudioInsightsModule::IsModuleLoaded();
