@@ -27,7 +27,7 @@ struct FMoverUserDefinedDataStruct : public FMoverDataStructBase
 
 public:
 	UPROPERTY()
-	FInstancedStruct StructInstance;
+	FInstancedStruct StructInstance;	// this always represents a User-Defined Struct from Blueprint
 
 	// Implementation of FMoverDataStructBase
 	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
@@ -42,7 +42,7 @@ public:
 	// This returns the User-Defined Struct type
 	virtual const UScriptStruct* GetDataScriptStruct() const override;
 
-
+	static bool NetSerializeUserDefinedStruct(FInstancedStruct& UDSStructInstance, FArchive& Ar, UPackageMap* Map);
 };
 
 
