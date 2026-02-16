@@ -31,6 +31,24 @@ FText GetParametersSectionLabel()
 
 } // UE::SceneState::Graph::Private
 
+USceneStateMachineStateNode* FindStateMatchingId(const USceneStateBlueprint& InBlueprint, const FGuid& InStructId)
+{
+	USceneStateMachineStateNode* FoundNode = nullptr;
+
+	VisitNodes(InBlueprint.StateMachineGraphs,
+		[&FoundNode, &InStructId](USceneStateMachineNode* InNode, EIterationResult& IterationResult)
+		{
+			USceneStateMachineStateNode* StateNode = Cast<USceneStateMachineStateNode>(InNode);
+			if (StateNode && StateNode->ParametersId == InStructId)
+			{
+				FoundNode = StateNode;
+				IterationResult = EIterationResult::Break;
+			}
+		});
+
+	return FoundNode;
+}
+
 void GetStateBindingDescs(const USceneStateMachineStateNode* InStateNode, TArray<TInstancedStruct<FSceneStateBindingDesc>>& OutBindingDescs, FString InCategory)
 {
 	if (!InStateNode)
@@ -71,7 +89,12 @@ void GetStateBindingDescs(const USceneStateMachineStateNode* InStateNode, TArray
 		InCategory += TEXT("|");
 	}
 	InCategory += InStateNode->GetNodeName().ToString();
-	GetStateBindingDescs(StateMachineGraph->GetParentStateNode(), OutBindingDescs, InCategory);
+
+	if (USceneStateMachineStateNode* ParentStateNode = StateMachineGraph->GetParentStateNode())
+	{
+		OutBindingDescs.Emplace(TInstancedStruct<FSceneStateBindingDesc>::Make(CreateBindingDesc(*ParentStateNode)));
+		GetStateBindingDescs(ParentStateNode, OutBindingDescs, InCategory);
+	}
 }
 
 FSceneStateBindingDesc CreateBindingDesc(const USceneStateBlueprint& InBlueprint)
@@ -90,6 +113,16 @@ FSceneStateBindingDesc CreateBindingDesc(const USceneStateMachineGraph& InGraph)
 	BindingDesc.Name = TEXT("State Machine Parameters");
 	BindingDesc.ID = InGraph.ParametersId;
 	BindingDesc.Struct = InGraph.Parameters.GetPropertyBagStruct();
+	BindingDesc.Section = Private::GetParametersSectionLabel();
+	return BindingDesc;
+}
+
+FSceneStateBindingDesc CreateBindingDesc(const USceneStateMachineStateNode& InStateNode)
+{
+	FSceneStateBindingDesc BindingDesc;
+	BindingDesc.Name = TEXT("State Parameters");
+	BindingDesc.ID = InStateNode.ParametersId;
+	BindingDesc.Struct = InStateNode.Parameters.GetPropertyBagStruct();
 	BindingDesc.Section = Private::GetParametersSectionLabel();
 	return BindingDesc;
 }
@@ -156,7 +189,13 @@ void GetStateMachineBindingDescs(const USceneStateBlueprint& InBlueprint, const 
 {
 	// If this State Machine is under a parent state node, add the event handlers of the state (recursively)
 	USceneStateMachineStateNode* ParentStateNode = InGraph.GetTypedOuter<USceneStateMachineStateNode>(); 
-	GetStateBindingDescs(ParentStateNode, OutBindingDescs, FString());
+
+	// Add the state binding desc
+	if (ParentStateNode)
+	{
+		OutBindingDescs.Emplace(TInstancedStruct<FSceneStateBindingDesc>::Make(CreateBindingDesc(*ParentStateNode)));
+		GetStateBindingDescs(ParentStateNode, OutBindingDescs, FString());
+	}
 }
 
 USceneStateMachineTaskNode* FindTaskNodeContainingId(const USceneStateBlueprint& InBlueprint, const FGuid& InStructId)
@@ -183,6 +222,7 @@ void GetTaskBindingDescs(const USceneStateBlueprint& InBlueprint, const USceneSt
 	// Gather the Binding Descs starting from the directly connected State node.
 	if (USceneStateMachineStateNode* const StateNode = USceneStateMachineGraphSchema::FindConnectedStateNode(&InTaskNode))
 	{
+		OutBindingDescs.Emplace(TInstancedStruct<FSceneStateBindingDesc>::Make(CreateBindingDesc(*StateNode)));
 		GetStateBindingDescs(StateNode, OutBindingDescs, FString());
 	}
 	// If the task isn't connected to a State, gather Binding Descs starting from the outer State Machine Graph
@@ -192,8 +232,12 @@ void GetTaskBindingDescs(const USceneStateBlueprint& InBlueprint, const USceneSt
 		OutBindingDescs.Emplace(TInstancedStruct<FSceneStateBindingDesc>::Make(CreateBindingDesc(*StateMachineGraph)));
 
 		// If the Parent State Machine is under a parent outer state node, add the binding descs of that state (recursively)
-		USceneStateMachineStateNode* ParentStateNode = StateMachineGraph->GetTypedOuter<USceneStateMachineStateNode>(); 
-		GetStateBindingDescs(ParentStateNode, OutBindingDescs, FString());
+		USceneStateMachineStateNode* ParentStateNode = StateMachineGraph->GetTypedOuter<USceneStateMachineStateNode>();
+		if (ParentStateNode)
+		{
+			OutBindingDescs.Emplace(TInstancedStruct<FSceneStateBindingDesc>::Make(CreateBindingDesc(*ParentStateNode)));
+			GetStateBindingDescs(ParentStateNode, OutBindingDescs, FString());
+		}
 	}
 }
 
@@ -246,8 +290,12 @@ void GetTransitionBindingDescs(const USceneStateBlueprint& InBlueprint, const US
 		OutBindingDescs.Emplace(TInstancedStruct<FSceneStateBindingDesc>::Make(CreateBindingDesc(*StateMachineGraph)));
 
 		// If the Parent State Machine is under a parent outer state node, add the binding descs of that state (recursively)
-		USceneStateMachineStateNode* ParentStateNode = StateMachineGraph->GetTypedOuter<USceneStateMachineStateNode>(); 
-		GetStateBindingDescs(ParentStateNode, OutBindingDescs, FString());
+		USceneStateMachineStateNode* ParentStateNode = StateMachineGraph->GetTypedOuter<USceneStateMachineStateNode>();
+		if (ParentStateNode)
+		{
+			OutBindingDescs.Emplace(TInstancedStruct<FSceneStateBindingDesc>::Make(CreateBindingDesc(*ParentStateNode)));
+			GetStateBindingDescs(ParentStateNode, OutBindingDescs, FString());
+		}
 	}
 }
 
@@ -312,25 +360,42 @@ bool FindBindingDescById(const USceneStateBlueprint& InBlueprint, const FGuid& I
 			}
 			else if (USceneStateMachineStateNode* StateNode = Cast<USceneStateMachineStateNode>(InNode))
 			{
-				for (const FSceneStateEventHandler& EventHandler : StateNode->GetEventHandlers())
+				if (StateNode->ParametersId == InStructId)
 				{
-					if (EventHandler.GetHandlerId() != InStructId)
+					// Found but not yet valid.
+					Result = EResult::FoundInvalid;
+					IterationResult = EIterationResult::Break;
+
+					FSceneStateBindingDesc BindingDesc = CreateBindingDesc(*StateNode);
+					if (BindingDesc.Struct)
 					{
-						continue;
-					}
-
-					if (const USceneStateEventSchemaObject* EventSchema = EventHandler.GetEventSchemaHandle().GetEventSchema())
-					{
-						OutBindingDesc = TInstancedStruct<FSceneStateBindingDesc>::Make();
-
-						FSceneStateBindingDesc& StructDesc = OutBindingDesc.GetMutable();
-						StructDesc.ID = EventHandler.GetHandlerId();
-						StructDesc.Name = EventSchema->Name;
-						StructDesc.Struct = EventSchema->Struct;
-
-						IterationResult = EIterationResult::Break;
+						// Found valid binding
+						OutBindingDesc = TInstancedStruct<FSceneStateBindingDesc>::Make(MoveTemp(BindingDesc));
 						Result = EResult::FoundValid;
-						return;
+					}
+				}
+				else
+				{
+					for (const FSceneStateEventHandler& EventHandler : StateNode->GetEventHandlers())
+					{
+						if (EventHandler.GetHandlerId() != InStructId)
+						{
+							continue;
+						}
+
+						if (const USceneStateEventSchemaObject* EventSchema = EventHandler.GetEventSchemaHandle().GetEventSchema())
+						{
+							OutBindingDesc = TInstancedStruct<FSceneStateBindingDesc>::Make();
+
+							FSceneStateBindingDesc& StructDesc = OutBindingDesc.GetMutable();
+							StructDesc.ID = EventHandler.GetHandlerId();
+							StructDesc.Name = EventSchema->Name;
+							StructDesc.Struct = EventSchema->Struct;
+
+							IterationResult = EIterationResult::Break;
+							Result = EResult::FoundValid;
+							return;
+						}
 					}
 				}
 			}
@@ -400,20 +465,29 @@ bool FindDataViewById(const USceneStateBlueprint& InBlueprint, const FGuid& InSt
 					IterationResult = EIterationResult::Break;
 				}
 			}
-			// When finding the Data View for Blueprints, search all States for the Event Handler matching the Struct Id
+			// When finding the Data View for Blueprints, search all States for the Parameters or Event Handler matching the Struct Id
 			else if (USceneStateMachineStateNode* StateNode = Cast<USceneStateMachineStateNode>(InNode))
 			{
-				for (const FSceneStateEventHandler& EventHandler : StateNode->GetEventHandlers())
+				if (StateNode->ParametersId == InStructId)
 				{
-					if (EventHandler.GetHandlerId() != InStructId)
-					{
-						continue;
-					}
-
-					OutDataView = EventHandler.GetEventSchemaHandle().GetDefaultDataView();
+					OutDataView = StateNode->Parameters.GetMutableValue();
 					bDataViewFound = true;
 					IterationResult = EIterationResult::Break;
-					return; // stop execution
+				}
+				else
+				{
+					for (const FSceneStateEventHandler& EventHandler : StateNode->GetEventHandlers())
+					{
+						if (EventHandler.GetHandlerId() != InStructId)
+						{
+							continue;
+						}
+
+						OutDataView = EventHandler.GetEventSchemaHandle().GetDefaultDataView();
+						bDataViewFound = true;
+						IterationResult = EIterationResult::Break;
+						return; // stop execution
+					}
 				}
 			}
 		});

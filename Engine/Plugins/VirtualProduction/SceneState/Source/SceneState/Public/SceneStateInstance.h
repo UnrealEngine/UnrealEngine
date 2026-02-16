@@ -3,6 +3,7 @@
 #pragma once
 
 #include "SceneStateEnums.h"
+#include "StructUtils/PropertyBag.h"
 #include "SceneStateInstance.generated.h"
 
 #define UE_API SCENESTATE_API
@@ -24,6 +25,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.8, "ElapsedTime is deprecated, it is no longer in use.")
 	float ElapsedTime = 0.f;
 
+	/** Initializes this instance's parameters to the template's */
+	void InitializeParameters(const FInstancedPropertyBag& InTemplateParameters);
+
 	/** Gets the execution status of the state instance */
 	UE_API UE::SceneState::EExecutionStatus GetStatus() const;
 
@@ -37,7 +41,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Get an identifier for this instance */
 	UE_INTERNAL UE_API uint16 GetInstanceId() const;
 
+	FStructView GetParametersMutableView()
+	{
+		return Parameters.GetMutableValue();
+	}
+
 private:
+	/** Instanced state parameters */
+	UPROPERTY()
+	FInstancedPropertyBag Parameters;
+
 	/** The id for this instance. This is used to differentiate state instances for a same state and consequently task instances for a same task*/
 	uint16 InstanceId;
 };

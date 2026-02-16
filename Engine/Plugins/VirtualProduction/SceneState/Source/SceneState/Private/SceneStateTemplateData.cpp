@@ -76,6 +76,9 @@ const UStruct* USceneStateTemplateData::FindDataStruct(const UClass* InOwnerClas
 
 	case ESceneStateDataType::Function:
 		return FunctionInstances[DataIndex].GetScriptStruct();
+
+	case ESceneStateDataType::State:
+		return States[DataIndex].GetParametersStruct();
 	}
 
 	return nullptr;

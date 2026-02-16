@@ -34,10 +34,13 @@ void FSceneState::Enter(const FSceneStateExecutionContext& InContext) const
 	UE_LOG(LogSceneState, Verbose, TEXT("State (%s) receiving enter"), GetStateName(InContext).GetData());
 
 	InContext.SetStateStatus(*this, Instance, EExecutionStatus::Running);
+	Instance.InitializeParameters(Parameters);
+	InContext.SetupFunctionInstances(BindingsBatch);
 
-	// Apply Event Handlers before anything else starts so the Event Data becomes available to substate machines and tasks
+	// Apply Event Handlers before anything else starts so the Event Data becomes available to this state, substate machines and tasks
 	CaptureEvents(InContext);
 	AllocateTaskInstances(InContext, InContext.GetTemplateTaskInstances(*this));
+	ApplyBindings(InContext, Instance);
 
 	for (const FSceneStateTransition& Transition : InContext.GetTransitions(*this))
 	{
@@ -140,6 +143,7 @@ void FSceneState::Exit(const FSceneStateExecutionContext& InContext) const
 
 	InContext.RemoveStateInstance(*this);
 	InContext.RemoveTaskInstanceContainer(*this);
+	InContext.RemoveFunctionInstances(BindingsBatch);
 
 	ResetCapturedEvents(InContext);
 }
@@ -248,6 +252,19 @@ void FSceneState::AllocateTaskInstances(const FSceneStateExecutionContext& InCon
 				return StaticDuplicateObjectEx(InParams);
 			});
 	}
+}
+
+bool FSceneState::ApplyBindings(const FSceneStateExecutionContext& InContext, FSceneStateInstance& InStateInstance) const
+{
+	QUICK_SCOPE_CYCLE_COUNTER(SceneState_ApplyBindings);
+
+	const UE::SceneState::FApplyBatchParams ApplyBatchParams
+		{
+			.BindingsBatch = BindingsBatch.Get(),
+			.TargetDataView = InStateInstance.GetParametersMutableView(),
+		};
+
+	return ApplyBatch(InContext, ApplyBatchParams);
 }
 
 void FSceneState::InstanceTaskObjects(UObject* InOuter, TConstArrayView<FStructView> InTargets, TConstArrayView<FConstStructView> InSources, TFunctionRef<UObject*(FObjectDuplicationParameters&)> InDuplicationFunc) const

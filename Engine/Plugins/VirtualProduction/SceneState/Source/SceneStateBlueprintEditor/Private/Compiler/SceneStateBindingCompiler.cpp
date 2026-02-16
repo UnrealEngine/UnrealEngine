@@ -82,6 +82,7 @@ void FBindingCompiler::Compile()
 	BindingFunctionCompiler.Compile();
 
 	AddRootBindingDesc();
+	AddStateBindingDescs();
 	AddStateMachineBindingDescs();
 	AddTransitionBindingDescs();
 	AddTaskBindingDescs();
@@ -120,6 +121,28 @@ void FBindingCompiler::AddRootBindingDesc()
 	BindingDesc.DataHandle = FSceneStateBindingDataHandle(ESceneStateDataType::Root);
 
 	AddBindingDesc(MoveTemp(BindingDesc));
+}
+
+void FBindingCompiler::AddStateBindingDescs()
+{
+	for (const TPair<FGuid, uint16>& Pair : TemplateData->StateParameterIdToIndex)
+	{
+		const uint16 StateIndex = Pair.Value;
+
+		const FSceneState& State = TemplateData->States[StateIndex];
+		if (!State.Parameters.IsValid())
+		{
+			continue;
+		}
+
+		FSceneStateBindingDesc BindingDesc;
+		BindingDesc.ID = Pair.Key;
+		BindingDesc.Name = TEXT("State Parameters");
+		BindingDesc.Struct = State.Parameters.GetPropertyBagStruct();
+		BindingDesc.DataHandle = FSceneStateBindingDataHandle(ESceneStateDataType::State, StateIndex);
+
+		AddBindingDesc(MoveTemp(BindingDesc));
+	}
 }
 
 void FBindingCompiler::AddStateMachineBindingDescs()
@@ -521,6 +544,11 @@ void FBindingCompiler::OnBindingsBatchCompiled(FPropertyBindingIndex16 InBinding
 		FSceneStateFunction& Function = TemplateData->Functions[DataIndex].Get<FSceneStateFunction>();
 		Function.BindingsBatch = InBindingsBatch;
 	}
+	else if (DataType == ESceneStateDataType::State)
+	{
+		FSceneState& State = TemplateData->States[DataIndex];
+		State.BindingsBatch = InBindingsBatch;
+	}
 	else
 	{
 		// No other Data Types are supported as Targets at the moment
@@ -599,6 +627,15 @@ FSceneStateBindingDataHandle FBindingCompiler::GetDataHandleById(const FGuid& In
 		if (FunctionMetadata.FunctionId == InStructId)
 		{
 			return FSceneStateBindingDataHandle(ESceneStateDataType::Function, FunctionIndex);
+		}
+	}
+
+	// States
+	for (const TPair<FGuid, uint16>& Pair : TemplateData->StateParameterIdToIndex)
+	{
+		if (Pair.Key == InStructId)
+		{
+			return FSceneStateBindingDataHandle(ESceneStateDataType::State, Pair.Value);
 		}
 	}
 

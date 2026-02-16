@@ -42,6 +42,7 @@ private:
 	void AddBindingDesc(FSceneStateBindingDesc&& InBindingDesc);
 
 	void AddRootBindingDesc();
+	void AddStateBindingDescs();
 	void AddStateMachineBindingDescs();
 	void AddTransitionBindingDescs();
 	void AddTaskBindingDescs();

@@ -125,6 +125,12 @@ FSceneStateMachine FStateMachineCompiler::Compile()
 	// Upgrade the map to absolute indices before baking it to the generated class' map
 	ToAbsoluteIndexMap(StateNodeIndexMap, StateMachine.StateRange.Index);
 	TemplateData->StateNodeToIndex.Append(MoveTemp(StateNodeIndexMap));
+	StateNodeIndexMap.Reset();
+
+	// Upgrade the map to absolute indices before baking it to the generated class' map
+	ToAbsoluteIndexMap(StateParameterIdIndexMap, StateMachine.StateRange.Index);
+	TemplateData->StateParameterIdToIndex.Append(MoveTemp(StateParameterIdIndexMap));
+	StateParameterIdIndexMap.Reset();
 
 	StateMachine.ConduitRange.Index = TemplateData->Conduits.Num();
 	StateMachine.ConduitRange.Count = Conduits.Num();
@@ -156,11 +162,13 @@ void FStateMachineCompiler::CompileState(const USceneStateMachineStateNode* InSt
 	check(StateIndex == StateMetadataIndex);
 
 	FSceneState& NewState = States[StateIndex];
+	NewState.Parameters = InStateNode->Parameters;
 
 	FSceneStateMetadata& NewStateMetadata = StateMetadata[StateIndex];
 	NewStateMetadata.StateName = InStateNode->GetNodeName().ToString();
 
 	StateNodeIndexMap.Add(InStateNode, StateIndex);
+	StateParameterIdIndexMap.Add(InStateNode->ParametersId, StateIndex);
 
 	CompileSubStateMachines(NewState, InStateNode);
 	CompileTasks(NewState, InStateNode);

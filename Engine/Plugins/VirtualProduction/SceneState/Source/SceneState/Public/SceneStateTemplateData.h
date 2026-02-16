@@ -169,6 +169,10 @@ public:
 	UPROPERTY()
 	TMap<FGuid, uint16> StateMachineIdToIndex;
 
+	/** Map of the state parameters id to the index in the state array */
+	UPROPERTY()
+	TMap<FGuid, uint16> StateParameterIdToIndex;
+
 #if WITH_EDITORONLY_DATA
 	/** Holds all the state editor-only metadata. This array matches in index with the states array. */
 	UPROPERTY()

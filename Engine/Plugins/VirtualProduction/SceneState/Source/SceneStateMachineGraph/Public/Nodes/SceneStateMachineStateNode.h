@@ -5,6 +5,7 @@
 #include "ISceneStateEventHandlerProvider.h"
 #include "SceneStateEventHandler.h"
 #include "SceneStateMachineNode.h"
+#include "StructUtils/PropertyBag.h"
 #include "SceneStateMachineStateNode.generated.h"
 
 #define UE_API SCENESTATEMACHINEGRAPH_API
@@ -15,7 +16,13 @@ class USceneStateMachineStateNode : public USceneStateMachineNode, public IScene
 	GENERATED_BODY()
 
 public:
+	using FOnParametersChanged = TMulticastDelegate<void(USceneStateMachineStateNode*)>;
+
 	USceneStateMachineStateNode();
+
+	UE_INTERNAL UE_API static FOnParametersChanged::RegistrationType& OnParametersChanged();
+
+	UE_INTERNAL UE_API void NotifyParametersChanged();
 
 	UEdGraphPin* GetTaskPin() const
 	{
@@ -50,8 +57,22 @@ public:
 	//~ End UEdGraphNode
 
 	//~ Begin UObject
+	virtual void PostInitProperties() override;
 	virtual void PostLoad() override;
-	//~ End Uobject
+	virtual void PostDuplicate(bool bInDuplicateForPIE) override;
+	virtual void PostEditImport() override;
+	//~ End UObject
+
+	/** Called to set a new unique id for parameters (e.g. after duplicating) */
+	void GenerateNewParametersId();
+
+	/** Identifier for the Parameters Struct Id */
+	UPROPERTY(VisibleAnywhere, Category="Parameters")
+	FGuid ParametersId;
+
+	/** State parameters */
+	UPROPERTY(EditAnywhere, Category="Parameters")
+	FInstancedPropertyBag Parameters;
 
 	/** Deprecated: Graphs are now managed in the Node Base class */
 	UPROPERTY()
@@ -64,6 +85,8 @@ private:
 	/** Index to the state this state node compiled to last. */
 	UPROPERTY()
 	TOptional<uint16> CompiledIndex;
+
+	static FOnParametersChanged OnParametersChangedDelegate;
 };
 
 #undef UE_API

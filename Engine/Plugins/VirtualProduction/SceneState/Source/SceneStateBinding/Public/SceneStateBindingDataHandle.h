@@ -16,6 +16,7 @@ enum class ESceneStateDataType : uint8
 	StateMachine,
 	Transition,
 	Function,
+	State,
 };
 
 USTRUCT()

@@ -8,12 +8,14 @@
 #include "DetailsView/SceneStateBlueprintPropertyReferenceCustomization.h"
 #include "DetailsView/SceneStateBlueprintableTaskInstanceCustomization.h"
 #include "DetailsView/SceneStateMachineGraphCustomization.h"
+#include "DetailsView/SceneStateMachineStateNodeCustomization.h"
 #include "DetailsView/SceneStateMachineTaskInstanceCustomization.h"
 #include "DetailsView/SceneStateMachineTransitionNodeCustomization.h"
 #include "DetailsView/SceneStatePlayerTaskInstanceCustomization.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "KismetCompiler.h"
 #include "KismetCompilerModule.h"
+#include "Nodes/SceneStateMachineStateNode.h"
 #include "Nodes/SceneStateMachineTaskNode.h"
 #include "Nodes/SceneStateMachineTransitionNode.h"
 #include "PropertyEditorModule.h"
@@ -179,6 +181,9 @@ void FBlueprintEditorModule::RegisterDetailCustomizations()
 
 	PropertyEditorModule.RegisterCustomClassLayout(CustomizedClasses.Add_GetRef(USceneStateMachineGraph::StaticClass()->GetFName())
 		, FOnGetDetailCustomizationInstance::CreateStatic(&FStateMachineGraphCustomization::MakeInstance));
+
+	PropertyEditorModule.RegisterCustomClassLayout(CustomizedClasses.Add_GetRef(USceneStateMachineStateNode::StaticClass()->GetFName())
+		, FOnGetDetailCustomizationInstance::CreateStatic(&FStateMachineStateNodeCustomization::MakeInstance));
 
 	PropertyEditorModule.RegisterCustomClassLayout(CustomizedClasses.Add_GetRef(USceneStateMachineTransitionNode::StaticClass()->GetFName())
 		, FOnGetDetailCustomizationInstance::CreateStatic(&FStateMachineTransitionNodeCustomization::MakeInstance));

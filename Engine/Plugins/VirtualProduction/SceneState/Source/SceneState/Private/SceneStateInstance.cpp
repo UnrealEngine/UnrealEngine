@@ -26,6 +26,11 @@ FSceneStateInstance::FSceneStateInstance()
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+void FSceneStateInstance::InitializeParameters(const FInstancedPropertyBag& InTemplateParameters)
+{
+	Parameters = InTemplateParameters;
+}
+
 UE::SceneState::EExecutionStatus FSceneStateInstance::GetStatus() const
 {
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

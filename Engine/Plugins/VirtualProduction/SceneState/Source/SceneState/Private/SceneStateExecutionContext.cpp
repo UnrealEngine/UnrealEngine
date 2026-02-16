@@ -204,6 +204,13 @@ FPropertyBindingDataView FSceneStateExecutionContext::FindDataView(const FSceneS
 
 	case ESceneStateDataType::Function:
 		return FindFunctionInstance(DataIndex);
+
+	case ESceneStateDataType::State:
+		if (FSceneStateInstance* StateInstance = FindStateInstance(DataIndex))
+		{
+			return StateInstance->GetParametersMutableView();
+		}
+		break;
 	}
 
 	// The data handle could be exclusively on the parent context, so call FindDataView on the parent too

@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "PropertyBindingTypes.h"
 #include "SceneStateEnums.h"
 #include "SceneStateRange.h"
 #include "SceneStateReentryGuard.h"
+#include "StructUtils/PropertyBag.h"
 #include "SceneState.generated.h"
 
 #define UE_API SCENESTATE_API
@@ -16,6 +18,7 @@ struct FStructView;
 
 namespace UE::SceneState::Editor
 {
+	class FBindingCompiler;
 	class FBlueprintCompilerContext;
 	class FStateMachineCompiler;
 
@@ -52,6 +55,11 @@ struct FSceneState
 	/** Called when the state is no longer active in its parent state machine */
 	UE_API void Exit(const FSceneStateExecutionContext& InContext) const;
 
+	const UStruct* GetParametersStruct() const
+	{
+		return Parameters.GetPropertyBagStruct();
+	}
+
 	FSceneStateRange GetTaskRange() const
 	{
 		return TaskRange;
@@ -85,6 +93,9 @@ struct FSceneState
 	UE_API void AllocateTaskInstances(const FSceneStateExecutionContext& InContext, TConstArrayView<FConstStructView> InTemplateTaskInstances) const;
 
 private:
+	/** Applies Bindings to the given state instance */
+	bool ApplyBindings(const FSceneStateExecutionContext& InContext, FSceneStateInstance& InStateInstance) const;
+
 	/** Instances the instanced references in source data into the target data using the provided duplication functor */
 	UE_API void InstanceTaskObjects(UObject* InOuter
 		, TConstArrayView<FStructView> InTargets
@@ -96,6 +107,14 @@ private:
 
 	/** Removes all the event data that was captured by the handlers this state owns */
 	void ResetCapturedEvents(const FSceneStateExecutionContext& InContext) const;
+
+	/** Template parameters to use for the state instances */
+	UPROPERTY()
+	FInstancedPropertyBag Parameters;
+
+	/** Bindings batch where this state is the target */
+	UPROPERTY()
+	FPropertyBindingIndex16 BindingsBatch;
 
 	/** Index and Count of the tasks that belong to this state. */
 	UPROPERTY()
@@ -119,6 +138,7 @@ private:
 	 */
 	UE::SceneState::FReentryHandle ReentryHandle;
 
+	friend UE::SceneState::Editor::FBindingCompiler;
 	friend UE::SceneState::Editor::FBlueprintCompilerContext;
 	friend UE::SceneState::Editor::FStateMachineCompiler;
 };

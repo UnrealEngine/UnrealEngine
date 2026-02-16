@@ -109,8 +109,11 @@ private:
 	/** Called when a state machine graph's parameters have changed */
 	void OnGraphParametersChanged(USceneStateMachineGraph* InGraph);
 
-	/** Called when a state machine graph's parameters have changed. Used to fix the path to parameters that have possibly been renamed */
-	void UpdateGraphParametersBindings(FPropertyBindingPath& InPath, USceneStateMachineGraph* InGraph);
+	/** Called when a state's parameters have changed */
+	void OnStateParametersChanged(USceneStateMachineStateNode* InStateNode);
+
+	/** Called when parameters have changed. Used to fix the path to parameters that have possibly been renamed */
+	void UpdateParametersBindings(FPropertyBindingPath& InPath, const FGuid& InParametersId, const FInstancedPropertyBag& InParameters);
 
 	/** Scene State schema class to use for this blueprint */
 	UPROPERTY(VisibleAnywhere, Category="Scene State", AssetRegistrySearchable)
@@ -125,6 +128,9 @@ private:
 
 	/** Handle to the delegate when a state machine graph parameters have changed */
 	FDelegateHandle OnGraphParametersChangedHandle;
+
+	/** Handle to the delegate when a state parameters have changed */
+	FDelegateHandle OnStateParametersChangedHandle;
 };
 
 #undef UE_API

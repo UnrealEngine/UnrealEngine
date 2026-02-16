@@ -86,6 +86,9 @@ private:
 	 */
 	TMap<FObjectKey, uint16> StateNodeIndexMap;
 
+	/** Map of a State's parameter id to the index of the states array below */
+	TMap<FGuid, uint16> StateParameterIdIndexMap;
+
 	/** Compiled States */
 	TArray<FSceneState> States;
 
