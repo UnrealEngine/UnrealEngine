@@ -1724,11 +1724,18 @@ void FPCGTrackingManager::OnPCGGraphGeneratedOrCleaned(IPCGGraphExecutionSource*
 		return;
 	}
 
-	// @todo_pcg: support execution source
+	const UObject* ChangedObject = Cast<UObject>(InExecutionSource);
+	
+	// @todo_pcg: add concept of Owner to the execution source? to abstract out the actor code here.
+	const UObject* ChangedRoot = ChangedObject;
 	if (UPCGComponent* PCGComponent = Cast<UPCGComponent>(InExecutionSource))
 	{
-		OnObjectChanged(PCGComponent->GetOwner(), PCGTrackingManager::ExecutionSourceGenerated, PCGComponent);
+		ChangedRoot = PCGComponent->GetOwner();
 	}
+
+	FPCGSelectionKey SelectionKey = FPCGSelectionKey::CreateFromObjectPtr(ChangedRoot);
+
+	OnSelectionKeyChanged(SelectionKey, ChangedObject, /*InRemoveTags=*/{}, /*bNoRefreshOwner=*/true, { InExecutionSource->GetExecutionState().GetTotalBounds() });
 }
 
 bool FPCGTrackingManager::ClearCacheForKeys(TArrayView<FPCGSelectionKey> InKeys, const IPCGGraphExecutionSource* InExecutionSource, const bool bIntersect, const UObject* InOriginatingChange) const

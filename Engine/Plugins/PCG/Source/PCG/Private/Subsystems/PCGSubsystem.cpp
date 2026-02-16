@@ -2151,6 +2151,11 @@ TOptional<FBox> UPCGSubsystem::GetOriginalLocalSpaceBounds(FPCGTaskId InGraphExe
 	return GraphExecutor ? GraphExecutor->GetOriginalLocalSpaceBounds(InGraphExecutionTaskId) : TOptional<FBox>();
 }
 
+TOptional<FBox> UPCGSubsystem::GetTotalBounds(FPCGTaskId InGraphExecutionTaskId)
+{
+	return GraphExecutor ? GraphExecutor->GetTotalBounds(InGraphExecutionTaskId) : TOptional<FBox>();
+}
+
 void UPCGSubsystem::SetPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData)
 {
 	if (GraphExecutor)
@@ -2228,6 +2233,14 @@ void UPCGSubsystem::SetOriginalLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskI
 	if (GraphExecutor)
 	{
 		GraphExecutor->SetOriginalLocalSpaceBounds(InGraphExecutionTaskId, InBounds);
+	}
+}
+
+void UPCGSubsystem::SetTotalBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds)
+{
+	if (GraphExecutor)
+	{
+		GraphExecutor->SetTotalBounds(InGraphExecutionTaskId, InBounds);
 	}
 }
 

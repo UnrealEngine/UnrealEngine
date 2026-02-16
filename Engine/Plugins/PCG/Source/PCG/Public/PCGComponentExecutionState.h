@@ -24,6 +24,7 @@ public:
 	virtual FBox GetOriginalBounds() const override;
 	virtual FBox GetLocalSpaceBounds() const override;
 	virtual FBox GetOriginalLocalSpaceBounds() const override;
+	virtual FBox GetTotalBounds() const override;
 	virtual bool Use2DGrid() const override;
 	virtual UPCGGraph* GetGraph() const override;
 	virtual UPCGGraphInstance* GetGraphInstance() const override;

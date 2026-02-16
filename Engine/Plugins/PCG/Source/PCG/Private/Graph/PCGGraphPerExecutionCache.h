@@ -64,6 +64,7 @@ enum class EPCGPerExecutionCacheDataType : uint8
 	OriginalBounds,
 	LocalSpaceBounds,
 	OriginalLocalSpaceBounds,
+	TotalBounds,
 	Count
 };
 

@@ -110,6 +110,9 @@ public:
 	/** Returns the ExecutionState's original source local space bounds if this ExecutionState is a local source. */
 	virtual FBox GetOriginalLocalSpaceBounds() const { return GetBounds(); }
 
+	/** Returns the ExecutionState's generated bounds which includes the artifact bounds. */
+	virtual FBox GetTotalBounds() const { return GetBounds(); }
+
 	/** Returns the UPCGGraph this ExecutionState is executing. */
 	virtual UPCGGraph* GetGraph() const = 0;
 

@@ -554,6 +554,7 @@ public:
 	UE_API FBox GetOriginalGridBounds() const;
 	UE_API FBox GetLocalSpaceBounds() const;
 	UE_API FBox GetOriginalLocalSpaceBounds() const;
+	UE_API FBox GetTotalBounds() const;
 
 	FBox GetLastGeneratedBounds() const { return LastGeneratedBounds; }
 

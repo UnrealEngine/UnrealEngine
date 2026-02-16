@@ -93,6 +93,12 @@ FBox FPCGComponentExecutionState::GetOriginalLocalSpaceBounds() const
 	return Component->GetOriginalLocalSpaceBounds();
 }
 
+FBox FPCGComponentExecutionState::GetTotalBounds() const
+{
+	check(Component);
+	return Component->GetTotalBounds();
+}
+
 bool FPCGComponentExecutionState::Use2DGrid() const
 {
 	check(Component);

@@ -3192,6 +3192,7 @@ void UPCGComponent::ExecutePreGraph(FPCGContext* InContext)
 		GetOriginalGridBounds();
 		GetLocalSpaceBounds();
 		GetOriginalLocalSpaceBounds();
+		GetTotalBounds();
 	}
 }
 
@@ -3474,6 +3475,37 @@ FBox UPCGComponent::GetOriginalLocalSpaceBounds() const
 		const UPCGComponent* OriginalComponent = PartitionActor->GetOriginalComponent(this);
 		const UPCGComponent* ValidComponent = OriginalComponent ? OriginalComponent : this;
 		return PCGHelpers::GetActorLocalBounds(ValidComponent->GetOwner());
+	}
+}
+
+FBox UPCGComponent::GetTotalBounds() const
+{
+	/* Total bounds are cached at the beginning of execution through UPCGComponent::ExecutePreGraph for tracking purposes of the previously generated resources. */
+	if (CurrentGenerationTask != InvalidPCGTaskId)
+	{
+		UPCGSubsystem* PCGSubsystem = GetSubsystem();
+		check(PCGSubsystem);
+
+		TOptional<FBox> TotalBounds = PCGSubsystem->GetTotalBounds(CurrentGenerationTask);
+
+		if (!TotalBounds.IsSet())
+		{
+			PCG_EXECUTION_CACHE_VALIDATION_CHECK(this);
+			TotalBounds = PCGHelpers::GetActorBounds(GetOwner(), /*bIgnorePCGCreatedComponents=*/false);
+
+			PCGSubsystem->SetTotalBounds(CurrentGenerationTask, TotalBounds.GetValue());
+			if (PCGSubsystem->IsGraphCacheDebuggingEnabled())
+			{
+				UE_LOG(LogPCG, Log, TEXT("         [%s] CACHE REFRESH Total Bounds"), *GetOwner()->GetName());
+			}
+		}
+
+		check(TotalBounds.IsSet());
+		return TotalBounds.GetValue();
+	}
+	else
+	{
+		return PCGHelpers::GetActorBounds(GetOwner(), /*bIgnorePCGCreatedComponents=*/false);
 	}
 }
 
