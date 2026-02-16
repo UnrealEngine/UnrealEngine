@@ -3562,6 +3562,8 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 	FMaterialCompilationOutput& OutCompilationOutput,
 	TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
 {
+	UE_LOG(LogMaterial, Display, TEXT("Translating material '%s' with the new experimental material translator."), *GetMaterialInterface()->GetFullName());
+
 	// Clear existing Material Errors.
 	CompileErrors.Empty();
 	ErrorExpressions.Empty();
