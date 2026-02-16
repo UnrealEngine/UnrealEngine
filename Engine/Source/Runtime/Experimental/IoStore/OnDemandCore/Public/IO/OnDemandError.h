@@ -4,6 +4,7 @@
 
 #include "Experimental/UnifiedError/UnifiedError.h"
 #include "Experimental/UnifiedError/CoreErrorTypes.h"
+#include "GenericPlatform/GenericPlatformFile.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoStatus.h"
 #include "Templates/ValueOrError.h"
@@ -94,10 +95,11 @@ inline const TCHAR* ToString(ECasErrorCode Code)
 
 struct FCasErrorContext
 {
-	ECasErrorCode	ErrorCode = ECasErrorCode::None;
-	EIoErrorCode	IoErrorCode = EIoErrorCode::Unknown;
-	uint32			SystemErrorCode = 0;
-	FString			ErrorMessage;
+	ECasErrorCode		ErrorCode = ECasErrorCode::None;
+	EIoErrorCode		IoErrorCode = EIoErrorCode::Unknown;
+	FString				ErrorMessage;
+	FFileSystemError	FileSystemError;
+	uint32				SystemErrorCode = 0;
 };
 
 template <typename ResultType>
@@ -105,14 +107,16 @@ inline UE::IoStore::TResult<ResultType> MakeCasError(
 	ECasErrorCode ErrorCode,
 	EIoErrorCode IoErrorCode,
 	FString&& ErrorMessage,
+	FFileSystemError&& FileSystemError = FFileSystemError(FString()),
 	uint32 SystemErrorCode = FPlatformMisc::GetLastError())
 {
 	return MakeError(CasError::MakeError(FCasErrorContext
 	{
 		.ErrorCode			= ErrorCode,
 		.IoErrorCode		= IoErrorCode,
-		.SystemErrorCode	= SystemErrorCode,
-		.ErrorMessage		= MoveTemp(ErrorMessage)
+		.ErrorMessage		= MoveTemp(ErrorMessage),
+		.FileSystemError	= MoveTemp(FileSystemError),
+		.SystemErrorCode	= SystemErrorCode
 	}, UE::UnifiedError::EDetailFilter::All));
 }
 
@@ -120,14 +124,16 @@ inline UE::IoStore::FResult MakeJournalError(
 	ECasErrorCode ErrorCode,
 	EIoErrorCode IoErrorCode,
 	FString&& ErrorMessage,
+	FFileSystemError&& FileSystemError = FFileSystemError(FString()),
 	uint32 SystemErrorCode = FPlatformMisc::GetLastError())
 {
 	return MakeError(CasJournalError::MakeError(FCasErrorContext
 	{
 		.ErrorCode			= ErrorCode,
 		.IoErrorCode		= IoErrorCode,
-		.SystemErrorCode	= SystemErrorCode,
-		.ErrorMessage		= MoveTemp(ErrorMessage)
+		.ErrorMessage		= MoveTemp(ErrorMessage),
+		.FileSystemError	= MoveTemp(FileSystemError),
+		.SystemErrorCode	= SystemErrorCode
 	}, UE::UnifiedError::EDetailFilter::All));
 }
 
@@ -136,6 +142,7 @@ inline UE::IoStore::TResult<ResultType> MakeSnapshotError(
 	ECasErrorCode ErrorCode,
 	EIoErrorCode IoErrorCode,
 	FString&& ErrorMessage,
+	FFileSystemError&& FileSystemError = FFileSystemError(FString()),
 	uint32 SystemErrorCode = FPlatformMisc::GetLastError())
 {
 	using namespace UE::UnifiedError;
@@ -145,8 +152,29 @@ inline UE::IoStore::TResult<ResultType> MakeSnapshotError(
 	{
 		.ErrorCode			= ErrorCode,
 		.IoErrorCode		= IoErrorCode,
+		.ErrorMessage		= MoveTemp(ErrorMessage),
+		.FileSystemError	= MoveTemp(FileSystemError),
 		.SystemErrorCode	= SystemErrorCode,
-		.ErrorMessage		= MoveTemp(ErrorMessage)
+	}, UE::UnifiedError::EDetailFilter::All));
+}
+
+template <typename ResultType>
+inline UE::IoStore::TResult<ResultType> MakeSnapshotError(
+	ECasErrorCode ErrorCode,
+	EIoErrorCode IoErrorCode,
+	FString&& ErrorMessage,
+	uint32 SystemErrorCode)
+{
+	using namespace UE::UnifiedError;
+	using namespace UE::UnifiedError::IoStoreOnDemand;
+
+	return MakeError(CasSnapshotError::MakeError(FCasErrorContext
+	{
+		.ErrorCode			= ErrorCode,
+		.IoErrorCode		= IoErrorCode,
+		.ErrorMessage		= MoveTemp(ErrorMessage),
+		.FileSystemError	= FFileSystemError(FString()),
+		.SystemErrorCode	= SystemErrorCode,
 	}, UE::UnifiedError::EDetailFilter::All));
 }
 
@@ -189,14 +217,19 @@ UE_DECLARE_ERRORSTRUCT_FEATURES(IoStoreOnDemand, FCasErrorContext);
 inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOnDemand::FCasErrorContext& Ctx)
 {
 	Writer.BeginObject();
-	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FCasErrorContext>::GetErrorContextTypeNameAsString());
-	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("({ErrorCodeText}: {ErrorMessage})"));
-	Writer.AddInteger(ANSITEXTVIEW("ErrorCode"), uint32(Ctx.ErrorCode));
-	Writer.AddString(ANSITEXTVIEW("ErrorCodeText"), ToString(Ctx.ErrorCode));
-	Writer.AddInteger(ANSITEXTVIEW("IoErrorCode"), uint32(Ctx.IoErrorCode));
-	Writer.AddInteger(ANSITEXTVIEW("SystemErrorCode"), Ctx.SystemErrorCode);
-	Writer.AddString(ANSITEXTVIEW("IoErrorCodeText"), GetIoErrorText(Ctx.IoErrorCode));
-	Writer.AddString(ANSITEXTVIEW("ErrorMessage"), Ctx.ErrorMessage); 
+	Writer.AddString(UTF8TEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FCasErrorContext>::GetErrorContextTypeNameAsString());
+	Writer.AddString(UTF8TEXTVIEW("$format"), TEXT("({ErrorCodeText}: {ErrorMessage} [FileSystemError: {FileSystemError}])"));
+	Writer.AddInteger(UTF8TEXTVIEW("ErrorCode"), uint32(Ctx.ErrorCode));
+	Writer.AddString(UTF8TEXTVIEW("ErrorCodeText"), ToString(Ctx.ErrorCode));
+	Writer.AddInteger(UTF8TEXTVIEW("IoErrorCode"), uint32(Ctx.IoErrorCode));
+	Writer.AddInteger(UTF8TEXTVIEW("SystemErrorCode"), Ctx.SystemErrorCode);
+	Writer.AddString(UTF8TEXTVIEW("IoErrorCodeText"), GetIoErrorText(Ctx.IoErrorCode));
+	Writer.AddString(UTF8TEXTVIEW("ErrorMessage"), Ctx.ErrorMessage);
+
+	TUtf8StringBuilder<512> StringBuilder;
+	StringBuilder << Ctx.FileSystemError;
+	Writer.AddString(UTF8TEXTVIEW("FileSystemError"), StringBuilder);
+
 	Writer.EndObject();
 }
 
@@ -212,11 +245,11 @@ UE_DECLARE_ERRORSTRUCT_FEATURES(IoStoreOnDemand, FChunkHashMismatchErrorContext)
 inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext& Ctx)
 {
 	Writer.BeginObject();
-	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext>::GetErrorContextTypeNameAsString());
-	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(ChunkId: {ChunkId}, ExpectedHash: {ExpectedHash}, ActualHash: {ActualHash})"));
-	Writer.AddString(ANSITEXTVIEW("ChunkId"), LexToString(Ctx.ChunkId));
-	Writer.AddString(ANSITEXTVIEW("ExpectedHash"), LexToString(Ctx.ExpectedHash));
-	Writer.AddString(ANSITEXTVIEW("ActualHash"), LexToString(Ctx.ActualHash));
+	Writer.AddString(UTF8TEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext>::GetErrorContextTypeNameAsString());
+	Writer.AddString(UTF8TEXTVIEW("$format"), TEXT("(ChunkId: {ChunkId}, ExpectedHash: {ExpectedHash}, ActualHash: {ActualHash})"));
+	Writer.AddString(UTF8TEXTVIEW("ChunkId"), LexToString(Ctx.ChunkId));
+	Writer.AddString(UTF8TEXTVIEW("ExpectedHash"), LexToString(Ctx.ExpectedHash));
+	Writer.AddString(UTF8TEXTVIEW("ActualHash"), LexToString(Ctx.ActualHash));
 	Writer.EndObject();
 }
 ////////////////////////////////////////////////////////////////////////////////
@@ -224,17 +257,17 @@ UE_DECLARE_ERRORSTRUCT_FEATURES(IoStoreOnDemand, FInstallCacheErrorContext);
 inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext& Ctx)
 {
 	Writer.BeginObject();
-	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext>::GetErrorContextTypeNameAsString());
-	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("({ErrorMessage})"));
-	Writer.AddInteger(ANSITEXTVIEW("ErrorCode"), int32(Ctx.IoError.GetErrorCode()));
-	Writer.AddString(ANSITEXTVIEW("ErrorMessage"), Ctx.IoError.ToString());
-	Writer.AddInteger(ANSITEXTVIEW("SystemErrorCode"), int32(Ctx.IoError.GetSystemErrorCode()));
-	Writer.AddInteger(ANSITEXTVIEW("MaxCacheSize"), Ctx.MaxCacheSize);
-	Writer.AddInteger(ANSITEXTVIEW("CacheSize"), Ctx.CacheSize);
-	Writer.AddInteger(ANSITEXTVIEW("RequestedSize"), Ctx.RequestedSize);
-	Writer.AddInteger(ANSITEXTVIEW("DiskTotalBytes"), Ctx.DiskTotalBytes);
-	Writer.AddInteger(ANSITEXTVIEW("DiskFreeBytes"), Ctx.DiskFreeBytes);
-	Writer.AddInteger(ANSITEXTVIEW("LineNo"), uint32(Ctx.LineNo));
+	Writer.AddString(UTF8TEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext>::GetErrorContextTypeNameAsString());
+	Writer.AddString(UTF8TEXTVIEW("$format"), TEXT("({ErrorMessage})"));
+	Writer.AddInteger(UTF8TEXTVIEW("ErrorCode"), int32(Ctx.IoError.GetErrorCode()));
+	Writer.AddString(UTF8TEXTVIEW("ErrorMessage"), Ctx.IoError.ToString());
+	Writer.AddInteger(UTF8TEXTVIEW("SystemErrorCode"), int32(Ctx.IoError.GetSystemErrorCode()));
+	Writer.AddInteger(UTF8TEXTVIEW("MaxCacheSize"), Ctx.MaxCacheSize);
+	Writer.AddInteger(UTF8TEXTVIEW("CacheSize"), Ctx.CacheSize);
+	Writer.AddInteger(UTF8TEXTVIEW("RequestedSize"), Ctx.RequestedSize);
+	Writer.AddInteger(UTF8TEXTVIEW("DiskTotalBytes"), Ctx.DiskTotalBytes);
+	Writer.AddInteger(UTF8TEXTVIEW("DiskFreeBytes"), Ctx.DiskFreeBytes);
+	Writer.AddInteger(UTF8TEXTVIEW("LineNo"), uint32(Ctx.LineNo));
 	Writer.EndObject();
 }
 ////////////////////////////////////////////////////////////////////////////////
@@ -242,11 +275,11 @@ UE_DECLARE_ERRORSTRUCT_FEATURES(IoStoreOnDemand, FVerificationErrorContext);
 inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOnDemand::FVerificationErrorContext& Ctx)
 {
 	Writer.BeginObject();
-	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FVerificationErrorContext>::GetErrorContextTypeNameAsString());
-	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(CorruptChunkCount: {CorruptChunkCount}, MissingChunkCount: {MissingChunkCount}, ReadErrorCount: {ReadErrorCount})"));
-	Writer.AddInteger(ANSITEXTVIEW("CorruptChunkCount"), Ctx.CorruptChunkCount);
-	Writer.AddInteger(ANSITEXTVIEW("MissingChunkCount"), Ctx.MissingChunkCount);
-	Writer.AddInteger(ANSITEXTVIEW("ReadErrorCount"), Ctx.ReadErrorCount);
+	Writer.AddString(UTF8TEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FVerificationErrorContext>::GetErrorContextTypeNameAsString());
+	Writer.AddString(UTF8TEXTVIEW("$format"), TEXT("(CorruptChunkCount: {CorruptChunkCount}, MissingChunkCount: {MissingChunkCount}, ReadErrorCount: {ReadErrorCount})"));
+	Writer.AddInteger(UTF8TEXTVIEW("CorruptChunkCount"), Ctx.CorruptChunkCount);
+	Writer.AddInteger(UTF8TEXTVIEW("MissingChunkCount"), Ctx.MissingChunkCount);
+	Writer.AddInteger(UTF8TEXTVIEW("ReadErrorCount"), Ctx.ReadErrorCount);
 	Writer.EndObject();
 }
 

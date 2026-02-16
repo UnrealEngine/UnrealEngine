@@ -114,7 +114,6 @@ using FSharedFileHandle				= TSharedPtr<IFileHandle>;
 
 using FSharedAsyncFileHandle		= TSharedPtr<IAsyncReadFileHandle>;
 using FWeakAsyncFileHandle			= TWeakPtr<IAsyncReadFileHandle>;
-using FSharedFileOpenAsyncResult	= TValueOrError<FSharedAsyncFileHandle, FFileSystemError>;
 
 using FCasAddr						= FHash96;
 static const FCasAddr& AsCasAddr(const FIoHash& IoHash)
@@ -404,11 +403,13 @@ FResult FCasJournal::Replay(const FString& JournalFile, FEntryHandler&& Handler)
 		return MakeJournalError(ECasErrorCode::ReplayJournalFailed, EIoErrorCode::NotFound, FString::Printf(TEXT("Failed to find '%s'"), *JournalFile));
 	}
 
-	TUniquePtr<IFileHandle> FileHandle(Ipf.OpenRead(*JournalFile));
-	if (FileHandle.IsValid() == false)
+	FFileOpenResult OpenReadResult = Ipf.OpenRead(*JournalFile, IPlatformFile::EOpenReadFlags::None);
+	if (OpenReadResult.HasError())
 	{
-		return MakeJournalError(ECasErrorCode::ReplayJournalFailed, EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Failed to open '%s'"), *JournalFile));
+		return MakeJournalError(ECasErrorCode::ReplayJournalFailed, EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Failed to open '%s'"), *JournalFile), OpenReadResult.StealError());
 	}
+
+	TUniquePtr<IFileHandle> FileHandle = OpenReadResult.StealValue();
 
 	FHeader Header;
 	if ((FileHandle->Read(reinterpret_cast<uint8*>(&Header), FHeader::Size()) == false) || (Header.IsValid() == false))
@@ -493,11 +494,16 @@ FResult FCasJournal::Create(const FString& JournalFile)
 	IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
 	Ipf.DeleteFile(*JournalFile);
 
-	TUniquePtr<IFileHandle> FileHandle(Ipf.OpenWrite(*JournalFile));
-	if (FileHandle.IsValid() == false)
+	FFileOpenResult OpenWriteResult(Ipf.OpenWrite(*JournalFile, IPhysicalPlatformFile::EOpenWriteFlags::None));
+	if (OpenWriteResult.HasError())
 	{
-		return MakeJournalError(ECasErrorCode::CreateJournalFailed, EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Failed to create journal '%s'"), *JournalFile));
+		return MakeJournalError(
+			ECasErrorCode::CreateJournalFailed, EIoErrorCode::FileOpenFailed, 
+			FString::Printf(TEXT("Failed to create journal '%s'"), *JournalFile),
+			OpenWriteResult.StealError());
 	}
+
+	TUniquePtr<IFileHandle> FileHandle = OpenWriteResult.StealValue();
 
 	FHeader Header;
 	FMemory::Memcpy(&Header.Magic, &FHeader::MagicSequence, sizeof(FHeader::MagicSequence));
@@ -542,14 +548,18 @@ FResult FCasJournal::Commit(FTransaction&& Transaction, uint64& OutByteCount, ui
 
 	// Validate header and footer
 	{
-		TUniquePtr<IFileHandle> FileHandle(Ipf.OpenRead(*Transaction.JournalFile));
-		if (FileHandle.IsValid() == false)
+		FFileOpenResult OpenReadResult = Ipf.OpenRead(*Transaction.JournalFile, IPlatformFile::EOpenReadFlags::None);
+		if (OpenReadResult.HasError())
 		{
 			FResult Result = MakeJournalError(
-				ECasErrorCode::CommitJournalFailed, EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Failed to open journal '%s'"), *Transaction.JournalFile));
+				ECasErrorCode::CommitJournalFailed, EIoErrorCode::FileOpenFailed, 
+				FString::Printf(TEXT("Failed to open journal '%s'"), *Transaction.JournalFile),
+				OpenReadResult.StealError());
 			FOnDemandInstallCacheStats::OnJournalCommit(Result, 0);
 			return Result;
 		}
+
+		TUniquePtr<IFileHandle> FileHandle = OpenReadResult.StealValue();
 
 		const int64 FileSize = FileHandle->Size();
 		if (FileSize < FHeader::Size())
@@ -590,15 +600,17 @@ FResult FCasJournal::Commit(FTransaction&& Transaction, uint64& OutByteCount, ui
 
 	// Append entries
 	{
-		const bool				bAppend = true;
-		TUniquePtr<IFileHandle> FileHandle(Ipf.OpenWrite(*Transaction.JournalFile, bAppend));
+		FFileOpenResult			OpenWriteResult(Ipf.OpenWrite(*Transaction.JournalFile, IPhysicalPlatformFile::EOpenWriteFlags::Append));
+		TUniquePtr<IFileHandle>	FileHandle = OpenWriteResult.HasValue() ? OpenWriteResult.StealValue() : nullptr;
 		const int64				FileSize = FileHandle.IsValid() ? FileHandle->Size() : -1;
 		const int64				EntriesPos = FileSize > 0 ? FileSize - FFooter::Size() : -1;
 
 		if (EntriesPos < 0)
 		{
 			FResult Result = MakeJournalError(
-				ECasErrorCode::CommitJournalFailed, EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Failed to open journal '%s'"), *Transaction.JournalFile));
+				ECasErrorCode::CommitJournalFailed, EIoErrorCode::FileOpenFailed, 
+				FString::Printf(TEXT("Failed to open journal '%s'"), *Transaction.JournalFile),
+				OpenWriteResult.HasError() ? OpenWriteResult.StealError() : FFileSystemError(FString()));
 			FOnDemandInstallCacheStats::OnJournalCommit(Result, 0);
 			return Result;
 		}
@@ -753,7 +765,7 @@ struct FCas
 	FResult						DeleteBlock(FCasBlockId BlockId, TFunctionRef<void(const FCasAddr&)> OutAddrs);
 	FString						GetBlockFilename(FCasBlockId BlockId) const;
 	TResult<FSharedFileHandle>	OpenRead(FCasBlockId BlockId);
-	FSharedFileOpenAsyncResult	OpenAsyncRead(FCasBlockId BlockId);
+	TResult<FSharedAsyncFileHandle>	OpenAsyncRead(FCasBlockId BlockId);
 	void						OnFileHandleDeleted(FCasBlockId BlockId);
 	TResult<FUniqueFileHandle>	OpenWrite(FCasBlockId BlockId, bool bAppend) const;
 	bool						TrackAccessIf(ECasTrackAccessType Type, FCasBlockId BlockId, int64 UtcTicks, bool bDirty);
@@ -787,6 +799,9 @@ struct FCas
 
 	// Returns the place holder timestamp to use if a timestamp is not found in the LastAccess table
 	static int64				GetTimestampForMissingLastAccess();
+
+	// Return the minimum value for a valid timestamp
+	static int64				GetMinimumTimestamp();
 
 	uint32						GetMinBlockSize()
 	{
@@ -1020,10 +1035,17 @@ TResult<FSharedFileHandle> FCas::OpenRead(FCasBlockId BlockId)
 
 	UE::TUniqueLock Lock(Mutex);
 
+	FCasBlockState* BlockState = BlockIds.Find(BlockId);
+	if (BlockState == nullptr)
+	{
+		return MakeCasError<FSharedFileHandle>(
+			ECasErrorCode::ReadBlockFailed, EIoErrorCode::NotFound, FString::Printf(TEXT("Could not find block state for '%s'"), *Filename));
+	}
+
 	FFileOpenResult Result = Ipf.OpenRead(*Filename, IPlatformFile::EOpenReadFlags::AllowWrite);
 	if (Result.HasValue())
 	{
-		BlockIds.FindOrAdd(BlockId).ReadHandleCount++;
+		BlockState->ReadHandleCount++;
 
 		FSharedFileHandle NewHandle(
 			Result.GetValue().Release(),
@@ -1038,10 +1060,12 @@ TResult<FSharedFileHandle> FCas::OpenRead(FCasBlockId BlockId)
 	}
 
 	return MakeCasError<FSharedFileHandle>(
-		ECasErrorCode::ReadBlockFailed, EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Failed to open CAS block '%s'"), *Filename));
+		ECasErrorCode::ReadBlockFailed, EIoErrorCode::FileOpenFailed, 
+		FString::Printf(TEXT("Failed to open CAS block '%s'"), *Filename),
+		Result.StealError());
 }
 
-FSharedFileOpenAsyncResult FCas::OpenAsyncRead(FCasBlockId BlockId)
+TResult<FSharedAsyncFileHandle> FCas::OpenAsyncRead(FCasBlockId BlockId)
 {
 	UE::TUniqueLock Lock(Mutex);
 
@@ -1053,13 +1077,23 @@ FSharedFileOpenAsyncResult FCas::OpenAsyncRead(FCasBlockId BlockId)
 		}
 	}
 
-	IPlatformFile&			Ipf = FPlatformFileManager::Get().GetPlatformFile();
+	using namespace UE::UnifiedError::IoStoreOnDemand;
+
 	const FString			Filename = GetBlockFilename(BlockId);
+
+	FCasBlockState* BlockState = BlockIds.Find(BlockId);
+	if (BlockState == nullptr)
+	{
+		return MakeCasError<FSharedAsyncFileHandle>(
+			ECasErrorCode::ReadBlockFailed, EIoErrorCode::NotFound, FString::Printf(TEXT("Could not find block state for '%s'"), *Filename));
+	}
+
+	IPlatformFile&			Ipf = FPlatformFileManager::Get().GetPlatformFile();
 	FFileOpenAsyncResult	HandleResult(Ipf.OpenAsyncRead(*Filename, IPlatformFile::EOpenReadFlags::AllowWrite));
 
 	if (HandleResult.HasValue())
 	{
-		BlockIds.FindOrAdd(BlockId).ReadHandleCount++;
+		BlockState->ReadHandleCount++;
 
 		FSharedAsyncFileHandle NewHandle(
 			HandleResult.GetValue().Release(),
@@ -1074,7 +1108,10 @@ FSharedFileOpenAsyncResult FCas::OpenAsyncRead(FCasBlockId BlockId)
 		return MakeValue(MoveTemp(NewHandle));
 	}
 
-	return MakeError(HandleResult.StealError());
+	return MakeCasError<FSharedAsyncFileHandle>(
+		ECasErrorCode::ReadBlockFailed, EIoErrorCode::FileOpenFailed,
+		FString::Printf(TEXT("Failed to open async CAS block '%s'"), *Filename),
+		HandleResult.StealError());
 }
 
 void FCas::OnFileHandleDeleted(FCasBlockId BlockId)
@@ -1094,16 +1131,23 @@ TResult<FUniqueFileHandle> FCas::OpenWrite(FCasBlockId BlockId, const bool bAppe
 
 	IPlatformFile&	Ipf = FPlatformFileManager::Get().GetPlatformFile();
 	const FString	Filename = GetBlockFilename(BlockId);
-	const bool		bAllowRead = true;
 
-	FUniqueFileHandle FileHandle(Ipf.OpenWrite(*Filename, bAppend, bAllowRead));
-	if (FileHandle.IsValid())
+	IPhysicalPlatformFile::EOpenWriteFlags OpenWriteFlags = IPhysicalPlatformFile::EOpenWriteFlags::AllowRead;
+	if (bAppend)
 	{
-		return MakeValue(MoveTemp(FileHandle));
+		OpenWriteFlags |= IPhysicalPlatformFile::EOpenWriteFlags::Append;
+	}
+
+	FFileOpenResult OpenWriteResult(Ipf.OpenWrite(*Filename, OpenWriteFlags));
+	if (OpenWriteResult.HasValue())
+	{
+		return MakeValue(OpenWriteResult.StealValue());
 	}
 
 	return MakeCasError<FUniqueFileHandle>(
-		ECasErrorCode::WriteBlockFailed, EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Failed to open CAS block '%s' for writing"), *Filename));
+		ECasErrorCode::WriteBlockFailed, EIoErrorCode::FileOpenFailed, 
+		FString::Printf(TEXT("Failed to open CAS block '%s' for writing"), *Filename),
+		OpenWriteResult.StealError());
 }
 
 bool FCas::TrackAccessIf(const ECasTrackAccessType Type, const FCasBlockId BlockId, const int64 UtcTicks, const bool bDirty)
@@ -1356,48 +1400,72 @@ FResult FCas::Verify(TArray<FCasAddr>& OutRemovedChunksAddrs, TMap<FCasBlockId, 
 	FResult					Result = MakeValue();
 
 	const int64 Now = FDateTime::UtcNow().GetTicks();
-	const int64 TimestampForMissingLastAccess = FCas::GetTimestampForMissingLastAccess();
 
 	IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
 
-	auto VerifyTimestamp = [this, &Ipf, Now, TimestampValueIfMissing = TimestampForMissingLastAccess](
+	auto VerifyTimestamp = [this, &Ipf, Now](
 		int64& InOutUtcTicks, const FCasBlockId BlockId, const TCHAR* TimestampName)
 	{
-		if (InOutUtcTicks)
+		const int64 TimestampValueIfMissing = FCas::GetTimestampForMissingLastAccess();
+		const int64 MinimumTimestamp = FCas::GetMinimumTimestamp();
+
+		const FString Filename = FCas::GetBlockFilename(BlockId);
+
+		bool bTimestampOk = false;
+		if (InOutUtcTicks == 0)
 		{
-			if (InOutUtcTicks > Now)
-			{
-				const FString Filename = FCas::GetBlockFilename(BlockId);
-				UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Found future %s time for CAS block '%s'"), TimestampName, *Filename);
-				InOutUtcTicks = Now;
-			}
+			UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Found missing %s time for CAS block '%s'"), TimestampName, *Filename);
+		}
+		else if (InOutUtcTicks < 0)
+		{
+			UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Found negative %s time for CAS block '%s'"), TimestampName, *Filename);
+		}
+		else if (InOutUtcTicks < MinimumTimestamp)
+		{
+			UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Found invalid %s time for CAS block '%s'"), TimestampName, *Filename);
+		}
+		else if (InOutUtcTicks > Now)
+		{
+			UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Found future %s time for CAS block '%s'"), TimestampName, *Filename);
+			InOutUtcTicks = Now;
+			bTimestampOk = true;
 		}
 		else
 		{
-			const FString Filename = FCas::GetBlockFilename(BlockId);
+			bTimestampOk = true;
+		}
+
+		if (bTimestampOk)
+		{
+			return;
+		}
 
 	#if UE_ONDEMANDINSTALLCACHE_USE_MODTIME
-			FDateTime ModTime = Ipf.GetTimeStamp(*Filename);
-			if (ensure(ModTime > FDateTime::MinValue()))
+		FDateTime ModTime = Ipf.GetTimeStamp(*Filename);
+		if (ensure(ModTime > FDateTime::MinValue()))
+		{
+			if (ModTime < MinimumTimestamp)
 			{
-				if (ModTime > Now)
-				{
-					UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Missing %s time and found future mod time so using now time for CAS block '%s'"), TimestampName, *Filename);
-					InOutUtcTicks = Now;
-				}
-				else
-				{
-					UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Missing %s time so using file mod time for CAS block '%s'"), TimestampName, *Filename);
-					InOutUtcTicks = ModTime.GetTicks();
-				}
-			}
-			else
-	#endif // UE_ONDEMANDINSTALLCACHE_USE_MODTIME
-			{
-				// Failed to get mod time
-				UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Missing %s time for CAS block '%s'"), TimestampName, *Filename);
+				UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Unusable %s time and found invalid file mod time for CAS block '%s'"), TimestampName, *Filename);
 				InOutUtcTicks = TimestampValueIfMissing;
 			}
+			else if (ModTime > Now)
+			{
+				UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Unusable %s time and found future file mod time so using now time for CAS block '%s'"), TimestampName, *Filename);
+				InOutUtcTicks = Now;
+			}
+			else
+			{
+				UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Unusable %s time so using file mod time %s for CAS block '%s'"), TimestampName, *ModTime.ToString(), *Filename);
+				InOutUtcTicks = ModTime.GetTicks();
+			}
+		}
+		else
+	#endif // UE_ONDEMANDINSTALLCACHE_USE_MODTIME
+		{
+			// Failed to get mod time
+			UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Unusable %s time for CAS block '%s'"), TimestampName, *Filename);
+			InOutUtcTicks = TimestampValueIfMissing;
 		}
 	};
 
@@ -1509,6 +1577,13 @@ int64 FCas::GetTimestampForMissingLastAccess()
 	const FTimespan FourWeeks = FTimespan::FromDays(4*7);
 	const FDateTime FourWeeksAgo = Now - FourWeeks;
 	return FourWeeksAgo.GetTicks();
+}
+
+int64 FCas::GetMinimumTimestamp()
+{
+	// FCas didn't exist prior to 2024.4.24 so no date before then is valid.
+	FDateTime MinTime = FDateTime(2024, 4, 24);
+	return MinTime.GetTicks();
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -2670,7 +2745,7 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 			}
 			else
 			{
-				UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to open CAS block '{Filename}' for reading ({Error})", *Filename, FileOpenResult.GetError());
+				UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to open CAS block '{Filename}' for reading ({Error})", *Filename, FileOpenResult.GetError().GetErrorMessage(true).ToString()));
 			}
 
 			UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Request, Status]
@@ -2683,11 +2758,11 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 	}
 #endif // UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
 
-	FSharedFileOpenAsyncResult FileOpenResult = Cas.OpenAsyncRead(CasLoc.BlockId);
+	TResult<FSharedAsyncFileHandle> FileOpenResult = Cas.OpenAsyncRead(CasLoc.BlockId);
 	if (FileOpenResult.HasError())
 	{
 		const FString Filename = Cas.GetBlockFilename(CasLoc.BlockId);
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to open CAS block '%s' for async reading, reason '%s'"), *Filename, *FileOpenResult.GetError().GetMessage());
+		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to open CAS block '%s' for async reading, reason '%s'"), *Filename, *FileOpenResult.GetError().GetErrorMessage(true).ToString());
 		TUniquePtr<FChunkRequest> Detached = FChunkRequest::Detach(*Request);
 		CompleteRequest(Request, EIoErrorCode::FileOpenFailed);
 		return true;
