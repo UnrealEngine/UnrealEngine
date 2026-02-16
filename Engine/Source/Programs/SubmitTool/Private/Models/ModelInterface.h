@@ -193,13 +193,13 @@ public:
 	TMap<FName, TSet<FString>> DynamicValidatorLockdownIds;
 	void DynamicValidatorLockdownRefreshed(const FValidatorBase& InValidator);
 	void ReevaluateControlledLockdown();
-	bool CheckControlledLockdownRequirements();
+	bool EvaluateControlledLockdownAllowed();
 
 	const FSubmitToolParameters& GetParameters() const { return Parameters; }
 
 	const FString& GetTitleMessage() const;
 	bool IsIntegrationRequired() const { return LockdownStatus.LockdownType == ELockdownType::Hardcore; };
-	bool IsSubmissionBlocked() const { return bSubmitControlledLock; }
+	bool IsSubmissionBlocked() const { return bIsControlledLock; }
 	void RequestIntegration();
 	const TMap<FString, TSharedPtr<FIntegrationOptionBase>>& GetIntegrationOptions() { return IntegrationService->GetIntegrationOptions(); }
 	bool ValidateIntegrationOptions(bool bSilent) const	{ return IntegrationService->ValidateIntegrationOptions(bSilent); }
@@ -274,7 +274,7 @@ private:
 	TSharedPtr<FUpdateService> UpdateService;
 	TSharedPtr<FSubmitToolServiceProvider> ServiceProvider;
 	bool bPreflightQueued = false;
-	bool bSubmitControlledLock = false;
+	bool bIsControlledLock = false;
 	mutable FString TitleMessage;
 	bool Tick(float InDeltaTime);
 
