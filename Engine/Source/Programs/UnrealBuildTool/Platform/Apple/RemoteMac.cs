@@ -513,6 +513,8 @@ namespace UnrealBuildTool
 			RemoteArguments.Add(String.Format("-Log={0}", GetRemotePath(RemoteLogFile)));
 			RemoteArguments.Add(String.Format("-Manifest={0}", GetRemotePath(RemoteManifestFile)));
 			RemoteArguments.Add(String.Format("-SkipPreBuildTargets"));
+			// Compilation has been observed to fail without forcing a UHT run.
+			RemoteArguments.Add("-ForceHeaderGeneration");
 
 			// Handle any per-platform setup that is required
 			if (TargetDesc.Platform == UnrealTargetPlatform.IOS || TargetDesc.Platform == UnrealTargetPlatform.TVOS)
