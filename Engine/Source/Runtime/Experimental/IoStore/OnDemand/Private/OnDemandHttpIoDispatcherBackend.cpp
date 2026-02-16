@@ -184,7 +184,6 @@ void FHttpIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 		{
 			// Mark the request as failed (FIoRequestImpl::SetFailed) but with a specific error code.
 			Request->SetLastBackendError(EIoErrorCode::InvalidParameter);
-			Stats.OnIoRequestError();
 
 			{
 				TUniqueLock _(CompletedRequestMutex);
@@ -376,17 +375,10 @@ void FHttpIoDispatcherBackend::CompleteRequest(FResolvedRequest& ResolvedRequest
 			FIoStatus Status = FHttpIoDispatcher::CacheResponse(HttpResponse);
 			UE_CLOG(!Status.IsOk(), LogHttpIoDispatcher, Error, TEXT("Put HTTP cache failed, reason '%s'"), *Status.ToString());
 		}
-
-		Stats.OnIoRequestComplete(DispatcherRequest.GetBuffer().GetSize(), DurationMs);
 	}
-	else if (bCancelled)
-	{
-		Stats.OnIoRequestCancel();
-	}
-	else
+	else if (!bCancelled)
 	{
 		DispatcherRequest.SetFailed();
-		Stats.OnIoRequestError();
 	}
 	
 	LogRequest(ResolvedRequest, DispatcherRequest, bDecoded, HttpResponse.IsCached(), bCancelled, DurationMs);
