@@ -4,6 +4,10 @@
 #include "D3D12RHIPrivate.h"
 #include "RHIValidation.h"
 
+#if RHI_USE_RESOURCE_DEBUG_NAME
+static std::atomic_int32_t GNextCommandListID{1};
+#endif
+
 void FD3D12CommandList::UpdateResidency(const FD3D12Resource* Resource)
 {
 #if ENABLE_RESIDENCY_MANAGEMENT
@@ -177,7 +181,8 @@ FD3D12CommandList::FD3D12CommandList(FD3D12CommandAllocator* CommandAllocator, F
 #endif
 
 #if RHI_USE_RESOURCE_DEBUG_NAME
-	const FString Name = FString::Printf(TEXT("FD3D12CommandList (GPU %d)"), Device->GetGPUIndex());
+	const int32 ID = GNextCommandListID++;
+	const FString Name = FString::Printf(TEXT("FD3D12CommandList %d (GPU %d)"), ID, Device->GetGPUIndex());
 	SetD3D12ObjectName(Interfaces.CommandList, GetData(Name));
 #endif
 

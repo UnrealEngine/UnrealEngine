@@ -14,9 +14,11 @@
 #include "VulkanBindlessDescriptorManager.h"
 #include "VulkanPipeline.h"
 
-
 #define CMD_BUFFER_TIME_TO_WAIT_BEFORE_DELETING		10
 
+#if VULKAN_USE_DEBUG_NAMES
+static std::atomic_int32_t GNextCommandBufferID{1};
+#endif
 
 FVulkanCommandBuffer::FVulkanCommandBuffer(FVulkanDevice& InDevice, FVulkanCommandBufferPool& InCommandBufferPool)
 	: Device(InDevice)
@@ -60,6 +62,11 @@ void FVulkanCommandBuffer::AllocMemory()
 	FMemory::Memzero(CurrentGraphicsShaderObjects);
 
 	INC_DWORD_STAT(STAT_VulkanNumCmdBuffers);
+
+#if VULKAN_USE_DEBUG_NAMES
+	int32 ID = GNextCommandBufferID++;
+	VULKAN_SET_DEBUG_NAME(Device, VK_OBJECT_TYPE_COMMAND_BUFFER, CommandBufferHandle, TEXT("FVulkanCommandBuffer %d"), ID);
+#endif
 }
 
 FVulkanCommandBuffer::~FVulkanCommandBuffer()

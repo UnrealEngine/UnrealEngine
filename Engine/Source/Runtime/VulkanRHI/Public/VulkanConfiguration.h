@@ -247,6 +247,9 @@ VULKANRHI_API DECLARE_LOG_CATEGORY_EXTERN(LogVulkanRHI, Log, All);
 #	define VK_FLAGS_TO_STRING(Type, Value) *FString::Printf(TEXT("%u"), (uint32)Value)
 #endif
 
+#ifndef VULKAN_USE_DEBUG_NAMES
+#	define VULKAN_USE_DEBUG_NAMES 1
+#endif
 
 namespace VulkanRHI
 {
