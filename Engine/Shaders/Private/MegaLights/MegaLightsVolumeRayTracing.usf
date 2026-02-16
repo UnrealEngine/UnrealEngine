@@ -9,7 +9,7 @@
 #include "MegaLightsRayTracing.ush"
 #include "MegaLightsVolume.ush"
 
-uint VolumeDebugMode;
+uint DebugVisualizeTraces;
 uint3 VolumeSampleViewSize;
 float3 VolumeFrameJitterOffset;
 Texture3D<uint> VolumeLightSampleRays;
@@ -178,7 +178,7 @@ void VolumeSoftwareRayTraceLightSamplesCS(
 			RWVolumeLightSamples[SampleCoord] = PackLightSample(LightSample);
 		}
 
-		if (DebugContext.bIsActive && VolumeDebugMode == DEBUG_MODE_VISUALIZE_TRACING)
+		if (DebugContext.bIsActive && DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_RAYS)
 		{
 			const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 			const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);

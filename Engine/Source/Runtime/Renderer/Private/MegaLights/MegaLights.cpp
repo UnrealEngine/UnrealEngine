@@ -116,13 +116,16 @@ static TAutoConsoleVariable<bool> CVarMegaLightsHairStrandsFastClear(
 	ECVF_RenderThreadSafe
 );
 
+// Keep in sync with EMegaLightsDebugMode
 static TAutoConsoleVariable<int32> CVarMegaLightsDebug(
 	TEXT("r.MegaLights.Debug"),
 	0,
-	TEXT("Whether to enabled debug mode, which prints various extra debug information from shaders.")
+	TEXT("Whether to enabled debug mode, which prints various extra debug information from shaders.\n")
 	TEXT("0 - Disable\n")
-	TEXT("1 - Visualize tracing\n")
-	TEXT("2 - Visualize sampling"),
+	TEXT("1 - Opaque\n")
+	TEXT("2 - Volume\n")
+	TEXT("3 - Translucency Volume\n")
+	TEXT("4 - Hair Strands"),
 	ECVF_RenderThreadSafe
 );
 
@@ -140,6 +143,12 @@ static TAutoConsoleVariable<int32> CVarMegaLightsDebugCursorY(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarMegaLightsDebugVolumeSliceIndex(
+	TEXT("r.MegaLights.Debug.VolumeSliceIndex"),
+	-1,
+	TEXT("Which volume slice to debug."),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsDebugLightId(
 	TEXT("r.MegaLights.Debug.LightId"),
 	-1,
@@ -151,6 +160,16 @@ static TAutoConsoleVariable<int32> CVarMegaLightsDebugVisualizeLight(
 	TEXT("r.MegaLights.Debug.VisualizeLight"),
 	0,
 	TEXT("Whether to visualize selected light. Useful to find in in the level."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarMegaLightsDebugVisualizeTraces(
+	TEXT("r.MegaLights.Debug.VisualizeTraces"),
+	1,
+	TEXT("How to draw traces for the selected pixel.")
+	TEXT("0 - Disabled\n")
+	TEXT("1 - Draw traced rays\n")
+	TEXT("2 - Draw samples"),
 	ECVF_RenderThreadSafe
 );
 
@@ -323,21 +342,6 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolumeGuideByHistory(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsVolumeDebug(
-	TEXT("r.MegaLights.Volume.Debug"),
-	0,
-	TEXT("Whether to enabled debug mode, which prints various extra debug information from volume shaders.")
-	TEXT("0 - Disable\n")
-	TEXT("1 - Visualize tracing\n")
-	TEXT("2 - Visualize sampling"),
-	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarMegaLightsVolumeDebugSliceIndex(
-	TEXT("r.MegaLights.Volume.DebugSliceIndex"),
-	-1,
-	TEXT("Which volume slice to visualize."),
-	ECVF_RenderThreadSafe);
-
 static TAutoConsoleVariable<int32> CVarMegaLightsTranslucencyVolume(
 	TEXT("r.MegaLights.TranslucencyVolume"),
 	1,
@@ -402,15 +406,6 @@ static TAutoConsoleVariable<int32> CVarMegaLightsTranslucencyVolumeGuideByHistor
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsTranslucencyVolumeDebug(
-	TEXT("r.MegaLights.TranslucencyVolume.Debug"),
-	0,
-	TEXT("Whether to enabled debug mode, which prints various extra debug information from Translucency Volume shaders.")
-	TEXT("0 - Disable\n")
-	TEXT("1 - Visualize tracing\n")
-	TEXT("2 - Visualize sampling"),
-	ECVF_RenderThreadSafe);
-
 // Rendering project setting
 int32 GMegaLightsDefaultShadowMethod = 0;
 FAutoConsoleVariableRef CMegaLightsDefaultShadowMethod(
@@ -444,16 +439,6 @@ static TAutoConsoleVariable<int32> CVarMegaLightsNumSamplesPerPixelHairStrands(
 	4,
 	TEXT("Number of samples per pixel with hair strands. Supported values: 2, 4 and 16."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<int32> CVarMegaLightsDebugHairStrands(
-	TEXT("r.MegaLights.HairStrands.Debug"),
-	0,
-	TEXT("Whether to enabled debug mode for hairstrands, which prints various extra debug information from shaders.")
-	TEXT("0 - Disable\n")
-	TEXT("1 - Visualize tracing\n")
-	TEXT("2 - Visualize sampling"),
-	ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarMegaLightsHairStrandsSubPixelShading(
@@ -788,32 +773,33 @@ namespace MegaLights
 		return FMath::Clamp(CVarMegaLightsDebugVisualizeLightLoopIterations.GetValueOnRenderThread(), 0, 2);
 	}
 
-	int32 GetDebugMode(EMegaLightsInput InputType)
+	EMegaLightsDebugMode GetDebugMode()
 	{
-		if (CVarMegaLightsVolumeDebug.GetValueOnRenderThread() != 0
-			|| CVarMegaLightsTranslucencyVolumeDebug.GetValueOnRenderThread() != 0
-			// Don't show debug texts when visualizing light loop iteration count
-			|| GetVisualizeLightLoopIterationsMode() != 0)
+		// Don't show debug texts when visualizing light loop iteration count
+		if (GetVisualizeLightLoopIterationsMode() != 0)
 		{
-			return 0;
+			return EMegaLightsDebugMode::Disabled;
 		}
-		switch (InputType)
-		{
-			case EMegaLightsInput::GBuffer: return CVarMegaLightsDebug.GetValueOnRenderThread();
-			case EMegaLightsInput::HairStrands: return CVarMegaLightsDebugHairStrands.GetValueOnRenderThread();
-			default: checkf(false, TEXT("MegaLight::GetDebugMode not implemented")); return 0;
-		};
+
+		return (EMegaLightsDebugMode) FMath::Clamp(CVarMegaLightsDebug.GetValueOnRenderThread(), 0, (uint32)EMegaLightsDebugMode::MAX - 1u);
 	}
 
-	bool IsAnyDebugModeActive()
+	bool IsDebugEnabled(EMegaLightsInput InputType)
 	{
-		bool bAnyDebugModeActive = MegaLights::IsVisualizeRaysEnabled();
-		for (int32 InputType = 0; InputType < int32(EMegaLightsInput::Count); ++InputType)
+		EMegaLightsDebugMode DesiredMode = EMegaLightsDebugMode::MAX;
+		switch (InputType)
 		{
-			bAnyDebugModeActive |= MegaLights::GetDebugMode(EMegaLightsInput(InputType)) != 0;
-		}
+			case EMegaLightsInput::GBuffer: DesiredMode = EMegaLightsDebugMode::GBuffer; break;
+			case EMegaLightsInput::HairStrands: DesiredMode = EMegaLightsDebugMode::HairStrands; break;
+			default: checkf(false, TEXT("MegaLight::IsDebugEnabled not implemented for InputType")); break;
+		};
 
-		return bAnyDebugModeActive;
+		return GetDebugMode() == DesiredMode;
+	}
+
+	bool IsDebugEnabled(EMegaLightsDebugMode DesiredMode)
+	{
+		return GetDebugMode() == DesiredMode;
 	}
 
 	bool IsDebugEnabledForShadingPass(int32 ShadingPassIndex, EShaderPlatform InPlatform)
@@ -999,16 +985,6 @@ namespace MegaLightsVolume
 	{
 		return CVarMegaLightsVolumeLightFunctions.GetValueOnRenderThread() != 0;
 	}
-
-	int32 GetDebugMode()
-	{
-		if (CVarMegaLightsTranslucencyVolumeDebug.GetValueOnRenderThread() != 0)
-		{
-			return 0;
-		}
-
-		return CVarMegaLightsVolumeDebug.GetValueOnRenderThread();
-	}
 }
 
 namespace MegaLightsTranslucencyVolume
@@ -1044,11 +1020,6 @@ namespace MegaLightsTranslucencyVolume
 	bool UsesLightFunction()
 	{
 		return CVarMegaLightsTranslucencyVolumeLightFunctions.GetValueOnRenderThread() != 0;
-	}
-
-	int32 GetDebugMode()
-	{
-		return CVarMegaLightsTranslucencyVolumeDebug.GetValueOnRenderThread();
 	}
 }
 
@@ -1332,9 +1303,9 @@ void FMegaLightsViewContext::SetupStageOne(
 	bUnifiedVolume = MegaLights::UseVolume() && CVarMegaLightsVolumeUnified.GetValueOnRenderThread() != 0;
 	bVolumeEnabled = MegaLights::UseVolume() && (bShouldRenderVolumetricFog || (bUnifiedVolume && bShouldRenderTranslucencyVolume));
 
-	bDebug = MegaLights::GetDebugMode(InputType) != 0;
-	bVolumeDebug = MegaLightsVolume::GetDebugMode() != 0;
-	bTranslucencyVolumeDebug = MegaLightsTranslucencyVolume::GetDebugMode() != 0;
+	bDebug = MegaLights::IsDebugEnabled(InInputType);
+	bVolumeDebug = MegaLights::IsDebugEnabled(EMegaLightsDebugMode::Volume);
+	bTranslucencyVolumeDebug = MegaLights::IsDebugEnabled(EMegaLightsDebugMode::TranslucencyVolume);
 	DebugTileClassificationMode = MegaLights::GetDebugTileClassificationMode();
 	VisualizeLightLoopIterationsMode = MegaLights::GetVisualizeLightLoopIterationsMode();
 	VisualizeLightComplexityTarget = MegaLights::GetVisualizeLightComplexityTarget(View);
@@ -1584,9 +1555,9 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsParameters.DownsampledTileDataStride = DownsampledTileDataStride;
 		MegaLightsParameters.DebugCursorPosition.X = CVarMegaLightsDebugCursorX.GetValueOnRenderThread();
 		MegaLightsParameters.DebugCursorPosition.Y = CVarMegaLightsDebugCursorY.GetValueOnRenderThread();
-		MegaLightsParameters.DebugMode = MegaLights::GetDebugMode(InputType);
 		MegaLightsParameters.DebugLightId = InvalidDebugLightId;
 		MegaLightsParameters.DebugVisualizeLight = CVarMegaLightsDebugVisualizeLight.GetValueOnRenderThread();
+		MegaLightsParameters.DebugVisualizeTraces = CVarMegaLightsDebugVisualizeTraces.GetValueOnRenderThread();
 		MegaLightsParameters.UseIESProfiles = CVarMegaLightsIESProfiles.GetValueOnRenderThread() != 0;
 		MegaLightsParameters.UseLightFunctionAtlas = bUseLightFunctionAtlas;
 
@@ -1662,8 +1633,7 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsVolumeParameters.VolumeInverseSquaredLightDistanceBiasScale = GInverseSquaredLightDistanceBiasScale;
 		MegaLightsVolumeParameters.VolumeFrameJitterOffset = VolumetricFogTemporalRandom(View.Family->FrameNumber);
 		MegaLightsVolumeParameters.UseHZBOcclusionTest = CVarMegaLightsVolumeHZBOcclusionTest.GetValueOnRenderThread();
-		MegaLightsVolumeParameters.VolumeDebugMode = MegaLightsVolume::GetDebugMode();
-		MegaLightsVolumeParameters.VolumeDebugSliceIndex = CVarMegaLightsVolumeDebugSliceIndex.GetValueOnRenderThread();
+		MegaLightsVolumeParameters.VolumeDebugSliceIndex = CVarMegaLightsDebugVolumeSliceIndex.GetValueOnRenderThread();
 		MegaLightsVolumeParameters.LightSoftFading = GetVolumetricFogLightSoftFading();
 		MegaLightsVolumeParameters.TranslucencyVolumeCascadeIndex = 0;
 		MegaLightsVolumeParameters.TranslucencyVolumeInvResolution = 0.0f;
@@ -1691,7 +1661,6 @@ void FMegaLightsViewContext::SetupStageOne(
 		MegaLightsTranslucencyVolumeParameters.VolumeInverseSquaredLightDistanceBiasScale = 1.0f;
 		MegaLightsTranslucencyVolumeParameters.VolumeFrameJitterOffset = FVector3f::ZeroVector;
 		MegaLightsTranslucencyVolumeParameters.UseHZBOcclusionTest = false;
-		MegaLightsTranslucencyVolumeParameters.VolumeDebugMode = MegaLightsTranslucencyVolume::GetDebugMode();
 		MegaLightsTranslucencyVolumeParameters.VolumeDebugSliceIndex = 0;
 		MegaLightsTranslucencyVolumeParameters.LightSoftFading = 0;
 		MegaLightsTranslucencyVolumeParameters.TranslucencyVolumeCascadeIndex = 0;

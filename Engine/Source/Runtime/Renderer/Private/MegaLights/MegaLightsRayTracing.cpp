@@ -1216,7 +1216,15 @@ class FVirtualShadowMapMarkLightSamplesCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FVirtualShadowMapMarkLightSamplesCS, "/Engine/Private/MegaLights/MegaLightsVSMMarking.usf", "VirtualShadowMapMarkLightSamplesCS", SF_Compute);
 
-
+namespace MegaLights
+{
+	bool ShouldPrepareDebugModeForRayTracing()
+	{
+		return MegaLights::IsVisualizeRaysEnabled()
+			|| MegaLights::IsDebugEnabled(EMegaLightsDebugMode::GBuffer)
+			|| MegaLights::IsDebugEnabled(EMegaLightsDebugMode::HairStrands);
+	}
+}
 
 #if RHI_RAYTRACING
 void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracing(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
@@ -1226,29 +1234,27 @@ void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracing(const FV
 
 	if (MegaLights::UseHardwareRayTracing(*View.Family) && MaterialMode != MegaLights::EMaterialMode::Disabled)
 	{
-		const bool bAnyDebugModeActive = MegaLights::IsAnyDebugModeActive();
+		// Check if we need additional debug permutation
+		const bool bPrepareDebugMode = MegaLights::ShouldPrepareDebugModeForRayTracing();
 
-		for (int32 DebugModeIt = 0; DebugModeIt < 2; ++DebugModeIt)
+		for (int32 DebugModeIt = 0; DebugModeIt < (bPrepareDebugMode ? 2 : 1); ++DebugModeIt)
 		{
-			if ((DebugModeIt != 0) == bAnyDebugModeActive)
+			for (int32 HairVoxelTraces = 0; HairVoxelTraces < 2; ++HairVoxelTraces)
 			{
-				for (int32 HairVoxelTraces = 0; HairVoxelTraces < 2; ++HairVoxelTraces)
-				{
-					FHardwareRayTraceLightSamplesRGS::FPermutationDomain PermutationVector;
-					PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FEvaluateMaterials>(true);
-					PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FLightingChannels>(MegaLights::IsUsingLightingChannels(View, Scene.RayTracingScene));
-					PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FSupportContinuation>(false);
-					PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FEnableFarFieldTracing>(bUseFarField);
-					PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FForceTwoSided>(MegaLights::ShouldForceTwoSided());
-					PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FHairVoxelTraces>(HairVoxelTraces != 0);
-					PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FDistantScreenTraces>(MegaLights::UseDistantScreenTraces(View, bUseFarField));
-					PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FDebugMode>(DebugModeIt != 0);
-					PermutationVector = FHardwareRayTraceLightSamplesRGS::RemapPermutation(PermutationVector);
+				FHardwareRayTraceLightSamplesRGS::FPermutationDomain PermutationVector;
+				PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FEvaluateMaterials>(true);
+				PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FLightingChannels>(MegaLights::IsUsingLightingChannels(View, Scene.RayTracingScene));
+				PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FSupportContinuation>(false);
+				PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FEnableFarFieldTracing>(bUseFarField);
+				PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FForceTwoSided>(MegaLights::ShouldForceTwoSided());
+				PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FHairVoxelTraces>(HairVoxelTraces != 0);
+				PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FDistantScreenTraces>(MegaLights::UseDistantScreenTraces(View, bUseFarField));
+				PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FDebugMode>(DebugModeIt != 0);
+				PermutationVector = FHardwareRayTraceLightSamplesRGS::RemapPermutation(PermutationVector);
 
-					TShaderRef<FHardwareRayTraceLightSamplesRGS> RayGenerationShader = View.ShaderMap->GetShader<FHardwareRayTraceLightSamplesRGS>(PermutationVector);
+				TShaderRef<FHardwareRayTraceLightSamplesRGS> RayGenerationShader = View.ShaderMap->GetShader<FHardwareRayTraceLightSamplesRGS>(PermutationVector);
 
-					OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-				}
+				OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
 			}
 		}
 	}
@@ -1261,15 +1267,14 @@ void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracingMaterial(
 
 	if (MegaLights::UseHardwareRayTracing(*View.Family) && !MegaLights::UseInlineHardwareRayTracing(*View.Family) && MaterialMode != MegaLights::EMaterialMode::Disabled)
 	{
-		const bool bAnyDebugModeActive = MegaLights::IsAnyDebugModeActive();
-
-		// Opaque
-		for (int32 DebugModeIt = 0; DebugModeIt < 2; ++DebugModeIt)
+		// GBuffer
 		{
-			for (int32 HairVoxelTraces = 0; HairVoxelTraces < 2; ++HairVoxelTraces)
+			// Check if we need additional debug permutation
+			const bool bPrepareDebugMode = MegaLights::ShouldPrepareDebugModeForRayTracing();
+
+			for (int32 DebugModeIt = 0; DebugModeIt < (bPrepareDebugMode ? 2 : 1); ++DebugModeIt)
 			{
-				// Check if any pass needs the debug permutation
-				if ((DebugModeIt != 0) == bAnyDebugModeActive)
+				for (int32 HairVoxelTraces = 0; HairVoxelTraces < 2; ++HairVoxelTraces)
 				{
 					FHardwareRayTraceLightSamplesRGS::FPermutationDomain PermutationVector;
 					PermutationVector.Set<FHardwareRayTraceLightSamplesRGS::FEvaluateMaterials>(false);
@@ -1287,36 +1292,40 @@ void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracingMaterial(
 					OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
 				}
 			}
+		}
 
-			// Volume
-			{
-				FVolumeHardwareRayTraceLightSamplesRGS::FPermutationDomain PermutationVector;
-				PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FTranslucencyLightingVolume>(false);
-				PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FLightingChannels>(MegaLights::IsUsingLightingChannels(View, Scene.RayTracingScene));
-				PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FEnableFarFieldTracing>(bUseFarField);
-				PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FForceTwoSided>(MegaLights::ShouldForceTwoSided());
-				PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FDebugMode>(MegaLightsVolume::GetDebugMode() != 0);
-				PermutationVector = FVolumeHardwareRayTraceLightSamplesRGS::RemapPermutation(PermutationVector);
+		// Volume
+		{
+			const bool bVolumeDebug = MegaLights::IsDebugEnabled(EMegaLightsDebugMode::Volume);
 
-				TShaderRef<FVolumeHardwareRayTraceLightSamplesRGS> RayGenerationShader = View.ShaderMap->GetShader<FVolumeHardwareRayTraceLightSamplesRGS>(PermutationVector);
+			FVolumeHardwareRayTraceLightSamplesRGS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FTranslucencyLightingVolume>(false);
+			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FLightingChannels>(MegaLights::IsUsingLightingChannels(View, Scene.RayTracingScene));
+			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FEnableFarFieldTracing>(bUseFarField);
+			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FForceTwoSided>(MegaLights::ShouldForceTwoSided());
+			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FDebugMode>(bVolumeDebug);
+			PermutationVector = FVolumeHardwareRayTraceLightSamplesRGS::RemapPermutation(PermutationVector);
 
-				OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-			}
+			TShaderRef<FVolumeHardwareRayTraceLightSamplesRGS> RayGenerationShader = View.ShaderMap->GetShader<FVolumeHardwareRayTraceLightSamplesRGS>(PermutationVector);
 
-			// Translucency Volume
-			{
-				FVolumeHardwareRayTraceLightSamplesRGS::FPermutationDomain PermutationVector;
-				PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FTranslucencyLightingVolume>(true);
-				PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FLightingChannels>(MegaLights::IsUsingLightingChannels(View, Scene.RayTracingScene));
-				PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FEnableFarFieldTracing>(bUseFarField);
-				PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FForceTwoSided>(MegaLights::ShouldForceTwoSided());
-				PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FDebugMode>(MegaLightsTranslucencyVolume::GetDebugMode() != 0);
-				PermutationVector = FVolumeHardwareRayTraceLightSamplesRGS::RemapPermutation(PermutationVector);
+			OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
+		}
 
-				TShaderRef<FVolumeHardwareRayTraceLightSamplesRGS> RayGenerationShader = View.ShaderMap->GetShader<FVolumeHardwareRayTraceLightSamplesRGS>(PermutationVector);
+		// Translucency Volume
+		{
+			const bool bTranslucencyVolumeDebug = MegaLights::IsDebugEnabled(EMegaLightsDebugMode::TranslucencyVolume);
 
-				OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
-			}
+			FVolumeHardwareRayTraceLightSamplesRGS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FTranslucencyLightingVolume>(true);
+			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FLightingChannels>(MegaLights::IsUsingLightingChannels(View, Scene.RayTracingScene));
+			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FEnableFarFieldTracing>(bUseFarField);
+			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FForceTwoSided>(MegaLights::ShouldForceTwoSided());
+			PermutationVector.Set<FVolumeHardwareRayTraceLightSamplesRGS::FDebugMode>(bTranslucencyVolumeDebug);
+			PermutationVector = FVolumeHardwareRayTraceLightSamplesRGS::RemapPermutation(PermutationVector);
+
+			TShaderRef<FVolumeHardwareRayTraceLightSamplesRGS> RayGenerationShader = View.ShaderMap->GetShader<FVolumeHardwareRayTraceLightSamplesRGS>(PermutationVector);
+
+			OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
 		}
 	}
 }
@@ -1582,8 +1591,9 @@ MegaLights::FTraceStats MegaLights::RayTraceVolumeLightSamples(
 	const FVolumeCompactedTraceParameters* CompactedTraceParameters,
 	ERDGPassFlags ComputePassFlags)
 {
-	const bool bVolumeDebug = MegaLightsVolume::GetDebugMode() != 0;
-	const bool bTranslucencyVolumeDebug = MegaLightsTranslucencyVolume::GetDebugMode() != 0;
+	const bool bVolumeDebug = MegaLights::IsDebugEnabled(EMegaLightsDebugMode::Volume);
+	const bool bTranslucencyVolumeDebug = MegaLights::IsDebugEnabled(EMegaLightsDebugMode::TranslucencyVolume);
+
 	FTraceStats TraceStats;
 
 	if (UseWorldSpaceTraces(ViewFamily.EngineShowFlags)

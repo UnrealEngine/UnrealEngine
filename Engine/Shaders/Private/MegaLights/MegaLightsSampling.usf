@@ -63,7 +63,7 @@ int UseIESProfiles;
 int UseLightFunctionAtlas;
 int bGuideByHistory;
 int bVisualizeLightLoopIterations;
-int DebugMode;
+uint DebugVisualizeTraces;
 uint DebugVisualizeLight;
 uint DebugLightId;
 float HairNonShadowedLightMaxTraceDistance;
@@ -621,7 +621,7 @@ void GenerateLightSamplesCS(
 						Print(DebugContext, LightSample.bGuidedAsVisible ? 1u : 0u, FontValue, 8, 0);
 						Print(DebugContext, LightSampleRay.bCompleted ? 0u : 1u, FontValue, 6, 0);
 						Print(DebugContext, LightSampleRay.UV, Select(bAreaLight, FontValue, FontSilver), 8, 3);
-						if (DebugMode == DEBUG_MODE_VISUALIZE_SAMPLING)
+						if (DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_SAMPLES)
 						{
 							const uint2 SampleCoord = GetSampleCoord(DownsampledScreenCoord, LightSampleIndex);
 							const FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleRay.UV);

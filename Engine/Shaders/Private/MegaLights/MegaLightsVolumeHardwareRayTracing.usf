@@ -12,7 +12,7 @@
 
 float RayTracingBias;
 float RayTracingNormalBias;
-uint VolumeDebugMode;
+uint DebugVisualizeTraces;
 float3 VolumeFrameJitterOffset;
 uint MaxTraversalIterations;
 uint MeshSectionVisibilityTest;
@@ -99,7 +99,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(VolumeHardwareRayTraceLightSamples)
 		LightingContext.bIsShadowRay = true;
 
 		// by default bIsShadowRay causes RAY_FLAG_SKIP_CLOSEST_HIT_SHADER to be used, but for visualizations we need CHS to run to get hit data such as HitT
-		LightingContext.bForceClosestHitShader = DebugContext.bIsActive && VolumeDebugMode == DEBUG_MODE_VISUALIZE_TRACING;
+		LightingContext.bForceClosestHitShader = DebugContext.bIsActive && DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_RAYS;
 
 		FLumenMinimalRayResult TraceResult = TraceLumenMinimalRay(TLAS, Ray, LightingContext);
 
@@ -118,7 +118,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(VolumeHardwareRayTraceLightSamples)
 		}
 		#endif
 
-		if (DebugContext.bIsActive && VolumeDebugMode == DEBUG_MODE_VISUALIZE_TRACING)
+		if (DebugContext.bIsActive && DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_RAYS)
 		{
 			const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 			const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);

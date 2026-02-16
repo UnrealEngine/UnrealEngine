@@ -39,10 +39,10 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsParameters, )
 	SHADER_PARAMETER(float, MaxShadingWeight)
 	SHADER_PARAMETER(int32, TileDataStride)
 	SHADER_PARAMETER(int32, DownsampledTileDataStride)
-	SHADER_PARAMETER(int32, DebugMode)
 	SHADER_PARAMETER(FIntPoint, DebugCursorPosition)
 	SHADER_PARAMETER(int32, DebugLightId)
 	SHADER_PARAMETER(int32, DebugVisualizeLight)
+	SHADER_PARAMETER(int32, DebugVisualizeTraces)
 	SHADER_PARAMETER(int32, UseIESProfiles)
 	SHADER_PARAMETER(int32, UseLightFunctionAtlas)
 	SHADER_PARAMETER(FMatrix44f, UnjitteredClipToTranslatedWorld)
@@ -59,7 +59,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsVolumeParameters, )
 	SHADER_PARAMETER(float, VolumeMinSampleWeight)
 	SHADER_PARAMETER(float, VolumeMaxShadingWeight)
 	SHADER_PARAMETER(int32, VolumeDownsampleFactorMultShift)
-	SHADER_PARAMETER(int32, VolumeDebugMode)
 	SHADER_PARAMETER(int32, VolumeDebugSliceIndex)
 	SHADER_PARAMETER(FIntVector, NumSamplesPerVoxel)
 	SHADER_PARAMETER(FIntVector, NumSamplesPerVoxelDivideShift)
@@ -87,6 +86,17 @@ enum class EMegaLightsInput : uint8
 	GBuffer,
 	HairStrands,
 	Count
+};
+
+enum class EMegaLightsDebugMode : uint8
+{
+	Disabled,
+	GBuffer,
+	Volume,
+	TranslucencyVolume,
+	HairStrands,
+
+	MAX
 };
 
 enum class EMegaLightsDebugTarget : uint32
@@ -243,9 +253,10 @@ namespace MegaLights
 
 	FMegaLightsViewState::FResources& GetViewState(const FViewInfo& View, EMegaLightsInput InputType);
 
+	EMegaLightsDebugMode GetDebugMode();
+	bool IsDebugEnabled(EMegaLightsInput InputType);
+	bool IsDebugEnabled(EMegaLightsDebugMode DebugMode);
 	bool IsDebugEnabledForShadingPass(int32 ShadingPassIndex, EShaderPlatform InPlatform);
-	int32 GetDebugMode(EMegaLightsInput Input);
-	bool IsAnyDebugModeActive();
 	int32 GetDebugTileClassificationMode();
 	EMegaLightsDebugTarget GetVisualizeLightComplexityTarget(const FViewInfo& View);
 	bool ShouldShowLightSamplingCostHeatmap(const FViewInfo& View, EMegaLightsInput InputType);
@@ -314,7 +325,6 @@ namespace MegaLightsVolume
 {
 	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform);
 	FIntVector GetNumSamplesPerVoxel3d();
-	int32 GetDebugMode();
 	bool UsesLightFunction();
 };
 
@@ -322,7 +332,6 @@ namespace MegaLightsTranslucencyVolume
 {
 	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform, bool bUnifiedVolume);
 	FIntVector GetNumSamplesPerVoxel3d(bool bUnifiedVolume);
-	int32 GetDebugMode();
 	bool UsesLightFunction();
 };
 

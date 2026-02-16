@@ -20,7 +20,7 @@
 float RayTracingBias;
 float RayTracingNormalBias;
 float RayTracingPullbackBias;
-uint DebugMode;
+uint DebugVisualizeTraces;
 uint MaxTraversalIterations;
 uint MeshSectionVisibilityTest;
 RaytracingAccelerationStructure TLAS;
@@ -156,7 +156,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 #endif
 
 		// by default bIsShadowRay causes RAY_FLAG_SKIP_CLOSEST_HIT_SHADER to be used, but for visualizations we need CHS to run to get hit data such as HitT
-		if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_VISUALIZE_TRACING)
+		if (DebugContext.bIsActive && DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_RAYS)
 		{
 			LightingContext.bForceClosestHitShader = true;
 		}
@@ -245,7 +245,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		#endif
 
 #if DEBUG_MODE
-		if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_VISUALIZE_TRACING)
+		if (DebugContext.bIsActive && DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_RAYS)
 		{
 			const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 			const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);

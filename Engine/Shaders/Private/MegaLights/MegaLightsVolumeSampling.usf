@@ -8,7 +8,7 @@
 #include "MegaLightsSampling.ush"
 #include "MegaLightsEstimateLight.ush"
 
-uint VolumeDebugMode;
+uint DebugVisualizeTraces;
 float3 VolumeFrameJitterOffset;
 uint3 NumSamplesPerVoxel;
 float VolumeMinSampleWeight;
@@ -358,7 +358,7 @@ void VolumeGenerateLightSamplesCS(
 				{
 					FCandidateLightSample LightSample = UnpackCandidateLightSample(LightSampler.PackedSamples[LightSampleIndex]);
 
-					if (VolumeDebugMode == DEBUG_MODE_VISUALIZE_SAMPLING)
+					if (DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_SAMPLES)
 					{
 						const uint3 SampleCoord = GetSampleCoord(DownsampledVolumeCoord, LightSampleIndex);
 

@@ -51,7 +51,7 @@ void InitCompactedTraceTexelIndirectArgsCS(uint3 DispatchThreadId : SV_DispatchT
 
 uint2 SampleViewMin;
 uint2 SampleViewSize;
-uint DebugMode;
+uint DebugVisualizeTraces;
 float MaxHierarchicalScreenTraceIterations;
 float MaxTraceDistance;
 float HairNonShadowedLightMaxTraceDistance;
@@ -335,7 +335,7 @@ void ScreenSpaceRayTraceLightSamplesCS(
 				RWLightSampleRays[SampleCoord] = PackLightSampleRay(LightSampleRay);
 			}
 
-			if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_VISUALIZE_TRACING)
+			if (DebugContext.bIsActive && DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_RAYS)
 			{
 				const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
@@ -414,7 +414,7 @@ void SoftwareRayTraceLightSamplesCS(
 			RWLightSamples[SampleCoord] = PackLightSample(LightSample);
 		}
 
-		if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_VISUALIZE_TRACING)
+		if (DebugContext.bIsActive && DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_RAYS)
 		{
 			const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 

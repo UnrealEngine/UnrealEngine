@@ -11,7 +11,9 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVisualizeTileClassification(
 	TEXT("Whether to visualize tile classification.")
 	TEXT("0 - Disable\n")
 	TEXT("1 - Visualize tiles\n")
-	TEXT("2 - Visualize downsampled tiles"),
+	TEXT("2 - Visualize downsampled tiles\n")
+	TEXT("3 - Visualize tiles for hair strands\n")
+	TEXT("4 - Visualize downsampled tiles for hair strands"),
 	ECVF_RenderThreadSafe
 );
 

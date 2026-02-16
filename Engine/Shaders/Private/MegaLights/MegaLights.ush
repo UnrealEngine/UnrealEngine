@@ -3,7 +3,7 @@
 #pragma once
 
 // Change this to force recompilation of all MegaLights shaders
-#pragma message("UESHADERMETADATA_VERSION VE4B3E07-ACF4-A565-BF1C-747A9EA5FD52")
+#pragma message("UESHADERMETADATA_VERSION VE4B3E07-A3F4-A565-BF1C-747A9EA5FD52")
 
 #include "/Engine/Shared/MegaLightsDefinitions.h"
 
@@ -81,9 +81,8 @@ bool IsTexturedLightTileType(uint TileType)
 	#define half3x2 float3x2
 #endif
 
-#define DEBUG_MODE_VISUALIZE_TRACING	1
-#define DEBUG_MODE_VISUALIZE_SAMPLING	2
-#define DEBUG_MODE_TILE_CLASSIFICATION	3
+#define DEBUG_VISUALIZE_TRACES_RAYS		1
+#define DEBUG_VISUALIZE_TRACES_SAMPLES	2
 
 void PrintTileTypeString(inout FShaderPrintContext Context, uint TileType, FFontColor InColor = FontWhite)
 {
