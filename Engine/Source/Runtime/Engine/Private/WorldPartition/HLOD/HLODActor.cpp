@@ -376,16 +376,65 @@ void AWorldPartitionHLOD::PreSave(FObjectPreSaveContext ObjectSaveContext)
 }
 #endif
 
+void AWorldPartitionHLOD::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (HasAnyFlags(RF_ClassDefaultObject) && ExactCast<AWorldPartitionHLOD>(this))
+	{
+		CVarWorldPartitionHLODForceDisableShadows->OnChangedDelegate().RemoveAll(this);
+		CVarWorldPartitionHLODForceDisableShadows->OnChangedDelegate().AddUObject(this, &AWorldPartitionHLOD::OnForceDisableShadowsCVarChanged);
+	}
+}
+
+void AWorldPartitionHLOD::BeginDestroy()
+{
+	if (HasAnyFlags(RF_ClassDefaultObject) && ExactCast<AWorldPartitionHLOD>(this))
+	{
+		CVarWorldPartitionHLODForceDisableShadows->OnChangedDelegate().RemoveAll(this);
+	}
+
+	Super::BeginDestroy();
+}
+
+void AWorldPartitionHLOD::OnForceDisableShadowsCVarChanged(IConsoleVariable* CVar)
+{
+	const bool bShouldCastShadows = (CVar != nullptr) ? !CVar->GetBool() : true;
+
+	for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+	{
+		UWorld* World = WorldContext.World();
+		if (!World || !World->IsGameWorld())
+		{
+			continue;
+		}
+
+		for (TActorIterator<AWorldPartitionHLOD> It(World); It; ++It)
+		{
+			AWorldPartitionHLOD * HLODActor = *It;
+			if (IsValid(HLODActor))
+			{
+				HLODActor->ApplyCastShadowToComponents(bShouldCastShadows);
+			}
+		}
+	}
+}
+
+void AWorldPartitionHLOD::ApplyCastShadowToComponents(bool bInShouldCastShadows)
+{
+	ForEachComponent<UPrimitiveComponent>(false, [bInShouldCastShadows](UPrimitiveComponent* PrimitiveComponent)
+	{
+		PrimitiveComponent->SetCastShadow(bInShouldCastShadows);
+	});
+}
+
 void AWorldPartitionHLOD::PreRegisterAllComponents()
 {
 	Super::PreRegisterAllComponents();
 
 	if (GWorldPartitionHLODForceDisableShadows && GetWorld() && GetWorld()->IsGameWorld())
 	{
-		ForEachComponent<UPrimitiveComponent>(false, [](UPrimitiveComponent* PrimitiveComponent)
-		{
-			PrimitiveComponent->SetCastShadow(false);
-		});
+		ApplyCastShadowToComponents(false);
 	}
 
 #if WITH_EDITOR

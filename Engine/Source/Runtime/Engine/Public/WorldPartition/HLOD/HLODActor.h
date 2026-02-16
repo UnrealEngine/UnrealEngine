@@ -159,6 +159,7 @@ private:
 
 protected:
 	//~ Begin UObject Interface.
+	ENGINE_API virtual void BeginDestroy() override;
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	ENGINE_API virtual bool IsEditorOnly() const override;
 	ENGINE_API virtual bool NeedsLoadForServer() const override;
@@ -172,6 +173,7 @@ protected:
 	//~ End UObject Interface.
 
 	//~ Begin AActor Interface.
+	ENGINE_API virtual void PostInitProperties() override;
 	ENGINE_API virtual void PreRegisterAllComponents() override;
 	ENGINE_API virtual void PostRegisterAllComponents() override;
 	ENGINE_API virtual void PostUnregisterAllComponents() override;
@@ -206,6 +208,9 @@ private:
 	ENGINE_API void OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources);
 	FString GenerateHLODBuildReportHeaderString() const;
 #endif
+
+	void OnForceDisableShadowsCVarChanged(IConsoleVariable* CVar);
+	void ApplyCastShadowToComponents(bool bInShouldCastShadows);
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
