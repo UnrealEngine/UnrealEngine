@@ -1265,7 +1265,7 @@ void FDeferredShadingSceneRenderer::PrepareMegaLightsHardwareRayTracingMaterial(
 	const MegaLights::EMaterialMode MaterialMode = MegaLights::GetMaterialMode();
 	const bool bUseFarField = MegaLights::UseFarField(*View.Family);
 
-	if (MegaLights::UseHardwareRayTracing(*View.Family) && !MegaLights::UseInlineHardwareRayTracing(*View.Family) && MaterialMode != MegaLights::EMaterialMode::Disabled)
+	if (MegaLights::UseHardwareRayTracing(*View.Family) && !MegaLights::UseInlineHardwareRayTracing(*View.Family) && MaterialMode != MegaLights::EMaterialMode::AHS)
 	{
 		// GBuffer
 		{
