@@ -71,7 +71,7 @@ class FGDKPlatformEditorModule
 		}
 
 		// make sure the tool exists
-		FString PartnerCenterTool = FPaths::Combine( FPaths::EngineDir(), TEXT("Binaries\\DotNET\\Microsoft\\GDK\\PartnerCenterTool\\PartnerCenterTool.exe"));
+		FString PartnerCenterTool = FPaths::Combine( FPaths::EngineDir(), TEXT("Binaries\\DotNET\\Microsoft\\PartnerCenterTool\\PartnerCenterTool.exe"));
 		if (!FPaths::FileExists(PartnerCenterTool))
 		{
 			PartnerCenterError( FText::Format( LOCTEXT("PartnerCenterToolNotFoundFmt","{0} - file not found"), FText::FromString(PartnerCenterTool) ));

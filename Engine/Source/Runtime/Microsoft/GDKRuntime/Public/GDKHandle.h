@@ -128,7 +128,7 @@ public:
 
 	HandleType* GetInitReference()
 	{
-		checkf(Handle == nullptr,TEXT("GDK handle already initalised"));
+		checkf(Handle == nullptr,TEXT("GDK handle already initalized"));
 		return &Handle;
 	}
 

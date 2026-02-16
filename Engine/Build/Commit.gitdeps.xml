@@ -83,7 +83,7 @@
     <File Name="Engine/Binaries/DotNET/IOS/openssl.exe" Hash="f4d2d872d8efc2662ff4785fb164f968ec8349c4" IsExecutable="true" />
     <File Name="Engine/Binaries/DotNET/IOS/runtimes/win/lib/net8.0/System.Security.Cryptography.Pkcs.dll" Hash="85768e32ec6f9e0963e0e2e12f5ae02fd3c1d2cf" />
     <File Name="Engine/Binaries/DotNET/Ionic.Zip.Reduced.dll" Hash="a991703deda7721e68adfaded64291bbdda85a12" />
-    <File Name="Engine/Binaries/DotNET/Microsoft/GDK/PartnerCenterTool/PartnerCenterTool.exe" Hash="30dbe9b713174b728ef570d4d06c6106793a24df" IsExecutable="true" />
+    <File Name="Engine/Binaries/DotNET/Microsoft/PartnerCenterTool/PartnerCenterTool.exe" Hash="30dbe9b713174b728ef570d4d06c6106793a24df" IsExecutable="true" />
     <File Name="Engine/Binaries/DotNET/NetworkProfiler.exe" Hash="61141679aaf0234dfe08339cc6cb9f1c48091d01" IsExecutable="true" />
     <File Name="Engine/Binaries/DotNET/OidcToken/linux-x64/OidcToken" Hash="22f51d4b6c4a5835978ec1590e251f93287f27a7" IsExecutable="true" />
     <File Name="Engine/Binaries/DotNET/OidcToken/osx-x64/OidcToken" Hash="70f3fa06c9e434ed28baeaef3409f582c9da61e2" IsExecutable="true" />
