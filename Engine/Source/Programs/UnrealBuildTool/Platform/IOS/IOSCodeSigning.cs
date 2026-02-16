@@ -552,25 +552,6 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Finds the first file in the directory with a given extension (if it exists).  This method is to provide some
-		/// idiot-proofing (for example, .mobileprovision files, which will be expected to be saved from the website as
-		/// GameName.mobileprovision or Distro_GameName.mobileprovision, but falling back to using the first one we find
-		/// if the correctly named one is not found helps the user if they mess up during the process.
-		/// </summary>
-		public static string FindAnyFileWithExtension(string BasePath, string FileExt)
-		{
-			string[] FileList = Directory.GetFiles(BasePath);
-			foreach (string Filename in FileList)
-			{
-				if (Path.GetExtension(Filename).Equals(FileExt, StringComparison.OrdinalIgnoreCase))
-				{
-					return Filename;
-				}
-			}
-			return "";
-		}
-
-		/// <summary>
 		/// Find a prefixable file or directory (checks first with the prefix and then without it)
 		/// </summary>
 		/// <param name="BasePath">The path that the file should be in</param>
@@ -589,99 +570,6 @@ namespace UnrealBuildTool
 			else
 			{
 				return Path.Combine(BasePath, Name);
-			}
-		}
-	}
-
-	internal class Utilities
-	{
-		static ILogger? _logger;
-
-		/// <summary>
-		/// The constructor
-		/// </summary>
-		public Utilities()
-		{
-			ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
-			{
-				builder.AddConsole();
-			});
-			_logger = loggerFactory.CreateLogger("CodeSigningUtilities");
-		}
-
-		/// <summary>
-		/// Get the string from the plist
-		/// </summary>
-		public static string GetStringFromPList(string KeyName)
-		{
-			// Open the .plist and read out the specified key
-			string PListAsString;
-			if (!Utilities.GetSourcePList(out PListAsString))
-			{
-				return "(unknown)";
-			}
-
-			PListHelper Helper = new PListHelper(PListAsString);
-
-			string Result;
-			if (Helper.GetString(KeyName, out Result))
-			{
-				return Result;
-			}
-			else
-			{
-				return "(unknown)";
-			}
-		}
-
-		/// <summary>
-		/// Get the precompile source plist filename
-		/// </summary>
-		public static string GetPrecompileSourcePListFilename()
-		{
-			// check for one in the project directory
-			string SourceName = FileOperations.FindPrefixedFile(CodeSigningConfig.IntermediateDirectory, CodeSigningConfig.Program_GameName + "-Info.plist");
-
-			if (!File.Exists(SourceName))
-			{
-				// Check for a premade one
-				SourceName = FileOperations.FindPrefixedFile(CodeSigningConfig.BuildDirectory, CodeSigningConfig.Program_GameName + "-Info.plist");
-
-				if (!File.Exists(SourceName))
-				{
-					// fallback to the shared one
-					SourceName = FileOperations.FindPrefixedFile(CodeSigningConfig.EngineBuildDirectory, "UnrealGame-Info.plist");
-
-					if (!File.Exists(SourceName))
-					{
-						_logger?.LogInformation("Failed to find {GameName}-Info.plist. Please create new .plist or copy a base .plist from a provided game sample.", CodeSigningConfig.Program_GameName);
-					}
-				}
-			}
-
-			return SourceName;
-		}
-
-		/**
-		 * Handle grabbing the initial plist
-		 */
-		public static bool GetSourcePList(out string PListSource)
-		{
-			// Check for a premade one
-			string SourceName = GetPrecompileSourcePListFilename();
-
-			if (File.Exists(SourceName))
-			{
-				_logger?.LogInformation(" ... reading source .plist: {PlistPath}", SourceName);
-				PListSource = File.ReadAllText(SourceName);
-				return true;
-			}
-			else
-			{
-				_logger?.LogError(" ... failed to locate the source .plist file");
-				//Program.ReturnCode = (int)ErrorCodes.Error_KeyNotFoundInPList;
-				PListSource = "";
-				return false;
 			}
 		}
 	}

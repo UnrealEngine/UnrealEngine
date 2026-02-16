@@ -77,14 +77,12 @@ namespace UnrealBuildTool
 		readonly bool bUseSwiftUIMain;
 
 		/// <summary>
-		/// Serializer options for serializing <see cref="IOSPostBuildSyncTarget"/> and <see cref="ApplePostBuildSyncTarget"/> instances.
+		/// Serializer options for serializing <see cref="ApplePostBuildSyncTarget"/> instances.
 		/// </summary>
 		public static readonly JsonSerializerOptions SerializerOptions = new()
 		{
 			IncludeFields = true,
 		};
-
-		protected bool bCreatingAppOnWindows => AppleExports.CreatingAppOnWindows(ProjectFile);
 
 		protected ApplePortableToolChainInfo? PortableToolchain;
 		private static bool CrossArchitecturePathsRegistered;

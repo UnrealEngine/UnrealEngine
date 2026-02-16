@@ -217,7 +217,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		/// Returns a project navigator group to which the file should belong based on its path.
 		/// Creates a group tree if it doesn't exist yet.
 		/// </summary>
-		public static XcodeFileGroup? FindGroupByAbsolutePath(ref Dictionary<string, XcodeFileGroup> Groups, string AbsolutePath)
+		private static XcodeFileGroup? FindGroupByAbsolutePath(ref Dictionary<string, XcodeFileGroup> Groups, string AbsolutePath)
 		{
 			string[] Parts = AbsolutePath.Split(Path.DirectorySeparatorChar);
 			string CurrentPath = "/";
@@ -1768,11 +1768,6 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				UnrealTargetConfiguration.Test,
 				UnrealTargetConfiguration.Shipping
 			};
-		}
-
-		public bool ShouldIncludeProjectInWorkspace()
-		{
-			return CanBuildProjectLocally();
 		}
 
 		public bool CanBuildProjectLocally()

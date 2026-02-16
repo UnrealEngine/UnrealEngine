@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -71,12 +70,6 @@ namespace UnrealBuildTool
 			{
 				FileReference StubFile = FileReference.Combine(Binary.OutputFilePath.Directory, Binary.OutputFilePath.GetFileNameWithoutExtension() + ".stub");
 				BuildProducts.Add(StubFile, BuildProductType.Package);
-
-				// These Payload assets and .app bundle are needed for the Apple On Windows mode
-				if (bCreatingAppOnWindows)
-				{
-					AppleOnWindowsAppMaker.GatherBuildProducts(Target, Binary, BuildProducts);
-				}
 			}
 			if (Target.IOSPlatform.bGeneratedSYM && ProjectSettings.bGenerateCrashReportSymbols && Binary.Type == UEBuildBinaryType.StaticLibrary)
 			{
@@ -957,65 +950,8 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (bCreatingAppOnWindows)
-			{
-				AppleOnWindowsAppMaker.PostBuild(ProjectFile, Settings, Logger, Target, Executable, BinaryLinkEnvironment, Graph, ref OutputFiles);
-				return OutputFiles;
-			}
-			
-			// If we are not running in the Apple On Windows mode, the base class AppleToolchain makes the shared postbuild sync object, so we are done
+			// The base class AppleToolchain makes the shared postbuild sync object, so we are done
 			return OutputFiles;
-		}
-		public static string GetCodesignPlatformName(UnrealTargetPlatform Platform)
-		{
-			if (Platform == UnrealTargetPlatform.TVOS)
-			{
-				return "appletvos";
-			}
-			if (Platform == UnrealTargetPlatform.IOS)
-			{
-				return "iphoneos";
-			}
-
-			throw new BuildException("Invalid platform for GetCodesignPlatformName()");
-		}
-
-		public static FileReference GetStagedExecutablePath(FileReference Executable, string TargetName)
-		{
-			return FileReference.Combine(Executable.Directory, "Payload", TargetName + ".app", TargetName);
-		}
-
-		public static void PostBuildSync(IOSPostBuildSyncTarget Target, ILogger Logger)
-		{
-			// if xcode is building this, it will also do the Run stuff anyway, so no need to do it here as well
-			if (Environment.GetEnvironmentVariable("UE_BUILD_FROM_XCODE") == "1")
-			{
-				return;
-			}
-
-			if (AppleExports.CreatingAppOnWindows(Target.ProjectFile))
-			{
-				AppleOnWindowsAppMaker.PostBuildSync(Target, Logger);
-			}
-			else
-			{
-				throw new Exception("IOSToolchain.PostBuildSync was called outside the apple on windows build mode. This is no longer supported.");
-			}
-		}
-
-		public static int RunExecutableAndWait(string ExeName, string ArgumentList, out string StdOutResults)
-		{
-			// Create the process
-			ProcessStartInfo PSI = new ProcessStartInfo(ExeName, ArgumentList);
-			PSI.RedirectStandardOutput = true;
-			PSI.UseShellExecute = false;
-			PSI.CreateNoWindow = true;
-			Process NewProcess = Process.Start(PSI)!;
-
-			// Wait for the process to exit and grab it's output
-			StdOutResults = NewProcess.StandardOutput.ReadToEnd();
-			NewProcess.WaitForExit();
-			return NewProcess.ExitCode;
 		}
 
 		public void StripSymbols(FileReference SourceFile, FileReference TargetFile)

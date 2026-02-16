@@ -1179,11 +1179,7 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		public override void Deploy(TargetReceipt Receipt)
 		{
-			if (Receipt.HasValueForAdditionalProperty("CompileAsDll", "true"))
-			{
-				// IOSToolchain.PostBuildSync handles the copy, nothing else to do here
-			}
-			else
+			if (!Receipt.HasValueForAdditionalProperty("CompileAsDll", "true"))
 			{
 				new UEDeployIOS(Logger).PrepTargetForDeployment(Receipt);
 			}
