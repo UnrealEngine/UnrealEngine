@@ -1925,7 +1925,7 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	}
 }
 
-extern void RayTracingDebugDisplayOnScreenMessages(FScreenMessageWriter& Writer, const FViewInfo& View)
+void RayTracingDebugDisplayOnScreenMessages(FScreenMessageWriter& Writer, const FViewInfo& View, bool bViewHasFarFieldInstances)
 {
 	const uint32 DebugVisualizationMode = GetRaytracingDebugViewModeID(View);
 
@@ -1941,6 +1941,20 @@ extern void RayTracingDebugDisplayOnScreenMessages(FScreenMessageWriter& Writer,
 	}
 	default:
 		break;
+	}
+
+	if (CVarRayTracingVisualizeFarField.GetValueOnRenderThread())
+	{
+		if (!View.RayTracingCullingParameters.bIsRayTracingFarField)
+		{
+			static const FText Message = NSLOCTEXT("Renderer", "RayTracingDebugVizFarFieldNotEnabled", "Ray Tracing Far Field is automatically disabled as there are no features using it.");
+			Writer.DrawLine(Message);
+		}
+		else if (!bViewHasFarFieldInstances)
+		{
+			static const FText Message = NSLOCTEXT("Renderer", "RayTracingDebugVizFarFieldEmpty", "Ray Tracing Far Field doesn't have any instances.");
+			Writer.DrawLine(Message);
+		}
 	}
 }
 
