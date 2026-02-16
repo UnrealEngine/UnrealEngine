@@ -286,7 +286,7 @@ namespace UnrealBuildTool
 					}
 
 					// Look for any prerequisite actions that produce .pch files and add any .cpp files they depend on
-					List<Dictionary<string, object>>? ExplicitInputFiles = Job["explicit_input_files"] as List<Dictionary<string, object>>;
+					List<Dictionary<string, object>>? ExplicitInputFiles = Job.ContainsKey("explicit_input_files") ? Job["explicit_input_files"] as List<Dictionary<string, object>> : null;
 
 					ExplicitInputFiles?.AddRange(a.PrerequisiteActions
 						.Where(Prereq => Prereq.ProducedItems.Any(Produced => Produced.AbsolutePath.EndsWith(".gch", System.StringComparison.Ordinal) || Produced.AbsolutePath.EndsWith(".pch", System.StringComparison.Ordinal)))
