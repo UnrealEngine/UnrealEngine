@@ -146,7 +146,12 @@ struct FAllocatedVTDescription
 
 struct FVTProducerDescription
 {
+	// Disable bNotifyCompleted deprecation warnings here.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	RENDERCORE_API FVTProducerDescription();
+	FVTProducerDescription(const FVTProducerDescription&) = default;
+	FVTProducerDescription& operator=(const FVTProducerDescription&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FName Name; /** Will be name of UTexture for streaming VTs, mostly here for debugging */
 	uint32 FullNameHash;
@@ -154,7 +159,9 @@ struct FVTProducerDescription
 	bool bPersistentHighestMip = true;
 	bool bContinuousUpdate = false;
 	bool bRequiresSinglePhysicalPool = false;
-	bool bNotifyCompleted = false; /** Producer will receive OnRequestsCompleted() callbacks every frame when enabled. */
+	
+	UE_DEPRECATED(5.8, "OnRequestsCompleted() callbacks are deprecated for future removal. They are currently disabled by default with r.VT.EnableNotifyCompleted.")
+	bool bNotifyCompleted = false;
 	
 	uint32 TileSize = 0u;
 	uint32 TileBorderSize = 0u;
@@ -352,7 +359,8 @@ public:
 	/** Dump any type specific debug info. */
 	virtual void DumpToConsole(bool verbose) {}
 
-	/** Called on every virtual texture system update once all requests are completed, if bNotifyCompleted is enabled. */
+	/** Called on every virtual texture system update once all requests are completed, if bNotifyCompleted is enabled and r.VT.EnableNotifyCompleted=1. */
+	UE_DEPRECATED(5.8, "OnRequestsCompleted() callbacks are deprecated for future removal.")
 	virtual void OnRequestsCompleted() {}
 };
 

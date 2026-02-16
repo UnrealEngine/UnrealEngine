@@ -71,7 +71,10 @@ public:
 	void CallPendingCallbacks();
 	bool HasPendingCallbacks() const;
 
-	/** Notify producers marked as "continous notify" that all requests have been completed. */
+	/** 
+	 * Notify producers that all requests have been completed. 
+	 * Only notifies when r.VT.EnableNotifyCompleted=1 and for producers with bNotifyCompleted=true.
+	 */
 	void NotifyRequestsCompleted();
 
 	/**
