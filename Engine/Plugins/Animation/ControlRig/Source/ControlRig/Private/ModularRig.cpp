@@ -394,8 +394,8 @@ void UModularRig::UpdateModuleHierarchyFromCDO()
 		Model.ForEachModule([this, &Model](const FRigModuleReference* InModuleReference) -> bool
 		{
 			check(InModuleReference);
-			FControlRigAssetStrongReference AssetReference;
-			if (IsInGameThread())
+			FControlRigAssetStrongReference AssetReference = InModuleReference->ControlRigAssetReference.Get();
+			if (IsInGameThread() && !AssetReference.IsValid())
 			{
 				AssetReference = InModuleReference->ControlRigAssetReference.LoadStrongReference();
 			}
