@@ -466,6 +466,27 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
+		/// Checks whether a structured JSON log event should be suppressed by an ignore pattern.
+		/// Only events at Warning level or above are checked. If a matching pattern is found,
+		/// the event is re-logged at Information level (preventing build health issue creation).
+		/// </summary>
+		/// <returns>True if the event was suppressed, false if it should be logged normally</returns>
+		bool TryIgnoreStructuredEvent(JsonLogEvent jsonEvent)
+		{
+			if (jsonEvent.Level >= LogLevel.Warning && IgnorePatterns.Count > 0)
+			{
+				string message = jsonEvent.GetRenderedMessage().ToString();
+				IgnorePatternEntry? ignoredBy = FindMatchingIgnorePattern(IgnorePatterns, message, _logger);
+				if (ignoredBy != null)
+				{
+					WriteIgnoredLine(message, ignoredBy.Value);
+					return true;
+				}
+			}
+			return false;
+		}
+
+		/// <summary>
 		/// Discover all IgnorePatterns.txt files in a workspace by scanning Engine, project,
 		/// and Restricted/Platforms subdirectories.
 		/// </summary>
@@ -634,7 +655,10 @@ namespace EpicGames.Core
 					if (JsonLogEvent.TryParse(data, out jsonEvent))
 					{
 						ProcessData(true);
-						_logger.Log(jsonEvent.Level, jsonEvent.EventId, jsonEvent, null, JsonLogEvent.Format);
+						if (!TryIgnoreStructuredEvent(jsonEvent))
+						{
+							_logger.Log(jsonEvent.Level, jsonEvent.EventId, jsonEvent, null, JsonLogEvent.Format);
+						}
 						return;
 					}
 
@@ -817,7 +841,10 @@ namespace EpicGames.Core
 				if (JsonLogEvent.TryParse(data, out jsonEvent))
 				{
 					ProcessData(true);
-					_logger.LogJsonLogEvent(jsonEvent);
+					if (!TryIgnoreStructuredEvent(jsonEvent))
+					{
+						_logger.LogJsonLogEvent(jsonEvent);
+					}
 					return;
 				}
 			}
