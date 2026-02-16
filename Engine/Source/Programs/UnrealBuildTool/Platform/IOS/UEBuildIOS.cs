@@ -950,10 +950,17 @@ namespace UnrealBuildTool
 
 			AddPlatformStaticShaders(Target, Rules, []);
 
-			if ((Target.Platform == UnrealTargetPlatform.Win64) || (Target.Platform == UnrealTargetPlatform.Mac))
+			if (Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Mac)
 			{
-				// For Windows we use the MetalDeveloperTools and we will check if the toolchain is present at runtime
-				bool bBuildShaderFormats = Target.bForceBuildShaderFormats || Target.Platform == UnrealTargetPlatform.Win64;
+				bool bBuildShaderFormats = Target.bForceBuildShaderFormats;
+				if (!Target.bBuildRequiresCookedData && Target.Type != TargetType.Program)
+				{
+					if (ModuleName == "TargetPlatform")
+					{
+						bBuildShaderFormats = true;
+					}
+				}
+
 				if (!Target.bBuildRequiresCookedData && Target.bBuildDeveloperTools)
 				{
 					if (ModuleName == "Engine")
@@ -973,7 +980,6 @@ namespace UnrealBuildTool
 					{
 						if (bIsPlatformAvailableForTargetWithSDK)
 						{
-							bBuildShaderFormats = true;
 							Rules.DynamicallyLoadedModuleNames.Add("TextureFormatASTC");
 							Rules.DynamicallyLoadedModuleNames.Add("TextureFormatETC2");
 							if (Target.bCompileAgainstEngine)
