@@ -7,10 +7,11 @@
 #include "Framework/Docking/TabManager.h"
 #include "IDetailsView.h"
 #include "Misc/NotifyHook.h"
+#include "SubsonicEventCollectionViews.h"
 #include "Templates/SharedPointer.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Toolkits/IToolkitHost.h"
-
+#include "UObject/StrongObjectPtrTemplates.h"
 
 namespace UE::Subsonic
 {
@@ -50,8 +51,13 @@ namespace UE::Subsonic
 			virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 
 		private:
-			TSharedPtr<IDetailsView> DetailsView;
-			TSharedPtr<FTabManager::FStack> DetailsStack;
+			TSharedPtr<IDetailsView> EventsDetailsView;
+			TSharedPtr<FTabManager::FStack> EventsStack;
+			TStrongObjectPtr<USubsonicEventsView> EventsView;
+
+			TSharedPtr<IDetailsView> ParametersDetailsView;
+			TSharedPtr<FTabManager::FStack> ParametersStack;
+			TStrongObjectPtr<USubsonicParametersView> ParametersView;
 		};
 	} // namespace Editor
 } // namespace UE::Subsonic

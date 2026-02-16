@@ -45,19 +45,34 @@ namespace UE::Subsonic
 	FSubsonicEventCollectionDefinition::FSubsonicEventCollectionDefinition(FSubsonicEventCollectionDefinition&& InOther)
 	{
 		Unregister();
+
 		CollectionId = InOther.CollectionId;
 		InOther.CollectionId = GetInvalidId();
 
 		Events = MoveTemp(InOther.Events);
+		InOther.Events.Reset();
+
+#if WITH_EDITORONLY_DATA
+		Parameters = MoveTemp(InOther.Parameters);
+		InOther.Parameters.Reset();
+#endif // WITH_EDITORONLY_DATA
 	}
 
 	FSubsonicEventCollectionDefinition& FSubsonicEventCollectionDefinition::operator =(FSubsonicEventCollectionDefinition&& InOther)
 	{
 		Unregister();
+
 		CollectionId = InOther.CollectionId;
 		InOther.CollectionId = GetInvalidId();
 
 		Events = MoveTemp(InOther.Events);
+		InOther.Events.Reset();
+
+#if WITH_EDITORONLY_DATA
+		Parameters = MoveTemp(InOther.Parameters);
+		InOther.Parameters.Reset();
+#endif // WITH_EDITORONLY_DATA
+
 		return *this;
 	}
 
@@ -111,6 +126,26 @@ namespace UE::Subsonic
 		return UE::Subsonic::CollectionPrivate::InvalidId;
 	}
 
+#if WITH_EDITOR
+	FName FSubsonicEventCollectionDefinition::GetEventsPropertyName()
+	{
+#if WITH_EDITORONLY_DATA
+		return GET_MEMBER_NAME_CHECKED(FSubsonicEventCollectionDefinition, Events);
+#else
+		return { };
+#endif // !WITH_EDITORONLY_DATA
+	}
+
+	FName FSubsonicEventCollectionDefinition::GetParametersPropertyName()
+	{
+#if WITH_EDITORONLY_DATA
+		return GET_MEMBER_NAME_CHECKED(FSubsonicEventCollectionDefinition, Parameters);
+#else
+		return { };
+#endif // !WITH_EDITORONLY_DATA
+	}
+#endif // WITH_EDITOR
+
 	void FSubsonicEventCollectionDefinition::Register(const FCollectionHandle& InHandle)
 	{
 		if (GEngine && IsValid())
@@ -133,6 +168,43 @@ namespace UE::Subsonic
 		}
 
 		CollectionId = CollectionPrivate::InvalidId;
+	}
+
+	const FSubsonicEventCollectionDefinition& USubsonicEventCollection::GetDefinition() const
+	{
+		return CollectionDefinition;
+	}
+
+#if WITH_EDITOR
+	FName USubsonicEventCollection::GetDefinitionPropertyName()
+	{
+		return GET_MEMBER_NAME_CHECKED(USubsonicEventCollection, CollectionDefinition);
+	}
+#endif // WITH_EDITOR
+
+	FCollectionHandle USubsonicEventCollection::GetHandle() const
+	{
+#if WITH_EDITORONLY_DATA
+		FName CollectionName;
+		if (const UPackage* CollectionPackage = GetPackage())
+		{
+			const FTopLevelAssetPath AssetPath(CollectionPackage);
+			CollectionName = AssetPath.GetPackageName();
+		}
+#endif // WITH_EDITORONLY_DATA
+
+		return FCollectionHandle
+		{
+#if WITH_EDITORONLY_DATA
+			.CollectionName = CollectionName,
+#endif // WITH_EDITORONLY_DATA
+			.CollectionId = CollectionDefinition.GetCollectionId(),
+		};
+	}
+
+	void USubsonicEventCollection::SetDefinition(FSubsonicEventCollectionDefinition&& Definition)
+	{
+		CollectionDefinition = MoveTemp(Definition);
 	}
 
 	void USubsonicEventCollection::PostInitProperties()

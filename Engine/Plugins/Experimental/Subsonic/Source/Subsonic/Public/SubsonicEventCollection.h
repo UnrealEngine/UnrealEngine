@@ -4,7 +4,10 @@
 #include "AudioDefines.h"
 #include "GameplayTagContainer.h"
 #include "NativeGameplayTags.h"
+#include "PropertyBindingBindingCollectionOwner.h"
+#include "PropertyBindingPath.h"
 #include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
 #include "SubsonicExecutor.h"
 #include "UObject/NameTypes.h"
 
@@ -83,6 +86,11 @@ namespace UE::Subsonic
 		// Returns Id of invalid (default constructed or unregistered/reset collection).
 		UE_API static uint32 GetInvalidId();
 
+#if WITH_EDITOR
+		UE_API static FName GetEventsPropertyName();
+		UE_API static FName GetParametersPropertyName();
+#endif // WITH_EDITOR
+
 	private:
 		// Register's the given collection with the Subsonic Subsystem.
 		UE_INTERNAL void Register(const FCollectionHandle& InHandle);
@@ -98,12 +106,20 @@ namespace UE::Subsonic
 		// having to utilize UObject wrapper.
 		uint32 CollectionId = INDEX_NONE;
 
-		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Subsonic", meta = (AllowPrivateAccess))
+		UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Events", meta = (AllowPrivateAccess))
 		TMap<FGameplayTag, FSubsonicEvent> Events;
 
-		friend class USubsonicEventCollection;
+#if WITH_EDITORONLY_DATA
+		UPROPERTY(EditAnywhere, Category = "Parameters")
+		FInstancedPropertyBag Parameters;
+#endif // WITH_EDITORONLY_DATA
+
+// 		UPROPERTY(VisibleAnywhere, Category = "Subsonic", AdvancedDisplay)
+// 		FSubsonicParameterBindingCollection Bindings;
 
 		void AssignId();
+
+		friend class USubsonicEventCollection;
 	};
 
 	UCLASS(MinimalAPI, BlueprintType)
@@ -112,36 +128,14 @@ namespace UE::Subsonic
 		GENERATED_BODY()
 
 	public:
-		const FSubsonicEventCollectionDefinition& GetDefinition() const
-		{
-			return CollectionDefinition;
-		}
+		UE_API const FSubsonicEventCollectionDefinition& GetDefinition() const;
 
-		FCollectionHandle GetHandle() const
-		{
-	#if WITH_EDITORONLY_DATA
-			FName CollectionName;
-			if (const UPackage* CollectionPackage = GetPackage())
-			{
-				const FTopLevelAssetPath AssetPath(CollectionPackage);
-				CollectionName = AssetPath.GetPackageName();
-			}
-	#endif // WITH_EDITORONLY_DATA
+#if WITH_EDITOR
+		UE_API static FName GetDefinitionPropertyName();
+#endif // WITH_EDITOR
 
-			return FCollectionHandle
-			{
-	#if WITH_EDITORONLY_DATA
-				.CollectionName = CollectionName,
-	#endif // WITH_EDITORONLY_DATA
-				.CollectionId = CollectionDefinition.GetCollectionId(),
-			};
-		}
-
-		void SetDefinition(FSubsonicEventCollectionDefinition Definition)
-		{
-			Definition.AssignId();
-			CollectionDefinition = MoveTemp(Definition);
-		}
+		UE_API FCollectionHandle GetHandle() const;
+		UE_API void SetDefinition(FSubsonicEventCollectionDefinition&& Definition);
 
 	private:
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (ShowOnlyInnerProperties))

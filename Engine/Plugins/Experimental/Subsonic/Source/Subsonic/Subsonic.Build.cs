@@ -13,7 +13,8 @@ public class Subsonic : ModuleRules
 			{
 				"AudioMixerCore",
 				"Core",
-				"GameplayTags"
+				"GameplayTags",
+				"PropertyBindingUtils"
 			}
 		);
 			

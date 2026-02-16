@@ -9,6 +9,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "SubsonicEventCollection.h"
+#include "SubsonicEventCollectionViews.h"
 
 #define LOCTEXT_NAMESPACE "SubsonicEditor"
 
@@ -17,7 +18,8 @@ namespace UE::Subsonic::Editor
 {
 	namespace EventCollectionEditorPrivate
 	{
-		const FName TabName_Details = "SubsonicEventCollectionEditor_Details";
+		const FName TabName_Events = "SubsonicEventCollectionEditor_Events";
+		const FName TabName_Parameters = "SubsonicEventCollectionEditor_Parameters";
 	} // namespace EventCollectionEditorPrivate
 
 	const FName FEventCollectionEditor::EditorName = "SubsonicEventCollectionEditor";
@@ -31,17 +33,24 @@ namespace UE::Subsonic::Editor
 		Args.NotifyHook = this;
 
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		TSharedRef<IDetailsView> NewDetailsView = PropertyModule.CreateDetailView(Args);
 
-		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_Details, FOnSpawnTab::CreateLambda([NewDetailsView](const FSpawnTabArgs& Args)
+		EventsDetailsView = PropertyModule.CreateDetailView(Args);
+		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_Events, FOnSpawnTab::CreateLambda([ViewRef = EventsDetailsView.ToSharedRef()](const FSpawnTabArgs& Args)
 			{
-				return SNew(SDockTab).Label(LOCTEXT("SubsonicEventCollectionDetailsTitle", "Details"))[ NewDetailsView ];
+				return SNew(SDockTab).Label(LOCTEXT("SubsonicEventCollectionEventsTitle", "Events"))[ ViewRef ];
 			}))
-			.SetDisplayName(LOCTEXT("DetailsTab", "Details"))
+			.SetDisplayName(LOCTEXT("EventsTab", "Events"))
 			.SetGroup(WorkspaceMenuCategory.ToSharedRef())
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
 
-		DetailsView = NewDetailsView;
+		ParametersDetailsView = PropertyModule.CreateDetailView(Args);
+		InTabManager->RegisterTabSpawner(EventCollectionEditorPrivate::TabName_Parameters, FOnSpawnTab::CreateLambda([ViewRef = ParametersDetailsView.ToSharedRef()](const FSpawnTabArgs& Args)
+			{
+				return SNew(SDockTab).Label(LOCTEXT("SubsonicEventCollectionParametersTitle", "Parameters"))[ ViewRef ];
+			}))
+			.SetDisplayName(LOCTEXT("ParametersTab", "Parameters"))
+			.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
 
 		FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
 	}
@@ -50,7 +59,8 @@ namespace UE::Subsonic::Editor
 	{
 		FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
 
-		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_Details);
+		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_Events);
+		InTabManager->UnregisterTabSpawner(EventCollectionEditorPrivate::TabName_Parameters);
 	}
 
 	FEventCollectionEditor::~FEventCollectionEditor()
@@ -61,7 +71,7 @@ namespace UE::Subsonic::Editor
 		}
 	}
 
-	void FEventCollectionEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UE::Subsonic::USubsonicEventCollection& InEventCollection)
+	void FEventCollectionEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, USubsonicEventCollection& InEventCollection)
 	{
 		// Support undo/redo
 		InEventCollection.SetFlags(RF_Transactional);
@@ -71,31 +81,28 @@ namespace UE::Subsonic::Editor
 			GEditor->RegisterForUndo(this);
 		}
 
-		DetailsStack = FTabManager::NewStack()
-			->SetSizeCoefficient(0.50f)
-			->SetHideTabWell(false)
-			->AddTab(EventCollectionEditorPrivate::TabName_Details, ETabState::OpenedTab);
+		ParametersStack = FTabManager::NewStack()
+			->SetSizeCoefficient(0.33f)
+			->SetHideTabWell(true)
+			->AddTab(EventCollectionEditorPrivate::TabName_Parameters, ETabState::OpenedTab);
 
-		const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_SubsonicEventCollectionEditor_Layout_v1")
+		EventsStack = FTabManager::NewStack()
+			->SetSizeCoefficient(0.67f)
+			->SetHideTabWell(true)
+			->AddTab(EventCollectionEditorPrivate::TabName_Events, ETabState::OpenedTab);
+
+		const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_SubsonicEventCollectionEditor_Layout_v2")
 			->AddArea
 			(
 				FTabManager::NewPrimaryArea()
-				->SetOrientation(Orient_Vertical)
-				->Split(FTabManager::NewSplitter()
-					->SetOrientation(Orient_Horizontal)
-					->Split
-					(
-						FTabManager::NewSplitter()
-						->SetSizeCoefficient(0.15f)
-						->SetOrientation(Orient_Vertical)
-						->Split
-						(
-							FTabManager::NewStack()
-							->SetSizeCoefficient(0.25f)
-							->SetHideTabWell(false)
-							->AddTab(EventCollectionEditorPrivate::TabName_Details, ETabState::OpenedTab)
-						)
-					)
+				->SetOrientation(Orient_Horizontal)
+				->Split
+				(
+					ParametersStack.ToSharedRef()
+				)
+				->Split
+				(
+					EventsStack.ToSharedRef()
 				)
 			);
 
@@ -117,15 +124,25 @@ namespace UE::Subsonic::Editor
 				bUseSmallToolbarIcons);
 		}
 
-		if (DetailsView.IsValid())
+		USubsonicEventCollection* EventCollection = CastChecked<USubsonicEventCollection>(GetEditingObject());
+		if (EventsDetailsView.IsValid())
 		{
-			DetailsView->SetObject(&InEventCollection);
+			EventsView.Reset(NewObject<USubsonicEventsView>());
+			EventsView->SetCollection(EventCollection);
+			EventsDetailsView->SetObject(EventsView.Get());
+		}
+
+		if (ParametersDetailsView.IsValid())
+		{
+			ParametersView.Reset(NewObject<USubsonicParametersView>());
+			ParametersView->SetCollection(EventCollection);
+			ParametersDetailsView->SetObject(ParametersView.Get());
 		}
 
 		RegenerateMenusAndToolbars();
 	}
 
-	UE::Subsonic::USubsonicEventCollection* FEventCollectionEditor::GetEventCollection() const
+	USubsonicEventCollection* FEventCollectionEditor::GetEventCollection() const
 	{
 		return Cast<USubsonicEventCollection>(GetEditingObject());
 	}
