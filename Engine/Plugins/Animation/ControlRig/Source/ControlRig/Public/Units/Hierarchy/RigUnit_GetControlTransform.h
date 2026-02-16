@@ -260,6 +260,43 @@ struct FRigUnit_GetControlRotator : public FRigUnit
 };
 
 /**
+ * This node provides access to the preferred euler angles provided by Sequencer.
+ */
+USTRUCT(meta=(DisplayName="Get Euler Angles From Animation", Category="Controls", DocumentationPolicy = "Strict", Keywords="GetControlRotator,PreferredEulerAngles", TemplateName="GetControlValue", NodeColor="0.462745, 1,0, 0.329412", Varying))
+struct FRigUnit_GetControlPreferredEulerAngles : public FRigUnit
+{
+	GENERATED_BODY()
+
+	FRigUnit_GetControlPreferredEulerAngles()
+		: Angles(FVector::ZeroVector)
+		, RotationOrder(FRigPreferredEulerAngles::DefaultRotationOrder)
+		, CachedControlIndex(FCachedRigElement())
+	{
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	/**
+	 * The name of the Control to retrieve the rotation for.
+	 */
+	UPROPERTY(meta = (Input, CustomWidget = "ControlName" ))
+	FName Control;
+
+	// The euler angles provided by sequencer
+	UPROPERTY(meta=(Output))
+	FVector Angles;
+
+	// The rotation order used to represent the rotation
+	UPROPERTY(meta = (Output))
+	EEulerRotationOrder RotationOrder;
+
+	// Used to cache the internally used control index
+	UPROPERTY()
+	FCachedRigElement CachedControlIndex;
+};
+
+/**
  * GetControlTransform is used to retrieve a single transform from a hierarchy.
  */
 USTRUCT(meta=(DisplayName="Get Control Transform", Category="Controls", DocumentationPolicy = "Strict", Keywords="GetControlTransform", TemplateName="GetControlValue", NodeColor="0.462745, 1,0, 0.329412", Varying))
