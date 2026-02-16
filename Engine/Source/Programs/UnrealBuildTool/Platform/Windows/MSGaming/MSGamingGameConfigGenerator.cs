@@ -77,7 +77,7 @@ namespace UnrealBuildTool.GDK
 			AppXResources!.EngineFallbackBinaryResourceDirectories.Add(MSGamingSupportResourcePath);
 
 			// fallback path because Program targets do not load plugins & this is still under the platforms folder for now
-			AppXResources!.EngineFallbackBinaryResourceDirectories.Add(DirectoryReference.Combine(Unreal.EngineDirectory, @"Platforms\GDK\Plugins\MSGamingSupport\Build\DefaultImages"));
+			AppXResources!.EngineFallbackBinaryResourceDirectories.Add(DirectoryReference.Combine(Unreal.EngineDirectory, @"Plugins\Runtime\Windows\MSGamingSupport\Build\DefaultImages"));
 		}
 
 		protected override XElement GetGame(Dictionary<UnrealTargetConfiguration, string> InExecutablePairs, out string IdentityName)

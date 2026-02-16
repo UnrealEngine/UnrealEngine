@@ -545,6 +545,15 @@ namespace UnrealBuildTool
 				ReferencedDirs.ExceptWith(PublicDependencyModules!.SelectMany(x => x.RestrictedFoldersAllowList));
 				ReferencedDirs.ExceptWith(PrivateDependencyModules!.SelectMany(x => x.RestrictedFoldersAllowList));
 
+				// ... temporary workaround until all GDK code has moved to the public engine. should be gone before 5.8 is released #jira UE-250237
+				if (Rules.Target.Platform == UnrealTargetPlatform.Win64)
+				{
+					// allow anything that lives in a folder named 'GDK'
+					ReferencedDirs.RemoveWhere( x => x.FullName.Split([System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar])
+						.Any( f => f.Equals("GDK", StringComparison.OrdinalIgnoreCase) ));
+				}
+				// ....
+
 				// Add flags for each of them
 				foreach (DirectoryReference ReferencedDir in ReferencedDirs)
 				{
