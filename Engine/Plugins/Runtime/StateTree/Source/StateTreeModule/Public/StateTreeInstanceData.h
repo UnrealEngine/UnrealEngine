@@ -737,7 +737,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			if constexpr (!std::is_same_v<T, void>)
 			{
-				check(DataView.GetStruct() == TBaseStructure<T>::Get());
+				check(DataView.GetStruct() == nullptr || DataView.GetStruct()->IsChildOf<T>());
 			}
 		}
 		else
