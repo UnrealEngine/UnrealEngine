@@ -11,12 +11,6 @@ namespace HordeServer.VersionControl.Perforce
 	/// </summary>
 	public class ChangelistFileReader : IChangelistFileReader
 	{
-		static readonly List<string> s_configSuffixes = new List<string>
-		{
-			"/globals.json", "/global.json", ".project.json", ".stream.json",
-			".dashboard.json", ".telemetry.json"
-		};
-
 		readonly IPerforceService _perforceService;
 		readonly ILogger<ChangelistFileReader> _logger;
 
@@ -50,9 +44,7 @@ namespace HordeServer.VersionControl.Perforce
 
 			foreach (DescribeFileRecord fileRecord in record.Files)
 			{
-				// Filter to config-like files only
-				if (s_configSuffixes.FirstOrDefault(
-					suffix => fileRecord.DepotFile.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) == null)
+				if (!fileRecord.DepotFile.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
 				{
 					continue;
 				}
