@@ -341,7 +341,6 @@ private:
 
 	void OnGizmoCreatedDelegate(UTransformGizmo* InTransformGizmo);
 	void OnGizmoMovementBegin(UTransformProxy* InTransformProxy);
-	void OnGizmoTransformChanged(UTransformProxy* InTransformProxy, UE::Math::TTransform<double> InTransform);
 	void OnGizmoMovementEnd(UTransformProxy* InTransformProxy);
 
 	bool bIsShiftDown;

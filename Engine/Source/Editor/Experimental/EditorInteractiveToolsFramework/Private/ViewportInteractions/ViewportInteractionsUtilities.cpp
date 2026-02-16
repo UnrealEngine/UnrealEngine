@@ -3,7 +3,6 @@
 #include "ViewportInteractions/ViewportInteractionsUtilities.h"
 
 #include "EditorDragTools/BoxSelectInteraction.h"
-#include "EditorDragTools/DuplicateDragSelectionInteraction.h"
 #include "EditorDragTools/FrustumSelectInteraction.h"
 #include "EditorDragTools/MeasureToolInteraction.h"
 #include "ViewportInteractions/ViewportCameraRotateInteraction.h"
@@ -48,5 +47,4 @@ void UE::Editor::ViewportInteractions::AddDefaultDragToolsInteractions(UViewport
 	InInteractionsBehaviorSource->AddInteraction<UFrustumSelectInteraction>();
 	InInteractionsBehaviorSource->AddInteraction<UBoxSelectInteraction>();
 	InInteractionsBehaviorSource->AddInteraction<UMeasureToolInteraction>();
-	InInteractionsBehaviorSource->AddInteraction<UDuplicateDragSelectionInteraction>();
 }

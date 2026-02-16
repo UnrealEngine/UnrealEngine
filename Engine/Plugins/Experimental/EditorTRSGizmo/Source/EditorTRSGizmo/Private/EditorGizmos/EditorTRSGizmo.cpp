@@ -22,6 +22,7 @@
 #include "Debug/GizmoDebugProvider.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/UnrealEdEngine.h"
 #include "EditorGizmos/EditorGizmoElementSharedInternal.h"
 #include "EditorGizmos/EditorGizmoElementSharedInternal.inl"
 #include "EditorGizmos/EditorGizmoMath.h"
@@ -35,6 +36,7 @@
 #include "EditorToolDataVisualizer.h"
 #include "EditorTRSSettings.h"
 #include "EditorViewportClient.h"
+#include "Elements/Framework/TypedElementCommonActions.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GizmoElementRotateAxisSet.h"
 #include "GizmoElementScaleAxis.h"
@@ -52,6 +54,8 @@
 #include "BaseBehaviors/KeyInputBehavior.h"
 #include "Tools/AssetEditorContextInterface.h"
 #include "TransformGizmoEditorSettings.h"
+#include "UnrealEdGlobals.h"
+#include "Toolkits/IToolkitHost.h"
 #include "ViewportInteractions/ViewportInteraction.h"
 
 #define LOCTEXT_NAMESPACE "UEditorTRSGizmo"
@@ -1659,6 +1663,7 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 
 		// Cast required to avoid inheritance ambiguity
 		KeyAsModifierInputBehavior->Initialize(static_cast<IKeyInputBehaviorTarget*>(this), UE::Editor::ViewportInteractions::ShiftKeyMod, FInputDeviceState::IsShiftKeyDown);
+		KeyAsModifierInputBehavior->Initialize(static_cast<IKeyInputBehaviorTarget*>(this), UE::Editor::ViewportInteractions::AltKeyMod, FInputDeviceState::IsAltKeyDown);
 		AddInputBehavior(KeyAsModifierInputBehavior);
 	}
 }
@@ -3852,6 +3857,97 @@ bool UEditorTRSGizmo::CameraFollowsMovement() const
 	return bCameraFollowsMovement && bInInteraction && CurrentMode == EGizmoTransformMode::Translate;
 }
 
+void UEditorTRSGizmo::DuplicateSelection(bool bDroppingDuplicate) const
+{
+	IAssetEditorContextInterface* AssetEditorContext = nullptr;
+	UWorld* World = nullptr;
+
+	if (const UInteractiveGizmoManager* const GizmoManager = GetGizmoManager())
+	{
+		if (const UContextObjectStore* const ContextObjectStore = GizmoManager->GetContextObjectStore())
+		{
+			AssetEditorContext = ContextObjectStore->FindContext<IAssetEditorContextInterface>();
+			World = ContextObjectStore->GetWorld();
+		}
+	}
+
+	if (!AssetEditorContext || !World)
+	{
+		return;
+	}
+
+	FEditorModeTools* ModeTools = nullptr;
+	if (const IToolkitHost* const ToolkitHost = AssetEditorContext->GetToolkitHost())
+	{
+		ModeTools = &ToolkitHost->GetEditorModeManager();
+	}
+
+	if (!ModeTools)
+	{
+		return;
+	}
+
+	UTypedElementCommonActions* CommonActions = AssetEditorContext->GetCommonActions();
+	UTypedElementSelectionSet* ModeToolsSelectionSet = AssetEditorContext->GetMutableSelectionSet();
+
+	if (!CommonActions || ! ModeToolsSelectionSet)
+	{
+		return;
+	}
+
+	const bool bIsGlobalModeTools = &GLevelEditorModeTools() == ModeTools;
+	// "Active" Component visualizers process inputs, so they might want to handle Alt + Drag differently (e.g. spline points editing)
+	if ((bIsGlobalModeTools && GUnrealEd->ComponentVisManager.IsActive()) || ModeTools->GetActionEditDuplicate() != EEditAction::Skip)
+	{
+		return;
+	}
+
+	bool bCanDuplicate = false;
+	ModeToolsSelectionSet->ForEachSelectedElement<ITypedElementWorldInterface>([&bCanDuplicate](const TTypedElement<ITypedElementWorldInterface>& InWorldElement)
+		{
+			bCanDuplicate |= InWorldElement.CanDuplicateElement();
+			return !bCanDuplicate;
+		});
+
+	if (!bCanDuplicate)
+	{
+		return;
+	}
+
+	// Do not use the cached manipulation list here, as it will have removed attachments, and we do want to duplicate those
+	const TArray<FTypedElementHandle> DuplicatedElements = CommonActions->DuplicateSelectedElements(
+		ModeToolsSelectionSet, World, FVector::ZeroVector);
+
+	if (!DuplicatedElements.IsEmpty())
+	{
+		// (assuming chosen modifier key is Alt)
+		// Alt Duplicate has 2 modes:
+		// 1 - with Alt pressed, dragging will create and select a copy, then drag it
+		// 2 - while dragging, hitting Alt will create a copy, NOT selecting it
+
+		// Select newly created elements: Alt + Drag only
+		if (!bDroppingDuplicate)
+		{
+			// Select the newly created elements
+			const FTypedElementSelectionOptions SelectionOptions =
+				FTypedElementSelectionOptions()
+					.SetAllowLegacyNotifications(false) // Old drag duplicate code didn't use to notify about this selection change
+					.SetNameForTEDSIntegration(ModeToolsSelectionSet->GetNameForTedsIntegration());
+
+			ModeToolsSelectionSet->SetSelection(DuplicatedElements, SelectionOptions);
+			ModeToolsSelectionSet->NotifyPendingChanges();
+		}
+
+		if (bIsGlobalModeTools)
+		{
+			// Notify the global mode tools, the selection set should be identical to the new actors at this point
+			TArray<AActor*> SelectedActors = ModeToolsSelectionSet->GetSelectedObjects<AActor>();
+			constexpr bool bDidOffsetDuplicate = false;
+			ModeTools->ActorsDuplicatedNotify(SelectedActors, SelectedActors, bDidOffsetDuplicate);
+		}
+	}
+}
+
 bool UEditorTRSGizmo::AllowsDragDuplicate() const
 {
 	return CurrentMode == EGizmoTransformMode::Translate || (CurrentMode == EGizmoTransformMode::Rotate && GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.bDragDuplicateOnRotation);
@@ -4781,6 +4877,10 @@ void UEditorTRSGizmo::OnKeyPressed(const FKey& KeyID)
 void UEditorTRSGizmo::OnForceEndCapture()
 {
 	OnTerminateSingleClickAndDragSequence();
+
+	bCameraFollowsMovement = false;
+	bResetDragTranslate = false;
+	bAltKeyDown = false;
 }
 
 void UEditorTRSGizmo::OnUpdateModifierState(int ModifierID, bool bIsOn)
@@ -4811,6 +4911,20 @@ void UEditorTRSGizmo::OnUpdateModifierState(int ModifierID, bool bIsOn)
 			}
 
 			UpdateCursor(EGizmoElementInteractionState::Interacting, LastHitPart);
+		}
+	}
+	else if (ModifierID == UE::Editor::ViewportInteractions::AltKeyMod)
+	{
+		if (bAltKeyDown != bIsOn)
+		{
+			bAltKeyDown = bIsOn;
+
+			if (bAltKeyDown && bInInteraction && AllowsDragDuplicate())
+			{
+				// If already dragging, let's drop a duplicate
+				constexpr bool bDroppingDuplicate = true;
+				DuplicateSelection(bDroppingDuplicate);
+			}
 		}
 	}
 }
@@ -4864,6 +4978,12 @@ void UEditorTRSGizmo::BeginTransformEditSequence()
 	if (bCameraFollowsMovement)
 	{
 		CacheCursorPosition();
+	}
+
+	// Handle Drag Duplicate interaction
+	if (bAltKeyDown && AllowsDragDuplicate())
+	{
+		DuplicateSelection();
 	}
 }
 

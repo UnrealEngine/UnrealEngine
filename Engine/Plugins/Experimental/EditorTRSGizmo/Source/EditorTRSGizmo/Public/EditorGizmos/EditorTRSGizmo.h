@@ -865,6 +865,7 @@ private:
 	void ResetDragTranslate(const FInputDeviceRay& DragPos);
 	bool CameraFollowsMovement() const;
 
+	void DuplicateSelection(bool bDroppingDuplicate = false) const;
 	bool AllowsDragDuplicate() const;
 
 	FEditorViewportClient* GetEditorViewportClient() const;
@@ -1033,6 +1034,8 @@ protected:
 	bool bCameraFollowsMovement = false;
 
 	bool bResetDragTranslate = false;
+
+	bool bAltKeyDown = false;
 
 	/** Used when hiding the cursor */
 	FIntPoint CachedCursorPosition;

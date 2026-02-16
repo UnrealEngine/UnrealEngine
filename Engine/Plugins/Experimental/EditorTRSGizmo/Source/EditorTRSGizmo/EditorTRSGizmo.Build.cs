@@ -29,6 +29,8 @@ public class EditorTRSGizmo : ModuleRules
 				"RenderCore",
 				"Slate",
 				"SlateCore",
+				"TypedElementFramework",
+				"TypedElementRuntime",
 				"UnrealEd"
 			});
 	}

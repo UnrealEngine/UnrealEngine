@@ -707,7 +707,6 @@ void UViewportInteractionsBehaviorSource::RegisterProxyDelegates()
 		if (TObjectPtr<UTransformProxy> TransformProxy = TransformGizmo->ActiveTarget)
 		{
 			TransformProxy->OnBeginTransformEdit.AddUObject(this, &UViewportInteractionsBehaviorSource::OnGizmoMovementBegin);
-			TransformProxy->OnTransformChanged.AddUObject(this, &UViewportInteractionsBehaviorSource::OnGizmoTransformChanged);
 			TransformProxy->OnEndTransformEdit.AddUObject(this, &UViewportInteractionsBehaviorSource::OnGizmoMovementEnd);
 		}
 	}
@@ -756,38 +755,9 @@ void UViewportInteractionsBehaviorSource::OnGizmoCreatedDelegate(UTransformGizmo
 void UViewportInteractionsBehaviorSource::OnGizmoMovementBegin(UTransformProxy* InTransformProxy)
 {
 	bGizmoDragging = true;
-
-	for (const TTuple<FName, TObjectPtr<UViewportInteraction>>& Pair : ViewportInteractions)
-	{
-		if (UViewportInteraction* const Interaction = Pair.Value)
-		{
-			Interaction->OnGizmoMovementBegin(InTransformProxy);
-		}
-	}
-}
-
-void UViewportInteractionsBehaviorSource::OnGizmoTransformChanged(
-	UTransformProxy* InTransformProxy, UE::Math::TTransform<double> InTransform
-)
-{
-	for (const TTuple<FName, TObjectPtr<UViewportInteraction>>& Pair : ViewportInteractions)
-	{
-		if (UViewportInteraction* const Interaction = Pair.Value)
-		{
-			Interaction->OnGizmoTransformChanged(InTransformProxy, InTransform);
-		}
-	}
 }
 
 void UViewportInteractionsBehaviorSource::OnGizmoMovementEnd(UTransformProxy* InTransformProxy)
 {
 	bGizmoDragging = false;
-
-	for (const TTuple<FName, TObjectPtr<UViewportInteraction>>& Pair : ViewportInteractions)
-	{
-		if (UViewportInteraction* const Interaction = Pair.Value)
-		{
-			Interaction->OnGizmoMovementEnd(InTransformProxy);
-		}
-	}
 }
