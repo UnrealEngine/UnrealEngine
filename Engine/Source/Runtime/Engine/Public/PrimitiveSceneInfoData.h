@@ -39,9 +39,10 @@ struct FAttachmentCounter final
 		};
 	}
 
-	AUTORTFM_DISABLE void Decrement()
+	void Decrement()
 	{
 		// TODO: should we `check(IsInRenderingThread());`?
+		AutoRTFM::UnreachableIfClosed("Should only be decremented on the render thread in the open");
 		Payload->Payload--;
 	}
 
