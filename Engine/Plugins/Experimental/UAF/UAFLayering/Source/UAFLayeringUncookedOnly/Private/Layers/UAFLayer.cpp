@@ -85,27 +85,36 @@ void UUAFLayer::PreEditChange(FProperty* PropertyAboutToChange)
 void UUAFLayer::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
-	
-	bool bUpdateLayerLayout = false;
-	if (PropertyChangedEvent.MemberProperty)
+
+	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
 	{
-		if (PropertyChangedEvent.MemberProperty->GetName() == GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerName))
+		bool bUpdateLayerLayout = false;
+		if (PropertyChangedEvent.MemberProperty)
 		{
-			if (!IsLayerNameValid(LayerName) && !PreRenameLayerName.IsNone())
+			if (PropertyChangedEvent.MemberProperty->GetName() == GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerName))
 			{
-				UE_LOGFMT(LogAnimation, Error, "Layer Name {LayerName} is invalid, will reset to previous name {PreLayerName}", LayerName, PreRenameLayerName);
-				LayerName = PreRenameLayerName;
+				if (!IsLayerNameValid(LayerName) && !PreRenameLayerName.IsNone())
+				{
+					UE_LOGFMT(LogAnimation, Error, "Layer Name {LayerName} is invalid, will reset to previous name {PreLayerName}", LayerName, PreRenameLayerName);
+					LayerName = PreRenameLayerName;
+				}
 			}
 		}
-
-		if (PropertyChangedEvent.MemberProperty->GetName() == GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerBlendProvider) 
-			|| PropertyChangedEvent.MemberProperty->GetName() == GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerContentProvider))
-		{
-			bUpdateLayerLayout = true;
-		}
-	}
 	
-	BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged, bUpdateLayerLayout);
+		if (PropertyChangedEvent.PropertyChain.GetHead())
+		{
+			if (const FProperty* const Property = PropertyChangedEvent.PropertyChain.GetHead()->GetValue())
+			{
+				if (Property->GetName() == GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerBlendProvider) 
+				|| Property->GetName() == GET_MEMBER_NAME_CHECKED(UUAFLayer, LayerContentProvider))
+				{
+					bUpdateLayerLayout = true;
+				}
+			}
+		}	
+	
+		BroadcastModified(EAnimNextEditorDataNotifType::PropertyChanged, bUpdateLayerLayout);
+	}
 }
 #endif
 
