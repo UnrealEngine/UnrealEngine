@@ -1218,7 +1218,7 @@ namespace UE
 					{
 						if (bAllowZeroTestResults)
 						{
-							Log.Warning(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed, check test filter.");
+							Log.Warning(KnownLogEvents.Gauntlet_UnrealEngineTestEvent, " * No tests were executed - confirm with test filter.");
 							Gauntlet.Horde.UpdateStepMessage(Gauntlet.Horde.GauntletHordeStepMessage.ZeroTestsRun);
 						}
 						else
