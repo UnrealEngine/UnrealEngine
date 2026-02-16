@@ -15,87 +15,91 @@
 #include "EditorActorFolders.h"
 #endif
 
-void FPCGManagedResourceContainer::SetOwner(IPCGGraphExecutionSource* InOwner)
+void FPCGManagedResourceContainerHelper::AddManagedResource(UPCGManagedResource* InManagedResource)
 {
-	Owner = InOwner;
-}
+	check(IsValid());
 
-void FPCGManagedResourceContainer::AddManagedResource(UPCGManagedResource* InManagedResource)
-{
 	AddManagedResourceInternal(InManagedResource, Owner->GetExecutionState().GetManagedResourceContainerLock());
 }
 
-void FPCGManagedResourceContainer::AddManagedResourceNoLock(UPCGManagedResource* InManagedResource)
+void FPCGManagedResourceContainerHelper::AddManagedResourceNoLock(UPCGManagedResource* InManagedResource)
 {
 	AddManagedResourceInternal(InManagedResource, nullptr);
 }
 
-void FPCGManagedResourceContainer::AddManagedResourceInternal(UPCGManagedResource* InManagedResource, FTransactionallySafeCriticalSection* InLock)
+void FPCGManagedResourceContainerHelper::AddManagedResourceInternal(UPCGManagedResource* InManagedResource, FTransactionallySafeCriticalSection* InLock)
 {
+	check(IsValid());
+
 	PCGGeneratedResourcesLogging::LogAddToManagedResources(Owner, InManagedResource);
 	if (InManagedResource)
 	{
 		PCG::TScopeLock ResourcesLock(InLock);
-		ensure(!bAreResourcesInaccessible);
-		GeneratedResources.Add(InManagedResource);
+		ensure(!Container->bAreResourcesInaccessible);
+		Container->GeneratedResources.Add(InManagedResource);
 		Owner->GetExecutionState().OnManagedResourceAdded(InManagedResource);
 	}
 }
 
-void FPCGManagedResourceContainer::RemoveManagedResourceAtNoLock(int32 ResourceIndex)
+void FPCGManagedResourceContainerHelper::RemoveManagedResourceAtNoLock(int32 ResourceIndex)
 {
-	GeneratedResources.RemoveAtSwap(ResourceIndex);
+	check(IsValid());
+	Container->GeneratedResources.RemoveAtSwap(ResourceIndex);
 }
-void FPCGManagedResourceContainer::RemoveManagedResourceNoLock(UPCGManagedResource* InManagedResource)
+void FPCGManagedResourceContainerHelper::RemoveManagedResourceNoLock(UPCGManagedResource* InManagedResource)
 {
-	GeneratedResources.Remove(InManagedResource);
+	check(IsValid());
+	Container->GeneratedResources.Remove(InManagedResource);
 }
 
-void FPCGManagedResourceContainer::SetManagedResources(const TArray<TObjectPtr<UPCGManagedResource>>& InManagedResources)
+void FPCGManagedResourceContainerHelper::SetManagedResources(TArray<TObjectPtr<UPCGManagedResource>> InManagedResources)
 {
+	check(IsValid());
 	PCG::TScopeLock ResourcesLock(Owner->GetExecutionState().GetManagedResourceContainerLock());
 
 	// We expect the GeneratedResources to be empty here, as otherwise they might not be taken care of properly - they
 	// will be lost down below, but this should not happen. However, if the GeneratedResources are marked as Visible,
 	// then they will be copied over during BP duplication, hence why this will happen, hence the ensure here.
-	ensure(GeneratedResources.IsEmpty());
+	ensure(Container->GeneratedResources.IsEmpty());
 
-	GeneratedResources = InManagedResources;
+	Container->GeneratedResources = MoveTemp(InManagedResources);
 
 	// Remove any null entries
-	for (int32 ResourceIndex = GeneratedResources.Num() - 1; ResourceIndex >= 0; --ResourceIndex)
+	for (int32 ResourceIndex = Container->GeneratedResources.Num() - 1; ResourceIndex >= 0; --ResourceIndex)
 	{
-		if (!GeneratedResources[ResourceIndex])
+		if (!Container->GeneratedResources[ResourceIndex])
 		{
-			GeneratedResources.RemoveAtSwap(ResourceIndex);
+			Container->GeneratedResources.RemoveAtSwap(ResourceIndex);
 		}
 	}
 }
 
-TArray<TObjectPtr<UPCGManagedResource>> FPCGManagedResourceContainer::GetManagedResourcesCopy() const
+TArray<TObjectPtr<UPCGManagedResource>> FPCGManagedResourceConstContainerHelper::GetManagedResourcesCopy() const
 {
+	check(IsValid());
 	TArray<TObjectPtr<UPCGManagedResource>> ManagedResourcesCopy;
 	
 	{
 		PCG::TScopeLock ResourcesLock(Owner->GetExecutionState().GetManagedResourceContainerLock());
-		ManagedResourcesCopy = GeneratedResources;
+		ManagedResourcesCopy = Container->GeneratedResources;
 	}
 
 	return ManagedResourcesCopy;
 }
 
-void FPCGManagedResourceContainer::CleanupUnusedManagedResources()
+void FPCGManagedResourceContainerHelper::CleanupUnusedManagedResources()
 {
-	PCGGeneratedResourcesLogging::LogCleanupUnusedManagedResources(Owner, GeneratedResources);
+	check(IsValid());
+	PCGGeneratedResourcesLogging::LogCleanupUnusedManagedResources(Owner, Container->GeneratedResources);
 
 	TSet<TSoftObjectPtr<AActor>> ActorsToDelete;
 
 	{
 		PCG::TScopeLock ResourcesLock(Owner->GetExecutionState().GetManagedResourceContainerLock());
-		ensure(!bAreResourcesInaccessible);
-		for (int32 ResourceIndex = GeneratedResources.Num() - 1; ResourceIndex >= 0; --ResourceIndex)
+		ensure(!Container->bAreResourcesInaccessible);
+		for (int32 ResourceIndex = Container->GeneratedResources.Num() - 1; ResourceIndex >= 0; --ResourceIndex)
 		{
-			UPCGManagedResource* Resource = GetValid(GeneratedResources[ResourceIndex]);
+			UPCGManagedResource* Resource = GetValid(Container->GeneratedResources[ResourceIndex]);
 
 			PCGGeneratedResourcesLogging::LogCleanupUnusedManagedResourcesResource(Owner, Resource);
 
@@ -112,7 +116,7 @@ void FPCGManagedResourceContainer::CleanupUnusedManagedResources()
 					Resource->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 				}
 #endif
-				GeneratedResources.RemoveAtSwap(ResourceIndex);
+				Container->GeneratedResources.RemoveAtSwap(ResourceIndex);
 			}
 		}
 	}
@@ -122,11 +126,13 @@ void FPCGManagedResourceContainer::CleanupUnusedManagedResources()
 		UPCGActorHelpers::DeleteActors(Owner->GetExecutionState().GetWorld(), ActorsToDelete.Array());
 	}
 
-	PCGGeneratedResourcesLogging::LogCleanupUnusedManagedResourcesFinished(Owner, GeneratedResources);
+	PCGGeneratedResourcesLogging::LogCleanupUnusedManagedResourcesFinished(Owner, Container->GeneratedResources);
 }
 
-void FPCGManagedResourceContainer::Cleanup(bool bReleaseManagedResources)
+void FPCGManagedResourceContainerHelper::Cleanup(bool bReleaseManagedResources)
 {
+	check(IsValid());
+
 	TSet<TSoftObjectPtr<AActor>> ActorsToDelete;
 	FPCGManagedActorLoadingScope Scope;
 
@@ -136,12 +142,12 @@ void FPCGManagedResourceContainer::Cleanup(bool bReleaseManagedResources)
 	}
 
 	PCG::TScopeLock ResourcesLock(Owner->GetExecutionState().GetManagedResourceContainerLock());
-	ensure(!bAreResourcesInaccessible);
-	Scope.AddResources(Owner, GeneratedResources);
-	for (int32 ResourceIndex = GeneratedResources.Num() - 1; ResourceIndex >= 0; --ResourceIndex)
+	ensure(!Container->bAreResourcesInaccessible);
+	Scope.AddResources(Owner, Container->GeneratedResources);
+	for (int32 ResourceIndex = Container->GeneratedResources.Num() - 1; ResourceIndex >= 0; --ResourceIndex)
 	{
 		// Note: resources can be null here in some loading + bp object cases
-		UPCGManagedResource* Resource = GeneratedResources[ResourceIndex];
+		UPCGManagedResource* Resource = Container->GeneratedResources[ResourceIndex];
 
 		PCGGeneratedResourcesLogging::LogCleanupLocalImmediateResource(Owner, Resource);
 
@@ -154,18 +160,20 @@ void FPCGManagedResourceContainer::Cleanup(bool bReleaseManagedResources)
 			}
 #endif
 
-			GeneratedResources.RemoveAt(ResourceIndex);
+			Container->GeneratedResources.RemoveAt(ResourceIndex);
 		}
 	}
 
 	UPCGActorHelpers::DeleteActors(Owner->GetExecutionState().GetWorld(), ActorsToDelete.Array());
 }
 
-void FPCGManagedResourceContainer::ForEachManagedResource(TFunctionRef<void(UPCGManagedResource*)> InFunction)
+void FPCGManagedResourceContainerHelper::ForEachManagedResource(TFunctionRef<void(UPCGManagedResource*)> InFunction)
 {
+	check(IsValid());
+
 	PCG::TScopeLock ResourcesLock(Owner->GetExecutionState().GetManagedResourceContainerLock());
-	ensure(!bAreResourcesInaccessible);
-	for (TObjectPtr<UPCGManagedResource>& ManagedResource : GeneratedResources)
+	ensure(!Container->bAreResourcesInaccessible);
+	for (TObjectPtr<UPCGManagedResource>& ManagedResource : Container->GeneratedResources)
 	{
 		if (ManagedResource)
 		{
@@ -174,11 +182,13 @@ void FPCGManagedResourceContainer::ForEachManagedResource(TFunctionRef<void(UPCG
 	}
 }
 
-void FPCGManagedResourceContainer::ForEachConstManagedResource(TFunctionRef<void(const UPCGManagedResource*)> InFunction) const
+void FPCGManagedResourceConstContainerHelper::ForEachConstManagedResource(TFunctionRef<void(const UPCGManagedResource*)> InFunction) const
 {
+	check(IsValid());
+
 	PCG::TScopeLock ResourcesLock(Owner->GetExecutionState().GetManagedResourceContainerLock());
-	ensure(!bAreResourcesInaccessible);
-	for (const TObjectPtr<UPCGManagedResource>& ManagedResource : GeneratedResources)
+	ensure(!Container->bAreResourcesInaccessible);
+	for (const TObjectPtr<UPCGManagedResource>& ManagedResource : Container->GeneratedResources)
 	{
 		if (ManagedResource)
 		{
@@ -187,11 +197,13 @@ void FPCGManagedResourceContainer::ForEachConstManagedResource(TFunctionRef<void
 	}
 }
 
-bool FPCGManagedResourceContainer::IsAnyObjectManagedByResource(const TArrayView<const UObject*> InObjects) const
+bool FPCGManagedResourceConstContainerHelper::IsAnyObjectManagedByResource(const TArrayView<const UObject*> InObjects) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGManagedResourceContainer::IsAnyObjectManagedByResource);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGManagedResourceContainerHelper::IsAnyObjectManagedByResource);
 
-	if (!ensure(!bAreResourcesInaccessible))
+	check(IsValid());
+
+	if (!ensure(!Container->bAreResourcesInaccessible))
 	{
 		return false;
 	}
@@ -219,9 +231,11 @@ bool FPCGManagedResourceContainer::IsAnyObjectManagedByResource(const TArrayView
 
 #if WITH_EDITOR
 
-void FPCGManagedResourceContainer::MarkResourcesAsTransientOnLoad()
+void FPCGManagedResourceContainerHelper::MarkResourcesAsTransientOnLoad()
 {
-	for (TObjectPtr<UPCGManagedResource>& GeneratedResource : GeneratedResources)
+	check(IsValid());
+
+	for (TObjectPtr<UPCGManagedResource>& GeneratedResource : Container->GeneratedResources)
 	{
 		if (GeneratedResource)
 		{
@@ -229,17 +243,19 @@ void FPCGManagedResourceContainer::MarkResourcesAsTransientOnLoad()
 		}
 	}
 
-	LoadedPreviewResources = GeneratedResources;
+	Container->LoadedPreviewResources = Container->GeneratedResources;
 }
 
-bool FPCGManagedResourceContainer::ChangeTransientState(EPCGEditorDirtyMode NewEditingMode)
+bool FPCGManagedResourceContainerHelper::ChangeTransientState(EPCGEditorDirtyMode NewEditingMode)
 {
+	check(IsValid());
+
 	bool bShouldMarkDirty = false;
 
 	PCG::TScopeLock ResourcesLock(Owner->GetExecutionState().GetManagedResourceContainerLock());
-	ensure(!bAreResourcesInaccessible);
+	ensure(!Container->bAreResourcesInaccessible);
 
-	for (TObjectPtr<UPCGManagedResource>& GeneratedResource : GeneratedResources)
+	for (TObjectPtr<UPCGManagedResource>& GeneratedResource : Container->GeneratedResources)
 	{
 		if (GeneratedResource)
 		{
@@ -265,15 +281,17 @@ bool FPCGManagedResourceContainer::ChangeTransientState(EPCGEditorDirtyMode NewE
 	return bShouldMarkDirty;
 }
 
-bool FPCGManagedResourceContainer::DeletePreviewResources()
+bool FPCGManagedResourceContainerHelper::DeletePreviewResources()
 {
+	check(IsValid());
+
 	bool bResourceWasReleased = false;
 
 	TSet<TSoftObjectPtr<AActor>> ActorsToDelete;
 	// Make sure to release fully the resources that were loaded
-	for (TObjectPtr<UPCGManagedResource> ResourceToRelease : LoadedPreviewResources)
+	for (TObjectPtr<UPCGManagedResource> ResourceToRelease : Container->LoadedPreviewResources)
 	{
-		if (!GeneratedResources.Contains(ResourceToRelease))
+		if (!Container->GeneratedResources.Contains(ResourceToRelease))
 		{
 			// Changing the transient state will clear the "marked transient on load" flag
 			ResourceToRelease->ChangeTransientState(EPCGEditorDirtyMode::Normal);
@@ -285,7 +303,7 @@ bool FPCGManagedResourceContainer::DeletePreviewResources()
 		ensure(!ResourceToRelease->IsMarkedTransientOnLoad());
 	}
 
-	LoadedPreviewResources.Empty();
+	Container->LoadedPreviewResources.Empty();
 
 	if (!ActorsToDelete.IsEmpty())
 	{
@@ -295,58 +313,66 @@ bool FPCGManagedResourceContainer::DeletePreviewResources()
 	return bResourceWasReleased;
 }
 
-void FPCGManagedResourceContainer::BeginPreviewSave(TArray<TObjectPtr<UPCGManagedResource>>& OutGeneratedCopy)
+void FPCGManagedResourceContainerHelper::BeginPreviewSave(TArray<TObjectPtr<UPCGManagedResource>>& OutGeneratedCopy)
 {
-	OutGeneratedCopy = GeneratedResources;
-	GeneratedResources = LoadedPreviewResources;
+	check(IsValid());
+
+	OutGeneratedCopy = Container->GeneratedResources;
+	Container->GeneratedResources = Container->LoadedPreviewResources;
 }
 
-void FPCGManagedResourceContainer::EndPreviewSave(const TArray<TObjectPtr<UPCGManagedResource>>& InGeneratedCopy)
+void FPCGManagedResourceContainerHelper::EndPreviewSave(const TArray<TObjectPtr<UPCGManagedResource>>& InGeneratedCopy)
 {
-	GeneratedResources = InGeneratedCopy;
+	check(IsValid());
+
+	Container->GeneratedResources = InGeneratedCopy;
 }
 
 #endif // WITH_EDITOR
 
-void FPCGManagedResourceContainer::EndPlay()
+void FPCGManagedResourceContainerHelper::EndPlay()
 {
-	if (ensure(!bAreResourcesInaccessible))
+	check(IsValid());
+
+	if (ensure(!Container->bAreResourcesInaccessible))
 	{
 		PCG::TScopeLock ResourcesLock(Owner->GetExecutionState().GetManagedResourceContainerLock());
 
-		for (int32 ResourceIndex = GeneratedResources.Num() - 1; ResourceIndex >= 0; --ResourceIndex)
+		for (int32 ResourceIndex = Container->GeneratedResources.Num() - 1; ResourceIndex >= 0; --ResourceIndex)
 		{
-			if (!GeneratedResources[ResourceIndex])
+			if (!Container->GeneratedResources[ResourceIndex])
 			{
 				// Remove null entries.
-				GeneratedResources.RemoveAtSwap(ResourceIndex);
+				Container->GeneratedResources.RemoveAtSwap(ResourceIndex);
 			}
-			else if (GeneratedResources[ResourceIndex]->ReleaseOnTeardown())
+			else if (Container->GeneratedResources[ResourceIndex]->ReleaseOnTeardown())
 			{
-				if (GeneratedResources[ResourceIndex])
+				if (Container->GeneratedResources[ResourceIndex])
 				{
 					TSet<TSoftObjectPtr<AActor>> ActorsToDelete;
-					GeneratedResources[ResourceIndex]->Release(/*bHardRelease=*/true, ActorsToDelete);
+					Container->GeneratedResources[ResourceIndex]->Release(/*bHardRelease=*/true, ActorsToDelete);
 
 					// Don't support deleting actors during teardown.
 					ensure(ActorsToDelete.IsEmpty());
 				}
 
-				GeneratedResources.RemoveAtSwap(ResourceIndex);
+				Container->GeneratedResources.RemoveAtSwap(ResourceIndex);
 			}
 		}
 	}
 }
 
-TSharedPtr<FPCGManagedResourceContainer::FCleanupTask> FPCGManagedResourceContainer::CreateCleanupTask()
+TSharedPtr<FPCGManagedResourceContainerHelper::FCleanupTask> FPCGManagedResourceContainerHelper::CreateCleanupTask()
 {
+	check(IsValid());
+
 	TSharedPtr<FCleanupTask> CleanupTask = MakeShared<FCleanupTask>();
 	CleanupTask->WeakExecutionSource = Owner;
 
 	return CleanupTask;
 }
 
-void FPCGManagedResourceContainer::FCleanupTask::Abort()
+void FPCGManagedResourceContainerHelper::FCleanupTask::Abort()
 {
 	// If the component is not valid anymore, just early out
 	if (!WeakExecutionSource.IsValid())
@@ -354,15 +380,15 @@ void FPCGManagedResourceContainer::FCleanupTask::Abort()
 		return;
 	}
 
-	FPCGManagedResourceContainer* Container = WeakExecutionSource->GetExecutionState().GetManagedResourceContainer();
-	if (Container)
+	FPCGManagedResourceContainer* ManagedResourceContainer = WeakExecutionSource->GetExecutionState().GetManagedResourceContainer();
+	if (ManagedResourceContainer)
 	{
 		PCG::TScopeLock ContainerLock(WeakExecutionSource->GetExecutionState().GetManagedResourceContainerLock());
-		Container->bAreResourcesInaccessible = false;
+		ManagedResourceContainer->bAreResourcesInaccessible = false;
 	}
 }
 
-bool FPCGManagedResourceContainer::FCleanupTask::Execute(bool bReleaseManagedResources)
+bool FPCGManagedResourceContainerHelper::FCleanupTask::Execute(bool bReleaseManagedResources)
 {
 	IPCGGraphExecutionSource* ExecutionSource = WeakExecutionSource.Get();
 	if (!ExecutionSource)
@@ -370,8 +396,8 @@ bool FPCGManagedResourceContainer::FCleanupTask::Execute(bool bReleaseManagedRes
 		return true;
 	}
 
-	FPCGManagedResourceContainer* Container = ExecutionSource->GetExecutionState().GetManagedResourceContainer();
-	if (!Container)
+	FPCGManagedResourceContainer* ManagedResourceContainer = ExecutionSource->GetExecutionState().GetManagedResourceContainer();
+	if (!ManagedResourceContainer)
 	{
 		return true;
 	}
@@ -381,21 +407,21 @@ bool FPCGManagedResourceContainer::FCleanupTask::Execute(bool bReleaseManagedRes
 	// Safeguard to track illegal modifications of the generated resources array while doing cleanup
 	if (bIsFirstIteration)
 	{
-		ensure(!Container->bAreResourcesInaccessible);
-		Container->bAreResourcesInaccessible = true;
-		ResourceIndex = Container->GeneratedResources.Num() - 1;
+		ensure(!ManagedResourceContainer->bAreResourcesInaccessible);
+		ManagedResourceContainer->bAreResourcesInaccessible = true;
+		ResourceIndex = ManagedResourceContainer->GeneratedResources.Num() - 1;
 		bIsFirstIteration = false;
-		AddResources(WeakExecutionSource.Get(), Container->GeneratedResources);
+		AddResources(WeakExecutionSource.Get(), ManagedResourceContainer->GeneratedResources);
 	}
 
 	// Going backward
 	if (ResourceIndex >= 0)
 	{
-		UPCGManagedResource* Resource = Container->GeneratedResources[ResourceIndex];
+		UPCGManagedResource* Resource = ManagedResourceContainer->GeneratedResources[ResourceIndex];
 
 		if (!Resource)
 		{
-			UE_LOG(LogPCG, Error, TEXT("[FPCGManagedResourceContainer::FCleanupTask::Execute] Null generated resource encountered on execution source \"%s\"."), *ExecutionSource->GetExecutionState().GetDebugName());
+			UE_LOG(LogPCG, Error, TEXT("[FPCGManagedResourceContainerHelper::FCleanupTask::Execute] Null generated resource encountered on execution source \"%s\"."), *ExecutionSource->GetExecutionState().GetDebugName());
 		}
 
 		PCGGeneratedResourcesLogging::LogCreateCleanupTaskResource(WeakExecutionSource.Get(), Resource);
@@ -409,7 +435,7 @@ bool FPCGManagedResourceContainer::FCleanupTask::Execute(bool bReleaseManagedRes
 			}
 #endif
 
-			Container->GeneratedResources.RemoveAtSwap(ResourceIndex);
+			ManagedResourceContainer->GeneratedResources.RemoveAtSwap(ResourceIndex);
 		}
 
 		ResourceIndex--;
@@ -419,7 +445,7 @@ bool FPCGManagedResourceContainer::FCleanupTask::Execute(bool bReleaseManagedRes
 	}
 	else
 	{
-		Container->bAreResourcesInaccessible = false;
+		ManagedResourceContainer->bAreResourcesInaccessible = false;
 	}
 
 	TSet<FName> DeletedActorFolders;
@@ -497,7 +523,7 @@ bool FPCGManagedResourceContainer::FCleanupTask::Execute(bool bReleaseManagedRes
 	}
 #endif
 
-	PCGGeneratedResourcesLogging::LogCreateCleanupTaskFinished(ExecutionSource, &Container->GeneratedResources);
+	PCGGeneratedResourcesLogging::LogCreateCleanupTaskFinished(ExecutionSource, &ManagedResourceContainer->GeneratedResources);
 
 	return true;
 }

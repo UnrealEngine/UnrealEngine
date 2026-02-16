@@ -204,7 +204,7 @@ public:
 	UE_API void AddActorsToManagedResources(const TArray<AActor*>& InActors);
 
 public:
-	bool AreManagedResourcesAccessible() const { return ManagedResourceContainer.AreResourcesAccessible(); }
+	UE_API bool AreManagedResourcesAccessible() const;
 	UE_API void ForEachManagedResource(TFunctionRef<void(UPCGManagedResource*)> InFunction);
 	UE_API void ForEachConstManagedResource(TFunctionRef<void(const UPCGManagedResource*)> InFunction) const;
 

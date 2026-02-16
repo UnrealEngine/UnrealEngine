@@ -12,14 +12,8 @@
 
 void IPCGGraphExecutionState::AddToManagedResources(UPCGManagedResource* InResource)
 {
-	if (FPCGManagedResourceContainer* Container = GetManagedResourceContainer())
-	{
-		Container->AddManagedResource(InResource);
-	}
-	else
-	{
-		UE_LOG(LogPCG, Error, TEXT("This execution source (%s) does not support managed resources."), *GetDebugName());
-	}
+	ensure(false);
+	UE_LOG(LogPCG, Error, TEXT("Use FPCGManagedResourceContainerHelper with GetManagedResourceContainer instead."));
 }
 
 IPCGBaseSubsystem* IPCGGraphExecutionState::GetSubsystem() const

@@ -28,7 +28,6 @@ UPCGRuntimeGenExecutionSource::UPCGRuntimeGenExecutionSource(const FObjectInitia
 	: Super(InObjectInitializer)
 {
 	ExecutionState.SetSource(this);
-	ManagedResourceContainer.SetOwner(this);
 }
 
 void UPCGRuntimeGenExecutionSource::Register(IPCGGraphExecutionSource* InOwningSource)
@@ -219,7 +218,8 @@ void UPCGRuntimeGenExecutionSource::OnGraphExecutionAborted(bool bQuiet, bool bC
 
 	if (bCleanupUnusedResources)
 	{
-		ManagedResourceContainer.CleanupUnusedManagedResources();
+		FPCGManagedResourceContainerHelper ContainerHelper(this);
+		ContainerHelper.CleanupUnusedManagedResources();
 	}
 
 #if WITH_EDITOR
@@ -298,11 +298,12 @@ FPCGTaskId UPCGRuntimeGenExecutionSource::Cleanup(const IPCGGraphExecutionState:
 		return InvalidPCGTaskId;
 	}
 
-	PCGGeneratedResourcesLogging::LogCleanupLocalImmediate(this, InCleanupParams.bReleaseManagedResources, ManagedResourceContainer.GetManagedResourcesCopy());
+	FPCGManagedResourceContainerHelper ContainerHelper(this);
+	PCGGeneratedResourcesLogging::LogCleanupLocalImmediate(this, InCleanupParams.bReleaseManagedResources, ContainerHelper.GetManagedResourcesCopy());
 
 	Cancel();
 
-	ManagedResourceContainer.Cleanup(InCleanupParams.bReleaseManagedResources);
+	ContainerHelper.Cleanup(InCleanupParams.bReleaseManagedResources);
 
 	if (InCleanupParams.bReleaseManagedResources)
 	{
@@ -322,7 +323,7 @@ FPCGTaskId UPCGRuntimeGenExecutionSource::Cleanup(const IPCGGraphExecutionState:
 		}
 	}
 
-	PCGGeneratedResourcesLogging::LogCleanupLocalImmediateFinished(this, ManagedResourceContainer.GetManagedResourcesCopy());
+	PCGGeneratedResourcesLogging::LogCleanupLocalImmediateFinished(this, ContainerHelper.GetManagedResourcesCopy());
 
 	return InvalidPCGTaskId;
 }

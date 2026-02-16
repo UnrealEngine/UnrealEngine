@@ -95,8 +95,8 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 
 	UObject* ExecutionSourceObject = CastChecked<UObject>(InExecutionSource);
 	
-	FPCGManagedResourceContainer* ResourceContainer = InExecutionSource->GetExecutionState().GetManagedResourceContainer();
-	if (!ResourceContainer)
+	FPCGManagedResourceContainerHelper ContainerHelper(InExecutionSource);
+	if (!ContainerHelper.IsValid())
 	{
 		return nullptr;
 	}
@@ -161,7 +161,7 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 			// If we explicitely are trying to find a RF_Transient through the params or if the Execution source itself is in preview mode
 			const bool bTransient = InParams.bTransient || (InExecutionSource->GetExecutionState().IsInPreviewMode());
 
-			ResourceContainer->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor, bTransient](UPCGManagedResource* InResource)
+			ContainerHelper.ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor, bTransient](UPCGManagedResource* InResource)
 			{
 				// Early out if already found a match
 				if (MatchingResource)
@@ -267,7 +267,7 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 	}
 	
 	Resource->SetSettingsCrc(InParams.SettingsCrc);
-	ResourceContainer->AddManagedResource(Resource);
+	ContainerHelper.AddManagedResource(Resource);
 
 	return Resource;
 }
@@ -280,8 +280,8 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 
 	UObject* ExecutionSourceObject = CastChecked<UObject>(InExecutionSource);
 
-	FPCGManagedResourceContainer* ResourceContainer = InExecutionSource->GetExecutionState().GetManagedResourceContainer();
-	if (!ResourceContainer)
+	FPCGManagedResourceContainerHelper ContainerHelper(InExecutionSource);
+	if (!ContainerHelper.IsValid())
 	{
 		return nullptr;
 	}
@@ -315,7 +315,7 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 		UPCGManagedISKMComponent* MatchingResource = nullptr;
 		if(InParams.SettingsCrc.IsValid())
 		{
-			ResourceContainer->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor](UPCGManagedResource* InResource)
+			ContainerHelper.ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor](UPCGManagedResource* InResource)
 			{
 				// Early out if already found a match
 				if (MatchingResource)
@@ -400,7 +400,7 @@ UPCGManagedISKMComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActor* InTar
 	
 	Resource->SetSettingsCrc(InParams.SettingsCrc);
 
-	ResourceContainer->AddManagedResource(Resource);
+	ContainerHelper.AddManagedResource(Resource);
 
 	return Resource;
 }
@@ -435,8 +435,8 @@ UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshCo
 {
 	check(InTargetActor && InExecutionSource);
 
-	FPCGManagedResourceContainer* ResourceContainer = InExecutionSource->GetExecutionState().GetManagedResourceContainer();
-	if (!ResourceContainer)
+	FPCGManagedResourceContainerHelper ContainerHelper(InExecutionSource);
+	if (!ContainerHelper.IsValid())
 	{
 		return nullptr;
 	}
@@ -478,7 +478,7 @@ UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshCo
 		UPCGManagedSplineMeshComponent* MatchingResource = nullptr;
 		if(InParams.SettingsCrc.IsValid())
 		{
-			ResourceContainer->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor](UPCGManagedResource* InResource)
+			ContainerHelper.ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor](UPCGManagedResource* InResource)
 			{
 				// Early out if already found a match
 				if (MatchingResource)
@@ -574,7 +574,7 @@ UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshCo
 	Resource->SetSplineMeshParams(InParams.SplineMeshParams);
 	Resource->SetSettingsCrc(InParams.SettingsCrc);
 	
-	ResourceContainer->AddManagedResource(Resource);
+	ContainerHelper.AddManagedResource(Resource);
 
 	return Resource;
 }
