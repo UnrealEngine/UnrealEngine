@@ -1301,6 +1301,38 @@ bool FElectraProtronPlayer::FImpl::SetTrackFormat(EMediaTrackType InTrackType, i
 	return false;
 }
 
+TOptional<FTimespan> FElectraProtronPlayer::FImpl::GetTrackDuration(EMediaTrackType InTrackType, int32 InTrackIndex)
+{
+	if (InTrackIndex >= 0)
+	{
+		switch(InTrackType)
+		{
+			case EMediaTrackType::Video:
+			{
+				if (InTrackIndex < UsableTrackArrayIndicesByType[CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video)].Num())
+				{
+					return Tracks[UsableTrackArrayIndicesByType[CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video)][InTrackIndex]]->Duration;
+				}
+				break;
+			}
+			case EMediaTrackType::Audio:
+			{
+				if (InTrackIndex < UsableTrackArrayIndicesByType[CodecTypeIndex(Electra::FCodecTypeFormat::EType::Audio)].Num())
+				{
+					return Tracks[UsableTrackArrayIndicesByType[CodecTypeIndex(Electra::FCodecTypeFormat::EType::Audio)][InTrackIndex]]->Duration;
+				}
+				break;
+			}
+			default:
+			{
+				break;
+			}
+		}
+	}
+	return TOptional<FTimespan>();
+}
+
+
 bool FElectraProtronPlayer::FImpl::QueryCacheState(EMediaCacheState InState, TRangeSet<FTimespan>& OutTimeRanges)
 {
 	if (InState == EMediaCacheState::Loading)

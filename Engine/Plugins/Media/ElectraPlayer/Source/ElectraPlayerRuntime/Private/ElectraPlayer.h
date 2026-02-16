@@ -131,6 +131,7 @@ public:
 	bool SelectTrack(EMediaTrackType InTrackType, int32 InTrackIndex) override;
 	bool SetTrackFormat(EMediaTrackType InTrackType, int32 InTrackIndex, int32 InFormatIndex) override;
 	bool SetVideoTrackFrameRate(int32 InTrackIndex, int32 InFormatIndex, float InFrameRate) override;
+	TOptional<FTimespan> GetTrackDuration(EMediaTrackType InTrackType, int32 InTrackIndex) const override;
 
 	//-------------------------------------------------------------------------
 	// Methods from IAdaptiveStreamingPlayerMetrics

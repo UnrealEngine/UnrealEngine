@@ -250,6 +250,7 @@ public:
 	bool GetVideoTrackFormat(int32 InTrackIndex, int32 InFormatIndex, FMediaVideoTrackFormat& OutFormat);
 	bool SelectTrack(EMediaTrackType InTrackType, int32 InTrackIndex);
 	bool SetTrackFormat(EMediaTrackType InTrackType, int32 InTrackIndex, int32 InFormatIndex);
+	TOptional<FTimespan> GetTrackDuration(EMediaTrackType InTrackType, int32 InTrackIndex);
 	bool QueryCacheState(EMediaCacheState InState, TRangeSet<FTimespan>& OutTimeRanges);
 	int32 GetSampleCount(EMediaCacheState InState);
 

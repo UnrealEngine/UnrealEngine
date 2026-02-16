@@ -613,6 +613,16 @@ FString FMediaPlayerFacade::GetTrackLanguage(EMediaTrackType TrackType, int32 Tr
 	return CurrentPlayer->GetTracks().GetTrackLanguage((EMediaTrackType)TrackType, TrackIndex);
 }
 
+TOptional<FTimespan> FMediaPlayerFacade::GetTrackDuration(EMediaTrackType TrackType, int32 TrackIndex) const
+{
+	TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> CurrentPlayer(Player);
+	if (!CurrentPlayer.IsValid())
+	{
+		return TOptional<FTimespan>();
+	}
+	return CurrentPlayer->GetTracks().GetTrackDuration((EMediaTrackType)TrackType, TrackIndex);
+}
+
 
 float FMediaPlayerFacade::GetVideoTrackAspectRatio(int32 TrackIndex, int32 FormatIndex) const
 {

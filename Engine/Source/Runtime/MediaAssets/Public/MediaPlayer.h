@@ -428,6 +428,16 @@ public:
 	MEDIAASSETS_API TOptional<FTimecode> GetVideoTimecode() const;
 
 	/**
+	 * Gets the duration of a specific track, if available.
+	 * Availability depends on the media format and player implementation.
+	 * If unset only the overall media duration can be used.
+	 *
+	 * @return An optional time span representing the duration.
+	 * @see GetDuration
+	 */
+	MEDIAASSETS_API TOptional<FTimespan> GetTrackDuration(EMediaPlayerTrack TrackType, int32 TrackIndex) const;
+
+	/**
 	 * Get the human readable name of the specified track.
 	 *
 	 * @param TrackType The type of track.

@@ -442,6 +442,16 @@ public:
 	MEDIAUTILS_API FString GetTrackLanguage(EMediaTrackType TrackType, int32 TrackIndex) const;
 
 	/**
+	 * Gets the duration of a specific track, if available.
+	 * Availability depends on the media format and player implementation.
+	 * If unset only the overall media duration can be used.
+	 *
+	 * @return An optional time span representing the duration.
+	 * @see GetDuration
+	 */
+	MEDIAUTILS_API TOptional<FTimespan> GetTrackDuration(EMediaTrackType TrackType, int32 TrackIndex) const;
+
+	/**
 	 * Get the URL of the currently loaded media, if any.
 	 *
 	 * @return Media URL, or empty string if no media was loaded.

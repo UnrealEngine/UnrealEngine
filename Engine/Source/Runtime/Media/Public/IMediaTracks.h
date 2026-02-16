@@ -7,7 +7,8 @@
 #include "Math/IntPoint.h"
 #include "Math/Range.h"
 #include "Math/RangeSet.h"
-
+#include "Misc/Optional.h"
+#include "Misc/Timespan.h"
 
 /**
  * Enumerates available media track types.
@@ -87,6 +88,23 @@ struct FMediaVideoTrackFormat
 class IMediaTracks
 {
 public:
+
+	/**
+	 * Returns the duration of a specific track.
+	 *
+	 * If a media file contains multiple tracks each track may have different duration and
+	 * the overall media duration is typically reported as that from the longest track.
+	 *
+	 * For some applications it may be required to know the exact track duration for processing,
+	 * which is what this method returns if the media container, as well as the media player
+	 * used for playback has the ability to provide it.
+	 *
+	 * @param TrackType The type of track to query.
+	 * @param TrackIndex The index of the track to query.
+	 * @return The duration of the track if known.
+	 */
+	virtual TOptional<FTimespan> GetTrackDuration(EMediaTrackType TrackType, int32 TrackIndex) const
+	{ return TOptional<FTimespan>(); }
 
 	/**
 	 * Get details about the specified audio track format.
@@ -211,7 +229,7 @@ public:
 	 * Set the frame rate of the specified video track.
 	 *
 	 * Note that most players may not support overriding the video frame rate.
-	 * This feature is often only available on video capture media sources. 
+	 * This feature is often only available on video capture media sources.
 	 *
 	 * @param TrackIndex The index of the track (must be valid).
 	 * @param FormatIndex Index of the track format (must be valid).

@@ -426,6 +426,12 @@ FString UMediaPlayer::GetTrackLanguage(EMediaPlayerTrack TrackType, int32 TrackI
 }
 
 
+TOptional<FTimespan> UMediaPlayer::GetTrackDuration(EMediaPlayerTrack TrackType, int32 TrackIndex) const
+{
+	return PlayerFacade->GetTrackDuration((EMediaTrackType)TrackType, TrackIndex);
+}
+
+
 const FString& UMediaPlayer::GetUrl() const
 {
 	return PlayerFacade->GetUrl();

@@ -444,6 +444,12 @@ bool FElectraProtronPlayer::SetTrackFormat(EMediaTrackType InTrackType, int32 In
 	return Player.IsValid() ? Player->SetTrackFormat(InTrackType, InTrackIndex, InFormatIndex) : false;
 }
 
+TOptional<FTimespan> FElectraProtronPlayer::GetTrackDuration(EMediaTrackType InTrackType, int32 InTrackIndex) const
+{
+	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());
+	return Player.IsValid() ? Player->GetTrackDuration(InTrackType, InTrackIndex) : TOptional<FTimespan>();
+}
+
 bool FElectraProtronPlayer::QueryCacheState(EMediaCacheState InState, TRangeSet<FTimespan>& OutTimeRanges) const
 {
 	TSharedPtr<FImpl, ESPMode::ThreadSafe> Player(GetCurrentPlayer());

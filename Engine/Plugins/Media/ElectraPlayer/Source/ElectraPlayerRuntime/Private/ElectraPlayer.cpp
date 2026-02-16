@@ -3584,6 +3584,13 @@ bool FElectraPlayer::GetVideoTrackFormat(int32 InTrackIndex, int32 InFormatIndex
 	return false;
 }
 
+TOptional<FTimespan> FElectraPlayer::GetTrackDuration(EMediaTrackType InTrackType, int32 InTrackIndex) const
+{
+	TSharedPtr<Electra::FTrackMetadata, ESPMode::ThreadSafe> Meta = GetTrackStreamMetadata(InTrackType, InTrackIndex);
+	return Meta.IsValid() ? Meta->Duration : TOptional<FTimespan>();
+}
+
+
 /**
  * Selects a specified track for playback.
  *
