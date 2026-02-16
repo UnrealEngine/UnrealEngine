@@ -2676,15 +2676,22 @@ namespace {
     {
         ETypeConstraintFlags Constraints = ETypeConstraintFlags::None;
         const CNormalType* FlatType = &Type;
-        if (const CNormalType* CastableSuperType = StripCastable(*FlatType))
+        for (;;)
         {
-            Constraints |= ETypeConstraintFlags::Castable;
-            FlatType = CastableSuperType;
-        }
-        else if (const CNormalType* ConcreteSuperType = StripConcrete(*FlatType))
-        {
-            Constraints |= ETypeConstraintFlags::Concrete;
-            FlatType = ConcreteSuperType;
+            if (const CNormalType* CastableSuperType = StripCastable(*FlatType))
+            {
+                Constraints |= ETypeConstraintFlags::Castable;
+                FlatType = CastableSuperType;
+            }
+            else if (const CNormalType* ConcreteSuperType = StripConcrete(*FlatType))
+            {
+                Constraints |= ETypeConstraintFlags::Concrete;
+                FlatType = ConcreteSuperType;
+            }
+            else
+            {
+                break;
+            }
         }
         return {Constraints, &FixTypeVariable(*FlatType)};
     }

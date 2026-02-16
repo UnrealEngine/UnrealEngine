@@ -1600,7 +1600,7 @@ namespace SemanticTypeUtils
     VERSECOMPILER_API const CTypeBase* RemovePointer(const CTypeBase* Type /* can be null */, ETypePolarity Polarity);
     VERSECOMPILER_API const CTypeBase* RemoveReference(const CTypeBase* Type /* can be null */, ETypePolarity Polarity);
     VERSECOMPILER_API const CNormalType& StripVariableAndConstraints(const CNormalType&);
-    VERSECOMPILER_API const CNormalType& StripVariableAndConstraints(const CNormalType&, ETypeConstraintFlags& outConstraintFlags);
+    VERSECOMPILER_API const CNormalType& StripVariableAndConstraints(const CNormalType&, ETypeConstraintFlags& OutConstraintFlags);
     VERSECOMPILER_API CClassDefinition* EnclosingClassOfDataDefinition(const CDataDefinition* Def /* can be null */);
 
     VERSECOMPILER_API const CTypeBase* DecayReference(const CTypeBase*);

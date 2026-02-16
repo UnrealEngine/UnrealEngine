@@ -13371,77 +13371,80 @@ private:
         return nullptr;
     }
     
-    bool ValidateCastableTypeArgIsClassOrInterface(const CNormalType& NormalType)
+    bool IsValidCastableSubtypeArgument(const CNormalType& NormalType)
     {
-        return NormalType.IsA<CClass>()
-            || NormalType.IsA<CInterface>()
-            || NormalType.IsA<CCastableType>()
-            || &NormalType == &_Program->_anyType;
+        ETypeConstraintFlags ConstraintFlags;
+        const CNormalType& StrippedType = SemanticTypeUtils::StripVariableAndConstraints(NormalType, ConstraintFlags);
+        if (Enum_HasAnyFlags(ConstraintFlags, ETypeConstraintFlags::Castable))
+        {
+            return true;
+        }
+		if (StrippedType.IsA<CClass>())
+		{
+			return true;
+		}
+		if (StrippedType.IsA<CInterface>())
+		{
+			return true;
+		}
+        if (StrippedType.IsA<CAnyType>())
+        {
+            return true;
+        }
+        return false;
     }
 
     void EnqueueValidateCastableSubtypeUsesClassOrInterface(const CNormalType& NormalType, const Vst::Node* InnerTypeVst)
     {
-        EnqueueDeferredTask(Deferred_FinalValidation, [this, InnerTypeVst, &NormalType]()
+        EnqueueDeferredTask(Deferred_FinalValidation, [this, InnerTypeVst, &NormalType] {
+            if (!IsValidCastableSubtypeArgument(NormalType))
             {
-                bool bValid = false;
-                if (const CTypeVariable* TypeVar = NormalType.AsNullable<CTypeVariable>())
-                {
-                    if (const CTypeBase* TypeVarType = TypeVar->GetPositiveType())
-                    {
-                        const CTypeType& TypeType = TypeVarType->GetNormalType().AsChecked<CTypeType>();
-                        bValid = ValidateCastableTypeArgIsClassOrInterface(TypeType.PositiveType()->GetNormalType());
-                    }
-                }
-                else
-                {
-                    bValid = ValidateCastableTypeArgIsClassOrInterface(NormalType);
-                }
-
-                if (!bValid)
-                {
-                    AppendGlitch(
-                        InnerTypeVst,
-                        EDiagnostic::ErrSemantic_IncompatibleArgument,
-                        CUTF8String("castable_subtype argument `%s` must be a class or interface type.", NormalType.AsCode().AsCString()));
-                }
-            });
+                AppendGlitch(
+                    InnerTypeVst,
+                    EDiagnostic::ErrSemantic_IncompatibleArgument,
+                    CUTF8String("castable_subtype argument `%s` must be a class or interface type.", NormalType.AsCode().AsCString()));
+            }
+        });
     }
 
-    bool ValidateConcreteTypeArgIsClassOrInterface(const CNormalType& NormalType)
+    bool IsValidConcreteSubtypeArgument(const CNormalType& NormalType)
     {
-        return NormalType.IsA<CClass>()
-            || NormalType.IsA<CInterface>()
-            || NormalType.IsA<CConcreteType>()
-            || &NormalType == &_Program->_anyType
-            || &NormalType == &_Program->_comparableType;
+        ETypeConstraintFlags ConstraintFlags;
+        const CNormalType& StrippedType = SemanticTypeUtils::StripVariableAndConstraints(NormalType, ConstraintFlags);
+        if (Enum_HasAnyFlags(ConstraintFlags, ETypeConstraintFlags::Concrete))
+        {
+            return true;
+        }
+        if (StrippedType.IsA<CClass>())
+        {
+            return true;
+        }
+        if (StrippedType.IsA<CInterface>())
+        {
+            return true;
+        }
+        if (StrippedType.IsA<CAnyType>())
+        {
+            return true;
+        }
+        if (StrippedType.IsA<CComparableType>())
+        {
+            return true;
+        }
+        return false;
     }
 
     void EnqueueValidateConcreteSubtypeUsesClassOrInterface(const CNormalType& NormalType, const Vst::Node* InnerTypeVst)
     {
-        EnqueueDeferredTask(Deferred_FinalValidation, [this, InnerTypeVst, &NormalType]()
+        EnqueueDeferredTask(Deferred_FinalValidation, [this, InnerTypeVst, &NormalType] {
+            if (!IsValidConcreteSubtypeArgument(NormalType))
             {
-                bool bValid = false;
-                if (const CTypeVariable* TypeVar = NormalType.AsNullable<CTypeVariable>())
-                {
-                    if (const CTypeBase* TypeVarType = TypeVar->GetPositiveType())
-                    {
-                        const CTypeType& TypeType = TypeVarType->GetNormalType().AsChecked<CTypeType>();
-                        bValid = ValidateConcreteTypeArgIsClassOrInterface(TypeType.PositiveType()->GetNormalType());
-                    }
-                }
-                else
-                {
-                    bValid = ValidateConcreteTypeArgIsClassOrInterface(NormalType);
-                }
-
-                if (!bValid)
-                {
-                    AppendGlitch(
-                        InnerTypeVst,
-                        EDiagnostic::ErrSemantic_IncompatibleArgument,
-                        CUTF8String("concrete_subtype argument `%s` must be a class or interface type.", NormalType.AsCode().AsCString()));
-                }
-            });
+                AppendGlitch(
+                    InnerTypeVst,
+                    EDiagnostic::ErrSemantic_IncompatibleArgument,
+                    CUTF8String("concrete_subtype argument `%s` must be a class or interface type.", NormalType.AsCode().AsCString()));
+            }
+        });
     }
 
     //-------------------------------------------------------------------------------------------------
