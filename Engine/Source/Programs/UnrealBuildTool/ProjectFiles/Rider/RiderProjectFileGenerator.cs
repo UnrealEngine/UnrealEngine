@@ -396,10 +396,10 @@ namespace UnrealBuildTool
 
 					ProjectTarget ProjectTarget = new ProjectTarget
 					(
-						TargetRules: TargetRulesObject,
 						TargetFilePath: TargetFilePath,
 						ProjectFilePath: ProjectFilePath,
 						UnrealProjectFilePath: CheckProjectFile,
+						TargetRules: TargetRulesObject,
 						SupportedPlatforms: TargetRulesObject.GetSupportedPlatforms()
 							.Where(x => UEBuildPlatform.TryGetBuildPlatform(x, out _)).ToArray(),
 						CreateRulesDelegate: (Platform, Configuration) =>
