@@ -120,7 +120,7 @@ namespace BuildPatchServices
 		};
 
 		UE::FMutex OpenedFileHandlesLock; 
-		// This is keyed off the installation path and the filename, but NOT the per file subdirectory.
+		// This is keyed off the resolved file name (including subdirectory mapping)
 		TMap<FString, TUniquePtr<FOpenedFile>> OpenedFileHandles;
 
 		// The index (ChunkReferenceTracker->GetCurrentUsageIndex) at which our files will get deleted due to destructive install to make room for
@@ -438,29 +438,25 @@ namespace BuildPatchServices
 					break;
 				}
 
-				FString FullFilename = FoundInstallDirectory / FileChunkPart.InstalledFileManifest->Filename;
-
-
 				// We use the internal FArchive pointer so that we don't have to hold the file handle
 				// lock over the read - the uniqueptr might move around, but the managed pointer will not.
 				// We do know that our specific file won't get deleted until we are done, but it's possible that
 				// multiple threads are here looking for the same file.
 				FOpenedFile* OpenedFile = nullptr;
 				{
+					const FString DiskFileName = FBuildPatchUtils::ResolveInstallationFileName(FoundInstallDirectory, PerFileSubdirectories, FileChunkPart.InstalledFileManifest->Filename);
 					OpenedFileHandlesLock.Lock();
-					TUniquePtr<FOpenedFile>* OpenedFilePtr = OpenedFileHandles.Find(FullFilename); // this is purposely keyed WITHOUT the per file subdir.
+					TUniquePtr<FOpenedFile>* OpenedFilePtr = OpenedFileHandles.Find(DiskFileName);
 					if (OpenedFilePtr == nullptr)
 					{
-						TRACE_CPUPROFILER_EVENT_SCOPE(Install_OpenSource);
-
-						const FString DiskFileName = FBuildPatchUtils::ResolveInstallationFileName(FoundInstallDirectory, PerFileSubdirectories, FileChunkPart.InstalledFileManifest->Filename);
+						TRACE_CPUPROFILER_EVENT_SCOPE(Install_OpenSource);					
 						TUniquePtr<FArchive> NewReader = FileSystem->CreateFileReader(*DiskFileName);
 						if (NewReader.IsValid())
 						{
 							TUniquePtr<FOpenedFile> NewOpenedFile = MakeUnique<FOpenedFile>(MoveTemp(NewReader));
 
-							OpenedFileHandles.Add(FullFilename, MoveTemp(NewOpenedFile));
-							OpenedFilePtr = OpenedFileHandles.Find(FullFilename);
+							OpenedFileHandles.Add(DiskFileName, MoveTemp(NewOpenedFile));
+							OpenedFilePtr = OpenedFileHandles.Find(DiskFileName);
 						}
 					}
 					if (OpenedFilePtr)

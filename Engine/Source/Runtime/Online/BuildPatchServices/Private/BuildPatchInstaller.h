@@ -389,10 +389,11 @@ namespace BuildPatchServices
 		/**
 		 * Checks a particular file in the install directory to see if it needs backing up, and does so if necessary.
 		 * @param Filename                      The filename to check, which should match a filename in a manifest.
+		 * @param PerFileSubdirectories         Per-file subdirectory mapping to use when resolving paths
 		 * @param bDiscoveredByVerification     Optional, whether the file was detected changed already by verification stage. Default: false.
 		 * @return    Returns true if there were no errors.
 		 */
-		bool BackupFileIfNecessary(const FString& Filename, bool bDiscoveredByVerification = false);
+		bool BackupFileIfNecessary(const FString& Filename, const TMap<FString, FString>& PerFileSubdirectories, bool bDiscoveredByVerification = false);
 
 		/**
 		 * Delete empty directories from an installation.
@@ -402,11 +403,12 @@ namespace BuildPatchServices
 
 		/**
 		 * Remove from the set any files that do not exist.
-		 * @param RootDirectory     Root Directory for search.
-		 * @param Files             Set of fles to filter.
+		 * @param RootDirectory             Root Directory for search.
+		 * @param PerFileSubdirectories     Per-file subdirectory mapping to use when resolving paths
+		 * @param Files                     Set of files to filter.
 		 * @param bResolveInstallationFileName If true, instead of appending the RootDirectory / FilesName, call ResolveInstallationFileName on the file.
 		 */
-		void FilterToExistingFiles(const FString& RootDirectory, TSet<FString>& Files, bool bResolveInstallationFileName);
+		void FilterToExistingFiles(const FString& RootDirectory, const TMap<FString, FString>& PerFileSubdirectories, TSet<FString>& Files, bool bResolveInstallationFileName);
 
 		/**
 		 * Attempt to remove a file, using configured retries.

@@ -1688,12 +1688,12 @@ namespace BuildPatchServices
 		}
 	}
 
-	void FBuildPatchInstaller::FilterToExistingFiles(const FString& RootDirectory, TSet<FString>& Files, bool bResolveInstallationFileName)
+	void FBuildPatchInstaller::FilterToExistingFiles(const FString& RootDirectory, const TMap<FString, FString>& PerFileSubdirectories, TSet<FString>& Files, bool bResolveInstallationFileName)
 	{
 		for (auto FilesIt = Files.CreateIterator(); FilesIt; ++FilesIt)
 		{
 			const FString DiskFileName = bResolveInstallationFileName ? 
-				FBuildPatchUtils::ResolveInstallationFileName(Configuration.InstallDirectory, NewPerFileSubdirectories, *FilesIt) 
+				FBuildPatchUtils::ResolveInstallationFileName(Configuration.InstallDirectory, PerFileSubdirectories, *FilesIt)
 			: (RootDirectory / *FilesIt);
 			if (!FileSystem->FileExists(*DiskFileName))
 			{
@@ -1780,13 +1780,14 @@ namespace BuildPatchServices
 				// Get list of all expected files
 				TSet<FString> FilesToRelocate;
 				ManifestSet->GetExpectedFiles(FilesToRelocate);
-				FilterToExistingFiles(InstallStagingDir, FilesToRelocate, false);
+				FilterToExistingFiles(InstallStagingDir, NewPerFileSubdirectories, FilesToRelocate, false);
 				FilesToRelocate.Sort(TLess<FString>());
 
 				// First handle files that should be removed for patching
 				TSet<FString> FilesToRemove;
 				ManifestSet->GetRemovableFiles(FilesToRemove);
-				FilterToExistingFiles(Configuration.InstallDirectory, FilesToRemove, true);
+				// Note, this is using the OLD subdirectory mapping since we are concerned with files that may not exist in the new manifest
+				FilterToExistingFiles(Configuration.InstallDirectory, OldPerFileSubdirectories, FilesToRemove, true);
 				FilesToRemove.Sort(TLess<FString>());
 
 				// Counters for progress tracking.
@@ -1807,8 +1808,8 @@ namespace BuildPatchServices
 				// Perform all of the removals
 				for (auto FileToRemove = FilesToRemove.CreateConstIterator(); FileToRemove && !InstallerError->HasError(); ++FileToRemove)
 				{
-					BackupFileIfNecessary(*FileToRemove);
-					const FString FullFilename = FBuildPatchUtils::ResolveInstallationFileName(Configuration.InstallDirectory, NewPerFileSubdirectories, *FileToRemove);
+					BackupFileIfNecessary(*FileToRemove, OldPerFileSubdirectories);
+					const FString FullFilename = FBuildPatchUtils::ResolveInstallationFileName(Configuration.InstallDirectory, OldPerFileSubdirectories, *FileToRemove);
 					uint32 ErrorCode = 0;
 					bool bDeleteSuccess = RemoveFileWithRetries(FullFilename, ErrorCode);
 					if (bDeleteSuccess)
@@ -1833,7 +1834,7 @@ namespace BuildPatchServices
 					const bool bOldFileExists = FileSystem->FileExists(*DestFilename);
 					if (bOldFileExists)
 					{
-						BackupFileIfNecessary(*FileToRelocate);
+						BackupFileIfNecessary(*FileToRelocate, NewPerFileSubdirectories);
 						uint32 ErrorCode = 0;
 						bool bDeleteSuccess = RemoveFileWithRetries(DestFilename, ErrorCode);
 						if (!bDeleteSuccess)
@@ -1949,7 +1950,7 @@ namespace BuildPatchServices
 		{
 			for (const FString& CorruptFile : CorruptFiles)
 			{
-				BackupFileIfNecessary(CorruptFile, true);
+				BackupFileIfNecessary(CorruptFile, NewPerFileSubdirectories, true);
 				FString StagedFile = InstallStagingDir / CorruptFile;
 				if (FileSystem->FileExists(*StagedFile))
 				{
@@ -1977,9 +1978,9 @@ namespace BuildPatchServices
 		return bVerifySuccessful;
 	}
 
-	bool FBuildPatchInstaller::BackupFileIfNecessary(const FString& Filename, bool bDiscoveredByVerification /*= false */)
+	bool FBuildPatchInstaller::BackupFileIfNecessary(const FString& Filename, const TMap<FString, FString>& PerFileSubdirectories, bool bDiscoveredByVerification /*= false */)
 	{
-		const FString InstalledFilename = FBuildPatchUtils::ResolveInstallationFileName(Configuration.InstallDirectory, NewPerFileSubdirectories, Filename);
+		const FString InstalledFilename = FBuildPatchUtils::ResolveInstallationFileName(Configuration.InstallDirectory, PerFileSubdirectories, Filename);
 		const FString BackupFilename = Configuration.BackupDirectory / Filename;
 		const bool bBackupOriginals = !Configuration.BackupDirectory.IsEmpty();
 		// Skip if not doing backups
