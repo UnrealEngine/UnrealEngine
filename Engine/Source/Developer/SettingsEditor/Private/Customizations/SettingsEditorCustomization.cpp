@@ -75,17 +75,32 @@ void FSettingsEditorCustomization::CustomizeDetails(IDetailLayoutBuilder& InDeta
 {
 	TArray<TWeakObjectPtr<UObject>> SettingsObjects;
 	InDetailLayoutBuilder.GetObjectsBeingCustomized(SettingsObjects);
-	
-	ISettingsEditorModule* SettingsEditorModule = FModuleManager::GetModulePtr<ISettingsEditorModule>(TEXT("SettingsEditor"));
-	FName SearchContext = NAME_None;
-	if (const TSharedPtr<IDetailsView> DetailsView = InDetailLayoutBuilder.GetDetailsViewSharedPtr())
+
+	static const FTextFormat TokenCombineFormat = INVTEXT("{0} {1}");
+	static const FText SearchKeyCVar = LOCTEXT("SearchKeyCVar", "CVar:");
+	static const FTextFormat TokenDelimiter = INVTEXT("\"{0}\""); // Use for strict search instead of partial...
+
+	ISettingsEditorModule::FSearchTerm* CVarSearchTerm = nullptr;
+	if (ISettingsEditorModule* SettingsEditorModule = FModuleManager::GetModulePtr<ISettingsEditorModule>(TEXT("SettingsEditor")))
 	{
-		SearchContext = DetailsView->GetIdentifier();
+		if (const TSharedPtr<IDetailsView> DetailsView = InDetailLayoutBuilder.GetDetailsViewSharedPtr())
+		{
+			const FName SearchContext = DetailsView->GetIdentifier();
+			if (SettingsEditorModule->RegisterSearchTerm(SearchContext, SearchKeyCVar.ToString()))
+			{
+				CVarSearchTerm = SettingsEditorModule->FindSearchTerm(SearchContext, SearchKeyCVar.ToString());
+				CVarSearchTerm->Label = LOCTEXT("SearchKeyCVarLabel", "CVar");
+				CVarSearchTerm->Tooltip = LOCTEXT("SearchKeyCVarTooltip", "Filters properties to show those with a Console Variable");
+				CVarSearchTerm->IconStyleSetName = "OutputLogStyle";
+				CVarSearchTerm->IconStyleName = "DebugConsole.Icon";
+				CVarSearchTerm->DisallowedSections.Add(TEXT("InputBindings")); // Keyboard Shortcuts
+				CVarSearchTerm->AllowedSections.Add(NAME_None); // All section
+				// No need to show filter buttons in Editor settings
+				CVarSearchTerm->bShowFilter = !SearchContext.IsEqual("Editor");
+			}
+		}
 	}
 
-	static const FText SearchKeyCVar = LOCTEXT("SearchKeyCVar", "CVar");
-	static const FTextFormat SearchFormat = INVTEXT("{0}={1}");
-	static const FTextFormat TokenDelimiter = INVTEXT("\"{0}\"");
 	for (const TWeakObjectPtr<UObject>& SettingsObject : SettingsObjects)
 	{
 		TStrongObjectPtr<UObject> PinnedSettingsObject = SettingsObject.Pin();
@@ -115,7 +130,7 @@ void FSettingsEditorCustomization::CustomizeDetails(IDetailLayoutBuilder& InDeta
 			}
 			
 			const FString& CVar = SettingsProperty->GetMetaData(TEXT("ConsoleVariable"));
-			if (!CVar.IsEmpty())
+			if (CVarSearchTerm != nullptr && !CVar.IsEmpty())
 			{
 				FDetailWidgetRow& Row = PropertyRow->CustomWidget(true);
 				Row.NameContent()
@@ -138,18 +153,19 @@ void FSettingsEditorCustomization::CustomizeDetails(IDetailLayoutBuilder& InDeta
 				FText FilterText = FText::FormatOrdered(TokenDelimiter, FText::FromString(CVar));
 
 				// Register search key and value for settings editor suggestions
-				if (SettingsEditorModule)
+				CVarSearchTerm->Values.Add(CVar);
+				
+				// Only allow this search term in the section specified by the settings object name
 				{
-					ISettingsEditorModule::FSearchTerm SearchTerm
+					FString NativeDisplayName = PinnedSettingsObject->GetClass()->GetMetaData("DisplayName");
+					if (NativeDisplayName.IsEmpty())
 					{
-						.ContainerName = SearchContext,
-						.Key = SearchKeyCVar.ToString(),
-						.Value = FilterText.ToString()
-					};
-					SettingsEditorModule->RegisterSearchTerm(SearchTerm);
+						NativeDisplayName = FName::NameToDisplayString(PinnedSettingsObject->GetClass()->GetName(), false);
+					}
+					CVarSearchTerm->AllowedSections.Add(FName(NativeDisplayName));
 				}
 
-				FilterText = FText::FormatOrdered(SearchFormat, SearchKeyCVar.ToLower(), FilterText);
+				FilterText = FText::FormatOrdered(TokenCombineFormat, SearchKeyCVar.ToLower(), FilterText);
 				Row.FilterString(FilterText);
 			}
 			else

@@ -67,35 +67,83 @@ public:
 
 	struct FSearchTerm
 	{
-		/** In what context is this search term used (i.e. project/editor) */
-		FName ContainerName;
-		
-		/** The key used to show suggestions values (i.e. cvar/keybind) */
-		FString Key;
-		
-		/** The value used for the actual search along the key */
-		FString Value;
+		/** Used to show this search term in the UI */
+		FText Label;
+
+		/** Tooltip text to show on the filter button */
+		FText Tooltip;
+
+		/** Name of the style set to query icon from */
+		FName IconStyleSetName;
+
+		/** Name of the resource to use for the icon */
+		FName IconStyleName;
+
+		/** Results that should be listed and suggested for this search term */
+		TSet<FString> Values;
+
+		/** Only show this search term and filter in those sections */
+		TSet<FName> AllowedSections;
+
+		/** Do not show this search term and filter in those sections */
+		TSet<FName> DisallowedSections;
+
+		/** Show/hide filter toggle button in the UI or only show suggestions */
+		bool bShowFilter = true;
+
+		/** Returns whether this search term is allowed in a section */
+		bool PassesSectionFilter(FName InSection) const
+		{
+			if (DisallowedSections.Contains(InSection))
+			{
+				return false;
+			}
+
+			if (AllowedSections.IsEmpty() || AllowedSections.Contains(InSection))
+			{
+				return true;
+			}
+
+			return false;
+		}
 	};
 
 	/**
-	 * Registers search terms for suggestions
-	 * 
-	 * @param InSearchTerm The context, key and value to register
+	 * Registers a search term for a specific container and key, does nothing if it already exists
+	 * @param InContainerName The context for this search term (i.e. project/editor)
+	 * @param InKey The key used to show filter/suggestions values (i.e. cvar/keybind)
+	 * @return bool whether the search term is registered
 	 */
-	virtual void RegisterSearchTerm(const FSearchTerm& InSearchTerm) = 0;
+	virtual bool RegisterSearchTerm(FName InContainerName, const FString& InKey) = 0;
 
 	/** 
 	 * Delegate called when new search terms have been registered
 	 */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSearchTermsChanged, const FSearchTerm& /** SearchTerm */)
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSearchTermsChanged, FName /** InContainerName */, const FString& /** InKey */)
 	virtual FOnSearchTermsChanged::RegistrationType& OnSearchTermsChanged() = 0;
+
+	/**
+	 * Finds existing search term for a specific container and key
+	 * @param InContainerName The context for this search term (i.e. project/editor)
+	 * @param InKey The key used to show filter/suggestions values (i.e. cvar/keybind)
+	 * @return FSearchTerm* The search term for this container and key if any
+	 */
+	virtual FSearchTerm* FindSearchTerm(FName InContainerName, const FString& InKey) = 0;
 	
 	/**
-	 * Find search terms based on container name
-	 * 
-	 * @param InContainerName The container name for context
+	 * Finds existing search term for a specific container and key (const version)
+	 * @param InContainerName The context for this search term (i.e. project/editor)
+	 * @param InKey The key used to show filter/suggestions values (i.e. cvar/keybind)
+	 * @return const FSearchTerm* The search term for this container and key if any
 	 */
-	virtual const TMap<FString, TSet<FString>>* FindSearchTerms(FName InContainerName) const = 0;
+	virtual const FSearchTerm* FindSearchTerm(FName InContainerName, const FString& InKey) const = 0;
+
+	/**
+	 * Finds existing search terms for a specific container
+	 * @param InContainerName The context for this search term (i.e. project/editor)
+	 * @return TMap<FString, FSearchTerm>* The search terms for this container if any
+	 */
+	virtual const TMap<FString, FSearchTerm>* FindSearchTerms(FName InContainerName) const = 0;
 
 	/** Virtual destructor. */
 	virtual ~ISettingsEditorModule() override = default;

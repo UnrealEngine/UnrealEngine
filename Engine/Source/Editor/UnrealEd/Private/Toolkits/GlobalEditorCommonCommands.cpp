@@ -159,7 +159,7 @@ void FGlobalEditorCommonCommands::MapActions(TSharedRef<FUICommandList>& Toolkit
 	
 	ToolkitCommands->MapAction(
 		GlobalEditorCommands.OpenKeyboardShortcuts,
-		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OpenSettings, FName("Editor"), FName("General"), FName("InputBindings")));
+		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OpenSettings, FName("Editor"), FName("Shortcuts"), FName("InputBindings")));
 	
 	ToolkitCommands->MapAction(
 		GlobalEditorCommands.OpenProjectSettings,

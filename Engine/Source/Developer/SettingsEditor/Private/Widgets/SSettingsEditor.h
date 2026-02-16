@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "ISettingsCategory.h"
 #include "ISettingsContainer.h"
 #include "ISettingsEditorModel.h"
@@ -16,8 +17,9 @@
 
 class IDetailsView;
 class SAssetSearchBox;
+class SBox;
 class SScrollBox;
-class SVerticalBox;
+class SSettingsEditorCategoryTree;
 class USettingsEditorMenuContext;
 class UToolMenu;
 enum class ECheckBoxState : uint8;
@@ -33,6 +35,8 @@ class SSettingsEditor
 	, public FNotifyHook
 {
 public:
+	/** Menu toolbar Identifier */
+	static FLazyName SettingsEditorToolbarName;
 
 	SLATE_BEGIN_ARGS(SSettingsEditor) { }
 		SLATE_EVENT( FSimpleDelegate, OnApplicationRestartRequired )
@@ -69,14 +73,6 @@ protected:
 	 */
 	TWeakObjectPtr<UObject> GetSelectedSettingsObject() const;
 
-	/**
-	 * Creates a widget for the given settings category.
-	 *
-	 * @param Category The category to create the widget for.
-	 * @return The created widget.
-	 */
-	TSharedRef<SWidget> MakeCategoryWidget( const ISettingsCategoryRef& Category, const TArray<ISettingsSectionPtr>& InSections );
-
 
 	/**
 	 * Reports a preference changed event to the analytics system.
@@ -86,37 +82,18 @@ protected:
 	 */
 	void RecordPreferenceChangedAnalytics( ISettingsSectionPtr SelectedSection, const FPropertyChangedEvent& PropertyChangedEvent ) const;
 
-	/** Reloads the settings categories. */
-	void ReloadCategories();
-
-
 private:
-	static void FillSettingsFiltersSection(UToolMenu* InMenu);
-	static FToolMenuEntry CreateFiltersCheckboxEntry(const USettingsEditorMenuContext* InContext, const FString& InKey, const TSet<FString>& InValues);
+	static const FTextFormat TokenCombineFormat;
+	static const FTextFormat TokenDelimiter;
 
-	/** Callback for when the user's culture has changed. */
-	void HandleCultureChanged();
+	static void FillSettingsFiltersSection(UToolMenu* InMenu);
+	static FToolMenuEntry CreateFiltersCheckboxEntry(const ISettingsEditorModule* InSettingsEditorModule, const USettingsEditorMenuContext* InContext, const FString& InKey, const TSet<FString>& InValues);
 
 	/** Callback for changing the selected settings section. */
 	void HandleModelSelectionChanged();
 
-	/** Callback for navigating a settings section link. */
-	void HandleSectionLinkNavigate( ISettingsSectionPtr Section );
-
-	/** Callback for navigating the all settings link. */
-	void HandleAllSectionsLinkNavigate();
-
-	/** Callback for getting the visibility of a section link image. */
-	EVisibility HandleSectionLinkImageVisibility( ISettingsSectionPtr Section ) const;
-
-	/** Callback for getting the visibility of a the all sections link image. */
-	EVisibility HandleAllSectionsLinkImageVisibility() const;
-
 	/** Callback for determining the visibility of the settings box. */
 	EVisibility HandleSettingsBoxVisibility() const;
-
-	/** Callback for the modification of categories in the settings container. */
-	void HandleSettingsContainerCategoryModified( const FName& CategoryName );
 
 	/** Callback for checking whether the settings view is enabled. */
 	bool HandleSettingsViewEnabled() const;
@@ -124,30 +101,36 @@ private:
 	/** Callback for determining the visibility of the settings view. */
 	EVisibility HandleSettingsViewVisibility() const;
 
-	/** Callback when the timer has been ticked to refresh the categories latently. */
-	bool UpdateCategoriesCallback(float InDeltaTime);
-
 	/** Callback for exporting all sections as a single ini. */
 	FReply HandleExportButtonClicked();
 
 	/** Callback for importing all sections from a single ini. */
 	FReply HandleImportButtonClicked();
 
-	FText GetSearchToolTipText() const;
+	FText GetSearchHintText() const;
 	void OnSearchTextChanged(const FText& InText);
 	void OnSearchTextCommitted(const FText& InText, ETextCommit::Type InType);
 	void OnAssetSearchSuggestionFilter(const FText& InText, TArray<FAssetSearchBoxSuggestion>& OutSuggestion, FText& OutText);
 	FText OnAssetSearchSuggestionChosen(const FText& InText, const FString& InSuggestion);
 
 	void ToggleSearchFilterAction(FString InFilter);
-	ECheckBoxState IsSearchFilterActive(FString InFilter, bool bInStrictCompare);
-	void SetSearchFilter(FString InSearchTerm);
+	ECheckBoxState IsSearchFilterActive(FString InFilter);
+	void SetSearchFilter(const FText& InSearch, bool bInStrict = false);
+	bool IsSearchFilterVisible(FString InSearchTerm) const;
+	FName GetSelectedSectionName() const;
+	FText GetSearchFilterTooltip(const ISettingsEditorModule* InSettingsEditorModule, FString InKey) const;
 
-	/** Holds the vertical box for settings categories. */
-	TSharedPtr<SVerticalBox> CategoriesBox;
+	void OnSectionSelectionChanged(TSharedPtr<ISettingsSection> InSection);
+	FReply OnSearchKeyDownHandler(const FGeometry& InGeometry, const FKeyEvent& InEvent);
+	void OnSearchTermsChanged(FName InContainerName, const FString& InKey);
+
+	void UpdateToolbarMenu();
+
+	/** Holds the settings category tree. */
+	TSharedPtr<SSettingsEditorCategoryTree> CategoryTree;
 
 	/** Holds the overlay slot for custom widgets. */
-	SOverlay::FOverlaySlot* CustomWidgetSlot;
+	SOverlay::FOverlaySlot* CustomWidgetSlot = nullptr;
 
 	/** Holds a pointer to the view model. */
 	ISettingsEditorModelPtr Model;
@@ -160,13 +143,22 @@ private:
 
 	/** Delegate called when this settings editor requests that the user be notified that the application needs to be restarted for some setting changes to take effect */
 	FSimpleDelegate OnApplicationRestartRequiredDelegate;
-
-	/** Is the active timer registered to refresh categories after the settings changed. */
-	bool bIsActiveTimerRegistered;
 	
 	/** Are we showing all settings at once */
-	bool bShowingAllSettings;
+	bool bShowingAllSettings = false;
 
 	/** Actual search box with suggestions */
 	TSharedPtr<SAssetSearchBox> SearchBox;
+	
+	/** Used to detect when to listen for key down events */
+	bool bAutoDetectKeybind = false;
+	
+	/** Box for the horizontal menu toolbar */
+	TSharedPtr<SBox> MenuToolbarBox = nullptr;
+	
+	/** Handle for when an update is planned */
+	FTSTicker::FDelegateHandle MenuToolbarUpdateHandle;
+
+	/** Used to store active search key */
+	FString SearchKey;
 };

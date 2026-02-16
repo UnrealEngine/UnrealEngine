@@ -196,32 +196,58 @@ public:
 	{
 		ShouldRegisterSettingsDelegate = MoveTemp(InShouldRegisterSettingDelegate);
 	}
-	
-	virtual void RegisterSearchTerm(const FSearchTerm& InSearchTerm) override
+
+	virtual bool RegisterSearchTerm(FName InContainerName, const FString& InKey) override
 	{
-		if (InSearchTerm.ContainerName.IsNone())
+		if (InContainerName.IsNone() || InKey.IsEmpty())
 		{
-			return;
+			return false;
 		}
 
-		bool bAlreadyRegistered = false;
-		SearchTerms
-			.FindOrAdd(InSearchTerm.ContainerName)
-			.FindOrAdd(InSearchTerm.Key)
-			.Add(InSearchTerm.Value, &bAlreadyRegistered);
-
-		if (!bAlreadyRegistered)
+		// Already registered ?
+		if (FSearchTerm* SearchTerm = FindSearchTerm(InContainerName, InKey))
 		{
-			OnSearchTermsChangedDelegate.Broadcast(InSearchTerm);
+			return true;
 		}
+
+		TMap<FString, FSearchTerm>& ContainerKeys = SearchTerms.FindOrAdd(InContainerName);
+		ContainerKeys.FindOrAdd(InKey);
+
+		// Resort to display in alphabetical order
+		ContainerKeys.KeySort(TLess<FString>());
+
+		// Notify
+		OnSearchTermsChangedDelegate.Broadcast(InContainerName, InKey);
+
+		return true;
 	}
 	
 	virtual FOnSearchTermsChanged::RegistrationType& OnSearchTermsChanged() override
 	{
 		return OnSearchTermsChangedDelegate;
 	}
+
+	virtual FSearchTerm* FindSearchTerm(FName InContainerName, const FString& InKey) override
+	{
+		if (TMap<FString, FSearchTerm>* ContainerSearchTerms = SearchTerms.Find(InContainerName))
+		{
+			return ContainerSearchTerms->Find(InKey);
+		}
+
+		return nullptr;
+	}
 	
-	virtual const TMap<FString, TSet<FString>>* FindSearchTerms(FName InContainerName) const override
+	virtual const FSearchTerm* FindSearchTerm(FName InContainerName, const FString& InKey) const override
+	{
+		if (const TMap<FString, FSearchTerm>* ContainerSearchTerms = SearchTerms.Find(InContainerName))
+		{
+			return ContainerSearchTerms->Find(InKey);
+		}
+
+		return nullptr;
+	}
+
+	virtual const TMap<FString, FSearchTerm>* FindSearchTerms(FName InContainerName) const override
 	{
 		return SearchTerms.Find(InContainerName);
 	}
@@ -538,9 +564,9 @@ private:
 	FShouldRegisterSettingsDelegate ShouldRegisterSettingsDelegate;
 	
 	/** Used to store Context->Key->Values for search suggestions */
-	TMap<FName, TMap<FString, TSet<FString>>> SearchTerms;
-	
-	/** Delegate called when search suggestions changed */
+	TMap<FName, TMap<FString, FSearchTerm>> SearchTerms;
+
+	/** Used to broadcast change events */
 	FOnSearchTermsChanged OnSearchTermsChangedDelegate;
 };
 

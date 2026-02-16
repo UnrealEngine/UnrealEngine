@@ -1722,6 +1722,35 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 		Set( "HardwareTargeting.ScalableQuality", new IMAGE_BRUSH( "/Icons/HardwareTargeting/ScalableQuality", Icon64x64) );
 		Set( "HardwareTargeting.GraphicsUnspecified", new IMAGE_BRUSH( "/Icons/HardwareTargeting/GraphicsUnspecified", Icon64x64) );
 	}
+	
+	// SettingsEditor
+	{
+		Set( "SettingsEditor.ListBorder", new FSlateRoundedBoxBrush(FStyleColors::Recessed, 4.0f) );
+
+		constexpr float PaddingAmount = 2.0f;
+		constexpr float ExtraTopPadding = 12.f;
+		constexpr float ExtraBottomPadding = 8.f;
+		constexpr float AllPluginsExtraTopPadding = 9.f;
+		constexpr float AllPluginsExtraBottomPadding = 7.f;
+
+		Set( "CategoryTreeItem.PaddingAmount", PaddingAmount);
+		Set( "CategoryTreeItem.Root.BackgroundBrush", new FSlateNoResource );
+		Set( "CategoryTreeItem.Root.BackgroundPadding", FMargin(PaddingAmount, PaddingAmount + ExtraTopPadding, PaddingAmount, PaddingAmount + ExtraBottomPadding) );
+		Set( "CategoryTreeItem.Root.AllBackgroundPadding", FMargin(PaddingAmount, PaddingAmount + AllPluginsExtraTopPadding, PaddingAmount, PaddingAmount + AllPluginsExtraBottomPadding) );
+
+		const FTextBlockStyle ButtonStyleText = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("PrimaryButtonText");
+		FTextBlockStyle Text = FTextBlockStyle(ButtonStyleText);
+		Text.ColorAndOpacity = FStyleColors::Foreground;
+		Text.TransformPolicy = ETextTransformPolicy::ToUpper;
+		Set( "CategoryTreeItem.Root.Text", Text );
+		Set( "CategoryTreeItem.BackgroundBrush", new FSlateNoResource );
+		Set( "CategoryTreeItem.BackgroundPadding", FMargin(PaddingAmount) );
+
+		const FTextBlockStyle NormalStyleText = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
+		FTextBlockStyle CategoryText = FTextBlockStyle(NormalStyleText);
+		CategoryText.ColorAndOpacity = FStyleColors::Foreground;
+		Set( "CategoryTreeItem.Text", CategoryText );
+	}
 
 #endif // WITH_EDITOR
 
