@@ -2915,18 +2915,37 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::AddDynamicImports()
 						DynamicImportsIndex = ImportMap.Num();
 					}
 
-					FObjectImport& Import = ImportMap.AddDefaulted_GetRef();
-					Import.ObjectName = DynamicImport.PackageName;
-					Import.ClassPackage = GLongCoreUObjectPackageName;
-					Import.ClassName = NAME_Package;
-					Import.PackageName = NAME_None;
-					Import.SourceIndex = -1;
-					Import.bImportOptional = false;
-					Import.bImportPackageHandled = false;
-					Import.bImportSearchedFor = false;
-					Import.bImportFailed = false;
-					Import.XObject = nullptr;
-					Import.SourceLinker = nullptr;
+					// Create package import
+					FObjectImport& PackageImport = ImportMap.AddDefaulted_GetRef();
+					PackageImport.ObjectName = DynamicImport.PackageName;
+					PackageImport.ClassPackage = GLongCoreUObjectPackageName;
+					PackageImport.ClassName = NAME_Package;
+					PackageImport.PackageName = NAME_None;
+					PackageImport.SourceIndex = -1;
+					PackageImport.bImportOptional = false;
+					PackageImport.bImportPackageHandled = false;
+					PackageImport.bImportSearchedFor = false;
+					PackageImport.bImportFailed = false;
+					PackageImport.XObject = nullptr;
+					PackageImport.SourceLinker = nullptr;
+
+					if (!DynamicImport.ObjectName.IsNone())
+					{
+						// Create object import
+						FObjectImport& ObjectImport = ImportMap.AddDefaulted_GetRef();
+						ObjectImport.ObjectName = DynamicImport.ObjectName;
+						ObjectImport.ClassName = DynamicImport.ClassName;
+						ObjectImport.ClassPackage = DynamicImport.ClassPackage;
+						ObjectImport.OuterIndex = FPackageIndex::FromExport(ExportIndex);
+						ObjectImport.PackageName = DynamicImport.PackageName;
+						ObjectImport.SourceIndex = -1;
+						ObjectImport.bImportOptional = false;
+						ObjectImport.bImportPackageHandled = false;
+						ObjectImport.bImportSearchedFor = false;
+						ObjectImport.bImportFailed = false;
+						ObjectImport.XObject = nullptr;
+						ObjectImport.SourceLinker = nullptr;
+					}
 
 					if (DynamicImport.InstanceName != NAME_None && DynamicImport.InstanceName != DynamicImport.PackageName)
 					{

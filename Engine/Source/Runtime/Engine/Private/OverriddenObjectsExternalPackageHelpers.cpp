@@ -920,6 +920,10 @@ void FExternalObjectsOverrideHelper::ImportExternalOverrides(const FLinkerLoad& 
 
 				FDynamicImport Import;
 				Import.PackageName = Asset.PackageName;
+				Import.ObjectName = Asset.AssetName;
+				Import.ClassName = Asset.AssetClassPath.GetAssetName();
+				Import.ClassPackage = Asset.AssetClassPath.GetPackageName();
+
 				if (bIsInstanced)
 				{
 					Import.InstanceName = InstancingContext.RemapPackage(Asset.PackageName);
@@ -931,7 +935,7 @@ void FExternalObjectsOverrideHelper::ImportExternalOverrides(const FLinkerLoad& 
 					}
 
 					checkf(!Import.InstanceName.IsNone(), TEXT("Could find not the remapped package name for dynamic import package %s, in memory name %s"), *Asset.PackageName.ToString(), *PackageNameInMemory.ToString());
-				} 
+				}
 
 				OutDynamicImports.Add(Import);
 			}

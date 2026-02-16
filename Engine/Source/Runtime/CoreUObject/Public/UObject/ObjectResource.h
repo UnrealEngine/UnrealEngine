@@ -643,4 +643,23 @@ struct FDynamicImport
 	 * Optional instance name to rename the package.
 	 */
 	FName InstanceName;
+
+	/**
+	 * Object name within the package (optional).
+	 * If NAME_None, imports the package itself.
+	 * If set, imports a specific object within the package.
+	 */
+	FName ObjectName;
+
+	/**
+	 * Class name for the object being imported (optional).
+	 * Required when ObjectName is set.
+	 */
+	FName ClassName;
+
+	/**
+	 * Class package for the object being imported (optional).
+	 * Required when ObjectName is set.
+	 */
+	FName ClassPackage;
 };
