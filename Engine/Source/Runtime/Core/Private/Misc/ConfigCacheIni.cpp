@@ -5051,13 +5051,21 @@ bool FConfigCacheIni::EmptySectionsMatchingString( const TCHAR* SectionString, c
 	{
 		bool bSaveOpsDisabled = bAreFileOperationsDisabled;
 		bAreFileOperationsDisabled = true;
-		for (FConfigFile::TIterator It(*File); It; ++It)
+
+		TArray<FString> SectionsToEmpty;
+		for (FConfigFile::TConstIterator It = File->CreateConstIterator(); It; ++It)
 		{
-			if (It.Key().Contains(SectionString) )
+			if (It.Key().Contains(SectionString))
 			{
-				bEmptied |= EmptySection(*(It.Key()), Filename);
+				SectionsToEmpty.Add(It.Key());
 			}
 		}
+				
+		for (const FString& SectionNameString : SectionsToEmpty)
+		{
+			bEmptied |= EmptySection(*SectionNameString, Filename);
+		}
+
 		bAreFileOperationsDisabled = bSaveOpsDisabled;
 	}
 	return bEmptied;
