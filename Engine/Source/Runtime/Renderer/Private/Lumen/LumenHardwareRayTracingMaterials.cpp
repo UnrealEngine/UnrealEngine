@@ -298,7 +298,9 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBindings
 			if (SceneUniformBufferParameter.IsBound())
 			{
 				check(SceneUniformBufferParameter.GetBaseIndex() < Binding.NumUniformBuffers);
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				Binding.UniformBufferArray[SceneUniformBufferParameter.GetBaseIndex()] = GetSceneUniforms().GetBufferRHI(GraphBuilder);
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			if (NaniteUniformBufferParameter.IsBound())

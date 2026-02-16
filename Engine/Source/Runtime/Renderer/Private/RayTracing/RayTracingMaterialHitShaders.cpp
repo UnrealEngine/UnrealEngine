@@ -850,7 +850,9 @@ void FDeferredShadingSceneRenderer::SetupMaterialRayTracingHitGroupBindings(FRDG
 
 	// Scene UB is only needed when shader binding layout is not used because then it's bound via the global bindings
 	// Should ideally be lazy fetched during binding if needed
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FRHIUniformBuffer* SceneUB = GetSceneUniforms().GetBufferRHI(GraphBuilder);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FRHIUniformBuffer* NaniteRayTracingUB = Nanite::GRayTracingManager.GetUniformBufferRHI(GraphBuilder);
 
 	// material hit groups

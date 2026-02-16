@@ -184,6 +184,7 @@ class FExtensibleUniformBufferBase
 public:
 	// Get and re-create the UB if the cached parameters are modified.
 	RENDERCORE_API FRDGUniformBuffer* GetBufferGeneric(FRDGBuilder& GraphBuilder);
+	UE_DEPRECATED(5.8, "Use the RDG buffer accessor instead.")
 	RENDERCORE_API FRHIUniformBuffer* GetBufferRHI(FRDGBuilder& GraphBuilder);
 
 #if !UE_BUILD_SHIPPING

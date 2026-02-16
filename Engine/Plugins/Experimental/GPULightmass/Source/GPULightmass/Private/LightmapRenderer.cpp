@@ -1343,7 +1343,9 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 
 						MeshCommand.SetRayTracingShaderBindingsForHitGroup(BindingWriter.Get(),
 							View.ViewUniformBuffer,
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 							SceneUniforms.GetBufferRHI(GraphBuilder),
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							nullptr,
 							ShaderBindingData.SBTRecordIndex + RAY_TRACING_SHADER_SLOT_MATERIAL,
 							ShaderBindingData.RayTracingGeometry,
@@ -1353,7 +1355,9 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 
 						MeshCommand.SetRayTracingShaderBindingsForHitGroup(BindingWriter.Get(),
 							View.ViewUniformBuffer,
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 							SceneUniforms.GetBufferRHI(GraphBuilder),
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							nullptr,
 							ShaderBindingData.SBTRecordIndex + RAY_TRACING_SHADER_SLOT_SHADOW,
 							ShaderBindingData.RayTracingGeometry,
@@ -1371,7 +1375,9 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 
 					MeshCommand.SetRayTracingShaderBindingsForHitGroup(BindingWriter.Get(),
 						View.ViewUniformBuffer,
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						SceneUniforms.GetBufferRHI(GraphBuilder),
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						nullptr,
 						ShaderBindingData.SBTRecordIndex + RAY_TRACING_SHADER_SLOT_MATERIAL,
 						ShaderBindingData.RayTracingGeometry,
@@ -1381,7 +1387,9 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 
 					MeshCommand.SetRayTracingShaderBindingsForHitGroup(BindingWriter.Get(),
 						View.ViewUniformBuffer,
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						SceneUniforms.GetBufferRHI(GraphBuilder),
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						nullptr,
 						ShaderBindingData.SBTRecordIndex + RAY_TRACING_SHADER_SLOT_SHADOW,
 						ShaderBindingData.RayTracingGeometry,
