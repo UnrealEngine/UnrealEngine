@@ -38,7 +38,7 @@ namespace PCGEditorDefaultMode
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.2f)
 						->AddTab(PCGEditorTabs::ViewportID[0], ETabState::OpenedTab)
-						->AddTab(PCGEditorTabs::HLSLSourceID, ETabState::OpenedTab)
+						->AddTab(PCGEditorTabs::CodeEditorID, ETabState::OpenedTab)
 						->SetForegroundTab(FName(PCGEditorTabs::ViewportID[0]))
 					)
 					->Split // Node Graph
@@ -118,7 +118,7 @@ FPCGEditorDefaultMode::FPCGEditorDefaultMode(TSharedPtr<FPCGEditor> InPCGEditor)
 		{PCGEditorTabs::DeterminismID, PCGEditorDefaultMode::FCreateTabFactoryDelegate::CreateSP(InPCGEditor.Get(), &FPCGEditor::CreateDeterminismTabFactory)},
 		{PCGEditorTabs::ProfilingID, PCGEditorDefaultMode::FCreateTabFactoryDelegate::CreateSP(InPCGEditor.Get(), &FPCGEditor::CreateProfilingTabFactory)},
 		{PCGEditorTabs::LogID, PCGEditorDefaultMode::FCreateTabFactoryDelegate::CreateSP(InPCGEditor.Get(), &FPCGEditor::CreateLogTabFactory)},
-		{PCGEditorTabs::HLSLSourceID, PCGEditorDefaultMode::FCreateTabFactoryDelegate::CreateSP(InPCGEditor.Get(), &FPCGEditor::CreateNodeSourceTabFactory)},
+		{PCGEditorTabs::CodeEditorID, PCGEditorDefaultMode::FCreateTabFactoryDelegate::CreateSP(InPCGEditor.Get(), &FPCGEditor::CreateCodeEditorTabFactory)},
 		{PCGEditorTabs::UserParamsID, PCGEditorDefaultMode::FCreateTabFactoryDelegate::CreateSP(InPCGEditor.Get(), &FPCGEditor::CreateGraphParamsTabFactory)},
 		{PCGEditorTabs::ViewportID[0], PCGEditorDefaultMode::FCreateTabFactoryDelegate::CreateSP(InPCGEditor.Get(), &FPCGEditor::CreateViewportTabFactory, 0, ViewportGroup)},
 		{PCGEditorTabs::ViewportID[1], PCGEditorDefaultMode::FCreateTabFactoryDelegate::CreateSP(InPCGEditor.Get(), &FPCGEditor::CreateViewportTabFactory, 1, ViewportGroup)},

@@ -48,7 +48,7 @@
 #include "Widgets/SPCGEditorGraphParamsView.h"
 #include "Widgets/SPCGEditorGraphProfilingView.h"
 #include "Widgets/SPCGEditorGraphTitleBar.h"
-#include "Widgets/SPCGEditorNodeSource.h"
+#include "Widgets/SPCGCodeEditor.h"
 #include "Widgets/AssetEditorViewport/SPCGEditorViewport.h"
 
 #include "AssetDefinition.h"
@@ -107,7 +107,7 @@ namespace FPCGEditor_private
 		PCGEditorTabs::DeterminismID,
 		PCGEditorTabs::ProfilingID,
 		PCGEditorTabs::LogID,
-		PCGEditorTabs::HLSLSourceID,
+		PCGEditorTabs::CodeEditorID,
 		PCGEditorTabs::UserParamsID,
 		PCGEditorTabs::ViewportID[0],
 		PCGEditorTabs::ViewportID[1],
@@ -118,7 +118,7 @@ namespace FPCGEditor_private
 
 	const FName AllRestrictedPanels[] =
 	{
-		PCGEditorTabs::HLSLSourceID,
+		PCGEditorTabs::CodeEditorID,
 	};
 }
 
@@ -192,7 +192,7 @@ void FPCGEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cl
 
 	InitializePCGEditorGraph(MainGraph);
 
-	GetOrCreateNodeSourceWidget();
+	GetOrCreateCodeEditorWidget();
 
 	BindCommands();
 
@@ -556,9 +556,9 @@ const FPCGStack* FPCGEditor::GetStackBeingInspected() const
 
 void FPCGEditor::SetSourceEditorTargetObject(UObject* InObject)
 {
-	if (NodeSourceWidget.IsValid())
+	if (CodeEditorWidget.IsValid())
 	{
-		NodeSourceWidget->SetTextProviderObject(InObject);
+		CodeEditorWidget->SetTextProviderObject(InObject);
 	}
 }
 
@@ -631,7 +631,7 @@ FName FPCGEditor::GetPanelID(const EPCGEditorPanel Panel) const
 		case EPCGEditorPanel::NodePalette:
 			return PCGEditorTabs::PaletteID;
 		case EPCGEditorPanel::NodeSource:
-			return PCGEditorTabs::HLSLSourceID;
+			return PCGEditorTabs::CodeEditorID;
 		case EPCGEditorPanel::Profiling:
 			return PCGEditorTabs::ProfilingID;
 		case EPCGEditorPanel::PropertyDetails1:
@@ -3378,21 +3378,27 @@ TSharedRef<SPCGEditorGraphLogView> FPCGEditor::GetOrCreateLogWidget()
 	return LogWidget.ToSharedRef();
 }
 
-TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateNodeSourceTabFactory()
+TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateCodeEditorTabFactory()
 {
-	FPCGGenericTabFactoryParams Params(PCGEditorTabs::HLSLSourceID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateNodeSourceWidget(); });
-	Params.Label = LOCTEXT("NodeSourceLabel", "HLSL Source");
+	FPCGGenericTabFactoryParams Params(PCGEditorTabs::CodeEditorID, SharedThis<FPCGEditor>(this), [this]() { return GetOrCreateCodeEditorWidget(); });
+	Params.Label = LOCTEXT("CodeEditorLabel", "Code Editor");
 	return MakeShared<FPCGGenericTabFactory>(Params);
 }
 
-TSharedRef<SPCGEditorNodeSource> FPCGEditor::GetOrCreateNodeSourceWidget()
+// Deprecated 5.8
+TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateNodeSourceTabFactory()
 {
-	if (!NodeSourceWidget.IsValid())
+	return CreateCodeEditorTabFactory();
+}
+
+TSharedRef<SPCGCodeEditor> FPCGEditor::GetOrCreateCodeEditorWidget()
+{
+	if (!CodeEditorWidget.IsValid())
 	{
-		NodeSourceWidget = SNew(SPCGEditorNodeSource);
+		CodeEditorWidget = SNew(SPCGCodeEditor);
 	}
 	
-	return NodeSourceWidget.ToSharedRef();
+	return CodeEditorWidget.ToSharedRef();
 }
 
 TSharedPtr<FWorkflowTabFactory> FPCGEditor::CreateGraphParamsTabFactory()
@@ -3827,12 +3833,12 @@ void FPCGEditor::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType Chan
 
 void FPCGEditor::OnNodeSourceCompiled(const UPCGNode* InNode, const FPCGCompilerDiagnostics& InDiagnostics)
 {
-	check(NodeSourceWidget);
+	check(CodeEditorWidget);
 
 	const UPCGSettings* Settings = InNode ? InNode->GetSettings() : nullptr;
-	if (Settings && NodeSourceWidget->GetTextProviderObject() == Settings)
+	if (Settings && CodeEditorWidget->GetTextProviderObject() == Settings)
 	{
-		NodeSourceWidget->OnDiagnosticsUpdated(InDiagnostics);
+		CodeEditorWidget->OnDiagnosticsUpdated(InDiagnostics);
 	}
 }
 

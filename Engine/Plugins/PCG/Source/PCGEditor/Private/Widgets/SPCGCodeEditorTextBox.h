@@ -14,11 +14,11 @@ class SMultiLineEditableText;
 class SPCGShaderTextSearchWidget;
 class SVerticalBox;
 
-class FPCGNodeSourceEditorTextBoxCommands :
-	public TCommands<FPCGNodeSourceEditorTextBoxCommands>
+class FPCGCodeEditorTextBoxCommands :
+	public TCommands<FPCGCodeEditorTextBoxCommands>
 {
 public:
-	FPCGNodeSourceEditorTextBoxCommands();
+	FPCGCodeEditorTextBoxCommands();
 	
 	// TCommands<> overrides
 	virtual void RegisterCommands() override;
@@ -31,16 +31,16 @@ public:
 	TSharedPtr<FUICommandInfo> ToggleComment;
 };
 
-/** Text box for editing node source text. */
-class SPCGNodeSourceTextBox : public SCompoundWidget
+/** Text box for editing code. */
+class SPCGCodeEditorTextBox : public SCompoundWidget
 {
 public:
-	SPCGNodeSourceTextBox();
-	virtual ~SPCGNodeSourceTextBox() override;
+	SPCGCodeEditorTextBox();
+	virtual ~SPCGCodeEditorTextBox() override;
 
 	DECLARE_DELEGATE(FOnTextChangesApplied);
 
-	SLATE_BEGIN_ARGS(SPCGNodeSourceTextBox) {};
+	SLATE_BEGIN_ARGS(SPCGCodeEditorTextBox) {};
 		/** The initial text that will appear in the widget. */
 		SLATE_ATTRIBUTE(FText, Text)
 

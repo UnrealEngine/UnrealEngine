@@ -94,7 +94,7 @@
 #include "HierarchyEditor/PropertyBagHierarchyViewModel.h"
 #include "Schema/PCGGraphParametersSchema.h"
 #include "UObject/ObjectSaveContext.h"
-#include "Widgets/SPCGNodeSourceTextBox.h"
+#include "Widgets/SPCGCodeEditorTextBox.h"
 
 #define LOCTEXT_NAMESPACE "FPCGEditorModule"
 
@@ -127,7 +127,7 @@ void FPCGEditorModule::StartupModule()
 	FPCGEditorStyle::Register();
 	FPCGEditorCommands::Register();
 	FPCGEditorSpawnNodeCommands::Register();
-	FPCGNodeSourceEditorTextBoxCommands::Register();
+	FPCGCodeEditorTextBoxCommands::Register();
 
 	UPCGEditorMode::RegisterEditorMode();
 
@@ -174,7 +174,7 @@ void FPCGEditorModule::ShutdownModule()
 
 	UPCGEditorMode::UnregisterEditorMode();
 
-	FPCGNodeSourceEditorTextBoxCommands::Unregister();
+	FPCGCodeEditorTextBoxCommands::Unregister();
 	FPCGEditorSpawnNodeCommands::Unregister();
 	FPCGEditorCommands::Unregister();
 	FPCGEditorStyle::Unregister();

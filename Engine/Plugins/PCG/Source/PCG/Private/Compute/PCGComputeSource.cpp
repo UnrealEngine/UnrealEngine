@@ -47,13 +47,13 @@ FString UPCGComputeSource::GetVirtualPath() const
 }
 
 #if WITH_EDITOR
-void UPCGComputeSource::SetShaderText(const FString& NewText)
+void UPCGComputeSource::SetSourceText(const FString& InText)
 {
-	if (!Source.Equals(NewText, ESearchCase::CaseSensitive))
+	if (!Source.Equals(InText, ESearchCase::CaseSensitive))
 	{
 		Modify();
 
-		Source = NewText;
+		Source = InText;
 
 		OnModifiedDelegate.Broadcast(this);
 	}

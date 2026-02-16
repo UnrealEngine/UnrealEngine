@@ -3,7 +3,7 @@
 #pragma once
 
 #include "PCGSettings.h"
-#include "Compute/IPCGNodeSourceTextProvider.h"
+#include "Compute/IPCGCodeEditorTextProvider.h"
 
 #include "Compute/PCGPinPropertiesGPU.h"
 
@@ -41,7 +41,7 @@ enum class EPCGDispatchThreadCount : uint8
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGCustomHLSLSettings
 	: public UPCGSettings
-	, public IPCGNodeSourceTextProvider
+	, public IPCGCodeEditorTextProvider
 {
 	GENERATED_BODY()
 
@@ -86,14 +86,14 @@ protected:
 
 public:
 #if WITH_EDITOR
-	//~Begin IPCGNodeSourceTextProvider interface
-	FString GetShaderText() const override;
+	//~Begin IPCGCodeEditorTextProvider interface
+	FString GetSourceText() const override;
 	FString GetDeclarationsText() const override;
-	FString GetShaderFunctionsText() const override;
-	void SetShaderFunctionsText(const FString& NewFunctionsText) override;
-	void SetShaderText(const FString& NewText) override;
-	bool IsShaderTextReadOnly() const override;
-	//~End IPCGNodeSourceTextProvider interface
+	FString GetFunctionsText() const override;
+	void SetFunctionsText(const FString& InText) override;
+	void SetSourceText(const FString& InText) override;
+	bool IsReadOnly() const override;
+	//~End IPCGCodeEditorTextProvider interface
 #endif
 
 #if WITH_EDITOR

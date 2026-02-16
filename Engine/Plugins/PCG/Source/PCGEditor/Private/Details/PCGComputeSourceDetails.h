@@ -8,7 +8,7 @@
 #include "UObject/WeakObjectPtr.h"
 
 class FPCGHLSLSyntaxHighlighter;
-class SPCGNodeSourceTextBox;
+class SPCGCodeEditorTextBox;
 class UPCGComputeSource;
 
 /**
@@ -31,7 +31,7 @@ protected:
 
 	TWeakObjectPtr<UPCGComputeSource> ComputeSourceWeakPtr;
 	TSharedRef<FPCGHLSLSyntaxHighlighter> SyntaxHighlighter;
-	TSharedPtr<SPCGNodeSourceTextBox> SourceTextBox;
+	TSharedPtr<SPCGCodeEditorTextBox> SourceTextBox;
 
 	FText SourceText;
 };

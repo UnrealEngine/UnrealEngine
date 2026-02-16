@@ -300,53 +300,53 @@ FString UPCGCustomHLSLSettings::GetDeclarationsText() const
 	return InputDeclarations + TEXT("\n\n") + OutputDeclarations + TEXT("\n\n") + HelperDeclarations;
 }
 
-FString UPCGCustomHLSLSettings::GetShaderFunctionsText() const
+FString UPCGCustomHLSLSettings::GetFunctionsText() const
 {
 	return ShaderFunctions;
 }
 
-FString UPCGCustomHLSLSettings::GetShaderText() const
+FString UPCGCustomHLSLSettings::GetSourceText() const
 {
 	return ShaderSource;
 }
 
-void UPCGCustomHLSLSettings::SetShaderFunctionsText(const FString& NewFunctionsText)
+void UPCGCustomHLSLSettings::SetFunctionsText(const FString& InText)
 {
 	const FName PropertyName = GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, ShaderFunctions);
 	FProperty* Property = FindFProperty<FProperty>(StaticClass(), PropertyName);
 	FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
 
 	{
-		FScopedTransaction Transaction(LOCTEXT("OnSetShaderFunctionsText", "Set Shader Functions Text"));
+		FScopedTransaction Transaction(LOCTEXT("OnSetShaderFunctionsText", "Set Functions Text"));
 	
 		PreEditChange(Property);
 		Modify();
-		ShaderFunctions = NewFunctionsText;
+		ShaderFunctions = InText;
 		PostEditChangeProperty(PropertyChangedEvent);
 	}
 	
 	OnSettingsChangedDelegate.Broadcast(this, GetChangeTypeForProperty(PropertyName));
 }
 
-void UPCGCustomHLSLSettings::SetShaderText(const FString& NewText)
+void UPCGCustomHLSLSettings::SetSourceText(const FString& InText)
 {
 	const FName PropertyName = GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, ShaderSource);
 	FProperty* Property = FindFProperty<FProperty>(StaticClass(), PropertyName);
 	FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
 	
 	{
-		FScopedTransaction Transaction(LOCTEXT("OnSetShaderSourceText", "Set Shader Source Text"));
+		FScopedTransaction Transaction(LOCTEXT("OnSetShaderSourceText", "Set Source Text"));
 
 		PreEditChange(Property);
 		Modify();
-		ShaderSource = NewText;
+		ShaderSource = InText;
 		PostEditChangeProperty(PropertyChangedEvent);
 	}
 
 	OnSettingsChangedDelegate.Broadcast(this, GetChangeTypeForProperty(PropertyName));
 }
 
-bool UPCGCustomHLSLSettings::IsShaderTextReadOnly() const
+bool UPCGCustomHLSLSettings::IsReadOnly() const
 {
 	return KernelSourceOverride != nullptr;
 }

@@ -31,7 +31,7 @@ class SPCGEditorGraphEmbeddedSubgraphsView;
 class SPCGEditorGraphLogView;
 class SPCGEditorGraphNodePalette;
 class SPCGEditorGraphProfilingView;
-class SPCGEditorNodeSource;
+class SPCGCodeEditor;
 class SPCGEditorGraphUserParametersView;
 class SPCGEditorViewport;
 class UEdGraphNode;
@@ -103,7 +103,6 @@ namespace PCGEditorTabs
 	constexpr FLazyName DeterminismID = TEXT("Determinism");
 	constexpr FLazyName ProfilingID = TEXT("Profiling");
 	constexpr FLazyName LogID = TEXT("Log");
-	constexpr FLazyName HLSLSourceID = TEXT("HLSLSource");
 	constexpr FLazyName UserParamsID = TEXT("UserParams");
 	constexpr FLazyName ViewportID[] = {
 		TEXT("Viewport"),
@@ -111,10 +110,14 @@ namespace PCGEditorTabs
 		TEXT("Viewport3"),
 		TEXT("Viewport4") };
 	constexpr FLazyName EmbeddedSubgraphsID = TEXT("EmbeddedSubgraphs");
+	constexpr FLazyName CodeEditorID = TEXT("CodeEditor");
 
 	constexpr int32 NumPropertyDetailTabs = sizeof(PropertyDetailsID) / sizeof(FLazyName);
 	constexpr int32 NumAttributeTabs = sizeof(AttributesID) / sizeof(FLazyName);
 	constexpr int32 NumViewportTabs = sizeof(ViewportID) / sizeof(FLazyName);
+
+	UE_DEPRECATED(5.8, "Use CodeEditorID instead.")
+	constexpr FLazyName HLSLSourceID = TEXT("HLSLSource");
 }
 
 class FPCGEditor : public FWorkflowCentricApplication, public FGCObject, public FSelfRegisteringEditorUndoClient
@@ -268,11 +271,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateDeterminismTabFactory();
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateProfilingTabFactory();
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateLogTabFactory();
-	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateNodeSourceTabFactory();
+	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateCodeEditorTabFactory();
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateGraphParamsTabFactory();
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreatePropertyDetailsTabFactory(int32 Index, TSharedRef<FWorkspaceItem> Group);
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateViewportTabFactory(int32 Index, TSharedRef<FWorkspaceItem> Group);
 	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateEmbeddedSubgraphsTabFactory();
+
+	UE_DEPRECATED(5.8, "Use CreateCodeEditorTabFactory() instead")
+	PCGEDITOR_API TSharedPtr<FWorkflowTabFactory> CreateNodeSourceTabFactory();
 
 	/** Called when graph editor focus is changed */
 	PCGEDITOR_API void OnGraphEditorFocused(const TSharedRef<SGraphEditor>& InGraphEditor);
@@ -539,8 +545,8 @@ private:
 	/** Get or Create a new log capture tab widget */
 	TSharedRef<SPCGEditorGraphLogView> GetOrCreateLogWidget();
 
-	/** Get or Create a new node source editor tab widget */
-	TSharedRef<SPCGEditorNodeSource> GetOrCreateNodeSourceWidget();
+	/** Get or Create a new code editor tab widget */
+	TSharedRef<SPCGCodeEditor> GetOrCreateCodeEditorWidget();
 
 	/** Get or Create a new user graph parameters tab widget */
 	TSharedRef<SPCGEditorGraphUserParametersView> GetOrCreateGraphParamsWidget();
@@ -607,7 +613,7 @@ private:
 	TSharedPtr<SPCGEditorGraphDeterminismListView> DeterminismWidget;
 	TSharedPtr<SPCGEditorGraphProfilingView> ProfilingWidget;
 	TSharedPtr<SPCGEditorGraphLogView> LogWidget;
-	TSharedPtr<SPCGEditorNodeSource> NodeSourceWidget;
+	TSharedPtr<SPCGCodeEditor> CodeEditorWidget;
 	TSharedPtr<SPCGEditorGraphUserParametersView> UserParamsWidget;
 	TSharedPtr<SPCGEditorViewport> ViewportWidgets[PCGEditorTabs::NumViewportTabs];
 	TSharedPtr<SPCGEditorGraphEmbeddedSubgraphsView> EmbeddedSubgraphsWidget;

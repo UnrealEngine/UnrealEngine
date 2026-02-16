@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Compute/IPCGNodeSourceTextProvider.h"
+#include "Compute/IPCGCodeEditorTextProvider.h"
 
 #include "ComputeFramework/ComputeSource.h"
 
@@ -16,7 +16,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnPCGComputeSourceModified, const UPCGCompu
 #define UE_API PCG_API
 
 UCLASS(MinimalAPI)
-class UPCGComputeSource : public UComputeSource, public IPCGNodeSourceTextProvider
+class UPCGComputeSource : public UComputeSource, public IPCGCodeEditorTextProvider
 {
 	GENERATED_BODY()
 
@@ -34,14 +34,14 @@ public:
 	//~ End UComputeSource Interface.
 
 #if WITH_EDITOR
-	//~Begin IPCGNodeSourceTextProvider interface
-	FString GetShaderText() const override { return GetSource(); }
+	//~Begin IPCGCodeEditorTextProvider interface
 	FString GetDeclarationsText() const override { return {}; }
-	FString GetShaderFunctionsText() const override { return {}; }
-	void SetShaderFunctionsText(const FString& NewFunctionsText) override {}
-	void SetShaderText(const FString& NewText) override;
-	bool IsShaderTextReadOnly() const override { return false; }
-	//~End IPCGNodeSourceTextProvider interface
+	FString GetSourceText() const override { return GetSource(); }
+	FString GetFunctionsText() const override { return {}; }
+	void SetSourceText(const FString& InText) override;
+	void SetFunctionsText(const FString& InText) override {}
+	bool IsReadOnly() const override { return false; }
+	//~End IPCGCodeEditorTextProvider interface
 	
 	UE_API void SetSource(const FString& InSource);
 
@@ -52,6 +52,19 @@ public:
 protected:
 	UPROPERTY(EditAnywhere, Category = "Source", meta = (DisplayAfter = "AdditionalSources"))
 	FString Source;
+#endif
+
+	// Deprecated section
+#if WITH_EDITOR
+public:
+	UE_DEPRECATED(5.8, "Use GetSourceText() instead")
+	FString GetShaderText() const { return GetSource(); }
+	UE_DEPRECATED(5.8, "Use GetFunctionsText() instead")
+	FString GetShaderFunctionsText() const { return {}; }
+	UE_DEPRECATED(5.8, "Use SetFunctionsText() instead")
+	void SetShaderFunctionsText(const FString& InText) {}
+	UE_DEPRECATED(5.8, "Use IsReadOnly() instead")
+	bool IsShaderTextReadOnly() const { return false; }
 #endif
 };
 

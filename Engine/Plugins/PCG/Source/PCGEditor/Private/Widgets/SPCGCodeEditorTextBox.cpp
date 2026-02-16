@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SPCGNodeSourceTextBox.h"
+#include "SPCGCodeEditorTextBox.h"
 
-#include "Compute/IPCGNodeSourceTextProvider.h"
+#include "Compute/IPCGCodeEditorTextProvider.h"
 
 #include "PCGEditorStyle.h"
 #include "SPCGShaderTextSearchWidget.h"
@@ -54,8 +54,8 @@ static bool IsWhiteSpace(const TCHAR& InCharacter)
 	return InCharacter == TEXT(' ') || InCharacter == TEXT('\r') || InCharacter == TEXT('\n');
 }
 
-FPCGNodeSourceEditorTextBoxCommands::FPCGNodeSourceEditorTextBoxCommands() 
-	: TCommands<FPCGNodeSourceEditorTextBoxCommands>(
+FPCGCodeEditorTextBoxCommands::FPCGCodeEditorTextBoxCommands() 
+	: TCommands<FPCGCodeEditorTextBoxCommands>(
 		"PCGShaderTextEditorDocumentTextBox", // Context name for fast lookup
 		NSLOCTEXT("Contexts", "PCGShaderTextEditorDocumentTextBox", "PCG HLSL Source Editor Document TextBox"), // Localized context name for display
 		NAME_None,
@@ -64,7 +64,7 @@ FPCGNodeSourceEditorTextBoxCommands::FPCGNodeSourceEditorTextBoxCommands()
 {
 }
 
-void FPCGNodeSourceEditorTextBoxCommands::RegisterCommands()
+void FPCGCodeEditorTextBoxCommands::RegisterCommands()
 {
 	UI_COMMAND(ApplyChanges, "Apply Changes", "Apply Changes", EUserInterfaceActionType::Button, FInputChord(EKeys::Enter, EModifierKey::Alt));
 
@@ -75,18 +75,18 @@ void FPCGNodeSourceEditorTextBoxCommands::RegisterCommands()
 	UI_COMMAND(ToggleComment, "Toggle Comment", "Comment/Uncomment selected lines", EUserInterfaceActionType::Button, FInputChord(EKeys::Slash, EModifierKey::Control));
 }
 
-SPCGNodeSourceTextBox::SPCGNodeSourceTextBox()
+SPCGCodeEditorTextBox::SPCGCodeEditorTextBox()
 	: bIsSearchBarHidden(true)
 	, TopLevelCommandList(MakeShared<FUICommandList>())
 	, TextCommandList(MakeShared<FUICommandList>())
 {
 }
 
-SPCGNodeSourceTextBox::~SPCGNodeSourceTextBox()
+SPCGCodeEditorTextBox::~SPCGCodeEditorTextBox()
 {
 }
 
-void SPCGNodeSourceTextBox::Construct(const FArguments& InArgs)
+void SPCGCodeEditorTextBox::Construct(const FArguments& InArgs)
 {
 	RegisterCommands();
 	
@@ -102,7 +102,7 @@ void SPCGNodeSourceTextBox::Construct(const FArguments& InArgs)
 	const FSlateFontInfo &Font = TextStyle.Font;
 
 	const bool bReadOnly = InArgs._IsReadOnly.Get();
-	const FPCGNodeSourceEditorTextBoxCommands& Commands = FPCGNodeSourceEditorTextBoxCommands::Get();
+	const FPCGCodeEditorTextBoxCommands& Commands = FPCGCodeEditorTextBoxCommands::Get();
 	
 	Text = SNew(SMultiLineEditableText)
 			.Font(Font)
@@ -110,8 +110,8 @@ void SPCGNodeSourceTextBox::Construct(const FArguments& InArgs)
 			.Text(InArgs._Text)
 			.OnTextChanged(InArgs._OnTextChanged)
 			.OnTextCommitted(InArgs._OnTextCommitted)
-			.OnKeyCharHandler(this, &SPCGNodeSourceTextBox::OnTextKeyChar)
-			.OnKeyDownHandler(this, &SPCGNodeSourceTextBox::OnTextKeyDown)
+			.OnKeyCharHandler(this, &SPCGCodeEditorTextBox::OnTextKeyChar)
+			.OnKeyDownHandler(this, &SPCGCodeEditorTextBox::OnTextKeyDown)
 			// By default, the Tab key gets routed to "next widget". We want to disable that behaviour.
 			.OnIsTypedCharValid_Lambda([](const TCHAR InChar) { return true; })
 			.Marshaller(InArgs._Marshaller)
@@ -131,15 +131,15 @@ void SPCGNodeSourceTextBox::Construct(const FArguments& InArgs)
 						}
 						
 					}))
-			.IsReadOnly(this, &SPCGNodeSourceTextBox::IsReadOnly)
+			.IsReadOnly(this, &SPCGCodeEditorTextBox::IsReadOnly)
 			.HScrollBar(HScrollBar)
 			.VScrollBar(VScrollBar);
 
 	SearchBar = SNew(SPCGShaderTextSearchWidget)
-		.OnTextChanged(this, &SPCGNodeSourceTextBox::OnSearchTextChanged)
-		.OnTextCommitted(this, &SPCGNodeSourceTextBox::OnSearchTextCommitted)
-		.SearchResultData(this, &SPCGNodeSourceTextBox::GetSearchResultData)
-		.OnResultNavigationButtonClicked(this, &SPCGNodeSourceTextBox::OnSearchResultNavigationButtonClicked);
+		.OnTextChanged(this, &SPCGCodeEditorTextBox::OnSearchTextChanged)
+		.OnTextCommitted(this, &SPCGCodeEditorTextBox::OnSearchTextCommitted)
+		.SearchResultData(this, &SPCGCodeEditorTextBox::GetSearchResultData)
+		.OnResultNavigationButtonClicked(this, &SPCGCodeEditorTextBox::OnSearchResultNavigationButtonClicked);
 
 	ChildSlot
 	[
@@ -170,25 +170,25 @@ void SPCGNodeSourceTextBox::Construct(const FArguments& InArgs)
 	];
 }
 
-void SPCGNodeSourceTextBox::SetTextProviderObject(UObject* InProviderObject)
+void SPCGCodeEditorTextBox::SetTextProviderObject(UObject* InProviderObject)
 {
 	ShaderTextProviderObject = InProviderObject;
 
 	Refresh();
 }
 
-void SPCGNodeSourceTextBox::RegisterCommands()
+void SPCGCodeEditorTextBox::RegisterCommands()
 {
-	const FPCGNodeSourceEditorTextBoxCommands& Commands = FPCGNodeSourceEditorTextBoxCommands::Get();
+	const FPCGCodeEditorTextBoxCommands& Commands = FPCGCodeEditorTextBoxCommands::Get();
 	
-	TopLevelCommandList->MapAction(Commands.Search, FExecuteAction::CreateSP(this, &SPCGNodeSourceTextBox::OnTriggerSearch));
-	TopLevelCommandList->MapAction(Commands.NextOccurrence, FExecuteAction::CreateSP(this, &SPCGNodeSourceTextBox::OnGoToNextOccurrence));
-	TopLevelCommandList->MapAction(Commands.PreviousOccurrence, FExecuteAction::CreateSP(this, &SPCGNodeSourceTextBox::OnGoToPreviousOccurrence));
-	TextCommandList->MapAction(Commands.ApplyChanges, FExecuteAction::CreateSP(this, &SPCGNodeSourceTextBox::OnApplyChanges));
-	TextCommandList->MapAction(Commands.ToggleComment, FExecuteAction::CreateSP(this, &SPCGNodeSourceTextBox::OnToggleComment));
+	TopLevelCommandList->MapAction(Commands.Search, FExecuteAction::CreateSP(this, &SPCGCodeEditorTextBox::OnTriggerSearch));
+	TopLevelCommandList->MapAction(Commands.NextOccurrence, FExecuteAction::CreateSP(this, &SPCGCodeEditorTextBox::OnGoToNextOccurrence));
+	TopLevelCommandList->MapAction(Commands.PreviousOccurrence, FExecuteAction::CreateSP(this, &SPCGCodeEditorTextBox::OnGoToPreviousOccurrence));
+	TextCommandList->MapAction(Commands.ApplyChanges, FExecuteAction::CreateSP(this, &SPCGCodeEditorTextBox::OnApplyChanges));
+	TextCommandList->MapAction(Commands.ToggleComment, FExecuteAction::CreateSP(this, &SPCGCodeEditorTextBox::OnToggleComment));
 }
 
-FReply SPCGNodeSourceTextBox::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+FReply SPCGCodeEditorTextBox::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FKey Key = InKeyEvent.GetKey();
 	
@@ -208,7 +208,7 @@ FReply SPCGNodeSourceTextBox::OnPreviewKeyDown(const FGeometry& MyGeometry, cons
 	return SCompoundWidget::OnPreviewKeyDown(MyGeometry, InKeyEvent);
 }
 
-bool SPCGNodeSourceTextBox::HandleEscape()
+bool SPCGCodeEditorTextBox::HandleEscape()
 {
 	if (HideSearchBar())
 	{
@@ -218,7 +218,7 @@ bool SPCGNodeSourceTextBox::HandleEscape()
 	return false;
 }
 
-void SPCGNodeSourceTextBox::ShowSearchBar()
+void SPCGCodeEditorTextBox::ShowSearchBar()
 {
 	if (bIsSearchBarHidden)
 	{
@@ -232,7 +232,7 @@ void SPCGNodeSourceTextBox::ShowSearchBar()
 	}
 }
 
-bool SPCGNodeSourceTextBox::HideSearchBar() 
+bool SPCGCodeEditorTextBox::HideSearchBar() 
 {
 	if (!bIsSearchBarHidden)
 	{
@@ -250,7 +250,7 @@ bool SPCGNodeSourceTextBox::HideSearchBar()
 	return false;
 }
 
-void SPCGNodeSourceTextBox::OnTriggerSearch()
+void SPCGCodeEditorTextBox::OnTriggerSearch()
 {
 	ShowSearchBar();
 
@@ -259,13 +259,13 @@ void SPCGNodeSourceTextBox::OnTriggerSearch()
 	SearchBar->TriggerSearch(SelectedText);
 }
 
-void SPCGNodeSourceTextBox::Refresh() const
+void SPCGCodeEditorTextBox::Refresh() const
 {
 	check(IsInGameThread());
 	Text->Refresh();
 }
 
-void SPCGNodeSourceTextBox::OnSearchTextChanged(const FText& InTextToSearch)
+void SPCGCodeEditorTextBox::OnSearchTextChanged(const FText& InTextToSearch)
 {
 	// we start the search from the beginning of current selection.
 	// goto clears the selection, but it will be restored by the first search
@@ -274,7 +274,7 @@ void SPCGNodeSourceTextBox::OnSearchTextChanged(const FText& InTextToSearch)
 	Text->SetSearchText(InTextToSearch);
 }
 
-void SPCGNodeSourceTextBox::OnSearchTextCommitted(const FText& InTextToSearch, ETextCommit::Type InCommitType)
+void SPCGCodeEditorTextBox::OnSearchTextCommitted(const FText& InTextToSearch, ETextCommit::Type InCommitType)
 {
 	if (!InTextToSearch.EqualTo(Text->GetSearchText()))
 	{
@@ -289,7 +289,7 @@ void SPCGNodeSourceTextBox::OnSearchTextCommitted(const FText& InTextToSearch, E
 	}
 }
 
-TOptional<SSearchBox::FSearchResultData> SPCGNodeSourceTextBox::GetSearchResultData() const
+TOptional<SSearchBox::FSearchResultData> SPCGCodeEditorTextBox::GetSearchResultData() const
 {
 	FText SearchText = Text->GetSearchText();
 	
@@ -305,22 +305,22 @@ TOptional<SSearchBox::FSearchResultData> SPCGNodeSourceTextBox::GetSearchResultD
 	return TOptional<SSearchBox::FSearchResultData>();
 }
 
-void SPCGNodeSourceTextBox::OnSearchResultNavigationButtonClicked(SSearchBox::SearchDirection InDirection)
+void SPCGCodeEditorTextBox::OnSearchResultNavigationButtonClicked(SSearchBox::SearchDirection InDirection)
 {
 	Text->AdvanceSearch(InDirection == SSearchBox::SearchDirection::Previous);
 }
 
-void SPCGNodeSourceTextBox::OnGoToNextOccurrence()
+void SPCGCodeEditorTextBox::OnGoToNextOccurrence()
 {
 	OnSearchResultNavigationButtonClicked(SSearchBox::SearchDirection::Next);
 }
 
-void SPCGNodeSourceTextBox::OnGoToPreviousOccurrence()
+void SPCGCodeEditorTextBox::OnGoToPreviousOccurrence()
 {
 	OnSearchResultNavigationButtonClicked(SSearchBox::SearchDirection::Previous);
 }
 
-FReply SPCGNodeSourceTextBox::OnTextKeyDown(
+FReply SPCGCodeEditorTextBox::OnTextKeyDown(
 	const FGeometry& MyGeometry,
 	const FKeyEvent& InKeyEvent) const
 {
@@ -333,12 +333,12 @@ FReply SPCGNodeSourceTextBox::OnTextKeyDown(
 	return FReply::Unhandled();
 }
 
-void SPCGNodeSourceTextBox::OnApplyChanges() const
+void SPCGCodeEditorTextBox::OnApplyChanges() const
 {
 	OnTextChangesAppliedCallback.ExecuteIfBound();
 }
 
-void SPCGNodeSourceTextBox::OnToggleComment() const
+void SPCGCodeEditorTextBox::OnToggleComment() const
 {
 	SMultiLineEditableText::FScopedEditableTextTransaction Transaction(Text);
 	
@@ -456,7 +456,7 @@ void SPCGNodeSourceTextBox::OnToggleComment() const
 	}
 }
 
-FReply SPCGNodeSourceTextBox::OnTextKeyChar(
+FReply SPCGCodeEditorTextBox::OnTextKeyChar(
 	const FGeometry& MyGeometry,
 	const FCharacterEvent& InCharacterEvent) const
 {
@@ -677,7 +677,7 @@ FReply SPCGNodeSourceTextBox::OnTextKeyChar(
 	}
 }
 
-void SPCGNodeSourceTextBox::HandleAutoIndent() const
+void SPCGCodeEditorTextBox::HandleAutoIndent() const
 {
 	const FTextLocation CursorLocation = Text->GetCursorLocation();
 	const int32 CurLineIndex = CursorLocation.GetLineIndex();
@@ -748,11 +748,11 @@ void SPCGNodeSourceTextBox::HandleAutoIndent() const
 	}
 }
 
-bool SPCGNodeSourceTextBox::IsReadOnly() const
+bool SPCGCodeEditorTextBox::IsReadOnly() const
 {
-	if (IPCGNodeSourceTextProvider* Provider = Cast<IPCGNodeSourceTextProvider>(ShaderTextProviderObject))
+	if (IPCGCodeEditorTextProvider* Provider = Cast<IPCGCodeEditorTextProvider>(ShaderTextProviderObject))
 	{
-		return Provider->IsShaderTextReadOnly();
+		return Provider->IsReadOnly();
 	}
 
 	return true;
