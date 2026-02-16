@@ -138,6 +138,13 @@ void UMoverNetworkPredictionLiaisonComponent::SimulationTick(const FNetSimTimeSt
 {
 	check(MoverComp);
 
+	if (!HasBegunPlay())	// If we're not ready to run yet, maintain the same simulation state
+	{
+		*SimOutput.Sync = *SimInput.Sync;
+		*SimOutput.Aux.Get() = *SimInput.Aux;
+		return;
+	}
+
 	FMoverTickStartData StartData;
 	FMoverTickEndData EndData;
 
