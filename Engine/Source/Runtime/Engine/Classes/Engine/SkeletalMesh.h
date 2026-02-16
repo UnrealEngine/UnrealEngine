@@ -646,6 +646,10 @@ public:
 	 */
 	ENGINE_API void ClearMeshDescriptionAndBulkData(const int32 InLODIndex);
 
+
+	/** Generally clear data (source models, skeleton, physics, materials, etc) off the skeletal mesh */
+	ENGINE_API void Clear();
+
 	//////////////////////////////////////////////////////////////////////////
 	// USkeletalMeshEditorData public skeletalmesh API
 	// We do not want skeletal mesh client to use directly the asset(function GetMeshEditorData)

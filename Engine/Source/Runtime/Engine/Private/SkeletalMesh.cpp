@@ -3175,6 +3175,43 @@ void USkeletalMesh::ClearMeshDescriptionAndBulkData(const int32 InLODIndex)
 	return GetSourceModel(InLODIndex).ClearAllMeshData();
 }
 
+void USkeletalMesh::Clear()
+{
+	if (!GetMorphTargets().IsEmpty())
+	{
+		UnregisterAllMorphTarget();
+	}
+
+#if WITH_EDITORONLY_DATA
+	if (FSkeletalMeshModel* ImportedResource = GetImportedModel())
+	{
+		ImportedResource->EmptyOriginalReductionSourceMeshData();
+		ImportedResource->LODModels.Empty();
+		ImportedResource->InlineReductionCacheDatas.Empty();
+	}
+#endif
+
+	SetNumSourceModels(0);
+	GetMaterials().Empty();
+	GetRefSkeleton().Empty();
+	SetSkeleton(nullptr);
+	SetPhysicsAsset(nullptr);
+	GetRefBasesInvMatrix().Empty();
+	GetCachedComposedRefPoseMatrices().Empty();
+	GetMeshOnlySocketList().Empty();
+	GetNodeMappingData().Empty();
+	GetMeshClothingAssets().Empty();
+	SetHasActiveClothingAssets(false);
+	GetSkinWeightProfiles().Empty();
+
+	ReleaseResources();
+#if WITH_EDITOR
+	InvalidateDeriveDataCacheGUID();
+#else
+	RebuildSocketMap();
+#endif
+}
+
 
 void USkeletalMesh::LoadLODImportedData(const int32 LODIndex, FSkeletalMeshImportData& OutMesh) const
 {
