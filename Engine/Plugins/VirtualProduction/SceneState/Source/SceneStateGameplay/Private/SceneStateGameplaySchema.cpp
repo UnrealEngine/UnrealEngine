@@ -12,8 +12,13 @@
 #if WITH_EDITOR
 bool USceneStateGameplaySchema::OnIsTaskStructAllowed(TSubScriptStructOf<FSceneStateTask> InTaskStruct) const
 {
-	constexpr bool bIncludeSuperStructs = true;
-	return UE::SceneState::Editor::StructHasMetaData(InTaskStruct, UE::SceneState::Editor::MD_CoreTask, bIncludeSuperStructs);
+	// Only include core and gameplay tasks.
+	constexpr bool bIncludeSuperStructs = false;
+	return UE::SceneState::Editor::StructHasAnyMetaData(InTaskStruct,
+		{
+			UE::SceneState::Editor::MD_CoreTask,
+			UE::SceneState::Editor::MD_GameplayTask,
+		}, bIncludeSuperStructs);
 }
 #endif
 

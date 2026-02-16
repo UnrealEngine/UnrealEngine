@@ -10,7 +10,10 @@
 #if WITH_EDITOR
 namespace UE::AvaSceneState::Editor
 {
-	/** Metadata to identify a task as a Motion Design task */
+	/** 
+	 * Metadata to identify a task as a Motion Design task 
+	 * Derived tasks will NOT be recognized as 'MotionDesignTask' unless they also specify this metadata.
+	 */
 	const FLazyName MD_MotionDesignTask(TEXT("MotionDesignTask"));
 }
 #endif

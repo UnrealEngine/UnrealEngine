@@ -104,10 +104,10 @@ namespace UE::SceneState
 namespace Editor
 {
 	/** Returns true if the struct or its super structs contains the given metadata. */
-	UE_API bool StructHasMetaData(const UStruct* InStruct, FName InMetaData, bool bInIncludeSuperStructs = true);
+	UE_API bool StructHasMetaData(const UStruct* InStruct, FName InMetaData, bool bInIncludeSuperStructs);
 
 	/** Returns true if the struct or its super structs contains any of the given metadata. */
-	UE_API bool StructHasAnyMetaData(const UStruct* InStruct, TConstArrayView<FName> InMetaData, bool bInIncludeSuperStructs = true);
+	UE_API bool StructHasAnyMetaData(const UStruct* InStruct, TConstArrayView<FName> InMetaData, bool bInIncludeSuperStructs);
 
 } // UE::SceneState::Editor
 #endif

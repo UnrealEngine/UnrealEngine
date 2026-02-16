@@ -8,6 +8,17 @@
 
 #define UE_API SCENESTATEGAMEPLAY_API
 
+#if WITH_EDITOR
+namespace UE::SceneState::Editor
+{
+	/** 
+	 * Metadata to identify a task as a gameplay task 
+	 * Derived tasks will NOT be recognized as 'GameplayTask' unless they also specify this metadata.
+	 */
+	const FLazyName MD_GameplayTask(TEXT("GameplayTask"));
+}
+#endif
+
 /** Schema for scene states played via the Scene State Component / Actor context */
 UCLASS(MinimalAPI)
 class USceneStateGameplaySchema : public USceneStateSchema

@@ -12,7 +12,7 @@
 bool UAvaSceneStateSchema::OnIsTaskStructAllowed(TSubScriptStructOf<FSceneStateTask> InTaskStruct) const
 {
 	// Allow Motion Design and Core tasks
-	constexpr bool bIncludeSuperStructs = true;
+	constexpr bool bIncludeSuperStructs = false;
 	return UE::SceneState::Editor::StructHasAnyMetaData(InTaskStruct, 
 		{
 			UE::SceneState::Editor::MD_CoreTask,

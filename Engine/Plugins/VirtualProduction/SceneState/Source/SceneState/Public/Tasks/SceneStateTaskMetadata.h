@@ -10,16 +10,23 @@ namespace UE::SceneState::Editor
 	/** The task should not appear in the list of available tasks (e.g. because it's a base task struct) */
 	const FLazyName MD_Hidden(TEXT("Hidden"));
 
-	/** The task is deemed as 'Core'. All the tasks that come with the Scene State plugin will be marked with this metadata. */
+	/** 
+	 * The task is deemed as 'Core'. All the tasks that come with the Scene State plugin will be marked with this metadata. 
+	 * Derived tasks will NOT be recognized as 'CoreTask' unless they also specify this metadata.
+	 */
 	const FLazyName MD_CoreTask(TEXT("CoreTask"));
 
 	/**
 	 * The task requires the context object to implement GetWorld().
 	 * This is just a convenience metadata to avoid having to call SupportsSchema.
+	 * Derived tasks will also be treated as requiring a context world.
 	 */
 	const FLazyName MD_RequiresContextWorld(TEXT("RequiresContextWorld"));
 
-	/** The task implements OnSupportsSchema function. Tasks without this metadata will not have this editor function called. */
+	/** 
+	 * The task implements OnSupportsSchema function. Only tasks with this metadata will have their 'SupportsSchema' function called. 
+	 * Derived tasks will also have this function called.
+	 */
 	const FLazyName MD_WithSupportsSchema(TEXT("WithSupportsSchema"));
 #endif
 }
