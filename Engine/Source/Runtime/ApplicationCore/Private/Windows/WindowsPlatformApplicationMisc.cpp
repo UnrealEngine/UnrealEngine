@@ -5,6 +5,7 @@
 #include "Windows/WindowsApplicationErrorOutputDevice.h"
 #include "Windows/WindowsConsoleOutputDevice.h"
 #include "Windows/WindowsConsoleOutputDevice2.h"
+#include "Windows/WindowsRemoteConsoleOutputDevice.h"
 #include "Windows/WindowsFeedbackContext.h"
 #include "HAL/FeedbackContextAnsi.h"
 #include "Misc/App.h"
@@ -139,6 +140,14 @@ void FWindowsPlatformApplicationMisc::LoadStartupModules()
 class FOutputDeviceConsole* FWindowsPlatformApplicationMisc::CreateConsoleOutputDevice()
 {
 	// this is a slightly different kind of singleton that gives ownership to the caller and should not be called more than once
+
+#if WITH_REMOTEWIN_CONSOLE
+	FString RemoteConsoleHost;
+	if (FParse::Value(FCommandLine::Get(), TEXT("RemoteConsoleHost="), RemoteConsoleHost))
+		return new FPlaceholder_WindowsRemoteConsoleOutputDevice(RemoteConsoleHost);
+	else
+#endif
+
 	if (FParse::Param(FCommandLine::Get(), TEXT("NewConsole")))
 		return new FWindowsConsoleOutputDevice2();
 	else

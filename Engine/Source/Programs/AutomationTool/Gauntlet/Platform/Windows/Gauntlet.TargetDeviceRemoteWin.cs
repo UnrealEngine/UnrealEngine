@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using AutomationTool;
-using System;
 using System.Collections.Generic;
 using System.IO;
 using UnrealBuildTool;
@@ -119,12 +118,19 @@ namespace Gauntlet
 
 			Log.Info("Launching {0} on {1}", WinApp.Name, ToString());
 
-			if (!RemoteWinSupport.Run(Name, WinApp.ExecutablePath, WinApp.CommandLine))
+			string ExtraCmdLine = "";
+			RemoteWinSupport.Placeholder_RemoteWinProcessMonitor ProcessMonitor = new(Name, EpicGames.Core.Log.Logger);
+			if (ProcessMonitor.IsAvailable)
+			{
+				ExtraCmdLine += $" -RemoteConsoleHost={ProcessMonitor.ServerAddress}";
+			}
+
+			if (!RemoteWinSupport.Run(Name, WinApp.ExecutablePath, WinApp.CommandLine + ExtraCmdLine))
 			{
 				throw new AutomationException("Failed to launch {0}", WinApp.ExecutablePath);
 			}
 
-			return new RemoteWinAppInstance(this, WinApp.CommandLine);
+			return new RemoteWinAppInstance(this, WinApp, ProcessMonitor);
 		}
 		#endregion
 
@@ -179,12 +185,35 @@ namespace Gauntlet
 	{
 		private TargetDeviceRemoteWin TargetDevice { get; set; }
 
-		public RemoteWinAppInstance(TargetDeviceRemoteWin InTargetDevice, string InCommandLine)
-		{
-			CommandLine = InCommandLine;
-			TargetDevice = InTargetDevice;
+		private readonly RemoteWinSupport.Placeholder_RemoteWinProcessMonitor ProcessMonitor;
 
-			HasExited = true; // @todo: assume it has exited already because we can't track it yet
+		private readonly object LoggerSyncObject = null;
+		private readonly FileLogger Logger = null;
+
+
+		public RemoteWinAppInstance(TargetDeviceRemoteWin InTargetDevice, RemoteWinAppInstall WinApp, RemoteWinSupport.Placeholder_RemoteWinProcessMonitor InProcessMonitor)
+		{
+			CommandLine = WinApp.CommandLine;
+			TargetDevice = InTargetDevice;
+			ProcessMonitor = InProcessMonitor;
+			LoggerSyncObject = new object();
+			
+			if (ProcessMonitor.IsAvailable)
+			{
+				string LogFilename = ProcessUtils.GetLogFilePath(WinApp.Name, ProcessUtils.LocalLogsPath);
+				if (!string.IsNullOrEmpty(LogFilename))
+				{
+					Logger = new FileLogger(LogFilename, CommandLine);
+				}
+
+				ProcessMonitor.OutputReceived = OnOutputReceived;
+				ProcessMonitor.Start();
+			}
+		}
+
+		private void OnOutputReceived(string Line)
+		{
+			Logger?.AppendLine(Line);
 		}
 
 		public void Kill(bool GenerateDumpOnKill = false)
@@ -192,24 +221,80 @@ namespace Gauntlet
 			if (!HasExited)
 			{
 				RemoteWinSupport.Kill(TargetDevice.Name);
+				ProcessMonitor.Stop();
 				WasKilled = true;
-				HasExited = true;
 			}
 		}
+
 		public ITargetDevice Device => TargetDevice;
-		public bool HasExited { get; private set; }
+		public bool HasExited
+		{
+			get
+			{
+				bool bHasExited = !ProcessMonitor.IsAvailable;
+
+				if (bHasExited)
+				{
+					lock(LoggerSyncObject)
+					{
+						Logger?.CloseStream();
+					}
+				}
+
+				return bHasExited;
+			}
+		}
 		public bool WasKilled { get; private set; }
 		public string CommandLine { get; protected set; }
 
 
-		// @todo: these are stubs. we can't track process lifetime or read output yet
-		public string StdOut => "";
-		public int ExitCode => 0;
+		public string StdOut
+		{
+			get
+			{
+				lock (LoggerSyncObject)
+				{
+					return Logger?.GetReader().GetContent();
+				}
+			}
+		}
+
+		public int ExitCode
+		{
+			get
+			{
+				if (WasKilled)
+				{
+					return 1; // process was terminated
+				}
+				else if (ProcessMonitor.DidLaunch)
+				{
+					return 0; // process connected
+				}
+				else
+				{
+					return -1; // connection failure etc.
+				}
+			}
+		}
 		public string ArtifactPath => TargetDevice.LocalCachePath;
-		public ILogStreamReader GetLogBufferReader() => new DynamicStringReader(() => "");
-		public ILogStreamReader GetLogReader() => new DynamicStringReader(() => "");
-		public bool WriteOutputToFile(string FilePath) => false;
-		public int WaitForExit() => ExitCode;
+		public ILogStreamReader GetLogBufferReader() => Logger?.GetReader();
+		public ILogStreamReader GetLogReader() => Logger?.GetReader();
+		public bool WriteOutputToFile(string FilePath)
+		{ 
+			Logger?.CopyFile(FilePath);
+			return (Logger != null);
+		}
+		public int WaitForExit()
+		{
+			if (ProcessMonitor.IsAvailable)
+			{
+				ProcessMonitor.WaitForExit();
+				ProcessMonitor.Stop();
+				Logger?.CloseStream();
+			}
+			return ExitCode;
+		}
 	};
 
 	/*

@@ -1,20 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 using AutomationTool;
 using EpicGames.Core;
-using Google.Protobuf.WellKnownTypes;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
 using UnrealBuildTool;
 
 using static AutomationTool.CommandUtils;
 
 
-/* Remote Windows device support currently requires the Microsoft.Gaming.RemoteIterationClient_Microsoft WinGet package. 
-* (The remote devices need the Microsoft.Gaming.RemoteIterationEndpoint_Microsoft WinGetpackage)
+/* Remote Windows device support currently requires the Microsoft.Gaming.RemoteIterationClient WinGet package. 
+* (The remote devices need the Microsoft.Gaming.RemoteIterationEndpoint WinGet package)
 * 
 * It is recommended to use the Xbox PC Toolbox installer to configure host and remote devices : https://aka.ms/ToolboxInstaller
 * See https://aka.ms/GameRemoteDevtools for more details
@@ -119,7 +121,7 @@ public static class RemoteWinSupport
 		return true;
 	}
 
-	public static IProcessResult RunClient(UnrealTargetPlatform Platform, CommandUtils.ERunOptions ClientRunFlags, string ClientApp, string ClientCmdLine, ProjectParams Params)
+	public static IProcessResult RunClient(UnrealTargetPlatform Platform, ERunOptions ClientRunFlags, string ClientApp, string ClientCmdLine, ProjectParams Params)
 	{
 		if (Params.Devices.Count == 0)
 		{
@@ -129,6 +131,7 @@ public static class RemoteWinSupport
 		ClientCmdLine = SanitizeCommandLine(ClientCmdLine);
 
 		RemoteWinProcessResult Result = null;
+
 		foreach (string Device in Params.Devices)
 		{
 			if (Platform == GetTargetDevicePlatform(Device, Platform))
@@ -136,17 +139,25 @@ public static class RemoteWinSupport
 				string DeviceName = GetTargetDeviceName(Device);
 				string ExecutablePath = GetRemoteExecutablePath(Platform, ClientApp, Params);
 
-				if (!Run(DeviceName, ExecutablePath, ClientCmdLine))
+				string ExtraCmdLine = "";
+				Placeholder_RemoteWinProcessMonitor ProcessMonitor = new(DeviceName, Logger);
+				if (ProcessMonitor.IsAvailable)
+				{
+					ExtraCmdLine += $" -RemoteConsoleHost={ProcessMonitor.ServerAddress}";
+				}
+
+				if (!Run(DeviceName, ExecutablePath, ClientCmdLine + ExtraCmdLine))
 				{
 					throw new AutomationException("Remote launch on {0} failed", Device);
 				}
 
 				Logger.LogInformation("Running Package@Device:{ProcessName}@{DeviceName}", Path.GetFileName(ClientApp), DeviceName);
-				Result = new RemoteWinProcessResult(DeviceName, Path.GetFileName(ClientApp));
+				Result = new(DeviceName, Path.GetFileName(ClientApp), ProcessMonitor, ClientRunFlags);
 			}
 		}
 
-		if (Result != null && !ClientRunFlags.HasFlag(CommandUtils.ERunOptions.NoWaitForExit))
+
+		if (Result != null && !ClientRunFlags.HasFlag(ERunOptions.NoWaitForExit))
 		{
 			Result.WaitForExit();
 		}
@@ -297,58 +308,203 @@ public static class RemoteWinSupport
 	}
 
 
+	/*
+	 * 
+	 * Helper class for monitoring the remote process's output and lifetime via a simple tcp server. 
+	 * 
+	 * Likely placeholder until the new wdremote tools support process lifetime management & output redirection
+	 * Paired with FPlaceholder_WindowsRemoteConsoleOutputDevice in the engine runtime
+	 * 
+	 * Not enabled in shipping builds by default (see WITH_REMOTEWIN_CONSOLE)
+	 * 
+	 */
+	public class Placeholder_RemoteWinProcessMonitor
+	{
+		public Action<string> OutputReceived;
+
+
+		public Placeholder_RemoteWinProcessMonitor( string InDeviceName, ILogger InLogger = null )
+		{
+			DeviceName = InDeviceName;
+			Logger = InLogger;
+
+			try
+			{
+				Listener = new(IPAddress.Any, 0);
+				Listener.Start(1);
+
+				IEnumerable<string> ServerIPAddresses = Dns.GetHostEntry(Dns.GetHostName(), AddressFamily.InterNetwork).AddressList.Select( X => X.ToString() );
+				int Port = ((IPEndPoint)Listener.LocalEndpoint).Port;
+				ServerAddress = string.Join( '+', ServerIPAddresses ) + $":{Port}";
+
+				ListenThread = new Thread( new ThreadStart(RunServerThread) );
+
+				IsAvailable = true;
+			}
+			catch( Exception e )
+			{
+				Logger?.LogWarning("Could not set up windows remote TTY socket for {device} : {message}", DeviceName, e.Message);
+			}
+		}
+
+		public void Start()
+		{
+			if (IsAvailable)
+			{
+				LaunchCTS = bNoTimeout ? new() : new(TimeSpan.FromSeconds(LaunchTimeoutSeconds));
+				ListenThread.Start();
+			}
+		}
+		public void Stop()
+		{
+			if (IsAvailable)
+			{
+				LaunchCTS.Cancel();
+				Listener.Stop();
+			}
+		}
+
+		public void WaitForExit()
+		{
+			while (IsAvailable)
+			{
+				Thread.Sleep(0);
+			}
+		}
+
+		private async void RunServerThread()
+		{
+			if (!LaunchCTS.IsCancellationRequested)
+			{
+				try
+				{
+					TcpClient Client = await Listener.AcceptTcpClientAsync(LaunchCTS.Token);
+					if (Client != null)
+					{
+						bHadRemoteConnection = true;
+						StreamReader ClientStream = new(Client.GetStream());
+
+						string Line;
+						CancellationTokenSource ReadCTS = bNoTimeout ? new() : new(TimeSpan.FromSeconds(HeartbeatTimeutSeconds));
+
+						while ((Line = await ClientStream.ReadLineAsync(ReadCTS.Token)) != null)
+						{
+							ReadCTS.TryReset();
+							if (Line != "remotewin_heartbeat")
+							{
+								OutputReceived?.Invoke(Line);
+							}
+						}
+
+						Logger?.LogTrace("Remote windows process finished on {device}", DeviceName);
+					}
+					else
+					{
+						Logger?.LogTrace("Remote windows process - did not get a connection from {device}", DeviceName);
+					}
+				}
+				catch (OperationCanceledException)
+				{
+					Logger?.LogWarning("Remote windows process did not launch quickly enough on {device}", DeviceName);
+				}
+				catch (Exception e)
+				{
+					Logger?.LogTrace("Remote windows process likely terminated on {device} ({message})", DeviceName, e.Message);
+				}
+			}
+
+			IsAvailable = false;
+		}
+
+		public bool DidLaunch => bHadRemoteConnection;
+		public bool IsAvailable {get; private set; } = false;
+		public string ServerAddress {get; private set; }
+
+		private const int LaunchTimeoutSeconds = 20;
+		private const int HeartbeatTimeutSeconds = 10;
+		private const bool bNoTimeout = false; // set to true for debugging purposes only
+
+		private readonly string DeviceName;
+		private readonly ILogger Logger;
+		private readonly TcpListener Listener;
+		private readonly Thread ListenThread;
+		CancellationTokenSource LaunchCTS;
+		private bool bHadRemoteConnection = false;
+
+
+	}
+
+
+
+
 
 	private class RemoteWinProcessResult : IProcessResult
 	{
 		private readonly string DeviceName;
 		private readonly string ProcessName;
-		private int ProcessExitCode = 0;
+		private readonly Placeholder_RemoteWinProcessMonitor ProcessMonitor;
+		private readonly bool bLogToConsole;
+		private readonly bool bLogToBuffer;
 
-		public RemoteWinProcessResult(string InDeviceName, string InProcessName)
+		public RemoteWinProcessResult(string InDeviceName, string InProcessName, Placeholder_RemoteWinProcessMonitor InProcessMonitor, ERunOptions RunOptions)
 		{
 			DeviceName = InDeviceName;
 			ProcessName = InProcessName;
+			ProcessMonitor = InProcessMonitor;
+			bLogToConsole = RunOptions.HasFlag(ERunOptions.AllowSpew);
+			bLogToBuffer = !RunOptions.HasFlag(ERunOptions.NoStdOutCapture);
+			if (!bLogToBuffer)
+			{
+				Output = null;
+			}
+
+			ExitCode = -1;
+
+			if (ProcessMonitor.IsAvailable)
+			{
+				ProcessMonitor.OutputReceived = OnOutputReceived;
+				ProcessMonitor.Start();
+			}
+		}
+
+		private void OnOutputReceived( string Line )
+		{
+			if (bLogToBuffer)
+			{
+				Output += Line;
+			}
+			if (bLogToConsole)
+			{
+				Console.WriteLine(Line);
+			}
 		}
 
 		public void StopProcess(bool KillDescendants = true)
 		{
+			ProcessMonitor.Stop();
+			ExitCode = 1;
 			Kill(DeviceName);
 		}
 
-		public bool HasExited => true; // @todo: cannot monitor the remote process yet. assume it has terminated so launching doesn't get stuck waiting indefinitely
-
-		public string GetProcessName()
-		{
-			return ProcessName;
-		}
-
+		public bool HasExited => !ProcessMonitor.IsAvailable;
+		public string GetProcessName() => ProcessName;
 		public void OnProcessExited() { }
-
 		public void DisposeProcess() { }
-
 		public void StdOut(object sender, DataReceivedEventArgs e) { }
-
 		public void StdErr(object sender, DataReceivedEventArgs e) { }
-
-		public int ExitCode
-		{
-			get { return ProcessExitCode; }
-			set { ProcessExitCode = value; }
-		}
-
+		public int ExitCode {get; set; }
 		public bool bExitCodeSuccess => ExitCode == 0;
-
-		public string Output => "";
-
+		public string Output {get; private set; } = "";
 		public Process ProcessObject => null;
-
-		public new string ToString()
-		{
-			return $"RemoteWin RemoteWinProcessResult: {GetProcessName()} (ExitCode: {ExitCode})";
-		}
+		public new string ToString() => $"RemoteWin RemoteWinProcessResult: {GetProcessName()} (ExitCode: {ExitCode})";
 
 		public void WaitForExit()
 		{
+			if (ProcessMonitor.IsAvailable)
+			{
+				ProcessMonitor.WaitForExit();
+				ExitCode = 0;
+			}
 		}
 
 		public FileReference WriteOutputToFile(string FileName)
