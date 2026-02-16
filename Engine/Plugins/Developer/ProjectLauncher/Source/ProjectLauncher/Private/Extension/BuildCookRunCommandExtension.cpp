@@ -41,6 +41,59 @@ namespace ProjectLauncher
 		return ProfileTreeData.AddSubHeading(Extension->GetInternalName(), Extension->GetDisplayName(), INT32_MAX );
 	}
 
+	FString FBuildCookRunExtension::GetConfigString(EConfig Config, const TCHAR* Name, const TCHAR* DefaultValue) const
+	{
+		return ExtensionInstance->GetConfigString(Config, *GetConfigKeyName(Name), DefaultValue);
+	}
+
+	bool FBuildCookRunExtension::GetConfigBool(EConfig Config, const TCHAR* Name, bool DefaultValue) const
+	{
+		return ExtensionInstance->GetConfigBool(Config, *GetConfigKeyName(Name), DefaultValue);
+	}
+
+	int32 FBuildCookRunExtension::GetConfigInteger(EConfig Config, const TCHAR* Name, int32 DefaultValue) const
+	{
+		return ExtensionInstance->GetConfigInteger(Config, *GetConfigKeyName(Name), DefaultValue);
+	}
+
+	float FBuildCookRunExtension::GetConfigFloat(EConfig Config, const TCHAR* Name, float DefaultValue) const
+	{
+		return ExtensionInstance->GetConfigFloat(Config, *GetConfigKeyName(Name), DefaultValue);
+	}
+
+	void FBuildCookRunExtension::SetConfigString(EConfig Config, const TCHAR* Name, const FString& Value) const
+	{
+		ExtensionInstance->SetConfigString(Config, *GetConfigKeyName(Name), Value);
+	}
+
+	void FBuildCookRunExtension::SetConfigBool(EConfig Config, const TCHAR* Name, const bool& Value) const
+	{
+		ExtensionInstance->SetConfigBool(Config, *GetConfigKeyName(Name), Value);
+	}
+
+	void FBuildCookRunExtension::SetConfigInteger(EConfig Config, const TCHAR* Name, const int32& Value) const
+	{
+		ExtensionInstance->SetConfigInteger(Config, *GetConfigKeyName(Name), Value);
+	}
+
+	void FBuildCookRunExtension::SetConfigFloat(EConfig Config, const TCHAR* Name, const float& Value) const
+	{
+		ExtensionInstance->SetConfigFloat(Config, *GetConfigKeyName(Name), Value);
+	}
+
+	FString FBuildCookRunExtension::GetConfigKeyName(const TCHAR* Name) const
+	{
+		return FString::Printf(TEXT("%s.%s"), BuildCookRun->GetInternalName(), Name);
+	}
+
+
+
+
+
+
+
+
+
 
 
 
