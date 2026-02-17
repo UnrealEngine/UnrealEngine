@@ -2,25 +2,15 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.IO;
 using System.Diagnostics;
-using System.Net.NetworkInformation;
-using System.Threading;
-using AutomationTool;
-using UnrealBuildTool;
-using Ionic.Zip;
-using EpicGames.Core;
-using UnrealBuildBase;
-using System.Text.RegularExpressions;
-using AutomationScripts;
+using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
-using System.IO.Compression;
+using System.Text;
+using System.Threading;
+using EpicGames.Core;
 using Microsoft.Extensions.Logging;
-
-using static AutomationTool.CommandUtils;
 
 
 namespace AutomationTool
