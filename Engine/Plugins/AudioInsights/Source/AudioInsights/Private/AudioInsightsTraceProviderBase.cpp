@@ -180,7 +180,7 @@ namespace UE::Audio::Insights
 	{
 		if (FAudioInsightsModule* AudioInsightsModulePtr = FAudioInsightsModule::GetModulePtr())
 		{
-			AudioInsightsModulePtr->GetTimingViewExtender().ResetMessageProcessType();
+			AudioInsightsModulePtr->GetTimingViewExtender().ResumeTimeMarker();
 		}
 	}
 } // namespace UE::Audio::Insights

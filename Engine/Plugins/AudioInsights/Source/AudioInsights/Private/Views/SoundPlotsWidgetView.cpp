@@ -516,7 +516,7 @@ namespace UE::Audio::Insights
 	void FSoundPlotsWidgetView::ResetInspectTimestamp()
 	{
 		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-		AudioInsightsModule.GetTimingViewExtender().ResetMessageProcessType();
+		AudioInsightsModule.GetTimingViewExtender().ResumeTimeMarker();
 	}
 
 	void FSoundPlotsWidgetView::CollectDataRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries, bool& bOutHasNewMetadata)
@@ -852,7 +852,7 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 
 		FAudioInsightsModule& AudioInsightsModule = UE::Audio::Insights::FAudioInsightsModule::GetChecked();
-		AudioInsightsModule.GetTimingViewExtender().SetTimeMarker(AbsoluteTimestamp, ESystemControllingTimeMarker::PlotsWidget, AbsolutePlottingRange);
+		AudioInsightsModule.GetTimingViewExtender().PauseTimeMarker(AbsoluteTimestamp, ESystemControllingTimeMarker::PlotsWidget, AbsolutePlottingRange);
 	}
 
 	TRange<double> FSoundPlotsWidgetView::GetViewRange()

@@ -900,7 +900,7 @@ namespace UE::Audio::Insights
 			return;
 		}
 
-		TimingViewExtender.ResetMessageProcessType();
+		TimingViewExtender.ResumeTimeMarker();
 	}
 
 	void FSignalFlowDashboardViewFactory::SetHorizontalJustification(const ESignalFlowHorizontalJustification Justification)
@@ -1237,7 +1237,7 @@ namespace UE::Audio::Insights
 				{
 					FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 					const double PauseTime = AudioInsightsModule.GetCacheManager().GetCacheEndTimeStamp();
-					AudioInsightsModule.GetTimingViewExtender().SetTimeMarker(PauseTime, ESystemControllingTimeMarker::SignalFlow);
+					AudioInsightsModule.GetTimingViewExtender().PauseTimeMarker(PauseTime, ESystemControllingTimeMarker::SignalFlow);
 				}
 			}
 		}

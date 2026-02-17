@@ -35,7 +35,7 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	void FAudioInsightsTimingViewExtender::ResetMessageProcessType()
+	void FAudioInsightsTimingViewExtender::ResumeTimeMarker()
 	{
 		CacheAndProcessMessageStatus = ECacheAndProcess::Latest;
 		SystemControllingTime.Reset();
@@ -48,9 +48,9 @@ namespace UE::Audio::Insights
 		return TraceDurationSeconds;
 	}
 
-	void FAudioInsightsTimingViewExtender::SetTimeMarker(const double Timestamp, const ESystemControllingTimeMarker ControllingSystem, TOptional<TRange<double>> InPlottingRange /*= TOptional<TRange<double>>()*/)
+	void FAudioInsightsTimingViewExtender::PauseTimeMarker(const double InTimestamp, const ESystemControllingTimeMarker InControllingSystem, TOptional<TRange<double>> InPlottingRange /*= TOptional<TRange<double>>()*/)
 	{
-		SystemControllingTime = ControllingSystem;
+		SystemControllingTime = InControllingSystem;
 		bUserInputDetected = true;
 
 		if (InPlottingRange.IsSet())
@@ -59,17 +59,17 @@ namespace UE::Audio::Insights
 		}
 		else
 		{
-			PlottingRange = TRange<double>(Timestamp - MaxPlottingHistorySeconds, Timestamp);
+			PlottingRange = TRange<double>(InTimestamp - MaxPlottingHistorySeconds, InTimestamp);
 		}
 
 		// If you set the time marker on the TimingView, it will Broadcast OnTimingViewTimeMarkerChanged. Otherwise we gotta do it ourselves.
 		if (TimingView != nullptr)
 		{
-			TimingView->SetAndCenterOnTimeMarker(Timestamp);
+			TimingView->SetAndCenterOnTimeMarker(InTimestamp);
 		}
 		else
 		{
-			OnTimingViewTimeMarkerChanged.Broadcast(Timestamp);
+			OnTimingViewTimeMarkerChanged.Broadcast(InTimestamp);
 		}
 	}
 

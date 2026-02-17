@@ -252,7 +252,7 @@ namespace UE::Audio::Insights
 		}
 
 		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-		AudioInsightsModule.GetTimingViewExtender().ResetMessageProcessType();
+		AudioInsightsModule.GetTimingViewExtender().ResumeTimeMarker();
 	}
 
 	FName FAudioEventLogDashboardViewFactory::GetName() const
@@ -950,7 +950,7 @@ namespace UE::Audio::Insights
 		if (SelectInfo != ESelectInfo::Type::Direct)
 		{
 			FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-			AudioInsightsModule.GetTimingViewExtender().SetTimeMarker(SelectedEventLogEntry.Timestamp, ESystemControllingTimeMarker::EventLog);
+			AudioInsightsModule.GetTimingViewExtender().PauseTimeMarker(SelectedEventLogEntry.Timestamp, ESystemControllingTimeMarker::EventLog);
 		}
 	}
 
