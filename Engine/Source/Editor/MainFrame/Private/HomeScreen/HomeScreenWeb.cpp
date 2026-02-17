@@ -26,7 +26,7 @@ void UHomeScreenWeb::OpenWebPage(const FString& InURL) const
 
 	if (URLMatcher.FindNext())
 	{
-		FPlatformProcess::LaunchURL(*InURL, nullptr, nullptr);
+		OnOpenLinkDelegate.Broadcast(InURL);
 	}
 	else
 	{

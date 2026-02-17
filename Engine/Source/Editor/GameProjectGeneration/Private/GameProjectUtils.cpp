@@ -778,6 +778,11 @@ bool GameProjectUtils::OpenProject(const FString& ProjectFile, FText& OutFailRea
 		return false;
 	}
 
+	if (FEngineAnalytics::IsAvailable())
+	{
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.OpenProject"));
+	}
+
 	FUnrealEdMisc::Get().SwitchProject(ProjectFile, false);
 
 	return true;

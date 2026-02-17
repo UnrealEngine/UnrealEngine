@@ -3,6 +3,7 @@
 #pragma once
 #include "Engine/TimerHandle.h"
 #include "Settings/HomeScreenCommon.h"
+#include "HomeScreenAnalyticsUtils.h"
 #include "HomeScreenWeb.h"
 #include "HttpRetrySystem.h"
 #include "Input/Reply.h"
@@ -52,16 +53,19 @@ private:
 	FReply OnCreateProjectDialog(bool bInAllowProjectOpening, bool bInAllowProjectCreation);
 
 	/** Handle the clicked links event */
-	FReply OnLinkClicked(TAttribute<FString> InURL) const;
+	FReply OnLinkClicked(TAttribute<FString> InURL, const EHomeScreenElement InElement) const;
 	
 	/** Handle the clicked links event */
-	FReply OnLinkClicked(FString InURL) const;
+	FReply OnLinkClicked(FString InURL, const EHomeScreenElement InElement) const;
+
+	/** Handle a web link being clicked */
+	void OnWebLinkClicked(FString InURL) const;
 
 	/** Checks if a main home section is selected */
 	ECheckBoxState IsMainHomeSectionChecked(EMainSectionMenu InMainHomeSelection) const;
 
 	/** Handles changes to the main home section */
-	void OnMainHomeSectionChanged(ECheckBoxState InCheckBoxState, EMainSectionMenu InMainHomeSelection);
+	void OnMainHomeSectionChanged(ECheckBoxState InCheckBoxState, EMainSectionMenu InMainHomeSelection, bool bSkipAnalytics = false);
 
 	/** Callback from the HomeScreenSettings when the LoadAtStartup property change */
 	void OnLoadAtStartupSettingChanged(EAutoLoadProject InAutoLoadOption);
@@ -126,6 +130,9 @@ private:
 	/** Unbind the function to check for internet connection from the TimerManager */
 	void StopInternetConnectionTickCheck();
 
+	/** Register an analytic event when the HomeScreen is destroyed */
+	void RegisterOnDestructedAnalyticEvent();
+
 private:
 	/** Registers the LoadStartup ComboButton Menu */
 	static FDelayedAutoRegisterHelper LoadStartupComboButtonRegistration;
@@ -168,8 +175,8 @@ private:
 	/** Whether the last request has finished */
 	bool bIsRequestFinished = true;
 
-	/** Whether the current user already created project with this Engine version */
-	bool bHasLatestEngineProjects = false;
+	/** Whether the current user has projects on their machine */
+	bool bHasProjectsOnMachine = false;
 
 	/** How many times we executed the function without being connected */
 	int32 TimerManagerCountOnceDisconnected = 0;

@@ -5,6 +5,8 @@
 #include "DesktopPlatformModule.h"
 #include "Dialogs/SOutputLogDialog.h"
 #include "Editor.h"
+#include "EngineAnalytics.h"
+#include "Features/IModularFeatures.h"
 #include "Frame/MainFrameActions.h"
 #include "Frame/RootWindowLocation.h"
 #include "GameProjectGenerationModule.h"
@@ -49,6 +51,7 @@ SHomeScreen::~SHomeScreen()
 	{
 		WebObject->OnNavigationChanged().RemoveAll(this);
 		WebObject->OnTutorialProjectRequested().RemoveAll(this);
+		WebObject->OnOpenLink().RemoveAll(this);
 	}
 
 	if (HttpRetryRequest.IsValid())
@@ -60,6 +63,9 @@ SHomeScreen::~SHomeScreen()
 	FGlobalTabmanager::Get()->OnTabForegrounded_Unsubscribe(OnTabForegroundedHandle);
 
 	HttpRetryManager.Reset();
+
+	// Register a Destroyed event for the analytics
+	RegisterOnDestructedAnalyticEvent();
 }
 
 void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrowser> InWebBrowser, const TWeakObjectPtr<UHomeScreenWeb> InWebObject)
@@ -90,10 +96,11 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 	{
 		WebObject->OnNavigationChanged().AddSP(this, &SHomeScreen::OnNavigateToSection);
 		WebObject->OnTutorialProjectRequested().AddSP(this, &SHomeScreen::OnOpenGettingStartedProject);
+		WebObject->OnOpenLink().AddSP(this, &SHomeScreen::OnWebLinkClicked);
 	}
 
-	bHasLatestEngineProjects = InArgs._AlwaysShowRecentList || HasAlreadyLatestEngineProject();
-	MainHomeSelection = bHasLatestEngineProjects ? EMainSectionMenu::Home : EMainSectionMenu::GettingStarted;
+	bHasProjectsOnMachine = InArgs._AlwaysShowRecentList || HasAlreadyLatestEngineProject();
+	MainHomeSelection = bHasProjectsOnMachine ? EMainSectionMenu::Home : EMainSectionMenu::GettingStarted;
 
 	// If the default home section is not found set it to none, so that at least the recent projects are shown
 	if (!SectionLinks.Contains(MainHomeSelection))
@@ -451,8 +458,8 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 				SNew(SWidgetSwitcher)
 				.WidgetIndex_Lambda([this] ()
 				{
-					// If the main home selection is none or if you are in the Home section and have the latest engine projects show the RecentProjects
-					return MainHomeSelection == EMainSectionMenu::None || (MainHomeSelection == EMainSectionMenu::Home && bHasLatestEngineProjects) ? /** Show Recent Projects */ 0 : /** Show just the WebPage */ 1;
+					// If the main home selection is none or if you are in the Home section and projects were found in your machine show the RecentProjects
+					return MainHomeSelection == EMainSectionMenu::None || (MainHomeSelection == EMainSectionMenu::Home && bHasProjectsOnMachine) ? /** Show Recent Projects */ 0 : /** Show just the WebPage */ 1;
 				})
 
 				+ SWidgetSwitcher::Slot()
@@ -561,7 +568,9 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 			];
 	}
 
-	OnMainHomeSectionChanged(ECheckBoxState::Checked, MainHomeSelection);
+	// Skip the analytics when selecting the first section during the construction of the widget
+	constexpr bool bSkipAnalytics = true;
+	OnMainHomeSectionChanged(ECheckBoxState::Checked, MainHomeSelection, bSkipAnalytics);
 }
 
 void SHomeScreen::OnTabForegrounded(TSharedPtr<SDockTab> NewForegroundTab, TSharedPtr<SDockTab> BackgroundTab)
@@ -587,25 +596,52 @@ void SHomeScreen::OnTabForegrounded(TSharedPtr<SDockTab> NewForegroundTab, TShar
 
 FReply SHomeScreen::OnCreateProjectDialog(bool bInAllowProjectOpening, bool bInAllowProjectCreation)
 {
+	FHomeScreenInteractionAnalyticsParam AnalyticsParam;
+
+	AnalyticsParam.HomeScreenElement = bInAllowProjectCreation ? 
+		EHomeScreenElement::CreateNewProjectButton 
+		: EHomeScreenElement::OpenProjectButton;
+
+	AnalyticsParam.InteractionType = EHomeScreenInteractionType::Click;
+	AnalyticsParam.LoadAtStartup = AutoLoadProjectComboBoxSelection;
+	AnalyticsParam.ActiveSection = MainHomeSelection;
+	AnalyticsParam.bHasProjectsOnMachine = bHasProjectsOnMachine;
+
+	FHomeScreenInteractionAnalyticsUtils::RegisterInteractionUserAnalytics(AnalyticsParam);
+
 	IMainFrameModule::Get().ShowProjectBrowser(bInAllowProjectOpening, bInAllowProjectCreation);
 
 	return FReply::Handled();
 }
 
-FReply SHomeScreen::OnLinkClicked(TAttribute<FString> InURL) const
+FReply SHomeScreen::OnLinkClicked(TAttribute<FString> InURL, const EHomeScreenElement InElement) const
 {
 	const FString URL = InURL.Get();
 	if (!URL.IsEmpty())
 	{
-		return OnLinkClicked(URL);
+		return OnLinkClicked(URL, InElement);
 	}
 	return FReply::Handled();
 }
 
-FReply SHomeScreen::OnLinkClicked(FString InURL) const
+FReply SHomeScreen::OnLinkClicked(FString InURL, const EHomeScreenElement InElement) const
 {
+	FHomeScreenInteractionAnalyticsParam AnalyticsParam;
+	AnalyticsParam.HomeScreenElement = InElement;
+	AnalyticsParam.InteractionType = EHomeScreenInteractionType::Click;
+	AnalyticsParam.LoadAtStartup = AutoLoadProjectComboBoxSelection;
+	AnalyticsParam.ActiveSection = MainHomeSelection;
+	AnalyticsParam.bHasProjectsOnMachine = bHasProjectsOnMachine;
+	AnalyticsParam.DestinationURL = InURL;
+	FHomeScreenInteractionAnalyticsUtils::RegisterInteractionUserAnalytics(AnalyticsParam);
+
 	FPlatformProcess::LaunchURL(*InURL, nullptr, nullptr);
 	return FReply::Handled();
+}
+
+void SHomeScreen::OnWebLinkClicked(FString InURL) const
+{
+	OnLinkClicked(InURL, EHomeScreenElement::WebLinkButton);
 }
 
 ECheckBoxState SHomeScreen::IsMainHomeSectionChecked(EMainSectionMenu InMainHomeSelection) const
@@ -613,7 +649,7 @@ ECheckBoxState SHomeScreen::IsMainHomeSectionChecked(EMainSectionMenu InMainHome
 	return MainHomeSelection == InMainHomeSelection ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
-void SHomeScreen::OnMainHomeSectionChanged(ECheckBoxState InCheckBoxState, EMainSectionMenu InMainHomeSelection)
+void SHomeScreen::OnMainHomeSectionChanged(ECheckBoxState InCheckBoxState, EMainSectionMenu InMainHomeSelection, bool bSkipAnalytics)
 {
 	// If this HomeScreen version do not have a link for the requested section menu do not process it
 	if (!SectionLinks.Contains(InMainHomeSelection))
@@ -623,6 +659,17 @@ void SHomeScreen::OnMainHomeSectionChanged(ECheckBoxState InCheckBoxState, EMain
 
 	MainHomeSelection = InMainHomeSelection;
 
+	if (!bSkipAnalytics)
+	{
+		FHomeScreenInteractionAnalyticsParam AnalyticsParam;
+		AnalyticsParam.HomeScreenElement = EHomeScreenElement::SectionButton;
+		AnalyticsParam.InteractionType = EHomeScreenInteractionType::Click;
+		AnalyticsParam.LoadAtStartup = AutoLoadProjectComboBoxSelection;
+		AnalyticsParam.ActiveSection = MainHomeSelection;
+		AnalyticsParam.bHasProjectsOnMachine = bHasProjectsOnMachine;
+		FHomeScreenInteractionAnalyticsUtils::RegisterInteractionUserAnalytics(AnalyticsParam);
+	}
+
 	const FHomeScreenSectionLink& CurrentRequestedLink = SectionLinks[InMainHomeSelection];
 	const FString BaseURL = CurrentRequestedLink.BeforeLocaleURL;
 
@@ -630,7 +677,7 @@ void SHomeScreen::OnMainHomeSectionChanged(ECheckBoxState InCheckBoxState, EMain
 	const FString FullLocale = FInternationalization::Get().GetCurrentLanguage()->GetName();
 	FString EndURL = CurrentRequestedLink.AfterLocaleURL;
 
-	if (!bHasLatestEngineProjects && !CurrentRequestedLink.AfterLocaleNoProjectURL.IsEmpty())
+	if (!bHasProjectsOnMachine && !CurrentRequestedLink.AfterLocaleNoProjectURL.IsEmpty())
 	{
 		EndURL = CurrentRequestedLink.AfterLocaleNoProjectURL;
 	}
@@ -646,6 +693,14 @@ void SHomeScreen::OnMainHomeSectionChanged(ECheckBoxState InCheckBoxState, EMain
 void SHomeScreen::OnLoadAtStartupSettingChanged(EAutoLoadProject InAutoLoadOption)
 {
 	AutoLoadProjectComboBoxSelection = InAutoLoadOption;
+
+	FHomeScreenInteractionAnalyticsParam AnalyticsParam;
+	AnalyticsParam.HomeScreenElement = EHomeScreenElement::LoadAtStartup;
+	AnalyticsParam.InteractionType = EHomeScreenInteractionType::Click;
+	AnalyticsParam.LoadAtStartup = AutoLoadProjectComboBoxSelection;
+	AnalyticsParam.ActiveSection = MainHomeSelection;
+	AnalyticsParam.bHasProjectsOnMachine = bHasProjectsOnMachine;
+	FHomeScreenInteractionAnalyticsUtils::RegisterInteractionUserAnalytics(AnalyticsParam);
 }
 
 FReply SHomeScreen::OnAutoLoadOptionChanged(EAutoLoadProject InAutoLoadOption)
@@ -704,7 +759,7 @@ void SHomeScreen::CreateMainSectionCheckBox(TSharedPtr<SCheckBox>& OutCheckBox, 
 		.IsEnabled(this, &SHomeScreen::IsMainSectionEnabled, InMainHomeSelection)
 		.Style(FAppStyle::Get(), "HomeScreen.MainMenuSectionButton")
 		.IsChecked(this, &SHomeScreen::IsMainHomeSectionChecked, InMainHomeSelection)
-		.OnCheckStateChanged(this, &SHomeScreen::OnMainHomeSectionChanged, InMainHomeSelection)
+		.OnCheckStateChanged(this, &SHomeScreen::OnMainHomeSectionChanged, InMainHomeSelection, false)
 		.Padding(FMargin(8.f, 2.f));
 
 	OutCheckBox->SetContent(
@@ -737,7 +792,7 @@ void SHomeScreen::CreateResourceButtons(TSharedPtr<SButton>& OutButton, TAttribu
 	.IsEnabled(this, &SHomeScreen::IsConnectedToInternet)
 	.ButtonStyle(FAppStyle::Get(), "NoBorder")
 	.ContentPadding(FMargin(0.f, 2.f))
-	.OnClicked(this, &SHomeScreen::OnLinkClicked, InLink);
+	.OnClicked(this, &SHomeScreen::OnLinkClicked, InLink, EHomeScreenElement::ResourceButton);
 
 	OutButton->SetContent(
 		SNew(SHorizontalBox)
@@ -767,7 +822,7 @@ void SHomeScreen::CreateSocialMediaButtons(TSharedPtr<SButton>& OutButton, FStri
 {
 	SAssignNew(OutButton, SButton)
 	.ButtonStyle(FAppStyle::Get(), "NoBorder")
-	.OnClicked(this, &SHomeScreen::OnLinkClicked, InLink);
+	.OnClicked(this, &SHomeScreen::OnLinkClicked, InLink, EHomeScreenElement::SocialLinkButton);
 
 	OutButton->SetContent(
 			SNew(SImage)
@@ -845,6 +900,14 @@ void SHomeScreen::OnNavigateToSection(EMainSectionMenu InSectionToNavigate)
 
 void SHomeScreen::OnOpenGettingStartedProject()
 {
+	FHomeScreenInteractionAnalyticsParam AnalyticsParam;
+	AnalyticsParam.HomeScreenElement = EHomeScreenElement::CreateStartupProjectButton;
+	AnalyticsParam.InteractionType = EHomeScreenInteractionType::Click;
+	AnalyticsParam.LoadAtStartup = AutoLoadProjectComboBoxSelection;
+	AnalyticsParam.ActiveSection = MainHomeSelection;
+	AnalyticsParam.bHasProjectsOnMachine = bHasProjectsOnMachine;
+	FHomeScreenInteractionAnalyticsUtils::RegisterInteractionUserAnalytics(AnalyticsParam);
+
 	FString TemplateRootFolders = FPaths::RootDir() + TEXT("Templates");
 	FString UEIntroRootFolder = TemplateRootFolders / TEXT("TP_UEIntro_BP");
 	const FString SearchString = UEIntroRootFolder / TEXT("*.") + FProjectDescriptor::GetExtension();
@@ -1055,6 +1118,38 @@ void SHomeScreen::StopInternetConnectionTickCheck()
 	{
 		GEditor->GetTimerManager()->ClearTimer(CheckInternetConnectionTimerHandle);
 		CheckInternetConnectionTimerHandle.Invalidate();
+	}
+}
+
+void SHomeScreen::RegisterOnDestructedAnalyticEvent()
+{
+	if (FEngineAnalytics::IsAvailable())
+	{
+		TArray<FAnalyticsEventAttribute> Attributes;
+		bool bIsRequestingMainFrameControl = false;
+
+		const TArray<IEditorMainFrameProvider*> MainFrameProviders = IModularFeatures::Get().GetModularFeatureImplementations<IEditorMainFrameProvider>(IEditorMainFrameProvider::GetModularFeatureName());		
+		for (const IEditorMainFrameProvider* Provider : MainFrameProviders)
+		{
+			// If a provider is requesting main frame control assume that there is no project opened
+			// Since these provider are used as project creation/opening when opening up the engine with no project
+			// We can't really use FApp::HasProjectName since there are cases where the project has a name, but it's not a user project
+			if (Provider && Provider->IsRequestingMainFrameControl())
+			{
+				bIsRequestingMainFrameControl = true;
+				break;
+			}
+		}
+
+		// If a provider is requesting control consider the current session as a no project one
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("ClosedWithoutProject"), bIsRequestingMainFrameControl));
+
+		// Register the last section the user was on
+		static const UEnum* MainSectionEnum = StaticEnum<EMainSectionMenu>();
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("LastSection"),  MainSectionEnum->GetNameByValue((int64)MainHomeSelection)));
+
+		// Record the destroyed event of the HomeScreen
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.HomeScreen.Destroyed"), Attributes);
 	}
 }
 
