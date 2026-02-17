@@ -1339,7 +1339,7 @@ bool FSearchContext::CanUseContinuingPoseValues() const
 #if UE_POSE_SEARCH_TRACE_ENABLED
 void FSearchContext::Track(const UPoseSearchDatabase* Database, int32 PoseIdx, EPoseCandidateFlags PoseCandidateFlags, const FPoseSearchCost& Cost)
 {
-	if (ensure(Database))
+	if (Database)
 	{
 		FBestPoseCandidates& BestPoseCandidates = BestPoseCandidatesMap.FindOrAdd(Database);
 		if (PoseIdx != INDEX_NONE)
