@@ -1221,6 +1221,11 @@ namespace ImmediatePhysics_Chaos
 #endif
 	}
 
+	const Chaos::FPBDCollisionSolverSettings& FSimulation::GetCollisionSolverSettings() const
+	{
+		return Implementation->Collisions.GetSolverSettings();
+	}
+
 	const Chaos::FCollisionDetectorSettings& FSimulation::GetCollisionDetectorSettings() const
 	{
 		return Implementation->Collisions.GetDetectorSettings();
