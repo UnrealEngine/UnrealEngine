@@ -745,6 +745,11 @@ TArray<FName> USkeletalMeshEditingCache::DuplicateMorphTargets(const TArray<FNam
 	return EditingMeshComponent->DuplicateMorphTargets(InNames);
 }
 
+void USkeletalMeshEditingCache::MirrorMorphTargets(const TArray<FName>& InNames)
+{
+	EditingMeshComponent->MirrorMorphTargets(InNames);
+}
+
 void USkeletalMeshEditingCache::HandleGeometryUpdate(const FDynamicMesh3& InMesh, FName MorphTargetName)
 {
 	using namespace SkeletalMeshToolsHelper;

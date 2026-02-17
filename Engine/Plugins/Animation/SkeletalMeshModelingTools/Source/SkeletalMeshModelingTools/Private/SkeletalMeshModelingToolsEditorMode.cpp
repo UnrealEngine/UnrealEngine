@@ -621,8 +621,8 @@ void USkeletalMeshModelingToolsEditorMode::HandleSetEditingMorphTarget(FName InM
 	FName OldEditingMorphTarget = EditingMorphTarget;
 	EditingMorphTarget = InMorphTarget;
 
-	GetCurrentEditingCache()->OverrideMorphTargetWeight(EditingMorphTarget, 1.0f);
 	GetCurrentEditingCache()->ClearMorphTargetOverride(OldEditingMorphTarget);
+	GetCurrentEditingCache()->OverrideMorphTargetWeight(EditingMorphTarget, 1.0f);
 }
 
 
@@ -670,9 +670,13 @@ TArray<FName> USkeletalMeshModelingToolsEditorMode::HandleDuplicateMorphTargets(
 	return GetCurrentEditingCache()->DuplicateMorphTargets(Names);
 }
 
+void USkeletalMeshModelingToolsEditorMode::HandleMirrorSelectedMorphTarget(FName Name)
+{
+	GetCurrentEditingCache()->MirrorMorphTargets({Name});
+}
+
 void USkeletalMeshModelingToolsEditorMode::HandleSetMorphTargetWeight(FName MorphTarget, float Weight)
 {
-	
 	return GetCurrentEditingCache()->HandleSetMorphTargetWeight(MorphTarget, Weight);
 }
 

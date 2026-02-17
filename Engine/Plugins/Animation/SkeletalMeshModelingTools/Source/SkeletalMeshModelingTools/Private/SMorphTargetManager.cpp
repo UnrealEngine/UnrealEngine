@@ -353,6 +353,11 @@ void SMorphTargetManager::BindCommands()
 		GenericCommands.Duplicate,
 		FExecuteAction::CreateSP(this, &SMorphTargetManager::DuplicateSelectedMorphTargets), 
 		FCanExecuteAction::CreateSP(this, &SMorphTargetManager::CanDuplicate));
+	
+	CommandList->MapAction(
+		Commands.MirrorMorphTarget,
+		FExecuteAction::CreateSP(this, &SMorphTargetManager::MirrorSelectedMorphTarget),
+		FCanExecuteAction::CreateSP(this, &SMorphTargetManager::CanMirror));
 }
 
 void SMorphTargetManager::RefreshList()
@@ -468,7 +473,8 @@ TSharedPtr<SWidget> SMorphTargetManager::OnGetContextMenuContent()
 	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
 	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
 	MenuBuilder.AddMenuEntry(FGenericCommands::Get().Duplicate);
-
+	MenuBuilder.AddMenuEntry(FSkeletalMeshModelingToolsCommands::Get().MirrorMorphTarget);
+	
 	MenuBuilder.EndSection();
 	return MenuBuilder.MakeWidget();
 }
@@ -576,6 +582,25 @@ void SMorphTargetManager::DuplicateSelectedMorphTargets()
 bool SMorphTargetManager::CanDuplicate()
 {
 	return ListView->GetSelectedItems().Num() > 0;
+}
+
+void SMorphTargetManager::MirrorSelectedMorphTarget()
+{
+	TArray<FMorphTargetInfoPtr> Items = ListView->GetSelectedItems();
+
+	check(Items.Num() == 1);
+
+	FName MorphTargetName = Items[0]->Name;
+	FText Title = FText::Format( LOCTEXT("MirrorMorphTransaction", "Mirror(Symmetrize) {0}"), FText::FromName(MorphTargetName));
+	FScopedTransaction Transaction(Title);
+
+	SetEditingMorphTarget(MorphTargetName);
+	Delegates.OnMirrorSelectedMorphTarget.Execute(MorphTargetName);
+}
+
+bool SMorphTargetManager::CanMirror()
+{
+	return ListView->GetSelectedItems().Num() == 1;
 }
 
 

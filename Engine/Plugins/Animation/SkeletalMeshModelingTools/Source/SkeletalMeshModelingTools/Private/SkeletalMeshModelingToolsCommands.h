@@ -28,6 +28,8 @@ public:
 
 	// Morph Target Editing commands
 	TSharedPtr<FUICommandInfo> NewMorphTarget;
+
+	TSharedPtr<FUICommandInfo> MirrorMorphTarget;
 };
 
 class FSkeletalMeshModelingToolsActionCommands : public TInteractiveToolCommands<FSkeletalMeshModelingToolsActionCommands>

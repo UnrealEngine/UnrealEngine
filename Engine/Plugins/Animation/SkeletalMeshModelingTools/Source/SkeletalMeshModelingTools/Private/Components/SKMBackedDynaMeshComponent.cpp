@@ -6,12 +6,12 @@
 #include "LODUtilities.h"
 #include "MeshDescriptionToDynamicMesh.h"
 #include "ModelingToolTargetEditorOnlyUtil.h"
-#include "ModelingToolTargetUtil.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletonModifier.h"
 #include "ScopedTransaction.h"
 #include "Misc/ITransaction.h"
 #include "SkeletalMeshEditorSubsystem.h"
+#include "Parameterization/MeshPlanarSymmetry.h"
 #include "ToolTargets/SkeletalMeshToolTarget.h"
 #include "SkeletalMesh/SkeletalMeshToolsHelper.h"
 
@@ -204,6 +204,7 @@ EMeshLODIdentifier USkeletalMeshBackedDynamicMeshComponent::Init(USkeletalMesh* 
 
 	SetMesh(MoveTemp(LODMesh));
 
+	UpdateSymmetry();
 	// Additional Trackers
 	ResetTrackersDirect();
 
@@ -433,6 +434,10 @@ void USkeletalMeshBackedDynamicMeshComponent::HandleGeometryUpdate(
 	{
 		Trackers.MorphTargetChangeTracker.HandleEditMorphTarget(EditingMorphTargetName);
 	}
+	else
+	{
+		MarkBaseGeometryDirtyInternal();
+	}
 	
 	MarkDirtyInternal();
 }
@@ -561,8 +566,8 @@ TArray<FName> USkeletalMeshBackedDynamicMeshComponent::DuplicateMorphTargets(con
 			FDynamicMeshMorphTargetAttribute* SourceMorphTargetAttribute = Mesh.Attributes()->GetMorphTargetAttribute(Name);
 			
 			FDynamicMeshMorphTargetAttribute* DuplicatedMorphTargetAttribute = new FDynamicMeshMorphTargetAttribute(&Mesh);
+			DuplicatedMorphTargetAttribute->Copy(*SourceMorphTargetAttribute);
 			DuplicatedMorphTargetAttribute->SetName(DuplicateName);
-			*DuplicatedMorphTargetAttribute = (*SourceMorphTargetAttribute);
 			
 			Mesh.Attributes()->AttachMorphTargetAttribute(DuplicateName, DuplicatedMorphTargetAttribute);
 		}
@@ -577,6 +582,85 @@ TArray<FName> USkeletalMeshBackedDynamicMeshComponent::DuplicateMorphTargets(con
 
 	
 	return NewMorphs;
+}
+
+void USkeletalMeshBackedDynamicMeshComponent::MirrorMorphTargets(const TArray<FName>& InNames)
+{
+	if (!ReadOnlySymmetry)
+	{
+		return;
+	}
+	
+	TArray<FName> MorphsToEdit;
+	for (const FName& Name : InNames)
+	{
+		if (GetMorphTargetChangeTracker().GetCurrentMorphTargetNames().Contains(Name))
+		{
+			MorphsToEdit.Add(Name);
+		}
+	}
+	
+	if (MorphsToEdit.IsEmpty())
+	{
+		return;
+	}
+
+	FChangeScope ChangeScope(this);
+
+	EditMesh([&](FDynamicMesh3& Mesh)
+	{
+		using namespace UE::Geometry;
+		for (const FName& Name : MorphsToEdit)
+		{
+			using namespace UE::Geometry;
+			FDynamicMeshMorphTargetAttribute* SourceMorphTargetAttribute = Mesh.Attributes()->GetMorphTargetAttribute(Name);
+
+			ParallelFor(Mesh.MaxVertexID(), [&](int32 VertID)
+			{
+				if (!Mesh.IsVertex(VertID))
+				{
+					return;
+				}
+
+				FVector Position = Mesh.GetVertex(VertID);
+					
+				FVector Delta;
+				SourceMorphTargetAttribute->GetValue(VertID, Delta);
+
+				// Making sure on-plane verts are dealt with first
+				TArray<FVector> ConstrainedPosition;
+				ConstrainedPosition.Add(Position+Delta);
+				ReadOnlySymmetry->ApplySymmetryPlaneConstraints({VertID}, ConstrainedPosition);
+
+				Delta = ConstrainedPosition[0] - Position;
+				SourceMorphTargetAttribute->SetValue(VertID, Delta);
+
+				// Process positive side only	
+				if (Position.X < 0)
+				{
+					return;
+				}
+
+				FVector MirroredDelta = ReadOnlySymmetry->GetMirroredAxis(Delta);
+				
+				TArray<int32> MirroredVertID;
+				ReadOnlySymmetry->GetMirrorVertexROI({VertID}, MirroredVertID, true);
+
+				if (MirroredVertID[0] != INDEX_NONE)
+				{
+					SourceMorphTargetAttribute->SetValue(MirroredVertID[0], MirroredDelta);
+				}
+			});
+		}
+	});
+	
+	// Tracker change
+	for (const FName& Name : MorphsToEdit)
+	{
+		Trackers.MorphTargetChangeTracker.HandleEditMorphTarget(Name);
+	}
+
+	MarkDirtyInternal();	
 }
 
 void USkeletalMeshBackedDynamicMeshComponent::MarkMorphTargetEdited(FName InName)
@@ -613,6 +697,7 @@ void USkeletalMeshBackedDynamicMeshComponent::ResetTrackersDirect()
 	Trackers.InitialAssetMesh = GetMeshCopy();
 
 	Trackers.ChangeCount = 0;
+	Trackers.BaseGeometryChangeCount = 0;
 	
 	Trackers.RefSkeleton = WeakSkeletalMesh->GetRefSkeleton();
 	Trackers.RefSkeleton.GetBoneAbsoluteTransforms(Trackers.ComponentSpaceBoneTransformsRefPose);
@@ -663,6 +748,11 @@ void USkeletalMeshBackedDynamicMeshComponent::MarkDirtyInternal()
 	Trackers.ChangeCount++;
 }
 
+void USkeletalMeshBackedDynamicMeshComponent::MarkBaseGeometryDirtyInternal()
+{
+	Trackers.BaseGeometryChangeCount++;
+	UpdateSymmetry();
+}
 
 void USkeletalMeshBackedDynamicMeshComponent::MarkDirty()
 {
@@ -671,6 +761,12 @@ void USkeletalMeshBackedDynamicMeshComponent::MarkDirty()
 	MarkDirtyInternal();
 }
 
+void USkeletalMeshBackedDynamicMeshComponent::MarkBaseGeometryDirty()
+{
+	FTrackerChangeScope ChangeScope(this);
+
+	MarkBaseGeometryDirtyInternal();	
+}
 
 
 USkeletalMeshBackedDynamicMeshComponent::FTrackerChange::FTrackerChange(USkeletalMeshBackedDynamicMeshComponent* InComponent)
@@ -688,6 +784,10 @@ void USkeletalMeshBackedDynamicMeshComponent::FTrackerChange::Apply(UObject* Obj
 {
 	if (USkeletalMeshBackedDynamicMeshComponent* Component = Cast<USkeletalMeshBackedDynamicMeshComponent>(Object))
 	{
+		if (Component->Trackers.BaseGeometryChangeCount != NewTrackers.BaseGeometryChangeCount)
+		{
+			Component->UpdateSymmetry();
+		}
 		Component->Trackers = NewTrackers;
 	}	
 }
@@ -696,6 +796,10 @@ void USkeletalMeshBackedDynamicMeshComponent::FTrackerChange::Revert(UObject* Ob
 {
 	if (USkeletalMeshBackedDynamicMeshComponent* Component = Cast<USkeletalMeshBackedDynamicMeshComponent>(Object))
 	{
+		if (Component->Trackers.BaseGeometryChangeCount != OldTrackers.BaseGeometryChangeCount)
+		{
+			Component->UpdateSymmetry();
+		}
 		Component->Trackers = OldTrackers;
 	}	
 }
@@ -741,6 +845,24 @@ USkeletalMeshBackedDynamicMeshComponent::FChangeScope::~FChangeScope()
 			GUndo->StoreUndo(Component->GetDynamicMesh(), MoveTemp(ReplaceChange));	
 		}
 	}
+}
+
+void USkeletalMeshBackedDynamicMeshComponent::UpdateSymmetry()
+{
+	using namespace UE::Geometry;
+
+
+	GetDynamicMesh()->ProcessMesh([this](const FDynamicMesh3& Mesh)
+	{
+		FAxisAlignedBox3d Bounds = Mesh.GetBounds(true);
+		TArray<FVector3d> PreferSymmetryPlaneNormal;
+		PreferSymmetryPlaneNormal.Add(FVector3d::UnitX());
+
+		FFrame3d SymmetryFrame(FVector3d::Zero(), FVector3d::UnitX());		
+			
+		ReadOnlySymmetry = MakePimpl<FMeshPlanarSymmetry>();
+		ReadOnlySymmetry->Initialize(const_cast<FDynamicMesh3*>(&Mesh), Bounds, SymmetryFrame);
+	});
 }
 
 #undef LOCTEXT_NAMESPACE

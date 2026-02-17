@@ -45,7 +45,8 @@ public class SkeletalMeshModelingTools : ModuleRules
 				"InterchangeEngine",
 				"GeometryFramework",
 				"EditorWidgets",
-				"DeveloperSettings"
+				"DeveloperSettings",
+				"DynamicMesh"
 			}
 		);
 

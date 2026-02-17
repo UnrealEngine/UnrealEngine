@@ -36,6 +36,7 @@ public:
 	DECLARE_DELEGATE_RetVal_TwoParams(FName, FOnRenameMorphTarget, FName, FName);
 	DECLARE_DELEGATE_OneParam(FOnRemoveMorphTargets, const TArray<FName>&);
 	DECLARE_DELEGATE_RetVal_OneParam(TArray<FName>, FOnDuplicateMorphTargets, const TArray<FName>&);
+	DECLARE_DELEGATE_OneParam(FOnMirrorMorphTarget, FName);
 
 	struct FMorphTargetManagerDelegates
 	{
@@ -54,6 +55,7 @@ public:
 		FOnRenameMorphTarget OnRenameMorphTarget;
 		FOnRemoveMorphTargets OnRemoveMorphTargets;
 		FOnDuplicateMorphTargets OnDuplicateMorphTargets;
+		FOnMirrorMorphTarget OnMirrorSelectedMorphTarget;
 	};	
 	
 	SLATE_BEGIN_ARGS( SMorphTargetManager ) {}
@@ -99,6 +101,8 @@ protected:
 	bool CanRemove();
 	void DuplicateSelectedMorphTargets();
 	bool CanDuplicate();
+	void MirrorSelectedMorphTarget();
+	bool CanMirror();
 	
 	TSharedPtr<SSearchBox> NameFilterBox;
 	TSharedPtr<SMorphTargetManagerListType> ListView;

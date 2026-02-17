@@ -12,6 +12,11 @@
 #define UE_API SKELETALMESHMODELINGTOOLS_API
 
 
+namespace UE::Geometry
+{
+	class FMeshPlanarSymmetry;
+}
+
 class USkeletonModifier;
 
 
@@ -72,6 +77,7 @@ public:
 	void DiscardChanges();
 
 	void MarkDirty();
+	void MarkBaseGeometryDirty();
 	void HandleSkeletonChange(USkeletonModifier* InModifier);
 	void ForwardVisibilityChangeRequest(bool bInVisible);
 
@@ -86,6 +92,7 @@ public:
 	FName RenameMorphTarget(FName InOldName, FName InNewName);
 	void RemoveMorphTargets(const TArray<FName>& InNames);
 	TArray<FName> DuplicateMorphTargets(const TArray<FName>& InNames);
+	void MirrorMorphTargets(const TArray<FName>& InNames);
 	
 	void MarkMorphTargetEdited(FName InName);
 	
@@ -111,12 +118,15 @@ protected:
 
 	TSharedPtr<FDynamicMesh3> GetMeshCopy();
 	void MarkDirtyInternal();
+	void MarkBaseGeometryDirtyInternal();
 
 	struct FTrackers
 	{
 		TSharedPtr<FDynamicMesh3> InitialAssetMesh;
 		
 		int32 ChangeCount = 0;
+		// Base Geometry determines if symmetry tracking needs to be updated
+		int32 BaseGeometryChangeCount = 0;	
 		
 		FReferenceSkeleton RefSkeleton;
 		TArray<FTransform> ComponentSpaceBoneTransformsRefPose;
@@ -174,6 +184,10 @@ protected:
 	
 	friend class FChangeScope;
 	friend class FTrackerChange;
+
+	// Query only symmetry, not allow to modify mesh
+	TPimplPtr<UE::Geometry::FMeshPlanarSymmetry> ReadOnlySymmetry;
+	void UpdateSymmetry();
 };
 
 #undef UE_API
