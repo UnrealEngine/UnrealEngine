@@ -3,7 +3,7 @@
 #include "SStringSelectionComboBox.h"
 
 #include "Algo/Find.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Algo/Compare.h"
 #include "Widgets/Text/STextBlock.h"
 

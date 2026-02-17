@@ -25,7 +25,7 @@
 #include "PropertyHandle.h"
 #include "PropertyRestriction.h"
 #include "ScopedTransaction.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "STextPropertyEditableTextBox.h"
 #include "Types/SlateEnums.h"
 #include "UObject/NameTypes.h"

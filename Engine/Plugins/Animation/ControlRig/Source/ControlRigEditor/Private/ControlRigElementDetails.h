@@ -14,7 +14,7 @@
 #include "Editor/SControlRigGizmoNameList.h"
 #include "Styling/SlateTypes.h"
 #include "IPropertyUtilities.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Input/SMenuAnchor.h"
 #include "DetailCategoryBuilder.h"

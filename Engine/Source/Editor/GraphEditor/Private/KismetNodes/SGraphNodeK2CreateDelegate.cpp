@@ -24,7 +24,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/Attribute.h"
 #include "ScopedTransaction.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "SlotBase.h"
 #include "Templates/Casts.h"
 #include "Templates/UnrealTemplate.h"

@@ -30,7 +30,7 @@
 #include "SAssetDropTarget.h"
 #include "SMetasoundActionMenu.h"
 #include "SMetasoundGraphNode.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Styling/SlateColor.h"
 #include "Templates/Casts.h"
 #include "Templates/SharedPointer.h"

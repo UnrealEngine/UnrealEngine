@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 
 namespace UE::VCamCoreEditor
 {

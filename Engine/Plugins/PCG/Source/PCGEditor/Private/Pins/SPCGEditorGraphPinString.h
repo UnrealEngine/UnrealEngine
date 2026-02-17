@@ -6,7 +6,7 @@
 
 #include "ScopedTransaction.h"
 
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
 
 /** Note: Derived from Engine/Source/Editor/GraphEditor/Public/KismetPins/SGraphPinString.h */

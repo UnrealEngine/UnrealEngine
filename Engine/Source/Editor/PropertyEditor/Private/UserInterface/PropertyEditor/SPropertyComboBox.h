@@ -8,7 +8,7 @@
 #include "Input/Reply.h"
 #include "Layout/Visibility.h"
 #include "Misc/Attribute.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Styling/AppStyle.h"
 #include "Templates/SharedPointer.h"
 #include "Types/SlateEnums.h"

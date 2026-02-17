@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SMassQueryEditor.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "SMassQueryEditorView.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Views/SListView.h"

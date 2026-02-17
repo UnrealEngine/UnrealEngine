@@ -37,7 +37,7 @@
 #include "PreviewScene.h"
 #include "PropertyEditorModule.h"
 #include "PropertyHandle.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "SceneInterface.h"
 #include "Slate/SceneViewport.h"
 #include "SlateOptMacros.h"

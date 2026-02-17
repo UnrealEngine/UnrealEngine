@@ -23,7 +23,7 @@
 #include "AssetThumbnail.h"
 #include "IStructureDetailsView.h"
 #include "Slate/DeferredCleanupSlateBrush.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "MuCO/LoadUtils.h"
 #include "Types/SlateEnums.h"
 #include "Widgets/Colors/SColorBlock.h"

@@ -4,7 +4,7 @@
 
 #include "AnimGraphNode_CustomProperty.h"
 #include "AnimNode_ControlRig.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "ControlRigIOMapping.h"
 #include "AnimGraphNode_ControlRig.generated.h"
 

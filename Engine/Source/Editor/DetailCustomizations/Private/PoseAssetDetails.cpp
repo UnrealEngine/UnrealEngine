@@ -22,7 +22,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorModule.h"
 #include "PropertyHandle.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "ScopedTransaction.h"
 #include "SlotBase.h"
 #include "Templates/Casts.h"

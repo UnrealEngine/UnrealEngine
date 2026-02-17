@@ -9,7 +9,7 @@
 #include "Library/DMXEntityFixtureType.h"
 #include "Library/DMXLibrary.h"
 #include "MVR/DMXMVRGeneralSceneDescription.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/FixturePatch/DMXFixturePatchListItem.h"
 #include "Widgets/FixturePatch/SDMXFixturePatchList.h"

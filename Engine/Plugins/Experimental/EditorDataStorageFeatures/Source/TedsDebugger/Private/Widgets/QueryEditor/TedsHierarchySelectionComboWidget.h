@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "QueryEditor/TedsQueryEditorModel.h"
 
 namespace UE::Editor::DataStorage::Debug::QueryEditor

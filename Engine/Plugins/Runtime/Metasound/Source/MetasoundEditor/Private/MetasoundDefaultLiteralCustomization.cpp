@@ -11,7 +11,7 @@
 #include "MetasoundNodeDetailCustomization.h"
 #include "MetasoundSettings.h"
 #include "PropertyCustomizationHelpers.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 #define LOCTEXT_NAMESPACE "MetaSoundEditor"

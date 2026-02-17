@@ -12,7 +12,7 @@
 #include "Editor/ControlRigWrapperObject.h"
 #include "Styling/SlateTypes.h"
 #include "IPropertyUtilities.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"

@@ -13,7 +13,7 @@
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/SToolTip.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "ScopedTransaction.h"
 
 #include "DetailLayoutBuilder.h"

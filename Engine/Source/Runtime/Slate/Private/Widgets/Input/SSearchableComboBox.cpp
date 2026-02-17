@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reservekd.
 
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Framework/Application/SlateUser.h"
 #include "Widgets/Input/SEditableTextBox.h"
 

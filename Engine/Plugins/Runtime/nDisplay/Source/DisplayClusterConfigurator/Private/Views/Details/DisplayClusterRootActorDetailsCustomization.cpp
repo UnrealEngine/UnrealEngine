@@ -18,7 +18,7 @@
 
 #include "ColorGradingEditorUtil.h"
 #include "EditorSupportDelegates.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Algo/Transform.h"
 

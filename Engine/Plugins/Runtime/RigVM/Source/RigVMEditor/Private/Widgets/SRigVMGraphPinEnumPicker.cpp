@@ -8,7 +8,7 @@
 #include "RigVMBlueprintLegacy.h"
 #include "Widgets/Layout/SBox.h"
 #include "ScopedTransaction.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "UObject/UObjectIterator.h"
 
 void SRigVMEnumPicker::Construct(const FArguments& InArgs)

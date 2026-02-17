@@ -14,7 +14,7 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "SPositiveActionButton.h"
-#include "SSearchableComboBox.h"
+#include "Widgets/Input/SSearchableComboBox.h"
 #include "BoneSelectionWidget.h"
 #include "Animation/MirrorDataTable.h"
 #include "Engine/SkeletalMesh.h"
