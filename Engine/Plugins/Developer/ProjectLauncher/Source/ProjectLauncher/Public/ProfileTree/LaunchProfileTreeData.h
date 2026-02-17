@@ -239,7 +239,6 @@ namespace ProjectLauncher
 		FCallbacks WidgetCallbacks
 		{
 			.IsVisible = TypeCallbacks.IsVisible,
-			.IsEnabled = TypeCallbacks.IsEnabled,
 			.Validation = TypeCallbacks.Validation,
 		};
 		if (TypeCallbacks.GetDefaultValue != nullptr)
@@ -279,6 +278,11 @@ namespace ProjectLauncher
 			return TypeCallbacks.GetValue();
 		};
 
+		auto IsEnabled = [TypeCallbacks]()
+		{
+			return TypeCallbacks.IsEnabled && TypeCallbacks.IsEnabled();
+		};
+
 		if (Range.IsValid())
 		{
 			return AddWidget( InName,
@@ -290,6 +294,7 @@ namespace ProjectLauncher
 				.MinValue(Range.Min)
 				.MaxValue(Range.Max)
 				.EnableSlider(bShowSpinner)
+				.IsEnabled_Lambda(IsEnabled)
 			);
 		}
 		else
@@ -300,6 +305,7 @@ namespace ProjectLauncher
 				.Value_Lambda(GetValue)
 				.OnValueCommitted_Lambda(SetValue)
 				.EnableSlider(false)
+				.IsEnabled_Lambda(IsEnabled)
 			);
 		}
 	}
