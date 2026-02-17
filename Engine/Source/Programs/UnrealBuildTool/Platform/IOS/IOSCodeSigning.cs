@@ -1624,7 +1624,8 @@ namespace UnrealBuildTool
 		/// Whether to use None or Best for the compression setting when repackaging IPAs (int version of Ionic.Zlib.CompressionLevel)
 		/// By making this an int, we are able to delay load the Ionic assembly from a different path (which is required)
 		/// </summary>
-		public static int RecompressionSetting = 0; //Ionic.Zlib.CompressionLevel.None;
+		[Obsolete("Deprecated in 5.8. The Ionic compression library is no longer used.")]
+		public static int RecompressionSetting = 0;
 
 		/// <summary>
 		/// If the requirements blob is present in the existing executable when code signing, should it be carried forward
