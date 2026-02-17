@@ -385,7 +385,7 @@ struct [[nodiscard]] TConstStructView : FConstStructView
 	}
 
 	/** Simplified accessor for members of the guaranteed minimum structure type */
-	BaseStructT* operator->() const
+	const BaseStructT* operator->() const
 	{
 		check(IsValid());
 		return GetPtr();
