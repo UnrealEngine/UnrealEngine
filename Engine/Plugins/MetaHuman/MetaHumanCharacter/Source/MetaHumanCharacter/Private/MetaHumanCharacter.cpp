@@ -127,6 +127,11 @@ void UMetaHumanCharacter::PostLoad()
 	Super::PostLoad();
 
 	ConfigureCollection();
+
+	if (!HasAnyFlags(RF_ClassDefaultObject) && AssemblySettings.NameOverride.IsEmpty())
+	{
+		AssemblySettings.NameOverride = GetName();
+	}
 }
 
 void UMetaHumanCharacter::PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent)

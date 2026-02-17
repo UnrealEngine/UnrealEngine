@@ -167,7 +167,7 @@ void UMetaHumanCharacterEditorPipelineToolProperties::CopyFrom(const FMetaHumanC
 	DefaultAnimationSystemNameAnimBP = InAssemblySettings.AnimationSystemNameAnimBP;
 	AnimationSystemName = InAssemblySettings.AnimationSystemName;
 	ArchiveName = InAssemblySettings.ArchiveName;
-	NameOverride = InAssemblySettings.NameOverride.IsEmpty() ? DefaultName : InAssemblySettings.NameOverride;
+	NameOverride = InAssemblySettings.NameOverride;
 
 	CommonDirectory = InAssemblySettings.CommonDirectory;
 	RootDirectory = InAssemblySettings.RootDirectory;
@@ -184,7 +184,7 @@ void UMetaHumanCharacterEditorPipelineToolProperties::CopyTo(FMetaHumanCharacter
 
 	OutAssemblySettings.AnimationSystemName = AnimationSystemName;
 	OutAssemblySettings.ArchiveName = ArchiveName;
-	OutAssemblySettings.NameOverride = NameOverride.IsEmpty() ? DefaultName : NameOverride;
+	OutAssemblySettings.NameOverride = NameOverride;
 
 	OutAssemblySettings.CommonDirectory = CommonDirectory;
 	OutAssemblySettings.RootDirectory = RootDirectory;
