@@ -267,6 +267,9 @@ public:
 	 * Grid commands
 	 */
 
+	/** Enables or disables all snapping */
+	TSharedPtr< FUICommandInfo > Snapping;
+
 	/** Enables or disables snapping to the grid when dragging objects around */
 	TSharedPtr< FUICommandInfo > LocationGridSnap;
 

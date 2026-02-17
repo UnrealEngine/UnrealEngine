@@ -49,6 +49,8 @@ public:
 	virtual bool IsScaleSnappingEnabled() const override;
 	// End of FEditorViewportSnapping interface
 
+	bool IsSnappingEnabled() const;
+
 	bool IsSnapToGridEnabled();
 	bool IsSnapRotationEnabled();
 	bool IsSnapScaleEnabled();
@@ -146,7 +148,7 @@ private:
 
 bool FEditorViewportSnapping::IsSnapToGridEnabled()
 {
-	return GetDefault<ULevelEditorViewportSettings>()->GridEnabled && !IsSnapToVertexEnabledInternal();
+	return IsSnappingEnabled() && GetDefault<ULevelEditorViewportSettings>()->GridEnabled && !IsSnapToVertexEnabledInternal();
 }
 
 bool FEditorViewportSnapping::IsSnapRotationEnabled()
@@ -161,6 +163,11 @@ bool FEditorViewportSnapping::IsSnapScaleEnabled()
 
 bool FEditorViewportSnapping::IsSnapRotationEnabledInternal() const
 {
+	if (!IsSnappingEnabled())
+	{
+		return false;
+	}
+
 	// Ask Current Editor Mode if Rotation Snap is enabled
 	const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>();
 	return GLevelEditorModeTools().IsSnapRotationEnabled() || (Settings->SnapToSurface.bEnabled && Settings->SnapToSurface.bSnapRotation);
@@ -168,7 +175,7 @@ bool FEditorViewportSnapping::IsSnapRotationEnabledInternal() const
 
 bool FEditorViewportSnapping::IsSnapScaleEnabledInternal() const
 {
-	return GetDefault<ULevelEditorViewportSettings>()->SnapScaleEnabled;
+	return IsSnappingEnabled() &&  GetDefault<ULevelEditorViewportSettings>()->SnapScaleEnabled;
 }
 
 bool FEditorViewportSnapping::IsSnapToVertexEnabled(bool bIsPivot)
@@ -178,6 +185,11 @@ bool FEditorViewportSnapping::IsSnapToVertexEnabled(bool bIsPivot)
 
 bool FEditorViewportSnapping::IsSnapToVertexEnabledInternal(bool bIsPivot) const
 {
+	if (!IsSnappingEnabled())
+	{
+		return false;
+	}
+
 	if( GetDefault<ULevelEditorViewportSettings>()->bSnapVertices )
 	{
 		return true;
@@ -201,7 +213,7 @@ bool FEditorViewportSnapping::IsSnapToActorEnabled()
 
 bool FEditorViewportSnapping::IsSnapToActorEnabledInternal() const
 {
-	return GetDefault<ULevelEditorViewportSettings>()->bEnableActorSnap && !IsSnapToVertexEnabledInternal();
+	return IsSnappingEnabled() && (GetDefault<ULevelEditorViewportSettings>()->bEnableActorSnap && !IsSnapToVertexEnabledInternal());
 }
 
 void FEditorViewportSnapping::EnableActorSnap(bool bEnable)
@@ -430,8 +442,19 @@ void FEditorViewportSnapping::DrawSnappingHelpers(const FSceneView* View, FPrimi
 	VertexSnappingImpl.DrawSnappingHelpers( View, PDI );
 }
 
+bool FEditorViewportSnapping::IsSnappingEnabled() const
+{
+	const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
+	return ViewportSettings->bSnappingEnabled;
+}
+
 bool FEditorViewportSnapping::IsTranslationSnappingEnabled() const
 {
+	if (!IsSnappingEnabled())
+	{
+		return false;
+	}
+
 	const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>();
 	return Settings->GridEnabled || Settings->SnapToSurface.bEnabled || IsSnapToVertexEnabledInternal() || IsSnapToActorEnabledInternal();
 }

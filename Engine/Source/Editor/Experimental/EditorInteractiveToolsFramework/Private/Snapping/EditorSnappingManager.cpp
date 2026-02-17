@@ -308,6 +308,17 @@ bool UEditorSceneSnappingManager::ExecuteSceneHitQuery(const FSceneHitQueryReque
 
 bool UEditorSceneSnappingManager::ExecuteSceneSnapQuery(const FSceneSnapQueryRequest& InRequest, TArray<FSceneSnapQueryResult>& OutResults) const
 {
+	if (!QueriesAPI)
+	{
+		return false;
+	}
+
+	// Early-exit if snapping is globally disabled. Editor Snapping always operates on current settings
+	if (!QueriesAPI->GetCurrentSnappingSettings().bEnableSnapping)
+	{
+		return false;
+	}
+
 	switch (InRequest.RequestType)
 	{
 	case ESceneSnapQueryType::Position:

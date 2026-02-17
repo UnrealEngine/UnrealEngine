@@ -31,6 +31,8 @@ public:
 	UE_API UUVToolViewportButtonsAPI::ESelectionMode GetSelectionMode() const;
 	UE_API bool AreWidgetButtonsEnabled() const;
 
+	UE_API void SetSnappingEnabled(bool bEnabled);
+	UE_API bool GetSnappingEnabled();
 	UE_API void SetLocationGridSnapEnabled(bool bEnabled);
 	UE_API bool GetLocationGridSnapEnabled();
 	UE_API void SetLocationGridSnapValue(float SnapValue);

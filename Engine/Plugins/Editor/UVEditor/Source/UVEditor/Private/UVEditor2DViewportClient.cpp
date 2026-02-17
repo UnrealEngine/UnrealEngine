@@ -335,6 +335,19 @@ bool FUVEditor2DViewportClient::AreWidgetButtonsEnabled() const
 	return ViewportButtonsAPI && ViewportButtonsAPI->AreGizmoButtonsEnabled();
 }
 
+void FUVEditor2DViewportClient::SetSnappingEnabled(bool bEnabled)
+{
+	if (ViewportButtonsAPI)
+	{
+		ViewportButtonsAPI->SetSnappingEnabled(bEnabled);	
+	}
+}
+
+bool FUVEditor2DViewportClient::GetSnappingEnabled()
+{
+	return ViewportButtonsAPI && ViewportButtonsAPI->IsSnappingEnabled();
+}
+
 void FUVEditor2DViewportClient::SetLocationGridSnapEnabled(bool bEnabled)
 {
 	ViewportButtonsAPI->ToggleSnapEnabled(UUVToolViewportButtonsAPI::ESnapTypeFlag::Location);

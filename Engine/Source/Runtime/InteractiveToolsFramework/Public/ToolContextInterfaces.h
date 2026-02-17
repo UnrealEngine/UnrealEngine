@@ -164,20 +164,38 @@ enum class EToolContextTransformGizmoMode : uint8
  */
 struct FToolContextSnappingConfiguration
 {
+	/** Whether to perform any kind of snapping */
+	bool bEnableSnapping = true;
+
 	/** Specify whether position snapping should be applied */
 	bool bEnablePositionGridSnapping = false;
 	/** Specify position grid spacing or cell dimensions */
 	FVector PositionGridDimensions = FVector::Zero();
+
+	/** 
+	 * @return true if position grid snapping is active (snapping enabled AND position grid snapping enabled)
+	 */
+	bool IsPositionGridSnappingActive() const { return bEnableSnapping && bEnablePositionGridSnapping; }
 
 	/** Specify whether rotation snapping should be applied */
 	bool bEnableRotationGridSnapping = false;
 	/** Specify rotation snapping step size */
 	FRotator RotationGridAngles = FRotator::ZeroRotator;
 
+	/** 
+	 * @return true if rotation grid/angular snapping is active (snapping enabled AND rotation grid snapping enabled)
+	 */
+	bool IsRotationGridSnappingActive() const { return bEnableSnapping && bEnableRotationGridSnapping; }
+
 	/** Specify whether scale snapping should be applied */
 	bool bEnableScaleGridSnapping = false;
 	/** Specify scale factor */
 	float ScaleGridSize = 1.0f;
+
+	/** 
+	 * @return true if scale grid snapping is active (snapping enabled AND scale grid snapping enabled)
+	 */
+	bool IsScaleGridSnappingActive() const { return bEnableSnapping && bEnableScaleGridSnapping; }
 
 	/** Specify whether Position snapping in World Coordinate System should be Absolute or Relative */
 	bool bEnableAbsoluteWorldSnapping = false;
@@ -191,6 +209,11 @@ struct FToolContextSnappingConfiguration
 		/** The distance/radius around a candidate transform to automatically snap to. 0.0 requires precise placement. */
 		float SnapDistance = 0.0f;
 	} ObjectTransform;
+	
+	/** 
+	 * @return true if object transform snapping is active (snapping enabled AND object transform snapping enabled)
+	 */
+	bool IsObjectTransformSnappingActive() const { return bEnableSnapping && ObjectTransform.bEnable; }
 };
 
 

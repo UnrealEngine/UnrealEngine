@@ -3444,7 +3444,8 @@ void FLevelEditorActionCallbacks::OnEnableVertexSnap()
 
 bool FLevelEditorActionCallbacks::OnIsVertexSnapEnabled()
 {
-	return GetDefault<ULevelEditorViewportSettings>()->bSnapVertices;
+	const ULevelEditorViewportSettings* ViewportSettings = GetDefault<ULevelEditorViewportSettings>();
+	return ViewportSettings->bSnappingEnabled && ViewportSettings->bSnapVertices;
 }
 
 FText FLevelEditorActionCallbacks::GetActorSnapTooltip()

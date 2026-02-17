@@ -177,7 +177,7 @@ namespace UE::Editor::Gizmos
 		}
 
 		if (const FToolContextSnappingConfiguration SnappingConfig = QueriesAPI->GetCurrentSnappingSettings();
-			SnappingConfig.ObjectTransform.bEnable)
+			SnappingConfig.IsObjectTransformSnappingActive())
 		{
 			FGizmoTransformSnapperRequest SnapRequest;
 			SnapRequest.WorldRay = InRequest.WorldRay;
@@ -214,7 +214,7 @@ namespace UE::Editor::Gizmos
 		}
 
 		if (const FToolContextSnappingConfiguration SnappingConfig = QueriesAPI->GetCurrentSnappingSettings();
-			SnappingConfig.ObjectTransform.bEnable)
+			SnappingConfig.IsObjectTransformSnappingActive())
 		{
 			FSceneSnapQueryResult SnapResult;
 			SnapResult.TargetType = ESceneSnapQueryTargetType::ObjectTransform;
@@ -263,7 +263,7 @@ namespace UE::Editor::Gizmos
 		}
 
 		if (const FToolContextSnappingConfiguration SnappingConfig = QueriesAPI->GetCurrentSnappingSettings();
-			SnappingConfig.ObjectTransform.bEnable)
+			SnappingConfig.IsObjectTransformSnappingActive())
 		{
 			FSceneSnapQueryResult SnapResult;
 			SnapResult.TargetType = ESceneSnapQueryTargetType::ObjectTransform;

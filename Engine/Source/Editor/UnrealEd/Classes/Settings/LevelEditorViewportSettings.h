@@ -447,48 +447,52 @@ class ULevelEditorViewportSettings
 
 public:
 
+	/** If disabled, any and all snapping is disabled */
+	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping)
+	bool bSnappingEnabled = true;
+
 	/** If enabled will use power of 2 grid settings (e.g, 1,2,4,8,16,...,1024) instead of decimal grid sizes */
-	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Use Power of Two Snap Size"))
+	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Use Power of Two Snap Size", EditCondition="bSnappingEnabled"))
 	bool bUsePowerOf2SnapSize;
 
 	/** Decimal grid sizes (for translation snapping and grid rendering) */
-	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping)
+	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping, meta=(EditCondition="bSnappingEnabled"))
 	TArray<float> DecimalGridSizes;
 
 	/** The number of lines between each major line interval for decimal grids */
-	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping)
+	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping, meta=(EditCondition="bSnappingEnabled"))
 	TArray<float> DecimalGridIntervals;	
 
 	/** Power of 2 grid sizes (for translation snapping and grid rendering) */
-	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping)
+	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping, meta=(EditCondition="bSnappingEnabled"))
 	TArray<float> Pow2GridSizes;
 
 	/** The number of lines between each major line interval for pow2 grids */
-	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping)
+	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping, meta=(EditCondition="bSnappingEnabled"))
 	TArray<float> Pow2GridIntervals;
 
 	/** User defined grid intervals for rotations */
-	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping)
+	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping, meta=(EditCondition="bSnappingEnabled"))
 	TArray<float> CommonRotGridSizes;
 
 	/** Preset grid intervals for rotations */
-	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping)
+	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping, meta=(EditCondition="bSnappingEnabled"))
 	TArray<float> DivisionsOf360RotGridSizes;
 
 	/** Grid sizes for scaling */
-	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping)
+	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category=GridSnapping, meta=(EditCondition="bSnappingEnabled"))
 	TArray<float> ScalingGridSizes;
 
 	/** If enabled, actor positions will snap to the grid. */
-	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable Grid Snapping"))
+	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable Grid Snapping", EditCondition="bSnappingEnabled"))
 	uint32 GridEnabled:1;
 	
 	/** If enabled, actor rotations will snap to the grid. */
-	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable Rotation Snapping"))
+	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable Rotation Snapping", EditCondition="bSnappingEnabled"))
 	uint32 RotGridEnabled:1;
 
 	/** If enabled, actor sizes will snap to the grid. */
-	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable Scale Snapping"))
+	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable Scale Snapping", EditCondition="bSnappingEnabled"))
 	uint32 SnapScaleEnabled:1;
 
 	/** If enabled, actors will snap to surfaces in the viewport when dragged around */
@@ -504,7 +508,7 @@ private:
 public:
 
 	/** If enabled, new Actors that you drag into the viewport snap to the active 2D layer. */
-	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable 2D Layer Snapping"))
+	UPROPERTY(EditAnywhere, config, Category=GridSnapping, meta=(DisplayName = "Enable 2D Layer Snapping", EditCondition="bSnappingEnabled"))
 	uint32 bEnableLayerSnap:1;
 
 	/** The index of the snap plane to use when 2D Layer Snapping is enabled, from the array of Snap Layers set for the project. */

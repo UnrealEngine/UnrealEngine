@@ -281,136 +281,7 @@ void UTransformGizmoDebug::Draw(
 				if (InSettings.bDrawSnapping)
 				{
 					const FToolContextSnappingConfiguration SnappingSettings = TransformGizmo->GetGizmoManager()->GetContextQueriesAPI()->GetCurrentSnappingSettings();
-					if (SnappingSettings.bEnablePositionGridSnapping)
-					{
-						FVector Normal = TransformGizmo->InteractionPlanarNormal;
-						FVector Side = TransformGizmo->InteractionPlanarAxisX;
-						FVector Up = TransformGizmo->InteractionPlanarAxisY;
-
-						if (TransformGizmo->GetCurrentPartCoordinateSystem() == EToolContextCoordinateSystem::Screen)
-						{
-							Normal = -TransformGizmo->GizmoViewContext->GetViewDirection();
-							Side = TransformGizmo->GizmoViewContext->GetViewRight();
-							Up = TransformGizmo->GizmoViewContext->GetViewUp();
-						}
-
-						constexpr int32 GridDivisions = 16; // matches FToolDataVisualizer
-						const FVector GridSize = SnappingSettings.PositionGridDimensions * GridDivisions;
-
-						Draw.DrawGrid(
-							TransformGizmo->InteractionPlanarOrigin,
-							Normal,
-							Up,
-							Side,
-							GridSize,
-							FLinearColor::White,
-							1,
-							false);
-					}
-				}
-			}
-			break;
-
-			case EGizmoTransformMode::Rotate:
-			{
-				// Rotate mode displays as arcs, etc.
-				const float InteractionRadius = static_cast<float>(TransformGizmo->DebugData.InteractionRadius);
-				float ArcAngleMin = static_cast<float>(FMath::RadiansToDegrees(TransformGizmo->DebugData.InteractionAngleStart));
-				float ArcAngleMax = static_cast<float>(FMath::RadiansToDegrees(TransformGizmo->DebugData.InteractionAngleCurrent));
-				
-				FVector StartNormal = (TransformGizmo->DebugData.InteractionStart.GetLocation() - TransformGizmo->DebugData.TransformStart.GetLocation()).GetSafeNormal();
-				FVector InteractionStartOvershoot = TransformGizmo->DebugData.TransformStart.GetLocation() + (StartNormal * InteractionRadius);
-
-				const bool bDrawPullString = TransformGizmo->RotateMode == EAxisRotateMode::Pull && !TransformGizmo->Interaction.RotateInteraction.Direction.IsSet();
-				if (bDrawPullString)
-				{
-					const FGizmoElementRotateStyle& RotateStyle = TransformGizmo->Style.RotateStyle;
-					const float Radius = InRenderState.PixelToWorldScale * RotateStyle.AxisStyle.Radius * 0.5f * RotateStyle.AxisStyle.RadiusMultiplier;
-
-					const FVector PointOnCircleAxis = TransformGizmo->CurrentTransform.GetLocation() + (TransformGizmo->DebugData.PointOnCircleDirection * Radius);
-					Draw.DrawPoint(PointOnCircleAxis, FLinearColor::Blue, 8.0f, false);
-
-					const FVector CursorPoint = TransformGizmo->InteractionPlanarCurrPoint;
-					Draw.DrawPoint(CursorPoint, FLinearColor::Blue, 8.0f, false);
-
-					Draw.DrawDirectionalArrow(PointOnCircleAxis, CursorPoint, CameraFacingNormal, FLinearColor::Blue, InRenderState.PixelToWorldScale * 24.0f, 0.0f, false);
-				}
-
-				constexpr bool bDrawPointOnScreenPlane = false;
-				if (bDrawPointOnScreenPlane)
-				{
-					FVector2d ScreenPoint = TransformGizmo->DebugData.InteractionScreenPos;
-					FVector HitPoint = FVector::ZeroVector;
-					double HitAngle = 0.0;
-					if (UE::Editor::GizmoMath::ComputeAngleInPlaneFromScreen(
-						TransformGizmo->GizmoViewContext,
-						ScreenPoint,
-						TransformGizmo->AlignedInteractionPlane,
-						HitPoint,
-						HitAngle))
-					{
-						Draw.DrawPoint(HitPoint, FLinearColor::Red, 8.0f, false);
-					}
-				}
-
-				constexpr bool bDrawClock = false;
-				if (bDrawClock && InSettings.bDrawInputCorrespondence && TransformGizmo->LastHitPart != ETransformGizmoPartIdentifier::RotateArcball)
-				{
-					FVector Origin = TransformGizmo->InteractionPlanarStartPoint;
-					FVector Normal = TransformGizmo->InteractionPlanarNormal;
-					FVector Axis0 = TransformGizmo->InteractionPlanarAxisX;
-					FVector Axis1 = TransformGizmo->InteractionPlanarAxisY;
-
-					Draw.DrawLine(Origin, Origin + (Normal * 100.0f), FLinearColor::Blue, 0.0f, false);
-					Draw.DrawLine(Origin, Origin - (Normal * 100.0f), FLinearColor::White, 0.0f, false);
-
-					const double RadialSpacingRad = FMath::DegreesToRadians(30.0f);
-					const double Radius = OriginCursorDistance * 1.1f;
-
-					const int32 NumSpokePoints = FMath::FloorToInt32(UE_DOUBLE_TWO_PI / RadialSpacingRad) + 1;
-
-					for (int32 SpokeIndex = 0; SpokeIndex < NumSpokePoints; ++SpokeIndex)
-					{
-						const FVector SpokePoint = Origin
-							+ (Axis0 * FMath::Cos(RadialSpacingRad * SpokeIndex)
-							+ Axis1 * FMath::Sin(RadialSpacingRad * SpokeIndex))
-							* Radius;
-
-						Draw.DrawLine(
-							Origin,
-							SpokePoint,
-							FLinearColor::White,
-							0.0f,
-							false);
-					}
-
-					Draw.DrawCircle(
-						Origin,
-						Normal,
-						Radius,
-						128,
-						FLinearColor::White,
-						0.0f,
-						false);
-				}
-
-				// Angle
-				if (InSettings.bDrawLocalTransform)
-				{                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               
-					UE::Geometry::FFrame3d PlaneFrame(TransformGizmo->InteractionPlanarOrigin, TransformGizmo->InteractionPlanarNormal, TransformGizmo->InteractionPlanarAxisX, TransformGizmo->InteractionPlanarAxisY);
-
-					float X = FMath::Cos(TransformGizmo->InteractionCurrAngle);
-					float Y = FMath::Sin(TransformGizmo->InteractionCurrAngle);
-					FVector What = FVector(0.0f, X, Y);
-
-					Draw.DrawLine(TransformGizmo->DebugData.TransformStart.GetLocation(), TransformGizmo->DebugData.TransformStart.GetLocation() + (What * 100.0f), InteractionCurrentColor, 0.0f, false);
-				}
-
-				// Snapping
-				if (InSettings.bDrawSnapping)
-				{
-					const FToolContextSnappingConfiguration SnappingSettings = TransformGizmo->GetGizmoManager()->GetContextQueriesAPI()->GetCurrentSnappingSettings();
-					if (SnappingSettings.bEnableRotationGridSnapping)
+					if (SnappingSettings.IsRotationGridSnappingActive())
 					{
 						FVector Normal = TransformGizmo->InteractionPlanarNormal;
 						FVector Side = TransformGizmo->InteractionPlanarAxisX;
@@ -523,7 +394,7 @@ void UTransformGizmoDebug::Draw(
 				if (InSettings.bDrawSnapping)
 				{
 					const FToolContextSnappingConfiguration SnappingSettings = TransformGizmo->GetGizmoManager()->GetContextQueriesAPI()->GetCurrentSnappingSettings();
-					if (SnappingSettings.bEnablePositionGridSnapping)
+					if (SnappingSettings.IsPositionGridSnappingActive())
 					{
 						FVector Normal = TransformGizmo->InteractionPlanarNormal;
 						FVector Side = TransformGizmo->InteractionPlanarAxisX;

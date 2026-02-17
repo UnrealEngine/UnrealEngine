@@ -77,6 +77,25 @@ void SUVEditor2DViewport::BindCommands()
 		FIsActionChecked::CreateLambda([this]() { 
 			return StaticCastSharedPtr<FUVEditor2DViewportClient>(Client)->GetSelectionMode() == UUVToolViewportButtonsAPI::ESelectionMode::Mesh;
 		}));
+	
+	CommandList->MapAction(
+		FEditorViewportCommands::Get().Snapping,
+		FExecuteAction::CreateLambda([WeakClient = Client.ToWeakPtr()]
+		{
+			if (TSharedPtr<FUVEditor2DViewportClient> Client = StaticCastSharedPtr<FUVEditor2DViewportClient>(WeakClient.Pin()))
+			{
+				Client->SetSnappingEnabled(!Client->GetSnappingEnabled());
+			}
+		}),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([WeakClient = Client.ToWeakPtr()]
+		{
+			if (TSharedPtr<FUVEditor2DViewportClient> Client = StaticCastSharedPtr<FUVEditor2DViewportClient>(WeakClient.Pin()))
+			{
+				return Client->GetSnappingEnabled();
+			}
+			return false;
+		}));
 		
 	CommandList->MapAction(
 		FEditorViewportCommands::Get().LocationGridSnap,

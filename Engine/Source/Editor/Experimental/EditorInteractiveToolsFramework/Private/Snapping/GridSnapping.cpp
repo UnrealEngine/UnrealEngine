@@ -49,7 +49,7 @@ namespace UE::Editor::Gizmos
 		}
 
 		if (const FToolContextSnappingConfiguration SnappingConfig = QueriesAPI->GetCurrentSnappingSettings();
-			SnappingConfig.bEnablePositionGridSnapping)
+			SnappingConfig.IsPositionGridSnappingActive())
 		{
 			FGizmoGridSnapperRequest GridRequest;
 			GridRequest.PositionGridSize = SnappingConfig.PositionGridDimensions;
@@ -86,7 +86,7 @@ namespace UE::Editor::Gizmos
 		}
 
 		if (const FToolContextSnappingConfiguration SnappingConfig = QueriesAPI->GetCurrentSnappingSettings();
-			SnappingConfig.bEnablePositionGridSnapping)
+			SnappingConfig.IsPositionGridSnappingActive())
 		{
 			FGizmoGridSnapperRequest GridRequest;
 			GridRequest.PositionGridSize = SnappingConfig.PositionGridDimensions;
@@ -136,7 +136,7 @@ namespace UE::Editor::Gizmos
 		}
 
 		if (const FToolContextSnappingConfiguration SnappingConfig = QueriesAPI->GetCurrentSnappingSettings();
-			SnappingConfig.bEnableRotationGridSnapping)
+			SnappingConfig.IsRotationGridSnappingActive())
 		{
 			FGizmoGridSnapperRequest GridRequest;
 			GridRequest.RotationGridSize = SnappingConfig.RotationGridAngles;
@@ -173,7 +173,7 @@ namespace UE::Editor::Gizmos
 		}
 
 		if (const FToolContextSnappingConfiguration SnappingConfig = QueriesAPI->GetCurrentSnappingSettings();
-			SnappingConfig.bEnableRotationGridSnapping)
+			SnappingConfig.IsRotationGridSnappingActive())
 		{
 			FSceneSnapQueryResult SnapResult;
 			SnapResult.TargetType = ESceneSnapQueryTargetType::Grid;
@@ -219,7 +219,7 @@ namespace UE::Editor::Gizmos
 		}
 
 		if (const FToolContextSnappingConfiguration SnappingConfig = QueriesAPI->GetCurrentSnappingSettings();
-			SnappingConfig.bEnableScaleGridSnapping)
+			SnappingConfig.IsScaleGridSnappingActive())
 		{
 			FSceneSnapQueryResult SnapResult;
 			SnapResult.TargetType = ESceneSnapQueryTargetType::Grid;
@@ -259,7 +259,7 @@ namespace UE::Editor::Gizmos
 		}
 
 		if (const FToolContextSnappingConfiguration SnappingConfig = QueriesAPI->GetCurrentSnappingSettings();
-			SnappingConfig.bEnableScaleGridSnapping)
+			SnappingConfig.IsScaleGridSnappingActive())
 		{
 			FSceneSnapQueryResult SnapResult;
 			SnapResult.TargetType = ESceneSnapQueryTargetType::Grid;
