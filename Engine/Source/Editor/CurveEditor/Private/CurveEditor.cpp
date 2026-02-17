@@ -1770,16 +1770,16 @@ bool FCurveEditor::CopyBufferCurveToCurveID(
 		CurrentTime = TickResolution.AsSeconds(TimeSliderController->GetScrubPosition());
 	}
 
+	// If pasting relative, bring all pasted values down to the first key to the left of the scrubber.
+	const double ValueInset = EnumHasAnyFlags(InFlags, ECurveEditorPasteFlags::Relative)
+		? PasteDetail::FindRelativeKeyPasteInset(InSourceCurve, TargetCurveModel, CurrentTime) : 0.0;
+	
 	// Sometimes when you paste you want to delete any keys that already exist in the timerange you'll be replacing
 	// because mixing the pasted results with the original results wouldn't make any sense.
 	if (InMode == ECurveEditorPasteMode::OverwriteRange)
 	{
 		PasteDetail::RemovePastedKeysInRange(InSourceCurve, TargetCurveModel, InTimeOffset, CurrentTime);
 	}
-
-	// If pasting relative, bring all pasted values down to the first key to the left of the scrubber.
-	const double ValueInset = EnumHasAnyFlags(InFlags, ECurveEditorPasteFlags::Relative)
-		? PasteDetail::FindRelativeKeyPasteInset(InSourceCurve, TargetCurveModel, CurrentTime) : 0.0;
 
 	for (int32 Index = 0; Index < InSourceCurve->KeyPositions.Num(); ++Index)
 	{
