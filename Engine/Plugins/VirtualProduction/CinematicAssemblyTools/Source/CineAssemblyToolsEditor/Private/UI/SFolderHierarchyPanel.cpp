@@ -697,11 +697,14 @@ bool SFolderHierarchyPanel::IsValidFolderName(const FText& InText, FText& OutErr
 		return false;
 	}
 
-	// These characters are actually valid, because we want to support naming tokens
-	const FString FolderNameWithoutTokenChars = InText.ToString().Replace(TEXT(":"), TEXT(""));
-
 	// Check for invalid characters
-	if (!AssetViewUtils::IsValidFolderName(FolderNameWithoutTokenChars, OutErrorMessage))
+	FString InvalidCharacters = INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS;
+
+	// These characters are actually valid, because we want to support naming tokens
+	InvalidCharacters = InvalidCharacters.Replace(TEXT("{}"), TEXT(""));
+	InvalidCharacters = InvalidCharacters.Replace(TEXT(":"), TEXT(""));
+
+	if (!FName::IsValidXName(InText.ToString(), InvalidCharacters, &OutErrorMessage))
 	{
 		return false;
 	}
