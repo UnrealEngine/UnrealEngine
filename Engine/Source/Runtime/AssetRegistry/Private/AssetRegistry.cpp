@@ -4539,9 +4539,7 @@ void UAssetRegistryImpl::AssetTagsFinalized(const UObject& FinalizedAsset)
 		return;
 	}
 	LLM_SCOPE(ELLMTag::AssetRegistry);
-
-	UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-	GuardedData.AddLoadedAssetToProcess(FinalizedAsset);
+	AddLoadedAssetToProcess(FinalizedAsset);
 #endif
 }
 
@@ -8672,8 +8670,12 @@ void FAssetRegistryImpl::OnDirectoryRescanRequired(FInterfaceWriteScopeLock& Sco
 void UAssetRegistryImpl::OnAssetLoaded(UObject *AssetLoaded)
 {
 	LLM_SCOPE(ELLMTag::AssetRegistry);
-	UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-	GuardedData.AddLoadedAssetToProcess(*AssetLoaded);
+	AddLoadedAssetToProcess(*AssetLoaded);
+}
+
+void UAssetRegistryImpl::AddLoadedAssetToProcess(const UObject& AssetLoaded)
+{
+	LoadedAssetsToProcess.Enqueue(&AssetLoaded);
 }
 
 void UAssetRegistryImpl::ProcessLoadedAssetsToUpdateCache(UE::AssetRegistry::Impl::FEventContext& EventContext,
@@ -8699,7 +8701,7 @@ void UAssetRegistryImpl::ProcessLoadedAssetsToUpdateCache(UE::AssetRegistry::Imp
 	{
 		LLM_SCOPE(ELLMTag::AssetRegistry);
 		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-		GuardedData.GetProcessLoadedAssetsBatch(BatchObjects, BatchSize, bUpdateDiskCacheAfterLoad);
+		GuardedData.GetProcessLoadedAssetsBatch(LoadedAssetsToProcess, BatchObjects, BatchSize, bUpdateDiskCacheAfterLoad);
 		if (BatchObjects.Num() == 0)
 		{
 			return;
@@ -8736,35 +8738,20 @@ void UAssetRegistryImpl::ProcessLoadedAssetsToUpdateCache(UE::AssetRegistry::Imp
 
 		LLM_SCOPE(ELLMTag::AssetRegistry);
 		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-		GuardedData.PushProcessLoadedAssetsBatch(EventContext, BatchAssetDatas,
+		GuardedData.PushProcessLoadedAssetsBatch(EventContext, LoadedAssetsToProcess, BatchAssetDatas,
 			TArrayView<const UObject*>(BatchObjects).Slice(Index, CurrentBatchSize-Index));
 		if (bTimedOut)
 		{
 			break;
 		}
-		GuardedData.GetProcessLoadedAssetsBatch(BatchObjects, BatchSize, bUpdateDiskCacheAfterLoad);
+		GuardedData.GetProcessLoadedAssetsBatch(LoadedAssetsToProcess, BatchObjects, BatchSize, bUpdateDiskCacheAfterLoad);
 	}
 }
 
 namespace UE::AssetRegistry
 {
 
-void FAssetRegistryImpl::AddLoadedAssetToProcess(const UObject& AssetLoaded)
-{
-	// Make sure the loaded asset is from a monitored path
-	if (GlobalGatherer.IsValid())
-	{
-		FString LocalPath;
-		if (!FPackageName::TryConvertLongPackageNameToFilename(AssetLoaded.GetPackage()->GetName(), LocalPath))
-		{
-			return;
-		}
-	}
-
-	LoadedAssetsToProcess.Add(&AssetLoaded);
-}
-
-void FAssetRegistryImpl::GetProcessLoadedAssetsBatch(TArray<const UObject*>& OutLoadedAssets, uint32 BatchSize,
+void FAssetRegistryImpl::GetProcessLoadedAssetsBatch(TQueue<TWeakObjectPtr<const UObject>, EQueueMode::Mpsc>& LoadedAssetsToProcess, TArray<const UObject*>& OutLoadedAssets, uint32 BatchSize,
 	bool bUpdateDiskCacheAfterLoad)
 {
 	if (!GlobalGatherer.IsValid() || !bUpdateDiskCacheAfterLoad)
@@ -8774,9 +8761,10 @@ void FAssetRegistryImpl::GetProcessLoadedAssetsBatch(TArray<const UObject*>& Out
 	}
 
 	OutLoadedAssets.Reset(BatchSize);
-	while (!LoadedAssetsToProcess.IsEmpty() && OutLoadedAssets.Num() < static_cast<int32>(BatchSize))
+	TWeakObjectPtr<const UObject> AssetToProcess;
+	while (OutLoadedAssets.Num() < static_cast<int32>(BatchSize) && LoadedAssetsToProcess.Dequeue(AssetToProcess))
 	{
-		const UObject* LoadedAsset = LoadedAssetsToProcess.PopFrontValue().Get();
+		const UObject* LoadedAsset = AssetToProcess.Get();
 		if (!LoadedAsset)
 		{
 			// This could be null, in which case it already got freed, ignore
@@ -8814,6 +8802,7 @@ void FAssetRegistryImpl::GetProcessLoadedAssetsBatch(TArray<const UObject*>& Out
 }
 
 void FAssetRegistryImpl::PushProcessLoadedAssetsBatch(Impl::FEventContext& EventContext,
+	TQueue<TWeakObjectPtr<const UObject>, EQueueMode::Mpsc>& LoadedAssetsToProcess,
 	TArrayView<FAssetData> LoadedAssetDatas, TArrayView<const UObject*> UnprocessedFromBatch)
 {
 	// Add or update existing for all of the AssetDatas created by the batch
@@ -8848,9 +8837,9 @@ void FAssetRegistryImpl::PushProcessLoadedAssetsBatch(Impl::FEventContext& Event
 	}
 
 	// Push back any objects from the batch that were not processed due to timing out
-	for (const UObject* Obj : ReverseIterate(UnprocessedFromBatch))
+	for (const UObject* Obj : UnprocessedFromBatch)
 	{
-		LoadedAssetsToProcess.EmplaceFront(Obj);
+		LoadedAssetsToProcess.Enqueue(Obj);
 	}
 }
 

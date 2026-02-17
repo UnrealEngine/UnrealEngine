@@ -299,6 +299,7 @@ private:
 		UE::AssetRegistry::EScanFlags InScanFlags);
 
 #if WITH_EDITOR
+	void AddLoadedAssetToProcess(const UObject& AssetLoaded);
 	/** Create FAssetData from any loaded UObject assets and store the updated AssetData in the state */
 	void ProcessLoadedAssetsToUpdateCache(UE::AssetRegistry::Impl::FEventContext& EventContext,
 		UE::AssetRegistry::Impl::EGatherStatus Status, UE::AssetRegistry::Impl::FInterruptionContext& InOutInterruptionContext);
@@ -375,6 +376,12 @@ private:
 	/** Handles to all registered OnDirectoryChanged delegates */
 	TMap<FString, FDelegateHandle> OnDirectoryChangedDelegateHandles;
 	TArray<FString> DirectoryWatchRoots;
+
+	/** List of objects that need to be processed because they were loaded or saved.
+	*   This object lives outside of the GuardedData as it doesn't require the InterfaceLock
+	*   to be written to. Reads must be coordinated such that only one thread reads at a time.
+	*/
+	TQueue<TWeakObjectPtr<const UObject>, EQueueMode::Mpsc> LoadedAssetsToProcess;
 #endif
 
 #if WITH_EDITORONLY_DATA

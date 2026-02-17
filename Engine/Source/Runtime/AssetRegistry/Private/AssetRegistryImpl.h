@@ -10,8 +10,9 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/PathTree.h"
 #include "Containers/ArrayView.h"
-#include "Containers/RingBuffer.h"
 #include "Containers/Map.h"
+#include "Containers/Queue.h"
+#include "Containers/RingBuffer.h"
 #include "Containers/Set.h"
 #include "HAL/CriticalSection.h"
 #include "Math/NumericLimits.h"
@@ -258,7 +259,6 @@ public:
 		TArray<FFileChangeData>& FileChangesProcessed);
 	void OnDirectoryRescanRequired(FInterfaceWriteScopeLock& ScopeLock, Impl::FEventContext& EventContext,
 		Impl::FClassInheritanceContext& InheritanceContext, FString& DirPath, int64 BeforeTimeStamp);
-	void AddLoadedAssetToProcess(const UObject& AssetLoaded);
 #endif
 	void OnMultipleMountPointsMounted(UAssetRegistryImpl& UARI, Impl::FEventContext& EventContext,
 		Impl::FActiveMountEvents& ActiveMountEvents,
@@ -323,9 +323,10 @@ public:
 	void ClearGathererCache();
 #if WITH_EDITOR
 	void AssetsSaved(UE::AssetRegistry::Impl::FEventContext& EventContext, TArray<FAssetData>&& Assets);
-	void GetProcessLoadedAssetsBatch(TArray<const UObject*>& OutLoadedAssets, uint32 BatchSize,
-		bool bUpdateDiskCacheAfterLoad);
+	void GetProcessLoadedAssetsBatch(TQueue<TWeakObjectPtr<const UObject>, EQueueMode::Mpsc>& LoadedAssetsToProcess,
+		TArray<const UObject*>& OutLoadedAssets, uint32 BatchSize, bool bUpdateDiskCacheAfterLoad);
 	void PushProcessLoadedAssetsBatch(Impl::FEventContext& EventContext,
+		TQueue<TWeakObjectPtr<const UObject>, EQueueMode::Mpsc>& LoadedAssetsToProcess,
 		TArrayView<FAssetData> LoadedAssetDatas, TArrayView<const UObject*> UnprocessedFromBatch);
 	bool IsLoadedAndTrackedAsset(const FSoftObjectPath& InObjectPath) const;
 	/** Call LoadCalculatedDependencies on each Package updated after the last LoadCalculatedDependencies. */
@@ -705,9 +706,6 @@ private:
 	 */
 	TSet<FName> PackagesNeedingDependencyCalculation;
 	TSet<FName> PackagesNeedingDependencyCalculationOnGameThread;
-
-	/** List of objects that need to be processed because they were loaded or saved */
-	TRingBuffer<TWeakObjectPtr<const UObject>> LoadedAssetsToProcess;
 
 	/** The set of object paths that have had their disk cache updated from the in memory version */
 	TSet<FSoftObjectPath> AssetDataObjectPathsUpdatedOnLoad;
