@@ -1,0 +1,70 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once 
+
+#include "CoreMinimal.h"
+#include "Dataflow/DataflowEngine.h"
+#include "GeometryCollection/ManagedArrayCollection.h"
+#include "UDynamicMesh.h"
+
+
+#include "MeshToSkeletalMeshTerminalNode.generated.h"
+
+
+/*
+* Terminal node to a save a skeletal mesh asset, as converted from a dynamic mesh.
+* Note the mesh must have associated skeletal mesh attributes.
+* The terminal node will create an asset if it does not exist yet
+*/
+USTRUCT(meta = (DataflowTerminal))
+struct FMeshToSkeletalMeshTerminalNode : public FDataflowTerminalNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FMeshToSkeletalMeshTerminalNode, "MeshToSkeletalMeshTerminal", "Terminal", "Path Asset Mesh Skeletal Skeleton")
+
+private:
+	/** Surface mesh to convert */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TObjectPtr<const UDynamicMesh> Mesh;
+
+	/** Materials to use on the skeletal mesh */
+	UPROPERTY(meta = (DataflowInput))
+	TArray<TObjectPtr<UMaterialInterface>> Materials;
+
+
+	/** Path to the skeletal mesh asset to create or update */
+	UPROPERTY(EditAnywhere, Category = Asset, meta = (DataflowInput))
+	FString SkeletalMeshAssetPath;
+
+	/** Path to the skeleton asset to create or update */
+	UPROPERTY(EditAnywhere, Category = Asset, meta = (DataflowInput))
+	FString SkeletonAssetPath;
+
+	/** Created Skeletal Mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	TObjectPtr<USkeletalMesh> SkeletalMeshAsset = nullptr;
+
+	/** Created Skeleton */
+	UPROPERTY(meta = (DataflowOutput))
+	TObjectPtr<USkeleton> SkeletonAsset = nullptr;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
+	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
+
+#if WITH_EDITOR
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
+	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+#endif 
+
+public:
+	FMeshToSkeletalMeshTerminalNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+
+namespace UE::Dataflow
+{
+	void RegisterMeshToSkeletalMeshTerminalNode();
+}
+
+
+
