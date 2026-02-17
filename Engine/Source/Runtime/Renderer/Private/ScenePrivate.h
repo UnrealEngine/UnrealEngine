@@ -3028,6 +3028,7 @@ public:
 		Nanite::CoarseMeshStreamingHandle CoarseMeshStreamingHandle;
 		RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 	};
+	static_assert(sizeof(FPrimitiveRayTracingData) == 8, "Increasing the size of FPrimitiveRayTracingData will negatively affect performance of ray tracing instance gathering.");
 	TArray<FPrimitiveRayTracingData> PrimitiveRayTracingDatas;
 	/** Packed array of ray tracing primitive group id hash indices. */
 	TArray<Experimental::FHashElementId> PrimitiveRayTracingGroupIds;

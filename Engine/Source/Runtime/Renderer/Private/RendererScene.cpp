@@ -5662,7 +5662,9 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				LumenRemovePrimitive(PrimitiveSceneInfo, PrimitiveIndex);
 
 #if RHI_RAYTRACING
-				if (SceneProxy->HasRayTracingRepresentation())
+				ensureMsgf(PrimitiveSceneInfo->bHasRayTracingRepresentation == SceneProxy->HasRayTracingRepresentation(),
+					TEXT("Stale bHasRayTracingRepresentation detected. Primitive might have missed requests to update cached ray tracing state."));
+				if (PrimitiveSceneInfo->bHasRayTracingRepresentation)
 				{
 					const RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle = SceneProxy->GetRayTracingGeometryGroupHandle();
 					if (!RayTracingGeometryGroupHandle.IsNull())
@@ -5995,7 +5997,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 				LumenAddPrimitive(PrimitiveSceneInfo);
 
 #if RHI_RAYTRACING
-				if (SceneProxy->HasRayTracingRepresentation())
+				PrimitiveSceneInfo->bHasRayTracingRepresentation = SceneProxy->HasRayTracingRepresentation();
+				if (PrimitiveSceneInfo->bHasRayTracingRepresentation)
 				{
 					// TODO: investigate registering proxy when data is actually cached (for example, in FPrimitiveSceneInfo::CacheRayTracingPrimitives(...))
 					const RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle = SceneProxy->GetRayTracingGeometryGroupHandle();

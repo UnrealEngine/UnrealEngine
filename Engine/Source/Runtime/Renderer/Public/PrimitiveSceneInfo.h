@@ -646,6 +646,7 @@ public:
 	bool bNeedsCachedReflectionCaptureUpdate = true;
 
 #if RHI_RAYTRACING
+	bool bHasRayTracingRepresentation : 1 = false;
 	bool bIsRelevantToPathTracing : 1;
 	bool bIsCachedRayTracingInstanceValid : 1;
 	UE_DEPRECATED(5.7, "Use DynamicRayTracingInstanceCachedData or GetRayTracingLODData(...) instead.")
