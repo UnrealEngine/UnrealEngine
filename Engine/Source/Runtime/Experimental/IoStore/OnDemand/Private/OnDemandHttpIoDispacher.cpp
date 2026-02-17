@@ -7,6 +7,7 @@
 #include "AtomicFlags.h"
 #include "Containers/AnsiString.h"
 #include "CVarUtilities.h"
+#include "DownlinkBandwidthManager.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "HAL/Platform.h"
 #include "HAL/Runnable.h"
@@ -1186,6 +1187,7 @@ private:
 	void							RecreateHttpClientIfNeeded();
 
 	bool							TryReadFromCache(FHttpRequest* Request);
+	int32							GetHttpRateLimitKiBPerSecond() const;
 	bool							ProcessHttpRequests();
 	void							CancelRemainingHttpRequests();
 	FHttpRequest*					DequeueHttpRequests();
@@ -1218,6 +1220,8 @@ private:
 	std::atomic_bool						bRecreateHttpClient = false;
 	std::atomic_bool						bStopRequested = false;
 	std::atomic_int32_t						InflightRequestCount{0};
+	FThreadSafeCounter						DLBWHttpRateLimitKiBPerSecond = 0;
+	UE::BandwidthManager::FServiceHandleID	BandwidthManagerServiceHandle = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
 
 #if UE_ALLOW_HTTP_PAUSE
 	FConsoleCommandPtr						PauseCommand;
@@ -1299,12 +1303,34 @@ bool FHttpDispatcher::Init()
 			WakeUp->Trigger();
 		});
 
+	if (FDownlinkBandwidthManager::IsEnabled())
+	{
+		FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
+		UE::BandwidthManager::FManagedServiceConfigurableData BandwidthConfig;
+		BandwidthConfig.ComparisonValue = MakeShared<int32>(GIasHttpRateLimitKiBPerSecond);
+		BandwidthConfig.IdleGameplayPriority = UE::BandwidthManager::EBandwidthPriority::HighPriority;
+		BandwidthConfig.InGameplayPriority = UE::BandwidthManager::EBandwidthPriority::LowPriority;
+
+		BandwidthManagerServiceHandle = DBManager.RegisterMonitoredService(TEXT("HttpDispatcher"), BandwidthConfig, true,
+			[this](int32 AllottedBandwidthKbps) 
+			{
+				// 1 Kilobyte is equal to (1000 / 1024) kibibytes
+				DLBWHttpRateLimitKiBPerSecond.Set(static_cast<int32>((float)AllottedBandwidthKbps * (1000.0f / 1024.0f)));
+			});
+	}
+
 	return TryCreateHttpClient();
 }
 
 uint32 FHttpDispatcher::Run()
 {
 	check(HttpClient.IsValid());
+
+	if (FDownlinkBandwidthManager::IsEnabled())
+	{
+		FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
+		DBManager.SetActivationForService(BandwidthManagerServiceHandle, true);
+	}
 
 	for (;;)
 	{
@@ -1353,11 +1379,21 @@ void FHttpDispatcher::Stop()
 	{
 		WakeUp->Trigger();
 	}
+
+	if (FDownlinkBandwidthManager::IsEnabled())
+	{
+		FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
+		DBManager.SetActivationForService(BandwidthManagerServiceHandle, false);
+	}
 }
 
 void FHttpDispatcher::Exit()
 {
-	
+	if (FDownlinkBandwidthManager::IsEnabled())
+	{
+		FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
+		DBManager.UnregisterMonitoredService(BandwidthManagerServiceHandle);
+	}
 }
 
 void FHttpDispatcher::Tick()
@@ -1736,6 +1772,11 @@ bool FHttpDispatcher::TryReadFromCache(FHttpRequest* Request)
 	return false;
 }
 
+int32 FHttpDispatcher::GetHttpRateLimitKiBPerSecond() const
+{
+	return (FDownlinkBandwidthManager::IsEnabled()) ? DLBWHttpRateLimitKiBPerSecond.GetValue() : GIasHttpRateLimitKiBPerSecond;
+}
+
 bool FHttpDispatcher::ProcessHttpRequests()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::ProcessHttpRequests);
@@ -1844,7 +1885,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 
 				while (NumConcurrentRequests >= MaxConcurrentRequests) //-V654
 				{
-					HttpClient->Tick(MAX_uint32, GIasHttpRateLimitKiBPerSecond); 
+					HttpClient->Tick(MAX_uint32, GetHttpRateLimitKiBPerSecond());
 				}
 			}
 
@@ -1857,7 +1898,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 
 			// Keep processing pending connections until all requests are completed or a new one is issued
 			TRACE_CPUPROFILER_EVENT_SCOPE(FHttpDispatcher::TickHttp);
-			while (NextHttpRequest == nullptr && HttpClient->Tick(GIasHttpPollTimeoutMs, GIasHttpRateLimitKiBPerSecond))
+			while (NextHttpRequest == nullptr && HttpClient->Tick(GIasHttpPollTimeoutMs, GetHttpRateLimitKiBPerSecond()))
 			{
 				NextHttpRequest = DequeueHttpRequests();
 			}
