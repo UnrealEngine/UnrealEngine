@@ -1967,13 +1967,13 @@ public:
 	ENGINE_API void GetBoneNames(TArray<FName>& BoneNames);
 
 	/**
-	 * Tests if BoneName is child of (or equal to) ParentBoneName.
+	 * Tests if BoneName is child of ParentBoneName.
 	 *
 	 * @param BoneName Name of the bone
 	 * @param ParentBone Name to check
 	 *
 	 * @return true if child (strictly, not same). false otherwise
-	 * Note - will return false if ChildBoneIndex is the same as ParentBoneIndex ie. must be strictly a child.
+	 * Note - will return false if ChildBoneIndex is the same as ParentBoneIndex i.e. must be strictly a child.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Components|SkinnedMesh")
 	ENGINE_API bool BoneIsChildOf(FName BoneName, FName ParentBoneName) const;
