@@ -88,6 +88,13 @@ class UPixelStreaming2PluginSettings : public UDeveloperSettings
 
 public:
 	// clang-format off
+	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
+		ConfigRestartRequired = true,
+		DisplayName = "Enable Pixel Streaming 2 Toolbar",
+		ToolTip = "Adds the Pixel Streaming 2 toolbar to the main viewport toolbar."
+		))
+	bool EnablePixelStreamingToolbar = true;
+
 	static UE_API TAutoConsoleVariable<bool> CVarLogStats;
 	UPROPERTY(config, EditAnywhere, Category = "PixelStreaming", meta = (
 		DisplayName = "Log Pixel Streaming Stats",

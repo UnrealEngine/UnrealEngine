@@ -284,6 +284,11 @@ namespace UE::EditorPixelStreaming2
 
 	void FPixelStreaming2Toolbar::RegisterMenus()
 	{
+		if (!GetDefault<UPixelStreaming2PluginSettings>()->EnablePixelStreamingToolbar)
+		{
+			return;
+		}
+
 		FToolMenuOwnerScoped OwnerScoped(this);
 		{
 			UToolMenu* CustomToolBar = UToolMenus::Get()->ExtendMenu("LevelEditor.LevelEditorToolBar.User");
