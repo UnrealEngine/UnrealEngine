@@ -1031,7 +1031,7 @@ void USkeletalMeshComponent::InstantiatePhysicsAssetBodies_Internal(const UPhysi
 				BodyInst->bLockTranslation = BodyInstance.bLockTranslation;
 				BodyInst->bLockRotation = BodyInstance.bLockRotation;
 
-				BodyInst->COMNudge = BodyInstance.COMNudge;
+				BodyInst->COMNudge += BodyInstance.COMNudge;
 			}
 			else
 			{
