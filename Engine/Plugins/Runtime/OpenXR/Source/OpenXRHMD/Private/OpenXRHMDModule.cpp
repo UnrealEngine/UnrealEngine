@@ -497,49 +497,6 @@ PFN_xrGetInstanceProcAddr FOpenXRHMDModule::GetDefaultLoader()
 	return OutGetProcAddr;
 }
 
-bool FOpenXRHMDModule::EnableExtensions(const TArray<const ANSICHAR*>& RequiredExtensions, const TArray<const ANSICHAR*>& OptionalExtensions, TArray<const ANSICHAR*>& OutExtensions)
-{
-	// Query required extensions and check if they're all available
-	bool ExtensionMissing = false;
-	for (const ANSICHAR* Ext : RequiredExtensions)
-	{
-		if (AvailableExtensions.Contains(Ext))
-		{
-			UE_LOG(LogHMD, Verbose, TEXT("Required extension %S enabled"), Ext);
-		}
-		else
-		{
-			UE_LOG(LogHMD, Warning, TEXT("Required extension %S is not available"), Ext);
-			ExtensionMissing = true;
-		}
-	}
-
-	// If any required extensions are missing then we ignore the plugin
-	if (ExtensionMissing)
-	{
-		return false;
-	}
-
-	// All required extensions are supported we can safely add them to our set and give the plugin callbacks
-	OutExtensions.Append(RequiredExtensions);
-
-	// Add all supported optional extensions to the set
-	for (const ANSICHAR* Ext : OptionalExtensions)
-	{
-		if (AvailableExtensions.Contains(Ext))
-		{
-			UE_LOG(LogHMD, Verbose, TEXT("Optional extension %S enabled"), Ext);
-			OutExtensions.Add(Ext);
-		}
-		else
-		{
-			UE_LOG(LogHMD, Log, TEXT("Optional extension %S is not available"), Ext);
-		}
-	}
-
-	return true;
-}
-
 bool FOpenXRHMDModule::GetRequiredExtensions(TArray<const ANSICHAR*>& OutExtensions)
 {
 #if PLATFORM_ANDROID
@@ -644,53 +601,91 @@ bool FOpenXRHMDModule::GetOptionalExtensions(TArray<const ANSICHAR*>& OutExtensi
 namespace OpenXRHMDModule
 {
 	typedef TSet<const ANSICHAR*, OpenXRHMDModule::AnsiKeyFunc> ExtensionSet;
-	bool BlockOptionalExtensions(TArray<const ANSICHAR*>& InOutExtensions, const ExtensionSet& BlockedExtensions)
+
+	bool EnableExtensions(const TSet<FString>& AvailableExtensions, const TArray<const ANSICHAR*>& RequiredExtensions, const TArray<const ANSICHAR*>& OptionalExtensions, TArray<const ANSICHAR*>& OutExtensions, const TSet<FString>& FullyBlockedExtensionsSet, const ExtensionSet& BlockedOptionalExtensionSet)
 	{
-		if (BlockedExtensions.Num() == 0)
+		// Query required extensions and check if they're all available
+		bool ExtensionMissing = false;
+		for (const ANSICHAR* Ext : RequiredExtensions)
+		{
+			if (AvailableExtensions.Contains(Ext))
+			{
+				if (FullyBlockedExtensionsSet.Contains(Ext))
+				{
+					UE_LOG(LogHMD, Warning, TEXT("Required extension %S is blocked by FullyBlockedExtensionsSet"), Ext);
+					ExtensionMissing = true;
+				}
+				else
+				{
+					UE_LOG(LogHMD, Verbose, TEXT("Required extension %S enabled"), Ext);
+				}
+			}
+			else
+			{
+				UE_LOG(LogHMD, Warning, TEXT("Required extension %S is not available"), Ext);
+				ExtensionMissing = true;
+			}
+		}
+
+		// If any required extensions are missing then we ignore the plugin
+		if (ExtensionMissing)
 		{
 			return false;
 		}
 
-		const int32 InExtensionsCount = InOutExtensions.Num();
-		int32 Cursor = 0;
-		int32 End = InExtensionsCount - 1;
-		while (Cursor <= End)
+		// All required extensions are supported we can safely add them to our set and give the plugin callbacks
+		OutExtensions.Append(RequiredExtensions);
+
+		// Add all supported optional extensions to the set, unless blocked.
+		for (const ANSICHAR* Ext : OptionalExtensions)
 		{
-			const ANSICHAR* Extension = InOutExtensions[Cursor];
-			if (!BlockedExtensions.Contains(Extension))
+			if (AvailableExtensions.Contains(Ext))
 			{
-				++Cursor;
+				if (FullyBlockedExtensionsSet.Contains(Ext))
+				{
+					UE_LOG(LogHMD, Log, TEXT("Optional extension %S is blocked by FullyBlockedExtensionsSet"), Ext);
+				}
+				else if (BlockedOptionalExtensionSet.Contains(Ext))
+				{
+					UE_LOG(LogHMD, Log, TEXT("Optional extension %S is blocked by BlockedOptionalExtensionSet"), Ext);
+				}
+				else
+				{
+					UE_LOG(LogHMD, Verbose, TEXT("Optional extension %S enabled"), Ext);
+					OutExtensions.Add(Ext);
+				}
 			}
 			else
 			{
-				UE_LOG(LogHMD, Log, TEXT("OpenXRHMDModule::BlockOptionalExtensions blocking % hs"), InOutExtensions[Cursor]);
-				InOutExtensions[Cursor] = InOutExtensions[End];
-				--End;
+				UE_LOG(LogHMD, Log, TEXT("Optional extension %S is not available"), Ext);
 			}
 		}
-		check(End == Cursor - 1);
-		InOutExtensions.SetNum(Cursor);
 
-		return Cursor != InExtensionsCount;
-	}
-
-	void LogExtensions(const TCHAR* Preface, const TArray<const ANSICHAR*>& Extensions)
-	{
-		UE_LOG(LogHMD, Log, TEXT("%s"), Preface);
-		for (const ANSICHAR* Extension : Extensions)
-		{
-			UE_LOG(LogHMD, Log, TEXT("      %hs"), Extension);
-		}
+		return true;
 	}
 	
 	void LogExtensions(bool DoLog, const TCHAR* Preface, const TArray<const ANSICHAR*>& Extensions)
 	{
 		if (DoLog)
 		{
-			LogExtensions(Preface, Extensions);
+			UE_LOG(LogHMD, Log, TEXT("%s"), Preface);
+			for (const ANSICHAR* Extension : Extensions)
+			{
+				UE_LOG(LogHMD, Log, TEXT("      %hs"), Extension);
+			}
 		}
 	}
-
+	void LogExtensionsVerbose(bool DoLog, const TCHAR* Preface, const TArray<const ANSICHAR*>& Extensions)
+	{
+		if (DoLog)
+		{
+			UE_LOG(LogHMD, Verbose, TEXT("%s"), Preface);
+			for (const ANSICHAR* Extension : Extensions)
+			{
+				UE_LOG(LogHMD, Verbose, TEXT("      %hs"), Extension);
+			}
+		}
+	}
 }
 
 bool FOpenXRHMDModule::InitInstance()
@@ -770,6 +765,24 @@ bool FOpenXRHMDModule::InitInstance()
 		return false;
 	}
 
+	// Gather set of extensions that are blocked by OpenXRHMDSettings BlockedExtensions setting/ini.
+	TSet<FString> FullyBlockedExtensionsSet;
+	{
+		TArray<FString> BlockedExtensions;
+		if (GConfig->GetArray(TEXT("/Script/OpenXRHMD.OpenXRHMDSettings"), TEXT("BlockedExtensions"), BlockedExtensions, GEngineIni))
+		{
+			FullyBlockedExtensionsSet.Append(BlockedExtensions);
+		}
+	}
+	if (!FullyBlockedExtensionsSet.IsEmpty())
+	{
+		UE_LOG(LogHMD, Log, TEXT("FullyBlockedExtensionsSet:"));
+		for (const FString& BlockedExtension : FullyBlockedExtensionsSet)
+		{
+			UE_LOG(LogHMD, Log, TEXT("  %s"), *BlockedExtension);
+		}
+	}
+
 	// Gather set of optional extensions that are blocked by extension plugins
 	OpenXRHMDModule::ExtensionSet BlockedOptionalExtensionSet;
 	{
@@ -788,13 +801,9 @@ bool FOpenXRHMDModule::InitInstance()
 			}
 		}
 		// Logging to show which extension plugins are blocking what optional extensions.
-		UE_LOG(LogHMD, Log, TEXT("BlockedOptionalExtensions:"));
-		if (BlockedOptionalExtensionMap.IsEmpty())
+		if (!BlockedOptionalExtensionMap.IsEmpty())
 		{
-			UE_LOG(LogHMD, Log, TEXT("  None"));
-		}
-		else
-		{
+			UE_LOG(LogHMD, Log, TEXT("BlockedOptionalExtensionSet:"));
 			for (TPair< IOpenXRExtensionPlugin*, TArray<const ANSICHAR*> > Pair : BlockedOptionalExtensionMap)
 			{
 				UE_LOG(LogHMD, Log, TEXT("  %s is blocking:"), *(Pair.Key->GetDisplayName()));
@@ -818,7 +827,7 @@ bool FOpenXRHMDModule::InitInstance()
 			UE_LOG(LogHMD, Error, TEXT("Could not get required OpenXR extensions."));
 			return false;
 		}
-		OpenXRHMDModule::LogExtensions(TEXT("  RequiredExtensions"), RequiredExtensions);
+		OpenXRHMDModule::LogExtensionsVerbose(true, TEXT("  RequiredExtensions"), RequiredExtensions);
 
 		// Query optional extensions
 		OptionalExtensions.Empty();
@@ -827,22 +836,14 @@ bool FOpenXRHMDModule::InitInstance()
 			UE_LOG(LogHMD, Error, TEXT("Could not get optional OpenXR extensions."));
 			return false;
 		}
-		OpenXRHMDModule::LogExtensions(TEXT("  OptionalExtensions"), OptionalExtensions);
+		OpenXRHMDModule::LogExtensionsVerbose(true, TEXT("  OptionalExtensions"), OptionalExtensions);
 
-		OpenXRHMDModule::BlockOptionalExtensions(OptionalExtensions, BlockedOptionalExtensionSet);
-		OpenXRHMDModule::LogExtensions(TEXT("  OptionalExtensions After Blocking:"), OptionalExtensions);
-
-		if (!EnableExtensions(RequiredExtensions, OptionalExtensions, Extensions))
+		if (!OpenXRHMDModule::EnableExtensions(AvailableExtensions, RequiredExtensions, OptionalExtensions, Extensions, FullyBlockedExtensionsSet, BlockedOptionalExtensionSet))
 		{
 			UE_LOG(LogHMD, Error, TEXT("Could not enable all required OpenXR extensions."));
 			return false;
 		}
 		ExtensionSet.Append(Extensions);
-	}
-
-	if (AvailableExtensions.Contains(XR_EPIC_VIEW_CONFIGURATION_FOV_EXTENSION_NAME))
-	{
-		ExtensionSet.Add(XR_EPIC_VIEW_CONFIGURATION_FOV_EXTENSION_NAME);
 	}
 
 	UE_LOG(LogHMD, Log, TEXT("Extensions for IOpenXRExtensionPlugins:"));
@@ -859,7 +860,7 @@ bool FOpenXRHMDModule::InitInstance()
 			// Ignore the plugin if the query fails
 			continue;
 		}
-		OpenXRHMDModule::LogExtensions(!RequiredExtensions.IsEmpty(), TEXT("    RequiredExtensions"), RequiredExtensions);
+		OpenXRHMDModule::LogExtensionsVerbose(!RequiredExtensions.IsEmpty(), TEXT("    RequiredExtensions"), RequiredExtensions);
 
 		// Query optional extensions
 		OptionalExtensions.Empty();
@@ -868,13 +869,9 @@ bool FOpenXRHMDModule::InitInstance()
 			// Ignore the plugin if the query fails
 			continue;
 		}
-		const bool bLogOptionalExtensions = !OptionalExtensions.IsEmpty();
-		OpenXRHMDModule::LogExtensions(bLogOptionalExtensions, TEXT("    OptionalExtensions"), OptionalExtensions);
+		OpenXRHMDModule::LogExtensionsVerbose(!OptionalExtensions.IsEmpty(), TEXT("    OptionalExtensions"), OptionalExtensions);
 
-		OpenXRHMDModule::BlockOptionalExtensions(OptionalExtensions, BlockedOptionalExtensionSet);
-		OpenXRHMDModule::LogExtensions(bLogOptionalExtensions, TEXT("    OptionalExtensions After Blocking:"), OptionalExtensions);
-
-		if (!EnableExtensions(RequiredExtensions, OptionalExtensions, Extensions))
+		if (!OpenXRHMDModule::EnableExtensions(AvailableExtensions, RequiredExtensions, OptionalExtensions, Extensions, FullyBlockedExtensionsSet, BlockedOptionalExtensionSet))
 		{
 			// Ignore the plugin if the required extension could not be enabled
 			FString ModuleName = Plugin->GetDisplayName();
@@ -898,7 +895,7 @@ bool FOpenXRHMDModule::InitInstance()
 		EnabledExtensions.Add(Ext);
 	}
 	
-	OpenXRHMDModule::LogExtensions(TEXT("    EnabledExtensions:"), EnabledExtensions);
+	OpenXRHMDModule::LogExtensions(true, TEXT("    EnabledExtensions:"), EnabledExtensions);
 
 	// Enable layers, if specified by CVar.
 	// Note: For the validation layer to work on Windows (as of latest OpenXR runtime, August 2019), the following are required:
@@ -1180,7 +1177,7 @@ bool FOpenXRHMDModule::TryCreateInstance(XrInstanceCreateInfo& Info)
 				int32 NumProblematicExtensions = ProblematicExtensionList.Num();
 				check(NumProblematicExtensions < 64);
 				check(NumProblematicExtensions <= 3);
-				NumProblematicExtensions = FMath::Max(NumProblematicExtensions, 3);
+				NumProblematicExtensions = FMath::Min(NumProblematicExtensions, 3);
 				uint64 Bitfield = (1ull << (NumProblematicExtensions)) - 1;  // Get a 1 for each extension.
 				do
 				{

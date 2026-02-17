@@ -79,7 +79,6 @@ private:
 	bool InitInstance();
 	bool TryCreateInstance(XrInstanceCreateInfo& Info);
 	PFN_xrGetInstanceProcAddr GetDefaultLoader();
-	bool EnableExtensions(const TArray<const ANSICHAR*>& RequiredExtensions, const TArray<const ANSICHAR*>& OptionalExtensions, TArray<const ANSICHAR*>& OutExtensions);
 	bool GetRequiredExtensions(TArray<const ANSICHAR*>& OutExtensions);
 	bool GetOptionalExtensions(TArray<const ANSICHAR*>& OutExtensions);
 };
