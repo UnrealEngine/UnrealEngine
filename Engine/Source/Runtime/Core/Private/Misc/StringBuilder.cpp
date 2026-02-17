@@ -69,8 +69,9 @@ TStringBuilderBase<C>& TStringBuilderBase<C>::AppendV(const C* Fmt, va_list Args
 		const int32 RequiredSize = TCString<C>::FormatV(CurPos, RemainingSize, Fmt, ArgPack);
 		va_end(ArgPack);
 
-		if (!ensure(RequiredSize >= 0))
+		if (RequiredSize < 0)
 		{
+			UE_DEBUG_BREAK();
 			return *this;
 		}
 
