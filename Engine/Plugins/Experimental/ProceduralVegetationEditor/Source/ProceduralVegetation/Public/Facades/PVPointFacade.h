@@ -32,16 +32,24 @@ Accessor.ModifyAt(i, InputArray[i]); \
 	public:
 		FPointFacade(FManagedArrayCollection& InCollection);
 		FPointFacade(const FManagedArrayCollection& InCollection);
+		
+		bool IsConst() const { return Collection == nullptr; }
 
 		bool IsValid() const;
 
 		virtual int32 GetElementCount() const override;
 
 		const FVector3f& GetPosition(int32 Index) const;
+		
+		void SetPosition(int32 Index, const FVector3f& InPosition);
 
 		float GetLengthFromRoot(int32 Index) const;
+		
+		void SetLengthFromRoot(int32 Index, float InLength);
 
 		float GetLengthFromSeed(int32 Index) const;
+		
+		void SetLengthFromSeed(int32 Index, float InLength);
 
 		float GetPointScaleGradient(int32 Index) const;
 
@@ -61,27 +69,33 @@ Accessor.ModifyAt(i, InputArray[i]); \
 
 		const TArray<float>& GetBudLightDetected(int32 Index) const;
 
-		void SetBudLightDetected(int32 Index, TArray<float> InBudLightDetected);
+		void SetBudLightDetected(int32 Index, const TArray<float>& InBudLightDetected);
 
 		const TArray<int>& GetBudDevelopment(int32 Index) const;
 		
-		void SetBudDevelopment(int32 Index, TArray<int> InBudDevelopment);
+		void SetBudDevelopment(int32 Index, const TArray<int>& InBudDevelopment);
 
 		int32 GetBudGeneratation(int32 Index) const;
 
 		int32 GetBudAge(int32 Index) const;
+		
+		int32 GetMaxBudAge() const;
+		
+		void AddToBudAgeForAllPoints(const int32 Age);
 
 		int32 GetBudBranchAge(int32 Index) const;
 
 		const TArray<FVector3f>& GetBudDirection(int32 Index) const;
 
-		void SetBudDirections(int32 Index, TArray<FVector3f> InBudDirections);
+		void SetBudDirections(int32 Index, const TArray<FVector3f>& InBudDirections);
 
 		const TArray<float>& GetBudHormoneLevels(int32 Index) const;
 
-		void SetBudHormoneLevels(int32 Index, TArray<float> InBudHormoneLevels);
+		void SetBudHormoneLevels(int32 Index, const TArray<float>& InBudHormoneLevels);
 
 		const TArray<float>& GetBudLateralMeristem(int32 Index) const;
+		
+		void SetBudLateralMeristem(int32 Index, const TArray<float>& InBudLateralMeristem);
 
 		float GetBranchGradient(int32 Index) const;
 
@@ -163,6 +177,8 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		
 		void SetPositionsFromIndex(const TArray<FVector3f>& InputArray, const int32 StartIndex);
 		
+		void SetPointScalesFromIndex(const TArray<float>& InputArray, const int32 StartIndex);
+		
 		void SetLFRsFromIndex(const TArray<float>& InputArray, const int32 StartIndex);
 		
 		const TManagedArray<float>& GetLengthFromSeedsArray() const;
@@ -211,6 +227,10 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		void GetPlantGradients(int32 Index, float& OutValue) const;
 
 		void GetBudNumbers(int32 Index, int32& OutValue) const;
+		
+		const TManagedArray<int32>& GetBudNumbersAttribute() const;
+		
+		void SetBudNumbersFromIndex(const TArray<int32>& InputArray, const int32 StartIndex);
 
 		void GetBudLightDetected(int32 Index, TArray<float>& OutValue) const;
 		
@@ -224,6 +244,8 @@ Accessor.ModifyAt(i, InputArray[i]); \
 
 		void GetBudStatus(int32 Index, TArray<int>& OutValue) const;
 		
+		void SetBudStatus(int32 Index, const TArray<int>& InValue);
+		
 		void GetBudLateralMeristem(int32 Index, TArray<float>& OutValue) const;
 		
 		void GetSeedPScale(int32 Index, float& OutValue) const;
@@ -231,6 +253,8 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		void GetSeedPScaleRatio(int32 Index, float& OutValue) const;
 
 	private:
+		FManagedArrayCollection* Collection = nullptr;
+		TManagedArrayAccessor<TArray<int32>> BranchPoints;
 		TManagedArrayAccessor<FVector3f> Positions;
 		TManagedArrayAccessor<float> LengthFromRoot;
 		TManagedArrayAccessor<float> PointScaleGradient;

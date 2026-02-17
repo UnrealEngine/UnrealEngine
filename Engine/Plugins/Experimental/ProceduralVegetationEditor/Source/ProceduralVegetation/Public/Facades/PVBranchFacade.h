@@ -139,6 +139,8 @@ namespace PV::Facades
 			OutValue = DefaultValue;
 			return false;
 		}
+		
+		bool IsTrunk(int32 Index) const;
 
 		void GetParents(int32 Index, TArray<int32>& OutValue) const;
 
@@ -149,6 +151,10 @@ namespace PV::Facades
 		void GetBranchNumber(int32 Index, int32& OutValue) const;
 		
 		void GetBranchSourceBudNumber(int32 Index, int32& OutValue) const;
+		
+		const TManagedArray<int32>& GetBranchSourceBudNumbers() const;
+		
+		void SetBranchSourceBudNumbersFromIndex(const TArray<int32>& InputArray, const int32 StartIndex);
 		
 		void GetBranchHierarchyNumber(int32 Index, int32& OutValue) const;
 		

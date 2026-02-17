@@ -5,6 +5,7 @@
 #include "ProceduralVegetationModule.h"
 #include "DataTypes/PVGrowthData.h"
 #include "ProceduralVegetationPreset.h"
+#include "Facades/PVAttributesNames.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPointFacade.h"
 #include "Implementations/PVCarve.h"
@@ -115,6 +116,16 @@ bool FPVGrafterElement::ExecuteInternal(FPCGContext* InContext) const
 	const FPVGrafter::FMiscSettings MiscSettings = {
 		.RandomSeed = Settings->RandomSeed
 	};
+
+	if (FPVGrafter::RemoveFoliageDataIfPresent(OutCollection))
+	{
+		PCGLog::LogWarningOnGraph(LOCTEXT("FoliageDataRemovedFromSourceSkeleton", "Foliage data removed from source skeleton"), InContext);
+	}
+
+	if (FPVGrafter::RemoveFoliageDataIfPresent(SourceGraftCollection))
+	{
+		PCGLog::LogWarningOnGraph(LOCTEXT("FoliageDataRemovedFromGraft", "Foliage data removed from source graft"), InContext);
+	}
 
 	FPVGrafter::DistributeGraft(OutCollection, SourceSkeletonCollection, SourceGraftCollection,
 		DistributionSettings, ScaleSettings, VectorSettings, MiscSettings);

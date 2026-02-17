@@ -529,6 +529,16 @@ namespace PV::Facades
 		FILL_COLLECTION_ATTRIBUTE(PlantNumbers, InputArray);
 	}
 
+	bool FBranchFacade::IsTrunk(int32 Index) const
+	{
+		if (BranchParentNumbers.IsValid() && BranchParentNumbers.IsValidIndex(Index))
+		{
+			return BranchParentNumbers[Index] == 0;
+		}
+		
+		return false;
+	}
+
 	void FBranchFacade::GetParents(int32 Index, TArray<int32>& OutValue) const
 	{
 		GetValueFromAccessor<TArray<int32>>(Parents, OutValue, Index, TArray<int32>());
@@ -552,6 +562,16 @@ namespace PV::Facades
 	void FBranchFacade::GetBranchSourceBudNumber(int32 Index, int32& OutValue) const
 	{
 		GetValueFromAccessor<int32>(BranchSourceBudNumber, OutValue, Index, -1);
+	}
+
+	const TManagedArray<int32>& FBranchFacade::GetBranchSourceBudNumbers() const
+	{
+		return BranchSourceBudNumber.Get();
+	}
+
+	void FBranchFacade::SetBranchSourceBudNumbersFromIndex(const TArray<int32>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(BranchSourceBudNumber, InputArray, StartIndex);
 	}
 
 	void FBranchFacade::GetBranchHierarchyNumber(int32 Index, int32& OutValue) const
