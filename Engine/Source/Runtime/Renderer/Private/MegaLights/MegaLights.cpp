@@ -2298,6 +2298,11 @@ namespace MegaLights
 				{
 					return true;
 				}
+
+				if (MegaLights::GetVisualizeMode(View) > 0)
+				{
+					return true;
+				}
 			}
 		}
 
