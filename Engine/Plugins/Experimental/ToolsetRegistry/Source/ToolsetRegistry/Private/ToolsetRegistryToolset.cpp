@@ -17,6 +17,7 @@
 #include "ToolsetJson.h"
 #include "ToolsetRegistryToolCall.h"
 #include "ToolsetRegistryModule.h"
+#include "ToolsetRegistry/JsonConversion.h"
 
 namespace UE::ToolsetRegistry
 {
@@ -164,19 +165,8 @@ namespace UE::ToolsetRegistry
 
 	FString FToolsetLibraryWrapper::GetToolsetJsonSchema() const
 	{
-		FString OutputString;
 		TSharedPtr<FJsonObject> Schema = GenerateSchema();
-
-		if (!FJsonSerializer::Serialize(
-				Schema.ToSharedRef(),
-				TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&OutputString)))
-		{
-			UE_LOG(
-				LogToolsetRegistry, Warning,
-				TEXT("Failed to generate valid toolset schema for toolset %s"), *GetToolsetName());
-		}
-
-		return OutputString;
+		return UE::ToolsetRegistry ::Internal::JsonToString(Schema.ToSharedRef());
 	}
 
 	TSharedPtr<FJsonObject> FToolsetLibraryWrapper::GenerateSchema() const
@@ -278,14 +268,12 @@ namespace UE::ToolsetRegistry
 		}
 		check(ToolCallResult.HasValue());
 		TSharedPtr<FJsonObject> ResultValue = ToolCallResult.StealValue();
-		if (!ResultValue.IsValid()
-			|| !FJsonSerializer::Serialize(
-				ResultValue.ToSharedRef(),
-				TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&OutResult)))
+		if (!ResultValue.IsValid())
 		{
 			OutError = FString::Printf(TEXT("Unable to serialize result from executing tool %s"), *ToolName);
 			return;
 		}
+		OutResult = UE::ToolsetRegistry::Internal::JsonToString(ResultValue.ToSharedRef());
 	}
 
 	TArray<FString> FToolsetLibraryWrapper::GetToolNames()

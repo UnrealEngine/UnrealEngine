@@ -20,6 +20,7 @@
 #include "BPToolsetRegistry.h"
 #include "ToolsetRegistryToolset.h"
 #include "ToolsetRegistrySubsystem.h"
+#include "ToolsetRegistry/JsonConversion.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 const FString FakeToolsetName(TEXT("ToolsetRegistry.FakeToolset"));
@@ -355,10 +356,8 @@ bool FToolsetRegistryToolsetTestGetSchema::RunTest(const FString& UnusedParamete
 
 	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetExpectedSchema();
 
-	FString ExpectedSchemaJson;
-	FJsonSerializer::Serialize(
-		ExpectedSchema.ToSharedRef(),
-		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&ExpectedSchemaJson));
+	FString ExpectedSchemaJson =
+		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
 	FString OutputSchemaJson = Toolset->GetToolsetJsonSchema();
 	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
 	return true;
@@ -378,10 +377,8 @@ bool FToolsetRegistryToolsetTestGetSchemaWithDefaultParams::RunTest(const FStrin
 
 	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithDefaultParamsExpectedSchema();
 
-	FString ExpectedSchemaJson;
-	FJsonSerializer::Serialize(
-		ExpectedSchema.ToSharedRef(),
-		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&ExpectedSchemaJson));
+	FString ExpectedSchemaJson =
+		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
 	FString OutputSchemaJson = Toolset->GetToolsetJsonSchema();
 	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
 	return true;
@@ -401,10 +398,8 @@ bool FToolsetRegistryToolsetTestGetSchemaWithArrayParams::RunTest(const FString&
 
 	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithArrayParamsExpectedSchema();
 
-	FString ExpectedSchemaJson;
-	FJsonSerializer::Serialize(
-		ExpectedSchema.ToSharedRef(),
-		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&ExpectedSchemaJson));
+	FString ExpectedSchemaJson =
+		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
 	FString OutputSchemaJson = Toolset->GetToolsetJsonSchema();
 	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
 	return true;
@@ -424,10 +419,8 @@ bool FToolsetRegistryToolsetTestGetSchemaWithMapParams::RunTest(const FString& U
 
 	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithMapParamsExpectedSchema();
 
-	FString ExpectedSchemaJson;
-	FJsonSerializer::Serialize(
-		ExpectedSchema.ToSharedRef(),
-		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&ExpectedSchemaJson));
+	FString ExpectedSchemaJson =
+		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
 	FString OutputSchemaJson = Toolset->GetToolsetJsonSchema();
 	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
 	return true;
@@ -447,10 +440,8 @@ bool FToolsetRegistryToolsetTestGetSchemaWithSetParams::RunTest(const FString& U
 
 	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithSetParamsExpectedSchema();
 
-	FString ExpectedSchemaJson;
-	FJsonSerializer::Serialize(
-		ExpectedSchema.ToSharedRef(),
-		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&ExpectedSchemaJson));
+	FString ExpectedSchemaJson =
+		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
 	FString OutputSchemaJson = Toolset->GetToolsetJsonSchema();
 	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
 	return true;

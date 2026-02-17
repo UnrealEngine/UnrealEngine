@@ -4,12 +4,14 @@
 
 #include "Dom/JsonObject.h"
 #include "LevelEditorViewport.h"
+#include "Misc/AssertionMacros.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonWriter.h"
 
 #include "ToolsetJson.h"
+#include "ToolsetRegistry/JsonConversion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetLibrary)
 
@@ -24,8 +26,9 @@ FString UToolsetLibraryTemp::ListClassProperties(UClass* Class)
 	const TSharedPtr<FJsonObject>* ClassProperties = nullptr;
 	if (ClassSchema->TryGetObjectField(TEXT("properties"), ClassProperties))
 	{
-		TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&JsonProperties);
-		FJsonSerializer::Serialize(ClassProperties->ToSharedRef(), Writer);
+		check(ClassProperties);
+		JsonProperties = UE::ToolsetRegistry::Internal::JsonToString(
+			ClassProperties->ToSharedRef());
 	}
 	return JsonProperties;
 }
@@ -43,18 +46,15 @@ FString UToolsetLibraryTemp::GetObjectProperties(const UObject* Object, const TA
 				Property, Property->ContainerPtrToValuePtr<void>(Object)));
 		}
 	}
-	FString JsonProperties;
-	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&JsonProperties);
-	FJsonSerializer::Serialize(PropertyData.ToSharedRef(), Writer);
-	return JsonProperties;
+	return UE::ToolsetRegistry::Internal::JsonToString(PropertyData.ToSharedRef());
 }
 
 bool UToolsetLibraryTemp::SetObjectProperties(UObject* Object, const FString& PropertiesJson)
 {
 	bool AllPropertiesSet = false;
-	TSharedPtr<FJsonObject> PropertyData;
-	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(PropertiesJson);
-	if (FJsonSerializer::Deserialize(Reader, PropertyData) && PropertyData.IsValid())
+	TSharedPtr<FJsonObject> PropertyData =
+		UE::ToolsetRegistry::Internal::JsonStringToJsonObject(PropertiesJson);
+	if (PropertyData.IsValid())
 	{
 		AllPropertiesSet = true;
 		const UClass* ObjectClass = Object->GetClass();

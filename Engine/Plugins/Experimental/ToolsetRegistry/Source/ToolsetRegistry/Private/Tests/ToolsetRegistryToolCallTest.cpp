@@ -11,6 +11,7 @@
 
 #include "ToolsetRegistryToolCall.h"
 #include "ToolsetRegistryModule.h"
+#include "ToolsetRegistry/JsonConversion.h"
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
@@ -27,9 +28,8 @@ namespace UE::ToolsetRegistry
 		{
 			if (JsonObject)
 			{
-				FString JsonString;
-				const TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonString);
-				FJsonSerializer::Serialize(JsonObject, JsonWriter);
+				FString JsonString =
+					UE::ToolsetRegistry::Internal::JsonToString(JsonObject.ToSharedRef());
 				UE_LOG(LogToolsetRegistry, Display, TEXT("Json \"%s\" is valid -\n%s"), Name, *JsonString);
 			}
 			else
