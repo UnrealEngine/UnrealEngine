@@ -965,9 +965,6 @@ FProperty* FKismetCompilerContext::CreateVariable(const FName VarName, const FEd
 	FProperty* NewProperty = FKismetCompilerUtilities::CreatePropertyOnScope(NewClass, VarName, VarType, NewClass, CPF_None, Schema, MessageLog);
 	if (NewProperty != nullptr)
 	{
-		// This is necessary to stop async loading and partial reloads from corrupting the compiled data
-		// without marking the owning class for recompilation
-		NewProperty->SetFlags(RF_LoadCompleted);
 		FKismetCompilerUtilities::LinkAddedProperty(NewClass, NewProperty);
 	}
 	else

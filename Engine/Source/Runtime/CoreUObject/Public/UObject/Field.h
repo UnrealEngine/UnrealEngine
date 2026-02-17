@@ -714,57 +714,48 @@ public:
 #endif
 
 protected:
-	/**
-	* Set the object flags directly
-	**/
+	UE_DEPRECATED(5.8, "FField::SetFlagsTo is deprecated, for FProperties consider using PropertyFlags instead.")
 	void SetFlagsTo(EObjectFlags NewFlags)
 	{
-		checkfSlow((NewFlags & ~RF_AllFlags) == 0, TEXT("%s flagged as 0x%x but is trying to set flags to RF_AllFlags"), *GetFName().ToString(), (int32)FlagsPrivate);
 		FlagsPrivate = NewFlags;
 	}
 public:
-	/**
-	* Retrieve the object flags directly
-	*
-	* @return Flags for this object
-	**/
+	UE_DEPRECATED(5.8, "FField::GetFlags is deprecated, for FProperties consider using PropertyFlags instead.")
 	EObjectFlags GetFlags() const
 	{
-		checkfSlow((FlagsPrivate & ~RF_AllFlags) == 0, TEXT("%s flagged as RF_AllFlags"), *GetFName().ToString());
 		return FlagsPrivate;
 	}
 
+	UE_DEPRECATED(5.8, "FField::SetFlags is deprecated, for FProperties consider using PropertyFlags instead.")
 	void SetFlags(EObjectFlags NewFlags)
 	{
-		checkSlow(!(NewFlags & (RF_MarkAsNative | RF_MarkAsRootSet))); // These flags can't be used outside of constructors / internal code
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		SetFlagsTo(GetFlags() | NewFlags);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	}
+	UE_DEPRECATED(5.8, "FField::ClearFlags is deprecated, for FProperties consider using PropertyFlags instead.")
 	void ClearFlags(EObjectFlags NewFlags)
 	{
-		checkSlow(!(NewFlags & (RF_MarkAsNative | RF_MarkAsRootSet)) || NewFlags == RF_AllFlags); // These flags can't be used outside of constructors / internal code
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		SetFlagsTo(GetFlags() & ~NewFlags);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-	/**
-	* Used to safely check whether any of the passed in flags are set.
-	*
-	* @param FlagsToCheck	Object flags to check for.
-	* @return				true if any of the passed in flags are set, false otherwise  (including no flags passed in).
-	*/
+
+	UE_DEPRECATED(5.8, "FField::HasAnyFlags is deprecated, for FProperties consider using PropertyFlags instead.")
 	bool HasAnyFlags(EObjectFlags FlagsToCheck) const
 	{
-		checkSlow(!(FlagsToCheck & (RF_MarkAsNative | RF_MarkAsRootSet)) || FlagsToCheck == RF_AllFlags); // These flags can't be used outside of constructors / internal code
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return (GetFlags() & FlagsToCheck) != 0;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-	/**
-	* Used to safely check whether all of the passed in flags are set.
-	*
-	* @param FlagsToCheck	Object flags to check for
-	* @return true if all of the passed in flags are set (including no flags passed in), false otherwise
-	*/
+
+	UE_DEPRECATED(5.8, "FField::HasAllFlags is deprecated, for FProperties consider using PropertyFlags instead.")
 	bool HasAllFlags(EObjectFlags FlagsToCheck) const
 	{
-		checkSlow(!(FlagsToCheck & (RF_MarkAsNative | RF_MarkAsRootSet)) || FlagsToCheck == RF_AllFlags); // These flags can't be used outside of constructors / internal code
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return ((GetFlags() & FlagsToCheck) == FlagsToCheck);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	inline FFieldClass* GetClass() const

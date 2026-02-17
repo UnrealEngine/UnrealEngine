@@ -30,7 +30,7 @@ struct FCachedProperty
 	FProperty* GetValidProperty() const
 	{
 		FProperty* PropertyPtr = Property.Get();
-		if (ContainerAddress && PropertyPtr && !PropertyPtr->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+		if (ContainerAddress && PropertyPtr)
 		{
 			return PropertyPtr;
 		}
@@ -109,7 +109,7 @@ struct FVolatileProperty
 	FProperty* GetValidProperty() const
 	{
 		FProperty* PropertyPtr = LeafProperty.Get();
-		if (RootContainer && PropertyPtr && !PropertyPtr->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+		if (RootContainer && PropertyPtr)
 		{
 			return PropertyPtr;
 		}

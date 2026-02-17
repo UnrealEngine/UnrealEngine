@@ -230,7 +230,6 @@ void WriteFField(const FField* Field, FJsonUETypeWriter& Writer)
 
 	Writer.WriteValue(TEXT("Name"), Field->GetName());
 	Writer.WriteValue(TEXT("ClassName"), Field->GetClass()->GetName());
-	Writer.WriteValue(TEXT("Flags"), LexToString(Field->GetFlags()));
 
 	if (const FProperty* Property = CastField<const FProperty>(Field))
 	{

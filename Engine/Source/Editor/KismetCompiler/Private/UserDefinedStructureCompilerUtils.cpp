@@ -298,7 +298,6 @@ struct FUserDefinedStructureCompilerInner
 			}
 			else if (bIsNewVariable)
 			{
-				VarProperty->SetFlags(RF_LoadCompleted);
 				FKismetCompilerUtilities::LinkAddedProperty(Struct, VarProperty);
 			}
 

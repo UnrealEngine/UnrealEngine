@@ -1255,7 +1255,6 @@ void UDataprepParameterization::GenerateClass()
 		for ( TPair<FName, FProperty*>& Pair : NameToParameterizationProperty )
 		{
 			FProperty* NewProperty = CastField<FProperty>(FField::Duplicate(Pair.Value, CustomContainerClass, Pair.Key));
-			NewProperty->SetFlags( RF_Transient );
 			NewProperty->PropertyFlags = CPF_Edit;
 
 			// Need to manually call Link to fix-up some data (such as the C++ property flags) that are only set during Link
@@ -1442,7 +1441,6 @@ FProperty* UDataprepParameterization::AddPropertyToClass(const FName& Parameteri
 	if ( !NameToParameterizationProperty.Find( ParameterisationPropertyName ) )
 	{
 		FProperty* NewProperty = CastFieldChecked<FProperty>(FField::Duplicate(&Property, CustomContainerClass, ParameterisationPropertyName));
-		NewProperty->SetFlags( RF_Transient );
 		NewProperty->PropertyFlags = CPF_Edit | CPF_NonTransactional;
 
 		if ( !bAddFullProperty )

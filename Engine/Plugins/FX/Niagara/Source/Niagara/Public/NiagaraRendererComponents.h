@@ -39,7 +39,7 @@ private:
 		FProperty* GetProperty() const
 		{
 			FProperty* PropertyPtr = Property.Get();
-			if (PropertyPtr && Address && !PropertyPtr->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+			if (PropertyPtr && Address)
 			{
 				return PropertyPtr;
 			}

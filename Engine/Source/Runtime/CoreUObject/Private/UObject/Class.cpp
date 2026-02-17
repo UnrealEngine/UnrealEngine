@@ -900,62 +900,45 @@ void UStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 #endif // WITH_EDITORONLY_DATA
 		}
 
-		int32 LoopNum = 1;
-		for (int32 LoopIter = 0; LoopIter < LoopNum; LoopIter++)
+	#if WITH_EDITORONLY_DATA
+		TotalFieldCount = 0;
+	#endif
+		PropertiesSize = 0;
+		MinAlignment = 1;
+
+		if (InheritanceSuper)
 		{
 		#if WITH_EDITORONLY_DATA
-			TotalFieldCount = 0;
+			TotalFieldCount = InheritanceSuper->TotalFieldCount;
 		#endif
-			PropertiesSize = 0;
-			MinAlignment = 1;
+			PropertiesSize = InheritanceSuper->GetPropertiesSize();
+			MinAlignment = IntCastChecked<int16>(InheritanceSuper->GetMinAlignment());
+		}
 
-			if (InheritanceSuper)
+		for (FField* Field = ChildProperties; Field; Field = Field->Next)
+		{
+			if (Field->GetOwner<UObject>() != this)
 			{
-			#if WITH_EDITORONLY_DATA
-				TotalFieldCount = InheritanceSuper->TotalFieldCount;
-			#endif
-				PropertiesSize = InheritanceSuper->GetPropertiesSize();
-				MinAlignment = IntCastChecked<int16>(InheritanceSuper->GetMinAlignment());
+				break;
 			}
 
-			for (FField* Field = ChildProperties; Field; Field = Field->Next)
+			if (FProperty* Property = CastField<FProperty>(Field))
 			{
-				if (Field->GetOwner<UObject>() != this)
-				{
-					break;
-				}
+			#if !WITH_EDITORONLY_DATA
+				// If we don't have the editor, make sure we aren't trying to link properties that are editor only.
+				check(!Property->IsEditorOnlyProperty());
+			#endif // WITH_EDITORONLY_DATA
+				ensureMsgf(Property->GetOwner<UObject>() == this, TEXT("Linking '%s'. Property '%s' has outer '%s'"),
+					*GetFullName(), *Property->GetName(), *Property->GetOwnerVariant().GetFullName());
 
-				if (FProperty* Property = CastField<FProperty>(Field))
-				{
-#if !WITH_EDITORONLY_DATA
-					// If we don't have the editor, make sure we aren't trying to link properties that are editor only.
-					check(!Property->IsEditorOnlyProperty());
-#endif // WITH_EDITORONLY_DATA
-					ensureMsgf(Property->GetOwner<UObject>() == this, TEXT("Linking '%s'. Property '%s' has outer '%s'"),
-						*GetFullName(), *Property->GetName(), *Property->GetOwnerVariant().GetFullName());
+				PropertiesSize = Property->Link(Ar);
 
-					// Linking a property can cause a recompilation of the struct.
-					// When the property was changed, the struct should be relinked again, to be sure, the PropertiesSize is actual.
-					const bool bPropertyIsTransient = Property->HasAllFlags(RF_Transient);
-					const FName PropertyName = Property->GetFName();
+			#if WITH_EDITORONLY_DATA
+				Property->SetIndexInOwner(TotalFieldCount);
+				TotalFieldCount += Property->ArrayDim;
+			#endif
 
-					PropertiesSize = Property->Link(Ar);
-
-				#if WITH_EDITORONLY_DATA
-					Property->SetIndexInOwner(TotalFieldCount);
-					TotalFieldCount += Property->ArrayDim;
-				#endif
-
-					if ((bPropertyIsTransient != Property->HasAllFlags(RF_Transient)) || (PropertyName != Property->GetFName()))
-					{
-						LoopNum++;
-						const int32 MaxLoopLimit = 64;
-						ensure(LoopNum < MaxLoopLimit);
-						break;
-					}
-
-					MinAlignment = IntCastChecked<int16>(FMath::Max(MinAlignment, Property->GetMinAlignment()));
-				}
+				MinAlignment = IntCastChecked<int16>(FMath::Max(MinAlignment, Property->GetMinAlignment()));
 			}
 		}
 
@@ -2760,21 +2743,6 @@ void UStruct::InstanceSubobjectTemplates(TNotNull<void*> Data, const void* Defau
 		if (bPropertySupportsInstancing && !bPropertyInExclusionList)
 		{
 			Property->InstanceSubobjects(Property->ContainerPtrToValuePtr<uint8>(Data), Property->ContainerPtrToValuePtrForDefaults<uint8>(DefaultStruct, DefaultData), Owner, InstanceGraph);
-		}
-	}
-}
-
-void UStruct::TagSubobjects(EObjectFlags NewFlags)
-{
-	Super::TagSubobjects(NewFlags);
-
-	// Tag our properties
-	for (TFieldIterator<FProperty> It(this, EFieldIteratorFlags::ExcludeSuper); It; ++It)
-	{
-		FProperty* Property = *It;
-		if (Property && !Property->HasAnyFlags(GARBAGE_COLLECTION_KEEPFLAGS) && !Property->IsRooted())
-		{
-			Property->SetFlags(NewFlags);
 		}
 	}
 }

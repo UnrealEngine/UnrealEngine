@@ -3523,7 +3523,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					FProperty* Param = FKismetCompilerUtilities::CreatePropertyOnScope(NewFunction, Pin->PinName, Pin->PinType, Ret, CPF_BlueprintVisible|CPF_BlueprintReadOnly, Schema, MessageLog);
 					if(Param)
 					{
-						Param->SetFlags(RF_Transient);
 						Param->PropertyFlags |= CPF_Parm;
 						if(Pin->PinType.bIsReference)
 						{
@@ -3600,7 +3599,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								FProperty* Param = FKismetCompilerUtilities::CreatePropertyOnScope(NewFunction, Pin->PinName, Pin->PinType, Ret, CPF_None, Schema, MessageLog);
 								if(Param)
 								{
-									Param->SetFlags(RF_Transient);
 									// we only tag things as CPF_ReturnParm if the value is named ReturnValue.... this is *terrible* behavior:
 									if(Param->GetFName() == UEdGraphSchema_K2::PN_ReturnValue)
 									{
@@ -3663,10 +3661,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					// locals:
 					for( const FBPVariableDescription& BPVD : EntryNode->LocalVariables )
 					{
-						if(FProperty* LocalVariable = FKismetCompilerContext::CreateUserDefinedLocalVariableForFunction(BPVD, NewFunction, Ret, PropertyListBuilder, Schema, MessageLog) )
-						{
-							LocalVariable->SetFlags(RF_Transient);
-						}
+						FKismetCompilerContext::CreateUserDefinedLocalVariableForFunction(BPVD, NewFunction, Ret, PropertyListBuilder, Schema, MessageLog);
 					}
 
 					// __WorldContext:
@@ -3678,7 +3673,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							FProperty* Param = FKismetCompilerUtilities::CreatePropertyOnScope(NewFunction, TEXT("__WorldContext"), WorldContextPinType, Ret, CPF_None, Schema, MessageLog);
 							if(Param)
 							{
-								Param->SetFlags(RF_Transient);
 								Param->PropertyFlags |= CPF_Parm;
 								PropertyListBuilder.AppendNoTerminate(*Param);
 							}

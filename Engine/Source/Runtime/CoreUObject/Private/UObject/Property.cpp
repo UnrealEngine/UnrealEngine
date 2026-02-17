@@ -802,7 +802,6 @@ void FProperty::Init()
 	//	checkSlow(!HasAnyPropertyFlags(CPF_EditorOnly));
 #endif // WITH_EDITORONLY_DATA
 	checkSlow(GetOwnerUField()->HasAllFlags(RF_Transient));
-	checkSlow(HasAllFlags(RF_Transient));
 
 	if (GetOwner<UObject>())
 	{

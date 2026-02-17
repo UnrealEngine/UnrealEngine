@@ -37,7 +37,6 @@ bool FCustomPropertyOptionalPinManager::CanTreatPropertyAsOptional(FProperty* Te
 
 	FEdGraphPinType PinType;
 	return (TestProperty->HasAllPropertyFlags(CPF_Edit | CPF_BlueprintVisible) &&
-			TestProperty->HasAllFlags(RF_Public) &&
 			K2Schema->ConvertPropertyToPinType(TestProperty, PinType) &&
 			!TestProperty->HasMetaData(FBlueprintMetadata::MD_Private));
 }

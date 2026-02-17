@@ -656,7 +656,6 @@ public:
 #endif // !UE_WITH_CONSTINIT_UOBJECT
 	static COREUOBJECT_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	COREUOBJECT_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps) override;
-	COREUOBJECT_API virtual void TagSubobjects(EObjectFlags NewFlags) override;
 
 	// UField interface.
 	COREUOBJECT_API virtual void AddCppProperty(FProperty* Property) override;

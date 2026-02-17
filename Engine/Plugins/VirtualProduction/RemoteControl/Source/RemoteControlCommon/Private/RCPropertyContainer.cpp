@@ -527,7 +527,6 @@ TSubclassOf<URCPropertyContainerBase>& URCPropertyContainerRegistry::FindOrAddCo
 #if WITH_EDITORONLY_DATA
 	FField::CopyMetaData(InValueSrcProperty, ValueProperty);
 #endif
-	ValueProperty->SetFlags(RF_Transient);
 	ValueProperty->PropertyFlags |= CPF_Edit; // add this flag(s)
 	//ValueProperty->PropertyFlags &= ~CPF_BlueprintVisible; // clear this flag(s)
 

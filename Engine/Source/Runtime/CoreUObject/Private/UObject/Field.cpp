@@ -341,7 +341,9 @@ FField::FField(UField* InField)
 {
 	check(InField);
 	InField->ConditionalPreload();
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FlagsPrivate = InField->GetFlags();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Associate this FField with the UField we're constructing from so that next time something tries to convert it,
 	// it can already grab the cached new FField
 	InField->SetAssociatedFField(this);
@@ -847,7 +849,9 @@ void FField::PostDuplicate(const FField& InField)
 FField* FField::Duplicate(const FField* InField, FFieldVariant DestOwner, const FName DestName, EObjectFlags FlagMask, EInternalObjectFlags InternalFlagsMask)
 {
 	check(InField);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FField* NewField = InField->GetClass()->Construct(DestOwner, (DestName == NAME_None) ? InField->GetFName() : DestName, InField->GetFlags() & FlagMask);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	NewField->PostDuplicate(*InField);
 	return NewField;
 }
