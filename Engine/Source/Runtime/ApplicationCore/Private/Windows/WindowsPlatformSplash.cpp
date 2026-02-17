@@ -43,6 +43,12 @@ THIRD_PARTY_INCLUDES_END
 #define UE_WINDOWS_SPLASH_ENABLE_DRAG WITH_EDITOR
 #endif
 
+static TAutoConsoleVariable<bool> CVarWindowsApplicationShowSplash(
+	TEXT("WindowsApplication.ShowSplash"),
+	true,
+	TEXT("Whether to show the splash screen on Windows (default = true).")
+);
+
 /**
  * Splash screen functions and static globals
  */
@@ -690,7 +696,7 @@ static void StartSetSplashText( const SplashTextType::Type InType, const TCHAR* 
 
 void FWindowsPlatformSplash::Show()
 {
-	if( !GSplashScreenThread && FParse::Param(FCommandLine::Get(),TEXT("NOSPLASH")) != true )
+	if(!GSplashScreenThread && FParse::Param(FCommandLine::Get(),TEXT("NOSPLASH")) != true && CVarWindowsApplicationShowSplash->GetBool())
 	{
 		const FText GameName = FText::FromString( FApp::GetProjectName() );
 
