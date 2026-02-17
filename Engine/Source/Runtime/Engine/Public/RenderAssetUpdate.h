@@ -296,7 +296,7 @@ protected:
 	}
 };
 
-void SuspendRenderAssetStreaming();
-void ResumeRenderAssetStreaming();
+ENGINE_API void SuspendRenderAssetStreaming();
+ENGINE_API void ResumeRenderAssetStreaming();
 
 #undef UE_API
