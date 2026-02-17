@@ -143,7 +143,7 @@ void ULiveLinkBroadcastComponent::TickComponent(float DeltaTime, ELevelTick Tick
 
 void ULiveLinkBroadcastComponent::InitiateLiveLink()
 {
-	if (Role && !SourceMesh.PathToComponent.IsEmpty())
+	if (Role && (!SourceMesh.PathToComponent.IsEmpty() || !SourceMesh.ComponentProperty.IsNone()))
 	{
 		SubjectKey = GEngine->GetEngineSubsystem<ULiveLinkBroadcastSubsystem>()->CreateSubject(SubjectName, Role);
 	}
