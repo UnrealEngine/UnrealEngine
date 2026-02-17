@@ -200,7 +200,7 @@ bool UPixelStreaming2Peer::Subscribe(const FString& StreamerId)
 
 ISoundGeneratorPtr UPixelStreaming2Peer::CreateSoundGenerator(const FSoundGeneratorInitParams& InParams)
 {
-	SoundGenerator->SetParameters(InParams);
+	SoundGenerator->Initialize(InParams);
 	Initialize(InParams.SampleRate);
 
 	return SoundGenerator;
@@ -216,31 +216,15 @@ void UPixelStreaming2Peer::OnEndGenerate()
 	SoundGenerator->bGeneratingAudio = false;
 }
 
-void UPixelStreaming2Peer::ConsumeRawPCM(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames)
+void UPixelStreaming2Peer::ConsumeRawPCM(const int16_t* AudioData, int SampleRate, size_t InNumChannels, size_t NumFrames)
 {
 	// Sound generator has not been initialized yet.
-	if (!SoundGenerator || SoundGenerator->GetSampleRate() == 0 || GetAudioComponent() == nullptr)
+	if (!SoundGenerator || !SoundGenerator->IsInitialized())
 	{
 		return;
 	}
 
-	// Set pitch multiplier as a way to handle mismatched sample rates
-	if (InSampleRate != SoundGenerator->GetSampleRate())
-	{
-		GetAudioComponent()->SetPitchMultiplier((float)InSampleRate / SoundGenerator->GetSampleRate());
-	}
-	else if (GetAudioComponent()->PitchMultiplier != 1.0f)
-	{
-		GetAudioComponent()->SetPitchMultiplier(1.0f);
-	}
-
-	Audio::TSampleBuffer<int16_t> Buffer(AudioData, NFrames, NChannels, InSampleRate);
-	if (NChannels != SoundGenerator->GetNumChannels())
-	{
-		Buffer.MixBufferToChannels(SoundGenerator->GetNumChannels());
-	}
-
-	SoundGenerator->AddAudio(Buffer.GetData(), InSampleRate, NChannels, Buffer.GetNumSamples());
+	SoundGenerator->AddAudio(AudioData, SampleRate, InNumChannels, NumFrames);
 }
 
 void UPixelStreaming2Peer::OnAudioConsumerAdded()

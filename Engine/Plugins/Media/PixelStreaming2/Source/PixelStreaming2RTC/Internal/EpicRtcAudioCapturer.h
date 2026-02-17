@@ -22,7 +22,9 @@ namespace UE::PixelStreaming2
 
 	protected:
 		FEpicRtcAudioCapturer(const int SampleRate = 48000, const int NumChannels = 2, const float SampleSizeInSeconds = 0.5f)
-			: FAudioCapturer(SampleRate, NumChannels, SampleSizeInSeconds) {}
+			: FAudioCapturer(SampleRate, NumChannels, SampleSizeInSeconds) 
+		{
+		}
 
 	private:
 		TArray<int16_t> RecordingBuffer;

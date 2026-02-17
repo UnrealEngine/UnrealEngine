@@ -676,20 +676,25 @@ namespace UE::PixelStreaming2
 	{
 	}
 
-	void FPixelStreaming2RTCStreamPlayer::ConsumeRawPCM(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames)
+	void FPixelStreaming2RTCStreamPlayer::ConsumeRawPCM(const int16_t* AudioData, int SampleRate, size_t NumChannels, size_t NumFrames)
 	{
+		if (AudioData == nullptr || SampleRate <= 0 || NumChannels == 0 || NumFrames == 0)
+		{
+			return;
+		}
+
 		TSharedRef<FPixelStreaming2AudioSample, ESPMode::ThreadSafe> AudioSample = AudioSamplePool->AcquireShared();
 
 		TArray<uint8> AudioBuffer;
 
-		size_t NumSamples = NFrames * NChannels;
+		size_t NumSamples = NumFrames * NumChannels;
 		size_t DataSize = NumSamples * sizeof(int16);
 		AudioBuffer.SetNumUninitialized(DataSize);
 
 		FMemory::Memcpy(AudioBuffer.GetData(), AudioData, DataSize);
 
-		FTimespan Duration = (NumSamples * ETimespan::TicksPerSecond) / InSampleRate;
-		AudioSample->Initialize(AudioBuffer.GetData(), DataSize, NChannels, InSampleRate, FTimespan::Zero(), Duration);
+		FTimespan Duration = (NumSamples * ETimespan::TicksPerSecond) / SampleRate;
+		AudioSample->Initialize(AudioBuffer.GetData(), DataSize, NumChannels, SampleRate, FTimespan::Zero(), Duration);
 
 		Samples->AddAudio(AudioSample);
 	}

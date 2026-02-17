@@ -11,160 +11,25 @@
 
 namespace UE::PixelStreaming2
 {
-	FAudioPatchMixer::FAudioPatchMixer(uint8 NumChannels, uint32 SampleRate, float SampleSizeSeconds)
-		: NumChannels(NumChannels)
-		, SampleRate(SampleRate)
-		, SampleSizeSeconds(SampleSizeSeconds)
-	{
-	}
-
-	uint32 FAudioPatchMixer::GetMaxBufferSize() const
-	{
-		return NumChannels * SampleRate * SampleSizeSeconds;
-	}
-
-	uint8 FAudioPatchMixer::GetNumChannels() const
-	{
-		return NumChannels;
-	}
-
-	uint32 FAudioPatchMixer::GetSampleRate() const
-	{
-		return SampleRate;
-	}
-
 	/***************************************************
 	 *
 	 ****************************************************/
-	FPatchInputProxy::FPatchInputProxy(TSharedPtr<FAudioPatchMixer> InMixer)
-		: Mixer(InMixer)
-		// We don't want the patch input to handle gain as the capturer handles that at the end
-		, PatchInput(Mixer->AddNewInput(Mixer->GetMaxBufferSize(), 1.0f))
-		, NumChannels(Mixer->GetNumChannels())
-		, SampleRate(Mixer->GetSampleRate())
+	FMixAudioTask::FMixAudioTask(TSharedPtr<FAudioCapturer> Capturer)
+		: Capturer(Capturer)
 	{
-	}
-
-	FPatchInputProxy::~FPatchInputProxy()
-	{
-		Mixer->RemovePatch(PatchInput);
-	}
-
-	void FPatchInputProxy::OnNewAudioFrame(const float* AudioData, int32 InNumSamples, int32 InNumChannels, int32 InSampleRate)
-	{
-		TArray<float> AudioBuffer;
-
-		if (SampleRate != InSampleRate)
-		{
-			float SampleRateConversionRatio = static_cast<float>(SampleRate) / static_cast<float>(InSampleRate);
-			Resampler.Init(Audio::EResamplingMethod::Linear, SampleRateConversionRatio, InNumChannels);
-
-			int32 NumOriginalSamples = InNumSamples / InNumChannels;
-			int32 NumConvertedSamples = FMath::CeilToInt(InNumSamples / InNumChannels * SampleRateConversionRatio);
-			int32 OutputSamples = INDEX_NONE;
-			AudioBuffer.AddZeroed(NumConvertedSamples * InNumChannels);
-
-			// Perform the sample rate conversion
-			int32 ErrorCode = Resampler.ProcessAudio(const_cast<float*>(AudioData), NumOriginalSamples, false, AudioBuffer.GetData(), NumConvertedSamples, OutputSamples);
-			verifyf(OutputSamples <= NumConvertedSamples, TEXT("OutputSamples > NumConvertedSamples"));
-			if (ErrorCode != 0)
-			{
-				UE_LOG(LogPixelStreaming2, Warning, TEXT("(FAudioInput) Problem occured resampling audio data. Code: %d"), ErrorCode);
-				return;
-			}
-		}
-		else
-		{
-			AudioBuffer.AddZeroed(InNumSamples);
-			FMemory::Memcpy(AudioBuffer.GetData(), AudioData, AudioBuffer.Num() * sizeof(float));
-		}
-
-		// Note: TSampleBuffer takes in AudioData as float* and internally converts to int16
-		Audio::TSampleBuffer<int16_t> Buffer(AudioBuffer.GetData(), AudioBuffer.Num(), InNumChannels, SampleRate);
-		if (InNumChannels != NumChannels)
-		{
-			if (InNumChannels < NumChannels)
-			{
-				// Up mix by duplicating the mono source to each channel
-				TArrayView<int16> SourceBuffer = Buffer.GetArrayView();
-				TArray<int16>	  MixedBuffer;
-				MixedBuffer.SetNumZeroed(Buffer.GetNumSamples() / InNumChannels * NumChannels);
-				for (int32 SrcSampleIdx = 0; SrcSampleIdx < Buffer.GetNumSamples(); SrcSampleIdx++)
-				{
-					int32 DestSampleIdx = SrcSampleIdx * NumChannels;
-					for (int32 Channel = 0; Channel < NumChannels; Channel++)
-					{
-						MixedBuffer[DestSampleIdx + Channel] = SourceBuffer[SrcSampleIdx];
-					}
-				}
-
-				Buffer.CopyFrom(MixedBuffer, NumChannels, SampleRate);
-			}
-			else
-			{
-				// Down mix using inbuilt method
-				Buffer.MixBufferToChannels(NumChannels);
-			}
-		}
-
-		// Apply gain
-		float Gain = UPixelStreaming2PluginSettings::CVarWebRTCAudioGain.GetValueOnAnyThread();
-		if (Gain != 1.0f)
-		{
-			int16* PCMAudio = Buffer.GetArrayView().GetData();
-
-			// multiply audio by gain multiplier
-			for (int i = 0; i < Buffer.GetNumSamples(); i++)
-			{
-				*PCMAudio = FMath::Max(-32768, FMath::Min(32767, *PCMAudio * Gain));
-				PCMAudio++;
-			}
-		}
-
-		Audio::TSampleBuffer<float> BufferToPush(Buffer.GetData(), Buffer.GetNumSamples(), Buffer.GetNumChannels(), Buffer.GetSampleRate());
-		PatchInput.PushAudio(BufferToPush.GetData(), BufferToPush.GetNumSamples());
-	}
-
-	/***************************************************
-	 *
-	 ****************************************************/
-	FMixAudioTask::FMixAudioTask(TWeakPtr<FAudioCapturer> InCapturer, TSharedPtr<FAudioPatchMixer> InMixer)
-		: Capturer(InCapturer)
-		, Mixer(InMixer)
-	{
-		MixingBuffer.SetNumUninitialized(Mixer->GetMaxBufferSize());
 	}
 
 	void FMixAudioTask::Tick(float DeltaMs)
 	{
-		if (!Mixer)
+		if (!Capturer.IsValid())
 		{
 			return;
 		}
 
-		// 4 samples is the absolute minimum required for mixing
-		if (MixingBuffer.Num() < 4)
-		{
-			return;
-		}
-
-		int32 TargetNumSamples = Mixer->MaxNumberOfSamplesThatCanBePopped();
-		if (TargetNumSamples < 0)
-		{
-			return;
-		}
-
-		int32 NSamplesPopped = Mixer->PopAudio(MixingBuffer.GetData(), TargetNumSamples, false /* bUseLatestAudio */);
-		if (NSamplesPopped == 0)
-		{
-			return;
-		}
-
-		if (TSharedPtr<FAudioCapturer> PinnedCapturer = Capturer.Pin())
-		{
-			PinnedCapturer->OnAudio(MixingBuffer.GetData(), NSamplesPopped, Mixer->GetNumChannels(), Mixer->GetSampleRate());
-		}
+		TSharedPtr<FAudioCapturer> PinnedCapturer = Capturer.Pin();
+		PinnedCapturer->ProcessAudio();
 	}
+
 	const FString& FMixAudioTask::GetName() const
 	{
 		static FString TaskName = TEXT("MixAudioTask");
@@ -181,8 +46,7 @@ namespace UE::PixelStreaming2
 		if (GEngine)
 		{
 			// subscribe to audio data
-			Mixer = MakeShared<FAudioPatchMixer>(NumChannels, SampleRate, SampleSizeSeconds);
-			MixerTask = FPixelStreamingTickableTask::Create<FMixAudioTask>(AsWeak(), Mixer);
+			MixerTask = FPixelStreamingTickableTask::Create<FMixAudioTask>(AsShared());
 			if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get(); AudioDeviceManager != nullptr)
 			{
 				TWeakPtr<FAudioCapturer> LocalAudioCapturer = AsWeak();
@@ -196,51 +60,55 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	FAudioCapturer::FAudioCapturer(const int SampleRate, const int NumChannels, const float NumSampleSizeInSeconds)
+	FAudioCapturer::FAudioCapturer(const int32 SampleRate, const int32 NumChannels, const float SampleSizeInSeconds)
 		: SampleRate(SampleRate)
 		, NumChannels(NumChannels)
-		, SampleSizeSeconds(NumSampleSizeInSeconds)
+		, SampleSizeSeconds(SampleSizeInSeconds)
 	{
 	}
 
 	void FAudioCapturer::CreateAudioProducer(Audio::FDeviceId AudioDeviceId)
 	{
 		// The lifetimes of audio producers created by the engine are our responsibility
-		TSharedPtr<FAudioProducer> AudioInput = FAudioProducer::Create(AudioDeviceId, MakeShared<FPatchInputProxy>(Mixer));
+		TSharedPtr<FAudioProducer> AudioInput = FAudioProducer::Create(AudioDeviceId, GetSampleRate(), GetNumChannels(), MakeShared<Audio::FPatchOutput, ESPMode::ThreadSafe>(GetMaxBufferSize()));
 		EngineAudioProducers.Add(AudioDeviceId, AudioInput);
+
+		AddNewInput(*AudioInput.Get());
 	}
 
 	void FAudioCapturer::RemoveAudioProducer(Audio::FDeviceId AudioDeviceId)
 	{
-		EngineAudioProducers.Remove(AudioDeviceId);
+		TSharedPtr<FAudioProducer> AudioInput;
+		if (!EngineAudioProducers.RemoveAndCopyValue(AudioDeviceId, AudioInput) || !AudioInput.IsValid())
+		{
+			return;
+		}
+
+		RemovePatch(*AudioInput.Get());
 	}
 
 	void FAudioCapturer::AddAudioProducer(TSharedPtr<IPixelStreaming2AudioProducer> AudioProducer)
 	{
-		TSharedPtr<FAudioProducer> AudioInput = FAudioProducer::Create(AudioProducer, MakeShared<FPatchInputProxy>(Mixer));
+		TSharedPtr<FAudioProducer> AudioInput = FAudioProducer::Create(AudioProducer, GetSampleRate(), GetNumChannels(), MakeShared<Audio::FPatchOutput, ESPMode::ThreadSafe>(GetMaxBufferSize()));
 		UserAudioProducers.Add(AudioProducer, AudioInput);
+
+		AddNewInput(*AudioInput.Get());
 	}
 
 	void FAudioCapturer::RemoveAudioProducer(TSharedPtr<IPixelStreaming2AudioProducer> AudioProducer)
 	{
-		UserAudioProducers.Remove(AudioProducer);
-	}
-
-	void FAudioCapturer::OnAudio(const float* AudioData, int32 InNumSamples, int32 InNumChannels, int32 InSampleRate)
-	{
-		if (UPixelStreaming2PluginSettings::CVarDebugDumpAudio.GetValueOnAnyThread())
+		TSharedPtr<FAudioProducer> AudioInput;
+		if (!UserAudioProducers.RemoveAndCopyValue(AudioProducer, AudioInput) || !AudioInput.IsValid())
 		{
-			// Note: TSampleBuffer takes in AudioData as float* and internally converts to int16
-			Audio::TSampleBuffer<int16_t> Buffer(AudioData, InNumSamples, InNumChannels, SampleRate);
-			DebugDumpAudioBuffer.Append(Buffer.GetData(), Buffer.GetNumSamples(), Buffer.GetNumChannels(), Buffer.GetSampleRate());
+			return;
 		}
 
-		PushAudio(AudioData, InNumSamples, InNumChannels, InSampleRate);
+		RemovePatch(*AudioInput.Get());
 	}
 
 	void FAudioCapturer::PushAudio(const float* AudioData, int32 InNumSamples, int32 InNumChannels, int32 InSampleRate)
 	{
-		Audio::TSampleBuffer<int16_t> Buffer(AudioData, InNumSamples, InNumChannels, SampleRate);
+		Audio::TSampleBuffer<int16_t> Buffer(AudioData, InNumSamples, InNumChannels, InSampleRate);
 
 		OnAudioBuffer.Broadcast(Buffer.GetData(), Buffer.GetNumSamples(), Buffer.GetNumChannels(), Buffer.GetSampleRate());
 	}
@@ -275,5 +143,47 @@ namespace UE::PixelStreaming2
 		Writer.SynchronouslyWriteToWavFile(DebugDumpAudioBuffer, TEXT("PixelStreamingMixedAudio"), TEXT(""), &FilePath);
 		UE_LOGFMT(LogPixelStreaming2, Log, "Saving audio sample to: {0}", FilePath);
 		DebugDumpAudioBuffer.Reset();
+	}
+
+	int32 FAudioCapturer::GetSampleRate() const
+	{
+		return SampleRate;
+	}
+
+	int32 FAudioCapturer::GetNumChannels() const
+	{
+		return NumChannels;
+	}
+
+	int32 FAudioCapturer::GetMaxBufferSize() const
+	{
+		return NumChannels * SampleRate * SampleSizeSeconds;
+	}
+
+	void FAudioCapturer::ProcessAudio()
+	{
+		int32 TargetNumSamples = MaxNumberOfSamplesThatCanBePopped();
+		if (TargetNumSamples < 0)
+		{
+			return;
+		}
+
+		Audio::VectorOps::FAlignedFloatBuffer MixingBuffer;
+		MixingBuffer.SetNumUninitialized(GetMaxBufferSize());
+
+		int32 NumSamplesPopped = PopAudio(MixingBuffer.GetData(), TargetNumSamples, false /* bUseLatestAudio */);
+		if (NumSamplesPopped == 0)
+		{
+			return;
+		}
+
+		if (UPixelStreaming2PluginSettings::CVarDebugDumpAudio.GetValueOnAnyThread())
+		{
+			// Note: TSampleBuffer takes in AudioData as float* and internally converts to int16
+			Audio::TSampleBuffer<int16_t> Buffer(MixingBuffer.GetData(), NumSamplesPopped, GetNumChannels(), GetSampleRate());
+			DebugDumpAudioBuffer.Append(Buffer.GetData(), Buffer.GetNumSamples(), Buffer.GetNumChannels(), Buffer.GetSampleRate());
+		}
+
+		PushAudio(MixingBuffer.GetData(), NumSamplesPopped, GetNumChannels(), GetSampleRate());
 	}
 } // namespace UE::PixelStreaming2

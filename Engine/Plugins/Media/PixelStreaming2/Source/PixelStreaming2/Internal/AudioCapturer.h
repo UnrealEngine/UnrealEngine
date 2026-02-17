@@ -16,42 +16,10 @@ namespace UE::PixelStreaming2
 {
 	class FAudioCapturer;
 
-	class FAudioPatchMixer : public Audio::FPatchMixer
-	{
-	public:
-		UE_API FAudioPatchMixer(uint8 NumChannels, uint32 SampleRate, float SampleSizeSeconds);
-		virtual ~FAudioPatchMixer() = default;
-
-		UE_API uint32 GetMaxBufferSize() const;
-		UE_API uint8  GetNumChannels() const;
-		UE_API uint32 GetSampleRate() const;
-
-	protected:
-		uint8  NumChannels;
-		uint32 SampleRate;
-		float  SampleSizeSeconds;
-	};
-
-	class FPatchInputProxy
-	{
-	public:
-		UE_API FPatchInputProxy(TSharedPtr<FAudioPatchMixer> InMixer);
-		UE_API virtual ~FPatchInputProxy();
-
-		UE_API void OnNewAudioFrame(const float* AudioData, int32 InNumSamples, int32 InNumChannels, int32 InSampleRate);
-
-	protected:
-		TSharedPtr<FAudioPatchMixer> Mixer;
-		Audio::FResampler			 Resampler;
-		Audio::FPatchInput			 PatchInput;
-		uint8						 NumChannels;
-		uint32						 SampleRate;
-	};
-
 	class FMixAudioTask : public FPixelStreamingTickableTask
 	{
 	public:
-		UE_API FMixAudioTask(TWeakPtr<FAudioCapturer> InCapturer, TSharedPtr<FAudioPatchMixer> InMixer);
+		UE_API FMixAudioTask(TSharedPtr<FAudioCapturer> Capturer);
 
 		virtual ~FMixAudioTask() = default;
 
@@ -61,24 +29,20 @@ namespace UE::PixelStreaming2
 		// End FPixelStreamingTickableTask
 
 	protected:
-		bool								  bIsRunning;
-		Audio::VectorOps::FAlignedFloatBuffer MixingBuffer;
-
-		TWeakPtr<FAudioCapturer>	 Capturer;
-		TSharedPtr<FAudioPatchMixer> Mixer;
+		TWeakPtr<FAudioCapturer> Capturer;
 	};
 
-	class FAudioCapturer : public TSharedFromThis<FAudioCapturer>
+	class FAudioCapturer : public Audio::FPatchMixer, public TSharedFromThis<FAudioCapturer>
 	{
 	public:
-		template<typename T>
-		static TSharedPtr<T> Create(const int InSampleRate = 48000, const int InNumChannels = 2, const float InSampleSizeInSeconds = 0.5f);
+		template <typename T>
+		static TSharedPtr<T> Create(const int32 InSampleRate = 48000, const int32 InNumChannels = 2, const float InSampleSizeInSeconds = 0.5f);
 
 		virtual ~FAudioCapturer() = default;
 
-		// Mixed audio input will push its audio to an FPatchInputProxy for mixing
-		UE_API void						  CreateAudioProducer(Audio::FDeviceId AudioDeviceId);
-		UE_API void						  RemoveAudioProducer(Audio::FDeviceId AudioDeviceId);
+		// AudioProducer lifecycle methods triggered by engine delegates
+		UE_API void CreateAudioProducer(Audio::FDeviceId AudioDeviceId);
+		UE_API void RemoveAudioProducer(Audio::FDeviceId AudioDeviceId);
 
 		// Methods for managing custom audio producers that will have their audio mixed in with engine audio
 		UE_API void AddAudioProducer(TSharedPtr<IPixelStreaming2AudioProducer> AudioProducer);
@@ -93,9 +57,13 @@ namespace UE::PixelStreaming2
 		DECLARE_TS_MULTICAST_DELEGATE_FourParams(FOnAudioBuffer, const int16_t*, int32, int32, const int32);
 		FOnAudioBuffer OnAudioBuffer;
 
+		/* */
+		void ProcessAudio();
+		/* */
+
 	protected:
-		UE_API FAudioCapturer(const int SampleRate = 48000, const int NumChannels = 2, const float SampleSizeInSeconds = 0.5f);
-		
+		UE_API FAudioCapturer(const int32 SampleRate = 48000, const int32 NumChannels = 2, const float SampleSizeInSeconds = 0.5f);
+
 		// Required to be called by derived classes if the class is not constructed with FAudioCapturer::Create.
 		// It initializes members that require TSharedPtr to FAudioCapturer
 		UE_API void Initialize();
@@ -103,29 +71,30 @@ namespace UE::PixelStreaming2
 		UE_API void OnDebugDumpAudioChanged(IConsoleVariable* Var);
 		UE_API void OnEnginePreExit();
 		UE_API void WriteDebugAudio();
-		// Allow the mix audio task to call OnAudio.
-		friend class FMixAudioTask;
-		UE_API void OnAudio(const float* AudioData, int32 NumSamples, int32 NumChannels, int32 SampleRate);
+
+		/* */
+		UE_API int32 GetSampleRate() const;
+		UE_API int32  GetNumChannels() const;
+		UE_API int32 GetMaxBufferSize() const;
+		/* */
 
 	protected:
-		TSharedPtr<FAudioPatchMixer> Mixer;
-		TSharedPtr<FMixAudioTask>	 MixerTask;
+		TSharedPtr<FMixAudioTask> MixerTask;
 
 		// Audio producers created by the engine that capture audio from specific devices
 		TMap<Audio::FDeviceId, TSharedPtr<FAudioProducer>> EngineAudioProducers;
 		// Audio producers created by the user that push audio from arbitrary sources
 		TMap<TSharedPtr<IPixelStreaming2AudioProducer>, TSharedPtr<FAudioProducer>> UserAudioProducers;
 
-		int				  SampleRate;
-		int				  NumChannels;
-		float			  SampleSizeSeconds;
-		Audio::FResampler Resampler;
+		int32	  SampleRate;
+		int32	  NumChannels;
+		float SampleSizeSeconds;
 
 		Audio::TSampleBuffer<int16_t> DebugDumpAudioBuffer;
 	};
 
 	template <typename T>
-	TSharedPtr<T> FAudioCapturer::Create(const int InSampleRate, const int InNumChannels, const float InSampleSizeInSeconds)
+	TSharedPtr<T> FAudioCapturer::Create(const int32 InSampleRate, const int32 InNumChannels, const float InSampleSizeInSeconds)
 	{
 		static_assert(std::is_base_of_v<FAudioCapturer, T>);
 		TSharedPtr<T> AudioCapturer(new T(InSampleRate, InNumChannels, InSampleSizeInSeconds));

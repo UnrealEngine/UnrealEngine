@@ -3,24 +3,26 @@
 #pragma once
 
 #include "Audio.h"
-#include "ISubmixBufferListener.h"
+#include "DSP/MultithreadedPatching.h"
 #include "IPixelStreaming2AudioProducer.h"
+#include "ISubmixBufferListener.h"
+#include "UtilsAudio.h"
 
 #define UE_API PIXELSTREAMING2_API
 
 namespace UE::PixelStreaming2
 {
-	class FPatchInputProxy;
+	class FAudioCapturer;
 
 	/**
 	 * An audio input capable of listening to UE submix's as well as receiving user audio via the OnPushedAudio method.
-	 * Any received audio will be passed to the PatchInput's OnNewAudioFrame method
+	 * Any received audio will be pushed into the FPatchInput interface for mixing
 	 */
-	class FAudioProducer : public ISubmixBufferListener
+	class FAudioProducer : public ISubmixBufferListener, public Audio::FPatchInput
 	{
 	public:
-		static UE_API TSharedPtr<FAudioProducer> Create(Audio::FDeviceId AudioDeviceId, TSharedPtr<FPatchInputProxy> PatchInput);
-		static UE_API TSharedPtr<FAudioProducer> Create(TSharedPtr<IPixelStreaming2AudioProducer> AudioProducer, TSharedPtr<FPatchInputProxy> PatchInput);
+		static UE_API TSharedPtr<FAudioProducer> Create(Audio::FDeviceId AudioDeviceId, int32 TargetSampleRate, int32 TargetNumChannels, const Audio::FPatchOutputStrongPtr& PatchOutput);
+		static UE_API TSharedPtr<FAudioProducer> Create(TSharedPtr<IPixelStreaming2AudioProducer> AudioProducer, int32 TargetSampleRate, int32 TargetNumChannels, const Audio::FPatchOutputStrongPtr& PatchOutput);
 		virtual ~FAudioProducer() = default;
 
 		// ISubmixBufferListener interface
@@ -29,14 +31,16 @@ namespace UE::PixelStreaming2
 		// Listener for audio pushed from custom IPixelStreaming2AudioProducer implementations
 		UE_API void OnPushedAudio(const float* AudioData, int32 NumSamples, int32 NumChannels, int32 SampleRate);
 
-		void ToggleMuted() { bIsMuted = !bIsMuted; }
+	protected:
+		UE_API FAudioProducer(int32 TargetSampleRate, int32 TargetNumChannels, const Audio::FPatchOutputStrongPtr& PatchOutput);
 
 	protected:
-		UE_API FAudioProducer(TSharedPtr<FPatchInputProxy> PatchInput);
+		const int32 TargetSampleRate;
+		const int32 TargetNumChannels;
+		bool bIsMuted;
 
-	protected:
-		TSharedPtr<FPatchInputProxy> PatchInput;
-		bool						 bIsMuted = false;
+	private:
+		void OnRawAudio(const float* AudioData, int32 NumSamples, int32 NumChannels, int32 SampleRate);
 	};
 } // namespace UE::PixelStreaming2
 

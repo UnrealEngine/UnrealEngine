@@ -12,7 +12,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PixelStreaming2AudioComponent)
 
 /**
- * Component that recieves audio from a remote webrtc connection and outputs it into UE using a "synth component".
+ * Component that receives audio from a remote webrtc connection and outputs it into UE using a "synth component".
  */
 UPixelStreaming2AudioComponent::UPixelStreaming2AudioComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -30,7 +30,7 @@ UPixelStreaming2AudioComponent::UPixelStreaming2AudioComponent(const FObjectInit
 
 ISoundGeneratorPtr UPixelStreaming2AudioComponent::CreateSoundGenerator(const FSoundGeneratorInitParams& InParams)
 {
-	SoundGenerator->SetParameters(InParams);
+	SoundGenerator->Initialize(InParams);
 	Initialize(InParams.SampleRate);
 	return SoundGenerator;
 }
@@ -148,54 +148,15 @@ bool UPixelStreaming2AudioComponent::WillListenToAnyPlayer()
 	return PlayerToHear == FString();
 }
 
-void UPixelStreaming2AudioComponent::ConsumeRawPCM(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames)
+void UPixelStreaming2AudioComponent::ConsumeRawPCM(const int16_t* AudioData, int SampleRate, size_t InNumChannels, size_t NumFrames)
 {
 	// Sound generator has not been initialized yet.
-	if (!SoundGenerator || SoundGenerator->GetSampleRate() == 0 || GetAudioComponent() == nullptr)
+	if (!SoundGenerator || !SoundGenerator->IsInitialized())
 	{
 		return;
 	}
 
-	// Set pitch multiplier as a way to handle mismatched sample rates
-	if (InSampleRate != SoundGenerator->GetSampleRate())
-	{
-		GetAudioComponent()->SetPitchMultiplier((float)InSampleRate / SoundGenerator->GetSampleRate());
-	}
-	else if (GetAudioComponent()->PitchMultiplier != 1.0f)
-	{
-		GetAudioComponent()->SetPitchMultiplier(1.0f);
-	}
-
-	//                                   Data       Samples              Channels   SampleRate
-	Audio::TSampleBuffer<int16_t> Buffer(AudioData, NFrames * NChannels, NChannels, InSampleRate);
-	int32						  TargetNumChannels = SoundGenerator->GetNumChannels();
-	if (NChannels != TargetNumChannels)
-	{
-		if (NChannels < TargetNumChannels)
-		{
-			// Up mix by duplicating the mono source to each channel
-			TArrayView<int16> SourceBuffer = Buffer.GetArrayView();
-			TArray<int16>	  MixedBuffer;
-			MixedBuffer.SetNumZeroed(NFrames * TargetNumChannels);
-			for (int32 SrcSampleIdx = 0; SrcSampleIdx < Buffer.GetNumSamples(); SrcSampleIdx++)
-			{
-				int32 DestSampleIdx = SrcSampleIdx * TargetNumChannels;
-				for (int32 Channel = 0; Channel < TargetNumChannels; Channel++)
-				{
-					MixedBuffer[DestSampleIdx + Channel] = SourceBuffer[SrcSampleIdx];
-				}
-			}
-
-			Buffer.CopyFrom(MixedBuffer, TargetNumChannels, InSampleRate);
-		}
-		else
-		{
-			// Down mix using inbuilt method
-			Buffer.MixBufferToChannels(TargetNumChannels);
-		}
-	}
-
-	SoundGenerator->AddAudio(Buffer.GetData(), InSampleRate, Buffer.GetNumChannels(), Buffer.GetNumFrames());
+	SoundGenerator->AddAudio(AudioData, SampleRate, InNumChannels, NumFrames);
 }
 
 void UPixelStreaming2AudioComponent::OnAudioConsumerAdded()

@@ -26,27 +26,27 @@ namespace UE::PixelStreaming2
 		UE_API virtual int32 GetDesiredNumSamplesToRenderPerCallback() const;
 
 		// Optional. Called on audio generator thread right when the generator begins generating.
-		virtual void OnBeginGenerate() { bGeneratingAudio = true; };
+		UE_API virtual void OnBeginGenerate();
 
 		// Optional. Called on audio generator thread right when the generator ends generating.
-		virtual void OnEndGenerate() { bGeneratingAudio = false; };
+		UE_API virtual void OnEndGenerate();
 
 		// Optional. Can be overridden to end the sound when generating is finished.
-		virtual bool IsFinished() const { return false; };
+		UE_API virtual bool IsFinished() const;
 
-		UE_API void AddAudio(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames);
+		UE_API void AddAudio(const int16* AudioData, int SampleRate, size_t NumChannels, size_t NumFrames);
 
-		int32 GetSampleRate() { return Params.SampleRate; }
-		int32 GetNumChannels() { return Params.NumChannels; }
+		UE_API bool IsInitialized();
 		UE_API void  EmptyBuffers();
-		UE_API void  SetParameters(const FSoundGeneratorInitParams& InitParams);
+		UE_API void  Initialize(const FSoundGeneratorInitParams& InitParams);
 
 	private:
 		FSoundGeneratorInitParams Params;
-		TArray<int16_t>			  Buffer;
+		TArray<float>			  Buffer;
 		FCriticalSection		  CriticalSection;
 
 	public:
+		std::atomic<bool> bInitialized = false;
 		std::atomic<bool> bGeneratingAudio = false;
 		std::atomic<bool> bShouldGenerateAudio = false;
 	};

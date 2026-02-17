@@ -173,7 +173,7 @@ namespace UE::PixelStreaming2
 		// End IPixelStreaming2VideoConsumer
 
 		// Begin IPixelStreaming2AudioConsumer
-		virtual void ConsumeRawPCM(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames) override;
+		virtual void ConsumeRawPCM(const int16_t* AudioData, int SampleRate, size_t NumChannels, size_t NumFrames) override;
 		virtual void OnAudioConsumerAdded() override;
 		virtual void OnAudioConsumerRemoved() override;
 		// End IPixelStreaming2AudioConsumer
