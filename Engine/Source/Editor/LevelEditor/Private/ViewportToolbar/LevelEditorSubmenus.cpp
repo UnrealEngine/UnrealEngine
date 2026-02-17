@@ -2433,8 +2433,10 @@ FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 						UnnamedSection.AddEntry(UE::UnrealEd::CreateRemoveRealtimeOverrideEntry(Context->Viewport));
 					}
 
-					FToolMenuEntry& MenuEntry = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleAllowConstrainedAspectRatioInPreview);
-					MenuEntry.SetShowInToolbarTopLevel(true);
+					FToolMenuEntry& MenuEntryAllowConstrainedAspectRatio = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleAllowConstrainedAspectRatioInPreview);
+					MenuEntryAllowConstrainedAspectRatio.SetShowInToolbarTopLevel(true);
+					FToolMenuEntry& MenuEntryFlipConstrainedAspectRatio = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleFlipConstrainedAspectRatioInPreview);
+					MenuEntryFlipConstrainedAspectRatio.SetShowInToolbarTopLevel(true);
 				}
 
 				{
@@ -2474,9 +2476,11 @@ FToolMenuEntry CreatePIEPerformanceAndScalabilitySubmenu()
 				{
 					FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None);
 
-					FToolMenuEntry& MenuEntry = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleAllowConstrainedAspectRatioInPreview);
-					MenuEntry.SetShowInToolbarTopLevel(true);
-					
+					FToolMenuEntry& MenuEntryAllowConstrainedAspectRatio = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleAllowConstrainedAspectRatioInPreview);
+					MenuEntryAllowConstrainedAspectRatio.SetShowInToolbarTopLevel(true);
+					FToolMenuEntry& MenuEntryAllowFlipConstrainedAspectRatio = UnnamedSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleFlipConstrainedAspectRatioInPreview);
+					MenuEntryAllowFlipConstrainedAspectRatio.SetShowInToolbarTopLevel(true);
+
 					UnnamedSection.AddEntry(UE::UnrealEd::CreateResetScalabilitySubmenu());
 				}
 

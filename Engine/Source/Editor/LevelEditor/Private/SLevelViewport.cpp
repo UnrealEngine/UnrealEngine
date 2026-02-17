@@ -1639,6 +1639,14 @@ void SLevelViewport::BindOptionCommands( FUICommandList& OutCommandList )
 		FIsActionButtonVisible::CreateLambda([]() { return GEditor->IsFeatureLevelPreviewActive() && (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f); })
 	);
 
+	OutCommandList.MapAction(
+		ViewportActions.ToggleFlipConstrainedAspectRatioInPreview,
+		FExecuteAction::CreateLambda([]() { GEditor->ToggleFlipConstrainedAspectRatioInPreview(); }),
+		FCanExecuteAction::CreateLambda([]() { return GEditor->GetAllowConstrainedAspectRatioInPreview(); }),
+		FIsActionChecked::CreateLambda([]() { return GEditor->GetFlipConstrainedAspectRatioInPreview(); }),
+		FIsActionButtonVisible::CreateLambda([]() { return GEditor->IsFeatureLevelPreviewActive() && (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f); })
+	);
+
 	IAssetRegistry & AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 	TArray<FTopLevelAssetPath> ClassNames;
 	TSet<FTopLevelAssetPath> DerivedClassNames;

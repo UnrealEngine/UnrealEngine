@@ -115,6 +115,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Allows this viewport to have a Constrained Aspect Ratio in Preview */
 	TSharedPtr< FUICommandInfo > ToggleAllowConstrainedAspectRatioInPreview;
 
+	/** Allows this viewport to flip the Constrained Aspect Ratio in Preview */
+	TSharedPtr< FUICommandInfo > ToggleFlipConstrainedAspectRatioInPreview;
+
 	/** Finds instances of selected object in level script. */ 
 	TSharedPtr< FUICommandInfo > FindInLevelScriptBlueprint;
 

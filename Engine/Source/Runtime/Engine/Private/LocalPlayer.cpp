@@ -1247,7 +1247,13 @@ bool ULocalPlayer::GetProjectionData(FViewport* Viewport, FSceneViewProjectionDa
 	{
 		if (GEditor != nullptr && GEditor->IsFeatureLevelPreviewActive() && GEditor->GetAllowConstrainedAspectRatioInPreview())
 		{
-			FSlateApplication::Get().OnConstrainedAspectRatioChanged.Broadcast(GEditor->PreviewPlatform.GetConstrainedAspectRatio());
+			float PlatformAspectRatio = GEditor->PreviewPlatform.GetConstrainedAspectRatio();
+			if (GEditor->GetFlipConstrainedAspectRatioInPreview() && PlatformAspectRatio != 0.f)
+			{
+				PlatformAspectRatio = 1 / PlatformAspectRatio;
+			}
+
+			FSlateApplication::Get().OnConstrainedAspectRatioChanged.Broadcast(PlatformAspectRatio);
 
 			FMargin Safezones(GEditor->PreviewPlatform.GetSafeZones());
 			if (Safezones != FSlateApplication::Get().GetCustomSafeZone())

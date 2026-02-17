@@ -2337,6 +2337,16 @@ public:
 	 */
 	UNREALED_API bool GetAllowConstrainedAspectRatioInPreview();
 
+	/**
+	 * Toggle on/off the Editor Flip of the Constrained Aspect Ratio in the preview.
+	 */
+	UNREALED_API void ToggleFlipConstrainedAspectRatioInPreview();
+
+	/**
+	 * @return  returns if the Editor Flips the Constrained Aspect Ratio in the preview
+	 */
+	UNREALED_API bool GetFlipConstrainedAspectRatioInPreview();
+
 	/** 
 	 * Accesses the array of snap grid position options
 	 */
@@ -2885,6 +2895,9 @@ private:
 
 	/** True if we allow Constrained Aspect Ratio in the Preview */
 	bool bAllowConstrainedAspectRatioInPreview;
+
+	/** True if we Flip the Constrained Aspect Ratio in the Preview */
+	bool bFlipConstrainedAspectRatioInPreview;
 
 	/** List of editors who want to receive undo/redo events */
 	TSet< class FEditorUndoClient* > UndoClients;
