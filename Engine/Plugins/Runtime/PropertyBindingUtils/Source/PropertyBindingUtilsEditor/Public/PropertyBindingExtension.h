@@ -280,6 +280,9 @@ protected:
 	PROPERTYBINDINGUTILSEDITOR_API virtual bool CanBindToArrayElements() const;
 	[[nodiscard]] PROPERTYBINDINGUTILSEDITOR_API virtual TNotNull<const UEdGraphSchema_K2*> GetEdGraphSchema() const;
 
+	PROPERTYBINDINGUTILSEDITOR_API void WrapValueWidget(FDetailWidgetRow& InWidgetRow, const TSharedPtr<UE::PropertyBinding::FCachedBindingData>& InCachedBindingData) const;
+	PROPERTYBINDINGUTILSEDITOR_API void CustomizeResetToDefault(FDetailWidgetRow& InWidgetRow, const IDetailLayoutBuilder& InDetailBuilder, const TSharedPtr<IPropertyHandle>& InPropertyHandle, const TSharedPtr<UE::PropertyBinding::FCachedBindingData>& InCachedBindingData) const;
+
 	UE_DEPRECATED(5.8, "Use the overload with Schema instead.")
 	PROPERTYBINDINGUTILSEDITOR_API static TSharedRef<SWidget> MakeContextStructWidget(const FPropertyBindingBindableStructDescriptor& InContextStruct);
 	PROPERTYBINDINGUTILSEDITOR_API static TSharedRef<SWidget> MakeContextStructWidget(TNotNull<const UEdGraphSchema_K2*> Schema, const FPropertyBindingBindableStructDescriptor& InContextStruct);

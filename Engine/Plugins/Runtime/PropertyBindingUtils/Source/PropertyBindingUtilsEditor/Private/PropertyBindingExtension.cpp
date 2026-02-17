@@ -1298,22 +1298,6 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 
 	TSharedPtr<FCachedBindingData> CachedBindingData = CreateCachedBindingData(BindingsOwner, TargetPath, InPropertyHandle, AccessibleStructs);
 
-	// Wrap value widget
-	auto IsValueVisible = TAttribute<EVisibility>::Create([CachedBindingData]() -> EVisibility
-	{
-		return CachedBindingData->HasBinding(FPropertyBindingBindingCollection::ESearchMode::Exact) ? EVisibility::Collapsed : EVisibility::Visible;
-	});
-
-	TSharedPtr<SWidget> ValueWidget = InWidgetRow.ValueContent().Widget;
-	InWidgetRow.ValueContent()
-	[
-		SNew(SBox)
-		.Visibility(IsValueVisible)
-		[
-			ValueWidget.ToSharedRef()
-		]
-	];
-
 	FPropertyBindingWidgetArgs Args;
 	Args.Property = InPropertyHandle->GetProperty();
 
@@ -1512,27 +1496,51 @@ void FPropertyBindingExtension::UpdateContextStruct(TConstStructView<FPropertyBi
 
 void FPropertyBindingExtension::CustomizeDetailWidgetRow(FDetailWidgetRow& InWidgetRow, const IDetailLayoutBuilder& InDetailBuilder, IPropertyBindingBindingCollectionOwner* InBindingsOwner, TSharedPtr<IPropertyHandle> InPropertyHandle, const FPropertyBindingPath& InTargetPath, TSharedPtr<UE::PropertyBinding::FCachedBindingData> InCachedBindingData) const
 {
-	// ResetToDefault
+	WrapValueWidget(InWidgetRow, InCachedBindingData);
+	CustomizeResetToDefault(InWidgetRow, InDetailBuilder, InPropertyHandle, InCachedBindingData);
+}
+
+void FPropertyBindingExtension::WrapValueWidget(FDetailWidgetRow& InWidgetRow,
+	const TSharedPtr<UE::PropertyBinding::FCachedBindingData>& InCachedBindingData) const
+{
+	auto IsValueVisible = TAttribute<EVisibility>::Create([InCachedBindingData]() -> EVisibility
 	{
-		InWidgetRow.CustomResetToDefault = FResetToDefaultOverride::Create(
-			MakeAttributeLambda([InCachedBindingData, InPropertyHandle]()
+		return InCachedBindingData->HasBinding(FPropertyBindingBindingCollection::ESearchMode::Exact) ? EVisibility::Collapsed : EVisibility::Visible;
+	});
+
+	TSharedPtr<SWidget> ValueWidget = InWidgetRow.ValueContent().Widget;
+	InWidgetRow.ValueContent()
+	[
+		SNew(SBox)
+		.Visibility(IsValueVisible)
+		[
+			ValueWidget.ToSharedRef()
+		]
+	];
+}
+
+void FPropertyBindingExtension::CustomizeResetToDefault(FDetailWidgetRow& InWidgetRow,
+	const IDetailLayoutBuilder& InDetailBuilder, const TSharedPtr<IPropertyHandle>& InPropertyHandle,
+	const TSharedPtr<UE::PropertyBinding::FCachedBindingData>& InCachedBindingData) const
+{
+	InWidgetRow.CustomResetToDefault = FResetToDefaultOverride::Create(
+		MakeAttributeLambda([InCachedBindingData, InPropertyHandle]()
+			{
+				return InPropertyHandle->CanResetToDefault() || InCachedBindingData->HasBinding(FPropertyBindingBindingCollection::ESearchMode::Includes);
+			}),
+		FSimpleDelegate::CreateLambda([InCachedBindingData, &InDetailBuilder, InPropertyHandle]()
+			{
+				if (InCachedBindingData->HasBinding(FPropertyBindingBindingCollection::ESearchMode::Includes))
 				{
-					return InPropertyHandle->CanResetToDefault() || InCachedBindingData->HasBinding(FPropertyBindingBindingCollection::ESearchMode::Includes);
-				}),
-			FSimpleDelegate::CreateLambda([InCachedBindingData, &InDetailBuilder, InPropertyHandle]()
+					InCachedBindingData->RemoveBinding(FPropertyBindingBindingCollection::ESearchMode::Includes);
+					InDetailBuilder.GetPropertyUtilities()->RequestForceRefresh();
+				}
+				if (InPropertyHandle->CanResetToDefault())
 				{
-					if (InCachedBindingData->HasBinding(FPropertyBindingBindingCollection::ESearchMode::Includes))
-					{
-						InCachedBindingData->RemoveBinding(FPropertyBindingBindingCollection::ESearchMode::Includes);
-						InDetailBuilder.GetPropertyUtilities()->RequestForceRefresh();
-					}
-					if (InPropertyHandle->CanResetToDefault())
-					{
-						InPropertyHandle->ResetToDefault();
-					}
-				}),
-			false);
-	}
+					InPropertyHandle->ResetToDefault();
+				}
+			}),
+		false);
 }
 
 void FPropertyBindingExtension::CustomizePropertyBindingWidgetArgs(FPropertyBindingWidgetArgs& Args,
