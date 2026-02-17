@@ -111,6 +111,10 @@ struct FPSOPrecacheSettings
 	/** Precache permutations for EMeshPass::WaterInfoTextureDepthPass (default false) **/
 	UPROPERTY()
 	bool bWaterInfoDepth = false;
+
+	/** Precache permutations for FLandscapeGrassWeightMeshProcessor (default true) **/
+	UPROPERTY()
+	bool bLandscapeGrassWeight = true;
 	
 	/** Precache permutations for EMeshPass::DitheredLODFadingOutMaskPass (default false) **/
 	UPROPERTY()

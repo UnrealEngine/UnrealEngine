@@ -162,6 +162,14 @@ static FAutoConsoleVariableRef CVarPSOPrecacheWaterInfoDepthPass(
 	ECVF_ReadOnly
 );
 
+static int32 GPSOPrecacheLandscapeGrassWeightPass = -1;
+static FAutoConsoleVariableRef CVarPSOPrecacheWLandscapeGrassWeightPass(
+	TEXT("r.PSOPrecache.LandscapeGrassWeightPass"),
+	GPSOPrecacheLandscapeGrassWeightPass,
+	TEXT("Precaches PSOs for LandscapeGrassWeightPass (-1 use engine default)\n"),
+	ECVF_ReadOnly
+);
+
 static int32 GPSOPrecacheSlateMaterials = -1;
 static FAutoConsoleVariableRef CVarPSOPrecacheSlateMaterials(
 	TEXT("r.PSOPrecache.SlateMaterials"), 
@@ -224,6 +232,7 @@ static void ApplyPSOPrecacheSettingsCVarOverrides(FPSOPrecacheSettings& PSOPreca
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheDeferredDecalMaterials, bDeferredDecals);
 	SET_CVAR_VALUE(GPSOPrecacheParticlePrecachingTime, ParticlePrecachingTime);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheWaterInfoDepthPass, bWaterInfoDepth);
+	SET_CVAR_VALUE_BOOL(GPSOPrecacheLandscapeGrassWeightPass, bLandscapeGrassWeight);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheSlateMaterials, bSlateMaterials);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheSkipSlateMaterialDrawOnPSOTooLate, bSkipSlateMaterialDrawOnPSOTooLate);
 	SET_CVAR_VALUE_BOOL(GPSOPrecacheKeepSlatePSOsInMemoryForActiveMaterials, bKeepSlatePSOsInMemoryForActiveMaterials);

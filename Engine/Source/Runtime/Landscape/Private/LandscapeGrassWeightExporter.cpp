@@ -19,6 +19,7 @@
 #include "LandscapeSubsystem.h"
 #include "LandscapeAsyncTextureReadback.h"
 #include "Materials/MaterialExpressionLandscapeGrassOutput.h"
+#include "PSOPrecacheSettings.h"
 
 #if WITH_EDITOR
 #include "Misc/FileHelper.h"
@@ -403,6 +404,12 @@ bool FLandscapeGrassWeightMeshProcessor::Process(
 
 void FLandscapeGrassWeightMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& SceneTexturesConfig, const FMaterial& Material, const FPSOPrecacheVertexFactoryData& VertexFactoryData, const FPSOPrecacheParams& PreCacheParams, TArray<FPSOPrecacheData>& PSOInitializers)
 {
+	// Early out if disabled
+	if (!UPSOPrecacheSettingsManager::GetSettings().bLandscapeGrassWeight)
+	{
+		return;
+	}
+
 	// Only support the Landscape fixed grid vertex factory type.
 	if (VertexFactoryData.VertexFactoryType != &FLandscapeFixedGridVertexFactory::StaticType)
 	{
