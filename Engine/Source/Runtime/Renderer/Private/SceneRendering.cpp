@@ -1246,10 +1246,16 @@ void SetupPhysicsFieldUniformBufferParameters(const FScene* Scene, FEngineShowFl
 		if (FieldResource->FieldInfos.bBuildClipmap)
 		{
 			ViewUniformShaderParameters.PhysicsFieldClipmapBuffer = FieldResource->ClipmapBuffer.SRV.GetReference();
+			ViewUniformShaderParameters.PhysicsFieldNodesParams = FieldResource->NodesParams.SRV.GetReference();
+			ViewUniformShaderParameters.PhysicsFieldNodesOffsets = FieldResource->NodesOffsets.SRV.GetReference();
+			ViewUniformShaderParameters.PhysicsFieldTargetsOffsets = FieldResource->TargetsOffsets.SRV.GetReference();
 		}
 		else
 		{
 			ViewUniformShaderParameters.PhysicsFieldClipmapBuffer = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+			ViewUniformShaderParameters.PhysicsFieldNodesParams = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+			ViewUniformShaderParameters.PhysicsFieldNodesOffsets = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+			ViewUniformShaderParameters.PhysicsFieldTargetsOffsets = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
 		}
 		ViewUniformShaderParameters.PhysicsFieldClipmapCenter = (FVector3f)FieldResource->FieldInfos.ClipmapCenter;
 		ViewUniformShaderParameters.PhysicsFieldClipmapDistance = FieldResource->FieldInfos.ClipmapDistance;
@@ -1257,18 +1263,31 @@ void SetupPhysicsFieldUniformBufferParameters(const FScene* Scene, FEngineShowFl
 		ViewUniformShaderParameters.PhysicsFieldClipmapExponent = FieldResource->FieldInfos.ClipmapExponent;
 		ViewUniformShaderParameters.PhysicsFieldClipmapCount = FieldResource->FieldInfos.ClipmapCount;
 		ViewUniformShaderParameters.PhysicsFieldTargetCount = FieldResource->FieldInfos.TargetCount;
+
+		const TArray<EFieldPhysicsType> VectorTypes = GetFieldTargetTypes(EFieldOutputType::Field_Output_Vector);
+		const TArray<EFieldPhysicsType> ScalarTypes = GetFieldTargetTypes(EFieldOutputType::Field_Output_Scalar);
+		const TArray<EFieldPhysicsType> IntegerTypes = GetFieldTargetTypes(EFieldOutputType::Field_Output_Integer);
+
 		for (int32 Index = 0; Index < MAX_PHYSICS_FIELD_TARGETS; ++Index)
 		{
 			ViewUniformShaderParameters.PhysicsFieldTargets[Index].X = FieldResource->FieldInfos.VectorTargets[Index];
 			ViewUniformShaderParameters.PhysicsFieldTargets[Index].Y = FieldResource->FieldInfos.ScalarTargets[Index];
 			ViewUniformShaderParameters.PhysicsFieldTargets[Index].Z = FieldResource->FieldInfos.IntegerTargets[Index];
 			ViewUniformShaderParameters.PhysicsFieldTargets[Index].W = 0; // Padding
+
+			ViewUniformShaderParameters.PhysicsFieldTargetMappings[Index].X = Index < VectorTypes.Num() ? VectorTypes[Index] : 0;
+			ViewUniformShaderParameters.PhysicsFieldTargetMappings[Index].Y = Index < ScalarTypes.Num() ? ScalarTypes[Index] : 0;
+			ViewUniformShaderParameters.PhysicsFieldTargetMappings[Index].Z = Index < IntegerTypes.Num() ? IntegerTypes[Index] : 0;
+			ViewUniformShaderParameters.PhysicsFieldTargetMappings[Index].W = 0;
 		}
 	}
 	else
 	{
 		TStaticArray<UE::Core::TAlignedElement<FIntVector4, 16>, MAX_PHYSICS_FIELD_TARGETS> EmptyTargets = {};
 		ViewUniformShaderParameters.PhysicsFieldClipmapBuffer = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+		ViewUniformShaderParameters.PhysicsFieldNodesParams = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+		ViewUniformShaderParameters.PhysicsFieldNodesOffsets = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+		ViewUniformShaderParameters.PhysicsFieldTargetsOffsets = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
 		ViewUniformShaderParameters.PhysicsFieldClipmapCenter = FVector3f::ZeroVector;
 		ViewUniformShaderParameters.PhysicsFieldClipmapDistance = 1.0;
 		ViewUniformShaderParameters.PhysicsFieldClipmapResolution = 2;
@@ -1276,9 +1295,9 @@ void SetupPhysicsFieldUniformBufferParameters(const FScene* Scene, FEngineShowFl
 		ViewUniformShaderParameters.PhysicsFieldClipmapCount = 1;
 		ViewUniformShaderParameters.PhysicsFieldTargetCount = 0;
 		ViewUniformShaderParameters.PhysicsFieldTargets = EmptyTargets;
+		ViewUniformShaderParameters.PhysicsFieldTargetMappings = EmptyTargets;
 	}
 }
-
 
 FIntPoint FViewInfo::GetSecondaryViewRectSize() const
 {

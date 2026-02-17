@@ -853,7 +853,7 @@ void UPhysicsFieldComponent::SendRenderDynamicData_Concurrent()
 {
 	SCOPE_CYCLE_COUNTER(STAT_PhysicsFields_SendRenderData);
 
-	Super::SendRenderTransform_Concurrent();
+	Super::SendRenderDynamicData_Concurrent();
 
 	static IConsoleVariable* TransientLifetimeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PhysicsField.Rendering.TransientLifetime"));
 	const float TransientLifetime = TransientLifetimeCVar ? TransientLifetimeCVar->GetFloat() : 0.0f;

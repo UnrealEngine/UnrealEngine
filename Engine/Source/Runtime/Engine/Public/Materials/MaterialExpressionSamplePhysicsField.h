@@ -10,7 +10,7 @@
 #include "MaterialExpressionSamplePhysicsField.generated.h"
 
 /**
- * Material expresions to sample the global field
+ * Material expresions to sample the global physics field
  */
 
 UCLASS()
@@ -39,6 +39,22 @@ public:
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 
+#endif
+	//~ End UMaterialExpression Interface
+};
+
+UCLASS()
+class UMaterialExpressionEvalPhysicsVectorField : public UMaterialExpressionSamplePhysicsVectorField
+{
+	GENERATED_BODY()
+
+public:
+
+	//~ Begin UMaterialExpression Interface
+#if WITH_EDITOR
+	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 #endif
 	//~ End UMaterialExpression Interface
 };
@@ -74,6 +90,22 @@ public:
 };
 
 UCLASS()
+class UMaterialExpressionEvalPhysicsScalarField : public UMaterialExpressionSamplePhysicsScalarField
+{
+	GENERATED_BODY()
+
+public:
+
+	//~ Begin UMaterialExpression Interface
+#if WITH_EDITOR
+	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+#endif
+	//~ End UMaterialExpression Interface
+};
+
+UCLASS()
 class UMaterialExpressionSamplePhysicsIntegerField : public UMaterialExpression
 {
 	GENERATED_BODY()
@@ -99,6 +131,23 @@ public:
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 
+#endif
+	//~ End UMaterialExpression Interface
+};
+
+
+UCLASS()
+class UMaterialExpressionEvalPhysicsIntegerField : public UMaterialExpressionSamplePhysicsIntegerField
+{
+	GENERATED_BODY()
+
+public:
+	
+	//~ Begin UMaterialExpression Interface
+#if WITH_EDITOR
+	virtual void Build(MIR::FEmitter& Emitter) override;
+	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 #endif
 	//~ End UMaterialExpression Interface
 };

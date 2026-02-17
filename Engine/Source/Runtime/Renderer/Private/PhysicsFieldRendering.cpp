@@ -68,10 +68,6 @@ class FPhysicsFieldRayMarchingCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_SRV(Buffer<float4>, BoundsMin)
 		SHADER_PARAMETER_SRV(Buffer<float4>, BoundsMax)
-		SHADER_PARAMETER_SRV(Buffer<float>, NodesParams)
-		SHADER_PARAMETER_SRV(Buffer<int>, NodesOffsets)
-		SHADER_PARAMETER_SRV(Buffer<int>, TargetsOffsets)
-		SHADER_PARAMETER(float, TimeSeconds)
 		SHADER_PARAMETER(uint32, BoundsOffset)
 		SHADER_PARAMETER(uint32, BoundsSize)
 		SHADER_PARAMETER(uint32, LocalTarget)
@@ -117,11 +113,6 @@ static FPhysicsFieldRayMarchingCS::FParameters* CreateShaderParameters(FRDGBuild
 	Parameters->BoundsMax = PhysicsFieldResource->BoundsMax.SRV;
 	Parameters->BoundsOffset = PhysicsFieldResource->FieldInfos.BoundsOffsets[TargetType];
 	Parameters->BoundsSize = PhysicsFieldResource->FieldInfos.BoundsOffsets[TargetType + 1] - PhysicsFieldResource->FieldInfos.BoundsOffsets[TargetType];;
-
-	Parameters->NodesParams = PhysicsFieldResource->NodesParams.SRV;
-	Parameters->NodesOffsets = PhysicsFieldResource->NodesOffsets.SRV;
-	Parameters->TargetsOffsets = PhysicsFieldResource->TargetsOffsets.SRV;
-	Parameters->TimeSeconds = PhysicsFieldResource->FieldInfos.TimeSeconds;
 
 	Parameters->LocalTarget = TargetIndex;
 	Parameters->GlobalTarget = TargetType;

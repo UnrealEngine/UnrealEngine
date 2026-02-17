@@ -19237,12 +19237,37 @@ int32 UMaterialExpressionSamplePhysicsVectorField::Compile(class FMaterialCompil
 		PositionArg = Compiler->WorldPosition(UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
 	}
 
-	return Compiler->SamplePhysicsField(PositionArg, WorldPositionOriginType, EFieldOutputType::Field_Output_Vector, static_cast<uint8>(FieldTarget));
+	return Compiler->ProcessPhysicsField(PositionArg, WorldPositionOriginType, EFieldOutputType::Field_Output_Vector, static_cast<uint8>(FieldTarget), true);
 }
 
 void UMaterialExpressionSamplePhysicsVectorField::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("SamplePhysicsVectorField"));
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// UMaterialExpressionEvalPhysicsVectorField
+///////////////////////////////////////////////////////////////////////////////
+
+int32 UMaterialExpressionEvalPhysicsVectorField::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	int32 PositionArg = INDEX_NONE;
+
+	if (WorldPosition.GetTracedInput().Expression)
+	{
+		PositionArg = WorldPosition.Compile(Compiler);
+	}
+	else
+	{
+		PositionArg = Compiler->WorldPosition(UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
+	}
+
+	return Compiler->ProcessPhysicsField(PositionArg, WorldPositionOriginType, EFieldOutputType::Field_Output_Vector, static_cast<uint8>(FieldTarget), false);
+}
+
+void UMaterialExpressionEvalPhysicsVectorField::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("EvalPhysicsVectorField"));
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -19286,12 +19311,37 @@ int32 UMaterialExpressionSamplePhysicsScalarField::Compile(class FMaterialCompil
 		PositionArg = Compiler->WorldPosition(UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
 	}
 
-	return Compiler->SamplePhysicsField(PositionArg, WorldPositionOriginType, EFieldOutputType::Field_Output_Scalar, static_cast<uint8>(FieldTarget));
+	return Compiler->ProcessPhysicsField(PositionArg, WorldPositionOriginType, EFieldOutputType::Field_Output_Scalar, static_cast<uint8>(FieldTarget), true);
 }
 
 void UMaterialExpressionSamplePhysicsScalarField::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("SamplePhysicsScalarField"));
+}
+
+//////////////////////////////////////////////////////////////////////////////
+// UMaterialExpressionEvalPhysicsScalarField
+///////////////////////////////////////////////////////////////////////////////
+
+int32 UMaterialExpressionEvalPhysicsScalarField::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	int32 PositionArg = INDEX_NONE;
+
+	if (WorldPosition.GetTracedInput().Expression)
+	{
+		PositionArg = WorldPosition.Compile(Compiler);
+	}
+	else
+	{
+		PositionArg = Compiler->WorldPosition(UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
+	}
+
+	return Compiler->ProcessPhysicsField(PositionArg, WorldPositionOriginType, EFieldOutputType::Field_Output_Scalar, static_cast<uint8>(FieldTarget), false);
+}
+
+void UMaterialExpressionEvalPhysicsScalarField::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("EvalPhysicsScalarField"));
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -19335,12 +19385,37 @@ int32 UMaterialExpressionSamplePhysicsIntegerField::Compile(class FMaterialCompi
 		PositionArg = Compiler->WorldPosition(UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
 	}
 
-	return Compiler->SamplePhysicsField(PositionArg, WorldPositionOriginType, EFieldOutputType::Field_Output_Integer, static_cast<uint8>(FieldTarget));
+	return Compiler->ProcessPhysicsField(PositionArg, WorldPositionOriginType, EFieldOutputType::Field_Output_Integer, static_cast<uint8>(FieldTarget), true);
 }
 
 void UMaterialExpressionSamplePhysicsIntegerField::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("SamplePhysicsIntegerField"));
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// UMaterialExpressionEvalPhysicsIntegerField
+///////////////////////////////////////////////////////////////////////////////
+
+int32 UMaterialExpressionEvalPhysicsIntegerField::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	int32 PositionArg = INDEX_NONE;
+
+	if (WorldPosition.GetTracedInput().Expression)
+	{
+		PositionArg = WorldPosition.Compile(Compiler);
+	}
+	else
+	{
+		PositionArg = Compiler->WorldPosition(UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
+	}
+
+	return Compiler->ProcessPhysicsField(PositionArg, WorldPositionOriginType, EFieldOutputType::Field_Output_Integer, static_cast<uint8>(FieldTarget), false);
+}
+
+void UMaterialExpressionEvalPhysicsIntegerField::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("EvalPhysicsIntegerField"));
 }
 #endif // WITH_EDITOR
 

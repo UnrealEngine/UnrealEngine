@@ -4576,7 +4576,7 @@ void UMaterialExpressionBindlessSwitch::Build(MIR::FEmitter& Em)
 	Em.Output(0, OutputValue);
 }
 
-static FValueRef EmitSamplePhysicsField(MIR::FEmitter& Em, FExpressionInput* PositionInput, EPositionOrigin PositionOriginType, EFieldOutputType OutputType, const int32 TargetIndex)
+static FValueRef EmitProcessPhysicsField(MIR::FEmitter& Em, FExpressionInput* PositionInput, EPositionOrigin PositionOriginType, EFieldOutputType OutputType, const int32 TargetIndex, const bool bSampleField)
 {
 	FValueRef PositionValue = Em.TryInput(PositionInput);
 	if (!PositionValue)
@@ -4618,15 +4618,18 @@ static FValueRef EmitSamplePhysicsField(MIR::FEmitter& Em, FExpressionInput* Pos
 	// LWC_TODO: LWC aware physics field
 	if (OutputType == Field_Output_Vector)
 	{
-		return Em.InlineHLSL(MIR::FType::MakeFloatVector(3), TEXTVIEW("MatPhysicsField_SamplePhysicsVectorField($0, $1)"), { PositionValue, TargetIndexValue });
+		return bSampleField ? Em.InlineHLSL(MIR::FType::MakeFloatVector(3), TEXTVIEW("MatPhysicsField_SamplePhysicsVectorField($0, $1)"), { PositionValue, TargetIndexValue }) :
+								Em.InlineHLSL(MIR::FType::MakeFloatVector(3), TEXTVIEW("MatPhysicsField_EvalPhysicsVectorField($0, $1)"), { PositionValue, TargetIndexValue });
 	}
 	else if (OutputType == Field_Output_Scalar)
 	{
-		return Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("MatPhysicsField_SamplePhysicsScalarField($0, $1)"), { PositionValue, TargetIndexValue });
+		return bSampleField ? Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("MatPhysicsField_SamplePhysicsScalarField($0, $1)"), { PositionValue, TargetIndexValue }) :
+								Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("MatPhysicsField_EvalPhysicsScalarField($0, $1)"), { PositionValue, TargetIndexValue });
 	}
 	else if (OutputType == Field_Output_Integer)
 	{
-		return Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("MatPhysicsField_SamplePhysicsIntegerField($0, $1)"), { PositionValue, TargetIndexValue });
+		return bSampleField ? Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("MatPhysicsField_SamplePhysicsIntegerField($0, $1)"), { PositionValue, TargetIndexValue }) :
+								Em.InlineHLSL(MIR::FType::MakeFloatScalar(), TEXTVIEW("MatPhysicsField_EvalPhysicsIntegerField($0, $1)"), { PositionValue, TargetIndexValue }) ;
 	}
 	else
 	{
@@ -4637,17 +4640,32 @@ static FValueRef EmitSamplePhysicsField(MIR::FEmitter& Em, FExpressionInput* Pos
 
 void UMaterialExpressionSamplePhysicsIntegerField::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, EmitSamplePhysicsField(Em, &WorldPosition, WorldPositionOriginType, Field_Output_Integer, FieldTarget));
+	Em.Output(0, EmitProcessPhysicsField(Em, &WorldPosition, WorldPositionOriginType, Field_Output_Integer, FieldTarget, true));
 }
 
 void UMaterialExpressionSamplePhysicsScalarField::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, EmitSamplePhysicsField(Em, &WorldPosition, WorldPositionOriginType, Field_Output_Scalar, FieldTarget));
+	Em.Output(0, EmitProcessPhysicsField(Em, &WorldPosition, WorldPositionOriginType, Field_Output_Scalar, FieldTarget, true));
 }
 
 void UMaterialExpressionSamplePhysicsVectorField::Build(MIR::FEmitter& Em)
 {
-	Em.Output(0, EmitSamplePhysicsField(Em, &WorldPosition, WorldPositionOriginType, Field_Output_Vector, FieldTarget));
+	Em.Output(0, EmitProcessPhysicsField(Em, &WorldPosition, WorldPositionOriginType, Field_Output_Vector, FieldTarget, true));
+}
+
+void UMaterialExpressionEvalPhysicsIntegerField::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, EmitProcessPhysicsField(Em, &WorldPosition, WorldPositionOriginType, Field_Output_Integer, FieldTarget, false));
+}
+
+void UMaterialExpressionEvalPhysicsScalarField::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, EmitProcessPhysicsField(Em, &WorldPosition, WorldPositionOriginType, Field_Output_Scalar, FieldTarget, false));
+}
+
+void UMaterialExpressionEvalPhysicsVectorField::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, EmitProcessPhysicsField(Em, &WorldPosition, WorldPositionOriginType, Field_Output_Vector, FieldTarget, false));
 }
 
 void UMaterialExpressionSobol::Build(MIR::FEmitter& Em)

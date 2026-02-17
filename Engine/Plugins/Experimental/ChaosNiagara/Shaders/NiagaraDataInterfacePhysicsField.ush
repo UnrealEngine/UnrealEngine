@@ -25,6 +25,11 @@ int				{ParameterName}_ClipmapCount;
 int				{ParameterName}_TargetCount;
 int4			{ParameterName}_FieldTargets[MAX_PHYSICS_FIELD_TARGETS];
 
+Buffer<float>	{ParameterName}_NodesParams;
+Buffer<int>	{ParameterName}_NodesOffsets;
+Buffer<int>	{ParameterName}_TargetsOffsets;
+float {ParameterName}_TimeSeconds;
+
 float3 PhysicsVectorField_{ParameterName}(in float3 WorldPosition, in int TargetIndex, in bool bUseClipmap)
 {
 	// LWC_TODO: fix this when the physics field functions are lwc ready
@@ -39,8 +44,7 @@ float3 PhysicsVectorField_{ParameterName}(in float3 WorldPosition, in int Target
 	}
 	else
 	{
-		GFieldGroupThreadId = GGroupThreadId.x;
-		return PhysicsField_EvalPhysicsVectorField(LWCHackToFloat(SamplePos), {ParameterName}_TargetMappings[TargetIndex].x);
+		return PhysicsField_EvalPhysicsVectorField(LWCHackToFloat(SamplePos), {ParameterName}_TargetMappings[TargetIndex].x, {ParameterName}_NodesParams, {ParameterName}_NodesOffsets, {ParameterName}_TargetsOffsets, {ParameterName}_TimeSeconds);
 	}
 }
 
@@ -58,8 +62,7 @@ float PhysicsScalarField_{ParameterName}(in float3 WorldPosition, in int TargetI
 	}
 	else
 	{
-		GFieldGroupThreadId = GGroupThreadId.x;
-		return PhysicsField_EvalPhysicsScalarField(LWCHackToFloat(SamplePos), {ParameterName}_TargetMappings[TargetIndex].y);
+		return PhysicsField_EvalPhysicsScalarField(LWCHackToFloat(SamplePos), {ParameterName}_TargetMappings[TargetIndex].y, {ParameterName}_NodesParams, {ParameterName}_NodesOffsets, {ParameterName}_TargetsOffsets, {ParameterName}_TimeSeconds);
 	}
 }
 
@@ -77,8 +80,7 @@ int PhysicsIntegerField_{ParameterName}(in float3 WorldPosition, in int TargetIn
 	}
 	else
 	{
-		GFieldGroupThreadId = GGroupThreadId.x;
-		return PhysicsField_EvalPhysicsScalarField(LWCHackToFloat(SamplePos), {ParameterName}_TargetMappings[TargetIndex].z);
+		return PhysicsField_EvalPhysicsIntegerField(LWCHackToFloat(SamplePos), {ParameterName}_TargetMappings[TargetIndex].z, {ParameterName}_NodesParams, {ParameterName}_NodesOffsets, {ParameterName}_TargetsOffsets, {ParameterName}_TimeSeconds);
 	}
 }
 

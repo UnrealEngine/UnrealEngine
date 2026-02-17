@@ -13,7 +13,7 @@
 #include "PhysicsFieldEval.ush"
 
 RWTexture2D<float4> OutputTexture;
-float2 OutputResolution; 
+float2 OutputResolution;
 
 Buffer<float4> BoundsMin;
 Buffer<float4> BoundsMax;
@@ -128,7 +128,6 @@ void PrintVectorField()
 void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID,
     uint3 GroupThreadId : SV_GroupThreadID)
 {
-	GFieldGroupThreadId = GroupThreadId.x * 16 + GroupThreadId.y * 4 + GroupThreadId.z;
 	const FFontColor AABBColor = GetVectorTargetColor();
 	if(DispatchThreadId.x < VOXEL_RESOLUTION * BoundsSize && DispatchThreadId.y < VOXEL_RESOLUTION && DispatchThreadId.z < VOXEL_RESOLUTION)
 	{
@@ -152,7 +151,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID,
 #endif
 
 #if PERMUTATION_EVAL == 0
-			float3 FieldVector = PhysicsField_EvalPhysicsVectorField(VoxelCenter, GlobalTarget);
+			float3 FieldVector = PhysicsField_EvalPhysicsVectorField(VoxelCenter, GlobalTarget, View.PhysicsFieldNodesParams, View.PhysicsFieldNodesOffsets, View.PhysicsFieldTargetsOffsets, View.GameTime);
 #endif
 
 			const float VectorLength = length(FieldVector);
@@ -285,8 +284,6 @@ void PrintIntegerField()
 void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID,
     uint3 GroupThreadId : SV_GroupThreadID)
 {
-	GFieldGroupThreadId = GroupThreadId.x * 8 + GroupThreadId.y + GroupThreadId.z;
-
 	#if PERMUTATION_FIELD == 2
 	const FFontColor AABBColor = GetIntegerTargetColor();
 	#endif
@@ -321,7 +318,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID,
 #endif
 
 #if PERMUTATION_EVAL == 0
-					const int FieldInteger = PhysicsField_EvalPhysicsIntegerField(WorldPosition, GlobalTarget);
+					const int FieldInteger = PhysicsField_EvalPhysicsIntegerField(WorldPosition, GlobalTarget, View.PhysicsFieldNodesParams, View.PhysicsFieldNodesOffsets, View.PhysicsFieldTargetsOffsets, View.GameTime);
 #endif
 					RayDensity += FieldInteger * StepSize;
 #endif
@@ -334,7 +331,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID,
 #endif
 
 #if PERMUTATION_EVAL == 0
-					float FieldScalar = PhysicsField_EvalPhysicsScalarField(WorldPosition, GlobalTarget);
+					float FieldScalar = PhysicsField_EvalPhysicsScalarField(WorldPosition, GlobalTarget, View.PhysicsFieldNodesParams, View.PhysicsFieldNodesOffsets, View.PhysicsFieldTargetsOffsets, View.GameTime);
 #endif
 					
 					RayDensity += FieldScalar * StepSize;
@@ -370,7 +367,6 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID,
 void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID,
     uint3 GroupThreadId : SV_GroupThreadID)
 {
-	GFieldGroupThreadId = GroupThreadId.x * 8 + GroupThreadId.y + GroupThreadId.z;
 	if(DispatchThreadId.x < OutputResolution.x && DispatchThreadId.y < OutputResolution.y)
 	{
 		float3 RayBegin, RayEnd, RayDirection;

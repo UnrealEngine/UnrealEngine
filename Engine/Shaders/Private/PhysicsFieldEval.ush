@@ -1,127 +1,123 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	PhysicsFieldEval.ush
+    PhysicsFieldEval.ush
 =============================================================================*/
-
 #pragma once
-
 #include "Common.ush"
 
 /* -----------------------------------------------------------------
- * Field System constants and context
+ * Eval context
  * -----------------------------------------------------------------
  */
 
-Buffer<float> NodesParams;
-Buffer<int> NodesOffsets;
-Buffer<int> TargetsOffsets;
-float TimeSeconds;
+#define MAX_DATA_SIZE 16
+struct FFieldEvalContext
+{
+	/** Data buffer that will represent the result of each node evaluation that could be consumed by other nodes */
+    float DataBuffer[MAX_DATA_SIZE];
+	
+	/** Data current index in that data buffer */
+    int DataIndex;
+	
+	/** Time in seconds since the creation */
+	float TimeSeconds;
+};
 
-/* ----------------------------------------------------------------- 
- * Shared datas to store field evaluation
- * -----------------------------------------------------------------
- */
+// Define here each individual names
+#define PHYSICS_FIELD_NODES_PARAMS EvalContext_NodesParams
+#define PHYSICS_FIELD_NODES_OFFSETS EvalContext_NodesOffsets
+#define PHYSICS_FIELD_TARGETS_OFFSETS EvalContext_TargetsOffsets
 
-#define MAX_DATAS 16
-groupshared float SharedDatas[64][MAX_DATAS];
-static int GFieldGroupThreadId;
+// PS4/PS5 don't support Buffers within struct unfortunately. So need to pass the buffers individually
+#define PHYSICS_FIELD_BUFFERS in Buffer<float> PHYSICS_FIELD_NODES_PARAMS, in Buffer<int> PHYSICS_FIELD_NODES_OFFSETS,  in Buffer<int> PHYSICS_FIELD_TARGETS_OFFSETS
+#define PHYSICS_FIELD_ARGS PHYSICS_FIELD_NODES_PARAMS, PHYSICS_FIELD_NODES_OFFSETS, PHYSICS_FIELD_TARGETS_OFFSETS
+
+float GetFieldValue(FFieldEvalContext EvalContext, int DataIndex)
+{
+    return (DataIndex < MAX_DATA_SIZE) ? EvalContext.DataBuffer[DataIndex] : 0;
+}
+
+float3 GetFieldVector(FFieldEvalContext EvalContext, int DataIndex)
+{
+	return ((DataIndex+2) < MAX_DATA_SIZE) ? float3(EvalContext.DataBuffer[DataIndex], EvalContext.DataBuffer[DataIndex+1], EvalContext.DataBuffer[DataIndex+2]) : float3(0,0,0);
+}
+
+void SetFieldValue(inout FFieldEvalContext EvalContext, int DataIndex, float FieldValue)
+{
+	if(DataIndex < MAX_DATA_SIZE)
+	{
+		EvalContext.DataBuffer[DataIndex] = FieldValue;
+	}
+}
+
+void InitEvalContext(inout FFieldEvalContext EvalContext, in float TimeSeconds)
+{
+	[unroll]
+	for (int DataIndex = 0; DataIndex < MAX_DATA_SIZE; ++DataIndex)
+	{
+		EvalContext.DataBuffer[DataIndex] = 0.0;
+	}
+    EvalContext.DataIndex = 0;
+	EvalContext.TimeSeconds = TimeSeconds;
+}
 
 /* -----------------------------------------------------------------
- * Reandom Vector + Perlin Noise
+ * Perlin noise
  * -----------------------------------------------------------------
  */
- 
-static const int p[512] =
+
+float3 ComputeHashValue(uint3 v)
 {
-	151, 160, 137, 91, 90, 15,
-    131, 13, 201, 95, 96, 53, 194, 233, 7, 225, 140, 36, 103, 30, 69, 142, 8, 99, 37, 240, 21, 10, 23,
-    190, 6, 148, 247, 120, 234, 75, 0, 26, 197, 62, 94, 252, 219, 203, 117, 35, 11, 32, 57, 177, 33,
-    88, 237, 149, 56, 87, 174, 20, 125, 136, 171, 168, 68, 175, 74, 165, 71, 134, 139, 48, 27, 166,
-    77, 146, 158, 231, 83, 111, 229, 122, 60, 211, 133, 230, 220, 105, 92, 41, 55, 46, 245, 40, 244,
-    102, 143, 54, 65, 25, 63, 161, 1, 216, 80, 73, 209, 76, 132, 187, 208, 89, 18, 169, 200, 196,
-    135, 130, 116, 188, 159, 86, 164, 100, 109, 198, 173, 186, 3, 64, 52, 217, 226, 250, 124, 123,
-    5, 202, 38, 147, 118, 126, 255, 82, 85, 212, 207, 206, 59, 227, 47, 16, 58, 17, 182, 189, 28, 42,
-    223, 183, 170, 213, 119, 248, 152, 2, 44, 154, 163, 70, 221, 153, 101, 155, 167, 43, 172, 9,
-    129, 22, 39, 253, 19, 98, 108, 110, 79, 113, 224, 232, 178, 185, 112, 104, 218, 246, 97, 228,
-    251, 34, 242, 193, 238, 210, 144, 12, 191, 179, 162, 241, 81, 51, 145, 235, 249, 14, 239, 107,
-    49, 192, 214, 31, 181, 199, 106, 157, 184, 84, 204, 176, 115, 121, 50, 45, 127, 4, 150, 254,
-    138, 236, 205, 93, 222, 114, 67, 29, 24, 72, 243, 141, 128, 195, 78, 66, 215, 61, 156, 180,
- 
-    151, 160, 137, 91, 90, 15,
-    131, 13, 201, 95, 96, 53, 194, 233, 7, 225, 140, 36, 103, 30, 69, 142, 8, 99, 37, 240, 21, 10, 23,
-    190, 6, 148, 247, 120, 234, 75, 0, 26, 197, 62, 94, 252, 219, 203, 117, 35, 11, 32, 57, 177, 33,
-    88, 237, 149, 56, 87, 174, 20, 125, 136, 171, 168, 68, 175, 74, 165, 71, 134, 139, 48, 27, 166,
-    77, 146, 158, 231, 83, 111, 229, 122, 60, 211, 133, 230, 220, 105, 92, 41, 55, 46, 245, 40, 244,
-    102, 143, 54, 65, 25, 63, 161, 1, 216, 80, 73, 209, 76, 132, 187, 208, 89, 18, 169, 200, 196,
-    135, 130, 116, 188, 159, 86, 164, 100, 109, 198, 173, 186, 3, 64, 52, 217, 226, 250, 124, 123,
-    5, 202, 38, 147, 118, 126, 255, 82, 85, 212, 207, 206, 59, 227, 47, 16, 58, 17, 182, 189, 28, 42,
-    223, 183, 170, 213, 119, 248, 152, 2, 44, 154, 163, 70, 221, 153, 101, 155, 167, 43, 172, 9,
-    129, 22, 39, 253, 19, 98, 108, 110, 79, 113, 224, 232, 178, 185, 112, 104, 218, 246, 97, 228,
-    251, 34, 242, 193, 238, 210, 144, 12, 191, 179, 162, 241, 81, 51, 145, 235, 249, 14, 239, 107,
-    49, 192, 214, 31, 181, 199, 106, 157, 184, 84, 204, 176, 115, 121, 50, 45, 127, 4, 150, 254,
-    138, 236, 205, 93, 222, 114, 67, 29, 24, 72, 243, 141, 128, 195, 78, 66, 215, 61, 156, 180
-};
- 
-float FadeValue(float t)
-{
-	return t * t * t * (t * (t * 6 - 15) + 10);
-}
- 
-float LerpValue(float t, float a, float b)
-{
-	return a + t * (b - a);
-}
- 
-float GradientDirection(int hash, float x, float y, float z)
-{
-    // CONVERT LO 4 BITS OF HASH CODE INTO 12 GRADIENT DIRECTIONS.
-	int h = hash & 15;
-	float u = h < 8 ? x : y;
-	float v = h < 4 ? y : h == 12 || h == 14 ? x : z;
-	return ((h & 1) == 0 ? u : -u) + ((h & 2) == 0 ? v : -v);
-}
- 
-float PerlinNoise(float3 pos)
-{
-    // FIND UNIT CUBE THAT CONTAINS POINT.
-	int X = (int) floor(pos.x) & 255;
-	int Y = (int) floor(pos.y) & 255;
-	int Z = (int) floor(pos.z) & 255;
-   
-    // FIND RELATIVE X,Y,Z OF POINT IN CUBE.
-	float x = pos.x - floor(pos.x);
-	float y = pos.y - floor(pos.y);
-	float z = pos.z - floor(pos.z);
-   
-    // COMPUTE FADE CURVES FOR EACH OF X,Y,Z.
-	float u = FadeValue(x);
-	float v = FadeValue(y);
-	float w = FadeValue(z);
-   
-    // HASH COORDINATES OF THE 8 CUBE CORNERS
-	int A = p[X] + Y;
-	int AA = p[A] + Z;
-	int AB = p[A + 1] + Z;
-	int B = p[X + 1] + Y;
-	int BA = p[B] + Z;
-	int BB = p[B + 1] + Z;
- 
-    // AND ADD BLENDED RESULTS FROM  8 CORNERS OF CUBE
-	return clamp(0.97 * LerpValue(w, LerpValue(v, LerpValue(u, GradientDirection(p[AA], x, y, z), // CORNER 0      
-           GradientDirection(p[BA], x - 1, y, z)), // CORNER 1                              
-           LerpValue(u, GradientDirection(p[AB], x, y - 1, z), // CORNER 2                        
-           GradientDirection(p[BB], x - 1, y - 1, z))), // CORNER 3                      
-           LerpValue(v, LerpValue(u, GradientDirection(p[AA + 1], x, y, z - 1), // CORNER 4            
-           GradientDirection(p[BA + 1], x - 1, y, z - 1)), // CORNER 5                  
-           LerpValue(u, GradientDirection(p[AB + 1], x, y - 1, z - 1), // CORNER 6  
-           GradientDirection(p[BB + 1], x - 1, y - 1, z - 1)))), -1.0, 1.0); // CORNER 7
+	// PCG Step
+	v = v * 1664525u + 1013904223u;
+	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+	v ^= v >> 16u;
+	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    
+	// Efficiently map to [-1.0, 1.0]
+	// 0xFFFFFFu is the mask for 24-bit precision (mantissa of a float)
+	return (float3(v & 0xFFFFFFu) / float(0xFFFFFFu)) * 2.0 - 1.0;
 }
 
-uint3 RandomVector(int3 p)
+float ComputePerlinNoise(float3 pos)
+{
+	float3 floorPos = floor(pos);
+	float3 f = frac(pos);
+    
+	// Use uint3 for the base grid coordinate
+	uint3 uPos = uint3(abs(floorPos)); // abs handles negative world coords safely
+
+	// Quintic interpolation
+	float3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+
+	// Evaluate gradients at 8 corners using direct uint3 offsets
+	// This avoids all casting inside the hot loop
+	float n000 = dot(ComputeHashValue(uPos + uint3(0,0,0)), f - float3(0,0,0));
+	float n100 = dot(ComputeHashValue(uPos + uint3(1,0,0)), f - float3(1,0,0));
+	float n010 = dot(ComputeHashValue(uPos + uint3(0,1,0)), f - float3(0,1,0));
+	float n110 = dot(ComputeHashValue(uPos + uint3(1,1,0)), f - float3(1,1,0));
+	float n001 = dot(ComputeHashValue(uPos + uint3(0,0,1)), f - float3(0,0,1));
+	float n101 = dot(ComputeHashValue(uPos + uint3(1,0,1)), f - float3(1,0,1));
+	float n011 = dot(ComputeHashValue(uPos + uint3(0,1,1)), f - float3(0,1,1));
+	float n111 = dot(ComputeHashValue(uPos + uint3(1,1,1)), f - float3(1,1,1));
+
+	// Nested Lerps for trilinear interpolation
+	return lerp(
+		lerp(lerp(n000, n100, u.x), lerp(n010, n110, u.x), u.y),
+		lerp(lerp(n001, n101, u.x), lerp(n011, n111, u.x), u.y), 
+		u.z
+	);
+}
+
+/* -----------------------------------------------------------------
+ * Random Vector
+ * -----------------------------------------------------------------
+ */
+uint3 ComputeRandomVector(int3 pos)
 {
 	// taking a signed int then reinterpreting as unsigned gives good behavior for negatives
-	uint3 v = uint3(p);
+	uint3 v = uint3(pos);
 
 	// Linear congruential step. These LCG constants are from Numerical Recipies
 	// For additional #'s, PCG would do multiple LCG steps and scramble each on output
@@ -165,21 +161,21 @@ uint3 RandomVector(int3 p)
 
 #define NONE_TARGET 0
 #define DYNAMIC_STATE 1
-#define	LINEAR_FORCE 2
-#define	EXTERNAL_STRAIN	3
-#define	KILL_PARTICLES 4
-#define	LINEAR_VELOCITY 5
-#define	ANGULAR_VELOCITY 6
-#define	ANGULAR_TORQUE 7
-#define	INTERNAL_STRAIN 8
-#define	DISABLED_THRESHOLD 9
-#define	SLEEPING_THRESHOLD 10
-#define	POSITION_STATIC 11
-#define	POSITION_ANIMATED 12
-#define	POSITION_TARGET 13
-#define	DYNAMIC_CONSTRAINT 14
-#define	COLLISION_GROUP 15
-#define	ACTIVATE_DISABLED 16
+#define LINEAR_FORCE 2
+#define EXTERNAL_STRAIN    3
+#define KILL_PARTICLES 4
+#define LINEAR_VELOCITY 5
+#define ANGULAR_VELOCITY 6
+#define ANGULAR_TORQUE 7
+#define INTERNAL_STRAIN 8
+#define DISABLED_THRESHOLD 9
+#define SLEEPING_THRESHOLD 10
+#define POSITION_STATIC 11
+#define POSITION_ANIMATED 12
+#define POSITION_TARGET 13
+#define DYNAMIC_CONSTRAINT 14
+#define COLLISION_GROUP 15
+#define ACTIVATE_DISABLED 16
 
 #define NONE_NODE 0
 #define UNIFORM_INTEGER 1
@@ -202,7 +198,7 @@ uint3 RandomVector(int3 p)
 #define SET_IFF_NOT_INTERIOR 1
 #define SET_IFF_NOT_EXTERIOR 2
 
-#define NONE_FALLOFF 0 
+#define NONE_FALLOFF 0
 #define FALLOFF_LINEAR 1
 #define FALLOFF_INVERSE 2
 #define FALLOFF_SQUARED 3
@@ -226,16 +222,51 @@ uint3 RandomVector(int3 p)
  * -----------------------------------------------------------------
  */
 
-float3 FieldRotateVectorByQuat(in float3 Vector, in float4 Quat)
+float3 RotateVectorByQuat(in float3 Vector, in float4 Quat)
 {
 	float3 T = 2.0 * cross(Quat.xyz, Vector);
 	return Vector + Quat.w * T + cross(Quat.xyz, T);
 }
 
-float3 FieldUnRotateVectorByQuat(in float3 Vector, in float4 Quat)
+float3 UnRotateVectorByQuat(in float3 Vector, in float4 Quat)
 {
 	float3 T = 2.0 * cross(Quat.xyz, Vector);
 	return Vector - Quat.w * T + cross(Quat.xyz, T);
+}
+
+/* -----------------------------------------------------------------
+ * Common Falloff functions
+ * -----------------------------------------------------------------
+ */
+
+float ComputeFalloffValue(int FieldFalloff, float FieldMagnitude, float DeltaDistance)
+{
+	float Result = 0.0;
+    
+	// Modern HLSL compilers handle switch statements very efficiently
+	switch (FieldFalloff)
+	{
+		case NONE_FALLOFF: 
+			Result = 1.0;
+			break;
+		case FALLOFF_LINEAR: 
+			Result = DeltaDistance;
+			break;
+		case 3: 
+			Result = DeltaDistance * DeltaDistance;
+			break;
+		case FALLOFF_INVERSE: 
+			Result = 2.0 * (1.0 - 1.0 / (DeltaDistance + 1.0));
+			break;
+		case FALLOFF_LOGARITHMIC: 
+			// log2(x) is a native hardware instruction, much faster than log(x)/log(2)
+			Result = log2(DeltaDistance + 1.0);
+			break;
+		default:
+			break;
+	}
+    
+	return Result * FieldMagnitude;
 }
 
 /* -----------------------------------------------------------------
@@ -245,9 +276,9 @@ float3 FieldUnRotateVectorByQuat(in float3 Vector, in float4 Quat)
 
 #define UNIFORM_INTEGER_MAGNITUDE 0
 
-void EvaluateUniformInteger(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
+void EvaluateUniformInteger(float3 SamplePosition, int NodeOffset, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
 {
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = NodesParams[NodeOffset + UNIFORM_INTEGER_MAGNITUDE];
+    SetFieldValue(EvalContext, EvalContext.DataIndex++, PHYSICS_FIELD_NODES_PARAMS[NodeOffset + UNIFORM_INTEGER_MAGNITUDE]);
 }
 
 /* -----------------------------------------------------------------
@@ -263,21 +294,28 @@ void EvaluateUniformInteger(in float3 SamplePosition, in int NodeOffset, inout i
 #define RADIAL_MASK_INTEGER_EXTERIOR_VALUE 5
 #define RADIAL_MASK_INTEGER_SET_MASK_CONDITION 6
 
-void EvaluateRadialMaskInteger(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
+void EvaluateRadialMaskInteger(float3 SamplePosition, int NodeOffset, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
 {
-	const float3 DeltaPosition = float3(NodesParams[NodeOffset + RADIAL_MASK_INTEGER_POSITIONX],
-										 NodesParams[NodeOffset + RADIAL_MASK_INTEGER_POSITIONY],
-										 NodesParams[NodeOffset + RADIAL_MASK_INTEGER_POSITIONZ]) - SamplePosition;
-	const float DistanceSquared = dot(DeltaPosition, DeltaPosition);
-	const int DeltaResult = (DistanceSquared < NodesParams[NodeOffset + RADIAL_MASK_INTEGER_RADIUS] *
-											 NodesParams[NodeOffset + RADIAL_MASK_INTEGER_RADIUS]) ?
-											 (int)NodesParams[NodeOffset + RADIAL_MASK_INTEGER_INTERIOR_VALUE]:
-											 (int)NodesParams[NodeOffset + RADIAL_MASK_INTEGER_EXTERIOR_VALUE];
-	const int MaskCondition = (int)NodesParams[NodeOffset + RADIAL_MASK_INTEGER_SET_MASK_CONDITION];
-	
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = (MaskCondition == SET_ALWAYS) ? DeltaResult :
-					 ((MaskCondition == SET_IFF_NOT_INTERIOR) && (SharedDatas[GFieldGroupThreadId][LocalIndex] != NodesParams[NodeOffset + RADIAL_MASK_INTEGER_INTERIOR_VALUE])) ? DeltaResult :
-					 ((MaskCondition == SET_IFF_NOT_EXTERIOR) && (SharedDatas[GFieldGroupThreadId][LocalIndex] != NodesParams[NodeOffset + RADIAL_MASK_INTEGER_EXTERIOR_VALUE])) ? DeltaResult : SharedDatas[GFieldGroupThreadId][LocalIndex];
+    const float MaskRadius = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_MASK_INTEGER_RADIUS];
+    const float3 CenterPosition = float3(PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_MASK_INTEGER_POSITIONX], 
+    									 PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_MASK_INTEGER_POSITIONY], 
+    									 PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_MASK_INTEGER_POSITIONZ]);
+    const int InteriorValue = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_MASK_INTEGER_INTERIOR_VALUE];
+    const int ExteriorValue = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_MASK_INTEGER_EXTERIOR_VALUE];
+    const int MaskCondition = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_MASK_INTEGER_SET_MASK_CONDITION];
+    
+    const float3 DeltaPosition = SamplePosition - CenterPosition;
+    const float DistanceSquared = dot(DeltaPosition, DeltaPosition);
+    const float RadiusSquared = MaskRadius * MaskRadius;
+    
+    const int DeltaResult = DistanceSquared < RadiusSquared ? InteriorValue : ExteriorValue;
+    const int CurrentValue = (int)GetFieldValue(EvalContext, EvalContext.DataIndex);
+    
+    const float ResultScalar = (MaskCondition == SET_ALWAYS) ? DeltaResult :
+        ((MaskCondition == SET_IFF_NOT_INTERIOR && CurrentValue != InteriorValue) ? DeltaResult :
+        ((MaskCondition == SET_IFF_NOT_EXTERIOR && CurrentValue != ExteriorValue) ? DeltaResult : CurrentValue));
+    
+    SetFieldValue(EvalContext, EvalContext.DataIndex++, ResultScalar);
 }
 
 /* -----------------------------------------------------------------
@@ -287,42 +325,9 @@ void EvaluateRadialMaskInteger(in float3 SamplePosition, in int NodeOffset, inou
 
 #define UNIFORM_SCALAR_MAGNITUDE 0
 
-void EvaluateUniformScalar(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
+void EvaluateUniformScalar(float3 SamplePosition, int NodeOffset, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
 {
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = NodesParams[NodeOffset + UNIFORM_SCALAR_MAGNITUDE];
-}
-
-/* -----------------------------------------------------------------
- * Common Falloff functions
- * -----------------------------------------------------------------
- */
-
-void SetFalloffValue(in int FieldFalloff, in float FieldMagnitude, in float DeltaDistance, out float OutNodeResult)
-{
-	if (FieldFalloff == NONE_FALLOFF)
-	{
-		OutNodeResult = FieldMagnitude;
-	}
-	else if (FieldFalloff == FALLOFF_LINEAR)
-	{
-		OutNodeResult = FieldMagnitude * DeltaDistance;
-	}
-	else if (FieldFalloff == FALLOFF_SQUARED)
-	{
-		OutNodeResult = FieldMagnitude * DeltaDistance * DeltaDistance;
-	}
-	else if (FieldFalloff == FALLOFF_INVERSE)
-	{
-		OutNodeResult = FieldMagnitude * 2.0 * (1.0 - 1.0 / (DeltaDistance+1.0));
-	}
-	else if (FieldFalloff == FALLOFF_LOGARITHMIC)
-	{
-		OutNodeResult = FieldMagnitude * log(DeltaDistance + 1.0) / log(2.0);
-	}
-	else
-	{
-		OutNodeResult = 0.0;
-	}
+    SetFieldValue(EvalContext, EvalContext.DataIndex++, PHYSICS_FIELD_NODES_PARAMS[NodeOffset + UNIFORM_SCALAR_MAGNITUDE]);
 }
 
 /* -----------------------------------------------------------------
@@ -342,51 +347,52 @@ void SetFalloffValue(in int FieldFalloff, in float FieldMagnitude, in float Delt
 
 static const float WAVE_PI = 3.14159265f;
 
-void EvaluateWaveScalar(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex, in float MinLength)
+void EvaluateWaveScalar(float3 SamplePosition, int NodeOffset, float MinLength, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
 {
-	const float Distance = length(float3(NodesParams[NodeOffset + WAVE_SCALAR_POSITIONX],
-										 NodesParams[NodeOffset + WAVE_SCALAR_POSITIONY],
-										 NodesParams[NodeOffset + WAVE_SCALAR_POSITIONZ]) - SamplePosition);
+    const float Magnitude = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + WAVE_SCALAR_MAGNITUDE];
+    const float3 CenterPosition = float3(PHYSICS_FIELD_NODES_PARAMS[NodeOffset + WAVE_SCALAR_POSITIONX], 
+    									 PHYSICS_FIELD_NODES_PARAMS[NodeOffset + WAVE_SCALAR_POSITIONY], 
+    									 PHYSICS_FIELD_NODES_PARAMS[NodeOffset + WAVE_SCALAR_POSITIONZ]);
 	
-	const float Wavelength = NodesParams[NodeOffset + WAVE_SCALAR_WAVELENGTH];
-	const float Velocity = Wavelength / NodesParams[NodeOffset + WAVE_SCALAR_PERIOD];
+    const float Wavelength = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + WAVE_SCALAR_WAVELENGTH];
+    const float WavePeriod = max(PHYSICS_FIELD_NODES_PARAMS[NodeOffset + WAVE_SCALAR_PERIOD], 0.0001);
+    const float StartTime = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + WAVE_SCALAR_TIME];
+    const int WaveFunction = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + WAVE_SCALAR_FUNCTION];
+    const int FalloffType = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + WAVE_SCALAR_FALLOFF];
 	
-	const float Wavenumber = 2.0 * WAVE_PI / max(Wavelength, MinLength);
-	const float DeltaTime = max(TimeSeconds - NodesParams[NodeOffset + WAVE_SCALAR_TIME], 0.0);
-	const float Radius = Velocity * DeltaTime;
-	const float Phase = Wavenumber * (Distance - Radius);
+    const float DistanceValue = length(SamplePosition - CenterPosition);
 	
-	float Result = 0.0;
+	const float WaveVelocity = Wavelength * rcp(WavePeriod);
+	const float WaveNumber = 2.0 * WAVE_PI * rcp(max(Wavelength, MinLength));
+	const float DeltaTime = max(EvalContext.TimeSeconds - StartTime, 0.0);
+	const float WaveRadius = WaveVelocity * DeltaTime;
+	const float WavePhase = WaveNumber * (DistanceValue - WaveRadius);
 	
-	const int Function = (int) NodesParams[NodeOffset + WAVE_SCALAR_FUNCTION];
-	const float Magnitude = NodesParams[NodeOffset + WAVE_SCALAR_MAGNITUDE];
-	
-	[branch]
-	if (Function == WAVE_GAUSSIAN)
+	float ResultScalar = 0.0f;
+	switch (WaveFunction)
 	{
-		Result = Magnitude * exp(-Phase * Phase);
+		case WAVE_GAUSSIAN:
+			ResultScalar = Magnitude * exp(-WavePhase * WavePhase);
+			break;
+		case WAVE_COSINE:
+			ResultScalar = Magnitude * cos(WavePhase);
+			break;
+		case WAVE_FALLOFF:
+			{
+				const bool bHasFalloff = (DistanceValue < WaveRadius) && (WaveRadius > 0.0);
+				ResultScalar = bHasFalloff ? ComputeFalloffValue(FalloffType, Magnitude, (1.0 - DistanceValue * rcp(WaveRadius))) : 0.0;
+				break;
+			}
+		case WAVE_DECAY:
+			{
+				const float WaveDecay = DeltaTime * rcp(WavePeriod);
+				ResultScalar = Magnitude * exp(-WaveDecay * WaveDecay);
+				break;
+			}
+		default : break;
 	}
-	else if (Function == WAVE_COSINE)
-	{
-		Result = Magnitude * cos(Phase);
-	}
-	else if (Function == WAVE_FALLOFF)
-	{
-		const int Falloff = (int) NodesParams[NodeOffset + WAVE_SCALAR_FALLOFF];
-		
-		if ((Distance < Radius) && (Radius > 0.0))
-		{
-			const float Fraction = (1.0 - Distance / Radius);
-			SetFalloffValue(Falloff, Magnitude, Fraction, Result);
-		}
-	}
-	else if (Function == WAVE_DECAY)
-	{
-		const float Decay = DeltaTime / NodesParams[NodeOffset + WAVE_SCALAR_PERIOD];
-		Result = Magnitude * exp(-Decay * Decay);
-
-	}
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = Result;
+    
+    SetFieldValue(EvalContext, EvalContext.DataIndex++, ResultScalar);
 }
 
 /* -----------------------------------------------------------------
@@ -404,26 +410,30 @@ void EvaluateWaveScalar(in float3 SamplePosition, in int NodeOffset, inout int L
 #define RADIAL_FALLOFF_POSITIONZ 7
 #define RADIAL_FALLOFF_FALLOFF 8
 
-void EvaluateRadialFalloffScalar(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
+void EvaluateRadialFalloffScalar(float3 SamplePosition, int NodeOffset, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
 {
-	float ScalarDatas = NodesParams[NodeOffset + RADIAL_FALLOFF_DEFAULT];
-	const float DeltaRange = NodesParams[NodeOffset + RADIAL_FALLOFF_MAX_RANGE] - NodesParams[NodeOffset + RADIAL_FALLOFF_MIN_RANGE];
-
-	const float3 DeltaPosition = float3(NodesParams[NodeOffset + RADIAL_FALLOFF_POSITIONX],
-									    NodesParams[NodeOffset + RADIAL_FALLOFF_POSITIONY],
-										NodesParams[NodeOffset + RADIAL_FALLOFF_POSITIONZ]) - SamplePosition;
-	const float LocalDistance = length(DeltaPosition);
-	const float FieldRadius = NodesParams[NodeOffset + RADIAL_FALLOFF_RADIUS];
+	const float Magnitude = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_FALLOFF_MAGNITUDE];
+	const float MinRange = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_FALLOFF_MIN_RANGE];
+	const float MaxRange = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_FALLOFF_MAX_RANGE];
+	const float DefaultValue = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_FALLOFF_DEFAULT];
+	const float FalloffRadius = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_FALLOFF_RADIUS];
 	
-	if (FieldRadius > 0.0 && LocalDistance < FieldRadius)
+	const float3 CenterPosition = float3(PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_FALLOFF_POSITIONX], 
+		PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_FALLOFF_POSITIONY], PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_FALLOFF_POSITIONZ]);
+	const int FalloffType = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_FALLOFF_FALLOFF];
+	
+	const float3 DeltaPosition = SamplePosition - CenterPosition;
+	const float DistanceSquared = dot(DeltaPosition, DeltaPosition);
+	const float RadiusSquared = FalloffRadius * FalloffRadius;
+    
+	float ResultScalar = DefaultValue;
+	if (RadiusSquared > 0.0 && DistanceSquared < RadiusSquared)
 	{
-		const float DeltaDistance = 1.0 - LocalDistance / FieldRadius;
-
-		SetFalloffValue((int)NodesParams[NodeOffset + RADIAL_FALLOFF_FALLOFF],
-						1.0, DeltaDistance, ScalarDatas);
-		ScalarDatas = NodesParams[NodeOffset + RADIAL_FALLOFF_MAGNITUDE] * (NodesParams[NodeOffset + RADIAL_FALLOFF_MIN_RANGE] + ScalarDatas * DeltaRange);
+		const float FalloffValue = ComputeFalloffValue(FalloffType, 1.0, 1.0 - sqrt(DistanceSquared) * rcp(FalloffRadius));
+		ResultScalar = Magnitude * (MinRange + FalloffValue * (MaxRange - MinRange));
 	}
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = ScalarDatas;
+    
+	SetFieldValue(EvalContext, EvalContext.DataIndex++, ResultScalar);
 }
 
 /* -----------------------------------------------------------------
@@ -444,33 +454,36 @@ void EvaluateRadialFalloffScalar(in float3 SamplePosition, in int NodeOffset, in
 #define PLANE_FALLOFF_NORMALZ 10
 #define PLANE_FALLOFF_FALLOFF 11
 
-void EvaluatePlaneFalloffScalar(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
+void EvaluatePlaneFalloffScalar(float3 SamplePosition, int NodeOffset, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
 {
-	float ScalarDatas = NodesParams[NodeOffset + PLANE_FALLOFF_DEFAULT];
-	const float DeltaRange = NodesParams[NodeOffset + PLANE_FALLOFF_MAX_RANGE] - NodesParams[NodeOffset + PLANE_FALLOFF_MIN_RANGE];
-
-	const float3 PlaneBase = float3(NodesParams[NodeOffset + PLANE_FALLOFF_POSITIONX],
-								    NodesParams[NodeOffset + PLANE_FALLOFF_POSITIONY],
-								    NodesParams[NodeOffset + PLANE_FALLOFF_POSITIONZ]);
-
-	const float3 PlaneNormal = float3(NodesParams[NodeOffset + PLANE_FALLOFF_NORMALX],
-							          NodesParams[NodeOffset + PLANE_FALLOFF_NORMALY],
-								      NodesParams[NodeOffset + PLANE_FALLOFF_NORMALZ]);
-
-	const float PlaneOffset = dot(PlaneBase, PlaneNormal);
-
+	const float Magnitude = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + PLANE_FALLOFF_MAGNITUDE];
+	const float MinRange = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + PLANE_FALLOFF_MIN_RANGE];
+	const float MaxRange = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + PLANE_FALLOFF_MAX_RANGE];
+	const float DefaultValue = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + PLANE_FALLOFF_DEFAULT];
+	const float PlaneDistance = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + PLANE_FALLOFF_DISTANCE];
+	
+	const float3 PlanePosition = float3(PHYSICS_FIELD_NODES_PARAMS[NodeOffset + PLANE_FALLOFF_POSITIONX], 
+									    PHYSICS_FIELD_NODES_PARAMS[NodeOffset + PLANE_FALLOFF_POSITIONY], 
+									    PHYSICS_FIELD_NODES_PARAMS[NodeOffset + PLANE_FALLOFF_POSITIONZ]);
+	
+	const float3 PlaneNormal = float3(PHYSICS_FIELD_NODES_PARAMS[NodeOffset + PLANE_FALLOFF_NORMALX], 
+									  PHYSICS_FIELD_NODES_PARAMS[NodeOffset + PLANE_FALLOFF_NORMALY], 
+									  PHYSICS_FIELD_NODES_PARAMS[NodeOffset + PLANE_FALLOFF_NORMALZ]);
+	
+	const int FalloffType = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + PLANE_FALLOFF_FALLOFF];
+	
+	const float PlaneOffset = dot(PlanePosition, PlaneNormal);
 	const float LocalDistance = dot(PlaneNormal, SamplePosition) - PlaneOffset;
-	const float PlaneDistance = NodesParams[NodeOffset + PLANE_FALLOFF_DISTANCE];
-
+    
+	float ResultScalar = DefaultValue;
 	if (PlaneDistance > 0.0 && LocalDistance > -PlaneDistance && LocalDistance < 0.0)
 	{
-		const float DeltaDistance = 1.0 + LocalDistance / PlaneDistance;
-		
-		SetFalloffValue((int)NodesParams[NodeOffset + PLANE_FALLOFF_FALLOFF],
-						1.0, DeltaDistance, ScalarDatas);
-		ScalarDatas = NodesParams[NodeOffset + PLANE_FALLOFF_MAGNITUDE] * (NodesParams[NodeOffset + PLANE_FALLOFF_MIN_RANGE] + ScalarDatas * DeltaRange);
+		const float InverseDistance = rcp(PlaneDistance);
+		const float FalloffValue = ComputeFalloffValue(FalloffType, 1.0, 1.0 + LocalDistance * InverseDistance);
+		ResultScalar = Magnitude * (MinRange + FalloffValue * (MaxRange - MinRange));
 	}
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = ScalarDatas;
+    
+	SetFieldValue(EvalContext, EvalContext.DataIndex++, ResultScalar);
 }
 
 /* -----------------------------------------------------------------
@@ -493,48 +506,43 @@ void EvaluatePlaneFalloffScalar(in float3 SamplePosition, in int NodeOffset, ino
 #define BOX_FALLOFF_SCALEY 12
 #define BOX_FALLOFF_SCALEZ 13
 #define BOX_FALLOFF_FALLOFF 14
- 
-void EvaluateBoxFalloffScalar(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
+
+void EvaluateBoxFalloffScalar(float3 SamplePosition, int NodeOffset, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
 {
-	float ScalarDatas = NodesParams[NodeOffset + BOX_FALLOFF_DEFAULT];
-	const float HalfBox = 50.0;
+	const float Magnitude = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + BOX_FALLOFF_MAGNITUDE];
+	const float MinRange = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + BOX_FALLOFF_MIN_RANGE];
+	const float MaxRange = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + BOX_FALLOFF_MAX_RANGE];
+	const float DefaultValue = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + BOX_FALLOFF_DEFAULT];
 	
-	const float DeltaRange = NodesParams[NodeOffset + BOX_FALLOFF_MAX_RANGE] - NodesParams[NodeOffset + BOX_FALLOFF_MIN_RANGE];
+	const float4 BoxRotation = float4(PHYSICS_FIELD_NODES_PARAMS[NodeOffset + BOX_FALLOFF_ROTATIONX], PHYSICS_FIELD_NODES_PARAMS[NodeOffset + BOX_FALLOFF_ROTATIONY],
+							          PHYSICS_FIELD_NODES_PARAMS[NodeOffset + BOX_FALLOFF_ROTATIONZ], PHYSICS_FIELD_NODES_PARAMS[NodeOffset + BOX_FALLOFF_ROTATIONW]);
 
-	const float4 BoxRotation = float4(NodesParams[NodeOffset + BOX_FALLOFF_ROTATIONX],
-								      NodesParams[NodeOffset + BOX_FALLOFF_ROTATIONY],
-								      NodesParams[NodeOffset + BOX_FALLOFF_ROTATIONZ],
-									  NodesParams[NodeOffset + BOX_FALLOFF_ROTATIONW]);
+	const float3 BoxTranslation = float3(PHYSICS_FIELD_NODES_PARAMS[NodeOffset + BOX_FALLOFF_TRANSLATIONX],
+									     PHYSICS_FIELD_NODES_PARAMS[NodeOffset + BOX_FALLOFF_TRANSLATIONY],
+										 PHYSICS_FIELD_NODES_PARAMS[NodeOffset + BOX_FALLOFF_TRANSLATIONZ]);
 
-	const float3 BoxTranslation = float3(NodesParams[NodeOffset + BOX_FALLOFF_TRANSLATIONX],
-							             NodesParams[NodeOffset + BOX_FALLOFF_TRANSLATIONY],
-								         NodesParams[NodeOffset + BOX_FALLOFF_TRANSLATIONZ]);
-
-	const float3 BoxScale = float3(NodesParams[NodeOffset + BOX_FALLOFF_SCALEX],
-							       NodesParams[NodeOffset + BOX_FALLOFF_SCALEY],
-								   NodesParams[NodeOffset + BOX_FALLOFF_SCALEZ]);
-
-	const float3 InverseScale = float3(BoxScale.x != 0.0 ? 1.0 / BoxScale.x : 0.0,
-										BoxScale.y != 0.0 ? 1.0 / BoxScale.y : 0.0,
-										BoxScale.z != 0.0 ? 1.0 / BoxScale.z : 0.0);
-
-	const float3 LocalPosition = FieldUnRotateVectorByQuat(SamplePosition - BoxTranslation, BoxRotation) * InverseScale;
+	const float3 BoxScale = float3(PHYSICS_FIELD_NODES_PARAMS[NodeOffset + BOX_FALLOFF_SCALEX],
+								   PHYSICS_FIELD_NODES_PARAMS[NodeOffset + BOX_FALLOFF_SCALEY],
+								   PHYSICS_FIELD_NODES_PARAMS[NodeOffset + BOX_FALLOFF_SCALEZ]);
 	
-	const float3 DeltaPosition = abs(LocalPosition) - float3(HalfBox, HalfBox, HalfBox);
-	const int ClosestAxis = ((DeltaPosition.x > DeltaPosition.y) && (DeltaPosition.x > DeltaPosition.z)) ? 0 : (DeltaPosition.y > DeltaPosition.z) ? 1 : 2;
+	const int FalloffType = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + BOX_FALLOFF_FALLOFF];
+	
+	const float3 InverseScale = rcp(max(BoxScale, 0.0001));
+	const float3 LocalPosition = UnRotateVectorByQuat(SamplePosition - BoxTranslation, BoxRotation) * InverseScale;
+	const float3 DeltaPosition = abs(LocalPosition) - 50.0;
+	
+	const float MaxComponent = max(max(DeltaPosition.x, DeltaPosition.y), DeltaPosition.z);
 	const float OutsideDistance = length(max(DeltaPosition, 0.0));
-
-	const float LocalDistance = OutsideDistance + min(DeltaPosition[ClosestAxis], 0.0);
-
+	const float LocalDistance = OutsideDistance + min(MaxComponent, 0.0);
+    
+	float ResultScalar = DefaultValue;
 	if (LocalDistance < 0.0)
 	{
-		const float DeltaDistance = -LocalDistance / HalfBox;
-		
-		SetFalloffValue((int)NodesParams[NodeOffset + BOX_FALLOFF_FALLOFF],
-						1.0,DeltaDistance, ScalarDatas);
-		ScalarDatas = NodesParams[NodeOffset + BOX_FALLOFF_MAGNITUDE] * (NodesParams[NodeOffset + BOX_FALLOFF_MIN_RANGE] + ScalarDatas * DeltaRange);
+		const float FalloffValue = ComputeFalloffValue(FalloffType, 1.0, -LocalDistance * 0.02);
+		ResultScalar = Magnitude * (MinRange + FalloffValue * (MaxRange - MinRange));
 	}
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = ScalarDatas;
+    
+	SetFieldValue(EvalContext, EvalContext.DataIndex++, ResultScalar);
 }
 
 /* -----------------------------------------------------------------
@@ -554,37 +562,32 @@ void EvaluateBoxFalloffScalar(in float3 SamplePosition, in int NodeOffset, inout
 #define NOISE_SCALEX 9
 #define NOISE_SCALEY 10
 #define NOISE_SCALEZ 11
- 
-void EvaluateNoiseScalar(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex, in float MinScale)
+
+void EvaluateNoiseScalar(float3 SamplePosition, int NodeOffset, float MinScale, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
 {
-	const float4 NoiseRotation = float4(NodesParams[NodeOffset + NOISE_ROTATIONX],
-								        NodesParams[NodeOffset + NOISE_ROTATIONY],
-								        NodesParams[NodeOffset + NOISE_ROTATIONZ],
-									    NodesParams[NodeOffset + NOISE_ROTATIONW]);
+	const float MinRange = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + NOISE_MIN_RANGE];
+	const float MaxRange = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + NOISE_MAX_RANGE];
 	
-	const float3 NoiseTranslation = float3(NodesParams[NodeOffset + NOISE_TRANSLATIONX],
-								           NodesParams[NodeOffset + NOISE_TRANSLATIONY],
-								           NodesParams[NodeOffset + NOISE_TRANSLATIONZ]);
-
-	float3 NoiseScale = float3(NodesParams[NodeOffset + NOISE_SCALEX],
-							         NodesParams[NodeOffset + NOISE_SCALEY],
-								     NodesParams[NodeOffset + NOISE_SCALEZ]);
+	const float4 NoiseRotation = float4(PHYSICS_FIELD_NODES_PARAMS[NodeOffset + NOISE_ROTATIONX], PHYSICS_FIELD_NODES_PARAMS[NodeOffset + NOISE_ROTATIONY],
+									    PHYSICS_FIELD_NODES_PARAMS[NodeOffset + NOISE_ROTATIONZ], PHYSICS_FIELD_NODES_PARAMS[NodeOffset + NOISE_ROTATIONW]);
 	
-	NoiseScale = 0.5 * max(NoiseScale, float3(MinScale, MinScale, MinScale));
+	const float3 NoiseTranslation = float3(PHYSICS_FIELD_NODES_PARAMS[NodeOffset + NOISE_TRANSLATIONX], 
+										   PHYSICS_FIELD_NODES_PARAMS[NodeOffset + NOISE_TRANSLATIONY], 
+										   PHYSICS_FIELD_NODES_PARAMS[NodeOffset + NOISE_TRANSLATIONZ]);
 	
-	const float3 InverseScale = float3(NoiseScale.x != 0.0 ? 1.0 / NoiseScale.x : 0.0,
-										NoiseScale.y != 0.0 ? 1.0 / NoiseScale.y : 0.0,
-										NoiseScale.z != 0.0 ? 1.0 / NoiseScale.z : 0.0);
-
-	float3 LocalPosition = fmod(FieldUnRotateVectorByQuat(SamplePosition - NoiseTranslation, NoiseRotation), NoiseScale) * InverseScale;
-	LocalPosition = (clamp(LocalPosition, float3(-1.0,-1.0,-1.0), float3(1.0,1.0,1.0)) * 0.5 + float3(0.5,0.5,0.5)) * 255;
-
-	const float NoiseValue = PerlinNoise(LocalPosition) * 0.5 + 0.5; 
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = NoiseValue * (NodesParams[NodeOffset + NOISE_MAX_RANGE] -
-								  NodesParams[NodeOffset + NOISE_MIN_RANGE]) 
-				+ NodesParams[NodeOffset + NOISE_MIN_RANGE];
+	const float3 NoiseScale = 0.5 * max(float3(PHYSICS_FIELD_NODES_PARAMS[NodeOffset + NOISE_SCALEX], 
+											   PHYSICS_FIELD_NODES_PARAMS[NodeOffset + NOISE_SCALEY],  
+											   PHYSICS_FIELD_NODES_PARAMS[NodeOffset + NOISE_SCALEZ]), MinScale);
+    
+	const float3 InverseScale = rcp(max(NoiseScale, 0.0001));
+	float3 LocalPosition = fmod(UnRotateVectorByQuat(SamplePosition - NoiseTranslation, NoiseRotation), NoiseScale) * InverseScale;
+	LocalPosition = clamp(LocalPosition, -1.0, 1.0) * 127.5 + 127.5;
+    
+	const float NoiseValue = ComputePerlinNoise(LocalPosition) * 0.5 + 0.5;
+	const float DeltaRange = MaxRange - MinRange;
+    
+	SetFieldValue(EvalContext, EvalContext.DataIndex++, NoiseValue * DeltaRange + MinRange);
 }
-
 
 /* -----------------------------------------------------------------
  * Uniform Vector Field
@@ -595,17 +598,36 @@ void EvaluateNoiseScalar(in float3 SamplePosition, in int NodeOffset, inout int 
 #define UNIFORM_VECTOR_DIRECTIONX 1
 #define UNIFORM_VECTOR_DIRECTIONY 2
 #define UNIFORM_VECTOR_DIRECTIONZ 3
- 
-void EvaluateUniformVector(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
-{
-	const float3 VectorDatas = NodesParams[NodeOffset + UNIFORM_VECTOR_MAGNITUDE] * float3(
-										NodesParams[NodeOffset + UNIFORM_VECTOR_DIRECTIONX],
-								        NodesParams[NodeOffset + UNIFORM_VECTOR_DIRECTIONY],
-								        NodesParams[NodeOffset + UNIFORM_VECTOR_DIRECTIONZ]);
 
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = VectorDatas.x;
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = VectorDatas.y;
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = VectorDatas.z;
+void EvaluateUniformVector(int NodeOffset, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
+{
+	const float Magnitude = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + UNIFORM_VECTOR_MAGNITUDE];
+	const float3 Direction = float3(PHYSICS_FIELD_NODES_PARAMS[NodeOffset + UNIFORM_VECTOR_DIRECTIONX], 
+		PHYSICS_FIELD_NODES_PARAMS[NodeOffset + UNIFORM_VECTOR_DIRECTIONY], PHYSICS_FIELD_NODES_PARAMS[NodeOffset + UNIFORM_VECTOR_DIRECTIONZ]);
+	
+	const float3 ResultVector = Magnitude * Direction;
+    
+	SetFieldValue(EvalContext, EvalContext.DataIndex++, ResultVector.x);
+	SetFieldValue(EvalContext, EvalContext.DataIndex++, ResultVector.y);
+	SetFieldValue(EvalContext, EvalContext.DataIndex++, ResultVector.z);
+}
+
+/* -----------------------------------------------------------------
+ * Utils to set a radial direction
+ * -----------------------------------------------------------------
+ */
+
+void SetRadialDirection(float3 RadialDirection, float Magnitude, inout FFieldEvalContext EvalContext)
+{
+	const float LengthSquared = dot(RadialDirection, RadialDirection);
+    
+	// Use rsqrt for normalization
+	const float InverseLength = LengthSquared > 0.0 ? rsqrt(LengthSquared) : 0.0;
+	const float3 ResultVector = Magnitude * RadialDirection * InverseLength;
+    
+	SetFieldValue(EvalContext, EvalContext.DataIndex++, ResultVector.x);
+	SetFieldValue(EvalContext, EvalContext.DataIndex++, ResultVector.y);
+	SetFieldValue(EvalContext, EvalContext.DataIndex++, ResultVector.z);
 }
 
 /* -----------------------------------------------------------------
@@ -617,20 +639,15 @@ void EvaluateUniformVector(in float3 SamplePosition, in int NodeOffset, inout in
 #define RADIAL_VECTOR_POSITIONX 1
 #define RADIAL_VECTOR_POSITIONY 2
 #define RADIAL_VECTOR_POSITIONZ 3
- 
-void EvaluateRadialVector(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
-{
-	const float3 RadialDirection = SamplePosition - float3(
-										NodesParams[NodeOffset + RADIAL_VECTOR_POSITIONX],
-								        NodesParams[NodeOffset + RADIAL_VECTOR_POSITIONY],
-								        NodesParams[NodeOffset + RADIAL_VECTOR_POSITIONZ]);
-	const float DirectionLength = length(RadialDirection);
-	const float3 VectorDatas = (DirectionLength != 0.0) ? NodesParams[NodeOffset + RADIAL_VECTOR_MAGNITUDE] *
-					RadialDirection / DirectionLength : float3(0, 0, 0);
 
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = VectorDatas.x;
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = VectorDatas.y;
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = VectorDatas.z;
+void EvaluateRadialVector(float3 SamplePosition, int NodeOffset, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
+{
+	const float Magnitude = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_VECTOR_MAGNITUDE];
+	const float3 Center = float3(PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_VECTOR_POSITIONX], 
+		PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_VECTOR_POSITIONY], PHYSICS_FIELD_NODES_PARAMS[NodeOffset + RADIAL_VECTOR_POSITIONZ]);
+    
+	const float3 RadialDirection = SamplePosition - Center;
+	SetRadialDirection(RadialDirection, Magnitude, EvalContext);
 }
 
 /* -----------------------------------------------------------------
@@ -639,18 +656,13 @@ void EvaluateRadialVector(in float3 SamplePosition, in int NodeOffset, inout int
  */
 
 #define RANDOM_VECTOR_MAGNITUDE 0
- 
-void EvaluateRandomVector(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
+
+void EvaluateRandomVector(float3 SamplePosition, int NodeOffset, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
 {
-	const float3 RadialDirection = float3(RandomVector(int3(SamplePosition))) / 0xffff - 0.5;//float3(Rand3DPCG16(int3(SamplePosition))) / 0xffff - 0.5;
-
-	const float DirectionLength = length(RadialDirection);
-	const float3 VectorDatas = (DirectionLength != 0.0) ? NodesParams[NodeOffset + RANDOM_VECTOR_MAGNITUDE] *
-					RadialDirection / DirectionLength : float3(0, 0, 0);
-
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = VectorDatas.x;
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = VectorDatas.y;
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = VectorDatas.z;
+	const float Magnitude = PHYSICS_FIELD_NODES_PARAMS[NodeOffset+RANDOM_VECTOR_MAGNITUDE];
+	
+	const float3 RadialDirection = float3(ComputeRandomVector(int3(SamplePosition))) * rcp(65535.0) - 0.5;
+	SetRadialDirection(RadialDirection, Magnitude, EvalContext);
 }
 
 /* -----------------------------------------------------------------
@@ -663,39 +675,37 @@ void EvaluateRandomVector(in float3 SamplePosition, in int NodeOffset, inout int
 #define SUM_SCALAR_LEFT 2
 #define SUM_SCALAR_OPERATION 3
 
-void EvaluateSumScalar(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
+void EvaluateSumScalar(int NodeOffset, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
 {
-	const int HasRight = (int)NodesParams[NodeOffset + SUM_SCALAR_RIGHT];
-	const int HasLeft = (int)NodesParams[NodeOffset + SUM_SCALAR_LEFT];
-
-	LocalIndex -= HasRight + HasLeft;
-
-	const int FieldOperation = (int)NodesParams[NodeOffset + SUM_SCALAR_OPERATION];
-	const bool UnitOperation = (FieldOperation == MULTIPLY_OP) || (FieldOperation == DIVIDE_OP);
-
-	int OffsetIndex = LocalIndex;
-	const float ScalarRight = HasRight ? SharedDatas[GFieldGroupThreadId][OffsetIndex] : UnitOperation ? 1.0 : 0.0;
-	OffsetIndex += HasRight;
-	const float ScalarLeft = HasLeft ? SharedDatas[GFieldGroupThreadId][OffsetIndex] : UnitOperation ? 1.0 : 0.0;
-
-	float ScalarDatas = 0.0;
-	if (FieldOperation == MULTIPLY_OP)
+	const float Magnitude = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + SUM_SCALAR_MAGNITUDE];
+	const int HasRight = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + SUM_SCALAR_RIGHT];
+	const int HasLeft = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + SUM_SCALAR_LEFT];
+	const int Operation = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + SUM_SCALAR_OPERATION];
+    
+	EvalContext.DataIndex -= HasRight + HasLeft;
+	
+	const float DefaultValue = (Operation == MULTIPLY_OP || Operation == DIVIDE_OP) ? 1.0 : 0.0;
+	const float RightValue = HasRight ? GetFieldValue(EvalContext, EvalContext.DataIndex) : DefaultValue;
+	const float LeftValue = HasLeft ? GetFieldValue(EvalContext, EvalContext.DataIndex + HasRight) : DefaultValue;
+	
+	float ResultValue = 0.0;
+	switch (Operation)
 	{
-		ScalarDatas = ScalarRight * ScalarLeft;
+		case MULTIPLY_OP: 
+			ResultValue = RightValue * LeftValue;
+			break;
+		case DIVIDE_OP:
+			ResultValue = LeftValue * rcp(RightValue);
+			break;
+		case ADD_OP: 
+			ResultValue = RightValue + LeftValue;
+			break;
+		case SUBTRACT_OP:
+			ResultValue = LeftValue - RightValue;
+			break;
+		default : break;
 	}
-	else if (FieldOperation == DIVIDE_OP)
-	{
-		ScalarDatas = ScalarLeft / ScalarRight;
-	}
-	else if (FieldOperation == ADD_OP)
-	{
-		ScalarDatas = ScalarRight + ScalarLeft;
-	}
-	else if (FieldOperation == SUBTRACT_OP)
-	{
-		ScalarDatas = ScalarLeft - ScalarRight;
-	}
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = ScalarDatas * NodesParams[NodeOffset + SUM_SCALAR_MAGNITUDE];
+	SetFieldValue(EvalContext, EvalContext.DataIndex++, ResultValue * Magnitude);
 }
 
 /* -----------------------------------------------------------------
@@ -709,96 +719,44 @@ void EvaluateSumScalar(in float3 SamplePosition, in int NodeOffset, inout int Lo
 #define SUM_VECTOR_LEFT 3
 #define SUM_VECTOR_OPERATION 4
 
-void EvaluateSumVector(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
+void EvaluateSumVector(int NodeOffset, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
 {
-	const int HasScalar = (int)NodesParams[NodeOffset + SUM_VECTOR_SCALAR];
-	const int HasRight = (int)NodesParams[NodeOffset + SUM_VECTOR_RIGHT];
-	const int HasLeft = (int)NodesParams[NodeOffset + SUM_VECTOR_LEFT];
-
-	LocalIndex -= HasScalar + HasRight * 3 + HasLeft * 3;
-
-	const int FieldOperation = (int)NodesParams[NodeOffset + SUM_VECTOR_OPERATION];
-	const bool UnitOperation = (FieldOperation == MULTIPLY_OP) || (FieldOperation == DIVIDE_OP);
-
-	int OffsetIndex = LocalIndex;
-	const float ScalarMagnitude = HasScalar ? SharedDatas[GFieldGroupThreadId][OffsetIndex] : 1.0;
-	OffsetIndex += HasScalar;
-	const float3 VectorRight = HasRight ? float3(SharedDatas[GFieldGroupThreadId][OffsetIndex], SharedDatas[GFieldGroupThreadId][OffsetIndex + 1], SharedDatas[GFieldGroupThreadId][OffsetIndex + 2]) : UnitOperation ? float3(1, 1, 1) : float3(0, 0, 0);
-	OffsetIndex += HasRight * 3;
-	const float3 VectorLeft = HasLeft ? float3(SharedDatas[GFieldGroupThreadId][OffsetIndex], SharedDatas[GFieldGroupThreadId][OffsetIndex + 1], SharedDatas[GFieldGroupThreadId][OffsetIndex + 2]) : UnitOperation ? float3(1, 1, 1) : float3(0, 0, 0);
-
-	float3 VectorDatas = float3(0.0, 0.0, 0.0);
-	if (FieldOperation == MULTIPLY_OP)
+    const float Magnitude = PHYSICS_FIELD_NODES_PARAMS[NodeOffset + SUM_VECTOR_MAGNITUDE];
+    const int HasScalar = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + SUM_VECTOR_SCALAR];
+    const int HasRight = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + SUM_VECTOR_RIGHT];
+    const int HasLeft = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + SUM_VECTOR_LEFT];
+    const int Operation = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + SUM_VECTOR_OPERATION];
+    
+    EvalContext.DataIndex -= HasScalar + HasRight * 3 + HasLeft * 3;
+	
+    const float3 DefaultVec = (Operation == MULTIPLY_OP || Operation == DIVIDE_OP) ? 1.0 : 0.0;
+    const float ScalarValue = HasScalar ? GetFieldValue(EvalContext, EvalContext.DataIndex) : 1.0;
+	
+    const float3 RightVector = HasRight ? GetFieldVector(EvalContext, EvalContext.DataIndex + HasScalar) : DefaultVec;
+    const float3 LeftVector = HasLeft ? GetFieldVector(EvalContext, EvalContext.DataIndex + HasScalar + HasRight * 3) : DefaultVec;
+	
+	float3 ResultVector = 0.0;
+	switch (Operation)
 	{
-		VectorDatas = VectorRight * VectorLeft;
+		case MULTIPLY_OP: 
+			ResultVector = RightVector * LeftVector;
+			break;
+		case DIVIDE_OP:
+			ResultVector = LeftVector * rcp(RightVector);
+			break;
+		case ADD_OP: 
+			ResultVector = RightVector + LeftVector;
+			break;
+		case SUBTRACT_OP:
+			ResultVector = LeftVector - RightVector;
+			break;
+		default : break;
 	}
-	else if (FieldOperation == DIVIDE_OP)
-	{
-		VectorDatas = VectorLeft / VectorRight;
-	}
-	else if (FieldOperation == ADD_OP)
-	{
-		VectorDatas = VectorRight + VectorLeft;
-	}
-	else if (FieldOperation == SUBTRACT_OP)
-	{
-		VectorDatas = VectorLeft - VectorRight;
-	}
-
-	VectorDatas *= ScalarMagnitude * NodesParams[NodeOffset + SUM_VECTOR_MAGNITUDE];
-
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = VectorDatas.x;
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = VectorDatas.y;
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = VectorDatas.z;
-}
-
-/* -----------------------------------------------------------------
- * Conversion Scalar
- * -----------------------------------------------------------------
- */
-#define CONVERSION_INPUT 0
-
-void EvaluateConversionScalar(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
-{
-	// conversion in the same LocalIndex
-}
-
-/* -----------------------------------------------------------------
- * Conversion Integer
- * -----------------------------------------------------------------
- */
-
-void EvaluateConversionInteger(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
-{
-	// conversion in the same LocalIndex
-}
-
-/* -----------------------------------------------------------------
- * Culling Integer
- * -----------------------------------------------------------------
- */
-
-#define CULLING_SCALAR 0
-#define CULLING_INPUT 1
-#define CULLING_OPERATION 2
-
-void EvaluateCullingInteger(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
-{
-	const int HasScalar = (int)NodesParams[NodeOffset + CULLING_SCALAR];
-	const int HasInput = (int)NodesParams[NodeOffset + CULLING_INPUT];
-
-	LocalIndex -= HasScalar + HasInput;
-
-	int OffsetIndex = LocalIndex;
-	const float CullingScalar = HasScalar ? SharedDatas[GFieldGroupThreadId][OffsetIndex] : 0.0;
-	OffsetIndex += (int)CullingScalar;
-	const int InputInteger = HasInput ? (int) SharedDatas[GFieldGroupThreadId][OffsetIndex] : 0;
-
-	const int CullingOperation = (int)NodesParams[NodeOffset + CULLING_OPERATION];
-	const bool ValidSample = ((CullingOperation == CULLING_OUTSIDE) && (CullingScalar != 0.0)) ||
-							 ((CullingOperation == CULLING_INSIDE) && (CullingScalar == 0.0));
-
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = (float) (ValidSample ? InputInteger : 0);
+    
+    ResultVector *= ScalarValue * Magnitude;
+    SetFieldValue(EvalContext, EvalContext.DataIndex++, ResultVector.x);
+    SetFieldValue(EvalContext, EvalContext.DataIndex++, ResultVector.y);
+    SetFieldValue(EvalContext, EvalContext.DataIndex++, ResultVector.z);
 }
 
 /* -----------------------------------------------------------------
@@ -806,23 +764,24 @@ void EvaluateCullingInteger(in float3 SamplePosition, in int NodeOffset, inout i
  * -----------------------------------------------------------------
  */
 
-void EvaluateCullingScalar(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
+#define CULLING_SCALAR 0
+#define CULLING_INPUT 1
+#define CULLING_OPERATION 2
+
+void EvaluateCullingScalar(int NodeOffset, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
 {
-	const int HasScalar = (int)NodesParams[NodeOffset + CULLING_SCALAR];
-	const int HasInput = (int) NodesParams[NodeOffset + CULLING_INPUT];
-
-	LocalIndex -= HasScalar + HasInput;
-
-	int OffsetIndex = LocalIndex;
-	const float CullingScalar = HasScalar ? SharedDatas[GFieldGroupThreadId][OffsetIndex] : 0.0;
-	OffsetIndex += (int)CullingScalar;
-	const float InputScalar = HasInput ? SharedDatas[GFieldGroupThreadId][OffsetIndex] : 0.0;
-
-	const int CullingOperation = (int)NodesParams[NodeOffset + CULLING_OPERATION];
-	const bool ValidSample = ((CullingOperation == CULLING_OUTSIDE) && (CullingScalar != 0.0)) ||
-							 ((CullingOperation == CULLING_INSIDE) && (CullingScalar == 0.0));
-
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = ValidSample ? InputScalar : 0.0;
+	const int HasScalar = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + CULLING_SCALAR];
+	const int HasInput = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + CULLING_INPUT];
+	const int Operation = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + CULLING_OPERATION];
+    
+	EvalContext.DataIndex -= HasScalar + HasInput;
+    
+	const float CullingScalar = HasScalar ? GetFieldValue(EvalContext, EvalContext.DataIndex) : 0.0;
+	const bool ValidCulling = (Operation == CULLING_OUTSIDE && CullingScalar != 0.0) || 
+							  (Operation == CULLING_INSIDE && CullingScalar == 0.0);
+	
+	const float InputScalar = (HasInput && ValidCulling) ? GetFieldValue(EvalContext, EvalContext.DataIndex + HasScalar) : 0.0;
+	SetFieldValue(EvalContext, EvalContext.DataIndex++, InputScalar);
 }
 
 /* -----------------------------------------------------------------
@@ -830,207 +789,178 @@ void EvaluateCullingScalar(in float3 SamplePosition, in int NodeOffset, inout in
  * -----------------------------------------------------------------
  */
 
-void EvaluateCullingVector(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
+void EvaluateCullingVector(int NodeOffset, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
 {
-	const int HasScalar = (int)NodesParams[NodeOffset + CULLING_SCALAR];
-	const int HasInput = (int)NodesParams[NodeOffset + CULLING_INPUT];
-
-	LocalIndex -= HasScalar + HasInput * 3;
-
-	int OffsetIndex = LocalIndex;
-	const float CullingScalar = HasScalar ? SharedDatas[GFieldGroupThreadId][OffsetIndex] : 0.0;
-	OffsetIndex += (int)CullingScalar;
-	const float3 InputVector = HasInput ? float3(SharedDatas[GFieldGroupThreadId][OffsetIndex], SharedDatas[GFieldGroupThreadId][OffsetIndex + 1], SharedDatas[GFieldGroupThreadId][OffsetIndex + 2]) : float3(0, 0, 0);
-
-	const int CullingOperation = (int)NodesParams[NodeOffset + CULLING_OPERATION];
-	const bool ValidSample = ((CullingOperation == CULLING_OUTSIDE) && (CullingScalar != 0.0)) ||
-							 ((CullingOperation == CULLING_INSIDE) && (CullingScalar == 0.0));
-
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = ValidSample ? InputVector.x : 0.0;
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = ValidSample ? InputVector.y : 0.0;
-	SharedDatas[GFieldGroupThreadId][LocalIndex++] = ValidSample ? InputVector.z : 0.0;
+	const int HasScalar = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + CULLING_SCALAR];
+	const int HasInput = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + CULLING_INPUT];
+	const int Operation = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + CULLING_OPERATION];
+    
+	EvalContext.DataIndex -= HasScalar + HasInput * 3;
+    
+	const float CullingScalar = HasScalar ? GetFieldValue(EvalContext, EvalContext.DataIndex) : 0.0;
+	const bool ValidCulling = (Operation == CULLING_OUTSIDE && CullingScalar != 0.0) || 
+							  (Operation == CULLING_INSIDE && CullingScalar == 0.0);
+	
+	const float3 InputVector = (HasInput && ValidCulling) ? GetFieldVector(EvalContext, EvalContext.DataIndex + HasScalar) : 0.0;
+	SetFieldValue(EvalContext, EvalContext.DataIndex++, InputVector.x);
+	SetFieldValue(EvalContext, EvalContext.DataIndex++, InputVector.y);
+	SetFieldValue(EvalContext, EvalContext.DataIndex++, InputVector.z);
 }
 
 /* -----------------------------------------------------------------
- * Nodes evaluation
+ * Culling Integer
  * -----------------------------------------------------------------
  */
 
-void EvaluateFieldNodeInteger(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
+void EvaluateCullingInteger(int NodeOffset, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
 {
-	const int NodeType = (int)NodesParams[NodeOffset];
+	EvaluateCullingScalar(NodeOffset, EvalContext, PHYSICS_FIELD_ARGS);
+}
 
-	[branch]
-	if (NodeType == UNIFORM_INTEGER)
-	{
-		EvaluateUniformInteger(SamplePosition, NodeOffset + 1, LocalIndex);
-	}
-	else if (NodeType == RADIAL_MASK_INTEGER)
-	{
-		EvaluateRadialMaskInteger(SamplePosition, NodeOffset + 1, LocalIndex);
-	}
-	else if (NodeType == CONVERSION_FIELD)
-	{
-		EvaluateConversionInteger(SamplePosition, NodeOffset + 1, LocalIndex);
-	}
-	else if (NodeType == CULLING_FIELD)
-	{
-		EvaluateCullingInteger(SamplePosition, NodeOffset + 1, LocalIndex);
+/* -----------------------------------------------------------------
+ * Main Evaluation Dispatchers - Using switch for better performance
+ * -----------------------------------------------------------------
+ */
+
+void EvaluateFieldNodeScalar(float3 SamplePosition, int NodeType, int NodeOffset, float MinScale, float MinLength, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
+{
+    switch(NodeType)
+    {
+        case UNIFORM_SCALAR:
+			EvaluateUniformScalar(SamplePosition, NodeOffset, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+        case WAVE_SCALAR:
+			EvaluateWaveScalar(SamplePosition, NodeOffset, MinLength, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+        case RADIAL_FALLOFF_SCALAR:
+			EvaluateRadialFalloffScalar(SamplePosition, NodeOffset, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+        case PLANE_FALLOFF_SCALAR:
+			EvaluatePlaneFalloffScalar(SamplePosition, NodeOffset, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+        case BOX_FALLOFF_SCALAR:
+			EvaluateBoxFalloffScalar(SamplePosition, NodeOffset, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+        case NOISE_SCALAR:
+			EvaluateNoiseScalar(SamplePosition, NodeOffset, MinScale, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+        case SUM_SCALAR:
+			EvaluateSumScalar(NodeOffset, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+        case CONVERSION_FIELD:
+            // No-op: conversion happens in-place
+            break;
+        case CULLING_FIELD:
+			EvaluateCullingScalar(NodeOffset, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+		default : break;
+    }
+}
+
+void EvaluateFieldNodeInteger(float3 SamplePosition, int NodeType, int NodeOffset, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
+{
+    switch(NodeType)
+    {
+        case UNIFORM_INTEGER:
+			EvaluateUniformInteger(SamplePosition, NodeOffset, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+        case RADIAL_MASK_INTEGER:
+			EvaluateRadialMaskInteger(SamplePosition, NodeOffset, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+        case CONVERSION_FIELD:
+            // No-op: conversion happens in-place
+            break;
+        case CULLING_FIELD:
+			EvaluateCullingInteger(NodeOffset, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+        default : break;
+    }
+}
+
+void EvaluateFieldNodeVector(float3 SamplePosition, int NodeType, int NodeOffset, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
+{
+    switch(NodeType)
+    {
+        case UNIFORM_VECTOR:
+			EvaluateUniformVector(NodeOffset, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+        case RADIAL_VECTOR:
+			EvaluateRadialVector(SamplePosition, NodeOffset, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+        case RANDOM_VECTOR:
+			EvaluateRandomVector(SamplePosition, NodeOffset, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+        case SUM_VECTOR:
+			EvaluateSumVector(NodeOffset, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+        case CULLING_FIELD:
+			EvaluateCullingVector(NodeOffset, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+    	default : break;
+    }
+}
+
+void EvaluateFieldNode(float3 SamplePosition, int NodeType, int NodeOffset, int DataType, float MinScale, float MinLength, inout FFieldEvalContext EvalContext, PHYSICS_FIELD_BUFFERS)
+{
+    switch(DataType)
+    {
+        case SCALAR_TYPE:
+			EvaluateFieldNodeScalar(SamplePosition, NodeType, NodeOffset, MinScale, MinLength, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+        case INTEGER_TYPE:
+			EvaluateFieldNodeInteger(SamplePosition, NodeType, NodeOffset, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+        case VECTOR_TYPE:
+			EvaluateFieldNodeVector(SamplePosition, NodeType, NodeOffset, EvalContext, PHYSICS_FIELD_ARGS);
+            break;
+		default : break;
+    }
+}
+
+void SampleFieldData(float3 SamplePosition, int TargetType, float MinScale, float MinLength, float TimeSeconds,
+	PHYSICS_FIELD_BUFFERS, inout FFieldEvalContext EvalContext)
+{
+	InitEvalContext(EvalContext, TimeSeconds);
+    
+    const int NodesBegin = PHYSICS_FIELD_TARGETS_OFFSETS[TargetType];
+    const int NodesEnd = PHYSICS_FIELD_TARGETS_OFFSETS[TargetType + 1];
+    
+    // Loop through nodes
+    for (int NodeIndex = NodesBegin; NodeIndex < NodesEnd; ++NodeIndex)
+    {
+        const int NodeOffset = PHYSICS_FIELD_NODES_OFFSETS[NodeIndex];
+        const int DataType = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset];
+        const int NodeType = (int)PHYSICS_FIELD_NODES_PARAMS[NodeOffset + 1];
+    	
+		EvaluateFieldNode(SamplePosition, NodeType, NodeOffset + 2, DataType, MinScale, MinLength, EvalContext, PHYSICS_FIELD_ARGS);
 	}
 }
 
-void EvaluateFieldNodeScalar(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex, in float MinScale, in float MinLength)
-{
-	const int NodeType = (int)NodesParams[NodeOffset];
+/* -----------------------------------------------------------------
+ * Public API
+ * -----------------------------------------------------------------
+ */
 
-	[branch]
-	if (NodeType == UNIFORM_SCALAR)
-	{
-		EvaluateUniformScalar(SamplePosition, NodeOffset + 1, LocalIndex);
-	}
-	else if (NodeType == WAVE_SCALAR)
-	{
-		EvaluateWaveScalar(SamplePosition, NodeOffset + 1, LocalIndex, MinLength);
-	}
-	else if (NodeType == RADIAL_FALLOFF_SCALAR)
-	{
-		EvaluateRadialFalloffScalar(SamplePosition, NodeOffset + 1, LocalIndex);
-	}
-	else if (NodeType == PLANE_FALLOFF_SCALAR)
-	{
-		EvaluatePlaneFalloffScalar(SamplePosition, NodeOffset + 1, LocalIndex);
-	}
-	else if (NodeType == BOX_FALLOFF_SCALAR)
-	{
-		EvaluateBoxFalloffScalar(SamplePosition, NodeOffset + 1, LocalIndex);
-	}
-	else if (NodeType == NOISE_SCALAR)
-	{
-		EvaluateNoiseScalar(SamplePosition, NodeOffset + 1, LocalIndex, MinScale);
-	}
-	else if (NodeType == SUM_SCALAR)
-	{
-		EvaluateSumScalar(SamplePosition, NodeOffset + 1, LocalIndex);
-	}
-	else if (NodeType == CONVERSION_FIELD)
-	{
-		EvaluateConversionScalar(SamplePosition, NodeOffset + 1, LocalIndex);
-	}
-	else if (NodeType == CULLING_FIELD)
-	{
-		EvaluateCullingScalar(SamplePosition, NodeOffset + 1, LocalIndex);
-	}
+float3 PhysicsField_EvalPhysicsVectorField(float3 SamplePosition, int TargetIndex, PHYSICS_FIELD_BUFFERS, in float TimeSeconds)
+{
+    FFieldEvalContext EvalContext;
+	SampleFieldData(SamplePosition, TargetIndex, 0.0, 0.0, TimeSeconds, PHYSICS_FIELD_ARGS, EvalContext);
+    
+    return EvalContext.DataIndex == 3 ? float3(GetFieldValue(EvalContext, 0), GetFieldValue(EvalContext, 1), GetFieldValue(EvalContext, 2)) : 0.0;
 }
 
-void EvaluateFieldNodeVector(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex)
+float PhysicsField_EvalPhysicsScalarField(float3 SamplePosition, int TargetIndex, PHYSICS_FIELD_BUFFERS, in float TimeSeconds)
 {
-	const int NodeType = (int)NodesParams[NodeOffset];
-
-	[branch]
-	if (NodeType == UNIFORM_VECTOR)
-	{
-		EvaluateUniformVector(SamplePosition, NodeOffset + 1, LocalIndex);
-	}
-	else if (NodeType == RADIAL_VECTOR)
-	{
-		EvaluateRadialVector(SamplePosition, NodeOffset + 1, LocalIndex);
-	}
-	else if (NodeType == RANDOM_VECTOR)
-	{
-		EvaluateRandomVector(SamplePosition, NodeOffset + 1, LocalIndex);
-	}
-	else if (NodeType == SUM_VECTOR)
-	{
-		EvaluateSumVector(SamplePosition, NodeOffset + 1, LocalIndex);
-	}
-	else if (NodeType == CULLING_FIELD)
-	{
-		EvaluateCullingVector(SamplePosition, NodeOffset + 1, LocalIndex);
-	}
+    FFieldEvalContext EvalContext;
+	SampleFieldData(SamplePosition, TargetIndex, 0.0, 0.0, TimeSeconds, PHYSICS_FIELD_ARGS, EvalContext);
+    
+    return EvalContext.DataIndex == 1 ? GetFieldValue(EvalContext, 0) : 0.0;
 }
 
-void EvaluateFieldNodeDatas(in float3 SamplePosition, in int NodeOffset, inout int LocalIndex, in float MinScale, in float MinLength)
+int PhysicsField_EvalPhysicsIntegerField(float3 SamplePosition, int TargetIndex, PHYSICS_FIELD_BUFFERS, in float TimeSeconds)
 {
-	const int DatasType = (int)NodesParams[NodeOffset];
-
-	[branch]
-	if (DatasType == SCALAR_TYPE)
-	{
-		EvaluateFieldNodeScalar(SamplePosition, NodeOffset + 1, LocalIndex, MinScale, MinLength);
-	}
-	else if (DatasType == INTEGER_TYPE)
-	{
-		EvaluateFieldNodeInteger(SamplePosition, NodeOffset + 1, LocalIndex);
-	}
-	else if (DatasType == VECTOR_TYPE)
-	{
-		EvaluateFieldNodeVector(SamplePosition, NodeOffset + 1,  LocalIndex);
-	}
+    FFieldEvalContext EvalContext;
+	SampleFieldData(SamplePosition, TargetIndex, 0.0, 0.0, TimeSeconds, PHYSICS_FIELD_ARGS, EvalContext);
+    
+    return EvalContext.DataIndex == 1 ? (int)GetFieldValue(EvalContext, 0) : 0;
 }
-
-void SampleFieldDatas(in float3 SamplePosition, inout int LocalIndex, in int TargetType, in float MinScale, in float MinLength)
-{
-	const int NodesBegin = TargetsOffsets[TargetType];
-	const int NodesEnd = TargetsOffsets[TargetType + 1];
-	const int NumNodes = NodesBegin - NodesEnd;
-
-	[unroll]
-	for (int DatasIndex = 0; DatasIndex < MAX_DATAS; ++DatasIndex)
-	{
-		SharedDatas[GFieldGroupThreadId][DatasIndex] = 0.0;
-	}
-	[branch]
-	if (NumNodes != 0)
-	{
-		for (int NodeIndex = NodesBegin; NodeIndex < NodesEnd; ++NodeIndex)
-		{
-			const int NodeOffset = NodesOffsets[NodeIndex];
-			EvaluateFieldNodeDatas(SamplePosition, NodeOffset, LocalIndex, MinScale, MinLength);
-		}
-	}
-}
-
-float3 PhysicsField_EvalPhysicsVectorField(in float3 SamplePosition, in int TargetIndex)
-{
-	float3 VectorField = float3(0,0,0);
-
-	int LocalIndex = 0;
-	SampleFieldDatas(SamplePosition, LocalIndex, TargetIndex, 0.0, 0.0);
-
-	if(LocalIndex == 3)
-	{
-		VectorField.x = SharedDatas[GFieldGroupThreadId][0];
-		VectorField.y = SharedDatas[GFieldGroupThreadId][1];
-		VectorField.z = SharedDatas[GFieldGroupThreadId][2];
-	}
-	return VectorField;
-}
-
-float PhysicsField_EvalPhysicsScalarField(in float3 SamplePosition, in int TargetIndex)
-{
-	float ScalarField = 0.0;
-
-	int LocalIndex = 0;
-	SampleFieldDatas(SamplePosition, LocalIndex, TargetIndex, 0.0, 0.0);
-
-	if(LocalIndex == 1)
-	{
-		ScalarField = SharedDatas[GFieldGroupThreadId][0];
-	}
-	return ScalarField;
-}
-
-int PhysicsField_EvalPhysicsIntegerField(in float3 SamplePosition, in int TargetIndex)
-{
-	int IntegerField = 0;
-
-	int LocalIndex = 0;
-	SampleFieldDatas(SamplePosition, LocalIndex, TargetIndex, 0.0, 0.0);
-
-	if(LocalIndex == 1)
-	{
-		IntegerField = SharedDatas[GFieldGroupThreadId][0];
-	}
-	return IntegerField;
-}
-
