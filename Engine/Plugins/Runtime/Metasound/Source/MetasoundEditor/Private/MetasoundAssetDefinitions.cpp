@@ -398,13 +398,14 @@ namespace Metasound::Editor
 			FToolMenuSection* Section = CastChecked<UAssetDefinition_SoundAssetBase>(AssetDefinition)->FindSoundContextMenuSection(MetaSoundClassName);
 			check(Section);
 
-			Section->AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([CreateAction = MoveTemp(CreateFromConfigAction), MetaSoundClassName, ConfigName = ConfigDisplayName, ClassName, AssetIcon](FToolMenuSection& InSection)
+			const FText MetaSoundClassDisplayName = MetaSoundClass.GetDisplayNameText();
+			Section->AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([CreateAction = MoveTemp(CreateFromConfigAction), MetaSoundClassDisplayName, MetaSoundClassName, ConfigName = ConfigDisplayName, ClassName, AssetIcon](FToolMenuSection& InSection)
 			{
 				using namespace Metasound::Editor;
 
 				{
 					const TAttribute<FText> Label = FText::Format(LOCTEXT("MetaSound_CreateFromPreset", "Create {0}..."), ConfigName);
-					const TAttribute<FText> ToolTip = FText::Format(LOCTEXT("MetaSound_CreateFromPresetToolTipFormat", "Creates a {0} Preset using the selected MetaSound as a parent."), ClassName);
+					const TAttribute<FText> ToolTip = FText::Format(LOCTEXT("MetaSound_CreateFromPresetToolTipFormat", "Creates a {0} Preset using the selected MetaSound as a parent."), MetaSoundClassDisplayName);
 
 					const FName MenuEntryName = *FString::Format(TEXT("{0}_CreateFromConfig_{1}"), { MetaSoundClassName.ToString(), ConfigName.ToString()});
 					InSection.AddMenuEntry(MenuEntryName, Label, ToolTip, AssetIcon, CreateAction);
@@ -530,8 +531,9 @@ namespace Metasound::Editor
 
 			if (Section)
 			{
+				const FText MetaSoundClassDisplayName = MetaSoundClass.GetDisplayNameText();
 				const FText ConfigToolTip = Config.GetPtr()->GetEditorOptions().ToolTip;
-				auto AddEntryLambda = [CreateAction = MoveTemp(CreateFromConfigAction), ScriptStruct, ConfigToolTip, ClassName, AssetIcon](FToolMenuSection& InSection)
+				auto AddEntryLambda = [CreateAction = MoveTemp(CreateFromConfigAction), ScriptStruct, ConfigToolTip, ClassName, MetaSoundClassDisplayName, AssetIcon](FToolMenuSection& InSection)
 				{
 					using namespace Metasound::Editor;
 			
@@ -539,7 +541,7 @@ namespace Metasound::Editor
 					const TAttribute<FText> Label = FText::Format(LOCTEXT("MetaSound_CreateFromConfig", "Create {0}..."), ConfigName);
 					const TAttribute<FText> ToolTip = FText::Format(
 						LOCTEXT("MetaSound_CreateFromConfigToolTipFormat", "Creates a {0} with {1} configuration, initialized using the selected assets. {2}"),
-						ClassName, ConfigName, ConfigToolTip);
+						MetaSoundClassDisplayName, ConfigName, ConfigToolTip);
 			
 					const FName MenuEntryName = *FString::Format(TEXT("MetaSound_CreateFromConfig_{0}"), { ConfigName.ToString() });
 					InSection.AddMenuEntry(MenuEntryName, Label, ToolTip, AssetIcon, CreateAction);

@@ -30,8 +30,8 @@ namespace Metasound::Engine
 			bool bResetDoc = true;
 		};
 
-		FDocumentConfigurator(const FArgs& Args);
-		~FDocumentConfigurator();
+		UE_API FDocumentConfigurator(const FArgs& Args);
+		UE_API ~FDocumentConfigurator();
 
 #if WITH_EDITORONLY_DATA
 		UE_EXPERIMENTAL(5.8, "Configurator code reflection is in development and may change implementation or be removed in the future")

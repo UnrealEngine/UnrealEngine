@@ -90,6 +90,11 @@ namespace Metasound::Editor
 
 	bool FMetaSoundDetailCustomizationBase::IsGraphEditable() const
 	{
+		return IsEditable();
+	}
+
+	bool FMetaSoundDetailCustomizationBase::IsEditable() const
+	{
 		using namespace Engine;
 
 		if (Builder.IsValid())
@@ -280,7 +285,7 @@ namespace Metasound::Editor
 					}
 
 					TSharedRef<SWidget> OutputFormatValueWidget = OutputFormat->CreatePropertyValueWidget();
-					OutputFormatValueWidget->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetaSoundDetailCustomizationBase::IsGraphEditable)));
+					OutputFormatValueWidget->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetasoundDetailCustomization::IsEditable)));
 
 					static const FText OutputFormatName = LOCTEXT("MetasoundOutputFormatPropertyName", "Output Format");
 					GeneralCategoryBuilder.AddCustomRow(OutputFormatName)
@@ -419,6 +424,25 @@ namespace Metasound::Editor
 	{
 	}
 
+	bool FMetasoundPagesDetailCustomization::IsEditable() const
+	{
+		using namespace Metasound::Frontend;
+
+		if (Builder.IsValid())
+		{
+			FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+			if (DocBuilder.IsValid())
+			{
+				if (const FDocumentConfiguration* Config = DocBuilder.GetDocumentConfiguration().GetPtr())
+				{
+					return Config->GetEditorOptions().bPageGraphEditingEnabled;
+				}
+			}
+		}
+
+		return FMetaSoundDetailCustomizationBase::IsEditable();
+	}
+
 	void FMetasoundPagesDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 	{
 		using namespace Engine;
@@ -487,7 +511,7 @@ namespace Metasound::Editor
 			[
 				SNew(STextBlock)
 				.Text(LOCTEXT("AddPageGraphAction", "Add Page Graph..."))
-				.IsEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetaSoundDetailCustomizationBase::IsGraphEditable)))
+				.IsEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetasoundPagesDetailCustomization::IsEditable)))
 			];
 
 		TSharedRef<SWidget> Utilities = SNew(SHorizontalBox)
@@ -525,7 +549,7 @@ namespace Metasound::Editor
 				}), LOCTEXT("ResetGraphPagesTooltip", "Removes all page graphs from the given MetaSound defined in the MetaSound project settings (does not remove the required 'Default' graph)."))
 			];
 
-		Utilities->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetaSoundDetailCustomizationBase::IsGraphEditable)));
+		Utilities->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetaSoundDetailCustomizationBase::IsEditable)));
 
 		{
 			const FText HeaderName = LOCTEXT("PageGraphsDisplayName", "Graphs");
@@ -684,7 +708,7 @@ namespace Metasound::Editor
 					.AutoWidth()[ ExecImageWidget ];
 			}
 
-			EntryWidget->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetaSoundDetailCustomizationBase::IsGraphEditable)));
+			EntryWidget->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetasoundPagesDetailCustomization::IsEditable)));
 			return EntryWidget;
 		};
 
@@ -862,6 +886,25 @@ namespace Metasound::Editor
 		}
 	}
 
+	bool FMetasoundInterfacesDetailCustomization::IsEditable() const
+	{
+		using namespace Metasound::Frontend;
+
+		if (Builder.IsValid())
+		{
+			FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+			if (DocBuilder.IsValid())
+			{
+				if (const FDocumentConfiguration* Config = DocBuilder.GetDocumentConfiguration().GetPtr())
+				{
+					return Config->GetEditorOptions().bInterfaceEditingEnabled;
+				}
+			}
+		}
+
+		return FMetaSoundDetailCustomizationBase::IsEditable();
+	}
+
 	void FMetasoundInterfacesDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
 	{
 		TArray<TWeakObjectPtr<UObject>> Objects;
@@ -882,9 +925,9 @@ namespace Metasound::Editor
 			}
 		}
 
-		TAttribute<bool> IsGraphEditableAttribute = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP
+		TAttribute<bool> IsEditableAttribute = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP
 		(
-			this, &FMetaSoundDetailCustomizationBase::IsGraphEditable
+			this, &FMetasoundInterfacesDetailCustomization::IsEditable
 		));
 
 		UpdateInterfaceNames();
@@ -996,7 +1039,7 @@ namespace Metasound::Editor
 			[
 				SNew(STextBlock)
 				.Text(LOCTEXT("UpdateInterfaceAction", "Add Interface..."))
-				.IsEnabled(IsGraphEditableAttribute)
+				.IsEnabled(IsEditableAttribute)
 			];
 
 		TSharedRef<SWidget> InterfaceUtilities = SNew(SHorizontalBox)
@@ -1059,7 +1102,7 @@ namespace Metasound::Editor
 
 				}), LOCTEXT("RemoveInterfaceTooltip1", "Removes all interfaces from the given MetaSound."))
 			];
-		InterfaceUtilities->SetEnabled(IsGraphEditableAttribute);
+		InterfaceUtilities->SetEnabled(IsEditableAttribute);
 
 		const FText HeaderName = LOCTEXT("InterfacesGroupDisplayName", "Interfaces");
 		IDetailCategoryBuilder& InterfaceCategory = DetailLayout.EditCategory("Interfaces", HeaderName);
@@ -1135,7 +1178,7 @@ namespace Metasound::Editor
 					RemoveButtonWidget
 				];
 
-			EntryWidget->SetEnabled(IsGraphEditableAttribute);
+			EntryWidget->SetEnabled(IsEditableAttribute);
 			return EntryWidget;
 		};
 

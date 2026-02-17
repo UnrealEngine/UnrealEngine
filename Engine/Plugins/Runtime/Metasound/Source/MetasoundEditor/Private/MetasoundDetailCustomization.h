@@ -28,7 +28,10 @@ namespace Metasound
 		public:
 			virtual ~FMetaSoundDetailCustomizationBase() = default;
 
+			UE_DEPRECATED(5.8, "Use virtual IsEditable instead")
 			bool IsGraphEditable() const;
+
+			virtual bool IsEditable() const;
 
 		protected:
 			UObject* GetMetaSound() const;
@@ -61,9 +64,10 @@ namespace Metasound
 		public:
 			FMetasoundPagesDetailCustomization();
 
-			// IDetailCustomization interface
+			// FMetaSoundDetailCustomizationBase interface
 			virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
-			// End of IDetailCustomization interface
+			virtual bool IsEditable() const override;
+			// End of FMetaSoundDetailCustomizationBase interface
 
 		private:
 			const FMetasoundFrontendDocument& GetConstDocumentChecked() const;
@@ -108,6 +112,8 @@ namespace Metasound
 			// IDetailCustomization interface
 			virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 			// End of IDetailCustomization interface
+
+			virtual bool IsEditable() const override;
 
 		private:
 			void UpdateInterfaceNames();
