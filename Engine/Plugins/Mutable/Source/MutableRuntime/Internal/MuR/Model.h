@@ -791,7 +791,7 @@ namespace UE::Mutable::Private
 			}
 			MeshRomCurrentIndex += (int32)EnumHasAnyFlags(MeshContentRange.GetContentFlags(), EMeshContentFlags::MetaData);
 
-			check(MeshRomCurrentIndex - MeshContentRange.GetFirstIndex() == FMath::CountBits64((uint64)MeshContentRange.GetContentFlags()));
+			check(MeshRomCurrentIndex - MeshContentRange.GetFirstIndex() == FMath::CountBits((uint32)MeshContentRange.GetContentFlags()));
 
 			uint32 MeshBudgetReserve = 0;
 			MeshBudgetReserve += GeometryMesh ? GeometryMesh->GetDataSize() : 0;

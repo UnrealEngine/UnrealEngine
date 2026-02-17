@@ -899,8 +899,7 @@ namespace UE::Mutable::Private
 
 				const uint32 SourceId = AdditionalData.SourceMeshPerConstant[MeshIndex].SourceId;
 
-				const int32 NumMeshContentElements = 
-						FMath::CountBits64(static_cast<uint64>(MeshContentRange.GetContentFlags()));
+				const int32 NumMeshContentElements = FMath::CountBits((uint32)MeshContentRange.GetContentFlags());
 
 				for (int32 MeshContentIndex = 0; MeshContentIndex < NumMeshContentElements; ++MeshContentIndex)
 				{
