@@ -14,6 +14,7 @@ namespace UE::Text3D
 }
 
 class FFreeTypeFace;
+class UMaterial;
 class UText3DEngineSubsystem;
 struct FSharedStruct;
 
@@ -111,6 +112,9 @@ public:
 	void ScheduleCacheCleanup();
 	void CancelCacheCleanup();
 
+	/** Returns the default material for text meshes */
+	UMaterial* GetDefaultMaterial() const;
+
 #if WITH_FREETYPE
 	FText3DFontFaceCache* FindOrAddCachedFontFace(const TSharedPtr<FFreeTypeFace>& InFontFace);
 	FText3DFontFaceCache* FindCachedFontFace(const TSharedPtr<FFreeTypeFace>& InFontFace);
@@ -128,12 +132,23 @@ private:
 	virtual bool Exec_Dev(UWorld* InWorld, const TCHAR* InCmd, FOutputDevice& InAr) override;
 	// ~End FSelfRegisteringExec
 
+#if WITH_EDITOR
+	/** Called when the UText3DProjectSettings has changed */
+	void OnText3DSettingsChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
+#endif
+	/** Updates the cached default material */
+	void UpdateDefaultMaterial();
+
 	bool CleanupCache(float);
 	void PrintCache() const;
 	void ClearCache();
 
 	UPROPERTY()
 	TMap<uint32, FText3DFontFaceCache> CachedFontFaces;
+
+	/** the default material to use for text meshes */
+	UPROPERTY()
+	TObjectPtr<UMaterial> CachedDefaultMaterial;
 
 	FTSTicker::FDelegateHandle CacheCleanupDelegate;
 };

@@ -363,7 +363,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 			{
 				.TextSubsystem = TextSubsystem,
 				.GlyphMeshParameters = &GlyphMeshParameters,
-				.DefaultMaterial = GetDefault<UText3DProjectSettings>()->GetDefaultMaterial(),
+				.DefaultMaterial = TextSubsystem->GetDefaultMaterial(),
 			};
 
 		ParallelFor(BuildGlyphMeshDescs.Num(), 

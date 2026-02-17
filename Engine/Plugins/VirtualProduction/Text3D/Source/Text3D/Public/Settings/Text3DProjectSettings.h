@@ -27,6 +27,7 @@ public:
 
 #if WITH_EDITOR
 	static FName GetDebugModePropertyName();
+	static FName GetDefaultMaterialPropertyName();
 #endif
 
 	struct FMaterialParameters

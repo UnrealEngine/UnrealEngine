@@ -266,6 +266,11 @@ FName UText3DProjectSettings::GetDebugModePropertyName()
 	return GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, bDebugMode);
 }
 
+FName UText3DProjectSettings::GetDefaultMaterialPropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UText3DProjectSettings, DefaultMaterial);
+}
+
 bool UText3DProjectSettings::GetDebugMode() const
 {
 	return bDebugMode;

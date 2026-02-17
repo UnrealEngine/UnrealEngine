@@ -34,12 +34,27 @@ void UText3DEngineSubsystem::Initialize(FSubsystemCollectionBase& InCollection)
 {
 	Super::Initialize(InCollection);
 	ScheduleCacheCleanup();
+
+	if (UText3DProjectSettings* Text3DSettings = UText3DProjectSettings::GetMutable())
+	{
+#if WITH_EDITOR
+		Text3DSettings->OnSettingChanged().AddUObject(this, &UText3DEngineSubsystem::OnText3DSettingsChanged);
+#endif
+		UpdateDefaultMaterial();
+	}
 }
 
 void UText3DEngineSubsystem::Deinitialize()
 {
 	Super::Deinitialize();
 	ClearCache();
+
+#if WITH_EDITOR
+	if (UText3DProjectSettings* Text3DSettings = UText3DProjectSettings::GetMutable())
+	{
+		Text3DSettings->OnSettingChanged().RemoveAll(this);
+	}
+#endif
 }
 
 bool UText3DEngineSubsystem::Exec_Dev(UWorld* InWorld, const TCHAR* InCmd, FOutputDevice& InAr)
@@ -70,6 +85,24 @@ bool UText3DEngineSubsystem::Exec_Dev(UWorld* InWorld, const TCHAR* InCmd, FOutp
 	return false;
 }
 
+#if WITH_EDITOR
+void UText3DEngineSubsystem::OnText3DSettingsChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	if (InPropertyChangedEvent.GetMemberPropertyName() == UText3DProjectSettings::GetDefaultMaterialPropertyName())
+	{
+		UpdateDefaultMaterial();
+	}
+}
+#endif
+
+void UText3DEngineSubsystem::UpdateDefaultMaterial()
+{
+	if (const UText3DProjectSettings* Text3DSettings = UText3DProjectSettings::Get())
+	{
+		CachedDefaultMaterial = Text3DSettings->GetDefaultMaterial();
+	}
+}
+
 void UText3DEngineSubsystem::ScheduleCacheCleanup()
 {
 	CancelCacheCleanup();
@@ -93,6 +126,11 @@ void UText3DEngineSubsystem::CancelCacheCleanup()
 		FTSTicker::RemoveTicker(CacheCleanupDelegate);
 		CacheCleanupDelegate.Reset();
 	}
+}
+
+UMaterial* UText3DEngineSubsystem::GetDefaultMaterial() const
+{
+	return CachedDefaultMaterial;
 }
 
 bool UText3DEngineSubsystem::CleanupCache(float)
