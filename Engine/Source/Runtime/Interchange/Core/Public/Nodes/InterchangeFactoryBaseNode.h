@@ -191,6 +191,16 @@ class UInterchangeFactoryBaseNode : public UInterchangeBaseNode
 public:
 	INTERCHANGECORE_API UInterchangeFactoryBaseNode();
 
+	virtual void Serialize(FArchive& Ar) override
+	{
+		Super::Serialize(Ar);
+
+		if (Ar.IsLoading() && bIsInitialized)
+		{
+			FactoryDependencies.RebuildCache();
+		}
+	}
+
 #if WITH_EDITOR
 	INTERCHANGECORE_API virtual FString GetKeyDisplayName(const UE::Interchange::FAttributeKey& NodeAttributeKey) const override;
 	INTERCHANGECORE_API virtual FString GetAttributeCategory(const UE::Interchange::FAttributeKey& NodeAttributeKey) const override;
@@ -273,13 +283,20 @@ public:
 	 * Retrieve the dependencies for this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node")
-	INTERCHANGECORE_API void GetFactoryDependencies(TArray<FString>& OutDependencies ) const;
+	INTERCHANGECORE_API TSet<FString> GetFactoryDependencies() const;
 
 	/**
 	 * Retrieve one dependency for this object.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node")
+	UE_DEPRECATED(5.8, "Use GetFactoryDependencies or HasFactoryDependency instead.")
 	INTERCHANGECORE_API void GetFactoryDependency(const int32 Index, FString& OutDependency) const;
+
+	/**
+	 * Returns true if this factory node has a dependency on the factory which Uid is DependencyUid.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node")
+	INTERCHANGECORE_API bool HasFactoryDependency(const FString& DependencyUid) const;
 
 	/**
 	 * Add one dependency to this object.
@@ -431,7 +448,7 @@ protected:
 	 * Those dependencies are used by the Interchange parsing task to make sure the assets are created in the correct order.
 	 * Examples: The Mesh factory node will have dependencies on the material factory node, and the Material factory node will have dependencies on the texture factory node.
 	 */
-	UE::Interchange::TArrayAttributeHelper<FString> FactoryDependencies;
+	UE::Interchange::TSetAttributeHelper<FString> FactoryDependencies;
 
 	/* This array holds the delegate to apply the attribute that has to be set on an UObject. */
 	TMap<UClass*, TArray<UE::Interchange::FApplyAttributeToAsset>> ApplyCustomAttributeDelegates;

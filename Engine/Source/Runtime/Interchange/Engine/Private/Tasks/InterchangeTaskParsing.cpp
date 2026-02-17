@@ -41,7 +41,7 @@ namespace UE::InterchangeTaskParsing::Private
 		FString UniqueID;
 		int32 SourceIndex = INDEX_NONE;
 		bool bIsSceneNode = false;
-		TArray<FString> Dependencies;
+		TSet<FString> Dependencies;
 		uint64 GraphEventRef = INTERCHANGE_INVALID_TASK_ID;
 		TArray<uint64> Prerequisites;
 		const UClass* FactoryClass;
@@ -288,7 +288,7 @@ void UE::Interchange::FTaskParsing::Execute()
 							NodeTaskData.SourceIndex = SourceIndex;
 							NodeTaskData.bIsSceneNode = bIsSceneNode;
 							NodeTaskData.Nodes.Add(FactoryNode);
-							FactoryNode->GetFactoryDependencies(NodeTaskData.Dependencies);
+							NodeTaskData.Dependencies = FactoryNode->GetFactoryDependencies();
 							NodeTaskData.FactoryClass = RegisteredFactoryClass;
 							int32 TaskDataIndex = TaskDatas.Add(NodeTaskData);
 							TaskUniqueIdToIndex.Add(NodeTaskData.UniqueID, TaskDataIndex);

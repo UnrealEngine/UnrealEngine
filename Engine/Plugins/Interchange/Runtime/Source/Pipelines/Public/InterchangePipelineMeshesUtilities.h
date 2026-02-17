@@ -427,6 +427,8 @@ namespace UE::Interchange::MeshesUtilities
 		, const UInterchangeBaseNodeContainer& NodeContainer
 		, TMap<FString, FString> *ExistingSlotMaterialDependenciesPtr)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::Interchange::MeshesUtilities::ApplySlotMaterialDependencies);
+
 		bool bKeepSectionsSeparate = false;
 		int32 IndexCounter = 0; //Only use when bKeepSectionsSeparate is true
 		if (ExistingSlotMaterialDependenciesPtr)
@@ -455,12 +457,7 @@ namespace UE::Interchange::MeshesUtilities
 				MaterialFactoryNode->SetEnabled(IsMaterialImportEnabled);
 
 				// Create a factory dependency so Material asset are imported before the static mesh asset
-				TArray<FString> FactoryDependencies;
-				FactoryNode.GetFactoryDependencies(FactoryDependencies);
-				if (!FactoryDependencies.Contains(MaterialFactoryNodeUid))
-				{
-					FactoryNode.AddFactoryDependencyUid(MaterialFactoryNodeUid);
-				}
+				FactoryNode.AddFactoryDependencyUid(MaterialFactoryNodeUid);
 			}
 		}
 

@@ -119,14 +119,7 @@ FString UInterchangeAnimSequenceFactoryNode::GetKeyDisplayName(const UE::Interch
 	}
 	else if (KeyDisplayName.StartsWith(UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedMorphTargetDependenciesKey().ToString()))
 	{
-		KeyDisplayName = TEXT("Animated Morph Targets Index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = KeyDisplayName.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < KeyDisplayName.Len())
-		{
-			KeyDisplayName += KeyDisplayName.RightChop(IndexPosition);
-		}
-		return KeyDisplayName;
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Animated Morph Targets Index "), KeyDisplayName);
 	}
 	else if (NodeAttributeKey == UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedAttributeCurveNamesKey())
 	{
@@ -135,14 +128,7 @@ FString UInterchangeAnimSequenceFactoryNode::GetKeyDisplayName(const UE::Interch
 	}
 	else if (KeyDisplayName.StartsWith(UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedAttributeCurveNamesKey().ToString()))
 	{
-		KeyDisplayName = TEXT("Animated Attribute Curves Index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = KeyDisplayName.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < KeyDisplayName.Len())
-		{
-			KeyDisplayName += KeyDisplayName.RightChop(IndexPosition);
-		}
-		return KeyDisplayName;
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Animated Attribute Curves Index "), KeyDisplayName);
 	}
 	else if (NodeAttributeKey == UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedAttributeStepCurveNamesKey())
 	{
@@ -151,14 +137,7 @@ FString UInterchangeAnimSequenceFactoryNode::GetKeyDisplayName(const UE::Interch
 	}
 	else if (KeyDisplayName.StartsWith(UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedAttributeStepCurveNamesKey().ToString()))
 	{
-		KeyDisplayName = TEXT("Animated Attribute Step Curves Index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = KeyDisplayName.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < KeyDisplayName.Len())
-		{
-			KeyDisplayName += KeyDisplayName.RightChop(IndexPosition);
-		}
-		return KeyDisplayName;
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Animated Attribute Step Curves Index "), KeyDisplayName);
 	}
 	else if (NodeAttributeKey == UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedMaterialCurveSuffixesKey())
 	{
@@ -167,14 +146,7 @@ FString UInterchangeAnimSequenceFactoryNode::GetKeyDisplayName(const UE::Interch
 	}
 	else if (KeyDisplayName.StartsWith(UE::Interchange::FAnimSequenceNodeStaticData::GetAnimatedMaterialCurveSuffixesKey().ToString()))
 	{
-		KeyDisplayName = TEXT("Animated Material Curve Suffixes Index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = KeyDisplayName.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < KeyDisplayName.Len())
-		{
-			KeyDisplayName += KeyDisplayName.RightChop(IndexPosition);
-		}
-		return KeyDisplayName;
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Animated Material Curve Suffixes Index "), KeyDisplayName);
 	}
 	else if (NodeAttributeKey == UE::Interchange::FAnimSequenceNodeStaticData::GetSceneNodeAnimationPayloadKeyUidMapKey())
 	{

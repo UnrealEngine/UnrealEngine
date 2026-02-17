@@ -140,13 +140,7 @@ FString UInterchangeStaticMeshFactoryNode::GetKeyDisplayName(const UE::Interchan
 	}
 	else if (NodeAttributeKey == UE::Interchange::FStaticMeshNodeStaticData::GetSocketUidsBaseKey())
 	{
-		KeyDisplayName = TEXT("Socket Index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = OriginalKeyName.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < OriginalKeyName.Len())
-		{
-			KeyDisplayName += OriginalKeyName.RightChop(IndexPosition);
-		}
+		KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Socket Index "), OriginalKeyName);
 	}
 	else
 	{

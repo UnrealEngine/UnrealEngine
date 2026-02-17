@@ -121,14 +121,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
 	UE_API bool SetCustomLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue);
 
-	UE_DEPRECATED(5.7, "Use the overload without the bResetCache parameter; it is no longer needed.")
+	UE_DEPRECATED(5.8, "Use the overload without the bResetCache parameter; it is no longer needed.")
 	UE_API bool SetCustomLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache);
 
 	/** Get the default scene node global transform. This value is computed from the local transforms of all parent scene nodes. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Scene")
 	UE_API bool GetCustomGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue) const;
 
-	UE_DEPRECATED(5.7, "Use the overload without the bForceRecache parameter; it is no longer needed.")
+	UE_DEPRECATED(5.8, "Use the overload without the bForceRecache parameter; it is no longer needed.")
 	UE_API bool GetCustomGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache) const;
 
 
@@ -263,51 +263,51 @@ public:
 	*/
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
-	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::GetBindPoseLocalTransform")
+	UE_DEPRECATED(5.8, "This function moved to UInterchangeJointNode::GetBindPoseLocalTransform")
 	UE_API bool GetCustomBindPoseLocalTransform(FTransform& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
-	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::SetBindPoseLocalTransform")
+	UE_DEPRECATED(5.8, "This function moved to UInterchangeJointNode::SetBindPoseLocalTransform")
 	UE_API bool SetCustomBindPoseLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
-	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::GetBindPoseGlobalTransform")
+	UE_DEPRECATED(5.8, "This function moved to UInterchangeJointNode::GetBindPoseGlobalTransform")
 	UE_API bool GetCustomBindPoseGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache = false) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
-	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::GetTimeZeroLocalTransform")
+	UE_DEPRECATED(5.8, "This function moved to UInterchangeJointNode::GetTimeZeroLocalTransform")
 	UE_API bool GetCustomTimeZeroLocalTransform(FTransform& AttributeValue) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
-	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::SetTimeZeroLocalTransform")
+	UE_DEPRECATED(5.8, "This function moved to UInterchangeJointNode::SetTimeZeroLocalTransform")
 	UE_API bool SetCustomTimeZeroLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache = true);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
-	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::GetTimeZeroGlobalTransform")
+	UE_DEPRECATED(5.8, "This function moved to UInterchangeJointNode::GetTimeZeroGlobalTransform")
 	UE_API bool GetCustomTimeZeroGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache = false) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
-	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::SetMeshUIDToGlobalBindPoseReferenceMap")
+	UE_DEPRECATED(5.8, "This function moved to UInterchangeJointNode::SetMeshUIDToGlobalBindPoseReferenceMap")
 	UE_API void SetGlobalBindPoseReferenceForMeshUIDs(const TMap<FString, FMatrix>& GlobalBindPoseReferenceForMeshUIDs);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
-	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::GetGlobalBindPoseReferenceFromMeshUID")
+	UE_DEPRECATED(5.8, "This function moved to UInterchangeJointNode::GetGlobalBindPoseReferenceFromMeshUID")
 	UE_API bool GetGlobalBindPoseReferenceForMeshUID(const FString& MeshUID, FMatrix& GlobalBindPoseReference) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
-	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::SetHasInvalidBindPose")
+	UE_DEPRECATED(5.8, "This function moved to UInterchangeJointNode::SetHasInvalidBindPose")
 	UE_API bool SetCustomHasBindPose(const bool& bHasBindPose);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
-	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::SetHasInvalidBindPose")
+	UE_DEPRECATED(5.8, "This function moved to UInterchangeJointNode::SetHasInvalidBindPose")
 	UE_API bool GetCustomHasBindPose(bool& bHasBindPose) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
-	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::SetGlobalMatrixForT0Rebinding")
+	UE_DEPRECATED(5.8, "This function moved to UInterchangeJointNode::SetGlobalMatrixForT0Rebinding")
 	UE_API bool SetCustomGlobalMatrixForT0Rebinding(const FMatrix& AttributeValue);
 
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Joint", meta = (DeprecatedFunction, DeprecationMessage = "Moved to UInterchangeJointNode."))
-	UE_DEPRECATED(5.7, "This function moved to UInterchangeJointNode::GetGlobalMatrixForT0Rebinding")
+	UE_DEPRECATED(5.8, "This function moved to UInterchangeJointNode::GetGlobalMatrixForT0Rebinding")
 	UE_API bool GetCustomGlobalMatrixForT0Rebinding(FMatrix& AttributeValue) const;
 
 	/*

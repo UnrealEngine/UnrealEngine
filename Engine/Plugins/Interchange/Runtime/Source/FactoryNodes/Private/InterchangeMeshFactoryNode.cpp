@@ -109,24 +109,15 @@ FString UInterchangeMeshFactoryNode::GetKeyDisplayName(const UE::Interchange::FA
 	FString NodeAttributeKeyString = NodeAttributeKey.ToString();
 	if (NodeAttributeKey == UE::Interchange::FMeshFactoryNodeStaticData::GetLodDependenciesBaseKey())
 	{
-		KeyDisplayName = TEXT("LOD Dependencies Count");
-		return KeyDisplayName;
+		return KeyDisplayName = TEXT("LOD Dependencies Count");
 	}
 	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FMeshFactoryNodeStaticData::GetLodDependenciesBaseKey().ToString()))
 	{
-		KeyDisplayName = TEXT("LOD Dependencies Index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = NodeAttributeKeyString.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < NodeAttributeKeyString.Len())
-		{
-			KeyDisplayName += NodeAttributeKeyString.RightChop(IndexPosition);
-		}
-		return KeyDisplayName;
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("LOD Dependencies Index "), NodeAttributeKeyString);
 	}
 	else if (NodeAttributeKey == UE::Interchange::FMeshFactoryNodeStaticData::GetSlotMaterialDependencyBaseKey())
 	{
-		KeyDisplayName = TEXT("Material Dependencies Count");
-		return KeyDisplayName;
+		return KeyDisplayName = TEXT("Material Dependencies Count");
 	}
 	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FMeshFactoryNodeStaticData::GetSlotMaterialDependencyBaseKey().ToString()))
 	{
@@ -153,18 +144,11 @@ FString UInterchangeMeshFactoryNode::GetKeyDisplayName(const UE::Interchange::FA
 	}
 	else if (NodeAttributeKey == UE::Interchange::FMeshFactoryNodeStaticData::GetAssemblyPartDependencyBaseKey())
 	{
-		KeyDisplayName = TEXT("Nanite Assembly Part Dependencies Count");
+		return KeyDisplayName = TEXT("Nanite Assembly Part Dependencies Count");
 	}
 	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FMeshFactoryNodeStaticData::GetAssemblyPartDependencyBaseKey().ToString()))
 	{
-		KeyDisplayName = TEXT("Nanite Assembly Part Dependencies Index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = NodeAttributeKeyString.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < NodeAttributeKeyString.Len())
-		{
-			KeyDisplayName += NodeAttributeKeyString.RightChop(IndexPosition);
-		}
-		return KeyDisplayName;
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Nanite Assembly Part Dependencies Index "), NodeAttributeKeyString);
 	}
 	return Super::GetKeyDisplayName(NodeAttributeKey);
 }
@@ -324,7 +308,6 @@ bool UInterchangeMeshFactoryNode::RemoveSlotMaterialDependencyUid(const FString&
 bool UInterchangeMeshFactoryNode::ResetSlotMaterialDependencies()
 {
 	SlotMaterialDependencies.Empty();
-	SlotMaterialDependencies.RebuildCache();
 	return true;
 }
 
@@ -356,7 +339,6 @@ bool UInterchangeMeshFactoryNode::RemoveAssemblyPartDependencyUid(const FString&
 bool UInterchangeMeshFactoryNode::ResetAssemblyDependencies()
 {
 	AssemblyPartDependencies.Empty();
-	AssemblyPartDependencies.RebuildCache();
 	return true;
 }
 

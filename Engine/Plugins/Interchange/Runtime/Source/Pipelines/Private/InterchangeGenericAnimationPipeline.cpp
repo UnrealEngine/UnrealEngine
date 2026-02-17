@@ -938,15 +938,9 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 		{
 			if (const UInterchangeSkeletalMeshFactoryNode* ConstSkeletalMeshFactoryNode = Cast<const UInterchangeSkeletalMeshFactoryNode>(BaseNodeContainer->GetFactoryNode(SkelMeshFactoryNodeUid)))
 			{
-				TArray<FString> SkeletalMeshDependencies;
-				ConstSkeletalMeshFactoryNode->GetFactoryDependencies(SkeletalMeshDependencies);
-				for (const FString& SkeletalMeshDependencyUid : SkeletalMeshDependencies)
+				if (ConstSkeletalMeshFactoryNode->HasFactoryDependency(SkeletonUid))
 				{
-					if (SkeletonUid.Equals(SkeletalMeshDependencyUid))
-					{
-						AnimSequenceFactoryNode->AddFactoryDependencyUid(SkelMeshFactoryNodeUid);
-						break;
-					}
+					AnimSequenceFactoryNode->AddFactoryDependencyUid(SkelMeshFactoryNodeUid);
 				}
 			}
 		}

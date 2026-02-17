@@ -36,24 +36,15 @@ FString UInterchangeSkeletalMeshLodDataNode::GetKeyDisplayName(const UE::Interch
 	const FString NodeAttributeKeyString = KeyDisplayName;
 	if (NodeAttributeKey == UE::Interchange::FSkeletalMeshNodeLodDataStaticData::GetLODMeshDataArrayBaseKey())
 	{
-		KeyDisplayName = TEXT("Mesh count");
-		return KeyDisplayName;
+		return KeyDisplayName = TEXT("Mesh count");
 	}
 	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FSkeletalMeshNodeLodDataStaticData::GetLODMeshDataArrayBaseKey().ToString()))
 	{
-		KeyDisplayName = TEXT("Mesh index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = NodeAttributeKeyString.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < NodeAttributeKeyString.Len())
-		{
-			KeyDisplayName += NodeAttributeKeyString.RightChop(IndexPosition);
-		}
-		return KeyDisplayName;
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Mesh index "), NodeAttributeKeyString);
 	}
 	else if (NodeAttributeKey == Macro_CustomSkeletonUidKey)
 	{
-		KeyDisplayName = TEXT("Skeleton factory node");
-		return KeyDisplayName;
+		return KeyDisplayName = TEXT("Skeleton factory node");
 	}
 	return Super::GetKeyDisplayName(NodeAttributeKey);
 }

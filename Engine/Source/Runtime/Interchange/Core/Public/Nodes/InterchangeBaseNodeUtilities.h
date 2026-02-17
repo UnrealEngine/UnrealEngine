@@ -13,6 +13,34 @@ namespace UE
 {
 namespace Interchange
 {
+	static const FString& ArrayIndexKey()
+	{
+		static FString IndexKeyString = "_NameIndex_";
+		return IndexKeyString;
+	}
+
+	static FAttributeKey BuildArrayKeyFromIndex(const FString& BaseKeyName, uint32 Index)
+	{
+		FString DepIndexKeyString = BaseKeyName + ArrayIndexKey() + FString::FromInt(Index);
+		return FAttributeKey(DepIndexKeyString);
+	}
+
+	static FString BuildDisplayNameForArrayKey(const FString& BaseDisplayName, const FString& ArrayAttributeKey)
+	{
+		static FString IndexKeyString = ArrayIndexKey();
+		const int32 IndexPosition = ArrayAttributeKey.Find(IndexKeyString);
+		if (IndexPosition != INDEX_NONE)
+		{
+			const int32 ChopIndex = IndexPosition + IndexKeyString.Len();
+			if (ChopIndex < ArrayAttributeKey.Len())
+			{
+				return BaseDisplayName + ArrayAttributeKey.RightChop(ChopIndex);
+			}
+		}
+
+		return BaseDisplayName;
+	}
+
 
 /**
  * Helper class to manage an array of items inside an attribute storage
@@ -38,15 +66,9 @@ public:
 		KeyCount = BaseKeyName;
 	}
 
-	static const FString& IndexKey()
-	{
-		static FString IndexKeyString = "_NameIndex_";
-		return IndexKeyString;
-	}
-
 	int32 GetCount() const
 	{
-		//The Class must be initialise properly before we can use it
+		//The Class must be initialize properly before we can use it
 		TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe> AttributePtr = Attributes.Pin();
 		if (!ensure(AttributePtr.IsValid()))
 		{
@@ -66,7 +88,7 @@ public:
 
 	void GetItem(const int32 Index, ItemType& OutItem) const
 	{
-		//The Class must be initialise properly before we can use it
+		//The Class must be initialize properly before we can use it
 		TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe> AttributePtr = Attributes.Pin();
 		if (!ensure(AttributePtr.IsValid()))
 		{
@@ -99,7 +121,7 @@ public:
 
 	void GetItems(TArray<ItemType>& OutItems) const
 	{
-		//The Class must be initialise properly before we can use it
+		//The Class must be initialize properly before we can use it
 		TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe> AttributePtr = Attributes.Pin();
 		if (!ensure(AttributePtr.IsValid()))
 		{
@@ -137,7 +159,7 @@ public:
 
 	bool AddItem(const ItemType& Item)
 	{
-		//The Class must be initialise properly before we can use it
+		//The Class must be initialize properly before we can use it
 		TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe> AttributePtr = Attributes.Pin();
 		if (!ensure(AttributePtr.IsValid()))
 		{
@@ -177,7 +199,7 @@ public:
 
 	bool RemoveItem(const ItemType& ItemToDelete)
 	{
-		//The Class must be initialise properly before we can use it
+		//The Class must be initialize properly before we can use it
 		TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe> AttributePtr = Attributes.Pin();
 		if (!ensure(AttributePtr.IsValid()))
 		{
@@ -241,7 +263,7 @@ public:
 
 	bool RemoveAllItems()
 	{
-		//The Class must be initialise properly before we can use it
+		//The Class must be initialize properly before we can use it
 		TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe> AttributePtr = Attributes.Pin();
 		if (!ensure(AttributePtr.IsValid()))
 		{
@@ -281,8 +303,7 @@ private:
 
 	FAttributeKey GetIndexKey(int32 Index) const
 	{
-		FString DepIndexKeyString = GetKeyCount().ToString() + IndexKey() + FString::FromInt(Index);
-		return FAttributeKey(DepIndexKeyString);
+		return UE::Interchange::BuildArrayKeyFromIndex(GetKeyCount().ToString(), Index);
 	}
 };
 
@@ -601,6 +622,248 @@ private:
 	TMap<KeyType, TPair<TAttributeHandle<KeyType>, TAttributeHandle<ValueType>>> CachedKeysAndValues;
 	TAttributeHandle<int32> KeyCountHandle; //Assign in Initialize function, it will ensure if its the default value (NAME_None) when using the class
 	TWeakPtr<FAttributeStorage, ESPMode::ThreadSafe> Attributes = nullptr;
+};
+
+
+/**
+ * Helper class to manage a TSet where the value type can be any type support by the FAttributeStorage
+ * This class can also load storage made for the TArrayAttributeHelper but will ignore duplicate values
+ */
+template<typename ValueType>
+class TSetAttributeHelper
+{
+	template<typename T>
+	using TAttributeHandle = FAttributeStorage::TAttributeHandle<T>;
+
+public:
+	void Initialize(const TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe>& InAttributes, const FString& BaseKeyName)
+	{
+		LLM_SCOPE_BYNAME(TEXT("Interchange"));
+
+		Attributes = InAttributes;
+		KeyCount = BaseKeyName;
+
+		if (!InAttributes->ContainAttribute(KeyCount))
+		{
+			EAttributeStorageResult Result = InAttributes->RegisterAttribute<int32>(KeyCount, 0);
+			check(Result == EAttributeStorageResult::Operation_Success);
+			KeyCountHandle = InAttributes->GetAttributeHandle<int32>(KeyCount);
+		}
+		else
+		{
+			KeyCountHandle = InAttributes->GetAttributeHandle<int32>(KeyCount);
+			RebuildCache();
+		}
+	}
+
+	TSetAttributeHelper() = default;
+	TSetAttributeHelper(const TSetAttributeHelper&) = default;
+	TSetAttributeHelper(TSetAttributeHelper&&) = default;
+	TSetAttributeHelper& operator=(const TSetAttributeHelper&) = default;
+	TSetAttributeHelper& operator=(TSetAttributeHelper&&) = default;
+
+	~TSetAttributeHelper()
+	{
+		Attributes.Reset();
+	}
+
+	/*
+	* Adds an item. Returns true if the item is added successfully.
+	* Returns false if the item is already present or if Initialize was not properly called before adding an item.
+	*/
+	bool AddItem(const ValueType& InValue)
+	{
+		if (!CachedValues.Contains(InValue))
+		{
+			TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe> AttributesPtr = Attributes.Pin();
+			if (!ensure(AttributesPtr.IsValid()))
+			{
+				return false;
+			}
+
+			FAttributeKey AttributeKey = GetIndexKey(CachedValues.Num());
+			ensure(AttributesPtr->RegisterAttribute<ValueType>(AttributeKey, InValue) == EAttributeStorageResult::Operation_Success);
+			CachedValues.Add(InValue, AttributeKey);
+			KeyCountHandle.Set(CachedValues.Num());
+
+			return true;
+		}
+
+		return false;
+	}
+
+	bool HasItem(const ValueType& InValue) const
+	{
+		TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe> AttributesPtr = Attributes.Pin();
+		if (!ensure(AttributesPtr.IsValid()))
+		{
+			return false;
+		}
+
+		return CachedValues.Contains(InValue);
+	}
+
+	/*
+	* Remove an item if it exists. Will realign attributes by indices in the storage if needed (0(N)).
+	*/
+	bool RemoveItem(const ValueType& InValue)
+	{
+		TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe> AttributesPtr = Attributes.Pin();
+		if (!ensure(AttributesPtr.IsValid()))
+		{
+			return false;
+		}
+
+		{
+			FAttributeKey* KeyToRemove = CachedValues.Find(InValue);
+			if (!KeyToRemove)
+			{
+				return false;
+			}
+
+			AttributesPtr->UnregisterAttribute(*KeyToRemove);
+			CachedValues.Remove(InValue);
+			KeyCountHandle.Set(CachedValues.Num());
+		}
+
+		//When removing an item, we need to re-align the keys by indices without having gaps so it can be loaded properly later.
+		uint32 Index = 0;
+		for (const TPair<ValueType, FAttributeKey>& Pair : CachedValues)
+		{
+			const FAttributeKey& AttributeKey = Pair.Value;
+			const FAttributeKey NewAttributeKey = GetIndexKey(Index++);
+			if (NewAttributeKey == AttributeKey)
+			{
+				//This item is already assigned the correct index.
+				continue;
+			}
+
+			AttributesPtr->UnregisterAttribute(AttributeKey);
+			ensure(AttributesPtr->RegisterAttribute<ValueType>(NewAttributeKey, Pair.Key) == EAttributeStorageResult::Operation_Success);
+
+			CachedValues[Pair.Key] = NewAttributeKey;
+		}
+
+		return true;
+	}
+
+	void Reserve(int32 Number)
+	{
+		CachedValues.Reserve(Number);
+	}
+
+	void Empty(int32 NumOfExpectedElements = 0)
+	{
+		EmptyInternal(NumOfExpectedElements);
+	}
+
+	int32 GetCount() const
+	{
+		TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe> AttributesPtr = Attributes.Pin();
+		ensure(AttributesPtr.IsValid());
+		return CachedValues.Num();
+	}
+
+	TSetAttributeHelper& operator=(const TSet<ValueType>& InSet)
+	{
+		TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe> AttributesPtr = Attributes.Pin();
+		if (!ensure(AttributesPtr.IsValid()))
+		{
+			return *this;
+		}
+
+		// Empty
+		EmptyInternal(InSet.Num());
+
+		KeyCountHandle.Set(InSet.Num());
+
+		for (const ValueType& Value : InSet)
+		{
+			AddItem(Value);
+		}
+
+		return *this;
+	}
+
+	TSet<ValueType> ToSet() const
+	{
+		TSet<ValueType> Set;
+
+		TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe> AttributesPtr = Attributes.Pin();
+		if (!ensure(AttributesPtr.IsValid()))
+		{
+			return Set;
+		}
+		
+		CachedValues.GetKeys(Set);
+
+		return Set;
+	}
+
+	void RebuildCache()
+	{
+		LLM_SCOPE_BYNAME(TEXT("Interchange"));
+
+		TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe> AttributesPtr = Attributes.Pin();
+		if (AttributesPtr.IsValid() && KeyCountHandle.IsValid())
+		{
+			int32 ItemCount;
+			if (KeyCountHandle.Get(ItemCount) == EAttributeStorageResult::Operation_Success)
+			{
+				CachedValues.Empty(ItemCount);
+
+				for (int32 Index = 0; Index < ItemCount; Index++)
+				{
+					TAttributeHandle<ValueType> ValueAttribute = AttributesPtr->GetAttributeHandle<ValueType>(GetIndexKey(Index));
+					if (!ValueAttribute.IsValid())
+					{
+						continue;
+					}
+
+					ValueType Value;
+					if (ValueAttribute.Get(Value) == EAttributeStorageResult::Operation_Success)
+					{
+						CachedValues.Add(Value, ValueAttribute.GetKey());
+					}
+				}
+			}
+		}
+	}
+
+private:
+	void EmptyInternal(int32 NumOfExpectedElements)
+	{
+		TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe> AttributesPtr = Attributes.Pin();
+		if (!ensure(AttributesPtr.IsValid()))
+		{
+			return;
+		}
+
+		for (const TPair<ValueType, FAttributeKey>& Pair : CachedValues)
+		{
+			const FAttributeKey& KeyAttribute = Pair.Value;
+			AttributesPtr->UnregisterAttribute(KeyAttribute);
+		}
+
+		CachedValues.Empty(NumOfExpectedElements);
+		KeyCountHandle.Set(0);
+	}
+
+	TMap<ValueType, FAttributeKey> CachedValues;
+	TAttributeHandle<int32> KeyCountHandle;
+	TWeakPtr<FAttributeStorage, ESPMode::ThreadSafe> Attributes = nullptr;
+
+	FAttributeKey KeyCount;
+	FAttributeKey GetKeyCount() const
+	{
+		ensure(!KeyCount.Key.IsEmpty()); return KeyCount;
+	}
+
+	FAttributeKey GetIndexKey(int32 Index) const
+	{
+		ensure(!KeyCount.Key.IsEmpty());
+		return UE::Interchange::BuildArrayKeyFromIndex(KeyCount.Key, Index); //Must be identical to the TArrayAttributeHelper
+	}
 };
 
 } //ns Interchange

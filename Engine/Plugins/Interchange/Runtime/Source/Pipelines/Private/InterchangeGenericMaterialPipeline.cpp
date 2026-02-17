@@ -3386,12 +3386,7 @@ UInterchangeMaterialExpressionFactoryNode* UInterchangeGenericMaterialPipeline::
 
 				if (BaseNodeContainer->IsNodeUidValid(TextureFactoryNodeUid))
 				{
-					TArray<FString> FactoryDependencies;
-					MaterialFactoryNode->GetFactoryDependencies(FactoryDependencies);
-					if (!FactoryDependencies.Contains(TextureFactoryNodeUid))
-					{
-						MaterialFactoryNode->AddFactoryDependencyUid(TextureFactoryNodeUid);
-					}
+					MaterialFactoryNode->AddFactoryDependencyUid(TextureFactoryNodeUid);
 				}
 			}
 		}

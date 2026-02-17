@@ -754,9 +754,6 @@ void UInterchangeGenericMeshPipeline::CreateAssemblyPartDependencies()
 		// Assuming we can find the part, set up the required factory node dependency so that 
 		// the part mesh asset is imported and built before the base mesh asset.
 
-		TArray<FString> FactoryDependencies;
-		CurrentFactoryNode->GetFactoryDependencies(FactoryDependencies);
-
 		for (const FString& AssemblyPartUid : AssemblyPartDependencies)
 		{
 			if (AssemblyPartUid == CurrentMeshUid)
@@ -780,10 +777,8 @@ void UInterchangeGenericMeshPipeline::CreateAssemblyPartDependencies()
 				const FString AssemblyPartFactoryNodeUid = AssemblyPartFactoryNode->GetUniqueID();
 				CurrentFactoryNode->SetAssemblyPartDependencyUid(AssemblyPartUid, AssemblyPartFactoryNodeUid);
 				// Create a factory dependency so the part asset is imported before the mesh asset
-				if (!FactoryDependencies.Contains(AssemblyPartFactoryNodeUid))
-				{
-					CurrentFactoryNode->AddFactoryDependencyUid(AssemblyPartFactoryNodeUid);
-				}
+				CurrentFactoryNode->AddFactoryDependencyUid(AssemblyPartFactoryNodeUid);
+
 				GlobalPartUidToBaseUidTable.Add(AssemblyPartUid, CurrentMeshUid);
 			}
 		}

@@ -2,6 +2,7 @@
 #include "Nodes/InterchangeFactoryBaseNode.h"
 
 #include "CoreMinimal.h"
+#include "InterchangeLogPrivate.h"
 #include "Types/AttributeStorage.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
@@ -72,13 +73,7 @@ FString UInterchangeFactoryBaseNode::GetKeyDisplayName(const UE::Interchange::FA
 	}
 	else if (OriginalKeyName.StartsWith(UE::Interchange::FFactoryBaseNodeStaticData::FactoryDependenciesBaseKey()))
 	{
-		KeyDisplayName = TEXT("Factory Dependencies Index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = OriginalKeyName.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < OriginalKeyName.Len())
-		{
-			KeyDisplayName += OriginalKeyName.RightChop(IndexPosition);
-		}
+		KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Factory Dependencies Index "), OriginalKeyName);
 	}
 	else if (NodeAttributeKey == UE::Interchange::FFactoryBaseNodeStaticData::ReimportStrategyFlagsKey())
 	{
@@ -235,14 +230,20 @@ int32 UInterchangeFactoryBaseNode::GetFactoryDependenciesCount() const
 	return FactoryDependencies.GetCount();
 }
 
+//Deprecated.
 void UInterchangeFactoryBaseNode::GetFactoryDependency(const int32 Index, FString& OutDependency) const
 {
-	FactoryDependencies.GetItem(Index, OutDependency);
+	UE_LOG(LogInterchangeCore, Error, TEXT("GetFactoryDependency is deprecated and will not return correct value. Please use GetFactoryDependencies/HasFactoryDependency instead."));
 }
 
-void UInterchangeFactoryBaseNode::GetFactoryDependencies(TArray<FString>& OutDependencies) const
+TSet<FString> UInterchangeFactoryBaseNode::GetFactoryDependencies() const
 {
-	FactoryDependencies.GetItems(OutDependencies);
+	return FactoryDependencies.ToSet();
+}
+
+bool UInterchangeFactoryBaseNode::HasFactoryDependency(const FString& DependencyUid) const
+{
+	return FactoryDependencies.HasItem(DependencyUid);
 }
 
 bool UInterchangeFactoryBaseNode::AddFactoryDependencyUid(const FString& DependencyUid)

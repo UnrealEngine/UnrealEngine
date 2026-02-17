@@ -47,7 +47,7 @@ namespace UE::Interchange
 			return AssetImportData;
 		}
 
-		void RecursivelyDuplicateFactoryNodeDependencies(UInterchangeBaseNodeContainer* SourceContainer, UInterchangeBaseNodeContainer* DestinationContainer, TArray<FString>& FactoryDependencies)
+		void RecursivelyDuplicateFactoryNodeDependencies(UInterchangeBaseNodeContainer* SourceContainer, UInterchangeBaseNodeContainer* DestinationContainer, TSet<FString>& FactoryDependencies)
 		{
 			if (!DestinationContainer)
 			{
@@ -61,8 +61,7 @@ namespace UE::Interchange
 					FObjectDuplicationParameters DupParam(FactoryNode, DestinationContainer);
 					DestinationContainer->AddNode(CastChecked<UInterchangeBaseNode>(StaticDuplicateObjectEx(DupParam)));
 
-					TArray<FString> ChildFactoryDependencies;
-					FactoryNode->GetFactoryDependencies(ChildFactoryDependencies);
+					TSet<FString> ChildFactoryDependencies = FactoryNode->GetFactoryDependencies();
 					RecursivelyDuplicateFactoryNodeDependencies(SourceContainer, DestinationContainer, ChildFactoryDependencies);
 				}
 			}
@@ -77,7 +76,7 @@ namespace UE::Interchange
 			{
 				//Set the interchange node graph data
 				AssetImportData->NodeUniqueID = Parameters.NodeUniqueID;
-				TArray<FString> FactoryDependencies;
+				TSet<FString> FactoryDependencies;
 				FactoryDependencies.Add(AssetImportData->NodeUniqueID);
 				RecursivelyDuplicateFactoryNodeDependencies(Parameters.NodeContainer, FactoryNodeContainer, FactoryDependencies);
 			}

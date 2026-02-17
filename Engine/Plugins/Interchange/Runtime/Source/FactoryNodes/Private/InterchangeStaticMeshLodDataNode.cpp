@@ -112,93 +112,51 @@ FString UInterchangeStaticMeshLodDataNode::GetKeyDisplayName(const UE::Interchan
 	const FString NodeAttributeKeyString = KeyDisplayName;
 	if (NodeAttributeKey == UE::Interchange::FStaticMeshNodeLodDataStaticData::GetLODMeshDataArrayBaseKey())
 	{
-		KeyDisplayName = TEXT("Mesh count");
-		return KeyDisplayName;
+		return KeyDisplayName = TEXT("Mesh count");
 	}
 	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetLODMeshDataArrayBaseKey().ToString()))
 	{
-		KeyDisplayName = TEXT("Mesh index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = NodeAttributeKeyString.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < NodeAttributeKeyString.Len())
-		{
-			KeyDisplayName += NodeAttributeKeyString.RightChop(IndexPosition);
-		}
-		return KeyDisplayName;
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Mesh index "), NodeAttributeKeyString);
 	}
 	else if (NodeAttributeKey == UE::Interchange::FStaticMeshNodeLodDataStaticData::GetBoxCollisionMeshDataArrayBaseKey())
 	{
-		KeyDisplayName = TEXT("Box collision count");
-		return KeyDisplayName;
+		return KeyDisplayName = TEXT("Box collision count");
 	}
 	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetBoxCollisionMeshDataArrayBaseKey().ToString()))
 	{
-		KeyDisplayName = TEXT("Box collision index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = NodeAttributeKeyString.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < NodeAttributeKeyString.Len())
-		{
-			KeyDisplayName += NodeAttributeKeyString.RightChop(IndexPosition);
-		}
-		return KeyDisplayName;
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Box collision index "), NodeAttributeKeyString);
 	}
 	else if (NodeAttributeKey == UE::Interchange::FStaticMeshNodeLodDataStaticData::GetCapsuleCollisionMeshDataArrayBaseKey())
 	{
-		KeyDisplayName = TEXT("Capsule collision count");
-		return KeyDisplayName;
+		return KeyDisplayName = TEXT("Capsule collision count");
 	}
 	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetCapsuleCollisionMeshDataArrayBaseKey().ToString()))
 	{
-		KeyDisplayName = TEXT("Capsule collision index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = NodeAttributeKeyString.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < NodeAttributeKeyString.Len())
-		{
-			KeyDisplayName += NodeAttributeKeyString.RightChop(IndexPosition);
-		}
-		return KeyDisplayName;
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Capsule collision index "), NodeAttributeKeyString);
 	}
 	else if (NodeAttributeKey == UE::Interchange::FStaticMeshNodeLodDataStaticData::GetSphereCollisionMeshDataArrayBaseKey())
 	{
-		KeyDisplayName = TEXT("Sphere collision count");
-		return KeyDisplayName;
+		return KeyDisplayName = TEXT("Sphere collision count");
 	}
 	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetSphereCollisionMeshDataArrayBaseKey().ToString()))
 	{
-		KeyDisplayName = TEXT("Sphere collision index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = NodeAttributeKeyString.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < NodeAttributeKeyString.Len())
-		{
-			KeyDisplayName += NodeAttributeKeyString.RightChop(IndexPosition);
-		}
-		return KeyDisplayName;
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Sphere collision index "), NodeAttributeKeyString);
 	}
 	else if (NodeAttributeKey == UE::Interchange::FStaticMeshNodeLodDataStaticData::GetConvexCollisionMeshDataArrayBaseKey())
 	{
-		KeyDisplayName = TEXT("Convex collision count");
-		return KeyDisplayName;
+		return KeyDisplayName = TEXT("Convex collision count");
 	}
 	else if (NodeAttributeKeyString.StartsWith(UE::Interchange::FStaticMeshNodeLodDataStaticData::GetConvexCollisionMeshDataArrayBaseKey().ToString()))
 	{
-		KeyDisplayName = TEXT("Convex collision index ");
-		const FString IndexKey = UE::Interchange::TArrayAttributeHelper<FString>::IndexKey();
-		int32 IndexPosition = NodeAttributeKeyString.Find(IndexKey) + IndexKey.Len();
-		if (IndexPosition < NodeAttributeKeyString.Len())
-		{
-			KeyDisplayName += NodeAttributeKeyString.RightChop(IndexPosition);
-		}
-		return KeyDisplayName;
+		return KeyDisplayName = UE::Interchange::BuildDisplayNameForArrayKey(TEXT("Convex collision index "), NodeAttributeKeyString);
 	}
 	else if (NodeAttributeKey == Macro_CustomOneConvexHullPerUCXKey)
 	{
-		KeyDisplayName = TEXT("One Convex Hull Per UCX");
-		return KeyDisplayName;
+		return KeyDisplayName = TEXT("One Convex Hull Per UCX");
 	}
 	else if (NodeAttributeKey == Macro_CustomImportCollisionKey)
 	{
-		KeyDisplayName = TEXT("Import Collision");
-		return KeyDisplayName;
+		return KeyDisplayName = TEXT("Import Collision");
 	}
 
 	return Super::GetKeyDisplayName(NodeAttributeKey);

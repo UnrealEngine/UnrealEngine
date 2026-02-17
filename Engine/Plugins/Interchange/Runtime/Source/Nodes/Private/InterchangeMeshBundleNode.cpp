@@ -72,7 +72,6 @@ bool UInterchangeMeshBundleNode::RemoveMeshNodeUid(const FString& MeshNodeUid)
 void UInterchangeMeshBundleNode::ResetMeshNodeUids()
 {
 	MeshNodeToTransforms.Empty();
-	MeshNodeToTransforms.RebuildCache();
 }
 
 void UInterchangeMeshBundleNode::GetAllMeshNodesAndTransforms(TMap<FString, TArray<FTransform>>& OutMeshNodeToTransforms) const
