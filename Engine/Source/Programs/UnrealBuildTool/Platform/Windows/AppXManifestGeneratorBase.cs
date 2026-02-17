@@ -18,6 +18,7 @@ namespace UnrealBuildTool
 	/// </summary>
 	public abstract class AppXManifestGeneratorBase
 	{
+#pragma warning disable CA1707 // Identifiers should not contain underscores - public facing API
 		/// config section for platform-specific target settings
 		protected virtual string IniSection_PlatformTargetSettings => String.Format("/Script/{0}PlatformEditor.{0}TargetSettings", Platform.ToString());
 
@@ -26,6 +27,7 @@ namespace UnrealBuildTool
 
 		/// config section for general target settings
 		protected virtual string IniSection_GeneralProjectSettings => "/Script/EngineSettings.GeneralProjectSettings";
+#pragma warning restore CA1707
 
 		/// default subdirectory for build resources
 		protected const string BuildResourceSubPath = "Resources";

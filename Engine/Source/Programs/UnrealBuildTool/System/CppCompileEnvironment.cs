@@ -119,6 +119,7 @@ namespace UnrealBuildTool
 	/// Note that by enabling this you are changing the minspec for the PC platform, and the resultant executable will crash on machines without AVX support.
 	/// For more details please see https://learn.microsoft.com/en-us/cpp/build/reference/arch-x64
 	/// </summary>
+#pragma warning disable CA1707 // Identifiers should not contain underscores - public facing API
 #pragma warning disable CA1027 // Mark enums with FlagsAttribute
 	public enum MinimumCpuArchitectureX64
 #pragma warning restore CA1027 // Mark enums with FlagsAttribute
@@ -158,6 +159,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		Default = None,
 	}
+#pragma warning restore CA1707
 
 	/// <summary>
 	/// Target ARM64 CPU for codegen. This defines different ARM ISA and extension targets

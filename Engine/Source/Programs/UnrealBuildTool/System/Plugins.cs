@@ -243,6 +243,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		static ConcurrentDictionary<DirectoryReference, Lazy<List<PluginInfo>>> PluginDirectoryCache = [];
 
+#pragma warning disable CA1707 // Identifiers should not contain underscores - public facing API
 		/// <summary>
 		/// Invalidate cached plugin data so that we can pickup new things
 		/// Warning: Will make subsequent plugin lookups and directory scans slow until the caches are repopulated
@@ -254,6 +255,7 @@ namespace UnrealBuildTool
 			PluginsBase.InvalidateCache_SLOW();
 			DirectoryItem.ResetAllCachedInfo_SLOW();
 		}
+#pragma warning restore CA1707
 
 		/// <summary>
 		/// Add a means to retrieve a plugin to determine if it is present.

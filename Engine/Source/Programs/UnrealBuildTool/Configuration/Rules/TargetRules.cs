@@ -182,9 +182,10 @@ namespace UnrealBuildTool
 	/// Specific versions can be used by licensees to avoid compile errors when integrating new versions of Unreal.
 	/// Using Latest comes with a high risk of introducing compile errors in your code on newer Unreal versions.
 	/// </summary>
+#pragma warning disable CA1707 // Identifiers should not contain underscores - public facing API
 #pragma warning disable CA1027 // Mark enums with FlagsAttribute
 	public enum EngineIncludeOrderVersion
-#pragma warning restore  CA1027 // Mark enums with FlagsAttribute
+#pragma warning restore CA1027 // Mark enums with FlagsAttribute
 	{
 		/// <summary>
 		/// Include order used in Unreal 5.1
@@ -247,6 +248,7 @@ namespace UnrealBuildTool
 		Oldest = Unreal5_4,
 #pragma warning restore CS0618 // Type or member is obsolete
 	}
+#pragma warning restore CA1707
 
 	/// <summary>
 	/// Which static analyzer to use

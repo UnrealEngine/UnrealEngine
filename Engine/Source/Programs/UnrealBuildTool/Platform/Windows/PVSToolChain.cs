@@ -58,6 +58,7 @@ namespace UnrealBuildTool
 		MISRA = 32,
 	}
 
+#pragma warning disable CA1707 // Identifiers should not contain underscores - public facing API
 	/// <summary>
 	/// Supported PVS analyzer timeout values
 	/// </summary>
@@ -80,6 +81,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		After_60_minutes = 3600,
 	}
+#pragma warning restore CA1707
 
 	/// <summary>
 	/// Partial representation of PVS-Studio main settings file
