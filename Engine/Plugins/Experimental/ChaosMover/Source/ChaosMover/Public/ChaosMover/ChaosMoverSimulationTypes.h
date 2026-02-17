@@ -256,6 +256,35 @@ struct FNetworkPhysicsDebugData : public FMoverDataStructBase
 	float CurrentInputDecay = -1.0f;
 };
 
+USTRUCT(BlueprintType)
+struct FChaosWaterResultData : public FMoverDataStructBase
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(BlueprintReadWrite, Category = Mover)
+	FWaterCheckResult WaterResult;
+
+	FChaosWaterResultData() = default;
+	virtual ~FChaosWaterResultData() = default;
+
+	virtual FMoverDataStructBase* Clone() const override
+	{
+		return new FChaosWaterResultData(*this);
+	}
+
+	virtual UScriptStruct* GetScriptStruct() const override
+	{
+		return StaticStruct();
+	}
+
+	virtual void ToString(FAnsiStringBuilderBase& Out) const override;
+	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
+	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
+	virtual void Merge(const FMoverDataStructBase& From) override;
+	virtual void Decay(float DecayAmount) override;
+};
+
 UINTERFACE(BlueprintType, MinimalAPI, meta = (CannotImplementInterfaceInBlueprint))
 class UChaosCharacterMovementModeInterface : public UInterface
 {

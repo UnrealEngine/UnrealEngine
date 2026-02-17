@@ -25,6 +25,10 @@ public:
 	CHAOSMOVER_API UChaosCharacterMoverComponent();
 
 	CHAOSMOVER_API virtual bool TryGetFloorCheckHitResult(FHitResult& OutHitResult) const override;
+
+	UFUNCTION(BlueprintPure, Category = "Chaos Mover")
+	CHAOSMOVER_API virtual bool TryGetLastWaterResult(FWaterCheckResult& OutWaterResult) const;
+
 	CHAOSMOVER_API virtual void ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd) override;
 	CHAOSMOVER_API virtual void ProduceServerInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd);
 	CHAOSMOVER_API virtual void DoQueueNextMode(FName DesiredModeName, bool bShouldReenter=false) override;
@@ -76,6 +80,9 @@ protected:
 
 	bool bFloorResultSet = false;
 	FFloorCheckResult LatestFloorResult;
+
+	bool bWaterResultSet = false;
+	FWaterCheckResult LatestWaterResult;
 
 	FVector LaunchVelocityOrImpulse = FVector::ZeroVector;
 	EChaosMoverVelocityEffectMode LaunchMode = EChaosMoverVelocityEffectMode::AdditiveVelocity;

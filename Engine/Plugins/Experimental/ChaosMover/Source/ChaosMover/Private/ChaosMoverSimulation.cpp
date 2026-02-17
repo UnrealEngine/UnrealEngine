@@ -564,6 +564,13 @@ void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMov
 
 	FFloorResultData& FloorData = OutputData.AdditionalOutputData.FindOrAddMutableDataByType<FFloorResultData>();
 	FloorData.FloorResult = FloorResult;
+
+	// Update the water result
+	FWaterCheckResult WaterResult;
+	Blackboard->TryGet(CommonBlackboard::LastWaterResult, WaterResult);
+
+	FChaosWaterResultData& WaterData = OutputData.AdditionalOutputData.FindOrAddMutableDataByType<FChaosWaterResultData>();
+	WaterData.WaterResult = WaterResult;
 }
 
 void UChaosMoverSimulation::PostSimulationTickCharacterConstraint(const IChaosCharacterConstraintMovementModeInterface& CharacterConstraintMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)

@@ -8,6 +8,7 @@
 #include "ChaosMover/Character/Modes/ChaosFlyingMode.h"
 #include "ChaosMover/Character/Modes/ChaosWalkingMode.h"
 #include "ChaosMover/ChaosMoverLog.h"
+#include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
 #include "GameFramework/Pawn.h"
 
@@ -82,6 +83,22 @@ void UChaosCharacterMoverComponent::SetAdditionalSimulationOutput(const FMoverDa
 		bFloorResultSet = true;
 		LatestFloorResult = FloorData->FloorResult;
 	}
+
+	if (const FChaosWaterResultData* WaterData = Data.FindDataByType<FChaosWaterResultData>())
+	{
+		bWaterResultSet = true;
+		LatestWaterResult = WaterData->WaterResult;
+	}
+}
+
+bool UChaosCharacterMoverComponent::TryGetLastWaterResult(FWaterCheckResult& OutWaterResult) const
+{
+	if (bWaterResultSet)
+	{
+		OutWaterResult = LatestWaterResult;
+		return true;
+	}
+	return false;
 }
 
 bool UChaosCharacterMoverComponent::TryGetFloorCheckHitResult(FHitResult& OutHitResult) const

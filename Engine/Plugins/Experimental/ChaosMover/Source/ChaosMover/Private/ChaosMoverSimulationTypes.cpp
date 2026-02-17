@@ -157,6 +157,35 @@ UScriptStruct* FNetworkPhysicsDebugData::GetScriptStruct() const
 	return StaticStruct();
 }
 
+void FChaosWaterResultData::ToString(FAnsiStringBuilderBase& Out) const
+{
+	Super::ToString(Out);
+
+	Out.Appendf("bSwimmableVolume: %i | ", WaterResult.bSwimmableVolume);
+	Out.Appendf("ImmersionDepth: %.2f | ", WaterResult.WaterSplineData.ImmersionDepth);
+	Out.Appendf("ImmersionPercent: %.2f | ", WaterResult.WaterSplineData.ImmersionPercent);
+	Out.Appendf("WaterDepth: %.2f/n", WaterResult.WaterSplineData.WaterDepth);
+	Out.Appendf("HitResult: %s/n", *WaterResult.HitResult.ToString());
+}
+
+bool FChaosWaterResultData::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
+{
+	return false;
+}
+
+void FChaosWaterResultData::Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct)
+{
+	*this = static_cast<const FChaosWaterResultData&>((Pct < 0.5f) ? From : To);
+}
+
+void FChaosWaterResultData::Merge(const FMoverDataStructBase& From)
+{
+}
+
+void FChaosWaterResultData::Decay(float DecayAmount)
+{
+}
+
 void FChaosNetInstantMovementEffectsQueue::Add(const FScheduledInstantMovementEffect& InScheduledEffect, int32 IssuanceServerFrame, uint8 UniqueID)
 {
 	TCheckedObjPtr<FInstantMovementEffect> InstantMovementEffect = InScheduledEffect.Effect.Get();
