@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Templates/UnrealTypeTraits.h"
+#include "Templates/ValueOrError.h"
 #include "UObject/Class.h"
 
 class UPropertyBagHierarchyRoot;
@@ -129,4 +130,20 @@ namespace UE::StructUtils
 	COREUOBJECT_API void AppendPropertyDescs(FXxHash64Builder& HashBuilder, const FPropertyBagPropertyDesc& Desc);
 
 	COREUOBJECT_API uint64 CalcPropertyDescArrayHash(const TConstArrayView<FPropertyBagPropertyDesc> Descs);
+
+	/**
+	 * Return the numerical value (not in container).
+	 * Works with property of type: bool, int8, uint8, int16, uint16, int32, uint32, int64, uint64, float, double, enum.
+	 */
+	COREUOBJECT_API TValueOrError<int64, void> GetPropertyValueAsInt64(TNotNull<const FProperty*> InProperty, TNotNull<const void*> Address);
+	COREUOBJECT_API TValueOrError<uint64, void> GetPropertyValueAsUInt64(TNotNull<const FProperty*> InProperty, TNotNull<const void*> Address);
+	COREUOBJECT_API TValueOrError<double, void> GetPropertyValueAsDouble(TNotNull<const FProperty*> InProperty, TNotNull<const void*> Address);
+
+	/**
+	 * Set the numerical value (not in container).
+	 * Works with property of type: bool, int8, uint8, int16, uint16, int32, uint32, int64, uint64, float, double, enum.
+	 */
+	COREUOBJECT_API bool SetPropertyValueFromInt64(TNotNull<const FProperty*> InProperty, TNotNull<void*> Address, int64 Value);
+	COREUOBJECT_API bool SetPropertyValueFromUInt64(TNotNull<const FProperty*> InProperty, TNotNull<void*> Address, uint64 Value);
+	COREUOBJECT_API bool SetPropertyValueFromDouble(TNotNull<const FProperty*> InProperty, TNotNull<void*> Address, double Value);
 }

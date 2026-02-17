@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Graph/MovieGraphValueUtils.h"
 
@@ -102,6 +102,18 @@ bool UE::MovieGraph::ValueUtils::GetTypesForFProperty(
 			OutValueType = EMovieGraphValueType::SoftClass;
 			OutValueTypeObject = CastField<FSoftClassProperty>(InProperty)->MetaClass;
 		}
+	}
+	else if (InProperty->IsA<FInt8Property>())
+	{
+		OutValueType = EMovieGraphValueType::Int8;
+	}
+	else if (InProperty->IsA<FInt16Property>())
+	{
+		OutValueType = EMovieGraphValueType::Int16;
+	}
+	else if (InProperty->IsA<FUInt16Property>())
+	{
+		OutValueType = EMovieGraphValueType::UInt16;
 	}
 	else if (InProperty->IsA<FUInt32Property>())
 	{

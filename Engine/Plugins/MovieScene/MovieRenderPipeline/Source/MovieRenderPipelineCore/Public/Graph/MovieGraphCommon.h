@@ -28,6 +28,9 @@ enum class EMovieGraphValueType : uint8
 	SoftObject,
 	Class,
 	SoftClass,
+	Int8,	// Type not fully supported at UI, will work with restrictions to type editing
+	Int16,	// Type not fully supported at UI, will work with restrictions to type editing
+	UInt16,	// Type not fully supported at UI, will work with restrictions to type editing
 	UInt32,	// Type not fully supported at UI, will work with restrictions to type editing
 	UInt64, // Type not fully supported at UI, will work with restrictions to type editing
 

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StructUtils/StructUtils.h"
 
@@ -79,4 +79,191 @@ uint64 UE::StructUtils::CalcPropertyDescArrayHash(const TConstArrayView<FPropert
 		AppendPropertyDescs(HashBuilder, Desc);
 	}
 	return HashBuilder.Finalize().Hash;
+}
+
+TValueOrError<int64, void> UE::StructUtils::GetPropertyValueAsInt64(TNotNull<const FProperty*> InProperty, TNotNull<const void*> Address)
+{
+	if (const FNumericProperty* NumericProperty = CastField<const FNumericProperty>(InProperty))
+	{
+		if (NumericProperty->IsInteger())
+		{
+			return MakeValue(NumericProperty->GetSignedIntPropertyValue(Address));
+		}
+		else if (NumericProperty->IsFloatingPoint())
+		{
+			return MakeValue((int64)NumericProperty->GetFloatingPointPropertyValue(Address));
+		}
+
+	}
+	else if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(InProperty))
+	{
+		const int64 Value = BoolProperty->GetPropertyValue(Address) ? 1 : 0;
+		return MakeValue(Value);
+	}
+	else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
+	{
+		const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+		if (UnderlyingProperty->IsInteger())
+		{
+			return MakeValue(UnderlyingProperty->GetSignedIntPropertyValue(Address));
+		}
+	}
+	return MakeError();
+}
+
+TValueOrError<uint64, void> UE::StructUtils::GetPropertyValueAsUInt64(TNotNull<const FProperty*> InProperty, TNotNull<const void*> Address)
+{
+	if (const FNumericProperty* NumericProperty = CastField<const FNumericProperty>(InProperty))
+	{
+		if (NumericProperty->IsInteger())
+		{
+			return MakeValue(NumericProperty->GetUnsignedIntPropertyValue(Address));
+		}
+		else if (NumericProperty->IsFloatingPoint())
+		{
+			return MakeValue((uint64)NumericProperty->GetFloatingPointPropertyValue(Address));
+		}
+	}
+	else if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(InProperty))
+	{
+		const uint64 Value = BoolProperty->GetPropertyValue(Address) ? 1 : 0;
+		return MakeValue(Value);
+	}
+	else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
+	{
+		const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+		if (UnderlyingProperty->IsInteger())
+		{
+			return MakeValue(UnderlyingProperty->GetUnsignedIntPropertyValue(Address));
+		}
+	}
+	return MakeError();
+}
+
+TValueOrError<double, void> UE::StructUtils::GetPropertyValueAsDouble(TNotNull<const FProperty*> InProperty, TNotNull<const void*> Address)
+{
+	if (const FNumericProperty* NumericProperty = CastField<const FNumericProperty>(InProperty))
+	{
+		if (NumericProperty->IsInteger())
+		{
+			return MakeValue((double)NumericProperty->GetSignedIntPropertyValue(Address));
+		}
+		else if (NumericProperty->IsFloatingPoint())
+		{
+			return MakeValue(NumericProperty->GetFloatingPointPropertyValue(Address));
+		}
+	}
+	else if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(InProperty))
+	{
+		const double Value = BoolProperty->GetPropertyValue(Address) ? 1.0 : 0.0;
+		return MakeValue(Value);
+	}
+	else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
+	{
+		const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+		if (UnderlyingProperty->IsInteger())
+		{
+			return MakeValue((double)UnderlyingProperty->GetSignedIntPropertyValue(Address));
+		}
+	}
+	return MakeError();
+}
+
+bool UE::StructUtils::SetPropertyValueFromInt64(TNotNull<const FProperty*> InProperty, TNotNull<void*> Address, const int64 Value)
+{
+	if (const FNumericProperty* NumericProperty = CastField<const FNumericProperty>(InProperty))
+	{
+		if (NumericProperty->IsInteger())
+		{
+			NumericProperty->SetIntPropertyValue(Address, Value);
+			return true;
+		}
+		else if (NumericProperty->IsFloatingPoint())
+		{
+			NumericProperty->SetFloatingPointPropertyValue(Address, (double)Value);
+			return true;
+		}
+	}
+	else if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(InProperty))
+	{
+		const bool bValue = Value != 0;
+		BoolProperty->SetPropertyValue(Address, bValue);
+		return true;
+	}
+	else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
+	{
+		const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+		if (UnderlyingProperty->IsInteger())
+		{
+			UnderlyingProperty->SetIntPropertyValue(Address, Value);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool UE::StructUtils::SetPropertyValueFromUInt64(TNotNull<const FProperty*> InProperty, TNotNull<void*> Address, uint64 Value)
+{
+	if (const FNumericProperty* NumericProperty = CastField<const FNumericProperty>(InProperty))
+	{
+		if (NumericProperty->IsInteger())
+		{
+			NumericProperty->SetIntPropertyValue(Address, Value);
+			return true;
+		}
+		else if (NumericProperty->IsFloatingPoint())
+		{
+			NumericProperty->SetFloatingPointPropertyValue(Address, (double)Value);
+			return true;
+		}
+	}
+	else if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(InProperty))
+	{
+		const bool bValue = Value != 0;
+		BoolProperty->SetPropertyValue(Address, bValue);
+		return true;
+	}
+	else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
+	{
+		const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+		if (UnderlyingProperty->IsInteger())
+		{
+			UnderlyingProperty->SetIntPropertyValue(Address, Value);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool UE::StructUtils::SetPropertyValueFromDouble(TNotNull<const FProperty*> InProperty, TNotNull<void*> Address, double Value)
+{
+	if (const FNumericProperty* NumericProperty = CastField<const FNumericProperty>(InProperty))
+	{
+		if (NumericProperty->IsInteger())
+		{
+			NumericProperty->SetIntPropertyValue(Address, FMath::RoundToInt64(Value));
+			return true;
+		}
+		else if (NumericProperty->IsFloatingPoint())
+		{
+			NumericProperty->SetFloatingPointPropertyValue(Address, Value);
+			return true;
+		}
+	}
+	else if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(InProperty))
+	{
+		const bool bValue = !(FMath::IsNearlyZero(Value));
+		BoolProperty->SetPropertyValue(Address, bValue);
+		return true;
+	}
+	else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
+	{
+		const FNumericProperty* UnderlyingProperty = EnumProperty->GetUnderlyingProperty();
+		if (UnderlyingProperty->IsInteger())
+		{
+			UnderlyingProperty->SetIntPropertyValue(Address, FMath::RoundToInt64(Value));
+			return true;
+		}
+	}
+	return false;
 }

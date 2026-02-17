@@ -356,8 +356,11 @@ private:
 		// This generic mechanism should consider the entirety of the PropertyBag interface and be applied consistently.
 		if ((std::is_same_v<T, bool> && InDesc.ValueType == EPropertyBagPropertyType::Bool)
 			|| (std::is_same_v<T, uint8> && InDesc.ValueType == EPropertyBagPropertyType::Byte)
+			|| (std::is_same_v<T, int8> && InDesc.ValueType == EPropertyBagPropertyType::Int8)
+			|| (std::is_same_v<T, int16> && InDesc.ValueType == EPropertyBagPropertyType::Int16)
 			|| (std::is_same_v<T, int32> && InDesc.ValueType == EPropertyBagPropertyType::Int32)
 			|| (std::is_same_v<T, int64> && InDesc.ValueType == EPropertyBagPropertyType::Int64)
+			|| (std::is_same_v<T, uint16> && InDesc.ValueType == EPropertyBagPropertyType::UInt16)
 			|| (std::is_same_v<T, uint32> && InDesc.ValueType == EPropertyBagPropertyType::UInt32)
 			|| (std::is_same_v<T, uint64> && InDesc.ValueType == EPropertyBagPropertyType::UInt64)
 			|| (std::is_same_v<T, float> && InDesc.ValueType == EPropertyBagPropertyType::Float)

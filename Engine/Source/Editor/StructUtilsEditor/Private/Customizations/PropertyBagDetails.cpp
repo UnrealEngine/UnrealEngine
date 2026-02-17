@@ -257,6 +257,7 @@ FEdGraphPinType GetPropertyDescAsPin(const FPropertyBagPropertyDesc& Desc)
 			OutCategory = UEdGraphSchema_K2::PC_Text;
 			break;
 		case EPropertyBagPropertyType::Enum:
+			//Always use the byte type. The compiler will generate the proper FByteProperty or FEnumProperty
 			OutCategory = UEdGraphSchema_K2::PC_Byte;
 			OutSubCategoryObject = const_cast<UObject*>(TypeObject.Get());
 			break;
@@ -280,10 +281,19 @@ FEdGraphPinType GetPropertyDescAsPin(const FPropertyBagPropertyDesc& Desc)
 			OutCategory = UEdGraphSchema_K2::PC_SoftClass;
 			OutSubCategoryObject = const_cast<UObject*>(TypeObject.Get());
 			break;
-		case EPropertyBagPropertyType::UInt32:	// Warning : Type only partially supported (Blueprint does not support unsigned type)
+		case EPropertyBagPropertyType::Int8:	// Warning : Type only partially supported (Blueprint does not support the int8 type)
 			OutCategory = UEdGraphSchema_K2::PC_Int;
 			break;
-		case EPropertyBagPropertyType::UInt64:	// Warning : Type only partially supported (Blueprint does not support unsigned type)
+		case EPropertyBagPropertyType::Int16:	// Warning : Type only partially supported (Blueprint does not support the int16 type)
+			OutCategory = UEdGraphSchema_K2::PC_Int;
+			break;
+		case EPropertyBagPropertyType::UInt16:	// Warning : Type only partially supported (Blueprint does not support the uint16 type)
+			OutCategory = UEdGraphSchema_K2::PC_Int;
+			break;
+		case EPropertyBagPropertyType::UInt32:	// Warning : Type only partially supported (Blueprint does not support the uint32 type)
+			OutCategory = UEdGraphSchema_K2::PC_Int;
+			break;
+		case EPropertyBagPropertyType::UInt64:	// Warning : Type only partially supported (Blueprint does not support the uint64 type)
 			OutCategory = UEdGraphSchema_K2::PC_Int64;
 			break;
 		default:
@@ -303,6 +313,42 @@ FEdGraphPinType GetPropertyDescAsPin(const FPropertyBagPropertyDesc& Desc)
 	}
 
 	return PinType;
+}
+
+bool CanCreateValidGraphPinTypeForPropertyDesc(const FPropertyBagPropertyDesc& Desc)
+{
+	auto IsValidType = [](EPropertyBagPropertyType Type, const TObjectPtr<const UObject>& TypeObject)
+		{
+			switch (Type)
+			{
+			case EPropertyBagPropertyType::Int8:
+			case EPropertyBagPropertyType::Int16:
+			case EPropertyBagPropertyType::UInt16:
+			case EPropertyBagPropertyType::UInt32:
+				return false;
+			case EPropertyBagPropertyType::Enum:
+			case EPropertyBagPropertyType::Struct:
+			case EPropertyBagPropertyType::Object:
+			case EPropertyBagPropertyType::SoftObject:
+			case EPropertyBagPropertyType::Class:
+			case EPropertyBagPropertyType::SoftClass:
+				return TypeObject != nullptr;
+			default:
+				return true;
+			}
+		};
+
+	if (Desc.ContainerTypes.Num() > 1)
+	{
+		return false;
+	}
+
+	if (Desc.KeyType != EPropertyBagPropertyType::None && !IsValidType(Desc.KeyType, Desc.KeyTypeObject))
+	{
+		return false;
+	}
+
+	return IsValidType(Desc.ValueType, Desc.ValueTypeObject);
 }
 
 namespace Private
