@@ -19,7 +19,10 @@ const FSearchIndexAsset* FDatabasePoseIdx::GetSearchIndexAsset(bool bMandatory) 
 {
 	if (bMandatory)
 	{
-		check(IsValid());
+		if (!ensure(IsValid()))
+		{
+			return nullptr;
+		}
 	}
 	else if (!IsValid())
 	{
@@ -33,7 +36,7 @@ const UAnimationAsset* FDatabasePoseIdx::GetCurrentResultAnimationAsset() const
 {
 	if (const FSearchIndexAsset* SearchIndexAsset = GetSearchIndexAsset())
 	{
-		return Database->GetDatabaseAnimationAsset(*SearchIndexAsset)->GetAnimationAssetForRole(Database->Schema->GetDefaultRole());
+		return Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx())->GetAnimationAssetForRole(Database->Schema->GetDefaultRole());
 	}
 	return nullptr;
 }
@@ -42,7 +45,7 @@ const UAnimationAsset* FDatabasePoseIdx::GetCurrentResultAnimationAsset(const FR
 {
 	if (const FSearchIndexAsset* SearchIndexAsset = GetSearchIndexAsset())
 	{
-		return Database->GetDatabaseAnimationAsset(*SearchIndexAsset)->GetAnimationAssetForRole(Role);
+		return Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx())->GetAnimationAssetForRole(Role);
 	}
 	return nullptr;
 }
@@ -60,7 +63,7 @@ bool FSearchResult::DebugValidate() const
 	{
 		const FSearchIndex& SearchIndex = Database->GetSearchIndex();
 		const FSearchIndexAsset& SearchIndexAsset = SearchIndex.GetAssetForPose(PoseIdx);
-		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset))
+		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset.GetSourceAssetIdx()))
 		{
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			const float RealAssetTime = AssetTime * SearchIndexAsset.GetToRealTimeFactor();
@@ -84,7 +87,7 @@ bool FSearchResult::DebugValidate() const
 
 void FSearchResult::UpdateWithNormalizedTime(float NormalizedTime)
 {
-	check(DebugValidate());
+	ensure(DebugValidate());
 
 	if (IsValid())
 	{
@@ -93,26 +96,28 @@ void FSearchResult::UpdateWithNormalizedTime(float NormalizedTime)
 		const float RealTime = NormalizedTime * SearchIndexAsset.GetToRealTimeFactor();
 		
 #if WITH_EDITOR && DO_CHECK
-		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset);
-		check(DatabaseAnimationAssetBase);
-		if (Cast<UBlendSpace>(DatabaseAnimationAssetBase->GetAnimationAssetForRole(Database->Schema->GetDefaultRole())))
+		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset.GetSourceAssetIdx());
+		if (ensure(DatabaseAnimationAssetBase))
 		{
-			const float PlayLength = DatabaseAnimationAssetBase->GetPlayLength(SearchIndexAsset.GetBlendParameters());
-			if (PlayLength > UE_KINDA_SMALL_NUMBER)
+			if (Cast<UBlendSpace>(DatabaseAnimationAssetBase->GetAnimationAssetForRole(Database->Schema->GetDefaultRole())))
 			{
-				// Asset player time for blendspaces is normalized [0, 1] so we need to convert 
-				// to a real time before we advance it
-				check(NormalizedTime >= 0.f && NormalizedTime <= 1.f);
-				check(FMath::IsNearlyEqual(RealTime, NormalizedTime * PlayLength));
+				const float PlayLength = DatabaseAnimationAssetBase->GetPlayLength(SearchIndexAsset.GetBlendParameters());
+				if (PlayLength > UE_KINDA_SMALL_NUMBER)
+				{
+					// Asset player time for blendspaces is normalized [0, 1] so we need to convert 
+					// to a real time before we advance it
+					ensure(NormalizedTime >= 0.f && NormalizedTime <= 1.f);
+					ensure(FMath::IsNearlyEqual(RealTime, NormalizedTime * PlayLength));
+				}
+				else
+				{
+					ensure(FMath::IsNearlyEqual(SearchIndexAsset.GetToRealTimeFactor(), 1.f));
+				}
 			}
 			else
 			{
-				check(FMath::IsNearlyEqual(SearchIndexAsset.GetToRealTimeFactor(), 1.f));
+				ensure(FMath::IsNearlyEqual(SearchIndexAsset.GetToRealTimeFactor(), 1.f));
 			}
-		}
-		else
-		{
-			check(FMath::IsNearlyEqual(SearchIndexAsset.GetToRealTimeFactor(), 1.f));
 		}
 #endif // WITH_EDITOR && DO_CHECK
 		
@@ -126,40 +131,42 @@ void FSearchResult::UpdateWithNormalizedTime(float NormalizedTime)
 		Reset();
 	}
 	
-	check(DebugValidate());
+	ensure(DebugValidate());
 }
 
 void FSearchResult::UpdateWithRealTime(float RealTime)
 {
-	check(DebugValidate());
+	ensure(DebugValidate());
 
 	if (IsValid())
 	{
 		const FSearchIndexAsset& SearchIndexAsset = Database->GetSearchIndex().GetAssetForPose(PoseIdx);
-		check(SearchIndexAsset.GetToRealTimeFactor() > UE_KINDA_SMALL_NUMBER);
+		ensure(SearchIndexAsset.GetToRealTimeFactor() > UE_KINDA_SMALL_NUMBER);
 		const float NormalizedTime = RealTime / SearchIndexAsset.GetToRealTimeFactor();
 
 #if WITH_EDITOR && DO_CHECK
-		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset);
-		check(DatabaseAnimationAssetBase);
-		if (Cast<UBlendSpace>(DatabaseAnimationAssetBase->GetAnimationAssetForRole(Database->Schema->GetDefaultRole())))
+		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset.GetSourceAssetIdx());
+		if (ensure(DatabaseAnimationAssetBase))
 		{
-			const float PlayLength = DatabaseAnimationAssetBase->GetPlayLength(SearchIndexAsset.GetBlendParameters());
-			if (PlayLength > UE_KINDA_SMALL_NUMBER)
+			if (Cast<UBlendSpace>(DatabaseAnimationAssetBase->GetAnimationAssetForRole(Database->Schema->GetDefaultRole())))
 			{
-				// Asset player time for blendspaces is normalized [0, 1] so we need to convert 
-				// to a real time before we advance it
-				check(RealTime >= 0.f && RealTime <= PlayLength);
-				check(FMath::IsNearlyEqual(NormalizedTime, PlayLength > UE_KINDA_SMALL_NUMBER ? RealTime / PlayLength : 0.f));
+				const float PlayLength = DatabaseAnimationAssetBase->GetPlayLength(SearchIndexAsset.GetBlendParameters());
+				if (PlayLength > UE_KINDA_SMALL_NUMBER)
+				{
+					// Asset player time for blendspaces is normalized [0, 1] so we need to convert 
+					// to a real time before we advance it
+					ensure(RealTime >= 0.f && RealTime <= PlayLength);
+					ensure(FMath::IsNearlyEqual(NormalizedTime, PlayLength > UE_KINDA_SMALL_NUMBER ? RealTime / PlayLength : 0.f));
+				}
+				else
+				{
+					ensure(FMath::IsNearlyEqual(SearchIndexAsset.GetToRealTimeFactor(), 1.f));
+				}
 			}
 			else
 			{
-				check(FMath::IsNearlyEqual(SearchIndexAsset.GetToRealTimeFactor(), 1.f));
+				ensure(FMath::IsNearlyEqual(SearchIndexAsset.GetToRealTimeFactor(), 1.f));
 			}
-		}
-		else
-		{
-			check(FMath::IsNearlyEqual(SearchIndexAsset.GetToRealTimeFactor(), 1.f));
 		}
 #endif // WITH_EDITOR && DO_CHECK
 
@@ -173,21 +180,28 @@ void FSearchResult::UpdateWithRealTime(float RealTime)
 		Reset();
 	}
 	
-	check(DebugValidate());
+	ensure(DebugValidate());
 }
 
 bool FSearchResult::IsEventSearchFromTag(const FGameplayTag& EventTag) const
 {
-	check(IsValid());
-	return Database->GetSearchIndex().EventData.IsPoseFromEventTag(EventPoseIdx, EventTag);
+	if (ensure(IsValid()))
+	{
+		return Database->GetSearchIndex().EventData.IsPoseFromEventTag(EventPoseIdx, EventTag);
+	}
+	return false;
 }
 
 float FSearchResult::CalculateTimeToEvent() const
 {
-	check(IsValid() && IsEventSearchResult());
+	if (!ensure(IsValid() && IsEventSearchResult()))
+	{
+		return 0.f;
+	}
+	
 	const FSearchIndex& SearchIndex = Database->GetSearchIndex();
 
-	check(SearchIndex.PoseMetadata[PoseIdx].GetAssetIndex() == SearchIndex.PoseMetadata[EventPoseIdx].GetAssetIndex());
+	ensure(SearchIndex.PoseMetadata[PoseIdx].GetAssetIndex() == SearchIndex.PoseMetadata[EventPoseIdx].GetAssetIndex());
 	const FSearchIndexAsset& SearchIndexAsset = SearchIndex.GetAssetForPose(PoseIdx);
 
 	// @todo: the mathc here can be simplified between GetDeltaTimeBetweenPoseIndexes and GetTimeFromPoseIndex methods
@@ -229,7 +243,7 @@ FSearchResults_Single::FSearchResults_Single()
 {
 	UpdateWith = [this](const FSearchResult& SearchResult)
 		{
-			check(SearchResult.IsValid());
+			ensure(SearchResult.IsValid());
 			if (SearchResult.PoseCost < SingleSearchResult.PoseCost)
 			{
 				SingleSearchResult = SearchResult;
@@ -241,7 +255,7 @@ FSearchResults_Single::FSearchResults_Single()
 			if (SingleSearchResult.IsValid() && !SingleSearchResult.IsAssetTimeValid())
 			{
 				SingleSearchResult.SetAssetTime(SingleSearchResult.Database->GetNormalizedAssetTime(SingleSearchResult.PoseIdx));
-				check(SingleSearchResult.DebugValidate());
+				ensure(SingleSearchResult.DebugValidate());
 			}
 		};
 
@@ -266,12 +280,12 @@ FSearchResults_Single::FSearchResults_Single()
 FSearchResults_Multi::FSearchResults_Multi(int32 InMaxNumberOfWantedResults)
 	: MaxNumberOfWantedResults(InMaxNumberOfWantedResults)
 {
-	check(MaxNumberOfWantedResults > 0); // or else we need to refine the logic in UpdateWith
+	ensure(MaxNumberOfWantedResults > 0); // or else we need to refine the logic in UpdateWith
 	SearchResults.Reserve(MaxNumberOfWantedResults);
 
 	UpdateWith = [this](const FSearchResult& SearchResult)
 		{
-			check(SearchResult.IsValid());
+			ensure(SearchResult.IsValid());
 			if (SearchResults.Num() < MaxNumberOfWantedResults)
 			{
 				SearchResults.Add(SearchResult);
@@ -302,11 +316,11 @@ FSearchResults_Multi::FSearchResults_Multi(int32 InMaxNumberOfWantedResults)
 		{
 			for (FSearchResult& SearchResult : SearchResults)
 			{
-				check(SearchResult.IsValid());
+				ensure(SearchResult.IsValid());
 				if (!SearchResult.IsAssetTimeValid())
 				{
 					SearchResult.SetAssetTime(SearchResult.Database->GetNormalizedAssetTime(SearchResult.PoseIdx));
-					check(SearchResult.DebugValidate());
+					ensure(SearchResult.DebugValidate());
 				}
 			}
 		};
@@ -349,7 +363,7 @@ FSearchResults_AssetBests::FSearchResults_AssetBests()
 {
 	UpdateWith = [this](const FSearchResult& SearchResult)
 		{
-			check(SearchResult.IsValid());
+			ensure(SearchResult.IsValid());
 			if (const FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
 			{
 				FSourceAssetIdxToBestSearchResult& SourceAssetIdxToBestSearchResult = PerDatabaseSourceAssetIdxToBestSearchResult.FindOrAdd(SearchResult.Database.Get());
@@ -368,11 +382,11 @@ FSearchResults_AssetBests::FSearchResults_AssetBests()
 				for (TPair<int32, FSearchResult>& SourceAssetIdxToBestSearchResultPair : PerDatabaseSourceAssetIdxToBestSearchResultPair.Value)
 				{
 					FSearchResult& BestSearchResultForSourceAssetIdx = SourceAssetIdxToBestSearchResultPair.Value;
-					check(BestSearchResultForSourceAssetIdx.IsValid());
+					ensure(BestSearchResultForSourceAssetIdx.IsValid());
 					if (!BestSearchResultForSourceAssetIdx.IsAssetTimeValid())
 					{
 						BestSearchResultForSourceAssetIdx.SetAssetTime(BestSearchResultForSourceAssetIdx.Database->GetNormalizedAssetTime(BestSearchResultForSourceAssetIdx.PoseIdx));
-						check(BestSearchResultForSourceAssetIdx.DebugValidate());
+						ensure(BestSearchResultForSourceAssetIdx.DebugValidate());
 					}
 				}
 			}
@@ -473,10 +487,12 @@ void FSearchResults_AssetBests::Shrink(int32 MaxNumResults)
 		for (const FSearchResult& BestSearchResult : BestSearchResults)
 		{
 			const FSearchIndexAsset* SearchIndexAsset = BestSearchResult.GetSearchIndexAsset();
-			check(SearchIndexAsset);
-			FSourceAssetIdxToBestSearchResult& SourceAssetIdxToBestSearchResult = PerDatabaseSourceAssetIdxToBestSearchResult.FindOrAdd(BestSearchResult.Database.Get());
-			FSearchResult& BestSearchResultForSourceAssetIdx = SourceAssetIdxToBestSearchResult.FindOrAdd(SearchIndexAsset->GetSourceAssetIdx());
-			BestSearchResultForSourceAssetIdx = BestSearchResult;
+			if (ensure(SearchIndexAsset))
+			{
+				FSourceAssetIdxToBestSearchResult& SourceAssetIdxToBestSearchResult = PerDatabaseSourceAssetIdxToBestSearchResult.FindOrAdd(BestSearchResult.Database.Get());
+				FSearchResult& BestSearchResultForSourceAssetIdx = SourceAssetIdxToBestSearchResult.FindOrAdd(SearchIndexAsset->GetSourceAssetIdx());
+				BestSearchResultForSourceAssetIdx = BestSearchResult;
+			}
 		}
 	}
 }
@@ -491,25 +507,26 @@ bool FPoseSearchBlueprintResult::InitFrom(const UE::PoseSearch::FSearchResult& S
 	{
 		const UPoseSearchDatabase* Database = SearchResult.Database.Get();
 
-		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = Database->GetDatabaseAnimationAsset(*SearchIndexAsset);
-		check(DatabaseAsset);
-		
-		SelectedAnim = DatabaseAsset->GetAnimationAsset();
-		SelectedTime = SearchResult.GetAssetTime();
-		bIsContinuingPoseSearch = SearchResult.bIsContinuingPoseSearch;
-		WantedPlayRate = InWantedPlayRate;
-		bLoop = SearchIndexAsset->IsLooping();
-		bIsMirrored = SearchIndexAsset->IsMirrored();
-		BlendParameters = SearchIndexAsset->GetBlendParameters();
-		SelectedDatabase = Database;
-		SearchCost = SearchResult.PoseCost;
-		Role = Database->Schema->GetDefaultRole();
+		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx());
+		if (ensure(DatabaseAsset))
+		{
+			SelectedAnim = DatabaseAsset->GetAnimationAsset();
+			SelectedTime = SearchResult.GetAssetTime();
+			bIsContinuingPoseSearch = SearchResult.bIsContinuingPoseSearch;
+			WantedPlayRate = InWantedPlayRate;
+			bLoop = SearchIndexAsset->IsLooping();
+			bIsMirrored = SearchIndexAsset->IsMirrored();
+			BlendParameters = SearchIndexAsset->GetBlendParameters();
+			SelectedDatabase = Database;
+			SearchCost = SearchResult.PoseCost;
+			Role = Database->Schema->GetDefaultRole();
 
-		bIsInteraction = false;
-		ActorRootTransforms.Reset();
-		ActorRootBoneTransforms.Reset();
-		AnimContexts.Reset();
-		return true;
+			bIsInteraction = false;
+			ActorRootTransforms.Reset();
+			ActorRootBoneTransforms.Reset();
+			AnimContexts.Reset();
+			return true;
+		}
 	}
 	
 	*this = FPoseSearchBlueprintResult();

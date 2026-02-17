@@ -847,6 +847,8 @@ namespace UE::PoseSearch
 				PoseSearchDatabase->Modify();
 
 				ViewModelPtr->SetDisableReselection(AssetTreeNode->SourceAssetIdx, NewCheckboxState == ECheckBoxState::Checked ? true : false);
+			
+				PoseSearchDatabase->PostEditChange();
 
 				SkeletonView.Pin()->RefreshTreeView(false, true);
 			}

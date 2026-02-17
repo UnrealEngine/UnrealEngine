@@ -21,36 +21,6 @@ void UPoseSearchDatabaseReflectionBase::SetSourceLink(
 	AssetTreeWidget = InAssetTreeWidget;
 }
 
-void UPoseSearchDatabaseReflectionBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	// Skip changes during EPropertyChangeType::Interactive since they are always followed by a PostEditChangeProperty() call
-	// with EPropertyChangeType::ValueSet holding the final values.
-	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Interactive)
-	{
-		return;
-	}
-	
-	if (ApplyChanges())
-	{
-		const bool bShouldRefreshView = (PropertyChangedEvent.Property == nullptr) || !PropertyChangedEvent.Property->IsA(FFloatProperty::StaticClass());
-		AssetTreeWidget->FinalizeTreeChanges(true, bShouldRefreshView);
-
-		if (const TSharedPtr<UE::PoseSearch::FDatabaseAssetTreeNode> AssetTreeNode = WeakAssetTreeNode.Pin())
-		{
-			if (const TSharedPtr<UE::PoseSearch::FDatabaseViewModel> ViewModel = AssetTreeNode->EditorViewModel.Pin())
-			{
-				UPoseSearchDatabase* Database = ViewModel->GetPoseSearchDatabase();
-				if (IsValid(Database))
-				{
-					Database->Modify();
-				}
-			}
-		}
-	}
-}
-
 bool UPoseSearchDatabaseAnimationAssetReflection::ApplyChanges() 
 {
 	if (UObject* AnimationAsset = DatabaseAnimationAsset.GetAnimationAsset())
@@ -73,11 +43,11 @@ bool UPoseSearchDatabaseAnimationAssetReflection::ApplyChanges()
 			UPoseSearchDatabase* Database = ViewModel->GetPoseSearchDatabase();
 			if (IsValid(Database))
 			{
-				if (FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAssetPtr = Database->GetMutableDatabaseAnimationAsset(AssetTreeNode->SourceAssetIdx))
+				if (const FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAssetPtr = Database->GetDatabaseAnimationAsset(AssetTreeNode->SourceAssetIdx))
 				{
 					if (*DatabaseAnimationAssetPtr != DatabaseAnimationAsset)
 					{
-						*DatabaseAnimationAssetPtr = DatabaseAnimationAsset;
+						Database->SetAnimationAssetAt(DatabaseAnimationAsset, AssetTreeNode->SourceAssetIdx);
 						return true;
 					}
 				}

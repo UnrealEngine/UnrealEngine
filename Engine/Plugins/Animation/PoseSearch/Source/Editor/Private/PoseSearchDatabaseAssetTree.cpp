@@ -32,10 +32,6 @@
 
 namespace UE::PoseSearch
 {
-	SDatabaseAssetTree::~SDatabaseAssetTree()
-	{
-	}
-
 	void SDatabaseAssetTree::Construct(
 		const FArguments& InArgs, 
 		TSharedRef<FDatabaseViewModel> InEditorViewModel)
@@ -226,7 +222,7 @@ namespace UE::PoseSearch
 
 		// Empty node data.
 		RootNodes.Reset();
-		AllNodes.Reset();
+		//AllNodes.Reset();
 
 		const UPoseSearchDatabase* Database = ViewModel->GetPoseSearchDatabase();
 		if (!IsValid(Database))
@@ -293,7 +289,7 @@ namespace UE::PoseSearch
 
 						// Keep track of node
 						RootNodes.Add(SequenceGroupNode);
-						AllNodes.Add(SequenceGroupNode);
+						//AllNodes.Add(SequenceGroupNode);
 					}
 				}
 			}
@@ -421,6 +417,8 @@ namespace UE::PoseSearch
 				++AddedAssets;
 			}
 			
+			PoseSearchDatabase->PostEditChange();
+
 			GWarn->EndSlowTask();
 		}
 
@@ -689,7 +687,7 @@ namespace UE::PoseSearch
 	{
 		TArray<TSharedPtr<FDatabaseAssetTreeNode>> NewSelectedNodes;
 
-		for (const TSharedPtr<FDatabaseAssetTreeNode>& Node : AllNodes)
+		for (const TSharedPtr<FDatabaseAssetTreeNode>& Node : RootNodes)
 		{
 			const bool bFoundNode = PreviouslySelectedNodes.ContainsByPredicate([Node](const TSharedPtr<FDatabaseAssetTreeNode>& PrevSelectedNode) { return PrevSelectedNode->SourceAssetIdx == Node->SourceAssetIdx; });
 			if (bFoundNode)
@@ -903,6 +901,8 @@ namespace UE::PoseSearch
 					ViewModel->SetIsEnabled(SelectedNode->SourceAssetIdx, bIsEnabled);
 				}
 
+				PoseSearchDatabase->PostEditChange();
+
 				FinalizeTreeChanges();
 			}
 		}
@@ -924,6 +924,8 @@ namespace UE::PoseSearch
 				{
 					ViewModel->SetMirrorOption(SelectedNode->SourceAssetIdx, InMirrorOption);
 				}
+
+				PoseSearchDatabase->PostEditChange();
 
 				FinalizeTreeChanges();
 			}
@@ -947,6 +949,8 @@ namespace UE::PoseSearch
 					ViewModel->SetDisableReselection(SelectedNode->SourceAssetIdx, !bIsEnabled);
 				}
 
+				PoseSearchDatabase->PostEditChange();
+
 				RefreshTreeView(false, true);
 			}
 		}
@@ -966,17 +970,19 @@ namespace UE::PoseSearch
 				
 				for (const TSharedPtr<FDatabaseAssetTreeNode>& SelectedNode : SelectedNodes)
 				{
-					if (FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = PoseSearchDatabase->GetMutableDatabaseAnimationAsset(SelectedNode->SourceAssetIdx))
+					if (const FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAsset = PoseSearchDatabase->GetDatabaseAnimationAsset(SelectedNode->SourceAssetIdx))
 					{
-						if (UAnimSequenceBase* AnimSequenceBase = Cast<UAnimSequenceBase>(DatabaseAnimationAssetBase->GetAnimationAsset()))
+						if (UAnimSequenceBase* AnimSequenceBase = Cast<UAnimSequenceBase>(DatabaseAnimationAsset->GetAnimationAsset()))
 						{
 							if (!bModified)
 							{
-								AnimSequenceBase->Modify();
+								PoseSearchDatabase->Modify();
 								bModified = true;
 							}
 							
-							const FFloatInterval SamplingRange = DatabaseAnimationAssetBase->GetEffectiveSamplingRange(FVector::ZeroVector);
+							AnimSequenceBase->Modify();
+
+							const FFloatInterval SamplingRange = DatabaseAnimationAsset->GetEffectiveSamplingRange(FVector::ZeroVector);
 							const float StartTime = SamplingRange.Min;
 							const float Duration = SamplingRange.Max - SamplingRange.Min;
 							const FName TrackName = "PoseSearch";
@@ -988,9 +994,20 @@ namespace UE::PoseSearch
 
 							UAnimNotifyState_PoseSearchBranchIn* PoseSearchBranchIn = CastChecked<UAnimNotifyState_PoseSearchBranchIn>(UAnimationBlueprintLibrary::AddAnimationNotifyStateEvent(AnimSequenceBase, TrackName, StartTime, Duration, UAnimNotifyState_PoseSearchBranchIn::StaticClass()));
 							PoseSearchBranchIn->Database = PoseSearchDatabase;
-							DatabaseAnimationAssetBase->BranchInId = PoseSearchBranchIn->GetBranchInId();
+						
+							AnimSequenceBase->PostEditChange();
+
+							FPoseSearchDatabaseAnimationAsset NewDatabaseAnimationAsset = *DatabaseAnimationAsset;
+							NewDatabaseAnimationAsset.BranchInId = PoseSearchBranchIn->GetBranchInId();
+
+							PoseSearchDatabase->SetAnimationAssetAt(NewDatabaseAnimationAsset, SelectedNode->SourceAssetIdx);
 						}
 					}
+				}
+
+				if (bModified)
+				{
+					PoseSearchDatabase->PostEditChange();
 				}
 
 				PoseSearchDatabase->SynchronizeWithExternalDependencies();
@@ -1019,7 +1036,7 @@ namespace UE::PoseSearch
 
 		if (SourceAssetIdx >= 0)
 		{
-			for (TSharedPtr<FDatabaseAssetTreeNode>& Node : AllNodes)
+			for (TSharedPtr<FDatabaseAssetTreeNode>& Node : RootNodes)
 			{
 				if (Node->SourceAssetIdx == SourceAssetIdx)
 				{

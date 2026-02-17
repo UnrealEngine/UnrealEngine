@@ -4,6 +4,7 @@
 #include "Animation/AnimationAsset.h"
 #include "ChooserColumnHeader.h"
 #include "ContentBrowserModule.h"
+#include "DetailLayoutBuilder.h"
 #include "Editor.h"
 #include "IContentBrowserSingleton.h"
 #include "ObjectChooserWidgetFactories.h"
@@ -12,7 +13,9 @@
 #include "PoseSearch/PoseSearchSchema.h"
 #include "ScopedTransaction.h"
 #include "SPropertyAccessChainWidget.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "Widgets/Input/SNumericEntryBox.h"
+#include "Widgets/Input/STextEntryPopup.h"
 #include "Widgets/SBoxPanel.h"
 
 #define LOCTEXT_NAMESPACE "PoseSearchColumnEditor"
@@ -22,77 +25,209 @@ namespace UE::PoseSearchEditor
 
 TSharedRef<SWidget> CreatePoseSearchColumnWidget(UChooserTable* Chooser, FChooserColumnBase* Column, int RowIndex)
 {
+	using namespace UE::ChooserEditor;
+
 	FPoseSearchColumn* PoseSearchColumn = static_cast<FPoseSearchColumn*>(Column);
-	
+
 	if (RowIndex == UE::ChooserEditor::ColumnWidget_SpecialIndex_Header)
 	{
-		// @todo: avoid reopening the asset picker after tyhe first user choice, or prevent the FPoseSearchColumn creation if no schemas has been selected!
-		if (!PoseSearchColumn->GetDatabaseSchema())
-		{
-			TSharedPtr<SWindow> PickerWindow;
-
-			// asset picker config to select Schema
-			FAssetPickerConfig AssetPickerConfig;
-			AssetPickerConfig.Filter.ClassPaths.Add(UPoseSearchSchema::StaticClass()->GetClassPathName());
-			AssetPickerConfig.Filter.bRecursiveClasses = true;
-			AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
-			AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda([PoseSearchColumn, &PickerWindow](const FAssetData& SelectedAsset)
-				{
-					if (UPoseSearchSchema* Schema = Cast<UPoseSearchSchema>(SelectedAsset.GetAsset()))
-					{
-						FScopedTransaction ScopedTransaction(LOCTEXT("AssignPoseSearchColumnDatabaseSchema", "Assign Pose Search Column Database Schema"));
-						PoseSearchColumn->SetDatabaseSchema(Schema);
-					}
-					PickerWindow->RequestDestroyWindow();
-				});
-
-			// Load the content browser module to display an asset picker
-			FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-			PickerWindow = SNew(SWindow)
-				.Title(LOCTEXT("SelectPoseSearchColumnDatabaseSchema", "Pick Schema for owned Pose Search Database"))
-				.ClientSize(FVector2D(500, 600))
-				.SupportsMinimize(false)
-				.SupportsMaximize(false)
-				[
-					SNew(SBorder)
-						.BorderImage(FAppStyle::GetBrush("Menu.Background"))
-						[
-							ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
-						]
-				];
-		
-			GEditor->EditorAddModalWindow(PickerWindow.ToSharedRef());
-			PickerWindow.Reset();
-		}
-
 		// create column header widget
 		const FSlateBrush* ColumnIcon = FAppStyle::Get().GetBrush("Icons.Search");
 		const FText ColumnTooltip = LOCTEXT("Pose Match Tooltip", "Pose Match: Selects results based on the animations with the best matching poses scored via this column \"Internal Database\", and outputs the StartTime of the best matching animation. AutoPopulate will fill in Column data in case it mismatch the Chooser Table \"Result\" column.");
-		const FText ColumnName = LOCTEXT("Pose Match","Pose Match");
-        		
+		const FText ColumnName = LOCTEXT("Pose Match", "Pose Match");
+
 		TSharedPtr<SWidget> DebugWidget = nullptr;
 
 		return UE::ChooserEditor::MakeColumnHeaderWidget(Chooser, Column, ColumnName, ColumnTooltip, ColumnIcon, DebugWidget);
 	}
 
 	// create cell widget
-	return
-		SNew(STextBlock)
-			.Text_Lambda([RowIndex, PoseSearchColumn]()
+	TSharedRef<SComboButton> Button = SNew(SComboButton)
+		.ContentPadding(0)
+		.ButtonContent()
+		[
+			SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text_Lambda([PoseSearchColumn, RowIndex]()
+					{
+						if (UPoseSearchDatabase* Database = PoseSearchColumn->GetDatabase(RowIndex))
+						{
+							return FText::FromString(Database->GetName());
+						}
+						return LOCTEXT("None", "None");
+					})
+		];
+
+	Button->SetOnGetMenuContent(
+		FOnGetContent::CreateLambda(
+			[Button, Chooser, PoseSearchColumn, RowIndex]()
 			{
-				if (const UObject* Asset = PoseSearchColumn->GetDatabaseAsset(RowIndex))
+				FMenuBuilder MenuBuilder(true, nullptr);
+
+				MenuBuilder.BeginSection(NAME_None, LOCTEXT("DatabaseSelection", "Database"));
 				{
-					return FText::FromString(Asset->GetName());
+					MenuBuilder.AddMenuEntry(
+						LOCTEXT("None", "None"),
+						LOCTEXT("NoDatabase_Tooltip", "Disable this row to be indexed in any Database"),
+						FSlateIcon(),
+						FUIAction(FExecuteAction::CreateLambda([Button, Chooser, PoseSearchColumn, RowIndex]()
+							{
+								const FScopedTransaction Transaction(LOCTEXT("Clear Database From Row", "Clear Database"));
+								Chooser->Modify();
+								Button->SetIsOpen(false);
+								PoseSearchColumn->SwitchDatabase(nullptr, RowIndex);
+								Chooser->PostEditChange();
+							})));
+
+					MenuBuilder.AddMenuEntry(
+						LOCTEXT("New Database", "New Database"),
+						LOCTEXT("NewDatabase_Tooltip", "Create a new database used to index this row asset"),
+						FSlateIcon(),
+						FUIAction(FExecuteAction::CreateLambda([Button, Chooser, PoseSearchColumn, RowIndex]()
+							{
+								Button->SetIsOpen(false);
+
+								// picking a schema for the newly created database
+												
+								// Load the content browser module to display an asset picker
+								FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+
+								FAssetPickerConfig AssetPickerConfig;
+								TSharedPtr<SWindow> PickerWindow;
+								UPoseSearchSchema* TargetSchema = nullptr;
+
+								// The asset picker will only show UPoseSearchSchema(s)
+								AssetPickerConfig.Filter.ClassPaths.Add(UPoseSearchSchema::StaticClass()->GetClassPathName());
+								AssetPickerConfig.Filter.bRecursiveClasses = true;
+
+								// The delegate that fires when an asset was selected
+								AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda([&PickerWindow, &TargetSchema](const FAssetData& SelectedAsset)
+									{
+										//FSlateApplication::Get().DismissAllMenus();
+										TargetSchema = Cast<UPoseSearchSchema>(SelectedAsset.GetAsset());
+										PickerWindow->RequestDestroyWindow();
+									});
+													
+								// The default view mode should be a list view
+								AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
+
+								PickerWindow = SNew(SWindow)
+									.Title(LOCTEXT("CreateDatabaseOptions", "Pick Database Schema"))
+									.ClientSize(FVector2D(500, 600))
+									.SupportsMinimize(false)
+									.SupportsMaximize(false)
+									[
+										SNew(SBorder)
+											.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+											[
+												ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
+											]
+									];
+
+								GEditor->EditorAddModalWindow(PickerWindow.ToSharedRef());
+								PickerWindow.Reset();
+
+								TSharedRef<STextEntryPopup> TextEntry =
+									SNew(STextEntryPopup)
+									.Label(LOCTEXT("NewDatabaseLabel", "New Database Name"))
+									.OnTextCommitted_Lambda([Chooser, PoseSearchColumn, RowIndex, TargetSchema](FText InText, ETextCommit::Type InCommitType)
+										{
+											if (InCommitType == ETextCommit::OnEnter && TargetSchema)
+											{
+												FSlateApplication::Get().DismissAllMenus();
+												FName NewDatabaseName = FName(InText.ToString());
+
+												UChooserTable* RootChooser = Chooser->GetRootChooser();
+												if (NewDatabaseName == NAME_None || FindObject<UObject>(Chooser, NewDatabaseName.ToString()))
+												{
+													NewDatabaseName = MakeUniqueObjectName(Chooser, UChooserTable::StaticClass(), NewDatabaseName);
+												}
+
+												UPoseSearchDatabase* NewDatabase = NewObject<UPoseSearchDatabase>(RootChooser, UPoseSearchDatabase::StaticClass(), NewDatabaseName, RF_Transactional);
+												NewDatabase->Schema = TargetSchema;
+
+												const FScopedTransaction Transaction(LOCTEXT("Assign New Database", "Assign New Database"));
+												RootChooser->Modify();
+												RootChooser->AddNestedObject(NewDatabase);
+
+												PoseSearchColumn->SwitchDatabase(NewDatabase, RowIndex);
+												RootChooser->PostEditChange();
+											}
+										});
+
+								FSlateApplication& SlateApp = FSlateApplication::Get();
+								SlateApp.PushMenu(
+									SlateApp.GetInteractiveTopLevelWindows()[0],
+									FWidgetPath(),
+									TextEntry,
+									SlateApp.GetCursorPos(),
+									FPopupTransitionEffect::TypeInPopup
+								);
+							})));
+
+					MenuBuilder.AddSubMenu(LOCTEXT("Select Existing", "Select Existing"),
+						LOCTEXT("SelectExisting_Tooltip", "Select Existing Embedded UPoseSearchDatabase from this asset"),
+						FNewMenuDelegate::CreateLambda([Button, Chooser, PoseSearchColumn, RowIndex](FMenuBuilder& SubMenuBuilder)
+							{
+								SubMenuBuilder.BeginSection("Existing", LOCTEXT("Existing Databases", "Existing Databases"));
+
+								if (UChooserTable* RootChooser = Chooser->GetRootChooser())
+								{
+									for (UObject* Object : RootChooser->NestedObjects)
+									{
+										if (UPoseSearchDatabase* Database = Cast<UPoseSearchDatabase>(Object))
+										{
+											SubMenuBuilder.AddMenuEntry(FText::FromString(Database->GetName()), LOCTEXT("AddExistingObjectTooltip", "Add a reference to this existing Database."), FSlateIcon(),
+												FUIAction(FExecuteAction::CreateLambda([Button, Chooser, PoseSearchColumn, Database, RowIndex]()
+													{
+														const FScopedTransaction Transaction(LOCTEXT("Set Database", "Set Database"));
+														Chooser->Modify();
+														Button->SetIsOpen(false);
+														PoseSearchColumn->SwitchDatabase(Database, RowIndex);
+														Chooser->PostEditChange();
+													})));
+										}
+									}
+								}
+							}));
 				}
-				return FText();
-			});
+
+				return MenuBuilder.MakeWidget();
+
+			})
+	);
+
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1.0)
+		[
+			Button
+		]
+		+ SHorizontalBox::Slot().AutoWidth()
+		[
+			SNew(SButton)
+				.Text(LOCTEXT("Edit", "Edit"))
+				.OnClicked_Lambda([PoseSearchColumn, RowIndex]()
+					{
+						// Open editor
+						if (UPoseSearchDatabase* Database = PoseSearchColumn->GetDatabase(RowIndex))
+						{
+							if (UAssetEditorSubsystem* AssetEditorSS = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+							{
+								AssetEditorSS->OpenEditorForAsset(Database);
+							}
+						}
+
+						return FReply::Handled();
+					})
+		];
 }
+
 
 void RegisterPoseSearchChooserWidgets()
 {
 	UE::ChooserEditor::FObjectChooserWidgetFactories::RegisterColumnWidgetCreator(FPoseSearchColumn::StaticStruct(), CreatePoseSearchColumnWidget);
 }
-	
-}
+
+} // UE::PoseSearchEditor
 
 #undef LOCTEXT_NAMESPACE

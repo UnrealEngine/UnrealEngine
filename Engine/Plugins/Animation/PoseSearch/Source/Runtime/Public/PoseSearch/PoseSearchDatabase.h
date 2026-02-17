@@ -643,6 +643,7 @@ public:
 	// It'll return INDEX_NONE if it cannot find a pose
 	UE_API int32 GetPoseIndex(const UObject* AnimationAsset, float AnimationAssetTime, bool bMirrored, const FVector& BlendParameters, const UE::PoseSearch::FStackAssetIndexes* AssetIndexesToConsider = nullptr) const;
 
+#if WITH_EDITOR
 	UE_DEPRECATED(5.7, "Use AddAnimationAsset(const FPoseSearchDatabaseAnimationAsset& AnimationAsset) instead")
 	UE_API void AddAnimationAsset(FInstancedStruct AnimationAsset);
 
@@ -651,9 +652,17 @@ public:
 	UE_API void InsertAnimationAssetAt(const FPoseSearchDatabaseAnimationAsset& AnimationAsset, int32 AnimationAssetIndex);
 	UE_API void RemoveAnimationAssetAt(int32 AnimationAssetIndex);
 
+	UE_API void SetAnimationAssetAt(const FPoseSearchDatabaseAnimationAsset& AnimationAsset, int32 AnimationAssetIndex);
+#endif // WITH_EDITOR
+
 	UE_API const FPoseSearchDatabaseAnimationAsset* GetDatabaseAnimationAsset(int32 AnimationAssetIndex) const;
+
+	UE_DEPRECATED(5.8, "Use GetDatabaseAnimationAsset(SearchIndexAsset.GetSourceAssetIdx()) instead")
 	UE_API const FPoseSearchDatabaseAnimationAsset* GetDatabaseAnimationAsset(const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset) const;
+
+	UE_DEPRECATED(5.8, "Use SetAnimationAssetAt(AnimationAsset, AnimationAssetIndex) instead")
 	UE_API FPoseSearchDatabaseAnimationAsset* GetMutableDatabaseAnimationAsset(int32 AnimationAssetIndex);
+	UE_DEPRECATED(5.8, "Use SetAnimationAssetAt(AnimationAsset, SearchIndexAsset.GetSourceAssetIdx()) instead")
 	UE_API FPoseSearchDatabaseAnimationAsset* GetMutableDatabaseAnimationAsset(const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset);
 
 	template<typename TDatabaseAnimationAsset> UE_DEPRECATED(5.7, "Use the non templated version of this API") const TDatabaseAnimationAsset* GetDatabaseAnimationAsset(int32 AnimationAssetIndex) const;
@@ -750,11 +759,8 @@ inline const TDatabaseAnimationAsset* UPoseSearchDatabase::GetDatabaseAnimationA
 	if (std::is_same<TDatabaseAnimationAsset, FPoseSearchDatabaseAnimationAsset>::value ||
 		std::is_same<TDatabaseAnimationAsset, FPoseSearchDatabaseAnimationAssetBase>::value)
 	{
-		if (DatabaseAnimationAssets.IsValidIndex(AnimationAssetIndex))
-		{
-			// using reinterpret_cast to be able to compile this method even with other types (that will return null)
-			return reinterpret_cast<const TDatabaseAnimationAsset*>(&DatabaseAnimationAssets[AnimationAssetIndex]);
-		}
+		// using reinterpret_cast to be able to compile this method even with other types (that will return null)
+		return reinterpret_cast<const TDatabaseAnimationAsset*>(GetDatabaseAnimationAsset(AnimationAssetIndex));
 	}
 	
 	return nullptr;
@@ -774,11 +780,8 @@ inline TDatabaseAnimationAsset* UPoseSearchDatabase::GetMutableDatabaseAnimation
 	if (std::is_same<TDatabaseAnimationAsset, FPoseSearchDatabaseAnimationAsset>::value ||
 		std::is_same<TDatabaseAnimationAsset, FPoseSearchDatabaseAnimationAssetBase>::value)
 	{
-		if (DatabaseAnimationAssets.IsValidIndex(AnimationAssetIndex))
-		{
-			// using reinterpret_cast to be able to compile this method even with other types (that will return null)
-			return reinterpret_cast<TDatabaseAnimationAsset*>(&DatabaseAnimationAssets[AnimationAssetIndex]);
-		}
+		// using reinterpret_cast to be able to compile this method even with other types (that will return null)
+		return reinterpret_cast<TDatabaseAnimationAsset*>(GetMutableDatabaseAnimationAsset(AnimationAssetIndex));
 	}
 
 	return nullptr;

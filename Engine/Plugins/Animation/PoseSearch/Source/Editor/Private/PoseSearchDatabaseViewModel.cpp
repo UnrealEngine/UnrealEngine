@@ -647,6 +647,8 @@ void FDatabaseViewModel::AddAnimationAssetToDatabase(UObject* AnimationAsset)
 		FPoseSearchDatabaseAnimationAsset NewAsset;
 		NewAsset.AnimAsset = AnimationAsset;
 		Database->AddAnimationAsset(NewAsset);
+
+		Database->PostEditChange();
 	}
 }
 
@@ -697,6 +699,8 @@ bool FDatabaseViewModel::DeleteFromDatabase(int32 AnimationAssetIndex)
 
 			Database->RemoveAnimationAssetAt(AnimationAssetIndex);
 
+			Database->PostEditChange();
+
 			return true;
 		}
 	}
@@ -708,11 +712,15 @@ void FDatabaseViewModel::SetDisableReselection(int32 AnimationAssetIndex, bool b
 {
 	if (UPoseSearchDatabase* Database = GetPoseSearchDatabase())
 	{
-		if (FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetMutableDatabaseAnimationAsset(AnimationAssetIndex))
+		if (const FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(AnimationAssetIndex))
 		{
 			Database->Modify();
 			
-			DatabaseAnimationAsset->SetDisableReselection(bEnabled);
+			FPoseSearchDatabaseAnimationAsset NewDatabaseAnimationAsset = *DatabaseAnimationAsset;
+			NewDatabaseAnimationAsset.SetDisableReselection(bEnabled);
+			Database->SetAnimationAssetAt(NewDatabaseAnimationAsset, AnimationAssetIndex);
+
+			Database->PostEditChange();
 		}
 	}
 }
@@ -734,11 +742,15 @@ void FDatabaseViewModel::SetIsEnabled(int32 AnimationAssetIndex, bool bEnabled)
 {
 	if (UPoseSearchDatabase* Database = GetPoseSearchDatabase())
 	{
-		if (FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetMutableDatabaseAnimationAsset(AnimationAssetIndex))
+		if (const FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(AnimationAssetIndex))
 		{
 			Database->Modify();
 
-			DatabaseAnimationAsset->SetIsEnabled(bEnabled);
+			FPoseSearchDatabaseAnimationAsset NewDatabaseAnimationAsset = *DatabaseAnimationAsset;
+			NewDatabaseAnimationAsset.SetIsEnabled(bEnabled);
+			Database->SetAnimationAssetAt(NewDatabaseAnimationAsset, AnimationAssetIndex);
+
+			Database->PostEditChange();
 		}
 	}
 }
@@ -747,7 +759,7 @@ bool FDatabaseViewModel::IsEnabled(int32 AnimationAssetIndex) const
 {
 	if (const UPoseSearchDatabase* Database = GetPoseSearchDatabase())
 	{
-		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(AnimationAssetIndex))
+		if (const FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(AnimationAssetIndex))
 		{
 			return DatabaseAnimationAsset->IsEnabled();
 		}
@@ -762,10 +774,15 @@ bool FDatabaseViewModel::SetAnimationAsset(int32 AnimationAssetIndex, UObject* A
 	{
 		if (UPoseSearchDatabase* Database = GetPoseSearchDatabase())
 		{
-			if (FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAsset = Database->GetMutableDatabaseAnimationAsset(AnimationAssetIndex))
+			if (const FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(AnimationAssetIndex))
 			{
 				Database->Modify();
-				DatabaseAnimationAsset->AnimAsset = AnimAsset;
+
+				FPoseSearchDatabaseAnimationAsset NewDatabaseAnimationAsset = *DatabaseAnimationAsset;
+				NewDatabaseAnimationAsset.AnimAsset = AnimAsset;
+				Database->SetAnimationAssetAt(NewDatabaseAnimationAsset, AnimationAssetIndex);
+
+				Database->PostEditChange();
 				return true;
 			}
 		}
@@ -778,11 +795,15 @@ void FDatabaseViewModel::SetMirrorOption(int32 AnimationAssetIndex, EPoseSearchM
 {
 	if (UPoseSearchDatabase* Database = GetPoseSearchDatabase())
 	{
-		if (FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetMutableDatabaseAnimationAsset(AnimationAssetIndex))
+		if (const FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(AnimationAssetIndex))
 		{
 			Database->Modify();
 
-			DatabaseAnimationAsset->MirrorOption = InMirrorOption;
+			FPoseSearchDatabaseAnimationAsset NewDatabaseAnimationAsset = *DatabaseAnimationAsset;
+			NewDatabaseAnimationAsset.MirrorOption = InMirrorOption;
+			Database->SetAnimationAssetAt(NewDatabaseAnimationAsset, AnimationAssetIndex);
+
+			Database->PostEditChange();
 		}
 	}
 }
@@ -791,7 +812,7 @@ EPoseSearchMirrorOption FDatabaseViewModel::GetMirrorOption(int32 AnimationAsset
 {
 	if (const UPoseSearchDatabase* Database = GetPoseSearchDatabase())
 	{
-		if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(AnimationAssetIndex))
+		if (const FPoseSearchDatabaseAnimationAsset* DatabaseAnimationAsset = Database->GetDatabaseAnimationAsset(AnimationAssetIndex))
 		{
 			return DatabaseAnimationAsset->MirrorOption;
 		}
@@ -1028,7 +1049,7 @@ bool FDatabaseViewModel::GetAnimationTime(int32 SourceAssetIdx, float& CurrentPl
 					CurrentPlayTime = PlayTime + IndexAsset.GetFirstSampleTime(Database->Schema->SampleRate);
 					BlendParameters = IndexAsset.GetBlendParameters();
 
-					if (const UObject* AnimationAsset = Database->GetDatabaseAnimationAsset(IndexAsset)->GetAnimationAsset())
+					if (const UObject* AnimationAsset = Database->GetDatabaseAnimationAsset(IndexAsset.GetSourceAssetIdx())->GetAnimationAsset())
 					{
 						if (AnimationAsset->IsA<UBlendSpace>() && !FMath::IsNearlyEqual(MaxPreviewPlayLength, MinPreviewPlayLength))
 						{

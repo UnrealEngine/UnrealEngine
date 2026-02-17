@@ -34,6 +34,7 @@ public:
 	CHOOSER_API void RemoveDisabledData();
 	CHOOSER_API void PopulateCookedData(bool bCooking);
 	CHOOSER_API void DeleteNestedChooser(UChooserTable* NestedChooser);
+	CHOOSER_API void DeleteNestedObject(UObject* ObjectToDelete);
 #endif
 
 	bool IsRowDisabled(int32 RowIndex) const

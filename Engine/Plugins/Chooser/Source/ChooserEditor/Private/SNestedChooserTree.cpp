@@ -40,9 +40,16 @@ namespace UE::ChooserEditor
 		{
 			ChooserEditor->SetChooserTableToEdit(Chooser);
 		}
+		else
+		{
+			if (UAssetEditorSubsystem* AssetEditorSS = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+			{
+				AssetEditorSS->OpenEditorForAsset(SelectedObject->Object);
+			}
+		}
 	}
 
-	void SNestedChooserTree::DeleteNestedChooser()
+	void SNestedChooserTree::DeleteNestedObject()
 	{
 		TArray<TSharedPtr<FNestedChooserTreeEntry>>SelectedItems = TreeView->GetSelectedItems();
 		if (SelectedItems.Num() == 1)
@@ -54,6 +61,11 @@ namespace UE::ChooserEditor
 					FScopedTransaction Transaction(LOCTEXT("Delete Nested Chooser", "Delete Nested Chooser"));
 					RootChooser->DeleteNestedChooser(ChooserToDelete);
 				}
+			}
+			else if (UObject* ObjectToDelete = SelectedItems[0]->Object)
+			{
+				FScopedTransaction Transaction(LOCTEXT("Delete Nested Object", "Delete Nested Object"));
+				RootChooser->DeleteNestedObject(ObjectToDelete);
 			}
 		}
 	}
@@ -120,7 +132,7 @@ namespace UE::ChooserEditor
 							{
 								if (Event.GetKey() == EKeys::Delete)
 								{
-									DeleteNestedChooser();
+									DeleteNestedObject();
 									return FReply::Handled();
 								}
 								else if (Event.GetKey() == EKeys::F2)
@@ -193,9 +205,9 @@ namespace UE::ChooserEditor
 	TSharedPtr<SWidget> SNestedChooserTree::TreeViewContextMenuOpening()
 	{
 		FMenuBuilder MenuBuilder(true, nullptr);
-		MenuBuilder.AddMenuEntry(LOCTEXT("Delete", "Delete"), LOCTEXT("Delete Tooltip", "Delete Nested Chooser Table"), FSlateIcon(), FUIAction
+		MenuBuilder.AddMenuEntry(LOCTEXT("Delete", "Delete"), LOCTEXT("Delete Tooltip", "Delete Nested Object"), FSlateIcon(), FUIAction
 			(
-				FExecuteAction::CreateRaw(this, &SNestedChooserTree::DeleteNestedChooser)
+				FExecuteAction::CreateRaw(this, &SNestedChooserTree::DeleteNestedObject)
 				)
 				);
 		MenuBuilder.AddMenuEntry(LOCTEXT("Rename", "Rename"), LOCTEXT("Rename Tooltip", "Rename Nested Object"), FSlateIcon(), FUIAction

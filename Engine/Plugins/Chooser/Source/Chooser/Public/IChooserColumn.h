@@ -117,6 +117,8 @@ public:
 
 	virtual void AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) {}
 	virtual void SetFromDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex) {}
+
+	virtual void ReplaceReferences(UObject* ReferenceToReplace, UObject* ReplaceWith) {}
 #endif
 
 #if WITH_EDITORONLY_DATA

@@ -764,7 +764,7 @@ void UPoseSearchLibrary::TraceMotionMatching(
 		const UPoseSearchDatabase* CurrentResultDatabase = SearchResult.Database.Get();
 		if (SearchIndexAsset && CurrentResultDatabase)
 		{
-			const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = CurrentResultDatabase->GetDatabaseAnimationAsset(*SearchIndexAsset);
+			const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = CurrentResultDatabase->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx());
 			check(DatabaseAsset);
 			if (UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(DatabaseAsset->GetAnimationAsset()))
 			{
@@ -1199,29 +1199,31 @@ void UPoseSearchLibrary::MotionMatch(
 			if (const IPoseHistory* PoseHistory = InternalPoseHistories[RoleIndex])
 			{
 				const USkeleton* Skeleton = GetContextSkeleton(GetAnimContext(&Contexts[RoleIndex]), false);
-				check(Skeleton);
-				// @todo: add input BlendParameters to support sampling FutureAnimation blendspaces and support for multi character
-				const UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(Future.Animation);
-				if (!AnimationAsset)
+				if (ensure(Skeleton))
 				{
-					if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(Future.Animation))
+					// @todo: add input BlendParameters to support sampling FutureAnimation blendspaces and support for multi character
+					const UAnimationAsset* AnimationAsset = Cast<UAnimationAsset>(Future.Animation);
+					if (!AnimationAsset)
 					{
-						AnimationAsset = MultiAnimAsset->GetAnimationAsset(Roles[RoleIndex]);
+						if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(Future.Animation))
+						{
+							AnimationAsset = MultiAnimAsset->GetAnimationAsset(Roles[RoleIndex]);
+						}
+						else
+						{
+							ensure(false);
+						}
 					}
-					else
-					{
-						checkNoEntry();
-					}
-				}
 
-				MemStackPoseHistories[RoleIndex].Init(InternalPoseHistories[RoleIndex]);
-				MemStackPoseHistories[RoleIndex].ExtractAndAddFuturePoses(AnimationAsset, FutureAnimationTime, FiniteDelta, FVector::ZeroVector, FutureIntervalTime, Skeleton
+					MemStackPoseHistories[RoleIndex].Init(InternalPoseHistories[RoleIndex]);
+					MemStackPoseHistories[RoleIndex].ExtractAndAddFuturePoses(AnimationAsset, FutureAnimationTime, FiniteDelta, FVector::ZeroVector, FutureIntervalTime, Skeleton
 #if WITH_EDITORONLY_DATA
-				, false
-				, GetContextTransform(GetAnimContext(&Contexts[RoleIndex]), false)
+						, false
+						, GetContextTransform(GetAnimContext(&Contexts[RoleIndex]), false)
 #endif //WITH_EDITORONLY_DATA
-				);
-				InternalPoseHistories[RoleIndex] = MemStackPoseHistories[RoleIndex].GetThisOrPoseHistory();
+					);
+					InternalPoseHistories[RoleIndex] = MemStackPoseHistories[RoleIndex].GetThisOrPoseHistory();
+				}
 			}
 		}
 	}		

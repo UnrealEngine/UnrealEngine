@@ -36,7 +36,6 @@ void UChooserTable::PostLoad()
 {
 	Super::PostLoad();
 
-#if WITH_EDITORONLY_DATA
 	for (FInstancedStruct& ColumnData : ColumnsStructs)
 	{
 		if (ColumnData.IsValid())
@@ -46,6 +45,7 @@ void UChooserTable::PostLoad()
 		}
 	}
 
+#if WITH_EDITORONLY_DATA
 	CachedPreviousOutputObjectType = OutputObjectType;
 	CachedPreviousResultType = ResultType;
 
@@ -108,6 +108,9 @@ void UChooserTable::BeginDestroy()
 	ColumnsStructs.Empty();
 #if WITH_EDITORONLY_DATA
 	ResultsStructs.Empty();
+
+	NestedChoosers.Empty();
+	NestedObjects.Empty();
 #endif
 	CookedResults.Empty();
 	Super::BeginDestroy();
@@ -377,6 +380,14 @@ static void ReplaceReferencesInTable(UChooserTable* ChooserToReplace, UChooserTa
 			}	
 		}
 	}
+
+	for (FInstancedStruct& ColumnData : Table->ColumnsStructs)
+	{
+		FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
+		Column.ReplaceReferences(ChooserToReplace, ReplaceWith);
+	}
+
+	Table->PostEditChange();
 }
 
 static void ReplaceReferences(UChooserTable* ChooserToReplace, UChooserTable* ReplaceWith, UChooserTable* RootTable)
@@ -406,6 +417,38 @@ void UChooserTable::DeleteNestedChooser(UChooserTable* ChooserToDelete)
 	Modify(true);
 	RemoveNestedChooser(ChooserToDelete);
 	ReplaceReferences(ChooserToDelete, nullptr, this);
+}
+
+static void RemoveReferencesFromColumns(UObject* ObjectToDelete, UChooserTable* ChooserTable)
+{
+	for (FInstancedStruct& ColumnData : ChooserTable->ColumnsStructs)
+	{
+		FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
+		Column.ReplaceReferences(ObjectToDelete, nullptr);
+	}
+
+	for (UObject* NestedObject : ChooserTable->NestedObjects)
+	{
+		if (UChooserTable* NestedChooser = Cast<UChooserTable>(NestedObject))
+		{
+			for (FInstancedStruct& ColumnData : NestedChooser->ColumnsStructs)
+			{
+				FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
+				Column.ReplaceReferences(ObjectToDelete, nullptr);
+			}
+		}
+	}
+}
+
+void UChooserTable::DeleteNestedObject(UObject* ObjectToDelete)
+{
+	static FName DeletedObjectName = "DeletedNestedObject";
+	DeletedObjectName.SetNumber(DeletedObjectName.GetNumber() + 1);
+	ObjectToDelete->Rename(*DeletedObjectName.ToString());
+	Modify(true);
+	RemoveNestedObject(ObjectToDelete);
+	RemoveReferencesFromColumns(ObjectToDelete, this);
+	PostEditChange();
 }
 
 #endif
@@ -968,6 +1011,10 @@ void UChooserTable::AddNestedChooser(UChooserTable* Chooser)
 
 void UChooserTable::AddNestedObject(UObject* Object)
 {
+	check(Object);
+	ensure(!RootChooser);
+	ensure(!NestedObjects.Contains(Object));
+
 	FName NewObjectName = Object->GetFName();
 	FString NewChooserPlainName = NewObjectName.GetPlainNameString();
 	bool bNameConflict = false;
@@ -996,11 +1043,34 @@ void UChooserTable::AddNestedObject(UObject* Object)
 
 void UChooserTable::RemoveNestedChooser(UChooserTable* Chooser)
 {
+	// deleting the Chooser by removing all the rows and resetting ResultsStructs / DisabledRows / FallbackResult
+	// so columns are aware of dependencies being changed
+	TArray<int32> RowsToDelete;
+	RowsToDelete.Reserve(Chooser->ResultsStructs.Num() + 1);
+	for (int32 RowIndex = Chooser->ResultsStructs.Num() - 1; RowIndex >= 0; --RowIndex)
+	{
+		RowsToDelete.Add(RowIndex);
+	}
+	RowsToDelete.Add(ChooserColumn_SpecialIndex_Fallback);
+	
+	// calling DeleteRows on columns before removing them from FallbackResult / DisabledRows / ResultsStructs,
+	// so they are aware of what's gonna be deleted, and access those properties to remove references, etc.
+	for(FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
+	{
+		FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
+		Column.DeleteRows(RowsToDelete);
+	}
+
+	Chooser->ResultsStructs.Reset();
+	Chooser->DisabledRows.Reset();
+	Chooser->FallbackResult.Reset();
+
 	RemoveNestedObject(Chooser);
 }
 
 void UChooserTable::RemoveNestedObject(UObject* Object)
 {
+	ensure(NestedObjects.Contains(Object));
 	NestedObjects.Remove(Object);
 	NestedObjectsChanged.Broadcast();
 }

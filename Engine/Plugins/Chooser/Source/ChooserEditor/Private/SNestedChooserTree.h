@@ -34,7 +34,7 @@ private:
 	TSharedRef<ITableRow> TreeViewGenerateRow(TSharedPtr<FNestedChooserTreeEntry> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 	void TreeViewGetChildren(TSharedPtr<FNestedChooserTreeEntry> InItem, TArray<TSharedPtr<FNestedChooserTreeEntry>>& OutChildren);
 	void TreeViewDoubleClicked(TSharedPtr<FNestedChooserTreeEntry> SelectedObject);
-	void DeleteNestedChooser();
+	void DeleteNestedObject();
 	void RenameNestedObject();
 	
 	FChooserTableEditor* ChooserEditor = nullptr;

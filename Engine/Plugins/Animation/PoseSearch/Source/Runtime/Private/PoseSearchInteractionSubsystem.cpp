@@ -1317,7 +1317,7 @@ void UPoseSearchInteractionSubsystem::GenerateSearchContexts(float DeltaSeconds,
 								const FInteractionSearchResult& PreviousSearchResult = ValidInteractionSearch->GetSearchResult();
 								if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = PreviousSearchResult.GetSearchIndexAsset())
 								{
-									if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = PreviousSearchResult.Database->GetDatabaseAnimationAsset(*SearchIndexAsset))
+									if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = PreviousSearchResult.Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx()))
 									{
 										check(SearchIndexAsset->GetToRealTimeFactor() > UE_KINDA_SMALL_NUMBER);
 										// in case DatabaseAsset->GetAnimationAsset() is a blendspace, PreviousSearchResult.AssetTime is a normalized time in the interval [0,1] 

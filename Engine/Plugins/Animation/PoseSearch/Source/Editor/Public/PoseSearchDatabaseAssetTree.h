@@ -20,8 +20,6 @@ namespace UE::PoseSearch
 		SLATE_BEGIN_ARGS(SDatabaseAssetTree) {}
 		SLATE_END_ARGS()
 
-		virtual ~SDatabaseAssetTree();
-
 		void Construct(const FArguments& InArgs, TSharedRef<FDatabaseViewModel> InEditorViewModel);
 
 		// SWidget interface
@@ -51,7 +49,6 @@ namespace UE::PoseSearch
 		TSharedPtr<STreeView<TSharedPtr<FDatabaseAssetTreeNode>>> TreeView;
 		TSharedPtr<SWidget> TreeViewDragAndDropSuggestion;
 		TArray<TSharedPtr<FDatabaseAssetTreeNode>> RootNodes;
-		TArray<TSharedPtr<FDatabaseAssetTreeNode>> AllNodes;
 
 		TSharedRef<ITableRow> MakeTableRowWidget(
 			TSharedPtr<FDatabaseAssetTreeNode> InItem,

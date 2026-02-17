@@ -138,6 +138,7 @@ namespace UE::ChooserEditor
 	void SChooserTableWidget::UpdateTableRows()
 	{
 		UChooserTable* Chooser = ChooserViewModel->GetChooser();
+		Chooser->Modify();
 		int32 NewNum = Chooser->ResultsStructs.Num();
 		Chooser->DisabledRows.SetNum(NewNum);
     
@@ -163,6 +164,7 @@ namespace UE::ChooserEditor
 			FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
 			Column.SetNumRows(NewNum);
 		}
+		Chooser->PostEditChange();
     
 		if (TableView.IsValid())
 		{

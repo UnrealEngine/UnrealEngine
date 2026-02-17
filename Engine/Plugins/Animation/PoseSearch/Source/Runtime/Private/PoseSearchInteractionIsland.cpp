@@ -34,8 +34,10 @@ static void ShowPrerequistes(FTickFunction& NestedTick, int32 Indent, TSet<FTick
 
 	if (bAlreadyInSet)
 	{
-		check(Indent > 0);
-		UE_LOG(LogPoseSearch, Log, TEXT("%s ERROR! Cycle detected! Use 'a.PoseSearchInteraction.DiagnoseTickDependencies' CVar to gather more infos to diagnose the problem"), FCString::Spc((Indent-1) * 2));
+		if (ensure(Indent > 0))
+		{
+			UE_LOG(LogPoseSearch, Log, TEXT("%s ERROR! Cycle detected! Use 'a.PoseSearchInteraction.DiagnoseTickDependencies' CVar to gather more infos to diagnose the problem"), FCString::Spc((Indent - 1) * 2));
+		}
 	}
 	else
 	{
@@ -60,7 +62,7 @@ static void LogTickFunction(FTickFunction& Tick, ENamedThreads::Type CurrentThre
 		{
 			TSet<FTickFunction*> VisitedTickFunctions;
 			ShowPrerequistes(Tick, Indent, VisitedTickFunctions);
-			check(VisitedTickFunctions.IsEmpty());
+			ensure(VisitedTickFunctions.IsEmpty());
 		}
 	}
 
@@ -132,12 +134,25 @@ static FInteractionSearchResult InitSearchResult(const FSearchResult& SearchResu
 		if (const IPoseHistory* PoseHistory = SearchContext.GetPoseHistory(AnimContextIndex))
 		{
 			const UObject* AnimContext = SearchContext.GetAnimContext(AnimContextIndex);
-			check(AnimContext);
-			const USkeleton* Skeleton = GetContextSkeleton(AnimContext, false);
-			check(Skeleton);
-
-			PoseHistory->GetTransformAtTime(0.f, InteractionSearchResult.ActorRootTransforms[AnimContextIndex], Skeleton, ComponentSpaceIndexType, WorldSpaceIndexType);
-			PoseHistory->GetTransformAtTime(0.f, InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex], Skeleton, RootBoneIndexType, ComponentSpaceIndexType);
+			if (ensure(AnimContext))
+			{
+				const USkeleton* Skeleton = GetContextSkeleton(AnimContext, false);
+				if (ensure(Skeleton))
+				{
+					PoseHistory->GetTransformAtTime(0.f, InteractionSearchResult.ActorRootTransforms[AnimContextIndex], Skeleton, ComponentSpaceIndexType, WorldSpaceIndexType);
+					PoseHistory->GetTransformAtTime(0.f, InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex], Skeleton, RootBoneIndexType, ComponentSpaceIndexType);
+				}
+				else
+				{
+					InteractionSearchResult = FInteractionSearchResult();
+					break;
+				}
+			}
+			else
+			{
+				InteractionSearchResult = FInteractionSearchResult();
+				break;
+			}
 		}
 		else
 		{
@@ -235,8 +250,10 @@ static void InitSearchResults(TArray<FInteractionSearchResult>& SearchResults, T
 				for (int32 AnimContextIndex = 0; AnimContextIndex < SearchContexts[SearchIndex].Num(); ++AnimContextIndex)
 				{
 					const UObject* SearchAnimContext = SearchContexts[SearchIndex].GetAnimContext(AnimContextIndex);
-					check(SearchAnimContext);
-					VisitedAnimContexts.Add(SearchAnimContext);
+					if (ensure(SearchAnimContext))
+					{
+						VisitedAnimContexts.Add(SearchAnimContext);
+					}
 				}
 			}
 		}
@@ -245,7 +262,7 @@ static void InitSearchResults(TArray<FInteractionSearchResult>& SearchResults, T
 
 static UActorComponent* FindComponentForTickDependencies(const UObject* AnimContext)
 {
-	check(AnimContext);
+	ensure(AnimContext);
 	
 	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
 	{
@@ -269,12 +286,12 @@ static void AddPrerequisite(FTickFunction& TickFunction, UObject* TargetObject, 
 			{
 				LogTickFunction(TickFunction, Type, true, 1);
 			}
-			check(VisitedTickFunctions.IsEmpty());
+			ensure(VisitedTickFunctions.IsEmpty());
 			if (!ValidateTickDependenciesCycles(TargetTickFunction, VisitedTickFunctions))
 			{
 				LogTickFunction(TargetTickFunction, Type, true, 1);
 			}
-			check(VisitedTickFunctions.IsEmpty());
+			ensure(VisitedTickFunctions.IsEmpty());
 		}
 #endif // ENABLE_ANIM_DEBUG
 
@@ -294,7 +311,7 @@ static void AddPrerequisite(FTickFunction& TickFunction, UObject* TargetObject, 
 			{
 				LogTickFunction(TickFunction, Type, true, 1);
 			}
-			check(VisitedTickFunctions.IsEmpty());
+			ensure(VisitedTickFunctions.IsEmpty());
 		}
 #endif // ENABLE_ANIM_DEBUG
 	}
@@ -304,10 +321,12 @@ static void AddPrerequisite(FTickFunction& TickFunction, UObject* TargetObject, 
 ///////////////////////////////////////////////////////////
 const UE::PoseSearch::IPoseHistory* FInteractionSearchContextBase::GetPoseHistory(int32 Index) const
 {
-	check(PoseHistories.IsValidIndex(Index));
-	if (TSharedPtr<const IPoseHistory, ESPMode::ThreadSafe> Pin = PoseHistories[Index].Pin())
+	if (ensure(PoseHistories.IsValidIndex(Index)))
 	{
-		return Pin.Get();
+		if (TSharedPtr<const IPoseHistory, ESPMode::ThreadSafe> Pin = PoseHistories[Index].Pin())
+		{
+			return Pin.Get();
+		}
 	}
 	return nullptr;
 }
@@ -315,45 +334,51 @@ const UE::PoseSearch::IPoseHistory* FInteractionSearchContextBase::GetPoseHistor
 void FInteractionSearchContextBase::CacheHashesForEquivalence()
 {
 	// trying to inefficiently call CalculateHashesForEquivalence multiple times?
-	check(CachedHashForEquivalence == InvalidCachedHashForEquivalence && CachedContextHashForEquivalence == InvalidCachedHashForEquivalence);
+	ensure(CachedHashForEquivalence == InvalidCachedHashForEquivalence && CachedContextHashForEquivalence == InvalidCachedHashForEquivalence);
 	CalculateHashesForEquivalence(CachedHashForEquivalence, CachedContextHashForEquivalence);
 }
 
 void FInteractionSearchContextBase::CalculateHashesForEquivalence(uint32& OutCachedHashForEquivalence, uint32& OutCachedContextHashForEquivalence) const
 {
-	check(!AnimContexts.IsEmpty());
-
-	OutCachedContextHashForEquivalence = GetTypeHash(AnimContexts[0]);
-
-	for (int32 Index = 1; Index < AnimContexts.Num(); ++Index)
+	if (ensure(!AnimContexts.IsEmpty()))
 	{
-		// AnimContexts must be sorted to have deterministic searches across multiple frames
-		check(AnimContexts[Index - 1] < AnimContexts[Index]);
-		OutCachedContextHashForEquivalence = HashCombineFast(OutCachedContextHashForEquivalence, GetTypeHash(AnimContexts[Index]));
+		OutCachedContextHashForEquivalence = GetTypeHash(AnimContexts[0]);
+
+		for (int32 Index = 1; Index < AnimContexts.Num(); ++Index)
+		{
+			// AnimContexts must be sorted to have deterministic searches across multiple frames
+			ensure(AnimContexts[Index - 1] < AnimContexts[Index]);
+			OutCachedContextHashForEquivalence = HashCombineFast(OutCachedContextHashForEquivalence, GetTypeHash(AnimContexts[Index]));
+		}
+
+		ensure(OutCachedContextHashForEquivalence != InvalidCachedHashForEquivalence);
+
+		// skipping bDisableCollisions and PoseHistories for hashing
+		OutCachedHashForEquivalence = HashCombineFast(OutCachedContextHashForEquivalence, GetTypeHash(Database));
+
+		for (int32 Index = 0; Index < Roles.Num(); ++Index)
+		{
+			OutCachedHashForEquivalence = HashCombineFast(OutCachedHashForEquivalence, GetTypeHash(Roles[Index]));
+		}
+
+		// only an invalid hash is zero!
+		ensure(OutCachedHashForEquivalence != InvalidCachedHashForEquivalence);
 	}
-
-	check(OutCachedContextHashForEquivalence != InvalidCachedHashForEquivalence);
-
-	// skipping bDisableCollisions and PoseHistories for hashing
-	OutCachedHashForEquivalence = HashCombineFast(OutCachedContextHashForEquivalence, GetTypeHash(Database));
-
-	for (int32 Index = 0; Index < Roles.Num(); ++Index)
+	else
 	{
-		OutCachedHashForEquivalence = HashCombineFast(OutCachedHashForEquivalence, GetTypeHash(Roles[Index]));
+		OutCachedContextHashForEquivalence = InvalidCachedHashForEquivalence;
+		OutCachedContextHashForEquivalence = InvalidCachedHashForEquivalence;
 	}
-
-	// only an invalid hash is zero!
-	check(OutCachedHashForEquivalence != InvalidCachedHashForEquivalence);
 }
 
 uint32 FInteractionSearchContextBase::GetHashForEquivalence() const
 {
 #if DO_CHECK
-	check(CachedHashForEquivalence != InvalidCachedHashForEquivalence && CachedContextHashForEquivalence != InvalidCachedHashForEquivalence);
+	ensure(CachedHashForEquivalence != InvalidCachedHashForEquivalence && CachedContextHashForEquivalence != InvalidCachedHashForEquivalence);
 	// making sure properties didn't change without updating CachedHashForEquivalence
 	uint32 TestCachedHashForEquivalence, TestCachedContextHashForEquivalence;
 	CalculateHashesForEquivalence(TestCachedHashForEquivalence, TestCachedContextHashForEquivalence);
-	check(CachedHashForEquivalence == TestCachedHashForEquivalence && CachedContextHashForEquivalence == TestCachedContextHashForEquivalence);
+	ensure(CachedHashForEquivalence == TestCachedHashForEquivalence && CachedContextHashForEquivalence == TestCachedContextHashForEquivalence);
 #endif //DO_CHECK
 	return CachedHashForEquivalence;
 }
@@ -361,11 +386,11 @@ uint32 FInteractionSearchContextBase::GetHashForEquivalence() const
 uint32 FInteractionSearchContextBase::GetContextHashForEquivalence() const
 {
 #if DO_CHECK
-	check(CachedHashForEquivalence != InvalidCachedHashForEquivalence && CachedContextHashForEquivalence != InvalidCachedHashForEquivalence);
+	ensure(CachedHashForEquivalence != InvalidCachedHashForEquivalence && CachedContextHashForEquivalence != InvalidCachedHashForEquivalence);
 	// making sure properties didn't change without updating CachedHashForEquivalence
 	uint32 TestCachedHashForEquivalence, TestCachedContextHashForEquivalence;
 	CalculateHashesForEquivalence(TestCachedHashForEquivalence, TestCachedContextHashForEquivalence);
-	check(CachedHashForEquivalence == TestCachedHashForEquivalence && CachedContextHashForEquivalence == TestCachedContextHashForEquivalence);
+	ensure(CachedHashForEquivalence == TestCachedHashForEquivalence && CachedContextHashForEquivalence == TestCachedContextHashForEquivalence);
 #endif // DO_CHECK
 	return CachedContextHashForEquivalence;
 }
@@ -383,15 +408,23 @@ void FInteractionSearchContextBase::AddReferencedObjects(FReferenceCollector& Co
 void FInteractionSearchContextBase::Add(const UObject* AnimContext, const IPoseHistory* PoseHistory, const FRole Role, bool bWantsDisableCollisions)
 {
 	// trying to inefficiently call Add again after having calculated the hash via CalculateHashForEquivalence?
-	check(CachedHashForEquivalence == InvalidCachedHashForEquivalence && CachedContextHashForEquivalence == InvalidCachedHashForEquivalence);
+	ensure(CachedHashForEquivalence == InvalidCachedHashForEquivalence && CachedContextHashForEquivalence == InvalidCachedHashForEquivalence);
 
-	check(AnimContext && PoseHistory);
-
+	ensure(AnimContext);
 	// AnimContexts must be sorted to have deterministic searches across multiple frames
 	check(AnimContexts.IsEmpty() || AnimContexts.Last() < AnimContext);
 
 	AnimContexts.Add(AnimContext);
-	PoseHistories.Add(PoseHistory->AsWeak());
+	
+	if (ensure(PoseHistory))
+	{
+		PoseHistories.Add(PoseHistory->AsWeak());
+	}
+	else
+	{
+		PoseHistories.Add(nullptr);
+	}
+
 	Roles.Add(Role);
 
 	bDisableCollisions |= bWantsDisableCollisions;
@@ -551,7 +584,7 @@ void FValidInteractionSearch::DoDisableCollisions()
 	UE_MT_SCOPED_WRITE_ACCESS(ThreadSafeCounter);
 #endif // ENABLE_ANIM_DEBUG
 
-	check(DisabledCollisions.IsEmpty());
+	ensure(DisabledCollisions.IsEmpty());
 	if (IsDisableCollisions())
 	{
 		FMemMark Mark(FMemStack::Get());
@@ -1841,7 +1874,7 @@ bool FInteractionIsland::GetResult_AnyThread(const UObject* AnimContext, FPoseSe
 		const FSearchIndexAsset* SearchIndexAsset = SearchResult->GetSearchIndexAsset();
 		check(SearchIndexAsset);
 
-		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(*SearchIndexAsset);
+		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset(SearchIndexAsset->GetSourceAssetIdx());
 		check(DatabaseAnimationAssetBase);
 
 		Result.SelectedAnim = DatabaseAnimationAssetBase->GetAnimationAsset();
