@@ -211,6 +211,19 @@ public:
 		PURE_VIRTUAL(UMetaHumanCharacterPalette::GetPalettePipeline, return nullptr;);
 
 protected:
+#if WITH_EDITOR
+	/** 
+	 * Copies the contents of the Other palette into this palette, discarding this palette's
+	 * existing contents.
+	 * 
+	 * Used for setting up a palette to match another palette as closely as possible.
+	 * 
+	 * Should give a near-identical result to DuplicateObject on Other, except that it updates 
+	 * this object in place instead of creating a new object.
+	 */
+	void CopyContentsFromPalette(TNotNull<const UMetaHumanCharacterPalette*> Other);
+#endif // WITH_EDITOR
+
 	/**
 	 * The items contained in this palette.
 	 * 

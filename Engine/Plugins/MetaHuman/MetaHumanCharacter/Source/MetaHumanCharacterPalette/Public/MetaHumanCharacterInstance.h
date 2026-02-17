@@ -67,8 +67,15 @@ public:
 	 * Fails gracefully if no MetaHuman Collection is set.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Character Instance")
+	void Assemble(const FMetaHumanCharacterAssembled& OnAssembled);
+	void Assemble(const FMetaHumanCharacterAssembledNative& OnAssembledNative = FMetaHumanCharacterAssembledNative());
+	void Assemble(const FMetaHumanCharacterAssembled& OnAssembled, const FMetaHumanCharacterAssembledNative& OnAssembledNative);
+
+	UE_DEPRECATED(5.8, "Quality is now a property of the Collection. This overload will be removed.")
 	void Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembled& OnAssembled);
+	UE_DEPRECATED(5.8, "Quality is now a property of the Collection. This overload will be removed.")
 	void Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembledNative& OnAssembledNative = FMetaHumanCharacterAssembledNative());
+	UE_DEPRECATED(5.8, "Quality is now a property of the Collection. This overload will be removed.")
 	void Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembled& OnAssembled, const FMetaHumanCharacterAssembledNative& OnAssembledNative);
 
 	/** Fetch the result of the last assembly, if any */
@@ -79,8 +86,6 @@ public:
 	 * Clear the result of the last assembly.
 	 * 
 	 * GetAssemblyOutput will return an empty struct after calling this.
-	 * 
-	 * Instance Parameters are not cleared by this function.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|CharacterInstance")
 	void ClearAssemblyOutput();
@@ -100,6 +105,19 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|CharacterInstance")
 	UMetaHumanCollection* GetMetaHumanCollection() const;
+
+	/** 
+	 * Copies the contents of the Other Instance into this Instance, discarding this Instance's
+	 * existing contents and leaving it in an unassembled state.
+	 * 
+	 * Used for copying edits from a temporary Instance back to the persistent Instance.
+	 * 
+	 * Contents in this case refers to the Instance's slot selections and Instance parameters.
+	 * 
+	 * This instance will be set to point to the Other Instance's Collection. If this is not 
+	 * desired you can call SetMetaHumanCollection afterwards to change it.
+	 */
+	void CopyContentsFrom(TNotNull<const UMetaHumanCharacterInstance*> Other);
 
 	/** 
 	 * Remove any existing selections for this slot and select only the given item.
@@ -234,10 +252,10 @@ private:
 	 *
 	 * The type of this struct is guaranteed to be Collection->GetPipeline()->GetSpecification()->AssemblyOutputStruct
 	 */
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, DuplicateTransient)
 	FInstancedStruct AssemblyOutput;
 	
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, DuplicateTransient)
 	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> AssemblyInstanceParameters;
 
 	/**
@@ -246,14 +264,14 @@ private:
 	 * This is private data that should not be exposed via a public API on this object, to prevent 
 	 * callers from relying on the implementation details of pipelines that may change.
 	 */
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, DuplicateTransient)
 	TMap<FMetaHumanPaletteItemPath, FInstancedStruct> AssemblyInstanceParameterContext;
 		
 	UPROPERTY()
 	TMap<FMetaHumanPaletteItemPath, FInstancedPropertyBag> OverriddenInstanceParameters;
 	
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, DuplicateTransient)
 	TArray<FMetaHumanGeneratedAssetMetadata> AssemblyAssetMetadata;
 #endif
 
@@ -272,6 +290,6 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCollection> Collection;
 
-	UPROPERTY(Transient, BlueprintAssignable, Category = CharacterInstance)
+	UPROPERTY(Transient, DuplicateTransient, BlueprintAssignable, Category = CharacterInstance)
 	FMetaHumanCharacterInstanceUpdated OnInstanceUpdated;
 };

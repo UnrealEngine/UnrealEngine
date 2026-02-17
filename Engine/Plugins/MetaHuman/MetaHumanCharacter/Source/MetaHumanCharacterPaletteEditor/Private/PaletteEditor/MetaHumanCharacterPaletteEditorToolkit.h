@@ -77,19 +77,24 @@ private:
 	void ToggleAutoBuildForPreview();
 	bool IsAutoBuildForPreviewEnabled() const;
 
-	void ToggleViewProductionAssets();
-	bool IsViewProductionAssetsEnabled() const;
-	EMetaHumanCharacterPaletteBuildQuality GetActiveBuildQuality() const;
-
-	void BuildForPreview();
+	void ApplyEditsToAsset();
 	void BuildForProduction();
-	void UpdatePreviewActor();
+	bool IsApplyButtonEnabled() const;
+
+	void ToggleAutoApplyInstanceEdits();
+	bool ShouldAutoApplyInstanceEdits() const;
+
+	void ToggleBuildAllItemsOnEdit();
+	bool ShouldBuildAllItemsOnEdit() const;
+
+	void UpdatePreview();
 	void OnMetaHumanCharacterAssembled(EMetaHumanCharacterAssemblyResult Status);
 
 	UMetaHumanCharacterPaletteAssetEditor* GetMutableCharacterEditor();
 	const UMetaHumanCharacterPaletteAssetEditor* GetCharacterEditor() const;
 
 	bool IsCollectionEditable() const;
+	bool ShouldViewportShowProductionBuild() const;
 
 	// The preview scene displayed in the viewport of the asset editor.
 	TUniquePtr<FPreviewScene> PreviewScene;
@@ -112,5 +117,11 @@ private:
 	TStrongObjectPtr<UMetaHumanCharacterPaletteItemWrapper> ItemWrapper;
 	TStrongObjectPtr<UMetaHumanPaletteEditorCollectionInstanceParameters> InstanceParameterWrapper;
 
-	bool bShouldDisplayProductionAssetsInPreviewViewport = false;
+	TStrongObjectPtr<UMetaHumanCollection> PreviewCollection;
+	TStrongObjectPtr<UMetaHumanCharacterInstance> PreviewInstance;
+
+	bool bPreviewCollectionNeedsBuild = false;
+	bool bCollectionHasUnappliedEdits = false;
+	bool bInstanceHasUnappliedEdits = false;
+	bool bShouldAutoApplyInstanceEdits = true;
 };

@@ -37,12 +37,28 @@ public:
 	 */
 	virtual void AssembleCollection(
 		TNotNull<const UMetaHumanCollection*> Collection,
-		EMetaHumanCharacterPaletteBuildQuality Quality,
 		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
 		const FInstancedStruct& AssemblyInput,
 		TNotNull<UObject*> OuterForGeneratedObjects,
 		const FOnAssemblyComplete& OnComplete) const
 		PURE_VIRTUAL(UMetaHumanCollectionPipeline::AssembleCollection,);
+
+	UE_DEPRECATED(5.8, "Quality is now a property of the Collection. Use the new AssembleCollection overload.")
+	void AssembleCollection(
+		TNotNull<const UMetaHumanCollection*> Collection,
+		EMetaHumanCharacterPaletteBuildQuality Quality,
+		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
+		const FInstancedStruct& AssemblyInput,
+		TNotNull<UObject*> OuterForGeneratedObjects,
+		const FOnAssemblyComplete& OnComplete) const
+	{
+		AssembleCollection(
+			Collection,
+			SlotSelections,
+			AssemblyInput,
+			OuterForGeneratedObjects,
+			OnComplete);
+	}
 
 	/**
 	 * Returns an actor class that supports Character Instances targeting this pipeline.
@@ -57,7 +73,7 @@ public:
 	/**
 	 * Returns true if the given slot selections are a permitted combination.
 	 * 
-	 * Note that the Collection must have been built for the requested Quality before calling this.
+	 * Note that the Collection must have been built before calling this.
 	 * 
 	 * This allows the pipeline to restrict Instances to selecting items that are compatible with
 	 * each other using any arbitary logic.
@@ -83,7 +99,6 @@ public:
 	 */
 	UE_API virtual bool AreSlotSelectionsAllowed(
 		TNotNull<const UMetaHumanCollection*> Collection,
-		EMetaHumanCharacterPaletteBuildQuality Quality,
 		TArrayView<const FMetaHumanPipelineSlotSelection> SlotSelections,
 		FText& OutDisallowedReason) const;
 

@@ -13,23 +13,7 @@
 #include "Logging/StructuredLog.h"
 #include "UObject/Package.h"
 
-void UMetaHumanCharacterInstance::Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembled& OnAssembled)
-{
-	Assemble(Quality, OnAssembled, FMetaHumanCharacterAssembledNative());
-}
-
-UMetaHumanCollection* UMetaHumanCharacterInstance::GetMetaHumanCollection() const
-{
-	return Collection;
-}
-
-void UMetaHumanCharacterInstance::Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembledNative& OnAssembledNative)
-{
-	Assemble(Quality, FMetaHumanCharacterAssembled(), OnAssembledNative);
-}
-
 void UMetaHumanCharacterInstance::Assemble(
-	EMetaHumanCharacterPaletteBuildQuality Quality,
 	const FMetaHumanCharacterAssembled& OnAssembled,
 	const FMetaHumanCharacterAssembledNative& OnAssembledNative)
 {
@@ -55,7 +39,6 @@ void UMetaHumanCharacterInstance::Assemble(
 	FText DisallowedReason;
 	if (!Collection->GetPipeline()->AreSlotSelectionsAllowed(
 		Collection,
-		Quality,
 		RealSlotSelections,
 		DisallowedReason))
 	{
@@ -71,15 +54,9 @@ void UMetaHumanCharacterInstance::Assemble(
 	const FInstancedStruct AssemblyInput;
 
 	UObject* OuterForGeneratedObjects = this;
-	// we use the transient package for the outer in preview builds, to avoid dirtying the collection
-	if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
-	{
-		OuterForGeneratedObjects = GetTransientPackage();
-	}
 
 	Collection->GetPipeline()->AssembleCollection(
 		Collection,
-		Quality,
 		RealSlotSelectionData,
 		FInstancedStruct(),
 		OuterForGeneratedObjects,
@@ -134,6 +111,34 @@ void UMetaHumanCharacterInstance::Assemble(
 			}));
 }
 
+void UMetaHumanCharacterInstance::Assemble(const FMetaHumanCharacterAssembled& OnAssembled)
+{
+	Assemble(OnAssembled, FMetaHumanCharacterAssembledNative());
+}
+
+void UMetaHumanCharacterInstance::Assemble(const FMetaHumanCharacterAssembledNative& OnAssembledNative)
+{
+	Assemble(FMetaHumanCharacterAssembled(), OnAssembledNative);
+}
+
+void UMetaHumanCharacterInstance::Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembled& OnAssembled)
+{
+	Assemble(OnAssembled);
+}
+
+void UMetaHumanCharacterInstance::Assemble(EMetaHumanCharacterPaletteBuildQuality Quality, const FMetaHumanCharacterAssembledNative& OnAssembledNative)
+{
+	Assemble(OnAssembledNative);
+}
+
+void UMetaHumanCharacterInstance::Assemble(
+	EMetaHumanCharacterPaletteBuildQuality Quality,
+	const FMetaHumanCharacterAssembled& OnAssembled,
+	const FMetaHumanCharacterAssembledNative& OnAssembledNative)
+{
+	Assemble(OnAssembled, OnAssembledNative);
+}
+
 const FInstancedStruct& UMetaHumanCharacterInstance::GetAssemblyOutput() const
 {
 	return AssemblyOutput;
@@ -145,11 +150,13 @@ void UMetaHumanCharacterInstance::ClearAssemblyOutput()
 #if WITH_EDITORONLY_DATA
 	AssemblyAssetMetadata.Reset();
 #endif
+	AssemblyInstanceParameters.Reset();
+	AssemblyInstanceParameterContext.Reset();
 }
 
-void UMetaHumanCharacterInstance::SetMetaHumanCollection(UMetaHumanCollection* InCharacterPalette)
+void UMetaHumanCharacterInstance::SetMetaHumanCollection(UMetaHumanCollection* InCollection)
 {
-	if (Collection == InCharacterPalette)
+	if (Collection == InCollection)
 	{
 		// No-op
 		return;
@@ -160,10 +167,34 @@ void UMetaHumanCharacterInstance::SetMetaHumanCollection(UMetaHumanCollection* I
 	// This allows code to safely assume that any Instance belonging to a Collection contains
 	// assembly output compatible with that Collection.
 	ClearAssemblyOutput();
-	AssemblyInstanceParameters.Reset();
-	AssemblyInstanceParameterContext.Reset();
 
-	Collection = InCharacterPalette;
+	Collection = InCollection;
+}
+
+UMetaHumanCollection* UMetaHumanCharacterInstance::GetMetaHumanCollection() const
+{
+	return Collection;
+}
+
+void UMetaHumanCharacterInstance::CopyContentsFrom(TNotNull<const UMetaHumanCharacterInstance*> Other)
+{
+	ClearAssemblyOutput();
+	
+#if WITH_EDITOR
+	// Save this collection into the transaction buffer after clearing assembly output.
+	//
+	// Assembly output may be large and it's safest to regenerate it after an undo.
+	Modify();
+#endif // WITH_EDITOR
+
+	SetMetaHumanCollection(Other->GetMetaHumanCollection());
+
+	// All of the data contained in these properties should be portable to another Instance. 
+	//
+	// There aren't any subobjects under here that would need to be duplicated to a new Outer, for
+	// example.
+	OverriddenInstanceParameters = Other->OverriddenInstanceParameters;
+	SlotSelections = Other->SlotSelections;
 }
 
 void UMetaHumanCharacterInstance::SetSingleSlotSelection(FName SlotName, const FMetaHumanPaletteItemKey& ItemKey)

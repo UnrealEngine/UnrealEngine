@@ -143,9 +143,10 @@ const FToolTargetTypeRequirements& UMetaHumanCharacterEditorBodyToolBuilder::Get
 
 void FMetaHumanCharacterClothVisibilityBase::UpdateClothVisibility(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, bool bStartBodyModeling, bool bUpdateMaterialHiddenFaces /*= true*/)
 {
-	if (UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(InMetaHumanCharacter))
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	if (MetaHumanCharacterSubsystem->IsCharacterOutfitSelected(InMetaHumanCharacter))
 	{
-		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
 		// Body is/was already hidden when modeling started so no need to hide it and update it later
 		if(!(MetaHumanCharacterSubsystem->GetClothingVisibilityState(InMetaHumanCharacter) == EMetaHumanClothingVisibilityState::Hidden && bStartBodyModeling))
@@ -677,11 +678,12 @@ void UBodyStateChangeTransactor::CommitEndDragState(UInteractiveToolManager* InT
 	// We cannot simply update the cloth visibility here since the body state is not committed and we need to explicitly update the body
 	// This code should be in sync with UMetaHumanCharacterEditorSubsystem::CommitBodyState
 	//UpdateClothVisibility(InMetaHumanCharacter, EMetaHumanClothingVisibilityState::Shown);
-	if (UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(InMetaHumanCharacter))
+	
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	if (MetaHumanCharacterSubsystem->IsCharacterOutfitSelected(InMetaHumanCharacter))
 	{
 		FScopedSlowTask RefitClothingSlowTask{ 2.0f, LOCTEXT("RefitClothingSlowTask", "Fitting outfit to body mesh") };
-
-		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
 		// Update body state so that outfit resizing will see the updated mesh
 		MetaHumanCharacterSubsystem->ApplyBodyState(InMetaHumanCharacter, Subsystem->CopyBodyState(InMetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);

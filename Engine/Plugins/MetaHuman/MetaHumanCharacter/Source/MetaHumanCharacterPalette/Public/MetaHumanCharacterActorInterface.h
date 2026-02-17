@@ -28,5 +28,5 @@ class METAHUMANCHARACTERPALETTE_API IMetaHumanCharacterActorInterface
 public:
 	/** Initializes the actor from the given Character Instance */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, CallInEditor, Category = "MetaHuman|Character")
-	void SetCharacterInstance(UMetaHumanCharacterInstance* CharacterInstance, EMetaHumanCharacterPaletteBuildQuality QualityToUse = EMetaHumanCharacterPaletteBuildQuality::Production);
+	void SetCharacterInstance(UMetaHumanCharacterInstance* CharacterInstance);
 };

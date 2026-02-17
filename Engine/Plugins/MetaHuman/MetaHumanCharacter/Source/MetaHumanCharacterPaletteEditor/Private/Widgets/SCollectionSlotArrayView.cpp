@@ -18,10 +18,17 @@ void SCollectionSlotArrayView::Construct(const FArguments& Args)
 {
 	check(Args._MetaHumanInstance);
 	MetaHumanInstance = TStrongObjectPtr(Args._MetaHumanInstance);
+	MetaHumanCollection = TStrongObjectPtr(Args._MetaHumanCollection);
 	bIsCollectionEditable = Args._IsCollectionEditable;
 	OnSelectionChangedDelegate = Args._OnSelectionChanged;
 	OnMouseButtonDoubleClickDelegate = Args._OnMouseButtonDoubleClick;
 	OnCollectionModifiedDelegate = Args._OnCollectionModified;
+
+	if (!MetaHumanCollection)
+	{
+		MetaHumanCollection = TStrongObjectPtr(MetaHumanInstance->GetMetaHumanCollection());
+		check(MetaHumanCollection);
+	}
 
 	TSharedPtr<SVerticalBox> Box;
 		
@@ -30,8 +37,7 @@ void SCollectionSlotArrayView::Construct(const FArguments& Args)
 		SAssignNew(Box, SVerticalBox)
 	];
 
-	const UMetaHumanCollection* Collection = MetaHumanInstance->GetMetaHumanCollection();
-	const UMetaHumanCollectionPipeline* Pipeline = Collection->GetPipeline();
+	const UMetaHumanCollectionPipeline* Pipeline = MetaHumanCollection->GetPipeline();
 	if (Pipeline)
 	{
 		TNotNull<const UMetaHumanCharacterPipelineSpecification*> Spec = Pipeline->GetSpecification();
@@ -55,8 +61,8 @@ void SCollectionSlotArrayView::Construct(const FArguments& Args)
 			[
 				SNew(SCharacterPartsView)
 				.MetaHumanInstance(Args._MetaHumanInstance)
+				.MetaHumanCollection(MetaHumanCollection.Get())
 				.IsCollectionEditable(Args._IsCollectionEditable)
-				.ActiveBuildQuality(Args._ActiveBuildQuality)
 				.OnSelectionChanged(Args._OnSelectionChanged)
 				.OnMouseButtonDoubleClick(this, &SCollectionSlotArrayView::OnSlotDoubleClick, Slot.Key)
 				.OnCollectionModified(Args._OnCollectionModified)
@@ -73,10 +79,10 @@ void SCollectionSlotArrayView::WriteItemToCollection(const FMetaHumanPaletteItem
 		return;
 	}
 
-	UMetaHumanCollection* Collection = MetaHumanInstance->GetMetaHumanCollection();
-	if (!Collection->TryReplaceItem(OriginalItemKey, ModifiedItem.Get()))
+	if (!MetaHumanCollection->TryReplaceItem(OriginalItemKey, ModifiedItem.Get()))
 	{
-		UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Error, "Failed to update item {Key} in palette {Palette}", OriginalItemKey.ToDebugString(), Collection->GetPathName());
+		UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Error, "Failed to update item {Key} in Collection {Collection}",
+			OriginalItemKey.ToDebugString(), MetaHumanCollection->GetPathName());
 		return;
 	}
 

@@ -24,8 +24,6 @@ public:
 		const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
 		const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
 		const FInstancedStruct& BuildInput,
-		EMetaHumanCharacterPaletteBuildQuality Quality,
-		ITargetPlatform* TargetPlatform,
 		const FOnBuildComplete& OnComplete) const override;
 
 	virtual bool CanBuild() const override;

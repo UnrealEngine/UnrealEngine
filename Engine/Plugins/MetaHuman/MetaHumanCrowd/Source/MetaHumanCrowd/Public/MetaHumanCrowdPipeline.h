@@ -68,7 +68,6 @@ public:
 
 	virtual void AssembleCollection(
 		TNotNull<const UMetaHumanCollection*> Collection,
-		EMetaHumanCharacterPaletteBuildQuality Quality,
 		const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
 		const FInstancedStruct& AssemblyInput,
 		TNotNull<UObject*> OuterForGeneratedObjects,
@@ -76,7 +75,6 @@ public:
 
 	virtual bool AreSlotSelectionsAllowed(
 		TNotNull<const UMetaHumanCollection*> Collection,
-		EMetaHumanCharacterPaletteBuildQuality Quality,
 		TArrayView<const FMetaHumanPipelineSlotSelection> SlotSelections,
 		FText& OutDisallowedReason) const override;
 

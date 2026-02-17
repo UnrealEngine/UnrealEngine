@@ -1386,8 +1386,6 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 
 			Collection->Build(
 				FInstancedStruct(),
-				EMetaHumanCharacterPaletteBuildQuality::Production,
-				GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
 				UMetaHumanCollection::FOnBuildComplete::CreateLambda([&BuildStatus](EMetaHumanBuildStatus Result) { BuildStatus = Result; }),
 				Instance->ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior::PinnedToEmpty));
 
@@ -1430,10 +1428,8 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 		{
 			TOptional<EMetaHumanCharacterAssemblyResult> AssemblyResult;
 
-			Instance->Assemble(
-				EMetaHumanCharacterPaletteBuildQuality::Production,
-				FMetaHumanCharacterAssembledNative::CreateLambda(
-					[&AssemblyResult](EMetaHumanCharacterAssemblyResult Result) { AssemblyResult = Result; }));
+			Instance->Assemble(FMetaHumanCharacterAssembledNative::CreateLambda(
+				[&AssemblyResult](EMetaHumanCharacterAssemblyResult Result) { AssemblyResult = Result; }));
 
 			// For now, we assume assembly completes synchronously
 			check(AssemblyResult.IsSet());

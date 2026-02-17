@@ -31,6 +31,7 @@
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterEditorWardrobeSettings.h"
 #include "MetaHumanCharacterEditorModule.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
@@ -176,7 +177,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::PostUndo(bool bSuccess)
 {
 	if(bSuccess)
 	{
-		BuildCollection();
+		RebuildPreviewCollection();
 	}
 }
 
@@ -184,7 +185,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::PostRedo(bool bSuccess)
 {
 	if (bSuccess)
 	{
-		BuildCollection();
+		RebuildPreviewCollection();
 	}
 }
 
@@ -839,6 +840,8 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolVi
 	// Remove items from palette that were just deleted
 	if (const TArray<TSoftObjectPtr<UObject>>* DeletedAssets = InChanges.Changes.Find(FMetaHumanObserverChanges::EChangeType::Removed))
 	{
+		bool bWasCollectionEdited = false;
+
 		for (int32 Index = 0; Index < DeletedAssets->Num(); Index++)
 		{
 			const TSoftObjectPtr<UObject>& Asset = DeletedAssets->operator[](Index);
@@ -853,8 +856,14 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorWardrobeToolVi
 					Item.WardrobeItem->PrincipalAsset == Asset)
 				{
 					ensure(Collection->TryRemoveItem(Item.GetItemKey()));
+					bWasCollectionEdited = true;
 				}
 			}
+		}
+
+		if (bWasCollectionEdited)
+		{
+			OnCollectionModified();
 		}
 	}
 
@@ -1339,7 +1348,8 @@ bool SMetaHumanCharacterEditorWardrobeToolView::ApplyWearRequest(const TArray<TS
 		return false;
 	}
 
-	BuildCollection();
+	OnCollectionModified();
+	RebuildPreviewCollection();
 
 	return true;
 }
@@ -1384,42 +1394,29 @@ void SMetaHumanCharacterEditorWardrobeToolView::UpdateAdditionalCharacterSetting
 	}
 }
 
-void SMetaHumanCharacterEditorWardrobeToolView::BuildCollection()
+void SMetaHumanCharacterEditorWardrobeToolView::OnCollectionModified()
 {
 	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
-	UMetaHumanCollection* Collection = WardrobeToolProperties ? WardrobeToolProperties->Collection.Get() : nullptr;
+	UMetaHumanCharacter* Character = WardrobeToolProperties ? WardrobeToolProperties->Character.Get() : nullptr;
 
-	if (!Collection)
+	if (Character)
 	{
-		return;
+		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+		Subsystem->OnEditPreviewCollection(Character);
 	}
+}
 
-	FInstancedStruct BuildInput;
-	if (UMetaHumanCharacter* MetaHumanCharacter = Collection->GetTypedOuter<UMetaHumanCharacter>())
+void SMetaHumanCharacterEditorWardrobeToolView::RebuildPreviewCollection()
+{
+	UMetaHumanCharacterEditorWardrobeToolProperties* WardrobeToolProperties = Cast<UMetaHumanCharacterEditorWardrobeToolProperties>(GetToolProperties());
+	UMetaHumanCharacter* Character = WardrobeToolProperties ? WardrobeToolProperties->Character.Get() : nullptr;
+
+	if (Character)
 	{
-		const TObjectPtr<UScriptStruct> BuildInputStruct = MetaHumanCharacter->GetInternalCollection()->GetEditorPipeline()->GetSpecification()->BuildInputStruct;
-		if (BuildInputStruct
-			&& BuildInputStruct->IsChildOf(FMetaHumanBuildInputBase::StaticStruct()))
-		{
-			// Initialize to the struct that the pipeline is expecting.
-			//
-			// Any properties defined in sub-structs of FMetaHumanBuildInputBase will be left as
-			// their default values.
-			BuildInput.InitializeAs(BuildInputStruct);
+		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
-			FMetaHumanBuildInputBase& TypedBuildInput = BuildInput.GetMutable<FMetaHumanBuildInputBase>();
-			TypedBuildInput.EditorPreviewCharacter = MetaHumanCharacter->GetInternalCollectionKey();
-
-
-			Collection->Build(
-				BuildInput,
-				EMetaHumanCharacterPaletteBuildQuality::Preview,
-				GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
-				UMetaHumanCollection::FOnBuildComplete(),
-				Collection->GetDefaultInstance()->ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior::PinnedToEmpty));
-
-			MetaHumanCharacter->MarkPackageDirty();
-		}
+		Subsystem->RunCharacterEditorPipelineForPreview(Character);
 	}
 }
 
@@ -1462,6 +1459,8 @@ void SMetaHumanCharacterEditorWardrobeToolView::PrepareAsset(TSharedPtr<FMetaHum
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to prepare asset {WardrobeItem}", GetFullNameSafe(WardrobeItem));
 	}
 
+	OnCollectionModified();
+
 	UE::MetaHuman::Analytics::RecordWardrobeItemPreparedEvent(WardrobeToolProperties->Character, Item->SlotName, Item->AssetData.GetAsset()->GetFName());
 }
 
@@ -1494,6 +1493,8 @@ void SMetaHumanCharacterEditorWardrobeToolView::UnprepareAsset(TSharedPtr<FMetaH
 	Instance->TryRemoveSlotSelection(SlotSelectionItem);
 
 	Item->PaletteItemKey.Reset();
+
+	OnCollectionModified();
 }
 
 void SMetaHumanCharacterEditorWardrobeToolView::OnWardrobePathsChanged()
@@ -1524,7 +1525,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnPrepareAccessory()
 
 	if (bShouldUpdate)
 	{
-		BuildCollection();
+		RebuildPreviewCollection();
 
 		AssetViewsPanel->RequestRefresh();
 	}
@@ -1550,7 +1551,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnUnprepareAccessory()
 
 	if (bShouldUpdate)
 	{
-		BuildCollection();
+		RebuildPreviewCollection();
 		
 		AssetViewsPanel->RequestRefresh();
 	}

@@ -19,10 +19,11 @@ FMetaHumanCharacterPaletteEditorCommands::FMetaHumanCharacterPaletteEditorComman
 void FMetaHumanCharacterPaletteEditorCommands::RegisterCommands()
 {
 	// These are part of the asset editor UI
-	UI_COMMAND(AutoBuildPreview, "Auto-Build for Preview", "Builds the Collection for Preview whenever an edit is made. This is useful if the Preview build is fast, as it saves having to manually build to see the results of an edit.", EUserInterfaceActionType::ToggleButton, FInputChord{});
-	UI_COMMAND(BuildPreview, "Build for Preview", "Build the Collection to apply all changes made while editing. Building for Preview is faster, but the results can only be viewed in this editor and may not exactly match Production.", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(BuildProduction, "Build for Production", "Build the Collection to apply all changes made while editing. The Production results are used outside of this editor.", EUserInterfaceActionType::Button, FInputChord{});
-	UI_COMMAND(ViewProductionAssets, "View Production Assets", "When enabled, the preview viewport will display the results of the Production build. Otherwise it will use the Preview build.", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(Apply, "Apply", "Apply changes made in this editor to the asset", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(AutoApplyInstanceEdits, "Auto-Apply Edits", "Automatically apply changes to the asset after each edit", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(RebuildProduction, "Rebuild", "Builds the Collection for Production. You may need to do this if a source asset has changed since the last time this Collection was edited.", EUserInterfaceActionType::Button, FInputChord{});
+	UI_COMMAND(AutoBuildPreview, "Auto-Build For Preview", "Builds the Collection for Preview whenever an edit is made. You may want to disable this while making multiple edits if the Preview build is slow.", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BuildAllItemsOnEdit, "Build All Items On Edit", "Builds the entire Collection for Preview when the Collection is edited. Once the build has finished, you can switch between items quickly. Without this setting, only the selected items will be built for Preview, so the build will be faster but it will have to be redone whenever you select a different item.", EUserInterfaceActionType::ToggleButton, FInputChord{});
 }
 
 #undef LOCTEXT_NAMESPACE

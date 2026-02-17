@@ -4,7 +4,6 @@
 
 bool UMetaHumanCollectionPipeline::AreSlotSelectionsAllowed(
 	TNotNull<const UMetaHumanCollection*> Collection,
-	EMetaHumanCharacterPaletteBuildQuality Quality,
 	TArrayView<const FMetaHumanPipelineSlotSelection> SlotSelections,
 	FText& OutDisallowedReason) const
 {

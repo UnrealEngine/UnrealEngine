@@ -6,6 +6,7 @@
 #include "IDetailsView.h"
 #include "IStructureDetailsView.h"
 #include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCollection.h"
 #include "MetaHumanWardrobeItem.h"
@@ -122,6 +123,7 @@ void SMetaHumanCharacterEditorCostumeToolView::Refresh()
 	{
 		CostumeTool->UpdateCostumeItems();
 
+		// Re-apply all instance parameters in case they were touched by undo/redo
 		if (UMetaHumanCharacterEditorCostumeToolProperties* CostumeToolProperties = CostumeTool->GetCostumeToolProperties())
 		{
 			TNotNull<UMetaHumanCharacterInstance*> Instance = CostumeToolProperties->Collection->GetMutableDefaultInstance();
@@ -366,6 +368,9 @@ void SMetaHumanCharacterEditorCostumeToolView::OnObjectPropertyChanged(UObject* 
 			TNotNull<UMetaHumanCharacterInstance*> Instance = CostumeToolProperties->Collection->GetMutableDefaultInstance();
 			Instance->Modify();
 			Instance->OverrideInstanceParameters(Item->ItemPath, InstanceParameterBag);
+
+			// Apply the edit to the Character within the transaction, so that it will be rolled back on undo
+			UMetaHumanCharacterEditorSubsystem::Get()->OnEditPreviewCollection(CostumeToolProperties->Character);
 
 			const bool bIsInteractive = PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive;
 			if (!bIsInteractive && PropertyChangeTransaction.IsValid() && PropertyChangeTransaction->IsOutstanding())

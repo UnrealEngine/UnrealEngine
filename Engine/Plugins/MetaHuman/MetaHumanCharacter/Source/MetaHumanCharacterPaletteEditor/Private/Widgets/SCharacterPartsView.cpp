@@ -49,12 +49,18 @@ void SCharacterPartsView::Construct(const FArguments& Args)
 {
 	check(Args._MetaHumanInstance);
 	MetaHumanInstance = TStrongObjectPtr(Args._MetaHumanInstance);
+	MetaHumanCollection = TStrongObjectPtr(Args._MetaHumanCollection);
 	bIsCollectionEditable = Args._IsCollectionEditable;
 	VirtualSlotName = Args._VirtualSlotName;
-	ActiveBuildQuality = Args._ActiveBuildQuality;
 	OnSelectionChangedDelegate = Args._OnSelectionChanged;
 	OnMouseButtonDoubleClickDelegate = Args._OnMouseButtonDoubleClick;
 	OnCollectionModifiedDelegate = Args._OnCollectionModified;
+
+	if (!MetaHumanCollection)
+	{
+		MetaHumanCollection = TStrongObjectPtr(MetaHumanInstance->GetMetaHumanCollection());
+		check(MetaHumanCollection);
+	}
 
 	ContextMenuCommandList = MakeShareable(new FUICommandList);
 
@@ -84,9 +90,7 @@ void SCharacterPartsView::Construct(const FArguments& Args)
 
 void SCharacterPartsView::PopulateListItems()
 {
-	const UMetaHumanCollection* Collection = MetaHumanInstance->GetMetaHumanCollection();
-	
-	ListItems->Reset(Collection->GetItems().Num() + 1);
+	ListItems->Reset(MetaHumanCollection->GetItems().Num() + 1);
 
 	if (VirtualSlotName != NAME_None)
 	{
@@ -94,7 +98,7 @@ void SCharacterPartsView::PopulateListItems()
 		ListItems->Add(MakeShared<FPartsViewTileData>(nullptr));
 	}
 
-	for (const FMetaHumanCharacterPaletteItem& Item : Collection->GetItems())
+	for (const FMetaHumanCharacterPaletteItem& Item : MetaHumanCollection->GetItems())
 	{
 		if (VirtualSlotName == NAME_None
 			|| Item.SlotName == VirtualSlotName)
@@ -184,9 +188,7 @@ FLinearColor SCharacterPartsView::GetColorForTile(TSharedPtr<const FMetaHumanCha
 
 bool SCharacterPartsView::IsItemSelectable(TSharedPtr<const FMetaHumanCharacterPaletteItem> Item) const
 {
-	const UMetaHumanCollection* Collection = MetaHumanInstance->GetMetaHumanCollection();
-
-	const TOptional<FName> RealSlotNameMaybe = Collection->GetPipeline()->GetSpecification()->ResolveRealSlotName(VirtualSlotName);
+	const TOptional<FName> RealSlotNameMaybe = MetaHumanCollection->GetPipeline()->GetSpecification()->ResolveRealSlotName(VirtualSlotName);
 	if (!RealSlotNameMaybe.IsSet())
 	{
 		return false;
@@ -194,7 +196,7 @@ bool SCharacterPartsView::IsItemSelectable(TSharedPtr<const FMetaHumanCharacterP
 
 	const FName RealSlotName = RealSlotNameMaybe.GetValue();
 
-	const TArray<FMetaHumanPipelineSlotSelectionData> RealSlotSelectionData = Collection->PropagateVirtualSlotSelections(MetaHumanInstance->GetSlotSelectionData());
+	const TArray<FMetaHumanPipelineSlotSelectionData> RealSlotSelectionData = MetaHumanCollection->PropagateVirtualSlotSelections(MetaHumanInstance->GetSlotSelectionData());
 
 	TArray<FMetaHumanPipelineSlotSelection> RealSlotSelections;
 	{
@@ -203,7 +205,7 @@ bool SCharacterPartsView::IsItemSelectable(TSharedPtr<const FMetaHumanCharacterP
 	}
 
 	// If this is a single-select slot, remove any existing selections for it
-	if (!Collection->GetPipeline()->GetSpecification()->Slots[RealSlotName].bAllowsMultipleSelection)
+	if (!MetaHumanCollection->GetPipeline()->GetSpecification()->Slots[RealSlotName].bAllowsMultipleSelection)
 	{
 		const int32 NumToKeep = Algo::RemoveIf(RealSlotSelections, 
 			[RealSlotName](const FMetaHumanPipelineSlotSelection& Selection) 
@@ -217,11 +219,10 @@ bool SCharacterPartsView::IsItemSelectable(TSharedPtr<const FMetaHumanCharacterP
 	// Add the proposed selection
 	RealSlotSelections.Add(FMetaHumanPipelineSlotSelection(RealSlotName, Item.IsValid() ? Item->GetItemKey() : FMetaHumanPaletteItemKey()));
 
-	// TODO: If the build is not valid for the active build quality, allow any selection instead of calling AreSlotSelectionsAllowed.
+	// TODO: If the build is not valid, allow any selection instead of calling AreSlotSelectionsAllowed.
 	FText DisallowedReason;
-	return Collection->GetPipeline()->AreSlotSelectionsAllowed(
-		Collection,
-		ActiveBuildQuality.Get(),
+	return MetaHumanCollection->GetPipeline()->AreSlotSelectionsAllowed(
+		MetaHumanCollection.Get(),
 		RealSlotSelections,
 		DisallowedReason);
 }
@@ -290,10 +291,8 @@ TSharedPtr<SWidget> SCharacterPartsView::OnTileViewContextMenuOpening()
 
 void SCharacterPartsView::OnDeleteAction()
 {
-	UMetaHumanCollection* Collection = MetaHumanInstance->GetMetaHumanCollection();
-
 	if (!bIsCollectionEditable
-		|| !Collection->GetEditorPipeline())
+		|| !MetaHumanCollection->GetEditorPipeline())
 	{
 		return;
 	}
@@ -318,14 +317,14 @@ void SCharacterPartsView::OnDeleteAction()
 
 		const FMetaHumanPaletteItemKey ItemKey = SelectedTile->Item->GetItemKey();
 
-		if (Collection->TryRemoveItem(ItemKey))
+		if (MetaHumanCollection->TryRemoveItem(ItemKey))
 		{
 			bWasCollectionModified = true;
 		}
 		else
 		{
 			UE_LOGFMT(LogMetaHumanCharacterPaletteEditor, Warning, "Failed to remove item {ItemKey} from Collection {Collection}. View must be out of date.", 
-				ItemKey.ToDebugString(), Collection->GetPathName());
+				ItemKey.ToDebugString(), MetaHumanCollection->GetPathName());
 		}
 
 		ListItems->RemoveAt(TileIndex);
@@ -339,10 +338,8 @@ void SCharacterPartsView::OnDeleteAction()
 
 FReply SCharacterPartsView::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
-	const UMetaHumanCollection* Collection = MetaHumanInstance->GetMetaHumanCollection();
-
 	if (!bIsCollectionEditable
-		|| !Collection->GetEditorPipeline())
+		|| !MetaHumanCollection->GetEditorPipeline())
 	{
 		return FReply::Unhandled();
 	}
@@ -362,7 +359,7 @@ FReply SCharacterPartsView::OnDragOver(const FGeometry& MyGeometry, const FDragD
 					continue;
 				}
 
-				if (Collection->GetEditorPipeline()->IsPrincipalAssetClassCompatibleWithSlot(SlotName, AssetClass))
+				if (MetaHumanCollection->GetEditorPipeline()->IsPrincipalAssetClassCompatibleWithSlot(SlotName, AssetClass))
 				{
 					return FReply::Handled();
 				}
@@ -375,10 +372,8 @@ FReply SCharacterPartsView::OnDragOver(const FGeometry& MyGeometry, const FDragD
 
 FReply SCharacterPartsView::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
-	UMetaHumanCollection* Collection = MetaHumanInstance->GetMetaHumanCollection();
-	
 	if (!bIsCollectionEditable
-		|| !Collection->GetEditorPipeline())
+		|| !MetaHumanCollection->GetEditorPipeline())
 	{
 		return FReply::Unhandled();
 	}
@@ -402,25 +397,25 @@ FReply SCharacterPartsView::OnDrop(const FGeometry& MyGeometry, const FDragDropE
 			{
 				UMetaHumanWardrobeItem* LoadedWardrobeItem = Cast<UMetaHumanWardrobeItem>(Asset.GetAsset());
 				if (!LoadedWardrobeItem
-					|| !Collection->TryAddItemFromWardrobeItem(SlotName, LoadedWardrobeItem, NewItemKey))
+					|| !MetaHumanCollection->TryAddItemFromWardrobeItem(SlotName, LoadedWardrobeItem, NewItemKey))
 				{
 					continue;
 				}
 			}
-			else if (!Collection->TryAddItemFromPrincipalAsset(SlotName, Asset.ToSoftObjectPath(), NewItemKey))
+			else if (!MetaHumanCollection->TryAddItemFromPrincipalAsset(SlotName, Asset.ToSoftObjectPath(), NewItemKey))
 			{
 				continue;
 			}
 
 			check(!NewItemKey.IsNull());
 
-			if (!Collection->GetPipeline()->GetSpecification()->Slots[SlotName].bAllowsMultipleSelection)
+			if (!MetaHumanCollection->GetPipeline()->GetSpecification()->Slots[SlotName].bAllowsMultipleSelection)
 			{
-				Collection->GetMutableDefaultInstance()->SetSingleSlotSelection(SlotName, NewItemKey);
+				MetaHumanInstance->SetSingleSlotSelection(SlotName, NewItemKey);
 			}
 
 			FMetaHumanCharacterPaletteItem NewItem;
-			verify(Collection->TryFindItem(NewItemKey, NewItem));
+			verify(MetaHumanCollection->TryFindItem(NewItemKey, NewItem));
 				
 			ListItems->Add(MakeShared<FPartsViewTileData>(MakeShared<FMetaHumanCharacterPaletteItem>(NewItem)));
 			bWereAnyAssetsModified = true;
@@ -437,8 +432,7 @@ FReply SCharacterPartsView::OnDrop(const FGeometry& MyGeometry, const FDragDropE
 
 TArray<FName, TInlineAllocator<1>> SCharacterPartsView::GetTargetSlotNames() const
 {
-	const UMetaHumanCollection* Collection = MetaHumanInstance->GetMetaHumanCollection();
-	check(Collection->GetPipeline());
+	check(MetaHumanCollection->GetPipeline());
 
 	TArray<FName, TInlineAllocator<1>> SlotNames;
 
@@ -448,7 +442,7 @@ TArray<FName, TInlineAllocator<1>> SCharacterPartsView::GetTargetSlotNames() con
 	}
 	else
 	{
-		Collection->GetPipeline()->GetSpecification()->Slots.GetKeys(SlotNames);
+		MetaHumanCollection->GetPipeline()->GetSpecification()->Slots.GetKeys(SlotNames);
 	}
 
 	return SlotNames;

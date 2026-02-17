@@ -9,6 +9,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 class UMetaHumanCharacterInstance;
+class UMetaHumanCollection;
 
 class SCollectionSlotArrayView : public SCompoundWidget
 {
@@ -18,12 +19,17 @@ public:
 	typedef FSimpleDelegate FOnCollectionModified;
 
 	SLATE_BEGIN_ARGS(SCollectionSlotArrayView) 
-		: _ActiveBuildQuality(EMetaHumanCharacterPaletteBuildQuality::Preview)
 	{}
 		SLATE_ARGUMENT(UMetaHumanCharacterInstance*, MetaHumanInstance)
+		/** 
+		 * This widget supports editing a Collection that is different from the MetaHumanInstance's
+		 * Collection.
+		 * 
+		 * If this argument is null, the MetaHumanInstance's Collection will be used.
+		 */
+		SLATE_ARGUMENT_DEFAULT(UMetaHumanCollection*, MetaHumanCollection) = nullptr;
 		/** True if this asset is allowed to edit the Collection, otherwise it will only view the Collection's contents */
-		SLATE_ARGUMENT(bool, IsCollectionEditable)
-		SLATE_ATTRIBUTE(EMetaHumanCharacterPaletteBuildQuality, ActiveBuildQuality)
+		SLATE_ARGUMENT_DEFAULT(bool, IsCollectionEditable) = false;
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
 		SLATE_EVENT(FOnMouseButtonDoubleClick, OnMouseButtonDoubleClick)
 		SLATE_EVENT(FOnCollectionModified, OnCollectionModified)
@@ -40,6 +46,7 @@ private:
 	void OnSlotDoubleClick(TSharedPtr<FMetaHumanCharacterPaletteItem> Item, FName SlotName);
 
 	TStrongObjectPtr<UMetaHumanCharacterInstance> MetaHumanInstance;
+	TStrongObjectPtr<UMetaHumanCollection> MetaHumanCollection;
 	FOnSelectionChanged OnSelectionChangedDelegate;
 	FOnMouseButtonDoubleClick OnMouseButtonDoubleClickDelegate;
 	FOnCollectionModified OnCollectionModifiedDelegate;

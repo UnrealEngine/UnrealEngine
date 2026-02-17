@@ -48,6 +48,8 @@ public:
 	/**
 	 * Build the Collection
 	 * 
+	 * Most code should call UMetaHumanCollection::Build instead of calling this directly.
+	 * 
 	 * For any slot that has at least one entry in SortedPinnedSlotSelections, the slot will be 
 	 * locked to the given selections at assembly time and users won't be able to make any
 	 * assignment to the slot on the Instance.
@@ -72,10 +74,22 @@ public:
 		const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
 		const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
 		const FInstancedStruct& BuildInput,
+		const FOnBuildComplete& OnComplete) const
+		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::BuildCollection,);
+
+	UE_DEPRECATED(5.8, "Quality is now a property of the Collection. TargetPlatform is no longer used at build time. Use the new BuildCollection overload.")
+	void BuildCollection(
+		TNotNull<const UMetaHumanCollection*> Collection,
+		TNotNull<UObject*> OuterForGeneratedAssets,
+		const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
+		const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
+		const FInstancedStruct& BuildInput,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
 		const FOnBuildComplete& OnComplete) const
-		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::BuildCollection,);
+	{
+		BuildCollection(Collection, OuterForGeneratedAssets, SortedPinnedSlotSelections, SortedItemsToExclude, BuildInput, OnComplete);
+	}
 
 	/**
 	 * Utility to check if the pipeline has valid properties to build and unpack a collection

@@ -18,7 +18,6 @@ void UMetaHumanItemEditorPipeline::BuildItemSynchronous(
 	TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
 	FMetaHumanPaletteBuildCacheEntry& BuildCache,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
-	ITargetPlatform* TargetPlatform,
 	TNotNull<UObject*> OuterForGeneratedObjects,
 	FMetaHumanPaletteBuiltData& OutBuiltData) const
 {
@@ -32,7 +31,6 @@ void UMetaHumanItemEditorPipeline::BuildItemSynchronous(
 		SortedItemsToExclude,
 		BuildCache,
 		Quality,
-		TargetPlatform,
 		OuterForGeneratedObjects,
 		FOnBuildComplete::CreateLambda(
 			[&OutBuiltData, Event](FMetaHumanPaletteBuiltData&& BuiltData)

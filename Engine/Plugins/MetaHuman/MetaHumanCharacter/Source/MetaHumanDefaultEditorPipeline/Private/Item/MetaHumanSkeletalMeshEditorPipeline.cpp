@@ -24,7 +24,6 @@ void UMetaHumanSkeletalMeshEditorPipeline::BuildItem(
 	TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
 	FMetaHumanPaletteBuildCacheEntry& BuildCache,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
-	ITargetPlatform* TargetPlatform,
 	TNotNull<UObject*> OuterForGeneratedObjects,
 	const FOnBuildComplete& OnComplete) const
 {

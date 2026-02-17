@@ -123,19 +123,18 @@ UMetaHumanCollectionEditorPipeline* UMetaHumanCrowdPipeline::GetMutableEditorPip
 
 void UMetaHumanCrowdPipeline::AssembleCollection(
 	TNotNull<const UMetaHumanCollection*> Collection,
-	EMetaHumanCharacterPaletteBuildQuality Quality,
 	const TArray<FMetaHumanPipelineSlotSelectionData>& SlotSelections,
 	const FInstancedStruct& AssemblyInput,
 	TNotNull<UObject*> OuterForGeneratedObjects,
 	const FOnAssemblyComplete& OnComplete) const
 {
-	if (!Collection->GetBuiltData(Quality).IsValid())
+	if (!Collection->GetBuiltData().IsValid())
 	{
 		OnComplete.ExecuteIfBound(FMetaHumanAssemblyOutput());
 		return;
 	}
 	
-	const FMetaHumanCollectionBuiltData& BuildOutput = Collection->GetBuiltData(Quality);
+	const FMetaHumanCollectionBuiltData& BuildOutput = Collection->GetBuiltData();
 
 	FMetaHumanAssemblyOutput Result;
 	FMetaHumanCrowdAssemblyOutput& AssemblyOutput = Result.PipelineAssemblyOutput.InitializeAs<FMetaHumanCrowdAssemblyOutput>();
@@ -312,11 +311,10 @@ void UMetaHumanCrowdPipeline::AssembleCollection(
 
 bool UMetaHumanCrowdPipeline::AreSlotSelectionsAllowed(
 	TNotNull<const UMetaHumanCollection*> Collection,
-	EMetaHumanCharacterPaletteBuildQuality Quality,
 	TArrayView<const FMetaHumanPipelineSlotSelection> SlotSelections,
 	FText& OutDisallowedReason) const
 {
-	if (!Super::AreSlotSelectionsAllowed(Collection, Quality, SlotSelections, OutDisallowedReason))
+	if (!Super::AreSlotSelectionsAllowed(Collection, SlotSelections, OutDisallowedReason))
 	{
 		return false;
 	}

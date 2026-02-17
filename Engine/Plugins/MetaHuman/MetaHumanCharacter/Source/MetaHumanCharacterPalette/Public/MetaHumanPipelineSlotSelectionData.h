@@ -30,7 +30,5 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Slot")
 	FMetaHumanPipelineSlotSelection Selection;
 
-	// This overrides the pipeline on the palette for this item (not implemented yet)
-	UPROPERTY()
-	TObjectPtr<UMetaHumanItemPipeline> OverridePipelineInstance;
+	// No additional data about the selection is stored here yet. This type is kept to allow future expansion.
 };

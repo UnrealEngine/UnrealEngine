@@ -365,6 +365,22 @@ bool UMetaHumanCharacterPalette::TryResolveItemPipeline(const FMetaHumanPaletteI
 }
 
 #if WITH_EDITOR
+void UMetaHumanCharacterPalette::CopyContentsFromPalette(TNotNull<const UMetaHumanCharacterPalette*> Other)
+{
+	Items.Reset();
+
+	for (const FMetaHumanCharacterPaletteItem& OtherItem : Other->Items)
+	{
+		FMetaHumanCharacterPaletteItem& CopiedItem = Items.Add_GetRef(OtherItem);
+		if (CopiedItem.WardrobeItem
+			&& !CopiedItem.WardrobeItem->IsExternal())
+		{
+			// The Wardrobe Item is a subobject of the other palette, so it must be duplicated into this palette
+			CopiedItem.WardrobeItem = DuplicateObject<UMetaHumanWardrobeItem>(CopiedItem.WardrobeItem, this);
+		}
+	}
+}
+
 void UMetaHumanCharacterPalette::AddItemFromKnownCompatibleWardrobeItem(FName SlotName, TNotNull<UMetaHumanWardrobeItem*> WardrobeItem, FMetaHumanPaletteItemKey& OutNewItemKey)
 {
 	OutNewItemKey.Reset();

@@ -13,6 +13,7 @@
 
 #include "Logging/StructuredLog.h"
 #include "Misc/PackageName.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 
 bool FMetaHumanCollectionBuiltData::IsValid() const
@@ -28,12 +29,21 @@ UMetaHumanCollection::UMetaHumanCollection()
 	DefaultInstance->SetMetaHumanCollection(this);
 }
 
-
 #if WITH_EDITOR
+void UMetaHumanCollection::SetQuality(EMetaHumanCharacterPaletteBuildQuality InQuality)
+{
+	if (Quality == InQuality)
+	{
+		// Early-out to avoid clearing built data unnecessarily
+		return;
+	}
+
+	ClearBuiltData();
+	Quality = InQuality;
+}
+
 void UMetaHumanCollection::Build(
 	const FInstancedStruct& BuildInput,
-	EMetaHumanCharacterPaletteBuildQuality Quality,
-	ITargetPlatform* TargetPlatform,
 	const FOnBuildComplete& OnComplete,
 	const TArray<FMetaHumanPinnedSlotSelection>& PinnedSlotSelections,
 	const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude)
@@ -139,13 +149,8 @@ void UMetaHumanCollection::Build(
 	TArray<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections = PinnedSlotSelections;
 	SortedPinnedSlotSelections.Sort([](const FMetaHumanPinnedSlotSelection& A, const FMetaHumanPinnedSlotSelection& B) { return A.Selection < B.Selection; });
 
+	TOptional<EMetaHumanBuildStatus> BuildStatus;
 	UObject* OuterForGeneratedObjects = this;
-	// we use the transient package for the outer in preview builds, to avoid dirtying the collection
-	if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
-	{
-		OuterForGeneratedObjects = GetTransientPackage();
-	}
-
 
 	Pipeline->GetEditorPipeline()->BuildCollection(
 		this,
@@ -153,31 +158,59 @@ void UMetaHumanCollection::Build(
 		SortedPinnedSlotSelections,
 		LocalItemsToExclude,
 		BuildInput,
-		Quality,
-		TargetPlatform,
 		UMetaHumanCollectionEditorPipeline::FOnBuildComplete::CreateWeakLambda(this, 
-			[this, OnComplete, TargetPlatform, Quality, SortedPinnedSlotSelections](EMetaHumanBuildStatus Status, TSharedPtr<FMetaHumanCollectionBuiltData> BuiltData)
+			[this, OnComplete, SortedPinnedSlotSelections, &BuildStatus](EMetaHumanBuildStatus Status, TSharedPtr<FMetaHumanCollectionBuiltData> InBuiltData)
 			{
-				if (BuiltData.IsValid())
+				if (InBuiltData.IsValid())
 				{
-					// Overwrite these to ensure they're set to the values that were passed into 
-					// BuildCollection.
-					BuiltData->Quality = Quality;
 					// Note that SortedPinnedSlotSelections may reference UObjects, but is not 
 					// visible to the GC while stored in the lambda capture. This will need to be 
 					// addressed when we make building properly async.
-					BuiltData->SortedPinnedSlotSelections = SortedPinnedSlotSelections;
+					InBuiltData->SortedPinnedSlotSelections = SortedPinnedSlotSelections;
 
-					SetBuiltData(Quality, MoveTemp(*BuiltData));
+					BuiltData = MoveTemp(*InBuiltData);
+
+					MarkPackageDirty();
 				}
 
 				OnComplete.ExecuteIfBound(Status);
 
 				if (Status == EMetaHumanBuildStatus::Succeeded)
 				{
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					OnPaletteBuilt.Broadcast(Quality);
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+					OnCollectionBuilt.Broadcast();
 				}
+
+				BuildStatus = Status;
 			}));
+
+	// For now, we rely on BuildCollection completing synchronously.
+	//
+	// In future, there will be proper support for async builds and a synchronisation mechanism to
+	// handle functions such as SetQuality being called during a build.
+	check(BuildStatus.IsSet());
+}
+
+void UMetaHumanCollection::Build(
+	const FInstancedStruct& BuildInput,
+	EMetaHumanCharacterPaletteBuildQuality InQuality,
+	ITargetPlatform* TargetPlatform,
+	const FOnBuildComplete& OnComplete,
+	const TArray<FMetaHumanPinnedSlotSelection>& PinnedSlotSelections,
+	const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude)
+{
+	Build(BuildInput, OnComplete, PinnedSlotSelections, ItemsToExclude);
+}
+
+void UMetaHumanCollection::ClearBuiltData()
+{
+	BuiltData = FMetaHumanCollectionBuiltData();
+	ItemBuildCache.Empty();
+	PaletteBuildCache = FMetaHumanPaletteBuildCacheEntry();
+	bIsUnpacked = false;
 }
 
 void UMetaHumanCollection::UnpackAssets(const FOnMetaHumanCharacterAssetsUnpacked& OnComplete)
@@ -189,7 +222,7 @@ void UMetaHumanCollection::UnpackAssets(const FOnMetaHumanCharacterAssetsUnpacke
 		return;
 	}
 
-	Pipeline->GetEditorPipeline()->UnpackCollectionAssets(this, ProductionBuiltData, UMetaHumanCharacterEditorPipeline::FOnUnpackComplete::CreateWeakLambda(
+	Pipeline->GetEditorPipeline()->UnpackCollectionAssets(this, BuiltData, UMetaHumanCharacterEditorPipeline::FOnUnpackComplete::CreateWeakLambda(
 		this,
 		[OnComplete, this](EMetaHumanBuildStatus Result)
 		{
@@ -292,12 +325,35 @@ bool UMetaHumanCollection::TryRemoveItem(const FMetaHumanPaletteItemKey& Existin
 	return true;
 }
 
-#endif // WITH_EDITOR
+void UMetaHumanCollection::CopyContentsFrom(TNotNull<const UMetaHumanCollection*> Other)
+{
+	ClearBuiltData();
+
+	// Save this collection into the transaction buffer after clearing built data, as it may be large
+	Modify();
+
+	CopyContentsFromPalette(Other);
+
+	// Pipeline shouldn't be nullptr for collections that are in use, but handle it just in case
+	if (Other->GetPipeline())
+	{
+		Pipeline = DuplicateObject<UMetaHumanCollectionPipeline>(Other->GetPipeline(), this);
+	}
+	else
+	{
+		Pipeline = nullptr;
+	}
+
+	DefaultInstance->CopyContentsFrom(Other->DefaultInstance);
+	DefaultInstance->SetMetaHumanCollection(this);
+}
 
 UMetaHumanCollectionPipeline* UMetaHumanCollection::GetMutablePipeline()
 {
 	return Pipeline;
 }
+
+#endif // WITH_EDITOR
 	
 const UMetaHumanCollectionPipeline* UMetaHumanCollection::GetPipeline() const
 {
@@ -309,30 +365,19 @@ const UMetaHumanCharacterPipeline* UMetaHumanCollection::GetPalettePipeline() co
 	return GetPipeline();
 }
 
-const FMetaHumanCollectionBuiltData& UMetaHumanCollection::GetBuiltData(EMetaHumanCharacterPaletteBuildQuality Quality) const
+const FMetaHumanCollectionBuiltData& UMetaHumanCollection::GetBuiltData() const
 {
-#if WITH_EDITORONLY_DATA
-	switch (Quality)
-	{
-		case EMetaHumanCharacterPaletteBuildQuality::Production:
-			return ProductionBuiltData;
-
-		case EMetaHumanCharacterPaletteBuildQuality::Preview:
-			return PreviewBuiltData;
-
-		default:
-			checkNoEntry();
-	}
-#else
-	check(Quality == EMetaHumanCharacterPaletteBuildQuality::Production);
-#endif
-
-	return ProductionBuiltData;
+	return BuiltData;
 }
 
-TNotNull<UMetaHumanCharacterInstance*> UMetaHumanCollection::GetMutableDefaultInstance()
+const FMetaHumanCollectionBuiltData& UMetaHumanCollection::GetBuiltData(EMetaHumanCharacterPaletteBuildQuality InQuality) const
 {
-	return DefaultInstance;
+	return BuiltData;
+}
+
+EMetaHumanCharacterPaletteBuildQuality UMetaHumanCollection::GetQuality() const
+{
+	return Quality;
 }
 
 TNotNull<const UMetaHumanCharacterInstance*> UMetaHumanCollection::GetDefaultInstance() const
@@ -340,26 +385,26 @@ TNotNull<const UMetaHumanCharacterInstance*> UMetaHumanCollection::GetDefaultIns
 	return DefaultInstance;
 }
 
-#if WITH_EDITORONLY_DATA
-void UMetaHumanCollection::SetBuiltData(EMetaHumanCharacterPaletteBuildQuality Quality, FMetaHumanCollectionBuiltData&& Data)
-{
-	switch (Quality)
-	{
-		case EMetaHumanCharacterPaletteBuildQuality::Production:
-			ProductionBuiltData = MoveTemp(Data);
-			break;
-
-		case EMetaHumanCharacterPaletteBuildQuality::Preview:
-			PreviewBuiltData = MoveTemp(Data);
-			break;
-
-		default:
-			checkNoEntry();
-	}
-}
-#endif // WITH_EDITORONLY_DATA
-
 #if WITH_EDITOR
+
+TNotNull<UMetaHumanCharacterInstance*> UMetaHumanCollection::GetMutableDefaultInstance()
+{
+	return DefaultInstance;
+}
+
+void UMetaHumanCollection::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	if (Quality == EMetaHumanCharacterPaletteBuildQuality::Preview)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "MetaHuman Collection {Name} is set to Preview quality. Preview quality Collections should not be saved or cooked.",
+			GetPathName());
+
+		// Clear out the Preview built data so that it doesn't get saved if the save goes ahead
+		ClearBuiltData();
+	}
+	
+	Super::PreSave(ObjectSaveContext);
+}
 
 void UMetaHumanCollection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {

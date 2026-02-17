@@ -2,6 +2,8 @@
 
 #include "PaletteEditor/MetaHumanCharacterPaletteEditorViewportClient.h"
 
+#include "CanvasItem.h"
+#include "CanvasTypes.h"
 #include "PreviewScene.h"
 
 FMetaHumanCharacterPaletteViewportClient::FMetaHumanCharacterPaletteViewportClient(FEditorModeTools* InModeTools, FPreviewScene* InPreviewScene)
@@ -20,5 +22,21 @@ void FMetaHumanCharacterPaletteViewportClient::Tick(float InDeltaSeconds)
 	if (!GIntraFrameDebuggingGameThread && GetPreviewScene() != nullptr)
 	{
 		GetPreviewScene()->GetWorld()->Tick(LEVELTICK_All, InDeltaSeconds);
+	}
+}
+
+void FMetaHumanCharacterPaletteViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
+{
+	FEditorViewportClient::Draw(InViewport, InCanvas);
+
+	// This is temp UI that will most likely be moved out of the viewport to a status bar or similar
+
+	if (!OverlayText.IsEmpty())
+	{
+		const int32 X = InViewport->GetSizeXY().X / InCanvas->GetDPIScale() - 210;
+		const int32 Y = 20;
+
+		FCanvasTextItem TextItem(FVector2D(X, Y), OverlayText, GEngine->GetLargeFont(), FLinearColor::Gray);
+		InCanvas->DrawItem(TextItem);
 	}
 }

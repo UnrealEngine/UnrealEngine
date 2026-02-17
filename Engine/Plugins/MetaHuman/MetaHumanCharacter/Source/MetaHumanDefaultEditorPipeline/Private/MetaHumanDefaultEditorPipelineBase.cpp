@@ -264,10 +264,10 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 	const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
 	const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
 	const FInstancedStruct& BuildInput,
-	EMetaHumanCharacterPaletteBuildQuality Quality,
-	ITargetPlatform* TargetPlatform,
 	const FOnBuildComplete& OnComplete) const
 {
+	const EMetaHumanCharacterPaletteBuildQuality Quality = CharacterPalette->GetQuality();
+
 	const FText SlowTaskMessage = Quality == EMetaHumanCharacterPaletteBuildQuality::Preview
 		? LOCTEXT("BuildSlowTaskMessage_Preview", "Assembling Character for preview...")
 		: LOCTEXT("BuildSlowTaskMessage_Production", "Assembling Character...");
@@ -281,7 +281,6 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 	// stored in a UObject that's visible to GC to prevent the generated objects from being deleted.
 	TStrongObjectPtr<UMetaHumanStructHost> BuiltDataHost = TStrongObjectPtr(NewObject<UMetaHumanStructHost>());
 	FMetaHumanCollectionBuiltData* BuiltData = &BuiltDataHost->Struct.InitializeAs<FMetaHumanCollectionBuiltData>();
-	BuiltData->Quality = Quality;
 
 	const UMetaHumanDefaultPipelineBase* RuntimePipeline = Cast<UMetaHumanDefaultPipelineBase>(GetRuntimePipeline());
 	if (!RuntimePipeline)
@@ -493,7 +492,6 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 		SortedPinnedSlotSelections,
 		SortedItemsToExclude,
 		Quality,
-		TargetPlatform,
 		OuterForGeneratedAssets,
 		TextureOutputFolder,
 		CharacterPipelineData);
@@ -702,7 +700,8 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 
 						if (const TObjectPtr<UTexture2D>* FoundTexture = GeneratedAssets.SynthesizedFaceTextures.Find(TextureType))
 						{
-							FMetaHumanCharacterEditorBuild::DownsizeTexture(*FoundTexture, static_cast<int32>(TargetResolution), TargetPlatform);
+							const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+							FMetaHumanCharacterEditorBuild::DownsizeTexture(*FoundTexture, static_cast<int32>(TargetResolution), RunningPlatform);
 						}
 					}
 				}
@@ -1002,7 +1001,6 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 	const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
 	const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
-	ITargetPlatform* TargetPlatform,
 	TNotNull<UObject*> OuterForGeneratedAssets,
 	const FString& TextureOutputFolder,
 	TMap<FMetaHumanPaletteItemKey, FCharacterPipelineData>& CharacterPipelineData) const
@@ -1201,7 +1199,6 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 				ItemsToExcludeForItem,
 				BuildCache,
 				Quality,
-				TargetPlatform,
 				OuterForGeneratedAssets,
 				ItemBuiltData);
 

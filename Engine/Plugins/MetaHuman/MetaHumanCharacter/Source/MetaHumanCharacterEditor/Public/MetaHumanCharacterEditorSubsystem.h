@@ -305,6 +305,10 @@ struct FMetaHumanCharacterEditorData
 	UPROPERTY()
 	TObjectPtr<UTexture2D> TempCombinedBodyHiddenFaceMap;
 
+	// Mirrors the Character's internal Collection. Used to build the character shown in the preview viewport.
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCollection> PreviewCollection;
+
 	UPROPERTY()
 	bool bClothingVisible = true;
 
@@ -555,9 +559,23 @@ public:
 	*/
 	void ResetTextureSynthesis();
 
+	/** 
+	 * Returns the Collection used to build the Character's preview.
+	 * 
+	 * If the Character is not being actively edited (i.e. TryAddObjectToEdit hasn't been called)
+	 * this will return nullptr, otherwise it will always return a valid Collection.
+	 */
+	UMetaHumanCollection* GetPreviewCollection(TNotNull<const UMetaHumanCharacter*> InCharacter);
+	
+	/** 
+	 * Any code that modifies the preview collection for a Character must call this function 
+	 * afterwards, in order to propagate the edits back to the Character asset.
+	 */
+	void OnEditPreviewCollection(TNotNull<UMetaHumanCharacter*> InCharacter);
+
 	/** Runs the editor pipeline (Preview quality) for the given character. Use whenever changes are made that should be reflected in the preview */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Pipeline", meta = (ScriptName="AssembleForPreview"))
-	void RunCharacterEditorPipelineForPreview(UMetaHumanCharacter* InCharacter) const;
+	void RunCharacterEditorPipelineForPreview(UMetaHumanCharacter* InCharacter);
 
 	/** Gets a readonly view on the character editor data */
 	const TSharedRef<FMetaHumanCharacterEditorData>* GetMetaHumanCharacterEditorData(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
@@ -789,9 +807,9 @@ public:
 	EMetaHumanClothingVisibilityState GetClothingVisibilityState(TNotNull<UMetaHumanCharacter*> InCharacter);
 
 	/**
-	 * Returns true when the input Character has an outfit selected in the collection
+	 * Returns true when the input Character has an outfit applied in the currently active edit sesssion
 	 */
-	static bool IsCharacterOutfitSelected(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter);
+	bool IsCharacterOutfitSelected(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
 
 	/**
 	 * Returns the Face Archetype Mesh for the given template type
@@ -865,7 +883,7 @@ public:
 	void ApplyHeadModelSettings(
 		TNotNull<UMetaHumanCharacter*> InCharacter,
 		const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings,
-		bool bIgnoreGrooms = false) const;
+		bool bIgnoreGrooms = false);
 
 	/**
 	 * Set all the Head Model settings to the character and apply the changes to all the registered actors.
@@ -876,7 +894,7 @@ public:
 	/**
 	 * Applies or removes eyelashes grooms according to properties.
 	 */
-	void ToggleEyelashesGrooms(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties) const;
+	void ToggleEyelashesGrooms(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties);
 	
 	/**
 	 * Updates the Skin material of all the actors associated with the given character.
@@ -1975,5 +1993,5 @@ public:
 	/**
 	 * Updates character actor groom components to always use cards instead of strands.
 	 */
-	void UpdateAlwaysUseHairCardsOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool bInAlwaysUseHairCards) const;
+	void UpdateAlwaysUseHairCardsOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool bInAlwaysUseHairCards);
 };

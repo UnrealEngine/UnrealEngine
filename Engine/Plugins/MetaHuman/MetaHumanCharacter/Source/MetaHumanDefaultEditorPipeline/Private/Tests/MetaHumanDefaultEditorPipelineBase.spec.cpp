@@ -153,8 +153,6 @@ void FMetaHumanDefaultEditorPipelineBaseTest::Define()
 				Collection->GetDefaultInstance()->ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior::PinnedToEmpty),
 				TArray<FMetaHumanPaletteItemPath>(),
 				FInstancedStruct(),
-				EMetaHumanCharacterPaletteBuildQuality::Production,
-				GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
 				UMetaHumanDefaultEditorPipelineBase::FOnBuildComplete::CreateLambda(
 					[this, CollectionPipeline](EMetaHumanBuildStatus BuildStatus, TSharedPtr<FMetaHumanCollectionBuiltData> BuiltData)
 					{

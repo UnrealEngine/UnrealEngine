@@ -152,8 +152,17 @@ private:
 	/** Updates character model settings */
 	void UpdateAdditionalCharacterSettings(const FName& SlotName, TSharedPtr<FMetaHumanCharacterAssetViewItem> Item, bool bUnwear = false);
 
-	/** Builds and assembles the collection */
-	void BuildCollection();
+	/** 
+	 * Must be called when the collection or its default instance have been modified.
+	 * 
+	 * If the modifications are part of a transaction, this function must be called within the 
+	 * scope of the transaction, so that the edits to the Character's collection are also captured
+	 * (not just the preview collection).
+	 */
+	void OnCollectionModified();
+
+	/** Rebuild the preview collection to update the preview viewport */
+	void RebuildPreviewCollection();
 
 	/** Prepares the asset in the given asset item, if valid. */
 	void PrepareAsset(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);

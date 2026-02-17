@@ -214,7 +214,10 @@ FMetaHumanCharacterEditorToolkit::FMetaHumanCharacterEditorToolkit(UMetaHumanCha
 
 	UMetaHumanCharacterValidationContext::FScopedReport ScopedValidationReport{ ReportParams };
 
-	MetaHumanCharacter->GetMutableInternalCollection()->GetMutablePipeline()->GetMutableEditorPipeline()->SetValidationContext(ScopedValidationReport.Context.Get());
+	UMetaHumanCollection* Collection = MetaHumanCharacterSubsystem->GetPreviewCollection(MetaHumanCharacter);
+	check(Collection);
+
+	Collection->GetMutablePipeline()->GetMutableEditorPipeline()->SetValidationContext(ScopedValidationReport.Context.Get());
 
 	// Build the collection and assemble the character wardrobe items
 	MetaHumanCharacterSubsystem->RunCharacterEditorPipelineForPreview(MetaHumanCharacter);
@@ -1719,9 +1722,14 @@ void FMetaHumanCharacterEditorToolkit::RefreshPreview()
 	
 	UMetaHumanCharacterValidationContext::FScopedReport ScopedValidationReport{ ReportParams };
 
-	MetaHumanCharacter->GetMutableInternalCollection()->GetMutablePipeline()->GetMutableEditorPipeline()->SetValidationContext(ScopedValidationReport.Context.Get());
-
-	UMetaHumanCharacterEditorSubsystem::Get()->RunCharacterEditorPipelineForPreview(MetaHumanCharacter);
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCollection* Collection = Subsystem->GetPreviewCollection(MetaHumanCharacter);
+	if (Collection)
+	{
+		Collection->GetMutablePipeline()->GetMutableEditorPipeline()->SetValidationContext(ScopedValidationReport.Context.Get());
+		
+		Subsystem->RunCharacterEditorPipelineForPreview(MetaHumanCharacter);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

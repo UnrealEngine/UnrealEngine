@@ -27,8 +27,6 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(
 	const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
 	const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
 	const FInstancedStruct& BuildInput,
-	EMetaHumanCharacterPaletteBuildQuality Quality,
-	ITargetPlatform* TargetPlatform,
 	const FOnBuildComplete& OnComplete) const
 {
 	TSharedRef<FMetaHumanCollectionBuiltData> BuiltData = MakeShared<FMetaHumanCollectionBuiltData>();
@@ -87,8 +85,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(
 				TArray<FMetaHumanPinnedSlotSelection>(),
 				TArray<FMetaHumanPaletteItemPath>(),
 				BuildCache,
-				Quality,
-				TargetPlatform,
+				Collection->GetQuality(),
 				OuterForGeneratedAssets,
 				ItemBuiltData);
 
@@ -216,8 +213,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(
 				TArray<FMetaHumanPinnedSlotSelection>(),
 				TArray<FMetaHumanPaletteItemPath>(),
 				BuildCache,
-				Quality,
-				TargetPlatform,
+				Collection->GetQuality(),
 				OuterForGeneratedAssets,
 				ItemBuiltData);
 
@@ -261,8 +257,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(
 				TArray<FMetaHumanPinnedSlotSelection>(),
 				TArray<FMetaHumanPaletteItemPath>(),
 				BuildCache,
-				Quality,
-				TargetPlatform,
+				Collection->GetQuality(),
 				OuterForGeneratedAssets,
 				ItemBuiltData);
 

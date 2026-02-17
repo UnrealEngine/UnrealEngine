@@ -664,28 +664,72 @@ void UMetaHumanCharacterEditorSubsystem::GenerateCharacterTextures(
 	WaitForSynthesizedTextures(InCharacter, CharacterData, OutSynthesizedFaceTextures, OutBodyTextures);
 }
 
-void UMetaHumanCharacterEditorSubsystem::RunCharacterEditorPipelineForPreview(UMetaHumanCharacter* InCharacter) const
+UMetaHumanCollection* UMetaHumanCharacterEditorSubsystem::GetPreviewCollection(TNotNull<const UMetaHumanCharacter*> InCharacter)
 {
-	if (!IsValid(InCharacter))
+	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (!CharacterDataPtr)
+	{
+		return nullptr;
+	}
+
+	return (*CharacterDataPtr)->PreviewCollection;
+}
+
+void UMetaHumanCharacterEditorSubsystem::OnEditPreviewCollection(TNotNull<UMetaHumanCharacter*> InCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (!CharacterDataPtr)
+	{
+		return;
+	}
+
+	check((*CharacterDataPtr)->PreviewCollection);
+
+	InCharacter->GetMutableInternalCollection()->CopyContentsFrom((*CharacterDataPtr)->PreviewCollection);
+}
+
+void UMetaHumanCharacterEditorSubsystem::RunCharacterEditorPipelineForPreview(UMetaHumanCharacter* InCharacter)
+{
+	if (!InCharacter)
 	{
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RunCharacterEditorPipelineForPreview called with invalid character");
 		return;
 	}
 
-	if (!ensure(InCharacter->GetInternalCollection()))
+	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (!CharacterDataPtr)
+	{
+		// Character is not being edited, so there's nothing to refresh
+		//
+		// Avoid logging an error, as it's OK to call this function after an edit "just in case"
+		// there's an active preview.
+		return;
+	}
+
+	if (!ensure((*CharacterDataPtr)->PreviewCollection))
 	{
 		// This should never be null, but avoid crashing if it is
 		return;
 	}
 
-	if (!InCharacter->GetInternalCollection()->GetEditorPipeline())
+	TNotNull<UMetaHumanCollection*> PreviewCollection = (*CharacterDataPtr)->PreviewCollection;
+
+	if (!PreviewCollection->GetEditorPipeline())
 	{
+		return;
+	}
+
+	if (!PreviewCollection->ContainsItem(InCharacter->GetInternalCollectionKey()))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Preview Collection doesn't contain expected Character item: {Key}. Close and re-open the Character editor.",
+			InCharacter->GetInternalCollectionKey().ToDebugString());
+
 		return;
 	}
 	
 	FInstancedStruct BuildInput;
 	{
-		const TObjectPtr<UScriptStruct> BuildInputStruct = InCharacter->GetInternalCollection()->GetEditorPipeline()->GetSpecification()->BuildInputStruct;
+		const TObjectPtr<UScriptStruct> BuildInputStruct = PreviewCollection->GetEditorPipeline()->GetSpecification()->BuildInputStruct;
 		if (BuildInputStruct
 			&& BuildInputStruct->IsChildOf(FMetaHumanBuildInputBase::StaticStruct()))
 		{
@@ -703,12 +747,10 @@ void UMetaHumanCharacterEditorSubsystem::RunCharacterEditorPipelineForPreview(UM
 	{
 		TOptional<EMetaHumanBuildStatus> BuildStatus;
 
-		InCharacter->GetMutableInternalCollection()->Build(
+		PreviewCollection->Build(
 			BuildInput,
-			EMetaHumanCharacterPaletteBuildQuality::Preview,
-			GetTargetPlatformManagerRef().GetRunningTargetPlatform(),
 			UMetaHumanCollection::FOnBuildComplete::CreateLambda([&BuildStatus](EMetaHumanBuildStatus Result) { BuildStatus = Result; }),
-			InCharacter->GetInternalCollection()->GetDefaultInstance()->ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior::PinnedToEmpty));
+			PreviewCollection->GetDefaultInstance()->ToPinnedSlotSelections(EMetaHumanUnusedSlotBehavior::PinnedToEmpty));
 
 		// For now, we assume Build completes synchronously
 		check(BuildStatus.IsSet());
@@ -723,10 +765,8 @@ void UMetaHumanCharacterEditorSubsystem::RunCharacterEditorPipelineForPreview(UM
 	{
 		TOptional<EMetaHumanCharacterAssemblyResult> AssemblyResult;
 
-		InCharacter->GetMutableInternalCollection()->GetMutableDefaultInstance()->Assemble(
-			EMetaHumanCharacterPaletteBuildQuality::Preview,
-			FMetaHumanCharacterAssembledNative::CreateLambda(
-				[&AssemblyResult](EMetaHumanCharacterAssemblyResult Result) { AssemblyResult = Result; }));
+		PreviewCollection->GetMutableDefaultInstance()->Assemble(FMetaHumanCharacterAssembledNative::CreateLambda(
+			[&AssemblyResult](EMetaHumanCharacterAssemblyResult Result) { AssemblyResult = Result; }));
 
 		// For now, we assume assembly completes synchronously
 		check(AssemblyResult.IsSet());
@@ -982,6 +1022,9 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 
 		InCharacter->SynthesizedFaceTextures = MoveTemp(TempSynthesizedFaceTextures);
 		InCharacter->BodyTextures = MoveTemp(TempBodyTextures);
+		
+		CharacterData->PreviewCollection = DuplicateObject<UMetaHumanCollection>(InCharacter->GetInternalCollection(), this);
+		CharacterData->PreviewCollection->SetQuality(EMetaHumanCharacterPaletteBuildQuality::Preview);
 	}
 
 	if (CharacterData.IsValid())
@@ -1443,10 +1486,11 @@ TScriptInterface<IMetaHumanCharacterEditorActorInterface> UMetaHumanCharacterEdi
 
 	TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface = SpawnedActor;
 
-	const UMetaHumanCollection* Collection = InCharacter->GetInternalCollection();
-	// Internal collection should always exist
-	check(Collection);
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	const UMetaHumanCollection* Collection = CharacterData->PreviewCollection;
+	// Preview collection should always exist
+	check(Collection);
 
 	const TArray<int32> FaceLODMapping{ 0, 1, 2, 3, 4, 5, 6, 7 };
 	const TArray<int32> BodyLODMapping{ 0, 0, 1, 1, 2, 2, 3, 3 };
@@ -1573,6 +1617,15 @@ bool UMetaHumanCharacterEditorSubsystem::TryGetMetaHumanCharacterEditorActorClas
 	const UMetaHumanCollection* Collection = InCharacter->GetInternalCollection();
 	// Internal collection should always exist
 	check(Collection);
+
+	// Use the preview collection if the Character is being edited, otherwise use the Character's collection
+	const TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (CharacterDataPtr)
+	{
+		check((*CharacterDataPtr)->PreviewCollection);
+
+		Collection = (*CharacterDataPtr)->PreviewCollection;
+	}
 
 	const UMetaHumanCollectionEditorPipeline* Pipeline = Collection->GetEditorPipeline();
 	if (!Pipeline)
@@ -2117,11 +2170,16 @@ UMaterialInterface* UMetaHumanCharacterEditorSubsystem::GetTranslucentClothingMa
 	return LoadObject<UMaterialInterface>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Clothing/MI_TranslucentClothing.MI_TranslucentClothing"));
 }
 
-bool UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter)
+bool UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(TNotNull<const UMetaHumanCharacter*> InCharacter) const
 {
-	bool bIsOutfitSelected = false;
+	const TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (!CharacterDataPtr)
+	{
+		// No active editing session
+		return false;
+	}
 
-	if (const UMetaHumanCollection* CharacterCollection = InMetaHumanCharacter->GetInternalCollection())
+	if (const UMetaHumanCollection* CharacterCollection = (*CharacterDataPtr)->PreviewCollection)
 	{
 		// Find the slot names for any slots supporting outfits
 		TArray<FName> OutfitSlots;
@@ -2138,7 +2196,7 @@ bool UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(TNotNull<cons
 		}
 
 		// Check if the outfit slots have any built data
-		const FMetaHumanCollectionBuiltData& CollectionBuiltData = CharacterCollection->GetBuiltData(EMetaHumanCharacterPaletteBuildQuality::Preview);
+		const FMetaHumanCollectionBuiltData& CollectionBuiltData = CharacterCollection->GetBuiltData();
 		if (!OutfitSlots.IsEmpty() && CollectionBuiltData.IsValid())
 		{
 			for (const FMetaHumanCharacterPaletteItem& Item : CharacterCollection->GetItems())
@@ -2148,15 +2206,14 @@ bool UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(TNotNull<cons
 				{
 					if (CollectionBuiltData.PaletteBuiltData.HasBuildOutputForItem(FMetaHumanPaletteItemPath{ Item.GetItemKey() }))
 					{
-						bIsOutfitSelected = true;
-						break;
+						return true;
 					}
 				}
 			}
 		}
 	}
 
-	return bIsOutfitSelected;
+	return false;
 }
 
 void UMetaHumanCharacterEditorSubsystem::ApplyFaceState(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState)
@@ -4043,7 +4100,7 @@ const FMetaHumanFaceTextureAttributeMap& UMetaHumanCharacterEditorSubsystem::Get
 	return FaceTextureSynthesizer.GetFaceTextureAttributeMap();
 }
 
-void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings, bool bIgnoreGrooms) const
+void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterHeadModelSettings& InHeadModelSettings, bool bIgnoreGrooms)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings");
 
@@ -4098,10 +4155,19 @@ void UMetaHumanCharacterEditorSubsystem::CommitHeadModelSettings(UMetaHumanChara
 	ApplyHeadModelSettings(InMetaHumanCharacter, InMetaHumanCharacter->HeadModelSettings);
 }
 
-void UMetaHumanCharacterEditorSubsystem::ToggleEyelashesGrooms(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties) const
+void UMetaHumanCharacterEditorSubsystem::ToggleEyelashesGrooms(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterEyelashesProperties& InEyelashesProperties)
 {
 	const FName SlotName = TEXT("Eyelashes");
 	TNotNull<UMetaHumanCollection*> Collection = InMetaHumanCharacter->GetMutableInternalCollection();
+
+	// Use the preview collection if the Character is being edited, otherwise use the Character's collection
+	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InMetaHumanCharacter);
+	if (CharacterDataPtr)
+	{
+		check((*CharacterDataPtr)->PreviewCollection);
+
+		Collection = (*CharacterDataPtr)->PreviewCollection;
+	}
 
 	// Check if we have requested slot
 	const FMetaHumanCharacterPipelineSlot* Slot = Collection->GetPipeline()->GetSpecification()->Slots.Find(SlotName);
@@ -4153,6 +4219,7 @@ void UMetaHumanCharacterEditorSubsystem::ToggleEyelashesGrooms(TNotNull<UMetaHum
 		Collection->GetMutableDefaultInstance()->SetSingleSlotSelection(SlotName, FMetaHumanPaletteItemKey());
 	}
 
+	OnEditPreviewCollection(InMetaHumanCharacter);
 	RunCharacterEditorPipelineForPreview(InMetaHumanCharacter);
 }
 
@@ -4696,7 +4763,7 @@ void UMetaHumanCharacterEditorSubsystem::CommitBodyState(TNotNull<UMetaHumanChar
 
 	// If the character has any outfit, we need to run the preview pipeline when committing body changes 
 	// so that the outfit is refitted to the new body shape
-	if (UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(InCharacter))
+	if (IsCharacterOutfitSelected(InCharacter))
 	{
 		ApplyBodyState(InCharacter, InState, InUpdateMode);
 		RunCharacterEditorPipelineForPreview(InCharacter);
@@ -5502,7 +5569,12 @@ void UMetaHumanCharacterEditorSubsystem::OnCharacterInstanceUpdated(TNotNull<con
 	check(CharacterDataMap.Contains(InCharacter));
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
-	const FMetaHumanDefaultAssemblyOutput* AssemblyStruct = InCharacter->GetInternalCollection()->GetDefaultInstance()->GetAssemblyOutput().GetPtr<FMetaHumanDefaultAssemblyOutput>();
+	const FMetaHumanDefaultAssemblyOutput* AssemblyStruct = CharacterData->PreviewCollection->GetDefaultInstance()->GetAssemblyOutput().GetPtr<FMetaHumanDefaultAssemblyOutput>();
+	if (!AssemblyStruct)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Preview assembly output for Character {Character} was empty", InCharacter->GetPathName());
+		return;
+	}
 
 	TArray<FHiddenFaceMapTexture> HeadHiddenFaceMaps;
 	TArray<FHiddenFaceMapTexture> BodyHiddenFaceMaps;
@@ -5984,7 +6056,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterLOD(TNotNull<UMetaHumanC
 		});
 }
 
-void UMetaHumanCharacterEditorSubsystem::UpdateAlwaysUseHairCardsOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool bInAlwaysUseHairCards) const
+void UMetaHumanCharacterEditorSubsystem::UpdateAlwaysUseHairCardsOption(TNotNull<UMetaHumanCharacter*> InCharacter, bool bInAlwaysUseHairCards)
 {
 	ForEachCharacterActor(CharacterDataMap[InCharacter], [this, bInAlwaysUseHairCards](TScriptInterface<IMetaHumanCharacterEditorActorInterface> MetaHumanCharacterActor)
 		{
@@ -6450,7 +6522,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	CommitEyesSettings(InMetaHumanCharacter, InPresetCharacter->EyesSettings);
 	CommitHeadModelSettings(InMetaHumanCharacter, InPresetCharacter->HeadModelSettings);
 
-	TNotNull<UMetaHumanCollection*> TargetCollection = InMetaHumanCharacter->GetMutableInternalCollection();
+	TNotNull<UMetaHumanCollection*> TargetCollection = CharacterData->PreviewCollection;
 	TArray<FName> SpecificationSlotNames;
 	TargetCollection->GetPipeline()->GetSpecification()->Slots.GetKeys(SpecificationSlotNames);
 	// Remove all the existing palette items from the editing character.
@@ -6533,6 +6605,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		TargetInstance->OverrideInstanceParameters(Pair.Key, Pair.Value);
 	}
 
+	OnEditPreviewCollection(InMetaHumanCharacter);
 	RunCharacterEditorPipelineForPreview(InMetaHumanCharacter);
 }
 

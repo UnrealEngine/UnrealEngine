@@ -16,6 +16,8 @@ struct FMetaHumanPaletteBuiltData;
 struct FMetaHumanPinnedSlotSelection;
 class UMetaHumanItemPipeline;
 
+#define UE_API METAHUMANCHARACTERPALETTE_API
+
 /**
  * The editor-only component of a UMetaHumanItemPipeline.
  */
@@ -52,12 +54,12 @@ public:
 		TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
 		FMetaHumanPaletteBuildCacheEntry& BuildCache,
 		EMetaHumanCharacterPaletteBuildQuality Quality,
-		ITargetPlatform* TargetPlatform,
 		TNotNull<UObject*> OuterForGeneratedObjects,
 		const FOnBuildComplete& OnComplete) const
 		PURE_VIRTUAL(UMetaHumanItemEditorPipeline::BuildItem,);
 
-	METAHUMANCHARACTERPALETTE_API virtual void BuildItemSynchronous(
+	UE_DEPRECATED(5.8, "TargetPlatform is no longer used at build time. Use the new BuildItem overload.")
+	void BuildItem(
 		const FMetaHumanPaletteItemPath& ItemPath,
 		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 		const FInstancedStruct& BuildInput,
@@ -67,7 +69,55 @@ public:
 		EMetaHumanCharacterPaletteBuildQuality Quality,
 		ITargetPlatform* TargetPlatform,
 		TNotNull<UObject*> OuterForGeneratedObjects,
+		const FOnBuildComplete& OnComplete) const
+	{
+		BuildItem(
+			ItemPath,
+			WardrobeItem,
+			BuildInput,
+			SortedPinnedSlotSelections,
+			SortedItemsToExclude,
+			BuildCache,
+			Quality,
+			OuterForGeneratedObjects,
+			OnComplete);
+	}
+
+	UE_API virtual void BuildItemSynchronous(
+		const FMetaHumanPaletteItemPath& ItemPath,
+		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
+		const FInstancedStruct& BuildInput,
+		TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+		TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
+		FMetaHumanPaletteBuildCacheEntry& BuildCache,
+		EMetaHumanCharacterPaletteBuildQuality Quality,
+		TNotNull<UObject*> OuterForGeneratedObjects,
 		FMetaHumanPaletteBuiltData& OutBuiltData) const;
+
+	UE_DEPRECATED(5.8, "TargetPlatform is no longer used at build time. Use the new BuildItemSynchronous overload.")
+	void BuildItemSynchronous(
+		const FMetaHumanPaletteItemPath& ItemPath,
+		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
+		const FInstancedStruct& BuildInput,
+		TArrayView<const FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections,
+		TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
+		FMetaHumanPaletteBuildCacheEntry& BuildCache,
+		EMetaHumanCharacterPaletteBuildQuality Quality,
+		ITargetPlatform* TargetPlatform,
+		TNotNull<UObject*> OuterForGeneratedObjects,
+		FMetaHumanPaletteBuiltData& OutBuiltData) const
+	{
+		BuildItemSynchronous(
+			ItemPath,
+			WardrobeItem,
+			BuildInput,
+			SortedPinnedSlotSelections,
+			SortedItemsToExclude,
+			BuildCache,
+			Quality,
+			OuterForGeneratedObjects,
+			OutBuiltData);
+	}
 
 	/** 
 	 * Unpacks the assets contained in the built data for this item and any sub-items.
@@ -77,7 +127,7 @@ public:
 	 * This base implementation should be good enough for most pipelines, but there is the option
 	 * to override it if any assets need special handling.
 	 */
-	METAHUMANCHARACTERPALETTE_API virtual bool TryUnpackItemAssets(
+	UE_API virtual bool TryUnpackItemAssets(
 		TNotNull<const UMetaHumanWardrobeItem*> WardrobeItem,
 		const FMetaHumanPaletteItemPath& BaseItemPath,
 		TMap<FMetaHumanPaletteItemPath, FMetaHumanPipelineBuiltData>& ItemBuiltData,
@@ -85,9 +135,11 @@ public:
 		const FTryUnpackObjectDelegate& TryUnpackObjectDelegate) const;
 
 	/** Returns the runtime pipeline instance corresponding to this editor pipeline instance. */
-	METAHUMANCHARACTERPALETTE_API virtual TNotNull<const UMetaHumanItemPipeline*> GetRuntimePipeline() const;
+	UE_API virtual TNotNull<const UMetaHumanItemPipeline*> GetRuntimePipeline() const;
 
 	/** Calls GetRuntimePipeline. No need for subclasses to implement this. */
-	METAHUMANCHARACTERPALETTE_API virtual TNotNull<const UMetaHumanCharacterPipeline*> GetRuntimeCharacterPipeline() const override;
+	UE_API virtual TNotNull<const UMetaHumanCharacterPipeline*> GetRuntimeCharacterPipeline() const override;
 #endif // WITH_EDITOR
 };
+
+#undef UE_API

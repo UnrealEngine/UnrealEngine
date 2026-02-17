@@ -13,8 +13,6 @@ void UMetaHumanCharacterTestEditorPipeline::BuildCollection(
 	const TArray<FMetaHumanPinnedSlotSelection>& SortedPinnedSlotSelections,
 	const TArray<FMetaHumanPaletteItemPath>& SortedItemsToExclude,
 	const FInstancedStruct& BuildInput,
-	EMetaHumanCharacterPaletteBuildQuality Quality,
-	ITargetPlatform* TargetPlatform,
 	const FOnBuildComplete& OnComplete) const
 {
 	// This function and some of the ones below are not used by tests yet, and so don't need an

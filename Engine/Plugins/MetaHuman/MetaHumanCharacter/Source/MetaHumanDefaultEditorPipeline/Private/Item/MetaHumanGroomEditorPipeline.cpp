@@ -14,8 +14,10 @@
 #include "AssetCompilingManager.h"
 #include "Logging/StructuredLog.h"
 #include "Interfaces/ITargetPlatform.h"
+#include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Engine/Texture2D.h"
 #include "Engine/StaticMesh.h"
+#include "Misc/CoreMisc.h"
 
 
 namespace UE::MetaHuman
@@ -75,7 +77,11 @@ namespace UE::MetaHuman
 		{
 			FHairGroupsInterpolation& HairGroupInterpolation = GroomAsset->GetHairGroupsInterpolation()[GroupIndex];
 			FHairGroupsLOD& HairGroupLOD = GroomAsset->GetHairGroupsLOD()[GroupIndex];
-			check(!HairGroupLOD.LODs.IsEmpty());
+
+			if (!HairGroupLOD.LODs.IsValidIndex(1))
+			{
+				continue;
+			}
 
 			FHairLODSettings& LOD1GroupSettings = HairGroupLOD.LODs[1];
 
@@ -138,7 +144,7 @@ namespace UE::MetaHuman
 	// TODO: behavior should be determined by FMetaHumanGroomPipelineBuildInput properties
 	static void DownsizeGroomTextures(
 		TNotNull<UGroomAsset*> GroomAsset, 
-		TNotNull<ITargetPlatform*> TargetPlatform, 
+		TNotNull<const ITargetPlatform*> TargetPlatform, 
 		TNotNull<UObject*> OuterForGeneratedObjects, 
 		FMetaHumanPipelineBuiltData& BuiltData)
 	{
@@ -166,8 +172,8 @@ namespace UE::MetaHuman
 						BuiltData.Metadata.Emplace(DownsizeTexture, TEXT("Grooms/Textures"), DownsizeTexture->GetName());
 						FMetaHumanCharacterEditorBuild::DownsizeTexture(DownsizeTexture, TargetSize, TargetPlatform);
 
-						Texture = DownsizeTexture;
 						ResizedTextures.Add(Texture, DownsizeTexture);
+						Texture = DownsizeTexture;
 					}
 				}
 			};
@@ -214,7 +220,7 @@ static void ProcessSkeletalMeshes(
 	const UGroomBindingAsset* GroomBinding,
 	const FMetaHumanGroomPipelineBuildInput& GroomBuildInput,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
-	ITargetPlatform* TargetPlatform,
+	const ITargetPlatform* TargetPlatform,
 	TNotNull<UObject*> OuterForGeneratedObjects,
 	FMetaHumanPipelineBuiltData& GroomBuiltData)
 {
@@ -397,7 +403,6 @@ void UMetaHumanGroomEditorPipeline::BuildItem(
 	TArrayView<const FMetaHumanPaletteItemPath> SortedItemsToExclude,
 	FMetaHumanPaletteBuildCacheEntry& BuildCache,
 	EMetaHumanCharacterPaletteBuildQuality Quality,
-	ITargetPlatform* TargetPlatform,
 	TNotNull<UObject*> OuterForGeneratedObjects,
 	const FOnBuildComplete& OnComplete) const
 {
@@ -450,6 +455,8 @@ void UMetaHumanGroomEditorPipeline::BuildItem(
 			return;
 		}
 	}
+
+	const ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->GetRunningTargetPlatform();
 
 	UE::MetaHuman::ProcessSkeletalMeshes(GroomBinding,
 										GroomBuildInput,

@@ -27,16 +27,20 @@ public:
 	typedef typename TSlateDelegates<TSharedPtr<FMetaHumanCharacterPaletteItem>>::FOnMouseButtonDoubleClick FOnMouseButtonDoubleClick;
 	typedef FSimpleDelegate FOnCollectionModified;
 
-	SLATE_BEGIN_ARGS(SCharacterPartsView) 
-		: _ActiveBuildQuality(EMetaHumanCharacterPaletteBuildQuality::Preview)
-	{}
+	SLATE_BEGIN_ARGS(SCharacterPartsView) {}
 		SLATE_ARGUMENT(UMetaHumanCharacterInstance*, MetaHumanInstance)
+		/**
+		 * This widget supports editing a Collection that is different from the MetaHumanInstance's
+		 * Collection.
+		 *
+		 * If this argument is null, the MetaHumanInstance's Collection will be used.
+		 */
+		SLATE_ARGUMENT_DEFAULT(UMetaHumanCollection*, MetaHumanCollection) = nullptr;
 		/** True if this asset is allowed to edit the Collection, otherwise it will only view the Collection's contents */
-		SLATE_ARGUMENT(bool, IsCollectionEditable)
+		SLATE_ARGUMENT_DEFAULT(bool, IsCollectionEditable) = false;
 		// TODO: Fix up any code that makes this non-optional, or change this to be non-optional
 		/** Optional. If specified, this widget will only edit the given slot, otherwise it will show the contents of all slots. */
 		SLATE_ARGUMENT(FName, VirtualSlotName)
-		SLATE_ATTRIBUTE(EMetaHumanCharacterPaletteBuildQuality, ActiveBuildQuality)
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
 		// TODO: Rename this to "OnSelectItemForSlot" or similar
 		SLATE_EVENT(FOnMouseButtonDoubleClick, OnMouseButtonDoubleClick)
@@ -66,6 +70,7 @@ private:
 	TArray<FName, TInlineAllocator<1>> GetTargetSlotNames() const;
 
 	TStrongObjectPtr<UMetaHumanCharacterInstance> MetaHumanInstance;
+	TStrongObjectPtr<UMetaHumanCollection> MetaHumanCollection;
 	FOnSelectionChanged OnSelectionChangedDelegate;
 	FOnMouseButtonDoubleClick OnMouseButtonDoubleClickDelegate;
 	FOnCollectionModified OnCollectionModifiedDelegate;
@@ -78,7 +83,5 @@ private:
 
 	TSharedPtr<STileView<TSharedPtr<FPartsViewTileData>>> TileView;
 	TSharedPtr<class FUICommandList> ContextMenuCommandList;
-
-	TAttribute<EMetaHumanCharacterPaletteBuildQuality> ActiveBuildQuality;
 };
 

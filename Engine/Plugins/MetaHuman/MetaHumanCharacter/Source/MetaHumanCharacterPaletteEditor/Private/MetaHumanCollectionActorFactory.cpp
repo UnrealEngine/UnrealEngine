@@ -57,7 +57,7 @@ void UMetaHumanCollectionActorFactory::PostSpawnActor(UObject* Asset, AActor* Ne
 	// from this asset.
 	check(CharacterInstance);
 
-	IMetaHumanCharacterActorInterface::Execute_SetCharacterInstance(NewActor, CharacterInstance, EMetaHumanCharacterPaletteBuildQuality::Production);
+	IMetaHumanCharacterActorInterface::Execute_SetCharacterInstance(NewActor, CharacterInstance);
 }
 
 UObject* UMetaHumanCollectionActorFactory::GetAssetFromActorInstance(AActor* ActorInstance)

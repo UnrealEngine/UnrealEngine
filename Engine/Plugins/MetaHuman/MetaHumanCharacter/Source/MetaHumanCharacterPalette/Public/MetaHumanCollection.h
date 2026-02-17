@@ -42,7 +42,7 @@ enum class EMetaHumanCharacterAssetsUnpackResult : uint8
 DECLARE_DELEGATE_OneParam(FOnMetaHumanCharacterAssetsUnpacked, EMetaHumanCharacterAssetsUnpackResult /* Result */);
 #endif
 
-/** The output of the Character Pipeline's build step for a specific platform */
+/** The output of the Collection Pipeline's build step */
 USTRUCT()
 struct FMetaHumanCollectionBuiltData
 {
@@ -57,10 +57,6 @@ public:
 
 	UPROPERTY()
 	TArray<FMetaHumanPinnedSlotSelection> SortedPinnedSlotSelections;
-
-	/** The level of quality this data was built for */
-	UPROPERTY()
-	EMetaHumanCharacterPaletteBuildQuality Quality = EMetaHumanCharacterPaletteBuildQuality::Production;
 };
 
 /**
@@ -76,23 +72,42 @@ class METAHUMANCHARACTERPALETTE_API UMetaHumanCollection : public UMetaHumanChar
 	GENERATED_BODY()
 
 public:
+	UE_DEPRECATED(5.8, "FOnPaletteBuilt has been replaced by FOnCollectionBuilt")
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPaletteBuilt, EMetaHumanCharacterPaletteBuildQuality /* Quality */);
-	DECLARE_MULTICAST_DELEGATE(FOnPipelineChanged);
 	
 	UMetaHumanCollection();
 
 	// Collections should not be created or modified outside the editor
 #if WITH_EDITOR
+	DECLARE_MULTICAST_DELEGATE(FOnCollectionBuilt);
+	DECLARE_MULTICAST_DELEGATE(FOnPipelineChanged);
 	DECLARE_DELEGATE_OneParam(FOnBuildComplete, EMetaHumanBuildStatus /* Status */);
+
+	/** 
+	 * Set the Quality that will be used when this Collection is built.
+	 * 
+	 * Clears built data if changing to a different quality level.
+	 */
+	void SetQuality(EMetaHumanCharacterPaletteBuildQuality InQuality);
 	
 	/** Builds the collection so that Character Instances can assemble characters from it */
 	void Build(
 		const FInstancedStruct& BuildInput,
-		EMetaHumanCharacterPaletteBuildQuality Quality,
+		const FOnBuildComplete& OnComplete,
+		const TArray<FMetaHumanPinnedSlotSelection>& PinnedSlotSelections = TArray<FMetaHumanPinnedSlotSelection>(),
+		const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude = TArray<FMetaHumanPaletteItemPath>());
+
+	UE_DEPRECATED(5.8, "Quality is now a property of the Collection. TargetPlatform is no longer used at build time. Use the new Build overload.")
+	void Build(
+		const FInstancedStruct& BuildInput,
+		EMetaHumanCharacterPaletteBuildQuality InQuality,
 		ITargetPlatform* TargetPlatform,
 		const FOnBuildComplete& OnComplete,
 		const TArray<FMetaHumanPinnedSlotSelection>& PinnedSlotSelections = TArray<FMetaHumanPinnedSlotSelection>(),
 		const TArray<FMetaHumanPaletteItemPath>& ItemsToExclude = TArray<FMetaHumanPaletteItemPath>());
+
+	/** Clear any built data in this Collection, resetting it to an unbuilt state */
+	void ClearBuiltData();
 
 	/**
 	 * Moves any built assets stored within this Collection to their own asset packages, making them
@@ -131,7 +146,19 @@ public:
 	virtual const UMetaHumanCharacterEditorPipeline* GetPaletteEditorPipeline() const override;
 
 	[[nodiscard]] virtual bool TryRemoveItem(const FMetaHumanPaletteItemKey& ExistingKey) override;
-#endif
+
+	/** 
+	 * Copies the contents of the Other Collection into this Collection, discarding this 
+	 * Collection's existing contents and leaving it in an unbuilt state.
+	 * 
+	 * Used for copying edits from a temporary Collection back to the persistent Collection.
+	 * 
+	 * Contents in this case refers to the Collection's items and its default MetaHuman Instance.
+	 * 
+	 * Note that some properties, such as Quality, are considered settings rather than contents and
+	 * are intentionally not copied.
+	 */
+	void CopyContentsFrom(TNotNull<const UMetaHumanCollection*> Other);
 
 	/**
 	 * The Pipeline targeted by this Collection. 
@@ -139,6 +166,7 @@ public:
 	 * May be null if the user hasn't set a pipeline yet.
 	 */
 	UMetaHumanCollectionPipeline* GetMutablePipeline();
+#endif
 	
 	/**
 	 * The Pipeline targeted by this Collection. 
@@ -150,7 +178,13 @@ public:
 	virtual const UMetaHumanCharacterPipeline* GetPalettePipeline() const override;
 
 	/** Note that the returned data is not guaranteed to be valid. Call IsValid on the result to check. */
-	const FMetaHumanCollectionBuiltData& GetBuiltData(EMetaHumanCharacterPaletteBuildQuality Quality) const;
+	const FMetaHumanCollectionBuiltData& GetBuiltData() const;
+
+	UE_DEPRECATED(5.8, "Quality is now a property of the Collection. Use the GetBuiltData overload with no parameters.")
+	const FMetaHumanCollectionBuiltData& GetBuiltData(EMetaHumanCharacterPaletteBuildQuality InQuality) const;
+
+	/** Note that in any cooked Collection, Quality will always be Production. */
+	EMetaHumanCharacterPaletteBuildQuality GetQuality() const;
 	
 	/** 
 	 * The Collection contains a default instance that is used for preview. 
@@ -159,15 +193,13 @@ public:
 	 * 
 	 * Guaranteed to be non-null.
 	 */
-	TNotNull<UMetaHumanCharacterInstance*> GetMutableDefaultInstance();
 	TNotNull<const UMetaHumanCharacterInstance*> GetDefaultInstance() const;
-		
-#if WITH_EDITORONLY_DATA
-	void SetBuiltData(EMetaHumanCharacterPaletteBuildQuality Quality, FMetaHumanCollectionBuiltData&& Data);
-#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
+	TNotNull<UMetaHumanCharacterInstance*> GetMutableDefaultInstance();
+
 	// Begin UObject interface
+	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	// End UObject interface
 #endif // WITH_EDITOR
@@ -200,12 +232,19 @@ public:
 	 * before this delegate is fired.
 	 */
 	FOnPipelineChanged OnPipelineChanged;
+	
+	/** Delegate fired when the Collection has finished building, if it succeeded */
+	FOnCollectionBuilt OnCollectionBuilt;
 #endif // WITH_EDITOR
 	
 #if WITH_EDITORONLY_DATA
-	/** If true, this Collection will be built for preview automatically whenever an edit is made to it in the Collection editor */
+	/** If true, this Collection's preview counterpart will be built automatically whenever an edit is made to it in the Collection editor */
 	UPROPERTY()
 	bool bAutoBuildForPreview = true;
+
+	/** If false, only the currently selected items will be built for preview in the Collection editor. If true, all items will be built. */
+	UPROPERTY()
+	bool bBuildAllItemsForPreview = false;
 
 	/** The mode for determining which folder to unpack the Collection's assets to */
 	UPROPERTY(EditAnywhere, Category = "Targets", DisplayName = "Root Relative", meta = (Tooltip = "The mode for determining whether the Root path is relative to the character asset path"))
@@ -219,10 +258,14 @@ public:
 	FString GetUnpackFolder() const;
 #endif // WITH_EDITORONLY_DATA
 
-	/** Delegate fired when the Collection has finished building, if it succeeded */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "OnPaletteBuilt has been replaced by OnCollectionBuilt")
 	FOnPaletteBuilt OnPaletteBuilt;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
+	// IMPORTANT: If you're adding a new property that would be considered contents, you *must* update CopyContentsFrom to handle it
+
 	/** The MetaHuman Collection Pipeline used to build this collection */
 	UPROPERTY(EditAnywhere, Instanced, Category = "Character")
 	TObjectPtr<UMetaHumanCollectionPipeline> Pipeline;
@@ -230,31 +273,42 @@ private:
 	UPROPERTY(BlueprintReadOnly, Category = "Character", meta = (AllowPrivateAccess))
 	TObjectPtr<UMetaHumanCharacterInstance> DefaultInstance;
 
-	UPROPERTY()
-	FMetaHumanCollectionBuiltData ProductionBuiltData;
+	/** 
+	 * IMPORTANT: All properties populated from Build should be marked DuplicateTransient and must
+	 * be reset by the ClearBuiltData function.
+	 *
+	 * This is because built data is defined by the pipeline and can't be guaranteed to be 
+	 * duplicated correctly.
+	 */ 
+
+	/** The data produced by the Collection Pipeline during the last successful call to Build. */
+	UPROPERTY(DuplicateTransient)
+	FMetaHumanCollectionBuiltData BuiltData;
 
 #if WITH_EDITORONLY_DATA
-	/** 
-	 * Built data from Preview quality builds.
-	 * 
-	 * Should be recreated as needed for preview. Shouldn't be saved or copied.
-	 */
-	UPROPERTY(Transient, DuplicateTransient)
-	FMetaHumanCollectionBuiltData PreviewBuiltData;
-
 	/**
 	 * A per-item cache that persists between builds.
 	 * 
 	 * There is not guaranteed to be an entry for every item.
 	 */
-	UPROPERTY()
+	UPROPERTY(DuplicateTransient)
 	TMap<FMetaHumanPaletteItemPath, FMetaHumanPaletteBuildCacheEntry> ItemBuildCache;
 
-	UPROPERTY()
+	UPROPERTY(DuplicateTransient)
 	FMetaHumanPaletteBuildCacheEntry PaletteBuildCache;
 #endif // WITH_EDITORONLY_DATA
 
-	/** True if the assets in this Collection have been unpacked and are in their own packages. */
+	/** 
+	 * The build quality that will be used by this Collection.
+	 * 
+	 * Note that Preview Collections are intended to be transient and shouldn't be saved into 
+	 * persistent storage. They will intentionally fail to cook, in order to help prevent 
+	 * accidental misuse.
+	 */
 	UPROPERTY()
+	EMetaHumanCharacterPaletteBuildQuality Quality = EMetaHumanCharacterPaletteBuildQuality::Production;
+
+	/** True if the assets in this Collection have been unpacked and are in their own packages. */
+	UPROPERTY(DuplicateTransient)
 	bool bIsUnpacked;
 };

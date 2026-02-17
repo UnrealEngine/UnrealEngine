@@ -75,8 +75,11 @@ void UMetaHumanCharacterEditorCostumeTool::Setup()
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
 
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
 	PropertyObject = NewObject<UMetaHumanCharacterEditorCostumeToolProperties>();
-	PropertyObject->Collection = Character->GetMutableInternalCollection();
+	PropertyObject->Character = Character;
+	PropertyObject->Collection = Subsystem->GetPreviewCollection(Character);
 
 	AddToolPropertySource(PropertyObject);
 

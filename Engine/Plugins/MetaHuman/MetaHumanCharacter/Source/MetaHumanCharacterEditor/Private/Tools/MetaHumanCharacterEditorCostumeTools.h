@@ -84,6 +84,9 @@ class UMetaHumanCharacterEditorCostumeToolProperties : public UInteractiveToolPr
 
 public:
 	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacter> Character;
+
+	UPROPERTY()
 	TObjectPtr<UMetaHumanCollection> Collection;
 
 	/** The array of costume items containing costume parameters */
