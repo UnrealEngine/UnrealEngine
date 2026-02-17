@@ -152,5 +152,15 @@ private:
 	/** Invoked when the set of files touched by the active sandbox changes. */
 	void HandleActiveSandboxFilesChanged();
 };
-}
 
+/** 
+ * Stateless functions that interact with the sandbox system.
+ * This is an abstraction to protect the UI code from the underlying FileSandboxCore types.
+ * TODO: Move stateless functions from FSandboxSystemModel into here.
+ */
+namespace SandboxModel
+{
+/** @return Gets the sandbox path for InNonSandboxPath. */
+TOptional<FString> GetSandboxPathFor(const FString& InSandbox, const FString& InNonSandboxPath);
+}
+}

@@ -143,6 +143,16 @@ UE_API FText FormatDirectorySuitabilityAsReason(
 	const FString& InSandboxName,
 	const FString& InBaseDirectory = GetBaseSandboxDirectory()
 	);
+
+/** 
+ * Gets the file path to the file that saves the sandboxed state of InNonSandboxPath. 
+ * This only works for edited and added files. For removed files, this returns nothing.
+ * 
+ * @param InSandboxDirectory Path to the base directory of the sandbox, e.g. what's returned by ForEachSandbox. Either absolute or relative to the process BaseDir().
+ * @param InNonSandboxPath Path to a non-sandbox file of which you want to get the sandbox file.
+ * @return Path to sandboxed file corresponding to the non-sandbox file, if the file has a sandboxed edit or add operation. Unset, otherwise.
+ */
+UE_API TOptional<FString> GetSandboxPathFor(const FString& InSandboxDirectory, const FString& InNonSandboxPath);
 }
 
 #undef UE_API

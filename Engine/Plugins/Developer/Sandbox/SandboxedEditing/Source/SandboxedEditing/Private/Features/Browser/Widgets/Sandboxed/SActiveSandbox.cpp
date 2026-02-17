@@ -2,11 +2,15 @@
 
 #include "SActiveSandbox.h"
 
+#include "SActiveSandboxFileChanges.h"
 #include "Features/Browser/ViewModels/Active/ActiveSandboxDetailsViewModel.h"
 #include "Features/Browser/ViewModels/FileState/Models/ActiveSandboxFileStateViewModel.h"
 #include "Features/Browser/Widgets/Shared/FileState/SFilterableFileStateListView.h"
 #include "Features/Browser/Widgets/Shared/SSandboxDescription.h"
 #include "SActiveSandboxToolbar.h"
+#include "Features/Browser/Commands/BrowserCommandBindings.h"
+#include "Features/Browser/Commands/BrowserCommands.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Styling/ToolBarStyle.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -14,6 +18,7 @@
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SListView.h"
 
 #define LOCTEXT_NAMESPACE "SActiveSandbox"
 
@@ -85,6 +90,10 @@ TSharedRef<SWidget> SActiveSandbox::MakeDescription(const FViewModels& InViewMod
 
 TSharedRef<SWidget> SActiveSandbox::MakeFileChangesContent(const FArguments& InArgs, const FViewModels& InViewModels)
 {
+	const SActiveSandboxFileChanges::FViewModels ViewModels(
+		InViewModels.ActiveSandboxViewModel, InViewModels.ActiveSandboxFileStateModel, InViewModels.FilterActiveSandboxFileStateModel
+		);
+	
 	return SNew(SExpandableArea)
 		.BodyBorderImage(FAppStyle::Get().GetBrush("ToolPanel.GroupBorder"))
 		.HeaderContent()
@@ -95,9 +104,9 @@ TSharedRef<SWidget> SActiveSandbox::MakeFileChangesContent(const FArguments& InA
 		]
 		.BodyContent()
 		[
-			SNew(SFilterableFileStateListView, InViewModels.ActiveSandboxFileStateModel, InViewModels.FilterActiveSandboxFileStateModel)
+			SNew(SActiveSandboxFileChanges, ViewModels)
+			.CommandList(InArgs._CommandList)
 			.ColumnFactories(InArgs._ColumnFactories)
-			.NoChangesText(LOCTEXT("NoItems", "File changes appear here once you edit, add, or remove a file."))
 		];
 }
 }

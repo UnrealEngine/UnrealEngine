@@ -16,6 +16,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "SandboxFileUtils.h"
+#include "Sandbox/Platform/SanboxedFilePathUtils.h"
+#include "Sandbox/Platform/SandboxedPlatformFilePath.h"
 #include "Templates/Function.h"
 #include "Types/EBreakBehavior.h"
 
@@ -264,6 +266,34 @@ FText FormatDirectorySuitabilityAsReason(EDirectorySuitability Suitability, cons
 		
 	default: checkNoEntry(); return FText::GetEmpty();
 	}
+}
+
+TOptional<FString> GetSandboxPathFor(const FString& InSandboxDirectory, const FString& InNonSandboxPath)
+{
+	if (!IsRootSandboxDirectory(InSandboxDirectory))
+	{
+		return {};
+	}
+	
+	TOptional<FString> Result;
+	EnumerateMountPoints([&InSandboxDirectory, &InNonSandboxPath, &Result](const FString& InAssetPath, const FString& InFilesystemPath)
+	{
+		const FSandboxedPlatformFilePath MountPointPath = FSandboxedPlatformFilePath::CreateMountPoint(
+			*InSandboxDirectory, InAssetPath, InFilesystemPath
+			);
+		const TOptional<FSandboxedPlatformFilePath> Path = MakeSandboxedFilePathIfInMountPoint(InNonSandboxPath, MountPointPath);
+			
+		const bool bExists = Path && FPaths::FileExists(Path->GetNonSandboxPath());
+		if (bExists)
+		{
+			Result = Path->GetNonSandboxPath();
+			return EBreakBehavior::Break;
+		}
+			
+		return EBreakBehavior::Continue;
+	});
+	
+	return Result;
 }
 }
 

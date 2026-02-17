@@ -5,8 +5,10 @@
 #include "Components/VerticalBox.h"
 #include "Features/Browser/ViewModels/FileState/FileStateColumnRegistry.h"
 #include "Features/Browser/ViewModels/FileState/Models/UnloadedSandboxFileStateViewModel.h"
+#include "Features/Browser/Views/Menu/FileStateMenuUtils.h"
 #include "Features/Browser/Widgets/Shared/FileState/SFilterableFileStateListView.h"
 #include "Features/Browser/Widgets/Shared/SSandboxDescription.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Internationalization/Text.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -41,10 +43,16 @@ void SBrowserSandboxDetails::Construct(
 	)
 {
 	NumSelectedAttr = InArgs._NumSelected;
+	
 	ChildSlot
 	[
 		MakeWidgetSwitcherContent(InArgs, InMetaDataViewModel, InFileActionsViewModel, InFilterViewModel)
 	];
+	
+	FileStateCommandBindings = MakeUnique<FFileStateCommandBindings>(
+		InArgs._SandboxPath, 
+		FileStateMenu::MakeSelectedFilesAttribute(FileActionsView->GetListView().ToSharedRef())
+		);
 }
 
 TSharedRef<SWidget> SBrowserSandboxDetails::MakeWidgetSwitcherContent(
@@ -119,8 +127,9 @@ TSharedRef<SWidget> SBrowserSandboxDetails::MakeDetailContent(
 			]
 			.BodyContent()
 			[
-				SNew(SFilterableFileStateListView, InFileActionsViewModel, InFilterViewModel)
+				SAssignNew(FileActionsView, SFilterableFileStateListView, InFileActionsViewModel, InFilterViewModel)
                 .ColumnFactories(InArgs._ColumnFactories)
+				.OnContextMenuOpening(this, &SBrowserSandboxDetails::MakeFileChangeContextMenu)
 			]
 		];
 }
@@ -148,6 +157,15 @@ int32 SBrowserSandboxDetails::GetWidgetIndex() const
 		return NoneSelected;
 	}
 	return TooManySelected;
+}
+
+TSharedPtr<SWidget> SBrowserSandboxDetails::MakeFileChangeContextMenu()
+{
+	FMenuBuilder MenuBuilder(true, nullptr);
+	
+	FileStateCommandBindings->AppendMenu(MenuBuilder);
+	
+	return MenuBuilder.MakeWidget();
 }
 }
 

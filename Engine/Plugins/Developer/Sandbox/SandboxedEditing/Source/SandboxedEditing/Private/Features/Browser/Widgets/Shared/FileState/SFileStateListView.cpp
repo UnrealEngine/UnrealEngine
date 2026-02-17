@@ -32,8 +32,9 @@ void SFileStateListView::Construct(const FArguments& InArgs, const TSharedRef<IF
 			SAssignNew(ListView, SListView<TSharedPtr<FFileStateItem>>)
 			.ListItemsSource(&ViewModel->GetItems())
 			.OnGenerateRow(this, &SFileStateListView::OnGenerateRow)
-			.SelectionMode(ESelectionMode::None)
+			.SelectionMode(ESelectionMode::Multi)
 			.HeaderRow(MakeHeaderRow())
+			.OnContextMenuOpening(InArgs._OnContextMenuOpening)
 		]
 
 		+SOverlay::Slot()
@@ -51,6 +52,11 @@ void SFileStateListView::Construct(const FArguments& InArgs, const TSharedRef<IF
 	];
 	
 	ViewModel->OnItemsChanged().AddSP(ListView.ToSharedRef(), &SListView<TSharedPtr<FFileStateItem>>::RequestListRefresh);
+}
+
+TArray<TSharedPtr<FFileStateItem>> SFileStateListView::GetSelectedFiles() const
+{
+	return ListView->GetSelectedItems();
 }
 
 TSharedRef<SHeaderRow> SFileStateListView::MakeHeaderRow()

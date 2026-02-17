@@ -38,11 +38,12 @@ void SFilterableFileStateListView::Construct(
 		[
 			SNew(SBorder)
 			[
-				SNew(SFileStateListView, InFileActionsViewModel)
+				SAssignNew(FileStateWidget, SFileStateListView, InFileActionsViewModel)
 				.ColumnFactories(InArgs._ColumnFactories)
 				.HighlightText_Lambda([InFilterViewModel]{ return InFilterViewModel->GetSearchText(); })
 				.OverrideOverlayText(this, &SFilterableFileStateListView::GetOverrideOverlayText)
 				.NoChangesText(InArgs._NoChangesText)
+				.OnContextMenuOpening(InArgs._OnContextMenuOpening)
 			]
 		]
 	];

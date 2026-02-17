@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Features/Browser/ViewModels/FileState/FileStateColumns.h"
+#include "Framework/Views/ITypedTableView.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
@@ -35,9 +36,15 @@ public:
 		 * Defaults to: "No file changes have been made in the sandbox."
 		 */
 		SLATE_ARGUMENT(FText, NoChangesText)
+
+		/** Used to generate the right-click context menu. */
+		SLATE_EVENT(FOnContextMenuOpening, OnContextMenuOpening)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<IFileStateViewModel>& InViewModel);
+	
+	/** @return Selected items. */
+	TArray<TSharedPtr<FFileStateItem>> GetSelectedFiles() const;
 	
 private:
 	

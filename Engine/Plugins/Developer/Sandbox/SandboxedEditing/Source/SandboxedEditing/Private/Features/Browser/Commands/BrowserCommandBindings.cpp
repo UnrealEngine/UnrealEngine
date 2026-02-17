@@ -16,8 +16,6 @@ FBrowserCommandBindings::FBrowserCommandBindings(const FBrowserViewModels& InVie
 	, PersistViewModel(InViewModels.PersistViewModel)
 	, CommandList(MakeShared<FUICommandList>())
 {
-	FBrowserCommands::Register();
-	
 	FBrowserCommands& BrowserCommands = FBrowserCommands::Get();
 	CommandList->MapAction(BrowserCommands.CreateNewSandbox, 
 		FExecuteAction::CreateSP(ControlsViewModel, &FSandboxControlsViewModel::StartCreationWorkflow), 
@@ -32,11 +30,6 @@ FBrowserCommandBindings::FBrowserCommandBindings(const FBrowserViewModels& InVie
 		FExecuteAction::CreateRaw(this, &FBrowserCommandBindings::HandlePersistSandbox),
 		FCanExecuteAction::CreateRaw(this, &FBrowserCommandBindings::CanPersistSandbox)
 		);
-}
-
-FBrowserCommandBindings::~FBrowserCommandBindings()
-{
-	FBrowserCommands::Unregister();
 }
 
 void FBrowserCommandBindings::HandleCancel() const

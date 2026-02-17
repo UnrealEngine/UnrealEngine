@@ -7,6 +7,8 @@
 #include "Misc/CoreDelegates.h"
 #include "SandboxedEditingStyle.h"
 #include "FileSandboxCoreSettings.h"
+#include "Features/Browser/Commands/BrowserCommands.h"
+#include "Features/Browser/Commands/FileStateActions/FileStateCommands.h"
 
 #if WITH_EDITOR
 	#include "ISettingsModule.h"
@@ -49,6 +51,9 @@ void FSandboxEditingModule::StartupModule()
 {
 	FSandboxedEditingStyle::Get();
 	
+	FBrowserCommands::Register();
+	FFileStateCommands::Register();
+	
 	FCoreDelegates::OnPostEngineInit.AddLambda([this]
 	{
 		if (FSlateApplication::IsInitialized() && GIsEditor)
@@ -64,6 +69,9 @@ void FSandboxEditingModule::ShutdownModule()
 {
 	EditingApp.Reset();
 	UnregisterSettings();
+	
+	FBrowserCommands::Unregister();
+	FFileStateCommands::Unregister();
 }
 } // namespace UE::SandboxedEditing
 

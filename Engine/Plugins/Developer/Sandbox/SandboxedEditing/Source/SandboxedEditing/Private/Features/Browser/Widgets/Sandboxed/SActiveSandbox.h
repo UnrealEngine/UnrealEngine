@@ -10,10 +10,11 @@ class FUICommandList;
 
 namespace UE::SandboxedEditing
 {
-class FFilterFileStateViewModel;
-class FActiveSandboxFileStateViewModel;
 class FActiveSandboxDetailsViewModel;
+class FActiveSandboxFileStateViewModel;
+class FFilterFileStateViewModel;
 class FSandboxMetaDataViewModel;
+class SFilterableFileStateListView;
 
 /** Widget displayed while in a sandbox */
 class SActiveSandbox : public SCompoundWidget
@@ -54,7 +55,7 @@ private:
 	
 	/** Details about the active sandbox. */
 	TSharedPtr<FActiveSandboxDetailsViewModel> ActiveSandboxViewModel;
-	
+
 	/** Make the description widget. */
 	TSharedRef<SWidget> MakeDescription(const FViewModels& InViewModels);
 	

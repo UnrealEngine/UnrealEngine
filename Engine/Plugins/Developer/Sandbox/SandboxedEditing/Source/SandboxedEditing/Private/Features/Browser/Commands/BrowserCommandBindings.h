@@ -20,7 +20,6 @@ class FBrowserCommandBindings : public FNoncopyable
 public:
 	
 	explicit FBrowserCommandBindings(const FBrowserViewModels& InViewModels);
-	~FBrowserCommandBindings();
 	
 	const TSharedRef<FUICommandList>& GetCommandList() const { return CommandList; }
 	

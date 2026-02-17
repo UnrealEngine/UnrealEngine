@@ -2,12 +2,14 @@
 
 #pragma once
 
+#include "Features/Browser/Commands/FileStateActions/FileStateCommandBindings.h"
 #include "Features/Browser/ViewModels/FileState/FileStateColumns.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
 namespace UE::SandboxedEditing
 {
+class SFilterableFileStateListView;
 class FFilterFileStateViewModel;
 class FSandboxMetaDataViewModel;
 class FUnloadedSandboxFileStateViewModel;
@@ -18,7 +20,7 @@ class SBrowserSandboxDetails : public SCompoundWidget
 public:
 	
 	SLATE_BEGIN_ARGS(SBrowserSandboxDetails){}
-		/** Path to the sandbox for which the description is being edited. Returning unset disables the edit box. */
+		/** Path to the selected sandbox. */
 		SLATE_ATTRIBUTE(TOptional<FString>, SandboxPath)
 		/** The number of selected sandboxes. Relevant for the content displayed. */
 		SLATE_ATTRIBUTE(int32, NumSelected)
@@ -38,6 +40,12 @@ private:
 	/** Gets the number of selected items. Determines the content displayed. */
 	TAttribute<int32> NumSelectedAttr;
 	
+	/** List of file actions being displayed. */
+	TSharedPtr<SFilterableFileStateListView> FileActionsView;
+	
+	/** Common entries for FileActionWidget. */
+	TUniquePtr<FFileStateCommandBindings> FileStateCommandBindings;
+	
 	/** @return The widget switcher that switches between the different messages and actual details content. */
 	TSharedRef<SWidget> MakeWidgetSwitcherContent(
 		const FArguments& InArgs, 
@@ -55,5 +63,7 @@ private:
 	
 	/** @return Index for widget switcher to display. Determined by how many items are selected. */
 	int32 GetWidgetIndex() const;
+
+	TSharedPtr<SWidget> MakeFileChangeContextMenu();
 };
 }

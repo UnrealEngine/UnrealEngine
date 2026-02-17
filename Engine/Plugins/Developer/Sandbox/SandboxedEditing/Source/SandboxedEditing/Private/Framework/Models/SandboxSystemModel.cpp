@@ -474,6 +474,14 @@ void FSandboxSystemModel::HandleActiveSandboxFilesChanged()
 {
 	OnSandboxFilesChangedDelegate.Broadcast();
 }
+
+namespace SandboxModel
+{
+TOptional<FString> SandboxModel::GetSandboxPathFor(const FString& InSandbox, const FString& InNonSandboxPath)
+{
+	return FileSandboxCore::GetSandboxPathFor(InSandbox, InNonSandboxPath);
+}
+}
 }
 
 #undef LOCTEXT_NAMESPACE
