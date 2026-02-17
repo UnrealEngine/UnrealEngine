@@ -18,6 +18,7 @@ Name | Description
 `categories` | [ProjectCategoryConfig](#projectcategoryconfig)`[]`<br>Categories to include in this project
 `jobOptions` | [JobOptions](#joboptions)<br>Default settings for executing jobs
 `workspaceTypes` | `string` `->` [WorkspaceConfig](#workspaceconfig)<br>Default workspace types for streams These are added to the list of each stream's workspace types.
+`ignorePatternFiles` | `string[]`<br>Additional ignore pattern files applied to all streams in this project. Streams can append additional files via their own IgnorePatternFiles property. Paths are relative to workspace root.
 `telemetryStoreId` | `string`<br>Telemetry store for Horde data for this project
 `streams` | [StreamConfig](Streams.md)`[]`<br>List of streams
 `artifactTypes` | [ArtifactTypeConfig](#artifacttypeconfig)`[]`<br>Permissions for artifact types
