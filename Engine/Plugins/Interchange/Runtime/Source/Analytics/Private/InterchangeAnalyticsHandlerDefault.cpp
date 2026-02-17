@@ -52,7 +52,10 @@ namespace UE::Interchange::AnalyticsHelpers
 		FAnalyticsJsonWriter JsonWriter(&ReturnValue);
 
 		TMap<FString, FString> ExtraInfoMap;
-		InSourceNode->GetExtraInformation(ExtraInfoMap);
+		if (InSourceNode)
+		{
+			InSourceNode->GetExtraInformation(ExtraInfoMap);
+		}
 
 		const FString DefaultValue("N/A");
 

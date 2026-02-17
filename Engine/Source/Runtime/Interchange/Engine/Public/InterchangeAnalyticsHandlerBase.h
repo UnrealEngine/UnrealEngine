@@ -54,7 +54,7 @@ struct FInterchangeImportResultAnalyticsInfo
 	int32 UniqueId;
 
 	TNotNull<const UInterchangeSourceData*> PrimarySourceData;
-	TNotNull<const UInterchangeSourceNode*> PrimarySourceNode;
+	const UInterchangeSourceNode* PrimarySourceNode;
 
 	TOptional<const UInterchangeResultsContainer*> AssetImportResultsContainer;
 	TOptional<const UInterchangeResultsContainer*> SceneImportResultsContainer;
