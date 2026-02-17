@@ -877,15 +877,36 @@ bool AWaterZone::GetDynamicWaterInfoCenter(int32 PlayerIndex, FVector& OutCenter
 	check(World != nullptr);
 
 	bool bHasValidZoneLocation = false;
+	OutCenter = GetActorLocation();
+
+	if (const FWaterViewExtension* WaterViewExtension = UWaterSubsystem::GetWaterViewExtension(World))
+	{
+		bHasValidZoneLocation = WaterViewExtension->GetZoneLocation(this, PlayerIndex, OutCenter);
+	}
+	
+	return bHasValidZoneLocation;
+}
+
+bool AWaterZone::GetDynamicWaterInfoBounds(int32 PlayerIndex, FBox& OutBounds) const
+{
+	const UWorld* World = GetWorld();
+
+	check(World != nullptr);
+
+	bool bHasValidZoneLocation = false;
 	FVector Center = GetActorLocation();
 
 	if (const FWaterViewExtension* WaterViewExtension = UWaterSubsystem::GetWaterViewExtension(World))
 	{
 		bHasValidZoneLocation = WaterViewExtension->GetZoneLocation(this, PlayerIndex, Center);
 	}
-	
+
+	const FVector WaterInfoHalfExtents = GetDynamicWaterInfoExtent() / 2.;
+	OutBounds = FBox(Center - WaterInfoHalfExtents, Center + WaterInfoHalfExtents);
+
 	return bHasValidZoneLocation;
 }
+
 
 void AWaterZone::OnLevelAddedToWorld(ULevel* InLevel, UWorld* InWorld)
 {
