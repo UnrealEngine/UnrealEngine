@@ -3,16 +3,17 @@
 #include "Text3DEngineSubsystem.h"
 
 #include "Containers/Ticker.h"
-#include "UDynamicMesh.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "GeometryBuilders/Text3DGlyphContourNode.h"
 #include "GeometryBuilders/Text3DGlyphLoader.h"
 #include "GeometryBuilders/Text3DGlyphMeshBuilder.h"
+#include "GeometryBuilders/Text3DGlyphOutline.h"
 #include "Logs/Text3DLogs.h"
 #include "Materials/Material.h"
 #include "Misc/FileHelper.h"
 #include "Settings/Text3DProjectSettings.h"
+#include "UDynamicMesh.h"
 #include "UObject/ConstructorHelpers.h"
 
 #if WITH_FREETYPE
@@ -206,7 +207,7 @@ void FText3DFontFaceCache::UpdateFontFace(const TSharedPtr<FFreeTypeFace>& InFon
 }
 #endif
 
-TOptional<FText3DGlyphContourNode> FText3DFontFaceCache::PrepareCachedMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters)
+TOptional<UE::Text3D::FGlyphOutline> FText3DFontFaceCache::PrepareCachedMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters)
 {
 	const uint32 HashParameters = GetGlyphMeshHash(InGlyphIndex, InParameters);
 	if (FText3DCachedMesh* CachedMesh = GlyphMeshes.Find(HashParameters))
@@ -214,8 +215,8 @@ TOptional<FText3DGlyphContourNode> FText3DFontFaceCache::PrepareCachedMesh(uint3
 		return {};
 	}
 
-	TOptional<FText3DGlyphContourNode> GlyphContourRootNode = LoadGlyphContours(InGlyphIndex);
-	if (!GlyphContourRootNode.IsSet() || GlyphContourRootNode->Children.IsEmpty())
+	TOptional<UE::Text3D::FGlyphOutline> GlyphOutline = LoadGlyphOutline(InGlyphIndex);
+	if (!GlyphOutline.IsSet())
 	{
 		return {};
 	}
@@ -230,7 +231,7 @@ TOptional<FText3DGlyphContourNode> FText3DFontFaceCache::PrepareCachedMesh(uint3
 	}
 #endif
 
-	return GlyphContourRootNode;
+	return GlyphOutline;
 }
 
 uint32 FText3DFontFaceCache::GetGlyphMeshHash(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters)
@@ -240,6 +241,17 @@ uint32 FText3DFontFaceCache::GetGlyphMeshHash(uint32 InGlyphIndex, const FGlyphM
 
 void FText3DFontFaceCache::BuildGlyphMesh(const FBuildGlyphMeshSharedDesc& InSharedParams, const FBuildGlyphMeshInstanceDesc& InInstanceParams)
 {
+	TOptional<FText3DGlyphContourNode> RootNode;
+	{
+		FText3DGlyphLoader GlyphLoader;
+		RootNode = GlyphLoader.GenerateContourList(*InInstanceParams.GlyphOutline);
+	}
+
+	if (!RootNode.IsSet() || RootNode->Children.IsEmpty())
+	{
+		return;
+	}
+
 	const FGlyphMeshParameters& GlyphMeshParameters = *InSharedParams.GlyphMeshParameters;
 
 	const uint32 HashParameters = GetGlyphMeshHash(InInstanceParams.GlyphIndex, GlyphMeshParameters);
@@ -270,7 +282,7 @@ void FText3DFontFaceCache::BuildGlyphMesh(const FBuildGlyphMeshSharedDesc& InSha
 
 	FText3DGlyphMeshBuilder MeshCreator;
 	MeshCreator.CreateMeshes(
-		*InInstanceParams.RootNode,
+		*RootNode,
 		GlyphMeshParameters.Extrude,
 		GlyphMeshParameters.Bevel,
 		GlyphMeshParameters.BevelType,
@@ -309,7 +321,7 @@ uint32 FText3DFontFaceCache::CleanupCache()
 	return GlyphMeshRemoved;
 }
 
-TOptional<FText3DGlyphContourNode> FText3DFontFaceCache::LoadGlyphContours(uint32 InGlyphIndex) const
+TOptional<UE::Text3D::FGlyphOutline> FText3DFontFaceCache::LoadGlyphOutline(uint32 InGlyphIndex) const
 {
 #if WITH_FREETYPE
 	if (!FontFace)
@@ -325,15 +337,13 @@ TOptional<FText3DGlyphContourNode> FText3DFontFaceCache::LoadGlyphContours(uint3
 	}
 
 	const FT_Error Result = FT_Load_Glyph(Face, InGlyphIndex, FT_LOAD_DEFAULT);
-	if (Result != 0)
+	if (Result != 0 || !Face->glyph)
 	{
 		UE_LOG(LogText3D, Error, TEXT("Failed to load font face glyph contours '%u %i' with error code : %i"), FontFaceHash, InGlyphIndex, Result);
 		return {};
 	}
 
-	FText3DGlyphLoader GlyphLoader;
-	TOptional<FText3DGlyphContourNode> RootNode = GlyphLoader.GenerateContourList(Face->glyph);
-	return RootNode;
+	return UE::Text3D::FGlyphOutline::MakeOutline(Face->glyph->outline);
 #else
 	UE_LOG(LogText3D, Warning, TEXT("FreeType is not available, cannot proceed without it"))
 	return {};

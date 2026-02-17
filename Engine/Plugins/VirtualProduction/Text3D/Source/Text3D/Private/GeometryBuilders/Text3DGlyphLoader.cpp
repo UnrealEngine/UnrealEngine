@@ -7,6 +7,7 @@
 #include "GeometryBuilders/Text3DGlyphArrangement.h"
 #include "GeometryBuilders/Text3DGlyphPart.h"
 #include "Polygon2.h"
+#include "Text3DGlyphOutline.h"
 
 using namespace UE::Geometry;
 
@@ -17,16 +18,13 @@ FText3DGlyphLoader::FText3DGlyphLoader()
 }
 
 #if WITH_FREETYPE
-FText3DGlyphContourNode FText3DGlyphLoader::GenerateContourList(const FT_GlyphSlot InGlyph)
+FText3DGlyphContourNode FText3DGlyphLoader::GenerateContourList(const UE::Text3D::FGlyphOutline& InGlyphOutline)
 {
 	FText3DGlyphContourNode Root(/*Contour*/{}, /*CanHaveIntersections*/false, /*Clockwise*/true);
 
-	const FT_Outline Outline = InGlyph->outline;
-	const int32 ContourCount = Outline.n_contours;
-
-	for (int32 Index = 0; Index < ContourCount; Index++)
+	for (int16 ContourIndex : InGlyphOutline.Contours)
 	{
-		const TOptional<FPolygon2f> Contour = CreateContour(Outline, Index);
+		const TOptional<FPolygon2f> Contour = CreateContour(InGlyphOutline, ContourIndex);
 		if (Contour.IsSet())
 		{
 			Insert(FText3DGlyphContourNode(Contour, /*CanHaveIntersections*/true, Contour->IsClockwise()), Root);
@@ -287,9 +285,9 @@ FVector2D FText3DGlyphLoader::FCubicCurve::Tangent(const float T)
 }
 
 #if WITH_FREETYPE
-TOptional<FPolygon2f> FText3DGlyphLoader::CreateContour(const FT_Outline Outline, const int32 ContourIndex)
+TOptional<FPolygon2f> FText3DGlyphLoader::CreateContour(const UE::Text3D::FGlyphOutline& InGlyphOutline, int32 InContourIndex)
 {
-	TOptional<FPolygon2f> Contour = ProcessFreetypeOutline(Outline, ContourIndex);
+	TOptional<FPolygon2f> Contour = ProcessFreetypeOutline(InGlyphOutline, InContourIndex);
 	if (Contour.IsSet() && RemoveBadPoints(*Contour))
 	{
 		return Contour;
@@ -297,10 +295,10 @@ TOptional<FPolygon2f> FText3DGlyphLoader::CreateContour(const FT_Outline Outline
 	return {};
 }
 
-TOptional<FPolygon2f> FText3DGlyphLoader::ProcessFreetypeOutline(const FT_Outline Outline, const int32 ContourIndex)
+TOptional<FPolygon2f> FText3DGlyphLoader::ProcessFreetypeOutline(const UE::Text3D::FGlyphOutline& InGlyphOutline, int32 InContourIndex)
 {
 	const int32 StartIndex = EndIndex + 1;
-	EndIndex = Outline.contours[ContourIndex];
+	EndIndex = InContourIndex;
 	const int32 ContourLength = EndIndex - StartIndex + 1;
 
 	if (ContourLength < 3)
@@ -310,7 +308,7 @@ TOptional<FPolygon2f> FText3DGlyphLoader::ProcessFreetypeOutline(const FT_Outlin
 
 	ProcessedContour.Empty();
 
-	const FT_Vector* const Points = Outline.points + StartIndex;
+	const FT_Vector* const Points = InGlyphOutline.Points.GetData() + StartIndex;
 	auto ToFVector2D = [Points](const int32 Index)
 	{
 		const FT_Vector Point = Points[Index];
@@ -322,8 +320,7 @@ TOptional<FPolygon2f> FText3DGlyphLoader::ProcessFreetypeOutline(const FT_Outlin
 	FVector2D Next = ToFVector2D(0);
 	FVector2D NextNext = ToFVector2D(1);
 
-
-	const char* const Tags = Outline.tags + StartIndex;
+	const char* const Tags = InGlyphOutline.Tags.GetData() + StartIndex;
 	auto Tag = [Tags](int32 Index)
 	{
 		return FT_CURVE_TAG(Tags[Index]);

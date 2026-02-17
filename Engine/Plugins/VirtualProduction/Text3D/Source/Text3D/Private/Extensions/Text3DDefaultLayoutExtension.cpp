@@ -12,6 +12,7 @@
 #include "Extensions/Text3DStyleExtensionBase.h"
 #include "Framework/Text/RichTextLayoutMarshaller.h"
 #include "Framework/Text/RichTextMarkupProcessing.h"
+#include "GeometryBuilders/Text3DGlyphOutline.h"
 #include "LayoutBuilders/Text3DLayout.h"
 #include "LayoutBuilders/Text3DLayoutShaper.h"
 #include "LayoutBuilders/Text3DShapedGlyphText.h"
@@ -210,6 +211,8 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 {
 	using namespace UE::Text3D::Layout;
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultLayoutExtension::PreRendererUpdate);
+
 	if (InParameters.CurrentFlag != EText3DRendererFlags::Geometry && InParameters.CurrentFlag != EText3DRendererFlags::Layout)
 	{
 		return EText3DExtensionResult::Active;
@@ -315,39 +318,42 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 	{
 		struct FBuildGlyphMeshDesc
 		{
-			FText3DGlyphContourNode RootNode;
+			UE::Text3D::FGlyphOutline GlyphOutline;
 			TSharedPtr<FFreeTypeFace> FontFace;
 			uint32 GlyphIndex = 0;
 		};
 		TArray<FBuildGlyphMeshDesc> BuildGlyphMeshDescs;
 
-		for (const TConstEnumerateRef<FGlyphLine> GlyphLine : EnumerateRange(GlyphText->Lines))
 		{
-			for (const TConstEnumerateRef<FGlyphEntry> GlyphEntry : EnumerateRange(GlyphLine->Glyphs))
+			TRACE_CPUPROFILER_EVENT_SCOPE(UText3DDefaultLayoutExtension::PrepareCachedMeshes);
+			for (const TConstEnumerateRef<FGlyphLine> GlyphLine : EnumerateRange(GlyphText->Lines))
 			{
-				if (!FGlyphText::IsValidGlyph(*GlyphEntry))
+				for (const TConstEnumerateRef<FGlyphEntry> GlyphEntry : EnumerateRange(GlyphLine->Glyphs))
 				{
-					continue;
-				}
-
-				if (!Text3DComponent->GetCharacter(CharacterIndex))
-				{
-					UE_LOG(LogText3D, Warning, TEXT("Invalid character object returned for index %i after layout calculations, cannot proceed"), CharacterIndex)
-					return EText3DExtensionResult::Failed;
-				}
-
-				const TSharedPtr<FFreeTypeFace>& FontFace = GlyphText->FontFaces[CharacterIndex++];
-				if (FText3DFontFaceCache* FontFaceCache = TextSubsystem->FindOrAddCachedFontFace(FontFace))
-				{
-					if (TOptional<FText3DGlyphContourNode> RootNode = FontFaceCache->PrepareCachedMesh(GlyphEntry->Entry.GlyphIndex, GlyphMeshParameters))
+					if (!FGlyphText::IsValidGlyph(*GlyphEntry))
 					{
-						BuildGlyphMeshDescs.Emplace(MoveTemp(*RootNode), FontFace, GlyphEntry->Entry.GlyphIndex);
+						continue;
 					}
-				}
-				else
-				{
-					UE_LOG(LogText3D, Warning, TEXT("Failed to get cached font data for '%u %i' in Text3D geometry extension"), FText3DFontFaceCache::GetFontFaceHash(FontFace), GlyphEntry->Entry.GlyphIndex);
-					return EText3DExtensionResult::Failed;
+
+					if (!Text3DComponent->GetCharacter(CharacterIndex))
+					{
+						UE_LOG(LogText3D, Warning, TEXT("Invalid character object returned for index %i after layout calculations, cannot proceed"), CharacterIndex)
+						return EText3DExtensionResult::Failed;
+					}
+
+					const TSharedPtr<FFreeTypeFace>& FontFace = GlyphText->FontFaces[CharacterIndex++];
+					if (FText3DFontFaceCache* FontFaceCache = TextSubsystem->FindOrAddCachedFontFace(FontFace))
+					{
+						if (TOptional<UE::Text3D::FGlyphOutline> GlyphOutline = FontFaceCache->PrepareCachedMesh(GlyphEntry->Entry.GlyphIndex, GlyphMeshParameters))
+						{
+							BuildGlyphMeshDescs.Emplace(MoveTemp(*GlyphOutline), FontFace, GlyphEntry->Entry.GlyphIndex);
+						}
+					}
+					else
+					{
+						UE_LOG(LogText3D, Warning, TEXT("Failed to get cached font data for '%u %i' in Text3D geometry extension"), FText3DFontFaceCache::GetFontFaceHash(FontFace), GlyphEntry->Entry.GlyphIndex);
+						return EText3DExtensionResult::Failed;
+					}
 				}
 			}
 		}
@@ -369,7 +375,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 				{
 					const FText3DFontFaceCache::FBuildGlyphMeshInstanceDesc InstanceParams
 						{
-							.RootNode = &BuildGlyphMeshDesc.RootNode,
+							.GlyphOutline = &BuildGlyphMeshDesc.GlyphOutline,
 							.GlyphIndex = BuildGlyphMeshDesc.GlyphIndex,
 						};
 					FontFaceCache->BuildGlyphMesh(SharedParams, InstanceParams);

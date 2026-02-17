@@ -12,6 +12,11 @@
 struct FText3DGlyphArrangement;
 using UE::Geometry::FPolygon2f;
 
+namespace UE::Text3D
+{
+	struct FGlyphOutline;
+}
+
 /** Creates glyph geometry data from a font glyphs */
 class FText3DGlyphLoader final
 {
@@ -19,7 +24,7 @@ public:
 	explicit FText3DGlyphLoader();
 
 #if WITH_FREETYPE
-	FText3DGlyphContourNode GenerateContourList(const FT_GlyphSlot InGlyph);
+	FText3DGlyphContourNode GenerateContourList(const UE::Text3D::FGlyphOutline& InGlyphOutline);
 #endif
 
 private:
@@ -135,8 +140,8 @@ private:
 	TArray<int32> DividedContourIDs;
 
 #if WITH_FREETYPE
-	TOptional<FPolygon2f> CreateContour(const FT_Outline Outline, const int32 ContourIndex);
-	TOptional<FPolygon2f> ProcessFreetypeOutline(const FT_Outline Outline, const int32 ContourIndex);
+	TOptional<FPolygon2f> CreateContour(const UE::Text3D::FGlyphOutline& InGlyphOutline, int32 InContourIndex);
+	TOptional<FPolygon2f> ProcessFreetypeOutline(const UE::Text3D::FGlyphOutline& InGlyphOutline, int32 InContourIndex);
 #endif
 
 	/**

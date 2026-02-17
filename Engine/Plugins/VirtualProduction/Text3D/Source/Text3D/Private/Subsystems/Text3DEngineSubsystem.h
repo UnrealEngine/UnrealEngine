@@ -8,6 +8,11 @@
 #include "Text3DTypes.h"
 #include "Text3DEngineSubsystem.generated.h"
 
+namespace UE::Text3D
+{
+	struct FGlyphOutline;
+}
+
 class FFreeTypeFace;
 class UText3DEngineSubsystem;
 struct FSharedStruct;
@@ -33,7 +38,7 @@ struct FText3DFontFaceCache
 	 * Loads the glyph contours and allocates the cached meshes the BuildGlyphMesh will be using (across multiple threads)
 	 * This happens in the game thread.
 	 */
-	TOptional<FText3DGlyphContourNode> PrepareCachedMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters);
+	TOptional<UE::Text3D::FGlyphOutline> PrepareCachedMesh(uint32 InGlyphIndex, const FGlyphMeshParameters& InParameters);
 
 	/** Data that does not change for a batch build */
 	struct FBuildGlyphMeshSharedDesc
@@ -45,7 +50,7 @@ struct FText3DFontFaceCache
 	/** Data that changes per build call in a batch */
 	struct FBuildGlyphMeshInstanceDesc
 	{
-		TNotNull<const FText3DGlyphContourNode*> RootNode;
+		TNotNull<const UE::Text3D::FGlyphOutline*> GlyphOutline;
 		uint32 GlyphIndex;
 	};
 	/** 
@@ -79,7 +84,7 @@ struct FText3DFontFaceCache
 	}
 
 private:
-	TOptional<FText3DGlyphContourNode> LoadGlyphContours(uint32 InGlyphIndex) const;
+	TOptional<UE::Text3D::FGlyphOutline> LoadGlyphOutline(uint32 InGlyphIndex) const;
 
 #if WITH_FREETYPE
 	/** Font face for a Font+Typeface */
