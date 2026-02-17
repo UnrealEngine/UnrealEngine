@@ -5,7 +5,6 @@
 #include "Async/Future.h"
 #include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
-#include "JsonSchema/JsonSchemaGenerator.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/Optional.h"
@@ -15,6 +14,7 @@
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "ToolsetRegistryDelegateHandle.h"
 
+#include "ToolsetJson.h"
 #include "ToolsetRegistryToolCall.h"
 #include "ToolsetRegistryModule.h"
 
@@ -193,7 +193,7 @@ namespace UE::ToolsetRegistry
 		{
 			check(Function);
 			
-			TSharedPtr<FJsonObject> ToolEntry = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);			
+			TSharedPtr<FJsonObject> ToolEntry = FToolsetJson::StructToJsonSchema(Function);			
 
 			// Modify tool name from "ClassName.FunctionName" to "ToolsetName.FunctionName".
 			FString ToolName = ToolEntry->GetStringField(TEXT("name"));

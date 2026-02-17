@@ -2,16 +2,15 @@
 
 #include "ToolsetRegistryToolCall.h"
 
+#include "Async/Async.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Engine/EngineTypes.h"
 #include "Modules/ModuleManager.h"
-#include "JsonDomBuilder.h"
-#include "Async/Async.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "ToolsetJson.h"
 #include "UObject/FieldIterator.h"
-#include "JsonSchema/JsonSchemaGenerator.h"
 
 
 namespace UE::ToolsetRegistry
@@ -285,7 +284,7 @@ namespace UE::ToolsetRegistry
 		InstanceObject(InInstanceObject),
 		Function(InFunction)
 	{
-		FunctionSchemaJsonObject = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);
+		FunctionSchemaJsonObject = FToolsetJson::StructToJsonSchema(Function);
 		check(FunctionSchemaJsonObject);
 	}
 
@@ -350,7 +349,7 @@ namespace UE::ToolsetRegistry
 		};
 
 		// Copy the function input params memory into the function's frame memory.
-		if (!FJsonObjectConverter::JsonObjectToUStruct(
+		if (FrameMemory && !FToolsetJson::JsonDataToStruct(
 			FunctionInputParamsJsonObject.ToSharedRef(), Function, FrameMemory))
 		{
 			// Caller error. Ill-formed incoming function input params JSON. 
@@ -419,7 +418,7 @@ namespace UE::ToolsetRegistry
 
 		// Get the return value, if we have one.
 		TSharedPtr<FJsonValue> ReturnJsonValue = Function->GetReturnProperty() ?
-			FJsonObjectConverter::UPropertyToJsonValue(Function->GetReturnProperty(), ReturnValueAddress) :
+			FToolsetJson::PropertyToJsonData(Function->GetReturnProperty(), ReturnValueAddress) :
 			MakeShared<FJsonValueNull>();
 
 		FString ErrorMessage;

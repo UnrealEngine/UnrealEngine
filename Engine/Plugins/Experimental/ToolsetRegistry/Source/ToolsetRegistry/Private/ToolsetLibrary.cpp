@@ -2,20 +2,25 @@
 
 #include "ToolsetLibrary.h"
 
-#include "JsonObjectConverter.h"
-#include "JsonSchema/JsonSchemaGenerator.h"
+#include "Dom/JsonObject.h"
 #include "LevelEditorViewport.h"
 #include "UObject/PropertyAccessUtil.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonWriter.h"
+
+#include "ToolsetJson.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetLibrary)
 
 FString UToolsetLibraryTemp::ListClassProperties(UClass* Class)
 {
+	if (!Class)
+	{
+		return FString();
+	}
 	FString JsonProperties;
-	FJsonSchemaPropertyFilter Filter;
-	Filter.CheckFlags |= CPF_BlueprintVisible;
-	Filter.SkipFlags |= CPF_Deprecated;
-	TSharedPtr<FJsonObject> ClassSchema = FJsonSchemaGenerator::UStructToJsonSchemaObject(Class, Filter);
+	TSharedPtr<FJsonObject> ClassSchema = FToolsetJson::StructToJsonSchema(Class, true);
 	const TSharedPtr<FJsonObject>* ClassProperties = nullptr;
 	if (ClassSchema->TryGetObjectField(TEXT("properties"), ClassProperties))
 	{
@@ -33,8 +38,9 @@ FString UToolsetLibraryTemp::GetObjectProperties(const UObject* Object, const TA
 	{
 		FProperty* Property = Object->GetClass()->FindPropertyByName(PropertyName);
 		if(Property)
-		{			
-			PropertyData->SetField(PropertyName.ToString(), FJsonObjectConverter::UPropertyToJsonValue(Property, Property->ContainerPtrToValuePtr<void>(Object)));
+		{
+			PropertyData->SetField(PropertyName.ToString(), FToolsetJson::PropertyToJsonData(
+				Property, Property->ContainerPtrToValuePtr<void>(Object)));
 		}
 	}
 	FString JsonProperties;
@@ -59,10 +65,11 @@ bool UToolsetLibraryTemp::SetObjectProperties(UObject* Object, const FString& Pr
 			FProperty* Property = ObjectClass->FindPropertyByName(FName(Key));
 			if (Property)
 			{
-				TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify = PropertyAccessUtil::BuildBasicChangeNotify(Property, Object, EPropertyAccessChangeNotifyMode::Always, EPropertyChangeType::ValueSet);
+				TUniquePtr<FPropertyAccessChangeNotify> ChangeNotify = PropertyAccessUtil::BuildBasicChangeNotify(
+					Property, Object, EPropertyAccessChangeNotifyMode::Always, EPropertyChangeType::ValueSet);
 				PropertyAccessUtil::EmitPreChangeNotify(ChangeNotify.Get(), false);
 				void* SettingsPropPtr = Property->ContainerPtrToValuePtr<void>(Object);
-				FJsonObjectConverter::JsonValueToUProperty(PropertyData->TryGetField(Key), Property, SettingsPropPtr);
+				FToolsetJson::JsonDataToProperty(PropertyData->TryGetField(Key), Property, SettingsPropPtr);
 				PropertyAccessUtil::EmitPostChangeNotify(ChangeNotify.Get(), false);
 			}
 			else

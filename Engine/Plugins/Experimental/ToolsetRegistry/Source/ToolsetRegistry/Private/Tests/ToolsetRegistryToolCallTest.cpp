@@ -4,9 +4,10 @@
 
 #include "Misc/AutomationTest.h"
 #include "UObject/Package.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 
 #include "Tests/ToolsetRegistryTestFlags.h"
-#include "JsonSchema/JsonSchemaGenerator.h"
 
 #include "ToolsetRegistryToolCall.h"
 #include "ToolsetRegistryModule.h"

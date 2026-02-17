@@ -6,7 +6,6 @@
 #include "EdGraphUtilities.h"
 #include "IMaterialEditor.h"
 #include "IPythonScriptPlugin.h"
-#include "JsonSchema/JsonSchemaGenerator.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "Materials/Material.h"
 #include "UObject/ObjectPtr.h"

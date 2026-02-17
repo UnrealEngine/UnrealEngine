@@ -1,0 +1,49 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/SubclassOf.h"
+
+#include "ToolsetJsonTest.generated.h"
+
+
+UCLASS(BlueprintType)
+class UToolsetJsonTestObject : public UObject
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(BlueprintReadWrite, Category="ToolsetTest")
+	bool VisibleProperty;
+
+	UPROPERTY()
+	bool HiddenProperty;
+
+	UFUNCTION(BlueprintCallable, Category = "Main")
+	void TestDefault(UObject* TestObject = nullptr) {}
+};
+
+USTRUCT(BlueprintType)
+struct FToolsetJsonTest
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY()
+	TObjectPtr<UToolsetJsonTestObject> TestObject;
+
+	UPROPERTY()
+	FSoftObjectPath TestObjectPath;
+
+	UPROPERTY()
+	TSoftObjectPtr<UToolsetJsonTestObject> TestObjectSoft;
+
+	UPROPERTY()
+	TWeakObjectPtr<UToolsetJsonTestObject> TestObjectWeak;
+
+	UPROPERTY()
+	TSubclassOf<UToolsetJsonTestObject> TestClass;
+
+	UPROPERTY()
+	FSoftClassPath TestClassPath;
+};
