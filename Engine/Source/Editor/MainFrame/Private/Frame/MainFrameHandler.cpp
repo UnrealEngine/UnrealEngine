@@ -134,14 +134,6 @@ void FMainFrameHandler::ShutDownEditor()
 		RootWindowLocation.SaveToIni();
 	}
 
-	// Save the visual state of the editor before we even
-	// ask whether we can shut down.
-	TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
-	if (GlobalTabManager->CanSavePersistentLayouts())
-	{
-		GlobalTabManager->SaveAllVisualState();
-	}
-
 	// Clear the callback for destructionfrom the main tab; otherwise it will re-enter this shutdown function.
 	if (MainTabPtr.IsValid())
 	{
