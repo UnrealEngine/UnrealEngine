@@ -2496,9 +2496,6 @@ UE::Mutable::Private::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 		UE::Mutable::Private::NodeMeshPtr NextMorph = GenerateMorphMesh(Pin, TypedNodeMorphs, MorphIndex + 1, SourceNode, GenerationContext, bOnlyConnectedLOD, TableColumnName); // TODO FutureGMT change to a for. This recursion can be problematic with the production cache
 		Result->Base = NextMorph;
 	}
-	
-	// Target
-	UE::Mutable::Private::NodeMeshPtr BaseSourceMesh = SourceNode;
 
 	if (UCustomizableObjectNodeMeshMorph* TypedMorphNode = Cast<UCustomizableObjectNodeMeshMorph>(TypedNodeMorphs[MorphIndex].OwningNode))
 	{
@@ -2536,6 +2533,8 @@ UE::Mutable::Private::NodeMeshPtr GenerateMorphMesh(const UEdGraphPin* Pin,
 		}
 	}
 
+	Result->SetMessageContext(MorphNode);
+	
 	return Result;
 }
 
