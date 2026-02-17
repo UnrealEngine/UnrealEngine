@@ -395,7 +395,7 @@ protected:
 
 	void RebuildOctreeIfNeeded() const
 	{
-		if (bOctreeIsDirty)
+		if (bOctreeIsDirty || !PCGPointOctree.IsValid())
 		{
 			RebuildOctree();
 		}
@@ -447,8 +447,10 @@ private:
 
 protected:
 
+	// Thread safety on Bounds and Octree is limited to lazy initialization, we do not support multi-threaded modification
+	// of UPCGBasePointData while another thread is using the last generated Octree and/or Bounds.
 	mutable PCG::FRecursiveLock CachedDataLock;
-	mutable PCGPointOctree::FPointOctree PCGPointOctree;
+	mutable TUniquePtr<PCGPointOctree::FPointOctree> PCGPointOctree;
 	mutable FBox Bounds;
 
 	mutable bool bOctreeIsDirty = true;
