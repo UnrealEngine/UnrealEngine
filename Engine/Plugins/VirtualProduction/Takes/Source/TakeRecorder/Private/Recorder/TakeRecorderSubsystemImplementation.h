@@ -125,6 +125,9 @@ private:
 
 	/** Callback when any source is removed. */
 	void OnSourceRemoved(UTakeRecorderSource* Source);
+	
+	/** Callback when any sources is modified. */
+	void OnSourceModified(UTakeRecorderSource* Source);
 
 	/** Setup bindings to our naming tokens. */
 	void BindToNamingTokenEvents();

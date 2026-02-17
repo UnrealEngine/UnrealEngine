@@ -136,12 +136,16 @@ public:
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSourceAdded, UTakeRecorderSource* Source);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSourceRemoved, UTakeRecorderSource* Source);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSourceModified, UTakeRecorderSource* Source);
 	
 	/** Multicast delegate for when any source is added. */
 	static UE_API FOnSourceAdded& OnSourceAdded();
 
 	/** Multicast delegate for when any source is removed. */
 	static UE_API FOnSourceRemoved& OnSourceRemoved();
+	
+	/** Multicast delegate for when any source is modified. */
+	static UE_API FOnSourceModified& OnSourceModified();
 	
 private:
 	friend class UE::TakeRecorderSources::FTakeRecorderSourcesModule;

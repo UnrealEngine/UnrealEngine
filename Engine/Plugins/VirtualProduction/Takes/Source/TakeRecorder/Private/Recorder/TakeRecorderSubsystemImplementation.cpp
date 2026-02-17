@@ -85,6 +85,7 @@ void UTakeRecorderSubsystemImplementation::InitializeImplementation(UTakeRecorde
 
 	UTakeRecorderSources::OnSourceAdded().AddUObject(this, &UTakeRecorderSubsystemImplementation::OnSourceAdded);
 	UTakeRecorderSources::OnSourceRemoved().AddUObject(this, &UTakeRecorderSubsystemImplementation::OnSourceRemoved);
+	UTakeRecorderSources::OnSourceModified().AddUObject(this, &UTakeRecorderSubsystemImplementation::OnSourceModified);
 
 	UTakeMetaData::OnTakeSlateChanged().AddUObject(this, &UTakeRecorderSubsystemImplementation::OnTakeSlateChanged);
 	UTakeMetaData::OnTakeNumberChanged().AddUObject(this, &UTakeRecorderSubsystemImplementation::OnTakeNumberChanged);
@@ -104,6 +105,7 @@ void UTakeRecorderSubsystemImplementation::DeinitializeImplementation()
 
 	UTakeRecorderSources::OnSourceAdded().RemoveAll(this);
 	UTakeRecorderSources::OnSourceRemoved().RemoveAll(this);
+	UTakeRecorderSources::OnSourceModified().RemoveAll(this);
 
 	UTakeMetaData::OnTakeSlateChanged().RemoveAll(this);
 	UTakeMetaData::OnTakeNumberChanged().RemoveAll(this);
@@ -1058,6 +1060,12 @@ void UTakeRecorderSubsystemImplementation::OnSourceRemoved(UTakeRecorderSource* 
 {
 	WITH_OWNING_SUBSYSTEM(GetOnRecordingSourceRemovedEvent().Broadcast(Source));
 	WITH_OWNING_SUBSYSTEM(TakeRecorderSourceRemoved.Broadcast(Source));
+}
+
+void UTakeRecorderSubsystemImplementation::OnSourceModified(UTakeRecorderSource* Source)
+{
+	WITH_OWNING_SUBSYSTEM(GetOnRecordingSourceModifiedEvent().Broadcast(Source));
+	WITH_OWNING_SUBSYSTEM(TakeRecorderSourceModified.Broadcast(Source));
 }
 
 void UTakeRecorderSubsystemImplementation::BindToNamingTokenEvents()

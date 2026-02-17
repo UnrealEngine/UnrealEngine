@@ -325,4 +325,9 @@ UTakeRecorderSources::FOnSourceRemoved& UTakeRecorderSubsystem::GetOnRecordingSo
 	return OnRecordingSourceRemovedEvent;
 }
 
+UTakeRecorderSources::FOnSourceModified& UTakeRecorderSubsystem::GetOnRecordingSourceModifiedEvent()
+{
+	return OnRecordingSourceModifiedEvent;
+}
+
 #undef LOCTEXT_NAMESPACE

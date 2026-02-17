@@ -33,6 +33,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTakeRecorderTakeNumberChanged, int
  */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTakeRecorderSourceAddedDynamic, UTakeRecorderSource*, Source);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTakeRecorderSourceRemovedDynamic, UTakeRecorderSource*, Source);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTakeRecorderSourceModifiedDynamic, UTakeRecorderSource*, Source);
 
 /**
 * UTakeRecorderSubsystem Subsystem for Take Recorder.
@@ -304,6 +305,7 @@ public:
 	/** Set the target record class of the Take Preset. */
 	UFUNCTION(BlueprintCallable, Category = TakeRecorder)
 	UE_API virtual void SetPresetTargetRecordClass(const TSubclassOf<ULevelSequence> InClass) override;
+	// ~End ITakeRecorderSubsystem interface
 	
 	/**
 	 * Retrieve a multi-cast delegate that is triggered when a recording pre-initializes
@@ -337,8 +339,10 @@ public:
 	 * Retrieve a multi-cast delegate that is triggered when a source is removed.
 	 */
 	UE_API UTakeRecorderSources::FOnSourceRemoved& GetOnRecordingSourceRemovedEvent();
-
-	// ~End ITakeRecorderSubsystem interface
+	/**
+	 * Retrieve a multi-cast delegate that is triggered when a source is modified.
+	 */
+	UE_API UTakeRecorderSources::FOnSourceModified& GetOnRecordingSourceModifiedEvent();
 	
 private:
 	// Friend class declared as a precaution in case the implementation needs to access private members.
@@ -370,6 +374,8 @@ private:
 	UTakeRecorderSources::FOnSourceAdded OnRecordingSourceAddedEvent;
 	/** Multicast delegate when any source has been added. For native binding. */
 	UTakeRecorderSources::FOnSourceRemoved OnRecordingSourceRemovedEvent;
+	/** Multicast delegate when any source has been modified. For native binding. */
+	UTakeRecorderSources::FOnSourceModified OnRecordingSourceModifiedEvent;
 
 public:
 	/** Called before initialization occurs (ie. when the recording button is pressed and before the countdown starts) */
@@ -415,6 +421,10 @@ public:
 	/** Multicast delegate when any source has been removed. */
 	UPROPERTY(BlueprintAssignable, Category=TakeRecorder)
 	FOnTakeRecorderSourceRemovedDynamic TakeRecorderSourceRemoved;
+	
+	/** Multicast delegate when any source has been modified. */
+	UPROPERTY(BlueprintAssignable, Category=TakeRecorder)
+	FOnTakeRecorderSourceModifiedDynamic TakeRecorderSourceModified;
 };
 
 #undef UE_API

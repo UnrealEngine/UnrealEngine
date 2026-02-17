@@ -111,6 +111,12 @@ UTakeRecorderSources::FOnSourceRemoved& UTakeRecorderSources::OnSourceRemoved()
 	return OnSourceRemovedEvent;
 }
 
+UTakeRecorderSources::FOnSourceModified& UTakeRecorderSources::OnSourceModified()
+{
+	static FOnSourceModified OnSourceModifiedEvent;
+	return OnSourceModifiedEvent;
+}
+
 UTakeRecorderSources::FOnActorBindingAdded& UTakeRecorderSources::OnAddSourceForActorBinding()
 {
 	static FOnActorBindingAdded OnActorBindingAddedDelegate;

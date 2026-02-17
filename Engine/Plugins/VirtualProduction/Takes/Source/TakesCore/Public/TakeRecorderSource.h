@@ -34,6 +34,12 @@ public:
 	GENERATED_BODY()
 
 	UE_API UTakeRecorderSource(const FObjectInitializer& ObjInit);
+	
+	// ~Begin UObject
+#if WITH_EDITOR
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+	// ~End UObject
 
 	/** True if this source is cued for recording or not */
 	UPROPERTY(BlueprintReadWrite, Category="Source")
