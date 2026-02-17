@@ -260,7 +260,7 @@ namespace HordeServer.Jobs
 			}
 			response.ValidAgentTypes.Add(streamConfig.AgentTypes.Keys);
 
-			bool expandedIgnorePatterns = _buildServerConfig.Value.EnableExpandedIgnorePatterns;
+			bool expandedIgnorePatterns = _buildConfig.Value.EnableExpandedIgnorePatterns;
 			response.EnableExpandedIgnorePatterns = expandedIgnorePatterns;
 			if (expandedIgnorePatterns && streamConfig.IgnorePatternFiles != null)
 			{

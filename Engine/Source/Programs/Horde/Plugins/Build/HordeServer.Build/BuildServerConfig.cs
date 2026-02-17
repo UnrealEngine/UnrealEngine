@@ -166,12 +166,6 @@ namespace HordeServer
 		public long BlockCacheSizeBytes => StringUtils.ParseBytesString(BlockCacheSize);
 
 		/// <summary>
-		/// Whether to enable expanded IgnorePatterns discovery (workspace-wide scanning + config-specified files).
-		/// When false (default), only Engine directory is scanned for ignore patterns.
-		/// </summary>
-		public bool EnableExpandedIgnorePatterns { get; set; }
-
-		/// <summary>
 		/// Options for the commit service
 		/// </summary>
 		public CommitSettings Commits { get; set; } = new CommitSettings();

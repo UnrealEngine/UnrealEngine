@@ -189,6 +189,12 @@ namespace HordeServer
 
 		#endregion
 
+		/// <summary>
+		/// Whether to enable expanded IgnorePatterns discovery (workspace-wide scanning + config-specified files).
+		/// When false (default), only Engine directory is scanned for ignore patterns.
+		/// </summary>
+		public bool EnableExpandedIgnorePatterns { get; set; } = true;
+
 		private readonly Dictionary<ProjectId, ProjectConfig> _projectLookup = new Dictionary<ProjectId, ProjectConfig>();
 		private readonly Dictionary<StreamId, StreamConfig> _streamLookup = new Dictionary<StreamId, StreamConfig>();
 
