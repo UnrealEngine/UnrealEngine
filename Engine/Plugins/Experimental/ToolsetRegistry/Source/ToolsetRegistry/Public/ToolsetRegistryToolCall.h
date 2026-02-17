@@ -29,7 +29,7 @@ namespace UE::ToolsetRegistry
 		 * Tool call output result.
 		 * Either a JSON object or a string describing an error.
 		 */
-		using FToolCallResult = TValueOrError<const TSharedPtr<FJsonObject>, const FString>;
+		using FToolCallResult = TValueOrError<TSharedPtr<FJsonObject>, FString>;
 		
 		/**
 		 * Initializes use of this class.
