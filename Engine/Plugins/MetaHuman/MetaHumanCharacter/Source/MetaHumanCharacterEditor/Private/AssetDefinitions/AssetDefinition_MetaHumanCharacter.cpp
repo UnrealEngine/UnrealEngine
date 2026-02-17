@@ -25,6 +25,14 @@
 
 namespace MenuExtension_MetaHumanCharacter
 {
+	static TAutoConsoleVariable<bool> CVarEnableSpawnActorAction
+	{
+		TEXT("mh.Character.EnableSpawnActorAction"),
+		false,
+		TEXT("Set to true to enable the Spawn Actor action in the MetaHuman Character Asset context menu."),
+		ECVF_Default
+	};
+
 	static void ExecuteRemoveTexturesAndRigs(const UContentBrowserAssetContextMenuContext* InCBContext)
 	{
 		if (InCBContext)
@@ -158,6 +166,19 @@ namespace MenuExtension_MetaHumanCharacter
 		}
 	}
 
+	static void ExecuteSpawnActor(const UContentBrowserAssetContextMenuContext* InCBContext)
+	{
+		const TArray<UMetaHumanCharacter*> Characters = InCBContext->LoadSelectedObjects<UMetaHumanCharacter>();
+
+		for (UMetaHumanCharacter* Character : Characters)
+		{
+			UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+			AssetEditorSubsystem->OpenEditorForAsset(Character);
+
+			UMetaHumanCharacterEditorSubsystem::Get()->SpawnMetaHumanActor(Character);
+		}
+	}
+
 	static void ExtendAssetActions()
 	{
 		FToolMenuOwnerScoped OwnderScoped(UE_MODULE_NAME);
@@ -191,6 +212,21 @@ namespace MenuExtension_MetaHumanCharacter
 											FExecuteAction::CreateStatic(&ExecuteRemoveUnusedWardrobeItems, Context)
 										);
 										Section.AddMenuEntry(TEXT("MetaHumanCharacter_RemoveUnusedWardrobeItems"), Label, Tooltip, Icon, UIAction);
+									}
+
+									{
+										const FText Label = LOCTEXT("SpawnActor", "Spawn Actor");
+										const FSlateIcon Icon{ FAppStyle::GetAppStyleSetName(), "ClassIcon.MetaHumanCharacter" };
+										const FUIAction UIAction = FUIAction(
+											FExecuteAction::CreateStatic(&ExecuteSpawnActor, Context),
+											FCanExecuteAction(),
+											FIsActionChecked(),
+											FIsActionButtonVisible::CreateLambda([]
+											{
+												return CVarEnableSpawnActorAction.GetValueOnAnyThread();
+											})
+										);
+										Section.AddMenuEntry(TEXT("MetaHumanCharacter_SpawnActor"), Label, FText::GetEmpty(), Icon, UIAction);
 									}
 								}
 							}
@@ -267,7 +303,7 @@ EAssetCommandResult UAssetDefinition_MetaHumanCharacter::OpenAssets(const FAsset
 																										   "If you proceed the editor might crash. Would you like to continue?"),
 																   FText::AsMemory(MemoryStats.AvailableVirtual));
 
-				FSuppressableWarningDialog::FSetupInfo SetupInfo(NotEnoughMemoryMessage, NotEnoughMemoryTitle, TEXT("MetaHumanCharacterSupressNotEnoughMemory"));
+				FSuppressableWarningDialog::FSetupInfo SetupInfo(NotEnoughMemoryMessage, NotEnoughMemoryTitle, TEXT("MetaHumanCharacterSuppressNotEnoughMemory"));
 				SetupInfo.ConfirmText = LOCTEXT("NotEnoughMemoryDialogConfirmText", "Yes");
 				SetupInfo.CancelText = LOCTEXT("NotEnoughMemoryDialogCancelText", "Cancel");
 
