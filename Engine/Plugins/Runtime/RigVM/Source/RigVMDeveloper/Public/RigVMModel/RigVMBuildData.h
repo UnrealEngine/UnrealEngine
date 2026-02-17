@@ -178,7 +178,7 @@ private:
 	static UE_API TArray<UClass*> FindAllRigVMAssetClasses();
 
 	UE_API void SetupRigVMGraphFunctionPointers();
-	UE_API void TearDownRigVMGraphFunctionPointers();
+	UE_API static void TearDownRigVMGraphFunctionPointers();
 	static UE_API TArray<FRigVMGraphFunctionHeader> GetFunctionHeadersForAsset(const FAssetData& InAssetData);
 	
 	static UE_API bool bInitialized;
