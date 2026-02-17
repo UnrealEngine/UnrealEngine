@@ -7,6 +7,7 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "Sound/SoundWave.h"
+#include "Sound/SoundWaveProcedural.h"
 #include "TransformedWaveformViewFactory.h"
 #include "WaveformAudioAnalysisFunctions.h"
 #include "WaveformEditorCommands.h"
@@ -21,7 +22,7 @@ namespace
 {
 	void AnalyzeSoundWaveLoudness(UObject* Object)
 	{
-		if (Object && Object->IsA<USoundWave>())
+		if (Object && Object->IsA<USoundWave>() && !Object->IsA<USoundWaveProcedural>())
 		{
 			TObjectPtr<USoundWave> SoundWave = CastChecked<USoundWave>(Object);
 
@@ -71,6 +72,19 @@ void FWaveformEditorModule::StartupModule()
 							AnalyzeSoundWaveLoudness(Object);
 						});
 				}
+
+				OnSoundBasePreviewHandle = GEditor->OnSoundBasePreview.AddLambda([](TObjectPtr<USoundBase> SoundBase)
+					{
+						if (SoundBase && SoundBase->IsA<USoundWave>())
+						{
+							TObjectPtr<USoundWave> SoundWave = CastChecked<USoundWave>(SoundBase);
+
+							if (SoundWave->LUFS == 0.f && SoundWave->SamplePeakDB == 0.f)
+							{
+								AnalyzeSoundWaveLoudness(SoundBase);
+							}
+						}
+					});
 			}
 
 			OnPackageReloadedHandle = FCoreUObjectDelegates::OnPackageReloaded.AddLambda([](EPackageReloadPhase Phase, FPackageReloadedEvent* ReloadedEvent)
@@ -111,6 +125,8 @@ void FWaveformEditorModule::ShutdownModule()
 		{
 			ImportSubsystem->OnAssetPostImport.Remove(OnAssetPostImportHandle);
 		}
+
+		GEditor->OnSoundBasePreview.Remove(OnSoundBasePreviewHandle);
 	}
 
 	FCoreUObjectDelegates::OnPackageReloaded.Remove(OnPackageReloadedHandle);

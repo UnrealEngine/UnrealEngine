@@ -666,6 +666,9 @@ public:
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FPostBugItGoCalled, const FVector& Loc, const FRotator& Rot);
 	FPostBugItGoCalled PostBugItGoCalled;
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSoundBasePreview, TObjectPtr<USoundBase>)
+	FOnSoundBasePreview OnSoundBasePreview;
+
 	/** Whether or not the editor is currently compiling */
 	bool bIsCompiling;
 

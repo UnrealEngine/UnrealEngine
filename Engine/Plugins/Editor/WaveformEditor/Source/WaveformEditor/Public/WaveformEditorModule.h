@@ -21,6 +21,7 @@ private:
 
 	FDelegateHandle OnPostEngineInitHandle;
 	FDelegateHandle OnAssetPostImportHandle;
+	FDelegateHandle OnSoundBasePreviewHandle;
 	FDelegateHandle OnPackageReloadedHandle;
 };
 

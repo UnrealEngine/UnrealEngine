@@ -2955,6 +2955,8 @@ UAudioComponent* UEditorEngine::PlayPreviewSound(USoundBase* Sound,  USoundNode*
 	if(UAudioComponent* AudioComponent = ResetPreviewAudioComponent(Sound, SoundNode))
 	{
 		AudioComponent->Play();
+		OnSoundBasePreview.Broadcast(Sound);
+
 		return AudioComponent;
 	}
 

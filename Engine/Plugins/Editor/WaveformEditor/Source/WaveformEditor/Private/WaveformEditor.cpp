@@ -147,7 +147,10 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 		BindDelegatesForActiveTransformations();
 
 #if WITH_EDITOR
-		UpdateSoundWaveProperties();
+		if (SoundWave->LUFS == 0.f && SoundWave->SamplePeakDB == 0.f)
+		{
+			UpdateSoundWaveProperties();
+		}
 #endif // WITH_EDITOR
 	}
 
@@ -1878,6 +1881,9 @@ void FWaveformEditor::UpdateSoundWaveProperties()
 	const float LUFS = WaveformAudioAnalysis::GetLUFS(AudioBuffer, SampleRate, TransformationChainConfig.NumChannels);
 
 	SoundWave->SetLoudnessValues(LUFS, SamplePeakDB);
+
+	// Update SoundWave tooltip values to show new loudness values in the content browser when hovering over the sound
+	SoundWave->PostEditChange();
 }
 #endif //WITH_EDITOR
 
