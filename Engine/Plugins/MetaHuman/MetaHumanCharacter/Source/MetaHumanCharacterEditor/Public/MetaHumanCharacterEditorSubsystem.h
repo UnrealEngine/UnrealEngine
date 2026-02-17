@@ -279,6 +279,14 @@ struct FMetaHumanCharacterEditorData
 	TSortedMap<EFaceTextureType, TSharedFuture<FSharedBuffer>> SynthesizedFaceTexturesFutures;
 	TSortedMap<EBodyTextureType, TSharedFuture<FSharedBuffer>> HighResBodyTexturesFutures;
 
+	// Whether or not virtual textures are being used in the Face Material
+	UPROPERTY()
+	bool bFaceVirtualTextures = false;
+
+	// Whether or not virtual texture are being used in the Body Material
+	UPROPERTY()
+	bool bBodyVirtualTextures = true;
+
 	UPROPERTY()
 	TObjectPtr<USkeletalMesh> FaceMesh;
 	UPROPERTY()
@@ -486,6 +494,9 @@ struct FEditorDataForCharacterCreationParams
 
 	/** A parameter to switch between Interchange import from DNA or content mesh duplication */
 	bool bCreateMeshFromDNA = false;
+
+	/** Whether or not to enable virtual texture support if supported */
+	bool bEnableVirtualTextureSupport = true;
 
 	/** An outer package that should be used for created skeletal meshes */
 	TNotNull<UObject*> OuterForGeneratedAssets = GetTransientPackage();
@@ -969,7 +980,7 @@ private:
 	/**
 	 * Update the preview material for the actors corresponding to the character data
 	 */
-	static void UpdateActorsSkinPreviewMaterial(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType, bool bInUseFaceMaterialsWithVTSupport);
+	static void UpdateActorsSkinPreviewMaterial(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterialType);
 
 	/** 
 	 * Updates the editing state of the Character with the given skin settings.
@@ -1097,9 +1108,8 @@ private:
 	 * 
 	 * @param InCharacterData Character Editor Data containing the materials to be updated
 	 * @param InMakeupSettings The makeup settings to apply to the materials
-	 * @param bInWithVTSupport Whether or not load virtual textures for slots that support it
 	 */
-	static void ApplyMakeupSettings(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterMakeupSettings& InMakeupSettings, bool bInWithVTSupport);
+	static void ApplyMakeupSettings(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterMakeupSettings& InMakeupSettings);
 
 public:
 	//

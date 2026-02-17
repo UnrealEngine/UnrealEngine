@@ -5,7 +5,6 @@
 #include "MetaHumanCharacterTextureSynthesis.h"
 #include "MetaHumanFaceTextureSynthesizer.h"
 #include "MetaHumanCharacterEditorModule.h"
-#include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanGeometryRemoval.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -34,16 +33,14 @@ namespace UE::MetaHuman
 		return MappedBodyTextureId;	
 	}
 
-	static TObjectPtr<UTexture2D> GetBodyTexture(EBodyTextureType InTextureType, int32 InSkinToneIndex, int32 InSurfaceMapId)
+	static TObjectPtr<UTexture2D> GetBodyTexture(EBodyTextureType InTextureType, int32 InSkinToneIndex, int32 InSurfaceMapId, bool bInVirtualTexture)
 	{
-		const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-
 		FString TexturePath;
 		switch (InTextureType)
 		{
 		case EBodyTextureType::Body_Basecolor:
 		{
-			if (Settings->ShouldUseVirtualTextures())
+			if (bInVirtualTexture)
 			{
 				TexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/T_Skin_V%d_Body_BC_VT.T_Skin_V%d_Body_BC_VT'"), InSkinToneIndex, InSkinToneIndex);
 			}
@@ -56,7 +53,7 @@ namespace UE::MetaHuman
 		}
 		case EBodyTextureType::Body_Normal:
 		{
-			if (Settings->ShouldUseVirtualTextures())
+			if (bInVirtualTexture)
 			{
 				TexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/SurfaceDetail/T_Chr%04d_Body_N_VT.T_Chr%04d_Body_N_VT'"), InSurfaceMapId, InSurfaceMapId);
 			}
@@ -69,7 +66,7 @@ namespace UE::MetaHuman
 		}
 		case EBodyTextureType::Body_Cavity:
 		{
-			if (Settings->ShouldUseVirtualTextures())
+			if (bInVirtualTexture)
 			{
 				TexturePath = FString::Printf(TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Optional/BodyTextures/SurfaceDetail/T_Chr%04d_Body_Ca_VT.T_Chr%04d_Body_Ca_VT'"), InSurfaceMapId, InSurfaceMapId);
 			}
@@ -169,14 +166,6 @@ namespace UE::MetaHuman
 		Texture->LODGroup = TextureTypeToTextureGroup[static_cast<int32>(InTextureType)];
 
 		Texture->SRGB = InTextureType == EBodyTextureType::Body_Underwear_Basecolor || InTextureType == EBodyTextureType::Chest_Underwear_Basecolor;
-
-		if (InTextureType == EBodyTextureType::Body_Basecolor ||
-			InTextureType == EBodyTextureType::Body_Normal ||
-			InTextureType == EBodyTextureType::Body_Cavity)
-		{
-			const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-			Texture->VirtualTextureStreaming = Settings->ShouldUseVirtualTextures();
-		}
 	}
 } // namespace UE::MetaHuman
 
@@ -190,7 +179,10 @@ int32 FMetaHumanCharacterBodyTextureUtils::GetBodySurfaceMapId(const FMetaHumanC
 	return UE::MetaHuman::GetMappedBodyTextureId(InSkinProperties.BodyTextureIndex);
 }
 
-void FMetaHumanCharacterBodyTextureUtils::InitBodyTextureData(const FMetaHumanCharacterSkinProperties& InSkinProperties, const TMap<EBodyTextureType, FMetaHumanCharacterTextureInfo>& InTextureInfo, TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& OutBodyTextures)
+void FMetaHumanCharacterBodyTextureUtils::InitBodyTextureData(const FMetaHumanCharacterSkinProperties& InSkinProperties,
+															  const TMap<EBodyTextureType, FMetaHumanCharacterTextureInfo>& InTextureInfo,
+															  bool bInUseVirtualTextures,
+															  TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& OutBodyTextures)
 {
 	if (OutBodyTextures.IsEmpty())
 	{
@@ -203,14 +195,18 @@ void FMetaHumanCharacterBodyTextureUtils::InitBodyTextureData(const FMetaHumanCh
 			{
 				 if (!InTextureInfo.Contains(TextureType))
 				{
-					OutBodyTextures.FindOrAdd(TextureType) = UE::MetaHuman::GetBodyTexture(TextureType, GetSkinToneIndex(InSkinProperties), GetBodySurfaceMapId(InSkinProperties));
+					OutBodyTextures.FindOrAdd(TextureType) = UE::MetaHuman::GetBodyTexture(TextureType, GetSkinToneIndex(InSkinProperties), GetBodySurfaceMapId(InSkinProperties), bInUseVirtualTextures);
 				}
 			}
 		}
 	}
 }
 
-void FMetaHumanCharacterBodyTextureUtils::UpdateBodyTextureSet(const TOptional<FMetaHumanCharacterSkinSettings>& InCharacterSkinSettings, const FMetaHumanCharacterSkinProperties& InSkinProperties, TMap<EBodyTextureType, FMetaHumanCharacterTextureInfo>& InOutTextureInfo, TMap<EBodyTextureType, TObjectPtr<class UTexture2D>>& InOutBodyTextures)
+void FMetaHumanCharacterBodyTextureUtils::UpdateBodyTextureSet(const TOptional<FMetaHumanCharacterSkinSettings>& InCharacterSkinSettings,
+															   const FMetaHumanCharacterSkinProperties& InSkinProperties,
+															   bool bInUseVirtualTextures,
+															   TMap<EBodyTextureType, FMetaHumanCharacterTextureInfo>& InOutTextureInfo,
+															   TMap<EBodyTextureType, TObjectPtr<class UTexture2D>>& InOutBodyTextures)
 {
 	if (InCharacterSkinSettings.IsSet()) 
 	{
@@ -231,7 +227,10 @@ void FMetaHumanCharacterBodyTextureUtils::UpdateBodyTextureSet(const TOptional<F
 					InOutTextureInfo.Remove(TextureType);
 				}
 
-				InOutBodyTextures[TextureType] = UE::MetaHuman::GetBodyTexture(TextureType, GetSkinToneIndex(InSkinProperties), GetBodySurfaceMapId(InSkinProperties));
+				InOutBodyTextures[TextureType] = UE::MetaHuman::GetBodyTexture(TextureType,
+																			   GetSkinToneIndex(InSkinProperties),
+																			   GetBodySurfaceMapId(InSkinProperties),
+																			   bInUseVirtualTextures);
 			}
 		}
 
@@ -251,7 +250,10 @@ void FMetaHumanCharacterBodyTextureUtils::UpdateBodyTextureSet(const TOptional<F
 					InOutTextureInfo.Remove(TextureType);
 				}
 
-				InOutBodyTextures[TextureType] = UE::MetaHuman::GetBodyTexture(TextureType, GetSkinToneIndex(InSkinProperties), GetBodySurfaceMapId(InSkinProperties));
+				InOutBodyTextures[TextureType] = UE::MetaHuman::GetBodyTexture(TextureType,
+																			   GetSkinToneIndex(InSkinProperties),
+																			   GetBodySurfaceMapId(InSkinProperties),
+																			   bInUseVirtualTextures);
 			}
 		}
 	}
@@ -291,16 +293,25 @@ void FMetaHumanCharacterBodyTextureUtils::SetMaterialHiddenFacesTextureNoOp(TNot
 	InBodyMID->SetTextureParameterValue(TEXT("HideMaskTexture"), NoOpTexture);
 }
 
-UTexture2D* FMetaHumanCharacterBodyTextureUtils::CreateBodyTextureFromSource(EBodyTextureType InTextureType, FImageView InTextureImage)
+UTexture2D* FMetaHumanCharacterBodyTextureUtils::CreateBodyTextureFromSource(EBodyTextureType InTextureType, FImageView InTextureImage, bool bInMakeVirtualIfSupported)
 {
 	if (InTextureImage.SizeX == 0 || InTextureImage.SizeY == 0)
 	{
 		return nullptr;
 	}
 
+	const bool bIsVTSupported =
+		InTextureType == EBodyTextureType::Body_Basecolor ||
+		InTextureType == EBodyTextureType::Body_Normal ||
+		InTextureType == EBodyTextureType::Body_Cavity;
+
+	const bool bEnableVTStreaming = bIsVTSupported && bInMakeVirtualIfSupported;
+
+	const FString VTSuffix = bEnableVTStreaming ? TEXT("_VT") : TEXT("");
+
 	// Create a sensible unique name for the texture to allow easy identification when debugging
 	const FString TextureName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByValue((int64)InTextureType);
-	const FString CandidateName = FString::Format(TEXT("T_Body_{0}"), { TextureName });
+	const FString CandidateName = FString::Format(TEXT("T_Body_{0}{1}"), { TextureName, VTSuffix });
 	const FName AssetName = MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), FName{ CandidateName }, EUniqueObjectNameOptions::GloballyUnique);
 
 	// Create texture
@@ -317,6 +328,12 @@ UTexture2D* FMetaHumanCharacterBodyTextureUtils::CreateBodyTextureFromSource(EBo
 		Texture->Source.Init(InTextureImage);
 		
 		UE::MetaHuman::SetBodyTextureProperties(InTextureType, Texture);
+
+		// Enable Mips as the texture is being created from source
+		Texture->MipGenSettings = TMGS_FromTextureGroup;
+
+		// Enable virtual texture streaming if supported for this texture type
+		Texture->VirtualTextureStreaming = bEnableVTStreaming;
 
 		Texture->UpdateResource();
 		Texture->PostEditChange();

@@ -90,6 +90,14 @@ namespace UE::MetaHuman::Private
 		ECVF_Default
 	};
 
+	static TAutoConsoleVariable<bool> CVarEnableVirtualTexturesWhenBaking
+	{
+		TEXT("mh.Assembly.EnableVirtualTexturesWhenBaking"),
+		false,
+		TEXT("Enable or disable the use of Virtual Textures when baking textures during assembly."),
+		ECVF_Default
+	};
+
 	static constexpr TStaticArray<EFaceTextureType, 6> GetAnimatedMapTypes()
 	{
 		constexpr TStaticArray<EFaceTextureType, 6> AnimatedMapTypes =
@@ -389,7 +397,8 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 			const FMetaHumanCharacterGeneratedAssetOptions Options
 			{
 				.bGenerateMergedHeadAndBodyMesh = bCanResizeOutfits,
-				.bGenerateBodyMeasurements = bCanResizeOutfits
+				.bGenerateBodyMeasurements = bCanResizeOutfits,
+				.bEnableVirtualTextureSupport = UE::MetaHuman::Private::CVarEnableVirtualTexturesWhenBaking.GetValueOnAnyThread()
 			};
 
 			FMetaHumanCharacterGeneratedAssets GeneratedAssets;

@@ -18,9 +18,16 @@ public:
 
 	static int32 GetBodySurfaceMapId(const FMetaHumanCharacterSkinProperties& InSkinProperties);
 
-	static void InitBodyTextureData(const FMetaHumanCharacterSkinProperties& InSkinProperties, const TMap<EBodyTextureType, FMetaHumanCharacterTextureInfo>& InTextureInfo, TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& OutBodyTextures);
+	static void InitBodyTextureData(const FMetaHumanCharacterSkinProperties& InSkinProperties,
+									const TMap<EBodyTextureType, FMetaHumanCharacterTextureInfo>& InTextureInfo,
+									bool bInUseVirtualTextures,
+									TMap<EBodyTextureType, TObjectPtr<UTexture2D>>& OutBodyTextures);
 
-	static void UpdateBodyTextureSet(const TOptional<FMetaHumanCharacterSkinSettings>& InCharacterSkinSettings, const FMetaHumanCharacterSkinProperties& InSkinProperties, TMap<EBodyTextureType, FMetaHumanCharacterTextureInfo>& InOutTextureInfo, TMap<EBodyTextureType, TObjectPtr<class UTexture2D>>& InOutBodyTextures);
+	static void UpdateBodyTextureSet(const TOptional<FMetaHumanCharacterSkinSettings>& InCharacterSkinSettings,
+									 const FMetaHumanCharacterSkinProperties& InSkinProperties,
+									 bool bInUseVirtualTextures,
+									 TMap<EBodyTextureType, FMetaHumanCharacterTextureInfo>& InOutTextureInfo,
+									 TMap<EBodyTextureType, TObjectPtr<class UTexture2D>>& InOutBodyTextures);
 
 	static void UpdateBodySkinBiasGain(const FMetaHumanFaceTextureSynthesizer& InFaceTextureSynthesizer, FMetaHumanCharacterSkinProperties& InOutSkinProperties);
 
@@ -38,7 +45,7 @@ public:
 	static void SetMaterialHiddenFacesTextureNoOp(TNotNull<UMaterialInstanceDynamic*> InBodyMID);
 
 	// See the similar functions in FMetaHumanCharacterTextureSynthesis 
-	static UTexture2D* CreateBodyTextureFromSource(EBodyTextureType InTextureType, FImageView InTextureImage);
+	static UTexture2D* CreateBodyTextureFromSource(EBodyTextureType InTextureType, FImageView InTextureImage, bool bInMakeVirtualIfSupported);
 
 	static void UpdateBodySkinTone(
 		const FMetaHumanCharacterSkinProperties& InSkinProperties,

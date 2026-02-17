@@ -358,16 +358,25 @@ UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureEditable(EFace
 	return Texture;
 }
 
-UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(EFaceTextureType InTextureType, FImageView InTextureImage)
+UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(EFaceTextureType InTextureType, FImageView InTextureImage, bool bInMakeVirtualIfSupported)
 {
 	if (InTextureImage.SizeX == 0 || InTextureImage.SizeY == 0)
 	{
 		return nullptr;
 	}
 
+	const bool bIsVTSupported =
+		InTextureType == EFaceTextureType::Basecolor ||
+		InTextureType == EFaceTextureType::Normal ||
+		InTextureType == EFaceTextureType::Cavity;
+
+	const bool bShouldEnableVTStreaming = bIsVTSupported && bInMakeVirtualIfSupported;
+
+	const FString VTSuffix = bShouldEnableVTStreaming ? TEXT("_VT") : TEXT("");
+
 	// Create a sensible unique name for the texture to allow easy identification when debugging
 	const FString TextureName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue((int64)InTextureType);
-	const FString CandidateName = FString::Format(TEXT("T_Face_{0}"), { TextureName });
+	const FString CandidateName = FString::Format(TEXT("T_Face_{0}{1}"), { TextureName, VTSuffix });
 	const FName AssetName = MakeUniqueObjectName(GetTransientPackage(), UTexture2D::StaticClass(), FName{ CandidateName }, EUniqueObjectNameOptions::GloballyUnique);
 
 	// Create a transient texture object
@@ -389,14 +398,8 @@ UTexture2D* FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(EFa
 		// Enable Mips as the texture is being created from source
 		Texture->MipGenSettings = TMGS_FromTextureGroup;
 
-		if (InTextureType == EFaceTextureType::Basecolor ||
-			InTextureType == EFaceTextureType::Normal ||
-			InTextureType == EFaceTextureType::Cavity)
-		{
-			// Enable virtual texture streaming for texture that can be set to virtual
-			const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-			Texture->VirtualTextureStreaming = Settings->ShouldUseVirtualTextures();
-		}
+		// Enable virtual texture streaming for texture if needed
+		Texture->VirtualTextureStreaming = bShouldEnableVTStreaming;
 
 		Texture->UpdateResource();
 		Texture->PostEditChange();

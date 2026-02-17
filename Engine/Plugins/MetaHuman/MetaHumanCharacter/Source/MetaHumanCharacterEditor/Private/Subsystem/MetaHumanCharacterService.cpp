@@ -251,6 +251,8 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TShare
 		{
 			bHadAnyTextureData = true;
 
+			const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByIndex(static_cast<int32>(TextureType));
+
 			// Returned image is expected to be a compressed png
 			FImage TextureImage;
 			if (FImageUtils::DecompressImage(PngData.GetData(), PngData.Num(), TextureImage))
@@ -262,7 +264,6 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TShare
 				{
 					if (!UE::MetaHuman::SynthesizeAlbedoWithHFMap(TextureType, TextureImage, InFaceTextureSynthesizer, InCharacterData, InMetaHumanCharacter))
 					{
-						const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByIndex(static_cast<int32>(TextureType));
 						UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to synthesize high rez base color texture {TextureTypeName}", *TextureTypeName);
 						continue;
 					}
@@ -287,23 +288,29 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TShare
 					}
 
 					// Create a new texture from the image
-					Texture = FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(TextureType, TextureImage);
-					// This a preview texture so we can clear its resource
-					Texture->Source.Reset();
+					Texture = FMetaHumanCharacterTextureSynthesis::CreateFaceTextureFromSource(TextureType, TextureImage, InCharacterData->bFaceVirtualTextures);
 
-					InMetaHumanCharacter->SynthesizedFaceTextures[TextureType] = Texture;
-					bNeedToUpdateFaceMaterial = true;
-
-					if (bNeedsSynthesize)
+					if (Texture != nullptr)
 					{
-						// If synthesized, release the larger temp buffer used to synthesize
-						InCharacterData->CachedSynthesizedImages[TextureType].Reset();
+						Texture->Source.Reset();
+
+						InMetaHumanCharacter->SynthesizedFaceTextures[TextureType] = Texture;
+						bNeedToUpdateFaceMaterial = true;
+
+						if (bNeedsSynthesize)
+						{
+							// If synthesized, release the larger temp buffer used to synthesize
+							InCharacterData->CachedSynthesizedImages[TextureType].Reset();
+						}
 					}
-				}			
+					else
+					{
+						UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to create face texture '{TextureTypeName}'", *TextureTypeName);
+					}
+				}
 			}
 			else
 			{
-				const FString TextureTypeName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByIndex(static_cast<int32>(TextureType));
 				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to decompress face textures {TextureTypeName} from service", *TextureTypeName);
 			}
 		}
@@ -324,7 +331,8 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateTexturesFromResponse(TShare
 }
 
 bool FMetaHumanCharacterEditorCloudRequests::GenerateBodyTexturesFromResponse(TSharedPtr<UE::MetaHuman::FBodyHighFrequencyData> Data,
-																				TNotNull<class UMetaHumanCharacter*> InMetaHumanCharacter)
+																			  TSharedRef<FMetaHumanCharacterEditorData> InCharacterData,
+																			  TNotNull<class UMetaHumanCharacter*> InMetaHumanCharacter)
 {
 	check(Data.IsValid());
 
@@ -338,6 +346,8 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateBodyTexturesFromResponse(TS
 		UpdateTexturesTask.EnterProgressFrame();
 
 		TConstArrayView<uint8> PngData = (*Data)[TextureType];
+
+		const FString TextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByIndex(static_cast<int32>(TextureType));
 		
 		// We might have unused slots in the image array so we can skip them here
 		if (!PngData.IsEmpty())
@@ -363,17 +373,24 @@ bool FMetaHumanCharacterEditorCloudRequests::GenerateBodyTexturesFromResponse(TS
 						Texture->SetPlatformData(nullptr);
 					}
 
-					Texture = FMetaHumanCharacterBodyTextureUtils::CreateBodyTextureFromSource(TextureType, TextureImage);
-					Texture->Source.Reset();
+					Texture = FMetaHumanCharacterBodyTextureUtils::CreateBodyTextureFromSource(TextureType, TextureImage, InCharacterData->bBodyVirtualTextures);
 
-					InMetaHumanCharacter->BodyTextures[TextureType] = Texture;
-					bNeedToUpdateBodyMaterial = true;
+					if (Texture != nullptr)
+					{
+						Texture->Source.Reset();
+
+						InMetaHumanCharacter->BodyTextures[TextureType] = Texture;
+						bNeedToUpdateBodyMaterial = true;
+					}
+					else
+					{
+						UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to create body texture '{TextureTypeName}'", *TextureTypeName);
+					}
 				}
 			}
 			else
 			{
-				const FString TextureTypeName = StaticEnum<EBodyTextureType>()->GetAuthoredNameStringByIndex(static_cast<int32>(TextureType));
-				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to decompress body textures {TextureTypeName} from service", *TextureTypeName);
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to decompress body texture '{TextureTypeName}' from service", *TextureTypeName);
 			}
 		}
 	}
