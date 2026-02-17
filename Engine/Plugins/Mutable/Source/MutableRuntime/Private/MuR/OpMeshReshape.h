@@ -787,7 +787,7 @@ namespace UE::Mutable::Private
 			bOutSuccess = false;
 			return;
 		}
-	
+
 		// \TODO: Multiple binding data support
 		int32 BindingDataIndex = 0;
 
@@ -857,27 +857,34 @@ namespace UE::Mutable::Private
 		// Generate the temp vertex query data for the shape
 		// TODO: Vertex data copy may be saved in most cases.
 		FShapeMeshDescriptorApply ShapeDescriptor;
+		if (!ShapeMesh->GetVertexBuffers().IsDescriptor())
 		{
 			const UntypedMeshBufferIteratorConst ItPosition(ShapeMesh->GetVertexBuffers(), EMeshBufferSemantic::Position);
-			ShapeDescriptor.Positions = TArrayView<const FVector3f>(reinterpret_cast<const FVector3f*>(ItPosition.ptr()), ShapeVertexCount);
 
+			if (ItPosition.ptr())
+			{
+				ShapeDescriptor.Positions = TArrayView<const FVector3f>(reinterpret_cast<const FVector3f*>(ItPosition.ptr()), ShapeVertexCount);
+			}
 
 			const UntypedMeshBufferIteratorConst ItNormal(ShapeMesh->GetVertexBuffers(), EMeshBufferSemantic::Normal);
-			ShapeDescriptor.Normals.SetNumUninitialized(ShapeVertexCount);
-			
-			if (ItNormal.GetFormat() == EMeshBufferFormat::PackedDirS8_W_TangentSign)
+			if (ItNormal.ptr())
 			{
-				for (int32 ShapeVertexIndex = 0; ShapeVertexIndex < ShapeVertexCount; ++ShapeVertexIndex)
+				ShapeDescriptor.Normals.SetNumUninitialized(ShapeVertexCount);
+		
+				if (ItNormal.GetFormat() == EMeshBufferFormat::PackedDirS8_W_TangentSign)
 				{
-					const FPackedNormal* PackedNormal = reinterpret_cast<const FPackedNormal*>((ItNormal + ShapeVertexIndex).ptr());
-					ShapeDescriptor.Normals[ShapeVertexIndex] = PackedNormal->ToFVector3f();
+					for (int32 ShapeVertexIndex = 0; ShapeVertexIndex < ShapeVertexCount; ++ShapeVertexIndex)
+					{
+						const FPackedNormal* PackedNormal = reinterpret_cast<const FPackedNormal*>((ItNormal + ShapeVertexIndex).ptr());
+						ShapeDescriptor.Normals[ShapeVertexIndex] = PackedNormal->ToFVector3f();
+					}
 				}
-			}
-			else
-			{
-				for (int32 ShapeVertexIndex = 0; ShapeVertexIndex < ShapeVertexCount; ++ShapeVertexIndex)
+				else
 				{
-					ShapeDescriptor.Normals[ShapeVertexIndex] = (ItNormal + ShapeVertexIndex).GetAsVec3f();
+					for (int32 ShapeVertexIndex = 0; ShapeVertexIndex < ShapeVertexCount; ++ShapeVertexIndex)
+					{
+						ShapeDescriptor.Normals[ShapeVertexIndex] = (ItNormal + ShapeVertexIndex).GetAsVec3f();
+					}
 				}
 			}
 		}
@@ -886,27 +893,38 @@ namespace UE::Mutable::Private
 		// TODO: Index data copy may be saved in most cases.
 
 		TArray<UE::Geometry::FIndex3i> FormattedTriangles;
-
+		if (!ShapeMesh->GetIndexBuffers().IsDescriptor())
 		{
 			const UntypedMeshBufferIteratorConst ItIndices(ShapeMesh->GetIndexBuffers(), EMeshBufferSemantic::VertexIndex);
-			if (ItIndices.GetFormat() == EMeshBufferFormat::UInt32)
+			if (ItIndices.ptr())
 			{
-				ShapeDescriptor.Triangles = TArrayView<const UE::Geometry::FIndex3i>(reinterpret_cast<const UE::Geometry::FIndex3i*>(ItIndices.ptr()), ShapeTriangleCount);
-			}
-			else
-			{
-				FormattedTriangles.SetNumUninitialized(ShapeTriangleCount);
-				for (int32 TriangleIndex = 0; TriangleIndex < ShapeTriangleCount; ++TriangleIndex)
+				if (ItIndices.GetFormat() == EMeshBufferFormat::UInt32)
 				{
-					UE::Geometry::FIndex3i Triangle;
-					Triangle.A = int32((ItIndices + TriangleIndex * 3 + 0).GetAsUINT32());
-					Triangle.B = int32((ItIndices + TriangleIndex * 3 + 1).GetAsUINT32());
-					Triangle.C = int32((ItIndices + TriangleIndex * 3 + 2).GetAsUINT32());
-
-					FormattedTriangles[TriangleIndex] = Triangle;
+					ShapeDescriptor.Triangles = TArrayView<const UE::Geometry::FIndex3i>(reinterpret_cast<const UE::Geometry::FIndex3i*>(ItIndices.ptr()), ShapeTriangleCount);
 				}
-				ShapeDescriptor.Triangles = TArrayView<const UE::Geometry::FIndex3i>(FormattedTriangles);
+				else
+				{
+					FormattedTriangles.SetNumUninitialized(ShapeTriangleCount);
+					for (int32 TriangleIndex = 0; TriangleIndex < ShapeTriangleCount; ++TriangleIndex)
+					{
+						UE::Geometry::FIndex3i Triangle;
+						Triangle.A = int32((ItIndices + TriangleIndex * 3 + 0).GetAsUINT32());
+						Triangle.B = int32((ItIndices + TriangleIndex * 3 + 1).GetAsUINT32());
+						Triangle.C = int32((ItIndices + TriangleIndex * 3 + 2).GetAsUINT32());
+
+						FormattedTriangles[TriangleIndex] = Triangle;
+					}
+					ShapeDescriptor.Triangles = TArrayView<const UE::Geometry::FIndex3i>(FormattedTriangles);
+				}
 			}
+		}
+
+		// Abort the operations as we don't have a shape.
+		if (!(ShapeDescriptor.Triangles.Num() && ShapeDescriptor.Normals.Num() && ShapeDescriptor.Positions.Num()))
+		{
+			bOutSuccess = false;
+			UE_LOG(LogMutableCore, Error, TEXT("The shape mesh provided does not have proper data. Skipping reshape operation."));
+			return;
 		}
 
 		if (bReshapeVertices && BarycentricDataBuffer >= 0)

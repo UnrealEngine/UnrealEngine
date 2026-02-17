@@ -2446,10 +2446,20 @@ namespace UE::Mutable::Private
 			break;
 		}
 
-
 		case EOpType::ME_APPLYSHAPE:
 		{
 			OP::MeshApplyShapeArgs Args = Program.GetOpArgs<OP::MeshApplyShapeArgs>(Item.At);
+
+			EMeshBindShapeFlags ReshapeFlags = static_cast<EMeshBindShapeFlags>(Args.flags);
+
+			bool bNeedsShapeGeometry = EnumHasAnyFlags(ReshapeFlags, EMeshBindShapeFlags::ReshapeSkeleton | EMeshBindShapeFlags::ReshapePhysicsVolumes);
+
+			EMeshContentFlags ShapeContentFilter = EMeshContentFlags(Item.ExecutionOptions);
+			if (bNeedsShapeGeometry)
+			{
+				EnumAddFlags(ShapeContentFilter, EMeshContentFlags::GeometryData); 
+			}
+
 			switch (Item.Stage)
 			{
 			case 0:
@@ -2458,7 +2468,7 @@ namespace UE::Mutable::Private
 				{
 					AddOp(FScheduledOp(Item.At, Item, 1),
 						FScheduledOp(Args.mesh, Item),
-						FScheduledOp(Args.shape, Item));
+						FScheduledOp::FromOpAndOptions(Args.shape, Item, (uint8)ShapeContentFilter));
 				}
 				else
 				{
@@ -2471,9 +2481,8 @@ namespace UE::Mutable::Private
 				MUTABLE_CPUPROFILER_SCOPE(ME_APPLYSHAPE_1)
 					
 				TManagedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.mesh, Item));
-				TManagedPtr<const FMesh> Shape = LoadMesh(FCacheAddress(Args.shape, Item));
+				TManagedPtr<const FMesh> Shape = LoadMesh(FScheduledOp::FromOpAndOptions(Args.shape, Item, (uint8)ShapeContentFilter));
 
-				EMeshBindShapeFlags ReshapeFlags = static_cast<EMeshBindShapeFlags>(Args.flags);
 				const EMeshContentFlags MeshContentFilter = (EMeshContentFlags)Item.ExecutionOptions;
 
 				if (!EnumHasAnyFlags(MeshContentFilter, EMeshContentFlags::GeometryData))
