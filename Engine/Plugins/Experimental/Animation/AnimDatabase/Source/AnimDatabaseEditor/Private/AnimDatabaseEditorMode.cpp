@@ -235,7 +235,7 @@ namespace UE::AnimDatabase::Editor
 				EditorToolKit->TimelineModel->SetTimelineViewRange(TRange<FFrameNumber>(0, 0));
 				EditorToolKit->TimelineModel->SetTimelineFrameTime(FFrameTime::FromDecimal(0));
 			}
-			if (ActiveRanges.Num() == 1)
+			else if (ActiveRanges.Num() == 1)
 			{
 				const int32 RangeStart = Database->Query->QueryRanges.FrameRangeSet->GetAllRangeStarts()[ActiveRanges[0]];
 				const int32 RangeLength = Database->Query->QueryRanges.FrameRangeSet->GetAllRangeLengths()[ActiveRanges[0]];

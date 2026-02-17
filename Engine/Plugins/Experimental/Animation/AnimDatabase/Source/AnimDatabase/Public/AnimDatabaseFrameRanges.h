@@ -338,7 +338,12 @@ public:
 
 	/** Make a set of FrameRanges for a given anim sequence in a database */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
-	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromSequence(const UAnimDatabase* Database, UAnimSequence* AnimSequence);
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimSequence(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, UAnimSequence* AnimSequence);
+
+	/** Make a set of FrameRanges for a given anim sequence in a database */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimSequences(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<UAnimSequence*>& AnimSequences);
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimSequencesArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<UAnimSequence* const> AnimSequences);
 
 	/** Make a set of FrameRanges for all sequences with a matching asset name in a set of frame ranges */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
@@ -696,6 +701,38 @@ UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Not Mirrored"))
 class UAnimDatabaseFrameRangesFunction_NotMirrored : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges corresponding to the given Anim Sequence */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Sequence"))
+class UAnimDatabaseFrameRangesFunction_AnimSequence : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TObjectPtr<UAnimSequence> AnimSequence;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges corresponding to the given Anim Sequences */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Sequences"))
+class UAnimDatabaseFrameRangesFunction_AnimSequences : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<TObjectPtr<UAnimSequence>> AnimSequences;
 
 public:
 

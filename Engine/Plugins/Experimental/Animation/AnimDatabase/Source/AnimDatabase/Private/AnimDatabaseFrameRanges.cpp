@@ -706,6 +706,16 @@ FAnimDatabaseFrames UAnimDatabaseFramesFunction_Empty::MakeFrames_Implementation
 	return UAnimDatabaseFramesLibrary::MakeEmptyFrames();
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AnimSequence::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimSequence(Database, FrameRanges, AnimSequence);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AnimSequences::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimSequences(Database, FrameRanges, AnimSequences);
+}
+
 FAnimDatabaseFrames UAnimDatabaseFramesFunction_AnimNotify::MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotify(Database, FrameRanges, AnimNotify);
@@ -851,6 +861,71 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromSeq
 	return Out;
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimSequence(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, UAnimSequence* AnimSequence)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromSequence: Database is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromSequence: Invalid FrameRanges Object.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!AnimSequence)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "Could not make FrameRanges from Null AnimSequence.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	const int32 UnmirroredSequenceIdx = Database->FindSequenceIndex(AnimSequence, false);
+	const int32 MirroredSequenceIdx = Database->FindSequenceIndex(AnimSequence, true);
+
+	const bool bContainsUnmirrored = FrameRanges.FrameRangeSet->FindSequenceEntry(UnmirroredSequenceIdx) != INDEX_NONE;
+	const bool bContainsMirrored = FrameRanges.FrameRangeSet->FindSequenceEntry(MirroredSequenceIdx) != INDEX_NONE;
+
+	if (bContainsUnmirrored && bContainsMirrored)
+	{
+		return FrameRangesUnionFromArrayView({
+			MakeFrameRangesFromSequenceIndex(Database, UnmirroredSequenceIdx),
+			MakeFrameRangesFromSequenceIndex(Database, MirroredSequenceIdx)
+			});
+	}
+	else if (bContainsUnmirrored)
+	{
+		return MakeFrameRangesFromSequenceIndex(Database, UnmirroredSequenceIdx);
+	}
+	else if (bContainsMirrored)
+	{
+		return MakeFrameRangesFromSequenceIndex(Database, MirroredSequenceIdx);
+	}
+	else
+	{
+		return MakeEmptyFrameRanges();
+	}
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimSequences(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<UAnimSequence*>& AnimSequences)
+{
+	return MakeFrameRangesFromAnimSequencesArrayView(Database, FrameRanges, AnimSequences);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimSequencesArrayView(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<UAnimSequence* const> AnimSequences)
+{
+	TArray<FAnimDatabaseFrameRanges, TInlineAllocator<64>> FrameRangesSet;
+	FrameRangesSet.Reserve(AnimSequences.Num());
+
+	for (UAnimSequence* AnimSequence : AnimSequences)
+	{
+		FrameRangesSet.Add(MakeFrameRangesFromAnimSequence(Database, FrameRanges, AnimSequence));
+	}
+
+	return FrameRangesUnionFromArrayView(FrameRangesSet);
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromSequenceRange(const UAnimDatabase* Database, const int32 SequenceIdx, const int32 RangeStart, const int32 RangeLength)
 {
 	if (!Database)
@@ -883,43 +958,6 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromSeq
 	Out.FrameRangeSet->AddEntry(SequenceIdx, { RangeStart }, { RangeLength });
 	Out.FrameRangeSet->Check();
 	return Out;
-}
-
-FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromSequence(const UAnimDatabase* Database, UAnimSequence* AnimSequence)
-{
-	if (!Database)
-	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromSequence: Database is nullptr.");
-		return FAnimDatabaseFrameRanges();
-	}
-
-	if (!AnimSequence)
-	{
-		UE_LOGFMT(LogAnimDatabase, Error, "Could not make FrameRanges from Null AnimSequence.");
-		return FAnimDatabaseFrameRanges();
-	}
-
-	const int32 UnmirroredSequenceIdx = Database->FindSequenceIndex(AnimSequence, false);
-
-	if (UnmirroredSequenceIdx == INDEX_NONE)
-	{
-		UE_LOGFMT(LogAnimDatabase, Error, "Could not find Anim Sequence '{Name}' in Database.", *AnimSequence->GetName());
-		return FAnimDatabaseFrameRanges();
-	}
-
-	if (Database->GetMirrorDataTable())
-	{
-		const int32 MirroredSequenceIdx = Database->FindSequenceIndex(AnimSequence, true);
-		check(MirroredSequenceIdx != INDEX_NONE);
-		return FrameRangesUnionFromArrayView({
-			MakeFrameRangesFromSequenceIndex(Database, UnmirroredSequenceIdx),
-			MakeFrameRangesFromSequenceIndex(Database, MirroredSequenceIdx)
-			});
-	}
-	else
-	{
-		return MakeFrameRangesFromSequenceIndex(Database, UnmirroredSequenceIdx);
-	}
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetName(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FString& AssetName)
