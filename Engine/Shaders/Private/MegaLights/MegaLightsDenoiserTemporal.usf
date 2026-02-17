@@ -67,7 +67,8 @@ RWTexture2D<UNORM float> RWNumFramesAccumulated;
 
 struct FNeighborhood
 {
-	LIGHTING_TYPE Center;
+	LIGHTING_TYPE Min;
+	LIGHTING_TYPE Max;
 	LIGHTING_TYPE Extent;
 };
 
@@ -178,8 +179,15 @@ void GetNeighborhood(
 	LIGHTING_TYPE StdDev = sqrt(Variance);
 	
 	Neighborhood = (FNeighborhood)0;
-	Neighborhood.Center = M1;
-	Neighborhood.Extent = half(TemporalNeighborhoodClampScale) * StdDev;
+	Neighborhood.Min = M1 - half(TemporalNeighborhoodClampScale) * StdDev;
+	Neighborhood.Max = M1 + half(TemporalNeighborhoodClampScale) * StdDev;
+
+	// Neighborhood may bias too far from the center sample, so make sure we always include it
+	// This restores lighting detail on thin elements with different lighting on background (thin branches, thin normal map lines etc.)
+	Neighborhood.Min = dpv_min(Neighborhood.Min, CenterSample);
+	Neighborhood.Max = dpv_max(Neighborhood.Max, CenterSample);
+
+	Neighborhood.Extent = (Neighborhood.Max - Neighborhood.Min) * half(0.5);
 }
 
 /**
@@ -370,7 +378,7 @@ void DenoiserTemporalCS(
 							half3 ClampedHistoryDiffuseLighting = HistoryDiffuseLighting;
 							{
 								HistoryDiffuseLighting = LumenRGBToYCoCg(HistoryDiffuseLighting / LIGHTING_EXTRA_EXPOSURE);
-								ClampedHistoryDiffuseLighting = clamp(HistoryDiffuseLighting, dpv_lo(Neighborhood.Center - Neighborhood.Extent), dpv_lo(Neighborhood.Center + Neighborhood.Extent));
+								ClampedHistoryDiffuseLighting = clamp(HistoryDiffuseLighting, dpv_lo(Neighborhood.Min), dpv_lo(Neighborhood.Max));
 
 								// Speedup accumulation if history is far away from the current neighborhood
 								half NormalizedDistanceToNeighborhood = length(abs(ClampedHistoryDiffuseLighting - HistoryDiffuseLighting) / max(dpv_lo(Neighborhood.Extent), half(0.1) / LIGHTING_EXTRA_EXPOSURE));
@@ -385,7 +393,7 @@ void DenoiserTemporalCS(
 							half3 ClampedHistorySpecularLighting = HistorySpecularLighting;
 							{
 								HistorySpecularLighting = LumenRGBToYCoCg(HistorySpecularLighting / LIGHTING_EXTRA_EXPOSURE);						
-								ClampedHistorySpecularLighting = clamp(HistorySpecularLighting, dpv_hi(Neighborhood.Center - Neighborhood.Extent), dpv_hi(Neighborhood.Center + Neighborhood.Extent));
+								ClampedHistorySpecularLighting = clamp(HistorySpecularLighting, dpv_hi(Neighborhood.Min), dpv_hi(Neighborhood.Max));
 
 								// Speedup accumulation if history is far away from the current neighborhood
 								half NormalizedDistanceToNeighborhood = length(abs(ClampedHistorySpecularLighting - HistorySpecularLighting) / max(dpv_hi(Neighborhood.Extent), half(0.1) / LIGHTING_EXTRA_EXPOSURE));
