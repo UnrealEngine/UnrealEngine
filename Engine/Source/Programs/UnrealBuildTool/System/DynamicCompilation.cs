@@ -245,6 +245,7 @@ namespace UnrealBuildTool
 				"System.Threading.Tasks",
 				"System.Threading.Tasks.Parallel",
 				"System.Collections.Concurrent",
+				"System.Private.Uri",
 				"System.Private.Xml",
 				"System.Private.Xml.Linq",
 				"System.Text.RegularExpressions",

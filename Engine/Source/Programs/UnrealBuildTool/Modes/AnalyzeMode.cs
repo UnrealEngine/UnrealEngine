@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -56,6 +57,7 @@ namespace UnrealBuildTool.Modes
 			public long ObjSize = 0;
 			public List<FileReference> BinaryFiles = [];
 			public long BinSize = 0;
+			public ProcessedExternalModuleMetadata? ExternalMetadata = null;
 
 			public string Chain => String.Join(" -> ", IncludeChain.Where(x => !String.IsNullOrEmpty(x)));
 		}
@@ -247,6 +249,33 @@ namespace UnrealBuildTool.Modes
 				logger.LogInformation("Missing module '{MissingModuleName}'", missingModule.Name);
 			}
 
+			Dictionary<string, string> variables = target.GetTargetVariables(null);
+			ImmutableArray<ModuleInfo> externalModules = [.. moduleToInfo.Values
+				.Where(x => x.Module.Rules.Type == ModuleRules.ModuleType.External)
+				.OrderBy(x => x.Module.Name)
+			];
+			foreach (ModuleInfo moduleInfo in externalModules)
+			{
+				try
+				{
+					moduleInfo.ExternalMetadata = ProcessExternalModuleMetadata(moduleInfo, variables);
+				}
+				catch (Exception ex)
+				{
+					logger.LogInformation(ex, "Failed to process external module metadata for module '{ModuleName}'.", moduleInfo.Module.Name);
+				}
+				if (moduleInfo.ExternalMetadata is null)
+				{
+					logger.LogInformation("Module '{ModuleName}' is external but has no ExternalMetadata set.", moduleInfo.Module.Name);
+					continue;
+				}
+
+				if (!FileReference.Exists(moduleInfo.ExternalMetadata.TpsFilePath))
+				{
+					logger.LogInformation("Module '{ModuleName}' points to TPS file '{TpsFile}' that does not exist.", moduleInfo.Module.Name, moduleInfo.ExternalMetadata.TpsFilePath);
+				}
+			}
+
 			List<KeyValuePair<FileReference, BuildProductType>> analyzeProducts = [];
 
 			// Generate the dependency graph between modules
@@ -273,10 +302,28 @@ namespace UnrealBuildTool.Modes
 			WriteInformationCsv(moduleToInfo, csvFile);
 			analyzeProducts.Add(new(csvFile, BuildProductType.BuildResource));
 
+			// Write all the external module dependencies as a CSV file.
+			FileReference externalCsvFile = target.ReceiptFileName.ChangeExtension(".External.csv");
+			logger.LogInformation("Writing external dependencies information to {CsvFile}", externalCsvFile);
+			WriteExternalCsv(externalModules, externalCsvFile);
+			analyzeProducts.Add(new(externalCsvFile, BuildProductType.BuildResource));
+
 			foreach (FileReference manifestFileName in target.Rules.ManifestFileNames)
 			{
 				target.GenerateManifest(manifestFileName, analyzeProducts, logger);
 			}
+		}
+
+		private static ProcessedExternalModuleMetadata? ProcessExternalModuleMetadata(ModuleInfo moduleInfo, Dictionary<string, string> variables)
+		{
+			if (moduleInfo.Module.Rules.ExternalMetadata is not ExternalModuleMetadata metadata)
+			{
+				return null;
+			}
+
+			string tpsPath = Utils.ExpandVariables(metadata.TpsFilePath, variables, true);
+			FileReference tpsReference = FileReference.Combine(moduleInfo.Module.ModuleDirectory, tpsPath);
+			return new(metadata.Uri, metadata.Version, tpsReference);
 		}
 
 		private static void WriteDependencyList(TextWriter writer, string prefix, HashSet<UEBuildModule> modules)
@@ -420,6 +467,31 @@ namespace UnrealBuildTool.Modes
 					columns.Add($"\"{String.Join(", ", moduleInfo.ObjectFiles.Select(x => x.GetFileName()))}\"");
 					columns.Add($"{moduleInfo.BinSize}");
 					columns.Add($"\"{String.Join(", ", moduleInfo.BinaryFiles.Select(x => x.GetFileName()))}\"");
+					writer.WriteLine(String.Join(",", columns));
+				}
+			}
+		}
+
+		private static void WriteExternalCsv(ImmutableArray<ModuleInfo> externalModules, FileReference csvFile)
+		{
+			using (StreamWriter writer = new(csvFile.FullName))
+			{
+				List<string> columns =
+				[
+					"Module",
+					"Uri",
+					"Version",
+					"TpsFile",
+				];
+				writer.WriteLine(String.Join(",", columns));
+
+				foreach (ModuleInfo moduleInfo in externalModules)
+				{
+					columns.Clear();
+					columns.Add(moduleInfo.Module.Name);
+					columns.Add(moduleInfo.ExternalMetadata?.Uri.ToString() ?? "<unavailable>");
+					columns.Add(moduleInfo.ExternalMetadata?.Version ?? "<unavailable>");
+					columns.Add(moduleInfo.ExternalMetadata?.TpsFilePath.ToString() ?? "<unavailable>");
 					writer.WriteLine(String.Join(",", columns));
 				}
 			}

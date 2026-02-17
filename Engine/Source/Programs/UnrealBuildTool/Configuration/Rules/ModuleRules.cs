@@ -1560,6 +1560,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		public List<string> FPassPlugins = [];
 
+		/// <summary>
+		/// The metadata for external (third-party) modules.
+		/// Should be non-<see langword="null"/> if and only if the module is of type <see cref="ModuleType.External"/>.
+		/// </summary>
+		public ExternalModuleMetadata? ExternalMetadata { get; set; }
+
 #nullable disable
 		/// <summary>
 		/// Constructor. For backwards compatibility while the parameterless constructor is being phased out, initialization which would happen here is done by 
