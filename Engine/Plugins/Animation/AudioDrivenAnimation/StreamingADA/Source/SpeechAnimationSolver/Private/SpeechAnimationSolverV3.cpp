@@ -310,7 +310,7 @@ bool FSpeechAnimationSolverV3::ReformatAudio(const FSpeechAnimationAudioFrame& I
 
 	if (AudioFrameReformatted.SampleRate != SampleRate)
 	{
-		if (float(AudioFrameReformatted.SampleRate) < KINDA_SMALL_NUMBER)
+		if (AudioFrameReformatted.SampleRate <= 0)
 		{
 			UE_LOG(LogSpeechAnimationSolverV3, Warning, TEXT("Sample rate too low"));
 			return false;
