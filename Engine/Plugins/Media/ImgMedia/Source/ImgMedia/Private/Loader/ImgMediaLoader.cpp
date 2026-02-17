@@ -1173,6 +1173,11 @@ void FImgMediaLoader::FindMips(const FString& SequencePath)
 			ImagePaths.Emplace(MipFiles);
 		}
 	}
+
+	if (ImagePaths.Num() > 1)
+	{
+		UE_CALL_ONCE([&] { UE_LOG(LogImgMedia, Warning, TEXT("Loading mips from separate folders will be deprecated soon (%s). Please prefer using TMV, EXR or DDS with mip levels."), *SequencePath) });
+	}
 }
 
 
