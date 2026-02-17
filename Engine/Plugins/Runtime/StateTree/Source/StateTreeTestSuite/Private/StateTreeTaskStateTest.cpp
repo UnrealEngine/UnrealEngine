@@ -253,6 +253,168 @@ struct FStateTreeTest_TasksCompletion_FailureTasks : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_FailureTasks, "System.StateTree.TasksCompletion.Failure");
 
+struct FStateTreeTest_TasksCompletion_StartGlobalFailureTasks : FStateTreeTestBase
+{
+	// Test when global tasks fails when the tree starts.
+	virtual bool InstantTest() override
+	{
+		// Tree1 (3 global tasks)
+		//		Root
+		UStateTree& StateTree = NewStateTree();
+		TStateTreeEditorNode<FTestTask_Stand>* GlobalTask1Ptr = nullptr;
+		TStateTreeEditorNode<FTestTask_Stand>* GlobalTask2Ptr = nullptr;
+		TStateTreeEditorNode<FTestTask_Stand>* GlobalTask3Ptr = nullptr;
+
+		auto CompileTree = [&StateTree, this]()
+			{
+				FStateTreeCompilerLog Log;
+				FStateTreeCompiler Compiler(Log);
+				const bool bResult = Compiler.Compile(StateTree);
+				AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
+				return bResult;
+			};
+
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+			TStateTreeEditorNode<FTestTask_Stand>& GlobalTask1 = EditorData.AddGlobalTask<FTestTask_Stand>("Tree1GlobalTask1");
+			TStateTreeEditorNode<FTestTask_Stand>& GlobalTask2 = EditorData.AddGlobalTask<FTestTask_Stand>("Tree1GlobalTask2");
+			TStateTreeEditorNode<FTestTask_Stand>& GlobalTask3 = EditorData.AddGlobalTask<FTestTask_Stand>("Tree1GlobalTask3");
+			GlobalTask1Ptr = &GlobalTask1;
+			GlobalTask2Ptr = &GlobalTask2;
+			GlobalTask3Ptr = &GlobalTask3;
+
+			UStateTreeState& Root = EditorData.AddSubTree(FName(TEXT("Tree1StateRoot")));
+			Root.AddTask<FTestTask_Stand>("Tree1StateRootTask1");
+		}
+
+		// test global task 1 failing
+		GlobalTask1Ptr->GetNode().EnterStateResult = EStateTreeRunStatus::Failed;
+		GlobalTask2Ptr->GetNode().EnterStateResult = EStateTreeRunStatus::Succeeded;
+		if (!CompileTree())
+		{
+			return false;
+		}
+		{
+			EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+			{
+				Status = Exec.Start();
+				AITEST_EQUAL(TEXT("Start should complete with failed"), Status, EStateTreeRunStatus::Failed);
+				AITEST_TRUE(TEXT("Task1 should enter but fail."),
+					Exec.Expect("Tree1GlobalTask1", TEXT("EnterState"))
+					.Then("Tree1GlobalTask1", TEXT("ExitFailed"))
+					.Then("Tree1GlobalTask1", TEXT("ExitState"))
+				);
+				AITEST_FALSE(TEXT("Task2 should not enter."), Exec.Expect("Tree1GlobalTask2", TEXT("EnterState")));
+				AITEST_FALSE(TEXT("Task3 should not enter."), Exec.Expect("Tree1GlobalTask3", TEXT("EnterState")));
+				AITEST_FALSE(TEXT("Task2 should not exit."), Exec.Expect("Tree1GlobalTask2", TEXT("ExitState")));
+				AITEST_FALSE(TEXT("Task3 should not exit."), Exec.Expect("Tree1GlobalTask3", TEXT("ExitState")));
+				Exec.LogClear();
+				Exec.Stop();
+			}
+		}
+
+		// test global task 2 failing
+		GlobalTask1Ptr->GetNode().EnterStateResult = EStateTreeRunStatus::Succeeded;
+		GlobalTask2Ptr->GetNode().EnterStateResult = EStateTreeRunStatus::Failed;
+		if (!CompileTree())
+		{
+			return false;
+		}
+		{
+			EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+			{
+				Status = Exec.Start();
+				AITEST_EQUAL(TEXT("Start should complete with failed"), Status, EStateTreeRunStatus::Failed);
+				AITEST_TRUE(TEXT("Task2 should enter."),
+					Exec.Expect("Tree1GlobalTask1", TEXT("EnterState"))
+					.Then("Tree1GlobalTask2", TEXT("EnterState"))
+					.Then("Tree1GlobalTask2", TEXT("ExitFailed"))
+					.Then("Tree1GlobalTask2", TEXT("ExitState"))
+					.Then("Tree1GlobalTask1", TEXT("ExitState"))
+				);
+				AITEST_FALSE(TEXT("Task3 should not enter."), Exec.Expect("Tree1GlobalTask3", TEXT("EnterState")));
+				AITEST_FALSE(TEXT("Task3 should not exit."), Exec.Expect("Tree1GlobalTask3", TEXT("ExitState")));
+				Exec.LogClear();
+				Exec.Stop();
+			}
+		}
+
+		// test global task 3 failing
+		GlobalTask2Ptr->GetNode().EnterStateResult = EStateTreeRunStatus::Succeeded;
+		GlobalTask3Ptr->GetNode().EnterStateResult = EStateTreeRunStatus::Failed;
+		if (!CompileTree())
+		{
+			return false;
+		}
+		{
+			EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+			{
+				Status = Exec.Start();
+				AITEST_EQUAL(TEXT("Start should complete with failed"), Status, EStateTreeRunStatus::Failed);
+				AITEST_TRUE(TEXT("Task3 should enter."),
+					Exec.Expect("Tree1GlobalTask1", TEXT("EnterState"))
+					.Then("Tree1GlobalTask2", TEXT("EnterState"))
+					.Then("Tree1GlobalTask3", TEXT("EnterState"))
+					.Then("Tree1GlobalTask3", TEXT("ExitFailed"))
+					.Then("Tree1GlobalTask3", TEXT("ExitState"))
+					.Then("Tree1GlobalTask2", TEXT("ExitState"))
+					.Then("Tree1GlobalTask1", TEXT("ExitState"))
+				);
+				Exec.LogClear();
+				Exec.Stop();
+			}
+		}
+
+		// test global task 3 succeeded
+		GlobalTask3Ptr->GetNode().EnterStateResult = EStateTreeRunStatus::Succeeded;
+		if (!CompileTree())
+		{
+			return false;
+		}
+		{
+			EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+			{
+				Status = Exec.Start();
+				AITEST_EQUAL(TEXT("Start should complete with succeeded."), Status, EStateTreeRunStatus::Succeeded);
+				AITEST_TRUE(TEXT("Task3 should enter."),
+					Exec.Expect("Tree1GlobalTask1", TEXT("EnterState"))
+					.Then("Tree1GlobalTask2", TEXT("EnterState"))
+					.Then("Tree1GlobalTask3", TEXT("EnterState"))
+					.Then("Tree1GlobalTask3", TEXT("ExitSucceeded"))
+					.Then("Tree1GlobalTask2", TEXT("ExitSucceeded"))
+					.Then("Tree1GlobalTask1", TEXT("ExitSucceeded"))
+				);
+				Exec.LogClear();
+				Exec.Stop();
+			}
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_TasksCompletion_StartGlobalFailureTasks, "System.StateTree.TasksCompletion.StartGlobalTaskFailure");
+
 // test set status with priority
 struct FStateTreeTest_TasksCompletion_Status : FStateTreeTestBase
 {
