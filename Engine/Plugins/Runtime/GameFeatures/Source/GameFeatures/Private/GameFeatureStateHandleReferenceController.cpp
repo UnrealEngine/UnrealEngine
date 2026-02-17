@@ -470,20 +470,19 @@ void FGameFeatureStateHandleReferenceController::RemoveReferences(const FGameFea
 		{
 			FString PluginURL = GetPluginURLFromName(PluginName);
 			EGameFeaturePluginState TransitionState;
+			EGameFeatureStateHandleOptions Options = EGameFeatureStateHandleOptions::None;
+			{
+				FScopeLock Lock(&Internal->StateHandlesLock);
+				if (FGameFeatureStateHandleInternal* InternalHandle = Internal->StateHandles.Find(StateHandle.GetUniqueId()))
+				{
+					Options = InternalHandle->GetOptions();
+				}
+			}
 			if (GetDowngradedTargetState(PluginURL, TransitionState))
 			{
 				EGameFeatureTargetState TargetState;
 				if (PluginStateToTargetState(TransitionState, TargetState))
 				{
-					EGameFeatureStateHandleOptions Options = EGameFeatureStateHandleOptions::None;
-					{
-						FScopeLock Lock(&Internal->StateHandlesLock);
-						if (FGameFeatureStateHandleInternal* InternalHandle = Internal->StateHandles.Find(StateHandle.GetUniqueId()))
-						{
-							Options = InternalHandle->GetOptions();
-						}
-					}
-
 					if (TargetState == EGameFeatureTargetState::Installed && EnumHasAnyFlags(Options, EGameFeatureStateHandleOptions::KeepRegistered))
 					{
 						TargetState = EGameFeatureTargetState::Registered;
@@ -513,9 +512,17 @@ void FGameFeatureStateHandleReferenceController::RemoveReferences(const FGameFea
 			}
 			else
 			{
-				// TODO do we need to uninstall, install handles or is terminate just fine as it will transition through Uninstall
-				UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("  depends '%s' has no references left and was not builtin or was a UEFN island -> (Terminating)"), *PluginName);
-				PluginsToMoveToTerminate.Add(PluginURL);
+				if (EnumHasAnyFlags(Options, EGameFeatureStateHandleOptions::KeepRegistered))
+				{
+					UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("  depends '%s' has no references left and was not builtin should be Terminating but StateHandle.KeepRegistered -> (Registered)"), *PluginName);
+					PluginsToMoveToRegistered.Add(PluginURL);
+				}
+				else
+				{
+					// TODO do we need to uninstall, install handles or is terminate just fine as it will transition through Uninstall
+					UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("  depends '%s' has no references left and was not builtin or was a UEFN island -> (Terminating)"), *PluginName);
+					PluginsToMoveToTerminate.Add(PluginURL);
+				}
 			}
 
 			if (RefCount->IsEmpty())
