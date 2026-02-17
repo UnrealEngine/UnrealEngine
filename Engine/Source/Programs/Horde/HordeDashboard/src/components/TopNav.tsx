@@ -585,6 +585,11 @@ export const TopNav: React.FC<{ suppressServer?: boolean }> = observer(({ suppre
             text: "Pools",
             link: `/pools`
          });
+         resourceItems.push({
+            key: "admin_pool_migration",
+            text: "Pool Migration",
+            link: `/poolmigration`
+         });
       }
 
 
