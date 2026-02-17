@@ -79,6 +79,8 @@
 
 DEFINE_LOG_CATEGORY(LogMaterial);
 
+ENGINE_API extern bool bEnableRestrictiveMaterialMode;
+
 #if ENABLE_COOK_STATS
 namespace MaterialSharedCookStats
 {
@@ -3642,7 +3644,7 @@ bool FMaterial::Translate(const FMaterialShaderMapId& InShaderMapId,
 	}
 
 	// Use the new translator if the shader map uses it.
-	if (InShaderMapId.bUsingNewHLSLGenerator)
+	if (InShaderMapId.bUsingNewHLSLGenerator && !bEnableRestrictiveMaterialMode)
 	{
 		return Translate_New(InShaderMapId, InStaticParameters, InTargetPlatform, OutCompilationOutput, OutMaterialEnvironment);
 	}

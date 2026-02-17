@@ -84,9 +84,10 @@ DECLARE_CYCLE_STAT(TEXT("MaterialInstance CopyMatInstParams"), STAT_MaterialInst
 DECLARE_CYCLE_STAT(TEXT("MaterialInstance Serialize"), STAT_MaterialInstance_Serialize, STATGROUP_Shaders);
 DECLARE_CYCLE_STAT(TEXT("MaterialInstance CopyUniformParamsInternal"), STAT_MaterialInstance_CopyUniformParamsInternal, STATGROUP_Shaders);
 
-// This flag controls whether MaterialInstances parents should be restricted to be either uncooked, to be
-// user defined, part of the engine or part of the base game.
-ENGINE_API bool bEnableRestrictiveMaterialInstanceParents = false;
+// MaterialEditor flag that controls whether the material editor is in restrictive mode which entails:
+//    - MaterialInstances that generate new shader permutations cannot have a cooked parent that is neither a base-material nor a material in the same module as the instance
+//    - Force-disables the new experimental material translator
+ENGINE_API bool bEnableRestrictiveMaterialMode = false;
 
 const FMaterialInstanceCachedData FMaterialInstanceCachedData::EmptyData{};
 
@@ -3705,7 +3706,7 @@ void UMaterialInstance::PostLoad()
 bool UMaterialInstance::IsStaticPermutationAllowedForCandidateParent(UMaterialInterface* CandidateParent) const
 {
 	// Nothing to do if specified parent is null or if restrictive mode is disabled
-	if (!CandidateParent || !bEnableRestrictiveMaterialInstanceParents)
+	if (!CandidateParent || !bEnableRestrictiveMaterialMode)
 	{
 		return true;
 	}

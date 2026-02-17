@@ -70,6 +70,8 @@ DECLARE_CYCLE_STAT(TEXT("MaterialInterface StripUnusedDefaultTextures"), STAT_Ma
  */
 #define MATERIAL_TEXTURE_STREAMING_DATA_VERSION 1
 
+ENGINE_API extern bool bEnableRestrictiveMaterialMode;
+
 //////////////////////////////////////////////////////////////////////////
 
 UEnum* UMaterialInterface::SamplerTypeEnum = nullptr;
@@ -342,7 +344,7 @@ const TArray<TObjectPtr<UObject>>& UMaterialInterface::GetDefaultTextures() cons
 bool UMaterialInterface::IsUsingNewHLSLGenerator() const
 {
 	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Material.Translator.EnableNew"));
-	if (!CVar->GetValueOnAnyThread())
+	if (!bEnableRestrictiveMaterialMode || !CVar->GetValueOnAnyThread())
 	{
 		return false;
 	}
