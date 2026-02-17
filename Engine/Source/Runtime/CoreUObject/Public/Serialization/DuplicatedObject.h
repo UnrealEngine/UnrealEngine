@@ -43,9 +43,3 @@ template <> struct TIsPODType<FDuplicatedObject> { enum { Value = true }; };
 /** Annotation type for storing duplicated object infos */
 typedef FUObjectAnnotationTemp<FDuplicatedObject> FDuplicatedObjectAnnotation;
 
-struct FDuplicatedCell
-{
-	Verse::VCell* DuplicatedCell = nullptr;
-	int32 SerializedIndex = INDEX_NONE;
-};
-

@@ -9,6 +9,7 @@
 #include "Serialization/LargeMemoryData.h"
 #include "Templates/RefCounting.h"
 #include "UObject/UObjectThreadContext.h"
+#include "VerseVM/VVMDuplication.h"
 
 struct FObjectInstancingGraph;
 
@@ -23,7 +24,7 @@ class FDuplicateDataWriter : public FArchiveUObject
 private:
 
 	FDuplicatedObjectAnnotation&			DuplicatedObjectAnnotation;
-	TMap<Verse::VCell*, FDuplicatedCell>*	DuplicatedCells;
+	Verse::FDuplicationContext*				DuplicatedCells;
 	FLargeMemoryData&						ObjectData;
 	int64									Offset;
 	EObjectFlags							FlagMask;
@@ -90,8 +91,6 @@ public:
 	}
 
 	TArray<UObject*>	UnserializedObjects;
-	TArray<Verse::VCell*> UnserializedCells;
-	TArray<Verse::VCell*> ReferencedCells;
 
 	/**
 	 * Returns a pointer to the duplicate of a given object, creating the duplicate object if necessary.
@@ -126,5 +125,5 @@ public:
 		FObjectInstancingGraph* InInstanceGraph,
 		uint32 InPortFlags,
 		bool InAssignExternalPackages);
-	void SetDuplicatedCells(TMap<Verse::VCell*, FDuplicatedCell>& InDuplicatedCells);
+	void SetDuplicatedCells(Verse::FDuplicationContext& InDuplicatedCells);
 };

@@ -47,7 +47,7 @@ FDuplicateDataWriter::FDuplicateDataWriter(FDuplicatedObjectAnnotation& InDuplic
 	AddDuplicate(SourceObject,DestObject);
 }
 
-void FDuplicateDataWriter::SetDuplicatedCells(TMap<Verse::VCell*, FDuplicatedCell>& InDuplicatedCells)
+void FDuplicateDataWriter::SetDuplicatedCells(Verse::FDuplicationContext& InDuplicatedCells)
 {
 	DuplicatedCells = &InDuplicatedCells;
 }
@@ -88,18 +88,7 @@ FArchive& FDuplicateDataWriter::operator<<(UObject*& Object)
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 FArchive& FDuplicateDataWriter::operator<<(Verse::VCell*& Cell)
 {
-	if (Cell && Cell->GetCppClassInfo()->InstancedCell)
-	{
-		if (!DuplicatedCells->Contains(Cell))
-		{
-			// Unlike UObjects, allocating a duplicate VCell requires serialization via VCell::SerializeLayout.
-			DuplicatedCells->Add(Cell, FDuplicatedCell());
-			UnserializedCells.Add(Cell);
-		}
-
-		ReferencedCells.Add(Cell);
-	}
-
+	DuplicatedCells->WriteCellReference(Cell);
 	Serialize(&Cell, sizeof(Verse::VCell*));
 	return *this;
 }

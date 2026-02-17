@@ -132,6 +132,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include <exception>
 #include "AssetCompilingManager.h"
 #include "UObject/UObjectSerializeContext.h"
+#include "VerseVM/VVMDuplication.h"
 #include "PSOPrecacheSettings.h"
 
 #include "Iris/IrisConfig.h"
@@ -17925,20 +17926,40 @@ private:
 	int32 TaggedDataScope;
 };
 
+struct FObjectCellWriter : public FObjectWriter
+{
+	Verse::FDuplicationContext& DuplicatedCells;
+
+	FObjectCellWriter(TArray<uint8>& InBytes, Verse::FDuplicationContext& InDuplicatedCells)
+		: FObjectWriter(InBytes)
+		, DuplicatedCells(InDuplicatedCells)
+	{
+	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	virtual FArchive& operator<<(Verse::VCell*& Cell) override
+	{
+		DuplicatedCells.WriteCellReference(Cell);
+		FObjectWriter::operator<<(Cell);
+		return *this;
+	}
+#endif
+};
+
 #if WITH_EDITOR
 static FName BlueprintCompilerGeneratedDefaultsName("BlueprintCompilerGeneratedDefaults");
 #endif
 
 /* Serializes and stores property data from a specified 'source' object. Only stores data compatible with a target destination object. */
-struct FCPFUOWriter : public FObjectWriter, public FCPFUOArchive
+struct FCPFUOWriter : public FObjectCellWriter, public FCPFUOArchive
 {
 public:
 	/* Contains the source object's serialized data */
 	TArray<uint8> SavedPropertyData;
 
 public:
-	FCPFUOWriter(UObject* SrcObject, UObject* DstObject, const UEngine::FCopyPropertiesForUnrelatedObjectsParams& Params)
-		: FObjectWriter(SavedPropertyData)
+	FCPFUOWriter(UObject* SrcObject, UObject* DstObject, const UEngine::FCopyPropertiesForUnrelatedObjectsParams& Params, Verse::FDuplicationContext& InDuplicatedCells)
+		: FObjectCellWriter(SavedPropertyData, InDuplicatedCells)
 		// if the two objects don't share a common native base class, then they may have different
 		// serialization methods, which is dangerous (the data is not guaranteed to be homogeneous)
 		// in that case, we have to stick with tagged properties only
@@ -18019,10 +18040,11 @@ private:
 struct FObjectReaderWithReplacement : public FObjectReader
 {
 public:
-	FObjectReaderWithReplacement(UObject* Obj, const TArray<uint8>& InBytes, bool bIgnoreClassRef = false, bool bIgnoreArchetypeRef = false, const TMap<UObject*, UObject*>* InReferenceReplacementMap = nullptr, const TMap<UClass*, UClass*>* InClassReferenceReplacementMap = nullptr)
+	FObjectReaderWithReplacement(UObject* Obj, const TArray<uint8>& InBytes, Verse::FDuplicationContext& InDuplicatedCells, bool bIgnoreClassRef = false, bool bIgnoreArchetypeRef = false, const TMap<UObject*, UObject*>* InReferenceReplacementMap = nullptr, const TMap<UClass*, UClass*>* InClassReferenceReplacementMap = nullptr)
 		: FObjectReader(InBytes)
 		, ReferenceReplacementMap(InReferenceReplacementMap)
 		, ClassReferenceReplacementMap(InClassReferenceReplacementMap)
+		, DuplicatedCells(InDuplicatedCells)
 	{
 		ArIgnoreClassRef = bIgnoreClassRef;
 		ArIgnoreArchetypeRef = bIgnoreArchetypeRef;
@@ -18038,15 +18060,17 @@ public:
 		Obj->Serialize(*this);
 	}
 
-	FObjectReaderWithReplacement(const TArray<uint8>& InBytes, const TMap<UObject*, UObject*>* InReferenceReplacementMap = nullptr, const TMap<UClass*, UClass*>* InClassReferenceReplacementMap = nullptr)
+	FObjectReaderWithReplacement(const TArray<uint8>& InBytes, Verse::FDuplicationContext& InDuplicatedCells, const TMap<UObject*, UObject*>* InReferenceReplacementMap = nullptr, const TMap<UClass*, UClass*>* InClassReferenceReplacementMap = nullptr)
 		: FObjectReader(InBytes)
 		, ReferenceReplacementMap(InReferenceReplacementMap)
 		, ClassReferenceReplacementMap(InClassReferenceReplacementMap)
+		, DuplicatedCells(InDuplicatedCells)
 	{
 	}
 
 	const TMap<UObject*, UObject*>* ReferenceReplacementMap = nullptr;
 	const TMap<UClass*, UClass*>* ClassReferenceReplacementMap = nullptr;
+	Verse::FDuplicationContext& DuplicatedCells;
 
 	template <typename VALUE_TYPE>
 	FORCEINLINE void ReplaceObjectReference(UObject* Object, VALUE_TYPE& Value) const
@@ -18112,6 +18136,15 @@ public:
 		ReplaceObjectReference(Value, Value);
 		return *this;
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	FArchive& operator<<(Verse::VCell*& Value) override
+	{
+		FObjectReader::operator<<(Value);
+		Value = DuplicatedCells.ReadCellReference(Value);
+		return *this;
+	}
+#endif
 };
 
 /* Responsible for applying the saved property data from a FCPFUOWriter to a specified object */
@@ -18120,9 +18153,9 @@ struct FCPFUOReader : public FObjectReaderWithReplacement, public FCPFUOArchive
 public:
 	FCPFUOReader(
 		FCPFUOWriter& DataSrc, UObject* DstObject, const UEngine::FCopyPropertiesForUnrelatedObjectsParams& Params,
-		const TMap<UObject*, UObject*>* InReferenceReplacementMap = nullptr, const TMap<UClass*, UClass*>* InClassReferenceReplacementMap = nullptr
+		Verse::FDuplicationContext& InDuplicatedCells, const TMap<UObject*, UObject*>* InReferenceReplacementMap = nullptr, const TMap<UClass*, UClass*>* InClassReferenceReplacementMap = nullptr
 		)
-		: FObjectReaderWithReplacement(DataSrc.SavedPropertyData, InReferenceReplacementMap, InClassReferenceReplacementMap)
+		: FObjectReaderWithReplacement(DataSrc.SavedPropertyData, InDuplicatedCells, InReferenceReplacementMap, InClassReferenceReplacementMap)
 		, FCPFUOArchive(DataSrc)
 	{
 		ArIgnoreArchetypeRef = true;
@@ -18451,11 +18484,16 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 		}
 	}
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
+#endif
+
 	// Serialize out the modified properties on the old default object
 	TIndirectArray<FInstancedObjectRecord> SavedInstances;
 	TMap<FString, int32> OldInstanceMap;
+	Verse::FDuplicationContext DuplicatedCells;
 	// Save the modified properties of the old CDO
-	FCPFUOWriter Writer(OldObject, NewObject, Params);
+	FCPFUOWriter Writer(OldObject, NewObject, Params, DuplicatedCells);
 
 	{
 		// Find all instanced objects of the old CDO, and save off their modified properties to be later applied to the newly instanced objects of the new CDO
@@ -18469,7 +18507,7 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 			pRecord->OldInstance = OldInstance;
 			OldInstanceMap.Add(OldInstance->GetPathName(OldObject), SavedInstances.Num() - 1);
 
-			FObjectWriter SubObjWriter(pRecord->SavedProperties);
+			FObjectCellWriter SubObjWriter(pRecord->SavedProperties, DuplicatedCells);
 
 			SubObjWriter.ArIgnoreArchetypeRef = true;
 			SubObjWriter.ArIgnoreClassRef = true;
@@ -18491,6 +18529,21 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 			OldInstance->Serialize(SubObjWriter);
 		}
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// Serialize and recreate VCells referenced by the old CDO and its components.
+	//
+	// TODO: Consider sharing DuplicatedCells across multiple calls to CPFUO (e.g. in the BP reinstancer)
+	// as well as with the StaticDuplicateObject calls in DuplicateEditInlineSubObjects.
+	TArray<uint8> SavedCellData;
+	{
+		FObjectCellWriter CellWriter(SavedCellData, DuplicatedCells);
+		DuplicatedCells.WriteUnserializedCells(Context, CellWriter);
+
+		FObjectReaderWithReplacement Reader(SavedCellData, DuplicatedCells);
+		DuplicatedCells.CreateSerializedCells(Context, Reader);
+	}
+#endif
 
 	// Gather references to old instances or objects that need to be replaced after we serialize in saved data
 	TMap<UObject*, UObject*> ReferenceReplacementMap;
@@ -18610,7 +18663,7 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 		// Serialize in the modified properties from the old CDO to the new CDO
 		if (Writer.SavedPropertyData.Num() > 0)
 		{
-			FCPFUOReader Reader(Writer, NewObject, Params, OptionalReferenceReplacementMap, OptionalClassReferenceReplacementMap);
+			FCPFUOReader Reader(Writer, NewObject, Params, DuplicatedCells, OptionalReferenceReplacementMap, OptionalClassReferenceReplacementMap);
 		}
 
 		TArray<UObject*> EditInlineSubobjectsOfComponents;
@@ -18620,7 +18673,7 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 			{
 				// Restore modified properties into the new instance
 				FInstancedObjectRecord& Record = SavedInstances[*pOldInstanceIndex];
-				FObjectReaderWithReplacement Reader(NewInstance, Record.SavedProperties, true, true, OptionalReferenceReplacementMap, OptionalClassReferenceReplacementMap);
+				FObjectReaderWithReplacement Reader(NewInstance, Record.SavedProperties, DuplicatedCells, true, true, OptionalReferenceReplacementMap, OptionalClassReferenceReplacementMap);
 				UE::Engine::Private::DuplicateEditInlineSubObjects(Record.OldInstance, NewInstance, ReferenceReplacementMap, EditInlineSubobjectsOfComponents, Params.OptionalReplacementMappings);
 			}
 		}
@@ -18711,6 +18764,18 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 		}
 #endif
 	}
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// Serialize in VCells referenced by the new CDO and its components.
+	{
+		const TMap<UObject*, UObject*>* ObjectMap = Params.OptionalReplacementMappings ?
+			Params.OptionalReplacementMappings : &ReferenceReplacementMap;
+		const TMap<UClass*, UClass*>* ClassMap = Params.OptionalOldToNewClassMappings;
+
+		FObjectReaderWithReplacement Reader(SavedCellData, DuplicatedCells, ObjectMap, ClassMap);
+		DuplicatedCells.ReadSerializedCells(Context, Reader);
+	}
+#endif
 
 	bool bDumpProperties = CVarDumpCopyPropertiesForUnrelatedObjects.GetValueOnAnyThread() != 0;
 	// Uncomment the next line to debug CPFUO for a specific object:

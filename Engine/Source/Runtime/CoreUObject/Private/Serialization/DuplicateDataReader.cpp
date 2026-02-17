@@ -39,7 +39,7 @@ FDuplicateDataReader::FDuplicateDataReader(FDuplicatedObjectAnnotation& InDuplic
 #endif // USE_STABLE_LOCALIZATION_KEYS
 }
 
-void FDuplicateDataReader::SetDuplicatedCells(TMap<Verse::VCell*, FDuplicatedCell>& InDuplicatedCells)
+void FDuplicateDataReader::SetDuplicatedCells(Verse::FDuplicationContext& InDuplicatedCells)
 {
 	DuplicatedCells = &InDuplicatedCells;
 }
@@ -85,16 +85,7 @@ FArchive& FDuplicateDataReader::operator<<( Verse::VCell*& Cell )
 {
 	Verse::VCell* SourceCell = Cell;
 	Serialize(&SourceCell, sizeof(Verse::VCell*));
-
-	if (FDuplicatedCell* CellInfo = DuplicatedCells->Find(SourceCell))
-	{
-		Cell = CellInfo->DuplicatedCell;
-	}
-	else
-	{
-		Cell = SourceCell;
-	}
-
+	Cell = DuplicatedCells->ReadCellReference(SourceCell);
 	return *this;
 }
 #endif

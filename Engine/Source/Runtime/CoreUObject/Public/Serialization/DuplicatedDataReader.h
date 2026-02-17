@@ -9,6 +9,7 @@
 #include "Serialization/LargeMemoryData.h"
 #include "Templates/RefCounting.h"
 #include "UObject/UObjectThreadContext.h"
+#include "VerseVM/VVMDuplication.h"
 
 /*----------------------------------------------------------------------------
 	FDuplicateDataReader.
@@ -22,7 +23,7 @@ class FDuplicateDataReader : public FArchiveUObject
 private:
 
 	FDuplicatedObjectAnnotation&			DuplicatedObjectAnnotation;
-	TMap<Verse::VCell*, FDuplicatedCell>*	DuplicatedCells;
+	Verse::FDuplicationContext*				DuplicatedCells;
 	const FLargeMemoryData&					ObjectData;
 	int64									Offset;
 
@@ -81,5 +82,5 @@ public:
 	 * @param	InObjectData					Object data to read from
 	 */
 	FDuplicateDataReader(FDuplicatedObjectAnnotation& InDuplicatedObjectAnnotation, const FLargeMemoryData& InObjectData, uint32 InPortFlags, UObject* InDestOuter);
-	void SetDuplicatedCells(TMap<Verse::VCell*, FDuplicatedCell>& InDuplicatedCells);
+	void SetDuplicatedCells(Verse::FDuplicationContext &InDuplicatedCells);
 };

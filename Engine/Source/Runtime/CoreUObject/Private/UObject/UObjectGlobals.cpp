@@ -90,6 +90,7 @@
 #include "UObject/RemoteObjectSerialization.h"
 #include "UObject/VerseClassProperty.h"
 #include "UObject/VerseStringProperty.h"
+#include "VerseVM/VVMDuplication.h"
 #include "VerseVM/VVMVerseClass.h"
 #if WITH_VERSE_BPVM
 #include "VerseVM/VBPVMDynamicProperty.h"
@@ -2766,15 +2767,6 @@ namespace UE::ObjectDuplication
 		int64 Offset;
 	};
 
-	struct FSerializedCell
-	{
-		::Verse::VCell* Cell;
-		int64 LayoutOffset;
-		int64 Offset;
-		int32 ReferencesBegin;
-		int32 ReferencesEnd;
-	};
-
 	// Helper method intended to gather up all default subobjects that have already been created and prepare them for duplication.
 	void GatherDefaultSubobjectsForDuplication(UObject* SrcObject, UObject* DstObject, FDuplicatedObjectAnnotation& DuplicatedObjectAnnotation, FDuplicateDataWriter& Writer)
 	{
@@ -2800,66 +2792,6 @@ namespace UE::ObjectDuplication
 			}
 		}
 	}
-
-	struct FGatherCellDependencies
-	{
-		const TMap<::Verse::VCell*, FDuplicatedCell>& DuplicatedCells;
-		const TArray<FSerializedCell>& SerializedCells;
-		const TArray<::Verse::VCell*>& ReferencedCells;
-
-		// Compute the order in which to read duplicated VCells back out of the buffer.
-		// Some VCells must be serialized before others- primarily VMap keys before their containing VMap.
-		// This function approximates these dependencies using a postorder traversal of cells that are compared by value.
-		TArray<int32> TopologicalSortCells()
-		{
-			TArray<int32> Order;
-			Order.Reserve(SerializedCells.Num());
-
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-			TBitArray<> Visited(false, SerializedCells.Num());
-			for (int32 Index = 0; Index < SerializedCells.Num(); ++Index)
-			{
-				GatherCellDependencies(Index, Visited, Order);
-			}
-#endif
-
-			return Order;
-		}
-
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		// TODO: Can this be shared with the SerializationBeforeSerialization logic in SavePreloadDependencies?
-		void GatherCellDependencies(int32 SerializedIndex, TBitArray<>& Visited, TArray<int32>& OutOrder)
-		{
-			if (!Visited[SerializedIndex])
-			{
-				Visited[SerializedIndex] = true;
-
-				const FSerializedCell& Entry = SerializedCells[SerializedIndex];
-				for (int32 Index = Entry.ReferencesBegin; Index < Entry.ReferencesEnd; ++Index)
-				{
-					::Verse::VCell* ReferencedCell = ReferencedCells[Index];
-
-					bool bComparedByValue = true;
-					if (::Verse::VObject* Object = ReferencedCell->DynamicCast<::Verse::VObject>())
-					{
-						bComparedByValue = Object->IsStruct();
-					}
-					else if (::Verse::VRef* Ref = ReferencedCell->DynamicCast<::Verse::VRef>())
-					{
-						bComparedByValue = false;
-					}
-					if (bComparedByValue)
-					{
-						int32 ReferencedIndex = DuplicatedCells[ReferencedCell].SerializedIndex;
-						GatherCellDependencies(ReferencedIndex, Visited, OutOrder);
-					}
-				}
-
-				OutOrder.Add(SerializedIndex);
-			}
-		}
-#endif
-	};
 }
 
 /**
@@ -3006,7 +2938,7 @@ UObject* StaticDuplicateObjectEx( FObjectDuplicationParameters& Parameters )
 	FPooledLargeMemoryData ObjectData;
 
 	FDuplicatedObjectAnnotation DuplicatedObjectAnnotation;
-	TMap<Verse::VCell*, FDuplicatedCell> DuplicatedCells;
+	Verse::FDuplicationContext DuplicatedCells;
 
 	// if seed objects were specified, add those to the DuplicatedObjects map now
 	if ( Parameters.DuplicationSeed.Num() > 0 )
@@ -3046,7 +2978,6 @@ UObject* StaticDuplicateObjectEx( FObjectDuplicationParameters& Parameters )
 	}
 
 	TArray<FSerializedObject> SerializedObjects;
-	TArray<FSerializedCell> SerializedCells;
 
 	
 	if (GIsDuplicatingClassForReinstancing)
@@ -3070,27 +3001,9 @@ UObject* StaticDuplicateObjectEx( FObjectDuplicationParameters& Parameters )
 		SerializedObjects.Emplace(Object, ObjectOffset);
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-		while (Writer.UnserializedCells.Num())
-		{
-			AutoRTFM::UnreachableIfClosed("VerseVM does not support serialization in the closed");
-
-			Verse::VCell* Cell = Writer.UnserializedCells.Pop();
-
-			int32 ReferencesBegin = Writer.ReferencedCells.Num();
-			const Verse::VCppClassInfo* CppClassInfo = Cell->GetCppClassInfo();
-			int64 LayoutOffset = Writer.Tell();
-			Verse::VCell::SerializeLayout(Context, CppClassInfo, Cell, Writer);
-			int64 CellOffset = Writer.Tell();
-			Cell->Serialize(Context, Writer);
-			int32 ReferencesEnd = Writer.ReferencedCells.Num();
-
-			int32 SerializedIndex = SerializedCells.Emplace(Cell, LayoutOffset, CellOffset, ReferencesBegin, ReferencesEnd);
-			DuplicatedCells[Cell].SerializedIndex = SerializedIndex;
-		}
+		DuplicatedCells.WriteUnserializedCells(Context, Writer);
 #endif
-	};
-	FGatherCellDependencies GatherCellDependencies(DuplicatedCells, SerializedCells, Writer.ReferencedCells);
-	TArray<int32> SerializedCellOrder = GatherCellDependencies.TopologicalSortCells();
+	}
 
 	TRefCountPtr<FUObjectSerializeContext> LoadContext(FUObjectThreadContext::Get().GetSerializeContext());
 	FDuplicateDataReader Reader(DuplicatedObjectAnnotation, ObjectData.Get(), Parameters.PortFlags, Parameters.DestOuter);
@@ -3102,16 +3015,7 @@ UObject* StaticDuplicateObjectEx( FObjectDuplicationParameters& Parameters )
 	}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	for (const FSerializedCell& Entry : SerializedCells)
-	{
-		AutoRTFM::UnreachableIfClosed("VerseVM does not support serialization in the closed");
-
-		Verse::VCell* SerializedCell = Entry.Cell;
-		Reader.Seek(Entry.LayoutOffset);
-
-		Verse::VCell*& DuplicatedCell = DuplicatedCells[SerializedCell].DuplicatedCell;
-		Verse::VCell::SerializeLayout(Context, SerializedCell->GetCppClassInfo(), DuplicatedCell, Reader);
-	}
+	DuplicatedCells.CreateSerializedCells(Context, Reader);
 #endif
 	for (const FSerializedObject& Entry : SerializedObjects)
 	{
@@ -3140,16 +3044,7 @@ UObject* StaticDuplicateObjectEx( FObjectDuplicationParameters& Parameters )
 		}
 	}
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	for (int32 Index : SerializedCellOrder)
-	{
-		AutoRTFM::UnreachableIfClosed("VerseVM does not support serialization in the closed");
-		const FSerializedCell& Entry = SerializedCells[Index];
-		Verse::VCell* SerializedCell = Entry.Cell;
-		Reader.Seek(Entry.Offset);
-
-		Verse::VCell* DuplicatedCell = DuplicatedCells[SerializedCell].DuplicatedCell;
-		DuplicatedCell->Serialize(Context, Reader);
-	}
+	DuplicatedCells.ReadSerializedCells(Context, Reader);
 #endif
 
 	InstanceGraph.EnableSubobjectInstancing(true);
