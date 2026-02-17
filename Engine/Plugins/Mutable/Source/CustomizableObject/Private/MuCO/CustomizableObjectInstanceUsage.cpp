@@ -51,23 +51,6 @@ UCustomizableObjectInstanceUsage::UCustomizableObjectInstanceUsage()
 	Private = CreateDefaultSubobject<UCustomizableObjectInstanceUsagePrivate>(FName("Private"));
 }
 
-void UCustomizableObjectInstanceUsage::PostInitProperties()
-{
-	Super::PostInitProperties();
-	if (!HasAnyFlags(RF_ClassDefaultObject | RF_DefaultSubObject))
-	{
-		UCustomizableObjectSystemPrivate::RegisterCustomizableObjectInstanceUsage(this);
-	}
-}
-
-void UCustomizableObjectInstanceUsage::BeginDestroy()
-{
-	if (!HasAnyFlags(RF_ClassDefaultObject | RF_DefaultSubObject))
-	{
-		UCustomizableObjectSystemPrivate::UnregisterCustomizableObjectInstanceUsage(this);
-	}
-	Super::BeginDestroy();
-}
 
 void UCustomizableObjectInstanceUsage::SetCustomizableObjectInstance(UCustomizableObjectInstance* CustomizableObjectInstance)
 {

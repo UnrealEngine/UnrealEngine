@@ -35,9 +35,6 @@ public:
 
 	// Own interface
 	UE_API UCustomizableObjectInstanceUsage();
-
-	virtual void PostInitProperties() override;
-	virtual void BeginDestroy() override;
 	
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstanceUsage)
 	UE_API void SetCustomizableObjectInstance(UCustomizableObjectInstance* CustomizableObjectInstance);

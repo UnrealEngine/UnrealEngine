@@ -38,11 +38,6 @@ void UCustomizableInstanceLODManagementBase::EditorUpdateComponent(UCustomizable
 }
 #endif
 
-const TSet<UCustomizableObjectInstanceUsage*>& UCustomizableInstanceLODManagementBase::GetCustomizableObjectInstanceUsages() const
-{
-	UCustomizableObjectSystem* CustomizableObjectSystem = UCustomizableObjectSystem::GetInstance();
-	return CustomizableObjectSystem->GetPrivate()->GetCustomizableObjectInstanceUsages();
-}
 
 UCustomizableInstanceLODManagement::UCustomizableInstanceLODManagement() : UCustomizableInstanceLODManagementBase()
 {
@@ -57,50 +52,39 @@ UCustomizableInstanceLODManagement::~UCustomizableInstanceLODManagement()
 
 // Used to manually update distances used in "OnlyUpdateCloseCustomizableObjects" system. If OnlyForInstance is null, all instances have their distance updated
 // ViewCenter is the origin where the distances will be measured from.
-static void UpdatePawnToInstancesDistances(
-	const TSet<UCustomizableObjectInstanceUsage*>& CustomizableObjectInstanceUsages,
-	const UCustomizableObjectInstance* OnlyForInstance,
-	const TWeakObjectPtr<const AActor> ViewCenter)
+void UpdatePawnToInstancesDistances(const class UCustomizableObjectInstance* OnlyForInstance, const TWeakObjectPtr<const AActor> ViewCenter)
 {
-	for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : CustomizableObjectInstanceUsages)
+	for (TObjectIterator<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsage; CustomizableObjectInstanceUsage; ++CustomizableObjectInstanceUsage)
 	{
-		if (IsValid(CustomizableObjectInstanceUsage))
-		{
 #if WITH_EDITOR
-			if (CustomizableObjectInstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
-			{
-				continue;
-			}
+		if (IsValid(*CustomizableObjectInstanceUsage) && CustomizableObjectInstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
+		{
+			continue;
+		}
 #endif
 
-			if (OnlyForInstance == nullptr || CustomizableObjectInstanceUsage->GetCustomizableObjectInstance() == OnlyForInstance)
-			{
-				CustomizableObjectInstanceUsage->GetPrivate()->UpdateDistFromComponentToPlayer(ViewCenter.IsValid() ? ViewCenter.Get() : nullptr, OnlyForInstance != nullptr);
-			}
+		if (IsValid(*CustomizableObjectInstanceUsage) && (OnlyForInstance == nullptr || CustomizableObjectInstanceUsage->GetCustomizableObjectInstance() == OnlyForInstance))
+		{
+			CustomizableObjectInstanceUsage->GetPrivate()->UpdateDistFromComponentToPlayer(ViewCenter.IsValid() ? ViewCenter.Get() : nullptr, OnlyForInstance != nullptr);
 		}
 	}
 }
 
 #if WITH_EDITOR
 // Used to manually update instances in the level editor
-static void UpdateCameraToInstancesDistance(
-	const TSet<UCustomizableObjectInstanceUsage*>& CustomizableObjectInstanceUsages,
-	const FVector& CameraPosition)
+void UpdateCameraToInstancesDistance(const FVector CameraPosition)
 {
-	for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : CustomizableObjectInstanceUsages)
+	for (TObjectIterator<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsage; CustomizableObjectInstanceUsage; ++CustomizableObjectInstanceUsage)
 	{
-		if (IsValid(CustomizableObjectInstanceUsage))
-		{
 #if WITH_EDITOR
-			if (CustomizableObjectInstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
-			{
-				continue;
-			}
+		if (IsValid(*CustomizableObjectInstanceUsage) && CustomizableObjectInstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
+		{
+			continue;
+		}
 #endif
-			if (!CustomizableObjectInstanceUsage->IsTemplate())
-			{
-				CustomizableObjectInstanceUsage->GetPrivate()->UpdateDistFromComponentToLevelEditorCamera(CameraPosition);
-			}
+		if (IsValid(*CustomizableObjectInstanceUsage) && !CustomizableObjectInstanceUsage->IsTemplate())
+		{
+			CustomizableObjectInstanceUsage->GetPrivate()->UpdateDistFromComponentToLevelEditorCamera(CameraPosition);
 		}
 	}
 }
@@ -109,14 +93,10 @@ static void UpdateCameraToInstancesDistance(
 
 void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInstanceUpdateMap& InOutRequestedUpdates)
 {
-	const TSet<UCustomizableObjectInstanceUsage*>& LocalCustomizableObjectInstanceUsages = GetCustomizableObjectInstanceUsages();
-	if (LocalCustomizableObjectInstanceUsages.IsEmpty())
-	{
-		return;
-	}
-
 	if (IsOnlyUpdateCloseCustomizableObjectsEnabled() && IsOnlyGenerateRequestedLODLevelsEnabled())
 	{
+		UCustomizableObjectSystem* CustomizableObjectSystem = UCustomizableObjectSystem::GetInstance();
+
 		if (ViewCenters.Num() == 0) // Just use the first pawn
 		{
 			UCustomizableObjectInstanceUsage* FirstCustomizableObjectInstanceUsage = nullptr;
@@ -125,15 +105,15 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 			bool bLevelEditorInstancesUpdated = false;
 	#endif
 
-			for (const UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : LocalCustomizableObjectInstanceUsages)
+			for (TObjectIterator<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsage; CustomizableObjectInstanceUsage; ++CustomizableObjectInstanceUsage)
 			{
 #if WITH_EDITOR
-				if (IsValid(CustomizableObjectInstanceUsage) && CustomizableObjectInstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
+				if (IsValid(*CustomizableObjectInstanceUsage) && CustomizableObjectInstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
 				{
 					continue;
 				}
 #endif
-				if (!IsValid(CustomizableObjectInstanceUsage))
+				if (!IsValid(*CustomizableObjectInstanceUsage))
 				{
 					continue;
 				}
@@ -148,7 +128,7 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 
 					if (ViewCenter.IsValid())
 					{
-						UpdatePawnToInstancesDistances(LocalCustomizableObjectInstanceUsages, nullptr, ViewCenter);
+						UpdatePawnToInstancesDistances(nullptr, ViewCenter);
 						break;
 					}
 
@@ -164,7 +144,7 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 							{
 								if (LevelVC && LevelVC->IsPerspective())
 								{
-									UpdateCameraToInstancesDistance(LocalCustomizableObjectInstanceUsages, LevelVC->GetViewLocation());
+									UpdateCameraToInstancesDistance(LevelVC->GetViewLocation());
 									bLevelEditorInstancesUpdated = true;
 									break;
 								}
@@ -182,7 +162,7 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 			{
 				if (ViewCenter.IsValid())
 				{
-					UpdatePawnToInstancesDistances(LocalCustomizableObjectInstanceUsages, nullptr, ViewCenter);
+					UpdatePawnToInstancesDistances(nullptr, ViewCenter);
 				}
 			}
 		}
@@ -201,16 +181,16 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 		TMap<TObjectPtr<UCustomizableObjectInstance>, FLODTracker> InstancesMinLOD;
 		InstancesMinLOD.Reserve(100);
 
-		for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : LocalCustomizableObjectInstanceUsages)
+		for (TObjectIterator<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsage; CustomizableObjectInstanceUsage; ++CustomizableObjectInstanceUsage)
 		{
 #if WITH_EDITOR
-			if (IsValid(CustomizableObjectInstanceUsage) && CustomizableObjectInstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
+			if (IsValid(*CustomizableObjectInstanceUsage) && CustomizableObjectInstanceUsage->GetPrivate()->IsNetMode(NM_DedicatedServer))
 			{
 				continue;
 			}
 #endif
 
-			if (IsValid(CustomizableObjectInstanceUsage) && !CustomizableObjectInstanceUsage->IsTemplate())
+			if (IsValid(*CustomizableObjectInstanceUsage) && !CustomizableObjectInstanceUsage->IsTemplate())
 			{
 				UCustomizableObjectInstance* COI = CustomizableObjectInstanceUsage->GetCustomizableObjectInstance();
 				if (!COI || !COI->GetCustomizableObject())
