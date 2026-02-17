@@ -263,6 +263,7 @@ namespace UE::AnimDatabase::Editor
 	struct FQueryEntry
 	{
 		const UAnimSequence* Sequence = nullptr;
+		FString Name;
 		int32 StartFrame = 0;
 		int32 StopFrame = 0;
 		bool bIsMirrored = false;

@@ -611,6 +611,9 @@ namespace UE::AnimDatabase
 
 		/** Replaces the given bones in the data in the middle with an interpolation between the first and last frames */
 		UE_API void PatchInterpolate(const FPoseDataView& InOutPoseData, const FFrameRate FrameRate, const bool bApplyToRoot, const UE::Learning::FIndexSet Bones);
+
+		/** Recomputes Velocities using finite difference assuming the first dimension is frames */
+		UE_API void RecomputeVelocities(const FPoseRootDataView& InOutRootData, const float DeltaTime);
 	}
 
 	//--------------------------------------------------
