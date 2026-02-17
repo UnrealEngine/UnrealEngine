@@ -2527,24 +2527,20 @@ namespace AutomationTool
 			}
 			else
 			{
-				// manually extract the files. There was a problem with the Ionic.Zip library that required this on non-PC at one point,
-				// but that problem is now fixed. Leaving this code as is as we need to return the list of created files anyway.
-				using (Ionic.Zip.ZipFile Zip = new Ionic.Zip.ZipFile(ZipFileName))
+				// Manually extract the files. Leaving this code as is in order to preserve behaviour around file permissions.
+				using ZipArchive Zip = ZipFile.OpenRead(ZipFileName);
+				FileMode OutputFileMode = (OverwriteFiles) ? FileMode.Create : FileMode.CreateNew;
+				foreach (ZipArchiveEntry Entry in Zip.Entries.Where(e => !string.IsNullOrEmpty(e.Name)))
 				{
-					FileMode OutputFileMode = (OverwriteFiles) ? FileMode.Create : FileMode.CreateNew;
-					foreach (Ionic.Zip.ZipEntry Entry in Zip.Entries.Where(x => !x.IsDirectory))
+					string OutputFileName = Path.Combine(BaseDirectory, Entry.FullName);
+					if (OverwriteFiles || File.Exists(OutputFileName) == false)
 					{
-						string OutputFileName = Path.Combine(BaseDirectory, Entry.FileName);
-						if (OverwriteFiles || File.Exists(OutputFileName) == false)
-						{
-							Directory.CreateDirectory(Path.GetDirectoryName(OutputFileName));
-							using (FileStream OutputStream = new FileStream(OutputFileName, OutputFileMode, FileAccess.Write))
-							{
-								Entry.Extract(OutputStream);
-							}
-						}
-						OutputFileNames.Add(OutputFileName);
+						Directory.CreateDirectory(Path.GetDirectoryName(OutputFileName));
+						using FileStream OutputStream = new(OutputFileName, OutputFileMode, FileAccess.Write);
+						using Stream EntryStream = Entry.Open();
+						EntryStream.CopyTo(OutputStream);
 					}
+					OutputFileNames.Add(OutputFileName);
 				}
 			}
 			return OutputFileNames;
