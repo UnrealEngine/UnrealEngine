@@ -3670,6 +3670,7 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 		{
 			SetComplete();
 			Cleanup();
+			return;
 		}
 
 		UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
