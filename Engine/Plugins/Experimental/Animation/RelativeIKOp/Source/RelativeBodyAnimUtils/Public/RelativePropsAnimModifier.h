@@ -30,8 +30,8 @@ struct FPropsInfo
 	TObjectPtr<USkeletalMesh> PropSkeletalMeshAsset;
 
 	// Source skeletal mesh bone to attach prop to
-	UPROPERTY(EditAnywhere, Category = "Prop", meta=(ReinitializeOnEdit))
-	FBoneReference AttachBone;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+	FName SocketName;
 
 	// Local transform of prop relative to attach bone
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
@@ -81,6 +81,15 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (TitleProperty = "PropsFloorInfoBaking"))
 	bool bPropsFloorInfoBaking = false;
-protected:
+	
+private:
 	void GetPropsVertices(TArray<TArray<FVector3f>>& PropsVLocations, const FAnimPose& AnimPose);
+	
+	static FName GetPropAttachInfo(FTransform& OutAttachTfm, const FPropsInfo& PropInfo, const USkeletalMesh* SkeletalMesh);
+	
+	// Actual bone names (pulled from socket info or prop info)
+	TArray<FName> PropAttachBones;
+	
+	// Baked down socket/prop attachments
+	TArray<FTransform> PropAttachTfms;
 };

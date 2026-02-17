@@ -68,10 +68,10 @@ class RELATIVEBODYANIMUTILS_API URelativeBodyAnimBlueprintFunctions : public UBl
 	GENERATED_BODY()
 public:
 	
-	UFUNCTION(BlueprintCallable, Category = "Anim Modifier")
+	UFUNCTION(BlueprintCallable, Category = "Anim Modifier", meta=(DeprecatedFunction, DeprecationMessage="Set prop attach SocketName directly in Props Info"))
 	static void SetPropAttachBone(UPARAM(ref) FPropsInfo& Info, FName AttachBoneName);
 	
-	UFUNCTION(BlueprintCallable, Category = "Anim Modifier")
+	UFUNCTION(BlueprintCallable, Category = "Anim Modifier", meta=(DeprecatedFunction, DeprecationMessage="Get prop attach SocketName directly from Props Info"))
 	static FName GetPropAttachBone(const FPropsInfo& Info);
 	
 	UFUNCTION(BlueprintCallable, Category = "Anim Notify")

@@ -40,12 +40,12 @@ TRelativeBodyClass* FindExactTypeBodyModifier(UAnimationModifiersAssetUserData* 
 
 void URelativeBodyAnimBlueprintFunctions::SetPropAttachBone(UPARAM(ref) FPropsInfo& Info, FName AttachBoneName)
 {
-	Info.AttachBone = AttachBoneName;
+	Info.SocketName = AttachBoneName;
 }
 
 FName URelativeBodyAnimBlueprintFunctions::GetPropAttachBone(const FPropsInfo& Info)
 {
-	return Info.AttachBone.BoneName;
+	return Info.SocketName;
 }
 
 float URelativeBodyAnimBlueprintFunctions::GetSegmentStartTime(const FAnimNotifyEvent& AnimNotifyEvent)
