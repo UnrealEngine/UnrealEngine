@@ -595,6 +595,10 @@ namespace UnrealBuildTool
 
 						var Info = new
 						{
+							ShortName = Module.Rules.ShortName,
+							ModuleDirectory = Module.ModuleDirectory.FullName,
+							// Strip the query suffix from the target name so we output the real path.
+							IntermediateDirectory = Module.IntermediateDirectory.FullName.Replace($"{CurrentTarget.TargetName}QRY", CurrentTarget.TargetName, StringComparison.Ordinal),
 							Public = new SortedSet<string>(Module.PublicDependencyModules?.Where(x => x is UEBuildModuleCPP).Select(x => x.Name) ?? []),
 							Private = new SortedSet<string>(Module.PrivateDependencyModules?.Where(x => x is UEBuildModuleCPP).Select(x => x.Name) ?? []),
 							PublicInclude = new SortedSet<string>(Module.PublicIncludePathModules?.Where(x => x is UEBuildModuleCPP).Select(x => x.Name) ?? []),
