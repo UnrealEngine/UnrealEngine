@@ -1,12 +1,15 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
  
 #include "PVFoliagePaletteSettings.h"
- 
+
+#include "PCGEdge.h"
 #include "ProceduralVegetationModule.h"
+#include "PVCommon.h"
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVMeshData.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGStaticMeshResourceData.h"
+#include "DataTypes/PVFoliageData.h"
 #include "Facades/PVFoliageFacade.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGHelpers.h"
@@ -26,21 +29,9 @@ FText UPVFoliagePaletteSettings::GetNodeTooltipText() const
 { 
 	return LOCTEXT("NodeTooltip", 
 		"Allows the user to visualize and optionally change the foliage meshes. "
-		"Foliage mesh data is loaded from the Procedrual Vegetation preset. "
-		"The user can replace or remove foliage meshes. The placement of folliage meshes is driven by the procedural vegetaiton preset and cannot be modifed"
+		"The user can add or remove foliage meshes. The placement of foliage meshes is driven by the procedural vegetation preset and cannot be modified"
 		"\n\nPress Ctrl + L to lock/unlock node output"
 	);
-}
- 
-void UPVFoliagePaletteSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
- 
-	if (PropertyChangedEvent.Property
-		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPVFoliagePaletteSettings, bOverrideFoliage))
-	{
-		DirtyCache();
-	}
 }
  
 void UPVFoliagePaletteSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
@@ -72,7 +63,8 @@ void UPVFoliagePaletteSettings::PostEditChangeChainProperty(FPropertyChangedChai
 					PV::Analytics::SendFoliageMeshChangeEvent(MeshPath);	
 				}
 			}
- 
+
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			// For backwards compatibility 
 			FoliageMeshes.Empty();
  
@@ -80,20 +72,77 @@ void UPVFoliagePaletteSettings::PostEditChangeChainProperty(FPropertyChangedChai
 			{
 				FoliageMeshes.Add(FoliageInfos[i].Mesh);
 			}
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			
 		}
 	}
 }
- 
-#endif
- 
-FPCGDataTypeIdentifier UPVFoliagePaletteSettings::GetInputPinTypeIdentifier() const
+
+void UPVFoliagePaletteSettings::ApplyDeprecation(UPCGNode* InOutNode)
 {
-	return FPCGDataTypeIdentifier{ FPVDataTypeInfoMesh::AsId() };
+	Super::ApplyDeprecation(InOutNode);
+	
+	for (const auto& Connection : PinConnectionsToUpdate)
+	{
+		if (Connection.Node.IsValid() && Connection.TargetNode.IsValid())
+		{
+			Connection.Node->AddEdgeTo(Connection.FromPinLabel, Connection.TargetNode.Get(), Connection.ToPinLabel);
+		}
+	}
 }
+
+void UPVFoliagePaletteSettings::ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InputPins,
+                                                                 TArray<TObjectPtr<UPCGPin>>& OutputPins)
+{
+	Super::ApplyDeprecationBeforeUpdatePins(InOutNode, InputPins, OutputPins);
+
+	if (InputPins.Num() > 0 && OutputPins.Num() > 0)
+	{
+		auto InputPin = InputPins[0];
+		auto OutputPin = OutputPins[0];
+
+		if (InputPin->Edges.Num() > 0 && OutputPin->Edges.Num() > 0)
+		{
+			auto InputEdge = InputPin->Edges[0];
+			auto OutputEdge = OutputPin->Edges[0];
+			
+			{
+				// Foliage palette connection to Foliage distributor
+
+				FPinConnectionInfo ConnectionInfo;
+				ConnectionInfo.Node = MakeWeakObjectPtr(InOutNode);
+				ConnectionInfo.TargetNode = MakeWeakObjectPtr(OutputEdge->OutputPin->Node);
+				ConnectionInfo.FromPinLabel = OutputEdge->GetInputPinLabel();
+				ConnectionInfo.ToPinLabel = PV::Pins::FoliageDistributorFoliageInputLabel;
+
+				PinConnectionsToUpdate.Add(ConnectionInfo);
+			}
+
+			{
+				FPinConnectionInfo ConnectionInfo;
+				
+				// Foliage palette Input pin gets connection to distributor
+				ConnectionInfo.TargetNode = MakeWeakObjectPtr(OutputEdge->OutputPin->Node);
+				ConnectionInfo.Node = MakeWeakObjectPtr(InputEdge->InputPin->Node);
+				ConnectionInfo.FromPinLabel = InputEdge->GetInputPinLabel();
+				ConnectionInfo.ToPinLabel = OutputEdge->GetOutputPinLabel();
+				
+				PinConnectionsToUpdate.Add(ConnectionInfo);
+			}
+		}
+	}
+}
+
+TArray<FPCGPinProperties> UPVFoliagePaletteSettings::InputPinProperties() const
+{
+	return TArray<FPCGPinProperties>();
+}
+
+#endif
  
 FPCGDataTypeIdentifier UPVFoliagePaletteSettings::GetOutputPinTypeIdentifier() const
 {
-	return FPCGDataTypeIdentifier{ FPVDataTypeInfoMesh::AsId() };
+	return FPCGDataTypeIdentifier{ FPVDataTypeInfoFoliage::AsId() };
 }
  
 FPCGElementPtr UPVFoliagePaletteSettings::CreateElement() const
@@ -104,6 +153,8 @@ FPCGElementPtr UPVFoliagePaletteSettings::CreateElement() const
 void UPVFoliagePaletteSettings::PostLoad()
 {
 	Super::PostLoad();
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
  
 	if (bOverrideFoliage)
 	{
@@ -115,6 +166,9 @@ void UPVFoliagePaletteSettings::PostLoad()
 			}
 		}
 	}
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
 }
  
 bool FPVFoliageElement::ExecuteInternal(FPCGContext* InContext) const
@@ -125,74 +179,17 @@ bool FPVFoliageElement::ExecuteInternal(FPCGContext* InContext) const
  
 	const UPVFoliagePaletteSettings* Settings = InContext->GetInputSettings<UPVFoliagePaletteSettings>();
 	check(Settings);
+
+	FManagedArrayCollection FoliageCollection;
  
-	UPVFoliagePaletteSettings* const MutableSettings = const_cast<UPVFoliagePaletteSettings*>(Settings);
-	check(MutableSettings);
+	UPVFoliageData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVFoliageData>(InContext);
  
-	const TArray<FPCGTaggedData>& Inputs = InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
-	if (!Inputs.IsEmpty())
-	{
-		if (const UPVMeshData* InputData = Cast<UPVMeshData>(Inputs[0].Data))
-		{
-			FManagedArrayCollection Collection = InputData->GetCollection();
+	PV::Facades::FFoliageFacade Facade(FoliageCollection);
  
-			UPVMeshData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVMeshData>(InContext);
+	Facade.SetFoliageInfos(Settings->FoliageInfos);
  
-			PV::Facades::FFoliageFacade Facade(Collection);
- 
-			if (!Settings->bOverrideFoliage)
-			{
-				MutableSettings->FoliageInfos.Empty();
-				MutableSettings->bOverrideFoliage = false;
-				for (int32 FoliageIndex = 0; FoliageIndex < Facade.NumFoliageInfo(); ++FoliageIndex)
-				{
-					FPVFoliageInfo FoliageInfo = Facade.GetFoliageInfo(FoliageIndex);
-					MutableSettings->FoliageInfos.Emplace(FoliageInfo);
-				}
-#if WITH_EDITOR
-				MutableSettings->PostEditChange();
-#endif
-			}
- 
-			const int32 IterationLimit = FMath::Min(Settings->FoliageInfos.Num(), Facade.NumFoliageInfo());
-			TArray<FPVFoliageInfo> FoliageInfos;
-			
-			for (int32 i = 0; i < IterationLimit; ++i)
-			{
-				FoliageInfos.Emplace(Settings->FoliageInfos[i]);
-			}
- 
-			if (Settings->FoliageInfos.Num() > Facade.NumFoliageInfo())
-			{
-				UE_LOG(LogProceduralVegetation, Warning,
-				       TEXT("Num of Foliage meshes specified is greater than the number of available entries, ignoring the last %d entries"),
-				       Settings->FoliageInfos.Num() - Facade.NumFoliageInfo());
-			}
-			else if (Settings->FoliageInfos.Num() < Facade.NumFoliageInfo())
-			{
-				if (Settings->FoliageInfos.Num() > 0)
-				{
-					UE_LOG(LogProceduralVegetation, Warning,
-					       TEXT("Num of Foliage meshes specified is less than the number of available entries, repeating the last entry"));
- 
-					for (int32 i = Settings->FoliageInfos.Num(); i < Facade.NumFoliageInfo(); ++i)
-					{
-						FoliageInfos.Emplace(Settings->FoliageInfos.Last());
-					}
-				}
-			}
- 
-			Facade.SetFoliageInfos(FoliageInfos);
- 
-			OutManagedArrayCollectionData->Initialize(MoveTemp(Collection));
-			InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
-		}
-		else
-		{
-			PCGLog::InputOutput::LogInvalidInputDataError(InContext);
-			return true;
-		}
-	}
+	OutManagedArrayCollectionData->Initialize(MoveTemp(FoliageCollection));
+	InContext->OutputData.TaggedData.Emplace(OutManagedArrayCollectionData);
  
 	return true;
 }

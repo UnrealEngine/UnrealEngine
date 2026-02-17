@@ -69,27 +69,30 @@ struct FFoliageWeightInfo
 	float Weight = 0;
 };
  
-void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const FManagedArrayCollection& SourceCollection,
+void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const FManagedArrayCollection& SourceCollection, const FManagedArrayCollection& FoliageCollection,
                                    const FDistributionSettings& DistributionSettings, const FScaleSettings& ScaleSettings,
                                    const FVectorSettings& VectorSettings, const FPhyllotaxySettings& PhyllotaxySettings,
                                    const FMiscSettings& MiscSettings, const FPVFoliageDistributionConditions& DistributionConditions)
 {
 	PV::Facades::FFoliageFacade FoliageFacadeOutput(OutCollection);
+	PV::Facades::FFoliageFacade FoliagePaletteFacade(FoliageCollection);
  
-	if (const int32 NumFoliageMeshes = FoliageFacadeOutput.NumFoliageInfo(); NumFoliageMeshes == 0)
+	if (const int32 NumFoliageMeshes = FoliagePaletteFacade.NumFoliageInfo(); NumFoliageMeshes == 0)
 	{
 		UE_LOG(LogProceduralVegetation, Warning, TEXT("There are no foliage meshes available in input for distribution"));
 		return;
 	}
+
+	FoliageFacadeOutput.SetFoliageInfos(FoliagePaletteFacade.GetFoliageInfos());
  
 	FRandomStream RandomStream;
 	RandomStream.Initialize(MiscSettings.RandomSeed);
  
 	PV::Facades::FBranchFacade BranchFacadeSource(SourceCollection);
 	PV::Facades::FPointFacade PointFacadeSource(SourceCollection);
- 
+
 	TManagedArrayAccessor<TArray<FVector3f>> BudDirectionAttribute(OutCollection, PV::AttributeNames::BudDirection,
-		PV::GroupNames::PointGroup);
+			PV::GroupNames::PointGroup);
 	
 	TManagedArrayAccessor<float> BranchGradientsAttribute(OutCollection, PV::AttributeNames::BranchGradient,
 		PV::GroupNames::PointGroup);
@@ -102,12 +105,12 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
  
 	TManagedArrayAccessor<TArray<int>> BudDevelopment(OutCollection, PV::AttributeNames::BudDevelopment,
 		PV::GroupNames::PointGroup);
- 
-	float PhyllotaxyFormationLeaf = LeafPhyllotaxyAttribute[0][1];
-	float MinBudsLeaf = LeafPhyllotaxyAttribute[0][3];
-	float MaxBudsLeaf = LeafPhyllotaxyAttribute[0][4];
-	int32 ResetPhyllotaxyLeaf = static_cast<int>(LeafPhyllotaxyAttribute[0][6]);
-	float PhyllotaxyOffsetLeaf = LeafPhyllotaxyAttribute[0][7];
+	
+	float PhyllotaxyFormationLeaf = 180;
+	float MinBudsLeaf = 1;
+	float MaxBudsLeaf = 1;
+	int32 ResetPhyllotaxyLeaf = 0;
+	float PhyllotaxyOffsetLeaf = 0;
  
 	if (PhyllotaxySettings.OverridePhyllotaxy)
 	{
@@ -147,6 +150,14 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 				break;
 			}
 		}
+	}
+	else
+	{
+		PhyllotaxyFormationLeaf = LeafPhyllotaxyAttribute[0][1];
+		MinBudsLeaf = LeafPhyllotaxyAttribute[0][3];
+		MaxBudsLeaf = LeafPhyllotaxyAttribute[0][4];
+		ResetPhyllotaxyLeaf = static_cast<int>(LeafPhyllotaxyAttribute[0][6]);
+		PhyllotaxyOffsetLeaf = LeafPhyllotaxyAttribute[0][7];
 	}
  
 	const int32 NumBranches = BranchFacadeSource.GetElementCount();
@@ -227,7 +238,7 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 		OutCollection.EmptyGroup(PV::GroupNames::FoliageGroup);
  
 		// Collect non-empty mesh name indices
-		const TArray<FString>& FoliageMeshNames = FoliageFacadeOutput.GetFoliageNames();
+		const TArray<FString>& FoliageMeshNames = FoliagePaletteFacade.GetFoliageNames();
 		TArray<int32> NonEmptyFoliageMeshNameIndices;
 		NonEmptyFoliageMeshNameIndices.Reserve(FoliageMeshNames.Num());
  
@@ -255,7 +266,7 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 			TArray<FVector3f> AttachmentPointsNormalVectors;
 			TArray<float> AttachmentPointsScales;
 			
-			const int32 NumFoliageInfo = FoliageFacadeOutput.NumFoliageInfo();
+			const int32 NumFoliageInfo = FoliagePaletteFacade.NumFoliageInfo();
 			
 			TArray<int32> BranchPoints = BranchFacadeSource.GetPoints(BranchIndex);
  
@@ -541,7 +552,7 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 			TManagedArrayAccessor<FVector3f> PivotPointsAttribute(OutCollection, PV::AttributeNames::FoliagePivotPoint,
 				PV::GroupNames::FoliageGroup);
  
-			const TArray<FPVFoliageInfo> FoliageInfos = FoliageFacadeOutput.GetFoliageInfos();
+			const TArray<FPVFoliageInfo> FoliageInfos = FoliagePaletteFacade.GetFoliageInfos();
 			
  
 			const int32 BranchNumber = BranchFacadeSource.GetBranchNumber(BranchIndex);
@@ -667,13 +678,6 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 				});
 			}
 		}
- 
-		// TArray<float> Scales;
-		//
-		// for (int32 i = 0; i < FoliageFacadeOutput.NumFoliageEntries(); ++i)
-		// {
-		// 	FoliageFacadeOutput.GetFoliageEntry(i).Scale;
-		// }
 		
 		// Re-calculate Foliage IDs for each branch
 		TMap<int32, TArray<int32>> BranchIndexToFoliageIDs;

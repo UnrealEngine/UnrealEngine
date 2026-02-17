@@ -1,10 +1,12 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
  
 #include "PVFoliageDistributorSettings.h"
+#include "PVCommon.h"
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVMeshData.h"
 #include "DataTypes/PVFoliageMeshData.h"
 #include "Data/PCGBasePointData.h"
+#include "DataTypes/PVFoliageData.h"
 #include "Facades/PVFoliageConditionFacade.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGHelpers.h"
@@ -75,7 +77,18 @@ UPVFoliageDistributorSettings::UPVFoliageDistributorSettings()
 		RichCurve->SetKeyInterpMode(Handle5, RCIM_Linear);
 	}
 }
- 
+
+TArray<FPCGPinProperties> UPVFoliageDistributorSettings::InputPinProperties() const
+{
+	TArray<FPCGPinProperties> Properties = Super::InputPinProperties();
+	
+	FPCGPinProperties& PhyllotaxyPin = Properties.Emplace_GetRef(PV::Pins::FoliageDistributorFoliageInputLabel, FPCGDataTypeIdentifier{ FPVDataTypeInfoFoliage::AsId()});
+	PhyllotaxyPin.SetAllowMultipleConnections(false);
+	PhyllotaxyPin.SetRequiredPin();
+	
+	return Properties;
+}
+
 FPCGDataTypeIdentifier UPVFoliageDistributorSettings::GetInputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ FPVDataTypeInfoMesh::AsId() };
@@ -102,7 +115,17 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
  
 	UPVFoliageDistributorSettings* MutableSettings = const_cast<UPVFoliageDistributorSettings*>(Settings);
 	check(MutableSettings);
- 
+
+	FManagedArrayCollection FoliageCollection;
+	
+	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PV::Pins::FoliageDistributorFoliageInputLabel))
+	{
+		if(const UPVFoliageData* FoliageData = Cast<UPVFoliageData>(Input.Data))
+		{
+			FoliageCollection = FoliageData->GetCollection();
+		}		
+	}
+	
 	for (const FPCGTaggedData& Input : InContext->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel))
 	{
 		if(const UPVMeshData* InputData = Cast<UPVMeshData>(Input.Data))
@@ -190,7 +213,7 @@ bool FPVFoliageDistributorElement::ExecuteInternal(FPCGContext* InContext) const
 				MutableSettings->CustomConditions = MutableSettings->Conditions;
 			}	
  
-			FPVFoliage::DistributeFoliage(Collection, Collection, DistributionSettings, ScaleSettings, VectorSettings,
+			FPVFoliage::DistributeFoliage(Collection, Collection, FoliageCollection, DistributionSettings, ScaleSettings, VectorSettings,
 												 PhyllotaxySettings, MiscSettings, Settings->Conditions);
  
 			OutManagedArrayCollectionData->Initialize(MoveTemp(Collection));

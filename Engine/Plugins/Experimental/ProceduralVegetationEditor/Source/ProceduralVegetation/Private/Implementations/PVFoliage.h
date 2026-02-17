@@ -351,7 +351,7 @@ struct FPVFoliageInfo
  
 struct FPVFoliage
 {
-	static void DistributeFoliage(FManagedArrayCollection& OutCollection, const FManagedArrayCollection& SourceCollection,
+	static void DistributeFoliage(FManagedArrayCollection& OutCollection, const FManagedArrayCollection& SourceCollection, const FManagedArrayCollection& FoliageCollection,  
 	                              const FDistributionSettings& DistributionSettings, const FScaleSettings& ScaleSettings,
 	                              const FVectorSettings& VectorSettings, const FPhyllotaxySettings& PhyllotaxySettings,
 	                              const FMiscSettings& MiscSettings, const FPVFoliageDistributionConditions& DistributionConditions);
