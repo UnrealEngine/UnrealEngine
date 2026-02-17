@@ -33,9 +33,9 @@ namespace UE::ShaderLibrary::Private
 	static const FString CookCacheSuffix = "_CookCache";
 
 	// ShaderCode(_CookCache)-LibraryName-Platform.u(cache)shaderbytecode
-	const FString ShaderCodePatternStr = "^ShaderCode(?:_CookCache)?\\-(\\w*)\\-([\\w\\-]*)\\.(?:ushaderbytecode|ucacheshaderbytecode)$";
-	const FString ShaderArchivePatternStr = "^ShaderArchive(?:_CookCache)?\\-(\\w*)\\-([\\w\\-]*)\\.(?:ushaderbytecode|ucacheshaderbytecode)$";
-	const FString StableInfoPatternStr = "^ShaderStableInfo\\-(\\w*)\\-([\\w\\-]*)\\.shk$";
+	const FString ShaderCodePatternStr = "^ShaderCode(?:_CookCache)?\\-([\\w-]+)\\-([^-]+-[^-]+)\\.(?:ushaderbytecode|ucacheshaderbytecode)$";
+	const FString ShaderArchivePatternStr = "^ShaderArchive(?:_CookCache)?\\-([\\w-]+)\\-([^-]+-[^-]+)\\.(?:ushaderbytecode|ucacheshaderbytecode)$";
+	const FString StableInfoPatternStr = "^ShaderStableInfo\\-([\\w-]+)\\-([^-]+)\\.shk$";
 	const FString ShaderFileForChunkPatternStr = "Shader.*_Chunk[0-9]+-.*\\.(ushaderbytecode|assetinfo.json|stinfo|ushaderpipelines)";
 
 	//@todo-lh - Rename to r.ShaderCodeLibrary.PrintExtendedStats for consistency
