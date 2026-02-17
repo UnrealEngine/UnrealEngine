@@ -12445,9 +12445,11 @@ UEngine::FErrorsAndWarningsCollector::~FErrorsAndWarningsCollector()
 {
 	if (TickerHandle.IsValid())
 	{
-		FOutputDeviceRedirector::Get()->RemoveOutputDevice(this);
 		FTSTicker::RemoveTicker(TickerHandle);
 	}
+	// Note that TickerHandle might become invalid for other reasons, so it can not be used to guard the call to
+	// RemoveOutputDevice. We don't need a separate guard variable, it's legal and cheap to call even if not added.
+	FOutputDeviceRedirector::Get()->RemoveOutputDevice(this);
 }
 
 bool UEngine::FErrorsAndWarningsCollector::Tick(float Seconds)
