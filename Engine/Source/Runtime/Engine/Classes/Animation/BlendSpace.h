@@ -15,6 +15,7 @@
 #include "AnimNodeBase.h"
 #include "Containers/ArrayView.h"
 #include "Animation/BoneSocketReference.h"
+#include "Animation/AnimTypes.h"
 #include "BlendSpace.generated.h"
 
 class UCachedAnalysisProperties;
@@ -502,6 +503,8 @@ public:
 	void    RuntimeValidateMarkerData();
 #endif
 	//~ End UAnimationAsset Interface
+	
+	ENGINE_API TConstArrayView<FAnimSyncMarker> GetAuthoredSyncMarkers() const;
 	
 	// Begin IInterpolationIndexProvider Overrides
 

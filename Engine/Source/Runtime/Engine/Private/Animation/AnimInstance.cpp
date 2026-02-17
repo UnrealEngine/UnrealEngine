@@ -6,6 +6,8 @@
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/BlendSpace.h"
+#include "Animation/AnimTypes.h"
 #include "Animation/AnimTrace.h"
 #include "GameFramework/Pawn.h"
 #include "Animation/AnimStats.h"
@@ -1191,27 +1193,31 @@ void OutputTickRecords(const TArray<FAnimTickRecord>& Records, UCanvas* Canvas, 
 			FName PrevMarkerName = NAME_None;
 			FName NextMarkerName = NAME_None;
 
-			TArray<FAnimSyncMarker> * AuthoredMarkerNames = nullptr;
+			TConstArrayView<FAnimSyncMarker> AuthoredMarkerNames;
 			
-			if (auto AnimSequence = Cast<UAnimSequence>(Player.SourceAsset))
+			if (const UAnimSequence* AnimSequence = Cast<UAnimSequence>(Player.SourceAsset))
 			{
-				AuthoredMarkerNames = &AnimSequence->AuthoredSyncMarkers;  
+				AuthoredMarkerNames = AnimSequence->AuthoredSyncMarkers;  
 			}
-			else if (auto AnimMontage = Cast<UAnimMontage>(Player.SourceAsset))
+			else if (const UAnimMontage* AnimMontage = Cast<UAnimMontage>(Player.SourceAsset))
 			{
-				AuthoredMarkerNames = &AnimMontage->MarkerData.AuthoredSyncMarkers;
+				AuthoredMarkerNames = AnimMontage->MarkerData.AuthoredSyncMarkers;
 			}
-
-			if (AuthoredMarkerNames)
+			else if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(Player.SourceAsset))
 			{
-				if (Player.MarkerTickRecord->PreviousMarker.MarkerIndex >= 0)
+				AuthoredMarkerNames = BlendSpace->GetAuthoredSyncMarkers();
+			}
+			
+			if (!AuthoredMarkerNames.IsEmpty())
+			{
+				if (AuthoredMarkerNames.IsValidIndex(Player.MarkerTickRecord->PreviousMarker.MarkerIndex))
 				{
-					PrevMarkerName = (*AuthoredMarkerNames)[Player.MarkerTickRecord->PreviousMarker.MarkerIndex].MarkerName; 
+					PrevMarkerName = AuthoredMarkerNames[Player.MarkerTickRecord->PreviousMarker.MarkerIndex].MarkerName; 
 				}
 
-				if (Player.MarkerTickRecord->NextMarker.MarkerIndex >= 0)
+				if (AuthoredMarkerNames.IsValidIndex(Player.MarkerTickRecord->NextMarker.MarkerIndex))
 				{
-					NextMarkerName = (*AuthoredMarkerNames)[Player.MarkerTickRecord->NextMarker.MarkerIndex].MarkerName; 
+					NextMarkerName = AuthoredMarkerNames[Player.MarkerTickRecord->NextMarker.MarkerIndex].MarkerName; 
 				}
 			}
 

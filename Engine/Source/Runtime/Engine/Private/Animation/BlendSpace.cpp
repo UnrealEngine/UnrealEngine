@@ -998,6 +998,20 @@ void UBlendSpace::RuntimeValidateMarkerData()
 
 #endif // WITH_EDITOR
 
+TConstArrayView<FAnimSyncMarker> UBlendSpace::GetAuthoredSyncMarkers() const
+{
+	if (SampleIndexWithMarkers != INDEX_NONE && SampleData.Num() > SampleIndexWithMarkers)
+	{
+		const FBlendSample& BlendSample = SampleData[SampleIndexWithMarkers];
+		if (BlendSample.Animation != nullptr)
+		{
+			return MakeConstArrayView(BlendSample.Animation->AuthoredSyncMarkers);
+		}
+	}
+
+	return TConstArrayView<FAnimSyncMarker>(); 
+}
+
 /** When per-bone blend data are required to be sorted, this stores the sorted copy and the index of the original */
 struct FSortedPerBoneInterpolation
 {
