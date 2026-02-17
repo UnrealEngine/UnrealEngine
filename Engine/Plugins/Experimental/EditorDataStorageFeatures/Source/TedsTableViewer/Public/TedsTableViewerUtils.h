@@ -24,7 +24,7 @@ struct FSlateBrush;
 namespace UE::Editor::DataStorage::TableViewerUtils
 {
 	// Delegate fired to get a custom row mapping for the table viewer
-	DECLARE_DELEGATE_RetVal_TwoParams(FString, FGetTableViewerRowMapping, FName, RowHandle);
+	DECLARE_DELEGATE_ThreeParams(FGetTableViewerRowMapping, const FName&, const RowHandle, FMapKey&);
 	
 	TEDSTABLEVIEWER_API FName GetWidgetTableName();
 
@@ -48,10 +48,10 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 	TEDSTABLEVIEWER_API const FSlateBrush* GetIconForRow(ICoreProvider* DataStorage, RowHandle Row);
 
 	// Creates the default Row Map Key for the Table Row UI Rows
-	TEDSTABLEVIEWER_API FString CreateRowMappingKey(const FName& HierarchyIdentifier, const TableViewerItemPtr Item);
+	TEDSTABLEVIEWER_API void CreateRowMappingKey(const FName& InHierarchyIdentifier, const TableViewerItemPtr InItem, FMapKey& OutMapKey);
 	
 	// Creates the default Row Map Key for the Table Row UI Rows from the RowHandle directly
-    TEDSTABLEVIEWER_API FString CreateRowMappingKey(const FName& HierarchyIdentifier, const RowHandle Item);
+	TEDSTABLEVIEWER_API void CreateRowMappingKey(const FName& InHierarchyIdentifier, const RowHandle InItem, FMapKey& OutMapKey);
 
 	// Walks up the UI Widget Hierarchy until finding the row with the FTableViewerRowTag
 	TEDSTABLEVIEWER_API RowHandle GetTableViewerRowUiRow(const ICoreProvider* DataStorage, const RowHandle ChildWidgetRow);

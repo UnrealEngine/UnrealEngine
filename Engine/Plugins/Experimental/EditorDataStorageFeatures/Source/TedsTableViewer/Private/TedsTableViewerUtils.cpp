@@ -186,14 +186,14 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 
 	}
 
-	FString CreateRowMappingKey(const FName& HierarchyIdentifier, const TableViewerItemPtr Item)
+	void CreateRowMappingKey(const FName& InHierarchyIdentifier, const TableViewerItemPtr InItem, FMapKey& OutMapKey)
 	{
-		return CreateRowMappingKey(HierarchyIdentifier, Item.RowHandle);
+		CreateRowMappingKey(InHierarchyIdentifier, InItem.RowHandle, OutMapKey);
 	}
 	
-	FString CreateRowMappingKey(const FName& HierarchyIdentifier, const RowHandle Item)
+	void CreateRowMappingKey(const FName& InHierarchyIdentifier, const RowHandle InItem, FMapKey& OutMapKey)
 	{
-		return FString::Printf(TEXT("%s.%llu"), *HierarchyIdentifier.ToString(), Item);
+		OutMapKey = FMapKey(FString::Printf(TEXT("%s.%llu"), *InHierarchyIdentifier.ToString(), InItem));
 	}
 	
 	RowHandle GetTableViewerRowUiRow(const ICoreProvider* DataStorage, const RowHandle ChildWidgetRow)
@@ -240,21 +240,26 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 			{
 				for (const TableViewerItemPtr& Item : Items)
 				{
+					FMapKey MappingKey;
 					if (GetTableViewerRowMapping.IsBound())
 					{
-						const FString MappingKey = GetTableViewerRowMapping.Execute(TableViewerIdentifier, Item);
-						// If the row already existed we will use that, but if not, we want to create a row for each entry so
-						// changing the default expansion state doesn't affect rows that come into view but aren't new
-						if (const RowHandle ExistingRow = DataStorage->LookupMappedRow(TableViewerUIRowMappingDomain, FMapKey(MappingKey)); !DataStorage->IsRowAvailable(ExistingRow))
+						GetTableViewerRowMapping.Execute(TableViewerIdentifier, Item, MappingKey);
+					}
+					if (!MappingKey.IsSet())
+					{
+						CreateRowMappingKey(TableViewerIdentifier, Item, MappingKey);
+					}
+					// If the row already existed we will use that, but if not, we want to create a row for each entry so
+					// changing the default expansion state doesn't affect rows that come into view but aren't new
+					if (const RowHandle ExistingRow = DataStorage->LookupMappedRow(TableViewerUIRowMappingDomain, MappingKey); !DataStorage->IsRowAvailable(ExistingRow))
+					{
+						const RowHandle AddedRow = DataStorage->AddRow(RowWidgetTableHandle);
+			
+						DataStorage->SetParentRow(WidgetHierarchyHandle, AddedRow, TableViewerRowHandle);
+						DataStorage->MapRow(TableViewerUIRowMappingDomain, MappingKey, AddedRow);
+						if (bAddHierarchyTags)
 						{
-							const RowHandle AddedRow = DataStorage->AddRow(RowWidgetTableHandle);
-				
-							DataStorage->SetParentRow(WidgetHierarchyHandle, AddedRow, TableViewerRowHandle);
-							DataStorage->MapRow(TableViewerUIRowMappingDomain, FMapKey(MappingKey), AddedRow);
-							if (bAddHierarchyTags)
-							{
-								DataStorage->AddColumns<FExpandedInUITag>(AddedRow);
-							}
+							DataStorage->AddColumns<FExpandedInUITag>(AddedRow);
 						}
 					}
 				}

@@ -27,8 +27,8 @@ namespace UE::Editor::DataStorage
 
 	SHierarchyViewer::~SHierarchyViewer()
 	{
-			RemoveAllTableViewerUIRows();
-		}
+		RemoveAllTableViewerUIRows();
+	}
 	
 	void SHierarchyViewer::Construct(
 		const FArguments& InArgs,
@@ -307,8 +307,9 @@ namespace UE::Editor::DataStorage
 	{
 		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
 		{
-			const FString TableRowId = GetTableViewerRowMapping(TableViewerIdentifier, Item.RowHandle);
-			if (const RowHandle UIRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, FMapKey(TableRowId)); Storage->IsRowAvailable(UIRow))
+			FMapKey MappingKey;
+			GetTableViewerRowMapping(TableViewerIdentifier, Item.RowHandle, MappingKey);
+			if (const RowHandle UIRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, MappingKey); Storage->IsRowAvailable(UIRow))
 			{
 				if (bExpanded)
 				{
@@ -480,25 +481,27 @@ namespace UE::Editor::DataStorage
 		return TreeView->IsItemVisible(InItem);
 	}
 	
-	FString SHierarchyViewer::GetTableViewerRowMapping(const FName InTableViewerIdentifier, const RowHandle InRow) const
+	void SHierarchyViewer::GetTableViewerRowMapping(const FName& InTableViewerIdentifier, const RowHandle InRow, FMapKey& OutMapKey) const
 	{
 		if(GetCustomTableViewerRowMapping.IsBound())
 		{
-			if (FString RowMapping = GetCustomTableViewerRowMapping.Execute(InTableViewerIdentifier, InRow); !RowMapping.IsEmpty())
+			GetCustomTableViewerRowMapping.Execute(InTableViewerIdentifier, InRow, OutMapKey);
+			if (OutMapKey.IsSet())
 			{
-				return RowMapping;
+				return;
 			}
 		}
-		return TableViewerUtils::CreateRowMappingKey(InTableViewerIdentifier, InRow);
+		TableViewerUtils::CreateRowMappingKey(InTableViewerIdentifier, InRow, OutMapKey);
 	}
 	
 	RowHandle SHierarchyViewer::AddOrFindTableViewerUIRow(const TableViewerItemPtr InItem) const
 	{
 		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
 		{
-			const FString MappingKey = GetTableViewerRowMapping(TableViewerIdentifier, InItem.RowHandle);
+			FMapKey MappingKey;
+			GetTableViewerRowMapping(TableViewerIdentifier, InItem.RowHandle, MappingKey);
 			// If the row already existed but was removed from TreeView's SparseItemInfos (Searching, Filters, etc.), re-expand it
-			if (const RowHandle ExistingRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, FMapKey(MappingKey)); Storage->IsRowAvailable(ExistingRow))
+			if (const RowHandle ExistingRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, MappingKey); Storage->IsRowAvailable(ExistingRow))
 			{
 				if(Storage->HasColumns<FExpandedInUITag>(ExistingRow) && !TreeView->IsItemExpanded(InItem))
 				{
@@ -511,7 +514,7 @@ namespace UE::Editor::DataStorage
 				const RowHandle AddedRow = Storage->AddRow(Storage->FindTable(TableViewerUtils::GetRowWidgetTableName()));
 				
 				Storage->SetParentRow(Storage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName()), AddedRow, GetWidgetRowHandle());
-				Storage->MapRow(TableViewerUIRowMappingDomain, FMapKey(MappingKey), AddedRow);
+				Storage->MapRow(TableViewerUIRowMappingDomain, MappingKey, AddedRow);
 
 				const bool bIsItemExpandedInTree = TreeView->IsItemExpanded(InItem);
 				if (bIsItemExpandedInTree != bExpandNewRows)

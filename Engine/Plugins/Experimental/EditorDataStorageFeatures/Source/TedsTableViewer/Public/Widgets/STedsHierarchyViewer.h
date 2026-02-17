@@ -50,7 +50,7 @@ namespace UE::Editor::DataStorage
 	class SHierarchyViewer : public SCompoundWidget, public ITableViewer
 	{
 	friend class STedsCompositeHierarchyViewer;
-	
+		
 	public:
 		
 		enum class EExpansionState : uint8
@@ -174,7 +174,7 @@ namespace UE::Editor::DataStorage
 		
 	protected:
 		
-		FString GetTableViewerRowMapping(const FName InTableViewerIdentifier, const RowHandle InRow) const;
+		void GetTableViewerRowMapping(const FName& InTableViewerIdentifier, const RowHandle InRow, FMapKey& OutMapKey) const;
 		
 		RowHandle AddOrFindTableViewerUIRow(const TableViewerItemPtr InItem) const;
 

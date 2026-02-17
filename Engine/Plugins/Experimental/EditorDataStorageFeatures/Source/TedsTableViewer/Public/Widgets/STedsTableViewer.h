@@ -153,7 +153,7 @@ namespace UE::Editor::DataStorage
 
 	protected:
 	
-		FString GetTableViewerRowMapping(const FName InTableViewerIdentifier, const RowHandle InRow) const;
+		void GetTableViewerRowMapping(const FName& InTableViewerIdentifier, const RowHandle InRow, FMapKey& OutMapKey) const;
 
 		RowHandle AddOrFindTableViewerUIRow(const TableViewerItemPtr InItem) const;
 
