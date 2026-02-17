@@ -49,11 +49,11 @@ bool ULandscapeHLODBuilder::ComputeHLODHash(FHLODHashBuilder& HashBuilder, const
 		return false;
 	}
 	
-	// Base lanscape HLOD key, changing this will force a rebuild of all landscape HLODs
+	// Base landscape HLOD key, changing this will force a rebuild of all landscape HLODs
 	FString HLODBaseKey = "51EDA4343E26409DA6ABEACE14C138D1";
 	HashBuilder.HashField(HLODBaseKey, TEXT("LandscapeHLODBuilderBaseKey"));
 
-	ALandscapeProxy* LSProxy = LSComponent->GetLandscapeProxy();
+	const ALandscapeProxy* LSProxy = LSComponent->GetLandscapeProxy();
 
 	// LS LOD setup
 	HashBuilder.HashField(LSProxy->GetLODScreenSizeArray(), TEXT("LODScreenSize"));
@@ -69,18 +69,25 @@ bool ULandscapeHLODBuilder::ComputeHLODHash(FHLODHashBuilder& HashBuilder, const
 
 	// LS Materials
 	{
-		TArray<UMaterialInterface*> UsedMaterials;
-		if (LSProxy->bUseDynamicMaterialInstance)
+		if (LSProxy->HLODMaterialOverride)
 		{
-			HashBuilder << LSComponent->MaterialInstancesDynamic;
+			HashBuilder << LSProxy->HLODMaterialOverride;
 		}
 		else
 		{
-			HashBuilder << LSComponent->MaterialInstances;
+			if (LSProxy->bUseDynamicMaterialInstance)
+			{
+				HashBuilder << LSComponent->MaterialInstancesDynamic;
+			}
+			else
+			{
+				HashBuilder << LSComponent->MaterialInstances;
+			}
+
+			HashBuilder << LSComponent->OverrideMaterial;
 		}
 
-		HashBuilder << LSComponent->OverrideMaterial;
-		HashBuilder << LSComponent->OverrideHoleMaterial;
+		HashBuilder << LSComponent->OverrideHoleMaterial;  //Hole material matters regardless of which base material is used.
 	}
 
 	// Nanite enabled?
