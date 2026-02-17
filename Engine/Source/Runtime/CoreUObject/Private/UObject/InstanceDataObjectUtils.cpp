@@ -305,7 +305,7 @@ namespace UE
 
 	bool bEverCreatedIDO = false;
 
-	bool bEnableIDOSupport = true;
+	bool bEnableIDOSupport = false;
 	bool bEverEnabledIDOSupport = true;
 	FAutoConsoleVariableRef EnableIDOSupportCVar(
 		TEXT("IDO.Enable"),
