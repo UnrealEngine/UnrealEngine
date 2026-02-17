@@ -132,7 +132,7 @@ void UTedsAssetDataFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 			[](IQueryContext& Context, RowHandle Row, const FAssetPathColumn_Experimental& AssetPathColumn)
 			{
 				// Only do work if the state in the world doesn't match TEDS already
-				if (!UE::Editor::ContentBrowser::ExtensionUtils::IsFolderFavorite(AssetPathColumn.Path.ToString()))
+				if (!UE::Editor::ContentBrowser::ExtensionUtils::IsFolderFavorite(FContentBrowserItemPath(AssetPathColumn.Path.ToString(), EContentBrowserPathType::Internal)))
 				{
 					Context.PushCommand(FSetFolderFavoriteCommand{.FolderPath = AssetPathColumn.Path.ToString(), .bFavorite = true});
 				}
@@ -151,7 +151,7 @@ void UTedsAssetDataFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvid
 				[](IQueryContext& Context, RowHandle Row, const FAssetPathColumn_Experimental& AssetPathColumn)
 				{
 					// Only do work if the state in the world doesn't match TEDS already
-					if (UE::Editor::ContentBrowser::ExtensionUtils::IsFolderFavorite(AssetPathColumn.Path.ToString()))
+					if (UE::Editor::ContentBrowser::ExtensionUtils::IsFolderFavorite(FContentBrowserItemPath(AssetPathColumn.Path.ToString(), EContentBrowserPathType::Internal)))
 					{
 						Context.PushCommand(FSetFolderFavoriteCommand{.FolderPath = AssetPathColumn.Path.ToString(), .bFavorite = false});
 					}

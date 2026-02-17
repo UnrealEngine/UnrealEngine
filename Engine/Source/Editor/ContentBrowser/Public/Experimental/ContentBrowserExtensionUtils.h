@@ -28,7 +28,7 @@ namespace UE::Editor::ContentBrowser::ExtensionUtils
 
 	// Returns if this folder has been marked as a favorite folder
 	UE_EXPERIMENTAL(5.8, "The Content Browser extension utils are experimental hooks that may be removed in the future")
-	CONTENTBROWSER_API bool IsFolderFavorite(const FString& FolderPath);
+	CONTENTBROWSER_API bool IsFolderFavorite(const FContentBrowserItemPath& ItemPath);
 
 	// Set if a folder is favorite
 	UE_EXPERIMENTAL(5.8, "The Content Browser extension utils are experimental hooks that may be removed in the future")
