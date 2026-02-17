@@ -141,6 +141,11 @@ struct FShaderCompileMemoryUsage
 	* The amount of physical memory used.
 	*/
 	uint64 PhysicalMemory;
+
+	/**
+	 * The number of active shader compiler workers
+	 */
+	int32 ActiveWorkerCount;
 };
 
 /** Function signature to iterate over shader compile jobs (single and pipeline jobs). */
@@ -256,18 +261,27 @@ private:
 	/** Tracks the last time that this thread checked if the workers were still active. */
 	double LastCheckForWorkersTime = 0.0;
 
+	/** Tracks the last time the per worker memory usage was checked. This is expensive to query, so if recent enough not queried again. */
+	double LastCheckForWorkersMemoryUsageTime = 0.0;
+
 	/** Whether to read/write files for SCW in parallel (can help situations when this takes too long for a number of reasons) */
 	bool bParallelizeIO = false;
 
 	/** List of jobs that have been backlogged when workers had to be closed due to reaching memory limits. These jobs will be picked up first before new jobs are pulled from the manager job queue. */
 	TArray<FShaderCommonCompileJobPtr> BackloggedJobs;
 
+	/** Is dynamic SCW budget enabled? When enabled, the SCW budget is adjusted based on current memory needs */
+	bool bDynamicSCWBudgetEnabled;
+	/** Memory to reserve in MiB when running the dynamic budget */
+	int32 DynamicSCWBudgetReserveInMiB;
+	/** Granularity of SCW budget. This is to reduce the frequency of changes, limiting it to significant changes */
+	int32 DynamicSCWBudgetGranularityInMiB;
+
 	struct FMemoryMonitoringState
 	{
 		double LastTimeOfMemoryLimitPoll = 0.0;
-		double LastTimeOfSuspeningOrResumingWorkers = 0.0;
+		double LastTimeOfSuspendingOrResumingWorkers = 0.0;
 		bool bHasFailedToSuspendWorkers = false;
-		bool bHasSuspendedWorkers = false;
 	}
 	MemoryMonitoringState;
 
@@ -338,8 +352,8 @@ private:
 	/** Returns the number of suspended workers. Only call inside the critical section WorkerInfosLock. */
 	int32 GetNumberOfSuspendedWorkersUnsafe() const;
 
-	/** Retrieves memory usage of each individual worker */
-	void RetrievePerWorkerMemoryUsage(TArray<FWorkerMemoryUsage>& OutWorkerMemoryUsage) const;
+	/** Caches memory usage of each individual worker into PerWorkerMemoryUsage if stale */
+	void CachePerWorkerMemoryUsage();
 
 	/** Calculates median virtual memory usage from worker memory list */
 	uint64 GetPerWorkerVirtualMemoryMedian(const TArray<FWorkerMemoryUsage>& InWorkerMemoryUsage) const;
@@ -371,11 +385,11 @@ private:
 	/** Checks it the memory limit for shader compile workers has been exceeded and suspend workers as needed. */
 	void CheckMemoryLimitViolation();
 
-	/** Queries the memory status of all worker processes. */
-	bool QueryMemoryStatus(const FShaderCompileMemoryUsage& InSCMemoryUsage, FShaderCompilerJobMemoryLimitInfo& OutInfo);
-
 	/** Queries the status if the worker processes have violated the memory limitation. */
 	bool QueryMemoryLimitViolationStatus(const FShaderCompileMemoryUsage& InSCMemoryUsage, FShaderCompilerJobMemoryLimitInfo& OutInfo);
+
+	/** Dynamically adapts the SCW memory budget to fit within current memory constraints. */
+	void UpdateDynamicSCWMemoryBudget(const FShaderCompileMemoryUsage& InSCMemoryUsage);
 };
 
 class FShaderCompileUtilities
@@ -926,7 +940,8 @@ struct FShaderCompilerMemoryLimits
 };
 
 extern ENGINE_API FShaderCompilerMemoryLimits GetShaderCompilerCurrentMemoryLimits();
-extern ENGINE_API void SetShaderCompilerTargetMemoryLimitInMiB(int64 NewLimit);
+extern ENGINE_API void SetShaderCompilerTargetMemoryLimitInMiB(int32 NewLimit);
+extern ENGINE_API void SetShaderCompilerAssetMemoryLoanInMiB(int32 NewLoan);
 
 /**  
  * Manager of asynchronous and parallel shader compilation.

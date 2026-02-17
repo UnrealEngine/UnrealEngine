@@ -66,6 +66,14 @@ public:
 	 */
 	CORE_API void SetMaxConcurrency(int32 MaxConcurrency = -1);
 
+	/**
+	 *  Return the estimated memory currently used by this thread pool, if supported, or -1 if not.
+	 */
+	CORE_API virtual int64 GetEstimatedMemory() const
+	{
+		return -1ll;
+	}
+
 	CORE_API void AddQueuedWork(IQueuedWork* InQueuedWork, EQueuedWorkPriority InPriority = EQueuedWorkPriority::Normal) override;
 	CORE_API bool RetractQueuedWork(IQueuedWork* InQueuedWork) override;
 	CORE_API int32 GetNumThreads() const override;

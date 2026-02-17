@@ -35,7 +35,10 @@ void FWindowsResourceProcessTreeMemory::Reset()
 
 void FWindowsResourceProcessTreeMemory::CacheSystemProcessIds()
 {
-	RebuildSystemProcessIdList();
+	if (!bCachedSystemProcessIds)
+	{
+		RebuildSystemProcessIdList();
+	}
 	bCachedSystemProcessIds = true;
 }
 
