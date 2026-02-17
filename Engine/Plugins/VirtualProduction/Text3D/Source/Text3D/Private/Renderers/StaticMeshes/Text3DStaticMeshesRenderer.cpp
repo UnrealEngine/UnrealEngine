@@ -66,6 +66,12 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 {
 	const UText3DComponent* TextComponent = GetText3DComponent();
 
+	if (!TextRoot)
+	{
+		UE_LOG(LogText3D, Warning, TEXT("Invalid root component for %s renderer, cannot proceed!"), *GetFriendlyName().ToString())
+		return;
+	}
+
 	if (InParameters.CurrentFlag == EText3DRendererFlags::Geometry)
 	{
 		AllocateComponents(TextComponent->GetCharacterCount());
@@ -105,17 +111,22 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 		{
 			if (CharacterMeshes.IsValidIndex(InIndex))
 			{
-				UStaticMeshComponent* const StaticMeshComponent = CharacterMeshes[InIndex];
-				StaticMeshComponent->bAlwaysCreatePhysicsState = false;
-				StaticMeshComponent->SetCollisionEnabled(CollisionEnabled);
-
-				if (const FText3DCachedMesh* CachedMesh = InCharacter->GetGlyphMesh())
+				if (UStaticMeshComponent* const StaticMeshComponent = CharacterMeshes[InIndex])
 				{
-					StaticMeshComponent->SetStaticMesh(CachedMesh->StaticMesh);
+					StaticMeshComponent->bAlwaysCreatePhysicsState = false;
+					StaticMeshComponent->SetCollisionEnabled(CollisionEnabled);
+					if (const FText3DCachedMesh* CachedMesh = InCharacter->GetGlyphMesh())
+					{
+						StaticMeshComponent->SetStaticMesh(CachedMesh->StaticMesh);
+					}
+					else
+					{
+						StaticMeshComponent->SetStaticMesh(nullptr);
+					}
 				}
 				else
 				{
-					StaticMeshComponent->SetStaticMesh(nullptr);
+					UE_LOG(LogText3D, Warning, TEXT("Invalid component object for character %i"), InIndex)
 				}
 			}
 			else
@@ -147,7 +158,14 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 
 			if (CharacterMeshes.IsValidIndex(InIndex))
 			{
-				CharacterMeshes[InIndex]->SetRelativeTransform(CharacterTransform);
+				if (UStaticMeshComponent* CharacterMeshComponent = CharacterMeshes[InIndex])
+				{
+					CharacterMeshComponent->SetRelativeTransform(CharacterTransform);
+				}
+				else
+				{
+					UE_LOG(LogText3D, Warning, TEXT("Invalid component object for character %i"), InIndex)
+				}
 			}
 			else
 			{
@@ -169,29 +187,35 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 		{
 			if (CharacterMeshes.IsValidIndex(InIndex))
 			{
-				UStaticMeshComponent* StaticMeshComponent = CharacterMeshes[InIndex];
-				for (int32 GroupIndex = 0; GroupIndex < static_cast<int32>(EText3DGroupType::TypeCount); GroupIndex++)
+				if (UStaticMeshComponent* CharacterMeshComponent = CharacterMeshes[InIndex])
 				{
-					const int32 MaterialIndex = StaticMeshComponent->GetMaterialIndex(SlotNames[GroupIndex]);
-
-					if (MaterialIndex == INDEX_NONE)
+					for (int32 GroupIndex = 0; GroupIndex < static_cast<int32>(EText3DGroupType::TypeCount); GroupIndex++)
 					{
-						continue;
+						const int32 MaterialIndex = CharacterMeshComponent->GetMaterialIndex(SlotNames[GroupIndex]);
+
+						if (MaterialIndex == INDEX_NONE)
+						{
+							continue;
+						}
+
+						const EText3DGroupType GroupType = static_cast<EText3DGroupType>(GroupIndex);
+						const FName StyleTag = InCharacter->GetStyleTag();
+
+						FMaterialParameters Parameters;
+						Parameters.Group = GroupType;
+						Parameters.Tag = StyleTag;
+
+						UMaterialInterface* Material = MaterialExtension->GetMaterial(Parameters);
+
+						if (Material != CharacterMeshComponent->GetMaterial(MaterialIndex))
+						{
+							CharacterMeshComponent->SetMaterial(MaterialIndex, Material);
+						}
 					}
-
-					const EText3DGroupType GroupType = static_cast<EText3DGroupType>(GroupIndex);
-					const FName StyleTag = InCharacter->GetStyleTag();
-
-					FMaterialParameters Parameters;
-					Parameters.Group = GroupType;
-					Parameters.Tag = StyleTag;
-
-					UMaterialInterface* Material = MaterialExtension->GetMaterial(Parameters);
-
-					if (Material != StaticMeshComponent->GetMaterial(MaterialIndex))
-					{
-						StaticMeshComponent->SetMaterial(MaterialIndex, Material);
-					}
+				}
+				else
+				{
+					UE_LOG(LogText3D, Warning, TEXT("Invalid component object for character %i"), InIndex)
 				}
 			}
 			else
@@ -210,14 +234,20 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 		{
 			if (CharacterMeshes.IsValidIndex(InIndex))
 			{
-				UStaticMeshComponent* StaticMeshComponent = CharacterMeshes[InIndex];
-				StaticMeshComponent->SetHiddenInGame(TextComponent->bHiddenInGame);
-				StaticMeshComponent->SetVisibility(TextComponent->GetVisibleFlag() && InCharacter->GetVisibility());
-				StaticMeshComponent->SetCastShadow(RenderingExtension->GetTextCastShadow());
-				StaticMeshComponent->SetCastHiddenShadow(RenderingExtension->GetTextCastHiddenShadow());
-				StaticMeshComponent->SetAffectDynamicIndirectLighting(RenderingExtension->GetTextAffectDynamicIndirectLighting());
-				StaticMeshComponent->SetAffectIndirectLightingWhileHidden(RenderingExtension->GetTextAffectIndirectLightingWhileHidden());
-				StaticMeshComponent->SetHoldout(RenderingExtension->GetTextHoldout());
+				if (UStaticMeshComponent* CharacterMeshComponent = CharacterMeshes[InIndex])
+				{
+					CharacterMeshComponent->SetHiddenInGame(TextComponent->bHiddenInGame);
+					CharacterMeshComponent->SetVisibility(TextComponent->GetVisibleFlag() && InCharacter->GetVisibility());
+					CharacterMeshComponent->SetCastShadow(RenderingExtension->GetTextCastShadow());
+					CharacterMeshComponent->SetCastHiddenShadow(RenderingExtension->GetTextCastHiddenShadow());
+					CharacterMeshComponent->SetAffectDynamicIndirectLighting(RenderingExtension->GetTextAffectDynamicIndirectLighting());
+					CharacterMeshComponent->SetAffectIndirectLightingWhileHidden(RenderingExtension->GetTextAffectIndirectLightingWhileHidden());
+					CharacterMeshComponent->SetHoldout(RenderingExtension->GetTextHoldout());
+				}
+				else
+				{
+					UE_LOG(LogText3D, Warning, TEXT("Invalid component object for character %i"), InIndex)
+				}
 			}
 			else
 			{
@@ -278,6 +308,12 @@ FBox UText3DStaticMeshesRenderer::OnCalculateBounds() const
 
 void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 {
+	CharacterMeshes.RemoveAll([](const UStaticMeshComponent* InComponent)
+		{
+			return !InComponent;
+		}
+	);
+
 	if (CharacterMeshes.Num() == InCount)
 	{
 		return;
@@ -322,7 +358,7 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 		for (int32 CharacterIndex = 0; CharacterIndex < RemainingCharacterCountPositive; ++CharacterIndex)
 		{
 			UStaticMeshComponent* MeshComponent = nullptr;
-			if (!CharacterMeshesPool.IsEmpty())
+			while (!CharacterMeshesPool.IsEmpty() && !MeshComponent)
 			{
 				MeshComponent = CharacterMeshesPool.Pop();
 			}
