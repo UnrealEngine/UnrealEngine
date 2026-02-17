@@ -41,6 +41,11 @@ public:
 		Super::Unlock();
 	}
 
+	bool TryReadLock()
+	{
+		return Super::TryLockShared();
+	}
+
 	bool TryWriteLock()
 	{
 		return Super::TryLock();

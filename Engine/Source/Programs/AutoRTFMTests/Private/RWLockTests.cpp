@@ -205,26 +205,51 @@ TEMPLATE_TEST_CASE("TransactionallySafeRWLock.NestedScopeLock", "[ScopeLock]", U
 	}
 }
 
-TEMPLATE_TEST_CASE("TransactionallySafeRWLock.ScopeLock.FailedTryWriteInTransaction", "[ScopeLock]", UE::TReadScopeLock<FTransactionallySafeRWLock>, UE::TWriteScopeLock<FTransactionallySafeRWLock>)
+TEMPLATE_TEST_CASE("TransactionallySafeRWLock.ScopeLock.FailedTryInTransaction", "[ScopeLock]", UE::TReadScopeLock<FTransactionallySafeRWLock>, UE::TWriteScopeLock<FTransactionallySafeRWLock>)
 {
 	FTransactionallySafeRWLock RWLock;
 	TestType Lock(RWLock);
 
-	SECTION("Abort")
+	SECTION("TryWrite")
 	{
-		AutoRTFM::Testing::Abort([&]
+		SECTION("Abort")
 		{
-			REQUIRE(!RWLock.TryWriteLock());
-			AutoRTFM::CascadingAbortTransaction();
-		});
+			AutoRTFM::Testing::Abort([&]
+			{
+				REQUIRE(!RWLock.TryWriteLock());
+				AutoRTFM::CascadingAbortTransaction();
+			});
+		}
+
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				REQUIRE(!RWLock.TryWriteLock());
+			});
+		}
 	}
 
-	SECTION("Commit")
+	// A perfect RW lock would allow multiple TryReads to occur safely, even inside a transaction. For now, we
+	// pessimize read locks in the closed, and so the second TryRead is not expected to succeed. #jira SOL-7429
+	SECTION("TryRead")
 	{
-		AutoRTFM::Testing::Commit([&]
+		SECTION("Abort")
 		{
-			REQUIRE(!RWLock.TryWriteLock());
-		});
+			AutoRTFM::Testing::Abort([&]
+			{
+				REQUIRE(!RWLock.TryReadLock());
+				AutoRTFM::CascadingAbortTransaction();
+			});
+		}
+
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				REQUIRE(!RWLock.TryReadLock());
+			});
+		}
 	}
 }
 
@@ -300,6 +325,43 @@ TEST_CASE("TransactionallySafeRWLock.TryWriteLock")
 	}
 }
 
+TEST_CASE("TransactionallySafeRWLock.TryReadLock")
+{
+	SECTION("Declared Outside Transaction")
+	{
+		FTransactionallySafeRWLock RWLock;
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(RWLock.TryReadLock());
+			AutoRTFM::AbortTransaction();
+		});
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(RWLock.TryReadLock());
+			RWLock.WriteUnlock();
+		});
+	}
+
+	SECTION("Declared Inside Transaction")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			FTransactionallySafeRWLock RWLock;
+			REQUIRE(RWLock.TryReadLock());
+			AutoRTFM::AbortTransaction();
+		});
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FTransactionallySafeRWLock RWLock;
+			REQUIRE(RWLock.TryReadLock());
+			RWLock.WriteUnlock();
+		});
+	}
+}
+
 TEST_CASE("TransactionallySafeRWLock.NestedTryWriteLock")
 {
 	SECTION("Abort(Abort(TryWriteLock))")
@@ -361,6 +423,67 @@ TEST_CASE("TransactionallySafeRWLock.NestedTryWriteLock")
 	}
 }
 
+TEST_CASE("TransactionallySafeRWLock.NestedTryReadLock")
+{
+	SECTION("Abort(Abort(TryReadLock))")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			FTransactionallySafeRWLock RWLock;
+
+			AutoRTFM::Testing::Abort([&]
+			{
+				REQUIRE(RWLock.TryReadLock());
+				AutoRTFM::CascadingAbortTransaction();
+			});
+		});
+	}
+
+	SECTION("Commit(Abort(TryReadLock))")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			FTransactionallySafeRWLock RWLock;
+
+			AutoRTFM::Testing::Abort([&]
+			{
+				REQUIRE(RWLock.TryReadLock());
+				AutoRTFM::AbortTransaction();
+			});
+		});
+	}
+
+	SECTION("Abort(Commit(TryReadLock))")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			FTransactionallySafeRWLock RWLock;
+
+			AutoRTFM::Testing::Commit([&]
+			{
+				REQUIRE(RWLock.TryReadLock());
+			});
+
+			AutoRTFM::AbortTransaction();
+		});
+	}
+
+	SECTION("Commit(Commit(TryReadLock))")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			FTransactionallySafeRWLock RWLock;
+
+			AutoRTFM::Testing::Commit([&]
+			{
+				REQUIRE(RWLock.TryReadLock());
+			});
+
+			RWLock.ReadUnlock();
+		});
+	}
+}
+
 TEMPLATE_TEST_CASE("TransactionallySafeRWLock.RWScopeLock.ScopeLockThenTryWriteLock", "[ScopeLock]", UE::TReadScopeLock<FTransactionallySafeRWLock>, UE::TWriteScopeLock<FTransactionallySafeRWLock>)
 {
 	SECTION("Lock, Abort(TryWrite)")
@@ -387,7 +510,33 @@ TEMPLATE_TEST_CASE("TransactionallySafeRWLock.RWScopeLock.ScopeLockThenTryWriteL
 	}
 }
 
-TEST_CASE("TransactionallySafeRWLock.MultipleTryWriteLocks")
+TEMPLATE_TEST_CASE("TransactionallySafeRWLock.RWScopeLock.ScopeLockThenTryReadLock", "[ScopeLock]", UE::TReadScopeLock<FTransactionallySafeRWLock>, UE::TWriteScopeLock<FTransactionallySafeRWLock>)
+{
+	SECTION("Lock, Abort(TryRead)")
+	{
+		FTransactionallySafeRWLock RWLock;
+		TestType Lock(RWLock);
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(!RWLock.TryReadLock());
+			AutoRTFM::CascadingAbortTransaction();
+		});
+	}
+
+	SECTION("Lock, Commit(TryRead)")
+	{
+		FTransactionallySafeRWLock RWLock;
+		TestType Lock(RWLock);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(!RWLock.TryReadLock());
+		});
+	}
+}
+
+TEST_CASE("TransactionallySafeRWLock.MultipleTryLocks")
 {
 	SECTION("TryWrite, TryWrite, Unlock")
 	{
@@ -395,6 +544,23 @@ TEST_CASE("TransactionallySafeRWLock.MultipleTryWriteLocks")
 		REQUIRE(RWLock.TryWriteLock());
 		REQUIRE(!RWLock.TryWriteLock());
 		RWLock.WriteUnlock();
+	}
+
+	SECTION("TryWrite, TryRead, Unlock")
+	{
+		FTransactionallySafeRWLock RWLock;
+		REQUIRE(RWLock.TryWriteLock());
+		REQUIRE(!RWLock.TryReadLock());
+		RWLock.WriteUnlock();
+	}
+
+	SECTION("TryRead, TryRead, Unlock")
+	{
+		FTransactionallySafeRWLock RWLock;
+		REQUIRE(RWLock.TryReadLock());
+		REQUIRE(RWLock.TryReadLock());
+		RWLock.ReadUnlock();
+		RWLock.ReadUnlock();
 	}
 
 	SECTION("TryWrite, Commit(TryWrite), Unlock")
@@ -406,6 +572,41 @@ TEST_CASE("TransactionallySafeRWLock.MultipleTryWriteLocks")
 			REQUIRE(!RWLock.TryWriteLock());
 		});
 		RWLock.WriteUnlock();
+	}
+
+	SECTION("TryWrite, Commit(TryRead), Unlock")
+	{
+		FTransactionallySafeRWLock RWLock;
+		REQUIRE(RWLock.TryWriteLock());
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(!RWLock.TryReadLock());
+		});
+		RWLock.WriteUnlock();
+	}
+
+	SECTION("TryRead, Commit(TryWrite), Unlock")
+	{
+		FTransactionallySafeRWLock RWLock;
+		REQUIRE(RWLock.TryReadLock());
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(!RWLock.TryWriteLock());
+		});
+		RWLock.ReadUnlock();
+	}
+
+	// A perfect RW lock would allow multiple TryReads to occur safely, even inside a transaction. For now, we
+	// pessimize read locks in the closed, and so the second TryRead is not expected to succeed. #jira SOL-7429
+	SECTION("TryRead, Commit(TryRead), Unlock")
+	{
+		FTransactionallySafeRWLock RWLock;
+		REQUIRE(RWLock.TryReadLock());
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(!RWLock.TryReadLock());
+		});
+		RWLock.ReadUnlock();
 	}
 
 	SECTION("TryWrite, Abort(TryWrite), Unlock")
@@ -470,6 +671,19 @@ TEST_CASE("TransactionallySafeRWLock.MultipleTryWriteLocks")
 		});
 	}
 
+	// A perfect RW lock would allow multiple TryReads to occur safely, even inside a transaction. For now, we
+	// pessimize read locks in the closed, and so the second TryRead is not expected to succeed. #jira SOL-7429
+	SECTION("Abort(TryRead, TryRead)")
+	{
+		FTransactionallySafeRWLock RWLock;
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(RWLock.TryReadLock());
+			REQUIRE(!RWLock.TryReadLock());
+			AutoRTFM::AbortTransaction();
+		});
+	}
+
 	SECTION("Commit(TryWrite, TryWrite, Unlock)")
 	{
 		AutoRTFM::Testing::Commit([&]
@@ -481,6 +695,19 @@ TEST_CASE("TransactionallySafeRWLock.MultipleTryWriteLocks")
 		});
 	}
 
+	// A perfect RW lock would allow multiple TryReads to occur safely, even inside a transaction. For now, we
+	// pessimize read locks in the closed, and so the second TryRead is not expected to succeed. #jira SOL-7429
+	SECTION("Commit(TryRead, TryRead, Unlock)")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			FTransactionallySafeRWLock RWLock;
+			REQUIRE(RWLock.TryReadLock());
+			REQUIRE(!RWLock.TryReadLock());
+			RWLock.ReadUnlock();
+		});
+	}
+
 	SECTION("Abort(TryWrite, TryWrite, Unlock)")
 	{
 		AutoRTFM::Testing::Abort([&]
@@ -489,6 +716,20 @@ TEST_CASE("TransactionallySafeRWLock.MultipleTryWriteLocks")
 			REQUIRE(RWLock.TryWriteLock());
 			REQUIRE(!RWLock.TryWriteLock());
 			RWLock.WriteUnlock();
+			AutoRTFM::AbortTransaction();
+		});
+	}
+
+	// A perfect RW lock would allow multiple TryReads to occur safely, even inside a transaction. For now, we
+	// pessimize read locks in the closed, and so the second TryRead is not expected to succeed. #jira SOL-7429
+	SECTION("Abort(TryRead, TryRead, Unlock)")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			FTransactionallySafeRWLock RWLock;
+			REQUIRE(RWLock.TryReadLock());
+			REQUIRE(!RWLock.TryReadLock());
+			RWLock.ReadUnlock();
 			AutoRTFM::AbortTransaction();
 		});
 	}

@@ -128,29 +128,45 @@ struct FTransactionallySafeSharedMutexDefinition
 
 	[[nodiscard]] bool TryLock()
 	{
-		if (!AutoRTFM::IsIdle())
-		{
-			bool Ret = false;
+		return AutoRTFM::IsIdle()
+			? State->Mutex.TryLock()
+			: TryLockWithinTransaction();
+	}
 
+	[[nodiscard]] bool TryLockShared()
+	{
+		return AutoRTFM::IsIdle()
+			? State->Mutex.TryLockShared()
+			: TryLockWithinTransaction();
+	}
+
+
+private:
+	UE_NONCOPYABLE(FTransactionallySafeSharedMutexDefinition)
+
+	[[nodiscard]] bool TryLockWithinTransaction()
+	{
+		checkSlow(!AutoRTFM::IsIdle());
+
+		// The transactional system which can increment TransactionalLockCount
+		// is always single-threaded, thus this is safe to access without atomicity.
+		// For TryLock we should only lock when we have a 0 count as no one owns this lock
+		bool LockTaken = false;
+
+		if (State->TransactionalLockCount == 0)
+		{
 			UE_AUTORTFM_OPEN
 			{
-				// The transactional system which can increment TransactionalLockCount
-				// is always single-threaded, thus this is safe to check without atomicity.
-				// For TryLock we should only lock when we have a 0 count as no one owns this lock
-				if (0 == State->TransactionalLockCount)
+				if (State->Mutex.TryLock())
 				{
-					Ret = State->Mutex.TryLock();
-				}
-
-				if (Ret)
-				{
-					State->TransactionalLockCount += 1;
+					LockTaken = true;
+					State->TransactionalLockCount = 1;
 				}
 			};
 
-			// Only setup the OnAbort if we *did* grab a lock; otherwise, we will not want to do 
+			// Only setup the OnAbort if we *did* grab a lock; otherwise, we will not want to do
 			// anything with the count or lock.
-			if (Ret)
+			if (LockTaken)
 			{
 				// We explicitly copy the state here for the case that `this` was stack
 				// allocated and has already died before the on-abort is hit.
@@ -159,15 +175,10 @@ struct FTransactionallySafeSharedMutexDefinition
 					State.Object->Unlock();
 				};
 			}
-
-			return Ret;
 		}
 
-		return State->Mutex.TryLock();
+		return LockTaken;
 	}
-
-private:
-	UE_NONCOPYABLE(FTransactionallySafeSharedMutexDefinition)
 
 	struct FState final
 	{
