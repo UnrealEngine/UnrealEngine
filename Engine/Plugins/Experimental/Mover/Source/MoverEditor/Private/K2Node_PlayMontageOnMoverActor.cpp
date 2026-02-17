@@ -20,7 +20,7 @@ UK2Node_PlayMontageOnMoverActor::UK2Node_PlayMontageOnMoverActor(const FObjectIn
 
 FText UK2Node_PlayMontageOnMoverActor::GetTooltipText() const
 {
-	return LOCTEXT("K2Node_PlayMontageOnMoverActor_Tooltip", "Plays a Montage on an actor with Mover and SkeletalMesh components. Used for networked animation root motion.");
+	return LOCTEXT("K2Node_PlayMontageOnMoverActor_Tooltip", "Plays a Montage on an actor with Mover and SkeletalMesh components. Used for networked animation root motion.\nThe Primary Visual Component will be used if set, or the first skeletal mesh. See @SetPrimaryVisualComponent");
 }
 
 FText UK2Node_PlayMontageOnMoverActor::GetNodeTitle(ENodeTitleType::Type TitleType) const
