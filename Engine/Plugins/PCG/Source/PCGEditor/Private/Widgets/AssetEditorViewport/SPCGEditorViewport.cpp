@@ -26,7 +26,7 @@ namespace PCGEditorViewportConstants
 class FPCGEditorViewportClient : public FEditorViewportClient
 {
 public:
-	FPCGEditorViewportClient(const TSharedRef<SPCGEditorViewport>& InAssetEditorViewport);
+	FPCGEditorViewportClient(FEditorModeTools* InModeTools, const TSharedRef<SPCGEditorViewport>& InAssetEditorViewport);
 
 	//~ Begin FViewportClient Interface
 	virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
@@ -41,8 +41,8 @@ public:
 	void Reset();
 };
 
-FPCGEditorViewportClient::FPCGEditorViewportClient(const TSharedRef<SPCGEditorViewport>& InAssetEditorViewport)
-	: FEditorViewportClient(/*InModeTools=*/nullptr, InAssetEditorViewport->GetAdvancedPreviewScene(), StaticCastSharedRef<SEditorViewport>(InAssetEditorViewport))
+FPCGEditorViewportClient::FPCGEditorViewportClient(FEditorModeTools* InModeTools, const TSharedRef<SPCGEditorViewport>& InAssetEditorViewport)
+	: FEditorViewportClient(InModeTools, InAssetEditorViewport->GetAdvancedPreviewScene(), StaticCastSharedRef<SEditorViewport>(InAssetEditorViewport))
 {
 	check(PreviewScene);
 
@@ -152,6 +152,8 @@ SPCGEditorViewport::~SPCGEditorViewport()
 
 void SPCGEditorViewport::Construct(const FArguments& InArgs)
 {
+	ModeTools = InArgs._ModeTools;
+	
 	SEditorViewport::Construct(SEditorViewport::FArguments());
 
 	UE::AdvancedPreviewScene::BindDefaultOnSettingsChangedHandler(AdvancedPreviewScene, EditorViewportClient);
@@ -237,7 +239,7 @@ void SPCGEditorViewport::ResetScene()
 
 TSharedRef<FEditorViewportClient> SPCGEditorViewport::MakeEditorViewportClient()
 {
-	EditorViewportClient = MakeShareable(new FPCGEditorViewportClient(SharedThis(this)));
+	EditorViewportClient = MakeShareable(new FPCGEditorViewportClient(ModeTools, SharedThis(this)));
 	EditorViewportClient->SetViewLocation(PCGEditorViewportConstants::DefaultViewLocation);
 	EditorViewportClient->SetViewRotation(PCGEditorViewportConstants::DefaultViewRotation);
 	EditorViewportClient->SetViewLocationForOrbiting(PCGEditorViewportConstants::DefaultViewLocation, PCGEditorViewportConstants::DefaultOrbitDistance);

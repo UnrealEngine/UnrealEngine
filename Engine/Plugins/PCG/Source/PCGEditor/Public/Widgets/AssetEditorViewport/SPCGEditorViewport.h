@@ -13,7 +13,11 @@ class FPCGEditorViewportClient;
 class SPCGEditorViewport : public SAssetEditorViewport, public ICommonEditorViewportToolbarInfoProvider
 {
 public:
-	SLATE_BEGIN_ARGS(SPCGEditorViewport) {}
+	SLATE_BEGIN_ARGS(SPCGEditorViewport)
+			: _ModeTools(nullptr)
+		{}
+
+		SLATE_ARGUMENT(FEditorModeTools*, ModeTools)
 	SLATE_END_ARGS()
 
 	PCGEDITOR_API SPCGEditorViewport();
@@ -55,6 +59,8 @@ protected:
 protected:
 	TSharedPtr<FPCGEditorViewportClient> EditorViewportClient = nullptr;
 	TSharedPtr<FAdvancedPreviewScene> AdvancedPreviewScene = nullptr;
+	
+	FEditorModeTools* ModeTools = nullptr;
 
 	/** Objects used by the scene. Must be managed for GC. */
 	TArray<TObjectPtr<UObject>> ManagedResources;
