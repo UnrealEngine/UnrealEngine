@@ -196,7 +196,6 @@ namespace HomeScreenHelper
 
 	TSharedRef<SWidget> GetRecentProjectListWidget()
 	{
-		constexpr bool bIsEmbedded = true;
 		return SNew(SBox)
 			.Padding(8.f)
 			[
@@ -205,7 +204,7 @@ namespace HomeScreenHelper
 				[
 					// Embedded should not show the HeaderBar and should not allow scrolling
 					FGameProjectGenerationModule::Get()
-						.CreateProjectBrowser(!bIsEmbedded /** ShowHeaderBar */, !bIsEmbedded /** AllowScrolling */)
+						.CreateEmbeddedProjectBrowser()
 				]
 			];
 	}

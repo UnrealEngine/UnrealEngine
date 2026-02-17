@@ -73,6 +73,11 @@ TSharedRef<SWidget> FGameProjectGenerationModule::CreateProjectBrowser(bool bInS
 	return SNew(SProjectBrowser).ShowHeaderBar(bInShowHeaderBar).AllowScrolling(bInAllowScrolling);
 }
 
+TSharedRef<class SWidget> FGameProjectGenerationModule::CreateEmbeddedProjectBrowser()
+{
+	return SNew(SProjectBrowser).IsEmbedded(true);
+}
+
 void FGameProjectGenerationModule::OpenAddCodeToProjectDialog(const FAddToProjectConfig& Config)
 {
 	GameProjectUtils::OpenAddToProjectDialog(Config, EClassDomain::Native);

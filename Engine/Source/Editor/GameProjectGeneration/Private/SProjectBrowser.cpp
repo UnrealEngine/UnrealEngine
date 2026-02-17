@@ -369,6 +369,11 @@ void SProjectBrowser::Construct( const FArguments& InArgs )
 	// Prepare the projects box
 	ProjectsBox = SNew(SVerticalBox);
 
+	// If embedded the HeaderBar and AllowScrolling should not be allowed
+	bIsEmbedded = InArgs._IsEmbedded;
+	const bool ShowHeaderBar = InArgs._ShowHeaderBar && !bIsEmbedded;
+	const bool AllowScrolling = InArgs._AllowScrolling && !bIsEmbedded;
+
 	SAssignNew(ProjectTileView, STileView<TSharedPtr<FProjectItem>>)
 		.ListItemsSource(&FilteredProjectItemsSource)
 		.SelectionMode(ESelectionMode::Single)
@@ -378,10 +383,10 @@ void SProjectBrowser::Construct( const FArguments& InArgs )
 		.OnContextMenuOpening(this, &SProjectBrowser::OnGetContextMenuContent)
 		.OnMouseButtonDoubleClick(this, &SProjectBrowser::HandleProjectItemDoubleClick)
 		.OnSelectionChanged(this, &SProjectBrowser::HandleProjectViewSelectionChanged)
-		.AllowOverscroll(InArgs._AllowScrolling ? EAllowOverscroll::Yes : EAllowOverscroll::No)
-		.ConsumeMouseWheel(InArgs._AllowScrolling ? EConsumeMouseWheel::Always : EConsumeMouseWheel::Never)
-		.ScrollbarVisibility(InArgs._AllowScrolling ? EVisibility::Visible : EVisibility::Collapsed)
-		.WheelScrollMultiplier(InArgs._AllowScrolling ? GetGlobalScrollAmount() : 0.f)
+		.AllowOverscroll(AllowScrolling ? EAllowOverscroll::Yes : EAllowOverscroll::No)
+		.ConsumeMouseWheel(AllowScrolling ? EConsumeMouseWheel::Always : EConsumeMouseWheel::Never)
+		.ScrollbarVisibility(AllowScrolling ? EVisibility::Visible : EVisibility::Collapsed)
+		.WheelScrollMultiplier(AllowScrolling ? GetGlobalScrollAmount() : 0.f)
 		.ItemHeight(ProjectBrowserDefs::ProjectTileHeight+9)
 		.ItemWidth(ProjectBrowserDefs::ProjectTileWidth+9);
 
@@ -435,7 +440,7 @@ void SProjectBrowser::Construct( const FArguments& InArgs )
 		.AutoHeight()
 		[
 			SNew(SHorizontalBox)
-			.Visibility(InArgs._ShowHeaderBar ? EVisibility::Visible : EVisibility::Collapsed)
+			.Visibility(ShowHeaderBar ? EVisibility::Visible : EVisibility::Collapsed)
 
 			+ SHorizontalBox::Slot()
 			.Padding(FMargin(0, 0, 5.f, 5))

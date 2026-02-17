@@ -64,9 +64,13 @@ public:
 	SLATE_BEGIN_ARGS(SProjectBrowser)
 		: _ShowHeaderBar(true)
 		, _AllowScrolling(true)
+		, _IsEmbedded(false)
 	{}
 		SLATE_ARGUMENT(bool, ShowHeaderBar)
 		SLATE_ARGUMENT(bool, AllowScrolling)
+
+		/** If true it will show the embedded version of the ProjectBrowser */
+		SLATE_ARGUMENT(bool, IsEmbedded)
 		SLATE_ARGUMENT(FProjectSelectionChanged, OnSelectionChanged);
 	SLATE_END_ARGS()
 
@@ -189,6 +193,9 @@ private:
 	FString CurrentSelectedProjectPath;
 
 	bool IsOnlineContentFinished;
+
+	/** If true it will show the embedded version of the ProjectBrowser */
+	bool bIsEmbedded;
 
 	// Holds a delegate that is executed when the new project screen is being requested.
 	FNewProjectScreenRequested NewProjectScreenRequestedDelegate;

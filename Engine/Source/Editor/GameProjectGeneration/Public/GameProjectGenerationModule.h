@@ -61,7 +61,11 @@ public:
 	virtual TSharedRef<class SWidget> CreateNewClassDialog(const UClass* InClass);
 
 	/** Creates the project browser widget */
+	UE_DEPRECATED(5.8, "Use CreateEmbeddedProjectBrowser")
 	virtual TSharedRef<class SWidget> CreateProjectBrowser(bool bInShowHeaderBar = true, bool bInAllowScrolling = true);
+
+	/** Creates the embedded project browser widget */
+	virtual TSharedRef<class SWidget> CreateEmbeddedProjectBrowser();
 
 	/** 
 	 * Opens a dialog to add code files to the current project. 
