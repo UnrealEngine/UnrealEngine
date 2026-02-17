@@ -710,6 +710,9 @@ namespace InstallBundleUtil
 		FContentRequestSharedContext& operator=(FContentRequestSharedContext&& Other) = default;
 
 		TMap<FInstallBundleSourceType, TUniquePtr<IBundleSourceContentRequestSharedContext>> BundleSourceSharedContext;
+
+		// (Optional) - can be used to pass a list of requested bundles to IInstallBundleSource implementations
+		TArray<FName> RequestedBundles;	
 	};
 	using FContentRequestSharedContextPtr = TSharedPtr<FContentRequestSharedContext>;
 } // InstallBundleUtil
