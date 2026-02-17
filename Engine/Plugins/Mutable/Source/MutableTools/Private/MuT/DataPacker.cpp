@@ -353,7 +353,6 @@ namespace UE::Mutable::Private
                 uint64 NewState = CurrentSemantics;
                 NewState |= (UINT64_C(1)<< uint32(EMeshBufferSemantic::VertexIndex));
                 RecurseWithState( op->Base.child(), NewState );
-                RecurseWithState( op->Target.child(), NewState );
                 break;
              }
 

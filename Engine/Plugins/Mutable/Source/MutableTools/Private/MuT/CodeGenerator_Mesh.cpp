@@ -140,45 +140,20 @@ namespace UE::Mutable::Private
 			return UE::Tasks::MakeCompletedTask<FMeshGenerationResult>();
         }        
 
-		if (Node->Name.IsNone() && !Node->Morph)
+		if (Node->Name.IsNone())
 		{
 			return BaseTask;
 		}
 
-		FMeshTask TargetTask;
-        {
-			FMeshGenerationStaticOptions TargetStaticOptions = StaticOptions;
-			TargetStaticOptions.ActiveTags.Empty();
-			FMeshOptionsTask TargetOptionsTask = UE::Tasks::Launch( TEXT("MutableMorphOptions"),
-				[BaseTask, InOptions]() mutable
-				{
-					FMeshGenerationDynamicOptions TargetOptions = InOptions.GetResult();
-					TargetOptions.bLayouts = false;
-
-					// We need to override the layouts with the layouts that were generated for the base to make
-					// sure that we get the correct mesh when generating the target
-					FMeshGenerationResult BaseResult = BaseTask.GetResult();
-					TargetOptions.OverrideLayouts = BaseResult.GeneratedLayouts;
-
-					return TargetOptions;
-				},
-				UE::Tasks::Prerequisites( BaseTask, InOptions )
-				);
-
-			TargetTask = GenerateMesh(TargetStaticOptions, TargetOptionsTask, Node->Morph);
-        }
-
 		return UE::Tasks::Launch(TEXT("MutableMorph"),
-			[BaseTask, TargetTask, Node, FactorOp]() mutable
+			[BaseTask, Node, FactorOp]() mutable
 			{
 				FMeshGenerationResult BaseResult = BaseTask.GetResult();
-				FMeshGenerationResult TargetResult = TargetTask.GetResult();
 
 				Ptr<ASTOpMeshMorph> OpMorph = new ASTOpMeshMorph();
 				OpMorph->Name = Node->Name;
 				OpMorph->Factor = FactorOp;
 				OpMorph->Base = BaseTask.GetResult().MeshOp;
-				OpMorph->Target = TargetTask.GetResult().MeshOp;
 
 				const bool bReshapeEnabled = Node->bReshapeSkeleton || Node->bReshapePhysicsVolumes;
 
@@ -230,7 +205,7 @@ namespace UE::Mutable::Private
 
 				return Result;
 			},
-			UE::Tasks::Prerequisites(BaseTask, TargetTask)
+			UE::Tasks::Prerequisites(BaseTask)
 		);
 	}
 

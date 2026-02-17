@@ -1354,39 +1354,24 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_MORPH:
         {
-			const uint8* Data = Program.GetOpArgsPointer(Item.At);
-
-			OP::CONSTANT_STRING_INDEX NameAt = 0;
-			FMemory::Memcpy(&NameAt, Data, sizeof(OP::CONSTANT_STRING_INDEX)); 
-			Data += sizeof(OP::CONSTANT_STRING_INDEX);
-				
-			OP::ADDRESS FactorAt = 0;
-			FMemory::Memcpy(&FactorAt, Data, sizeof(OP::ADDRESS)); 
-			Data += sizeof(OP::ADDRESS);
-			
-			OP::ADDRESS BaseAt = 0;
-			FMemory::Memcpy(&BaseAt, Data, sizeof(OP::ADDRESS)); 
-			Data += sizeof(OP::ADDRESS);
-
-			OP::ADDRESS TargetAt = 0;
-			FMemory::Memcpy(&TargetAt, Data, sizeof(OP::ADDRESS)); 
-			Data += sizeof(OP::ADDRESS);
+			const OP::MeshMorphArgs Args = Program.GetOpArgs<OP::MeshMorphArgs>(Item.At);
 
 			switch (Item.Stage)
             {
             case 0:
 			{
-				if (BaseAt)
+				if (Args.Base)
 				{
 					if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 					{
 						AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(BaseAt, Item));
+							FScheduledOp(Args.Base, Item));
 					}
 					else
 					{
 						AddOp(FScheduledOp(Item.At, Item, 1),
-							FScheduledOp(FactorAt, Item));
+							FScheduledOp(Args.Base, Item),
+							FScheduledOp(Args.Factor, Item));
 					}
 				}
 				else
@@ -1395,85 +1380,38 @@ namespace UE::Mutable::Private
 				}
                 break;
 			}
+
             case 1:
             {
-                MUTABLE_CPUPROFILER_SCOPE(ME_MORPH_1)
-
+       		    MUTABLE_CPUPROFILER_SCOPE(ME_MORPH_1)
+				
 				if (!EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
 				{
-                	TManagedPtr<const FMesh> Base = LoadMesh(FCacheAddress(BaseAt, Item));
-					StoreMesh(Item, Base);
+                	StoreMesh(Item, LoadMesh(FCacheAddress(Args.Base, Item)));
 				}
-				else	
+				else
 				{
-					float Factor = LoadScalar(FCacheAddress(FactorAt, Item));
+					TManagedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(Args.Base, Item));
+					float Factor = LoadScalar(FCacheAddress(Args.Factor, Item));
 
-					// Factor goes from -1 to 1 across all targets. [0 - 1] represents positive morphs, while [-1, 0) represent negative morphs.
-					Factor = FMath::Clamp(Factor, -1.0f, 1.0f); // Is the factor not in range [-1, 1], it will index a non existing morph.
-
-					FScheduledOpData OpHeapData;
-					OpHeapData.Interpolate.Bifactor = Factor;
-					uint32 DataAddress = uint32(HeapData.Add(OpHeapData));
-
-					// No morph
-					if (FMath::IsNearlyZero(Factor))
-					{                        
-						AddOp(FScheduledOp(Item.At, Item, 2, DataAddress),
-							FScheduledOp(BaseAt, Item));
-					}
-					// The Morph, partial or full
-					else
-					{
-						AddOp(FScheduledOp(Item.At, Item, 2, DataAddress),
-							FScheduledOp(BaseAt, Item),
-							FScheduledOp(TargetAt, Item));
-					}
-				}
-                break;
-            }
-
-            case 2:
-            {
-       		    MUTABLE_CPUPROFILER_SCOPE(ME_MORPH_2)
-				check(EnumHasAnyFlags(EMeshContentFlags(Item.ExecutionOptions), EMeshContentFlags::GeometryData))
-				
-				TManagedPtr<const FMesh> BaseMesh = LoadMesh(FCacheAddress(BaseAt, Item));
-
-				// Factor from 0 to 1 between the two targets
-				const FScheduledOpData& OpHeapData = HeapData[Item.CustomState];
-				float Factor = OpHeapData.Interpolate.Bifactor;
-
-				if (BaseMesh)
-				{
 					if (FMath::IsNearlyZero(Factor))
 					{
 						StoreMesh(Item, BaseMesh);
 					}
 					else 
 					{
-						TManagedPtr<const FMesh> MorphMesh = LoadMesh(FCacheAddress(TargetAt, Item));
-
 						TManagedPtr<FMesh> Result = CloneOrTakeOver(MoveTemp(BaseMesh));
-						if (Result->HasMorphs())
+						if (Result && Result->HasMorphs() && Program.ConstantStrings.IsValidIndex(Args.Name))
 						{
 							// Morph data from the Base Mesh
-							FName Name(Program.ConstantStrings[NameAt]);
+							FName Name(Program.ConstantStrings[Args.Name]);
 							MeshMorph(Result.Get(), Name, Factor);
 						
-						}
-						else if (MorphMesh)
-						{
-							MeshMorph(Result.Get(), MorphMesh.Get(), Factor);
 						}
 
 						StoreMesh(Item, Result);
 					}
 				}
-				else
-				{
-					StoreMesh(Item, nullptr);
-				}
-
 
                 break;
             }

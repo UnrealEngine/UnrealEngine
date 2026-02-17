@@ -1643,28 +1643,15 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, UE:
 		
 	case UE::Mutable::Private::EOpType::ME_MORPH:
 	{
-		const uint8* Data = InProgram.GetOpArgsPointer(InParentAddress);
+		const UE::Mutable::Private::OP::MeshMorphArgs Args = InProgram.GetOpArgs<UE::Mutable::Private::OP::MeshMorphArgs>(InParentAddress);
 
-		UE::Mutable::Private::OP::CONSTANT_STRING_INDEX NameAt = 0;
-		FMemory::Memcpy(&NameAt, Data, sizeof(UE::Mutable::Private::OP::CONSTANT_STRING_INDEX));
-		AddOpFunc(NameAt, TEXT("name "));
-		Data += sizeof(UE::Mutable::Private::OP::CONSTANT_STRING_INDEX);
-			
-		UE::Mutable::Private::OP::ADDRESS FactorAt = 0;
-		FMemory::Memcpy(&FactorAt, Data, sizeof(UE::Mutable::Private::OP::ADDRESS));
-		AddOpFunc(FactorAt, TEXT("factor "));
-		Data += sizeof(UE::Mutable::Private::OP::ADDRESS);
+		FString MorphName = InProgram.ConstantStrings.IsValidIndex(Args.Name) 
+			? InProgram.ConstantStrings[Args.Name]
+			: FString(TEXT("[Name Not Found]"));
 		
-		UE::Mutable::Private::OP::ADDRESS BaseAt = 0;
-		FMemory::Memcpy(&BaseAt, Data, sizeof(UE::Mutable::Private::OP::ADDRESS));
-		AddOpFunc(BaseAt, TEXT("base "));
-		Data += sizeof(UE::Mutable::Private::OP::ADDRESS);
-
-		UE::Mutable::Private::OP::ADDRESS TargetAt = 0;
-		FMemory::Memcpy(&TargetAt, Data, sizeof(UE::Mutable::Private::OP::ADDRESS));
-		AddOpFunc(TargetAt, TEXT("target "));
-		Data += sizeof(UE::Mutable::Private::OP::ADDRESS);
-		
+		AddOpFunc(Args.Factor, TEXT("Factor "));
+		AddOpFunc(Args.Base, FString::Printf(TEXT("%s : Base "), *MorphName));
+	
 		break;
 	}
 		

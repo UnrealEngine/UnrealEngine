@@ -530,9 +530,12 @@ namespace  UE::Mutable::Private
 			TManagedPtr<FImage> Result;
 			if (!Resource.IsUniqueReference())
 			{
-				uint32 DataSize = Resource->GetDataSize();
-				EnsureBudgetBelow(DataSize);
-				Result = Resource->Clone();
+				if (Resource)
+				{
+					uint32 DataSize = Resource->GetDataSize();
+					EnsureBudgetBelow(DataSize);
+					Result = Resource->Clone();
+				}
 			}
 			else
 			{
@@ -556,9 +559,12 @@ namespace  UE::Mutable::Private
 			TManagedPtr<FMesh> Result;
 			if (!Resource.IsUniqueReference())
 			{
-				const int32 ResourceDataSize = Resource->GetDataSize();
-				Result = CreateMesh(ResourceDataSize); 
-				Result->CopyFrom(*Resource);
+				if (Resource)
+				{
+					const int32 ResourceDataSize = Resource->GetDataSize();
+					Result = CreateMesh(ResourceDataSize); 
+					Result->CopyFrom(*Resource);
+				}
 			}
 			else
 			{

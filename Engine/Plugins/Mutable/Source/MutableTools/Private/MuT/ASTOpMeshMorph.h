@@ -26,9 +26,6 @@ namespace UE::Mutable::Private
 		//! Base mesh to morph.
 		ASTChild Base;
 
-		//! Target to apply on the base depending on the factor
-		ASTChild Target;
-
 	public:
 
 		ASTOpMeshMorph();

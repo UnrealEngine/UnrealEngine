@@ -22,7 +22,6 @@ namespace UE::Mutable::Private
 		FName Name;
 		Ptr<NodeScalar> Factor;
 		Ptr<NodeMesh> Base;
-		Ptr<NodeMesh> Morph;
 
 		bool bReshapeSkeleton = false;
 		bool bReshapePhysicsVolumes = false;

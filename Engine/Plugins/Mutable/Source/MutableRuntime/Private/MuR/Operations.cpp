@@ -686,19 +686,11 @@ namespace UE::Mutable::Private
 
         case EOpType::ME_MORPH:
         {
-			const uint8_t* data = program.GetOpArgsPointer(at);
+			OP::MeshMorphArgs Args = program.GetOpArgs<OP::MeshMorphArgs>(at);
 
-			OP::ADDRESS FactorAt = 0;
-			FMemory::Memcpy(&FactorAt, data, sizeof(OP::ADDRESS)); data += sizeof(OP::ADDRESS);
-			f(FactorAt);
+			f(Args.Factor);
+			f(Args.Base);
 
-			OP::ADDRESS BaseAt = 0;
-			FMemory::Memcpy(&BaseAt, data, sizeof(OP::ADDRESS)); data += sizeof(OP::ADDRESS);
-			f(BaseAt);
-
-			OP::ADDRESS TargetAt = 0;
-			FMemory::Memcpy(&TargetAt, data, sizeof(OP::ADDRESS)); data += sizeof(OP::ADDRESS);
-			f(TargetAt);
 			break;
         }
 

@@ -2017,38 +2017,12 @@ namespace UE::Mutable::Private
 							Ptr<ASTOpMeshMorph> MorphOp; 
 							if (OriginalMeshCopy->GetType() == NodeMeshConstant::GetStaticType())
 							{
-								// Target mesh
-								TManagedPtr<FMesh> TargetMesh = *ResolveMorphedMesh;
-								if (!TargetMesh)
-								{
-									return LastMeshResults;
-								}
-
-								// Morph generation through mesh diff
-								Ptr<ASTOpConstantResource> TargetMeshOp = new ASTOpConstantResource;
-								TargetMeshOp->Type = EOpType::ME_CONSTANT;
-								TargetMeshOp->SetValue(TargetMesh->Clone());
-								TargetMeshOp->SourceDataDescriptor = static_cast<const NodeMeshConstant*>(OriginalMeshCopy.get())->SourceDataDescriptor;
-				
-								Ptr<ASTOpMeshDifference> DiffOp;
-								{
-									DiffOp = new ASTOpMeshDifference();
-									DiffOp->Base = BaseResults.BaseMeshOp;
-									DiffOp->Target = TargetMeshOp;
-
-									// Morphing tex coords here is not supported:
-									// Generating the homogoneous UVs is difficult since we don't have the base
-									// layout yet.                       
-									DiffOp->bIgnoreTextureCoords = true;
-								}
-								
 								MorphOp = new ASTOpMeshMorph();
 								// Morph operation
 								{
 									MorphOp->Base = LastMeshResults.MeshOp;
-									MorphOp->Target = DiffOp;
 									MorphOp->Factor = FactorOp;
-									//MorphOp->Name = FName(*Edit->MeshMorph);
+									MorphOp->Name = FName(*Edit->MeshMorph);
 								}
 							}
 							else
@@ -2058,7 +2032,6 @@ namespace UE::Mutable::Private
 								MorphOp = new ASTOpMeshMorph();
 								
 								MorphOp->Base = LastMeshResults.MeshOp;
-								MorphOp->Target = nullptr;
 								MorphOp->Factor = FactorOp;
 								MorphOp->Name = FName(*Edit->MeshMorph);
 							}

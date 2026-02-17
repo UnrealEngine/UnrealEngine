@@ -172,62 +172,6 @@ namespace
 		return Result;
 	}
 
-
-	// Make a mesh format suitable to morph a particular other format.
-	TManagedPtr<FMesh> MakeMorphTargetFormat(TManagedPtr<const FMesh> pTargetFormat)
-	{
-		MUTABLE_CPUPROFILER_SCOPE(MakeMorphTargetFormat);
-
-		// Make a morph format by adding all the vertex channels from the base into a single
-		// vertex buffer
-
-		int32 offset = 0;
-		int32 numChannels = 0;
-		TArray<EMeshBufferSemantic> semantics;
-		TArray<int32> semanticIndices;
-		TArray<EMeshBufferFormat> formats;
-		TArray<int32> components;
-		TArray<int32> offsets;
-
-		// Add the vertex channels from the new format
-		for (int32 vb = 0; vb < pTargetFormat->GetVertexBuffers().GetBufferCount(); ++vb)
-		{
-			for (int32 c = 0; c < pTargetFormat->GetVertexBuffers().GetBufferChannelCount(vb); ++c)
-			{
-				// Channel info
-				EMeshBufferSemantic semantic;
-				int semanticIndex;
-				EMeshBufferFormat format;
-				int component;
-				pTargetFormat->GetVertexBuffers().GetChannel(vb, c, &semantic, &semanticIndex, &format, &component, nullptr);
-
-				// TODO: Filter useless semantics for morphing.
-				// Maybe some formats like the ones with a packed tangent sign need to be tweaked here, to make sense of the whole buffer.
-				semantics.Add(semantic);
-				semanticIndices.Add(semanticIndex);
-				formats.Add(format);
-				components.Add(component);
-				offsets.Add(offset);
-				offset += components[numChannels] * GetMeshFormatData(formats[numChannels]).SizeInBytes;
-				numChannels++;
-			}
-		}
-
-
-		TManagedPtr<FMesh> pTargetMorphFormat = MakeManaged<FMesh>();
-		pTargetMorphFormat->GetVertexBuffers().SetBufferCount(1);
-
-		pTargetMorphFormat->GetVertexBuffers().SetBuffer(0, offset,
-			numChannels,
-			semantics.GetData(),
-			semanticIndices.GetData(),
-			formats.GetData(),
-			components.GetData(),
-			offsets.GetData());
-
-		return pTargetMorphFormat;
-	}
-
     TManagedPtr<const FMesh> EnsureFormatHasSkinningBuffers(TManagedPtr<const FMesh>& FormatMesh)
     {
         const FMeshBufferSet& FormatMeshVertexBuffers = FormatMesh->GetVertexBuffers();
@@ -342,24 +286,6 @@ UE::Mutable::Private::Ptr<ASTOp> Sink_MeshFormatAST::Visit(const UE::Mutable::Pr
 		// Move the format down the base of the morph
 		Ptr<ASTOpMeshMorph> NewOp = UE::Mutable::Private::Clone<ASTOpMeshMorph>(at);
 		NewOp->Base = Visit(NewOp->Base.child(), currentFormatOp);
-
-		// Reformat the morph targets to match the new format.
-		TManagedPtr<const FMesh> pTargetFormat = FindBaseMeshConstant(currentFormatOp->Format.child());
-		TManagedPtr<const FMesh> pTargetMorphFormat = MakeMorphTargetFormat(pTargetFormat);
-
-		UE::Mutable::Private::Ptr<ASTOpConstantResource> NewFormatConstant = new ASTOpConstantResource();
-		NewFormatConstant->Type = EOpType::ME_CONSTANT;
-		NewFormatConstant->SetValue(pTargetMorphFormat);
-		NewFormatConstant->SourceDataDescriptor = at->GetSourceDataDescriptor();
-
-		if (NewOp->Target)
-		{
-			UE::Mutable::Private::Ptr<ASTOpMeshFormat> newFormat = UE::Mutable::Private::Clone<ASTOpMeshFormat>(currentFormatOp);
-			newFormat->Flags = OP::MeshFormatArgs::Vertex | OP::MeshFormatArgs::IgnoreMissing;
-			newFormat->Format = NewFormatConstant;
-
-			NewOp->Target = Visit(NewOp->Target.child(), newFormat.get());
-		}
 
 		newAt = NewOp;
 		break;

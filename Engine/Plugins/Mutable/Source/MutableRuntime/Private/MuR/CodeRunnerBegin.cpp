@@ -1956,27 +1956,10 @@ namespace UE::Mutable::Private
 				{
 					check(!Item.bEvaluate);
 
-					const uint8* Data = Program.GetOpArgsPointer(Item.At);
+					OP::MeshMorphArgs Args = Program.GetOpArgs<OP::MeshMorphArgs>(Item.At);
 
-					OP::CONSTANT_STRING_INDEX NameAt = 0;
-					FMemory::Memcpy(&NameAt, Data, sizeof(OP::CONSTANT_STRING_INDEX)); 
-					Data += sizeof(OP::CONSTANT_STRING_INDEX);
-					
-					OP::ADDRESS FactorAt = 0;
-					FMemory::Memcpy(&FactorAt, Data, sizeof(OP::ADDRESS)); 
-					Data += sizeof(OP::ADDRESS);
-			
-					OP::ADDRESS BaseAt = 0;
-					FMemory::Memcpy(&BaseAt, Data, sizeof(OP::ADDRESS)); 
-					Data += sizeof(OP::ADDRESS);
-
-					OP::ADDRESS TargetAt = 0;
-					FMemory::Memcpy(&TargetAt, Data, sizeof(OP::ADDRESS)); 
-					Data += sizeof(OP::ADDRESS);
-
-					//PushOp(FScheduledOpInline(FactorAt, Item));
-					PushOp(FScheduledOpInline(BaseAt, Item));
-					PushOp(FScheduledOpInline(TargetAt, Item));
+					//PushOp(FScheduledOpInline(Args.Factor, Item));
+					PushOp(FScheduledOpInline(Args.Base, Item));
 
 					StoreNone(Item);
 					break;

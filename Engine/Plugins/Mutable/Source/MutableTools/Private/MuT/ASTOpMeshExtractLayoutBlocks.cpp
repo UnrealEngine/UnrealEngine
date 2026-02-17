@@ -227,7 +227,6 @@ namespace UE::Mutable::Private
 		{
 			Ptr<ASTOpMeshMorph> NewOp = UE::Mutable::Private::Clone<ASTOpMeshMorph>(at);
 			NewOp->Base = Visit(NewOp->Base.child(), currentSinkOp);
-			NewOp->Target = Visit(NewOp->Target.child(), currentSinkOp);
 			newAt = NewOp;
 			break;
 		}

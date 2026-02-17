@@ -1037,6 +1037,13 @@ namespace UE::Mutable::Private
 			ADDRESS scalarB;
 		};
 
+		struct MeshMorphArgs
+		{
+			CONSTANT_STRING_INDEX Name;
+			ADDRESS Base;
+			ADDRESS Factor;
+		};
+
 		struct MeshBindShapeArgs
 		{
 			ADDRESS mesh;
