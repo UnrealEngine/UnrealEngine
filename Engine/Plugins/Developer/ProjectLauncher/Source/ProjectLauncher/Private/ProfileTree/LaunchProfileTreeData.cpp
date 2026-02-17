@@ -784,6 +784,21 @@ namespace ProjectLauncher
 			return MenuBuilder.MakeWidget();
 		};
 
+		auto GetExtensionButtonVisibility = [this, TypeName = FString(InType)]()
+		{
+			// see if there's an extension that can support our command line type
+			for (TSharedPtr<FLaunchExtensionInstance> ExtensionInstance : TreeData->ExtensionInstances)
+			{
+				ProjectLauncher::ICmdLineParametersExtensionFactory* CmdLineParametersFactory = ExtensionInstance->AsCmdLineParametersFactory();
+				if (CmdLineParametersFactory != nullptr && CmdLineParametersFactory->GetCmdLineType() == TypeName)
+				{
+					return EVisibility::Visible;
+				}
+			}
+
+			return EVisibility::Collapsed;
+		};
+
 		return AddWidget( InName,
 			MoveTemp(WidgetCallbacks),
 			SNew(SHorizontalBox)
@@ -811,7 +826,7 @@ namespace ProjectLauncher
 				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
 				.ToolTipText(LOCTEXT("CmdLineOptionsLabel", "Add a special parameter to command line"))
 				.OnGetMenuContent_Lambda(OnGetCmdlineParameterMenuContent)
-				.Visibility_Lambda( [this]() { return TreeData->ExtensionInstances.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed; } )
+				.Visibility_Lambda(GetExtensionButtonVisibility)
 				.MenuPlacement(MenuPlacement_BelowRightAnchor)
 				.HasDownArrow(false)
 				.ButtonContent()

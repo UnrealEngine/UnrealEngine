@@ -11,6 +11,8 @@
 #include "DeprecatedProperties/DeprecatedPropertiesLaunchExtension.h"
 #include "BuildSync/BuildSyncLaunchExtension.h"
 #include "UgsSync/UgsSyncLaunchExtension.h"
+#include "UserUATArgs/UserUATArgsLaunchExtension.h"
+#include "UserUATCommand/UserUATCommandLaunchExtension.h"
 
 class FCommonLaunchExtensionsModule : public IModuleInterface
 {
@@ -26,6 +28,8 @@ public:
 		Extensions.Add( MakeShared<FDeprecatedPropertiesLaunchExtension>() );
 		Extensions.Add( MakeShared<FBuildSyncLaunchExtension>() );
 		Extensions.Add( MakeShared<FUGSSyncLaunchExtension>() );
+		Extensions.Add( MakeShared<FUserUATArgsLaunchExtension>() );
+		Extensions.Add( MakeShared<FUserUATCommandLaunchExtension>() );
 
 		for (TSharedRef<ProjectLauncher::FLaunchExtension> Extension : Extensions)
 		{
