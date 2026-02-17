@@ -18,6 +18,7 @@ UE_DEFINE_ERROR(CasSnapshotError, IoStoreOnDemand);
 UE_DEFINE_ERROR(InstallerCacheFullError, IoStoreOnDemand);
 UE_DEFINE_ERROR(InstallReplayLoadError, IoStoreOnDemand);
 UE_DEFINE_ERROR(InstallReplaySaveError, IoStoreOnDemand);
+UE_DEFINE_ERROR(DownloadRequired, IoStoreOnDemand);
 
 namespace UE::UnifiedError::IoStore
 {

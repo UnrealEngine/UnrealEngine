@@ -28,6 +28,7 @@ UE_DECLARE_ERROR(UE_API,			CasSnapshotError,					11,	IoStoreOnDemand, NSLOCTEXT(
 UE_DECLARE_ERROR(UE_API,			InstallerCacheFullError,			12, IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "InstallerCacheFullError", "Cache full error"));
 UE_DECLARE_ERROR(UE_API,			InstallReplayLoadError,				13, IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "InstallReplayLoadError", "Failed to load install replay"));
 UE_DECLARE_ERROR(UE_API,			InstallReplaySaveError,				14, IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "InstallReplaySaveError", "Failed to save install replay"));
+UE_DECLARE_ERROR(UE_API,			DownloadRequired,					15, IoStoreOnDemand, NSLOCTEXT("IoStoreOnDemand", "DownloadRequired", "DoNotDownload flag specified when download required"));
 
 ////////////////////////////////////////////////////////////////////////////////
 namespace UE::IoStore

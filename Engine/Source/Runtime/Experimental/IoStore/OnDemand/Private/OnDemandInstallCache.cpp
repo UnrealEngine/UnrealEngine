@@ -2249,11 +2249,6 @@ public:
 
 	// IOnDemandInstallCache
 	virtual bool								IsChunkCached(const FIoHash& ChunkHash) override;
-	virtual bool								TryPinChunks(
-													const FSharedOnDemandContainer& Container,
-													TConstArrayView<int32> EntryIndices,
-													FOnDemandContentHandle ContentHandle,
-													TArray<int32>& OutMissing) override;
 	virtual TResult<bool>						PutChunk(FIoBuffer&& Chunk, const FIoHash& ChunkHash) override;
 	virtual FResult								Purge(uint64 BytesToInstall) override;
 	virtual FResult								PurgeAllUnreferenced(bool bDefrag, const uint64* BytesToPurge = nullptr) override;
@@ -2819,48 +2814,6 @@ bool FOnDemandInstallCache::IsChunkCached(const FIoHash& ChunkHash)
 
 	const FCasLocation Loc = Cas.FindChunk(ChunkHash);
 	return Loc.IsValid();
-}
-
-bool FOnDemandInstallCache::TryPinChunks(
-	const FSharedOnDemandContainer& Container,
-	TConstArrayView<int32> EntryIndices,
-	FOnDemandContentHandle ContentHandle,
-	TArray<int32>& OutMissing)
-{
-	TDynamicSharedLock SharedLock(PurgeDefragMutex, UE::DeferLock);
-
-	// Currently we can only pin chunks if we are not purging/defragging the cache 
-	if (SharedLock.TryLock() == false)
-	{
-		OutMissing = EntryIndices;
-		return false;
-	}
-
-	for (int32 EntryIndex : EntryIndices)
-	{
-		const FOnDemandChunkEntry& ChunkEntry = Container->ChunkEntries[EntryIndex];
-
-		{
-			TSharedLock PendingSharedLock(PendingChunks.SharedMutex);
-
-			if (PendingChunks.ContainsChunk(ChunkEntry.Hash))
-			{
-				IoStore.AddReference(Container, EntryIndex, ContentHandle);
-				continue;
-			}
-		}
-
-		if (FCasLocation Loc = Cas.FindChunk(ChunkEntry.Hash); Loc.IsValid())
-		{
-			IoStore.AddReference(Container, EntryIndex, ContentHandle);
-		}
-		else
-		{
-			OutMissing.Add(EntryIndex);
-		}
-	}
-
-	return true;
 }
 
 TResult<bool> FOnDemandInstallCache::PutChunk(FIoBuffer&& Chunk, const FIoHash& ChunkHash)

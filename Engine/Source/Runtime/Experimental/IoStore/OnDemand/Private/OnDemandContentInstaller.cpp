@@ -1073,7 +1073,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 
 	if (EnumHasAnyFlags(InstallRequest.Args.Options, EOnDemandInstallOptions::DoNotDownload))
 	{
-		Request.Result = MakeError(UE::UnifiedError::Core::ArgumentError::MakeError(TEXT("Options"), TEXT("DoNotDownload flag specified when download required")));
+		Request.Result = MakeError(UE::UnifiedError::IoStoreOnDemand::DownloadRequired::MakeError());
 		return CompleteInstallRequest(Request);
 	}
 
