@@ -70,6 +70,7 @@ namespace UnrealBuildTool
 				string ClangIncludeDirectory = Path.Combine(InternalSdkPath, "lib/clang/" + Version + "/include/");
 
 				Result.Add(Path.Combine(InternalSdkPath, "include"));
+				Result.Add(Path.Combine(InternalSdkPath, "include/c++/v1"));
 				Result.Add(Path.Combine(InternalSdkPath, "usr/include"));
 				Result.Add(ClangIncludeDirectory);
 				if (!Directory.Exists(ClangIncludeDirectory))
