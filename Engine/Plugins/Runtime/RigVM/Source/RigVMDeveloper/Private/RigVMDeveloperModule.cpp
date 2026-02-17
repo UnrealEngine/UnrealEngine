@@ -40,7 +40,11 @@ void FRigVMDeveloperModule::ShutdownModule()
 	{
 		KismetCompilerModule->GetCompilers().Remove(&RigVMBlueprintCompiler);
 	}
-	URigVMBuildData::Get()->TearDownRigVMGraphFunctionPointers();
+
+	if (UObjectInitialized() && !IsEngineExitRequested())
+	{
+		URigVMBuildData::Get()->TearDownRigVMGraphFunctionPointers();
+	}
 }
 
 TSharedPtr<FKismetCompilerContext> FRigVMDeveloperModule::GetRigVMCompiler(UBlueprint* BP, FCompilerResultsLog& InMessageLog, const FKismetCompilerOptions& InCompileOptions)
