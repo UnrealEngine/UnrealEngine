@@ -4,18 +4,17 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using AutomationTool;
-using Ionic.Zip;
 using EpicGames.Core;
 using UnrealBuildBase;
 using Microsoft.Extensions.Logging;
+using System.IO.Compression;
 
 [Help("ZipUtils is used to zip/unzip (i.e:RunUAT.bat ZipUtils -archive=D:/Content.zip -add=D:/UE/Pojects/SampleGame/Content/) or (i.e:RunUAT.bat ZipUtils -archive=D:/Content.zip -extract=D:/UE/Pojects/SampleGame/Content/)")]
 [Help("archive=<PathToArchive>", "Path to folder that should be add to the archive.")]
 [Help("add=<Path>", "Path to folder that should be add to the archive.")]
 [Help("extract=<Path>", "Path to folder where the archive should be extracted")]
-[Help("compression=<0..9>", "Compression Level 0 - Copy  9-Best Compression")]
+[Help("compression=<0..9>", "Compression Level 0: Copy, 1-3: Fastest, 4-6: Balanced, 7-9: Best Compression")]
 public class ZipUtils : BuildCommand
 {
 	public override ExitCode Execute()
@@ -110,25 +109,25 @@ public class ZipUtils : BuildCommand
 	/// </summary>
 	/// <param name="ZipFileName">Filename for the zip</param>
 	/// <param name="Filter">Filter which selects files to be included in the zip</param>
-	/// <param name="CompressionLevel"></param>
+	/// <param name="CompressionValue"></param>
 	/// <param name="BaseDirectory">Base directory to store relative paths in the zip file to</param>
-	internal static void InternalZipFiles(FileReference ZipFileName, DirectoryReference BaseDirectory, FileFilter Filter, int CompressionLevel = 0)
+	internal static void InternalZipFiles(FileReference ZipFileName, DirectoryReference BaseDirectory, FileFilter Filter, int CompressionValue = 0)
 	{
-		using (Ionic.Zip.ZipFile Zip = new Ionic.Zip.ZipFile())
+		// Bucket the 1-9 parameter values into three equal sized buckets, as this is what System.IO.Compression supports.
+		CompressionLevel Level = CompressionValue switch
 		{
-			Zip.UseZip64WhenSaving = Ionic.Zip.Zip64Option.AsNecessary;
+			0 => CompressionLevel.NoCompression,
+			< 4 => CompressionLevel.Fastest,
+			< 7 => CompressionLevel.Optimal,
+			_ => CompressionLevel.SmallestSize,
+		};
 
-			Zip.CompressionLevel = (Ionic.Zlib.CompressionLevel)CompressionLevel;
+		CreateDirectory(Path.GetDirectoryName(ZipFileName.FullName));
+		using ZipArchive Zip = ZipFile.Open(ZipFileName.FullName, ZipArchiveMode.Create);
 
-			if (Zip.CompressionLevel == Ionic.Zlib.CompressionLevel.Level0)
-				Zip.CompressionMethod = Ionic.Zip.CompressionMethod.None;
-
-			foreach (FileReference FilteredFile in Filter.ApplyToDirectory(BaseDirectory, true))
-			{
-				Zip.AddFile(FilteredFile.FullName, Path.GetDirectoryName(FilteredFile.MakeRelativeTo(BaseDirectory)));
-			}
-			CommandUtils.CreateDirectory(Path.GetDirectoryName(ZipFileName.FullName));
-			Zip.Save(ZipFileName.FullName);
+		foreach (FileReference FilteredFile in Filter.ApplyToDirectory(BaseDirectory, true))
+		{
+			Zip.CreateEntryFromFile(FilteredFile.FullName, FilteredFile.MakeRelativeTo(BaseDirectory), Level);
 		}
 	}
 
@@ -140,33 +139,27 @@ public class ZipUtils : BuildCommand
 	/// <returns>List of files written</returns>
 	public static IEnumerable<string> InternalUnzipFiles(string ZipFileName, string BaseDirectory)
 	{
-		// manually extract the files. There was a problem with the Ionic.Zip library that required this on non-PC at one point,
-		// but that problem is now fixed. Leaving this code as is as we need to return the list of created files and fix up their permissions anyway.
-		using (Ionic.Zip.ZipFile Zip = new Ionic.Zip.ZipFile(ZipFileName))
+		// Manually extract the files. Leaving this code as is to maintain the custom permission fixup.
+		using ZipArchive Zip = ZipFile.OpenRead(ZipFileName);
+		List<string> OutputFileNames = [];
+		foreach (ZipArchiveEntry Entry in Zip.Entries.Where(e => !string.IsNullOrEmpty(e.Name)))
 		{
-			List<string> OutputFileNames = new List<string>();
-			foreach (Ionic.Zip.ZipEntry Entry in Zip.Entries)
+			string OutputFileName = Path.Combine(BaseDirectory, Entry.FullName);
+			Directory.CreateDirectory(Path.GetDirectoryName(OutputFileName));
+
+			using (FileStream OutputStream = new(OutputFileName, FileMode.Create, FileAccess.Write))
 			{
-				string OutputFileName = Path.Combine(BaseDirectory, Entry.FileName);
-				Directory.CreateDirectory(Path.GetDirectoryName(OutputFileName));
-
-				//Check to make sure that we do not output to file stream if the entry is a directory.
-				if (!Entry.IsDirectory)
-				{
-					using (FileStream OutputStream = new FileStream(OutputFileName, FileMode.Create, FileAccess.Write))
-					{
-						Entry.Extract(OutputStream);
-					}
-				}
-
-				if (!OperatingSystem.IsWindows() && CommandUtils.IsProbablyAMacOrIOSExe(OutputFileName))
-				{
-					FixUnixFilePermissions(OutputFileName);
-				}
-				OutputFileNames.Add(OutputFileName);
+				using Stream EntryStream = Entry.Open();
+				EntryStream.CopyTo(OutputStream);
 			}
-			return OutputFileNames;
+
+			if (!OperatingSystem.IsWindows() && IsProbablyAMacOrIOSExe(OutputFileName))
+			{
+				FixUnixFilePermissions(OutputFileName);
+			}
+			OutputFileNames.Add(OutputFileName);
 		}
+		return OutputFileNames;
 	}
 }
 
