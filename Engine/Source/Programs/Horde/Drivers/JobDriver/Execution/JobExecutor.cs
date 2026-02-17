@@ -1814,7 +1814,7 @@ namespace JobDriver.Execution
 			return result;
 		}
 
-		async Task LoadIgnorePatternsAsync(LogEventParser parser, DirectoryReference workspaceDir, ILogger logger)
+		protected async Task LoadIgnorePatternsAsync(LogEventParser parser, DirectoryReference workspaceDir, ILogger logger)
 		{
 			List<FileReference> patternFiles;
 			if (Batch.EnableExpandedIgnorePatterns)

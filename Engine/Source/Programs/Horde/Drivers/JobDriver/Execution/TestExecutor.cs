@@ -196,6 +196,8 @@ namespace JobDriver.Execution
 
 			using (LogParser filter = new LogParser(perforceLogger, new List<string>()))
 			{
+				await LoadIgnorePatternsAsync(filter, WorkingDir, logger);
+
 				if (outcome == JobStepOutcome.Warnings)
 				{
 					filter.WriteLine("D:\\Test\\Path\\To\\Source\\File.cpp(234): warning: This is a compilation warning");
