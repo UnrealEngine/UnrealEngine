@@ -36,20 +36,16 @@ class FLargeMemoryWriter;
 class FSharedBuffer;
 class ITargetPlatform;
 struct FFileRegion;
-template <typename FuncType> class TFunction;
-
-namespace UE {
-	class FZenStoreHttpClient;
-}
-
 class FCbAttachment;
 class FCbPackage;
 class FCbWriter;
 class FPackageStoreOptimizer;
 class FPackageStorePackage;
 class FZenFileSystemManifest;
+namespace UE { class FZenStoreHttpClient; }
+namespace UE::Cook { class ICookArtifactReader; }
 struct FZenFileSystemManifestEntry;
-class ICookArtifactReader;
+template <typename FuncType> class TFunction;
 
 /** 
  * A PackageStoreWriter that saves cooked packages for use by IoStore, and stores them in the Zen storage service.
@@ -61,7 +57,7 @@ public:
 	IOSTOREUTILITIES_API FZenStoreWriter(	const FString& OutputPath, 
 											const FString& MetadataDirectoryPath, 
 											const ITargetPlatform* TargetPlatform,
-											TSharedRef<ICookArtifactReader> CookArtifactReader);
+											TSharedRef<UE::Cook::ICookArtifactReader> CookArtifactReader);
 
 	IOSTOREUTILITIES_API ~FZenStoreWriter();
 
@@ -261,7 +257,7 @@ private:
 	TUniquePtr<UE::FZenStoreHttpClient>	HttpClient;
 	bool IsLocalConnection = true;
 
-	TSharedRef<ICookArtifactReader>		CookArtifactReader;
+	TSharedRef<UE::Cook::ICookArtifactReader>		CookArtifactReader;
 	const ITargetPlatform&				TargetPlatform;
 	const FName							TargetPlatformFName;
 	FString								ProjectId;

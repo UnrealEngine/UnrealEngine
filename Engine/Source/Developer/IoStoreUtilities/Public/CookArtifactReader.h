@@ -2,28 +2,10 @@
 
 #pragma once
 
-#include "Containers/Array.h"
-#include "Containers/UnrealString.h"
-#include "GenericPlatform/GenericPlatformFile.h"
+UE_DEPRECATED_HEADER(5.8, "Include Cooker/CookArtifactReader.h (in CoreUObject)")
 
-class FArchive;
+#include "Cooker/CookArtifactReader.h"
 
-class ICookArtifactReader
-{
-public:
-	virtual ~ICookArtifactReader() = default;
+UE_DEPRECATED(5.8, "Use UE::Cook::ICookArtifactReader.")
+typedef UE::Cook::ICookArtifactReader ICookArtifactReader;
 
-	virtual void Initialize(bool bCleanBuild) {}
-	
-	virtual bool FileExists(const TCHAR* Filename) = 0;
-	virtual int64 FileSize(const TCHAR* Filename) = 0;
-	virtual IFileHandle* OpenRead(const TCHAR* Filename) = 0;
-
-	virtual bool IterateDirectory(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor) = 0;
-
-	// Utilities
-	virtual FArchive* CreateFileReader(const TCHAR* Filename) = 0;
-	virtual bool IterateDirectoryRecursively(const TCHAR* Directory, IPlatformFile::FDirectoryVisitor& Visitor) = 0;
-	virtual void FindFiles(TArray<FString>& Result, const TCHAR* Filename, bool Files, bool Directories) = 0;
-	virtual void FindFiles(TArray<FString>& FoundFiles, const TCHAR* Directory, const TCHAR* FileExtension = nullptr) = 0;
-};

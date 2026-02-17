@@ -11,6 +11,7 @@
 
 class ITargetPlatform;
 class UCookOnTheFlyServer;
+namespace UE::Cook { class ICookArtifactReader; }
 namespace UE::Cook { class ICookInfo; }
 namespace UE::Cook::Artifact { struct FUpdateOplogPackagesContext; }
 
@@ -22,6 +23,8 @@ struct FCompareSettingsContext
 {
 public:
 	ICookInfo& GetCookInfo() const;
+	UE::Cook::ICookArtifactReader& GetArtifactReader() const;
+
 	/** The TargetPlatform being tested; invalidation requests are allowed to differ between platforms. Non-null. */
 	const ITargetPlatform* GetTargetPlatform() const;
 	const FConfigFile& GetPrevious() const;
@@ -43,10 +46,11 @@ public:
 	void RequestFullRecook(bool bValue);
 
 private:
-	FCompareSettingsContext(ICookInfo& InCookInfo, const FConfigFile& InPrevious, const FConfigFile& InCurrent,
-		const FString& InPreviousFileName);
+	FCompareSettingsContext(ICookInfo& InCookInfo, UE::Cook::ICookArtifactReader& InArtifactReader,
+		const FConfigFile& InPrevious, const FConfigFile& InCurrent, const FString& InPreviousFileName);
 
 	ICookInfo& CookInfo;
+	UE::Cook::ICookArtifactReader& ArtifactReader;
 	const ITargetPlatform* TargetPlatform = nullptr;
 	const FConfigFile& Previous;
 	const FConfigFile& Current;
@@ -196,8 +200,10 @@ namespace UE::Cook::Artifact
 {
 
 inline FCompareSettingsContext::FCompareSettingsContext(ICookInfo& InCookInfo,
-	const FConfigFile& InPrevious, const FConfigFile& InCurrent, const FString& InPreviousFileName)
+	UE::Cook::ICookArtifactReader& InArtifactReader, const FConfigFile& InPrevious, const FConfigFile& InCurrent,
+	const FString& InPreviousFileName)
 	: CookInfo(InCookInfo)
+	, ArtifactReader(InArtifactReader)
 	, Previous(InPrevious)
 	, Current(InCurrent)
 	, PreviousFileName(InPreviousFileName)
@@ -207,6 +213,10 @@ inline FCompareSettingsContext::FCompareSettingsContext(ICookInfo& InCookInfo,
 inline ICookInfo& FCompareSettingsContext::GetCookInfo() const
 {
 	return CookInfo;
+}
+inline UE::Cook::ICookArtifactReader& FCompareSettingsContext::GetArtifactReader() const
+{
+	return ArtifactReader;
 }
 inline const ITargetPlatform* FCompareSettingsContext::GetTargetPlatform() const
 {

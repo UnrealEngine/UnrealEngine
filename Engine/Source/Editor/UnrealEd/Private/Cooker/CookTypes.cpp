@@ -3,8 +3,8 @@
 #include "CookTypes.h"
 
 #include "Containers/StringView.h"
-#include "CookArtifactReader.h"
 #include "Cooker/CompactBinaryTCP.h"
+#include "Cooker/CookArtifactReader.h"
 #include "Cooker/CookDeterminismManager.h"
 #include "Cooker/CookPackageData.h"
 #include "Cooker/PackageTracker.h"

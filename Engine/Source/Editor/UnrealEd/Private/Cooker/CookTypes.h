@@ -29,10 +29,10 @@
 
 class FCbFieldView;
 class FCbWriter;
-class ICookArtifactReader;
 class ITargetPlatform;
 struct FWeakObjectPtr;
 namespace UE::DerivedData { class FBuildDefinition; }
+namespace UE::Cook { class ICookArtifactReader; }
 namespace UE::Cook { enum class EReachability : uint8; }
 namespace UE::Cook { struct FBeginCookConfigSettings; }
 namespace UE::Cook { struct FCookByTheBookOptions; }

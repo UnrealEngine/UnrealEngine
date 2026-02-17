@@ -10460,7 +10460,9 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 						= PlatformContext.CookArtifactsCurrentSettings.FindChecked(Artifact.GetReference());
 					FString PreviousFileName = GetCookSettingsFileName(TargetPlatform, ArtifactName);
 
-					UE::Cook::Artifact::FCompareSettingsContext Context(*this, Previous, Current.Settings, PreviousFileName);
+					UE::Cook::Artifact::FCompareSettingsContext Context(*this,
+						FindOrCreateCookArtifactReader(TargetPlatform),
+						Previous, Current.Settings, PreviousFileName);
 					Context.TargetPlatform = TargetPlatform;
 					Artifact->CompareSettings(Context);
 
@@ -10521,6 +10523,8 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 
 void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 {
+	using namespace UE::Cook;
+
 #if OUTPUT_COOKTIMING
 	double CleanSandboxTime = 0.0;
 #endif
@@ -10532,8 +10536,8 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 		for (FBeginCookContextPlatform& PlatformContext : BeginContext.PlatformContexts)
 		{
 			const ITargetPlatform* TargetPlatform = PlatformContext.TargetPlatform;
-			UE::Cook::FPlatformData* PlatformData = PlatformContext.PlatformData;
-			UE::Cook::FCookSavePackageContext& SavePackageContext = FindOrCreateSaveContext(TargetPlatform);
+			FPlatformData* PlatformData = PlatformContext.PlatformData;
+			FCookSavePackageContext& SavePackageContext = FindOrCreateSaveContext(TargetPlatform);
 			ICookedPackageWriter& PackageWriter = *SavePackageContext.PackageWriter;
 			ICookedPackageWriter::FCookInfo CookInfo;
 			CookInfo.CookMode = IsDirectorCookOnTheFly() ? ICookedPackageWriter::FCookInfo::CookOnTheFlyMode : ICookedPackageWriter::FCookInfo::CookByTheBookMode;
@@ -10570,9 +10574,9 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 			if (!PlatformContext.bWorkerOnSharedSandbox)
 			{
 				check(!IsCookWorkerMode());
-				for (const TRefCountPtr<UE::Cook::ICookArtifact>& Artifact: CookArtifacts)
+				for (const TRefCountPtr<ICookArtifact>& Artifact: CookArtifacts)
 				{
-					UE::Cook::FCookArtifactsCurrentSettings& Current
+					FCookArtifactsCurrentSettings& Current
 						= PlatformContext.CookArtifactsCurrentSettings.FindChecked(Artifact.GetReference());
 					FString ArtifactName = Artifact->GetArtifactName();
 
@@ -10612,7 +10616,7 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 			// TODO: Initializing NumPackagesIncrementallyModifiedByClass is not yet implemented in this path (cooking
 			// multiple times in editor process) because we plan to deprecate this path soon.
 			const ITargetPlatform* TargetPlatform = AlreadyCookedPlatforms[0];
-			PackageDatas->LockAndEnumeratePackageDatas([TargetPlatform](UE::Cook::FPackageData* PackageData)
+			PackageDatas->LockAndEnumeratePackageDatas([TargetPlatform](FPackageData* PackageData)
 			{
 				if (PackageData->HasCookedPlatform(TargetPlatform, true /* bIncludeFailed */))
 				{
@@ -12505,12 +12509,14 @@ bool UCookOnTheFlyServer::GetAllPackageFilenamesFromAssetRegistry(const FString&
 	return false;
 }
 
-ICookArtifactReader& UCookOnTheFlyServer::FindOrCreateCookArtifactReader(const ITargetPlatform* TargetPlatform)
+UE::Cook::ICookArtifactReader& UCookOnTheFlyServer::FindOrCreateCookArtifactReader(
+	const ITargetPlatform* TargetPlatform)
 {
 	return *FindOrCreateSaveContext(TargetPlatform).ArtifactReader;
 }
 
-const ICookArtifactReader* UCookOnTheFlyServer::FindCookArtifactReader(const ITargetPlatform* TargetPlatform) const
+const UE::Cook::ICookArtifactReader* UCookOnTheFlyServer::FindCookArtifactReader(
+	const ITargetPlatform* TargetPlatform) const
 {
 	const UE::Cook::FCookSavePackageContext* Context = FindSaveContext(TargetPlatform);
 	return Context ? Context->ArtifactReader.Get() : nullptr;

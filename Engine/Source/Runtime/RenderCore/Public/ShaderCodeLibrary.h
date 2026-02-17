@@ -42,7 +42,7 @@ class UObject;
 #if WITH_EDITOR
 class FCbFieldView;
 class FCbWriter;
-class ICookArtifactReader;
+namespace UE::Cook { class ICookArtifactReader; }
 namespace UE::Cook::Artifact { struct FUpdateOplogPackagesContext; }
 #endif
 
@@ -294,7 +294,7 @@ class ITargetPlatform;
 struct FShaderLibraryCooker
 {
 	// Initialize the library cooker
-	static RENDERCORE_API void InitForCooking(bool bNativeFormat, ICookArtifactReader* CookArtifactReader);
+	static RENDERCORE_API void InitForCooking(bool bNativeFormat, UE::Cook::ICookArtifactReader* CookArtifactReader);
 	// Shutdown the library cooker
 	static RENDERCORE_API void Shutdown();
 

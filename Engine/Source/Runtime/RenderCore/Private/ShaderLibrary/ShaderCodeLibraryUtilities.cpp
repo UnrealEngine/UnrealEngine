@@ -14,7 +14,7 @@
 #include "ShaderCompilerCore.h" // for GetBuildMachineArtifactBasePath()
 
 #if WITH_EDITOR
-#include "CookArtifactReader.h"
+#include "Cooker/CookArtifactReader.h"
 #endif
 
 namespace UE::ShaderLibrary::Private
@@ -73,7 +73,7 @@ namespace UE::ShaderLibrary::Private
 	);
 
 #if WITH_EDITOR
-	ICookArtifactReader* CookArtifactReader = nullptr;
+	UE::Cook::ICookArtifactReader* CookArtifactReader = nullptr;
 #endif // WITH_EDITOR
 
 	FString GetShaderCodeIntermediatePath()

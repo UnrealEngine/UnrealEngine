@@ -61,8 +61,8 @@ ShaderCodeLibrary.cpp: Bound shader state cache implementation.
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "RHIStrings.h"
-#include "CookArtifactReader.h"
 #include "Cooker/CookArtifact.h"
+#include "Cooker/CookArtifactReader.h"
 #endif
 
 // allow introspection (e.g. dumping the contents) for easier debugging
@@ -2414,7 +2414,7 @@ void FShaderCodeLibrary::CloseLibrary(FString const& Name)
 
 #if WITH_EDITOR
 // for now a lot of FShaderLibraryCooker code is aliased with the runtime code, but this will be refactored (UE-103486)
-void FShaderLibraryCooker::InitForCooking(bool bNativeFormat, ICookArtifactReader* InCookArtifactReader)
+void FShaderLibraryCooker::InitForCooking(bool bNativeFormat, UE::Cook::ICookArtifactReader* InCookArtifactReader)
 {
 	CookArtifactReader = InCookArtifactReader;
 	FShaderLibrariesCollection::Impl = new FShaderLibrariesCollection(SP_NumPlatforms, bNativeFormat);
