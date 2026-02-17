@@ -1279,6 +1279,7 @@ FViewUniformShaderParameters::FViewUniformShaderParameters()
 	bShadingEnergyPreservation = 0u;
 	ShadingEnergySampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	ShadingEnergyGGXSpecTexture = GBlackTextureWithSRV->TextureRHI;
+	ShadingEnergyGGXMaxSpecTexture = GWhiteTextureWithSRV->TextureRHI;
 	ShadingEnergyGGXGlassTexture = BlackVolume;
 	ShadingEnergyClothSpecTexture = GBlackTextureWithSRV->TextureRHI;
 	ShadingEnergyDiffuseTexture = GBlackTextureWithSRV->TextureRHI;

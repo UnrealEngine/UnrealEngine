@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "ShadingCommon.ush"
+
 // If EnergyConservation flag is not enabled explicitly then:
 // * If Substrate is enabled: ON by default
 // * If Substrate is enabled with legacy blendable GBuffer: OFF by default for performance parity with legacy on low end platforms.
@@ -92,6 +94,12 @@ float GGXEnergyLookup(float Roughness, float NoV, float Eta)
 	// TODO: find an analytic fit for this case
 	return 1.0;
 #endif
+}
+
+float GGXMaxEnergyLookup(float Roughness, float NoV)
+{
+	// Always evaluate since it is only used for toon shading as of today without any more options.
+	return GGX_MAX_LUT_LOAD_SCALE * View.ShadingEnergyGGXMaxSpecTexture.SampleLevel(SharedShadingEnergySampler, float2(NoV, Roughness), 0).r;
 }
 
 float2 ClothEnergyLookup(float Roughness, float NoV)

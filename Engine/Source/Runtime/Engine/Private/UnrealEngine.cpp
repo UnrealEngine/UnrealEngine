@@ -3879,6 +3879,10 @@ void UEngine::LoadEnergyTextures()
 	{
 		LoadEngineTexture(GGXReflectionEnergyTexture, *GGXReflectionEnergyTextureName.ToString());
 	}
+	if (bLoadEnergyConservationTextures && GGXMaxSpecEnergyTexture == nullptr && GGXMaxSpecEnergyTextureName.IsValid())
+	{
+		LoadEngineTexture(GGXMaxSpecEnergyTexture, *GGXMaxSpecEnergyTextureName.ToString());
+	}
 
 	if (bPathTracingEnabled)
 	{

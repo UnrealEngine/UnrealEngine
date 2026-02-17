@@ -1501,6 +1501,13 @@ public:
 	UPROPERTY(globalconfig)
 	FSoftObjectPath DiffuseEnergyTextureName;
 
+	/** Texture used for maximum/peak value of GGX specular reflection lobe */
+	UPROPERTY()
+	TObjectPtr<class UTexture2D> GGXMaxSpecEnergyTexture;
+	/** Path of the texture used for maximum/peak value of GGX specular reflection lobe */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath GGXMaxSpecEnergyTextureName;
+
 	/** Stable glint BSDF texture */
 	UPROPERTY()
 	TObjectPtr<class UTexture2DArray> GlintTexture;

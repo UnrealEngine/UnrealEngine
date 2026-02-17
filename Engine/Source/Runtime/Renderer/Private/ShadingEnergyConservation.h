@@ -20,6 +20,7 @@ struct FShadingEnergyConservationData
 	TRefCountPtr<IPooledRenderTarget> GGXGlassEnergyTexture = nullptr;
 	TRefCountPtr<IPooledRenderTarget> ClothEnergyTexture = nullptr;
 	TRefCountPtr<IPooledRenderTarget> DiffuseEnergyTexture = nullptr;
+	TRefCountPtr<IPooledRenderTarget> GGXMaxSpecEnergyTexture = nullptr;
 };
 
 namespace ShadingEnergyConservation

@@ -39,6 +39,8 @@ struct FToonProfileEvaluateSettings
 	float DiffuseDitherPatternSize;
 	float SpecularDitherPatternStrength;
 	float SpecularDitherPatternSize;
+	float bSpecularUsesGGX;
+	float bEnergyConservation;
 };
 
 FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfileId)
@@ -55,6 +57,15 @@ FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfile
 	Ret.DiffuseDitherPatternSize		= Data.y;
 	Ret.SpecularDitherPatternStrength	= Data.z;
 	Ret.SpecularDitherPatternSize		= Data.w;
+
+	const float3 ToonProfileCoord2 = float3(
+		(TOON_PROFILE_EVAL_PARAMS2_X + 0.5f) * View.ToonProfileTextureSizeAndInvSize.z,
+		ToonProfileCoord.yz);
+	float4 Data2 = View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord2, 0).xyzw;
+
+	Ret.bSpecularUsesGGX = Data2.x;
+	Ret.bEnergyConservation = Data2.y;
+
 	return Ret;
 }
 

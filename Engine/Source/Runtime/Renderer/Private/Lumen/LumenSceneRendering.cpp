@@ -2728,15 +2728,16 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 				ViewParametersUtils::CopyViewParametersOnly(*SharedView->CachedViewUniformShaderParameters, *Views[0].CachedViewUniformShaderParameters);
 
 				// Resources needed by Substrate
-				SharedView->CachedViewUniformShaderParameters->ShadingEnergyDiffuseTexture	= Views[0].CachedViewUniformShaderParameters->ShadingEnergyDiffuseTexture;
-				SharedView->CachedViewUniformShaderParameters->ShadingEnergyClothSpecTexture= Views[0].CachedViewUniformShaderParameters->ShadingEnergyClothSpecTexture;
-				SharedView->CachedViewUniformShaderParameters->ShadingEnergyGGXGlassTexture	= Views[0].CachedViewUniformShaderParameters->ShadingEnergyGGXGlassTexture;
-				SharedView->CachedViewUniformShaderParameters->ShadingEnergyGGXSpecTexture	= Views[0].CachedViewUniformShaderParameters->ShadingEnergyGGXSpecTexture;
-				SharedView->CachedViewUniformShaderParameters->ShadingEnergySampler			= Views[0].CachedViewUniformShaderParameters->ShadingEnergySampler;
-				SharedView->CachedViewUniformShaderParameters->SimpleVolumeTexture			= Views[0].CachedViewUniformShaderParameters->SimpleVolumeTexture;
-				SharedView->CachedViewUniformShaderParameters->SimpleVolumeTextureSampler	= Views[0].CachedViewUniformShaderParameters->SimpleVolumeTextureSampler;
-				SharedView->CachedViewUniformShaderParameters->SimpleVolumeEnvTexture		= Views[0].CachedViewUniformShaderParameters->SimpleVolumeEnvTexture;
-				SharedView->CachedViewUniformShaderParameters->SimpleVolumeEnvTextureSampler= Views[0].CachedViewUniformShaderParameters->SimpleVolumeEnvTextureSampler;
+				SharedView->CachedViewUniformShaderParameters->ShadingEnergyDiffuseTexture		= Views[0].CachedViewUniformShaderParameters->ShadingEnergyDiffuseTexture;
+				SharedView->CachedViewUniformShaderParameters->ShadingEnergyClothSpecTexture	= Views[0].CachedViewUniformShaderParameters->ShadingEnergyClothSpecTexture;
+				SharedView->CachedViewUniformShaderParameters->ShadingEnergyGGXGlassTexture		= Views[0].CachedViewUniformShaderParameters->ShadingEnergyGGXGlassTexture;
+				SharedView->CachedViewUniformShaderParameters->ShadingEnergyGGXSpecTexture		= Views[0].CachedViewUniformShaderParameters->ShadingEnergyGGXSpecTexture;
+				SharedView->CachedViewUniformShaderParameters->ShadingEnergyGGXMaxSpecTexture	= Views[0].CachedViewUniformShaderParameters->ShadingEnergyGGXMaxSpecTexture;
+				SharedView->CachedViewUniformShaderParameters->ShadingEnergySampler				= Views[0].CachedViewUniformShaderParameters->ShadingEnergySampler;
+				SharedView->CachedViewUniformShaderParameters->SimpleVolumeTexture				= Views[0].CachedViewUniformShaderParameters->SimpleVolumeTexture;
+				SharedView->CachedViewUniformShaderParameters->SimpleVolumeTextureSampler		= Views[0].CachedViewUniformShaderParameters->SimpleVolumeTextureSampler;
+				SharedView->CachedViewUniformShaderParameters->SimpleVolumeEnvTexture			= Views[0].CachedViewUniformShaderParameters->SimpleVolumeEnvTexture;
+				SharedView->CachedViewUniformShaderParameters->SimpleVolumeEnvTextureSampler	= Views[0].CachedViewUniformShaderParameters->SimpleVolumeEnvTextureSampler;
 
 				// Copy atmospheric light resources that could be used in emissive materials. Some setups apparently uses that to inject extra light bounce from atmospheric lights, accounting for atsmosphere transmittance.
 				if (ShouldRenderSkyAtmosphere(Scene, SharedView->Family->EngineShowFlags))

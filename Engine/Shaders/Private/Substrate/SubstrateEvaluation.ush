@@ -1336,29 +1336,84 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 				TransmittanceShadow *= EvaluateToonProfileShadowHatching(ToonProfileId, ToonPatternUV, ToonProfileShadowSettings, TransmittanceShadow);
 			}
 
-			// Diffuse
-			Sample.DiffuseColor				= DiffuseColor * EvaluateToonProfileDiffuseRamp(ToonProfileId, BSDFContext.Context.NoL + ToonProfileDiffuseDither); // AreaLight.NoL to handle capsule shape?
-			Sample.DiffusePathValue			= Diffuse_Lambert(Sample.DiffuseColor);
-			Sample.IntegratedDiffuseValue	= TransmittanceShadow * AreaLight.Falloff * AreaLight.FalloffColor * Sample.DiffusePathValue;
-			
-			const float RoughnessExponent	= saturate(1.0 - Roughness);
-			const float RoughnessExponent2 = RoughnessExponent * RoughnessExponent; // Arbitrary: this is so that the roughness control appears smooth and linear without big jumps due to 8bit encoding.
+			float DirectionalAlbedo_SpecularTransmission = 1.0f;
+			float3 Specular = 0.0f;
+			FBxDFEnergyType MSScale = 1.0f;
+			if (ToonEvalSettings.bSpecularUsesGGX)
+			{
+				const float SafeRoughness = MakeRoughnessSafe(Roughness, SUBSTRATE_MIN_GGX_ROUGHNESS);
+				float Alpha2 = Pow4(SafeRoughness);
+				float Alpha2Spec = Alpha2;
 
-			const float MaxSpecularExponent = 64.0f;
-			const float SpecularExponentScale = MaxSpecularExponent - 1.0f;
-		#if 0
-			const float Specular = pow(saturate(dot(AreaLight.SpecularL, BSDFContext.R)), max(1.0f, 1.0 + RoughnessExponent2 * SpecularExponentScale));	// NoR based is also interesting visually.
-		#else
-			const float Specular = pow(saturate(BSDFContext.Context.NoH), max(1.0f, 1.0 + RoughnessExponent2 * SpecularExponentScale));					// NoH based
-		#endif
+				const float3 F0 = SpecularColor;
+				const float3 F90 = 1.0f;
+
+				if (ToonEvalSettings.bEnergyConservation)
+				{
+					FBxDFEnergyTerms EnergyTerms = ComputeGGXSpecEnergyTerms(SafeRoughness, BSDFContext.Context.NoV, F0, F90);
+					DirectionalAlbedo_SpecularTransmission = ComputeEnergyPreservation(EnergyTerms);
+					MSScale = ComputeEnergyConservation(EnergyTerms);
+				}
+
+				const bool bIsRectLight = IntegrationType == INTEGRATION_AREA_LIGHT_RECT;
+				if (bIsRectLight)
+				{
+					// In this case, we set D to 1 and Vis will contain the area light / GGX integration
+					float3 RectLightSpec = RectGGXApproxLTC(SafeRoughness, /*F0*/ 1.0, /*F90*/ 1.0, BSDFContext.N, BSDFContext.V, AreaLight.Rect, AreaLight.Texture);
+
+					Specular = RectLightSpec * MSScale;
+				}
+				else
+				{
+
+					float D = 0.0f;
+					// Generalized microfacet specular
+					if (IntegrationType == INTEGRATION_PUNCTUAL_LIGHT)
+					{
+						D = Substrate_D_GGX(SafeRoughness, Alpha2Spec, BSDFContext.Context.NoH);
+					}
+					else
+					{
+						const float Energy = EnergyNormalization(Alpha2Spec, BSDFContext.Context.VoH, AreaLight);
+						D = Substrate_D_GGX(SafeRoughness, Alpha2Spec, BSDFContext.Context.NoH) * Energy;
+					}
+
+					//const float3 FresnelTerm = Substrate_F_GGX(F0, F90, BSDFContext.Context.VoH);
+					//float Vis = Substrate_Vis_GGX(SafeRoughness, Alpha2Spec, BSDFContext.Context.NoV, AreaLight.NoL);
+
+					Specular =  D;// * Vis * FresnelTerm;
+					Specular *= GGXMaxEnergyLookup(SafeRoughness, BSDFContext.Context.NoV);
+				}
+
+				// TODO H_PDF and PDF
+			}
+			else
+			{
+				const float RoughnessExponent = saturate(1.0 - Roughness);
+				const float RoughnessExponent2 = RoughnessExponent * RoughnessExponent; // Arbitrary: this is so that the roughness control appears smooth and linear without big jumps due to 8bit encoding.
+
+				const float MaxSpecularExponent = 64.0f;
+				const float SpecularExponentScale = MaxSpecularExponent - 1.0f;
+			#if 0
+				Specular = pow(saturate(dot(AreaLight.SpecularL, BSDFContext.R)), max(1.0f, 1.0 + RoughnessExponent2 * SpecularExponentScale));	// NoR based is also interesting visually.
+			#else
+				Specular = pow(saturate(BSDFContext.Context.NoH), max(1.0f, 1.0 + RoughnessExponent2 * SpecularExponentScale));					// NoH based
+			#endif
+			}
 			// TOON_TODO add anisotropy support
 			// TOON_TODO energy conservation
 			// TOON_TODO experiment with GGX alike lob that is normalize according to peak lobe?
 			// TOON_TODO Area light, the roughness expand trick here does not make sense to use. MRP?
+			
 
-			const float3 SpecularRamp = SpecularColor * EvaluateToonProfileSpecularRamp(ToonProfileId, saturate(Specular + ToonProfileSpecularDither));
+			// Diffuse
+			Sample.DiffuseColor				= DirectionalAlbedo_SpecularTransmission * DiffuseColor * EvaluateToonProfileDiffuseRamp(ToonProfileId, BSDFContext.Context.NoL + ToonProfileDiffuseDither); // AreaLight.NoL to handle capsule shape?
+			Sample.DiffusePathValue			= DirectionalAlbedo_SpecularTransmission * Diffuse_Lambert(Sample.DiffuseColor);
+			Sample.IntegratedDiffuseValue	= DirectionalAlbedo_SpecularTransmission * TransmittanceShadow * AreaLight.Falloff * AreaLight.FalloffColor * Sample.DiffusePathValue;
+
+			const float3 SpecularRamp = SpecularColor * MSScale * EvaluateToonProfileSpecularRamp(ToonProfileId, saturate(dot(Specular, 1.0f/3.0f) + ToonProfileSpecularDither));
 			Sample.SpecularPathValue = SpecularRamp;
-			Sample.IntegratedSpecularValue += ShadowTerms.SurfaceShadow * AreaLight.Falloff * AreaLight.FalloffColor * Sample.SpecularPathValue;
+			Sample.IntegratedSpecularValue += ShadowTerms.SurfaceShadow * AreaLight.NoL * AreaLight.Falloff * AreaLight.FalloffColor * Sample.SpecularPathValue;
 
 			// Others
 			Sample.DiffusePDF = BSDFContext.SatNoL / PI;
@@ -2102,20 +2157,40 @@ FSubstrateEnvLightResult SubstrateEvaluateForEnvLight(FSubstrateBSDFContext BSDF
 			const float  F90								= 1.0f;
 			const float SafeRoughness						= MakeRoughnessSafe(TOON_ROUGHNESS(BSDFContext.BSDF));
 
-			const FBxDFEnergyTermsRGB SpecularEnergyTerms	= ComputeGGXSpecEnergyTermsRGB_Env(SafeRoughness, BSDFContext.Context.NoV, F0, F90);
-			const FBxDFEnergyTermsRGB DiffuseEnergyTerms	= ComputeDiffuseEnergyTermsRGB(SafeRoughness, BSDFContext.Context.NoV);
-			const float3 EvalEnvBRDF						= SpecularEnergyTerms.E;
+			const float ToonProfileId = TOON_PROFILEID(BSDFContext.BSDF);
+			FToonProfileEvaluateSettings ToonEvalSettings = GetToonProfileEvaluateSettings(ToonProfileId);
 
-			FToonProfileGISettings ToonProfileGISettings	= GetToonProfileGISettings(TOON_PROFILEID(BSDFContext.BSDF));
+			float3 DiffEnvBRDF = 0.0f;
+			float3 SpecEnvBRDF = 0.0f;
+			float DirectionalAlbedo_SpecularTransmission = 1.0f;
+			FBxDFEnergyType MSScale = 1.0f;
+			if (ToonEvalSettings.bEnergyConservation)
+			{
+				FBxDFEnergyTermsRGB SpecularEnergyTerms = ComputeGGXSpecEnergyTermsRGB_Env(SafeRoughness, BSDFContext.Context.NoV, F0, F90);
+				FBxDFEnergyTermsRGB DiffuseEnergyTerms = ComputeDiffuseEnergyTermsRGB(SafeRoughness, BSDFContext.Context.NoV);
+				MSScale = ComputeEnergyConservation(SpecularEnergyTerms);
+
+				SpecEnvBRDF = MSScale * SpecularEnergyTerms.E;
+				DiffEnvBRDF = DiffuseEnergyTerms.E;
+
+				DirectionalAlbedo_SpecularTransmission = ComputeEnergyPreservation(SpecularEnergyTerms);
+			}
+			else
+			{
+				SpecEnvBRDF = EnvBRDF(F0, SafeRoughness, BSDFContext.Context.NoV);
+				DiffEnvBRDF = 1.0f;
+			}
+
+			FToonProfileGISettings ToonProfileGISettings	= GetToonProfileGISettings(ToonProfileId);
 
 			SubstrateEnvLightResult.DiffuseNormal			= BSDFContext.N;
 			SubstrateEnvLightResult.bPostProcessSubsurface	= false;
 
-			SubstrateEnvLightResult.DiffuseWeight			= DiffuseColor * DiffuseEnergyTerms.E * ToonProfileGISettings.DiffuseIndirectScale;
-			SubstrateEnvLightResult.DiffuseColor			= DiffuseColor;
+			SubstrateEnvLightResult.DiffuseWeight			= DirectionalAlbedo_SpecularTransmission * DiffuseColor * DiffEnvBRDF * ToonProfileGISettings.DiffuseIndirectScale;
+			SubstrateEnvLightResult.DiffuseColor			= DirectionalAlbedo_SpecularTransmission * DiffuseColor;
 
 			SubstrateEnvLightResult.SpecularDirection		= SubstrateGetOffSpecularPeakReflectionDir(BSDFContext.N, BSDFContext.R, SafeRoughness);
-			SubstrateEnvLightResult.SpecularWeight			= EvalEnvBRDF * ToonProfileGISettings.SpecularIndirectScale;
+			SubstrateEnvLightResult.SpecularWeight			= SpecEnvBRDF * ToonProfileGISettings.SpecularIndirectScale;
 			SubstrateEnvLightResult.SpecularSafeRoughness	= SafeRoughness;
 			SubstrateEnvLightResult.SpecularColor			= F0;
 		}

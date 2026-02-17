@@ -23,6 +23,8 @@ RWTexture2D<float>  Output1Texture2D;
 // x: directional albedo of pure GGX lobe
 // y: directional albedo of GGX+Schlick fresnel term
 RWTexture2D<float2> Output2Texture2D;
+// x: maximum of the lobe for normalisation of the lob w.r.t. its maximum value.
+RWTexture2D<float> Output3Texture2D;
 // x: directional albedo from outside->in, y: directional albedo from inside->out
 RWTexture3D<float2> OutputTexture3D;
 
@@ -64,6 +66,17 @@ void BuildEnergyTableCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		{
 			const float2 GGXResult = GGXEvalReflection(L, V, H, Alpha);
 			Weight = float2(GGXResult.x, GGXResult.x * Pow5(1 - dot(V, H)));
+		}
+#elif BUILD_ENERGY_TABLE == 4
+		const float3 H = ImportanceSampleVisibleGGX(RandSample.xy, Alpha, V).xyz;
+
+		const float3 L = reflect(-V, H);
+		if (L.z > 0)
+		{
+			const float a2 = Alpha * Alpha;
+			const float NoH = H.z;
+			const float NoL = L.z;
+			Weight  = D_GGX(a2, NoH);
 		}
 #elif BUILD_ENERGY_TABLE == 1
 		const float3 H = ImportanceSampleVisibleGGX(RandSample.xy, Alpha, V, false).xyz;
@@ -121,8 +134,13 @@ void BuildEnergyTableCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		Weight = float2(DiffuseWeight, 1.f);
 #endif
 
+#if BUILD_ENERGY_TABLE == 4
+		// Max of all samples
+		Result = max(Result, Weight);
+#else
 		// average in
 		Result = lerp(Result, Weight, 1.0 / (Sample + 1));
+#endif
 	}
 
 #if BUILD_ENERGY_TABLE == 0 || BUILD_ENERGY_TABLE == 2
@@ -135,5 +153,9 @@ void BuildEnergyTableCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 #if BUILD_ENERGY_TABLE == 3
 	Output1Texture2D[DispatchThreadId.xy] = Result.x;
-#endif	
+#endif
+
+#if BUILD_ENERGY_TABLE == 4
+	Output3Texture2D[DispatchThreadId.xy] = GGX_MAX_LUT_STORE_SCALE * (1.0f / Result.x);
+#endif
 }

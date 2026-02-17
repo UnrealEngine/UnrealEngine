@@ -116,6 +116,18 @@ struct FToonProfileStruct
 	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Scale", UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
 	float SpecularIndirectScale;
 
+	/**
+	 * Experimental.
+	 */
+	UPROPERTY(Category = "Experimental", EditAnywhere, meta = (DisplayName = "Specular Uses GGX"))
+	uint8 bSpecularUsesGGX : 1;
+
+	/**
+	 * Experimental.
+	 */
+	UPROPERTY(Category = "Experimental", EditAnywhere, meta = (DisplayName = "Energy Conservation"))
+	uint8 bEnergyConservation : 1;
+
 	FToonProfileStruct();
 
 	void Invalidate()
