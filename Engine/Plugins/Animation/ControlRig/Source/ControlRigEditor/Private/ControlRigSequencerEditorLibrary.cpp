@@ -1875,7 +1875,7 @@ TArray<FArrayOfRigControlTransforms> UControlRigSequencerEditorLibrary::BatchGet
 	return ControlValues;
 }
 
-bool UControlRigSequencerEditorLibrary::BatchSetControlTransforms(ULevelSequence* LevelSequence, UControlRig* ControlRig, TArray<FArrayOfRigControlTransforms>& Controls, const TArray<FFrameNumber>& Frames,
+bool UControlRigSequencerEditorLibrary::BatchSetControlTransforms(ULevelSequence* LevelSequence, UControlRig* ControlRig, const TArray<FArrayOfRigControlTransforms>& InControls, const TArray<FFrameNumber>& Frames,
 	EControlRigTransformSpace Space, UMovieSceneControlRigParameterSection* OptionalSectionToSet, EMovieSceneTimeUnit TimeUnit)
 {
 	TSharedPtr<ISequencer> Sequencer = GetSequencerFromAsset();
@@ -1931,19 +1931,21 @@ bool UControlRigSequencerEditorLibrary::BatchSetControlTransforms(ULevelSequence
 	}
 
 	//remove controls that don't have transforms set up or have wrong name/type
+	TArray<FArrayOfRigControlTransforms> Controls = InControls;
 	for (int32 ControlIndex = Controls.Num() - 1; ControlIndex >= 0; --ControlIndex)
 	{
 		FArrayOfRigControlTransforms& ArrayOfCRTransforms = Controls[ControlIndex];
 		if (ArrayOfCRTransforms.Transforms.Num() != Frames.Num())
 		{
 			Controls.RemoveAt(ControlIndex);
+			continue;
 		}
 		ArrayOfCRTransforms.CachedElement = ControlRig->FindControl(ArrayOfCRTransforms.ControlName);
 		if(ArrayOfCRTransforms.CachedElement == nullptr)
 		{
 			Controls.RemoveAt(ControlIndex);
+			continue;
 		}
-	
 	}
 	UMovieSceneControlRigParameterTrack* Track = OptionalSectionToSet ? OptionalSectionToSet->GetTypedOuter<UMovieSceneControlRigParameterTrack>()
 		: nullptr;
