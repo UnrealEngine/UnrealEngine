@@ -603,13 +603,14 @@ void FMacApplication::DeferEvent(NSObject* Object)
 			{
 				if (DeferredEvent.Window)
 				{
+					const bool bWaitForThread = false;
 					GameThreadCall(^{
 						TSharedPtr<FMacWindow> Window = FindWindowByNSWindow(DeferredEvent.Window);
 						if (Window.IsValid())
 						{
 							OnWindowDidResize(Window.ToSharedRef());
 						}
-					}, true, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode ]);
+					}, bWaitForThread, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode ]);
 				}
 				return;
 			}
@@ -1418,9 +1419,10 @@ bool FMacApplication::OnWindowDestroyed(TSharedRef<FMacWindow> DestroyedWindow)
 			
 			if (NumMenus<=0)
 			{
+				const bool bWaitForThread = false;
 				GameThreadCall(^{
 					OnWindowActivationChanged(WindowToActivate.ToSharedRef(), EWindowActivation::Activate);
-				}, true, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode, UnrealCloseEventMode ]);
+				}, bWaitForThread, @[ NSDefaultRunLoopMode, UnrealResizeEventMode, UnrealShowEventMode, UnrealFullscreenEventMode, UnrealCloseEventMode ]);
 			}
 		}
 	}
