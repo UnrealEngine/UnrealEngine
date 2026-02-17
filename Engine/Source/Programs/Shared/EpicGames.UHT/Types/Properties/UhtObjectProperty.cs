@@ -154,30 +154,15 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
+		protected override StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			return AppendMemberDecl(builder, identifier, tabs, "FObjectPropertyParams");
+			return AppendParamsDefRef(builder, context, Class, Exporters.CodeGen.UhtSingletonType.Unregistered);
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
+		protected override StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
-			string paramsGenFlags = CppForm == UhtObjectCppForm.TObjectPtrObject
-				? "UECodeGen_Private::EPropertyGenFlags::Object | UECodeGen_Private::EPropertyGenFlags::ObjectPtr"
-				: "UECodeGen_Private::EPropertyGenFlags::Object";
-			AppendMemberDefStart(builder, context, identifier, offset, tabs, "FObjectPropertyParams", paramsGenFlags);
-			AppendMemberDefRef(builder, context, Class, Exporters.CodeGen.UhtSingletonType.Unregistered);
-			AppendMemberDefEnd(builder, context, identifier);
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
-		{
-			AppendConstInitMemberDefStart(builder, context, identifier, outerFunc, offset, tabs);
-			builder.Append($"{ConstInitSingletonRef(context, Class, true)}, ");
-			AppendConstInitMemberDefEnd(builder, context);
-			return builder;
+			return builder.Append($"{ConstInitSingletonRef(context, Class, true)}, ");
 		}
 
 		/// <inheritdoc/>

@@ -1450,9 +1450,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.Append("(UObject*(*)())").Append(GetFunctionOuterFunc(function)).Append(", ")
 						.Append(GetSingletonName(function.SuperFunction, UhtSingletonType.Registered)).Append(", ")
 						.AppendUTF8LiteralString(functionEngineName).Append(", ")
-						.AppendArrayPtrLine(properties, UhtNames.StaticsPropPointersId, 1, ", \r\n")
-						.AppendArrayCountLine(properties, UhtNames.StaticsPropPointersId, 1, ", \r\n")
-						.Append(sizeOfStatic ?? "0").Append(",\r\n")
+						.AppendArrayPtrLine(properties, UhtNames.StaticsPropPointersId, 0, ", ")
+						.AppendArrayCountLine(properties, UhtNames.StaticsPropPointersId, 0, ", ")
+						.Append(sizeOfStatic ?? "0").Append(", ")
 						.Append("RF_Public|RF_Transient|RF_MarkAsNative, ")
 						.Append($"(EFunctionFlags)0x{(uint)function.FunctionFlags:X8}, ")
 						.Append(isNet ? function.RPCId : 0).Append(", ")
@@ -1465,12 +1465,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						case UhtFunctionType.Function:
 							if (function.IsVerseField)
 							{
-								builder.Append("\r\n");
-								builder.Append("#if WITH_VERSE_VM\r\n");
-								builder.AppendUTF8LiteralString(function.GetVerseScopeAndName(UhtVerseNameMode.Default)).Append(",\r\n");
-								builder.Append("#else\r\n");
-								builder.AppendUTF8LiteralString(function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default)).Append(",\r\n");
-								builder.Append("#endif\r\n");
+								builder.Append("IF_WITH_VERSE_VM(");
+								builder.AppendUTF8LiteralString(function.GetVerseScopeAndName(UhtVerseNameMode.Default)).Append(", ");
+								builder.AppendUTF8LiteralString(function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default)).Append("), ");
 							}
 							break;
 
@@ -1575,7 +1572,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				else
 				{
 					builder.AppendInstances(properties, 
-							(builder, property) => builder.AppendConstInitMemberDecl(property, context, UhtNames.GetPropertyIdentifier(property), tabs))
+							(builder, property) => builder.AppendConstInitDecl(property, context, UhtNames.GetPropertyIdentifier(property), tabs))
 						// declare consteval function to provide first property for constructor unconditionally - body will be empty if there are no properties
 						.AppendTabs(tabs).Append("static consteval FProperty* GetFirstProperty();\r\n")
 						// for properties which have more than one 'next' property depending on preprocessor definitions, define a function to return the correct property
@@ -1590,7 +1587,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				using UhtConditionalMacroBlock macroBlock = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.AppendInstances(properties,
 					builder => { },
-					(builder, property) => builder.AppendMemberDecl(property, context, UhtNames.GetPropertyIdentifier(property), tabs),
+					(builder, property) => builder.AppendParamsDecl(property, context, UhtNames.GetPropertyIdentifier(property), tabs),
 					builder => builder.AppendTabs(tabs).Append("static const UECodeGen_Private::FPropertyParamsBase* const PropPointers[];\r\n")
 					);
 			}
@@ -1610,7 +1607,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				using UhtConditionalMacroBlock macroBlock = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.AppendInstances(properties, 
-						(builder, property) => builder.AppendConstInitMemberDef(property, context, UhtNames.GetPropertyIdentifier(property), null, null, tabs))
+						(builder, property) => builder.AppendConstInitDef(property, context, UhtNames.GetPropertyIdentifier(property), null, null, tabs))
 					.AppendTabs(tabs).Append($"consteval FProperty* UHT_STATICS::GetFirstProperty() {{\r\n")
 					.AppendScopeLink(context.OuterStruct.FirstProperty, tabs + 1, "return ", ";\r\n")
 					.Append("}\r\n");
@@ -1619,11 +1616,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				using UhtConditionalMacroBlock macroBlock = new(builder, "!UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 				builder.AppendInstances(properties, 
-					(builder, property) => builder.AppendMemberDef(property, context, UhtNames.GetPropertyIdentifier(property), null, tabs));
+					(builder, property) => builder.AppendParamsDef(property, context, UhtNames.GetPropertyIdentifier(property), null, tabs));
 
 				builder.AppendInstances(properties, 
 					builder => builder.AppendTabs(tabs).Append("const UECodeGen_Private::FPropertyParamsBase* const UHT_STATICS::PropPointers[] = {\r\n"),
-					(builder, property) => builder.AppendMemberPtr(property, context, UhtNames.GetPropertyIdentifier(property), tabs + 1),
+					(builder, property) => builder.AppendParamsPtr(property, context, UhtNames.GetPropertyIdentifier(property), tabs + 1),
 					builder =>
 					{
 						builder.AppendTabs(tabs).Append("};\r\n");

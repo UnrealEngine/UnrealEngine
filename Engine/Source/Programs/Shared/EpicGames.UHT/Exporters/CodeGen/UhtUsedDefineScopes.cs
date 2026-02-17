@@ -803,7 +803,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					blockEmitter.Set(next?.DefineScope ?? UhtDefineScope.None);
 					builder.AppendTabs(tabs).Append(prefix);
-					builder.AppendConstInitMemberPtr(next, UhtNames.GetPropertyIdentifier(next), 0, endl);
+					builder.AppendConstInitPtr(next, UhtNames.GetPropertyIdentifier(next), 0, endl);
 				}
 			}
 			return builder;

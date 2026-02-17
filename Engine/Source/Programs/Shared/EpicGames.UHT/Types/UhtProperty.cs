@@ -668,6 +668,14 @@ namespace EpicGames.UHT.Types
 	}
 
 	/// <summary>
+	/// Information about a child property mostly intended for code generation
+	/// </summary>
+	/// <param name="Property">Child property</param>
+	/// <param name="Identifier">Code generation identifier</param>
+	/// <param name="Offset">Offset of the element inside of the containing property</param>
+	public record struct UhtChildProperty(UhtProperty Property, UhtCppIdentifier Identifier, string Offset = "0");
+
+	/// <summary>
 	/// Property settings is a transient object used during the parsing of properties
 	/// </summary>
 	[DebuggerDisplay("Type = {TypeTokens}")]
@@ -1016,6 +1024,21 @@ namespace EpicGames.UHT.Types
 		/// Type of the PGet argument if one is required
 		/// </summary>
 		protected virtual UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.None;
+
+		/// <summary>
+		/// Name of the code generation structure used when doing params code gen
+		/// </summary>
+		protected virtual string CodeGenParamsStruct => throw new UhtIceException("Property type didn't define a params structure name");
+
+		/// <summary>
+		/// Flags to include when generating the params code gen structure
+		/// </summary>
+		protected virtual string CodeGenParamsFlags => throw new UhtIceException("Property type didn't define a params structure flags");
+
+		/// <summary>
+		/// If true, add the offset to the start of the params declaration
+		/// </summary>
+		protected virtual bool CodeGenParamsAppendOffset => true;
 		#endregion
 
 		/// <summary>
@@ -1390,6 +1413,72 @@ namespace EpicGames.UHT.Types
 			return builder;
 		}
 
+		/// <summary>
+		/// Specifies the order that the child properties are to be returned
+		/// </summary>
+		public enum UhtChildPropertyOrder
+		{
+			/// <summary>
+			/// Ordered from smallest to largest offset
+			/// </summary>
+			Forward,
+
+			/// <summary>
+			/// Ordered from largest to smallest offset
+			/// </summary>
+			Reverse,
+		}
+
+		//
+		// Working with property declaration and definition support:
+		//
+		// UHT currently supports two forms of property definitions, params and const init.  Params is the traditional style used by UE
+		// where new properties are generated from the parameter structures.  Const init is a memory savings system for targets such as 
+		// clients and servers where the output it the actual property definitions and not used to create the properties.
+		//
+		// Property code gen tends to be VERY boiler plate.  
+		//
+		// Params declarations need three properties defined on the property type:
+		//
+		//		CodeGenParamsStruct - Name of the C++ params structure
+		//		CodeGenParamsFlags - Flags setting in the params structure
+		//		CodeGenParamsAppendOffset - If the offset should automatically be populated.  True for everything except boolean properties.
+		//
+		// Child properties can be automatically handled by implementing the EnumerateChildProperties method.
+		//
+		// Code generation is broken into parts.  Each of the routines in question can usually be overridden
+		//
+		//	AppendMetaData - Appends all the metadata definitions
+		//
+		//	Append[Params|ConstInit]Decl - Appends all the declarations inside of the _Statics section.
+		//		AppendCommonDecl - Appends any declarations common to both params and const init.
+		//		Append[Params|ConstInit]Decl - Invoked for each child property
+		//		Code - Emit the declaration for the given property
+		//
+		//	Append[Params|ConstInit]Def - Appends all the definitions (i.e. value initialization) outside of the _Statics section.
+		//		AppendCommonDef - Appends any definitions common to both params and const init.
+		//		Append[Params|ConstInit]Def - Invoked for each child property
+		//		Append[Params|ConstInit]DefImpl - Implementation of just the given properties definition
+		// 			Append[Params|ConstInit]DefStart - Start the property definition
+		//			Append[Params|ConstInit]DefExtra - Any extra value initialization in the definition.  For const init, this also contains the child property pointers
+		//			Append[Params|ConstInit]DefEnd - End the property definition
+		//
+		//	AppendParamsPtr - Appends pointers to the property declarations.  Children are appended first.
+		//		When creating the property list at runtime, the list is iterated in reverse and for each, it knows how many child properties are expected
+		//		and can decrement the pointer as required.
+		//
+
+		/// <summary>
+		/// Return a collection of child properties
+		/// </summary>
+		/// <param name="identifier">Identifier for this property</param>
+		/// <param name="order">The order that the properties are to be returned</param>
+		/// <returns></returns>
+		public virtual IEnumerable<UhtChildProperty> EnumerateChildProperties(UhtCppIdentifier identifier, UhtChildPropertyOrder order)
+		{
+			return [];
+		}
+
 		#region Metadata support
 		/// <summary>
 		/// Append the required code to declare the properties meta data
@@ -1401,11 +1490,43 @@ namespace EpicGames.UHT.Types
 		/// <returns>Output builder</returns>
 		public virtual StringBuilder AppendMetaData(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
+			foreach (UhtChildProperty child in EnumerateChildProperties(identifier, UhtChildPropertyOrder.Reverse))
+			{
+				builder.AppendMetaData(child.Property, child.Identifier, tabs);
+			}
 			return builder.AppendMetaData(this, identifier, tabs);
 		}
 		#endregion
 
 		#region Params code gen support
+
+
+		/// <summary>
+		/// Append any code common to all code gen styles into the statics declaration
+		/// </summary>
+		/// <param name="builder">Output builder</param>
+		/// <param name="context">Current context</param>
+		/// <param name="identifier">Identifier of the property.</param>
+		/// <param name="tabs">Number of tabs prefix the line with</param>
+		/// <returns>Output builder</returns>
+		protected virtual StringBuilder AppendCommonDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
+		{
+			return builder;
+		}
+
+		/// <summary>
+		/// Append any code common to all code gen styles outside of the statics definition
+		/// </summary>
+		/// <param name="builder">Output builder</param>
+		/// <param name="context">Current context</param>
+		/// <param name="identifier">Identifier of the property.</param>
+		/// <param name="tabs">Number of tabs prefix the line with</param>
+		/// <returns>Output builder</returns>
+		protected virtual StringBuilder AppendCommonDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
+		{
+			return builder;
+		}
+
 		/// <summary>
 		/// Append the required code to declare the property as a member
 		/// </summary>
@@ -1414,7 +1535,15 @@ namespace EpicGames.UHT.Types
 		/// <param name="identifier">Identifier of the property.</param>
 		/// <param name="tabs">Number of tabs prefix the line with</param>
 		/// <returns>Output builder</returns>
-		public abstract StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs);
+		public virtual StringBuilder AppendParamsDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
+		{
+			AppendCommonDecl(builder, context, identifier, tabs);
+			foreach (UhtChildProperty child in EnumerateChildProperties(identifier, UhtChildPropertyOrder.Reverse))
+			{
+				child.Property.AppendParamsDecl(builder, context, child.Identifier, tabs);
+			}
+			return AppendParamsDecl(builder, identifier, tabs, CodeGenParamsStruct);
+		}
 
 		/// <summary>
 		/// Append the required code to declare the property as a member
@@ -1424,7 +1553,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="tabs">Number of tabs prefix the line with</param>
 		/// <param name="paramsStructName">Structure name</param>
 		/// <returns>Output builder</returns>
-		public static StringBuilder AppendMemberDecl(StringBuilder builder, UhtCppIdentifier identifier, int tabs, string paramsStructName)
+		protected static StringBuilder AppendParamsDecl(StringBuilder builder, UhtCppIdentifier identifier, int tabs, string paramsStructName)
 		{
 			builder.AppendTabs(tabs).Append($"static const UECodeGen_Private::{paramsStructName} {identifier};\r\n");
 			return builder;
@@ -1439,7 +1568,44 @@ namespace EpicGames.UHT.Types
 		/// <param name="offset">Offset of the property</param>
 		/// <param name="tabs">Number of tabs prefix the line with</param>
 		/// <returns>Output builder</returns>
-		public abstract StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs);
+		public virtual StringBuilder AppendParamsDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
+		{
+			AppendCommonDef(builder, context, identifier, tabs);
+			foreach (UhtChildProperty child in EnumerateChildProperties(identifier, UhtChildPropertyOrder.Reverse))
+			{
+				child.Property.AppendParamsDef(builder, context, child.Identifier, child.Offset, tabs);
+			}
+			return AppendParamsDefImpl(builder, context, identifier, offset, tabs);
+		}
+
+		/// <summary>
+		/// Append the required code to define the property as a member
+		/// </summary>
+		/// <param name="builder">Output builder</param>
+		/// <param name="context">Context of the call</param>
+		/// <param name="identifier">Identifier of the property.</param>
+		/// <param name="offset">Offset of the property</param>
+		/// <param name="tabs">Number of tabs prefix the line with</param>
+		/// <returns>Output builder</returns>
+		protected virtual StringBuilder AppendParamsDefImpl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
+		{
+			AppendParamsDefStart(builder, context, identifier, offset, tabs, CodeGenParamsStruct, CodeGenParamsFlags, CodeGenParamsAppendOffset);
+			AppendParamsDefExtra(builder, context, identifier);
+			AppendParamsDefEnd(builder, context, identifier);
+			return builder;
+		}
+
+		/// <summary>
+		/// Append the required code to define the property as a member
+		/// </summary>
+		/// <param name="builder">Output builder</param>
+		/// <param name="context">Context of the call</param>
+		/// <param name="identifier">Identifier of the property.</param>
+		/// <returns>Output builder</returns>
+		protected virtual StringBuilder AppendParamsDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
+		{
+			return builder;
+		}
 
 		/// <summary>
 		/// Append the required start of code to define the property as a member
@@ -1453,8 +1619,8 @@ namespace EpicGames.UHT.Types
 		/// <param name="paramsGenFlags">Structure flags</param>
 		/// <param name="appendOffset">If true, add the offset parameter</param>
 		/// <returns>Output builder</returns>
-		public StringBuilder AppendMemberDefStart(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs,
-			string paramsStructName, string paramsGenFlags, bool appendOffset = true)
+		protected StringBuilder AppendParamsDefStart(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs,
+			string paramsStructName, string paramsGenFlags, bool appendOffset)
 		{
 			builder
 				.AppendTabs(tabs)
@@ -1506,7 +1672,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="context">Context of the call</param>
 		/// <param name="identifier">Identifier of the property.</param>
 		/// <returns>Output builder</returns>
-		protected StringBuilder AppendMemberDefEnd(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
+		protected StringBuilder AppendParamsDefEnd(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
 		{
 			builder
 				.AppendMetaDataParams(this, identifier)
@@ -1525,7 +1691,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="type">Type of declaration to get</param>
 		/// <param name="appendNull">True if a "nullptr" is to be appended if the object is null</param>
 		/// <returns>Output builder</returns>
-		protected static StringBuilder AppendMemberDefRef(StringBuilder builder, IUhtPropertyMemberContext context, UhtObject? obj, UhtSingletonType type, bool appendNull = false)
+		protected static StringBuilder AppendParamsDefRef(StringBuilder builder, IUhtPropertyMemberContext context, UhtObject? obj, UhtSingletonType type, bool appendNull = false)
 		{
 			if (obj != null)
 			{
@@ -1550,8 +1716,12 @@ namespace EpicGames.UHT.Types
 		/// <param name="identifier">Identifier of the property.</param>
 		/// <param name="tabs">Number of tabs prefix the line with</param>
 		/// <returns>Output builder</returns>
-		public virtual StringBuilder AppendMemberPtr(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
+		public virtual StringBuilder AppendParamsPtr(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
+			foreach (UhtChildProperty child in EnumerateChildProperties(identifier, UhtChildPropertyOrder.Reverse))
+			{ 
+				child.Property.AppendParamsPtr(builder, context, child.Identifier, tabs);
+			}
 			builder.AppendTabs(tabs).Append($"(const UECodeGen_Private::FPropertyParamsBase*)&{identifier.MakeStatics()},\r\n");
 			return builder;
 		}
@@ -1561,15 +1731,21 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Append a declaration of the given property as a constinit variable.
 		/// For non-compound properties this is simply a declaration of a single variable of the appropriate type.
-		/// For comound properties this must be overridden to declare the inner/key/value property.
+		/// For compound properties this must be overridden to declare the inner/key/value property.
 		/// </summary>
 		/// <param name="builder">Output builder</param>
 		/// <param name="context">Current context</param>
 		/// <param name="identifier">Identifier of the property.</param>
 		/// <param name="tabs">Number of tabs prefix the line with</param>
 		/// <returns>Output builder</returns>
-		public virtual StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
+		public virtual StringBuilder AppendConstInitDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
+			AppendCommonDecl(builder, context, identifier, tabs);
+			foreach (UhtChildProperty child in EnumerateChildProperties(identifier, UhtChildPropertyOrder.Reverse))
+			{
+				child.Property.AppendConstInitDecl(builder, context, child.Identifier, tabs);
+			}
+
 			string? typePrefix = HasGetterOrSetter ? "TPropertyWithSetterAndGetter<" : null;
 			string? typeSuffix = HasGetterOrSetter ? ">" : null;
 			return builder.AppendTabs(tabs).Append($"static UE_CONSTINIT_UOBJECT_DECL TNoDestroy<{typePrefix}F{EngineClassName}{typeSuffix}> {identifier};\r\n");
@@ -1585,7 +1761,51 @@ namespace EpicGames.UHT.Types
 		/// <param name="offset">Offset of the property</param>
 		/// <param name="tabs">Number of tabs prefix the line with</param>
 		/// <returns>Output builder</returns>
-		public abstract StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs);
+		public virtual StringBuilder AppendConstInitDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		{
+			AppendCommonDef(builder, context, identifier, tabs);
+			foreach (UhtChildProperty child in EnumerateChildProperties(identifier, UhtChildPropertyOrder.Reverse))
+			{
+				child.Property.AppendConstInitDef(builder, context, child.Identifier, (builder) => AppendConstInitPtr(builder, identifier, tabs, ""), child.Offset, tabs);
+			}
+
+			AppendConstInitDefImpl(builder, context, identifier, outerFunc, offset, tabs);
+			return builder;
+		}
+
+		/// <summary>
+		/// Append a full definition of constinit variable(s) for this property
+		/// </summary>
+		/// <param name="builder">Output builder</param>
+		/// <param name="context">Context of the call</param>
+		/// <param name="identifier">Identifier of the property.</param>
+		/// <param name="outerFunc">Optional function to append an expression for the address of the outer property of this property</param>
+		/// <param name="offset">Offset of the property</param>
+		/// <param name="tabs">Number of tabs prefix the line with</param>
+		/// <returns>Output builder</returns>
+		protected virtual StringBuilder AppendConstInitDefImpl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		{
+			AppendConstInitDefStart(builder, context, identifier, outerFunc, offset, tabs);
+			AppendConstInitDefExtra(builder, context, identifier);
+			AppendConstInitDefEnd(builder, context);
+			return builder;
+		}
+
+		/// <summary>
+		/// Append the required code to define the property as a member
+		/// </summary>
+		/// <param name="builder">Output builder</param>
+		/// <param name="context">Context of the call</param>
+		/// <param name="identifier">Identifier of the property.</param>
+		/// <returns>Output builder</returns>
+		protected virtual StringBuilder AppendConstInitDefExtra(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier)
+		{
+			foreach (UhtChildProperty child in EnumerateChildProperties(identifier, UhtChildPropertyOrder.Forward))
+			{
+				child.Property.AppendConstInitPtr(builder, child.Identifier, 0, ", ");
+			}
+			return builder;
+		}
 
 		/// <summary>
 		/// Append the required start of code to define a constinit property variable for the member
@@ -1597,7 +1817,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="offset">Offset of the property</param>
 		/// <param name="tabs">Number of tabs prefix the line with</param>
 		/// <returns>Output builder</returns>
-		public StringBuilder AppendConstInitMemberDefStart(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		protected StringBuilder AppendConstInitDefStart(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
 		{
 			string? typePrefix = HasGetterOrSetter ? "TPropertyWithSetterAndGetter<" : null;
 			string? typeSuffix = HasGetterOrSetter ? ">" : null;
@@ -1643,7 +1863,7 @@ namespace EpicGames.UHT.Types
 			if (NextProperty is not null)
 			{
 				builder.Append(".NextProperty = ");
-				if (NextProperty!.Next.Count > 1)
+				if (NextProperty.Next.Count > 1)
 				{
 					// Call the GetNextProperty function we defined
 					builder.Append($"GetNextProperty_{EngineName}(), ");
@@ -1651,8 +1871,8 @@ namespace EpicGames.UHT.Types
 				else
 				{
 					// 0 or 1, so we should be appending null or a property defined in the same scopes as this. Otherwise the builder should have appended an explicit null
-					UhtProperty? next = NextProperty!.Next[0];
-					builder.AppendConstInitMemberPtr(next, UhtNames.GetPropertyIdentifier(next), 0, ", ");
+					UhtProperty? next = NextProperty.Next[0];
+					builder.AppendConstInitPtr(next, UhtNames.GetPropertyIdentifier(next), 0, ", ");
 				}
 			}
 			builder.Append(".NameUTF8 = UTF8TEXT(").AppendUTF8LiteralString(EngineName).Append("), ");
@@ -1693,7 +1913,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="builder">Output builder</param>
 		/// <param name="context">Context of the call</param>
 		/// <returns>Output builder</returns>
-		protected StringBuilder AppendConstInitMemberDefEnd(StringBuilder builder, IUhtPropertyMemberContext context)
+		protected StringBuilder AppendConstInitDefEnd(StringBuilder builder, IUhtPropertyMemberContext context)
 		{
 			builder
 				.Append(" };")
@@ -1708,10 +1928,11 @@ namespace EpicGames.UHT.Types
 		/// <param name="builder">Output builder</param>
 		/// <param name="identifier">Identifier of the property.</param>
 		/// <param name="tabs">Number of tabs prefix the line with</param>
+		/// <param name="post">String to append afterwards</param>
 		/// <returns>Output builder</returns>
-		public virtual StringBuilder AppendConstInitMemberPtr(StringBuilder builder, UhtCppIdentifier identifier, int tabs)
+		public virtual StringBuilder AppendConstInitPtr(StringBuilder builder, UhtCppIdentifier identifier, int tabs, string? post)
 		{
-			builder.AppendTabs(tabs).Append($"&{identifier.MakeStatics()}");
+			builder.AppendTabs(tabs).Append($"&{identifier.MakeStatics()}{post}");
 			return builder;
 		}
 
@@ -2530,9 +2751,9 @@ namespace EpicGames.UHT.Types
 		/// <param name="identifier">Property identifier</param>
 		/// <param name="tabs">Number of tabs in the formatting</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMemberDecl(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
+		public static StringBuilder AppendParamsDecl(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			return property.AppendMemberDecl(builder, context, identifier, tabs);
+			return property.AppendParamsDecl(builder, context, identifier, tabs);
 		}
 
 		/// <summary>
@@ -2545,9 +2766,9 @@ namespace EpicGames.UHT.Types
 		/// <param name="offset">Offset of the property in the parent</param>
 		/// <param name="tabs">Number of tabs in the formatting</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMemberDef(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
+		public static StringBuilder AppendParamsDef(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
 		{
-			return property.AppendMemberDef(builder, context, identifier, offset, tabs);
+			return property.AppendParamsDef(builder, context, identifier, offset, tabs);
 		}
 
 		/// <summary>
@@ -2559,9 +2780,9 @@ namespace EpicGames.UHT.Types
 		/// <param name="identifier">Property identifier</param>
 		/// <param name="tabs">Number of tabs in the formatting</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMemberPtr(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
+		public static StringBuilder AppendParamsPtr(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			return property.AppendMemberPtr(builder, context, identifier, tabs);
+			return property.AppendParamsPtr(builder, context, identifier, tabs);
 		}
 
 		/// <summary>
@@ -2573,9 +2794,9 @@ namespace EpicGames.UHT.Types
 		/// <param name="identifier">Property identifier</param>
 		/// <param name="tabs">Number of tabs in the formatting</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendConstInitMemberDecl(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
+		public static StringBuilder AppendConstInitDecl(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
 		{
-			return property.AppendConstInitMemberDecl(builder, context, identifier, tabs);
+			return property.AppendConstInitDecl(builder, context, identifier, tabs);
 		}
 
 		/// <summary>
@@ -2589,9 +2810,9 @@ namespace EpicGames.UHT.Types
 		/// <param name="offset">Offset of the property in the parent</param>
 		/// <param name="tabs">Number of tabs in the formatting</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendConstInitMemberDef(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
+		public static StringBuilder AppendConstInitDef(this StringBuilder builder, UhtProperty property, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
 		{
-			return property.AppendConstInitMemberDef(builder, context, identifier, outerFunc, offset, tabs);
+			return property.AppendConstInitDef(builder, context, identifier, outerFunc, offset, tabs);
 		}
 
 		/// <summary>
@@ -2603,13 +2824,13 @@ namespace EpicGames.UHT.Types
 		/// <param name="tabs">Number of tabs in the formatting</param>
 		/// <param name="post">String to append afterwards</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendConstInitMemberPtr(this StringBuilder builder, UhtProperty? property, UhtCppIdentifier identifier, int tabs, string? post)
+		public static StringBuilder AppendConstInitPtr(this StringBuilder builder, UhtProperty? property, UhtCppIdentifier identifier, int tabs, string? post)
 		{
 			if (property is null)
 			{
 				return builder.Append("nullptr").Append(post);
 			}
-			return property.AppendConstInitMemberPtr(builder, identifier, tabs).Append(post);
+			return property.AppendConstInitPtr(builder, identifier, tabs, post);
 		}
 
 		/// <summary>

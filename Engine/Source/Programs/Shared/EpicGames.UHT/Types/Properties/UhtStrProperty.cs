@@ -30,6 +30,12 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.EngineClass;
 
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => "FStrPropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::Str";
+
 		/// <summary>
 		/// Construct a new property
 		/// </summary>
@@ -62,28 +68,6 @@ namespace EpicGames.UHT.Types
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
 			builder.Append("TEXT(\"\")");
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
-		{
-			return AppendMemberDecl(builder, identifier, tabs, "FStrPropertyParams");
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
-		{
-			AppendMemberDefStart(builder, context, identifier, offset, tabs, "FStrPropertyParams", "UECodeGen_Private::EPropertyGenFlags::Str");
-			AppendMemberDefEnd(builder, context, identifier);
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
-		{
-			AppendConstInitMemberDefStart(builder, context, identifier, outerFunc, offset, tabs);
-			AppendConstInitMemberDefEnd(builder, context);
 			return builder;
 		}
 

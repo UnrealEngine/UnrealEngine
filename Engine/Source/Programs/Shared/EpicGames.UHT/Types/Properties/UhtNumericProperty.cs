@@ -51,13 +51,5 @@ namespace EpicGames.UHT.Types
 			builder.Append('0');
 			return builder;
 		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
-		{
-			AppendConstInitMemberDefStart(builder, context, identifier, outerFunc, offset, tabs);
-			AppendConstInitMemberDefEnd(builder, context);
-			return builder;
-		}
 	}
 }

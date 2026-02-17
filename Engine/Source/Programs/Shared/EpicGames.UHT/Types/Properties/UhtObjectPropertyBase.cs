@@ -230,6 +230,88 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <summary>
+		/// Return the params code gen name
+		/// </summary>
+		/// <param name="cppForm"></param>
+		/// <returns></returns>
+		/// <exception cref="NotImplementedException"></exception>
+		public static string GetCodeGenParamsStruct(this UhtObjectCppForm cppForm)
+		{
+			return cppForm switch
+			{
+				UhtObjectCppForm.NativeClass or
+				UhtObjectCppForm.TObjectPtrClass or
+				UhtObjectCppForm.TSubclassOf
+					=> "FClassPropertyParams",
+
+				UhtObjectCppForm.VerseType or
+				UhtObjectCppForm.VerseSubtype or
+				UhtObjectCppForm.VerseCastableType or
+				UhtObjectCppForm.VerseCastableSubtype or
+				UhtObjectCppForm.VerseConcreteType or
+				UhtObjectCppForm.VerseConcreteSubtype
+					=> "FVerseClassPropertyParams",
+
+				UhtObjectCppForm.NativeObject or
+				UhtObjectCppForm.TObjectPtrObject or
+				UhtObjectCppForm.TInterfaceInstance
+					=> "FObjectPropertyParams",
+
+				UhtObjectCppForm.TSoftObjectPtr
+					=> "FSoftObjectPropertyParams",
+
+				UhtObjectCppForm.TSoftClassPtr
+					=> "FSoftClassPropertyParams",
+
+				_
+					=> throw new NotImplementedException(),
+			};
+		}
+
+		/// <summary>
+		/// Return the params code gen flags
+		/// </summary>
+		/// <param name="cppForm"></param>
+		/// <returns></returns>
+		/// <exception cref="NotImplementedException"></exception>
+		public static string GetCodeGenParamsFlags(this UhtObjectCppForm cppForm)
+		{
+			return cppForm switch
+			{
+				UhtObjectCppForm.NativeClass or
+				UhtObjectCppForm.TSubclassOf
+					=> "UECodeGen_Private::EPropertyGenFlags::Class",
+
+				UhtObjectCppForm.TObjectPtrClass
+					=> "UECodeGen_Private::EPropertyGenFlags::Class | UECodeGen_Private::EPropertyGenFlags::ObjectPtr",
+
+				UhtObjectCppForm.VerseType or
+				UhtObjectCppForm.VerseSubtype or
+				UhtObjectCppForm.VerseCastableType or
+				UhtObjectCppForm.VerseCastableSubtype or
+				UhtObjectCppForm.VerseConcreteType or
+				UhtObjectCppForm.VerseConcreteSubtype
+					=> "UECodeGen_Private::EPropertyGenFlags::VerseType",
+
+				UhtObjectCppForm.NativeObject or
+				UhtObjectCppForm.TInterfaceInstance
+					=> "UECodeGen_Private::EPropertyGenFlags::Object",
+
+				UhtObjectCppForm.TObjectPtrObject
+					=> "UECodeGen_Private::EPropertyGenFlags::Object | UECodeGen_Private::EPropertyGenFlags::ObjectPtr",
+
+				UhtObjectCppForm.TSoftObjectPtr
+					=> "UECodeGen_Private::EPropertyGenFlags::SoftObject",
+
+				UhtObjectCppForm.TSoftClassPtr
+					=> "UECodeGen_Private::EPropertyGenFlags::SoftClass",
+
+				_
+					=> throw new NotImplementedException(),
+			};
+		}
+
+		/// <summary>
 		/// Return the P_GET macro text based on the cpp form
 		/// </summary>
 		/// <param name="cppForm">The form in question</param>
@@ -433,6 +515,13 @@ namespace EpicGames.UHT.Types
 
 		/// <inheritdoc/>
 		protected override bool PGetPassAsNoPtr => CppForm.GetPGetPassAsNoPtr();
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => CppForm.GetCodeGenParamsStruct();
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => CppForm.GetCodeGenParamsFlags();
+
 
 		/// <summary>
 		/// Originally referenced class when property is created.

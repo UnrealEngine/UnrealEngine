@@ -416,30 +416,6 @@ namespace EpicGames.UHT.Parsers
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
-		{
-			throw new NotImplementedException();
-		}
-
-		///<inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
-		{
-			throw new NotImplementedException();
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
-		{
-			throw new NotImplementedException();
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
-		{
-			throw new NotImplementedException();
-		}
-
-		/// <inheritdoc/>
 		public override StringBuilder AppendFunctionThunkParameterGet(StringBuilder builder)
 		{
 			throw new NotImplementedException();

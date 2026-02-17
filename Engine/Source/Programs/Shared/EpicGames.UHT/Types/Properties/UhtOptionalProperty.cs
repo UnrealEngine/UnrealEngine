@@ -32,6 +32,12 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override UhtPGetArgumentType PGetTypeArgument => UhtPGetArgumentType.TypeText;
 
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => "FGenericPropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::Optional";
+
 		/// <summary>
 		/// Construct a new Optional property
 		/// </summary>
@@ -144,52 +150,9 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMetaData(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
+		public override IEnumerable<UhtChildProperty> EnumerateChildProperties(UhtCppIdentifier identifier, UhtChildPropertyOrder order)
 		{
-			ValueProperty.AppendMetaData(builder, context, identifier.AppendSuffix("_Inner"), tabs);
-			return base.AppendMetaData(builder, context, identifier, tabs);
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
-		{
-			builder.AppendMemberDecl(ValueProperty, context, identifier.AppendSuffix("_Inner"), tabs);
-			return AppendMemberDecl(builder, identifier, tabs, "FGenericPropertyParams");
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
-		{
-			builder.AppendConstInitMemberDecl(ValueProperty, context, identifier.AppendSuffix("_Inner"), tabs);
-			return base.AppendConstInitMemberDecl(builder, context, identifier, tabs);
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
-		{
-			builder.AppendMemberDef(ValueProperty, context, identifier.AppendSuffix("_Inner"), "0", tabs);
-			AppendMemberDefStart(builder, context, identifier, offset, tabs, "FGenericPropertyParams", "UECodeGen_Private::EPropertyGenFlags::Optional");
-			AppendMemberDefEnd(builder, context, identifier);
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, Action<StringBuilder>? outerFunc, string? offset, int tabs)
-		{
-			builder.AppendConstInitMemberDef(ValueProperty, context, identifier.AppendSuffix("_Inner"),
-				(builder) => builder.AppendConstInitMemberPtr(this, identifier, tabs, ""), "0", tabs);
-			AppendConstInitMemberDefStart(builder, context, identifier, outerFunc, offset, tabs);
-			builder.AppendConstInitMemberPtr(ValueProperty, identifier.AppendSuffix("_Inner"), tabs, ", ");
-			AppendConstInitMemberDefEnd(builder, context);
-			return builder;
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberPtr(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
-		{
-			builder.AppendMemberPtr(ValueProperty, context, identifier.AppendSuffix("_Inner"), tabs);
-			base.AppendMemberPtr(builder, context, identifier, tabs);
-			return builder;
+			yield return new(ValueProperty, identifier.AppendSuffix("_Inner"), "0");
 		}
 
 		/// <inheritdoc/>

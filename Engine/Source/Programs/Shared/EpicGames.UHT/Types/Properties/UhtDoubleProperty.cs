@@ -23,6 +23,12 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override string CppTypeText => "double";
 
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => "FDoublePropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::Double";
+
 		/// <summary>
 		/// Create new property
 		/// </summary>
@@ -62,20 +68,6 @@ namespace EpicGames.UHT.Types
 				default:
 					return base.AppendText(builder, textType, isTemplateArgument);
 			}
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
-		{
-			return AppendMemberDecl(builder, identifier, tabs, "FDoublePropertyParams");
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
-		{
-			AppendMemberDefStart(builder, context, identifier, offset, tabs, "FDoublePropertyParams", "UECodeGen_Private::EPropertyGenFlags::Double");
-			AppendMemberDefEnd(builder, context, identifier);
-			return builder;
 		}
 
 		/// <inheritdoc/>

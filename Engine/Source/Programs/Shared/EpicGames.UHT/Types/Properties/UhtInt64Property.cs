@@ -63,18 +63,10 @@ namespace EpicGames.UHT.Types
 		}
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
-		{
-			return AppendMemberDecl(builder, identifier, tabs, "FInt64PropertyParams");
-		}
+		protected override string CodeGenParamsStruct => "FInt64PropertyParams";
 
 		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
-		{
-			AppendMemberDefStart(builder, context, identifier, offset, tabs, "FInt64PropertyParams", "UECodeGen_Private::EPropertyGenFlags::Int64");
-			AppendMemberDefEnd(builder, context, identifier);
-			return builder;
-		}
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::Int64";
 
 		/// <inheritdoc/>
 		public override bool SanitizeDefaultValue(IUhtTokenReader defaultValueReader, StringBuilder innerDefaultValue)

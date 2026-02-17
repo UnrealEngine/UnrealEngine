@@ -22,6 +22,12 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		protected override string CppTypeText => "uint32";
 
+		/// <inheritdoc/>
+		protected override string CodeGenParamsStruct => "FUInt32PropertyParams";
+
+		/// <inheritdoc/>
+		protected override string CodeGenParamsFlags => "UECodeGen_Private::EPropertyGenFlags::UInt32";
+
 		/// <summary>
 		/// Construct a new property
 		/// </summary>
@@ -47,20 +53,6 @@ namespace EpicGames.UHT.Types
 		public override void Write(UhtInputCacheWriter writer)
 		{
 			base.Write(writer);
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDecl(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, int tabs)
-		{
-			return AppendMemberDecl(builder, identifier, tabs, "FUInt32PropertyParams");
-		}
-
-		/// <inheritdoc/>
-		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, UhtCppIdentifier identifier, string? offset, int tabs)
-		{
-			AppendMemberDefStart(builder, context, identifier, offset, tabs, "FUInt32PropertyParams", "UECodeGen_Private::EPropertyGenFlags::UInt32");
-			AppendMemberDefEnd(builder, context, identifier);
-			return builder;
 		}
 
 		/// <inheritdoc/>

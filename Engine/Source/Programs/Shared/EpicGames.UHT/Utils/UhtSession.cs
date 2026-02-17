@@ -429,41 +429,43 @@ namespace EpicGames.UHT.Utils
 				}
 			}
 
-			// Check to see if the contents have changed
+			// Check to see if the contents have changed.  We only do this is output is enabled or we are checking for changes
 			bool save = false;
-			if (Session.ReadSource(filePath, out UhtPoolBuffer<char> original))
+			if (!Session.NoOutput || Session.FailIfGeneratedCodeChanges)
 			{
-				ReadOnlySpan<char> originalSpan = original.Memory.Span;
-				if (originalSpan.CompareTo(exportedSpan, StringComparison.Ordinal) != 0)
+				if (Session.ReadSource(filePath, out UhtPoolBuffer<char> original))
 				{
-					if (Session.FailIfGeneratedCodeChanges)
+					ReadOnlySpan<char> originalSpan = original.Memory.Span;
+					if (originalSpan.CompareTo(exportedSpan, StringComparison.Ordinal) != 0)
 					{
-						string conflictPath = filePath + ".conflict";
-						if (!Session.WriteSource(conflictPath, exported.Span))
+						if (Session.FailIfGeneratedCodeChanges)
 						{
-							new UhtSimpleFileMessageSite(Session, filePath).LogError($"Changes to generated code are not allowed - conflicts written to '{conflictPath}'");
+							string conflictPath = filePath + ".conflict";
+							if (!Session.WriteSource(conflictPath, exported.Span))
+							{
+								new UhtSimpleFileMessageSite(Session, filePath).LogError($"Changes to generated code are not allowed - conflicts written to '{conflictPath}'");
+							}
 						}
+						save = true;
 					}
+					UhtPoolBuffers.Return<char>(original);
+				}
+				else
+				{
 					save = true;
 				}
-				UhtPoolBuffers.Return<char>(original);
-			}
-			else
-			{
-				save = true;
 			}
 
+			// If we aren't saving output, then clear out the save flag
+			save &= !Session.NoOutput;
+
 			// If changed of the original didn't exist, then save the new version
-			if (save && !Session.NoOutput)
+			if (save)
 			{
 				if (!Session.WriteSource(tempFilePath, exported.Span))
 				{
 					new UhtSimpleFileMessageSite(Session, filePath).LogWarning($"Failed to save export file: '{tempFilePath}'");
 				}
-			}
-			else
-			{
-				save = false;
 			}
 
 			// Add this to the list of outputs
