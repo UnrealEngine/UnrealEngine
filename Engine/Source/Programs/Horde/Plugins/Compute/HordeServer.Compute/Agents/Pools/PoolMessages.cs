@@ -540,6 +540,13 @@ namespace HordeServer.Agents.Pools
 		public bool? ConfigManaged { get; set; }
 
 		/// <summary>
+		/// Whether this config-managed pool also has a database entry (shadow pool).
+		/// When true, the database entry can be deleted to complete migration cleanup.
+		/// Only set when <see cref="ConfigManaged"/> is true.
+		/// </summary>
+		public bool? HasDatabaseEntry { get; set; }
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		/// <param name="pool">The pool to construct from</param>
@@ -580,7 +587,7 @@ namespace HordeServer.Agents.Pools
 	/// <param name="Agents">Truncated list of agents</param>
 	/// <param name="Utilization">Utilization samples for the pool, from zero to one, with one sample for each hour</param>
 	/// <param name="ConfigManaged">Whether this pool is managed by configuration</param>
-	public record class GetPoolSummaryResponse(PoolId Id, string Name, string ColorValue, bool Autoscaled, GetPoolStatsResponse? Stats, List<GetPoolAgentSummaryResponse>? Agents, List<double>? Utilization, bool? ConfigManaged = null);
+	public record class GetPoolSummaryResponse(PoolId Id, string Name, string ColorValue, bool Autoscaled, GetPoolStatsResponse? Stats, List<GetPoolAgentSummaryResponse>? Agents, List<double>? Utilization, bool? ConfigManaged = null, bool? HasDatabaseEntry = null);
 
 	/// <summary>
 	/// Numbers of agents matching various criteria

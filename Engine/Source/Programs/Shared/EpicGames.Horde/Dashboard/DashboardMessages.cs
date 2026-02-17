@@ -80,6 +80,11 @@ namespace EpicGames.Horde.Dashboard
 		/// </summary>
 		public List<GetDashboardArtifactTypeResponse> ArtifactTypeInfo { get; set; } = [];
 
+		/// <summary>
+		/// The server's global config version number. Maps to the ConfigVersion enum on the server.
+		/// </summary>
+		public int? ConfigVersion { get; set; }
+
 	}
 
 	/// <summary>

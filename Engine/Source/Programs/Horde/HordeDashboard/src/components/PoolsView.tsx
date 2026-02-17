@@ -172,7 +172,12 @@ const PoolList: React.FC = observer(() => {
                   rootHovered: { border: '0px', backgroundColor: color, color: textColor, },
                   rootPressed: { border: '0px', backgroundColor: color, color: textColor, }
                }} />
-            {pool.configManaged === true && (
+            {pool.configManaged === true && pool.hasDatabaseEntry === true && (
+               <TooltipHost content="Shadow pool - has database entry that can be cleaned up">
+                  <Icon iconName="Warning" styles={{ root: { fontSize: 12, color: statusColors.get(StatusColor.Warnings) }}} />
+               </TooltipHost>
+            )}
+            {pool.configManaged === true && pool.hasDatabaseEntry !== true && (
                <TooltipHost content="Managed via config files (read-only)">
                   <Icon iconName="Lock" styles={{ root: { fontSize: 12, color: statusColors.get(StatusColor.Skipped) }}} />
                </TooltipHost>

@@ -115,13 +115,25 @@ namespace HordeServer.Agents.Pools
 
 			IReadOnlyList<IPoolConfig> poolConfigs = await _poolCollection.GetConfigsAsync(cancellationToken);
 
+			// In V3+, fetch database pool IDs to detect shadow pools
+			HashSet<PoolId>? dbPoolIds = null;
+			if (computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
+			{
+				dbPoolIds = new HashSet<PoolId>(await _poolCollection.GetDatabasePoolIdsAsync(cancellationToken));
+			}
+
 			List<object> responses = new List<object>();
 			foreach (IPoolConfig poolConfig in poolConfigs)
 			{
 				GetPoolResponse poolResponse = new GetPoolResponse(poolConfig);
 				if (computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
 				{
-					poolResponse.ConfigManaged = computeConfig.TryGetPool(poolConfig.Id, out _);
+					bool isConfigManaged = computeConfig.TryGetPool(poolConfig.Id, out _);
+					poolResponse.ConfigManaged = isConfigManaged;
+					if (isConfigManaged)
+					{
+						poolResponse.HasDatabaseEntry = dbPoolIds!.Contains(poolConfig.Id);
+					}
 				}
 				responses.Add(poolResponse.ApplyFilter(filter));
 			}
@@ -150,6 +162,13 @@ namespace HordeServer.Agents.Pools
 
 			DateTime utcNow = _clock.UtcNow;
 			IReadOnlyList<IPoolConfig> poolConfigs = await _poolCollection.GetConfigsAsync(cancellationToken);
+
+			// In V3+, fetch database pool IDs to detect shadow pools
+			HashSet<PoolId>? dbPoolIds = null;
+			if (computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
+			{
+				dbPoolIds = new HashSet<PoolId>(await _poolCollection.GetDatabasePoolIdsAsync(cancellationToken));
+			}
 
 			// Compute all the expensive response stuff
 			Dictionary<PoolId, PoolInfo>? poolIdToInfo = null;
@@ -241,12 +260,17 @@ namespace HordeServer.Agents.Pools
 
 					// In V3+, indicate whether each pool is managed by config files or the database.
 					bool? configManaged = null;
+					bool? hasDatabaseEntry = null;
 					if (computeConfig.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
 					{
 						configManaged = computeConfig.TryGetPool(poolConfig.Id, out _);
+						if (configManaged == true)
+						{
+							hasDatabaseEntry = dbPoolIds!.Contains(poolConfig.Id);
+						}
 					}
 
-					GetPoolSummaryResponse response = new GetPoolSummaryResponse(poolConfig.Id, poolConfig.Name, poolConfig.GetColorValue(), poolConfig.EnableAutoscaling, statsResponse, agentResponses, utilizationResponses, configManaged);
+					GetPoolSummaryResponse response = new GetPoolSummaryResponse(poolConfig.Id, poolConfig.Name, poolConfig.GetColorValue(), poolConfig.EnableAutoscaling, statsResponse, agentResponses, utilizationResponses, configManaged, hasDatabaseEntry);
 					responses.Add(response);
 				}
 			}
@@ -280,7 +304,13 @@ namespace HordeServer.Agents.Pools
 			GetPoolResponse response = new GetPoolResponse(pool);
 			if (_computeConfig.Value.VersionEnum >= ConfigVersion.IncrementalPoolMigration)
 			{
-				response.ConfigManaged = _computeConfig.Value.TryGetPool(poolIdValue, out _);
+				bool isConfigManaged = _computeConfig.Value.TryGetPool(poolIdValue, out _);
+				response.ConfigManaged = isConfigManaged;
+				if (isConfigManaged)
+				{
+					List<PoolId> dbPoolIds = await _poolCollection.GetDatabasePoolIdsAsync();
+					response.HasDatabaseEntry = dbPoolIds.Contains(poolIdValue);
+				}
 			}
 			return response.ApplyFilter(filter);
 		}
@@ -358,7 +388,12 @@ namespace HordeServer.Agents.Pools
 			if (_computeConfig.Value.VersionEnum >= ConfigVersion.IncrementalPoolMigration
 				&& _computeConfig.Value.TryGetPool(poolIdValue, out _))
 			{
-				return BadRequest($"Pool '{poolId}' is managed via config files and cannot be deleted through the API. Edit pools.global.json in Perforce instead.");
+				// Shadow pool case: pool exists in config — delete only the database entry
+				if (!await _poolCollection.DeleteConfigAsync(poolIdValue))
+				{
+					return BadRequest($"Pool '{poolId}' is managed via config files and has no database entry to remove.");
+				}
+				return Ok();
 			}
 
 			if (!await _poolCollection.DeleteConfigAsync(poolIdValue))

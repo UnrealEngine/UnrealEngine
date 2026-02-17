@@ -59,13 +59,12 @@ namespace HordeServer.Jobs
 		readonly HttpClient _httpClient;
 		readonly IClock _clock;
 		readonly IOptionsSnapshot<BuildConfig> _buildConfig;
-		readonly IOptions<BuildServerConfig> _buildServerConfig;
 		readonly ILogger _logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public JobRpcService(IAclService aclService, JobService jobService, AgentService agentService, PoolService poolService, ConformTaskSource conformTaskSource, IArtifactCollection artifactCollection, IJobCollection jobCollection, ILogCollection logCollection, IGraphCollection graphs, ITestDataCollection testData, ITestDataCollectionV2 testDataV2, IJobStepRefCollection jobStepRefCollection, ITemplateCollection templateCollection, HttpClient httpClient, IClock clock, IOptionsSnapshot<BuildConfig> buildConfig, IOptions<BuildServerConfig> buildServerConfig, ILogger<JobRpcService> logger)
+		public JobRpcService(IAclService aclService, JobService jobService, AgentService agentService, PoolService poolService, ConformTaskSource conformTaskSource, IArtifactCollection artifactCollection, IJobCollection jobCollection, ILogCollection logCollection, IGraphCollection graphs, ITestDataCollection testData, ITestDataCollectionV2 testDataV2, IJobStepRefCollection jobStepRefCollection, ITemplateCollection templateCollection, HttpClient httpClient, IClock clock, IOptionsSnapshot<BuildConfig> buildConfig, ILogger<JobRpcService> logger)
 		{
 			_aclService = aclService;
 			_jobService = jobService;
@@ -83,7 +82,6 @@ namespace HordeServer.Jobs
 			_httpClient = httpClient;
 			_clock = clock;
 			_buildConfig = buildConfig;
-			_buildServerConfig = buildServerConfig;
 			_logger = logger;
 		}
 

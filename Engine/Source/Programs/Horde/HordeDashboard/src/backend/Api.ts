@@ -481,6 +481,9 @@ export type GetDashboardConfigResponse = {
 
 	/** Telemetry views */
 	telemetryViews: any[];
+
+	/** The server's global config version number */
+	configVersion?: number;
 }
 
 /**Parameters to register a new agent */
@@ -946,6 +949,9 @@ export type GetPoolResponse = {
 	/** True if pool is managed via config files (read-only in dashboard). Null on pre-V3 servers. */
 	configManaged?: boolean;
 
+	/** True if this config-managed pool also has a database entry (shadow pool) that can be deleted. */
+	hasDatabaseEntry?: boolean;
+
 }
 
 /// Response describing a pool
@@ -966,6 +972,8 @@ export type GetPoolSummaryResponse = {
 	utilization?: number[];
 	/** True if pool is managed via config files (read-only in dashboard). Null on pre-V3 servers. */
 	configManaged?: boolean;
+	/** True if this config-managed pool also has a database entry (shadow pool) that can be deleted. */
+	hasDatabaseEntry?: boolean;
 }
 
 /// Numbers of agents matching various criteria

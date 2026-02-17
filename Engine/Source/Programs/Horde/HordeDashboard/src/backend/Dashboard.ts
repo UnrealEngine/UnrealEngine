@@ -231,6 +231,10 @@ export class Dashboard {
         return this.config?.deviceProblemCooldownMinutes ?? 30;
     }
 
+    get configVersion(): number | undefined {
+        return this.config?.configVersion;
+    }
+
     get swarmUrl(): string | undefined {
         return this.config?.perforceSwarmUrl;
     }
