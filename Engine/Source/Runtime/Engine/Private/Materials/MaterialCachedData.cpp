@@ -1034,7 +1034,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (GrassType != nullptr)
 				{
 					// Just use the grass type's fallback name as a fallback :
-					check(!NamedGrassTypes.Contains(GrassType->GetGrassNameFallback())); // Should be unique as the old GrassTypes were forced unique by the UX code
 					NamedGrassTypes.Add(GrassType->GetGrassNameFallback(), GrassType);
 				}
 			}
