@@ -43,6 +43,7 @@
 #include "OutputLogMenuContext.h"
 #include "ToolMenus.h"
 #include "Widgets/Input/SSegmentedControl.h"
+#include "Trace/SlateTrace.h"
 
 
 #define LOCTEXT_NAMESPACE "SOutputLog"
@@ -932,6 +933,8 @@ void FOutputLogTextLayoutMarshaller::AppendPendingMessagesToTextLayout()
 		return;
 	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FOutputLogTextLayoutMarshaller::AppendPendingMessagesToTextLayout, SlateChannel);
+
 	if (TextLayout)
 	{
 		// If we were previously empty, then we'd have inserted a dummy empty line into the document
@@ -1188,6 +1191,7 @@ FOutputLogTextLayoutMarshaller::FOutputLogTextLayoutMarshaller(TArray< TSharedPt
 	: Messages(MoveTemp(InMessages))
 	, NextPendingMessageIndex(0)
 	, CachedNumMessages(0)
+	, bNumMessagesCacheDirty(false)
 	, Filter(InFilter)
 	, TextLayout(nullptr)
 {
@@ -1212,6 +1216,8 @@ namespace
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SOutputLog::Construct( const FArguments& InArgs, bool bCreateDrawerDockButton)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(SOutputLog::Construct, SlateChannel);
+
 	bShouldCreateDrawerDockButton = bCreateDrawerDockButton;
 	BuildInitialLogCategoryFilter(InArgs);
 
@@ -1678,6 +1684,8 @@ void SOutputLog::RequestForceScroll(bool bIfUserHasNotScrolledUp)
 
 void SOutputLog::Refresh()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(SOutputLog::Refresh, SlateChannel);
+
 	// Re-count messages if filter changed before we refresh
 	MessagesTextMarshaller->CountMessages();
 
@@ -2516,6 +2524,8 @@ ELogLevelFilter FOutputLogFilter::GetMessageLevelFilter(const TSharedPtr<FOutput
 
 void FOutputLogFilter::AddAvailableLogCategory(const FName& LogCategory, TOptional<bool> InitiallySelected)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(FOutputLogFilter::AddAvailableLogCategory, SlateChannel);
+
 	const int32 InsertIndex = Algo::LowerBoundBy(Categories, LogCategory, &FOutputLogCategorySettings::Name,
 		[](const FName& A, const FName& B)
 		{

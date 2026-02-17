@@ -273,13 +273,13 @@ struct FOutputLogFilter
 	void SetFilterText(const FText& InFilterText) { TextFilterExpressionEvaluator.SetFilterText(InFilterText); }
 
 	/** Get the Text currently being used as the Filter's restrictions */
-	const FText GetFilterText() const { return TextFilterExpressionEvaluator.GetFilterText(); }
+	FText GetFilterText() const { return TextFilterExpressionEvaluator.GetFilterText(); }
 
 	/** Returns Evaluator syntax errors (if any) */
-	FText GetSyntaxErrors() { return TextFilterExpressionEvaluator.GetFilterErrorText(); }
+	FText GetSyntaxErrors() const { return TextFilterExpressionEvaluator.GetFilterErrorText(); }
 
 	const TArray<FOutputLogCategorySettings>& GetCategoryFilters() const { return Categories; }
-	
+
 	/** Adds a Log Category to the list of available categories, if it isn't already present */
 	void AddAvailableLogCategory(const FName& LogCategory, TOptional<bool> InitiallySelected = TOptional<bool>());
 
@@ -588,7 +588,7 @@ protected:
 
 	/** Holds cached numbers of messages to avoid unnecessary re-filtering */
 	int32 CachedNumMessages;
-	
+
 	/** Flag indicating the messages count cache needs rebuilding */
 	bool bNumMessagesCacheDirty;
 
