@@ -68,7 +68,7 @@ struct FPVImportTexture2DParams
 	TArray<FPVImportTexture2DPlantSettings> PlantSettings;
 
 	UPROPERTY(EditAnywhere, Category = "Plant Geneneration|Tip detection", meta = (ClampMin=0.001, ClampMax=180, UIMin=0.01, UIMax=180))
-	float TipAngleThresholdInDegrees = 45.0;
+	float TipAngleThresholdInDegrees = 100.0;
 
 	UPROPERTY(EditAnywhere, Category = "Plant Geneneration|Tip detection", meta = (ClampMin=0, ClampMax=0.01, UIMin=0, UIMax=0.01))
 	float MaxTipAngleSearchDist = 0.005;

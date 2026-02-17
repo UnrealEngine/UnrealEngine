@@ -695,7 +695,7 @@ namespace Internal
 
 			const double ClampedDot = FMath::Clamp(FVector3d::DotProduct(Normal1, Normal2), -1.0, 1.0); // Clamp to ensure range does not exceed [-1, 1] due to floating point imprecision
 			const double AngleRadians = FMath::Acos(ClampedDot);
-			return FMath::RadiansToDegrees(AngleRadians);
+			return 180.f - FMath::RadiansToDegrees(AngleRadians);
 		};
 
 		UE::Geometry::FMeshConnectedComponents ConnectedComponents(&DynamicMesh);
