@@ -39,7 +39,7 @@ private:
 	virtual bool HasDebugDataInternal() const override;
 	virtual bool HandleDoubleClickInternal() override;
 	virtual FText GetStepCommandTooltipInternal(EStepMode) const override;
-	virtual TOptional<double> GetStepFrameTimeInternal(EStepMode, double) const override;
+	virtual TOptional<double> GetStepFrameTimeInternal(EStepMode, const FScrubTimeInformation&) const override;
 
 	mutable FText DisplayName;
 	FString ObjectName;

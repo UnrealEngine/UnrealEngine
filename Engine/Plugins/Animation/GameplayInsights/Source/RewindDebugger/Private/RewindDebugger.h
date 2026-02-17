@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
@@ -55,7 +55,7 @@ public:
 
 	virtual double GetScrubTime() const override
 	{
-		return CurrentScrubTime;
+		return ScrubTimeInformation.ElapsedTime;
 	}
 
 	virtual const TRange<double>& GetCurrentTraceRange() const override
@@ -365,18 +365,9 @@ private:
 	bool bAutoScrollToLastItem = false;
 
 	double PreviousTraceTime = -1;
-	double CurrentScrubTime = 0;
 	TRange<double> CurrentViewRange{ 0, 10 };
 	TRange<double> CurrentTraceRange{ 0, 0 };
 	uint16 RecordingIndex = 0;
-
-	struct FScrubTimeInformation
-	{
-		/** Profiling/Tracing time */
-		double ProfileTime = 0;
-		/** Scrub Frame Index */
-		int64 FrameIndex = 0;
-	};
 
 	FScrubTimeInformation ScrubTimeInformation;
 	FScrubTimeInformation LowerBoundViewTimeInformation;

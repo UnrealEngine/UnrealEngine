@@ -60,6 +60,16 @@ struct FDebugObjectInfo
 #endif
 };
 
+struct FScrubTimeInformation
+{
+	/** Elapsed simulation/world time */
+	double ElapsedTime = 0;
+	/** Profiling/Tracing time */
+	double ProfileTime = 0;
+	/** Scrub Frame Index */
+	int64 FrameIndex = 0;
+};
+
 UCLASS(MinimalAPI)
 class URewindDebuggerTrackContextMenuContext : public UObject
 {

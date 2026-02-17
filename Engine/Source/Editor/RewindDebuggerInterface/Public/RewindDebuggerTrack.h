@@ -156,8 +156,17 @@ public:
 		return GetStepCommandTooltipInternal(StepMode);
 	}
 
+	UE_DEPRECATED(5.8, "Use overload taking a scrub time information struct instead.")
 	/** tracks can return a different time for the step action; default the main recording frame time is used */
 	TOptional<double> GetStepFrameTime(const EStepMode StepMode, const double CurrentScrubTime) const
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return GetStepFrameTimeInternal(StepMode, CurrentScrubTime);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	/** tracks can return a different time for the step action; default the main recording frame time is used */
+	TOptional<double> GetStepFrameTime(const EStepMode StepMode, const FScrubTimeInformation& CurrentScrubTime) const
 	{
 		return GetStepFrameTimeInternal(StepMode, CurrentScrubTime);
 	}
@@ -317,7 +326,13 @@ private:
 		return {};
 	}
 
-	virtual TOptional<double> GetStepFrameTimeInternal(EStepMode, double) const
+	UE_DEPRECATED(5.8, "Use overload taking a scrub time information struct instead.")
+	virtual TOptional<double> GetStepFrameTimeInternal(EStepMode, const double) const final
+	{
+		return {};
+	}
+
+	virtual TOptional<double> GetStepFrameTimeInternal(EStepMode, const FScrubTimeInformation&) const
 	{
 		return {};
 	}

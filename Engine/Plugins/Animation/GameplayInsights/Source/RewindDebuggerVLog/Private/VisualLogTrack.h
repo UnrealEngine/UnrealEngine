@@ -28,6 +28,8 @@ private:
 	virtual bool UpdateInternal() override;
 	virtual TSharedPtr<SWidget> GetDetailsViewInternal() override;
 	virtual TSharedPtr<SWidget> GetTimelineViewInternal() override;
+	virtual FText GetStepCommandTooltipInternal(EStepMode) const override;
+	virtual TOptional<double> GetStepFrameTimeInternal(EStepMode, const FScrubTimeInformation&) const override;
 
 	virtual FSlateIcon GetIconInternal() override
 	{

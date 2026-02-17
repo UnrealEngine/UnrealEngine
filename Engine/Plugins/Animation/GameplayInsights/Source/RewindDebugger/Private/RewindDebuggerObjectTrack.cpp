@@ -167,7 +167,7 @@ FText FRewindDebuggerObjectTrack::GetStepCommandTooltipInternal(const EStepMode 
 	return {};
 }
 
-TOptional<double> FRewindDebuggerObjectTrack::GetStepFrameTimeInternal(const EStepMode StepMode, const double CurrentScrubTime) const
+TOptional<double> FRewindDebuggerObjectTrack::GetStepFrameTimeInternal(const EStepMode StepMode, const FScrubTimeInformation& CurrentScrubTime) const
 {
 	// Allow primary child track to override step frame time
 	if (PrimaryChildTrack.IsValid())

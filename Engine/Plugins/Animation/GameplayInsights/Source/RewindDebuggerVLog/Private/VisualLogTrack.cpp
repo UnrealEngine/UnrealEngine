@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VisualLogTrack.h"
+
+#include "IGameplayProvider.h"
 #include "IRewindDebugger.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -193,6 +195,125 @@ TSharedPtr<SWidget> FVisualLogCategoryTrack::GetTimelineViewInternal()
 	return SNew(SEventTimelineView)
 		.ViewRange_Lambda([]() { return IRewindDebugger::Instance()->GetCurrentViewRange(); })
 		.EventData_Raw(this, &FVisualLogCategoryTrack::GetEventData);
+}
+
+FText FVisualLogCategoryTrack::GetStepCommandTooltipInternal(const RewindDebugger::EStepMode StepMode) const
+{
+	switch (StepMode)
+	{
+	case RewindDebugger::EStepMode::Forward:
+		return LOCTEXT("StepForwardTooltip", "Step to next event in Logging track");
+	case RewindDebugger::EStepMode::Backward:
+		return LOCTEXT("StepBackwardTooltip", "Step to previous event in Logging track");
+	}
+
+	return {};
+}
+
+TOptional<double> FVisualLogCategoryTrack::GetStepFrameTimeInternal(const EStepMode StepMode, const FScrubTimeInformation& CurrentScrubTime) const
+{
+	const IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+	if (RewindDebugger == nullptr)
+	{
+		return {};
+	}
+
+	const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
+	if (AnalysisSession == nullptr)
+	{
+		return {};
+	}
+
+	const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
+	if (GameplayProvider == nullptr)
+	{
+		return {};
+	}
+
+	const FVisualLoggerProvider* VisLogProvider = AnalysisSession->ReadProvider<FVisualLoggerProvider>(FVisualLoggerProvider::ProviderName);
+	if (VisLogProvider == nullptr)
+	{
+		return {};
+	}
+
+	const TraceServices::IFrameProvider& FramesProvider = TraceServices::ReadFrameProvider(*AnalysisSession);
+	TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
+
+	// Legacy Index that is always 0 now
+	constexpr int32 RecordingIndex = 0;
+	const IGameplayProvider::RecordingInfoTimeline* Recording = GameplayProvider->GetRecordingInfo(RecordingIndex);
+	if (Recording == nullptr)
+	{
+		return {};
+	}
+
+	TraceServices::FFrame Frame;
+	if (FramesProvider.GetFrameFromTime(TraceFrameType_Game, CurrentScrubTime.ProfileTime, Frame))
+	{
+		bool bEventFound = false;
+
+		// Set the frame index increment based on the step mode
+		const int32 FrameInc = (StepMode == EStepMode::Backward) ? -1 : 1;
+
+		// Set the index of our first candidate
+		// Note that we don't care about decrementing pass value 0 since GetFrame will simply fail
+		uint64 CandidateFrameIndex = Frame.Index + FrameInc;
+
+		while (const TraceServices::FFrame* CandidateFrame = FramesProvider.GetFrame(TraceFrameType_Game, CandidateFrameIndex))
+		{
+			// Inspect the VisLog timeline to see if there are events for that frame
+			VisLogProvider->ReadVisualLogEntryTimeline(ObjectId,
+				[&CandidateFrame, &bEventFound, Category = Category](const FVisualLoggerProvider::VisualLogEntryTimeline& InTimeline)
+				{
+					InTimeline.EnumerateEvents(CandidateFrame->StartTime, CandidateFrame->EndTime,
+						[&bEventFound, Category](double InStartTime, double InEndTime, uint32 InDepth, const FVisualLogEntry& InMessage)
+						{
+							for (const FVisualLogShapeElement& Element : InMessage.ElementsToDraw)
+							{
+								if (Element.Category == Category)
+								{
+									bEventFound = true;
+									break;
+								}
+							}
+							for (const FVisualLogLine& Line : InMessage.LogLines)
+							{
+								if (Line.Category == Category)
+								{
+									bEventFound = true;
+								}
+							}
+							return bEventFound ? TraceServices::EEventEnumerate::Stop : TraceServices::EEventEnumerate::Continue;
+						});
+				});
+
+			// Event was found
+			if (bEventFound)
+			{
+				const FRecordingInfoMessage* MatchingRecordingInfo = nullptr;
+				Recording->EnumerateEvents(CandidateFrame->StartTime, CandidateFrame->EndTime, 
+					[&MatchingRecordingInfo](double InStartTime, double InEndTime, uint32 InDepth, const FRecordingInfoMessage& InMessage)
+					{
+						MatchingRecordingInfo = &InMessage;
+						return TraceServices::EEventEnumerate::Stop;
+					});
+
+				if (!ensureMsgf(MatchingRecordingInfo, TEXT("We expect to always have recording info for any frame with events")))
+				{
+					// Fallback on default behavior
+					return {};
+				}
+
+				return MatchingRecordingInfo->ElapsedTime;
+			}
+
+			// Try prev/next frame
+			CandidateFrameIndex += FrameInc;
+		}
+	}
+
+	// Everything was properly analyzed and there is simply no more events before/after so preserve the current time
+	return CurrentScrubTime.ElapsedTime;
 }
 
 //----------------------------------------------------------------------//

@@ -250,9 +250,10 @@ FText FRewindDebuggerTrack::GetStepCommandTooltipInternal(const RewindDebugger::
 	return {};
 }
 
-TOptional<double> FRewindDebuggerTrack::GetStepFrameTimeInternal(const RewindDebugger::EStepMode StepMode, const double CurrentScrubTime) const
+TOptional<double> FRewindDebuggerTrack::GetStepFrameTimeInternal(const RewindDebugger::EStepMode StepMode, const FScrubTimeInformation& ScrubTimeInformation) const
 {
 	FScrubState ScrubState(&EventCollection);
+	const double CurrentScrubTime = ScrubTimeInformation.ElapsedTime;
 	ScrubState.SetScrubTime(CurrentScrubTime, /*ForceRefresh*/true);
 	if (ScrubState.IsInBounds())
 	{

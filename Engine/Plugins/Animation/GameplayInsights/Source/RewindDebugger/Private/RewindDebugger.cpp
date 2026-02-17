@@ -728,7 +728,7 @@ void FRewindDebugger::Play()
 	{
 		// Loop from the beginning if already at the end,
 		// otherwise keep the current time but make sure to disable the auto-scroll
-		const double AdjustedTime = (CurrentScrubTime >= RecordingDuration.Get()) ? 0 : CurrentScrubTime;
+		const double AdjustedTime = (ScrubTimeInformation.ElapsedTime >= RecordingDuration.Get()) ? 0 : ScrubTimeInformation.ElapsedTime;
 		SetCurrentScrubTime(AdjustedTime, EAutoScrollChange::Disable);
 		TrackCursorDelegate.ExecuteIfBound(/*bReverse*/false);
 
@@ -747,7 +747,7 @@ void FRewindDebugger::PlayReverse()
 	{
 		// Loop from the end if already at the beginning,
 		// otherwise keep the current time but make sure to disable the auto-scroll
-		const double AdjustedTime = (CurrentScrubTime <= 0) ? RecordingDuration.Get() : CurrentScrubTime;
+		const double AdjustedTime = (ScrubTimeInformation.ElapsedTime <= 0) ? RecordingDuration.Get() : ScrubTimeInformation.ElapsedTime;
 		SetCurrentScrubTime(AdjustedTime, EAutoScrollChange::Disable);
 		TrackCursorDelegate.ExecuteIfBound(/*bReverse*/true);
 
@@ -793,7 +793,7 @@ void FRewindDebugger::Step(const int32 InNumberOfFrames)
 				InNumberOfFrames == 1
 					? RewindDebugger::EStepMode::Forward
 					: RewindDebugger::EStepMode::Backward
-				, CurrentScrubTime);
+				, ScrubTimeInformation);
 
 			if (NewScrubTime.IsSet())
 			{
@@ -905,14 +905,15 @@ void FRewindDebugger::SetCurrentViewRange(const TRange<double>& Range)
 
 void FRewindDebugger::SetCurrentScrubTime(const double Time, const EAutoScrollChange AutoScrollChange)
 {
-	CurrentScrubTime = Time;
-
 	if (const TraceServices::IAnalysisSession* Session = GetAnalysisSession())
 	{
-		GetScrubTimeInformation(CurrentScrubTime, ScrubTimeInformation, RecordingIndex, Session);
+		GetScrubTimeInformation(Time, ScrubTimeInformation, RecordingIndex, Session);
 
 		TraceTime.Set(ScrubTimeInformation.ProfileTime);
 	}
+
+	// Enforce the specific Time that was provided
+	ScrubTimeInformation.ElapsedTime = Time;
 
 	if (bAutoScrollToLastItem
 		&& AutoScrollChange == EAutoScrollChange::Disable)
@@ -1043,6 +1044,7 @@ void FRewindDebugger::GetScrubTimeInformation(double InDebugTime, FScrubTimeInfo
 				const FRecordingInfoMessage& Event = Recording->GetEvent(ScrubFrameIndex);
 				InOutTimeInformation.FrameIndex = ScrubFrameIndex;
 				InOutTimeInformation.ProfileTime = Event.ProfileTime;
+				InOutTimeInformation.ElapsedTime = Event.ElapsedTime;
 			}
 		}
 	}
@@ -1354,6 +1356,7 @@ void FRewindDebugger::Tick(float DeltaTime)
 		}
 		else
 		{
+			const double CurrentScrubTime = ScrubTimeInformation.ElapsedTime;
 			if (RecordingDuration.Get() > 0 && CurrentScrubTime <= RecordingDuration.Get())
 			{
 				if (ControlState == EControlState::Play || ControlState == EControlState::PlayReverse)
