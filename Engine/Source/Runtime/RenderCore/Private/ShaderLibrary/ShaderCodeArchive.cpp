@@ -17,6 +17,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "ShaderCodeLibrary.h"
+#include "ShaderCompilerCore.h"
 #include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 #include "ShaderCore.h"
 #include "Stats/Stats.h"
@@ -727,10 +728,10 @@ static void MakeDebugDirectoryTreeGuarded(const TCHAR* InPath)
 	}
 }
 
-FString FSerializedShaderArchive::MakeDebugDirectory(const FString LibraryName, const FName& FormatAndPlatformName)
+FString FSerializedShaderArchive::MakeDebugDirectory(const FString LibraryName, const FName& FormatAndPlatformName, const TCHAR* BasePath)
 {
 	using namespace UE::ShaderLibrary::Private;
-	FString DebugLibFolder = GetShaderCodeLibraryDebugInfoPath();
+	FString DebugLibFolder = BasePath != nullptr ? BasePath : GetShaderDebugInfoPath();
 	if (!LibraryName.IsEmpty() && FormatAndPlatformName != NAME_None)
 	{
 		DebugLibFolder = GetShaderDebugFolder(DebugLibFolder / FormatAndPlatformName.ToString(), LibraryName, FormatAndPlatformName);
@@ -2415,7 +2416,7 @@ FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InP
 					!Library->Header.ShaderHashes.IsEmpty() ||
 					!Library->Header.ShaderMapHashes.IsEmpty())
 				{
-					const FString DumpPath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Shaders"));
+					const FString DumpPath = GetShaderDebugInfoPath();
 					if (!FPaths::DirectoryExists(DumpPath))
 					{
 						MakeDebugDirectoryTreeGuarded(*DumpPath);

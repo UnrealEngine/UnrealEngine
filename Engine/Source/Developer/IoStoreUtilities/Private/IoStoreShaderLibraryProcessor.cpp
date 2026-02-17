@@ -899,7 +899,7 @@ void FIoStoreShaderLibraryProcessor::ProcessShaderLibraries(const FIoStoreArgume
 		{
 			LogChunkOverrideStats(FName(FormatAndPlatformName));
 
-			const FString DebugLibFolder = FSerializedShaderArchive::MakeDebugDirectory() / FormatAndPlatformName;
+			const FString DebugLibFolder = FSerializedShaderArchive::MakeDebugDirectory();
 			IFileManager::Get().MakeDirectory(*DebugLibFolder, true);
 			const FString DebugFilename = DebugLibFolder / FString::Printf(TEXT("ShaderChunkOverride-%s.txt"), *FormatAndPlatformName);
 			if (TUniquePtr<FArchive> DebugFileWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*DebugFilename)))

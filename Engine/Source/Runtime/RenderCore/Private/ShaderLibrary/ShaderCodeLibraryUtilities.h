@@ -48,7 +48,7 @@ namespace UE::ShaderLibrary::Private
 #endif // WITH_EDITOR
 
 	// Shader library utility functions:
-	FString GetShaderCodeLibraryDebugInfoPath();
+	FString GetShaderCodeIntermediatePath();
 	FString GetCodeArchiveFilename(const FString& BaseDir, const FString& LibraryName, FName Platform, ShaderCodeArchive::ESaveToDiskTarget Target);
 	FString GetStableInfoArchiveFilename(const FString& BaseDir, const FString& LibraryName, FName Platform);
 	FString GetShaderCodeFilename(const FString& BaseDir, const FString& LibraryName, FName Platform, ShaderCodeArchive::ESaveToDiskTarget Target);

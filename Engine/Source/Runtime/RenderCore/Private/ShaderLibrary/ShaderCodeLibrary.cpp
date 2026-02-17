@@ -1388,11 +1388,11 @@ public:
 
 	void CleanDirectories(TArray<FName> const& ShaderFormats)
 	{
+		const FString IntermediatePathBase = GetShaderCodeIntermediatePath();
 		for (FName const& Format : ShaderFormats)
 		{
-			const FString DebugInfoPath = GetShaderCodeLibraryDebugInfoPath();
-			FString ShaderIntermediateLocation = DebugInfoPath / Format.ToString();
-			FString ShaderPlatformIntermediateLocation = DebugInfoPath / GetFormatAndPlatformName(Format);
+			FString ShaderIntermediateLocation = IntermediatePathBase / Format.ToString();
+			FString ShaderPlatformIntermediateLocation = IntermediatePathBase / GetFormatAndPlatformName(Format);
 			IFileManager::Get().DeleteDirectory(*ShaderIntermediateLocation, false, true);
 			IFileManager::Get().DeleteDirectory(*ShaderPlatformIntermediateLocation, false, true);
 		}

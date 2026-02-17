@@ -114,7 +114,7 @@ void FEditorShaderStableInfo::AddExistingShaderCodeLibrary(FString const& Output
 
 	bool bLibraryExistsInSavedShadersDir = false;
 	{
-		const FString ShaderIntermediateLocation = GetShaderCodeLibraryDebugInfoPath() / FormatName.ToString();
+		const FString ShaderIntermediateLocation = GetShaderCodeIntermediatePath() / FormatName.ToString();
 		TArray<FString> ShaderFiles;
 		ShaderFindFiles(ShaderFiles, *ShaderIntermediateLocation, *StableExtension);
 		FString ExpectedFileNameText = LibraryName + TEXT("-") + FormatName.ToString() + TEXT(".");
@@ -156,7 +156,7 @@ bool FEditorShaderStableInfo::SaveToDisk(FString const& OutputDir, FString& OutS
 	if (bSuccess)
 	{
 		// Write to a intermediate file
-		FString IntermediateFormatPath = GetStableInfoArchiveFilename(GetShaderCodeLibraryDebugInfoPath() / FormatName.ToString(), LibraryName, FormatName);
+		FString IntermediateFormatPath = GetStableInfoArchiveFilename(GetShaderCodeIntermediatePath() / FormatName.ToString(), LibraryName, FormatName);
 
 		// Write directly to the file
 		{

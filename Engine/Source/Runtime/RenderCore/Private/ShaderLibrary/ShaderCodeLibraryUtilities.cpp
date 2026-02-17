@@ -72,22 +72,13 @@ namespace UE::ShaderLibrary::Private
 		ECVF_Default
 	);
 
-	bool GUploadShaderDebugArtifacts = false;
-	static FAutoConsoleVariableRef CVarUploadShaderDebugArtifactsRef(
-		TEXT("r.ShaderCodeLibrary.UploadArtifacts"),
-		GUploadShaderDebugArtifacts,
-		TEXT("If true, uploads artifacts that were dumped to the Saved/Shaders/ folder when running on a build machine"),
-		ECVF_Default
-	);
-
 #if WITH_EDITOR
 	ICookArtifactReader* CookArtifactReader = nullptr;
 #endif // WITH_EDITOR
 
-	FString GetShaderCodeLibraryDebugInfoPath()
+	FString GetShaderCodeIntermediatePath()
 	{
-		const FString BaseDebugInfoPath = GIsBuildMachine && GUploadShaderDebugArtifacts ? GetBuildMachineArtifactBasePath() : FPaths::ProjectSavedDir();
-		return BaseDebugInfoPath / TEXT("Shaders");
+		return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Shaders"));
 	}
 
 	FString GetCodeArchiveFilename(const FString& BaseDir, const FString& LibraryName, FName Platform, ESaveToDiskTarget Target)

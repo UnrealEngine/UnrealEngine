@@ -794,7 +794,7 @@ void FEditorShaderCodeArchive::AddExistingShaderCodeLibrary(FString const& Outpu
 	static const FRegexPattern ShaderArchivePattern(ShaderArchivePatternStr);
 
 	const FString FormatNameStr = FormatAndPlatformName.ToString();
-	const FString ShaderIntermediateLocation = GetShaderCodeLibraryDebugInfoPath() / FormatNameStr;
+	const FString ShaderIntermediateLocation = GetShaderCodeIntermediatePath() / FormatNameStr;
 
 	TArray<FString> ShaderFiles;
 	ShaderFindFiles(ShaderFiles, *ShaderIntermediateLocation, *ShaderExtension);
@@ -943,14 +943,14 @@ bool FEditorShaderCodeArchive::SaveToDisk(const FString& OutputDir, const FStrin
 	// Shader library
 	if (bSuccess && SerializedShaders.GetNumShaderMaps() > 0)
 	{
-		// Write to a intermediate file
-		const FString DebugInfoPath = GetShaderCodeLibraryDebugInfoPath();
+		// Write to intermediate files
+		const FString IntermediatePathBase = GetShaderCodeIntermediatePath() / FormatAndPlatformName.ToString();
 
 		// Save the ShaderMaps, Shaders, and the Shaders' byte code
 		constexpr bool bSaveOnlyAssetInfo = false; // A currently unused setting that we might want to bring back.
 		if (!bSaveOnlyAssetInfo)
 		{
-			const FString IntermediateFormatPath = GetShaderCodeFilename(DebugInfoPath / FormatAndPlatformName.ToString(), LibraryName, FormatAndPlatformName, Target);
+			const FString IntermediateFormatPath = GetShaderCodeFilename(IntermediatePathBase, LibraryName, FormatAndPlatformName, Target);
 			if (TUniquePtr<FArchive> FileWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*IntermediateFormatPath, FILEWRITE_NoFail)))
 			{
 				SerializedShaders.Finalize();
@@ -971,7 +971,7 @@ bool FEditorShaderCodeArchive::SaveToDisk(const FString& OutputDir, const FStrin
 				CopyFilesToOutputDir(GetCodeArchiveFilename, IntermediateFormatPath, OutputFilenames);
 			}
 
-			const FString TypeInfoIntermediatePath = GetShaderTypeInfoFilename(DebugInfoPath / FormatAndPlatformName.ToString(), LibraryName, FormatAndPlatformName, Target);
+			const FString TypeInfoIntermediatePath = GetShaderTypeInfoFilename(IntermediatePathBase, LibraryName, FormatAndPlatformName, Target);
 			if (TUniquePtr<FArchive> ShaderTypeFileWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*TypeInfoIntermediatePath, FILEWRITE_NoFail)))
 			{
 				*ShaderTypeFileWriter << SerializedShaders.ShaderTypes;
@@ -984,7 +984,7 @@ bool FEditorShaderCodeArchive::SaveToDisk(const FString& OutputDir, const FStrin
 
 		// Save asset info
 		{
-			const FString AssetInfoIntermediatePath = GetShaderAssetInfoFilename(DebugInfoPath / FormatAndPlatformName.ToString(), LibraryName, FormatAndPlatformName, Target);
+			const FString AssetInfoIntermediatePath = GetShaderAssetInfoFilename(IntermediatePathBase, LibraryName, FormatAndPlatformName, Target);
 			if (TUniquePtr<FArchive> AssetInfoWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*AssetInfoIntermediatePath, FILEWRITE_NoFail)))
 			{
 				SerializedShaders.SaveAssetInfo(*AssetInfoWriter);
@@ -1014,8 +1014,8 @@ bool FEditorShaderCodeArchive::PackageNativeShaderLibrary(const FString& ShaderC
 		return false;
 	}
 
-	FString IntermediateFormatPath = GetShaderDebugFolder(GetShaderCodeLibraryDebugInfoPath() / FormatAndPlatformName.ToString(), LibraryName, FormatAndPlatformName);
-	FString TempPath = IntermediateFormatPath / TEXT("NativeLibrary");
+	const FString IntermediateFormatPath = GetShaderDebugFolder(GetShaderCodeIntermediatePath() / FormatAndPlatformName.ToString(), LibraryName, FormatAndPlatformName);
+	const FString TempPath = IntermediateFormatPath / TEXT("NativeLibrary");
 
 	IFileManager::Get().MakeDirectory(*TempPath, true);
 	IFileManager::Get().MakeDirectory(*ShaderCodeDir, true);
@@ -1183,7 +1183,7 @@ void FEditorShaderCodeArchive::DumpStatsAndDebugInfo()
 			UE_LOG(LogShaderLibrary, Display, TEXT("No shader usage info is provided"));
 		}
 
-		const FString DebugLibFolder = FSerializedShaderArchive::MakeDebugDirectory(LibraryName, FormatAndPlatformName);
+		const FString DebugLibFolder = FSerializedShaderArchive::MakeDebugDirectory(LibraryName, FormatAndPlatformName, *UE::ShaderLibrary::Private::GetShaderCodeIntermediatePath());
 		{
 			const FString DumpFilename = DebugLibFolder / TEXT("Dump.txt");
 			if (TUniquePtr<FArchive> DumpAr = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*DumpFilename)))
