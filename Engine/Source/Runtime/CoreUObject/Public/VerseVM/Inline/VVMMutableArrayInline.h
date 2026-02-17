@@ -77,7 +77,7 @@ inline void VMutableArray::Append(FAllocationContext Context, VArrayBase& Array)
 		if (NewNumValues > Capacity)
 		{
 			Capacity = NewNumValues * 2;
-			VBuffer NewBuffer = VBuffer(Context, NewNumValues, Capacity, GetArrayType());
+			VBuffer NewBuffer = VBuffer(Context, Num(), Capacity, GetArrayType());
 			if (Num())
 			{
 				FMemory::Memcpy(NewBuffer.GetData(), GetData(), ByteLength());
