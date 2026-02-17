@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Containers/ArrayView.h"
 #if WITH_TESTS
 
 #include "CoreMinimal.h"
@@ -195,6 +196,26 @@ TEST_CASE_NAMED(FRapidJsonUtilsParseEmpty, "System::Engine::FileSystem::RapidJSO
 	TValueOrError<FDocument, FParseError> InPlaceResult = ParseInPlace({});
 	REQUIRE(InPlaceResult.HasError());
 	REQUIRE(InPlaceResult.GetError().ErrorCode == rapidjson::kParseErrorDocumentEmpty);
+}
+
+/** Check to make inputs aren't required to be null terminated **/
+TEST_CASE_NAMED(FRapidJsonUtilsParseWithoutNullTerminator, "System::Engine::FileSystem::RapidJSONUtils::NoNullTerminator", "[ApplicationContextMask][SmokeFilter]")
+{
+	using namespace UE::Json;
+
+	FString UnterminatedJsonText(TEXT(R"json(
+		{ "key" : "value" };trailing
+		)json"));
+
+	int32 Index = 0;
+	REQUIRE(UnterminatedJsonText.FindLastChar('}', Index));
+	TArrayView<TCHAR> View = MakeArrayView(GetData(UnterminatedJsonText), Index+1);
+
+	TValueOrError<FDocument, FParseError> Result = Parse(FStringView(View));
+	REQUIRE(!Result.HasError());
+
+	TValueOrError<FDocument, FParseError> InPlaceResult = ParseInPlace(MakeArrayView(View));
+	REQUIRE(!InPlaceResult.HasError());
 }
 
 

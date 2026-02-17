@@ -248,28 +248,70 @@ TValueOrError<FDocument, FParseError> Parse(const FStringView JsonText)
 	return MakeValue(MoveTemp(Result));
 }
 
+struct FInSituStream
+{
+	using Ch = TCHAR;
+
+	FInSituStream(TArrayView<TCHAR> InJsonText)
+		: JsonText(InJsonText)
+	{
+	}
+
+	TCHAR Peek() const
+	{
+		if (ReadCursor < JsonText.Num())
+		{
+			return JsonText[ReadCursor];
+		}
+		return '\0';
+	}
+
+	TCHAR Take() 
+	{
+		if (ReadCursor < JsonText.Num())
+		{
+			return JsonText[ReadCursor++];
+		}
+		return '\0';
+	}
+
+	TCHAR* PutBegin()
+	{
+		WriteCursor = ReadCursor;
+		check (!JsonText.IsEmpty() && WriteCursor < JsonText.Num());
+		return &JsonText[WriteCursor];
+	}
+
+	void Put(TCHAR C)
+	{
+		if (WriteCursor < JsonText.Num())
+		{
+			JsonText[WriteCursor++] = C;
+		}
+	}
+
+	size_t PutEnd(TCHAR* BeganAt)
+	{
+		check (!JsonText.IsEmpty() && WriteCursor <= JsonText.Num());
+		return &JsonText[WriteCursor] - BeganAt;
+	}
+
+	size_t Tell() const
+	{
+		return ReadCursor;
+	}
+	
+	TArrayView<TCHAR> JsonText;
+	int32 ReadCursor = 0;
+	int32 WriteCursor = 0;
+};
+
 TValueOrError<FDocument, FParseError> ParseInPlace(TArrayView<TCHAR> JsonText)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UE::Json::ParseInPlace");
-	if (JsonText.IsEmpty())
-	{
-		// the in-place read crashes if the text is empty
-		// the non in-place parse returns this error code so this just makes it work the same
-		return MakeError(FParseError{
-			.ErrorCode = rapidjson::kParseErrorDocumentEmpty
-		});
-	}
-
-	if (!JsonText.IsEmpty() && JsonText[JsonText.Num()-1] != 0)
-	{
-		return MakeError(FParseError{
-			.Offset = InternalError_NotNullTerminated
-		});
-	}
 
 	FDocument Result;
-
-	rapidjson::GenericInsituStringStream<FDocumentEncoding> Stream(JsonText.GetData());
+	FInSituStream Stream(JsonText);
 	Result.ParseStream<DefaultParseFlags | rapidjson::kParseInsituFlag>(Stream);
 
 	if (Result.HasParseError())
