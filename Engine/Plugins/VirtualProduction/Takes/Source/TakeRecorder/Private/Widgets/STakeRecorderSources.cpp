@@ -241,12 +241,17 @@ private:
 				? LOCTEXT("EnableSources", "Enable Recording {0}|plural(one=Source, other=Sources)")
 				: LOCTEXT("DisableSources", "Disable Recording {0}|plural(one=Source, other=Sources)");
 
+			FProperty* EnabledProperty = UTakeRecorderSource::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UTakeRecorderSource, bEnabled));
+			
 			if (!SelectedSources.Contains(ThisSource))
 			{
 				FScopedTransaction Transaction(FText::Format(TransactionFormat, 1));
 
 				ThisSource->Modify();
 				ThisSource->bEnabled = bEnable;
+				
+				FPropertyChangedEvent PropertyChangedEvent(EnabledProperty, EPropertyChangeType::ValueSet);
+				ThisSource->PostEditChangeProperty(PropertyChangedEvent);
 			}
 			else 
 			{
@@ -256,6 +261,9 @@ private:
 				{
 					SelectedSource->Modify();
 					SelectedSource->bEnabled = bEnable;
+					
+					FPropertyChangedEvent PropertyChangedEvent(EnabledProperty, EPropertyChangeType::ValueSet);
+					SelectedSource->PostEditChangeProperty(PropertyChangedEvent);
 				}
 			}
 		}
