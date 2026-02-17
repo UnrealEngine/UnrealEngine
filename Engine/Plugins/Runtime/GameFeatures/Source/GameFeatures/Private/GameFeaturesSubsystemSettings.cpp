@@ -18,6 +18,11 @@ UGameFeaturesSubsystemSettings::UGameFeaturesSubsystemSettings()
 
 bool UGameFeaturesSubsystemSettings::IsValidGameFeaturePlugin(const FString& PluginDescriptorFilename) const
 {
+	return IsValidGameFeaturePlugin(FStringView(PluginDescriptorFilename));
+}
+
+bool UGameFeaturesSubsystemSettings::IsValidGameFeaturePlugin(FStringView PluginDescriptorFilename) const
+{
 	// Build the cache of game feature plugin folders the first time this is called
 	static struct FBuiltInGameFeaturePluginsFolders
 	{
