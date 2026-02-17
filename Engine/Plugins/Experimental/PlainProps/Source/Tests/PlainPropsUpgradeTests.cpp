@@ -749,8 +749,10 @@ struct FRangesA
 	TArray<TArray<FPoint>>	Series; // Join <-> Split
 	TArray<char>			Unterminated; // Add <-> Remove null terminator
 	TArray<EFlat>			Sorted; // Reverse opaque enums
+	TArray<EFlat>			Enums;	// A->B, B->C, C->A
+	TArray<bool>			Bools;	// Negate
 };
-PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FRangesA, void, Leaves, String, Points, Series, Unterminated, Sorted); 
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FRangesA, void, Leaves, String, Points, Series, Unterminated, Sorted, Enums, Bools); 
 
 struct FRangesB
 {
@@ -761,9 +763,11 @@ struct FRangesB
 	TArray<int32>			SeriesStarts; // Series indices
 	TArray<char>			Terminated;
 	TArray<EFlat>			Reversed;
+	TArray<EFlat>			Cycled;
+	TArray<bool>			Negated;
 	bool operator==(const FRangesB&) const = default;
 };
-PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FRangesB, void, Leaves, String, Points, Series, SeriesStarts, Terminated, Reversed);
+PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FRangesB, void, Leaves, String, Points, Series, SeriesStarts, Terminated, Reversed, Cycled, Negated);
 
 void Record(TChroniclesOf<FRangesB> Out)
 {
@@ -837,6 +841,27 @@ void Record(TChroniclesOf<FRangesB> Out)
 			for (uint64 Idx = Sorted.Num(); FInEnum Enum : Sorted)
 			{
 				Reversed[--Idx] = Enum;
+			}
+		});
+
+		FEnumeratorNames ABC = Out.NameEnumerators({"PlainProps::Upgrade::Test", "EFlat"}, {"A","B","C"});
+		Out.Add({"Enums"_Enums(ABC)}, {"Cycled"_Enums(ABC)}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			TInItems<FInEnumerator> Enums = In[0].Enumerators(3).Items();
+			TFiller<FOutEnumerator> Cycled = Out[0].Enumerators(3).New(Enums.Num(), Ctx);
+			for (FInEnumerator Enum : Enums)
+			{
+				Cycled << (Enum.GetIndex() + 1) % 3;
+			}
+		});
+
+		Out.Add({"Bools"_Bools}, {"Negated"_Bools}, [](FIns In, FOuts Out, FContext Ctx)
+		{
+			TInItems<bool> Bools = In[0].Bools().Items();
+			TFiller<bool> Negated = Out[0].Bools().New(Bools.Num(), Ctx);
+			for (bool Bool : Bools)
+			{
+				Negated << !Bool;
 			}
 		});
 
@@ -1019,14 +1044,16 @@ TEST_CASE_NAMED(FPlainPropsUpgradeTest, "System::PlainProps::Upgrade", "[PlainPr
 			{
 				Batch.Save(FRangesA{.Leaves = {0,1,2,3}, .String = {'h','i'}, .Points = {{1,5}, {2,6}, {3,7}}, 
 									.Series = {{}, {{1,2}, {3,4}, {5,6}}, {}, {{7,8}}, {}},
-									.Unterminated = {'l','o'}, .Sorted = {EFlat::A, EFlat::B, EFlat::C} });
+									.Unterminated = {'l','o'}, .Sorted = {EFlat::A, EFlat::B, EFlat::C},
+									.Enums = {EFlat::A, EFlat::C}, .Bools = {true, false, true} });
 			}, 
 			[](FBatchLoader& Batch)
 			{
 				FRangesB B = Batch.Load<FRangesB>(0);
 				CHECK(B == FRangesB{.Leaves = {EFlag::None, EFlag::A, EFlag::B, EFlag::AB}, .String = {{'h', 'i',}}, .Points = {{1,2,3},{5,6,7}},
 									.Series = {{1,2}, {3,4}, {5,6}, {7,8}}, .SeriesStarts = {0,0,3,3,4}, 
-									.Terminated = {'l','o','\0'}, .Reversed = {EFlat::C, EFlat::B, EFlat::A}});
+									.Terminated = {'l','o','\0'}, .Reversed = {EFlat::C, EFlat::B, EFlat::A},
+									.Cycled = {EFlat::B, EFlat::A}, .Negated = {false, true, false}});
 			});
 	}
 	

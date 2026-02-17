@@ -149,6 +149,7 @@ constexpr FParameter operator ""_Char(const char* Name, std::size_t Len)	{ retur
 constexpr FParameter operator ""_C8(const char* Name, std::size_t Len)		{ return MakeParam<char8_t>(Name, Len); }
 constexpr FParameter operator ""_C16(const char* Name, std::size_t Len)		{ return MakeParam<char16_t>(Name, Len); }
 constexpr FParameter operator ""_C32(const char* Name, std::size_t Len)		{ return MakeParam<char32_t>(Name, Len); }
+constexpr FParameter operator ""_Bools(const char* Name, std::size_t Len)	{ return MakeParam<bool>(Name, Len).Range(); }
 constexpr FParameter operator ""_B1s(const char* Name, std::size_t Len)		{ return MakeParam<bool>(Name, Len).Range(); }
 constexpr FParameter operator ""_S8s(const char* Name, std::size_t Len)		{ return MakeParam<int8>(Name, Len).Range(); }
 constexpr FParameter operator ""_U8s(const char* Name, std::size_t Len)		{ return MakeParam<uint8>(Name, Len).Range(); }
@@ -410,8 +411,8 @@ struct FOutRange
 template<typename T>
 FRangeData FOutRange::NewItems(uint64 Num, FContext Ctx) const
 {
-	if constexpr (std::is_same_v<T, bool>)						return NewBools(Num, Ctx);
-	else if constexpr (Arithmetic<T>)							return NewArithmetics(Num, Ctx, sizeof(T));
+	if constexpr (Arithmetic<T> && !std::is_same_v<T, bool>)	return NewArithmetics(Num, Ctx, sizeof(T));
+	else if constexpr (std::is_same_v<T, FOutBoolItem>)			return NewBools(Num, Ctx);
 	else if constexpr (std::is_same_v<T, FOutStruct>)			return NewStructs(Num, Ctx);
 	else if constexpr (std::is_same_v<T, FOutAny>)				return NewStructs(Num, Ctx);
 	else if constexpr (std::is_same_v<T, FOutMembers>)			return NewMembers(Num, Ctx);
@@ -688,7 +689,7 @@ struct FOutFlags : protected FOutMember
 class FOutBoolItem
 {
 	uint8&					Out;
-	uint8					Mask;
+	const uint8				Mask;
 public:
 	FOutBoolItem(uint8& Byte, uint8 InMask) : Out(Byte), Mask(InMask) {}
 	PLAINPROPS_API void operator=(bool bValue);
@@ -696,17 +697,17 @@ public:
 
 class FOutEnumItem
 {
-	const FLooseType		Type;
 	FEnumeratorData&		Out;
+	const FLooseType		Type;
 public:
-	FOutEnumItem(FLooseType T, FEnumeratorData& D) : Type(T), Out(D) {}
+	FOutEnumItem(FLooseType T, FEnumeratorData& D) : Out(D), Type(T) {}
 	PLAINPROPS_API void operator=(FInEnum In);
 };
 
 class FOutEnumeratorItem
 {
 	FEnumeratorIndex&		Out;
-	uint32					Max;
+	const uint32			Max;
 public:
 	FOutEnumeratorItem(FEnumeratorIndex& Name, uint32 InMax) : Out(Name), Max(InMax) {}
 	PLAINPROPS_API void operator=(uint16 Index);

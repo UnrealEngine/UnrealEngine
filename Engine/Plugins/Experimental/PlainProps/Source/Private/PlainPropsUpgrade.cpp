@@ -534,6 +534,12 @@ void FOutEnumItem::operator=(FInEnum In)
 	Out = In.Value;
 }
 
+void FOutEnumeratorItem::operator=(uint16 Index)
+{
+	check(Index < Max);
+	Out.Index = Index;
+}
+
 void FOutFlagItem::operator=(bool bValue)
 {
 	SetBit(Out.Bits, Idx, bValue);
@@ -1357,6 +1363,7 @@ static FRangeData LoosenItemsForDecomposition(FLooseType ItemType, FSchemaId Sch
 	}
 	else if (ItemType.IsStruct())
 	{
+		check(!ItemType.InnermostType.Struct.IsDecomposed);
 		FDeclId Id = ItemType.InnermostId.Get().AsStructDeclId();
 		const FLooseSchema& LooseSchema = ObtainSourceSchema(Ctx, Id, FStructSchemaId(SchemaId));
 		FEnumLooseners Looseners = ViewLooseners(Ctx);
@@ -1374,10 +1381,10 @@ static FRangeData LoosenItemsForDecomposition(FLooseType ItemType, FSchemaId Sch
 	else
 	{
 		check(ItemType.IsEnum());
-		unimplemented();
-		FEnumLooseData* Out = nullptr;
-
-		return {.Enums = {.Loose = Out}};
+		check(!ItemType.InnermostType.Enum.IsDecomposed);
+		FEnumSchemaId Id(SchemaId);
+		const FEnumSchema& Schema = ResolveEnumSchema(Ctx.Batch, Id);
+		return { .Enums = LoosenEnums(Schema.Width, Range, ViewLooseners(Ctx)[Id], Ctx.Scratch) };
 	}
 }
 
@@ -1456,10 +1463,8 @@ FLooseValue FInstanceUpgrader::Decompose(FEnumMember In, const FEnumDecompositio
 		Enumerator = In.Data.Loose.Enumerator;
 	}
 
-	FEnumIndexData Decomposed = In.FlagMode	? Reorder(Enumerator.Flags, Decomp.InputOrder) 
-											: Reorder(Enumerator.Flat, Decomp.InputOrder);
-	FLooseMetadata Meta = { .IsSet = 1, .Name = In.Name };
-	return { Meta, {.Enum = {.Loose = {.Decomposed = Decomposed}}} };
+	FEnumIndexData Decomposed = Reorder(Enumerator, Decomp.InputOrder, In.FlagMode);
+	return { {.IsSet = 1, .Name = In.Name}, {.Enum = {.Loose = {.Decomposed = Decomposed}}} };
 }
 
 static int32 GetInputIndex(FEnumeratorId Name, const TSet<FEnumeratorId>& Order)
@@ -1467,6 +1472,15 @@ static int32 GetInputIndex(FEnumeratorId Name, const TSet<FEnumeratorId>& Order)
 	FSetElementId Idx = Order.FindId(Name);
 	check(Idx.IsValidId());
 	return Idx.AsInteger();
+}
+
+FEnumIndexData FInstanceUpgrader::Reorder(FEnumeratorData In, const TSet<FEnumeratorId>& Order, bool bFlagMode)
+{
+	if (Order.IsEmpty())
+	{
+		return BitCast<FEnumIndexData>(In);
+	}
+	return bFlagMode ? Reorder(In.Flags, Order) : Reorder(In.Flat, Order); 
 }
 
 FEnumIndexData FInstanceUpgrader::Reorder(FEnumeratorId Flat, const TSet<FEnumeratorId>& Order)

@@ -479,6 +479,7 @@ class FInstanceUpgrader
 	FLooseValue						Decompose(FEnumMember Input, const FEnumDecomposition& Decomp);
 	FLooseValue						Decompose(FStructMember Input, const FStructDecomposition& Decomp);
 	TArrayView<FLooseMember>		Decompose(FStructView Input, const FStructDecomposition& Decomp, FParameterId Name, EMismatch& OutMismatch);
+	FEnumIndexData					Reorder(FEnumeratorData Input, const TSet<FEnumeratorId>& Order, bool bFlagMode);
 	FEnumIndexData					Reorder(FEnumeratorId Flat, const TSet<FEnumeratorId>& Order);
 	FEnumIndexData					Reorder(FEnumeratorIdSet Flags, const TSet<FEnumeratorId>& Order);
 	void							Input(FMemberMatch Match, FLooseValue Value);
