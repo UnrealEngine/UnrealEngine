@@ -84,7 +84,6 @@ namespace EpicGames.Horde.Dashboard
 		/// The server's global config version number. Maps to the ConfigVersion enum on the server.
 		/// </summary>
 		public int? ConfigVersion { get; set; }
-
 	}
 
 	/// <summary>
