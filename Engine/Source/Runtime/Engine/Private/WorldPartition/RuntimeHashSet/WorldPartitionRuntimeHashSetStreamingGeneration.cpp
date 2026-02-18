@@ -134,7 +134,7 @@ bool UWorldPartitionRuntimeHashSet::GenerateStreaming(UWorldPartitionStreamingPo
 	}
 
 	//
-	// Generate runtime partitions streaming cell desccriptors
+	// Generate runtime partitions streaming cell descriptors
 	//
 	TMap<URuntimePartition*, TArray<URuntimePartition::FCellDescInstance>> RuntimePartitionsStreamingDescs;
 	GenerateRuntimePartitionsStreamingDescs(StreamingGenerationContext, RuntimePartitionsStreamingDescs);

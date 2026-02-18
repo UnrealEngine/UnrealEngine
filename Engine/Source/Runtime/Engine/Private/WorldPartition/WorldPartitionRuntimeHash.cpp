@@ -421,7 +421,7 @@ void UWorldPartitionRuntimeHash::PopulateRuntimeCell(UWorldPartitionRuntimeCell*
 	RuntimeCell->RuntimeCellData->ContentBounds = CellContentBounds;
 	RuntimeCell->Fixup();
 
-	// Always loaded cell actors are transfered to World's Persistent Level (see UWorldPartitionRuntimeSpatialHash::PopulateGeneratorPackageForCook)
+	// Always loaded cell actors are transferred to World's Persistent Level (see UWorldPartitionRuntimeSpatialHash::PopulateGeneratorPackageForCook)
 	if (OutPackagesToGenerate && RuntimeCell->GetActorCount() && !RuntimeCell->IsAlwaysLoaded())
 	{
 		const FString PackageRelativePath = RuntimeCell->GetPackageNameToCreate();
