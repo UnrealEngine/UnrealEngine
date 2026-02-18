@@ -23,6 +23,7 @@ bool FAnimNextSimpleAnimGraphBuilder::Build(UE::UAF::FAnimGraphBuilderContext& I
 		return false;
 	}
 
+	InContext.ComponentStructs = ComponentStructs;
 	InContext.VariableStructs = VariableStructs;
 
 	// Index variables for mapping lookup
