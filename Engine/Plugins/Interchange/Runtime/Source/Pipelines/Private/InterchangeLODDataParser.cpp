@@ -251,11 +251,10 @@ namespace UE::Interchange
 
 			return { EInterchangeMeshCollision::None, FString() };
 		}
+		template TTuple<EInterchangeMeshCollision, FString> CollisionHelper::GetCollisionMeshType<FString>(
+			TObjectPtr<UInterchangePipelineMeshesUtilities>, const UInterchangeBaseNodeContainer&, const FString&, const TArray<FString>&, bool);
 	}
 }
-
-template struct FInterchangeMeshLODDataParser<UInterchangeStaticMeshFactoryNode>;
-template struct FInterchangeMeshLODDataParser<UInterchangeSkeletalMeshFactoryNode>;
 
 template <class TMeshFactoryType>
 FInterchangeMeshLODDataParser<TMeshFactoryType>::FInterchangeMeshLODDataParser(UInterchangeBaseNodeContainer& InBaseNodeContainer,
@@ -844,3 +843,6 @@ void FInterchangeMeshLODDataParser<TMeshFactoryType>::ProcessNodeUids(const TArr
 
 	UE::Interchange::MeshesUtilities::ReorderSlotMaterialDependencies(*MeshFactoryNode, BaseNodeContainer);
 }
+
+template struct FInterchangeMeshLODDataParser<UInterchangeStaticMeshFactoryNode>;
+template struct FInterchangeMeshLODDataParser<UInterchangeSkeletalMeshFactoryNode>;
