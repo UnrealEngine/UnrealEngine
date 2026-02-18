@@ -19,7 +19,7 @@
 class FShaderLibraryInstance
 {
 public:
-	static FShaderLibraryInstance* Create(EShaderPlatform InShaderPlatform, const FString& ShaderCodeDir, FString const& InLibraryName, int32 InChunkId);
+	static FShaderLibraryInstance* Create(EShaderPlatform InShaderPlatform, const FString& ShaderCodeDir, FString const& InLibraryName, int32 InChunkId, bool bInRequireResolvedShaderMaps = false);
 
 	~FShaderLibraryInstance();
 
@@ -72,6 +72,8 @@ private:
 
 	bool OnExternalReadCallback(const FGraphEventArray& Events, double RemainingTime);
 
+	bool IsShaderMapResourceResolved(int32 ShaderMapIndex) const;
+
 	enum class EPreloadingState : uint8
 	{
 		NotPreloaded = 0, // Not preloaded.
@@ -100,5 +102,9 @@ private:
 	FString ShaderCodeDirectory;
 
 	/** Chunk ID of this library, if any (INDEX_NONE if it is monolithic) */
-	int32 ChunkId;
+	int32 ChunkId = INDEX_NONE;
+
+	/** Specifies whether shadermaps must be fully resolved and ready to use when loading shadermap resources.
+	    By default, resources can be loaded even when their shadermaps have not be resolved yet. */
+	bool bRequireResolvedShaderMaps = false;
 };

@@ -734,6 +734,18 @@ struct FIoStoreShaderGroupEntry
 
 struct FIoStoreShaderCodeArchiveHeader
 {
+private:
+	template <typename TGroupEntry>
+	void ForEachShaderInternal(const TArray<TGroupEntry>& InGroupEntries, int32 InEntryIndex, TFunctionRef<void(int32 ShaderIndex)> InCallback) const
+	{
+		const TGroupEntry& GroupEntry = InGroupEntries[InEntryIndex];
+		for (uint32 IndirectShaderIndex = 0; IndirectShaderIndex < GroupEntry.NumShaders; ++IndirectShaderIndex)
+		{
+			const uint32 MappedShaderIndex = this->ShaderIndices[GroupEntry.ShaderIndicesOffset + IndirectShaderIndex];
+			InCallback(static_cast<int32>(MappedShaderIndex));
+		}
+	}
+
 public:
 
 	/** Hashes of all shadermaps in the library */
@@ -787,6 +799,18 @@ public:
 
 		checkf(false, TEXT("Could not find shader index %d in its own group %" UINT64_FMT " - library is corrupted."), ShaderIndex, ThisShaderEntry.ShaderGroupIndex);
 		return 0;
+	}
+
+	/** Helper function to iterate through all shaders of the specified shadermap and resolve the indirection of shader indices. */
+	FORCEINLINE void ForEachShaderInShaderMap(int32 ShaderMapIndex, TFunctionRef<void(int32 ShaderIndex)> InCallback) const
+	{
+		ForEachShaderInternal(this->ShaderMapEntries, ShaderMapIndex, InCallback);
+	}
+
+	/** Helper function to iterate through all shaders of the specified shader group and resolve the indirection of shader indices. */
+	FORCEINLINE void ForEachShaderInGroup(int32 GroupIoIndex, TFunctionRef<void(int32 ShaderIndex)> InCallback) const
+	{
+		ForEachShaderInternal(this->ShaderGroupEntries, GroupIoIndex, InCallback);
 	}
 
 	uint64 GetAllocatedSize() const
@@ -876,6 +900,11 @@ public:
 	virtual bool PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray& OutCompletionEvents) override;
 	virtual bool PreloadShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc) override;
 	virtual void ReleasePreloadedShader(int32 ShaderIndex) override;
+
+	/** Returns true if all IoChunks associated with the specified shadermap have been resolved and are available for use without any further delay.
+	    Otherwise, at least one IoChunk is either unknown or has not been installed yet (when coming from an on-demand container). */
+	virtual bool IsShaderMapResolved(int32 ShaderMapIndex) const override;
+
 	virtual TRefCountPtr<FRHIShader> CreateShader(int32 Index, bool bRequired = true) override;
 	virtual void Teardown() override;
 

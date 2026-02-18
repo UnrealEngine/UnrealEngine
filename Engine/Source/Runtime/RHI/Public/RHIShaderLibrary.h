@@ -38,6 +38,15 @@ public:
 	virtual bool PreloadShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc) { return false; }
 	virtual void ReleasePreloadedShader(int32 ShaderIndex) {}
 
+	/**
+	 * Returns true if all chunks of the specified shadermap resource are ready for use.
+	 * This is only relevant for the IoStore shader library for containers that are loaded on demand.
+	 * We expect those chunks to be loaded by the on-demand content managers.
+	 * This function ensures the shadermap chunks are available when a material tries to load such a shadermap resource.
+	 * Otherwise, the material can fallback to the default material.
+	 */
+	virtual bool IsShaderMapResolved(int32 ShaderMapIndex) const { return true; };
+
 	virtual void AddRefPreloadedShaderGroup(int32 ShaderGroupIndex) {}
 	virtual void ReleasePreloadedShaderGroup(int32 ShaderGroupIndex) {}
 	virtual int32 GetGroupIndexForShader(int32 ShaderIndex) const { return INDEX_NONE; }

@@ -17,7 +17,7 @@
 #include "UObject/NameTypes.h"
 
 
-FShaderLibraryInstance* FShaderLibraryInstance::Create(EShaderPlatform InShaderPlatform, const FString& ShaderCodeDir, FString const& InLibraryName, int32 InChunkId)
+FShaderLibraryInstance* FShaderLibraryInstance::Create(EShaderPlatform InShaderPlatform, const FString& ShaderCodeDir, FString const& InLibraryName, int32 InChunkId, bool bInRequireResolvedShaderMaps)
 {
 	using namespace UE::ShaderLibrary::Private;
 
@@ -78,6 +78,7 @@ FShaderLibraryInstance* FShaderLibraryInstance::Create(EShaderPlatform InShaderP
 	Instance->Library = Library;
 	Instance->ShaderCodeDirectory = ShaderCodeDirectory;
 	Instance->ChunkId = InChunkId;
+	Instance->bRequireResolvedShaderMaps = bInRequireResolvedShaderMaps;
 
 	const int32 NumResources = Library->GetNumShaderMaps();
 	Instance->Resources.AddZeroed(NumResources);
@@ -185,8 +186,20 @@ TRefCountPtr<FShaderMapResource_SharedCode> FShaderLibraryInstance::GetResource(
 	return Resources[ShaderMapIndex];
 }
 
+bool FShaderLibraryInstance::IsShaderMapResourceResolved(int32 ShaderMapIndex) const
+{
+	// If this library instance loads its shaders on-demand, then we expect that all IoChunks for this shader map have already been resolved.
+	// Otherwise, this will fail to create shaders when the chunks are requested to be installed too late.
+	return !bRequireResolvedShaderMaps || Library->IsShaderMapResolved(ShaderMapIndex);
+}
+
 TRefCountPtr<FShaderMapResource_SharedCode> FShaderLibraryInstance::AddResource(int32 ShaderMapIndex, FArchive* Ar)
 {
+	if (!IsShaderMapResourceResolved(ShaderMapIndex))
+	{
+		return nullptr;
+	}
+
 	TRefCountPtr<FShaderMapResource_SharedCode> OutResource;
 	bool bPreload = false;
 	{
@@ -329,6 +342,11 @@ void FShaderLibraryInstance::ResolvePackageShaderMap(int32 ShaderMapIndex, FCore
 
 void FShaderLibraryInstance::PreloadPackageShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc)
 {
+	if (!IsShaderMapResourceResolved(ShaderMapIndex))
+	{
+		return;
+	}
+
 	FRWScopeLock Locker(ResourceLock, SLT_Write);
 	FShaderMapResource_SharedCode*& Resource = Resources[ShaderMapIndex];
 	if (!Resource)

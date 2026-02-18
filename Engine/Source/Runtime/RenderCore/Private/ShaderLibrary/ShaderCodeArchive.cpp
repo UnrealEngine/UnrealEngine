@@ -2299,13 +2299,12 @@ static void DumpShaderCodeArchiveHashes(const FIoStoreShaderCodeArchiveHeader& I
 	TMap<FSHAHash, TSet<FSHAHash>> ShaderToShaderMaps;
 	for (int32 ShaderMapIndex = 0; ShaderMapIndex < InLibraryHeader.ShaderMapEntries.Num(); ++ShaderMapIndex)
 	{
-		const FIoStoreShaderMapEntry& ShaderMapEntry = InLibraryHeader.ShaderMapEntries[ShaderMapIndex];
-		for (uint32 ShaderIndex = 0; ShaderIndex < ShaderMapEntry.NumShaders; ++ShaderIndex)
+		const FSHAHash& ShaderMapHash = InLibraryHeader.ShaderMapHashes[ShaderMapIndex];
+		InLibraryHeader.ForEachShaderInShaderMap(ShaderMapIndex, [&](int32 ShaderIndex)
 		{
-			const uint32 MappedShaderIndex = InLibraryHeader.ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + ShaderIndex];
-			TSet<FSHAHash>& ShaderMapHahses = ShaderToShaderMaps.FindOrAdd(InLibraryHeader.ShaderHashes[MappedShaderIndex]);
-			ShaderMapHahses.Add(InLibraryHeader.ShaderMapHashes[ShaderMapIndex]);
-		}
+			TSet<FSHAHash>& ShaderMapHahses = ShaderToShaderMaps.FindOrAdd(InLibraryHeader.ShaderHashes[ShaderIndex]);
+			ShaderMapHahses.Add(ShaderMapHash);
+		});
 	}
 
 	// Dump hashes of all IoChunks with their shaders and associated shadermaps
@@ -2316,10 +2315,9 @@ static void DumpShaderCodeArchiveHashes(const FIoStoreShaderCodeArchiveHeader& I
 		const FIoStoreShaderGroupEntry& GroupEntry = InLibraryHeader.ShaderGroupEntries[GroupIndex];
 		DebugOutput.Appendf(TEXT("IoChunk %s (%d shaders)\n"), *LexToString(ShaderGroupChunkId), GroupEntry.NumShaders);
 
-		for (uint32 ShaderIndex = 0; ShaderIndex < GroupEntry.NumShaders; ++ShaderIndex)
+		InLibraryHeader.ForEachShaderInGroup(GroupIndex, [&](int32 ShaderIndex)
 		{
-			const uint32 MappedShaderIndex = InLibraryHeader.ShaderIndices[GroupEntry.ShaderIndicesOffset + ShaderIndex];
-			const FSHAHash& ShaderHash = InLibraryHeader.ShaderHashes[MappedShaderIndex];
+			const FSHAHash& ShaderHash = InLibraryHeader.ShaderHashes[ShaderIndex];
 			DebugOutput.Appendf(TEXT("  %s"), *LexToString(ShaderHash));
 
 			// Append all shadermaps that reference this shader
@@ -2344,7 +2342,7 @@ static void DumpShaderCodeArchiveHashes(const FIoStoreShaderCodeArchiveHeader& I
 			}
 
 			DebugOutput.Append(TEXT("\n"));
-		}
+		});
 		DebugOutput.Append(TEXT("\n"));
 	}
 	DebugOutput.Append(TEXT("\n\n\n"));
@@ -2355,12 +2353,11 @@ static void DumpShaderCodeArchiveHashes(const FIoStoreShaderCodeArchiveHeader& I
 	{
 		const FIoStoreShaderMapEntry& ShaderMapEntry = InLibraryHeader.ShaderMapEntries[ShaderMapIndex];
 		DebugOutput.Appendf(TEXT("ShaderMap %s (%d shaders)\n"), *LexToString(InLibraryHeader.ShaderMapHashes[ShaderMapIndex]), ShaderMapEntry.NumShaders);
-		for (uint32 ShaderIndex = 0; ShaderIndex < ShaderMapEntry.NumShaders; ++ShaderIndex)
+		InLibraryHeader.ForEachShaderInShaderMap(ShaderMapIndex, [&](int32 ShaderIndex)
 		{
-			const uint32 MappedShaderIndex = InLibraryHeader.ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + ShaderIndex];
-			const FSHAHash& ShaderHash = InLibraryHeader.ShaderHashes[MappedShaderIndex];
+			const FSHAHash& ShaderHash = InLibraryHeader.ShaderHashes[ShaderIndex];
 			DebugOutput.Appendf(TEXT("  %s\n"), *LexToString(ShaderHash));
-		}
+		});
 		DebugOutput.Append(TEXT("\n"));
 	}
 
@@ -2819,6 +2816,26 @@ void FIoStoreShaderCodeArchive::ReleasePreloadedShader(int32 ShaderIndex)
 		, FString::Printf(TEXT("ReleasePreloadedShader %d"), ShaderIndex)
 #endif
 	);
+}
+
+bool FIoStoreShaderCodeArchive::IsShaderMapResolved(int32 ShaderMapIndex) const
+{
+	// Check availability of each IoChunk for the specified shadermap
+	const FIoStoreShaderMapEntry& ShaderMapEntry = Header.ShaderMapEntries[ShaderMapIndex];
+	for (uint32 ShaderIndex = 0; ShaderIndex < ShaderMapEntry.NumShaders; ++ShaderIndex)
+	{
+		const uint32 MappedShaderIndex = Header.ShaderIndices[ShaderMapEntry.ShaderIndicesOffset + ShaderIndex];
+		const int32 GroupIndex = GetGroupIndexForShader(static_cast<int32>(MappedShaderIndex));
+		const FIoChunkId& GroupChunkId = Header.ShaderGroupIoHashes[GroupIndex];
+
+		if (!IoDispatcher.GetSizeForChunk(GroupChunkId).IsOk())
+		{
+			UE_LOG(LogShaderLibrary, Warning, TEXT("Shadermap '%s' (%d) not resolved in library %s because IoChunk '%s' is not available"),
+				*LexToString(Header.ShaderMapHashes[ShaderMapIndex]), ShaderMapIndex, *GetName(), *LexToString(GroupChunkId));
+			return false;
+		}
+	}
+	return true;
 }
 
 int32 FIoStoreShaderCodeArchive::FindShaderMapIndex(const FSHAHash& Hash)
