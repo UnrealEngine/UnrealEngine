@@ -3533,7 +3533,7 @@ bool ShouldBind(const UStruct* Struct)
 	}
 	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
 	{
-		return static_cast<const UScriptStruct*>(Struct)->StructFlags & STRUCT_SerializeNative;
+		return !!(static_cast<const UScriptStruct*>(Struct)->StructFlags & STRUCT_SerializeNative);
 	}
 	return false;
 }
