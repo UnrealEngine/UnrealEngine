@@ -26,6 +26,7 @@
 #include "ContentBrowserModule.h"
 #include "ContentBrowserDelegates.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Widgets/Input/SSpinBox.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorViewportToolBar"
 
@@ -323,6 +324,53 @@ TSharedPtr<SMetaHumanCharacterEditorViewport> GetMetaHumanCharacterEditorViewpor
 	return MetaHumanCharacterEditorViewport;
 }
 
+TSharedRef<SWidget> CreateFOVMenuWidget(const TSharedRef<SEditorViewport>& InViewport)
+{
+	constexpr float FOVMin = 5.0f;
+	constexpr float FOVMax = 170.0f;
+
+	TWeakPtr<FEditorViewportClient> ViewportClientWeak = InViewport->GetViewportClient();
+
+	return
+		SNew(SBox)
+		.HAlign(HAlign_Left)
+		[
+			SNew(SBox)
+			.Padding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
+			.WidthOverride(100.0f)
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("Menu.WidgetBorder"))
+				.Padding(FMargin(1.0f))
+				[
+					SNew(SSpinBox<float>)
+					.Style(&FAppStyle::Get(), "Menu.SpinBox")
+					.Font( FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+					.MinValue(FOVMin)
+					.MaxValue(FOVMax)
+					.Value_Lambda([ViewportClientWeak]()
+					{
+						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
+						{
+							return ViewportClient->ViewFOV;
+						}
+						// Same FoV used in MHC
+						return 18.001738f;
+					})
+					.OnValueChanged_Lambda([ViewportClientWeak](float InNewValue)
+					{
+						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
+						{
+							ViewportClient->FOVAngle = InNewValue;
+							ViewportClient->ViewFOV = InNewValue;
+							ViewportClient->Invalidate();
+						}
+					})
+				]
+			]
+		];
+}
+
 FToolMenuEntry CreateEnvironmentSubmenu()
 {
 	return FToolMenuEntry::InitDynamicEntry(
@@ -434,6 +482,23 @@ FToolMenuEntry CreateCameraSelectionSubmenu()
 								OrthoSection.AddMenuEntry(Commands.OrthoRight);
 								OrthoSection.AddMenuEntry(Commands.OrthoFront);
 								OrthoSection.AddMenuEntry(Commands.OrthoBack);
+							}
+
+							if (const TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
+							{
+								FToolMenuSection& ViewSection = Submenu->AddSection("View", LOCTEXT("ViewSection", "View"));
+
+								FToolMenuEntry CameraFOV = FToolMenuEntry::InitWidget(
+									"CameraFOV",
+									CreateFOVMenuWidget(MetaHumanCharacterEditorViewport.ToSharedRef()),
+									LOCTEXT("CameraSubmenu_FieldOfViewLabel", "Field of View"), 
+									/* bNoIndent */ true
+								);
+								CameraFOV.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.FieldOfView");
+								CameraFOV.ToolTip = LOCTEXT("CameraMovementTooltip", "Sets the field of view of the viewport's camera.");
+
+								ViewSection.AddEntry(CameraFOV);
+								ViewSection.Visibility = UE::UnrealEd::GetIsPerspectiveAttribute(MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient());
 							}
 						}
 					),
