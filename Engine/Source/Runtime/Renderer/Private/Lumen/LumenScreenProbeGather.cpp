@@ -2184,7 +2184,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 
 	if (!LightingChannelsTexture)
 	{
-		LightingChannelsTexture = SystemTextures.Black;
+		LightingChannelsTexture = SystemTextures.ZeroUIntDummy;
 	}
 
 	if (!GLumenScreenProbeGather)

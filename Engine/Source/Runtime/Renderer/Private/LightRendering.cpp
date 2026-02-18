@@ -2649,7 +2649,7 @@ static FDeferredLightPS::FParameters GetDeferredLightPSParameters(
 	Out.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 	Out.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 	Out.bLightingChannelEnabled = LightingChannelsTexture ? 1u : 0u;
-	Out.LightingChannelsTexture = LightingChannelsTexture ? LightingChannelsTexture : WhiteDummy;
+	Out.LightingChannelsTexture = LightingChannelsTexture ? LightingChannelsTexture : GSystemTextures.GetZeroUIntDummy(GraphBuilder);
 	Out.LightingChannelsSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	Out.CloudShadowAO = GetCloudShadowAOParameters(GraphBuilder, View, CloudInfo);
 	Out.bCloudShadowEnabled = SetupLightCloudTransmittanceParameters(GraphBuilder, Scene, View, LightSceneInfo, Out.CloudShadow) ? 1 : 0;
@@ -3378,7 +3378,7 @@ static FDeferredLightPS::FParameters GetRenderLightSimplePSParameters(
 	Out.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 	Out.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 	Out.bLightingChannelEnabled = 0u;
-	Out.LightingChannelsTexture = WhiteDummy;
+	Out.LightingChannelsTexture = GSystemTextures.GetZeroUIntDummy(GraphBuilder);
 	Out.LightingChannelsSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	Out.CloudShadowAO = GetCloudShadowAOParameters(GraphBuilder, View, nullptr);
 	Out.bCloudShadowEnabled = SetupLightCloudTransmittanceParameters(GraphBuilder, nullptr, View, nullptr, Out.CloudShadow);	

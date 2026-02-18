@@ -36,6 +36,7 @@ struct FRDGSystemTextures
 	FRDGTextureRef VolumetricBlackUint{};
 	FRDGTextureRef CubeBlack{};
 	FRDGTextureRef CubeArrayBlack{};
+	FRDGTextureRef ZeroUIntDummy{};
 
 	FRDGTextureSRVRef StencilDummySRV{};
 };

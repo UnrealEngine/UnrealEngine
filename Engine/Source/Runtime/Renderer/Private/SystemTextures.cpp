@@ -127,6 +127,8 @@ const FRDGSystemTextures& FRDGSystemTextures::Create(FRDGBuilder& GraphBuilder)
 	SystemTextures.CubeBlack = Register(GSystemTextures.CubeBlackDummy);
 	SystemTextures.CubeArrayBlack = Register(GSystemTextures.CubeArrayBlackDummy);
 	SystemTextures.StencilDummySRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(SystemTextures.StencilDummy));
+	SystemTextures.ZeroUIntDummy = Register(GSystemTextures.ZeroUIntDummy);
+	
 	return SystemTextures;
 }
 
