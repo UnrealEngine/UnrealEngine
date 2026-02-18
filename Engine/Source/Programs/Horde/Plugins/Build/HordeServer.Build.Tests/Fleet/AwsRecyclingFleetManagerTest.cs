@@ -176,6 +176,58 @@ namespace HordeServer.Tests.Fleet
 		}
 
 		[TestMethod]
+		public async Task ExpandOneAzUnsupportedOperationWithFallbackAsync()
+		{
+			FakeAmazonEc2 ec2 = new();
+			Instance i1 = ec2.AddInstance(FakeAmazonEc2.StateStopped, InstanceType.M5Large, FakeAmazonEc2.AzUsEast1A, tagPoolName: PoolName, tagPoolId: PoolId);
+			Instance i2 = ec2.AddInstance(FakeAmazonEc2.StateStopped, InstanceType.M5Large, FakeAmazonEc2.AzUsEast1A, tagPoolName: PoolName, tagPoolId: PoolId);
+ 
+			ec2.SetUnsupportedOperation(FakeAmazonEc2.AzUsEast1A, InstanceType.M5Large.Value);
+			ec2.SetCapacity(FakeAmazonEc2.AzUsEast1A, InstanceType.C5Large, 2);
+ 
+			await ExpandPoolAsync(ec2.Get(), 2, new(new List<string> { InstanceType.M5Large, InstanceType.C5Large }));
+ 
+			Assert.AreEqual(0, ec2.GetStoppedInstanceCount());
+			Assert.AreEqual(2, ec2.GetPendingInstanceCount());
+			Assert.AreEqual(InstanceType.C5Large, ec2.GetInstance(i1.InstanceId)!.InstanceType);
+			Assert.AreEqual(InstanceType.C5Large, ec2.GetInstance(i2.InstanceId)!.InstanceType);
+		}
+ 
+		[TestMethod]
+		public async Task ExpandUnsupportedOperationNoFallbackAsync()
+		{
+			FakeAmazonEc2 ec2 = new();
+			ec2.AddInstance(FakeAmazonEc2.StateStopped, InstanceType.M5Large, FakeAmazonEc2.AzUsEast1A, tagPoolName: PoolName);
+			ec2.SetUnsupportedOperation(FakeAmazonEc2.AzUsEast1A, InstanceType.M5Large.Value);
+ 
+			await ExpandPoolAsync(ec2.Get(), 1, new());
+ 
+			Assert.AreEqual(1, ec2.GetStoppedInstanceCount());
+			Assert.AreEqual(0, ec2.GetPendingInstanceCount());
+		}
+ 
+		[TestMethod]
+		public async Task ExpandMixedErrorsWithFallbackAsync()
+		{
+			FakeAmazonEc2 ec2 = new();
+			ec2.AddInstance(FakeAmazonEc2.StateStopped, InstanceType.M5Large, FakeAmazonEc2.AzUsEast1A, tagPoolName: PoolName);
+ 
+			// First: unsupported, Second: no capacity, Third: works
+			ec2.SetUnsupportedOperation(FakeAmazonEc2.AzUsEast1A, InstanceType.M5Large.Value);
+			ec2.SetCapacity(FakeAmazonEc2.AzUsEast1A, InstanceType.C5Large, 0);
+			ec2.SetCapacity(FakeAmazonEc2.AzUsEast1A, InstanceType.R5Large, 1);
+ 
+			await ExpandPoolAsync(ec2.Get(), 1, new(new List<string> {
+				InstanceType.M5Large,
+				InstanceType.C5Large,
+				InstanceType.R5Large
+			}));
+ 
+			Assert.AreEqual(0, ec2.GetStoppedInstanceCount());
+			Assert.AreEqual(1, ec2.GetPendingInstanceCount());
+		}
+		
+		[TestMethod]
 		public void DistributesInstanceRequestsEvenly()
 		{
 			AssertInstanceCounts(0, new() { ["a"] = 3, ["b"] = 4 }, new() { ["a"] = 0, ["b"] = 0 }, 0);

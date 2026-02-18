@@ -269,6 +269,12 @@ public sealed class AwsRecyclingFleetManager : IFleetManager
 				_ec2StartInstanceCounter.Add(1, new[] { instanceTypeTag, azTag, statusTag });
 				_logger.LogInformation("Insufficient capacity for {InstanceType}", instanceType?.ToString());
 			}
+			catch (AmazonEC2Exception e) when (e.ErrorCode == "UnsupportedOperation")
+			{
+				KeyValuePair<string, object?> statusTag = KeyValuePair.Create("status", (object?)"errorUnsupported");
+				_ec2StartInstanceCounter.Add(1, new[] { instanceTypeTag, azTag, statusTag });
+				_logger.LogInformation("Unsupported operation for {InstanceType}", instanceType?.ToString());
+			}
 			catch (Exception)
 			{
 				KeyValuePair<string, object?> statusTag = KeyValuePair.Create("status", (object?)"error");

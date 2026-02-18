@@ -43,6 +43,12 @@ public class FakeAmazonEc2
 		{AzUsEast1B, new () }
 	};
 
+	private readonly Dictionary<string, HashSet<string>> _unsupportedOperations = new()
+	{
+		{AzUsEast1A, new HashSet<string>()},
+		{AzUsEast1B, new HashSet<string>()}
+	};
+
 	public FakeAmazonEc2()
 	{
 		_mock = new Mock<IAmazonEC2>(MockBehavior.Strict);
@@ -73,6 +79,13 @@ public class FakeAmazonEc2
 		Dictionary<string, int> temp = _availabilityZoneCapacity.GetValueOrDefault(availabilityZone, new());
 		temp[instanceType] = capacity;
 		_availabilityZoneCapacity[availabilityZone] = temp;
+	}
+
+	public void SetUnsupportedOperation(string availabilityZone, string instanceType)
+	{
+		HashSet<string> unsupported = _unsupportedOperations.GetValueOrDefault(availabilityZone, new HashSet<string>());
+		unsupported.Add(instanceType);
+		_unsupportedOperations[availabilityZone] = unsupported;
 	}
 
 	public Instance AddInstance(
@@ -175,6 +188,16 @@ public class FakeAmazonEc2
 
 			string az = _instances[instanceId].Placement.AvailabilityZone;
 			string instanceType = _instances[instanceId].InstanceType;
+
+			// Check for unsupported operations first
+			if (_unsupportedOperations.GetValueOrDefault(az, new HashSet<string>()).Contains(instanceType))
+			{
+				throw new AmazonEC2Exception("The requested configuration is currently not supported.")
+				{
+					ErrorCode = "UnsupportedOperation"
+				};
+			}
+
 			int capacity = azInstanceTypeCapacities[az].GetValueOrDefault(instanceType, 0);
 
 			if (capacity <= 0)
