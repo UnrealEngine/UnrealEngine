@@ -1345,6 +1345,9 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 
 	WorldGeoNormal = normalize(cross(Verts[2].PointWorld - Verts[0].PointWorld, Verts[1].PointWorld - Verts[0].PointWorld));
 
+	float3x4 ObjectToWorldXform = ObjectToWorld3x4();
+	Result.TwoSidedSign = sign(determinant(float3x3(ObjectToWorldXform[0].xyz, ObjectToWorldXform[1].xyz, ObjectToWorldXform[2].xyz)));
+
 	Result.TangentToWorld[2] *= Result.TwoSidedSign;
 
 	return Result;

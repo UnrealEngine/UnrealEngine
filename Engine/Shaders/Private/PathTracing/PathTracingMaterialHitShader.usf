@@ -1259,7 +1259,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 #endif // SUBSTRATE_ENABLED && !USE_LEGACY_CODEPATH_FOR_SUBSTRATE
 
 #if MATERIAL_TWOSIDED == 0
-	if (MaterialParameters.TwoSidedSign < 0)
+	if (HitKind() == HIT_KIND_TRIANGLE_BACK_FACE)
 	{
 		// when viewing the surface from "inside", don't include emission
 		Payload.Radiance = 0;
