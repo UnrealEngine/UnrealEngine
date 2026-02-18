@@ -1091,6 +1091,8 @@ void DeserializeObjectsFromMigratedData(FTransactionalMigrationData& InOutMigrat
 			}
 		}
 	}
+
+	UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(FString::Format(TEXT("{0} {1} from {2} ({3} bytes)"), { *ReceivedObjects[0]->GetName(), *ObjectData.GetRootSerializedObjectId().ToString(), *MigrationContext.RemoteServerId.ToString(), ObjectData.GetNumBytes()}));
 }
 
 UObject* PostMigrateObjectsFromMigratedData(FTransactionalMigrationData& InOutMigratedData)
@@ -1099,6 +1101,9 @@ UObject* PostMigrateObjectsFromMigratedData(FTransactionalMigrationData& InOutMi
 	using namespace UE::RemoteObject::Private;
 
 	checkf(InOutMigratedData.State == EMigratedDataState::Deserialized, TEXT("Migrated data has not been deserialized yet (State: %s)"), EnumToString(InOutMigratedData.State));
+
+	static FName PostMigrateRegionName("ObjectTransferQueue_PostMigrate");
+	UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(PostMigrateRegionName);
 
 	const FRemoteServerId LocalServerId = FRemoteServerId::GetLocalServerId();
 	const FRemoteObjectData& ObjectData = InOutMigratedData.Data;
@@ -1166,14 +1171,7 @@ UObject* PostMigrateObjectsFromMigratedData(FTransactionalMigrationData& InOutMi
 		}
 	}
 
-	{
-		uint32 ByteSize = 0;
-		for (const FRemoteObjectBytes& Chunk : ObjectData.Bytes)
-		{
-			ByteSize += Chunk.Bytes.Num();
-		}
-		UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(FString::Format(TEXT("{0} {1} from {2} ({3} bytes)"), { *ReceivedObjects[0]->GetName(), *RootObjectRemoteId.ToString(), *MigrationContext.RemoteServerId.ToString(), ByteSize }));
-	}
+	UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(FString::Format(TEXT("{0} {1} num objects: {2}"), { *ReceivedObjects[0]->GetName(), *RootObjectRemoteId.ToString(), ReceivedObjects.Num(),}));
 
 	UObject* Result = ReceivedObjects[InOutMigratedData.RequestedObjectIndex];
 
