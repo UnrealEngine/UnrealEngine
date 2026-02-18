@@ -110,37 +110,45 @@ void FFastGeoComponent::ApplyWorldTransform(const FTransform& InTransform)
 	WorldTransform = LocalTransform * InTransform;
 }
 
-#ifdef FASTGEO_DEBUG_PHYSICS
 void FFastGeoComponent::OnAsyncCreatePhysicsState()
 {
+#ifdef FASTGEO_DEBUG_PHYSICS
 	check(IsCollisionEnabled());
 	check(PhysicsStateCreation == EPhysicsStateCreation::NotCreated);
 	PhysicsStateCreation = EPhysicsStateCreation::Creating;
+#endif
 }
 
 void FFastGeoComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
 {
+#ifdef FASTGEO_DEBUG_PHYSICS
 	check(PhysicsStateCreation == EPhysicsStateCreation::Creating);
 	PhysicsStateCreation = EPhysicsStateCreation::Created;
+#endif
 }
 
 void FFastGeoComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
 {
+#ifdef FASTGEO_DEBUG_PHYSICS
 	check(PhysicsStateCreation == EPhysicsStateCreation::Created);
 	PhysicsStateCreation = EPhysicsStateCreation::Destroying;
+#endif
 }
 
 void FFastGeoComponent::OnAsyncDestroyPhysicsState()
 {
+#ifdef FASTGEO_DEBUG_PHYSICS
 	check(IsCollisionEnabled());
+#endif
 }
 
 void FFastGeoComponent::OnAsyncDestroyPhysicsStateEnd_GameThread()
 {
+#ifdef FASTGEO_DEBUG_PHYSICS
 	check(PhysicsStateCreation == EPhysicsStateCreation::Destroying);
 	PhysicsStateCreation = EPhysicsStateCreation::NotCreated;
-}
 #endif
+}
 
 bool FFastGeoComponent::IsRenderStateCreated() const
 {

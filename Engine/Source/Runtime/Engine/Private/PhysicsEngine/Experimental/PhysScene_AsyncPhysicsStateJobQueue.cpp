@@ -60,6 +60,9 @@ FPhysScene_AsyncPhysicsStateJobQueue::~FPhysScene_AsyncPhysicsStateJobQueue()
 		Tick(true);
 	}
 	check(IsCompleted());
+
+	ensure(RootCounts.IsEmpty());
+	RootCounts.Empty();
 }
 
 void FPhysScene_AsyncPhysicsStateJobQueue::AddJob(const FJob& Job)
@@ -67,6 +70,7 @@ void FPhysScene_AsyncPhysicsStateJobQueue::AddJob(const FJob& Job)
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPhysScene_AsyncPhysicsStateJobQueue::AddJob);
 	check(IsInGameThread());
 
+	Job.Owner = this;
 	Job.OnPreExecute_GameThread();
 
 	if (DeferNewJobsScopeCount > 0)
@@ -85,6 +89,7 @@ void FPhysScene_AsyncPhysicsStateJobQueue::RemoveJob(const FJob& Job)
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPhysScene_AsyncPhysicsStateJobQueue::RemoveJob);
 	check(IsInGameThread());
 	check(Job.IsValid());
+	Job.Owner = this;
 
 	bool bWaitForJobToComplete = false;
 	bool bFoundJob = false;
@@ -135,6 +140,17 @@ void FPhysScene_AsyncPhysicsStateJobQueue::RemoveJob(const FJob& Job)
 			check(!ExecutingJob.IsSet());
 		}
 		Job.OnPostExecute_GameThread();
+	}
+}
+
+void FPhysScene_AsyncPhysicsStateJobQueue::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	for (auto& Pair : RootCounts)
+	{
+		if (TObjectPtr<UObject>& Object = Pair.Key)
+		{
+			Collector.AddReferencedObject(Object);
+		}
 	}
 }
 
@@ -315,9 +331,37 @@ void FPhysScene_AsyncPhysicsStateJobQueue::Tick(bool bWaitForCompletion)
 	}
 }
 
+void FPhysScene_AsyncPhysicsStateJobQueue::AddRootObject(UObject* Obj)
+{
+	if (ensure(Obj))
+	{
+		int32& Count = RootCounts.FindOrAdd(Obj);
+		++Count;
+	}
+}
+
+void FPhysScene_AsyncPhysicsStateJobQueue::RemoveRootObject(UObject* Obj)
+{
+	if (!ensure(Obj))
+	{
+		return;
+	}
+	int32* CountPtr = RootCounts.Find(Obj);
+	if (ensure(CountPtr))
+	{
+		--(*CountPtr);
+		if (*CountPtr <= 0)
+		{
+			RootCounts.Remove(Obj);
+		}
+	}
+}
+
 void FPhysScene_AsyncPhysicsStateJobQueue::FJob::OnPreExecute_GameThread() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPhysScene_AsyncPhysicsStateJobQueue::OnPreExecute_GameThread);
+
+	RootedInputs.Reset();
 	switch (Type)
 	{
 		case EJobType::CreatePhysicsState:
@@ -332,14 +376,24 @@ void FPhysScene_AsyncPhysicsStateJobQueue::FJob::OnPreExecute_GameThread() const
 					ParallelFor(TEXT("CreatePhysicsMeshes.PF"), BodySetups.Num(), 1, [this, &BodySetups](int32 Index) { BodySetups[Index]->CreatePhysicsMeshes(); });
 				}
 			}
-			Processor->OnAsyncCreatePhysicsStateBegin_GameThread();
+			Processor->OnAsyncCreatePhysicsStateBegin_GameThread(RootedInputs);
 		}
 		break;
 		case EJobType::DestroyPhysicsState:
 		{
-			Processor->OnAsyncDestroyPhysicsStateBegin_GameThread();
+			Processor->OnAsyncDestroyPhysicsStateBegin_GameThread(RootedInputs);
 		}
 		break;
+	}
+
+	// Root referenced objects
+	if (UObject* Obj = Processor ? Processor->GetAsyncPhysicsStateObject() : nullptr)
+	{
+		Owner->AddRootObject(Obj);
+	}
+	for (UObject* Obj : RootedInputs)
+	{
+		Owner->AddRootObject(Obj);
 	}
 }
 
@@ -384,4 +438,16 @@ void FPhysScene_AsyncPhysicsStateJobQueue::FJob::OnPostExecute_GameThread() cons
 			break;
 		}
 	}
+
+	// Remove rooted objects
+	if (UObject* Obj = Processor ? Processor->GetAsyncPhysicsStateObject() : nullptr)
+	{
+		Owner->RemoveRootObject(Obj);
+	}
+
+	for (UObject* Obj : RootedInputs)
+	{
+		Owner->RemoveRootObject(Obj);
+	}
+	RootedInputs.Reset();
 }

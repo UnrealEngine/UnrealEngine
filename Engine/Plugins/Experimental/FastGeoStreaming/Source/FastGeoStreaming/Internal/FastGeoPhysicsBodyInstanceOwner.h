@@ -37,6 +37,7 @@ public:
 	virtual UMaterialInterface* GetPhysicsMaterialBase() const override;
 	virtual int32 GetNumMaterials() const override;
 	virtual UMaterialInterface* GetMaterial(int32 Index) const override;
+	virtual UBodySetup* GetPhysicsBodySetup() const override;
 	//~ End IPhysicsBodyInstanceOwner interface
 
 private:

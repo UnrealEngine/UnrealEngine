@@ -966,9 +966,16 @@ void UPrimitiveComponent::OnCreatePhysicsState()
 	}
 }
 
+void UPrimitiveComponent::OnAsyncCreatePhysicsStateBegin_GameThread(TArray<UObject*>& OutRootedObjects)
+{
+	BodyInstance.CachePhysicsCreationInputs(this)->GetReferencedObjects(OutRootedObjects);
+}
+
 void UPrimitiveComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
 {
 	check(IsPhysicsStateCreated());
+
+	BodyInstance.ClearCachedPhysicsCreationInputs();
 
 #if UE_ENABLE_DEBUG_DRAWING
 	SendRenderDebugPhysics();
@@ -1066,7 +1073,7 @@ void UPrimitiveComponent::SendPhysicsTransform(ETeleportType Teleport)
 	BodyInstance.UpdateBodyScale(GetComponentTransform().GetScale3D());
 }
 
-void UPrimitiveComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
+void UPrimitiveComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(TArray<UObject*>& OutRootedObjects)
 {
 	check(AllowsAsyncPhysicsStateDestruction());
 
@@ -1082,7 +1089,7 @@ void UPrimitiveComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
 	AsyncTermBodyPayload = BodyInstance.StartAsyncTermBody_GameThread();
 	check(!BodyInstance.IsValidBodyInstance());
 	
-	Super::OnAsyncDestroyPhysicsStateBegin_GameThread();
+	Super::OnAsyncDestroyPhysicsStateBegin_GameThread(OutRootedObjects);
 }
 
 bool UPrimitiveComponent::OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout)
@@ -5244,6 +5251,7 @@ void UPrimitiveComponent::PrecachePSOs()
 		return;
 	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPrimitiveComponent::PrecachePSOs);
 	// clear the current request data
 	PSOPrecacheComponentData.Reset();
 

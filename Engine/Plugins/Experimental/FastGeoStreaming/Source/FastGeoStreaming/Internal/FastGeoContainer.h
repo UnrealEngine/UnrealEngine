@@ -170,10 +170,10 @@ public:
 	virtual bool AllowsAsyncPhysicsStateDestruction() const override final;
 	virtual bool IsAsyncPhysicsStateCreated() const override final;
 	virtual UObject* GetAsyncPhysicsStateObject() const override final;
-	virtual void OnAsyncCreatePhysicsStateBegin_GameThread() override;
+	virtual void OnAsyncCreatePhysicsStateBegin_GameThread(TArray<UObject*>& OutRootedObjects) override;
 	virtual bool OnAsyncCreatePhysicsState(const UE::FTimeout& Timeout) override;
 	virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
-	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
+	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread(TArray<UObject*>& OutRootedObjects) override;
 	virtual bool OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout) override;
 	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 	virtual void CollectBodySetupsWithPhysicsMeshesToCreate(TSet<UBodySetup*>& OutBodySetups) const override;

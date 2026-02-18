@@ -1251,19 +1251,19 @@ bool USkeletalMeshComponent::AllowsAsyncPhysicsStateDestruction() const
 	return AllowsAsyncPhysicsStateCreation();
 }
 
-void USkeletalMeshComponent::OnAsyncCreatePhysicsStateBegin_GameThread()
+void USkeletalMeshComponent::OnAsyncCreatePhysicsStateBegin_GameThread(TArray<UObject*>& OutRootedObjects)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnAsyncCreatePhysicsStateBegin_GameThread);
 
 	if (bEnablePerPolyCollision == false)
 	{
-		USceneComponent::OnAsyncCreatePhysicsStateBegin_GameThread();
+		USceneComponent::OnAsyncCreatePhysicsStateBegin_GameThread(OutRootedObjects);
 	}
 	else
 	{
 		CreateBodySetup();
 		BodySetup->CreatePhysicsMeshes();
-		Super::OnAsyncCreatePhysicsStateBegin_GameThread();
+		Super::OnAsyncCreatePhysicsStateBegin_GameThread(OutRootedObjects);
 	}
 }
 
@@ -1314,7 +1314,7 @@ void USkeletalMeshComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
 	OnSkelMeshPhysicsCreated.Broadcast();
 }
 
-void USkeletalMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
+void USkeletalMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(TArray<UObject*>& OutRootedObjects)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread);
 
@@ -1322,7 +1322,7 @@ void USkeletalMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
 
 	DestroyPhysicsStateInternal();
 
-	Super::OnAsyncDestroyPhysicsStateBegin_GameThread();
+	Super::OnAsyncDestroyPhysicsStateBegin_GameThread(OutRootedObjects);
 }
 
 bool USkeletalMeshComponent::OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout)

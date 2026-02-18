@@ -58,6 +58,25 @@ namespace EDOFMode
 }
 
 struct FBodyInstance;
+struct FBodyInstancePhysicsCreationInputs;
+
+using FBodyInstancePhysicsCreationInputsPtr = TSharedPtr<FBodyInstancePhysicsCreationInputs, ESPMode::ThreadSafe>;
+
+// Cache used when creating physics body instances
+struct FBodyInstancePhysicsCreationInputs
+{
+	void GetReferencedObjects(TArray<UObject*>& OutReferencedObjects);
+
+	// Cached body setup resolved on GT
+	UBodySetup* ResolvedBodySetup = nullptr;
+
+	// Cached simple material raw ptr
+	UPhysicalMaterial* ResolvedSimpleMaterial = nullptr;
+
+	// Cached complex materials and masks
+	TArray<UPhysicalMaterial*> ResolvedComplexMaterials;
+	TArray<FPhysicalMaterialMaskParams> ResolvedComplexMasks;
+};
 
 #ifndef CHAOS_DEBUG_NAME
 #define CHAOS_DEBUG_NAME 0
@@ -1522,6 +1541,15 @@ private:
 	/** Used to map between shapes and welded bodies. We do not create entries if the owning body instance is root*/
 	TSharedPtr<TMap<FPhysicsShapeHandle, FWeldInfo>> ShapeToBodiesMap;
 
+
+public:
+	// Resolved Inputs used by physics state creation (currently only used by async mode)
+	ENGINE_API const FBodyInstancePhysicsCreationInputsPtr& CachePhysicsCreationInputs(IPhysicsBodyInstanceOwner* BodyInstanceOwner);
+	void ClearCachedPhysicsCreationInputs() { PhysicsCreationInputs.Reset(); }
+	const FBodyInstancePhysicsCreationInputsPtr& GetPhysicsCreationInputs() const { return PhysicsCreationInputs; }
+
+private:
+	FBodyInstancePhysicsCreationInputsPtr PhysicsCreationInputs;
 };
 
 template<>

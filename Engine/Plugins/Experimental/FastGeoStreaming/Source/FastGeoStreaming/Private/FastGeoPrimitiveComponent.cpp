@@ -920,6 +920,22 @@ FBodyInstance* FFastGeoPrimitiveComponent::GetBodyInstance(FName BoneName, bool 
 	return const_cast<FBodyInstance*>(&BodyInstance);
 }
 
+void FFastGeoPrimitiveComponent::OnAsyncCreatePhysicsStateBegin_GameThread()
+{
+	BodyInstanceOwner.Initialize(this);
+	BodyInstance.CachePhysicsCreationInputs(&BodyInstanceOwner);
+	BodyInstanceOwner.Uninitialize();
+
+	Super::OnAsyncCreatePhysicsStateBegin_GameThread();
+}
+
+void FFastGeoPrimitiveComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
+{
+	BodyInstance.ClearCachedPhysicsCreationInputs();
+
+	Super::OnAsyncCreatePhysicsStateEnd_GameThread();
+}
+
 UFastGeoSurrogateComponent* FFastGeoPrimitiveComponent::GetSurrogateComponent() const
 {
 	if (UFastGeoContainer* Container = GetOwnerContainer(); ensure(Container))

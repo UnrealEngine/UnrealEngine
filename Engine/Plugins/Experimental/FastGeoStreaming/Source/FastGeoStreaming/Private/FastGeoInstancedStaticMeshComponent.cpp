@@ -283,6 +283,19 @@ void FFastGeoInstancedStaticMeshComponent::OnAsyncCreatePhysicsState()
 	FFastGeoComponent::OnAsyncCreatePhysicsState();
 }
 
+void FFastGeoInstancedStaticMeshComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
+{
+	for (FBodyInstance* Body : InstanceBodies)
+	{
+		if (Body)
+		{
+			Body->ClearCachedPhysicsCreationInputs();
+		}
+	}
+
+	Super::OnAsyncCreatePhysicsStateEnd_GameThread();
+}
+
 void FFastGeoInstancedStaticMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
 {
 	FFastGeoComponent::OnAsyncDestroyPhysicsStateBegin_GameThread();

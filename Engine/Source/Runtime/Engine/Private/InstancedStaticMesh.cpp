@@ -3013,15 +3013,28 @@ void UInstancedStaticMeshComponent::OnDestroyPhysicsState()
 	bNavigationRelevant = IsNavigationRelevant();
 }
 
-void UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
+void UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(TArray<UObject*>& OutRootedObjects)
 {
-	USceneComponent::OnAsyncDestroyPhysicsStateBegin_GameThread();
+	USceneComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(OutRootedObjects);
 
 	// Move InstanceBodies in AsyncDestroyPhysicsStatePayload
 	check(AsyncDestroyPhysicsStatePayload.IsEmpty());
 	AsyncDestroyPhysicsStatePayload = MoveTemp(InstanceBodies);
 
 	bNavigationRelevant = IsNavigationRelevant();
+}
+
+void UInstancedStaticMeshComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
+{
+	Super::OnAsyncCreatePhysicsStateEnd_GameThread();
+
+	for (FBodyInstance* Body : InstanceBodies)
+	{
+		if (Body)
+		{
+			Body->ClearCachedPhysicsCreationInputs();
+		}
+	}
 }
 
 bool UInstancedStaticMeshComponent::OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout)

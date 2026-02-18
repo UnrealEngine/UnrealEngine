@@ -40,18 +40,6 @@ class IPhysicsBodyInstanceOwner
 public:
 	virtual ~IPhysicsBodyInstanceOwner() = default;
 
-	UE_DEPRECATED(5.8, "Use GetPhysicsBodyInstanceOwnerFromHitResult instead.")
-	static IPhysicsBodyInstanceOwner* GetPhysicsBodyInstandeOwnerFromHitResult(const FHitResult& Result)
-	{
-		return const_cast<IPhysicsBodyInstanceOwner*>(GetPhysicsBodyInstanceOwnerFromHitResult(Result));
-	}
-
-	UE_DEPRECATED(5.8, "Use GetPhysicsBodyInstanceOwnerFromOverlapResult instead.")
-	static IPhysicsBodyInstanceOwner* GetPhysicsBodyInstandeOwnerFromOverlapResult(const FOverlapResult& OverlapResult)
-	{
-		return const_cast<IPhysicsBodyInstanceOwner*>(GetPhysicsBodyInstanceOwnerFromOverlapResult(OverlapResult));
-	}
-
 	/** Returns the IPhysicsBodyInstanceOwner based on a given hit result. 
 	 * @param HiResult Hit result
 	 * @param bPreferComponent Whether to prioritize the hit result component (if valid) when resolving the IPhysicsBodyInstanceOwner.
@@ -86,8 +74,8 @@ public:
 	/** Returns the form of collision for this body instance owner. */
 	virtual ECollisionEnabled::Type GetCollisionEnabled() const = 0;
 
-	UE_DEPRECATED(5.8, "GetComplexPhysicalMaterials was removed.")
-	virtual void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const {}
+	/** Return the BodySetup to use for this body instance owner (single body case) */
+	virtual UBodySetup* GetPhysicsBodySetup() const = 0;
 
 	/** Gets the response type given a specific channel. */
 	virtual ECollisionResponse GetCollisionResponseToChannel(ECollisionChannel Channel) const = 0;
@@ -109,17 +97,35 @@ public:
 	 */
 	virtual FBodyInstance* GetBodyInstance(FName BoneName = NAME_None, bool bGetWelded = true, int32 Index = INDEX_NONE) const = 0;
 
-	/** Returns the body instance's physics material override (used by FBodyInstance::GetSimplePhysicalMaterial / FBodyInstance::GetComplexPhysicalMaterials). */
+	/** Returns the body instance's physics material override. */
 	virtual UPhysicalMaterial* GetPhysicsMaterialOverride() const = 0;
 
-	/** Returns the body instance owner mesh material (used by FBodyInstance::GetSimplePhysicalMaterial). */
+	/** Returns the body instance owner mesh material. */
 	virtual UMaterialInterface* GetPhysicsMaterialBase() const = 0;
 
-	/** Returns the body instance owner number of materials (used by FBodyInstance::GetComplexPhysicalMaterials). */
+	/** Returns the body instance owner number of materials. */
 	virtual int32 GetNumMaterials() const = 0;
 
-	/** Returns the body instance owner material for the provided material index (used by FBodyInstance::GetComplexPhysicalMaterials). */
+	/** Returns the body instance owner material for the provided material index. */
 	virtual UMaterialInterface* GetMaterial(int32 Index) const = 0;
+
+	//~ Begin Deprecation
+
+	UE_DEPRECATED(5.8, "Use GetPhysicsBodyInstanceOwnerFromHitResult instead.")
+	static IPhysicsBodyInstanceOwner* GetPhysicsBodyInstandeOwnerFromHitResult(const FHitResult& Result)
+	{
+		return const_cast<IPhysicsBodyInstanceOwner*>(GetPhysicsBodyInstanceOwnerFromHitResult(Result));
+	}
+
+	UE_DEPRECATED(5.8, "Use GetPhysicsBodyInstanceOwnerFromOverlapResult instead.")
+	static IPhysicsBodyInstanceOwner* GetPhysicsBodyInstandeOwnerFromOverlapResult(const FOverlapResult& OverlapResult)
+	{
+		return const_cast<IPhysicsBodyInstanceOwner*>(GetPhysicsBodyInstanceOwnerFromOverlapResult(OverlapResult));
+	}
+	UE_DEPRECATED(5.8, "GetComplexPhysicalMaterials was removed.")
+	virtual void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const {}
+
+	//~ End Deprecation
 
 	friend struct FBodyInstance;
 };

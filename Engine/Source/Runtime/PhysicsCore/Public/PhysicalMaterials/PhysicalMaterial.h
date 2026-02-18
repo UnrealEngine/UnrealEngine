@@ -240,6 +240,10 @@ public:
 
 	/** Determine Material Type from input PhysicalMaterial **/
 	static PHYSICSCORE_API EPhysicalSurface DetermineSurfaceType(UPhysicalMaterial const* PhysicalMaterial);
+
+private:
+
+	void EnsurePhysicsMaterialCreated();
 };
 
 

@@ -29,6 +29,7 @@
 #include "Templates/Invoke.h"
 #include "WorldPartition/WorldPartitionHelpers.h"
 #include "WorldPartition/WorldPartition.h"
+#include "Engine/Engine.h"
 
 namespace FastGeo
 {
@@ -929,12 +930,21 @@ UObject* UFastGeoContainer::GetAsyncPhysicsStateObject() const
 	return const_cast<UFastGeoContainer*>(this);
 }
 
-void UFastGeoContainer::OnAsyncCreatePhysicsStateBegin_GameThread()
+void UFastGeoContainer::OnAsyncCreatePhysicsStateBegin_GameThread(TArray<UObject*>& OutRootedObjects)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncCreatePhysicsStateBegin_GameThread);
 	check(PhysicsStateCreation == EPhysicsStateCreation::NotCreated);
 	check(PendingCreate.PhysicsState.ComponentsToProcess);
 	check(PendingCreate.PhysicsState.ComponentsToProcess->Num());
 	PhysicsStateCreation = EPhysicsStateCreation::Creating;
+
+	// No need to fill OutRootedObjects as Assets already keeps objects alive
+	bool bSingleThreaded = !FApp::ShouldUseThreadingForPerformance();
+	ParallelFor(CollisionComponents.Num(), [&](int32 Index)
+	{
+		FTaskTagScope Scope(ETaskTag::EParallelGameThread);
+		CollisionComponents[Index]->OnAsyncCreatePhysicsStateBegin_GameThread();
+	}, bSingleThreaded);
 }
 
 bool UFastGeoContainer::OnAsyncCreatePhysicsState(const UE::FTimeout& Timeout)
@@ -964,18 +974,15 @@ void UFastGeoContainer::OnAsyncCreatePhysicsStateEnd_GameThread()
 	check(PhysicsStateCreation == EPhysicsStateCreation::Creating);
 	PhysicsStateCreation = EPhysicsStateCreation::Created;
 	
-#ifdef FASTGEO_DEBUG_PHYSICS
-	// This loop is only necessary for debugging
 	for (FFastGeoComponent* Component : CollisionComponents)
 	{
 		Component->OnAsyncCreatePhysicsStateEnd_GameThread();
 	}
-#endif
 
 	RegisterBodyInstances();
 }
 
-void UFastGeoContainer::OnAsyncDestroyPhysicsStateBegin_GameThread()
+void UFastGeoContainer::OnAsyncDestroyPhysicsStateBegin_GameThread(TArray<UObject*>& OutRootedObjects)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnAsyncDestroyPhysicsStateBegin_GameThread);
 	check(PhysicsStateCreation == EPhysicsStateCreation::Created);

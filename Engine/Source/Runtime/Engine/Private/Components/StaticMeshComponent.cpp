@@ -1308,6 +1308,14 @@ void UStaticMeshComponent::GetUsedTextures(TArray<UTexture*>& OutTextures, EMate
 
 UBodySetup* UStaticMeshComponent::GetBodySetup()
 {
+	if (!IsInGameThread() && IsAsyncCreatePhysicsStateRunning())
+	{
+		if (ensureAlwaysMsgf(BodyInstance.GetPhysicsCreationInputs().IsValid(), TEXT("UStaticMeshComponent::GetBodySetup called outside of game thread, expected a valid cache for %s"), *GetFullName()))
+		{
+			return BodyInstance.GetPhysicsCreationInputs()->ResolvedBodySetup;
+		}
+	}
+
 	if (GetStaticMesh())
 	{
 		return GetStaticMesh()->GetBodySetup();

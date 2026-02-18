@@ -129,3 +129,9 @@ UMaterialInterface* FFastGeoPhysicsBodyInstanceOwner::GetMaterial(int32 Index) c
 	check(OwnerContainer.IsValid());
 	return OwnerComponent->GetMaterial(Index);
 }
+
+UBodySetup* FFastGeoPhysicsBodyInstanceOwner::GetPhysicsBodySetup() const
+{
+	check(OwnerContainer.IsValid());
+	return OwnerComponent->GetBodySetup();
+}

@@ -19,6 +19,7 @@ public:
 	//~ Begin FFastGeoComponent Interface
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void OnAsyncCreatePhysicsState() override;
+	virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
 	virtual void OnAsyncDestroyPhysicsState() override;
 	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
 	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;

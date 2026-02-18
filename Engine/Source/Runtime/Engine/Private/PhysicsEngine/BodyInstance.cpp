@@ -39,6 +39,7 @@
 
 #include "Components/BrushComponent.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "PhysicalMaterials/PhysicalMaterialMask.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 
 #define LOCTEXT_NAMESPACE "BodyInstance"
@@ -1372,6 +1373,12 @@ bool TInitBodiesHelperBase<InAllocatorType>::CreateShapes_AssumesLocked(FBodyIns
 
 UBodySetup* FBodyInstance::GetBodySetup() const
 {
+	if (!IsInGameThread() && !IsInParallelGameThread() && PhysicsCreationInputs.IsValid())
+	{
+		return PhysicsCreationInputs->ResolvedBodySetup;
+	}
+
+	FGCScopeGuard Guard;
 	if(UBodySetupCore* BodySetupCore = BodySetup.Get())
 	{
 		return CastChecked<UBodySetup>(BodySetupCore);
@@ -3163,6 +3170,15 @@ namespace UE::Private
 
 UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance* BodyInstance, TWeakObjectPtr<UPrimitiveComponent> OwnerComp, TWeakObjectPtr<UBodySetup> BodySetupPtr, IPhysicsBodyInstanceOwner* BodyInstanceOwner)
 {
+	const FBodyInstancePhysicsCreationInputsPtr& PhysicsCreationInputs = BodyInstance->GetPhysicsCreationInputs();
+	if (!IsInGameThread() && !IsInParallelGameThread())
+	{
+		if (ensureMsgf(PhysicsCreationInputs.IsValid(), TEXT("FBodyInstance::GetSimplePhysicalMaterial called outside of game thread, expected a valid cache for %s"), *BodyInstance->GetBodyDebugName()))
+		{
+			return PhysicsCreationInputs->ResolvedSimpleMaterial;
+		}
+	}
+
 	if(!GEngine || !GEngine->DefaultPhysMaterial)
 	{
 		UE_LOG(LogPhysics, Error, TEXT("FBodyInstance::GetSimplePhysicalMaterial : GEngine not initialized! Cannot call this during native CDO construction, wrap with if(!HasAnyFlags(RF_ClassDefaultObject)) or move out of constructor, material parameters will not be correct."));
@@ -3253,6 +3269,20 @@ void FBodyInstance::GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutP
 
 void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstance, TWeakObjectPtr<UPrimitiveComponent> OwnerComp, TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
 {
+	const FBodyInstancePhysicsCreationInputsPtr& PhysicsCreationInputs = BodyInstance->GetPhysicsCreationInputs();
+	if (!IsInGameThread() && !IsInParallelGameThread())
+	{
+		if (ensureMsgf(PhysicsCreationInputs.IsValid(), TEXT("FBodyInstance::GetComplexPhysicalMaterials called outside of game thread, expected a valid cache for %s"), *BodyInstance->GetBodyDebugName()))
+		{
+			if (OutPhysMaterialMasks)
+			{
+				*OutPhysMaterialMasks = PhysicsCreationInputs->ResolvedComplexMasks;
+			}
+			OutPhysMaterials = PhysicsCreationInputs->ResolvedComplexMaterials;
+			return;
+		}
+	}
+
 	if(!GEngine || !GEngine->DefaultPhysMaterial)
 	{
 		UE_LOG(LogPhysics, Error, TEXT("FBodyInstance::GetComplexPhysicalMaterials : GEngine not initialized! Cannot call this during native CDO construction, wrap with if(!HasAnyFlags(RF_ClassDefaultObject)) or move out of constructor, material parameters will not be correct."));
@@ -4979,6 +5009,49 @@ FRecalculatedMassProperties& FBodyInstance::OnRecalculatedMassProperties()
 	}
 
 	return BodyInstanceDelegates->OnRecalculatedMassProperties;
+}
+
+const FBodyInstancePhysicsCreationInputsPtr& FBodyInstance::CachePhysicsCreationInputs(IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
+{
+	check(IsInGameThread() || IsInParallelGameThread());
+	check(!PhysicsCreationInputs.IsValid());
+	check(InBodyInstanceOwner);
+
+	FBodyInstancePhysicsCreationInputsPtr NewPhysicsCreationInputs = MakeShared<FBodyInstancePhysicsCreationInputs, ESPMode::ThreadSafe>();
+	UBodySetup* OwnerBodySetup = InBodyInstanceOwner->GetPhysicsBodySetup();
+	NewPhysicsCreationInputs->ResolvedBodySetup = OwnerBodySetup;
+	NewPhysicsCreationInputs->ResolvedSimpleMaterial = FBodyInstance::GetSimplePhysicalMaterial(this, TWeakObjectPtr<UPrimitiveComponent>(), OwnerBodySetup, InBodyInstanceOwner);
+	FBodyInstance::GetComplexPhysicalMaterials(this, TWeakObjectPtr<UPrimitiveComponent>(), NewPhysicsCreationInputs->ResolvedComplexMaterials, &NewPhysicsCreationInputs->ResolvedComplexMasks, InBodyInstanceOwner);
+
+	PhysicsCreationInputs = NewPhysicsCreationInputs;
+	return PhysicsCreationInputs;
+}
+
+void FBodyInstancePhysicsCreationInputs::GetReferencedObjects(TArray<UObject*>& OutReferencedObjects)
+{
+	if (ResolvedBodySetup)
+	{
+		OutReferencedObjects.Add(ResolvedBodySetup);
+	}
+
+	if (ResolvedSimpleMaterial)
+	{
+		OutReferencedObjects.Add(ResolvedSimpleMaterial);
+	}
+
+	for (UPhysicalMaterial* ComplexMaterial : ResolvedComplexMaterials)
+	{
+		if (ComplexMaterial)
+		{
+			OutReferencedObjects.Add(ComplexMaterial);
+		}
+	}
+
+	for (const FPhysicalMaterialMaskParams& Mask : ResolvedComplexMasks)
+	{
+		OutReferencedObjects.Add(Mask.PhysicalMaterialMap);
+		OutReferencedObjects.Add(Mask.PhysicalMaterialMask);
+	}
 }
 
 bool FBodyInstanceAsyncPhysicsTickHandle::IsValid() const

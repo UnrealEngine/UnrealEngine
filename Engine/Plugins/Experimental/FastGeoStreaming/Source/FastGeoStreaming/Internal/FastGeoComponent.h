@@ -63,18 +63,12 @@ public:
 	virtual void CreateRenderState(FRegisterComponentContext* Context) {}
 	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context) {}
 	virtual void UpdateVisibility() {}
-#ifdef FASTGEO_DEBUG_PHYSICS
+	virtual void OnAsyncCreatePhysicsStateBegin_GameThread() {}
 	virtual void OnAsyncCreatePhysicsState();
+	virtual void OnAsyncCreatePhysicsStateEnd_GameThread();
 	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread();
 	virtual void OnAsyncDestroyPhysicsState();
 	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread();
-	void OnAsyncCreatePhysicsStateEnd_GameThread();
-#else
-	virtual void OnAsyncCreatePhysicsState() {}
-	virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() {}
-	virtual void OnAsyncDestroyPhysicsState() {}
-	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() {}
-#endif
 	virtual void GetBodyInstances(TArray<FBodyInstance*>& OutBodyInstances) {}
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING

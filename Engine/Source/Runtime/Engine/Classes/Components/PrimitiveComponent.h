@@ -2522,9 +2522,10 @@ public:
 	//~ End UActorComponent Interface
 
 	//~ Begin IAsyncPhysicsStateProcessor
+	ENGINE_API virtual void OnAsyncCreatePhysicsStateBegin_GameThread(TArray<UObject*>& OutRootedObjects) override;
 	ENGINE_API virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
 	ENGINE_API virtual bool OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout) override;
-	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread(TArray<UObject*>& OutRootedObjects) override;
 	ENGINE_API virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 	ENGINE_API virtual void CollectBodySetupsWithPhysicsMeshesToCreate(TSet<UBodySetup*>& OutBodySetups) const override;
 	//~ End IAsyncPhysicsStateProcessor
@@ -3194,6 +3195,9 @@ public:
 
 	/** Returns the transform of this body instance owner. */
 	virtual FTransform GetPhysicsOwnerTransform() const override { return GetComponentTransform(); }
+
+	/** Return the BodySetup to use for this body instance owner (single body case) */
+	virtual UBodySetup* GetPhysicsBodySetup() const override { return const_cast<UPrimitiveComponent*>(this)->GetBodySetup(); }
 
 	/** Returns the body instance's physical material override. */
 	ENGINE_API virtual UPhysicalMaterial* GetPhysicsMaterialOverride() const override;

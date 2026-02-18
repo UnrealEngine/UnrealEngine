@@ -6,10 +6,11 @@
 #include "Tasks/Task.h"
 #include "Async/Fundamental/Task.h"
 #include "UObject/Object.h"
+#include "UObject/GCObject.h"
 #include "PhysicsInterfaceDeclaresCore.h"
 #include "Physics/Experimental/AsyncPhysicsStateProcessorInterface.h"
 
-struct FPhysScene_AsyncPhysicsStateJobQueue
+struct FPhysScene_AsyncPhysicsStateJobQueue : public FGCObject
 {
 	FPhysScene_AsyncPhysicsStateJobQueue(FPhysScene* InPhysScene);
 	~FPhysScene_AsyncPhysicsStateJobQueue();
@@ -29,7 +30,8 @@ struct FPhysScene_AsyncPhysicsStateJobQueue
 
 		bool IsValid() const
 		{
-			return Processor && ::IsValid(Processor->GetAsyncPhysicsStateObject());
+			// No need to test for Processor->GetAsyncPhysicsStateObject() as it's rooted by OnPreExecute_GameThread
+			return (Processor != nullptr);
 		}
 
 		bool Execute(UE::FTimeout& Timeout) const;
@@ -46,8 +48,12 @@ struct FPhysScene_AsyncPhysicsStateJobQueue
 			return GetTypeHash(TPair<IAsyncPhysicsStateProcessor*, EJobType>{InJob.Processor, InJob.Type});
 		}
 
+		mutable TArray<UObject*> RootedInputs;
 		IAsyncPhysicsStateProcessor* Processor;
 		EJobType Type;
+	private:
+		mutable FPhysScene_AsyncPhysicsStateJobQueue* Owner = nullptr;
+		friend struct FPhysScene_AsyncPhysicsStateJobQueue;
 	};
 
 	struct FScopedDeferAsyncPhysicsStateJobs
@@ -67,6 +73,11 @@ struct FPhysScene_AsyncPhysicsStateJobQueue
 	void RemoveJob(const FJob& Job);
 	bool IsCompleted() const;
 
+	//~ Begin FGCObject interface
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual FString GetReferencerName() const override { return TEXT("FPhysScene_AsyncPhysicsStateJobQueue"); }
+	//~ End FGCObject interface
+
 private:
 
 	void BeginDeferringNewJobs();
@@ -75,6 +86,9 @@ private:
 	void LaunchAsyncJobTask();
 	void ExecuteJobsAsync(double TimeBudgetSeconds);
 	void OnUpdateLevelStreamingDone();
+
+	void AddRootObject(UObject* Obj);
+	void RemoveRootObject(UObject* Obj);
 
 	// GameThread variables
 	FPhysScene* PhysScene = nullptr; // The Physics scene
@@ -97,6 +111,9 @@ private:
 
 	std::atomic<bool> bIsBlocking = false; // Notifies to the async task that we are block waiting for the task to complete
 	std::atomic<int32> GameThreadEpoch = 0; // Epoch updated by the GameThread at every frame and used by the async task to reset UsedAsyncTaskTimeBudgetSec
+
+	// GT-only: tracks roots across jobs (counts to handle duplicate/additional jobs)
+	TMap<TObjectPtr<UObject>, int32> RootCounts;
 
 	friend struct FScopedDeferAsyncPhysicsStateJobs;
 };
