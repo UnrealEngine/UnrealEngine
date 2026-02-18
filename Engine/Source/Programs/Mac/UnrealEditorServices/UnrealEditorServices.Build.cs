@@ -7,6 +7,7 @@ public class UnrealEditorServices : ModuleRules
 	public UnrealEditorServices(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PublicIncludePathModuleNames.Add("Launch");
+		bRequiresPlatformSDK = true;
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {

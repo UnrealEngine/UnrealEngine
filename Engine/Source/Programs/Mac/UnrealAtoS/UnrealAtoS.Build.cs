@@ -7,6 +7,7 @@ public class UnrealAtoS : ModuleRules
 	public UnrealAtoS( ReadOnlyTargetRules Target ) : base(Target)
 	{
 		PrivateIncludePathModuleNames.Add( "Launch" );
+		bRequiresPlatformSDK = true;
 	
 		PrivateDependencyModuleNames.AddRange(
 			new string[] 
