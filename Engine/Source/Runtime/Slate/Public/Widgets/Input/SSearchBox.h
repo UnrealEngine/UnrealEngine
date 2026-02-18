@@ -75,6 +75,9 @@ public:
 		/** Invoked whenever the text is committed (e.g. user presses enter) */
 		SLATE_EVENT( FOnTextCommitted, OnTextCommitted )
 
+		/** Callback when the text starts to be edited */
+		SLATE_EVENT( FOnBeginTextEdit, OnBeginTextEdit )
+
 		/** Called whenever the text is changed programmatically or interactively by the user */
 		SLATE_EVENT( FOnVerifyTextChanged, OnVerifyTextChanged )
 	
