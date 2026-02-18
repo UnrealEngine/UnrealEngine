@@ -33,6 +33,7 @@ using HordeServer.Notifications;
 using HordeServer.Notifications.Sinks;
 using HordeServer.VersionControl.Perforce;
 using HordeServer.Plugins;
+using HordeServer.RCA;
 using HordeServer.Replicators;
 using HordeServer.Streams;
 using HordeServer.Tasks;
@@ -120,6 +121,8 @@ namespace HordeServer
 			services.AddSingleton<IAuditLog<TestId>>(sp => sp.GetRequiredService<IAuditLogFactory<TestId>>().Create("TestHealthAudits.Log", "TestId"));
 
 			services.AddSingleton<IssueService>();
+			services.AddSingleton<RcaQueueService>();
+			services.AddSingleton<IRcaEnqueuer>(sp => sp.GetRequiredService<RcaQueueService>());
 			services.AddSingleton<JobService>();
 			services.AddSingleton<IAuditLog<JobId>>(sp => sp.GetRequiredService<IAuditLogFactory<JobId>>().Create("Jobs.Log", "JobId"));
 			services.AddSingleton<ILogExtAuthProvider>(sp => sp.GetRequiredService<JobService>());
@@ -139,6 +142,9 @@ namespace HordeServer
 
 			// Issues need to be assigned asynchronously on any pod
 			services.AddHostedService(provider => provider.GetRequiredService<IssueService>());
+
+			// RCA queue uses shared ticker for multi-instance coordination
+			services.AddHostedService(provider => provider.GetRequiredService<RcaQueueService>());
 
 			services.AddHostedService(provider => provider.GetRequiredService<IExternalIssueService>());
 
