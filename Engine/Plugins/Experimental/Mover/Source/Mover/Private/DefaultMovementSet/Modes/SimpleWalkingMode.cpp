@@ -12,7 +12,7 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 {
 	const FMoverDefaultSyncState* StartingSyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 
-	if (CommonLegacySettings.Get() == nullptr || !StartingSyncState)
+	if (!StartingSyncState)
 	{
 		return;
 	}
@@ -42,29 +42,36 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 		MoveInputType = EMoveInputType::DirectionalIntent;
 		DesiredFacingDir = StartingSyncState->GetOrientation_WorldSpace().Quaternion().GetForwardVector();
 	}
-	float MaxMoveSpeed = MaxSpeedOverride >= 0.0f ? MaxSpeedOverride : CommonLegacySettings->MaxSpeed;
+
+	const bool bHasMaxMoveSpeed = MaxSpeedOverride >= 0.0f || CommonLegacySettings;
+	float MaxMoveSpeed = MaxSpeedOverride >= 0.0f ? MaxSpeedOverride : (CommonLegacySettings ? CommonLegacySettings->MaxSpeed : 0.0f);
+
+	const UMoverComponent* MoverComponent = GetMoverComponent();
+	const FVector UpVector = MoverComponent ? MoverComponent->GetUpDirection() : FVector::UpVector;
 
 	// Subtract vertical component but keep same magnitude
 	float DesiredVelMag = DesiredVelocity.Length();
-	DesiredVelocity -= DesiredVelocity.ProjectOnTo(GetMoverComponent()->GetUpDirection());
+	DesiredVelocity -= DesiredVelocity.ProjectOnTo(UpVector);
 	float DesiredVel2DSquaredLength = DesiredVelocity.SquaredLength(); 
 	if (DesiredVel2DSquaredLength > 0.0f)
 	{
 		DesiredVelocity *= DesiredVelMag / FMath::Sqrt(DesiredVel2DSquaredLength); 
 	}
 
+	const float DefaultDirectionalIntentSpeed = 100.0f;
+
 	switch (MoveInputType)
 	{
 	case EMoveInputType::DirectionalIntent:
 		{
 			OutProposedMove.DirectionIntent = DesiredVelocity;	// here, DesiredVelocity is already in "intent space" (unit length for "max intent") so we can use it directly
-			DesiredVelocity *= MaxMoveSpeed;
+			DesiredVelocity = bHasMaxMoveSpeed ? DesiredVelocity * MaxMoveSpeed : DesiredVelocity * DefaultDirectionalIntentSpeed;
 		}
 		break;
 	case EMoveInputType::Velocity:
 		{
 			// Clamp to max move speed
-			DesiredVelocity = DesiredVelocity.GetClampedToMaxSize(MaxMoveSpeed);
+			DesiredVelocity = bHasMaxMoveSpeed ? DesiredVelocity.GetClampedToMaxSize(MaxMoveSpeed) : DesiredVelocity;
 			OutProposedMove.DirectionIntent = MaxMoveSpeed > UE_KINDA_SMALL_NUMBER ? DesiredVelocity / MaxMoveSpeed : FVector::ZeroVector; // here, DesiredVelocity is converted to "intent space"
 		}
 		break;
@@ -80,7 +87,7 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 	}
 
 	OutProposedMove.bHasDirIntent = !OutProposedMove.DirectionIntent.IsNearlyZero();
-	DesiredFacingDir -= DesiredFacingDir.ProjectOnTo(GetMoverComponent()->GetUpDirection());
+	DesiredFacingDir -= DesiredFacingDir.ProjectOnTo(UpVector);
 	FQuat CurrentFacing = StartingSyncState->GetOrientation_WorldSpace().Quaternion();
 	FQuat DesiredFacing = CurrentFacing;
 	

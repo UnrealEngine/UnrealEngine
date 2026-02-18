@@ -17,13 +17,13 @@
 UWorld* UBaseMovementMode::GetWorld() const
 {
 #if WITH_EDITOR
-	// In the editor, GetWorld() is called on the CDO as part of checking ImplementsGetWorld(). Only the CDO can exist without being outer'd to a MoverComponent.
+	// In the editor, GetWorld() is called on the CDO as part of checking ImplementsGetWorld().
 	if (IsTemplate())
 	{
 		return nullptr;
 	}
 #endif
-	return GetOuterUMoverComponent()->GetWorld();
+	return GetOuter()->GetWorld();
 }
 
 
@@ -103,7 +103,7 @@ void UBaseMovementMode::SimulationTick_Implementation(const FSimulationTickParam
 
 UMoverComponent* UBaseMovementMode::K2_GetMoverComponent() const
 {
-	return GetOuterUMoverComponent();
+	return Cast<UMoverComponent>(GetOuter());
 }
 
 #if WITH_EDITOR
