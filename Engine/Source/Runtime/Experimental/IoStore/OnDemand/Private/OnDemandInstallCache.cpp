@@ -2462,7 +2462,7 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 	// Try to reset the cache if something has gone wrong 
 	if (InitResult.HasError())
 	{
-		UE_LOGFMT(LogIoStoreOnDemand, Fatal, "Resetting install cache, reason: {Error}", *InitResult.GetError().GetErrorMessage(true).ToString());
+		UE_LOGFMT(LogIoStoreOnDemand, Error, "Resetting install cache, reason: {Error}", *InitResult.GetError().GetErrorMessage(true).ToString());
 
 		FOnDemandInstallCacheStats::OnStartupError(InitResult);
 		InitResult = Reset();
