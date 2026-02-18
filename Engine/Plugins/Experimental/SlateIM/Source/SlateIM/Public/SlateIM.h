@@ -45,6 +45,7 @@ struct FTextBlockStyle;
 enum class ECheckBoxState : uint8;
 
 class SWidget;
+template<typename ItemType> class FSlateImTextFilter;
 
 
 class FSlateIMModule : public IModuleInterface
@@ -834,6 +835,24 @@ namespace SlateIM
 	 * @see CanUpdateSlateIM()
 	 */
 	SLATEIM_API EAppReturnType::Type ModalDialog(EAppMsgType::Type MessageType, const FStringView& DialogText, EAppMsgCategory Category = EAppMsgCategory::Warning, const FStringView& DialogTitle = FStringView());
+
+	/**
+	 * Text filter input box that updates the filter when text changes.
+	 *
+	 * @param InFilter The text filter to display and update
+	 * @param HintText Optional hint text to display when the input is empty
+	 * @return Whether the user changed or committed text this frame
+	 */
+	template<typename ItemType>
+	bool TextFilter(FSlateImTextFilter<ItemType>& InFilter, const FStringView& HintText = FStringView())
+	{
+		if (EditableText(InFilter.InputText, HintText) && InFilter.TextFilter.IsValid())
+		{
+			InFilter.TextFilter->SetRawFilterText(FText::FromString(InFilter.InputText));
+			return true;
+		}
+		return false;
+	}
 #pragma endregion Util
 
 #pragma region Queries

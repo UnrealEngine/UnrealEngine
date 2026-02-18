@@ -167,6 +167,12 @@ void FSlateIMTestWidget::Draw()
 		DrawTabs();
 	}
 	SlateIM::EndTab();
+
+	if (SlateIM::BeginTab(TEXT("Filter")))
+	{
+		DrawFilter();
+	}
+	SlateIM::EndTab();
 	SlateIM::EndTabStack();
 	SlateIM::EndTabGroup();
 	SlateIM::EndBorder();
@@ -1382,6 +1388,50 @@ void FSlateIMTestWidget::DrawTabs()
 		SlateIM::EndTabStack();
 		SlateIM::EndTabGroup();
 	}
+}
+
+void FSlateIMTestWidget::DrawFilter()
+{
+	SCOPED_NAMED_EVENT_TEXT("Filter", FColorList::Goldenrod);
+	SlateIM::Fill();
+	SlateIM::HAlign(HAlign_Fill);
+	SlateIM::VAlign(VAlign_Fill);
+	SlateIM::Padding({ 5.f });
+	SlateIM::BeginVerticalStack();
+	{
+		static TArray<FString> FruitList = {
+			TEXT("Apple"),
+			TEXT("Banana"),
+			TEXT("Cherry"),
+			TEXT("Dragonfruit"),
+			TEXT("Elderberry"),
+			TEXT("Fig"),
+			TEXT("Grape"),
+			TEXT("Honeydew"),
+			TEXT("Kiwi"),
+			TEXT("Lemon")
+		};
+
+		if (!FilteredFruitList.IsSet())
+		{
+			FilteredFruitList = FruitList;
+		}
+
+		// Draw the filter input and filter the list
+		bool bFruitListChanged = false;
+		if (SlateIM::TextFilter(FruitFilter, TEXT("Search fruits...")))
+		{
+			FilteredFruitList = FruitFilter.Filter(FruitList);
+			bFruitListChanged = true;
+		}
+
+		// Display the filtered list
+		SlateIM::Fill();
+		SlateIM::HAlign(HAlign_Fill);
+		int32 SelectedFruitIndex = INDEX_NONE;
+		SlateIM::SelectionList(FilteredFruitList.GetValue(), SelectedFruitIndex, bFruitListChanged);
+	}
+	SlateIM::EndVerticalStack();
 }
 
 void FSlateStyleBrowser::DrawWindow(float DeltaTime)
