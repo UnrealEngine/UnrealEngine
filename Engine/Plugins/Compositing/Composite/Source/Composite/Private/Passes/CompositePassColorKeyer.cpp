@@ -43,7 +43,8 @@ class FCompositePassColorKeyerShader : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FCompositePassColorKeyerShader, FGlobalShader);
 
 	class FUseCleanPlate : SHADER_PERMUTATION_BOOL("USE_CLEAN_PLATE");
-	using FPermutationDomain = TShaderPermutationDomain<FUseCleanPlate>;
+	class FDespillOnly : SHADER_PERMUTATION_BOOL("USE_DESPILL_ONLY");
+	using FPermutationDomain = TShaderPermutationDomain<FUseCleanPlate, FDespillOnly>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
@@ -178,6 +179,7 @@ namespace UE
 
 				FCompositePassColorKeyerShader::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FCompositePassColorKeyerShader::FUseCleanPlate>(CleanPlateResource != nullptr);
+				PermutationVector.Set<FCompositePassColorKeyerShader::FDespillOnly>(bDespillOnly);
 
 				const FIntPoint OutputSize = Output.ViewRect.Size();
 				TShaderMapRef<FCompositePassColorKeyerShader> ComputeShader(GlobalShaderMap, PermutationVector);
@@ -205,6 +207,7 @@ namespace UE
 			ECompositeColorKeyerVisualization Visualization;
 			bool bPreserveVignetteAfterKey;
 			ECompositeDenoiseMethod DenoiseMethod;
+			bool bDespillOnly;
 			bool bInvertAlpha;
 			TWeakObjectPtr<UTexture> CleanPlateWeakPtr;
 		};
@@ -225,6 +228,7 @@ UCompositePassColorKeyer::UCompositePassColorKeyer(const FObjectInitializer& Obj
 	, bPreserveVignetteAfterKey(true)
 	, DenoiseMethod(ECompositeDenoiseMethod::None)
 	, Visualization(ECompositeColorKeyerVisualization::Key)
+	, bDespillOnly(false)
 	, bInvertAlpha(false)
 { 
 }
@@ -242,6 +246,7 @@ bool UCompositePassColorKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl&
 	Proxy->ScreenType = ScreenType;
 	Proxy->bPreserveVignetteAfterKey = bPreserveVignetteAfterKey;
 	Proxy->DenoiseMethod = DenoiseMethod;
+	Proxy->bDespillOnly = bDespillOnly;
 	Proxy->bInvertAlpha = bInvertAlpha;
 	Proxy->Visualization = Visualization;
 

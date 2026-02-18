@@ -130,6 +130,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
 	ECompositeColorKeyerVisualization Visualization;
 
+	/** Only apply the despill algorithm controlled by DespillStrength, alpha is unmodified. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", AdvancedDisplay)
+	bool bDespillOnly;
+
 	/** Invert the alpha key. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "", AdvancedDisplay)
 	bool bInvertAlpha;
