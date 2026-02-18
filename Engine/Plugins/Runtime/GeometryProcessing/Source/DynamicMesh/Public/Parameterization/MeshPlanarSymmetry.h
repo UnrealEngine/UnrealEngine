@@ -45,6 +45,14 @@ public:
 	UE_API bool Initialize(FDynamicMesh3* Mesh, const FAxisAlignedBox3d& Bounds, FFrame3d SymmetryFrameIn);
 
 	/**
+	 * Given a Mesh and its bounding box, and a Symmetry Plane/Frame, detect any pairs of vertices with
+	 * planar/mirror-symmetry relationships, as well as "on plane" vertices
+	 * @param bForceComputeVertexPairs Computes vertex pairs even if the mesh doesn't pass quick full symmetry test
+	 * @return false if any non-on-plane vertex fails to find a match.
+	 */
+	UE_API bool Initialize(FDynamicMesh3* Mesh, const FAxisAlignedBox3d& Bounds, FFrame3d SymmetryFrameIn, bool bForceComputeVertexPairs);
+	
+	/**
 	 * Given a Mesh and its bounding box, find a Symmetry Plane/Frame and detect any pairs of vertices with
 	 * planar/mirror-symmetry relationships, as well as "on plane" vertices
 	 * @param SymmetryFrameOut Returns the discovered symmetry frame by reference, if one was found.

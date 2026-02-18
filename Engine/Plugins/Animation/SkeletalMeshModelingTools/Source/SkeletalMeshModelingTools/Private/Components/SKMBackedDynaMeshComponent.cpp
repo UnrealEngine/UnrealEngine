@@ -867,9 +867,11 @@ void USkeletalMeshBackedDynamicMeshComponent::UpdateSymmetry()
 		PreferSymmetryPlaneNormal.Add(FVector3d::UnitX());
 
 		FFrame3d SymmetryFrame(FVector3d::Zero(), FVector3d::UnitX());		
+
+		constexpr bool bForceComputeVertexPairs = true;	
 			
 		ReadOnlySymmetry = MakePimpl<FMeshPlanarSymmetry>();
-		ReadOnlySymmetry->Initialize(const_cast<FDynamicMesh3*>(&Mesh), Bounds, SymmetryFrame);
+		ReadOnlySymmetry->Initialize(const_cast<FDynamicMesh3*>(&Mesh), Bounds, SymmetryFrame, bForceComputeVertexPairs);
 	});
 }
 
