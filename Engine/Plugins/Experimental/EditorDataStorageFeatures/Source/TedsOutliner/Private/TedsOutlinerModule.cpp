@@ -33,6 +33,7 @@ namespace UE::Editor::Outliner
 	namespace Private
 	{
 		static bool bUseNewRevisionControlWidgets = false;
+		static bool bUseFavoritesWidgets = false;
 	} // namespace Private
 
 	void RefreshLevelEditorTedsOutliner(bool bAlwaysInvoke)
@@ -56,6 +57,15 @@ namespace UE::Editor::Outliner
 		{
 			RefreshLevelEditorTedsOutliner(false);
 		}));
+
+	static FAutoConsoleVariableRef CVarUseFavoritesWidgets(
+		TEXT("TEDS.UI.UseFavoritesWidgets.LevelEditorOutliner"),
+		Private::bUseFavoritesWidgets,
+		TEXT("Use unified favorites in the Level Editor Outliner (requires TEDS-Outliner to be enabled)")
+		, FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+			{
+				RefreshLevelEditorTedsOutliner(false);
+			}));
 
 	// CVar to summon the TEDS-Outliner as a separate tab
 	static FAutoConsoleCommand OpenTableViewerConsoleCommand(
@@ -129,6 +139,11 @@ FTedsOutlinerColumnDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerCo
 		FTedsActorMobilityColumn::StaticStruct(),
 		FLevelColumn::StaticStruct(),
 		FVisibleInEditorColumn::StaticStruct()});
+
+	if (CVarUseFavoritesWidgets->GetBool())
+	{
+		OutColumns.Add(FFavoriteTag::StaticStruct());
+	}
 
 	if (CVarUseNewRevisionControlWidgets->GetBool())
 	{
